@@ -1,0 +1,8 @@
+{
+ "kind": "generator",
+ "version": 1,
+ "name": "Noise",
+ "description": "Procedural 3D noise: no seams, no UVs needed.",
+ "base": 1,
+ "params": {}
+}

@@ -10,8 +10,8 @@ export interface LibMaterial {
 export type LibOrigin = 'preset' | 'custom';
 export interface LibImage { id: string; name: string; path: string; mtime: number; thumbKey: string; thumb: boolean; preview?: string; size?: number; origin?: LibOrigin; group?: string }
 export interface LibSmart { id: string; name: string; description?: string; group: string; path: string; mtime?: number; doc?: any; error?: string; origin?: LibOrigin }
-export interface LibPreset { id: string; name: string; description?: string; path: string; mtime?: number; doc: any; origin?: LibOrigin; group?: string }
-export interface LibraryIndex { materials: LibMaterial[]; alphas: LibImage[]; decals: LibImage[]; hdris: LibImage[]; smart?: LibSmart[]; smartmasks?: LibPreset[]; brushes?: LibPreset[]; exportPresets?: LibPreset[]; warnings: string[]; root?: string }
+export interface LibPreset { id: string; name: string; description?: string; path: string; mtime?: number; doc: any; origin?: LibOrigin; group?: string; preview?: string | null }
+export interface LibraryIndex { materials: LibMaterial[]; alphas: LibImage[]; decals: LibImage[]; hdris: LibImage[]; smart?: LibSmart[]; smartmasks?: LibPreset[]; brushes?: LibPreset[]; exportPresets?: LibPreset[]; generators?: LibPreset[]; filters?: LibPreset[]; warnings: string[]; root?: string }
 export interface ServerInfo { app: string; version: string; root: string; library: string; projects: string; exports: string; models: string; desktop?: string; lastExportDir?: string | null; platform: string; python: string }
 
 let online = true;
@@ -57,7 +57,7 @@ export const api = {
   openPath: (path: string) => json(req('POST', '/api/open-folder', { kind: 'exports', path })),
   openFolder: (kind: 'exports' | 'projects' | 'library' | 'models' | 'presets', sub?: string) => json(req('POST', '/api/open-folder', { kind, sub })),
   models: () => json<{ folder: string; files: { path: string; name: string; mtime: number }[]; recent: string[]; presets?: { path: string; name: string; mtime: number; size: number }[]; presetsFolder?: string }>(req('GET', '/api/models')),
-  savePreset: (kind: 'smart-mask' | 'brush' | 'export-preset', name: string, doc: any) => json<{ ok: boolean; path: string }>(req('PUT', '/api/preset/' + kind + '/' + encodeURIComponent(name), doc)),
+  savePreset: (kind: 'smart-mask' | 'brush' | 'export-preset' | 'generator' | 'filter', name: string, doc: any) => json<{ ok: boolean; path: string }>(req('PUT', '/api/preset/' + kind + '/' + encodeURIComponent(name), doc)),
   saveSmart: (name: string, doc: any) => json<{ ok: boolean; path: string }>(req('PUT', '/api/smart/' + encodeURIComponent(name), doc)),
   browseModel: () => json<{ path: string | null }>(req('POST', '/api/browse-model', {})),
   recentModel: (path: string) => json(req('POST', '/api/recent-model', { path })),

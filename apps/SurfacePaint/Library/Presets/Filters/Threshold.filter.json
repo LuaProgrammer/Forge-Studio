@@ -1,0 +1,15 @@
+{
+ "kind": "filter",
+ "version": 1,
+ "name": "Threshold",
+ "description": "Turns a soft mask into a sharp one.",
+ "base": "threshold",
+ "mask": {
+  "type": "filter",
+  "p": {
+   "kind": "threshold",
+   "level": 0.5,
+   "soft": 0.1
+  }
+ }
+}

@@ -17,4 +17,5 @@ Both have the same folders:
   HDRIs            .hdr / .exr skies for lighting
   Brushes          brush presets
   Export Presets   export map layouts
-  Generators       mask generators
+  Generators       generator presets (*.generator.json): which generator, with which settings
+  Filters          filter presets (*.filter.json) for masks and layer effects

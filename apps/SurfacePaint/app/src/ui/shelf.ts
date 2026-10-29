@@ -1,7 +1,9 @@
 // SHELF: your Library folder. Drag materials onto the model or the layer stack; double-click to apply.
-import { S } from '../engine/state';
+import { S, activeLayer } from '../engine/state';
+import { fxThumb } from '../engine/fxassets';
+import { thumbOrWait } from './assetpicker';
 import { library, loadLibrary, migrateLibId } from '../io/library';
-import { api, LibImage, LibMaterial, LibSmart } from '../io/api';
+import { api, LibImage, LibMaterial, LibSmart, LibPreset } from '../io/api';
 import { smartThumbMaterial, SmartDoc, missingMaterials } from '../engine/smart';
 import { bus, h, esc } from '../util';
 import { icon } from './icons';
@@ -10,11 +12,12 @@ import { ASSET_MIME } from './layerspanel';
 import * as C from './commands';
 import { libraryHelp } from './dialogs';
 
-type Cat = 'all' | 'favs' | 'smart' | 'materials' | 'alphas' | 'decals' | 'hdris' | 'smartmasks' | 'brushes';
+type Cat = 'all' | 'favs' | 'smart' | 'materials' | 'alphas' | 'decals' | 'hdris' | 'smartmasks' | 'generators' | 'filters' | 'brushes';
 const CATS: { id: Cat; label: string; icon: string }[] = [
   { id: 'all', label: 'All assets', icon: 'texset' }, { id: 'favs', label: 'Favourites', icon: 'star' }, { id: 'smart', label: 'Smart materials', icon: 'smart' }, { id: 'materials', label: 'Materials', icon: 'sphere' }, { id: 'alphas', label: 'Alphas', icon: 'alpha' },
   { id: 'decals', label: 'Decals', icon: 'decal' }, { id: 'hdris', label: 'Environments', icon: 'env' },
-  { id: 'smartmasks', label: 'Smart masks', icon: 'mask' }, { id: 'brushes', label: 'Brush presets', icon: 'brush' },
+  { id: 'smartmasks', label: 'Smart masks', icon: 'mask' }, { id: 'generators', label: 'Generators', icon: 'gen' }, { id: 'filters', label: 'Filters', icon: 'filter' },
+  { id: 'brushes', label: 'Brush presets', icon: 'brush' },
 ];
 const st = { cat: 'materials' as Cat, q: '', size: 84, view: 'grid' as 'grid' | 'list' };
 try { const s = JSON.parse(localStorage.getItem('sp.shelf') || '{}'); Object.assign(st, s); } catch { /* */ }
@@ -104,8 +107,8 @@ const GROUP_LABEL: Record<string, string> = { Custom: 'Custom Imports', Presets:
 const groupOf = (x: any) => x.group || (x.origin === 'custom' ? 'Custom' : 'Presets');
 function items(cat: Cat): Item[] {
   const ix = library.index; if (!ix) return [];
-  const every = [...(ix.smart || []), ...ix.materials, ...ix.alphas, ...ix.decals, ...ix.hdris, ...(ix.smartmasks || []), ...(ix.brushes || [])];
-  let all: any[] = cat === 'all' ? every : cat === 'favs' ? every.filter((x) => favs[x.id]) : cat === 'smartmasks' ? ix.smartmasks || [] : cat === 'brushes' ? ix.brushes || [] : cat === 'smart' ? ix.smart || [] : cat === 'materials' ? ix.materials : cat === 'alphas' ? ix.alphas : cat === 'decals' ? ix.decals : ix.hdris;
+  const every = [...(ix.smart || []), ...ix.materials, ...ix.alphas, ...ix.decals, ...ix.hdris, ...(ix.smartmasks || []), ...(ix.generators || []), ...(ix.filters || []), ...(ix.brushes || [])];
+  let all: any[] = cat === 'all' ? every : cat === 'favs' ? every.filter((x) => favs[x.id]) : cat === 'smartmasks' ? ix.smartmasks || [] : cat === 'generators' ? ix.generators || [] : cat === 'filters' ? ix.filters || [] : cat === 'brushes' ? ix.brushes || [] : cat === 'smart' ? ix.smart || [] : cat === 'materials' ? ix.materials : cat === 'alphas' ? ix.alphas : cat === 'decals' ? ix.decals : ix.hdris;
   if (cat !== 'all' && cat !== 'favs') all = [...all].sort((a, b) => (GROUP_ORDER.indexOf(groupOf(a)) + 99) % 99 - (GROUP_ORDER.indexOf(groupOf(b)) + 99) % 99 || a.name.localeCompare(b.name));
   const q = st.q.trim().toLowerCase();
   // #tag matches tags only; plain words match names, sources and tags
@@ -153,6 +156,8 @@ function renderGrid() {
       decals: 'Put transparent PNGs in <span class="mono">Library\\Custom Imports\\Decals</span>.',
       hdris: 'Put .hdr or .exr environment maps in <span class="mono">Library\\Custom Imports\\HDRIs</span>.',
       smartmasks: 'No smart masks yet. Right-click a layer’s mask and choose <b>Save as smart mask…</b>; they are kept in <span class="mono">Library\\Custom Imports\\Smart Masks</span>.',
+      generators: 'No generators. They live in <span class="mono">Library\\Presets\\Generators</span>; save your own from a generator’s ≡ menu.',
+      filters: 'No filters. They live in <span class="mono">Library\\Presets\\Filters</span>; save your own from a filter’s ≡ menu.',
       brushes: 'No brush presets yet. Set up a brush and press <b>Save as preset…</b> in Properties; they are kept in <span class="mono">Library\\Custom Imports\\Brushes</span>.',
       favs: 'No favourites yet. Right-click any asset and choose <b>Add to favourites</b>.',
       all: 'The library is empty. Put materials, alphas, decals and HDRIs in <span class="mono">Library\\Custom Imports</span>, then press refresh.',
@@ -165,12 +170,12 @@ function renderGrid() {
   const grouped = true;
   for (const it of list) {
     if (grouped) { const gname = st.cat === 'all' || st.cat === 'favs' ? kindLabel(it.id) : groupOf(it); if (gname !== last) { last = gname; grid.appendChild(h('div.shelf-group', { text: GROUP_LABEL[gname] || gname, title: gname === 'Presets' ? 'Shipped with SurfacePaint (Library\\Presets). Read-only: anything you save goes to Custom Imports.' : gname === 'Custom' ? 'Your own assets (Library\\Custom Imports)' : '' })); } }
-    grid.appendChild(decorate(it.id.startsWith('smart:') ? smartCard(it as LibSmart) : it.id.startsWith('smask:') || it.id.startsWith('brush:') ? presetCard(it as any) : card(it as LibMaterial | LibImage), it.id, it.name, it));
+    grid.appendChild(decorate(it.id.startsWith('smart:') ? smartCard(it as LibSmart) : it.id.startsWith('gen:') || it.id.startsWith('filt:') ? fxCard(it as any) : it.id.startsWith('smask:') || it.id.startsWith('brush:') ? presetCard(it as any) : card(it as LibMaterial | LibImage), it.id, it.name, it));
   }
 }
 
-const kindLabel = (id: string) => id.startsWith('smask:') ? 'Smart masks' : id.startsWith('brush:') ? 'Brush presets' : id.startsWith('smart:') ? 'Smart materials' : id.startsWith('mat:') ? 'Materials' : id.startsWith('hdri:') ? 'Environments' : id.startsWith('decal') ? 'Decals' : 'Alphas';
-const catOfId = (id: string): Cat => id.startsWith('smask:') ? 'smartmasks' : id.startsWith('brush:') ? 'brushes' : id.startsWith('smart:') ? 'smart' : id.startsWith('mat:') ? 'materials' : id.startsWith('hdri:') ? 'hdris' : id.startsWith('decal') ? 'decals' : 'alphas';
+const kindLabel = (id: string) => id.startsWith('gen:') ? 'Generators' : id.startsWith('filt:') ? 'Filters' : id.startsWith('smask:') ? 'Smart masks' : id.startsWith('brush:') ? 'Brush presets' : id.startsWith('smart:') ? 'Smart materials' : id.startsWith('mat:') ? 'Materials' : id.startsWith('hdri:') ? 'Environments' : id.startsWith('decal') ? 'Decals' : 'Alphas';
+const catOfId = (id: string): Cat => id.startsWith('gen:') ? 'generators' : id.startsWith('filt:') ? 'filters' : id.startsWith('smask:') ? 'smartmasks' : id.startsWith('brush:') ? 'brushes' : id.startsWith('smart:') ? 'smart' : id.startsWith('mat:') ? 'materials' : id.startsWith('hdri:') ? 'hdris' : id.startsWith('decal') ? 'decals' : 'alphas';
 function card(it: LibMaterial | LibImage) {
   const cat = catOfId(it.id); const isMat = cat === 'materials';
   const m = it as LibMaterial; const im = it as LibImage;
@@ -221,9 +226,24 @@ function presetCard(it: { id: string; name: string; description?: string; doc: a
   el.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); activate(it as any); } });
   return el;
 }
+/** Generators and filters: their thumbnail (or the shipped one of the same kind), like Substance's. */
+function fxCard(it: LibPreset) {
+  const isGen = it.id.startsWith('gen:'); const d = it.doc || {}; const u = fxThumb(it);
+  const where = isGen ? 'Adds to the selected layer’s mask' : d.content && d.mask ? 'Adds to the selected layer (or its mask when the mask is selected)' : d.content ? 'Adds to the selected layer’s content' : 'Adds to the selected layer’s mask';
+  const el = h('button.card.fx', { type: 'button', 'data-id': it.id, draggable: 'true', title: `${it.name}\n${it.description || ''}\n${where} · double-click or drag onto a layer` },
+    h('span.card-img', {}, thumbOrWait(it.id, u, isGen ? 'gen' : 'filter', 28)),
+    h('span.card-name', { text: it.name }), h('span.card-src', { text: isGen ? 'Generator' : d.content && d.mask ? 'Filter · layer or mask' : d.content ? 'Filter · layer' : 'Filter · mask' }));
+  el.addEventListener('dragstart', (e) => { e.dataTransfer!.setData(ASSET_MIME, it.id); e.dataTransfer!.effectAllowed = 'copy'; document.body.classList.add('dragging-asset'); });
+  el.addEventListener('dragend', () => document.body.classList.remove('dragging-asset'));
+  el.addEventListener('dblclick', () => activate(it as any));
+  el.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); activate(it as any); } });
+  return el;
+}
 export function activate(it: Item | undefined | null) {
   if (!it) return;
   if (it.id.startsWith('smask:')) { C.applySmartMask((it as any).doc); return; }
+  if (it.id.startsWith('gen:')) { C.addGeneratorAsset(activeLayer(), it as any); return; }
+  if (it.id.startsWith('filt:')) { C.addFilterAsset(activeLayer(), it as any); return; }
   if (it.id.startsWith('brush:')) { C.applyBrushPreset((it as any).doc); return; }
   if (it.id.startsWith('smart:')) { C.addSmart(it as LibSmart); return; }
   if (it.id.startsWith('mat:')) C.addMaterialLayer(it as LibMaterial);
@@ -233,6 +253,6 @@ export function activate(it: Item | undefined | null) {
 }
 export function findAsset(id: string) {
   const ix = library.index; if (!ix) return null;
-  return [...ix.materials, ...ix.alphas, ...ix.decals, ...ix.hdris, ...(ix.smart || []), ...(ix.smartmasks || []), ...(ix.brushes || [])].find((x) => x.id === id) || null;
+  return [...ix.materials, ...ix.alphas, ...ix.decals, ...ix.hdris, ...(ix.smart || []), ...(ix.smartmasks || []), ...(ix.generators || []), ...(ix.filters || []), ...(ix.brushes || [])].find((x) => x.id === id) || null;
 }
 export { loadLibrary };

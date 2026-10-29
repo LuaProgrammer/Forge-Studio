@@ -21,11 +21,14 @@ import { faceAtUV } from '../engine/stroke';
 import { decalDown, decalUp } from '../engine/decaltool';
 import * as THREE from 'three';
 import { bakeAllSets, bakeState } from '../engine/bake';
+import { generatorAssets, filterAssets, findFxAsset, fxThumb, applyGeneratorTo, applyMaskFilterTo, contentFilter, generatorDoc, maskFilterDoc, contentFilterDoc, generatorParams, type FxTarget } from '../engine/fxassets';
+import { openPicker, pickHint, type PickItem } from './assetpicker';
+import type { LibPreset } from '../io/api';
 import { loadLibrary, library } from '../io/library';
 import { saveProject } from '../io/project';
 import { exportGLB } from '../io/export';
 import { reloadMesh, regenerateUVs } from '../io/meshio';
-import { bus, randKey, rgbToHex } from '../util';
+import { bus, randKey, rgbToHex, h } from '../util';
 import { raycastAt, readAt } from '../engine/stroke';
 import { toast } from './toast';
 import { modal, refreshWidgets } from './widgets';
@@ -235,6 +238,8 @@ export function addEffect(type: EffectType, p?: Record<string, any>, L: Layer | 
     L.mask.effects.splice(i >= 0 ? i + 1 : L.mask.effects.length, 0, e);
   });
   S.active = L.id; S.target = 'mask'; S.effect = e.id;
+  // a new, empty generator or filter opens its picker (as in Substance)
+  if ((type === 'generator' || type === 'filter') && !p) pickHint.effect = e.id;
   bus.emit('layers'); bus.emit('layer-props');
   warnMeshMap(e);
 }
@@ -563,4 +568,81 @@ export function syncTileStroke(L: Layer, e: MaskEffect) {
   if (C.fill.ch.color.v !== p.tStrokeCol) { C.fill.ch.color.v = p.tStrokeCol || '#1a1a1a'; C.fillDirty = true; }
   markAll();
   if (fresh) select(L, 'mask', e.id);
+}
+
+// ---------------------------------------------------------------- generators and filters from the Library
+const pickItem = (ic: string) => (a: LibPreset): PickItem => ({ id: a.id, name: a.name, group: a.group || (a.origin === 'custom' ? 'Custom' : 'Presets'), thumb: fxThumb(a), icon: ic, title: a.description || '' });
+const fxChanged = (L: Layer, e: MaskEffect) => { e.srcDirty = true; e.thumbDirty = true; if (L.mask) L.mask.dirty = true; markAll(); bus.emit('layers'); bus.emit('layer-props'); };
+/** The generator picker for a generator effect: Substance's grid of generators with a search box. */
+export function pickGenerator(anchor: HTMLElement, L: Layer, e: MaskEffect) {
+  openPicker(anchor, {
+    title: 'Generators', current: e.p.preset ?? null, items: generatorAssets().map(pickItem('gen')),
+    empty: 'No generators found. They live in <span class="mono">Library\\Presets\\Generators</span>.',
+    onPick: (id) => {
+      const a = findFxAsset(id); if (!a) return;
+      editLayer(L, 'generator ' + a.name); applyGeneratorTo(e, a); commitParamEdit();
+      fxChanged(L, e); syncTileStroke(L, e); warnMeshMap(e);
+    },
+    footer: [h('button.btn.small.ghost', { type: 'button', text: 'Save current as preset…', onclick: () => saveGeneratorPreset(e) })],
+  });
+}
+/** The filter picker for a mask filter or levels effect. */
+export function pickMaskFilter(anchor: HTMLElement, L: Layer, e: MaskEffect) {
+  openPicker(anchor, {
+    title: 'Filters', current: e.p.preset ?? null, items: filterAssets('mask').map(pickItem('filter')),
+    empty: 'No mask filters found. They live in <span class="mono">Library\\Presets\\Filters</span>.',
+    onPick: (id) => { const a = findFxAsset(id); if (!a) return; editLayer(L, 'filter ' + a.name); applyMaskFilterTo(e, a); commitParamEdit(); fxChanged(L, e); },
+    footer: [h('button.btn.small.ghost', { type: 'button', text: 'Save current as preset…', onclick: () => saveMaskFilterPreset(e) })],
+  });
+}
+/** The filter picker for adding a layer (content) effect. */
+export function pickContentFilter(anchor: HTMLElement, L: Layer, after?: () => void) {
+  openPicker(anchor, {
+    title: 'Layer filters', items: filterAssets('content').map(pickItem('filter')),
+    empty: 'No layer filters found. They live in <span class="mono">Library\\Presets\\Filters</span>.',
+    onPick: (id) => { const a = findFxAsset(id); if (a) addFilterAsset(L, a, 'content'); after?.(); },
+  });
+}
+/** Add a generator from the Library to a layer's mask (shelf double-click or drop). */
+export function addGeneratorAsset(L: Layer | null, a: LibPreset) {
+  if (!L) { toast('Select a layer first'); return; }
+  addEffect('generator', generatorParams(a), L);
+  const e = activeEffect(); if (e && e.type === 'generator') { e.name = a.name; bus.emit('layers'); }
+}
+/** Add a filter from the Library: to the mask when the mask is selected (and the filter works there), else to the layer's content. */
+export function addFilterAsset(L: Layer | null, a: LibPreset, where?: FxTarget) {
+  if (!L) { toast('Select a layer first'); return; }
+  const d = a.doc || {};
+  const target: FxTarget = where || (S.target === 'mask' && d.mask ? 'mask' : d.content ? 'content' : 'mask');
+  if (target === 'mask') {
+    if (!d.mask) { toast(a.name + ' only works on a layer’s content.'); return; }
+    addEffect(d.mask.type === 'levels' ? 'levels' : 'filter', {}, L);
+    const e = activeEffect(); if (e) { applyMaskFilterTo(e, a); fxChanged(L, e); }
+    return;
+  }
+  if (!d.content || L.type === 'folder') { toast(L.type === 'folder' ? 'Folders have no content of their own: add it to a mask, or to a layer inside.' : a.name + ' only works in a mask.'); return; }
+  const { type, p } = contentFilter(a);
+  layerChange(L, 'add ' + a.name.toLowerCase(), () => { const fx = newCfx(type); fx.p = p; (L as any).cfx = [...cfxOf(L), fx]; });
+  select(L); markAll(); bus.emit('layer-props');
+}
+async function savePresetDoc(kind: 'generator' | 'filter', doc: any) {
+  try { const r = await api.savePreset(kind, doc.name, doc); await loadLibrary(true); bus.emit('layer-props'); toast('Saved to ' + r.path, 'ok', undefined, 6000); }
+  catch (err: any) { toast('Could not save: ' + err.message, 'bad'); }
+}
+export async function saveGeneratorPreset(e: MaskEffect) {
+  const base = findFxAsset(e.p.preset);
+  const name = await askText('Save generator preset', 'Name', (base?.name || e.name || 'Generator') + ' (mine)', 'Save'); if (!name?.trim()) return;
+  const doc = generatorDoc(e, name.trim(), base?.description || '');
+  await savePresetDoc('generator', doc);
+  const a = library.index?.generators?.find((x) => x.origin === 'custom' && x.name === doc.name); if (a) { e.p.preset = a.id; e.name = a.name; bus.emit('layers'); bus.emit('layer-props'); }
+}
+export async function saveMaskFilterPreset(e: MaskEffect) {
+  const base = findFxAsset(e.p.preset);
+  const name = await askText('Save filter preset', 'Name', (base?.name || e.name || 'Filter') + ' (mine)', 'Save'); if (!name?.trim()) return;
+  await savePresetDoc('filter', maskFilterDoc(e, name.trim()));
+}
+export async function saveContentFilterPreset(type: CfxType, p: Record<string, any>) {
+  const base = findFxAsset(p.preset);
+  const name = await askText('Save filter preset', 'Name', (base?.name || CFX_LABEL[type]) + ' (mine)', 'Save'); if (!name?.trim()) return;
+  await savePresetDoc('filter', contentFilterDoc(type, p, name.trim()));
 }

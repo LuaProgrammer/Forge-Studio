@@ -1,0 +1,11 @@
+{
+ "kind": "generator",
+ "version": 1,
+ "name": "Crystals",
+ "description": "Faceted crystal pattern.",
+ "base": 1,
+ "params": {
+  "nKind": 4,
+  "scale": 8
+ }
+}

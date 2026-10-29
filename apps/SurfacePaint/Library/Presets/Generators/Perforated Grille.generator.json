@@ -1,0 +1,15 @@
+{
+ "kind": "generator",
+ "version": 1,
+ "name": "Perforated Grille",
+ "description": "Round holes in a honeycomb: use on Opacity to cut a grille.",
+ "base": 17,
+ "params": {
+  "tShape": 1,
+  "tLayout": 3,
+  "tX": 24,
+  "tSX": 0.62,
+  "tSY": 0.62,
+  "tSoft": 0.01
+ }
+}

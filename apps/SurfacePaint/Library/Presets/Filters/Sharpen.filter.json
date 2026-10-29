@@ -1,0 +1,11 @@
+{
+ "kind": "filter",
+ "version": 1,
+ "name": "Sharpen",
+ "description": "Crisper detail in the layer's content.",
+ "base": "sharpen",
+ "content": {
+  "amount": 1,
+  "radius": 1.5
+ }
+}

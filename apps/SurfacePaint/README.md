@@ -37,7 +37,8 @@ Both hold the same folders, and the Assets panel lists your Custom Imports first
 | `HDRIs` | `.hdr` or `.exr` skies for viewport lighting. |
 | `Brushes` | Brush presets. |
 | `Export Presets` | Your export map layouts. |
-| `Generators` | Mask generators (coming next). |
+| `Generators` | Generator presets (`*.generator.json`): which generator and its settings, with an optional `.png` thumbnail beside it. |
+| `Filters` | Filter presets (`*.filter.json`) for masks and layer effects. |
 
 Projects saved before this layout still open: their old Library paths are found in the new folders.
 | `Model Presets For texture tests` | Meshes offered as presets in the New project window. |
@@ -199,6 +200,8 @@ Tool 3. Paths are live on paint layers and in masks, like Substance's paint alon
 ## Masks
 
 Right-click a layer's mask slot, or use the mask and effect buttons above the layer list. A mask is a stack of effects: Generator (edges, cavities, AO, thickness, dirt, edge wear, facing direction, position gradient, noise), Paint, Fill (a value or a grayscale image), Levels, Filter (blur, threshold, contrast), Color selection (picks parts from the baked ID map) and Compare mask (reuses another layer's mask). Drag one layer onto another layer's mask slot to use the shape you painted on it as that mask. Dropping a layer onto the middle of another asks what to do: use it as a mask, as an inverted mask, put both in a new folder, or just move it above or below.
+
+**Generators and filters are Library assets**, as in Substance Painter. A generator or filter in a mask shows a big slot with its picture and name: click it for a grid of every generator (or filter) in the Library, with a search box. The ≡ menu at the right of its header saves the current settings as your own preset (into `Library\Custom Imports\Generators` or `Filters`), or resets it. A new, empty generator or filter opens its picker straight away. Layer effects use the same grid (*Add filter…*). In the Assets panel the Generators and Filters tabs list them all: double-click one, or drag it onto a layer, to add it to that layer (a generator goes in the mask; a filter goes on the layer's content, or in its mask when the mask is selected). A preset only stores settings; the generator or filter itself is part of the app, and `base` in the file says which one it uses.
 
 **Invert** a mask by double-clicking its thumbnail (or Invert mask in its menu or Properties). It flips the whole mask with one switch instead of adding a filter; the thumbnail shows a small "inv" badge. Projects from older versions that inverted with an Invert filter on top get the switch instead when you open them.
 

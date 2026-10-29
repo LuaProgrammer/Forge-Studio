@@ -4,8 +4,8 @@
 //! Folder layout (inside Library/):
 //!   Presets/         assets that ship with SurfacePaint. Read-only: the app never writes here.
 //!   Custom Imports/  your own assets: everything you save from the app lands here, and you can drop files in.
-//! Both hold the same kinds of folder: Materials, Smart Materials, Smart Masks, Alphas, Decals, HDRIs, Brushes,
-//! Export Presets, Generators. Materials are PBR sets (Poly Haven, ambientCG, cgbookcase…); zips are unpacked on scan.
+//! Both hold the same kinds of folder: Materials, Smart Materials, Smart Masks, Generators, Filters, Alphas, Decals,
+//! HDRIs, Brushes, Export Presets. Materials are PBR sets (Poly Haven, ambientCG, cgbookcase…); zips are unpacked on scan.
 use serde_json::{json, Map, Value};
 use sha1::{Digest, Sha1};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -147,7 +147,7 @@ pub fn thumb_key(asset_id: &str, mtime: f64) -> String {
 }
 
 /// The kinds of asset folder inside Presets/ and Custom Imports/.
-pub const KINDS: &[&str] = &["Materials", "Smart Materials", "Smart Masks", "Alphas", "Decals", "HDRIs", "Brushes", "Export Presets", "Generators"];
+pub const KINDS: &[&str] = &["Materials", "Smart Materials", "Smart Masks", "Generators", "Filters", "Alphas", "Decals", "HDRIs", "Brushes", "Export Presets"];
 /// Where everything the app saves goes.
 pub const CUSTOM: &str = "Custom Imports";
 /// (folder, origin, shelf group): your own assets are listed first.
@@ -210,7 +210,11 @@ fn smart_materials(root: &Path) -> Vec<Value> {
 
 /// kind → (folder in the Library, id prefix): small JSON presets saved from the app.
 pub fn preset_kind(kind: &str) -> Option<(&'static str, &'static str)> {
-    match kind { "smart-mask" => Some(("Smart Masks", "smask")), "brush" => Some(("Brushes", "brush")), "export-preset" => Some(("Export Presets", "xpre")), _ => None }
+    match kind {
+        "smart-mask" => Some(("Smart Masks", "smask")), "brush" => Some(("Brushes", "brush")), "export-preset" => Some(("Export Presets", "xpre")),
+        "generator" => Some(("Generators", "gen")), "filter" => Some(("Filters", "filt")),
+        _ => None,
+    }
 }
 
 fn presets(root: &Path, kind: &str) -> Vec<Value> {
@@ -223,8 +227,11 @@ fn presets(root: &Path, kind: &str) -> Vec<Value> {
             let Ok(doc) = read_json(&p) else { continue };
             if doc.get("kind").and_then(|k| k.as_str()) != Some(kind) { continue; }
             let name = doc.get("name").and_then(|v| v.as_str()).filter(|s| !s.is_empty()).map(String::from).unwrap_or_else(|| stem_of(&p).split('.').next().unwrap_or("").to_string());
+            // "Dirt.generator.json" may have a thumbnail beside it: "Dirt.generator.png"
+            let thumb = p.with_extension("png");
             out.push(json!({"id": format!("{}:{}", prefix, rel(&p, root)), "name": name, "description": doc.get("description").cloned().unwrap_or(json!("")),
-                "path": rel(&p, root), "mtime": mtime(&p), "doc": doc, "origin": origin, "group": group}));
+                "path": rel(&p, root), "mtime": mtime(&p), "doc": doc, "origin": origin, "group": group,
+                "preview": if thumb.is_file() { json!(rel(&thumb, root)) } else { Value::Null }}));
         }
     }
     out
@@ -324,6 +331,7 @@ pub fn scan(root: &Path) -> Value {
     json!({
         "materials": materials, "alphas": images("Alphas", "alpha"), "decals": images("Decals", "decal"), "hdris": hdris,
         "smart": smart_materials(root), "smartmasks": presets(root, "smart-mask"), "brushes": presets(root, "brush"),
-        "exportPresets": presets(root, "export-preset"), "warnings": warnings,
+        "exportPresets": presets(root, "export-preset"), "generators": presets(root, "generator"), "filters": presets(root, "filter"),
+        "warnings": warnings,
     })
 }

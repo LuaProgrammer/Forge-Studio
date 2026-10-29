@@ -1,0 +1,16 @@
+{
+ "kind": "generator",
+ "version": 1,
+ "name": "Floor Plates",
+ "description": "Square plates with gaps and a slight random brightness.",
+ "base": 17,
+ "params": {
+  "tShape": 0,
+  "tX": 6,
+  "tSX": 0.94,
+  "tSY": 0.94,
+  "tRound": 0.04,
+  "tSoft": 0.02,
+  "tLumR": 0.3
+ }
+}

@@ -1,0 +1,8 @@
+{
+ "kind": "filter",
+ "version": 1,
+ "name": "Hue Saturation",
+ "description": "Shift the hue, saturation and lightness.",
+ "base": "hsl",
+ "content": {}
+}

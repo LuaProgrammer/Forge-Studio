@@ -7,6 +7,7 @@ import { h } from '../util';
 import { slider, section, note, selectRow, btn } from './widgets';
 import { icon } from './icons';
 import * as C from './commands';
+import { cfxLabel } from '../engine/fxassets';
 
 const pct = (v: number) => Math.round(v * 100) + '';
 export function cfxSections(L: Layer, rerender: () => void): HTMLElement[] {
@@ -17,7 +18,8 @@ export function cfxSections(L: Layer, rerender: () => void): HTMLElement[] {
   const cards = list.map((e, i) => {
     const head = h('div.cfx-head', {},
       h('button.eye', { type: 'button', title: e.on ? 'Turn off' : 'Turn on', html: icon(e.on ? 'eye' : 'eyeOff', 13), onclick: () => { editLayer(L, 'layer effect'); e.on = !e.on; commitParamEdit(); markAll(); rerender(); } }),
-      h('b', { text: CFX_LABEL[e.type] }), h('span.grow'),
+      h('b', { text: cfxLabel(e.type, e.p), title: CFX_LABEL[e.type] }), h('span.grow'),
+      h('button.ib.mini', { type: 'button', title: 'Save these settings as a filter preset (Library › Custom Imports › Filters)', html: icon('save', 12), onclick: () => C.saveContentFilterPreset(e.type, e.p) }),
       h('button.ib.mini', { type: 'button', title: 'Move up (applied earlier)', disabled: i === 0, html: icon('chevron', 11), style: { transform: 'rotate(-90deg)' }, onclick: () => { C.moveCfx(L, e.id, -1); rerender(); } }),
       h('button.ib.mini', { type: 'button', title: 'Move down (applied later)', disabled: i === list.length - 1, html: icon('chevron', 11), style: { transform: 'rotate(90deg)' }, onclick: () => { C.moveCfx(L, e.id, 1); rerender(); } }),
       h('button.ib.mini', { type: 'button', title: 'Remove', html: icon('trash', 12), onclick: () => { C.removeCfx(L, e.id); rerender(); } }));
@@ -34,6 +36,13 @@ export function cfxSections(L: Layer, rerender: () => void): HTMLElement[] {
   return [section('Layer effects', [
     note(list.length ? 'Applied top to bottom to this layer’s own paint or fill, before it blends with the layers below.' : 'Filters on this layer’s own content: colour correction, levels, blur, sharpen, warp. They do not touch the mask.', 'dim'),
     ...cards,
-    h('div.fxgrid', {}, ...CFX_ORDER.map((t) => btn(CFX_LABEL[t], () => { C.addCfx(L, t); rerender(); }, 'small ghost'))),
+    addFilterBtn(L, rerender),
   ], { id: 'cfx' })];
+}
+
+/** "Add filter…": the Library's layer filters in a picker (Substance style). */
+function addFilterBtn(L: Layer, rerender: () => void) {
+  const b = h('button.btn.small.pk-add', { type: 'button', title: 'Choose a filter from the Library', html: icon('filter', 13) + '<span>Add filter…</span>' });
+  b.addEventListener('click', () => C.pickContentFilter(b, L, rerender));
+  return b;
 }

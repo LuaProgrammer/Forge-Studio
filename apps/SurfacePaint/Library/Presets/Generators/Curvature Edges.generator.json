@@ -1,0 +1,8 @@
+{
+ "kind": "generator",
+ "version": 1,
+ "name": "Curvature Edges",
+ "description": "Convex edges from the baked curvature.",
+ "base": 4,
+ "params": {}
+}

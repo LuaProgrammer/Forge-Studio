@@ -485,6 +485,8 @@ function setupDrops(vp: HTMLElement, zone: HTMLElement) {
       if ((e.ctrlKey || e.metaKey) && (id.startsWith('smart:') || id.startsWith('mat:'))) { C.addMaterialOnId(id.startsWith('smart:') ? 'smart' : 'mat', a, e.clientX, e.clientY); return; }
       if (id.startsWith('smart:')) { C.addSmart(a); return; }
       if (id.startsWith('smask:')) { C.applySmartMask(a.doc); return; }
+      if (id.startsWith('gen:')) { C.addGeneratorAsset(activeLayer(), a); return; }
+      if (id.startsWith('filt:')) { C.addFilterAsset(activeLayer(), a); return; }
       if (id.startsWith('brush:')) { C.applyBrushPreset(a.doc); return; }
       if (id.startsWith('mat:')) { if (!raycastAt(e.clientX, e.clientY) && !M.model) return; C.addMaterialLayer(a); }
       else if (id.startsWith('hdri:')) C.setEnv(a);

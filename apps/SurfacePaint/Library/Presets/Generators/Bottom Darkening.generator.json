@@ -1,0 +1,14 @@
+{
+ "kind": "generator",
+ "version": 1,
+ "name": "Bottom Darkening",
+ "description": "Darker towards the bottom of the model.",
+ "base": 2,
+ "params": {
+  "axis": 1,
+  "gStart": 0.0,
+  "gEnd": 0.45,
+  "gWob": 0.08,
+  "scale": 6
+ }
+}

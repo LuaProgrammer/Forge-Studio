@@ -218,6 +218,11 @@ function layerRow(L: Layer, depth: number) {
     const assetId = e.dataTransfer?.getData(ASSET_MIME);
     if (assetId) {
       if (assetId.startsWith('smart:')) { const sm = library.index?.smart?.find((x) => x.id === assetId); if (sm) C.addSmart(sm, { list: f.list, index: f.index + (zone === 'below' ? 0 : 1) }); return; }
+      if (assetId.startsWith('gen:') || assetId.startsWith('filt:')) {
+        const a = [...(library.index?.generators || []), ...(library.index?.filters || [])].find((x) => x.id === assetId);
+        if (a) { C.select(L); if (assetId.startsWith('gen:')) C.addGeneratorAsset(L, a); else C.addFilterAsset(L, a); }
+        return;
+      }
       if (assetId.startsWith('smask:')) { const sm = library.index?.smartmasks?.find((x) => x.id === assetId); if (sm) { C.select(L); C.applySmartMask(sm.doc, L); } return; }
       const m = library.index?.materials.find((x) => x.id === assetId);
       if (m) { if (L.type === 'fill') C.applyMaterial(L as FillLayer, m); else C.addMaterialLayer(m, { list: f.list, index: f.index + (zone === 'below' ? 0 : 1) }); return; }

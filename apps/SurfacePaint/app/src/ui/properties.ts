@@ -7,7 +7,7 @@ const PROJ0 = { scale: FILL0.scale, rotation: FILL0.rotation, offsetU: FILL0.off
 import { needsMeshMap } from '../engine/masks';
 import { applyPath, removeLastPathPoint, path, pickHook, readAt, pathSnap, commitPathEdit } from '../engine/stroke';
 import { pathEdit, canLivePath, layerPaths, selectPath, deletePath, togglePathVisible, clearOrDeletePath, finishPath, bakePaths, bakeAnyPaths } from '../engine/paths';
-import { GEN_DEFS, GEN_BY_ID, migrateGen, genDefaults } from '../engine/generators';
+import { GEN_BY_ID, migrateGen, genDefaults } from '../engine/generators';
 import { arcOf, fitArc, setArc, regenArc, selectAllPoints } from '../engine/pathshape';
 import { arcPlace, sunDirection, setSunDirection } from '../engine/viewport';
 import * as THREE from 'three';
@@ -15,7 +15,7 @@ import { library } from '../io/library';
 import { api } from '../io/api';
 import { M } from '../engine/model';
 import { bus, h, hexToRgb, rgbToHex } from '../util';
-import { slider, colorRow, selectRow, toggleRow, seg, section, iconBtn, btn, note, refreshWidgets, dial, sub, soloable } from './widgets';
+import { slider, colorRow, selectRow, toggleRow, seg, section, iconBtn, btn, note, refreshWidgets, dial, sub, soloable, showMenu } from './widgets';
 import { ASSET_MIME } from './layerspanel';
 import { icon } from './icons';
 import { toast } from './toast';
@@ -27,6 +27,8 @@ import { linkedInOtherSets } from '../engine/sets';
 import { geoSection } from './geopanel';
 import { paintToolSections, screenStencilSection, pressureCurveEditor } from './painttools';
 import { cfxSections } from './cfxpanel';
+import { pickerButton, pickHint } from './assetpicker';
+import { findFxAsset, fxThumb, generatorAssets, filterAssets, generatorLabel, filterLabel, generatorParams } from '../engine/fxassets';
 import { hasGeoMask } from '../engine/geomask';
 
 let root: HTMLElement; let title: HTMLElement; let preview: HTMLElement;
@@ -510,14 +512,11 @@ function effectSections(L: Layer, e: MaskEffect): HTMLElement[] {
     // the tile generator's stroke layer follows every change
     const gchg = () => { changed(); C.syncTileStroke(L, e); };
     const def = GEN_BY_ID.get(p.type);
-    const opts = GEN_DEFS.map((d) => ({ v: d.id, l: d.group + ' · ' + d.name }));
-    const kids: (HTMLElement | null)[] = [warn,
-      selectRow('Generator', opts, () => p.type, (v) => {
-        editLayer(L, 'generator'); p.type = +v;
-        // a new generator starts from its own defaults (keeps the picked image)
-        for (const c of GEN_BY_ID.get(p.type)?.ctls || []) if (c.k && c.def !== undefined) p[c.k] = c.def;
-        commitParamEdit(); gchg(); render(); bus.emit('layers');
-      })];
+    // Substance-style slot: the chosen generator's picture and name; click for the grid of every generator in the Library
+    const gAsset = findFxAsset(p.preset) || generatorAssets().find((a) => a.origin === 'preset' && +a.doc.base === +p.type) || null;
+    const gBtn = pickerButton({ id: gAsset?.id, label: generatorLabel(e), thumb: fxThumb(gAsset), icon: 'gen', title: 'Choose a generator from the Library', open: (b) => C.pickGenerator(b, L, e) });
+    openPending(gBtn);
+    const kids: (HTMLElement | null)[] = [gBtn, warn];
     if (def?.help) kids.push(note(def.help, 'dim'));
     if (p.tStrokeOf) kids.push(note('This is the <b>stroke</b> of a tile pattern on the layer below: change the pattern and the stroke there, they update this layer. Its colour is this layer’s Base colour.', 'dim'));
     const edit = (k: string) => () => editLayer(L, k);
@@ -550,7 +549,10 @@ function effectSections(L: Layer, e: MaskEffect): HTMLElement[] {
         selectRow('From anchor', [{ v: '', l: anchors.length ? 'None' : 'None (add an anchor point first)' }, ...anchors.map((A) => ({ v: String(A.id), l: A.name }))], () => (p.anchor == null ? '' : String(p.anchor)), (v) => { editLayer(L, 'micro details'); p.anchor = v === '' ? null : +v; commitParamEdit(); gchg(); render(); }, 'Painted height at an anchor point (bolts, seams, scratches) adds its own edges and cavities'),
         p.anchor != null ? S1('Micro detail strength', { min: 0, max: 2, def: FX0().micro, get: () => p.micro ?? 0.6, set: (v: number) => (p.micro = v), fmt: pct }) : null);
     }
-    out.push(section('Generator', kids, { id: 'fx-gen' }));
+    out.push(section('Generator', kids, { id: 'fx-gen', right: fxMenu([
+      { label: 'Save as generator preset…', run: () => C.saveGeneratorPreset(e) },
+      { label: 'Reset to ' + (gAsset ? `“${gAsset.name}”` : 'defaults'), run: () => { editLayer(L, 'reset generator'); if (gAsset) { const keep = p.preset; Object.assign(e, { p: { ...generatorParams(gAsset), preset: keep } }); } else { for (const c of def?.ctls || []) if (c.k && c.def !== undefined) p[c.k] = c.def; } commitParamEdit(); e.srcDirty = true; gchg(); render(); bus.emit('layers'); } },
+    ]) }));
   } else if (e.type === 'fill') {
     const imgs = [...(library.index?.alphas || []), ...(library.index?.decals || [])];
     const kids: (HTMLElement | null)[] = [
@@ -579,22 +581,28 @@ function effectSections(L: Layer, e: MaskEffect): HTMLElement[] {
       toggleRow('Invert', () => p.invert, (v) => { editLayer(L, 'anchor'); p.invert = v; changed(); }),
     ], { id: 'fx-anchor' }));
   } else if (e.type === 'levels') {
-    out.push(section('Levels', [
+    const lAsset = findFxAsset(p.preset) || filterAssets('mask').find((a) => a.origin === 'preset' && a.doc.base === 'levels') || null;
+    const lBtn = pickerButton({ id: lAsset?.id, label: filterLabel(e), thumb: fxThumb(lAsset), icon: 'levels', title: 'Choose a filter from the Library', open: (b) => C.pickMaskFilter(b, L, e) });
+    openPending(lBtn);
+    out.push(section('Levels', [lBtn,
       S1('Input black', { min: 0, max: 1, def: FX0().inMin, get: () => p.inMin, set: (v: number) => (p.inMin = v) }, false),
       S1('Input white', { min: 0, max: 1, def: FX0().inMax, get: () => p.inMax, set: (v: number) => (p.inMax = v) }, false),
       S1('Gamma', { min: 0.1, max: 4, def: FX0().gamma, get: () => p.gamma, set: (v: number) => (p.gamma = v) }, false),
       S1('Output black', { min: 0, max: 1, def: FX0().outMin, get: () => p.outMin, set: (v: number) => (p.outMin = v) }, false),
       S1('Output white', { min: 0, max: 1, def: FX0().outMax, get: () => p.outMax, set: (v: number) => (p.outMax = v) }, false),
       h('div.row', {}, btn('Invert', () => { editLayer(L, 'levels'); [p.outMin, p.outMax] = [p.outMax, p.outMin]; commitParamEdit(); changed(false); refreshWidgets(); }, 'small ghost'), btn('Reset', () => { editLayer(L, 'levels'); Object.assign(p, { inMin: 0, inMax: 1, gamma: 1, outMin: 0, outMax: 1 }); commitParamEdit(); changed(false); refreshWidgets(); }, 'small ghost')),
-    ], { id: 'fx-levels' }));
+    ], { id: 'fx-levels', right: fxMenu([{ label: 'Save as filter preset…', run: () => C.saveMaskFilterPreset(e) }]) }));
   } else if (e.type === 'filter') {
-    const kids: (HTMLElement | null)[] = [selectRow('Filter', [{ v: 'blur', l: 'Blur' }, ...(p.kind === 'invert' ? [{ v: 'invert', l: 'Invert (old)' }] : []), { v: 'threshold', l: 'Threshold' }, { v: 'contrast', l: 'Contrast' }], () => p.kind, (v) => { editLayer(L, 'filter'); p.kind = v; commitParamEdit(); changed(false); render(); bus.emit('layers'); })];
+    const fAsset = findFxAsset(p.preset) || filterAssets('mask').find((a) => a.origin === 'preset' && a.doc.base === p.kind) || null;
+    const fBtn = pickerButton({ id: fAsset?.id, label: filterLabel(e), thumb: fxThumb(fAsset), icon: 'filter', title: 'Choose a filter from the Library', open: (b) => C.pickMaskFilter(b, L, e) });
+    openPending(fBtn);
+    const kids: (HTMLElement | null)[] = [fBtn];
     if (p.kind === 'invert') kids.push(note('An old-style invert filter. The mask now has one Invert switch instead (double-click its thumbnail).', 'dim'),
       h('div.row', {}, btn('Use the mask’s Invert switch instead', () => C.convertInvertFilter(L, e), 'small')));
     if (p.kind === 'blur') kids.push(S1('Radius (px)', { min: 0.5, max: 64, step: 0.5, def: FX0().radius, get: () => p.radius, set: (v: number) => (p.radius = v) }, false));
     if (p.kind === 'threshold') kids.push(S1('Level', { min: 0, max: 1, def: FX0().level, get: () => p.level, set: (v: number) => (p.level = v) }, false), S1('Softness', { min: 0, max: 1, def: FX0().soft, get: () => p.soft, set: (v: number) => (p.soft = v) }, false));
     if (p.kind === 'contrast') kids.push(S1('Contrast', { min: 0, max: 10, step: 0.05, def: FX0().contrast, get: () => p.contrast, set: (v: number) => (p.contrast = v) }, false), S1('Brightness', { min: -1, max: 1, def: FX0().offset, get: () => p.offset, set: (v: number) => (p.offset = v) }, false));
-    out.push(section('Filter', kids, { id: 'fx-filter' }));
+    out.push(section('Filter', kids, { id: 'fx-filter', right: fxMenu([{ label: 'Save as filter preset…', run: () => C.saveMaskFilterPreset(e) }]) }));
   } else if (e.type === 'colorsel') {
     const cols: string[] = p.colors;
     const md = M.model; const partCols = (md?.partNames || []).map((n, i) => { const c = (window as any).THREE_HSL ? null : null; void c; const hh = (i * 0.61803398875) % 1; return { n, hex: hslHex(hh, 0.62, 0.55) }; });
@@ -622,6 +630,18 @@ function effectSections(L: Layer, e: MaskEffect): HTMLElement[] {
   }
   out.push(common);
   return out;
+}
+/** The ≡ menu at the right of a generator / filter section header (Substance's preset menu). */
+function fxMenu(items: { label: string; run: () => void }[]) {
+  const b = h('button.ib.sec-menu', { type: 'button', title: 'Presets', 'aria-label': 'Presets', html: icon('menu', 14) });
+  b.addEventListener('click', (ev) => { ev.stopPropagation(); const r = b.getBoundingClientRect(); showMenu(items, r.left, r.bottom + 2); });
+  return b;
+}
+/** Open the picker of an effect that was just added (once its button is on screen). */
+function openPending(btnEl: HTMLElement) {
+  const id = activeEffect()?.id; if (id == null || pickHint.effect !== id) return;
+  pickHint.effect = null;
+  requestAnimationFrame(() => { if (btnEl.isConnected) btnEl.click(); });
 }
 function findLayerName(id: number) { return allLayers().find((x) => x.id === id)?.name; }
 function hslHex(hh: number, s: number, l: number) {

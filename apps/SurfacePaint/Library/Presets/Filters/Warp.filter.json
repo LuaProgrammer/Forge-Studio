@@ -1,0 +1,12 @@
+{
+ "kind": "filter",
+ "version": 1,
+ "name": "Warp",
+ "description": "Bends the content with noise.",
+ "base": "warp",
+ "content": {
+  "amount": 0.02,
+  "scale": 8,
+  "seed": 1
+ }
+}

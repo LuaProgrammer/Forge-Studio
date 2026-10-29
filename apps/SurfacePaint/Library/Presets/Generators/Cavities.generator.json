@@ -1,0 +1,8 @@
+{
+ "kind": "generator",
+ "version": 1,
+ "name": "Cavities",
+ "description": "Concave creases and holes from the baked curvature.",
+ "base": 5,
+ "params": {}
+}

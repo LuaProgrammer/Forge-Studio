@@ -520,6 +520,16 @@ class Handler(BaseHTTPRequestHandler):
                 self._write_body_to(lib_root() / ".cache" / "thumbs" / f"{key}.png")
                 _library_cache = None
                 return self._send_json({"ok": True, "url": f"/thumbs/{key}.png"})
+            if path.startswith("/api/preset-thumb/"):  # a PNG thumbnail for a preset you saved
+                rest = path[len("/api/preset-thumb/"):].split("/", 1)
+                if rest[0] not in library.PRESET_KINDS or len(rest) < 2:
+                    return self._err("Unknown preset kind")
+                folder, _ = library.PRESET_KINDS[rest[0]]
+                dest = lib_root() / library.CUSTOM / folder / f"{safe_name(rest[1], 'Preset')}.{rest[0]}.png"
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                self._write_body_to(dest)
+                _library_cache = None
+                return self._send_json({"ok": True})
             if path.startswith("/api/preset/"):
                 rest = path[len("/api/preset/"):].split("/", 1)
                 kind = rest[0]

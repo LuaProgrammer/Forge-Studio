@@ -353,6 +353,16 @@ async fn put(srv: &Arc<Server>, path: &str, h: &HeaderMap, body: Body) -> Result
         srv.drop_library_cache();
         return Ok(json_resp(&json!({"ok": true, "url": format!("/thumbs/{key}.png")}), 200, false));
     }
+    if let Some(rest) = path.strip_prefix("/api/preset-thumb/") {
+        // a PNG thumbnail for a preset you saved: Custom Imports/<kind folder>/<name>.<kind>.png
+        let (kind, name) = rest.split_once('/').unwrap_or((rest, ""));
+        let Some((folder, _)) = library::preset_kind(kind) else { return Ok(err("Unknown preset kind", 400)) };
+        if name.is_empty() { return Ok(err("Unknown preset kind", 400)); }
+        let name = safe_name(name, "Preset");
+        write_body_to(&srv.lib_root().join(library::CUSTOM).join(folder).join(format!("{name}.{kind}.png")), body, len).await?;
+        srv.drop_library_cache();
+        return Ok(json_resp(&json!({"ok": true}), 200, false));
+    }
     if let Some(rest) = path.strip_prefix("/api/preset/") {
         let (kind, name) = rest.split_once('/').unwrap_or((rest, ""));
         let Some((folder, _)) = library::preset_kind(kind) else { return Ok(err("Unknown preset kind", 400)) };

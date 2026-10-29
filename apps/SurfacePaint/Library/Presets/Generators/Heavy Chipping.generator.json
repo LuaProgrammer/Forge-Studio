@@ -1,0 +1,12 @@
+{
+ "kind": "generator",
+ "version": 1,
+ "name": "Heavy Chipping",
+ "description": "Large chips all along the edges.",
+ "base": 12,
+ "params": {
+  "bias": 0.75,
+  "widen": 0.5,
+  "scale": 5
+ }
+}

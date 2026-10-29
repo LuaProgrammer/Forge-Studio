@@ -27,13 +27,17 @@ const reaches = (e: ContentFx, ch: Ch) => e.on && ch !== 'normal' && (e.type ===
 export const cfxOf = (L: Layer): ContentFx[] => ((L as any).cfx as ContentFx[] | undefined) || [];
 export function hasCfx(L: Layer, ch: Ch) { return cfxOf(L).some((e) => reaches(e, ch)); }
 
-let pool: RT[] = [];
-function rt(i: number) { if (!pool[i] || pool[i].width !== RES) { pool[i]?.dispose(); pool[i] = makeRT(RES, RES, { type: HF }); } return pool[i]; }
-/** Run the layer's content effects for one channel over `src`; returns the filtered texture (valid until the next call). */
-export function applyCfx(L: Layer, ch: Ch, src: THREE.Texture): THREE.Texture {
-  const u = matCfx.uniforms; u.uTexel.value.set(1 / RES, 1 / RES);
+const pools = new Map<number, RT[]>();
+function rt(i: number, size = RES) {
+  let pool = pools.get(size); if (!pool) pools.set(size, pool = []);
+  if (!pool[i] || pool[i].width !== size) { pool[i]?.dispose(); pool[i] = makeRT(size, size, { type: HF }); } return pool[i];
+}
+/** Run the layer's content effects for one channel over `src`; returns the filtered texture (valid until the next call).
+ *  `size` is the working resolution (the document's, or smaller for previews). */
+export function applyCfx(L: Layer, ch: Ch, src: THREE.Texture, size = RES): THREE.Texture {
+  const u = matCfx.uniforms; u.uTexel.value.set(1 / size, 1 / size);
   let cur = src; let k = 0;
-  const step = () => { const t = rt(k % 2); k++; pass(matCfx, t); cur = t.texture; };
+  const step = () => { const t = rt(k % 2, size); k++; pass(matCfx, t); cur = t.texture; };
   for (const e of cfxOf(L)) {
     if (!reaches(e, ch)) continue;
     const p = e.p; u.uSrc.value = cur;
@@ -41,7 +45,7 @@ export function applyCfx(L: Layer, ch: Ch, src: THREE.Texture): THREE.Texture {
       case 'hsl': u.uKind.value = 0; u.uP.value.set(p.hue, p.sat, p.light, 0); step(); break;
       case 'levels': u.uKind.value = 1; u.uP.value.set(p.inLo, p.inHi, p.gamma, 0); u.uQ.value.set(p.outLo, p.outHi, 0, 0); step(); break;
       case 'bc': u.uKind.value = 6; u.uP.value.set(p.bright, p.contrast, 0, 0); step(); break;
-      case 'blur': u.uKind.value = 2; u.uP.value.set(p.radius, 0, 0, 0); u.uDir.value.set(1 / RES, 0); step(); u.uSrc.value = cur; u.uDir.value.set(0, 1 / RES); step(); break;
+      case 'blur': u.uKind.value = 2; u.uP.value.set(p.radius, 0, 0, 0); u.uDir.value.set(1 / size, 0); step(); u.uSrc.value = cur; u.uDir.value.set(0, 1 / size); step(); break;
       case 'sharpen': u.uKind.value = 3; u.uP.value.set(p.amount, p.radius, 0, 0); step(); break;
       case 'warp': u.uKind.value = 4; u.uP.value.set(p.amount, p.scale, p.seed, 0); step(); break;
       case 'invert': u.uKind.value = 5; u.uP.value.set(p.amount, 0, 0, 0); step(); break;

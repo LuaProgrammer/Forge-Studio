@@ -1,0 +1,17 @@
+{
+ "kind": "filter",
+ "version": 1,
+ "name": "Strong Blur",
+ "description": "A wide, soft blur.",
+ "base": "blur",
+ "content": {
+  "radius": 16
+ },
+ "mask": {
+  "type": "filter",
+  "p": {
+   "kind": "blur",
+   "radius": 16
+  }
+ }
+}

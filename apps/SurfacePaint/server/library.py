@@ -4,8 +4,8 @@ Kept in step with desktop/spserver/src/library.rs: same ids, names, thumbnail ke
 Folder layout (inside Library/):
   Presets/         assets that ship with SurfacePaint. Read-only: the app never writes here.
   Custom Imports/  your own assets: everything you save from the app lands here, and you can drop files in.
-Both hold the same kinds of folder: Materials, Smart Materials, Smart Masks, Alphas, Decals, HDRIs, Brushes,
-Export Presets, Generators. Materials are PBR sets (Poly Haven, ambientCG, cgbookcase…); zips are unpacked on scan.
+Both hold the same kinds of folder: Materials, Smart Materials, Smart Masks, Generators, Filters, Alphas, Decals,
+HDRIs, Brushes, Export Presets. Materials are PBR sets (Poly Haven, ambientCG, cgbookcase…); zips are unpacked on scan.
 """
 from __future__ import annotations
 
@@ -130,7 +130,7 @@ def thumb_key(asset_id: str, mtime: float) -> str:
 
 
 # the kinds of asset folder inside Presets/ and Custom Imports/
-KINDS = ("Materials", "Smart Materials", "Smart Masks", "Alphas", "Decals", "HDRIs", "Brushes", "Export Presets", "Generators")
+KINDS = ("Materials", "Smart Materials", "Smart Masks", "Generators", "Filters", "Alphas", "Decals", "HDRIs", "Brushes", "Export Presets")
 CUSTOM = "Custom Imports"  # where everything the app saves goes
 # (folder, origin, shelf group): your own assets are listed first
 ORIGINS = ((CUSTOM, "custom", "Custom"), ("Presets", "preset", "Presets"))
@@ -181,7 +181,8 @@ def smart_materials(root: Path) -> list[dict]:
 
 
 # kind -> (folder in the Library, id prefix): small JSON presets saved from the app
-PRESET_KINDS = {"smart-mask": ("Smart Masks", "smask"), "brush": ("Brushes", "brush"), "export-preset": ("Export Presets", "xpre")}
+PRESET_KINDS = {"smart-mask": ("Smart Masks", "smask"), "brush": ("Brushes", "brush"), "export-preset": ("Export Presets", "xpre"),
+                "generator": ("Generators", "gen"), "filter": ("Filters", "filt")}
 
 
 def presets(root: Path, kind: str) -> list[dict]:
@@ -197,8 +198,10 @@ def presets(root: Path, kind: str) -> list[dict]:
                 continue
             if not isinstance(doc, dict) or doc.get("kind") != kind:
                 continue
+            thumb = p.with_suffix(".png")  # "Dirt.generator.json" may have "Dirt.generator.png" beside it
             out.append({"id": f"{prefix}:" + _rel(p, root), "name": doc.get("name") or p.stem.split(".")[0], "description": doc.get("description", ""),
-                        "path": _rel(p, root), "mtime": p.stat().st_mtime, "doc": doc, "origin": origin, "group": group})
+                        "path": _rel(p, root), "mtime": p.stat().st_mtime, "doc": doc, "origin": origin, "group": group,
+                        "preview": _rel(thumb, root) if thumb.is_file() else None})
     return out
 
 
@@ -327,6 +330,8 @@ def scan(root: Path) -> dict:
         "smartmasks": presets(root, "smart-mask"),
         "brushes": presets(root, "brush"),
         "exportPresets": presets(root, "export-preset"),
+        "generators": presets(root, "generator"),
+        "filters": presets(root, "filter"),
         "warnings": warnings,
     }
 

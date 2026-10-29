@@ -1,0 +1,12 @@
+{
+ "kind": "generator",
+ "version": 1,
+ "name": "Heavy Dirt",
+ "description": "Thick grime in every corner and gap.",
+ "base": 9,
+ "params": {
+  "bias": 0.75,
+  "breakup": 0.45,
+  "scale": 8
+ }
+}

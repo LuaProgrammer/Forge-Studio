@@ -1,0 +1,18 @@
+{
+ "kind": "generator",
+ "version": 1,
+ "name": "Bricks",
+ "description": "Bevelled bricks in offset rows.",
+ "base": 17,
+ "params": {
+  "tShape": 9,
+  "tLayout": 1,
+  "tLock": false,
+  "tX": 6,
+  "tY": 14,
+  "tSX": 0.93,
+  "tSY": 0.86,
+  "tRound": 0.05,
+  "tLumR": 0.25
+ }
+}

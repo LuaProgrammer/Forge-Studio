@@ -1,0 +1,16 @@
+{
+ "kind": "generator",
+ "version": 1,
+ "name": "Checker",
+ "description": "A checkerboard.",
+ "base": 17,
+ "params": {
+  "tShape": 0,
+  "tLayout": 4,
+  "tX": 8,
+  "tSX": 1,
+  "tSY": 1,
+  "tSoft": 0,
+  "tRound": 0
+ }
+}

@@ -1,0 +1,12 @@
+{
+ "kind": "generator",
+ "version": 1,
+ "name": "Thick Ink Lines",
+ "description": "Bold toon outlines with a hand-drawn wobble.",
+ "base": 16,
+ "params": {
+  "inkW": 0.007,
+  "inkWob": 0.35,
+  "scale": 18
+ }
+}

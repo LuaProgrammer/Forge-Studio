@@ -1,0 +1,12 @@
+{
+ "kind": "filter",
+ "version": 1,
+ "name": "Levels",
+ "description": "Input and output black and white points, and gamma.",
+ "base": "levels",
+ "content": {},
+ "mask": {
+  "type": "levels",
+  "p": {}
+ }
+}

@@ -31,26 +31,33 @@ export function needsMeshMap(e: MaskEffect): string | null {
 }
 
 const DIRS = [[0, 1, 0], [0, -1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]];
+/** What a generator renders onto: normally the model being painted; the thumbnail renderer passes its own little mesh. */
+export interface GenTarget { mesh: THREE.Mesh; bbox: THREE.Box3; maps: { curvature?: RT; ao?: RT; thickness?: RT; height?: RT } }
 function renderGenerator(p: any, target: RT) {
   const md = M.model; if (!md) { fillRT(target, [1, 1, 1, 1]); return; }
   migrateGen(p);
-  const bb = md.bbox!; const size = new THREE.Vector3(); bb.getSize(size);
-  if (p.type === 16) { renderInk(p, target, size.length()); return; }
-  const u = matGen.uniforms;
+  if (p.type === 16) { const size = new THREE.Vector3(); md.bbox!.getSize(size); renderInk(p, target, size.length()); return; }
+  renderGeneratorOn(p, target, { mesh: uvMesh, bbox: md.bbox!, maps: meshMaps });
+}
+/** Render a (non-ink) generator into `target` in the UV space of `on.mesh`. */
+export function renderGeneratorOn(p: any, target: RT, on: GenTarget) {
+  migrateGen(p);
+  const bb = on.bbox; const size = new THREE.Vector3(); bb.getSize(size);
+  const u = matGen.uniforms; const mm = on.maps;
   u.uType.value = p.type; u.uMin.value.copy(bb.min); u.uSize.value.copy(size).max(new THREE.Vector3(1e-5, 1e-5, 1e-5));
   u.uDir.value.fromArray(DIRS[p.dir] || DIRS[0]);
   u.uAxis.value.fromArray([[1, 0, 0], [0, 1, 0], [0, 0, 1]][p.axis ?? 1] || [0, 1, 0]);
   u.uScale.value = p.scale ?? 6; u.uSeed.value = p.seed ?? 1; u.uInvert.value = p.invert ? 1 : 0;
   const P = u.uP.value as number[]; P.fill(0); (GEN_BY_ID.get(p.type)?.pack(p) || []).forEach((v, i) => { if (i < 32) P[i] = v; });
-  u.uCurv.value = meshMaps.curvature?.texture || grey; u.uAO.value = meshMaps.ao?.texture || white; u.uHasAO.value = meshMaps.ao ? 1 : 0;
-  u.uThick.value = meshMaps.thickness?.texture || grey; u.uHgt.value = meshMaps.height?.texture || grey;
+  u.uCurv.value = mm.curvature?.texture || grey; u.uAO.value = mm.ao?.texture || white; u.uHasAO.value = mm.ao ? 1 : 0;
+  u.uThick.value = mm.thickness?.texture || grey; u.uHgt.value = mm.height?.texture || grey;
   const img = p.type === 17 && p.tShape === 15 && p.tImgUrl ? getTex(p.tImgUrl) : null;
   if (p.type === 17 && p.tShape === 15 && p.tImgUrl && !img) (p as any)._waitImg = true;
   u.uTileImg.value = img || white; u.uImgSize.value = (img?.image as any)?.width || 256;
-  const an = p.anchor != null ? anchorRT(p.anchor, 'height') : null;
+  const an = on.mesh === uvMesh && p.anchor != null ? anchorRT(p.anchor, 'height') : null;
   u.uMicroOn.value = an ? 1 : 0; u.uMicro.value = an ? an.texture : grey; u.uMicroAmt.value = p.micro ?? 0.6;
-  const cm = meshMaps.curvature; u.uTexel.value.set(1 / (cm?.width || RES), 1 / (cm?.height || RES));
-  renderUV(matGen, target, uvMesh);
+  const cm = mm.curvature; u.uTexel.value.set(1 / (cm?.width || target.width), 1 / (cm?.height || target.height));
+  renderUV(matGen, target, on.mesh);
 }
 
 function renderInk(p: any, target: RT, diag: number) {

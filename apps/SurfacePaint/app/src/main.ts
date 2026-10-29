@@ -23,6 +23,8 @@ import { checkRecovery, newProjectDialog } from './ui/dialogs';
 import { TS } from './engine/sets';
 import * as Paths from './engine/paths';
 import * as Stroke from './engine/stroke';
+import * as FX from './engine/fxassets';
+import * as FXT from './engine/fxthumbs';
 import * as Cmd from './ui/commands';
 import * as Bake from './engine/bake';
 import * as Proj from './io/project';
@@ -33,7 +35,7 @@ import * as Lmod from './engine/layers';
 import { DEC, _dbg as DecDbg } from './engine/decals';
 import { _decalScreen } from './engine/decaltool';
 import * as Geo from './engine/geomask';
-import { meshMaps } from './engine/core';
+import { meshMaps, modelMesh } from './engine/core';
 import { bus, h, nextFrame } from './util';
 
 function fatal(msg: string) {
@@ -54,6 +56,6 @@ async function boot() {
   startWatcher();
   startAutosave(4);
   window.addEventListener('beforeunload', (e) => { if (S.dirty) { e.preventDefault(); e.returnValue = ''; } });
-  (window as any).__sp = { S, library, M, history, H, G: () => G, readRT, R: renderer, C: Cmd, Bake, Proj, MeshIO, meshMaps, TS, Paths, Stroke, Viewport, Multi, Lmod, DEC, DecDbg, decalScreen: _decalScreen, Geo, Dock: { applyWorkspace }, Exp: { exportMapCanvas, canvasBlob, nativeEncode }, Sets: { switchSet }, PathShape, arcPlace, PP };
+  (window as any).__sp = { S, library, M, history, H, G: () => G, readRT, R: renderer, C: Cmd, Bake, Proj, MeshIO, meshMaps, TS, Paths, Stroke, Viewport, Multi, Lmod, DEC, DecDbg, decalScreen: _decalScreen, Geo, Dock: { applyWorkspace }, Exp: { exportMapCanvas, canvasBlob, nativeEncode }, Sets: { switchSet }, PathShape, arcPlace, PP, FX, FXT, THREE, modelMesh };
 }
 boot().catch((e) => { console.error(e); fatal(e?.message || String(e)); });
