@@ -1,4 +1,5 @@
 // SHELF: your Library folder. Drag materials onto the model or the layer stack; double-click to apply.
+import { renderedThumb } from '../engine/fxthumbs';
 import { PROC_DEFS, newProc } from '../engine/procbrush';
 import { procTypeThumb, procBadge } from './procpanel';
 import { S, activeLayer } from '../engine/state';
@@ -202,13 +203,22 @@ function card(it: LibMaterial | LibImage) {
   return el;
 }
 
+/** A smart material's picture: rendered on the preview shape (its whole layer stack), or its base material's picture
+ *  until that is ready (it is swapped in when 'fx-thumb' fires). */
+function smartPic(sm: LibSmart, fallback: string | null) {
+  const r = sm.doc && !sm.error ? renderedThumb(sm as any) : null;
+  if (r) return h('img', { src: r, alt: '', loading: 'lazy' });
+  const el = fallback ? h('img', { src: fallback, alt: '', loading: 'lazy' }) : h('span.card-wait');
+  if (sm.doc && !sm.error) el.setAttribute('data-fx-thumb', sm.id);
+  return el;
+}
 function smartCard(sm: LibSmart) {
   const doc = sm.doc as SmartDoc | undefined;
   const base = doc ? smartThumbMaterial(doc) : null; const u = base ? library.thumbUrls.get(base.id) : null;
   const miss = doc ? missingMaterials(doc) : [];
   const layers = doc ? doc.layers.map((l) => l.name).join(' · ') : '';
   const el = h('button.card.smart', { type: 'button', 'data-id': sm.id, draggable: 'true', title: `${sm.name}\n${sm.description || ''}\nLayers: ${layers}${miss.length ? '\nMissing: ' + miss.join(', ') : ''}\nDrag onto the model or the layer stack · double-click to add` },
-    h('span.card-img', {}, u ? h('img', { src: u, alt: '', loading: 'lazy' }) : h('span.card-wait'), h('span.smart-badge', { html: icon('smart', 11) })),
+    h('span.card-img', {}, smartPic(sm, u), h('span.smart-badge', { html: icon('smart', 11) })),
     h('span.card-name', { text: sm.name }), h('span.card-src', { text: sm.error ? 'Could not read' : `${doc?.layers.length || 0} layers` }));
   if (miss.length || sm.error) el.appendChild(h('span.card-flag', { title: sm.error || 'Missing: ' + miss.join(', '), html: icon('warn', 12) }));
   el.addEventListener('dragstart', (e) => { e.dataTransfer!.setData(ASSET_MIME, sm.id); e.dataTransfer!.effectAllowed = 'copy'; document.body.classList.add('dragging-asset'); });

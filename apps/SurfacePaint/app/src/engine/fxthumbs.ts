@@ -13,6 +13,11 @@ import { library } from '../io/library';
 import { api, type LibPreset } from '../io/api';
 import { bus } from '../util';
 import { generatorParams, contentFilter } from './fxassets';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { findLibMaterial, type SmartDoc, type SmartLayer } from './smart';
+import { materialFromLibrary, mapFor, defaultFill, EFFECT_DEFAULTS } from './layers';
+import { genDefaults, migrateGen } from './generators';
+import { loadTex } from './textures';
 
 const MAP = 256;      // UV-space resolution of the preview shape's maps
 const OUT = 112;      // thumbnail size in pixels
@@ -142,9 +147,94 @@ async function sampleTexture(): Promise<THREE.Texture> {
   renderGeneratorOn({ type: 17, tShape: 9, tLayout: 1, tX: 4, tSX: 0.92, tSY: 0.86, tLumR: 0.4 }, mapA, shape!);
   sample = mapA.texture; return sample;
 }
+// ---------------------------------------------------------------- smart materials
+// The whole layer stack is rebuilt on the preview shape: every fill layer's channels (its material's maps, or its
+// plain values), its mask (base value, generators and levels / filters with their blend and opacity), stacked bottom
+// to top into colour, roughness, metal and normal maps, then lit like a material ball (with reflections for metal).
+const matLayer = passMat(`${GLSL_SRGB}
+uniform sampler2D uPrev, uMask, uTex; uniform float uUseTex, uSel, uInv, uOp, uSrgb, uScale, uMul, uAdd, uFlipG, uMulBlend; uniform vec4 uVal; uniform int uCh; varying vec2 vUv;
+void main(){
+  vec4 prev = texture2D(uPrev, vUv); float m = texture2D(uMask, vUv).r * uOp;
+  vec4 v = uVal;
+  if (uUseTex > 0.5) {
+    vec4 t = texture2D(uTex, vUv * uScale);
+    if (uCh == 0) v = vec4(uSrgb > 0.5 ? srgbToLin(t.rgb) : t.rgb, 1.0);
+    else if (uCh == 2) { vec3 n = t.rgb; if (uFlipG > 0.5) n.g = 1.0 - n.g; v = vec4(n, 1.0); }
+    else { float s = uSel < 0.5 ? t.r : uSel < 1.5 ? t.g : uSel < 2.5 ? t.b : dot(t.rgb, vec3(0.299, 0.587, 0.114)); if (uInv > 0.5) s = 1.0 - s; s = clamp(s * uMul + uAdd, 0.0, 1.0); v = vec4(s, s, s, 1.0); }
+  } else if (uCh == 1) { float s = clamp(v.r * uMul + uAdd, 0.0, 1.0); v = vec4(s, s, s, 1.0); }
+  vec3 b = uMulBlend > 0.5 ? prev.rgb * v.rgb : v.rgb;
+  gl_FragColor = vec4(mix(prev.rgb, b, clamp(m, 0.0, 1.0)), 1.0);
+}`, { uPrev: { value: null }, uMask: { value: null }, uTex: { value: null }, uUseTex: { value: 0 }, uSel: { value: 0 }, uInv: { value: 0 }, uOp: { value: 1 }, uSrgb: { value: 1 }, uScale: { value: 3 }, uMul: { value: 1 }, uAdd: { value: 0 }, uFlipG: { value: 0 }, uMulBlend: { value: 0 }, uVal: { value: new THREE.Vector4() }, uCh: { value: 0 } });
+const matPackRM = passMat(`uniform sampler2D uR, uM; varying vec2 vUv; void main(){ gl_FragColor = vec4(1.0, texture2D(uR, vUv).r, texture2D(uM, vUv).r, 1.0); }`, { uR: { value: null }, uM: { value: null } });
+const matFlat = passMat(`uniform vec4 uC; void main(){ gl_FragColor = uC; }`, { uC: { value: new THREE.Vector4() } });
+let sm: { col: RT[]; rough: RT[]; metal: RT[]; nrm: RT[]; mask: RT[]; gen: RT; pack: RT; env: THREE.Texture | null } | null = null;
+const flat = (rt: RT, c: number[]) => { matFlat.uniforms.uC.value.set(c[0], c[1], c[2], c[3]); pass(matFlat, rt); };
+const lin = (hex: string) => { const c = new THREE.Color(hex); return [c.r, c.g, c.b]; }; // THREE.Color parses sRGB hex into linear
+async function renderSmart(doc: SmartDoc): Promise<Blob | null> {
+  if (!sm) {
+    const mk = () => [makeRT(MAP, MAP, { type: HF }), makeRT(MAP, MAP, { type: HF })];
+    sm = { col: mk(), rough: mk(), metal: mk(), nrm: mk(), mask: mk(), gen: makeRT(MAP, MAP), pack: makeRT(MAP, MAP), env: null };
+    const pm = new THREE.PMREMGenerator(renderer); sm.env = pm.fromScene(new RoomEnvironment(), 0.04).texture; pm.dispose();
+  }
+  const S2 = sm;
+  flat(S2.col[0], [...lin('#7a7a7a'), 1]); flat(S2.rough[0], [0.6, 0.6, 0.6, 1]); flat(S2.metal[0], [0, 0, 0, 1]); flat(S2.nrm[0], [0.5, 0.5, 1, 1]);
+  // flatten folders (their opacity carries down), bottom to top
+  const leaves: { sl: SmartLayer; op: number }[] = [];
+  const rec = (ls: SmartLayer[], op: number) => { for (const sl of ls) { if (sl.visible === false) continue; const o = op * (sl.opacity ?? 1); if (sl.type === 'folder') rec(sl.children || [], o); else leaves.push({ sl, op: o }); } };
+  rec(doc.layers, 1);
+  for (const { sl, op } of leaves) {
+    const lib = sl.material ? findLibMaterial(sl.material) : null; const mat = lib ? materialFromLibrary(lib) : null;
+    const f = { ...defaultFill(), ...(sl.fill || {}) } as any; const ch = { ...defaultFill().ch, ...(f.ch || {}) } as any; const adj = { ...defaultFill().adj, ...(f.adj || {}) };
+    // the mask: base, then each effect blended in
+    let mk = 0; flat(S2.mask[0], [sl.mask?.base ?? 1, 0, 0, 1]);
+    if (sl.mask && sl.mask.enabled !== false) for (const e of sl.mask.effects || []) {
+      if (e.visible === false) continue;
+      const u = matMaskOp.uniforms; u.uSOn.value = 0; u.uPrev.value = S2.mask[mk].texture;
+      if (e.type === 'generator') { renderGeneratorOn(genDefaults(migrateGen({ ...(EFFECT_DEFAULTS.generator() as any), ...(e.p || {}) })), S2.gen, shape!); u.uKind.value = 0; u.uSrc.value = S2.gen.texture; u.uOp.value = e.blend ?? 0; u.uOpacity.value = e.opacity ?? 1; }
+      else if (e.type === 'levels' || e.type === 'filter') {
+        const p = e.p || {};
+        if (e.type === 'filter' && p.kind === 'blur') continue;
+        u.uOpacity.value = e.opacity ?? 1;
+        if (e.type === 'levels') { u.uKind.value = 1; u.uLv.value.set(p.inMin ?? 0, p.inMax ?? 1, p.outMin ?? 0, p.outMax ?? 1); u.uGamma.value = p.gamma ?? 1; }
+        else { u.uKind.value = p.kind === 'invert' ? 2 : p.kind === 'threshold' ? 3 : 4; if (p.kind === 'threshold') u.uLv.value.set(p.level ?? 0.5, p.soft ?? 0.1, 0, 0); else u.uLv.value.set(p.contrast ?? 2, p.offset ?? 0, 0, 0); }
+      } else continue;
+      pass(matMaskOp, S2.mask[1 - mk]); mk = 1 - mk;
+    }
+    const maskTex = S2.mask[mk].texture; const scale = 3 * (f.scale || 1);
+    const chan = async (c: 'color' | 'rough' | 'metal' | 'normal', bufs: RT[], uniform: number[]) => {
+      if (!ch[c]?.on) return;
+      const o = op * ((sl.cho as any)?.[c] ?? 1); if (o <= 0) return;
+      const blend = (sl.chb as any)?.[c] ?? sl.blend ?? 0;
+      const u = matLayer.uniforms; const mf = mat && ch[c].useMap !== false ? mapFor(mat, c) : null;
+      const tex = mf ? await loadTex(mat!.maps[mf.key]!.url) : null;
+      u.uUseTex.value = tex ? 1 : 0; u.uTex.value = tex; u.uSel.value = mf?.sel ?? 0; u.uInv.value = mf?.invert ? 1 : 0; u.uScale.value = scale;
+      u.uCh.value = c === 'color' ? 0 : c === 'normal' ? 2 : 1; u.uFlipG.value = c === 'normal' && mat?.normalFormat === 'dx' ? 1 : 0;
+      u.uMul.value = c === 'rough' ? adj.roughMul : c === 'metal' ? adj.metalMul : 1; u.uAdd.value = c === 'rough' ? adj.roughAdd : 0;
+      if (c === 'rough' && adj.roughInvert) { u.uInv.value = u.uInv.value ? 0 : 1; }
+      u.uVal.value.set(uniform[0], uniform[1], uniform[2], 1); u.uOp.value = o; u.uMulBlend.value = blend === 1 ? 1 : 0;
+      u.uPrev.value = bufs[0].texture; u.uMask.value = maskTex; pass(matLayer, bufs[1]); bufs.reverse();
+    };
+    await chan('color', S2.col, [...lin(ch.color?.v || '#808080')]);
+    await chan('rough', S2.rough, [ch.rough?.v ?? 0.5, 0, 0]);
+    await chan('metal', S2.metal, [ch.metal?.v ?? 0, 0, 0]);
+    await chan('normal', S2.nrm, [0.5, 0.5, 1]);
+  }
+  matPackRM.uniforms.uR.value = S2.rough[0].texture; matPackRM.uniforms.uM.value = S2.metal[0].texture; pass(matPackRM, S2.pack);
+  // render lit, with reflections
+  const m = shape!.show.material as THREE.MeshStandardMaterial;
+  const keep = { map: m.map, rm: m.roughnessMap, mm: m.metalnessMap, nm: m.normalMap, r: m.roughness, me: m.metalness, env: scene.environment };
+  m.map = S2.col[0].texture; m.roughnessMap = S2.pack.texture; m.metalnessMap = S2.pack.texture; m.normalMap = S2.nrm[0].texture; m.roughness = 1; m.metalness = 1; scene.environment = S2.env; m.needsUpdate = true;
+  try {
+    renderer.setRenderTarget(msaa); renderer.setClearColor(0x000000, 0); renderer.clear(); renderer.render(scene, cam);
+    tone.uniforms.uSrc.value = msaa.texture; pass(tone, out); renderer.setRenderTarget(null);
+    return await canvasBlob(pixelsToCanvas(readRT(out, OUT, OUT), OUT, OUT));
+  } finally { Object.assign(m, { map: keep.map, roughnessMap: keep.rm, metalnessMap: keep.mm, normalMap: keep.nm, roughness: keep.r, metalness: keep.me }); scene.environment = keep.env; m.needsUpdate = true; }
+}
+
 async function renderAsset(a: LibPreset): Promise<Blob | null> {
   if (!shape) setup();
   const d = a.doc || {};
+  if (d.kind === 'smart-material' || a.id.startsWith('smart:')) return d.layers ? renderSmart(d as SmartDoc) : null;
   if (d.kind === 'generator') {
     if (+d.base === 16) return null; // ink lines need the full model's edge data
     renderGeneratorOn(generatorParams(a), mapA, shape!); return shoot(mapA.texture, false);

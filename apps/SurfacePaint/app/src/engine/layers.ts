@@ -91,7 +91,7 @@ export function materialFromLibrary(m: LibMaterial): MaterialSource {
   for (const [k, rel] of Object.entries(m.maps)) maps[k as MapKey] = { rel, url: api.libUrl(rel) };
   return { kind: 'library', id: m.id, name: m.name, maps, normalFormat: m.normalFormat, source: m.source };
 }
-function mapFor(mat: MaterialSource, ch: Ch): { key: MapKey; sel: number; invert?: boolean } | null {
+export function mapFor(mat: MaterialSource, ch: Ch): { key: MapKey; sel: number; invert?: boolean } | null {
   const has = (k: MapKey) => !!mat.maps[k];
   switch (ch) {
     case 'color': return has('color') ? { key: 'color', sel: 0 } : null;
