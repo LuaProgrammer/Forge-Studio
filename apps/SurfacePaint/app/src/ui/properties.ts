@@ -204,7 +204,7 @@ function brushSections() {
 
 export function alphaGrid(onPick: (id: string) => void, activeId?: string | null) {
   const items = [...(library.index?.alphas || []), ...(library.index?.decals || [])];
-  if (!items.length) return note('Put grayscale brush shapes in <span class="mono">Library\\Alphas</span>.', 'dim');
+  if (!items.length) return note('Put grayscale brush shapes in <span class="mono">Library\\Custom Imports\\Alphas</span>.', 'dim');
   return h('div.agrid', {}, ...items.map((a) => h('button.acell' + (activeId === a.id ? '.on' : ''), { type: 'button', title: a.name, onclick: () => onPick(a.id) }, h('img', { src: api.libUrl(a.path), alt: '', loading: 'lazy' }))));
 }
 function alphaSection() {

@@ -367,7 +367,7 @@ function openAlphaPicker(anchor: HTMLElement) {
   search.addEventListener('input', fill); search.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') closeAlphaPicker(); });
   fill();
   alphaPop = h('div.alpha-pop', { role: 'dialog', 'aria-label': 'Brush shape' }, h('div.ap-head', {}, h('b', { text: 'Brush shape' }), search), grid,
-    alphas.length ? null : h('div.dim', { text: 'Put grayscale brush shapes in Library\\Alphas.' }));
+    alphas.length ? null : h('div.dim', { text: 'Put grayscale brush shapes in Library\\Custom Imports\\Alphas.' }));
   document.body.appendChild(alphaPop);
   const r = anchor.getBoundingClientRect();
   alphaPop.style.left = Math.max(6, Math.min(innerWidth - alphaPop.offsetWidth - 6, r.left)) + 'px'; alphaPop.style.top = r.bottom + 4 + 'px';

@@ -12,7 +12,7 @@ import { matCopy } from '../gl/shaders';
 import { embedBlobs } from '../engine/textures';
 import { live } from '../engine/stroke';
 import { api, isOnline } from './api';
-import { library, findMaterial } from './library';
+import { library, findMaterial, migrateLibId, migrateLibRel } from './library';
 import { bus } from '../util';
 import { renderAllPaths, pathJSON, pathFromJSON } from '../engine/paths';
 import { getTex } from '../engine/textures';
@@ -233,6 +233,7 @@ export async function openProjectBlob(blob: Blob, projectName: string | null) {
   if (doc.exportSize) S.exportSize = doc.exportSize;
   S.name = doc.name || 'Untitled'; S.projectName = projectName; S.dirty = false; S.lastSaved = Date.now();
   if (S.disp.envId && S.disp.envId !== 'studio') {
+    S.disp.envId = migrateLibId(S.disp.envId);
     const hd = library.index?.hdris.find((x) => x.id === S.disp.envId);
     if (hd) setEnvironment(hd.id, hd.path).catch(() => setEnvironment('studio')); else setEnvironment('studio');
   } else applyDisplay();
@@ -243,8 +244,9 @@ export async function openProjectBlob(blob: Blob, projectName: string | null) {
 }
 
 async function restoreMaterial(m: any, zip: JSZip, missing: string[]): Promise<MaterialSource> {
-  const out: MaterialSource = { kind: m.kind, id: m.id, name: m.name, normalFormat: m.normalFormat || 'gl', source: m.source, maps: {} };
-  const lib = m.kind === 'library' && m.id ? findMaterial(m.id) : null;
+  const id = m.kind === 'library' && m.id ? migrateLibId(m.id) : m.id;   // projects from before the Presets / Custom Imports split
+  const out: MaterialSource = { kind: m.kind, id, name: m.name, normalFormat: m.normalFormat || 'gl', source: m.source, maps: {} };
+  const lib = m.kind === 'library' && id ? findMaterial(id) : null;
   for (const [k, ref] of Object.entries<any>(m.maps || {})) {
     if (ref.embed) {
       const f = zip.file(`images/${ref.embed}`);
@@ -252,7 +254,7 @@ async function restoreMaterial(m: any, zip: JSZip, missing: string[]): Promise<M
       const b = await f.async('blob'); embedBlobs.set(ref.embed, b);
       out.maps[k as MapKey] = { url: URL.createObjectURL(b), embedKey: ref.embed };
     } else {
-      const rel = lib?.maps[k] || ref.rel;
+      const rel = lib?.maps[k] || migrateLibRel(ref.rel);
       if (!lib && library.index) missing.push(m.name);
       out.maps[k as MapKey] = { rel, url: api.libUrl(rel) };
     }

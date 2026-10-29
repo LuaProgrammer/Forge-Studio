@@ -391,6 +391,12 @@ class Handler(BaseHTTPRequestHandler):
                 p = (lib_root() / path[5:]).resolve()
                 if not inside(p, lib_root()):
                     return self._err("Not found", 404)
+                if not p.is_file():  # projects saved before the Library was split into Presets / Custom Imports
+                    for c in library.legacy_candidates(path[5:]):
+                        q = (lib_root() / c).resolve()
+                        if q.is_file() and inside(q, lib_root()):
+                            p = q
+                            break
                 return self._send_file(p, cache="max-age=0, must-revalidate")
             if path.startswith("/thumbs/"):
                 p = (lib_root() / ".cache" / "thumbs" / Path(path).name).resolve()
@@ -524,14 +530,14 @@ class Handler(BaseHTTPRequestHandler):
                 body = self._json_body()
                 if body.get("kind") != kind:
                     return self._err("Wrong preset kind")
-                dest = lib_root() / folder / f"{name}.{kind}.json"
+                dest = lib_root() / library.CUSTOM / folder / f"{name}.{kind}.json"  # Presets stay as shipped
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 dest.write_text(json.dumps(body, indent=1), "utf-8")
                 _library_cache = None
                 return self._send_json({"ok": True, "path": str(dest)})
             if path.startswith("/api/smart/"):
                 name = safe_name(path[len("/api/smart/"):], "Smart material")
-                dest = lib_root() / "Custom" / f"{name}.smart.json"
+                dest = lib_root() / library.CUSTOM / "Smart Materials" / f"{name}.smart.json"
                 body = self._json_body()
                 if body.get("kind") != "smart-material":
                     return self._err("Not a smart material")

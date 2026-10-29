@@ -22,13 +22,24 @@ Change `"openBrowser"` in `settings.json` to `"tab"` to open a normal browser ta
 
 | Folder | What goes there |
 |---|---|
-| `Library\Materials` | PBR sets from Poly Haven, ambientCG or cgbookcase. Zip downloads are unpacked automatically. Use the PNG or JPG versions. |
-| `Library\<any other folder>` | Also scanned for materials and shown as its own group in the shelf (for example `Custom` and `Materials to utilize as presets`). |
-| `Library\Smart Materials` | Smart material presets (`*.smart.json`). |
-| `Library\Custom` | Your own materials, plus smart materials you save from the app. |
-| `Library\Alphas` | Grayscale brush shapes (white paints). |
-| `Library\Decals` | Transparent PNGs (usable as brush shapes for now). |
-| `Library\HDRIs` | `.hdr` or `.exr` skies for viewport lighting. |
+| `Library\Presets` | Assets that ship with SurfacePaint. **Read-only**: the app never writes here, so updates can replace it safely. |
+| `Library\Custom Imports` | Your own assets. Everything you save from the app lands here, and you can drop files into its folders. |
+
+Both hold the same folders, and the Assets panel lists your Custom Imports first, then the Presets:
+
+| Inside Presets / Custom Imports | What goes there |
+|---|---|
+| `Materials` | PBR sets from Poly Haven, ambientCG or cgbookcase (PNG or JPG versions). Zips are unpacked automatically. Subfolders are fine. |
+| `Smart Materials` | Layer stacks (`*.smart.json`). |
+| `Smart Masks` | Saved masks (`*.smart-mask.json`). |
+| `Alphas` | Grayscale brush shapes (white paints). |
+| `Decals` | Transparent PNGs. |
+| `HDRIs` | `.hdr` or `.exr` skies for viewport lighting. |
+| `Brushes` | Brush presets. |
+| `Export Presets` | Your export map layouts. |
+| `Generators` | Mask generators (coming next). |
+
+Projects saved before this layout still open: their old Library paths are found in the new folders.
 | `Model Presets For texture tests` | Meshes offered as presets in the New project window. |
 | `Models` | Optional place for meshes. Any path on your PC works. |
 | `Projects` | Saved projects (`.sfp`), plus `.autosave`. |
@@ -48,7 +59,7 @@ Change it any time with **Split by** at the top of the Texture set list; your la
 
 ## Smart materials
 
-The Smart materials group in the shelf holds layer stacks built from your library materials (worn painted metal, mossy rock, grimy tiles…). Drag one onto the model or the layer stack, or double-click it. It arrives as a folder you can open and tweak. If its masks need baked maps (curvature, ambient occlusion), SurfacePaint bakes them for you first. Right-click any folder or fill layer › **Save as smart material…** to keep your own in `Library\Custom`.
+The Smart materials group in the shelf holds layer stacks built from your library materials (worn painted metal, mossy rock, grimy tiles…). Drag one onto the model or the layer stack, or double-click it. It arrives as a folder you can open and tweak. If its masks need baked maps (curvature, ambient occlusion), SurfacePaint bakes them for you first. Right-click any folder or fill layer › **Save as smart material…** to keep your own in `Library\Custom Imports\Smart Materials`.
 
 ## Blender to SurfacePaint to Roblox
 
@@ -74,7 +85,7 @@ The default layout matches Substance Painter 9/10: the Assets panel on the left,
 - **Post effects** (Display settings): depth of field, colour grading and a vignette for screenshots. They never change the exported maps.
 - The bottom-left status line shows the triangles, texture set, selected layer and whether there are **unsaved changes**.
 - **Glow under other layers**: a base colour painted or filled on top hides the emission underneath, in the viewport and in the exported emissive map. Untick *Layers on top cover the glow below* in Display settings for Substance's behaviour (emission shows through layers that paint no emissive).
-- **Environments**: Display settings lists the skies in `Library/HDRIs` (18 Poly Haven skies are included; drop your own .hdr or .exr files in there).
+- **Environments**: Display settings lists the skies in `Library\Presets\HDRIs` (18 Poly Haven skies are included) and `Library\Custom Imports\HDRIs` (drop your own .hdr or .exr files in there).
 - **Sun tool** (6 or U): click a spot on the model and the sun turns to shine straight onto it. Its strength and height are in the tool bar and Display settings; untick *Follow environment* to keep it fixed when you rotate the sky.
 
 ## Brush
@@ -97,11 +108,11 @@ One **Properties** panel, like Substance. With a paint layer (or a mask's paint 
 
 ## Assets
 
-The Assets panel works like Substance's: *All libraries* at the top, the search box (the chip shows the type you are filtering; × clears it) and a row of type tabs: all assets, favourites, smart materials, materials, alphas, decals, environments, smart masks and brush presets. Docked wide at the bottom, the search sits on the left and the tabs on the right. The bottom row switches between thumbnails and a list, sets the thumbnail size, rescans and opens the Library folder.
+The Assets panel works like Substance's: *All libraries* at the top, the search box (the chip shows the type you are filtering; × clears it) and a row of type tabs: all assets, favourites, smart materials, materials, alphas, decals, environments, smart masks and brush presets. Docked wide at the bottom, the search sits on the left and the tabs on the right. The bottom row switches between thumbnails and a list, sets the thumbnail size, rescans and opens your Custom Imports folder.
 
 - **Right-click** any asset to add it to your **favourites** or give it **tags**. Typing a word finds names and tags; `#rust` finds only that tag.
-- **Brush presets**: *Save as preset…* at the top of the Brush tab keeps the brush, its alpha, the material and the tool in `Library\Brushes`. Double-click one to use it.
-- **Smart masks**: right-click a layer's mask › *Save as smart mask…* keeps its generators, fills, levels and filters in `Library\Smart Masks`. Drag one onto a layer (or double-click with a layer selected) to put that mask on it.
+- **Brush presets**: *Save as preset…* at the top of the Brush tab keeps the brush, its alpha, the material and the tool in `Library\Custom Imports\Brushes`. Double-click one to use it.
+- **Smart masks**: right-click a layer's mask › *Save as smart mask…* keeps its generators, fills, levels and filters in `Library\Custom Imports\Smart Masks`. Drag one onto a layer (or double-click with a layer selected) to put that mask on it.
 
 ## Painting tools
 
@@ -209,7 +220,7 @@ The geometry mask needs several parts in one texture set. With **Split by: One p
 
 **File › Export textures** (Ctrl+Shift+E) asks where to save: the **Exports folder** next to SurfacePaint, your **Desktop**, or **Choose folder…** for any folder (Windows' own folder picker). Untick *Put the files in a folder named …* to drop the maps straight into the folder you chose. SurfacePaint remembers your last choice.
 
-**Preset** picks the map layout: *Roblox SurfaceAppearance* (with the README and Luau snippet), Unity mask map, Unreal ORM, glTF metallic-roughness, a Roblox set with a packed ORM, or your own. *Edit as a new preset…* lets you name each output file (`{name}` = model, `{set}` = texture set) and choose what goes into its R, G, B and A; it is saved in `Library\Export Presets`.
+**Preset** picks the map layout: *Roblox SurfaceAppearance* (with the README and Luau snippet), Unity mask map, Unreal ORM, glTF metallic-roughness, a Roblox set with a packed ORM, or your own. *Edit as a new preset…* lets you name each output file (`{name}` = model, `{set}` = texture set) and choose what goes into its R, G, B and A; it is saved in `Library\Custom Imports\Export Presets`.
 
 ## Baking
 

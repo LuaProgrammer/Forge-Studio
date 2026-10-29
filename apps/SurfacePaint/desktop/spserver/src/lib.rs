@@ -237,7 +237,9 @@ async fn get(srv: &Arc<Server>, path: &str, q: &std::collections::HashMap<String
         return Ok(send_file(&p, "no-cache", h, head).await);
     }
     if let Some(rest) = path.strip_prefix("/lib/") {
-        let lr = srv.lib_root(); let p = lr.join(rest); if !inside(&p, &lr) { return Ok(err("Not found", 404)); }
+        let lr = srv.lib_root(); let mut p = lr.join(rest); if !inside(&p, &lr) { return Ok(err("Not found", 404)); }
+        // projects saved before the Library was split into Presets / Custom Imports still find their files
+        if !p.is_file() { if let Some(q) = library::legacy_candidates(rest).into_iter().map(|c| lr.join(c)).find(|q| q.is_file() && inside(q, &lr)) { p = q; } }
         return Ok(send_file(&p, "max-age=0, must-revalidate", h, head).await);
     }
     if path.starts_with("/thumbs/") {
@@ -357,7 +359,8 @@ async fn put(srv: &Arc<Server>, path: &str, h: &HeaderMap, body: Body) -> Result
         if name.is_empty() { return Ok(err("Unknown preset kind", 400)); }
         let name = safe_name(name, "Preset"); let b = json_body(body).await;
         if s(&b, "kind").as_deref() != Some(kind) { return Ok(err("Wrong preset kind", 400)); }
-        let dest = srv.lib_root().join(folder).join(format!("{name}.{kind}.json"));
+        // saved assets always go to Custom Imports: Presets stay as shipped
+        let dest = srv.lib_root().join(library::CUSTOM).join(folder).join(format!("{name}.{kind}.json"));
         if let Some(p) = dest.parent() { let _ = fs::create_dir_all(p); }
         fs::write(&dest, serde_json::to_string_pretty(&b).unwrap_or_default()).map_err(|e| e.to_string())?;
         srv.drop_library_cache();
@@ -366,7 +369,7 @@ async fn put(srv: &Arc<Server>, path: &str, h: &HeaderMap, body: Body) -> Result
     if let Some(n) = path.strip_prefix("/api/smart/") {
         let name = safe_name(n, "Smart material"); let b = json_body(body).await;
         if s(&b, "kind").as_deref() != Some("smart-material") { return Ok(err("Not a smart material", 400)); }
-        let dest = srv.lib_root().join("Custom").join(format!("{name}.smart.json"));
+        let dest = srv.lib_root().join(library::CUSTOM).join("Smart Materials").join(format!("{name}.smart.json"));
         if let Some(p) = dest.parent() { let _ = fs::create_dir_all(p); }
         fs::write(&dest, serde_json::to_string_pretty(&b).unwrap_or_default()).map_err(|e| e.to_string())?;
         srv.drop_library_cache();

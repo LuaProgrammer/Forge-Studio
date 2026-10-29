@@ -228,7 +228,7 @@ function renderDP() {
       toggleRow('Wireframe (3D and 2D)', () => d.wire, (v) => C.setWireframe(v), 'Mesh edges in the 3D view and UV lines in the 2D view, together (W)'),
       meshMaps.ao ? slider({ label: 'Ambient occlusion', min: 0, max: 1, def: S0.disp.aoToColor, get: () => d.aoToColor, set: (v) => C.setAOToColor(v), fmt: (v) => Math.round(v * 100) + '%' }) : null,
     ], { id: 'dp-view' }),
-    library.index && !library.index.hdris.length ? note(`Add .hdr skies to <span class="mono">Library\\HDRIs</span> for more lighting choices.`, 'dim') : h('span'),
+    library.index && !library.index.hdris.length ? note(`Add .hdr skies to <span class="mono">Library\\Custom Imports\\HDRIs</span> for more lighting choices.`, 'dim') : h('span'),
   );
 }
 

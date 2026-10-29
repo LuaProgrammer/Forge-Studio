@@ -1,6 +1,6 @@
 // Smart materials: a folder of fill layers with procedural masks (edge wear, dirt, moss…), stored as JSON
 // that names library materials. Applying one builds the folder on top of the active texture set; any
-// folder can be saved back as a smart material into Library/Custom.
+// folder can be saved back as a smart material into Library/Custom Imports/Smart Materials.
 import { S, Layer, FillLayer, FolderLayer, Ch, CH, EffectType, MeshMap, FillParams } from './state';
 import { M } from './model';
 import { meshMaps } from './core';

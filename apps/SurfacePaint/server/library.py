@@ -1,14 +1,11 @@
 """Scans the SurfacePaint Library folder and builds the asset index the app shows in its shelf.
+Kept in step with desktop/spserver/src/library.rs: same ids, names, thumbnail keys and JSON shape.
 
 Folder layout (inside Library/):
-  Materials/  PBR sets from Poly Haven, ambientCG, cgbookcase or anything with similar naming.
-              Zip downloads are unpacked automatically on the next scan.
-  <any other folder>  Also scanned for materials, shown as its own group in the shelf
-              (for example Custom/ or "Materials to utilize as presets/").
-  Smart Materials/, Custom/  *.smart.json files: layer stacks built from library materials.
-  Alphas/     Grayscale images (white = paint) used as brush shapes.
-  Decals/     Images with transparency.
-  HDRIs/      .hdr or .exr environment maps for lighting the viewport.
+  Presets/         assets that ship with SurfacePaint. Read-only: the app never writes here.
+  Custom Imports/  your own assets: everything you save from the app lands here, and you can drop files in.
+Both hold the same kinds of folder: Materials, Smart Materials, Smart Masks, Alphas, Decals, HDRIs, Brushes,
+Export Presets, Generators. Materials are PBR sets (Poly Haven, ambientCG, cgbookcase…); zips are unpacked on scan.
 """
 from __future__ import annotations
 
@@ -132,28 +129,37 @@ def thumb_key(asset_id: str, mtime: float) -> str:
     return hashlib.sha1(f"{asset_id}|{int(mtime)}".encode()).hexdigest()[:20]
 
 
-NON_MATERIAL_DIRS = {"alphas", "decals", "hdris", ".cache", "smart materials", "smart masks", "brushes", "export presets"}
+# the kinds of asset folder inside Presets/ and Custom Imports/
+KINDS = ("Materials", "Smart Materials", "Smart Masks", "Alphas", "Decals", "HDRIs", "Brushes", "Export Presets", "Generators")
+CUSTOM = "Custom Imports"  # where everything the app saves goes
+# (folder, origin, shelf group): your own assets are listed first
+ORIGINS = ((CUSTOM, "custom", "Custom"), ("Presets", "preset", "Presets"))
 
 
-def material_roots(root: Path) -> list[Path]:
-    """Materials/ first, then every other top-level folder that is not an alphas/decals/HDRI folder."""
-    out = [root / "Materials"]
-    for d in sorted(root.iterdir(), key=lambda p: p.name.lower()):
-        if d.is_dir() and d.name.lower() not in NON_MATERIAL_DIRS and d.name != "Materials" and not d.name.startswith("."):
-            out.append(d)
-    return out
+def kind_dirs(root: Path, kind: str) -> list[tuple[Path, str, str]]:
+    """The Presets and Custom Imports folders for one kind of asset, with their origin and shelf group."""
+    return [(root / f / kind, o, g) for f, o, g in ORIGINS]
 
 
-def group_name(folder_name: str) -> str:
-    n = folder_name.strip()
-    if n.lower().startswith("materials to utilize as presets"):
-        return "Presets"
-    return n
+def legacy_candidates(rel: str) -> list[str]:
+    """Paths saved before the Library was split into Presets and Custom Imports -> where that file may be now."""
+    top, _, rest = rel.partition("/")
+    if top == "Materials to utilize as presets":
+        return [f"Presets/Materials/{rest}", f"{CUSTOM}/Materials/{rest}"]
+    if top == "Materials":
+        return [f"{CUSTOM}/Materials/{rest}", f"Presets/Materials/{rest}"]
+    if top == "Custom":
+        return [f"{CUSTOM}/Smart Materials/{rest}", f"Presets/Smart Materials/{rest}"]
+    if top in ("Brushes", "Export Presets"):
+        return [f"{CUSTOM}/{top}/{rest}", f"Presets/{top}/{rest}"]
+    if top in KINDS:
+        return [f"Presets/{top}/{rest}", f"{CUSTOM}/{top}/{rest}"]
+    return []
 
 
 def smart_materials(root: Path) -> list[dict]:
     out = []
-    for base in (root / "Smart Materials", root / "Custom"):
+    for base, origin, group in kind_dirs(root, "Smart Materials"):
         if not base.is_dir():
             continue
         for p in sorted(base.rglob("*.json")):
@@ -162,13 +168,13 @@ def smart_materials(root: Path) -> list[dict]:
             try:
                 doc = json.loads(p.read_text(encoding="utf-8"))
             except Exception as e:  # noqa: BLE001
-                out.append({"id": "smart:" + _rel(p, root), "name": p.stem, "error": str(e), "path": _rel(p, root)})
+                out.append({"id": "smart:" + _rel(p, root), "name": p.stem, "error": str(e), "path": _rel(p, root), "origin": origin, "group": group})
                 continue
             if not isinstance(doc, dict) or doc.get("kind") != "smart-material":
                 continue
             out.append({
                 "id": "smart:" + _rel(p, root), "name": doc.get("name") or p.stem.replace(".smart", ""),
-                "description": doc.get("description", ""), "group": "Custom" if base.name == "Custom" else "Smart materials",
+                "description": doc.get("description", ""), "group": group, "origin": origin,
                 "path": _rel(p, root), "mtime": p.stat().st_mtime, "doc": doc,
             })
     return out
@@ -180,32 +186,34 @@ PRESET_KINDS = {"smart-mask": ("Smart Masks", "smask"), "brush": ("Brushes", "br
 
 def presets(root: Path, kind: str) -> list[dict]:
     folder, prefix = PRESET_KINDS[kind]
-    base = root / folder; out = []
-    if not base.is_dir():
-        return out
-    for p in sorted(base.rglob("*.json")):
-        try:
-            doc = json.loads(p.read_text(encoding="utf-8"))
-        except Exception:  # noqa: BLE001
+    out = []
+    for base, origin, group in kind_dirs(root, folder):
+        if not base.is_dir():
             continue
-        if not isinstance(doc, dict) or doc.get("kind") != kind:
-            continue
-        out.append({"id": f"{prefix}:" + _rel(p, root), "name": doc.get("name") or p.stem.split(".")[0], "description": doc.get("description", ""),
-                    "path": _rel(p, root), "mtime": p.stat().st_mtime, "doc": doc})
+        for p in sorted(base.rglob("*.json")):
+            try:
+                doc = json.loads(p.read_text(encoding="utf-8"))
+            except Exception:  # noqa: BLE001
+                continue
+            if not isinstance(doc, dict) or doc.get("kind") != kind:
+                continue
+            out.append({"id": f"{prefix}:" + _rel(p, root), "name": doc.get("name") or p.stem.split(".")[0], "description": doc.get("description", ""),
+                        "path": _rel(p, root), "mtime": p.stat().st_mtime, "doc": doc, "origin": origin, "group": group})
     return out
 
 
 def scan(root: Path) -> dict:
     root = Path(root)
-    for sub in ("Materials", "Alphas", "Decals", "HDRIs", "Smart Materials", "Custom", "Smart Masks", "Brushes", "Export Presets"):
-        (root / sub).mkdir(parents=True, exist_ok=True)
+    for f, _o, _g in ORIGINS:
+        for k in KINDS:
+            (root / f / k).mkdir(parents=True, exist_ok=True)
     thumbs_dir = root / ".cache" / "thumbs"
     thumbs_dir.mkdir(parents=True, exist_ok=True)
     have_thumbs = {p.stem for p in thumbs_dir.glob("*.png")}
     warnings: list[str] = []
 
     # unpack zip downloads (ambientCG / Poly Haven / cgbookcase all offer zips)
-    for z in [z for r in material_roots(root) for z in r.rglob("*.zip")]:
+    for z in [z for r, _o, _g in kind_dirs(root, "Materials") for z in r.rglob("*.zip")]:
         try:
             if _safe_extract(z):
                 warnings.append(f"Unpacked {z.name}")
@@ -213,8 +221,8 @@ def scan(root: Path) -> dict:
             warnings.append(f"Could not unpack {z.name}: {e}")
 
     materials = []
-    walk = [(mr, f) for mr in material_roots(root) for f in os.walk(mr)]
-    for mroot, (folder, _dirs, files) in walk:
+    walk = [(mr, origin, group, f) for mr, origin, group in kind_dirs(root, "Materials") for f in os.walk(mr)]
+    for mroot, origin, group, (folder, _dirs, files) in walk:
         folder = Path(folder)
         if ".cache" in folder.parts:
             continue
@@ -262,7 +270,8 @@ def scan(root: Path) -> dict:
             entry = {
                 "id": asset_id,
                 "name": name,
-                "group": "Materials" if mroot.name == "Materials" else group_name(mroot.name),
+                "group": group,
+                "origin": origin,
                 "source": src,
                 "folder": _rel(folder, root),
                 "maps": maps,
@@ -284,16 +293,17 @@ def scan(root: Path) -> dict:
 
     def images(sub: str, kind: str):
         out = []
-        for p in sorted((root / sub).rglob("*")):
-            if p.is_file() and p.suffix.lower() in IMG_OK and ".cache" not in p.parts:
-                aid = f"{kind}:" + _rel(p, root)
-                m = p.stat().st_mtime
-                tk = thumb_key(aid, m)
-                out.append({"id": aid, "name": pretty(p.stem), "path": _rel(p, root), "mtime": m, "thumbKey": tk, "thumb": tk in have_thumbs})
+        for base, origin, group in kind_dirs(root, sub):
+            for p in sorted(base.rglob("*")):
+                if p.is_file() and p.suffix.lower() in IMG_OK and ".cache" not in p.parts:
+                    aid = f"{kind}:" + _rel(p, root)
+                    m = p.stat().st_mtime
+                    tk = thumb_key(aid, m)
+                    out.append({"id": aid, "name": pretty(p.stem), "path": _rel(p, root), "mtime": m, "thumbKey": tk, "thumb": tk in have_thumbs, "origin": origin, "group": group})
         return out
 
     hdris = []
-    for p in sorted((root / "HDRIs").rglob("*")):
+    for p, origin, group in [(p, o, g) for base, o, g in kind_dirs(root, "HDRIs") for p in sorted(base.rglob("*"))]:
         if p.is_file() and p.suffix.lower() in HDR_OK:
             prev = None
             for ext in (".jpg", ".png", ".webp"):
@@ -305,9 +315,9 @@ def scan(root: Path) -> dict:
             m = p.stat().st_mtime
             tk = thumb_key(aid, m)
             name = re.sub(r"[_\-\s]*\d+k$", "", p.stem, flags=re.I)
-            hdris.append({"id": aid, "name": pretty(name), "path": _rel(p, root), "preview": prev, "size": p.stat().st_size, "mtime": m, "thumbKey": tk, "thumb": tk in have_thumbs})
+            hdris.append({"id": aid, "name": pretty(name), "path": _rel(p, root), "preview": prev, "size": p.stat().st_size, "mtime": m, "thumbKey": tk, "thumb": tk in have_thumbs, "origin": origin, "group": group})
 
-    materials.sort(key=lambda m: m["name"].lower())
+    materials.sort(key=lambda m: (m["origin"] != "custom", m["name"].lower()))  # your own first, then by name
     return {
         "materials": materials,
         "alphas": images("Alphas", "alpha"),

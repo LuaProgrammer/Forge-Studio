@@ -19,6 +19,23 @@ export async function loadLibrary(rescan = false) {
 }
 export const findMaterial = (id: string) => library.index?.materials.find((m) => m.id === id) || null;
 
+// ---------------------------------------------------------------- Library layout
+/** Library folders from before the split into Presets (shipped, read-only) and Custom Imports (yours). */
+const LEGACY: Record<string, string> = {
+  'Materials to utilize as presets': 'Presets/Materials', Materials: 'Custom Imports/Materials', Custom: 'Custom Imports/Smart Materials',
+  Brushes: 'Custom Imports/Brushes', 'Export Presets': 'Custom Imports/Export Presets',
+  Alphas: 'Presets/Alphas', Decals: 'Presets/Decals', HDRIs: 'Presets/HDRIs', 'Smart Materials': 'Presets/Smart Materials', 'Smart Masks': 'Presets/Smart Masks',
+};
+/** An old Library path ("Alphas/Star.png") → where it lives now ("Presets/Alphas/Star.png"). New paths come back as they are. */
+export function migrateLibRel(rel: string) {
+  const i = rel.indexOf('/'); const top = i < 0 ? rel : rel.slice(0, i); const to = LEGACY[top];
+  return to ? to + rel.slice(top.length) : rel;
+}
+/** The same for an asset id ("alpha:Alphas/Star.png", "mat:Materials to utilize as presets/Bricks101_1K-JPG#bricks101"). */
+export function migrateLibId(id: string) {
+  const i = id.indexOf(':'); return i < 0 ? id : id.slice(0, i + 1) + migrateLibRel(id.slice(i + 1));
+}
+
 // ---------------------------------------------------------------- preview spheres
 const TS = 128;
 let thumbScene: THREE.Scene | null = null; let thumbCam: THREE.PerspectiveCamera; let sphere: THREE.Mesh; let thumbRT: THREE.WebGLRenderTarget; let outRT: THREE.WebGLRenderTarget;

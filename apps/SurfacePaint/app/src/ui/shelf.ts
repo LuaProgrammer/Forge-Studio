@@ -1,6 +1,6 @@
 // SHELF: your Library folder. Drag materials onto the model or the layer stack; double-click to apply.
 import { S } from '../engine/state';
-import { library, loadLibrary } from '../io/library';
+import { library, loadLibrary, migrateLibId } from '../io/library';
 import { api, LibImage, LibMaterial, LibSmart } from '../io/api';
 import { smartThumbMaterial, SmartDoc, missingMaterials } from '../engine/smart';
 import { bus, h, esc } from '../util';
@@ -22,6 +22,8 @@ const persist = () => { try { localStorage.setItem('sp.shelf', JSON.stringify(st
 // favourites and tags, per asset id (kept in this browser, copied to ui_state.json by the page)
 let favs: Record<string, true> = {}; let tags: Record<string, string[]> = {};
 try { favs = JSON.parse(localStorage.getItem('sp.favs') || '{}'); tags = JSON.parse(localStorage.getItem('sp.tags') || '{}'); } catch { /* */ }
+// favourites and tags saved before the Library split into Presets / Custom Imports follow their assets
+{ const mv = <T,>(o: Record<string, T>) => { const n: Record<string, T> = {}; for (const [k, v] of Object.entries(o)) n[migrateLibId(k)] = v; return n; }; favs = mv(favs); tags = mv(tags); }
 const saveMeta = () => { try { localStorage.setItem('sp.favs', JSON.stringify(favs)); localStorage.setItem('sp.tags', JSON.stringify(tags)); } catch { /* */ } };
 function toggleFav(id: string) { if (favs[id]) delete favs[id]; else favs[id] = true; saveMeta(); renderCats(); renderGrid(); }
 async function editTags(id: string, name: string) {
@@ -34,6 +36,8 @@ function cardMenu(e: MouseEvent, id: string, name: string, it: any) {
   showMenu([
     { label: favs[id] ? 'Remove from favourites' : 'Add to favourites', icon: 'star', run: () => toggleFav(id) },
     { label: 'Tags…', run: () => editTags(id, name) },
+    { sep: true },
+    { label: it?.origin === 'custom' ? 'Yours · Library\\Custom Imports' : 'Preset · read-only (save a copy to change it)', disabled: true, run: () => {} },
     { sep: true },
     { label: 'Use', run: () => activate(it) },
   ], e.clientX, e.clientY);
@@ -77,7 +81,7 @@ export function mountShelf(el: HTMLElement) {
   grid = h('div.shelf-grid', { style: { '--ts': st.size + 'px' } as any });
   const foot = h('div.shelf-foot', {}, viewBtns, info, h('div.grow'), sizeBox,
     iconBtn('refresh', 'Rescan the Library folder', () => C.refreshLibrary()),
-    iconBtn('folder', 'Open the Library folder', () => C.openFolder('library')),
+    iconBtn('folder', 'Open your Custom Imports folder (drop materials, alphas, decals and HDRIs into its subfolders)', () => C.openFolder('library', 'Custom Imports')),
     iconBtn('plus', 'Add assets: where to get them and where they go', () => libraryHelp()));
   root.append(h('div.shelf-body', {}, crumb, top, grid, foot));
   bus.on('library', () => { renderCats(); renderGrid(); });
@@ -94,13 +98,15 @@ export function mountShelf(el: HTMLElement) {
 }
 
 type Item = LibMaterial | LibImage | LibSmart;
-const GROUP_ORDER = ['Smart materials', 'Custom', 'Materials', 'Presets'];
-const groupOf = (x: any) => x.group || (st.cat === 'smart' ? 'Smart materials' : 'Materials');
+// every asset is either yours (Library/Custom Imports) or shipped with SurfacePaint (Library/Presets, read-only)
+const GROUP_ORDER = ['Custom', 'Presets'];
+const GROUP_LABEL: Record<string, string> = { Custom: 'Custom Imports', Presets: 'Presets' };
+const groupOf = (x: any) => x.group || (x.origin === 'custom' ? 'Custom' : 'Presets');
 function items(cat: Cat): Item[] {
   const ix = library.index; if (!ix) return [];
   const every = [...(ix.smart || []), ...ix.materials, ...ix.alphas, ...ix.decals, ...ix.hdris, ...(ix.smartmasks || []), ...(ix.brushes || [])];
   let all: any[] = cat === 'all' ? every : cat === 'favs' ? every.filter((x) => favs[x.id]) : cat === 'smartmasks' ? ix.smartmasks || [] : cat === 'brushes' ? ix.brushes || [] : cat === 'smart' ? ix.smart || [] : cat === 'materials' ? ix.materials : cat === 'alphas' ? ix.alphas : cat === 'decals' ? ix.decals : ix.hdris;
-  if (cat === 'smart' || cat === 'materials') all = [...all].sort((a, b) => (GROUP_ORDER.indexOf(groupOf(a)) + 99) % 99 - (GROUP_ORDER.indexOf(groupOf(b)) + 99) % 99 || a.name.localeCompare(b.name));
+  if (cat !== 'all' && cat !== 'favs') all = [...all].sort((a, b) => (GROUP_ORDER.indexOf(groupOf(a)) + 99) % 99 - (GROUP_ORDER.indexOf(groupOf(b)) + 99) % 99 || a.name.localeCompare(b.name));
   const q = st.q.trim().toLowerCase();
   // #tag matches tags only; plain words match names, sources and tags
   if (q.startsWith('#')) { const t = q.slice(1); return all.filter((x) => (tags[x.id] || []).some((g) => g.startsWith(t))); }
@@ -141,24 +147,24 @@ function renderGrid() {
   }
   if (!list.length) {
     const msg = st.q ? `Nothing matches “${esc(st.q)}”.` : {
-      smart: 'No smart materials. They live in <span class="mono">Library\\Smart Materials</span>; save your own from a folder’s right-click menu.',
-      materials: 'No materials yet. Put Poly Haven, ambientCG or cgbookcase downloads in <span class="mono">Library\\Materials</span> (or any folder in the Library), then press refresh.',
-      alphas: 'Put grayscale brush shapes in <span class="mono">Library\\Alphas</span>.',
-      decals: 'Put transparent PNGs in <span class="mono">Library\\Decals</span>.',
-      hdris: 'Put .hdr or .exr environment maps in <span class="mono">Library\\HDRIs</span>.',
-      smartmasks: 'No smart masks yet. Right-click a layer’s mask and choose <b>Save as smart mask…</b>; they are kept in <span class="mono">Library\\Smart Masks</span>.',
-      brushes: 'No brush presets yet. Set up a brush and press <b>Save as preset…</b> in Properties; they are kept in <span class="mono">Library\\Brushes</span>.',
+      smart: 'No smart materials. They live in <span class="mono">Library\\Custom Imports\\Smart Materials</span>; save your own from a folder’s right-click menu.',
+      materials: 'No materials yet. Put Poly Haven, ambientCG or cgbookcase downloads in <span class="mono">Library\\Custom Imports\\Materials</span>, then press refresh.',
+      alphas: 'Put grayscale brush shapes in <span class="mono">Library\\Custom Imports\\Alphas</span>.',
+      decals: 'Put transparent PNGs in <span class="mono">Library\\Custom Imports\\Decals</span>.',
+      hdris: 'Put .hdr or .exr environment maps in <span class="mono">Library\\Custom Imports\\HDRIs</span>.',
+      smartmasks: 'No smart masks yet. Right-click a layer’s mask and choose <b>Save as smart mask…</b>; they are kept in <span class="mono">Library\\Custom Imports\\Smart Masks</span>.',
+      brushes: 'No brush presets yet. Set up a brush and press <b>Save as preset…</b> in Properties; they are kept in <span class="mono">Library\\Custom Imports\\Brushes</span>.',
       favs: 'No favourites yet. Right-click any asset and choose <b>Add to favourites</b>.',
-      all: 'The library is empty. Put materials, alphas, decals and HDRIs in the Library folder, then press refresh.',
+      all: 'The library is empty. Put materials, alphas, decals and HDRIs in <span class="mono">Library\\Custom Imports</span>, then press refresh.',
     }[st.cat];
     const p = h('div.empty', {}, h('p', { html: msg }));
     if (!st.q && ['materials', 'alphas', 'decals', 'hdris', 'all'].includes(st.cat)) p.appendChild(h('button.btn.small', { type: 'button', text: 'Where to get them', onclick: libraryHelp }));
     grid.appendChild(p); return;
   }
   let last = '';
-  const grouped = st.cat === 'smart' || st.cat === 'materials' || st.cat === 'all' || st.cat === 'favs';
+  const grouped = true;
   for (const it of list) {
-    if (grouped) { const gname = st.cat === 'all' || st.cat === 'favs' ? kindLabel(it.id) : groupOf(it); if (gname !== last) { last = gname; grid.appendChild(h('div.shelf-group', { text: gname === 'Presets' ? 'Presets (your material set)' : gname })); } }
+    if (grouped) { const gname = st.cat === 'all' || st.cat === 'favs' ? kindLabel(it.id) : groupOf(it); if (gname !== last) { last = gname; grid.appendChild(h('div.shelf-group', { text: GROUP_LABEL[gname] || gname, title: gname === 'Presets' ? 'Shipped with SurfacePaint (Library\\Presets). Read-only: anything you save goes to Custom Imports.' : gname === 'Custom' ? 'Your own assets (Library\\Custom Imports)' : '' })); } }
     grid.appendChild(decorate(it.id.startsWith('smart:') ? smartCard(it as LibSmart) : it.id.startsWith('smask:') || it.id.startsWith('brush:') ? presetCard(it as any) : card(it as LibMaterial | LibImage), it.id, it.name, it));
   }
 }

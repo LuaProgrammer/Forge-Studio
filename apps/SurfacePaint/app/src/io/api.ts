@@ -4,11 +4,13 @@ import { bus } from '../util';
 export interface LibMaterial {
   id: string; name: string; source: string; folder: string;
   maps: Record<string, string>; normalFormat: 'gl' | 'dx'; res?: string; mtime: number;
-  thumbKey: string; thumb: boolean; unsupported?: string[]; group?: string;
+  thumbKey: string; thumb: boolean; unsupported?: string[]; group?: string; origin?: LibOrigin;
 }
-export interface LibImage { id: string; name: string; path: string; mtime: number; thumbKey: string; thumb: boolean; preview?: string; size?: number }
-export interface LibSmart { id: string; name: string; description?: string; group: string; path: string; mtime?: number; doc?: any; error?: string }
-export interface LibPreset { id: string; name: string; description?: string; path: string; mtime?: number; doc: any }
+/** Presets ship with SurfacePaint and are read-only; custom assets are yours (Library/Custom Imports). */
+export type LibOrigin = 'preset' | 'custom';
+export interface LibImage { id: string; name: string; path: string; mtime: number; thumbKey: string; thumb: boolean; preview?: string; size?: number; origin?: LibOrigin; group?: string }
+export interface LibSmart { id: string; name: string; description?: string; group: string; path: string; mtime?: number; doc?: any; error?: string; origin?: LibOrigin }
+export interface LibPreset { id: string; name: string; description?: string; path: string; mtime?: number; doc: any; origin?: LibOrigin; group?: string }
 export interface LibraryIndex { materials: LibMaterial[]; alphas: LibImage[]; decals: LibImage[]; hdris: LibImage[]; smart?: LibSmart[]; smartmasks?: LibPreset[]; brushes?: LibPreset[]; exportPresets?: LibPreset[]; warnings: string[]; root?: string }
 export interface ServerInfo { app: string; version: string; root: string; library: string; projects: string; exports: string; models: string; desktop?: string; lastExportDir?: string | null; platform: string; python: string }
 

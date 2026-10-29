@@ -1,11 +1,11 @@
 //! Scans the SurfacePaint Library folder and builds the asset index the app shows in its shelf.
-//! A straight port of server/library.py: same ids, names, thumbnail keys and JSON shape.
+//! Kept in step with server/library.py: same ids, names, thumbnail keys and JSON shape.
 //!
 //! Folder layout (inside Library/):
-//!   Materials/  PBR sets (Poly Haven, ambientCG, cgbookcase…); zip downloads are unpacked on the next scan.
-//!   <any other folder>  also scanned for materials, shown as its own group (e.g. Custom/).
-//!   Smart Materials/, Custom/  *.smart.json layer stacks.
-//!   Alphas/, Decals/, HDRIs/, Smart Masks/, Brushes/, Export Presets/
+//!   Presets/         assets that ship with SurfacePaint. Read-only: the app never writes here.
+//!   Custom Imports/  your own assets: everything you save from the app lands here, and you can drop files in.
+//! Both hold the same kinds of folder: Materials, Smart Materials, Smart Masks, Alphas, Decals, HDRIs, Brushes,
+//! Export Presets, Generators. Materials are PBR sets (Poly Haven, ambientCG, cgbookcase…); zips are unpacked on scan.
 use serde_json::{json, Map, Value};
 use sha1::{Digest, Sha1};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -146,22 +146,31 @@ pub fn thumb_key(asset_id: &str, mtime: f64) -> String {
     hex::encode(h.finalize())[..20].to_string()
 }
 
-const NON_MATERIAL_DIRS: &[&str] = &["alphas", "decals", "hdris", ".cache", "smart materials", "smart masks", "brushes", "export presets"];
+/// The kinds of asset folder inside Presets/ and Custom Imports/.
+pub const KINDS: &[&str] = &["Materials", "Smart Materials", "Smart Masks", "Alphas", "Decals", "HDRIs", "Brushes", "Export Presets", "Generators"];
+/// Where everything the app saves goes.
+pub const CUSTOM: &str = "Custom Imports";
+/// (folder, origin, shelf group): your own assets are listed first.
+const ORIGINS: &[(&str, &str, &str)] = &[(CUSTOM, "custom", "Custom"), ("Presets", "preset", "Presets")];
 
-fn material_roots(root: &Path) -> Vec<PathBuf> {
-    let mut out = vec![root.join("Materials")];
-    let mut ds: Vec<PathBuf> = fs::read_dir(root).map(|r| r.flatten().map(|e| e.path()).collect()).unwrap_or_default();
-    ds.sort_by_key(|p| name_of(p).to_lowercase());
-    for d in ds {
-        let n = name_of(&d);
-        if d.is_dir() && !NON_MATERIAL_DIRS.contains(&n.to_lowercase().as_str()) && n != "Materials" && !n.starts_with('.') { out.push(d); }
-    }
-    out
+/// The Presets and Custom Imports folders for one kind of asset, with their origin and shelf group.
+fn kind_dirs(root: &Path, kind: &str) -> Vec<(PathBuf, &'static str, &'static str)> {
+    ORIGINS.iter().map(|(f, o, g)| (root.join(f).join(kind), *o, *g)).collect()
 }
 
-fn group_name(folder: &str) -> String {
-    let n = folder.trim();
-    if n.to_lowercase().starts_with("materials to utilize as presets") { "Presets".into() } else { n.to_string() }
+/// Paths saved before the Library was split into Presets and Custom Imports (old projects, favourites) → where
+/// that file may be now. The first candidate that exists wins.
+pub fn legacy_candidates(rel: &str) -> Vec<String> {
+    let (top, rest) = rel.split_once('/').unwrap_or((rel, ""));
+    let kinds: &[&str] = match top {
+        "Materials to utilize as presets" => &["Presets/Materials", "Custom Imports/Materials"],
+        "Materials" => &["Custom Imports/Materials", "Presets/Materials"],
+        "Custom" => &["Custom Imports/Smart Materials", "Presets/Smart Materials"],
+        "Brushes" | "Export Presets" => return vec![format!("{CUSTOM}/{top}/{rest}"), format!("Presets/{top}/{rest}")],
+        t if KINDS.contains(&t) => return vec![format!("Presets/{t}/{rest}"), format!("{CUSTOM}/{t}/{rest}")],
+        _ => return vec![],
+    };
+    kinds.iter().map(|k| format!("{k}/{rest}")).collect()
 }
 
 fn sorted_files(base: &Path) -> Vec<PathBuf> {
@@ -177,20 +186,19 @@ fn read_json(p: &Path) -> Result<Value, String> {
 
 fn smart_materials(root: &Path) -> Vec<Value> {
     let mut out = vec![];
-    for base in [root.join("Smart Materials"), root.join("Custom")] {
+    for (base, origin, group) in kind_dirs(root, "Smart Materials") {
         if !base.is_dir() { continue; }
-        let custom = name_of(&base) == "Custom";
         for p in sorted_files(&base) {
             if ext_of(&p) != "json" || has_cache(&p) { continue; }
             match read_json(&p) {
-                Err(e) => out.push(json!({"id": format!("smart:{}", rel(&p, root)), "name": stem_of(&p), "error": e, "path": rel(&p, root)})),
+                Err(e) => out.push(json!({"id": format!("smart:{}", rel(&p, root)), "name": stem_of(&p), "error": e, "path": rel(&p, root), "origin": origin, "group": group})),
                 Ok(doc) => {
                     if doc.get("kind").and_then(|k| k.as_str()) != Some("smart-material") { continue; }
                     let name = doc.get("name").and_then(|v| v.as_str()).filter(|s| !s.is_empty()).map(String::from).unwrap_or_else(|| stem_of(&p).replace(".smart", ""));
                     out.push(json!({
                         "id": format!("smart:{}", rel(&p, root)), "name": name,
                         "description": doc.get("description").cloned().unwrap_or(json!("")),
-                        "group": if custom { "Custom" } else { "Smart materials" },
+                        "group": group, "origin": origin,
                         "path": rel(&p, root), "mtime": mtime(&p), "doc": doc,
                     }));
                 }
@@ -207,15 +215,17 @@ pub fn preset_kind(kind: &str) -> Option<(&'static str, &'static str)> {
 
 fn presets(root: &Path, kind: &str) -> Vec<Value> {
     let (folder, prefix) = preset_kind(kind).unwrap();
-    let base = root.join(folder); let mut out = vec![];
-    if !base.is_dir() { return out; }
-    for p in sorted_files(&base) {
-        if ext_of(&p) != "json" { continue; }
-        let Ok(doc) = read_json(&p) else { continue };
-        if doc.get("kind").and_then(|k| k.as_str()) != Some(kind) { continue; }
-        let name = doc.get("name").and_then(|v| v.as_str()).filter(|s| !s.is_empty()).map(String::from).unwrap_or_else(|| stem_of(&p).split('.').next().unwrap_or("").to_string());
-        out.push(json!({"id": format!("{}:{}", prefix, rel(&p, root)), "name": name, "description": doc.get("description").cloned().unwrap_or(json!("")),
-            "path": rel(&p, root), "mtime": mtime(&p), "doc": doc}));
+    let mut out = vec![];
+    for (base, origin, group) in kind_dirs(root, folder) {
+        if !base.is_dir() { continue; }
+        for p in sorted_files(&base) {
+            if ext_of(&p) != "json" { continue; }
+            let Ok(doc) = read_json(&p) else { continue };
+            if doc.get("kind").and_then(|k| k.as_str()) != Some(kind) { continue; }
+            let name = doc.get("name").and_then(|v| v.as_str()).filter(|s| !s.is_empty()).map(String::from).unwrap_or_else(|| stem_of(&p).split('.').next().unwrap_or("").to_string());
+            out.push(json!({"id": format!("{}:{}", prefix, rel(&p, root)), "name": name, "description": doc.get("description").cloned().unwrap_or(json!("")),
+                "path": rel(&p, root), "mtime": mtime(&p), "doc": doc, "origin": origin, "group": group}));
+        }
     }
     out
 }
@@ -223,20 +233,20 @@ fn presets(root: &Path, kind: &str) -> Vec<Value> {
 struct Cand { rank: usize, png: usize, p: PathBuf, res: Option<String> }
 
 pub fn scan(root: &Path) -> Value {
-    for sub in ["Materials", "Alphas", "Decals", "HDRIs", "Smart Materials", "Custom", "Smart Masks", "Brushes", "Export Presets"] { let _ = fs::create_dir_all(root.join(sub)); }
+    for (o, _, _) in ORIGINS { for k in KINDS { let _ = fs::create_dir_all(root.join(o).join(k)); } }
     let thumbs = root.join(".cache").join("thumbs"); let _ = fs::create_dir_all(&thumbs);
     let have: HashSet<String> = fs::read_dir(&thumbs).map(|r| r.flatten().map(|e| e.path()).filter(|p| ext_of(p) == "png").map(|p| stem_of(&p)).collect()).unwrap_or_default();
     let mut warnings: Vec<String> = vec![];
 
     // unpack zip downloads
-    for mr in material_roots(root) {
+    for (mr, _, _) in kind_dirs(root, "Materials") {
         for z in sorted_files(&mr).into_iter().filter(|p| ext_of(p) == "zip") {
             match safe_extract(&z) { Ok(true) => warnings.push(format!("Unpacked {}", name_of(&z))), Ok(false) => {}, Err(e) => warnings.push(format!("Could not unpack {}: {}", name_of(&z), e)) }
         }
     }
 
     let mut materials: Vec<Value> = vec![];
-    for mroot in material_roots(root) {
+    for (mroot, origin, group) in kind_dirs(root, "Materials") {
         if !mroot.is_dir() { continue; }
         for ent in walkdir::WalkDir::new(&mroot).into_iter().flatten().filter(|e| e.file_type().is_dir()) {
             let folder = ent.path().to_path_buf();
@@ -276,7 +286,7 @@ pub fn scan(root: &Path) -> Value {
                 let tk = thumb_key(&asset_id, mt);
                 let mut entry = json!({
                     "id": asset_id, "name": name,
-                    "group": if name_of(&mroot) == "Materials" { "Materials".to_string() } else { group_name(&name_of(&mroot)) },
+                    "group": group, "origin": origin,
                     "source": guess_source(names), "folder": rel(&folder, root), "maps": maps, "normalFormat": normal_format,
                     "res": res, "mtime": mt, "thumbKey": tk, "thumb": have.contains(&tk),
                 });
@@ -293,23 +303,24 @@ pub fn scan(root: &Path) -> Value {
     }
 
     let images = |sub: &str, kind: &str| -> Vec<Value> {
-        sorted_files(&root.join(sub)).into_iter().filter(|p| IMG_OK.contains(&ext_of(p).as_str()) && !has_cache(p)).map(|p| {
+        kind_dirs(root, sub).into_iter().flat_map(|(base, origin, group)| sorted_files(&base).into_iter().filter(|p| IMG_OK.contains(&ext_of(p).as_str()) && !has_cache(p)).map(|p| {
             let aid = format!("{}:{}", kind, rel(&p, root)); let m = mtime(&p); let tk = thumb_key(&aid, m);
-            json!({"id": aid, "name": pretty(&stem_of(&p)), "path": rel(&p, root), "mtime": m, "thumbKey": tk, "thumb": have.contains(&tk)})
-        }).collect()
+            json!({"id": aid, "name": pretty(&stem_of(&p)), "path": rel(&p, root), "mtime": m, "thumbKey": tk, "thumb": have.contains(&tk), "origin": origin, "group": group})
+        }).collect::<Vec<_>>()).collect()
     };
 
     let mut hdris = vec![];
     static HK: OnceLock<Regex> = OnceLock::new();
-    for p in sorted_files(&root.join("HDRIs")) {
+    for (base, origin, group) in kind_dirs(root, "HDRIs") { for p in sorted_files(&base) {
         if !HDR_OK.contains(&ext_of(&p).as_str()) { continue; }
         let prev = ["jpg", "png", "webp"].iter().map(|e| p.with_extension(e)).find(|q| q.exists()).map(|q| rel(&q, root));
         let aid = format!("hdri:{}", rel(&p, root)); let m = mtime(&p); let tk = thumb_key(&aid, m);
         let name = HK.get_or_init(|| re(r"(?i)[_\-\s]*\d+k$")).replace(&stem_of(&p), "").to_string();
-        hdris.push(json!({"id": aid, "name": pretty(&name), "path": rel(&p, root), "preview": prev, "size": fs::metadata(&p).map(|m| m.len()).unwrap_or(0), "mtime": m, "thumbKey": tk, "thumb": have.contains(&tk)}));
-    }
+        hdris.push(json!({"id": aid, "name": pretty(&name), "path": rel(&p, root), "preview": prev, "size": fs::metadata(&p).map(|m| m.len()).unwrap_or(0), "mtime": m, "thumbKey": tk, "thumb": have.contains(&tk), "origin": origin, "group": group}));
+    } }
 
-    materials.sort_by_key(|m| m["name"].as_str().unwrap_or("").to_lowercase());
+    // your own first, then by name
+    materials.sort_by_key(|m| (m["origin"].as_str() != Some("custom"), m["name"].as_str().unwrap_or("").to_lowercase()));
     json!({
         "materials": materials, "alphas": images("Alphas", "alpha"), "decals": images("Decals", "decal"), "hdris": hdris,
         "smart": smart_materials(root), "smartmasks": presets(root, "smart-mask"), "brushes": presets(root, "brush"),
