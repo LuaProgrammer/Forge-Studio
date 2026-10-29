@@ -5,6 +5,8 @@ export const PREFS = {
   polyColor: '#2f7dff', polyOpacity: 0.5, polyEraseColor: '#ff4040',
   pathColor: '#6aa7ff', wireOpacity: 0.38, decalColor: '#ffb547',
   loopAngle: 0,
+  // symmetry display
+  symColor: '#4f8fe6', symPlane: true, symInter: true, symAxis: true, symHandles: true, symHideCursors: false, symGizmo: 14,
 };
 export type Prefs = typeof PREFS;
 const DEFAULTS = { ...PREFS };

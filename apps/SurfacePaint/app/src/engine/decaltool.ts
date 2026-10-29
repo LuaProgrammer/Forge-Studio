@@ -159,7 +159,7 @@ export function decalDown(x: number, y: number): boolean {
     const hit = raycastAt(x, y); if (!hit) return false;
     const home = targetHome(); if (!home) return false;
     d = makeDecal({ local: hit.local, n: hit.n }, camUp()); placeIn(home, d);
-    const ax = (['x', 'y', 'z'] as const).findIndex((a) => S.sym[a]);
+    const ax = S.sym.on ? (['x', 'y', 'z'] as const).findIndex((a) => S.sym[a]) : -1;
     if (ax >= 0) addMirrored(home, d, ax); else addDecal(home.L, d, home.list);
   }
   drag = { h: { d, what: 'inside' }, two, st: startOf(d, two, x, y) }; decalDrag.on = true; grabOff = { x: 0, y: 0 };

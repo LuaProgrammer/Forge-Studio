@@ -325,7 +325,17 @@ export { frameModel, setViewMode, frame2D, updateSymPlane, applyDisplay, swapVie
 /** Wireframe on the model and UV lines in the 2D view, toggled together (polygon fill). */
 export function setWireframe(v: boolean) { S.disp.wire = v; S.disp.uvWire = v; applyDisplay(); requestRenderNow(); bus.emit('display'); bus.emit('display-panel'); bus.emit('tool'); }
 const requestRenderNow = () => markDirty([]);
-export function toggleSym(axis: 'x' | 'y' | 'z') { S.sym[axis] = !S.sym[axis]; updateSymPlane(); bus.emit('brush'); }
+/** X / Y / Z: switch that mirror plane (turning one on also switches symmetry on). */
+export function toggleSym(axis: 'x' | 'y' | 'z') { S.sym[axis] = !S.sym[axis]; if (S.sym[axis]) S.sym.on = true; symChanged(); }
+/** Radial copies on or off. */
+export function toggleRadial() { S.sym.radial = !S.sym.radial; if (S.sym.radial) S.sym.on = true; symChanged(); }
+/** L: symmetry on or off, keeping which planes are picked (X when none is). */
+export function toggleSymmetry() {
+  S.sym.on = !S.sym.on;
+  if (S.sym.on && !S.sym.x && !S.sym.y && !S.sym.z && !S.sym.radial) S.sym.x = true;
+  symChanged(); toast(S.sym.on ? 'Symmetry on' : 'Symmetry off');
+}
+export function symChanged() { updateSymPlane(); bus.emit('sym'); }
 export function setAOToColor(v: number) { S.disp.aoToColor = v; updateAOPreview(v); S.dirty = true; }
 
 // ---------------------------------------------------------------- modes

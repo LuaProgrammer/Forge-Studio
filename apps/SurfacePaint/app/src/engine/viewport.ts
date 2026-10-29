@@ -23,6 +23,7 @@ import { initDecalTool, decalDown, decalMove, decalUp, decalHandleAt } from './d
 import { PREFS } from './prefs';
 import { G, RES, flags, view, modelGroup, modelMesh, wireMesh, wireMat, emisOnly, requestRender, meshMaps, bakeLive } from './core';
 import { TS, applySetMaterials, refreshStaleSets } from './sets';
+import { updateSymVisuals, symHandleAt, symDragStart, symDragMove, symDragEnd, setSymHover } from './symmetry';
 import { snapScreen, snap2D, hideSnapDot } from './snap';
 import { pathEdit, flushPathRenders, syncSelectedPath, layerPaths, selectPath, movePathBy, pathGate, finishPath, schedulePaths } from './paths';
 import { M, modelScale, uvLineGeometry } from './model';
@@ -216,7 +217,7 @@ export function frame2D() { v2.cx = 0.5; v2.cy = 0.5; v2.zoom = 0; requestRender
 // ---------------------------------------------------------------- overlays
 const ringGeo = new THREE.RingGeometry(0.93, 1, 64);
 const sqGeo = new THREE.EdgesGeometry(new THREE.PlaneGeometry(2, 2));
-const rings = Array.from({ length: 8 }, (_, i) => {
+const rings = Array.from({ length: 64 }, (_, i) => {
   const m = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: i ? 0x8db8ff : 0xffffff, transparent: true, opacity: i ? 0.5 : 0.85, depthTest: false, side: THREE.DoubleSide }));
   m.renderOrder = 30; m.visible = false; scene.add(m);
   const sq = new THREE.LineSegments(sqGeo, new THREE.LineBasicMaterial({ color: i ? 0x8db8ff : 0xffffff, transparent: true, opacity: 0.7, depthTest: false }));
@@ -240,20 +241,8 @@ const ringIn = new THREE.Mesh(new THREE.RingGeometry(0, 1, 48), new THREE.MeshBa
 ringIn.renderOrder = 29; ringIn.visible = false; scene.add(ringIn);
 function hideRings() { rings.forEach((r) => (r.visible = false)); alphaPrev.forEach((m) => (m.visible = false)); ringIn.visible = false; }
 
-const symPlane = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: 0x4f8fe6, transparent: true, opacity: 0.06, depthWrite: false, side: THREE.DoubleSide }));
-symPlane.visible = false; modelMesh.add(symPlane);
-symPlane.add(new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.PlaneGeometry(1, 1)), new THREE.LineBasicMaterial({ color: 0x4f8fe6, transparent: true, opacity: 0.5 })));
-export function updateSymPlane() {
-  const ax = (['x', 'y', 'z'] as const).findIndex((a) => S.sym[a]); const md = M.model;
-  if (!md || ax < 0) { symPlane.visible = false; requestRender(); return; }
-  const c = new THREE.Vector3(); md.bbox!.getCenter(c); const sz = new THREE.Vector3(); md.bbox!.getSize(sz);
-  const p = c.clone(); p.setComponent(ax, c.getComponent(ax) + S.sym.off[ax] * sz.getComponent(ax) * 0.5);
-  symPlane.position.copy(p); symPlane.rotation.set(0, 0, 0);
-  if (ax === 0) { symPlane.rotation.y = Math.PI / 2; symPlane.scale.set(sz.z * 1.15, sz.y * 1.15, 1); }
-  else if (ax === 1) { symPlane.rotation.x = Math.PI / 2; symPlane.scale.set(sz.x * 1.15, sz.z * 1.15, 1); }
-  else symPlane.scale.set(sz.x * 1.15, sz.y * 1.15, 1);
-  symPlane.visible = true; requestRender();
-}
+/** Symmetry planes, cut lines, radial axis and handles live in ./symmetry. */
+export const updateSymPlane = () => updateSymVisuals();
 
 const pathGroup = new THREE.Group(); modelMesh.add(pathGroup);
 const anchorGeo = new THREE.SphereGeometry(1, 14, 10);
@@ -441,7 +430,11 @@ function geoClick(x: number, y: number, shift: boolean) {
 bus.on('geo', () => { geoKey = ''; });
 bus.on('tool', () => { pathHover.anchor = -1; pathHover.seg = -1; pathHover.at = null; pathHover.other = null; showPolyFaces(null); polyHoverKey = ''; geoKey = ''; showTip(null); rebuildPathVisual(); });
 bus.on('paths', () => rebuildPathVisual());
-function applyPrefColors() { lineFront.color.set(PREFS.pathColor); lineBack.color.set(PREFS.pathColor); anchorMat.color.set(PREFS.pathColor); anchorHidden.color.set(PREFS.pathColor); wireMat.opacity = PREFS.wireOpacity; requestRender(); }
+function applyPrefColors() { lineFront.color.set(PREFS.pathColor); lineBack.color.set(PREFS.pathColor); anchorMat.color.set(PREFS.pathColor); anchorHidden.color.set(PREFS.pathColor); wireMat.opacity = PREFS.wireOpacity;
+  // mirrored / radial copies of the cursor take the symmetry colour
+  const sc = new THREE.Color(PREFS.symColor || '#8db8ff').lerp(new THREE.Color(1, 1, 1), 0.25);
+  rings.forEach((r, i) => { if (!i) return; (r.material as THREE.MeshBasicMaterial).color.copy(sc); ((r as any).sq.material as THREE.LineBasicMaterial).color.copy(sc); (alphaPrev[i].material as THREE.ShaderMaterial).uniforms.uCol.value.copy(sc); });
+  requestRender(); }
 applyPrefColors(); bus.on('prefs', () => { applyPrefColors(); rebuildPathVisual(); });
 // path points change many times a second while dragging: redraw the line once per frame
 let pathVisDirty = false; bus.on('path', () => { pathVisDirty = true; });
@@ -454,8 +447,9 @@ export function updateCursor(x: number, y: number) {
   const wr = (S.brush.size / 2) * worldPerPixel(hit.world);
   const vars = symVariants(); const nm = new THREE.Matrix3().getNormalMatrix(modelMesh.matrixWorld);
   const square = !!S.brush.alpha; const atex = square ? brushAlphaTex() : null;
+  const lone = PREFS.symHideCursors && !!live.stroke; // only the real cursor while a stroke is going
   vars.forEach((m, i) => {
-    if (i >= rings.length) return;
+    if (i >= rings.length || (i > 0 && lone)) return;
     const lp = hit.local.clone().applyMatrix4(m); const ln = hit.n.clone().transformDirection(m);
     const wp = modelMesh.localToWorld(lp); const wn = ln.applyMatrix3(nm).normalize();
     const r = rings[i]; r.visible = true;
@@ -681,7 +675,7 @@ function resize() {
 // ---------------------------------------------------------------- input
 let orbiting = false;
 let movePrev: THREE.Vector3 | null = null;
-let gesture: null | { kind: 'stroke' | 'stroke2d' | 'anchor' | 'pan2d' | 'zoom2d' | 'envrot' | 'poly' | 'movepath' | 'decal' | 'sun' | 'stencil' | 'polyshape' | 'line' | 'line2d' | 'brushadj' | 'pxform' | 'arcbox' | 'sunswing' | 'sungizmo'; id: number; mode?: string; v2?: number; moved?: boolean; ox?: number; oy?: number; idx?: number; x?: number; y?: number; v?: number; lu?: number; lv?: number; rem?: number; sx?: number; sy?: number; ss?: number; sr?: number } = null;
+let gesture: null | { kind: 'stroke' | 'stroke2d' | 'anchor' | 'pan2d' | 'zoom2d' | 'envrot' | 'poly' | 'movepath' | 'decal' | 'sun' | 'stencil' | 'polyshape' | 'line' | 'line2d' | 'brushadj' | 'pxform' | 'arcbox' | 'sunswing' | 'sungizmo' | 'symdrag'; id: number; mode?: string; v2?: number; moved?: boolean; ox?: number; oy?: number; idx?: number; x?: number; y?: number; v?: number; lu?: number; lv?: number; rem?: number; sx?: number; sy?: number; ss?: number; sr?: number } = null;
 let lastStrokeEnd: THREE.Vector3 | null = null;
 /** Where the last 2D stroke or line ended (Shift+click in the 2D view continues from there). */
 let lastUVEnd: { u: number; v: number } | null = null;
@@ -804,6 +798,14 @@ function onPointerDownCapture(e: PointerEvent) {
     controls.enabled = false; e.stopImmediatePropagation(); canvas.setPointerCapture(e.pointerId);
     sunGizmoHot = true; placeSunGizmo(); requestRender();
     gesture = { kind: 'sunswing', id: e.pointerId, x: e.clientX, y: e.clientY }; return;
+  }
+  // symmetry handles: drag a plane or the radial origin (any tool)
+  if (e.button === 0 && !e.altKey && S.mode !== 'bake' && !e.ctrlKey && !e.metaKey) {
+    const hi = symHandleAt(e.clientX, e.clientY);
+    if (hi >= 0 && symDragStart(hi, e.clientX, e.clientY)) {
+      controls.enabled = false; e.stopImmediatePropagation(); canvas.setPointerCapture(e.pointerId); hideRings();
+      gesture = { kind: 'symdrag', id: e.pointerId }; canvas.style.cursor = 'grabbing'; return;
+    }
   }
   // the sun gizmo: grab the little sun and drag it over the dome
   if (e.button === 0 && !e.altKey && S.tool === 'sun' && sunGizmoAt(e.clientX, e.clientY)) {
@@ -991,6 +993,8 @@ function onPointerMove(e: PointerEvent) {
       applyDisplay(); bus.emit('sun');
     } else if (gesture.kind === 'sungizmo') {
       dragSunGizmo(e.clientX, e.clientY);
+    } else if (gesture.kind === 'symdrag') {
+      symDragMove(e.clientX, e.clientY, e.shiftKey);
     } else if (gesture.kind === 'envrot') {
       S.disp.envRot = ((gesture.v! + (e.clientX - gesture.x!) * 0.4) % 360 + 360) % 360; applyDisplay(); bus.emit('display');
     }
@@ -998,6 +1002,12 @@ function onPointerMove(e: PointerEvent) {
   }
   if (e.buttons === 0 && navMode()) { hideRings(); canvasNavCursor(); requestRender(); return; }
   if (e.buttons === 0 && S.tool === 'sun') canvas.style.cursor = sunGizmoAt(e.clientX, e.clientY) ? 'grab' : '';
+  // over a symmetry handle: show it can be dragged (and no brush cursor)
+  if (e.buttons === 0 && S.mode !== 'bake') {
+    const hi = symHandleAt(e.clientX, e.clientY); setSymHover(hi);
+    if (hi >= 0) { canvas.style.cursor = 'grab'; hideRings(); hideSnapDot(); requestRender(); return; }
+    if (canvas.style.cursor === 'grab' && S.tool !== 'sun') canvas.style.cursor = '';
+  }
   // snapping on: show where a click would land
   if (e.buttons === 0) { if (S.snap.on && (BRUSH_TOOLS.includes(S.tool) || S.tool === 'path' || S.tool === 'decal')) snapScreen(e.clientX, e.clientY); else hideSnapDot(); }
   if (e.buttons === 0) { updateCursor(e.clientX, e.clientY); moveCursor2D(e.clientX, e.clientY); if (S.tool === 'path') { setPathHover(e.clientX, e.clientY); pathTip(e.clientX, e.clientY, e.altKey); } polyHover(e.clientX, e.clientY); geoHover(e.clientX, e.clientY); if (S.tool === 'decal') decalMove(e.clientX, e.clientY, e); }
@@ -1033,6 +1043,7 @@ function onPointerUp(e: PointerEvent) {
     }
   }
   if (gesture.kind === 'decal') decalUp();
+  if (gesture.kind === 'symdrag') { symDragEnd(); canvas.style.cursor = ''; }
   if (gesture.kind === 'sunswing' || gesture.kind === 'sungizmo') { sunGizmoHot = false; placeSunGizmo(); canvas.style.cursor = ''; bus.emit('display-panel'); bus.emit('sun'); requestRender(); }
   if (gesture.kind === 'arcbox') {
     const x0 = gesture.x!, y0 = gesture.y!, x1 = gesture.sx!, y1 = gesture.sy!; drawArcBox(0, 0, 0, 0, true);

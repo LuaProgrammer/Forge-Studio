@@ -120,7 +120,7 @@ export const S = {
   /** Snapping (magnet in the top bar, Shift+Tab): brush starts and line ends, path points and decals land on mesh
    *  vertices or wireframe edges (3D view) or UV island borders and corners (2D view) within `px` screen pixels. */
   snap: { on: false, verts: true, edges: true, uv: true, px: 14 },
-  sym: { x: false, y: false, z: false, off: [0, 0, 0] as number[], radial: false, rAxis: 'y' as 'x' | 'y' | 'z', rCount: 6 },
+  sym: { on: false, x: true, y: false, z: false, off: [0, 0, 0] as number[], radial: false, rAxis: 'y' as 'x' | 'y' | 'z', rCount: 6, rSpan: 360, rOff: [0, 0, 0] as number[] },
   path: { closed: false, dash: 0, gap: 1, taperStart: 0, taperEnd: 0, keep: true, erase: false, fill: false, outline: true,
     textOn: false, textStyle: { text: 'Text along a path', font: 'Arial Black', bold: false, italic: false, color: '#ffffff', outline: 0, outlineColor: '#000000', spacing: 0, lineHeight: 1, align: 'center', arc: 0, offset: 0, flip: false } as TextStyle },
   poly: { angle: 20, mode: 'face' as 'tri' | 'polygon' | 'loop' | 'face' | 'island' | 'element' | 'part', shape: 'click' as 'click' | 'rect' | 'lasso', visibleOnly: true },

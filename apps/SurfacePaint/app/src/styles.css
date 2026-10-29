@@ -899,3 +899,22 @@ canvas.bk-ic { width: 16px !important; height: 16px !important; }
 .chan-lv { display: grid; grid-template-columns: 1fr 1fr auto; gap: 6px; align-items: center; padding: 0 0 4px; }
 .chan-lv .btn.on { border-color: var(--accent); color: var(--text-hi); }
 .mapchip span { max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; vertical-align: bottom; }
+
+/* symmetry: the toolbar switch and its settings popover */
+.tp-symon { display: flex; align-items: center; gap: 5px; height: 22px; padding: 0 7px 0 5px; margin-right: 2px; border-radius: var(--r); border: 1px solid var(--line-2); background: var(--field); color: var(--muted); white-space: nowrap; font-size: 12px; }
+.tp-symon:hover { color: var(--text); }
+.tp-symon[aria-pressed="true"] { background: var(--accent); border-color: transparent; color: #fff; }
+.tp-sym.dimmed .axis[aria-pressed="true"] { opacity: .45; }
+.tp-symmore.open { background: var(--field); }
+.sym-pop { width: 330px; max-height: min(620px, calc(100vh - 16px)); }
+.sym-pop .ap-head { justify-content: space-between; }
+.sym-pop .ap-head .btn.on { background: var(--accent); color: #fff; border-color: transparent; }
+.sym-body { overflow-y: auto; display: flex; flex-direction: column; gap: 4px; padding-right: 2px; }
+.sym-body .sub-h { margin-top: 6px; }
+.sym-row { display: flex; align-items: center; gap: 8px; }
+.sym-row > .axis { flex: none; }
+.sym-row > :not(.axis) { flex: 1; min-width: 0; }
+.sym-row.off > :not(.axis), .sym-sub.off { opacity: .5; }
+.sym-sub { display: flex; flex-direction: column; gap: 4px; padding-left: 32px; }
+.sym-body { min-height: 0; flex: 1 1 auto; }
+.sym-body > * { flex: none; }

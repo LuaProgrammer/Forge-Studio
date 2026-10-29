@@ -60,31 +60,9 @@ export function chValue(ch: string, src: { v: any }): number[] {
   return [src.v, src.v, src.v, 1];
 }
 
-// ---------------------------------------------------------------- symmetry
-/** The copies a stroke is drawn with: itself, mirrored across the enabled planes, turned for radial symmetry.
- *  `sym` defaults to the current settings; paths pass the ones they were drawn with. */
-export function symVariants(sym: typeof S.sym = S.sym): THREE.Matrix4[] {
-  const out = [new THREE.Matrix4()];
-  const md = M.model; if (!md) return out;
-  const c = new THREE.Vector3(); md.bbox!.getCenter(c); const sz = new THREE.Vector3(); md.bbox!.getSize(sz);
-  const axes: THREE.Matrix4[] = [];
-  (['x', 'y', 'z'] as const).forEach((a, i) => {
-    if (!sym[a]) return;
-    const p = c.getComponent(i) + sym.off[i] * sz.getComponent(i) * 0.5;
-    const m = new THREE.Matrix4(); const e = m.elements; e[i * 5] = -1; e[12 + i] = 2 * p; axes.push(m);
-  });
-  for (const m of axes) { const n = out.length; for (let i = 0; i < n; i++) out.push(out[i].clone().premultiply(m)); }
-  // radial symmetry: copies turned around an axis through the model centre (wheels, gears, buttons)
-  if (sym.radial && sym.rCount > 1) {
-    const ai = ['x', 'y', 'z'].indexOf(sym.rAxis); const ax = new THREE.Vector3().setComponent(ai, 1);
-    const base = out.slice();
-    for (let k = 1; k < Math.min(64, sym.rCount); k++) {
-      const r = new THREE.Matrix4().makeTranslation(-c.x, -c.y, -c.z).premultiply(new THREE.Matrix4().makeRotationAxis(ax, (k * Math.PI * 2) / sym.rCount)).premultiply(new THREE.Matrix4().makeTranslation(c.x, c.y, c.z));
-      for (const b of base) out.push(b.clone().premultiply(r));
-    }
-  }
-  return out;
-}
+// symmetry lives in ./symmetry (planes, radial copies, their display and handles)
+import { symVariants } from './symmetry';
+export { symVariants };
 
 // ---------------------------------------------------------------- occlusion depth maps (one per mirror variant)
 let depthRTs: RT[] = []; let depthSize = [0, 0];

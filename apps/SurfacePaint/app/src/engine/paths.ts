@@ -10,6 +10,7 @@ import { G, layerRT, markDirty, markAll, requestRender } from './core';
 import { fillRT, newUid, pixelEdit, copyInto } from './layers';
 import { pass, RT } from '../gl/gpu';
 import { matCommit, matUnder } from '../gl/shaders';
+import { symActive } from './symmetry';
 import { live, path, pathCurve, pathDabs, flushDabs, chValue, symVariants, brushRadiusAt, pathHooks, Anchor, pathSnap, maskTarget } from './stroke';
 import { pushHistory, structEntry, beginGroup, endGroup, bumpRev } from './history';
 import { bus } from '../util';
@@ -294,7 +295,7 @@ export function onPathChanged() {
   if (pathEdit.ps) schedulePaths(pathEdit.layer);
 }
 
-const anySym = () => S.sym.x || S.sym.y || S.sym.z || (S.sym.radial && S.sym.rCount > 1);
+const anySym = () => symActive();
 /** Brush / material / path-option changes made while a path is selected go into that path. */
 let lastSig = '';
 const sig = () => JSON.stringify([snapBrush(), S.ch, snapOpts(), S.brush.alpha?.id || null, snapText() || null]);

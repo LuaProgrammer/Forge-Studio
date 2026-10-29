@@ -135,7 +135,7 @@ Hover a tool in the tool strip for a card that explains it and how to use it (it
 - **Clone** (9 or O): Ctrl+click to choose where to copy from, then paint. It copies what you see there (all layers). *Aligned* keeps the same offset between strokes.
 - **Smudge** (0 or N): smears the selected layer's paint along the stroke.
 - **Particles** (Q): drips that run down the surface, rain streaks, dust that settles on surfaces facing up, or splatter. They leave the brush material.
-- **Radial symmetry**: the ✳ button next to X / Y / Z repeats strokes around an axis (wheels, gears, buttons), with the number of copies.
+- **Symmetry**: **L** switches it on and off (the *Symmetry* button in the top bar). **X / Y / Z** pick the mirror planes and **✳** adds radial copies around an axis (wheels, gears, buttons); they can be combined. The ⌄ beside them opens the settings: each plane's exact offset from the model centre, the radial axis, its origin, the number of copies and the **angle span** (360° spreads them all the way round, less fans them over that angle), and how it shows in the viewport: line colour, planes, the **intersection** line where each plane cuts the model, the radial axis, the drag handles and their size, and whether the mirrored cursors hide while you paint. Drag a plane's coloured handle (on its outer edge) to move it, or the white handle at the top of the radial axis to move the axis; hold Shift for fine steps. Brush strokes, lines, paths, polygon fill and decals all follow it.
 - **Polygon fill › Select: Rectangle / Lasso**: drag a shape; every face inside it is filled (*Only faces you can see* leaves hidden ones alone).
 
 ## Layers
