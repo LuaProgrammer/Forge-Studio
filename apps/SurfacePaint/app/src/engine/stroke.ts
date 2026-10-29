@@ -61,23 +61,25 @@ export function chValue(ch: string, src: { v: any }): number[] {
 }
 
 // ---------------------------------------------------------------- symmetry
-export function symVariants(): THREE.Matrix4[] {
+/** The copies a stroke is drawn with: itself, mirrored across the enabled planes, turned for radial symmetry.
+ *  `sym` defaults to the current settings; paths pass the ones they were drawn with. */
+export function symVariants(sym: typeof S.sym = S.sym): THREE.Matrix4[] {
   const out = [new THREE.Matrix4()];
   const md = M.model; if (!md) return out;
   const c = new THREE.Vector3(); md.bbox!.getCenter(c); const sz = new THREE.Vector3(); md.bbox!.getSize(sz);
   const axes: THREE.Matrix4[] = [];
   (['x', 'y', 'z'] as const).forEach((a, i) => {
-    if (!S.sym[a]) return;
-    const p = c.getComponent(i) + S.sym.off[i] * sz.getComponent(i) * 0.5;
+    if (!sym[a]) return;
+    const p = c.getComponent(i) + sym.off[i] * sz.getComponent(i) * 0.5;
     const m = new THREE.Matrix4(); const e = m.elements; e[i * 5] = -1; e[12 + i] = 2 * p; axes.push(m);
   });
   for (const m of axes) { const n = out.length; for (let i = 0; i < n; i++) out.push(out[i].clone().premultiply(m)); }
   // radial symmetry: copies turned around an axis through the model centre (wheels, gears, buttons)
-  if (S.sym.radial && S.sym.rCount > 1) {
-    const ai = ['x', 'y', 'z'].indexOf(S.sym.rAxis); const ax = new THREE.Vector3().setComponent(ai, 1);
+  if (sym.radial && sym.rCount > 1) {
+    const ai = ['x', 'y', 'z'].indexOf(sym.rAxis); const ax = new THREE.Vector3().setComponent(ai, 1);
     const base = out.slice();
-    for (let k = 1; k < Math.min(64, S.sym.rCount); k++) {
-      const r = new THREE.Matrix4().makeTranslation(-c.x, -c.y, -c.z).premultiply(new THREE.Matrix4().makeRotationAxis(ax, (k * Math.PI * 2) / S.sym.rCount)).premultiply(new THREE.Matrix4().makeTranslation(c.x, c.y, c.z));
+    for (let k = 1; k < Math.min(64, sym.rCount); k++) {
+      const r = new THREE.Matrix4().makeTranslation(-c.x, -c.y, -c.z).premultiply(new THREE.Matrix4().makeRotationAxis(ax, (k * Math.PI * 2) / sym.rCount)).premultiply(new THREE.Matrix4().makeTranslation(c.x, c.y, c.z));
       for (const b of base) out.push(b.clone().premultiply(r));
     }
   }
@@ -213,23 +215,20 @@ export function flushDabs() {
     // then draw just the triangles near that batch instead of the whole mesh (the expensive part on big models)
     if (st.pending.length > MAXD && !st.smudge) sortDabsByCell(st.pending);
     const ext = Math.max(1, S.brush.stretch ?? 1) * (1 + Math.abs(S.brush.skew ?? 0)) * (st.alpha ? 1.45 : 1.02);
-    const batches: { mesh: THREE.Mesh; from: number; to: number }[] = [];
-    for (let i = 0; i < st.pending.length; i += MAXD) {
-      const to = Math.min(st.pending.length, i + MAXD);
-      batches.push({ mesh: nearMesh(st.pending, i, to, ext, batches.length), from: i, to });
-    }
     st.variants.forEach((m, vi) => {
       u.uRefl.value.copy(m);
       u.uMV.value.copy(cam.matrixWorldInverse).multiply(modelMesh.matrixWorld).multiply(m);
       u.uDepth.value = st.useDepth ? depthRTs[vi].texture : null;
-      for (const b of batches) {
-        for (let k = b.from; k < b.to; k++) {
-          const d = st.pending[k], j = k - b.from;
+      for (let i = 0; i < st.pending.length; i += MAXD) {
+        const to = Math.min(st.pending.length, i + MAXD);
+        for (let k = i; k < to; k++) {
+          const d = st.pending[k], j = k - i;
           dabArr[j].set(d.p.x, d.p.y, d.p.z, d.r); dabNArr[j].set(d.n.x, d.n.y, d.n.z, d.f);
           const t = d.t || anyPerp(d.n); dabTArr[j].set(t.x, t.y, t.z, 0);
         }
-        u.uCount.value = b.to - b.from;
-        renderUV(matDab, G.stroke, b.mesh, true);
+        u.uCount.value = to - i;
+        // the triangles near this batch's stamps, where this copy lands (a mirrored or turned copy is elsewhere)
+        renderUV(matDab, G.stroke, nearMesh(st.pending, i, to, ext, m), true);
       }
     });
     st.pending.length = 0; st.any = true;
@@ -245,12 +244,13 @@ const nearPool: THREE.Mesh[] = [];
 let nearBuf: Uint32Array[] = [];
 const _nb = new THREE.Box3(), _tb = new THREE.Box3();
 export const flushStats = { batches: 0, tris: 0, full: 0, off: false };
-function nearMesh(list: Dab[], from: number, to: number, ext: number, slot: number): THREE.Mesh {
+function nearMesh(list: Dab[], from: number, to: number, ext: number, where: THREE.Matrix4, slot = 0): THREE.Mesh {
   const full = M.model?.geometry as any; const bt = full?.boundsTree; const src = uvMesh.geometry;
   flushStats.batches++;
   if (!bt || !full.index || flushStats.off) { flushStats.full++; return uvMesh; }
   _nb.makeEmpty();
   for (let k = from; k < to; k++) { const d = list[k]; const r = d.r * ext; _nb.expandByPoint(_v.set(d.p.x - r, d.p.y - r, d.p.z - r)); _nb.expandByPoint(_v.set(d.p.x + r, d.p.y + r, d.p.z + r)); }
+  _nb.applyMatrix4(where);   // the symmetry copy being drawn (mirror / rotation): its stamps sit elsewhere on the model
   // which faces belong to the texture set being painted (uvMesh holds only that set's index range)
   const t = TS.sets.length > 1 ? TS.sets[TS.cur] : null; const lo = t ? t.range.start : 0, hi = t ? t.range.start + t.range.count : Infinity;
   const total = (src.index ? src.index.count : full.index.count) / 3;

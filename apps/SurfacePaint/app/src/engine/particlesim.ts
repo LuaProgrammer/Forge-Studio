@@ -11,7 +11,7 @@
 import * as THREE from 'three';
 import { S } from './state';
 import { M, modelScale, ensureAdjacency } from './model';
-import { modelMesh, requestRender, view } from './core';
+import { modelMesh, requestRender, view, RES } from './core';
 import { live, endStroke, type Dab, type Hit } from './stroke';
 import { hexToRgb } from '../util';
 
@@ -105,7 +105,9 @@ let brushR = 0.01;   // brush radius in model units (from the cursor)
 function stamp(p: Pt, rMul: number, opMul: number) {
   const st = live.stroke; if (!st) return;
   faceN(p.f, _n);
-  st.pending.push({ p: new THREE.Vector3(p.x, p.y, p.z), n: _n.clone(), r: Math.max(1e-6, brushR * S.particle.size * rMul), f: S.brush.flow * opMul } as Dab);
+  // never thinner than about a texel, or thin lines (electric, veins) break up into dots in the texture
+  const minR = mesh ? (mesh.L / RES) * 0.8 : 1e-6;
+  st.pending.push({ p: new THREE.Vector3(p.x, p.y, p.z), n: _n.clone(), r: Math.max(minR, brushR * S.particle.size * rMul), f: S.brush.flow * opMul } as Dab);
 }
 const lerp = (a: number, b: number, t: number) => a + (b - a) * Math.max(0, Math.min(1, t));
 
@@ -260,15 +262,25 @@ function step(P: ParticleSettings, dt: number) {
       dx = p.hx * dist; dy = p.hy * dist; dz = p.hz * dist;
     } else { kill(i); continue; }
     const moved = Math.hypot(dx, dy, dz);
+    const sx = p.x, sy = p.y, sz = p.z;
     if (!walk(p, dx, dy, dz)) {
       // an open border: drops fall off it, crawlers stop
       if (P.behave === 'flow') { p.f = -1; p.fly = 0; p.hold = 1; continue; }
       kill(i); continue;
     }
-    p.acc += moved; const gap = Math.max(1e-9, brushR * S.particle.size * Math.max(0.05, r) * P.spacing * 2);
-    while (p.acc >= gap) { p.acc -= gap; stamp(p, r, op); }
+    // stamps spread evenly along the way travelled this step (all at the end point they would leave a dotted line
+    // whenever a step is longer than the spacing: thin electric and organic lines especially)
+    const gap = Math.max(1e-9, brushR * S.particle.size * Math.max(0.05, r) * P.spacing * 2);
+    let along = gap - p.acc;
+    while (along <= moved) {
+      const t = moved > 1e-12 ? along / moved : 1;
+      _sp.x = sx + (p.x - sx) * t; _sp.y = sy + (p.y - sy) * t; _sp.z = sz + (p.z - sz) * t; _sp.f = p.f;
+      stamp(_sp, r, op); along += gap;
+    }
+    p.acc = moved - (along - gap);
   }
 }
+const _sp = { x: 0, y: 0, z: 0, f: 0 } as Pt;
 function rotateHeading(p: Pt, n: THREE.Vector3, a: number) {
   const c = Math.cos(a), s = Math.sin(a); const bx = n.y * p.hz - n.z * p.hy, by = n.z * p.hx - n.x * p.hz, bz = n.x * p.hy - n.y * p.hx;
   p.hx = p.hx * c + bx * s; p.hy = p.hy * c + by * s; p.hz = p.hz * c + bz * s;

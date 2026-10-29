@@ -133,7 +133,7 @@ export const S = {
     /** Opacity below this is cut away in the viewport (alpha clip). */
     alphaClip: 0.5,
     /** How the viewport draws partial opacity: clip (sharp holes) or blend (soft edges). */
-    alphaPreview: 'clip' as 'clip' | 'blend',
+    alphaPreview: 'blend' as 'clip' | 'blend',   // blend fades gradually, like Roblox's Transparency mode; clip cuts at a threshold
     /** Viewport post effects (screenshots only; never exported). */
     post: { dof: false, focus: 0, aperture: 0.6, grade: false, saturation: 1, contrast: 1, temperature: 0, tintGM: 0, lift: 0, vignette: 0, vigSoft: 0.5 },
   },

@@ -124,14 +124,17 @@ function render() {
 
 /** Mask effects show under their layer like a folder's contents: toggled with the small arrow by the mask. */
 const fxOpen = (L: Layer) => { const o = (L as any).fxOpen; return o === undefined ? L.id === S.active : o; };
+/** Editing one layer's own control selects that layer; when it is part of a multi-selection, the selection stays
+ *  (the change then goes to every selected layer). */
+function claim(L: Layer) { if (!(isSelected(L) && multiLayers())) C.select(L); }
 function blendOpacity(L: Layer) {
   const ch = chOf();
   const mixed = S.layerCh === 'all' && CH.some((c) => L.chb[c] !== L.chb.color || L.cho[c] !== L.cho.color);
   const b = h('button.bo-b', { type: 'button', title: 'Blend mode' + (S.layerCh === 'all' ? ' (all channels)' : ' (' + CH_LABEL[ch] + ')'), text: (L.type === 'folder' && L.passthrough ? 'Passthrough' : BLENDS[L.chb[ch]]) + (mixed ? '*' : '') });
-  b.addEventListener('click', (e) => { e.stopPropagation(); const r = b.getBoundingClientRect(); showMenu(blendMenu(L, ch), r.left - 60, r.bottom + 2); });
+  b.addEventListener('click', (e) => { e.stopPropagation(); claim(L); const r = b.getBoundingClientRect(); showMenu(blendMenu(L, ch), r.left - 60, r.bottom + 2); });
   const o = h('button.bo-o', { type: 'button', title: 'Opacity', text: String(Math.round(L.cho[ch] * 100)) });
   o.addEventListener('click', (e) => {
-    e.stopPropagation(); closeMenus();
+    e.stopPropagation(); closeMenus(); claim(L);
     const r = o.getBoundingClientRect();
     const pop = h('div.menu.pop', { style: { left: Math.min(r.left - 160, innerWidth - 240) + 'px', top: r.bottom + 2 + 'px' } },
       slider({ label: 'Opacity', min: 0, max: 1, compact: true, def: 1, get: () => L.cho[ch], set: (v) => { C.setOpacity(L, v); o.textContent = String(Math.round(v * 100)); }, fmt: (v) => String(Math.round(v * 100)) }));

@@ -29,6 +29,7 @@ import { saveProject } from '../io/project';
 import { exportGLB } from '../io/export';
 import { reloadMesh, regenerateUVs } from '../io/meshio';
 import { bus, randKey, rgbToHex, h } from '../util';
+import { useToolProfile } from '../engine/toolprofiles';
 import { raycastAt, readAt } from '../engine/stroke';
 import { toast } from './toast';
 import { modal, refreshWidgets } from './widgets';
@@ -40,7 +41,7 @@ import { TS, forEachSet, resizeAllGpu, switchSet, setVisible, forSelectedSets, s
 import { LSel, isSelected, clearLayerSelection, multiLayers, deleteSelection, duplicateSelection, groupSelectionIntoFolder, copyLayers, pasteLayers, clipboardInfo, ungroupSelection, selectedLayers, setSelectionVisible } from '../engine/multi';
 export { switchSet, setVisible };
 
-export function setTool(t: ToolId) { void path; S.tool = t; bus.emit('tool'); }
+export function setTool(t: ToolId) { void path; useToolProfile(t); S.tool = t; bus.emit('tool'); }
 export function undo() { if (live.stroke) return; commitParamEdit(); hUndo(); syncLayerTextures(); }
 export function redo() { if (live.stroke) return; commitParamEdit(); hRedo(); syncLayerTextures(); }
 /** Jump to a point in the history panel. */

@@ -390,10 +390,18 @@ export function addDecal(L: Layer, d: Decal, list: Decal[] = ((L as any).decals 
   doIt(); pushHistory(structEntry('add decal', doIt, undoIt));
 }
 export function deleteDecal(d: Decal) {
-  const home = decalHomeOf(d); if (!home) return; const { L, list } = home; const i = list.indexOf(d);
-  const doIt = () => { const j = list.indexOf(d); if (j >= 0) list.splice(j, 1); if (DEC.sel === d) { DEC.sel = null; DEC.layer = null; } schedulePaths(L); bus.emit('decal-sel'); bus.emit('layer-props'); };
-  const undoIt = () => { list.splice(Math.min(i, list.length), 0, d); schedulePaths(L); bus.emit('decal-sel'); bus.emit('layer-props'); };
-  doIt(); pushHistory(structEntry('delete decal', doIt, undoIt));
+  // a mirrored pair goes together: deleting either one removes both (one undo step)
+  const k = (d as any).pair; const all = [d];
+  if (k) for (const L of allLayers()) for (const list of [((L as any).decals as Decal[]) || [], ...(L.mask?.effects || []).map((e) => ((e as any).decals as Decal[]) || [])])
+    for (const x of list) if (x !== d && (x as any).pair === k) all.push(x);
+  const items = all.map((x) => { const home = decalHomeOf(x); return home ? { x, L: home.L, list: home.list, i: home.list.indexOf(x) } : null; }).filter(Boolean) as { x: Decal; L: Layer; list: Decal[]; i: number }[];
+  if (!items.length) return;
+  const doIt = () => {
+    for (const it of items) { const j = it.list.indexOf(it.x); if (j >= 0) it.list.splice(j, 1); if (DEC.sel === it.x) { DEC.sel = null; DEC.layer = null; } schedulePaths(it.L); }
+    bus.emit('decal-sel'); bus.emit('layer-props');
+  };
+  const undoIt = () => { for (const it of [...items].reverse()) { it.list.splice(Math.min(it.i, it.list.length), 0, it.x); schedulePaths(it.L); } bus.emit('decal-sel'); bus.emit('layer-props'); };
+  doIt(); pushHistory(structEntry(items.length > 1 ? 'delete mirrored decals' : 'delete decal', doIt, undoIt));
 }
 // parameter edits: consecutive changes within a moment become one undo step
 let pend: { d: Decal; before: string; label: string; timer: any; tw: Decal | null; twBefore: string } | null = null;

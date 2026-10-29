@@ -73,18 +73,25 @@ const rerenderAll = () => schedule();
 
 // One Properties panel, like Substance: tools that work on their own (decals, geometry mask, sun, picker) show their
 // options; otherwise a paint layer (or a paint effect in a mask) shows the brush, and other layers their settings.
+/** Properties follow what you did last: picking a tool shows the tool, selecting a layer or effect shows its own
+ *  settings, even while a tool such as Sun or Decal is active. */
+let follow: 'tool' | 'layer' = 'tool'; let lastSelKey = '';
+bus.on('tool', () => { follow = 'tool'; });
 function render() {
   const scroll = root.scrollTop;
   root.innerHTML = '';
   const L = activeLayer(); const ctx = context(); const e = activeEffect();
-  const names: Record<Ctx, string> = { paint: TOOL_NAMES[S.tool] || 'Paint', fill: 'Fill', folder: 'Folder', mask: 'Mask', effect: e ? EFFECT_LABEL[e.type] : '', none: '' };
+  const selKey = `${S.active}|${S.target}|${S.effect}`; if (selKey !== lastSelKey) { if (lastSelKey) follow = 'layer'; lastSelKey = selKey; }
+  const toolFirst = follow === 'tool' || ctx === 'none';
+  const nonPaintTool = ['sun', 'picker', 'geo', 'decal'].includes(S.tool);
+  const names: Record<Ctx, string> = { paint: (nonPaintTool ? 'Paint layer' : TOOL_NAMES[S.tool]) || 'Paint', fill: 'Fill', folder: 'Folder', mask: 'Mask', effect: e ? EFFECT_LABEL[e.type] : '', none: '' };
   preview.hidden = true;
   if (S.mode === 'bake') { title.textContent = 'Properties – Baking'; root.append(note('Baking settings are in the Baking workspace.', 'dim')); return; }
   const parts: (HTMLElement | null)[] = [];
   let name = names[ctx];
-  if (S.tool === 'decal') { name = DEC.sel ? DEC.sel.name : 'Decals and text'; parts.push(...decalSections(renderTool)); }
-  else if (S.tool === 'geo') { name = 'Geometry mask'; parts.push(geoSection(L)); }
-  else if (S.tool === 'sun') { name = 'Sun light'; parts.push(section('Sun light', [
+  if (S.tool === 'decal' && toolFirst) { name = DEC.sel ? DEC.sel.name : 'Decals and text'; parts.push(...decalSections(renderTool)); }
+  else if (S.tool === 'geo' && toolFirst) { name = 'Geometry mask'; parts.push(geoSection(L)); }
+  else if (S.tool === 'sun' && toolFirst) { name = 'Sun light'; parts.push(section('Sun light', [
     note('Drag the <b>sun</b> over the dome around the model, or click the model to shine straight onto that spot. From any tool: <b>Shift + right-drag</b> swings the sun (sideways turns it, up and down raises it).', 'dim'),
     slider({ label: 'Strength', min: 0, max: 4, def: S0.disp.light, get: () => S.disp.light, set: (v) => { S.disp.light = v; C.applyDisplay(); } }),
     toggleRow('Follow the camera', () => !!S.disp.sunCam, (v) => { const dir = sunDirection(); S.disp.sunCam = v; setSunDirection(dir); renderTool(); }, 'The sun keeps its angle to your view, like a light over your shoulder: whatever you look at stays lit while you orbit'),
@@ -96,7 +103,7 @@ function render() {
       : slider({ label: 'Height', min: -85, max: 89, step: 1, def: S0.disp.sunEl, get: () => S.disp.sunEl, set: (v) => { S.disp.sunEl = v; C.applyDisplay(); }, fmt: (v) => v + '°' }),
     S.disp.sunCam ? null : toggleRow('Turn with the environment', () => S.disp.sunFollowEnv !== false, (v) => { S.disp.sunFollowEnv = v; C.applyDisplay(); }, 'Ctrl + Shift + right-drag turns the environment'),
     toggleRow('Show the sun gizmo', () => S.disp.sunGizmo !== false, (v) => { S.disp.sunGizmo = v; C.applyDisplay(); })], { id: 'tool-sun' })); }
-  else if (S.tool === 'picker') { name = 'Material picker'; parts.push(note('Click the model to pick up its material.', 'dim')); }
+  else if (S.tool === 'picker' && toolFirst) { name = 'Material picker'; parts.push(note('Click the model to pick up its material.', 'dim')); }
   else if (ctx === 'paint') { preview.hidden = false; parts.push(paintTabs()); }
   else if (ctx === 'fill') parts.push(...fillSections(L as FillLayer), ...cfxSections(L!, schedule));
   else if (ctx === 'folder') parts.push(folderSection(L as FolderLayer));

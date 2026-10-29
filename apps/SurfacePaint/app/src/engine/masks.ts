@@ -127,9 +127,19 @@ function layerCoverage(e: MaskEffect, other: Layer, guard: Set<number>): RT | nu
   if (!e.srcDirty && e._rev === rev) return e.src;
   e.srcDirty = false; e._rev = rev; e.thumbDirty = true;
   if (other.type === 'paint') {
+    // its brush strokes, plus its live decals and paths (drawn into their own buffer until they are baked)
     const ch = PAINT_CH.find((c) => other.rt[c]); const rt = ch ? other.rt[ch] : null;
-    if (!rt) { fillRT(e.src, [0, 0, 0, 1]); return e.src; }
-    const u = matCopy.uniforms; u.uSrc.value = rt.texture; u.uFlipV.value = 0; u.uLin.value = 0; u.uMode.value = 1; u.uChan.value = 4; pass(matCopy, e.src);
+    const pch = other.prt ? PAINT_CH.find((c) => other.prt![c]) : undefined; const prt = pch ? other.prt![pch] : null;
+    if (!rt && !prt) { fillRT(e.src, [0, 0, 0, 1]); return e.src; }
+    const u = matCopy.uniforms; u.uFlipV.value = 0; u.uLin.value = 0; u.uMode.value = 1; u.uChan.value = 4;
+    if (rt) { u.uSrc.value = rt.texture; pass(matCopy, e.src); } else fillRT(e.src, [0, 0, 0, 1]);
+    if (prt) {
+      const ex = e as any; if (!ex._tmp || ex._tmp.width !== RES) { ex._tmp?.dispose(); ex._tmp = layerRT('mask'); ex._tmp2 = layerRT('mask'); }
+      u.uSrc.value = prt.texture; pass(matCopy, ex._tmp);
+      const o = matMaskOp.uniforms; o.uKind.value = 0; o.uOp.value = 4; o.uOpacity.value = 1; o.uSOn.value = 0; o.uStroke.value = white;
+      o.uPrev.value = e.src.texture; o.uSrc.value = ex._tmp.texture; pass(matMaskOp, ex._tmp2);
+      u.uMode.value = 0; u.uSrc.value = ex._tmp2.texture; pass(matCopy, e.src);
+    }
   } else if (other.mask) { if (!guard.has(other.id)) evalMask(other, guard); const u = matCopy.uniforms; u.uSrc.value = other.mask.rt.texture; u.uFlipV.value = 0; u.uLin.value = 0; u.uMode.value = 1; u.uChan.value = 0; pass(matCopy, e.src); }
   else fillRT(e.src, [1, 1, 1, 1]);
   return e.src;
