@@ -91,6 +91,12 @@ The default layout matches Substance Painter 9/10: the Assets panel on the left,
 
 ## Brush
 
+**Brush keys, as in Substance Painter:** Ctrl + right-drag changes the size (sideways) and hardness (up and down); Ctrl + left-drag changes the flow (sideways) and angle (up and down), in the 3D and 2D views, with the values shown by the cursor. With the Clone tool, a Ctrl+click that does not move still sets the source. **D** turns **Lazy mouse** on and off: the brush trails the cursor on a string (its length is *Lazy distance* in the Brush section) for smooth, steady lines; the string shows while you paint. The Decal tool is on **5**.
+
+**Straight lines:** Shift+drag draws a straight line (15° steps; hold Ctrl for any angle) and Shift+click continues from where the last stroke ended, in the 3D view and in the 2D view.
+
+**Snapping** (the magnet in the top bar, or **Shift+Tab**): brush starts and line ends, path points, and decals and text land on the nearest mesh vertex or wireframe edge in the 3D view, or on a UV island border or corner in the 2D view, when one is within reach. A small yellow mark shows where (a square on a corner, a circle on an edge). Right-click the magnet (or its arrow) to choose what it snaps to and how far it reaches. A moved decal snaps by its centre.
+
 With an alpha picked, the cursor shows that alpha on the surface, turned the way the next stamp will land (brush Angle included). **Material › Paints into** sends the brush to one channel in a click; *Normal* paints relief only.
 
 ## Navigating while you edit

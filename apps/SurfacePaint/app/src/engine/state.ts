@@ -101,6 +101,8 @@ export const S = {
     size: 40, hardness: 0.6, flow: 0.9, opacity: 1, spacing: 0.12, smoothing: 0,
     pressureSize: true, pressureFlow: false, occlusion: true, wrap: 115, minSize: 0.08, minFlow: 0.05,
     angle: 0, stretch: 1, skew: 0, angleJitter: 0, followPath: false, sizeJitter: 0, flowJitter: 0, posJitter: 0,
+    /** Lazy mouse (D): the brush trails the cursor on a string this many pixels long. */
+    lazy: false, lazyDist: 40,
     alpha: null as BrushAlpha | null,
     maskValue: 1,     // grey the brush paints when it paints a mask
     /** Pen pressure curve: the two inner points of a curve from (0,0) to (1,1). */
@@ -114,6 +116,9 @@ export const S = {
     color: { on: true, v: '#c4281c' }, rough: { on: true, v: 0.45 }, metal: { on: true, v: 0 },
     height: { on: false, v: 0.7 }, emis: { on: true, v: 0 }, opacity: { on: false, v: 1 },
   } as BrushMaterial,
+  /** Snapping (magnet in the top bar, Shift+Tab): brush starts and line ends, path points and decals land on mesh
+   *  vertices or wireframe edges (3D view) or UV island borders and corners (2D view) within `px` screen pixels. */
+  snap: { on: false, verts: true, edges: true, uv: true, px: 14 },
   sym: { x: false, y: false, z: false, off: [0, 0, 0] as number[], radial: false, rAxis: 'y' as 'x' | 'y' | 'z', rCount: 6 },
   path: { closed: false, dash: 0, gap: 1, taperStart: 0, taperEnd: 0, keep: true, erase: false, fill: false, outline: true,
     textOn: false, textStyle: { text: 'Text along a path', font: 'Arial Black', bold: false, italic: false, color: '#ffffff', outline: 0, outlineColor: '#000000', spacing: 0, lineHeight: 1, align: 'center', arc: 0, offset: 0, flip: false } as TextStyle },

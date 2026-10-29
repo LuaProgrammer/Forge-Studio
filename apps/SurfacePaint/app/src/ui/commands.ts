@@ -30,6 +30,7 @@ import { exportGLB } from '../io/export';
 import { reloadMesh, regenerateUVs } from '../io/meshio';
 import { bus, randKey, rgbToHex, h } from '../util';
 import { useToolProfile } from '../engine/toolprofiles';
+import { hideSnapDot } from '../engine/snap';
 import { raycastAt, readAt } from '../engine/stroke';
 import { toast } from './toast';
 import { modal, refreshWidgets } from './widgets';
@@ -646,4 +647,11 @@ export async function saveContentFilterPreset(type: CfxType, p: Record<string, a
   const base = findFxAsset(p.preset);
   const name = await askText('Save filter preset', 'Name', (base?.name || CFX_LABEL[type]) + ' (mine)', 'Save'); if (!name?.trim()) return;
   await savePresetDoc('filter', contentFilterDoc(type, p, name.trim()));
+}
+
+// ---------------------------------------------------------------- snapping and lazy mouse
+export function toggleSnap() { S.snap.on = !S.snap.on; if (!S.snap.on) hideSnapDot(); toast(S.snap.on ? 'Snapping on: vertices, edges and UV borders' : 'Snapping off', '', undefined, 1600); bus.emit('brush'); }
+export function toggleLazy() {
+  const B = S.brush; B.lazy = !B.lazy; if (B.lazy && !B.lazyDist) B.lazyDist = 40;
+  toast(B.lazy ? `Lazy mouse on (${B.lazyDist} px)` : 'Lazy mouse off', '', undefined, 1600); bus.emit('brush');
 }

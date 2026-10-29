@@ -273,6 +273,14 @@ function buildToolstrip(el: HTMLElement) {
   bus.on('brush', upd); upd();
 }
 
+function snapMenu() {
+  const t = (k: 'verts' | 'edges' | 'uv', label: string) => ({ label, checked: S.snap[k], run: () => { S.snap[k] = !S.snap[k]; bus.emit('brush'); } });
+  return [
+    { label: S.snap.on ? 'Snapping on (Shift+Tab)' : 'Snapping off (Shift+Tab)', checked: S.snap.on, run: () => C.toggleSnap() }, { sep: true },
+    t('verts', 'Mesh vertices'), t('edges', 'Wireframe edges'), t('uv', 'UV island borders (2D view)'), { sep: true },
+    ...[8, 14, 24].map((px) => ({ label: `Reach: ${px} px`, checked: S.snap.px === px, run: () => { S.snap.px = px; bus.emit('brush'); } })),
+  ];
+}
 function buildToolprops(el: HTMLElement) {
   el.innerHTML = '';
   const B = S.brush;
@@ -324,6 +332,11 @@ function buildToolprops(el: HTMLElement) {
       sym.append(axSel, slider({ label: 'Copies', min: 2, max: 32, step: 1, compact: true, def: S0.sym.rCount, get: () => S.sym.rCount, set: (v) => { S.sym.rCount = Math.round(v); }, fmt: (v) => String(Math.round(v)), title: 'How many copies around the axis' }));
     }
     el.appendChild(sym);
+    // snapping: one magnet for brush, paths, decals and text (Shift+Tab); its menu picks what to snap to
+    const mag = h('button.axis.snapbtn', { type: 'button', 'aria-pressed': String(S.snap.on), title: 'Snapping (Shift+Tab): brush starts and line ends, path points and decals land on mesh vertices and wireframe edges, or UV borders in the 2D view. Right-click for options.', html: icon('magnet', 15) });
+    mag.addEventListener('click', () => C.toggleSnap());
+    mag.addEventListener('contextmenu', (ev) => { ev.preventDefault(); const r = mag.getBoundingClientRect(); showMenu(snapMenu(), r.left, r.bottom + 2); });
+    el.append(h('div.tp-snap', {}, mag, h('button.ib.mini', { type: 'button', title: 'Snapping options', html: icon('chevronDown', 10), onclick: (ev: MouseEvent) => { const r = (ev.currentTarget as HTMLElement).getBoundingClientRect(); showMenu(snapMenu(), r.left - 30, r.bottom + 2); } })));
     const ax = (['x', 'y', 'z'] as const).findIndex((a) => S.sym[a]);
     if (ax >= 0) el.appendChild(slider({ label: 'Offset', min: -1, max: 1, step: 0.005, compact: true, def: 0, get: () => S.sym.off[ax], set: (v) => { S.sym.off[ax] = v; C.updateSymPlane(); }, fmt: (v) => (v >= 0 ? '+' : '') + v.toFixed(3), title: 'Mirror plane offset from the model centre' }));
     el.appendChild(h('div.grow'));
@@ -536,12 +549,14 @@ function setupShortcuts(canvas: HTMLCanvasElement) {
     { id: 'layer.hide', label: 'Show / hide layer', group: 'Layers', keys: ['H'], run: () => C.toggleSelectedVisible(), when: paint },
     { id: 'layer.delete', label: 'Delete layer', group: 'Layers', keys: ['Delete'], run: () => C.deleteSelected(), when: () => paint() && S.tool !== 'path' && S.tool !== 'decal' },
     tool('brush', 'Paint', ['1', 'B']), tool('eraser', 'Eraser', ['2', 'E']), tool('path', 'Path', ['3', 'P']), tool('poly', 'Polygon fill', ['4', 'G']),
-    tool('decal', 'Decals and text', ['5', 'D']), tool('sun', 'Sun light', ['6', 'U']), tool('geo', 'Geometry mask', ['7', 'K']), tool('picker', 'Material picker', ['I']),
+    tool('decal', 'Decals and text', ['5']), tool('sun', 'Sun light', ['6', 'U']), tool('geo', 'Geometry mask', ['7', 'K']), tool('picker', 'Material picker', ['I']),
     tool('stencil', 'Projection', ['8', 'J']), tool('clone', 'Clone', ['9', 'O']), tool('smudge', 'Smudge', ['0', 'N']), tool('particle', 'Particle brush', ['Q']),
     { id: 'brush.smaller', label: 'Brush smaller', group: 'Tools', keys: ['['], run: () => { S.brush.size = clamp(Math.round(S.brush.size / 1.15), 2, 400); refreshWidgets(); } },
     { id: 'brush.bigger', label: 'Brush bigger', group: 'Tools', keys: [']'], run: () => { S.brush.size = clamp(Math.round(S.brush.size * 1.15), 2, 400); refreshWidgets(); } },
     { id: 'brush.maskswap', label: 'Swap mask paint black / white', group: 'Tools', keys: ['X'], run: () => { S.brush.maskValue = 1 - S.brush.maskValue; bus.emit('brush-material'); refreshWidgets(); }, when: paint },
     { id: 'sym.x', label: 'Mirror on X', group: 'Tools', keys: ['L'], run: () => C.toggleSym('x'), when: paint },
+    { id: 'snap.toggle', label: 'Snapping on / off', group: 'Tools', keys: ['Shift+Tab'], run: () => C.toggleSnap(), when: paint },
+    { id: 'brush.lazy', label: 'Lazy mouse on / off', group: 'Tools', keys: ['D'], run: () => C.toggleLazy(), when: paint },
     { id: 'path.done', label: 'Path: finish', group: 'Tools', keys: ['Enter'], run: () => (pathEdit.ps || canLivePath() ? finishPath() : applyPath()), when: pathTool },
     { id: 'path.clear', label: 'Path: let go / clear', group: 'Tools', keys: ['Escape'], run: () => { if (xsel.on) clearXform(); else if (arcPlace.on) { arcPlace.on = false; bus.emit('paths'); } else finishPath(); }, when: pathTool },
     { id: 'path.selectall', label: 'Path: select all points (transform box)', group: 'Tools', keys: ['Ctrl+A'], run: () => { if (!selectAllPoints()) toast('Place at least two points first'); }, when: () => pathTool() && pathData.anchors.length > 0 },

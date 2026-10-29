@@ -2,6 +2,7 @@
 // or the UV square (2D); drag inside the frame to move, a corner or an edge handle to scale, or just outside a
 // corner to rotate. Shift: free proportions (corners) / keep them (edges) / straight moves (2D) / 15° steps
 // (rotation). Alt: scale around the centre. With symmetry on, new decals get a mirrored copy on their own layer.
+import { snapScreen, snap2D, localToScreen } from './snap';
 import * as THREE from 'three';
 import { S, PaintLayer, Layer, activeLayer, findLayer } from './state';
 import { modelMesh, requestRender } from './core';
@@ -146,10 +147,12 @@ export function decalDown(x: number, y: number): boolean {
   const h = pick(x, y, two);
   if (h) {
     if (DEC.sel !== h.d) selectDecal(h.d);
-    drag = { h, two, st: startOf(h.d, two, x, y) }; decalDrag.on = true; rebuild(); return true;
+    drag = { h, two, st: startOf(h.d, two, x, y) }; decalDrag.on = true; centreOffset(h.d, two, x, y); rebuild(); return true;
   }
   // clicking off a selected decal only lets go of it; the next click places a new one
   if (DEC.sel) { selectDecal(null); ctx.tip(null); rebuild(); return true; }
+  // a new decal lands on the nearest vertex / edge / UV border when snapping is on
+  { const sp = snapScreen(x, y); x = sp.x; y = sp.y; }
   let d: Decal | null = null;
   if (two) { const uv = ctx.screenToUV(x, y); if (!uv) return false; const home = targetHome(); if (!home) return false; d = makeDecal({ uv }, camUp()); placeIn(home, d); addDecal(home.L, d, home.list); }
   else {
@@ -159,8 +162,14 @@ export function decalDown(x: number, y: number): boolean {
     const ax = (['x', 'y', 'z'] as const).findIndex((a) => S.sym[a]);
     if (ax >= 0) addMirrored(home, d, ax); else addDecal(home.L, d, home.list);
   }
-  drag = { h: { d, what: 'inside' }, two, st: startOf(d, two, x, y) }; decalDrag.on = true;
+  drag = { h: { d, what: 'inside' }, two, st: startOf(d, two, x, y) }; decalDrag.on = true; grabOff = { x: 0, y: 0 };
   rebuild(); return true;
+}
+/** Moving a decal with snapping on: its centre (not the point grabbed) snaps. Offset from the cursor to the centre. */
+let grabOff: { x: number; y: number } | null = null;
+function centreOffset(d: Decal, two: boolean, x: number, y: number) {
+  const c = two ? snap2D.toScreen(d.uv.u, d.uv.v) : localToScreen(d.c);
+  grabOff = c ? { x: c.x - x, y: c.y - y } : null;
 }
 /** Symmetry: the decal plus a mirrored copy on a "… mirror X" layer above it, kept in step while both exist. */
 function addMirrored(home: DecalHome, d: Decal, axis: number) {
@@ -184,6 +193,7 @@ function addMirrored(home: DecalHome, d: Decal, axis: number) {
 }
 export function decalMove(x: number, y: number, e?: { shiftKey: boolean; altKey: boolean }): boolean {
   if (!drag) { hover(x, y); return false; }
+  if (drag.h.what === 'inside' && grabOff && S.snap.on) { const sp = snapScreen(x + grabOff.x, y + grabOff.y); if (sp.snapped) { x = sp.x - grabOff.x; y = sp.y - grabOff.y; } }
   const { h, two, st } = drag; const d = h.d; const shift = !!e?.shiftKey, alt = !!e?.altKey;
   const q = localQ(st, two, x, y, h.what === 'inside'); if (!q) return true;
   decalEdit(d, h.what === 'inside' ? 'move decal' : h.what === 'rot' ? 'rotate decal' : 'scale decal');

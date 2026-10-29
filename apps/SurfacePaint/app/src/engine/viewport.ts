@@ -23,6 +23,7 @@ import { initDecalTool, decalDown, decalMove, decalUp, decalHandleAt } from './d
 import { PREFS } from './prefs';
 import { G, RES, flags, view, modelGroup, modelMesh, wireMesh, wireMat, emisOnly, requestRender, meshMaps, bakeLive } from './core';
 import { TS, applySetMaterials, refreshStaleSets } from './sets';
+import { snapScreen, snap2D, hideSnapDot } from './snap';
 import { pathEdit, flushPathRenders, syncSelectedPath, layerPaths, selectPath, movePathBy, pathGate, finishPath, schedulePaths } from './paths';
 import { M, modelScale, uvLineGeometry } from './model';
 import { composite } from './compositor';
@@ -199,6 +200,7 @@ export function rects() {
   return S.disp.swap ? { r3: left, r2: right } : { r3: right, r2: left };
 }
 export function viewRects() { return canvas ? rects() : { r3: null, r2: null }; }
+snap2D.rect = () => (canvas ? rects().r2 : null); snap2D.toUV = (x, y) => screenToUV(x, y); snap2D.toScreen = (u, v) => uvToScreen(u, v);
 /** Pixels per UV unit in the 2D view, and the UV under a screen point. */
 function zoom2D(r: DOMRect) { return Math.min(r.width, r.height) * 0.9 * Math.pow(2, v2.zoom); }
 export function screenToUV(x: number, y: number) {
@@ -679,8 +681,20 @@ function resize() {
 // ---------------------------------------------------------------- input
 let orbiting = false;
 let movePrev: THREE.Vector3 | null = null;
-let gesture: null | { kind: 'stroke' | 'stroke2d' | 'anchor' | 'pan2d' | 'zoom2d' | 'envrot' | 'poly' | 'movepath' | 'decal' | 'sun' | 'stencil' | 'polyshape' | 'line' | 'pxform' | 'arcbox' | 'sunswing' | 'sungizmo'; id: number; idx?: number; x?: number; y?: number; v?: number; lu?: number; lv?: number; rem?: number; sx?: number; sy?: number; ss?: number; sr?: number } = null;
+let gesture: null | { kind: 'stroke' | 'stroke2d' | 'anchor' | 'pan2d' | 'zoom2d' | 'envrot' | 'poly' | 'movepath' | 'decal' | 'sun' | 'stencil' | 'polyshape' | 'line' | 'line2d' | 'brushadj' | 'pxform' | 'arcbox' | 'sunswing' | 'sungizmo'; id: number; mode?: string; v2?: number; moved?: boolean; ox?: number; oy?: number; idx?: number; x?: number; y?: number; v?: number; lu?: number; lv?: number; rem?: number; sx?: number; sy?: number; ss?: number; sr?: number } = null;
 let lastStrokeEnd: THREE.Vector3 | null = null;
+/** Where the last 2D stroke or line ended (Shift+click in the 2D view continues from there). */
+let lastUVEnd: { u: number; v: number } | null = null;
+const BRUSH_TOOLS = ['brush', 'eraser', 'stencil', 'clone', 'smudge', 'particle'];
+/** Lazy mouse: the brush trails the cursor on a string this long (0: off). */
+const lazyR = () => (S.brush.lazy ? S.brush.lazyDist : S.brush.smoothing || 0);
+let lazySvg: SVGSVGElement | null = null;
+/** The lazy-mouse string from the brush to the cursor, while painting. */
+function drawLazy(bx: number, by: number, mx: number, my: number, hide = false) {
+  if (!lazySvg) { lazySvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); lazySvg.setAttribute('class', 'poly-shape'); document.body.appendChild(lazySvg); }
+  if (hide || Math.hypot(mx - bx, my - by) < 1) { lazySvg.innerHTML = ''; return; }
+  lazySvg.innerHTML = `<line x1="${bx}" y1="${by}" x2="${mx}" y2="${my}" class="lazyline"/><circle cx="${mx}" cy="${my}" r="2.5" class="sdot"/>`;
+}
 /** Hand (pan) and Zoom: left-drag navigates instead of using the tool. Space held = hand for a moment. */
 export const nav = { mode: null as null | 'hand' | 'zoom', space: false };
 export const navMode = () => (nav.space ? 'hand' : nav.mode);
@@ -735,6 +749,14 @@ function onPointerDownCapture(e: PointerEvent) {
     setTimeout(() => { controls.enabled = true; }, 0);
     return;
   }
+  // Substance's brush keys: Ctrl + right-drag = size (sideways) and hardness (up/down); Ctrl + left-drag = flow
+  // (sideways) and angle (up/down). In the 3D and 2D views. Clone: a Ctrl+click that does not move sets the source.
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (e.button === 0 || e.button === 2) && BRUSH_TOOLS.includes(S.tool) && S.mode !== 'bake' && !navMode()) {
+    controls.enabled = false; e.stopImmediatePropagation(); e.preventDefault(); canvas.setPointerCapture(e.pointerId);
+    const B = S.brush; const sh = e.button === 2;
+    gesture = { kind: 'brushadj', id: e.pointerId, x: e.clientX, y: e.clientY, mode: sh ? 'sh' : 'fr', v: sh ? B.size : B.flow, v2: sh ? B.hardness : B.angle, moved: false };
+    return;
+  }
   const { r2 } = rects();
   const nm = navMode();
   if (nm && e.button === 0 && !e.altKey) {
@@ -759,10 +781,16 @@ function onPointerDownCapture(e: PointerEvent) {
       const f = faceAtUV(uv.u, uv.v);
       if (f >= 0) { polySel = polyFacesFrom([f], [edgeDistUV(uv.u, uv.v)]); polyErase = e.shiftKey; polyHoverKey = ''; showPolyFaces(polySel, polyErase); gesture = { kind: 'poly', id: e.pointerId }; return; }
     }
+    if (paintable && e.shiftKey && S.tool !== 'picker') {
+      // Shift+drag: a straight line (15° steps, Ctrl: any angle); Shift+click: on from where the last 2D stroke ended
+      const sp = snapScreen(e.clientX, e.clientY);
+      gesture = { kind: 'line2d', id: e.pointerId, x: sp.x, y: sp.y, sx: sp.x, sy: sp.y }; drawLine(sp.x, sp.y, sp.x, sp.y); return;
+    }
     if (paintable && beginStroke(S.tool === 'eraser' ? 'erase' : 'paint', { useDepth: false })) {
       const pr = e.pointerType === 'pen' ? e.pressure || 0.5 : 1;
-      gesture = { kind: 'stroke2d', id: e.pointerId, lu: uv.u, lv: uv.v, rem: 0 };
-      dab2D(uv.u, uv.v, S.brush.size / 2 / uv.z, pr); return;
+      const sp = snapScreen(e.clientX, e.clientY); const su = sp.snapped ? screenToUV(sp.x, sp.y)! : uv;
+      gesture = { kind: 'stroke2d', id: e.pointerId, lu: su.u, lv: su.v, rem: 0, ox: sp.x, oy: sp.y };
+      dab2D(su.u, su.v, S.brush.size / 2 / uv.z, pr); return;
     }
     gesture = { kind: 'pan2d', id: e.pointerId, x: e.clientX, y: e.clientY };
     return;
@@ -796,16 +824,18 @@ function onPointerDown(e: PointerEvent) {
   }
   if (tool === 'brush' || tool === 'eraser' || tool === 'stencil' || tool === 'clone' || tool === 'smudge' || tool === 'particle') {
     const mode = tool === 'eraser' ? 'erase' : 'paint';
+    // snapping: the stroke or line starts on the nearest vertex / edge when close enough
+    const sp = snapScreen(x, y);
     if (e.shiftKey && tool !== 'particle') {
       // Shift+drag: a straight line from here, snapped to 15° steps (hold Ctrl for any angle). Shift+click: from the last stroke.
-      gesture = { kind: 'line', id: e.pointerId, x, y, sx: x, sy: y }; canvas.setPointerCapture(e.pointerId); drawLine(x, y, x, y);
+      gesture = { kind: 'line', id: e.pointerId, x: sp.x, y: sp.y, sx: sp.x, sy: sp.y }; canvas.setPointerCapture(e.pointerId); drawLine(sp.x, sp.y, sp.x, sp.y);
       return;
     }
-    if (!raycastAt(x, y)) return;
+    if (!raycastAt(sp.x, sp.y)) return;
     particleFinishNow();
     if (!beginStroke(mode)) return;
     gesture = { kind: 'stroke', id: e.pointerId };
-    strokeStart(x, y, pr);
+    strokeStart(sp.x, sp.y, pr);
     canvas.setPointerCapture(e.pointerId);
   } else if (tool === 'path') {
     // Ctrl+A box: handles scale / turn / move every point together; a click elsewhere lets go of the box
@@ -854,7 +884,7 @@ function onPointerDown(e: PointerEvent) {
     }
     // a finished path picked again for editing: clicking off it lets go of it first (the next click starts a new path)
     if (pathEdit.ps && !pathEdit.fresh) { selectPath(null); pathBefore = null; rebuildPathVisual(); return; }
-    const hit = raycastAt(x, y); if (!hit) { pathBefore = null; return; }
+    const sp = snapScreen(x, y); const hit = raycastAt(sp.x, sp.y); if (!hit) { pathBefore = null; return; }
     path.anchors.push({ p: hit.local.clone(), n: hit.n.clone(), sharp: e.shiftKey });
     gesture = { kind: 'anchor', idx: path.anchors.length - 1, id: e.pointerId }; pathGate.dragging = true; canvas.setPointerCapture(e.pointerId);
     bus.emit('path');
@@ -883,13 +913,14 @@ function onPointerMove(e: PointerEvent) {
       const evs = (e as any).getCoalescedEvents ? (e as any).getCoalescedEvents() : [e];
       for (const ev of evs.length ? evs : [e]) {
         const pr = ev.pointerType === 'pen' ? ev.pressure || 0.5 : 1;
-        const R = S.brush.smoothing; let tx = ev.clientX, ty = ev.clientY;
+        const R = lazyR(); let tx = ev.clientX, ty = ev.clientY;
         if (R > 0) { const dx = tx - drag.lazy.x, dy = ty - drag.lazy.y, d = Math.hypot(dx, dy); if (d > R) { drag.lazy.x += (dx * (d - R)) / d; drag.lazy.y += (dy * (d - R)) / d; } tx = drag.lazy.x; ty = drag.lazy.y; }
         strokeTo(tx, ty, pr);
       }
       updateCursor(drag.last.x, drag.last.y);
+      if (lazyR() > 0) drawLazy(drag.last.x, drag.last.y, e.clientX, e.clientY);
     } else if (gesture.kind === 'anchor') {
-      const hit = raycastAt(e.clientX, e.clientY); if (hit) { if (arcOf()) arcDragPoint(gesture.idx!, hit.local); else { path.anchors[gesture.idx!].p.copy(hit.local); path.anchors[gesture.idx!].n.copy(hit.n); bus.emit('path'); } }
+      const sp = snapScreen(e.clientX, e.clientY); const hit = raycastAt(sp.x, sp.y); if (hit) { if (arcOf()) arcDragPoint(gesture.idx!, hit.local); else { path.anchors[gesture.idx!].p.copy(hit.local); path.anchors[gesture.idx!].n.copy(hit.n); bus.emit('path'); } }
     } else if (gesture.kind === 'arcbox') {
       gesture.sx = e.clientX; gesture.sy = e.clientY;
       if (e.shiftKey) { const d = Math.max(Math.abs(e.clientX - gesture.x!), Math.abs(e.clientY - gesture.y!)); gesture.sx = gesture.x! + Math.sign(e.clientX - gesture.x! || 1) * d; gesture.sy = gesture.y! + Math.sign(e.clientY - gesture.y! || 1) * d; }
@@ -909,7 +940,25 @@ function onPointerMove(e: PointerEvent) {
     } else if (gesture.kind === 'poly') {
       polyHover(e.clientX, e.clientY);
     } else if (gesture.kind === 'line') {
-      const [ex, ey] = snapLine(gesture.x!, gesture.y!, e.clientX, e.clientY, !(e.ctrlKey || e.metaKey)); gesture.sx = ex; gesture.sy = ey; drawLine(gesture.x!, gesture.y!, ex, ey);
+      let [ex, ey] = snapLine(gesture.x!, gesture.y!, e.clientX, e.clientY, !(e.ctrlKey || e.metaKey));
+      const sp = snapScreen(e.clientX, e.clientY); if (sp.snapped) [ex, ey] = [sp.x, sp.y];
+      gesture.sx = ex; gesture.sy = ey; drawLine(gesture.x!, gesture.y!, ex, ey);
+    } else if (gesture.kind === 'line2d') {
+      let [ex, ey] = snapLine(gesture.x!, gesture.y!, e.clientX, e.clientY, !(e.ctrlKey || e.metaKey));
+      const sp = snapScreen(e.clientX, e.clientY); if (sp.snapped) [ex, ey] = [sp.x, sp.y];
+      gesture.sx = ex; gesture.sy = ey; drawLine(gesture.x!, gesture.y!, ex, ey);
+    } else if (gesture.kind === 'brushadj') {
+      const B = S.brush; const dx = e.clientX - gesture.x!, dy = gesture.y! - e.clientY;
+      if (Math.abs(dx) + Math.abs(dy) > 3) gesture.moved = true;
+      let tip = '';
+      if (gesture.mode === 'sh') {
+        B.size = clamp(Math.round(gesture.v! * Math.pow(2, dx / 160)), 2, 400); B.hardness = clamp(gesture.v2! + dy / 250, 0, 1);
+        tip = `Size ${B.size}   ·   Hardness ${Math.round(B.hardness * 100)}%`;
+      } else {
+        B.flow = clamp(gesture.v! + dx / 400, 0.01, 1); B.angle = Math.round(((((gesture.v2! + dy * 0.6) + 180) % 360) + 360) % 360 - 180);
+        tip = `Flow ${Math.round(B.flow * 100)}%   ·   Angle ${B.angle}°`;
+      }
+      showTip(tip, gesture.x!, gesture.y!); updateCursor(gesture.x!, gesture.y!); bus.emit('brush');
     } else if (gesture.kind === 'polyshape') {
       const p: [number, number] = [e.clientX, e.clientY];
       if (S.poly.shape === 'rect') shapePts = [shapePts[0], p];
@@ -919,13 +968,16 @@ function onPointerMove(e: PointerEvent) {
       const hit = raycastAt(e.clientX, e.clientY);
       if (hit && movePrev) { const d = hit.local.clone().sub(movePrev); movePrev = hit.local.clone(); if (arcOf()) moveArcBy(d); else if (pathEdit.ps) movePathBy(pathEdit.ps, d, snapPoint); else { for (const a of path.anchors) { const sn = snapPoint(a.p.clone().add(d)); if (sn) { a.p.copy(sn.p); a.n.copy(sn.n); } } bus.emit('path'); } }
     } else if (gesture.kind === 'stroke2d' && live.stroke) {
-      const uv = screenToUV(e.clientX, e.clientY)!; const pr = e.pointerType === 'pen' ? e.pressure || 0.5 : 1;
+      // lazy mouse: the brush follows on a string
+      let mx = e.clientX, my = e.clientY; const R = lazyR();
+      if (R > 0) { const dx = mx - gesture.ox!, dy = my - gesture.oy!, d = Math.hypot(dx, dy); if (d > R) { gesture.ox! += (dx * (d - R)) / d; gesture.oy! += (dy * (d - R)) / d; } mx = gesture.ox!; my = gesture.oy!; drawLazy(mx, my, e.clientX, e.clientY); }
+      const uv = screenToUV(mx, my)!; const pr = e.pointerType === 'pen' ? e.pressure || 0.5 : 1;
       const r = S.brush.size / 2 / uv.z; const step = Math.max(r * 2 * S.brush.spacing, 1 / 4096);
       const du = uv.u - gesture.lu!, dv = uv.v - gesture.lv!, d = Math.hypot(du, dv);
       let t = gesture.rem! ? step - gesture.rem! : step;
       while (t <= d) { dab2D(gesture.lu! + du * (t / d), gesture.lv! + dv * (t / d), r, pr); t += step; }
       gesture.rem = d - (t - step); gesture.lu = uv.u; gesture.lv = uv.v;
-      moveCursor2D(e.clientX, e.clientY);
+      moveCursor2D(mx, my);
     } else if (gesture.kind === 'zoom2d') {
       v2.zoom = clamp(gesture.v! - (e.clientY - gesture.y!) / 120, -2, 6); requestRender();
     } else if (gesture.kind === 'pan2d') {
@@ -946,6 +998,8 @@ function onPointerMove(e: PointerEvent) {
   }
   if (e.buttons === 0 && navMode()) { hideRings(); canvasNavCursor(); requestRender(); return; }
   if (e.buttons === 0 && S.tool === 'sun') canvas.style.cursor = sunGizmoAt(e.clientX, e.clientY) ? 'grab' : '';
+  // snapping on: show where a click would land
+  if (e.buttons === 0) { if (S.snap.on && (BRUSH_TOOLS.includes(S.tool) || S.tool === 'path' || S.tool === 'decal')) snapScreen(e.clientX, e.clientY); else hideSnapDot(); }
   if (e.buttons === 0) { updateCursor(e.clientX, e.clientY); moveCursor2D(e.clientX, e.clientY); if (S.tool === 'path') { setPathHover(e.clientX, e.clientY); pathTip(e.clientX, e.clientY, e.altKey); } polyHover(e.clientX, e.clientY); geoHover(e.clientX, e.clientY); if (S.tool === 'decal') decalMove(e.clientX, e.clientY, e); }
 }
 function onPointerUp(e: PointerEvent) {
@@ -953,7 +1007,31 @@ function onPointerUp(e: PointerEvent) {
   if (navMode() || controls.mouseButtons.LEFT !== (altHeld ? THREE.MOUSE.ROTATE : -1)) { setAlt(altHeld); canvasNavCursor(); }
   if (!gesture || e.pointerId !== gesture.id) return;
   if (gesture.kind === 'stroke') { lastStrokeEnd = drag.lastLocal ? drag.lastLocal.clone() : null; if (S.tool === 'particle' && live.stroke) particleRelease(); else endStroke(); }
-  if (gesture.kind === 'stroke2d') endStroke();
+  if (gesture.kind === 'stroke2d') { lastUVEnd = { u: gesture.lu!, v: gesture.lv! }; endStroke(); }
+  if (gesture.kind === 'stroke' || gesture.kind === 'stroke2d') drawLazy(0, 0, 0, 0, true);
+  hideSnapDot();
+  if (gesture.kind === 'brushadj') {
+    showTip(null);
+    // Clone: a Ctrl+click without dragging still sets the source
+    if (!gesture.moved && S.tool === 'clone' && gesture.mode === 'fr') { const hit = raycastAt(gesture.x!, gesture.y!); if (hit?.uv) { PT.cloneSrc = hit.uv.clone(); PT.cloneOff = null; cloneMark(hit); toast('Clone source set. Paint somewhere else to copy it there.', 'ok'); } }
+    bus.emit('brush');
+  }
+  if (gesture.kind === 'line2d') {
+    drawLine(0, 0, 0, 0, true);
+    const mode = S.tool === 'eraser' ? 'erase' : 'paint';
+    const a = screenToUV(gesture.x!, gesture.y!), b = screenToUV(gesture.sx!, gesture.sy!);
+    if (a && b) {
+      const click = Math.hypot(gesture.sx! - gesture.x!, gesture.sy! - gesture.y!) < 4;
+      const from = click ? lastUVEnd : { u: a.u, v: a.v }; const to = click ? { u: a.u, v: a.v } : { u: b.u, v: b.v };
+      if (from && beginStroke(mode, { useDepth: false })) {
+        const r = S.brush.size / 2 / a.z; const step = Math.max(r * 2 * S.brush.spacing, 1 / 4096);
+        const du = to.u - from.u, dv = to.v - from.v, d = Math.hypot(du, dv);
+        for (let t = 0; t <= d + 1e-9; t += step) dab2D(from.u + (d ? (du * t) / d : 0), from.v + (d ? (dv * t) / d : 0), r, 1);
+        endStroke('line');
+      }
+      lastUVEnd = to;
+    }
+  }
   if (gesture.kind === 'decal') decalUp();
   if (gesture.kind === 'sunswing' || gesture.kind === 'sungizmo') { sunGizmoHot = false; placeSunGizmo(); canvas.style.cursor = ''; bus.emit('display-panel'); bus.emit('sun'); requestRender(); }
   if (gesture.kind === 'arcbox') {
