@@ -1,0 +1,567 @@
+// Window layout, Substance-style: menu bar, tool options bar, Properties dock + tool strip on the left,
+// 2D | 3D viewports in the middle, Texture Set List / Layers / Texture Set Settings on the right,
+// and an icon bar on the far right that opens the Shelf, Display settings, History and Log.
+import { S, S0, ToolId, activeLayer, CH, CH_LABEL, CH_DOT } from '../engine/state';
+import { RES, requestRender } from '../engine/core';
+import { M } from '../engine/model';
+import { H, history } from '../engine/history';
+import { applyPath, removeLastPathPoint, raycastAt } from '../engine/stroke';
+import { pathEdit, clearOrDeletePath, finishPath, canLivePath } from '../engine/paths';
+import { xsel, clearXform, selectAllPoints } from '../engine/pathshape';
+import { arcPlace, sunDirection, setSunDirection } from '../engine/viewport';
+import { path as pathData } from '../engine/stroke';
+import { VIEWS, setAlt, frameModel, setViewMode, frame2D, viewRects, swapViews, resetCameraAngle, setNav, navMode, setSpace } from '../engine/viewport';
+import { isOnline, api } from '../io/api';
+import { library } from '../io/library';
+import { autosaveTime } from '../io/project';
+import { exportSingle, MAPS } from '../io/export';
+import { openMeshFiles, MESH_EXT } from '../io/meshio';
+import { openProjectBlob } from '../io/project';
+import { bus, h, esc, clamp, fmtAgo } from '../util';
+import { icon } from './icons';
+import { slider, iconBtn, showMenu, closeMenus, MenuItem, refreshWidgets, seg } from './widgets';
+import { mountLayers, ASSET_MIME, renameActive } from './layerspanel';
+import { mountProperties, POLY_MODES } from './properties';
+import { mountStencilOverlay, mountScreenStencil } from './painttools';
+import { attachToolCard } from './toolcards';
+import { mountTextureSet, mountDisplay, mountTexSetList, mountHistory, mountLog } from './settingspanels';
+import { mountBake } from './bakemode';
+import { initDock, togglePanel, showPanel, closePanel, panelList, WORKSPACES, applyWorkspace, saveWorkspace, deleteWorkspace, savedWorkspaces, currentWorkspace } from './dock';
+import { mountShelf, findAsset } from './shelf';
+import { newProjectDialog, openProjectDialog, exportDialog, shortcutsDialog, robloxHelp, libraryHelp, aboutDialog, addHighPolyDialog, preferencesDialog } from './dialogs';
+import { clipboardInfo } from '../engine/multi';
+import { DEC } from '../engine/decals';
+import { registerCommands, dispatch } from './shortcuts';
+import { decalKey } from '../engine/decaltool';
+import { toast } from './toast';
+import * as C from './commands';
+import { hiddenParts, setParts, setAllParts, invertParts } from '../engine/geomask';
+
+const TOOLS: { id: ToolId; icon: string; label: string; keys: string }[] = [
+  { id: 'brush', icon: 'brush', label: 'Paint', keys: '1 or B' }, { id: 'eraser', icon: 'eraser', label: 'Eraser', keys: '2 or E' },
+  { id: 'path', icon: 'path', label: 'Path', keys: '3 or P' }, { id: 'poly', icon: 'poly', label: 'Polygon fill', keys: '4 or G' },
+  { id: 'decal', icon: 'decal', label: 'Decals and text', keys: '5 or D' }, { id: 'sun', icon: 'sun', label: 'Sun light: click where the sun should shine', keys: '6 or U' }, { id: 'geo', icon: 'geomask', label: 'Geometry mask', keys: '7 or K' },
+  { id: 'stencil', icon: 'projection', label: 'Projection: paint an image through the brush', keys: '8 or J' }, { id: 'clone', icon: 'clone', label: 'Clone: Ctrl+click a source, then paint', keys: '9 or O' },
+  { id: 'smudge', icon: 'smudge', label: 'Smudge: smear the paint', keys: '0 or N' }, { id: 'particle', icon: 'particle', label: 'Particle brush', keys: 'Q' },
+  { id: 'picker', icon: 'picker', label: 'Material picker', keys: 'I' },
+];
+
+let appRoot: HTMLElement;
+export function buildApp(root: HTMLElement) {
+  // safety net: if any part of the frame (not a scrolling list) gets scrolled anyway, put it straight back
+  const FRAME = 'html, body, #app, .main, .center, .viewport, .darea, .dgroup, .dbody, .dhead, .panel';
+  document.addEventListener('scroll', (e) => {
+    const t = (e.target === document ? document.scrollingElement : e.target) as HTMLElement | null;
+    if (t && t.matches?.(FRAME) && (t.scrollTop || t.scrollLeft)) { t.scrollTop = 0; t.scrollLeft = 0; }
+  }, true);
+  appRoot = root;
+  const canvas = h('canvas#gl', { tabindex: 0, 'aria-label': 'Viewport' }) as HTMLCanvasElement;
+  const menubar = h('header.menubar');
+  const toolprops = h('div.toolprops');
+
+  // panels (each lives in the dock: tabs, columns, floating windows or the side bar)
+  const propsTitle = h('span', { text: 'Properties' });
+  const propsPreview = h('div.pv', { hidden: true }, h('canvas.pv-stroke', { 'aria-label': 'Brush stroke preview' }), h('canvas.pv-mat', { 'aria-label': 'Material preview' }));
+  const propsBody = h('div.dock-body.props');
+  const propsPanel = h('div.pcol', {}, propsPreview, propsBody);
+  const toolstrip = h('nav.toolstrip', { 'aria-label': 'Tools' });
+  const tslBody = h('div.tsl');
+  const layersTitle = h('span', { text: 'Layers' });
+  const layersBody = h('div.pane.layers-pane');
+  const layersPanel = h('div.pcol', {}, layersBody);
+  const tssBody = h('div.dock-body.tss');
+  const shelf = h('div.pcol.shelf', { 'aria-label': 'Shelf' });
+  const flyPanes: Record<string, HTMLElement> = { display: h('div.dock-body'), history: h('div.dock-body'), log: h('div.dock-body') };
+
+  // centre: viewport (one canvas, two views)
+  const vpBars = h('div.vp-bars');
+  const hint = h('div.vp-hint');
+  const dropzone = h('div.dropzone', { hidden: true });
+  const modeBadge = h('div.mode-badge', { hidden: true, text: 'Baking mode' });
+  const empty = h('div.vp-empty', {}, h('div.vp-empty-card', {}, h('h2', { text: 'No project open' }), h('span', { text: 'Start from a model preset or one of your own meshes.' }),
+    h('div.row', {}, h('button.btn.primary', { type: 'button', text: 'New project…', onclick: () => newProjectDialog() }), h('button.btn', { type: 'button', text: 'Open project…', onclick: () => openProjectDialog() }))));
+  // baking mode, laid out like Substance: its own panels on the left, overlays on the viewport
+  const bk = { bakers: h('div.bk-body.bk-list'), settings: h('div.bk-body.bk-set'), crumb: h('div.bk-crumbs'), log: h('div.bk-logpane'), viz: h('div.bake-viz'), show: h('div.bake-show'), actions: h('div.bake-actions') };
+  const bkPane = (title: string, ...body: HTMLElement[]) => h('section.bk-pane', {}, h('div.bk-head', {}, h('span.bk-title', { text: title })), ...body);
+  const bakeWs = h('div.bake-ws', { hidden: true },
+    bkPane('Mesh map bakers', bk.bakers), bkPane('Mesh map settings', bk.crumb, bk.settings), h('div.bk-logwrap', {}, bkPane('Baking log', bk.log)));
+  const bakeOverlay = h('div.bake-overlay', { hidden: true }, bk.viz, bk.show, bk.actions);
+  const viewport = h('div.viewport', {}, canvas, vpBars, hint, modeBadge, empty, dropzone, bakeOverlay, h('div.vp-loading', { hidden: true, text: 'Working…' }));
+  const updEmpty = () => { empty.hidden = !!M.model; };
+  bus.on('project', updEmpty); bus.on('model', updEmpty); updEmpty();
+  const areas = { left: h('div.darea.dcol.left'), right: h('div.darea.dcol.right'), bottom: h('div.darea.drow.bottom') };
+  const splits = { left: h('div.splitter.v'), right: h('div.splitter.v'), bottom: h('div.splitter.h') };
+  const center = h('div.center', {}, viewport, splits.bottom, areas.bottom);
+  const iconbar = h('nav.iconbar', { 'aria-label': 'Panels' });
+
+  const status = h('footer.status');
+  const main = h('div.main', {}, toolstrip, bakeWs, areas.left, splits.left, center, splits.right, areas.right, iconbar);
+  root.append(menubar, toolprops, main, status);
+
+  buildMenubar(menubar); buildToolstrip(toolstrip); buildToolprops(toolprops);
+  mountProperties(propsTitle, propsPreview, propsBody); mountStencilOverlay(); mountScreenStencil();
+  mountTexSetList(tslBody); mountLayers(layersBody); mountTextureSet(tssBody);
+  mountDisplay(flyPanes.display); mountHistory(flyPanes.history); mountLog(flyPanes.log);
+  mountBake(bk);
+  mountShelf(shelf);
+  buildIconbar(iconbar);
+  initDock({ areas, splits, bar: iconbar, center: viewport, root: main }, [
+    { id: 'properties', title: 'Properties', icon: 'tool', el: propsPanel, titleEl: propsTitle },
+    { id: 'texsetlist', title: 'Texture set list', icon: 'texset', el: tslBody },
+    { id: 'layers', title: 'Layers', icon: 'paintLayer', el: layersPanel, titleEl: layersTitle },
+    { id: 'texset', title: 'Texture set settings', icon: 'settings', el: tssBody },
+    { id: 'shelf', title: 'Assets', icon: 'shelf', el: shelf },
+    { id: 'display', title: 'Display settings', icon: 'display', el: flyPanes.display },
+    { id: 'history', title: 'History', icon: 'history', el: flyPanes.history },
+    { id: 'log', title: 'Log', icon: 'log', el: flyPanes.log },
+  ]);
+  bus.on('fly', (f: string) => togglePanel(f));
+  bus.on('toggle-shelf', () => togglePanel('shelf'));
+
+  let viewBeforeBake: '3d' | 'split' | '2d' | null = null;
+  const applyMode = () => {
+    const bake = S.mode === 'bake';
+    root.classList.toggle('bake-mode', bake);
+    toolstrip.hidden = bake; bakeWs.hidden = !bake; bakeOverlay.hidden = !bake;
+    // like Substance, baking shows the 3D view only; painting gets the previous layout back
+    if (bake && S.disp.viewMode !== '3d') { viewBeforeBake = S.disp.viewMode; setViewMode('3d'); }
+    else if (!bake && viewBeforeBake) { setViewMode(viewBeforeBake); viewBeforeBake = null; }
+    modeBadge.hidden = true;
+    if (!bake) bus.emit('layer-props');
+    buildToolprops(toolprops); buildVpBars(vpBars); renderHint(hint);
+    requestAnimationFrame(() => { requestRender(); bus.emit('viewrects'); });
+  };
+  bus.on('mode', applyMode); applyMode();
+
+  setupDrops(viewport, dropzone); setupShortcuts(canvas);
+  buildStatus(status); renderHint(hint);
+  bus.on('tool', () => { renderHint(hint); buildToolprops(toolprops); toolstrip.querySelectorAll('[data-tool]').forEach((b) => b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.tool === S.tool))); });
+  bus.on('set-tool', (t: ToolId) => C.setTool(t));
+  bus.on('brush', () => buildToolprops(toolprops));
+  bus.on('paths', () => { if (S.tool === 'path') buildToolprops(toolprops); });
+  bus.on('decal-sel', () => { if (S.tool === 'decal') buildToolprops(toolprops); });
+  bus.on('sun', () => refreshWidgets());
+  for (const ev of ['geo', 'layers', 'texset-switch']) bus.on(ev, () => { if (S.tool === 'geo') buildToolprops(toolprops); });
+  bus.on('display', () => { buildVpBars(vpBars); buildToolprops(toolprops); });
+  bus.on('project', () => buildToolprops(toolprops));
+  bus.on('nav', () => buildVpBars(vpBars));
+  bus.on('tool', () => buildVpBars(vpBars));
+  bus.on('viewrects', () => placeVpBars(vpBars));
+  window.addEventListener('resize', () => placeVpBars(vpBars));
+  bus.on('server', (on: boolean) => { if (!on) toast('Lost the connection to the SurfacePaint server. Saving and exports will download instead until it is back.', 'bad', undefined, 8000); buildStatus(status); });
+  buildVpBars(vpBars);
+  return canvas;
+}
+
+// ---------------------------------------------------------------- menus
+const VIEW_MODES: { v: '3d' | 'split' | '2d'; l: string; key: string; icon: string }[] = [
+  { v: 'split', l: '2D / 3D', key: 'F1', icon: 'split' }, { v: '3d', l: '3D only', key: 'F2', icon: 'cube' }, { v: '2d', l: '2D only', key: 'F3', icon: 'square' },
+];
+function viewModeItems(): MenuItem[] {
+  return [...VIEW_MODES.map((m) => ({ label: m.l, key: m.key, icon: m.icon, checked: S.disp.viewMode === m.v, run: () => setViewMode(m.v) })),
+    { sep: true }, { label: 'Swap 2D and 3D', key: 'F4', checked: S.disp.swap, disabled: S.disp.viewMode !== 'split', run: swapViews }];
+}
+function buildMenubar(bar: HTMLElement) {
+  const menus: Record<string, () => MenuItem[]> = {
+    File: () => [
+      { label: 'New…', key: 'Ctrl N', run: newProjectDialog },
+      { label: 'Open…', key: 'Ctrl O', run: openProjectDialog },
+      { label: 'Save', key: 'Ctrl S', run: C.save, disabled: !M.model },
+      { label: 'Save as…', key: 'Ctrl Shift S', run: C.saveAs, disabled: !M.model },
+      { sep: true },
+      { label: 'Reload mesh from disk', run: C.reloadMeshNow, disabled: !M.model?.sourcePath },
+      { label: 'Import image as a layer…', run: C.importImageDialog, disabled: !M.model },
+      { label: 'Add high poly mesh for baking…', run: addHighPolyDialog, disabled: !M.model },
+      { sep: true },
+      { label: 'Export textures…', key: 'Ctrl Shift E', run: exportDialog, disabled: !M.model },
+      { label: 'Export one map', disabled: !M.model, sub: () => MAPS.map((m) => ({ label: m.label + ' (' + m.suffix.slice(1) + ')', run: () => exportSingle(m.kind) })) },
+      { label: 'Export textured GLB', run: () => C.exportGlbNow('glb'), disabled: !M.model },
+      { label: 'Export textured glTF', run: () => C.exportGlbNow('gltf'), disabled: !M.model },
+      { sep: true },
+      { label: 'Open Projects folder', run: () => C.openFolder('projects') },
+      { label: 'Open Exports folder', run: () => C.openFolder('exports') },
+    ],
+    Edit: () => [
+      { label: 'Undo ' + (history[H.index - 1]?.label || ''), key: 'Ctrl Z', run: C.undo, disabled: H.index === 0 },
+      { label: 'Redo ' + (history[H.index]?.label || ''), key: 'Ctrl Shift Z', run: C.redo, disabled: H.index >= history.length },
+      { sep: true },
+      { label: 'Fill layer with the brush material', run: C.fillWholeLayer, disabled: activeLayer()?.type !== 'paint' },
+      { label: 'Clear layer', run: () => C.clearLayer(), disabled: !activeLayer() },
+      { label: 'Duplicate layer', key: 'Ctrl D', run: () => C.duplicateSelected(), disabled: !activeLayer() },
+      { label: 'Group into a folder', key: 'Ctrl G', run: () => C.groupSelection(), disabled: !activeLayer() },
+      { label: 'Ungroup', key: 'Ctrl Shift G', run: () => C.ungroupSelected(), disabled: !activeLayer() },
+      { label: 'Rename layer', key: 'F2', run: () => renameActive(), disabled: !activeLayer() },
+      { label: 'Delete layer', run: () => C.deleteSelected(), disabled: !activeLayer() },
+      { sep: true },
+      { label: 'Copy layers', key: 'Ctrl C', run: () => C.copySelected(), disabled: !activeLayer() },
+      { label: 'Paste layers', key: 'Ctrl V', run: () => C.pasteLayersHere(false), disabled: !clipboardInfo() },
+      { label: 'Replace all layers with copied', key: 'Ctrl Shift V', run: () => C.pasteLayersHere(true), disabled: !clipboardInfo() },
+      { sep: true },
+      { label: 'Preferences…', run: () => preferencesDialog() },
+    ],
+    Mode: () => [
+      { label: 'Painting', checked: S.mode === 'paint', run: C.exitBake },
+      { label: 'Baking', key: 'Ctrl B', checked: S.mode === 'bake', run: C.enterBake, disabled: !M.model },
+    ],
+    Window: () => [
+      ...panelList().map((p) => ({ label: p.title, checked: p.open, key: p.inBar ? 'side bar' : '', run: () => (p.open ? closePanel(p.id) : showPanel(p.id)) })),
+      { sep: true },
+      { label: 'Workspace', sub: () => [
+        ...Object.keys(WORKSPACES).map((n) => ({ label: n, checked: currentWorkspace() === n, run: () => applyWorkspace(n) })),
+        ...(Object.keys(savedWorkspaces()).length ? [{ sep: true } as MenuItem, ...Object.keys(savedWorkspaces()).map((n) => ({ label: n, checked: currentWorkspace() === n, run: () => applyWorkspace(n) }))] : []),
+        { sep: true },
+        { label: 'Save current layout as…', run: async () => { const n = await C.askText('Save workspace', 'Name', currentWorkspace() in WORKSPACES ? 'My layout' : currentWorkspace(), 'Save'); if (n) { saveWorkspace(n.trim()); toast('Saved workspace ' + n.trim(), 'ok'); } } },
+        { label: 'Delete a saved workspace', disabled: !Object.keys(savedWorkspaces()).length, sub: () => Object.keys(savedWorkspaces()).map((n) => ({ label: n, run: () => { deleteWorkspace(n); toast('Deleted workspace ' + n); } })) },
+      ] },
+      { label: 'Reset to Substance default', run: () => applyWorkspace('Substance default') },
+    ],
+    Viewport: () => [
+      { head: '3D view' },
+      ...Object.entries(VIEWS).map(([k, v]) => ({ label: v.label, checked: S.disp.view === k, key: k === 'pbr' ? 'M' : '', run: () => C.view(k) })),
+      { sep: true },
+      ...viewModeItems(),
+      { sep: true },
+      { label: 'Frame the model', key: 'F', run: () => { frameModel(); frame2D(); } },
+      { label: 'Reset camera', run: resetCameraAngle },
+      { label: 'Wireframe', checked: S.disp.wire, run: () => { S.disp.wire = !S.disp.wire; C.applyDisplay(); } },
+    ],
+    Library: () => [
+      { label: 'Rescan library', run: C.refreshLibrary },
+      { label: 'Open Library folder', run: () => C.openFolder('library') },
+      { label: 'Where to get materials', run: libraryHelp },
+    ],
+    Help: () => [
+      { label: 'Controls and shortcuts', run: shortcutsDialog },
+      { label: 'Using the maps in Roblox', run: robloxHelp },
+      { label: 'About SurfacePaint', run: aboutDialog },
+    ],
+  };
+  bar.innerHTML = '';
+  bar.appendChild(h('div.brand', { html: '<span class="logo"></span><span>SurfacePaint</span>' }));
+  const nav = h('nav.mb', { 'aria-label': 'Menu' });
+  for (const [name, items] of Object.entries(menus)) {
+    const b = h('button.mb-btn', { type: 'button', text: name });
+    const open = () => { const r = b.getBoundingClientRect(); showMenu(items(), r.left, r.bottom + 2, b); };
+    b.addEventListener('click', () => (b.classList.contains('open') ? closeMenus() : open()));
+    b.addEventListener('pointerenter', () => { if (document.querySelector('.mb-btn.open') && !b.classList.contains('open')) open(); });
+    nav.appendChild(b);
+  }
+  bar.append(nav, h('div.grow'), h('div.doc-name'));
+  const docName = bar.querySelector('.doc-name') as HTMLElement;
+  const upd = () => { docName.innerHTML = `${esc(S.projectName || S.name)}${S.dirty ? '<span class="dirty" title="Unsaved changes">●</span>' : ''}`; document.title = (S.dirty ? '• ' : '') + (S.projectName || S.name) + ' – SurfacePaint'; };
+  for (const e of ['project', 'history', 'saved', 'layers']) bus.on(e, upd);
+  setInterval(upd, 2000); upd();
+}
+
+function buildToolstrip(el: HTMLElement) {
+  for (const t of TOOLS) {
+    const b = h('button.tool', { type: 'button', 'data-tool': t.id, title: `${t.label} (${t.keys})`, 'aria-label': t.label, 'aria-pressed': String(S.tool === t.id), html: icon(t.icon, 18) });
+    b.addEventListener('click', () => C.setTool(t.id)); el.appendChild(b);
+    attachToolCard(b, t.id, t.label, t.keys, t.icon);
+  }
+  el.appendChild(h('div.sep'));
+  el.append(iconBtn('sym', 'Symmetry on X (L)', () => C.toggleSym('x'), 'tool'));
+  el.appendChild(h('div.sep'));
+  el.append(iconBtn('undo', 'Undo (Ctrl Z)', () => C.undo(), 'tool'), iconBtn('redo', 'Redo (Ctrl Shift Z)', () => C.redo(), 'tool'));
+  el.appendChild(h('div.grow'));
+  el.append(iconBtn('bake', 'Baking mode (Ctrl B)', () => C.enterBake(), 'tool'));
+  const sym = el.querySelector('[title^="Symmetry"]') as HTMLElement;
+  const upd = () => sym.setAttribute('aria-pressed', String(S.sym.x || S.sym.y || S.sym.z || S.sym.radial));
+  bus.on('brush', upd); upd();
+}
+
+function buildToolprops(el: HTMLElement) {
+  el.innerHTML = '';
+  const B = S.brush;
+  if (S.mode === 'bake') {
+    el.append(h('span.tp-tool', { html: icon('bake', 15) + '<span>Baking</span>' }), h('span.dim', { text: 'Pick the mesh maps on the left, then Bake selected textures. Orbit and zoom work as usual.' }), h('div.grow'));
+  } else {
+    const tool = TOOLS.find((t) => t.id === S.tool)!;
+    el.appendChild(h('span.tp-tool', { html: icon(tool.icon, 15) + `<span>${tool.label}</span>` }));
+    if (S.tool === 'brush' || S.tool === 'eraser' || S.tool === 'path' || S.tool === 'stencil' || S.tool === 'clone' || S.tool === 'smudge' || S.tool === 'particle') {
+      el.append(
+        slider({ label: 'Size', min: 2, max: 400, step: 1, compact: true, def: S0.brush.size, get: () => B.size, set: (v) => (B.size = v), fmt: (v) => String(v) }),
+        slider({ label: 'Flow', min: 0.01, max: 1, compact: true, def: S0.brush.flow, get: () => B.flow, set: (v) => (B.flow = v), fmt: (v) => String(Math.round(v * 100)) }),
+        slider({ label: 'Stroke opacity', min: 0.01, max: 1, compact: true, def: S0.brush.opacity, get: () => B.opacity, set: (v) => (B.opacity = v), fmt: (v) => String(Math.round(v * 100)) }),
+        slider({ label: 'Spacing', min: 0.03, max: 2, compact: true, def: S0.brush.spacing, get: () => B.spacing, set: (v) => (B.spacing = v), fmt: (v) => String(Math.round(v * 100)) }),
+      );
+      el.appendChild(brushShapeChip());
+    } else if (S.tool === 'poly') {
+      el.append(seg(POLY_MODES.map((m) => ({ v: m.v, l: m.l, title: m.t })), () => S.poly.mode, (v) => { S.poly.mode = v; buildToolprops(el); bus.emit('layer-props'); }));
+      if (S.poly.mode === 'face') el.append(slider({ label: 'Edge angle', min: 1, max: 90, step: 1, compact: true, def: S0.poly.angle, get: () => S.poly.angle, set: (v) => (S.poly.angle = v), fmt: (v) => v + '°' }));
+      const wb = h('button.btn.small' + (S.disp.wire ? '.on' : ''), { type: 'button', 'aria-pressed': String(S.disp.wire), title: 'Show the mesh wireframe in the 3D view and UV lines in the 2D view (W)', html: icon('grid', 14) + '<span>Wireframe</span>' });
+      wb.addEventListener('click', () => { C.setWireframe(!S.disp.wire); });
+      el.append(wb, h('span.dim.tp-hint', { text: 'Click or drag to fill, in 3D or 2D · Shift erases' }));
+    } else if (S.tool === 'decal') {
+      el.append(seg([{ v: 'planar', l: 'Planar', title: 'Straight projection along the surface normal' }, { v: 'wrap', l: 'Wrap', title: 'Follows the surface like a sticker' }, { v: 'uv', l: '2D', title: 'Placed in the UV square (2D view)' }], () => (DEC.sel ? DEC.sel.proj : DEC.def.proj), (v) => C.setDecalProj(v)),
+        h('span.dim.tp-hint', { text: DEC.sel ? 'Drag inside to move · corners scale (Shift: free, Alt: from centre) · just outside a corner rotates' : 'Click the model or the 2D view to place one' }));
+      if (DEC.sel) el.append(h('button.btn.small', { type: 'button', text: 'Bake into layer', onclick: () => C.bakeSelectedDecal() }), h('button.btn.small', { type: 'button', text: 'Done', onclick: () => C.deselectDecal() }));
+    } else if (S.tool === 'geo') {
+      const L = activeLayer(); const off = L ? hiddenParts(L).length : 0;
+      el.append(h('span.dim.tp-hint', { text: L ? `${L.name}: ${off ? off + ' of ' + setParts().length + ' parts hidden' : 'reaches every part'} · click parts to hide or show it there` : 'Select a layer or folder' }),
+        h('button.btn.small', { type: 'button', text: 'Select all', disabled: !L, onclick: () => setAllParts(L, true) }),
+        h('button.btn.small', { type: 'button', text: 'Clear all', disabled: !L, onclick: () => setAllParts(L, false) }),
+        h('button.btn.small', { type: 'button', text: 'Invert', disabled: !L, onclick: () => invertParts(L) }));
+    } else if (S.tool === 'sun') {
+      el.append(slider({ label: 'Sun strength', min: 0, max: 4, compact: true, def: S0.disp.light, get: () => S.disp.light, set: (v) => { S.disp.light = v; C.applyDisplay(); } }),
+        slider({ label: 'Height', min: -85, max: 89, step: 1, compact: true, def: S0.disp.sunCam ? 30 : S0.disp.sunEl, get: () => (S.disp.sunCam ? S.disp.sunCamEl : S.disp.sunEl), set: (v) => { if (S.disp.sunCam) S.disp.sunCamEl = v; else S.disp.sunEl = v; C.applyDisplay(); }, fmt: (v) => v + '°' }),
+        h('button.btn.small' + (S.disp.sunCam ? '.on' : ''), { type: 'button', 'aria-pressed': String(!!S.disp.sunCam), text: 'Follow camera', title: 'The sun keeps its angle to your view while you orbit', onclick: () => { const dir = sunDirection(); S.disp.sunCam = !S.disp.sunCam; setSunDirection(dir); buildToolprops(el); } }),
+        h('span.dim.tp-hint', { text: 'Drag the sun gizmo, or click the model · Shift + right-drag from any tool' }));
+    } else el.append(h('span.dim', { text: 'Click the model to pick up its material.' }));
+    el.appendChild(h('div.sep'));
+    const sym = h('div.tp-sym', {}, h('span.dim', { html: icon('sym', 15) + '<span>Symmetry</span>' }),
+      ...(['x', 'y', 'z'] as const).map((a) => h('button.axis.' + a, { type: 'button', 'aria-pressed': String(S.sym[a]), title: `Mirror across ${a.toUpperCase()}${a === 'x' ? ' (L)' : ''}`, text: a.toUpperCase(), onclick: () => C.toggleSym(a) })));
+    // radial symmetry: copies around an axis
+    const rad = h('button.axis.r', { type: 'button', 'aria-pressed': String(S.sym.radial), title: 'Radial symmetry: repeat strokes around an axis (wheels, gears, buttons)', text: '✳' });
+    rad.addEventListener('click', () => { S.sym.radial = !S.sym.radial; bus.emit('brush'); });
+    sym.appendChild(rad);
+    if (S.sym.radial) {
+      const axSel = h('select.sel.tp-rax', { title: 'Radial axis', 'aria-label': 'Radial axis' }, ...(['x', 'y', 'z'] as const).map((a) => h('option', { value: a, text: a.toUpperCase(), selected: S.sym.rAxis === a ? '' : undefined }))) as HTMLSelectElement;
+      axSel.addEventListener('change', () => { S.sym.rAxis = axSel.value as any; });
+      sym.append(axSel, slider({ label: 'Copies', min: 2, max: 32, step: 1, compact: true, def: S0.sym.rCount, get: () => S.sym.rCount, set: (v) => { S.sym.rCount = Math.round(v); }, fmt: (v) => String(Math.round(v)), title: 'How many copies around the axis' }));
+    }
+    el.appendChild(sym);
+    const ax = (['x', 'y', 'z'] as const).findIndex((a) => S.sym[a]);
+    if (ax >= 0) el.appendChild(slider({ label: 'Offset', min: -1, max: 1, step: 0.005, compact: true, def: 0, get: () => S.sym.off[ax], set: (v) => { S.sym.off[ax] = v; C.updateSymPlane(); }, fmt: (v) => (v >= 0 ? '+' : '') + v.toFixed(3), title: 'Mirror plane offset from the model centre' }));
+    el.appendChild(h('div.grow'));
+    if (S.tool === 'path') el.append(h('button.btn.small', { type: 'button', text: pathEdit.ps ? 'Delete path' : 'Clear', onclick: clearOrDeletePath }), h('button.btn.small.primary', { type: 'button', text: pathEdit.ps ? 'Done (Enter)' : 'New path', onclick: () => finishPath() }), h('div.sep'));
+  }
+  // right side: view mode + camera
+  const vm = VIEW_MODES.find((m) => m.v === S.disp.viewMode)!;
+  const vmBtn = h('button.tp-dd', { type: 'button', title: 'View mode (F1–F4)', html: icon(vm.icon, 16) + icon('chevronDown', 12) });
+  vmBtn.addEventListener('click', () => { const r = vmBtn.getBoundingClientRect(); showMenu(viewModeItems(), r.right - 190, r.bottom + 2); });
+  const modes = h('div.tp-modes', { role: 'group', 'aria-label': 'Mode' },
+    h('button.tp-mode', { type: 'button', title: 'Painting mode', 'aria-pressed': String(S.mode === 'paint'), html: icon('brush', 16), onclick: () => C.exitBake() }),
+    h('button.tp-mode', { type: 'button', title: M.model ? 'Baking mode: bake mesh maps (Ctrl+B)' : 'Baking mode (open a model first)', 'aria-pressed': String(S.mode === 'bake'), disabled: !M.model, html: icon('bake', 16), onclick: () => C.enterBake() }));
+  el.append(modes, vmBtn, iconBtn('frame', 'Frame the model (F)', () => { frameModel(); frame2D(); }), iconBtn('camera', 'Reset the camera', () => resetCameraAngle()));
+}
+
+// ---------------------------------------------------------------- viewport header bars (one per view)
+/** The brush shape in the top bar: always visible; click for a picker with every alpha (and the round default). */
+function brushShapeChip() {
+  const B = S.brush;
+  const chip = h('button.tp-alpha', { type: 'button', title: 'Brush shape: ' + (B.alpha ? B.alpha.name : 'Round') + ' (click to change)', 'aria-haspopup': 'true' },
+    B.alpha ? h('img', { src: B.alpha.url, alt: '' }) : h('span.tp-round'), h('span.tp-an', { text: B.alpha ? B.alpha.name : 'Round' }), h('span.tp-caret', { html: icon('chevronDown', 12) }));
+  chip.addEventListener('click', (e) => { e.stopPropagation(); openAlphaPicker(chip); });
+  return chip;
+}
+let alphaPop: HTMLElement | null = null;
+function closeAlphaPicker() { alphaPop?.remove(); alphaPop = null; document.removeEventListener('pointerdown', outsideAlpha, true); }
+function outsideAlpha(e: Event) { if (alphaPop && !alphaPop.contains(e.target as Node) && !(e.target as HTMLElement).closest?.('.tp-alpha')) closeAlphaPicker(); }
+function openAlphaPicker(anchor: HTMLElement) {
+  if (alphaPop) { closeAlphaPicker(); return; }
+  const cur = S.brush.alpha?.id || null;
+  const pick = (a: any) => { closeAlphaPicker(); C.setBrushAlpha(a, 'alpha'); };
+  const item = (id: string | null, name: string, thumb: HTMLElement, a: any) => {
+    const b = h('button.ap-it' + (id === cur ? '.on' : ''), { type: 'button', title: name }, thumb, h('span', { text: name }));
+    b.addEventListener('click', () => pick(a)); return b;
+  };
+  const alphas = library.index?.alphas || [];
+  const search = h('input.ap-q', { type: 'search', placeholder: 'Search alphas', 'aria-label': 'Search alphas' }) as HTMLInputElement;
+  const grid = h('div.ap-grid', {});
+  const fill = () => {
+    const q = search.value.trim().toLowerCase(); grid.innerHTML = '';
+    if (!q || 'round default'.includes(q)) grid.append(item(null, 'Round (default)', h('span.ap-round'), null));
+    for (const a of alphas) if (!q || a.name.toLowerCase().includes(q)) grid.append(item(a.id, a.name, h('img', { src: api.libUrl(a.path), alt: '', loading: 'lazy' }), a));
+  };
+  search.addEventListener('input', fill); search.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') closeAlphaPicker(); });
+  fill();
+  alphaPop = h('div.alpha-pop', { role: 'dialog', 'aria-label': 'Brush shape' }, h('div.ap-head', {}, h('b', { text: 'Brush shape' }), search), grid,
+    alphas.length ? null : h('div.dim', { text: 'Put grayscale brush shapes in Library\\Alphas.' }));
+  document.body.appendChild(alphaPop);
+  const r = anchor.getBoundingClientRect();
+  alphaPop.style.left = Math.max(6, Math.min(innerWidth - alphaPop.offsetWidth - 6, r.left)) + 'px'; alphaPop.style.top = r.bottom + 4 + 'px';
+  setTimeout(() => search.focus(), 0);
+  document.addEventListener('pointerdown', outsideAlpha, true);
+}
+function buildVpBars(el: HTMLElement) {
+  el.innerHTML = '';
+  const mk = (which: '3d' | '2d') => {
+    const keys = Object.keys(VIEWS).filter((k) => which === '3d' || k !== 'pbr');
+    const sel = h('select.sel.vp-view', { 'aria-label': which.toUpperCase() + ' view channel', title: which === '3d' ? 'What the 3D view shows (M material, C next channel)' : 'Channel shown in the 2D texture view' },
+      ...keys.map((k) => h('option', { value: k, text: VIEWS[k].label }))) as HTMLSelectElement;
+    sel.value = which === '3d' ? S.disp.view : S.disp.view2d;
+    sel.addEventListener('change', () => C.view(sel.value, which));
+    return h('div.vp-bar.' + (which === '3d' ? 'v3' : 'v2'), {}, h('span.vp-tag', { text: which === '3d' ? '3D' : '2D' }), sel,
+      which === '2d' ? iconBtn('frame', 'Frame the texture', () => frame2D(), 'mini') : iconBtn('frame', 'Frame the model', () => frameModel(), 'mini'),
+      which === '3d' ? glowBtn() : '', ...navBtns());
+  };
+  el.append(mk('3d'), mk('2d'));
+  placeVpBars(el);
+}
+/** Hand and Zoom: shown with the decal and path tools so you can move around without dropping what you edit. */
+function navBtns(): HTMLElement[] {
+  if (!['decal', 'path'].includes(S.tool) || S.mode === 'bake') return [];
+  const mk = (m: 'hand' | 'zoom', title: string) => { const b = iconBtn(m, title, () => setNav(m), 'mini'); b.setAttribute('aria-pressed', String(navMode() === m)); return b; };
+  return [h('span.vp-sep'), mk('hand', 'Hand: drag to pan the view (or hold Space)'), mk('zoom', 'Zoom: drag up to zoom in, down to zoom out')];
+}
+/** Channel solo: one dot per channel; click to see only that channel, again for the material. */
+function soloDots() {
+  return h('span.solo-dots', {}, ...CH.map((c) => h('button.solo-dot' + (S.disp.view === c ? '.on' : ''), { type: 'button', title: `Solo ${CH_LABEL[c]}${S.disp.view === c ? ' (click again for the material)' : ''}`, style: { '--dc': CH_DOT[c] } as any, onclick: () => C.view(S.disp.view === c ? 'pbr' : c, '3d') })));
+}
+function glowBtn() {
+  const b = iconBtn('sun', 'Emissive glow in the viewport (preview only, Roblox draws its own)', () => { S.disp.bloom = !S.disp.bloom; if (S.disp.bloom && !S.disp.bloomStrength) S.disp.bloomStrength = 0.45; C.applyDisplay(); b.setAttribute('aria-pressed', String(S.disp.bloom)); bus.emit('display-panel'); }, 'mini');
+  b.setAttribute('aria-pressed', String(S.disp.bloom)); return b;
+}
+function placeVpBars(el: HTMLElement) {
+  const vp = el.parentElement; if (!vp) return;
+  const base = vp.getBoundingClientRect(); const { r3, r2 } = viewRects();
+  const put = (bar: HTMLElement | null, r: DOMRect | null) => { if (!bar) return; bar.hidden = !r; if (r) { bar.style.left = r.left - base.left + 6 + 'px'; bar.style.top = r.top - base.top + 6 + 'px'; } };
+  put(el.querySelector('.v3'), r3); put(el.querySelector('.v2'), r2);
+  let div = el.querySelector('.vp-div') as HTMLElement | null;
+  if (r3 && r2) { if (!div) { div = h('div.vp-div'); el.appendChild(div); } div.style.left = Math.min(r3.right, r2.right) - base.left + 'px'; }
+  else div?.remove();
+}
+
+// ---------------------------------------------------------------- far-right icon bar
+function buildIconbar(el: HTMLElement) {
+  el.append(h('div.grow'),
+    h('button.ib', { type: 'button', title: 'Export textures (Ctrl Shift E)', 'aria-label': 'Export textures', html: icon('export', 18), onclick: () => exportDialog() }));
+}
+
+function renderHint(el: HTMLElement) {
+  const hints: Record<ToolId, string> = {
+    brush: 'Left drag paints · Shift+drag draws a straight line (15° steps, Ctrl: any angle) · Shift+click: line from the last stroke · Right drag or Alt+left orbits · [ ] size',
+    eraser: 'Left drag erases · Right drag or Alt+left orbits · Middle drag pans',
+    path: 'Click to add points · drag a point to move it · Alt+click a point: curve or corner · Ctrl+A: transform box (scale, turn, move all points) · Enter finishes · Esc clears',
+    poly: 'Click a face to fill it · Shift-click erases · Right drag orbits',
+    picker: 'Click the model to pick up its material',
+    stencil: 'Left drag paints the projected image · hold S: left drag moves it, right drag scales, middle drag turns it · the image stays put while you orbit',
+    clone: 'Ctrl+click sets where to copy from · then paint to copy it here · Right drag orbits',
+    smudge: 'Left drag smears the paint of the selected layer · Right drag orbits',
+    particle: 'Left drag lets particles loose: they run, fall or splatter over the model with the brush material',
+    geo: 'Hover the model to see each mesh part · click a part to hide or show the selected layer there · Shift+click keeps only that part',
+    sun: 'Drag the sun gizmo over the dome · click the model to light that spot · Shift+right drag swings the sun (any tool) · Ctrl+Shift+right drag turns the environment',
+    decal: 'Click the model (or the 2D view) to place a decal · drag inside to move, a corner or side to scale, just outside a corner to rotate · Shift: free scale, 15° steps · Alt: from the centre · Del removes · Esc lets go',
+  };
+  el.textContent = S.mode === 'bake' ? 'Right drag orbits · Middle drag pans · wheel zooms' : hints[S.tool];
+}
+
+function buildStatus(el: HTMLElement) {
+  const upd = () => {
+    const md = M.model; const L = activeLayer(); const at = autosaveTime();
+    el.innerHTML = '';
+    el.append(
+      h('span', { html: md ? `<b>${(md.pos.length / 9).toLocaleString()}</b> triangles` : 'No mesh' }),
+      h('span', { html: `<b>${RES}²</b> texture set` }),
+      h('span', { html: L ? `Layer <b>${esc(L.name)}</b>${S.target === 'mask' ? ' · mask' : ''}` : '' }),
+      S.dirty ? h('span.st-save.dirty', { html: icon('dot', 10) + `<b>Unsaved changes</b>${at ? ' · autosaved ' + fmtAgo(at) : ''}`, title: 'Ctrl+S saves the project' })
+        : S.lastSaved ? h('span.st-save.saved', { html: icon('dot', 10) + 'Saved ' + fmtAgo(S.lastSaved) }) : '',
+      h('span.grow'),
+      h('span', { text: library.index ? `${library.index.materials.length} materials in library` : '' }),
+      h('span.srv' + (isOnline() ? '.ok' : '.bad'), { html: icon('dot', 10) + (isOnline() ? 'Server' : 'Server offline'), title: isOnline() ? 'Connected to the local server' : 'Start start.bat to reconnect' }),
+    );
+  };
+  for (const e of ['project', 'layers', 'history', 'saved', 'library', 'autosaved', 'server', 'layer-props']) bus.on(e, upd);
+  setInterval(upd, 5000); upd();
+}
+
+// ---------------------------------------------------------------- drag and drop onto the viewport
+function setupDrops(vp: HTMLElement, zone: HTMLElement) {
+  let depth = 0;
+  vp.addEventListener('dragenter', (e) => {
+    const t = e.dataTransfer?.types || [];
+    if (t.includes(ASSET_MIME) || t.includes('Files')) { depth++; zone.hidden = false; zone.textContent = t.includes('Files') ? 'Drop a mesh (FBX, OBJ, GLB, or a glTF with its files) or a SurfacePaint project' : 'Drop to add it · hold Ctrl to apply a material only to the part under the cursor'; e.preventDefault(); }
+  });
+  let lastHint = 0;
+  vp.addEventListener('dragover', (e) => {
+    const t = e.dataTransfer?.types || [];
+    if (!t.includes(ASSET_MIME) && !t.includes('Files')) return;
+    e.preventDefault();
+    if (!t.includes(ASSET_MIME) || performance.now() - lastHint < 90) return;
+    lastHint = performance.now();
+    const ctrl = e.ctrlKey || e.metaKey; const hex = ctrl ? C.idColorAt(e.clientX, e.clientY) : null;
+    zone.innerHTML = ctrl
+      ? (hex ? `Release to apply it only to this part <span class="idchip" style="background:${hex}"></span>` : 'Release over the model to apply it only to the part under the cursor (bakes the ID map first)')
+      : 'Drop to add it · hold <b>Ctrl</b> to apply a material only to the part under the cursor';
+  });
+  vp.addEventListener('dragleave', () => { depth = Math.max(0, depth - 1); if (!depth) zone.hidden = true; });
+  vp.addEventListener('drop', async (e) => {
+    e.preventDefault(); depth = 0; zone.hidden = true;
+    const id = e.dataTransfer?.getData(ASSET_MIME);
+    if (id) {
+      const a: any = findAsset(id); if (!a) return;
+      // Ctrl + drop: only on the part (ID colour) under the cursor, like Substance Painter
+      if ((e.ctrlKey || e.metaKey) && (id.startsWith('smart:') || id.startsWith('mat:'))) { C.addMaterialOnId(id.startsWith('smart:') ? 'smart' : 'mat', a, e.clientX, e.clientY); return; }
+      if (id.startsWith('smart:')) { C.addSmart(a); return; }
+      if (id.startsWith('smask:')) { C.applySmartMask(a.doc); return; }
+      if (id.startsWith('brush:')) { C.applyBrushPreset(a.doc); return; }
+      if (id.startsWith('mat:')) { if (!raycastAt(e.clientX, e.clientY) && !M.model) return; C.addMaterialLayer(a); }
+      else if (id.startsWith('hdri:')) C.setEnv(a);
+      else if (id.startsWith('decal')) C.dropDecal(a, e.clientX, e.clientY);
+      else C.setBrushAlpha(a, 'alpha');
+      return;
+    }
+    const files = [...(e.dataTransfer?.files || [])]; if (!files.length) return;
+    const proj = files.find((f) => /\.(sfp|zip)$/i.test(f.name));
+    try {
+      if (proj) { await openProjectBlob(proj, null); toast('Opened ' + proj.name); }
+      else if (files.some((f) => MESH_EXT.includes(f.name.split('.').pop()!.toLowerCase()))) {
+        if (S.mode === 'bake') { toast('In baking mode, add high poly meshes with Add high poly in Common parameters.'); return; }
+        const md = await openMeshFiles(files); toast(`Opened ${md.name}. To get live reload, open it by path with File › New.`);
+      } else toast('Drop a .fbx, .obj, .glb or .gltf mesh (with its .bin and textures) or a .sfp project', 'bad');
+    } catch (err: any) { toast('Could not open the files: ' + err.message, 'bad'); }
+  });
+}
+
+// ---------------------------------------------------------------- keyboard
+function setupShortcuts(canvas: HTMLCanvasElement) {
+  const paint = () => S.mode === 'paint'; const pathTool = () => S.tool === 'path' && S.mode === 'paint';
+  const nextCh = () => { const keys = Object.keys(VIEWS).slice(1, 7); const i = keys.indexOf(S.disp.view); C.view(keys[(i + 1) % keys.length]); };
+  const tool = (id: ToolId, label: string, keys: string[]) => ({ id: 'tool.' + id, label, group: 'Tools', keys, run: () => C.setTool(id), when: paint });
+  registerCommands([
+    { id: 'file.new', label: 'New project', group: 'File', keys: ['Ctrl+Alt+N'], run: () => newProjectDialog() },
+    { id: 'file.open', label: 'Open project', group: 'File', keys: ['Ctrl+O'], run: () => openProjectDialog() },
+    { id: 'file.save', label: 'Save', group: 'File', keys: ['Ctrl+S'], run: () => C.save() },
+    { id: 'file.saveas', label: 'Save as', group: 'File', keys: ['Ctrl+Shift+S'], run: () => C.saveAs() },
+    { id: 'file.export', label: 'Export textures', group: 'File', keys: ['Ctrl+Shift+E'], run: () => exportDialog() },
+    { id: 'edit.undo', label: 'Undo', group: 'Edit', keys: ['Ctrl+Z'], run: () => C.undo() },
+    { id: 'edit.redo', label: 'Redo', group: 'Edit', keys: ['Ctrl+Shift+Z', 'Ctrl+Y'], run: () => C.redo() },
+    { id: 'edit.copy', label: 'Copy layers', group: 'Edit', keys: ['Ctrl+C'], run: () => C.copySelected(), when: () => paint() && !window.getSelection()?.toString() },
+    { id: 'edit.paste', label: 'Paste layers', group: 'Edit', keys: ['Ctrl+V'], run: () => C.pasteLayersHere(false), when: paint },
+    { id: 'edit.pastereplace', label: 'Replace all layers with copied', group: 'Edit', keys: ['Ctrl+Shift+V'], run: () => C.pasteLayersHere(true), when: paint },
+    { id: 'edit.prefs', label: 'Preferences', group: 'Edit', keys: ['Ctrl+,'], run: () => preferencesDialog() },
+    { id: 'layer.rename', label: 'Rename layer', group: 'Layers', keys: ['F2'], run: () => renameActive(), when: paint },
+    { id: 'layer.newpaint', label: 'New paint layer', group: 'Layers', keys: ['Ctrl+Alt+P'], run: () => C.addPaintLayer(), when: paint },
+    { id: 'layer.newfill', label: 'New fill layer', group: 'Layers', keys: ['Ctrl+Alt+F'], run: () => C.addFillLayer(null), when: paint },
+    { id: 'layer.newfolder', label: 'New folder', group: 'Layers', keys: ['Ctrl+Alt+G'], run: () => C.addFolder(), when: paint },
+    { id: 'layer.dup', label: 'Duplicate layer', group: 'Layers', keys: ['Ctrl+D'], run: () => C.duplicateSelected(), when: paint },
+    { id: 'layer.group', label: 'Group into folder', group: 'Layers', keys: ['Ctrl+G'], run: () => C.groupSelection(), when: paint },
+    { id: 'layer.ungroup', label: 'Ungroup folder', group: 'Layers', keys: ['Ctrl+Shift+G'], run: () => C.ungroupSelected(), when: paint },
+    { id: 'layer.hide', label: 'Show / hide layer', group: 'Layers', keys: ['H'], run: () => C.toggleSelectedVisible(), when: paint },
+    { id: 'layer.delete', label: 'Delete layer', group: 'Layers', keys: ['Delete'], run: () => C.deleteSelected(), when: () => paint() && S.tool !== 'path' && S.tool !== 'decal' },
+    tool('brush', 'Paint', ['1', 'B']), tool('eraser', 'Eraser', ['2', 'E']), tool('path', 'Path', ['3', 'P']), tool('poly', 'Polygon fill', ['4', 'G']),
+    tool('decal', 'Decals and text', ['5', 'D']), tool('sun', 'Sun light', ['6', 'U']), tool('geo', 'Geometry mask', ['7', 'K']), tool('picker', 'Material picker', ['I']),
+    tool('stencil', 'Projection', ['8', 'J']), tool('clone', 'Clone', ['9', 'O']), tool('smudge', 'Smudge', ['0', 'N']), tool('particle', 'Particle brush', ['Q']),
+    { id: 'brush.smaller', label: 'Brush smaller', group: 'Tools', keys: ['['], run: () => { S.brush.size = clamp(Math.round(S.brush.size / 1.15), 2, 400); refreshWidgets(); } },
+    { id: 'brush.bigger', label: 'Brush bigger', group: 'Tools', keys: [']'], run: () => { S.brush.size = clamp(Math.round(S.brush.size * 1.15), 2, 400); refreshWidgets(); } },
+    { id: 'brush.maskswap', label: 'Swap mask paint black / white', group: 'Tools', keys: ['X'], run: () => { S.brush.maskValue = 1 - S.brush.maskValue; bus.emit('brush-material'); refreshWidgets(); }, when: paint },
+    { id: 'sym.x', label: 'Mirror on X', group: 'Tools', keys: ['L'], run: () => C.toggleSym('x'), when: paint },
+    { id: 'path.done', label: 'Path: finish', group: 'Tools', keys: ['Enter'], run: () => (pathEdit.ps || canLivePath() ? finishPath() : applyPath()), when: pathTool },
+    { id: 'path.clear', label: 'Path: let go / clear', group: 'Tools', keys: ['Escape'], run: () => { if (xsel.on) clearXform(); else if (arcPlace.on) { arcPlace.on = false; bus.emit('paths'); } else finishPath(); }, when: pathTool },
+    { id: 'path.selectall', label: 'Path: select all points (transform box)', group: 'Tools', keys: ['Ctrl+A'], run: () => { if (!selectAllPoints()) toast('Place at least two points first'); }, when: () => pathTool() && pathData.anchors.length > 0 },
+    { id: 'path.removelast', label: 'Path: remove last point', group: 'Tools', keys: ['Backspace', 'Delete'], run: () => removeLastPathPoint(), when: pathTool },
+    { id: 'view.split', label: '2D and 3D views', group: 'View', keys: ['F1'], run: () => setViewMode('split') },
+    { id: 'view.3d', label: '3D view only', group: 'View', keys: ['Shift+F2'], run: () => setViewMode('3d') },
+    { id: 'view.2d', label: '2D view only', group: 'View', keys: ['F3'], run: () => setViewMode('2d') },
+    { id: 'view.swap', label: 'Swap the views', group: 'View', keys: ['F4'], run: () => swapViews() },
+    { id: 'view.frame', label: 'Frame the model', group: 'View', keys: ['F'], run: () => { frameModel(); frame2D(); } },
+    { id: 'view.material', label: 'Material view', group: 'View', keys: ['M'], run: () => C.view('pbr') },
+    { id: 'view.channel', label: 'Next channel view', group: 'View', keys: ['C'], run: nextCh },
+    { id: 'view.wire', label: 'Wireframe', group: 'View', keys: ['W'], run: () => C.setWireframe(!S.disp.wire) },
+    { id: 'mode.bake', label: 'Painting / baking mode', group: 'View', keys: ['Ctrl+B'], run: () => (S.mode === 'bake' ? C.exitBake() : C.enterBake()) },
+    { id: 'mode.leavebake', label: 'Leave baking mode', group: 'View', keys: ['Escape'], run: () => C.exitBake(), when: () => S.mode === 'bake' },
+  ]);
+  const typing = (e: KeyboardEvent) => /^(INPUT|SELECT|TEXTAREA)$/.test((e.target as HTMLElement).tagName) || document.querySelector('.modal-back');
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Alt') { setAlt(true); e.preventDefault(); }
+    if (typing(e)) return;
+    // hold Space for the hand (pan) with any tool, like Photoshop
+    if (e.code === 'Space' && !e.ctrlKey && !e.altKey) { e.preventDefault(); if (!e.repeat) setSpace(true); return; }
+    if (decalKey(e)) { e.preventDefault(); return; }
+    dispatch(e);
+  });
+  window.addEventListener('keyup', (e) => { if (e.key === 'Alt') setAlt(false); if (e.code === 'Space') setSpace(false); });
+  window.addEventListener('blur', () => { setAlt(false); setSpace(false); });
+}
+export { appRoot };

@@ -1,0 +1,298 @@
+// Larger dialogs: new project, open project, export, crash recovery, help.
+import { S } from '../engine/state';
+import { RES, SIZES, sizeLabel } from '../engine/core';
+import { M } from '../engine/model';
+import { api, isOnline } from '../io/api';
+import { openMeshPath, openMeshFiles, MESH_EXT, meshFromFiles, loadMeshFromPath } from '../io/meshio';
+import { addHighPoly } from '../engine/bake';
+import { openProjectByName, openProjectBlob, saveProject } from '../io/project';
+import { exportRoblox, exportGLB, MAPS, exportBase, exportTarget, saveExportTarget, BUILTIN_PRESETS, ExportPreset, ExportOut, PACK_SRC, exportWithPreset } from '../io/export';
+import { library, loadLibrary } from '../io/library';
+import { h, esc, fmtAgo, fmtBytes, bus } from '../util';
+import { modal, btn, colorRow, slider, sub, note } from './widgets';
+import { PREFS, PREFS_DEFAULT, setPrefs, resetPrefs } from '../engine/prefs';
+import { commands, keysOf, shortcutEditor, resetKeys } from './shortcuts';
+import { icon } from './icons';
+import { toast } from './toast';
+
+async function confirmDiscard(): Promise<boolean> {
+  if (!S.dirty || !M.model) return true;
+  const v = await modal('Save changes to ' + S.name + '?', '<p>Your current project has changes that are not saved.</p>',
+    [{ label: 'Cancel', value: null }, { label: 'Don’t save', value: 'discard' }, { label: 'Save', value: 'save', primary: true }], { width: 420 });
+  if (v === 'save') { await saveProject(); return !S.dirty; }
+  return v === 'discard';
+}
+
+// ---------------------------------------------------------------- new project from a mesh (Substance's New project window)
+export async function newProjectDialog(o: { startup?: boolean } = {}) {
+  if (!o.startup && !(await confirmDiscard())) return;
+  let models = { folder: '', files: [] as { path: string; name: string; mtime: number }[], recent: [] as string[], presets: [] as { path: string; name: string; mtime: number; size: number }[], presetsFolder: '' };
+  try { models = { ...models, ...(await api.models()) } as any; } catch { /* offline */ }
+  let chosenPath = models.recent[0] || ''; let chosenFile: File[] | null = null;
+  const fileLabel = h('div.np-file', { title: chosenPath });
+  const showChoice = () => {
+    fileLabel.textContent = chosenFile ? chosenFile.map((f) => f.name).join(', ') + '  (uploaded: no live reload)' : chosenPath || 'No mesh selected';
+    fileLabel.classList.toggle('dim', !chosenFile && !chosenPath); fileLabel.title = chosenPath;
+    list.querySelectorAll<HTMLElement>('.np-item').forEach((el) => el.classList.toggle('on', !chosenFile && el.dataset.path === chosenPath));
+    okBtn && ((okBtn as HTMLButtonElement).disabled = !chosenFile && !chosenPath);
+  };
+  const choose = (p: string) => { chosenPath = p; chosenFile = null; showChoice(); };
+  const fileIn = h('input', { type: 'file', multiple: '', accept: [...MESH_EXT, 'bin', 'png', 'jpg', 'jpeg', 'webp', 'ktx2'].map((e) => '.' + e).join(','), hidden: true }) as HTMLInputElement;
+  fileIn.addEventListener('change', () => { const fs = [...(fileIn.files || [])]; if (fs.length) { chosenFile = fs; chosenPath = ''; showChoice(); } });
+  const select = btn('Select…', async () => {
+    try { const r = await api.browseModel(); if (r.path) choose(r.path); else fileIn.click(); } catch { fileIn.click(); }
+  }, '', 'Pick a mesh file (FBX, OBJ, GLB or glTF)');
+  const res = h('select.sel', { 'aria-label': 'Document resolution' }, ...SIZES(512).map((r) => h('option', { value: r, text: sizeLabel(r, true), selected: r === 1024 ? '' : undefined }))) as HTMLSelectElement;
+  const nfmt = h('select.sel', { 'aria-label': 'Normal map format' }, h('option', { value: 'gl', text: 'OpenGL (Roblox)' }), h('option', { value: 'dx', text: 'DirectX' })) as HTMLSelectElement;
+  nfmt.value = S.disp.normalFormat;
+  let lastSplit = 'material'; try { lastSplit = localStorage.getItem('sp.split') || 'material'; } catch { /* */ }
+  const split = h('select.sel', { 'aria-label': 'Texture sets', title: 'How the model is cut into texture sets. You can change it later in the Texture set list.' },
+    h('option', { value: 'material', text: 'One per material (like Substance)' }), h('option', { value: 'vcolor', text: 'One per vertex colour (separate texture sets)' }), h('option', { value: 'whole', text: 'Whole model as one (Ctrl+drop materials onto vertex-colour parts)' })) as HTMLSelectElement;
+  split.value = lastSplit;
+  const item = (p: { path: string; name: string; sub: string }, icon_ = 'cube') => h('button.np-item', { type: 'button', 'data-path': p.path, title: p.path, onclick: () => choose(p.path), ondblclick: () => { choose(p.path); go('ok'); } },
+    h('span.np-ic', { html: icon(icon_, 18) }), h('span.np-n', { text: p.name }), h('span.np-s', { text: p.sub }));
+  const list = h('div.np-list', {},
+    models.presets.length ? h('div.np-h', { text: 'Model presets' }) : null,
+    ...models.presets.map((p) => item({ path: p.path, name: p.name.replace(/\.[^.]+$/, ''), sub: `${p.name.split('.').pop()!.toUpperCase()} · ${fmtBytes(p.size)}` }, 'sphere')),
+    models.recent.length ? h('div.np-h', { text: 'Recent' }) : null,
+    ...models.recent.map((p) => item({ path: p, name: p.split(/[\\/]/).pop()!, sub: p })),
+    models.files.length ? h('div.np-h', { text: 'Models folder' }) : null,
+    ...models.files.map((f) => item({ path: f.path, name: f.name, sub: fmtAgo(f.mtime * 1000) })),
+    !models.presets.length && !models.recent.length && !models.files.length ? h('p.note', { html: 'Put meshes in <span class="mono">Model Presets For texture tests</span> to see them here, or press Select.' }) : null);
+  let go: (v: any) => void = () => {}; let okBtn: Element | null = null;
+  const body = h('div.form.np', {},
+    h('div.np-grid', {},
+      h('span.np-l', { text: 'Template' }), h('select.sel', { 'aria-label': 'Template' }, h('option', { text: 'Roblox – SurfaceAppearance (PBR Metallic Roughness)' })),
+      h('span.np-l', { text: 'File' }), h('div.row', {}, fileLabel, select),
+    ),
+    list, fileIn,
+    h('div.np-sec', { text: 'Project settings' }),
+    h('div.np-grid', {},
+      h('span.np-l', { text: 'Document resolution' }), res,
+      h('span.np-l', { text: 'Normal map format' }), nfmt,
+      h('span.np-l', { text: 'Texture sets' }), split,
+    ),
+    h('p.note', { html: 'A <b>texture set</b> is a part painted with its own layers and exported as its own maps. Split by material or by vertex colour to texture parts separately, or keep the whole model as one: then hold <b>Ctrl</b> while dropping a material on the model to put it only on the part (vertex colour or material) under the cursor, like Substance Painter. You can switch later; the layers come along. Pick a file by path (Select) and it reloads when you export it again from Blender.' }),
+  );
+  const v = await modal('New project', body, [{ label: o.startup ? 'Not now' : 'Cancel', value: null }, { label: 'OK', value: 'ok', primary: true }],
+    { width: 640, onOpen: (r, close) => { go = close; okBtn = r.querySelector('.modal-acts .btn.primary'); showChoice(); } });
+  if (!v) { bus.emit('project'); return; }
+  try {
+    S.disp.normalFormat = nfmt.value as any;
+    const r = +res.value; const sp = split.value as any;
+    try { localStorage.setItem('sp.split', sp); } catch { /* */ }
+    if (chosenFile) await openMeshFiles(chosenFile, { res: r, split: sp });
+    else if (chosenPath) await openMeshPath(chosenPath.replace(/^"|"$/g, ''), { res: r, split: sp });
+    else { toast('Choose a mesh file first'); return; }
+    toast('Project created from ' + S.name, 'ok');
+  } catch (e: any) { toast('Could not open the mesh: ' + e.message, 'bad', undefined, 8000); }
+}
+
+// ---------------------------------------------------------------- open project
+export async function openProjectDialog() {
+  if (!(await confirmDiscard())) return;
+  let projects: { name: string; size: number; mtime: number }[] = [];
+  let folder = '';
+  try { const r = await api.projects(); projects = r.projects; folder = r.folder; } catch { /* offline */ }
+  const fileIn = h('input', { type: 'file', accept: '.sfp,.zip', hidden: true }) as HTMLInputElement;
+  let go: (v: any) => void = () => {};
+  fileIn.addEventListener('change', () => { if (fileIn.files?.[0]) go({ file: fileIn.files[0] }); });
+  const items = projects.length
+    ? h('div.pick.tall', {}, ...projects.map((p) => h('button.pick-it', { type: 'button', onclick: () => go({ name: p.name }) }, h('span.pick-n', { text: p.name }), h('span.pick-s', { text: `${fmtAgo(p.mtime * 1000)} · ${fmtBytes(p.size)}` }))))
+    : h('p.note', { text: isOnline() ? 'No saved projects yet. Projects you save appear here.' : 'The server is not running, so only files you pick can be opened.' });
+  const body = h('div.form', {}, items, h('div.row.between', {}, btn('Open a file…', () => fileIn.click()), folder ? h('span.note.mono', { text: folder }) : ''), fileIn);
+  const v = await modal('Open project', body, [{ label: 'Cancel', value: null }], { width: 540, onOpen: (_r, close) => { go = close; } });
+  if (!v) return;
+  try {
+    if (v.file) { await openProjectBlob(v.file, null); toast('Opened ' + v.file.name); }
+    else await openProjectByName(v.name);
+  } catch (e: any) { toast('Could not open the project: ' + e.message, 'bad'); }
+}
+
+// ---------------------------------------------------------------- export
+export async function exportDialog() {
+  if (!M.model) return;
+  const size = h('select.sel', { 'aria-label': 'Export size' }, ...SIZES().filter((s) => s <= RES).map((s) => h('option', { value: s, text: sizeLabel(s), selected: s === Math.min(S.exportSize, RES) ? '' : undefined }))) as HTMLSelectElement;
+  const checks = MAPS.map((m) => { const cb = h('input', { type: 'checkbox', checked: '' }) as HTMLInputElement; return { m, cb, el: h('label.tg', {}, cb, h('span.tg-box'), h('span.tg-lab', { text: m.label }), h('span.mono.dim', { text: exportBase() + m.suffix + '.png' })) }; });
+  const meshCb = h('input', { type: 'checkbox', checked: M.model.uvGenerated ? '' : undefined }) as HTMLInputElement;
+  // where to save: the app's Exports folder, the Desktop, or any folder picked in Windows' folder dialog
+  const info = await api.info().catch(() => null);
+  const T = { ...exportTarget }; if (!T.dir && info?.lastExportDir && !localStorage.getItem('sp.exportTarget')) T.dir = info.lastExportDir;
+  const where = h('div.mono.exp-where'); const subCb = h('input', { type: 'checkbox' }) as HTMLInputElement;
+  const showWhere = () => {
+    const base = T.dir || (info?.exports ?? 'Exports');
+    const sep = base.includes('\\') ? '\\' : '/';
+    where.textContent = base + (T.sub || !T.dir ? sep + exportBase() + sep : sep);
+    where.title = where.textContent; subCb.checked = T.sub || !T.dir; subCb.disabled = !T.dir;
+    for (const b of whereBtns) b.classList.toggle('on', b.dataset.k === (T.dir ? (info?.desktop && T.dir === info.desktop ? 'desk' : 'pick') : 'app'));
+  };
+  const whereBtns = [
+    btn('Exports folder', () => { T.dir = null; showWhere(); }, 'small ghost', 'The Exports folder next to SurfacePaint'),
+    btn('Desktop', () => { if (info?.desktop) { T.dir = info.desktop; showWhere(); } }, 'small ghost', info?.desktop || 'Your Desktop'),
+    btn('Choose folder…', async () => { try { const r = await api.browseFolder('Save the textures in…', T.dir || info?.desktop); if (r.path) { T.dir = r.path.replace(/\//g, info?.platform === 'win32' ? '\\' : '/'); showWhere(); } } catch (e: any) { toast(e.message, 'bad'); } }, 'small', 'Pick any folder on this PC'),
+  ];
+  whereBtns[0].dataset.k = 'app'; whereBtns[1].dataset.k = 'desk'; whereBtns[2].dataset.k = 'pick';
+  subCb.addEventListener('change', () => { T.sub = subCb.checked; showWhere(); });
+  showWhere();
+  // map layout: the Roblox SurfaceAppearance set, a built-in preset for another engine, or your own from Library\Export Presets
+  const userPresets = (library.index?.exportPresets || []).map((x) => x.doc as ExportPreset);
+  const allPresets = [...BUILTIN_PRESETS, ...userPresets];
+  let presetIx = -1; try { const n = localStorage.getItem('sp.exportPreset'); presetIx = allPresets.findIndex((x) => x.name === n); } catch { /* */ }
+  const presetSel = h('select.sel', { 'aria-label': 'Export preset' }, h('option', { value: '-1', text: 'Roblox SurfaceAppearance' }),
+    ...allPresets.map((x, i) => h('option', { value: String(i), text: x.name + (i >= BUILTIN_PRESETS.length ? ' (yours)' : ''), selected: i === presetIx ? '' : undefined }))) as HTMLSelectElement;
+  const presetInfo = h('div.preset-info');
+  const robloxBox = h('div');
+  const showPreset = () => {
+    presetIx = +presetSel.value; const P = allPresets[presetIx];
+    robloxBox.hidden = !!P; presetInfo.innerHTML = '';
+    if (P) presetInfo.append(h('div.preset-outs', {}, ...P.outputs.map((o) => h('div.mono', { text: `${o.name.replace('{name}', exportBase()).replace('{set}', '')}.png   R ${o.r} · G ${o.g} · B ${o.b} · A ${o.a}` }))));
+    presetInfo.append(h('div.row', {}, btn(P ? 'Edit as a new preset…' : 'New preset…', async () => { const np = await presetEditor(P || BUILTIN_PRESETS[0]); if (np) { allPresets.push(np); presetSel.appendChild(h('option', { value: String(allPresets.length - 1), text: np.name + ' (yours)' })); presetSel.value = String(allPresets.length - 1); showPreset(); } }, 'small ghost')));
+  };
+  presetSel.addEventListener('change', showPreset);
+  const body = h('div.form', {},
+    h('label.field.inline', {}, h('span', { text: 'Preset' }), presetSel), presetInfo,
+    h('div.field', {}, h('span', { text: 'Save to' }), where, h('div.row.wrap', {}, ...whereBtns),
+      h('label.tg', {}, subCb, h('span.tg-box'), h('span.tg-lab', { text: `Put the files in a folder named “${exportBase()}”` }))),
+    robloxBox,
+    h('label.field.inline', {}, h('span', { text: 'Size' }), size),
+    h('p.note', { text: 'Roblox takes SurfaceAppearance maps up to 4096 × 4096 (4K). Larger maps cost more memory in game, so use 4K for hero assets.' }),
+  );
+  robloxBox.append(h('p.note', { text: 'Comes with a README and a Luau snippet that wires up the SurfaceAppearance.' }),
+    h('div.checks', {}, ...checks.map((c) => c.el),
+      h('label.tg', {}, meshCb, h('span.tg-box'), h('span.tg-lab', { text: 'Mesh with these UVs (.obj)' }), M.model.uvGenerated ? h('span.warn-t', { text: 'needed: UVs were generated here' }) : '')));
+  showPreset();
+  const v = await modal('Export textures', body, [{ label: 'Cancel', value: null }, { label: 'Textured glTF', value: 'gltf' }, { label: 'Textured GLB', value: 'glb' }, { label: 'Export', value: 'go', primary: true }], { width: 560 });
+  if (!v) return;
+  Object.assign(exportTarget, T); saveExportTarget();
+  S.exportSize = +size.value;
+  try {
+    if (v === 'glb' || v === 'gltf') { await exportGLB(+size.value, v); return; }
+    try { localStorage.setItem('sp.exportPreset', presetIx >= 0 ? allPresets[presetIx].name : ''); } catch { /* */ }
+    if (presetIx >= 0) { await exportWithPreset(allPresets[presetIx], +size.value); return; }
+    const maps: Record<string, boolean> = {}; for (const c of checks) maps[c.m.kind] = c.cb.checked;
+    await exportRoblox({ size: +size.value, maps, mesh: meshCb.checked });
+  } catch (e: any) { toast('Export failed: ' + e.message, 'bad'); }
+}
+
+// ---------------------------------------------------------------- high poly for baking
+export async function addHighPolyDialog() {
+  const pathIn = h('input.txt.mono', { type: 'text', placeholder: 'C:\\Users\\you\\Blender\\tyre_high.fbx', spellcheck: 'false', 'aria-label': 'High poly file path' }) as HTMLInputElement;
+  const fileIn = h('input', { type: 'file', multiple: '', accept: [...MESH_EXT, 'bin'].map((e) => '.' + e).join(','), hidden: true }) as HTMLInputElement;
+  let files: File[] | null = null; const fileNote = h('p.note');
+  fileIn.addEventListener('change', () => { files = [...(fileIn.files || [])]; if (files.length) { pathIn.value = ''; fileNote.textContent = 'Using ' + files.map((f) => f.name).join(', '); } });
+  const browse = btn('Browse…', async () => { try { const r = await api.browseModel(); if (r.path) { pathIn.value = r.path; files = null; fileNote.textContent = ''; } } catch (e: any) { toast(e.message, 'bad'); } });
+  const body = h('div.form', {},
+    h('p', { html: 'A detailed version of the same model, in the same place. Its surface detail is baked into the low poly’s normal, AO, curvature and height maps.' }),
+    h('label.field', {}, h('span', { text: 'High poly file' }), h('div.row', {}, pathIn, browse)),
+    h('div.row.between', {}, btn('Upload files instead', () => fileIn.click(), 'ghost'), fileNote), fileIn,
+    h('p.note', { text: 'Export both meshes from Blender with the same transform. Names with _high and _low are a good habit.' }));
+  const v = await modal('Add a high poly mesh', body, [{ label: 'Cancel', value: null }, { label: 'Add', value: 'ok', primary: true }], { width: 560 });
+  if (!v) return;
+  try {
+    let md; let name: string; let path: string | null = null;
+    if (files?.length) { md = await meshFromFiles(files); name = md.name || files[0].name; }
+    else if (pathIn.value.trim()) { path = pathIn.value.trim().replace(/^"|"$/g, ''); md = await loadMeshFromPath(path); name = path.split(/[\\/]/).pop()!; }
+    else return;
+    addHighPoly(md, name, path);
+    toast(`Added ${name}: ${(md.pos.length / 9).toLocaleString()} triangles`, 'ok');
+  } catch (e: any) { toast('Could not load the high poly: ' + e.message, 'bad', undefined, 8000); }
+}
+
+// ---------------------------------------------------------------- recovery
+export async function checkRecovery(): Promise<boolean> {
+  try {
+    const a = await api.autosaveInfo();
+    if (!a.time || a.clean) return false;
+    const v = await modal('Recover unsaved work?', `<p>SurfacePaint closed before <b>${esc(a.name || 'a project')}</b> was saved. An autosave from ${esc(fmtAgo(a.time * 1000))} is available.</p>`,
+      [{ label: 'Discard it', value: 'discard', danger: true }, { label: 'Recover', value: 'recover', primary: true }], { width: 460 });
+    if (v === 'recover') {
+      const blob = await api.autosaveFile(); await openProjectBlob(blob, null); S.dirty = true;
+      toast('Recovered. Save it to keep it.', 'ok'); return true;
+    }
+    if (v === 'discard') await api.autosaveDelete();
+  } catch { /* server offline or no autosave */ }
+  return false;
+}
+
+// ---------------------------------------------------------------- help
+const MOUSE: [string, string][] = [
+  ['Orbit', 'Alt + left drag · right drag'], ['Pan · Zoom', 'Alt + middle drag · wheel'], ['Swing the sun', 'Shift + right drag'], ['Turn the environment', 'Ctrl + Shift + right drag'],
+  ['Straight line from the last stroke', 'Shift + click'], ['Path point: curve / corner · delete', 'Alt + click · Ctrl + click'],
+  ['Decal: free proportions · from the centre · 15° steps', 'Shift · Alt · Shift while rotating'],
+  ['Pan the view with any tool · Hand and Zoom buttons', 'hold Space · decal and path tools'],
+  ['Invert a mask', 'double-click its thumbnail'],
+  ['Number boxes: past the slider end · step', 'type the value · mouse wheel while focused'],
+  ['Select several layers or texture sets', 'Ctrl + click · Shift + click'], ['Only this one (eye, channel or bake box)', 'Alt + click'],
+];
+export function shortcutsDialog() {
+  const rows: [string, string][] = [...MOUSE, ...commands().filter((c) => keysOf(c).length).map((c) => [c.label, keysOf(c).join(' · ')] as [string, string])];
+  modal('Controls and shortcuts', h('div', {}, h('table.keys', {}, ...rows.map(([a, b]) => h('tr', {}, h('td', { text: a }), h('td.mono', { text: b })))), h('p.note.dim', { text: 'Change any key in Edit › Preferences › Shortcuts.' })), [{ label: 'Close', value: 1, primary: true }], { width: 560 });
+}
+export function robloxHelp() {
+  modal('Using the maps in Roblox', `<p>Add a <b>SurfaceAppearance</b> under your MeshPart and upload each PNG to its slot. The export folder includes a Luau snippet that sets the emissive values.</p>
+  <table class="keys"><tr><td>_ALB</td><td class="mono">ColorMap</td></tr><tr><td>_NOR (OpenGL)</td><td class="mono">NormalMap</td></tr><tr><td>_RGH</td><td class="mono">RoughnessMap</td></tr><tr><td>_MET</td><td class="mono">MetalnessMap</td></tr><tr><td>_EmissiveMask</td><td class="mono">EmissiveMaskContent</td></tr></table>
+  <p>Roblox adds emissive light as mask × EmissiveStrength × EmissiveTint, then multiplies it by the ColorMap, so glowing areas need a bright base color underneath. The viewport uses the same formula.</p>
+  <p>Every UV must sit inside 0–1. If SurfacePaint generated UVs, import the exported .obj instead of your original mesh.</p>`, [{ label: 'Close', value: 1, primary: true }], { width: 560 });
+}
+export function libraryHelp() {
+  modal('Adding materials', `<p>Download PBR sets and put them in <span class="mono">Library\\Materials</span>, then press refresh in the shelf. Zip files are unpacked for you. Subfolders are fine.</p>
+  <table class="keys"><tr><td>Poly Haven</td><td class="mono">polyhaven.com/textures</td></tr><tr><td>ambientCG</td><td class="mono">ambientcg.com</td></tr><tr><td>cgbookcase</td><td class="mono">cgbookcase.com</td></tr></table>
+  <p>Pick the <b>PNG or JPG</b> download. Browsers cannot read EXR or TIFF texture maps. 1K or 2K is plenty for Roblox.</p>
+  <p>Grayscale brush shapes go in <span class="mono">Library\\Alphas</span>, transparent PNGs in <span class="mono">Library\\Decals</span>, and .hdr or .exr skies in <span class="mono">Library\\HDRIs</span>.</p>`, [{ label: 'Close', value: 1, primary: true }], { width: 560 });
+}
+export async function aboutDialog() {
+  let info: any = null; try { info = await api.info(); } catch { /* */ }
+  modal('About SurfacePaint', h('div.form', {},
+    h('p', { html: `SurfacePaint ${info ? esc(info.version) : ''} · a local PBR texture painter for Roblox.` }),
+    info ? h('table.keys', {}, ...[['Folder', info.root], ['Library', info.library], ['Projects', info.projects], ['Exports', info.exports], ['Server', info.native ? 'Desktop app (built-in Rust server)' : 'Python ' + info.python]].map(([a, b]) => h('tr', {}, h('td', { text: a }), h('td.mono', { text: b })))) : h('p.note', { text: 'The server is not running.' }),
+    h('p.note', { html: 'Uses three.js, three-mesh-bvh, xatlas and JSZip.' })), [{ label: 'Close', value: 1, primary: true }], { width: 560 });
+}
+export { icon };
+
+// ---------------------------------------------------------------- preferences
+export async function preferencesDialog() {
+  const body = () => h('div.form.prefs', {},
+    sub('Polygon fill'),
+    colorRow('Highlight colour', () => PREFS.polyColor, (v) => setPrefs({ polyColor: v }), { def: PREFS_DEFAULT.polyColor }),
+    colorRow('Erase highlight colour', () => PREFS.polyEraseColor, (v) => setPrefs({ polyEraseColor: v }), { def: PREFS_DEFAULT.polyEraseColor }),
+    slider({ label: 'Highlight strength', min: 0.1, max: 1, def: PREFS_DEFAULT.polyOpacity, get: () => PREFS.polyOpacity, set: (v) => setPrefs({ polyOpacity: v }), fmt: (v) => Math.round(v * 100) + '%' }),
+    slider({ label: 'Wireframe strength', min: 0.05, max: 1, def: PREFS_DEFAULT.wireOpacity, get: () => PREFS.wireOpacity, set: (v) => setPrefs({ wireOpacity: v }), fmt: (v) => Math.round(v * 100) + '%' }),
+    sub('Paths and decals'),
+    colorRow('Path colour', () => PREFS.pathColor, (v) => setPrefs({ pathColor: v }), { def: PREFS_DEFAULT.pathColor }),
+    colorRow('Decal frame colour', () => PREFS.decalColor, (v) => setPrefs({ decalColor: v }), { def: PREFS_DEFAULT.decalColor }),
+    sub('Shortcuts'),
+    note('Click a key and press the new one. Backspace removes it, Esc cancels. Keys the browser keeps for itself (Ctrl+N, Ctrl+T, Ctrl+W, Ctrl+U) cannot be used.', 'dim'),
+    shortcutEditor(),
+    h('div.row', {}, btn('Reset all shortcuts', () => { resetKeys(); toast('Shortcuts reset'); const p = document.querySelector('.keyed'); p?.replaceWith(shortcutEditor()); }, 'small ghost')),
+    note('Preferences are kept in this browser and apply right away.', 'dim'));
+  let root: HTMLElement | null = null;
+  const v = await modal('Preferences', h('div.prefs-scroll', {}, body()), [{ label: 'Reset colours', value: 'reset' }, { label: 'Close', value: 'ok', primary: true }], { width: 520, onOpen: (r) => { root = r; } });
+  void root;
+  if (v === 'reset') { resetPrefs(); toast('Preferences reset'); }
+}
+
+/** Edit an export preset (outputs, channel packing, file names) and save it to Library\\Export Presets. */
+async function presetEditor(base: ExportPreset): Promise<ExportPreset | null> {
+  const P: ExportPreset = JSON.parse(JSON.stringify(base)); P.name = base.name.replace(/ \(yours\)$/, '') + ' (copy)';
+  const nameIn = h('input.txt', { type: 'text', value: P.name, 'aria-label': 'Preset name' }) as HTMLInputElement;
+  nameIn.addEventListener('keydown', (e) => e.stopPropagation());
+  const rows = h('div.pe-rows');
+  const sel = (o: ExportOut, k: 'r' | 'g' | 'b' | 'a') => { const s = h('select.sel', { 'aria-label': k.toUpperCase() }, ...PACK_SRC.map((x) => h('option', { value: x.v, text: x.l, selected: x.v === o[k] ? '' : undefined }))) as HTMLSelectElement; s.addEventListener('change', () => { o[k] = s.value as any; }); return h('label.pe-ch', {}, h('b', { text: k.toUpperCase() }), s); };
+  const draw = () => {
+    rows.innerHTML = '';
+    P.outputs.forEach((o, i) => {
+      const n = h('input.txt.mono', { type: 'text', value: o.name, 'aria-label': 'File name' }) as HTMLInputElement;
+      n.addEventListener('input', () => { o.name = n.value; }); n.addEventListener('keydown', (e) => e.stopPropagation());
+      rows.appendChild(h('div.pe-row', {}, h('div.row', {}, n, h('span.dim', { text: '.png' }), btn('Remove', () => { P.outputs.splice(i, 1); draw(); }, 'small ghost')), h('div.pe-chs', {}, sel(o, 'r'), sel(o, 'g'), sel(o, 'b'), sel(o, 'a'))));
+    });
+  };
+  draw();
+  const body = h('div.form', {}, h('label.field', {}, h('span', { text: 'Name' }), nameIn),
+    h('p.note', { html: 'Each output is one PNG. <b>{name}</b> becomes the model name, <b>{set}</b> the texture set (when there are several).' }),
+    rows, h('div.row', {}, btn('Add an output', () => { P.outputs.push({ name: '{name}{set}_Map', r: 'rough', g: 'rough', b: 'rough', a: 'one' }); draw(); }, 'small')));
+  const ok = await modal('Export preset', body, [{ label: 'Cancel', value: false }, { label: 'Save preset', value: true, primary: true }], { width: 640 });
+  if (!ok) return null;
+  P.name = nameIn.value.trim() || P.name;
+  try { const r = await api.savePreset('export-preset', P.name, P); await loadLibrary(true); toast('Saved to ' + r.path, 'ok'); } catch (e: any) { toast('Could not save the preset: ' + e.message, 'bad'); }
+  return P;
+}

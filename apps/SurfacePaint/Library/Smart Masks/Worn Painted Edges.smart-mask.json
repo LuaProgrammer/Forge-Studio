@@ -1,0 +1,64 @@
+{
+ "kind": "smart-mask",
+ "version": 1,
+ "name": "Worn Painted Edges",
+ "description": "Paint rubbed and chipped off the edges, broken up by noise. Put it on the paint layer above bare metal. Needs the curvature bake.",
+ "mask": {
+  "base": 0,
+  "enabled": true,
+  "invert": false,
+  "effects": [
+   {
+    "type": "generator",
+    "name": "Edge wear",
+    "p": {
+     "type": 8,
+     "bias": 0.55,
+     "widen": 0.35,
+     "breakup": 0.65,
+     "scale": 10,
+     "contrast": 5,
+     "seed": 3,
+     "invert": false
+    },
+    "blend": 0,
+    "opacity": 1.0,
+    "visible": true
+   },
+   {
+    "type": "generator",
+    "name": "Chips",
+    "p": {
+     "type": 12,
+     "bias": 0.45,
+     "widen": 0.3,
+     "scale": 14,
+     "cHard": 0.9,
+     "seed": 7,
+     "invert": false
+    },
+    "blend": 4,
+    "opacity": 0.8,
+    "visible": true
+   },
+   {
+    "type": "generator",
+    "name": "Breakup noise",
+    "p": {
+     "type": 1,
+     "nKind": 0,
+     "scale": 18,
+     "nOct": 5,
+     "nRough": 0.55,
+     "bias": 0.42,
+     "contrast": 2.5,
+     "seed": 11,
+     "invert": false
+    },
+    "blend": 1,
+    "opacity": 0.45,
+    "visible": true
+   }
+  ]
+ }
+}

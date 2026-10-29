@@ -1,0 +1,54 @@
+{
+ "kind": "smart-material",
+ "version": 1,
+ "name": "Dusty Acoustic Foam",
+ "description": "Studio foam with dust settled on the top faces.",
+ "layers": [
+  {
+   "type": "fill",
+   "name": "Foam",
+   "material": "AcousticFoam003"
+  },
+  {
+   "type": "fill",
+   "name": "Dust",
+   "material": "PaintedPlaster013",
+   "fill": {
+    "adj": {
+     "tint": "#bdb7ad"
+    },
+    "ch": {
+     "rough": {
+      "on": true,
+      "useMap": false,
+      "v": 0.95
+     }
+    }
+   },
+   "mask": {
+    "base": 0,
+    "effects": [
+     {
+      "type": "generator",
+      "blend": 0,
+      "opacity": 1,
+      "name": "Facing up",
+      "p": {
+       "type": 3,
+       "scale": 5,
+       "seed": 1,
+       "bias": 0.55,
+       "contrast": 4,
+       "invert": false,
+       "axis": 1,
+       "dir": 0,
+       "breakup": 0.5,
+       "widen": 0.3
+      }
+     }
+    ]
+   },
+   "opacity": 0.6
+  }
+ ]
+}

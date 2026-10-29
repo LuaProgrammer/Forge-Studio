@@ -1,0 +1,54 @@
+{
+ "kind": "smart-material",
+ "version": 1,
+ "name": "Bathroom Tiles Aged",
+ "description": "Glossy tiles gone dull and yellowed in the corners.",
+ "layers": [
+  {
+   "type": "fill",
+   "name": "Tiles",
+   "material": "Tiles140"
+  },
+  {
+   "type": "fill",
+   "name": "Yellowing",
+   "material": "PaintedPlaster013",
+   "fill": {
+    "adj": {
+     "tint": "#c9b27a"
+    },
+    "ch": {
+     "rough": {
+      "on": true,
+      "useMap": false,
+      "v": 0.7
+     }
+    }
+   },
+   "mask": {
+    "base": 0,
+    "effects": [
+     {
+      "type": "generator",
+      "blend": 0,
+      "opacity": 1,
+      "name": "Ambient occlusion",
+      "p": {
+       "type": 6,
+       "scale": 5,
+       "seed": 1,
+       "bias": 0.45,
+       "contrast": 2.5,
+       "invert": false,
+       "axis": 1,
+       "dir": 0,
+       "breakup": 0.5,
+       "widen": 0.3
+      }
+     }
+    ]
+   },
+   "opacity": 0.6
+  }
+ ]
+}

@@ -1,0 +1,566 @@
+// Every user-facing action, shared by menus, toolbar buttons, shortcuts and drag-and-drop.
+import { genDefaults } from '../engine/generators';
+import { findLayer } from '../engine/state';
+import { S, ToolId, activeLayer, activeEffect, FillLayer, PaintLayer, Layer, MaterialSource, EffectType, EFFECT_LABEL, allLayers, Ch, CH, MaskEffect } from '../engine/state';
+import { RES, allocResolution, markAll, markDirty, meshMaps, updateAOPreview, bindDisplayMat, display, G } from '../engine/core';
+import { M, checkHealth, renderMask } from '../engine/model';
+import { undo as hUndo, redo as hRedo, clearHistory, history, H, pushHistory, structEntry } from '../engine/history';
+import {
+  newPaintLayer, newFillLayer, newFolder, insertLayer, deleteLayer, duplicateLayer, clearLayer, materialFromLibrary, setLayerMaterial,
+  commitParamEdit, syncLayerTextures, copyInto, editLayer, newMask, newEffect, disposeMask, layerChange, markMaskDirty, groupIntoFolder,
+} from '../engine/layers';
+import { invalidateAllSources, needsMeshMap } from '../engine/masks';
+import { fillWholeLayer, path, live } from '../engine/stroke';
+import { loadTex } from '../engine/textures';
+import { frameModel, setViewMode, setEnvironment, updateSymPlane, applyDisplay, frame2D, swapViews } from '../engine/viewport';
+import { api, LibMaterial, LibImage, LibSmart } from '../io/api';
+import { applySmart, missingMeshMaps, smartFromLayer, SmartDoc } from '../engine/smart';
+import { renderAllPaths, bakePaths, bakeMaskDecals } from '../engine/paths';
+import { DEC, Decal, DecalSrc, DecalProj, decalEdit, commitDecalEdit, selectDecal, decalHomeOf } from '../engine/decals';
+import { faceAtUV } from '../engine/stroke';
+import { decalDown, decalUp } from '../engine/decaltool';
+import * as THREE from 'three';
+import { bakeAllSets, bakeState } from '../engine/bake';
+import { loadLibrary, library } from '../io/library';
+import { saveProject } from '../io/project';
+import { exportGLB } from '../io/export';
+import { reloadMesh, regenerateUVs } from '../io/meshio';
+import { bus, randKey, rgbToHex } from '../util';
+import { raycastAt, readAt } from '../engine/stroke';
+import { toast } from './toast';
+import { modal, refreshWidgets } from './widgets';
+import { CfxType, CFX_LABEL, cfxOf, newCfx } from '../engine/contentfx';
+import { embedBlobs } from '../engine/textures';
+import { makeRT } from '../gl/gpu';
+import { MESH_MAP_LABEL } from '../engine/state';
+import { TS, forEachSet, resizeAllGpu, switchSet, setVisible, forSelectedSets, selectedSets } from '../engine/sets';
+import { LSel, isSelected, clearLayerSelection, multiLayers, deleteSelection, duplicateSelection, groupSelectionIntoFolder, copyLayers, pasteLayers, clipboardInfo, ungroupSelection, selectedLayers, setSelectionVisible } from '../engine/multi';
+export { switchSet, setVisible };
+
+export function setTool(t: ToolId) { void path; S.tool = t; bus.emit('tool'); }
+export function undo() { if (live.stroke) return; commitParamEdit(); hUndo(); syncLayerTextures(); }
+export function redo() { if (live.stroke) return; commitParamEdit(); hRedo(); syncLayerTextures(); }
+/** Jump to a point in the history panel. */
+export function historyTo(index: number) {
+  if (live.stroke) return; commitParamEdit();
+  while (H.index > index) hUndo();
+  while (H.index < index && H.index < history.length) hRedo();
+  syncLayerTextures();
+}
+
+export const save = () => saveProject().catch((e) => toast('Save failed: ' + e.message, 'bad'));
+export async function saveAs() {
+  const name = await askText('Save project as', 'Project name', S.projectName || S.name);
+  if (name) await saveProject(name).catch((e) => toast('Save failed: ' + e.message, 'bad'));
+}
+export async function askText(title: string, label: string, value: string, ok = 'Save'): Promise<string | null> {
+  const inp = document.createElement('input'); inp.className = 'txt'; inp.value = value; inp.setAttribute('aria-label', label);
+  const wrap = document.createElement('label'); wrap.className = 'field'; wrap.append(Object.assign(document.createElement('span'), { textContent: label }), inp);
+  const v = await modal(title, wrap, [{ label: 'Cancel', value: null }, { label: ok, value: 'ok', primary: true }], { width: 420, onOpen: () => setTimeout(() => inp.select(), 0) });
+  return v ? inp.value.trim() || null : null;
+}
+
+// ---------------------------------------------------------------- selection
+export function select(L: Layer | null, target: 'content' | 'mask' = 'content', effect: number | null = null) {
+  commitParamEdit();
+  if (!L) clearLayerSelection(); else if (!isSelected(L)) LSel.ids = new Set([L.id]);
+  S.active = L ? L.id : null; S.target = target; S.effect = effect;
+  bus.emit('layers'); bus.emit('layer-props');
+}
+
+// ---------------------------------------------------------------- layers
+export function addPaintLayer() { if (!M.model) return; forSelectedSets('new paint layer', () => insertLayer(newPaintLayer(), undefined, 'new paint layer')); }
+export function addFolder() { if (!M.model) return; forSelectedSets('new folder', () => insertLayer(newFolder(), undefined, 'new folder')); }
+export function groupSelection() { if (multiLayers()) groupSelectionIntoFolder(); else groupIntoFolder(); }
+/** Copy the selected layers (Ctrl+C); paste them into this or another texture set (Ctrl+V). */
+export function copySelected() { const n = copyLayers(); if (n) toast(`Copied ${n} layer${n === 1 ? '' : 's'}. Select a texture set and press Ctrl+V to paste.`); }
+export function copySetLayers(i: number) {
+  const t = TS.sets[i]; if (!t) return;
+  const ls = i === TS.cur ? S.layers : t.layers; const n = copyLayers([...ls].reverse(), t.name);
+  if (n) toast(`Copied all ${n} layers of ${t.name}. Right-click another texture set › Paste, or select it and press Ctrl+V.`, 'ok', undefined, 6000);
+}
+export function pasteLayersHere(replace = false, setIndex?: number) {
+  if (!clipboardInfo()) { toast('Nothing copied yet. Right-click a texture set › Copy layers, or select layers and press Ctrl+C.'); return; }
+  if (setIndex !== undefined && setIndex !== TS.cur) switchSet(setIndex);
+  let n = 0; forSelectedSets(replace ? 'replace layers' : 'paste layers', () => { n = pasteLayers(replace); });
+  syncLayerTextures();
+  if (n) toast(`Pasted ${clipboardInfo()}${selectedSets().length > 1 ? ` into ${selectedSets().length} texture sets` : ''}.`, 'ok');
+}
+export function ungroupSelected() { if (!ungroupSelection()) toast('Select a folder (or a layer inside one) to ungroup it.'); }
+export function toggleSelectedVisible() { const ls = selectedLayers(); if (!ls.length) return; setSelectionVisible(!ls[0].visible, ls); }
+/** Delete what is selected: a mask effect when one is selected (never its whole layer), else the layer(s). */
+export function deleteSelected() {
+  const L = activeLayer();
+  if (L && S.target === 'mask' && S.effect != null && L.mask?.effects.some((e) => e.id === S.effect)) { deleteEffect(L, S.effect); return; }
+  if (L && S.target === 'mask' && L.mask && S.effect == null && !multiLayers()) { removeMask(L); return; } // the mask itself is selected
+  if (multiLayers()) deleteSelection(); else deleteLayer();
+}
+export function duplicateSelected() { if (multiLayers()) duplicateSelection(); else duplicateLayer(); }
+export function addFillLayer(mat?: MaterialSource | null, at?: { list: Layer[]; index: number }) {
+  if (!M.model) return null;
+  if (selectedSets().length > 1) { let first: FillLayer | null = null; forSelectedSets(mat ? 'add material' : 'new fill layer', () => { const L = addFillLayerHere(mat); if (L && !first) first = L; }); return first as FillLayer | null; }
+  return addFillLayerHere(mat, at);
+}
+function addFillLayerHere(mat?: MaterialSource | null, at?: { list: Layer[]; index: number }) {
+  const L = newFillLayer(mat ? mat.name : undefined);
+  if (mat) {
+    L.mat = mat;
+    const hh = M.model.health; L.fill.projection = hh && hh.level !== 'ok' ? 'tri' : 'uv';
+    if (L.fill.projection === 'tri') L.fill.scale = 2;
+    L.fill.ch.normal.on = !!mat.maps.normal; L.fill.ch.height.on = !!mat.maps.height; L.fill.ch.emis.on = !!mat.maps.emissive;
+    if (!mat.maps.metal && !mat.maps.arm) L.fill.ch.metal.v = 0;
+  }
+  L.fillDirty = true;
+  insertLayer(L, at, mat ? 'add material' : 'new fill layer');
+  syncLayerTextures();
+  return L;
+}
+export function addMaterialLayer(m: LibMaterial, at?: { list: Layer[]; index: number }) {
+  const L = addFillLayer(materialFromLibrary(m), at);
+  if (L) toast(`Added ${m.name}. Right-click it › Add black mask, then paint where it should show.`);
+}
+/** Add a smart material as a folder; bake the mesh maps its masks need if they are missing. */
+export async function addSmart(sm: LibSmart, at?: { list: Layer[]; index: number }) {
+  if (!M.model || !sm.doc) { if (sm.error) toast(sm.name + ': ' + sm.error, 'bad'); return; }
+  let missing: string[] = [];
+  if (selectedSets().length > 1) forSelectedSets('add smart material', () => { missing = applySmart(sm.doc as SmartDoc).missing; });
+  else missing = applySmart(sm.doc as SmartDoc, at).missing;
+  if (missing.length) toast(`${sm.name}: not in your Library: ${missing.join(', ')}. Those layers use plain values.`, 'bad', undefined, 8000);
+  const need = missingMeshMaps(sm.doc as SmartDoc);
+  if (need.length && !bakeState.running) {
+    toast(`${sm.name} needs ${need.map((m) => MESH_MAP_LABEL[m].toLowerCase()).join(' and ')}. Baking ${need.length > 1 ? 'them' : 'it'} now…`, '', undefined, 5000);
+    await bakeAllSets(need);
+    toast(`${sm.name} is ready.`, 'ok');
+  } else toast(`Added smart material ${sm.name}. Open the folder to tweak each layer.`, 'ok');
+}
+/** The ID colour under a screen point (null when off the model or no ID map yet). */
+export function idColorAt(x: number, y: number): string | null {
+  if (!meshMaps.id) return null; const hit = raycastAt(x, y); if (!hit?.uv) return null;
+  const [r, g, b] = readAt(meshMaps.id, hit.uv); return rgbToHex(r, g, b);
+}
+/** Ctrl + drop (as in Substance Painter): add a material or smart material that shows only on the part under the cursor,
+ *  through a Color selection mask on the ID map. The ID map is baked first when there is none, from the vertex colours
+ *  when the mesh has them (else from its materials, else its UV islands), so one texture set can hold many parts. */
+export async function addMaterialOnId(kind: 'mat' | 'smart', a: any, x: number, y: number) {
+  if (!M.model) return;
+  if (!raycastAt(x, y)?.uv) { toast('Drop it on the model: Ctrl + drop applies it to the part under the cursor'); return; }
+  if (!meshMaps.id) {
+    if (bakeState.running) { toast('Wait for the bake to finish, then drop it again'); return; }
+    const md = M.model; const mats = md.partMat ? new Set(md.partMat).size : 1;
+    S.bake.id.source = md.hasVcol ? 'vcolor' : mats > 1 ? 'mesh' : 'island';
+    toast(`Baking the ID map from the ${md.hasVcol ? 'vertex colours' : mats > 1 ? 'materials' : 'UV islands'}…`, '', undefined, 4000);
+    await bakeAllSets(['id']);
+    if (!meshMaps.id) { toast('Could not bake the ID map', 'bad'); return; }
+  }
+  const hex = idColorAt(x, y); if (!hex) return;
+  let L: Layer | null = null;
+  if (kind === 'smart') {
+    if (!a.doc) { if (a.error) toast(a.name + ': ' + a.error, 'bad'); return; }
+    const r = applySmart(a.doc as SmartDoc); L = r.folder;
+    if (r.missing.length) toast(`${a.name}: not in your Library: ${r.missing.join(', ')}. Those layers use plain values.`, 'bad', undefined, 8000);
+  } else L = addFillLayerHere(materialFromLibrary(a));
+  if (!L) return;
+  // the mask goes on with the layer (undo removes both in one step)
+  L.mask = newMask(0); const e = newEffect('colorsel', { colors: [hex], tolerance: 0.08 }); e.name = 'Color selection'; L.mask.effects.push(e);
+  L.mask.dirty = true; markAll(); bus.emit('layers'); bus.emit('layer-props');
+  toast(`${a.name} applied to this part only (ID ${hex}). Add colours in its Color selection mask to cover more parts.`, 'ok', undefined, 6000);
+  if (kind === 'smart') { const need = missingMeshMaps(a.doc as SmartDoc); if (need.length && !bakeState.running) await bakeAllSets(need); }
+}
+export async function saveSmartMaterial(L: Layer | null = activeLayer()) {
+  if (!L) return;
+  const name = await askText('Save as smart material', 'Name', L.name, 'Save'); if (!name) return;
+  const { doc, skipped } = smartFromLayer(L, name.trim());
+  if (!doc.layers.length) { toast('Nothing to save: smart materials keep fill layers, folders and their masks (not painted pixels).', 'bad', undefined, 7000); return; }
+  try {
+    const r = await api.saveSmart(name.trim(), doc); await loadLibrary(true);
+    toast(`Saved to ${r.path}` + (skipped.length ? `. Left out: ${skipped.join(', ')} (painted pixels don't carry over to other meshes).` : ''), 'ok', undefined, 8000);
+  } catch (e: any) { toast('Could not save: ' + e.message, 'bad'); }
+}
+export function applyMaterial(L: FillLayer, m: LibMaterial) { setLayerMaterial(L, materialFromLibrary(m)); syncLayerTextures(); toast(`${L.name}: material set to ${m.name}`); }
+export { deleteLayer, duplicateLayer, clearLayer, fillWholeLayer };
+
+// ---------------------------------------------------------------- masks
+export function addMask(L: Layer | null = activeLayer(), base: 0 | 1 = 1, firstEffect?: EffectType, p?: Record<string, any>) {
+  if (!L) return;
+  let eid: number | null = null;
+  layerChange(L, base ? 'add white mask' : 'add black mask', () => {
+    if (L.mask) disposeMask(L.mask);
+    L.mask = newMask(base);
+    if (firstEffect) { const e = newEffect(firstEffect, p); L.mask.effects.push(e); eid = e.id; }
+  });
+  S.active = L.id; S.target = 'mask'; S.effect = eid;
+  bus.emit('layers'); bus.emit('layer-props');
+  if (firstEffect) warnMeshMap();
+}
+/** Use where layer `src` has paint as (part of) `dst`'s mask. The source layer is hidden: it now works as a stencil. */
+export function addLayerAsMask(src: Layer, dst: Layer, invert = false) {
+  if (src === dst) return;
+  let eid: number | null = null;
+  layerChange(dst, 'use ' + src.name + ' as ' + (invert ? 'inverted ' : '') + 'mask', () => {
+    const fresh = !dst.mask;
+    if (!dst.mask) dst.mask = newMask(invert ? 1 : 0);
+    const e = newEffect('compare', { layer: src.id, source: 'layer' }); e.name = (invert ? 'Not layer: ' : 'Layer: ') + src.name;
+    // shows where painted: replaces the black base (or adds); inverted: subtracts from white
+    e.blend = invert ? 3 : fresh ? 0 : 4;
+    dst.mask.effects.push(e); eid = e.id;
+  });
+  if (src.visible) { editLayer(src, 'hide layer'); src.visible = false; commitParamEdit(); markAll(); }
+  S.active = dst.id; S.target = 'mask'; S.effect = eid;
+  bus.emit('layers'); bus.emit('layer-props');
+  toast(`${src.name} now shapes the mask of ${dst.name}. It was hidden; paint on it to change the mask.`, 'ok', undefined, 6000);
+}
+export function removeMask(L: Layer | null = activeLayer()) {
+  if (!L || !L.mask) return;
+  layerChange(L, 'remove mask', () => { L.mask = null; });
+  S.target = 'content'; S.effect = null; bus.emit('layers'); bus.emit('layer-props');
+}
+export function toggleMaskEnabled(L: Layer) { if (!L.mask) return; editLayer(L, L.mask.enabled ? 'disable mask' : 'enable mask'); L.mask.enabled = !L.mask.enabled; commitParamEdit(); markAll(); bus.emit('layers'); }
+/** Flip the whole mask (one switch per mask, no extra filter). */
+/** Replace an old "Invert" filter with the mask's invert switch (one undo step). */
+export function convertInvertFilter(L: Layer, e: MaskEffect) {
+  if (!L.mask) return; const m = L.mask; const on = e.visible;
+  layerChange(L, 'invert filter to switch', () => { m.effects = m.effects.filter((x) => x !== e); if (on) m.invert = !m.invert; });
+  if (S.effect === e.id) S.effect = null; bus.emit('layers'); bus.emit('layer-props');
+}
+export function invertMaskBase(L: Layer) { if (!L.mask) return; const on = !L.mask.invert; layerChange(L, on ? 'invert mask' : 'un-invert mask', () => { L.mask!.invert = on; }); toast(on ? 'Mask inverted' : 'Mask back to normal'); }
+/** Add an effect to the selected layer's mask (creating a white mask if there is none). */
+export function addEffect(type: EffectType, p?: Record<string, any>, L: Layer | null = activeLayer()) {
+  if (!L) { toast('Select a layer first'); return; }
+  const e = newEffect(type, p); e.name = EFFECT_LABEL[type];
+  if (type === 'fill' && p?.mode !== 'image') e.p.value = 0;
+  layerChange(L, 'add ' + EFFECT_LABEL[type].toLowerCase(), () => {
+    if (!L.mask) L.mask = newMask(type === 'paint' ? 0 : 1);
+    // insert above the selected effect, else on top
+    const i = L.mask.effects.findIndex((x) => x.id === S.effect);
+    L.mask.effects.splice(i >= 0 ? i + 1 : L.mask.effects.length, 0, e);
+  });
+  S.active = L.id; S.target = 'mask'; S.effect = e.id;
+  bus.emit('layers'); bus.emit('layer-props');
+  warnMeshMap(e);
+}
+function warnMeshMap(e = activeEffect()) {
+  if (!e) return; const need = needsMeshMap(e);
+  if (need) toast(`This effect reads the ${MESH_MAP_LABEL[need as 'ao']} mesh map. Bake it first.`, '', { label: 'Open baking', run: () => enterBake() }, 8000);
+}
+export function deleteEffect(L: Layer, id: number) {
+  if (!L.mask) return;
+  layerChange(L, 'delete effect', () => { L.mask!.effects = L.mask!.effects.filter((e) => e.id !== id); });
+  if (S.effect === id) S.effect = null; bus.emit('layers'); bus.emit('layer-props');
+}
+export function moveEffect(L: Layer, id: number, dir: 1 | -1) {
+  if (!L.mask) return; const a = L.mask.effects; const i = a.findIndex((e) => e.id === id); const j = i + dir;
+  if (i < 0 || j < 0 || j >= a.length) return;
+  layerChange(L, 'move effect', () => { const n = [...a]; [n[i], n[j]] = [n[j], n[i]]; L.mask!.effects = n; });
+}
+
+// ---------------------------------------------------------------- anchor points
+/** Anchored layers of the current texture set (the stack is captured at each one). */
+export const anchorLayers = () => allLayers().filter((L) => L.anchor && L.type !== 'folder');
+export function toggleAnchor(L: Layer | null = activeLayer()) {
+  if (!L) return;
+  if (L.type === 'folder') { toast('Put the anchor point on a paint or fill layer inside the folder.'); return; }
+  const flip = () => {
+    L.anchor = !L.anchor;
+    if (!L.anchor && L.anchorRT) { for (const k in L.anchorRT) (L.anchorRT as any)[k]?.dispose(); L.anchorRT = undefined; }
+    for (const X of allLayers()) if (X.mask) for (const e of X.mask.effects) if ((e.type === 'anchor' && e.p.layer === L.id) || (e.type === 'generator' && e.p.anchor === L.id)) { e.srcDirty = true; X.mask.dirty = true; }
+    markAll(); bus.emit('layers'); bus.emit('layer-props');
+  };
+  flip(); pushHistory(structEntry(L.anchor ? 'add anchor point' : 'remove anchor point', flip, flip));
+  if (L.anchor) toast(`Anchor point on ${L.name}: masks above can now read what the stack looks like here. Add one with Add effect › Anchor reference, or pick it as micro details in an edge wear or dirt generator.`, 'ok', undefined, 9000);
+}
+/** Mask effect that reads an anchor point (the topmost anchor below by default). */
+export function addAnchorReference(L: Layer | null = activeLayer()) {
+  if (!L) return;
+  const anchors = anchorLayers().filter((A) => A !== L);
+  if (!anchors.length) { toast('No anchor points yet. Right-click the layer whose look you want to reuse (for example painted bolts with height) › Add anchor point.', 'bad', undefined, 9000); return; }
+  addEffect('anchor', { layer: anchors[anchors.length - 1].id }, L);
+}
+
+// ---------------------------------------------------------------- per-channel blend / opacity
+export function setBlend(L: Layer, v: number, ch: Ch | 'all' = S.layerCh) {
+  editLayer(L, 'blend mode'); for (const c of ch === 'all' ? CH : [ch]) L.chb[c] = v; markAll(); bus.emit('layers');
+}
+export function setOpacity(L: Layer, v: number, ch: Ch | 'all' = S.layerCh) {
+  editLayer(L, 'opacity'); for (const c of ch === 'all' ? CH : [ch]) L.cho[c] = v; markAll();
+}
+
+// ---------------------------------------------------------------- brush alpha + environment
+export async function setBrushAlpha(a: LibImage | null, kind: 'alpha' | 'decal' = 'alpha') {
+  if (!a) { S.brush.alpha = null; bus.emit('brush'); syncLayerTextures(); return; }
+  const url = api.libUrl(a.path);
+  const tex = await loadTex(url);
+  if (!tex) { toast('Could not load ' + a.name, 'bad'); return; }
+  let useAlpha = kind === 'decal';
+  try {
+    const img: any = tex.image; const c = document.createElement('canvas'); c.width = 32; c.height = 32; const ctx = c.getContext('2d')!;
+    ctx.drawImage(img, 0, 0, 32, 32); const d = ctx.getImageData(0, 0, 32, 32).data; let lowA = 0;
+    for (let i = 3; i < d.length; i += 4) if (d[i] < 250) lowA++;
+    useAlpha = lowA > 20;
+  } catch { /* keep guess */ }
+  S.brush.alpha = { id: a.id, name: a.name, url, tex, useAlphaChannel: useAlpha };
+  if (S.tool !== 'brush' && S.tool !== 'eraser') setTool('brush');
+  bus.emit('brush'); toast('Brush shape: ' + a.name);
+}
+export async function setEnv(a: LibImage | null) {
+  try { if (!a) await setEnvironment('studio'); else await setEnvironment(a.id, a.path); bus.emit('display'); bus.emit('display-panel'); }
+  catch (e: any) { toast('Could not load that environment: ' + e.message, 'bad'); }
+}
+/** Use a library image (alpha/decal) as a mask fill effect. */
+export function addImageFillEffect(a: LibImage) {
+  const L = activeLayer(); if (!L) return;
+  addEffect('fill', { mode: 'image', imageId: a.id, imageRel: a.path, imageUrl: api.libUrl(a.path), imageName: a.name, value: 1, useAlpha: a.id.startsWith('decal'), projection: 'uv', scale: 1 });
+  syncLayerTextures();
+}
+
+// ---------------------------------------------------------------- view
+export function view(v: string, which: '3d' | '2d' = '3d') { if (which === '2d') S.disp.view2d = v; else S.disp.view = v; bus.emit('display'); bus.emit('view-changed'); markDirty([]); }
+export { frameModel, setViewMode, frame2D, updateSymPlane, applyDisplay, swapViews };
+/** Wireframe on the model and UV lines in the 2D view, toggled together (polygon fill). */
+export function setWireframe(v: boolean) { S.disp.wire = v; S.disp.uvWire = v; applyDisplay(); requestRenderNow(); bus.emit('display'); bus.emit('display-panel'); bus.emit('tool'); }
+const requestRenderNow = () => markDirty([]);
+export function toggleSym(axis: 'x' | 'y' | 'z') { S.sym[axis] = !S.sym[axis]; updateSymPlane(); bus.emit('brush'); }
+export function setAOToColor(v: number) { S.disp.aoToColor = v; updateAOPreview(v); S.dirty = true; }
+
+// ---------------------------------------------------------------- modes
+export function enterBake() { if (!M.model) return; commitParamEdit(); S.mode = 'bake'; bus.emit('mode'); markDirty([]); }
+export function exitBake() { S.mode = 'paint'; bus.emit('mode'); markDirty([]); }
+
+// ---------------------------------------------------------------- mesh / texture set
+export async function reloadMeshNow() {
+  if (!M.model?.sourcePath) { toast('This project has no mesh file to reload. Open the mesh through File › New to link it.'); return; }
+  await reloadMesh();
+}
+export async function regenUVsDialog() {
+  if (!M.model) return;
+  const ok = await modal('Generate new UVs?', `<p>SurfacePaint lays out new, non-overlapping UVs with xatlas and moves your paint onto them. Baked mesh maps are cleared, so bake again afterwards.</p><p>Roblox needs the same UVs, so export the mesh with your maps and import that copy into Studio. Undo history is cleared.</p>`,
+    [{ label: 'Cancel', value: false }, { label: 'Generate UVs', value: true, primary: true }], { width: 460 });
+  if (!ok) return;
+  toast('Generating UVs…');
+  const r = await regenerateUVs();
+  if (r) toast(`New UVs ready (${r.method === 'xatlas' ? 'xatlas' : 'quick unwrap'}), ${(r.health.coverage * 100).toFixed(0)}% of the texture used.`, 'ok');
+  bus.emit('mesh-maps');
+}
+export async function changeResolution(r: number) {
+  if (r === RES || !M.model) return;
+  if (r > 2048) {
+    const ok = await modal('Work at ' + r + '×' + r + '?', '<p>Every layer and channel at 4096 × 4096 uses four times the GPU memory of 2048 and sixteen times that of 1024, so big projects can run out of graphics memory and strokes get slower. Roblox takes 4K SurfaceAppearance maps; you can still export smaller ones.</p>' + memNote(r), [{ label: 'Cancel', value: false }, { label: 'Use ' + r, value: true, primary: true }], { width: 460 });
+    if (!ok) { bus.emit('project'); return; }
+  }
+  commitParamEdit();
+  const resample = (rt: any) => { const nu = makeRT(r, r, { type: rt.texture.type }); copyInto(rt, nu); rt.dispose(); return nu; };
+  await forEachSet(() => {
+    for (const L of allLayers()) {
+      if (L.type === 'paint') for (const k in L.rt) (L.rt as any)[k] = resample((L.rt as any)[k]);
+      if (L.type === 'fill') { for (const k in L.fillRT) (L.fillRT as any)[k].dispose(); L.fillRT = {}; L.fillDirty = true; }
+      if (L.mask) { L.mask.rt = resample(L.mask.rt); for (const e of L.mask.effects) if (e.rts.m) e.rts.m = resample(e.rts.m); }
+    }
+  });
+  if (TS.sets.length) resizeAllGpu(r); else allocResolution(r);
+  clearHistory(); checkHealth();
+  await forEachSet(() => { invalidateAllSources(allLayers()); renderAllPaths(); markAll(); });
+  S.exportSize = r; markAll(); S.dirty = true; bus.emit('project'); bus.emit('layers');
+  toast(`Texture size ${r}×${r}. Undo history was cleared.`);
+}
+
+export function importImageDialog() {
+  if (!M.model) return;
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/png,image/jpeg,image/webp,image/bmp';
+  inp.onchange = async () => {
+    const f = inp.files?.[0]; if (!f) return;
+    const v = await modal('Use “' + f.name + '” as…', `<p>The image is laid onto the model’s UVs as a new fill layer. It should use the same UV layout as this mesh.</p>`,
+      [{ label: 'Cancel', value: null }, { label: 'Height', value: 'height' }, { label: 'Normal (OpenGL)', value: 'normal' }, { label: 'Roughness', value: 'rough' }, { label: 'Emissive mask', value: 'emissive' }, { label: 'Base color', value: 'color', primary: true }], { width: 560 });
+    if (!v) return;
+    const key = randKey(); embedBlobs.set(key, f);
+    const mat: MaterialSource = { kind: 'image', name: f.name.replace(/\.[^.]+$/, ''), maps: { [v]: { url: URL.createObjectURL(f), embedKey: key } }, normalFormat: 'gl' };
+    const L = addFillLayer(mat);
+    if (L) {
+      for (const ch of CH) L.fill.ch[ch].on = false;
+      const chMap: any = { color: 'color', normal: 'normal', rough: 'rough', height: 'height', emissive: 'emis' };
+      L.fill.ch[chMap[v] as 'color'].on = true; L.fill.projection = 'uv'; L.fill.adj.ao = 0; L.fillDirty = true; markAll(); bus.emit('layer-props');
+    }
+  };
+  inp.click();
+}
+
+export async function refreshLibrary() { await loadLibrary(true); const n = library.index?.materials.length ?? 0; toast(`Library refreshed: ${n} material${n === 1 ? '' : 's'}`); }
+export const openFolder = (k: 'exports' | 'projects' | 'library' | 'models', sub?: string) => api.openFolder(k, sub).catch((e) => toast(e.message, 'bad'));
+export const exportGlbNow = (fmt: 'glb' | 'gltf' = 'glb') => exportGLB(undefined, fmt).catch((e) => toast('Export failed: ' + e.message, 'bad'));
+export { markMaskDirty, meshMaps };
+
+// ---------------------------------------------------------------- decals
+/** Use an image for the selected decal, or for the next one. */
+export function setDecalImage(img: { url: string; rel?: string; embedKey?: string; name: string; useAlpha?: boolean }) {
+  const d = DEC.sel;
+  const src: DecalSrc = { kind: 'image', url: img.url, rel: img.rel, embedKey: img.embedKey, name: img.name, useAlpha: img.useAlpha ?? true };
+  if (d) { decalEdit(d, 'decal image'); d.src = src; d.name = img.name; d.useImageColor = true; commitDecalEdit(); }
+  else { DEC.def.src = src; DEC.def.useImageColor = true; }
+  syncLayerTextures(); bus.emit('decal-sel'); bus.emit('layer-props');
+  if (S.tool !== 'decal') setTool('decal');
+  if (!d) toast(`Decal image: ${img.name}. Click the model to place it.`);
+}
+/** A decal dropped from the assets onto the viewport becomes a decal there (the brush stays as it was). */
+export function dropDecal(im: LibImage, x: number, y: number) {
+  if (S.tool !== 'decal') setTool('decal');
+  selectDecal(null);
+  DEC.def.src = { kind: 'image', url: api.libUrl(im.path), rel: im.path, name: im.name, useAlpha: true }; DEC.def.useImageColor = true;
+  syncLayerTextures();
+  if (decalDown(x, y)) { decalUp(); bus.emit('decal-sel'); bus.emit('layer-props'); }
+  else toast('Drop it on the model (or the 2D view) to place the decal there.');
+}
+export function importDecalImage() {
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/png,image/jpeg,image/webp,image/svg+xml,image/bmp';
+  inp.onchange = () => {
+    const f = inp.files?.[0]; if (!f) return;
+    const key = randKey(); embedBlobs.set(key, f);
+    setDecalImage({ url: URL.createObjectURL(f), embedKey: key, name: f.name.replace(/\.[^.]+$/, ''), useAlpha: !/\.jpe?g$/i.test(f.name) });
+  };
+  inp.click();
+}
+/** Planar / wrap / 2D. Switching between 3D and 2D keeps the decal where it was on the model. */
+export function setDecalProj(v: DecalProj) {
+  const d = DEC.sel;
+  if (!d) { DEC.def.proj = v; bus.emit('decal-sel'); bus.emit('layer-props'); return; }
+  if (v === d.proj) return;
+  decalEdit(d, 'decal projection');
+  const md = M.model!; const g = md.geometry!; const idx = g.index!.array; const P = g.attributes.position.array as Float32Array, U = g.attributes.uv.array as Float32Array;
+  const texelScale = (f: number) => { // UV units per model unit on this face
+    const p = [0, 1, 2].map((k) => new THREE.Vector3().fromArray(P, idx[f * 3 + k] * 3)); const q = [0, 1, 2].map((k) => new THREE.Vector2().fromArray(U, idx[f * 3 + k] * 2));
+    const a3 = p[1].clone().sub(p[0]).cross(p[2].clone().sub(p[0])).length(); const a2 = Math.abs((q[1].x - q[0].x) * (q[2].y - q[0].y) - (q[2].x - q[0].x) * (q[1].y - q[0].y));
+    return a3 > 1e-12 ? Math.sqrt(a2 / a3) : 1;
+  };
+  if (v === 'uv') {
+    const res = (g as any).boundsTree?.closestPointToPoint(d.c, {});
+    if (res) {
+      const f = res.faceIndex; const tri = new THREE.Triangle(...[0, 1, 2].map((k) => new THREE.Vector3().fromArray(P, idx[f * 3 + k] * 3)) as [THREE.Vector3, THREE.Vector3, THREE.Vector3]);
+      const bc = tri.getBarycoord(res.point, new THREE.Vector3()); const uv = [0, 1, 2].map((k) => new THREE.Vector2().fromArray(U, idx[f * 3 + k] * 2));
+      if (bc) { d.uv.u = uv[0].x * bc.x + uv[1].x * bc.y + uv[2].x * bc.z; d.uv.v = uv[0].y * bc.x + uv[1].y * bc.y + uv[2].y * bc.z; }
+      const s = texelScale(f); d.uv.w = Math.max(0.01, d.w * s); d.uv.h = Math.max(0.01, d.h * s);
+    }
+  } else if (d.proj === 'uv') {
+    const f = faceAtUV(d.uv.u, d.uv.v);
+    if (f >= 0) {
+      const uv = [0, 1, 2].map((k) => new THREE.Vector3(U[idx[f * 3 + k] * 2], U[idx[f * 3 + k] * 2 + 1], 0)); const tri = new THREE.Triangle(uv[0], uv[1], uv[2]);
+      const bc = tri.getBarycoord(new THREE.Vector3(d.uv.u, d.uv.v, 0), new THREE.Vector3());
+      const p = [0, 1, 2].map((k) => new THREE.Vector3().fromArray(P, idx[f * 3 + k] * 3));
+      if (bc) d.c.copy(p[0].clone().multiplyScalar(bc.x).addScaledVector(p[1], bc.y).addScaledVector(p[2], bc.z));
+      d.n.copy(p[1].clone().sub(p[0]).cross(p[2].clone().sub(p[0])).normalize());
+      const up = new THREE.Vector3(0, 1, 0); if (Math.abs(up.dot(d.n)) > 0.95) up.set(0, 0, 1); up.addScaledVector(d.n, -up.dot(d.n)).normalize(); d.t.crossVectors(up, d.n).normalize();
+      const s = texelScale(f); d.w = d.uv.w / s; d.h = d.uv.h / s;
+    }
+  }
+  d.proj = v; d._wrap = undefined; commitDecalEdit();
+  bus.emit('decal-sel'); bus.emit('layer-props');
+}
+export function bakeSelectedDecal() { const d = DEC.sel; if (d) bakeDecals([d]); }
+/** Bake decals into wherever they live: the paint layer's pixels or the mask's paint. */
+export function bakeDecals(list: Decal[]) {
+  const home = list.length ? decalHomeOf(list[0]) : null; if (!home) return;
+  if (home.e) bakeMaskDecals(home.L, home.e, list); else bakePaths(home.L as PaintLayer, [], list);
+}
+export function deselectDecal() { selectDecal(null); }
+
+/** Rough GPU memory for the whole project at a texture size, as a warning line. */
+function memNote(r: number) {
+  let n = 0; for (const t of TS.sets) { n += 14; for (const L of (t as any).layers ? allLayersOf((t as any).layers) : []) n += L.type === 'paint' ? 5 : L.type === 'fill' ? 2 : 0; }
+  if (!TS.sets.length) n = 14 + allLayers().length * 4;
+  const gb = (n * r * r * 6) / 1024 ** 3;
+  return `<p>This project would need about <b>${gb.toFixed(1)} GB</b> of graphics memory at ${r}. ${gb > 3 ? '<span class="warn-t">That is more than most graphics cards have.</span>' : ''}</p>`;
+}
+function allLayersOf(list: any[]): any[] { const out: any[] = []; for (const L of list) { out.push(L); if (L.children) out.push(...allLayersOf(L.children)); } return out; }
+
+// ---------------------------------------------------------------- layer content effects
+export function addCfx(L: Layer | null, type: CfxType) {
+  if (!L || L.type === 'folder') { toast('Content effects go on paint and fill layers.'); return; }
+  layerChange(L, 'add ' + CFX_LABEL[type].toLowerCase(), () => { (L as any).cfx = [...cfxOf(L), newCfx(type)]; });
+  markAll(); bus.emit('layers');
+}
+export function removeCfx(L: Layer, id: number) { layerChange(L, 'remove layer effect', () => { (L as any).cfx = cfxOf(L).filter((e) => e.id !== id); if (!(L as any).cfx.length) (L as any).cfx = undefined; }); markAll(); }
+export function moveCfx(L: Layer, id: number, d: -1 | 1) {
+  const list = cfxOf(L).slice(); const i = list.findIndex((e) => e.id === id); const j = i + d; if (i < 0 || j < 0 || j >= list.length) return;
+  [list[i], list[j]] = [list[j], list[i]]; layerChange(L, 'reorder layer effects', () => { (L as any).cfx = list; }); markAll();
+}
+
+// ---------------------------------------------------------------- smart masks (a mask's procedural effects, saved to Library\Smart Masks)
+export async function saveSmartMask(L: Layer | null = activeLayer()) {
+  if (!L?.mask) { toast('This layer has no mask.'); return; }
+  const effects = L.mask.effects.filter((e) => e.type !== 'paint' && e.type !== 'compare' && e.type !== 'anchor');
+  if (!effects.length) { toast('Nothing to save: smart masks keep generators, fills, levels, filters and colour selections (not painted strokes).', 'bad', undefined, 7000); return; }
+  const name = await askText('Save as smart mask', 'Name', L.name + ' mask', 'Save'); if (!name) return;
+  const doc = { kind: 'smart-mask', version: 1, name: name.trim(), mask: { base: L.mask.base, enabled: L.mask.enabled, invert: !!L.mask.invert, effects: effects.map((e) => ({ type: e.type, name: e.name, p: JSON.parse(JSON.stringify(e.p)), blend: e.blend, opacity: e.opacity, visible: e.visible })) } };
+  try { const r = await api.savePreset('smart-mask', name.trim(), doc); await loadLibrary(true); toast('Saved to ' + r.path, 'ok', undefined, 6000); } catch (e: any) { toast('Could not save: ' + e.message, 'bad'); }
+}
+export function applySmartMask(doc: any, L: Layer | null = activeLayer()) {
+  if (!L || !doc?.mask) { toast('Select a layer first.'); return; }
+  const m = doc.mask;
+  layerChange(L, 'smart mask ' + (doc.name || ''), () => {
+    L.mask = newMask(m.base ?? 0); L.mask.enabled = m.enabled ?? true; L.mask.invert = !!m.invert;
+    for (const se of m.effects || []) { const e = newEffect(se.type, se.p); e.name = se.name || ''; e.visible = se.visible ?? true; if (se.blend !== undefined) e.blend = se.blend; if (se.opacity !== undefined) e.opacity = se.opacity; L.mask.effects.push(e); }
+  });
+  const need = L.mask!.effects.map((e) => needsMeshMap(e)).filter(Boolean);
+  toast(`Smart mask ${doc.name} on ${L.name}` + (need.length ? `. It needs the baked ${[...new Set(need)].join(' and ')} map: bake mesh maps to see it.` : '.'), 'ok', undefined, 6000);
+}
+
+// ---------------------------------------------------------------- brush presets (Library\Brushes)
+export async function saveBrushPreset() {
+  const name = await askText('Save brush preset', 'Name', S.brush.alpha?.name || 'My brush', 'Save'); if (!name) return;
+  const b: any = { ...S.brush }; const al = S.brush.alpha;
+  b.alpha = al ? { id: al.id, name: al.name, url: al.url, rel: (al as any).rel, useAlphaChannel: al.useAlphaChannel } : null;
+  const doc = { kind: 'brush', version: 1, name: name.trim(), tool: ['brush', 'eraser', 'stencil', 'clone', 'smudge', 'particle'].includes(S.tool) ? S.tool : 'brush', brush: b, ch: JSON.parse(JSON.stringify(S.ch)), particle: { ...S.particle } };
+  try { const r = await api.savePreset('brush', name.trim(), doc); await loadLibrary(true); toast('Saved to ' + r.path, 'ok', undefined, 6000); } catch (e: any) { toast('Could not save: ' + e.message, 'bad'); }
+}
+export function applyBrushPreset(doc: any) {
+  if (!doc?.brush) return;
+  const { alpha, ...rest } = doc.brush; Object.assign(S.brush, rest);
+  if (alpha?.id) { const im = [...(library.index?.alphas || []), ...(library.index?.decals || [])].find((x) => x.id === alpha.id); if (im) setBrushAlpha(im, alpha.id.startsWith('decal') ? 'decal' : 'alpha'); else S.brush.alpha = null; } else S.brush.alpha = null;
+  if (doc.ch) for (const k in doc.ch) if ((S.ch as any)[k]) Object.assign((S.ch as any)[k], doc.ch[k]);
+  if (doc.particle) Object.assign(S.particle, doc.particle);
+  if (doc.tool) setTool(doc.tool);
+  bus.emit('brush'); bus.emit('brush-material'); refreshWidgets();
+  toast('Brush: ' + doc.name, 'ok');
+}
+
+/** A black fill layer masked by the ink lines generator: toon-style outlines on creases and part borders. */
+export function addInkOutline() {
+  const L = addFillLayer(null); if (!L) return;
+  editLayer(L, 'ink outline'); L.name = 'Ink lines';
+  L.fill.ch.color.v = '#000000'; for (const c of ['rough', 'metal', 'normal', 'height', 'emis', 'opacity'] as const) L.fill.ch[c].on = false; L.fill.ch.rough.on = true; L.fill.ch.rough.v = 0.8;
+  L.fillDirty = true; commitParamEdit();
+  addMask(L, 0, 'generator', genDefaults({ type: 16 }));
+}
+
+/** The opacity channel was switched on somewhere: make sure the viewport cuts the holes (Roblox AlphaMode Transparency). */
+export function opacityTurnedOn() {
+  if (S.disp.alphaMode !== 'off') return;
+  S.disp.alphaMode = 'transparency'; S.dirty = true; rebindDisplays();
+  toast('Alpha mode is now Transparency, so the opacity channel cuts holes in the model (and exports as the ColorMap alpha). Change it in Texture set settings.', 'ok', undefined, 7000);
+  bus.emit('texset');
+}
+export function rebindDisplays() { for (const t of TS.sets) bindDisplayMat(t.display, t.G); if (!TS.sets.length) bindDisplayMat(display, G); markDirty(['opacity', 'color']); }
+
+// ---------------------------------------------------------------- tile generator stroke
+// A mask is greyscale, so the coloured stroke lives on its own fill layer right above, with a copy of the tile
+// generator set to draw only the outlines. The two are linked by a key in the generator's parameters (saved with the
+// project); editing the pattern updates the stroke layer, and turning the stroke off removes it.
+const strokeLayerOf = (key: string) => allLayers().find((X) => X.type === 'fill' && X.mask?.effects.some((x) => x.type === 'generator' && x.p.tStrokeOf === key)) as FillLayer | undefined;
+export function syncTileStroke(L: Layer, e: MaskEffect) {
+  const p = e.p; if (e.type !== 'generator' || p.type !== 17 || p.tOut === 1) return;
+  if (!p.tStroke && !p.tLinkId) return;
+  const key = p.tLinkId || (p.tLinkId = randKey());
+  let C = strokeLayerOf(key);
+  if (!p.tStroke) { if (C) deleteLayer(C); select(L, 'mask', e.id); return; }
+  const fresh = !C;
+  if (!C) {
+    const f = findLayer(L.id); if (!f) return;
+    C = newFillLayer(L.name + ' · stroke');
+    for (const c of ['metal', 'normal', 'height', 'emis', 'opacity'] as const) C.fill.ch[c].on = false;
+    C.fill.ch.rough.on = true; C.fill.ch.rough.v = 0.6;
+    insertLayer(C, { list: f.list, index: f.index + 1 }, 'tile stroke');
+    C.mask = newMask(0); C.mask.effects.push(newEffect('generator', { type: 17 }));
+  }
+  const ce = C.mask!.effects.find((x) => x.type === 'generator' && (x.p.tStrokeOf === key || fresh))!;
+  const cp = JSON.parse(JSON.stringify(p)); delete cp.tLinkId; cp.tStroke = false; cp.tOut = 1; cp.tStrokeOf = key; cp.invert = false;
+  ce.p = cp; ce.srcDirty = true; C.mask!.dirty = true; C.thumbDirty = true;
+  if (C.fill.ch.color.v !== p.tStrokeCol) { C.fill.ch.color.v = p.tStrokeCol || '#1a1a1a'; C.fillDirty = true; }
+  markAll();
+  if (fresh) select(L, 'mask', e.id);
+}

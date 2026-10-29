@@ -1,0 +1,283 @@
+// Project files (.sfp = zip): save/open through the server, autosave and crash recovery.
+import JSZip from 'jszip';
+import * as THREE from 'three';
+import { Decal, decalJSON, decalFromJSON } from '../engine/decals';
+import { S, CH, Ch, Layer, MaterialSource, MapKey, MeshMap, allLayers } from '../engine/state';
+import { RES, allocResolution, layerRT, markAll, meshMaps, updateAOPreview } from '../engine/core';
+import { M, MeshData, setModel, renderMask, checkHealth } from '../engine/model';
+import { newPaintLayer, newFillLayer, newFolder, newMask, newEffect, disposeLayer, defaultFill, syncLayerTextures, commitParamEdit, newUid, normalizeLayer } from '../engine/layers';
+import { clearHistory } from '../engine/history';
+import { makeRT, pass, readRT, pixelsToCanvas, canvasBlob, imageTexture, disposeImageTexture, HF } from '../gl/gpu';
+import { matCopy } from '../gl/shaders';
+import { embedBlobs } from '../engine/textures';
+import { live } from '../engine/stroke';
+import { api, isOnline } from './api';
+import { library, findMaterial } from './library';
+import { bus } from '../util';
+import { renderAllPaths, pathJSON, pathFromJSON } from '../engine/paths';
+import { getTex } from '../engine/textures';
+import { TS, forEachSet, clearSets, buildSets, switchSet, applySetMaterials, setRecords } from '../engine/sets';
+import { toast } from '../ui/toast';
+import { applyDisplay, setEnvironment, updateSymPlane } from '../engine/viewport';
+
+const FORMAT = 4;
+
+function copyMode(src: THREE.Texture, dst: THREE.WebGLRenderTarget, mode: number) {
+  const u = matCopy.uniforms; u.uSrc.value = src; u.uFlipV.value = 0; u.uLin.value = 0; u.uMode.value = mode; u.uChan.value = 0; pass(matCopy, dst);
+}
+async function rtPng(rt: THREE.WebGLRenderTarget, packHeight: boolean, tmpCache: Map<number, THREE.WebGLRenderTarget>) {
+  const w = rt.width; let src = rt;
+  const tmp = () => { let t = tmpCache.get(w); if (!t) { t = makeRT(w, w); tmpCache.set(w, t); } return t; };
+  if (packHeight) { src = tmp(); copyMode(rt.texture, src, 2); } // 16-bit packed into two bytes
+  else if (rt.texture.type !== THREE.UnsignedByteType) { src = tmp(); copyMode(rt.texture, src, 0); } // half float → 8 bit
+  return canvasBlob(pixelsToCanvas(readRT(src, w, w), w, w));
+}
+
+export async function buildProjectZip(): Promise<Blob> {
+  const md = M.model; if (!md) throw new Error('No mesh loaded');
+  commitParamEdit();
+  const zip = new JSZip(); const tmp = new Map<number, THREE.WebGLRenderTarget>();
+  const embeds = new Set<string>(); let n = 0;
+  const ser = async (L: Layer): Promise<any> => {
+    const i = n++;
+    const meta: any = { id: L.id, name: L.name, type: L.type, visible: L.visible, chb: L.chb, cho: L.cho, files: {}, link: (L as any).link || undefined, anchor: L.anchor || undefined, geo: L.geo || undefined, cfx: (L as any).cfx?.length ? (L as any).cfx : undefined };
+    if (L.type === 'fill') {
+      meta.fill = L.fill;
+      if (L.mat) {
+        meta.mat = { kind: L.mat.kind, id: L.mat.id, name: L.mat.name, normalFormat: L.mat.normalFormat, source: L.mat.source, maps: {} };
+        for (const [k, ref] of Object.entries(L.mat.maps)) { if (!ref) continue; meta.mat.maps[k] = ref.embedKey ? { embed: ref.embedKey } : { rel: ref.rel }; if (ref.embedKey) embeds.add(ref.embedKey); }
+      }
+    }
+    if (L.type === 'paint') for (const k in L.rt) { const file = `layers/${i}_${k}.png`; zip.file(file, await rtPng(L.rt[k as keyof typeof L.rt]!, k === 'height', tmp)); meta.files[k] = file; }
+    if (L.type === 'paint' && L.paths?.length) meta.paths = L.paths.map(pathJSON);
+    const decOut = (d: Decal) => {
+      const o: any = decalJSON(d); o.src = { ...d.src };
+      if (d.src.embedKey) { embeds.add(d.src.embedKey); delete o.src.url; } else if (d.src.rel) delete o.src.url;
+      return o;
+    };
+    const decs = L.type === 'paint' ? ((L as any).decals as Decal[] | undefined) : undefined;
+    if (decs?.length) meta.decals = decs.map(decOut);
+    if (L.type === 'folder') { meta.open = L.open; meta.passthrough = L.passthrough; meta.children = []; for (const C of L.children) meta.children.push(await ser(C)); }
+    if (L.mask) {
+      meta.mask = { enabled: L.mask.enabled, base: L.mask.base, invert: !!L.mask.invert, effects: [] };
+      for (const [j, e] of L.mask.effects.entries()) {
+        const em: any = { id: e.id, type: e.type, name: e.name, visible: e.visible, opacity: e.opacity, blend: e.blend, p: e.p, paths: (e as any).paths?.length ? (e as any).paths.map(pathJSON) : undefined, decals: (e as any).decals?.length ? (e as any).decals.map(decOut) : undefined };
+        if (e.rts.m) { em.file = `layers/${i}_mask_${j}.png`; zip.file(em.file, await rtPng(e.rts.m, false, tmp)); }
+        meta.mask.effects.push(em);
+      }
+    }
+    return meta;
+  };
+  // one entry per texture set
+  const sets: any[] = [];
+  // read each set's record directly: no switching, so autosave never disturbs what you are doing
+  const recs = setRecords().map((t) => ({ t, layers: [...t.layers], maps: { ...t.meshMaps }, active: t.active }));
+  for (const [si, r] of recs.entries()) {
+    const layers: any[] = []; for (const L of r.layers) layers.push(await ser(L));
+    const maps: Record<string, string> = {};
+    for (const [k, rt] of Object.entries(r.maps)) { if (!rt) continue; const f = `meshmaps/${si}_${k}.png`; zip.file(f, await rtPng(rt, k === 'height', tmp)); maps[k] = f; }
+    sets.push({ name: r.t.name, description: r.t.description, visible: r.t.visible, active: r.active, layers, meshMaps: maps });
+  }
+  for (const t of tmp.values()) t.dispose();
+  for (const key of embeds) { const b = embedBlobs.get(key); if (b) zip.file(`images/${key}`, b); }
+  zip.file('mesh.bin', new Blob([md.pos, md.nrm, md.uv]));
+  if (md.part) zip.file('parts.bin', new Blob([md.part]));
+  if (md.setOf) zip.file('sets.bin', new Blob([md.setOf]));
+  if (md.tcol) zip.file('vcol.bin', new Blob([md.tcol]));
+  const doc = {
+    app: 'SurfacePaint', format: FORMAT, name: S.name, res: RES, active: S.active,
+    mesh: { pos: md.pos.length, nrm: md.nrm.length, uv: md.uv.length, uvGenerated: !!md.uvGenerated, uvMethod: md.uvMethod, meshes: md.meshes || 1, sourcePath: md.sourcePath || null, sourceMtime: md.sourceMtime || null, partNames: md.partNames || null, partMat: md.partMat || null, setNames: md.setNames || null, split: md.split || 'material' },
+    sets, activeSet: TS.cur, disp: S.disp, sym: S.sym, exportSize: S.exportSize, bake: { ...S.bake, hp: S.bake.hp }, saved: new Date().toISOString(),
+  };
+  zip.file('project.json', JSON.stringify(doc, null, 1));
+  return zip.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 3 } });
+}
+
+export async function saveProject(name?: string) {
+  if (!M.model) return;
+  if (live.stroke) return;
+  const target = name || S.projectName || S.name || 'Untitled';
+  const blob = await buildProjectZip();
+  if (!isOnline()) return downloadBlob(blob, target + '.sfp');
+  try {
+    const r = await api.saveProject(target, blob);
+    S.projectName = r.name; S.dirty = false; S.lastSaved = Date.now();
+    api.autosaveClean().catch(() => {});
+    bus.emit('saved');
+    toast('Saved to Projects\\' + r.name + '.sfp', 'ok');
+  } catch (e: any) {
+    toast('Saving through the server failed (' + e.message + '). Downloading a copy instead.', 'bad');
+    downloadBlob(blob, target + '.sfp');
+  }
+}
+export function downloadBlob(blob: Blob, filename: string) {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = filename;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+
+async function loadInto(zip: JSZip, file: string, rt: THREE.WebGLRenderTarget, mode: number) {
+  const f = zip.file(file); if (!f) return;
+  const t = await imageTexture(await f.async('blob'), 8192);
+  t.generateMipmaps = false; t.minFilter = THREE.LinearFilter;
+  copyMode(t, rt, mode); disposeImageTexture(t);
+}
+
+export async function openProjectBlob(blob: Blob, projectName: string | null) {
+  const zip = await JSZip.loadAsync(blob);
+  const pj = zip.file('project.json'); if (!pj) throw new Error('This file is not a SurfacePaint project.');
+  const doc = JSON.parse(await pj.async('string'));
+  const bin = await zip.file('mesh.bin')!.async('arraybuffer');
+  const P = doc.mesh.pos, N = doc.mesh.nrm, U = doc.mesh.uv;
+  const md: MeshData = {
+    name: doc.name, pos: new Float32Array(bin.slice(0, P * 4)), nrm: new Float32Array(bin.slice(P * 4, (P + N) * 4)), uv: new Float32Array(bin.slice((P + N) * 4, (P + N + U) * 4)),
+    meshes: doc.mesh.meshes || 1, missingUV: 0, srcFormat: 'project', uvGenerated: doc.mesh.uvGenerated, uvMethod: doc.mesh.uvMethod,
+    sourcePath: doc.mesh.sourcePath, sourceMtime: doc.mesh.sourceMtime, partNames: doc.mesh.partNames || undefined,
+  };
+  const pf = zip.file('parts.bin'); if (pf) md.part = new Uint16Array(await pf.async('arraybuffer'));
+  md.partMat = doc.mesh.partMat || undefined;
+  const vf = zip.file('vcol.bin'); if (vf) { md.tcol = new Uint8Array(await vf.async('arraybuffer')); md.hasVcol = true; }
+  md.split = doc.mesh.split || 'material';
+  const sf = zip.file('sets.bin');
+  if (sf && doc.mesh.setNames) { md.setOf = new Uint16Array(await sf.async('arraybuffer')); md.setNames = doc.mesh.setNames; }
+  else { md.setOf = new Uint16Array(md.pos.length / 9); md.setNames = [doc.texset?.name || doc.name || 'Main']; }
+  clearHistory(); clearSets();
+  if (doc.res !== RES) allocResolution(doc.res);
+  setModel(md); buildSets(md);
+  const missing: string[] = [];
+  const perCh = (v: number) => Object.fromEntries(CH.map((c) => [c, v])) as Record<Ch, number>;
+  const decIn = async (arr: any[]) => {
+    const list: Decal[] = [];
+    for (const o of arr) {
+      const d = decalFromJSON(o);
+      if (d.src.embedKey) { const f = zip.file(`images/${d.src.embedKey}`); if (f) { const b = await f.async('blob'); embedBlobs.set(d.src.embedKey, b); d.src.url = URL.createObjectURL(b); } else missing.push(d.name); }
+      else if (d.src.rel) d.src.url = api.libUrl(d.src.rel);
+      list.push(d);
+    }
+    return list;
+  };
+  const de = async (meta: any): Promise<Layer> => {
+    let L: Layer;
+    if (meta.type === 'fill') {
+      const F = newFillLayer(meta.name, { ...defaultFill(), ...meta.fill, ch: { ...defaultFill().ch, ...meta.fill?.ch }, adj: { ...defaultFill().adj, ...meta.fill?.adj } });
+      if (meta.mat) F.mat = await restoreMaterial(meta.mat, zip, missing);
+      L = F;
+    } else if (meta.type === 'folder') {
+      const F = newFolder(meta.name); F.open = meta.open ?? true; F.passthrough = meta.passthrough ?? true;
+      for (const c of meta.children || []) F.children.push(await de(c));
+      L = F;
+    } else {
+      const Pl = newPaintLayer(meta.name);
+      for (const k in meta.files || {}) { if (!(Pl.rt as any)[k]) (Pl.rt as any)[k] = layerRT(k); await loadInto(zip, meta.files[k], (Pl.rt as any)[k], k === 'height' ? 3 : 0); }
+      if (meta.paths?.length) Pl.paths = meta.paths.map(pathFromJSON);
+      if (meta.decals?.length) (Pl as any).decals = await decIn(meta.decals);
+      L = Pl;
+    }
+    L.visible = meta.visible ?? true; if (meta.link) (L as any).link = meta.link; if (meta.anchor) L.anchor = true; if (meta.geo) L.geo = { ...meta.geo }; if (meta.cfx) (L as any).cfx = meta.cfx; normalizeLayer(L);
+    L.chb = meta.chb || perCh(meta.blend ?? 0); L.cho = meta.cho || perCh(meta.opacity ?? 1);
+    if (meta.mask) {
+      L.mask = newMask(meta.mask.base); L.mask.enabled = meta.mask.enabled ?? true; L.mask.invert = !!meta.mask.invert;
+      for (const em of meta.mask.effects || []) {
+        const e = newEffect(em.type, em.p); Object.assign(e, { name: em.name || '', visible: em.visible ?? true, opacity: em.opacity ?? 1, blend: em.blend ?? 0 });
+        if (em.file && e.rts.m) await loadInto(zip, em.file, e.rts.m, 0);
+        if (em.paths?.length) (e as any).paths = em.paths.map(pathFromJSON);
+        if (em.decals?.length) (e as any).decals = await decIn(em.decals);
+        if (e.type === 'fill' && e.p.imageUrl && e.p.imageRel) e.p.imageUrl = api.libUrl(e.p.imageRel);
+        L.mask.effects.push(e);
+      }
+      // older versions inverted a mask with an "Invert" filter on top: that is now the mask's single invert switch
+      for (;;) {
+        const top = L.mask.effects[L.mask.effects.length - 1];
+        if (!top || top.type !== 'filter' || top.p.kind !== 'invert') break;
+        L.mask.effects.pop(); if (top.visible) L.mask.invert = !L.mask.invert;
+      }
+    } else if (meta.type === 'fill' && (meta.hasMask || meta.gen?.type)) {
+      // format 2: a painted mask plus one generator
+      L.mask = newMask(0);
+      if (meta.files?.mask) { const e = newEffect('paint'); e.name = 'Paint'; await loadInto(zip, meta.files.mask, e.rts.m!, 4); L.mask.effects.push(e); }
+      else L.mask.base = 1;
+      if (meta.gen?.type) L.mask.effects.push(newEffect('generator', { ...meta.gen, widen: 0 }));
+    }
+    L.thumbDirty = true;
+    if (meta.id != null) idMap.set(meta.id, L.id);
+    return L;
+  };
+  // layer ids are new after loading: masks that point at other layers (compare, anchor) follow them
+  const idMap = new Map<number, number>();
+  const remapRefs = () => { for (const L of allLayers()) for (const e of L.mask?.effects || []) {
+    if ((e.type === 'compare' || e.type === 'anchor') && e.p.layer != null && idMap.has(e.p.layer)) e.p.layer = idMap.get(e.p.layer);
+    if (e.type === 'generator' && e.p.anchor != null) e.p.anchor = idMap.get(e.p.anchor) ?? null;
+  } };
+  const docSets: any[] = doc.sets || [{ name: md.setNames![0], description: doc.texset?.description || '', layers: doc.layers, meshMaps: doc.meshMaps, active: doc.active }];
+  await forEachSet(async (t, si) => {
+    const ds = docSets[si] || docSets.find((x) => x.name === t.name); if (!ds) return;
+    t.description = ds.description || ''; t.visible = ds.visible ?? true;
+    for (const meta of ds.layers || []) S.layers.push(await de(meta));
+    for (const [k, f] of Object.entries<string>(ds.meshMaps || {})) {
+      const fz = zip.file(f); if (!fz) continue;
+      const tx = await imageTexture(await fz.async('blob'), 8192);
+      const rt = makeRT(tx.image.width, tx.image.width, { type: k === 'height' || k === 'normal' || k === 'bent' ? HF : THREE.UnsignedByteType });
+      tx.generateMipmaps = false; tx.minFilter = THREE.LinearFilter; copyMode(tx, rt, k === 'height' ? 3 : 4); disposeImageTexture(tx);
+      meshMaps[k as MeshMap] = rt;
+    }
+    remapRefs();
+    const ids = allLayers(); const act = typeof ds.active === 'number' ? (idMap.get(ds.active) ?? null) : null; idMap.clear();
+    S.active = act != null && ids.find((l) => l.id === act) ? act : (S.layers[S.layers.length - 1]?.id ?? null);
+    S.target = 'content'; S.effect = null;
+    syncLayerTextures(); renderAllPaths(); markAll();
+  });
+  if (doc.activeSet) switchSet(doc.activeSet, true);
+  applySetMaterials(); checkHealth();
+  if (doc.disp) Object.assign(S.disp, doc.disp);
+  if (doc.sym) Object.assign(S.sym, doc.sym);
+  if (doc.bake) { const hp = S.bake.hp; const B: any = S.bake; for (const [k, v] of Object.entries<any>(doc.bake)) { if (v && typeof v === 'object' && !Array.isArray(v) && B[k] && typeof B[k] === 'object') Object.assign(B[k], v); else B[k] = v; } S.bake.hp = hp; }
+  if (doc.exportSize) S.exportSize = doc.exportSize;
+  S.name = doc.name || 'Untitled'; S.projectName = projectName; S.dirty = false; S.lastSaved = Date.now();
+  if (S.disp.envId && S.disp.envId !== 'studio') {
+    const hd = library.index?.hdris.find((x) => x.id === S.disp.envId);
+    if (hd) setEnvironment(hd.id, hd.path).catch(() => setEnvironment('studio')); else setEnvironment('studio');
+  } else applyDisplay();
+  updateAOPreview(S.disp.aoToColor);
+  syncLayerTextures(); updateSymPlane(); markAll();
+  bus.emit('project'); bus.emit('layers'); bus.emit('mesh-maps'); bus.emit('texset-switch'); bus.emit('texset');
+  if (missing.length) toast(`Some materials are missing from your Library: ${[...new Set(missing)].join(', ')}. Those channels use plain values until the files are back.`, 'bad', undefined, 10000);
+}
+
+async function restoreMaterial(m: any, zip: JSZip, missing: string[]): Promise<MaterialSource> {
+  const out: MaterialSource = { kind: m.kind, id: m.id, name: m.name, normalFormat: m.normalFormat || 'gl', source: m.source, maps: {} };
+  const lib = m.kind === 'library' && m.id ? findMaterial(m.id) : null;
+  for (const [k, ref] of Object.entries<any>(m.maps || {})) {
+    if (ref.embed) {
+      const f = zip.file(`images/${ref.embed}`);
+      if (!f) { missing.push(m.name); continue; }
+      const b = await f.async('blob'); embedBlobs.set(ref.embed, b);
+      out.maps[k as MapKey] = { url: URL.createObjectURL(b), embedKey: ref.embed };
+    } else {
+      const rel = lib?.maps[k] || ref.rel;
+      if (!lib && library.index) missing.push(m.name);
+      out.maps[k as MapKey] = { rel, url: api.libUrl(rel) };
+    }
+  }
+  return out;
+}
+
+export async function openProjectByName(name: string) {
+  const blob = await api.loadProject(name);
+  await openProjectBlob(blob, name);
+  toast('Opened ' + name);
+}
+
+// ---------------------------------------------------------------- autosave + recovery
+let lastAutosave = 0;
+export function startAutosave(minutes = 4) {
+  setInterval(async () => {
+    if (!S.dirty || !M.model || live.stroke || !isOnline()) return;
+    if (Date.now() - lastAutosave < minutes * 60000) return;
+    try {
+      const blob = await buildProjectZip();
+      await api.autosave(S.projectName || S.name, blob);
+      lastAutosave = Date.now(); bus.emit('autosaved', lastAutosave);
+    } catch (e) { console.warn('autosave failed', e); }
+  }, 20000);
+  window.addEventListener('pagehide', () => { if (!S.dirty) api.markCleanBeacon(); });
+}
+export const autosaveTime = () => lastAutosave;

@@ -1,0 +1,66 @@
+{
+ "kind": "smart-material",
+ "version": 1,
+ "name": "Stained Plaster",
+ "description": "Painted plaster with damp stains and dirt from below.",
+ "layers": [
+  {
+   "type": "fill",
+   "name": "Plaster",
+   "material": "PaintedPlaster013"
+  },
+  {
+   "type": "fill",
+   "name": "Stains",
+   "material": "Ground085",
+   "fill": {
+    "adj": {
+     "bright": -0.05,
+     "sat": 0.6
+    }
+   },
+   "mask": {
+    "base": 0,
+    "effects": [
+     {
+      "type": "generator",
+      "blend": 0,
+      "opacity": 1,
+      "name": "Stains",
+      "p": {
+       "type": 1,
+       "scale": 3,
+       "seed": 11,
+       "bias": 0.6,
+       "contrast": 4,
+       "invert": false,
+       "axis": 1,
+       "dir": 0,
+       "breakup": 0.35,
+       "widen": 0.3
+      }
+     },
+     {
+      "type": "generator",
+      "blend": 4,
+      "opacity": 0.7,
+      "name": "From below",
+      "p": {
+       "type": 2,
+       "scale": 5,
+       "seed": 1,
+       "bias": 0.4,
+       "contrast": 2,
+       "invert": true,
+       "axis": 1,
+       "dir": 0,
+       "breakup": 0.35,
+       "widen": 0.3
+      }
+     }
+    ]
+   },
+   "opacity": 0.6
+  }
+ ]
+}

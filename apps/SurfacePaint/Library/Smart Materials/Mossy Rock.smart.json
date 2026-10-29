@@ -1,0 +1,59 @@
+{
+ "kind": "smart-material",
+ "version": 1,
+ "name": "Mossy Rock",
+ "description": "Rock with moss growing on everything that faces up.",
+ "layers": [
+  {
+   "type": "fill",
+   "name": "Rock",
+   "material": "Rock058"
+  },
+  {
+   "type": "fill",
+   "name": "Moss",
+   "material": "Grass005",
+   "mask": {
+    "base": 0,
+    "effects": [
+     {
+      "type": "generator",
+      "blend": 0,
+      "opacity": 1,
+      "name": "Facing up",
+      "p": {
+       "type": 3,
+       "scale": 6,
+       "seed": 1,
+       "bias": 0.45,
+       "contrast": 5,
+       "invert": false,
+       "axis": 1,
+       "dir": 0,
+       "breakup": 0.7,
+       "widen": 0.3
+      }
+     },
+     {
+      "type": "generator",
+      "blend": 4,
+      "opacity": 0.6,
+      "name": "Cavities",
+      "p": {
+       "type": 5,
+       "scale": 5,
+       "seed": 1,
+       "bias": 0.4,
+       "contrast": 2,
+       "invert": false,
+       "axis": 1,
+       "dir": 0,
+       "breakup": 0.4,
+       "widen": 0.3
+      }
+     }
+    ]
+   }
+  }
+ ]
+}

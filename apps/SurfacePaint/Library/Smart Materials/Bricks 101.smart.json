@@ -1,0 +1,88 @@
+{
+ "kind": "smart-material",
+ "version": 1,
+ "name": "Bricks 101",
+ "description": "",
+ "layers": [
+  {
+   "type": "fill",
+   "name": "Bricks 101",
+   "visible": true,
+   "chb": {
+    "color": 0,
+    "rough": 0,
+    "metal": 0,
+    "normal": 0,
+    "height": 0,
+    "emis": 0
+   },
+   "cho": {
+    "color": 1,
+    "rough": 1,
+    "metal": 1,
+    "normal": 1,
+    "height": 1,
+    "emis": 1
+   },
+   "fill": {
+    "projection": "uv",
+    "scale": 1,
+    "rotation": 0,
+    "offsetU": 0,
+    "offsetV": 0,
+    "sharpness": 6,
+    "ch": {
+     "color": {
+      "on": true,
+      "v": "#a3a2a5",
+      "useMap": true
+     },
+     "rough": {
+      "on": true,
+      "v": 0.62,
+      "useMap": true
+     },
+     "metal": {
+      "on": true,
+      "v": 0,
+      "useMap": true
+     },
+     "normal": {
+      "on": true,
+      "v": 0,
+      "useMap": true
+     },
+     "height": {
+      "on": true,
+      "v": 0.5,
+      "useMap": true
+     },
+     "emis": {
+      "on": false,
+      "v": 0,
+      "useMap": true
+     }
+    },
+    "adj": {
+     "tint": "#ffffff",
+     "hue": 0,
+     "sat": 1,
+     "bright": 0,
+     "contrast": 1,
+     "ao": 0.5,
+     "roughMul": 1,
+     "roughAdd": 0,
+     "roughInvert": false,
+     "metalMul": 1,
+     "normalStrength": 1,
+     "normalFlipY": false,
+     "heightStrength": 1,
+     "heightInvert": false,
+     "emisMul": 1
+    }
+   },
+   "material": "Bricks 101"
+  }
+ ],
+ "needs": []
+}

@@ -1,0 +1,89 @@
+// The asset library index (from the server) and material preview-sphere thumbnails.
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { api, LibraryIndex, LibMaterial } from './api';
+import { renderer, makeRT, readRT, pixelsToCanvas, canvasBlob, MAX_ANISO, HF, pass } from '../gl/gpu';
+import { passMat, GLSL_SRGB } from '../gl/shaders';
+import { bus, sleep } from '../util';
+
+export const library = { index: null as LibraryIndex | null, loading: false, error: null as string | null, thumbUrls: new Map<string, string>() };
+
+export async function loadLibrary(rescan = false) {
+  library.loading = true; bus.emit('library');
+  try {
+    library.index = await api.library(rescan); library.error = null;
+    for (const m of library.index.materials) if (m.thumb) library.thumbUrls.set(m.id, api.thumbUrl(m.thumbKey));
+    queueThumbs();
+  } catch (e: any) { library.error = e.message; }
+  library.loading = false; bus.emit('library');
+}
+export const findMaterial = (id: string) => library.index?.materials.find((m) => m.id === id) || null;
+
+// ---------------------------------------------------------------- preview spheres
+const TS = 128;
+let thumbScene: THREE.Scene | null = null; let thumbCam: THREE.PerspectiveCamera; let sphere: THREE.Mesh; let thumbRT: THREE.WebGLRenderTarget; let outRT: THREE.WebGLRenderTarget;
+// render targets get linear, un-tonemapped output, so finish the thumbnail with ACES + sRGB by hand
+const tonePass = passMat(`${GLSL_SRGB}
+uniform sampler2D uSrc; varying vec2 vUv;
+vec3 aces(vec3 x){ return clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14), 0.0, 1.0); }
+void main(){ vec4 c = texture2D(uSrc, vUv); gl_FragColor = vec4(linToSrgb(aces(c.rgb*1.1)), c.a); }`, { uSrc: { value: null } });
+function setupThumbScene() {
+  thumbScene = new THREE.Scene();
+  const pm = new THREE.PMREMGenerator(renderer);
+  thumbScene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+  const key = new THREE.DirectionalLight(0xffffff, 1.2); key.position.set(2, 3, 2.5); thumbScene.add(key);
+  thumbCam = new THREE.PerspectiveCamera(30, 1, 0.1, 20); thumbCam.position.set(0, 0, 3.9);
+  const g = new THREE.SphereGeometry(1, 96, 64); g.computeTangents();
+  sphere = new THREE.Mesh(g, new THREE.MeshStandardMaterial()); thumbScene.add(sphere);
+  thumbRT = new THREE.WebGLRenderTarget(TS, TS, { type: HF, samples: 4 });
+  outRT = makeRT(TS, TS);
+}
+async function smallTex(url: string, srgb: boolean) {
+  const r = await fetch(url); if (!r.ok) throw new Error('missing ' + url);
+  const bmp = await createImageBitmap(await r.blob(), { resizeWidth: 512, resizeHeight: 512, resizeQuality: 'high', colorSpaceConversion: 'none', premultiplyAlpha: 'none', imageOrientation: 'flipY' });
+  const t = new THREE.Texture(bmp as any); t.flipY = false; t.needsUpdate = true;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(2, 1); t.anisotropy = Math.min(4, MAX_ANISO);
+  t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+  return t;
+}
+async function renderMaterialThumb(m: LibMaterial): Promise<Blob> {
+  if (!thumbScene) setupThumbScene();
+  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 1 });
+  const texs: THREE.Texture[] = [];
+  const load = async (k: string, srgb = false) => (m.maps[k] ? (texs.push(await smallTex(api.libUrl(m.maps[k]), srgb)), texs[texs.length - 1]) : null);
+  mat.map = await load('color', true); if (!mat.map) mat.color.set(0x9a9a9a);
+  mat.normalMap = await load('normal'); if (mat.normalMap && m.normalFormat === 'dx') mat.normalScale.set(1, -1);
+  const arm = await load('arm');
+  if (arm) { mat.roughnessMap = arm; mat.metalnessMap = arm; mat.aoMap = arm; }
+  else {
+    mat.roughnessMap = await load('rough'); if (!mat.roughnessMap) mat.roughness = m.maps.gloss ? 0.4 : 0.6;
+    mat.metalnessMap = await load('metal'); if (!mat.metalnessMap) mat.metalness = 0;
+    mat.aoMap = await load('ao');
+  }
+  sphere.material = mat;
+  renderer.setRenderTarget(thumbRT); renderer.setClearColor(0x000000, 0); renderer.clear();
+  renderer.render(thumbScene!, thumbCam);
+  tonePass.uniforms.uSrc.value = thumbRT.texture; pass(tonePass, outRT);
+  renderer.setRenderTarget(null);
+  const px = readRT(outRT, TS, TS);
+  for (const t of texs) { t.dispose(); (t.image as any)?.close?.(); }
+  mat.dispose();
+  return canvasBlob(pixelsToCanvas(px, TS, TS));
+}
+
+let queueRunning = false;
+async function queueThumbs() {
+  if (queueRunning || !library.index) return; queueRunning = true;
+  try {
+    for (const m of library.index.materials) {
+      if (library.thumbUrls.has(m.id)) continue;
+      try {
+        const blob = await renderMaterialThumb(m);
+        library.thumbUrls.set(m.id, URL.createObjectURL(blob));
+        bus.emit('library-thumb', m.id);
+        api.putThumb(m.thumbKey, blob).catch(() => {});
+      } catch (e) { console.warn('thumbnail failed for', m.name, e); }
+      await sleep(30);
+    }
+  } finally { queueRunning = false; }
+}

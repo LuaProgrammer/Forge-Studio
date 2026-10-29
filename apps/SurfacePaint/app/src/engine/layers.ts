@@ -1,0 +1,461 @@
+// Layers: creation, material fills, folders, structure edits, parameter undo and thumbnails.
+import { GEN_BY_ID, migrateGen } from './generators';
+import * as THREE from 'three';
+import { S, CH, Ch, PAINT_CH, Layer, PaintLayer, FillLayer, FolderLayer, FillParams, MaterialSource, MapKey, Mask, MaskEffect, EffectType, activeLayer, findLayer, walk, allLayers } from './state';
+import { RES, layerRT, markAll, markDirty, uvMesh } from './core';
+import { makeRT, pass, renderUV, readRT, RT } from '../gl/gpu';
+import { matConst, matFill, matCopy } from '../gl/shaders';
+import { M } from './model';
+import { getTex, syncTextures } from './textures';
+import { pushHistory, structEntry } from './history';
+import { bus, hexToRgb, uid } from '../util';
+import type { LibMaterial } from '../io/api';
+import { api } from '../io/api';
+
+export function fillRT(rt: THREE.WebGLRenderTarget, c: number[]) { matConst.uniforms.uC.value.set(c[0], c[1], c[2], c[3]); pass(matConst, rt); }
+const perCh = (v: number) => Object.fromEntries(CH.map((c) => [c, v])) as Record<Ch, number>;
+
+export function defaultFill(): FillParams {
+  return {
+    projection: 'uv', scale: 1, rotation: 0, offsetU: 0, offsetV: 0, sharpness: 6,
+    ch: {
+      color: { on: true, v: '#a3a2a5', useMap: true }, rough: { on: true, v: 0.62, useMap: true }, metal: { on: true, v: 0, useMap: true },
+      normal: { on: false, v: 0, useMap: true }, height: { on: false, v: 0.5, useMap: true }, emis: { on: false, v: 0, useMap: true }, opacity: { on: false, v: 1, useMap: true },
+    },
+    adj: { tint: '#ffffff', hue: 0, sat: 1, bright: 0, contrast: 1, ao: 0.5, roughMul: 1, roughAdd: 0, roughInvert: false, metalMul: 1, normalStrength: 1, normalFlipY: false, heightStrength: 1, heightInvert: false, emisMul: 1 },
+  };
+}
+
+export const newUid = () => uid();
+export function newPaintLayer(name?: string): PaintLayer {
+  const id = uid();
+  const L: PaintLayer = { id, name: name || `Layer ${id}`, type: 'paint', visible: true, chb: perCh(0), cho: perCh(1), mask: null, rt: {}, thumbDirty: true };
+  for (const c of PAINT_CH) { L.rt[c] = layerRT(c); fillRT(L.rt[c]!, [0, 0, 0, 0]); }
+  return L;
+}
+export function newFillLayer(name?: string, fill?: FillParams): FillLayer {
+  const id = uid();
+  return { id, name: name || `Fill layer ${id}`, type: 'fill', visible: true, chb: perCh(0), cho: perCh(1), mask: null, fill: fill || defaultFill(), mat: null, fillRT: {}, fillDirty: true, thumbDirty: true };
+}
+export function newFolder(name?: string): FolderLayer {
+  const id = uid();
+  return { id, name: name || `Folder ${id}`, type: 'folder', visible: true, chb: perCh(0), cho: perCh(1), mask: null, children: [], open: true, passthrough: true, thumbDirty: true };
+}
+
+// ---------------------------------------------------------------- masks (data; evaluation lives in masks.ts)
+export function newMask(base: 0 | 1): Mask { return { enabled: true, base, effects: [], rt: layerRT('mask'), dirty: true }; }
+export const EFFECT_DEFAULTS: Record<EffectType, () => Record<string, any>> = {
+  paint: () => ({}),
+  fill: () => ({ value: 1, mode: 'value', projection: 'uv', scale: 1, rotation: 0, offsetU: 0, offsetV: 0, sharpness: 6, imageId: null, imageUrl: null, imageName: null, useAlpha: false, invert: false }),
+  generator: () => ({ type: 4, scale: 5, seed: 1, bias: 0.3, contrast: 3, invert: false, axis: 1, dir: 0, breakup: 0.3, widen: 0.3, anchor: null as number | null, micro: 0.6 }),
+  levels: () => ({ inMin: 0, inMax: 1, gamma: 1, outMin: 0, outMax: 1 }),
+  filter: () => ({ kind: 'blur', radius: 4, level: 0.5, soft: 0.1, contrast: 2, offset: 0 }),
+  colorsel: () => ({ colors: [] as string[], tolerance: 0.1 }),
+  compare: () => ({ layer: null as number | null }),
+  anchor: () => ({ layer: null as number | null, channel: 'height', mode: 'edges', radius: 3, contrast: 1, bias: 0, invert: false }),
+};
+export function newEffect(type: EffectType, p?: Record<string, any>): MaskEffect {
+  const base: Record<string, any> = EFFECT_DEFAULTS[type]();
+  // a generator starts from the defaults of its own controls (Level, Scale… differ per generator)
+  if (type === 'generator') {
+    if (p) p = migrateGen({ ...p });   // old saved pattern generators → the tile generator, before any defaults fill in
+    for (const c of GEN_BY_ID.get(p?.type ?? base.type)?.ctls || []) if (c.k && c.def !== undefined) base[c.k] = c.def;
+  }
+  const e: MaskEffect = { id: uid(), type, name: '', visible: true, opacity: 1, blend: type === 'compare' ? 1 : 0, p: { ...base, ...(p || {}) }, rts: {}, srcDirty: true, thumbDirty: true };
+  if (type === 'paint') { e.rts.m = layerRT('mask'); fillRT(e.rts.m, [0, 0, 0, 0]); }
+  if (type === 'compare') e.blend = 1;
+  return e;
+}
+export function disposeEffect(e: MaskEffect) { e.rts.m?.dispose(); e.src?.dispose(); e.src = null; }
+export function disposeMask(m: Mask | null) { if (!m) return; m.rt.dispose(); for (const e of m.effects) disposeEffect(e); }
+export function markMaskDirty(L: Layer | null) {
+  if (!L) return;
+  if (L.mask) L.mask.dirty = true;
+  // masks that compare against this layer change too
+  for (const X of allLayers()) if (X.mask?.effects.some((e) => e.type === 'compare' && e.p.layer === L.id)) X.mask.dirty = true;
+  L.thumbDirty = true; markAll();
+}
+
+export function disposeLayer(L: Layer) {
+  if (L.type === 'paint') { for (const k in L.rt) L.rt[k as Ch]?.dispose(); for (const k in L.prt || {}) L.prt![k as Ch]?.dispose(); L.prt = undefined; }
+  if (L.type === 'fill') { for (const k in L.fillRT) L.fillRT[k as Ch]!.dispose(); L.fillRT = {}; }
+  if (L.type === 'folder') for (const C of L.children) disposeLayer(C);
+  disposeMask(L.mask);
+  L.geoRT?.dispose(); L.geoRT = undefined;
+}
+export const layerChannels = (L: Layer): Ch[] => (L.type === 'paint' ? PAINT_CH : L.type === 'fill' ? CH.filter((c) => L.fill.ch[c].on) : [...CH]);
+
+// ---------------------------------------------------------------- material sources
+export function materialFromLibrary(m: LibMaterial): MaterialSource {
+  const maps: MaterialSource['maps'] = {};
+  for (const [k, rel] of Object.entries(m.maps)) maps[k as MapKey] = { rel, url: api.libUrl(rel) };
+  return { kind: 'library', id: m.id, name: m.name, maps, normalFormat: m.normalFormat, source: m.source };
+}
+function mapFor(mat: MaterialSource, ch: Ch): { key: MapKey; sel: number; invert?: boolean } | null {
+  const has = (k: MapKey) => !!mat.maps[k];
+  switch (ch) {
+    case 'color': return has('color') ? { key: 'color', sel: 0 } : null;
+    case 'rough': return has('rough') ? { key: 'rough', sel: 0 } : has('gloss') ? { key: 'gloss', sel: 0, invert: true } : has('arm') ? { key: 'arm', sel: 1 } : null;
+    case 'metal': return has('metal') ? { key: 'metal', sel: 0 } : has('arm') ? { key: 'arm', sel: 2 } : null;
+    case 'normal': return has('normal') ? { key: 'normal', sel: 0 } : null;
+    case 'height': return has('height') ? { key: 'height', sel: 0 } : null;
+    case 'emis': return has('emissive') ? { key: 'emissive', sel: 3 } : null;
+    case 'opacity': return has('opacity') ? { key: 'opacity', sel: 3 } : null;
+  }
+}
+/** Older projects and smart materials predate some channels: give every layer a value for each channel. */
+export function normalizeLayer(L: Layer) {
+  for (const c of CH) { if (L.chb[c] == null) L.chb[c] = 0; if (L.cho[c] == null) L.cho[c] = 1; }
+  if (L.type === 'fill') { const d = defaultFill(); for (const c of CH) if (!L.fill.ch[c]) L.fill.ch[c] = d.ch[c]; }
+  if (L.type === 'folder') for (const C of L.children) normalizeLayer(C);
+}
+export function channelHasMap(L: FillLayer, ch: Ch) { return !!(L.mat && mapFor(L.mat, ch)); }
+export function materialUrls(mat: MaterialSource | null) { return mat ? Object.values(mat.maps).map((m) => m!.url) : []; }
+
+/** Set the projection uniforms shared by material fills and mask fills. */
+export function setProjection(u: any, f: { projection: string; scale: number; rotation: number; offsetU: number; offsetV: number; sharpness: number }) {
+  const md = M.model!; const bb = md.bbox!; const size = new THREE.Vector3(); bb.getSize(size);
+  u.uProj.value = ({ uv: 0, tri: 1, planar: 2, spherical: 3, cylindrical: 4 } as Record<string, number>)[f.projection] ?? 0; u.uPAxis.value = (f as any).projAxis ?? 1; bb.getCenter(u.uCtr.value); u.uScale.value = f.scale; u.uRot.value = THREE.MathUtils.degToRad(f.rotation);
+  u.uOff.value.set(f.offsetU, f.offsetV); u.uSharp.value = f.sharpness; u.uMin.value.copy(bb.min); u.uSize.value = Math.max(size.x, size.y, size.z, 1e-5);
+}
+
+/** Evaluate a fill layer's texture-driven channels into texture space. Returns false while textures are still loading. */
+export function renderFill(L: FillLayer): boolean {
+  L.fillDirty = false;
+  const md = M.model; let ready = true;
+  const want = new Set<Ch>();
+  if (md && L.mat) for (const ch of CH) {
+    const fc = L.fill.ch[ch];
+    if (!fc.on || !fc.useMap) continue;
+    const mf = mapFor(L.mat, ch); if (!mf) continue;
+    const tex = getTex(L.mat.maps[mf.key]!.url);
+    if (!tex) { ready = false; continue; }
+    want.add(ch);
+    let rt = L.fillRT[ch];
+    if (!rt) rt = L.fillRT[ch] = layerRT(ch === 'normal' || ch === 'height' ? 'height' : 'c');
+    const f = L.fill, a = f.adj, u = matFill.uniforms;
+    u.uTex.value = tex; setProjection(u, f);
+    u.uSel.value = mf.sel; u.uInvert.value = mf.invert ? 1 : 0; u.uMul.value = 1; u.uAdd.value = 0; u.uHasAO.value = 0;
+    u.uCh.value = ch === 'color' ? 0 : ch === 'normal' ? 2 : 1;
+    if (ch === 'color') {
+      const aoKey: MapKey | null = L.mat.maps.ao ? 'ao' : L.mat.maps.arm ? 'arm' : null;
+      const aoTex = aoKey ? getTex(L.mat.maps[aoKey]!.url) : null;
+      if (aoKey && !aoTex) ready = false;
+      u.uHasAO.value = aoTex && a.ao > 0 ? 1 : 0; u.uAO.value = aoTex; u.uAOAmt.value = a.ao;
+      u.uHue.value = a.hue / 360; u.uSat.value = a.sat; u.uBright.value = a.bright; u.uContrast.value = a.contrast;
+      u.uTint.value.fromArray(hexToRgb(a.tint));
+      u.uSel.value = aoKey === 'arm' ? 0 : 3;
+    } else if (ch === 'rough') { u.uMul.value = a.roughMul; u.uAdd.value = a.roughAdd; if (a.roughInvert) u.uInvert.value = mf.invert ? 0 : 1; }
+    else if (ch === 'metal') { u.uMul.value = a.metalMul; }
+    else if (ch === 'height') { u.uMul.value = a.heightStrength; u.uAdd.value = 0.5 - 0.5 * a.heightStrength; if (a.heightInvert) u.uInvert.value = 1; }
+    else if (ch === 'emis') { u.uMul.value = a.emisMul; }
+    else if (ch === 'normal') { const dx = L.mat.normalFormat === 'dx'; u.uFlipY.value = dx !== a.normalFlipY ? 1 : 0; u.uNStr.value = a.normalStrength; }
+    renderUV(matFill, rt, uvMesh);
+  }
+  for (const ch of CH) if (!want.has(ch) && L.fillRT[ch]) { L.fillRT[ch]!.dispose(); delete L.fillRT[ch]; }
+  if (!ready) L.fillDirty = true;
+  L.thumbDirty = true;
+  return ready;
+}
+export function fillUniform(L: FillLayer, ch: Ch): number[] {
+  const v = L.fill.ch[ch].v;
+  if (ch === 'color') { const [r, g, b] = hexToRgb(v); return [r, g, b, 1]; }
+  if (ch === 'normal') return [0.5, 0.5, 1, 1];
+  return [v, v, v, 1];
+}
+
+export function syncLayerTextures() {
+  const need = new Set<string>();
+  for (const L of allLayers()) {
+    if (L.type === 'fill') for (const u of materialUrls(L.mat)) need.add(u);
+    for (const e of L.mask?.effects || []) if (e.type === 'fill' && e.p.imageUrl) need.add(e.p.imageUrl);
+    for (const e of L.mask?.effects || []) for (const d of (e as any).decals || []) if (d.src?.kind === 'image' && d.src.url) need.add(d.src.url);
+    if (L.type === 'paint') { for (const d of (L as any).decals || []) if (d.src?.kind === 'image' && d.src.url) need.add(d.src.url); for (const p of L.paths || []) if (p.alpha?.url) need.add(p.alpha.url); }
+  }
+  if (S.brush.alpha) need.add(S.brush.alpha.url);
+  syncTextures(need);
+}
+
+// ---------------------------------------------------------------- parameter undo
+interface Snap { json: string; mat: MaterialSource | null; effects: MaskEffect[] | null; mask: Mask | null }
+function snapObj(L: Layer) {
+  const o: any = { name: L.name, visible: L.visible, chb: L.chb, cho: L.cho };
+  if (L.type === 'fill') o.fill = L.fill;
+  if (L.type === 'folder') { o.open = L.open; o.passthrough = L.passthrough; }
+  if (L.geo) o.geo = L.geo;
+  if ((L as any).cfx?.length) o.cfx = (L as any).cfx;
+  if (L.mask) o.mask = { enabled: L.mask.enabled, base: L.mask.base, invert: !!L.mask.invert, effects: L.mask.effects.map((e) => ({ id: e.id, type: e.type, name: e.name, visible: e.visible, opacity: e.opacity, blend: e.blend, p: e.p })) };
+  return o;
+}
+function snap(L: Layer): Snap {
+  return { json: JSON.stringify(snapObj(L)), mat: L.type === 'fill' ? L.mat : null, effects: L.mask ? [...L.mask.effects] : null, mask: L.mask };
+}
+function applySnap(L: Layer, s: Snap) {
+  const o = JSON.parse(s.json);
+  L.name = o.name; L.visible = o.visible; L.chb = o.chb; L.cho = o.cho;
+  if (L.type === 'fill') { L.fill = o.fill; L.mat = s.mat; L.fillDirty = true; }
+  if (L.type === 'folder') { L.open = o.open; L.passthrough = o.passthrough; }
+  L.geo = o.geo ? { ...o.geo } : undefined;
+  (L as any).cfx = o.cfx ? o.cfx : undefined;
+  L.mask = s.mask;
+  if (L.mask && s.effects && o.mask) {
+    L.mask.enabled = o.mask.enabled; L.mask.base = o.mask.base; L.mask.invert = !!o.mask.invert;
+    L.mask.effects = s.effects;
+    for (const e of L.mask.effects) { const so = o.mask.effects.find((x: any) => x.id === e.id); if (so) Object.assign(e, { name: so.name, visible: so.visible, opacity: so.opacity, blend: so.blend, p: so.p, srcDirty: true, thumbDirty: true }); }
+  }
+  markMaskDirty(L); bus.emit('layers'); bus.emit('layer-props');
+}
+
+// ---------------------------------------------------------------- editing several layers at once
+/** Filled in by the selection module: the other layers an edit on `L` should reach (multi-selection, linked twins in other sets). */
+export const multiHooks = {
+  /** Make this the only selected layer (the layer list's multi-selection lives in multi.ts). */
+  selectOnly: (_id: number | null) => {}, targets: (_L: Layer): { L: Layer; set: number | null }[] => [], touchSet: (_i: number) => {} };
+interface Mirror { last: any; lastMat: MaterialSource | null; others: { L: Layer; set: number | null; before: Snap }[] }
+const SKIP = new Set(['name', 'open', 'id', 'type']);
+function diffPaths(a: any, b: any, path: (string | number)[] = [], out: [(string | number)[], any][] = []) {
+  if (a === b) return out;
+  const isObj = (x: any) => x && typeof x === 'object' && !Array.isArray(x);
+  if (isObj(a) && isObj(b)) { for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) if (!(path.length === 0 && SKIP.has(k)) && !(path[0] === 'mask' && SKIP.has(k))) diffPaths(a[k], b[k], [...path, k], out); return out; }
+  if (Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.some((x) => x && typeof x === 'object')) { a.forEach((x, i) => diffPaths(x, b[i], [...path, i], out)); return out; }
+  if (JSON.stringify(a) !== JSON.stringify(b)) out.push([path, b]);
+  return out;
+}
+/** Apply one changed value (path into snapObj) to another layer. Returns false when that layer has no such setting. */
+function applyPath(X: Layer, src: Layer, path: (string | number)[], v: any) {
+  const val = v && typeof v === 'object' ? JSON.parse(JSON.stringify(v)) : v;
+  let o: any;
+  if (path[0] === 'mask') {
+    if (!X.mask || !src.mask) return false;
+    if (path[1] === 'effects') {
+      const i = path[2] as number; const e = X.mask.effects[i]; const se = src.mask.effects[i];
+      if (!e || !se || e.type !== se.type || path[3] === 'id' || path[3] === 'name' || path[3] === 'type') return false;
+      o = e; path = path.slice(3); e.srcDirty = true; e.thumbDirty = true;
+    } else { o = X.mask; path = path.slice(1); }
+    X.mask.dirty = true;
+  } else if (path[0] === 'fill') { if (X.type !== 'fill') return false; o = X.fill; path = path.slice(1); X.fillDirty = true; }
+  else if (path[0] === 'passthrough') { if (X.type !== 'folder') return false; o = X; }
+  else o = X;
+  for (let k = 0; k < path.length - 1; k++) { o = o?.[path[k]]; if (o == null || typeof o !== 'object') return false; }
+  o[path[path.length - 1]] = val; X.thumbDirty = true;
+  return true;
+}
+function syncMirror(p: NonNullable<typeof pending>) {
+  const m = p.mirror; if (!m || !m.others.length) return;
+  const cur = JSON.parse(JSON.stringify(snapObj(p.L)));
+  const ch = diffPaths(m.last, cur);
+  const matNow = p.L.type === 'fill' ? p.L.mat : null; const matChanged = p.L.type === 'fill' && matNow !== m.lastMat;
+  if (!ch.length && !matChanged) return;
+  for (const o of m.others) {
+    for (const [path, v] of ch) applyPath(o.L, p.L, path, v);
+    if (matChanged && o.L.type === 'fill') { o.L.mat = matNow; o.L.fillDirty = true; }
+    if (o.set != null) multiHooks.touchSet(o.set); else markMaskDirty(o.L);
+  }
+  m.last = cur; m.lastMat = matNow; markAll();
+}
+/** Called every frame: carries a slider drag on the active layer over to the other selected layers live. */
+export function syncMultiEdit() { if (pending) syncMirror(pending); }
+
+let pending: { L: Layer; before: Snap; label: string; timer: any; mirror: Mirror | null } | null = null;
+export function commitParamEdit() {
+  if (!pending) return;
+  syncMirror(pending);
+  const { L, before, label, mirror } = pending; clearTimeout(pending.timer); pending = null;
+  const after = snap(L);
+  const others = (mirror?.others || []).map((o) => ({ ...o, after: snap(o.L) })).filter((o) => o.after.json !== o.before.json || o.after.mat !== o.before.mat);
+  if (after.json === before.json && after.mat === before.mat && after.mask === before.mask && sameList(after.effects, before.effects) && !others.length) return;
+  const removed = (before.effects || []).filter((e) => !(after.effects || []).includes(e));
+  const added = (after.effects || []).filter((e) => !(before.effects || []).includes(e));
+  const touch = () => { for (const o of others) if (o.set != null) multiHooks.touchSet(o.set); };
+  pushHistory(structEntry(others.length ? `${label} (${others.length + 1} layers)` : label,
+    () => { applySnap(L, after); for (const o of others) applySnap(o.L, o.after); touch(); },
+    () => { applySnap(L, before); for (const o of others) applySnap(o.L, o.before); touch(); }, () => {
+    // effects that exist only in a discarded branch can be freed
+    for (const e of [...removed, ...added]) if (!L.mask?.effects.includes(e)) disposeEffect(e);
+  }));
+  syncLayerTextures();
+}
+const sameList = (a: any[] | null, b: any[] | null) => (a === b) || (!!a && !!b && a.length === b.length && a.every((x, i) => x === b[i]));
+/** Call before changing a layer's parameters; consecutive edits within 700 ms merge into one undo step. */
+export function editLayer(L: Layer, label = 'edit layer') {
+  if (pending && pending.L !== L) commitParamEdit();
+  if (!pending) {
+    const others = multiHooks.targets(L).filter((o) => o.L !== L).map((o) => ({ ...o, before: snap(o.L) }));
+    pending = { L, before: snap(L), label, timer: 0, mirror: others.length ? { last: JSON.parse(JSON.stringify(snapObj(L))), lastMat: L.type === 'fill' ? L.mat : null, others } : null };
+  }
+  clearTimeout(pending.timer);
+  pending.timer = setTimeout(commitParamEdit, 700);
+  S.dirty = true;
+}
+/** One-shot structural change on a layer (mask added, effect removed…) as a single undo step. */
+export function layerChange(L: Layer, label: string, fn: () => void) {
+  commitParamEdit(); editLayer(L, label); fn(); markMaskDirty(L); commitParamEdit();
+  bus.emit('layers'); bus.emit('layer-props');
+}
+
+export function setLayerMaterial(L: FillLayer, mat: MaterialSource | null, opts: { resetChannels?: boolean } = {}) {
+  editLayer(L, 'material');
+  L.mat = mat;
+  if (mat && opts.resetChannels !== false) {
+    for (const ch of CH) {
+      const has = !!mapFor(mat, ch);
+      L.fill.ch[ch].useMap = true;
+      if (ch === 'color' || ch === 'rough') L.fill.ch[ch].on = true;
+      if (ch === 'normal') L.fill.ch.normal.on = has;
+      if (ch === 'metal') { L.fill.ch.metal.on = true; if (!has) L.fill.ch.metal.v = 0; }
+      if (ch === 'height') L.fill.ch.height.on = has;
+      if (ch === 'emis') L.fill.ch.emis.on = has;
+    }
+    if (/^Fill layer/.test(L.name)) L.name = mat.name;
+  }
+  L.fillDirty = true; L.thumbDirty = true; markAll();
+  commitParamEdit();
+  bus.emit('layers'); bus.emit('layer-props');
+}
+
+// ---------------------------------------------------------------- structure edits (tree aware)
+/** Where a new layer goes: above the selection, inside the selection when it is an open folder. */
+function insertionPoint(): { list: Layer[]; index: number } {
+  const f = findLayer(S.active);
+  if (!f) return { list: S.layers, index: S.layers.length };
+  if (f.L.type === 'folder' && f.L.open) return { list: f.L.children, index: f.L.children.length };
+  return { list: f.list, index: f.index + 1 };
+}
+export function insertLayer(L: Layer, at?: { list: Layer[]; index: number }, label = 'new layer') {
+  normalizeLayer(L);
+  const { list, index } = at || insertionPoint();
+  const prev = S.active, prevT = S.target, prevE = S.effect;
+  // a new layer becomes the only selected one (Substance deselects the rest)
+  const doIt = () => { list.splice(Math.min(index, list.length), 0, L); S.active = L.id; S.target = 'content'; S.effect = null; multiHooks.selectOnly(L.id); markAll(); bus.emit('layers'); bus.emit('layer-props'); };
+  const undoIt = () => { list.splice(list.indexOf(L), 1); S.active = prev; S.target = prevT; S.effect = prevE; multiHooks.selectOnly(prev); markAll(); bus.emit('layers'); bus.emit('layer-props'); };
+  doIt();
+  pushHistory(structEntry(label, doIt, undoIt, () => { if (!findLayer(L.id)) disposeLayer(L); }));
+}
+/** Remove / insert without history (the caller records one step for many layers). */
+export function deleteLayerSilently(L: Layer) { const f = findLayer(L.id); if (f) f.list.splice(f.index, 1); }
+export function insertRaw(L: Layer, list: Layer[], index: number) { list.splice(Math.max(0, Math.min(index, list.length)), 0, L); }
+export function deleteLayer(L = activeLayer()) {
+  if (!L) return;
+  const f = findLayer(L.id)!; const { list, index } = f;
+  const doIt = () => {
+    list.splice(list.indexOf(L), 1);
+    const next = list[Math.max(0, index - 1)] || list[0] || (f.parent as Layer | null);
+    S.active = next ? next.id : null; S.target = 'content'; S.effect = null; markAll(); bus.emit('layers'); syncLayerTextures();
+  };
+  const undoIt = () => { list.splice(index, 0, L); S.active = L.id; for (const { L: X } of walk([L])) if (X.type === 'fill') X.fillDirty = true; markMaskDirty(L); bus.emit('layers'); };
+  doIt();
+  pushHistory(structEntry('delete layer', doIt, undoIt, () => { if (!findLayer(L.id)) disposeLayer(L); }));
+}
+function cloneMask(m: Mask | null): Mask | null {
+  if (!m) return null;
+  const nm = newMask(m.base); nm.enabled = m.enabled; nm.invert = !!m.invert;
+  nm.effects = m.effects.map((e) => {
+    const c = newEffect(e.type, JSON.parse(JSON.stringify(e.p))); c.name = e.name; c.visible = e.visible; c.opacity = e.opacity; c.blend = e.blend;
+    if (e.rts.m && c.rts.m) copyInto(e.rts.m, c.rts.m);
+    const ps = (e as any).paths as any[] | undefined;
+    if ((e as any).prt) { const r = layerRT('mask'); copyInto((e as any).prt, r); (c as any).prt = r; }
+    const ds = (e as any).decals as any[] | undefined;
+    if (ds?.length) (c as any).decals = ds.map((d) => ({ ...d, id: uid(), c: d.c.clone(), n: d.n.clone(), t: d.t.clone(), uv: { ...d.uv }, ch: JSON.parse(JSON.stringify(d.ch)), src: JSON.parse(JSON.stringify(d.src)), _wrap: undefined, pair: undefined }));
+    if (ps?.length) (c as any).paths = ps.map((p) => ({ ...p, id: uid(), anchors: p.anchors.map((a: any) => ({ p: a.p.clone(), n: a.n.clone(), sharp: a.sharp })), brush: { ...p.brush }, ch: JSON.parse(JSON.stringify(p.ch)), opts: { ...p.opts }, text: p.text ? { ...p.text } : undefined, _pc: undefined }));
+    return c;
+  });
+  return nm;
+}
+export function cloneLayer(L: Layer): Layer {
+  const id = uid();
+  const base = { id, name: L.name + ' copy', visible: L.visible, chb: { ...L.chb }, cho: { ...L.cho }, mask: cloneMask(L.mask), thumbDirty: true, geo: L.geo ? { ...L.geo } : undefined, cfx: (L as any).cfx ? JSON.parse(JSON.stringify((L as any).cfx)) : undefined } as any;
+  if (L.type === 'paint') {
+    const C: PaintLayer = { ...base, type: 'paint', rt: {} };
+    for (const k in L.rt) { const nu = layerRT(k); copyInto(L.rt[k as Ch]!, nu); C.rt[k as Ch] = nu; }
+    const decals = (L as any).decals as any[] | undefined;
+    if (L.paths?.length || decals?.length) {
+      C.paths = (L.paths || []).map((ps) => ({ ...ps, id: uid(), anchors: ps.anchors.map((a) => ({ p: a.p.clone(), n: a.n.clone(), sharp: a.sharp })), brush: { ...ps.brush }, ch: JSON.parse(JSON.stringify(ps.ch)), opts: { ...ps.opts }, text: (ps as any).text ? { ...(ps as any).text } : undefined, _pc: undefined } as any));
+      (C as any).decals = (decals || []).map((d) => ({ ...d, id: uid(), c: d.c.clone(), n: d.n.clone(), t: d.t.clone(), uv: { ...d.uv }, ch: JSON.parse(JSON.stringify(d.ch)), src: JSON.parse(JSON.stringify(d.src)), _wrap: undefined }));
+      C.prt = {}; for (const k in L.prt || {}) { const nu = layerRT(k); copyInto(L.prt![k as Ch]!, nu); C.prt[k as Ch] = nu; }
+    }
+    return C;
+  }
+  if (L.type === 'fill') return { ...base, type: 'fill', fill: JSON.parse(JSON.stringify(L.fill)), mat: L.mat, fillRT: {}, fillDirty: true };
+  return { ...base, type: 'folder', children: L.children.map(cloneLayer), open: L.open, passthrough: L.passthrough };
+}
+export function duplicateLayer(L = activeLayer()) {
+  if (!L) return;
+  const f = findLayer(L.id)!;
+  insertLayer(cloneLayer(L), { list: f.list, index: f.index + 1 }, 'duplicate layer');
+}
+/** Move a layer to list[index] (lists are folder children or the root). */
+export function moveLayer(L: Layer, toList: Layer[], toIndex: number) {
+  const f = findLayer(L.id); if (!f) return;
+  if (L.type === 'folder' && [...walk(L.children)].some((x) => x.L.type === 'folder' && (x.L as FolderLayer).children === toList)) return;
+  if (L.type === 'folder' && L.children === toList) return;
+  const from = f.list, fromIndex = f.index;
+  const doIt = () => { from.splice(from.indexOf(L), 1); toList.splice(Math.max(0, Math.min(toIndex, toList.length)), 0, L); markAll(); bus.emit('layers'); };
+  const undoIt = () => { toList.splice(toList.indexOf(L), 1); from.splice(fromIndex, 0, L); markAll(); bus.emit('layers'); };
+  if (from === toList && fromIndex < toIndex) toIndex--;
+  doIt(); pushHistory(structEntry('move layer', doIt, undoIt));
+}
+/** Wrap the selected layer in a new folder. */
+export function groupIntoFolder(L = activeLayer()) {
+  const F = newFolder('Folder');
+  if (!L) { insertLayer(F, undefined, 'new folder'); return; }
+  const f = findLayer(L.id)!; const list = f.list; const index = f.index;
+  const doIt = () => { list.splice(list.indexOf(L), 1, F); F.children = [L]; S.active = F.id; markAll(); bus.emit('layers'); };
+  const undoIt = () => { list.splice(list.indexOf(F), 1, L); F.children = []; S.active = L.id; markAll(); bus.emit('layers'); };
+  void index; doIt(); pushHistory(structEntry('group into folder', doIt, undoIt));
+}
+export function copyInto(src: THREE.WebGLRenderTarget, dst: THREE.WebGLRenderTarget) {
+  const u = matCopy.uniforms; u.uSrc.value = src.texture; u.uFlipV.value = 0; u.uLin.value = 0; u.uMode.value = 0; pass(matCopy, dst);
+}
+
+/** Replace pixel targets held in `holder` (a layer's rt map or a paint effect's rts) in one undoable step. */
+export function pixelEdit(L: Layer, holder: Record<string, RT | undefined>, keys: string[], label: string, fn: (key: string, oldRT: RT, newRT: RT) => void, effect?: MaskEffect) {
+  const e = { type: 'pixels' as const, layer: L, holder, effect, rts: {} as Record<string, RT>, label };
+  for (const k of keys) {
+    const old = holder[k]; if (!old) continue;
+    const nu = layerRT(k === 'm' ? 'mask' : k); fn(k, old, nu); holder[k] = nu; e.rts[k] = old;
+  }
+  pushHistory(e as any); L.thumbDirty = true;
+  if (effect) { effect.thumbDirty = true; markMaskDirty(L); } else markDirty(keys as Ch[]);
+  bus.emit('layers');
+}
+export function clearLayer(L = activeLayer()) {
+  if (!L || L.type !== 'paint') return;
+  pixelEdit(L, L.rt as any, Object.keys(L.rt), 'clear layer', (_k, _o, nu) => fillRT(nu, [0, 0, 0, 0]));
+}
+
+// ---------------------------------------------------------------- thumbnails
+const TH = 40;
+const thumbRT = makeRT(TH, TH);
+export function rtToCanvas(tex: THREE.Texture, mode: number, cv?: HTMLCanvasElement, alphaBg = false) {
+  const u = matCopy.uniforms; u.uSrc.value = tex; u.uFlipV.value = 0; u.uLin.value = 0; u.uMode.value = mode; u.uChan.value = 0;
+  pass(matCopy, thumbRT);
+  const px = readRT(thumbRT, TH, TH);
+  const c = cv || document.createElement('canvas'); c.width = TH; c.height = TH;
+  const ctx = c.getContext('2d')!; const img = ctx.createImageData(TH, TH);
+  for (let y = 0; y < TH; y++) for (let x = 0; x < TH; x++) {
+    const s = ((TH - 1 - y) * TH + x) * 4, d = (y * TH + x) * 4;
+    let r = px[s], g = px[s + 1], b = px[s + 2]; const a = alphaBg ? px[s + 3] / 255 : 1;
+    if (alphaBg) { const bg = ((x >> 2) + (y >> 2)) & 1 ? 70 : 52; r = r * a + bg * (1 - a); g = g * a + bg * (1 - a); b = b * a + bg * (1 - a); }
+    img.data[d] = r; img.data[d + 1] = g; img.data[d + 2] = b; img.data[d + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+  return c;
+}
+function swatch(cv: HTMLCanvasElement | undefined, color: string) { const c = cv || document.createElement('canvas'); c.width = c.height = TH; const ctx = c.getContext('2d')!; ctx.fillStyle = color; ctx.fillRect(0, 0, TH, TH); return c; }
+export function updateThumbs() {
+  let changed = false;
+  for (const L of allLayers()) {
+    if (L.mask) for (const e of L.mask.effects) if (e.thumbDirty) {
+      e.thumbDirty = false; changed = true;
+      const t = e.rts.m || e.src; if (t) e.thumb = rtToCanvas(t.texture, e.rts.m ? 0 : 1, e.thumb, !!e.rts.m);
+    }
+    if (!L.thumbDirty) continue;
+    L.thumbDirty = false; changed = true;
+    if (L.type === 'paint') L.thumb = rtToCanvas(L.rt.color!.texture, 0, L.thumb, true);
+    else if (L.type === 'fill') L.thumb = L.fillRT.color ? rtToCanvas(L.fillRT.color.texture, 0, L.thumb) : swatch(L.thumb, L.fill.ch.color.on ? L.fill.ch.color.v : '#3a3a3a');
+    if (L.mask) L.mask.thumb = rtToCanvas(L.mask.rt.texture, 1, L.mask.thumb);
+  }
+  if (changed) bus.emit('thumbs');
+}
+export const thumbSize = TH;
+export const resNow = () => RES;

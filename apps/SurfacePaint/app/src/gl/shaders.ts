@@ -1,0 +1,862 @@
+// Every GPU program SurfacePaint uses. Texture-space programs render the mesh with its UVs as positions,
+// so each texel knows its 3D position, normal and tangent.
+import * as THREE from 'three';
+
+export const GLSL_SRGB = /* glsl */`
+vec3 linToSrgb(vec3 c){ c = clamp(c,0.0,1.0); return mix(c*12.92, 1.055*pow(c, vec3(1.0/2.4)) - 0.055, step(vec3(0.0031308), c)); }
+vec3 srgbToLin(vec3 c){ return mix(c/12.92, pow((c+0.055)/1.055, vec3(2.4)), step(vec3(0.04045), c)); }`;
+
+// mode 0 paint (over), 1 erase, 2 reveal mask, 3 hide mask
+/** Uniforms of the stroke-source part of GLSL_STROKE (each material gets its own set). */
+export const srcU = () => ({ uSrcTex: { value: null as THREE.Texture | null }, uSrcMode: { value: 0 }, uSrcOff: { value: new THREE.Vector2() } });
+export const GLSL_STROKE = /* glsl */`
+// stroke value from a texture instead of one colour: 1 its colour (projection, clone), 2 the brush value with its
+// coverage, 3 its luminance (masks). Its alpha limits where the stroke lands.
+uniform sampler2D uSrcTex; uniform int uSrcMode; uniform vec2 uSrcOff;
+vec4 srcVal(vec4 val, inout float k, vec2 uv){
+  if(uSrcMode==0) return val;
+  vec4 t = texture2D(uSrcTex, uv + uSrcOff); k *= t.a;
+  if(uSrcMode==1) return vec4(t.rgb, 1.0);
+  if(uSrcMode==3){ float l = dot(t.rgb, vec3(.2126,.7152,.0722)); return vec4(l,l,l,1.0); }
+  return val;
+}
+vec4 applyStroke(vec4 o, float k, int mode, vec4 val){
+  if(mode==0){ float a = k + o.a*(1.0-k); vec3 c = a>1e-4 ? (val.rgb*k + o.rgb*o.a*(1.0-k))/a : val.rgb; return vec4(c,a); }
+  if(mode==1) return vec4(o.rgb, o.a*(1.0-k));
+  if(mode==2){ float m = mix(o.r,1.0,k); return vec4(m,m,m,1.0); }
+  float m = mix(o.r,0.0,k); return vec4(m,m,m,1.0);
+}`;
+
+export const GLSL_NOISE = /* glsl */`
+float hash3(vec3 p){ p = fract(p*0.3183099 + 0.1); p *= 17.0; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
+float vnoise(vec3 x){ vec3 i=floor(x), f=fract(x); f=f*f*(3.0-2.0*f);
+  return mix(mix(mix(hash3(i),hash3(i+vec3(1,0,0)),f.x), mix(hash3(i+vec3(0,1,0)),hash3(i+vec3(1,1,0)),f.x),f.y),
+             mix(mix(hash3(i+vec3(0,0,1)),hash3(i+vec3(1,0,1)),f.x), mix(hash3(i+vec3(0,1,1)),hash3(i+vec3(1,1,1)),f.x),f.y), f.z); }
+float fbm(vec3 p){ float a=0.5, s=0.0; for(int i=0;i<5;i++){ s+=a*vnoise(p); p=p*2.03+vec3(1.7,9.2,3.1); a*=0.5; } return s/0.97; }`;
+
+const VS_FS = /* glsl */`varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
+const VS_UV = /* glsl */`varying vec3 vPos; varying vec3 vNrm; varying vec2 vUv;
+void main(){ vPos = position; vNrm = normal; vUv = uv; gl_Position = vec4(uv*2.0-1.0, 0.0, 1.0); }`;
+const VS_UV_T = /* glsl */`attribute vec4 tangent; varying vec3 vPos; varying vec3 vNrm; varying vec4 vTan; varying vec2 vUv;
+void main(){ vPos = position; vNrm = normal; vTan = tangent; vUv = uv; gl_Position = vec4(uv*2.0-1.0, 0.0, 1.0); }`;
+
+/** UV-space vertex shader that also passes the mesh part id (geometry mask). */
+const VS_UV_P = /* glsl */`attribute float aPart; varying vec3 vPos; varying vec3 vNrm; varying vec2 vUv; varying float vPart;
+void main(){ vPos = position; vNrm = normal; vUv = uv; vPart = aPart; gl_Position = vec4(uv*2.0-1.0, 0.0, 1.0); }`;
+type U = Record<string, { value: any }>;
+export const passMat = (fs: string, uniforms: U, extra: Partial<THREE.ShaderMaterialParameters> = {}) =>
+  new THREE.ShaderMaterial({ vertexShader: VS_FS, fragmentShader: fs, uniforms, depthTest: false, depthWrite: false, ...extra });
+export const uvMat = (fs: string, uniforms: U, extra: Partial<THREE.ShaderMaterialParameters> = {}, vs = VS_UV) =>
+  new THREE.ShaderMaterial({ vertexShader: vs, fragmentShader: fs, uniforms, depthTest: false, depthWrite: false, side: THREE.DoubleSide, ...extra });
+
+// Accumulates coverage: result = 1 - (1-a)(1-b)
+export const ACCUM: Partial<THREE.ShaderMaterialParameters> = {
+  blending: THREE.CustomBlending, blendEquation: THREE.AddEquation,
+  blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcColorFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
+};
+
+export const matConst = passMat(`uniform vec4 uC; void main(){ gl_FragColor = uC; }`, { uC: { value: new THREE.Vector4() } });
+
+// generic copy / channel conversion
+export const matCopy = passMat(`${GLSL_SRGB}
+uniform sampler2D uSrc; uniform float uFlipV, uLin; uniform int uMode, uChan; varying vec2 vUv;
+void main(){
+  vec2 uv = vec2(vUv.x, uFlipV>0.5 ? 1.0-vUv.y : vUv.y);
+  vec4 t = texture2D(uSrc, uv);
+  if(uLin>0.5) t.rgb = linToSrgb(t.rgb);
+  if(uMode==1){ float s = uChan==0?t.r:uChan==1?t.g:uChan==2?t.b:uChan==3?dot(t.rgb,vec3(.2126,.7152,.0722)):t.a; t = vec4(vec3(s),1.0); }
+  else if(uMode==2){ float hh = clamp(t.r,0.0,1.0); float v = floor(hh*65535.0+0.5); float hi = floor(v/256.0); float lo = v-hi*256.0; t = vec4(hi/255.0, lo/255.0, t.a, 1.0); }
+  else if(uMode==3){ float v = floor(t.r*255.0+0.5)*256.0 + floor(t.g*255.0+0.5); float hh = v/65535.0; t = vec4(hh,hh,hh,t.b); }
+  else if(uMode==4){ t = vec4(t.rgb, 1.0); }
+  else if(uMode==5){ t = vec4(1.0-t.r, 1.0-t.r, 1.0-t.r, 1.0); }
+  gl_FragColor = t;
+}`, { uSrc: { value: null }, uFlipV: { value: 0 }, uLin: { value: 0 }, uMode: { value: 0 }, uChan: { value: 0 } });
+
+// export: 0 rgb, 1 scalar, 2 normal (optional green flip), 3 emissive rgb = mask*albedo*tint
+export const matExport = passMat(`uniform sampler2D uSrc, uAlb, uAO, uOpa; uniform int uKind; uniform float uFlipG, uAOAmt, uUseOpa; uniform vec3 uTint; varying vec2 vUv;
+void main(){
+  vec4 t = texture2D(uSrc, vUv); vec3 c = t.rgb;
+  if(uKind==0 && uAOAmt>0.0) c *= mix(1.0, texture2D(uAO, vUv).r, uAOAmt);
+  if(uKind==1) c = vec3(t.r);
+  if(uKind==2){ if(uFlipG>0.5) c.g = 1.0-c.g; }
+  if(uKind==3){ c = clamp(t.r * texture2D(uAlb, vUv).rgb * uTint, 0.0, 1.0); }
+  gl_FragColor = vec4(c, uKind==0 && uUseOpa>0.5 ? texture2D(uOpa, vUv).r : 1.0);
+}`, { uSrc: { value: null }, uAlb: { value: null }, uAO: { value: null }, uAOAmt: { value: 0 }, uKind: { value: 0 }, uFlipG: { value: 0 }, uTint: { value: new THREE.Vector3(1, 1, 1) }, uOpa: { value: null }, uUseOpa: { value: 0 } });
+
+// ---------------------------------------------------------------- brush dabs (3D sphere or projected alpha stamp)
+export const MAXD = 32;
+export const dabArr = Array.from({ length: MAXD }, () => new THREE.Vector4());
+export const dabNArr = Array.from({ length: MAXD }, () => new THREE.Vector4());
+export const dabTArr = Array.from({ length: MAXD }, () => new THREE.Vector4());
+export const matDab = uvMat(`#define GEO_N 1024.0
+uniform vec4 uDabs[${MAXD}]; uniform vec4 uDabN[${MAXD}]; uniform vec4 uDabT[${MAXD}]; uniform int uCount;
+uniform vec2 uShape; uniform mat4 uRefl, uMV, uProj; uniform sampler2D uDepth, uAlpha, uGeoFlags, uScr; uniform float uUseDepth, uBias, uFar, uHard, uWrap, uUseAlpha, uAlphaA, uHasGeo, uScrOn, uScrScale, uScrAsp, uScrInv;
+varying vec3 vPos; varying vec3 vNrm; varying float vPart;
+void main(){
+  // geometry mask: this triangle belongs to a mesh part the layer hides
+  if(uHasGeo>0.5 && texture2D(uGeoFlags, vec2((floor(vPart+0.5)+0.5)/GEO_N, 0.5)).r < 0.5) discard;
+  vec3 n = normalize(vNrm);
+  float keep = 1.0;
+  if(uUseDepth>0.5){
+    vec4 mv = uMV * vec4(vPos,1.0); vec4 clip = uProj * mv;
+    if(clip.w <= 0.0) discard;
+    vec2 suv = clip.xy/clip.w*0.5+0.5;
+    if(suv.x<0.0||suv.x>1.0||suv.y<0.0||suv.y>1.0) discard;
+    float d = texture2D(uDepth, suv).r;
+    float vd = -mv.z/uFar;
+    if(vd > d + uBias + vd*0.004) discard;
+    vec3 vn = normalize(mat3(uMV)*n);
+    float facing = dot(vn, normalize(-mv.xyz));
+    keep = smoothstep(-0.05, 0.2, facing);
+    if(keep<=0.0) discard;
+  }
+  float inv = 1.0;
+  mat3 R = mat3(uRefl);
+  for(int i=0;i<${MAXD};i++){
+    if(i>=uCount) break;
+    vec3 c = (uRefl*vec4(uDabs[i].xyz,1.0)).xyz;
+    float r = uDabs[i].w;
+    vec3 dn = normalize(R*uDabN[i].xyz);
+    if(dot(n, dn) < uWrap) continue;
+    vec3 L = vPos - c;
+    float f;
+    // brush shape: stretch along the stamp's direction (uShape.x) and skew (uShape.y); the angle is in the tangent
+    bool shaped = abs(uShape.x - 1.0) > 1e-4 || abs(uShape.y) > 1e-4;
+    if(uUseAlpha>0.5 || shaped){
+      vec3 t = normalize(R*uDabT[i].xyz); vec3 b = cross(dn, t);
+      vec2 q = vec2(dot(L,t), dot(L,b))/r;
+      if(abs(dot(L,dn)) > r*max(uShape.x, 1.0)*(1.0 + abs(uShape.y))) continue;
+      q.x -= uShape.y*q.y; q.x /= uShape.x;
+      if(uUseAlpha>0.5){
+        if(abs(q.x)>1.0||abs(q.y)>1.0) continue;
+        vec4 a = texture2D(uAlpha, q*0.5+0.5);
+        f = uAlphaA>0.5 ? a.a : dot(a.rgb, vec3(0.333));
+        f *= 1.0 - smoothstep(0.92, 1.0, max(abs(q.x),abs(q.y)));
+      } else { float d = length(q); if(d>=1.0) continue; f = 1.0 - smoothstep(uHard, 1.0, d); }
+    } else {
+      float d = length(L)/r;
+      if(d>=1.0) continue;
+      f = 1.0 - smoothstep(uHard, 1.0, d);
+    }
+    inv *= 1.0 - f*uDabN[i].w;
+  }
+  float a = (1.0-inv)*keep;
+  // screen stencil: the brush only paints where the tiled image over the view is white (like a spray-paint stencil)
+  if(uScrOn > 0.5){
+    vec4 cl = uProj * (uMV * vec4(vPos,1.0)); vec2 su = cl.xy/max(cl.w,1e-6)*0.5+0.5;
+    vec4 st = texture2D(uScr, vec2(su.x*uScrAsp, su.y)*uScrScale);
+    float sv = dot(st.rgb, vec3(0.333))*st.a; if(uScrInv > 0.5) sv = 1.0-sv;
+    a *= sv;
+  }
+  if(a<=0.0) discard;
+  gl_FragColor = vec4(a);
+}`, {
+  uDabs: { value: dabArr }, uDabN: { value: dabNArr }, uDabT: { value: dabTArr }, uCount: { value: 0 }, uRefl: { value: new THREE.Matrix4() }, uShape: { value: new THREE.Vector2(1, 0) },
+  uMV: { value: new THREE.Matrix4() }, uProj: { value: new THREE.Matrix4() }, uDepth: { value: null }, uAlpha: { value: null },
+  uUseDepth: { value: 0 }, uUseAlpha: { value: 0 }, uAlphaA: { value: 0 }, uBias: { value: 0.01 }, uFar: { value: 100 }, uHard: { value: 0.5 }, uWrap: { value: -0.5 },
+  uGeoFlags: { value: null }, uHasGeo: { value: 0 }, uScr: { value: null }, uScrOn: { value: 0 }, uScrScale: { value: 4 }, uScrAsp: { value: 1 }, uScrInv: { value: 0 },
+}, ACCUM, VS_UV_P);
+
+export const matSolidUV = uvMat(`uniform float uV; void main(){ gl_FragColor = vec4(uV); }`, { uV: { value: 1 } }, ACCUM);
+export const matMask = uvMat(`void main(){ gl_FragColor = vec4(1.0); }`, {});
+export const matOverlap = uvMat(`void main(){ gl_FragColor = vec4(0.125,0.125,0.125,1.0); }`, {}, { blending: THREE.AdditiveBlending, transparent: true });
+export const matTransfer = new THREE.ShaderMaterial({
+  vertexShader: `attribute vec2 uvOld; varying vec2 vOld; void main(){ vOld = uvOld; gl_Position = vec4(uv*2.0-1.0,0.0,1.0); }`,
+  fragmentShader: `uniform sampler2D uSrc; varying vec2 vOld; void main(){ gl_FragColor = texture2D(uSrc, vOld); }`,
+  uniforms: { uSrc: { value: null } }, depthTest: false, depthWrite: false, side: THREE.DoubleSide,
+});
+
+export const matCommit = passMat(`${GLSL_STROKE}
+uniform sampler2D uOld, uStroke, uGeoT; uniform vec4 uVal; uniform float uOpacity, uHasGeo; uniform int uMode; varying vec2 vUv;
+void main(){
+  float k = clamp(texture2D(uStroke, vUv).r, 0.0, 1.0)*uOpacity;
+  if(uHasGeo>0.5) k *= texture2D(uGeoT, vUv).r;   // hidden mesh parts take no paint
+  vec4 v = srcVal(uVal, k, vUv);
+  gl_FragColor = applyStroke(texture2D(uOld, vUv), k, uMode, v); }`,
+{ uOld: { value: null }, uStroke: { value: null }, uVal: { value: new THREE.Vector4() }, uOpacity: { value: 1 }, uMode: { value: 0 }, uGeoT: { value: null }, uHasGeo: { value: 0 }, ...srcU() });
+
+// ---------------------------------------------------------------- extra blend modes (index 10 and up)
+const GLSL_BLENDX = `
+vec3 rgb2hsv(vec3 c){ vec4 K=vec4(0.0,-1.0/3.0,2.0/3.0,-1.0); vec4 p=mix(vec4(c.bg,K.wz),vec4(c.gb,K.xy),step(c.b,c.g)); vec4 q=mix(vec4(p.xyw,c.r),vec4(c.r,p.yzx),step(p.x,c.r));
+  float d=q.x-min(q.w,q.y); float e=1.0e-10; return vec3(abs(q.z+(q.w-q.y)/(6.0*d+e)), d/(q.x+e), q.x); }
+vec3 hsv2rgb(vec3 c){ vec3 p=abs(fract(c.xxx+vec3(1.0,2.0/3.0,1.0/3.0))*6.0-3.0); return c.z*mix(vec3(1.0),clamp(p-1.0,0.0,1.0),c.y); }
+vec3 colorBurn(vec3 p, vec3 l){ return mix(1.0-min(vec3(1.0),(1.0-p)/max(l,vec3(1e-4))), vec3(1.0), step(1.0-1e-4,p)); }
+vec3 colorDodge(vec3 p, vec3 l){ return mix(min(vec3(1.0),p/max(1.0-l,vec3(1e-4))), vec3(0.0), step(p,vec3(1e-5))); }
+vec3 blendX(int m, vec3 p, vec3 l){
+  if(m==10) return p;                                              // disable
+  if(m==11) return clamp(p/max(l,vec3(1e-4)),0.0,1.0);              // divide
+  if(m==12) return clamp(l/max(p,vec3(1e-4)),0.0,1.0);              // inverse divide
+  if(m==13) return max(l-p,0.0);                                    // inverse subtract
+  if(m==14) return abs(p-l);                                        // difference
+  if(m==15) return p+l-2.0*p*l;                                     // exclusion
+  if(m==16) return clamp(p+2.0*l-1.0,0.0,1.0);                      // signed addition
+  if(m==17) return max(p+l-1.0,0.0);                                // linear burn
+  if(m==18) return colorBurn(p,l);
+  if(m==19) return colorDodge(p,l);
+  if(m==20) return mix(2.0*p*l+p*p*(1.0-2.0*l), sqrt(p)*(2.0*l-1.0)+2.0*p*(1.0-l), step(0.5,l));   // soft light
+  if(m==21) return mix(2.0*p*l, 1.0-2.0*(1.0-p)*(1.0-l), step(0.5,l));                           // hard light
+  if(m==22) return mix(colorBurn(p,2.0*l), colorDodge(p,2.0*(l-0.5)), step(0.5,l));              // vivid light
+  if(m==23) return mix(min(p,2.0*l), max(p,2.0*(l-0.5)), step(0.5,l));                           // pin light
+  vec3 hp=rgb2hsv(p), hl=rgb2hsv(l);
+  if(m==24) return hsv2rgb(vec3(hl.x, hp.y, hp.z));                 // tint: the layer's hue
+  if(m==25) return hsv2rgb(vec3(hp.x, hl.y, hp.z));                 // saturation
+  if(m==26) return hsv2rgb(vec3(hl.x, hl.y, hp.z));                 // color: hue and saturation
+  if(m==27) return hsv2rgb(vec3(hp.x, hp.y, hl.z));                 // value
+  vec3 n1=p*2.0-1.0, n2=l*2.0-1.0;
+  if(m==28) return normalize(vec3(n1.xy+n2.xy, n1.z*n2.z))*0.5+0.5;  // normal map combine (whiteout)
+  vec3 base = m==29 ? n1 : n2, det = m==29 ? n2 : n1;               // detail: reoriented normal mapping
+  vec3 t = base+vec3(0.0,0.0,1.0), u = det*vec3(-1.0,-1.0,1.0);
+  return normalize(t*dot(t,u)/max(t.z,1e-4)-u)*0.5+0.5;
+}`;
+
+// ---------------------------------------------------------------- layer compositing
+// uKind: 0 paint layer, 1 fill (uniform value), 2 fill (texture-driven)
+// coverage = content alpha x layer mask x folder masks (chain) x opacity
+export const matComp = passMat(`${GLSL_STROKE}
+${GLSL_BLENDX}
+uniform sampler2D uPrev, uLayer, uMaskT, uChain, uStroke, uFillTex, uErase, uPErase, uGeoT; uniform int uKind, uBlend, uSMode; uniform vec4 uFill, uSVal;
+uniform float uOpacity, uSOn, uSOpacity, uHasLMask, uHasChain, uHasErase, uHasPErase, uOcc, uHasGeo; varying vec2 vUv;
+void main(){
+  vec4 prev = texture2D(uPrev, vUv);
+  vec3 lv; float cov;
+  if(uKind==0){
+    vec4 L = texture2D(uLayer, vUv);
+    if(uHasErase>0.5){
+      // live path paint: what the eraser took away (and the eraser stroke in progress)
+      float e = texture2D(uErase, vUv).a;
+      if(uSOn>0.5 && uSMode==1) e *= 1.0 - clamp(texture2D(uStroke, vUv).r,0.0,1.0)*uSOpacity;
+      L.a *= e;
+    } else if(uSOn>0.5){ float k = clamp(texture2D(uStroke, vUv).r,0.0,1.0)*uSOpacity; vec4 sv = srcVal(uSVal, k, vUv); L = applyStroke(L, k, uSMode, sv); }
+    if(uHasPErase>0.5) L.a *= 1.0 - texture2D(uPErase, vUv).a;   // live erase paths
+    lv = L.rgb; cov = L.a; }
+  else if(uKind==2){ vec4 f = texture2D(uFillTex, vUv); lv = f.rgb; cov = f.a; }
+  else { lv = uFill.rgb; cov = 1.0; }
+  if(uHasLMask>0.5) cov *= texture2D(uMaskT, vUv).r;
+  if(uHasChain>0.5) cov *= texture2D(uChain, vUv).r;
+  if(uHasGeo>0.5) cov *= texture2D(uGeoT, vUv).r;   // geometry mask: only the mesh parts this layer reaches
+  if(uOcc>0.5) lv = vec3(0.0); // a layer's paint covering the glow of the layers below
+  vec3 p = prev.rgb, b = lv;
+  if(uBlend>=10){ b = blendX(uBlend, p, lv); }
+  else if(uBlend==1) b = p*lv;
+  else if(uBlend==2) b = min(p+lv, 1.0);
+  else if(uBlend==3) b = 1.0-(1.0-p)*(1.0-lv);
+  else if(uBlend==4) b = mix(2.0*p*lv, 1.0-2.0*(1.0-p)*(1.0-lv), step(0.5,p));
+  else if(uBlend==5) b = p + lv - 0.5;
+  else if(uBlend==6) b = max(p - lv, 0.0);
+  else if(uBlend==7) b = min(p, lv);
+  else if(uBlend==8) b = max(p, lv);
+  float a = clamp(cov*uOpacity,0.0,1.0);
+  if(uBlend==9) a = a > 0.0 ? 1.0 : 0.0;
+  if(uBlend==10) a = 0.0;
+  gl_FragColor = vec4(mix(p, b, a), 1.0);
+}`, {
+  uPrev: { value: null }, uLayer: { value: null }, uMaskT: { value: null }, uChain: { value: null }, uStroke: { value: null }, uFillTex: { value: null },
+  uKind: { value: 0 }, uBlend: { value: 0 }, uSMode: { value: 0 }, uFill: { value: new THREE.Vector4() }, uSVal: { value: new THREE.Vector4() },
+  uOpacity: { value: 1 }, uSOn: { value: 0 }, uSOpacity: { value: 1 }, uHasLMask: { value: 0 }, uHasChain: { value: 0 }, uErase: { value: null }, uHasErase: { value: 0 }, uPErase: { value: null }, uHasPErase: { value: 0 }, uOcc: { value: 0 }, uGeoT: { value: null }, uHasGeo: { value: 0 }, ...srcU(),
+});
+
+/** Put a picture under another: top over (bottom x erase alpha). Used to bake live paths and decals into their layer. */
+export const matUnder = passMat(`uniform sampler2D uTop, uBot, uE, uX; uniform float uHasE, uHasX; varying vec2 vUv;
+void main(){
+  vec4 t = texture2D(uTop, vUv), b = texture2D(uBot, vUv);
+  if(uHasE>0.5) b.a *= texture2D(uE, vUv).a;
+  float a = t.a + b.a*(1.0-t.a);
+  vec3 c = a>1e-5 ? (t.rgb*t.a + b.rgb*b.a*(1.0-t.a))/a : t.rgb;
+  if(uHasX>0.5) a *= 1.0 - texture2D(uX, vUv).a;   // erase paths being baked
+  gl_FragColor = vec4(c, a);
+}`, { uTop: { value: null }, uBot: { value: null }, uE: { value: null }, uHasE: { value: 0 }, uX: { value: null }, uHasX: { value: 0 } });
+
+// ---------------------------------------------------------------- mask stacks
+// uKind 0: blend a source (value r, coverage a) onto prev; 1: levels; 2: invert; 3: threshold; 4: contrast; 5: fill with uVal
+export const matMaskOp = passMat(`${GLSL_STROKE}
+uniform sampler2D uPrev, uSrc, uStroke; uniform int uKind, uOp, uSMode; uniform float uOpacity, uSOn, uSOpacity, uVal;
+uniform vec4 uLv; uniform float uGamma; uniform vec4 uSVal; varying vec2 vUv;
+void main(){
+  float p = texture2D(uPrev, vUv).r;
+  float r;
+  if(uKind==5){ r = uVal; gl_FragColor = vec4(r,r,r,1.0); return; }
+  if(uKind==0){
+    vec4 s = texture2D(uSrc, vUv);
+    if(uSOn>0.5){ float k = clamp(texture2D(uStroke, vUv).r,0.0,1.0)*uSOpacity; vec4 sv = srcVal(uSVal, k, vUv); s = applyStroke(s, k, uSMode, sv); }
+    float v = s.r, a = s.a*uOpacity, b = v;
+    if(uOp==1) b = p*v; else if(uOp==2) b = min(p+v,1.0); else if(uOp==3) b = max(p-v,0.0); else if(uOp==4) b = max(p,v); else if(uOp==5) b = min(p,v);
+    r = mix(p, b, clamp(a,0.0,1.0));
+  } else if(uKind==1){
+    float v = clamp((p-uLv.x)/max(uLv.y-uLv.x,1e-4), 0.0, 1.0); v = pow(v, 1.0/max(uGamma,1e-3)); v = mix(uLv.z, uLv.w, v);
+    r = mix(p, v, uOpacity);
+  } else if(uKind==2){ r = mix(p, 1.0-p, uOpacity); }
+  else if(uKind==3){ float v = smoothstep(uLv.x - uLv.y*0.5, uLv.x + uLv.y*0.5 + 1e-4, p); r = mix(p, v, uOpacity); }
+  else { float v = clamp((p-0.5)*uLv.x + 0.5 + uLv.y, 0.0, 1.0); r = mix(p, v, uOpacity); }
+  gl_FragColor = vec4(r,r,r,1.0);
+}`, { uPrev: { value: null }, uSrc: { value: null }, uStroke: { value: null }, uKind: { value: 0 }, uOp: { value: 0 }, uSMode: { value: 0 }, uOpacity: { value: 1 }, uSOn: { value: 0 }, uSOpacity: { value: 1 }, uVal: { value: 0 }, uLv: { value: new THREE.Vector4(0, 1, 0, 1) }, uGamma: { value: 1 }, uSVal: { value: new THREE.Vector4(1, 1, 1, 1) }, ...srcU() });
+
+export const matBlur = passMat(`uniform sampler2D uSrc; uniform vec2 uDir; uniform float uRadius; varying vec2 vUv;
+void main(){
+  float sigma = max(uRadius*0.5, 0.5); float acc = 0.0, w = 0.0;
+  for(int i=-16;i<=16;i++){ float fi = float(i); float x = fi*uRadius/16.0; float k = exp(-0.5*x*x/(sigma*sigma)); acc += texture2D(uSrc, vUv + uDir*x).r*k; w += k; }
+  float r = acc/w; gl_FragColor = vec4(r,r,r,1.0);
+}`, { uSrc: { value: null }, uDir: { value: new THREE.Vector2() }, uRadius: { value: 4 } });
+
+// select regions of the baked ID map by colour
+export const matColorSel = passMat(`uniform sampler2D uId; uniform vec3 uCols[8]; uniform int uCount; uniform float uTol; varying vec2 vUv;
+void main(){
+  vec3 c = texture2D(uId, vUv).rgb; float m = 0.0;
+  for(int i=0;i<8;i++){ if(i>=uCount) break; float d = distance(c, uCols[i]); m = max(m, 1.0 - smoothstep(uTol*0.5, uTol + 1e-3, d)); }
+  gl_FragColor = vec4(m,m,m,1.0);
+}`, { uId: { value: null }, uCols: { value: Array.from({ length: 8 }, () => new THREE.Vector3()) }, uCount: { value: 0 }, uTol: { value: 0.1 } });
+
+// 2D-view painting: round dabs placed directly in UV space
+export const MAXD2 = 32;
+export const dab2Arr = Array.from({ length: MAXD2 }, () => new THREE.Vector4());
+export const matDab2D = passMat(`uniform vec4 uD[${MAXD2}]; uniform int uCount; uniform float uHard; uniform sampler2D uAlpha; uniform float uUseAlpha, uAlphaA; uniform vec3 uShape; varying vec2 vUv;
+void main(){
+  float inv = 1.0; float cs = cos(uShape.z), sn = sin(uShape.z);
+  for(int i=0;i<${MAXD2};i++){ if(i>=uCount) break;
+    vec2 q = (vUv - uD[i].xy)/uD[i].z; float f;
+    q = vec2(cs*q.x + sn*q.y, -sn*q.x + cs*q.y); q.x -= uShape.y*q.y; q.x /= uShape.x;
+    if(uUseAlpha>0.5){ if(abs(q.x)>1.0||abs(q.y)>1.0) continue; vec4 a = texture2D(uAlpha, q*0.5+0.5); f = uAlphaA>0.5 ? a.a : dot(a.rgb, vec3(0.333)); }
+    else { float d = length(q); if(d>=1.0) continue; f = 1.0 - smoothstep(uHard, 1.0, d); }
+    inv *= 1.0 - f*uD[i].w; }
+  float a = 1.0-inv; if(a<=0.0) discard; gl_FragColor = vec4(a);
+}`, { uD: { value: dab2Arr }, uCount: { value: 0 }, uHard: { value: 0.5 }, uAlpha: { value: null }, uUseAlpha: { value: 0 }, uAlphaA: { value: 0 }, uShape: { value: new THREE.Vector3(1, 0, 0) } }, ACCUM);
+
+// push colour into the empty gutter around UV islands so mip-mapping and filtering never sample black
+export const matDilate = passMat(`uniform sampler2D uTex, uMask; uniform vec2 uTexel; uniform float uStep, uFirst; varying vec2 vUv;
+float filled(vec2 uv){ return uFirst>0.5 ? texture2D(uMask, uv).r : texture2D(uTex, uv).a; }
+void main(){
+  vec4 c = texture2D(uTex, vUv);
+  if(filled(vUv)>0.5){ gl_FragColor = vec4(c.rgb,1.0); return; }
+  vec3 acc = vec3(0.0); float n = 0.0;
+  for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){
+    if(x==0&&y==0) continue;
+    vec2 o = vUv + vec2(float(x),float(y))*uTexel*uStep;
+    if(filled(o)>0.5){ acc += texture2D(uTex,o).rgb; n += 1.0; }
+  }
+  gl_FragColor = n>0.0 ? vec4(acc/n,1.0) : vec4(c.rgb,0.0);
+}`, { uTex: { value: null }, uMask: { value: null }, uTexel: { value: new THREE.Vector2() }, uStep: { value: 1 }, uFirst: { value: 1 } });
+
+// final normal = baked mesh normal, then the layer-stack normal, then the height channel (whiteout blends)
+export const matNormal = passMat(`uniform sampler2D uH, uMask, uBase, uMeshN; uniform vec2 uTexel; uniform float uStrength, uHasMeshN; varying vec2 vUv;
+float h(vec2 o){ return texture2D(uH, vUv + o*uTexel).r; }
+vec3 wo(vec3 a, vec3 b){ return normalize(vec3(a.xy + b.xy, a.z*b.z)); }
+void main(){
+  vec3 nh = normalize(vec3((h(vec2(-1.0,0.0))-h(vec2(1.0,0.0)))*uStrength, (h(vec2(0.0,-1.0))-h(vec2(0.0,1.0)))*uStrength, 1.0));
+  vec3 b = normalize(texture2D(uBase, vUv).xyz*2.0-1.0);
+  vec3 n = wo(b, nh);
+  if(uHasMeshN>0.5) n = wo(normalize(texture2D(uMeshN, vUv).xyz*2.0-1.0), n);
+  gl_FragColor = vec4(n*0.5+0.5, texture2D(uMask, vUv).r);
+}`, { uH: { value: null }, uMask: { value: null }, uBase: { value: null }, uMeshN: { value: null }, uTexel: { value: new THREE.Vector2() }, uStrength: { value: 1 }, uHasMeshN: { value: 0 } });
+
+// mask generators evaluated in texture space (some read baked mesh maps). Each generator reads its own controls
+// from uP (packed by engine/generators.ts); the ink lines have their own pass (matInk).
+export const matGen = uvMat(`${GLSL_NOISE}
+uniform int uType; uniform vec3 uMin, uSize, uDir, uAxis; uniform float uScale, uSeed, uInvert, uHasAO, uImgSize;
+uniform sampler2D uCurv, uAO, uThick, uHgt, uMicro, uTileImg; uniform float uMicroOn, uMicroAmt; uniform vec2 uTexel;
+uniform float uP[32];
+varying vec3 vPos; varying vec3 vNrm; varying vec2 vUv;
+// curvature, plus micro details from an anchor point's height (painted bolts, seams…)
+float curv(){
+  float c = texture2D(uCurv, vUv).r;
+  if(uMicroOn > 0.5){
+    float h = texture2D(uMicro, vUv).r, a = 0.0;
+    for(int i=0;i<8;i++){ float t = float(i)*0.785398; a += texture2D(uMicro, vUv + vec2(cos(t),sin(t))*uTexel*2.5).r; }
+    c += (h - a/8.0)*14.0*uMicroAmt;
+  }
+  return c;
+}
+float lvl(float g, float l, float s){ return clamp((g-l)*s + 0.5, 0.0, 1.0); }
+float aoV(){ return uHasAO > 0.5 ? texture2D(uAO, vUv).r : 1.0; }
+float brk(float g, float amt, vec3 p){ return amt <= 0.0 ? g : g*mix(1.0, smoothstep(0.38, 0.62, fbm(p*uScale*1.7 + uSeed*7.1 + 3.0)), amt); }
+// ---- noise kinds
+float fbmN(vec3 p, int oct, float rough){ float a=0.5, s=0.0, t=0.0; for(int i=0;i<8;i++){ if(i>=oct) break; s+=a*vnoise(p); t+=a; p=p*2.03+vec3(1.7,9.2,3.1); a*=rough; } return s/max(t,1e-4); }
+float billowN(vec3 p, int oct, float rough){ float a=0.5, s=0.0, t=0.0; for(int i=0;i<8;i++){ if(i>=oct) break; s+=a*abs(vnoise(p)*2.0-1.0); t+=a; p=p*2.03+vec3(1.7,9.2,3.1); a*=rough; } return s/max(t,1e-4); }
+float ridgeN(vec3 p, int oct, float rough){ float a=0.5, s=0.0, t=0.0; for(int i=0;i<8;i++){ if(i>=oct) break; float r = 1.0-abs(vnoise(p)*2.0-1.0); s+=a*r*r; t+=a; p=p*2.03+vec3(1.7,9.2,3.1); a*=rough; } return s/max(t,1e-4); }
+vec2 worley(vec3 p){ vec3 i=floor(p), f=fract(p); float d1=8.0, d2=8.0;
+  for(int z=-1;z<=1;z++) for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){ vec3 g=vec3(float(x),float(y),float(z));
+    vec3 o=vec3(hash3(i+g), hash3(i+g+17.13), hash3(i+g+31.71)); float d=length(g+o-f); if(d<d1){ d2=d1; d1=d; } else if(d<d2) d2=d; }
+  return vec2(d1, d2); }
+// ---- tiles
+float sdBox(vec2 p, vec2 b){ vec2 d=abs(p)-b; return length(max(d,0.0)) + min(max(d.x,d.y), 0.0); }
+float shape(int s, vec2 l, float soft, float rnd, float aa){
+  vec2 a = abs(l); float r = length(l); float sd = 1.0;
+  if(s==0) sd = sdBox(l, vec2(1.0-rnd)) - rnd;
+  else if(s==1) sd = r - 1.0;
+  else if(s==2) sd = max(a.x, 0.8660254*a.y + 0.5*a.x) - 1.0;
+  else if(s==3) sd = (a.x + a.y - 1.0)*0.7071;
+  else if(s==4) return max(0.0, 1.0 - r*r);
+  else if(s==5) return r < 1.0 ? 0.5 + 0.5*cos(3.14159265*r) : 0.0;
+  else if(s==6) return exp(-r*r*4.0) * (1.0 - smoothstep(0.85, 1.0, r));
+  else if(s==7) return pow(max(0.0, 1.0 - r), 3.0);
+  else if(s==8) return max(0.0, 1.0 - max(a.x, a.y));
+  else if(s==9){ float d = sdBox(l, vec2(1.0-rnd)) - rnd; return clamp(-d / max(soft*2.0, 0.04), 0.0, 1.0); }
+  else if(s==10) return (1.0 - smoothstep(-aa, aa, max(a.x,a.y) - 1.0)) * clamp(l.x*0.5 + 0.5, 0.0, 1.0);
+  else if(s==11){ sd = length(vec2(max(a.x - 0.5, 0.0), a.y)) - 0.5; }
+  else if(s==12) sd = abs(r - 0.75) - 0.25;
+  else if(s==13) sd = min(sdBox(l, vec2(1.0, 0.3)), sdBox(l, vec2(0.3, 1.0)));
+  else if(s==14) sd = a.y - 1.0;
+  else if(s==15){ if(a.x > 1.0 || a.y > 1.0) return 0.0; vec4 t = textureLod(uTileImg, l*0.5 + 0.5, max(0.0, log2(aa*uImgSize*0.5))); return dot(t.rgb, vec3(0.3333)) * t.a; }
+  return 1.0 - smoothstep(-soft - aa, aa, sd);
+}
+// outline distance of a shape (<0 inside), used for strokes; the soft shapes use the outline they fade to
+float shapeSD(int s, vec2 l, float rnd, float aa){
+  vec2 a = abs(l); float r = length(l);
+  if(s==0 || s==9) return sdBox(l, vec2(1.0-rnd)) - rnd;
+  if(s==2) return max(a.x, 0.8660254*a.y + 0.5*a.x) - 1.0;
+  if(s==3) return (a.x + a.y - 1.0)*0.7071;
+  if(s==8 || s==10) return max(a.x, a.y) - 1.0;
+  if(s==11) return length(vec2(max(a.x - 0.5, 0.0), a.y)) - 0.5;
+  if(s==12) return abs(r - 0.75) - 0.25;
+  if(s==13) return min(sdBox(l, vec2(1.0, 0.3)), sdBox(l, vec2(0.3, 1.0)));
+  if(s==14) return a.y - 1.0;
+  if(s==15){ if(a.x > 1.0 || a.y > 1.0) return 1.0; vec4 t = textureLod(uTileImg, l*0.5 + 0.5, max(0.0, log2(aa*uImgSize*0.5))); return (0.5 - dot(t.rgb, vec3(0.3333))*t.a)*0.25; }
+  return r - 1.0;
+}
+vec4 h4(vec2 c){ vec3 q = vec3(c, uSeed*1.37 + 0.5); return vec4(hash3(q + 0.13), hash3(q + vec3(7.1,3.3,1.9)), hash3(q + vec3(2.7,9.4,5.3)), hash3(q + vec3(4.9,1.2,8.6))); }
+float tilesAt(vec2 q, float aa0){
+  int shp = int(uP[0]+0.5), lay = int(uP[1]+0.5);
+  bool cols = lay == 2; if(cols) q = q.yx;
+  float off = (lay >= 1 && lay <= 3) ? uP[6] : 0.0;
+  float asp = lay == 3 ? uP[4]/max(uP[5], 1e-4) : 1.0;
+  vec2 sz = vec2(uP[7], uP[8]) * 0.5;
+  float res = 0.0, best = -1.0;
+  for(int dy=-1; dy<=1; dy++) for(int dx=-1; dx<=1; dx++){
+    float r = floor(q.y) + float(dy);
+    float ox = mod(r, 2.0) * off;
+    float c = floor(q.x - ox) + float(dx);
+    vec2 cell = vec2(c, r);
+    if(lay == 4 && mod(c + r, 2.0) > 0.5) continue;
+    vec4 h = h4(cell);
+    if(h.x < uP[18]) continue;
+    vec4 h2 = h4(cell + 71.3);
+    vec2 d = q - (vec2(c + 0.5 + ox, r + 0.5) + (h.yz - 0.5)*uP[13]);
+    d.y *= asp;
+    if(cols) d = d.yx;
+    float ang = uP[11] + (uP[15] > 0.0 ? (uP[16] > 0.5 ? floor(h2.x*4.0)*1.5707963 : (h2.x*2.0 - 1.0)*uP[15]) : 0.0);
+    float cs = cos(ang), sn = sin(ang); d = vec2(cs*d.x + sn*d.y, -sn*d.x + cs*d.y);
+    float sc = max(1.0 - uP[14]*h2.y, 0.02);
+    vec2 l = d / max(sz*sc, vec2(1e-4));
+    float aa = aa0 / max(min(sz.x, sz.y)*sc, 1e-4);
+    float v;
+    if(uP[23] > 0.5){   // stroke: a band of width uP[24] around the outline, outside / centred / inside (uP[25] = 1 / 0 / -1)
+      float sd = shapeSD(shp, l, uP[9], aa) - uP[25]*uP[24]*0.5;
+      v = 1.0 - smoothstep(-uP[10]*0.5 - aa, aa, abs(sd) - uP[24]*0.5);
+    } else v = shape(shp, l, uP[10], uP[9], aa);
+    v *= uP[12] * (1.0 - uP[17]*h2.z);
+    if(uP[19] < 0.5) res = max(res, v); else if(uP[19] < 1.5) res += v; else if(v > 0.002 && h2.w > best){ best = h2.w; res = v; }
+  }
+  return clamp(res, 0.0, 1.0);
+}
+vec2 tileXf(vec2 q){ float c = cos(uP[20]), s = sin(uP[20]); q -= 0.5; q = vec2(c*q.x - s*q.y, s*q.x + c*q.y) + 0.5; return (q + vec2(uP[21], uP[22])) * vec2(uP[4], uP[5]); }
+float tileProj(vec2 q2){ vec2 q = tileXf(q2); float aa = length(fwidth(q))*0.7; return tilesAt(q, aa); }
+float tiles(vec3 p, vec3 N){
+  int pr = int(uP[2]+0.5);
+  if(pr == 1) return tileProj(vUv);
+  if(pr == 2) return tileProj(p.zy);
+  if(pr == 3) return tileProj(p.xz);
+  if(pr == 4) return tileProj(p.xy);
+  float m = max(max(uSize.x,uSize.y),uSize.z);
+  vec3 c = vPos - (uMin + uSize*0.5);
+  if(pr == 5) return tileProj(vec2((atan(c.x, c.z)/6.2831853 + 0.5) * 3.14159265*max(uSize.x, uSize.z)/m, p.y));
+  if(pr == 6){ vec3 d = normalize(c + 1e-6); return tileProj(vec2((atan(d.x, d.z)/6.2831853 + 0.5)*2.0, acos(clamp(d.y, -1.0, 1.0))/3.14159265)); }
+  vec3 w = pow(abs(N) + 1e-4, vec3(uP[3])); w /= (w.x + w.y + w.z);
+  float a = tileProj(p.zy), b = tileProj(p.xz), e = tileProj(p.xy);
+  return a*w.x + b*w.y + e*w.z;
+}
+void main(){
+  float m = max(max(uSize.x,uSize.y),uSize.z);
+  vec3 p = (vPos-uMin)/m; vec3 N = normalize(vNrm);
+  float g = 1.0;
+  if(uType==1){   // noise
+    int kind = int(uP[0]+0.5); int oct = int(uP[1]+0.5); vec3 q = p*uScale;
+    float s = uP[4]; float f = s < 0.0 ? 1.0 + s : 1.0/(1.0 - s); q += uAxis*dot(q, uAxis)*(f - 1.0);
+    if(uP[3] > 0.0) q += (vec3(fbmN(q + 3.1, 3, 0.5), fbmN(q + 11.7, 3, 0.5), fbmN(q + 23.3, 3, 0.5)) - 0.5)*2.0*uP[3];
+    q += uSeed*13.7;
+    float v;
+    if(kind==1) v = billowN(q, oct, uP[2]);
+    else if(kind==2) v = ridgeN(q, oct, uP[2]);
+    else if(kind==3) v = 1.0 - clamp(worley(q).x, 0.0, 1.0);
+    else if(kind==4){ vec2 w = worley(q); v = clamp((w.y - w.x)*2.0, 0.0, 1.0); }
+    else if(kind==5){ v = pow(1.0 - abs(2.0*fract(fbmN(q*0.35, oct, uP[2])*7.0) - 1.0), 3.0); }
+    else v = fbmN(q, oct, uP[2]);
+    g = lvl(v, uP[5], uP[6]);
+  }
+  else if(uType==2){   // position gradient
+    float t = dot(vPos-uMin, uAxis)/max(dot(uSize,uAxis),1e-5);
+    if(uP[3] > 0.5) t = abs(2.0*t - 1.0);
+    if(uP[4] > 0.0) t += (fbm(p*uScale + uSeed*13.7) - 0.5)*2.0*uP[4];
+    float den = uP[1] - uP[0];
+    g = abs(den) < 1e-4 ? step(uP[0], t) : clamp((t - uP[0])/den, 0.0, 1.0);
+    g = pow(g, uP[2]);
+  }
+  else if(uType==3){   // facing
+    float ang = acos(clamp(dot(N, uDir), -1.0, 1.0));
+    g = 1.0 - smoothstep(uP[0] - uP[1]*0.5, uP[0] + uP[1]*0.5 + 1e-4, ang);
+    g = brk(g, uP[2], p);
+  }
+  else if(uType==4 || uType==5){
+    float e = uType==4 ? clamp((curv()-0.5)*2.0*(1.0+uP[0]*4.0), 0.0, 1.0) : clamp((0.5-curv())*2.0*(1.0+uP[0]*4.0), 0.0, 1.0);
+    g = brk(lvl(e, uP[1], uP[2]), uP[3], p);
+  }
+  else if(uType==6 || uType==7 || uType==10){
+    float v = uType==6 ? 1.0 - aoV() : uType==7 ? texture2D(uThick, vUv).r : texture2D(uHgt, vUv).r;
+    g = brk(lvl(pow(clamp(v, 0.0, 1.0), uP[0]), uP[1], uP[2]), uP[3], p);
+  }
+  else if(uType==8){   // edge wear: noise eats into the edge
+    float e = clamp((curv()-0.5)*2.0*(1.0+uP[0]*4.0), 0.0, 1.0);
+    float ng = fbm(p*uScale + uSeed*13.7);
+    g = lvl(e - (ng - 0.5)*uP[3]*1.4, uP[1], uP[2]);
+  }
+  else if(uType==9){   // dirt
+    float v = pow(clamp(1.0 - aoV(), 0.0, 1.0), uP[0]);
+    float ng = fbm(p*uScale + uSeed*13.7);
+    g = lvl(v - (ng - 0.5)*uP[3]*1.4, uP[1], uP[2]);
+  }
+  else if(uType==11){   // light
+    float lit = clamp((dot(N, uDir) + uP[0])/(1.0 + uP[0]), 0.0, 1.0);
+    lit = pow(lit, uP[1]) * mix(1.0, aoV(), uP[2]);
+    g = lvl(lit, uP[3], uP[4]);
+  }
+  else if(uType==12){   // chipped
+    float e = clamp((curv()-0.5)*2.0*(1.0+uP[0]*4.0), 0.0, 1.0);
+    float ch = fbm(p*uScale*2.3 + uSeed*5.3);
+    float w = mix(0.2, 0.004, uP[2]);
+    g = smoothstep(0.45 - w, 0.45 + w, e*(0.35 + ch)*(0.4 + uP[1]*1.2));
+  }
+  else if(uType==13){   // soft wear: curvature averaged over a ring
+    float a = 0.0;
+    for(int i=0;i<12;i++){ float t = float(i)*0.5235988; vec2 o = vec2(cos(t),sin(t))*uTexel*uP[0]; a += texture2D(uCurv, vUv + o).r + texture2D(uCurv, vUv + o*0.5).r; }
+    float v = clamp((a/24.0 - 0.5)*2.0, 0.0, 1.0);
+    g = clamp((v - (uP[1] - 0.5)*0.5)*uP[2], 0.0, 1.0);
+  }
+  else if(uType==14){   // sun bleach
+    float ang = acos(clamp(dot(N, uDir), -1.0, 1.0));
+    g = 1.0 - smoothstep(uP[0] - uP[1]*0.5, uP[0] + uP[1]*0.5 + 1e-4, ang);
+    g *= mix(1.0, clamp(fbm(p*uScale + uSeed*13.7)*1.5, 0.0, 1.0), uP[2]);
+    g *= mix(1.0, aoV(), uP[3]);
+  }
+  else if(uType==15){   // grime streaks
+    vec3 ax = abs(uDir); vec3 q = p*uScale; q = q*(vec3(1.0) - ax*(1.0 - 1.0/uP[0]));
+    float st = fbm(q + uSeed*9.1);
+    float side = sqrt(clamp(1.0 - abs(dot(N, uDir)), 0.0, 1.0));
+    g = lvl(st, uP[1], uP[2]) * side * mix(1.0, clamp(1.3 - aoV(), 0.0, 1.0), uP[3]);
+  }
+  else if(uType==17) g = tiles(p, N);
+  if(uInvert>0.5) g = 1.0-g;
+  gl_FragColor = vec4(vec3(g),1.0);
+}`, {
+  uType: { value: 0 }, uMin: { value: new THREE.Vector3() }, uSize: { value: new THREE.Vector3(1, 1, 1) }, uDir: { value: new THREE.Vector3(0, 1, 0) },
+  uAxis: { value: new THREE.Vector3(0, 1, 0) }, uScale: { value: 6 }, uSeed: { value: 1 }, uInvert: { value: 0 }, uHasAO: { value: 0 }, uImgSize: { value: 256 },
+  uCurv: { value: null }, uAO: { value: null }, uThick: { value: null }, uHgt: { value: null }, uTileImg: { value: null },
+  uMicro: { value: null }, uMicroOn: { value: 0 }, uMicroAmt: { value: 0.5 }, uTexel: { value: new THREE.Vector2(1 / 1024, 1 / 1024) },
+  uP: { value: new Array(32).fill(0) },
+});
+
+// ink lines: distance (in model space) to the feature edges found on the mesh. Each triangle carries the indices of
+// up to 8 nearby edges (aS0, aS1); the edges' end points live in a float texture (2 texels per edge).
+const VS_INK = /* glsl */`attribute vec4 aS0, aS1; varying vec3 vPos; varying vec3 vNrm; varying vec2 vUv; varying vec4 vS0, vS1;
+void main(){ vPos = position; vNrm = normal; vUv = uv; vS0 = aS0; vS1 = aS1; gl_Position = vec4(uv*2.0-1.0, 0.0, 1.0); }`;
+export const matInk = uvMat(`${GLSL_NOISE}
+uniform sampler2D uSeg, uNrm, uCurv; uniform vec2 uSegSize, uTexel; uniform float uW, uSoft, uTaper, uWob, uGap, uScale, uSeed, uDetail, uDetThr, uHasN, uHasC, uInvert, uDiag;
+varying vec3 vPos; varying vec3 vNrm; varying vec2 vUv; varying vec4 vS0, vS1;
+vec4 segT(float i, float k){ float t = i*2.0 + k; vec2 c = vec2(mod(t, uSegSize.x), floor(t/uSegSize.x)); return texture2D(uSeg, (c + 0.5)/uSegSize); }
+float segD(float fi){
+  float i = floor(fi + 0.5); if(i < 0.0) return 1e9;
+  vec4 a = segT(i, 0.0), b = segT(i, 1.0); vec3 ab = b.xyz - a.xyz;
+  float h = clamp(dot(vPos - a.xyz, ab)/max(dot(ab, ab), 1e-20), 0.0, 1.0);
+  float w = uW * mix(1.0, 0.25 + 0.75*a.w, uTaper);
+  return length(vPos - a.xyz - ab*h) / max(w, 1e-12);
+}
+void main(){
+  float d = 1e9;
+  d = min(d, segD(vS0.x)); d = min(d, segD(vS0.y)); d = min(d, segD(vS0.z)); d = min(d, segD(vS0.w));
+  d = min(d, segD(vS1.x)); d = min(d, segD(vS1.y)); d = min(d, segD(vS1.z)); d = min(d, segD(vS1.w));
+  vec3 p = vPos/uDiag;
+  if(uWob > 0.0) d /= max(0.05, 1.0 + (fbm(p*uScale + uSeed*7.3) - 0.5)*2.4*uWob);
+  float aa = max(fwidth(d), 1e-4);
+  float g = 1.0 - smoothstep(1.0 - max(uSoft, aa), 1.0 + aa, d);
+  if(uGap > 0.0) g *= smoothstep(uGap - 0.06, uGap + 0.06, fbm(p*uScale*0.6 + uSeed*3.1 + 17.0));
+  if(uDetail > 0.0 && uHasC > 0.5){   // ridges and valleys of the baked curvature (bevels, sculpted creases)
+    float c = abs(texture2D(uCurv, vUv).r - 0.5)*2.0;
+    g = max(g, smoothstep(uDetThr, uDetThr*1.6 + 0.02, c) * uDetail);
+  }
+  if(uDetail > 0.0 && uHasN > 0.5){   // creases of the baked normal map (Sobel on the normal vectors)
+    vec2 t = uTexel*1.5;
+    vec3 n00 = texture2D(uNrm, vUv + vec2(-t.x, -t.y)).xyz, n10 = texture2D(uNrm, vUv + vec2(0.0, -t.y)).xyz, n20 = texture2D(uNrm, vUv + vec2(t.x, -t.y)).xyz;
+    vec3 n01 = texture2D(uNrm, vUv + vec2(-t.x, 0.0)).xyz, n21 = texture2D(uNrm, vUv + vec2(t.x, 0.0)).xyz;
+    vec3 n02 = texture2D(uNrm, vUv + vec2(-t.x, t.y)).xyz, n12 = texture2D(uNrm, vUv + vec2(0.0, t.y)).xyz, n22 = texture2D(uNrm, vUv + vec2(t.x, t.y)).xyz;
+    vec3 gx = (n20 + 2.0*n21 + n22) - (n00 + 2.0*n01 + n02), gy = (n02 + 2.0*n12 + n22) - (n00 + 2.0*n10 + n20);
+    float e = sqrt(dot(gx, gx) + dot(gy, gy));
+    g = max(g, smoothstep(uDetThr, uDetThr*1.6 + 0.02, e) * uDetail);
+  }
+  if(uInvert > 0.5) g = 1.0 - g;
+  gl_FragColor = vec4(vec3(g), 1.0);
+}`, {
+  uSeg: { value: null }, uNrm: { value: null }, uSegSize: { value: new THREE.Vector2(2, 1) }, uTexel: { value: new THREE.Vector2(1 / 1024, 1 / 1024) },
+  uW: { value: 0.01 }, uSoft: { value: 0.1 }, uTaper: { value: 0.5 }, uWob: { value: 0 }, uGap: { value: 0 }, uScale: { value: 20 }, uSeed: { value: 1 },
+  uDetail: { value: 0 }, uDetThr: { value: 0.25 }, uHasN: { value: 0 }, uHasC: { value: 0 }, uCurv: { value: null }, uInvert: { value: 0 }, uDiag: { value: 1 },
+}, {}, VS_INK);
+
+// anchor reference: a mask from what the stack looked like at an anchor point (value, or its edges / cavities)
+export const matAnchor = passMat(`uniform sampler2D uSrc; uniform int uLum, uMode; uniform vec2 uTexel; uniform float uRadius, uContrast, uBias, uInvert; varying vec2 vUv;
+float v(vec2 uv){ vec4 t = texture2D(uSrc, uv); return uLum==1 ? dot(t.rgb, vec3(.2126,.7152,.0722)) : t.r; }
+void main(){
+  float c = v(vUv), g;
+  if(uMode==0) g = (c-0.5)*uContrast + 0.5 + uBias;
+  else {
+    float a = 0.0; for(int i=0;i<12;i++){ float t = float(i)*0.5236; a += v(vUv + vec2(cos(t),sin(t))*uTexel*uRadius); } a /= 12.0;
+    float d = (c - a)*uContrast*12.0; g = (uMode==1 ? d : -d) + uBias;
+  }
+  g = clamp(g, 0.0, 1.0); if(uInvert>0.5) g = 1.0-g;
+  gl_FragColor = vec4(g,g,g,1.0);
+}`, { uSrc: { value: null }, uLum: { value: 0 }, uMode: { value: 0 }, uTexel: { value: new THREE.Vector2() }, uRadius: { value: 3 }, uContrast: { value: 1 }, uBias: { value: 0 }, uInvert: { value: 0 } });
+
+// ---------------------------------------------------------------- material fill: texture-driven channels
+// uCh: 0 color, 1 scalar (rough/metal/height/emissive), 2 normal
+// uSel: which component the scalar comes from (0 r, 1 g, 2 b, 3 luminance)
+export const matFill = uvMat(`${GLSL_SRGB}
+uniform sampler2D uTex, uAO; uniform int uCh, uSel, uProj, uPAxis; uniform float uHasAO, uAOAmt; uniform vec3 uCtr;
+uniform float uScale, uRot, uSharp, uInvert, uMul, uAdd, uFlipY, uNStr, uHue, uSat, uBright, uContrast, uWorld;
+uniform vec2 uOff; uniform vec3 uMin, uTint; uniform float uSize;
+varying vec3 vPos; varying vec3 vNrm; varying vec4 vTan; varying vec2 vUv;
+
+vec2 rot2(vec2 v, float a){ float c=cos(a), s=sin(a); return vec2(c*v.x - s*v.y, s*v.x + c*v.y); }
+vec2 xf(vec2 uv){ return rot2(uv*uScale, uRot) + uOff; }
+
+vec3 rgb2hsv(vec3 c){ vec4 K=vec4(0.,-1./3.,2./3.,-1.); vec4 p=mix(vec4(c.bg,K.wz),vec4(c.gb,K.xy),step(c.b,c.g)); vec4 q=mix(vec4(p.xyw,c.r),vec4(c.r,p.yzx),step(p.x,c.r)); float d=q.x-min(q.w,q.y); float e=1e-10; return vec3(abs(q.z+(q.w-q.y)/(6.*d+e)),d/(q.x+e),q.x); }
+vec3 hsv2rgb(vec3 c){ vec4 K=vec4(1.,2./3.,1./3.,3.); vec3 p=abs(fract(c.xxx+K.xyz)*6.-K.www); return c.z*mix(K.xxx,clamp(p-K.xxx,0.,1.),c.y); }
+
+vec4 sampleUV(sampler2D t, vec2 uv){ return texture2D(t, xf(uv)); }
+// planar, spherical and cylindrical projections (object space); the wrap seam keeps sharp mips (smaller of two gradients)
+vec2 projUV(){
+  vec3 p = (vPos-uMin)/uSize; vec3 d = vPos-uCtr;
+  vec3 a = uPAxis==0 ? d.yxz : uPAxis==2 ? d.xzy : d;   // the projection axis becomes y
+  if(uProj==2) return uPAxis==0 ? p.zy : uPAxis==1 ? p.xz : p.xy;
+  float u = atan(a.z, a.x)/6.2831853 + 0.5;
+  if(uProj==3) return vec2(u, 1.0 - acos(clamp(a.y/max(length(a),1e-6), -1.0, 1.0))/3.1415927);
+  return vec2(u, a.y/uSize + 0.5);
+}
+vec4 sampleProj(sampler2D t){
+  vec2 uv = projUV(); vec2 A = xf(uv), B = xf(vec2(fract(uv.x+0.5), uv.y));
+  vec2 dx = dFdx(A), dy = dFdy(A), dx2 = dFdx(B), dy2 = dFdy(B);
+  if(uProj!=2 && dot(dx2,dx2)+dot(dy2,dy2) < dot(dx,dx)+dot(dy,dy)){ dx = dx2; dy = dy2; }
+  return textureGrad(t, A, dx, dy);
+}
+
+
+// triplanar weights and projected uvs (object space, scaled so the model's largest side spans uScale tiles)
+vec3 triW(vec3 n){ vec3 w = pow(abs(n), vec3(uSharp)); return w/(w.x+w.y+w.z); }
+void triUVs(vec3 n, out vec2 ux, out vec2 uy, out vec2 uz){
+  vec3 p = (vPos-uMin)/uSize;
+  vec3 s = sign(n); s = vec3(s.x==0.0?1.0:s.x, s.y==0.0?1.0:s.y, s.z==0.0?1.0:s.z);
+  ux = xf(vec2(p.z*s.x, p.y)); uy = xf(vec2(p.x*s.y, p.z)); uz = xf(vec2(-p.x*s.z, p.y));
+}
+vec4 sampleTri(sampler2D t, vec3 n){ vec2 a,b,c; triUVs(n,a,b,c); vec3 w = triW(n); return texture2D(t,a)*w.x + texture2D(t,b)*w.y + texture2D(t,c)*w.z; }
+vec4 sampleAny(sampler2D t, vec3 N){ return uProj==0 ? sampleUV(t, vUv) : uProj==1 ? sampleTri(t, N) : sampleProj(t); }
+
+float pick(vec4 t){ return uSel==0?t.r:uSel==1?t.g:uSel==2?t.b:uSel==4?t.a:dot(t.rgb,vec3(.2126,.7152,.0722)); }
+
+vec3 tnormal(vec4 t){ vec3 n = t.xyz*2.0-1.0; if(uFlipY>0.5) n.y = -n.y; n.xy *= uNStr; return n; }
+
+void main(){
+  vec3 N = normalize(vNrm);
+  if(uCh==2){
+    vec3 T = vTan.xyz; float tl = length(T);
+    T = tl>1e-6 ? T/tl : normalize(abs(N.y)<0.99 ? cross(vec3(0,1,0),N) : cross(vec3(1,0,0),N));
+    T = normalize(T - N*dot(N,T));
+    vec3 B = cross(N, T) * (vTan.w < 0.0 ? -1.0 : 1.0);
+    vec3 n;
+    if(uProj!=1){
+      n = tnormal(sampleAny(uTex, N)); n.xy = rot2(n.xy, -uRot); n = normalize(n);
+    } else {
+      vec2 a,b,c; triUVs(N,a,b,c); vec3 w = triW(N);
+      vec3 s = sign(N); s = vec3(s.x==0.0?1.0:s.x, s.y==0.0?1.0:s.y, s.z==0.0?1.0:s.z);
+      vec3 tx = tnormal(texture2D(uTex,a)); tx.xy = rot2(tx.xy,-uRot); tx.x *= s.x;
+      vec3 ty = tnormal(texture2D(uTex,b)); ty.xy = rot2(ty.xy,-uRot); ty.x *= s.y;
+      vec3 tz = tnormal(texture2D(uTex,c)); tz.xy = rot2(tz.xy,-uRot); tz.x *= -s.z;
+      // whiteout blend each plane's normal into object space
+      vec3 nx = vec3(tx.xy + N.zy, abs(tx.z)*N.x).zyx;
+      vec3 ny = vec3(ty.xy + N.xz, abs(ty.z)*N.y).xzy;
+      vec3 nz = vec3(tz.xy + N.xy, abs(tz.z)*N.z);
+      vec3 wn = normalize(nx*w.x + ny*w.y + nz*w.z);
+      n = normalize(vec3(dot(wn,T), dot(wn,B), dot(wn,N)));
+    }
+    gl_FragColor = vec4(n*0.5+0.5, 1.0);
+    return;
+  }
+  vec4 t = sampleAny(uTex, N);
+  if(uCh==0){
+    vec3 c = t.rgb;
+    if(uHasAO>0.5){ vec4 ao = sampleAny(uAO, N); float a = pick(ao); c *= mix(1.0, a, uAOAmt); }
+    vec3 hsv = rgb2hsv(c); hsv.x = fract(hsv.x + uHue); hsv.y = clamp(hsv.y*uSat, 0.0, 1.0); c = hsv2rgb(hsv);
+    c = (c - 0.5)*uContrast + 0.5 + uBright;
+    c *= uTint;
+    gl_FragColor = vec4(clamp(c,0.0,1.0), 1.0);
+    return;
+  }
+  float v = pick(t);
+  if(uInvert>0.5) v = 1.0-v;
+  v = v*uMul + uAdd;
+  gl_FragColor = vec4(vec3(clamp(v,0.0,1.0)), 1.0);
+}`, {
+  uTex: { value: null }, uAO: { value: null }, uCh: { value: 0 }, uSel: { value: 0 }, uProj: { value: 0 }, uPAxis: { value: 1 }, uCtr: { value: new THREE.Vector3() }, uHasAO: { value: 0 }, uAOAmt: { value: 0 },
+  uScale: { value: 1 }, uRot: { value: 0 }, uSharp: { value: 4 }, uInvert: { value: 0 }, uMul: { value: 1 }, uAdd: { value: 0 }, uFlipY: { value: 0 }, uNStr: { value: 1 },
+  uHue: { value: 0 }, uSat: { value: 1 }, uBright: { value: 0 }, uContrast: { value: 1 }, uWorld: { value: 0 },
+  uOff: { value: new THREE.Vector2() }, uMin: { value: new THREE.Vector3() }, uTint: { value: new THREE.Vector3(1, 1, 1) }, uSize: { value: 1 },
+}, {}, VS_UV_T);
+
+export const matPick = passMat(`uniform sampler2D uSrc; uniform vec2 uAt; varying vec2 vUv; void main(){ gl_FragColor = vec4(texture2D(uSrc, uAt).rgb, 1.0); }`,
+  { uSrc: { value: null }, uAt: { value: new THREE.Vector2() } });
+
+export const matDepth = new THREE.ShaderMaterial({
+  vertexShader: `uniform mat4 uRefl; varying float vD; void main(){ vec4 mv = modelViewMatrix * (uRefl * vec4(position,1.0)); vD = -mv.z; gl_Position = projectionMatrix * mv; }`,
+  fragmentShader: `uniform float uFar; varying float vD; void main(){ gl_FragColor = vec4(vD/uFar, 0.0, 0.0, 1.0); }`,
+  uniforms: { uRefl: { value: new THREE.Matrix4() }, uFar: { value: 100 } }, side: THREE.DoubleSide,
+});
+
+// viewport inspection: raw channels, UV checker, UV overlap heat
+export const matInspect = new THREE.ShaderMaterial({
+  vertexShader: `varying vec2 vUv; varying vec3 vVN; varying vec3 vPos; void main(){ vUv = uv; vPos = position; vVN = normalize(normalMatrix*normal); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+  fragmentShader: `uniform sampler2D uTex, uOverlap; uniform int uMode; uniform float uRes, uTarget; varying vec2 vUv; varying vec3 vVN; varying vec3 vPos;
+  void main(){
+    vec3 c;
+    if(uMode==0) c = texture2D(uTex, vUv).rgb;
+    else if(uMode==1) c = vec3(texture2D(uTex, vUv).r);
+    else if(uMode==5){
+      // texel density: texels per model unit here, against the model's average (blue: blurrier, green: even, red: sharper)
+      float uvA = abs(dFdx(vUv).x*dFdy(vUv).y - dFdx(vUv).y*dFdy(vUv).x); float wA = length(cross(dFdx(vPos), dFdy(vPos)));
+      float d = sqrt(uvA/max(wA,1e-12))*uRes; float r = clamp(log2(max(d,1e-6)/max(uTarget,1e-6)), -2.0, 2.0);
+      c = r < 0.0 ? mix(vec3(0.35,0.78,0.42), vec3(0.2,0.42,0.95), -r*0.5) : mix(vec3(0.35,0.78,0.42), vec3(0.93,0.3,0.25), r*0.5);
+      vec2 g = floor(vUv*32.0); c *= 0.9 + 0.1*mod(g.x+g.y, 2.0); }
+    else if(uMode==3){ vec2 g = floor(vUv*16.0); float k = mod(g.x+g.y, 2.0); c = mix(vec3(0.16,0.17,0.2), vec3(0.82,0.83,0.86), k);
+      if(vUv.x<0.0||vUv.x>1.0||vUv.y<0.0||vUv.y>1.0) c = vec3(0.95,0.2,0.85); }
+    else { float o = texture2D(uOverlap, vUv).r; c = o>0.2 ? vec3(0.93,0.33,0.28) : vec3(0.33,0.66,0.45);
+      if(vUv.x<0.0||vUv.x>1.0||vUv.y<0.0||vUv.y>1.0) c = vec3(0.95,0.2,0.85); }
+    if(uMode>=3) c *= 0.62 + 0.38*abs(normalize(vVN).z);
+    gl_FragColor = vec4(c,1.0);
+  }`,
+  uniforms: { uTex: { value: null }, uOverlap: { value: null }, uMode: { value: 0 }, uRes: { value: 1024 }, uTarget: { value: 100 } },
+});
+
+// 2D texture view
+export const mat2D = new THREE.ShaderMaterial({
+  vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+  fragmentShader: `uniform sampler2D uTex, uMask; uniform int uMode; uniform float uChecker; varying vec2 vUv;
+  void main(){
+    vec3 c = uMode==1 ? vec3(textureLod(uTex,vUv,0.0).r) : textureLod(uTex,vUv,0.0).rgb;
+    if(uMode==3){ vec2 g = floor(vUv*16.0); c = mix(vec3(0.16,0.17,0.2), vec3(0.82,0.83,0.86), mod(g.x+g.y,2.0)); }
+    float m = texture2D(uMask,vUv).r;
+    gl_FragColor = vec4(mix(c*0.3+vec3(0.02), c, m), 1.0);
+  }`,
+  uniforms: { uTex: { value: null }, uMask: { value: null }, uMode: { value: 0 }, uChecker: { value: 0 } }, depthTest: false,
+});
+
+// ---------------------------------------------------------------- decals
+// Renders a decal into texture space: rgb = picture colour, a = coverage.
+// uProj 0 planar (box projection along the normal, optional occlusion), 1 wrap / text on a path (per-vertex
+// surface coordinates in dcoord), 2 placed in the UV square (2D view).
+export const matDecal = new THREE.ShaderMaterial({
+  vertexShader: `attribute vec3 dcoord; varying vec3 vPos; varying vec3 vNrm; varying vec2 vUv; varying vec2 vD; varying float vOk;
+  void main(){ vPos = position; vNrm = normal; vUv = uv; vD = dcoord.xy; vOk = dcoord.z; gl_Position = vec4(uv*2.0-1.0, 0.0, 1.0); }`,
+  fragmentShader: `uniform int uProj; uniform vec3 uC, uT, uB, uN; uniform vec2 uHalf; uniform float uBiasD, uDepth, uCos, uOcc, uFar, uAng, uUseA, uFlipX, uOutCov;
+  uniform vec4 uUV; uniform mat4 uDV, uDP; uniform sampler2D uDepthT, uTex; uniform int uTileMode; uniform vec2 uTile; uniform float uGap, uStagger; varying vec3 vPos; varying vec3 vNrm; varying vec2 vUv; varying vec2 vD; varying float vOk;
+  void main(){
+    vec2 q; float fade = 1.0;
+    if(uProj==2){ vec2 d = vUv - uUV.xy; float c = cos(uAng), s = sin(uAng); q = vec2(c*d.x + s*d.y, -s*d.x + c*d.y)/uUV.zw; }
+    else if(uProj==1){ if(vOk < 0.999) discard; q = vD/uHalf; }
+    else {
+      vec3 d = vPos - uC; q = vec2(dot(d,uT), dot(d,uB))/uHalf; float z = dot(d,uN);
+      if(abs(z) > uDepth) discard;
+      fade = smoothstep(uCos, uCos + 0.2, dot(normalize(vNrm), uN));
+      if(fade <= 0.0) discard;
+      if(uOcc > 0.5){ vec4 mv = uDV*vec4(vPos,1.0); vec4 cl = uDP*mv; vec2 sc = cl.xy/cl.w*0.5+0.5;
+        if(sc.x>=0.0 && sc.x<=1.0 && sc.y>=0.0 && sc.y<=1.0){ float dd = texture2D(uDepthT, sc).r; if(-mv.z/uFar > dd + uBiasD) discard; } }
+    }
+    if(abs(q.x) > 1.0 || abs(q.y) > 1.0) discard;
+    vec2 tuv = q*0.5 + 0.5; if(uFlipX > 0.5) tuv.x = 1.0 - tuv.x;
+    vec4 t;
+    if(uTileMode > 0){
+      // tile / repeat: the picture repeats uTile times across the decal (mirrored every other tile in mode 2),
+      // with a gap between tiles and every other row shifted (bricks, grilles)
+      vec2 g = tuv*uTile; float row = floor(g.y); g.x += uStagger*mod(row, 2.0);
+      vec2 cell = floor(g); vec2 f = fract(g);
+      if(uTileMode == 2) f = mix(f, 1.0 - f, mod(cell, 2.0));
+      if(uGap > 0.0){ f = (f - 0.5)/(1.0 - uGap) + 0.5; if(f.x < 0.0 || f.x > 1.0 || f.y < 0.0 || f.y > 1.0) discard; }
+      vec2 dg = tuv*uTile/(1.0 - uGap);
+      t = textureGrad(uTex, f, dFdx(dg), dFdy(dg));
+    } else t = texture2D(uTex, tuv);
+    float a = (uUseA > 0.5 ? t.a : dot(t.rgb, vec3(0.3333))) * fade;
+    if(a <= 0.0) discard;
+    gl_FragColor = uOutCov > 0.5 ? vec4(a) : vec4(t.rgb, a);
+  }`,
+  uniforms: {
+    uProj: { value: 0 }, uC: { value: new THREE.Vector3() }, uT: { value: new THREE.Vector3(1, 0, 0) }, uB: { value: new THREE.Vector3(0, 1, 0) }, uN: { value: new THREE.Vector3(0, 0, 1) },
+    uHalf: { value: new THREE.Vector2(1, 1) }, uBiasD: { value: 0.004 }, uDepth: { value: 1 }, uCos: { value: 0.05 }, uOcc: { value: 0 }, uFar: { value: 1 }, uAng: { value: 0 }, uUseA: { value: 1 }, uFlipX: { value: 0 }, uOutCov: { value: 0 },
+    uUV: { value: new THREE.Vector4(0.5, 0.5, 0.1, 0.1) }, uTileMode: { value: 0 }, uTile: { value: new THREE.Vector2(1, 1) }, uGap: { value: 0 }, uStagger: { value: 0 }, uDV: { value: new THREE.Matrix4() }, uDP: { value: new THREE.Matrix4() }, uDepthT: { value: null }, uTex: { value: null },
+  },
+  depthTest: false, depthWrite: false, side: THREE.DoubleSide,
+});
+/** Lay a rendered decal (rgb colour, a coverage) over one channel of a layer. */
+export const matDecalApply = passMat(`${GLSL_STROKE}
+uniform sampler2D uOld, uD; uniform vec4 uVal; uniform float uUseColor, uOpacity; varying vec2 vUv;
+void main(){ vec4 d = texture2D(uD, vUv); vec4 v = uUseColor > 0.5 ? vec4(d.rgb, 1.0) : uVal; gl_FragColor = applyStroke(texture2D(uOld, vUv), clamp(d.a*uOpacity, 0.0, 1.0), 0, v); }`,
+{ uOld: { value: null }, uD: { value: null }, uVal: { value: new THREE.Vector4() }, uUseColor: { value: 0 }, uOpacity: { value: 1 }, ...srcU() });
+
+// ---------------------------------------------------------------- geometry mask
+export const GEO_MAX = 1024;
+/** A layer's geometry mask as coverage: each triangle draws 1 if its part is on, 0 if hidden, with MAX blending,
+ *  so a texel stays visible when any visible part uses it (parts that share UV space share their texels). */
+export const matGeoCover = uvMat(`uniform sampler2D uFlags; varying float vPart;
+void main(){ float on = texture2D(uFlags, vec2((floor(vPart+0.5)+0.5)/${GEO_MAX}.0, 0.5)).r; gl_FragColor = vec4(on, on, on, 1.0); }`,
+{ uFlags: { value: null } }, { blending: THREE.CustomBlending, blendEquation: THREE.MaxEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor }, VS_UV_P);
+
+// ---------------------------------------------------------------- projection (stencil), smudge
+/** The projection image as the camera sees it, laid into texture space: each texel looks up where it lands on screen
+ *  and reads the image placed there (rgb colour, a = inside the image). */
+export const matStencilUV = uvMat(`uniform sampler2D uImg; uniform vec2 uCenter; uniform float uScale, uRot, uAspV, uAspI, uFlipY; varying vec4 vClip;
+void main(){
+  if(vClip.w <= 0.0) { gl_FragColor = vec4(0.0); return; }
+  vec2 s = (vClip.xy/vClip.w)*0.5+0.5;
+  vec2 d = s - uCenter; d.x *= uAspV;
+  float c = cos(-uRot), sn = sin(-uRot); d = vec2(c*d.x - sn*d.y, sn*d.x + c*d.y);
+  d /= uScale; d.x /= uAspI; vec2 q = d + 0.5;
+  if(q.x < 0.0 || q.y < 0.0 || q.x > 1.0 || q.y > 1.0) { gl_FragColor = vec4(0.0); return; }
+  if(uFlipY > 0.5) q.y = 1.0 - q.y;
+  gl_FragColor = texture2D(uImg, q);
+}`, { uImg: { value: null }, uCenter: { value: new THREE.Vector2(0.5, 0.5) }, uScale: { value: 0.6 }, uRot: { value: 0 }, uAspV: { value: 1 }, uAspI: { value: 1 }, uFlipY: { value: 0 }, uMVP: { value: new THREE.Matrix4() } },
+{}, `uniform mat4 uMVP; varying vec4 vClip; void main(){ vClip = uMVP*vec4(position,1.0); gl_Position = vec4(uv*2.0-1.0, 0.0, 1.0); }`);
+
+/** Smudge: under the brush, pull the layer along the stroke (read it from where the brush came from). */
+export const matSmudge = passMat(`uniform sampler2D uOld, uStroke, uGeoT; uniform vec2 uD; uniform float uStr, uHasGeo; varying vec2 vUv;
+void main(){
+  float k = clamp(texture2D(uStroke, vUv).r, 0.0, 1.0)*uStr; if(uHasGeo>0.5) k *= texture2D(uGeoT, vUv).r;
+  vec4 o = texture2D(uOld, vUv), s = texture2D(uOld, vUv - uD);
+  gl_FragColor = mix(o, s, k);
+}`, { uOld: { value: null }, uStroke: { value: null }, uGeoT: { value: null }, uD: { value: new THREE.Vector2() }, uStr: { value: 0.5 }, uHasGeo: { value: 0 } });
+
+// ---------------------------------------------------------------- layer content effects (filters on a layer's own paint / fill)
+// uKind: 0 hue/sat/lightness (colour), 1 levels, 2 blur (one direction), 3 sharpen, 4 warp, 5 invert, 6 brightness/contrast
+// Content with coverage (paint layers) is filtered premultiplied so empty texels do not bleed in.
+export const matCfx = passMat(`${GLSL_NOISE}
+uniform sampler2D uSrc; uniform int uKind; uniform vec4 uP, uQ; uniform vec2 uTexel, uDir; uniform float uColor; varying vec2 vUv;
+vec3 rgb2hsv2(vec3 c){ vec4 K=vec4(0.,-1./3.,2./3.,-1.); vec4 p=mix(vec4(c.bg,K.wz),vec4(c.gb,K.xy),step(c.b,c.g)); vec4 q=mix(vec4(p.xyw,c.r),vec4(c.r,p.yzx),step(p.x,c.r)); float d=q.x-min(q.w,q.y); float e=1e-10; return vec3(abs(q.z+(q.w-q.y)/(6.*d+e)),d/(q.x+e),q.x); }
+vec3 hsv2rgb2(vec3 c){ vec4 K=vec4(1.,2./3.,1./3.,3.); vec3 p=abs(fract(c.xxx+K.xyz)*6.-K.www); return c.z*mix(K.xxx,clamp(p-K.xxx,0.,1.),c.y); }
+vec4 pm(vec2 uv){ vec4 t = texture2D(uSrc, uv); return vec4(t.rgb*t.a, t.a); }
+vec4 unpm(vec4 t){ return t.a > 1e-5 ? vec4(t.rgb/t.a, t.a) : vec4(0.0); }
+void main(){
+  vec4 o = texture2D(uSrc, vUv);
+  if(uKind==0){ vec3 h = rgb2hsv2(o.rgb); h.x = fract(h.x + uP.x); h.y = clamp(h.y*uP.y, 0.0, 1.0); vec3 c = hsv2rgb2(h); c = uP.z >= 0.0 ? mix(c, vec3(1.0), uP.z) : c*(1.0+uP.z); gl_FragColor = vec4(c, o.a); return; }
+  if(uKind==1){ vec3 v = clamp((o.rgb-uP.x)/max(uP.y-uP.x,1e-4), 0.0, 1.0); v = pow(v, vec3(1.0/max(uP.z,1e-3))); gl_FragColor = vec4(mix(vec3(uQ.x), vec3(uQ.y), v), o.a); return; }
+  if(uKind==2){
+    float r = uP.x; float sigma = max(r*0.5, 0.5); vec4 acc = vec4(0.0); float w = 0.0;
+    for(int i=-16;i<=16;i++){ float x = float(i)*r/16.0; float k = exp(-0.5*x*x/(sigma*sigma)); acc += pm(vUv + uDir*x)*k; w += k; }
+    gl_FragColor = unpm(acc/w); return; }
+  if(uKind==3){
+    vec2 d = uTexel*uP.y; vec4 a = (pm(vUv+vec2(d.x,0.0))+pm(vUv-vec2(d.x,0.0))+pm(vUv+vec2(0.0,d.y))+pm(vUv-vec2(0.0,d.y)))*0.25;
+    vec4 c = pm(vUv); vec4 s = c + (c-a)*uP.x*2.0; s.a = c.a; gl_FragColor = unpm(clamp(s, 0.0, 1.0)); return; }
+  if(uKind==4){
+    vec3 q = vec3(vUv*uP.y, uP.z*3.1);
+    vec2 off = vec2(fbm(q), fbm(q + vec3(5.2, 1.3, 2.7))) - 0.5;
+    gl_FragColor = texture2D(uSrc, vUv + off*uP.x); return; }
+  if(uKind==5){ gl_FragColor = vec4(mix(o.rgb, 1.0-o.rgb, uP.x), o.a); return; }
+  vec3 c = (o.rgb - 0.5)*uP.y + 0.5 + uP.x; gl_FragColor = vec4(clamp(c, 0.0, 1.0), o.a);
+}`, { uSrc: { value: null }, uKind: { value: 0 }, uP: { value: new THREE.Vector4() }, uQ: { value: new THREE.Vector4(0, 1, 0, 0) }, uTexel: { value: new THREE.Vector2() }, uDir: { value: new THREE.Vector2() }, uColor: { value: 1 } });

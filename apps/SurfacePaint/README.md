@@ -1,0 +1,239 @@
+# SurfacePaint
+
+A local PBR texture painter for Roblox. It runs in your browser and keeps everything in this folder.
+
+
+## Desktop app (no Python, every shortcut free)
+
+Double-click **SurfacePaint.exe**: the app opens in its own window with the server built in. Browser shortcuts
+(Ctrl+P, Ctrl+F, F5, F12…) no longer get in the way, so any key can be mapped; F11 toggles full screen. Exports
+are encoded natively (much faster at 4K). `start.bat` still works if you prefer the browser. Source and build
+notes: `desktop/README.md`.
+
+## Start it
+
+Double-click **start.bat**. A small server starts in a console window and SurfacePaint opens in its own Chrome or Edge window, maximized the first time. After that the window comes back the size you left it, and in full screen if you left it in full screen (F11). Keep the console open while you work; close it to stop.
+
+The app window uses its own browser profile (the `.browser-profile` folder here), so it is a separate window from your normal browser. Your layout, shortcuts and preferences are also copied to `ui_state.json`, so they survive a new profile.
+
+Change `"openBrowser"` in `settings.json` to `"tab"` to open a normal browser tab instead, or `"none"` to open it yourself at http://127.0.0.1:7420.
+
+## Folders
+
+| Folder | What goes there |
+|---|---|
+| `Library\Materials` | PBR sets from Poly Haven, ambientCG or cgbookcase. Zip downloads are unpacked automatically. Use the PNG or JPG versions. |
+| `Library\<any other folder>` | Also scanned for materials and shown as its own group in the shelf (for example `Custom` and `Materials to utilize as presets`). |
+| `Library\Smart Materials` | Smart material presets (`*.smart.json`). |
+| `Library\Custom` | Your own materials, plus smart materials you save from the app. |
+| `Library\Alphas` | Grayscale brush shapes (white paints). |
+| `Library\Decals` | Transparent PNGs (usable as brush shapes for now). |
+| `Library\HDRIs` | `.hdr` or `.exr` skies for viewport lighting. |
+| `Model Presets For texture tests` | Meshes offered as presets in the New project window. |
+| `Models` | Optional place for meshes. Any path on your PC works. |
+| `Projects` | Saved projects (`.sfp`), plus `.autosave`. |
+| `Exports` | One subfolder per export, ready to upload to Roblox. |
+
+Press the refresh button in the shelf after adding library files.
+
+## Starting a project
+
+When SurfacePaint opens (and there is no unsaved work to recover) it shows the **New project** window: pick a model preset, a recent file, or press Select to choose any mesh. **Texture sets** decide how the model is cut into parts that each have their own layers and export their own maps:
+
+- **One per material** (like Substance): every Blender material is a set.
+- **One per vertex colour**: paint Color Attributes in Blender and export them with the mesh (OBJ: *Color Attributes*, glTF: *Vertex Colors*, FBX: *Vertex Colors*). Each colour becomes a set.
+- **Whole model as one**: one set, one stack of layers. To still mask parts on it, bake the **ID** map with *Vertex color* (or *Material*) as the colour source and use a Color selection mask.
+
+Change it any time with **Split by** at the top of the Texture set list; your layers come along. Ctrl or Shift+click sets to select several: new layers, materials and smart materials then go into each, and layers made that way stay linked so editing one edits its twins.
+
+## Smart materials
+
+The Smart materials group in the shelf holds layer stacks built from your library materials (worn painted metal, mossy rock, grimy tiles…). Drag one onto the model or the layer stack, or double-click it. It arrives as a folder you can open and tweak. If its masks need baked maps (curvature, ambient occlusion), SurfacePaint bakes them for you first. Right-click any folder or fill layer › **Save as smart material…** to keep your own in `Library\Custom`.
+
+## Blender to SurfacePaint to Roblox
+
+1. Export your mesh from Blender as FBX, OBJ, GLB or glTF (for a .gltf with separate files, pick the .gltf by path, or upload it together with its .bin and textures).
+2. In SurfacePaint, **File › New**, pick the file (Browse… opens the Windows picker), choose a texture size.
+3. Paint. Every time you export again from Blender to the same file, SurfacePaint reloads the mesh and keeps your layers.
+4. **File › Export textures** writes `_ALB`, `_NOR`, `_RGH`, `_MET` and `_EmissiveMask` PNGs plus a Luau snippet into `Exports\<name>\`.
+
+If the mesh had no UVs (or you pressed *Generate new UVs*), tick **Mesh with these UVs** when exporting and import that `.obj` into Studio, so the textures line up.
+
+## The window
+
+The default layout matches Substance Painter 9/10: the Assets panel on the left, the 2D and 3D views in the middle, and the Texture set list, Layers / Texture set settings and Properties on the right. Display settings, History and Log sit in the side bar on the far right.
+
+- **Move any panel** by dragging its tab: onto another panel to become a tab, onto its top or bottom half to stack above or below, to the left, right or bottom edge of the viewport to dock there, onto the side bar, or into the viewport to float it.
+- **Window › Workspace** switches between layouts (Substance default, Substance classic, Properties on the left, Big viewport) and saves your own.
+- Closed panels come back from the **Window** menu.
+- F1 shows 2D + 3D, Shift+F2 3D only, F3 2D only, F4 swaps them. The sun button in the 3D header turns the emissive glow preview on and off.
+- **Painting / Baking**: the two icons next to the view selector in the top bar (or Ctrl+B).
+- **Channel solo**: the coloured dots in the 3D header show one channel at a time (click again for the material).
+- **Texel density**: Texture set settings › Mesh & UV shows pixels per unit and has a *Texel density* view (blue blurrier, red sharper). UV overlap, UV checker and Texel density are toggles: press again to return to your previous view.
+- **Roblox daylight** (Display settings): an approximation of Studio's default lighting.
+- **Post effects** (Display settings): depth of field, colour grading and a vignette for screenshots. They never change the exported maps.
+- The bottom-left status line shows the triangles, texture set, selected layer and whether there are **unsaved changes**.
+- **Glow under other layers**: a base colour painted or filled on top hides the emission underneath, in the viewport and in the exported emissive map. Untick *Layers on top cover the glow below* in Display settings for Substance's behaviour (emission shows through layers that paint no emissive).
+- **Environments**: Display settings lists the skies in `Library/HDRIs` (18 Poly Haven skies are included; drop your own .hdr or .exr files in there).
+- **Sun tool** (6 or U): click a spot on the model and the sun turns to shine straight onto it. Its strength and height are in the tool bar and Display settings; untick *Follow environment* to keep it fixed when you rotate the sky.
+
+## Brush
+
+With an alpha picked, the cursor shows that alpha on the surface, turned the way the next stamp will land (brush Angle included). **Material › Paints into** sends the brush to one channel in a click; *Normal* paints relief only.
+
+## Navigating while you edit
+
+With the decal or path tool, the view headers get **Hand** (drag to pan) and **Zoom** (drag up to zoom in) buttons, so you can move around a decal or text without touching it. Holding **Space** pans with any tool.
+
+## Number boxes
+
+Every value box takes typed numbers, also past the end of its slider, up to 10× its end. Only true percentages such as opacity, flow and hardness stay between 0 and 100. With the box selected, the mouse wheel steps the value (Shift: 10 steps). Above the slider's end the wheel only goes down.
+
+**Reset arrows:** a value that differs from its default shows a small blue arrow next to its name. Click it to put that one value back (sliders, number boxes, colour boxes and the brush angle; layer changes can be undone as usual).
+
+## Properties
+
+One **Properties** panel, like Substance. With a paint layer (or a mask's paint effect) selected it shows the tool: the stroke and material previews, then tabs for the tool's own options, **Brush** (size, flow, stroke opacity, spacing, jitter, pressure…), **Alpha** (the brush shape), **Material** and **Effects** (the layer's content effects). Decals, the geometry mask, the sun and the picker show their own options. Fill layers, folders, masks and mask effects show their settings. Symmetry is in the top bar.
+
+## Assets
+
+The Assets panel works like Substance's: *All libraries* at the top, the search box (the chip shows the type you are filtering; × clears it) and a row of type tabs: all assets, favourites, smart materials, materials, alphas, decals, environments, smart masks and brush presets. Docked wide at the bottom, the search sits on the left and the tabs on the right. The bottom row switches between thumbnails and a list, sets the thumbnail size, rescans and opens the Library folder.
+
+- **Right-click** any asset to add it to your **favourites** or give it **tags**. Typing a word finds names and tags; `#rust` finds only that tag.
+- **Brush presets**: *Save as preset…* at the top of the Brush tab keeps the brush, its alpha, the material and the tool in `Library\Brushes`. Double-click one to use it.
+- **Smart masks**: right-click a layer's mask › *Save as smart mask…* keeps its generators, fills, levels and filters in `Library\Smart Masks`. Drag one onto a layer (or double-click with a layer selected) to put that mask on it.
+
+## Painting tools
+
+Hover a tool in the tool strip for a card that explains it and how to use it (it stays open while the mouse is on it).
+
+- **Straight lines**: Shift+drag draws a straight line along the surface, in 15° steps (hold Ctrl for any angle). Shift+click continues from where the last stroke ended.
+- **Pen pressure curve** (Brush tab): drag the two points, or pick Linear, Soft, Firm or S-curve.
+- **Seams**: *Paint across UV seams without gaps* (on by default) carries each stroke a few pixels past its UV island so no line shows at a UV split.
+- **Screen stencil** (Alpha tab): tile an image over the view; the brush only paints where it is white, like spray paint through a stencil.
+- **Particles** now really simulate: rain, drips, dust, splatter and sparks fly, fall, bounce and run with gravity (world down or screen down), drawn as they move, and paint where they land or slide. The stroke finishes when the last particle settles.
+
+- **Projection** (8 or J): pick an image (a decal, a material's colour map or any file). It sits over the 3D view and painting puts it onto the model under the brush. Hold **S**: left drag moves it, right drag scales, middle drag turns it. Base color comes from the image; the other channels from the Material tab.
+- **Clone** (9 or O): Ctrl+click to choose where to copy from, then paint. It copies what you see there (all layers). *Aligned* keeps the same offset between strokes.
+- **Smudge** (0 or N): smears the selected layer's paint along the stroke.
+- **Particles** (Q): drips that run down the surface, rain streaks, dust that settles on surfaces facing up, or splatter. They leave the brush material.
+- **Radial symmetry**: the ✳ button next to X / Y / Z repeats strokes around an axis (wheels, gears, buttons), with the number of copies.
+- **Polygon fill › Select: Rectangle / Lasso**: drag a shape; every face inside it is filled (*Only faces you can see* leaves hidden ones alone).
+
+## Layers
+
+- **Blend modes**: the full Substance list (Normal, Disable, Replace, Multiply, Divide, Darken, Lighten, Linear dodge, Subtract, Difference, Exclusion, Signed addition, Overlay, Screen, burns and dodges, the lights, Tint, Saturation, Color, Value and the three normal-map modes). Folders also have Passthrough.
+- **Double-click** a folder (or its arrow) to fold or unfold it; on a layer with mask effects it shows or hides them.
+- **Layer effects** (right-click › *Add layer effect*, or the Effects tab): Hue / saturation, Levels, Brightness / contrast, Blur, Sharpen, Warp and Invert on the layer's own paint or fill, before it blends. Layers with effects show a purple **fx**.
+- **Fill projection**: UV, tri-planar, planar, spherical or cylindrical (with the axis).
+- **New generators**: Light (the lit side), Edge wear chipped / soft, Sun bleach, Grime streaks and **Ink lines** (toon outline on creases and part borders). Right-click the empty layer list › *Add ink outline layer* sets one up in one click.
+- **Opacity channel / holes**: tick *Opacity* in the brush or fill material and paint or fill it below 50%: the model gets a hole there. Ticking it switches **Texture set settings › Alpha mode** to Transparency (Roblox's SurfaceAppearance.AlphaMode). The viewport cuts clean holes (alpha clip, threshold *Clip below*) and draws the inside of the mesh, slightly darker. Export puts opacity into the alpha of the _ALB (ColorMap) PNG.
+- **4K**: texture sets go up to 4096 × 4096. SurfacePaint shows roughly how much graphics memory that needs; if the graphics card runs out, it says so and your autosave is safe.
+
+## Shortcuts
+
+Help › Controls lists every key. **Edit › Preferences › Shortcuts** lets you change any of them: click the key box and press the new key (Backspace removes it, Esc cancels). Some keys the browser keeps for itself (Ctrl+N, Ctrl+T, Ctrl+W, Ctrl+U), so New project is Ctrl+Alt+N and Ungroup is Ctrl+Shift+G. F2 renames the active layer.
+
+## Polygon fill
+
+Tool 4 lights up the faces under the cursor, in the 3D view and in the 2D (UV) view (blue by default; change it in Edit › Preferences). **Polygon** fills the quad or n-gon as modelled, **Edge loop** the ring of quads along the edge nearest the cursor, like Alt+click in Blender. Click (or drag across several) to fill them with the current material; Shift erases. **W** (or the Wireframe button) shows the mesh edges. Choose what a click selects: Triangle, Face (flat area up to an edge angle), UV island, Mesh piece, or Part. On a fill layer it paints the layer's mask, so you can put a library material on exactly the polygons you want.
+
+## Decals and text
+
+Tool 5 (or D). Pick an image (a Decal or Alpha from the shelf, or **Import image…**) or switch the source to **Text**, then click the model. Text can use the built-in fonts or any font installed on this PC (they are listed from your Windows Fonts folders), with bold, italic, outline, letter spacing, several lines and a bend along an arc.
+
+- **Planar** projects straight along the surface, like a stencil. *Only the surface it sees first* keeps it off parts hidden behind.
+- **Wrap** follows the surface like a sticker, around curves.
+- **2D** places it in the UV square: click the 2D view.
+
+It handles like an image layer in Photoshop:
+
+- Drag inside the frame to move it (Shift keeps it on one axis in 2D). On the model it slides over the surface without twisting.
+- Drag a corner to scale it evenly; hold **Shift** to stretch it freely. Drag a side handle to stretch one direction (Shift keeps the proportions).
+- Hold **Alt** to scale from the centre instead of the opposite side.
+- Move the cursor just outside a corner until it turns into a curved arrow, then drag to rotate; **Shift** snaps to 15°.
+- The exact values are in Properties.
+- Clicking off a selected decal only lets go of it; the next click places a new one.
+- **Paints into** (Material) switches the decal, or the brush, to one channel in a click: Color, Normal (relief only: it paints height, which becomes the normal map), Roughness, Metal or Glow, or back to All.
+- **Text in a mask**: click a layer's mask thumbnail first, then place text or an image. It stays editable (and movable) in the mask, painting white or black, until you bake it.
+- With symmetry on (L), a mirrored copy is made on its own "mirror X" layer, and it follows every edit of the original while both exist. A decal stays live on its paint layer (brush strokes on that layer go over it, the eraser removes it) until you **Bake** it. Del removes the selected decal, Esc lets go of it.
+
+**Tiling:** set *Picture* to **Repeat** (or **Mirror**) to repeat one image across the decal: *Across* and *Down* set the number of tiles, *Gap* the space between them, and *Row shift* moves every other row (50% gives a brick or honeycomb layout). One round hole tiled this way makes a car grille; a rivet makes a row of rivets. With proportions kept, the frame grows so each tile keeps the image's shape.
+
+**Text along a path:** in the Path tool, tick *Write text along the path*. The brush size sets the letter height and the material its colour.
+
+## Anchor points
+
+Right-click a layer › **Add anchor point** to capture the stack as it looks at that layer. Masks above can then read it: **Add effect › Anchor reference** (a channel's value, or the edges / cavities of painted height), or pick the anchor as **Micro details** in an Edges, Cavities or Edge wear generator, so wear follows the bolts and seams you painted.
+
+## Selecting several things
+
+- **Layers**: Ctrl+click adds or removes, Shift+click selects a range, Ctrl+A selects all. Blend, opacity and visibility changes reach every selected layer; fill and mask settings reach the ones of the same kind. Delete, Duplicate and Group into folder work on the whole selection.
+- **Copy and paste layers** with Ctrl C / Ctrl V, also into another texture set. Right-click a texture set › *Copy layers*, then right-click another › *Paste layers on top* or *Replace layers with copied*.
+- Right-click a folder › **Ungroup** (Ctrl+Shift+G) puts its layers back in the stack.
+- **Alt+click** an eye, a channel box or a bake box to keep only that one on (Alt+click again to bring the rest back), like Substance.
+
+## Paths
+
+Tool 3. Paths are live on paint layers and in masks, like Substance's paint along path: what you draw shows on the model while you edit, and moving a point repaints it. Paint and erase over them freely; **Bake** turns a path into ordinary paint.
+
+- Click the model to add points; drag points to move them (they turn orange under the cursor).
+- Click on the line to insert a point, then drag it to bend the curve. **Alt+click** a point to switch it between a curve and a sharp corner (hold Alt over it for a hint), Ctrl-click to delete it, Shift-drag the line to move the whole path.
+- While a path is selected, changing the brush size, shape, material or the dash/taper settings restyles it.
+- Enter (or Done) finishes the path. Click any path's line later to edit it again; the Tool section lists the layer's paths with show/hide and delete.
+- Parts of a path behind the model are drawn faintly, so you can tell which side you are editing.
+- The Stroke options: *Draw along the line* (brush dabs, with dash, gap and tapers), *Closed loop*, *Fill the inside* (fills the closed shape with the current material or mask value) and *Erase along the path* (removes paint, or paints black in a mask, wherever the path goes, and stays live too).
+- Every change can be undone.
+
+## Masks
+
+Right-click a layer's mask slot, or use the mask and effect buttons above the layer list. A mask is a stack of effects: Generator (edges, cavities, AO, thickness, dirt, edge wear, facing direction, position gradient, noise), Paint, Fill (a value or a grayscale image), Levels, Filter (blur, threshold, contrast), Color selection (picks parts from the baked ID map) and Compare mask (reuses another layer's mask). Drag one layer onto another layer's mask slot to use the shape you painted on it as that mask. Dropping a layer onto the middle of another asks what to do: use it as a mask, as an inverted mask, put both in a new folder, or just move it above or below.
+
+**Invert** a mask by double-clicking its thumbnail (or Invert mask in its menu or Properties). It flips the whole mask with one switch instead of adding a filter; the thumbnail shows a small "inv" badge. Projects from older versions that inverted with an Invert filter on top get the switch instead when you open them.
+
+**Painting on a fill layer without a mask** adds a white mask (the fill stays visible) and the brush paints black into it to cut the fill away; press X to paint white. The polygon fill tool still starts from a black mask, so the polygons you click show the fill.
+
+**Delete** removes the selected effect (or the selected mask), never the whole layer, when one of those is selected.
+
+The effects under a layer fold away like a folder: click the small arrow with the count. Only the active layer's effects are open by default.
+
+## Geometry mask
+
+Limits a layer or folder to some mesh parts (the objects or MeshParts in your file, such as Head or Body), like Substance's geometry mask. Pick the **Geometry mask** tool (**7** or **K**), select a layer, then hover the model: each part lights up, red if a click will hide the layer there, blue if a click brings it back. **Shift+click** keeps only that part. Properties lists the same parts as a checklist with **Select all**, **Clear all** and **Invert**. Right-click a layer › *Geometry mask…* opens it too, and a small green icon on the layer row shows that a mask is set.
+
+It never changes the pixels: hidden parts show the layers below, and turning a part back on brings the layer back. Brush strokes skip hidden parts, triangle by triangle, so paint cannot bleed across a seam onto them. A folder's geometry mask reaches everything inside it, and the setting is saved with the project.
+
+The geometry mask needs several parts in one texture set. With **Split by: One per material** each set usually holds one part already. If parts share UV space (Meet MAT's parts do), they share the same texels, so where they overlap a hidden part still shows the paint of the part you keep. The panel warns when that happens.
+
+## Exporting
+
+**File › Export textures** (Ctrl+Shift+E) asks where to save: the **Exports folder** next to SurfacePaint, your **Desktop**, or **Choose folder…** for any folder (Windows' own folder picker). Untick *Put the files in a folder named …* to drop the maps straight into the folder you chose. SurfacePaint remembers your last choice.
+
+**Preset** picks the map layout: *Roblox SurfaceAppearance* (with the README and Luau snippet), Unity mask map, Unreal ORM, glTF metallic-roughness, a Roblox set with a packed ORM, or your own. *Edit as a new preset…* lets you name each output file (`{name}` = model, `{set}` = texture set) and choose what goes into its R, G, B and A; it is saved in `Library\Export Presets`.
+
+## Baking
+
+When baking with high polys, **Match by mesh name** bakes each low poly part only from the high poly objects with the same name (Wheel_low ↔ Wheel_high). Curvature can add **Detail from normal map**.
+
+
+**Mode › Baking** (Ctrl B), laid out like Substance 3D Painter:
+
+- **Mesh map bakers** (left): tick the maps to bake (Alt+click a box: only that one). Click *Common settings* or a map for its settings.
+- **Mesh map settings**: output size, antialiasing, dilation, high poly meshes and ray distances, or the selected map's own settings, with **Restore defaults**.
+- **Baking log** (bottom): the baking process, and the high poly parameters used.
+- On the viewport: **Baking visualization** (show or hide the high poly and the cage; click a baked map to see it on the model), the map shown at the top right, and **Bake selected textures** (the arrow next to it bakes only the current texture set) and **Return to painting mode** at the bottom.
+
+Without a high poly the low poly bakes itself, which is what edge wear and dirt need. Baking shows the 3D view only; painting brings your layout back.
+
+## Working on the code
+
+The app is TypeScript in `app\src`, bundled into `app\dist` (already built, so you only need Python to run it).
+To change it, install Node.js, then:
+
+```
+cd app
+npm install
+npm run build      (or: npm run watch)
+```
+
+The server (`server\server.py`) uses only Python's standard library.

@@ -1,0 +1,36 @@
+[package]
+name = "spserver"
+version = "0.11.0"
+edition = "2021"
+description = "SurfacePaint's local server (assets, projects, exports) in Rust"
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "spserver"
+path = "src/bin.rs"
+
+[dependencies]
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
+tokio = { version = "1", features = ["rt-multi-thread", "net", "fs", "io-util", "macros", "sync", "time"] }
+tokio-util = { version = "0.7", features = ["io"] }
+futures-util = "0.3"
+serde_json = { version = "1", features = ["preserve_order"] }
+regex = "1"
+sha1 = "0.10"
+hex = "0.4"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+walkdir = "2"
+httpdate = "1"
+mime_guess = "2"
+percent-encoding = "2"
+dirs = "6"
+rfd = { version = "0.15", optional = true }
+parking_lot = "0.12"
+dunce = "1"
+png = "0.17"
+
+[features]
+default = []
+dialogs = ["rfd"]

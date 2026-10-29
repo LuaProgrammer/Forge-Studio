@@ -1,0 +1,93 @@
+{
+ "kind": "smart-material",
+ "version": 1,
+ "name": "Old Brick Wall",
+ "description": "Brick with dark grime low down and moss on top-facing surfaces.",
+ "layers": [
+  {
+   "type": "fill",
+   "name": "Bricks",
+   "material": "Bricks101"
+  },
+  {
+   "type": "fill",
+   "name": "Grime",
+   "material": "Ground085",
+   "fill": {
+    "adj": {
+     "bright": -0.15
+    }
+   },
+   "mask": {
+    "base": 0,
+    "effects": [
+     {
+      "type": "generator",
+      "blend": 0,
+      "opacity": 1,
+      "name": "Dirt",
+      "p": {
+       "type": 9,
+       "scale": 5,
+       "seed": 1,
+       "bias": 0.5,
+       "contrast": 2.5,
+       "invert": false,
+       "axis": 1,
+       "dir": 0,
+       "breakup": 0.45,
+       "widen": 0.3
+      }
+     },
+     {
+      "type": "generator",
+      "blend": 1,
+      "opacity": 1,
+      "name": "Low down",
+      "p": {
+       "type": 2,
+       "scale": 5,
+       "seed": 1,
+       "bias": 0.55,
+       "contrast": 2,
+       "invert": true,
+       "axis": 1,
+       "dir": 0,
+       "breakup": 0.3,
+       "widen": 0.3
+      }
+     }
+    ]
+   },
+   "opacity": 0.8
+  },
+  {
+   "type": "fill",
+   "name": "Moss",
+   "material": "Grass005",
+   "mask": {
+    "base": 0,
+    "effects": [
+     {
+      "type": "generator",
+      "blend": 0,
+      "opacity": 1,
+      "name": "Facing up",
+      "p": {
+       "type": 3,
+       "scale": 7,
+       "seed": 1,
+       "bias": 0.55,
+       "contrast": 4,
+       "invert": false,
+       "axis": 1,
+       "dir": 0,
+       "breakup": 0.65,
+       "widen": 0.3
+      }
+     }
+    ]
+   }
+  }
+ ]
+}

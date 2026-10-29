@@ -1,0 +1,9 @@
+[workspace]
+members = ["spserver", "app"]
+resolver = "2"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+strip = true

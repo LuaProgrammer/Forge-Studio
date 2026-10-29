@@ -1,0 +1,147 @@
+// 24-unit glyph icons, fill only (fill = currentColor, no strokes). Holes use fill-rule="evenodd";
+// a softer second tone uses opacity. Some shapes are built by small helpers so their geometry stays exact.
+const f = (n: number) => +n.toFixed(2);
+/** Rounded rectangle as path data (clockwise). */
+const rr = (x: number, y: number, w: number, h: number, r: number) => { r = Math.min(r, w / 2, h / 2); return `M${f(x + r)} ${f(y)}h${f(w - 2 * r)}a${r} ${r} 0 0 1 ${r} ${r}v${f(h - 2 * r)}a${r} ${r} 0 0 1-${r} ${r}h${f(-(w - 2 * r))}a${r} ${r} 0 0 1-${r}-${r}v${f(-(h - 2 * r))}a${r} ${r} 0 0 1 ${r}-${r}Z`; };
+/** Circle as path data. */
+const ci = (cx: number, cy: number, r: number) => `M${f(cx - r)} ${f(cy)}a${r} ${r} 0 1 0 ${f(2 * r)} 0a${r} ${r} 0 1 0 ${f(-2 * r)} 0Z`;
+/** Ellipse as path data. */
+const el = (cx: number, cy: number, rx: number, ry: number) => `M${f(cx - rx)} ${f(cy)}a${rx} ${ry} 0 1 0 ${f(2 * rx)} 0a${rx} ${ry} 0 1 0 ${f(-2 * rx)} 0Z`;
+/** Polygon through points. */
+const pg = (...p: number[]) => 'M' + p.map(f).reduce((s, v, i) => s + (i ? (i % 2 ? ' ' : 'L') : '') + v, '') + 'Z';
+/** Four-point sparkle. */
+const star = (cx: number, cy: number, r: number) => `M${cx} ${f(cy - r)}Q${cx} ${cy} ${f(cx + r)} ${cy}Q${cx} ${cy} ${cx} ${f(cy + r)}Q${cx} ${cy} ${f(cx - r)} ${cy}Q${cx} ${cy} ${cx} ${f(cy - r)}Z`;
+/** Water drop with its round end at (cx, cy). */
+const drop = (cx: number, cy: number, r: number) => `M${cx} ${f(cy - 2.1 * r)}C${f(cx + r * 0.35)} ${f(cy - r)} ${f(cx + r)} ${f(cy - 0.45 * r)} ${f(cx + r)} ${cy}a${r} ${r} 0 0 1 ${f(-2 * r)} 0C${f(cx - r)} ${f(cy - 0.45 * r)} ${f(cx - r * 0.35)} ${f(cy - r)} ${cx} ${f(cy - 2.1 * r)}Z`;
+/** Rectangle (x, y, w, h relative to the pivot) turned by deg around (cx, cy), as a polygon. */
+function rotRect(cx: number, cy: number, deg: number, x: number, y: number, w: number, hh: number) {
+  const a = (deg * Math.PI) / 180, c = Math.cos(a), sn = Math.sin(a);
+  const pts = [[x, y], [x + w, y], [x + w, y + hh], [x, y + hh]].flatMap(([px, py]) => [cx + px * c - py * sn, cy + px * sn + py * c]);
+  return pg(...pts);
+}
+const P_ = (d: string, extra = '') => `<path d="${d}"${extra}/>`;
+const EO = ' fill-rule="evenodd"';
+const SOFT = ' opacity=".45"';
+/** n rays around a centre (rounded bars), used by the sun and the gear. */
+function rays(cx: number, cy: number, n: number, r0: number, r1: number, w: number) {
+  let s = '';
+  for (let i = 0; i < n; i++) { const a = (i * 360) / n; s += `<rect x="${f(cx - w / 2)}" y="${f(cy - r1)}" width="${w}" height="${f(r1 - r0)}" rx="${f(w / 2)}" transform="rotate(${f(a)} ${cx} ${cy})"/>`; }
+  return s;
+}
+/** Dashed square outline from small bars. */
+function dashedSquare(x: number, y: number, s: number, dash: number, gap: number, t: number) {
+  let d = '';
+  for (let p = 0; p < s - 0.01; p += dash + gap) {
+    const l = Math.min(dash, s - p);
+    d += rr(x + p, y, l, t, 0.3) + rr(x + p, y + s - t, l, t, 0.3) + rr(x, y + p, t, l, 0.3) + rr(x + s - t, y + p, t, l, 0.3);
+  }
+  return P_(d);
+}
+const hex = (cx: number, cy: number, r: number) => { const p: number[] = []; for (let i = 0; i < 6; i++) { const a = (Math.PI / 3) * i - Math.PI / 2; p.push(cx + r * Math.cos(a), cy + r * Math.sin(a)); } return pg(...p); };
+function hexFan(cx: number, cy: number, r: number) {
+  const v: [number, number][] = []; for (let i = 0; i < 6; i++) { const a = (Math.PI / 3) * i - Math.PI / 2; v.push([cx + r * Math.cos(a), cy + r * Math.sin(a)]); }
+  return v.map((p, i) => P_(pg(cx, cy, p[0], p[1], v[(i + 1) % 6][0], v[(i + 1) % 6][1]), i % 2 ? SOFT : '')).join('');
+}
+const plusD = (c: number, len: number, t: number) => { const a = c - t / 2, b = c - len / 2; return `M${f(a)} ${f(b)}h${t}v${f(len / 2 - t / 2)}h${f(len / 2 - t / 2)}v${t}h${f(-(len / 2 - t / 2))}v${f(len / 2 - t / 2)}h${-t}v${f(-(len / 2 - t / 2))}h${f(-(len / 2 - t / 2))}v${-t}h${f(len / 2 - t / 2)}Z`; };
+const gear = () => {
+  const n = 8, R = 9.6, r = 7.2, cx = 12, cy = 12; let d = '';
+  for (let i = 0; i < n * 2; i++) {
+    const a0 = (Math.PI * 2 * i) / (n * 2) - Math.PI / (n * 2) * 0.55, a1 = (Math.PI * 2 * (i + 1)) / (n * 2) - Math.PI / (n * 2) * 0.55;
+    const rad = i % 2 ? r : R;
+    d += (i ? 'L' : 'M') + f(cx + rad * Math.cos(a0)) + ' ' + f(cy + rad * Math.sin(a0)) + 'L' + f(cx + rad * Math.cos(a1)) + ' ' + f(cy + rad * Math.sin(a1));
+  }
+  return P_(d + 'Z' + ci(12, 12, 3.2), EO);
+};
+
+const P: Record<string, string> = {
+  brush: P_('M20.8 2.4a1.7 1.7 0 0 1 0 2.4l-9.3 9.4-2.5-2.5 9.4-9.3a1.7 1.7 0 0 1 2.4 0Z') + P_('M7.9 12.6l2.6 2.6c-.3 3.2-2.8 5.8-6.6 5.8H1.7c1.3-1 1.7-2.3 1.8-3.8.1-2.6 2-4.6 4.4-4.6Z'),
+  eraser: P_('M13.9 3.4a1.5 1.5 0 0 1 2.1 0l5.6 5.6a1.5 1.5 0 0 1 0 2.1l-7.3 7.3-7.7-7.7Z') + P_('M5.5 11.8l7.7 7.7-1.5 1.5H8.4l-6-6a1.5 1.5 0 0 1 0-2.1Z', ' opacity=".6"') + P_(rr(14, 19.2, 8, 1.8, 0.9)),
+  // Bézier pen: a pen nib with its slit and breather hole, and a soft curve with handles behind it
+  path: `<g transform="rotate(-38 12 12)">` + P_('M12 22.4L6.4 12.9C6 12.2 6.1 11.3 6.6 10.7L8.9 7.9H15.1L17.4 10.7C17.9 11.3 18 12.2 17.6 12.9Z' + ci(12, 13.4, 1.6) + 'M11.55 15.2h.9v6.1h-.9Z', EO) + P_(rr(8.2, 2.6, 7.6, 3.9, 1.1)) + `</g>` + P_('M2 21.2c2.4-.2 3.6-1.4 4.4-3.3l1.4.6c-1 2.4-2.7 4-5.7 4.2Z', SOFT),
+  poly: hexFan(12, 12, 10),
+  picker: P_('M17.4 2.7a2.7 2.7 0 0 1 3.9 3.9l-2.3 2.3.9.9-1.8 1.8-6.6-6.6 1.8-1.8.9.9Z') + P_('M11.3 8l4.7 4.7-8 8c-.7.7-1.6 1-2.5 1H3.3l-.6-.6v-2.2c0-.9.3-1.8 1-2.5Z', ' opacity=".6"'),
+  undo: P_('M8.5 3.3 2.3 9.4l6.2 6.1v-4.1H14a3.8 3.8 0 0 1 0 7.6h-3V21.6h3a6.6 6.6 0 0 0 0-13.2H8.5Z'),
+  redo: `<g transform="translate(24 0) scale(-1 1)">${P_('M8.5 3.3 2.3 9.4l6.2 6.1v-4.1H14a3.8 3.8 0 0 1 0 7.6h-3V21.6h3a6.6 6.6 0 0 0 0-13.2H8.5Z')}</g>`,
+  eye: P_('M12 4.5c-6.2 0-10.5 7.5-10.5 7.5S5.8 19.5 12 19.5 22.5 12 22.5 12 18.2 4.5 12 4.5Z' + ci(12, 12, 4.4), EO) + P_(ci(12, 12, 2.3)),
+  eyeOff: P_('M12 4.5c-6.2 0-10.5 7.5-10.5 7.5S5.8 19.5 12 19.5 22.5 12 22.5 12 18.2 4.5 12 4.5Z' + ci(12, 12, 4.4), EO + ' opacity=".4"') + P_('M3.4 1.9 22.1 20.6l-1.5 1.5L1.9 3.4Z'),
+  text: P_('M3.5 3h17v4.6h-2.4l-.7-2.1h-4.1v13l2.3.6V21h-7.2v-1.9l2.3-.6v-13H6.6l-.7 2.1H3.5Z'),
+  grid: [0, 1, 2].flatMap((r) => [0, 1, 2].map((c) => P_(rr(3 + c * 6.3, 3 + r * 6.3, 5.4, 5.4, 1), (r + c) % 2 ? SOFT : ''))).join(''),
+  plus: P_(plusD(12, 17, 2.8)),
+  paintLayer: P_(rr(3, 3, 18, 18, 2.5), SOFT) + P_('M6.4 17.2c1.5-4.8 4.5-8.2 10.4-10.1l.8 2.1c-5 1.7-7.5 4.4-8.9 8.7Z'),
+  fillLayer: P_(rr(3, 3, 18, 18, 2.5), SOFT) + P_('M3 15.6l5.2-4.2 4.2 3.1 3.2-2.2L21 16v2.5a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 18.5Z'),
+  mask: P_(rr(3, 3, 18, 18, 2.5) + ci(12, 12, 5), EO),
+  duplicate: P_(rr(2.5, 2.5, 13, 13, 2), SOFT) + P_(rr(8.5, 8.5, 13, 13, 2)),
+  trash: P_('M9.2 2.5h5.6l.8 2H20a1 1 0 0 1 1 1V7H3V5.5a1 1 0 0 1 1-1h4.4Z') + P_('M4.8 8.5h14.4l-1.1 12a1.7 1.7 0 0 1-1.7 1.5H7.6a1.7 1.7 0 0 1-1.7-1.5Z' + rr(9.1, 11, 1.8, 7.5, 0.9) + rr(13.1, 11, 1.8, 7.5, 0.9), EO),
+  chevron: P_('M8.3 5.2 10.2 3.3 18.9 12l-8.7 8.7-1.9-1.9L15.1 12Z'),
+  chevronDown: `<g transform="rotate(90 12 12)">${P_('M8.3 5.2 10.2 3.3 18.9 12l-8.7 8.7-1.9-1.9L15.1 12Z')}</g>`,
+  search: P_(ci(10.5, 10.5, 7.8) + ci(10.5, 10.5, 5), EO) + P_('M15.2 17.2l2-2 4.7 4.7a1.4 1.4 0 0 1-2 2Z'),
+  hand: P_(rr(7.6, 5.4, 2.9, 9, 1.45)) + P_(rr(10.9, 3.2, 2.9, 9.5, 1.45)) + P_(rr(14.2, 5, 2.9, 8.5, 1.45)) + P_('M7.6 11h9.5v2.6c0 4.3-2.7 7.9-6.6 7.9-2.6 0-4.3-1.1-5.9-3.7l-2.2-3.9a1.6 1.6 0 0 1 2.7-1.6l2.5 3.5Z'),
+  zoom: P_(ci(10.5, 10.5, 7.8) + ci(10.5, 10.5, 5), EO) + P_('M15.2 17.2l2-2 4.7 4.7a1.4 1.4 0 0 1-2 2Z') + P_(plusD(10.5, 6.2, 1.8)),
+  refresh: P_('M12 4a8 8 0 0 1 6.2 2.9L20 5v6h-6l2.3-2.3A5.4 5.4 0 1 0 17.2 13.6l2.5.8A8 8 0 1 1 12 4Z'),
+  folder: P_('M2.5 6a1.8 1.8 0 0 1 1.8-1.8h5.5l2.1 2.6h7.8a1.8 1.8 0 0 1 1.8 1.8V18a1.8 1.8 0 0 1-1.8 1.8H4.3A1.8 1.8 0 0 1 2.5 18Z'),
+  frame: P_('M3 4.2A1.2 1.2 0 0 1 4.2 3H9v2.4H5.4V9H3ZM21 4.2A1.2 1.2 0 0 0 19.8 3H15v2.4h3.6V9H21ZM21 19.8a1.2 1.2 0 0 1-1.2 1.2H15v-2.4h3.6V15H21ZM3 19.8A1.2 1.2 0 0 0 4.2 21H9v-2.4H5.4V15H3Z') + P_(ci(12, 12, 3.2)),
+  cube: P_(pg(12, 2.4, 20.6, 7.2, 12, 12, 3.4, 7.2)) + P_(pg(2.8, 8.4, 11.2, 13.1, 11.2, 22, 2.8, 17.2), ' opacity=".7"') + P_(pg(21.2, 8.4, 21.2, 17.2, 12.8, 22, 12.8, 13.1), SOFT),
+  square: P_(rr(3.5, 3.5, 17, 17, 2), SOFT) + P_('M3.5 13.2 9 7.7 20.3 19a2 2 0 0 1-1.8 1.5h-13a2 2 0 0 1-2-2Z'),
+  split: P_(rr(2.5, 4, 8.7, 16, 1.8)) + P_(rr(12.8, 4, 8.7, 16, 1.8), SOFT),
+  save: P_('M5 3h11.3L21 7.7V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z' + rr(7, 4.6, 7.6, 4.2, 0.6) + rr(7, 13, 10, 6.4, 0.8), EO),
+  export: P_('M12 2.3l5.4 5.4-1.9 1.9-2.2-2.2V15h-2.6V7.4L8.5 9.6 6.6 7.7Z') + P_('M3.2 13.3h2.7v5.1h12.2v-5.1h2.7V20a1.5 1.5 0 0 1-1.5 1.5H4.7A1.5 1.5 0 0 1 3.2 20Z'),
+  sym: P_('M10 5.5v13L3 12Z') + P_('M14 5.5 21 12l-7 6.5Z', SOFT) + P_(rr(11.2, 2, 1.6, 3.2, 0.8) + rr(11.2, 7.6, 1.6, 3.2, 0.8) + rr(11.2, 13.2, 1.6, 3.2, 0.8) + rr(11.2, 18.8, 1.6, 3.2, 0.8)),
+  link: `<g transform="rotate(-45 12 12)">${P_(rr(1.5, 8.3, 11.5, 7.4, 3.7) + rr(4, 10.8, 6.5, 2.4, 1.2), EO)}${P_(rr(11, 8.3, 11.5, 7.4, 3.7) + rr(13.5, 10.8, 6.5, 2.4, 1.2), EO)}</g>`,
+  close: `<g transform="rotate(45 12 12)">${P_(plusD(12, 20, 2.8))}</g>`,
+  sun: P_(ci(12, 12, 4.6)) + rays(12, 12, 8, 7, 10.8, 2.2),
+  warn: P_('M12 2.6c.6 0 1.1.3 1.4.8l8.4 15a1.6 1.6 0 0 1-1.4 2.4H3.6a1.6 1.6 0 0 1-1.4-2.4l8.4-15c.3-.5.8-.8 1.4-.8Z' + 'M10.8 8.4h2.4l-.4 6.4h-1.6Z' + ci(12, 17.2, 1.3), EO),
+  sphere: P_(ci(12, 12, 9.5) + el(8.6, 8.4, 2.6, 2), EO),
+  alpha: P_(ci(12, 12, 9.8), ' opacity=".25"') + P_(ci(12, 12, 6.8), ' opacity=".5"') + P_(ci(12, 12, 3.8)),
+  geomask: P_(hex(7, 7.6, 5)) + P_(hex(17, 7.6, 5), SOFT) + P_(hex(12, 16.2, 5)),
+  tilesS: [0, 1].flatMap((r) => [0, 1].map((c) => P_(rr(3.5 + c * 9.5, 3.5 + r * 9.5, 7.5, 7.5, 1.4)))).join(''),
+  tilesL: P_(rr(3, 3, 18, 18, 2.5)),
+  float: P_(rr(2.5, 8, 13.5, 13, 1.8), SOFT) + P_(rr(8, 3, 13.5, 12, 1.8)),
+  decal: P_(rr(3, 3, 18, 18, 2.5) + 'M6 17.5l4.2-5.5 3.2 3.8 2.1-2.6L18.5 17.5Z' + ci(9, 8.5, 1.8), EO),
+  // solid globe: the meridian ring and the equator are cut out (top and bottom halves, even-odd)
+  env: P_('M2.22 11.3A9.8 9.8 0 0 1 21.78 11.3ZM7.01 11.3A5 9.8 0 0 1 16.99 11.3ZM8.41 11.3A3.6 8.4 0 0 1 15.59 11.3Z', EO) + P_('M2.22 12.7A9.8 9.8 0 0 0 21.78 12.7ZM7.01 12.7A5 9.8 0 0 0 16.99 12.7ZM8.41 12.7A3.6 8.4 0 0 0 15.59 12.7Z', EO),
+  grip: [7, 12, 17].flatMap((y) => [9, 15].map((x) => P_(ci(x, y, 1.6)))).join(''),
+  dot: P_(ci(12, 12, 4.5)),
+  gen: P_('M3.2 18.9 13.4 8.7l1.9 1.9L5.1 20.8a1.35 1.35 0 0 1-1.9-1.9Z') + P_(star(17, 6, 4.2)) + P_(star(20, 13.5, 2.4), ' opacity=".7"') + P_(star(9, 4, 2.2), ' opacity=".7"'),
+  levels: P_(rr(3.5, 10, 3.2, 11, 1)) + P_(rr(8.6, 3, 3.2, 18, 1)) + P_(rr(13.7, 13, 3.2, 8, 1)) + P_(rr(18.8, 7, 3.2, 14, 1)),
+  filter: P_('M3.2 3.5h17.6a.8.8 0 0 1 .6 1.3L14.6 13v6.2a.8.8 0 0 1-.4.7l-3.3 1.9a.8.8 0 0 1-1.2-.7V13L2.6 4.8a.8.8 0 0 1 .6-1.3Z'),
+  colorsel: dashedSquare(3, 3, 18, 3, 2, 1.8) + P_(ci(12, 12, 4.2)),
+  compare: P_(ci(15, 12, 7), SOFT) + P_(ci(9, 12, 7)),
+  anchor: P_(ci(12, 5, 2.9) + ci(12, 5, 1.3), EO) + P_(rr(11, 7.4, 2, 13.6, 1)) + P_(rr(7.8, 10, 8.4, 2, 1)) + P_('M3.5 12.5h2.6a5.9 5.9 0 0 0 11.8 0h2.6a8.5 8.5 0 0 1-17 0Z'),
+  bucket: P_(pg(4.5, 11, 12, 3.5, 19.5, 11), SOFT) + P_(pg(4.5, 11, 19.5, 11, 12, 18.5)) + P_('M19.8 14.2s2.4 2.7 2.4 4.3a2.4 2.4 0 0 1-4.8 0c0-1.6 2.4-4.3 2.4-4.3Z'),
+  history: P_(ci(13, 12.5, 8.8) + 'M12.1 7.2h1.8v4.8l3.2 2.1-1 1.5-4-2.7Z', EO) + P_(pg(1.5, 4, 7.5, 10, 1.5, 10)),
+  log: P_('M6 2.5h8.4l5.1 5.1V20a1.5 1.5 0 0 1-1.5 1.5H6A1.5 1.5 0 0 1 4.5 20V4A1.5 1.5 0 0 1 6 2.5Z' + rr(8, 10.5, 8, 1.8, 0.9) + rr(8, 14.6, 8, 1.8, 0.9) + rr(8, 6.4, 4, 1.8, 0.9), EO),
+  shelf: P_(rr(2.5, 3.5, 19, 17, 2) + rr(4.7, 5.7, 4, 4, 0.7) + rr(10, 5.7, 4, 4, 0.7) + rr(15.3, 5.7, 4, 4, 0.7) + rr(4.7, 11.7, 4, 4, 0.7) + rr(10, 11.7, 4, 4, 0.7) + rr(15.3, 11.7, 4, 4, 0.7), EO),
+  display: P_(rr(2, 3.5, 20, 13.5, 1.8)) + P_('M9 18.4h6l.9 2.6H8.1Z', SOFT),
+  // baking: an oven-like dome with a heat wave, close to Substance's bake mode glyph
+  // baking: a croissant, like Substance Painter's bake button (a crescent with its layered grooves cut out)
+  bake: P_('M4.89 19.75A9.4 9.4 0 1 1 19.11 19.75A7.2 7.2 0 1 0 4.89 19.75Z' + [-52, -18, 18, 52].map((a) => rotRect(12, 13.6, a, -0.45, -8.3, 0.9, 2.7)).join(''), EO),
+  // smart material: a material ball with a small stack of layers
+  // smart materials: a brain (two lobes, the middle fissure and folds cut out)
+  smart: P_('M12 3.5C14.2 2.6 16.6 3.4 17.4 5.2C19.6 5.3 21 7.2 20.5 9.3C22 10.6 21.9 13 20.3 14.1C20.5 16.4 18.6 18 16.4 17.6C15.6 19.5 13.3 20.6 12 19.7C10.7 20.6 8.4 19.5 7.6 17.6C5.4 18 3.5 16.4 3.7 14.1C2.1 13 2 10.6 3.5 9.3C3 7.2 4.4 5.3 6.6 5.2C7.4 3.4 9.8 2.6 12 3.5Z' + 'M11.4 4.3c.8 1.6-.6 2.6.2 4.3c.8 1.7-.6 3 .2 4.6c.6 1.4-.3 2.6.2 4.4h1.1c-.5-1.7.4-2.9-.2-4.4c-.8-1.6.6-2.9-.2-4.6c-.8-1.7.7-2.7-.2-4.3Z' + 'M4.9 10.7c1.4-1 3.2-.6 4.1.6l-.9.7c-.6-.8-1.8-1.1-2.7-.4Z' + 'M19.1 10.7c-1.4-1-3.2-.6-4.1.6l.9.7c.6-.8 1.8-1.1 2.7-.4Z' + 'M5.3 14.6c1.3.7 2.8.4 3.6-.6l.9.7c-1.2 1.4-3.2 1.7-4.9.9Z' + 'M18.7 14.6c-1.3.7-2.8.4-3.6-.6l-.9.7c1.2 1.4 3.2 1.7 4.9.9Z' + 'M7.4 6.6c1 .7 1.4 1.8 1.1 2.9l-1.1-.2c.2-.7-.1-1.4-.6-1.8Z' + 'M16.6 6.6c-1 .7-1.4 1.8-1.1 2.9l1.1-.2c-.2-.7.1-1.4.6-1.8Z', EO),
+  camera: P_('M8.2 4h7.6l1.7 2.6h2.8a1.7 1.7 0 0 1 1.7 1.7v10a1.7 1.7 0 0 1-1.7 1.7H3.7A1.7 1.7 0 0 1 2 18.3v-10a1.7 1.7 0 0 1 1.7-1.7h2.8Z' + ci(12, 13, 4.4), EO) + P_(ci(12, 13, 2.5)),
+  texset: P_(rr(3, 3, 8.2, 8.2, 1.5)) + P_(rr(12.8, 3, 8.2, 8.2, 1.5), SOFT) + P_(rr(3, 12.8, 8.2, 8.2, 1.5), SOFT) + P_(rr(12.8, 12.8, 8.2, 8.2, 1.5)),
+  uv: P_(rr(3, 3, 18, 18, 2), SOFT) + P_(pg(12, 4.6, 19.4, 12, 12, 19.4, 4.6, 12)),
+  settings: gear(),
+  meshmaps: P_('M12 12V2.5a9.5 9.5 0 0 1 9.5 9.5Z') + P_('M12 12h9.5a9.5 9.5 0 0 1-9.5 9.5Z', SOFT) + P_('M12 12v9.5A9.5 9.5 0 0 1 2.5 12Z') + P_('M12 12H2.5A9.5 9.5 0 0 1 12 2.5Z', SOFT),
+  star: P_('M12 2.6l2.9 6 6.6.8-4.9 4.5 1.3 6.5L12 17.2l-5.9 3.2 1.3-6.5L2.5 9.4l6.6-.8Z'),
+  projection: P_(rr(9, 2.5, 13, 11, 1.6) + 'M11 11.5l3-3.6 2.3 2.6 1.4-1.6 2.3 2.6Z' + ci(13.2, 6, 1.3), EO) + P_(pg(2, 21.5, 9.6, 8, 9.6, 13.5, 16, 13.5), SOFT) + P_(ci(2.8, 20.7, 1.8)),
+  clone: P_(ci(12, 5.5, 3.4)) + P_(rr(10.4, 8, 3.2, 5.5, 1)) + P_(rr(3.5, 13, 17, 4.6, 1.6)) + P_(rr(4.5, 19, 15, 2.2, 1.1), SOFT),
+  smudge: `<g transform="rotate(-32 12 12)">${P_(rr(9.2, 1.5, 6.2, 13.5, 3.1))}</g>` + P_('M2.5 18.6c3.2-2.4 6.3 2.2 9.5 0s6.3-2.4 9.5 0v2.6c-3.2-2.4-6.3 2.2-9.5 0s-6.3-2.4-9.5 0Z', SOFT),
+  // particle presets
+  ppDrop: P_(drop(12, 15.5, 5.2)),
+  ppRain: P_(drop(7, 10, 2.4)) + P_(drop(15, 8, 2.4)) + P_(drop(11, 18, 2.4)) + P_(drop(18.5, 16.5, 2.1)),
+  ppSplat: P_(ci(11, 12.5, 5.6)) + P_(ci(18.5, 6.5, 1.7)) + P_(ci(4.6, 18.5, 1.5)) + P_(ci(19, 17.5, 1.3)) + P_(ci(5, 6, 1.1)),
+  ppSpark: P_(star(10, 13, 7.5)) + P_(star(18.5, 6, 3.5), SOFT),
+  ppGrit: [[5,6],[11,4],[17,7],[8,11],[14,12],[19,13],[5,16],[11,18],[17,19],[13,8]].map(([x, y]) => P_(ci(x, y, 1.3))).join(''),
+  ppPool: P_(el(12, 16.5, 9, 4)) + P_(drop(12, 9, 2.6)),
+  ppBranch: P_(rotRect(5, 20, -70, 0, -0.9, 17, 1.8)) + P_(rotRect(10.5, 9, -35, 0, -0.8, 8, 1.6)) + P_(rotRect(9.5, 13.5, -120, 0, -0.7, 7, 1.4)),
+  ppBolt: P_(pg(13, 2, 6, 13, 11, 13, 9, 22, 18, 9.5, 12.5, 9.5, 15, 2)),
+  ppCrack: P_(pg(3, 11, 9, 10.2, 12, 4, 13, 10, 21, 8, 14.2, 12.5, 18, 20, 12.2, 14.6, 7, 21, 9.6, 13.4)),
+  ppBurn: P_(drop(12, 15, 6)) + P_(drop(12, 16.5, 2.6), ' fill="#000" opacity=".35"'),
+  ppStream: P_(rotRect(4, 4, 45, 0, -1.2, 14, 2.4)) + P_(drop(17, 17, 3.2)),
+  particle: P_(drop(8, 9.5, 3.4)) + P_(drop(16.5, 14, 3.6), SOFT) + P_(drop(8.5, 19.5, 2.1)),
+  tool: P_('M15.6 2.6a5.2 5.2 0 0 0-5.1 6.9l-7.6 7.6a2.4 2.4 0 0 0 3.4 3.4l7.6-7.6a5.2 5.2 0 0 0 6.9-5.1l-3 3-3.1-.6-.6-3.1Z'),
+};
+export function icon(name: string, size = 16) {
+  return `<svg class="ic" width="${size}" height="${size}" viewBox="0 0 24 24" fill="currentColor" stroke="none" aria-hidden="true">${P[name] || ''}</svg>`;
+}

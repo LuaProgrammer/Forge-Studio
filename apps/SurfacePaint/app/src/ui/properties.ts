@@ -1,0 +1,631 @@
+// PROPERTIES (left dock): brush + material for painting, fill settings, folder settings, and each mask effect.
+import { S, S0, CH, Ch, CH_LABEL, CH_DOT, FillLayer, FolderLayer, Layer, MaskEffect, MASK_BLENDS, EFFECT_LABEL, activeLayer, activeEffect, allLayers } from '../engine/state';
+import { markAll, meshMaps, G } from '../engine/core';
+import { editLayer, commitParamEdit, channelHasMap, markMaskDirty, defaultFill, EFFECT_DEFAULTS } from '../engine/layers';
+const FILL0 = defaultFill();
+const PROJ0 = { scale: FILL0.scale, rotation: FILL0.rotation, offsetU: FILL0.offsetU, offsetV: FILL0.offsetV, sharpness: FILL0.sharpness };
+import { needsMeshMap } from '../engine/masks';
+import { applyPath, removeLastPathPoint, path, pickHook, readAt, pathSnap, commitPathEdit } from '../engine/stroke';
+import { pathEdit, canLivePath, layerPaths, selectPath, deletePath, togglePathVisible, clearOrDeletePath, finishPath, bakePaths, bakeAnyPaths } from '../engine/paths';
+import { GEN_DEFS, GEN_BY_ID, migrateGen, genDefaults } from '../engine/generators';
+import { arcOf, fitArc, setArc, regenArc, selectAllPoints } from '../engine/pathshape';
+import { arcPlace, sunDirection, setSunDirection } from '../engine/viewport';
+import * as THREE from 'three';
+import { library } from '../io/library';
+import { api } from '../io/api';
+import { M } from '../engine/model';
+import { bus, h, hexToRgb, rgbToHex } from '../util';
+import { slider, colorRow, selectRow, toggleRow, seg, section, iconBtn, btn, note, refreshWidgets, dial, sub, soloable } from './widgets';
+import { ASSET_MIME } from './layerspanel';
+import { icon } from './icons';
+import { toast } from './toast';
+import * as C from './commands';
+import { decalSections, textControls } from './decalpanel';
+import { DEC } from '../engine/decals';
+import { selectedLayers } from '../engine/multi';
+import { linkedInOtherSets } from '../engine/sets';
+import { geoSection } from './geopanel';
+import { paintToolSections, screenStencilSection, pressureCurveEditor } from './painttools';
+import { cfxSections } from './cfxpanel';
+import { hasGeoMask } from '../engine/geomask';
+
+let root: HTMLElement; let title: HTMLElement; let preview: HTMLElement;
+const pct = (v: number) => Math.round(v * 100) + '';
+let tab = 'brush';
+try { tab = localStorage.getItem('sp.ptab') || 'brush'; } catch { /* */ }
+
+export function mountProperties(head: HTMLElement, prev: HTMLElement, body: HTMLElement) {
+  root = body; title = head; preview = prev;
+  for (const ev of ['layers', 'layer-props', 'tool', 'brush', 'project', 'mesh-maps', 'texset', 'mode', 'sun', 'display-panel', 'tex-loaded']) bus.on(ev, schedule);
+  bus.on('history', () => { refreshWidgets(); drawPreviews(); });
+  bus.on('brush-material', () => { refreshWidgets(); drawPreviews(); });
+  let wasArc = false;
+  bus.on('path', () => {
+    const c = root.querySelector('.path-count'); if (c) c.textContent = pathCount();
+    // an arc made, undone or freed elsewhere swaps the Shape controls; arc drags in the viewport move the sliders
+    const isArc = !!arcOf(); if (isArc !== wasArc) { wasArc = isArc; if (S.tool === 'path') schedule(); } else if (isArc) refreshWidgets();
+  });
+  bus.on('paths', schedule); bus.on('geo', schedule); bus.on('texset-switch', schedule); bus.on('decal-sel', schedule); bus.on('decal-moved', () => refreshWidgets());
+  bus.on('library', schedule); bus.on('library-thumb', schedule);
+  render();
+}
+const TOOL_NAMES: Record<string, string> = { brush: 'Paint', eraser: 'Eraser', path: 'Paint along path', poly: 'Polygon fill', decal: 'Decals and text', sun: 'Sun light', geo: 'Geometry mask', picker: 'Material picker' };
+/** Tool option widgets call this after a change that alters what is shown. */
+const renderTool = () => schedule();
+
+let t: any = 0;
+function schedule() { clearTimeout(t); t = setTimeout(render, 0); }
+
+type Ctx = 'paint' | 'fill' | 'folder' | 'mask' | 'effect' | 'none';
+function context(): Ctx {
+  const L = activeLayer(); if (!L) return 'none';
+  if (S.target === 'mask' && L.mask) {
+    const e = activeEffect();
+    if (!e) return 'mask';
+    return e.type === 'paint' ? 'paint' : 'effect';
+  }
+  return L.type === 'paint' ? 'paint' : L.type === 'fill' ? 'fill' : 'folder';
+}
+const paintingMask = () => S.target === 'mask';
+const rerenderAll = () => schedule();
+
+// One Properties panel, like Substance: tools that work on their own (decals, geometry mask, sun, picker) show their
+// options; otherwise a paint layer (or a paint effect in a mask) shows the brush, and other layers their settings.
+function render() {
+  const scroll = root.scrollTop;
+  root.innerHTML = '';
+  const L = activeLayer(); const ctx = context(); const e = activeEffect();
+  const names: Record<Ctx, string> = { paint: TOOL_NAMES[S.tool] || 'Paint', fill: 'Fill', folder: 'Folder', mask: 'Mask', effect: e ? EFFECT_LABEL[e.type] : '', none: '' };
+  preview.hidden = true;
+  if (S.mode === 'bake') { title.textContent = 'Properties – Baking'; root.append(note('Baking settings are in the Baking workspace.', 'dim')); return; }
+  const parts: (HTMLElement | null)[] = [];
+  let name = names[ctx];
+  if (S.tool === 'decal') { name = DEC.sel ? DEC.sel.name : 'Decals and text'; parts.push(...decalSections(renderTool)); }
+  else if (S.tool === 'geo') { name = 'Geometry mask'; parts.push(geoSection(L)); }
+  else if (S.tool === 'sun') { name = 'Sun light'; parts.push(section('Sun light', [
+    note('Drag the <b>sun</b> over the dome around the model, or click the model to shine straight onto that spot. From any tool: <b>Shift + right-drag</b> swings the sun (sideways turns it, up and down raises it).', 'dim'),
+    slider({ label: 'Strength', min: 0, max: 4, def: S0.disp.light, get: () => S.disp.light, set: (v) => { S.disp.light = v; C.applyDisplay(); } }),
+    toggleRow('Follow the camera', () => !!S.disp.sunCam, (v) => { const dir = sunDirection(); S.disp.sunCam = v; setSunDirection(dir); renderTool(); }, 'The sun keeps its angle to your view, like a light over your shoulder: whatever you look at stays lit while you orbit'),
+    S.disp.sunCam
+      ? slider({ label: 'Side', min: -180, max: 180, step: 1, def: 35, get: () => S.disp.sunCamAz, set: (v) => { S.disp.sunCamAz = v; C.applyDisplay(); }, fmt: (v) => (v === 0 ? 'behind you' : Math.abs(v) >= 179 ? 'in front' : (v > 0 ? 'right ' : 'left ') + Math.abs(Math.round(v)) + '°'), title: 'Where the light comes from, seen from the camera' })
+      : slider({ label: 'Direction', min: -180, max: 180, step: 1, def: 34, get: () => Math.round(((THREE.MathUtils.radToDeg(S.disp.sunAz) + 540) % 360) - 180), set: (v) => { S.disp.sunAz = THREE.MathUtils.degToRad(v); C.applyDisplay(); }, fmt: (v) => v + '°' }),
+    S.disp.sunCam
+      ? slider({ label: 'Height', min: -85, max: 89, step: 1, def: 30, get: () => S.disp.sunCamEl, set: (v) => { S.disp.sunCamEl = v; C.applyDisplay(); }, fmt: (v) => v + '°' })
+      : slider({ label: 'Height', min: -85, max: 89, step: 1, def: S0.disp.sunEl, get: () => S.disp.sunEl, set: (v) => { S.disp.sunEl = v; C.applyDisplay(); }, fmt: (v) => v + '°' }),
+    S.disp.sunCam ? null : toggleRow('Turn with the environment', () => S.disp.sunFollowEnv !== false, (v) => { S.disp.sunFollowEnv = v; C.applyDisplay(); }, 'Ctrl + Shift + right-drag turns the environment'),
+    toggleRow('Show the sun gizmo', () => S.disp.sunGizmo !== false, (v) => { S.disp.sunGizmo = v; C.applyDisplay(); })], { id: 'tool-sun' })); }
+  else if (S.tool === 'picker') { name = 'Material picker'; parts.push(note('Click the model to pick up its material.', 'dim')); }
+  else if (ctx === 'paint') { preview.hidden = false; parts.push(paintTabs()); }
+  else if (ctx === 'fill') parts.push(...fillSections(L as FillLayer), ...cfxSections(L!, schedule));
+  else if (ctx === 'folder') parts.push(folderSection(L as FolderLayer));
+  else if (ctx === 'mask') parts.push(maskSection(L!));
+  else if (ctx === 'effect' && e) parts.push(...effectSections(L!, e));
+  else parts.push(note('Select a layer to see its settings.'));
+  title.textContent = 'Properties' + (name ? ' – ' + name : '');
+  if (L && hasGeoMask(L) && S.tool !== 'geo') parts.unshift(geoSection(L, false));
+  const nSel = selectedLayers().length; const twins = L ? linkedInOtherSets(L).length : 0;
+  if (L && (nSel > 1 || twins) && ctx !== 'none') parts.unshift(h('div.multibar', {}, h('b', { text: nSel > 1 ? `${nSel} layers selected` : 'Linked layer' }),
+    h('span', { text: [nSel > 1 ? `Changes here reach every selected layer: blend, opacity and visibility on all of them, ${L.type === 'fill' ? 'fill settings on the fill layers' : L.type === 'folder' ? 'folder settings on the folders' : 'paint settings stay per layer'}, mask settings where the masks match.` : '', twins ? `Also reaches its twin${twins > 1 ? 's' : ''} in ${twins} other selected texture set${twins > 1 ? 's' : ''}.` : ''].filter(Boolean).join(' ') })));
+  root.append(...(parts.filter(Boolean) as HTMLElement[]));
+  root.scrollTop = scroll;
+  if (!preview.hidden) drawPreviews();
+}
+
+// ---------------------------------------------------------------- previews (stroke + material ball)
+function drawPreviews() {
+  if (!preview || preview.hidden) return;
+  const sc = preview.querySelector<HTMLCanvasElement>('.pv-stroke')!; const mc = preview.querySelector<HTMLCanvasElement>('.pv-mat')!;
+  const B = S.brush;
+  // stroke: stamp an S-curve
+  { const W = sc.width = sc.clientWidth * devicePixelRatio || 260, H = sc.height = sc.clientHeight * devicePixelRatio || 120; const ctx = sc.getContext('2d')!; ctx.clearRect(0, 0, W, H);
+    const rad = Math.max(3, Math.min(H * 0.22, 4 + B.size * 0.25)) * devicePixelRatio;
+    const alpha = B.alpha?.tex?.image as any;
+    const pts: [number, number][] = []; for (let i = 0; i <= 120; i++) { const u = i / 120; pts.push([W * (0.08 + 0.84 * u), H * (0.5 + 0.28 * Math.sin(u * Math.PI * 2.2))]); }
+    let acc = 0; const step = Math.max(1, rad * 2 * B.spacing);
+    for (let i = 1; i < pts.length; i++) {
+      const [x0, y0] = pts[i - 1], [x1, y1] = pts[i]; const d = Math.hypot(x1 - x0, y1 - y0); acc += d;
+      if (acc < step) continue; acc = 0;
+      const pr = B.pressureSize ? 0.4 + 0.6 * Math.sin((i / pts.length) * Math.PI) : 1; const r = rad * pr;
+      ctx.globalAlpha = Math.min(1, B.flow * 0.85);
+      ctx.save(); ctx.translate(x1, y1); ctx.rotate((-B.angle * Math.PI) / 180); ctx.transform(B.stretch ?? 1, 0, -(B.skew ?? 0), 1, 0, 0);
+      if (alpha) { ctx.filter = 'invert(0)'; ctx.drawImage(alpha, -r, -r, r * 2, r * 2); }
+      else { const g = ctx.createRadialGradient(0, 0, 0, 0, 0, r); g.addColorStop(0, '#eee'); g.addColorStop(Math.max(0.01, B.hardness * 0.98), '#eee'); g.addColorStop(1, 'rgba(238,238,238,0)'); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill(); }
+      ctx.restore();
+    }
+    ctx.globalAlpha = 1;
+  }
+  // material ball
+  { const W = mc.width = mc.clientWidth * devicePixelRatio || 120, H = mc.height = mc.clientHeight * devicePixelRatio || 120; const ctx = mc.getContext('2d')!; ctx.clearRect(0, 0, W, H);
+    const r = Math.min(W, H) * 0.44, cx = W / 2, cy = H / 2;
+    let col = S.ch.color.v, rough = S.ch.rough.v, metal = S.ch.metal.v, emis = S.ch.emis.on ? S.ch.emis.v : 0;
+    if (paintingMask()) { const v = Math.round(S.brush.maskValue * 255); col = `rgb(${v},${v},${v})`; rough = 0.6; metal = 0; emis = 0; col = rgbToHex(v / 255, v / 255, v / 255); }
+    const [R, G, Bc] = hexToRgb(col);
+    const hi = metal > 0.5 ? '#ffffff' : rgbToHex(Math.min(1, R * 1.3 + 0.18), Math.min(1, G * 1.3 + 0.18), Math.min(1, Bc * 1.3 + 0.18));
+    const g = ctx.createRadialGradient(cx - r * 0.35, cy - r * 0.4, r * 0.05, cx, cy, r);
+    g.addColorStop(0, hi); g.addColorStop(Math.min(0.9, 0.12 + rough * 0.6), col); g.addColorStop(1, rgbToHex(R * 0.18, G * 0.18, Bc * 0.18));
+    if (emis > 0) { ctx.shadowColor = col; ctx.shadowBlur = 22 * emis * devicePixelRatio; }
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill();
+  }
+}
+
+// ---------------------------------------------------------------- paint tabs
+function paintTabs() {
+  const tabs = [{ id: 'brush', icon: 'brush', t: 'Brush' }, { id: 'alpha', icon: 'alpha', t: 'Alpha (brush shape)' }, { id: 'material', icon: 'sphere', t: paintingMask() ? 'Mask value' : 'Material' }];
+  const TT: Record<string, [string, string, string]> = { path: ['path', 'Path options', 'Path'], poly: ['poly', 'Polygon fill options', 'Fill'], stencil: ['projection', 'Projection image', 'Image'], clone: ['clone', 'Clone options', 'Clone'], smudge: ['smudge', 'Smudge options', 'Smudge'], particle: ['particle', 'Particle options', 'Particles'] };
+  const tt = TT[S.tool];
+  if (tt) tabs.unshift({ id: 'tool', icon: tt[0], t: tt[1] });
+  else if (tab === 'tool') tab = 'brush';
+  const L = activeLayer(); const fxTab = !paintingMask() && L?.type === 'paint';
+  if (fxTab) tabs.push({ id: 'fx', icon: 'filter', t: 'Layer effects' }); else if (tab === 'fx') tab = 'brush';
+  const bar = h('div.ptabs', { role: 'tablist' }, ...tabs.map((x) => h('button.ptab', { type: 'button', role: 'tab', title: x.t, 'aria-selected': String(tab === x.id), html: icon(x.icon, 16), onclick: () => { tab = x.id; try { localStorage.setItem('sp.ptab', tab); } catch { /* */ } render(); } }, h('span.ptab-l', { text: x.id === 'fx' ? 'Effects' : x.id === 'tool' ? tt![2] : x.id === 'material' && paintingMask() ? 'Value' : x.t.split(' ')[0] }))));
+  const body = h('div.ptab-body');
+  if (tab === 'brush') body.append(...brushSections());
+  else if (tab === 'alpha') body.append(alphaSection(), screenStencilSection(render));
+  else if (tab === 'material') body.append(paintingMask() ? maskValueSection() : paintMaterialSection());
+  else if (tab === 'fx' && L) body.append(...cfxSections(L, render));
+  else if (S.tool === 'path' || S.tool === 'poly') body.append(toolSection());
+  else body.append(...paintToolSections(render));
+  return h('div', {}, bar, body);
+}
+
+function brushSections() {
+  const B = S.brush;
+  const S1 = (label: string, o: any) => slider({ label, ...o, set: (v: number) => { o.set(v); drawPreviews(); } });
+  return [
+    section('Brush', [
+      h('div.row.between', {}, h('span.dim', { text: 'Brush presets live in the Assets panel.' }), btn('Save as preset…', () => C.saveBrushPreset(), 'small ghost')),
+      sub('Size'),
+      S1('Size', { min: 2, max: 400, step: 1, def: S0.brush.size, get: () => B.size, set: (v: number) => (B.size = v), fmt: (v: number) => String(v), title: 'Screen-space diameter ([ and ])' }),
+      S1('Minimum size (%)', { min: 0, max: 1, def: S0.brush.minSize, get: () => B.minSize, set: (v: number) => (B.minSize = v), fmt: pct, title: 'Smallest size at the lightest pen pressure' }),
+      sub('Flow'),
+      S1('Flow', { min: 0.01, max: 1, def: S0.brush.flow, get: () => B.flow, set: (v: number) => (B.flow = v), fmt: pct }),
+      S1('Minimum flow (%)', { min: 0, max: 1, def: S0.brush.minFlow, get: () => B.minFlow, set: (v: number) => (B.minFlow = v), fmt: pct, disabled: () => !B.pressureFlow }),
+      S1('Stroke opacity', { min: 0.01, max: 1, def: S0.brush.opacity, get: () => B.opacity, set: (v: number) => (B.opacity = v), fmt: pct, title: 'The most one stroke can cover' }),
+      S1('Spacing', { min: 0.03, max: 2, def: S0.brush.spacing, get: () => B.spacing, set: (v: number) => (B.spacing = v), fmt: pct }),
+      S1('Hardness', { min: 0, max: 1, def: S0.brush.hardness, get: () => B.hardness, set: (v: number) => (B.hardness = v), fmt: pct, disabled: () => !!B.alpha }),
+      dial('Angle', () => B.angle, (v) => { B.angle = v; drawPreviews(); }),
+      S1('Stretch', { min: 0.1, max: 10, step: 0.01, def: 1, curve: 'log', get: () => B.stretch ?? 1, set: (v: number) => { B.stretch = v; drawPreviews(); }, fmt: (v: number) => (Math.abs(v - 1) < 0.005 ? 'round' : v.toFixed(2) + '×'), title: 'Squash or stretch the brush along its angle: below 1 makes it thin, above 1 long (works on round brushes and alphas)' }),
+      S1('Skew', { min: -2, max: 2, step: 0.01, def: 0, get: () => B.skew ?? 0, set: (v: number) => { B.skew = v; drawPreviews(); }, fmt: (v: number) => (Math.abs(v) < 0.005 ? 'none' : (v > 0 ? '+' : '') + v.toFixed(2)), title: 'Slants the brush sideways, like italic letters' }),
+      toggleRow('Follow path', () => B.followPath, (v) => (B.followPath = v), 'Rotate the stamp with the stroke direction'),
+      S1('Size jitter', { min: 0, max: 1, def: S0.brush.sizeJitter, get: () => B.sizeJitter, set: (v: number) => (B.sizeJitter = v), fmt: pct }),
+      S1('Flow jitter', { min: 0, max: 1, def: S0.brush.flowJitter, get: () => B.flowJitter, set: (v: number) => (B.flowJitter = v), fmt: pct }),
+      S1('Angle jitter', { min: 0, max: 180, step: 1, def: S0.brush.angleJitter, get: () => B.angleJitter, set: (v: number) => (B.angleJitter = v), fmt: (v: number) => v + '°' }),
+      S1('Position jitter', { min: 0, max: 2, def: S0.brush.posJitter, get: () => B.posJitter, set: (v: number) => (B.posJitter = v), fmt: pct }),
+      selectRow('Alignment', [{ v: 'wrap', l: 'Tangent | Wrap' }, { v: 'camera', l: 'Camera' }], () => (B.occlusion ? 'wrap' : 'camera'), (v) => { B.occlusion = v === 'wrap'; }, 'Wrap paints only what the camera sees and follows the surface'),
+      slider({ label: 'Backface culling', min: 30, max: 180, step: 1, def: S0.brush.wrap, get: () => B.wrap, set: (v) => (B.wrap = v), fmt: (v) => v + '°', title: 'How far paint wraps around edges. Lower it to stop paint reaching the back of thin parts.' }),
+      S1('Lazy mouse', { min: 0, max: 80, step: 1, def: S0.brush.smoothing, get: () => B.smoothing, set: (v: number) => (B.smoothing = v), fmt: (v: number) => (v ? v + ' px' : 'off') }),
+      toggleRow('Pen pressure controls size', () => B.pressureSize, (v) => { B.pressureSize = v; drawPreviews(); }),
+      toggleRow('Pen pressure controls flow', () => B.pressureFlow, (v) => { B.pressureFlow = v; refreshWidgets(); }),
+      sub('Pen pressure curve'), pressureCurveEditor(),
+      sub('Seams'), toggleRow('Paint across UV seams without gaps', () => B.seamPad, (v) => { B.seamPad = v; }, 'Carries each stroke a few pixels past the edge of its UV island, so no thin unpainted line shows where the UVs are split'),
+    ], { id: 'brush' }),
+  ];
+}
+
+export function alphaGrid(onPick: (id: string) => void, activeId?: string | null) {
+  const items = [...(library.index?.alphas || []), ...(library.index?.decals || [])];
+  if (!items.length) return note('Put grayscale brush shapes in <span class="mono">Library\\Alphas</span>.', 'dim');
+  return h('div.agrid', {}, ...items.map((a) => h('button.acell' + (activeId === a.id ? '.on' : ''), { type: 'button', title: a.name, onclick: () => onPick(a.id) }, h('img', { src: api.libUrl(a.path), alt: '', loading: 'lazy' }))));
+}
+function alphaSection() {
+  const B = S.brush; const a = B.alpha;
+  const slot = h('div.slot' + (a ? '' : '.empty'), { title: 'Drop an alpha or decal from the shelf here' },
+    h('span.slot-thumb', {}, a ? h('img', { src: a.url, alt: '' }) : h('span.round-dot')),
+    h('div.slot-text', {}, h('div.slot-name', { text: a ? a.name : 'Round (soft edge)' }), h('div.slot-sub', { text: a ? 'Stamp follows the surface' : 'Pick a shape below or drop one from the shelf' })),
+    a ? iconBtn('close', 'Back to the round brush', () => C.setBrushAlpha(null)) : '');
+  slot.addEventListener('dragover', (e) => { if (e.dataTransfer?.types.includes(ASSET_MIME)) { e.preventDefault(); slot.classList.add('drop'); } });
+  slot.addEventListener('dragleave', () => slot.classList.remove('drop'));
+  slot.addEventListener('drop', (e) => { slot.classList.remove('drop'); const id = e.dataTransfer?.getData(ASSET_MIME) || ''; const im = [...(library.index?.alphas || []), ...(library.index?.decals || [])].find((x) => x.id === id); if (im) { e.preventDefault(); C.setBrushAlpha(im, id.startsWith('decal') ? 'decal' : 'alpha'); } });
+  return section('Alpha', [slot, alphaGrid((id) => { const im = [...(library.index?.alphas || []), ...(library.index?.decals || [])].find((x) => x.id === id); if (im) C.setBrushAlpha(im, id.startsWith('decal') ? 'decal' : 'alpha'); }, a?.id)], { id: 'alpha' });
+}
+
+function maskValueSection() {
+  return section('Mask value', [
+    note('Painting a mask: white shows the layer, black hides it. The eraser removes this paint effect’s strokes.', 'dim'),
+    slider({ label: 'Value', min: 0, max: 1, def: S0.brush.maskValue, get: () => S.brush.maskValue, set: (v) => { S.brush.maskValue = v; drawPreviews(); }, fmt: pct }),
+    h('div.row', {}, btn('White', () => { S.brush.maskValue = 1; refreshWidgets(); drawPreviews(); }, 'small'), btn('Black', () => { S.brush.maskValue = 0; refreshWidgets(); drawPreviews(); }, 'small'), btn('Swap (X)', () => { S.brush.maskValue = 1 - S.brush.maskValue; refreshWidgets(); drawPreviews(); }, 'small ghost')),
+  ], { id: 'maskvalue' });
+}
+
+// ---- path shape: arcs (Inkscape-style) and the transform box
+function arcControls(): (HTMLElement | null)[] {
+  const a = arcOf(); const out: (HTMLElement | null)[] = [sub('Shape')];
+  if (!a) {
+    out.push(h('div.row.wrap', {},
+      path.anchors.length >= 2 ? btn('Make it an arc', () => { const b = pathSnap(); const f = fitArc(path.anchors, S.path.closed); if (!f) return; setArc(path.anchors, f); regenArc(); commitPathEdit(b, 'make arc'); renderTool(); }, 'small', 'Fits a circle through the points; then it has a Fullness slider and stays a clean arc') : null,
+      btn(arcPlace.on ? 'Drag a box on the model…' : 'New arc', () => { arcPlace.on = !arcPlace.on; renderTool(); }, 'small' + (arcPlace.on ? ' primary' : ''), 'Like Inkscape’s arc tool: drag a box and the ellipse fits inside it (Shift: a circle). The centre may sit over a hole, e.g. the hub of a tyre. A click gives a small arc.'),
+      path.anchors.length >= 2 ? btn('Transform box (Ctrl+A)', () => selectAllPoints(), 'small ghost', 'Select every point: drag a corner to scale, a side to stretch, the round handle to turn, inside to move') : null));
+    return out;
+  }
+  const diag = M.model?.bbox ? M.model.bbox.getSize(new THREE.Vector3()).length() : 1;
+  let before: any = null;
+  const edit = { onStart: () => { before = pathSnap(); }, onEnd: () => { if (before) commitPathEdit(before, 'arc'); before = null; } };
+  const sizeFmt = (v: number) => ((v / diag) * 100).toFixed(1) + '%';
+  out.push(
+    note('Drag the <b>end points</b> to open or close the arc, any other point to resize it, the <b>line</b> to move it. <b>Ctrl+A</b> gives a box to scale, stretch and turn it.', 'dim'),
+    slider({ label: 'Fullness', min: 1, max: 360, step: 0.5, def: 270, get: () => arcOf()?.sweep ?? 360, set: (v) => { const x = arcOf(); if (x) { x.sweep = v; regenArc(); } }, fmt: (v) => Math.round(v) + '°' + (v >= 359.5 ? ' (full)' : ''), title: 'How much of the ellipse is drawn: 360° closes it', ...edit }),
+    slider({ label: 'Start angle', min: -180, max: 180, step: 0.5, def: 0, get: () => { const s = arcOf()?.start ?? 0; return ((s + 180) % 360 + 360) % 360 - 180; }, set: (v) => { const x = arcOf(); if (x) { x.start = v; regenArc(); } }, fmt: (v) => Math.round(v) + '°', title: 'Where the arc begins: turns the opening round', ...edit }),
+    slider({ label: 'Radius X', min: diag * 0.003, max: diag * 0.8, step: diag * 0.0005, curve: 'log', get: () => arcOf()?.ex.length() ?? 0, set: (v) => { const x = arcOf(); if (x) { x.ex.setLength(v); regenArc(); } }, fmt: sizeFmt, ...edit }),
+    slider({ label: 'Radius Y', min: diag * 0.003, max: diag * 0.8, step: diag * 0.0005, curve: 'log', get: () => arcOf()?.ey.length() ?? 0, set: (v) => { const x = arcOf(); if (x) { x.ey.setLength(v); regenArc(); } }, fmt: sizeFmt, ...edit }),
+    slider({ label: 'Radius (both)', min: diag * 0.003, max: diag * 0.8, step: diag * 0.0005, curve: 'log', get: () => { const x = arcOf(); return x ? Math.max(x.ex.length(), x.ey.length()) : 0; }, set: (v) => { const x = arcOf(); if (x) { const k = v / Math.max(x.ex.length(), x.ey.length(), 1e-9); x.ex.multiplyScalar(k); x.ey.multiplyScalar(k); regenArc(); refreshWidgets(); } }, fmt: sizeFmt, ...edit }),
+    toggleRow('Reverse direction', () => !!arcOf()?.rev, (v) => { const x = arcOf(); if (!x) return; const b = pathSnap(); x.rev = v; regenArc(); commitPathEdit(b, 'reverse arc'); }, 'Runs the path the other way round: text along it reads from the other end'),
+    h('div.row.wrap', {},
+      btn('Transform box (Ctrl+A)', () => selectAllPoints(), 'small ghost'),
+      btn('Free path', () => { const b = pathSnap(); setArc(path.anchors, null); bus.emit('path'); commitPathEdit(b, 'free path'); renderTool(); }, 'small', 'Stops being an arc: its points can then be moved one by one')),
+  );
+  return out;
+}
+function pathCount() { const n = path.anchors.length; return `${n} point${n === 1 ? '' : 's'}`; }
+function toolSection() {
+  const P = S.path; const kids: (HTMLElement | null)[] = [];
+  if (S.tool === 'path') {
+    const live = canLivePath() || !!pathEdit.ps; const list = layerPaths(); const onMask = S.target === 'mask' || activeLayer()?.type === 'fill';
+    kids.push(sub('Paths'),
+      note(!live ? 'Select a paint layer, a fill layer or a mask to draw paths on it.'
+        : 'Click the model to place points: the stroke appears as you go and stays live. Drag a point to move it, click <b>on the line</b> to add one, <b>Alt-click</b> a point to switch it between curve and corner, <b>Ctrl-click</b> to delete it, <b>Shift-drag</b> the line to move the whole path. Change the brush, alpha or material while a path is selected to restyle it. <b>Enter</b> finishes; click a path later to edit it.' +
+          (onMask ? ' On a mask it paints white or black (Mask value); erase paths paint black.' : ' Brush strokes on this layer go over it and the eraser removes it; it stays movable until you <b>Bake</b> it.'), 'dim'),
+      list.length ? h('div.pathlist', {}, ...list.map((ps, i) => h('div.path-it' + (ps === pathEdit.ps ? '.on' : ''), { onclick: () => selectPath(ps === pathEdit.ps ? null : ps) },
+        h('button.eye', { type: 'button', title: ps.visible ? 'Hide' : 'Show', html: icon(ps.visible ? 'eye' : 'eyeOff', 13), onclick: (e: MouseEvent) => { e.stopPropagation(); if (e.altKey) { const ps0 = layerPaths(); const only = ps0.every((x) => x.visible === (x === ps)); for (const x of ps0) if (x.visible !== (only ? true : x === ps)) togglePathVisible(x); } else togglePathVisible(ps); } }),
+        h('span.path-sw', { style: { background: ps.opts.erase ? 'repeating-linear-gradient(45deg,#555 0 3px,#222 3px 6px)' : onMask ? `rgb(${Math.round((ps.brush.maskValue ?? 1) * 255)},${Math.round((ps.brush.maskValue ?? 1) * 255)},${Math.round((ps.brush.maskValue ?? 1) * 255)})` : ps.ch.color.on ? ps.ch.color.v : '#666' } }),
+        h('span.path-n', { text: ((ps as any).text ? '“' + (ps as any).text.text.slice(0, 14) + '”' : `Path ${i + 1}`) + (ps.opts.erase ? ' (erase)' : '') + (ps.opts.fill ? ' (filled)' : '') }), h('span.dim', { text: `${ps.anchors.length} pts` }),
+        h('button.ib.mini', { type: 'button', title: 'Bake this path (it stops being editable)', html: icon('bake', 13), onclick: (e: MouseEvent) => { e.stopPropagation(); bakeAnyPaths([ps]); } }),
+        h('button.ib.mini', { type: 'button', title: 'Delete path', html: icon('trash', 13), onclick: (e: MouseEvent) => { e.stopPropagation(); deletePath(ps); } })))) : null,
+      list.length ? h('div.row', {}, btn('Bake all paths', () => bakeAnyPaths([...list]), 'small', 'Turns the live paths into ordinary paint, keeping what you erased')) : null,
+      h('div.row.between', {}, h('span.path-count.dim', { text: pathCount() }), h('div.row', {}, btn('Remove last', removeLastPathPoint, 'small'),
+        btn(pathEdit.ps ? 'Delete path' : 'Clear', clearOrDeletePath, 'small'), btn(pathEdit.ps ? 'Done (Enter)' : 'New path', () => finishPath(), 'small primary'))),
+      ...arcControls(),
+      sub('Stroke'),
+      toggleRow('Draw along the line', () => P.outline !== false, (v) => { P.outline = v; bus.emit('path'); renderTool(); }, 'The brush (or its alpha) stamped along the path'),
+      P.outline !== false ? slider({ label: 'Dash', min: 0, max: 6, step: 0.1, def: S0.path.dash, get: () => P.dash, set: (v) => (P.dash = v), fmt: (v) => (v ? v.toFixed(1) + '×' : 'solid'), title: 'Repeat the brush in dashes: with an alpha (e.g. rivets) this makes an array of stamps' }) : null,
+      P.outline !== false ? slider({ label: 'Gap', min: 0.2, max: 6, step: 0.1, def: S0.path.gap, get: () => P.gap, set: (v) => (P.gap = v), fmt: (v) => v.toFixed(1) + '×' }) : null,
+      P.outline !== false ? slider({ label: 'Taper start', min: 0, max: 0.5, def: S0.path.taperStart, get: () => P.taperStart, set: (v) => (P.taperStart = v), fmt: pct }) : null,
+      P.outline !== false ? slider({ label: 'Taper end', min: 0, max: 0.5, def: S0.path.taperEnd, get: () => P.taperEnd, set: (v) => (P.taperEnd = v), fmt: pct }) : null,
+      toggleRow('Closed loop', () => P.closed, (v) => { P.closed = v; bus.emit('path'); renderTool(); }),
+      toggleRow('Fill the inside', () => !!P.fill, (v) => { P.fill = v; if (v) P.closed = true; bus.emit('path'); renderTool(); }, 'Paints the area the closed path surrounds'),
+      toggleRow('Erase along the path', () => P.erase, (v) => { P.erase = v; bus.emit('path'); renderTool(); }, 'Takes paint away instead (black on a mask). Stays live like any path.'),
+      sub('Text along the path'),
+      toggleRow('Write text along the path', () => P.textOn, (v) => { P.textOn = v; renderTool(); }, 'The path draws text instead of brush dabs. Brush size sets the letter height; the material sets its colour.'),
+      ...(P.textOn ? [...textControls(P.textStyle, (_l, fn) => { fn(); }, true),
+        seg([{ v: 'left', l: 'Start' }, { v: 'center', l: 'Middle' }, { v: 'right', l: 'End' }], () => P.textStyle.align, (v) => { P.textStyle.align = v; }, 'Place'),
+        slider({ label: 'Shift along', min: -1, max: 1, def: 0, get: () => P.textStyle.offset ?? 0, set: (v) => { P.textStyle.offset = v; }, fmt: pct }),
+        toggleRow('Read from the other side', () => !!P.textStyle.flip, (v) => { P.textStyle.flip = v; })] : []),
+      sub('Look'),
+      note('Brush size sets the line width (and letter height); the alpha tab picks a stamp shape; the material tab its colour and channels.', 'dim'));
+  }
+  if (S.tool === 'poly') kids.push(...polySection());
+  return section(S.tool === 'path' ? 'Path' : 'Polygon fill', kids, { id: 'tool' });
+}
+
+export const POLY_MODES: { v: 'tri' | 'polygon' | 'loop' | 'face' | 'island' | 'element' | 'part'; l: string; t: string }[] = [
+  { v: 'tri', l: 'Triangle', t: 'Exactly the triangle you click' },
+  { v: 'polygon', l: 'Polygon', t: 'The quad or n-gon you click, as it was modelled' },
+  { v: 'loop', l: 'Edge loop', t: 'The ring of quads running along the edge nearest the cursor, like Alt+click in Blender. Stops at triangles and n-gons.' },
+  { v: 'face', l: 'Face', t: 'The flat face you click: neighbours that bend less than the edge angle' },
+  { v: 'island', l: 'UV island', t: 'Everything in the same UV island' },
+  { v: 'element', l: 'Mesh piece', t: 'The whole connected piece of mesh' },
+  { v: 'part', l: 'Part', t: 'The whole mesh or material part (one colour in the ID map)' },
+];
+function polySection() {
+  return [sub('Polygon fill'),
+    note('Polygon fill (4): the faces under the cursor light up orange, in the 3D and the 2D view. Click to fill them with the current material, drag to fill several, <b>Shift</b> to erase.', 'dim'),
+    toggleRow('Show wireframe', () => S.disp.wire, (v) => C.setWireframe(v), 'Mesh edges in the 3D view and UV lines in the 2D view (W)'),
+    seg([{ v: 'click', l: 'Click', title: 'Click or drag over faces' }, { v: 'rect', l: 'Rectangle', title: 'Drag a rectangle: every face inside is filled' }, { v: 'lasso', l: 'Lasso', title: 'Draw a shape: every face inside is filled' }], () => S.poly.shape, (v) => { S.poly.shape = v; renderTool(); bus.emit('brush'); }, 'Select'),
+    S.poly.shape !== 'click' ? toggleRow('Only faces you can see', () => S.poly.visibleOnly, (v) => { S.poly.visibleOnly = v; }, 'Off: faces hidden behind others are filled too') : null,
+    S.poly.shape === 'click' ? seg(POLY_MODES.map((m) => ({ v: m.v, l: m.l, title: m.t })), () => S.poly.mode, (v) => { S.poly.mode = v; renderTool(); bus.emit('brush'); }) : null,
+    S.poly.mode === 'face' ? slider({ label: 'Edge angle', min: 1, max: 90, step: 1, def: S0.poly.angle, get: () => S.poly.angle, set: (v) => (S.poly.angle = v), fmt: (v) => v + '°', title: 'How sharp an edge must be to stop the fill' }) : null];
+}
+
+// ---------------------------------------------------------------- paint material
+const PRESETS = [
+  { name: 'Plastic', c: null, r: 0.5, m: 0, e: 0 }, { name: 'Gloss', c: null, r: 0.18, m: 0, e: 0 }, { name: 'Rubber', c: '#26282b', r: 0.92, m: 0, e: 0 },
+  { name: 'Steel', c: '#8f949b', r: 0.32, m: 1, e: 0 }, { name: 'Chrome', c: '#e4e6ea', r: 0.06, m: 1, e: 0 }, { name: 'Gold', c: '#f2c463', r: 0.25, m: 1, e: 0 },
+  { name: 'Copper', c: '#d98f63', r: 0.3, m: 1, e: 0 }, { name: 'Rust', c: '#7b3c1f', r: 0.9, m: 0.15, e: 0 }, { name: 'Neon', c: '#ff4fd2', r: 0.4, m: 0, e: 1 }, { name: 'Glow', c: '#7fe9ff', r: 0.3, m: 0, e: 1 },
+];
+function ballCss(c: string, r: number, m: number, glow: boolean) {
+  const [R, G, B] = hexToRgb(c);
+  const hi = m > 0.5 ? '#ffffff' : rgbToHex(Math.min(1, R * 1.35 + 0.15), Math.min(1, G * 1.35 + 0.15), Math.min(1, B * 1.35 + 0.15));
+  return `background:radial-gradient(circle at 34% 30%, ${hi} 0%, ${c} ${Math.round((1 - r) * 70 + 8)}%, ${rgbToHex(R * 0.22, G * 0.22, B * 0.22)} 100%);${glow ? `box-shadow:0 0 10px ${c};` : ''}`;
+}
+type ChSet = Record<'color' | 'rough' | 'metal' | 'height' | 'emis', { on: boolean; v: any }>;
+const TARGETS: { v: string; l: string; title: string; chs: (keyof ChSet)[] }[] = [
+  { v: 'all', l: 'All', title: 'Paint every channel', chs: ['color', 'rough', 'metal', 'height', 'emis'] },
+  { v: 'color', l: 'Color', title: 'Only the base color', chs: ['color'] },
+  { v: 'normal', l: 'Normal', title: 'Only relief: paints height, which becomes the normal map (raised; set Height below 0.5 to engrave)', chs: ['height'] },
+  { v: 'rough', l: 'Rough', title: 'Only roughness', chs: ['rough'] },
+  { v: 'metal', l: 'Metal', title: 'Only metallic', chs: ['metal'] },
+  { v: 'emis', l: 'Glow', title: 'Only emissive', chs: ['emis'] },
+];
+/** One-click "paint only into…" switch for brushes, decals and text (ticks one channel, or all). */
+export function channelTargets(get: () => ChSet, change: (fn: (c: ChSet) => void) => void): HTMLElement {
+  const cur = () => { const c = get(); const on = (Object.keys(c) as (keyof ChSet)[]).filter((k) => c[k].on); return TARGETS.find((t) => t.chs.length === on.length && t.chs.every((k) => on.includes(k)))?.v ?? ''; };
+  return seg(TARGETS.map((t) => ({ v: t.v, l: t.l, title: t.title })), cur, (v: string) => change((c) => {
+    const t = TARGETS.find((x) => x.v === v)!;
+    for (const k of Object.keys(c) as (keyof ChSet)[]) c[k].on = t.chs.includes(k);
+    if (v === 'normal' && Math.abs(c.height.v - 0.5) < 0.05) c.height.v = 0.8; // flat height would show nothing
+    if (v === 'emis' && !c.emis.v) c.emis.v = 1;
+  }), 'Paints into');
+}
+export function chanControl(ch: Exclude<Ch, 'normal'>, src: { on: boolean; v: any }, onChange: () => void, def: any = (S0.ch as any)[ch]?.v) {
+  const ctl = ch === 'color'
+    ? colorRow(CH_LABEL[ch], () => src.v, (v) => { src.v = v; onChange(); }, { def })
+    : slider({ label: CH_LABEL[ch], min: 0, max: 1, def, get: () => src.v, set: (v) => { src.v = v; onChange(); }, fmt: (v) => (ch === 'height' ? (v === 0.5 ? 'flat' : (v > 0.5 ? '+' : '') + ((v - 0.5) * 2).toFixed(2)) : v.toFixed(2)),
+      // height: the slider covers −1…+1, typed values go to ±1000 (break the model if you like)
+      ...(ch === 'height' ? { hardMin: 0.5 - 500, hardMax: 0.5 + 500, title: 'Type any value from −1000 to +1000 for extreme height' } : {}) });
+  const cb = h('input', { type: 'checkbox', 'aria-label': 'Use ' + CH_LABEL[ch], checked: src.on ? '' : undefined }) as HTMLInputElement;
+  const row = h('div.chan' + (src.on ? '' : '.off'), {}, h('label.chan-on', { title: 'Paint this channel (Alt+click: only this one)' }, cb, h('span.tg-box'), h('span.chan-dot', { style: { background: CH_DOT[ch] } })), ctl);
+  cb.addEventListener('change', () => { src.on = cb.checked; row.classList.toggle('off', !src.on); onChange(); if (ch === 'opacity' && src.on) C.opacityTurnedOn(); });
+  soloable(row.querySelector('.chan-on') as HTMLElement, () => {
+    const keys = ['color', 'rough', 'metal', 'height', 'emis'] as const; const only = keys.every((k) => S.ch[k].on === (k === ch));
+    for (const k of keys) S.ch[k].on = only ? true : k === ch; rerenderAll(); bus.emit('brush-material');
+  });
+  return row;
+}
+function paintMaterialSection() {
+  const mats = h('div.presets', {}, ...PRESETS.map((p) => {
+    const b = h('button.preset', { type: 'button', title: `${p.name}: roughness ${p.r}, metallic ${p.m}${p.e ? ', emissive' : ''}` }, h('span.ball', { style: ballCss(p.c || S.ch.color.v, p.r, p.m, !!p.e) }), h('span', { text: p.name }));
+    b.addEventListener('click', () => { if (p.c) S.ch.color.v = p.c; S.ch.rough.v = p.r; S.ch.metal.v = p.m; S.ch.emis.v = p.e; S.ch.color.on = S.ch.rough.on = S.ch.metal.on = S.ch.emis.on = true; rerenderAll(); });
+    return b;
+  }));
+  const rows = (['color', 'rough', 'metal', 'height', 'emis', 'opacity'] as const).map((ch) => chanControl(ch, S.ch[ch], drawPreviews));
+  const targets = channelTargets(() => S.ch as any, (fn) => { fn(S.ch as any); drawPreviews(); rerenderAll(); });
+  return section('Material', [targets, note('Tick what the brush paints. Unticked channels are left as they are. <b>Roughness</b>: low is shiny, high is matte. <b>Emissive</b> makes it glow in Roblox. <b>Normal</b> paints relief only.', 'dim'), ...rows,
+    sub('Color'), colorBlock(() => S.ch.color.v, (c) => { S.ch.color.v = c; S.ch.color.on = true; drawPreviews(); }, () => {}, () => {}, S0.ch.color.v),
+    sub('Presets'), mats], { id: 'paintmat' });
+}
+
+// ---------------------------------------------------------------- an easier colour picker
+function recentColors(): string[] { try { return JSON.parse(localStorage.getItem('sp.recent') || '[]'); } catch { return []; } }
+function pushRecent(c: string) { const r = [c.toLowerCase(), ...recentColors().filter((x) => x !== c.toLowerCase())].slice(0, 12); try { localStorage.setItem('sp.recent', JSON.stringify(r)); } catch { /* */ } }
+/** Big swatch, hex box, pick-from-model, recent colours and the Roblox BrickColor palette in one place. */
+function colorBlock(get: () => string, set: (c: string) => void, start: () => void, done: () => void, def?: string) {
+  const apply = (c: string) => { start(); set(c); done(); pushRecent(c); rerenderAll(); };
+  const big = h('input.cb-big', { type: 'color', value: get(), 'aria-label': 'Pick a colour', title: 'Click to open the colour picker' }) as HTMLInputElement;
+  let started = false;
+  big.addEventListener('input', () => { if (!started) { start(); started = true; } set(big.value); hex.value = big.value.toUpperCase(); });
+  big.addEventListener('change', () => { started = false; done(); pushRecent(big.value); rerenderAll(); });
+  const hex = h('input.txt.mono.cb-hex', { type: 'text', value: get().toUpperCase(), spellcheck: 'false', 'aria-label': 'Hex colour' }) as HTMLInputElement;
+  hex.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') hex.blur(); });
+  hex.addEventListener('change', () => { const v = hex.value.trim().replace(/^#?/, '#'); if (/^#[0-9a-f]{6}$/i.test(v)) apply(v.toLowerCase()); else hex.value = get().toUpperCase(); });
+  const pick = btn('Pick from model', () => {
+    toast('Click the model to take its colour'); (document.getElementById('gl') as HTMLElement).style.cursor = 'crosshair';
+    pickHook.fn = (uv) => { const [r, g, b] = readAt(G.out.color, uv); apply(rgbToHex(r, g, b)); };
+  }, 'small ghost', 'Take the colour from a spot on the model');
+  // just the picker, hex and eyedropper (no swatches)
+  const reset = def ? btn('Reset', () => apply(def), 'small ghost', 'Back to the default colour ' + def.toUpperCase()) : null;
+  if (reset && get().toLowerCase() === def.toLowerCase()) reset.hidden = true;
+  return h('div.cblock', {}, h('div.cb-top', {}, big, h('div.cb-side', {}, hex, h('div.row', {}, pick, reset || ''))));
+}
+
+// ---------------------------------------------------------------- fill layers
+function fillSections(L: FillLayer) {
+  const F = L.fill, A = F.adj;
+  const start = (label: string) => () => editLayer(L, label);
+  const changed = () => { L.fillDirty = true; L.thumbDirty = true; markAll(); };
+  const S1 = (label: string, o: any) => slider({ ...o, label, onStart: start(label.toLowerCase()), set: (v: number) => { o.set(v); changed(); } });
+  const m = L.mat; const lib = m?.id ? library.index?.materials.find((x) => x.id === m.id) : null;
+  const thumbUrl = lib ? library.thumbUrls.get(lib.id) : null;
+  const slot = h('div.slot.mat' + (m ? '' : '.empty'), { title: 'Drop a material from the shelf here' },
+    h('span.slot-thumb', {}, thumbUrl ? h('img', { src: thumbUrl, alt: '' }) : m?.maps.color ? h('img', { src: m.maps.color.url, alt: '' }) : h('span.swatch', { style: { background: F.ch.color.v } })),
+    h('div.slot-text', {}, h('div.slot-name', { text: m ? m.name : 'Plain values' }), h('div.slot-sub', { text: m ? `${m.kind === 'library' ? m.source || 'Library' : 'Image'} · ${Object.keys(m.maps).join(', ')}` : 'Drag a material from the shelf to use its textures' })),
+    m ? iconBtn('close', 'Remove the material and use plain values', () => { editLayer(L, 'remove material'); L.mat = null; L.fillDirty = true; commitParamEdit(); markAll(); bus.emit('layers'); bus.emit('layer-props'); }) : '');
+  slot.addEventListener('dragover', (e) => { if (e.dataTransfer?.types.includes(ASSET_MIME)) { e.preventDefault(); slot.classList.add('drop'); } });
+  slot.addEventListener('dragleave', () => slot.classList.remove('drop'));
+  slot.addEventListener('drop', (e) => { slot.classList.remove('drop'); const id = e.dataTransfer?.getData(ASSET_MIME); const mm = library.index?.materials.find((x) => x.id === id); if (mm) { e.preventDefault(); C.applyMaterial(L, mm); } });
+  const chRows = CH.map((ch) => {
+    const fc = F.ch[ch]; const hasMap = channelHasMap(L, ch);
+    const cb = h('input', { type: 'checkbox', 'aria-label': 'Use ' + CH_LABEL[ch], checked: fc.on ? '' : undefined }) as HTMLInputElement;
+    let ctl: HTMLElement;
+    if (hasMap && fc.useMap) ctl = h('div.sl.mapped', {}, h('label.sl-lab', { text: CH_LABEL[ch] }), h('span.mapchip', { html: icon('link', 12) + '<span>From texture</span>' }), btn('Value', () => { editLayer(L, 'channel source'); fc.useMap = false; commitParamEdit(); changed(); render(); }, 'small ghost'));
+    else if (ch === 'normal') ctl = h('div.sl.mapped', {}, h('label.sl-lab', { text: CH_LABEL[ch] }), h('span.dim', { text: hasMap ? 'Flat' : 'Flat (no normal map)' }), hasMap ? btn('Texture', () => { editLayer(L, 'channel source'); fc.useMap = true; commitParamEdit(); changed(); render(); }, 'small ghost') : '');
+    else {
+      ctl = ch === 'color' ? colorRow(CH_LABEL[ch], () => fc.v, (v) => { fc.v = v; changed(); }, { onStart: start('color'), def: FILL0.ch.color.v }) : S1(CH_LABEL[ch], { min: 0, max: 1, def: (FILL0.ch as any)[ch].v, get: () => fc.v, set: (v: number) => (fc.v = v) });
+      if (hasMap) ctl.appendChild(btn('Texture', () => { editLayer(L, 'channel source'); fc.useMap = true; commitParamEdit(); changed(); render(); }, 'small ghost'));
+    }
+    const row = h('div.chan' + (fc.on ? '' : '.off'), {}, h('label.chan-on', { title: 'Use this channel (Alt+click: only this one)' }, cb, h('span.tg-box'), h('span.chan-dot', { style: { background: CH_DOT[ch] } })), ctl);
+    cb.addEventListener('change', () => { editLayer(L, 'channel'); fc.on = cb.checked; row.classList.toggle('off', !fc.on); commitParamEdit(); changed(); bus.emit('layers'); if (ch === 'opacity' && fc.on) C.opacityTurnedOn(); });
+    soloable(row.querySelector('.chan-on') as HTMLElement, () => {
+      editLayer(L, 'solo channel'); const only = CH.every((k) => F.ch[k].on === (k === ch));
+      for (const k of CH) F.ch[k].on = only ? true : k === ch; commitParamEdit(); changed(); render(); bus.emit('layers');
+    });
+    return row;
+  });
+  const hasAO = !!(m && (m.maps.ao || m.maps.arm));
+  return [
+    F.ch.color.on && !(channelHasMap(L, 'color') && F.ch.color.useMap)
+      ? section('Color', [colorBlock(() => F.ch.color.v, (c) => { F.ch.color.v = c; changed(); }, () => editLayer(L, 'color'), () => { commitParamEdit(); bus.emit('layers'); }, FILL0.ch.color.v)], { id: 'fillcolor' }) : null,
+    section('Material', [slot, note('Tick what this layer changes. Unticked channels show the layers underneath. <b>Roughness</b>: low is shiny, high is matte. <b>Emissive</b> makes it glow.', 'dim'), ...chRows], { id: 'fillmat' }),
+    m ? projectionSection(F, (lbl) => editLayer(L, lbl), changed, () => render()) : null,
+    section('Adjustments', [
+      colorRow('Tint', () => A.tint, (v) => { A.tint = v; changed(); }, { onStart: start('tint'), def: FILL0.adj.tint }),
+      S1('Hue', { min: -180, max: 180, step: 1, def: FILL0.adj.hue, get: () => A.hue, set: (v: number) => (A.hue = v), fmt: (v: number) => v + '°' }),
+      S1('Saturation', { min: 0, max: 2, def: FILL0.adj.sat, get: () => A.sat, set: (v: number) => (A.sat = v), fmt: pct }),
+      S1('Brightness', { min: -0.5, max: 0.5, def: FILL0.adj.bright, get: () => A.bright, set: (v: number) => (A.bright = v) }),
+      S1('Contrast', { min: 0, max: 2, def: FILL0.adj.contrast, get: () => A.contrast, set: (v: number) => (A.contrast = v), fmt: pct }),
+      hasAO ? S1('AO into color', { min: 0, max: 1, def: FILL0.adj.ao, get: () => A.ao, set: (v: number) => (A.ao = v), fmt: pct }) : null,
+      S1('Roughness ×', { min: 0, max: 2, def: FILL0.adj.roughMul, get: () => A.roughMul, set: (v: number) => (A.roughMul = v) }),
+      S1('Roughness +', { min: -1, max: 1, def: FILL0.adj.roughAdd, get: () => A.roughAdd, set: (v: number) => (A.roughAdd = v) }),
+      toggleRow('Invert roughness', () => A.roughInvert, (v) => { editLayer(L, 'invert'); A.roughInvert = v; changed(); }),
+      S1('Metallic ×', { min: 0, max: 2, def: FILL0.adj.metalMul, get: () => A.metalMul, set: (v: number) => (A.metalMul = v) }),
+      S1('Normal strength', { min: 0, max: 8, hardMax: 1000, def: FILL0.adj.normalStrength, get: () => A.normalStrength, set: (v: number) => (A.normalStrength = v) }),
+      toggleRow('Flip normal green (DirectX map)', () => A.normalFlipY, (v) => { editLayer(L, 'flip normal'); A.normalFlipY = v; changed(); }),
+      S1('Height strength', { min: -8, max: 8, hardMin: -1000, hardMax: 1000, def: FILL0.adj.heightStrength, get: () => A.heightStrength, set: (v: number) => (A.heightStrength = v) }),
+      toggleRow('Invert height', () => A.heightInvert, (v) => { editLayer(L, 'invert height'); A.heightInvert = v; changed(); }),
+      S1('Emissive ×', { min: 0, max: 2, def: FILL0.adj.emisMul, get: () => A.emisMul, set: (v: number) => (A.emisMul = v) }),
+    ], { id: 'adjust', startCollapsed: !m }),
+    L.mask ? null : section('Mask', [note('This fill covers the whole model. Add a black mask and paint white to place it, or add a generator for edge wear and dirt.', 'dim'),
+      h('div.row.wrap', {}, btn('Add black mask', () => C.addMask(L, 0), 'small'), btn('Add white mask', () => C.addMask(L, 1), 'small'), btn('Mask with generator', () => C.addMask(L, 0, 'generator'), 'small ghost'))], { id: 'fillmask' }),
+  ];
+}
+function projectionSection(F: { projection: string; scale: number; rotation: number; offsetU: number; offsetV: number; sharpness: number }, start: (l: string) => void, changed: () => void, rerender: () => void) {
+  const S1 = (label: string, o: any) => slider({ ...o, label, onStart: () => start(label.toLowerCase()), set: (v: number) => { o.set(v); changed(); } });
+  return section('Projection', [
+    selectRow('Mode', [{ v: 'uv', l: 'UV' }, { v: 'tri', l: 'Tri-planar' }, { v: 'planar', l: 'Planar' }, { v: 'spherical', l: 'Spherical' }, { v: 'cylindrical', l: 'Cylindrical' }], () => F.projection, (v) => { start('projection'); F.projection = v; if (v === 'tri' && F.scale === 1) F.scale = 2; commitParamEdit(); changed(); rerender(); }, 'UV follows the model’s UVs. Tri-planar projects from three sides and blends. Planar projects straight along one axis, spherical and cylindrical wrap around the model centre.'),
+    ['planar', 'spherical', 'cylindrical'].includes(F.projection) ? seg([{ v: 0, l: 'X' }, { v: 1, l: 'Y' }, { v: 2, l: 'Z' }], () => (F as any).projAxis ?? 1, (v) => { start('projection axis'); (F as any).projAxis = v; commitParamEdit(); changed(); }, F.projection === 'planar' ? 'Along' : 'Axis') : null,
+    S1('Scale', { min: 0.05, max: 40, step: 0.05, softMax: 12, def: PROJ0.scale, get: () => F.scale, set: (v: number) => (F.scale = v), fmt: (v: number) => v.toFixed(2) + '×' }),
+    S1('Rotation', { min: -180, max: 180, step: 1, def: PROJ0.rotation, get: () => F.rotation, set: (v: number) => (F.rotation = v), fmt: (v: number) => v + '°' }),
+    S1('Offset U', { min: -1, max: 1, step: 0.005, def: PROJ0.offsetU, get: () => F.offsetU, set: (v: number) => (F.offsetU = v) }),
+    S1('Offset V', { min: -1, max: 1, step: 0.005, def: PROJ0.offsetV, get: () => F.offsetV, set: (v: number) => (F.offsetV = v) }),
+    F.projection === 'tri' ? S1('Blend sharpness', { min: 1, max: 24, step: 0.5, def: PROJ0.sharpness, get: () => F.sharpness, set: (v: number) => (F.sharpness = v), fmt: (v: number) => v.toFixed(1) }) : null,
+  ], { id: 'projection' });
+}
+
+// ---------------------------------------------------------------- folders + masks
+const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
+function folderSection(F: FolderLayer) {
+  return section('Folder', [
+    note(`${F.children.length} layer${F.children.length === 1 ? '' : 's'}. A folder’s opacity and mask apply to everything inside it.`, 'dim'),
+    toggleRow('Pass through (no folder blending)', () => F.passthrough, (v) => { editLayer(F, 'folder blend'); F.passthrough = v; commitParamEdit(); bus.emit('layers'); }),
+    sub('Opacity per channel'),
+    ...CH.map((c) => slider({ label: CH_LABEL[c], min: 0, max: 1, def: 1, get: () => F.cho[c], set: (v) => { editLayer(F, 'opacity'); F.cho[c] = v; markAll(); }, fmt: pct })),
+    F.mask ? null : h('div.row.wrap', {}, btn('Add black mask', () => C.addMask(F, 0), 'small'), btn('Add white mask', () => C.addMask(F, 1), 'small')),
+  ], { id: 'folder' });
+}
+function maskSection(L: Layer) {
+  const m = L.mask!;
+  return section('Mask', [
+    toggleRow('Mask enabled', () => m.enabled, () => C.toggleMaskEnabled(L)),
+    seg([{ v: 1, l: 'White' }, { v: 0, l: 'Black' }], () => m.base, (v) => { editLayer(L, 'mask base'); m.base = v; commitParamEdit(); markMaskDirty(L); }, 'Starts'),
+    toggleRow('Invert mask (double-click its thumbnail)', () => !!m.invert, () => C.invertMaskBase(L)),
+    note(`${m.effects.length} effect${m.effects.length === 1 ? '' : 's'}. Painting on the mask goes into a Paint effect; add generators for edge wear, dirt and more.`, 'dim'),
+    h('div.fxgrid', {}, ...(['generator', 'paint', 'fill', 'levels', 'filter', 'colorsel', 'compare'] as const).map((t) => btn(EFFECT_LABEL[t], () => C.addEffect(t, undefined, L), 'small ghost'))),
+    h('div.row', {}, btn('Remove mask', () => C.removeMask(L), 'small danger')),
+  ], { id: 'mask' });
+}
+
+// ---------------------------------------------------------------- mask effects
+function effectSections(L: Layer, e: MaskEffect): HTMLElement[] {
+  const FX0 = () => EFFECT_DEFAULTS[e.type]() as any;
+  const start = (lbl: string) => () => editLayer(L, lbl);
+  const changed = (src = true) => { if (src) e.srcDirty = true; markMaskDirty(L); e.thumbDirty = true; };
+  const S1 = (label: string, o: any, src = true) => slider({ ...o, label, onStart: start(label.toLowerCase()), set: (v: number) => { o.set(v); changed(src); } });
+  const p = e.p; const out: HTMLElement[] = [];
+  const common = section('Effect', [
+    e.type !== 'levels' && e.type !== 'filter' ? selectRow('Blend', MASK_BLENDS.map((n, i) => ({ v: i, l: n })), () => e.blend, (v) => { editLayer(L, 'effect blend'); e.blend = +v; commitParamEdit(); changed(false); bus.emit('layers'); }) : null,
+    S1('Opacity', { min: 0, max: 1, def: 1, get: () => e.opacity, set: (v: number) => (e.opacity = v), fmt: pct }, false),
+  ], { id: 'fx-common' });
+  const need = needsMeshMap(e);
+  const warn = need ? h('div.warnbox', { html: icon('warn', 14) + `<span>Needs the baked <b>${need === 'ao' ? 'ambient occlusion' : need}</b> map.</span>` }, btn('Bake mesh maps', () => C.enterBake(), 'small primary')) : null;
+  if (e.type === 'generator') {
+    migrateGen(p); genDefaults(p);
+    // the tile generator's stroke layer follows every change
+    const gchg = () => { changed(); C.syncTileStroke(L, e); };
+    const def = GEN_BY_ID.get(p.type);
+    const opts = GEN_DEFS.map((d) => ({ v: d.id, l: d.group + ' · ' + d.name }));
+    const kids: (HTMLElement | null)[] = [warn,
+      selectRow('Generator', opts, () => p.type, (v) => {
+        editLayer(L, 'generator'); p.type = +v;
+        // a new generator starts from its own defaults (keeps the picked image)
+        for (const c of GEN_BY_ID.get(p.type)?.ctls || []) if (c.k && c.def !== undefined) p[c.k] = c.def;
+        commitParamEdit(); gchg(); render(); bus.emit('layers');
+      })];
+    if (def?.help) kids.push(note(def.help, 'dim'));
+    if (p.tStrokeOf) kids.push(note('This is the <b>stroke</b> of a tile pattern on the layer below: change the pattern and the stroke there, they update this layer. Its colour is this layer’s Base colour.', 'dim'));
+    const edit = (k: string) => () => editLayer(L, k);
+    const vis = () => (def?.ctls || []).map((c) => (c.show ? (c.show(p) ? 1 : 0) : 1)).join('');
+    for (const c of def?.ctls || []) {
+      if (c.show && !c.show(p)) continue;
+      const kind = c.kind || 'slider';
+      if (kind === 'sub') { kids.push(sub(c.label)); continue; }
+      if (kind === 'note') { kids.push(note(c.label, 'dim')); continue; }
+      if (kind === 'select') { kids.push(selectRow(c.label, c.opts!, () => p[c.k], (v) => { edit(c.k)(); p[c.k] = typeof c.def === 'number' ? +v : v; commitParamEdit(); gchg(); render(); bus.emit('layers'); }, c.title || '')); continue; }
+      if (kind === 'seg') { kids.push(seg(c.opts!, () => p[c.k], (v) => { edit(c.k)(); p[c.k] = v; commitParamEdit(); gchg(); render(); }, c.label)); continue; }
+      if (kind === 'color') { kids.push(colorRow(c.label, () => p[c.k] || c.def, (v: string) => { p[c.k] = v; gchg(); }, { onStart: edit(c.k), def: c.def })); continue; }
+      if (kind === 'toggle') { kids.push(toggleRow(c.label, () => !!p[c.k], (v) => { edit(c.k)(); p[c.k] = v; commitParamEdit(); gchg(); render(); }, c.title || '')); continue; }
+      if (kind === 'alpha') {
+        const imgs = [...(library.index?.alphas || []), ...(library.index?.decals || [])];
+        kids.push(h('div.slot' + (p.tImgUrl ? '' : '.empty'), {}, h('span.slot-thumb', {}, p.tImgUrl ? h('img', { src: p.tImgUrl, alt: '' }) : ''), h('div.slot-text', {}, h('div.slot-name', { text: p.tImgName || 'No image' }), h('div.slot-sub', { text: 'Pick a shape below: white is the tile' }))));
+        kids.push(alphaGrid((id) => { const im = imgs.find((x) => x.id === id)!; editLayer(L, 'tile image'); Object.assign(p, { tImgId: im.id, tImgUrl: api.libUrl(im.path), tImgName: im.name }); commitParamEdit(); gchg(); render(); }, p.tImgId));
+        continue;
+      }
+      // sliders that reveal other controls (e.g. wobble → wobble scale) refresh the panel when let go
+      let v0 = '';
+      kids.push(slider({ label: c.label, min: c.min!, max: c.max!, step: c.step, def: c.def, curve: c.curve, fmt: c.fmt, title: c.title, get: () => p[c.k] ?? c.def,
+        onStart: () => { v0 = vis(); editLayer(L, c.label.toLowerCase()); }, onEnd: () => { if (vis() !== v0) render(); },
+        set: (v: number) => { p[c.k] = v; gchg(); } }));
+    }
+    kids.push(toggleRow('Invert', () => p.invert, (v) => { editLayer(L, 'generator'); p.invert = v; gchg(); }));
+    if (def?.micro) {
+      const anchors = C.anchorLayers().filter((A) => A !== L);
+      kids.push(sub('Micro details'),
+        selectRow('From anchor', [{ v: '', l: anchors.length ? 'None' : 'None (add an anchor point first)' }, ...anchors.map((A) => ({ v: String(A.id), l: A.name }))], () => (p.anchor == null ? '' : String(p.anchor)), (v) => { editLayer(L, 'micro details'); p.anchor = v === '' ? null : +v; commitParamEdit(); gchg(); render(); }, 'Painted height at an anchor point (bolts, seams, scratches) adds its own edges and cavities'),
+        p.anchor != null ? S1('Micro detail strength', { min: 0, max: 2, def: FX0().micro, get: () => p.micro ?? 0.6, set: (v: number) => (p.micro = v), fmt: pct }) : null);
+    }
+    out.push(section('Generator', kids, { id: 'fx-gen' }));
+  } else if (e.type === 'fill') {
+    const imgs = [...(library.index?.alphas || []), ...(library.index?.decals || [])];
+    const kids: (HTMLElement | null)[] = [
+      seg([{ v: 'value', l: 'Value' }, { v: 'image', l: 'Image' }], () => p.mode, (v) => { editLayer(L, 'fill mode'); p.mode = v; commitParamEdit(); changed(); render(); }, 'Source'),
+    ];
+    if (p.mode === 'value') kids.push(S1('Value', { min: 0, max: 1, def: FX0().value, get: () => p.value, set: (v: number) => (p.value = v), fmt: pct }));
+    else {
+      kids.push(h('div.slot' + (p.imageUrl ? '' : '.empty'), {}, h('span.slot-thumb', {}, p.imageUrl ? h('img', { src: p.imageUrl, alt: '' }) : ''), h('div.slot-text', {}, h('div.slot-name', { text: p.imageName || 'No image' }), h('div.slot-sub', { text: 'Pick a grayscale image below' }))));
+      kids.push(alphaGrid((id) => { const im = imgs.find((x) => x.id === id)!; editLayer(L, 'fill image'); Object.assign(p, { imageId: im.id, imageRel: im.path, imageUrl: api.libUrl(im.path), imageName: im.name, useAlpha: im.id.startsWith('decal') }); commitParamEdit(); changed(); render(); bus.emit('layers'); }, p.imageId));
+      kids.push(toggleRow('Use the image’s alpha', () => p.useAlpha, (v) => { editLayer(L, 'fill image'); p.useAlpha = v; changed(); }));
+    }
+    kids.push(toggleRow('Invert', () => p.invert, (v) => { editLayer(L, 'fill'); p.invert = v; changed(); }));
+    out.push(section('Fill', kids, { id: 'fx-fill' }));
+    if (p.mode === 'image') out.push(projectionSection(p as any, (l) => editLayer(L, l), () => changed(), () => render()));
+  } else if (e.type === 'anchor') {
+    const anchors = C.anchorLayers().filter((A) => A !== L);
+    const A = anchors.find((x) => x.id === p.layer);
+    out.push(section('Anchor reference', [
+      note('Reads the layer stack as it looks at an anchor point. Use <b>Edges</b> on painted height to wear the edges of painted bolts or seams, or <b>Value</b> to reuse a painted colour or height as a mask.', 'dim'),
+      selectRow('Anchor', [{ v: '', l: anchors.length ? 'Choose…' : 'No anchor points yet' }, ...anchors.map((x) => ({ v: String(x.id), l: x.name }))], () => (A ? String(A.id) : ''), (v) => { editLayer(L, 'anchor'); p.layer = v === '' ? null : +v; commitParamEdit(); changed(); render(); bus.emit('layers'); }),
+      selectRow('Channel', [{ v: 'height', l: 'Height' }, { v: 'color', l: 'Base color (brightness)' }, { v: 'rough', l: 'Roughness' }, { v: 'metal', l: 'Metallic' }, { v: 'emis', l: 'Emissive' }], () => p.channel, (v) => { editLayer(L, 'anchor channel'); p.channel = v; commitParamEdit(); changed(); }),
+      seg([{ v: 'value', l: 'Value' }, { v: 'edges', l: 'Edges' }, { v: 'cavity', l: 'Cavities' }], () => p.mode, (v) => { editLayer(L, 'anchor mode'); p.mode = v; commitParamEdit(); changed(); render(); }, 'Use'),
+      p.mode !== 'value' ? S1('Width (px)', { min: 1, max: 24, step: 0.5, def: FX0().radius, get: () => p.radius, set: (v: number) => (p.radius = v) }) : null,
+      S1('Contrast', { min: 0.1, max: 10, step: 0.05, def: FX0().contrast, get: () => p.contrast, set: (v: number) => (p.contrast = v) }),
+      S1('Offset', { min: -1, max: 1, def: FX0().bias, get: () => p.bias, set: (v: number) => (p.bias = v) }),
+      toggleRow('Invert', () => p.invert, (v) => { editLayer(L, 'anchor'); p.invert = v; changed(); }),
+    ], { id: 'fx-anchor' }));
+  } else if (e.type === 'levels') {
+    out.push(section('Levels', [
+      S1('Input black', { min: 0, max: 1, def: FX0().inMin, get: () => p.inMin, set: (v: number) => (p.inMin = v) }, false),
+      S1('Input white', { min: 0, max: 1, def: FX0().inMax, get: () => p.inMax, set: (v: number) => (p.inMax = v) }, false),
+      S1('Gamma', { min: 0.1, max: 4, def: FX0().gamma, get: () => p.gamma, set: (v: number) => (p.gamma = v) }, false),
+      S1('Output black', { min: 0, max: 1, def: FX0().outMin, get: () => p.outMin, set: (v: number) => (p.outMin = v) }, false),
+      S1('Output white', { min: 0, max: 1, def: FX0().outMax, get: () => p.outMax, set: (v: number) => (p.outMax = v) }, false),
+      h('div.row', {}, btn('Invert', () => { editLayer(L, 'levels'); [p.outMin, p.outMax] = [p.outMax, p.outMin]; commitParamEdit(); changed(false); refreshWidgets(); }, 'small ghost'), btn('Reset', () => { editLayer(L, 'levels'); Object.assign(p, { inMin: 0, inMax: 1, gamma: 1, outMin: 0, outMax: 1 }); commitParamEdit(); changed(false); refreshWidgets(); }, 'small ghost')),
+    ], { id: 'fx-levels' }));
+  } else if (e.type === 'filter') {
+    const kids: (HTMLElement | null)[] = [selectRow('Filter', [{ v: 'blur', l: 'Blur' }, ...(p.kind === 'invert' ? [{ v: 'invert', l: 'Invert (old)' }] : []), { v: 'threshold', l: 'Threshold' }, { v: 'contrast', l: 'Contrast' }], () => p.kind, (v) => { editLayer(L, 'filter'); p.kind = v; commitParamEdit(); changed(false); render(); bus.emit('layers'); })];
+    if (p.kind === 'invert') kids.push(note('An old-style invert filter. The mask now has one Invert switch instead (double-click its thumbnail).', 'dim'),
+      h('div.row', {}, btn('Use the mask’s Invert switch instead', () => C.convertInvertFilter(L, e), 'small')));
+    if (p.kind === 'blur') kids.push(S1('Radius (px)', { min: 0.5, max: 64, step: 0.5, def: FX0().radius, get: () => p.radius, set: (v: number) => (p.radius = v) }, false));
+    if (p.kind === 'threshold') kids.push(S1('Level', { min: 0, max: 1, def: FX0().level, get: () => p.level, set: (v: number) => (p.level = v) }, false), S1('Softness', { min: 0, max: 1, def: FX0().soft, get: () => p.soft, set: (v: number) => (p.soft = v) }, false));
+    if (p.kind === 'contrast') kids.push(S1('Contrast', { min: 0, max: 10, step: 0.05, def: FX0().contrast, get: () => p.contrast, set: (v: number) => (p.contrast = v) }, false), S1('Brightness', { min: -1, max: 1, def: FX0().offset, get: () => p.offset, set: (v: number) => (p.offset = v) }, false));
+    out.push(section('Filter', kids, { id: 'fx-filter' }));
+  } else if (e.type === 'colorsel') {
+    const cols: string[] = p.colors;
+    const md = M.model; const partCols = (md?.partNames || []).map((n, i) => { const c = (window as any).THREE_HSL ? null : null; void c; const hh = (i * 0.61803398875) % 1; return { n, hex: hslHex(hh, 0.62, 0.55) }; });
+    const pick = btn('Pick from the model', () => {
+      if (!meshMaps.id) { toast('Bake the ID map first'); return; }
+      toast('Click the model to pick a colour'); (document.getElementById('gl') as HTMLElement).style.cursor = 'crosshair';
+      pickHook.fn = (uv) => { const [r, g, b] = readAt(meshMaps.id!, uv); editLayer(L, 'color selection'); p.colors = [...cols, rgbToHex(r, g, b)].slice(-8); commitParamEdit(); changed(); render(); };
+    }, 'small primary');
+    out.push(section('Color selection', [warn,
+      note('Selects areas of the baked ID map. Each mesh or material part gets its own ID colour.', 'dim'),
+      h('div.row.wrap', {}, ...cols.map((c, i) => h('button.colchip', { type: 'button', title: 'Remove ' + c, style: { background: c }, onclick: () => { editLayer(L, 'color selection'); p.colors = cols.filter((_, j) => j !== i); commitParamEdit(); changed(); render(); } })), cols.length ? '' : h('span.dim', { text: 'No colours yet' })),
+      h('div.row', {}, pick),
+      partCols.length ? sub('Parts') : null,
+      partCols.length ? h('div.partlist', {}, ...partCols.map((pc) => h('button.partit', { type: 'button', onclick: () => { if (cols.includes(pc.hex)) return; editLayer(L, 'color selection'); p.colors = [...cols, pc.hex].slice(-8); commitParamEdit(); changed(); render(); } }, h('span.colchip.sm', { style: { background: pc.hex } }), h('span', { text: pc.n })))) : null,
+      S1('Tolerance', { min: 0.01, max: 0.6, def: FX0().tolerance, get: () => p.tolerance, set: (v: number) => (p.tolerance = v) }),
+    ], { id: 'fx-colorsel' }));
+  } else if (e.type === 'compare') {
+    const byLayer = p.source === 'layer';
+    const others = allLayers().filter((x) => x !== L && (byLayer || x.mask));
+    out.push(section(byLayer ? 'Layer as mask' : 'Compare mask', [
+      seg([{ v: 'layer', l: 'Layer’s paint', title: 'Where the other layer has paint' }, { v: 'mask', l: 'Layer’s mask' }], () => (byLayer ? 'layer' : 'mask'), (v) => { editLayer(L, 'compare source'); p.source = v === 'layer' ? 'layer' : 'mask'; commitParamEdit(); changed(); render(); bus.emit('layers'); }, 'Use'),
+      note(byLayer ? 'Uses the shape you painted on another layer. Paint on that layer (it can stay hidden) and this mask follows.' : 'Uses another layer’s mask. Set the blend below to Subtract to cut it out, Multiply to keep only the overlap.', 'dim'),
+      others.length ? selectRow('Layer', [{ v: '', l: 'Choose…' }, ...others.map((x) => ({ v: x.id, l: x.name }))], () => p.layer ?? '', (v) => { editLayer(L, 'compare mask'); p.layer = v === '' ? null : +v; const o = findLayerName(+v); if (byLayer && o) e.name = 'Layer: ' + o; commitParamEdit(); changed(); bus.emit('layers'); }) : note(byLayer ? 'There are no other layers.' : 'No other layer has a mask yet.', 'dim'),
+    ], { id: 'fx-compare' }));
+  }
+  out.push(common);
+  return out;
+}
+function findLayerName(id: number) { return allLayers().find((x) => x.id === id)?.name; }
+function hslHex(hh: number, s: number, l: number) {
+  const a = s * Math.min(l, 1 - l); const f = (n: number) => { const k = (n + hh * 12) % 12; return l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)); };
+  return rgbToHex(f(0), f(8), f(4));
+}
+export { drawPreviews };
