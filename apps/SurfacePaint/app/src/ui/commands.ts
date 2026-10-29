@@ -33,7 +33,7 @@ import { useToolProfile } from '../engine/toolprofiles';
 import { raycastAt, readAt } from '../engine/stroke';
 import { toast } from './toast';
 import { modal, refreshWidgets } from './widgets';
-import { CfxType, CFX_LABEL, cfxOf, newCfx } from '../engine/contentfx';
+import { CfxType, CFX_LABEL, userCfxOf, newCfx } from '../engine/contentfx';
 import { embedBlobs } from '../engine/textures';
 import { makeRT } from '../gl/gpu';
 import { MESH_MAP_LABEL } from '../engine/state';
@@ -477,12 +477,12 @@ function allLayersOf(list: any[]): any[] { const out: any[] = []; for (const L o
 // ---------------------------------------------------------------- layer content effects
 export function addCfx(L: Layer | null, type: CfxType) {
   if (!L || L.type === 'folder') { toast('Content effects go on paint and fill layers.'); return; }
-  layerChange(L, 'add ' + CFX_LABEL[type].toLowerCase(), () => { (L as any).cfx = [...cfxOf(L), newCfx(type)]; });
+  layerChange(L, 'add ' + CFX_LABEL[type].toLowerCase(), () => { (L as any).cfx = [...userCfxOf(L), newCfx(type)]; });
   markAll(); bus.emit('layers');
 }
-export function removeCfx(L: Layer, id: number) { layerChange(L, 'remove layer effect', () => { (L as any).cfx = cfxOf(L).filter((e) => e.id !== id); if (!(L as any).cfx.length) (L as any).cfx = undefined; }); markAll(); }
+export function removeCfx(L: Layer, id: number) { layerChange(L, 'remove layer effect', () => { (L as any).cfx = userCfxOf(L).filter((e) => e.id !== id); if (!(L as any).cfx.length) (L as any).cfx = undefined; }); markAll(); }
 export function moveCfx(L: Layer, id: number, d: -1 | 1) {
-  const list = cfxOf(L).slice(); const i = list.findIndex((e) => e.id === id); const j = i + d; if (i < 0 || j < 0 || j >= list.length) return;
+  const list = userCfxOf(L).slice(); const i = list.findIndex((e) => e.id === id); const j = i + d; if (i < 0 || j < 0 || j >= list.length) return;
   [list[i], list[j]] = [list[j], list[i]]; layerChange(L, 'reorder layer effects', () => { (L as any).cfx = list; }); markAll();
 }
 
@@ -623,7 +623,7 @@ export function addFilterAsset(L: Layer | null, a: LibPreset, where?: FxTarget) 
   }
   if (!d.content || L.type === 'folder') { toast(L.type === 'folder' ? 'Folders have no content of their own: add it to a mask, or to a layer inside.' : a.name + ' only works in a mask.'); return; }
   const { type, p } = contentFilter(a);
-  layerChange(L, 'add ' + a.name.toLowerCase(), () => { const fx = newCfx(type); fx.p = p; (L as any).cfx = [...cfxOf(L), fx]; });
+  layerChange(L, 'add ' + a.name.toLowerCase(), () => { const fx = newCfx(type); fx.p = p; (L as any).cfx = [...userCfxOf(L), fx]; });
   select(L); markAll(); bus.emit('layer-props');
 }
 async function savePresetDoc(kind: 'generator' | 'filter', doc: any) {

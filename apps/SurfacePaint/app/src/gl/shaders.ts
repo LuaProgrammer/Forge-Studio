@@ -858,5 +858,6 @@ void main(){
     vec2 off = vec2(fbm(q), fbm(q + vec3(5.2, 1.3, 2.7))) - 0.5;
     gl_FragColor = texture2D(uSrc, vUv + off*uP.x); return; }
   if(uKind==5){ gl_FragColor = vec4(mix(o.rgb, 1.0-o.rgb, uP.x), o.a); return; }
+  if(uKind==7){ float l = dot(o.rgb, vec3(0.2126, 0.7152, 0.0722)); gl_FragColor = vec4(mix(o.rgb, l*uQ.rgb, uP.x), o.a); return; }
   vec3 c = (o.rgb - 0.5)*uP.y + 0.5 + uP.x; gl_FragColor = vec4(clamp(c, 0.0, 1.0), o.a);
 }`, { uSrc: { value: null }, uKind: { value: 0 }, uP: { value: new THREE.Vector4() }, uQ: { value: new THREE.Vector4(0, 1, 0, 0) }, uTexel: { value: new THREE.Vector2() }, uDir: { value: new THREE.Vector2() }, uColor: { value: 1 } });

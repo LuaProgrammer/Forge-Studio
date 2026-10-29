@@ -105,7 +105,7 @@ Every value box takes typed numbers, also past the end of its slider, up to 10×
 
 ## Properties
 
-One **Properties** panel, like Substance. With a paint layer (or a mask's paint effect) selected it shows the tool: the stroke and material previews, then tabs for the tool's own options, **Brush** (size, flow, stroke opacity, spacing, jitter, pressure…), **Alpha** (the brush shape), **Material** and **Effects** (the layer's content effects). Decals, the geometry mask, the sun and the picker show their own options. Fill layers, folders, masks and mask effects show their settings. Symmetry is in the top bar.
+Two panels. **Tool properties** always shows the active tool: for the painting tools the stroke and material previews, the tool's own options, then **Brush** (size, flow, stroke opacity, spacing, jitter, pressure…), **Alpha** (the brush shape) and **Material** in one column (each section folds away). Decals, the geometry mask, the sun and the picker show their own options. **Layer properties** shows whatever is selected in the layer stack: a paint or fill layer's **Color** (Original, Grayscale or Tint, then Hue, Saturation and Value: it recolours the layer as it is blended in, without repainting) and its layer effects, fill settings, folders, masks and mask effects. Picking a tool never hides the layer's settings, and selecting a layer never hides the tool's. Older saved layouts get the new panel above Tool properties. Symmetry is in the top bar.
 
 ## Assets
 
@@ -186,6 +186,8 @@ Right-click a layer › **Add anchor point** to capture the stack as it looks at
 - **Alt+click** an eye, a channel box or a bake box to keep only that one on (Alt+click again to bring the rest back), like Substance.
 
 ## Paths
+
+Click back on the first point of an open path to close it and finish it, like a Bézier pen. With symmetry on, a path keeps the symmetry it was drawn with: its outline, filled inside and text are mirrored (text on a mirrored copy still reads the right way round).
 
 Tool 3. Paths are live on paint layers and in masks, like Substance's paint along path: what you draw shows on the model while you edit, and moving a point repaints it. Paint and erase over them freely; **Bake** turns a path into ordinary paint.
 

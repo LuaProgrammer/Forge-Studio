@@ -320,6 +320,12 @@ function renderMaskDecals(L: Layer, target: RT, list: Decal[]) {
 }
 decalHooks.renderMask = renderMaskDecals as any;
 
+/** Coverage that joins coverage already there (the path's outline): the larger value wins. Plain alpha blending
+ *  lightened the outline where the fill's soft edge lay over it, leaving a thin gap. */
+function maxCoverage(fn: () => void) {
+  matDecal.blending = THREE.CustomBlending; matDecal.blendEquation = THREE.MaxEquation; matDecal.blendEquationAlpha = THREE.MaxEquation; matDecal.needsUpdate = true;
+  try { fn(); } finally { matDecal.blending = THREE.NormalBlending; matDecal.needsUpdate = true; }
+}
 /** Text along a path: coverage into the stroke texture, committed with the path's material. */
 pathHooks2.text = (_L: PaintLayer, ps: PathStroke, target: RT) => {
   const st: TextStyle = (ps as any).text; if (!st) return;
@@ -332,7 +338,7 @@ pathHooks2.text = (_L: PaintLayer, ps: PathStroke, target: RT) => {
   const per: Float32Array = pc.per; const shifted = new Float32Array(per.length); const flip = st.flip ? -1 : 1;
   for (let i = 0; i < per.length; i += 2) { if (per[i] > 9000) { shifted[i] = shifted[i + 1] = 1e4; continue; } shifted[i] = (per[i] - s0) * flip; shifted[i + 1] = per[i + 1] * flip; }
   const u = matDecal.uniforms; u.uProj.value = 1; u.uHalf.value.set(Lt / 2, H / 2); u.uTex.value = pic.tex; u.uUseA.value = 1; u.uFlipX.value = 0; u.uOutCov.value = 1;
-  renderUV(matDecal, target, meshWith(toAttr(shifted))); wrapMesh.material = matDecal;
+  maxCoverage(() => renderUV(matDecal, target, meshWith(toAttr(shifted)), true)); wrapMesh.material = matDecal;
 };
 
 /** Filled inside of a closed path: the outline is flattened onto its best plane, drawn as a shape and projected back. */
@@ -357,7 +363,7 @@ pathHooks2.fill = (L, ps: PathStroke, target: RT) => {
   u.uProj.value = 0; u.uC.value.copy(center); u.uT.value.copy(t); u.uB.value.copy(b); u.uN.value.copy(n); u.uHalf.value.set(hw, hh);
   u.uDepth.value = reach; u.uCos.value = 0.02; u.uTex.value = tex; u.uUseA.value = 1; u.uFlipX.value = 0; u.uOutCov.value = 1; u.uOcc.value = 1;
   const dt = projectorDepth(center, n, b, hw, hh, reach); u.uDepthT.value = dt.texture; u.uDV.value.copy(ortho.matrixWorldInverse); u.uDP.value.copy(ortho.projectionMatrix); u.uFar.value = ortho.far;
-  renderUV(matDecal, target, uvMesh, true);
+  maxCoverage(() => renderUV(matDecal, target, uvMesh, true));
   tex.dispose();
   if (depthFresh) { depthFresh = false; setTimeout(() => schedulePaths(L), 30); }
 };

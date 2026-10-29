@@ -2,7 +2,7 @@
 import { S, CH, CH_LABEL, Ch, Layer, FillLayer, FolderLayer, MaskEffect, BLENDS, BLEND_SHORT, BLEND_MENU, MASK_BLENDS, EFFECT_LABEL, EffectType, activeLayer, findLayer, allLayers } from '../engine/state';
 import { markAll } from '../engine/core';
 import { editLayer, moveLayer, commitParamEdit, markMaskDirty } from '../engine/layers';
-import { CFX_ORDER, CFX_LABEL, cfxOf } from '../engine/contentfx';
+import { CFX_ORDER, CFX_LABEL, userCfxOf } from '../engine/contentfx';
 import { genName, migrateGen } from '../engine/generators';
 import { library } from '../io/library';
 import { bus, h } from '../util';
@@ -170,7 +170,7 @@ function layerRow(L: Layer, depth: number) {
   const nGeo = hiddenParts(L).length;
   const geoBadge = nGeo ? h('button.lgeo', { type: 'button', title: `Geometry mask: ${nGeo} part${nGeo === 1 ? '' : 's'} hidden. Click to edit.`, html: icon('geomask', 12) }) : null;
   geoBadge?.addEventListener('click', (ev) => { ev.stopPropagation(); C.select(L); C.setTool('geo'); });
-  const nCfx = cfxOf(L).length;
+  const nCfx = userCfxOf(L).length;
   const name = h('div.lname', {}, L.name, nCfx ? h('span.lcfx', { title: `${nCfx} layer effect${nCfx === 1 ? '' : 's'} on the content`, text: 'fx' }) : '', L.anchor ? h('span.lanchor', { title: 'Anchor point: masks above can read the stack as it looks here', html: icon('anchor', 12) }) : '', geoBadge || '');
   const kind = L.type === 'fill' ? ((L as FillLayer).mat ? (L as FillLayer).mat!.name : 'Fill') : L.type === 'folder' ? `${(L as FolderLayer).children.length} layer${(L as FolderLayer).children.length === 1 ? '' : 's'}` : 'Paint';
   const row = h('div.lrow' + (on ? (S.target === 'content' ? '.on' : '.on2') : '') + (!on && LSel.ids.has(L.id) && multiLayers() ? '.msel' : '') + (L.visible ? '' : '.hid') + (L.type === 'folder' ? '.folder' : ''), {

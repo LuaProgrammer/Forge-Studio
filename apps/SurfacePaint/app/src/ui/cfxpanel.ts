@@ -2,7 +2,7 @@
 import { Layer, CH, CH_LABEL } from '../engine/state';
 import { markAll } from '../engine/core';
 import { editLayer, commitParamEdit } from '../engine/layers';
-import { CFX_ORDER, CFX_LABEL, CFX_DEFAULTS, cfxOf, ContentFx } from '../engine/contentfx';
+import { CFX_ORDER, CFX_LABEL, CFX_DEFAULTS, userCfxOf, ContentFx } from '../engine/contentfx';
 import { h } from '../util';
 import { slider, section, note, selectRow, btn } from './widgets';
 import { icon } from './icons';
@@ -11,7 +11,7 @@ import { cfxLabel } from '../engine/fxassets';
 
 const pct = (v: number) => Math.round(v * 100) + '';
 export function cfxSections(L: Layer, rerender: () => void): HTMLElement[] {
-  const list = cfxOf(L);
+  const list = userCfxOf(L);
   const S1 = (e: ContentFx, label: string, key: string, o: { min: number; max: number; step?: number; fmt?: (v: number) => string; title?: string }) =>
     slider({ label, ...o, def: CFX_DEFAULTS[e.type]()[key], onStart: () => editLayer(L, 'layer effect'), get: () => e.p[key], set: (v) => { e.p[key] = v; markAll(); } });
   const chSel = (e: ContentFx) => selectRow('Channels', [{ v: 'all', l: 'All channels' }, ...CH.filter((c) => c !== 'normal').map((c) => ({ v: c, l: CH_LABEL[c] }))], () => e.p.ch || 'all', (v) => { editLayer(L, 'layer effect'); e.p.ch = v; commitParamEdit(); markAll(); });

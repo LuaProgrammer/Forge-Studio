@@ -64,6 +64,8 @@ export function buildApp(root: HTMLElement) {
   const propsPreview = h('div.pv', { hidden: true }, h('canvas.pv-stroke', { 'aria-label': 'Brush stroke preview' }), h('canvas.pv-mat', { 'aria-label': 'Material preview' }));
   const propsBody = h('div.dock-body.props');
   const propsPanel = h('div.pcol', {}, propsPreview, propsBody);
+  const layerPropsTitle = h('span', { text: 'Layer properties' });
+  const layerPropsBody = h('div.dock-body.props');
   const toolstrip = h('nav.toolstrip', { 'aria-label': 'Tools' });
   const tslBody = h('div.tsl');
   const layersTitle = h('span', { text: 'Layers' });
@@ -99,14 +101,15 @@ export function buildApp(root: HTMLElement) {
   root.append(menubar, toolprops, main, status);
 
   buildMenubar(menubar); buildToolstrip(toolstrip); buildToolprops(toolprops);
-  mountProperties(propsTitle, propsPreview, propsBody); mountStencilOverlay(); mountScreenStencil();
+  mountProperties(propsTitle, propsPreview, propsBody, layerPropsTitle, layerPropsBody); mountStencilOverlay(); mountScreenStencil();
   mountTexSetList(tslBody); mountLayers(layersBody); mountTextureSet(tssBody);
   mountDisplay(flyPanes.display); mountHistory(flyPanes.history); mountLog(flyPanes.log);
   mountBake(bk);
   mountShelf(shelf);
   buildIconbar(iconbar);
   initDock({ areas, splits, bar: iconbar, center: viewport, root: main }, [
-    { id: 'properties', title: 'Properties', icon: 'tool', el: propsPanel, titleEl: propsTitle },
+    { id: 'properties', title: 'Tool properties', icon: 'tool', el: propsPanel, titleEl: propsTitle },
+    { id: 'layerprops', title: 'Layer properties', icon: 'paintLayer', el: layerPropsBody, titleEl: layerPropsTitle },
     { id: 'texsetlist', title: 'Texture set list', icon: 'texset', el: tslBody },
     { id: 'layers', title: 'Layers', icon: 'paintLayer', el: layersPanel, titleEl: layersTitle },
     { id: 'texset', title: 'Texture set settings', icon: 'settings', el: tssBody },

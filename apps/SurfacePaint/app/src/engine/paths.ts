@@ -88,6 +88,17 @@ export function renderLayerPaths(L: Layer) {
 }
 /** Hook for the decal module: draws a layer's decals into a holder (under the paths). */
 export const decalHooks = { render: (_L: PaintLayer, _holder: Partial<Record<Ch, RT>>, _list: any[]) => {}, renderMask: (_L: Layer, _target: RT, _list: any[]) => {} };
+/** A path's symmetry copy: its points mirrored / turned (kept on the path so text layout caches survive). A mirror
+ *  also reverses the point order, so text along the copy still reads the right way round. */
+function mirroredPath(ps: PathStroke, m: THREE.Matrix4, i: number): PathStroke {
+  const nm = new THREE.Matrix3().getNormalMatrix(m);
+  let A = ps.anchors.map((a) => ({ p: a.p.clone().applyMatrix4(m), n: a.n.clone().applyMatrix3(nm).normalize(), sharp: a.sharp }));
+  if (m.determinant() < 0) A = A.reverse();
+  const cache = ((ps as any)._copies ||= []) as any[];
+  const c = cache[i] || (cache[i] = {});
+  Object.assign(c, ps, { anchors: A, _pc: c._pc, _copies: undefined });
+  return c as PathStroke;
+}
 /** Coverage of one path in G.stroke: brush dabs along it (or text), plus its filled inside when asked. */
 function strokeCoverage(L: Layer, ps: PathStroke) {
   fillRT(G.stroke, [0, 0, 0, 0]);
@@ -98,8 +109,12 @@ function strokeCoverage(L: Layer, ps: PathStroke) {
   live.stroke = { layer: L, mode: 'paint', modeCode: 0, keys: [], chs: [], values: {}, opacity: 1, variants, useDepth: false,
     pending: dabs, any: false, alpha: alphaTex(ps, L), alphaA: !!ps.alpha?.useAlphaChannel, effect: null, maskValue: 1, holder: {} as any, pending2: [] };
   flushDabs(); live.stroke = null;
-  if (text) pathHooks2.text(L as PaintLayer, ps, G.stroke);
-  if (ps.opts.fill && ps.anchors.length >= 3) pathHooks2.fill(L, ps, G.stroke);
+  // text and the filled inside are drawn once per symmetry copy (the outline's dabs are mirrored by flushDabs)
+  variants.forEach((m, i) => {
+    const P = i === 0 ? ps : mirroredPath(ps, m, i);
+    if (text) pathHooks2.text(L as PaintLayer, P, G.stroke);
+    if (ps.opts.fill && ps.anchors.length >= 3) pathHooks2.fill(L, P, G.stroke);
+  });
 }
 /** Paint the given paths (and decals) of a layer into `holder` (cleared first). */
 export function renderPathsInto(L: PaintLayer, holder: Partial<Record<Ch, RT>>, paths: PathStroke[], decals: any[] = []) {
@@ -223,7 +238,7 @@ export function pathJSON(ps: PathStroke) {
     visible: ps.visible, brush: ps.brush, ch: ps.ch, opts: ps.opts, radius: ps.radius, text: (ps as any).text || undefined,
     alpha: ps.alpha ? { id: ps.alpha.id, name: ps.alpha.name, url: ps.alpha.url, useAlphaChannel: ps.alpha.useAlphaChannel } : null,
     anchors: ps.anchors.map((a) => [a.p.x, a.p.y, a.p.z, a.n.x, a.n.y, a.n.z, a.sharp ? 1 : 0]),
-    arc: arcJSON(arcOf(ps.anchors as any)),
+    arc: arcJSON(arcOf(ps.anchors as any)), sym: (ps as any).sym || undefined,
   };
 }
 function pathFromJSONBase(m: any): PathStroke {
@@ -233,7 +248,7 @@ function pathFromJSONBase(m: any): PathStroke {
     anchors: (m.anchors || []).map((a: number[]) => ({ p: new THREE.Vector3(a[0], a[1], a[2]), n: new THREE.Vector3(a[3], a[4], a[5]), sharp: !!a[6] })),
   } as any;
 }
-export function pathFromJSON(m: any): PathStroke { const ps = pathFromJSONBase(m); const a = arcFromJSON(m.arc); if (a) setArc(ps.anchors as any, a); return ps; }
+export function pathFromJSON(m: any): PathStroke { const ps = pathFromJSONBase(m); const a = arcFromJSON(m.arc); if (a) setArc(ps.anchors as any, a); if (m.sym) (ps as any).sym = m.sym; return ps; }
 
 // ---------------------------------------------------------------- selection and editing
 /** Make a path the one being edited (its points show and the brush panel edits its settings), or none. */

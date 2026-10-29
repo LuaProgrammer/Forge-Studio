@@ -72,6 +72,7 @@ function build(sl: SmartLayer, warn: string[]): Layer {
   if (sl.opacity !== undefined) for (const c of CH) L.cho[c] = sl.opacity;
   Object.assign(L.chb, sl.chb || {}); Object.assign(L.cho, sl.cho || {});
   if ((sl as any).cfx) (L as any).cfx = JSON.parse(JSON.stringify((sl as any).cfx));
+  if ((sl as any).tone) (L as any).tone = { ...(sl as any).tone };
   if (sl.mask) {
     L.mask = newMask(sl.mask.base); L.mask.enabled = sl.mask.enabled ?? true;
     for (const se of sl.mask.effects || []) {
@@ -105,6 +106,7 @@ function ser(L: Layer, skipped: string[]): SmartLayer | null {
   }
   if (L.type === 'folder') { out.passthrough = L.passthrough; out.children = L.children.map((c) => ser(c, skipped)).filter(Boolean) as SmartLayer[]; }
   if ((L as any).cfx?.length) (out as any).cfx = JSON.parse(JSON.stringify((L as any).cfx));
+  if ((L as any).tone) (out as any).tone = { ...(L as any).tone };
   if (L.mask) out.mask = { base: L.mask.base, enabled: L.mask.enabled, effects: L.mask.effects.filter((e) => e.type !== 'paint').map((e) => ({ type: e.type, name: e.name, p: JSON.parse(JSON.stringify(e.p)), blend: e.blend, opacity: e.opacity, visible: e.visible })) };
   return out;
 }

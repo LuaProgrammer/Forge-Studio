@@ -23,25 +23,25 @@ export const WORKSPACES: Record<string, () => Layout> = {
   // Substance Painter 9/10: assets on the left; texture set list, layers + texture set settings, properties on the right
   'Substance default': () => ({
     left: { w: 330, groups: [g(['shelf'])] },
-    right: { w: 380, groups: [g(['texsetlist'], 0.25), g(['layers', 'texset'], 0.5), g(['properties'], 0.6)] },
+    right: { w: 380, groups: [g(['texsetlist'], 0.25), g(['layers', 'texset'], 0.45), g(['layerprops'], 0.4), g(['properties'], 0.6)] },
     bottom: { h: 210, groups: [] }, floats: [], bar: ['display', 'history', 'log'],
   }),
   // Substance Painter 7/8: assets along the bottom
   'Substance classic': () => ({
     left: { w: 300, groups: [] },
-    right: { w: 380, groups: [g(['texsetlist'], 0.25), g(['layers', 'texset'], 0.5), g(['properties'], 0.6)] },
+    right: { w: 380, groups: [g(['texsetlist'], 0.25), g(['layers', 'texset'], 0.45), g(['layerprops'], 0.4), g(['properties'], 0.6)] },
     bottom: { h: 220, groups: [g(['shelf'])] }, floats: [], bar: ['display', 'history', 'log'],
   }),
   // what SurfacePaint 0.3 used: properties on the left
   'Properties on the left': () => ({
     left: { w: 300, groups: [g(['properties'])] },
-    right: { w: 360, groups: [g(['texsetlist'], 0.2), g(['layers'], 0.6), g(['texset'], 0.45)] },
+    right: { w: 360, groups: [g(['texsetlist'], 0.2), g(['layers'], 0.6), g(['layerprops'], 0.45), g(['texset'], 0.45)] },
     bottom: { h: 190, groups: [g(['shelf'])] }, floats: [], bar: ['display', 'history', 'log'],
   }),
   // as much viewport as possible: everything on one column, the rest in the side bar
   'Big viewport': () => ({
     left: { w: 300, groups: [] },
-    right: { w: 360, groups: [g(['layers', 'texset'], 0.55), g(['properties'], 0.6)] },
+    right: { w: 360, groups: [g(['layers', 'texset'], 0.5), g(['layerprops'], 0.4), g(['properties'], 0.6)] },
     bottom: { h: 200, groups: [] }, floats: [], bar: ['shelf', 'texsetlist', 'display', 'history', 'log'],
   }),
 };
@@ -64,6 +64,8 @@ export function applyWorkspace(name: string) {
 }
 export const currentWorkspace = () => current;
 
+/** New panel → the panel it starts above in older saved layouts. */
+const NEW_PANEL_NEAR: Record<string, string> = { layerprops: 'properties' };
 /** Drop unknown ids, empty groups, and put panels that are nowhere into the side bar (except ones closed on purpose). */
 function sanitize(x: Layout): Layout {
   const known = new Set(ALL_IDS()); const seen = new Set<string>();
@@ -72,6 +74,14 @@ function sanitize(x: Layout): Layout {
   x.floats = (x.floats || []).map((f) => { f.tabs = f.tabs.filter((t) => known.has(t) && !seen.has(t) && (seen.add(t), true)); if (!f.tabs.includes(f.active)) f.active = f.tabs[0]; return f; }).filter((f) => f.tabs.length);
   x.bar = (x.bar || []).filter((t) => known.has(t) && !seen.has(t) && (seen.add(t), true));
   (x as any).closed = ((x as any).closed || []).filter((t: string) => known.has(t) && !seen.has(t));
+  // panels added in an update go next to their neighbour in layouts saved before them (not into the side bar)
+  for (const [id, by] of Object.entries(NEW_PANEL_NEAR)) {
+    if (!known.has(id) || seen.has(id) || (x as any).closed.includes(id)) continue;
+    for (const gr of [x.left.groups, x.right.groups, x.bottom.groups]) {
+      const k = gr.findIndex((q) => q.tabs.includes(by)); if (k < 0) continue;
+      gr.splice(k, 0, { tabs: [id], active: id, size: gr[k].size * 0.7 }); seen.add(id); break;
+    }
+  }
   for (const id of known) if (!seen.has(id) && !(x as any).closed.includes(id)) x.bar.push(id);
   return x;
 }

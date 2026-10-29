@@ -23,11 +23,11 @@ import { initDecalTool, decalDown, decalMove, decalUp, decalHandleAt } from './d
 import { PREFS } from './prefs';
 import { G, RES, flags, view, modelGroup, modelMesh, wireMesh, wireMat, emisOnly, requestRender, meshMaps, bakeLive } from './core';
 import { TS, applySetMaterials, refreshStaleSets } from './sets';
-import { pathEdit, flushPathRenders, syncSelectedPath, layerPaths, selectPath, movePathBy, pathGate } from './paths';
+import { pathEdit, flushPathRenders, syncSelectedPath, layerPaths, selectPath, movePathBy, pathGate, finishPath, schedulePaths } from './paths';
 import { M, modelScale, uvLineGeometry } from './model';
 import { composite } from './compositor';
 import { updateThumbs } from './layers';
-import { live, flushDabs, raycastAt, worldPerPixel, symVariants, beginStroke, endStroke, strokeStart, strokeTo, drag, pathDabs, straightLine, path, pathCurve, pathSegments, pathSnap, commitPathEdit, Anchor, polyFacesAt, polyFillFaces, facesGeometry, pickAt, dab2D, pickHook, polyFacesFrom, faceAtUV, facesUVGeometry, edgeDistUV, polyInfo, stampTangent, PT, facesInScreenShape } from './stroke';
+import { applyPath, live, flushDabs, raycastAt, worldPerPixel, symVariants, beginStroke, endStroke, strokeStart, strokeTo, drag, pathDabs, straightLine, path, pathCurve, pathSegments, pathSnap, commitPathEdit, Anchor, polyFacesAt, polyFillFaces, facesGeometry, pickAt, dab2D, pickHook, polyFacesFrom, faceAtUV, facesUVGeometry, edgeDistUV, polyInfo, stampTangent, PT, facesInScreenShape } from './stroke';
 import { getTex } from './textures';
 import { xsel, xformHit, xformStart, xformMove, xformEnd, drawXform, clearXform, XF_CURSOR, arcOf, arcDragPoint, moveArcBy, newArcAt, setArc, regenArc, arcFromScreenBox } from './pathshape';
 
@@ -825,6 +825,14 @@ function onPointerDown(e: PointerEvent) {
       // an arc's line moves the whole arc
       const hit = raycastAt(x, y); if (!hit) { pathBefore = null; return; }
       gesture = { kind: 'movepath', id: e.pointerId }; pathGate.dragging = true; movePrev = hit.local.clone(); canvas.setPointerCapture(e.pointerId); canvas.style.cursor = 'move'; return;
+    }
+    // back on the first point of an open path: close it and finish (like a Bézier pen)
+    if (pk.anchor === 0 && path.anchors.length >= 3 && !S.path.closed && !e.shiftKey && !(e.ctrlKey || e.metaKey) && !isArc) {
+      const ps = pathEdit.ps;
+      if (ps) { ps.opts.closed = true; schedulePaths(pathEdit.layer); }
+      S.path.closed = true; bus.emit('path'); commitPathEdit(pathBefore, 'close path'); pathBefore = null;
+      if (ps) finishPath(); else applyPath();   // a live path is kept as it is; otherwise it is painted now, closed
+      S.path.closed = false; bus.emit('brush'); rebuildPathVisual(); return;
     }
     if (pk.anchor >= 0) {
       if (e.shiftKey) { path.anchors[pk.anchor].sharp = !path.anchors[pk.anchor].sharp; bus.emit('path'); commitPathEdit(pathBefore, 'corner point'); pathBefore = null; return; }
