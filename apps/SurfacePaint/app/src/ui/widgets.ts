@@ -247,8 +247,13 @@ export function showMenu(items: MenuItem[], x: number, y: number, owner?: HTMLEl
   }
   document.body.appendChild(m);
   const r = m.getBoundingClientRect();
-  m.style.left = Math.max(4, x + r.width > innerWidth - 6 ? (owner ? innerWidth - r.width - 6 : x - r.width) : x) + 'px';
-  m.style.top = Math.max(4, y + r.height > innerHeight - 6 ? (owner ? innerHeight - r.height - 6 : y - r.height) : y) + 'px';
+  // below / right of the point when it fits; else above / left of it; a menu too tall for either stays as close to
+  // the point as the screen allows (never thrown to the top corner)
+  const fitX = x + r.width <= innerWidth - 6, fitY = y + r.height <= innerHeight - 6;
+  const left = fitX ? x : !owner && x - r.width >= 4 ? x - r.width : innerWidth - r.width - 6;
+  const top = fitY ? y : !owner && y - r.height >= 4 ? y - r.height : innerHeight - r.height - 6;
+  m.style.left = Math.max(4, left) + 'px'; m.style.top = Math.max(4, top) + 'px';
+  m.querySelector('.menu-chk:not(:empty)')?.closest('.menu-it')?.scrollIntoView({ block: 'nearest' });
   openMenu = m; owner?.classList.add('open');
   return m;
 }
@@ -322,3 +327,23 @@ document.addEventListener('click', (e) => {
   if (intended && !c) intended.click(); // the click got lost on a container: deliver it
   else if (intended && c) intended.click(); // it landed on a neighbour: send it to the one that was pressed
 }, true);
+
+// ---------------------------------------------------------------- help tips
+/** A small ⓘ-style question mark: resting the mouse on it (or focusing it) shows a longer explanation. */
+export function helpTip(html: string, title = '') {
+  const b = h('button.helptip', { type: 'button', 'aria-label': 'What is this?' + (title ? ' ' + title : ''), html: icon('help', 14) });
+  let pop: HTMLElement | null = null;
+  const open = () => {
+    if (pop) return;
+    pop = h('div.helptip-pop', { role: 'tooltip' }, title ? h('b', { text: title }) : '', h('div', { html: rich(html) }));
+    document.body.appendChild(pop);
+    const r = b.getBoundingClientRect(); const w = pop.offsetWidth, ph = pop.offsetHeight;
+    let x = r.left - w - 8; if (x < 6) x = Math.min(innerWidth - w - 6, r.right + 8);
+    pop.style.left = x + 'px'; pop.style.top = Math.max(6, Math.min(innerHeight - ph - 6, r.top - 8)) + 'px';
+  };
+  const close = () => { pop?.remove(); pop = null; };
+  b.addEventListener('pointerenter', open); b.addEventListener('pointerleave', close);
+  b.addEventListener('focus', open); b.addEventListener('blur', close);
+  b.addEventListener('click', (e) => { e.stopPropagation(); e.preventDefault(); if (pop) close(); else open(); });
+  return b;
+}

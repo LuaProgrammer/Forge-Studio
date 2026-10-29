@@ -945,3 +945,16 @@ canvas.bk-ic { width: 16px !important; height: 16px !important; }
 .slot.chslot .slot-thumb .swatch { display: block; width: 100%; height: 100%; }
 .slot.chslot.drop { border-color: var(--amber); box-shadow: 0 0 0 1px var(--amber); }
 .slot.chslot { grid-template-columns: 44px minmax(0, 1fr) auto auto; padding-left: 9px; }
+/* mask effects: blend and opacity side by side (the row is short) */
+.bo.ebo { flex-direction: row; gap: 2px; }
+.bo.ebo .bo-b { width: 74px; } .bo.ebo .bo-o { width: 34px; min-width: 34px; }
+.bo.ebo span.bo-b.none { display: inline-block; width: 74px; }
+.helptip { display: inline-grid; place-items: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); cursor: help; flex: none; }
+.helptip:hover, .helptip:focus-visible { color: var(--accent-hi); }
+.helptip-pop { position: fixed; z-index: 95; width: 290px; padding: 10px 12px; background: #1d1d1d; border: 1px solid var(--line-2); border-radius: 4px; box-shadow: 0 10px 30px rgba(0,0,0,.6); font-size: 12px; line-height: 1.5; color: var(--text); pointer-events: none; }
+.helptip-pop > b { display: block; margin-bottom: 4px; color: var(--text-hi); }
+.helptip-pop p b { color: var(--text-hi); }
+.helptip-pop p { margin: 0 0 6px; } .helptip-pop p:last-child { margin: 0; }
+.slot.nothumb { grid-template-columns: minmax(0, 1fr) auto auto; }
+.slot.chslot.nothumb { min-height: 44px; }
+.slot.mat.nothumb { min-height: 44px; padding-left: 10px; }

@@ -15,7 +15,7 @@ import { library } from '../io/library';
 import { api } from '../io/api';
 import { M } from '../engine/model';
 import { bus, h, hexToRgb, rgbToHex } from '../util';
-import { slider, colorRow, selectRow, toggleRow, seg, section, iconBtn, btn, note, refreshWidgets, dial, sub, soloable, showMenu } from './widgets';
+import { slider, colorRow, selectRow, toggleRow, seg, section, iconBtn, btn, note, refreshWidgets, dial, sub, soloable, showMenu, helpTip } from './widgets';
 import { ASSET_MIME } from './layerspanel';
 import { icon } from './icons';
 import { toast } from './toast';
@@ -437,10 +437,16 @@ function fillSections(L: FillLayer) {
   const S1 = (label: string, o: any) => slider({ ...o, label, onStart: start(label.toLowerCase()), set: (v: number) => { o.set(v); changed(); } });
   const m = L.mat; const lib = m?.id ? library.index?.materials.find((x) => x.id === m.id) : null;
   const thumbUrl = lib ? library.thumbUrls.get(lib.id) : null;
-  const slot = h('div.slot.mat' + (m ? '' : '.empty'), { title: 'Drop a material from the shelf here' },
-    h('span.slot-thumb', {}, thumbUrl ? h('img', { src: thumbUrl, alt: '' }) : m?.maps.color ? h('img', { src: m.maps.color.url, alt: '' }) : h('span.swatch', { style: { background: F.ch.color.v } })),
-    h('div.slot-text', {}, h('div.slot-name', { text: m ? m.name : 'Plain values' }), h('div.slot-sub', { text: m ? `${m.kind === 'library' ? m.source || 'Library' : 'Image'} · ${Object.keys(m.maps).join(', ')}` : 'Drag a material from the shelf to use its textures' })),
-    m ? iconBtn('close', 'Remove the material and use plain values', () => { editLayer(L, 'remove material'); L.mat = null; L.fillDirty = true; commitParamEdit(); markAll(); bus.emit('layers'); bus.emit('layer-props'); }) : '');
+  // the material slot: a picture only once a material is in it (an empty slot is just a drop target)
+  const matThumb = m ? h('span.slot-thumb', {}, thumbUrl ? h('img', { src: thumbUrl, alt: '' }) : m.maps.color ? h('img', { src: m.maps.color.url, alt: '' }) : '') : null;
+  const slot = h('div.slot.mat' + (m ? '' : '.empty.nothumb'), { title: 'Drop a material from the Assets panel here' },
+    matThumb || '',
+    h('div.slot-text', {}, h('div.slot-name', { text: m ? m.name : 'Material (optional)' }), h('div.slot-sub', { text: m ? `${m.kind === 'library' ? m.source || 'Library' : 'Image'} · ${Object.keys(m.maps).join(', ')}` : 'Drop a material here to use all its maps at once' })),
+    m ? iconBtn('close', 'Remove the material and use plain values', () => { editLayer(L, 'remove material'); L.mat = null; L.fillDirty = true; commitParamEdit(); markAll(); bus.emit('layers'); bus.emit('layer-props'); })
+      : helpTip(`<p>A fill layer covers the model with one look. There are two ways to give it that look:</p>
+<p><b>A whole material</b>: drag one from the Assets panel (Materials) onto this box. Its colour, roughness, metal, height and normal maps are all used at once, and the channel slots below say <i>material map</i>.</p>
+<p><b>Channel by channel</b>: leave this empty and set each channel below yourself, a plain colour or value, or an image dropped on that channel (an alpha, a decal, or one map of a material).</p>
+<p>You can mix both: a material, with one channel swapped for another image or a plain value. The switches at the top choose which channels this layer changes at all; the rest show the layers underneath. Add a mask to the layer to put it only in some places.</p>`, 'Material or plain values'));
   slot.addEventListener('dragover', (e) => { if (e.dataTransfer?.types.includes(ASSET_MIME)) { e.preventDefault(); slot.classList.add('drop'); } });
   slot.addEventListener('dragleave', () => slot.classList.remove('drop'));
   slot.addEventListener('drop', (e) => { slot.classList.remove('drop'); const id = e.dataTransfer?.getData(ASSET_MIME); const mm = library.index?.materials.find((x) => x.id === id); if (mm) { e.preventDefault(); C.applyMaterial(L, mm); } });
@@ -459,7 +465,7 @@ function fillSections(L: FillLayer) {
   const hasAO = !!(m && (m.maps.ao || m.maps.arm));
   return [
     section('Material', [toggles, slot, h('div.or-sep', { text: 'Or' }), ...chSlots,
-      chSlots.length ? note('Drop an image from the Assets panel on a channel, or click it to pick one. **Projection** below tiles, turns and moves it like a pattern.', 'dim') : note('Switch on the channels this layer should change.', 'dim')], { id: 'fillmat' }),
+      chSlots.length ? note('Drop an image from the Assets panel on a channel, or click it to pick one. <b>Projection</b> below tiles, turns and moves it like a pattern.', 'dim') : note('Switch on the channels this layer should change.', 'dim')], { id: 'fillmat' }),
     m || CH.some((c) => F.ch[c].img && F.ch[c].on) ? projectionSection(F, (lbl) => editLayer(L, lbl), changed, () => render()) : null,
     section('Adjustments', [
       colorRow('Tint', () => A.tint, (v) => { A.tint = v; changed(); }, { onStart: start('tint'), def: FILL0.adj.tint }),
@@ -688,16 +694,16 @@ function channelSlot(L: FillLayer, ch: Ch, changed: () => void, S1: (label: stri
   const F = L.fill, fc = F.ch[ch];
   const hasMap = channelHasMap(L, ch); const mapped = hasMap && fc.useMap; const fromMat = mapped && !fc.img;
   const url = mapped ? channelMapUrl(L, ch) : null;
-  const sub = fc.img ? fc.img.name : fromMat ? `${L.mat!.name} · material map` : ch === 'color' ? 'uniform color' : ch === 'normal' ? 'flat' : 'uniform value';
-  const swatch = ch === 'color' ? fc.v : ch === 'normal' ? '#8080ff' : (() => { const g = Math.round(Math.max(0, Math.min(1, fc.v)) * 255); return `rgb(${g},${g},${g})`; })();
-  const thumb = h('span.slot-thumb', {}, url ? h('img', { src: url, alt: '' }) : h('span.swatch', { style: { background: swatch } }));
+  const sub = fc.img ? fc.img.name : fromMat ? `${L.mat!.name} · material map` : ch === 'normal' ? 'Flat · drop a normal map here' : (ch === 'color' ? 'Plain colour' : 'Plain value') + ' · drop an image here';
+  // a picture only when an image drives the channel: a plain value is shown by the control under the slot
+  const thumb = url ? h('span.slot-thumb', {}, h('img', { src: url, alt: '' })) : null;
   const clear = fc.img ? h('button.ib.mini', { type: 'button', title: hasMaterialMap(L, ch) ? 'Remove the image (back to the material’s map)' : 'Remove the image (back to a ' + (ch === 'color' ? 'colour' : 'value') + ')', html: icon('close', 11) }) : null;
   clear?.addEventListener('click', (e) => { e.stopPropagation(); editLayer(L, 'channel map'); fc.img = null; if (!channelHasMap(L, ch)) fc.useMap = false; commitParamEdit(); changed(); render(); });
   // a material's map can be switched off for this channel (plain value) and back on
   const matTog = !fc.img && hasMaterialMap(L, ch) ? h('button.btn.small.ghost', { type: 'button', text: fc.useMap ? 'Value' : 'Texture', title: fc.useMap ? 'Use a plain value instead of the material’s map' : 'Use the material’s map' }) : null;
   matTog?.addEventListener('click', (e) => { e.stopPropagation(); editLayer(L, 'channel source'); fc.useMap = !fc.useMap; commitParamEdit(); changed(); render(); });
-  const slot = h('div.slot.chslot' + (mapped ? '.mapped' : ''), { role: 'button', tabindex: 0, title: `${CH_LABEL[ch]}: click to pick an image, or drop one here from the Assets panel` },
-    h('span.chdot', { style: { background: CH_DOT[ch] } }), thumb,
+  const slot = h('div.slot.chslot' + (mapped ? '.mapped' : '.nothumb'), { role: 'button', tabindex: 0, title: `${CH_LABEL[ch]}: click to pick an image, or drop one here from the Assets panel` },
+    h('span.chdot', { style: { background: CH_DOT[ch] } }), thumb || '',
     h('div.slot-text', {}, h('div.slot-name', { text: CH_LABEL[ch] }), h('div.slot-sub', { text: sub })), matTog || '', clear || '');
   const pick = () => pickChannelMap(L, ch, slot);
   slot.addEventListener('click', pick);

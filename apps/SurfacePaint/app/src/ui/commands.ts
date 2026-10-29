@@ -68,6 +68,8 @@ export async function askText(title: string, label: string, value: string, ok = 
 // ---------------------------------------------------------------- selection
 export function select(L: Layer | null, target: 'content' | 'mask' = 'content', effect: number | null = null) {
   commitParamEdit();
+  // already selected just like this: nothing changes, so nothing re-draws (a re-draw would swallow a double-click)
+  if (L && S.active === L.id && S.target === target && S.effect === effect && LSel.ids.size === 1 && LSel.ids.has(L.id)) return;
   if (!L) clearLayerSelection(); else if (!isSelected(L)) LSel.ids = new Set([L.id]);
   S.active = L ? L.id : null; S.target = target; S.effect = effect;
   bus.emit('layers'); bus.emit('layer-props');
