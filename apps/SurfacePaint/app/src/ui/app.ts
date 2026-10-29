@@ -1,6 +1,9 @@
 // Window layout, Substance-style: menu bar, tool options bar, Properties dock + tool strip on the left,
 // 2D | 3D viewports in the middle, Texture Set List / Layers / Texture Set Settings on the right,
 // and an icon bar on the far right that opens the Shelf, Display settings, History and Log.
+import { displayUrl } from '../engine/procbrush';
+import { procGear, procTypeThumb } from './procpanel';
+import { PROC_DEFS, newProc } from '../engine/procbrush';
 import { openSymPanel } from './sympanel';
 import { symActive } from '../engine/symmetry';
 import { S, S0, ToolId, activeLayer, CH, CH_LABEL, CH_DOT } from '../engine/state';
@@ -357,9 +360,9 @@ function buildToolprops(el: HTMLElement) {
 function brushShapeChip() {
   const B = S.brush;
   const chip = h('button.tp-alpha', { type: 'button', title: 'Brush shape: ' + (B.alpha ? B.alpha.name : 'Round') + ' (click to change)', 'aria-haspopup': 'true' },
-    B.alpha ? h('img', { src: B.alpha.url, alt: '' }) : h('span.tp-round'), h('span.tp-an', { text: B.alpha ? B.alpha.name : 'Round' }), h('span.tp-caret', { html: icon('chevronDown', 12) }));
+    B.alpha ? h('img', { src: displayUrl(B.alpha.url), alt: '' }) : h('span.tp-round'), h('span.tp-an', { text: B.alpha ? B.alpha.name : 'Round' }), h('span.tp-caret', { html: icon('chevronDown', 12) }));
   chip.addEventListener('click', (e) => { e.stopPropagation(); openAlphaPicker(chip); });
-  return chip;
+  return B.alpha?.proc ? h('span.tp-alphawrap', {}, chip, procGear('tp')) : chip;
 }
 let alphaPop: HTMLElement | null = null;
 function closeAlphaPicker() { alphaPop?.remove(); alphaPop = null; document.removeEventListener('pointerdown', outsideAlpha, true); }
@@ -379,6 +382,11 @@ function openAlphaPicker(anchor: HTMLElement) {
     const q = search.value.trim().toLowerCase(); grid.innerHTML = '';
     if (!q || 'round default'.includes(q)) grid.append(item(null, 'Round (default)', h('span.ap-round'), null));
     for (const a of alphas) if (!q || a.name.toLowerCase().includes(q)) grid.append(item(a.id, a.name, h('img', { src: api.libUrl(a.path), alt: '', loading: 'lazy' }), a));
+    // procedural brushes and height stamps (settings behind the orange gear once picked)
+    for (const d of PROC_DEFS) if (!q || (d.name + ' procedural ' + (d.kind === 'stamp' ? 'stamp height' : d.kind)).toLowerCase().includes(q)) {
+      const b = h('button.ap-it.proc' + (S.brush.alpha?.proc?.type === d.type ? '.on' : ''), { type: 'button', title: `${d.name} (${d.kind === 'stamp' ? 'height stamp' : 'procedural'})\n${d.help}` }, h('img', { src: procTypeThumb(d.type), alt: '' }), h('span', { text: d.name }));
+      b.addEventListener('click', () => { closeAlphaPicker(); C.setProcBrush(newProc(d.type), { fresh: true }); }); grid.append(b);
+    }
   };
   search.addEventListener('input', fill); search.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') closeAlphaPicker(); });
   fill();

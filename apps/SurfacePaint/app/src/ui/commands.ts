@@ -1,4 +1,5 @@
 // Every user-facing action, shared by menus, toolbar buttons, shortcuts and drag-and-drop.
+import { procAlpha, procFromUrl, type ProcBrush } from '../engine/procbrush';
 import { genDefaults } from '../engine/generators';
 import { findLayer } from '../engine/state';
 import { S, ToolId, activeLayer, activeEffect, FillLayer, PaintLayer, Layer, MaterialSource, EffectType, EFFECT_LABEL, allLayers, Ch, CH, MaskEffect } from '../engine/state';
@@ -295,6 +296,7 @@ export function setOpacity(L: Layer, v: number, ch: Ch | 'all' = S.layerCh) {
 
 // ---------------------------------------------------------------- brush alpha + environment
 export async function setBrushAlpha(a: LibImage | null, kind: 'alpha' | 'decal' = 'alpha') {
+  leaveStamp();
   if (!a) { S.brush.alpha = null; bus.emit('brush'); syncLayerTextures(); return; }
   const url = api.libUrl(a.path);
   const tex = await loadTex(url);
@@ -309,6 +311,34 @@ export async function setBrushAlpha(a: LibImage | null, kind: 'alpha' | 'decal' 
   S.brush.alpha = { id: a.id, name: a.name, url, tex, useAlphaChannel: useAlpha };
   if (S.tool !== 'brush' && S.tool !== 'eraser') setTool('brush');
   bus.emit('brush'); toast('Brush shape: ' + a.name);
+}
+// ---------------------------------------------------------------- procedural brushes (shapes, noise, scratches, height stamps)
+/** Channels as they were before a height stamp switched to "height only" (put back when you pick another brush). */
+let chBeforeStamp: Record<string, boolean> | null = null;
+function leaveStamp() {
+  if (!chBeforeStamp) return;
+  for (const k in chBeforeStamp) if ((S.ch as any)[k]) (S.ch as any)[k].on = chBeforeStamp[k];
+  chBeforeStamp = null; S.brush.stamp = false; bus.emit('brush-material');
+}
+/** The height a stamp paints: above the middle grey when raised, below it when sunk. */
+export function applyStampHeight() { S.ch.height.v = 0.5 + (S.brush.stampSunk ? -1 : 1) * S.brush.stampDepth * 0.5; bus.emit('brush-material'); refreshWidgets(); }
+/** Use a procedural brush (a new one from its type, or changed settings of the current one). */
+export async function setProcBrush(pb: ProcBrush, o: { fresh?: boolean; quiet?: boolean } = {}) {
+  const wasStamp = S.brush.alpha?.proc?.kind === 'stamp';
+  if (pb.kind !== 'stamp') leaveStamp();
+  const al = procAlpha(pb);
+  al.tex = await loadTex(al.url);
+  if (!al.tex) { toast('Could not draw that brush', 'bad'); return; }
+  S.brush.alpha = al;
+  if (pb.kind === 'stamp' && (o.fresh || !wasStamp)) {
+    // height stamps paint only Height (the app turns it into normal detail), one stamp per click
+    if (!chBeforeStamp) { chBeforeStamp = {}; for (const k of CH) if ((S.ch as any)[k]) chBeforeStamp[k] = (S.ch as any)[k].on; }
+    for (const k of CH) if ((S.ch as any)[k]) (S.ch as any)[k].on = k === 'height';
+    S.brush.stamp = true; applyStampHeight();
+    if (!o.quiet) toast('Height stamp: paints raised or sunk detail into Height only, one per click (drag to size and turn it)', 'ok', undefined, 5000);
+  }
+  if (S.tool !== 'brush' && S.tool !== 'eraser') setTool('brush');
+  bus.emit('brush'); syncLayerTextures();
 }
 export async function setEnv(a: LibImage | null) {
   try { if (!a) await setEnvironment('studio'); else await setEnvironment(a.id, a.path); bus.emit('display'); bus.emit('display-panel'); }
@@ -530,7 +560,9 @@ export async function saveBrushPreset() {
 export function applyBrushPreset(doc: any) {
   if (!doc?.brush) return;
   const { alpha, ...rest } = doc.brush; Object.assign(S.brush, rest);
-  if (alpha?.id) { const im = [...(library.index?.alphas || []), ...(library.index?.decals || [])].find((x) => x.id === alpha.id); if (im) setBrushAlpha(im, alpha.id.startsWith('decal') ? 'decal' : 'alpha'); else S.brush.alpha = null; } else S.brush.alpha = null;
+  const pb = alpha?.url ? procFromUrl(alpha.url) : null;
+  if (pb) setProcBrush(pb, { quiet: true });
+  else if (alpha?.id) { const im = [...(library.index?.alphas || []), ...(library.index?.decals || [])].find((x) => x.id === alpha.id); if (im) setBrushAlpha(im, alpha.id.startsWith('decal') ? 'decal' : 'alpha'); else S.brush.alpha = null; } else S.brush.alpha = null;
   if (doc.ch) for (const k in doc.ch) if ((S.ch as any)[k]) Object.assign((S.ch as any)[k], doc.ch[k]);
   if (doc.particle) Object.assign(S.particle, doc.particle);
   if (doc.tool) setTool(doc.tool);

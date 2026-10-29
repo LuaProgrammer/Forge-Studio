@@ -1,4 +1,6 @@
 // PROPERTIES (left dock): brush + material for painting, fill settings, folder settings, and each mask effect.
+import { procGrid, procGear } from './procpanel';
+import { displayUrl } from '../engine/procbrush';
 import { S, S0, CH, Ch, CH_LABEL, CH_DOT, FillLayer, FolderLayer, Layer, MaskEffect, MASK_BLENDS, EFFECT_LABEL, activeLayer, activeEffect, allLayers } from '../engine/state';
 import { markAll, meshMaps, G } from '../engine/core';
 import { editLayer, commitParamEdit, channelHasMap, markMaskDirty, defaultFill, EFFECT_DEFAULTS, syncLayerTextures, channelMapUrl } from '../engine/layers';
@@ -240,16 +242,25 @@ export function alphaGrid(onPick: (id: string) => void, activeId?: string | null
   if (!items.length) return note('Put grayscale brush shapes in <span class="mono">Library\\Custom Imports\\Alphas</span>.', 'dim');
   return h('div.agrid', {}, ...items.map((a) => h('button.acell' + (activeId === a.id ? '.on' : ''), { type: 'button', title: a.name, onclick: () => onPick(a.id) }, h('img', { src: api.libUrl(a.path), alt: '', loading: 'lazy' }))));
 }
+/** Which list the Alpha section shows: image alphas, procedural brushes or height stamps. */
+let alphaTab: 'images' | 'proc' | 'stamps' = 'images';
 function alphaSection() {
-  const B = S.brush; const a = B.alpha;
+  const B = S.brush; const a = B.alpha; const pb = a?.proc;
+  if (pb && alphaTab === 'images') alphaTab = pb.kind === 'stamp' ? 'stamps' : 'proc';
+  const kindName = pb ? (pb.kind === 'stamp' ? 'Height stamp' : 'Procedural') + (B.stamp ? ' · one per click' : '') + ' · gear for settings' : a ? 'Stamp follows the surface' : 'Pick a shape below or drop one from the shelf';
   const slot = h('div.slot' + (a ? '' : '.empty'), { title: 'Drop an alpha or decal from the shelf here' },
-    h('span.slot-thumb', {}, a ? h('img', { src: a.url, alt: '' }) : h('span.round-dot')),
-    h('div.slot-text', {}, h('div.slot-name', { text: a ? a.name : 'Round (soft edge)' }), h('div.slot-sub', { text: a ? 'Stamp follows the surface' : 'Pick a shape below or drop one from the shelf' })),
-    a ? iconBtn('close', 'Back to the round brush', () => C.setBrushAlpha(null)) : '');
+    h('span.slot-thumb', {}, a ? h('img', { src: displayUrl(a.url), alt: '' }) : h('span.round-dot')),
+    h('div.slot-text', {}, h('div.slot-name', { text: a ? a.name : 'Round (soft edge)' }), h('div.slot-sub', { text: kindName })),
+    h('div.row.tight', {}, pb ? procGear() : '', a ? iconBtn('close', 'Back to the round brush', () => C.setBrushAlpha(null)) : ''));
   slot.addEventListener('dragover', (e) => { if (e.dataTransfer?.types.includes(ASSET_MIME)) { e.preventDefault(); slot.classList.add('drop'); } });
   slot.addEventListener('dragleave', () => slot.classList.remove('drop'));
   slot.addEventListener('drop', (e) => { slot.classList.remove('drop'); const id = e.dataTransfer?.getData(ASSET_MIME) || ''; const im = [...(library.index?.alphas || []), ...(library.index?.decals || [])].find((x) => x.id === id); if (im) { e.preventDefault(); C.setBrushAlpha(im, id.startsWith('decal') ? 'decal' : 'alpha'); } });
-  return section('Alpha', [slot, alphaGrid((id) => { const im = [...(library.index?.alphas || []), ...(library.index?.decals || [])].find((x) => x.id === id); if (im) C.setBrushAlpha(im, id.startsWith('decal') ? 'decal' : 'alpha'); }, a?.id)], { id: 'alpha' });
+  const tabs = seg([{ v: 'images', l: 'Images', title: 'Alphas and decals from the Library' }, { v: 'proc', l: 'Procedural', title: 'Shapes, noise and scratches drawn from settings (orange gear)' }, { v: 'stamps', l: 'Stamps', title: 'Raised or sunk detail painted into Height: rivets, bolts, screws, dents, panels' }], () => alphaTab, (v) => { alphaTab = v; render(); });
+  const list = alphaTab === 'images'
+    ? alphaGrid((id) => { const im = [...(library.index?.alphas || []), ...(library.index?.decals || [])].find((x) => x.id === id); if (im) C.setBrushAlpha(im, id.startsWith('decal') ? 'decal' : 'alpha'); }, a?.id)
+    : procGrid(alphaTab === 'stamps' ? ['stamp'] : ['shape', 'noise', 'scratch']);
+  const stampRow = a ? toggleRow('Stamp mode: one per click', () => B.stamp, (v) => { B.stamp = v; bus.emit('brush'); }, 'Each click places one stamp; drag while the button is down to size and turn it') : null;
+  return section('Alpha', [slot, stampRow, tabs, list], { id: 'alpha' });
 }
 
 function maskValueSection() {

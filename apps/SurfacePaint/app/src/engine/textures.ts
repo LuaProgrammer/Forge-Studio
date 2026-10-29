@@ -7,13 +7,19 @@ interface Entry { tex: THREE.Texture | null; p: Promise<THREE.Texture | null>; e
 const cache = new Map<string, Entry>();
 export const embedBlobs = new Map<string, Blob>(); // key -> original image bytes (saved inside projects)
 import { RES } from './core';
+import { procBlob } from './procbrush';
 const maxSize = () => Math.max(2048, RES); // library maps: 2K, or full size for a 4K texture set
 
 async function load(url: string, e: Entry) {
   try {
-    const r = await fetch(url);
-    if (!r.ok) throw new Error(r.status === 404 ? 'File not found' : r.statusText);
-    const blob = await r.blob();
+    // procedural brushes are drawn from their settings (the url holds them)
+    let blob: Blob | null;
+    if (url.startsWith('proc:')) { blob = await procBlob(url); if (!blob) throw new Error('Unknown procedural brush'); }
+    else {
+      const r = await fetch(url);
+      if (!r.ok) throw new Error(r.status === 404 ? 'File not found' : r.statusText);
+      blob = await r.blob();
+    }
     const t = await imageTexture(blob, maxSize(), true);
     e.tex = t; e.last = performance.now();
     bus.emit('tex-loaded', url);

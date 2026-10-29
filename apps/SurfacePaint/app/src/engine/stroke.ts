@@ -318,7 +318,8 @@ function strokeGeo(L: Layer) {
 const parentOf = (L: Layer): Layer | null => { for (const F of allLayers()) if (F.type === 'folder' && F.children.includes(L)) return F; return null; };
 export function endStroke(label?: string) {
   const st = live.stroke;
-  if (!st) return;
+  if (!st) { stampSt.on = false; return; }
+  if (stampSt.on) placeStamp();
   flushDabs();
   live.stroke = null;
   const L = st.layer;
@@ -454,11 +455,29 @@ function dabAtScreen(x: number, y: number, pr: number) {
   st.pending.push(d); drag.lastLocal = hit.local.clone();
   return d;
 }
+// Stamp mode: one stamp per press. It goes down when the button is let go; dragging first sets its size (the edge
+// follows the cursor) and its turn (it points where you drag). The brush's own size and angle come back afterwards.
+const stampSt = { on: false, x: 0, y: 0, pr: 1, size: 0, angle: 0, moved: false };
+export const stamping = () => stampSt.on;
 export function strokeStart(x: number, y: number, pr: number) {
   drag.last = { x, y }; drag.lazy = { x, y }; drag.rem = 0; drag.dir = { x: 1, y: 0 };
+  if (S.brush.stamp && (S.tool === 'brush' || S.tool === 'eraser')) { Object.assign(stampSt, { on: true, x, y, pr, size: S.brush.size, angle: S.brush.angle, moved: false }); return; }
   dabAtScreen(x, y, pr); drag.rem = Math.max(1, S.brush.spacing * brushPx(pr));
 }
+function stampDrag(x: number, y: number) {
+  const dx = x - stampSt.x, dy = y - stampSt.y, d = Math.hypot(dx, dy);
+  if (!stampSt.moved && d < 6) return; stampSt.moved = true;
+  S.brush.size = Math.max(4, Math.min(1200, d * 2)); S.brush.angle = Math.round(THREE.MathUtils.radToDeg(Math.atan2(-dy, dx)));
+}
+function placeStamp() {
+  stampSt.on = false;
+  const sx = S.brush.size, sa = S.brush.angle, sj = S.brush.posJitter; S.brush.posJitter = 0;
+  dabAtScreen(stampSt.x, stampSt.y, stampSt.pr);
+  S.brush.posJitter = sj;
+  if (stampSt.moved) { S.brush.size = stampSt.size; S.brush.angle = stampSt.angle; void sx; void sa; }
+}
 export function strokeTo(x: number, y: number, pr: number) {
+  if (stampSt.on) { stampDrag(x, y); return; }
   const step = Math.max(1, S.brush.spacing * brushPx(pr));
   const dx = x - drag.last.x, dy = y - drag.last.y, d = Math.hypot(dx, dy);
   if (d <= 0) return;

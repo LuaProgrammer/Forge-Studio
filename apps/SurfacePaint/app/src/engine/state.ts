@@ -86,7 +86,7 @@ export interface FolderLayer extends LayerBase { type: 'folder'; children: Layer
 export type Layer = PaintLayer | FillLayer | FolderLayer;
 
 export type ToolId = 'brush' | 'eraser' | 'path' | 'poly' | 'picker' | 'decal' | 'sun' | 'geo' | 'stencil' | 'clone' | 'smudge' | 'particle';
-export interface BrushAlpha { id: string; name: string; url: string; tex: THREE.Texture | null; useAlphaChannel: boolean }
+export interface BrushAlpha { id: string; name: string; url: string; tex: THREE.Texture | null; useAlphaChannel: boolean; /** A procedural brush's settings (its url is "proc:…"). */ proc?: import('./procbrush').ProcBrush }
 
 // ---------------------------------------------------------------- baking
 export const MESH_MAPS = ['normal', 'wsnormal', 'id', 'ao', 'curvature', 'position', 'thickness', 'height', 'bent', 'opacity'] as const;
@@ -104,6 +104,10 @@ export const S = {
     angle: 0, stretch: 1, skew: 0, angleJitter: 0, followPath: false, sizeJitter: 0, flowJitter: 0, posJitter: 0,
     /** Lazy mouse (D): the brush trails the cursor on a string this many pixels long. */
     lazy: false, lazyDist: 40,
+    /** Stamp mode: one stamp per click (drag while pressed to size and turn it), for rivets, bolts and decals. */
+    stamp: false,
+    /** Height stamps: raised or sunk, and how deep (the height value they paint is 0.5 ± depth / 2). */
+    stampSunk: false, stampDepth: 0.6,
     alpha: null as BrushAlpha | null,
     maskValue: 1,     // grey the brush paints when it paints a mask
     /** Pen pressure curve: the two inner points of a curve from (0,0) to (1,1). */
