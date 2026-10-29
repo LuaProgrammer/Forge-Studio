@@ -109,8 +109,9 @@ export function normalizeLayer(L: Layer) {
   if (L.type === 'fill') { const d = defaultFill(); for (const c of CH) if (!L.fill.ch[c]) L.fill.ch[c] = d.ch[c]; }
   if (L.type === 'folder') for (const C of L.children) normalizeLayer(C);
 }
-export function channelHasMap(L: FillLayer, ch: Ch) { return !!(L.mat && mapFor(L.mat, ch)); }
+export function channelHasMap(L: FillLayer, ch: Ch) { return !!(L.fill.ch[ch]?.img || (L.mat && mapFor(L.mat, ch))); }
 export function materialUrls(mat: MaterialSource | null) { return mat ? Object.values(mat.maps).map((m) => m!.url) : []; }
+const channelImageUrls = (L: FillLayer) => CH.map((c) => L.fill.ch[c]?.img?.url).filter(Boolean) as string[];
 
 /** Set the projection uniforms shared by material fills and mask fills. */
 export function setProjection(u: any, f: { projection: string; scale: number; rotation: number; offsetU: number; offsetV: number; sharpness: number }) {
@@ -124,11 +125,12 @@ export function renderFill(L: FillLayer): boolean {
   L.fillDirty = false;
   const md = M.model; let ready = true;
   const want = new Set<Ch>();
-  if (md && L.mat) for (const ch of CH) {
+  if (md) for (const ch of CH) {
     const fc = L.fill.ch[ch];
     if (!fc.on || !fc.useMap) continue;
-    const mf = mapFor(L.mat, ch); if (!mf) continue;
-    const tex = getTex(L.mat.maps[mf.key]!.url);
+    // the channel's own image (picked for it) wins over the material's map
+    const mf = fc.img ? { key: 'color' as MapKey, sel: ch === 'color' || ch === 'normal' ? 0 : 3, invert: false } : L.mat ? mapFor(L.mat, ch) : null; if (!mf) continue;
+    const tex = getTex(fc.img ? fc.img.url : L.mat!.maps[mf.key]!.url);
     if (!tex) { ready = false; continue; }
     want.add(ch);
     let rt = L.fillRT[ch];
@@ -138,8 +140,8 @@ export function renderFill(L: FillLayer): boolean {
     u.uSel.value = mf.sel; u.uInvert.value = mf.invert ? 1 : 0; u.uMul.value = 1; u.uAdd.value = 0; u.uHasAO.value = 0;
     u.uCh.value = ch === 'color' ? 0 : ch === 'normal' ? 2 : 1;
     if (ch === 'color') {
-      const aoKey: MapKey | null = L.mat.maps.ao ? 'ao' : L.mat.maps.arm ? 'arm' : null;
-      const aoTex = aoKey ? getTex(L.mat.maps[aoKey]!.url) : null;
+      const aoKey: MapKey | null = !L.mat ? null : L.mat.maps.ao ? 'ao' : L.mat.maps.arm ? 'arm' : null;
+      const aoTex = aoKey ? getTex(L.mat!.maps[aoKey]!.url) : null;
       if (aoKey && !aoTex) ready = false;
       u.uHasAO.value = aoTex && a.ao > 0 ? 1 : 0; u.uAO.value = aoTex; u.uAOAmt.value = a.ao;
       u.uHue.value = a.hue / 360; u.uSat.value = a.sat; u.uBright.value = a.bright; u.uContrast.value = a.contrast;
@@ -149,7 +151,12 @@ export function renderFill(L: FillLayer): boolean {
     else if (ch === 'metal') { u.uMul.value = a.metalMul; }
     else if (ch === 'height') { u.uMul.value = a.heightStrength; u.uAdd.value = 0.5 - 0.5 * a.heightStrength; if (a.heightInvert) u.uInvert.value = 1; }
     else if (ch === 'emis') { u.uMul.value = a.emisMul; }
-    else if (ch === 'normal') { const dx = L.mat.normalFormat === 'dx'; u.uFlipY.value = dx !== a.normalFlipY ? 1 : 0; u.uNStr.value = a.normalStrength; }
+    else if (ch === 'normal') { const dx = !fc.img && L.mat?.normalFormat === 'dx'; u.uFlipY.value = dx !== a.normalFlipY ? 1 : 0; u.uNStr.value = a.normalStrength; }
+    // the channel's levels: black and white points (and invert) on the map before its strength
+    if (fc.lv && ch !== 'color' && ch !== 'normal') {
+      const s = 1 / Math.max(1e-3, fc.lv.hi - fc.lv.lo); const m = u.uMul.value, ad = u.uAdd.value;
+      u.uMul.value = m * s; u.uAdd.value = ad - m * fc.lv.lo * s; if (fc.lv.inv) u.uInvert.value = u.uInvert.value ? 0 : 1;
+    }
     renderUV(matFill, rt, uvMesh);
   }
   for (const ch of CH) if (!want.has(ch) && L.fillRT[ch]) { L.fillRT[ch]!.dispose(); delete L.fillRT[ch]; }
@@ -167,7 +174,7 @@ export function fillUniform(L: FillLayer, ch: Ch): number[] {
 export function syncLayerTextures() {
   const need = new Set<string>();
   for (const L of allLayers()) {
-    if (L.type === 'fill') for (const u of materialUrls(L.mat)) need.add(u);
+    if (L.type === 'fill') for (const u of [...materialUrls(L.mat), ...channelImageUrls(L)]) need.add(u);
     for (const e of L.mask?.effects || []) if (e.type === 'fill' && e.p.imageUrl) need.add(e.p.imageUrl);
     for (const e of L.mask?.effects || []) for (const d of (e as any).decals || []) if (d.src?.kind === 'image' && d.src.url) need.add(d.src.url);
     if (L.type === 'paint') { for (const d of (L as any).decals || []) if (d.src?.kind === 'image' && d.src.url) need.add(d.src.url); for (const p of L.paths || []) if (p.alpha?.url) need.add(p.alpha.url); }

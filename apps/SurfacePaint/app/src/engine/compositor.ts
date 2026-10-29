@@ -49,7 +49,7 @@ function leaves(): Leaf[] {
 export function composite() {
   if (!M.model) { dirty.clear(); return; }
   const all = allLayers();
-  for (const L of all) if (L.type === 'fill' && L.fillDirty) { if (L.mat || Object.keys(L.fillRT).length) for (const c of CH) dirty.add(c); renderFill(L); }
+  for (const L of all) if (L.type === 'fill' && L.fillDirty) { if (L.mat || Object.keys(L.fillRT).length || CH.some((c) => L.fill.ch[c]?.img)) for (const c of CH) dirty.add(c); renderFill(L); }
   const st = live.stroke;
   const maskDue = (L: Layer) => !!L.mask && (maskRefsChanged(L) || L.mask.dirty || !!(st && st.layer === L && st.effect));
   // masks that read anchor points wait until the anchors are captured

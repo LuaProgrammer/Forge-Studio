@@ -35,7 +35,8 @@ export interface MaterialSource {
   normalFormat: 'gl' | 'dx'; source?: string;
 }
 
-export interface FillChannel { on: boolean; v: any; useMap: boolean }
+/** One channel of a fill layer: a value, or a map (the material's, or any image picked for this channel), with levels. */
+export interface FillChannel { on: boolean; v: any; useMap: boolean; img?: { url: string; rel?: string; name: string } | null; lv?: { lo: number; hi: number; inv: boolean } }
 export interface FillParams {
   projection: 'uv' | 'tri' | 'planar' | 'spherical' | 'cylindrical'; projAxis?: 0 | 1 | 2;
   scale: number; rotation: number; offsetU: number; offsetV: number; sharpness: number;

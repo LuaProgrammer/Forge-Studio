@@ -1,7 +1,7 @@
 // PROPERTIES (left dock): brush + material for painting, fill settings, folder settings, and each mask effect.
 import { S, S0, CH, Ch, CH_LABEL, CH_DOT, FillLayer, FolderLayer, Layer, MaskEffect, MASK_BLENDS, EFFECT_LABEL, activeLayer, activeEffect, allLayers } from '../engine/state';
 import { markAll, meshMaps, G } from '../engine/core';
-import { editLayer, commitParamEdit, channelHasMap, markMaskDirty, defaultFill, EFFECT_DEFAULTS } from '../engine/layers';
+import { editLayer, commitParamEdit, channelHasMap, markMaskDirty, defaultFill, EFFECT_DEFAULTS, syncLayerTextures } from '../engine/layers';
 const FILL0 = defaultFill();
 const PROJ0 = { scale: FILL0.scale, rotation: FILL0.rotation, offsetU: FILL0.offsetU, offsetV: FILL0.offsetV, sharpness: FILL0.sharpness };
 import { needsMeshMap } from '../engine/masks';
@@ -28,7 +28,7 @@ import { geoSection } from './geopanel';
 import { paintToolSections, screenStencilSection, pressureCurveEditor } from './painttools';
 import { cfxSections } from './cfxpanel';
 import { toneOf, TONE0, type LayerTone } from '../engine/contentfx';
-import { pickerButton, pickHint } from './assetpicker';
+import { pickerButton, pickHint, openPicker } from './assetpicker';
 import { findFxAsset, fxThumb, generatorAssets, filterAssets, generatorLabel, filterLabel, generatorParams } from '../engine/fxassets';
 import { hasGeoMask } from '../engine/geomask';
 
@@ -448,13 +448,20 @@ function fillSections(L: FillLayer) {
     const fc = F.ch[ch]; const hasMap = channelHasMap(L, ch);
     const cb = h('input', { type: 'checkbox', 'aria-label': 'Use ' + CH_LABEL[ch], checked: fc.on ? '' : undefined }) as HTMLInputElement;
     let ctl: HTMLElement;
-    if (hasMap && fc.useMap) ctl = h('div.sl.mapped', {}, h('label.sl-lab', { text: CH_LABEL[ch] }), h('span.mapchip', { html: icon('link', 12) + '<span>From texture</span>' }), btn('Value', () => { editLayer(L, 'channel source'); fc.useMap = false; commitParamEdit(); changed(); render(); }, 'small ghost'));
+    const mapBtn = btn('Map…', (ev?: any) => pickChannelMap(L, ch, (ev?.currentTarget as HTMLElement) || row), 'small ghost');
+    mapBtn.title = 'Use any image as this channel’s map: Library alphas, decals, or the ' + CH_LABEL[ch].toLowerCase() + ' map of another material';
+    const clearImg = fc.img ? h('button.ib.mini', { type: 'button', title: 'Back to ' + (L.mat && channelHasMapOfMaterial(L, ch) ? 'the material’s map' : 'a value'), html: icon('close', 10), onclick: () => { editLayer(L, 'channel map'); fc.img = null; if (!channelHasMap(L, ch)) fc.useMap = false; commitParamEdit(); changed(); render(); } }) : '';
+    if (hasMap && fc.useMap) ctl = h('div.sl.mapped', {}, h('label.sl-lab', { text: CH_LABEL[ch] }), h('span.mapchip', { title: fc.img ? fc.img.name : 'The material’s map', html: icon('link', 12) + `<span>${fc.img ? esc(fc.img.name) : 'From texture'}</span>` }), clearImg, mapBtn, btn('Value', () => { editLayer(L, 'channel source'); fc.useMap = false; commitParamEdit(); changed(); render(); }, 'small ghost'));
     else if (ch === 'normal') ctl = h('div.sl.mapped', {}, h('label.sl-lab', { text: CH_LABEL[ch] }), h('span.dim', { text: hasMap ? 'Flat' : 'Flat (no normal map)' }), hasMap ? btn('Texture', () => { editLayer(L, 'channel source'); fc.useMap = true; commitParamEdit(); changed(); render(); }, 'small ghost') : '');
-    else {
+    if (ch === 'normal' && !(hasMap && fc.useMap)) ctl.appendChild(mapBtn);
+    else if (!(hasMap && fc.useMap)) {
       ctl = ch === 'color' ? colorRow(CH_LABEL[ch], () => fc.v, (v) => { fc.v = v; changed(); }, { onStart: start('color'), def: FILL0.ch.color.v }) : S1(CH_LABEL[ch], { min: 0, max: 1, def: (FILL0.ch as any)[ch].v, get: () => fc.v, set: (v: number) => (fc.v = v) });
       if (hasMap) ctl.appendChild(btn('Texture', () => { editLayer(L, 'channel source'); fc.useMap = true; commitParamEdit(); changed(); render(); }, 'small ghost'));
+      else ctl.appendChild(mapBtn);
     }
-    const row = h('div.chan' + (fc.on ? '' : '.off'), {}, h('label.chan-on', { title: 'Use this channel (Alt+click: only this one)' }, cb, h('span.tg-box'), h('span.chan-dot', { style: { background: CH_DOT[ch] } })), ctl);
+    // levels for a mapped value channel: where black and white fall, and invert
+    const lvRow = hasMap && fc.useMap && fc.on && ch !== 'color' && ch !== 'normal' ? channelLevels(L, ch, changed) : null;
+    const row: HTMLElement = h('div.chan' + (fc.on ? '' : '.off'), {}, h('label.chan-on', { title: 'Use this channel (Alt+click: only this one)' }, cb, h('span.tg-box'), h('span.chan-dot', { style: { background: CH_DOT[ch] } })), h('div.chan-body', {}, ctl, lvRow || ''));
     cb.addEventListener('change', () => { editLayer(L, 'channel'); fc.on = cb.checked; row.classList.toggle('off', !fc.on); commitParamEdit(); changed(); bus.emit('layers'); if (ch === 'opacity' && fc.on) C.opacityTurnedOn(); });
     soloable(row.querySelector('.chan-on') as HTMLElement, () => {
       editLayer(L, 'solo channel'); const only = CH.every((k) => F.ch[k].on === (k === ch));
@@ -673,6 +680,31 @@ function openPending(btnEl: HTMLElement) {
   const id = activeEffect()?.id; if (id == null || pickHint.effect !== id) return;
   pickHint.effect = null;
   requestAnimationFrame(() => { if (btnEl.isConnected) btnEl.click(); });
+}
+const CH_MAP_KEY: Partial<Record<Ch, string>> = { color: 'color', rough: 'rough', metal: 'metal', height: 'height', normal: 'normal', emis: 'emissive', opacity: 'opacity' };
+const channelHasMapOfMaterial = (L: FillLayer, ch: Ch) => { const fc = L.fill.ch[ch]; const keep = fc.img; fc.img = null; const r = channelHasMap(L, ch); fc.img = keep; return r; };
+/** Pick any image as one channel's map: Library alphas and decals, or that channel's map from any Library material. */
+function pickChannelMap(L: FillLayer, ch: Ch, anchor: HTMLElement) {
+  const ix = library.index; if (!ix) return;
+  const key = CH_MAP_KEY[ch];
+  const items: { id: string; name: string; group: string; thumb: string | null; icon: string; title?: string; url: string; rel: string }[] = [];
+  if (key) for (const m of ix.materials) { const rel = m.maps[key]; if (rel) items.push({ id: 'm:' + m.id, name: m.name, group: 'Material maps', thumb: api.libUrl(rel), icon: 'sphere', title: CH_LABEL[ch] + ' map of ' + m.name, url: api.libUrl(rel), rel }); }
+  if (ch !== 'normal') for (const im of [...ix.alphas, ...ix.decals]) items.push({ id: 'i:' + im.id, name: im.name, group: im.id.startsWith('decal') ? 'Decals' : 'Alphas', thumb: api.libUrl(im.path), icon: 'alpha', url: api.libUrl(im.path), rel: im.path });
+  openPicker(anchor, {
+    title: CH_LABEL[ch] + ' map', items, current: null, empty: 'No images in the Library yet.',
+    onPick: (id) => {
+      const it = items.find((x) => x.id === id); if (!it) return;
+      const fc = L.fill.ch[ch]; editLayer(L, 'channel map'); fc.img = { url: it.url, rel: it.rel, name: it.name }; fc.useMap = true; fc.on = true;
+      commitParamEdit(); syncLayerTextures(); L.fillDirty = true; markAll(); schedule(); bus.emit('layers');
+    },
+  });
+}
+/** Black point, white point and invert for a mapped channel (applied to the map before its strength). */
+function channelLevels(L: FillLayer, ch: Ch, changed: () => void) {
+  const fc = L.fill.ch[ch]; const lv = () => (fc.lv ||= { lo: 0, hi: 1, inv: false });
+  const S2 = (label: string, k: 'lo' | 'hi', def: number) => slider({ label, min: 0, max: 1, step: 0.005, compact: true, def, get: () => fc.lv?.[k] ?? def, onStart: () => editLayer(L, 'channel levels'), set: (v: number) => { lv()[k] = v; changed(); }, fmt: (v: number) => Math.round(v * 100) + '' });
+  return h('div.chan-lv', {}, S2('Black', 'lo', 0), S2('White', 'hi', 1),
+    h('button.btn.small.ghost' + (fc.lv?.inv ? '.on' : ''), { type: 'button', text: 'Invert', 'aria-pressed': String(!!fc.lv?.inv), onclick: () => { editLayer(L, 'channel invert'); lv().inv = !lv().inv; commitParamEdit(); changed(); schedule(); } }));
 }
 function findLayerName(id: number) { return allLayers().find((x) => x.id === id)?.name; }
 function hslHex(hh: number, s: number, l: number) {

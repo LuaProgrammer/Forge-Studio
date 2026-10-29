@@ -895,3 +895,7 @@ canvas.bk-ic { width: 16px !important; height: 16px !important; }
 .lazyline { stroke: #ffd25c; stroke-width: 1.5; stroke-dasharray: 4 3; opacity: .9; }
 .tp-snap { display: flex; align-items: center; gap: 1px; margin-left: 6px; }
 .tp-snap .snapbtn[aria-pressed="true"] { color: #ffd25c; }
+.chan-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.chan-lv { display: grid; grid-template-columns: 1fr 1fr auto; gap: 6px; align-items: center; padding: 0 0 4px; }
+.chan-lv .btn.on { border-color: var(--accent); color: var(--text-hi); }
+.mapchip span { max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; vertical-align: bottom; }
