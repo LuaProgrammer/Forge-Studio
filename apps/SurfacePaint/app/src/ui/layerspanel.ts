@@ -1,7 +1,8 @@
 // LAYERS: the stack, newest on top. Folders, masks with effect stacks, per-channel blend and opacity.
+import { hoverPreview } from './hoverthumb';
 import { S, CH, CH_LABEL, Ch, Layer, FillLayer, FolderLayer, MaskEffect, BLENDS, BLEND_SHORT, BLEND_MENU, MASK_BLENDS, EFFECT_LABEL, EffectType, activeLayer, findLayer, allLayers } from '../engine/state';
 import { markAll } from '../engine/core';
-import { editLayer, moveLayer, commitParamEdit, markMaskDirty } from '../engine/layers';
+import { editLayer, moveLayer, commitParamEdit, markMaskDirty, layerPreview } from '../engine/layers';
 import { CFX_ORDER, CFX_LABEL, userCfxOf } from '../engine/contentfx';
 import { genName, migrateGen } from '../engine/generators';
 import { library } from '../io/library';
@@ -146,7 +147,7 @@ function blendOpacity(L: Layer) {
 }
 
 let lastFold = { id: -1, t: 0 }; let lastRowClick = { id: -1, t: 0 };
-let lastMaskClick = { id: -1, t: 0 };
+let lastMaskClick = { id: -1, t: 0 }; let lastNameClick = { id: -1, t: 0 };
 function layerRow(L: Layer, depth: number) {
   const on = L.id === S.active;
   const eye = h('button.eye', { type: 'button', title: L.visible ? 'Hide' : 'Show', 'aria-label': L.visible ? 'Hide' : 'Show', html: icon(L.visible ? 'eye' : 'eyeOff', 15) });
@@ -160,10 +161,13 @@ function layerRow(L: Layer, depth: number) {
   const caret = L.type === 'folder' ? h('button.caret' + ((L as FolderLayer).open ? '.open' : ''), { type: 'button', 'aria-label': 'Expand folder', html: icon('chevron', 12) }) : h('span.caret.none');
   // a double-click on the arrow counts as one toggle (the second click would otherwise fold it straight back)
   caret.addEventListener('click', (e) => { e.stopPropagation(); if (L.type !== 'folder') return; const now = performance.now(); if (lastFold.id === L.id && now - lastFold.t < 420) { lastFold.t = 0; return; } lastFold = { id: L.id, t: now }; L.open = !L.open; render(); });
-  const thumb = L.type === 'folder' ? h('span.lthumb.main.folder', { html: icon('folder', 18) }) : h('span.lthumb.main', {}, canvasCopy(L.thumb) || '');
+  // the content thumbnail lights up like the mask's when the layer itself (not its mask or an effect) is selected
+  const thumb = L.type === 'folder' ? h('span.lthumb.main.folder', { html: icon('folder', 18) }) : h('span.lthumb.main' + (on && S.target === 'content' ? '.sel' : ''), {}, canvasCopy(L.thumb) || '');
+  if (L.type !== 'folder') hoverPreview(thumb, () => layerPreview(L, 'content'), () => L.name);
   const maskSlot = L.mask
     ? h('span.lthumb.mask' + (S.target === 'mask' && on && S.effect == null ? '.sel' : '') + (L.mask.enabled ? '' : '.off') + (L.mask.invert ? '.inv' : ''), { title: 'Mask: click to select, double-click to invert, right-click for effects, drop a layer here to add it' + (L.mask.invert ? ' (inverted)' : '') }, canvasCopy(L.mask.thumb) || '', L.mask.invert ? h('span.inv-badge', { text: 'inv' }) : '')
     : h('span.lthumb.nomask', { title: 'No mask. Right-click to add one, or drag another layer here to use it as the mask.' });
+  if (L.mask) hoverPreview(maskSlot, () => layerPreview(L, 'mask'), () => L.name + ' · mask' + (L.mask?.invert ? ' (inverted)' : ''));
   const nfx = L.mask?.effects.length || 0;
   const fxc = nfx ? h('button.fxcaret' + (fxOpen(L) ? '.open' : ''), { type: 'button', title: (fxOpen(L) ? 'Hide' : 'Show') + ` the mask's ${nfx} effect${nfx === 1 ? '' : 's'}`, html: icon('chevron', 10) + `<span>${nfx}</span>` }) : null;
   fxc?.addEventListener('click', (ev) => { ev.stopPropagation(); (L as any).fxOpen = !fxOpen(L); render(); });
@@ -179,6 +183,12 @@ function layerRow(L: Layer, depth: number) {
   row.addEventListener('click', (e) => {
     // double-click the row (the list re-renders in between, so the clicks are timed): fold or unfold a folder, or the mask effects
     const now = performance.now(); const t = e.target as HTMLElement;
+    // double-click the name: rename (timed too, the first click may have re-drawn the row)
+    if (!e.shiftKey && !e.ctrlKey && !e.metaKey && t.closest('.lname') && lastNameClick.id === L.id && now - lastNameClick.t < 450) {
+      lastNameClick.t = 0; lastRowClick.t = 0;
+      const n = list.querySelector(`[data-id="${L.id}"] .lname`) as HTMLElement | null; if (n) rename(L, n); return;
+    }
+    lastNameClick = t.closest('.lname') ? { id: L.id, t: now } : { id: -1, t: 0 };
     if (!e.shiftKey && !e.ctrlKey && !e.metaKey && !t.closest('.lname, .bo, .eye, button, input') && lastRowClick.id === L.id && now - lastRowClick.t < 420) {
       lastRowClick.t = 0;
       if (L.type === 'folder') { L.open = !L.open; render(); return; }
@@ -195,7 +205,7 @@ function layerRow(L: Layer, depth: number) {
     if (L.mask) C.select(L, 'mask'); else C.select(L);
   });
   maskSlot.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); C.select(L, L.mask ? 'mask' : 'content'); showMenu(L.mask ? maskContext(L) : maskMenu(L), e.clientX, e.clientY); });
-  name.addEventListener('dblclick', (e) => { e.stopPropagation(); rename(L, name); });
+  name.addEventListener('dblclick', (e) => { e.stopPropagation(); if (name.isConnected && !list.querySelector('input.inline')) rename(L, name); });
   // drop another layer on the mask slot to use where it has paint as this layer's mask
   maskSlot.addEventListener('dragover', (e) => { if (dragId === null || dragId === L.id) return; e.preventDefault(); e.stopPropagation(); clearDrop(); maskSlot.classList.add('drop-mask'); });
   maskSlot.addEventListener('dragleave', () => maskSlot.classList.remove('drop-mask'));
@@ -264,8 +274,9 @@ function effectRow(L: Layer, e: MaskEffect, depth: number) {
   const eye = h('button.eye', { type: 'button', title: e.visible ? 'Hide effect' : 'Show effect', html: icon(e.visible ? 'eye' : 'eyeOff', 13) });
   eye.addEventListener('click', (ev) => { ev.stopPropagation(); editLayer(L, 'toggle effect'); e.visible = !e.visible; commitParamEdit(); markMaskDirty(L); render(); });
   const label = e.name && e.name !== EFFECT_LABEL[e.type] ? e.name : e.type === 'generator' ? genName(migrateGen(e.p).type) : e.type === 'filter' ? 'Filter · ' + e.p.kind : e.type === 'fill' && e.p.imageName ? e.p.imageName : EFFECT_LABEL[e.type];
+  const ethumb = h('span.ethumb', {}, canvasCopy(e.thumb) || ''); hoverPreview(ethumb, () => layerPreview(L, e.id), () => label);
   const row = h('div.erow' + (sel ? '.on' : '') + (e.visible ? '' : '.hid'), { 'data-layer': L.id, 'data-effect': e.id, style: { '--depth': depth } as any },
-    eye, h('span.eicon', { html: icon(EFFECT_ICON[e.type], 13) }), h('span.ethumb', {}, canvasCopy(e.thumb) || ''), h('span.ename', { text: label }),
+    eye, h('span.eicon', { html: icon(EFFECT_ICON[e.type], 13) }), ethumb, h('span.ename', { text: label }),
     h('span.eblend', { text: e.type === 'levels' || e.type === 'filter' ? '' : MASK_BLENDS[e.blend].split(' ')[0] + ' ' + Math.round(e.opacity * 100) }));
   row.addEventListener('click', () => C.select(L, 'mask', e.id));
   row.addEventListener('contextmenu', (ev) => {

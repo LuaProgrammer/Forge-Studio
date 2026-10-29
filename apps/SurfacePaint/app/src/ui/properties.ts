@@ -1,7 +1,7 @@
 // PROPERTIES (left dock): brush + material for painting, fill settings, folder settings, and each mask effect.
 import { S, S0, CH, Ch, CH_LABEL, CH_DOT, FillLayer, FolderLayer, Layer, MaskEffect, MASK_BLENDS, EFFECT_LABEL, activeLayer, activeEffect, allLayers } from '../engine/state';
 import { markAll, meshMaps, G } from '../engine/core';
-import { editLayer, commitParamEdit, channelHasMap, markMaskDirty, defaultFill, EFFECT_DEFAULTS, syncLayerTextures } from '../engine/layers';
+import { editLayer, commitParamEdit, channelHasMap, markMaskDirty, defaultFill, EFFECT_DEFAULTS, syncLayerTextures, channelMapUrl } from '../engine/layers';
 const FILL0 = defaultFill();
 const PROJ0 = { scale: FILL0.scale, rotation: FILL0.rotation, offsetU: FILL0.offsetU, offsetV: FILL0.offsetV, sharpness: FILL0.sharpness };
 import { needsMeshMap } from '../engine/masks';
@@ -444,37 +444,23 @@ function fillSections(L: FillLayer) {
   slot.addEventListener('dragover', (e) => { if (e.dataTransfer?.types.includes(ASSET_MIME)) { e.preventDefault(); slot.classList.add('drop'); } });
   slot.addEventListener('dragleave', () => slot.classList.remove('drop'));
   slot.addEventListener('drop', (e) => { slot.classList.remove('drop'); const id = e.dataTransfer?.getData(ASSET_MIME); const mm = library.index?.materials.find((x) => x.id === id); if (mm) { e.preventDefault(); C.applyMaterial(L, mm); } });
-  const chRows = CH.map((ch) => {
-    const fc = F.ch[ch]; const hasMap = channelHasMap(L, ch);
-    const cb = h('input', { type: 'checkbox', 'aria-label': 'Use ' + CH_LABEL[ch], checked: fc.on ? '' : undefined }) as HTMLInputElement;
-    let ctl: HTMLElement;
-    const mapBtn = btn('Map…', (ev?: any) => pickChannelMap(L, ch, (ev?.currentTarget as HTMLElement) || row), 'small ghost');
-    mapBtn.title = 'Use any image as this channel’s map: Library alphas, decals, or the ' + CH_LABEL[ch].toLowerCase() + ' map of another material';
-    const clearImg = fc.img ? h('button.ib.mini', { type: 'button', title: 'Back to ' + (L.mat && channelHasMapOfMaterial(L, ch) ? 'the material’s map' : 'a value'), html: icon('close', 10), onclick: () => { editLayer(L, 'channel map'); fc.img = null; if (!channelHasMap(L, ch)) fc.useMap = false; commitParamEdit(); changed(); render(); } }) : '';
-    if (hasMap && fc.useMap) ctl = h('div.sl.mapped', {}, h('label.sl-lab', { text: CH_LABEL[ch] }), h('span.mapchip', { title: fc.img ? fc.img.name : 'The material’s map', html: icon('link', 12) + `<span>${fc.img ? esc(fc.img.name) : 'From texture'}</span>` }), clearImg, mapBtn, btn('Value', () => { editLayer(L, 'channel source'); fc.useMap = false; commitParamEdit(); changed(); render(); }, 'small ghost'));
-    else if (ch === 'normal') ctl = h('div.sl.mapped', {}, h('label.sl-lab', { text: CH_LABEL[ch] }), h('span.dim', { text: hasMap ? 'Flat' : 'Flat (no normal map)' }), hasMap ? btn('Texture', () => { editLayer(L, 'channel source'); fc.useMap = true; commitParamEdit(); changed(); render(); }, 'small ghost') : '');
-    if (ch === 'normal' && !(hasMap && fc.useMap)) ctl.appendChild(mapBtn);
-    else if (!(hasMap && fc.useMap)) {
-      ctl = ch === 'color' ? colorRow(CH_LABEL[ch], () => fc.v, (v) => { fc.v = v; changed(); }, { onStart: start('color'), def: FILL0.ch.color.v }) : S1(CH_LABEL[ch], { min: 0, max: 1, def: (FILL0.ch as any)[ch].v, get: () => fc.v, set: (v: number) => (fc.v = v) });
-      if (hasMap) ctl.appendChild(btn('Texture', () => { editLayer(L, 'channel source'); fc.useMap = true; commitParamEdit(); changed(); render(); }, 'small ghost'));
-      else ctl.appendChild(mapBtn);
-    }
-    // levels for a mapped value channel: where black and white fall, and invert
-    const lvRow = hasMap && fc.useMap && fc.on && ch !== 'color' && ch !== 'normal' ? channelLevels(L, ch, changed) : null;
-    const row: HTMLElement = h('div.chan' + (fc.on ? '' : '.off'), {}, h('label.chan-on', { title: 'Use this channel (Alt+click: only this one)' }, cb, h('span.tg-box'), h('span.chan-dot', { style: { background: CH_DOT[ch] } })), h('div.chan-body', {}, ctl, lvRow || ''));
-    cb.addEventListener('change', () => { editLayer(L, 'channel'); fc.on = cb.checked; row.classList.toggle('off', !fc.on); commitParamEdit(); changed(); bus.emit('layers'); if (ch === 'opacity' && fc.on) C.opacityTurnedOn(); });
-    soloable(row.querySelector('.chan-on') as HTMLElement, () => {
-      editLayer(L, 'solo channel'); const only = CH.every((k) => F.ch[k].on === (k === ch));
-      for (const k of CH) F.ch[k].on = only ? true : k === ch; commitParamEdit(); changed(); render(); bus.emit('layers');
+  // Substance-style: the channel switches, the material, "or", then one slot per channel (drop or pick an image on it)
+  const toggles = h('div.chtgl', { role: 'group', 'aria-label': 'Channels this layer changes' }, ...CH_ORDER.map((ch) => {
+    const fc = F.ch[ch];
+    const b = h('button.chtg' + (fc.on ? '.on' : ''), { type: 'button', 'aria-pressed': String(fc.on), title: `${CH_LABEL[ch]}: ${fc.on ? 'this layer changes it' : 'not changed (the layers underneath show)'} · Alt+click: only this one`, style: { '--dot': CH_DOT[ch] } as any, text: CH_SHORT[ch] });
+    b.addEventListener('click', (e) => {
+      if (e.altKey) { editLayer(L, 'solo channel'); const only = CH.every((k) => F.ch[k].on === (k === ch)); for (const k of CH) F.ch[k].on = only ? true : k === ch; }
+      else { editLayer(L, 'channel'); fc.on = !fc.on; if (ch === 'opacity' && fc.on) C.opacityTurnedOn(); }
+      commitParamEdit(); changed(); render(); bus.emit('layers');
     });
-    return row;
-  });
+    return b;
+  }));
+  const chSlots = CH_ORDER.filter((ch) => F.ch[ch].on).map((ch) => channelSlot(L, ch, changed, S1, start));
   const hasAO = !!(m && (m.maps.ao || m.maps.arm));
   return [
-    F.ch.color.on && !(channelHasMap(L, 'color') && F.ch.color.useMap)
-      ? section('Color', [colorBlock(() => F.ch.color.v, (c) => { F.ch.color.v = c; changed(); }, () => editLayer(L, 'color'), () => { commitParamEdit(); bus.emit('layers'); }, FILL0.ch.color.v)], { id: 'fillcolor' }) : null,
-    section('Material', [slot, note('Tick what this layer changes. Unticked channels show the layers underneath. <b>Roughness</b>: low is shiny, high is matte. <b>Emissive</b> makes it glow.', 'dim'), ...chRows], { id: 'fillmat' }),
-    m ? projectionSection(F, (lbl) => editLayer(L, lbl), changed, () => render()) : null,
+    section('Material', [toggles, slot, h('div.or-sep', { text: 'Or' }), ...chSlots,
+      chSlots.length ? note('Drop an image from the Assets panel on a channel, or click it to pick one. **Projection** below tiles, turns and moves it like a pattern.', 'dim') : note('Switch on the channels this layer should change.', 'dim')], { id: 'fillmat' }),
+    m || CH.some((c) => F.ch[c].img && F.ch[c].on) ? projectionSection(F, (lbl) => editLayer(L, lbl), changed, () => render()) : null,
     section('Adjustments', [
       colorRow('Tint', () => A.tint, (v) => { A.tint = v; changed(); }, { onStart: start('tint'), def: FILL0.adj.tint }),
       S1('Hue', { min: -180, max: 180, step: 1, def: FILL0.adj.hue, get: () => A.hue, set: (v: number) => (A.hue = v), fmt: (v: number) => v + '°' }),
@@ -681,6 +667,57 @@ function openPending(btnEl: HTMLElement) {
   pickHint.effect = null;
   requestAnimationFrame(() => { if (btnEl.isConnected) btnEl.click(); });
 }
+// ---------------------------------------------------------------- fill channel slots
+const CH_ORDER: Ch[] = ['color', 'height', 'rough', 'metal', 'normal', 'emis', 'opacity'];
+const CH_SHORT: Record<Ch, string> = { color: 'color', height: 'height', rough: 'rough', metal: 'metal', normal: 'nrm', emis: 'emiss', opacity: 'op' };
+/** Put an image on one fill channel (it then follows the layer's Projection: tiling, rotation, offset). */
+function setChannelImage(L: FillLayer, ch: Ch, img: { url: string; rel?: string; name: string }) {
+  const fc = L.fill.ch[ch]; editLayer(L, 'channel map'); fc.img = img; fc.useMap = true; fc.on = true;
+  commitParamEdit(); syncLayerTextures(); L.fillDirty = true; L.thumbDirty = true; markAll(); schedule(); bus.emit('layers');
+}
+/** What an asset dragged from the shelf gives a channel: an alpha or decal picture, or a material's map for that channel. */
+function assetImageFor(id: string, ch: Ch): { url: string; rel: string; name: string } | null {
+  const ix = library.index; if (!ix) return null;
+  const im = [...ix.alphas, ...ix.decals].find((x) => x.id === id);
+  if (im) return ch === 'normal' ? null : { url: api.libUrl(im.path), rel: im.path, name: im.name };
+  const m = ix.materials.find((x) => x.id === id); const key = CH_MAP_KEY[ch];
+  const rel = m && key ? m.maps[key] : null;
+  return m && rel ? { url: api.libUrl(rel), rel, name: `${m.name} · ${CH_LABEL[ch].toLowerCase()}` } : null;
+}
+function channelSlot(L: FillLayer, ch: Ch, changed: () => void, S1: (label: string, o: any) => HTMLElement, start: (l: string) => () => void) {
+  const F = L.fill, fc = F.ch[ch];
+  const hasMap = channelHasMap(L, ch); const mapped = hasMap && fc.useMap; const fromMat = mapped && !fc.img;
+  const url = mapped ? channelMapUrl(L, ch) : null;
+  const sub = fc.img ? fc.img.name : fromMat ? `${L.mat!.name} · material map` : ch === 'color' ? 'uniform color' : ch === 'normal' ? 'flat' : 'uniform value';
+  const swatch = ch === 'color' ? fc.v : ch === 'normal' ? '#8080ff' : (() => { const g = Math.round(Math.max(0, Math.min(1, fc.v)) * 255); return `rgb(${g},${g},${g})`; })();
+  const thumb = h('span.slot-thumb', {}, url ? h('img', { src: url, alt: '' }) : h('span.swatch', { style: { background: swatch } }));
+  const clear = fc.img ? h('button.ib.mini', { type: 'button', title: hasMaterialMap(L, ch) ? 'Remove the image (back to the material’s map)' : 'Remove the image (back to a ' + (ch === 'color' ? 'colour' : 'value') + ')', html: icon('close', 11) }) : null;
+  clear?.addEventListener('click', (e) => { e.stopPropagation(); editLayer(L, 'channel map'); fc.img = null; if (!channelHasMap(L, ch)) fc.useMap = false; commitParamEdit(); changed(); render(); });
+  // a material's map can be switched off for this channel (plain value) and back on
+  const matTog = !fc.img && hasMaterialMap(L, ch) ? h('button.btn.small.ghost', { type: 'button', text: fc.useMap ? 'Value' : 'Texture', title: fc.useMap ? 'Use a plain value instead of the material’s map' : 'Use the material’s map' }) : null;
+  matTog?.addEventListener('click', (e) => { e.stopPropagation(); editLayer(L, 'channel source'); fc.useMap = !fc.useMap; commitParamEdit(); changed(); render(); });
+  const slot = h('div.slot.chslot' + (mapped ? '.mapped' : ''), { role: 'button', tabindex: 0, title: `${CH_LABEL[ch]}: click to pick an image, or drop one here from the Assets panel` },
+    h('span.chdot', { style: { background: CH_DOT[ch] } }), thumb,
+    h('div.slot-text', {}, h('div.slot-name', { text: CH_LABEL[ch] }), h('div.slot-sub', { text: sub })), matTog || '', clear || '');
+  const pick = () => pickChannelMap(L, ch, slot);
+  slot.addEventListener('click', pick);
+  slot.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } });
+  slot.addEventListener('dragover', (e) => { if (e.dataTransfer?.types.includes(ASSET_MIME)) { e.preventDefault(); e.stopPropagation(); slot.classList.add('drop'); } });
+  slot.addEventListener('dragleave', () => slot.classList.remove('drop'));
+  slot.addEventListener('drop', (e) => {
+    slot.classList.remove('drop'); const id = e.dataTransfer?.getData(ASSET_MIME); if (!id) return;
+    e.preventDefault(); e.stopPropagation();
+    const img = assetImageFor(id, ch);
+    if (img) setChannelImage(L, ch, img); else toast(ch === 'normal' ? 'A normal channel needs a normal map: drop a material that has one' : 'That asset has no picture for ' + CH_LABEL[ch].toLowerCase(), 'bad');
+  });
+  // under the slot: the value when it is uniform, levels when an image drives a value channel
+  let ctl: HTMLElement | null = null;
+  if (!mapped && ch === 'color') ctl = colorBlock(() => fc.v, (c) => { fc.v = c; changed(); }, () => editLayer(L, 'color'), () => { commitParamEdit(); bus.emit('layers'); }, FILL0.ch.color.v);
+  else if (!mapped && ch !== 'normal') ctl = S1(CH_LABEL[ch], { min: 0, max: 1, def: (FILL0.ch as any)[ch].v, get: () => fc.v, set: (v: number) => (fc.v = v) });
+  else if (mapped && ch !== 'color' && ch !== 'normal') ctl = channelLevels(L, ch, changed);
+  return h('div.chblock', {}, slot, ctl || '');
+}
+const hasMaterialMap = (L: FillLayer, ch: Ch) => channelHasMapOfMaterial(L, ch);
 const CH_MAP_KEY: Partial<Record<Ch, string>> = { color: 'color', rough: 'rough', metal: 'metal', height: 'height', normal: 'normal', emis: 'emissive', opacity: 'opacity' };
 const channelHasMapOfMaterial = (L: FillLayer, ch: Ch) => { const fc = L.fill.ch[ch]; const keep = fc.img; fc.img = null; const r = channelHasMap(L, ch); fc.img = keep; return r; };
 /** Pick any image as one channel's map: Library alphas and decals, or that channel's map from any Library material. */
@@ -694,8 +731,7 @@ function pickChannelMap(L: FillLayer, ch: Ch, anchor: HTMLElement) {
     title: CH_LABEL[ch] + ' map', items, current: null, empty: 'No images in the Library yet.',
     onPick: (id) => {
       const it = items.find((x) => x.id === id); if (!it) return;
-      const fc = L.fill.ch[ch]; editLayer(L, 'channel map'); fc.img = { url: it.url, rel: it.rel, name: it.name }; fc.useMap = true; fc.on = true;
-      commitParamEdit(); syncLayerTextures(); L.fillDirty = true; markAll(); schedule(); bus.emit('layers');
+      setChannelImage(L, ch, { url: it.url, rel: it.rel, name: it.name });
     },
   });
 }

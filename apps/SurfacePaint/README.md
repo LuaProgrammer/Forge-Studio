@@ -111,7 +111,7 @@ Every value box takes typed numbers, also past the end of its slider, up to 10×
 
 ## Properties
 
-Two panels. **Tool properties** always shows the active tool: for the painting tools the stroke and material previews, the tool's own options, then **Brush** (size, flow, stroke opacity, spacing, jitter, pressure…), **Alpha** (the brush shape) and **Material** in one column (each section folds away). Decals, the geometry mask, the sun and the picker show their own options. **Layer properties** shows whatever is selected in the layer stack: a paint or fill layer's **Color** (Original, Grayscale or Tint, then Hue, Saturation and Value: it recolours the layer as it is blended in, without repainting) and its layer effects, fill settings, folders, masks and mask effects. Picking a tool never hides the layer's settings, and selecting a layer never hides the tool's. Older saved layouts get the new panel above Tool properties. Symmetry is in the top bar.
+Two panels. **Tool properties** always shows the active tool: for the painting tools the stroke and material previews, the tool's own options, then **Brush** (size, flow, stroke opacity, spacing, jitter, pressure…), **Alpha** (the brush shape) and **Material** in one column (each section folds away). Decals, the geometry mask, the sun and the picker show their own options. **Layer properties** shows whatever is selected in the layer stack: a paint or fill layer's **Color** (Original, Grayscale or Tint, then Hue, Saturation and Value: it recolours the layer as it is blended in, without repainting) and its layer effects, fill settings, folders, masks and mask effects. A fill layer's **Material** section works like Substance's: the row of channel switches (color, height, rough, metal, nrm, emiss, op) picks what the layer changes, then the material slot, then one slot per channel. A channel is a plain colour or value until you drop an image on its slot from the Assets panel (an alpha, a decal, or a material, whose map for that channel is used) or click the slot to pick one; the **Projection** section then tiles, turns and moves it like a pattern, and value channels get Black / White / Invert. Picking a tool never hides the layer's settings, and selecting a layer never hides the tool's. Older saved layouts get the new panel above Tool properties. Symmetry is in the top bar.
 
 ## Assets
 
@@ -150,7 +150,7 @@ Hover a tool in the tool strip for a card that explains it and how to use it (it
 
 ## Shortcuts
 
-Help › Controls lists every key. **Edit › Preferences › Shortcuts** lets you change any of them: click the key box and press the new key (Backspace removes it, Esc cancels). Some keys the browser keeps for itself (Ctrl+N, Ctrl+T, Ctrl+W, Ctrl+U), so New project is Ctrl+Alt+N and Ungroup is Ctrl+Shift+G. F2 renames the active layer.
+Help › Controls lists every key. **Edit › Preferences › Shortcuts** lets you change any of them: click the key box and press the new key (Backspace removes it, Esc cancels). Some keys the browser keeps for itself (Ctrl+N, Ctrl+T, Ctrl+W, Ctrl+U), so New project is Ctrl+Alt+N and Ungroup is Ctrl+Shift+G. F2 (or double-clicking a layer's name) renames it. Rest the mouse on any thumbnail (a layer, its mask, a mask effect, a Library card, a picker item or an image slot) to see a large preview beside it.
 
 ## Polygon fill
 

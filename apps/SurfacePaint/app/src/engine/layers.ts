@@ -109,6 +109,11 @@ export function normalizeLayer(L: Layer) {
   if (L.type === 'fill') { const d = defaultFill(); for (const c of CH) if (!L.fill.ch[c]) L.fill.ch[c] = d.ch[c]; }
   if (L.type === 'folder') for (const C of L.children) normalizeLayer(C);
 }
+/** The picture a fill channel takes its values from (its own image, else the material's map), or null for a plain value. */
+export function channelMapUrl(L: FillLayer, ch: Ch): string | null {
+  const fc = L.fill.ch[ch]; if (fc?.img) return fc.img.url;
+  const mf = L.mat ? mapFor(L.mat, ch) : null; return mf ? L.mat!.maps[mf.key]?.url || null : null;
+}
 export function channelHasMap(L: FillLayer, ch: Ch) { return !!(L.fill.ch[ch]?.img || (L.mat && mapFor(L.mat, ch))); }
 export function materialUrls(mat: MaterialSource | null) { return mat ? Object.values(mat.maps).map((m) => m!.url) : []; }
 const channelImageUrls = (L: FillLayer) => CH.map((c) => L.fill.ch[c]?.img?.url).filter(Boolean) as string[];
@@ -433,9 +438,10 @@ export function clearLayer(L = activeLayer()) {
 }
 
 // ---------------------------------------------------------------- thumbnails
-const TH = 40;
-const thumbRT = makeRT(TH, TH);
-export function rtToCanvas(tex: THREE.Texture, mode: number, cv?: HTMLCanvasElement, alphaBg = false) {
+const TH0 = 40;
+const thumbRTs = new Map<number, ReturnType<typeof makeRT>>();
+export function rtToCanvas(tex: THREE.Texture, mode: number, cv?: HTMLCanvasElement, alphaBg = false, TH = TH0) {
+  let thumbRT = thumbRTs.get(TH); if (!thumbRT) { thumbRT = makeRT(TH, TH); thumbRTs.set(TH, thumbRT); }
   const u = matCopy.uniforms; u.uSrc.value = tex; u.uFlipV.value = 0; u.uLin.value = 0; u.uMode.value = mode; u.uChan.value = 0;
   pass(matCopy, thumbRT);
   const px = readRT(thumbRT, TH, TH);
@@ -444,13 +450,13 @@ export function rtToCanvas(tex: THREE.Texture, mode: number, cv?: HTMLCanvasElem
   for (let y = 0; y < TH; y++) for (let x = 0; x < TH; x++) {
     const s = ((TH - 1 - y) * TH + x) * 4, d = (y * TH + x) * 4;
     let r = px[s], g = px[s + 1], b = px[s + 2]; const a = alphaBg ? px[s + 3] / 255 : 1;
-    if (alphaBg) { const bg = ((x >> 2) + (y >> 2)) & 1 ? 70 : 52; r = r * a + bg * (1 - a); g = g * a + bg * (1 - a); b = b * a + bg * (1 - a); }
+    if (alphaBg) { const bg = ((((x * 10) / TH) | 0) + (((y * 10) / TH) | 0)) & 1 ? 70 : 52; r = r * a + bg * (1 - a); g = g * a + bg * (1 - a); b = b * a + bg * (1 - a); }
     img.data[d] = r; img.data[d + 1] = g; img.data[d + 2] = b; img.data[d + 3] = 255;
   }
   ctx.putImageData(img, 0, 0);
   return c;
 }
-function swatch(cv: HTMLCanvasElement | undefined, color: string) { const c = cv || document.createElement('canvas'); c.width = c.height = TH; const ctx = c.getContext('2d')!; ctx.fillStyle = color; ctx.fillRect(0, 0, TH, TH); return c; }
+function swatch(cv: HTMLCanvasElement | undefined, color: string, TH = TH0) { const c = cv || document.createElement('canvas'); c.width = c.height = TH; const ctx = c.getContext('2d')!; ctx.fillStyle = color; ctx.fillRect(0, 0, TH, TH); return c; }
 export function updateThumbs() {
   let changed = false;
   for (const L of allLayers()) {
@@ -466,5 +472,13 @@ export function updateThumbs() {
   }
   if (changed) bus.emit('thumbs');
 }
-export const thumbSize = TH;
+export const thumbSize = TH0;
+/** A large picture of a layer's content, its mask or one mask effect (rendered fresh, for the hover preview). */
+export function layerPreview(L: Layer, what: 'content' | 'mask' | number, size = 256): HTMLCanvasElement | null {
+  if (what === 'mask') return L.mask ? rtToCanvas(L.mask.rt.texture, 1, undefined, false, size) : null;
+  if (typeof what === 'number') { const e = L.mask?.effects.find((x) => x.id === what); const t = e && (e.rts.m || e.src); return t ? rtToCanvas(t.texture, e!.rts.m ? 0 : 1, undefined, !!e!.rts.m, size) : null; }
+  if (L.type === 'paint') return rtToCanvas(L.rt.color!.texture, 0, undefined, true, size);
+  if (L.type === 'fill') return L.fillRT.color ? rtToCanvas(L.fillRT.color.texture, 0, undefined, false, size) : swatch(undefined, L.fill.ch.color.on ? L.fill.ch.color.v : '#3a3a3a', size);
+  return null;
+}
 export const resNow = () => RES;
