@@ -21,7 +21,7 @@ import { openMeshFiles, MESH_EXT } from '../io/meshio';
 import { openProjectBlob } from '../io/project';
 import { bus, h, esc, clamp, fmtAgo } from '../util';
 import { icon } from './icons';
-import { slider, iconBtn, showMenu, closeMenus, MenuItem, refreshWidgets, seg } from './widgets';
+import { slider, iconBtn, showMenu, closeMenus, MenuItem, refreshWidgets, seg, showMenuBeside } from './widgets';
 import { mountLayers, ASSET_MIME, renameActive } from './layerspanel';
 import { mountProperties, POLY_MODES } from './properties';
 import { mountStencilOverlay, mountScreenStencil } from './painttools';
@@ -337,15 +337,15 @@ function buildToolprops(el: HTMLElement) {
     // snapping: one magnet for brush, paths, decals and text (Shift+Tab); its menu picks what to snap to
     const mag = h('button.axis.snapbtn', { type: 'button', 'aria-pressed': String(S.snap.on), title: 'Snapping (Shift+Tab): brush starts and line ends, path points and decals land on mesh vertices and wireframe edges, or UV borders in the 2D view. Right-click for options.', html: icon('magnet', 15) });
     mag.addEventListener('click', () => C.toggleSnap());
-    mag.addEventListener('contextmenu', (ev) => { ev.preventDefault(); const r = mag.getBoundingClientRect(); showMenu(snapMenu(), r.left, r.bottom + 2); });
-    el.append(h('div.tp-snap', {}, mag, h('button.ib.mini', { type: 'button', title: 'Snapping options', html: icon('chevronDown', 10), onclick: (ev: MouseEvent) => { const r = (ev.currentTarget as HTMLElement).getBoundingClientRect(); showMenu(snapMenu(), r.left - 30, r.bottom + 2); } })));
+    mag.addEventListener('contextmenu', (ev) => { ev.preventDefault(); showMenuBeside(snapMenu(), mag); });
+    el.append(h('div.tp-snap', {}, mag, h('button.ib.mini', { type: 'button', title: 'Snapping options', html: icon('chevronDown', 10), onclick: (ev: MouseEvent) => showMenuBeside(snapMenu(), ev.currentTarget as HTMLElement) })));
     el.appendChild(h('div.grow'));
     if (S.tool === 'path') el.append(h('button.btn.small', { type: 'button', text: pathEdit.ps ? 'Delete path' : 'Clear', onclick: clearOrDeletePath }), h('button.btn.small.primary', { type: 'button', text: pathEdit.ps ? 'Done (Enter)' : 'New path', onclick: () => finishPath() }), h('div.sep'));
   }
   // right side: view mode + camera
   const vm = VIEW_MODES.find((m) => m.v === S.disp.viewMode)!;
   const vmBtn = h('button.tp-dd', { type: 'button', title: 'View mode (F1–F4)', html: icon(vm.icon, 16) + icon('chevronDown', 12) });
-  vmBtn.addEventListener('click', () => { const r = vmBtn.getBoundingClientRect(); showMenu(viewModeItems(), r.right - 190, r.bottom + 2); });
+  vmBtn.addEventListener('click', () => showMenuBeside(viewModeItems(), vmBtn));
   const modes = h('div.tp-modes', { role: 'group', 'aria-label': 'Mode' },
     h('button.tp-mode', { type: 'button', title: 'Painting mode', 'aria-pressed': String(S.mode === 'paint'), html: icon('brush', 16), onclick: () => C.exitBake() }),
     h('button.tp-mode', { type: 'button', title: M.model ? 'Baking mode: bake mesh maps (Ctrl+B)' : 'Baking mode (open a model first)', 'aria-pressed': String(S.mode === 'bake'), disabled: !M.model, html: icon('bake', 16), onclick: () => C.enterBake() }));

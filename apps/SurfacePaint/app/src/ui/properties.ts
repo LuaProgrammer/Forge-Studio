@@ -15,7 +15,7 @@ import { library } from '../io/library';
 import { api } from '../io/api';
 import { M } from '../engine/model';
 import { bus, h, hexToRgb, rgbToHex } from '../util';
-import { slider, colorRow, selectRow, toggleRow, seg, section, iconBtn, btn, note, refreshWidgets, dial, sub, soloable, showMenu, helpTip } from './widgets';
+import { slider, colorRow, selectRow, toggleRow, seg, section, iconBtn, btn, note, refreshWidgets, dial, sub, soloable, showMenu, helpTip, showMenuBeside } from './widgets';
 import { ASSET_MIME } from './layerspanel';
 import { icon } from './icons';
 import { toast } from './toast';
@@ -664,7 +664,7 @@ function effectSections(L: Layer, e: MaskEffect): HTMLElement[] {
 /** The ≡ menu at the right of a generator / filter section header (Substance's preset menu). */
 function fxMenu(items: { label: string; run: () => void }[]) {
   const b = h('button.ib.sec-menu', { type: 'button', title: 'Presets', 'aria-label': 'Presets', html: icon('menu', 14) });
-  b.addEventListener('click', (ev) => { ev.stopPropagation(); const r = b.getBoundingClientRect(); showMenu(items, r.left, r.bottom + 2); });
+  b.addEventListener('click', (ev) => { ev.stopPropagation(); showMenuBeside(items, b); });
   return b;
 }
 /** Open the picker of an effect that was just added (once its button is on screen). */

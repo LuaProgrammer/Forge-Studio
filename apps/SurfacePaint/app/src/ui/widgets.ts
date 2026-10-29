@@ -347,3 +347,25 @@ export function helpTip(html: string, title = '') {
   b.addEventListener('click', (e) => { e.stopPropagation(); e.preventDefault(); if (pop) close(); else open(); });
   return b;
 }
+
+/** A menu opened from a button, placed right at it (like Substance): under the button, starting at its left edge
+ *  (or ending at its right edge when the screen stops it); above it when there is no room below; and beside it,
+ *  level with it, when the menu is taller than either side allows. `compact` uses short rows (long lists). */
+export function showMenuBeside(items: MenuItem[], anchor: HTMLElement | DOMRect, o: { compact?: boolean; owner?: HTMLElement } = {}) {
+  const r = anchor instanceof HTMLElement ? anchor.getBoundingClientRect() : anchor;
+  const m = showMenu(items, r.left, r.bottom, o.owner);
+  if (o.compact) m.classList.add('compact');
+  const w = m.offsetWidth, hh = m.offsetHeight, W = innerWidth, H = innerHeight, pad = 4;
+  let x: number, y: number;
+  if (r.bottom + hh <= H - pad || r.top - hh >= pad) {
+    x = r.left + w <= W - pad ? r.left : Math.max(pad, r.right - w);
+    y = r.bottom + hh <= H - pad ? r.bottom + 1 : r.top - hh - 1;
+  } else {
+    // too tall for above or below: beside the button, as level with it as the screen allows
+    x = r.left - w - 2 >= pad ? r.left - w - 2 : Math.min(W - w - pad, r.right + 2);
+    y = Math.max(pad, Math.min(H - hh - pad, r.top - 8));
+  }
+  m.style.left = Math.max(pad, x) + 'px'; m.style.top = Math.max(pad, y) + 'px';
+  m.querySelector('.menu-chk:not(:empty)')?.closest('.menu-it')?.scrollIntoView({ block: 'nearest' });
+  return m;
+}

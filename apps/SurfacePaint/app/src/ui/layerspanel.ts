@@ -8,7 +8,7 @@ import { genName, migrateGen } from '../engine/generators';
 import { library } from '../io/library';
 import { bus, h } from '../util';
 import { icon } from './icons';
-import { iconBtn, slider, showMenu, MenuItem, closeMenus } from './widgets';
+import { iconBtn, slider, showMenu, MenuItem, closeMenus, showMenuBeside } from './widgets';
 import * as C from './commands';
 import { clickSelect, isSelected, multiLayers, selectedLayers, soloLayer, setSelectionVisible, deleteSelection, duplicateSelection, groupSelectionIntoFolder, LSel } from '../engine/multi';
 import { multiSets, selectedSets } from '../engine/sets';
@@ -50,8 +50,8 @@ export function mountLayers(el: HTMLElement) {
   chSel.value = S.layerCh;
   chSel.addEventListener('change', () => { S.layerCh = chSel.value as any; render(); });
   const bar = h('div.panel-actions.layerbar', {}, chSel, h('div.grow'),
-    iconBtn('gen', 'Add effect', (e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); showMenu(effectMenu(activeLayer()), r.left, r.bottom + 2); }),
-    iconBtn('mask', 'Add mask', (e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); showMenu(maskMenu(activeLayer()), r.left, r.bottom + 2); }),
+    iconBtn('gen', 'Add effect', (e) => showMenuBeside(effectMenu(activeLayer()), e.currentTarget as HTMLElement)),
+    iconBtn('mask', 'Add mask', (e) => showMenuBeside(maskMenu(activeLayer()), e.currentTarget as HTMLElement)),
     iconBtn('brush', 'Add a paint layer', () => C.addPaintLayer()),
     iconBtn('bucket', 'Add a fill layer', () => C.addFillLayer(null)),
     iconBtn('folder', 'Add a folder', () => C.addFolder()),
@@ -135,7 +135,7 @@ function blendOpacity(L: Layer) {
   const mixed = S.layerCh === 'all' && CH.some((c) => L.chb[c] !== L.chb.color || L.cho[c] !== L.cho.color);
   const b = h('button.bo-b', { type: 'button', title: 'Blend mode' + (S.layerCh === 'all' ? ' (all channels)' : ' (' + CH_LABEL[ch] + ')'), text: (L.type === 'folder' && L.passthrough ? 'Passthrough' : BLENDS[L.chb[ch]]) + (mixed ? '*' : '') });
   // measure before claiming: selecting the layer re-draws the list and this button with it
-  b.addEventListener('click', (e) => { e.stopPropagation(); const r = b.getBoundingClientRect(); claim(L); showMenu(blendMenu(L, ch), r.left - 60, r.bottom + 2); });
+  b.addEventListener('click', (e) => { e.stopPropagation(); const r = b.getBoundingClientRect(); claim(L); showMenuBeside(blendMenu(L, ch), r, { compact: true }); });
   const o = h('button.bo-o', { type: 'button', title: 'Opacity', text: String(Math.round(L.cho[ch] * 100)) });
   o.addEventListener('click', (e) => {
     e.stopPropagation(); closeMenus(); const r = o.getBoundingClientRect(); claim(L);
@@ -179,7 +179,7 @@ function layerRow(L: Layer, depth: number) {
   const nCfx = userCfxOf(L).length;
   const name = h('div.lname', {}, L.name, nCfx ? h('span.lcfx', { title: `${nCfx} layer effect${nCfx === 1 ? '' : 's'} on the content`, text: 'fx' }) : '', L.anchor ? h('span.lanchor', { title: 'Anchor point: masks above can read the stack as it looks here', html: icon('anchor', 12) }) : '', geoBadge || '');
   const kind = L.type === 'fill' ? ((L as FillLayer).mat ? (L as FillLayer).mat!.name : 'Fill') : L.type === 'folder' ? `${(L as FolderLayer).children.length} layer${(L as FolderLayer).children.length === 1 ? '' : 's'}` : 'Paint';
-  const row = h('div.lrow' + (on ? (S.target === 'content' ? '.on' : '.on2') : '') + (!on && LSel.ids.has(L.id) && multiLayers() ? '.msel' : '') + (L.visible ? '' : '.hid') + (L.type === 'folder' ? '.folder' : ''), {
+  const row = h('div.lrow' + (on ? (S.target === 'content' ? '.on' : S.effect != null ? '.on3' : '.on2') : '') + (!on && LSel.ids.has(L.id) && multiLayers() ? '.msel' : '') + (L.visible ? '' : '.hid') + (L.type === 'folder' ? '.folder' : ''), {
     'data-id': L.id, role: 'treeitem', 'aria-selected': String(on), draggable: 'true', style: { '--depth': depth } as any,
   }, eye, caret, thumb, h('div.ltext', {}, name, h('span.lkind', {}, kind, fxc || '')), maskSlot, blendOpacity(L));
   row.addEventListener('click', (e) => {
@@ -285,7 +285,7 @@ function effectBlendOpacity(L: Layer, e: MaskEffect) {
   const b = blends ? h('button.bo-b', { type: 'button', title: 'Blend mode of this effect', text: MASK_BLENDS[e.blend] }) : h('span.bo-b.none');
   if (blends) b.addEventListener('click', (ev) => {
     ev.stopPropagation(); const r = b.getBoundingClientRect(); mine();
-    showMenu(MASK_BLENDS.map((n, i) => ({ label: n, checked: e.blend === i, run: () => { editLayer(L, 'effect blend'); e.blend = i; done(); } })), r.left - 60, r.bottom + 2);
+    showMenuBeside(MASK_BLENDS.map((n, i) => ({ label: n, checked: e.blend === i, run: () => { editLayer(L, 'effect blend'); e.blend = i; done(); } })), r, { compact: true });
   });
   const o = h('button.bo-o', { type: 'button', title: 'Opacity of this effect', text: String(Math.round(e.opacity * 100)) });
   o.addEventListener('click', (ev) => {
