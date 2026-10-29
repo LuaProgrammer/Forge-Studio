@@ -40,7 +40,7 @@ import { embedBlobs } from '../engine/textures';
 import { makeRT } from '../gl/gpu';
 import { MESH_MAP_LABEL } from '../engine/state';
 import { TS, forEachSet, resizeAllGpu, switchSet, setVisible, forSelectedSets, selectedSets } from '../engine/sets';
-import { LSel, isSelected, clearLayerSelection, multiLayers, deleteSelection, duplicateSelection, groupSelectionIntoFolder, copyLayers, pasteLayers, clipboardInfo, ungroupSelection, selectedLayers, setSelectionVisible } from '../engine/multi';
+import { LSel, isSelected, clearLayerSelection, multiLayers, deleteSelection, duplicateSelection, groupSelectionIntoFolder, copyLayers, pasteLayers, clipboardInfo, ungroupSelection, selectedLayers, setSelectionVisible, mergeSelection } from '../engine/multi';
 export { switchSet, setVisible };
 
 export function setTool(t: ToolId) { void path; useToolProfile(t); S.tool = t; bus.emit('tool'); }
@@ -79,6 +79,8 @@ export function select(L: Layer | null, target: 'content' | 'mask' = 'content', 
 // ---------------------------------------------------------------- layers
 export function addPaintLayer() { if (!M.model) return; forSelectedSets('new paint layer', () => insertLayer(newPaintLayer(), undefined, 'new paint layer')); }
 export function addFolder() { if (!M.model) return; forSelectedSets('new folder', () => insertLayer(newFolder(), undefined, 'new folder')); }
+/** Ctrl+E: merge the selected layers into one paint layer, or the active one down into the layer below. */
+export function mergeLayers() { if (!M.model) return; const msg = mergeSelection(); if (msg) toast(msg); else toast('Merged into one paint layer', 'ok'); }
 export function groupSelection() { if (multiLayers()) groupSelectionIntoFolder(); else groupIntoFolder(); }
 /** Copy the selected layers (Ctrl+C); paste them into this or another texture set (Ctrl+V). */
 export function copySelected() { const n = copyLayers(); if (n) toast(`Copied ${n} layer${n === 1 ? '' : 's'}. Select a texture set and press Ctrl+V to paste.`); }
@@ -318,7 +320,7 @@ let chBeforeStamp: Record<string, boolean> | null = null;
 function leaveStamp() {
   if (!chBeforeStamp) return;
   for (const k in chBeforeStamp) if ((S.ch as any)[k]) (S.ch as any)[k].on = chBeforeStamp[k];
-  chBeforeStamp = null; S.brush.stamp = false; bus.emit('brush-material');
+  chBeforeStamp = null; bus.emit('brush-material');
 }
 /** The height a stamp paints: above the middle grey when raised, below it when sunk. */
 export function applyStampHeight() { S.ch.height.v = 0.5 + (S.brush.stampSunk ? -1 : 1) * S.brush.stampDepth * 0.5; bus.emit('brush-material'); refreshWidgets(); }
@@ -334,8 +336,8 @@ export async function setProcBrush(pb: ProcBrush, o: { fresh?: boolean; quiet?: 
     // height stamps paint only Height (the app turns it into normal detail), one stamp per click
     if (!chBeforeStamp) { chBeforeStamp = {}; for (const k of CH) if ((S.ch as any)[k]) chBeforeStamp[k] = (S.ch as any)[k].on; }
     for (const k of CH) if ((S.ch as any)[k]) (S.ch as any)[k].on = k === 'height';
-    S.brush.stamp = true; applyStampHeight();
-    if (!o.quiet) toast('Height stamp: paints raised or sunk detail into Height only, one per click (drag to size and turn it)', 'ok', undefined, 5000);
+    applyStampHeight();
+    if (!o.quiet) toast('Height stamp: paints raised or sunk detail into Height only. Stamp mode (one per click) is behind the orange gear.', 'ok', undefined, 5000);
   }
   if (S.tool !== 'brush' && S.tool !== 'eraser') setTool('brush');
   bus.emit('brush'); syncLayerTextures();

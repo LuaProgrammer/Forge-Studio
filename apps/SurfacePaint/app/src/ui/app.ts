@@ -2,7 +2,7 @@
 // 2D | 3D viewports in the middle, Texture Set List / Layers / Texture Set Settings on the right,
 // and an icon bar on the far right that opens the Shelf, Display settings, History and Log.
 import { displayUrl } from '../engine/procbrush';
-import { procGear, procTypeThumb } from './procpanel';
+import { procGear, procTypeThumb, procBadge } from './procpanel';
 import { PROC_DEFS, newProc } from '../engine/procbrush';
 import { openSymPanel } from './sympanel';
 import { symActive } from '../engine/symmetry';
@@ -199,6 +199,7 @@ function buildMenubar(bar: HTMLElement) {
       { label: 'Clear layer', run: () => C.clearLayer(), disabled: !activeLayer() },
       { label: 'Duplicate layer', key: 'Ctrl D', run: () => C.duplicateSelected(), disabled: !activeLayer() },
       { label: 'Group into a folder', key: 'Ctrl G', run: () => C.groupSelection(), disabled: !activeLayer() },
+      { label: 'Merge layers (or merge down)', key: 'Ctrl E', run: () => C.mergeLayers(), disabled: !activeLayer() },
       { label: 'Ungroup', key: 'Ctrl Shift G', run: () => C.ungroupSelected(), disabled: !activeLayer() },
       { label: 'Rename layer', key: 'F2', run: () => renameActive(), disabled: !activeLayer() },
       { label: 'Delete layer', run: () => C.deleteSelected(), disabled: !activeLayer() },
@@ -384,7 +385,7 @@ function openAlphaPicker(anchor: HTMLElement) {
     for (const a of alphas) if (!q || a.name.toLowerCase().includes(q)) grid.append(item(a.id, a.name, h('img', { src: api.libUrl(a.path), alt: '', loading: 'lazy' }), a));
     // procedural brushes and height stamps (settings behind the orange gear once picked)
     for (const d of PROC_DEFS) if (!q || (d.name + ' procedural ' + (d.kind === 'stamp' ? 'stamp height' : d.kind)).toLowerCase().includes(q)) {
-      const b = h('button.ap-it.proc' + (S.brush.alpha?.proc?.type === d.type ? '.on' : ''), { type: 'button', title: `${d.name} (${d.kind === 'stamp' ? 'height stamp' : 'procedural'})\n${d.help}` }, h('img', { src: procTypeThumb(d.type), alt: '' }), h('span', { text: d.name }));
+      const b = h('button.ap-it.proc' + (S.brush.alpha?.proc?.type === d.type ? '.on' : ''), { type: 'button', title: `${d.name} (${d.kind === 'stamp' ? 'height stamp' : 'procedural'})\n${d.help}` }, h('img', { src: procTypeThumb(d.type), alt: '' }), procBadge(), h('span', { text: d.name }));
       b.addEventListener('click', () => { closeAlphaPicker(); C.setProcBrush(newProc(d.type), { fresh: true }); }); grid.append(b);
     }
   };
@@ -553,6 +554,7 @@ function setupShortcuts(canvas: HTMLCanvasElement) {
     { id: 'layer.newfolder', label: 'New folder', group: 'Layers', keys: ['Ctrl+Alt+G'], run: () => C.addFolder(), when: paint },
     { id: 'layer.dup', label: 'Duplicate layer', group: 'Layers', keys: ['Ctrl+D'], run: () => C.duplicateSelected(), when: paint },
     { id: 'layer.group', label: 'Group into folder', group: 'Layers', keys: ['Ctrl+G'], run: () => C.groupSelection(), when: paint },
+    { id: 'layer.merge', label: 'Merge layers / merge down', group: 'Layers', keys: ['Ctrl+E'], run: () => C.mergeLayers(), when: paint },
     { id: 'layer.ungroup', label: 'Ungroup folder', group: 'Layers', keys: ['Ctrl+Shift+G'], run: () => C.ungroupSelected(), when: paint },
     { id: 'layer.hide', label: 'Show / hide layer', group: 'Layers', keys: ['H'], run: () => C.toggleSelectedVisible(), when: paint },
     { id: 'layer.delete', label: 'Delete layer', group: 'Layers', keys: ['Delete'], run: () => C.deleteSelected(), when: () => paint() && S.tool !== 'path' && S.tool !== 'decal' },

@@ -21,7 +21,7 @@ export function procGrid(kinds: ProcKind[]) {
   for (const g of PROC_GROUPS.filter((x) => kinds.includes(x.kind))) {
     if (kinds.length > 1) wrap.appendChild(h('div.pk-group', { text: g.label }));
     wrap.appendChild(h('div.agrid', {}, ...PROC_DEFS.filter((d) => d.kind === g.kind).map((d) => {
-      const b = h('button.acell.proc' + (cur === d.type ? '.on' : ''), { type: 'button', title: `${d.name}\n${d.help}` }, h('img', { src: procTypeThumb(d.type), alt: '' }), h('span.acell-name', { text: d.name }));
+      const b = h('button.acell.proc' + (cur === d.type ? '.on' : ''), { type: 'button', title: `${d.name}\n${d.help}` }, h('img', { src: procTypeThumb(d.type), alt: '' }), procBadge(), h('span.acell-name', { text: d.name }));
       b.addEventListener('click', () => C.setProcBrush(newProc(d.type), { fresh: true }));
       return b;
     })));
@@ -29,6 +29,8 @@ export function procGrid(kinds: ProcKind[]) {
   return wrap;
 }
 
+/** The little orange gear on procedural brush thumbnails (tells them apart from image alphas). */
+export const procBadge = () => h('span.procbadge', { title: 'Procedural brush: its settings are behind the orange gear', html: icon('settings', 10) });
 /** The orange gear: opens the current procedural brush's settings. */
 export function procGear(cls = '') {
   const b = h('button.procgear' + (cls ? '.' + cls : ''), { type: 'button', title: 'Procedural brush settings', 'aria-haspopup': 'dialog', html: icon('settings', 15) });

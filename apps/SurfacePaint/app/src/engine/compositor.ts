@@ -2,7 +2,7 @@
 import { S, CH, Ch, BASE, Layer, allLayers, findLayer } from './state';
 import { G, RES, dirty, requestRender, chainRT, meshMaps } from './core';
 import { pass, makeRT, HF } from '../gl/gpu';
-import { matComp, matDilate, matNormal, matMaskOp, matCopy } from '../gl/shaders';
+import { matComp, matDilate, matNormal, matMaskOp, matCopy, passMat } from '../gl/shaders';
 import { M } from './model';
 import { fillRT, renderFill, fillUniform } from './layers';
 import { evalMask, maskRefsChanged, usesAnchor, anchorUse } from './masks';
@@ -84,10 +84,10 @@ export function composite() {
 }
 
 /** Run the stack for one channel (up to and including `stopAfter` when given). Returns [result, spare] buffers. */
-function compositeChannel(ch: Ch, list: Leaf[], stopAfter?: Layer): [RT, RT] {
+function compositeChannel(ch: Ch, list: Leaf[], stopAfter?: Layer, base?: number[]): [RT, RT] {
   const u = matComp.uniforms; const st = live.stroke;
   let src = G.ppA, dst = G.ppB;
-  fillRT(src, BASE[ch]);
+  fillRT(src, base || BASE[ch]);
   const order = stopAfter ? new Map(allLayers().map((x, i) => [x, i] as [Layer, number])) : null; const stopIdx = stopAfter ? order!.get(stopAfter)! : 0;
     for (const { L, op, chain } of list) {
       if (order && order.get(L)! > stopIdx) break;
@@ -150,4 +150,43 @@ function captureAnchor(A: Layer, ch: Ch, list: Leaf[]) {
   if (!A.anchorRT) A.anchorRT = {};
   let rt = A.anchorRT[ch]; if (!rt || rt.width !== RES) { rt?.dispose(); rt = A.anchorRT[ch] = makeRT(RES, RES, { type: HF }); }
   const c = matCopy.uniforms; c.uSrc.value = src.texture; c.uMode.value = 0; c.uFlipV.value = 0; c.uLin.value = 0; pass(matCopy, rt);
+}
+
+// ---------------------------------------------------------------- merging layers into one paint layer
+// The chosen layers are run through the stack twice, once over black and once over white. Every blend that changes
+// what is underneath in a straight line (normal, multiply, add, screen…) turns underneath u into k·u + m, and the
+// two runs give m (over black) and k + m (over white). A normal paint layer does the same with cover a and value c:
+// (1 − a)·u + a·c. So a = 1 − k and c = m / a: the merged layer looks the same over anything.
+const matCopyRaw = passMat(`uniform sampler2D uT; varying vec2 vUv; void main(){ gl_FragColor = texture2D(uT, vUv); }`, { uT: { value: null } });
+const matMergeOut = passMat(`uniform sampler2D uB, uW; varying vec2 vUv;
+void main(){
+  vec4 b = texture2D(uB, vUv), w = texture2D(uW, vUv);
+  vec3 k = clamp(w.rgb - b.rgb, 0.0, 1.0); float a = clamp(1.0 - (k.r + k.g + k.b) / 3.0, 0.0, 1.0);
+  vec3 c = a > 1e-4 ? clamp(b.rgb / a, 0.0, 1.0) : vec3(0.0);
+  gl_FragColor = vec4(c, a);
+}`, { uB: { value: null }, uW: { value: null } });
+/** Bake the given layers (bottom to top; folders count with their contents and opacity) into `into`'s channels. */
+export function mergeLayersInto(layers: Layer[], into: { rt: Partial<Record<Ch, RT>> }, chs: readonly Ch[]) {
+  const list: Leaf[] = [];
+  const rec = (ls: Layer[], op: Record<Ch, number>) => {
+    for (const L of ls) {
+      if (!L.visible) continue;
+      const o = {} as Record<Ch, number>; for (const c of CH) o[c] = op[c] * (L.cho[c] ?? 1);
+      if (L.type === 'folder') rec(L.children, o); else list.push({ L, op: o, chain: null });
+    }
+  };
+  const one = {} as Record<Ch, number>; for (const c of CH) one[c] = 1;
+  rec(layers, one);
+  for (const L of list.map((x) => x.L)) if (L.type === 'fill' && L.fillDirty) renderFill(L);
+  const tmp = makeRT(RES, RES, { type: HF });
+  try {
+    for (const ch of chs) {
+      const dst = into.rt[ch]; if (!dst) continue;
+      let [r] = compositeChannel(ch, list, undefined, [0, 0, 0, 1]);
+      matCopyRaw.uniforms.uT.value = r.texture; pass(matCopyRaw, tmp);
+      [r] = compositeChannel(ch, list, undefined, [1, 1, 1, 1]);
+      matMergeOut.uniforms.uB.value = tmp.texture; matMergeOut.uniforms.uW.value = r.texture; pass(matMergeOut, dst);
+    }
+  } finally { tmp.dispose(); }
+  for (const c of CH) dirty.add(c); requestRender();
 }

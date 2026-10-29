@@ -1,4 +1,6 @@
 // SHELF: your Library folder. Drag materials onto the model or the layer stack; double-click to apply.
+import { PROC_DEFS, newProc } from '../engine/procbrush';
+import { procTypeThumb, procBadge } from './procpanel';
 import { S, activeLayer } from '../engine/state';
 import { fxThumb } from '../engine/fxassets';
 import { thumbOrWait } from './assetpicker';
@@ -12,9 +14,10 @@ import { ASSET_MIME } from './layerspanel';
 import * as C from './commands';
 import { libraryHelp } from './dialogs';
 
-type Cat = 'all' | 'favs' | 'smart' | 'materials' | 'alphas' | 'decals' | 'hdris' | 'smartmasks' | 'generators' | 'filters' | 'brushes';
+type Cat = 'all' | 'favs' | 'smart' | 'materials' | 'alphas' | 'procedural' | 'decals' | 'hdris' | 'smartmasks' | 'generators' | 'filters' | 'brushes';
 const CATS: { id: Cat; label: string; icon: string }[] = [
   { id: 'all', label: 'All assets', icon: 'texset' }, { id: 'favs', label: 'Favourites', icon: 'star' }, { id: 'smart', label: 'Smart materials', icon: 'smart' }, { id: 'materials', label: 'Materials', icon: 'sphere' }, { id: 'alphas', label: 'Alphas', icon: 'alpha' },
+  { id: 'procedural', label: 'Procedural brushes', icon: 'settings' },
   { id: 'decals', label: 'Decals', icon: 'decal' }, { id: 'hdris', label: 'Environments', icon: 'env' },
   { id: 'smartmasks', label: 'Smart masks', icon: 'mask' }, { id: 'generators', label: 'Generators', icon: 'gen' }, { id: 'filters', label: 'Filters', icon: 'filter' },
   { id: 'brushes', label: 'Brush presets', icon: 'brush' },
@@ -105,10 +108,12 @@ type Item = LibMaterial | LibImage | LibSmart;
 const GROUP_ORDER = ['Custom', 'Presets'];
 const GROUP_LABEL: Record<string, string> = { Custom: 'Custom Imports', Presets: 'Presets' };
 const groupOf = (x: any) => x.group || (x.origin === 'custom' ? 'Custom' : 'Presets');
+/** Procedural brushes and height stamps (built in, drawn from settings) as Library items. */
+const procItems = (): any[] => PROC_DEFS.map((d) => ({ id: 'proc:' + d.type, name: d.name, group: 'Presets', origin: 'preset', source: d.kind === 'stamp' ? 'Height stamp' : 'Procedural', def: d }));
 function items(cat: Cat): Item[] {
   const ix = library.index; if (!ix) return [];
-  const every = [...(ix.smart || []), ...ix.materials, ...ix.alphas, ...ix.decals, ...ix.hdris, ...(ix.smartmasks || []), ...(ix.generators || []), ...(ix.filters || []), ...(ix.brushes || [])];
-  let all: any[] = cat === 'all' ? every : cat === 'favs' ? every.filter((x) => favs[x.id]) : cat === 'smartmasks' ? ix.smartmasks || [] : cat === 'generators' ? ix.generators || [] : cat === 'filters' ? ix.filters || [] : cat === 'brushes' ? ix.brushes || [] : cat === 'smart' ? ix.smart || [] : cat === 'materials' ? ix.materials : cat === 'alphas' ? ix.alphas : cat === 'decals' ? ix.decals : ix.hdris;
+  const every = [...(ix.smart || []), ...ix.materials, ...ix.alphas, ...procItems(), ...ix.decals, ...ix.hdris, ...(ix.smartmasks || []), ...(ix.generators || []), ...(ix.filters || []), ...(ix.brushes || [])];
+  let all: any[] = cat === 'all' ? every : cat === 'favs' ? every.filter((x) => favs[x.id]) : cat === 'smartmasks' ? ix.smartmasks || [] : cat === 'generators' ? ix.generators || [] : cat === 'filters' ? ix.filters || [] : cat === 'brushes' ? ix.brushes || [] : cat === 'smart' ? ix.smart || [] : cat === 'materials' ? ix.materials : cat === 'alphas' ? ix.alphas : cat === 'procedural' ? procItems() : cat === 'decals' ? ix.decals : ix.hdris;
   if (cat !== 'all' && cat !== 'favs') all = [...all].sort((a, b) => (GROUP_ORDER.indexOf(groupOf(a)) + 99) % 99 - (GROUP_ORDER.indexOf(groupOf(b)) + 99) % 99 || a.name.localeCompare(b.name));
   const q = st.q.trim().toLowerCase();
   // #tag matches tags only; plain words match names, sources and tags
@@ -116,7 +121,7 @@ function items(cat: Cat): Item[] {
   return q ? all.filter((x) => x.name.toLowerCase().includes(q) || (x.source || '').toLowerCase().includes(q) || (tags[x.id] || []).some((g) => g.includes(q))) : all;
 }
 
-function countOf(c: Cat) { const ix: any = library.index; if (!ix) return 0; if (c === 'favs') return Object.keys(favs).length; return c === 'all' ? CATS.slice(1).reduce((t, k) => t + (ix[k.id] || []).length, 0) : (ix[c] || []).length; }
+function countOf(c: Cat) { const ix: any = library.index; if (!ix) return 0; if (c === 'favs') return Object.keys(favs).length; const n = (k: Cat) => (k === 'procedural' ? PROC_DEFS.length : (ix[k] || []).length); return c === 'all' ? CATS.slice(2).reduce((t, k) => t + n(k.id), 0) : n(c); }
 function setCat(c: Cat) { st.cat = c; persist(); renderCats(); renderGrid(); }
 function renderCats() {
   catBox.innerHTML = '';
@@ -170,12 +175,12 @@ function renderGrid() {
   const grouped = true;
   for (const it of list) {
     if (grouped) { const gname = st.cat === 'all' || st.cat === 'favs' ? kindLabel(it.id) : groupOf(it); if (gname !== last) { last = gname; grid.appendChild(h('div.shelf-group', { text: GROUP_LABEL[gname] || gname, title: gname === 'Presets' ? 'Shipped with SurfacePaint (Library\\Presets). Read-only: anything you save goes to Custom Imports.' : gname === 'Custom' ? 'Your own assets (Library\\Custom Imports)' : '' })); } }
-    grid.appendChild(decorate(it.id.startsWith('smart:') ? smartCard(it as LibSmart) : it.id.startsWith('gen:') || it.id.startsWith('filt:') ? fxCard(it as any) : it.id.startsWith('smask:') || it.id.startsWith('brush:') ? presetCard(it as any) : card(it as LibMaterial | LibImage), it.id, it.name, it));
+    grid.appendChild(decorate(it.id.startsWith('proc:') ? procCard(it as any) : it.id.startsWith('smart:') ? smartCard(it as LibSmart) : it.id.startsWith('gen:') || it.id.startsWith('filt:') ? fxCard(it as any) : it.id.startsWith('smask:') || it.id.startsWith('brush:') ? presetCard(it as any) : card(it as LibMaterial | LibImage), it.id, it.name, it));
   }
 }
 
-const kindLabel = (id: string) => id.startsWith('gen:') ? 'Generators' : id.startsWith('filt:') ? 'Filters' : id.startsWith('smask:') ? 'Smart masks' : id.startsWith('brush:') ? 'Brush presets' : id.startsWith('smart:') ? 'Smart materials' : id.startsWith('mat:') ? 'Materials' : id.startsWith('hdri:') ? 'Environments' : id.startsWith('decal') ? 'Decals' : 'Alphas';
-const catOfId = (id: string): Cat => id.startsWith('gen:') ? 'generators' : id.startsWith('filt:') ? 'filters' : id.startsWith('smask:') ? 'smartmasks' : id.startsWith('brush:') ? 'brushes' : id.startsWith('smart:') ? 'smart' : id.startsWith('mat:') ? 'materials' : id.startsWith('hdri:') ? 'hdris' : id.startsWith('decal') ? 'decals' : 'alphas';
+const kindLabel = (id: string) => id.startsWith('proc:') ? 'Procedural brushes' : id.startsWith('gen:') ? 'Generators' : id.startsWith('filt:') ? 'Filters' : id.startsWith('smask:') ? 'Smart masks' : id.startsWith('brush:') ? 'Brush presets' : id.startsWith('smart:') ? 'Smart materials' : id.startsWith('mat:') ? 'Materials' : id.startsWith('hdri:') ? 'Environments' : id.startsWith('decal') ? 'Decals' : 'Alphas';
+const catOfId = (id: string): Cat => id.startsWith('proc:') ? 'procedural' : id.startsWith('gen:') ? 'generators' : id.startsWith('filt:') ? 'filters' : id.startsWith('smask:') ? 'smartmasks' : id.startsWith('brush:') ? 'brushes' : id.startsWith('smart:') ? 'smart' : id.startsWith('mat:') ? 'materials' : id.startsWith('hdri:') ? 'hdris' : id.startsWith('decal') ? 'decals' : 'alphas';
 function card(it: LibMaterial | LibImage) {
   const cat = catOfId(it.id); const isMat = cat === 'materials';
   const m = it as LibMaterial; const im = it as LibImage;
@@ -227,6 +232,13 @@ function presetCard(it: { id: string; name: string; description?: string; doc: a
   return el;
 }
 /** Generators and filters: their thumbnail (or the shipped one of the same kind), like Substance's. */
+function procCard(it: { id: string; name: string; source: string; def: { type: string; help: string } }) {
+  const on = S.brush.alpha?.proc?.type === it.def.type;
+  const el = h('button.card.procb' + (on ? '.on' : ''), { type: 'button', 'data-id': it.id, title: `${it.name} (${it.source.toLowerCase()})\n${it.def.help}\nDouble-click to use it; its settings are behind the orange gear` },
+    h('span.card-img', {}, h('img', { src: procTypeThumb(it.def.type), alt: '' }), procBadge()), h('span.card-name', { text: it.name }), h('span.card-src', { text: it.source }));
+  el.addEventListener('dblclick', () => activate(it as any));
+  return el;
+}
 function fxCard(it: LibPreset) {
   const isGen = it.id.startsWith('gen:'); const d = it.doc || {}; const u = fxThumb(it);
   const where = isGen ? 'Adds to the selected layer’s mask' : d.content && d.mask ? 'Adds to the selected layer (or its mask when the mask is selected)' : d.content ? 'Adds to the selected layer’s content' : 'Adds to the selected layer’s mask';
@@ -241,6 +253,7 @@ function fxCard(it: LibPreset) {
 }
 export function activate(it: Item | undefined | null) {
   if (!it) return;
+  if (it.id.startsWith('proc:')) { C.setProcBrush(newProc(it.id.slice(5)), { fresh: true }); return; }
   if (it.id.startsWith('smask:')) { C.applySmartMask((it as any).doc); return; }
   if (it.id.startsWith('gen:')) { C.addGeneratorAsset(activeLayer(), it as any); return; }
   if (it.id.startsWith('filt:')) { C.addFilterAsset(activeLayer(), it as any); return; }
@@ -253,6 +266,6 @@ export function activate(it: Item | undefined | null) {
 }
 export function findAsset(id: string) {
   const ix = library.index; if (!ix) return null;
-  return [...ix.materials, ...ix.alphas, ...ix.decals, ...ix.hdris, ...(ix.smart || []), ...(ix.smartmasks || []), ...(ix.generators || []), ...(ix.filters || []), ...(ix.brushes || [])].find((x) => x.id === id) || null;
+  return [...ix.materials, ...ix.alphas, ...ix.decals, ...ix.hdris, ...(ix.smart || []), ...(ix.smartmasks || []), ...(ix.generators || []), ...(ix.filters || []), ...(ix.brushes || []), ...procItems()].find((x) => x.id === id) || null;
 }
 export { loadLibrary };

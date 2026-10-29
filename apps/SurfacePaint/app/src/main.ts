@@ -1,4 +1,5 @@
 // SurfacePaint entry point.
+import { mountAxisGizmo } from './ui/axisgizmo';
 import * as PROC from './engine/procbrush';
 import * as SYM from './engine/symmetry';
 import { applyWorkspace } from './ui/dock';
@@ -50,6 +51,7 @@ async function boot() {
   try { initRenderer(canvas); } catch (e: any) { fatal('This browser could not start WebGL 2, which SurfacePaint needs. Use a recent Chrome or Edge with hardware acceleration turned on. (' + e.message + ')'); return; }
   allocResolution(1024);
   initViewport(canvas);
+  mountAxisGizmo(canvas.parentElement as HTMLElement);
   await nextFrame();
   try { const inf = await api.info(); if ((inf as any).native) { nativeEncode.on = true; document.documentElement.classList.add('native'); } } catch { /* offline: banner via bus */ }
   await loadLibrary();

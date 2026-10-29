@@ -1,8 +1,9 @@
 // Several layers selected at once (Ctrl/Shift+click in the layer stack), like Substance: parameter edits on
 // the active layer reach the others, and delete / duplicate / group / hide work on the whole selection.
 // Layers added to several texture sets at once stay linked, so their edits reach the twins as well.
-import { S, Layer, findLayer, allLayers, walk } from './state';
-import { multiHooks, deleteLayerSilently, insertRaw, cloneLayer, newFolder, disposeLayer } from './layers';
+import { S, Layer, findLayer, allLayers, walk, PAINT_CH } from './state';
+import { mergeLayersInto } from './compositor';
+import { multiHooks, deleteLayerSilently, insertRaw, cloneLayer, newFolder, disposeLayer, newPaintLayer } from './layers';
 import { TS, linkedInOtherSets } from './sets';
 import { markAll } from './core';
 import { pushHistory, structEntry } from './history';
@@ -170,4 +171,28 @@ export function ungroupSelection() {
   const undoIt = () => { for (const r of [...recs].reverse()) { const i = r.list.indexOf(r.kids[0]); if (i < 0) continue; r.list.splice(i, r.kids.length, r.F); r.F.children = [...r.kids]; } S.active = recs[0].F.id; LSel.ids = new Set([recs[0].F.id]); markAll(); bus.emit('layers'); bus.emit('layer-props'); };
   doIt(); pushHistory(structEntry(recs.length > 1 ? `ungroup ${recs.length} folders` : 'ungroup', doIt, undoIt));
   return recs.length;
+}
+
+/** Merge layers into one paint layer that looks the same (masks, effects, blend modes and opacity baked in), like
+ *  Photoshop's merge. With several layers selected (side by side in one list) they are merged; with one, it merges
+ *  down into the layer below it. Returns a message when it cannot. */
+export function mergeSelection(): string | null {
+  let ls = topSelected();
+  if (ls.length < 2) {
+    const A = ls[0] || allLayers().find((x) => x.id === S.active); if (!A) return 'Select the layers to merge';
+    const f = findLayer(A.id)!; if (f.index === 0) return 'There is no layer below ' + A.name + ' to merge it into';
+    ls = [f.list[f.index - 1], A];
+  }
+  const recs = ls.map((L) => { const f = findLayer(L.id)!; return { L, list: f.list, index: f.index }; });
+  if (recs.some((r) => r.list !== recs[0].list)) return 'Only layers in the same folder can be merged';
+  recs.sort((a, b) => a.index - b.index); // bottom to top
+  const list = recs[0].list; const top = recs[recs.length - 1];
+  const out = newPaintLayer(top.L.name);
+  mergeLayersInto(recs.map((r) => r.L), out, PAINT_CH);
+  out.thumbDirty = true;
+  const at = top.index - (recs.length - 1); // where the topmost lands once the others are gone
+  const doIt = () => { for (const r of recs) { const i = list.indexOf(r.L); if (i >= 0) list.splice(i, 1); } insertRaw(out, list, at); S.active = out.id; S.target = 'content'; S.effect = null; LSel.ids = new Set([out.id]); markAll(); bus.emit('layers'); bus.emit('layer-props'); };
+  const undoIt = () => { const i = list.indexOf(out); if (i >= 0) list.splice(i, 1); for (const r of recs) list.splice(Math.min(r.index, list.length), 0, r.L); for (const r of recs) for (const { L: X } of walk([r.L])) if (X.type === 'fill') X.fillDirty = true; S.active = top.L.id; LSel.ids = new Set(recs.map((r) => r.L.id)); markAll(); bus.emit('layers'); bus.emit('layer-props'); };
+  doIt(); pushHistory(structEntry(`merge ${recs.length} layers`, doIt, undoIt, () => { if (!findLayer(out.id)) disposeLayer(out); else for (const r of recs) if (!findLayer(r.L.id)) disposeLayer(r.L); }));
+  return null;
 }

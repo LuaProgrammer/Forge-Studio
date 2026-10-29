@@ -710,20 +710,20 @@ html, body, #app, .main, .center, .viewport, .darea, .dgroup, .dbody, .dhead, .p
    tabs underlined in blue, plain values that turn into a box when you point at them. */
 .sl.slr { grid-template-columns: minmax(0, 1fr) 58px; grid-template-areas: "lab num" "trk trk"; column-gap: 6px; row-gap: 0; min-height: 0; padding: 1px 0 2px; }
 .sl.slr > .sl-lab { grid-area: lab; color: var(--text); font-size: 12px; }
-.sl.slr > .sl-track { grid-area: trk; height: 18px; margin: 0 7px; }
+.sl.slr > .sl-track { grid-area: trk; height: 14px; margin: 0 5px; }
 .sl.slr > .sl-num { grid-area: num; height: 18px; background: transparent; border-color: transparent; color: var(--text); padding: 0 2px; }
 .sl.slr > .sl-num:hover { border-color: #3c3c3c; background: var(--field); }
 .sl.slr > .sl-num:focus { border-color: var(--accent); background: var(--field); }
-.sl.slr .sl-track::before { top: 7px; height: 4px; }
-.sl.slr .sl-fill { display: none; }
-.sl.slr .sl-knob { top: 2px; width: 14px; height: 14px; margin-left: -7px; }
-
+.sl.slr .sl-track::before { top: 6px; height: 2px; background: #4a4a4a; box-shadow: none; }
+.sl.slr .sl-fill { top: 6px; height: 2px; background: #bdbdbd; }
+.sl.slr .sl-knob { top: 2px; width: 10px; height: 10px; margin-left: -5px; background: #262626; border: 2px solid #d6d6d6; box-shadow: 0 0 0 1px rgba(0,0,0,.5); }
+.sl.slr .sl-track:hover .sl-knob, .sl.slr.drag .sl-knob { border-color: #fff; background: #303030; }
 .sl.slr.compact { grid-template-columns: minmax(0, 1fr) 36px; width: 150px; flex: none; }
 .sl.slr.compact > .sl-lab { font-size: 11px; color: var(--muted); }
 .sl.slr.compact > .sl-num { height: 15px; font-size: 11px; }
-.sl.slr.compact > .sl-track { height: 14px; }
-.sl.slr.compact .sl-track::before { top: 6px; height: 3px; }
-.sl.slr.compact .sl-knob { top: 1px; width: 12px; height: 12px; margin-left: -6px; }
+.sl.slr.compact > .sl-track { height: 12px; }
+.sl.slr.compact .sl-track::before, .sl.slr.compact .sl-fill { top: 5px; }
+.sl.slr.compact .sl-knob { top: 1px; }
 .sec-h { text-transform: uppercase; font-size: 11px; letter-spacing: .06em; font-weight: 700; color: var(--text-hi); }
 .sec-hrow { background: transparent; border-top: 1px solid #1c1c1c; }
 .sub-h { color: var(--muted); font-size: 12px; margin-top: 6px; }
@@ -959,15 +959,6 @@ canvas.bk-ic { width: 16px !important; height: 16px !important; }
 .slot.chslot.nothumb { min-height: 44px; }
 .slot.mat.nothumb { min-height: 44px; padding-left: 10px; }
 
-/* Substance-style sliders: a black-to-white track and a ball knob */
-.sl-track { height: 20px; }
-.sl-track::before { top: 8px; height: 4px; border-radius: 2px; background: linear-gradient(to right, #050505, #e4e4e4); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .55), 0 1px 0 #333; }
-.sl-fill { display: none; }
-.sl-knob { top: 3px; width: 14px; height: 14px; margin-left: -7px; background: radial-gradient(circle at 35% 30%, #ffffff 0, #d4d4d4 45%, #8f8f8f 100%); box-shadow: 0 0 0 1px #0b0b0b, 0 2px 3px rgba(0, 0, 0, .6); }
-.sl-track:hover .sl-knob, .sl.drag .sl-knob { background: radial-gradient(circle at 35% 30%, #ffffff 0, #e8e8e8 50%, #a5a5a5 100%); box-shadow: 0 0 0 1px #0b0b0b, 0 0 0 3px rgba(75, 149, 238, .35), 0 2px 3px rgba(0, 0, 0, .6); }
-.sl.compact .sl-track::before { height: 3px; top: 8px; }
-.sl.compact .sl-knob { top: 4px; width: 12px; height: 12px; margin-left: -6px; }
-
 /* a selected mask effect: only its own row is highlighted, not the layer it belongs to */
 .lrow.on3 { background: transparent; box-shadow: inset 2px 0 0 #3a5878; }
 .menu.compact { min-width: 170px; padding: 3px; }
@@ -990,3 +981,25 @@ canvas.bk-ic { width: 16px !important; height: 16px !important; }
 .proc-top .proc-prev { width: 96px; height: 96px; border-radius: 3px; background: #000; box-shadow: 0 0 0 1px #111; }
 .proc-top p { margin: 3px 0 6px; font-size: 11.5px; line-height: 1.4; }
 .row.tight { gap: 4px; align-items: center; }
+
+/* Properties panels: Substance's slider: a straight black-to-white bar and a round knob with a light ring */
+.dock-body.props .sl-track { height: 18px; }
+.dock-body.props .sl-track::before { top: 6px; height: 6px; border-radius: 0; background: linear-gradient(to right, #000, #fff); box-shadow: 0 0 0 1px #0c0c0c; }
+.dock-body.props .sl-fill { display: none; }
+.dock-body.props .sl-knob { top: 3px; width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; background: #161616; border: 2px solid #b8b8b8; box-shadow: 0 0 0 1px #000; }
+.dock-body.props .sl-track:hover .sl-knob, .dock-body.props .sl.drag .sl-knob { border-color: #fff; background: #222; }
+.dock-body.props .sl.slr > .sl-track { height: 18px; margin: 0 6px; }
+.dock-body.props .sl.slr .sl-track::before { top: 6px; height: 6px; background: linear-gradient(to right, #000, #fff); box-shadow: 0 0 0 1px #0c0c0c; }
+.dock-body.props .sl.slr .sl-fill { display: none; }
+.dock-body.props .sl.slr .sl-knob { top: 3px; width: 12px; height: 12px; margin-left: -6px; background: #161616; border: 2px solid #b8b8b8; box-shadow: 0 0 0 1px #000; }
+.dock-body.props .sl.slr .sl-track:hover .sl-knob, .dock-body.props .sl.slr.drag .sl-knob { border-color: #fff; background: #222; }
+.procbadge { position: absolute; top: 3px; right: 3px; width: 15px; height: 15px; display: grid; place-items: center; border-radius: 50%; background: #e8892a; color: #1a1a1a; box-shadow: 0 0 0 1px rgba(0,0,0,.6); pointer-events: none; }
+.acell.proc, .ap-it.proc, .card.procb .card-img { position: relative; }
+
+/* the axis selector in the 3D view's corner */
+.axisgizmo { position: absolute; z-index: 6; width: 96px; height: 96px; cursor: pointer; touch-action: none; user-select: none; }
+.axisgizmo .ag-bg { fill: rgba(255, 255, 255, 0); transition: fill .12s; }
+.axisgizmo .ag-bg.on, .axisgizmo:hover .ag-bg { fill: rgba(255, 255, 255, .07); }
+.axisgizmo .ag-ball.hot circle { stroke: #fff; stroke-width: 2; }
+.axisgizmo .ag-lab { font: 700 10px/1 var(--font, system-ui); fill: #111; pointer-events: none; }
+.axisgizmo .ag-lab.neg { fill: #fff; }

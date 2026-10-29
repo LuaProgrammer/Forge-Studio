@@ -280,7 +280,7 @@ function rebuildPathVisual() {
   for (const m of [...pathGroup.children]) { pathGroup.remove(m); if ((m as any).isLine) (m as THREE.Line).geometry.dispose(); }
   pathGroup.visible = S.tool === 'path' && S.mode !== 'bake';
   if (!M.model || !pathGroup.visible) { requestRender(); return; }
-  const r = 0.02 / (modelScale() || 1);
+  const r = (0.02 * (PREFS.pointSize || 1)) / (modelScale() || 1);
   // other live paths of this layer: dim, click to select
   for (const ps of layerPaths()) {
     if (ps === pathEdit.ps || ps.anchors.length < 2) continue;
@@ -430,7 +430,8 @@ function geoClick(x: number, y: number, shift: boolean) {
 bus.on('geo', () => { geoKey = ''; });
 bus.on('tool', () => { pathHover.anchor = -1; pathHover.seg = -1; pathHover.at = null; pathHover.other = null; showPolyFaces(null); polyHoverKey = ''; geoKey = ''; showTip(null); rebuildPathVisual(); });
 bus.on('paths', () => rebuildPathVisual());
-function applyPrefColors() { lineFront.color.set(PREFS.pathColor); lineBack.color.set(PREFS.pathColor); anchorMat.color.set(PREFS.pathColor); anchorHidden.color.set(PREFS.pathColor); wireMat.opacity = PREFS.wireOpacity;
+function applyPrefColors() { lineFront.color.set(PREFS.pathColor); lineBack.color.set(PREFS.pathColor); anchorMat.color.set(PREFS.pointColor || PREFS.pathColor); anchorHidden.color.set(PREFS.pointColor || PREFS.pathColor); wireMat.opacity = PREFS.wireOpacity; wireMat.color.set(PREFS.wireColor || '#0b0b0b');
+  if (v2.lines) { const lm = v2.lines.material as THREE.LineBasicMaterial; lm.color.set(PREFS.uvColor || '#ffffff'); lm.opacity = PREFS.uvOpacity ?? 0.22; }
   // mirrored / radial copies of the cursor take the symmetry colour
   const sc = new THREE.Color(PREFS.symColor || '#8db8ff').lerp(new THREE.Color(1, 1, 1), 0.25);
   rings.forEach((r, i) => { if (!i) return; (r.material as THREE.MeshBasicMaterial).color.copy(sc); ((r as any).sq.material as THREE.LineBasicMaterial).color.copy(sc); (alphaPrev[i].material as THREE.ShaderMaterial).uniforms.uCol.value.copy(sc); });
@@ -1127,7 +1128,7 @@ export function initViewport(cv: HTMLCanvasElement) {
   const uvLines = () => {
     if (v2.lines) { v2.scene.remove(v2.lines); v2.lines.geometry.dispose(); v2.lines = null; }
     if (!M.model) return;
-    v2.lines = new THREE.LineSegments(uvLineGeometry(M.model, TS.sets.length > 1 ? TS.cur : -1), new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.22 }));
+    v2.lines = new THREE.LineSegments(uvLineGeometry(M.model, TS.sets.length > 1 ? TS.cur : -1), new THREE.LineBasicMaterial({ color: PREFS.uvColor || '#ffffff', transparent: true, opacity: PREFS.uvOpacity ?? 0.22 }));
     v2.lines.renderOrder = 2; v2.scene.add(v2.lines); requestRender();
   };
   bus.on('texset-switch', uvLines);
