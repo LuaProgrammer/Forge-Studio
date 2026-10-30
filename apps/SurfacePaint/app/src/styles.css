@@ -921,10 +921,13 @@ canvas.bk-ic { width: 16px !important; height: 16px !important; }
 /* the layer's own thumbnail, selected (like the mask's) */
 .lthumb.main.sel { box-shadow: 0 0 0 2px var(--accent-hi); }
 /* large hover preview beside a thumbnail */
-.hpv { position: fixed; z-index: 90; pointer-events: none; padding: 6px; background: #1d1d1d; border: 1px solid var(--line-2); border-radius: 4px; box-shadow: 0 10px 30px rgba(0,0,0,.6); animation: hpv-in .12s ease-out; }
+.hpv { position: fixed; z-index: 90; pointer-events: none; padding: 6px; width: 254px; box-sizing: border-box; background: #1d1d1d; border: 1px solid var(--line-2); border-radius: 4px; box-shadow: 0 10px 30px rgba(0,0,0,.6); animation: hpv-in .12s ease-out; }
+/* the name and description: a strip under the picture, never over it */
+.hpv-info { margin: 6px -6px -6px; padding: 7px 9px 8px; border-top: 1px solid var(--line-2); background: #171717; border-radius: 0 0 4px 4px; }
+.hpv-desc { margin-top: 3px; font-size: 11px; line-height: 1.35; color: var(--muted); white-space: pre-line; max-height: 7.5em; overflow: hidden; }
 .hpv-pic { width: 240px; height: 240px; display: grid; place-items: center; background: repeating-conic-gradient(#2c2c2c 0 25%, #222 0 50%) 0 0 / 20px 20px; border-radius: 2px; overflow: hidden; }
 .hpv-pic img, .hpv-pic canvas { max-width: 100%; max-height: 100%; width: 100%; height: 100%; object-fit: contain; display: block; image-rendering: auto; }
-.hpv-cap { margin-top: 6px; font-size: 12px; color: var(--text); max-width: 240px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hpv-cap { font-size: 12px; font-weight: 600; color: var(--text-hi, #eee); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @keyframes hpv-in { from { opacity: 0; transform: scale(.97); } to { opacity: 1; transform: none; } }
 
 /* fill layer: channel switches, "Or", one slot per channel (Substance-style) */
