@@ -3,7 +3,8 @@
 // and an icon bar on the far right that opens the Shelf, Display settings, History and Log.
 import { maskView, setMaskView } from '../viewport/viewport';
 import { displayUrl } from '../painting/procbrush';
-import { procGear, procTypeThumb, procBadge } from '../painting/procpanel';
+import { procGear, procTypeThumb } from '../painting/procpanel';
+import { badged } from './badges';
 import { PROC_DEFS, newProc } from '../painting/procbrush';
 import { openSymPanel } from '../painting/sympanel';
 import { symActive } from '../painting/symmetry';
@@ -387,7 +388,7 @@ function openAlphaPicker(anchor: HTMLElement) {
     for (const a of alphas) if (!q || a.name.toLowerCase().includes(q)) grid.append(item(a.id, a.name, h('img', { src: api.libUrl(a.path), alt: '', loading: 'lazy' }), a));
     // procedural brushes and height stamps (settings behind the orange gear once picked)
     for (const d of PROC_DEFS) if (!q || (d.name + ' procedural ' + (d.kind === 'stamp' ? 'stamp height' : d.kind)).toLowerCase().includes(q)) {
-      const b = h('button.ap-it.proc' + (S.brush.alpha?.proc?.type === d.type ? '.on' : ''), { type: 'button', title: `${d.name} (${d.kind === 'stamp' ? 'height stamp' : 'procedural'})\n${d.help}` }, h('img', { src: procTypeThumb(d.type), alt: '' }), procBadge(), h('span', { text: d.name }));
+      const b = h('button.ap-it.proc' + (S.brush.alpha?.proc?.type === d.type ? '.on' : ''), { type: 'button', title: `${d.name} (${d.kind === 'stamp' ? 'height stamp' : 'procedural'})\n${d.help}` }, badged(h('img', { src: procTypeThumb(d.type), alt: '' }), 'proc', { size: 'small' }), h('span', { text: d.name }));
       b.addEventListener('click', () => { closeAlphaPicker(); C.setProcBrush(newProc(d.type), { fresh: true }); }); grid.append(b);
     }
   };

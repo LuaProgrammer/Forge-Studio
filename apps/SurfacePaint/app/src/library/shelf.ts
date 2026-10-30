@@ -3,7 +3,8 @@ import { PREVIEW_MODELS } from './previewmodels';
 import { PREFS, setPrefs } from '../core/prefs';
 import { renderedThumb } from './fxthumbs';
 import { PROC_DEFS, newProc } from '../painting/procbrush';
-import { procTypeThumb, procBadge } from '../painting/procpanel';
+import { procTypeThumb } from '../painting/procpanel';
+import { badge } from '../ui/badges';
 import { S, activeLayer } from '../core/state';
 import { fxThumb } from './fxassets';
 import { thumbOrWait } from './assetpicker';
@@ -232,7 +233,7 @@ function smartCard(sm: LibSmart) {
   const miss = doc ? missingMaterials(doc) : [];
   const layers = doc ? doc.layers.map((l) => l.name).join(' · ') : '';
   const el = h('button.card.smart', { type: 'button', 'data-id': sm.id, draggable: 'true', title: `${sm.name}\n${sm.description || ''}\nLayers: ${layers}${miss.length ? '\nMissing: ' + miss.join(', ') : ''}\nDrag onto the model or the layer stack · double-click to add` },
-    h('span.card-img', {}, smartPic(sm, u), h('span.smart-badge', { html: icon('smart', 11) })),
+    h('span.card-img', {}, smartPic(sm, u), badge('smart')),
     h('span.card-name', { text: sm.name }), h('span.card-src', { text: sm.error ? 'Could not read' : `${doc?.layers.length || 0} layers` }));
   if (miss.length || sm.error) el.appendChild(h('span.card-flag', { title: sm.error || 'Missing: ' + miss.join(', '), html: icon('warn', 12) }));
   el.addEventListener('dragstart', (e) => { e.dataTransfer!.setData(ASSET_MIME, sm.id); e.dataTransfer!.effectAllowed = 'copy'; document.body.classList.add('dragging-asset'); });
@@ -259,7 +260,7 @@ function presetCard(it: { id: string; name: string; description?: string; doc: a
 function procCard(it: { id: string; name: string; source: string; def: { type: string; help: string } }) {
   const on = S.brush.alpha?.proc?.type === it.def.type;
   const el = h('button.card.procb' + (on ? '.on' : ''), { type: 'button', 'data-id': it.id, title: `${it.name} (${it.source.toLowerCase()})\n${it.def.help}\nDouble-click to use it; its settings are behind the orange gear` },
-    h('span.card-img', {}, h('img', { src: procTypeThumb(it.def.type), alt: '' }), procBadge()), h('span.card-name', { text: it.name }), h('span.card-src', { text: it.source }));
+    h('span.card-img', {}, h('img', { src: procTypeThumb(it.def.type), alt: '' }), badge('proc')), h('span.card-name', { text: it.name }), h('span.card-src', { text: it.source }));
   el.addEventListener('dblclick', () => activate(it as any));
   return el;
 }
