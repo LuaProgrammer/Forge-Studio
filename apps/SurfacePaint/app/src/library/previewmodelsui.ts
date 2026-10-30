@@ -6,13 +6,21 @@ import { modal, selectRow, btn, helpTip } from '../ui/widgets';
 import { toast } from '../ui/toast';
 import { icon } from '../ui/icons';
 import { redrawMaterialThumbs } from '../io/library';
-import { redrawSmartThumbs } from './fxthumbs';
+import { redrawFxThumbs } from './fxthumbs';
 import { userModels, refreshPreviewModels, previewOptions, geometryFromFile, forgetPreviewModel, PREVIEW_ACCEPT, MAX_PREVIEW_TRIS, SPHERE, type PreviewModel } from './previewmodels';
 
 const HELP = `Library thumbnails are drawn on the <b>sphere</b>, or on a model of your own.<br><br>
 <b>Add a model</b> copies a .glb, .obj or .fbx file into <span class="mono">Library\\Custom Imports\\Preview Models</span>, so it stays even if you move the original.<br><br>
 Good thumbnail models are small and simple (up to ${MAX_PREVIEW_TRIS.toLocaleString()} triangles) with UVs that don't overlap: smart material masks such as edge wear follow the model's edges and creases through its UVs. A model without UVs gets them laid out automatically.<br><br>
-Materials and smart materials each have their own choice. If a model goes missing, the sphere is used.`;
+Materials, smart materials, generators and filters each have their own choice. Generators that follow edges and creases (edge wear, curvature…) show little on the sphere, so a model with edges suits them better. If a model goes missing, the sphere is used.`;
+
+/** The four thumbnail model choices. */
+const USES = [
+  { k: 'matModel', l: 'Materials', short: 'materials' },
+  { k: 'smartModel', l: 'Smart materials', short: 'smart materials', title: 'Their masks follow the model\u2019s edges and creases' },
+  { k: 'genModel', l: 'Generators', short: 'generators', title: 'Edge and crease generators (edge wear, curvature…) need a model with edges: on the sphere they show little' },
+  { k: 'filterModel', l: 'Filters', short: 'filters' },
+] as const;
 
 /** Pick a model file, check it, copy it into the Library, then offer to use it. */
 export async function addPreviewModel() {
@@ -32,11 +40,12 @@ export async function addPreviewModel() {
   const kind: PreviewModel = 'custom:' + res.rel;
   const replaced = userModels.some((m) => m.rel === res.rel);
   forgetPreviewModel(kind); await refreshPreviewModels();
-  if (replaced) { if (PREFS.matModel === kind) redrawMaterialThumbs(); if (PREFS.smartModel === kind) redrawSmartThumbs(); }
+  if (replaced) { if (PREFS.matModel === kind) redrawMaterialThumbs(); redrawFxThumbs(kind); }
   const v = await modal(replaced ? `${res.name} updated` : `${res.name} added`, h('p', { html: `${info.tris.toLocaleString()} triangles${info.unwrapped ? ', UVs laid out automatically (the file had none)' : ''}. Use it for:` }),
-    [{ label: 'Not now', value: '' }, { label: 'Materials', value: 'mat' }, { label: 'Smart materials', value: 'smart' }, { label: 'Both', value: 'both', primary: true }], { width: 440 });
-  if (v === 'mat' || v === 'both') setPrefs({ matModel: kind });
-  if (v === 'smart' || v === 'both') setPrefs({ smartModel: kind });
+    [{ label: 'Not now', value: '' }, { label: 'Choose in Preferences', value: 'choose' }, { label: 'Use it for everything', value: 'all', primary: true }], { width: 460 });
+  if (v === 'all') setPrefs({ matModel: kind, smartModel: kind, genModel: kind, filterModel: kind });
+  // from the card menu: open Preferences at the model lists (from Preferences they are already in view)
+  if (v === 'choose' && !document.querySelector('.thumbprefs')) { const { preferencesDialog } = await import('../ui/dialogs'); void preferencesDialog(); setTimeout(() => document.querySelector('.thumbprefs')?.scrollIntoView({ block: 'center' }), 200); }
 }
 
 /** Move one of your models to the Recycle Bin; whatever used it goes back to the sphere. */
@@ -47,8 +56,7 @@ export async function removePreviewModel(rel: string) {
   if (!ok) return;
   try { await api.deleteAsset(rel); } catch (e: any) { toast('Could not remove it: ' + e.message, 'bad'); return; }
   const kind: PreviewModel = 'custom:' + rel;
-  if (PREFS.matModel === kind) setPrefs({ matModel: SPHERE });
-  if (PREFS.smartModel === kind) setPrefs({ smartModel: SPHERE });
+  for (const k of USES.map((u) => u.k)) if (PREFS[k] === kind) setPrefs({ [k]: SPHERE });
   forgetPreviewModel(kind); await refreshPreviewModels();
   toast(m.name + ' moved to the Recycle Bin', 'ok');
 }
@@ -63,11 +71,10 @@ export function thumbnailPrefs(): HTMLElement {
     const opts = previewOptions();
     root.replaceChildren(
       h('div.row.thumbprefs-head', {}, h('span.dim', { text: 'The model Library thumbnails are drawn on' }), helpTip(HELP, 'Thumbnail models')),
-      selectRow('Materials shown on', opts, () => PREFS.matModel, (v) => setPrefs({ matModel: v })),
-      selectRow('Smart materials shown on', opts, () => PREFS.smartModel, (v) => setPrefs({ smartModel: v }), 'Their masks follow the model\u2019s edges and creases'),
+      ...USES.map((u) => selectRow(u.l + ' shown on', opts, () => PREFS[u.k], (v) => setPrefs({ [u.k]: v }), (u as any).title || '')),
       userModels.length ? h('div.thumbmodels', {}, ...userModels.map((m) => h('div.thumbmodel', {},
         h('span.thumbmodel-ic', { html: icon('cube', 13) }), h('span.thumbmodel-name', { text: m.name, title: 'Library\\' + m.rel.replace(/\//g, '\\') }),
-        h('span.dim.thumbmodel-use', { text: [PREFS.matModel === 'custom:' + m.rel ? 'materials' : '', PREFS.smartModel === 'custom:' + m.rel ? 'smart materials' : ''].filter(Boolean).join(' · ') }),
+        h('span.dim.thumbmodel-use', { text: USES.length && USES.every((u) => PREFS[u.k] === 'custom:' + m.rel) ? 'everything' : USES.filter((u) => PREFS[u.k] === 'custom:' + m.rel).map((u) => u.short).join(' · ') }),
         btn('', () => removePreviewModel(m.rel), 'small ghost icon-only', 'Remove (to the Recycle Bin)'),
       ))) : '',
       h('div.row', {}, btn('Add a model…', () => addPreviewModel(), 'small')),

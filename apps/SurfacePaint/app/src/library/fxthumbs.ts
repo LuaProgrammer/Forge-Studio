@@ -27,8 +27,11 @@ const OUT = 112;      // thumbnail size in pixels
 // ---------------------------------------------------------------- the preview shapes
 type Shape = GenTarget & { show: THREE.Mesh };
 const shapes = new Map<PreviewModel, Shape>();
-/** The generator / filter thumbnails always use the rounded box; smart materials use the model picked in Preferences. */
+/** The built-in rounded box (kept for test helpers and the filter sample fallback). Thumbnails use the models picked in
+ *  Preferences: smart materials, generators and filters each have their own. */
 let shape: Shape | null = null;
+/** The shape for a model preference (your model once it has loaded, else the sphere). */
+async function shapeForPref(pref: PreviewModel): Promise<Shape> { await ensurePreviewModel(pref); return shapeFor(effectiveModel(pref)); }
 function shapeFor(kind: PreviewModel): Shape {
   // keyed by what is really drawn, so a model that finished loading (or was replaced) gets its own maps
   const key = kind === 'shape' ? kind : modelKey(kind);
@@ -92,7 +95,7 @@ vec3 aces(vec3 x){ return clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14), 0.0, 1
 void main(){ vec4 c = texture2D(uSrc, vUv); gl_FragColor = vec4(linToSrgb(aces(c.rgb*1.15)), c.a); }`, { uSrc: { value: null } });
 function setup() {
   scene = new THREE.Scene();
-  shape = shapeFor('shape'); shape.show.visible = true;
+  shape = shapeFor('shape');
   scene.add(new THREE.HemisphereLight(0xffffff, 0x404040, 1.1));
   const key = new THREE.DirectionalLight(0xffffff, 1.6); key.position.set(2, 3, 2.5); scene.add(key);
   cam = new THREE.PerspectiveCamera(30, 1, 0.1, 20); cam.position.set(0, 0, 4.15); cam.lookAt(0, 0, 0);
@@ -100,11 +103,14 @@ function setup() {
   out = makeRT(OUT, OUT); mapLin = makeRT(MAP, MAP, { type: HF }); mapA = makeRT(MAP, MAP); mapB = makeRT(MAP, MAP); mapC = makeRT(MAP, MAP);
 }
 /** Draw the preview shape wearing `tex` and return the picture. */
-async function shoot(tex: THREE.Texture, srgb: boolean): Promise<Blob> {
-  const m = shape!.show.material as THREE.MeshStandardMaterial;
+async function shoot(tex: THREE.Texture, srgb: boolean, sh: Shape): Promise<Blob> {
+  const m = sh.show.material as THREE.MeshStandardMaterial;
   if (srgb) { toLin.uniforms.uSrc.value = tex; pass(toLin, mapLin); tex = mapLin.texture; }
   m.map = tex; m.needsUpdate = true;
-  renderer.setRenderTarget(msaa); renderer.setClearColor(0x000000, 0); renderer.clear(); renderer.render(scene, cam);
+  // only the shape being drawn is shown
+  sh.show.visible = true;
+  try { renderer.setRenderTarget(msaa); renderer.setClearColor(0x000000, 0); renderer.clear(); renderer.render(scene, cam); }
+  finally { sh.show.visible = false; }
   tone.uniforms.uSrc.value = msaa.texture; pass(tone, out); renderer.setRenderTarget(null);
   return canvasBlob(pixelsToCanvas(readRT(out, OUT, OUT), OUT, OUT));
 }
@@ -209,14 +215,14 @@ async function renderSmart(doc: SmartDoc): Promise<Blob | null> {
   }
   matPackRM.uniforms.uR.value = S2.rough[0].texture; matPackRM.uniforms.uM.value = S2.metal[0].texture; pass(matPackRM, S2.pack);
   // render lit, with reflections
-  const m = sh.show.material as THREE.MeshStandardMaterial; shape!.show.visible = false; sh.show.visible = true;
+  const m = sh.show.material as THREE.MeshStandardMaterial; sh.show.visible = true;
   const keep = { map: m.map, rm: m.roughnessMap, mm: m.metalnessMap, nm: m.normalMap, r: m.roughness, me: m.metalness, env: scene.environment };
   m.map = S2.col[0].texture; m.roughnessMap = S2.pack.texture; m.metalnessMap = S2.pack.texture; m.normalMap = S2.nrm[0].texture; m.roughness = 1; m.metalness = 1; scene.environment = S2.env; m.needsUpdate = true;
   try {
     renderer.setRenderTarget(msaa); renderer.setClearColor(0x000000, 0); renderer.clear(); renderer.render(scene, cam);
     tone.uniforms.uSrc.value = msaa.texture; pass(tone, out); renderer.setRenderTarget(null);
     return await canvasBlob(pixelsToCanvas(readRT(out, OUT, OUT), OUT, OUT));
-  } finally { Object.assign(m, { map: keep.map, roughnessMap: keep.rm, metalnessMap: keep.mm, normalMap: keep.nm, roughness: keep.r, metalness: keep.me }); scene.environment = keep.env; m.needsUpdate = true; sh.show.visible = false; shape!.show.visible = true; }
+  } finally { Object.assign(m, { map: keep.map, roughnessMap: keep.rm, metalnessMap: keep.mm, normalMap: keep.nm, roughness: keep.r, metalness: keep.me }); scene.environment = keep.env; m.needsUpdate = true; sh.show.visible = false; }
 }
 
 async function renderAsset(a: LibPreset): Promise<Blob | null> {
@@ -225,17 +231,19 @@ async function renderAsset(a: LibPreset): Promise<Blob | null> {
   if (d.kind === 'smart-material' || a.id.startsWith('smart:')) return d.layers ? renderSmart(d as SmartDoc) : null;
   if (d.kind === 'generator') {
     if (+d.base === 16) return null; // ink lines need the full model's edge data
-    renderGeneratorOn(generatorParams(a), mapA, shape!); return shoot(mapA.texture, false);
+    const sh = await shapeForPref(PREFS.genModel);
+    renderGeneratorOn(generatorParams(a), mapA, sh); return shoot(mapA.texture, false, sh);
   }
   if (d.kind === 'filter') {
+    const sh = await shapeForPref(PREFS.filterModel);
     if (d.content) {
       const src = await sampleTexture(); const { type, p } = contentFilter(a);
       const fx: ContentFx = { id: 1, type, on: true, p: { ...p, ch: 'all' } };
-      const res = applyCfx({ cfx: [fx] } as any, 'color', src, MAP); return shoot(res, true);
+      const res = applyCfx({ cfx: [fx] } as any, 'color', src, MAP); return shoot(res, true, sh);
     }
     if (d.mask) {
-      renderGeneratorOn({ type: 1, nKind: 3, scale: 9, contrast: 1.4, bias: 0.5 }, mapA, shape!);
-      return shoot(maskFilter(mapA, d.mask.type, d.mask.p || {}).texture, false);
+      renderGeneratorOn({ type: 1, nKind: 3, scale: 9, contrast: 1.4, bias: 0.5 }, mapA, sh);
+      return shoot(maskFilter(mapA, d.mask.type, d.mask.p || {}).texture, false, sh);
     }
   }
   return null;
@@ -257,9 +265,16 @@ export function debugMaps() { if (!shape) setup(); return { curv: readRT(shape!.
 // ---------------------------------------------------------------- cache and queue
 const urls = new Map<string, string | null>();   // asset id + mtime → object URL (null: no picture for this one)
 const queue: LibPreset[] = []; let busy = false;
-const keyOf = (a: LibPreset) => a.id + '|' + (a.mtime ?? 0) + (a.id.startsWith('smart:') ? '|' + (PREFS.smartModel || 'sphere') : '');
-/** Draw the smart material thumbnails again (your thumbnail model was replaced). */
-export function redrawSmartThumbs() { for (const k of [...urls.keys()]) if (k.startsWith('smart:')) { const u = urls.get(k); if (u) URL.revokeObjectURL(u); urls.delete(k); } bus.emit('library'); }
+/** Which model preference a thumbnail is drawn on. */
+const prefOf = (a: LibPreset) => (a.id.startsWith('smart:') ? PREFS.smartModel : a.id.startsWith('filt:') ? PREFS.filterModel : PREFS.genModel) || 'sphere';
+const keyOf = (a: LibPreset) => a.id + '|' + (a.mtime ?? 0) + '|' + prefOf(a);
+/** Draw the smart material, generator and filter thumbnails on this model again (its file was replaced). */
+export function redrawFxThumbs(kind: PreviewModel) {
+  // the old file's shape (its maps were baked from the old geometry)
+  for (const [s, sh] of [...shapes]) if (s === kind || s.startsWith(kind + '@')) { scene?.remove(sh.show); sh.maps.curvature?.dispose(); sh.maps.ao?.dispose(); (sh.show.material as THREE.Material).dispose(); shapes.delete(s); }
+  for (const k of [...urls.keys()]) if (k.endsWith('|' + kind)) { const u = urls.get(k); if (u) URL.revokeObjectURL(u); urls.delete(k); }
+  bus.emit('library');
+}
 /** The rendered thumbnail of a preset if it is ready; otherwise it is queued and 'fx-thumb' fires when it is. */
 export function renderedThumb(a: LibPreset): string | null {
   const k = keyOf(a);

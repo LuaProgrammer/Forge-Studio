@@ -17,10 +17,10 @@ export function redrawMaterialThumbs() {
   queueThumbs(); bus.emit('library');
 }
 // a different model in Preferences: draw every material again (and the smart materials, whose pictures are keyed by it)
-let lastMat = matModel(), lastSmart = PREFS.smartModel;
+let lastMat = matModel(), lastSmart = PREFS.smartModel + '|' + PREFS.genModel + '|' + PREFS.filterModel;
 bus.on('prefs', () => {
   if (matModel() !== lastMat) { lastMat = matModel(); redrawMaterialThumbs(); }
-  if (PREFS.smartModel !== lastSmart) { lastSmart = PREFS.smartModel; bus.emit('library'); }
+  const fx = PREFS.smartModel + '|' + PREFS.genModel + '|' + PREFS.filterModel; if (fx !== lastSmart) { lastSmart = fx; bus.emit('library'); }
 });
 
 export const library = { index: null as LibraryIndex | null, loading: false, error: null as string | null, thumbUrls: new Map<string, string>() };
