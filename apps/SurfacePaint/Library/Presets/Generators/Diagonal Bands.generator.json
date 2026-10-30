@@ -1,0 +1,18 @@
+{
+ "kind": "generator",
+ "version": 1,
+ "name": "Diagonal Bands",
+ "description": "Repeating bands running diagonally across the model.",
+ "base": 25,
+ "params": {
+  "g3ax": 0,
+  "g3ay": 0,
+  "g3az": 0,
+  "g3bx": 1,
+  "g3by": 1,
+  "g3bz": 0,
+  "g3Mode": 2,
+  "g3Rep": 6,
+  "gWob": 0.03
+ }
+}
