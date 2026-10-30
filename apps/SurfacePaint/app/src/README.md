@@ -14,7 +14,7 @@ with it. `main.ts` starts everything; `npm run build` (in `app/`) bundles it int
 | `decals/` | Decals and text placed on the model. Panel: decal settings. |
 | `baking/` | Baking mesh maps (curvature, AO, thickness…) and UV unwrapping. Panel: baking mode. |
 | `viewport/` | The 3D and 2D views: camera, cursors, gizmos, input handling, and the axis selector. |
-| `library/` | Generators and filters as Library assets, the thumbnails the app renders for them (and for smart materials), the Assets panel and the asset picker. |
+| `library/` | Generators and filters as Library assets, the thumbnails the app renders for them (and for smart materials), the Assets panel and the asset picker. Thumbnail models: the sphere or your own models from `Library/Custom Imports/Preview Models` (`previewmodels.ts` loads them, `previewmodelsui.ts` adds and removes them). |
 | `ui/` | The app shell: menus and toolbars (`app.ts`), commands (`commands.ts`), the Properties panels, docking, dialogs, widgets (sliders, menus, help tips), icons, shortcuts, hover previews, toasts. Corner badges on thumbnails (smart material, procedural brush…) all come from `badges.ts`: add new kinds to its `BADGES` list, and restyle them all with the `--badge-*` values in `styles.css`. |
 
 Shared look: `styles.css`. Small helpers used everywhere (`h()` to make elements, the event `bus`): `util.ts`.

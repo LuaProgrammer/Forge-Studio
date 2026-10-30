@@ -1,0 +1,81 @@
+// Adding and removing your own thumbnail models (Edit › Preferences › Thumbnails, and the material card menu).
+import { h, esc, bus } from '../util';
+import { api } from '../io/api';
+import { PREFS, setPrefs } from '../core/prefs';
+import { modal, selectRow, btn, helpTip } from '../ui/widgets';
+import { toast } from '../ui/toast';
+import { icon } from '../ui/icons';
+import { redrawMaterialThumbs } from '../io/library';
+import { redrawSmartThumbs } from './fxthumbs';
+import { userModels, refreshPreviewModels, previewOptions, geometryFromFile, forgetPreviewModel, PREVIEW_ACCEPT, MAX_PREVIEW_TRIS, SPHERE, type PreviewModel } from './previewmodels';
+
+const HELP = `Library thumbnails are drawn on the <b>sphere</b>, or on a model of your own.<br><br>
+<b>Add a model</b> copies a .glb, .obj or .fbx file into <span class="mono">Library\\Custom Imports\\Preview Models</span>, so it stays even if you move the original.<br><br>
+Good thumbnail models are small and simple (up to ${MAX_PREVIEW_TRIS.toLocaleString()} triangles) with UVs that don't overlap: smart material masks such as edge wear follow the model's edges and creases through its UVs. A model without UVs gets them laid out automatically.<br><br>
+Materials and smart materials each have their own choice. If a model goes missing, the sphere is used.`;
+
+/** Pick a model file, check it, copy it into the Library, then offer to use it. */
+export async function addPreviewModel() {
+  const inp = h('input', { type: 'file', accept: PREVIEW_ACCEPT }) as HTMLInputElement;
+  const file = await new Promise<File | null>((res) => { inp.addEventListener('change', () => res(inp.files?.[0] || null)); inp.addEventListener('cancel', () => res(null)); inp.click(); });
+  if (!file) return;
+  const ext = file.name.split('.').pop()!.toLowerCase();
+  if (!PREVIEW_ACCEPT.includes('.' + ext)) { toast('Use a .glb, .obj or .fbx file (a .gltf with separate files can be saved as .glb in Blender).', 'bad', undefined, 8000); return; }
+  const data = await file.arrayBuffer();
+  // read it here first: a file that cannot be used is not copied into the Library
+  let info: { tris: number; unwrapped: boolean };
+  try { const r = await geometryFromFile(file.name, data.slice(0)); r.geo.dispose(); info = r; }
+  catch (e: any) { toast(`Could not use ${file.name}: ${e?.message || e}`, 'bad', undefined, 10000); return; }
+  let res: { rel: string; name: string };
+  try { res = await api.putPreviewModel(file.name, data); }
+  catch (e: any) { toast('Could not save it in the Library: ' + e.message, 'bad'); return; }
+  const kind: PreviewModel = 'custom:' + res.rel;
+  const replaced = userModels.some((m) => m.rel === res.rel);
+  forgetPreviewModel(kind); await refreshPreviewModels();
+  if (replaced) { if (PREFS.matModel === kind) redrawMaterialThumbs(); if (PREFS.smartModel === kind) redrawSmartThumbs(); }
+  const v = await modal(replaced ? `${res.name} updated` : `${res.name} added`, h('p', { html: `${info.tris.toLocaleString()} triangles${info.unwrapped ? ', UVs laid out automatically (the file had none)' : ''}. Use it for:` }),
+    [{ label: 'Not now', value: '' }, { label: 'Materials', value: 'mat' }, { label: 'Smart materials', value: 'smart' }, { label: 'Both', value: 'both', primary: true }], { width: 440 });
+  if (v === 'mat' || v === 'both') setPrefs({ matModel: kind });
+  if (v === 'smart' || v === 'both') setPrefs({ smartModel: kind });
+}
+
+/** Move one of your models to the Recycle Bin; whatever used it goes back to the sphere. */
+export async function removePreviewModel(rel: string) {
+  const m = userModels.find((x) => x.rel === rel); if (!m) return;
+  const ok = await modal(`Remove ${m.name}?`, h('p', { html: `It goes to the Recycle Bin, so you can still get it back from there.<br><span class="mono dim">Library\\${esc(rel.replace(/\//g, '\\'))}</span>` }),
+    [{ label: 'Cancel', value: false }, { label: 'Remove', value: true, danger: true, primary: true }], { width: 420 });
+  if (!ok) return;
+  try { await api.deleteAsset(rel); } catch (e: any) { toast('Could not remove it: ' + e.message, 'bad'); return; }
+  const kind: PreviewModel = 'custom:' + rel;
+  if (PREFS.matModel === kind) setPrefs({ matModel: SPHERE });
+  if (PREFS.smartModel === kind) setPrefs({ smartModel: SPHERE });
+  forgetPreviewModel(kind); await refreshPreviewModels();
+  toast(m.name + ' moved to the Recycle Bin', 'ok');
+}
+
+/** The Thumbnails part of Preferences: the two model lists, your models, and Add a model. Redraws itself when the list changes. */
+export function thumbnailPrefs(): HTMLElement {
+  const root = h('div.thumbprefs');
+  let offs: (() => void)[] = [];
+  const draw = () => {
+    // the Preferences window was closed: stop listening
+    if (!root.isConnected && root.childElementCount) { offs.forEach((f) => f()); offs = []; return; }
+    const opts = previewOptions();
+    root.replaceChildren(
+      h('div.row.thumbprefs-head', {}, h('span.dim', { text: 'The model Library thumbnails are drawn on' }), helpTip(HELP, 'Thumbnail models')),
+      selectRow('Materials shown on', opts, () => PREFS.matModel, (v) => setPrefs({ matModel: v })),
+      selectRow('Smart materials shown on', opts, () => PREFS.smartModel, (v) => setPrefs({ smartModel: v }), 'Their masks follow the model\u2019s edges and creases'),
+      userModels.length ? h('div.thumbmodels', {}, ...userModels.map((m) => h('div.thumbmodel', {},
+        h('span.thumbmodel-ic', { html: icon('cube', 13) }), h('span.thumbmodel-name', { text: m.name, title: 'Library\\' + m.rel.replace(/\//g, '\\') }),
+        h('span.dim.thumbmodel-use', { text: [PREFS.matModel === 'custom:' + m.rel ? 'materials' : '', PREFS.smartModel === 'custom:' + m.rel ? 'smart materials' : ''].filter(Boolean).join(' · ') }),
+        btn('', () => removePreviewModel(m.rel), 'small ghost icon-only', 'Remove (to the Recycle Bin)'),
+      ))) : '',
+      h('div.row', {}, btn('Add a model…', () => addPreviewModel(), 'small')),
+    );
+    // the remove buttons are icon-only
+    root.querySelectorAll<HTMLElement>('.thumbmodel .icon-only').forEach((b) => { b.innerHTML = icon('trash', 13); b.setAttribute('aria-label', 'Remove'); });
+  };
+  draw(); offs = [bus.on('preview-models', draw), bus.on('prefs', draw)];
+  if (!userModels.length) void refreshPreviewModels();
+  return root;
+}

@@ -43,6 +43,9 @@ DEFAULTS = {
     "recentModels": [],
 }
 MODEL_EXT = {".glb", ".gltf", ".obj", ".fbx"}
+# your own models for Library thumbnails (single-file formats only): Library/Custom Imports/Preview Models
+PREVIEW_EXT = {".glb", ".obj", ".fbx"}
+PREVIEW_DIR = "Preview Models"
 MODEL_RES_EXT = {".bin", ".png", ".jpg", ".jpeg", ".webp", ".ktx2", ".mtl", ".tga"}
 
 mimetypes.add_type("text/javascript", ".js")
@@ -469,6 +472,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send_json({})
             if path == "/api/autosave/file":
                 return self._send_file(autosave_dir() / "autosave.sfp")
+            if path == "/api/preview-models":
+                root = lib_root(); d = root / library.CUSTOM / PREVIEW_DIR
+                fs = sorted([p for p in d.iterdir() if p.is_file() and p.suffix.lower() in PREVIEW_EXT], key=lambda p: p.name.lower()) if d.is_dir() else []
+                return self._send_json({"models": [{"name": p.stem, "rel": p.relative_to(root).as_posix(), "mtime": p.stat().st_mtime, "size": p.stat().st_size} for p in fs], "folder": str(d)})
             if path == "/api/models":
                 items = []
                 for p in sorted(models_dir().rglob("*")):
@@ -573,6 +580,14 @@ class Handler(BaseHTTPRequestHandler):
                 dest.write_text(json.dumps(body, indent=1), "utf-8")
                 _library_cache = None
                 return self._send_json({"ok": True, "path": str(dest)})
+            if path.startswith("/api/preview-model/"):
+                n = path[len("/api/preview-model/"):]
+                stem, _, ext = n.rpartition(".")
+                if "." + ext.lower() not in PREVIEW_EXT:
+                    return self._err("Use a .glb, .obj or .fbx file")
+                dest = lib_root() / library.CUSTOM / PREVIEW_DIR / f"{safe_name(stem, 'Model')}.{ext.lower()}"
+                self._write_body_to(dest)
+                return self._send_json({"ok": True, "rel": dest.relative_to(lib_root()).as_posix(), "name": dest.stem})
             if path.startswith("/api/smart/"):
                 name = safe_name(path[len("/api/smart/"):], "Smart material")
                 dest = lib_root() / library.CUSTOM / "Smart Materials" / f"{name}.smart.json"

@@ -22,6 +22,7 @@ import { newProjectFromMesh, startWatcher } from './io/meshio';
 import { startAutosave } from './io/project';
 import { M } from './core/model';
 import { buildApp } from './ui/app';
+import { refreshPreviewModels } from './library/previewmodels';
 import { checkRecovery, newProjectDialog } from './ui/dialogs';
 import { TS } from './layers/sets';
 import * as Paths from './paths/paths';
@@ -57,6 +58,7 @@ async function boot() {
   mountAxisGizmo(canvas.parentElement as HTMLElement);
   await nextFrame();
   try { const inf = await api.info(); if ((inf as any).native) { nativeEncode.on = true; document.documentElement.classList.add('native'); } } catch { /* offline: banner via bus */ }
+  await refreshPreviewModels();  // your thumbnail models (quick: just the file list)
   await loadLibrary();
   const recovered = await checkRecovery();
   if (!recovered) newProjectDialog({ startup: true });

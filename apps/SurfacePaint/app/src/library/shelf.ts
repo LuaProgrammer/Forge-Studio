@@ -1,5 +1,6 @@
 // SHELF: your Library folder. Drag materials onto the model or the layer stack; double-click to apply.
-import { PREVIEW_MODELS } from './previewmodels';
+import { previewOptions } from './previewmodels';
+import { addPreviewModel } from './previewmodelsui';
 import { PREFS, setPrefs } from '../core/prefs';
 import { renderedThumb } from './fxthumbs';
 import { PROC_DEFS, newProc } from '../painting/procbrush';
@@ -60,7 +61,10 @@ function cardMenu(e: MouseEvent, id: string, name: string, it: any) {
     { label: it?.origin === 'custom' ? 'Yours · Library\\Custom Imports' : 'Preset · read-only (save a copy to change it)', disabled: true, run: () => {} },
     { sep: true },
     { label: 'Use', run: () => activate(it) },
-    ...(id.startsWith('mat:') || id.startsWith('smart:') ? [{ label: 'Preview model', sub: () => PREVIEW_MODELS.map((m) => { const k = id.startsWith('mat:') ? 'matModel' : 'smartModel'; return { label: m.l, checked: (PREFS as any)[k] === m.v, run: () => setPrefs({ [k]: m.v } as any) }; }) }] : []),
+    ...(id.startsWith('mat:') || id.startsWith('smart:') ? [{ label: 'Preview model', sub: () => {
+      const k = id.startsWith('mat:') ? 'matModel' : 'smartModel';
+      return [...previewOptions().map((m) => ({ label: m.l, checked: (PREFS as any)[k] === m.v, run: () => setPrefs({ [k]: m.v } as any) })), { sep: true }, { label: 'Add a model…', run: () => addPreviewModel() }];
+    } }] : []),
     ...(it?.origin === 'custom' ? [{ sep: true }, { label: 'Delete (to the Recycle Bin)…', icon: 'trash', run: () => deleteAsset(it) }] : []),
   ], e.clientX, e.clientY);
 }

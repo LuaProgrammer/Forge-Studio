@@ -1035,3 +1035,11 @@ canvas.bk-ic { width: 16px !important; height: 16px !important; }
 .badge-small > svg { width: var(--badge-small-icon); height: var(--badge-small-icon); }
 /* the favourite star moves left so it never covers a badge */
 .card:has(.badge) .card-star { right: calc(var(--badge-card-size) + var(--badge-card-inset) + 6px); }
+
+/* Preferences › Thumbnails: your thumbnail models */
+.thumbprefs-head { align-items: center; justify-content: space-between; font-size: 12px; }
+.thumbmodels { display: flex; flex-direction: column; gap: 1px; margin: 4px 0; background: var(--field); border-radius: 2px; padding: 2px; }
+.thumbmodel { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto 24px; gap: 6px; align-items: center; padding: 2px 4px; font-size: 12px; }
+.thumbmodel-ic { color: var(--muted); display: grid; place-items: center; }
+.thumbmodel-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.thumbmodel-use { font-size: 11px; }

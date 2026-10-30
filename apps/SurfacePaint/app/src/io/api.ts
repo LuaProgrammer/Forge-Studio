@@ -60,6 +60,8 @@ export const api = {
   /** Move one of your own assets (a file, or a material's folder; relative to the Library) to the Recycle Bin. */
   deleteAsset: (rel: string) => json<{ ok: boolean }>(req('DELETE', '/api/asset/' + rel.split('/').map(encodeURIComponent).join('/'))),
   savePreset: (kind: 'smart-mask' | 'brush' | 'export-preset' | 'generator' | 'filter', name: string, doc: any) => json<{ ok: boolean; path: string }>(req('PUT', '/api/preset/' + kind + '/' + encodeURIComponent(name), doc)),
+  /** Copy one of your models into Library/Custom Imports/Preview Models (for thumbnails). */
+  putPreviewModel: (file: string, data: ArrayBuffer) => json<{ ok: boolean; rel: string; name: string }>(req('PUT', '/api/preview-model/' + encodeURIComponent(file), data)),
   saveSmart: (name: string, doc: any) => json<{ ok: boolean; path: string }>(req('PUT', '/api/smart/' + encodeURIComponent(name), doc)),
   browseModel: () => json<{ path: string | null }>(req('POST', '/api/browse-model', {})),
   recentModel: (path: string) => json(req('POST', '/api/recent-model', { path })),

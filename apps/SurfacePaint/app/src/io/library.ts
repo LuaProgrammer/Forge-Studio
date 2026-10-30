@@ -6,13 +6,20 @@ import { renderer, makeRT, readRT, pixelsToCanvas, canvasBlob, MAX_ANISO, HF, pa
 import { passMat, GLSL_SRGB } from '../gl/shaders';
 import { bus, sleep } from '../util';
 import { PREFS } from '../core/prefs';
-import { previewGeometry, previewRotation, previewTiling, type PreviewModel } from '../library/previewmodels';
+import { previewGeometry, previewRotation, previewTiling, ensurePreviewModel, effectiveModel, type PreviewModel } from '../library/previewmodels';
 
 const matModel = () => (PREFS.matModel || 'sphere') as PreviewModel;
+/** Draw every material thumbnail again (the model changed, or your model file was replaced). */
+export function redrawMaterialThumbs() {
+  for (const u of library.thumbUrls.values()) if (u.startsWith('blob:')) URL.revokeObjectURL(u);
+  library.thumbUrls.clear();
+  if (matModel() === 'sphere' && library.index) for (const m of library.index.materials) if (m.thumb) library.thumbUrls.set(m.id, api.thumbUrl(m.thumbKey));
+  queueThumbs(); bus.emit('library');
+}
 // a different model in Preferences: draw every material again (and the smart materials, whose pictures are keyed by it)
 let lastMat = matModel(), lastSmart = PREFS.smartModel;
 bus.on('prefs', () => {
-  if (matModel() !== lastMat) { lastMat = matModel(); for (const u of library.thumbUrls.values()) if (u.startsWith('blob:')) URL.revokeObjectURL(u); library.thumbUrls.clear(); if (lastMat === 'sphere' && library.index) for (const m of library.index.materials) if (m.thumb) library.thumbUrls.set(m.id, api.thumbUrl(m.thumbKey)); queueThumbs(); bus.emit('library'); }
+  if (matModel() !== lastMat) { lastMat = matModel(); redrawMaterialThumbs(); }
   if (PREFS.smartModel !== lastSmart) { lastSmart = PREFS.smartModel; bus.emit('library'); }
 });
 
@@ -75,6 +82,7 @@ async function smallTex(url: string, srgb: boolean) {
 }
 async function renderMaterialThumb(m: LibMaterial): Promise<Blob> {
   if (!thumbScene) setupThumbScene();
+  await ensurePreviewModel(matModel());
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 1 });
   const texs: THREE.Texture[] = [];
   const load = async (k: string, srgb = false) => (m.maps[k] ? (texs.push(await smallTex(api.libUrl(m.maps[k]), srgb)), texs[texs.length - 1]) : null);
@@ -87,7 +95,7 @@ async function renderMaterialThumb(m: LibMaterial): Promise<Blob> {
     mat.metalnessMap = await load('metal'); if (!mat.metalnessMap) mat.metalness = 0;
     mat.aoMap = await load('ao');
   }
-  const kind = matModel(); sphere.geometry = previewGeometry(kind); sphere.rotation.set(...previewRotation(kind));
+  const kind = effectiveModel(matModel()); sphere.geometry = previewGeometry(kind); sphere.rotation.set(...previewRotation(kind));
   sphere.material = mat;
   renderer.setRenderTarget(thumbRT); renderer.setClearColor(0x000000, 0); renderer.clear();
   renderer.render(thumbScene!, thumbCam);
@@ -109,7 +117,7 @@ async function queueThumbs() {
         const blob = await renderMaterialThumb(m);
         library.thumbUrls.set(m.id, URL.createObjectURL(blob));
         bus.emit('library-thumb', m.id);
-        if (matModel() === 'sphere') api.putThumb(m.thumbKey, blob).catch(() => {});
+        if (effectiveModel(matModel()) === 'sphere') api.putThumb(m.thumbKey, blob).catch(() => {});
       } catch (e) { console.warn('thumbnail failed for', m.name, e); }
       await sleep(30);
     }

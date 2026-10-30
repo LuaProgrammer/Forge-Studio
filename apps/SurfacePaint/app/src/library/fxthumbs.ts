@@ -19,7 +19,7 @@ import { materialFromLibrary, mapFor, defaultFill, EFFECT_DEFAULTS } from '../la
 import { genDefaults, migrateGen } from '../layers/generators';
 import { loadTex } from '../core/textures';
 import { PREFS } from '../core/prefs';
-import { previewGeometry, previewRotation, previewTiling, type PreviewModel } from './previewmodels';
+import { previewGeometry, previewRotation, previewTiling, ensurePreviewModel, effectiveModel, modelKey, type PreviewModel } from './previewmodels';
 
 const MAP = 256;      // UV-space resolution of the preview shape's maps
 const OUT = 112;      // thumbnail size in pixels
@@ -29,7 +29,11 @@ type Shape = GenTarget & { show: THREE.Mesh };
 const shapes = new Map<PreviewModel, Shape>();
 /** The generator / filter thumbnails always use the rounded box; smart materials use the model picked in Preferences. */
 let shape: Shape | null = null;
-function shapeFor(kind: PreviewModel): Shape { let s = shapes.get(kind); if (!s) { s = buildShape(kind); shapes.set(kind, s); s.show.visible = false; scene.add(s.show); } return s; }
+function shapeFor(kind: PreviewModel): Shape {
+  // keyed by what is really drawn, so a model that finished loading (or was replaced) gets its own maps
+  const key = kind === 'shape' ? kind : modelKey(kind);
+  let s = shapes.get(key); if (!s) { s = buildShape(kind === 'shape' ? kind : effectiveModel(kind)); shapes.set(key, s); s.show.visible = false; scene.add(s.show); } return s;
+}
 function buildShape(kind: PreviewModel): Shape {
   const geo = previewGeometry(kind);
   // per-vertex curvature (from how the normals bend) and occlusion (rays), baked into small UV-space maps
@@ -160,7 +164,7 @@ async function renderSmart(doc: SmartDoc): Promise<Blob | null> {
     sm = { col: mk(), rough: mk(), metal: mk(), nrm: mk(), mask: mk(), gen: makeRT(MAP, MAP), pack: makeRT(MAP, MAP), env: null };
     const pm = new THREE.PMREMGenerator(renderer); sm.env = pm.fromScene(new RoomEnvironment(), 0.04).texture; pm.dispose();
   }
-  const S2 = sm; const kind = (PREFS.smartModel || 'shape') as PreviewModel; const sh = shapeFor(kind);
+  const S2 = sm; const want = (PREFS.smartModel || 'sphere') as PreviewModel; await ensurePreviewModel(want); const kind = effectiveModel(want); const sh = shapeFor(kind);
   flat(S2.col[0], [...lin('#7a7a7a'), 1]); flat(S2.rough[0], [0.6, 0.6, 0.6, 1]); flat(S2.metal[0], [0, 0, 0, 1]); flat(S2.nrm[0], [0.5, 0.5, 1, 1]);
   // flatten folders (their opacity carries down), bottom to top
   const leaves: { sl: SmartLayer; op: number }[] = [];
@@ -253,7 +257,9 @@ export function debugMaps() { if (!shape) setup(); return { curv: readRT(shape!.
 // ---------------------------------------------------------------- cache and queue
 const urls = new Map<string, string | null>();   // asset id + mtime → object URL (null: no picture for this one)
 const queue: LibPreset[] = []; let busy = false;
-const keyOf = (a: LibPreset) => a.id + '|' + (a.mtime ?? 0) + (a.id.startsWith('smart:') ? '|' + (PREFS.smartModel || 'shape') : '');
+const keyOf = (a: LibPreset) => a.id + '|' + (a.mtime ?? 0) + (a.id.startsWith('smart:') ? '|' + (PREFS.smartModel || 'sphere') : '');
+/** Draw the smart material thumbnails again (your thumbnail model was replaced). */
+export function redrawSmartThumbs() { for (const k of [...urls.keys()]) if (k.startsWith('smart:')) { const u = urls.get(k); if (u) URL.revokeObjectURL(u); urls.delete(k); } bus.emit('library'); }
 /** The rendered thumbnail of a preset if it is ready; otherwise it is queued and 'fx-thumb' fires when it is. */
 export function renderedThumb(a: LibPreset): string | null {
   const k = keyOf(a);

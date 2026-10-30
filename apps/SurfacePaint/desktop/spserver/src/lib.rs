@@ -22,6 +22,9 @@ use tokio::io::AsyncWriteExt;
 pub const APP_NAME: &str = "SurfacePaint";
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 const MODEL_EXT: &[&str] = &["glb", "gltf", "obj", "fbx"];
+/// Your own models for Library thumbnails (single-file formats only): Library/Custom Imports/Preview Models.
+const PREVIEW_EXT: &[&str] = &["glb", "obj", "fbx"];
+const PREVIEW_DIR: &str = "Preview Models";
 const MODEL_RES_EXT: &[&str] = &["bin", "png", "jpg", "jpeg", "webp", "ktx2", "mtl", "tga"];
 /// Settings keys the app may change (and their defaults). "port" is read-only from the app.
 fn defaults() -> Map<String, Value> {
@@ -289,6 +292,18 @@ async fn get(srv: &Arc<Server>, path: &str, q: &std::collections::HashMap<String
             let recent: Vec<Value> = srv.setting("recentModels").and_then(|v| v.as_array().cloned()).unwrap_or_default().into_iter().filter(|r| r.as_str().map(|s| Path::new(s).exists()).unwrap_or(false)).collect();
             j(json!({"folder": md.to_string_lossy(), "files": list(&md, false), "recent": recent, "presets": list(&pd, true), "presetsFolder": pd.to_string_lossy()}))
         }
+        "/api/preview-models" => {
+            // your own thumbnail models: Library/Custom Imports/Preview Models (served from /lib/<rel>)
+            let root = srv.lib_root(); let dir = root.join(library::CUSTOM).join(PREVIEW_DIR);
+            let mut v: Vec<PathBuf> = if dir.is_dir() { fs::read_dir(&dir).map(|r| r.flatten().map(|e| e.path()).filter(|p| p.is_file() && PREVIEW_EXT.contains(&library::ext_of(p).as_str())).collect()).unwrap_or_default() } else { vec![] };
+            v.sort_by_key(|p| p.file_name().unwrap_or_default().to_string_lossy().to_lowercase());
+            let items: Vec<Value> = v.iter().map(|p| json!({
+                "name": p.file_stem().unwrap_or_default().to_string_lossy(),
+                "rel": p.strip_prefix(&root).unwrap_or(p).to_string_lossy().replace('\\', "/"),
+                "mtime": library::mtime(p), "size": fs::metadata(p).map(|m| m.len()).unwrap_or(0),
+            })).collect();
+            j(json!({"models": items, "folder": dir.to_string_lossy()}))
+        }
         "/api/model" => {
             let p = PathBuf::from(q.get("path").cloned().unwrap_or_default());
             if !MODEL_EXT.contains(&library::ext_of(&p).as_str()) || !p.is_file() { return Ok(err(&format!("No mesh file at {}", p.display()), 404)); }
@@ -375,6 +390,17 @@ async fn put(srv: &Arc<Server>, path: &str, h: &HeaderMap, body: Body) -> Result
         fs::write(&dest, serde_json::to_string_pretty(&b).unwrap_or_default()).map_err(|e| e.to_string())?;
         srv.drop_library_cache();
         return Ok(json_resp(&json!({"ok": true, "path": dest.to_string_lossy()}), 200, false));
+    }
+    if let Some(n) = path.strip_prefix("/api/preview-model/") {
+        // a model to draw Library thumbnails on, copied into Custom Imports/Preview Models
+        let ext = n.rsplit_once('.').map(|(_, e)| e.to_lowercase()).unwrap_or_default();
+        if !PREVIEW_EXT.contains(&ext.as_str()) { return Ok(err("Use a .glb, .obj or .fbx file", 400)); }
+        let stem = n.rsplit_once('.').map(|(s, _)| s).unwrap_or(n);
+        let name = safe_name(stem, "Model");
+        let dest = srv.lib_root().join(library::CUSTOM).join(PREVIEW_DIR).join(format!("{name}.{ext}"));
+        write_body_to(&dest, body, len).await?;
+        let rel = dest.strip_prefix(srv.lib_root()).unwrap_or(&dest).to_string_lossy().replace('\\', "/");
+        return Ok(json_resp(&json!({"ok": true, "rel": rel, "name": name}), 200, false));
     }
     if let Some(n) = path.strip_prefix("/api/smart/") {
         let name = safe_name(n, "Smart material"); let b = json_body(body).await;
