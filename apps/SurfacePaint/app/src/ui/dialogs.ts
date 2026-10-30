@@ -1,16 +1,16 @@
 // Larger dialogs: new project, open project, export, crash recovery, help.
-import { S } from '../engine/state';
-import { RES, SIZES, sizeLabel } from '../engine/core';
-import { M } from '../engine/model';
+import { S } from '../core/state';
+import { RES, SIZES, sizeLabel } from '../core/core';
+import { M } from '../core/model';
 import { api, isOnline } from '../io/api';
 import { openMeshPath, openMeshFiles, MESH_EXT, meshFromFiles, loadMeshFromPath } from '../io/meshio';
-import { addHighPoly } from '../engine/bake';
+import { addHighPoly } from '../baking/bake';
 import { openProjectByName, openProjectBlob, saveProject } from '../io/project';
 import { exportRoblox, exportGLB, MAPS, exportBase, exportTarget, saveExportTarget, BUILTIN_PRESETS, ExportPreset, ExportOut, PACK_SRC, exportWithPreset } from '../io/export';
 import { library, loadLibrary } from '../io/library';
 import { h, esc, fmtAgo, fmtBytes, bus } from '../util';
 import { modal, btn, colorRow, slider, sub, note } from './widgets';
-import { PREFS, PREFS_DEFAULT, setPrefs, resetPrefs } from '../engine/prefs';
+import { PREFS, PREFS_DEFAULT, setPrefs, resetPrefs } from '../core/prefs';
 import { commands, keysOf, shortcutEditor, resetKeys } from './shortcuts';
 import { icon } from './icons';
 import { toast } from './toast';

@@ -1,0 +1,483 @@
+// Decals, like Substance's projection tool: an image or a piece of text placed on the model and kept live on
+// its paint layer (move, scale, rotate, restyle) until it is baked into the pixels.
+// Projections: planar (a box along the surface normal, optionally only what the projector sees), wrap (follows
+// the surface like a sticker: coordinates are grown over the mesh from the decal centre) and 2D (a rectangle
+// in the UV square, placed in the 2D view). Text can also run along a path.
+import * as THREE from 'three';
+import { S, PaintLayer, PathStroke, Ch, PAINT_CH, BrushMaterial, allLayers, Layer, MaskEffect, activeLayer, activeEffect } from '../core/state';
+import { RES, layerRT, uvMesh, depthScene, depthMesh, requestRender } from '../core/core';
+import { makeRT, pass, renderUV, renderer, RT, FLOAT_OK } from '../gl/gpu';
+import { matDecal, matDecalApply, matDepth, matCommit } from '../gl/shaders';
+import { M, ensureAdjacency } from '../core/model';
+import { getTex } from '../core/textures';
+import { chValue, pathCurve } from '../painting/stroke';
+import { fillRT, copyInto } from '../layers/layers';
+import { decalHooks, decalHooks2, pathHooks2, schedulePaths } from '../paths/paths';
+import { pushHistory, structEntry } from '../core/history';
+import { bus, uid } from '../util';
+import { ensureFont, fontReady } from '../core/fonts';
+
+export interface TextStyle {
+  text: string; font: string; bold: boolean; italic: boolean; color: string;
+  outline: number; outlineColor: string; spacing: number; lineHeight: number; align: 'left' | 'center' | 'right'; arc: number;
+  offset?: number; flip?: boolean;   // text on a path: shift along it, and which side it reads from
+}
+export interface DecalSrc { kind: 'image' | 'text'; url?: string; rel?: string; embedKey?: string; name?: string; useAlpha?: boolean; text?: TextStyle }
+export type DecalProj = 'planar' | 'wrap' | 'uv';
+export interface Decal {
+  id: number; name: string; visible: boolean; src: DecalSrc; proj: DecalProj;
+  c: THREE.Vector3; n: THREE.Vector3; t: THREE.Vector3;  // centre, surface normal, right axis (model space, unit)
+  w: number; h: number;                                    // size in model units (h ignored while keepAspect)
+  uv: { u: number; v: number; w: number; h: number; a: number }; // 2D placement in the UV square (a in degrees)
+  depth: number; occlude: boolean; opacity: number; flipX: boolean; keepAspect: boolean;
+  ch: BrushMaterial; useImageColor: boolean;
+  _wrap?: { key: string; attr: THREE.BufferAttribute };
+  mval?: number;                                          // in a mask: the grey it paints (1 white, 0 black)
+  tile?: DecalTile;                                        // repeat the picture across the decal
+}
+
+export const defaultText = (): TextStyle => ({ text: 'Text', font: 'Arial Black', bold: false, italic: false, color: '#ffffff', outline: 0, outlineColor: '#000000', spacing: 0, lineHeight: 1.1, align: 'center', arc: 0 });
+/** Settings the next decal starts from (edited in Properties when no decal is selected). */
+export const DEC = {
+  def: {
+    src: { kind: 'text', text: defaultText() } as DecalSrc, proj: 'planar' as DecalProj, size: 0.18, depth: 0.5, occlude: true, opacity: 1, flipX: false, keepAspect: true, useImageColor: true, tile: undefined as DecalTile | undefined,
+  },
+  sel: null as Decal | null, layer: null as Layer | null,
+};
+/** The decal settings as they start out (reset arrows). */
+export const DEC0 = { ...DEC.def };
+
+// ---------------------------------------------------------------- pictures
+const textCache = new Map<string, { tex: THREE.CanvasTexture; aspect: number; fallback: boolean }>();
+/** Draw a text style onto a canvas (several lines, outline, letter spacing, bent along an arc). */
+export function textCanvas(st: TextStyle) {
+  const px = 160; const font = `${st.italic ? 'italic ' : ''}${st.bold ? '700 ' : ''}${px}px "${st.font}", sans-serif`;
+  const c = document.createElement('canvas'); let ctx = c.getContext('2d')!;
+  ctx.font = font; (ctx as any).letterSpacing = `${st.spacing * px * 0.1}px`;
+  const lines = (st.text || ' ').split('\n');
+  const ol = Math.max(0, st.outline) * px * 0.12; const pad = Math.ceil(ol + px * 0.12);
+  const lh = px * st.lineHeight;
+  if (Math.abs(st.arc) > 1 && lines.length === 1) {
+    // one line bent along a circle: arc = degrees the text spans (positive bows upward)
+    const chars = [...lines[0]]; const ws = chars.map((ch) => ctx.measureText(ch).width + st.spacing * px * 0.1);
+    const total = ws.reduce((a, b) => a + b, 0) || 1; const ang = THREE.MathUtils.degToRad(Math.abs(st.arc)); const R = total / ang;
+    const sgn = st.arc > 0 ? 1 : -1;
+    const glyphs: { ch: string; x: number; y: number; r: number }[] = []; let acc = -total / 2;
+    for (let i = 0; i < chars.length; i++) {
+      const mid = acc + ws[i] / 2; const th = mid / R; acc += ws[i];
+      glyphs.push({ ch: chars[i], x: R * Math.sin(th), y: sgn * (R - R * Math.cos(th)), r: sgn * th });
+    }
+    const ext = px * 0.75 + pad;
+    const xs = glyphs.map((g) => g.x), ys = glyphs.map((g) => g.y);
+    const minX = Math.min(...xs) - ext, maxX = Math.max(...xs) + ext, minY = Math.min(...ys) - ext, maxY = Math.max(...ys) + ext;
+    c.width = Math.ceil(maxX - minX); c.height = Math.ceil(maxY - minY); ctx = c.getContext('2d')!;
+    ctx.font = font; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+    for (const g of glyphs) {
+      ctx.save(); ctx.translate(g.x - minX, g.y - minY); ctx.rotate(g.r);
+      if (ol > 0) { ctx.lineWidth = ol * 2; ctx.strokeStyle = st.outlineColor; ctx.strokeText(g.ch, 0, 0); }
+      ctx.fillStyle = st.color; ctx.fillText(g.ch, 0, 0); ctx.restore();
+    }
+    return c;
+  }
+  const widths = lines.map((l) => ctx.measureText(l).width);
+  c.width = Math.max(8, Math.ceil(Math.max(...widths) + pad * 2)); c.height = Math.ceil(lh * (lines.length - 1) + px * 1.25 + pad * 2);
+  ctx = c.getContext('2d')!; ctx.font = font; (ctx as any).letterSpacing = `${st.spacing * px * 0.1}px`;
+  ctx.textBaseline = 'middle'; ctx.lineJoin = 'round'; ctx.textAlign = st.align;
+  const x = st.align === 'left' ? pad : st.align === 'right' ? c.width - pad : c.width / 2;
+  lines.forEach((l, i) => {
+    const y = pad + px * 0.62 + i * lh;
+    if (ol > 0) { ctx.lineWidth = ol * 2; ctx.strokeStyle = st.outlineColor; ctx.strokeText(l, x, y); }
+    ctx.fillStyle = st.color; ctx.fillText(l, x, y);
+  });
+  return c;
+}
+function textTexture(st: TextStyle) {
+  const key = JSON.stringify(st); let e = textCache.get(key);
+  const ready = fontReady(st.font);
+  if (e && (!e.fallback || !ready)) return e;
+  if (!ready) ensureFont(st.font).catch(() => {});
+  const cv = textCanvas(st); const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.NoColorSpace; tex.generateMipmaps = true; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.anisotropy = 4;
+  e?.tex.dispose();
+  e = { tex, aspect: cv.width / cv.height, fallback: !ready }; textCache.set(key, e);
+  if (textCache.size > 40) { const [k0, v0] = textCache.entries().next().value!; v0.tex.dispose(); textCache.delete(k0); }
+  return e;
+}
+bus.on('font-loaded', () => { for (const L of allLayers()) if (L.type === 'paint' && (layerDecals(L).some((d) => d.src.kind === 'text') || L.paths?.some((p) => (p as any).text))) schedulePaths(L); });
+/** The decal's picture and its width / height ratio, or null while the image loads. */
+export function decalPicture(d: Decal): { tex: THREE.Texture; aspect: number } | null {
+  if (d.src.kind === 'text') return textTexture(d.src.text || defaultText());
+  if (!d.src.url) return null;
+  const tex = getTex(d.src.url); if (!tex) return null;
+  const im: any = tex.image; return { tex, aspect: im?.width && im?.height ? im.width / im.height : 1 };
+}
+const waiting = new Set<Layer>();
+bus.on('tex-loaded', () => { for (const L of waiting) schedulePaths(L); waiting.clear(); });
+
+export const layerDecals = (L: PaintLayer): Decal[] => ((L as any).decals as Decal[]) || [];
+/** Where a decal lives: on a paint layer, or in a mask's paint effect (text and images in masks stay editable). */
+export interface DecalHome { L: Layer; e: MaskEffect | null; list: Decal[] }
+export function decalHomeOf(d: Decal): DecalHome | null {
+  for (const L of allLayers()) {
+    const own = (L as any).decals as Decal[] | undefined; if (own?.includes(d)) return { L, e: null, list: own };
+    for (const e of L.mask?.effects || []) { const l = (e as any).decals as Decal[] | undefined; if (l?.includes(d)) return { L, e, list: l }; }
+  }
+  return null;
+}
+/** The decals the tool shows and edits now: the selected paint layer's, or the selected mask paint effect's. */
+export function currentDecalHome(): DecalHome | null {
+  const L = activeLayer(); if (!L) return null;
+  if (S.target === 'content') return L.type === 'paint' ? { L, e: null, list: ((L as any).decals ||= []) } : null;
+  if (!L.mask) return null;
+  let e = activeEffect(); if (!e || e.type !== 'paint') e = [...L.mask.effects].reverse().find((x) => x.type === 'paint') || null;
+  return e ? { L, e, list: ((e as any).decals ||= []) } : null;
+}
+export const currentDecals = (): Decal[] => currentDecalHome()?.list || [];
+/** Tiling of a decal's picture: once (default), repeat or mirror, with tile counts, a gap and a row shift. */
+export interface DecalTile { mode: 'once' | 'repeat' | 'mirror'; x: number; y: number; gap: number; stagger: number }
+export const tileOf = (d: { tile?: DecalTile }): DecalTile => d.tile || { mode: 'once', x: 1, y: 1, gap: 0, stagger: 0 };
+/** Width / height the decal keeps when proportions are locked: the picture's, times the tile counts. */
+export const decalAspect = (d: Decal, aspect: number) => { const t = tileOf(d); return t.mode === 'once' ? aspect : (aspect * Math.max(0.1, t.x)) / Math.max(0.1, t.y); };
+export const decalSize = (d: Decal, aspect: number) => { const a = decalAspect(d, aspect); return { hw: d.w / 2, hh: (d.keepAspect ? d.w / a : d.h) / 2, uhw: d.uv.w / 2, uhh: (d.keepAspect ? d.uv.w / a : d.uv.h) / 2 }; };
+export const decalB = (d: Decal) => new THREE.Vector3().crossVectors(d.n, d.t).normalize();
+
+// ---------------------------------------------------------------- wrap coordinates (grown over the surface)
+interface Graph { pos: Float32Array; nrm: Float32Array; start: Int32Array; nbr: Int32Array; nv: number }
+function graph(): Graph {
+  const md = M.model as any; if (md._graph) return md._graph;
+  const { vid, nv } = ensureAdjacency(); const g = md.geometry as THREE.BufferGeometry; const idx = g.index!.array; const P = g.attributes.position.array as Float32Array;
+  const T = idx.length / 3; const pos = new Float32Array(nv * 3), nrm = new Float32Array(nv * 3);
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+  for (let t = 0; t < T; t++) {
+    for (let k = 0; k < 3; k++) { const v = vid[t * 3 + k], gi = idx[t * 3 + k] * 3; pos[v * 3] = P[gi]; pos[v * 3 + 1] = P[gi + 1]; pos[v * 3 + 2] = P[gi + 2]; }
+    a.fromArray(P, idx[t * 3] * 3); b.fromArray(P, idx[t * 3 + 1] * 3).sub(a); c.fromArray(P, idx[t * 3 + 2] * 3).sub(a); b.cross(c); // area-weighted
+    for (let k = 0; k < 3; k++) { const v = vid[t * 3 + k]; nrm[v * 3] += b.x; nrm[v * 3 + 1] += b.y; nrm[v * 3 + 2] += b.z; }
+  }
+  for (let v = 0; v < nv; v++) { const l = Math.hypot(nrm[v * 3], nrm[v * 3 + 1], nrm[v * 3 + 2]) || 1; nrm[v * 3] /= l; nrm[v * 3 + 1] /= l; nrm[v * 3 + 2] /= l; }
+  const sets: Set<number>[] = Array.from({ length: nv }, () => new Set<number>());
+  for (let t = 0; t < T; t++) for (let k = 0; k < 3; k++) { const x = vid[t * 3 + k], y = vid[t * 3 + ((k + 1) % 3)]; if (x !== y) { sets[x].add(y); sets[y].add(x); } }
+  // bridge small gaps between separate pieces (mirrored halves, seams that were split): link vertices that
+  // almost touch, so a decal can wrap across them
+  const bb = md.bbox as THREE.Box3; const eps = bb.getSize(new THREE.Vector3()).length() * 0.003;
+  const cell = new Map<string, number[]>(); const key = (x: number, y: number, z: number) => x + ',' + y + ',' + z;
+  for (let v = 0; v < nv; v++) { const k = key(Math.floor(pos[v * 3] / eps), Math.floor(pos[v * 3 + 1] / eps), Math.floor(pos[v * 3 + 2] / eps)); const c = cell.get(k); if (c) c.push(v); else cell.set(k, [v]); }
+  for (let v = 0; v < nv; v++) {
+    const cx = Math.floor(pos[v * 3] / eps), cy = Math.floor(pos[v * 3 + 1] / eps), cz = Math.floor(pos[v * 3 + 2] / eps);
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) {
+      const c = cell.get(key(cx + dx, cy + dy, cz + dz)); if (!c) continue;
+      for (const w of c) if (w > v && !sets[v].has(w) && Math.hypot(pos[v * 3] - pos[w * 3], pos[v * 3 + 1] - pos[w * 3 + 1], pos[v * 3 + 2] - pos[w * 3 + 2]) < eps) { sets[v].add(w); sets[w].add(v); }
+    }
+  }
+  const start = new Int32Array(nv + 1); for (let v = 0; v < nv; v++) start[v + 1] = start[v] + sets[v].size;
+  const nbr = new Int32Array(start[nv]); for (let v = 0; v < nv; v++) { let o = start[v]; for (const y of sets[v]) nbr[o++] = y; }
+  md._graph = { pos, nrm, start, nbr, nv }; return md._graph;
+}
+/** Binary heap of [key, vertex]. */
+class Heap { k: number[] = []; v: number[] = [];
+  push(key: number, val: number) { const k = this.k, v = this.v; let i = k.length; k.push(key); v.push(val); while (i > 0) { const p = (i - 1) >> 1; if (k[p] <= key) break; k[i] = k[p]; v[i] = v[p]; i = p; } k[i] = key; v[i] = val; }
+  pop(): [number, number] | null { const k = this.k, v = this.v; if (!k.length) return null; const rk = k[0], rv = v[0]; const lk = k.pop()!, lv = v.pop()!;
+    if (k.length) { let i = 0; for (;;) { let c = 2 * i + 1; if (c >= k.length) break; if (c + 1 < k.length && k[c + 1] < k[c]) c++; if (k[c] >= lk) break; k[i] = k[c]; v[i] = v[c]; i = c; } k[i] = lk; v[i] = lv; } return [rk, rv]; }
+}
+/**
+ * Surface coordinates around a point: walk outwards over the mesh (shortest paths), carrying a tangent frame
+ * from vertex to vertex, so the decal bends with the surface instead of stretching (a discrete exponential map).
+ */
+function growCoords(c: THREE.Vector3, n: THREE.Vector3, t: THREE.Vector3, radius: number): Float32Array {
+  const G = graph(); const nv = G.nv;
+  const uv = new Float32Array(nv * 2).fill(1e4); const dist = new Float64Array(nv).fill(Infinity); // float64: the heap keys must compare exactly
+  const e1 = new Float32Array(nv * 3); const done = new Uint8Array(nv);
+  const md = M.model!; const g = md.geometry as any; const res = g.boundsTree?.closestPointToPoint(c, {});
+  const { vid } = ensureAdjacency(); const heap = new Heap();
+  const b0 = new THREE.Vector3().crossVectors(n, t).normalize();
+  const tmp = new THREE.Vector3(), nv3 = new THREE.Vector3(), f1 = new THREE.Vector3();
+  const seed = (v: number) => {
+    tmp.set(G.pos[v * 3] - c.x, G.pos[v * 3 + 1] - c.y, G.pos[v * 3 + 2] - c.z);
+    const d = tmp.length(); if (d >= dist[v]) return;
+    dist[v] = d; uv[v * 2] = tmp.dot(t); uv[v * 2 + 1] = tmp.dot(b0);
+    nv3.fromArray(G.nrm, v * 3); f1.copy(t).addScaledVector(nv3, -nv3.dot(t)); if (f1.lengthSq() < 1e-12) f1.set(1, 0, 0); f1.normalize(); f1.toArray(e1, v * 3);
+    heap.push(d, v);
+  };
+  if (res) { const f = res.faceIndex; for (let k = 0; k < 3; k++) seed(vid[f * 3 + k]); }
+  const pi = new THREE.Vector3(), pj = new THREE.Vector3(), ni = new THREE.Vector3(), nj = new THREE.Vector3(), ei = new THREE.Vector3(), ej = new THREE.Vector3(), fi = new THREE.Vector3(), d3 = new THREE.Vector3();
+  for (let it = heap.pop(); it; it = heap.pop()) {
+    const [dk, i] = it; if (done[i] || dk > dist[i]) continue; done[i] = 1;
+    pi.fromArray(G.pos, i * 3); ni.fromArray(G.nrm, i * 3); ei.fromArray(e1, i * 3); fi.crossVectors(ni, ei);
+    for (let o = G.start[i]; o < G.start[i + 1]; o++) {
+      const j = G.nbr[o]; if (done[j]) continue;
+      pj.fromArray(G.pos, j * 3); d3.subVectors(pj, pi); const len = d3.length(); const nd = dist[i] + len;
+      if (nd > radius || nd >= dist[j]) continue;
+      d3.addScaledVector(ni, -ni.dot(d3)); const pl = d3.length(); if (pl > 1e-12) d3.multiplyScalar(len / pl);
+      dist[j] = nd; uv[j * 2] = uv[i * 2] + d3.dot(ei); uv[j * 2 + 1] = uv[i * 2 + 1] + d3.dot(fi);
+      // carry the frame over: the right axis laid into the neighbour's tangent plane
+      nj.fromArray(G.nrm, j * 3); ej.copy(ei).addScaledVector(nj, -nj.dot(ei)); if (ej.lengthSq() < 1e-12) ej.copy(ei); ej.normalize(); ej.toArray(e1, j * 3);
+      heap.push(nd, j);
+    }
+  }
+  return uv;
+}
+/** Per render-vertex attribute from per-welded-vertex coordinates. */
+function toAttr(per: Float32Array): THREE.BufferAttribute {
+  const md = M.model!; const g = md.geometry!; const idx = g.index!.array; const { vid } = ensureAdjacency();
+  // x, y and a "reached" flag: triangles with an unreached corner are left out (their in-between values mean nothing)
+  const n = g.attributes.position.count; const a = new Float32Array(n * 3);
+  for (let k = 0; k < idx.length; k++) { const v = idx[k], w = vid[k]; const ok = per[w * 2] < 9000; a[v * 3] = ok ? per[w * 2] : 0; a[v * 3 + 1] = ok ? per[w * 2 + 1] : 0; a[v * 3 + 2] = ok ? 1 : 0; }
+  return new THREE.BufferAttribute(a, 3);
+}
+function wrapAttr(d: Decal, hw: number, hh: number) {
+  const key = [d.c.toArray(), d.n.toArray(), d.t.toArray(), hw, hh].flat().map((x) => x.toFixed(5)).join(',') + M.model!.geometry!.uuid;
+  if (d._wrap?.key === key) return d._wrap.attr;
+  const attr = toAttr(growCoords(d.c, d.n, d.t, Math.hypot(hw, hh) * 1.15));
+  d._wrap = { key, attr }; return attr;
+}
+/** Coordinates along a path for text: x = distance along the curve, y = signed distance beside it. */
+function pathCoords(pts: THREE.Vector3[], maxSide: number) {
+  const G = graph(); const nv = G.nv; const out = new Float32Array(nv * 2).fill(1e4);
+  const cum = [0]; for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + pts[i].distanceTo(pts[i - 1]));
+  const bb = new THREE.Box3().setFromPoints(pts).expandByScalar(maxSide);
+  const p = new THREE.Vector3(), q = new THREE.Vector3(), ab = new THREE.Vector3(), nrm = new THREE.Vector3(), side = new THREE.Vector3();
+  for (let v = 0; v < nv; v++) {
+    p.fromArray(G.pos, v * 3); if (!bb.containsPoint(p)) continue;
+    let best = Infinity, bs = 0, bseg = 0, bt = 0;
+    for (let i = 1; i < pts.length; i++) {
+      ab.subVectors(pts[i], pts[i - 1]); const l2 = ab.lengthSq() || 1e-12; const tt = Math.max(0, Math.min(1, q.subVectors(p, pts[i - 1]).dot(ab) / l2));
+      q.copy(pts[i - 1]).addScaledVector(ab, tt); const d = q.distanceToSquared(p);
+      if (d < best) { best = d; bseg = i; bt = tt; bs = cum[i - 1] + Math.sqrt(l2) * tt; }
+    }
+    if (Math.sqrt(best) > maxSide) continue;
+    ab.subVectors(pts[bseg], pts[bseg - 1]).normalize(); q.copy(pts[bseg - 1]).lerp(pts[bseg], bt);
+    nrm.fromArray(G.nrm, v * 3); side.crossVectors(nrm, ab);
+    out[v * 2] = bs; out[v * 2 + 1] = side.dot(p.clone().sub(q));
+  }
+  return { per: out, length: cum[cum.length - 1] };
+}
+
+// ---------------------------------------------------------------- rendering
+let decalRT: RT | null = null; let depthRT: RT | null = null; let depthFresh = false;
+const wrapGeo = new THREE.BufferGeometry(); const wrapMesh = new THREE.Mesh(wrapGeo, matDecal); wrapMesh.frustumCulled = false;
+const ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 2);
+function meshWith(attr: THREE.BufferAttribute) {
+  const src = uvMesh.geometry; for (const k of Object.keys(wrapGeo.attributes)) wrapGeo.deleteAttribute(k);
+  for (const [k, a] of Object.entries(src.attributes)) wrapGeo.setAttribute(k, a);
+  wrapGeo.setAttribute('dcoord', attr); wrapGeo.setIndex(src.index); return wrapMesh;
+}
+/** What the projector sees first (planar decals with occlusion). */
+function projectorDepth(c: THREE.Vector3, n: THREE.Vector3, b: THREE.Vector3, hw: number, hh: number, reach: number) {
+  if (!depthRT) { depthRT = makeRT(1024, 1024, { type: FLOAT_OK ? THREE.FloatType : THREE.UnsignedByteType, nearest: true, depth: true }); depthFresh = true; }
+  ortho.left = -hw; ortho.right = hw; ortho.top = hh; ortho.bottom = -hh; ortho.near = 0; ortho.far = reach * 2;
+  ortho.position.copy(c).addScaledVector(n, reach); ortho.up.copy(b); ortho.lookAt(c); ortho.updateProjectionMatrix(); ortho.updateMatrixWorld();
+  depthMesh.matrix.identity(); depthMesh.matrixWorldNeedsUpdate = true; depthMesh.updateMatrixWorld(true);
+  matDepth.uniforms.uFar.value = ortho.far; matDepth.uniforms.uRefl.value.identity();
+  renderer.setRenderTarget(depthRT); renderer.setClearColor(0xffffff, 1); renderer.clear(); renderer.render(depthScene, ortho); renderer.setClearColor(0x000000, 0); renderer.setRenderTarget(null);
+  return depthRT;
+}
+/** Render one decal's coverage (+colour) into `target`. Returns false while its picture loads. */
+function drawDecal(d: Decal, target: RT, coverageOnly = false): boolean {
+  const pic = decalPicture(d); if (!pic) return false;
+  const u = matDecal.uniforms; const sz = decalSize(d, pic.aspect);
+  u.uTex.value = pic.tex; u.uUseA.value = d.src.kind === 'text' || d.src.useAlpha !== false ? 1 : 0; u.uFlipX.value = d.flipX ? 1 : 0; u.uOutCov.value = coverageOnly ? 1 : 0;
+  const tl = tileOf(d); u.uTileMode.value = tl.mode === 'repeat' ? 1 : tl.mode === 'mirror' ? 2 : 0; u.uTile.value.set(Math.max(0.1, tl.x), Math.max(0.1, tl.y)); u.uGap.value = Math.min(0.95, Math.max(0, tl.gap)); u.uStagger.value = tl.stagger || 0;
+  let mesh: THREE.Mesh = uvMesh;
+  if (d.proj === 'uv') { u.uProj.value = 2; u.uUV.value.set(d.uv.u, d.uv.v, sz.uhw, sz.uhh); u.uAng.value = THREE.MathUtils.degToRad(d.uv.a); }
+  else {
+    const b = decalB(d); u.uC.value.copy(d.c); u.uT.value.copy(d.t); u.uB.value.copy(b); u.uN.value.copy(d.n); u.uHalf.value.set(sz.hw, sz.hh);
+    if (d.proj === 'wrap') { u.uProj.value = 1; mesh = meshWith(wrapAttr(d, sz.hw, sz.hh)); }
+    else {
+      u.uProj.value = 0; const reach = Math.max(sz.hw, sz.hh) * 2 * Math.max(0.02, d.depth); u.uDepth.value = reach; u.uCos.value = 0.02;
+      u.uOcc.value = d.occlude ? 1 : 0;
+      if (d.occlude) { const dt = projectorDepth(d.c, d.n, b, sz.hw, sz.hh, reach); u.uDepthT.value = dt.texture; u.uDV.value.copy(ortho.matrixWorldInverse); u.uDP.value.copy(ortho.projectionMatrix); u.uFar.value = ortho.far; }
+    }
+  }
+  renderUV(matDecal, target, mesh);
+  if (mesh === wrapMesh) mesh.material = matDecal;
+  u.uTileMode.value = 0; // text on paths and fills use the same shader untiled
+  return true;
+}
+function renderDecals(L: PaintLayer, holder: Partial<Record<Ch, RT>>, list: Decal[]) {
+  if (!decalRT || decalRT.width !== RES) { decalRT?.dispose(); decalRT = makeRT(RES, RES); }
+  for (const d of list) {
+    if (!drawDecal(d, decalRT)) { waiting.add(L); continue; }
+    const a = matDecalApply.uniforms; a.uD.value = decalRT.texture; a.uOpacity.value = d.opacity;
+    for (const ch of PAINT_CH) {
+      const cv = (d.ch as any)[ch]; if (!cv?.on) continue;
+      const old = holder[ch]!; const nu = layerRT(ch);
+      a.uOld.value = old.texture; a.uVal.value.fromArray(chValue(ch, cv)); a.uUseColor.value = ch === 'color' && d.useImageColor ? 1 : 0;
+      pass(matDecalApply, nu); old.dispose(); holder[ch] = nu;
+    }
+  }
+  // the very first projector depth render is not ready to sample in the same frame: paint once more
+  if (depthFresh) { depthFresh = false; setTimeout(() => schedulePaths(L), 30); }
+}
+decalHooks.render = renderDecals as any;
+/** Decals in a mask: grey value (mval) where they cover, like brush strokes on the mask. */
+function renderMaskDecals(L: Layer, target: RT, list: Decal[]) {
+  if (!decalRT || decalRT.width !== RES) { decalRT?.dispose(); decalRT = makeRT(RES, RES); }
+  for (const d of list) {
+    if (!drawDecal(d, decalRT, true)) { waiting.add(L); continue; }
+    const v = d.mval ?? 1; const nu = layerRT('mask'); const u = matCommit.uniforms;
+    u.uStroke.value = decalRT.texture; u.uOpacity.value = d.opacity; u.uMode.value = 0; u.uOld.value = target.texture; u.uVal.value.set(v, v, v, 1);
+    pass(matCommit, nu); copyInto(nu, target); nu.dispose();
+  }
+  if (depthFresh) { depthFresh = false; setTimeout(() => schedulePaths(L), 30); }
+}
+decalHooks.renderMask = renderMaskDecals as any;
+
+/** Coverage that joins coverage already there (the path's outline): the larger value wins. Plain alpha blending
+ *  lightened the outline where the fill's soft edge lay over it, leaving a thin gap. */
+function maxCoverage(fn: () => void) {
+  matDecal.blending = THREE.CustomBlending; matDecal.blendEquation = THREE.MaxEquation; matDecal.blendEquationAlpha = THREE.MaxEquation; matDecal.needsUpdate = true;
+  try { fn(); } finally { matDecal.blending = THREE.NormalBlending; matDecal.needsUpdate = true; }
+}
+/** Text along a path: coverage into the stroke texture, committed with the path's material. */
+pathHooks2.text = (_L: PaintLayer, ps: PathStroke, target: RT) => {
+  const st: TextStyle = (ps as any).text; if (!st) return;
+  const pic = textTexture(st); const H = ps.radius * 2; const Lt = H * pic.aspect;
+  const pts = pathCurve(ps.anchors, ps.opts.closed); if (pts.length < 2) return;
+  const key = JSON.stringify([pts.length, pts[0].toArray(), pts[pts.length - 1].toArray(), ps.anchors.map((a) => a.p.toArray()), H, M.model!.geometry!.uuid]);
+  let pc = (ps as any)._pc; if (!pc || pc.key !== key) { pc = { key, ...pathCoords(pts, H * 0.6) }; (ps as any)._pc = pc; }
+  const total = pc.length; const off = st.offset ?? 0;
+  const s0 = st.align === 'left' ? Lt / 2 + off * total : st.align === 'right' ? total - Lt / 2 - off * total : total / 2 + off * total;
+  const per: Float32Array = pc.per; const shifted = new Float32Array(per.length); const flip = st.flip ? -1 : 1;
+  for (let i = 0; i < per.length; i += 2) { if (per[i] > 9000) { shifted[i] = shifted[i + 1] = 1e4; continue; } shifted[i] = (per[i] - s0) * flip; shifted[i + 1] = per[i + 1] * flip; }
+  const u = matDecal.uniforms; u.uProj.value = 1; u.uHalf.value.set(Lt / 2, H / 2); u.uTex.value = pic.tex; u.uUseA.value = 1; u.uFlipX.value = 0; u.uOutCov.value = 1;
+  maxCoverage(() => renderUV(matDecal, target, meshWith(toAttr(shifted)), true)); wrapMesh.material = matDecal;
+};
+
+/** Filled inside of a closed path: the outline is flattened onto its best plane, drawn as a shape and projected back. */
+pathHooks2.fill = (L, ps: PathStroke, target: RT) => {
+  const pts = pathCurve(ps.anchors, true); if (pts.length < 3) return;
+  const c = new THREE.Vector3(); pts.forEach((p) => c.add(p)); c.multiplyScalar(1 / pts.length);
+  const n = new THREE.Vector3(); ps.anchors.forEach((a) => n.add(a.n)); if (n.lengthSq() < 1e-10) n.set(0, 0, 1); n.normalize();
+  const t = new THREE.Vector3(1, 0, 0); if (Math.abs(t.dot(n)) > 0.9) t.set(0, 1, 0); t.addScaledVector(n, -t.dot(n)).normalize();
+  const b = new THREE.Vector3().crossVectors(n, t);
+  const xy = pts.map((p) => { const d = p.clone().sub(c); return [d.dot(t), d.dot(b), d.dot(n)]; });
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, z = 0;
+  for (const [x, y, zz] of xy) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); z = Math.max(z, Math.abs(zz)); }
+  const hw = Math.max(1e-6, (x1 - x0) / 2), hh = Math.max(1e-6, (y1 - y0) / 2), cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+  const W = 1024, H = Math.max(16, Math.min(2048, Math.round((W * hh) / hw)));
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const g = cv.getContext('2d')!;
+  g.fillStyle = '#fff'; g.beginPath();
+  xy.forEach(([x, y], i) => { const px = ((x - x0) / (x1 - x0 || 1)) * W, py = (1 - (y - y0) / (y1 - y0 || 1)) * H; if (i) g.lineTo(px, py); else g.moveTo(px, py); });
+  g.closePath(); g.fill();
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.NoColorSpace;
+  const center = c.clone().addScaledVector(t, cx).addScaledVector(b, cy); const reach = z + Math.max(hw, hh) * 0.6;
+  const u = matDecal.uniforms;
+  u.uProj.value = 0; u.uC.value.copy(center); u.uT.value.copy(t); u.uB.value.copy(b); u.uN.value.copy(n); u.uHalf.value.set(hw, hh);
+  u.uDepth.value = reach; u.uCos.value = 0.02; u.uTex.value = tex; u.uUseA.value = 1; u.uFlipX.value = 0; u.uOutCov.value = 1; u.uOcc.value = 1;
+  const dt = projectorDepth(center, n, b, hw, hh, reach); u.uDepthT.value = dt.texture; u.uDV.value.copy(ortho.matrixWorldInverse); u.uDP.value.copy(ortho.projectionMatrix); u.uFar.value = ortho.far;
+  maxCoverage(() => renderUV(matDecal, target, uvMesh, true));
+  tex.dispose();
+  if (depthFresh) { depthFresh = false; setTimeout(() => schedulePaths(L), 30); }
+};
+
+// ---------------------------------------------------------------- data, selection, history
+export function cloneDecal(d: Decal): Decal { return { ...d, id: uid(), c: d.c.clone(), n: d.n.clone(), t: d.t.clone(), uv: { ...d.uv }, ch: JSON.parse(JSON.stringify(d.ch)), src: JSON.parse(JSON.stringify(d.src)), tile: d.tile ? { ...d.tile } : undefined, _wrap: undefined }; }
+export function decalJSON(d: Decal) { const { _wrap, ...o } = d; void _wrap; return { ...o, c: d.c.toArray(), n: d.n.toArray(), t: d.t.toArray() }; }
+export function decalFromJSON(o: any): Decal {
+  return { ...o, id: uid(), c: new THREE.Vector3().fromArray(o.c), n: new THREE.Vector3().fromArray(o.n), t: new THREE.Vector3().fromArray(o.t), uv: { ...o.uv }, ch: o.ch, src: o.src };
+}
+const snapOf = (d: Decal) => JSON.stringify(decalJSON(d));
+function restore(d: Decal, json: string) { if (!json) return; const o = JSON.parse(json); const id = d.id; Object.assign(d, decalFromJSON(o), { id }); d._wrap = undefined; }
+export const decalOwner = (d: Decal): Layer | undefined => decalHomeOf(d)?.L;
+
+export function selectDecal(d: Decal | null) {
+  if (DEC.sel === d) return;
+  commitDecalEdit();
+  DEC.sel = d; DEC.layer = d ? decalOwner(d) || null : null;
+  bus.emit('decal-sel'); bus.emit('layer-props'); requestRender();
+}
+decalHooks2.deselect = (ds: any[]) => { if (DEC.sel && ds.includes(DEC.sel)) selectDecal(null); };
+bus.on('texset-switch', () => selectDecal(null));
+bus.on('project', () => { DEC.sel = null; DEC.layer = null; });
+bus.on('layers', () => { if (DEC.sel && !decalOwner(DEC.sel)) { DEC.sel = null; DEC.layer = null; bus.emit('decal-sel'); } });
+
+/** Add a decal to a paint layer, or to `list` (a mask's decals) on layer L (one undo step). */
+export function addDecal(L: Layer, d: Decal, list: Decal[] = ((L as any).decals ||= [])) {
+  const doIt = () => { if (!list.includes(d)) list.push(d); schedulePaths(L); DEC.sel = d; DEC.layer = L; bus.emit('decal-sel'); bus.emit('layer-props'); };
+  const undoIt = () => { const i = list.indexOf(d); if (i >= 0) list.splice(i, 1); if (DEC.sel === d) { DEC.sel = null; DEC.layer = null; } schedulePaths(L); bus.emit('decal-sel'); bus.emit('layer-props'); };
+  doIt(); pushHistory(structEntry('add decal', doIt, undoIt));
+}
+export function deleteDecal(d: Decal) {
+  // a mirrored pair goes together: deleting either one removes both (one undo step)
+  const k = (d as any).pair; const all = [d];
+  if (k) for (const L of allLayers()) for (const list of [((L as any).decals as Decal[]) || [], ...(L.mask?.effects || []).map((e) => ((e as any).decals as Decal[]) || [])])
+    for (const x of list) if (x !== d && (x as any).pair === k) all.push(x);
+  const items = all.map((x) => { const home = decalHomeOf(x); return home ? { x, L: home.L, list: home.list, i: home.list.indexOf(x) } : null; }).filter(Boolean) as { x: Decal; L: Layer; list: Decal[]; i: number }[];
+  if (!items.length) return;
+  const doIt = () => {
+    for (const it of items) { const j = it.list.indexOf(it.x); if (j >= 0) it.list.splice(j, 1); if (DEC.sel === it.x) { DEC.sel = null; DEC.layer = null; } schedulePaths(it.L); }
+    bus.emit('decal-sel'); bus.emit('layer-props');
+  };
+  const undoIt = () => { for (const it of [...items].reverse()) { it.list.splice(Math.min(it.i, it.list.length), 0, it.x); schedulePaths(it.L); } bus.emit('decal-sel'); bus.emit('layer-props'); };
+  doIt(); pushHistory(structEntry(items.length > 1 ? 'delete mirrored decals' : 'delete decal', doIt, undoIt));
+}
+// parameter edits: consecutive changes within a moment become one undo step
+let pend: { d: Decal; before: string; label: string; timer: any; tw: Decal | null; twBefore: string } | null = null;
+/** True while a decal is being dragged in the viewport: the undo step is closed on release, not by a timer. */
+export const decalDrag = { on: false };
+export function decalEdit(d: Decal, label = 'edit decal') {
+  if (pend && pend.d !== d) commitDecalEdit();
+  if (!pend) { const tw = twinOf(d); pend = { d, before: snapOf(d), label, timer: 0, tw, twBefore: tw ? snapOf(tw) : '' }; }
+  clearTimeout(pend.timer); if (!decalDrag.on) pend.timer = setTimeout(commitDecalEdit, 700);
+  d._wrap = d._wrap && d.proj === 'wrap' ? d._wrap : undefined;
+  const L = decalOwner(d); if (L) schedulePaths(L);
+  S.dirty = true;
+  queueMicrotask(() => syncTwin(d)); // after the caller has made its change
+}
+/** Keep a mirrored copy in step with its original. */
+export function syncTwin(d: Decal) {
+  const tw = twinOf(d); const ax = (d as any).pairAxis; if (!tw || ax === undefined) return;
+  mirrorInto(d, tw, ax, (d as any).pairPlane ?? 0); (tw as any).pairAxis = ax; (tw as any).pairPlane = (d as any).pairPlane;
+  const L = decalOwner(tw); if (L) schedulePaths(L);
+}
+export function commitDecalEdit() {
+  if (!pend) return; const { d, before, label, tw, twBefore } = pend; clearTimeout(pend.timer); pend = null;
+  syncTwin(d);
+  const after = snapOf(d); if (after === before) return;
+  const twAfter = tw ? snapOf(tw) : '';
+  const L = decalOwner(d); const TL = tw ? decalOwner(tw) : null;
+  const put = (a: string, b: string) => { restore(d, a); if (tw) restore(tw, b); if (L) schedulePaths(L); if (TL) schedulePaths(TL); bus.emit('decal-sel'); bus.emit('layer-props'); };
+  pushHistory(structEntry(label, () => put(after, twAfter), () => put(before, twBefore)));
+}
+export function toggleDecalVisible(d: Decal) {
+  const L = decalOwner(d); const flip = () => { d.visible = !d.visible; if (L) schedulePaths(L); bus.emit('layer-props'); };
+  flip(); pushHistory(structEntry(d.visible ? 'show decal' : 'hide decal', flip, flip));
+}
+/** A new decal from the current settings, centred at a surface point (3D) or a UV point (2D). */
+export function makeDecal(at: { local?: THREE.Vector3; n?: THREE.Vector3; uv?: { u: number; v: number } }, camUp: THREE.Vector3): Decal {
+  const D = DEC.def; const md = M.model!; const diag = md.bbox!.getSize(new THREE.Vector3()).length();
+  const n = (at.n || new THREE.Vector3(0, 0, 1)).clone().normalize();
+  // right axis: camera "up" projected into the surface, turned a quarter
+  const up = camUp.clone().addScaledVector(n, -camUp.dot(n)); if (up.lengthSq() < 1e-8) up.set(0, 1, 0).addScaledVector(n, -n.y); up.normalize();
+  const t = new THREE.Vector3().crossVectors(up, n).normalize();
+  const w = diag * D.size; const nm = D.src.kind === 'text' ? (D.src.text?.text || 'Text').split('\n')[0].slice(0, 24) : D.src.name || 'Decal';
+  return {
+    id: uid(), name: nm, visible: true, src: JSON.parse(JSON.stringify(D.src)), proj: at.uv ? 'uv' : D.proj === 'uv' ? 'planar' : D.proj,
+    c: (at.local || new THREE.Vector3()).clone(), n, t, w, h: w,
+    uv: { u: at.uv?.u ?? 0.5, v: at.uv?.v ?? 0.5, w: D.size * 1.2, h: D.size * 1.2, a: 0 },
+    depth: D.depth, occlude: D.occlude, opacity: D.opacity, flipX: D.flipX, keepAspect: D.keepAspect,
+    ch: JSON.parse(JSON.stringify(S.ch)), useImageColor: D.useImageColor, tile: D.tile ? { ...D.tile } : undefined,
+  };
+}
+export const _dbg = { grow: growCoords, graph, depth: () => depthRT, ortho, cover: (d: Decal) => { const rt = makeRT(256, 256); drawDecal(d, rt, true); const px = new Uint8Array(256 * 256 * 4); renderer.readRenderTargetPixels(rt, 0, 0, 256, 256, px); let n = 0; for (let i = 0; i < px.length; i += 4) if (px[i] > 0) n++; rt.dispose(); return n; }, mat: matDecal };
+
+// ---------------------------------------------------------------- orientation that does not drift
+/** The decal's "right" direction at zero rotation: model up laid into the surface, turned a quarter. */
+export function refAxis(n: THREE.Vector3) { const up = new THREE.Vector3(0, 1, 0); if (Math.abs(up.dot(n)) > 0.95) up.set(0, 0, 1); up.addScaledVector(n, -up.dot(n)).normalize(); return new THREE.Vector3().crossVectors(up, n).normalize(); }
+/** Rotation of a 3D decal against the model's up direction, in degrees. */
+export function angleOf(d: Decal) { const t0 = refAxis(d.n); const b0 = new THREE.Vector3().crossVectors(d.n, t0); return THREE.MathUtils.radToDeg(Math.atan2(d.t.dot(b0), d.t.dot(t0))); }
+export function setAngle(d: Decal, deg: number) { const t0 = refAxis(d.n); const b0 = new THREE.Vector3().crossVectors(d.n, t0); const a = THREE.MathUtils.degToRad(deg); d.t.copy(t0.multiplyScalar(Math.cos(a)).addScaledVector(b0, Math.sin(a))).normalize(); }
+
+// ---------------------------------------------------------------- mirrored twins (symmetry)
+/** Mirror a decal across the symmetry plane on an axis; the copy keeps reading the right way round. */
+export function mirrorInto(src: Decal, dst: Decal, axis: number, plane: number) {
+  const m = (v: THREE.Vector3, point: boolean) => { const o = v.clone(); const c = o.getComponent(axis); o.setComponent(axis, point ? 2 * plane - c : -c); return o; };
+  const { _wrap, id, name, pair, c, n, t, ...rest } = src as any; void _wrap; void id; void name; void pair; void c; void n; void t;
+  Object.assign(dst, JSON.parse(JSON.stringify({ ...rest, uv: src.uv })));
+  dst.c = m(src.c, true); dst.n = m(src.n, false).normalize(); dst.t = m(src.t, false).negate().normalize(); dst._wrap = undefined;
+}
+/** The other decal of a mirrored pair. */
+export function twinOf(d: Decal): Decal | null {
+  const k = (d as any).pair; if (!k) return null;
+  for (const L of allLayers()) for (const list of [((L as any).decals as Decal[]) || [], ...(L.mask?.effects || []).map((e) => ((e as any).decals as Decal[]) || [])])
+    for (const x of list) if (x !== d && (x as any).pair === k) return x;
+  return null;
+}

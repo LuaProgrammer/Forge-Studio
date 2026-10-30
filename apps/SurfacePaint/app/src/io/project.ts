@@ -1,24 +1,24 @@
 // Project files (.sfp = zip): save/open through the server, autosave and crash recovery.
 import JSZip from 'jszip';
 import * as THREE from 'three';
-import { Decal, decalJSON, decalFromJSON } from '../engine/decals';
-import { S, CH, Ch, Layer, MaterialSource, MapKey, MeshMap, allLayers } from '../engine/state';
-import { RES, allocResolution, layerRT, markAll, meshMaps, updateAOPreview } from '../engine/core';
-import { M, MeshData, setModel, renderMask, checkHealth } from '../engine/model';
-import { newPaintLayer, newFillLayer, newFolder, newMask, newEffect, disposeLayer, defaultFill, syncLayerTextures, commitParamEdit, newUid, normalizeLayer } from '../engine/layers';
-import { clearHistory } from '../engine/history';
+import { Decal, decalJSON, decalFromJSON } from '../decals/decals';
+import { S, CH, Ch, Layer, MaterialSource, MapKey, MeshMap, allLayers } from '../core/state';
+import { RES, allocResolution, layerRT, markAll, meshMaps, updateAOPreview } from '../core/core';
+import { M, MeshData, setModel, renderMask, checkHealth } from '../core/model';
+import { newPaintLayer, newFillLayer, newFolder, newMask, newEffect, disposeLayer, defaultFill, syncLayerTextures, commitParamEdit, newUid, normalizeLayer } from '../layers/layers';
+import { clearHistory } from '../core/history';
 import { makeRT, pass, readRT, pixelsToCanvas, canvasBlob, imageTexture, disposeImageTexture, HF } from '../gl/gpu';
 import { matCopy } from '../gl/shaders';
-import { embedBlobs } from '../engine/textures';
-import { live } from '../engine/stroke';
+import { embedBlobs } from '../core/textures';
+import { live } from '../painting/stroke';
 import { api, isOnline } from './api';
 import { library, findMaterial, migrateLibId, migrateLibRel } from './library';
 import { bus } from '../util';
-import { renderAllPaths, pathJSON, pathFromJSON } from '../engine/paths';
-import { getTex } from '../engine/textures';
-import { TS, forEachSet, clearSets, buildSets, switchSet, applySetMaterials, setRecords } from '../engine/sets';
+import { renderAllPaths, pathJSON, pathFromJSON } from '../paths/paths';
+import { getTex } from '../core/textures';
+import { TS, forEachSet, clearSets, buildSets, switchSet, applySetMaterials, setRecords } from '../layers/sets';
 import { toast } from '../ui/toast';
-import { applyDisplay, setEnvironment, updateSymPlane } from '../engine/viewport';
+import { applyDisplay, setEnvironment, updateSymPlane } from '../viewport/viewport';
 
 const FORMAT = 4;
 

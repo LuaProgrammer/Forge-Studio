@@ -1,21 +1,21 @@
 // TEXTURE SET LIST, TEXTURE SET SETTINGS (general, channels, mesh maps, mesh & UVs, Roblox) and the
 // flyout panels from the right icon bar: DISPLAY SETTINGS, HISTORY and LOG.
-import { S, S0, CH, CH_LABEL, CH_DOT, CH_FORMAT, MESH_MAPS, MESH_MAP_LABEL, MeshMap, allLayers } from '../engine/state';
-import { RES, SIZES, sizeLabel, markDirty, markAll, meshMaps, bindDisplayMat, display, G } from '../engine/core';
-import { M } from '../engine/model';
-import { applyDisplay } from '../engine/viewport';
-import { history, H } from '../engine/history';
-import { rtToCanvas } from '../engine/layers';
-import { bakeLog, clearMeshMap } from '../engine/bake';
+import { S, S0, CH, CH_LABEL, CH_DOT, CH_FORMAT, MESH_MAPS, MESH_MAP_LABEL, MeshMap, allLayers } from '../core/state';
+import { RES, SIZES, sizeLabel, markDirty, markAll, meshMaps, bindDisplayMat, display, G } from '../core/core';
+import { M } from '../core/model';
+import { applyDisplay } from '../viewport/viewport';
+import { history, H } from '../core/history';
+import { rtToCanvas } from '../layers/layers';
+import { bakeLog, clearMeshMap } from '../baking/bake';
 import { library } from '../io/library';
 import { bus, h, esc, fmtAgo } from '../util';
-import { TS, selectedSets } from '../engine/sets';
-import { texelDensity } from '../engine/viewport';
-import { SplitMode, SPLIT_LABEL } from '../engine/model';
+import { TS, selectedSets } from '../layers/sets';
+import { texelDensity } from '../viewport/viewport';
+import { SplitMode, SPLIT_LABEL } from '../core/model';
 import { splitCounts, resplitSets } from '../io/meshio';
 import { toast } from './toast';
 import { slider, colorRow, selectRow, toggleRow, seg, section, btn, note, iconBtn, modal, showMenu } from './widgets';
-import { clipboardInfo } from '../engine/multi';
+import { clipboardInfo } from '../layers/multi';
 import { icon } from './icons';
 import * as C from './commands';
 

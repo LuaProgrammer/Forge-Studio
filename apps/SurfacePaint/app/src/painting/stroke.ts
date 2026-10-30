@@ -1,0 +1,820 @@
+// Painting: brush strokes in 3D with mirroring and occlusion, the path tool, polygon fill and the material picker.
+import * as THREE from 'three';
+import { S, Ch, PAINT_CH, activeLayer, activeEffect, Layer, MaskEffect, PaintLayer, allLayers } from '../core/state';
+import { TS } from '../layers/sets';
+import { G, RES, view, modelMesh, modelGroup, uvMesh, subsetMesh, depthScene, depthMesh, markDirty, requestRender, layerRT } from '../core/core';
+import { renderer, makeRT, renderUV, pass, FLOAT_OK, RT, HF } from '../gl/gpu';
+import { matDab2D, MAXD2, dab2Arr, matStencilUV, matSmudge, matCopy, matDilate } from '../gl/shaders';
+import { matDab, matCommit, matDepth, matSolidUV, matPick, MAXD, dabArr, dabNArr, dabTArr, matMask } from '../gl/shaders';
+import { M, modelScale, ensureAdjacency } from '../core/model';
+import { fillRT, layerChannels, newMask, newEffect, layerChange, markMaskDirty } from '../layers/layers';
+import { pushHistory, history, H, structEntry } from '../core/history';
+import { getTex } from '../core/textures';
+import { bus, clamp, hexToRgb, rgbToHex } from '../util';
+import { toast } from '../ui/toast';
+import { geoCover, strokeGeoFlags } from '../layers/geomask';
+import { spawnParticles } from './particlesim';
+
+/** Paint tool state that is not saved: the clone source (texture space) and the offset of an aligned clone. */
+export const PT = { cloneSrc: null as THREE.Vector2 | null, cloneOff: null as THREE.Vector2 | null };
+/** Set the stroke-source uniforms of a stroke material for one key (null clears them). */
+export function setSrc(u: any, st: LiveStroke | null, k: string) {
+  const m = st?.src ? st.src.mode[k] ?? 0 : 0;
+  u.uSrcMode.value = m; u.uSrcTex.value = m ? st!.src!.tex[k] : null; u.uSrcOff.value.copy(m ? st!.src!.off : new THREE.Vector2());
+}
+/** The projection image, as the camera sees it now, laid into texture space (null without an image). */
+export function stencilUV(): RT | null {
+  const P = S.stencil; if (!P.url) return null;
+  const tex = getTex(P.url); if (!tex) return null;
+  const img: any = tex.image; const r = view.rect3D(); const cam = view.camera;
+  cam.updateMatrixWorld(); modelGroup.updateMatrixWorld(true);
+  const u = matStencilUV.uniforms;
+  u.uImg.value = tex; u.uCenter.value.set(P.x, P.y); u.uScale.value = P.scale; u.uRot.value = THREE.MathUtils.degToRad(P.rot);
+  u.uAspV.value = r.width / Math.max(1, r.height); u.uAspI.value = img ? img.width / Math.max(1, img.height) : 1;
+  u.uMVP.value.copy(cam.projectionMatrix).multiply(cam.matrixWorldInverse).multiply(modelMesh.matrixWorld);
+  const rt = makeRT(RES, RES); renderUV(matStencilUV, rt, uvMesh); uvMesh.material = matMask;
+  return rt;
+}
+
+export interface Dab { p: THREE.Vector3; n: THREE.Vector3; r: number; f: number; t?: THREE.Vector3 }
+interface LiveStroke {
+  layer: Layer; mode: 'paint' | 'erase'; modeCode: number; keys: string[]; chs: Ch[];
+  values: Record<string, number[]>; opacity: number; variants: THREE.Matrix4[]; useDepth: boolean; pending: Dab[]; any: boolean;
+  alpha: THREE.Texture | null; alphaA: boolean;
+  effect: MaskEffect | null; maskValue: number; holder: Record<string, RT | undefined>;
+  pending2: { u: number; v: number; r: number; f: number }[];
+  /** Stroke value from textures (projection, clone): mode per key (see srcVal in the shaders), shared offset. */
+  src?: { mode: Record<string, number>; tex: Record<string, THREE.Texture | null>; off: THREE.Vector2; needOff: boolean; owned: RT[] };
+  /** Smudge: the layer is changed dab by dab; these are the textures from before the stroke (for undo). */
+  smudge?: { orig: Record<string, RT>; prev: THREE.Vector2 | null; cur: THREE.Vector2 | null };
+}
+export const live = { stroke: null as LiveStroke | null };
+/** When set, the next click on the model reports its UV instead of painting (used by colour selection). */
+export const pickHook = { fn: null as null | ((uv: THREE.Vector2) => void) };
+export function readAt(rt: RT, uv: THREE.Vector2): number[] {
+  const px = new Uint8Array(4); matPick.uniforms.uSrc.value = rt.texture; matPick.uniforms.uAt.value.copy(uv); pass(matPick, pickRT); renderer.readRenderTargetPixels(pickRT, 0, 0, 1, 1, px); return [px[0] / 255, px[1] / 255, px[2] / 255];
+}
+
+export function chValue(ch: string, src: { v: any }): number[] {
+  if (ch === 'color') { const [r, g, b] = hexToRgb(src.v); return [r, g, b, 1]; }
+  return [src.v, src.v, src.v, 1];
+}
+
+// symmetry lives in ./symmetry (planes, radial copies, their display and handles)
+import { symVariants } from './symmetry';
+export { symVariants };
+
+// ---------------------------------------------------------------- occlusion depth maps (one per mirror variant)
+let depthRTs: RT[] = []; let depthSize = [0, 0];
+function renderDepthMaps(variants: THREE.Matrix4[]) {
+  const r = view.rect3D();
+  const w = Math.max(1, Math.round(r.width)), h = Math.max(1, Math.round(r.height));
+  if (depthSize[0] !== w || depthSize[1] !== h || depthRTs.length < variants.length) {
+    for (const d of depthRTs) d.dispose();
+    depthRTs = variants.map(() => makeRT(w, h, { type: FLOAT_OK ? THREE.FloatType : THREE.UnsignedByteType, nearest: true, depth: true }));
+    depthSize = [w, h];
+  }
+  const cam = view.camera; cam.updateMatrixWorld(); modelGroup.updateMatrixWorld(true);
+  depthMesh.matrix.copy(modelMesh.matrixWorld); depthMesh.matrixWorldNeedsUpdate = true;
+  matDepth.uniforms.uFar.value = cam.far;
+  variants.forEach((m, i) => {
+    matDepth.uniforms.uRefl.value.copy(m);
+    renderer.setRenderTarget(depthRTs[i]); renderer.setClearColor(0xffffff, 1); renderer.clear(); renderer.render(depthScene, cam);
+  });
+  renderer.setClearColor(0x000000, 0);
+}
+
+// ---------------------------------------------------------------- strokes
+/** Which paint effect a mask stroke goes into; creates a black mask / paint effect when needed. */
+export function maskTarget(L: Layer): MaskEffect | null {
+  const sel = activeEffect();
+  if (sel && sel.type === 'paint') return sel;
+  if (!L.mask) {
+    if (S.tool === 'poly') { // polygon fill places the layer on the faces you click: black mask, paint white
+      layerChange(L, 'add black mask', () => { L.mask = newMask(0); });
+      if (S.brush.maskValue < 0.5) { S.brush.maskValue = 1; bus.emit('brush-material'); }
+      toast('Added a black mask. Filled polygons show this layer.');
+    } else {
+    // a white mask keeps everything visible; the brush then paints black so strokes cut the layer away (X swaps)
+    layerChange(L, 'add white mask', () => { L.mask = newMask(1); });
+    if (S.brush.maskValue > 0.5) { S.brush.maskValue = 0; bus.emit('brush-material'); }
+    toast('Added a white mask. The brush now paints black into it to hide this layer; press X to paint white.', 'ok', undefined, 5000);
+    }
+  }
+  const top = [...L.mask!.effects].reverse().find((e) => e.type === 'paint');
+  if (top) { S.effect = top.id; return top; }
+  const e = newEffect('paint'); e.name = 'Paint';
+  layerChange(L, 'add paint effect', () => { L.mask!.effects.push(e); });
+  S.effect = e.id; S.target = 'mask'; bus.emit('layers');
+  return e;
+}
+
+export function beginStroke(mode: 'paint' | 'erase', o: { useDepth?: boolean; opacity?: number; alpha?: boolean; kind?: 'stencil' | 'clone' | 'smudge' | null } = {}): boolean {
+  const L = activeLayer(); const md = M.model;
+  if (!md || !L) { toast('Add a layer first'); return false; }
+  if (!L.visible) { toast('The selected layer is hidden. Show it to paint.'); return false; }
+  if (L.type === 'folder' && S.target !== 'mask') { toast('Folders hold layers. Select a layer, or the folder’s mask, to paint.'); return false; }
+  let keys: string[]; let chs: Ch[]; let effect: MaskEffect | null = null; let holder: Record<string, RT | undefined>;
+  if (L.type === 'paint' && S.target !== 'mask') {
+    keys = PAINT_CH.filter((c) => (S.ch as any)[c].on); chs = keys.slice() as Ch[]; holder = L.rt as any;
+    if (!keys.length) { toast('Turn on at least one channel in the brush material'); return false; }
+    // the eraser also takes away live path / decal paint (kept in the layer's path-erase mask until baked)
+    if (mode === 'erase' && (L.paths?.length || (L as any).decals?.length)) { ensurePathErase(L); keys.push('pe'); for (const c of PAINT_CH) if (!chs.includes(c)) chs.push(c); }
+  } else {
+    effect = maskTarget(L); if (!effect) return false;
+    keys = ['m']; chs = layerChannels(L); holder = effect.rts as any; S.target = 'mask';
+  }
+  const modeCode = mode === 'erase' ? 1 : 0;
+  const values: Record<string, number[]> = {}; for (const c of PAINT_CH) values[c] = chValue(c, (S.ch as any)[c]);
+  const mv = S.brush.maskValue; values.m = [mv, mv, mv, 1]; values.pe = [1, 1, 1, 1];
+  const variants = symVariants();
+  const useDepth = o.useDepth ?? S.brush.occlusion;
+  fillRT(G.stroke, [0, 0, 0, 0]);
+  if (useDepth) renderDepthMaps(variants);
+  const al = o.alpha === false ? null : S.brush.alpha;
+  const alpha = al ? getTex(al.url) : null;
+  live.stroke = { layer: L, mode, modeCode, keys, chs, values, opacity: o.opacity ?? S.brush.opacity, variants, useDepth, pending: [], any: false, alpha, alphaA: !!al?.useAlphaChannel, effect, maskValue: mv, holder, pending2: [] };
+  const st = live.stroke;
+  const kind = o.kind ?? (mode === 'paint' && (S.tool === 'stencil' || S.tool === 'clone' || S.tool === 'smudge') ? S.tool : null);
+  if (kind === 'stencil') {
+    const rt = stencilUV(); if (!rt) { live.stroke = null; toast('Pick a projection image first (Properties, or drag one from the assets).'); return false; }
+    const m: Record<string, number> = {}; const t: Record<string, THREE.Texture | null> = {};
+    for (const k of keys) { m[k] = k === 'color' ? 1 : k === 'm' ? 3 : k === 'pe' ? 0 : 2; t[k] = rt.texture; }
+    st.src = { mode: m, tex: t, off: new THREE.Vector2(), needOff: false, owned: [rt] };
+  } else if (kind === 'clone') {
+    if (!PT.cloneSrc) { live.stroke = null; toast('Ctrl+click the model to set where the clone tool copies from.'); return false; }
+    const m: Record<string, number> = {}; const t: Record<string, THREE.Texture | null> = {}; const owned: RT[] = [];
+    for (const k of keys) {
+      if (k === 'pe') { m[k] = 0; t[k] = null; continue; }
+      if (k === 'm') { m[k] = 1; t[k] = holder.m!.texture; continue; }
+      const out = G.out[k as Ch]; if (!out) { m[k] = 0; t[k] = null; continue; }
+      const cp = makeRT(RES, RES, { type: HF }); const c = matCopy.uniforms; c.uSrc.value = out.texture; c.uMode.value = 0; c.uFlipV.value = 0; c.uLin.value = 0; pass(matCopy, cp);
+      owned.push(cp); m[k] = 1; t[k] = cp.texture;
+    }
+    const aligned = S.clone.aligned && PT.cloneOff;
+    st.src = { mode: m, tex: t, off: aligned ? PT.cloneOff!.clone() : new THREE.Vector2(), needOff: !aligned, owned };
+  } else if (kind === 'smudge') {
+    st.keys = st.keys.filter((k) => k !== 'pe');
+    st.smudge = { orig: {}, prev: null, cur: null };
+    for (const k of st.keys) st.smudge.orig[k] = holder[k]!;
+  }
+  return true;
+}
+
+export function flushDabs() {
+  const st = live.stroke;
+  if (!st || (!st.pending.length && !st.pending2.length)) return;
+  if (st.smudge) fillRT(G.stroke, [0, 0, 0, 0]);
+  if (st.pending2.length) {
+    const u2 = matDab2D.uniforms; u2.uHard.value = Math.min(0.97, S.brush.hardness); u2.uShape.value.set(Math.max(0.02, S.brush.stretch ?? 1), S.brush.skew ?? 0, (S.brush.angle * Math.PI) / 180);
+    u2.uUseAlpha.value = st.alpha ? 1 : 0; u2.uAlpha.value = st.alpha; u2.uAlphaA.value = st.alphaA ? 1 : 0;
+    for (let i = 0; i < st.pending2.length; i += MAXD2) {
+      const batch = st.pending2.slice(i, i + MAXD2);
+      batch.forEach((d, j) => dab2Arr[j].set(d.u, d.v, d.r, d.f));
+      u2.uCount.value = batch.length;
+      const ac = renderer.autoClear; renderer.autoClear = false; pass(matDab2D, G.stroke); renderer.autoClear = ac;
+    }
+    st.pending2.length = 0; st.any = true;
+  }
+  if (st.pending.length) {
+    const u = matDab.uniforms; const cam = view.camera;
+    cam.updateMatrixWorld();
+    u.uProj.value.copy(cam.projectionMatrix); u.uFar.value = cam.far; u.uUseDepth.value = st.useDepth ? 1 : 0;
+    u.uBias.value = (0.012 * 1.6) / cam.far; u.uHard.value = Math.min(0.97, S.brush.hardness);
+    u.uWrap.value = Math.cos(THREE.MathUtils.degToRad(S.brush.wrap));
+    u.uUseAlpha.value = st.alpha ? 1 : 0; u.uAlpha.value = st.alpha; u.uAlphaA.value = st.alphaA ? 1 : 0;
+    u.uShape.value.set(Math.max(0.02, S.brush.stretch ?? 1), S.brush.skew ?? 0);
+    // geometry mask: dabs skip the triangles of parts this layer (or a folder around it) hides, so paint cannot bleed onto them
+    const gf = strokeGeoFlags(st.layer); u.uHasGeo.value = gf ? 1 : 0; u.uGeoFlags.value = gf;
+    const sc = S.brush.screen; const stex = sc.on && sc.url ? getTex(sc.url) : null;
+    u.uScrOn.value = stex ? 1 : 0; u.uScr.value = stex; u.uScrScale.value = sc.scale; u.uScrInv.value = sc.invert ? 1 : 0;
+    { const vr = view.rect3D(); const img: any = stex?.image; u.uScrAsp.value = (vr.width / Math.max(1, vr.height)) / (img ? img.width / Math.max(1, img.height) : 1); }
+    // many dabs (particles, fast strokes): group them by place so each batch touches only a small part of the model,
+    // then draw just the triangles near that batch instead of the whole mesh (the expensive part on big models)
+    if (st.pending.length > MAXD && !st.smudge) sortDabsByCell(st.pending);
+    const ext = Math.max(1, S.brush.stretch ?? 1) * (1 + Math.abs(S.brush.skew ?? 0)) * (st.alpha ? 1.45 : 1.02);
+    st.variants.forEach((m, vi) => {
+      u.uRefl.value.copy(m);
+      u.uMV.value.copy(cam.matrixWorldInverse).multiply(modelMesh.matrixWorld).multiply(m);
+      u.uDepth.value = st.useDepth ? depthRTs[vi].texture : null;
+      for (let i = 0; i < st.pending.length; i += MAXD) {
+        const to = Math.min(st.pending.length, i + MAXD);
+        for (let k = i; k < to; k++) {
+          const d = st.pending[k], j = k - i;
+          dabArr[j].set(d.p.x, d.p.y, d.p.z, d.r); dabNArr[j].set(d.n.x, d.n.y, d.n.z, d.f);
+          const t = d.t || anyPerp(d.n); dabTArr[j].set(t.x, t.y, t.z, 0);
+        }
+        u.uCount.value = to - i;
+        // the triangles near this batch's stamps, where this copy lands (a mirrored or turned copy is elsewhere)
+        renderUV(matDab, G.stroke, nearMesh(st.pending, i, to, ext, m), true);
+      }
+    });
+    st.pending.length = 0; st.any = true;
+  }
+  if (S.brush.seamPad && !st.smudge) padSeams();
+  if (st.smudge) applySmudge(st);
+  if (st.effect && st.layer.mask) st.layer.mask.dirty = true;
+  markDirty(st.chs);
+}
+
+/** Near-dab subsets: a few reusable meshes sharing the model's vertex buffers, each with its own small index list. */
+const nearPool: THREE.Mesh[] = [];
+let nearBuf: Uint32Array[] = [];
+const _nb = new THREE.Box3(), _tb = new THREE.Box3();
+export const flushStats = { batches: 0, tris: 0, full: 0, off: false };
+function nearMesh(list: Dab[], from: number, to: number, ext: number, where: THREE.Matrix4, slot = 0): THREE.Mesh {
+  const full = M.model?.geometry as any; const bt = full?.boundsTree; const src = uvMesh.geometry;
+  flushStats.batches++;
+  if (!bt || !full.index || flushStats.off) { flushStats.full++; return uvMesh; }
+  _nb.makeEmpty();
+  for (let k = from; k < to; k++) { const d = list[k]; const r = d.r * ext; _nb.expandByPoint(_v.set(d.p.x - r, d.p.y - r, d.p.z - r)); _nb.expandByPoint(_v.set(d.p.x + r, d.p.y + r, d.p.z + r)); }
+  _nb.applyMatrix4(where);   // the symmetry copy being drawn (mirror / rotation): its stamps sit elsewhere on the model
+  // which faces belong to the texture set being painted (uvMesh holds only that set's index range)
+  const t = TS.sets.length > 1 ? TS.sets[TS.cur] : null; const lo = t ? t.range.start : 0, hi = t ? t.range.start + t.range.count : Infinity;
+  const total = (src.index ? src.index.count : full.index.count) / 3;
+  const idx = full.index.array as ArrayLike<number>;
+  let buf = nearBuf[slot]; if (!buf) buf = nearBuf[slot] = new Uint32Array(3072);
+  let n = 0; const limit = total * 0.55;
+  let tooMany = false;
+  bt.shapecast({
+    intersectsBounds: (box: THREE.Box3) => (tooMany ? 0 : _nb.intersectsBox(box) ? (_nb.containsBox(box) ? 2 : 1) : 0),
+    intersectsTriangle: (tri: any, f: number) => {
+      if (f < lo || f >= hi) return false;
+      _tb.makeEmpty(); _tb.expandByPoint(tri.a); _tb.expandByPoint(tri.b); _tb.expandByPoint(tri.c);
+      if (!_tb.intersectsBox(_nb)) return false;
+      if (n * 3 + 3 > buf.length) { const nb2 = new Uint32Array(buf.length * 2); nb2.set(buf); buf = nearBuf[slot] = nb2; }
+      buf[n * 3] = idx[f * 3]; buf[n * 3 + 1] = idx[f * 3 + 1]; buf[n * 3 + 2] = idx[f * 3 + 2]; n++;
+      if (n > limit) { tooMany = true; return true; }
+      return false;
+    },
+  });
+  if (tooMany) { flushStats.full++; return uvMesh; }
+  flushStats.tris += n;
+  let mesh = nearPool[slot];
+  if (!mesh) { mesh = nearPool[slot] = new THREE.Mesh(new THREE.BufferGeometry(), matMask); mesh.frustumCulled = false; }
+  let g = mesh.geometry;
+  // one index buffer per slot, reused (re-uploaded only for the part that changed); a bigger one replaces it when needed
+  const ia = g.index;
+  if (!ia || ia.array.length < n * 3) {
+    g.dispose(); g = mesh.geometry = new THREE.BufferGeometry();
+    const cap = Math.max(3072, 1 << Math.ceil(Math.log2(n * 3)));
+    const at = new THREE.BufferAttribute(new Uint32Array(cap), 1); at.setUsage(THREE.DynamicDrawUsage); g.setIndex(at);
+  }
+  for (const [k, a] of Object.entries(src.attributes)) if (g.attributes[k] !== a) g.setAttribute(k, a);
+  for (const k of Object.keys(g.attributes)) if (!src.attributes[k]) g.deleteAttribute(k);
+  const at = g.index!; (at.array as Uint32Array).set(buf.subarray(0, n * 3));
+  at.clearUpdateRanges(); at.addUpdateRange(0, n * 3); at.needsUpdate = true;
+  g.setDrawRange(0, n * 3);
+  return mesh;
+}
+const _v = new THREE.Vector3();
+/** Sort dabs into spatial cells (z-order-ish) so neighbouring dabs land in the same batch. Order inside a flush does
+ *  not change the result for normal paint (dabs combine by max/accumulate into the stroke buffer). */
+function sortDabsByCell(list: Dab[]) {
+  let rmax = 0; for (const d of list) rmax = Math.max(rmax, d.r);
+  const c = 1 / Math.max(1e-6, rmax * 6);
+  const key = (d: Dab) => { const x = Math.floor(d.p.x * c) & 1023, y = Math.floor(d.p.y * c) & 1023, z = Math.floor(d.p.z * c) & 1023; return part(x) | (part(y) << 1) | (part(z) << 2); };
+  const keyed = list.map((d) => [key(d), d] as const); keyed.sort((a, b) => a[0] - b[0]);
+  for (let i = 0; i < list.length; i++) list[i] = keyed[i][1];
+}
+function part(v: number) { v &= 1023; v = (v | (v << 16)) & 0x030000ff; v = (v | (v << 8)) & 0x0300f00f; v = (v | (v << 4)) & 0x030c30c3; v = (v | (v << 2)) & 0x09249249; return v; }
+/** Seams: carry the stroke a few texels past the UV island borders (into the empty space around them),
+ *  so texture filtering at a seam never reads unpainted pixels and no gap shows across a UV split. */
+let padA: RT | null = null, padB: RT | null = null;
+function padSeams() {
+  if (!padA || padA.width !== RES) { padA?.dispose(); padB?.dispose(); padA = makeRT(RES, RES, { type: HF, nearest: true }); padB = makeRT(RES, RES, { type: HF, nearest: true }); }
+  const u = matDilate.uniforms; u.uMask.value = G.mask.texture; u.uTexel.value.set(1 / RES, 1 / RES);
+  u.uTex.value = G.stroke.texture; u.uStep.value = 1; u.uFirst.value = 1; pass(matDilate, padA);
+  u.uTex.value = padA.texture; u.uStep.value = 2; u.uFirst.value = 0; pass(matDilate, padB);
+  const c = matCopy.uniforms; c.uSrc.value = padB.texture; c.uMode.value = 0; c.uFlipV.value = 0; c.uLin.value = 0; pass(matCopy, G.stroke);
+}
+/** Smudge: pull each touched texel from where the brush was a moment ago (in texture space). */
+function applySmudge(st: LiveStroke) {
+  const sm = st.smudge!; if (!sm.cur) return;
+  const d = sm.prev ? sm.cur.clone().sub(sm.prev) : new THREE.Vector2(); sm.prev = sm.cur.clone();
+  if (d.lengthSq() > 0.01) return; // jumped across a seam or between parts
+  const u = matSmudge.uniforms; u.uStroke.value = G.stroke.texture; u.uD.value.copy(d); u.uStr.value = S.smudge.strength * st.opacity;
+  const gc = strokeGeo(st.layer); u.uHasGeo.value = gc ? 1 : 0; u.uGeoT.value = gc ? gc.texture : null;
+  for (const k of st.keys) {
+    const old = st.holder[k]!; const nu = layerRT(k === 'm' ? 'mask' : k);
+    u.uOld.value = old.texture; pass(matSmudge, nu); st.holder[k] = nu;
+    if (old !== sm.orig[k]) old.dispose();
+  }
+  u.uHasGeo.value = 0; u.uGeoT.value = null;
+  if (st.layer.type === 'paint') st.layer.thumbDirty = true;
+}
+
+/** The mask that hides erased parts of a paint layer's live paths and decals (white = keep). */
+export function ensurePathErase(L: PaintLayer) {
+  const r = L.rt as any; if (!r.pe) { r.pe = layerRT('pe'); fillRT(r.pe, [1, 1, 1, 1]); }
+  return r.pe as RT;
+}
+/** The geometry mask a stroke on this layer obeys: its own, or the nearest folder's around it. */
+function strokeGeo(L: Layer) {
+  let X: Layer | null = L;
+  while (X) { const c = geoCover(X); if (c) return c; X = parentOf(X); }
+  return null;
+}
+const parentOf = (L: Layer): Layer | null => { for (const F of allLayers()) if (F.type === 'folder' && F.children.includes(L)) return F; return null; };
+export function endStroke(label?: string) {
+  const st = live.stroke;
+  if (!st) { stampSt.on = false; return; }
+  if (stampSt.on) placeStamp();
+  flushDabs();
+  live.stroke = null;
+  const L = st.layer;
+  const done = () => { if (st.src) for (const r of st.src.owned) r.dispose(); };
+  if (!st.any) { done(); if (st.effect) markMaskDirty(L); markDirty(st.chs); return; }
+  if (st.smudge) {
+    const e = { type: 'pixels' as const, layer: L, holder: st.holder, effect: st.effect || undefined, rts: { ...st.smudge.orig } as Record<string, RT>, label: label || 'smudge' };
+    L.thumbDirty = true; if (st.effect) { st.effect.thumbDirty = true; markMaskDirty(L); }
+    pushHistory(e as any); markDirty(st.chs); return;
+  }
+  if (st.src?.needOff === false && S.tool === 'clone') PT.cloneOff = st.src.off.clone();
+  const e = { type: 'pixels' as const, layer: L, holder: st.holder, effect: st.effect || undefined, rts: {} as Record<string, RT>, label: label || (st.mode === 'erase' ? 'erase' : st.effect ? 'paint mask' : 'stroke') };
+  const u = matCommit.uniforms; u.uStroke.value = G.stroke.texture; u.uOpacity.value = st.opacity; u.uMode.value = st.modeCode;
+  // geometry mask: the stroke is dropped on mesh parts this layer (or a folder around it) hides
+  const gc = strokeGeo(L); u.uHasGeo.value = gc ? 1 : 0; u.uGeoT.value = gc ? gc.texture : null;
+  for (const k of st.keys) {
+    const old = st.holder[k]!; const nu = layerRT(k === 'm' ? 'mask' : k);
+    u.uOld.value = old.texture; u.uVal.value.fromArray(st.values[k]);
+    setSrc(u, st, k);
+    pass(matCommit, nu); st.holder[k] = nu; e.rts[k] = old;
+  }
+  setSrc(u, null, ''); done();
+  u.uHasGeo.value = 0; u.uGeoT.value = null;
+  L.thumbDirty = true;
+  if (st.effect) { st.effect.thumbDirty = true; markMaskDirty(L); }
+  pushHistory(e as any); markDirty(st.chs);
+}
+export function cancelStroke() { const st = live.stroke; live.stroke = null; if (st) { if (st.src) for (const r of st.src.owned) r.dispose(); if (st.smudge) for (const k of st.keys) { if (st.holder[k] !== st.smudge.orig[k]) st.holder[k]!.dispose(); st.holder[k] = st.smudge.orig[k]; } if (st.effect) markMaskDirty(st.layer); markDirty(st.chs); } }
+
+// ---------------------------------------------------------------- surface queries
+const raycaster = new THREE.Raycaster(); (raycaster as any).firstHitOnly = true;
+const _ndc = new THREE.Vector2();
+export interface Hit { world: THREE.Vector3; local: THREE.Vector3; n: THREE.Vector3; uv: THREE.Vector2 | null; face: number; dist: number }
+/** Is this triangle in a texture set that is shown? (hidden sets are not there for the mouse or the brush) */
+export function faceShown(f: number) {
+  if (!TS.sets.some((t) => !t.visible)) return true;
+  for (const t of TS.sets) if (f >= t.range.start && f < t.range.start + t.range.count) return t.visible;
+  return true;
+}
+/** Ray hits on the model, nearest first, skipping hidden texture sets. */
+export function intersectShown(rc: THREE.Raycaster) {
+  if (!TS.sets.some((t) => !t.visible)) return rc.intersectObject(modelMesh, false);
+  const fo = (rc as any).firstHitOnly; (rc as any).firstHitOnly = false;
+  const hits = rc.intersectObject(modelMesh, false).filter((h) => faceShown(h.faceIndex!));
+  (rc as any).firstHitOnly = fo; return hits.slice(0, 1);
+}
+export function raycastAt(x: number, y: number): Hit | null {
+  if (!M.model) return null;
+  const r = view.rect3D();
+  if (x < r.left || x > r.right || y < r.top || y > r.bottom) return null;
+  _ndc.set(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1);
+  raycaster.setFromCamera(_ndc, view.camera);
+  const hits = intersectShown(raycaster);
+  if (!hits.length) return null;
+  const hh = hits[0]; const local = modelMesh.worldToLocal(hh.point.clone());
+  return { world: hh.point.clone(), local, n: hh.face!.normal.clone(), uv: hh.uv ? hh.uv.clone() : null, face: hh.faceIndex!, dist: hh.distance };
+}
+/** Where the cursor ray meets a plane given in model space (for handles that lie off the mesh). */
+export function rayPlaneAt(x: number, y: number, p: THREE.Vector3, n: THREE.Vector3): THREE.Vector3 | null {
+  const r = view.rect3D();
+  _ndc.set(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1);
+  raycaster.setFromCamera(_ndc, view.camera);
+  const wp = modelMesh.localToWorld(p.clone()); const wn = n.clone().transformDirection(modelMesh.matrixWorld).normalize();
+  const hit = raycaster.ray.intersectPlane(new THREE.Plane().setFromNormalAndCoplanarPoint(wn, wp), new THREE.Vector3());
+  return hit ? modelMesh.worldToLocal(hit) : null;
+}
+export function worldPerPixel(worldPoint: THREE.Vector3) {
+  const cam = view.camera; const camDir = new THREE.Vector3(); cam.getWorldDirection(camDir);
+  const depth = Math.max(0.01, worldPoint.clone().sub(cam.position).dot(camDir));
+  return (2 * depth * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2))) / Math.max(1, view.rect3D().height);
+}
+function triNormal(face: number) {
+  const g = M.model!.geometry!; const idx = g.index!; const P = g.attributes.position as THREE.BufferAttribute;
+  const a = new THREE.Vector3().fromBufferAttribute(P, idx.getX(face * 3));
+  const b = new THREE.Vector3().fromBufferAttribute(P, idx.getX(face * 3 + 1));
+  const c = new THREE.Vector3().fromBufferAttribute(P, idx.getX(face * 3 + 2));
+  return b.sub(a).cross(c.sub(a)).normalize();
+}
+export function snapToSurface(p: THREE.Vector3) {
+  const res = (M.model!.geometry as any).boundsTree.closestPointToPoint(p, {});
+  if (!res) return null;
+  return { p: res.point.clone() as THREE.Vector3, n: triNormal(res.faceIndex), face: res.faceIndex as number };
+}
+/** Stretched or skewed brushes need the stamp's direction even without an alpha. */
+export const brushShaped = () => Math.abs((S.brush.stretch ?? 1) - 1) > 1e-4 || Math.abs(S.brush.skew ?? 0) > 1e-4;
+function anyPerp(n: THREE.Vector3) { const a = Math.abs(n.y) < 0.9 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0); return a.cross(n).normalize(); }
+const _camR = new THREE.Vector3();
+/** Stamp orientation: camera-right projected on the surface, rotated by the brush angle. */
+export function stampTangent(n: THREE.Vector3, angleDeg: number, dirLocal?: THREE.Vector3) {
+  let t: THREE.Vector3;
+  if (dirLocal && dirLocal.lengthSq() > 1e-12) t = dirLocal.clone();
+  else {
+    _camR.setFromMatrixColumn(view.camera.matrixWorld, 0);
+    const inv = new THREE.Matrix4().copy(modelMesh.matrixWorld).invert();
+    t = _camR.clone().transformDirection(inv);
+  }
+  t.addScaledVector(n, -t.dot(n));
+  if (t.lengthSq() < 1e-10) t = anyPerp(n); else t.normalize();
+  if (angleDeg) { const a = THREE.MathUtils.degToRad(angleDeg); const b = new THREE.Vector3().crossVectors(n, t); t.multiplyScalar(Math.cos(a)).addScaledVector(b, Math.sin(a)).normalize(); }
+  return t;
+}
+
+// ---------------------------------------------------------------- freehand
+/** Pen pressure through the brush's curve (cubic Bézier from 0,0 to 1,1 with two inner points). */
+export function pressureCurve(p: number) {
+  const c = S.brush.pCurve; if (!c || p >= 1 || (c[0] === c[1] && c[2] === c[3])) return p;
+  const bx = (t: number) => 3 * (1 - t) * (1 - t) * t * c[0] + 3 * (1 - t) * t * t * c[2] + t * t * t;
+  const by = (t: number) => 3 * (1 - t) * (1 - t) * t * c[1] + 3 * (1 - t) * t * t * c[3] + t * t * t;
+  let lo = 0, hi = 1; for (let i = 0; i < 20; i++) { const m = (lo + hi) / 2; if (bx(m) < p) lo = m; else hi = m; }
+  return clamp(by((lo + hi) / 2), 0, 1);
+}
+export const drag = { last: { x: 0, y: 0 }, rem: 0, lastLocal: null as THREE.Vector3 | null, lazy: { x: 0, y: 0 }, dir: { x: 1, y: 0 } };
+const brushPx = (pr: number) => S.brush.size * (S.brush.pressureSize ? clamp(pr, S.brush.minSize, 1) : 1);
+function dabAtScreen(x: number, y: number, pr: number) {
+  const st = live.stroke!; const B = S.brush; pr = pressureCurve(pr);
+  if (B.posJitter > 0) { const a = Math.random() * Math.PI * 2, r = Math.random() * B.posJitter * B.size; x += Math.cos(a) * r; y += Math.sin(a) * r; }
+  const hit = raycastAt(x, y); if (!hit) return null;
+  if (hit.uv) {
+    if (st.src?.needOff && PT.cloneSrc) { st.src.off.copy(PT.cloneSrc).sub(hit.uv); st.src.needOff = false; }
+    if (st.smudge) st.smudge.cur = hit.uv.clone();
+  }
+  let wr = (brushPx(pr) / 2) * worldPerPixel(hit.world);
+  if (S.tool === 'particle' && st.mode === 'paint') { spawnParticles(hit, wr / modelScale()); drag.lastLocal = hit.local.clone(); return null; }
+  if (B.sizeJitter > 0) wr *= 1 - B.sizeJitter * Math.random();
+  let f = B.flow * (B.pressureFlow ? clamp(pr, B.minFlow, 1) : 1);
+  if (B.flowJitter > 0) f *= 1 - B.flowJitter * Math.random();
+  const d: Dab = { p: hit.local, n: hit.n, r: wr / modelScale(), f };
+  if (st.alpha || brushShaped()) {
+    let ang = B.angle + (B.angleJitter ? (Math.random() * 2 - 1) * B.angleJitter : 0);
+    if (B.followPath) ang += THREE.MathUtils.radToDeg(Math.atan2(-drag.dir.y, drag.dir.x));
+    d.t = stampTangent(hit.n, ang);
+  }
+  st.pending.push(d); drag.lastLocal = hit.local.clone();
+  return d;
+}
+// Stamp mode: one stamp per press. It goes down when the button is let go; dragging first sets its size (the edge
+// follows the cursor) and its turn (it points where you drag). The brush's own size and angle come back afterwards.
+const stampSt = { on: false, x: 0, y: 0, pr: 1, size: 0, angle: 0, moved: false };
+export const stamping = () => stampSt.on;
+export function strokeStart(x: number, y: number, pr: number) {
+  drag.last = { x, y }; drag.lazy = { x, y }; drag.rem = 0; drag.dir = { x: 1, y: 0 };
+  if (S.brush.stamp && (S.tool === 'brush' || S.tool === 'eraser')) { Object.assign(stampSt, { on: true, x, y, pr, size: S.brush.size, angle: S.brush.angle, moved: false }); return; }
+  dabAtScreen(x, y, pr); drag.rem = Math.max(1, S.brush.spacing * brushPx(pr));
+}
+function stampDrag(x: number, y: number) {
+  const dx = x - stampSt.x, dy = y - stampSt.y, d = Math.hypot(dx, dy);
+  if (!stampSt.moved && d < 6) return; stampSt.moved = true;
+  S.brush.size = Math.max(4, Math.min(1200, d * 2)); S.brush.angle = Math.round(THREE.MathUtils.radToDeg(Math.atan2(-dy, dx)));
+}
+function placeStamp() {
+  stampSt.on = false;
+  const sx = S.brush.size, sa = S.brush.angle, sj = S.brush.posJitter; S.brush.posJitter = 0;
+  dabAtScreen(stampSt.x, stampSt.y, stampSt.pr);
+  S.brush.posJitter = sj;
+  if (stampSt.moved) { S.brush.size = stampSt.size; S.brush.angle = stampSt.angle; void sx; void sa; }
+}
+export function strokeTo(x: number, y: number, pr: number) {
+  if (stampSt.on) { stampDrag(x, y); return; }
+  const step = Math.max(1, S.brush.spacing * brushPx(pr));
+  const dx = x - drag.last.x, dy = y - drag.last.y, d = Math.hypot(dx, dy);
+  if (d <= 0) return;
+  drag.dir = { x: dx / d, y: dy / d };
+  let travelled = 0;
+  while (travelled + drag.rem <= d) { travelled += drag.rem; const t = travelled / d; dabAtScreen(drag.last.x + dx * t, drag.last.y + dy * t, pr); drag.rem = step; }
+  drag.rem -= d - travelled;
+  drag.last = { x, y };
+}
+
+// ---------------------------------------------------------------- 2D view painting (UV space)
+export function dab2D(u: number, v: number, rUV: number, pr: number) {
+  const st = live.stroke; if (!st) return; pr = pressureCurve(pr);
+  const B = S.brush;
+  const f = B.flow * (B.pressureFlow ? clamp(pr, B.minFlow, 1) : 1);
+  st.pending2.push({ u, v, r: rUV * (B.pressureSize ? clamp(pr, B.minSize, 1) : 1), f });
+}
+
+// ---------------------------------------------------------------- dabs along a 3D polyline (path tool, straight lines)
+export function pathDabs(pts: THREE.Vector3[], o: { dash?: number; gap?: number; taperStart?: number; taperEnd?: number; radius?: number } = {}): Dab[] {
+  if (pts.length < 2) return [];
+  const cum = [0]; for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + pts[i].distanceTo(pts[i - 1]));
+  const Ltot = cum[cum.length - 1]; if (Ltot <= 0) return [];
+  const centroid = new THREE.Vector3(); pts.forEach((p) => centroid.add(p)); centroid.multiplyScalar(1 / pts.length);
+  const cw = modelMesh.localToWorld(centroid.clone());
+  const rBase = o.radius ?? ((S.brush.size / 2) * worldPerPixel(cw)) / modelScale();
+  const step = Math.max(rBase * Math.max(0.05, S.brush.spacing), Ltot / 20000);
+  const diam = rBase * 2; const dash = o.dash || 0; const dashOn = dash > 0; const period = (dash + (o.gap ?? 1)) * diam;
+  const out: Dab[] = []; let seg = 0; const useAlpha = !!S.brush.alpha;
+  for (let s = 0; s <= Ltot + 1e-9; s += step) {
+    if (dashOn && s % period > dash * diam) continue;
+    while (seg < cum.length - 2 && cum[seg + 1] < s) seg++;
+    const t = (s - cum[seg]) / Math.max(1e-12, cum[seg + 1] - cum[seg]);
+    const p = pts[seg].clone().lerp(pts[seg + 1], clamp(t, 0, 1));
+    const sn = snapToSurface(p); if (!sn) continue;
+    const uu = s / Ltot; let f = 1;
+    if (o.taperStart) f = Math.min(f, uu / o.taperStart);
+    if (o.taperEnd) f = Math.min(f, (1 - uu) / o.taperEnd);
+    const d: Dab = { p: sn.p, n: sn.n, r: rBase * Math.max(0.06, clamp(f, 0, 1)), f: S.brush.flow };
+    if (useAlpha || brushShaped()) d.t = stampTangent(sn.n, S.brush.angle, pts[seg + 1].clone().sub(pts[seg]));
+    out.push(d);
+  }
+  return out;
+}
+export function straightLine(a: THREE.Vector3, b: THREE.Vector3) { const pts = []; for (let i = 0; i <= 64; i++) pts.push(a.clone().lerp(b, i / 64)); return pts; }
+
+// ---------------------------------------------------------------- path tool data
+export interface Anchor { p: THREE.Vector3; n: THREE.Vector3; sharp: boolean }
+export const path = { anchors: [] as Anchor[] };
+/** The path as one point list per segment (cubic Béziers through the anchors). */
+export function pathSegments(A: Anchor[] = path.anchors, closedOpt = S.path.closed): THREE.Vector3[][] {
+  const n = A.length; if (n < 2) return [];
+  const closed = closedOpt && n > 2; const segs = closed ? n : n - 1;
+  const T = A.map((a, i) => {
+    if (a.sharp) return new THREE.Vector3();
+    const prev = closed ? A[(i - 1 + n) % n].p : A[Math.max(i - 1, 0)].p;
+    const next = closed ? A[(i + 1) % n].p : A[Math.min(i + 1, n - 1)].p;
+    return next.clone().sub(prev).multiplyScalar(0.5);
+  });
+  const out: THREE.Vector3[][] = [];
+  for (let s = 0; s < segs; s++) {
+    const i = s, j = (s + 1) % n; const P0 = A[i].p, P3 = A[j].p;
+    const P1 = P0.clone().addScaledVector(T[i], 1 / 3), P2 = P3.clone().addScaledVector(T[j], -1 / 3);
+    const steps = 28; const pts: THREE.Vector3[] = [];
+    for (let k = 0; k <= steps; k++) {
+      const t = k / steps, mt = 1 - t;
+      pts.push(new THREE.Vector3().addScaledVector(P0, mt * mt * mt).addScaledVector(P1, 3 * mt * mt * t).addScaledVector(P2, 3 * mt * t * t).addScaledVector(P3, t * t * t));
+    }
+    out.push(pts);
+  }
+  return out;
+}
+export function pathCurve(A: Anchor[] = path.anchors, closed = S.path.closed): THREE.Vector3[] {
+  const pts: THREE.Vector3[] = [];
+  pathSegments(A, closed).forEach((seg, i) => pts.push(...(i ? seg.slice(1) : seg)));
+  return pts;
+}
+/** Brush radius in model units for the current brush size at a point (paths keep it fixed once made). */
+export function brushRadiusAt(local: THREE.Vector3) { return ((S.brush.size / 2) * worldPerPixel(modelMesh.localToWorld(local.clone()))) / modelScale(); }
+// ---- path editing history: every click, drag, insert and delete can be undone
+// an arc path keeps its arc on the point list (anchors.arc): snapshots carry it too
+const arcCopy = (a: any) => (a ? { c: a.c.clone(), ex: a.ex.clone(), ey: a.ey.clone(), start: a.start, sweep: a.sweep, rev: a.rev } : undefined);
+export const pathSnap = () => { const s: any = path.anchors.map((a) => ({ p: a.p.clone(), n: a.n.clone(), sharp: a.sharp })); const arc = arcCopy((path.anchors as any).arc); if (arc) s.arc = arc; return s as Anchor[]; };
+/** Hooks set by the live path module: which stored path the editor is on, and how to bring it back. */
+export const pathHooks = { current: () => null as any, select: (_ps: any) => {} };
+function pathRestore(s: Anchor[], ps: any) {
+  if (ps && pathHooks.current() !== ps) pathHooks.select(ps);
+  const A = ps ? ps.anchors : path.anchors;
+  A.length = 0; for (const a of s) A.push({ p: a.p.clone(), n: a.n.clone(), sharp: a.sharp });
+  const arc = arcCopy((s as any).arc); if (arc) (A as any).arc = arc; else delete (A as any).arc;
+  if (arc && A === path.anchors) S.path.closed = arc.sweep >= 359.5;
+  bus.emit('path');
+}
+export function commitPathEdit(before: Anchor[], label: string) {
+  const after = pathSnap();
+  const arcSig = (x: any) => (x.arc ? JSON.stringify([x.arc.c, x.arc.ex, x.arc.ey, x.arc.start, x.arc.sweep, x.arc.rev]) : '');
+  const same = arcSig(before) === arcSig(after) && before.length === after.length && before.every((a, i) => a.sharp === after[i].sharp && a.p.distanceToSquared(after[i].p) < 1e-14);
+  if (same) return;
+  const ps = pathHooks.current();
+  pushHistory(structEntry(label, () => pathRestore(after, ps), () => pathRestore(before, ps)));
+}
+export function clearPath() { const b = pathSnap(); path.anchors.length = 0; bus.emit('path'); if (b.length) commitPathEdit(b, 'clear path'); }
+export function removeLastPathPoint() { if (!path.anchors.length) return; const b = pathSnap(); path.anchors.pop(); bus.emit('path'); commitPathEdit(b, 'remove path point'); }
+export function applyPath() {
+  if (pathHooks.current()) { pathHooks.select(null); toast('Path finished. Click its line later to edit it again.'); return; }
+  const pts = pathCurve(); if (pts.length < 2) { toast('Place at least two points on the model'); return; }
+  if (!beginStroke(S.path.erase ? 'erase' : 'paint', { useDepth: false })) return;
+  live.stroke!.pending.push(...pathDabs(pts, S.path)); endStroke('path');
+  if (!S.path.keep) { path.anchors.length = 0; bus.emit('path'); }
+  toast('Path painted');
+}
+
+// ---------------------------------------------------------------- polygon fill
+// Modes, like Substance's polygon fill: one triangle, a flat face (neighbours within an angle),
+// a UV island, a connected mesh element, or a whole mesh/material part.
+function flood(seed: number, accept: (t: number, n: number) => boolean) {
+  const { nb } = ensureAdjacency();
+  const seen = new Uint8Array(nb.length / 3); const out: number[] = []; const st = [seed]; seen[seed] = 1;
+  while (st.length) {
+    const t = st.pop()!; out.push(t);
+    for (let e = 0; e < 3; e++) { const n = nb[t * 3 + e]; if (n >= 0 && !seen[n] && accept(t, n)) { seen[n] = 1; st.push(n); } }
+  }
+  return out;
+}
+/** UV island id per triangle: triangles that share a corner with the same position and UV. */
+function uvIslandIds(): Int32Array {
+  const md = M.model as any; if (md._islands) return md._islands;
+  const g = md.geometry as THREE.BufferGeometry; const idx = g.index!.array; const P = g.attributes.position.array as Float32Array, U = g.attributes.uv.array as Float32Array;
+  const T = idx.length / 3; const par = new Int32Array(T); for (let i = 0; i < T; i++) par[i] = i;
+  const find = (x: number): number => { while (par[x] !== x) { par[x] = par[par[x]]; x = par[x]; } return x; };
+  const q = (v: number) => Math.round(v * 1e5);
+  const owner = new Map<string, number>();
+  for (let t = 0; t < T; t++) for (let k = 0; k < 3; k++) {
+    const v = idx[t * 3 + k]; const key = q(P[v * 3]) + ',' + q(P[v * 3 + 1]) + ',' + q(P[v * 3 + 2]) + '|' + q(U[v * 2]) + ',' + q(U[v * 2 + 1]);
+    const o = owner.get(key); if (o === undefined) owner.set(key, t); else { const a = find(o), b = find(t); if (a !== b) par[a] = b; }
+  }
+  const ids = new Int32Array(T); for (let t = 0; t < T; t++) ids[t] = find(t);
+  md._islands = ids; return ids;
+}
+/** Distance from the click to edge e of triangle t (3D or UV, depending on where the click was). */
+export type EdgeDist = (t: number, e: number) => number;
+export const polyInfo = { key: '' };
+export function polyFaces(face: number, near?: EdgeDist): number[] {
+  const md = M.model!; const mode = S.poly.mode;
+  if (mode === 'tri') return [face];
+  if (mode === 'polygon') { const pg = polygons(); return pg.tris[pg.of[face]]; }
+  if (mode === 'loop') return loopFaces(face, near);
+  if (mode === 'face') {
+    const { fn } = ensureAdjacency(); const cosT = Math.cos(THREE.MathUtils.degToRad(S.poly.angle));
+    return flood(face, (t, n) => fn[n * 3] * fn[t * 3] + fn[n * 3 + 1] * fn[t * 3 + 1] + fn[n * 3 + 2] * fn[t * 3 + 2] >= cosT);
+  }
+  if (mode === 'element') return flood(face, () => true);
+  const ids: ArrayLike<number> | undefined = mode === 'island' ? uvIslandIds() : md.part;
+  if (!ids) return [face];
+  const id = ids[face]; const out: number[] = []; for (let t = 0; t < ids.length; t++) if (ids[t] === id) out.push(t);
+  return out;
+}
+
+// ---------------------------------------------------------------- polygons and edge loops
+// The mesh arrives as triangles. Quads and n-gons come back from the triangle order: loaders split each
+// polygon into a fan of consecutive triangles that share an edge, its first corner and its plane.
+interface Polys { of: Int32Array; tris: number[][] }
+function polygons(): Polys {
+  const md = M.model as any; if (md._polys) return md._polys;
+  const { nb, vid, fn } = ensureAdjacency(); const T = nb.length / 3;
+  const of = new Int32Array(T).fill(-1); const tris: number[][] = [];
+  const shares = (a: number, b: number) => { for (let e = 0; e < 3; e++) if (nb[a * 3 + e] === b) return true; return false; };
+  const dot = (a: number, b: number) => fn[a * 3] * fn[b * 3] + fn[a * 3 + 1] * fn[b * 3 + 1] + fn[a * 3 + 2] * fn[b * 3 + 2];
+  for (let t = 0; t < T; t++) {
+    if (of[t] >= 0) continue;
+    const id = tris.length; const list = [t]; of[t] = id; const apex = vid[t * 3];
+    let k = t + 1;
+    while (k < T && of[k] < 0 && shares(k - 1, k) && vid[k * 3] === apex && dot(t, k) > 0.995 && list.length < 64) { list.push(k); of[k] = id; k++; }
+    tris.push(list);
+  }
+  // meshes without fans (already triangulated in another order): pair each triangle with the neighbour across its longest edge
+  const quads = tris.filter((x) => x.length === 2).length;
+  if (quads < T * 0.15) {
+    const g = md.geometry as THREE.BufferGeometry; const idx = g.index!.array; const P = g.attributes.position.array as Float32Array;
+    const len = (t: number, e: number) => { const a = idx[t * 3 + e] * 3, b = idx[t * 3 + ((e + 1) % 3)] * 3; return Math.hypot(P[a] - P[b], P[a + 1] - P[b + 1], P[a + 2] - P[b + 2]); };
+    const longest = new Int8Array(T); for (let t = 0; t < T; t++) { let best = 0, bl = -1; for (let e = 0; e < 3; e++) { const l = len(t, e); if (l > bl) { bl = l; best = e; } } longest[t] = best; }
+    of.fill(-1); tris.length = 0;
+    for (let t = 0; t < T; t++) {
+      if (of[t] >= 0) continue;
+      const e = longest[t]; const n = nb[t * 3 + e];
+      if (n >= 0 && of[n] < 0 && nb[n * 3 + longest[n]] === t && dot(t, n) > 0.7) { of[t] = of[n] = tris.length; tris.push([t, n]); }
+      else { of[t] = tris.length; tris.push([t]); }
+    }
+  }
+  md._polys = { of, tris }; return md._polys;
+}
+interface BEdge { t: number; e: number; a: number; b: number }
+/** Outline edges of a polygon (its triangles' edges whose neighbour is another polygon). */
+function outline(pid: number, pg: Polys): BEdge[] {
+  const { nb, vid } = ensureAdjacency(); const out: BEdge[] = [];
+  for (const t of pg.tris[pid]) for (let e = 0; e < 3; e++) { const n = nb[t * 3 + e]; if (n >= 0 && pg.of[n] === pid) continue; out.push({ t, e, a: vid[t * 3 + e], b: vid[t * 3 + ((e + 1) % 3)] }); }
+  return out;
+}
+const sameEdge = (x: BEdge, y: BEdge) => (x.a === y.a && x.b === y.b) || (x.a === y.b && x.b === y.a);
+const opposite = (es: BEdge[], E: BEdge) => es.find((x) => x !== E && x.a !== E.a && x.a !== E.b && x.b !== E.a && x.b !== E.b) || null;
+/**
+ * Face loop, like Blender's Alt+click: the ring of quads that runs along the edge nearest the cursor.
+ * It stops at triangles, n-gons, open borders and where it meets itself.
+ */
+function loopFaces(face: number, near?: EdgeDist): number[] {
+  const pg = polygons(); const { nb } = ensureAdjacency(); const p0 = pg.of[face];
+  const es0 = outline(p0, pg);
+  if (es0.length !== 4) return pg.tris[p0];
+  let E = es0[0], bd = Infinity; if (near) for (const x of es0) { const d = near(x.t, x.e); if (d < bd) { bd = d; E = x; } }
+  const oppE = opposite(es0, E); if (!oppE) return pg.tris[p0];
+  polyInfo.key = face + ':' + E.a + '-' + E.b;
+  const seen = new Set<number>([p0]);
+  for (const side of es0.filter((x) => x !== E && x !== oppE)) {
+    let exit: BEdge | null = side;
+    for (let guard = 0; exit && guard < 100000; guard++) {
+      const n = nb[exit.t * 3 + exit.e]; if (n < 0) break;
+      const pn = pg.of[n]; if (seen.has(pn)) break;
+      const es = outline(pn, pg); if (es.length !== 4) break;
+      seen.add(pn);
+      const entry = es.find((x) => sameEdge(x, exit!)); if (!entry) break;
+      exit = opposite(es, entry);
+    }
+  }
+  const out: number[] = []; for (const p of seen) out.push(...pg.tris[p]); return out;
+}
+/** Edge distances from a point on the model (3D) or in the UV square (2D). */
+export function edgeDist3D(local: THREE.Vector3): EdgeDist {
+  const g = M.model!.geometry!; const idx = g.index!.array; const P = g.attributes.position.array as Float32Array;
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), ln = new THREE.Line3(), q = new THREE.Vector3();
+  return (t, e) => { a.fromArray(P, idx[t * 3 + e] * 3); b.fromArray(P, idx[t * 3 + ((e + 1) % 3)] * 3); ln.set(a, b); ln.closestPointToPoint(local, true, q); return q.distanceTo(local); };
+}
+export function edgeDistUV(u: number, v: number): EdgeDist {
+  const U = M.model!.uv;
+  return (t, e) => {
+    const ax = U[t * 6 + e * 2], ay = U[t * 6 + e * 2 + 1], bx = U[t * 6 + ((e + 1) % 3) * 2], by = U[t * 6 + ((e + 1) % 3) * 2 + 1];
+    const dx = bx - ax, dy = by - ay; const k = Math.max(0, Math.min(1, ((u - ax) * dx + (v - ay) * dy) / (dx * dx + dy * dy || 1)));
+    return Math.hypot(ax + dx * k - u, ay + dy * k - v);
+  };
+}
+/** Triangles of the texture set being painted (filling other sets' faces would paint the wrong texture). */
+function activeRange() { const t = TS.sets[TS.cur]; return t && TS.sets.length > 1 ? t.range : null; }
+/** Faces a click would fill, including mirrored copies. */
+export function polyFacesAt(hit: Hit): Set<number> {
+  const seeds = [hit.face]; const nears: EdgeDist[] = [edgeDist3D(hit.local)]; const vars = symVariants();
+  for (let i = 1; i < vars.length; i++) { const p = hit.local.clone().applyMatrix4(vars[i]); const sn = snapToSurface(p); if (sn) { seeds.push(sn.face); nears.push(edgeDist3D(p)); } }
+  return polyFacesFrom(seeds, nears);
+}
+export function polyFacesFrom(seeds: number[], nears: (EdgeDist | undefined)[] = []): Set<number> {
+  const r = activeRange(); const inSet = (f: number) => !r || (f >= r.start && f < r.start + r.count);
+  polyInfo.key = '';
+  const faces = new Set<number>(); seeds.forEach((sd, i) => { if (inSet(sd)) for (const f of polyFaces(sd, nears[i])) if (inSet(f)) faces.add(f); });
+  return faces;
+}
+/** The active set's triangle under a point of the 2D (UV) view, or -1. */
+export function faceAtUV(u: number, v: number): number {
+  const md = M.model; if (!md) return -1; const U = md.uv; const T = U.length / 6;
+  const r = activeRange(); const a0 = r ? r.start : 0, a1 = r ? r.start + r.count : T;
+  for (let t = a0; t < a1; t++) {
+    const j = t * 6; const ax = U[j], ay = U[j + 1], bx = U[j + 2], by = U[j + 3], cx = U[j + 4], cy = U[j + 5];
+    if (u < Math.min(ax, bx, cx) || u > Math.max(ax, bx, cx) || v < Math.min(ay, by, cy) || v > Math.max(ay, by, cy)) continue;
+    const d = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy); if (Math.abs(d) < 1e-14) continue;
+    const l1 = ((by - cy) * (u - cx) + (cx - bx) * (v - cy)) / d, l2 = ((cy - ay) * (u - cx) + (ax - cx) * (v - cy)) / d;
+    if (l1 >= -1e-6 && l2 >= -1e-6 && l1 + l2 <= 1 + 1e-6) return t;
+  }
+  return -1;
+}
+/** Flat UV-space copy of some faces, for the 2D view highlight. */
+export function facesUVGeometry(faces: Iterable<number>) {
+  const U = M.model!.uv; const list = [...faces]; const pos = new Float32Array(list.length * 9); let o = 0;
+  for (const f of list) for (let k = 0; k < 3; k++) { pos[o++] = U[f * 6 + k * 2]; pos[o++] = U[f * 6 + k * 2 + 1]; pos[o++] = 0.3; }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); return g;
+}
+export function facesGeometry(faces: Iterable<number>) {
+  const g = M.model!.geometry!; const idx = g.index!.array; const P = g.attributes.position.array as Float32Array, N = g.attributes.normal.array as Float32Array, U = g.attributes.uv.array as Float32Array;
+  const list = [...faces]; const n = list.length * 3; const pos = new Float32Array(n * 3), nrm = new Float32Array(n * 3), uv = new Float32Array(n * 2);
+  let o = 0; for (const f of list) for (let k = 0; k < 3; k++) { const v = idx[f * 3 + k]; pos.set(P.subarray(v * 3, v * 3 + 3), o * 3); nrm.set(N.subarray(v * 3, v * 3 + 3), o * 3); uv.set(U.subarray(v * 2, v * 2 + 2), o * 2); o++; }
+  const sg = new THREE.BufferGeometry();
+  sg.setAttribute('position', new THREE.BufferAttribute(pos, 3)); sg.setAttribute('normal', new THREE.BufferAttribute(nrm, 3)); sg.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  return sg;
+}
+export function polyFillFaces(faces: Set<number>, erase: boolean) {
+  if (!faces.size) return;
+  subsetMesh.geometry.dispose(); subsetMesh.geometry = facesGeometry(faces);
+  if (!beginStroke(erase ? 'erase' : 'paint', { useDepth: false, alpha: false })) return;
+  matSolidUV.uniforms.uV.value = 1; renderUV(matSolidUV, G.stroke, subsetMesh, true);
+  live.stroke!.any = true; endStroke(erase ? 'polygon erase' : 'polygon fill');
+}
+/** Faces whose centre lies inside a screen-space shape (rectangle or lasso, client pixels), facing the camera and,
+ *  with visibleOnly, not hidden behind other faces. Limited to the current texture set. */
+export function facesInScreenShape(shape: [number, number][], visibleOnly = true): Set<number> {
+  const out = new Set<number>(); const md = M.model; if (!md?.geometry || shape.length < 3) return out;
+  const g = md.geometry; const idx = g.index!; const P = g.attributes.position as THREE.BufferAttribute;
+  const r = view.rect3D(); const cam = view.camera; cam.updateMatrixWorld(); modelMesh.updateMatrixWorld();
+  const mvp = new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse).multiply(modelMesh.matrixWorld);
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const [x, y] of shape) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+  const inside = (x: number, y: number) => {
+    if (x < x0 || x > x1 || y < y0 || y > y1) return false;
+    let c = false; for (let i = 0, j = shape.length - 1; i < shape.length; j = i++) { const [xi, yi] = shape[i], [xj, yj] = shape[j]; if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c; }
+    return c;
+  };
+  const camL = modelMesh.worldToLocal(cam.position.clone());
+  const rng = activeRange(); const t0 = rng ? rng.start : 0, t1 = rng ? rng.start + rng.count : idx.count / 3;
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), ce = new THREE.Vector3(), n = new THREE.Vector3(), sp = new THREE.Vector3();
+  const size = md.bbox ? md.bbox.getSize(new THREE.Vector3()).length() : 1;
+  for (let t = t0; t < t1; t++) {
+    a.fromBufferAttribute(P, idx.getX(t * 3)); b.fromBufferAttribute(P, idx.getX(t * 3 + 1)); c.fromBufferAttribute(P, idx.getX(t * 3 + 2));
+    ce.copy(a).add(b).add(c).multiplyScalar(1 / 3);
+    n.subVectors(b, a).cross(sp.subVectors(c, a));
+    if (n.dot(sp.subVectors(camL, ce)) <= 0) continue;
+    sp.copy(ce).applyMatrix4(mvp); if (sp.z < -1 || sp.z > 1) continue;
+    const sx = r.left + ((sp.x + 1) / 2) * r.width, sy = r.top + ((1 - sp.y) / 2) * r.height;
+    if (!inside(sx, sy)) continue;
+    if (visibleOnly) {
+      const hit = raycastAt(sx, sy); if (!hit) continue;
+      if (hit.face !== t) { const wd = modelMesh.localToWorld(ce.clone()).distanceTo(cam.position); if (Math.abs(hit.dist - wd) > size * 0.004) continue; }
+    }
+    out.add(t);
+  }
+  return out;
+}
+export function polyFill(hit: Hit, erase: boolean) { polyFillFaces(polyFacesAt(hit), erase); }
+export function fillWholeLayer() {
+  if (!M.model) return;
+  if (!beginStroke('paint', { useDepth: false, alpha: false })) return;
+  matSolidUV.uniforms.uV.value = 1; renderUV(matSolidUV, G.stroke, uvMesh, true);
+  live.stroke!.any = true; endStroke('fill layer');
+}
+
+// ---------------------------------------------------------------- picker
+const pickRT = makeRT(1, 1);
+export function pickAt(uv: THREE.Vector2) {
+  const px = new Uint8Array(4);
+  const read = (rt: RT) => { matPick.uniforms.uSrc.value = rt.texture; matPick.uniforms.uAt.value.copy(uv); pass(matPick, pickRT); renderer.readRenderTargetPixels(pickRT, 0, 0, 1, 1, px); return [px[0] / 255, px[1] / 255, px[2] / 255]; };
+  const c = read(G.out.color); S.ch.color.v = rgbToHex(c[0], c[1], c[2]);
+  S.ch.rough.v = +read(G.out.rough)[0].toFixed(2); S.ch.metal.v = +read(G.out.metal)[0].toFixed(2);
+  S.ch.emis.v = +read(G.out.emis)[0].toFixed(2); S.ch.height.v = +read(G.out.height)[0].toFixed(2);
+  bus.emit('brush-material');
+  toast(`Picked ${S.ch.color.v.toUpperCase()} · roughness ${S.ch.rough.v} · metallic ${S.ch.metal.v}`);
+}
+

@@ -1,0 +1,401 @@
+// LAYERS: the stack, newest on top. Folders, masks with effect stacks, per-channel blend and opacity.
+import { hoverPreview } from '../ui/hoverthumb';
+import { S, CH, CH_LABEL, Ch, Layer, FillLayer, FolderLayer, MaskEffect, BLENDS, BLEND_SHORT, BLEND_MENU, MASK_BLENDS, EFFECT_LABEL, EffectType, activeLayer, findLayer, allLayers } from '../core/state';
+import { markAll } from '../core/core';
+import { editLayer, moveLayer, commitParamEdit, markMaskDirty, layerPreview } from './layers';
+import { CFX_ORDER, CFX_LABEL, userCfxOf } from './contentfx';
+import { genName, migrateGen } from './generators';
+import { library } from '../io/library';
+import { bus, h } from '../util';
+import { icon } from '../ui/icons';
+import { iconBtn, slider, showMenu, MenuItem, closeMenus, showMenuBeside } from '../ui/widgets';
+import * as C from '../ui/commands';
+import { clickSelect, isSelected, multiLayers, selectedLayers, soloLayer, setSelectionVisible, deleteSelection, duplicateSelection, groupSelectionIntoFolder, LSel } from './multi';
+import { multiSets, selectedSets } from './sets';
+import { hiddenParts } from './geomask';
+
+let list: HTMLElement; let chSel: HTMLSelectElement;
+export const ASSET_MIME = 'application/x-surfacepaint-asset';
+
+const EFFECT_ICON: Record<EffectType, string> = { paint: 'brush', fill: 'fillLayer', generator: 'gen', levels: 'levels', filter: 'filter', colorsel: 'colorsel', compare: 'compare', anchor: 'anchor' };
+export function effectMenu(L: Layer | null): MenuItem[] {
+  const add = (t: EffectType, p?: any) => () => C.addEffect(t, p, L);
+  return [
+    { label: 'Add generator', icon: 'gen', run: add('generator') },
+    { label: 'Add paint', icon: 'brush', run: add('paint') },
+    { label: 'Add fill', icon: 'fillLayer', run: add('fill') },
+    { label: 'Add levels', icon: 'levels', run: add('levels') },
+    { label: 'Add compare mask', icon: 'compare', run: add('compare') },
+    { label: 'Add filter', icon: 'filter', run: add('filter') },
+    { label: 'Add color selection', icon: 'colorsel', run: add('colorsel') },
+    { label: 'Add anchor reference', icon: 'anchor', run: () => C.addAnchorReference(L) },
+    { sep: true },
+    { label: L?.anchor ? 'Remove anchor point' : 'Add anchor point', icon: 'anchor', disabled: !L || L.type === 'folder', run: () => C.toggleAnchor(L) },
+  ] as MenuItem[];
+}
+export function maskMenu(L: Layer | null): MenuItem[] {
+  return [
+    { label: 'Add white mask', run: () => C.addMask(L, 1) },
+    { label: 'Add black mask', run: () => C.addMask(L, 0) },
+    { label: 'Add mask with generator', run: () => C.addMask(L, 0, 'generator') },
+    { label: 'Add mask with color selection', run: () => C.addMask(L, 0, 'colorsel') },
+    { label: 'Add mask with paint', run: () => C.addMask(L, 0, 'paint') },
+    { label: 'Add smart mask', disabled: !library.index?.smartmasks?.length, sub: () => (library.index?.smartmasks || []).map((m) => ({ label: m.name, run: () => C.applySmartMask(m.doc, L) })) },
+  ];
+}
+
+export function mountLayers(el: HTMLElement) {
+  chSel = h('select.sel.chsel', { 'aria-label': 'Channel for blend and opacity', title: 'Blend mode and opacity apply to this channel' },
+    h('option', { value: 'all', text: 'All channels' }), ...CH.map((c) => h('option', { value: c, text: CH_LABEL[c] }))) as HTMLSelectElement;
+  chSel.value = S.layerCh;
+  chSel.addEventListener('change', () => { S.layerCh = chSel.value as any; render(); });
+  const bar = h('div.panel-actions.layerbar', {}, chSel, h('div.grow'),
+    iconBtn('gen', 'Add effect', (e) => showMenuBeside(effectMenu(activeLayer()), e.currentTarget as HTMLElement)),
+    iconBtn('mask', 'Add mask', (e) => showMenuBeside(maskMenu(activeLayer()), e.currentTarget as HTMLElement)),
+    iconBtn('brush', 'Add a paint layer', () => C.addPaintLayer()),
+    iconBtn('bucket', 'Add a fill layer', () => C.addFillLayer(null)),
+    iconBtn('folder', 'Add a folder', () => C.addFolder()),
+    iconBtn('trash', 'Delete the selected effect, or layer', () => C.deleteSelected()),
+  );
+  list = h('div.layers', { role: 'tree', 'aria-label': 'Layers', tabindex: 0 });
+  el.append(bar, list);
+  // a re-render between pointer down and up (a pending edit being saved, thumbnails) replaces the row, and the browser then
+  // sends the click to the list: select what was pressed anyway, so Delete never hits the previously selected layer
+  let downOn: { layer: number; effect: number | null; mask: boolean; t: number } | null = null;
+  list.addEventListener('pointerdown', (e) => {
+    const t = e.target as HTMLElement; const er = t.closest('.erow') as HTMLElement | null; const lr = t.closest('.lrow') as HTMLElement | null;
+    downOn = er ? { layer: +er.dataset.layer!, effect: +er.dataset.effect!, mask: false, t: performance.now() } : lr ? { layer: +lr.dataset.id!, effect: null, mask: !!t.closest('.lthumb.mask'), t: performance.now() } : null;
+  }, true);
+  list.addEventListener('click', (e) => {
+    const t = e.target as HTMLElement; const d = downOn; downOn = null;
+    if (!d || t.closest('.lrow,.erow') || performance.now() - d.t > 1500) return;
+    const L = findLayer(d.layer)?.L; if (!L) return;
+    if (d.effect != null && L.mask?.effects.some((x) => x.id === d.effect)) C.select(L, 'mask', d.effect); else C.select(L, d.mask && L.mask ? 'mask' : 'content');
+  });
+  list.addEventListener('keydown', (e) => {
+    // handled here only: the window-wide Delete shortcut must not run as well (it used to delete the whole layer after the effect)
+    if (e.key === 'Delete') { C.deleteSelected(); e.preventDefault(); e.stopPropagation(); }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') { e.preventDefault(); LSel.ids = new Set(allLayers().map((x) => x.id)); bus.emit('layers'); bus.emit('layer-props'); }
+  });
+  list.addEventListener('dragover', (e) => { if (e.dataTransfer?.types.includes(ASSET_MIME)) { e.preventDefault(); list.classList.add('drop'); } });
+  list.addEventListener('dragleave', () => list.classList.remove('drop'));
+  list.addEventListener('drop', (e) => {
+    list.classList.remove('drop');
+    const id = e.dataTransfer?.getData(ASSET_MIME); if (!id || (e.target as HTMLElement).closest('.lrow')) return;
+    e.preventDefault();
+    if (id.startsWith('smart:')) { const sm = library.index?.smart?.find((x) => x.id === id); if (sm) C.addSmart(sm, { list: S.layers, index: S.layers.length }); return; }
+    const m = library.index?.materials.find((x) => x.id === id); if (m) C.addMaterialLayer(m, { list: S.layers, index: S.layers.length });
+  });
+  list.addEventListener('contextmenu', (e) => { if (e.defaultPrevented || (e.target as HTMLElement).closest('.lrow,.erow')) return; e.preventDefault(); showMenu([{ label: 'Add paint layer', run: C.addPaintLayer }, { label: 'Add fill layer', run: () => C.addFillLayer(null) }, { label: 'Add folder', run: C.addFolder }, { sep: true }, { label: 'Add ink outline layer', run: () => C.addInkOutline() }], e.clientX, e.clientY); });
+  bus.on('layers', render); bus.on('geo', render); bus.on('thumbs', updateThumbs); bus.on('project', render); bus.on('history', render);
+  render();
+}
+
+const chOf = (): Ch => (S.layerCh === 'all' ? 'color' : S.layerCh);
+function canvasCopy(c?: HTMLCanvasElement) {
+  if (!c) return null; const cv = document.createElement('canvas'); cv.width = c.width; cv.height = c.height; cv.getContext('2d')!.drawImage(c, 0, 0); return cv;
+}
+function updateThumbs() {
+  for (const row of list.querySelectorAll<HTMLElement>('.lrow')) {
+    const id = +row.dataset.id!; const f = findLayer(id); if (!f) continue; const L = f.L;
+    const t = row.querySelector('.lthumb.main'); if (t && L.thumb && L.type !== 'folder') { t.innerHTML = ''; t.appendChild(canvasCopy(L.thumb)!); }
+    const m = row.querySelector('.lthumb.mask'); if (m && L.mask?.thumb) { m.innerHTML = ''; m.appendChild(canvasCopy(L.mask.thumb)!); }
+  }
+  for (const row of list.querySelectorAll<HTMLElement>('.erow')) {
+    const L = findLayer(+row.dataset.layer!)?.L; const e = L?.mask?.effects.find((x) => x.id === +row.dataset.effect!);
+    const t = row.querySelector('.ethumb'); if (t && e?.thumb) { t.innerHTML = ''; t.appendChild(canvasCopy(e.thumb)!); }
+  }
+}
+
+let dragId: number | null = null;
+function render() {
+  list.innerHTML = '';
+  const nSel = selectedLayers().length; const sets = selectedSets().length;
+  if (nSel > 1 || sets > 1) list.appendChild(h('div.selbar', {}, h('span', { text: [nSel > 1 ? `${nSel} layers selected` : '', sets > 1 ? `adding to ${sets} texture sets` : ''].filter(Boolean).join(' · ') }), h('span.dim', { text: nSel > 1 ? 'edits apply to all' : 'new layers go into each' })));
+  if (!S.layers.length) { list.appendChild(h('p.empty', { text: 'No layers yet. Add a paint layer, a fill layer or a folder with the buttons above, or drag a material here.' })); return; }
+  const rec = (layers: Layer[], depth: number) => {
+    for (const L of [...layers].reverse()) {
+      list.appendChild(layerRow(L, depth));
+      if (L.mask && L.mask.effects.length && fxOpen(L)) for (const e of [...L.mask.effects].reverse()) list.appendChild(effectRow(L, e, depth));
+      if (L.type === 'folder' && L.open) rec(L.children, depth + 1);
+    }
+  };
+  rec(S.layers, 0);
+  restoreRename();
+}
+
+/** Mask effects show under their layer like a folder's contents (open unless folded with the small arrow by the
+ *  mask). They do not follow the selection: rows jumping around under the mouse broke double-clicks. */
+const fxOpen = (L: Layer) => { const o = (L as any).fxOpen; return o === undefined ? true : o; };
+/** Editing one layer's own control selects that layer; when it is part of a multi-selection, the selection stays
+ *  (the change then goes to every selected layer). */
+function claim(L: Layer) { if (!(isSelected(L) && multiLayers())) C.select(L); }
+function blendOpacity(L: Layer) {
+  const ch = chOf();
+  const mixed = S.layerCh === 'all' && CH.some((c) => L.chb[c] !== L.chb.color || L.cho[c] !== L.cho.color);
+  const b = h('button.bo-b', { type: 'button', title: 'Blend mode' + (S.layerCh === 'all' ? ' (all channels)' : ' (' + CH_LABEL[ch] + ')'), text: (L.type === 'folder' && L.passthrough ? 'Passthrough' : BLENDS[L.chb[ch]]) + (mixed ? '*' : '') });
+  // measure before claiming: selecting the layer re-draws the list and this button with it
+  b.addEventListener('click', (e) => { e.stopPropagation(); const r = b.getBoundingClientRect(); claim(L); showMenuBeside(blendMenu(L, ch), r, { compact: true }); });
+  const o = h('button.bo-o', { type: 'button', title: 'Opacity', text: String(Math.round(L.cho[ch] * 100)) });
+  o.addEventListener('click', (e) => {
+    e.stopPropagation(); closeMenus(); const r = o.getBoundingClientRect(); claim(L);
+    const pop = h('div.menu.pop', { style: { left: Math.min(r.left - 160, innerWidth - 240) + 'px', top: r.bottom + 2 + 'px' } },
+      slider({ label: 'Opacity', min: 0, max: 1, compact: true, def: 1, get: () => L.cho[ch], set: (v) => { C.setOpacity(L, v); o.textContent = String(Math.round(v * 100)); }, fmt: (v) => String(Math.round(v * 100)) }));
+    document.body.appendChild(pop);
+    const off = (ev: PointerEvent) => { if (!pop.contains(ev.target as Node)) { pop.remove(); commitParamEdit(); document.removeEventListener('pointerdown', off, true); } };
+    setTimeout(() => document.addEventListener('pointerdown', off, true), 0);
+  });
+  return h('div.bo', {}, b, o);
+}
+
+let lastFold = { id: -1, t: 0 }; let lastRowClick = { id: -1, t: 0 };
+let lastMaskClick = { id: -1, t: 0 }; let lastNameClick = { id: -1, t: 0 };
+function layerRow(L: Layer, depth: number) {
+  const on = L.id === S.active;
+  const eye = h('button.eye', { type: 'button', title: L.visible ? 'Hide' : 'Show', 'aria-label': L.visible ? 'Hide' : 'Show', html: icon(L.visible ? 'eye' : 'eyeOff', 15) });
+  eye.title += ' (Alt+click: show only this layer)';
+  eye.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (e.altKey) { soloLayer(L); return; }
+    if (isSelected(L) && multiLayers()) { setSelectionVisible(!L.visible); return; }
+    editLayer(L, L.visible ? 'hide layer' : 'show layer'); L.visible = !L.visible; commitParamEdit(); markAll(); render();
+  });
+  const caret = L.type === 'folder' ? h('button.caret' + ((L as FolderLayer).open ? '.open' : ''), { type: 'button', 'aria-label': 'Expand folder', html: icon('chevron', 12) }) : h('span.caret.none');
+  // a double-click on the arrow counts as one toggle (the second click would otherwise fold it straight back)
+  caret.addEventListener('click', (e) => { e.stopPropagation(); if (L.type !== 'folder') return; const now = performance.now(); if (lastFold.id === L.id && now - lastFold.t < 420) { lastFold.t = 0; return; } lastFold = { id: L.id, t: now }; L.open = !L.open; render(); });
+  // the content thumbnail lights up like the mask's when the layer itself (not its mask or an effect) is selected
+  const thumb = L.type === 'folder' ? h('span.lthumb.main.folder', { html: icon('folder', 18) }) : h('span.lthumb.main' + (on && S.target === 'content' ? '.sel' : ''), {}, canvasCopy(L.thumb) || '');
+  if (L.type !== 'folder') hoverPreview(thumb, () => layerPreview(L, 'content'), () => L.name);
+  const maskSlot = L.mask
+    ? h('span.lthumb.mask' + (S.target === 'mask' && on && S.effect == null ? '.sel' : '') + (L.mask.enabled ? '' : '.off') + (L.mask.invert ? '.inv' : ''), { title: 'Mask: click to select, double-click to invert, right-click for effects, drop a layer here to add it' + (L.mask.invert ? ' (inverted)' : '') }, canvasCopy(L.mask.thumb) || '', L.mask.invert ? h('span.inv-badge', { text: 'inv' }) : '')
+    : h('span.lthumb.nomask', { title: 'No mask. Right-click to add one, or drag another layer here to use it as the mask.' });
+  if (L.mask) hoverPreview(maskSlot, () => layerPreview(L, 'mask'), () => L.name + ' · mask' + (L.mask?.invert ? ' (inverted)' : ''));
+  const nfx = L.mask?.effects.length || 0;
+  const fxc = nfx ? h('button.fxcaret' + (fxOpen(L) ? '.open' : ''), { type: 'button', title: (fxOpen(L) ? 'Hide' : 'Show') + ` the mask's ${nfx} effect${nfx === 1 ? '' : 's'}`, html: icon('chevron', 10) + `<span>${nfx}</span>` }) : null;
+  fxc?.addEventListener('click', (ev) => { ev.stopPropagation(); (L as any).fxOpen = !fxOpen(L); render(); });
+  const nGeo = hiddenParts(L).length;
+  const geoBadge = nGeo ? h('button.lgeo', { type: 'button', title: `Geometry mask: ${nGeo} part${nGeo === 1 ? '' : 's'} hidden. Click to edit.`, html: icon('geomask', 12) }) : null;
+  geoBadge?.addEventListener('click', (ev) => { ev.stopPropagation(); C.select(L); C.setTool('geo'); });
+  const nCfx = userCfxOf(L).length;
+  const name = h('div.lname', {}, L.name, nCfx ? h('span.lcfx', { title: `${nCfx} layer effect${nCfx === 1 ? '' : 's'} on the content`, text: 'fx' }) : '', L.anchor ? h('span.lanchor', { title: 'Anchor point: masks above can read the stack as it looks here', html: icon('anchor', 12) }) : '', geoBadge || '');
+  const kind = L.type === 'fill' ? ((L as FillLayer).mat ? (L as FillLayer).mat!.name : 'Fill') : L.type === 'folder' ? `${(L as FolderLayer).children.length} layer${(L as FolderLayer).children.length === 1 ? '' : 's'}` : 'Paint';
+  const row = h('div.lrow' + (on ? (S.target === 'content' ? '.on' : S.effect != null ? '.on3' : '.on2') : '') + (!on && LSel.ids.has(L.id) && multiLayers() ? '.msel' : '') + (L.visible ? '' : '.hid') + (L.type === 'folder' ? '.folder' : ''), {
+    'data-id': L.id, role: 'treeitem', 'aria-selected': String(on), draggable: 'true', style: { '--depth': depth } as any,
+  }, eye, caret, thumb, h('div.ltext', {}, name, h('span.lkind', {}, kind, fxc || '')), maskSlot, blendOpacity(L));
+  row.addEventListener('click', (e) => {
+    // double-click the row (the list re-renders in between, so the clicks are timed): fold or unfold a folder, or the mask effects
+    const now = performance.now(); const t = e.target as HTMLElement;
+    // double-click the name: rename (timed too, the first click may have re-drawn the row)
+    if (!e.shiftKey && !e.ctrlKey && !e.metaKey && t.closest('.lname') && lastNameClick.id === L.id && now - lastNameClick.t < 450) {
+      lastNameClick.t = 0; lastRowClick.t = 0;
+      // stop here: the list's own click handler would select the layer again and re-draw the name box away
+      e.stopPropagation(); const n = list.querySelector(`[data-id="${L.id}"] .lname`) as HTMLElement | null; if (n) rename(L, n); return;
+    }
+    lastNameClick = t.closest('.lname') ? { id: L.id, t: now } : { id: -1, t: 0 };
+    if (!e.shiftKey && !e.ctrlKey && !e.metaKey && !t.closest('.lname, .bo, .eye, button, input') && lastRowClick.id === L.id && now - lastRowClick.t < 420) {
+      lastRowClick.t = 0;
+      if (L.type === 'folder') { L.open = !L.open; render(); return; }
+      if (L.mask?.effects.length) { (L as any).fxOpen = !fxOpen(L); render(); return; }
+    }
+    lastRowClick = { id: L.id, t: now };
+    if (clickSelect(L, e)) C.select(L, 'content');
+  });
+  // the list re-renders on select, so a native dblclick never reaches the new thumbnail: time the two clicks instead
+  maskSlot.addEventListener('click', (e) => {
+    e.stopPropagation(); const now = performance.now();
+    if (L.mask && lastMaskClick.id === L.id && now - lastMaskClick.t < 420) { lastMaskClick.t = 0; C.invertMaskBase(L); return; }
+    lastMaskClick = { id: L.id, t: now };
+    if (L.mask) C.select(L, 'mask'); else C.select(L);
+  });
+  maskSlot.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); C.select(L, L.mask ? 'mask' : 'content'); showMenu(L.mask ? maskContext(L) : maskMenu(L), e.clientX, e.clientY); });
+  name.addEventListener('dblclick', (e) => {
+    e.stopPropagation(); if (list.querySelector('input.inline')) return;
+    // the row may have been re-drawn between the two clicks: rename the name box that is on the page now
+    const n = name.isConnected ? name : (list.querySelector(`[data-id="${L.id}"] .lname`) as HTMLElement | null); if (n) rename(L, n);
+  });
+  // drop another layer on the mask slot to use where it has paint as this layer's mask
+  maskSlot.addEventListener('dragover', (e) => { if (dragId === null || dragId === L.id) return; e.preventDefault(); e.stopPropagation(); clearDrop(); maskSlot.classList.add('drop-mask'); });
+  maskSlot.addEventListener('dragleave', () => maskSlot.classList.remove('drop-mask'));
+  maskSlot.addEventListener('drop', (e) => {
+    if (dragId === null || dragId === L.id) return; e.preventDefault(); e.stopPropagation(); maskSlot.classList.remove('drop-mask');
+    const D = findLayer(dragId)?.L; if (D) C.addLayerAsMask(D, L);
+  });
+  row.addEventListener('contextmenu', (e) => { e.preventDefault(); C.select(L); showMenu(multiLayers() ? multiContext() : layerContext(L), e.clientX, e.clientY); });
+  // drag to reorder; drop on the middle of a folder to move inside it
+  row.addEventListener('dragstart', (e) => { dragId = L.id; e.dataTransfer!.effectAllowed = 'move'; e.dataTransfer!.setData('text/plain', 'layer'); row.classList.add('dragging'); });
+  row.addEventListener('dragend', () => { dragId = null; row.classList.remove('dragging'); clearDrop(); });
+  row.addEventListener('dragover', (e) => {
+    const asset = e.dataTransfer?.types.includes(ASSET_MIME);
+    if (dragId === null && !asset) return;
+    e.preventDefault(); e.stopPropagation(); clearDrop();
+    const zone = dropZone(e, row, L);
+    row.classList.add(asset && (L.type === 'fill' || zone === 'in') ? 'drop-on' : zone === 'in' || zone === 'on' ? 'drop-on' : zone === 'above' ? 'drop-above' : 'drop-below');
+  });
+  row.addEventListener('dragleave', () => row.classList.remove('drop-above', 'drop-below', 'drop-on'));
+  row.addEventListener('drop', (e) => {
+    e.preventDefault(); e.stopPropagation(); clearDrop();
+    const f = findLayer(L.id)!; const zone = dropZone(e, row, L);
+    const assetId = e.dataTransfer?.getData(ASSET_MIME);
+    if (assetId) {
+      if (assetId.startsWith('smart:')) { const sm = library.index?.smart?.find((x) => x.id === assetId); if (sm) C.addSmart(sm, { list: f.list, index: f.index + (zone === 'below' ? 0 : 1) }); return; }
+      if (assetId.startsWith('gen:') || assetId.startsWith('filt:')) {
+        const a = [...(library.index?.generators || []), ...(library.index?.filters || [])].find((x) => x.id === assetId);
+        if (a) { C.select(L); if (assetId.startsWith('gen:')) C.addGeneratorAsset(L, a); else C.addFilterAsset(L, a); }
+        return;
+      }
+      if (assetId.startsWith('smask:')) { const sm = library.index?.smartmasks?.find((x) => x.id === assetId); if (sm) { C.select(L); C.applySmartMask(sm.doc, L); } return; }
+      const m = library.index?.materials.find((x) => x.id === assetId);
+      if (m) { if (L.type === 'fill') C.applyMaterial(L as FillLayer, m); else C.addMaterialLayer(m, { list: f.list, index: f.index + (zone === 'below' ? 0 : 1) }); return; }
+      const im = [...(library.index?.alphas || []), ...(library.index?.decals || [])].find((x) => x.id === assetId);
+      if (im) { C.select(L); C.addImageFillEffect(im); }
+      return;
+    }
+    if (dragId === null) return;
+    const D = findLayer(dragId)?.L; if (!D || D === L) return;
+    if (zone === 'in' && L.type === 'folder') { moveLayer(D, L.children, L.children.length); L.open = true; }
+    else if (zone === 'on') {
+      // dropped right on another layer: ask what to do
+      showMenu([
+        { head: `${D.name} onto ${L.name}` },
+        { label: 'Use as its mask (shows where painted)', run: () => C.addLayerAsMask(D, L) },
+        { label: 'Use as its inverted mask (hides where painted)', run: () => C.addLayerAsMask(D, L, true) },
+        { label: 'Put both in a new folder', run: () => { moveLayer(D, f.list, f.index + 1); LSel.ids = new Set([L.id, D.id]); S.active = D.id; C.groupSelection(); } },
+        { sep: true },
+        { label: 'Move above it', run: () => moveLayer(D, f.list, f.index + 1) },
+        { label: 'Move below it', run: () => moveLayer(D, f.list, f.index) },
+      ], e.clientX, e.clientY);
+    }
+    else moveLayer(D, f.list, f.index + (zone === 'above' ? 1 : 0));
+  });
+  return row;
+}
+function dropZone(e: DragEvent, row: HTMLElement, L: Layer): 'above' | 'below' | 'in' | 'on' {
+  const r = row.getBoundingClientRect(); const t = (e.clientY - r.top) / r.height;
+  if (t > 0.3 && t < 0.7) return L.type === 'folder' ? 'in' : 'on';
+  return t < 0.5 ? 'above' : 'below';
+}
+const clearDrop = () => list.querySelectorAll('.drop-above,.drop-below,.drop-on').forEach((x) => x.classList.remove('drop-above', 'drop-below', 'drop-on'));
+
+/** A mask effect's blend mode and opacity, editable right in the stack (levels and filters change what is below
+ *  them instead of blending, so they only have opacity). */
+function effectBlendOpacity(L: Layer, e: MaskEffect) {
+  const mine = () => { if (!(S.active === L.id && S.effect === e.id)) C.select(L, 'mask', e.id); };
+  const done = () => { commitParamEdit(); markMaskDirty(L); bus.emit('layers'); bus.emit('layer-props'); };
+  const blends = e.type !== 'levels' && e.type !== 'filter';
+  const b = blends ? h('button.bo-b', { type: 'button', title: 'Blend mode of this effect', text: MASK_BLENDS[e.blend] }) : h('span.bo-b.none');
+  if (blends) b.addEventListener('click', (ev) => {
+    ev.stopPropagation(); const r = b.getBoundingClientRect(); mine();
+    showMenuBeside(MASK_BLENDS.map((n, i) => ({ label: n, checked: e.blend === i, run: () => { editLayer(L, 'effect blend'); e.blend = i; done(); } })), r, { compact: true });
+  });
+  const o = h('button.bo-o', { type: 'button', title: 'Opacity of this effect', text: String(Math.round(e.opacity * 100)) });
+  o.addEventListener('click', (ev) => {
+    ev.stopPropagation(); closeMenus(); const r = o.getBoundingClientRect(); mine();
+    let started = false;
+    const pop = h('div.menu.pop', { style: { left: Math.min(r.left - 160, innerWidth - 240) + 'px', top: r.bottom + 2 + 'px' } },
+      slider({ label: 'Opacity', min: 0, max: 1, compact: true, def: 1, get: () => e.opacity, set: (v) => { if (!started) { started = true; editLayer(L, 'effect opacity'); } e.opacity = v; markMaskDirty(L); }, fmt: (v) => String(Math.round(v * 100)) }));
+    document.body.appendChild(pop);
+    const off = (pe: PointerEvent) => { if (!pop.contains(pe.target as Node)) { pop.remove(); document.removeEventListener('pointerdown', off, true); if (started) done(); } };
+    setTimeout(() => document.addEventListener('pointerdown', off, true), 0);
+  });
+  return h('div.bo.ebo', {}, b, o);
+}
+function effectRow(L: Layer, e: MaskEffect, depth: number) {
+  const sel = S.active === L.id && S.effect === e.id;
+  const eye = h('button.eye', { type: 'button', title: e.visible ? 'Hide effect' : 'Show effect', html: icon(e.visible ? 'eye' : 'eyeOff', 13) });
+  eye.addEventListener('click', (ev) => { ev.stopPropagation(); editLayer(L, 'toggle effect'); e.visible = !e.visible; commitParamEdit(); markMaskDirty(L); render(); });
+  const label = e.name && e.name !== EFFECT_LABEL[e.type] ? e.name : e.type === 'generator' ? genName(migrateGen(e.p).type) : e.type === 'filter' ? 'Filter · ' + e.p.kind : e.type === 'fill' && e.p.imageName ? e.p.imageName : EFFECT_LABEL[e.type];
+  const ethumb = h('span.ethumb', {}, canvasCopy(e.thumb) || ''); hoverPreview(ethumb, () => layerPreview(L, e.id), () => label);
+  const row = h('div.erow' + (sel ? '.on' : '') + (e.visible ? '' : '.hid'), { 'data-layer': L.id, 'data-effect': e.id, style: { '--depth': depth } as any },
+    eye, h('span.eicon', { html: icon(EFFECT_ICON[e.type], 13) }), ethumb, h('span.ename', { text: label }),
+    effectBlendOpacity(L, e));
+  row.addEventListener('click', () => C.select(L, 'mask', e.id));
+  row.addEventListener('contextmenu', (ev) => {
+    ev.preventDefault(); C.select(L, 'mask', e.id);
+    showMenu([...effectMenu(L), { sep: true }, { label: 'Move up', run: () => C.moveEffect(L, e.id, 1) }, { label: 'Move down', run: () => C.moveEffect(L, e.id, -1) }, { label: 'Delete effect', key: 'Del', run: () => C.deleteEffect(L, e.id) }], ev.clientX, ev.clientY);
+  });
+  return row;
+}
+
+/** F2: rename the selected layer in place. */
+export function renameActive() { const L = activeLayer(); if (!L) return; const n = list.querySelector(`[data-id="${L.id}"] .lname`) as HTMLElement | null; if (n) { n.scrollIntoView({ block: 'nearest' }); rename(L, n); } }
+/** The layer being renamed: a re-draw of the list (thumbnails, selection, history) puts the name box back as it was. */
+let renaming: { L: Layer; value: string; sel: [number, number] } | null = null;
+function rename(L: Layer, nameEl: HTMLElement, value = L.name, sel: [number, number] = [0, value.length]) {
+  renaming = { L, value, sel };
+  const inp = h('input.txt.inline', { value, 'aria-label': 'Layer name' }) as HTMLInputElement;
+  nameEl.replaceWith(inp); inp.focus(); inp.setSelectionRange(sel[0], sel[1]);
+  for (const ev of ['pointerdown', 'click', 'dblclick', 'mousedown']) inp.addEventListener(ev, (e) => e.stopPropagation());
+  inp.addEventListener('input', () => { if (renaming?.L === L) renaming.value = inp.value; });
+  let done = false;
+  const finish = (ok: boolean) => {
+    if (done || renaming?.L !== L) return; done = true; renaming = null;
+    const v = inp.value.trim();
+    if (ok && v && v !== L.name) { editLayer(L, 'rename'); L.name = v; commitParamEdit(); }
+    render(); bus.emit('layer-props');
+  };
+  inp.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') finish(true); if (e.key === 'Escape') finish(false); });
+  // a blur because the list re-drew (the box left the page) is not the end of the rename
+  inp.addEventListener('blur', () => { setTimeout(() => { if (inp.isConnected) finish(true); }, 0); });
+  inp.addEventListener('keyup', () => { if (renaming?.L === L) renaming.sel = [inp.selectionStart ?? 0, inp.selectionEnd ?? 0]; });
+}
+function restoreRename() {
+  if (!renaming) return; const r = renaming;
+  const n = list.querySelector(`[data-id="${r.L.id}"] .lname`) as HTMLElement | null;
+  if (n) rename(r.L, n, r.value, r.sel); else renaming = null;
+}
+
+function maskContext(L: Layer): MenuItem[] {
+  return [...effectMenu(L), { sep: true },
+    { label: L.mask!.enabled ? 'Disable mask' : 'Enable mask', run: () => C.toggleMaskEnabled(L) },
+    { label: 'Invert mask', key: 'double-click', checked: !!L.mask?.invert, run: () => C.invertMaskBase(L) },
+    { label: 'Save as smart mask…', run: () => C.saveSmartMask(L) },
+    { label: 'Replace with smart mask', disabled: !library.index?.smartmasks?.length, sub: () => (library.index?.smartmasks || []).map((m) => ({ label: m.name, run: () => C.applySmartMask(m.doc, L) })) },
+    { label: 'Remove mask', run: () => C.removeMask(L) }];
+}
+function multiContext(): MenuItem[] {
+  const ls = selectedLayers();
+  return [
+    { head: `${ls.length} layers selected` },
+    { label: 'Duplicate', run: () => duplicateSelection() },
+    { label: 'Group into folder', run: () => groupSelectionIntoFolder() },
+    { label: 'Merge into one layer', key: 'Ctrl E', run: () => C.mergeLayers() },
+    { label: 'Show', run: () => setSelectionVisible(true) },
+    { label: 'Hide', run: () => setSelectionVisible(false) },
+    { label: 'Delete', key: 'Del', run: () => deleteSelection() },
+    { sep: true },
+    { label: 'Add white mask to each', run: () => { for (const X of ls) C.addMask(X, 1); } },
+    { label: 'Add black mask to each', run: () => { for (const X of ls) C.addMask(X, 0); } },
+  ];
+}
+function layerContext(L: Layer): MenuItem[] {
+  return [
+    { label: 'Rename', key: 'F2', run: () => { const n = list.querySelector(`[data-id="${L.id}"] .lname`) as HTMLElement; if (n) rename(L, n); } },
+    { label: 'Duplicate', run: () => C.duplicateLayer(L) },
+    { label: 'Group into folder', key: 'Ctrl G', run: () => C.groupSelection() },
+    { label: 'Merge down', key: 'Ctrl E', run: () => C.mergeLayers() },
+    ...(L.type === 'folder' ? [{ label: 'Ungroup', key: 'Ctrl Shift G', run: () => C.ungroupSelected() } as MenuItem] : []),
+    { label: 'Delete', key: 'Del', run: () => C.deleteLayer(L) },
+    { label: 'Save as smart material…', disabled: L.type === 'paint', run: () => C.saveSmartMaterial(L) },
+    { label: L.anchor ? 'Remove anchor point' : 'Add anchor point', disabled: L.type === 'folder', run: () => C.toggleAnchor(L) },
+    { label: hiddenParts(L).length ? 'Edit geometry mask…' : 'Geometry mask…', icon: 'geomask', run: () => { C.select(L); C.setTool('geo'); } },
+    { label: 'Add layer effect', icon: 'filter', disabled: L.type === 'folder', sub: () => CFX_ORDER.map((t) => ({ label: CFX_LABEL[t], run: () => { C.addCfx(L, t); C.select(L); } })) },
+    { label: 'Use as mask for', disabled: allLayers().length < 2, sub: () => allLayers().filter((x) => x !== L).map((x) => ({ label: x.name, run: () => C.addLayerAsMask(L, x) })) },
+    { sep: true },
+    ...(L.mask ? maskContext(L) : [{ label: 'Add mask', sub: () => maskMenu(L) } as MenuItem, { label: 'Add effect', sub: () => effectMenu(L) } as MenuItem]),
+    { sep: true },
+    ...(L.type === 'paint' ? [{ label: 'Fill with the brush material', run: () => C.fillWholeLayer() }, { label: 'Clear layer', run: () => C.clearLayer(L) }] : []),
+    ...(L.type === 'folder' ? [{ label: (L as FolderLayer).passthrough ? 'Blend: pass through' : 'Blend: normal', checked: (L as FolderLayer).passthrough, run: () => { editLayer(L, 'folder blend'); (L as FolderLayer).passthrough = !(L as FolderLayer).passthrough; commitParamEdit(); render(); } }] : []),
+  ];
+}
+
+/** The blend modes in Substance's order and groups; folders also get Passthrough at the top. */
+function blendMenu(L: Layer, ch: Ch) {
+  const F = L.type === 'folder' ? (L as FolderLayer) : null;
+  const items: any[] = [];
+  for (const i of BLEND_MENU) {
+    if (i < 0) { items.push({ sep: true }); continue; }
+    items.push({ label: BLENDS[i], checked: L.chb[ch] === i && !(F && F.passthrough), run: () => { if (F && F.passthrough) { editLayer(L, 'folder blend'); F.passthrough = false; } C.setBlend(L, i); commitParamEdit(); } });
+    if (i === 0 && F) items.push({ label: 'Passthrough', checked: F.passthrough, run: () => { editLayer(L, 'folder blend'); F.passthrough = true; commitParamEdit(); bus.emit('layers'); } });
+  }
+  return items;
+}

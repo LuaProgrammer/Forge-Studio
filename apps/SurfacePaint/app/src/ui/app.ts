@@ -1,21 +1,21 @@
 // Window layout, Substance-style: menu bar, tool options bar, Properties dock + tool strip on the left,
 // 2D | 3D viewports in the middle, Texture Set List / Layers / Texture Set Settings on the right,
 // and an icon bar on the far right that opens the Shelf, Display settings, History and Log.
-import { displayUrl } from '../engine/procbrush';
-import { procGear, procTypeThumb, procBadge } from './procpanel';
-import { PROC_DEFS, newProc } from '../engine/procbrush';
-import { openSymPanel } from './sympanel';
-import { symActive } from '../engine/symmetry';
-import { S, S0, ToolId, activeLayer, CH, CH_LABEL, CH_DOT } from '../engine/state';
-import { RES, requestRender } from '../engine/core';
-import { M } from '../engine/model';
-import { H, history } from '../engine/history';
-import { applyPath, removeLastPathPoint, raycastAt } from '../engine/stroke';
-import { pathEdit, clearOrDeletePath, finishPath, canLivePath } from '../engine/paths';
-import { xsel, clearXform, selectAllPoints } from '../engine/pathshape';
-import { arcPlace, sunDirection, setSunDirection } from '../engine/viewport';
-import { path as pathData } from '../engine/stroke';
-import { VIEWS, setAlt, frameModel, setViewMode, frame2D, viewRects, swapViews, resetCameraAngle, setNav, navMode, setSpace } from '../engine/viewport';
+import { displayUrl } from '../painting/procbrush';
+import { procGear, procTypeThumb, procBadge } from '../painting/procpanel';
+import { PROC_DEFS, newProc } from '../painting/procbrush';
+import { openSymPanel } from '../painting/sympanel';
+import { symActive } from '../painting/symmetry';
+import { S, S0, ToolId, activeLayer, CH, CH_LABEL, CH_DOT } from '../core/state';
+import { RES, requestRender } from '../core/core';
+import { M } from '../core/model';
+import { H, history } from '../core/history';
+import { applyPath, removeLastPathPoint, raycastAt } from '../painting/stroke';
+import { pathEdit, clearOrDeletePath, finishPath, canLivePath } from '../paths/paths';
+import { xsel, clearXform, selectAllPoints } from '../paths/pathshape';
+import { arcPlace, sunDirection, setSunDirection } from '../viewport/viewport';
+import { path as pathData } from '../painting/stroke';
+import { VIEWS, setAlt, frameModel, setViewMode, frame2D, viewRects, swapViews, resetCameraAngle, setNav, navMode, setSpace } from '../viewport/viewport';
 import { isOnline, api } from '../io/api';
 import { library } from '../io/library';
 import { autosaveTime } from '../io/project';
@@ -25,22 +25,22 @@ import { openProjectBlob } from '../io/project';
 import { bus, h, esc, clamp, fmtAgo } from '../util';
 import { icon } from './icons';
 import { slider, iconBtn, showMenu, closeMenus, MenuItem, refreshWidgets, seg, showMenuBeside } from './widgets';
-import { mountLayers, ASSET_MIME, renameActive } from './layerspanel';
+import { mountLayers, ASSET_MIME, renameActive } from '../layers/layerspanel';
 import { mountProperties, POLY_MODES } from './properties';
-import { mountStencilOverlay, mountScreenStencil } from './painttools';
+import { mountStencilOverlay, mountScreenStencil } from '../painting/painttools';
 import { attachToolCard } from './toolcards';
 import { mountTextureSet, mountDisplay, mountTexSetList, mountHistory, mountLog } from './settingspanels';
-import { mountBake } from './bakemode';
+import { mountBake } from '../baking/bakemode';
 import { initDock, togglePanel, showPanel, closePanel, panelList, WORKSPACES, applyWorkspace, saveWorkspace, deleteWorkspace, savedWorkspaces, currentWorkspace } from './dock';
-import { mountShelf, findAsset } from './shelf';
+import { mountShelf, findAsset } from '../library/shelf';
 import { newProjectDialog, openProjectDialog, exportDialog, shortcutsDialog, robloxHelp, libraryHelp, aboutDialog, addHighPolyDialog, preferencesDialog } from './dialogs';
-import { clipboardInfo } from '../engine/multi';
-import { DEC } from '../engine/decals';
+import { clipboardInfo } from '../layers/multi';
+import { DEC } from '../decals/decals';
 import { registerCommands, dispatch } from './shortcuts';
-import { decalKey } from '../engine/decaltool';
+import { decalKey } from '../decals/decaltool';
 import { toast } from './toast';
 import * as C from './commands';
-import { hiddenParts, setParts, setAllParts, invertParts } from '../engine/geomask';
+import { hiddenParts, setParts, setAllParts, invertParts } from '../layers/geomask';
 
 const TOOLS: { id: ToolId; icon: string; label: string; keys: string }[] = [
   { id: 'brush', icon: 'brush', label: 'Paint', keys: '1 or B' }, { id: 'eraser', icon: 'eraser', label: 'Eraser', keys: '2 or E' },

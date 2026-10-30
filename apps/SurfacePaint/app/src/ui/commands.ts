@@ -1,46 +1,46 @@
 // Every user-facing action, shared by menus, toolbar buttons, shortcuts and drag-and-drop.
-import { procAlpha, procFromUrl, type ProcBrush } from '../engine/procbrush';
-import { genDefaults } from '../engine/generators';
-import { findLayer } from '../engine/state';
-import { S, ToolId, activeLayer, activeEffect, FillLayer, PaintLayer, Layer, MaterialSource, EffectType, EFFECT_LABEL, allLayers, Ch, CH, MaskEffect } from '../engine/state';
-import { RES, allocResolution, markAll, markDirty, meshMaps, updateAOPreview, bindDisplayMat, display, G } from '../engine/core';
-import { M, checkHealth, renderMask } from '../engine/model';
-import { undo as hUndo, redo as hRedo, clearHistory, history, H, pushHistory, structEntry } from '../engine/history';
+import { procAlpha, procFromUrl, type ProcBrush } from '../painting/procbrush';
+import { genDefaults } from '../layers/generators';
+import { findLayer } from '../core/state';
+import { S, ToolId, activeLayer, activeEffect, FillLayer, PaintLayer, Layer, MaterialSource, EffectType, EFFECT_LABEL, allLayers, Ch, CH, MaskEffect } from '../core/state';
+import { RES, allocResolution, markAll, markDirty, meshMaps, updateAOPreview, bindDisplayMat, display, G } from '../core/core';
+import { M, checkHealth, renderMask } from '../core/model';
+import { undo as hUndo, redo as hRedo, clearHistory, history, H, pushHistory, structEntry } from '../core/history';
 import {
   newPaintLayer, newFillLayer, newFolder, insertLayer, deleteLayer, duplicateLayer, clearLayer, materialFromLibrary, setLayerMaterial,
   commitParamEdit, syncLayerTextures, copyInto, editLayer, newMask, newEffect, disposeMask, layerChange, markMaskDirty, groupIntoFolder,
-} from '../engine/layers';
-import { invalidateAllSources, needsMeshMap } from '../engine/masks';
-import { fillWholeLayer, path, live } from '../engine/stroke';
-import { loadTex } from '../engine/textures';
-import { frameModel, setViewMode, setEnvironment, updateSymPlane, applyDisplay, frame2D, swapViews } from '../engine/viewport';
+} from '../layers/layers';
+import { invalidateAllSources, needsMeshMap } from '../layers/masks';
+import { fillWholeLayer, path, live } from '../painting/stroke';
+import { loadTex } from '../core/textures';
+import { frameModel, setViewMode, setEnvironment, updateSymPlane, applyDisplay, frame2D, swapViews } from '../viewport/viewport';
 import { api, LibMaterial, LibImage, LibSmart } from '../io/api';
-import { applySmart, missingMeshMaps, smartFromLayer, SmartDoc } from '../engine/smart';
-import { renderAllPaths, bakePaths, bakeMaskDecals } from '../engine/paths';
-import { DEC, Decal, DecalSrc, DecalProj, decalEdit, commitDecalEdit, selectDecal, decalHomeOf } from '../engine/decals';
-import { faceAtUV } from '../engine/stroke';
-import { decalDown, decalUp } from '../engine/decaltool';
+import { applySmart, missingMeshMaps, smartFromLayer, SmartDoc } from '../layers/smart';
+import { renderAllPaths, bakePaths, bakeMaskDecals } from '../paths/paths';
+import { DEC, Decal, DecalSrc, DecalProj, decalEdit, commitDecalEdit, selectDecal, decalHomeOf } from '../decals/decals';
+import { faceAtUV } from '../painting/stroke';
+import { decalDown, decalUp } from '../decals/decaltool';
 import * as THREE from 'three';
-import { bakeAllSets, bakeState } from '../engine/bake';
-import { generatorAssets, filterAssets, findFxAsset, fxThumb, applyGeneratorTo, applyMaskFilterTo, contentFilter, generatorDoc, maskFilterDoc, contentFilterDoc, generatorParams, type FxTarget } from '../engine/fxassets';
-import { openPicker, pickHint, type PickItem } from './assetpicker';
+import { bakeAllSets, bakeState } from '../baking/bake';
+import { generatorAssets, filterAssets, findFxAsset, fxThumb, applyGeneratorTo, applyMaskFilterTo, contentFilter, generatorDoc, maskFilterDoc, contentFilterDoc, generatorParams, type FxTarget } from '../library/fxassets';
+import { openPicker, pickHint, type PickItem } from '../library/assetpicker';
 import type { LibPreset } from '../io/api';
 import { loadLibrary, library } from '../io/library';
 import { saveProject } from '../io/project';
 import { exportGLB } from '../io/export';
 import { reloadMesh, regenerateUVs } from '../io/meshio';
 import { bus, randKey, rgbToHex, h } from '../util';
-import { useToolProfile } from '../engine/toolprofiles';
-import { hideSnapDot } from '../engine/snap';
-import { raycastAt, readAt } from '../engine/stroke';
+import { useToolProfile } from '../painting/toolprofiles';
+import { hideSnapDot } from '../painting/snap';
+import { raycastAt, readAt } from '../painting/stroke';
 import { toast } from './toast';
 import { modal, refreshWidgets } from './widgets';
-import { CfxType, CFX_LABEL, userCfxOf, newCfx } from '../engine/contentfx';
-import { embedBlobs } from '../engine/textures';
+import { CfxType, CFX_LABEL, userCfxOf, newCfx } from '../layers/contentfx';
+import { embedBlobs } from '../core/textures';
 import { makeRT } from '../gl/gpu';
-import { MESH_MAP_LABEL } from '../engine/state';
-import { TS, forEachSet, resizeAllGpu, switchSet, setVisible, forSelectedSets, selectedSets } from '../engine/sets';
-import { LSel, isSelected, clearLayerSelection, multiLayers, deleteSelection, duplicateSelection, groupSelectionIntoFolder, copyLayers, pasteLayers, clipboardInfo, ungroupSelection, selectedLayers, setSelectionVisible, mergeSelection } from '../engine/multi';
+import { MESH_MAP_LABEL } from '../core/state';
+import { TS, forEachSet, resizeAllGpu, switchSet, setVisible, forSelectedSets, selectedSets } from '../layers/sets';
+import { LSel, isSelected, clearLayerSelection, multiLayers, deleteSelection, duplicateSelection, groupSelectionIntoFolder, copyLayers, pasteLayers, clipboardInfo, ungroupSelection, selectedLayers, setSelectionVisible, mergeSelection } from '../layers/multi';
 export { switchSet, setVisible };
 
 export function setTool(t: ToolId) { void path; useToolProfile(t); S.tool = t; bus.emit('tool'); }

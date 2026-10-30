@@ -3,7 +3,7 @@
 // Layouts are saved, and whole layouts can be stored as named workspaces.
 import { bus, h, clamp } from '../util';
 import { icon } from './icons';
-import { requestRender } from '../engine/core';
+import { requestRender } from '../core/core';
 
 export interface PanelDef { id: string; title: string; icon: string; el: HTMLElement; titleEl?: HTMLElement }
 interface Group { tabs: string[]; active: string; size: number }

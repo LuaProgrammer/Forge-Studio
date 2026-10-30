@@ -1,13 +1,13 @@
 // Exports: Roblox SurfaceAppearance map sets and textured GLB, written straight into Exports\<name>\.
 import * as THREE from 'three';
-import { TS, forEachSet } from '../engine/sets';
+import { TS, forEachSet } from '../layers/sets';
 import JSZip from 'jszip';
 import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
 import { OBJExporter } from 'three/examples/jsm/exporters/OBJExporter.js';
-import { S } from '../engine/state';
-import { G, RES, meshMaps } from '../engine/core';
-import { M } from '../engine/model';
-import { composite } from '../engine/compositor';
+import { S } from '../core/state';
+import { G, RES, meshMaps } from '../core/core';
+import { M } from '../core/model';
+import { composite } from '../layers/compositor';
 import { makeRT, pass, readRT, pixelsToCanvas, canvasBlob } from '../gl/gpu';
 import { matExport } from '../gl/shaders';
 import { api, isOnline } from './api';
