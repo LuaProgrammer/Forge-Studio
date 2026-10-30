@@ -837,7 +837,9 @@ void main(){
 // uKind: 0 hue/sat/lightness (colour), 1 levels, 2 blur (one direction), 3 sharpen, 4 warp, 5 invert, 6 brightness/contrast
 // Content with coverage (paint layers) is filtered premultiplied so empty texels do not bleed in.
 export const matCfx = passMat(`${GLSL_NOISE}
-uniform sampler2D uSrc; uniform int uKind; uniform vec4 uP, uQ; uniform vec2 uTexel, uDir; uniform float uColor; varying vec2 vUv;
+uniform sampler2D uSrc, uSrc2; uniform int uKind; uniform vec4 uP, uQ; uniform vec2 uTexel, uDir; uniform float uColor; varying vec2 vUv;
+float lumOf(vec2 uv){ return dot(texture2D(uSrc, uv).rgb, vec3(0.2126, 0.7152, 0.0722)); }
+float hash12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 vec3 rgb2hsv2(vec3 c){ vec4 K=vec4(0.,-1./3.,2./3.,-1.); vec4 p=mix(vec4(c.bg,K.wz),vec4(c.gb,K.xy),step(c.b,c.g)); vec4 q=mix(vec4(p.xyw,c.r),vec4(c.r,p.yzx),step(p.x,c.r)); float d=q.x-min(q.w,q.y); float e=1e-10; return vec3(abs(q.z+(q.w-q.y)/(6.*d+e)),d/(q.x+e),q.x); }
 vec3 hsv2rgb2(vec3 c){ vec4 K=vec4(1.,2./3.,1./3.,3.); vec3 p=abs(fract(c.xxx+K.xyz)*6.-K.www); return c.z*mix(K.xxx,clamp(p-K.xxx,0.,1.),c.y); }
 vec4 pm(vec2 uv){ vec4 t = texture2D(uSrc, uv); return vec4(t.rgb*t.a, t.a); }
@@ -845,7 +847,11 @@ vec4 unpm(vec4 t){ return t.a > 1e-5 ? vec4(t.rgb/t.a, t.a) : vec4(0.0); }
 void main(){
   vec4 o = texture2D(uSrc, vUv);
   if(uKind==0){ vec3 h = rgb2hsv2(o.rgb); h.x = fract(h.x + uP.x); h.y = clamp(h.y*uP.y, 0.0, 1.0); vec3 c = hsv2rgb2(h); c = uP.z >= 0.0 ? mix(c, vec3(1.0), uP.z) : c*(1.0+uP.z); gl_FragColor = vec4(c, o.a); return; }
-  if(uKind==1){ vec3 v = clamp((o.rgb-uP.x)/max(uP.y-uP.x,1e-4), 0.0, 1.0); v = pow(v, vec3(1.0/max(uP.z,1e-3))); gl_FragColor = vec4(mix(vec3(uQ.x), vec3(uQ.y), v), o.a); return; }
+  if(uKind==1){
+    vec3 v = clamp((o.rgb-uP.x)/max(uP.y-uP.x,1e-4), 0.0, 1.0); v = pow(v, vec3(1.0/max(uP.z,1e-3))); vec3 r = mix(vec3(uQ.x), vec3(uQ.y), v);
+    // one colour component only (R, G or B), the others stay as they were
+    if (uQ.z > 0.5) { vec3 k = uQ.z < 1.5 ? vec3(1.0,0.0,0.0) : uQ.z < 2.5 ? vec3(0.0,1.0,0.0) : vec3(0.0,0.0,1.0); r = mix(o.rgb, r, k); }
+    gl_FragColor = vec4(r, o.a); return; }
   if(uKind==2){
     float r = uP.x; float sigma = max(r*0.5, 0.5); vec4 acc = vec4(0.0); float w = 0.0;
     for(int i=-16;i<=16;i++){ float x = float(i)*r/16.0; float k = exp(-0.5*x*x/(sigma*sigma)); acc += pm(vUv + uDir*x)*k; w += k; }
@@ -859,5 +865,22 @@ void main(){
     gl_FragColor = texture2D(uSrc, vUv + off*uP.x); return; }
   if(uKind==5){ gl_FragColor = vec4(mix(o.rgb, 1.0-o.rgb, uP.x), o.a); return; }
   if(uKind==7){ float l = dot(o.rgb, vec3(0.2126, 0.7152, 0.0722)); gl_FragColor = vec4(mix(o.rgb, l*uQ.rgb, uP.x), o.a); return; }
+  // high pass: the picture minus its blur (uSrc is the blur, uSrc2 the original), around middle grey
+  if(uKind==8){ vec4 a = texture2D(uSrc2, vUv); vec3 hp = clamp(0.5 + (a.rgb - o.rgb)*uP.x, 0.0, 1.0); gl_FragColor = vec4(uP.y > 0.5 ? vec3(dot(hp, vec3(0.3333))) : hp, a.a); return; }
+  // posterize: this many steps
+  if(uKind==9){ float n = max(2.0, uP.x); gl_FragColor = vec4(floor(o.rgb*(n-1.0)+0.5)/(n-1.0), o.a); return; }
+  // edge detect (Sobel on brightness)
+  if(uKind==10){ vec2 d = uTexel*uP.y;
+    float tl=lumOf(vUv+vec2(-d.x,d.y)), t=lumOf(vUv+vec2(0.0,d.y)), tr=lumOf(vUv+d), l=lumOf(vUv-vec2(d.x,0.0)), r=lumOf(vUv+vec2(d.x,0.0)), bl=lumOf(vUv-d), b=lumOf(vUv-vec2(0.0,d.y)), br=lumOf(vUv+vec2(d.x,-d.y));
+    float gx = (tr+2.0*r+br)-(tl+2.0*l+bl), gy = (tl+2.0*t+tr)-(bl+2.0*b+br); float e = clamp(length(vec2(gx,gy))*uP.x, 0.0, 1.0);
+    gl_FragColor = vec4(vec3(uP.z > 0.5 ? 1.0 - e : e), o.a); return; }
+  // emboss: lit from an angle, around middle grey
+  if(uKind==11){ vec2 dir = vec2(cos(uP.y), sin(uP.y))*uTexel*uP.z; float e = 0.5 + (lumOf(vUv+dir) - lumOf(vUv-dir))*uP.x*4.0; gl_FragColor = vec4(vec3(clamp(e, 0.0, 1.0)), o.a); return; }
+  // grain: random speckle added on top
+  if(uKind==12){ float n = hash12(floor(vUv/uTexel/max(1.0,uP.y)) + uP.z*17.0) - 0.5; vec3 c = uP.w > 0.5 ? o.rgb + vec3(hash12(floor(vUv/uTexel/max(1.0,uP.y))+uP.z*17.0+3.1)-0.5, n, hash12(floor(vUv/uTexel/max(1.0,uP.y))+uP.z*17.0+7.7)-0.5)*uP.x : o.rgb + n*uP.x; gl_FragColor = vec4(clamp(c, 0.0, 1.0), o.a); return; }
+  // threshold: black or white by brightness
+  if(uKind==13){ float l = dot(o.rgb, vec3(0.2126, 0.7152, 0.0722)); float v = smoothstep(uP.x - uP.y*0.5 - 1e-4, uP.x + uP.y*0.5 + 1e-4, l); gl_FragColor = vec4(vec3(v), o.a); return; }
+  // pixelate: blocks of this many pixels
+  if(uKind==14){ vec2 cell = uTexel*max(1.0, uP.x); gl_FragColor = texture2D(uSrc, (floor(vUv/cell)+0.5)*cell); return; }
   vec3 c = (o.rgb - 0.5)*uP.y + 0.5 + uP.x; gl_FragColor = vec4(clamp(c, 0.0, 1.0), o.a);
-}`, { uSrc: { value: null }, uKind: { value: 0 }, uP: { value: new THREE.Vector4() }, uQ: { value: new THREE.Vector4(0, 1, 0, 0) }, uTexel: { value: new THREE.Vector2() }, uDir: { value: new THREE.Vector2() }, uColor: { value: 1 } });
+}`, { uSrc: { value: null }, uSrc2: { value: null }, uKind: { value: 0 }, uP: { value: new THREE.Vector4() }, uQ: { value: new THREE.Vector4(0, 1, 0, 0) }, uTexel: { value: new THREE.Vector2() }, uDir: { value: new THREE.Vector2() }, uColor: { value: 1 } });

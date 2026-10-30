@@ -30,6 +30,7 @@ rfd = { version = "0.15", optional = true }
 parking_lot = "0.12"
 dunce = "1"
 png = "0.17"
+trash = "5"
 
 [features]
 default = []

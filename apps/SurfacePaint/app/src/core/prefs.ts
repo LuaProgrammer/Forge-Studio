@@ -8,6 +8,10 @@ export const PREFS = {
   wireColor: '#0b0b0b', uvColor: '#ffffff', uvOpacity: 0.22,
   /** Path control points: their colour and size (1 = normal). */
   pointColor: '#6aa7ff', pointSize: 1,
+  /** The models Library thumbnails are drawn on: materials and smart materials. */
+  /** Exports: ask where to save every time (starting in the chosen export folder). */
+  askExportFolder: true,
+  matModel: 'sphere' as 'sphere' | 'shape' | 'cube' | 'cylinder', smartModel: 'shape' as 'sphere' | 'shape' | 'cube' | 'cylinder',
   loopAngle: 0,
   // symmetry display
   symColor: '#4f8fe6', symPlane: true, symInter: true, symAxis: true, symHandles: true, symHideCursors: false, symGizmo: 14,

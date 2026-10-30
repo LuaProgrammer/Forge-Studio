@@ -1,4 +1,5 @@
 // Larger dialogs: new project, open project, export, crash recovery, help.
+import { PREVIEW_MODELS } from '../library/previewmodels';
 import { S } from '../core/state';
 import { RES, SIZES, sizeLabel } from '../core/core';
 import { M } from '../core/model';
@@ -9,7 +10,7 @@ import { openProjectByName, openProjectBlob, saveProject } from '../io/project';
 import { exportRoblox, exportGLB, MAPS, exportBase, exportTarget, saveExportTarget, BUILTIN_PRESETS, ExportPreset, ExportOut, PACK_SRC, exportWithPreset } from '../io/export';
 import { library, loadLibrary } from '../io/library';
 import { h, esc, fmtAgo, fmtBytes, bus } from '../util';
-import { modal, btn, colorRow, slider, sub, note } from './widgets';
+import { modal, btn, colorRow, slider, sub, note, selectRow, toggleRow } from './widgets';
 import { PREFS, PREFS_DEFAULT, setPrefs, resetPrefs } from '../core/prefs';
 import { commands, keysOf, shortcutEditor, resetKeys } from './shortcuts';
 import { icon } from './icons';
@@ -151,7 +152,7 @@ export async function exportDialog() {
   presetSel.addEventListener('change', showPreset);
   const body = h('div.form', {},
     h('label.field.inline', {}, h('span', { text: 'Preset' }), presetSel), presetInfo,
-    h('div.field', {}, h('span', { text: 'Save to' }), where, h('div.row.wrap', {}, ...whereBtns),
+    h('div.field', {}, h('span', { text: PREFS.askExportFolder !== false ? 'Save to (you pick the folder when you export; it starts here)' : 'Save to' }), where, h('div.row.wrap', {}, ...whereBtns),
       h('label.tg', {}, subCb, h('span.tg-box'), h('span.tg-lab', { text: `Put the files in a folder named “${exportBase()}”` }))),
     robloxBox,
     h('label.field.inline', {}, h('span', { text: 'Size' }), size),
@@ -267,6 +268,11 @@ export async function preferencesDialog() {
     colorRow('Path point colour', () => PREFS.pointColor, (v) => setPrefs({ pointColor: v }), { def: PREFS_DEFAULT.pointColor, title: 'The control points of a path' }),
     slider({ label: 'Path point size', min: 0.4, max: 3, step: 0.05, def: PREFS_DEFAULT.pointSize, get: () => PREFS.pointSize, set: (v) => setPrefs({ pointSize: v }), fmt: (v) => Math.round(v * 100) + '%' }),
     colorRow('Decal frame colour', () => PREFS.decalColor, (v) => setPrefs({ decalColor: v }), { def: PREFS_DEFAULT.decalColor }),
+    sub('Exporting'),
+    toggleRow('Ask where to save every export', () => PREFS.askExportFolder !== false, (v) => setPrefs({ askExportFolder: v }), 'Opens the folder picker on each export, starting in the export folder you chose. Off: saves straight there.'),
+    sub('Thumbnails'),
+    selectRow('Materials shown on', PREVIEW_MODELS, () => PREFS.matModel, (v) => setPrefs({ matModel: v }), 'The model material thumbnails in the Assets panel are drawn on'),
+    selectRow('Smart materials shown on', PREVIEW_MODELS, () => PREFS.smartModel, (v) => setPrefs({ smartModel: v }), 'The model smart material thumbnails are drawn on (their masks follow its edges and creases)'),
     sub('Shortcuts'),
     note('Click a key and press the new one. Backspace removes it, Esc cancels. Keys the browser keeps for itself (Ctrl+N, Ctrl+T, Ctrl+W, Ctrl+U) cannot be used.', 'dim'),
     shortcutEditor(),

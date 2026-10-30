@@ -1,4 +1,6 @@
 // SHELF: your Library folder. Drag materials onto the model or the layer stack; double-click to apply.
+import { PREVIEW_MODELS } from './previewmodels';
+import { PREFS, setPrefs } from '../core/prefs';
 import { renderedThumb } from './fxthumbs';
 import { PROC_DEFS, newProc } from '../painting/procbrush';
 import { procTypeThumb, procBadge } from '../painting/procpanel';
@@ -10,7 +12,8 @@ import { api, LibImage, LibMaterial, LibSmart, LibPreset } from '../io/api';
 import { smartThumbMaterial, SmartDoc, missingMaterials } from '../layers/smart';
 import { bus, h, esc } from '../util';
 import { icon } from '../ui/icons';
-import { iconBtn, showMenu } from '../ui/widgets';
+import { iconBtn, showMenu, modal } from '../ui/widgets';
+import { toast } from '../ui/toast';
 import { ASSET_MIME } from '../layers/layerspanel';
 import * as C from '../ui/commands';
 import { libraryHelp } from '../ui/dialogs';
@@ -38,6 +41,15 @@ async function editTags(id: string, name: string) {
   const t = v.split(',').map((x) => x.trim().toLowerCase()).filter(Boolean); if (t.length) tags[id] = [...new Set(t)]; else delete tags[id];
   saveMeta(); renderGrid();
 }
+/** Delete one of your own assets: its file (or a material's whole folder) goes to the Recycle Bin. */
+async function deleteAsset(it: any) {
+  const rel: string | undefined = it.id.startsWith('mat:') ? it.folder : it.path;
+  if (!rel) return;
+  const v = await modal('Delete ' + it.name + '?', h('p', { html: `<b>${esc(it.name)}</b> goes to the Recycle Bin, so you can still get it back from there.<br><span class="mono dim">Library\\${esc(rel.replace(/\//g, '\\'))}</span>` }), [{ label: 'Cancel', value: false }, { label: 'Delete', value: true, danger: true, primary: true }], { width: 420 });
+  if (!v) return;
+  try { await api.deleteAsset(rel); delete favs[it.id]; persist(); await loadLibrary(true); toast(it.name + ' moved to the Recycle Bin', 'ok'); }
+  catch (er: any) { toast('Could not delete it: ' + er.message, 'bad'); }
+}
 function cardMenu(e: MouseEvent, id: string, name: string, it: any) {
   e.preventDefault(); e.stopPropagation();
   showMenu([
@@ -47,6 +59,8 @@ function cardMenu(e: MouseEvent, id: string, name: string, it: any) {
     { label: it?.origin === 'custom' ? 'Yours · Library\\Custom Imports' : 'Preset · read-only (save a copy to change it)', disabled: true, run: () => {} },
     { sep: true },
     { label: 'Use', run: () => activate(it) },
+    ...(id.startsWith('mat:') || id.startsWith('smart:') ? [{ label: 'Preview model', sub: () => PREVIEW_MODELS.map((m) => { const k = id.startsWith('mat:') ? 'matModel' : 'smartModel'; return { label: m.l, checked: (PREFS as any)[k] === m.v, run: () => setPrefs({ [k]: m.v } as any) }; }) }] : []),
+    ...(it?.origin === 'custom' ? [{ sep: true }, { label: 'Delete (to the Recycle Bin)…', icon: 'trash', run: () => deleteAsset(it) }] : []),
   ], e.clientX, e.clientY);
 }
 /** Favourite star and tag line on a card, plus its right-click menu. */

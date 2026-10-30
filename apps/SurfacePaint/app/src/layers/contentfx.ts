@@ -1,5 +1,6 @@
 // Layer content effects: filters on a layer's own paint or fill (not its mask), applied before it is blended in.
 // Stored on the layer as plain data (cfx), so undo, duplicate, projects and smart materials carry them like other settings.
+import { keepLevelsInput } from './levelshist';
 import * as THREE from 'three';
 import { Ch, Layer } from '../core/state';
 import { RES } from '../core/core';
@@ -8,10 +9,10 @@ import { matCfx } from '../gl/shaders';
 import { fillRT } from './layers';
 import { hexToRgb } from '../util';
 
-export type CfxType = 'hsl' | 'levels' | 'bc' | 'blur' | 'sharpen' | 'warp' | 'invert' | 'tint';
+export type CfxType = 'hsl' | 'levels' | 'bc' | 'blur' | 'sharpen' | 'warp' | 'invert' | 'tint' | 'highpass' | 'posterize' | 'edge' | 'emboss' | 'grain' | 'threshold' | 'pixelate';
 export interface ContentFx { id: number; type: CfxType; on: boolean; p: Record<string, any> }
-export const CFX_LABEL: Record<CfxType, string> = { hsl: 'Hue / saturation', levels: 'Levels', bc: 'Brightness / contrast', blur: 'Blur', sharpen: 'Sharpen', warp: 'Warp', invert: 'Invert', tint: 'Tint' };
-export const CFX_ORDER: CfxType[] = ['hsl', 'levels', 'bc', 'blur', 'sharpen', 'warp', 'invert'];
+export const CFX_LABEL: Record<CfxType, string> = { hsl: 'Hue / saturation', levels: 'Levels', bc: 'Brightness / contrast', blur: 'Blur', sharpen: 'Sharpen', warp: 'Warp', invert: 'Invert', tint: 'Tint', highpass: 'High pass', posterize: 'Posterize', edge: 'Edge detect', emboss: 'Emboss', grain: 'Grain', threshold: 'Threshold', pixelate: 'Pixelate' };
+export const CFX_ORDER: CfxType[] = ['hsl', 'levels', 'bc', 'blur', 'sharpen', 'highpass', 'warp', 'invert', 'posterize', 'threshold', 'edge', 'emboss', 'grain', 'pixelate'];
 export const CFX_DEFAULTS: Record<CfxType, () => Record<string, any>> = {
   hsl: () => ({ hue: 0, sat: 1, light: 0 }),
   levels: () => ({ inLo: 0, inHi: 1, gamma: 1, outLo: 0, outHi: 1, ch: 'all' }),
@@ -21,6 +22,13 @@ export const CFX_DEFAULTS: Record<CfxType, () => Record<string, any>> = {
   warp: () => ({ amount: 0.02, scale: 8, seed: 1, ch: 'all' }),
   invert: () => ({ amount: 1, ch: 'color' }),
   tint: () => ({ amount: 1, color: '#ffffff' }),
+  highpass: () => ({ radius: 8, amount: 1, mono: true, ch: 'all' }),
+  posterize: () => ({ steps: 4, ch: 'all' }),
+  edge: () => ({ amount: 2, radius: 1, invert: false, ch: 'all' }),
+  emboss: () => ({ amount: 1, angle: 45, dist: 1.5, ch: 'all' }),
+  grain: () => ({ amount: 0.15, size: 1, seed: 1, color: false, ch: 'all' }),
+  threshold: () => ({ level: 0.5, soft: 0.05, ch: 'all' }),
+  pixelate: () => ({ size: 8, ch: 'all' }),
 };
 let nextId = 1;
 export function newCfx(type: CfxType): ContentFx { return { id: Date.now() % 1e9 + nextId++, type, on: true, p: CFX_DEFAULTS[type]() }; }
@@ -53,23 +61,66 @@ function rt(i: number, size = RES) {
 export function applyCfx(L: Layer, ch: Ch, src: THREE.Texture, size = RES): THREE.Texture {
   const u = matCfx.uniforms; u.uTexel.value.set(1 / size, 1 / size);
   let cur = src; let k = 0;
-  const step = () => { const t = rt(k % 2, size); k++; pass(matCfx, t); cur = t.texture; };
+  const step = () => { const t = rt(k % 2, size); k++; pass(matCfx, t); cur = t.texture; lastOut = cur; };
   for (const e of cfxOf(L)) {
     if (!reaches(e, ch)) continue;
     const p = e.p; u.uSrc.value = cur;
     switch (e.type) {
       case 'hsl': u.uKind.value = 0; u.uP.value.set(p.hue, p.sat, p.light, 0); step(); break;
-      case 'levels': u.uKind.value = 1; u.uP.value.set(p.inLo, p.inHi, p.gamma, 0); u.uQ.value.set(p.outLo, p.outHi, 0, 0); step(); break;
+      case 'levels': if (size === RES) keepLevelsInput(e, cur); u.uKind.value = 1; u.uP.value.set(p.inLo, p.inHi, p.gamma, 0); u.uQ.value.set(p.outLo, p.outHi, ({ rgb: 0, r: 1, g: 2, b: 3 } as Record<string, number>)[p.comp || 'rgb'] ?? 0, 0); step(); break;
       case 'bc': u.uKind.value = 6; u.uP.value.set(p.bright, p.contrast, 0, 0); step(); break;
       case 'blur': u.uKind.value = 2; u.uP.value.set(p.radius, 0, 0, 0); u.uDir.value.set(1 / size, 0); step(); u.uSrc.value = cur; u.uDir.value.set(0, 1 / size); step(); break;
       case 'sharpen': u.uKind.value = 3; u.uP.value.set(p.amount, p.radius, 0, 0); step(); break;
       case 'warp': u.uKind.value = 4; u.uP.value.set(p.amount, p.scale, p.seed, 0); step(); break;
       case 'invert': u.uKind.value = 5; u.uP.value.set(p.amount, 0, 0, 0); step(); break;
       case 'tint': { const [r, g, b] = hexToRgb(p.color || '#ffffff'); u.uKind.value = 7; u.uP.value.set(p.amount ?? 1, 0, 0, 0); u.uQ.value.set(r, g, b, 0); step(); break; }
+      default: cur = runFilter(e.type, p, cur, size, step); break;
     }
   }
   // blur's second pass ping-pongs back into the first buffer; anything still pointing at the source is fine
   return cur;
+}
+/** Settings of the newer filters, for the layer-effect and mask-filter panels (sliders, or on/off when `toggle`). */
+export interface FilterCtl { k: string; label: string; min?: number; max?: number; step?: number; fmt?: (v: number) => string; toggle?: boolean; title?: string }
+const px = (v: number) => v.toFixed(1) + ' px';
+export const FILTER_CTLS: Record<string, FilterCtl[]> = {
+  highpass: [{ k: 'radius', label: 'Radius', min: 0.5, max: 64, step: 0.5, fmt: px, title: 'Detail larger than this is flattened to grey' }, { k: 'amount', label: 'Strength', min: 0.1, max: 8, step: 0.05, fmt: (v) => v.toFixed(2) }, { k: 'mono', label: 'Grey only', toggle: true }],
+  posterize: [{ k: 'steps', label: 'Steps', min: 2, max: 32, step: 1, fmt: (v) => String(Math.round(v)) }],
+  edge: [{ k: 'amount', label: 'Strength', min: 0.1, max: 10, step: 0.05, fmt: (v) => v.toFixed(2) }, { k: 'radius', label: 'Width', min: 0.5, max: 8, step: 0.1, fmt: px }, { k: 'invert', label: 'Dark edges on white', toggle: true }],
+  emboss: [{ k: 'amount', label: 'Strength', min: 0.1, max: 8, step: 0.05, fmt: (v) => v.toFixed(2) }, { k: 'angle', label: 'Light angle', min: 0, max: 360, step: 1, fmt: (v) => Math.round(v) + '°' }, { k: 'dist', label: 'Depth', min: 0.5, max: 8, step: 0.1, fmt: px }],
+  grain: [{ k: 'amount', label: 'Amount', min: 0, max: 1, step: 0.01, fmt: (v) => Math.round(v * 100) + '' }, { k: 'size', label: 'Grain size', min: 1, max: 16, step: 0.5, fmt: px }, { k: 'seed', label: 'Seed', min: 0, max: 100, step: 1, fmt: (v) => String(v) }, { k: 'color', label: 'Coloured grain', toggle: true }],
+  threshold: [{ k: 'level', label: 'Level', min: 0, max: 1, step: 0.005, fmt: (v) => Math.round(v * 100) + '' }, { k: 'soft', label: 'Softness', min: 0, max: 1, step: 0.005, fmt: (v) => Math.round(v * 100) + '' }],
+  pixelate: [{ k: 'size', label: 'Block size', min: 1, max: 128, step: 1, fmt: (v) => Math.round(v) + ' px' }],
+  sharpen: [{ k: 'amount', label: 'Amount', min: 0, max: 4, step: 0.05, fmt: (v) => v.toFixed(2) }, { k: 'radius', label: 'Radius', min: 0.5, max: 6, step: 0.1, fmt: px }],
+};
+/** The newer filters (shared by layer effects and mask filters): one effect over `cur`, written with `step`. */
+function runFilter(type: CfxType, p: Record<string, any>, cur: THREE.Texture, size: number, step: () => void): THREE.Texture {
+  const u = matCfx.uniforms; u.uSrc.value = cur;
+  switch (type) {
+    case 'highpass': {
+      // blur into two spare buffers, then the original minus the blur
+      const a = rt(4, size), b = rt(5, size); const r = Math.max(0.5, p.radius ?? 8) * (size / RES);
+      u.uKind.value = 2; u.uP.value.set(r, 0, 0, 0); u.uDir.value.set(1 / size, 0); pass(matCfx, a);
+      u.uSrc.value = a.texture; u.uDir.value.set(0, 1 / size); pass(matCfx, b);
+      u.uKind.value = 8; u.uSrc.value = b.texture; u.uSrc2.value = cur; u.uP.value.set(p.amount ?? 1, p.mono === false ? 0 : 1, 0, 0); break;
+    }
+    case 'sharpen': u.uKind.value = 3; u.uP.value.set(p.amount ?? 1, Math.max(0.5, (p.radius ?? 1.5) * (size / RES)), 0, 0); break;
+    case 'posterize': u.uKind.value = 9; u.uP.value.set(Math.round(p.steps ?? 4), 0, 0, 0); break;
+    case 'edge': u.uKind.value = 10; u.uP.value.set(p.amount ?? 2, (p.radius ?? 1) * (size / RES) || 1, p.invert ? 1 : 0, 0); break;
+    case 'emboss': u.uKind.value = 11; u.uP.value.set(p.amount ?? 1, THREE.MathUtils.degToRad(p.angle ?? 45), Math.max(0.5, (p.dist ?? 1.5) * (size / RES)), 0); break;
+    case 'grain': u.uKind.value = 12; u.uP.value.set(p.amount ?? 0.15, Math.max(1, (p.size ?? 1) * (size / RES)), p.seed ?? 1, p.color ? 1 : 0); break;
+    case 'threshold': u.uKind.value = 13; u.uP.value.set(p.level ?? 0.5, p.soft ?? 0.05, 0, 0); break;
+    case 'pixelate': u.uKind.value = 14; u.uP.value.set(Math.max(1, (p.size ?? 8) * (size / RES)), 0, 0, 0); break;
+    default: return cur;
+  }
+  step(); u.uSrc2.value = null; return lastOut;
+}
+let lastOut: THREE.Texture = null as any;
+/** One filter over any texture (mask filters, thumbnails): the result is valid until the next filter runs. */
+export function filterTexture(type: CfxType, p: Record<string, any>, src: THREE.Texture, size = RES): THREE.Texture {
+  const u = matCfx.uniforms; u.uTexel.value.set(1 / size, 1 / size);
+  let k = 0; const step = () => { const t = rt(6 + (k++ % 2), size); pass(matCfx, t); lastOut = t.texture; };
+  return runFilter(type, p, src, size, step);
 }
 /** A copy-safe list for undo snapshots and saving. */
 export const cfxClone = (L: Layer) => userCfxOf(L).map((e) => ({ ...e, p: { ...e.p } }));

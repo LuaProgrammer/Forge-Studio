@@ -501,6 +501,20 @@ async fn encode_png(q: &std::collections::HashMap<String, String>, body: Body) -
 }
 
 async fn delete(srv: &Arc<Server>, path: &str) -> Result<Resp, String> {
+    if let Some(rel) = path.strip_prefix("/api/asset/") {
+        // one of your own Library assets (a file, or a material's folder) to the Recycle Bin; presets cannot be deleted
+        let custom = srv.lib_root().join(library::CUSTOM);
+        let target = srv.lib_root().join(rel.replace('\\', "/"));
+        if rel.contains("..") || !target.exists() || !inside(&target, &custom) || resolve(&target) == resolve(&custom) { return Ok(err("Only your own assets (Library\\Custom Imports) can be deleted", 403)); }
+        // its thumbnail beside it goes too
+        let side = target.with_extension("png");
+        let mut list = vec![target.clone()];
+        if side != target && side.exists() && inside(&side, &custom) && target.extension().map(|e| e == "json").unwrap_or(false) { list.push(side); }
+        let r = tokio::task::spawn_blocking(move || trash::delete_all(&list).map_err(|e| e.to_string())).await.map_err(|e| e.to_string())?;
+        if let Err(e) = r { return Ok(err(&format!("Could not move it to the Recycle Bin: {e}"), 500)); }
+        srv.drop_library_cache();
+        return Ok(json_resp(&json!({"ok": true}), 200, false));
+    }
     if path == "/api/autosave" {
         let d = srv.autosave_dir(); for f in ["autosave.sfp", "autosave.json"] { let _ = fs::remove_file(d.join(f)); }
         return Ok(json_resp(&json!({"ok": true}), 200, false));

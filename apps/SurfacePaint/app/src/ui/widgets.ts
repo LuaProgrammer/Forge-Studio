@@ -1,4 +1,5 @@
 // Panel widgets in the Substance style: label | slider track | value box, collapsible sections, modals, menus.
+import { menuKey } from './shortcuts';
 import { h, clamp, esc, isHex, normHex } from '../util';
 import { icon } from './icons';
 
@@ -222,7 +223,7 @@ export function modal(title: string, body: HTMLElement | string, buttons: DlgBut
 }
 
 // ---------------------------------------------------------------- dropdown / context menus
-export interface MenuItem { label?: string; key?: string; run?: () => void; disabled?: boolean; checked?: boolean; sep?: boolean; head?: string; sub?: () => MenuItem[]; icon?: string }
+export interface MenuItem { label?: string; key?: string; /** Command id: the menu shows its current shortcut. */ cmd?: string; run?: () => void; disabled?: boolean; checked?: boolean; sep?: boolean; head?: string; sub?: () => MenuItem[]; icon?: string }
 let openMenu: HTMLElement | null = null;
 export function closeMenus() { openMenu?.remove(); openMenu = null; document.querySelectorAll('.mb-btn.open').forEach((b) => b.classList.remove('open')); }
 export function showMenu(items: MenuItem[], x: number, y: number, owner?: HTMLElement) {
@@ -232,7 +233,7 @@ export function showMenu(items: MenuItem[], x: number, y: number, owner?: HTMLEl
     if (it.sep) { m.appendChild(h('div.menu-sep')); continue; }
     if (it.head) { m.appendChild(h('div.menu-head', { text: it.head })); continue; }
     const b = h('button.menu-it', { type: 'button', role: 'menuitem', disabled: it.disabled },
-      h('span.menu-chk', { html: it.icon ? icon(it.icon, 14) : it.checked ? '&#10003;' : '' }), h('span.menu-lab', { text: it.label || '' }), h('span.menu-key', { text: it.key || (it.sub ? '›' : '') }));
+      h('span.menu-chk', { html: it.icon ? icon(it.icon, 14) : it.checked ? '&#10003;' : '' }), h('span.menu-lab', { text: it.label || '' }), h('span.menu-key', { text: it.sub ? '›' : menuKey(it.cmd, it.key, it.label) }));
     if (it.sub) b.addEventListener('pointerenter', () => {
       const r = b.getBoundingClientRect(); const sub = showSub(it.sub!(), r.right, r.top);
       m.querySelectorAll('.menu.sub').forEach((s) => s !== sub && s.remove()); m.appendChild(sub);

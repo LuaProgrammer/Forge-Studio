@@ -1,0 +1,11 @@
+{
+ "kind": "filter",
+ "version": 1,
+ "name": "Colour Threshold",
+ "description": "Turns the picture black and white by brightness.",
+ "base": "threshold",
+ "content": {
+  "level": 0.5,
+  "soft": 0.05
+ }
+}

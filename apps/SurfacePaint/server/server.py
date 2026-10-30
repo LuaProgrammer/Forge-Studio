@@ -121,6 +121,34 @@ def safe_name(name: str, fallback="untitled") -> str:
     return name[:120] or fallback
 
 
+CUSTOM_DIR = library.CUSTOM
+
+
+def to_trash(p: Path) -> None:
+    """Move a file or folder to the Recycle Bin (Windows), or the system trash; Library/.trash when neither exists."""
+    try:
+        from send2trash import send2trash  # type: ignore
+        send2trash(str(p))
+        return
+    except ImportError:
+        pass
+    if os.name == "nt":
+        import ctypes
+        from ctypes import wintypes
+
+        class SHFILEOPSTRUCTW(ctypes.Structure):
+            _fields_ = [("hwnd", wintypes.HWND), ("wFunc", wintypes.UINT), ("pFrom", wintypes.LPCWSTR), ("pTo", wintypes.LPCWSTR),
+                        ("fFlags", ctypes.c_ushort), ("fAnyOperationsAborted", wintypes.BOOL), ("hNameMappings", ctypes.c_void_p), ("lpszProgressTitle", wintypes.LPCWSTR)]
+        FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_SILENT, FOF_NOERRORUI = 3, 0x40, 0x10, 0x4, 0x400
+        op = SHFILEOPSTRUCTW(None, FO_DELETE, str(p.resolve()) + "\0", None, FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI, False, None, None)
+        if ctypes.windll.shell32.SHFileOperationW(ctypes.byref(op)) != 0:
+            raise OSError("the Recycle Bin refused it")
+        return
+    dest = lib_root() / ".trash"
+    dest.mkdir(exist_ok=True)
+    shutil.move(str(p), str(dest / f"{int(time.time())}-{p.name}"))
+
+
 def inside(child: Path, parent: Path) -> bool:
     try:
         child.resolve().relative_to(parent.resolve())
@@ -654,6 +682,25 @@ class Handler(BaseHTTPRequestHandler):
         if not self._guard():
             return
         path = urllib.parse.unquote(urllib.parse.urlsplit(self.path).path)
+        if path.startswith("/api/asset/"):
+            # one of your own Library assets to the Recycle Bin (presets cannot be deleted)
+            rel = path[len("/api/asset/"):].replace("\\", "/")
+            custom = (lib_root() / CUSTOM_DIR).resolve()
+            target = (lib_root() / rel)
+            if ".." in rel or not target.exists() or not str(target.resolve()).startswith(str(custom) + os.sep):
+                return self._err("Only your own assets (Library\\Custom Imports) can be deleted", 403)
+            items = [target]
+            side = target.with_suffix(".png")
+            if target.suffix == ".json" and side.exists():
+                items.append(side)
+            try:
+                for it in items:
+                    to_trash(it)
+            except Exception as e:  # noqa: BLE001
+                return self._err(f"Could not move it to the Recycle Bin: {e}", 500)
+            global _library_cache
+            _library_cache = None
+            return self._send_json({"ok": True})
         if path == "/api/autosave":
             for f in ("autosave.sfp", "autosave.json"):
                 (autosave_dir() / f).unlink(missing_ok=True)

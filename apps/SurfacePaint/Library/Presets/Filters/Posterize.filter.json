@@ -1,0 +1,17 @@
+{
+ "kind": "filter",
+ "version": 1,
+ "name": "Posterize",
+ "description": "Bands of flat tone: a cel-shaded or stepped look.",
+ "base": "posterize",
+ "content": {
+  "steps": 4
+ },
+ "mask": {
+  "type": "filter",
+  "p": {
+   "kind": "posterize",
+   "steps": 4
+  }
+ }
+}

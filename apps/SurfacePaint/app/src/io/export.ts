@@ -1,4 +1,5 @@
 // Exports: Roblox SurfaceAppearance map sets and textured GLB, written straight into Exports\<name>\.
+import { PREFS } from '../core/prefs';
 import * as THREE from 'three';
 import { TS, forEachSet } from '../layers/sets';
 import JSZip from 'jszip';
@@ -131,6 +132,15 @@ export function saveExportTarget() { try { localStorage.setItem('sp.exportTarget
 async function deliver(folder: string, pending: { name: string; data: Blob | Promise<Blob> }[], fallbackName: string, single = false) {
   const files = await Promise.all(pending.map(async (f) => ({ name: f.name, data: await f.data })));
   if (isOnline()) {
+    // ask where to save, starting in the chosen export folder (the app's Exports folder unless you picked another)
+    if (PREFS.askExportFolder !== false) {
+      const info = await api.info().catch(() => null);
+      try {
+        const r = await api.browseFolder(`Save ${files.length === 1 ? files[0].name : files.length + ' files'} in…`, exportTarget.dir || info?.exports || null);
+        if (!r.path) { toast('Export cancelled'); return; }
+        exportTarget.dir = r.path.replace(/\//g, info?.platform === 'win32' ? '\\' : '/'); saveExportTarget();
+      } catch { /* no folder picker here (browser): the chosen folder it is */ }
+    }
     try {
       let last = ''; const sub = exportTarget.sub || !exportTarget.dir ? folder : '-';
       for (const f of files) last = (await api.exportFile(sub, f.name, f.data, exportTarget.dir)).path;

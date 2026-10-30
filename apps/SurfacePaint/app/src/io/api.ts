@@ -57,6 +57,8 @@ export const api = {
   openPath: (path: string) => json(req('POST', '/api/open-folder', { kind: 'exports', path })),
   openFolder: (kind: 'exports' | 'projects' | 'library' | 'models' | 'presets', sub?: string) => json(req('POST', '/api/open-folder', { kind, sub })),
   models: () => json<{ folder: string; files: { path: string; name: string; mtime: number }[]; recent: string[]; presets?: { path: string; name: string; mtime: number; size: number }[]; presetsFolder?: string }>(req('GET', '/api/models')),
+  /** Move one of your own assets (a file, or a material's folder; relative to the Library) to the Recycle Bin. */
+  deleteAsset: (rel: string) => json<{ ok: boolean }>(req('DELETE', '/api/asset/' + rel.split('/').map(encodeURIComponent).join('/'))),
   savePreset: (kind: 'smart-mask' | 'brush' | 'export-preset' | 'generator' | 'filter', name: string, doc: any) => json<{ ok: boolean; path: string }>(req('PUT', '/api/preset/' + kind + '/' + encodeURIComponent(name), doc)),
   saveSmart: (name: string, doc: any) => json<{ ok: boolean; path: string }>(req('PUT', '/api/smart/' + encodeURIComponent(name), doc)),
   browseModel: () => json<{ path: string | null }>(req('POST', '/api/browse-model', {})),

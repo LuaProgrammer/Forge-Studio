@@ -15,7 +15,7 @@ bus.on('tool', () => particleFinishNow());
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { renderer, fsCam } from '../gl/gpu';
 import { matInspect, mat2D } from '../gl/shaders';
-import { S, Ch, allLayers, activeLayer } from '../core/state';
+import { S, Ch, allLayers, activeLayer, type Layer } from '../core/state';
 import { partNameOfFace, facesOfPart, partOn, togglePart, soloPart } from '../layers/geomask';
 import { syncMultiEdit } from '../layers/layers';
 import '../decals/decals';
@@ -50,6 +50,18 @@ let renderPass: RenderPass; let bokehPass: BokehPass | null = null; let gradePas
 const black1 = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1); black1.needsUpdate = true;
 const postOn = () => { const p = S.disp.post; return !!p && (p.dof || p.grade || p.vignette > 0); };
 
+/** Alt+click a mask thumbnail: the 3D and 2D views show that layer's mask in grey until you Alt+click it again or
+ *  press Esc (or pick another view). */
+export const maskView = { L: null as Layer | null };
+let maskBadge: HTMLElement | null = null;
+export function setMaskView(L: Layer | null) {
+  maskView.L = L && L.mask ? L : null;
+  if (!maskBadge) { maskBadge = document.createElement('div'); maskBadge.className = 'mask-badge'; canvas.parentElement?.appendChild(maskBadge); }
+  maskBadge.hidden = !maskView.L;
+  if (maskView.L) maskBadge.innerHTML = `<b>Mask</b> of ${maskView.L.name.replace(/[<&]/g, '')} <span>Alt+click the mask again or press Esc to go back</span>`;
+  requestRender(); bus.emit('mask-view');
+}
+const soloTex = () => { const L = maskView.L; if (!L) return null; if (!L.mask || !allLayers().includes(L)) { setMaskView(null); return null; } return L.mask.rt.texture; };
 export const VIEWS: Record<string, { label: string; ch?: Ch; mode?: number; key?: string }> = {
   pbr: { label: 'Material', key: 'M' },
   color: { label: 'Base color', ch: 'color', mode: 0 }, rough: { label: 'Roughness', ch: 'rough', mode: 1 },
@@ -612,7 +624,7 @@ function render() {
     const x = r3.left - cr.left, w = r3.width, hh = r3.height;
     camera.aspect = w / Math.max(1, hh); camera.updateProjectionMatrix();
     renderer.setViewport(x, 0, w, hh); renderer.setScissor(x, 0, w, hh); renderer.setScissorTest(true);
-    const vm = VIEWS[S.disp.view] || VIEWS.pbr;
+    const vm = VIEWS[S.disp.view] || VIEWS.pbr; const solo = S.mode === 'bake' ? null : soloTex();
     hpPreview.visible = S.mode === 'bake' && bakeView.showHP; cagePreview.visible = S.mode === 'bake' && bakeView.showCage;
     if (S.mode === 'bake') {
       const mm = bakeLive.tex ? { texture: bakeLive.tex } : bakeView.map !== 'neutral' ? meshMaps[bakeView.map as keyof typeof meshMaps] : null;
@@ -621,13 +633,13 @@ function render() {
       const tm = renderer.toneMapping; renderer.toneMapping = mm ? THREE.NoToneMapping : tm;
       const bg = scene.background; scene.background = new THREE.Color('#262626');
       renderer.render(scene, camera); scene.background = bg; renderer.toneMapping = tm;
-    } else if (S.disp.view === 'pbr') {
+    } else if (S.disp.view === 'pbr' && !solo) {
       applySetMaterials();
       if ((S.disp.bloom && S.disp.bloomStrength > 0) || postOn()) { ensureComposer(w, hh); updatePost(w, hh); renderGlow(); composer!.render(); }
       else renderer.render(scene, camera);
     } else {
       applySetMaterials((_t, i) => (i === TS.cur ? matInspect : otherSetMat));
-      matInspect.uniforms.uMode.value = vm.mode; if (vm.mode === 5) { matInspect.uniforms.uRes.value = RES; matInspect.uniforms.uTarget.value = texelDensity().avg; } matInspect.uniforms.uTex.value = vm.ch ? viewTex(vm.ch) : null; matInspect.uniforms.uOverlap.value = G.overlap.texture;
+      matInspect.uniforms.uMode.value = solo ? 1 : vm.mode; if (!solo && vm.mode === 5) { matInspect.uniforms.uRes.value = RES; matInspect.uniforms.uTarget.value = texelDensity().avg; } matInspect.uniforms.uTex.value = solo || (vm.ch ? viewTex(vm.ch) : null); matInspect.uniforms.uOverlap.value = G.overlap.texture;
       const tm = renderer.toneMapping; renderer.toneMapping = THREE.NoToneMapping;
       const bg = scene.background; scene.background = new THREE.Color('#202020');
       renderer.render(scene, camera); scene.background = bg; renderer.toneMapping = tm;
@@ -639,7 +651,8 @@ function render() {
     const vm = VIEWS[S.disp.view2d] || VIEWS.color;
     const ch: Ch = vm.ch || 'color';
     const mm = S.mode === 'bake' && bakeLive.tex ? { texture: bakeLive.tex } : S.mode === 'bake' && bakeView.map !== 'neutral' ? meshMaps[bakeView.map as keyof typeof meshMaps] : null;
-    mat2D.uniforms.uTex.value = mm ? mm.texture : G.out[ch].texture; mat2D.uniforms.uMask.value = G.mask.texture; mat2D.uniforms.uMode.value = vm.mode === 1 ? 1 : vm.mode === 3 ? 3 : 0;
+    const solo2 = S.mode === 'bake' ? null : soloTex();
+    mat2D.uniforms.uTex.value = solo2 || (mm ? mm.texture : G.out[ch].texture); mat2D.uniforms.uMask.value = G.mask.texture; mat2D.uniforms.uMode.value = solo2 ? 1 : vm.mode === 1 ? 1 : vm.mode === 3 ? 3 : 0;
     const zoom = zoom2D(r2);
     if (S.mode !== 'bake' && cursor2D.visible && cursor2D.userData.uv) { const m = cursor2DMatrix(cursor2D.userData.uv[0], cursor2D.userData.uv[1], (S.brush.size / 2) / zoom); cursor2D.matrix.copy(m); cursor2D.matrixWorldNeedsUpdate = true; alphaPrev2D.matrix.copy(m); alphaPrev2D.matrixWorldNeedsUpdate = true; }
     v2.cam.left = v2.cx - w / 2 / zoom; v2.cam.right = v2.cx + w / 2 / zoom; v2.cam.top = v2.cy + hh / 2 / zoom; v2.cam.bottom = v2.cy - hh / 2 / zoom; v2.cam.updateProjectionMatrix();

@@ -36,6 +36,17 @@ export function dispatch(e: KeyboardEvent): boolean {
   return false;
 }
 export const keyLabel = (id: string) => { const c = cmds.find((x) => x.id === id); return c ? keysOf(c).join(' · ') : ''; };
+/** What a menu shows as an item's shortcut: the current binding of its command (by id, or by the default key it was
+ *  written with), so menus follow the keys you set in Preferences. */
+export function menuKey(cmd?: string, key?: string, label = ''): string {
+  const show = (ks: string[]) => ks.map((k) => k.replace(/\+/g, ' ')).join(' · ');
+  if (cmd) { const c = cmds.find((x) => x.id === cmd); return c ? show(keysOf(c)) : key || ''; }
+  if (!key) return '';
+  const k = key.trim().replace(/\s+/g, '+'); const all = cmds.filter((x) => x.keys.includes(k));
+  // several commands share a default key in different places: the one whose name matches the menu item
+  const c = all.length === 1 ? all[0] : all.find((x) => x.label.toLowerCase() === label.toLowerCase()) || null;
+  return c ? show(keysOf(c)) : key;
+}
 
 /** The shortcut editor: one row per command; click a key box and press the new key (Backspace clears, Esc cancels). */
 export function shortcutEditor(): HTMLElement {

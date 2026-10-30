@@ -1,0 +1,17 @@
+{
+ "kind": "filter",
+ "version": 1,
+ "name": "Pixelate",
+ "description": "Blocks of flat colour: a retro, low-resolution look.",
+ "base": "pixelate",
+ "content": {
+  "size": 8
+ },
+ "mask": {
+  "type": "filter",
+  "p": {
+   "kind": "pixelate",
+   "size": 8
+  }
+ }
+}

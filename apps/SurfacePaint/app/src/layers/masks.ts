@@ -1,5 +1,9 @@
 // Mask stacks: each layer mask starts white or black and runs its effects bottom to top
 // (paint, fill, generator, levels, filter, colour selection, compare mask).
+import { filterTexture } from './contentfx';
+/** Mask filters that run through the layer-effect filters (see contentfx). */
+export const NEW_MASK_FILTERS = new Set(['highpass', 'posterize', 'edge', 'emboss', 'grain', 'pixelate', 'sharpen']);
+import { keepLevelsInput } from './levelshist';
 import * as THREE from 'three';
 import { Layer, MaskEffect, findLayer } from '../core/state';
 import { G, RES, layerRT, uvMesh, meshMaps } from '../core/core';
@@ -180,6 +184,7 @@ export function evalMask(L: Layer, guard = new Set<number>()) {
     if (!e.visible) continue;
     u.uOpacity.value = e.opacity; u.uSOn.value = 0;
     if (e.type === 'levels') {
+      keepLevelsInput(e, cur.texture);
       u.uKind.value = 1; u.uLv.value.set(e.p.inMin, e.p.inMax, e.p.outMin, e.p.outMax); u.uGamma.value = e.p.gamma;
     } else if (e.type === 'filter') {
       const k = e.p.kind;
@@ -192,6 +197,11 @@ export function evalMask(L: Layer, guard = new Set<number>()) {
           matCopy.uniforms.uSrc.value = tmp.texture; matCopy.uniforms.uMode.value = 0; matCopy.uniforms.uFlipV.value = 0; matCopy.uniforms.uLin.value = 0; pass(matCopy, other);
         }
         [cur, other] = [other, cur]; continue;
+      }
+      if (NEW_MASK_FILTERS.has(k)) {
+        // the newer filters run like layer effects, then blend back by the effect's opacity
+        const res = filterTexture(k, e.p, cur.texture);
+        u.uKind.value = 0; u.uOp.value = 0; u.uPrev.value = cur.texture; u.uSrc.value = res; u.uStroke.value = white; pass(matMaskOp, other); [cur, other] = [other, cur]; continue;
       }
       u.uKind.value = k === 'invert' ? 2 : k === 'threshold' ? 3 : 4;
       if (k === 'threshold') u.uLv.value.set(e.p.level, e.p.soft, 0, 0); else if (k === 'contrast') u.uLv.value.set(e.p.contrast, e.p.offset, 0, 0);

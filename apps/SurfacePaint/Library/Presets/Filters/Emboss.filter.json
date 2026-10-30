@@ -1,0 +1,21 @@
+{
+ "kind": "filter",
+ "version": 1,
+ "name": "Emboss",
+ "description": "Lights the picture from one side, as if pressed into the surface.",
+ "base": "emboss",
+ "content": {
+  "amount": 1,
+  "angle": 45,
+  "dist": 1.5
+ },
+ "mask": {
+  "type": "filter",
+  "p": {
+   "kind": "emboss",
+   "amount": 1,
+   "angle": 45,
+   "dist": 1.5
+  }
+ }
+}

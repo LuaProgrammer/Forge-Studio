@@ -13,7 +13,7 @@ import {
 import { invalidateAllSources, needsMeshMap } from '../layers/masks';
 import { fillWholeLayer, path, live } from '../painting/stroke';
 import { loadTex } from '../core/textures';
-import { frameModel, setViewMode, setEnvironment, updateSymPlane, applyDisplay, frame2D, swapViews } from '../viewport/viewport';
+import { frameModel, setViewMode, setEnvironment, updateSymPlane, applyDisplay, frame2D, swapViews, maskView, setMaskView } from '../viewport/viewport';
 import { api, LibMaterial, LibImage, LibSmart } from '../io/api';
 import { applySmart, missingMeshMaps, smartFromLayer, SmartDoc } from '../layers/smart';
 import { renderAllPaths, bakePaths, bakeMaskDecals } from '../paths/paths';
@@ -83,6 +83,8 @@ export function addFolder() { if (!M.model) return; forSelectedSets('new folder'
 export function mergeLayers() { if (!M.model) return; const msg = mergeSelection(); if (msg) toast(msg); else toast('Merged into one paint layer', 'ok'); }
 export function groupSelection() { if (multiLayers()) groupSelectionIntoFolder(); else groupIntoFolder(); }
 /** Copy the selected layers (Ctrl+C); paste them into this or another texture set (Ctrl+V). */
+/** Ctrl+X: copy the selected layers, then delete them (paste them anywhere with Ctrl+V). */
+export function cutSelected() { const n = copyLayers(); if (!n) return; deleteSelection(); toast(`Cut ${n} layer${n === 1 ? '' : 's'}. Press Ctrl+V to paste them.`); }
 export function copySelected() { const n = copyLayers(); if (n) toast(`Copied ${n} layer${n === 1 ? '' : 's'}. Select a texture set and press Ctrl+V to paste.`); }
 export function copySetLayers(i: number) {
   const t = TS.sets[i]; if (!t) return;
@@ -267,10 +269,9 @@ export function moveEffect(L: Layer, id: number, dir: 1 | -1) {
 
 // ---------------------------------------------------------------- anchor points
 /** Anchored layers of the current texture set (the stack is captured at each one). */
-export const anchorLayers = () => allLayers().filter((L) => L.anchor && L.type !== 'folder');
+export const anchorLayers = () => allLayers().filter((L) => L.anchor);
 export function toggleAnchor(L: Layer | null = activeLayer()) {
   if (!L) return;
-  if (L.type === 'folder') { toast('Put the anchor point on a paint or fill layer inside the folder.'); return; }
   const flip = () => {
     L.anchor = !L.anchor;
     if (!L.anchor && L.anchorRT) { for (const k in L.anchorRT) (L.anchorRT as any)[k]?.dispose(); L.anchorRT = undefined; }
@@ -278,7 +279,7 @@ export function toggleAnchor(L: Layer | null = activeLayer()) {
     markAll(); bus.emit('layers'); bus.emit('layer-props');
   };
   flip(); pushHistory(structEntry(L.anchor ? 'add anchor point' : 'remove anchor point', flip, flip));
-  if (L.anchor) toast(`Anchor point on ${L.name}: masks above can now read what the stack looks like here. Add one with Add effect › Anchor reference, or pick it as micro details in an edge wear or dirt generator.`, 'ok', undefined, 9000);
+  if (L.anchor) toast(`Anchor point on ${L.name}${L.type === 'folder' ? ' (after everything in the folder)' : ''}: masks above can now read what the stack looks like here. Use it with Add effect › Anchor reference, or as micro details in an edge wear or dirt generator.`, 'ok', undefined, 9000);
 }
 /** Mask effect that reads an anchor point (the topmost anchor below by default). */
 export function addAnchorReference(L: Layer | null = activeLayer()) {
@@ -354,7 +355,9 @@ export function addImageFillEffect(a: LibImage) {
 }
 
 // ---------------------------------------------------------------- view
-export function view(v: string, which: '3d' | '2d' = '3d') { if (which === '2d') S.disp.view2d = v; else S.disp.view = v; bus.emit('display'); bus.emit('view-changed'); markDirty([]); }
+/** Alt+click a mask: show it in the views (again to go back). */
+export function toggleMaskView(L: Layer) { setMaskView(maskView.L === L ? null : L); }
+export function view(v: string, which: '3d' | '2d' = '3d') { if (maskView.L) setMaskView(null); if (which === '2d') S.disp.view2d = v; else S.disp.view = v; bus.emit('display'); bus.emit('view-changed'); markDirty([]); }
 export { frameModel, setViewMode, frame2D, updateSymPlane, applyDisplay, swapViews };
 /** Wireframe on the model and UV lines in the 2D view, toggled together (polygon fill). */
 export function setWireframe(v: boolean) { S.disp.wire = v; S.disp.uvWire = v; applyDisplay(); requestRenderNow(); bus.emit('display'); bus.emit('display-panel'); bus.emit('tool'); }

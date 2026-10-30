@@ -1,4 +1,8 @@
 // PROPERTIES (left dock): brush + material for painting, fill settings, folder settings, and each mask effect.
+import { FILTER_CTLS, CFX_DEFAULTS } from '../layers/contentfx';
+import { NEW_MASK_FILTERS } from '../layers/masks';
+import { levelsEditor } from './levelswidget';
+import { levelsHistogram, levelsInputRev } from '../layers/levelshist';
 import { procGrid, procGear } from '../painting/procpanel';
 import { displayUrl } from '../painting/procbrush';
 import { S, S0, CH, Ch, CH_LABEL, CH_DOT, FillLayer, FolderLayer, Layer, MaskEffect, MASK_BLENDS, EFFECT_LABEL, activeLayer, activeEffect, allLayers } from '../core/state';
@@ -613,7 +617,7 @@ function effectSections(L: Layer, e: MaskEffect): HTMLElement[] {
     const A = anchors.find((x) => x.id === p.layer);
     out.push(section('Anchor reference', [
       note('Reads the layer stack as it looks at an anchor point. Use <b>Edges</b> on painted height to wear the edges of painted bolts or seams, or <b>Value</b> to reuse a painted colour or height as a mask.', 'dim'),
-      selectRow('Anchor', [{ v: '', l: anchors.length ? 'Choose…' : 'No anchor points yet' }, ...anchors.map((x) => ({ v: String(x.id), l: x.name }))], () => (A ? String(A.id) : ''), (v) => { editLayer(L, 'anchor'); p.layer = v === '' ? null : +v; commitParamEdit(); changed(); render(); bus.emit('layers'); }),
+      selectRow('Anchor', [{ v: '', l: anchors.length ? 'Choose…' : 'No anchor points yet' }, ...anchors.map((x) => ({ v: String(x.id), l: ((x as any).anchorName || 'Anchor point') + ' · ' + x.name }))], () => (A ? String(A.id) : ''), (v) => { editLayer(L, 'anchor'); p.layer = v === '' ? null : +v; commitParamEdit(); changed(); render(); bus.emit('layers'); }),
       selectRow('Channel', [{ v: 'height', l: 'Height' }, { v: 'color', l: 'Base color (brightness)' }, { v: 'rough', l: 'Roughness' }, { v: 'metal', l: 'Metallic' }, { v: 'emis', l: 'Emissive' }], () => p.channel, (v) => { editLayer(L, 'anchor channel'); p.channel = v; commitParamEdit(); changed(); }),
       seg([{ v: 'value', l: 'Value' }, { v: 'edges', l: 'Edges' }, { v: 'cavity', l: 'Cavities' }], () => p.mode, (v) => { editLayer(L, 'anchor mode'); p.mode = v; commitParamEdit(); changed(); render(); }, 'Use'),
       p.mode !== 'value' ? S1('Width (px)', { min: 1, max: 24, step: 0.5, def: FX0().radius, get: () => p.radius, set: (v: number) => (p.radius = v) }) : null,
@@ -626,11 +630,12 @@ function effectSections(L: Layer, e: MaskEffect): HTMLElement[] {
     const lBtn = pickerButton({ id: lAsset?.id, label: filterLabel(e), thumb: fxThumb(lAsset), icon: 'levels', title: 'Choose a filter from the Library', open: (b) => C.pickMaskFilter(b, L, e) });
     openPending(lBtn);
     out.push(section('Levels', [lBtn,
-      S1('Input black', { min: 0, max: 1, def: FX0().inMin, get: () => p.inMin, set: (v: number) => (p.inMin = v) }, false),
-      S1('Input white', { min: 0, max: 1, def: FX0().inMax, get: () => p.inMax, set: (v: number) => (p.inMax = v) }, false),
-      S1('Gamma', { min: 0.1, max: 4, def: FX0().gamma, get: () => p.gamma, set: (v: number) => (p.gamma = v) }, false),
-      S1('Output black', { min: 0, max: 1, def: FX0().outMin, get: () => p.outMin, set: (v: number) => (p.outMin = v) }, false),
-      S1('Output white', { min: 0, max: 1, def: FX0().outMax, get: () => p.outMax, set: (v: number) => (p.outMax = v) }, false),
+      levelsEditor({
+        get: () => ({ inMin: p.inMin, gamma: p.gamma, inMax: p.inMax, outMin: p.outMin, outMax: p.outMax }),
+        set: (v) => { Object.assign(p, v); changed(false); }, start: () => editLayer(L, 'levels'), end: () => commitParamEdit(),
+        hist: () => levelsHistogram(e), rev: () => levelsInputRev(e),
+      }),
+      note('The waves show the mask as it is just before this effect. A mask is grey only, so Levels works on its brightness.', 'dim'),
       h('div.row', {}, btn('Invert', () => { editLayer(L, 'levels'); [p.outMin, p.outMax] = [p.outMax, p.outMin]; commitParamEdit(); changed(false); refreshWidgets(); }, 'small ghost'), btn('Reset', () => { editLayer(L, 'levels'); Object.assign(p, { inMin: 0, inMax: 1, gamma: 1, outMin: 0, outMax: 1 }); commitParamEdit(); changed(false); refreshWidgets(); }, 'small ghost')),
     ], { id: 'fx-levels', right: fxMenu([{ label: 'Save as filter preset…', run: () => C.saveMaskFilterPreset(e) }]) }));
   } else if (e.type === 'filter') {
@@ -642,6 +647,11 @@ function effectSections(L: Layer, e: MaskEffect): HTMLElement[] {
       h('div.row', {}, btn('Use the mask’s Invert switch instead', () => C.convertInvertFilter(L, e), 'small')));
     if (p.kind === 'blur') kids.push(S1('Radius (px)', { min: 0.5, max: 64, step: 0.5, def: FX0().radius, get: () => p.radius, set: (v: number) => (p.radius = v) }, false));
     if (p.kind === 'threshold') kids.push(S1('Level', { min: 0, max: 1, def: FX0().level, get: () => p.level, set: (v: number) => (p.level = v) }, false), S1('Softness', { min: 0, max: 1, def: FX0().soft, get: () => p.soft, set: (v: number) => (p.soft = v) }, false));
+    if (NEW_MASK_FILTERS.has(p.kind)) for (const c of FILTER_CTLS[p.kind] || []) {
+      if (p[c.k] === undefined) p[c.k] = (CFX_DEFAULTS as any)[p.kind]?.()[c.k];
+      kids.push(c.toggle ? toggleRow(c.label, () => !!p[c.k], (v) => { editLayer(L, 'filter'); p[c.k] = v; commitParamEdit(); changed(false); })
+        : S1(c.label, { min: c.min, max: c.max, step: c.step, fmt: c.fmt, title: c.title, def: (CFX_DEFAULTS as any)[p.kind]?.()[c.k], get: () => p[c.k], set: (v: number) => (p[c.k] = v) }, false));
+    }
     if (p.kind === 'contrast') kids.push(S1('Contrast', { min: 0, max: 10, step: 0.05, def: FX0().contrast, get: () => p.contrast, set: (v: number) => (p.contrast = v) }, false), S1('Brightness', { min: -1, max: 1, def: FX0().offset, get: () => p.offset, set: (v: number) => (p.offset = v) }, false));
     out.push(section('Filter', kids, { id: 'fx-filter', right: fxMenu([{ label: 'Save as filter preset…', run: () => C.saveMaskFilterPreset(e) }]) }));
   } else if (e.type === 'colorsel') {

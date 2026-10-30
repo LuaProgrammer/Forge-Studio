@@ -2,12 +2,12 @@
 // rounded cube with a ring sunk into it: edges, creases and flat faces, with clean, non-overlapping UVs). Each one is
 // a couple of small GPU passes (a few milliseconds), so they are made on demand and kept in memory; nothing ships.
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { MeshBVH } from 'three-mesh-bvh';
 import { renderer, makeRT, readRT, pixelsToCanvas, canvasBlob, renderUV, pass, HF, RT } from '../gl/gpu';
 import { passMat, GLSL_SRGB, matMaskOp, matBlur, matCopy } from '../gl/shaders';
 import { renderGeneratorOn, type GenTarget } from '../layers/masks';
-import { applyCfx, type ContentFx } from '../layers/contentfx';
+import { applyCfx, filterTexture, type ContentFx } from '../layers/contentfx';
+import { NEW_MASK_FILTERS } from '../layers/masks';
 import { RES } from '../core/core';
 import { library } from '../io/library';
 import { api, type LibPreset } from '../io/api';
@@ -18,37 +18,20 @@ import { findLibMaterial, type SmartDoc, type SmartLayer } from '../layers/smart
 import { materialFromLibrary, mapFor, defaultFill, EFFECT_DEFAULTS } from '../layers/layers';
 import { genDefaults, migrateGen } from '../layers/generators';
 import { loadTex } from '../core/textures';
+import { PREFS } from '../core/prefs';
+import { previewGeometry, previewRotation, previewTiling, type PreviewModel } from './previewmodels';
 
 const MAP = 256;      // UV-space resolution of the preview shape's maps
 const OUT = 112;      // thumbnail size in pixels
 
-// ---------------------------------------------------------------- the preview shape
-let shape: (GenTarget & { show: THREE.Mesh }) | null = null;
-
-/** Lay each part's UVs into its own cell of a 3×3 atlas: six cube faces, the ring along the bottom row. */
-function atlas(g: THREE.BufferGeometry, cell: (vertex: number) => [number, number, number, number]) {
-  const uv = g.attributes.uv as THREE.BufferAttribute; const pad = 0.012;
-  for (let i = 0; i < uv.count; i++) { const [x, y, w, hh] = cell(i); uv.setXY(i, x + pad + uv.getX(i) * (w - 2 * pad), y + pad + uv.getY(i) * (hh - 2 * pad)); }
-}
-function buildShape() {
-  // a finely divided cube pushed into a rounded box (dense, so curvature and occlusion read well across the faces)
-  const H = 0.5, R = 0.13, SEG = 30;
-  const box = new THREE.BoxGeometry(1, 1, 1, SEG, SEG, SEG).toNonIndexed();
-  const p = box.attributes.position as THREE.BufferAttribute, n = box.attributes.normal as THREE.BufferAttribute;
-  const v = new THREE.Vector3(), c = new THREE.Vector3(), w = new THREE.Vector3();
-  for (let i = 0; i < p.count; i++) {
-    v.fromBufferAttribute(p, i);
-    c.set(Math.max(-H + R, Math.min(H - R, v.x)), Math.max(-H + R, Math.min(H - R, v.y)), Math.max(-H + R, Math.min(H - R, v.z)));
-    w.subVectors(v, c); if (w.lengthSq() < 1e-12) w.fromBufferAttribute(n, i);
-    w.normalize(); p.setXYZ(i, c.x + w.x * R, c.y + w.y * R, c.z + w.z * R); n.setXYZ(i, w.x, w.y, w.z);
-  }
-  // BoxGeometry keeps each face's triangles together (+x, −x, +y, −y, +z, −z) with 0–1 UVs: one atlas cell each
-  const perFace = p.count / 6;
-  atlas(box, (i) => { const f = Math.floor(i / perFace); return [(f % 3) / 3, 1 / 3 + Math.floor(f / 3) / 3, 1 / 3, 1 / 3]; });
-  const ring = new THREE.TorusGeometry(0.555, 0.085, 14, 72).toNonIndexed(); ring.rotateX(Math.PI / 2);
-  atlas(ring, () => [0, 0, 1, 1 / 3]);
-  for (const g of [box, ring]) for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k);
-  const geo = mergeGeometries([box, ring])!; geo.computeBoundingBox();
+// ---------------------------------------------------------------- the preview shapes
+type Shape = GenTarget & { show: THREE.Mesh };
+const shapes = new Map<PreviewModel, Shape>();
+/** The generator / filter thumbnails always use the rounded box; smart materials use the model picked in Preferences. */
+let shape: Shape | null = null;
+function shapeFor(kind: PreviewModel): Shape { let s = shapes.get(kind); if (!s) { s = buildShape(kind); shapes.set(kind, s); s.show.visible = false; scene.add(s.show); } return s; }
+function buildShape(kind: PreviewModel): Shape {
+  const geo = previewGeometry(kind);
   // per-vertex curvature (from how the normals bend) and occlusion (rays), baked into small UV-space maps
   const P = geo.attributes.position.array as Float32Array, N = geo.attributes.normal.array as Float32Array; const nv = P.length / 3;
   const key = (i: number) => `${P[i * 3].toFixed(4)},${P[i * 3 + 1].toFixed(4)},${P[i * 3 + 2].toFixed(4)}`;
@@ -89,7 +72,7 @@ function buildShape() {
   bake.uniforms.uWhich.value = 1; renderUV(bake, aoRT, mesh);
   renderer.setRenderTarget(null); bake.dispose();
   const show = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ roughness: 0.55, metalness: 0 }));
-  show.rotation.set(0.42, -0.62, 0);
+  show.rotation.set(...previewRotation(kind));
   return { mesh, bbox: geo.boundingBox!.clone(), maps: { curvature, ao: aoRT }, show };
 }
 
@@ -104,11 +87,11 @@ uniform sampler2D uSrc; varying vec2 vUv;
 vec3 aces(vec3 x){ return clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14), 0.0, 1.0); }
 void main(){ vec4 c = texture2D(uSrc, vUv); gl_FragColor = vec4(linToSrgb(aces(c.rgb*1.15)), c.a); }`, { uSrc: { value: null } });
 function setup() {
-  shape = buildShape();
-  scene = new THREE.Scene(); scene.add(shape.show);
+  scene = new THREE.Scene();
+  shape = shapeFor('shape'); shape.show.visible = true;
   scene.add(new THREE.HemisphereLight(0xffffff, 0x404040, 1.1));
   const key = new THREE.DirectionalLight(0xffffff, 1.6); key.position.set(2, 3, 2.5); scene.add(key);
-  cam = new THREE.PerspectiveCamera(30, 1, 0.1, 20); cam.position.set(0, 0, 3.6); cam.lookAt(0, 0, 0);
+  cam = new THREE.PerspectiveCamera(30, 1, 0.1, 20); cam.position.set(0, 0, 4.15); cam.lookAt(0, 0, 0);
   msaa = new THREE.WebGLRenderTarget(OUT, OUT, { type: HF, samples: 4 });
   out = makeRT(OUT, OUT); mapLin = makeRT(MAP, MAP, { type: HF }); mapA = makeRT(MAP, MAP); mapB = makeRT(MAP, MAP); mapC = makeRT(MAP, MAP);
 }
@@ -125,6 +108,7 @@ async function shoot(tex: THREE.Texture, srgb: boolean): Promise<Blob> {
 function maskFilter(src: RT, type: string, p: any): RT {
   const u = matMaskOp.uniforms; u.uOpacity.value = 1; u.uSOn.value = 0; u.uPrev.value = src.texture;
   if (type === 'levels') { u.uKind.value = 1; u.uLv.value.set(p.inMin ?? 0, p.inMax ?? 1, p.outMin ?? 0, p.outMax ?? 1); u.uGamma.value = p.gamma ?? 1; }
+  else if (NEW_MASK_FILTERS.has(p.kind)) { const t = filterTexture(p.kind, p, src.texture, MAP); matCopy.uniforms.uSrc.value = t; matCopy.uniforms.uMode.value = 0; matCopy.uniforms.uFlipV.value = 0; matCopy.uniforms.uLin.value = 0; pass(matCopy, mapC); return mapC; }
   else if (p.kind === 'blur') {
     const b = matBlur.uniforms; const r = (p.radius ?? 4) * MAP / RES;
     b.uSrc.value = src.texture; b.uDir.value.set(1 / MAP, 0); b.uRadius.value = Math.max(0.5, r); pass(matBlur, mapB);
@@ -176,7 +160,7 @@ async function renderSmart(doc: SmartDoc): Promise<Blob | null> {
     sm = { col: mk(), rough: mk(), metal: mk(), nrm: mk(), mask: mk(), gen: makeRT(MAP, MAP), pack: makeRT(MAP, MAP), env: null };
     const pm = new THREE.PMREMGenerator(renderer); sm.env = pm.fromScene(new RoomEnvironment(), 0.04).texture; pm.dispose();
   }
-  const S2 = sm;
+  const S2 = sm; const kind = (PREFS.smartModel || 'shape') as PreviewModel; const sh = shapeFor(kind);
   flat(S2.col[0], [...lin('#7a7a7a'), 1]); flat(S2.rough[0], [0.6, 0.6, 0.6, 1]); flat(S2.metal[0], [0, 0, 0, 1]); flat(S2.nrm[0], [0.5, 0.5, 1, 1]);
   // flatten folders (their opacity carries down), bottom to top
   const leaves: { sl: SmartLayer; op: number }[] = [];
@@ -190,7 +174,7 @@ async function renderSmart(doc: SmartDoc): Promise<Blob | null> {
     if (sl.mask && sl.mask.enabled !== false) for (const e of sl.mask.effects || []) {
       if (e.visible === false) continue;
       const u = matMaskOp.uniforms; u.uSOn.value = 0; u.uPrev.value = S2.mask[mk].texture;
-      if (e.type === 'generator') { renderGeneratorOn(genDefaults(migrateGen({ ...(EFFECT_DEFAULTS.generator() as any), ...(e.p || {}) })), S2.gen, shape!); u.uKind.value = 0; u.uSrc.value = S2.gen.texture; u.uOp.value = e.blend ?? 0; u.uOpacity.value = e.opacity ?? 1; }
+      if (e.type === 'generator') { renderGeneratorOn(genDefaults(migrateGen({ ...(EFFECT_DEFAULTS.generator() as any), ...(e.p || {}) })), S2.gen, sh); u.uKind.value = 0; u.uSrc.value = S2.gen.texture; u.uOp.value = e.blend ?? 0; u.uOpacity.value = e.opacity ?? 1; }
       else if (e.type === 'levels' || e.type === 'filter') {
         const p = e.p || {};
         if (e.type === 'filter' && p.kind === 'blur') continue;
@@ -200,7 +184,7 @@ async function renderSmart(doc: SmartDoc): Promise<Blob | null> {
       } else continue;
       pass(matMaskOp, S2.mask[1 - mk]); mk = 1 - mk;
     }
-    const maskTex = S2.mask[mk].texture; const scale = 3 * (f.scale || 1);
+    const maskTex = S2.mask[mk].texture; const scale = previewTiling(kind)[0] * (f.scale || 1);
     const chan = async (c: 'color' | 'rough' | 'metal' | 'normal', bufs: RT[], uniform: number[]) => {
       if (!ch[c]?.on) return;
       const o = op * ((sl.cho as any)?.[c] ?? 1); if (o <= 0) return;
@@ -221,14 +205,14 @@ async function renderSmart(doc: SmartDoc): Promise<Blob | null> {
   }
   matPackRM.uniforms.uR.value = S2.rough[0].texture; matPackRM.uniforms.uM.value = S2.metal[0].texture; pass(matPackRM, S2.pack);
   // render lit, with reflections
-  const m = shape!.show.material as THREE.MeshStandardMaterial;
+  const m = sh.show.material as THREE.MeshStandardMaterial; shape!.show.visible = false; sh.show.visible = true;
   const keep = { map: m.map, rm: m.roughnessMap, mm: m.metalnessMap, nm: m.normalMap, r: m.roughness, me: m.metalness, env: scene.environment };
   m.map = S2.col[0].texture; m.roughnessMap = S2.pack.texture; m.metalnessMap = S2.pack.texture; m.normalMap = S2.nrm[0].texture; m.roughness = 1; m.metalness = 1; scene.environment = S2.env; m.needsUpdate = true;
   try {
     renderer.setRenderTarget(msaa); renderer.setClearColor(0x000000, 0); renderer.clear(); renderer.render(scene, cam);
     tone.uniforms.uSrc.value = msaa.texture; pass(tone, out); renderer.setRenderTarget(null);
     return await canvasBlob(pixelsToCanvas(readRT(out, OUT, OUT), OUT, OUT));
-  } finally { Object.assign(m, { map: keep.map, roughnessMap: keep.rm, metalnessMap: keep.mm, normalMap: keep.nm, roughness: keep.r, metalness: keep.me }); scene.environment = keep.env; m.needsUpdate = true; }
+  } finally { Object.assign(m, { map: keep.map, roughnessMap: keep.rm, metalnessMap: keep.mm, normalMap: keep.nm, roughness: keep.r, metalness: keep.me }); scene.environment = keep.env; m.needsUpdate = true; sh.show.visible = false; shape!.show.visible = true; }
 }
 
 async function renderAsset(a: LibPreset): Promise<Blob | null> {
@@ -269,7 +253,7 @@ export function debugMaps() { if (!shape) setup(); return { curv: readRT(shape!.
 // ---------------------------------------------------------------- cache and queue
 const urls = new Map<string, string | null>();   // asset id + mtime → object URL (null: no picture for this one)
 const queue: LibPreset[] = []; let busy = false;
-const keyOf = (a: LibPreset) => a.id + '|' + (a.mtime ?? 0);
+const keyOf = (a: LibPreset) => a.id + '|' + (a.mtime ?? 0) + (a.id.startsWith('smart:') ? '|' + (PREFS.smartModel || 'shape') : '');
 /** The rendered thumbnail of a preset if it is ready; otherwise it is queued and 'fx-thumb' fires when it is. */
 export function renderedThumb(a: LibPreset): string | null {
   const k = keyOf(a);

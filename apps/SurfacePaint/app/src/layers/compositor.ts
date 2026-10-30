@@ -1,5 +1,5 @@
 // Flattens the layer tree into the six output channels (plus the final normal map).
-import { S, CH, Ch, BASE, Layer, allLayers, findLayer } from '../core/state';
+import { S, CH, Ch, BASE, Layer, allLayers, findLayer, walk } from '../core/state';
 import { G, RES, dirty, requestRender, chainRT, meshMaps } from '../core/core';
 import { pass, makeRT, HF } from '../gl/gpu';
 import { matComp, matDilate, matNormal, matMaskOp, matCopy, passMat } from '../gl/shaders';
@@ -58,7 +58,7 @@ export function composite() {
   const list = leaves();
   if (anchored.length) {
     const need = new Map<Layer, Set<Ch>>();
-    for (const L of anchored) for (const e of L.mask!.effects) { const u = e.visible ? anchorUse(e) : null; const A = u ? findLayer(u.layer)?.L : null; if (u && A?.anchor && A.type !== 'folder') { if (!need.has(A)) need.set(A, new Set()); need.get(A)!.add(u.ch as Ch); } }
+    for (const L of anchored) for (const e of L.mask!.effects) { const u = e.visible ? anchorUse(e) : null; const A = u ? findLayer(u.layer)?.L : null; if (u && A?.anchor) { if (!need.has(A)) need.set(A, new Set()); need.get(A)!.add(u.ch as Ch); } }
     for (const [A, chs] of need) for (const ch of chs) {
       if (A.anchorRT?.[ch] && !dirty.has(ch)) continue;
       captureAnchor(A, ch, list);
@@ -88,7 +88,8 @@ function compositeChannel(ch: Ch, list: Leaf[], stopAfter?: Layer, base?: number
   const u = matComp.uniforms; const st = live.stroke;
   let src = G.ppA, dst = G.ppB;
   fillRT(src, base || BASE[ch]);
-  const order = stopAfter ? new Map(allLayers().map((x, i) => [x, i] as [Layer, number])) : null; const stopIdx = stopAfter ? order!.get(stopAfter)! : 0;
+  const order = stopAfter ? new Map(allLayers().map((x, i) => [x, i] as [Layer, number])) : null; // a folder's anchor point sits after everything inside it
+  const stopIdx = !stopAfter ? 0 : stopAfter.type === 'folder' ? Math.max(order!.get(stopAfter)!, ...[...walk(stopAfter.children)].map((x) => order!.get(x.L)!)) : order!.get(stopAfter)!;
     for (const { L, op, chain } of list) {
       if (order && order.get(L)! > stopIdx) break;
       const gc = geoCover(L); u.uHasGeo.value = gc ? 1 : 0; u.uGeoT.value = gc ? gc.texture : null;

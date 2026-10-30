@@ -1,0 +1,22 @@
+{
+ "kind": "filter",
+ "version": 1,
+ "name": "Grain",
+ "description": "Fine random speckle: film grain, breaking up flat masks.",
+ "base": "grain",
+ "content": {
+  "amount": 0.15,
+  "size": 1,
+  "seed": 1,
+  "color": false
+ },
+ "mask": {
+  "type": "filter",
+  "p": {
+   "kind": "grain",
+   "amount": 0.25,
+   "size": 1,
+   "seed": 1
+  }
+ }
+}

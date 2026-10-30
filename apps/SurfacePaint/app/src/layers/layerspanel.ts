@@ -10,7 +10,7 @@ import { bus, h } from '../util';
 import { icon } from '../ui/icons';
 import { iconBtn, slider, showMenu, MenuItem, closeMenus, showMenuBeside } from '../ui/widgets';
 import * as C from '../ui/commands';
-import { clickSelect, isSelected, multiLayers, selectedLayers, soloLayer, setSelectionVisible, deleteSelection, duplicateSelection, groupSelectionIntoFolder, LSel } from './multi';
+import { clickSelect, isSelected, multiLayers, selectedLayers, soloLayer, setSelectionVisible, deleteSelection, duplicateSelection, groupSelectionIntoFolder, LSel, clipboardInfo } from './multi';
 import { multiSets, selectedSets } from './sets';
 import { hiddenParts } from './geomask';
 
@@ -30,7 +30,7 @@ export function effectMenu(L: Layer | null): MenuItem[] {
     { label: 'Add color selection', icon: 'colorsel', run: add('colorsel') },
     { label: 'Add anchor reference', icon: 'anchor', run: () => C.addAnchorReference(L) },
     { sep: true },
-    { label: L?.anchor ? 'Remove anchor point' : 'Add anchor point', icon: 'anchor', disabled: !L || L.type === 'folder', run: () => C.toggleAnchor(L) },
+    { label: L?.anchor ? 'Remove anchor point' : 'Add anchor point', icon: 'anchor', disabled: !L, run: () => C.toggleAnchor(L) },
   ] as MenuItem[];
 }
 export function maskMenu(L: Layer | null): MenuItem[] {
@@ -116,6 +116,7 @@ function render() {
   const rec = (layers: Layer[], depth: number) => {
     for (const L of [...layers].reverse()) {
       list.appendChild(layerRow(L, depth));
+      if (L.anchor) list.appendChild(anchorRow(L, depth));
       if (L.mask && L.mask.effects.length && fxOpen(L)) for (const e of [...L.mask.effects].reverse()) list.appendChild(effectRow(L, e, depth));
       if (L.type === 'folder' && L.open) rec(L.children, depth + 1);
     }
@@ -167,7 +168,7 @@ function layerRow(L: Layer, depth: number) {
   const thumb = L.type === 'folder' ? h('span.lthumb.main.folder', { html: icon('folder', 18) }) : h('span.lthumb.main' + (on && S.target === 'content' ? '.sel' : ''), {}, canvasCopy(L.thumb) || '');
   if (L.type !== 'folder') hoverPreview(thumb, () => layerPreview(L, 'content'), () => L.name);
   const maskSlot = L.mask
-    ? h('span.lthumb.mask' + (S.target === 'mask' && on && S.effect == null ? '.sel' : '') + (L.mask.enabled ? '' : '.off') + (L.mask.invert ? '.inv' : ''), { title: 'Mask: click to select, double-click to invert, right-click for effects, drop a layer here to add it' + (L.mask.invert ? ' (inverted)' : '') }, canvasCopy(L.mask.thumb) || '', L.mask.invert ? h('span.inv-badge', { text: 'inv' }) : '')
+    ? h('span.lthumb.mask' + (S.target === 'mask' && on && S.effect == null ? '.sel' : '') + (L.mask.enabled ? '' : '.off') + (L.mask.invert ? '.inv' : ''), { title: 'Mask: click to select, double-click to invert, Alt+click to see it on the model, right-click for effects, drop a layer here to add it' + (L.mask.invert ? ' (inverted)' : '') }, canvasCopy(L.mask.thumb) || '', L.mask.invert ? h('span.inv-badge', { text: 'inv' }) : '')
     : h('span.lthumb.nomask', { title: 'No mask. Right-click to add one, or drag another layer here to use it as the mask.' });
   if (L.mask) hoverPreview(maskSlot, () => layerPreview(L, 'mask'), () => L.name + ' · mask' + (L.mask?.invert ? ' (inverted)' : ''));
   const nfx = L.mask?.effects.length || 0;
@@ -177,7 +178,7 @@ function layerRow(L: Layer, depth: number) {
   const geoBadge = nGeo ? h('button.lgeo', { type: 'button', title: `Geometry mask: ${nGeo} part${nGeo === 1 ? '' : 's'} hidden. Click to edit.`, html: icon('geomask', 12) }) : null;
   geoBadge?.addEventListener('click', (ev) => { ev.stopPropagation(); C.select(L); C.setTool('geo'); });
   const nCfx = userCfxOf(L).length;
-  const name = h('div.lname', {}, L.name, nCfx ? h('span.lcfx', { title: `${nCfx} layer effect${nCfx === 1 ? '' : 's'} on the content`, text: 'fx' }) : '', L.anchor ? h('span.lanchor', { title: 'Anchor point: masks above can read the stack as it looks here', html: icon('anchor', 12) }) : '', geoBadge || '');
+  const name = h('div.lname', {}, L.name, nCfx ? h('span.lcfx', { title: `${nCfx} layer effect${nCfx === 1 ? '' : 's'} on the content`, text: 'fx' }) : '', geoBadge || '');
   const kind = L.type === 'fill' ? ((L as FillLayer).mat ? (L as FillLayer).mat!.name : 'Fill') : L.type === 'folder' ? `${(L as FolderLayer).children.length} layer${(L as FolderLayer).children.length === 1 ? '' : 's'}` : 'Paint';
   const row = h('div.lrow' + (on ? (S.target === 'content' ? '.on' : S.effect != null ? '.on3' : '.on2') : '') + (!on && LSel.ids.has(L.id) && multiLayers() ? '.msel' : '') + (L.visible ? '' : '.hid') + (L.type === 'folder' ? '.folder' : ''), {
     'data-id': L.id, role: 'treeitem', 'aria-selected': String(on), draggable: 'true', style: { '--depth': depth } as any,
@@ -203,6 +204,7 @@ function layerRow(L: Layer, depth: number) {
   // the list re-renders on select, so a native dblclick never reaches the new thumbnail: time the two clicks instead
   maskSlot.addEventListener('click', (e) => {
     e.stopPropagation(); const now = performance.now();
+    if (e.altKey && L.mask) { C.toggleMaskView(L); lastMaskClick.t = 0; return; }
     if (L.mask && lastMaskClick.id === L.id && now - lastMaskClick.t < 420) { lastMaskClick.t = 0; C.invertMaskBase(L); return; }
     lastMaskClick = { id: L.id, t: now };
     if (L.mask) C.select(L, 'mask'); else C.select(L);
@@ -299,6 +301,27 @@ function effectBlendOpacity(L: Layer, e: MaskEffect) {
   });
   return h('div.bo.ebo', {}, b, o);
 }
+/** An anchor point, shown as a sub-layer under its layer (like Substance): the stack as it looks here can be read by
+ *  masks above (Anchor reference, or micro details in edge wear and dirt). */
+function anchorRow(L: Layer, depth: number) {
+  const nm = (L as any).anchorName || 'Anchor point';
+  const used = allLayers().filter((X) => X.mask?.effects.some((e) => (e.type === 'anchor' && e.p.layer === L.id) || (e.type === 'generator' && e.p.anchor === L.id))).length;
+  const name = h('span.ename', { text: nm, title: 'Double-click to rename' });
+  const row = h('div.erow.arow', { 'data-layer': L.id, style: { '--depth': depth } as any, title: `${nm}: the stack as it looks ${L.type === 'folder' ? 'after this folder' : 'here'}. ${used ? `Read by ${used} mask${used === 1 ? '' : 's'}.` : 'Nothing reads it yet: add Anchor reference to a mask above.'}` },
+    h('span.eye-sp'), h('span.eicon', { html: icon('anchor', 13) }), h('span.ethumb.anchor', { html: icon('anchor', 14) }), name,
+    h('span.eblend', { text: used ? `${used} use${used === 1 ? '' : 's'}` : '' }),
+    h('button.ib.mini', { type: 'button', title: 'Remove the anchor point', html: icon('close', 10), onclick: (ev: MouseEvent) => { ev.stopPropagation(); C.toggleAnchor(L); } }));
+  row.addEventListener('click', () => C.select(L));
+  name.addEventListener('dblclick', (ev) => {
+    ev.stopPropagation();
+    const inp = h('input.txt.inline', { value: nm, 'aria-label': 'Anchor point name' }) as HTMLInputElement; name.replaceWith(inp); inp.focus(); inp.select();
+    let done = false; const fin = (ok: boolean) => { if (done) return; done = true; const v = inp.value.trim(); if (ok && v && v !== nm) { editLayer(L, 'rename anchor'); (L as any).anchorName = v; commitParamEdit(); } render(); bus.emit('layer-props'); };
+    inp.addEventListener('keydown', (k) => { k.stopPropagation(); if (k.key === 'Enter') fin(true); if (k.key === 'Escape') fin(false); });
+    inp.addEventListener('blur', () => fin(true)); for (const t of ['click', 'pointerdown']) inp.addEventListener(t, (x) => x.stopPropagation());
+  });
+  row.addEventListener('contextmenu', (ev) => { ev.preventDefault(); ev.stopPropagation(); showMenu([{ label: 'Rename anchor point', run: () => name.dispatchEvent(new MouseEvent('dblclick')) }, { label: 'Remove anchor point', icon: 'trash', run: () => C.toggleAnchor(L) }], ev.clientX, ev.clientY); });
+  return row;
+}
 function effectRow(L: Layer, e: MaskEffect, depth: number) {
   const sel = S.active === L.id && S.effect === e.id;
   const eye = h('button.eye', { type: 'button', title: e.visible ? 'Hide effect' : 'Show effect', html: icon(e.visible ? 'eye' : 'eyeOff', 13) });
@@ -369,14 +392,17 @@ function multiContext(): MenuItem[] {
 }
 function layerContext(L: Layer): MenuItem[] {
   return [
-    { label: 'Rename', key: 'F2', run: () => { const n = list.querySelector(`[data-id="${L.id}"] .lname`) as HTMLElement; if (n) rename(L, n); } },
-    { label: 'Duplicate', run: () => C.duplicateLayer(L) },
+    { label: 'Rename', cmd: 'layer.rename', key: 'F2', run: () => { const n = list.querySelector(`[data-id="${L.id}"] .lname`) as HTMLElement; if (n) rename(L, n); } },
+    { label: 'Duplicate', cmd: 'layer.dup', run: () => C.duplicateLayer(L) },
+    { label: 'Cut', cmd: 'edit.cut', run: () => C.cutSelected() },
+    { label: 'Copy', cmd: 'edit.copy', run: () => C.copySelected() },
+    { label: 'Paste', cmd: 'edit.paste', disabled: !clipboardInfo(), run: () => C.pasteLayersHere(false) },
     { label: 'Group into folder', key: 'Ctrl G', run: () => C.groupSelection() },
     { label: 'Merge down', key: 'Ctrl E', run: () => C.mergeLayers() },
     ...(L.type === 'folder' ? [{ label: 'Ungroup', key: 'Ctrl Shift G', run: () => C.ungroupSelected() } as MenuItem] : []),
     { label: 'Delete', key: 'Del', run: () => C.deleteLayer(L) },
     { label: 'Save as smart material…', disabled: L.type === 'paint', run: () => C.saveSmartMaterial(L) },
-    { label: L.anchor ? 'Remove anchor point' : 'Add anchor point', disabled: L.type === 'folder', run: () => C.toggleAnchor(L) },
+    { label: L.anchor ? 'Remove anchor point' : 'Add anchor point', icon: 'anchor', run: () => C.toggleAnchor(L) },
     { label: hiddenParts(L).length ? 'Edit geometry mask…' : 'Geometry mask…', icon: 'geomask', run: () => { C.select(L); C.setTool('geo'); } },
     { label: 'Add layer effect', icon: 'filter', disabled: L.type === 'folder', sub: () => CFX_ORDER.map((t) => ({ label: CFX_LABEL[t], run: () => { C.addCfx(L, t); C.select(L); } })) },
     { label: 'Use as mask for', disabled: allLayers().length < 2, sub: () => allLayers().filter((x) => x !== L).map((x) => ({ label: x.name, run: () => C.addLayerAsMask(L, x) })) },

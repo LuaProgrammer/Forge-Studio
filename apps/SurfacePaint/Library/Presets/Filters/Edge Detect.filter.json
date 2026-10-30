@@ -1,0 +1,21 @@
+{
+ "kind": "filter",
+ "version": 1,
+ "name": "Edge Detect",
+ "description": "Outlines where the brightness changes.",
+ "base": "edge",
+ "content": {
+  "amount": 2,
+  "radius": 1,
+  "invert": false
+ },
+ "mask": {
+  "type": "filter",
+  "p": {
+   "kind": "edge",
+   "amount": 2,
+   "radius": 1,
+   "invert": false
+  }
+ }
+}

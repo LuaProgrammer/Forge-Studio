@@ -40,7 +40,7 @@ export async function buildProjectZip(): Promise<Blob> {
   const embeds = new Set<string>(); let n = 0;
   const ser = async (L: Layer): Promise<any> => {
     const i = n++;
-    const meta: any = { id: L.id, name: L.name, type: L.type, visible: L.visible, chb: L.chb, cho: L.cho, files: {}, link: (L as any).link || undefined, anchor: L.anchor || undefined, geo: L.geo || undefined, cfx: (L as any).cfx?.length ? (L as any).cfx : undefined, tone: (L as any).tone || undefined };
+    const meta: any = { id: L.id, name: L.name, type: L.type, visible: L.visible, chb: L.chb, cho: L.cho, files: {}, link: (L as any).link || undefined, anchor: L.anchor || undefined, anchorName: (L as any).anchorName || undefined, geo: L.geo || undefined, cfx: (L as any).cfx?.length ? (L as any).cfx : undefined, tone: (L as any).tone || undefined };
     if (L.type === 'fill') {
       meta.fill = L.fill;
       if (L.mat) {
@@ -172,7 +172,7 @@ export async function openProjectBlob(blob: Blob, projectName: string | null) {
       if (meta.decals?.length) (Pl as any).decals = await decIn(meta.decals);
       L = Pl;
     }
-    L.visible = meta.visible ?? true; if (meta.link) (L as any).link = meta.link; if (meta.anchor) L.anchor = true; if (meta.geo) L.geo = { ...meta.geo }; if (meta.cfx) (L as any).cfx = meta.cfx; if (meta.tone) (L as any).tone = meta.tone; normalizeLayer(L);
+    L.visible = meta.visible ?? true; if (meta.link) (L as any).link = meta.link; if (meta.anchor) L.anchor = true; if (meta.anchorName) (L as any).anchorName = meta.anchorName; if (meta.geo) L.geo = { ...meta.geo }; if (meta.cfx) (L as any).cfx = meta.cfx; if (meta.tone) (L as any).tone = meta.tone; normalizeLayer(L);
     L.chb = meta.chb || perCh(meta.blend ?? 0); L.cho = meta.cho || perCh(meta.opacity ?? 1);
     if (meta.mask) {
       L.mask = newMask(meta.mask.base); L.mask.enabled = meta.mask.enabled ?? true; L.mask.invert = !!meta.mask.invert;

@@ -1,6 +1,7 @@
 // Window layout, Substance-style: menu bar, tool options bar, Properties dock + tool strip on the left,
 // 2D | 3D viewports in the middle, Texture Set List / Layers / Texture Set Settings on the right,
 // and an icon bar on the far right that opens the Shelf, Display settings, History and Log.
+import { maskView, setMaskView } from '../viewport/viewport';
 import { displayUrl } from '../painting/procbrush';
 import { procGear, procTypeThumb, procBadge } from '../painting/procpanel';
 import { PROC_DEFS, newProc } from '../painting/procbrush';
@@ -204,6 +205,7 @@ function buildMenubar(bar: HTMLElement) {
       { label: 'Rename layer', key: 'F2', run: () => renameActive(), disabled: !activeLayer() },
       { label: 'Delete layer', run: () => C.deleteSelected(), disabled: !activeLayer() },
       { sep: true },
+      { label: 'Cut layers', key: 'Ctrl X', run: () => C.cutSelected(), disabled: !activeLayer() },
       { label: 'Copy layers', key: 'Ctrl C', run: () => C.copySelected(), disabled: !activeLayer() },
       { label: 'Paste layers', key: 'Ctrl V', run: () => C.pasteLayersHere(false), disabled: !clipboardInfo() },
       { label: 'Replace all layers with copied', key: 'Ctrl Shift V', run: () => C.pasteLayersHere(true), disabled: !clipboardInfo() },
@@ -537,6 +539,7 @@ function setupShortcuts(canvas: HTMLCanvasElement) {
   const nextCh = () => { const keys = Object.keys(VIEWS).slice(1, 7); const i = keys.indexOf(S.disp.view); C.view(keys[(i + 1) % keys.length]); };
   const tool = (id: ToolId, label: string, keys: string[]) => ({ id: 'tool.' + id, label, group: 'Tools', keys, run: () => C.setTool(id), when: paint });
   registerCommands([
+    { id: 'view.maskoff', label: 'Stop viewing a mask', group: 'View', keys: ['Escape'], run: () => setMaskView(null), when: () => !!maskView.L },
     { id: 'file.new', label: 'New project', group: 'File', keys: ['Ctrl+Alt+N'], run: () => newProjectDialog() },
     { id: 'file.open', label: 'Open project', group: 'File', keys: ['Ctrl+O'], run: () => openProjectDialog() },
     { id: 'file.save', label: 'Save', group: 'File', keys: ['Ctrl+S'], run: () => C.save() },
@@ -544,6 +547,7 @@ function setupShortcuts(canvas: HTMLCanvasElement) {
     { id: 'file.export', label: 'Export textures', group: 'File', keys: ['Ctrl+Shift+E'], run: () => exportDialog() },
     { id: 'edit.undo', label: 'Undo', group: 'Edit', keys: ['Ctrl+Z'], run: () => C.undo() },
     { id: 'edit.redo', label: 'Redo', group: 'Edit', keys: ['Ctrl+Shift+Z', 'Ctrl+Y'], run: () => C.redo() },
+    { id: 'edit.cut', label: 'Cut layers', group: 'Edit', keys: ['Ctrl+X'], run: () => C.cutSelected(), when: () => paint() && !window.getSelection()?.toString() },
     { id: 'edit.copy', label: 'Copy layers', group: 'Edit', keys: ['Ctrl+C'], run: () => C.copySelected(), when: () => paint() && !window.getSelection()?.toString() },
     { id: 'edit.paste', label: 'Paste layers', group: 'Edit', keys: ['Ctrl+V'], run: () => C.pasteLayersHere(false), when: paint },
     { id: 'edit.pastereplace', label: 'Replace all layers with copied', group: 'Edit', keys: ['Ctrl+Shift+V'], run: () => C.pasteLayersHere(true), when: paint },

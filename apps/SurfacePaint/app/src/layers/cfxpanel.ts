@@ -2,9 +2,11 @@
 import { Layer, CH, CH_LABEL } from '../core/state';
 import { markAll } from '../core/core';
 import { editLayer, commitParamEdit } from './layers';
-import { CFX_ORDER, CFX_LABEL, CFX_DEFAULTS, userCfxOf, ContentFx } from './contentfx';
+import { CFX_ORDER, CFX_LABEL, CFX_DEFAULTS, userCfxOf, ContentFx, FILTER_CTLS } from './contentfx';
 import { h } from '../util';
-import { slider, section, note, selectRow, btn } from '../ui/widgets';
+import { slider, section, note, selectRow, btn, seg, toggleRow } from '../ui/widgets';
+import { levelsEditor } from '../ui/levelswidget';
+import { levelsHistogram, levelsInputRev } from './levelshist';
 import { icon } from '../ui/icons';
 import * as C from '../ui/commands';
 import { cfxLabel } from '../library/fxassets';
@@ -25,12 +27,26 @@ export function cfxSections(L: Layer, rerender: () => void): HTMLElement[] {
       h('button.ib.mini', { type: 'button', title: 'Remove', html: icon('trash', 12), onclick: () => { C.removeCfx(L, e.id); rerender(); } }));
     const kids: HTMLElement[] = [];
     if (e.type === 'hsl') kids.push(S1(e, 'Hue', 'hue', { min: -0.5, max: 0.5, step: 0.005, fmt: (v) => Math.round(v * 360) + '°' }), S1(e, 'Saturation', 'sat', { min: 0, max: 2, fmt: pct }), S1(e, 'Lightness', 'light', { min: -1, max: 1, fmt: pct }));
-    if (e.type === 'levels') kids.push(chSel(e), S1(e, 'Input black', 'inLo', { min: 0, max: 1, fmt: pct }), S1(e, 'Input white', 'inHi', { min: 0, max: 1, fmt: pct }), S1(e, 'Gamma', 'gamma', { min: 0.1, max: 4, fmt: (v) => v.toFixed(2) }), S1(e, 'Output black', 'outLo', { min: 0, max: 1, fmt: pct }), S1(e, 'Output white', 'outHi', { min: 0, max: 1, fmt: pct }));
+    if (e.type === 'levels') {
+      // which part of the colour: all of it, or only red, green or blue (the histogram shows that part)
+      const comp = () => (e.p.comp || 'rgb') as 'rgb' | 'r' | 'g' | 'b';
+      kids.push(chSel(e),
+        seg([{ v: 'rgb', l: 'RGB' }, { v: 'r', l: 'R' }, { v: 'g', l: 'G' }, { v: 'b', l: 'B' }], comp, (v) => { editLayer(L, 'layer effect'); e.p.comp = v; commitParamEdit(); markAll(); rerender(); }, 'Component'),
+        levelsEditor({
+          get: () => ({ inMin: e.p.inLo, gamma: e.p.gamma, inMax: e.p.inHi, outMin: e.p.outLo, outMax: e.p.outHi }),
+          set: (v) => { if (v.inMin !== undefined) e.p.inLo = v.inMin; if (v.inMax !== undefined) e.p.inHi = v.inMax; if (v.gamma !== undefined) e.p.gamma = v.gamma; if (v.outMin !== undefined) e.p.outLo = v.outMin; if (v.outMax !== undefined) e.p.outHi = v.outMax; markAll(); },
+          start: () => editLayer(L, 'layer effect'), end: () => commitParamEdit(),
+          hist: () => { const c = comp(); return levelsHistogram(e, c === 'rgb' ? 'lum' : c); }, rev: () => levelsInputRev(e) * 4 + ['rgb', 'r', 'g', 'b'].indexOf(comp()),
+        }));
+    }
     if (e.type === 'bc') kids.push(chSel(e), S1(e, 'Brightness', 'bright', { min: -1, max: 1, fmt: pct }), S1(e, 'Contrast', 'contrast', { min: 0, max: 3, fmt: (v) => v.toFixed(2) }));
     if (e.type === 'blur') kids.push(chSel(e), S1(e, 'Radius', 'radius', { min: 0.5, max: 64, step: 0.5, fmt: (v) => v.toFixed(1) + ' px' }));
     if (e.type === 'sharpen') kids.push(chSel(e), S1(e, 'Amount', 'amount', { min: 0, max: 4, fmt: (v) => v.toFixed(2) }), S1(e, 'Radius', 'radius', { min: 0.5, max: 6, step: 0.1, fmt: (v) => v.toFixed(1) + ' px' }));
     if (e.type === 'warp') kids.push(chSel(e), S1(e, 'Amount', 'amount', { min: 0, max: 0.2, step: 0.001, fmt: (v) => (v * 100).toFixed(1) }), S1(e, 'Scale', 'scale', { min: 1, max: 60, step: 0.5, fmt: (v) => v.toFixed(1) }), S1(e, 'Seed', 'seed', { min: 0, max: 100, step: 1, fmt: (v) => String(v) }));
     if (e.type === 'invert') kids.push(chSel(e), S1(e, 'Amount', 'amount', { min: 0, max: 1, fmt: pct }));
+    if (FILTER_CTLS[e.type] && e.type !== 'sharpen') kids.push(chSel(e), ...FILTER_CTLS[e.type].map((c) => c.toggle
+      ? toggleRow(c.label, () => !!e.p[c.k], (v) => { editLayer(L, 'layer effect'); e.p[c.k] = v; commitParamEdit(); markAll(); })
+      : S1(e, c.label, c.k, { min: c.min!, max: c.max!, step: c.step, fmt: c.fmt, title: c.title })));
     return h('div.cfx-card' + (e.on ? '' : '.off'), {}, head, ...kids);
   });
   return [section('Layer effects', [

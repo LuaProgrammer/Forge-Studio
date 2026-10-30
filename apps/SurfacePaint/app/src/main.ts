@@ -51,6 +51,9 @@ async function boot() {
   try { initRenderer(canvas); } catch (e: any) { fatal('This browser could not start WebGL 2, which SurfacePaint needs. Use a recent Chrome or Edge with hardware acceleration turned on. (' + e.message + ')'); return; }
   allocResolution(1024);
   initViewport(canvas);
+  // no browser right-click menu (Save as, Print, Share…) anywhere in the app: our own menus show where they make sense;
+  // text boxes keep it for copy and paste
+  document.addEventListener('contextmenu', (e) => { const t = e.target as HTMLElement; if (!t.closest?.('input, textarea, [contenteditable="true"]')) e.preventDefault(); });
   mountAxisGizmo(canvas.parentElement as HTMLElement);
   await nextFrame();
   try { const inf = await api.info(); if ((inf as any).native) { nativeEncode.on = true; document.documentElement.classList.add('native'); } } catch { /* offline: banner via bus */ }

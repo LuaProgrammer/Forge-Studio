@@ -5,6 +5,16 @@ import { api, LibraryIndex, LibMaterial } from './api';
 import { renderer, makeRT, readRT, pixelsToCanvas, canvasBlob, MAX_ANISO, HF, pass } from '../gl/gpu';
 import { passMat, GLSL_SRGB } from '../gl/shaders';
 import { bus, sleep } from '../util';
+import { PREFS } from '../core/prefs';
+import { previewGeometry, previewRotation, previewTiling, type PreviewModel } from '../library/previewmodels';
+
+const matModel = () => (PREFS.matModel || 'sphere') as PreviewModel;
+// a different model in Preferences: draw every material again (and the smart materials, whose pictures are keyed by it)
+let lastMat = matModel(), lastSmart = PREFS.smartModel;
+bus.on('prefs', () => {
+  if (matModel() !== lastMat) { lastMat = matModel(); for (const u of library.thumbUrls.values()) if (u.startsWith('blob:')) URL.revokeObjectURL(u); library.thumbUrls.clear(); if (lastMat === 'sphere' && library.index) for (const m of library.index.materials) if (m.thumb) library.thumbUrls.set(m.id, api.thumbUrl(m.thumbKey)); queueThumbs(); bus.emit('library'); }
+  if (PREFS.smartModel !== lastSmart) { lastSmart = PREFS.smartModel; bus.emit('library'); }
+});
 
 export const library = { index: null as LibraryIndex | null, loading: false, error: null as string | null, thumbUrls: new Map<string, string>() };
 
@@ -12,7 +22,8 @@ export async function loadLibrary(rescan = false) {
   library.loading = true; bus.emit('library');
   try {
     library.index = await api.library(rescan); library.error = null;
-    for (const m of library.index.materials) if (m.thumb) library.thumbUrls.set(m.id, api.thumbUrl(m.thumbKey));
+    // the server keeps sphere pictures; other models are drawn here
+    if (matModel() === 'sphere') for (const m of library.index.materials) if (m.thumb && !library.thumbUrls.has(m.id)) library.thumbUrls.set(m.id, api.thumbUrl(m.thumbKey));
     queueThumbs();
   } catch (e: any) { library.error = e.message; }
   library.loading = false; bus.emit('library');
@@ -50,8 +61,7 @@ function setupThumbScene() {
   thumbScene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
   const key = new THREE.DirectionalLight(0xffffff, 1.2); key.position.set(2, 3, 2.5); thumbScene.add(key);
   thumbCam = new THREE.PerspectiveCamera(30, 1, 0.1, 20); thumbCam.position.set(0, 0, 3.9);
-  const g = new THREE.SphereGeometry(1, 96, 64); g.computeTangents();
-  sphere = new THREE.Mesh(g, new THREE.MeshStandardMaterial()); thumbScene.add(sphere);
+  sphere = new THREE.Mesh(previewGeometry('sphere'), new THREE.MeshStandardMaterial()); thumbScene.add(sphere);
   thumbRT = new THREE.WebGLRenderTarget(TS, TS, { type: HF, samples: 4 });
   outRT = makeRT(TS, TS);
 }
@@ -59,7 +69,7 @@ async function smallTex(url: string, srgb: boolean) {
   const r = await fetch(url); if (!r.ok) throw new Error('missing ' + url);
   const bmp = await createImageBitmap(await r.blob(), { resizeWidth: 512, resizeHeight: 512, resizeQuality: 'high', colorSpaceConversion: 'none', premultiplyAlpha: 'none', imageOrientation: 'flipY' });
   const t = new THREE.Texture(bmp as any); t.flipY = false; t.needsUpdate = true;
-  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(2, 1); t.anisotropy = Math.min(4, MAX_ANISO);
+  const [rx, ry] = previewTiling(matModel()); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rx, ry); t.anisotropy = Math.min(4, MAX_ANISO);
   t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
   return t;
 }
@@ -77,6 +87,7 @@ async function renderMaterialThumb(m: LibMaterial): Promise<Blob> {
     mat.metalnessMap = await load('metal'); if (!mat.metalnessMap) mat.metalness = 0;
     mat.aoMap = await load('ao');
   }
+  const kind = matModel(); sphere.geometry = previewGeometry(kind); sphere.rotation.set(...previewRotation(kind));
   sphere.material = mat;
   renderer.setRenderTarget(thumbRT); renderer.setClearColor(0x000000, 0); renderer.clear();
   renderer.render(thumbScene!, thumbCam);
@@ -98,7 +109,7 @@ async function queueThumbs() {
         const blob = await renderMaterialThumb(m);
         library.thumbUrls.set(m.id, URL.createObjectURL(blob));
         bus.emit('library-thumb', m.id);
-        api.putThumb(m.thumbKey, blob).catch(() => {});
+        if (matModel() === 'sphere') api.putThumb(m.thumbKey, blob).catch(() => {});
       } catch (e) { console.warn('thumbnail failed for', m.name, e); }
       await sleep(30);
     }
