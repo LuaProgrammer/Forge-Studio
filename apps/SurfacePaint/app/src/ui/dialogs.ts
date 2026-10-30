@@ -273,8 +273,6 @@ export async function preferencesDialog() {
     sub('Thumbnails'),
     selectRow('Materials shown on', PREVIEW_MODELS, () => PREFS.matModel, (v) => setPrefs({ matModel: v }), 'The model material thumbnails in the Assets panel are drawn on'),
     selectRow('Smart materials shown on', PREVIEW_MODELS, () => PREFS.smartModel, (v) => setPrefs({ smartModel: v }), 'The model smart material thumbnails are drawn on (their masks follow its edges and creases)'),
-    selectRow('Generators shown on', PREVIEW_MODELS, () => PREFS.genModel, (v) => setPrefs({ genModel: v }), 'The model generator thumbnails are drawn on'),
-    selectRow('Filters shown on', PREVIEW_MODELS, () => PREFS.filterModel, (v) => setPrefs({ filterModel: v }), 'The model filter thumbnails are drawn on'),
     sub('Shortcuts'),
     note('Click a key and press the new one. Backspace removes it, Esc cancels. Keys the browser keeps for itself (Ctrl+N, Ctrl+T, Ctrl+W, Ctrl+U) cannot be used.', 'dim'),
     shortcutEditor(),

@@ -2,7 +2,7 @@
  "kind": "generator",
  "version": 1,
  "name": "Dirt",
- "description": "Grime in occluded corners and creases, wiped off the edges, with grunge at two sizes.",
+ "description": "Grime collecting in occluded corners.",
  "base": 9,
  "params": {}
 }

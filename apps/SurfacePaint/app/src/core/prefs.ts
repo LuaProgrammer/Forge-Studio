@@ -12,7 +12,6 @@ export const PREFS = {
   /** Exports: ask where to save every time (starting in the chosen export folder). */
   askExportFolder: true,
   matModel: 'sphere' as 'sphere' | 'shape' | 'cube' | 'cylinder', smartModel: 'shape' as 'sphere' | 'shape' | 'cube' | 'cylinder',
-  genModel: 'shape' as 'sphere' | 'shape' | 'cube' | 'cylinder', filterModel: 'shape' as 'sphere' | 'shape' | 'cube' | 'cylinder',
   loopAngle: 0,
   // symmetry display
   symColor: '#4f8fe6', symPlane: true, symInter: true, symAxis: true, symHandles: true, symHideCursors: false, symGizmo: 14,

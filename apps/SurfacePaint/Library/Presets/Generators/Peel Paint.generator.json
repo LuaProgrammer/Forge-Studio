@@ -1,8 +1,0 @@
-{
- "kind": "generator",
- "version": 1,
- "name": "Peel Paint",
- "description": "Patches of paint peeling away, starting at the edges.",
- "base": 24,
- "params": {}
-}

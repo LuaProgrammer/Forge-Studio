@@ -506,23 +506,15 @@ void main(){
     float ng = fbm(p*uScale + uSeed*13.7);
     g = lvl(e - (ng - 0.5)*uP[3]*1.4, uP[1], uP[2]);
   }
-  else if(uType==9){   // dirt: occlusion + creases, gathered on chosen faces, wiped off edges, two sizes of grunge
-    float c = curv();
+  else if(uType==9){   // dirt
     float v = pow(clamp(1.0 - aoV(), 0.0, 1.0), uP[0]);
-    v = max(v, clamp((0.5 - c)*2.6, 0.0, 1.0)*uP[4]);
-    if(uP[6] > 0.0) v *= mix(1.0, clamp(dot(N, uDir)*0.5 + 0.5, 0.0, 1.0)*1.6, uP[6]);
-    v *= 1.0 - clamp((c - 0.5)*3.0, 0.0, 1.0)*uP[5];
-    vec3 q = p*uScale + uSeed*13.7;
-    float ng = fbm(q)*0.7 + vnoise(q*2.7 + 5.1)*0.3;
-    float fine = fbm(q*uP[8] + 31.7);
-    float gr = (ng - 0.5)*uP[3]*1.4 + (fine - 0.5)*uP[7]*0.9*uP[3];
-    g = lvl(v - gr, uP[1], uP[2]);
+    float ng = fbm(p*uScale + uSeed*13.7);
+    g = lvl(v - (ng - 0.5)*uP[3]*1.4, uP[1], uP[2]);
   }
-  else if(uType==11){   // light: wrap, falloff, occlusion, edge highlights, breakup
+  else if(uType==11){   // light
     float lit = clamp((dot(N, uDir) + uP[0])/(1.0 + uP[0]), 0.0, 1.0);
     lit = pow(lit, uP[1]) * mix(1.0, aoV(), uP[2]);
-    if(uP[5] > 0.0) lit = clamp(lit + (curv() - 0.5)*1.6*uP[5]*(0.35 + lit), 0.0, 1.0);
-    g = brk(lvl(lit, uP[3], uP[4]), uP[6], p);
+    g = lvl(lit, uP[3], uP[4]);
   }
   else if(uType==12){   // chipped
     float e = clamp((curv()-0.5)*2.0*(1.0+uP[0]*4.0), 0.0, 1.0);
@@ -549,73 +541,6 @@ void main(){
     g = lvl(st, uP[1], uP[2]) * side * mix(1.0, clamp(1.3 - aoV(), 0.0, 1.0), uP[3]);
   }
   else if(uType==17) g = tiles(p, N);
-  else if(uType==24){   // peel paint: big patches that start at the edges, cracked into flakes along the boundary
-    float e = clamp((curv()-0.5)*2.0*(1.0 + uP[1]*4.0), 0.0, 1.0);
-    vec3 q = p*uScale + uSeed*13.7;
-    float big = fbmN(q*0.5, 5, 0.55);
-    float jag = fbmN(q*5.0 + 7.3, 4, 0.6);
-    vec2 w = worley(q*uP[2]*0.3 + 3.3);
-    float field = big + e*uP[1]*0.9 + (jag - 0.5)*uP[3]*0.35 + (w.y - w.x - 0.25)*0.12*uP[3];
-    float t = 0.35 + uP[0]*0.55;
-    float aa = max(fwidth(field), 1e-4);
-    float area = smoothstep(t - aa, t + aa, field);
-    int outp = int(uP[4] + 0.5);
-    if(outp == 1) g = (1.0 - area) * (1.0 - smoothstep(0.0, uP[5] + aa, t - field));
-    else if(outp == 2) g = 1.0 - area;
-    else g = area;
-  }
-  else if(uType==25){   // 3D linear gradient between two points of the model's box
-    vec3 r = (vPos - uMin)/uSize;
-    vec3 a = vec3(uP[0], uP[1], uP[2]), b = vec3(uP[3], uP[4], uP[5]); vec3 ab = (b - a)*uSize;
-    float t = dot((r - a)*uSize, ab)/max(dot(ab, ab), 1e-10);
-    if(uP[9] > 0.0) t += (fbm(p*uScale + uSeed*13.7) - 0.5)*2.0*uP[9];
-    int md = int(uP[7] + 0.5);
-    if(md == 1) t = 1.0 - abs(2.0*clamp(t, 0.0, 1.0) - 1.0);
-    else if(md == 2) t = fract(t*uP[8]);
-    g = pow(clamp(t, 0.0, 1.0), uP[6]);
-  }
-  else if(uType==26){   // dripping rust: columns of drips running towards uDir from creases, a drop at the end
-    vec3 dn = normalize(uDir); vec3 t1 = normalize(abs(dn.y) < 0.9 ? cross(dn, vec3(0.0,1.0,0.0)) : cross(dn, vec3(1.0,0.0,0.0))); vec3 t2 = cross(dn, t1);
-    float up = -dot(p, dn);                 // height against the flow
-    float side = sqrt(clamp(1.0 - abs(dot(N, dn)), 0.0, 1.0));
-    float src = clamp(max((1.0 - aoV())*1.6, (0.5 - curv())*2.4), 0.0, 1.0);
-    float acc = 0.0;
-    for(int ax=0; ax<2; ax++){
-      float h = ax == 0 ? dot(p, t1) : dot(p, t2); float wt = ax == 0 ? abs(dot(N, t2)) : abs(dot(N, t1));
-      float cx = h*uScale; float col = floor(cx);
-      for(int k=-1;k<=1;k++){
-        float c = col + float(k); float r1 = hash3(vec3(c, float(ax)*7.1, uSeed)), r2 = hash3(vec3(c, 3.7, uSeed + float(ax))), r3 = hash3(vec3(c, 9.3, uSeed*1.7 + float(ax)));
-        if(r1 < uP[0]) continue;              // fewer drips with less rust
-        float top = r2*1.4 - 0.2;             // where this drip starts (in model heights)
-        float len = uP[1]*(0.4 + r3*0.9);
-        float f = (top - up)/max(len, 1e-4);  // 0 at the source, 1 at the tip
-        if(f < 0.0 || f > 1.15) continue;
-        float wdt = uP[2]*0.5*(1.0 - 0.55*clamp(f, 0.0, 1.0)) + uP[3]*0.35*smoothstep(0.8, 1.0, f)*(1.0 - smoothstep(1.0, 1.12, f));
-        float dx = abs(cx - (c + 0.5 + (r3 - 0.5)*0.4));
-        float v = (1.0 - smoothstep(wdt*0.7, wdt, dx)) * (1.0 - smoothstep(1.0, 1.12, f)) * mix(1.0, 0.55, clamp(f, 0.0, 1.0));
-        acc = max(acc, v*wt);
-      }
-    }
-    float srcGate = mix(1.0, smoothstep(0.05, 0.6, fbm(p*3.0 + uSeed) + src*0.8), uP[4]);
-    float stain = src*uP[5]*smoothstep(0.3, 0.7, fbm(p*uScale*0.15 + uSeed*3.0 + 11.0));
-    g = clamp(max(acc*side*srcGate, stain), 0.0, 1.0);
-  }
-  else if(uType==27){   // mask editor: several sources, each with its amount
-    float c = curv();
-    float e = clamp((c - 0.5)*2.0*(1.0 + uP[2]*4.0), 0.0, 1.0)*uP[1];
-    float cv = clamp((0.5 - c)*2.0*(1.0 + uP[4]*4.0), 0.0, 1.0)*uP[3];
-    float ao = pow(clamp(1.0 - aoV(), 0.0, 1.0), 1.0/max(uP[6], 0.05))*uP[5];
-    float ang = acos(clamp(dot(N, uDir), -1.0, 1.0));
-    float dr = (1.0 - smoothstep(uP[8]*0.75, uP[8]*1.25 + 1e-4, ang))*uP[7];
-    float t = dot(vPos - uMin, uAxis)/max(dot(uSize, uAxis), 1e-5); float den = uP[11] - uP[10];
-    float gr = (abs(den) < 1e-4 ? step(uP[10], t) : clamp((t - uP[10])/den, 0.0, 1.0))*uP[9];
-    float nz = fbm(p*uScale + uSeed*13.7);
-    int cm = int(uP[0] + 0.5); float v;
-    if(cm == 1) v = max(max(max(e, cv), max(ao, dr)), max(gr, nz*uP[12]));
-    else if(cm == 2){ v = 1.0; if(uP[1] > 0.0) v *= mix(1.0, e/uP[1], uP[1]); if(uP[3] > 0.0) v *= mix(1.0, cv/uP[3], uP[3]); if(uP[5] > 0.0) v *= mix(1.0, ao/uP[5], uP[5]); if(uP[7] > 0.0) v *= mix(1.0, dr/uP[7], uP[7]); if(uP[9] > 0.0) v *= mix(1.0, gr/uP[9], uP[9]); v *= mix(1.0, nz, uP[12]); }
-    else v = e + cv + ao + dr + gr + (nz - 0.5)*2.0*uP[12];
-    g = lvl(clamp(v, 0.0, 1.0), uP[13], uP[14]);
-  }
   if(uInvert>0.5) g = 1.0-g;
   gl_FragColor = vec4(vec3(g),1.0);
 }`, {
@@ -632,7 +557,6 @@ const VS_INK = /* glsl */`attribute vec4 aS0, aS1; varying vec3 vPos; varying ve
 void main(){ vPos = position; vNrm = normal; vUv = uv; vS0 = aS0; vS1 = aS1; gl_Position = vec4(uv*2.0-1.0, 0.0, 1.0); }`;
 export const matInk = uvMat(`${GLSL_NOISE}
 uniform sampler2D uSeg, uNrm, uCurv; uniform vec2 uSegSize, uTexel; uniform float uW, uSoft, uTaper, uWob, uGap, uScale, uSeed, uDetail, uDetThr, uHasN, uHasC, uInvert, uDiag;
-uniform float uStitch, uStOff, uStLen, uStDuty, uStSlant, uStSeam;
 varying vec3 vPos; varying vec3 vNrm; varying vec2 vUv; varying vec4 vS0, vS1;
 vec4 segT(float i, float k){ float t = i*2.0 + k; vec2 c = vec2(mod(t, uSegSize.x), floor(t/uSegSize.x)); return texture2D(uSeg, (c + 0.5)/uSegSize); }
 float segD(float fi){
@@ -642,31 +566,7 @@ float segD(float fi){
   float w = uW * mix(1.0, 0.25 + 0.75*a.w, uTaper);
   return length(vPos - a.xyz - ab*h) / max(w, 1e-12);
 }
-// stitches: the nearest edge's distance and the length along its chain at the closest point
-void segNear(float fi, inout float bd, inout float ba){
-  float i = floor(fi + 0.5); if(i < 0.0) return;
-  vec4 a = segT(i, 0.0), b = segT(i, 1.0); vec3 ab = b.xyz - a.xyz; float L = length(ab);
-  float h = clamp(dot(vPos - a.xyz, ab)/max(L*L, 1e-20), 0.0, 1.0);
-  float d = length(vPos - a.xyz - ab*h); if(d < bd){ bd = d; ba = b.w + h*L; }
-}
 void main(){
-  if(uStitch > 0.5){
-    float bd = 1e9, ba = 0.0;
-    segNear(vS0.x, bd, ba); segNear(vS0.y, bd, ba); segNear(vS0.z, bd, ba); segNear(vS0.w, bd, ba);
-    segNear(vS1.x, bd, ba); segNear(vS1.y, bd, ba); segNear(vS1.z, bd, ba); segNear(vS1.w, bd, ba);
-    // a row of stitches either side of the seam, uStOff from it; each stitch a rounded dash (capsule) of thread width uW
-    float row = bd - uStOff; float along = ba + row*uStSlant;
-    float cell = fract(along/uStLen) - 0.5;
-    float halfLen = max(uStDuty*uStLen*0.5 - uW*0.5, 0.0);
-    float cd = length(vec2(max(abs(cell*uStLen) - halfLen, 0.0), row)) - uW*0.5;
-    float aa = max(fwidth(cd), 1e-6);
-    float g = clamp(-cd/(uW*0.5), 0.0, 1.0); g = sqrt(g);   // rounded like a thread (reads well as height)
-    g *= smoothstep(-aa, aa, -cd + aa);
-    if(uStSeam > 0.0) g = max(g, (1.0 - smoothstep(uW*0.15, uW*0.15 + aa*2.0, bd))*uStSeam);
-    if(bd > 1e8) g = 0.0;
-    if(uInvert > 0.5) g = 1.0 - g;
-    gl_FragColor = vec4(vec3(g), 1.0); return;
-  }
   float d = 1e9;
   d = min(d, segD(vS0.x)); d = min(d, segD(vS0.y)); d = min(d, segD(vS0.z)); d = min(d, segD(vS0.w));
   d = min(d, segD(vS1.x)); d = min(d, segD(vS1.y)); d = min(d, segD(vS1.z)); d = min(d, segD(vS1.w));
@@ -690,7 +590,7 @@ void main(){
   }
   if(uInvert > 0.5) g = 1.0 - g;
   gl_FragColor = vec4(vec3(g), 1.0);
-}`, { uStitch: { value: 0 }, uStOff: { value: 0 }, uStLen: { value: 0.01 }, uStDuty: { value: 0.6 }, uStSlant: { value: 0 }, uStSeam: { value: 0 },
+}`, {
   uSeg: { value: null }, uNrm: { value: null }, uSegSize: { value: new THREE.Vector2(2, 1) }, uTexel: { value: new THREE.Vector2(1 / 1024, 1 / 1024) },
   uW: { value: 0.01 }, uSoft: { value: 0.1 }, uTaper: { value: 0.5 }, uWob: { value: 0 }, uGap: { value: 0 }, uScale: { value: 20 }, uSeed: { value: 1 },
   uDetail: { value: 0 }, uDetThr: { value: 0.25 }, uHasN: { value: 0 }, uHasC: { value: 0 }, uCurv: { value: null }, uInvert: { value: 0 }, uDiag: { value: 1 },

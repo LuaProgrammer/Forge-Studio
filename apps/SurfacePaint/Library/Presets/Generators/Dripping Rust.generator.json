@@ -1,8 +1,0 @@
-{
- "kind": "generator",
- "version": 1,
- "name": "Dripping Rust",
- "description": "Rust drips running down from creases and corners.",
- "base": 26,
- "params": {}
-}

@@ -55,8 +55,6 @@ export const api = {
   browseFolder: (title: string, start?: string | null) => json<{ path: string | null }>(req('POST', '/api/browse-folder', { title, start })),
   setExportDir: (path: string) => json(req('POST', '/api/export-dir', { path })),
   openPath: (path: string) => json(req('POST', '/api/open-folder', { kind: 'exports', path })),
-  /** Show a Library asset in Explorer (its folder, or the file selected in its folder). */
-  revealInLibrary: (rel: string) => json(req('POST', '/api/open-folder', { kind: 'library', rel })),
   openFolder: (kind: 'exports' | 'projects' | 'library' | 'models' | 'presets', sub?: string) => json(req('POST', '/api/open-folder', { kind, sub })),
   models: () => json<{ folder: string; files: { path: string; name: string; mtime: number }[]; recent: string[]; presets?: { path: string; name: string; mtime: number; size: number }[]; presetsFolder?: string }>(req('GET', '/api/models')),
   /** Move one of your own assets (a file, or a material's folder; relative to the Library) to the Recycle Bin. */

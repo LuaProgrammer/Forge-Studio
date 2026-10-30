@@ -1,8 +1,0 @@
-{
- "kind": "generator",
- "version": 1,
- "name": "Auto Stitch",
- "description": "Rows of stitches along part seams, UV seams and borders.",
- "base": 23,
- "params": {}
-}

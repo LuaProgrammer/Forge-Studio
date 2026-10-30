@@ -19,7 +19,7 @@ const pct1 = (v: number) => (v * 100).toFixed(v < 0.1 ? 2 : 1) + '%';
 const deg = (v: number) => Math.round(v) + '°';
 const x1 = (v: number) => v.toFixed(v < 10 ? 2 : 1);
 const int = (v: number) => String(Math.round(v));
-const DIRS = ['Up (+Y)', 'Down (−Y)', '+X', '−X', '+Z', '−Z', 'Custom angle'].map((l, i) => ({ v: i, l }));
+const DIRS = ['Up (+Y)', 'Down (−Y)', '+X', '−X', '+Z', '−Z'].map((l, i) => ({ v: i, l }));
 
 // shared controls
 const seed = (): Ctl => ({ k: 'seed', label: 'Seed', min: 0, max: 100, step: 1, def: 1, fmt: int, title: 'A different random variation' });
@@ -28,12 +28,7 @@ const sharp = (def = 1, label = 'Sharpness'): Ctl => ({ k: 'contrast', label, mi
 const gamma = (def = 1): Ctl => ({ k: 'gamma', label: 'Spread', min: 0.1, max: 10, step: 0.01, def, curve: 'log', fmt: x1, title: 'Below 1 grows the white areas, above 1 shrinks them' });
 const breakup = (def = 0): Ctl => ({ k: 'breakup', label: 'Noise breakup', min: 0, max: 1, step: 0.001, def, fmt: pct1, curve: 1.6 });
 const bscale = (def = 5, label = 'Breakup scale'): Ctl => ({ k: 'scale', label, min: 0.2, max: 120, step: 0.01, def, curve: 'log', fmt: x1, show: (p) => (p.breakup ?? 0) > 0 });
-const dir = (label = 'Direction', def = 0): Ctl => ({ k: 'dir', label, kind: 'select', opts: DIRS, def });
-/** With "Custom angle": the direction as a compass turn (around Y) and a height above the horizon. */
-const dirAngles = (): Ctl[] => [
-  { k: 'dAz', label: 'Turn', min: -180, max: 180, step: 0.1, def: 30, fmt: (v) => Math.round(v) + '°', title: 'Around the model, seen from above (0° is +Z)', show: (p) => n(p.dir, 0) === 6 },
-  { k: 'dEl', label: 'Height', min: -90, max: 90, step: 0.1, def: 45, fmt: (v) => Math.round(v) + '°', title: 'Above (+) or below (−) the horizon', show: (p) => n(p.dir, 0) === 6 },
-];
+const dir = (label = 'Direction'): Ctl => ({ k: 'dir', label, kind: 'select', opts: DIRS, def: 0 });
 const aoInf = (def = 0.5): Ctl => ({ k: 'aoInf', label: 'Occlusion influence', min: 0, max: 1, step: 0.001, def, fmt: pct, title: 'Less in occluded corners (needs a baked AO map)' });
 const n = (v: any, d: number) => (v == null || Number.isNaN(+v) ? d : +v);
 
@@ -64,7 +59,7 @@ export const GEN_DEFS: GenDef[] = [
       { k: 'scale', label: 'Wobble scale', min: 0.2, max: 120, step: 0.01, def: 6, curve: 'log', fmt: x1, show: (p) => n(p.gWob, 0) > 0 }, seed()],
     pack: (p) => [n(p.gStart, 0), n(p.gEnd, 1), n(p.gamma, 1), p.gMirror ? 1 : 0, n(p.gWob, 0)] },
   { id: 3, name: 'Facing direction', group: 'Noise & shape', help: 'Faces turned towards a direction: dust and snow on top, grime underneath.',
-    ctls: [dir('Faces turned'), ...dirAngles(),
+    ctls: [dir('Faces turned'),
       { k: 'fAngle', label: 'Angle', min: 0, max: 180, step: 0.1, def: 60, fmt: deg, title: 'How far a face may turn away and still count' },
       { k: 'fSoft', label: 'Softness', min: 0, max: 90, step: 0.1, def: 25, curve: 1.6, fmt: deg },
       breakup(0), bscale(5), seed()],
@@ -84,14 +79,12 @@ export const GEN_DEFS: GenDef[] = [
   { id: 10, name: 'Height (baked)', group: 'Mesh maps', needs: 'height', help: 'The baked height of the high-poly detail.',
     ctls: [gamma(1), level(0.5), sharp(1), breakup(0), bscale(5), seed()],
     pack: (p) => [n(p.gamma, 1), n(p.bias, 0.5), n(p.contrast, 1), n(p.breakup, 0)] },
-  { id: 11, name: 'Light', group: 'Noise & shape', help: 'Where a light falls: from a side, or any angle. Brighter on edges that catch it, darker in occluded corners. Good for sun-faded paint, highlights and dust on the lit side.',
-    ctls: [dir('Light from', 6), ...dirAngles(),
+  { id: 11, name: 'Light (lit side)', group: 'Noise & shape', help: 'Where a light from one side falls.',
+    ctls: [dir('Light from'),
       { k: 'lWrap', label: 'Wrap', min: 0, max: 1, step: 0.001, def: 0, fmt: pct, title: 'How far the light reaches round the sides' },
-      { k: 'lFall', label: 'Falloff', min: 0.1, max: 16, step: 0.01, def: 1.4, curve: 'log', fmt: x1, title: 'How quickly it fades away from the side facing the light' },
-      aoInf(0.7),
-      { k: 'lCurv', label: 'Edge highlights', min: 0, max: 1, step: 0.001, def: 0, fmt: pct, title: 'Convex edges catch more light, creases less (uses the baked curvature)' },
-      breakup(0), bscale(5), level(0.5), sharp(1), seed()],
-    pack: (p) => [n(p.lWrap, 0), n(p.lFall, 1.4), n(p.aoInf, 0.7), n(p.bias, 0.5), n(p.contrast, 1), n(p.lCurv, 0), n(p.breakup, 0)] },
+      { k: 'lFall', label: 'Falloff', min: 0.1, max: 16, step: 0.01, def: 1.4, curve: 'log', fmt: x1 },
+      aoInf(0.7), level(0.5), sharp(1)],
+    pack: (p) => [n(p.lWrap, 0), n(p.lFall, 1.4), n(p.aoInf, 0.7), n(p.bias, 0.5), n(p.contrast, 1)] },
   { id: 8, name: 'Edge wear', group: 'Wear & weather', needs: 'curvature', micro: true, help: 'Paint rubbed off the edges, broken up by noise.',
     ctls: [{ k: 'bias', label: 'Wear', min: 0, max: 1, step: 0.001, def: 0.5, fmt: pct1, title: 'More wear to the right' },
       { k: 'widen', label: 'Edge width', min: 0, max: 1, step: 0.001, def: 0.3, fmt: pct1 },
@@ -107,30 +100,20 @@ export const GEN_DEFS: GenDef[] = [
   { id: 13, name: 'Edge wear: soft', group: 'Wear & weather', needs: 'curvature', help: 'A soft, wide rub along the edges.',
     ctls: [{ k: 'sRad', label: 'Radius', min: 1, max: 60, step: 0.1, def: 6, curve: 'log', fmt: (v) => v.toFixed(1) + ' px' }, level(0.5), sharp(2.4)],
     pack: (p) => [n(p.sRad, 6), n(p.bias, 0.5), n(p.contrast, 2.4)] },
-  { id: 9, name: 'Dirt', group: 'Wear & weather', needs: 'ao', micro: true, help: 'Grime collecting in occluded corners and creases, broken up by grunge at two sizes, gathering on the faces you choose and wiped off the edges.',
+  { id: 9, name: 'Dirt', group: 'Wear & weather', needs: 'ao', help: 'Grime collecting in occluded corners.',
     ctls: [{ k: 'bias', label: 'Amount', min: 0, max: 1, step: 0.001, def: 0.5, fmt: pct1, title: 'More dirt to the right' }, gamma(1),
-      { kind: 'sub', k: '', label: 'Where it gathers' },
-      { k: 'dCav', label: 'In creases', min: 0, max: 1, step: 0.001, def: 0.5, fmt: pct, title: 'Also fills creases and cavities (uses the baked curvature)' },
-      { k: 'dEdge', label: 'Clean edges', min: 0, max: 1, step: 0.001, def: 0.4, fmt: pct, title: 'Wipes it off convex edges that get touched (uses the baked curvature)' },
-      { k: 'dDirOn', label: 'Gathers on', kind: 'select', opts: [{ v: 0, l: 'Every face' }, { v: 1, l: 'Faces turned a direction' }], def: 0 },
-      { ...dir('Faces turned', 0), show: (p) => n(p.dDirOn, 0) === 1 }, ...dirAngles().map((c) => ({ ...c, show: (p: any) => n(p.dDirOn, 0) === 1 && n(p.dir, 0) === 6 })),
-      { k: 'dDir', label: 'Direction influence', min: 0, max: 1, step: 0.001, def: 0.6, fmt: pct, show: (p) => n(p.dDirOn, 0) === 1 },
-      { kind: 'sub', k: '', label: 'Grunge' },
       { k: 'breakup', label: 'Grunge', min: 0, max: 1, step: 0.001, def: 0.6, fmt: pct1 },
-      { k: 'scale', label: 'Grunge scale', min: 0.2, max: 120, step: 0.01, def: 6, curve: 'log', fmt: x1 },
-      { k: 'dFine', label: 'Fine grunge', min: 0, max: 1, step: 0.001, def: 0.4, fmt: pct, title: 'A second, smaller grunge on top: specks and stains' },
-      { k: 'dFineS', label: 'Fine scale', min: 1.5, max: 20, step: 0.01, def: 5, curve: 'log', fmt: (v) => v.toFixed(1) + '×', title: 'How much smaller than the main grunge', show: (p) => n(p.dFine, 0.4) > 0 },
-      sharp(2), seed()],
-    pack: (p) => [n(p.gamma, 1), 1 - n(p.bias, 0.5), n(p.contrast, 2), n(p.breakup, 0.6), n(p.dCav, 0.5), n(p.dEdge, 0.4), n(p.dDirOn, 0) === 1 ? n(p.dDir, 0.6) : 0, n(p.dFine, 0.4), n(p.dFineS, 5)] },
+      { k: 'scale', label: 'Grunge scale', min: 0.2, max: 120, step: 0.01, def: 6, curve: 'log', fmt: x1 }, sharp(2), seed()],
+    pack: (p) => [n(p.gamma, 1), 1 - n(p.bias, 0.5), n(p.contrast, 2), n(p.breakup, 0.6)] },
   { id: 14, name: 'Sun bleach', group: 'Wear & weather', help: 'Faded where the sun hits.',
-    ctls: [dir('Sun from'), ...dirAngles(),
+    ctls: [dir('Sun from'),
       { k: 'fAngle', label: 'Reach', min: 0, max: 180, step: 0.1, def: 90, fmt: deg },
       { k: 'fSoft', label: 'Softness', min: 0, max: 120, step: 0.1, def: 60, curve: 1.4, fmt: deg },
       { k: 'breakup', label: 'Variation', min: 0, max: 1, step: 0.001, def: 0.25, fmt: pct },
       { k: 'scale', label: 'Variation scale', min: 0.2, max: 120, step: 0.01, def: 4, curve: 'log', fmt: x1 }, aoInf(0.5), seed()],
     pack: (p) => [n(p.fAngle, 90) * Math.PI / 180, n(p.fSoft, 60) * Math.PI / 180, n(p.breakup, 0.25), n(p.aoInf, 0.5)] },
   { id: 15, name: 'Grime streaks', group: 'Wear & weather', help: 'Long rain and grime streaks running down the sides.',
-    ctls: [dir('Streaks run along'), ...dirAngles(),
+    ctls: [dir('Streaks run along'),
       { k: 'bias', label: 'Amount', min: 0, max: 1, step: 0.001, def: 0.5, fmt: pct1 },
       { k: 'stLen', label: 'Length', min: 1, max: 80, step: 0.01, def: 20, curve: 'log', fmt: x1, title: 'How stretched the streaks are' },
       { k: 'scale', label: 'Streak density', min: 0.5, max: 120, step: 0.01, def: 8, curve: 'log', fmt: x1 },
@@ -206,72 +189,6 @@ export const GEN_DEFS: GenDef[] = [
         n(p.tRot, 0) * Math.PI / 180, n(p.tLum, 1), n(p.tPosR, 0), n(p.tSizeR, 0), n(p.tRotR, 0) * Math.PI / 180, p.tRot90 ? 1 : 0, n(p.tLumR, 0), n(p.tMaskR, 0), n(p.tBlend, 0),
         n(p.tGRot, 0) * Math.PI / 180, n(p.tOX, 0), n(p.tOY, 0), p.tOut === 1 ? 1 : 0, n(p.tStrokeW, 0.12) * 2, n(p.tStrokePos, 0)];
     } },
-  // ---------------- added later: ids 23+
-  { id: 23, name: 'Auto stitch', group: 'Lines', help: 'Rows of stitches along the seams of the mesh: where parts meet, UV seams, open borders and creases. No bake needed. Put it on the height of a fill layer for raised thread.',
-    ctls: [
-      { kind: 'sub', k: '', label: 'Stitch along' },
-      { k: 'stParts', label: 'Where parts / materials meet', kind: 'toggle', def: true },
-      { k: 'stSeams', label: 'UV seams', kind: 'toggle', def: true },
-      { k: 'stBorder', label: 'Open borders', kind: 'toggle', def: true, title: 'Edges with only one face: hems, cut-offs' },
-      { k: 'stConcave', label: 'Inner creases', kind: 'toggle', def: true },
-      { k: 'stConvex', label: 'Outer edges', kind: 'toggle', def: false },
-      { k: 'stAngle', label: 'Crease angle', min: 1, max: 179, step: 0.1, def: 30, curve: 1.5, fmt: deg, show: (p) => p.stConcave !== false || !!p.stConvex },
-      { kind: 'sub', k: '', label: 'Stitches' },
-      { k: 'stOff', label: 'Distance from the seam', min: 0, max: 0.05, step: 0.00001, def: 0.008, curve: 1.6, fmt: pct1, title: 'Share of the model’s size; one row on each side of the seam (0: on the seam)' },
-      { k: 'stLen', label: 'Stitch spacing', min: 0.001, max: 0.06, step: 0.00001, def: 0.012, curve: 'log', fmt: pct1 },
-      { k: 'stDuty', label: 'Stitch length', min: 0.1, max: 1, step: 0.001, def: 0.65, fmt: pct, title: 'How much of the spacing each stitch fills' },
-      { k: 'stW', label: 'Thread width', min: 0.0003, max: 0.02, step: 0.00001, def: 0.003, curve: 'log', fmt: pct1 },
-      { k: 'stSlant', label: 'Slant', min: -70, max: 70, step: 0.1, def: 0, fmt: deg },
-      { k: 'stSeam', label: 'Seam groove', min: 0, max: 1, step: 0.001, def: 0, fmt: pct, title: 'Also a thin line on the seam itself' }],
-    pack: () => [] },
-  { id: 24, name: 'Peel paint', group: 'Wear & weather', needs: 'curvature', micro: true, help: 'Flakes of paint peeling away in patches, starting at the edges. Choose whether it gives the bare patches, their lifted rims or the paint that is left.',
-    ctls: [{ k: 'bias', label: 'Peeled', min: 0, max: 1, step: 0.001, def: 0.45, fmt: pct1, title: 'How much has peeled off' },
-      { k: 'peOut', label: 'Output', kind: 'select', opts: [{ v: 0, l: 'Bare patches' }, { v: 1, l: 'Lifted rims (edges of the paint)' }, { v: 2, l: 'Paint that is left' }], def: 0 },
-      { k: 'peRim', label: 'Rim width', min: 0.002, max: 0.2, step: 0.0005, def: 0.03, curve: 'log', fmt: pct1, show: (p) => n(p.peOut, 0) === 1 },
-      { k: 'widen', label: 'Start at edges', min: 0, max: 1, step: 0.001, def: 0.5, fmt: pct, title: 'How much the peeling follows the edges' },
-      { k: 'scale', label: 'Patch scale', min: 0.2, max: 60, step: 0.01, def: 4, curve: 'log', fmt: x1 },
-      { k: 'peFlake', label: 'Flake size', min: 1, max: 40, step: 0.01, def: 8, curve: 'log', fmt: x1, title: 'Cracks between flakes along the peel (higher: smaller flakes)' },
-      { k: 'peJag', label: 'Jagged edge', min: 0, max: 1, step: 0.001, def: 0.6, fmt: pct }, seed()],
-    pack: (p) => [1 - n(p.bias, 0.45), n(p.widen, 0.5), n(p.peFlake, 8), n(p.peJag, 0.6), n(p.peOut, 0), n(p.peRim, 0.03)] },
-  { id: 25, name: '3D linear gradient', group: 'Noise & shape', help: 'Black to white between two points anywhere in the model’s box, in any direction. Mirror it, repeat it as bands or wobble its edge.',
-    ctls: [
-      { kind: 'sub', k: '', label: 'Start (black)' },
-      { k: 'g3ax', label: 'X', min: -0.5, max: 1.5, step: 0.001, def: 0.5, fmt: pct }, { k: 'g3ay', label: 'Y', min: -0.5, max: 1.5, step: 0.001, def: 0, fmt: pct }, { k: 'g3az', label: 'Z', min: -0.5, max: 1.5, step: 0.001, def: 0.5, fmt: pct },
-      { kind: 'sub', k: '', label: 'End (white)' },
-      { k: 'g3bx', label: 'X', min: -0.5, max: 1.5, step: 0.001, def: 0.5, fmt: pct }, { k: 'g3by', label: 'Y', min: -0.5, max: 1.5, step: 0.001, def: 1, fmt: pct }, { k: 'g3bz', label: 'Z', min: -0.5, max: 1.5, step: 0.001, def: 0.5, fmt: pct },
-      { kind: 'note', k: '', label: 'Positions are shares of the model’s box: 0% is one side, 100% the other.' },
-      { kind: 'sub', k: '', label: 'Shape' },
-      { k: 'g3Mode', label: 'Mode', kind: 'seg', opts: [{ v: 0, l: 'Linear' }, { v: 1, l: 'Mirrored' }, { v: 2, l: 'Repeat' }], def: 0 },
-      { k: 'g3Rep', label: 'Bands', min: 1, max: 64, step: 0.1, def: 4, curve: 'log', fmt: x1, show: (p) => n(p.g3Mode, 0) === 2 }, gamma(1),
-      { k: 'gWob', label: 'Wobble', min: 0, max: 0.5, step: 0.001, def: 0, curve: 2, fmt: pct1 },
-      { k: 'scale', label: 'Wobble scale', min: 0.2, max: 120, step: 0.01, def: 6, curve: 'log', fmt: x1, show: (p) => n(p.gWob, 0) > 0 }, seed()],
-    pack: (p) => [n(p.g3ax, 0.5), n(p.g3ay, 0), n(p.g3az, 0.5), n(p.g3bx, 0.5), n(p.g3by, 1), n(p.g3bz, 0.5), n(p.gamma, 1), n(p.g3Mode, 0), n(p.g3Rep, 4), n(p.gWob, 0)] },
-  { id: 26, name: 'Dripping rust', group: 'Wear & weather', help: 'Rust running down the sides in drips, starting from creases, corners and edges, with stains where it gathers.',
-    ctls: [dir('Drips run towards', 1), ...dirAngles(),
-      { k: 'bias', label: 'Amount', min: 0, max: 1, step: 0.001, def: 0.5, fmt: pct1 },
-      { k: 'drLen', label: 'Drip length', min: 0.01, max: 1, step: 0.001, def: 0.25, curve: 1.6, fmt: pct, title: 'Share of the model’s height' },
-      { k: 'scale', label: 'Drips across', min: 2, max: 400, step: 0.1, def: 40, curve: 'log', fmt: x1 },
-      { k: 'drW', label: 'Drip width', min: 0.05, max: 0.9, step: 0.001, def: 0.3, fmt: pct },
-      { k: 'drBulb', label: 'Drop at the end', min: 0, max: 1, step: 0.001, def: 0.5, fmt: pct },
-      { k: 'drSrc', label: 'Start from creases', min: 0, max: 1, step: 0.001, def: 0.6, fmt: pct, title: 'Drips start where rust gathers (cavities and occlusion); 0 starts them anywhere' },
-      { k: 'drStain', label: 'Stains at the source', min: 0, max: 1, step: 0.001, def: 0.5, fmt: pct }, seed()],
-    pack: (p) => [1 - n(p.bias, 0.5), n(p.drLen, 0.25), n(p.drW, 0.3), n(p.drBulb, 0.5), n(p.drSrc, 0.6), n(p.drStain, 0.5)] },
-  { id: 27, name: 'Mask editor', group: 'Mesh maps', micro: true, help: 'One mask from several sources at once, each with its own amount: edges, cavities, occlusion, faces turned a direction, a position gradient and noise. Edges and cavities use the baked curvature, occlusion the baked AO.',
-    ctls: [
-      { k: 'meComb', label: 'Combine', kind: 'seg', opts: [{ v: 0, l: 'Add' }, { v: 1, l: 'Max' }, { v: 2, l: 'Multiply' }], def: 0 },
-      { kind: 'sub', k: '', label: 'Edges' }, { k: 'meE', label: 'Amount', min: 0, max: 1, step: 0.001, def: 1, fmt: pct }, { k: 'meEL', label: 'Width', min: 0, max: 1, step: 0.001, def: 0.4, fmt: pct, show: (p) => n(p.meE, 1) > 0 },
-      { kind: 'sub', k: '', label: 'Cavities' }, { k: 'meC', label: 'Amount', min: 0, max: 1, step: 0.001, def: 0, fmt: pct }, { k: 'meCL', label: 'Width', min: 0, max: 1, step: 0.001, def: 0.4, fmt: pct, show: (p) => n(p.meC, 0) > 0 },
-      { kind: 'sub', k: '', label: 'Occlusion' }, { k: 'meA', label: 'Amount', min: 0, max: 1, step: 0.001, def: 0, fmt: pct }, { k: 'meAL', label: 'Spread', min: 0.1, max: 10, step: 0.01, def: 1, curve: 'log', fmt: x1, show: (p) => n(p.meA, 0) > 0 },
-      { kind: 'sub', k: '', label: 'Direction' }, { k: 'meD', label: 'Amount', min: 0, max: 1, step: 0.001, def: 0, fmt: pct },
-      { ...dir('Faces turned', 0), show: (p) => n(p.meD, 0) > 0 }, ...dirAngles().map((c) => ({ ...c, show: (p: any) => n(p.meD, 0) > 0 && n(p.dir, 0) === 6 })),
-      { k: 'meDA', label: 'Angle', min: 0, max: 180, step: 0.1, def: 70, fmt: deg, show: (p) => n(p.meD, 0) > 0 },
-      { kind: 'sub', k: '', label: 'Gradient' }, { k: 'meG', label: 'Amount', min: 0, max: 1, step: 0.001, def: 0, fmt: pct },
-      { k: 'axis', label: 'Axis', kind: 'seg', opts: [{ v: 0, l: 'X' }, { v: 1, l: 'Y' }, { v: 2, l: 'Z' }], def: 1, show: (p) => n(p.meG, 0) > 0 },
-      { k: 'meGS', label: 'Start', min: 0, max: 1, step: 0.001, def: 0, fmt: pct, show: (p) => n(p.meG, 0) > 0 }, { k: 'meGE', label: 'End', min: 0, max: 1, step: 0.001, def: 1, fmt: pct, show: (p) => n(p.meG, 0) > 0 },
-      { kind: 'sub', k: '', label: 'Noise' }, { k: 'meN', label: 'Amount', min: 0, max: 1, step: 0.001, def: 0, fmt: pct, title: 'Adds noise; with Multiply it breaks the mask up instead' },
-      { k: 'scale', label: 'Noise scale', min: 0.2, max: 120, step: 0.01, def: 6, curve: 'log', fmt: x1, show: (p) => n(p.meN, 0) > 0 },
-      { kind: 'sub', k: '', label: 'Result' }, level(0.5, 'Balance', 'Shifts the whole mask darker or brighter'), sharp(1, 'Contrast'), seed()],
-    pack: (p) => [n(p.meComb, 0), n(p.meE, 1), n(p.meEL, 0.4), n(p.meC, 0), n(p.meCL, 0.4), n(p.meA, 0), n(p.meAL, 1), n(p.meD, 0), n(p.meDA, 70) * Math.PI / 180, n(p.meG, 0), n(p.meGS, 0), n(p.meGE, 1), n(p.meN, 0), n(p.bias, 0.5), n(p.contrast, 1)] },
 ];
 export const GEN_BY_ID = new Map(GEN_DEFS.map((d) => [d.id, d]));
 export const genName = (t: number) => GEN_BY_ID.get(t)?.name || 'Generator';

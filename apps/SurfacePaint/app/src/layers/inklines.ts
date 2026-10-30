@@ -54,36 +54,6 @@ export function inkData(o: InkOpts) {
     if (n >= 0) for (let k = 0; k < 3; k++) if (nb[n * 3 + k] === t) segOf[n * 3 + k] = s;
   }
   const S = segs.length / 8;
-  // ---- chains: edges joined end to end, turned to run the same way, with the length along the chain so far in the
-  // second end's spare slot (stitches and dashes stay evenly spaced across the many small mesh edges)
-  {
-    const kp = (x: number, y: number, z: number) => `${x.toFixed(5)},${y.toFixed(5)},${z.toFixed(5)}`;
-    const ends = new Map<string, number[]>();
-    for (let s = 0; s < S; s++) for (const o4 of [0, 4]) { const k = kp(segs[s * 8 + o4], segs[s * 8 + o4 + 1], segs[s * 8 + o4 + 2]); const a = ends.get(k); if (a) a.push(s); else ends.set(k, [s]); }
-    const done = new Uint8Array(S);
-    const len = (s: number) => Math.hypot(segs[s * 8 + 4] - segs[s * 8], segs[s * 8 + 5] - segs[s * 8 + 1], segs[s * 8 + 6] - segs[s * 8 + 2]);
-    const flip = (s: number) => { const o8 = s * 8; for (let c = 0; c < 3; c++) { const t = segs[o8 + c]; segs[o8 + c] = segs[o8 + 4 + c]; segs[o8 + 4 + c] = t; } };
-    const endKey = (s: number, second: boolean) => { const o = s * 8 + (second ? 4 : 0); return kp(segs[o], segs[o + 1], segs[o + 2]); };
-    for (let s0 = 0; s0 < S; s0++) {
-      if (done[s0]) continue; done[s0] = 1;
-      // walk backwards from the first end to find where this chain starts
-      let first = s0; let guard = 0;
-      for (;;) {
-        const k = endKey(first, false); const nx = (ends.get(k) || []).find((x) => !done[x]); if (nx === undefined || guard++ > S) break;
-        if (endKey(nx, false) === k) flip(nx); // make it end where `first` starts
-        done[nx] = 1; first = nx;
-      }
-      // then forwards from the start, numbering the length
-      let cum = 0; let cur = first; guard = 0;
-      for (;;) {
-        segs[cur * 8 + 7] = cum; cum += len(cur);
-        const k = endKey(cur, true); const nx = (ends.get(k) || []).find((x) => x !== cur && (!done[x] || x === s0) && segs[x * 8 + 7] === 0 && x !== first);
-        if (nx === undefined || guard++ > S) break;
-        if (endKey(nx, true) === k) flip(nx);
-        done[nx] = 1; cur = nx;
-      }
-    }
-  }
   // ---- triangles around each welded vertex
   const nv = adj.nv; const vcount = new Int32Array(nv + 1);
   for (let i = 0; i < T * 3; i++) vcount[vid[i] + 1]++;

@@ -96,19 +96,14 @@ function setup() {
   out = makeRT(OUT, OUT); mapLin = makeRT(MAP, MAP, { type: HF }); mapA = makeRT(MAP, MAP); mapB = makeRT(MAP, MAP); mapC = makeRT(MAP, MAP);
 }
 /** Draw the preview shape wearing `tex` and return the picture. */
-/** Draw the preview shape (the model picked in Preferences) wearing `tex` and return the picture. */
-async function shoot(tex: THREE.Texture, srgb: boolean, sh: Shape = shape!): Promise<Blob> {
-  const m = sh.show.material as THREE.MeshStandardMaterial;
+async function shoot(tex: THREE.Texture, srgb: boolean): Promise<Blob> {
+  const m = shape!.show.material as THREE.MeshStandardMaterial;
   if (srgb) { toLin.uniforms.uSrc.value = tex; pass(toLin, mapLin); tex = mapLin.texture; }
-  m.map = tex; m.needsUpdate = true; shape!.show.visible = false; sh.show.visible = true;
-  try {
-    renderer.setRenderTarget(msaa); renderer.setClearColor(0x000000, 0); renderer.clear(); renderer.render(scene, cam);
-    tone.uniforms.uSrc.value = msaa.texture; pass(tone, out); renderer.setRenderTarget(null);
-    return await canvasBlob(pixelsToCanvas(readRT(out, OUT, OUT), OUT, OUT));
-  } finally { m.map = null; m.needsUpdate = true; sh.show.visible = false; shape!.show.visible = true; }
+  m.map = tex; m.needsUpdate = true;
+  renderer.setRenderTarget(msaa); renderer.setClearColor(0x000000, 0); renderer.clear(); renderer.render(scene, cam);
+  tone.uniforms.uSrc.value = msaa.texture; pass(tone, out); renderer.setRenderTarget(null);
+  return canvasBlob(pixelsToCanvas(readRT(out, OUT, OUT), OUT, OUT));
 }
-const genShape = () => shapeFor((PREFS.genModel || 'shape') as PreviewModel);
-const filtShape = () => shapeFor((PREFS.filterModel || 'shape') as PreviewModel);
 /** A mask filter run once over `src` (the result lands in mapC). */
 function maskFilter(src: RT, type: string, p: any): RT {
   const u = matMaskOp.uniforms; u.uOpacity.value = 1; u.uSOn.value = 0; u.uPrev.value = src.texture;
@@ -225,18 +220,18 @@ async function renderAsset(a: LibPreset): Promise<Blob | null> {
   const d = a.doc || {};
   if (d.kind === 'smart-material' || a.id.startsWith('smart:')) return d.layers ? renderSmart(d as SmartDoc) : null;
   if (d.kind === 'generator') {
-    if (+d.base === 16 || +d.base === 23) return null; // ink lines and stitches need the full model's edge data
-    const sh = genShape(); renderGeneratorOn(generatorParams(a), mapA, sh); return shoot(mapA.texture, false, sh);
+    if (+d.base === 16) return null; // ink lines need the full model's edge data
+    renderGeneratorOn(generatorParams(a), mapA, shape!); return shoot(mapA.texture, false);
   }
   if (d.kind === 'filter') {
     if (d.content) {
       const src = await sampleTexture(); const { type, p } = contentFilter(a);
       const fx: ContentFx = { id: 1, type, on: true, p: { ...p, ch: 'all' } };
-      const res = applyCfx({ cfx: [fx] } as any, 'color', src, MAP); return shoot(res, true, filtShape());
+      const res = applyCfx({ cfx: [fx] } as any, 'color', src, MAP); return shoot(res, true);
     }
     if (d.mask) {
-      const sh = filtShape(); renderGeneratorOn({ type: 1, nKind: 3, scale: 9, contrast: 1.4, bias: 0.5 }, mapA, sh);
-      return shoot(maskFilter(mapA, d.mask.type, d.mask.p || {}).texture, false, sh);
+      renderGeneratorOn({ type: 1, nKind: 3, scale: 9, contrast: 1.4, bias: 0.5 }, mapA, shape!);
+      return shoot(maskFilter(mapA, d.mask.type, d.mask.p || {}).texture, false);
     }
   }
   return null;
@@ -258,7 +253,7 @@ export function debugMaps() { if (!shape) setup(); return { curv: readRT(shape!.
 // ---------------------------------------------------------------- cache and queue
 const urls = new Map<string, string | null>();   // asset id + mtime → object URL (null: no picture for this one)
 const queue: LibPreset[] = []; let busy = false;
-const keyOf = (a: LibPreset) => a.id + '|' + (a.mtime ?? 0) + '|' + (a.id.startsWith('smart:') ? PREFS.smartModel : a.id.startsWith('gen:') ? PREFS.genModel : PREFS.filterModel);
+const keyOf = (a: LibPreset) => a.id + '|' + (a.mtime ?? 0) + (a.id.startsWith('smart:') ? '|' + (PREFS.smartModel || 'shape') : '');
 /** The rendered thumbnail of a preset if it is ready; otherwise it is queued and 'fx-thumb' fires when it is. */
 export function renderedThumb(a: LibPreset): string | null {
   const k = keyOf(a);
