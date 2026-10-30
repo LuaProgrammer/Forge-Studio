@@ -1,4 +1,5 @@
 // SHELF: your Library folder. Drag materials onto the model or the layer stack; double-click to apply.
+import { cardBadge } from '../ui/badges';
 import { PREVIEW_MODELS } from './previewmodels';
 import { PREFS, setPrefs } from '../core/prefs';
 import { renderedThumb } from './fxthumbs';
@@ -59,8 +60,16 @@ function cardMenu(e: MouseEvent, id: string, name: string, it: any) {
     { label: it?.origin === 'custom' ? 'Yours · Library\\Custom Imports' : 'Preset · read-only (save a copy to change it)', disabled: true, run: () => {} },
     { sep: true },
     { label: 'Use', run: () => activate(it) },
-    ...(id.startsWith('mat:') || id.startsWith('smart:') ? [{ label: 'Preview model', sub: () => PREVIEW_MODELS.map((m) => { const k = id.startsWith('mat:') ? 'matModel' : 'smartModel'; return { label: m.l, checked: (PREFS as any)[k] === m.v, run: () => setPrefs({ [k]: m.v } as any) }; }) }] : []),
+    ...(/^(mat|smart|gen|filt):/.test(id) ? [{ label: 'Preview model', sub: () => PREVIEW_MODELS.map((m) => { const k = id.startsWith('mat:') ? 'matModel' : id.startsWith('smart:') ? 'smartModel' : id.startsWith('gen:') ? 'genModel' : 'filterModel'; return { label: m.l, checked: (PREFS as any)[k] === m.v, run: () => setPrefs({ [k]: m.v } as any) }; }) }] : []),
     ...(it?.origin === 'custom' ? [{ sep: true }, { label: 'Delete (to the Recycle Bin)…', icon: 'trash', run: () => deleteAsset(it) }] : []),
+    { sep: true },
+    { label: 'More actions', sub: () => {
+      const rel: string | undefined = id.startsWith('mat:') ? it?.folder : it?.path;
+      return [
+        { label: id.startsWith('mat:') ? 'Open the material’s folder' : 'Show in folder', icon: 'folder', disabled: !rel, run: () => { if (rel) api.revealInLibrary(rel).catch((er: any) => toast('Could not open it: ' + er.message, 'bad')); } },
+        { label: 'Open the Library folder', run: () => api.openFolder('library').catch(() => {}) },
+      ];
+    } },
   ], e.clientX, e.clientY);
 }
 /** Favourite star and tag line on a card, plus its right-click menu. */
@@ -71,6 +80,7 @@ function decorate(el: HTMLElement, id: string, name: string, it: any) {
   star.addEventListener('click', (e) => { e.stopPropagation(); e.preventDefault(); toggleFav(id); });
   star.addEventListener('dblclick', (e) => e.stopPropagation());
   el.appendChild(star);
+  if (el.querySelector('.cbadge')) el.classList.add('has-badge');
   if (tags[id]?.length) el.appendChild(h('span.card-tags', { text: tags[id].map((t) => '#' + t).join(' ') }));
   el.addEventListener('contextmenu', (e) => cardMenu(e, id, name, it));
   return el;
@@ -232,7 +242,7 @@ function smartCard(sm: LibSmart) {
   const miss = doc ? missingMaterials(doc) : [];
   const layers = doc ? doc.layers.map((l) => l.name).join(' · ') : '';
   const el = h('button.card.smart', { type: 'button', 'data-id': sm.id, draggable: 'true', title: `${sm.name}\n${sm.description || ''}\nLayers: ${layers}${miss.length ? '\nMissing: ' + miss.join(', ') : ''}\nDrag onto the model or the layer stack · double-click to add` },
-    h('span.card-img', {}, smartPic(sm, u), h('span.smart-badge', { html: icon('smart', 11) })),
+    h('span.card-img', {}, smartPic(sm, u), cardBadge('smart')),
     h('span.card-name', { text: sm.name }), h('span.card-src', { text: sm.error ? 'Could not read' : `${doc?.layers.length || 0} layers` }));
   if (miss.length || sm.error) el.appendChild(h('span.card-flag', { title: sm.error || 'Missing: ' + miss.join(', '), html: icon('warn', 12) }));
   el.addEventListener('dragstart', (e) => { e.dataTransfer!.setData(ASSET_MIME, sm.id); e.dataTransfer!.effectAllowed = 'copy'; document.body.classList.add('dragging-asset'); });

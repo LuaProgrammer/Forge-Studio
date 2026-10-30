@@ -15,6 +15,6 @@ with it. `main.ts` starts everything; `npm run build` (in `app/`) bundles it int
 | `baking/` | Baking mesh maps (curvature, AO, thickness…) and UV unwrapping. Panel: baking mode. |
 | `viewport/` | The 3D and 2D views: camera, cursors, gizmos, input handling, and the axis selector. |
 | `library/` | Generators and filters as Library assets, the thumbnails the app renders for them (and for smart materials), the Assets panel and the asset picker. |
-| `ui/` | The app shell: menus and toolbars (`app.ts`), commands (`commands.ts`), the Properties panels, docking, dialogs, widgets (sliders, menus, help tips), icons, shortcuts, hover previews, toasts. |
+| `ui/` | The app shell: menus and toolbars (`app.ts`), commands (`commands.ts`), the Properties panels, docking, dialogs, widgets (sliders, menus, help tips), icons, shortcuts, hover previews, toasts. Corner badges on thumbnails (smart material, procedural brush…) all come from `badges.ts`: add new kinds there so they look and sit the same. |
 
 Shared look: `styles.css`. Small helpers used everywhere (`h()` to make elements, the event `bus`): `util.ts`.

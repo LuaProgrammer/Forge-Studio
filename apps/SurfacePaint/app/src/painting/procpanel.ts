@@ -1,5 +1,6 @@
 // Procedural brush UI: the grids of procedural shapes / noise / scratches / height stamps, and the settings popover
 // behind the orange gear (every change redraws the brush right away).
+import { cardBadge } from '../ui/badges';
 import { h, bus } from '../util';
 import { S, S0 } from '../core/state';
 import { PROC_DEFS, PROC_GROUPS, procDef, newProc, renderProcCanvas, displayUrl, type ProcBrush, type ProcKind } from './procbrush';
@@ -30,7 +31,7 @@ export function procGrid(kinds: ProcKind[]) {
 }
 
 /** The little orange gear on procedural brush thumbnails (tells them apart from image alphas). */
-export const procBadge = () => h('span.procbadge', { title: 'Procedural brush: its settings are behind the orange gear', html: icon('settings', 10) });
+export const procBadge = () => cardBadge('proc');
 /** The orange gear: opens the current procedural brush's settings. */
 export function procGear(cls = '') {
   const b = h('button.procgear' + (cls ? '.' + cls : ''), { type: 'button', title: 'Procedural brush settings', 'aria-haspopup': 'dialog', html: icon('settings', 15) });

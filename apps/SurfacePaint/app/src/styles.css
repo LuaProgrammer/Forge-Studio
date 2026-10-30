@@ -1019,3 +1019,11 @@ canvas.bk-ic { width: 16px !important; height: 16px !important; }
 .erow.arow .eicon, .ethumb.anchor { color: #c9a24a; }
 .ethumb.anchor { display: grid; place-items: center; background: #1b1b1b; }
 .eye-sp { width: 20px; }
+
+/* corner badges (ui/badges.ts): top right of the picture, glyph centred */
+.cbadge { position: absolute; top: 5px; right: 5px; z-index: 1; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; box-shadow: 0 0 0 1px rgba(0,0,0,.55), 0 1px 3px rgba(0,0,0,.5); pointer-events: auto; }
+.cbadge svg { display: block; }
+.card-img, .acell, .ap-it, .pk-it { position: relative; }
+.card.has-badge .card-star { right: 31px; }
+.acell .cbadge, .ap-it .cbadge, .pk-it .cbadge { width: 18px; height: 18px; top: 3px; right: 3px; }
+.acell .cbadge svg, .ap-it .cbadge svg, .pk-it .cbadge svg { width: 11px; height: 11px; }
