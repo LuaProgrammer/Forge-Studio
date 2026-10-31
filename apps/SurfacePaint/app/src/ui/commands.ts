@@ -66,6 +66,17 @@ export async function askText(title: string, label: string, value: string, ok = 
   return v ? inp.value.trim() || null : null;
 }
 
+/** A name and an optional description (shown under the big hover preview in the Library and pickers). */
+async function askPresetName(title: string, name: string, desc: string): Promise<{ name: string; description: string } | null> {
+  const inp = document.createElement('input'); inp.className = 'txt'; inp.value = name; inp.setAttribute('aria-label', 'Name');
+  const ta = document.createElement('textarea'); ta.className = 'txt'; ta.rows = 3; ta.value = desc; ta.placeholder = 'What it does, where it works best (optional)'; ta.setAttribute('aria-label', 'Description');
+  ta.addEventListener('keydown', (e) => e.stopPropagation());
+  const field = (label: string, el: HTMLElement) => { const w = document.createElement('label'); w.className = 'field'; w.append(Object.assign(document.createElement('span'), { textContent: label }), el); return w; };
+  const body = document.createElement('div'); body.append(field('Name', inp), field('Description', ta));
+  const v = await modal(title, body, [{ label: 'Cancel', value: null }, { label: 'Save', value: 'ok', primary: true }], { width: 440, onOpen: () => setTimeout(() => inp.select(), 0) });
+  return v && inp.value.trim() ? { name: inp.value.trim(), description: ta.value.trim() } : null;
+}
+
 // ---------------------------------------------------------------- selection
 export function select(L: Layer | null, target: 'content' | 'mask' = 'content', effect: number | null = null) {
   commitParamEdit();
@@ -682,20 +693,20 @@ async function savePresetDoc(kind: 'generator' | 'filter', doc: any) {
 }
 export async function saveGeneratorPreset(e: MaskEffect) {
   const base = findFxAsset(e.p.preset);
-  const name = await askText('Save generator preset', 'Name', (base?.name || e.name || 'Generator') + ' (mine)', 'Save'); if (!name?.trim()) return;
-  const doc = generatorDoc(e, name.trim(), base?.description || '');
+  const r = await askPresetName('Save generator preset', (base?.name || e.name || 'Generator') + ' (mine)', base?.description || ''); if (!r) return;
+  const doc = generatorDoc(e, r.name, r.description);
   await savePresetDoc('generator', doc);
   const a = library.index?.generators?.find((x) => x.origin === 'custom' && x.name === doc.name); if (a) { e.p.preset = a.id; e.name = a.name; bus.emit('layers'); bus.emit('layer-props'); }
 }
 export async function saveMaskFilterPreset(e: MaskEffect) {
   const base = findFxAsset(e.p.preset);
-  const name = await askText('Save filter preset', 'Name', (base?.name || e.name || 'Filter') + ' (mine)', 'Save'); if (!name?.trim()) return;
-  await savePresetDoc('filter', maskFilterDoc(e, name.trim()));
+  const r = await askPresetName('Save filter preset', (base?.name || e.name || 'Filter') + ' (mine)', base?.description || ''); if (!r) return;
+  await savePresetDoc('filter', { ...maskFilterDoc(e, r.name), description: r.description });
 }
 export async function saveContentFilterPreset(type: CfxType, p: Record<string, any>) {
   const base = findFxAsset(p.preset);
-  const name = await askText('Save filter preset', 'Name', (base?.name || CFX_LABEL[type]) + ' (mine)', 'Save'); if (!name?.trim()) return;
-  await savePresetDoc('filter', contentFilterDoc(type, p, name.trim()));
+  const r = await askPresetName('Save filter preset', (base?.name || CFX_LABEL[type]) + ' (mine)', base?.description || ''); if (!r) return;
+  await savePresetDoc('filter', { ...contentFilterDoc(type, p, r.name), description: r.description });
 }
 
 // ---------------------------------------------------------------- snapping and lazy mouse

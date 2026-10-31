@@ -334,7 +334,10 @@ function effectRow(L: Layer, e: MaskEffect, depth: number) {
   row.addEventListener('click', () => C.select(L, 'mask', e.id));
   row.addEventListener('contextmenu', (ev) => {
     ev.preventDefault(); C.select(L, 'mask', e.id);
-    showMenu([...effectMenu(L), { sep: true }, { label: 'Move up', run: () => C.moveEffect(L, e.id, 1) }, { label: 'Move down', run: () => C.moveEffect(L, e.id, -1) }, { label: 'Delete effect', key: 'Del', run: () => C.deleteEffect(L, e.id) }], ev.clientX, ev.clientY);
+    // generators and filters can be kept as Library presets right from here (also in Properties › ⋯)
+    const save = e.type === 'generator' ? [{ sep: true }, { label: 'Save as generator preset…', icon: 'save', run: () => C.saveGeneratorPreset(e) }]
+      : e.type === 'filter' || e.type === 'levels' ? [{ sep: true }, { label: 'Save as filter preset…', icon: 'save', run: () => C.saveMaskFilterPreset(e) }] : [];
+    showMenu([...effectMenu(L), ...save, { sep: true }, { label: 'Move up', run: () => C.moveEffect(L, e.id, 1) }, { label: 'Move down', run: () => C.moveEffect(L, e.id, -1) }, { label: 'Delete effect', key: 'Del', run: () => C.deleteEffect(L, e.id) }], ev.clientX, ev.clientY);
   });
   return row;
 }
