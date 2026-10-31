@@ -476,10 +476,20 @@ function fillSections(L: FillLayer) {
     });
     return b;
   }));
+  // one click to stop the bumps of the layers underneath showing through (height and normal on, Normal blend)
+  const covers = F.ch.height.on && F.ch.normal.on && (L.chb.height ?? 0) === 0 && (L.chb.normal ?? 0) === 0;
+  const coverBtn = h('button.btn.small' + (covers ? '.on.cover-on' : '.ghost'), { type: 'button', 'aria-pressed': String(covers), html: icon('fillLayer', 13) + '<span>' + (covers ? 'Covers the bumps underneath' : 'Cover the bumps underneath') + '</span>' });
+  coverBtn.addEventListener('click', () => {
+    editLayer(L, covers ? 'stop covering bumps' : 'cover bumps');
+    if (covers) { F.ch.height.on = false; F.ch.normal.on = false; }
+    else { F.ch.height.on = true; F.ch.normal.on = true; L.chb.height = 0; L.chb.normal = 0; L.cho.height = 1; L.cho.normal = 1; }
+    commitParamEdit(); changed(); render(); bus.emit('layers');
+  });
+  const coverRow = h('div.row.cover-row', {}, coverBtn, helpTip(`A layer only changes the channels switched on above; the others show the layers underneath. That is why the bricks, rivets or scratches of a lower layer can still be seen through a plain fill on top: its <b>height</b> and <b>nrm</b> are off.<br><br><b>Cover the bumps underneath</b> switches height and normal on with the <b>Normal</b> blend at full strength, so this layer's own surface (flat, or its material's height and normal maps) replaces what is below, wherever the layer shows. Click again to let them show through.`, 'Covering the bumps underneath'));
   const chSlots = CH_ORDER.filter((ch) => F.ch[ch].on).map((ch) => channelSlot(L, ch, changed, S1, start));
   const hasAO = !!(m && (m.maps.ao || m.maps.arm));
   return [
-    section('Material', [toggles, slot, h('div.or-sep', { text: 'Or' }), ...chSlots,
+    section('Material', [toggles, coverRow, slot, h('div.or-sep', { text: 'Or' }), ...chSlots,
       chSlots.length ? note('Drop an image from the Assets panel on a channel, or click it to pick one. <b>Projection</b> below tiles, turns and moves it like a pattern.', 'dim') : note('Switch on the channels this layer should change.', 'dim')], { id: 'fillmat' }),
     m || CH.some((c) => F.ch[c].img && F.ch[c].on) ? projectionSection(F, (lbl) => editLayer(L, lbl), changed, () => render()) : null,
     section('Adjustments', [
