@@ -10,7 +10,9 @@ import { G, RES, layerRT, uvMesh, meshMaps } from '../core/core';
 import { makeRT, pass, renderUV, HF, RT } from '../gl/gpu';
 import { matMaskOp, matBlur, matColorSel, matGen, matFill, matCopy, matAnchor, matInk } from '../gl/shaders';
 import { GEN_BY_ID, migrateGen } from './generators';
-import { inkData, inkMesh } from './inklines';
+import { inkData, inkMesh, inkReady, inkBusy, inkQuiet, inkCurrent, type InkData, type InkOpts } from './inklines';
+import { allLayers } from '../core/state';
+import { markMaskDirty } from './layers';
 import { TS } from './sets';
 import { PAINT_CH } from '../core/state';
 import { M } from '../core/model';
@@ -69,15 +71,32 @@ export function renderGeneratorOn(p: any, target: RT, on: GenTarget) {
   renderUV(matGen, target, on.mesh);
 }
 
+const lastInk = new Map<number, InkData>();
+let inkTimer = 0;
+/** Redraw every ink line and stitch mask once the slider has been still for a moment. */
+function scheduleInkRefresh() {
+  clearTimeout(inkTimer);
+  inkTimer = window.setTimeout(() => {
+    if (!inkQuiet()) { scheduleInkRefresh(); return; }
+    for (const L of allLayers()) { const es = L.mask?.effects.filter((e) => e.type === 'generator' && (e.p.type === 16 || e.p.type === 23)) || []; if (!es.length) continue; for (const e of es) (e as any).srcDirty = true; markMaskDirty(L); }
+  }, 320);
+}
 function renderInk(p: any, target: RT, diag: number) {
   const st = p.type === 23;
   // stitches: thread width, inset from the seam and stitch length are shares of the model's size
   const w = (st ? (p.stW ?? 0.003) : (p.inkW ?? 0.003)) * diag;
   const off = st ? (p.stOff ?? 0.008) * diag : 0;
-  const d = st
-    ? inkData({ angle: p.stAngle ?? 30, convex: !!p.stConvex, concave: p.stConcave !== false, borders: p.stBorder !== false, parts: p.stParts !== false, seams: p.stSeams !== false, reach: off + w * 1.5 })
-    : inkData({ angle: p.inkAngle ?? 20, convex: p.inkConvex !== false, concave: p.inkConcave !== false, borders: p.inkBorder !== false, parts: p.partLines !== false, seams: !!p.inkSeam, reach: w * (1.2 + (p.inkWob ?? 0) * 1.4) });
+  const o: InkOpts = st
+    ? { angle: p.stAngle ?? 30, convex: !!p.stConvex, concave: p.stConcave !== false, borders: p.stBorder !== false, parts: p.stParts !== false, seams: p.stSeams !== false, reach: off + w * 1.5 }
+    : { angle: p.inkAngle ?? 20, convex: p.inkConvex !== false, concave: p.inkConcave !== false, borders: p.inkBorder !== false, parts: p.partLines !== false, seams: !!p.inkSeam, reach: w * (1.2 + (p.inkWob ?? 0) * 1.4) };
+  // while a slider is being dragged (a rebuild just finished and another one is asked for), draw with the last
+  // edge data and rebuild once the dragging pauses: the line or stitch looks follow the slider without stalling
+  const prev = lastInk.get(p.type);
+  let d: InkData | null;
+  if (prev && inkCurrent(prev) && !inkReady(o) && inkBusy()) { d = prev; scheduleInkRefresh(); }
+  else d = inkData(o);
   if (!d) { fillRT(target, [0, 0, 0, 1]); return; }
+  lastInk.set(p.type, d);
   const u = matInk.uniforms;
   u.uStitch.value = st ? 1 : 0;
   if (st) { u.uStOff.value = off; u.uStLen.value = Math.max(1e-6, (p.stLen ?? 0.012) * diag); u.uStDuty.value = p.stDuty ?? 0.65; u.uStSlant.value = Math.tan(((p.stSlant ?? 0) * Math.PI) / 180); u.uStSeam.value = p.stSeam ?? 0; }

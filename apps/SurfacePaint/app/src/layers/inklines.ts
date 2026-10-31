@@ -27,13 +27,14 @@ const STEP = 1.35;
 const reachBucket = (r: number) => Math.pow(STEP, Math.ceil(Math.log(Math.max(r, 1e-9)) / Math.log(STEP)));
 
 /** For tests: how often each stage was rebuilt and how long that took. */
-export const inkStats = { builds: 0, ms: 0, edgeBuilds: 0, nearBuilds: 0 };
+export const inkStats = { builds: 0, ms: 0, edgeBuilds: 0, nearBuilds: 0, edgeMs: 0, nearMs: 0, parts: {} as Record<string, number> };
+const lap = (k: string, t: number) => { inkStats.parts[k] = (inkStats.parts[k] || 0) + performance.now() - t; return performance.now(); };
 
 function edgeData(o: InkOpts, g: THREE.BufferGeometry): EdgeData {
   const md = M.model!;
   const key = [o.angle.toFixed(2), o.convex, o.concave, o.borders, o.parts, o.seams].join('|');
   const hit = lruGet(edgeCache, key); if (hit) return hit;
-  inkStats.edgeBuilds++;
+  inkStats.edgeBuilds++; let tl = performance.now();
   const adj = ensureAdjacency(); const { T, nb, fn, vid } = adj;
   const idx = g.index!.array; const P = g.attributes.position.array as Float32Array; const UV = g.attributes.uv?.array as Float32Array | undefined;
   const part = md.part;
@@ -72,6 +73,7 @@ function edgeData(o: InkOpts, g: THREE.BufferGeometry): EdgeData {
     if (n >= 0) for (let k = 0; k < 3; k++) if (nb[n * 3 + k] === t) segOf[n * 3 + k] = s;
   }
   const S = segs.length / 8;
+  tl = lap('edges', tl);
   // ---- chains: edges joined end to end, turned to run the same way, with the length along the chain so far in the
   // second end's spare slot (stitches and dashes stay evenly spaced across the many small mesh edges)
   {
@@ -102,12 +104,14 @@ function edgeData(o: InkOpts, g: THREE.BufferGeometry): EdgeData {
       }
     }
   }
+  tl = lap('chains', tl);
   // ---- triangles around each welded vertex
   const nv = adj.nv; const vcount = new Int32Array(nv + 1);
   for (let i = 0; i < T * 3; i++) vcount[vid[i] + 1]++;
   for (let i = 0; i < nv; i++) vcount[i + 1] += vcount[i];
   const vtri = new Int32Array(T * 3); const fillp = vcount.slice(0, nv);
   for (let i = 0; i < T * 3; i++) vtri[fillp[vid[i]]++] = (i / 3) | 0;
+  tl = lap('fans', tl);
   // ---- edge texture (2 texels per edge) and the mesh in triangle order (shared by every reach)
   const W = 2048; const H = Math.max(1, Math.ceil((Math.max(1, S) * 2) / W));
   const data = new Float32Array(W * H * 4); data.set(segs.slice(0, W * H * 4));
@@ -119,6 +123,7 @@ function edgeData(o: InkOpts, g: THREE.BufferGeometry): EdgeData {
     attrs[name] = new THREE.BufferAttribute(a, sz);
   }
   const e: EdgeData = { key, T, segs: new Float32Array(segs), S, segOf, cen, rad, vid, vcount, vtri, tex, w: W, h: H, attrs };
+  tl = lap('copy', tl);
   lruSet(edgeCache, key, e, MAX_EDGE, (v) => v.tex.dispose());
   void md; return e;
 }
@@ -126,45 +131,45 @@ function edgeData(o: InkOpts, g: THREE.BufferGeometry): EdgeData {
 function nearData(E: EdgeData, reach: number): InkData {
   const key = E.key + '|' + reach.toPrecision(4);
   const hit = lruGet(nearCache, key); if (hit) return hit;
-  inkStats.nearBuilds++;
+  inkStats.nearBuilds++; const tn = performance.now();
   const { T, segs, S, segOf, cen, rad, vid, vcount, vtri } = E;
-  // ---- closest marked edges for each triangle (search grows over neighbours while they are within reach)
+  // ---- closest marked edges for each triangle. The search starts at the edges and spreads over neighbouring
+  // triangles while they are within reach of that edge, so only triangles near an edge are visited at all (most of
+  // a mesh is far from every edge). Each triangle keeps its K closest.
   const aS0 = new Float32Array(T * 3 * 4).fill(-1), aS1 = new Float32Array(T * 3 * 4).fill(-1);
-  const seen = new Int32Array(T).fill(-1); const queue = new Int32Array(64);
-  const cS = new Int32Array(256), cD = new Float64Array(256); const mark = new Int32Array(Math.max(1, S)).fill(-1);
-  const bestS = new Int32Array(K), bestD = new Float64Array(K);
-  const segDist = (s: number, x: number, y: number, z: number) => {
+  const bestS = new Int32Array(T * K).fill(-1), bestD = new Float32Array(T * K).fill(Infinity), nBest = new Uint8Array(T);
+  const seen = new Int32Array(T).fill(-1); const queue = new Int32Array(T);
+  const CAP = 4096; // triangles one edge may reach (very long reaches on dense meshes)
+  // the (one or two) triangles each edge belongs to
+  const own = new Int32Array(Math.max(1, S) * 2).fill(-1);
+  for (let i = 0; i < T * 3; i++) { const s = segOf[i]; if (s < 0) continue; const t = (i / 3) | 0; if (own[s * 2] < 0) own[s * 2] = t; else if (own[s * 2] !== t && own[s * 2 + 1] < 0) own[s * 2 + 1] = t; }
+  for (let s = 0; s < S; s++) {
     const o8 = s * 8; const ax = segs[o8], ay = segs[o8 + 1], az = segs[o8 + 2]; const bx = segs[o8 + 4] - ax, by = segs[o8 + 5] - ay, bz = segs[o8 + 6] - az;
-    const l2 = bx * bx + by * by + bz * bz; let h = l2 > 0 ? ((x - ax) * bx + (y - ay) * by + (z - az) * bz) / l2 : 0; h = h < 0 ? 0 : h > 1 ? 1 : h;
-    const dx = x - ax - bx * h, dy = y - ay - by * h, dz = z - az - bz * h; return Math.sqrt(dx * dx + dy * dy + dz * dz);
-  };
-  if (S) for (let t = 0; t < T; t++) {
-    const cx = cen[t * 3], cy = cen[t * 3 + 1], cz = cen[t * 3 + 2]; const lim = reach + rad[t];
-    let qn = 0, nc = 0; queue[qn++] = t; seen[t] = t;
+    const l2 = bx * bx + by * by + bz * bz;
+    const dist = (t: number) => { const x = cen[t * 3], y = cen[t * 3 + 1], z = cen[t * 3 + 2]; let h = l2 > 0 ? ((x - ax) * bx + (y - ay) * by + (z - az) * bz) / l2 : 0; h = h < 0 ? 0 : h > 1 ? 1 : h; const dx = x - ax - bx * h, dy = y - ay - by * h, dz = z - az - bz * h; return Math.sqrt(dx * dx + dy * dy + dz * dz); };
+    let qn = 0;
+    // start from the triangles that own this edge (they always spread, even when the edge is long)
+    for (let k = 0; k < 2; k++) { const t0 = own[s * 2 + k]; if (t0 >= 0 && seen[t0] !== s) { seen[t0] = s; queue[qn++] = t0; } }
+    const nOwn = qn;
     for (let qi = 0; qi < qn; qi++) {
-      const u = queue[qi];
-      for (let e = 0; e < 3; e++) { const s = segOf[u * 3 + e]; if (s >= 0 && mark[s] !== t && nc < 256) { mark[s] = t; cS[nc] = s; cD[nc] = segDist(s, cx, cy, cz); nc++; } }
-      for (let k = 0; k < 3; k++) {
-        const v = vid[u * 3 + k];
-        for (let j = vcount[v]; j < vcount[v + 1]; j++) {
-          const w = vtri[j]; if (seen[w] === t) continue; seen[w] = t;
-          if (qn >= 64) continue;
-          const dx = cen[w * 3] - cx, dy = cen[w * 3 + 1] - cy, dz = cen[w * 3 + 2] - cz;
-          if (u === t || Math.sqrt(dx * dx + dy * dy + dz * dz) - rad[w] < lim) queue[qn++] = w;
+      const t = queue[qi]; const d = dist(t);
+      // within reach of this triangle (the same test as before: distance from its centre, less its size, under reach + size)
+      if (d - rad[t] < reach + rad[t]) {
+        const base = t * K; let n = nBest[t];
+        if (n < K || d < bestD[base + K - 1]) {
+          let j = n < K ? n++ : K - 1; while (j > 0 && bestD[base + j - 1] > d) { bestD[base + j] = bestD[base + j - 1]; bestS[base + j] = bestS[base + j - 1]; j--; }
+          bestD[base + j] = d; bestS[base + j] = s; nBest[t] = n;
         }
+      } else if (qi >= nOwn) continue; // out of reach: do not spread past it
+      if (qn >= CAP) continue;
+      for (let k = 0; k < 3; k++) {
+        const v = vid[t * 3 + k];
+        for (let j = vcount[v]; j < vcount[v + 1]; j++) { const w = vtri[j]; if (seen[w] === s) continue; seen[w] = s; if (qn < CAP) queue[qn++] = w; }
       }
     }
-    if (!nc) continue;
-    // the closest K within reach (insertion into a short sorted list)
-    let nb = 0;
-    for (let i = 0; i < nc; i++) {
-      const d = cD[i]; if (d - rad[t] >= lim) continue;
-      if (nb === K && d >= bestD[K - 1]) continue;
-      let j = nb < K ? nb++ : K - 1; while (j > 0 && bestD[j - 1] > d) { bestD[j] = bestD[j - 1]; bestS[j] = bestS[j - 1]; j--; }
-      bestD[j] = d; bestS[j] = cS[i];
-    }
-    for (let k = 0; k < 3; k++) for (let i = 0; i < nb; i++) (i < 4 ? aS0 : aS1)[(t * 3 + k) * 4 + (i % 4)] = bestS[i];
   }
+  for (let t = 0; t < T; t++) { const n = nBest[t]; for (let k = 0; k < 3; k++) for (let i = 0; i < n; i++) (i < 4 ? aS0 : aS1)[(t * 3 + k) * 4 + (i % 4)] = bestS[t * K + i]; }
+  lap('near', tn);
   const geo = new THREE.BufferGeometry();
   for (const [n, a] of Object.entries(E.attrs)) geo.setAttribute(n, a);
   geo.setAttribute('aS0', new THREE.BufferAttribute(aS0, 4)); geo.setAttribute('aS1', new THREE.BufferAttribute(aS1, 4));
@@ -173,6 +178,24 @@ function nearData(E: EdgeData, reach: number): InkData {
   return d;
 }
 
+let lastBuildEnd = -1e9;
+/** Is the data for these settings already made (no rebuild needed)? */
+export function inkReady(o: InkOpts) {
+  const g = M.model?.geometry; if (!g || cachedFor !== g) return false;
+  const ek = [o.angle.toFixed(2), o.convex, o.concave, o.borders, o.parts, o.seams].join('|');
+  return nearCache.has(ek + '|' + reachBucket(o.reach).toPrecision(4));
+}
+let lastAsk = -1e9;
+/** Settings that need new data keep arriving quickly (a slider drag): show the last result, and rebuild about twice a
+ *  second while the drag goes on, then once more when it pauses. */
+export function inkBusy() {
+  const now = performance.now(); const dragging = now - lastAsk < 300; lastAsk = now;
+  return dragging && now - lastBuildEnd < 500;
+}
+/** No new settings asked for in the last moment: the drag has paused. */
+export const inkQuiet = () => performance.now() - lastAsk >= 300;
+/** Is this data still kept for the current model (not thrown away)? */
+export const inkCurrent = (d: InkData) => cachedFor === M.model?.geometry && nearCache.get(d.key) === d;
 export function inkData(o: InkOpts): InkData | null {
   const md = M.model; if (!md?.geometry) return null;
   const g = md.geometry;
@@ -180,7 +203,7 @@ export function inkData(o: InkOpts): InkData | null {
   if (cachedFor !== g) { for (const v of nearCache.values()) v.geo.dispose(); for (const v of edgeCache.values()) v.tex.dispose(); nearCache.clear(); edgeCache.clear(); cachedFor = g; }
   const t0 = performance.now(); const b0 = inkStats.edgeBuilds + inkStats.nearBuilds;
   const d = nearData(edgeData(o, g), reachBucket(o.reach));
-  if (inkStats.edgeBuilds + inkStats.nearBuilds > b0) { inkStats.builds++; inkStats.ms += performance.now() - t0; }
+  if (inkStats.edgeBuilds + inkStats.nearBuilds > b0) { inkStats.builds++; inkStats.ms += performance.now() - t0; lastBuildEnd = performance.now(); }
   return d;
 }
 export const inkMesh = new THREE.Mesh(new THREE.BufferGeometry()); inkMesh.frustumCulled = false;
