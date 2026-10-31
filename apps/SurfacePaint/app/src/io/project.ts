@@ -43,7 +43,11 @@ export async function buildProjectZip(): Promise<Blob> {
     const i = n++;
     const meta: any = { id: L.id, name: L.name, type: L.type, visible: L.visible, chb: L.chb, cho: L.cho, files: {}, link: (L as any).link || undefined, anchor: L.anchor || undefined, anchorName: (L as any).anchorName || undefined, geo: L.geo || undefined, cfx: (L as any).cfx?.length ? (L as any).cfx : undefined, tone: (L as any).tone || undefined };
     if (L.type === 'fill') {
-      meta.fill = L.fill;
+      // channel pictures from the PC are saved inside the project (their blob url means nothing next time)
+      meta.fill = { ...L.fill, ch: Object.fromEntries(Object.entries(L.fill.ch).map(([k, c]) => {
+        if (!c.img?.embedKey) return [k, c];
+        embeds.add(c.img.embedKey); const { url: _u, ...img } = c.img; return [k, { ...c, img }];
+      })) };
       if (L.mat) {
         meta.mat = { kind: L.mat.kind, id: L.mat.id, name: L.mat.name, normalFormat: L.mat.normalFormat, source: L.mat.source, maps: {} };
         for (const [k, ref] of Object.entries(L.mat.maps)) { if (!ref) continue; meta.mat.maps[k] = ref.embedKey ? { embed: ref.embedKey } : { rel: ref.rel }; if (ref.embedKey) embeds.add(ref.embedKey); }
@@ -166,6 +170,10 @@ async function openProjectBlobNow(blob: Blob, projectName: string | null) {
     if (meta.type === 'fill') {
       const F = newFillLayer(meta.name, { ...defaultFill(), ...meta.fill, ch: { ...defaultFill().ch, ...meta.fill?.ch }, adj: { ...defaultFill().adj, ...meta.fill?.adj } });
       if (meta.mat) F.mat = await restoreMaterial(meta.mat, zip, missing);
+      for (const c of Object.values(F.fill.ch)) if (c.img?.embedKey) {
+        const f = zip.file(`images/${c.img.embedKey}`);
+        if (f) { const b = await f.async('blob'); embedBlobs.set(c.img.embedKey, b); c.img = { ...c.img, url: URL.createObjectURL(b) }; } else { missing.push(c.img.name); c.img = null; }
+      }
       L = F;
     } else if (meta.type === 'folder') {
       const F = newFolder(meta.name); F.open = meta.open ?? true; F.passthrough = meta.passthrough ?? true;

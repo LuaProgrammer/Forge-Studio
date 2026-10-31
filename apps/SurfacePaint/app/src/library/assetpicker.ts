@@ -76,11 +76,16 @@ export function openPicker(anchor: HTMLElement, o: PickOptions) {
     o.footer?.length ? h('div.pk-foot', {}, ...o.footer) : '');
   document.body.appendChild(pop);
   render();
-  // under the button, kept on screen; above it when there is no room below
-  const r = anchor.getBoundingClientRect(); const pw = pop.offsetWidth, ph = pop.offsetHeight;
-  let x = Math.min(window.innerWidth - pw - 8, Math.max(8, r.right - pw)); let y = r.bottom + 4;
-  if (y + ph > window.innerHeight - 8) y = Math.max(8, r.top - ph - 4);
-  pop.style.left = x + 'px'; pop.style.top = y + 'px';
+  // under the button; above it when there is no room below; and always wholly on screen (footer included)
+  const place = () => {
+    if (!pop) return;
+    const r = anchor.getBoundingClientRect(); const pw = pop.offsetWidth, ph = pop.offsetHeight;
+    const x = Math.min(window.innerWidth - pw - 8, Math.max(8, r.right - pw)); let y = r.bottom + 4;
+    if (y + ph > window.innerHeight - 8) y = r.top - ph - 4;
+    y = Math.max(8, Math.min(y, window.innerHeight - ph - 8));
+    pop.style.left = x + 'px'; pop.style.top = y + 'px';
+  };
+  place(); requestAnimationFrame(place);
   search.focus();
   // scroll the current one into view
   grid.querySelector('.pk-it.on')?.scrollIntoView({ block: 'nearest' });

@@ -102,6 +102,8 @@ function ser(L: Layer, skipped: string[]): SmartLayer | null {
   const out: SmartLayer = { type: L.type === 'folder' ? 'folder' : 'fill', name: L.name, visible: L.visible, chb: { ...L.chb }, cho: { ...L.cho } };
   if (L.type === 'fill') {
     const F = L as FillLayer; out.fill = JSON.parse(JSON.stringify(F.fill));
+    // pictures from the PC live only in the project: a smart material can only point at Library files
+    for (const [k, c] of Object.entries<any>(out.fill!.ch)) if (c.img?.embedKey || (c.img && !c.img.rel)) { c.img = null; skipped.push(`${F.name} · ${k} picture from a file`); }
     if (F.mat?.kind === 'library') out.material = F.mat.name;
     else if (F.mat) skipped.push(F.name + ' (image material)');
   }
