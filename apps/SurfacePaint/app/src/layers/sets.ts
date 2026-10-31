@@ -3,7 +3,7 @@
 // usual globals (S.layers, G, meshMaps, uvMesh, pbr); switching a set swaps those.
 import * as THREE from 'three';
 import { S, Layer, MeshMap } from '../core/state';
-import { dirty, G, RES, Gpu, DisplayMat, allocGpu, disposeGpu, setGpu, setRES, makeDisplayMat, bindDisplayMat, setDisplay, display, meshMaps, uvMesh, modelMesh, depthMesh, markAll, requestRender, updateAOPreview } from '../core/core';
+import { dirty, G, RES, Gpu, DisplayMat, allocGpu, disposeGpu, setGpu, setRES, makeDisplayMat, bindDisplayMat, setDisplay, display, meshMaps, uvMesh, modelMesh, depthMesh, wireMesh, wireMat, markAll, requestRender, updateAOPreview } from '../core/core';
 import { M, MeshData, setRanges, renderMask, checkHealth } from '../core/model';
 import { disposeLayer } from './layers';
 import { composite } from './compositor';
@@ -75,6 +75,8 @@ export function applySetMaterials(override?: (t: TexSet, i: number) => THREE.Mat
     ? TS.sets.map((t, i) => (!t.visible ? hiddenMat : override ? override(t, i) : t.display.mat))
     : display.mat;
   (depthMesh as any).material = TS.sets.length > 1 && TS.sets.some((t) => !t.visible) ? TS.sets.map((t) => (t.visible ? matDepth : hiddenMat)) : matDepth;
+  // the wireframe leaves hidden sets out too
+  (wireMesh as any).material = TS.sets.length > 1 && TS.sets.some((t) => !t.visible) ? TS.sets.map((t) => (t.visible ? wireMat : hiddenMat)) : wireMat;
 }
 export function setGroups(g: THREE.BufferGeometry) {
   g.clearGroups(); TS.sets.forEach((t, i) => g.addGroup(t.range.start * 3, t.range.count * 3, i));
