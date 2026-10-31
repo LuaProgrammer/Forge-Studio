@@ -10,10 +10,12 @@ import { BASE_FONTS, FONTS, loadFontList, ensureFont } from '../core/fonts';
 import { library } from '../io/library';
 import { api } from '../io/api';
 import { bus, h, esc } from '../util';
-import { slider, colorRow, toggleRow, seg, section, iconBtn, btn, note, sub, selectRow } from '../ui/widgets';
+import { slider, colorRow, toggleRow, seg, section, iconBtn, btn, note, sub, selectRow, helpTip } from '../ui/widgets';
 import { icon } from '../ui/icons';
 import * as C from '../ui/commands';
-import { chanControl, alphaGrid, channelTargets } from '../ui/properties';
+import { chanControl, alphaGrid, channelTargets, pickAnyImage, droppedImage, type ChannelImage } from '../ui/properties';
+import { CH_DOT, CH_LABEL, type Ch } from '../core/state';
+import { ASSET_MIME } from '../layers/layerspanel';
 
 const pct = (v: number) => Math.round(v * 100) + '%';
 const diag = () => { const bb = M.model?.bbox; return bb ? bb.getSize(new THREE.Vector3()).length() : 1; };
@@ -161,12 +163,42 @@ export function decalSections(rerender: () => void): HTMLElement[] {
       : chanControl(ch, tracked(d, (d.ch as any)[ch]), () => bus.emit('decal-moved'))));
     mk.push(channelTargets(() => d.ch as any, (fn) => edit('decal channels', (x) => { if (x) fn(x.ch as any); }, true, rerender)),
       note('Tick what the decal paints. Height makes it raised (or engraved below 0); <b>Normal</b> stamps only relief, so text and logos become normal-map detail.', 'dim'), ...rows);
+    // a picture per channel, like a fill layer: drawn through the decal's placement, inside its shape
+    mk.push(h('div.decal-maps-head', {}, sub('Maps'), helpTip(`Give any channel its own picture, the way fill layers do: a <b>normal map</b> for relief, a <b>height</b> map, a roughness or metal map…<br><br>Each map is drawn exactly where the decal sits (moved, turned, tiled with it). The decal's own picture still gives its <b>shape</b>; the map fills that shape. Click a slot to pick an image (the Library, any material's maps, or a file from your PC), or drop one on it.<br><br>Height: white raises by the Height value above, black stays flat. Baking keeps decals with a normal map live, since a paint layer stores no normal pixels.`, 'Decal maps')),
+      ...DECAL_MAPS.map((ch) => decalMapSlot(d, ch, rerender)));
   } else mk.push(note('New decals take the brush material (Paint tool › Material) for the channels they paint.', 'dim'));
   out.push(section('Material', mk, { id: 'decal-mat' }));
   void esc; void sub; void selectRow; void iconBtn;
   return out;
 }
 
+const DECAL_MAPS: Ch[] = ['color', 'height', 'rough', 'metal', 'normal', 'emis'];
+/** One channel's map slot on a decal: click to pick any image, drop one on it, × to remove it. */
+function decalMapSlot(d: Decal, ch: Ch, rerender: () => void) {
+  const m = d.maps?.[ch];
+  const setMap = (img: ChannelImage | null) => edit(img ? 'decal map' : 'remove decal map', (x) => {
+    if (!x) return;
+    if (img) {
+      (x.maps ||= {})[ch] = { url: img.url, rel: img.rel, name: img.name, embedKey: img.embedKey, flipG: img.flipG };
+      const cv = (x.ch as any)[ch];
+      if (cv) { cv.on = true; if (ch === 'height' && Math.abs(cv.v - 0.5) < 0.05) cv.v = 0.8; } // flat height would show nothing
+    } else if (x.maps) { delete x.maps[ch]; if (!Object.keys(x.maps).length) x.maps = undefined; }
+  }, true, rerender);
+  const sub = m ? m.name : ch === 'color' ? (d.useImageColor ? 'From the decal’s picture' : 'The colour above') + ' · drop an image'
+    : ch === 'normal' ? 'None · drop a normal map' : 'The value above · drop an image';
+  const clear = m ? h('button.ib.mini', { type: 'button', title: 'Remove this map', html: icon('close', 11) }) : null;
+  clear?.addEventListener('click', (e) => { e.stopPropagation(); setMap(null); });
+  const slot = h('div.slot.chslot' + (m ? '.mapped' : '.nothumb'), { role: 'button', tabindex: 0, title: `${CH_LABEL[ch]} map: click to pick an image, or drop one here` },
+    h('span.chdot', { style: { background: CH_DOT[ch] } }), m ? h('span.slot-thumb', {}, h('img', { src: m.url, alt: '' })) : '',
+    h('div.slot-text', {}, h('div.slot-name', { text: CH_LABEL[ch] }), h('div.slot-sub', { text: sub })), clear || '');
+  const pick = () => pickAnyImage(slot, ch, (img) => setMap(img));
+  slot.addEventListener('click', pick);
+  slot.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } });
+  slot.addEventListener('dragover', (e) => { const t = e.dataTransfer?.types || []; if (t.includes(ASSET_MIME) || t.includes('Files')) { e.preventDefault(); e.stopPropagation(); slot.classList.add('drop'); } });
+  slot.addEventListener('dragleave', () => slot.classList.remove('drop'));
+  slot.addEventListener('drop', (e) => { slot.classList.remove('drop'); e.preventDefault(); e.stopPropagation(); const img = droppedImage(e, ch); if (img) setMap(img); });
+  return slot;
+}
 /** A channel value whose setters record the decal's state first (so undo gets the value from before). */
 function tracked(d: Decal, real: { on: boolean; v: any }) {
   return { get on() { return real.on; }, set on(x: boolean) { decalEdit(d, 'decal material'); real.on = x; }, get v() { return real.v; }, set v(x: any) { decalEdit(d, 'decal material'); real.v = x; } };

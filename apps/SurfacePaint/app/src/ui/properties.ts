@@ -699,7 +699,7 @@ function openPending(btnEl: HTMLElement) {
 const CH_ORDER: Ch[] = ['color', 'height', 'rough', 'metal', 'normal', 'emis', 'opacity'];
 const CH_SHORT: Record<Ch, string> = { color: 'color', height: 'height', rough: 'rough', metal: 'metal', normal: 'nrm', emis: 'emiss', opacity: 'op' };
 /** Put an image on one fill channel (it then follows the layer's Projection: tiling, rotation, offset). */
-function setChannelImage(L: FillLayer, ch: Ch, img: { url: string; rel?: string; name: string; embedKey?: string }) {
+function setChannelImage(L: FillLayer, ch: Ch, img: ChannelImage) {
   const fc = L.fill.ch[ch]; editLayer(L, 'channel map'); fc.img = img; fc.useMap = true; fc.on = true;
   commitParamEdit(); syncLayerTextures(); L.fillDirty = true; L.thumbDirty = true; markAll(); schedule(); bus.emit('layers');
 }
@@ -743,12 +743,10 @@ function channelSlot(L: FillLayer, ch: Ch, changed: () => void, S1: (label: stri
   slot.addEventListener('dragleave', () => slot.classList.remove('drop'));
   slot.addEventListener('drop', (e) => {
     slot.classList.remove('drop');
-    const file = [...(e.dataTransfer?.files || [])].find(isImageFile);
-    if (file) { e.preventDefault(); e.stopPropagation(); setChannelImage(L, ch, fileImage(file)); return; }
-    const id = e.dataTransfer?.getData(ASSET_MIME); if (!id) return;
+    if (!e.dataTransfer?.files.length && !e.dataTransfer?.getData(ASSET_MIME)) return;
     e.preventDefault(); e.stopPropagation();
-    const img = assetImageFor(id, ch);
-    if (img) setChannelImage(L, ch, img); else toast('That asset has no picture to use', 'bad');
+    const img = droppedImage(e, ch);
+    if (img) setChannelImage(L, ch, img); else toast('That has no picture to use', 'bad');
   });
   // under the slot: the value when it is uniform, levels when an image drives a value channel
   let ctl: HTMLElement | null = null;
@@ -760,26 +758,30 @@ function channelSlot(L: FillLayer, ch: Ch, changed: () => void, S1: (label: stri
 const hasMaterialMap = (L: FillLayer, ch: Ch) => channelHasMapOfMaterial(L, ch);
 const CH_MAP_KEY: Partial<Record<Ch, string>> = { color: 'color', rough: 'rough', metal: 'metal', height: 'height', normal: 'normal', emis: 'emissive', opacity: 'opacity' };
 const channelHasMapOfMaterial = (L: FillLayer, ch: Ch) => { const fc = L.fill.ch[ch]; const keep = fc.img; fc.img = null; const r = channelHasMap(L, ch); fc.img = keep; return r; };
-/** Pick any image as one channel's map: that channel's maps from Library materials first, then decals, alphas, every other material map, or a file from the PC. */
-function pickChannelMap(L: FillLayer, ch: Ch, anchor: HTMLElement) {
+export type ChannelImage = { url: string; rel?: string; name: string; embedKey?: string; flipG?: boolean };
+/** Pick any image for one channel: that channel's maps from Library materials first, then decals, alphas, every other
+ *  material map, or a file from the PC (kept inside the project). Shared by fill layers and decals. */
+export function pickAnyImage(anchor: HTMLElement, ch: Ch, onPick: (img: ChannelImage) => void) {
   const ix = library.index; if (!ix) return;
   const key = CH_MAP_KEY[ch];
-  const items: { id: string; name: string; group: string; thumb: string | null; icon: string; title?: string; url: string; rel: string }[] = [];
-  // this channel's maps first (as before), then every other picture in the Library
-  if (key) for (const m of ix.materials) { const rel = m.maps[key]; if (rel) items.push({ id: 'm:' + m.id, name: m.name, group: CH_LABEL[ch] + ' maps', thumb: api.libUrl(rel), icon: 'sphere', title: CH_LABEL[ch] + ' map of ' + m.name, url: api.libUrl(rel), rel }); }
+  const items: { id: string; name: string; group: string; thumb: string | null; icon: string; title?: string; url: string; rel: string; flipG?: boolean }[] = [];
+  if (key) for (const m of ix.materials) { const rel = m.maps[key]; if (rel) items.push({ id: 'm:' + m.id, name: m.name, group: CH_LABEL[ch] + ' maps', thumb: api.libUrl(rel), icon: 'sphere', title: CH_LABEL[ch] + ' map of ' + m.name, url: api.libUrl(rel), rel, flipG: ch === 'normal' && m.normalFormat === 'dx' }); }
   for (const im of [...ix.decals, ...ix.alphas]) items.push({ id: 'i:' + im.id, name: im.name, group: im.id.startsWith('decal') ? 'Decals' : 'Alphas', thumb: api.libUrl(im.path), icon: 'alpha', url: api.libUrl(im.path), rel: im.path });
   const MAPN: Record<string, string> = { color: 'base color', rough: 'roughness', metal: 'metallic', height: 'height', normal: 'normal', emissive: 'emissive', opacity: 'opacity', ao: 'occlusion', arm: 'AO/rough/metal', gloss: 'gloss' };
-  for (const m of ix.materials) for (const [k, rel] of Object.entries(m.maps)) if (rel && k !== key) items.push({ id: 'o:' + m.id + ':' + k, name: `${m.name} · ${MAPN[k] || k}`, group: 'Other material maps', thumb: api.libUrl(rel as string), icon: 'sphere', url: api.libUrl(rel as string), rel: rel as string });
+  for (const m of ix.materials) for (const [k, rel] of Object.entries(m.maps)) if (rel && k !== key) items.push({ id: 'o:' + m.id + ':' + k, name: `${m.name} · ${MAPN[k] || k}`, group: 'Other material maps', thumb: api.libUrl(rel as string), icon: 'sphere', url: api.libUrl(rel as string), rel: rel as string, flipG: k === 'normal' && m.normalFormat === 'dx' });
   const fromFile = h('button.btn.small.ghost', { type: 'button', html: icon('folder', 13) + ' From a file…', title: 'Any image on your PC (it is kept inside the project)' });
-  fromFile.addEventListener('click', async () => { closePicker(); const f = await chooseImageFile(); if (f) { if (isImageFile(f)) setChannelImage(L, ch, fileImage(f)); else toast('That is not an image file', 'bad'); } });
+  fromFile.addEventListener('click', async () => { closePicker(); const f = await chooseImageFile(); if (f) { if (isImageFile(f)) onPick(fileImage(f)); else toast('That is not an image file', 'bad'); } });
   openPicker(anchor, {
     title: CH_LABEL[ch] + ' map', items, current: null, empty: 'No images in the Library yet.', footer: [fromFile],
-    onPick: (id) => {
-      const it = items.find((x) => x.id === id); if (!it) return;
-      setChannelImage(L, ch, { url: it.url, rel: it.rel, name: it.name });
-    },
+    onPick: (id) => { const it = items.find((x) => x.id === id); if (it) onPick({ url: it.url, rel: it.rel, name: it.name, flipG: it.flipG || undefined }); },
   });
 }
+/** The picture a drop gives a channel: an image file from Explorer, or a Library asset (null: nothing usable). */
+export function droppedImage(e: DragEvent, ch: Ch): ChannelImage | null {
+  const file = [...(e.dataTransfer?.files || [])].find(isImageFile); if (file) return fileImage(file);
+  const id = e.dataTransfer?.getData(ASSET_MIME); return id ? assetImageFor(id, ch) : null;
+}
+function pickChannelMap(L: FillLayer, ch: Ch, anchor: HTMLElement) { pickAnyImage(anchor, ch, (img) => setChannelImage(L, ch, img)); }
 /** Black point, white point and invert for a mapped channel (applied to the map before its strength). */
 function channelLevels(L: FillLayer, ch: Ch, changed: () => void) {
   const fc = L.fill.ch[ch]; const lv = () => (fc.lv ||= { lo: 0, hi: 1, inv: false });

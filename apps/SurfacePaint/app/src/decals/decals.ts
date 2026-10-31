@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { S, PaintLayer, PathStroke, Ch, PAINT_CH, BrushMaterial, allLayers, Layer, MaskEffect, activeLayer, activeEffect } from '../core/state';
 import { RES, layerRT, uvMesh, depthScene, depthMesh, requestRender } from '../core/core';
-import { makeRT, pass, renderUV, renderer, RT, FLOAT_OK } from '../gl/gpu';
+import { makeRT, pass, renderUV, renderer, RT, FLOAT_OK, HF } from '../gl/gpu';
 import { matDecal, matDecalApply, matDepth, matCommit } from '../gl/shaders';
 import { M, ensureAdjacency } from '../core/model';
 import { getTex } from '../core/textures';
@@ -34,7 +34,13 @@ export interface Decal {
   _wrap?: { key: string; attr: THREE.BufferAttribute };
   mval?: number;                                          // in a mask: the grey it paints (1 white, 0 black)
   tile?: DecalTile;                                        // repeat the picture across the decal
+  /** A picture per channel (like a fill layer's channel maps), drawn through the same placement; the main picture
+   *  still gives the decal's shape. Normal maps only stay live (paint layers keep no normal pixels). */
+  maps?: Partial<Record<Ch, DecalMap>>;
 }
+export interface DecalMap { url: string; rel?: string; name: string; embedKey?: string; flipG?: boolean }
+/** Channels a decal map can drive. */
+export const DECAL_MAP_CH: Ch[] = ['color', 'height', 'rough', 'metal', 'normal', 'emis', 'opacity'];
 
 export const defaultText = (): TextStyle => ({ text: 'Text', font: 'Arial Black', bold: false, italic: false, color: '#ffffff', outline: 0, outlineColor: '#000000', spacing: 0, lineHeight: 1.1, align: 'center', arc: 0 });
 /** Settings the next decal starts from (edited in Properties when no decal is selected). */
@@ -251,6 +257,7 @@ function pathCoords(pts: THREE.Vector3[], maxSide: number) {
 }
 
 // ---------------------------------------------------------------- rendering
+let mapRT: RT | null = null;
 let decalRT: RT | null = null; let depthRT: RT | null = null; let depthFresh = false;
 const wrapGeo = new THREE.BufferGeometry(); const wrapMesh = new THREE.Mesh(wrapGeo, matDecal); wrapMesh.frustumCulled = false;
 const ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 2);
@@ -291,16 +298,33 @@ function drawDecal(d: Decal, target: RT, coverageOnly = false): boolean {
   u.uTileMode.value = 0; // text on paths and fills use the same shader untiled
   return true;
 }
+/** Draw one of a decal's channel maps through its placement into `target` (false while the picture loads). */
+function drawDecalMap(d: Decal, m: DecalMap, ch: Ch, target: RT): boolean {
+  const tex = getTex(m.url); if (!tex) return false;
+  const u = matDecal.uniforms; u.uMapMode.value = ch === 'normal' ? 2 : 1; u.uMapT.value = tex; u.uFlipG.value = m.flipG ? 1 : 0;
+  // written as is (not blended over the cleared target, which would darken the values at soft edges)
+  matDecal.blending = THREE.NoBlending;
+  try { fillRT(target, [0, 0, 0, 0]); return drawDecal(d, target); } finally { u.uMapMode.value = 0; u.uMapT.value = null; matDecal.blending = THREE.NormalBlending; }
+}
 function renderDecals(L: PaintLayer, holder: Partial<Record<Ch, RT>>, list: Decal[]) {
   if (!decalRT || decalRT.width !== RES) { decalRT?.dispose(); decalRT = makeRT(RES, RES); }
+  if (!mapRT || mapRT.width !== RES) { mapRT?.dispose(); mapRT = makeRT(RES, RES, { type: HF }); }
+  // a normal texture only while some decal has a normal map (paint layers have no normal channel of their own)
+  if (list.some((d) => d.maps?.normal) && !holder.normal) { holder.normal = layerRT('normal'); fillRT(holder.normal, [0, 0, 0, 0]); }
   for (const d of list) {
     if (!drawDecal(d, decalRT)) { waiting.add(L); continue; }
     const a = matDecalApply.uniforms; a.uD.value = decalRT.texture; a.uOpacity.value = d.opacity;
-    for (const ch of PAINT_CH) {
-      const cv = (d.ch as any)[ch]; if (!cv?.on) continue;
+    for (const ch of [...PAINT_CH, 'normal'] as Ch[]) {
+      const map = d.maps?.[ch];
+      const cv = (d.ch as any)[ch];
+      if (ch === 'normal' ? !map : !cv?.on) continue;
+      let mode = 0;
+      if (map) { if (drawDecalMap(d, map, ch, mapRT)) mode = ch === 'color' || ch === 'normal' ? 1 : ch === 'height' ? 3 : 2; else { waiting.add(L); if (ch === 'normal') continue; } }
       const old = holder[ch]!; const nu = layerRT(ch);
-      a.uOld.value = old.texture; a.uVal.value.fromArray(chValue(ch, cv)); a.uUseColor.value = ch === 'color' && d.useImageColor ? 1 : 0;
+      a.uOld.value = old.texture; a.uVal.value.fromArray(ch === 'normal' ? [0.5, 0.5, 1, 1] : chValue(ch, cv)); a.uUseColor.value = ch === 'color' && d.useImageColor && !map ? 1 : 0;
+      a.uMapMode.value = mode; a.uM.value = mode ? mapRT.texture : null;
       pass(matDecalApply, nu); old.dispose(); holder[ch] = nu;
+      a.uMapMode.value = 0; a.uM.value = null;
     }
   }
   // the very first projector depth render is not ready to sample in the same frame: paint once more
@@ -372,7 +396,7 @@ pathHooks2.fill = (L, ps: PathStroke, target: RT) => {
 export function cloneDecal(d: Decal): Decal { return { ...d, id: uid(), c: d.c.clone(), n: d.n.clone(), t: d.t.clone(), uv: { ...d.uv }, ch: JSON.parse(JSON.stringify(d.ch)), src: JSON.parse(JSON.stringify(d.src)), tile: d.tile ? { ...d.tile } : undefined, _wrap: undefined }; }
 export function decalJSON(d: Decal) { const { _wrap, ...o } = d; void _wrap; return { ...o, c: d.c.toArray(), n: d.n.toArray(), t: d.t.toArray() }; }
 export function decalFromJSON(o: any): Decal {
-  return { ...o, id: uid(), c: new THREE.Vector3().fromArray(o.c), n: new THREE.Vector3().fromArray(o.n), t: new THREE.Vector3().fromArray(o.t), uv: { ...o.uv }, ch: o.ch, src: o.src };
+  return { ...o, id: uid(), c: new THREE.Vector3().fromArray(o.c), n: new THREE.Vector3().fromArray(o.n), t: new THREE.Vector3().fromArray(o.t), uv: { ...o.uv }, ch: o.ch, src: o.src, maps: o.maps ? JSON.parse(JSON.stringify(o.maps)) : undefined };
 }
 const snapOf = (d: Decal) => JSON.stringify(decalJSON(d));
 function restore(d: Decal, json: string) { if (!json) return; const o = JSON.parse(json); const id = d.id; Object.assign(d, decalFromJSON(o), { id }); d._wrap = undefined; }

@@ -1046,3 +1046,5 @@ canvas.bk-ic { width: 16px !important; height: 16px !important; }
 .thumbmodel-ic { color: var(--muted); display: grid; place-items: center; }
 .thumbmodel-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .thumbmodel-use { font-size: 11px; }
+/* decal panel: the Maps list */
+.decal-maps-head { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; }

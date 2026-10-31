@@ -58,6 +58,8 @@ export async function buildProjectZip(): Promise<Blob> {
     const decOut = (d: Decal) => {
       const o: any = decalJSON(d); o.src = { ...d.src };
       if (d.src.embedKey) { embeds.add(d.src.embedKey); delete o.src.url; } else if (d.src.rel) delete o.src.url;
+      // channel maps: Library pictures by path, pictures from the PC inside the project
+      if (d.maps) { o.maps = {}; for (const [k, m] of Object.entries(d.maps)) { if (!m) continue; const { url, ...rest } = m; o.maps[k] = m.embedKey || m.rel ? rest : m; if (m.embedKey) embeds.add(m.embedKey); void url; } }
       return o;
     };
     const decs = L.type === 'paint' ? ((L as any).decals as Decal[] | undefined) : undefined;
@@ -161,6 +163,11 @@ async function openProjectBlobNow(blob: Blob, projectName: string | null) {
       const d = decalFromJSON(o);
       if (d.src.embedKey) { const f = zip.file(`images/${d.src.embedKey}`); if (f) { const b = await f.async('blob'); embedBlobs.set(d.src.embedKey, b); d.src.url = URL.createObjectURL(b); } else missing.push(d.name); }
       else if (d.src.rel) d.src.url = api.libUrl(d.src.rel);
+      for (const [k, m] of Object.entries(d.maps || {})) {
+        if (!m) continue;
+        if (m.embedKey) { const f = zip.file(`images/${m.embedKey}`); if (f) { const b = await f.async('blob'); embedBlobs.set(m.embedKey, b); m.url = URL.createObjectURL(b); } else { missing.push(m.name); delete d.maps![k as Ch]; } }
+        else if (m.rel) m.url = api.libUrl(m.rel);
+      }
       list.push(d);
     }
     return list;
