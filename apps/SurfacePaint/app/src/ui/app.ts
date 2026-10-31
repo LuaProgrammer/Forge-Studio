@@ -1,7 +1,7 @@
 // Window layout, Substance-style: menu bar, tool options bar, Properties dock + tool strip on the left,
 // 2D | 3D viewports in the middle, Texture Set List / Layers / Texture Set Settings on the right,
 // and an icon bar on the far right that opens the Shelf, Display settings, History and Log.
-import { maskView, setMaskView } from '../viewport/viewport';
+import { maskView, setMaskView, showDropPart, hideDropPart } from '../viewport/viewport';
 import { displayUrl } from '../painting/procbrush';
 import { procGear, procTypeThumb } from '../painting/procpanel';
 import { badged } from './badges';
@@ -9,7 +9,7 @@ import { PROC_DEFS, newProc } from '../painting/procbrush';
 import { openSymPanel } from '../painting/sympanel';
 import { symActive } from '../painting/symmetry';
 import { S, S0, ToolId, activeLayer, CH, CH_LABEL, CH_DOT } from '../core/state';
-import { RES, requestRender } from '../core/core';
+import { RES, requestRender, meshMaps } from '../core/core';
 import { M } from '../core/model';
 import { H, history } from '../core/history';
 import { applyPath, removeLastPathPoint, raycastAt } from '../painting/stroke';
@@ -498,14 +498,16 @@ function setupDrops(vp: HTMLElement, zone: HTMLElement) {
     e.preventDefault();
     if (!t.includes(ASSET_MIME) || performance.now() - lastHint < 90) return;
     lastHint = performance.now();
-    const ctrl = e.ctrlKey || e.metaKey; const hex = ctrl ? C.idColorAt(e.clientX, e.clientY) : null;
+    // Ctrl over the model: the part it would go on lights up (like the polygon fill highlight)
+    const ctrl = e.ctrlKey || e.metaKey;
+    const hex = ctrl ? showDropPart(e.clientX, e.clientY) : (hideDropPart(), null);
     zone.innerHTML = ctrl
-      ? (hex ? `Release to apply it only to this part <span class="idchip" style="background:${hex}"></span>` : 'Release over the model to apply it only to the part under the cursor (bakes the ID map first)')
+      ? (hex ? 'Release to apply it only to the highlighted part' : meshMaps.id ? 'Release over the model to apply it only to the part under the cursor' : 'Release over the model to apply it only to the part under the cursor (bakes the ID map first)')
       : 'Drop to add it · hold <b>Ctrl</b> to apply a material only to the part under the cursor';
   });
-  vp.addEventListener('dragleave', () => { depth = Math.max(0, depth - 1); if (!depth) zone.hidden = true; });
+  vp.addEventListener('dragleave', () => { depth = Math.max(0, depth - 1); if (!depth) { zone.hidden = true; hideDropPart(); } });
   vp.addEventListener('drop', async (e) => {
-    e.preventDefault(); depth = 0; zone.hidden = true;
+    e.preventDefault(); depth = 0; zone.hidden = true; hideDropPart();
     const id = e.dataTransfer?.getData(ASSET_MIME);
     if (id) {
       const a: any = findAsset(id); if (!a) return;

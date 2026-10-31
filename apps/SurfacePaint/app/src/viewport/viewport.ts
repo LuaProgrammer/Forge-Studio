@@ -13,8 +13,8 @@ import { viewTex } from '../core/snapshot';
 import { particleRelease, particleFinishNow, particleFrame } from '../painting/particlesim';
 bus.on('tool', () => particleFinishNow());
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
-import { renderer, fsCam } from '../gl/gpu';
-import { matInspect, mat2D } from '../gl/shaders';
+import { renderer, fsCam, makeRT, readRT, pass as gpuPass } from '../gl/gpu';
+import { matInspect, mat2D, matCopy } from '../gl/shaders';
 import { S, Ch, allLayers, activeLayer, type Layer } from '../core/state';
 import { partNameOfFace, facesOfPart, partOn, togglePart, soloPart } from '../layers/geomask';
 import { syncMultiEdit } from '../layers/layers';
@@ -29,7 +29,7 @@ import { pathEdit, flushPathRenders, syncSelectedPath, layerPaths, selectPath, m
 import { M, modelScale, uvLineGeometry } from '../core/model';
 import { composite } from '../layers/compositor';
 import { updateThumbs } from '../layers/layers';
-import { applyPath, live, flushDabs, raycastAt, worldPerPixel, symVariants, beginStroke, endStroke, strokeStart, strokeTo, drag, pathDabs, straightLine, path, pathCurve, pathSegments, pathSnap, commitPathEdit, Anchor, polyFacesAt, polyFillFaces, facesGeometry, pickAt, dab2D, pickHook, polyFacesFrom, faceAtUV, facesUVGeometry, edgeDistUV, polyInfo, stampTangent, PT, facesInScreenShape } from '../painting/stroke';
+import { applyPath, live, flushDabs, raycastAt, worldPerPixel, symVariants, beginStroke, endStroke, strokeStart, strokeTo, drag, pathDabs, straightLine, path, pathCurve, pathSegments, pathSnap, commitPathEdit, Anchor, polyFacesAt, polyFillFaces, facesGeometry, pickAt, readAt, dab2D, pickHook, polyFacesFrom, faceAtUV, facesUVGeometry, edgeDistUV, polyInfo, stampTangent, PT, facesInScreenShape } from '../painting/stroke';
 import { getTex } from '../core/textures';
 import { xsel, xformHit, xformStart, xformMove, xformEnd, drawXform, clearXform, XF_CURSOR, arcOf, arcDragPoint, moveArcBy, newArcAt, setArc, regenArc, arcFromScreenBox } from '../paths/pathshape';
 
@@ -402,6 +402,41 @@ function showPolyFaces(faces: Set<number> | null, erase = false) {
   if (!faces || !faces.size) { polyHi.geometry = new THREE.BufferGeometry(); polyHi2.geometry = new THREE.BufferGeometry(); polyHi.visible = polyHi2.visible = false; requestRender(); return; }
   polyHi.geometry = facesGeometry(faces); polyHi2.geometry = facesUVGeometry(faces);
   polyHiMat.color.set(erase ? PREFS.polyEraseColor : PREFS.polyColor); polyHi2Mat.color.set(erase ? PREFS.polyEraseColor : PREFS.polyColor); polyHiMat.opacity = PREFS.polyOpacity; polyHi2Mat.opacity = Math.min(1, PREFS.polyOpacity + 0.1); polyHi.visible = polyHi2.visible = true; requestRender();
+}
+// ---------------------------------------------------------------- Ctrl + drag a material: light up the part it would go on
+// Every face gets the ID colour at its centre (read once from the ID map); dragging over the model lights up all faces
+// of the colour under the cursor, in the polygon fill highlight colour.
+let idFaces: { map: unknown; geo: unknown; col: Uint32Array } | null = null; let dropKey = '';
+const ID_RES = 512; let idRT: ReturnType<typeof makeRT> | null = null;
+function faceIdColours(): Uint32Array | null {
+  const md = M.model; const g = md?.geometry; const map = meshMaps.id; if (!g || !map) return null;
+  if (idFaces && idFaces.map === map && idFaces.geo === g) return idFaces.col;
+  if (!idRT) idRT = makeRT(ID_RES, ID_RES);
+  const c = matCopy.uniforms; c.uSrc.value = map.texture; c.uMode.value = 0; c.uFlipV.value = 0; c.uLin.value = 0; gpuPass(matCopy, idRT);
+  const px = readRT(idRT, ID_RES, ID_RES); renderer.setRenderTarget(null);
+  const idx = g.index!.array; const U = g.attributes.uv.array as Float32Array; const T = idx.length / 3; const col = new Uint32Array(T);
+  for (let t = 0; t < T; t++) {
+    let u = 0, v = 0; for (let k = 0; k < 3; k++) { const i = idx[t * 3 + k]; u += U[i * 2]; v += U[i * 2 + 1]; }
+    const x = Math.min(ID_RES - 1, Math.max(0, Math.floor((u / 3) * ID_RES))), y = Math.min(ID_RES - 1, Math.max(0, Math.floor((v / 3) * ID_RES)));
+    const o = (y * ID_RES + x) * 4; col[t] = (px[o] << 16) | (px[o + 1] << 8) | px[o + 2];
+  }
+  idFaces = { map, geo: g, col }; return col;
+}
+/** While a material is Ctrl+dragged over the model: light up the part (ID colour) under the cursor. Returns its colour. */
+export function showDropPart(x: number, y: number): string | null {
+  const hex = x < 0 ? null : idColorAtPoint(x, y); const col = hex ? faceIdColours() : null;
+  if (!hex || !col) { if (dropKey) { dropKey = ''; showPolyFaces(null); } return hex; }
+  if (hex === dropKey) return hex; dropKey = hex;
+  const [r, g, b] = [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)];
+  // the same closeness the Color selection mask uses (8%), so what lights up is what the mask will keep
+  const tol = 0.08 * 255 * 1.732; const faces = new Set<number>();
+  for (let t = 0; t < col.length; t++) { const c = col[t]; const dr = ((c >> 16) & 255) - r, dg = ((c >> 8) & 255) - g, db = (c & 255) - b; if (Math.sqrt(dr * dr + dg * dg + db * db) <= tol) faces.add(t); }
+  showPolyFaces(faces); return hex;
+}
+export function hideDropPart() { if (dropKey) { dropKey = ''; showPolyFaces(null); } }
+function idColorAtPoint(x: number, y: number): string | null {
+  if (!meshMaps.id) return null; const hit = raycastAt(x, y); if (!hit?.uv) return null;
+  const [r, g, b] = readAt(meshMaps.id, hit.uv); const h2 = (n: number) => Math.round(n * 255).toString(16).padStart(2, '0'); return '#' + h2(r) + h2(g) + h2(b);
 }
 /** Faces under the cursor in either view (3D raycast, or the UV triangle in the 2D view). */
 function polyFacesUnder(x: number, y: number): { faces: Set<number>; key: string } | null {
