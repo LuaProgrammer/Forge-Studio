@@ -29,6 +29,7 @@ import * as Paths from './paths/paths';
 import * as Stroke from './painting/stroke';
 import * as FX from './library/fxassets';
 import * as FXT from './library/fxthumbs';
+import { inkStats } from './layers/inklines';
 import * as Cmd from './ui/commands';
 import * as Bake from './baking/bake';
 import * as Proj from './io/project';
@@ -65,6 +66,6 @@ async function boot() {
   startWatcher();
   startAutosave(4);
   window.addEventListener('beforeunload', (e) => { if (S.dirty) { e.preventDefault(); e.returnValue = ''; } });
-  (window as any).__sp = { S, library, M, history, H, G: () => G, readRT, R: renderer, C: Cmd, Bake, Proj, MeshIO, meshMaps, TS, Paths, Stroke, Viewport, Multi, Lmod, DEC, DecDbg, decalScreen: _decalScreen, Geo, Dock: { applyWorkspace }, Exp: { exportMapCanvas, canvasBlob, nativeEncode }, Sets: { switchSet }, PathShape, arcPlace, PP, FX, FXT, SYM, PROC, THREE, modelMesh, bus };
+  (window as any).__sp = { S, library, M, history, H, G: () => G, readRT, R: renderer, C: Cmd, Bake, Proj, MeshIO, meshMaps, TS, Paths, Stroke, Viewport, Multi, Lmod, DEC, DecDbg, decalScreen: _decalScreen, Geo, Dock: { applyWorkspace }, Exp: { exportMapCanvas, canvasBlob, nativeEncode }, Sets: { switchSet }, PathShape, arcPlace, PP, FX, FXT, SYM, PROC, THREE, modelMesh, bus, inkStats };
 }
 boot().catch((e) => { console.error(e); fatal(e?.message || String(e)); });

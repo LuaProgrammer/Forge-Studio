@@ -66,6 +66,15 @@ function cardMenu(e: MouseEvent, id: string, name: string, it: any) {
       return [...previewOptions().map((m) => ({ label: m.l, checked: (PREFS as any)[k] === m.v, run: () => setPrefs({ [k]: m.v } as any) })), { sep: true }, { label: 'Add a model…', run: () => addPreviewModel() }];
     } }] : []),
     ...(it?.origin === 'custom' ? [{ sep: true }, { label: 'Delete (to the Recycle Bin)…', icon: 'trash', run: () => deleteAsset(it) }] : []),
+    // tucked away at the bottom: open the asset's own folder in Explorer
+    { sep: true },
+    { label: 'More actions', sub: () => {
+      const rel: string | undefined = id.startsWith('mat:') ? it?.folder : it?.path;
+      return [
+        { label: id.startsWith('mat:') ? 'Open the material\u2019s folder' : 'Show in folder', icon: 'folder', disabled: !rel, run: () => { if (rel) api.revealInLibrary(rel).catch((er: any) => toast('Could not open it: ' + er.message, 'bad')); } },
+        { label: 'Open the Library folder', run: () => api.openFolder('library').catch(() => {}) },
+      ];
+    } },
   ], e.clientX, e.clientY);
 }
 /** Favourite star and tag line on a card, plus its right-click menu. */

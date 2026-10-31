@@ -201,6 +201,12 @@ fn query(q: Option<&str>) -> std::collections::HashMap<String, String> {
     m
 }
 
+/// Show a file in its folder, selected (Windows Explorer; elsewhere just the folder).
+fn reveal_in_explorer(p: &Path) {
+    let p = dunce::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    #[cfg(windows)] { use std::os::windows::process::CommandExt; let _ = std::process::Command::new("explorer").raw_arg(format!("/select,\"{}\"", p.display())).spawn(); }
+    #[cfg(not(windows))] { if let Some(d) = p.parent() { open_in_explorer(d); } }
+}
 fn open_in_explorer(p: &Path) {
     if p.extension().is_none() { let _ = fs::create_dir_all(p); }
     #[cfg(windows)] { let _ = std::process::Command::new("explorer").arg(p).spawn(); }
@@ -431,6 +437,13 @@ async fn post(srv: &Arc<Server>, path: &str, body: Body) -> Result<Resp, String>
         "/api/open-folder" => {
             let b = json_body(body).await; let kind = s(&b, "kind").unwrap_or_default();
             let mut target = match kind.as_str() { "exports" => srv.exports_dir(), "projects" => srv.projects_dir(), "library" => srv.lib_root(), "models" => srv.models_dir(), "presets" => srv.presets_dir(), _ => return Ok(err("Unknown folder", 400)) };
+            // a Library asset: its folder (a material's own folder), or the file shown selected in its folder
+            if kind == "library" { if let Some(rel) = s(&b, "rel").filter(|x| !x.is_empty()) {
+                let t = srv.lib_root().join(rel.replace('\\', "/"));
+                if rel.contains("..") || !t.exists() || !inside(&t, &srv.lib_root()) { return Ok(err("Not in the Library", 400)); }
+                if t.is_dir() { open_in_explorer(&t); } else { reveal_in_explorer(&t); }
+                return Ok(json_resp(&json!({"ok": true, "path": t.to_string_lossy()}), 200, false));
+            } }
             if kind == "exports" { if let Some(p) = s(&b, "path").filter(|p| !p.is_empty()) { let d = PathBuf::from(p); if srv.export_dir_ok(&d) || d.parent().map(|x| srv.export_dir_ok(x)).unwrap_or(false) { target = d; } } }
             if let (Some(sub), None) = (s(&b, "sub").filter(|x| !x.is_empty()), s(&b, "path").filter(|x| !x.is_empty())) { target = target.join(safe_name(&sub, "untitled")); let _ = fs::create_dir_all(&target); }
             open_in_explorer(&target);

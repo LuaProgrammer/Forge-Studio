@@ -629,6 +629,17 @@ class Handler(BaseHTTPRequestHandler):
                 if not base:
                     return self._err("Unknown folder")
                 target = base()
+                if b.get("kind") == "library" and b.get("rel"):
+                    t = lib_root() / str(b["rel"]).replace("\\", "/")
+                    if ".." in str(b["rel"]) or not t.exists() or not inside(t, lib_root()):
+                        return self._err("Not in the Library")
+                    if t.is_dir():
+                        open_in_explorer(t)
+                    elif sys.platform == "win32":
+                        subprocess.Popen(f'explorer /select,"{t.resolve()}"')  # noqa: S602
+                    else:
+                        open_in_explorer(t.parent)
+                    return self._send_json({"ok": True, "path": str(t)})
                 if b.get("kind") == "exports" and b.get("path"):
                     d = Path(b["path"])
                     if export_dir_ok(d) or export_dir_ok(d.parent):
