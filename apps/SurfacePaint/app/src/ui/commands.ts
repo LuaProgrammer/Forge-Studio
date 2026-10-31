@@ -126,11 +126,14 @@ export function addFillLayer(mat?: MaterialSource | null, at?: { list: Layer[]; 
 }
 function addFillLayerHere(mat?: MaterialSource | null, at?: { list: Layer[]; index: number }) {
   const L = newFillLayer(mat ? mat.name : undefined);
+  // a new layer covers height and normal too (flat when it has no maps for them), like Substance: the bumps of the
+  // layers underneath do not show through it
+  L.fill.ch.normal.on = true; L.fill.ch.height.on = true;
   if (mat) {
     L.mat = mat;
     const hh = M.model.health; L.fill.projection = hh && hh.level !== 'ok' ? 'tri' : 'uv';
     if (L.fill.projection === 'tri') L.fill.scale = 2;
-    L.fill.ch.normal.on = !!mat.maps.normal; L.fill.ch.height.on = !!mat.maps.height; L.fill.ch.emis.on = !!mat.maps.emissive;
+    L.fill.ch.emis.on = !!mat.maps.emissive;
     if (!mat.maps.metal && !mat.maps.arm) L.fill.ch.metal.v = 0;
   }
   L.fillDirty = true;

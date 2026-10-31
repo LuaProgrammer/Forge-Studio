@@ -1046,7 +1046,3 @@ canvas.bk-ic { width: 16px !important; height: 16px !important; }
 .thumbmodel-ic { color: var(--muted); display: grid; place-items: center; }
 .thumbmodel-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .thumbmodel-use { font-size: 11px; }
-/* Fill layer: "Cover the bumps underneath" */
-.cover-row { display: flex; align-items: center; gap: 6px; margin: 6px 0 2px; }
-.cover-row .btn { display: inline-flex; align-items: center; gap: 6px; }
-.cover-row .btn.cover-on { color: var(--text-hi, #fff); border-color: var(--accent); background: var(--accent-soft); }
