@@ -884,6 +884,7 @@ export const matDecal = new THREE.ShaderMaterial({
   fragmentShader: `uniform int uProj; uniform vec3 uC, uT, uB, uN; uniform vec2 uHalf; uniform float uBiasD, uDepth, uCos, uOcc, uFar, uAng, uUseA, uFlipX, uOutCov;
   // a channel map drawn through the same placement: 1 its colour, 2 a normal map turned into the mesh's tangent space
   uniform int uMapMode; uniform sampler2D uMapT; uniform float uFlipG; varying vec4 vTan;
+  uniform sampler2D uOpaT; uniform float uHasOpa;   // an opacity map: cuts the shape
   uniform vec4 uUV; uniform mat4 uDV, uDP; uniform sampler2D uDepthT, uTex; uniform int uTileMode; uniform vec2 uTile; uniform float uGap, uStagger; varying vec3 vPos; varying vec3 vNrm; varying vec2 vUv; varying vec2 vD; varying float vOk;
   void main(){
     vec2 q; float fade = 1.0;
@@ -911,10 +912,12 @@ export const matDecal = new THREE.ShaderMaterial({
       t = textureGrad(uTex, f, dFdx(dg), dFdy(dg));
     } else t = texture2D(uTex, tuv);
     float a = (uUseA > 0.5 ? t.a : dot(t.rgb, vec3(0.3333))) * fade;
+    // where a channel map is read: the same spot of the decal (tiling with it)
+    vec2 muv = tuv; if(uTileMode > 0){ vec2 g = tuv*uTile; g.x += uStagger*mod(floor(g.y), 2.0); muv = fract(g); }
+    if(uHasOpa > 0.5){ vec4 o = texture2D(uOpaT, muv); a *= uHasOpa > 1.5 ? o.a : dot(o.rgb, vec3(0.2126, 0.7152, 0.0722)); }   // 2: the picture's transparency, 1: its brightness
     if(a <= 0.0) discard;
     if(uMapMode > 0){
-      // the channel map at the same spot of the decal (tiles with it); the main picture still gives the shape
-      vec2 muv = tuv; if(uTileMode > 0){ vec2 g = tuv*uTile; g.x += uStagger*mod(floor(g.y), 2.0); muv = fract(g); }
+      // the channel map at the same spot; the main picture (and the opacity map) give the shape
       vec4 m = texture2D(uMapT, muv);
       if(uMapMode == 1){ gl_FragColor = vec4(m.rgb, a); return; }
       vec3 nd = m.xyz*2.0 - 1.0; if(uFlipG > 0.5) nd.y = -nd.y; if(uFlipX > 0.5) nd.x = -nd.x;
@@ -937,7 +940,7 @@ export const matDecal = new THREE.ShaderMaterial({
   uniforms: {
     uProj: { value: 0 }, uC: { value: new THREE.Vector3() }, uT: { value: new THREE.Vector3(1, 0, 0) }, uB: { value: new THREE.Vector3(0, 1, 0) }, uN: { value: new THREE.Vector3(0, 0, 1) },
     uHalf: { value: new THREE.Vector2(1, 1) }, uBiasD: { value: 0.004 }, uDepth: { value: 1 }, uCos: { value: 0.05 }, uOcc: { value: 0 }, uFar: { value: 1 }, uAng: { value: 0 }, uUseA: { value: 1 }, uFlipX: { value: 0 }, uOutCov: { value: 0 },
-    uMapMode: { value: 0 }, uMapT: { value: null }, uFlipG: { value: 0 },
+    uMapMode: { value: 0 }, uMapT: { value: null }, uFlipG: { value: 0 }, uOpaT: { value: null }, uHasOpa: { value: 0 },
     uUV: { value: new THREE.Vector4(0.5, 0.5, 0.1, 0.1) }, uTileMode: { value: 0 }, uTile: { value: new THREE.Vector2(1, 1) }, uGap: { value: 0 }, uStagger: { value: 0 }, uDV: { value: new THREE.Matrix4() }, uDP: { value: new THREE.Matrix4() }, uDepthT: { value: null }, uTex: { value: null },
   },
   depthTest: false, depthWrite: false, side: THREE.DoubleSide,

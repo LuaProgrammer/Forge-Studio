@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { S, S0, activeLayer, PaintLayer } from '../core/state';
 import { M } from '../core/model';
+import { decalMaps } from './decals';
 import { DEC, DEC0, Decal, DecalSrc, DecalTile, TextStyle, defaultText, currentDecalHome, selectDecal, decalEdit, commitDecalEdit, deleteDecal, toggleDecalVisible, decalPicture, decalAspect, tileOf, angleOf, setAngle } from './decals';
 import { bakePaths } from '../paths/paths';
 import { BASE_FONTS, FONTS, loadFontList, ensureFont } from '../core/fonts';
@@ -164,7 +165,7 @@ export function decalSections(rerender: () => void): HTMLElement[] {
     mk.push(channelTargets(() => d.ch as any, (fn) => edit('decal channels', (x) => { if (x) fn(x.ch as any); }, true, rerender)),
       note('Tick what the decal paints. Height makes it raised (or engraved below 0); <b>Normal</b> stamps only relief, so text and logos become normal-map detail.', 'dim'), ...rows);
     // a picture per channel, like a fill layer: drawn through the decal's placement, inside its shape
-    mk.push(h('div.decal-maps-head', {}, sub('Maps'), helpTip(`Give any channel its own picture, the way fill layers do: a <b>normal map</b> for relief, a <b>height</b> map, a roughness or metal map…<br><br>Each map is drawn exactly where the decal sits (moved, turned, tiled with it). The decal's own picture still gives its <b>shape</b>; the map fills that shape. Click a slot to pick an image (the Library, any material's maps, or a file from your PC), or drop one on it.<br><br>Height: white raises by the Height value above, black stays flat. Baking keeps decals with a normal map live, since a paint layer stores no normal pixels.`, 'Decal maps')),
+    mk.push(h('div.decal-maps-head', {}, sub(d.src.kind === 'text' ? 'Maps (text)' : 'Maps (image)'), helpTip(`Give any channel its own picture, the way fill layers do: a <b>normal map</b> for relief, a <b>height</b> map, a roughness or metal map…<br><br>Each map is drawn exactly where the decal sits (moved, turned, tiled with it). The decal's own picture still gives its <b>shape</b>; the map fills that shape. Click a slot to pick an image (the Library, any material's maps, or a file from your PC), or drop one on it.<br><br>Height: white raises by the Height value above, black stays flat. <b>Opacity</b> cuts the decal: white shows, black hides (trim a square picture to its sign).<br><br>Image and text decals keep their own maps: switching a decal between Image and Text keeps both sets. Baking keeps decals with a normal map live, since a paint layer stores no normal pixels.`, 'Decal maps')),
       ...DECAL_MAPS.map((ch) => decalMapSlot(d, ch, rerender)));
   } else mk.push(note('New decals take the brush material (Paint tool › Material) for the channels they paint.', 'dim'));
   out.push(section('Material', mk, { id: 'decal-mat' }));
@@ -172,20 +173,23 @@ export function decalSections(rerender: () => void): HTMLElement[] {
   return out;
 }
 
-const DECAL_MAPS: Ch[] = ['color', 'height', 'rough', 'metal', 'normal', 'emis'];
+const DECAL_MAPS: Ch[] = ['color', 'height', 'rough', 'metal', 'normal', 'emis', 'opacity'];
 /** One channel's map slot on a decal: click to pick any image, drop one on it, × to remove it. */
 function decalMapSlot(d: Decal, ch: Ch, rerender: () => void) {
-  const m = d.maps?.[ch];
+  // image and text decals each keep their own maps
+  const m = decalMaps(d)?.[ch];
   const setMap = (img: ChannelImage | null) => edit(img ? 'decal map' : 'remove decal map', (x) => {
     if (!x) return;
+    const kind = x.src.kind; const by = (x.mapsBy ||= {});
     if (img) {
-      (x.maps ||= {})[ch] = { url: img.url, rel: img.rel, name: img.name, embedKey: img.embedKey, flipG: img.flipG };
-      const cv = (x.ch as any)[ch];
+      (by[kind] ||= {})[ch] = { url: img.url, rel: img.rel, name: img.name, embedKey: img.embedKey, flipG: img.flipG };
+      // the opacity map cuts the shape; the others paint their channel, so it is switched on
+      const cv = ch === 'opacity' ? null : (x.ch as any)[ch];
       if (cv) { cv.on = true; if (ch === 'height' && Math.abs(cv.v - 0.5) < 0.05) cv.v = 0.8; } // flat height would show nothing
-    } else if (x.maps) { delete x.maps[ch]; if (!Object.keys(x.maps).length) x.maps = undefined; }
+    } else if (by[kind]) { delete by[kind]![ch]; if (!Object.keys(by[kind]!).length) delete by[kind]; if (!by.image && !by.text) x.mapsBy = undefined; }
   }, true, rerender);
-  const sub = m ? m.name : ch === 'color' ? (d.useImageColor ? 'From the decal’s picture' : 'The colour above') + ' · drop an image'
-    : ch === 'normal' ? 'None · drop a normal map' : 'The value above · drop an image';
+  const sub = m ? m.name : ch === 'color' ? (d.useImageColor && d.src.kind === 'image' ? 'From the decal’s picture' : d.src.kind === 'text' ? 'The text colour' : 'The colour above') + ' · drop an image'
+    : ch === 'normal' ? 'None · drop a normal map' : ch === 'opacity' ? 'None · white shows, black cuts away' : 'The value above · drop an image';
   const clear = m ? h('button.ib.mini', { type: 'button', title: 'Remove this map', html: icon('close', 11) }) : null;
   clear?.addEventListener('click', (e) => { e.stopPropagation(); setMap(null); });
   const slot = h('div.slot.chslot' + (m ? '.mapped' : '.nothumb'), { role: 'button', tabindex: 0, title: `${CH_LABEL[ch]} map: click to pick an image, or drop one here` },

@@ -35,9 +35,13 @@ export interface Decal {
   mval?: number;                                          // in a mask: the grey it paints (1 white, 0 black)
   tile?: DecalTile;                                        // repeat the picture across the decal
   /** A picture per channel (like a fill layer's channel maps), drawn through the same placement; the main picture
-   *  still gives the decal's shape. Normal maps only stay live (paint layers keep no normal pixels). */
-  maps?: Partial<Record<Ch, DecalMap>>;
+   *  still gives the decal's shape, an opacity map cuts it. Image and text decals keep their own set (switching
+   *  between them keeps both). Normal maps only stay live (paint layers keep no normal pixels). */
+  mapsBy?: { image?: DecalMaps; text?: DecalMaps };
 }
+export type DecalMaps = Partial<Record<Ch, DecalMap>>;
+/** The maps of the decal's current kind (image or text). */
+export const decalMaps = (d: Decal): DecalMaps | undefined => d.mapsBy?.[d.src.kind];
 export interface DecalMap { url: string; rel?: string; name: string; embedKey?: string; flipG?: boolean }
 /** Channels a decal map can drive. */
 export const DECAL_MAP_CH: Ch[] = ['color', 'height', 'rough', 'metal', 'normal', 'emis', 'opacity'];
@@ -117,6 +121,23 @@ export function decalPicture(d: Decal): { tex: THREE.Texture; aspect: number } |
   const im: any = tex.image; return { tex, aspect: im?.width && im?.height ? im.width / im.height : 1 };
 }
 const waiting = new Set<Layer>();
+/** Does a picture have transparency? Opacity maps with transparency (a sign cut out of a PNG) use it; pictures
+ *  without use their brightness (white shows, black cuts). Checked once on a tiny copy, then remembered. */
+const transp = new Map<string, boolean | null>();
+function hasTransparency(url: string): boolean | null {
+  if (transp.has(url)) return transp.get(url)!;
+  transp.set(url, null);
+  (async () => {
+    let r = false;
+    try {
+      const b = await (await fetch(url)).blob(); const bmp = await createImageBitmap(b, { resizeWidth: 64, resizeHeight: 64, premultiplyAlpha: 'none' });
+      const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d')!; g.drawImage(bmp, 0, 0); bmp.close();
+      const px = g.getImageData(0, 0, 64, 64).data; for (let i = 3; i < px.length; i += 4) if (px[i] < 250) { r = true; break; }
+    } catch { /* unreadable: treat as plain */ }
+    transp.set(url, r); bus.emit('tex-loaded', url);
+  })();
+  return null;
+}
 bus.on('tex-loaded', () => { for (const L of waiting) schedulePaths(L); waiting.clear(); });
 
 export const layerDecals = (L: PaintLayer): Decal[] => ((L as any).decals as Decal[]) || [];
@@ -280,6 +301,10 @@ function projectorDepth(c: THREE.Vector3, n: THREE.Vector3, b: THREE.Vector3, hw
 function drawDecal(d: Decal, target: RT, coverageOnly = false): boolean {
   const pic = decalPicture(d); if (!pic) return false;
   const u = matDecal.uniforms; const sz = decalSize(d, pic.aspect);
+  // an opacity map cuts the shape (white shows, black hides); wait for it rather than flash the uncut decal
+  const om = decalMaps(d)?.opacity; const ot = om ? getTex(om.url) : null; const oa = om ? hasTransparency(om.url) : false;
+  if (om && (!ot || oa === null)) return false;
+  u.uHasOpa.value = ot ? (oa ? 2 : 1) : 0; u.uOpaT.value = ot;
   u.uTex.value = pic.tex; u.uUseA.value = d.src.kind === 'text' || d.src.useAlpha !== false ? 1 : 0; u.uFlipX.value = d.flipX ? 1 : 0; u.uOutCov.value = coverageOnly ? 1 : 0;
   const tl = tileOf(d); u.uTileMode.value = tl.mode === 'repeat' ? 1 : tl.mode === 'mirror' ? 2 : 0; u.uTile.value.set(Math.max(0.1, tl.x), Math.max(0.1, tl.y)); u.uGap.value = Math.min(0.95, Math.max(0, tl.gap)); u.uStagger.value = tl.stagger || 0;
   let mesh: THREE.Mesh = uvMesh;
@@ -295,7 +320,7 @@ function drawDecal(d: Decal, target: RT, coverageOnly = false): boolean {
   }
   renderUV(matDecal, target, mesh);
   if (mesh === wrapMesh) mesh.material = matDecal;
-  u.uTileMode.value = 0; // text on paths and fills use the same shader untiled
+  u.uTileMode.value = 0; u.uHasOpa.value = 0; u.uOpaT.value = null; // text on paths and fills use the same shader untiled and uncut
   return true;
 }
 /** Draw one of a decal's channel maps through its placement into `target` (false while the picture loads). */
@@ -310,12 +335,13 @@ function renderDecals(L: PaintLayer, holder: Partial<Record<Ch, RT>>, list: Deca
   if (!decalRT || decalRT.width !== RES) { decalRT?.dispose(); decalRT = makeRT(RES, RES); }
   if (!mapRT || mapRT.width !== RES) { mapRT?.dispose(); mapRT = makeRT(RES, RES, { type: HF }); }
   // a normal texture only while some decal has a normal map (paint layers have no normal channel of their own)
-  if (list.some((d) => d.maps?.normal) && !holder.normal) { holder.normal = layerRT('normal'); fillRT(holder.normal, [0, 0, 0, 0]); }
+  if (list.some((d) => decalMaps(d)?.normal) && !holder.normal) { holder.normal = layerRT('normal'); fillRT(holder.normal, [0, 0, 0, 0]); }
   for (const d of list) {
     if (!drawDecal(d, decalRT)) { waiting.add(L); continue; }
     const a = matDecalApply.uniforms; a.uD.value = decalRT.texture; a.uOpacity.value = d.opacity;
     for (const ch of [...PAINT_CH, 'normal'] as Ch[]) {
-      const map = d.maps?.[ch];
+      // an opacity map cuts the decal's shape (in drawDecal), it is not painted into the opacity channel
+      const map = ch === 'opacity' ? undefined : decalMaps(d)?.[ch];
       const cv = (d.ch as any)[ch];
       if (ch === 'normal' ? !map : !cv?.on) continue;
       let mode = 0;
@@ -396,7 +422,9 @@ pathHooks2.fill = (L, ps: PathStroke, target: RT) => {
 export function cloneDecal(d: Decal): Decal { return { ...d, id: uid(), c: d.c.clone(), n: d.n.clone(), t: d.t.clone(), uv: { ...d.uv }, ch: JSON.parse(JSON.stringify(d.ch)), src: JSON.parse(JSON.stringify(d.src)), tile: d.tile ? { ...d.tile } : undefined, _wrap: undefined }; }
 export function decalJSON(d: Decal) { const { _wrap, ...o } = d; void _wrap; return { ...o, c: d.c.toArray(), n: d.n.toArray(), t: d.t.toArray() }; }
 export function decalFromJSON(o: any): Decal {
-  return { ...o, id: uid(), c: new THREE.Vector3().fromArray(o.c), n: new THREE.Vector3().fromArray(o.n), t: new THREE.Vector3().fromArray(o.t), uv: { ...o.uv }, ch: o.ch, src: o.src, maps: o.maps ? JSON.parse(JSON.stringify(o.maps)) : undefined };
+  return { ...o, id: uid(), c: new THREE.Vector3().fromArray(o.c), n: new THREE.Vector3().fromArray(o.n), t: new THREE.Vector3().fromArray(o.t), uv: { ...o.uv }, ch: o.ch, src: o.src, maps: undefined,
+    // decals saved with one set of maps (before image and text had their own) keep them for their kind
+    mapsBy: o.mapsBy ? JSON.parse(JSON.stringify(o.mapsBy)) : o.maps ? { [o.src?.kind || 'image']: JSON.parse(JSON.stringify(o.maps)) } : undefined } as Decal;
 }
 const snapOf = (d: Decal) => JSON.stringify(decalJSON(d));
 function restore(d: Decal, json: string) { if (!json) return; const o = JSON.parse(json); const id = d.id; Object.assign(d, decalFromJSON(o), { id }); d._wrap = undefined; }
@@ -481,7 +509,7 @@ export function makeDecal(at: { local?: THREE.Vector3; n?: THREE.Vector3; uv?: {
     ch: JSON.parse(JSON.stringify(S.ch)), useImageColor: D.useImageColor, tile: D.tile ? { ...D.tile } : undefined,
   };
 }
-export const _dbg = { grow: growCoords, graph, depth: () => depthRT, ortho, cover: (d: Decal) => { const rt = makeRT(256, 256); drawDecal(d, rt, true); const px = new Uint8Array(256 * 256 * 4); renderer.readRenderTargetPixels(rt, 0, 0, 256, 256, px); let n = 0; for (let i = 0; i < px.length; i += 4) if (px[i] > 0) n++; rt.dispose(); return n; }, mat: matDecal };
+export const _dbg = { opa: (url: string) => [transp.get(url), !!getTex(url)], grow: growCoords, graph, depth: () => depthRT, ortho, cover: (d: Decal) => { const rt = makeRT(256, 256); drawDecal(d, rt, true); const px = new Uint8Array(256 * 256 * 4); renderer.readRenderTargetPixels(rt, 0, 0, 256, 256, px); let n = 0; for (let i = 0; i < px.length; i += 4) if (px[i] > 0) n++; rt.dispose(); return n; }, mat: matDecal };
 
 // ---------------------------------------------------------------- orientation that does not drift
 /** The decal's "right" direction at zero rotation: model up laid into the surface, turned a quarter. */

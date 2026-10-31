@@ -121,7 +121,7 @@ function strokeCoverage(L: Layer, ps: PathStroke) {
 export function renderPathsInto(L: PaintLayer, holder: Partial<Record<Ch, RT>>, paths: PathStroke[], decals: any[] = []) {
   for (const c of PAINT_CH) { if (!holder[c]) holder[c] = layerRT(c); fillRT(holder[c]!, [0, 0, 0, 0]); }
   // decal normal maps: their texture is cleared too, and let go once no decal has one
-  if (holder.normal) { if (decals.some((d: any) => d.maps?.normal)) fillRT(holder.normal, [0, 0, 0, 0]); else { holder.normal.dispose(); delete holder.normal; } }
+  if (holder.normal) { if (decals.some((d: any) => d.mapsBy?.[d.src.kind]?.normal)) fillRT(holder.normal, [0, 0, 0, 0]); else { holder.normal.dispose(); delete holder.normal; } }
   if (decals.length) decalHooks.render(L, holder, decals);
   const keepBrush = { ...S.brush }; const keepCh = S.ch;
   for (const ps of paths) {

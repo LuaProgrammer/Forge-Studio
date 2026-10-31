@@ -17,7 +17,7 @@ import { frameModel, setViewMode, setEnvironment, updateSymPlane, applyDisplay, 
 import { api, LibMaterial, LibImage, LibSmart } from '../io/api';
 import { applySmart, missingMeshMaps, smartFromLayer, SmartDoc } from '../layers/smart';
 import { renderAllPaths, bakePaths, bakeMaskDecals } from '../paths/paths';
-import { DEC, Decal, DecalSrc, DecalProj, decalEdit, commitDecalEdit, selectDecal, decalHomeOf } from '../decals/decals';
+import { DEC, Decal, DecalSrc, DecalProj, decalEdit, commitDecalEdit, selectDecal, decalHomeOf, decalMaps } from '../decals/decals';
 import { faceAtUV } from '../painting/stroke';
 import { decalDown, decalUp } from '../decals/decaltool';
 import * as THREE from 'three';
@@ -525,7 +525,7 @@ export function bakeDecals(list: Decal[]) {
   const home = list.length ? decalHomeOf(list[0]) : null; if (!home) return;
   if (home.e) { bakeMaskDecals(home.L, home.e, list); return; }
   // paint layers keep no normal pixels: decals with a normal map stay live (their other channels too, so they stay whole)
-  const keep = list.filter((d) => d.maps?.normal); const bake = list.filter((d) => !d.maps?.normal);
+  const keep = list.filter((d) => decalMaps(d)?.normal); const bake = list.filter((d) => !decalMaps(d)?.normal);
   if (bake.length) bakePaths(home.L as PaintLayer, [], bake);
   if (keep.length) toast(`${keep.length === 1 ? keep[0].name + ' has' : keep.length + ' decals have'} a normal map, which a paint layer cannot keep as pixels, so ${keep.length === 1 ? 'it stays' : 'they stay'} live (still editable).`, '', undefined, 8000);
 }
