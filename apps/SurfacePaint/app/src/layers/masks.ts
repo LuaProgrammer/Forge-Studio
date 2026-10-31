@@ -48,6 +48,9 @@ export function renderGeneratorOn(p: any, target: RT, on: GenTarget) {
   migrateGen(p);
   const bb = on.bbox; const size = new THREE.Vector3(); bb.getSize(size);
   const u = matGen.uniforms; const mm = on.maps;
+  // each generator is its own small program (gl/shaders.ts, GEN_TYPE): switch to this one's
+  const gt = Math.round(+p.type) || 1;
+  if (matGen.defines?.GEN_TYPE !== gt) { matGen.defines = { ...(matGen.defines || {}), GEN_TYPE: gt }; matGen.needsUpdate = true; }
   u.uType.value = p.type; u.uMin.value.copy(bb.min); u.uSize.value.copy(size).max(new THREE.Vector3(1e-5, 1e-5, 1e-5));
   u.uDir.value.fromArray(DIRS[p.dir] || DIRS[0]);
   u.uAxis.value.fromArray([[1, 0, 0], [0, 1, 0], [0, 0, 1]][p.axis ?? 1] || [0, 1, 0]);

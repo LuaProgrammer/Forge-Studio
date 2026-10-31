@@ -350,7 +350,13 @@ void main(){
 // mask generators evaluated in texture space (some read baked mesh maps). Each generator reads its own controls
 // from uP (packed by engine/generators.ts); the ink lines have their own pass (matInk).
 export const matGen = uvMat(`${GLSL_NOISE}
-uniform int uType; uniform vec3 uMin, uSize, uDir, uAxis; uniform float uScale, uSeed, uInvert, uHasAO, uImgSize;
+// One small program per generator: GEN_TYPE picks which one is compiled (layers/masks.ts sets it), so the graphics
+// driver never has to prepare every generator at once (slow on Windows, where it could stall the app).
+#ifndef GEN_TYPE
+#define GEN_TYPE 1
+#endif
+#define uType GEN_TYPE
+uniform vec3 uMin, uSize, uDir, uAxis; uniform float uScale, uSeed, uInvert, uHasAO, uImgSize;
 uniform sampler2D uCurv, uAO, uThick, uHgt, uMicro, uTileImg; uniform float uMicroOn, uMicroAmt; uniform vec2 uTexel;
 uniform float uP[32];
 varying vec3 vPos; varying vec3 vNrm; varying vec2 vUv;
@@ -466,7 +472,8 @@ void main(){
   float m = max(max(uSize.x,uSize.y),uSize.z);
   vec3 p = (vPos-uMin)/m; vec3 N = normalize(vNrm);
   float g = 1.0;
-  if(uType==1){   // noise
+#if GEN_TYPE==1
+  {   // noise
     int kind = int(uP[0]+0.5); int oct = int(uP[1]+0.5); vec3 q = p*uScale;
     float s = uP[4]; float f = s < 0.0 ? 1.0 + s : 1.0/(1.0 - s); q += uAxis*dot(q, uAxis)*(f - 1.0);
     if(uP[3] > 0.0) q += (vec3(fbmN(q + 3.1, 3, 0.5), fbmN(q + 11.7, 3, 0.5), fbmN(q + 23.3, 3, 0.5)) - 0.5)*2.0*uP[3];
@@ -480,7 +487,8 @@ void main(){
     else v = fbmN(q, oct, uP[2]);
     g = lvl(v, uP[5], uP[6]);
   }
-  else if(uType==2){   // position gradient
+#elif GEN_TYPE==2
+  {   // position gradient
     float t = dot(vPos-uMin, uAxis)/max(dot(uSize,uAxis),1e-5);
     if(uP[3] > 0.5) t = abs(2.0*t - 1.0);
     if(uP[4] > 0.0) t += (fbm(p*uScale + uSeed*13.7) - 0.5)*2.0*uP[4];
@@ -488,59 +496,71 @@ void main(){
     g = abs(den) < 1e-4 ? step(uP[0], t) : clamp((t - uP[0])/den, 0.0, 1.0);
     g = pow(g, uP[2]);
   }
-  else if(uType==3){   // facing
+#elif GEN_TYPE==3
+  {   // facing
     float ang = acos(clamp(dot(N, uDir), -1.0, 1.0));
     g = 1.0 - smoothstep(uP[0] - uP[1]*0.5, uP[0] + uP[1]*0.5 + 1e-4, ang);
     g = brk(g, uP[2], p);
   }
-  else if(uType==4 || uType==5){
+#elif GEN_TYPE==4 || GEN_TYPE==5
+  {
     float e = uType==4 ? clamp((curv()-0.5)*2.0*(1.0+uP[0]*4.0), 0.0, 1.0) : clamp((0.5-curv())*2.0*(1.0+uP[0]*4.0), 0.0, 1.0);
     g = brk(lvl(e, uP[1], uP[2]), uP[3], p);
   }
-  else if(uType==6 || uType==7 || uType==10){
+#elif GEN_TYPE==6 || GEN_TYPE==7 || GEN_TYPE==10
+  {
     float v = uType==6 ? 1.0 - aoV() : uType==7 ? texture2D(uThick, vUv).r : texture2D(uHgt, vUv).r;
     g = brk(lvl(pow(clamp(v, 0.0, 1.0), uP[0]), uP[1], uP[2]), uP[3], p);
   }
-  else if(uType==8){   // edge wear: noise eats into the edge
+#elif GEN_TYPE==8
+  {   // edge wear: noise eats into the edge
     float e = clamp((curv()-0.5)*2.0*(1.0+uP[0]*4.0), 0.0, 1.0);
     float ng = fbm(p*uScale + uSeed*13.7);
     g = lvl(e - (ng - 0.5)*uP[3]*1.4, uP[1], uP[2]);
   }
-  else if(uType==9){   // dirt
+#elif GEN_TYPE==9
+  {   // dirt
     float v = pow(clamp(1.0 - aoV(), 0.0, 1.0), uP[0]);
     float ng = fbm(p*uScale + uSeed*13.7);
     g = lvl(v - (ng - 0.5)*uP[3]*1.4, uP[1], uP[2]);
   }
-  else if(uType==11){   // light
+#elif GEN_TYPE==11
+  {   // light
     float lit = clamp((dot(N, uDir) + uP[0])/(1.0 + uP[0]), 0.0, 1.0);
     lit = pow(lit, uP[1]) * mix(1.0, aoV(), uP[2]);
     g = lvl(lit, uP[3], uP[4]);
   }
-  else if(uType==12){   // chipped
+#elif GEN_TYPE==12
+  {   // chipped
     float e = clamp((curv()-0.5)*2.0*(1.0+uP[0]*4.0), 0.0, 1.0);
     float ch = fbm(p*uScale*2.3 + uSeed*5.3);
     float w = mix(0.2, 0.004, uP[2]);
     g = smoothstep(0.45 - w, 0.45 + w, e*(0.35 + ch)*(0.4 + uP[1]*1.2));
   }
-  else if(uType==13){   // soft wear: curvature averaged over a ring
+#elif GEN_TYPE==13
+  {   // soft wear: curvature averaged over a ring
     float a = 0.0;
     for(int i=0;i<12;i++){ float t = float(i)*0.5235988; vec2 o = vec2(cos(t),sin(t))*uTexel*uP[0]; a += texture2D(uCurv, vUv + o).r + texture2D(uCurv, vUv + o*0.5).r; }
     float v = clamp((a/24.0 - 0.5)*2.0, 0.0, 1.0);
     g = clamp((v - (uP[1] - 0.5)*0.5)*uP[2], 0.0, 1.0);
   }
-  else if(uType==14){   // sun bleach
+#elif GEN_TYPE==14
+  {   // sun bleach
     float ang = acos(clamp(dot(N, uDir), -1.0, 1.0));
     g = 1.0 - smoothstep(uP[0] - uP[1]*0.5, uP[0] + uP[1]*0.5 + 1e-4, ang);
     g *= mix(1.0, clamp(fbm(p*uScale + uSeed*13.7)*1.5, 0.0, 1.0), uP[2]);
     g *= mix(1.0, aoV(), uP[3]);
   }
-  else if(uType==15){   // grime streaks
+#elif GEN_TYPE==15
+  {   // grime streaks
     vec3 ax = abs(uDir); vec3 q = p*uScale; q = q*(vec3(1.0) - ax*(1.0 - 1.0/uP[0]));
     float st = fbm(q + uSeed*9.1);
     float side = sqrt(clamp(1.0 - abs(dot(N, uDir)), 0.0, 1.0));
     g = lvl(st, uP[1], uP[2]) * side * mix(1.0, clamp(1.3 - aoV(), 0.0, 1.0), uP[3]);
   }
-  else if(uType==17) g = tiles(p, N);
+#elif GEN_TYPE==17
+   g = tiles(p, N);
+#endif
   if(uInvert>0.5) g = 1.0-g;
   gl_FragColor = vec4(vec3(g),1.0);
 }`, {
