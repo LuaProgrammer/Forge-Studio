@@ -1,6 +1,7 @@
 // Smart materials: a folder of fill layers with procedural masks (edge wear, dirt, moss…), stored as JSON
 // that names library materials. Applying one builds the folder on top of the active texture set; any
 // folder can be saved back as a smart material into Library/Custom Imports/Smart Materials.
+import { GEN_BY_ID } from './generators';
 import { S, Layer, FillLayer, FolderLayer, Ch, CH, EffectType, MeshMap, FillParams } from '../core/state';
 import { M } from '../core/model';
 import { meshMaps } from '../core/core';
@@ -36,7 +37,7 @@ export function missingMaterials(doc: SmartDoc): string[] {
 /** The mesh maps a smart material's generators read. */
 export function neededMaps(doc: SmartDoc): MeshMap[] {
   const need = new Set<MeshMap>(doc.needs || []);
-  const walk = (ls: SmartLayer[]) => { for (const l of ls) { for (const e of l.mask?.effects || []) if (e.type === 'generator') { const t = e.p?.type ?? 4; if ([4, 5, 8, 9].includes(t)) need.add('curvature'); if ([6, 9].includes(t)) need.add('ao'); if (t === 7) need.add('thickness'); if (t === 10) need.add('height'); } else if (e.type === 'colorsel') need.add('id'); if (l.children) walk(l.children); } };
+  const walk = (ls: SmartLayer[]) => { for (const l of ls) { for (const e of l.mask?.effects || []) if (e.type === 'generator') { const t = e.p?.type ?? 4; const nd = GEN_BY_ID.get(t)?.needs; if (nd) need.add(nd); if (t === 9) need.add('curvature'); } else if (e.type === 'colorsel') need.add('id'); if (l.children) walk(l.children); } };
   walk(doc.layers); return [...need];
 }
 export const missingMeshMaps = (doc: SmartDoc) => neededMaps(doc).filter((m) => !meshMaps[m]);

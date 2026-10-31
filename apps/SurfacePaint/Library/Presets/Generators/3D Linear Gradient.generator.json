@@ -1,0 +1,8 @@
+{
+ "kind": "generator",
+ "version": 1,
+ "name": "3D Linear Gradient",
+ "description": "Black to white between two points in any direction.",
+ "base": 25,
+ "params": {}
+}

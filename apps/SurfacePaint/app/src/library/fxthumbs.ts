@@ -230,7 +230,7 @@ async function renderAsset(a: LibPreset): Promise<Blob | null> {
   const d = a.doc || {};
   if (d.kind === 'smart-material' || a.id.startsWith('smart:')) return d.layers ? renderSmart(d as SmartDoc) : null;
   if (d.kind === 'generator') {
-    if (+d.base === 16) return null; // ink lines need the full model's edge data
+    if (+d.base === 16 || +d.base === 23) return null; // ink lines and stitches need the full model's edge data
     const sh = await shapeForPref(PREFS.genModel);
     renderGeneratorOn(generatorParams(a), mapA, sh); return shoot(mapA.texture, false, sh);
   }

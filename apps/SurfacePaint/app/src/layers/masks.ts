@@ -40,7 +40,7 @@ export interface GenTarget { mesh: THREE.Mesh; bbox: THREE.Box3; maps: { curvatu
 function renderGenerator(p: any, target: RT) {
   const md = M.model; if (!md) { fillRT(target, [1, 1, 1, 1]); return; }
   migrateGen(p);
-  if (p.type === 16) { const size = new THREE.Vector3(); md.bbox!.getSize(size); renderInk(p, target, size.length()); return; }
+  if (p.type === 16 || p.type === 23) { const size = new THREE.Vector3(); md.bbox!.getSize(size); renderInk(p, target, size.length()); return; }
   renderGeneratorOn(p, target, { mesh: uvMesh, bbox: md.bbox!, maps: meshMaps });
 }
 /** Render a (non-ink) generator into `target` in the UV space of `on.mesh`. */
@@ -52,7 +52,9 @@ export function renderGeneratorOn(p: any, target: RT, on: GenTarget) {
   const gt = Math.round(+p.type) || 1;
   if (matGen.defines?.GEN_TYPE !== gt) { matGen.defines = { ...(matGen.defines || {}), GEN_TYPE: gt }; matGen.needsUpdate = true; }
   u.uType.value = p.type; u.uMin.value.copy(bb.min); u.uSize.value.copy(size).max(new THREE.Vector3(1e-5, 1e-5, 1e-5));
-  u.uDir.value.fromArray(DIRS[p.dir] || DIRS[0]);
+  // "Custom angle": a turn around Y and a height above the horizon
+  if (p.dir === 6) { const az = THREE.MathUtils.degToRad(p.dAz ?? 30), el = THREE.MathUtils.degToRad(p.dEl ?? 45); u.uDir.value.set(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)); }
+  else u.uDir.value.fromArray(DIRS[p.dir] || DIRS[0]);
   u.uAxis.value.fromArray([[1, 0, 0], [0, 1, 0], [0, 0, 1]][p.axis ?? 1] || [0, 1, 0]);
   u.uScale.value = p.scale ?? 6; u.uSeed.value = p.seed ?? 1; u.uInvert.value = p.invert ? 1 : 0;
   const P = u.uP.value as number[]; P.fill(0); (GEN_BY_ID.get(p.type)?.pack(p) || []).forEach((v, i) => { if (i < 32) P[i] = v; });
@@ -68,10 +70,17 @@ export function renderGeneratorOn(p: any, target: RT, on: GenTarget) {
 }
 
 function renderInk(p: any, target: RT, diag: number) {
-  const w = (p.inkW ?? 0.003) * diag;
-  const d = inkData({ angle: p.inkAngle ?? 20, convex: p.inkConvex !== false, concave: p.inkConcave !== false, borders: p.inkBorder !== false, parts: p.partLines !== false, seams: !!p.inkSeam, reach: w * (1.2 + (p.inkWob ?? 0) * 1.4) });
+  const st = p.type === 23;
+  // stitches: thread width, inset from the seam and stitch length are shares of the model's size
+  const w = (st ? (p.stW ?? 0.003) : (p.inkW ?? 0.003)) * diag;
+  const off = st ? (p.stOff ?? 0.008) * diag : 0;
+  const d = st
+    ? inkData({ angle: p.stAngle ?? 30, convex: !!p.stConvex, concave: p.stConcave !== false, borders: p.stBorder !== false, parts: p.stParts !== false, seams: p.stSeams !== false, reach: off + w * 1.5 })
+    : inkData({ angle: p.inkAngle ?? 20, convex: p.inkConvex !== false, concave: p.inkConcave !== false, borders: p.inkBorder !== false, parts: p.partLines !== false, seams: !!p.inkSeam, reach: w * (1.2 + (p.inkWob ?? 0) * 1.4) });
   if (!d) { fillRT(target, [0, 0, 0, 1]); return; }
   const u = matInk.uniforms;
+  u.uStitch.value = st ? 1 : 0;
+  if (st) { u.uStOff.value = off; u.uStLen.value = Math.max(1e-6, (p.stLen ?? 0.012) * diag); u.uStDuty.value = p.stDuty ?? 0.65; u.uStSlant.value = Math.tan(((p.stSlant ?? 0) * Math.PI) / 180); u.uStSeam.value = p.stSeam ?? 0; }
   u.uSeg.value = d.tex; u.uSegSize.value.set(d.w, d.h); u.uW.value = w; u.uDiag.value = diag;
   u.uSoft.value = p.inkSoft ?? 0.1; u.uTaper.value = p.inkTaper ?? 0.5; u.uWob.value = p.inkWob ?? 0; u.uGap.value = p.inkGap ?? 0;
   u.uScale.value = p.scale ?? 20; u.uSeed.value = p.seed ?? 1; u.uInvert.value = p.invert ? 1 : 0;

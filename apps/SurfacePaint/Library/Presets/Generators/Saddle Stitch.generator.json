@@ -1,0 +1,14 @@
+{
+ "kind": "generator",
+ "version": 1,
+ "name": "Saddle Stitch",
+ "description": "Long, slanted stitches close to the seam.",
+ "base": 23,
+ "params": {
+  "stOff": 0.005,
+  "stLen": 0.02,
+  "stDuty": 0.8,
+  "stSlant": 30,
+  "stW": 0.0035
+ }
+}

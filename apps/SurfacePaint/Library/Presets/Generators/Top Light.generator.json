@@ -1,0 +1,14 @@
+{
+ "kind": "generator",
+ "version": 1,
+ "name": "Top Light",
+ "description": "Light from above, with highlights on the edges.",
+ "base": 11,
+ "params": {
+  "dir": 6,
+  "dAz": 30,
+  "dEl": 70,
+  "lCurv": 0.4,
+  "lWrap": 0.2
+ }
+}
