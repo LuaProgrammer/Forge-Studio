@@ -457,20 +457,24 @@ export function rtToCanvas(tex: THREE.Texture, mode: number, cv?: HTMLCanvasElem
   return c;
 }
 function swatch(cv: HTMLCanvasElement | undefined, color: string, TH = TH0) { const c = cv || document.createElement('canvas'); c.width = c.height = TH; const ctx = c.getContext('2d')!; ctx.fillStyle = color; ctx.fillRect(0, 0, TH, TH); return c; }
-export function updateThumbs() {
-  let changed = false;
+/** Redraw the layer stack thumbnails that changed. Each is read back from the GPU (which waits for it), so only a
+ *  handful are done per call; returns true when some are left for the next call. */
+export function updateThumbs(budget = 6): boolean {
+  let changed = false; let left = budget;
   for (const L of allLayers()) {
-    if (L.mask) for (const e of L.mask.effects) if (e.thumbDirty) {
-      e.thumbDirty = false; changed = true;
+    if (left <= 0) break;
+    if (L.mask) for (const e of L.mask.effects) if (e.thumbDirty && left > 0) {
+      e.thumbDirty = false; changed = true; left--;
       const t = e.rts.m || e.src; if (t) e.thumb = rtToCanvas(t.texture, e.rts.m ? 0 : 1, e.thumb, !!e.rts.m);
     }
-    if (!L.thumbDirty) continue;
-    L.thumbDirty = false; changed = true;
+    if (!L.thumbDirty || left <= 0) continue;
+    L.thumbDirty = false; changed = true; left -= L.mask ? 2 : 1;
     if (L.type === 'paint') L.thumb = rtToCanvas(L.rt.color!.texture, 0, L.thumb, true);
     else if (L.type === 'fill') L.thumb = L.fillRT.color ? rtToCanvas(L.fillRT.color.texture, 0, L.thumb) : swatch(L.thumb, L.fill.ch.color.on ? L.fill.ch.color.v : '#3a3a3a');
     if (L.mask) L.mask.thumb = rtToCanvas(L.mask.rt.texture, 1, L.mask.thumb);
   }
   if (changed) bus.emit('thumbs');
+  return left <= 0 && allLayers().some((L) => L.thumbDirty || L.mask?.effects.some((e) => e.thumbDirty));
 }
 export const thumbSize = TH0;
 /** A large picture of a layer's content, its mask or one mask effect (rendered fresh, for the hover preview). */

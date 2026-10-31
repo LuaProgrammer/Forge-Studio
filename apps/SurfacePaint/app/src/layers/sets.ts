@@ -53,7 +53,8 @@ function load(i: number) {
 export function switchSet(i: number, quiet = false) {
   if (i === TS.cur || !TS.sets[i]) return;
   stash(); load(i);
-  if (M.model) checkHealth();
+  // the UV check reads the GPU back (a full wait): not once per set while looping over all of them
+  if (M.model && !TS.busy) checkHealth();
   applySetMaterials(); markAll(); requestRender();
   if (!TS.sel.has(i) && (!quiet || TS.sel.size <= 1)) TS.sel = new Set([i]);
   if (!quiet) { bus.emit('texset-switch'); bus.emit('texset'); bus.emit('layers'); bus.emit('layer-props'); bus.emit('mesh-maps'); }
@@ -63,7 +64,7 @@ export async function forEachSet(fn: (t: TexSet, i: number) => Promise<void> | v
   const back = TS.cur; TS.busy++;
   try {
     for (let i = 0; i < TS.sets.length; i++) { switchSet(i, true); await fn(TS.sets[i], i); markAll(); composite(); }
-  } finally { switchSet(back, true); TS.busy--; bus.emit('texset-switch'); bus.emit('layers'); }
+  } finally { switchSet(back, true); TS.busy--; if (M.model && !TS.busy) checkHealth(); bus.emit('texset-switch'); bus.emit('layers'); }
 }
 /** Bring the active set's record up to date and return all sets (read-only use, no switching). */
 export function setRecords() { stash(); return TS.sets; }

@@ -1,4 +1,5 @@
 // The asset library index (from the server) and material preview-sphere thumbnails.
+import { appBusy } from '../core/state';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { api, LibraryIndex, LibMaterial } from './api';
@@ -113,6 +114,7 @@ async function queueThumbs() {
   try {
     for (const m of library.index.materials) {
       if (library.thumbUrls.has(m.id)) continue;
+      while (appBusy.opening) await sleep(250);   // a project is opening: it goes first
       try {
         const blob = await renderMaterialThumb(m);
         library.thumbUrls.set(m.id, URL.createObjectURL(blob));

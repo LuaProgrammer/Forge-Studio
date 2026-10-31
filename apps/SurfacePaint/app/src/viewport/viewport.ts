@@ -707,7 +707,8 @@ function tick(now: number) {
   composite();
   if (pathVisDirty) { pathVisDirty = false; if (S.tool === 'path') rebuildPathVisual(); }
   if (!live.stroke) { syncMultiEdit(); refreshStaleSets(); flushPathRenders(now); syncSelectedPath(now); }
-  if (!live.stroke && now - lastThumbs > 300) { lastThumbs = now; updateThumbs(); }
+  // more left: come back in a couple of frames rather than in 300 ms
+  if (!live.stroke && now - lastThumbs > 300) { lastThumbs = updateThumbs() ? now - 270 : now; }
   for (const f of frameHooks) f(now);
   if (flags.needsRender) { flags.needsRender = false; render(); for (const f of afterRenderHooks) f(); }
 }

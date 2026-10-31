@@ -1,6 +1,7 @@
-// Thumbnails for generator and filter presets, rendered by the app itself on a small built-in preview shape (a
-// rounded cube with a ring sunk into it: edges, creases and flat faces, with clean, non-overlapping UVs). Each one is
+// Thumbnails for generator, filter and smart material presets, rendered by the app itself on the preview models
+// chosen in Preferences (the sphere, or one of your own models: library/previewmodels.ts). Each one is
 // a couple of small GPU passes (a few milliseconds), so they are made on demand and kept in memory; nothing ships.
+import { appBusy } from '../core/state';
 import * as THREE from 'three';
 import { MeshBVH } from 'three-mesh-bvh';
 import { renderer, makeRT, readRT, pixelsToCanvas, canvasBlob, renderUV, pass, HF, RT } from '../gl/gpu';
@@ -287,6 +288,8 @@ async function drain() {
   try {
     let t0 = performance.now();
     while (queue.length) {
+      // a project is opening: let it have the GPU first
+      while (appBusy.opening) await new Promise((r) => setTimeout(r, 250));
       const a = queue.shift()!; const k = keyOf(a);
       try { const b = await renderAsset(a); urls.set(k, b ? URL.createObjectURL(b) : null); }
       catch (e) { console.warn('thumbnail', a.name, e); urls.set(k, null); }

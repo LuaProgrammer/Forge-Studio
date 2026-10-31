@@ -7,7 +7,7 @@ import { keepLevelsInput } from './levelshist';
 import * as THREE from 'three';
 import { Layer, MaskEffect, findLayer } from '../core/state';
 import { G, RES, layerRT, uvMesh, meshMaps } from '../core/core';
-import { makeRT, pass, renderUV, HF, RT } from '../gl/gpu';
+import { makeRT, pass, renderUV, HF, RT, renderer, fsCam } from '../gl/gpu';
 import { matMaskOp, matBlur, matColorSel, matGen, matFill, matCopy, matAnchor, matInk } from '../gl/shaders';
 import { GEN_BY_ID, migrateGen } from './generators';
 import { inkData, inkMesh, inkReady, inkBusy, inkQuiet, inkCurrent, type InkData, type InkOpts } from './inklines';
@@ -44,6 +44,32 @@ function renderGenerator(p: any, target: RT) {
   migrateGen(p);
   if (p.type === 16 || p.type === 23) { const size = new THREE.Vector3(); md.bbox!.getSize(size); renderInk(p, target, size.length()); return; }
   renderGeneratorOn(p, target, { mesh: uvMesh, bbox: md.bbox!, maps: meshMaps });
+}
+/** Generator programs already prepared (or being prepared). */
+const warmed = new Set<number>(); const warmMats: THREE.Material[] = []; let warmRT: RT | null = null;
+/**
+ * Prepare the programs of these generator types ahead of time, all at once: the graphics driver can compile them in
+ * parallel (KHR_parallel_shader_compile) instead of the app stalling on each one the first time it is drawn.
+ * The prepared programs are the very ones matGen switches to (same source, same GEN_TYPE).
+ */
+export async function warmGenerators(types: number[]) {
+  const want = [...new Set(types.map((t) => Math.round(+t) || 1))].filter((t) => t !== 16 && t !== 23 && !warmed.has(t));
+  if (!want.length) return;
+  const scene = new THREE.Scene();
+  for (const t of want) {
+    warmed.add(t);
+    // the same source, settings and GEN_TYPE as matGen (so the same program), without copying its textures
+    const m = new THREE.ShaderMaterial({ vertexShader: matGen.vertexShader, fragmentShader: matGen.fragmentShader, side: matGen.side, depthTest: false, depthWrite: false, defines: { ...(matGen.defines || {}), GEN_TYPE: t } });
+    warmMats.push(m);  // kept: disposing would drop the program
+    const me = new THREE.Mesh(uvMesh.geometry, m); me.frustumCulled = false; scene.add(me);
+  }
+  // generators draw into textures (linear colour, no tone mapping): prepare them for that, not for the screen. The
+  // program settings are taken when compileAsync is called, so the target can be put back straight away.
+  if (!warmRT) warmRT = makeRT(4, 4);
+  const back = renderer.getRenderTarget(); renderer.setRenderTarget(warmRT);
+  let job: Promise<unknown>;
+  try { job = renderer.compileAsync(scene, fsCam); } finally { renderer.setRenderTarget(back); }
+  try { await job; } catch (e) { console.warn('could not prepare generators ahead', e); }
 }
 /** Render a (non-ink) generator into `target` in the UV space of `on.mesh`. */
 export function renderGeneratorOn(p: any, target: RT, on: GenTarget) {

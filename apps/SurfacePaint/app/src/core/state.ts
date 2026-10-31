@@ -191,6 +191,8 @@ export function findLayer(id: number | null): { L: Layer; list: Layer[]; index: 
   return rec(S.layers, null);
 }
 export const activeLayer = (): Layer | null => findLayer(S.active)?.L || null;
+/** Something heavy is going on (a project opening): background work such as Library thumbnails waits. */
+export const appBusy = { opening: 0 };
 export const allLayers = () => [...walk()].map((x) => x.L);
 export function activeEffect(): MaskEffect | null {
   const L = activeLayer(); if (!L || !L.mask || S.effect == null) return null;

@@ -1,8 +1,9 @@
 // Project files (.sfp = zip): save/open through the server, autosave and crash recovery.
+import { warmGenerators } from '../layers/masks';
 import JSZip from 'jszip';
 import * as THREE from 'three';
 import { Decal, decalJSON, decalFromJSON } from '../decals/decals';
-import { S, CH, Ch, Layer, MaterialSource, MapKey, MeshMap, allLayers } from '../core/state';
+import { S, CH, Ch, Layer, MaterialSource, MapKey, MeshMap, allLayers, appBusy } from '../core/state';
 import { RES, allocResolution, layerRT, markAll, meshMaps, updateAOPreview } from '../core/core';
 import { M, MeshData, setModel, renderMask, checkHealth } from '../core/model';
 import { newPaintLayer, newFillLayer, newFolder, newMask, newEffect, disposeLayer, defaultFill, syncLayerTextures, commitParamEdit, newUid, normalizeLayer } from '../layers/layers';
@@ -123,6 +124,11 @@ async function loadInto(zip: JSZip, file: string, rt: THREE.WebGLRenderTarget, m
 }
 
 export async function openProjectBlob(blob: Blob, projectName: string | null) {
+  // Library thumbnails and other background work wait while the project opens
+  appBusy.opening++;
+  try { return await openProjectBlobNow(blob, projectName); } finally { appBusy.opening--; }
+}
+async function openProjectBlobNow(blob: Blob, projectName: string | null) {
   const zip = await JSZip.loadAsync(blob);
   const pj = zip.file('project.json'); if (!pj) throw new Error('This file is not a SurfacePaint project.');
   const doc = JSON.parse(await pj.async('string'));
@@ -208,6 +214,9 @@ export async function openProjectBlob(blob: Blob, projectName: string | null) {
     if (e.type === 'generator' && e.p.anchor != null) e.p.anchor = idMap.get(e.p.anchor) ?? null;
   } };
   const docSets: any[] = doc.sets || [{ name: md.setNames![0], description: doc.texset?.description || '', layers: doc.layers, meshMaps: doc.meshMaps, active: doc.active }];
+  // prepare every generator program the project uses at once (in parallel where the driver can), before drawing
+  { const types: number[] = []; const walk = (ls: any[]) => { for (const m of ls || []) { for (const em of m.mask?.effects || []) if (em.type === 'generator' && em.p?.type != null) types.push(+em.p.type); if (m.gen?.type) types.push(+m.gen.type); walk(m.children); } };
+    for (const ds of docSets) walk(ds.layers); await warmGenerators(types); }
   await forEachSet(async (t, si) => {
     const ds = docSets[si] || docSets.find((x) => x.name === t.name); if (!ds) return;
     t.description = ds.description || ''; t.visible = ds.visible ?? true;
