@@ -2,7 +2,7 @@
 import { procAlpha, procFromUrl, type ProcBrush } from '../painting/procbrush';
 import { genDefaults } from '../layers/generators';
 import { findLayer } from '../core/state';
-import { S, ToolId, activeLayer, activeEffect, FillLayer, PaintLayer, Layer, MaterialSource, EffectType, EFFECT_LABEL, allLayers, Ch, CH, MaskEffect } from '../core/state';
+import { S, ToolId, activeLayer, activeEffect, FillLayer, PaintLayer, Layer, MaterialSource, EffectType, EFFECT_LABEL, allLayers, Ch, CH, MaskEffect, CH_LABEL } from '../core/state';
 import { RES, allocResolution, markAll, markDirty, meshMaps, updateAOPreview, bindDisplayMat, display, G } from '../core/core';
 import { M, checkHealth, renderMask } from '../core/model';
 import { undo as hUndo, redo as hRedo, clearHistory, history, H, pushHistory, structEntry } from '../core/history';
@@ -467,13 +467,32 @@ export function setDecalImage(img: { url: string; rel?: string; embedKey?: strin
   if (!d) toast(`Decal image: ${img.name}. Click the model to place it.`);
 }
 /** A decal dropped from the assets onto the viewport becomes a decal there (the brush stays as it was). */
-export function dropDecal(im: LibImage, x: number, y: number) {
+export function dropDecal(im: LibImage, x: number, y: number) { dropPictureAs({ url: api.libUrl(im.path), rel: im.path, name: im.name }, 'decal', x, y); }
+/** What a picture dropped on the model is for (like Substance's "which channel?" on drop). */
+export type DropUse = 'decal' | 'color' | 'height' | 'rough' | 'metal' | 'normal' | 'emis';
+/**
+ * Place a picture as a decal for one use: 'decal' is the picture with its own shape and colours (and the brush
+ * material's channels); 'color' paints only its colours; the other channels fill the decal's whole box with the
+ * picture as that channel's map and paint nothing else. The decal stays editable like any other.
+ */
+export function dropPictureAs(img: { url: string; rel?: string; name: string; embedKey?: string; useAlpha?: boolean }, use: DropUse, x: number, y: number) {
   if (S.tool !== 'decal') setTool('decal');
   selectDecal(null);
-  DEC.def.src = { kind: 'image', url: api.libUrl(im.path), rel: im.path, name: im.name, useAlpha: true }; DEC.def.useImageColor = true;
+  DEC.def.src = { kind: 'image', url: img.url, rel: img.rel, embedKey: img.embedKey, name: img.name, useAlpha: img.useAlpha ?? true };
+  DEC.def.useImageColor = true;
+  if (use !== 'decal') {
+    const ch = JSON.parse(JSON.stringify(S.ch)); for (const k of Object.keys(ch)) ch[k].on = false;
+    if (use === 'color') { ch.color.on = true; DEC.once = { ch, useImageColor: true, name: img.name + ' · colour' }; }
+    else {
+      if (use !== 'normal') { ch[use].on = true; if (use === 'height' && Math.abs(ch.height.v - 0.5) < 0.05) ch.height.v = 0.8; if (use === 'emis' && !ch.emis.v) ch.emis.v = 1; }
+      DEC.once = { ch, fullShape: true, useImageColor: false, mapsBy: { image: { [use]: { url: img.url, rel: img.rel, name: img.name, embedKey: img.embedKey } } }, name: `${img.name} · ${CH_LABEL[use as Ch].toLowerCase()}` };
+    }
+  }
   syncLayerTextures();
-  if (decalDown(x, y)) { decalUp(); bus.emit('decal-sel'); bus.emit('layer-props'); }
-  else toast('Drop it on the model (or the 2D view) to place the decal there.');
+  try {
+    if (decalDown(x, y, true)) { decalUp(); bus.emit('decal-sel'); bus.emit('layer-props'); }
+    else toast('Drop it on the model (or the 2D view) to place it there.');
+  } finally { DEC.once = null; }
 }
 export function importDecalImage() {
   const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/png,image/jpeg,image/webp,image/svg+xml,image/bmp';

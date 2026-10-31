@@ -101,6 +101,7 @@ export function decalSections(rerender: () => void): HTMLElement[] {
     kids.push(alphaGrid((id) => { const im = [...(library.index?.decals || []), ...(library.index?.alphas || [])].find((x) => x.id === id); if (im) C.setDecalImage({ url: api.libUrl(im.path), rel: im.path, name: im.name, useAlpha: im.id.startsWith('decal') }); }, null));
     kids.push(h('div.row', {}, btn('Import image…', () => C.importDecalImage(), 'small')),
       toggleRow('Use the image’s colours', () => (d ? d.useImageColor : DEC.def.useImageColor), (v) => edit('decal colours', (x) => { if (x) x.useImageColor = v; else DEC.def.useImageColor = v; }, true, rerender), 'Off: the image only shapes the decal and the colour comes from the material below'),
+      d ? toggleRow('Shaped by the picture', () => !d.fullShape, (v) => edit('decal shape', (x) => { if (x) x.fullShape = !v; }, true, rerender), 'Off: the decal fills its whole box (for a height, normal or roughness picture that should cover the area, not follow its outline)') : null,
       toggleRow('Shape from the alpha channel', () => src.useAlpha !== false, (v) => edit('decal alpha', (x) => { (x ? x.src : DEC.def.src).useAlpha = v; }), 'Off: brightness shapes it (for black and white images)'));
   } else {
     const st = src.text || (src.text = defaultText());

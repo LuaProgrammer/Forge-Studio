@@ -911,7 +911,7 @@ export const matDecal = new THREE.ShaderMaterial({
       vec2 dg = tuv*uTile/(1.0 - uGap);
       t = textureGrad(uTex, f, dFdx(dg), dFdy(dg));
     } else t = texture2D(uTex, tuv);
-    float a = (uUseA > 0.5 ? t.a : dot(t.rgb, vec3(0.3333))) * fade;
+    float a = (uUseA > 1.5 ? 1.0 : uUseA > 0.5 ? t.a : dot(t.rgb, vec3(0.3333))) * fade;   // 2: the whole box
     // where a channel map is read: the same spot of the decal (tiling with it)
     vec2 muv = tuv; if(uTileMode > 0){ vec2 g = tuv*uTile; g.x += uStagger*mod(floor(g.y), 2.0); muv = fract(g); }
     if(uHasOpa > 0.5){ vec4 o = texture2D(uOpaT, muv); a *= uHasOpa > 1.5 ? o.a : dot(o.rgb, vec3(0.2126, 0.7152, 0.0722)); }   // 2: the picture's transparency, 1: its brightness

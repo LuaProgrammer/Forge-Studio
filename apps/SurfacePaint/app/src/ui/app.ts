@@ -24,7 +24,8 @@ import { autosaveTime } from '../io/project';
 import { exportSingle, MAPS } from '../io/export';
 import { openMeshFiles, MESH_EXT } from '../io/meshio';
 import { openProjectBlob } from '../io/project';
-import { bus, h, esc, clamp, fmtAgo } from '../util';
+import { bus, h, esc, clamp, fmtAgo, randKey } from '../util';
+import { embedBlobs } from '../core/textures';
 import { icon } from './icons';
 import { slider, iconBtn, showMenu, closeMenus, MenuItem, refreshWidgets, seg, showMenuBeside } from './widgets';
 import { mountLayers, ASSET_MIME, renameActive } from '../layers/layerspanel';
@@ -520,11 +521,20 @@ function setupDrops(vp: HTMLElement, zone: HTMLElement) {
       if (id.startsWith('brush:')) { C.applyBrushPreset(a.doc); return; }
       if (id.startsWith('mat:')) { if (!raycastAt(e.clientX, e.clientY) && !M.model) return; C.addMaterialLayer(a); }
       else if (id.startsWith('hdri:')) C.setEnv(a);
-      else if (id.startsWith('decal')) C.dropDecal(a, e.clientX, e.clientY);
+      // a picture (decal or alpha): ask what it is for, like Substance's channel choice on drop
+      else if (id.startsWith('decal') || id.startsWith('alpha')) dropUseMenu({ url: api.libUrl(a.path), rel: a.path, name: a.name }, e.clientX, e.clientY, id.startsWith('alpha') ? a : null);
       else C.setBrushAlpha(a, 'alpha');
       return;
     }
     const files = [...(e.dataTransfer?.files || [])]; if (!files.length) return;
+    // an image file from Explorer: the same choice (it is kept inside the project)
+    const pic = files.find((f) => /^image\//.test(f.type) || /\.(png|jpe?g|webp|bmp|tga|gif)$/i.test(f.name));
+    if (pic && !files.some((f) => MESH_EXT.includes(f.name.split('.').pop()!.toLowerCase()) || /\.(sfp|zip)$/i.test(f.name))) {
+      if (!M.model) { toast('Open a model first, then drop the picture on it.'); return; }
+      const key = randKey(); embedBlobs.set(key, pic);
+      dropUseMenu({ url: URL.createObjectURL(pic), embedKey: key, name: pic.name.replace(/\.[^.]+$/, ''), useAlpha: !/\.jpe?g$/i.test(pic.name) }, e.clientX, e.clientY, null);
+      return;
+    }
     const proj = files.find((f) => /\.(sfp|zip)$/i.test(f.name));
     try {
       if (proj) { await openProjectBlob(proj, null); toast('Opened ' + proj.name); }
@@ -534,6 +544,23 @@ function setupDrops(vp: HTMLElement, zone: HTMLElement) {
       } else toast('Drop a .fbx, .obj, .glb or .gltf mesh (with its .bin and textures) or a .sfp project', 'bad');
     } catch (err: any) { toast('Could not open the files: ' + err.message, 'bad'); }
   });
+}
+
+/** The "what is this picture for?" menu after dropping one on the model. */
+function dropUseMenu(img: { url: string; rel?: string; name: string; embedKey?: string; useAlpha?: boolean }, x: number, y: number, alpha: any) {
+  const as = (use: C.DropUse) => () => C.dropPictureAs(img, use, x, y);
+  showMenu([
+    { label: 'Use ' + img.name + ' as…', disabled: true, run: () => {} },
+    { label: 'Decal (its shape and colours)', icon: 'decal', run: as('decal') },
+    { sep: true },
+    { label: 'Base color', run: as('color') },
+    { label: 'Height', run: as('height') },
+    { label: 'Roughness', run: as('rough') },
+    { label: 'Metallic', run: as('metal') },
+    { label: 'Normal', run: as('normal') },
+    { label: 'Emissive', run: as('emis') },
+    ...(alpha ? [{ sep: true }, { label: 'Brush alpha', icon: 'alpha', run: () => C.setBrushAlpha(alpha, 'alpha') }] : []),
+  ], x, y);
 }
 
 // ---------------------------------------------------------------- keyboard
