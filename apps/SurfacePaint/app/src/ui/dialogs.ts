@@ -254,6 +254,9 @@ export { icon };
 // ---------------------------------------------------------------- preferences
 export async function preferencesDialog() {
   const body = () => h('div.form.prefs', {},
+    sub('Interface'),
+    slider({ label: 'Brightness', min: -1, max: 1, step: 0.01, def: 0, get: () => PREFS.uiBrightness || 0, set: (v) => setPrefs({ uiBrightness: Math.abs(v) < 0.02 ? 0 : v }),
+      fmt: (v) => (Math.abs(v) < 0.005 ? 'default' : (v > 0 ? '+' : '') + Math.round(v * 100)), title: 'Makes the panels, fields and lines lighter or darker (like After Effects’ Appearance › Brightness). Text and the 3D view stay as they are. Double-click to reset.' }),
     sub('Polygon fill'),
     colorRow('Highlight colour', () => PREFS.polyColor, (v) => setPrefs({ polyColor: v }), { def: PREFS_DEFAULT.polyColor }),
     colorRow('Erase highlight colour', () => PREFS.polyEraseColor, (v) => setPrefs({ polyEraseColor: v }), { def: PREFS_DEFAULT.polyEraseColor }),

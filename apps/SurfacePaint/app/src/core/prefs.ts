@@ -11,6 +11,8 @@ export const PREFS = {
   /** The models Library thumbnails are drawn on: materials and smart materials. */
   /** Exports: ask where to save every time (starting in the chosen export folder). */
   askExportFolder: true,
+  /** Interface brightness: -1 darkest … 0 as designed … +1 lightest (ui/theme.ts). */
+  uiBrightness: 0,
   /** 'sphere', or 'custom:<path in the Library>' for one of your models (library/previewmodels.ts). */
   matModel: 'sphere' as string, smartModel: 'sphere' as string, genModel: 'sphere' as string, filterModel: 'sphere' as string,
   loopAngle: 0,

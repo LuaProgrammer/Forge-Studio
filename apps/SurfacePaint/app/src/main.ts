@@ -30,6 +30,7 @@ import * as Stroke from './painting/stroke';
 import * as FX from './library/fxassets';
 import * as FXT from './library/fxthumbs';
 import { inkStats } from './layers/inklines';
+import { applyUiBrightness } from './ui/theme';
 import { evalMask, warmGenerators } from './layers/masks';
 import * as Cmd from './ui/commands';
 import * as Bake from './baking/bake';
@@ -51,6 +52,7 @@ function fatal(msg: string) {
 async function boot() {
   const root = document.getElementById('app')!;
   const canvas = buildApp(root);
+  applyUiBrightness();   // the interface brightness from Preferences
   try { initRenderer(canvas); } catch (e: any) { fatal('This browser could not start WebGL 2, which SurfacePaint needs. Use a recent Chrome or Edge with hardware acceleration turned on. (' + e.message + ')'); return; }
   allocResolution(1024);
   initViewport(canvas);
