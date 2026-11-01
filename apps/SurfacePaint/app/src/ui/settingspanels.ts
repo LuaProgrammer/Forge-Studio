@@ -4,7 +4,7 @@ import { S, S0, CH, CH_LABEL, CH_DOT, CH_FORMAT, MESH_MAPS, MESH_MAP_LABEL, Mesh
 import { RES, SIZES, sizeLabel, markDirty, markAll, meshMaps, bindDisplayMat, display, G } from '../core/core';
 import { M } from '../core/model';
 import { applyDisplay } from '../viewport/viewport';
-import { history, H } from '../core/history';
+import { history, H, clearHistory } from '../core/history';
 import { rtToCanvas } from '../layers/layers';
 import { bakeLog, clearMeshMap } from '../baking/bake';
 import { library } from '../io/library';
@@ -234,7 +234,21 @@ function renderDP() {
 
 // ---------------------------------------------------------------- history
 let hiRoot: HTMLElement;
-export function mountHistory(el: HTMLElement) { hiRoot = el; bus.on('history', renderHI); bus.on('project', renderHI); renderHI(); }
+export function mountHistory(el: HTMLElement) {
+  hiRoot = el; bus.on('history', renderHI); bus.on('project', renderHI); renderHI();
+  // right-click anywhere in the panel: undo, redo, clear
+  el.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    showMenu([{ label: 'Undo', icon: 'undo', cmd: 'edit.undo', disabled: H.index === 0, run: () => C.undo() }, { label: 'Redo', icon: 'redo', cmd: 'edit.redo', disabled: H.index >= history.length, run: () => C.redo() },
+      { sep: true }, { label: 'Clear history…', icon: 'trash', disabled: !history.length, run: () => askClearHistory() }], e.clientX, e.clientY);
+  });
+}
+/** Forget every undo step (frees the memory they hold). Asks first: it cannot be undone. */
+async function askClearHistory() {
+  if (!history.length) return;
+  const v = await modal('Clear history?', `<p>Forget all ${history.length} undo step${history.length === 1 ? '' : 's'}? Your work stays as it is now, but you will not be able to undo past this point. It also frees the memory the steps hold.</p>`, [{ label: 'Cancel', value: 0 }, { label: 'Clear history', value: 1, danger: true }], { width: 420 });
+  if (v === 1) { clearHistory(); toast('History cleared'); }
+}
 function renderHI() {
   if (!hiRoot) return;
   hiRoot.innerHTML = '';
@@ -242,7 +256,10 @@ function renderHI() {
   const mk = (label: string, i: number) => h('button.hist-it' + (i === H.index ? '.cur' : i > H.index ? '.future' : ''), { type: 'button', role: 'listitem', title: i > H.index ? 'Redo to here' : 'Undo to here', onclick: () => C.historyTo(i) }, h('span.hist-n', { text: String(i) }), h('span', { text: label }));
   list.appendChild(mk('Opened project', 0));
   history.forEach((e, i) => list.appendChild(mk(e.label.charAt(0).toUpperCase() + e.label.slice(1), i + 1)));
-  hiRoot.append(list, note(`${history.length} step${history.length === 1 ? '' : 's'}. Click a step to go back to it.`, 'dim'));
+  // pinned to the bottom of the panel, under all the steps
+  const foot = h('div.hist-foot', {}, h('span.dim', { text: `${history.length} step${history.length === 1 ? '' : 's'} · click one to go back to it` }), h('div.grow'),
+    h('button.btn.small.ibtn', { type: 'button', disabled: !history.length, title: 'Forget every undo step (asks first). Right-click the panel for Undo and Redo too.', html: icon('trash', 13) + '<span>Clear history</span>', onclick: () => askClearHistory() }));
+  hiRoot.append(h('div.hist-wrap', {}, list, foot));
   const cur = list.querySelector('.cur') as HTMLElement | null; cur?.scrollIntoView({ block: 'nearest' });
 }
 

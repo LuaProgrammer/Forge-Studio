@@ -1096,3 +1096,7 @@ canvas.bk-ic { width: 16px !important; height: 16px !important; }
 .prefs-search { margin-bottom: 8px; }
 .prefs [hidden], .keyed [hidden], .prefs-none[hidden] { display: none !important; }
 .prefs-none { padding: 16px 4px; text-align: center; }
+/* History: step count and Clear, pinned under the steps at the bottom of the panel */
+.hist-foot { position: sticky; bottom: 0; display: flex; align-items: center; gap: 8px; padding: 6px 8px; background: var(--panel); border-top: 1px solid var(--line); font-size: 11px; margin-top: auto; }
+.hist-foot .btn { flex: none; }
+.hist-wrap { display: flex; flex-direction: column; min-height: 100%; }
