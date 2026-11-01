@@ -172,12 +172,12 @@ export function buildApp(root: HTMLElement) {
 }
 
 // ---------------------------------------------------------------- menus
-/** F2 is "3D view only", like Substance (F1 2D/3D, F3 2D only, F4 swap); over the Layers panel it renames the layer. */
+/** F1 2D / 3D, F2 2D only, F3 3D only (the number matches the view), F4 swap; over the Layers panel F2 renames the layer. */
 let hoverEl: Element | null = null;
 document.addEventListener('pointermove', (e) => { hoverEl = e.target as Element; }, { passive: true, capture: true });
 const overLayers = () => !!hoverEl?.closest?.('.dgroup, .dfloat, .dflyout')?.querySelector('.layers') && !!hoverEl?.closest('.dbody');
 const VIEW_MODES: { v: '3d' | 'split' | '2d'; l: string; key: string; icon: string }[] = [
-  { v: 'split', l: '2D / 3D', key: 'F1', icon: 'split' }, { v: '3d', l: '3D only', key: 'F2', icon: 'cube' }, { v: '2d', l: '2D only', key: 'F3', icon: 'square' },
+  { v: 'split', l: '2D / 3D', key: 'F1', icon: 'split' }, { v: '2d', l: '2D only', key: 'F2', icon: 'square' }, { v: '3d', l: '3D only', key: 'F3', icon: 'cube' },
 ];
 function viewModeItems(): MenuItem[] {
   return [...VIEW_MODES.map((m) => ({ label: m.l, key: m.key, icon: m.icon, checked: S.disp.viewMode === m.v, run: () => setViewMode(m.v) })),
@@ -667,8 +667,8 @@ function setupShortcuts(canvas: HTMLCanvasElement) {
     { id: 'path.selectall', label: 'Path: select all points (transform box)', group: 'Tools', keys: ['Ctrl+A'], run: () => { if (!selectAllPoints()) toast('Place at least two points first'); }, when: () => pathTool() && pathData.anchors.length > 0 },
     { id: 'path.removelast', label: 'Path: remove last point', group: 'Tools', keys: ['Backspace', 'Delete'], run: () => removeLastPathPoint(), when: pathTool },
     { id: 'view.split', label: '2D and 3D views', group: 'View', keys: ['F1'], run: () => setViewMode('split') },
-    { id: 'view.3d', label: '3D view only', group: 'View', keys: ['F2'], run: () => setViewMode('3d') },
-    { id: 'view.2d', label: '2D view only', group: 'View', keys: ['F3'], run: () => setViewMode('2d') },
+    { id: 'view.3d', label: '3D view only', group: 'View', keys: ['F3'], run: () => setViewMode('3d') },
+    { id: 'view.2d', label: '2D view only', group: 'View', keys: ['F2'], run: () => setViewMode('2d') },
     { id: 'view.swap', label: 'Swap the views', group: 'View', keys: ['F4'], run: () => swapViews() },
     { id: 'view.frame', label: 'Frame the model', group: 'View', keys: ['F'], run: () => { frameModel(); frame2D(); } },
     { id: 'view.material', label: 'Material view', group: 'View', keys: ['M'], run: () => C.view('pbr') },
