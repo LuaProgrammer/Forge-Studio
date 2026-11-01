@@ -1048,3 +1048,7 @@ canvas.bk-ic { width: 16px !important; height: 16px !important; }
 .thumbmodel-use { font-size: 11px; }
 /* decal panel: the Maps list */
 .decal-maps-head { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; }
+/* buttons with an icon and a label */
+.btn.ibtn { display: inline-flex; align-items: center; gap: 5px; }
+.btn.ibtn .ic { opacity: .9; }
+.seg button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; }

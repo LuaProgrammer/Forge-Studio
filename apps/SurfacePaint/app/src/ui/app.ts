@@ -314,27 +314,27 @@ function buildToolprops(el: HTMLElement) {
       );
       el.appendChild(brushShapeChip());
     } else if (S.tool === 'poly') {
-      el.append(seg(POLY_MODES.map((m) => ({ v: m.v, l: m.l, title: m.t })), () => S.poly.mode, (v) => { S.poly.mode = v; buildToolprops(el); bus.emit('layer-props'); }));
+      el.append(seg(POLY_MODES.map((m) => ({ v: m.v, l: m.l, icon: m.icon, title: m.t })), () => S.poly.mode, (v) => { S.poly.mode = v; buildToolprops(el); bus.emit('layer-props'); }));
       if (S.poly.mode === 'face') el.append(slider({ label: 'Edge angle', min: 1, max: 90, step: 1, compact: true, def: S0.poly.angle, get: () => S.poly.angle, set: (v) => (S.poly.angle = v), fmt: (v) => v + '°' }));
       const wb = h('button.btn.small' + (S.disp.wire ? '.on' : ''), { type: 'button', 'aria-pressed': String(S.disp.wire), title: 'Show the mesh wireframe in the 3D view and UV lines in the 2D view (W)', html: icon('grid', 14) + '<span>Wireframe</span>' });
       wb.addEventListener('click', () => { C.setWireframe(!S.disp.wire); });
       el.append(wb, h('span.dim.tp-hint', { text: 'Click or drag to fill, in 3D or 2D · Shift erases' }));
     } else if (S.tool === 'decal') {
-      el.append(seg([{ v: 'planar', l: 'Planar', title: 'Straight projection along the surface normal' }, { v: 'wrap', l: 'Wrap', title: 'Follows the surface like a sticker' }, { v: 'uv', l: '2D', title: 'Placed in the UV square (2D view)' }], () => (DEC.sel ? DEC.sel.proj : DEC.def.proj), (v) => C.setDecalProj(v)));
+      el.append(seg([{ v: 'planar', l: 'Planar', icon: 'projPlanar', title: 'Straight projection along the surface normal' }, { v: 'wrap', l: 'Wrap', icon: 'projWrap', title: 'Follows the surface like a sticker' }, { v: 'uv', l: '2D', icon: 'proj2D', title: 'Placed in the UV square (2D view)' }], () => (DEC.sel ? DEC.sel.proj : DEC.def.proj), (v) => C.setDecalProj(v)));
       // the manipulator (like Substance's): surface, move, rotate, scale, its space, mirror, reset, show / hide, settings
       const d3 = !!DEC.sel && DEC.sel.proj !== 'uv';
       if (d3) {
         el.append(h('div.sep'),
-          seg([{ v: 'surface', l: 'Surface', title: 'Drag the decal over the model: it hugs the surface' }, { v: 'translate', l: 'Move', title: 'Arrows: move along X, Y or Z, or freely from the middle (Shift: grid steps)' }, { v: 'rotate', l: 'Rotate', title: 'Rings: turn around X, Y or Z, or freely (Shift: angle steps)' }, { v: 'scale', l: 'Scale', title: 'Handles: stretch along X, Y or Z (Z is the projection depth), or all at once (Shift: grid steps)' }], () => GZ.mode, (v) => setGizmoMode(v)),
-          h('button.btn.small' + (GZ.space === 'world' ? '.on' : ''), { type: 'button', text: GZ.space === 'world' ? 'World' : 'Local', title: 'Gizmo axes: the decal’s own (local) or the world’s (keeps decals level with the floor or square to the front)', onclick: () => setGizmoSpace(GZ.space === 'world' ? 'local' : 'world') }),
-          iconBtn('split', 'Mirror horizontally', () => mirrorDecal(false)),
-          h('button.ib', { type: 'button', title: 'Mirror vertically', 'aria-label': 'Mirror vertically', html: `<span style="display:inline-block;transform:rotate(90deg)">${icon('split', 15)}</span>`, onclick: () => mirrorDecal(true) }),
+          seg([{ v: 'surface', l: 'Surface', icon: 'gzSurface', title: 'Drag the decal over the model: it hugs the surface' }, { v: 'translate', l: 'Move', icon: 'gzMove', title: 'Arrows: move along X, Y or Z, or freely from the middle (Shift: grid steps)' }, { v: 'rotate', l: 'Rotate', icon: 'gzRotate', title: 'Rings: turn around X, Y or Z, or freely (Shift: angle steps)' }, { v: 'scale', l: 'Scale', icon: 'gzScale', title: 'Handles: stretch along X, Y or Z (Z is the projection depth), or all at once (Shift: grid steps)' }], () => GZ.mode, (v) => setGizmoMode(v)),
+          h('button.btn.small.ibtn' + (GZ.space === 'world' ? '.on' : ''), { type: 'button', html: icon(GZ.space === 'world' ? 'env' : 'gzLocal', 14) + `<span>${GZ.space === 'world' ? 'World' : 'Local'}</span>`, title: 'Gizmo axes: the decal’s own (local) or the world’s (keeps decals level with the floor or square to the front)', onclick: () => setGizmoSpace(GZ.space === 'world' ? 'local' : 'world') }),
+          iconBtn('mirrorH', 'Mirror horizontally', () => mirrorDecal(false)),
+          iconBtn('mirrorV', 'Mirror vertically', () => mirrorDecal(true)),
           iconBtn('refresh', 'Reset: lie flat on the surface again, upright, with the picture’s proportions', () => resetDecalTransform()),
           h('button.ib' + (GZ.show ? '' : '.off'), { type: 'button', 'aria-pressed': String(GZ.show), title: GZ.show ? 'Hide the gizmo' : 'Show the gizmo', html: icon(GZ.show ? 'eye' : 'eyeOff', 15), onclick: () => toggleGizmo() }),
           h('button.ib.mini', { type: 'button', title: 'Gizmo settings: grid steps, angle steps, size', 'aria-haspopup': 'dialog', html: icon('chevronDown', 10), onclick: (ev: MouseEvent) => gizmoSettings(ev.currentTarget as HTMLElement) }));
       }
       el.append(h('span.dim.tp-hint', { text: !DEC.sel ? 'Click the model or the 2D view to place one' : d3 && GZ.mode !== 'surface' ? 'Drag the gizmo’s arrows, rings or handles · Shift snaps · click off the decal to let go' : 'Drag inside to move · corners scale (Shift: free, Alt: from centre) · just outside a corner rotates' }));
-      if (DEC.sel) el.append(h('button.btn.small', { type: 'button', text: 'Bake into layer', onclick: () => C.bakeSelectedDecal() }), h('button.btn.small', { type: 'button', text: 'Done', onclick: () => C.deselectDecal() }));
+      if (DEC.sel) el.append(h('button.btn.small.ibtn', { type: 'button', html: icon('bake', 14) + '<span>Bake into layer</span>', onclick: () => C.bakeSelectedDecal() }), h('button.btn.small.ibtn', { type: 'button', html: icon('check', 14) + '<span>Done</span>', onclick: () => C.deselectDecal() }));
     } else if (S.tool === 'geo') {
       const L = activeLayer(); const off = L ? hiddenParts(L).length : 0;
       el.append(h('span.dim.tp-hint', { text: L ? `${L.name}: ${off ? off + ' of ' + setParts().length + ' parts hidden' : 'reaches every part'} · click parts to hide or show it there` : 'Select a layer or folder' }),

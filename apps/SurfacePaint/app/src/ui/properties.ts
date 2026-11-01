@@ -335,7 +335,7 @@ function toolSection() {
       sub('Text along the path'),
       toggleRow('Write text along the path', () => P.textOn, (v) => { P.textOn = v; renderTool(); }, 'The path draws text instead of brush dabs. Brush size sets the letter height; the material sets its colour.'),
       ...(P.textOn ? [...textControls(P.textStyle, (_l, fn) => { fn(); }, true),
-        seg([{ v: 'left', l: 'Start' }, { v: 'center', l: 'Middle' }, { v: 'right', l: 'End' }], () => P.textStyle.align, (v) => { P.textStyle.align = v; }, 'Place'),
+        seg([{ v: 'left', l: 'Start', icon: 'alignL' }, { v: 'center', l: 'Middle', icon: 'alignC' }, { v: 'right', l: 'End', icon: 'alignR' }], () => P.textStyle.align, (v) => { P.textStyle.align = v; }, 'Place'),
         slider({ label: 'Shift along', min: -1, max: 1, def: 0, get: () => P.textStyle.offset ?? 0, set: (v) => { P.textStyle.offset = v; }, fmt: pct }),
         toggleRow('Read from the other side', () => !!P.textStyle.flip, (v) => { P.textStyle.flip = v; })] : []),
       sub('Look'),
@@ -345,22 +345,22 @@ function toolSection() {
   return section(S.tool === 'path' ? 'Path' : 'Polygon fill', kids, { id: 'tool' });
 }
 
-export const POLY_MODES: { v: 'tri' | 'polygon' | 'loop' | 'face' | 'island' | 'element' | 'part'; l: string; t: string }[] = [
-  { v: 'tri', l: 'Triangle', t: 'Exactly the triangle you click' },
-  { v: 'polygon', l: 'Polygon', t: 'The quad or n-gon you click, as it was modelled' },
-  { v: 'loop', l: 'Edge loop', t: 'The ring of quads running along the edge nearest the cursor, like Alt+click in Blender. Stops at triangles and n-gons.' },
-  { v: 'face', l: 'Face', t: 'The flat face you click: neighbours that bend less than the edge angle' },
-  { v: 'island', l: 'UV island', t: 'Everything in the same UV island' },
-  { v: 'element', l: 'Mesh piece', t: 'The whole connected piece of mesh' },
-  { v: 'part', l: 'Part', t: 'The whole mesh or material part (one colour in the ID map)' },
+export const POLY_MODES: { v: 'tri' | 'polygon' | 'loop' | 'face' | 'island' | 'element' | 'part'; l: string; t: string; icon?: string }[] = [
+  { v: 'tri', icon: 'pTri', l: 'Triangle', t: 'Exactly the triangle you click' },
+  { v: 'polygon', icon: 'pPoly', l: 'Polygon', t: 'The quad or n-gon you click, as it was modelled' },
+  { v: 'loop', icon: 'pLoop', l: 'Edge loop', t: 'The ring of quads running along the edge nearest the cursor, like Alt+click in Blender. Stops at triangles and n-gons.' },
+  { v: 'face', icon: 'pFace', l: 'Face', t: 'The flat face you click: neighbours that bend less than the edge angle' },
+  { v: 'island', icon: 'pIsland', l: 'UV island', t: 'Everything in the same UV island' },
+  { v: 'element', icon: 'pPiece', l: 'Mesh piece', t: 'The whole connected piece of mesh' },
+  { v: 'part', icon: 'pPart', l: 'Part', t: 'The whole mesh or material part (one colour in the ID map)' },
 ];
 function polySection() {
   return [sub('Polygon fill'),
     note('Polygon fill (4): the faces under the cursor light up orange, in the 3D and the 2D view. Click to fill them with the current material, drag to fill several, <b>Shift</b> to erase.', 'dim'),
     toggleRow('Show wireframe', () => S.disp.wire, (v) => C.setWireframe(v), 'Mesh edges in the 3D view and UV lines in the 2D view (W)'),
-    seg([{ v: 'click', l: 'Click', title: 'Click or drag over faces' }, { v: 'rect', l: 'Rectangle', title: 'Drag a rectangle: every face inside is filled' }, { v: 'lasso', l: 'Lasso', title: 'Draw a shape: every face inside is filled' }], () => S.poly.shape, (v) => { S.poly.shape = v; renderTool(); bus.emit('brush'); }, 'Select'),
+    seg([{ v: 'click', l: 'Click', icon: 'sClick', title: 'Click or drag over faces' }, { v: 'rect', l: 'Rectangle', icon: 'sRect', title: 'Drag a rectangle: every face inside is filled' }, { v: 'lasso', l: 'Lasso', icon: 'sLasso', title: 'Draw a shape: every face inside is filled' }], () => S.poly.shape, (v) => { S.poly.shape = v; renderTool(); bus.emit('brush'); }, 'Select'),
     S.poly.shape !== 'click' ? toggleRow('Only faces you can see', () => S.poly.visibleOnly, (v) => { S.poly.visibleOnly = v; }, 'Off: faces hidden behind others are filled too') : null,
-    S.poly.shape === 'click' ? seg(POLY_MODES.map((m) => ({ v: m.v, l: m.l, title: m.t })), () => S.poly.mode, (v) => { S.poly.mode = v; renderTool(); bus.emit('brush'); }) : null,
+    S.poly.shape === 'click' ? seg(POLY_MODES.map((m) => ({ v: m.v, l: m.l, icon: m.icon, title: m.t })), () => S.poly.mode, (v) => { S.poly.mode = v; renderTool(); bus.emit('brush'); }) : null,
     S.poly.mode === 'face' ? slider({ label: 'Edge angle', min: 1, max: 90, step: 1, def: S0.poly.angle, get: () => S.poly.angle, set: (v) => (S.poly.angle = v), fmt: (v) => v + '°', title: 'How sharp an edge must be to stop the fill' }) : null];
 }
 

@@ -59,7 +59,7 @@ export function textControls(st: TextStyle, change: (label: string, fn: () => vo
     h('div.row', {},
       h('button.btn.small' + (st.bold ? '.on' : ''), { type: 'button', 'aria-pressed': String(st.bold), html: '<b>B</b>', title: 'Bold', onclick: (e: MouseEvent) => { change('bold', () => { st.bold = !st.bold; }); (e.currentTarget as HTMLElement).setAttribute('aria-pressed', String(st.bold)); } }),
       h('button.btn.small' + (st.italic ? '.on' : ''), { type: 'button', 'aria-pressed': String(st.italic), html: '<i>I</i>', title: 'Italic', onclick: (e: MouseEvent) => { change('italic', () => { st.italic = !st.italic; }); (e.currentTarget as HTMLElement).setAttribute('aria-pressed', String(st.italic)); } }),
-      path ? null : seg([{ v: 'left', l: 'Left' }, { v: 'center', l: 'Centre' }, { v: 'right', l: 'Right' }], () => st.align, (v) => change('align', () => { st.align = v; }))),
+      path ? null : seg([{ v: 'left', l: '', icon: 'alignL', title: 'Left' }, { v: 'center', l: '', icon: 'alignC', title: 'Centre' }, { v: 'right', l: '', icon: 'alignR', title: 'Right' }], () => st.align, (v) => change('align', () => { st.align = v; }))),
     path ? null : colorRow('Colour', () => st.color, (v) => change('text colour', () => { st.color = v; }), { def: ST0.color }),
     slider({ label: 'Outline', min: 0, max: 1, def: ST0.outline, get: () => st.outline, set: (v) => change('outline', () => { st.outline = v; }), fmt: pct }),
     st.outline > 0 || !path ? colorRow('Outline colour', () => st.outlineColor, (v) => change('outline colour', () => { st.outlineColor = v; }), { def: ST0.outlineColor }) : null,
@@ -111,7 +111,7 @@ export function decalSections(rerender: () => void): HTMLElement[] {
 
   // ---- placement
   const proj = d ? d.proj : DEC.def.proj;
-  const pk: (HTMLElement | null)[] = [seg([{ v: 'planar', l: 'Planar' }, { v: 'wrap', l: 'Wrap' }, { v: 'uv', l: '2D (UV)' }], () => proj, (v) => C.setDecalProj(v), 'Projection'),
+  const pk: (HTMLElement | null)[] = [seg([{ v: 'planar', l: 'Planar', icon: 'projPlanar' }, { v: 'wrap', l: 'Wrap', icon: 'projWrap' }, { v: 'uv', l: '2D (UV)', icon: 'proj2D' }], () => proj, (v) => C.setDecalProj(v), 'Projection'),
     note(proj === 'planar' ? 'Planar: projected straight along the surface, like a stencil.' : proj === 'wrap' ? 'Wrap: follows the surface like a sticker, around curves and corners.' : '2D: placed in the UV square. Move it in the 2D view.', 'dim')];
   if (d) {
     if (d.proj === 'uv') pk.push(
@@ -139,7 +139,7 @@ export function decalSections(rerender: () => void): HTMLElement[] {
   // ---- tiling: one picture repeated across the decal (grilles, rivet rows, patterns)
   const T = tileOf(D); const setT = (label: string, k: keyof DecalTile, v: any, re = false) => edit(label, (x) => { const o = x || DEC.def; o.tile = { ...tileOf(o), [k]: v } as DecalTile; }, re, re ? rerender : undefined);
   const tk: (HTMLElement | null)[] = [
-    seg([{ v: 'once', l: 'Once' }, { v: 'repeat', l: 'Repeat' }, { v: 'mirror', l: 'Mirror' }], () => T.mode, (v) => setT('decal tiling', 'mode', v, true), 'Picture'),
+    seg([{ v: 'once', l: 'Once', icon: 'tileOnce' }, { v: 'repeat', l: 'Repeat', icon: 'tileRepeat' }, { v: 'mirror', l: 'Mirror', icon: 'tileMirror' }], () => T.mode, (v) => setT('decal tiling', 'mode', v, true), 'Picture'),
   ];
   if (T.mode !== 'once') tk.push(
     slider({ label: 'Across', min: 1, max: 20, step: 1, def: 1, get: () => tileOf(D).x, set: (v) => setT('decal tiles', 'x', v), fmt: (v) => String(v), title: 'How many times the picture repeats from side to side (type more than 20 if you need)' }),
