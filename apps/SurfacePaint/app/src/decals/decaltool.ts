@@ -55,7 +55,7 @@ const decalList = (): Decal[] | null => currentDecalHome()?.list || null;
 // A planar decal reaches this far in front of and behind the surface (the projection box's depth). Its two arrows
 // sit at the ends of that reach, along the decal's normal; dragging either one sets the depth. Shown while the
 // decal is dragged over the surface (the gizmo's own Z handles do this in Move / Scale).
-const depthShown = (d: Decal) => d === DEC.sel && d.proj === 'planar' && (GZ.mode === 'surface' || !GZ.show);
+const depthShown = (d: Decal) => !!PREFS.decDepthArrows && d === DEC.sel && d.proj === 'planar' && (GZ.mode === 'surface' || !GZ.show);
 /** Half the projection box's depth (the shader's uDepth), in model units. */
 function reachOf(d: Decal) { const sz = decalSize(d, decalPicture(d)?.aspect ?? 1); return Math.max(sz.hw, sz.hh) * 2 * Math.max(0.02, d.depth); }
 /** The two arrow tips: in front (0) and behind (1). */

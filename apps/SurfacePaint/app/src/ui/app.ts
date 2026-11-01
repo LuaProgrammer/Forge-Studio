@@ -29,7 +29,7 @@ import { openProjectBlob } from '../io/project';
 import { bus, h, esc, clamp, fmtAgo, randKey } from '../util';
 import { embedBlobs } from '../core/textures';
 import { icon } from './icons';
-import { slider, iconBtn, showMenu, closeMenus, MenuItem, refreshWidgets, seg, showMenuBeside } from './widgets';
+import { slider, iconBtn, showMenu, closeMenus, MenuItem, refreshWidgets, seg, showMenuBeside, toggleRow } from './widgets';
 import { mountLayers, ASSET_MIME, renameActive } from '../layers/layerspanel';
 import { mountProperties, POLY_MODES } from './properties';
 import { mountStencilOverlay, mountScreenStencil } from '../painting/painttools';
@@ -335,7 +335,7 @@ function buildToolprops(el: HTMLElement) {
           iconBtn('mirrorV', 'Mirror vertically', () => mirrorDecal(true)),
           iconBtn('refresh', 'Reset: lie flat on the surface again, upright, with the picture’s proportions', () => resetDecalTransform()),
           h('button.ib' + (GZ.show ? '' : '.off'), { type: 'button', 'aria-pressed': String(GZ.show), title: GZ.show ? 'Hide the gizmo' : 'Show the gizmo', html: icon(GZ.show ? 'eye' : 'eyeOff', 15), onclick: () => toggleGizmo() }),
-          h('button.ib.mini', { type: 'button', title: 'Gizmo settings: grid steps, angle steps, size', 'aria-haspopup': 'dialog', html: icon('chevronDown', 10), onclick: (ev: MouseEvent) => gizmoSettings(ev.currentTarget as HTMLElement) }));
+          h('button.ib.mini', { type: 'button', title: 'Gizmo settings: what shows, snapping steps, size', 'aria-haspopup': 'dialog', html: icon('chevronDown', 10), onclick: (ev: MouseEvent) => gizmoSettings(ev.currentTarget as HTMLElement) }));
       }
       el.append(h('span.dim.tp-hint', { text: !DEC.sel ? 'Click the model or the 2D view to place one' : d3 && GZ.mode !== 'surface' ? 'Drag the gizmo’s arrows, rings or handles · Shift snaps · click off the decal to let go' : 'Drag inside to move · corners scale (Shift: free, Alt: from centre) · just outside a corner rotates' }));
       if (DEC.sel) el.append(h('button.btn.small.ibtn', { type: 'button', html: icon('bake', 14) + '<span>Bake into layer</span>', onclick: () => C.bakeSelectedDecal() }), h('button.btn.small.ibtn', { type: 'button', html: icon('check', 14) + '<span>Done</span>', onclick: () => C.deselectDecal() }));
@@ -596,6 +596,9 @@ let gzPop: HTMLElement | null = null;
 function gizmoSettings(anchor: HTMLElement) {
   if (gzPop) { gzPop.remove(); gzPop = null; return; }
   gzPop = h('div.pk-pop.sym-pop', { role: 'dialog', 'aria-label': 'Gizmo settings' }, h('div.ap-head', {}, h('b', { text: 'Gizmo' })),
+    toggleRow('Show the gizmo', () => GZ.show, (v) => { if (v !== GZ.show) toggleGizmo(); }, 'Arrows, rings and handles on the selected decal in Move, Rotate and Scale (the eye button does the same)'),
+    toggleRow('Depth arrows', () => !!PREFS.decDepthArrows, (v) => setPrefs({ decDepthArrows: v }), 'In Surface mode: two arrows through a planar decal you drag to set how deep it projects (seen from the side)'),
+    h('div.menu-sep'),
     slider({ label: 'Grid steps', min: 0.001, max: 0.1, step: 0.001, def: 0.01, curve: 'log', get: () => PREFS.decGrid ?? 0.01, set: (v) => setPrefs({ decGrid: v }), fmt: (v) => (v * 100).toFixed(v < 0.01 ? 2 : 1) + '%', title: 'Shift while moving or scaling snaps in steps of this share of the model’s size' }),
     slider({ label: 'Angle steps', min: 1, max: 90, step: 1, def: 15, get: () => PREFS.decAngle ?? 15, set: (v) => setPrefs({ decAngle: v }), fmt: (v) => v + '°', title: 'Shift while rotating snaps every this many degrees' }),
     slider({ label: 'Size', min: 0.3, max: 3, step: 0.05, def: 0.75, get: () => PREFS.decGizmo ?? 0.75, set: (v) => setPrefs({ decGizmo: v }), fmt: (v) => Math.round(v * 100) + '%' }));
