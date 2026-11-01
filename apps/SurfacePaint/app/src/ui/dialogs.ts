@@ -252,12 +252,33 @@ export async function aboutDialog() {
 export { icon };
 
 // ---------------------------------------------------------------- preferences
+/** Show only the rows of a flat list (headings followed by their rows) that match `q`; a matching heading keeps its
+ *  section. Lists inside a row (the shortcut editor) are filtered the same way. True when anything is shown. */
+function filterFlat(box: HTMLElement, q: string): boolean {
+  const kids = [...box.children] as HTMLElement[]; let any = false;
+  let head: HTMLElement | null = null; let headHit = false; let headAny = false;
+  const close = () => { if (head) head.hidden = !!q && !headHit && !headAny; };
+  const text = (el: HTMLElement) => (el.textContent + ' ' + (el.getAttribute('title') || '') + ' ' + [...el.querySelectorAll('[title],[aria-label]')].map((x) => x.getAttribute('title') + ' ' + x.getAttribute('aria-label')).join(' ')).toLowerCase();
+  for (const el of kids) {
+    if (el.classList.contains('sub-h')) { close(); head = el; headHit = !!q && el.textContent!.toLowerCase().includes(q); headAny = false; continue; }
+    let show: boolean;
+    if (!q || headHit) { show = true; if (el.classList.contains('keyed')) filterFlat(el, ''); }
+    else if (el.classList.contains('keyed')) show = filterFlat(el, q);
+    else show = text(el).includes(q);
+    el.hidden = !show; if (show) { headAny = true; any = true; }
+  }
+  close();
+  return any || !q;
+}
 export async function preferencesDialog() {
   const body = () => h('div.form.prefs', {},
     sub('Interface'),
     slider({ label: 'Brightness', min: -1, max: 1, step: 0.01, def: 0, get: () => PREFS.uiBrightness || 0, set: (v) => setPrefs({ uiBrightness: Math.abs(v) < 0.02 ? 0 : v }),
       fmt: (v) => (Math.abs(v) < 0.005 ? 'default' : (v > 0 ? '+' : '') + Math.round(v * 100)), title: 'Makes the panels, fields and lines lighter or darker (like After Effects’ Appearance › Brightness). Text and the 3D view stay as they are. Double-click to reset.' }),
     slider({ label: 'Tool bar height', min: 30, max: 64, step: 1, def: 40, get: () => PREFS.topbarH ?? 40, set: (v) => setPrefs({ topbarH: Math.round(v) }), fmt: (v) => Math.round(v) + ' px', title: 'The bar under the menus with the tool settings (Size, Flow…): its buttons and text grow with it' }),
+    sub('History'),
+    slider({ label: 'Undo steps', min: 10, max: 512, step: 1, def: 120, get: () => PREFS.undoSteps ?? 120, set: (v) => setPrefs({ undoSteps: Math.round(v) }), fmt: (v) => String(Math.round(v)), title: 'How many steps Ctrl+Z can go back (like Blender’s Undo Steps). The oldest are dropped first.' }),
+    slider({ label: 'Undo memory', min: 128, max: 4096, step: 64, def: 384, get: () => PREFS.undoMB ?? 384, set: (v) => setPrefs({ undoMB: Math.round(v) }), fmt: (v) => (v >= 1024 ? (v / 1024).toFixed(1) + ' GB' : Math.round(v) + ' MB'), title: 'Painting steps keep whole textures in video memory: this caps them. More lets you undo further back through painting, if your graphics card has the memory.' }),
     sub('Polygon fill'),
     colorRow('Highlight colour', () => PREFS.polyColor, (v) => setPrefs({ polyColor: v }), { def: PREFS_DEFAULT.polyColor }),
     colorRow('Erase highlight colour', () => PREFS.polyEraseColor, (v) => setPrefs({ polyEraseColor: v }), { def: PREFS_DEFAULT.polyEraseColor }),
@@ -282,7 +303,13 @@ export async function preferencesDialog() {
     h('div.row', {}, btn('Reset all shortcuts', () => { resetKeys(); toast('Shortcuts reset'); const p = document.querySelector('.keyed'); p?.replaceWith(shortcutEditor()); }, 'small ghost')),
     note('Preferences are kept in this browser and apply right away.', 'dim'));
   let root: HTMLElement | null = null;
-  const v = await modal('Preferences', h('div.prefs-scroll', {}, body()), [{ label: 'Reset colours', value: 'reset' }, { label: 'Close', value: 'ok', primary: true }], { width: 520, onOpen: (r) => { root = r; } });
+  // search: rows whose label or tooltip matches (a matching heading keeps its whole section), shortcuts included
+  const form = body();
+  const search = h('input.txt.search', { type: 'search', placeholder: 'Search preferences and shortcuts', 'aria-label': 'Search preferences' }) as HTMLInputElement;
+  search.addEventListener('keydown', (e) => e.stopPropagation());
+  const empty = h('p.note.dim.prefs-none', { text: 'Nothing matches.', hidden: true });
+  search.addEventListener('input', () => { const any = filterFlat(form, search.value.trim().toLowerCase()); empty.hidden = any; });
+  const v = await modal('Preferences', h('div', {}, h('div.searchbox.prefs-search', { html: icon('search', 14) }, search), h('div.prefs-scroll', {}, form, empty)), [{ label: 'Reset colours', value: 'reset' }, { label: 'Close', value: 'ok', primary: true }], { width: 520, onOpen: (r) => { root = r; } });
   void root;
   if (v === 'reset') { resetPrefs(); toast('Preferences reset'); }
 }

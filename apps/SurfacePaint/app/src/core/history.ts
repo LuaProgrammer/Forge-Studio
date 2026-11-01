@@ -6,6 +6,7 @@ import { bus } from '../util';
 import { markDirty, markAll } from './core';
 import { PAINT_CH } from './state';
 import { toast } from '../ui/toast';
+import { PREFS } from './prefs';
 
 export interface PixelEntry { type: 'pixels'; layer: Layer; holder: Record<string, RT | undefined>; effect?: any; rts: Record<string, RT>; label: string }
 export interface StructEntry { type: 'struct'; label: string; undo(): void; redo(): void; dispose?(): void; bytes?: number }
@@ -23,7 +24,9 @@ function inSet(i: number | undefined, fn: () => void) {
 }
 export const history: Entry[] = [];
 export const H = { index: 0 };
-const BUDGET = 384 * 1024 * 1024;
+/** Undo limits from Preferences › History: steps (up to 512) and memory for the textures painting steps keep. */
+const maxSteps = () => Math.max(1, Math.min(512, Math.round(+PREFS.undoSteps || 120)));
+const budget = () => Math.max(64, Math.min(8192, +PREFS.undoMB || 384)) * 1024 * 1024;
 
 const bytes = (e: Entry) => (e.type === 'pixels' ? Object.values(e.rts).reduce((s, r) => s + r._bytes, 0) : e.bytes || 0);
 function disposeEntry(e: Entry) { if (e.type === 'pixels') { for (const k in e.rts) e.rts[k].dispose(); } else e.dispose?.(); }
@@ -55,13 +58,20 @@ export function pushHistory(e: Entry, keepSet = false) {
   if (e.type === 'pixels' && !keepSet) bumpRev(e.layer);
   for (const x of history.splice(H.index)) disposeEntry(x);
   history.push(e); H.index = history.length;
-  let total = history.reduce((s, x) => s + bytes(x), 0);
-  while ((total > BUDGET || history.length > 120) && history.length > 1) {
-    const x = history.shift()!; H.index--; total -= bytes(x); disposeEntry(x);
-  }
+  trimHistory();
   S.dirty = true;
   bus.emit('history');
 }
+/** Drop the oldest steps beyond the limits (also when the limits are lowered in Preferences). */
+export function trimHistory() {
+  let total = history.reduce((s, x) => s + bytes(x), 0); let n = 0;
+  while ((total > budget() || history.length > maxSteps()) && history.length > 1 && H.index > 0) {
+    const x = history.shift()!; H.index--; total -= bytes(x); disposeEntry(x); n++;
+  }
+  return n;
+}
+let lastLimits = '';
+bus.on('prefs', () => { const k = PREFS.undoSteps + '/' + PREFS.undoMB; if (k !== lastLimits) { lastLimits = k; if (trimHistory()) bus.emit('history'); } });
 export function clearHistory() { for (const x of history) disposeEntry(x); history.length = 0; H.index = 0; bus.emit('history'); }
 
 export function structEntry(label: string, doFn: () => void, undoFn: () => void, dispose?: () => void): StructEntry {

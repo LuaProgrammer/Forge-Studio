@@ -1093,3 +1093,6 @@ canvas.bk-ic { width: 16px !important; height: 16px !important; }
 .nd-pick { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; overflow: hidden; }
 .nd-pick span:last-child { overflow: hidden; text-overflow: ellipsis; }
 .nd-thumb { width: 18px; height: 18px; border-radius: 2px; object-fit: cover; flex: none; }
+.prefs-search { margin-bottom: 8px; }
+.prefs [hidden], .keyed [hidden], .prefs-none[hidden] { display: none !important; }
+.prefs-none { padding: 16px 4px; text-align: center; }

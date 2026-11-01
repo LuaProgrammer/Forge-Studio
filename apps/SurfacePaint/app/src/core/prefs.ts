@@ -21,6 +21,8 @@ export const PREFS = {
   viewMode: 'split' as '3d' | 'split' | '2d', viewSwap: true,
   /** Decal gizmo: Shift snaps to grid steps (a share of the model's size) and angle steps (degrees); its size. */
   decGrid: 0.01, decAngle: 15, decGizmo: 0.75,
+  /** Undo: how many steps are kept (up to 512), and the memory painting steps may use (each holds whole textures). */
+  undoSteps: 120, undoMB: 384,
   /** Depth arrows on a selected planar decal in Surface mode (off: the Depth slider and the gizmo's Z handle set it). */
   decDepthArrows: false,
   /** 'sphere', or 'custom:<path in the Library>' for one of your models (library/previewmodels.ts). */
