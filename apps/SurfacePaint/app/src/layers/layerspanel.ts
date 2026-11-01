@@ -6,7 +6,7 @@ import { editLayer, moveLayer, commitParamEdit, markMaskDirty, layerPreview } fr
 import { CFX_ORDER, CFX_LABEL, userCfxOf } from './contentfx';
 import { genName, migrateGen } from './generators';
 import { library } from '../io/library';
-import { bus, h } from '../util';
+import { bus, h, esc } from '../util';
 import { icon } from '../ui/icons';
 import { iconBtn, slider, showMenu, MenuItem, closeMenus, showMenuBeside } from '../ui/widgets';
 import * as C from '../ui/commands';
@@ -131,17 +131,22 @@ const fxOpen = (L: Layer) => { const o = (L as any).fxOpen; return o === undefin
 /** Editing one layer's own control selects that layer; when it is part of a multi-selection, the selection stays
  *  (the change then goes to every selected layer). */
 function claim(L: Layer) { if (!(isSelected(L) && multiLayers())) C.select(L); }
+/** A compact blend or opacity box with a small arrow, like Substance's (the full name is in the tooltip). */
+function boBtn(cls: string, title: string, text: string) { return h('button.' + cls, { type: 'button', title, html: `<span class="bo-t">${esc(text)}</span>${icon('chevronDown', 8)}` }); }
+const boSet = (b: HTMLElement, text: string) => { const t = b.querySelector('.bo-t'); if (t) t.textContent = text; };
+const MASK_SHORT = ['Norm', 'Mul', 'Add', 'Sub', 'Max', 'Min'];
 function blendOpacity(L: Layer) {
   const ch = chOf();
   const mixed = S.layerCh === 'all' && CH.some((c) => L.chb[c] !== L.chb.color || L.cho[c] !== L.cho.color);
-  const b = h('button.bo-b', { type: 'button', title: 'Blend mode' + (S.layerCh === 'all' ? ' (all channels)' : ' (' + CH_LABEL[ch] + ')'), text: (L.type === 'folder' && L.passthrough ? 'Passthrough' : BLENDS[L.chb[ch]]) + (mixed ? '*' : '') });
+  const full = L.type === 'folder' && L.passthrough ? 'Passthrough' : BLENDS[L.chb[ch]];
+  const b = boBtn('bo-b', 'Blend mode: ' + full + (mixed ? ' (differs between channels)' : '') + (S.layerCh === 'all' ? ' · all channels' : ' · ' + CH_LABEL[ch]), (L.type === 'folder' && L.passthrough ? 'Pass' : BLEND_SHORT[L.chb[ch]] || full) + (mixed ? '*' : ''));
   // measure before claiming: selecting the layer re-draws the list and this button with it
   b.addEventListener('click', (e) => { e.stopPropagation(); const r = b.getBoundingClientRect(); claim(L); showMenuBeside(blendMenu(L, ch), r, { compact: true }); });
-  const o = h('button.bo-o', { type: 'button', title: 'Opacity', text: String(Math.round(L.cho[ch] * 100)) });
+  const o = boBtn('bo-o', 'Opacity', String(Math.round(L.cho[ch] * 100)));
   o.addEventListener('click', (e) => {
     e.stopPropagation(); closeMenus(); const r = o.getBoundingClientRect(); claim(L);
     const pop = h('div.menu.pop', { style: { left: Math.min(r.left - 160, innerWidth - 240) + 'px', top: r.bottom + 2 + 'px' } },
-      slider({ label: 'Opacity', min: 0, max: 1, compact: true, def: 1, get: () => L.cho[ch], set: (v) => { C.setOpacity(L, v); o.textContent = String(Math.round(v * 100)); }, fmt: (v) => String(Math.round(v * 100)) }));
+      slider({ label: 'Opacity', min: 0, max: 1, compact: true, def: 1, get: () => L.cho[ch], set: (v) => { C.setOpacity(L, v); boSet(o, String(Math.round(v * 100))); }, fmt: (v) => String(Math.round(v * 100)) }));
     document.body.appendChild(pop);
     const off = (ev: PointerEvent) => { if (!pop.contains(ev.target as Node)) { pop.remove(); commitParamEdit(); document.removeEventListener('pointerdown', off, true); } };
     setTimeout(() => document.addEventListener('pointerdown', off, true), 0);
@@ -284,12 +289,12 @@ function effectBlendOpacity(L: Layer, e: MaskEffect) {
   const mine = () => { if (!(S.active === L.id && S.effect === e.id)) C.select(L, 'mask', e.id); };
   const done = () => { commitParamEdit(); markMaskDirty(L); bus.emit('layers'); bus.emit('layer-props'); };
   const blends = e.type !== 'levels' && e.type !== 'filter';
-  const b = blends ? h('button.bo-b', { type: 'button', title: 'Blend mode of this effect', text: MASK_BLENDS[e.blend] }) : h('span.bo-b.none');
+  const b = blends ? boBtn('bo-b', 'Blend mode of this effect: ' + MASK_BLENDS[e.blend], MASK_SHORT[e.blend] || MASK_BLENDS[e.blend]) : h('span.bo-b.none');
   if (blends) b.addEventListener('click', (ev) => {
     ev.stopPropagation(); const r = b.getBoundingClientRect(); mine();
     showMenuBeside(MASK_BLENDS.map((n, i) => ({ label: n, checked: e.blend === i, run: () => { editLayer(L, 'effect blend'); e.blend = i; done(); } })), r, { compact: true });
   });
-  const o = h('button.bo-o', { type: 'button', title: 'Opacity of this effect', text: String(Math.round(e.opacity * 100)) });
+  const o = boBtn('bo-o', 'Opacity of this effect', String(Math.round(e.opacity * 100)));
   o.addEventListener('click', (ev) => {
     ev.stopPropagation(); closeMenus(); const r = o.getBoundingClientRect(); mine();
     let started = false;

@@ -21,12 +21,14 @@ import * as C from '../ui/commands';
 import { libraryHelp } from '../ui/dialogs';
 
 type Cat = 'all' | 'favs' | 'smart' | 'materials' | 'alphas' | 'procedural' | 'decals' | 'hdris' | 'smartmasks' | 'generators' | 'filters' | 'brushes';
-const CATS: { id: Cat; label: string; icon: string }[] = [
-  { id: 'all', label: 'All assets', icon: 'texset' }, { id: 'favs', label: 'Favourites', icon: 'star' }, { id: 'smart', label: 'Smart materials', icon: 'smart' }, { id: 'materials', label: 'Materials', icon: 'sphere' }, { id: 'alphas', label: 'Alphas', icon: 'alpha' },
-  { id: 'procedural', label: 'Procedural brushes', icon: 'settings' },
-  { id: 'decals', label: 'Decals', icon: 'decal' }, { id: 'hdris', label: 'Environments', icon: 'env' },
-  { id: 'smartmasks', label: 'Smart masks', icon: 'mask' }, { id: 'generators', label: 'Generators', icon: 'gen' }, { id: 'filters', label: 'Filters', icon: 'filter' },
-  { id: 'brushes', label: 'Brush presets', icon: 'brush' },
+// in groups (a thin divider between them), like Substance's shelf: everything; materials; painting; effects; lighting.
+// 'all' and 'favs' stay first (the count of 'all' adds up the rest).
+const CATS: { id: Cat; label: string; icon: string; g: number }[] = [
+  { id: 'all', label: 'All assets', icon: 'texset', g: 0 }, { id: 'favs', label: 'Favourites', icon: 'star', g: 0 },
+  { id: 'materials', label: 'Materials', icon: 'sphere', g: 1 }, { id: 'smart', label: 'Smart materials', icon: 'smart', g: 1 }, { id: 'smartmasks', label: 'Smart masks', icon: 'mask', g: 1 },
+  { id: 'alphas', label: 'Alphas', icon: 'alpha', g: 2 }, { id: 'procedural', label: 'Procedural brushes', icon: 'settings', g: 2 }, { id: 'decals', label: 'Decals', icon: 'decal', g: 2 }, { id: 'brushes', label: 'Brush presets', icon: 'brush', g: 2 },
+  { id: 'generators', label: 'Generators', icon: 'gen', g: 3 }, { id: 'filters', label: 'Filters', icon: 'filter', g: 3 },
+  { id: 'hdris', label: 'Environments', icon: 'env', g: 4 },
 ];
 const st = { cat: 'materials' as Cat, q: '', size: 84, view: 'grid' as 'grid' | 'list' };
 try { const s = JSON.parse(localStorage.getItem('sp.shelf') || '{}'); Object.assign(st, s); } catch { /* */ }
@@ -154,7 +156,9 @@ function countOf(c: Cat) { const ix: any = library.index; if (!ix) return 0; if 
 function setCat(c: Cat) { st.cat = c; persist(); renderCats(); renderGrid(); }
 function renderCats() {
   catBox.innerHTML = '';
+  let lastG = 0;
   for (const c of CATS) {
+    if (c.g !== lastG) { lastG = c.g; catBox.appendChild(h('span.cat-sep', { 'aria-hidden': 'true' })); }
     const b = h('button.cat', { type: 'button', role: 'tab', title: `${c.label} (${countOf(c.id)})`, 'aria-label': c.label, 'aria-selected': String(st.cat === c.id), html: icon(c.icon, 16) });
     b.addEventListener('click', () => setCat(c.id));
     catBox.appendChild(b);
