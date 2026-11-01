@@ -312,11 +312,14 @@ export function setOpacity(L: Layer, v: number, ch: Ch | 'all' = S.layerCh) {
 }
 
 // ---------------------------------------------------------------- brush alpha + environment
+/** Each alpha choice cancels one still loading (a later pick, or a preset without an alpha, must not be overwritten). */
+let alphaPick = 0;
 export async function setBrushAlpha(a: LibImage | null, kind: 'alpha' | 'decal' = 'alpha') {
-  leaveStamp();
+  leaveStamp(); const pick = ++alphaPick;
   if (!a) { S.brush.alpha = null; bus.emit('brush'); syncLayerTextures(); return; }
   const url = api.libUrl(a.path);
   const tex = await loadTex(url);
+  if (pick !== alphaPick) return;
   if (!tex) { toast('Could not load ' + a.name, 'bad'); return; }
   let useAlpha = kind === 'decal';
   try {
@@ -603,17 +606,19 @@ export async function saveBrushPreset() {
   const doc = { kind: 'brush', version: 1, name: name.trim(), tool: ['brush', 'eraser', 'stencil', 'clone', 'smudge', 'particle'].includes(S.tool) ? S.tool : 'brush', brush: b, ch: JSON.parse(JSON.stringify(S.ch)), particle: { ...S.particle } };
   try { const r = await api.savePreset('brush', name.trim(), doc); await loadLibrary(true); toast('Saved to ' + r.path, 'ok', undefined, 6000); } catch (e: any) { toast('Could not save: ' + e.message, 'bad'); }
 }
-export function applyBrushPreset(doc: any) {
+export async function applyBrushPreset(doc: any) {
   if (!doc?.brush) return;
   const { alpha, ...rest } = doc.brush; Object.assign(S.brush, rest);
   const pb = alpha?.url ? procFromUrl(alpha.url) : null;
+  let wait: Promise<void> | null = null;
   if (pb) setProcBrush(pb, { quiet: true });
-  else if (alpha?.id) { const im = [...(library.index?.alphas || []), ...(library.index?.decals || [])].find((x) => x.id === alpha.id); if (im) setBrushAlpha(im, alpha.id.startsWith('decal') ? 'decal' : 'alpha'); else S.brush.alpha = null; } else S.brush.alpha = null;
+  else if (alpha?.id) { const im = [...(library.index?.alphas || []), ...(library.index?.decals || [])].find((x) => x.id === alpha.id); if (im) wait = setBrushAlpha(im, alpha.id.startsWith('decal') ? 'decal' : 'alpha'); else { alphaPick++; S.brush.alpha = null; } } else { alphaPick++; S.brush.alpha = null; }
   if (doc.ch) for (const k in doc.ch) if ((S.ch as any)[k]) Object.assign((S.ch as any)[k], doc.ch[k]);
   if (doc.particle) Object.assign(S.particle, doc.particle);
   if (doc.tool) setTool(doc.tool);
   bus.emit('brush'); bus.emit('brush-material'); refreshWidgets();
   toast('Brush: ' + doc.name, 'ok');
+  if (wait) await wait;
 }
 
 /** A black fill layer masked by the ink lines generator: toon-style outlines on creases and part borders. */

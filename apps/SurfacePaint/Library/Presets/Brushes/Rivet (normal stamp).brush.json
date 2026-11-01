@@ -1,0 +1,62 @@
+{
+ "kind": "brush",
+ "version": 1,
+ "name": "Rivet (normal stamp)",
+ "description": "One raised rivet per click: drag while pressed to size and turn it. Paints normals only.",
+ "tool": "brush",
+ "brush": {
+  "flow": 1,
+  "opacity": 1,
+  "stretch": 1,
+  "skew": 0,
+  "angle": 0,
+  "angleJitter": 0,
+  "sizeJitter": 0,
+  "flowJitter": 0,
+  "posJitter": 0,
+  "followPath": false,
+  "stamp": true,
+  "pressureSize": true,
+  "pressureFlow": false,
+  "lazy": false,
+  "alpha": {
+   "id": "alpha:Presets/Alphas/Rivet.png",
+   "name": "Rivet",
+   "url": "/lib/Presets/Alphas/Rivet.png",
+   "useAlphaChannel": false
+  },
+  "size": 26,
+  "hardness": 0.6,
+  "spacing": 0.12,
+  "nrm": {
+   "on": true,
+   "mode": "shape",
+   "strength": 1.3,
+   "sunk": false,
+   "url": null,
+   "rel": null,
+   "name": "",
+   "flipG": false
+  }
+ },
+ "ch": {
+  "color": {
+   "on": false
+  },
+  "rough": {
+   "on": false
+  },
+  "metal": {
+   "on": false
+  },
+  "height": {
+   "on": false
+  },
+  "emis": {
+   "on": false
+  },
+  "opacity": {
+   "on": false
+  }
+ }
+}
