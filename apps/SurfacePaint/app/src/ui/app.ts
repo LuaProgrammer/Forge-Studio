@@ -23,6 +23,8 @@ import { library } from '../io/library';
 import { autosaveTime } from '../io/project';
 import { exportSingle, MAPS } from '../io/export';
 import { openMeshFiles, MESH_EXT } from '../io/meshio';
+import { PREFS, setPrefs } from '../core/prefs';
+import { GZ, setGizmoMode, setGizmoSpace, toggleGizmo, mirrorDecal, resetDecalTransform } from '../decals/decalgizmo';
 import { openProjectBlob } from '../io/project';
 import { bus, h, esc, clamp, fmtAgo, randKey } from '../util';
 import { embedBlobs } from '../core/textures';
@@ -153,6 +155,7 @@ export function buildApp(root: HTMLElement) {
   bus.on('sym', () => { const k = JSON.stringify([S.sym.on, S.sym.x, S.sym.y, S.sym.z, S.sym.radial, S.sym.rCount, S.sym.rAxis]); if (k !== symKey) { symKey = k; buildToolprops(toolprops); } });
   bus.on('paths', () => { if (S.tool === 'path') buildToolprops(toolprops); });
   bus.on('decal-sel', () => { if (S.tool === 'decal') buildToolprops(toolprops); });
+  bus.on('gizmo', () => { if (S.tool === 'decal') buildToolprops(toolprops); });
   bus.on('sun', () => refreshWidgets());
   for (const ev of ['geo', 'layers', 'texset-switch']) bus.on(ev, () => { if (S.tool === 'geo') buildToolprops(toolprops); });
   bus.on('display', () => { buildVpBars(vpBars); buildToolprops(toolprops); });
@@ -317,8 +320,20 @@ function buildToolprops(el: HTMLElement) {
       wb.addEventListener('click', () => { C.setWireframe(!S.disp.wire); });
       el.append(wb, h('span.dim.tp-hint', { text: 'Click or drag to fill, in 3D or 2D · Shift erases' }));
     } else if (S.tool === 'decal') {
-      el.append(seg([{ v: 'planar', l: 'Planar', title: 'Straight projection along the surface normal' }, { v: 'wrap', l: 'Wrap', title: 'Follows the surface like a sticker' }, { v: 'uv', l: '2D', title: 'Placed in the UV square (2D view)' }], () => (DEC.sel ? DEC.sel.proj : DEC.def.proj), (v) => C.setDecalProj(v)),
-        h('span.dim.tp-hint', { text: DEC.sel ? 'Drag inside to move · corners scale (Shift: free, Alt: from centre) · just outside a corner rotates' : 'Click the model or the 2D view to place one' }));
+      el.append(seg([{ v: 'planar', l: 'Planar', title: 'Straight projection along the surface normal' }, { v: 'wrap', l: 'Wrap', title: 'Follows the surface like a sticker' }, { v: 'uv', l: '2D', title: 'Placed in the UV square (2D view)' }], () => (DEC.sel ? DEC.sel.proj : DEC.def.proj), (v) => C.setDecalProj(v)));
+      // the manipulator (like Substance's): surface, move, rotate, scale, its space, mirror, reset, show / hide, settings
+      const d3 = !!DEC.sel && DEC.sel.proj !== 'uv';
+      if (d3) {
+        el.append(h('div.sep'),
+          seg([{ v: 'surface', l: 'Surface', title: 'Drag the decal over the model: it hugs the surface' }, { v: 'translate', l: 'Move', title: 'Arrows: move along X, Y or Z, or freely from the middle (Shift: grid steps)' }, { v: 'rotate', l: 'Rotate', title: 'Rings: turn around X, Y or Z, or freely (Shift: angle steps)' }, { v: 'scale', l: 'Scale', title: 'Handles: stretch along X, Y or Z (Z is the projection depth), or all at once (Shift: grid steps)' }], () => GZ.mode, (v) => setGizmoMode(v)),
+          h('button.btn.small' + (GZ.space === 'world' ? '.on' : ''), { type: 'button', text: GZ.space === 'world' ? 'World' : 'Local', title: 'Gizmo axes: the decal’s own (local) or the world’s (keeps decals level with the floor or square to the front)', onclick: () => setGizmoSpace(GZ.space === 'world' ? 'local' : 'world') }),
+          iconBtn('split', 'Mirror horizontally', () => mirrorDecal(false)),
+          h('button.ib', { type: 'button', title: 'Mirror vertically', 'aria-label': 'Mirror vertically', html: `<span style="display:inline-block;transform:rotate(90deg)">${icon('split', 15)}</span>`, onclick: () => mirrorDecal(true) }),
+          iconBtn('refresh', 'Reset: lie flat on the surface again, upright, with the picture’s proportions', () => resetDecalTransform()),
+          h('button.ib' + (GZ.show ? '' : '.off'), { type: 'button', 'aria-pressed': String(GZ.show), title: GZ.show ? 'Hide the gizmo' : 'Show the gizmo', html: icon(GZ.show ? 'eye' : 'eyeOff', 15), onclick: () => toggleGizmo() }),
+          h('button.ib.mini', { type: 'button', title: 'Gizmo settings: grid steps, angle steps, size', 'aria-haspopup': 'dialog', html: icon('chevronDown', 10), onclick: (ev: MouseEvent) => gizmoSettings(ev.currentTarget as HTMLElement) }));
+      }
+      el.append(h('span.dim.tp-hint', { text: !DEC.sel ? 'Click the model or the 2D view to place one' : d3 && GZ.mode !== 'surface' ? 'Drag the gizmo’s arrows, rings or handles · Shift snaps · click off the decal to let go' : 'Drag inside to move · corners scale (Shift: free, Alt: from centre) · just outside a corner rotates' }));
       if (DEC.sel) el.append(h('button.btn.small', { type: 'button', text: 'Bake into layer', onclick: () => C.bakeSelectedDecal() }), h('button.btn.small', { type: 'button', text: 'Done', onclick: () => C.deselectDecal() }));
     } else if (S.tool === 'geo') {
       const L = activeLayer(); const off = L ? hiddenParts(L).length : 0;
@@ -561,6 +576,20 @@ function dropUseMenu(img: { url: string; rel?: string; name: string; embedKey?: 
     { label: 'Emissive', run: as('emis') },
     ...(alpha ? [{ sep: true }, { label: 'Brush alpha', icon: 'alpha', run: () => C.setBrushAlpha(alpha, 'alpha') }] : []),
   ], x, y);
+}
+
+/** The gizmo settings popover: grid steps, angle steps and size (kept in Preferences). */
+let gzPop: HTMLElement | null = null;
+function gizmoSettings(anchor: HTMLElement) {
+  if (gzPop) { gzPop.remove(); gzPop = null; return; }
+  gzPop = h('div.pk-pop.sym-pop', { role: 'dialog', 'aria-label': 'Gizmo settings' }, h('div.ap-head', {}, h('b', { text: 'Gizmo' })),
+    slider({ label: 'Grid steps', min: 0.001, max: 0.1, step: 0.001, def: 0.01, curve: 'log', get: () => PREFS.decGrid ?? 0.01, set: (v) => setPrefs({ decGrid: v }), fmt: (v) => (v * 100).toFixed(v < 0.01 ? 2 : 1) + '%', title: 'Shift while moving or scaling snaps in steps of this share of the model’s size' }),
+    slider({ label: 'Angle steps', min: 1, max: 90, step: 1, def: 15, get: () => PREFS.decAngle ?? 15, set: (v) => setPrefs({ decAngle: v }), fmt: (v) => v + '°', title: 'Shift while rotating snaps every this many degrees' }),
+    slider({ label: 'Size', min: 0.3, max: 3, step: 0.05, def: 0.75, get: () => PREFS.decGizmo ?? 0.75, set: (v) => setPrefs({ decGizmo: v }), fmt: (v) => Math.round(v * 100) + '%' }));
+  document.body.appendChild(gzPop);
+  const r = anchor.getBoundingClientRect(); gzPop.style.left = Math.min(innerWidth - gzPop.offsetWidth - 8, Math.max(8, r.left - 200)) + 'px'; gzPop.style.top = r.bottom + 4 + 'px';
+  const out = (e: Event) => { if (gzPop && !gzPop.contains(e.target as Node) && !anchor.contains(e.target as Node)) { gzPop.remove(); gzPop = null; document.removeEventListener('pointerdown', out, true); } };
+  setTimeout(() => document.addEventListener('pointerdown', out, true));
 }
 
 // ---------------------------------------------------------------- keyboard

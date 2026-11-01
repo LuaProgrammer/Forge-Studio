@@ -13,6 +13,8 @@ export const PREFS = {
   askExportFolder: true,
   /** Interface brightness: -1 darkest … 0 as designed … +1 lightest (ui/theme.ts). */
   uiBrightness: 0,
+  /** Decal gizmo: Shift snaps to grid steps (a share of the model's size) and angle steps (degrees); its size. */
+  decGrid: 0.01, decAngle: 15, decGizmo: 0.75,
   /** 'sphere', or 'custom:<path in the Library>' for one of your models (library/previewmodels.ts). */
   matModel: 'sphere' as string, smartModel: 'sphere' as string, genModel: 'sphere' as string, filterModel: 'sphere' as string,
   loopAngle: 0,

@@ -20,6 +20,7 @@ import { partNameOfFace, facesOfPart, partOn, togglePart, soloPart } from '../la
 import { syncMultiEdit } from '../layers/layers';
 import '../decals/decals';
 import { initDecalTool, decalDown, decalMove, decalUp, decalHandleAt } from '../decals/decaltool';
+import { initDecalGizmo, gizmoDown, gizmoMove, gizmoUp, gizmoHover } from '../decals/decalgizmo';
 import { PREFS } from '../core/prefs';
 import { G, RES, flags, view, modelGroup, modelMesh, wireMesh, wireMat, emisOnly, requestRender, meshMaps, bakeLive } from '../core/core';
 import { TS, applySetMaterials, refreshStaleSets } from '../layers/sets';
@@ -725,7 +726,7 @@ function resize() {
 // ---------------------------------------------------------------- input
 let orbiting = false;
 let movePrev: THREE.Vector3 | null = null;
-let gesture: null | { kind: 'stroke' | 'stroke2d' | 'anchor' | 'pan2d' | 'zoom2d' | 'envrot' | 'poly' | 'movepath' | 'decal' | 'sun' | 'stencil' | 'polyshape' | 'line' | 'line2d' | 'brushadj' | 'pxform' | 'arcbox' | 'sunswing' | 'sungizmo' | 'symdrag'; id: number; mode?: string; v2?: number; moved?: boolean; ox?: number; oy?: number; idx?: number; x?: number; y?: number; v?: number; lu?: number; lv?: number; rem?: number; sx?: number; sy?: number; ss?: number; sr?: number } = null;
+let gesture: null | { kind: 'stroke' | 'stroke2d' | 'anchor' | 'pan2d' | 'zoom2d' | 'envrot' | 'poly' | 'movepath' | 'decal' | 'sun' | 'stencil' | 'polyshape' | 'line' | 'line2d' | 'brushadj' | 'pxform' | 'arcbox' | 'sunswing' | 'sungizmo' | 'symdrag' | 'gizmo'; id: number; mode?: string; v2?: number; moved?: boolean; ox?: number; oy?: number; idx?: number; x?: number; y?: number; v?: number; lu?: number; lv?: number; rem?: number; sx?: number; sy?: number; ss?: number; sr?: number } = null;
 let lastStrokeEnd: THREE.Vector3 | null = null;
 /** Where the last 2D stroke or line ended (Shift+click in the 2D view continues from there). */
 let lastUVEnd: { u: number; v: number } | null = null;
@@ -955,7 +956,9 @@ function onPointerDown(e: PointerEvent) {
   } else if (tool === 'sun') {
     if (aimSun(x, y)) { gesture = { kind: 'sun', id: e.pointerId }; canvas.setPointerCapture(e.pointerId); }
   } else if (tool === 'decal') {
-    if (decalDown(x, y)) { gesture = { kind: 'decal', id: e.pointerId }; canvas.setPointerCapture(e.pointerId); }
+    // the gizmo's handles first (move / rotate / scale), then the decal frame as usual
+    if (gizmoDown(x, y, e.shiftKey)) { gesture = { kind: 'gizmo', id: e.pointerId }; canvas.setPointerCapture(e.pointerId); }
+    else if (decalDown(x, y)) { gesture = { kind: 'decal', id: e.pointerId }; canvas.setPointerCapture(e.pointerId); }
   }
 }
 function onPointerMove(e: PointerEvent) {
@@ -987,6 +990,8 @@ function onPointerMove(e: PointerEvent) {
       else if (gesture.idx === 2) S.stencil.scale = clamp(gesture.ss! * Math.exp((dx - dy) / 250), 0.02, 20);
       else S.stencil.rot = gesture.sr! + dx * 0.4;
       bus.emit('stencil');
+    } else if (gesture.kind === 'gizmo') {
+      gizmoMove(e.clientX, e.clientY, e.shiftKey);
     } else if (gesture.kind === 'decal') {
       decalMove(e.clientX, e.clientY, e);
     } else if (gesture.kind === 'poly') {
@@ -1060,7 +1065,7 @@ function onPointerMove(e: PointerEvent) {
   }
   // snapping on: show where a click would land
   if (e.buttons === 0) { if (S.snap.on && (BRUSH_TOOLS.includes(S.tool) || S.tool === 'path' || S.tool === 'decal')) snapScreen(e.clientX, e.clientY); else hideSnapDot(); }
-  if (e.buttons === 0) { updateCursor(e.clientX, e.clientY); moveCursor2D(e.clientX, e.clientY); if (S.tool === 'path') { setPathHover(e.clientX, e.clientY); pathTip(e.clientX, e.clientY, e.altKey); } polyHover(e.clientX, e.clientY); geoHover(e.clientX, e.clientY); if (S.tool === 'decal') decalMove(e.clientX, e.clientY, e); }
+  if (e.buttons === 0) { updateCursor(e.clientX, e.clientY); moveCursor2D(e.clientX, e.clientY); if (S.tool === 'path') { setPathHover(e.clientX, e.clientY); pathTip(e.clientX, e.clientY, e.altKey); } polyHover(e.clientX, e.clientY); geoHover(e.clientX, e.clientY); if (S.tool === 'decal') { if (gizmoHover(e.clientX, e.clientY)) canvas.style.cursor = 'pointer'; else decalMove(e.clientX, e.clientY, e); } }
 }
 function onPointerUp(e: PointerEvent) {
   orbiting = false; controls.enabled = true;
@@ -1093,6 +1098,7 @@ function onPointerUp(e: PointerEvent) {
     }
   }
   if (gesture.kind === 'decal') decalUp();
+  if (gesture.kind === 'gizmo') gizmoUp(e.clientX, e.clientY);
   if (gesture.kind === 'symdrag') { symDragEnd(); canvas.style.cursor = ''; }
   if (gesture.kind === 'sunswing' || gesture.kind === 'sungizmo') { sunGizmoHot = false; placeSunGizmo(); canvas.style.cursor = ''; bus.emit('display-panel'); bus.emit('sun'); requestRender(); }
   if (gesture.kind === 'arcbox') {
@@ -1158,6 +1164,7 @@ export function initViewport(cv: HTMLCanvasElement) {
   canvas.addEventListener('pointerdown', onPointerDownCapture, { capture: true });
   canvas.addEventListener('wheel', onWheel, { capture: true, passive: false });
   initDecalTool({ scene2d: v2.scene, camera, canvas, toScreen, uvToScreen, screenToUV, in2D: (x, y) => inRect(rects().r2, x, y), tip: showTip });
+  initDecalGizmo(scene);
   controls = new OrbitControls(camera, canvas);
   controls.enableDamping = false; controls.zoomSpeed = 1.1; controls.screenSpacePanning = true;
   setAlt(false);
