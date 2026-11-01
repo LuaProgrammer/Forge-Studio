@@ -577,6 +577,24 @@ export function mirrorInto(src: Decal, dst: Decal, axis: number, plane: number) 
   Object.assign(dst, JSON.parse(JSON.stringify({ ...rest, uv: src.uv })));
   dst.c = m(src.c, true); dst.n = m(src.n, false).normalize(); dst.t = m(src.t, false).negate().normalize(); dst._wrap = undefined;
 }
+/** Symmetry switched on (or a mirror axis added) with a layer selected: its decals that have no mirrored copy yet get
+ *  one on the same layer, kept in step like decals placed with symmetry on (one undo step). Returns how many. */
+export function mirrorUnpaired(axis: number): number {
+  const home = currentDecalHome(); const md = M.model; if (!home || !md?.bbox) return 0;
+  const lone = home.list.filter((d) => d.proj !== 'uv' && !twinOf(d)); if (!lone.length) return 0;
+  const c = md.bbox.getCenter(new THREE.Vector3()); const sz = md.bbox.getSize(new THREE.Vector3());
+  const plane = c.getComponent(axis) + S.sym.off[axis] * sz.getComponent(axis) * 0.5;
+  beginGroup();
+  for (const d of lone) {
+    const key = 'p' + uid(); (d as any).pair = key; (d as any).pairAxis = axis; (d as any).pairPlane = plane;
+    const tw = { ...d, id: uid(), c: d.c.clone(), n: d.n.clone(), t: d.t.clone(), uv: { ...d.uv }, name: d.name + ' (mirror)' } as Decal;
+    mirrorInto(d, tw, axis, plane); (tw as any).pair = key; (tw as any).pairAxis = axis; (tw as any).pairPlane = plane;
+    const sel = DEC.sel; addDecal(home.L, tw, home.list); DEC.sel = sel;
+  }
+  endGroup(lone.length === 1 ? 'mirror decal' : `mirror ${lone.length} decals`);
+  bus.emit('decal-sel'); bus.emit('layers');
+  return lone.length;
+}
 /** The other decal of a mirrored pair. */
 export function twinOf(d: Decal): Decal | null {
   const k = (d as any).pair; if (!k) return null;

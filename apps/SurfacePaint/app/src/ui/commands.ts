@@ -17,7 +17,7 @@ import { frameModel, setViewMode, setEnvironment, updateSymPlane, applyDisplay, 
 import { api, LibMaterial, LibImage, LibSmart } from '../io/api';
 import { applySmart, missingMeshMaps, smartFromLayer, SmartDoc } from '../layers/smart';
 import { renderAllPaths, bakePaths, bakeMaskDecals } from '../paths/paths';
-import { DEC, Decal, DecalSrc, DecalProj, decalEdit, commitDecalEdit, selectDecal, decalHomeOf, decalMaps } from '../decals/decals';
+import { DEC, Decal, DecalSrc, DecalProj, decalEdit, commitDecalEdit, selectDecal, decalHomeOf, decalMaps, mirrorUnpaired } from '../decals/decals';
 import { faceAtUV } from '../painting/stroke';
 import { decalDown, decalUp } from '../decals/decaltool';
 import * as THREE from 'three';
@@ -377,7 +377,12 @@ export { frameModel, setViewMode, frame2D, updateSymPlane, applyDisplay, swapVie
 export function setWireframe(v: boolean) { S.disp.wire = v; S.disp.uvWire = v; applyDisplay(); requestRenderNow(); bus.emit('display'); bus.emit('display-panel'); bus.emit('tool'); }
 const requestRenderNow = () => markDirty([]);
 /** X / Y / Z: switch that mirror plane (turning one on also switches symmetry on). */
-export function toggleSym(axis: 'x' | 'y' | 'z') { S.sym[axis] = !S.sym[axis]; if (S.sym[axis]) S.sym.on = true; symChanged(); }
+export function toggleSym(axis: 'x' | 'y' | 'z') { S.sym[axis] = !S.sym[axis]; if (S.sym[axis]) S.sym.on = true; symChanged(); if (S.sym[axis]) mirrorSelected(); }
+/** The selected layer's decals without a mirrored copy get one (pressing symmetry after placing them). */
+function mirrorSelected() {
+  const ax = (['x', 'y', 'z'] as const).findIndex((a) => S.sym[a]); if (ax < 0) return;
+  const n = mirrorUnpaired(ax); if (n) toast(`Mirrored ${n === 1 ? 'the decal' : n + ' decals'} across ${'XYZ'[ax]} (Ctrl+Z to undo)`, 'ok');
+}
 /** Radial copies on or off. */
 export function toggleRadial() { S.sym.radial = !S.sym.radial; if (S.sym.radial) S.sym.on = true; symChanged(); }
 /** L: symmetry on or off, keeping which planes are picked (X when none is). */
@@ -385,6 +390,7 @@ export function toggleSymmetry() {
   S.sym.on = !S.sym.on;
   if (S.sym.on && !S.sym.x && !S.sym.y && !S.sym.z && !S.sym.radial) S.sym.x = true;
   symChanged(); toast(S.sym.on ? 'Symmetry on' : 'Symmetry off');
+  if (S.sym.on) mirrorSelected();
 }
 export function symChanged() { updateSymPlane(); bus.emit('sym'); }
 export function setAOToColor(v: number) { S.disp.aoToColor = v; updateAOPreview(v); S.dirty = true; }
