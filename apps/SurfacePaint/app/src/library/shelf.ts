@@ -114,7 +114,12 @@ export function mountShelf(el: HTMLElement) {
   chip = h('span.shelf-chip');
   viewBtns = h('div.shelf-views');
   const searchBox = h('div.searchbox', { html: icon('search', 14) }, chip, search);
-  const top = h('div.shelf-top', {}, searchBox, catBox);
+  // rescan beside the search: picks up files added to the Library folder while the app is open (spins while it scans)
+  const rescan = iconBtn('refresh', 'Rescan the Library folder (picks up new files)', async () => {
+    if (rescan.classList.contains('busy')) return; rescan.classList.add('busy');
+    try { await C.refreshLibrary(); } finally { rescan.classList.remove('busy'); }
+  }, 'shelf-rescan');
+  const top = h('div.shelf-top', {}, h('div.shelf-srch', {}, searchBox, rescan), catBox);
   grid = h('div.shelf-grid', { style: { '--ts': st.size + 'px' } as any });
   const foot = h('div.shelf-foot', {}, viewBtns, info, h('div.grow'), sizeBox,
     iconBtn('refresh', 'Rescan the Library folder', () => C.refreshLibrary()),
