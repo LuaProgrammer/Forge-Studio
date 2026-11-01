@@ -137,7 +137,7 @@ export function buildApp(root: HTMLElement) {
     root.classList.toggle('bake-mode', bake);
     toolstrip.hidden = bake; bakeWs.hidden = !bake; bakeOverlay.hidden = !bake;
     // like Substance, baking shows the 3D view only; painting gets the previous layout back
-    if (bake && S.disp.viewMode !== '3d') { viewBeforeBake = S.disp.viewMode; setViewMode('3d'); }
+    if (bake && S.disp.viewMode !== '3d') { viewBeforeBake = S.disp.viewMode; setViewMode('3d', false); }
     else if (!bake && viewBeforeBake) { setViewMode(viewBeforeBake); viewBeforeBake = null; }
     modeBadge.hidden = true;
     if (!bake) bus.emit('layer-props');
@@ -170,6 +170,10 @@ export function buildApp(root: HTMLElement) {
 }
 
 // ---------------------------------------------------------------- menus
+/** F2 is "3D view only", like Substance (F1 2D/3D, F3 2D only, F4 swap); over the Layers panel it renames the layer. */
+let hoverEl: Element | null = null;
+document.addEventListener('pointermove', (e) => { hoverEl = e.target as Element; }, { passive: true, capture: true });
+const overLayers = () => !!hoverEl?.closest?.('.dgroup, .dfloat, .dflyout')?.querySelector('.layers') && !!hoverEl?.closest('.dbody');
 const VIEW_MODES: { v: '3d' | 'split' | '2d'; l: string; key: string; icon: string }[] = [
   { v: 'split', l: '2D / 3D', key: 'F1', icon: 'split' }, { v: '3d', l: '3D only', key: 'F2', icon: 'cube' }, { v: '2d', l: '2D only', key: 'F3', icon: 'square' },
 ];
@@ -620,7 +624,7 @@ function setupShortcuts(canvas: HTMLCanvasElement) {
     { id: 'edit.paste', label: 'Paste layers', group: 'Edit', keys: ['Ctrl+V'], run: () => C.pasteLayersHere(false), when: paint },
     { id: 'edit.pastereplace', label: 'Replace all layers with copied', group: 'Edit', keys: ['Ctrl+Shift+V'], run: () => C.pasteLayersHere(true), when: paint },
     { id: 'edit.prefs', label: 'Preferences', group: 'Edit', keys: ['Ctrl+,'], run: () => preferencesDialog() },
-    { id: 'layer.rename', label: 'Rename layer', group: 'Layers', keys: ['F2'], run: () => renameActive(), when: paint },
+    { id: 'layer.rename', label: 'Rename layer', group: 'Layers', keys: ['F2'], run: () => renameActive(), when: () => paint() && overLayers() },
     { id: 'layer.newpaint', label: 'New paint layer', group: 'Layers', keys: ['Ctrl+Alt+P'], run: () => C.addPaintLayer(), when: paint },
     { id: 'layer.newfill', label: 'New fill layer', group: 'Layers', keys: ['Ctrl+Alt+F'], run: () => C.addFillLayer(null), when: paint },
     { id: 'layer.newfolder', label: 'New folder', group: 'Layers', keys: ['Ctrl+Alt+G'], run: () => C.addFolder(), when: paint },
@@ -648,7 +652,7 @@ function setupShortcuts(canvas: HTMLCanvasElement) {
     { id: 'path.selectall', label: 'Path: select all points (transform box)', group: 'Tools', keys: ['Ctrl+A'], run: () => { if (!selectAllPoints()) toast('Place at least two points first'); }, when: () => pathTool() && pathData.anchors.length > 0 },
     { id: 'path.removelast', label: 'Path: remove last point', group: 'Tools', keys: ['Backspace', 'Delete'], run: () => removeLastPathPoint(), when: pathTool },
     { id: 'view.split', label: '2D and 3D views', group: 'View', keys: ['F1'], run: () => setViewMode('split') },
-    { id: 'view.3d', label: '3D view only', group: 'View', keys: ['Shift+F2'], run: () => setViewMode('3d') },
+    { id: 'view.3d', label: '3D view only', group: 'View', keys: ['F2'], run: () => setViewMode('3d') },
     { id: 'view.2d', label: '2D view only', group: 'View', keys: ['F3'], run: () => setViewMode('2d') },
     { id: 'view.swap', label: 'Swap the views', group: 'View', keys: ['F4'], run: () => swapViews() },
     { id: 'view.frame', label: 'Frame the model', group: 'View', keys: ['F'], run: () => { frameModel(); frame2D(); } },

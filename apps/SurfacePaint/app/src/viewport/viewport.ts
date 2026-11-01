@@ -21,7 +21,7 @@ import { syncMultiEdit } from '../layers/layers';
 import '../decals/decals';
 import { initDecalTool, decalDown, decalMove, decalUp, decalHandleAt, depthArrowsView } from '../decals/decaltool';
 import { initDecalGizmo, gizmoDown, gizmoMove, gizmoUp, gizmoHover } from '../decals/decalgizmo';
-import { PREFS } from '../core/prefs';
+import { PREFS, setPrefs } from '../core/prefs';
 import { G, RES, flags, view, modelGroup, modelMesh, wireMesh, wireMat, emisOnly, requestRender, meshMaps, bakeLive } from '../core/core';
 import { TS, applySetMaterials, refreshStaleSets } from '../layers/sets';
 import { updateSymVisuals, symHandleAt, symDragStart, symDragMove, symDragEnd, setSymHover } from '../painting/symmetry';
@@ -1156,6 +1156,8 @@ function onWheel(e: WheelEvent) {
 
 // ---------------------------------------------------------------- init
 export function initViewport(cv: HTMLCanvasElement) {
+  // the view layout chosen last time
+  if (['3d', 'split', '2d'].includes(PREFS.viewMode)) S.disp.viewMode = PREFS.viewMode; S.disp.swap = PREFS.viewSwap !== false;
   canvas = cv;
   camera = new THREE.PerspectiveCamera(38, 1, 0.01, 100);
   camera.position.set(1.9, 1.2, 4.2);
@@ -1196,8 +1198,9 @@ export function initViewport(cv: HTMLCanvasElement) {
   resize();
   requestAnimationFrame(tick);
 }
-export function setViewMode(m: '3d' | 'split' | '2d') { S.disp.viewMode = m; if (composer) { (composer as any)._w = 0; } requestRender(); bus.emit('display'); bus.emit('viewrects'); }
-export function swapViews() { S.disp.swap = !S.disp.swap; requestRender(); bus.emit('display'); bus.emit('viewrects'); }
+/** `keep`: remember it as the chosen layout (baking switches to 3D only for a while without changing that). */
+export function setViewMode(m: '3d' | 'split' | '2d', keep = true) { S.disp.viewMode = m; if (keep && PREFS.viewMode !== m) setPrefs({ viewMode: m }); if (composer) { (composer as any)._w = 0; } requestRender(); bus.emit('display'); bus.emit('viewrects'); }
+export function swapViews() { S.disp.swap = !S.disp.swap; setPrefs({ viewSwap: S.disp.swap }); requestRender(); bus.emit('display'); bus.emit('viewrects'); }
 export const hidePathOverlay = (v: boolean) => { pathGroup.visible = !v; requestRender(); };
 export { hideRings };
 export function envColorHex() { return hexToRgb(S.disp.bgColor); }
