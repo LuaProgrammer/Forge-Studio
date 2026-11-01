@@ -5,12 +5,12 @@ import { TS } from '../layers/sets';
 import { G, RES, view, modelMesh, modelGroup, uvMesh, subsetMesh, depthScene, depthMesh, markDirty, requestRender, layerRT } from '../core/core';
 import { renderer, makeRT, renderUV, pass, FLOAT_OK, RT, HF } from '../gl/gpu';
 import { matDab2D, MAXD2, dab2Arr, matStencilUV, matSmudge, matCopy, matDilate } from '../gl/shaders';
-import { matDabN, matCovNormal } from '../gl/shaders';
+import { matDabN, matCovNormal, matDab2DN } from '../gl/shaders';
 import { matDab, matCommit, matDepth, matSolidUV, matPick, MAXD, dabArr, dabNArr, dabTArr, matMask } from '../gl/shaders';
 import { M, modelScale, ensureAdjacency } from '../core/model';
 import { fillRT, layerChannels, newMask, newEffect, layerChange, markMaskDirty } from '../layers/layers';
 import { pushHistory, history, H, structEntry } from '../core/history';
-import { getTex } from '../core/textures';
+import { getTex, texError } from '../core/textures';
 import { bus, clamp, hexToRgb, rgbToHex } from '../util';
 import { toast } from '../ui/toast';
 import { geoCover, strokeGeoFlags } from '../layers/geomask';
@@ -145,7 +145,7 @@ export function beginStroke(mode: 'paint' | 'erase', o: { useDepth?: boolean; op
   if (mode === 'paint' && keys.includes('normal')) {
     // the stroke's normals: a buffer like the coverage one, read by the commit (and the live view) as the normal value
     if (!strokeN || strokeN.width !== RES) { strokeN?.dispose(); strokeN = makeRT(RES, RES, { type: HF }); }
-    fillRT(strokeN, [0, 0, 0, 0]); st.nrm = true; values.normal = [0.5, 0.5, 1, 1];
+    fillRT(strokeN, [0, 0, 0, 0]); st.nrm = true; values.normal = [0.5, 0.5, 1, 1]; nrmTex();
     st.src = { mode: { normal: 4 }, tex: { normal: strokeN.texture }, off: new THREE.Vector2(), needOff: false, owned: [] };
   } else if (keys.includes('normal')) values.normal = [0.5, 0.5, 1, 1];
   const kind = o.kind ?? (mode === 'paint' && (S.tool === 'stencil' || S.tool === 'clone' || S.tool === 'smudge') ? S.tool : null);
@@ -188,7 +188,11 @@ export function flushDabs() {
       const batch = st.pending2.slice(i, i + MAXD2);
       batch.forEach((d, j) => dab2Arr[j].set(d.u, d.v, d.r, d.f));
       u2.uCount.value = batch.length;
-      const ac = renderer.autoClear; renderer.autoClear = false; pass(matDab2D, G.stroke); renderer.autoClear = ac;
+      const ac = renderer.autoClear; renderer.autoClear = false; pass(matDab2D, G.stroke);
+      // a normal-map picture: the same stamps paint their normals (the shape mode works from the coverage, below)
+      const nt = st.nrm && strokeN && S.brush.nrm.mode === 'image' ? nrmTex() : null;
+      if (nt) { const un = matDab2DN.uniforms as any; for (const k in u2) if (un[k]) un[k].value = (u2 as any)[k].value; un.uNTex.value = nt; un.uNStr.value = S.brush.nrm.strength; un.uNFlipG.value = S.brush.nrm.flipG ? 1 : 0; pass(matDab2DN, strokeN!); }
+      renderer.autoClear = ac;
     }
     st.pending2.length = 0; st.any = true;
   }
@@ -849,3 +853,4 @@ export function pickAt(uv: THREE.Vector2) {
   toast(`Picked ${S.ch.color.v.toUpperCase()} · roughness ${S.ch.rough.v} · metallic ${S.ch.metal.v}`);
 }
 
+export const _nrmDbg = () => ({ err: S.brush.nrm?.url ? String(texError(S.brush.nrm.url)) : 'no url', url: S.brush.nrm?.url, tex: !!nrmTex(), img: (nrmTex() as any)?.image?.width ?? null, buf: strokeN ? strokeN.width : 0 });

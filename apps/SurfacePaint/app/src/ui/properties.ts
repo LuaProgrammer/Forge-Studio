@@ -449,7 +449,7 @@ function normalDetail(): (HTMLElement | null)[] {
     N.on && N.mode === 'image' ? h('div.row', {}, pickBtn) : null,
     N.on ? slider({ label: 'Strength', min: 0, max: 3, def: 1, get: () => N.strength, set: (v) => (N.strength = v), fmt: (v) => Math.round(v * 100) + '%', title: 'How strongly the detail tilts the surface' }) : null,
     N.on && N.mode === 'image' ? toggleRow('Flip green (DirectX map)', () => N.flipG, (v) => { N.flipG = v; }, 'Normal maps made for DirectX (Unreal, some downloads) have green the other way round: tick if the detail looks lit from below') : null,
-    N.on ? note(N.mode === 'image' ? 'Each stamp lays the picture over the brush, turned with it. Pick a matching alpha for its outline, or a hard round brush. Paints in the 3D view.' : 'The brush’s outline becomes a bevel: pick an alpha (rivet, stitch, panel line) or use the round brush. Paints in the 3D view.', 'dim') : null,
+    N.on ? note(N.mode === 'image' ? 'Each stamp lays the picture over the brush, turned with it. Pick a matching alpha for its outline, or a hard round brush. Works in the 3D and 2D views.' : 'The brush’s outline becomes a bevel: pick an alpha (rivet, stitch, panel line) or use the round brush. Works in the 3D and 2D views.', 'dim') : null,
   ];
 }
 

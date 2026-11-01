@@ -12,7 +12,7 @@ import {
 } from '../layers/layers';
 import { invalidateAllSources, needsMeshMap } from '../layers/masks';
 import { fillWholeLayer, path, live } from '../painting/stroke';
-import { loadTex } from '../core/textures';
+import { loadTex, getTex } from '../core/textures';
 import { frameModel, setViewMode, setEnvironment, updateSymPlane, applyDisplay, frame2D, swapViews, maskView, setMaskView } from '../viewport/viewport';
 import { api, LibMaterial, LibImage, LibSmart } from '../io/api';
 import { applySmart, missingMeshMaps, smartFromLayer, SmartDoc } from '../layers/smart';
@@ -609,6 +609,7 @@ export async function saveBrushPreset() {
 export async function applyBrushPreset(doc: any) {
   if (!doc?.brush) return;
   const { alpha, ...rest } = doc.brush; Object.assign(S.brush, rest);
+  if (S.brush.nrm?.url) getTex(S.brush.nrm.url);   // start loading a normal-map picture now, not on the first stroke
   const pb = alpha?.url ? procFromUrl(alpha.url) : null;
   let wait: Promise<void> | null = null;
   if (pb) setProcBrush(pb, { quiet: true });

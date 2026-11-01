@@ -380,17 +380,36 @@ void main(){
 // 2D-view painting: round dabs placed directly in UV space
 export const MAXD2 = 32;
 export const dab2Arr = Array.from({ length: MAXD2 }, () => new THREE.Vector4());
-export const matDab2D = passMat(`uniform vec4 uD[${MAXD2}]; uniform int uCount; uniform float uHard; uniform sampler2D uAlpha; uniform float uUseAlpha, uAlphaA; uniform vec3 uShape; varying vec2 vUv;
+/** Dabs painted in the 2D view (in the UV square). With NRM: a normal-map picture over each stamp, turned with it; the
+ *  UV axes are the tangent-space axes, so its normal only turns with the stamp (premultiplied, coverage in alpha). */
+const DAB2D_FS = (NRM: boolean) => `uniform vec4 uD[${MAXD2}]; uniform int uCount; uniform float uHard; uniform sampler2D uAlpha; uniform float uUseAlpha, uAlphaA; uniform vec3 uShape; varying vec2 vUv;
+${NRM ? 'uniform sampler2D uNTex; uniform float uNStr, uNFlipG;' : ''}
 void main(){
   float inv = 1.0; float cs = cos(uShape.z), sn = sin(uShape.z);
+  ${NRM ? 'vec3 nacc = vec3(0.0); float aacc = 0.0;' : ''}
   for(int i=0;i<${MAXD2};i++){ if(i>=uCount) break;
     vec2 q = (vUv - uD[i].xy)/uD[i].z; float f;
     q = vec2(cs*q.x + sn*q.y, -sn*q.x + cs*q.y); q.x -= uShape.y*q.y; q.x /= uShape.x;
     if(uUseAlpha>0.5){ if(abs(q.x)>1.0||abs(q.y)>1.0) continue; vec4 a = texture2D(uAlpha, q*0.5+0.5); f = uAlphaA>0.5 ? a.a : dot(a.rgb, vec3(0.333)); }
     else { float d = length(q); if(d>=1.0) continue; f = 1.0 - smoothstep(uHard, 1.0, d); }
-    inv *= 1.0 - f*uD[i].w; }
-  float a = 1.0-inv; if(a<=0.0) discard; gl_FragColor = vec4(a);
-}`, { uD: { value: dab2Arr }, uCount: { value: 0 }, uHard: { value: 0.5 }, uAlpha: { value: null }, uUseAlpha: { value: 0 }, uAlphaA: { value: 0 }, uShape: { value: new THREE.Vector3(1, 0, 0) } }, ACCUM);
+    inv *= 1.0 - f*uD[i].w;
+    ${NRM ? `{
+      vec4 m = texture2D(uNTex, clamp(q*0.5+0.5, 0.0, 1.0)); vec3 nd = m.xyz*2.0 - 1.0; if(uNFlipG > 0.5) nd.y = -nd.y;
+      nd.xy *= uNStr; nd = normalize(vec3(nd.xy, max(nd.z, 0.05)));
+      vec3 nts = normalize(vec3(nd.x*cs - nd.y*sn, nd.x*sn + nd.y*cs, nd.z));
+      float wi = f*uD[i].w; float an = wi + aacc*(1.0 - wi);
+      nacc = an > 1e-5 ? (nts*wi + nacc*aacc*(1.0 - wi))/an : nacc; aacc = an;
+    }` : ''}
+  }
+  float a = 1.0-inv; if(a<=0.0) discard;
+  ${NRM ? 'if(aacc < 0.004) discard; gl_FragColor = vec4(normalize(nacc)*0.5 + 0.5, aacc);' : 'gl_FragColor = vec4(a);'}
+}`;
+const dab2DUniforms = () => ({ uD: { value: dab2Arr }, uCount: { value: 0 }, uHard: { value: 0.5 }, uAlpha: { value: null }, uUseAlpha: { value: 0 }, uAlphaA: { value: 0 }, uShape: { value: new THREE.Vector3(1, 0, 0) } });
+export const matDab2D = passMat(DAB2D_FS(false), dab2DUniforms(), ACCUM);
+export const matDab2DN = passMat(DAB2D_FS(true), { ...dab2DUniforms(), uNTex: { value: null }, uNStr: { value: 1 }, uNFlipG: { value: 0 } }, {
+  blending: THREE.CustomBlending, blendEquation: THREE.AddEquation,
+  blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
+});
 
 // push colour into the empty gutter around UV islands so mip-mapping and filtering never sample black
 export const matDilate = passMat(`uniform sampler2D uTex, uMask; uniform vec2 uTexel; uniform float uStep, uFirst; varying vec2 vUv;
