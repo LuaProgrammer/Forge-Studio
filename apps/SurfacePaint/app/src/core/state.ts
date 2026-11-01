@@ -142,6 +142,10 @@ export const S = {
     envId: 'studio', exposure: 1, envRot: 0, envIntensity: 1, bg: 'solid' as 'solid' | 'env', bgBlur: 0.6, bgColor: '#2a2a2a',
     tone: 'aces', glowCover: true as boolean, bloom: true, bloomStrength: 0.45, light: 0.6, sunAz: 0.6, sunEl: 51.3, sunFollowEnv: true, sunCam: false, sunCamAz: 35, sunCamEl: 30, sunGizmo: true, wire: false, uvWire: false,
     tint: '#ffffff', strength: 1.5, colorTint: '#ffffff', normalStrength: 1, normalFormat: 'gl' as 'gl' | 'dx', aoToColor: 0,
+    /** Flat outdoor light from all around (Roblox's OutdoorAmbient), off unless the Roblox preview is on. */
+    ambient: 0,
+    /** Preview like Roblox: on, its time of day (like Lighting.ClockTime) and the settings it replaced (put back when off). */
+    roblox: false, clock: 14.5, robloxPrev: null as Record<string, any> | null,
     /** Roblox SurfaceAppearance.AlphaMode: the opacity channel goes into the ColorMap alpha unless off. */
     alphaMode: 'off' as 'off' | 'transparency' | 'overlay',
     /** Opacity below this is cut away in the viewport (alpha clip). */

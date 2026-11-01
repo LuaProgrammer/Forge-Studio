@@ -90,11 +90,12 @@ export function composite() {
 // ---------------------------------------------------------------- painting: the layers below, kept
 // While a stroke goes on, nothing under the painted layer changes: the stack up to it is kept per channel, so each
 // update only blends the painted layer and the ones above it (a tall stack paints as fast as a short one). Dropped
-// when anything below has to update (a mask or fill), and when the stroke ends. Only for stacks where it pays, and up
-// to 2K textures (it holds one half-float texture per painted channel).
+// when anything below has to update (a mask or fill), and when the stroke ends. Only for stacks where it pays. Up to
+// 2K it is kept exactly (half-float); at 4K the 8-bit channels (colour, roughness, metal, emissive, opacity: their
+// maps are 8-bit anyway) are kept in 8 bits to spare video memory (64 MB each instead of 134), height and normals exact.
 const below = { stroke: null as unknown, idx: -1, rts: {} as Partial<Record<Ch, RT>> };
 function dropBelow() { for (const k in below.rts) below.rts[k as Ch]!.dispose(); below.rts = {}; below.stroke = null; below.idx = -1; }
-export const _belowStats = { hits: 0, fills: 0, off: false };
+export const _belowStats = { hits: 0, fills: 0, off: false, lowp: false };
 let keepOff = false;   // anchor points in the stack: their captures read the stack mid-way, keep nothing
 
 /** Run the stack for one channel (up to and including `stopAfter` when given). Returns [result, spare] buffers. */
@@ -106,7 +107,7 @@ function compositeChannel(ch: Ch, list: Leaf[], stopAfter?: Layer, base?: number
   const stopIdx = !stopAfter ? 0 : stopAfter.type === 'folder' ? Math.max(order!.get(stopAfter)!, ...[...walk(stopAfter.children)].map((x) => order!.get(x.L)!)) : order!.get(stopAfter)!;
   // the kept stack below the painted layer: start from it
   let from = 0, keepAt = -1;
-  const si = st && !stopAfter && !base && RES <= 2048 && !keepOff && !_belowStats.off ? list.findIndex((x) => x.L === st.layer) : -1;
+  const si = st && !stopAfter && !base && !keepOff && !_belowStats.off ? list.findIndex((x) => x.L === st.layer) : -1;
   if (si >= 3) {
     if (below.stroke !== st || below.idx !== si) { dropBelow(); below.stroke = st; below.idx = si; }
     const kept = below.rts[ch];
@@ -114,7 +115,10 @@ function compositeChannel(ch: Ch, list: Leaf[], stopAfter?: Layer, base?: number
   }
     for (let li = from; li < list.length; li++) {
       const { L, op, chain } = list[li];
-      if (li === keepAt) { const k = below.rts[ch] = makeRT(RES, RES, { type: HF }); copyInto(src, k); _belowStats.fills++; }
+      if (li === keepAt) {
+        const lowp = (RES > 2048 || _belowStats.lowp) && ch !== 'height' && ch !== 'normal';
+        const k = below.rts[ch] = makeRT(RES, RES, lowp ? {} : { type: HF }); copyInto(src, k); _belowStats.fills++;
+      }
       if (order && order.get(L)! > stopIdx) break;
       const gc = geoCover(L); u.uHasGeo.value = gc ? 1 : 0; u.uGeoT.value = gc ? gc.texture : null;
       // emission: an opaque base colour on top covers the glow underneath, even when the layer paints no emissive itself

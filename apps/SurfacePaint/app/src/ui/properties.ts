@@ -21,6 +21,7 @@ import { library } from '../io/library';
 import { api } from '../io/api';
 import { M } from '../core/model';
 import { bus, h, hexToRgb, rgbToHex, randKey } from '../util';
+import { paletteStrip } from './palettes';
 import { slider, colorRow, selectRow, toggleRow, seg, section, iconBtn, btn, note, emptyState, refreshWidgets, dial, sub, soloable, showMenu, helpTip, showMenuBeside } from './widgets';
 import { ASSET_MIME } from '../layers/layerspanel';
 import { icon } from './icons';
@@ -473,7 +474,7 @@ function colorBlock(get: () => string, set: (c: string) => void, start: () => vo
   // just the picker, hex and eyedropper (no swatches)
   const reset = def ? btn('Reset', () => apply(def), 'small ghost', 'Back to the default colour ' + def.toUpperCase()) : null;
   if (reset && get().toLowerCase() === def.toLowerCase()) reset.hidden = true;
-  return h('div.cblock', {}, h('div.cb-top', {}, big, h('div.cb-side', {}, hex, h('div.row', {}, pick, reset || ''))));
+  return h('div.cblock', {}, h('div.cb-top', {}, big, h('div.cb-side', {}, hex, h('div.row', {}, pick, reset || ''))), paletteStrip(apply, get));
 }
 
 // ---------------------------------------------------------------- fill layers

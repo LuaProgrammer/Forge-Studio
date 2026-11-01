@@ -26,7 +26,9 @@ export const MAPS = [
 export type MapKind = (typeof MAPS)[number]['kind'] | 'height' | 'emisRGB';
 
 const clean = (x: string) => x.replace(/[^\w\-]+/g, '_').replace(/^_+|_+$/g, '');
-export const exportBase = () => clean(S.name || 'surface') || 'surface';
+/** A name added to every exported file (each variant when exporting them all). */
+export const exportNaming = { suffix: '', noAsk: false };
+export const exportBase = () => (clean(S.name || 'surface') || 'surface') + (exportNaming.suffix ? '_' + clean(exportNaming.suffix) : '');
 /** File prefix for the active texture set: name_Set when the mesh has several sets. */
 export const setPrefix = () => exportBase() + (TS.sets.length > 1 ? '_' + (clean(TS.sets[TS.cur].name) || 'Set' + TS.cur) : '');
 
@@ -133,7 +135,7 @@ async function deliver(folder: string, pending: { name: string; data: Blob | Pro
   const files = await Promise.all(pending.map(async (f) => ({ name: f.name, data: await f.data })));
   if (isOnline()) {
     // ask where to save, starting in the chosen export folder (the app's Exports folder unless you picked another)
-    if (PREFS.askExportFolder !== false) {
+    if (PREFS.askExportFolder !== false && !exportNaming.noAsk) {
       const info = await api.info().catch(() => null);
       try {
         const r = await api.browseFolder(`Save ${files.length === 1 ? files[0].name : files.length + ' files'} in…`, exportTarget.dir || info?.exports || null);

@@ -23,6 +23,8 @@ export const PREFS = {
   decGrid: 0.01, decAngle: 15, decGizmo: 0.75,
   /** Undo: how many steps are kept (up to 512), and the memory painting steps may use (each holds whole textures). */
   undoSteps: 120, undoMB: 384,
+  /** Colour palettes kept for every project, and the palette shown ('project', 'recent' or a palette's name). */
+  palettes: [] as { name: string; colors: string[] }[], paletteSel: 'project' as string,
   /** Depth arrows on a selected planar decal in Surface mode (off: the Depth slider and the gizmo's Z handle set it). */
   decDepthArrows: false,
   /** 'sphere', or 'custom:<path in the Library>' for one of your models (library/previewmodels.ts). */

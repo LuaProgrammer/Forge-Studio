@@ -7,13 +7,15 @@ import { api, isOnline } from '../io/api';
 import { openMeshPath, openMeshFiles, MESH_EXT, meshFromFiles, loadMeshFromPath } from '../io/meshio';
 import { addHighPoly } from '../baking/bake';
 import { openProjectByName, openProjectBlob, saveProject } from '../io/project';
-import { exportRoblox, exportGLB, MAPS, exportBase, exportTarget, saveExportTarget, BUILTIN_PRESETS, ExportPreset, ExportOut, PACK_SRC, exportWithPreset } from '../io/export';
+import { exportRoblox, exportGLB, MAPS, exportBase, exportTarget, saveExportTarget, BUILTIN_PRESETS, ExportPreset, ExportOut, PACK_SRC, exportWithPreset, exportNaming } from '../io/export';
+import { VAR, forEachVariant } from '../layers/variants';
 import { library, loadLibrary } from '../io/library';
 import { h, esc, fmtAgo, fmtBytes, bus } from '../util';
 import { modal, btn, colorRow, slider, sub, note, selectRow, toggleRow } from './widgets';
 import { PREFS, PREFS_DEFAULT, setPrefs, resetPrefs } from '../core/prefs';
 import { commands, keysOf, shortcutEditor, resetKeys } from './shortcuts';
 import { icon } from './icons';
+import { exportNotes } from '../io/exportcheck';
 import { toast } from './toast';
 
 async function confirmDiscard(): Promise<boolean> {
@@ -111,7 +113,7 @@ export async function openProjectDialog() {
 }
 
 // ---------------------------------------------------------------- export
-export async function exportDialog() {
+export async function exportDialog(o: { variants?: boolean } = {}) {
   if (!M.model) return;
   const size = h('select.sel', { 'aria-label': 'Export size' }, ...SIZES().filter((s) => s <= RES).map((s) => h('option', { value: s, text: sizeLabel(s), selected: s === Math.min(S.exportSize, RES) ? '' : undefined }))) as HTMLSelectElement;
   const checks = MAPS.map((m) => { const cb = h('input', { type: 'checkbox', checked: '' }) as HTMLInputElement; return { m, cb, el: h('label.tg', {}, cb, h('span.tg-box'), h('span.tg-lab', { text: m.label }), h('span.mono.dim', { text: exportBase() + m.suffix + '.png' })) }; });
@@ -150,22 +152,54 @@ export async function exportDialog() {
     presetInfo.append(h('div.row', {}, btn(P ? 'Edit as a new preset…' : 'New preset…', async () => { const np = await presetEditor(P || BUILTIN_PRESETS[0]); if (np) { allPresets.push(np); presetSel.appendChild(h('option', { value: String(allPresets.length - 1), text: np.name + ' (yours)' })); presetSel.value = String(allPresets.length - 1); showPreset(); } }, 'small ghost')));
   };
   presetSel.addEventListener('change', showPreset);
+  // things worth knowing before the maps go to Roblox (they never stop the export)
+  const notesBox = h('div.exp-notes');
+  const showNotes = () => {
+    notesBox.innerHTML = ''; const ns = exportNotes(+size.value, presetIx < 0);
+    notesBox.hidden = !ns.length; if (!ns.length) return;
+    notesBox.append(h('div.exp-notes-h', { html: icon('warn', 13) + '<span>Before you export</span>' }),
+      ...ns.map((n) => h('div.exp-note.' + n.level, {}, h('span.exp-dot'), h('span', { text: n.text }))));
+  };
+  size.addEventListener('change', showNotes); presetSel.addEventListener('change', showNotes);
   const body = h('div.form', {},
+    notesBox,
     h('label.field.inline', {}, h('span', { text: 'Preset' }), presetSel), presetInfo,
     h('div.field', {}, h('span', { text: PREFS.askExportFolder !== false ? 'Save to (you pick the folder when you export; it starts here)' : 'Save to' }), where, h('div.row.wrap', {}, ...whereBtns),
       h('label.tg', {}, subCb, h('span.tg-box'), h('span.tg-lab', { text: `Put the files in a folder named “${exportBase()}”` }))),
     robloxBox,
     h('label.field.inline', {}, h('span', { text: 'Size' }), size),
-    h('p.note', { text: 'Roblox takes SurfaceAppearance maps up to 4096 × 4096 (4K). Larger maps cost more memory in game, so use 4K for hero assets.' }),
+    h('p.note', { text: 'Roblox’s texture guide recommends PBR maps up to 1024 × 1024 (the most for characters and clothing). Larger maps cost more memory and may be shrunk in game.' }),
   );
   robloxBox.append(h('p.note', { text: 'Comes with a README and a Luau snippet that wires up the SurfaceAppearance.' }),
     h('div.checks', {}, ...checks.map((c) => c.el),
       h('label.tg', {}, meshCb, h('span.tg-box'), h('span.tg-lab', { text: 'Mesh with these UVs (.obj)' }), M.model.uvGenerated ? h('span.warn-t', { text: 'needed: UVs were generated here' }) : '')));
-  showPreset();
-  const v = await modal('Export textures', body, [{ label: 'Cancel', value: null }, { label: 'Textured glTF', value: 'gltf' }, { label: 'Textured GLB', value: 'glb' }, { label: 'Export', value: 'go', primary: true }], { width: 560 });
+  showPreset(); showNotes();
+  // variants: one set of maps per variant, each named after it
+  const nVar = VAR.list.length;
+  if (nVar) body.appendChild(h('p.note', { text: `This project has ${nVar} variant${nVar === 1 ? '' : 's'}: “Export all variants” writes one set of maps for each (${VAR.list.map((x) => x.name).join(', ')}), with the variant’s name in the file names.` }));
+  const buttons = [{ label: 'Cancel', value: null }, { label: 'Textured glTF', value: 'gltf' }, { label: 'Textured GLB', value: 'glb' },
+    ...(nVar ? [{ label: `Export all ${nVar} variants`, value: 'variants', primary: !!o.variants }] : []), { label: 'Export', value: 'go', primary: !o.variants }];
+  const v = await modal('Export textures', body, buttons, { width: 560 });
   if (!v) return;
   Object.assign(exportTarget, T); saveExportTarget();
   S.exportSize = +size.value;
+  if (v === 'variants') {
+    // pick the folder once for all of them
+    if (PREFS.askExportFolder !== false) {
+      try { const r = await api.browseFolder(`Save the ${nVar} variants in…`, exportTarget.dir || info?.exports || null); if (!r.path) { toast('Export cancelled'); return; } exportTarget.dir = r.path.replace(/\//g, info?.platform === 'win32' ? '\\' : '/'); saveExportTarget(); } catch { /* no folder picker (browser) */ }
+    }
+    const maps: Record<string, boolean> = {}; for (const c of checks) maps[c.m.kind] = c.cb.checked;
+    exportNaming.noAsk = true;
+    try {
+      await forEachVariant(async (vr) => {
+        exportNaming.suffix = vr.name;
+        if (presetIx >= 0) await exportWithPreset(allPresets[presetIx], +size.value); else await exportRoblox({ size: +size.value, maps, mesh: meshCb.checked });
+      });
+      toast(`Exported ${nVar} variants`, 'ok');
+    } catch (e: any) { toast('Export failed: ' + e.message, 'bad'); }
+    finally { exportNaming.suffix = ''; exportNaming.noAsk = false; }
+    return;
+  }
   try {
     if (v === 'glb' || v === 'gltf') { await exportGLB(+size.value, v); return; }
     try { localStorage.setItem('sp.exportPreset', presetIx >= 0 ? allPresets[presetIx].name : ''); } catch { /* */ }

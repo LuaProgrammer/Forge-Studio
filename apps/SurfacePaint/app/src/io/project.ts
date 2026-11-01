@@ -3,6 +3,7 @@ import { warmGenerators } from '../layers/masks';
 import JSZip from 'jszip';
 import * as THREE from 'three';
 import { Decal, decalJSON, decalFromJSON } from '../decals/decals';
+import { variantsJSON, variantsFromJSON } from '../layers/variants';
 import { S, CH, Ch, Layer, MaterialSource, MapKey, MeshMap, allLayers, appBusy } from '../core/state';
 import { RES, allocResolution, layerRT, markAll, meshMaps, updateAOPreview } from '../core/core';
 import { M, MeshData, setModel, renderMask, checkHealth } from '../core/model';
@@ -96,7 +97,7 @@ export async function buildProjectZip(): Promise<Blob> {
   const doc = {
     app: 'SurfacePaint', format: FORMAT, name: S.name, res: RES, active: S.active,
     mesh: { pos: md.pos.length, nrm: md.nrm.length, uv: md.uv.length, uvGenerated: !!md.uvGenerated, uvMethod: md.uvMethod, meshes: md.meshes || 1, sourcePath: md.sourcePath || null, sourceMtime: md.sourceMtime || null, partNames: md.partNames || null, partMat: md.partMat || null, setNames: md.setNames || null, split: md.split || 'material' },
-    sets, activeSet: TS.cur, disp: S.disp, sym: S.sym, exportSize: S.exportSize, bake: { ...S.bake, hp: S.bake.hp }, saved: new Date().toISOString(),
+    sets, activeSet: TS.cur, disp: S.disp, sym: S.sym, palette: (S as any).palette || [], variants: variantsJSON(), exportSize: S.exportSize, bake: { ...S.bake, hp: S.bake.hp }, saved: new Date().toISOString(),
   };
   zip.file('project.json', JSON.stringify(doc, null, 1));
   return zip.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 3 } });
@@ -235,6 +236,7 @@ async function openProjectBlobNow(blob: Blob, projectName: string | null) {
   // prepare every generator program the project uses at once (in parallel where the driver can), before drawing
   { const types: number[] = []; const walk = (ls: any[]) => { for (const m of ls || []) { for (const em of m.mask?.effects || []) if (em.type === 'generator' && em.p?.type != null) types.push(+em.p.type); if (m.gen?.type) types.push(+m.gen.type); walk(m.children); } };
     for (const ds of docSets) walk(ds.layers); await warmGenerators(types); }
+  const allIds = new Map<number, number>();   // saved layer id → new, across every set (variants refer to layers by id)
   await forEachSet(async (t, si) => {
     const ds = docSets[si] || docSets.find((x) => x.name === t.name); if (!ds) return;
     t.description = ds.description || ''; t.visible = ds.visible ?? true;
@@ -247,15 +249,18 @@ async function openProjectBlobNow(blob: Blob, projectName: string | null) {
       meshMaps[k as MeshMap] = rt;
     }
     remapRefs();
+    for (const [a, b] of idMap) allIds.set(a, b);
     const ids = allLayers(); const act = typeof ds.active === 'number' ? (idMap.get(ds.active) ?? null) : null; idMap.clear();
     S.active = act != null && ids.find((l) => l.id === act) ? act : (S.layers[S.layers.length - 1]?.id ?? null);
     S.target = 'content'; S.effect = null;
     syncLayerTextures(); renderAllPaths(); markAll();
   });
   if (doc.activeSet) switchSet(doc.activeSet, true);
+  variantsFromJSON(doc.variants, allIds);
   applySetMaterials(); checkHealth();
   // the view order is a layout choice of yours, not part of a project
   // the view layout (2D / 3D, which side) is the app's, kept in Preferences: not taken from the project
+  (S as any).palette = Array.isArray(doc.palette) ? doc.palette.filter((c: any) => typeof c === 'string') : []; bus.emit('palettes');
   if (doc.disp) { const { swap: _s, viewMode: _m, ...rest } = doc.disp; void _s; void _m; Object.assign(S.disp, rest); }
   if (doc.sym) { Object.assign(S.sym, doc.sym); if (doc.sym.on === undefined) S.sym.on = !!(doc.sym.x || doc.sym.y || doc.sym.z || doc.sym.radial); S.sym.rOff = S.sym.rOff || [0, 0, 0]; S.sym.rSpan = S.sym.rSpan ?? 360; }
   updateSymPlane();

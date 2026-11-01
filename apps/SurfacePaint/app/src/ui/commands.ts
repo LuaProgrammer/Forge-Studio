@@ -396,6 +396,31 @@ export function toggleSymmetry() {
   symChanged(); toast(S.sym.on ? 'Symmetry on' : 'Symmetry off');
   if (S.sym.on) mirrorSelected();
 }
+// ---------------------------------------------------------------- preview like Roblox
+// An approximation of a default Roblox place with Future lighting: the sun where ClockTime puts it, grey outdoor
+// ambient, the sky's reflections, a filmic tone curve, no baked AO in the colour (SurfaceAppearance has no AO map).
+// It is a preview only: check the final look in Studio.
+const ROBLOX_KEYS = ['envId', 'envIntensity', 'exposure', 'light', 'ambient', 'sunAz', 'sunEl', 'sunFollowEnv', 'sunCam', 'tone', 'bg', 'bgColor', 'aoToColor'] as const;
+/** The sun for a Roblox ClockTime (hours), at Roblox's default latitude: east in the morning, south at noon. */
+export function robloxSun(clock: number) {
+  const lat = THREE.MathUtils.degToRad(41.7), hA = THREE.MathUtils.degToRad((clock - 12) * 15);
+  const el = Math.asin(Math.max(-1, Math.min(1, Math.cos(lat) * Math.cos(hA))));
+  const az = Math.atan2(-Math.sin(hA), Math.cos(hA) * Math.sin(lat));
+  return { sunEl: Math.max(-85, Math.min(89, THREE.MathUtils.radToDeg(el))), sunAz: az };
+}
+export function setRobloxLook(on: boolean) {
+  const d = S.disp as any;
+  if (on === !!d.roblox) return;
+  if (on) {
+    d.robloxPrev = Object.fromEntries(ROBLOX_KEYS.map((k) => [k, d[k]]));
+    Object.assign(d, { envId: 'studio', envIntensity: 0.6, exposure: 1, light: 1.4, ambient: 0.35, sunFollowEnv: false, sunCam: false, tone: 'aces', bg: 'solid', bgColor: '#8fb6e0', aoToColor: 0 }, robloxSun(d.clock ?? 14.5));
+    setEnv(null);
+  } else if (d.robloxPrev) { Object.assign(d, d.robloxPrev); d.robloxPrev = null; }
+  d.roblox = on; updateAOPreview(d.aoToColor); applyDisplay(); bus.emit('display'); bus.emit('display-panel');
+  toast(on ? 'Previewing like Roblox (approximate: check the final look in Studio)' : 'Back to your own lighting', '', undefined, 2500);
+}
+export function setRobloxClock(t: number) { const d = S.disp as any; d.clock = t; if (d.roblox) { Object.assign(d, robloxSun(t)); applyDisplay(); } }
+
 /** Mirror the selected paint layer's pixels across the symmetry plane (keep the + side, or the − side). */
 export function mirrorPaint(keep: 1 | -1, L: Layer | null = activeLayer()) {
   if (!L || L.type !== 'paint') { toast('Select a paint layer to mirror its paint'); return; }

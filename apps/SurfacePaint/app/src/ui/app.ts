@@ -24,7 +24,8 @@ import { isOnline, api } from '../io/api';
 import { library } from '../io/library';
 import { autosaveTime } from '../io/project';
 import { exportSingle, MAPS } from '../io/export';
-import { openMeshFiles, MESH_EXT } from '../io/meshio';
+import { openMeshFiles, MESH_EXT, meshFromFiles } from '../io/meshio';
+import { addHighPoly } from '../baking/bake';
 import { PREFS, setPrefs } from '../core/prefs';
 import { GZ, setGizmoMode, setGizmoSpace, toggleGizmo, mirrorDecal, resetDecalTransform } from '../decals/decalgizmo';
 import { openProjectBlob } from '../io/project';
@@ -440,7 +441,7 @@ function buildVpBars(el: HTMLElement) {
     sel.addEventListener('change', () => C.view(sel.value, which));
     return h('div.vp-bar.' + (which === '3d' ? 'v3' : 'v2'), {}, h('span.vp-tag', { text: which === '3d' ? '3D' : '2D' }), sel,
       which === '2d' ? iconBtn('frame', 'Frame the texture', () => frame2D(), 'mini') : iconBtn('frame', 'Frame the model', () => frameModel(), 'mini'),
-      which === '3d' ? glowBtn() : '', ...navBtns(), ...(which === '3d' && S.mode === 'paint' ? [h('span.vp-sep'), ...symSnapControls()] : []));
+      which === '3d' ? glowBtn() : '', which === '3d' ? robloxBtn() : '', ...navBtns(), ...(which === '3d' && S.mode === 'paint' ? [h('span.vp-sep'), ...symSnapControls()] : []));
   };
   el.append(mk('3d'), mk('2d'), dropHints());
   placeVpBars(el);
@@ -460,6 +461,12 @@ function navBtns(): HTMLElement[] {
 /** Channel solo: one dot per channel; click to see only that channel, again for the material. */
 function soloDots() {
   return h('span.solo-dots', {}, ...CH.map((c) => h('button.solo-dot' + (S.disp.view === c ? '.on' : ''), { type: 'button', title: `Solo ${CH_LABEL[c]}${S.disp.view === c ? ' (click again for the material)' : ''}`, style: { '--dc': CH_DOT[c] } as any, onclick: () => C.view(S.disp.view === c ? 'pbr' : c, '3d') })));
+}
+/** Preview like Roblox (approximate lighting), on and off in one click to compare. */
+function robloxBtn() {
+  const on = !!(S.disp as any).roblox;
+  const b = iconBtn('env', on ? 'Previewing like Roblox: click to go back to your own lighting' : 'Preview like Roblox (approximate Future lighting; time of day in the Display panel)', () => C.setRobloxLook(!on), 'mini');
+  b.setAttribute('aria-pressed', String(on)); return b;
 }
 function glowBtn() {
   const b = iconBtn('sun', 'Emissive glow in the viewport (preview only, Roblox draws its own)', () => { S.disp.bloom = !S.disp.bloom; if (S.disp.bloom && !S.disp.bloomStrength) S.disp.bloomStrength = 0.45; C.applyDisplay(); b.setAttribute('aria-pressed', String(S.disp.bloom)); bus.emit('display-panel'); }, 'mini');
@@ -530,7 +537,7 @@ function setupDrops(vp: HTMLElement, zone: HTMLElement) {
   let depth = 0;
   vp.addEventListener('dragenter', (e) => {
     const t = e.dataTransfer?.types || [];
-    if (t.includes(ASSET_MIME) || t.includes('Files')) { depth++; zone.hidden = false; zone.textContent = t.includes('Files') ? 'Drop a mesh (FBX, OBJ, GLB, or a glTF with its files) or a SurfacePaint project' : 'Drop to add it · hold Ctrl to apply a material only to the part under the cursor'; e.preventDefault(); }
+    if (t.includes(ASSET_MIME) || t.includes('Files')) { depth++; zone.hidden = false; zone.textContent = t.includes('Files') ? (S.mode === 'bake' ? 'Drop a high poly mesh to bake its detail onto this model' : 'Drop a mesh (FBX, OBJ, GLB, or a glTF with its files) or a SurfacePaint project') : 'Drop to add it · hold Ctrl to apply a material only to the part under the cursor'; e.preventDefault(); }
   });
   let lastHint = 0;
   vp.addEventListener('dragover', (e) => {
@@ -579,7 +586,8 @@ function setupDrops(vp: HTMLElement, zone: HTMLElement) {
     try {
       if (proj) { await openProjectBlob(proj, null); toast('Opened ' + proj.name); }
       else if (files.some((f) => MESH_EXT.includes(f.name.split('.').pop()!.toLowerCase()))) {
-        if (S.mode === 'bake') { toast('In baking mode, add high poly meshes with Add high poly in Common parameters.'); return; }
+        // in baking mode a dropped mesh is a high poly to bake from (not a new project)
+        if (S.mode === 'bake') { const md = await meshFromFiles(files); const name = md.name || files[0].name; addHighPoly(md, name, null); toast(`Added ${name} as a high poly: ${(md.pos.length / 9).toLocaleString()} triangles. Bake to take its detail.`, 'ok', undefined, 6000); return; }
         const md = await openMeshFiles(files); toast(`Opened ${md.name}. To get live reload, open it by path with File › New.`);
       } else toast('Drop a .fbx, .obj, .glb or .gltf mesh (with its .bin and textures) or a .sfp project', 'bad');
     } catch (err: any) { toast('Could not open the files: ' + err.message, 'bad'); }

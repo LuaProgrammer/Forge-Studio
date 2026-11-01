@@ -4,6 +4,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js';
 import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js';
 import { S } from '../core/state';
+import { variantsFromJSON } from '../layers/variants';
 import { M, MeshData, meshDataFromObject, setModel, renderMask, checkHealth, soupGeometry, uvSignature, assignSets, SplitMode, SPLIT_LABEL } from '../core/model';
 import { TS, TexSet, clearSets, buildSets, forEachSet, setRecords, switchSet } from '../layers/sets';
 import { disposeGpu, subsetMesh } from '../core/core';
@@ -71,7 +72,7 @@ async function ensureUVs(md: MeshData) {
 
 /** Start a new project on a mesh: one texture set per material, default layers, fresh history. */
 export async function newProjectFromMesh(md: MeshData, opts: { res?: number; keepDisplay?: boolean; split?: SplitMode } = {}) {
-  clearHistory(); clearSets();
+  clearHistory(); clearSets(); (S as any).palette = []; variantsFromJSON(null);   // a new project: no project palette, no variants
   if (opts.res && opts.res !== RES) allocResolution(opts.res);
   const wantVcol = opts.split === 'vcolor';
   assignSets(md, opts.split || 'material');

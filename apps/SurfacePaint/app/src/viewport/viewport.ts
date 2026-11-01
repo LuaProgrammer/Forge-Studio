@@ -46,6 +46,8 @@ export let controls: OrbitControls;
 let canvas: HTMLCanvasElement;
 let pmrem: THREE.PMREMGenerator;
 const sun = new THREE.DirectionalLight(0xffffff, 0.6);
+/** Flat light from the sky above and the ground below (the Roblox preview's outdoor ambient). */
+const ambientLight = new THREE.HemisphereLight(0xc4c4c4, 0x7f7f7f, 0);
 let composer: EffectComposer | null = null; let bloomPass: UnrealBloomPass; let glowComposer: EffectComposer | null = null; let mixPass: ShaderPass;
 let renderPass: RenderPass; let bokehPass: BokehPass | null = null; let gradePass: ShaderPass | null = null;
 const black1 = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1); black1.needsUpdate = true;
@@ -187,6 +189,7 @@ export function applyDisplay() {
   if (d.bg === 'env' && currentEnv.bg) { scene.background = currentEnv.bg; scene.backgroundBlurriness = d.bgBlur; (scene as any).backgroundIntensity = d.envIntensity; }
   else scene.background = new THREE.Color(d.bgColor);
   sun.intensity = d.light;
+  ambientLight.intensity = d.ambient || 0; if (!ambientLight.parent && scene) scene.add(ambientLight);
   placeSun();
   renderer.toneMapping = ({ none: THREE.NoToneMapping, aces: THREE.ACESFilmicToneMapping, agx: THREE.AgXToneMapping, neutral: THREE.NeutralToneMapping } as any)[d.tone] ?? THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = d.exposure;

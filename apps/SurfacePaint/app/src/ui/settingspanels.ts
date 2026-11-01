@@ -14,14 +14,46 @@ import { texelDensity } from '../viewport/viewport';
 import { SplitMode, SPLIT_LABEL } from '../core/model';
 import { splitCounts, resplitSets } from '../io/meshio';
 import { toast } from './toast';
-import { slider, colorRow, selectRow, toggleRow, seg, section, btn, note, emptyState, iconBtn, modal, showMenu } from './widgets';
+import { slider, colorRow, selectRow, toggleRow, seg, section, btn, note, emptyState, iconBtn, modal, showMenu, showMenuBeside, MenuItem } from './widgets';
+import { VAR, saveVariant, showVariant, renameVariant, deleteVariant, variantChanged } from '../layers/variants';
+import { exportDialog } from './dialogs';
 import { clipboardInfo } from '../layers/multi';
 import { icon } from './icons';
 import * as C from './commands';
 
 // ---------------------------------------------------------------- texture set list
 let listRoot: HTMLElement;
-export function mountTexSetList(el: HTMLElement) { listRoot = el; for (const e of ['project', 'model', 'layers', 'texset', 'texset-switch']) bus.on(e, renderList); renderList(); }
+export function mountTexSetList(el: HTMLElement) { listRoot = el; for (const e of ['project', 'model', 'layers', 'texset', 'texset-switch', 'variants']) bus.on(e, renderList); bus.on('layer-props', updVariantMark); renderList(); }
+// ---- variants (colourways) at the bottom of the texture set list
+let varMark: HTMLElement | null = null;
+function updVariantMark() { if (varMark) varMark.hidden = !variantChanged(); }
+function variantBar(): HTMLElement {
+  const cur = VAR.cur && VAR.list.some((v) => v.name === VAR.cur) ? VAR.cur : null;
+  const pick = h('button.var-pick', { type: 'button', title: 'Variants: the same texture in several versions (colours, which layers show). Click to switch or manage them.', html: icon('chevronDown', 10) },
+    h('span', { text: cur || (VAR.list.length ? 'Pick a variant' : 'No variants yet') }));
+  pick.addEventListener('click', () => showMenuBeside(variantMenu(), pick));
+  varMark = h('span.var-mark', { text: 'changed', title: 'The layers look different from this variant now. Update it to keep the change, or switch back.', hidden: true });
+  const add = iconBtn('plus', 'Save how the layers look now as a new variant', () => newVariant(), 'mini');
+  const bar = h('div.var-bar', {}, h('span.var-h', { html: icon('toneTint', 13) + '<span>Variants</span>' }), pick, varMark, h('div.grow'), add);
+  setTimeout(updVariantMark);
+  return bar;
+}
+async function newVariant() {
+  const n = (await C.askText('New variant', 'Name', VAR.list.length ? 'Variant ' + (VAR.list.length + 1) : 'Original', 'Save'))?.trim(); if (!n) return;
+  saveVariant(n); toast(`Saved variant “${n}”: change colours or which layers show, then save another.`, 'ok', undefined, 6000);
+}
+function variantMenu(): MenuItem[] {
+  const cur = VAR.cur;
+  return [
+    ...(VAR.list.length ? [{ head: 'Show' } as MenuItem, ...VAR.list.map((v) => ({ label: v.name, checked: v.name === cur, run: () => showVariant(v.name) } as MenuItem)), { sep: true } as MenuItem] : []),
+    { label: 'Save as a new variant…', icon: 'plus', run: () => newVariant() },
+    { label: cur ? `Update “${cur}” with how it looks now` : 'Update the variant', icon: 'save', disabled: !cur, run: () => { saveVariant(cur!); toast(`Updated “${cur}”`, 'ok'); } },
+    { label: 'Rename…', icon: 'rename', disabled: !cur, run: async () => { const n = (await C.askText('Rename variant', 'Name', cur!, 'Rename'))?.trim(); if (n && n !== cur) renameVariant(cur!, n); } },
+    { label: 'Delete', icon: 'trash', disabled: !cur, run: () => deleteVariant(cur!) },
+    { sep: true },
+    { label: 'Export all variants…', icon: 'export', disabled: !VAR.list.length, run: () => exportDialog({ variants: true }) },
+  ];
+}
 function renderList() {
   listRoot.innerHTML = '';
   if (!M.model) { listRoot.appendChild(emptyState('texset', 'No mesh loaded', 'Use File › New project to open one.')); return; }
@@ -56,6 +88,7 @@ function renderList() {
     });
     listRoot.appendChild(row);
   });
+  listRoot.appendChild(variantBar());
 }
 function splitRow() {
   const md = M.model!; const counts = splitCounts(md); const cur = md.split || 'material';
@@ -192,7 +225,9 @@ function renderDP() {
   const dd = () => { applyDisplay(); };
   dpRoot.append(
     section('Environment', [
-      h('div.row.wrap', {}, btn('Roblox daylight', () => { Object.assign(d, { envId: 'studio', envIntensity: 1, exposure: 1, light: 2, sunAz: 0.55, sunEl: 50, sunFollowEnv: false, tone: 'aces', bg: 'solid', bgColor: '#8fb6e0', bloom: true, bloomStrength: 0.3 }); C.setEnv(null); dd(); renderDP(); }, 'small', 'An approximation of Roblox Studio’s default Future lighting at 14:30: a bright sun from the south-east, sky-blue background, filmic tone mapping. Check the final look in Studio.'), btn('SurfacePaint default', () => { Object.assign(d, { envId: S0.disp.envId, envIntensity: S0.disp.envIntensity, exposure: S0.disp.exposure, light: S0.disp.light, sunAz: S0.disp.sunAz, sunEl: S0.disp.sunEl, sunFollowEnv: S0.disp.sunFollowEnv, tone: S0.disp.tone, bg: S0.disp.bg, bgColor: S0.disp.bgColor }); C.setEnv(null); dd(); renderDP(); }, 'small ghost')),
+      toggleRow('Preview like Roblox (approximate)', () => !!(d as any).roblox, (v) => C.setRobloxLook(v), 'A default Roblox place with Future lighting, roughly: the sun where the time of day puts it, grey outdoor light, the sky’s reflections, a filmic tone curve, and no baked AO in the colour (Roblox has no AO map). Off puts your own lighting back. Check the final look in Studio.'),
+      (d as any).roblox ? slider({ label: 'Time of day', min: 5, max: 19, step: 0.25, def: 14.5, get: () => (d as any).clock ?? 14.5, set: (v) => C.setRobloxClock(v), fmt: (v) => `${Math.floor(v)}:${String(Math.round((v % 1) * 60)).padStart(2, '0')}`, title: 'Like Lighting.ClockTime in Studio: the sun rises in the east, is highest in the south at noon' }) : null,
+      h('div.row.wrap', {}, btn('SurfacePaint default', () => { (d as any).roblox = false; (d as any).robloxPrev = null; Object.assign(d, { envId: S0.disp.envId, envIntensity: S0.disp.envIntensity, exposure: S0.disp.exposure, light: S0.disp.light, ambient: 0, sunAz: S0.disp.sunAz, sunEl: S0.disp.sunEl, sunFollowEnv: S0.disp.sunFollowEnv, tone: S0.disp.tone, bg: S0.disp.bg, bgColor: S0.disp.bgColor }); C.setEnv(null); dd(); renderDP(); bus.emit('display'); }, 'small ghost')),
       selectRow('Environment map', envs, () => d.envId, (v) => { const hd = library.index?.hdris.find((x) => x.id === v) || null; C.setEnv(hd); }),
       slider({ label: 'Rotation', min: 0, max: 360, step: 1, def: S0.disp.envRot, get: () => d.envRot, set: (v) => { d.envRot = v; dd(); }, fmt: (v) => v + '°', title: 'Or Ctrl + Shift + right-drag in the viewport' }),
       slider({ label: 'Intensity', min: 0, max: 3, def: S0.disp.envIntensity, get: () => d.envIntensity, set: (v) => { d.envIntensity = v; dd(); } }),

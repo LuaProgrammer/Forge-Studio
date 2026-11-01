@@ -1100,3 +1100,29 @@ canvas.bk-ic { width: 16px !important; height: 16px !important; }
 .hist-foot { position: sticky; bottom: 0; display: flex; align-items: center; gap: 8px; padding: 6px 8px; background: var(--panel); border-top: 1px solid var(--line); font-size: 11px; margin-top: auto; }
 .hist-foot .btn { flex: none; }
 .hist-wrap { display: flex; flex-direction: column; min-height: 100%; }
+/* colour palettes under the colour picker */
+.pal { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+.pal-head { display: flex; align-items: center; gap: 4px; }
+.pal-name { display: inline-flex; align-items: center; gap: 5px; flex-direction: row-reverse; border: 0; background: none; color: var(--muted); font-size: 11px; padding: 2px 4px; border-radius: 2px; }
+.pal-name:hover { background: var(--hover); color: var(--text); }
+.pal-add { width: 20px; height: 18px; display: grid; place-items: center; border: 1px solid var(--line-2); background: var(--field); border-radius: 2px; color: var(--muted); padding: 0; }
+.pal-add:hover { color: var(--text-hi); }
+.pal-sws { display: flex; flex-wrap: wrap; gap: 3px; }
+.pal-sw { width: 18px; height: 18px; border-radius: 2px; border: 1px solid rgba(0,0,0,.6); padding: 0; box-shadow: inset 0 0 0 1px rgba(255,255,255,.08); }
+.pal-sw:hover { transform: scale(1.12); }
+.pal-sw.on { box-shadow: 0 0 0 2px var(--accent-hi); }
+.pal-empty { font-size: 11px; }
+/* export: things to know before exporting */
+.exp-notes { border: 1px solid #5a4a22; background: rgba(255, 190, 70, .07); border-radius: 3px; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
+.exp-notes[hidden] { display: none; }
+.exp-notes-h { display: flex; align-items: center; gap: 6px; color: #ffcf73; font-weight: 600; font-size: 12px; }
+.exp-note { display: grid; grid-template-columns: 8px 1fr; gap: 8px; font-size: 12px; color: var(--text); line-height: 1.4; }
+.exp-dot { width: 6px; height: 6px; border-radius: 50%; margin-top: 6px; background: var(--muted); }
+.exp-note.warn .exp-dot { background: #ffb547; }
+/* variants (colourways) under the texture set list */
+.var-bar { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-top: 1px solid var(--line); margin-top: 6px; }
+.var-h { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; }
+.var-pick { display: inline-flex; flex-direction: row-reverse; align-items: center; gap: 6px; border: 1px solid var(--line-2); background: var(--field); color: var(--text); border-radius: 2px; padding: 2px 6px; font-size: 12px; max-width: 160px; }
+.var-pick span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.var-mark { font-size: 10px; color: #ffcf73; border: 1px solid #6a5420; border-radius: 8px; padding: 0 6px; }
+.var-mark[hidden] { display: none; }
