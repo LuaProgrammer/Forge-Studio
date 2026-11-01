@@ -434,6 +434,50 @@ export function decalFromJSON(o: any): Decal {
     mapsBy: o.mapsBy ? JSON.parse(JSON.stringify(o.mapsBy)) : o.maps ? { [o.src?.kind || 'image']: JSON.parse(JSON.stringify(o.maps)) } : undefined } as Decal;
 }
 const snapOf = (d: Decal) => JSON.stringify(decalJSON(d));
+
+// ---------------------------------------------------------------- decals in smart materials (to reuse on other models)
+const libUrlOf = (rel: string) => '/lib/' + rel.split('/').map(encodeURIComponent).join('/');
+/** A decal for a smart material: where it sits as a share of the model's box, its turn and its size as a share of the
+ *  model, so it lands on the same spot of another model. Pictures from the PC (kept inside one project) are left out:
+ *  null when the decal's own picture is one of those. */
+export function decalToSmart(d: Decal, skipped: string[]): any | null {
+  const md = M.model; if (!md?.bbox) return null;
+  if (d.src.kind === 'image' && (d.src.embedKey || !d.src.rel)) { skipped.push(`${d.name} (picture from a file)`); return null; }
+  const bb = md.bbox; const size = bb.getSize(new THREE.Vector3()); const diag = size.length() || 1;
+  const { _wrap, c, n, t, id, ...o } = d as any; void _wrap; void c; void n; void t; void id;
+  const out: any = JSON.parse(JSON.stringify(o));
+  if (out.src?.url) delete out.src.url;
+  for (const maps of Object.values<any>(out.mapsBy || {})) for (const [k, m] of Object.entries<any>(maps || {})) { if (!m) continue; if (m.embedKey || !m.rel) { delete maps[k]; skipped.push(`${d.name} · ${k} map from a file`); } else delete m.url; }
+  out.rel = [0, 1, 2].map((i) => +((d.c.getComponent(i) - bb.min.getComponent(i)) / (size.getComponent(i) || 1)).toFixed(5));
+  out.angle = angleOf(d); out.wRel = d.w / diag; out.hRel = d.h / diag;
+  return out;
+}
+/** Back from a smart material: on the surface closest to the same spot of this model, turned and sized the same way.
+ *  Mirrored pairs keep their link (with fresh keys from `pairs`). */
+export function decalFromSmart(o: any, pairs: Map<string, string>): Decal | null {
+  const md = M.model; if (!md?.bbox) return null;
+  const bb = md.bbox; const size = bb.getSize(new THREE.Vector3()); const diag = size.length() || 1;
+  const p = new THREE.Vector3(...[0, 1, 2].map((i) => bb.min.getComponent(i) + (o.rel?.[i] ?? 0.5) * size.getComponent(i)) as [number, number, number]);
+  const g = md.geometry as any; const res = g.boundsTree?.closestPointToPoint(p, {});
+  let c = p, n = new THREE.Vector3(0, 0, 1);
+  if (res) {
+    c = (res.point as THREE.Vector3).clone();
+    const idx = g.index.array, P = g.attributes.position; const f = res.faceIndex;
+    const a = new THREE.Vector3().fromBufferAttribute(P, idx[f * 3]), b = new THREE.Vector3().fromBufferAttribute(P, idx[f * 3 + 1]), cc = new THREE.Vector3().fromBufferAttribute(P, idx[f * 3 + 2]);
+    n = b.sub(a).cross(cc.sub(a)).normalize();
+  }
+  const src = JSON.parse(JSON.stringify(o.src || { kind: 'text', text: defaultText() }));
+  if (src.rel) src.url = libUrlOf(src.rel);
+  const mapsBy = o.mapsBy ? JSON.parse(JSON.stringify(o.mapsBy)) : undefined;
+  for (const maps of Object.values<any>(mapsBy || {})) for (const m of Object.values<any>(maps || {})) if (m?.rel) m.url = libUrlOf(m.rel);
+  const { rel, angle, wRel, hRel, pair, ...rest } = o; void rel;
+  const d = { ...rest, id: uid(), src, mapsBy, c, n, t: refAxis(n), w: (wRel ?? 0.18) * diag, h: (hRel ?? wRel ?? 0.18) * diag, uv: { ...(o.uv || { u: 0.5, v: 0.5, w: 0.2, h: 0.2, a: 0 }) }, _wrap: undefined } as Decal;
+  setAngle(d, angle || 0);
+  if (pair) { if (!pairs.has(pair)) pairs.set(pair, 'p' + uid()); (d as any).pair = pairs.get(pair); }
+  // a mirrored pair mirrors across this model's middle
+  if (rest.pairAxis !== undefined) (d as any).pairPlane = bb.getCenter(new THREE.Vector3()).getComponent(rest.pairAxis);
+  return d;
+}
 function restore(d: Decal, json: string) { if (!json) return; const o = JSON.parse(json); const id = d.id; Object.assign(d, decalFromJSON(o), { id }); d._wrap = undefined; }
 export const decalOwner = (d: Decal): Layer | undefined => decalHomeOf(d)?.L;
 

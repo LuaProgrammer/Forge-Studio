@@ -196,7 +196,7 @@ export async function saveSmartMaterial(L: Layer | null = activeLayer()) {
   if (!L) return;
   const name = await askText('Save as smart material', 'Name', L.name, 'Save'); if (!name) return;
   const { doc, skipped } = smartFromLayer(L, name.trim());
-  if (!doc.layers.length) { toast('Nothing to save: smart materials keep fill layers, folders and their masks (not painted pixels).', 'bad', undefined, 7000); return; }
+  if (!doc.layers.length) { toast('Nothing to save: smart materials keep fill layers, folders, decals and text, and their masks (not painted pixels).', 'bad', undefined, 7000); return; }
   try {
     const r = await api.saveSmart(name.trim(), doc); await loadLibrary(true);
     toast(`Saved to ${r.path}` + (skipped.length ? `. Left out: ${skipped.join(', ')} (painted pixels don't carry over to other meshes).` : ''), 'ok', undefined, 8000);

@@ -5,13 +5,17 @@ import { GEN_BY_ID } from './generators';
 import { S, Layer, FillLayer, FolderLayer, Ch, CH, EffectType, MeshMap, FillParams } from '../core/state';
 import { M } from '../core/model';
 import { meshMaps } from '../core/core';
-import { newFillLayer, newFolder, newMask, newEffect, defaultFill, materialFromLibrary, insertLayer, syncLayerTextures } from './layers';
+import { newFillLayer, newFolder, newPaintLayer, newMask, newEffect, defaultFill, materialFromLibrary, insertLayer, syncLayerTextures } from './layers';
+import { decalToSmart, decalFromSmart } from '../decals/decals';
+import { schedulePaths } from '../paths/paths';
 import { library } from '../io/library';
 import { LibMaterial } from '../io/api';
 
 export interface SmartEffect { type: EffectType; name?: string; p?: Record<string, any>; blend?: number; opacity?: number; visible?: boolean }
 export interface SmartLayer {
-  type: 'fill' | 'folder'; name: string; visible?: boolean;
+  type: 'fill' | 'folder' | 'paint'; name: string; visible?: boolean;
+  /** A paint layer's decals and text (placed on the same spot of the model they are applied to); its pixels stay behind. */
+  decals?: any[]; decalLayer?: boolean;
   material?: string | null;                 // library material name or id
   fill?: any;                               // partial FillParams (ch/adj merged onto the defaults)
   blend?: number; opacity?: number;         // all channels
@@ -48,11 +52,16 @@ function mergeFill(base: FillParams, f: any): FillParams {
   for (const c of CH) out.ch[c] = { ...base.ch[c], ...(f.ch?.[c] || {}) };
   return out;
 }
-function build(sl: SmartLayer, warn: string[]): Layer {
+function build(sl: SmartLayer, warn: string[], pairs: Map<string, string>): Layer {
   let L: Layer;
-  if (sl.type === 'folder') {
+  if (sl.type === 'paint') {
+    // decals and text, laid on the same spot of this model
+    const P = newPaintLayer(sl.name); if (sl.decalLayer) { (P as any).decalLayer = true; (P as any).autoName = sl.name; }
+    (P as any).decals = (sl.decals || []).map((o) => decalFromSmart(o, pairs)).filter(Boolean);
+    L = P;
+  } else if (sl.type === 'folder') {
     const F = newFolder(sl.name); F.passthrough = sl.passthrough ?? true; F.open = false;
-    for (const c of sl.children || []) F.children.push(build(c, warn));
+    for (const c of sl.children || []) F.children.push(build(c, warn, pairs));
     L = F;
   } else {
     const F = newFillLayer(sl.name);
@@ -89,17 +98,25 @@ function build(sl: SmartLayer, warn: string[]): Layer {
 /** Add a smart material to the active texture set as one folder (one undo step). Returns names of missing materials. */
 export function applySmart(doc: SmartDoc, at?: { list: Layer[]; index: number }) {
   const warn: string[] = [];
-  const folder = newFolder(doc.name) as FolderLayer; folder.open = true;
-  for (const sl of doc.layers) folder.children.push(build(sl, warn));
+  const folder = newFolder(doc.name) as FolderLayer; folder.open = true; const pairs = new Map<string, string>();
+  for (const sl of doc.layers) folder.children.push(build(sl, warn, pairs));
   insertLayer(folder, at, 'add smart material');
   syncLayerTextures();
+  const rec = (ls: Layer[]) => { for (const L of ls) { if (L.type === 'paint' && (L as any).decals?.length) schedulePaths(L); if (L.type === 'folder') rec(L.children); } };
+  rec(folder.children);
   return { folder, missing: [...new Set(warn)] };
 }
 
 // ---------------------------------------------------------------- save a folder as a smart material
 function ser(L: Layer, skipped: string[]): SmartLayer | null {
-  if (L.type === 'paint') { skipped.push(L.name); return null; }
-  const out: SmartLayer = { type: L.type === 'folder' ? 'folder' : 'fill', name: L.name, visible: L.visible, chb: { ...L.chb }, cho: { ...L.cho } };
+  // a paint layer: its decals and text travel (re-placed on the model it is applied to); painted pixels cannot
+  const ds = L.type === 'paint' ? (((L as any).decals as any[] | undefined) || []) : [];
+  if (L.type === 'paint' && !ds.length) { skipped.push(L.name); return null; }
+  const out: SmartLayer = { type: L.type, name: L.name, visible: L.visible, chb: { ...L.chb }, cho: { ...L.cho } };
+  if (L.type === 'paint') {
+    out.decals = ds.map((d) => decalToSmart(d, skipped)).filter(Boolean); if ((L as any).decalLayer) out.decalLayer = true;
+    if (!out.decals.length) return null;
+  }
   if (L.type === 'fill') {
     const F = L as FillLayer; out.fill = JSON.parse(JSON.stringify(F.fill));
     // pictures from the PC live only in the project: a smart material can only point at Library files

@@ -440,7 +440,7 @@ function layerContext(L: Layer): MenuItem[] {
     { label: 'Merge down', icon: 'merge', key: 'Ctrl E', run: () => C.mergeLayers() },
     ...(L.type === 'folder' ? [{ label: 'Ungroup', icon: 'folder', key: 'Ctrl Shift G', run: () => C.ungroupSelected() } as MenuItem] : []),
     { label: 'Delete', icon: 'trash', key: 'Del', run: () => C.deleteLayer(L) },
-    { label: 'Save as smart material…', icon: 'smart', disabled: L.type === 'paint', run: () => C.saveSmartMaterial(L) },
+    { label: 'Save as smart material…', icon: 'smart', disabled: L.type === 'paint' && !((L as any).decals as any[] | undefined)?.length, run: () => C.saveSmartMaterial(L) },
     { label: L.anchor ? 'Remove anchor point' : 'Add anchor point', icon: 'anchor', run: () => C.toggleAnchor(L) },
     { label: hiddenParts(L).length ? 'Edit geometry mask…' : 'Geometry mask…', icon: 'geomask', run: () => { C.select(L); C.setTool('geo'); } },
     { label: 'Add layer effect', icon: 'filter', disabled: L.type === 'folder', sub: () => CFX_ORDER.map((t) => ({ label: CFX_LABEL[t], run: () => { C.addCfx(L, t); C.select(L); } })) },
