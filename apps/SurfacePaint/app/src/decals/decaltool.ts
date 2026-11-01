@@ -4,17 +4,16 @@
 // (rotation). Alt: scale around the centre. With symmetry on, new decals get a mirrored copy on their own layer.
 import { snapScreen, snap2D, localToScreen } from '../painting/snap';
 import * as THREE from 'three';
-import { S, PaintLayer, Layer, activeLayer, findLayer } from '../core/state';
+import { S, activeLayer } from '../core/state';
 import { modelMesh, requestRender } from '../core/core';
 import { M, modelScale } from '../core/model';
 import { raycastAt, rayPlaneAt, maskTarget } from '../painting/stroke';
-import { newPaintLayer, insertLayer } from '../layers/layers';
 import { beginGroup, endGroup } from '../core/history';
 import { PREFS } from '../core/prefs';
-import { DEC, decalDrag, Decal, DecalHome, currentDecalHome, decalPicture, decalSize, decalB, makeDecal, addDecal, selectDecal, decalEdit, commitDecalEdit, deleteDecal, angleOf, setAngle, mirrorInto } from './decals';
+import { multiHooks } from '../layers/layers';
+import { DEC, decalDrag, Decal, DecalHome, currentDecalHome, decalPicture, decalSize, decalB, makeDecal, addDecal, selectDecal, decalEdit, commitDecalEdit, deleteDecal, angleOf, setAngle, mirrorInto, newDecalLayer, allContentDecals } from './decals';
 import { GZ } from './decalgizmo';
 import { bus, uid } from '../util';
-import { toast } from '../ui/toast';
 
 interface Ctx {
   scene2d: THREE.Scene; camera: THREE.Camera; canvas: HTMLCanvasElement;
@@ -114,8 +113,12 @@ function insidePoly(pts: ({ x: number; y: number } | null)[], x: number, y: numb
   for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const a = pts[i]!, b = pts[j]!; if ((a.y > y) !== (b.y > y) && x < ((b.x - a.x) * (y - a.y)) / (b.y - a.y) + a.x) inside = !inside; }
   return inside;
 }
+/** Hit decals on the selected layer first (its own frames are drawn), then a decal on any other paint layer:
+ *  clicking it selects it and its layer, as each decal has a layer of its own. */
 function pick(x: number, y: number, two: boolean): Hit | null {
-  const all = decalList(); if (!all) return null;
+  const own = decalList() || [];
+  const others = allContentDecals().map((e) => e.d).filter((d) => !own.includes(d));
+  const all = [...others, ...own]; if (!all.length) return null;
   const list = all.filter((d) => (d.proj === 'uv') === two);
   const sel = DEC.sel && list.includes(DEC.sel) ? DEC.sel : null;
   const dist = (p: { x: number; y: number } | null) => (p ? Math.hypot(p.x - x, p.y - y) : Infinity);
@@ -138,14 +141,19 @@ function pick(x: number, y: number, two: boolean): Hit | null {
 // ---------------------------------------------------------------- gestures
 interface Start { c: THREE.Vector3; n: THREE.Vector3; t: THREE.Vector3; b: THREE.Vector3; hw: number; hh: number; uv: Decal['uv']; uhw: number; uhh: number; angle: number; aspect: number; keep: boolean; q0: { x: number; y: number }; hit0: THREE.Vector3 | null; s0: { u: number; v: number } | null }
 let drag: null | { h: Hit; two: boolean; st: Start } = null;
-/** Where new decals go: the selected paint layer, the selected mask (they stay editable there), or a new "Decals" layer. */
-function targetHome(): DecalHome | null {
+/** Where a new decal goes: the selected mask (it stays editable there), else a new layer of its own, named after it. */
+function targetHome(d: Decal): DecalHome | null {
   const L = activeLayer(); if (!M.model) return null;
-  const cur = currentDecalHome(); if (cur) return cur;
-  if (L && S.target === 'mask' && L.mask) { const e = maskTarget(L); if (e) return currentDecalHome(); }
-  const P = newPaintLayer('Decals'); insertLayer(P, undefined, 'new decal layer'); S.target = 'content';
-  toast('Decals live on paint layers or in masks, so a “Decals” layer was added.');
-  return currentDecalHome();
+  if (L && S.target === 'mask' && L.mask) { const cur = currentDecalHome(); if (cur) return cur; if (maskTarget(L)) return currentDecalHome(); }
+  newDecalLayer(d.name); return currentDecalHome();
+}
+/** Select a decal and the layer it lives on (when that is another layer). */
+function selectWithLayer(d: Decal) {
+  if (!decalList()?.includes(d)) {
+    const e = allContentDecals().find((x) => x.d === d);
+    if (e) { S.active = e.L.id; S.target = 'content'; S.effect = null; multiHooks.selectOnly(e.L.id); bus.emit('layers'); bus.emit('layer-props'); }
+  }
+  selectDecal(d);
 }
 /** A decal placed in a mask paints the brush's mask grey (X swaps black and white). */
 function placeIn(home: DecalHome, d: Decal) { if (home.e) d.mval = S.brush.maskValue; }
@@ -178,7 +186,7 @@ export function decalDown(x: number, y: number, fresh = false): boolean {
   const two = ctx.in2D(x, y);
   const h = fresh ? null : pick(x, y, two);
   if (h) {
-    if (DEC.sel !== h.d) selectDecal(h.d);
+    if (DEC.sel !== h.d) selectWithLayer(h.d);
     drag = { h, two, st: startOf(h.d, two, x, y) }; decalDrag.on = true; centreOffset(h.d, two, x, y); rebuild(); return true;
   }
   // clicking off a selected decal only lets go of it; the next click places a new one
@@ -186,13 +194,18 @@ export function decalDown(x: number, y: number, fresh = false): boolean {
   // a new decal lands on the nearest vertex / edge / UV border when snapping is on
   { const sp = snapScreen(x, y); x = sp.x; y = sp.y; }
   let d: Decal | null = null;
-  if (two) { const uv = ctx.screenToUV(x, y); if (!uv) return false; const home = targetHome(); if (!home) return false; d = makeDecal({ uv }, camUp()); placeIn(home, d); addDecal(home.L, d, home.list); }
+  // the new layer and the decal are one undo step
+  if (two) { const uv = ctx.screenToUV(x, y); if (!uv) return false; d = makeDecal({ uv }, camUp()); beginGroup(); const home = targetHome(d); if (home) { placeIn(home, d); addDecal(home.L, d, home.list); } endGroup('add decal'); if (!home) return false; }
   else {
     const hit = raycastAt(x, y); if (!hit) return false;
-    const home = targetHome(); if (!home) return false;
-    d = makeDecal({ local: hit.local, n: hit.n }, camUp()); placeIn(home, d);
-    const ax = S.sym.on ? (['x', 'y', 'z'] as const).findIndex((a) => S.sym[a]) : -1;
-    if (ax >= 0) addMirrored(home, d, ax); else addDecal(home.L, d, home.list);
+    d = makeDecal({ local: hit.local, n: hit.n }, camUp());
+    beginGroup(); const home = targetHome(d);
+    if (home) {
+      placeIn(home, d);
+      const ax = S.sym.on ? (['x', 'y', 'z'] as const).findIndex((a) => S.sym[a]) : -1;
+      if (ax >= 0) addMirrored(home, d, ax); else addDecal(home.L, d, home.list);
+    }
+    endGroup('add decal'); if (!home) return false;
   }
   drag = { h: { d, what: 'inside' }, two, st: startOf(d, two, x, y) }; decalDrag.on = true; grabOff = { x: 0, y: 0 };
   rebuild(); return true;
@@ -203,7 +216,7 @@ function centreOffset(d: Decal, two: boolean, x: number, y: number) {
   const c = two ? snap2D.toScreen(d.uv.u, d.uv.v) : localToScreen(d.c);
   grabOff = c ? { x: c.x - x, y: c.y - y } : null;
 }
-/** Symmetry: the decal plus a mirrored copy on a "… mirror X" layer above it, kept in step while both exist. */
+/** Symmetry: the decal plus a mirrored copy on the same layer, kept in step while both exist. */
 function addMirrored(home: DecalHome, d: Decal, axis: number) {
   const L = home.L;
   const md = M.model!; const c = md.bbox!.getCenter(new THREE.Vector3()); const sz = md.bbox!.getSize(new THREE.Vector3());
@@ -212,14 +225,7 @@ function addMirrored(home: DecalHome, d: Decal, axis: number) {
   const tw: Decal = { ...d, id: uid(), c: d.c.clone(), n: d.n.clone(), t: d.t.clone(), uv: { ...d.uv }, name: d.name + ' (mirror)' } as Decal;
   mirrorInto(d, tw, axis, plane); (tw as any).pair = key; (tw as any).pairAxis = axis; (tw as any).pairPlane = plane;
   beginGroup();
-  addDecal(L, d, home.list);
-  if (home.e) addDecal(L, tw, home.list); // in a mask the copy stays in the same mask
-  else {
-    const nm = `${L.name} mirror ${'XYZ'[axis]}`;
-    const f = findLayer(L.id)!; let ML = f.list.find((x: Layer) => x.type === 'paint' && x.name === nm) as PaintLayer | undefined;
-    if (!ML) { ML = newPaintLayer(nm); insertLayer(ML, { list: f.list, index: f.list.indexOf(L) + 1 }, 'new mirror layer'); S.active = L.id; S.target = 'content'; }
-    addDecal(ML, tw);
-  }
+  addDecal(L, d, home.list); addDecal(L, tw, home.list);
   endGroup('add decal');
   selectDecal(d); bus.emit('layers');
 }

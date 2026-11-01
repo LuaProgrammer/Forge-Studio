@@ -65,6 +65,7 @@ export async function buildProjectZip(): Promise<Blob> {
     };
     const decs = L.type === 'paint' ? ((L as any).decals as Decal[] | undefined) : undefined;
     if (decs?.length) meta.decals = decs.map(decOut);
+    if ((L as any).decalLayer) meta.decalLayer = true;
     if (L.type === 'folder') { meta.open = L.open; meta.passthrough = L.passthrough; meta.children = []; for (const C of L.children) meta.children.push(await ser(C)); }
     if (L.mask) {
       meta.mask = { enabled: L.mask.enabled, base: L.mask.base, invert: !!L.mask.invert, effects: [] };
@@ -192,6 +193,7 @@ async function openProjectBlobNow(blob: Blob, projectName: string | null) {
       for (const k in meta.files || {}) { if (!(Pl.rt as any)[k]) (Pl.rt as any)[k] = layerRT(k); await loadInto(zip, meta.files[k], (Pl.rt as any)[k], k === 'height' ? 3 : 0); }
       if (meta.paths?.length) Pl.paths = meta.paths.map(pathFromJSON);
       if (meta.decals?.length) (Pl as any).decals = await decIn(meta.decals);
+      if (meta.decalLayer) (Pl as any).decalLayer = true;
       L = Pl;
     }
     L.visible = meta.visible ?? true; if (meta.link) (L as any).link = meta.link; if (meta.anchor) L.anchor = true; if (meta.anchorName) (L as any).anchorName = meta.anchorName; if (meta.geo) L.geo = { ...meta.geo }; if (meta.cfx) (L as any).cfx = meta.cfx; if (meta.tone) (L as any).tone = meta.tone; normalizeLayer(L);

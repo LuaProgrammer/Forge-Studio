@@ -13,6 +13,7 @@ import * as C from '../ui/commands';
 import { clickSelect, isSelected, multiLayers, selectedLayers, soloLayer, setSelectionVisible, deleteSelection, duplicateSelection, groupSelectionIntoFolder, LSel, clipboardInfo } from './multi';
 import { multiSets, selectedSets } from './sets';
 import { hiddenParts } from './geomask';
+import { textCanvas, defaultText } from '../decals/decals';
 
 let list: HTMLElement; let chSel: HTMLSelectElement;
 export const ASSET_MIME = 'application/x-surfacepaint-asset';
@@ -98,7 +99,7 @@ function canvasCopy(c?: HTMLCanvasElement) {
 function updateThumbs() {
   for (const row of list.querySelectorAll<HTMLElement>('.lrow')) {
     const id = +row.dataset.id!; const f = findLayer(id); if (!f) continue; const L = f.L;
-    const t = row.querySelector('.lthumb.main'); if (t && L.thumb && L.type !== 'folder') { t.innerHTML = ''; t.appendChild(canvasCopy(L.thumb)!); }
+    const t = row.querySelector('.lthumb.main:not(.dec)'); if (t && L.thumb && L.type !== 'folder') { t.innerHTML = ''; t.appendChild(canvasCopy(L.thumb)!); }
     const m = row.querySelector('.lthumb.mask'); if (m && L.mask?.thumb) { m.innerHTML = ''; m.appendChild(canvasCopy(L.mask.thumb)!); }
   }
   for (const row of list.querySelectorAll<HTMLElement>('.erow')) {
@@ -170,7 +171,7 @@ function layerRow(L: Layer, depth: number) {
   // a double-click on the arrow counts as one toggle (the second click would otherwise fold it straight back)
   caret.addEventListener('click', (e) => { e.stopPropagation(); if (L.type !== 'folder') return; const now = performance.now(); if (lastFold.id === L.id && now - lastFold.t < 420) { lastFold.t = 0; return; } lastFold = { id: L.id, t: now }; L.open = !L.open; render(); });
   // the content thumbnail lights up like the mask's when the layer itself (not its mask or an effect) is selected
-  const thumb = L.type === 'folder' ? h('span.lthumb.main.folder', { html: icon('folder', 18) }) : h('span.lthumb.main' + (on && S.target === 'content' ? '.sel' : ''), {}, canvasCopy(L.thumb) || '');
+  const thumb = L.type === 'folder' ? h('span.lthumb.main.folder', { html: icon('folder', 18) }) : h('span.lthumb.main' + (on && S.target === 'content' ? '.sel' : '') + (decalThumb(L) ? '.dec' : ''), {}, decalThumb(L) || canvasCopy(L.thumb) || '');
   if (L.type !== 'folder') hoverPreview(thumb, () => layerPreview(L, 'content'), () => L.name);
   const maskSlot = L.mask
     ? h('span.lthumb.mask' + (S.target === 'mask' && on && S.effect == null ? '.sel' : '') + (L.mask.enabled ? '' : '.off') + (L.mask.invert ? '.inv' : ''), { title: 'Mask: click to select, double-click to invert, Alt+click to see it on the model, right-click for effects, drop a layer here to add it' + (L.mask.invert ? ' (inverted)' : '') }, canvasCopy(L.mask.thumb) || '', L.mask.invert ? h('span.inv-badge', { text: 'inv' }) : '')
@@ -184,7 +185,7 @@ function layerRow(L: Layer, depth: number) {
   geoBadge?.addEventListener('click', (ev) => { ev.stopPropagation(); C.select(L); C.setTool('geo'); });
   const nCfx = userCfxOf(L).length;
   const name = h('div.lname', {}, L.name, nCfx ? h('span.lcfx', { title: `${nCfx} layer effect${nCfx === 1 ? '' : 's'} on the content`, text: 'fx' }) : '', geoBadge || '');
-  const kind = L.type === 'fill' ? ((L as FillLayer).mat ? (L as FillLayer).mat!.name : 'Fill') : L.type === 'folder' ? `${(L as FolderLayer).children.length} layer${(L as FolderLayer).children.length === 1 ? '' : 's'}` : 'Paint';
+  const kind = L.type === 'fill' ? ((L as FillLayer).mat ? (L as FillLayer).mat!.name : 'Fill') : L.type === 'folder' ? `${(L as FolderLayer).children.length} layer${(L as FolderLayer).children.length === 1 ? '' : 's'}` : paintKind(L);
   const row = h('div.lrow' + (on ? (S.target === 'content' ? '.on' : S.effect != null ? '.on3' : '.on2') : '') + (!on && LSel.ids.has(L.id) && multiLayers() ? '.msel' : '') + (L.visible ? '' : '.hid') + (L.type === 'folder' ? '.folder' : ''), {
     'data-id': L.id, role: 'treeitem', 'aria-selected': String(on), draggable: 'true', style: { '--depth': depth } as any,
   }, eye, caret, thumb, h('div.ltext', {}, name, h('span.lkind', {}, kind, fxc || '')), maskSlot, blendOpacity(L));
@@ -347,6 +348,25 @@ function effectRow(L: Layer, e: MaskEffect, depth: number) {
   return row;
 }
 
+/** A decal layer's thumbnail is its picture (or its text), on a checker: the decal is too small in the texture for
+ *  the usual thumbnail of the whole texture to show it. */
+const textThumbs = new Map<string, string>();
+function decalThumb(L: Layer): HTMLElement | null {
+  const d = (L as any).decalLayer ? ((L as any).decals as any[] | undefined)?.[0] : null; if (!d) return null;
+  if (d.src.kind === 'image' && d.src.url) return h('img.dthumb', { src: d.src.url, alt: '', draggable: 'false' });
+  if (d.src.kind === 'text') {
+    const st = d.src.text || defaultText(); const k = JSON.stringify(st); let url = textThumbs.get(k);
+    if (!url) { url = textCanvas(st).toDataURL(); textThumbs.set(k, url); if (textThumbs.size > 60) textThumbs.delete(textThumbs.keys().next().value!); }
+    return h('img.dthumb', { src: url, alt: '', draggable: 'false' });
+  }
+  return null;
+}
+/** "Decal" (or "Text") for a layer made for a decal, "Paint · 3 decals" for a paint layer that also holds some. */
+function paintKind(L: Layer) {
+  const ds = ((L as any).decals as { src: { kind: string }; proj: string }[] | undefined) || [];
+  if ((L as any).decalLayer && ds.length) { const d = ds[0]; return (d.src.kind === 'text' ? 'Text' : 'Decal') + (d.proj === 'wrap' ? ' · wrap' : d.proj === 'uv' ? ' · 2D' : ''); }
+  return ds.length ? `Paint · ${ds.length} decal${ds.length === 1 ? '' : 's'}` : 'Paint';
+}
 /** F2: rename the selected layer in place. */
 export function renameActive() { const L = activeLayer(); if (!L) return; const n = list.querySelector(`[data-id="${L.id}"] .lname`) as HTMLElement | null; if (n) { n.scrollIntoView({ block: 'nearest' }); rename(L, n); } }
 /** The layer being renamed: a re-draw of the list (thumbnails, selection, history) puts the name box back as it was. */

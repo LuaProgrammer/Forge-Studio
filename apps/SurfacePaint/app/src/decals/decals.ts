@@ -11,9 +11,9 @@ import { matDecal, matDecalApply, matDepth, matCommit } from '../gl/shaders';
 import { M, ensureAdjacency } from '../core/model';
 import { getTex } from '../core/textures';
 import { chValue, pathCurve } from '../painting/stroke';
-import { fillRT, copyInto } from '../layers/layers';
+import { fillRT, copyInto, newPaintLayer, insertLayer, deleteLayer } from '../layers/layers';
 import { decalHooks, decalHooks2, pathHooks2, schedulePaths } from '../paths/paths';
-import { pushHistory, structEntry } from '../core/history';
+import { pushHistory, structEntry, beginGroup, endGroup } from '../core/history';
 import { bus, uid } from '../util';
 import { ensureFont, fontReady } from '../core/fonts';
 
@@ -448,6 +448,21 @@ bus.on('texset-switch', () => selectDecal(null));
 bus.on('project', () => { DEC.sel = null; DEC.layer = null; });
 bus.on('layers', () => { if (DEC.sel && !decalOwner(DEC.sel)) { DEC.sel = null; DEC.layer = null; bus.emit('decal-sel'); } });
 
+/** Each new decal gets a paint layer of its own (like Substance's projections), named after it and placed above the
+ *  selected layer: the layer's blend, opacity, mask and visibility then work on that one decal. Marked as made for
+ *  a decal, so deleting its last decal removes the layer too. */
+export function newDecalLayer(name: string): PaintLayer {
+  const P = newPaintLayer(name); (P as any).decalLayer = true; insertLayer(P, undefined, 'new decal layer'); return P;
+}
+/** A layer that only exists for its decal(s). */
+export const isDecalLayer = (L: Layer | null | undefined) => !!L && L.type === 'paint' && !!(L as any).decalLayer;
+/** Every decal on the paint layers of the current texture set, with its layer (for picking any decal by clicking it). */
+export function allContentDecals(): { L: Layer; d: Decal }[] {
+  const out: { L: Layer; d: Decal }[] = [];
+  for (const L of allLayers()) if (L.type === 'paint' && L.visible) for (const d of layerDecals(L)) if (d.visible) out.push({ L, d });
+  return out;
+}
+
 /** Add a decal to a paint layer, or to `list` (a mask's decals) on layer L (one undo step). */
 export function addDecal(L: Layer, d: Decal, list: Decal[] = ((L as any).decals ||= [])) {
   const doIt = () => { if (!list.includes(d)) list.push(d); schedulePaths(L); DEC.sel = d; DEC.layer = L; bus.emit('decal-sel'); bus.emit('layer-props'); };
@@ -466,7 +481,12 @@ export function deleteDecal(d: Decal) {
     bus.emit('decal-sel'); bus.emit('layer-props');
   };
   const undoIt = () => { for (const it of [...items].reverse()) { it.list.splice(Math.min(it.i, it.list.length), 0, it.x); schedulePaths(it.L); } bus.emit('decal-sel'); bus.emit('layer-props'); };
+  // a layer made for these decals goes with them when nothing else is left on it (one undo step)
+  const owners = [...new Set(items.filter((it) => isDecalLayer(it.L) && it.list === layerDecals(it.L as PaintLayer)).map((it) => it.L))];
+  const empty = owners.filter((L) => layerDecals(L as PaintLayer).every((x) => items.some((it) => it.x === x)) && !(L as PaintLayer).paths?.length);
+  if (empty.length) beginGroup();
   doIt(); pushHistory(structEntry(items.length > 1 ? 'delete mirrored decals' : 'delete decal', doIt, undoIt));
+  if (empty.length) { for (const L of empty) deleteLayer(L); endGroup(items.length > 1 ? 'delete mirrored decals' : 'delete decal'); }
 }
 // parameter edits: consecutive changes within a moment become one undo step
 let pend: { d: Decal; before: string; label: string; timer: any; tw: Decal | null; twBefore: string } | null = null;
