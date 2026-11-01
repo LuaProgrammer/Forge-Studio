@@ -13,6 +13,8 @@ export const PREFS = {
   askExportFolder: true,
   /** Interface brightness: -1 darkest … 0 as designed … +1 lightest (ui/theme.ts). */
   uiBrightness: 0,
+  /** Height of the tool bar under the menus, in pixels. */
+  topbarH: 40,
   /** Decal gizmo: Shift snaps to grid steps (a share of the model's size) and angle steps (degrees); its size. */
   decGrid: 0.01, decAngle: 15, decGizmo: 0.75,
   /** 'sphere', or 'custom:<path in the Library>' for one of your models (library/previewmodels.ts). */

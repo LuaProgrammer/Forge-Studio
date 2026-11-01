@@ -60,5 +60,9 @@ export function applyUiBrightness() {
     s.style.setProperty(s.prop, v, s.priority);
   }
 }
+/** The tool bar's height from Preferences. */
+export function applyTopbarHeight() { document.documentElement.style.setProperty('--topbar-h', Math.round(Math.max(30, Math.min(64, +PREFS.topbarH || 40))) + 'px'); }
+applyTopbarHeight();
+bus.on('prefs', applyTopbarHeight);
 let last = NaN;
 bus.on('prefs', () => { const b = +PREFS.uiBrightness || 0; if (b !== last) { last = b; applyUiBrightness(); } });

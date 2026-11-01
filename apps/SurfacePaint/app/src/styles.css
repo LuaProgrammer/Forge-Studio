@@ -46,7 +46,7 @@ button { cursor: pointer; }
 
 /* ------------------------------------------------------------- frame */
 #app {
-  height: 100%; display: grid; grid-template-rows: 28px 34px minmax(0, 1fr) 22px;
+  height: 100%; display: grid; grid-template-rows: 28px var(--topbar-h, 40px) minmax(0, 1fr) 22px;
   --right-w: 350px; --left-w: 300px; --shelf-h: 190px; --tss-h: 300px; --fly-w: 290px;
 }
 .main { display: flex; min-height: 0; min-width: 0; position: relative; }
