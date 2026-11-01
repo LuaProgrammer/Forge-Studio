@@ -17,6 +17,7 @@ import { frameModel, setViewMode, setEnvironment, updateSymPlane, applyDisplay, 
 import { api, LibMaterial, LibImage, LibSmart } from '../io/api';
 import { applySmart, missingMeshMaps, smartFromLayer, SmartDoc } from '../layers/smart';
 import { renderAllPaths, bakePaths, bakeMaskDecals } from '../paths/paths';
+import { mirrorLayerPaint } from '../painting/mirrorpaint';
 import { DEC, Decal, DecalSrc, DecalProj, decalEdit, commitDecalEdit, selectDecal, decalHomeOf, decalMaps, mirrorUnpaired } from '../decals/decals';
 import { faceAtUV } from '../painting/stroke';
 import { decalDown, decalUp } from '../decals/decaltool';
@@ -394,6 +395,12 @@ export function toggleSymmetry() {
   if (S.sym.on && !S.sym.x && !S.sym.y && !S.sym.z && !S.sym.radial) S.sym.x = true;
   symChanged(); toast(S.sym.on ? 'Symmetry on' : 'Symmetry off');
   if (S.sym.on) mirrorSelected();
+}
+/** Mirror the selected paint layer's pixels across the symmetry plane (keep the + side, or the − side). */
+export function mirrorPaint(keep: 1 | -1, L: Layer | null = activeLayer()) {
+  if (!L || L.type !== 'paint') { toast('Select a paint layer to mirror its paint'); return; }
+  const ax = 'XYZ'[Math.max(0, (['x', 'y', 'z'] as const).findIndex((a) => S.sym[a]))];
+  if (mirrorLayerPaint(L, keep)) toast(`Copied the ${keep > 0 ? '+' : '−'}${ax} side onto the ${keep > 0 ? '−' : '+'}${ax} side of ${L.name} (Ctrl+Z to undo)`, 'ok');
 }
 export function symChanged() { updateSymPlane(); bus.emit('sym'); }
 export function setAOToColor(v: number) { S.disp.aoToColor = v; updateAOPreview(v); S.dirty = true; }

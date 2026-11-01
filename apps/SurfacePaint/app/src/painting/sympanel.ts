@@ -49,6 +49,13 @@ function body(): HTMLElement {
       ...AXES.filter((_, k) => k !== ai).map((x) => { const k = AXES.indexOf(x); return slider({ label: `Origin ${x.toUpperCase()}`, min: -half(k) * 1.5, max: half(k) * 1.5, step: half(k) / 400, def: 0, get: () => (sym.rOff?.[k] || 0) * half(k), set: (v) => { sym.rOff = sym.rOff || [0, 0, 0]; sym.rOff[k] = v / half(k); changed(); }, fmt: unitFmt, title: 'Where the axis passes through, from the model centre. Or drag the white handle at the top of the axis.' }); }),
       h('div.row', {}, btn('Centre on model', () => { sym.rOff = [0, 0, 0]; changed(); refreshWidgets(); }, 'small ghost', 'Put the radial axis back through the model centre')));
     wrap.appendChild(rad);
+    // ---------------- mirror existing paint
+    const ax = AXES[Math.max(0, AXES.findIndex((a) => sym[a]))].toUpperCase();
+    wrap.appendChild(sub('Copy paint to the other side'));
+    wrap.append(h('div.row', {},
+      btn(`+${ax} → −${ax}`, () => C.mirrorPaint(1), 'small', `Copy the selected paint layer's + side onto its − side (across the ${ax} plane above)`),
+      btn(`−${ax} → +${ax}`, () => C.mirrorPaint(-1), 'small', `Copy the selected paint layer's − side onto its + side`)),
+      note('For paint already on the selected layer. Decals and text mirror on their own when you turn symmetry on.', 'dim'));
     // ---------------- display
     wrap.appendChild(sub('Display'));
     wrap.append(

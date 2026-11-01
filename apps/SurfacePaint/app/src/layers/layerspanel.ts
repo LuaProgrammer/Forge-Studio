@@ -450,6 +450,7 @@ function layerContext(L: Layer): MenuItem[] {
     { sep: true },
     // live decals (and text) on the layer: turn them into the layer's pixels (no longer editable)
     ...(L.type === 'paint' && ((L as any).decals as any[] | undefined)?.length ? [{ label: (L as any).decals.length === 1 ? 'Bake decal into pixels' : `Bake ${(L as any).decals.length} decals into pixels`, icon: 'bake', run: () => C.bakeDecals([...(L as any).decals]) } as MenuItem, { sep: true } as MenuItem] : []),
+    ...(L.type === 'paint' ? [{ label: 'Mirror paint', icon: 'sym', sub: () => { const ax = 'XYZ'[Math.max(0, (['x', 'y', 'z'] as const).findIndex((a) => S.sym[a]))]; return [{ label: `+${ax} side onto −${ax}`, run: () => C.mirrorPaint(1, L) }, { label: `−${ax} side onto +${ax}`, run: () => C.mirrorPaint(-1, L) }]; } } as MenuItem] : []),
     ...(L.type === 'paint' ? [{ label: 'Fill with the brush material', icon: 'bucket', run: () => C.fillWholeLayer() }, { label: 'Clear layer', icon: 'eraser', run: () => C.clearLayer(L) }] : []),
     ...(L.type === 'folder' ? [{ label: (L as FolderLayer).passthrough ? 'Blend: pass through' : 'Blend: normal', checked: (L as FolderLayer).passthrough, run: () => { editLayer(L, 'folder blend'); (L as FolderLayer).passthrough = !(L as FolderLayer).passthrough; commitParamEdit(); render(); } }] : []),
   ];
