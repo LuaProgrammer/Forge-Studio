@@ -176,6 +176,17 @@ const P: Record<string, string> = {
   alignL: P_(rr(3, 4, 18, 2.2, 1.1) + rr(3, 10.9, 12, 2.2, 1.1) + rr(3, 17.8, 15, 2.2, 1.1)),
   alignC: P_(rr(3, 4, 18, 2.2, 1.1) + rr(6, 10.9, 12, 2.2, 1.1) + rr(4.5, 17.8, 15, 2.2, 1.1)),
   alignR: P_(rr(3, 4, 18, 2.2, 1.1) + rr(9, 10.9, 12, 2.2, 1.1) + rr(6, 17.8, 15, 2.2, 1.1)),
+  // ---- small choices in Properties
+  toneOrig: P_(ci(9, 9.5, 5.6) + ci(15, 9.5, 5.6), SOFT) + P_(ci(12, 15, 5.6)),
+  toneGray: P_(ci(12, 12, 9.5), SOFT) + P_('M12 2.5a9.5 9.5 0 0 0 0 19Z'),
+  toneTint: P_(ci(12, 12, 9.5), SOFT) + P_(drop(12, 14.6, 4.6)),
+  maskWhite: P_(rr(3, 3, 18, 18, 2.4)),
+  maskBlack: P_(rr(3, 3, 18, 18, 2.4) + rr(5.2, 5.2, 13.6, 13.6, 1.2), EO),
+  srcValue: P_(rr(2.5, 10.8, 19, 2.4, 1.2), SOFT) + P_(ci(14.5, 12, 3.6)),
+  srcImage: P_(rr(2.5, 3.5, 19, 17, 2.2), SOFT) + P_(pg(4.5, 18.5, 10, 10.5, 13.4, 15, 15.6, 12.4, 19.5, 18.5) + ci(16.4, 7.8, 1.9)),
+  raised: P_(rr(2, 18.5, 20, 3, 1), SOFT) + P_('M5 18.5c0-5.6 3.1-9.5 7-9.5s7 3.9 7 9.5Z'),
+  sunk: P_('M2 9.5h3c0 5.6 3.1 9.5 7 9.5s7-3.9 7-9.5h3v3h-.2c-.8 6-4.7 9.5-9.8 9.5S3 19 2.2 12.5H2Z', SOFT) + P_('M6.6 9.5h10.8c-.5 4.4-2.7 7-5.4 7s-4.9-2.6-5.4-7Z'),
+  bgSolid: P_(rr(2.5, 3.5, 19, 17, 2.2)),
 };
 export function icon(name: string, size = 16) {
   return `<svg class="ic" width="${size}" height="${size}" viewBox="0 0 24 24" fill="currentColor" stroke="none" aria-hidden="true">${P[name] || ''}</svg>`;

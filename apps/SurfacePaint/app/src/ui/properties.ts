@@ -36,6 +36,7 @@ import { cfxSections } from '../layers/cfxpanel';
 import { toneOf, TONE0, type LayerTone } from '../layers/contentfx';
 import { pickerButton, pickHint, openPicker, closePicker } from '../library/assetpicker';
 import { embedBlobs } from '../core/textures';
+import { PREFS, setPrefs } from '../core/prefs';
 import { findFxAsset, fxThumb, generatorAssets, filterAssets, generatorLabel, filterLabel, generatorParams } from '../library/fxassets';
 import { hasGeoMask } from '../layers/geomask';
 
@@ -128,13 +129,18 @@ function renderLayerPanel() {
 
 /** Painting tools: the tool's own options, then brush, alpha and material, in one column (sections fold away). */
 function paintToolColumn(): HTMLElement[] {
-  const out: HTMLElement[] = [];
-  if (S.tool === 'path' || S.tool === 'poly') out.push(toolSection());
-  else if (['stencil', 'clone', 'smudge', 'particle'].includes(S.tool)) out.push(...paintToolSections(render));
-  if (S.tool !== 'poly') out.push(...brushSections(), alphaSection(), screenStencilSection(render));
-  out.push(paintingMask() ? maskValueSection() : paintMaterialSection());
-  return out;
+  // grouped like Substance's tabs under the brush preview: the tool's own options, brush, alpha, stencil, material
+  const groups: { k: ToolTab; label: string; icon: string; els: HTMLElement[] }[] = [];
+  if (S.tool === 'path' || S.tool === 'poly') groups.push({ k: 'tool', label: TOOL_NAMES[S.tool] || 'Tool', icon: 'tool', els: [toolSection()] });
+  else if (['stencil', 'clone', 'smudge', 'particle'].includes(S.tool)) groups.push({ k: 'tool', label: TOOL_NAMES[S.tool] || 'Tool', icon: 'tool', els: paintToolSections(render) });
+  if (S.tool !== 'poly') groups.push({ k: 'brush', label: 'Brush', icon: 'brush', els: brushSections() }, { k: 'alpha', label: 'Alpha', icon: 'alpha', els: [alphaSection()] }, { k: 'stencil', label: 'Stencil', icon: 'projection', els: [screenStencilSection(render)] });
+  groups.push({ k: 'material', label: paintingMask() ? 'Mask value' : 'Material', icon: paintingMask() ? 'mask' : 'sphere', els: [paintingMask() ? maskValueSection() : paintMaterialSection()] });
+  const tab: ToolTab = groups.some((g) => g.k === PREFS.toolTab) ? (PREFS.toolTab as ToolTab) : 'all';
+  const tabs = h('div.tooltabs', { role: 'tablist', 'aria-label': 'Tool settings' },
+    ...[{ k: 'all' as ToolTab, label: 'Everything (one column)', icon: 'menu' }, ...groups].map((g) => h('button.tooltab' + (tab === g.k ? '.on' : ''), { type: 'button', role: 'tab', 'aria-selected': String(tab === g.k), title: g.label, html: icon(g.icon, 15), onclick: () => { setPrefs({ toolTab: g.k }); renderTool(); } })));
+  return [tabs, ...groups.filter((g) => tab === 'all' || g.k === tab).flatMap((g) => g.els)];
 }
+type ToolTab = 'all' | 'tool' | 'brush' | 'alpha' | 'stencil' | 'material';
 
 /** Color of a paint or fill layer: as it is, in grayscale or tinted, then hue, saturation and value. */
 function toneSection(L: Layer) {
@@ -143,7 +149,7 @@ function toneSection(L: Layer) {
   const S1 = (label: string, k: 'hue' | 'sat' | 'val', o: { min: number; max: number; step?: number; fmt: (v: number) => string }) =>
     slider({ label, ...o, def: (TONE0 as any)[k], get: () => (toneOf(L) as any)[k], set: (v: number) => set(label.toLowerCase(), (x) => { (x as any)[k] = v; }) });
   return section('Color', [
-    seg([{ v: 'original', l: 'Original' }, { v: 'gray', l: 'Grayscale' }, { v: 'tint', l: 'Tint' }], () => t.mode, (v) => set('color mode', (x) => { x.mode = v as LayerTone['mode']; }, true), 'Color'),
+    seg([{ v: 'original', l: 'Original', icon: 'toneOrig' }, { v: 'gray', l: 'Grayscale', icon: 'toneGray' }, { v: 'tint', l: 'Tint', icon: 'toneTint' }], () => t.mode, (v) => set('color mode', (x) => { x.mode = v as LayerTone['mode']; }, true), 'Color'),
     t.mode === 'tint' ? colorRow('Tint', () => toneOf(L).tint, (v) => set('tint', (x) => { x.tint = v; }), { def: TONE0.tint }) : null,
     S1('Hue', 'hue', { min: -180, max: 180, step: 1, fmt: (v) => Math.round(v) + '°' }),
     S1('Saturation', 'sat', { min: 0, max: 2, fmt: pct }),
@@ -532,7 +538,7 @@ function maskSection(L: Layer) {
   const m = L.mask!;
   return section('Mask', [
     toggleRow('Mask enabled', () => m.enabled, () => C.toggleMaskEnabled(L)),
-    seg([{ v: 1, l: 'White' }, { v: 0, l: 'Black' }], () => m.base, (v) => { editLayer(L, 'mask base'); m.base = v; commitParamEdit(); markMaskDirty(L); }, 'Starts'),
+    seg([{ v: 1, l: 'White', icon: 'maskWhite' }, { v: 0, l: 'Black', icon: 'maskBlack' }], () => m.base, (v) => { editLayer(L, 'mask base'); m.base = v; commitParamEdit(); markMaskDirty(L); }, 'Starts'),
     toggleRow('Invert mask (double-click its thumbnail)', () => !!m.invert, () => C.invertMaskBase(L)),
     note(`${m.effects.length} effect${m.effects.length === 1 ? '' : 's'}. Painting on the mask goes into a Paint effect; add generators for edge wear, dirt and more.`, 'dim'),
     h('div.fxgrid', {}, ...(['generator', 'paint', 'fill', 'levels', 'filter', 'colorsel', 'compare'] as const).map((t) => btn(EFFECT_LABEL[t], () => C.addEffect(t, undefined, L), 'small ghost'))),
@@ -602,7 +608,7 @@ function effectSections(L: Layer, e: MaskEffect): HTMLElement[] {
   } else if (e.type === 'fill') {
     const imgs = [...(library.index?.alphas || []), ...(library.index?.decals || [])];
     const kids: (HTMLElement | null)[] = [
-      seg([{ v: 'value', l: 'Value' }, { v: 'image', l: 'Image' }], () => p.mode, (v) => { editLayer(L, 'fill mode'); p.mode = v; commitParamEdit(); changed(); render(); }, 'Source'),
+      seg([{ v: 'value', l: 'Value', icon: 'srcValue' }, { v: 'image', l: 'Image', icon: 'srcImage' }], () => p.mode, (v) => { editLayer(L, 'fill mode'); p.mode = v; commitParamEdit(); changed(); render(); }, 'Source'),
     ];
     if (p.mode === 'value') kids.push(S1('Value', { min: 0, max: 1, def: FX0().value, get: () => p.value, set: (v: number) => (p.value = v), fmt: pct }));
     else {

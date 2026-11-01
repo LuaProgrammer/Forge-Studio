@@ -153,7 +153,7 @@ export function decalSections(rerender: () => void): HTMLElement[] {
   const mk: (HTMLElement | null)[] = [];
   if (inMask) {
     const get = () => (d ? d.mval ?? 1 : S.brush.maskValue);
-    mk.push(seg([{ v: 1, l: 'White (show)' }, { v: 0, l: 'Black (hide)' }], () => (get() > 0.5 ? 1 : 0), (v) => edit('decal mask value', (x) => { if (x) x.mval = v; else { S.brush.maskValue = v; bus.emit('brush-material'); } }, true, rerender), 'Paints'),
+    mk.push(seg([{ v: 1, l: 'White (show)', icon: 'maskWhite' }, { v: 0, l: 'Black (hide)', icon: 'maskBlack' }], () => (get() > 0.5 ? 1 : 0), (v) => edit('decal mask value', (x) => { if (x) x.mval = v; else { S.brush.maskValue = v; bus.emit('brush-material'); } }, true, rerender), 'Paints'),
       slider({ label: 'Grey', min: 0, max: 1, def: 1, get, set: (v) => edit('decal mask value', (x) => { if (x) x.mval = v; else S.brush.maskValue = v; }), fmt: pct }));
     out.push(section('Mask value', mk, { id: 'decal-mat' }));
     void esc; void sub; void selectRow; void iconBtn; void bakePaths;

@@ -63,7 +63,7 @@ export function openProcSettings(anchor: HTMLElement) {
   const kids: (HTMLElement | string)[] = [h('div.proc-top', {}, img, h('div', {}, h('b', { text: def.name }), h('p.dim', { text: def.help }), def.seeded ? btn('New random', () => { pb.seed = 1 + Math.floor(Math.random() * 99999); change(); }, 'small', 'Another random version of this pattern') : '')), ...ctls];
   if (def.kind === 'stamp') {
     kids.push(h('div.sub-h', { text: 'Height' }),
-      seg([{ v: false, l: 'Raised', title: 'Sticks out of the surface' }, { v: true, l: 'Sunk', title: 'Goes into the surface' }], () => S.brush.stampSunk, (v) => { S.brush.stampSunk = v; C.applyStampHeight(); }, 'Direction'),
+      seg([{ v: false, l: 'Raised', icon: 'raised', title: 'Sticks out of the surface' }, { v: true, l: 'Sunk', icon: 'sunk', title: 'Goes into the surface' }], () => S.brush.stampSunk, (v) => { S.brush.stampSunk = v; C.applyStampHeight(); }, 'Direction'),
       slider({ label: 'Depth', min: 0.02, max: 1, def: S0.brush.stampDepth, get: () => S.brush.stampDepth, set: (v) => { S.brush.stampDepth = v; C.applyStampHeight(); }, fmt: (v) => Math.round(v * 100) + '%', title: 'How far it sticks out or goes in' }),
       note('Stamps paint the Height channel; the app turns height into normal detail. If it looks too faint in the material view, raise <b>Height → normal</b> in Texture set settings (it sets how strongly all height shows). Turn on other channels in Material to colour the stamp too.', 'dim'));
   }

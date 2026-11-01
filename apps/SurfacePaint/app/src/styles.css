@@ -728,7 +728,7 @@ html, body, #app, .main, .center, .viewport, .darea, .dgroup, .dbody, .dhead, .p
 .sub-h { color: var(--muted); font-size: 12px; margin-top: 6px; }
 .dtab.on { box-shadow: inset 0 -2px 0 var(--accent); background: var(--panel); }
 .dtab { font-weight: 700; letter-spacing: .05em; }
-.dhead { background: #1f1f1f; height: 28px; }
+.dhead { background: #1f1f1f; height: 24px; }
 .dh-btn { width: 22px; }
 
 /* ------------------------------------------------------------- baking mode (Substance layout) */
@@ -1056,3 +1056,14 @@ canvas.bk-ic { width: 16px !important; height: 16px !important; }
 .vp-drophint { position: absolute; pointer-events: none; display: grid; gap: 1px; padding: 6px 9px; background: rgba(28, 28, 28, .82); border: 1px solid rgba(0, 0, 0, .5); border-radius: 3px; font-size: 11px; color: var(--muted); }
 .vp-drophint .dh-row { display: grid; grid-template-columns: 138px auto; gap: 10px; }
 .vp-drophint .dh-k { color: var(--text); }
+/* Tool properties: icon tabs under the brush preview (like Substance's) */
+.tooltabs { display: flex; gap: 2px; padding: 4px 8px 6px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+.tooltab { flex: 1; height: 26px; display: grid; place-items: center; background: #2a2a2a; border: 1px solid #1a1a1a; border-radius: 2px; color: var(--muted); }
+.tooltab:hover { background: var(--hover); color: var(--text); }
+.tooltab.on { background: #3a3a3a; color: var(--text-hi); box-shadow: inset 0 -2px 0 var(--accent); }
+/* short segmented choices (up to four) stay on one line: labels shrink (and end in …) before they wrap; longer
+   ones (polygon fill modes…) still wrap */
+.seg:not(:has(> button:nth-child(5))) { flex-wrap: nowrap !important; min-width: 0; }
+.seg button { min-width: 0; padding: 0 6px; }
+.seg button > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.seg button > .ic { flex: none; }

@@ -15,6 +15,8 @@ export const PREFS = {
   uiBrightness: 0,
   /** Height of the tool bar under the menus, in pixels. */
   topbarH: 40,
+  /** Tool properties: which tab under the brush preview is open ('all' shows everything in one column). */
+  toolTab: 'all' as string,
   /** Decal gizmo: Shift snaps to grid steps (a share of the model's size) and angle steps (degrees); its size. */
   decGrid: 0.01, decAngle: 15, decGizmo: 0.75,
   /** 'sphere', or 'custom:<path in the Library>' for one of your models (library/previewmodels.ts). */

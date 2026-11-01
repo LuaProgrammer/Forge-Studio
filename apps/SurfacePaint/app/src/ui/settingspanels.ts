@@ -201,7 +201,7 @@ function renderDP() {
       slider({ label: 'Sun direction', min: -180, max: 180, step: 1, def: Math.round(((THREE_deg(S0.disp.sunAz) + 540) % 360) - 180), get: () => Math.round(((THREE_deg(d.sunAz) + 540) % 360) - 180), set: (v) => { d.sunAz = (v * Math.PI) / 180; dd(); }, fmt: (v) => v + '°' }),
       slider({ label: 'Sun height', min: -85, max: 89, step: 1, def: S0.disp.sunEl, get: () => d.sunEl, set: (v) => { d.sunEl = v; dd(); }, fmt: (v) => v + '°' }),
       toggleRow('Sun turns with the environment', () => d.sunFollowEnv, (v) => { d.sunFollowEnv = v; dd(); }),
-      seg([{ v: 'solid', l: 'Solid' }, { v: 'env', l: 'Environment' }], () => d.bg, (v) => { d.bg = v; dd(); renderDP(); }, 'Background'),
+      seg([{ v: 'solid', l: 'Solid', icon: 'bgSolid' }, { v: 'env', l: 'Environment', icon: 'env' }], () => d.bg, (v) => { d.bg = v; dd(); renderDP(); }, 'Background'),
       d.bg === 'env' ? slider({ label: 'Blur', min: 0, max: 1, def: S0.disp.bgBlur, get: () => d.bgBlur, set: (v) => { d.bgBlur = v; dd(); } }) : colorRow('Color', () => d.bgColor, (v) => { d.bgColor = v; dd(); }, { def: S0.disp.bgColor }),
       d.bg === 'env' && d.envId === 'studio' ? note('The built-in studio has no background image. Pick an HDRI from your library.', 'dim') : null,
     ], { id: 'dp-env' }),
