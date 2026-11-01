@@ -11,11 +11,16 @@ vec3 srgbToLin(vec3 c){ return mix(c/12.92, pow((c+0.055)/1.055, vec3(2.4)), ste
 export const srcU = () => ({ uSrcTex: { value: null as THREE.Texture | null }, uSrcMode: { value: 0 }, uSrcOff: { value: new THREE.Vector2() } });
 export const GLSL_STROKE = /* glsl */`
 // stroke value from a texture instead of one colour: 1 its colour (projection, clone), 2 the brush value with its
-// coverage, 3 its luminance (masks). Its alpha limits where the stroke lands.
+// coverage, 3 its luminance (masks), 4 a premultiplied colour (the brush's painted normals). Its alpha limits where
+// the stroke lands.
 uniform sampler2D uSrcTex; uniform int uSrcMode; uniform vec2 uSrcOff;
 vec4 srcVal(vec4 val, inout float k, vec2 uv){
   if(uSrcMode==0) return val;
-  vec4 t = texture2D(uSrcTex, uv + uSrcOff); k *= t.a;
+  vec4 t = texture2D(uSrcTex, uv + uSrcOff);
+  // the normals were painted by the same dabs as the coverage: only where they reached (no unset normals at seams)
+  // (barely covered texels are left alone: a premultiplied half-float value divided by a tiny alpha is noise)
+  if(uSrcMode==4){ if(t.a < 0.01){ k = 0.0; return vec4(0.5, 0.5, 1.0, 1.0); } k = min(k, t.a); return vec4(normalize(t.rgb/t.a*2.0 - 1.0)*0.5 + 0.5, 1.0); }
+  k *= t.a;
   if(uSrcMode==1) return vec4(t.rgb, 1.0);
   if(uSrcMode==3){ float l = dot(t.rgb, vec3(.2126,.7152,.0722)); return vec4(l,l,l,1.0); }
   return val;
@@ -88,7 +93,13 @@ export const MAXD = 32;
 export const dabArr = Array.from({ length: MAXD }, () => new THREE.Vector4());
 export const dabNArr = Array.from({ length: MAXD }, () => new THREE.Vector4());
 export const dabTArr = Array.from({ length: MAXD }, () => new THREE.Vector4());
-export const matDab = uvMat(`#define GEO_N 1024.0
+/** The brush's dab shader. With NRM it paints the dabs' normals instead of their coverage (the brush's Normal channel):
+ *  each dab's normal comes from a normal-map picture laid over the stamp, or from the slope of the stamp's shape (its
+ *  alpha, or the round brush) as a raised or sunk bevel; it is turned into the mesh's tangent space, and later dabs lie
+ *  over earlier ones. Output: premultiplied normal, coverage in alpha. */
+const DAB_FS = (NRM: boolean) => `#define GEO_N 1024.0
+${NRM ? `#define NRM 1
+uniform int uNMode; uniform sampler2D uNTex; uniform float uNStr, uNSunk, uNFlipG; varying vec4 vTan;` : ''}
 uniform vec4 uDabs[${MAXD}]; uniform vec4 uDabN[${MAXD}]; uniform vec4 uDabT[${MAXD}]; uniform int uCount;
 uniform vec2 uShape; uniform mat4 uRefl, uMV, uProj; uniform sampler2D uDepth, uAlpha, uGeoFlags, uScr; uniform float uUseDepth, uBias, uFar, uHard, uWrap, uUseAlpha, uAlphaA, uHasGeo, uScrOn, uScrScale, uScrAsp, uScrInv;
 varying vec3 vPos; varying vec3 vNrm; varying float vPart;
@@ -112,6 +123,12 @@ void main(){
   }
   float inv = 1.0;
   mat3 R = mat3(uRefl);
+#ifdef NRM
+  vec3 nacc = vec3(0.0); float aacc = 0.0;
+  vec3 TT = vTan.xyz; float tl = length(TT);
+  TT = tl > 1e-6 ? TT/tl : normalize(abs(n.y) < 0.99 ? cross(vec3(0,1,0), n) : cross(vec3(1,0,0), n));
+  TT = normalize(TT - n*dot(n, TT)); vec3 BB = cross(n, TT)*(vTan.w < 0.0 ? -1.0 : 1.0);
+#endif
   for(int i=0;i<${MAXD};i++){
     if(i>=uCount) break;
     vec3 c = (uRefl*vec4(uDabs[i].xyz,1.0)).xyz;
@@ -139,6 +156,35 @@ void main(){
       f = 1.0 - smoothstep(uHard, 1.0, d);
     }
     inv *= 1.0 - f*uDabN[i].w;
+#ifdef NRM
+    {
+      // the stamp's frame on the surface and the point in it (-1..1 across the stamp)
+      vec3 t = normalize(R*uDabT[i].xyz); vec3 b = cross(dn, t);
+      vec2 q = vec2(dot(L,t), dot(L,b))/r; q.x -= uShape.y*q.y; q.x /= uShape.x;
+      vec3 nd;
+      if(uNMode == 1){
+        // a normal-map picture over the stamp
+        vec4 m = texture2D(uNTex, clamp(q*0.5+0.5, 0.0, 1.0)); nd = m.xyz*2.0 - 1.0; if(uNFlipG > 0.5) nd.y = -nd.y;
+        nd.xy *= uNStr; nd = normalize(vec3(nd.xy, max(nd.z, 0.05)));
+      } else {
+        // the stamp's shape as a height: its slope gives the normal (a bevel, raised or sunk)
+        float e = 0.03; vec2 ex = vec2(e, 0.0), ey = vec2(0.0, e);
+        float hx, hy;
+        if(uUseAlpha > 0.5){
+          vec4 a1 = texture2D(uAlpha, (q+ex)*0.5+0.5), a2 = texture2D(uAlpha, (q-ex)*0.5+0.5), a3 = texture2D(uAlpha, (q+ey)*0.5+0.5), a4 = texture2D(uAlpha, (q-ey)*0.5+0.5);
+          hx = uAlphaA > 0.5 ? a1.a - a2.a : dot(a1.rgb - a2.rgb, vec3(0.333)); hy = uAlphaA > 0.5 ? a3.a - a4.a : dot(a3.rgb - a4.rgb, vec3(0.333));
+        } else {
+          hx = smoothstep(uHard, 1.0, length(q-ex)) - smoothstep(uHard, 1.0, length(q+ex)); hy = smoothstep(uHard, 1.0, length(q-ey)) - smoothstep(uHard, 1.0, length(q+ey));
+        }
+        vec2 g = vec2(hx, hy)/(2.0*e)*uNStr*0.35*(uNSunk > 0.5 ? -1.0 : 1.0);
+        nd = normalize(vec3(-g, 1.0));
+      }
+      vec3 w = normalize(nd.x*t + nd.y*b + nd.z*dn);
+      vec3 nts = normalize(vec3(dot(w, TT), dot(w, BB), dot(w, n)));
+      float wi = f*uDabN[i].w; float an = wi + aacc*(1.0 - wi);
+      nacc = an > 1e-5 ? (nts*wi + nacc*aacc*(1.0 - wi))/an : nacc; aacc = an;
+    }
+#endif
   }
   float a = (1.0-inv)*keep;
   // screen stencil: the brush only paints where the tiled image over the view is white (like a spray-paint stencil)
@@ -149,13 +195,39 @@ void main(){
     a *= sv;
   }
   if(a<=0.0) discard;
+#ifdef NRM
+  float na = aacc*(a/max(1.0-inv, 1e-5)); if(na < 0.004) discard;
+  gl_FragColor = vec4(normalize(nacc)*0.5 + 0.5, na);
+#else
   gl_FragColor = vec4(a);
-}`, {
+#endif
+}`;
+const dabUniforms = () => ({
   uDabs: { value: dabArr }, uDabN: { value: dabNArr }, uDabT: { value: dabTArr }, uCount: { value: 0 }, uRefl: { value: new THREE.Matrix4() }, uShape: { value: new THREE.Vector2(1, 0) },
   uMV: { value: new THREE.Matrix4() }, uProj: { value: new THREE.Matrix4() }, uDepth: { value: null }, uAlpha: { value: null },
   uUseDepth: { value: 0 }, uUseAlpha: { value: 0 }, uAlphaA: { value: 0 }, uBias: { value: 0.01 }, uFar: { value: 100 }, uHard: { value: 0.5 }, uWrap: { value: -0.5 },
   uGeoFlags: { value: null }, uHasGeo: { value: 0 }, uScr: { value: null }, uScrOn: { value: 0 }, uScrScale: { value: 4 }, uScrAsp: { value: 1 }, uScrInv: { value: 0 },
-}, ACCUM, VS_UV_P);
+});
+export const matDab = uvMat(DAB_FS(false), dabUniforms(), ACCUM, VS_UV_P);
+/** The brush's Normal channel "from the shape": the whole stroke's coverage as a height, its slope in texture space
+ *  giving the normal (texture-space axes are the mesh's tangent-space axes), so overlapping dabs make one smooth bevel.
+ *  Premultiplied, coverage in alpha (like matDabN). */
+export const matCovNormal = passMat(`uniform sampler2D uStroke; uniform vec2 uTexel; uniform float uStr, uSunk; varying vec2 vUv;
+float hgt(vec2 uv){ return clamp(texture2D(uStroke, uv).r, 0.0, 1.0); }
+void main(){
+  float h = hgt(vUv); if(h <= 0.0){ gl_FragColor = vec4(0.0); return; }
+  float gx = (hgt(vUv + vec2(uTexel.x, 0.0)) - hgt(vUv - vec2(uTexel.x, 0.0)))*0.5;
+  float gy = (hgt(vUv + vec2(0.0, uTexel.y)) - hgt(vUv - vec2(0.0, uTexel.y)))*0.5;
+  vec2 g = vec2(gx, gy)*uStr*(uSunk > 0.5 ? -1.0 : 1.0);
+  vec3 n = normalize(vec3(-g, 1.0));
+  gl_FragColor = vec4((n*0.5 + 0.5)*h, h);
+}`, { uStroke: { value: null }, uTexel: { value: new THREE.Vector2() }, uStr: { value: 8 }, uSunk: { value: 0 } });
+/** The brush's normals (see DAB_FS), layered premultiplied into the stroke's normal buffer. */
+export const matDabN = uvMat(DAB_FS(true), { ...dabUniforms(), uNMode: { value: 0 }, uNTex: { value: null }, uNStr: { value: 1 }, uNSunk: { value: 0 }, uNFlipG: { value: 0 } }, {
+  blending: THREE.CustomBlending, blendEquation: THREE.AddEquation,
+  blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
+}, `attribute float aPart; attribute vec4 tangent; varying vec3 vPos; varying vec3 vNrm; varying vec2 vUv; varying float vPart; varying vec4 vTan;
+void main(){ vPos = position; vNrm = normal; vUv = uv; vPart = aPart; vTan = tangent; gl_Position = vec4(uv*2.0-1.0, 0.0, 1.0); }`);
 
 export const matSolidUV = uvMat(`uniform float uV; void main(){ gl_FragColor = vec4(uV); }`, { uV: { value: 1 } }, ACCUM);
 export const matMask = uvMat(`void main(){ gl_FragColor = vec4(1.0); }`, {});

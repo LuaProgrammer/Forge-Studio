@@ -108,6 +108,10 @@ export const S = {
     stamp: false,
     /** Height stamps: raised or sunk, and how deep (the height value they paint is 0.5 ± depth / 2). */
     stampSunk: false, stampDepth: 0.6,
+    /** The brush's Normal channel: real normal detail (rivets, seams, stitches) painted into a paint layer's normals.
+     *  mode 'shape': the stamp's alpha (or the round brush) as a raised / sunk bevel; 'image': a normal-map picture laid
+     *  over each stamp, turned with it. */
+    nrm: { on: false, mode: 'shape' as 'shape' | 'image', strength: 1, sunk: false, url: null as string | null, rel: null as string | null, name: '', flipG: false },
     alpha: null as BrushAlpha | null,
     maskValue: 1,     // grey the brush paints when it paints a mask
     /** Pen pressure curve: the two inner points of a curve from (0,0) to (1,1). */

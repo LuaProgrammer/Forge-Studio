@@ -108,8 +108,8 @@ function compositeChannel(ch: Ch, list: Leaf[], stopAfter?: Layer, base?: number
         }
       }
       if (op[ch] <= 0) continue;
-      // paint layers have no normal pixels; only their decals' normal maps (in L.prt) take part
-      if (L.type === 'paint' && ch === 'normal' && !L.prt?.normal) continue;
+      // a paint layer's normals: painted with the brush's Normal channel (L.rt.normal) and its decals' normal maps (L.prt)
+      if (L.type === 'paint' && ch === 'normal' && !L.prt?.normal && !L.rt.normal) continue;
       if (L.type === 'fill' && !L.fill.ch[ch].on) continue;
       u.uPrev.value = src.texture; u.uOpacity.value = op[ch]; u.uBlend.value = L.chb[ch] ?? 0;
       const hasMask = !!(L.mask && L.mask.enabled);
@@ -129,7 +129,7 @@ function compositeChannel(ch: Ch, list: Leaf[], stopAfter?: Layer, base?: number
         pass(matComp, dst); [src, dst] = [dst, src];
         u.uPrev.value = src.texture; u.uHasErase.value = 0;
       }
-      if (L.type === 'paint' && ch === 'normal') continue;
+      if (L.type === 'paint' && ch === 'normal' && !L.rt.normal) continue;
       const fx = hasCfx(L, ch);
       if (L.type === 'paint') { u.uKind.value = 0; u.uLayer.value = fx ? applyCfx(L, ch, L.rt[ch]!.texture) : L.rt[ch]!.texture; }
       else if (L.type === 'fill') {

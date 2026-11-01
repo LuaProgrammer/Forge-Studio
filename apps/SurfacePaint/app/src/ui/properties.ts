@@ -35,7 +35,7 @@ import { paintToolSections, screenStencilSection, pressureCurveEditor } from '..
 import { cfxSections } from '../layers/cfxpanel';
 import { toneOf, TONE0, type LayerTone } from '../layers/contentfx';
 import { pickerButton, pickHint, openPicker, closePicker } from '../library/assetpicker';
-import { embedBlobs } from '../core/textures';
+import { embedBlobs, getTex } from '../core/textures';
 import { PREFS, setPrefs } from '../core/prefs';
 import { findFxAsset, fxThumb, generatorAssets, filterAssets, generatorLabel, filterLabel, generatorParams } from '../library/fxassets';
 import { hasGeoMask } from '../layers/geomask';
@@ -429,7 +429,28 @@ function paintMaterialSection() {
   const targets = channelTargets(() => S.ch as any, (fn) => { fn(S.ch as any); drawPreviews(); rerenderAll(); });
   return section('Material', [targets, note('Tick what the brush paints. Unticked channels are left as they are. <b>Roughness</b>: low is shiny, high is matte. <b>Emissive</b> makes it glow in Roblox. <b>Normal</b> paints relief only.', 'dim'), ...rows,
     sub('Color'), colorBlock(() => S.ch.color.v, (c) => { S.ch.color.v = c; S.ch.color.on = true; drawPreviews(); }, () => {}, () => {}, S0.ch.color.v),
+    ...normalDetail(),
     sub('Presets'), mats], { id: 'paintmat' });
+}
+/** The brush's Normal channel: real normal detail painted into the layer (rivets, seams, stitches, panel lines). */
+function normalDetail(): (HTMLElement | null)[] {
+  const N = (S.brush.nrm ||= { on: false, mode: 'shape', strength: 1, sunk: false, url: null, rel: null, name: '', flipG: false });
+  const re = () => { if (N.url) getTex(N.url); rerenderAll(); };   // start loading the picture right away
+  const pickBtn = h('button.btn.small.nd-pick', { type: 'button', title: 'A normal map picture to stamp (a bolt, rivet, stitch, vent…): Library normal maps, decals, alphas, or a file from your PC' },
+    N.url ? h('img.nd-thumb', { src: N.url, alt: '' }) : h('span', { html: icon('srcImage', 14) }), h('span', { text: N.url ? N.name || 'Picture' : 'Pick a normal map…' }));
+  pickBtn.addEventListener('click', () => pickAnyImage(pickBtn, 'normal', (img) => { Object.assign(N, { url: img.url, rel: img.rel || null, name: img.name, flipG: !!img.flipG, mode: 'image', on: true }); re(); }));
+  pickBtn.addEventListener('dragover', (e) => e.preventDefault());
+  pickBtn.addEventListener('drop', (e) => { e.preventDefault(); const img = droppedImage(e, 'normal'); if (img) { Object.assign(N, { url: img.url, rel: img.rel || null, name: img.name, flipG: !!img.flipG, mode: 'image', on: true }); re(); } });
+  return [
+    sub('Normal detail'),
+    toggleRow('Paint normal detail', () => N.on, (v) => { N.on = v; re(); }, 'Paints real normals into the layer, beside its other channels: relief that catches the light without changing the height'),
+    N.on ? seg([{ v: 'shape', l: 'From the shape', icon: 'raised', title: 'The brush’s alpha (or the round brush) becomes a raised or sunk bevel' }, { v: 'image', l: 'Normal map', icon: 'srcImage', title: 'Stamp a normal map picture, turned with each stamp' }], () => N.mode, (v) => { N.mode = v as 'shape' | 'image'; re(); }, 'Source') : null,
+    N.on && N.mode === 'shape' ? seg([{ v: 'raised', l: 'Raised', icon: 'raised' }, { v: 'sunk', l: 'Sunk', icon: 'sunk' }], () => (N.sunk ? 'sunk' : 'raised'), (v) => { N.sunk = v === 'sunk'; re(); }, 'Relief') : null,
+    N.on && N.mode === 'image' ? h('div.row', {}, pickBtn) : null,
+    N.on ? slider({ label: 'Strength', min: 0, max: 3, def: 1, get: () => N.strength, set: (v) => (N.strength = v), fmt: (v) => Math.round(v * 100) + '%', title: 'How strongly the detail tilts the surface' }) : null,
+    N.on && N.mode === 'image' ? toggleRow('Flip green (DirectX map)', () => N.flipG, (v) => { N.flipG = v; }, 'Normal maps made for DirectX (Unreal, some downloads) have green the other way round: tick if the detail looks lit from below') : null,
+    N.on ? note(N.mode === 'image' ? 'Each stamp lays the picture over the brush, turned with it. Pick a matching alpha for its outline, or a hard round brush. Paints in the 3D view.' : 'The brush’s outline becomes a bevel: pick an alpha (rivet, stitch, panel line) or use the round brush. Paints in the 3D view.', 'dim') : null,
+  ];
 }
 
 // ---------------------------------------------------------------- an easier colour picker

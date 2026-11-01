@@ -29,7 +29,7 @@ export function defaultFill(): FillParams {
 export const newUid = () => uid();
 export function newPaintLayer(name?: string): PaintLayer {
   const id = uid();
-  const L: PaintLayer = { id, name: name || `Layer ${id}`, type: 'paint', visible: true, chb: perCh(0), cho: perCh(1), mask: null, rt: {}, thumbDirty: true };
+  const L: PaintLayer = { id, name: name || `Layer ${id}`, type: 'paint', visible: true, chb: { ...perCh(0), normal: 28 }, cho: perCh(1), mask: null, rt: {}, thumbDirty: true };
   for (const c of PAINT_CH) { L.rt[c] = layerRT(c); fillRT(L.rt[c]!, [0, 0, 0, 0]); }
   return L;
 }

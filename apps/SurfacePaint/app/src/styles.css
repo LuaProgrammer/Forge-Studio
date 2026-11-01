@@ -1090,3 +1090,6 @@ canvas.bk-ic { width: 16px !important; height: 16px !important; }
 .vp-bar .tp-symon { height: 22px; padding: 0 5px; margin-right: 0; }
 .vp-bar .tp-symon span { display: none; }
 .vp-bar .tp-snap { margin-left: 2px; }
+.nd-pick { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; overflow: hidden; }
+.nd-pick span:last-child { overflow: hidden; text-overflow: ellipsis; }
+.nd-thumb { width: 18px; height: 18px; border-radius: 2px; object-fit: cover; flex: none; }

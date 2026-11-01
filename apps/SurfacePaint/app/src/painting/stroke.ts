@@ -5,6 +5,7 @@ import { TS } from '../layers/sets';
 import { G, RES, view, modelMesh, modelGroup, uvMesh, subsetMesh, depthScene, depthMesh, markDirty, requestRender, layerRT } from '../core/core';
 import { renderer, makeRT, renderUV, pass, FLOAT_OK, RT, HF } from '../gl/gpu';
 import { matDab2D, MAXD2, dab2Arr, matStencilUV, matSmudge, matCopy, matDilate } from '../gl/shaders';
+import { matDabN, matCovNormal } from '../gl/shaders';
 import { matDab, matCommit, matDepth, matSolidUV, matPick, MAXD, dabArr, dabNArr, dabTArr, matMask } from '../gl/shaders';
 import { M, modelScale, ensureAdjacency } from '../core/model';
 import { fillRT, layerChannels, newMask, newEffect, layerChange, markMaskDirty } from '../layers/layers';
@@ -45,6 +46,8 @@ interface LiveStroke {
   pending2: { u: number; v: number; r: number; f: number }[];
   /** Stroke value from textures (projection, clone): mode per key (see srcVal in the shaders), shared offset. */
   src?: { mode: Record<string, number>; tex: Record<string, THREE.Texture | null>; off: THREE.Vector2; needOff: boolean; owned: RT[] };
+  /** The brush's Normal channel: the stroke's normals are painted into G.strokeN alongside its coverage. */
+  nrm?: boolean;
   /** Smudge: the layer is changed dab by dab; these are the textures from before the stroke (for undo). */
   smudge?: { orig: Record<string, RT>; prev: THREE.Vector2 | null; cur: THREE.Vector2 | null };
 }
@@ -117,6 +120,10 @@ export function beginStroke(mode: 'paint' | 'erase', o: { useDepth?: boolean; op
   let keys: string[]; let chs: Ch[]; let effect: MaskEffect | null = null; let holder: Record<string, RT | undefined>;
   if (L.type === 'paint' && S.target !== 'mask') {
     keys = PAINT_CH.filter((c) => (S.ch as any)[c].on); chs = keys.slice() as Ch[]; holder = L.rt as any;
+    // the Normal channel: the layer gets a normal texture the first time it is painted (empty: no normal anywhere)
+    const nb = S.brush.nrm; const nrmOn = !!nb?.on && (nb.mode === 'shape' || !!nb.url) && !o.kind && !(['stencil', 'clone', 'smudge'] as string[]).includes(S.tool);
+    if (nrmOn) { if (!L.rt.normal) { L.rt.normal = layerRT('normal'); fillRT(L.rt.normal, [0, 0, 0, 0]); } keys.push('normal'); chs.push('normal'); }
+    else if (mode === 'erase' && L.rt.normal && nb?.on) { keys.push('normal'); chs.push('normal'); }
     if (!keys.length) { toast('Turn on at least one channel in the brush material'); return false; }
     // the eraser also takes away live path / decal paint (kept in the layer's path-erase mask until baked)
     if (mode === 'erase' && (L.paths?.length || (L as any).decals?.length)) { ensurePathErase(L); keys.push('pe'); for (const c of PAINT_CH) if (!chs.includes(c)) chs.push(c); }
@@ -135,6 +142,12 @@ export function beginStroke(mode: 'paint' | 'erase', o: { useDepth?: boolean; op
   const alpha = al ? getTex(al.url) : null;
   live.stroke = { layer: L, mode, modeCode, keys, chs, values, opacity: o.opacity ?? S.brush.opacity, variants, useDepth, pending: [], any: false, alpha, alphaA: !!al?.useAlphaChannel, effect, maskValue: mv, holder, pending2: [] };
   const st = live.stroke;
+  if (mode === 'paint' && keys.includes('normal')) {
+    // the stroke's normals: a buffer like the coverage one, read by the commit (and the live view) as the normal value
+    if (!strokeN || strokeN.width !== RES) { strokeN?.dispose(); strokeN = makeRT(RES, RES, { type: HF }); }
+    fillRT(strokeN, [0, 0, 0, 0]); st.nrm = true; values.normal = [0.5, 0.5, 1, 1];
+    st.src = { mode: { normal: 4 }, tex: { normal: strokeN.texture }, off: new THREE.Vector2(), needOff: false, owned: [] };
+  } else if (keys.includes('normal')) values.normal = [0.5, 0.5, 1, 1];
   const kind = o.kind ?? (mode === 'paint' && (S.tool === 'stencil' || S.tool === 'clone' || S.tool === 'smudge') ? S.tool : null);
   if (kind === 'stencil') {
     const rt = stencilUV(); if (!rt) { live.stroke = null; toast('Pick a projection image first (Properties, or drag one from the assets).'); return false; }
@@ -161,6 +174,9 @@ export function beginStroke(mode: 'paint' | 'erase', o: { useDepth?: boolean; op
   return true;
 }
 
+let strokeN: RT | null = null;
+/** The normal-map picture the brush stamps (null while it loads). */
+const nrmTex = () => { const nb = S.brush.nrm; return nb?.mode === 'image' && nb.url ? getTex(nb.url) : null; };
 export function flushDabs() {
   const st = live.stroke;
   if (!st || (!st.pending.length && !st.pending2.length)) return;
@@ -206,12 +222,26 @@ export function flushDabs() {
         }
         u.uCount.value = to - i;
         // the triangles near this batch's stamps, where this copy lands (a mirrored or turned copy is elsewhere)
-        renderUV(matDab, G.stroke, nearMesh(st.pending, i, to, ext, m), true);
+        const near = nearMesh(st.pending, i, to, ext, m);
+        renderUV(matDab, G.stroke, near, true);
+        // (a picture still loading paints no normals rather than the shape's)
+        if (st.nrm && strokeN && S.brush.nrm.mode === 'image' && nrmTex()) {
+          // the same dabs, painting their normals (same shape, occlusion and geometry mask)
+          const un = matDabN.uniforms as any; for (const k in u) if (un[k]) un[k].value = (u as any)[k].value;
+          const nb = S.brush.nrm; const nt = nrmTex();
+          un.uNMode.value = 1; un.uNTex.value = nt; un.uNStr.value = nb.strength; un.uNSunk.value = nb.sunk ? 1 : 0; un.uNFlipG.value = nb.flipG ? 1 : 0;
+          renderUV(matDabN, strokeN, near, true); near.material = matDab;
+        }
       }
     });
     st.pending.length = 0; st.any = true;
   }
   if (S.brush.seamPad && !st.smudge) padSeams();
+  // normal detail from the shape: from the whole stroke so far (one smooth bevel, not a bump per dab)
+  if (st.nrm && strokeN && S.brush.nrm.mode !== 'image') {
+    const nb = S.brush.nrm; const u = matCovNormal.uniforms; u.uStroke.value = G.stroke.texture; u.uTexel.value.set(1 / RES, 1 / RES);
+    u.uStr.value = nb.strength * 8 * (RES / 1024); u.uSunk.value = nb.sunk ? 1 : 0; pass(matCovNormal, strokeN);
+  }
   if (st.smudge) applySmudge(st);
   if (st.effect && st.layer.mask) st.layer.mask.dirty = true;
   markDirty(st.chs);
@@ -447,7 +477,8 @@ function dabAtScreen(x: number, y: number, pr: number) {
   let f = B.flow * (B.pressureFlow ? clamp(pr, B.minFlow, 1) : 1);
   if (B.flowJitter > 0) f *= 1 - B.flowJitter * Math.random();
   const d: Dab = { p: hit.local, n: hit.n, r: wr / modelScale(), f };
-  if (st.alpha || brushShaped()) {
+  // turned stamps (alpha, shaped brush, a normal map picture: it has to face the brush's angle)
+  if (st.alpha || brushShaped() || st.nrm) {
     let ang = B.angle + (B.angleJitter ? (Math.random() * 2 - 1) * B.angleJitter : 0);
     if (B.followPath) ang += THREE.MathUtils.radToDeg(Math.atan2(-drag.dir.y, drag.dir.x));
     d.t = stampTangent(hit.n, ang);
