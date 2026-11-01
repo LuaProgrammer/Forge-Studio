@@ -150,9 +150,9 @@ export function buildApp(root: HTMLElement) {
   buildStatus(status); renderHint(hint);
   bus.on('tool', () => { renderHint(hint); buildToolprops(toolprops); toolstrip.querySelectorAll('[data-tool]').forEach((b) => b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.tool === S.tool))); });
   bus.on('set-tool', (t: ToolId) => C.setTool(t));
-  bus.on('brush', () => buildToolprops(toolprops));
+  bus.on('brush', () => { buildToolprops(toolprops); if (snapShown !== S.snap.on) { snapShown = S.snap.on; buildVpBars(vpBars); } });
   // symmetry: only the toolbar's buttons change (a moving plane does not need the bar rebuilt)
-  bus.on('sym', () => { const k = JSON.stringify([S.sym.on, S.sym.x, S.sym.y, S.sym.z, S.sym.radial, S.sym.rCount, S.sym.rAxis]); if (k !== symKey) { symKey = k; buildToolprops(toolprops); } });
+  bus.on('sym', () => { const k = JSON.stringify([S.sym.on, S.sym.x, S.sym.y, S.sym.z, S.sym.radial, S.sym.rCount, S.sym.rAxis]); if (k !== symKey) { symKey = k; buildVpBars(vpBars); } });
   bus.on('paths', () => { if (S.tool === 'path') buildToolprops(toolprops); });
   bus.on('decal-sel', () => { if (S.tool === 'decal') buildToolprops(toolprops); });
   bus.on('gizmo', () => { if (S.tool === 'decal') buildToolprops(toolprops); });
@@ -351,24 +351,29 @@ function buildToolprops(el: HTMLElement) {
         h('button.btn.small' + (S.disp.sunCam ? '.on' : ''), { type: 'button', 'aria-pressed': String(!!S.disp.sunCam), text: 'Follow camera', title: 'The sun keeps its angle to your view while you orbit', onclick: () => { const dir = sunDirection(); S.disp.sunCam = !S.disp.sunCam; setSunDirection(dir); buildToolprops(el); } }),
         h('span.dim.tp-hint', { text: 'Drag the sun gizmo, or click the model · Shift + right-drag from any tool' }));
     } else el.append(h('span.dim', { text: 'Click the model to pick up its material.' }));
-    el.appendChild(h('div.sep'));
+    el.appendChild(h('div.grow'));
+    if (S.tool === 'path') el.append(h('button.btn.small', { type: 'button', text: pathEdit.ps ? 'Delete path' : 'Clear', onclick: clearOrDeletePath }), h('button.btn.small.primary', { type: 'button', text: pathEdit.ps ? 'Done (Enter)' : 'New path', onclick: () => finishPath() }), h('div.sep'));
+  }
+  toolbarRight(el);
+}
+/** Symmetry and snapping: in the 3D view's bar beside the light, hand and zoom buttons (they stay put whatever the
+ *  tool, instead of being pushed along the tool bar by each tool's own settings). */
+function symSnapControls(): HTMLElement[] {
     // symmetry: the main switch (L), the planes / radial copies it uses, and ⌄ for offsets, radial settings and display
     const sy = S.sym;
-    const master = h('button.tp-symon', { type: 'button', 'aria-pressed': String(sy.on), title: 'Symmetry on / off (L)', html: icon('sym', 15) + '<span>Symmetry</span>' });
+    const master = h('button.tp-symon', { type: 'button', 'aria-pressed': String(sy.on), title: 'Symmetry on / off (L)', 'aria-label': 'Symmetry', html: icon('sym', 15) + '<span>Symmetry</span>' });
     master.addEventListener('click', () => C.toggleSymmetry());
     const sym = h('div.tp-sym' + (sy.on ? '' : '.dimmed'), {}, master,
       ...(['x', 'y', 'z'] as const).map((a) => h('button.axis.' + a, { type: 'button', 'aria-pressed': String(sy[a]), title: `Mirror across ${a.toUpperCase()}`, text: a.toUpperCase(), onclick: () => C.toggleSym(a) })),
       h('button.axis.r', { type: 'button', 'aria-pressed': String(sy.radial), title: `Radial symmetry: ${sy.rCount} copies around ${sy.rAxis.toUpperCase()} (wheels, gears, buttons)`, text: '✳', onclick: () => C.toggleRadial() }),
       h('button.ib.mini.tp-symmore', { type: 'button', title: 'Symmetry settings: plane offsets, radial axis, copies and angle, display', 'aria-haspopup': 'dialog', html: icon('chevronDown', 10), onclick: (ev: MouseEvent) => openSymPanel(ev.currentTarget as HTMLElement) }));
-    el.appendChild(sym);
     // snapping: one magnet for brush, paths, decals and text (Shift+Tab); its menu picks what to snap to
     const mag = h('button.axis.snapbtn', { type: 'button', 'aria-pressed': String(S.snap.on), title: 'Snapping (Shift+Tab): brush starts and line ends, path points and decals land on mesh vertices and wireframe edges, or UV borders in the 2D view. Right-click for options.', html: icon('magnet', 15) });
     mag.addEventListener('click', () => C.toggleSnap());
     mag.addEventListener('contextmenu', (ev) => { ev.preventDefault(); showMenuBeside(snapMenu(), mag); });
-    el.append(h('div.tp-snap', {}, mag, h('button.ib.mini', { type: 'button', title: 'Snapping options', html: icon('chevronDown', 10), onclick: (ev: MouseEvent) => showMenuBeside(snapMenu(), ev.currentTarget as HTMLElement) })));
-    el.appendChild(h('div.grow'));
-    if (S.tool === 'path') el.append(h('button.btn.small', { type: 'button', text: pathEdit.ps ? 'Delete path' : 'Clear', onclick: clearOrDeletePath }), h('button.btn.small.primary', { type: 'button', text: pathEdit.ps ? 'Done (Enter)' : 'New path', onclick: () => finishPath() }), h('div.sep'));
-  }
+    return [sym, h('div.tp-snap', {}, mag, h('button.ib.mini', { type: 'button', title: 'Snapping options', html: icon('chevronDown', 10), onclick: (ev: MouseEvent) => showMenuBeside(snapMenu(), ev.currentTarget as HTMLElement) }))];
+}
+function toolbarRight(el: HTMLElement) {
   // right side: view mode + camera
   const vm = VIEW_MODES.find((m) => m.v === S.disp.viewMode)!;
   const vmBtn = h('button.tp-dd', { type: 'button', title: 'View mode (F1–F4)', html: icon(vm.icon, 16) + icon('chevronDown', 12) });
@@ -422,8 +427,9 @@ function openAlphaPicker(anchor: HTMLElement) {
   setTimeout(() => search.focus(), 0);
   document.addEventListener('pointerdown', outsideAlpha, true);
 }
+let snapShown: boolean | null = null;
 function buildVpBars(el: HTMLElement) {
-  el.innerHTML = '';
+  el.innerHTML = ''; snapShown = S.snap.on;
   const mk = (which: '3d' | '2d') => {
     const keys = Object.keys(VIEWS).filter((k) => which === '3d' || k !== 'pbr');
     const sel = h('select.sel.vp-view', { 'aria-label': which.toUpperCase() + ' view channel', title: which === '3d' ? 'What the 3D view shows (M material, C next channel)' : 'Channel shown in the 2D texture view' },
@@ -432,7 +438,7 @@ function buildVpBars(el: HTMLElement) {
     sel.addEventListener('change', () => C.view(sel.value, which));
     return h('div.vp-bar.' + (which === '3d' ? 'v3' : 'v2'), {}, h('span.vp-tag', { text: which === '3d' ? '3D' : '2D' }), sel,
       which === '2d' ? iconBtn('frame', 'Frame the texture', () => frame2D(), 'mini') : iconBtn('frame', 'Frame the model', () => frameModel(), 'mini'),
-      which === '3d' ? glowBtn() : '', ...navBtns());
+      which === '3d' ? glowBtn() : '', ...navBtns(), ...(which === '3d' && S.mode === 'paint' ? [h('span.vp-sep'), ...symSnapControls()] : []));
   };
   el.append(mk('3d'), mk('2d'), dropHints());
   placeVpBars(el);

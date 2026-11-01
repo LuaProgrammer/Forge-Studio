@@ -1082,3 +1082,8 @@ canvas.bk-ic { width: 16px !important; height: 16px !important; }
 .seg button > .ic { flex: none; }
 /* Assets: a thin divider between groups of categories */
 .cat-sep { width: 1px; height: 18px; align-self: center; background: var(--line-2); margin: 0 3px; }
+/* symmetry and snapping in the 3D view's bar: compact (the switch shows its icon; its name is in the tooltip) */
+.vp-bar .tp-sym { gap: 3px; }
+.vp-bar .tp-symon { height: 22px; padding: 0 5px; margin-right: 0; }
+.vp-bar .tp-symon span { display: none; }
+.vp-bar .tp-snap { margin-left: 2px; }
