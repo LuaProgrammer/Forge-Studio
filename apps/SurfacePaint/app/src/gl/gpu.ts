@@ -27,6 +27,8 @@ export function initRenderer(canvas: HTMLCanvasElement) {
 }
 
 export type RT = THREE.WebGLRenderTarget & { _bytes: number };
+/** Memory held by the app's render targets (layers, channels, history, caches), in bytes. */
+export const GPU = { bytes: 0 };
 export function makeRT(w: number, h: number, o: { type?: THREE.TextureDataType; mip?: boolean; nearest?: boolean; depth?: boolean; repeat?: boolean } = {}): RT {
   const type = o.type ?? THREE.UnsignedByteType;
   const rt = new THREE.WebGLRenderTarget(w, h, {
@@ -38,6 +40,9 @@ export function makeRT(w: number, h: number, o: { type?: THREE.TextureDataType; 
   rt.texture.colorSpace = THREE.NoColorSpace;
   if (o.mip) rt.texture.anisotropy = Math.min(8, MAX_ANISO);
   rt._bytes = w * h * (type === THREE.UnsignedByteType ? 4 : type === THREE.HalfFloatType ? 8 : 16);
+  // live total for the status bar (each target counted until it is disposed)
+  GPU.bytes += rt._bytes; const disp = rt.dispose.bind(rt); let gone = false;
+  rt.dispose = () => { if (!gone) { gone = true; GPU.bytes -= rt._bytes; } disp(); };
   return rt;
 }
 

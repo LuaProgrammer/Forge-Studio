@@ -8,7 +8,9 @@ import { badged } from './badges';
 import { PROC_DEFS, newProc } from '../painting/procbrush';
 import { openSymPanel } from '../painting/sympanel';
 import { symActive } from '../painting/symmetry';
-import { S, S0, ToolId, activeLayer, CH, CH_LABEL, CH_DOT } from '../core/state';
+import { S, S0, ToolId, Layer, activeLayer, CH, CH_LABEL, CH_DOT } from '../core/state';
+import { GPU } from '../gl/gpu';
+import { TS } from '../layers/sets';
 import { RES, requestRender, meshMaps } from '../core/core';
 import { M } from '../core/model';
 import { H, history } from '../core/history';
@@ -500,22 +502,26 @@ function renderHint(el: HTMLElement) {
   el.textContent = S.mode === 'bake' ? 'Right drag orbits · Middle drag pans · wheel zooms' : hints[S.tool];
 }
 
+const countLayers = () => { let n = 0; const rec = (l: Layer[]) => { for (const x of l) { n++; if (x.type === 'folder') rec(x.children); } }; rec(S.layers); return n; };
+const fmtMB = (b: number) => (b >= 1024 ** 3 ? (b / 1024 ** 3).toFixed(1) + ' GB' : Math.round(b / 1024 ** 2) + ' MB');
 function buildStatus(el: HTMLElement) {
   const upd = () => {
     const md = M.model; const L = activeLayer(); const at = autosaveTime();
     el.innerHTML = '';
     el.append(
       h('span', { html: md ? `<b>${(md.pos.length / 9).toLocaleString()}</b> triangles` : 'No mesh' }),
-      h('span', { html: `<b>${RES}²</b> texture set` }),
+      h('span', { html: `<b>${RES}²</b> texture set` + (md && TS.sets.length > 1 && TS.sets[TS.cur] ? ` <b>${esc(TS.sets[TS.cur].name)}</b>` : '') }),
+      md ? h('span', { html: `<b>${countLayers()}</b> layer${countLayers() === 1 ? '' : 's'}` }) : '',
       h('span', { html: L ? `Layer <b>${esc(L.name)}</b>${S.target === 'mask' ? ' · mask' : ''}` : '' }),
       S.dirty ? h('span.st-save.dirty', { html: icon('dot', 10) + `<b>Unsaved changes</b>${at ? ' · autosaved ' + fmtAgo(at) : ''}`, title: 'Ctrl+S saves the project' })
         : S.lastSaved ? h('span.st-save.saved', { html: icon('dot', 10) + 'Saved ' + fmtAgo(S.lastSaved) }) : '',
       h('span.grow'),
+      h('span.st-gpu', { html: `GPU <b>${fmtMB(GPU.bytes)}</b>`, title: 'Video memory used by layers, channels, undo history and caches (an estimate)' }),
       h('span', { text: library.index ? `${library.index.materials.length} materials in library` : '' }),
       h('span.srv' + (isOnline() ? '.ok' : '.bad'), { html: icon('dot', 10) + (isOnline() ? 'Server' : 'Server offline'), title: isOnline() ? 'Connected to the local server' : 'Start start.bat to reconnect' }),
     );
   };
-  for (const e of ['project', 'layers', 'history', 'saved', 'library', 'autosaved', 'server', 'layer-props']) bus.on(e, upd);
+  for (const e of ['project', 'layers', 'history', 'saved', 'library', 'autosaved', 'server', 'layer-props', 'texset-switch']) bus.on(e, upd);
   setInterval(upd, 5000); upd();
 }
 

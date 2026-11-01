@@ -8,7 +8,7 @@ import { genName, migrateGen } from './generators';
 import { library } from '../io/library';
 import { bus, h, esc } from '../util';
 import { icon } from '../ui/icons';
-import { iconBtn, slider, showMenu, MenuItem, closeMenus, showMenuBeside } from '../ui/widgets';
+import { emptyState, iconBtn, slider, showMenu, MenuItem, closeMenus, showMenuBeside } from '../ui/widgets';
 import * as C from '../ui/commands';
 import { clickSelect, isSelected, multiLayers, selectedLayers, soloLayer, setSelectionVisible, deleteSelection, duplicateSelection, groupSelectionIntoFolder, LSel, clipboardInfo } from './multi';
 import { multiSets, selectedSets } from './sets';
@@ -36,12 +36,12 @@ export function effectMenu(L: Layer | null): MenuItem[] {
 }
 export function maskMenu(L: Layer | null): MenuItem[] {
   return [
-    { label: 'Add white mask', run: () => C.addMask(L, 1) },
-    { label: 'Add black mask', run: () => C.addMask(L, 0) },
-    { label: 'Add mask with generator', run: () => C.addMask(L, 0, 'generator') },
-    { label: 'Add mask with color selection', run: () => C.addMask(L, 0, 'colorsel') },
-    { label: 'Add mask with paint', run: () => C.addMask(L, 0, 'paint') },
-    { label: 'Add smart mask', disabled: !library.index?.smartmasks?.length, sub: () => (library.index?.smartmasks || []).map((m) => ({ label: m.name, run: () => C.applySmartMask(m.doc, L) })) },
+    { label: 'Add white mask', icon: 'maskWhite', run: () => C.addMask(L, 1) },
+    { label: 'Add black mask', icon: 'maskBlack', run: () => C.addMask(L, 0) },
+    { label: 'Add mask with generator', icon: 'gen', run: () => C.addMask(L, 0, 'generator') },
+    { label: 'Add mask with color selection', icon: 'colorsel', run: () => C.addMask(L, 0, 'colorsel') },
+    { label: 'Add mask with paint', icon: 'brush', run: () => C.addMask(L, 0, 'paint') },
+    { label: 'Add smart mask', icon: 'smart', disabled: !library.index?.smartmasks?.length, sub: () => (library.index?.smartmasks || []).map((m) => ({ label: m.name, run: () => C.applySmartMask(m.doc, L) })) },
   ];
 }
 
@@ -113,7 +113,7 @@ function render() {
   list.innerHTML = '';
   const nSel = selectedLayers().length; const sets = selectedSets().length;
   if (nSel > 1 || sets > 1) list.appendChild(h('div.selbar', {}, h('span', { text: [nSel > 1 ? `${nSel} layers selected` : '', sets > 1 ? `adding to ${sets} texture sets` : ''].filter(Boolean).join(' · ') }), h('span.dim', { text: nSel > 1 ? 'edits apply to all' : 'new layers go into each' })));
-  if (!S.layers.length) { list.appendChild(h('p.empty', { text: 'No layers yet. Add a paint layer, a fill layer or a folder with the buttons above, or drag a material here.' })); return; }
+  if (!S.layers.length) { list.appendChild(emptyState('paintLayer', 'No layers yet', 'Add a paint layer, a fill layer or a folder with the buttons above, or drag a material here.')); return; }
   const rec = (layers: Layer[], depth: number) => {
     for (const L of [...layers].reverse()) {
       list.appendChild(layerRow(L, depth));
@@ -397,47 +397,47 @@ function restoreRename() {
 
 function maskContext(L: Layer): MenuItem[] {
   return [...effectMenu(L), { sep: true },
-    { label: L.mask!.enabled ? 'Disable mask' : 'Enable mask', run: () => C.toggleMaskEnabled(L) },
+    { label: L.mask!.enabled ? 'Disable mask' : 'Enable mask', icon: L.mask!.enabled ? 'eyeOff' : 'eye', run: () => C.toggleMaskEnabled(L) },
     { label: 'Invert mask', key: 'double-click', checked: !!L.mask?.invert, run: () => C.invertMaskBase(L) },
-    { label: 'Save as smart mask…', run: () => C.saveSmartMask(L) },
-    { label: 'Replace with smart mask', disabled: !library.index?.smartmasks?.length, sub: () => (library.index?.smartmasks || []).map((m) => ({ label: m.name, run: () => C.applySmartMask(m.doc, L) })) },
-    { label: 'Remove mask', run: () => C.removeMask(L) }];
+    { label: 'Save as smart mask…', icon: 'smart', run: () => C.saveSmartMask(L) },
+    { label: 'Replace with smart mask', icon: 'smart', disabled: !library.index?.smartmasks?.length, sub: () => (library.index?.smartmasks || []).map((m) => ({ label: m.name, run: () => C.applySmartMask(m.doc, L) })) },
+    { label: 'Remove mask', icon: 'trash', run: () => C.removeMask(L) }];
 }
 function multiContext(): MenuItem[] {
   const ls = selectedLayers();
   return [
     { head: `${ls.length} layers selected` },
-    { label: 'Duplicate', run: () => duplicateSelection() },
-    { label: 'Group into folder', run: () => groupSelectionIntoFolder() },
-    { label: 'Merge into one layer', key: 'Ctrl E', run: () => C.mergeLayers() },
-    { label: 'Show', run: () => setSelectionVisible(true) },
-    { label: 'Hide', run: () => setSelectionVisible(false) },
-    { label: 'Delete', key: 'Del', run: () => deleteSelection() },
+    { label: 'Duplicate', icon: 'duplicate', run: () => duplicateSelection() },
+    { label: 'Group into folder', icon: 'folder', run: () => groupSelectionIntoFolder() },
+    { label: 'Merge into one layer', icon: 'merge', key: 'Ctrl E', run: () => C.mergeLayers() },
+    { label: 'Show', icon: 'eye', run: () => setSelectionVisible(true) },
+    { label: 'Hide', icon: 'eyeOff', run: () => setSelectionVisible(false) },
+    { label: 'Delete', icon: 'trash', key: 'Del', run: () => deleteSelection() },
     { sep: true },
-    { label: 'Add white mask to each', run: () => { for (const X of ls) C.addMask(X, 1); } },
-    { label: 'Add black mask to each', run: () => { for (const X of ls) C.addMask(X, 0); } },
+    { label: 'Add white mask to each', icon: 'maskWhite', run: () => { for (const X of ls) C.addMask(X, 1); } },
+    { label: 'Add black mask to each', icon: 'maskBlack', run: () => { for (const X of ls) C.addMask(X, 0); } },
   ];
 }
 function layerContext(L: Layer): MenuItem[] {
   return [
-    { label: 'Rename', cmd: 'layer.rename', key: 'F2', run: () => { const n = list.querySelector(`[data-id="${L.id}"] .lname`) as HTMLElement; if (n) rename(L, n); } },
-    { label: 'Duplicate', cmd: 'layer.dup', run: () => C.duplicateLayer(L) },
-    { label: 'Cut', cmd: 'edit.cut', run: () => C.cutSelected() },
-    { label: 'Copy', cmd: 'edit.copy', run: () => C.copySelected() },
-    { label: 'Paste', cmd: 'edit.paste', disabled: !clipboardInfo(), run: () => C.pasteLayersHere(false) },
-    { label: 'Group into folder', key: 'Ctrl G', run: () => C.groupSelection() },
-    { label: 'Merge down', key: 'Ctrl E', run: () => C.mergeLayers() },
-    ...(L.type === 'folder' ? [{ label: 'Ungroup', key: 'Ctrl Shift G', run: () => C.ungroupSelected() } as MenuItem] : []),
-    { label: 'Delete', key: 'Del', run: () => C.deleteLayer(L) },
-    { label: 'Save as smart material…', disabled: L.type === 'paint', run: () => C.saveSmartMaterial(L) },
+    { label: 'Rename', icon: 'rename', cmd: 'layer.rename', key: 'F2', run: () => { const n = list.querySelector(`[data-id="${L.id}"] .lname`) as HTMLElement; if (n) rename(L, n); } },
+    { label: 'Duplicate', icon: 'duplicate', cmd: 'layer.dup', run: () => C.duplicateLayer(L) },
+    { label: 'Cut', icon: 'cut', cmd: 'edit.cut', run: () => C.cutSelected() },
+    { label: 'Copy', icon: 'copy', cmd: 'edit.copy', run: () => C.copySelected() },
+    { label: 'Paste', icon: 'paste', cmd: 'edit.paste', disabled: !clipboardInfo(), run: () => C.pasteLayersHere(false) },
+    { label: 'Group into folder', icon: 'folder', key: 'Ctrl G', run: () => C.groupSelection() },
+    { label: 'Merge down', icon: 'merge', key: 'Ctrl E', run: () => C.mergeLayers() },
+    ...(L.type === 'folder' ? [{ label: 'Ungroup', icon: 'folder', key: 'Ctrl Shift G', run: () => C.ungroupSelected() } as MenuItem] : []),
+    { label: 'Delete', icon: 'trash', key: 'Del', run: () => C.deleteLayer(L) },
+    { label: 'Save as smart material…', icon: 'smart', disabled: L.type === 'paint', run: () => C.saveSmartMaterial(L) },
     { label: L.anchor ? 'Remove anchor point' : 'Add anchor point', icon: 'anchor', run: () => C.toggleAnchor(L) },
     { label: hiddenParts(L).length ? 'Edit geometry mask…' : 'Geometry mask…', icon: 'geomask', run: () => { C.select(L); C.setTool('geo'); } },
     { label: 'Add layer effect', icon: 'filter', disabled: L.type === 'folder', sub: () => CFX_ORDER.map((t) => ({ label: CFX_LABEL[t], run: () => { C.addCfx(L, t); C.select(L); } })) },
-    { label: 'Use as mask for', disabled: allLayers().length < 2, sub: () => allLayers().filter((x) => x !== L).map((x) => ({ label: x.name, run: () => C.addLayerAsMask(L, x) })) },
+    { label: 'Use as mask for', icon: 'mask', disabled: allLayers().length < 2, sub: () => allLayers().filter((x) => x !== L).map((x) => ({ label: x.name, run: () => C.addLayerAsMask(L, x) })) },
     { sep: true },
-    ...(L.mask ? maskContext(L) : [{ label: 'Add mask', sub: () => maskMenu(L) } as MenuItem, { label: 'Add effect', sub: () => effectMenu(L) } as MenuItem]),
+    ...(L.mask ? maskContext(L) : [{ label: 'Add mask', icon: 'mask', sub: () => maskMenu(L) } as MenuItem, { label: 'Add effect', icon: 'gen', sub: () => effectMenu(L) } as MenuItem]),
     { sep: true },
-    ...(L.type === 'paint' ? [{ label: 'Fill with the brush material', run: () => C.fillWholeLayer() }, { label: 'Clear layer', run: () => C.clearLayer(L) }] : []),
+    ...(L.type === 'paint' ? [{ label: 'Fill with the brush material', icon: 'bucket', run: () => C.fillWholeLayer() }, { label: 'Clear layer', icon: 'eraser', run: () => C.clearLayer(L) }] : []),
     ...(L.type === 'folder' ? [{ label: (L as FolderLayer).passthrough ? 'Blend: pass through' : 'Blend: normal', checked: (L as FolderLayer).passthrough, run: () => { editLayer(L, 'folder blend'); (L as FolderLayer).passthrough = !(L as FolderLayer).passthrough; commitParamEdit(); render(); } }] : []),
   ];
 }

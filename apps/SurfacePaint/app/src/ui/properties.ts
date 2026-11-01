@@ -21,7 +21,7 @@ import { library } from '../io/library';
 import { api } from '../io/api';
 import { M } from '../core/model';
 import { bus, h, hexToRgb, rgbToHex, randKey } from '../util';
-import { slider, colorRow, selectRow, toggleRow, seg, section, iconBtn, btn, note, refreshWidgets, dial, sub, soloable, showMenu, helpTip, showMenuBeside } from './widgets';
+import { slider, colorRow, selectRow, toggleRow, seg, section, iconBtn, btn, note, emptyState, refreshWidgets, dial, sub, soloable, showMenu, helpTip, showMenuBeside } from './widgets';
 import { ASSET_MIME } from '../layers/layerspanel';
 import { icon } from './icons';
 import { toast } from './toast';
@@ -116,7 +116,7 @@ function renderLayerPanel() {
   else if (ctx === 'folder') parts.push(folderSection(L as FolderLayer));
   else if (ctx === 'mask') parts.push(maskSection(L!));
   else if (ctx === 'effect' && e) parts.push(...effectSections(L!, e));
-  else parts.push(note('Select a layer to see its settings.', 'dim'));
+  else parts.push(emptyState('paintLayer', 'No layer selected', 'Select a layer to see its settings.'));
   const name = names[ctx];
   ltitle.textContent = 'Layer properties' + (name ? ' – ' + name : '');
   if (L && hasGeoMask(L) && S.tool !== 'geo') parts.unshift(geoSection(L, false));

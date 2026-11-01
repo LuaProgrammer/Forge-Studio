@@ -14,7 +14,7 @@ import { texelDensity } from '../viewport/viewport';
 import { SplitMode, SPLIT_LABEL } from '../core/model';
 import { splitCounts, resplitSets } from '../io/meshio';
 import { toast } from './toast';
-import { slider, colorRow, selectRow, toggleRow, seg, section, btn, note, iconBtn, modal, showMenu } from './widgets';
+import { slider, colorRow, selectRow, toggleRow, seg, section, btn, note, emptyState, iconBtn, modal, showMenu } from './widgets';
 import { clipboardInfo } from '../layers/multi';
 import { icon } from './icons';
 import * as C from './commands';
@@ -24,7 +24,7 @@ let listRoot: HTMLElement;
 export function mountTexSetList(el: HTMLElement) { listRoot = el; for (const e of ['project', 'model', 'layers', 'texset', 'texset-switch']) bus.on(e, renderList); renderList(); }
 function renderList() {
   listRoot.innerHTML = '';
-  if (!M.model) { listRoot.appendChild(note('No mesh loaded.', 'dim')); return; }
+  if (!M.model) { listRoot.appendChild(emptyState('texset', 'No mesh loaded', 'Use File › New project to open one.')); return; }
   const sets = TS.sets.length ? TS.sets : [];
   const sel = new Set(selectedSets());
   splitRow();
@@ -90,7 +90,7 @@ function renderTS() {
   const scroll = tsRoot.scrollTop;
   tsRoot.innerHTML = '';
   const md = M.model;
-  if (!md) { tsRoot.appendChild(note('No mesh loaded. Use File › New to open one.')); return; }
+  if (!md) { tsRoot.appendChild(emptyState('settings', 'No mesh loaded', 'Use File › New project to open one.')); return; }
   const tabs = [['general', 'General'], ['maps', 'Mesh maps'], ['uv', 'Mesh & UV'], ['roblox', 'Roblox']];
   tsRoot.appendChild(h('div.subtabs', { role: 'tablist' }, ...tabs.map(([id, l]) => h('button.subtab', { type: 'button', role: 'tab', 'aria-selected': String(tsTab === id), text: l, onclick: () => { tsTab = id; try { localStorage.setItem('sp.tstab', id); } catch { /* */ } renderTS(); } }))));
   if (tsTab === 'general') tsRoot.append(...generalTab());

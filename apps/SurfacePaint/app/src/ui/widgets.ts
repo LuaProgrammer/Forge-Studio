@@ -194,6 +194,8 @@ export function rich(html: string): string {
     return t;
   }).join('');
 }
+/** An empty panel's message, centred with a faint icon (like Substance's empty panels). */
+export const emptyState = (ic: string, title: string, text = '') => h('div.empty-st', {}, h('span.empty-ic', { html: icon(ic, 30) }), h('b', { text: title }), text ? h('span', { text }) : '');
 export const note = (html: string, cls = '') => h('p.note' + (cls ? '.' + cls.trim().split(/[\s.]+/).join('.') : ''), { html: rich(html) });
 
 // ---------------------------------------------------------------- modal dialog
