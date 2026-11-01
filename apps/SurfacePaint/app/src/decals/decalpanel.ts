@@ -130,6 +130,7 @@ export function decalSections(rerender: () => void): HTMLElement[] {
     toggleRow('Keep proportions', () => D.keepAspect, (v) => edit('decal proportions', (x) => { if (x) { if (!v) { const a = decalAspect(x, decalPicture(x)?.aspect ?? 1); x.h = x.w / a; x.uv.h = x.uv.w / a; } x.keepAspect = v; } else DEC.def.keepAspect = v; }, true, rerender)),
     toggleRow('Mirror', () => D.flipX, (v) => edit('mirror decal', (x) => { (x || DEC.def).flipX = v; })),
     slider({ label: 'Opacity', min: 0, max: 1, def: DEC0.opacity, get: () => D.opacity, set: (v) => edit('decal opacity', (x) => { (x || DEC.def).opacity = v; }), fmt: pct }),
+    slider({ label: 'Hardness', min: 0, max: 1, def: 1, get: () => D.hard ?? 1, set: (v) => edit('decal hardness', (x) => { (x || DEC.def).hard = v; }), fmt: pct, title: '100%: sharp edges. Lower fades the decal out softly towards its edges' + (proj === 'planar' ? ' and the ends of its depth' : '') }),
   );
   if (proj === 'planar') pk.push(
     slider({ label: 'Depth', min: 0.02, max: 3, step: 0.01, def: DEC0.depth, get: () => D.depth, set: (v) => edit('decal depth', (x) => { (x || DEC.def).depth = v; }), fmt: (v) => v.toFixed(2) + '×', title: 'How far in and out of the surface it reaches, in decal sizes' }),

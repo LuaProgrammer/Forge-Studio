@@ -19,7 +19,7 @@ import { S, Ch, allLayers, activeLayer, type Layer } from '../core/state';
 import { partNameOfFace, facesOfPart, partOn, togglePart, soloPart } from '../layers/geomask';
 import { syncMultiEdit } from '../layers/layers';
 import '../decals/decals';
-import { initDecalTool, decalDown, decalMove, decalUp, decalHandleAt } from '../decals/decaltool';
+import { initDecalTool, decalDown, decalMove, decalUp, decalHandleAt, depthArrowsView } from '../decals/decaltool';
 import { initDecalGizmo, gizmoDown, gizmoMove, gizmoUp, gizmoHover } from '../decals/decalgizmo';
 import { PREFS } from '../core/prefs';
 import { G, RES, flags, view, modelGroup, modelMesh, wireMesh, wireMat, emisOnly, requestRender, meshMaps, bakeLive } from '../core/core';
@@ -1168,7 +1168,7 @@ export function initViewport(cv: HTMLCanvasElement) {
   controls = new OrbitControls(camera, canvas);
   controls.enableDamping = false; controls.zoomSpeed = 1.1; controls.screenSpacePanning = true;
   setAlt(false);
-  controls.addEventListener('change', () => { requestRender(); if (xsel.on) drawXform(); if (S.disp.sunCam) placeSun(); });
+  controls.addEventListener('change', () => { requestRender(); depthArrowsView(); if (xsel.on) drawXform(); if (S.disp.sunCam) placeSun(); });
   controls.addEventListener('start', () => { orbiting = true; hideRings(); });
   controls.addEventListener('end', () => { orbiting = false; });
   pmrem = new THREE.PMREMGenerator(renderer);

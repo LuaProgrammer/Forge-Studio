@@ -12,6 +12,7 @@ import { newPaintLayer, insertLayer } from '../layers/layers';
 import { beginGroup, endGroup } from '../core/history';
 import { PREFS } from '../core/prefs';
 import { DEC, decalDrag, Decal, DecalHome, currentDecalHome, decalPicture, decalSize, decalB, makeDecal, addDecal, selectDecal, decalEdit, commitDecalEdit, deleteDecal, angleOf, setAngle, mirrorInto } from './decals';
+import { GZ } from './decalgizmo';
 import { bus, uid } from '../util';
 import { toast } from '../ui/toast';
 
@@ -25,14 +26,14 @@ interface Ctx {
 }
 let ctx: Ctx;
 const g3 = new THREE.Group(); const g2 = new THREE.Group(); g2.renderOrder = 6;
-const handleGeo = new THREE.SphereGeometry(1, 12, 8); const boxGeo = new THREE.PlaneGeometry(2, 2);
+const handleGeo = new THREE.SphereGeometry(1, 12, 8); const coneGeo = new THREE.ConeGeometry(1, 2.6, 14).translate(0, 1.3, 0); const boxGeo = new THREE.PlaneGeometry(2, 2);
 const mkLine = (color: string, depth: boolean, opacity: number) => new THREE.LineBasicMaterial({ color, depthTest: depth, depthWrite: false, transparent: true, opacity });
 const mkDot = (color: string) => new THREE.MeshBasicMaterial({ color, depthTest: false, depthWrite: false, transparent: true, opacity: 0.95, side: THREE.DoubleSide });
 const ROT_CURSOR = `url("data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path d="M5 12a7 7 0 1 1 3 5.7" fill="none" stroke="#000" stroke-width="4"/><path d="M5 12a7 7 0 1 1 3 5.7" fill="none" stroke="#fff" stroke-width="2"/><path d="M2 9l3 4 4-3" fill="none" stroke="#fff" stroke-width="2"/></svg>')}") 12 12, crosshair`;
 
 export function initDecalTool(c: Ctx) {
   ctx = c; modelMesh.add(g3); ctx.scene2d.add(g2);
-  for (const ev of ['decal-sel', 'tool', 'layers', 'paths', 'layer-props', 'prefs', 'texset-switch', 'mode']) bus.on(ev, rebuild);
+  for (const ev of ['decal-sel', 'tool', 'layers', 'paths', 'layer-props', 'prefs', 'texset-switch', 'mode', 'gizmo']) bus.on(ev, rebuild);
 }
 
 // corners: (-,-) (+,-) (+,+) (-,+); edges: bottom, right, top, left
@@ -50,11 +51,29 @@ function frame(d: Decal) {
 }
 const decalList = (): Decal[] | null => currentDecalHome()?.list || null;
 
+// ---------------------------------------------------------------- depth arrows
+// A planar decal reaches this far in front of and behind the surface (the projection box's depth). Its two arrows
+// sit at the ends of that reach, along the decal's normal; dragging either one sets the depth. Shown while the
+// decal is dragged over the surface (the gizmo's own Z handles do this in Move / Scale).
+const depthShown = (d: Decal) => d === DEC.sel && d.proj === 'planar' && (GZ.mode === 'surface' || !GZ.show);
+/** Half the projection box's depth (the shader's uDepth), in model units. */
+function reachOf(d: Decal) { const sz = decalSize(d, decalPicture(d)?.aspect ?? 1); return Math.max(sz.hw, sz.hh) * 2 * Math.max(0.02, d.depth); }
+/** The two arrow tips: in front (0) and behind (1). */
+const depthTips = (d: Decal) => { const r = reachOf(d); return [d.c.clone().addScaledVector(d.n, r), d.c.clone().addScaledVector(d.n, -r)]; };
+const DEPTH_COL = '#5aa9ff';
+/** Seen almost head-on, both arrows sit on the decal's middle: hidden there (and not grabbable, so the middle still
+ *  moves the decal). Orbit to the side to reach them. */
+const depthApart = (d: Decal) => { const [a, b] = depthTips(d).map((p) => ctx.toScreen(p)); return Math.hypot(a.x - b.x, a.y - b.y) > 36; };
+let depthObjs: THREE.Object3D[] = [];
+/** After the camera moves: show the arrows only while they stand apart on screen. */
+export function depthArrowsView() { if (!depthObjs.length || !DEC.sel) return; const on = depthApart(DEC.sel); for (const o of depthObjs) o.visible = on; }
+
 export function rebuild() {
   if (!ctx) return;
   for (const g of [g3, g2]) for (const m of [...g.children]) { g.remove(m); if ((m as any).isLine) (m as THREE.Line).geometry.dispose(); }
   const on = S.tool === 'decal' && S.mode !== 'bake' && !!M.model; g3.visible = g2.visible = on;
   if (!on) { requestRender(); return; }
+  depthObjs = [];
   const list = decalList(); if (!list) { requestRender(); return; }
   const r = 0.012 / (modelScale() || 1);
   for (const d of list) {
@@ -70,12 +89,21 @@ export function rebuild() {
       if (f.two) { m.scale.set(4 / zoom, 4 / zoom, 1); m.rotation.z = THREE.MathUtils.degToRad(d.uv.a); } else m.scale.setScalar(r * (i < 4 ? 1 : 0.8));
       m.renderOrder = 22; tgt.add(m);
     });
+    if (!f.two && depthShown(d)) {
+      const [a, b] = depthTips(d);
+      const ln = new THREE.Line(new THREE.BufferGeometry().setFromPoints([a, b]), new THREE.LineDashedMaterial({ color: DEPTH_COL, depthTest: false, depthWrite: false, transparent: true, opacity: 0.85, dashSize: r * 1.5, gapSize: r }));
+      ln.computeLineDistances(); ln.renderOrder = 21; ln.frustumCulled = false; g3.add(ln); depthObjs.push(ln);
+      [a, b].forEach((p, i) => {
+        const m = new THREE.Mesh(coneGeo, mkDot(DEPTH_COL)); m.position.copy(p); m.scale.setScalar(r * 1.7);
+        m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.n.clone().normalize().multiplyScalar(i ? -1 : 1)); m.renderOrder = 23; g3.add(m); depthObjs.push(m);
+      });
+    }
   }
-  requestRender();
+  depthArrowsView(); requestRender();
 }
 
 // ---------------------------------------------------------------- picking
-type What = 'corner' | 'edge' | 'rot' | 'inside';
+type What = 'corner' | 'edge' | 'rot' | 'inside' | 'depth';
 type Hit = { d: Decal; what: What; i?: number };
 function screenPts(d: Decal) {
   const f = frame(d); const conv = (p: THREE.Vector3) => (f.two ? ctx.uvToScreen(p.x, p.y) : ctx.toScreen(p));
@@ -91,6 +119,9 @@ function pick(x: number, y: number, two: boolean): Hit | null {
   const list = all.filter((d) => (d.proj === 'uv') === two);
   const sel = DEC.sel && list.includes(DEC.sel) ? DEC.sel : null;
   const dist = (p: { x: number; y: number } | null) => (p ? Math.hypot(p.x - x, p.y - y) : Infinity);
+  if (sel && !two && depthShown(sel) && depthApart(sel)) {
+    const di = depthTips(sel).map((p) => ctx.toScreen(p)).findIndex((p) => dist(p) < 11); if (di >= 0) return { d: sel, what: 'depth', i: di };
+  }
   if (sel) {
     const s = screenPts(sel);
     const ci = s.corners.findIndex((p) => dist(p) < 9); if (ci >= 0) return { d: sel, what: 'corner', i: ci };
@@ -196,6 +227,16 @@ export function decalMove(x: number, y: number, e?: { shiftKey: boolean; altKey:
   if (!drag) { hover(x, y); return false; }
   if (drag.h.what === 'inside' && grabOff && S.snap.on) { const sp = snapScreen(x + grabOff.x, y + grabOff.y); if (sp.snapped) { x = sp.x - grabOff.x; y = sp.y - grabOff.y; } }
   const { h, two, st } = drag; const d = h.d; const shift = !!e?.shiftKey, alt = !!e?.altKey;
+  if (h.what === 'depth') {
+    // where the cursor's ray passes the decal's normal line: on a plane through that line, facing the camera
+    const cam = modelMesh.worldToLocal((ctx.camera as any).position.clone()); const v = st.c.clone().sub(cam); const pn = v.addScaledVector(st.n, -v.dot(st.n));
+    if (pn.lengthSq() < 1e-12) return true;
+    const p = rayPlaneAt(x, y, st.c, pn.normalize()); if (!p) return true;
+    let dep = Math.abs(p.sub(st.c).dot(st.n)) / (Math.max(st.hw, st.hh) * 2);
+    dep = Math.max(0.02, Math.min(3, shift ? Math.round(dep * 10) / 10 : dep));
+    decalEdit(d, 'decal depth'); d.depth = dep;
+    ctx.tip(`Depth ${dep.toFixed(2)}×`, x, y); rebuild(); bus.emit('decal-moved'); return true;
+  }
   const q = localQ(st, two, x, y, h.what === 'inside'); if (!q) return true;
   decalEdit(d, h.what === 'inside' ? 'move decal' : h.what === 'rot' ? 'rotate decal' : 'scale decal');
   const setCenter = (cx: number, cy: number) => {
@@ -243,8 +284,8 @@ export function decalUp(): boolean { if (!drag) return false; drag = null; decal
 function hover(x: number, y: number) {
   if (S.tool !== 'decal') return;
   const h = pick(x, y, ctx.in2D(x, y));
-  ctx.canvas.style.cursor = !h ? 'crosshair' : h.what === 'rot' ? ROT_CURSOR : h.what === 'corner' ? 'nwse-resize' : h.what === 'edge' ? ((h.i! % 2) ? 'ew-resize' : 'ns-resize') : 'move';
-  ctx.tip(!h ? null : h.what === 'rot' ? 'Drag to rotate · Shift: 15° steps' : h.what === 'corner' ? 'Drag to scale · Shift: free · Alt: from the centre' : h.what === 'edge' ? 'Drag to stretch · Shift: keep proportions · Alt: from the centre' : h.d === DEC.sel ? 'Drag to move' + (ctx.in2D(x, y) ? ' · Shift: straight' : '') : 'Click to select', x, y);
+  ctx.canvas.style.cursor = !h ? 'crosshair' : h.what === 'depth' ? 'ns-resize' : h.what === 'rot' ? ROT_CURSOR : h.what === 'corner' ? 'nwse-resize' : h.what === 'edge' ? ((h.i! % 2) ? 'ew-resize' : 'ns-resize') : 'move';
+  ctx.tip(!h ? null : h.what === 'depth' ? 'Drag to set how deep it projects · Shift: 0.1 steps' : h.what === 'rot' ? 'Drag to rotate · Shift: 15° steps' : h.what === 'corner' ? 'Drag to scale · Shift: free · Alt: from the centre' : h.what === 'edge' ? 'Drag to stretch · Shift: keep proportions · Alt: from the centre' : h.d === DEC.sel ? 'Drag to move' + (ctx.in2D(x, y) ? ' · Shift: straight' : '') : 'Click to select', x, y);
 }
 export const decalDragging = () => !!drag;
 /** Keys for the decal tool: Delete removes the selected decal, Escape / Enter let go of it. */
@@ -255,6 +296,7 @@ export function decalKey(e: KeyboardEvent): boolean {
   return false;
 }
 export const _decalScreen = (d: Decal) => screenPts(d);
+export const _depthScreen = (d: Decal) => (depthShown(d) && depthApart(d) ? depthTips(d).map((p) => ctx.toScreen(p)) : null);
 
 /** Is there a decal handle (corner or side) under the cursor? Alt+drag on one scales from the centre instead of orbiting. */
 export function decalHandleAt(x: number, y: number) { if (S.tool !== 'decal' || !M.model) return false; const h = pick(x, y, ctx.in2D(x, y)); return !!h && (h.what === 'corner' || h.what === 'edge'); }

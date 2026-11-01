@@ -882,6 +882,7 @@ export const matDecal = new THREE.ShaderMaterial({
   vertexShader: `attribute vec3 dcoord; attribute vec4 tangent; varying vec3 vPos; varying vec3 vNrm; varying vec4 vTan; varying vec2 vUv; varying vec2 vD; varying float vOk;
   void main(){ vPos = position; vNrm = normal; vTan = tangent; vUv = uv; vD = dcoord.xy; vOk = dcoord.z; gl_Position = vec4(uv*2.0-1.0, 0.0, 1.0); }`,
   fragmentShader: `uniform int uProj; uniform vec3 uC, uT, uB, uN; uniform vec2 uHalf; uniform float uBiasD, uDepth, uCos, uOcc, uFar, uAng, uUseA, uFlipX, uOutCov;
+  uniform float uSoft;   // 1 - hardness: how far in from the edges (and the ends of the depth) the decal fades out
   // a channel map drawn through the same placement: 1 its colour, 2 a normal map turned into the mesh's tangent space
   uniform int uMapMode; uniform sampler2D uMapT; uniform float uFlipG; varying vec4 vTan;
   uniform sampler2D uOpaT; uniform float uHasOpa;   // an opacity map: cuts the shape
@@ -893,12 +894,14 @@ export const matDecal = new THREE.ShaderMaterial({
     else {
       vec3 d = vPos - uC; q = vec2(dot(d,uT), dot(d,uB))/uHalf; float z = dot(d,uN);
       if(abs(z) > uDepth) discard;
+      if(uSoft > 0.0) fade *= smoothstep(0.0, uSoft, 1.0 - abs(z)/uDepth);
       fade = smoothstep(uCos, uCos + 0.2, dot(normalize(vNrm), uN));
       if(fade <= 0.0) discard;
       if(uOcc > 0.5){ vec4 mv = uDV*vec4(vPos,1.0); vec4 cl = uDP*mv; vec2 sc = cl.xy/cl.w*0.5+0.5;
         if(sc.x>=0.0 && sc.x<=1.0 && sc.y>=0.0 && sc.y<=1.0){ float dd = texture2D(uDepthT, sc).r; if(-mv.z/uFar > dd + uBiasD) discard; } }
     }
     if(abs(q.x) > 1.0 || abs(q.y) > 1.0) discard;
+    if(uSoft > 0.0) fade *= smoothstep(0.0, uSoft, 1.0 - abs(q.x)) * smoothstep(0.0, uSoft, 1.0 - abs(q.y));
     vec2 tuv = q*0.5 + 0.5; if(uFlipX > 0.5) tuv.x = 1.0 - tuv.x;
     vec4 t;
     if(uTileMode > 0){
@@ -939,7 +942,7 @@ export const matDecal = new THREE.ShaderMaterial({
   }`,
   uniforms: {
     uProj: { value: 0 }, uC: { value: new THREE.Vector3() }, uT: { value: new THREE.Vector3(1, 0, 0) }, uB: { value: new THREE.Vector3(0, 1, 0) }, uN: { value: new THREE.Vector3(0, 0, 1) },
-    uHalf: { value: new THREE.Vector2(1, 1) }, uBiasD: { value: 0.004 }, uDepth: { value: 1 }, uCos: { value: 0.05 }, uOcc: { value: 0 }, uFar: { value: 1 }, uAng: { value: 0 }, uUseA: { value: 1 }, uFlipX: { value: 0 }, uOutCov: { value: 0 },
+    uHalf: { value: new THREE.Vector2(1, 1) }, uBiasD: { value: 0.004 }, uDepth: { value: 1 }, uCos: { value: 0.05 }, uOcc: { value: 0 }, uFar: { value: 1 }, uAng: { value: 0 }, uUseA: { value: 1 }, uFlipX: { value: 0 }, uOutCov: { value: 0 }, uSoft: { value: 0 },
     uMapMode: { value: 0 }, uMapT: { value: null }, uFlipG: { value: 0 }, uOpaT: { value: null }, uHasOpa: { value: 0 },
     uUV: { value: new THREE.Vector4(0.5, 0.5, 0.1, 0.1) }, uTileMode: { value: 0 }, uTile: { value: new THREE.Vector2(1, 1) }, uGap: { value: 0 }, uStagger: { value: 0 }, uDV: { value: new THREE.Matrix4() }, uDP: { value: new THREE.Matrix4() }, uDepthT: { value: null }, uTex: { value: null },
   },

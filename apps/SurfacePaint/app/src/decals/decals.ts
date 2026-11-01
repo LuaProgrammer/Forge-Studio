@@ -30,6 +30,8 @@ export interface Decal {
   w: number; h: number;                                    // size in model units (h ignored while keepAspect)
   uv: { u: number; v: number; w: number; h: number; a: number }; // 2D placement in the UV square (a in degrees)
   depth: number; occlude: boolean; opacity: number; flipX: boolean; keepAspect: boolean;
+  /** 1 sharp edges (default); lower fades the decal out towards its edges and the ends of its depth. */
+  hard?: number;
   ch: BrushMaterial; useImageColor: boolean;
   _wrap?: { key: string; attr: THREE.BufferAttribute };
   mval?: number;                                          // in a mask: the grey it paints (1 white, 0 black)
@@ -53,7 +55,7 @@ export const defaultText = (): TextStyle => ({ text: 'Text', font: 'Arial Black'
 /** Settings the next decal starts from (edited in Properties when no decal is selected). */
 export const DEC = {
   def: {
-    src: { kind: 'text', text: defaultText() } as DecalSrc, proj: 'planar' as DecalProj, size: 0.18, depth: 0.5, occlude: true, opacity: 1, flipX: false, keepAspect: true, useImageColor: true, tile: undefined as DecalTile | undefined,
+    src: { kind: 'text', text: defaultText() } as DecalSrc, proj: 'planar' as DecalProj, size: 0.18, depth: 0.5, hard: 1, occlude: true, opacity: 1, flipX: false, keepAspect: true, useImageColor: true, tile: undefined as DecalTile | undefined,
   },
   sel: null as Decal | null, layer: null as Layer | null,
   /** For the very next decal only (a picture dropped as one channel): its shape, maps and channels. */
@@ -310,7 +312,7 @@ function drawDecal(d: Decal, target: RT, coverageOnly = false): boolean {
   const om = decalMaps(d)?.opacity; const ot = om ? getTex(om.url) : null; const oa = om ? hasTransparency(om.url) : false;
   if (om && (!ot || oa === null)) return false;
   u.uHasOpa.value = ot ? (oa ? 2 : 1) : 0; u.uOpaT.value = ot;
-  u.uTex.value = pic.tex; u.uUseA.value = d.fullShape ? 2 : d.src.kind === 'text' || d.src.useAlpha !== false ? 1 : 0; u.uFlipX.value = d.flipX ? 1 : 0; u.uOutCov.value = coverageOnly ? 1 : 0;
+  u.uTex.value = pic.tex; u.uUseA.value = d.fullShape ? 2 : d.src.kind === 'text' || d.src.useAlpha !== false ? 1 : 0; u.uFlipX.value = d.flipX ? 1 : 0; u.uSoft.value = Math.max(0, Math.min(1, 1 - (d.hard ?? 1))); u.uOutCov.value = coverageOnly ? 1 : 0;
   const tl = tileOf(d); u.uTileMode.value = tl.mode === 'repeat' ? 1 : tl.mode === 'mirror' ? 2 : 0; u.uTile.value.set(Math.max(0.1, tl.x), Math.max(0.1, tl.y)); u.uGap.value = Math.min(0.95, Math.max(0, tl.gap)); u.uStagger.value = tl.stagger || 0;
   let mesh: THREE.Mesh = uvMesh;
   if (d.proj === 'uv') { u.uProj.value = 2; u.uUV.value.set(d.uv.u, d.uv.v, sz.uhw, sz.uhh); u.uAng.value = THREE.MathUtils.degToRad(d.uv.a); }
@@ -325,7 +327,7 @@ function drawDecal(d: Decal, target: RT, coverageOnly = false): boolean {
   }
   renderUV(matDecal, target, mesh);
   if (mesh === wrapMesh) mesh.material = matDecal;
-  u.uTileMode.value = 0; u.uHasOpa.value = 0; u.uOpaT.value = null; // text on paths and fills use the same shader untiled and uncut
+  u.uTileMode.value = 0; u.uHasOpa.value = 0; u.uOpaT.value = null; u.uSoft.value = 0; // text on paths and fills use the same shader untiled and uncut
   return true;
 }
 /** Draw one of a decal's channel maps through its placement into `target` (false while the picture loads). */
@@ -510,7 +512,7 @@ export function makeDecal(at: { local?: THREE.Vector3; n?: THREE.Vector3; uv?: {
     id: uid(), name: nm, visible: true, src: JSON.parse(JSON.stringify(D.src)), proj: at.uv ? 'uv' : D.proj === 'uv' ? 'planar' : D.proj,
     c: (at.local || new THREE.Vector3()).clone(), n, t, w, h: w,
     uv: { u: at.uv?.u ?? 0.5, v: at.uv?.v ?? 0.5, w: D.size * 1.2, h: D.size * 1.2, a: 0 },
-    depth: D.depth, occlude: D.occlude, opacity: D.opacity, flipX: D.flipX, keepAspect: D.keepAspect,
+    depth: D.depth, hard: D.hard, occlude: D.occlude, opacity: D.opacity, flipX: D.flipX, keepAspect: D.keepAspect,
     ch: JSON.parse(JSON.stringify(DEC.once?.ch || S.ch)), useImageColor: DEC.once?.useImageColor ?? D.useImageColor, tile: D.tile ? { ...D.tile } : undefined,
     ...(DEC.once ? { fullShape: DEC.once.fullShape, mapsBy: DEC.once.mapsBy ? JSON.parse(JSON.stringify(DEC.once.mapsBy)) : undefined, ...(DEC.once.name ? { name: DEC.once.name } : {}) } : {}),
   };
