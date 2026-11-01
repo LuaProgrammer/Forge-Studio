@@ -78,14 +78,25 @@ export function mountLayers(el: HTMLElement) {
     if (e.key === 'Delete') { C.deleteSelected(); e.preventDefault(); e.stopPropagation(); }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') { e.preventDefault(); LSel.ids = new Set(allLayers().map((x) => x.id)); bus.emit('layers'); bus.emit('layer-props'); }
   });
-  list.addEventListener('dragover', (e) => { if (e.dataTransfer?.types.includes(ASSET_MIME)) { e.preventDefault(); list.classList.add('drop'); } });
-  list.addEventListener('dragleave', () => list.classList.remove('drop'));
+  // the empty space under the stack: a layer (or a material) dropped there goes to the very bottom, under the last layer
+  const lastRow = () => { const rows = list.querySelectorAll('.lrow'); return rows[rows.length - 1] as HTMLElement | undefined; };
+  const belowAll = (e: DragEvent) => { const r = lastRow(); return !(e.target as HTMLElement).closest('.lrow,.erow') && (!r || e.clientY > r.getBoundingClientRect().bottom - 2); };
+  list.addEventListener('dragover', (e) => {
+    const asset = e.dataTransfer?.types.includes(ASSET_MIME);
+    if ((dragId === null && !asset) || (e.target as HTMLElement).closest('.lrow,.erow')) return;
+    e.preventDefault(); clearDrop();
+    if (belowAll(e)) lastRow()?.classList.add('drop-below'); else if (asset) list.classList.add('drop');
+  });
+  list.addEventListener('dragleave', (e) => { if (!list.contains(e.relatedTarget as Node)) { list.classList.remove('drop'); clearDrop(); } });
   list.addEventListener('drop', (e) => {
-    list.classList.remove('drop');
-    const id = e.dataTransfer?.getData(ASSET_MIME); if (!id || (e.target as HTMLElement).closest('.lrow')) return;
+    list.classList.remove('drop'); clearDrop();
+    if ((e.target as HTMLElement).closest('.lrow,.erow')) return;
+    const bottom = S.layers.length ? belowAll(e) : false; const at = { list: S.layers, index: bottom ? 0 : S.layers.length };
+    if (dragId !== null) { e.preventDefault(); const D = findLayer(dragId)?.L; if (D && bottom) moveLayer(D, S.layers, 0); return; }
+    const id = e.dataTransfer?.getData(ASSET_MIME); if (!id) return;
     e.preventDefault();
-    if (id.startsWith('smart:')) { const sm = library.index?.smart?.find((x) => x.id === id); if (sm) C.addSmart(sm, { list: S.layers, index: S.layers.length }); return; }
-    const m = library.index?.materials.find((x) => x.id === id); if (m) C.addMaterialLayer(m, { list: S.layers, index: S.layers.length });
+    if (id.startsWith('smart:')) { const sm = library.index?.smart?.find((x) => x.id === id); if (sm) C.addSmart(sm, at); return; }
+    const m = library.index?.materials.find((x) => x.id === id); if (m) C.addMaterialLayer(m, at);
   });
   list.addEventListener('contextmenu', (e) => { if (e.defaultPrevented || (e.target as HTMLElement).closest('.lrow,.erow')) return; e.preventDefault(); showMenu([{ label: 'Add paint layer', run: C.addPaintLayer }, { label: 'Add fill layer', run: () => C.addFillLayer(null) }, { label: 'Add folder', run: C.addFolder }, { sep: true }, { label: 'Add ink outline layer', run: () => C.addInkOutline() }], e.clientX, e.clientY); });
   bus.on('layers', render); bus.on('geo', render); bus.on('thumbs', updateThumbs); bus.on('project', render); bus.on('history', render);
