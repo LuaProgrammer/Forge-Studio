@@ -134,7 +134,7 @@ export const S = {
   smudge: { strength: 0.6 },
   particle: { ...PARTICLE_BASE } as ParticleSettings,
   disp: {
-    view: 'pbr', view2d: 'color', viewMode: 'split' as '3d' | 'split' | '2d', swap: false, ortho: false,
+    view: 'pbr', view2d: 'color', viewMode: 'split' as '3d' | 'split' | '2d', swap: true, // 3D left, 2D right (like Substance) ortho: false,
     envId: 'studio', exposure: 1, envRot: 0, envIntensity: 1, bg: 'solid' as 'solid' | 'env', bgBlur: 0.6, bgColor: '#2a2a2a',
     tone: 'aces', glowCover: true as boolean, bloom: true, bloomStrength: 0.45, light: 0.6, sunAz: 0.6, sunEl: 51.3, sunFollowEnv: true, sunCam: false, sunCamAz: 35, sunCamEl: 30, sunGizmo: true, wire: false, uvWire: false,
     tint: '#ffffff', strength: 1.5, colorTint: '#ffffff', normalStrength: 1, normalFormat: 'gl' as 'gl' | 'dx', aoToColor: 0,

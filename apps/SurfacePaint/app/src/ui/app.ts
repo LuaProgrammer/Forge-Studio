@@ -430,8 +430,14 @@ function buildVpBars(el: HTMLElement) {
       which === '2d' ? iconBtn('frame', 'Frame the texture', () => frame2D(), 'mini') : iconBtn('frame', 'Frame the model', () => frameModel(), 'mini'),
       which === '3d' ? glowBtn() : '', ...navBtns());
   };
-  el.append(mk('3d'), mk('2d'));
+  el.append(mk('3d'), mk('2d'), dropHints());
   placeVpBars(el);
+}
+/** What dropping things on the model does (like Substance's hint box in the view's corner). */
+function dropHints() {
+  const row = (k: string, v: string) => h('div.dh-row', {}, h('span.dh-k', { text: k }), h('span.dh-v', { text: v }));
+  return h('div.vp-drophint', { 'aria-hidden': 'true' },
+    row('Drag & Drop', 'Material on the mesh'), row('Ctrl+Drag & Drop', 'Material on one part'), row('Drag & Drop a picture', 'Decal or one channel'));
 }
 /** Hand and Zoom: shown with the decal and path tools so you can move around without dropping what you edit. */
 function navBtns(): HTMLElement[] {
@@ -450,8 +456,11 @@ function glowBtn() {
 function placeVpBars(el: HTMLElement) {
   const vp = el.parentElement; if (!vp) return;
   const base = vp.getBoundingClientRect(); const { r3, r2 } = viewRects();
-  const put = (bar: HTMLElement | null, r: DOMRect | null) => { if (!bar) return; bar.hidden = !r; if (r) { bar.style.left = r.left - base.left + 6 + 'px'; bar.style.top = r.top - base.top + 6 + 'px'; } };
+  // the channel bar at the top centre of each view (like Substance), the drop hints in the 3D view's corner
+  const put = (bar: HTMLElement | null, r: DOMRect | null) => { if (!bar) return; bar.hidden = !r; if (r) { bar.style.left = Math.max(r.left - base.left + 6, r.left - base.left + r.width / 2 - bar.offsetWidth / 2) + 'px'; bar.style.top = r.top - base.top + 6 + 'px'; } };
   put(el.querySelector('.v3'), r3); put(el.querySelector('.v2'), r2);
+  const hint = el.querySelector('.vp-drophint') as HTMLElement | null;
+  if (hint) { hint.hidden = !r3 || S.mode === 'bake'; if (r3) { hint.style.left = r3.left - base.left + 8 + 'px'; hint.style.top = r3.bottom - base.top - hint.offsetHeight - 30 + 'px'; } }
   let div = el.querySelector('.vp-div') as HTMLElement | null;
   if (r3 && r2) { if (!div) { div = h('div.vp-div'); el.appendChild(div); } div.style.left = Math.min(r3.right, r2.right) - base.left + 'px'; }
   else div?.remove();

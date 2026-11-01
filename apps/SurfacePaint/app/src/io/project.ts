@@ -252,7 +252,8 @@ async function openProjectBlobNow(blob: Blob, projectName: string | null) {
   });
   if (doc.activeSet) switchSet(doc.activeSet, true);
   applySetMaterials(); checkHealth();
-  if (doc.disp) Object.assign(S.disp, doc.disp);
+  // the view order is a layout choice of yours, not part of a project
+  if (doc.disp) { const { swap: _s, ...rest } = doc.disp; void _s; Object.assign(S.disp, rest); }
   if (doc.sym) { Object.assign(S.sym, doc.sym); if (doc.sym.on === undefined) S.sym.on = !!(doc.sym.x || doc.sym.y || doc.sym.z || doc.sym.radial); S.sym.rOff = S.sym.rOff || [0, 0, 0]; S.sym.rSpan = S.sym.rSpan ?? 360; }
   updateSymPlane();
   if (doc.bake) { const hp = S.bake.hp; const B: any = S.bake; for (const [k, v] of Object.entries<any>(doc.bake)) { if (v && typeof v === 'object' && !Array.isArray(v) && B[k] && typeof B[k] === 'object') Object.assign(B[k], v); else B[k] = v; } S.bake.hp = hp; }
