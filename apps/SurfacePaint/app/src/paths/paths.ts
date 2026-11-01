@@ -180,6 +180,8 @@ export function bakePaths(L: PaintLayer, list: PathStroke[] = [...(L.paths || []
   const pe = (L.rt as any).pe as RT | undefined;
   const all = list.length === (L.paths?.length || 0) && decals.length === (((L as any).decals as any[])?.length || 0);
   const keys = PAINT_CH.filter((c) => L.rt[c]); if (all && pe) keys.push('pe' as Ch);
+  // decal normal maps bake into the layer's own normals (made the first time, empty: no normal anywhere)
+  if (tmp.normal) { if (!L.rt.normal) { L.rt.normal = layerRT('normal'); fillRT(L.rt.normal, [0, 0, 0, 0]); } keys.push('normal'); }
   beginGroup();
   pixelEdit(L, L.rt as any, keys, list.length && !decals.length ? 'bake path' : 'bake into layer', (k, old, nu) => {
     if (k === 'pe') { fillRT(nu, [1, 1, 1, 1]); return; }

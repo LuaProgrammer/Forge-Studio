@@ -5,13 +5,15 @@ import * as THREE from 'three';
 import { S, S0, activeLayer, PaintLayer } from '../core/state';
 import { M } from '../core/model';
 import { decalMaps } from './decals';
+import { moveDecalTo } from './decals';
+import { allLayers } from '../core/state';
 import { DEC, DEC0, Decal, DecalSrc, DecalTile, TextStyle, defaultText, currentDecalHome, selectDecal, decalEdit, commitDecalEdit, deleteDecal, toggleDecalVisible, decalPicture, decalAspect, tileOf, angleOf, setAngle } from './decals';
 import { bakePaths } from '../paths/paths';
 import { BASE_FONTS, FONTS, loadFontList, ensureFont } from '../core/fonts';
 import { library } from '../io/library';
 import { api } from '../io/api';
 import { bus, h, esc } from '../util';
-import { slider, colorRow, toggleRow, seg, section, iconBtn, btn, note, sub, selectRow, helpTip } from '../ui/widgets';
+import { slider, colorRow, toggleRow, seg, section, iconBtn, btn, note, sub, selectRow, helpTip, showMenuBeside } from '../ui/widgets';
 import { icon } from '../ui/icons';
 import * as C from '../ui/commands';
 import { chanControl, alphaGrid, channelTargets, pickAnyImage, droppedImage, type ChannelImage } from '../ui/properties';
@@ -69,6 +71,12 @@ export function textControls(st: TextStyle, change: (label: string, fn: () => vo
   ];
 }
 
+/** Where a decal can move: a new layer of its own, or any other paint layer of this texture set. */
+function moveMenu(x: Decal) {
+  const here = currentDecalHome()?.L;
+  return [{ label: 'New layer of its own', icon: 'plus', run: () => moveDecalTo(x, null) }, { sep: true },
+    ...allLayers().filter((L) => L.type === 'paint' && L !== here).map((L) => ({ label: L.name, icon: 'paintLayer', run: () => moveDecalTo(x, L) }))];
+}
 export function decalSections(rerender: () => void): HTMLElement[] {
   const out: HTMLElement[] = [];
   const home = currentDecalHome(); const inMask = !!home?.e; const P = home;
@@ -77,11 +85,12 @@ export function decalSections(rerender: () => void): HTMLElement[] {
   // ---- the list
   out.push(section('Decals', [
     inMask ? note('In the mask: text and images here stay editable, like on a paint layer. They paint the grey set below (white shows the layer, black hides it).', 'dim') : null,
-    note(P ? 'Click the model to place a decal, or the 2D view for one placed in UV space. Drag inside its frame to move it, a corner to scale (Shift stretches freely, Alt scales from the centre), a side handle to stretch one way, and just outside a corner to rotate (Shift snaps to 15°). Clicking off a selected decal lets go of it; the next click places a new one. Hand and Zoom in the view header (or holding Space) move the view without touching it. It stays editable until you bake it.' : 'Decals live on paint layers and in masks. Select a paint layer, or click a layer’s mask to put text into the mask; otherwise clicking the model adds a new “Decals” layer.', 'dim'),
+    note(P ? 'Click the model to place a decal, or the 2D view for one placed in UV space. Drag inside its frame to move it, a corner to scale (Shift stretches freely, Alt scales from the centre), a side handle to stretch one way, and just outside a corner to rotate (Shift snaps to 15°). Clicking off a selected decal lets go of it; the next click places a new one. Hand and Zoom in the view header (or holding Space) move the view without touching it. It stays editable until you bake it.' : 'Decals live on paint layers and in masks. Each new decal gets a layer of its own, named after it. To put text or a picture into a mask instead, click the layer’s mask first.', 'dim'),
     list.length ? h('div.pathlist', {}, ...list.map((x) => h('div.path-it' + (x === d ? '.on' : ''), { onclick: () => selectDecal(x === d ? null : x) },
       h('button.eye', { type: 'button', title: x.visible ? 'Hide' : 'Show', html: icon(x.visible ? 'eye' : 'eyeOff', 13), onclick: (e: MouseEvent) => { e.stopPropagation(); toggleDecalVisible(x); } }),
       h('span.decal-ic', { html: icon(x.src.kind === 'text' ? 'text' : 'decal', 13) }),
       h('span.path-n', { text: x.name }), h('span.dim', { text: x.proj === 'uv' ? '2D' : x.proj === 'wrap' ? 'wrap' : 'planar' }),
+      inMask ? null : h('button.ib.mini', { type: 'button', title: 'Move to another layer', 'aria-haspopup': 'menu', html: icon('paintLayer', 13), onclick: (e: MouseEvent) => { e.stopPropagation(); showMenuBeside(moveMenu(x), e.currentTarget as HTMLElement); } }),
       h('button.ib.mini', { type: 'button', title: inMask ? 'Bake this decal into the mask' : 'Bake this decal into the layer', html: icon('bake', 13), onclick: (e: MouseEvent) => { e.stopPropagation(); C.bakeDecals([x]); } }),
       h('button.ib.mini', { type: 'button', title: 'Delete decal', html: icon('trash', 13), onclick: (e: MouseEvent) => { e.stopPropagation(); deleteDecal(x); } })))) : null,
     list.length && P ? h('div.row', {}, btn(inMask ? 'Bake all into the mask' : 'Bake all decals into the layer', () => C.bakeDecals([...list]), 'small'), d ? btn('Done', () => selectDecal(null), 'small ghost') : null) : null,

@@ -452,7 +452,30 @@ bus.on('layers', () => { if (DEC.sel && !decalOwner(DEC.sel)) { DEC.sel = null; 
  *  selected layer: the layer's blend, opacity, mask and visibility then work on that one decal. Marked as made for
  *  a decal, so deleting its last decal removes the layer too. */
 export function newDecalLayer(name: string): PaintLayer {
-  const P = newPaintLayer(name); (P as any).decalLayer = true; insertLayer(P, undefined, 'new decal layer'); return P;
+  const P = newPaintLayer(name); (P as any).decalLayer = true; (P as any).autoName = name; insertLayer(P, undefined, 'new decal layer'); return P;
+}
+/** A decal layer is named after its decal and follows it (a text decal's wording) until you rename the layer. */
+function syncDecalLayerNames() {
+  let changed = false;
+  for (const L of allLayers()) {
+    if (!isDecalLayer(L)) continue; const A = L as any; const d = layerDecals(L as PaintLayer)[0];
+    if (!d || A.autoName === undefined || L.name !== A.autoName || d.name === L.name) continue;
+    L.name = A.autoName = d.name; changed = true;
+  }
+  if (changed) bus.emit('layers');
+}
+bus.on('layer-props', syncDecalLayerNames);
+/** Move a decal to another paint layer (null: a new layer of its own). A decal layer left empty goes too (one undo step). */
+export function moveDecalTo(d: Decal, to: Layer | null) {
+  const from = decalHomeOf(d); if (!from || from.e || from.L === to) return;
+  beginGroup();
+  const T = to || newDecalLayer(d.name);
+  const list = ((T as any).decals ||= []) as Decal[]; const i = from.list.indexOf(d);
+  const doIt = () => { const j = from.list.indexOf(d); if (j >= 0) from.list.splice(j, 1); if (!list.includes(d)) list.push(d); schedulePaths(from.L); schedulePaths(T); DEC.sel = d; DEC.layer = T; bus.emit('decal-sel'); bus.emit('layers'); bus.emit('layer-props'); };
+  const undoIt = () => { const j = list.indexOf(d); if (j >= 0) list.splice(j, 1); if (!from.list.includes(d)) from.list.splice(Math.min(i, from.list.length), 0, d); schedulePaths(from.L); schedulePaths(T); bus.emit('decal-sel'); bus.emit('layers'); bus.emit('layer-props'); };
+  doIt(); pushHistory(structEntry('move decal to layer', doIt, undoIt));
+  if (isDecalLayer(from.L) && !layerDecals(from.L as PaintLayer).length && !(from.L as PaintLayer).paths?.length) deleteLayer(from.L);
+  endGroup('move decal to layer');
 }
 /** A layer that only exists for its decal(s). */
 export const isDecalLayer = (L: Layer | null | undefined) => !!L && L.type === 'paint' && !!(L as any).decalLayer;
@@ -537,7 +560,7 @@ export function makeDecal(at: { local?: THREE.Vector3; n?: THREE.Vector3; uv?: {
     ...(DEC.once ? { fullShape: DEC.once.fullShape, mapsBy: DEC.once.mapsBy ? JSON.parse(JSON.stringify(DEC.once.mapsBy)) : undefined, ...(DEC.once.name ? { name: DEC.once.name } : {}) } : {}),
   };
 }
-export const _dbg = { opa: (url: string) => [transp.get(url), !!getTex(url)], grow: growCoords, graph, depth: () => depthRT, ortho, cover: (d: Decal) => { const rt = makeRT(256, 256); drawDecal(d, rt, true); const px = new Uint8Array(256 * 256 * 4); renderer.readRenderTargetPixels(rt, 0, 0, 256, 256, px); let n = 0; for (let i = 0; i < px.length; i += 4) if (px[i] > 0) n++; rt.dispose(); return n; }, mat: matDecal };
+export const _dbg = { move: (d: Decal, L: Layer | null) => moveDecalTo(d, L), opa: (url: string) => [transp.get(url), !!getTex(url)], grow: growCoords, graph, depth: () => depthRT, ortho, cover: (d: Decal) => { const rt = makeRT(256, 256); drawDecal(d, rt, true); const px = new Uint8Array(256 * 256 * 4); renderer.readRenderTargetPixels(rt, 0, 0, 256, 256, px); let n = 0; for (let i = 0; i < px.length; i += 4) if (px[i] > 0) n++; rt.dispose(); return n; }, mat: matDecal };
 
 // ---------------------------------------------------------------- orientation that does not drift
 /** The decal's "right" direction at zero rotation: model up laid into the surface, turned a quarter. */

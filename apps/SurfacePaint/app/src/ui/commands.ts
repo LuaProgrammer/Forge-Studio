@@ -543,10 +543,8 @@ export function bakeSelectedDecal() { const d = DEC.sel; if (d) bakeDecals([d]);
 export function bakeDecals(list: Decal[]) {
   const home = list.length ? decalHomeOf(list[0]) : null; if (!home) return;
   if (home.e) { bakeMaskDecals(home.L, home.e, list); return; }
-  // paint layers keep no normal pixels: decals with a normal map stay live (their other channels too, so they stay whole)
-  const keep = list.filter((d) => decalMaps(d)?.normal); const bake = list.filter((d) => !decalMaps(d)?.normal);
-  if (bake.length) bakePaths(home.L as PaintLayer, [], bake);
-  if (keep.length) toast(`${keep.length === 1 ? keep[0].name + ' has' : keep.length + ' decals have'} a normal map, which a paint layer cannot keep as pixels, so ${keep.length === 1 ? 'it stays' : 'they stay'} live (still editable).`, '', undefined, 8000);
+  // normal maps bake too, into the layer's own normals
+  bakePaths(home.L as PaintLayer, [], list);
 }
 export function deselectDecal() { selectDecal(null); }
 

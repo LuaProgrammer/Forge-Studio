@@ -5,7 +5,7 @@ import { S, Layer, findLayer, allLayers, walk, PAINT_CH } from '../core/state';
 import { mergeLayersInto } from './compositor';
 import { multiHooks, deleteLayerSilently, insertRaw, cloneLayer, newFolder, disposeLayer, newPaintLayer } from './layers';
 import { TS, linkedInOtherSets } from './sets';
-import { markAll } from '../core/core';
+import { markAll, layerRT } from '../core/core';
 import { pushHistory, structEntry } from '../core/history';
 import { bus } from '../util';
 import { schedulePaths, hasPaths } from '../paths/paths';
@@ -188,7 +188,10 @@ export function mergeSelection(): string | null {
   recs.sort((a, b) => a.index - b.index); // bottom to top
   const list = recs[0].list; const top = recs[recs.length - 1];
   const out = newPaintLayer(top.L.name);
-  mergeLayersInto(recs.map((r) => r.L), out, PAINT_CH);
+  // normals too, when any of the layers has some (painted, decal normal maps, or a fill's normal map)
+  const hasN = recs.some((r) => [...walk([r.L])].some(({ L: X }) => X.visible && (X.type === 'paint' ? !!X.rt.normal || !!X.prt?.normal : X.type === 'fill' && X.fill.ch.normal?.on)));
+  if (hasN) out.rt.normal = layerRT('normal');
+  mergeLayersInto(recs.map((r) => r.L), out, hasN ? [...PAINT_CH, 'normal'] : PAINT_CH);
   out.thumbDirty = true;
   const at = top.index - (recs.length - 1); // where the topmost lands once the others are gone
   const doIt = () => { for (const r of recs) { const i = list.indexOf(r.L); if (i >= 0) list.splice(i, 1); } insertRaw(out, list, at); S.active = out.id; S.target = 'content'; S.effect = null; LSel.ids = new Set([out.id]); markAll(); bus.emit('layers'); bus.emit('layer-props'); };

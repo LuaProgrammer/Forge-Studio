@@ -185,6 +185,8 @@ export function mergeLayersInto(layers: Layer[], into: { rt: Partial<Record<Ch, 
   try {
     for (const ch of chs) {
       const dst = into.rt[ch]; if (!dst) continue;
+      // normals do not blend linearly: the merged normals are a whole map over flat (a "combine" layer: flat changes nothing)
+      if (ch === 'normal') { const [n] = compositeChannel(ch, list, undefined, [0.5, 0.5, 1, 1]); matCopyRaw.uniforms.uT.value = n.texture; pass(matCopyRaw, dst); continue; }
       let [r] = compositeChannel(ch, list, undefined, [0, 0, 0, 1]);
       matCopyRaw.uniforms.uT.value = r.texture; pass(matCopyRaw, tmp);
       [r] = compositeChannel(ch, list, undefined, [1, 1, 1, 1]);
