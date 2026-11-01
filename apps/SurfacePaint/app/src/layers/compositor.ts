@@ -4,7 +4,7 @@ import { G, RES, dirty, requestRender, chainRT, meshMaps } from '../core/core';
 import { pass, makeRT, HF } from '../gl/gpu';
 import { matComp, matDilate, matNormal, matMaskOp, matCopy, passMat } from '../gl/shaders';
 import { M } from '../core/model';
-import { fillRT, renderFill, fillUniform } from './layers';
+import { fillRT, renderFill, fillUniform, copyInto } from './layers';
 import { evalMask, maskRefsChanged, usesAnchor, anchorUse } from './masks';
 import { live, setSrc } from '../painting/stroke';
 import { geoCover } from './geomask';
@@ -49,12 +49,16 @@ function leaves(): Leaf[] {
 export function composite() {
   if (!M.model) { dirty.clear(); return; }
   const all = allLayers();
+  for (const L of all) if (L.type === 'fill' && L.fillDirty && below.stroke) dropBelow();
   for (const L of all) if (L.type === 'fill' && L.fillDirty) { if (L.mat || Object.keys(L.fillRT).length || CH.some((c) => L.fill.ch[c]?.img)) for (const c of CH) dirty.add(c); renderFill(L); }
   const st = live.stroke;
+  // the kept stack below a stroke: gone when the stroke has ended, or when something below has to update
+  if (below.stroke && below.stroke !== st) dropBelow();
   const maskDue = (L: Layer) => !!L.mask && (maskRefsChanged(L) || L.mask.dirty || !!(st && st.layer === L && st.effect));
   // masks that read anchor points wait until the anchors are captured
   const anchored = all.filter((L) => usesAnchor(L));
-  for (const L of all) if (!anchored.includes(L) && maskDue(L)) { evalMask(L); for (const c of CH) dirty.add(c); }
+  for (const L of all) if (!anchored.includes(L) && maskDue(L)) { if (!(st && st.layer === L)) dropBelow(); evalMask(L); for (const c of CH) dirty.add(c); }
+  keepOff = anchored.length > 0; if (keepOff) dropBelow();
   const list = leaves();
   if (anchored.length) {
     const need = new Map<Layer, Set<Ch>>();
@@ -83,6 +87,16 @@ export function composite() {
   requestRender();
 }
 
+// ---------------------------------------------------------------- painting: the layers below, kept
+// While a stroke goes on, nothing under the painted layer changes: the stack up to it is kept per channel, so each
+// update only blends the painted layer and the ones above it (a tall stack paints as fast as a short one). Dropped
+// when anything below has to update (a mask or fill), and when the stroke ends. Only for stacks where it pays, and up
+// to 2K textures (it holds one half-float texture per painted channel).
+const below = { stroke: null as unknown, idx: -1, rts: {} as Partial<Record<Ch, RT>> };
+function dropBelow() { for (const k in below.rts) below.rts[k as Ch]!.dispose(); below.rts = {}; below.stroke = null; below.idx = -1; }
+export const _belowStats = { hits: 0, fills: 0, off: false };
+let keepOff = false;   // anchor points in the stack: their captures read the stack mid-way, keep nothing
+
 /** Run the stack for one channel (up to and including `stopAfter` when given). Returns [result, spare] buffers. */
 function compositeChannel(ch: Ch, list: Leaf[], stopAfter?: Layer, base?: number[]): [RT, RT] {
   const u = matComp.uniforms; const st = live.stroke;
@@ -90,7 +104,17 @@ function compositeChannel(ch: Ch, list: Leaf[], stopAfter?: Layer, base?: number
   fillRT(src, base || BASE[ch]);
   const order = stopAfter ? new Map(allLayers().map((x, i) => [x, i] as [Layer, number])) : null; // a folder's anchor point sits after everything inside it
   const stopIdx = !stopAfter ? 0 : stopAfter.type === 'folder' ? Math.max(order!.get(stopAfter)!, ...[...walk(stopAfter.children)].map((x) => order!.get(x.L)!)) : order!.get(stopAfter)!;
-    for (const { L, op, chain } of list) {
+  // the kept stack below the painted layer: start from it
+  let from = 0, keepAt = -1;
+  const si = st && !stopAfter && !base && RES <= 2048 && !keepOff && !_belowStats.off ? list.findIndex((x) => x.L === st.layer) : -1;
+  if (si >= 3) {
+    if (below.stroke !== st || below.idx !== si) { dropBelow(); below.stroke = st; below.idx = si; }
+    const kept = below.rts[ch];
+    if (kept) { copyInto(kept, src); from = si; _belowStats.hits++; } else keepAt = si;
+  }
+    for (let li = from; li < list.length; li++) {
+      const { L, op, chain } = list[li];
+      if (li === keepAt) { const k = below.rts[ch] = makeRT(RES, RES, { type: HF }); copyInto(src, k); _belowStats.fills++; }
       if (order && order.get(L)! > stopIdx) break;
       const gc = geoCover(L); u.uHasGeo.value = gc ? 1 : 0; u.uGeoT.value = gc ? gc.texture : null;
       // emission: an opaque base colour on top covers the glow underneath, even when the layer paints no emissive itself
