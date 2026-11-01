@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { S, PaintLayer, PathStroke, Ch, PAINT_CH, BrushMaterial, allLayers, Layer, MaskEffect, activeLayer, activeEffect } from '../core/state';
 import { RES, layerRT, uvMesh, depthScene, depthMesh, requestRender } from '../core/core';
 import { makeRT, pass, renderUV, renderer, RT, FLOAT_OK, HF } from '../gl/gpu';
-import { matDecal, matDecalApply, matDepth, matCommit } from '../gl/shaders';
+import { matDecal, matDecalApply, matDecalBump, matDepth, matCommit } from '../gl/shaders';
 import { M, ensureAdjacency } from '../core/model';
 import { getTex } from '../core/textures';
 import { chValue, pathCurve } from '../painting/stroke';
@@ -40,11 +40,46 @@ export interface Decal {
    *  still gives the decal's shape, an opacity map cuts it. Image and text decals keep their own set (switching
    *  between them keeps both). Normal maps only stay live (paint layers keep no normal pixels). */
   mapsBy?: { image?: DecalMaps; text?: DecalMaps };
+  /** What it paints, channel by channel (see decalChans; older decals have only `ch` / `useImageColor` / maps). */
+  chs?: DecalChans;
   /** The decal fills its whole box (the picture's transparency or brightness does not shape it): for a height,
    *  normal or roughness picture dropped as that channel, the way Substance projects it. */
   fullShape?: boolean;
 }
 export type DecalMaps = Partial<Record<Ch, DecalMap>>;
+
+// ---------------------------------------------------------------- what a decal paints, channel by channel
+/** Where a channel's value comes from: the decal's own picture (its brightness between the dark and light values; for
+ *  base colour, its colours), one plain colour (base colour), a picture of its own for that channel, or nothing (the
+ *  surface keeps its own). lo / hi: the value where the picture is dark / light (equal: one value). Normal: hi is the
+ *  strength (negative sinks), from the picture's outline or from a normal map. */
+export type ChanSrc = 'pic' | 'value' | 'map' | 'off';
+export interface DecalChan { src: ChanSrc; lo: number; hi: number; color?: string }
+export type DecalChans = Partial<Record<Ch, DecalChan>>;
+/** The channels a decal can paint, in the order Properties lists them. */
+export const DECAL_CH: Ch[] = ['color', 'rough', 'metal', 'height', 'normal', 'emis'];
+const off = (): DecalChan => ({ src: 'off', lo: 0, hi: 0 });
+/** One-click styles (each sets every channel). */
+export const DECAL_STYLES: Record<string, { label: string; icon: string; title: string; chans: () => DecalChans }> = {
+  sticker: { label: 'Sticker', icon: 'decal', title: 'Its own colours and its own surface (roughness, no metal): a printed sticker or label', chans: () => ({ color: { src: 'pic', lo: 0, hi: 0 }, rough: { src: 'pic', lo: 0.45, hi: 0.45 }, metal: { src: 'pic', lo: 0, hi: 0 }, height: off(), normal: off(), emis: off() }) },
+  paint: { label: 'Paint', icon: 'brush', title: 'Only its colours: painted on, the surface underneath keeps its roughness and relief', chans: () => ({ color: { src: 'pic', lo: 0, hi: 0 }, rough: off(), metal: off(), height: off(), normal: off(), emis: off() }) },
+  engraved: { label: 'Engraved', icon: 'sunk', title: 'Cut into the surface: relief only, no colour', chans: () => ({ color: off(), rough: off(), metal: off(), height: { src: 'pic', lo: 0.2, hi: 0.2 }, normal: off(), emis: off() }) },
+  embossed: { label: 'Embossed', icon: 'raised', title: 'Raised from the surface: relief only, no colour', chans: () => ({ color: off(), rough: off(), metal: off(), height: { src: 'pic', lo: 0.8, hi: 0.8 }, normal: off(), emis: off() }) },
+  glow: { label: 'Glow sign', icon: 'sun', title: 'Its colours, glowing (emissive): neon, screens, lit signs', chans: () => ({ color: { src: 'pic', lo: 0, hi: 0 }, rough: { src: 'pic', lo: 0.3, hi: 0.3 }, metal: off(), height: off(), normal: off(), emis: { src: 'pic', lo: 1, hi: 1 } }) },
+};
+/** A decal's channels: its own settings, or (decals from before these existed) worked out from its old fields. */
+export function decalChans(d: Decal): DecalChans {
+  if (d.chs) return d.chs;
+  const out: DecalChans = {}; const maps = decalMaps(d) || {};
+  for (const ch of DECAL_CH) {
+    const cv = ch === 'normal' ? null : (d.ch as any)[ch];
+    if (maps[ch]) out[ch] = ch === 'normal' ? { src: 'map', lo: 0, hi: 1 } : ch === 'height' ? { src: 'map', lo: 0.5, hi: cv?.v ?? 0.8 } : { src: 'map', lo: 0, hi: 1 };
+    else if (ch === 'normal' || !cv?.on) out[ch] = off();
+    else if (ch === 'color') out[ch] = d.useImageColor ? { src: 'pic', lo: 0, hi: 0 } : { src: 'value', lo: 0, hi: 0, color: cv.v };
+    else out[ch] = { src: 'pic', lo: cv.v, hi: cv.v };
+  }
+  return out;
+}
 /** The maps of the decal's current kind (image or text). */
 export const decalMaps = (d: Decal): DecalMaps | undefined => d.mapsBy?.[d.src.kind];
 export interface DecalMap { url: string; rel?: string; name: string; embedKey?: string; flipG?: boolean }
@@ -341,21 +376,32 @@ function drawDecalMap(d: Decal, m: DecalMap, ch: Ch, target: RT): boolean {
 function renderDecals(L: PaintLayer, holder: Partial<Record<Ch, RT>>, list: Decal[]) {
   if (!decalRT || decalRT.width !== RES) { decalRT?.dispose(); decalRT = makeRT(RES, RES); }
   if (!mapRT || mapRT.width !== RES) { mapRT?.dispose(); mapRT = makeRT(RES, RES, { type: HF }); }
-  // a normal texture only while some decal has a normal map (paint layers have no normal channel of their own)
-  if (list.some((d) => decalMaps(d)?.normal) && !holder.normal) { holder.normal = layerRT('normal'); fillRT(holder.normal, [0, 0, 0, 0]); }
+  // a normal texture only while some decal paints normals
+  if (list.some((d) => (decalChans(d).normal?.src ?? 'off') !== 'off') && !holder.normal) { holder.normal = layerRT('normal'); fillRT(holder.normal, [0, 0, 0, 0]); }
   for (const d of list) {
     if (!drawDecal(d, decalRT)) { waiting.add(L); continue; }
     const a = matDecalApply.uniforms; a.uD.value = decalRT.texture; a.uOpacity.value = d.opacity;
-    for (const ch of [...PAINT_CH, 'normal'] as Ch[]) {
-      // an opacity map cuts the decal's shape (in drawDecal), it is not painted into the opacity channel
-      const map = ch === 'opacity' ? undefined : decalMaps(d)?.[ch];
-      const cv = (d.ch as any)[ch];
-      if (ch === 'normal' ? !map : !cv?.on) continue;
-      let mode = 0;
-      if (map) { if (drawDecalMap(d, map, ch, mapRT)) mode = ch === 'color' || ch === 'normal' ? 1 : ch === 'height' ? 3 : 2; else { waiting.add(L); if (ch === 'normal') continue; } }
-      const old = holder[ch]!; const nu = layerRT(ch);
-      a.uOld.value = old.texture; a.uVal.value.fromArray(ch === 'normal' ? [0.5, 0.5, 1, 1] : chValue(ch, cv)); a.uUseColor.value = ch === 'color' && d.useImageColor && !map ? 1 : 0;
-      a.uMapMode.value = mode; a.uM.value = mode ? mapRT.texture : null;
+    // channel by channel: the picture (its colours, or its brightness between the dark and light values), one colour,
+    // the channel's own map, or nothing (an opacity map cuts the shape in drawDecal; decals paint no opacity)
+    const chans = decalChans(d);
+    for (const ch of DECAL_CH) {
+      const c = chans[ch]; if (!c || c.src === 'off') continue;
+      const map = c.src === 'map' ? decalMaps(d)?.[ch] : undefined;
+      if (c.src === 'map' && !map) continue;
+      let mode = 0; let useColor = 0;
+      if (map) {
+        if (!drawDecalMap(d, map, ch, mapRT)) { waiting.add(L); continue; }
+        mode = ch === 'color' || ch === 'normal' ? 1 : 5;
+      } else if (ch === 'normal') {
+        // the outline as relief
+        const b = matDecalBump.uniforms; b.uD.value = decalRT.texture; b.uTexel.value.set(1 / RES, 1 / RES); b.uStr.value = (c.hi || 1) * 4 * (RES / 1024); pass(matDecalBump, mapRT); mode = 1;
+      } else if (ch === 'color') useColor = c.src === 'pic' ? 1 : 0;
+      else mode = 4;
+      if (ch === 'normal' && !holder.normal) { holder.normal = layerRT('normal'); fillRT(holder.normal, [0, 0, 0, 0]); }
+      const old = holder[ch]!; if (!old) continue; const nu = layerRT(ch);
+      a.uOld.value = old.texture; a.uVal.value.fromArray(ch === 'color' ? chValue('color', { v: c.color || '#ffffff' }) : ch === 'normal' ? [0.5, 0.5, 1, 1] : [c.hi, c.hi, c.hi, 1]);
+      a.uUseColor.value = useColor; a.uLo.value = c.lo; a.uHi.value = c.hi;
+      a.uMapMode.value = mode; a.uM.value = mode && mode !== 4 ? mapRT.texture : null;
       pass(matDecalApply, nu); old.dispose(); holder[ch] = nu;
       a.uMapMode.value = 0; a.uM.value = null;
     }
@@ -601,6 +647,9 @@ export function makeDecal(at: { local?: THREE.Vector3; n?: THREE.Vector3; uv?: {
     uv: { u: at.uv?.u ?? 0.5, v: at.uv?.v ?? 0.5, w: D.size * 1.2, h: D.size * 1.2, a: 0 },
     depth: D.depth, hard: D.hard, occlude: D.occlude, opacity: D.opacity, flipX: D.flipX, keepAspect: D.keepAspect,
     ch: JSON.parse(JSON.stringify(DEC.once?.ch || S.ch)), useImageColor: DEC.once?.useImageColor ?? D.useImageColor, tile: D.tile ? { ...D.tile } : undefined,
+    // shows right away: a picture as a sticker (its colours and its own surface), text as paint (its colours only);
+    // a picture dropped as one channel keeps that channel (worked out from `once`)
+    ...(DEC.once ? {} : { chs: DECAL_STYLES[D.src.kind === 'text' ? 'paint' : 'sticker'].chans() }),
     ...(DEC.once ? { fullShape: DEC.once.fullShape, mapsBy: DEC.once.mapsBy ? JSON.parse(JSON.stringify(DEC.once.mapsBy)) : undefined, ...(DEC.once.name ? { name: DEC.once.name } : {}) } : {}),
   };
 }

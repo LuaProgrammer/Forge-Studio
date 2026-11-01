@@ -1041,14 +1041,24 @@ export const matDecal = new THREE.ShaderMaterial({
 });
 /** Lay a rendered decal (rgb colour, a coverage) over one channel of a layer. */
 export const matDecalApply = passMat(`${GLSL_STROKE}
-uniform sampler2D uOld, uD, uM; uniform vec4 uVal; uniform float uUseColor, uOpacity; uniform int uMapMode; varying vec2 vUv;
+uniform sampler2D uOld, uD, uM; uniform vec4 uVal; uniform float uUseColor, uOpacity, uLo, uHi; uniform int uMapMode; varying vec2 vUv;
 // uMapMode: 0 the channel's value, 1 the map's colour (base colour, normal), 2 the map's grey (roughness, metal…),
-// 3 height: white raises by the channel's value, black stays flat
+// 3 height: white raises by the channel's value, black stays flat, 4 the decal picture's brightness between uLo (dark)
+// and uHi (light), 5 the same from the channel's own map
 void main(){ vec4 d = texture2D(uD, vUv); vec4 v = uUseColor > 0.5 ? vec4(d.rgb, 1.0) : uVal;
-  if(uMapMode > 0){ vec3 m = texture2D(uM, vUv).rgb; float g = dot(m, vec3(0.2126, 0.7152, 0.0722));
-    v = uMapMode == 1 ? vec4(m, 1.0) : uMapMode == 2 ? vec4(vec3(g), 1.0) : vec4(vec3(0.5 + g*(uVal.r - 0.5)), 1.0); }
+  if(uMapMode == 4){ float g = dot(d.a > 1e-4 ? d.rgb/d.a : d.rgb, vec3(0.2126, 0.7152, 0.0722)); v = vec4(vec3(mix(uLo, uHi, clamp(g, 0.0, 1.0))), 1.0); }
+  else if(uMapMode > 0){ vec3 m = texture2D(uM, vUv).rgb; float g = dot(m, vec3(0.2126, 0.7152, 0.0722));
+    v = uMapMode == 1 ? vec4(m, 1.0) : uMapMode == 2 ? vec4(vec3(g), 1.0) : uMapMode == 5 ? vec4(vec3(mix(uLo, uHi, g)), 1.0) : vec4(vec3(0.5 + g*(uVal.r - 0.5)), 1.0); }
   gl_FragColor = applyStroke(texture2D(uOld, vUv), clamp(d.a*uOpacity, 0.0, 1.0), 0, v); }`,
-{ uOld: { value: null }, uD: { value: null }, uM: { value: null }, uMapMode: { value: 0 }, uVal: { value: new THREE.Vector4() }, uUseColor: { value: 0 }, uOpacity: { value: 1 }, ...srcU() });
+{ uOld: { value: null }, uD: { value: null }, uM: { value: null }, uMapMode: { value: 0 }, uVal: { value: new THREE.Vector4() }, uUseColor: { value: 0 }, uOpacity: { value: 1 }, uLo: { value: 0 }, uHi: { value: 1 }, ...srcU() });
+/** A decal's outline as relief: its coverage as a height, the slope in texture space giving a tangent-space normal
+ *  (uStr: strength, negative sinks). Written as a normal map for the decal's normal channel. */
+export const matDecalBump = passMat(`uniform sampler2D uD; uniform vec2 uTexel; uniform float uStr; varying vec2 vUv;
+float hh(vec2 uv){ return texture2D(uD, uv).a; }
+void main(){
+  float gx = (hh(vUv + vec2(uTexel.x, 0.0)) - hh(vUv - vec2(uTexel.x, 0.0)))*0.5, gy = (hh(vUv + vec2(0.0, uTexel.y)) - hh(vUv - vec2(0.0, uTexel.y)))*0.5;
+  vec3 n = normalize(vec3(-gx*uStr, -gy*uStr, 1.0)); gl_FragColor = vec4(n*0.5 + 0.5, 1.0);
+}`, { uD: { value: null }, uTexel: { value: new THREE.Vector2() }, uStr: { value: 4 } });
 
 // ---------------------------------------------------------------- geometry mask
 export const GEO_MAX = 1024;

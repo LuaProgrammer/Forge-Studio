@@ -347,7 +347,9 @@ function effectRow(L: Layer, e: MaskEffect, depth: number) {
   const ethumb = h('span.ethumb', {}, canvasCopy(e.thumb) || ''); hoverPreview(ethumb, () => layerPreview(L, e.id), () => label);
   const row = h('div.erow' + (sel ? '.on' : '') + (e.visible ? '' : '.hid'), { 'data-layer': L.id, 'data-effect': e.id, style: { '--depth': depth } as any },
     eye, h('span.eicon', { html: icon(EFFECT_ICON[e.type], 13) }), ethumb, h('span.ename', { text: label }),
-    effectBlendOpacity(L, e));
+    effectBlendOpacity(L, e),
+    // × removes the effect (like Substance's sub-rows)
+    h('button.ib.mini.erm', { type: 'button', title: 'Remove this effect', html: icon('close', 10), onclick: (ev: MouseEvent) => { ev.stopPropagation(); C.deleteEffect(L, e.id); } }));
   row.addEventListener('click', () => C.select(L, 'mask', e.id));
   row.addEventListener('contextmenu', (ev) => {
     ev.preventDefault(); C.select(L, 'mask', e.id);

@@ -7,6 +7,7 @@ import { M } from '../core/model';
 import { decalMaps } from './decals';
 import { moveDecalTo } from './decals';
 import { allLayers } from '../core/state';
+import { decalChans, DECAL_CH, DECAL_STYLES, type ChanSrc, type DecalChan } from './decals';
 import { DEC, DEC0, Decal, DecalSrc, DecalTile, TextStyle, defaultText, currentDecalHome, selectDecal, decalEdit, commitDecalEdit, deleteDecal, toggleDecalVisible, decalPicture, decalAspect, tileOf, angleOf, setAngle } from './decals';
 import { bakePaths } from '../paths/paths';
 import { BASE_FONTS, FONTS, loadFontList, ensureFont } from '../core/fonts';
@@ -83,18 +84,23 @@ export function decalSections(rerender: () => void): HTMLElement[] {
   const d = DEC.sel; const list = home ? home.list : [];
   void activeLayer;
   // ---- the list
+  // a slim list (each decal has its own layer, so the Layers panel is the main list): name, and a menu for the rest
+  const howTo = P ? 'Click the model to place a decal (or the 2D view for one in UV space). Drag inside its frame to move it, a corner to scale (Shift: free, Alt: from the centre), a side to stretch, just outside a corner to rotate (Shift: 15° steps). Double-click text to type in place. Click off it to let go; the next click places a new one. Space or Hand / Zoom moves the view. It stays editable until you bake it.'
+    : 'Each new decal gets a layer of its own, named after it. To put text or a picture into a mask instead, click the layer’s mask first.';
   out.push(section('Decals', [
-    inMask ? note('In the mask: text and images here stay editable, like on a paint layer. They paint the grey set below (white shows the layer, black hides it).', 'dim') : null,
-    note(P ? 'Click the model to place a decal, or the 2D view for one placed in UV space. Drag inside its frame to move it, a corner to scale (Shift stretches freely, Alt scales from the centre), a side handle to stretch one way, and just outside a corner to rotate (Shift snaps to 15°). Clicking off a selected decal lets go of it; the next click places a new one. Hand and Zoom in the view header (or holding Space) move the view without touching it. It stays editable until you bake it.' : 'Decals live on paint layers and in masks. Each new decal gets a layer of its own, named after it. To put text or a picture into a mask instead, click the layer’s mask first.', 'dim'),
-    list.length ? h('div.pathlist', {}, ...list.map((x) => h('div.path-it' + (x === d ? '.on' : ''), { onclick: () => selectDecal(x === d ? null : x) },
-      h('button.eye', { type: 'button', title: x.visible ? 'Hide' : 'Show', html: icon(x.visible ? 'eye' : 'eyeOff', 13), onclick: (e: MouseEvent) => { e.stopPropagation(); toggleDecalVisible(x); } }),
-      h('span.decal-ic', { html: icon(x.src.kind === 'text' ? 'text' : 'decal', 13) }),
-      h('span.path-n', { text: x.name }), h('span.dim', { text: x.proj === 'uv' ? '2D' : x.proj === 'wrap' ? 'wrap' : 'planar' }),
-      inMask ? null : h('button.ib.mini', { type: 'button', title: 'Move to another layer', 'aria-haspopup': 'menu', html: icon('paintLayer', 13), onclick: (e: MouseEvent) => { e.stopPropagation(); showMenuBeside(moveMenu(x), e.currentTarget as HTMLElement); } }),
-      h('button.ib.mini', { type: 'button', title: inMask ? 'Bake this decal into the mask' : 'Bake this decal into the layer', html: icon('bake', 13), onclick: (e: MouseEvent) => { e.stopPropagation(); C.bakeDecals([x]); } }),
-      h('button.ib.mini', { type: 'button', title: 'Delete decal', html: icon('trash', 13), onclick: (e: MouseEvent) => { e.stopPropagation(); deleteDecal(x); } })))) : null,
-    list.length && P ? h('div.row', {}, btn(inMask ? 'Bake all into the mask' : 'Bake all decals into the layer', () => C.bakeDecals([...list]), 'small'), d ? btn('Done', () => selectDecal(null), 'small ghost') : null) : null,
-    d ? null : note('Nothing selected: the settings below are for the next decal.', 'dim'),
+    h('div.decal-maps-head', {}, h('span.dim.decal-hint', { text: inMask ? 'In the mask: they paint the grey below.' : d ? '' : 'Nothing selected: settings for the next decal.' }), helpTip(howTo + (inMask ? '<br><br>In a mask, text and images stay editable and paint the grey set below (white shows the layer, black hides it).' : ''), 'Decals')),
+    list.length ? h('div.pathlist.slim', {}, ...list.map((x) => {
+      const more = h('button.ib.mini', { type: 'button', title: 'Move, bake or delete', 'aria-haspopup': 'menu', html: icon('menu', 13) });
+      more.addEventListener('click', (e) => { e.stopPropagation(); showMenuBeside([
+        ...(inMask ? [] : [{ label: 'Move to layer', icon: 'paintLayer', sub: () => moveMenu(x) }]),
+        { label: inMask ? 'Bake into the mask' : 'Bake into the layer', icon: 'bake', run: () => C.bakeDecals([x]) },
+        { sep: true }, { label: 'Delete', icon: 'trash', run: () => deleteDecal(x) }], more); });
+      return h('div.path-it' + (x === d ? '.on' : ''), { onclick: () => selectDecal(x === d ? null : x) },
+        h('button.eye', { type: 'button', title: x.visible ? 'Hide' : 'Show', html: icon(x.visible ? 'eye' : 'eyeOff', 13), onclick: (e: MouseEvent) => { e.stopPropagation(); toggleDecalVisible(x); } }),
+        h('span.decal-ic', { html: icon(x.src.kind === 'text' ? 'text' : 'decal', 13) }),
+        h('span.path-n', { text: x.name }), h('span.dim', { text: x.proj === 'uv' ? '2D' : x.proj === 'wrap' ? 'wrap' : 'planar' }), more);
+    })) : null,
+    list.length > 1 && P ? h('div.row', {}, btn(inMask ? 'Bake all into the mask' : 'Bake all', () => C.bakeDecals([...list]), 'small ghost'), d ? btn('Done', () => selectDecal(null), 'small ghost') : null) : d ? h('div.row', {}, btn('Done', () => selectDecal(null), 'small ghost')) : null,
   ], { id: 'decals' }));
 
   // ---- source
@@ -109,13 +115,14 @@ export function decalSections(rerender: () => void): HTMLElement[] {
       h('div.slot-text', {}, h('div.slot-name', { text: src.name || 'No image yet' }), h('div.slot-sub', { text: src.url ? (decalPicture(d || ({ src } as any)) ? 'Ready' : 'Loading…') : 'Pick one below or import your own' }))));
     kids.push(alphaGrid((id) => { const im = [...(library.index?.decals || []), ...(library.index?.alphas || [])].find((x) => x.id === id); if (im) C.setDecalImage({ url: api.libUrl(im.path), rel: im.path, name: im.name, useAlpha: im.id.startsWith('decal') }); }, null));
     kids.push(h('div.row', {}, btn('Import image…', () => C.importDecalImage(), 'small')),
-      toggleRow('Use the image’s colours', () => (d ? d.useImageColor : DEC.def.useImageColor), (v) => edit('decal colours', (x) => { if (x) x.useImageColor = v; else DEC.def.useImageColor = v; }, true, rerender), 'Off: the image only shapes the decal and the colour comes from the material below'),
       d ? toggleRow('Shaped by the picture', () => !d.fullShape, (v) => edit('decal shape', (x) => { if (x) x.fullShape = !v; }, true, rerender), 'Off: the decal fills its whole box (for a height, normal or roughness picture that should cover the area, not follow its outline)') : null,
       toggleRow('Shape from the alpha channel', () => src.useAlpha !== false, (v) => edit('decal alpha', (x) => { (x ? x.src : DEC.def.src).useAlpha = v; }), 'Off: brightness shapes it (for black and white images)'));
   } else {
     const st = src.text || (src.text = defaultText());
     kids.push(...textControls(st, (label, fn) => edit(label, (x) => { fn(); if (x && label === 'text') x.name = (st.text.split('\n')[0] || 'Text').slice(0, 24); })));
   }
+  // a cut-out: an opacity picture that trims the shape (white shows, black cuts away)
+  if (d && !inMask) kids.push(h('div.decal-maps-head', {}, sub('Cut-out'), helpTip('An opacity picture drawn where the decal sits: white shows the decal, black cuts it away. Trim a square photo to its sign, or punch holes in text.', 'Cut-out')), decalMapSlot(d, 'opacity', rerender));
   out.push(section('Source', kids, { id: 'decal-src' }));
 
   // ---- placement
@@ -170,20 +177,48 @@ export function decalSections(rerender: () => void): HTMLElement[] {
     return out;
   }
   if (d) {
-    const rows = (['color', 'rough', 'metal', 'height', 'emis'] as const).map((ch) => (ch === 'color' && d.useImageColor
-      ? h('div.chan', {}, h('label.chan-on', {}, h('span.dim', { text: '' })), h('div.sl.mapped', {}, h('label.sl-lab', { text: 'Base color' }), h('span.mapchip', { html: icon('link', 12) + '<span>From the ' + (d.src.kind === 'text' ? 'text' : 'image') + '</span>' })))
-      : chanControl(ch, tracked(d, (d.ch as any)[ch]), () => bus.emit('decal-moved'))));
-    mk.push(channelTargets(() => d.ch as any, (fn) => edit('decal channels', (x) => { if (x) fn(x.ch as any); }, true, rerender)),
-      note('Tick what the decal paints. Height makes it raised (or engraved below 0); <b>Normal</b> stamps only relief, so text and logos become normal-map detail.', 'dim'), ...rows);
-    // a picture per channel, like a fill layer: drawn through the decal's placement, inside its shape
-    mk.push(h('div.decal-maps-head', {}, sub(d.src.kind === 'text' ? 'Maps (text)' : 'Maps (image)'), helpTip(`Give any channel its own picture, the way fill layers do: a <b>normal map</b> for relief, a <b>height</b> map, a roughness or metal map…<br><br>Each map is drawn exactly where the decal sits (moved, turned, tiled with it). The decal's own picture still gives its <b>shape</b>; the map fills that shape. Click a slot to pick an image (the Library, any material's maps, or a file from your PC), or drop one on it.<br><br>Height: white raises by the Height value above, black stays flat. <b>Opacity</b> cuts the decal: white shows, black hides (trim a square picture to its sign).<br><br>Image and text decals keep their own maps: switching a decal between Image and Text keeps both sets. Baking keeps decals with a normal map live, since a paint layer stores no normal pixels.`, 'Decal maps')),
-      ...DECAL_MAPS.map((ch) => decalMapSlot(d, ch, rerender)));
-  } else mk.push(note('New decals take the brush material (Paint tool › Material) for the channels they paint.', 'dim'));
+    // one-click styles, then one row per channel: where its value comes from, and the value (dark / light parts)
+    const chans = decalChans(d);
+    const styleOf = Object.keys(DECAL_STYLES).find((k) => JSON.stringify(DECAL_STYLES[k].chans()) === JSON.stringify(DECAL_CH.reduce((o, c) => ({ ...o, [c]: chans[c] }), {})));
+    mk.push(h('div.decal-styles', {}, ...Object.entries(DECAL_STYLES).map(([k, s]) => h('button.btn.small.ibtn' + (styleOf === k ? '.on' : ''), { type: 'button', title: s.title, html: icon(s.icon, 13) + `<span>${s.label}</span>`,
+      onclick: () => edit('decal style ' + s.label.toLowerCase(), (x) => { if (x) x.chs = s.chans(); }, true, rerender) }))),
+      h('div.decal-maps-head', {}, sub('Channels'), helpTip(`Each channel paints from:<br><b>Picture</b>: the decal's own image or text. For base colour, its colours; for the others, its brightness: the left slider is the value where it is dark, the right one where it is light (the same on both: one value).<br><b>Colour</b>: one plain colour (base colour).<br><b>Image</b>: a picture of its own for that channel (a normal map, a roughness map…), drawn where the decal sits, inside its shape. Click the slot to pick one, or drop one on it.<br><b>Off</b>: the surface underneath keeps that channel.<br><br>Normal from the picture raises its outline (negative sinks it).`, 'Decal channels')),
+      ...DECAL_CH.map((ch) => decalChanRow(d, ch, rerender)));
+  } else mk.push(note('New pictures start as a <b>Sticker</b> (their colours and their own roughness), text as <b>Paint</b> (colours only). Select a decal to change what it paints.', 'dim'));
   out.push(section('Material', mk, { id: 'decal-mat' }));
   void esc; void sub; void selectRow; void iconBtn;
   return out;
 }
 
+const SRC_LABEL: Record<ChanSrc, string> = { pic: 'Picture', value: 'Colour', map: 'Image', off: 'Off' };
+/** One channel of a decal: its source (picture, colour, image of its own, off) and its value(s). */
+function decalChanRow(d: Decal, ch: Ch, rerender: () => void): HTMLElement {
+  const c = decalChans(d)[ch] || { src: 'off', lo: 0, hi: 0 };
+  // decals from before the channel rows get their own settings at the first change
+  const setC = (label: string, fn: (c: DecalChan) => void, re = false) => edit(label, (x) => { if (!x) return; const all = (x.chs ||= JSON.parse(JSON.stringify(decalChans(x)))); const cc = (all[ch] ||= { src: 'off', lo: 0, hi: 0 }); fn(cc); }, re, re ? rerender : undefined);
+  const srcs: ChanSrc[] = ch === 'color' ? ['pic', 'value', 'map', 'off'] : ['pic', 'map', 'off'];
+  const label = ch === 'normal' ? 'Normal' : CH_LABEL[ch];
+  const srcBtn = h('button.chs-src' + (c.src === 'off' ? '.off' : ''), { type: 'button', title: 'Where this channel’s value comes from', html: icon('chevronDown', 9) }, h('span', { text: SRC_LABEL[c.src] }));
+  srcBtn.addEventListener('click', () => showMenuBeside(srcs.map((s) => ({ label: SRC_LABEL[s], checked: c.src === s, run: () => setC('decal ' + label.toLowerCase() + ' source', (cc) => {
+    cc.src = s;
+    // a sensible value when a channel comes on
+    if (s !== 'off' && c.src === 'off') { const dv: Record<string, [number, number]> = { rough: [0.45, 0.45], metal: [0, 0], height: [0.5, 0.8], normal: [1, 1], emis: [1, 1] }; const v = dv[ch]; if (v) { cc.lo = v[0]; cc.hi = v[1]; } }
+    if (s === 'value' && !cc.color) cc.color = '#ffffff';
+  }, true) })), srcBtn));
+  const head = h('div.chs-head', {}, h('span.chdot', { style: { background: CH_DOT[ch] } }), h('span.chs-name', { text: label }), h('div.grow'), srcBtn);
+  const body: (HTMLElement | null)[] = [];
+  const fmtV = (v: number) => (ch === 'height' ? (Math.abs(v - 0.5) < 0.005 ? 'flat' : (v > 0.5 ? '+' : '') + ((v - 0.5) * 2).toFixed(2)) : v.toFixed(2));
+  if (c.src === 'map') body.push(decalMapSlot(d, ch, rerender));
+  if (c.src === 'value') body.push(colorRow('Colour', () => decalChans(d).color?.color || '#ffffff', (v) => setC('decal colour', (cc) => { cc.color = v; })));
+  if (ch === 'normal' && c.src !== 'off') body.push(slider({ label: 'Strength', min: -3, max: 3, step: 0.05, def: 1, get: () => decalChans(d).normal?.hi ?? 1, set: (v) => setC('decal normal strength', (cc) => { cc.hi = v; }), fmt: (v) => (v > 0 ? '+' : '') + v.toFixed(2), title: c.src === 'pic' ? 'How far the outline is raised (negative: sunk into the surface)' : 'How strongly the normal map tilts the surface' }));
+  else if (ch !== 'color' && (c.src === 'pic' || c.src === 'map')) {
+    const [mn, mx] = ch === 'height' ? [0, 1] : ch === 'emis' ? [0, 1] : [0, 1];
+    body.push(h('div.chs-pair', {},
+      slider({ label: 'Dark parts', min: mn, max: mx, step: 0.01, def: c.lo, get: () => decalChans(d)[ch]?.lo ?? 0, set: (v) => setC('decal ' + label.toLowerCase(), (cc) => { cc.lo = v; }), fmt: fmtV, title: `${label} where the ${c.src === 'map' ? 'image' : 'picture'} is dark` }),
+      slider({ label: 'Light parts', min: mn, max: mx, step: 0.01, def: c.hi, get: () => decalChans(d)[ch]?.hi ?? 0, set: (v) => setC('decal ' + label.toLowerCase(), (cc) => { cc.hi = v; }), fmt: fmtV, title: `${label} where the ${c.src === 'map' ? 'image' : 'picture'} is light (the same as the dark parts: one value)` })));
+  }
+  return h('div.chs-row' + (c.src === 'off' ? '.off' : ''), {}, head, ...body.filter(Boolean) as HTMLElement[]);
+}
 const DECAL_MAPS: Ch[] = ['color', 'height', 'rough', 'metal', 'normal', 'emis', 'opacity'];
 /** One channel's map slot on a decal: click to pick any image, drop one on it, × to remove it. */
 function decalMapSlot(d: Decal, ch: Ch, rerender: () => void) {
@@ -194,13 +229,11 @@ function decalMapSlot(d: Decal, ch: Ch, rerender: () => void) {
     const kind = x.src.kind; const by = (x.mapsBy ||= {});
     if (img) {
       (by[kind] ||= {})[ch] = { url: img.url, rel: img.rel, name: img.name, embedKey: img.embedKey, flipG: img.flipG };
-      // the opacity map cuts the shape; the others paint their channel, so it is switched on
-      const cv = ch === 'opacity' ? null : (x.ch as any)[ch];
-      if (cv) { cv.on = true; if (ch === 'height' && Math.abs(cv.v - 0.5) < 0.05) cv.v = 0.8; } // flat height would show nothing
+      // the opacity map cuts the shape; the others paint their channel from it
+      if (ch !== 'opacity') { const all = (x.chs ||= JSON.parse(JSON.stringify(decalChans(x)))); const cc = (all[ch] ||= { src: 'map', lo: 0, hi: 1 }); cc.src = 'map'; if (ch === 'height' && Math.abs(cc.hi - cc.lo) < 0.05) { cc.lo = 0.5; cc.hi = 0.8; } }
     } else if (by[kind]) { delete by[kind]![ch]; if (!Object.keys(by[kind]!).length) delete by[kind]; if (!by.image && !by.text) x.mapsBy = undefined; }
   }, true, rerender);
-  const sub = m ? m.name : ch === 'color' ? (d.useImageColor && d.src.kind === 'image' ? 'From the decal’s picture' : d.src.kind === 'text' ? 'The text colour' : 'The colour above') + ' · drop an image'
-    : ch === 'normal' ? 'None · drop a normal map' : ch === 'opacity' ? 'None · white shows, black cuts away' : 'The value above · drop an image';
+  const sub = m ? m.name + ' · click to change' : ch === 'normal' ? 'Pick or drop a normal map' : ch === 'opacity' ? 'None · pick or drop one: white shows, black cuts away' : 'Pick or drop a picture for this channel';
   const clear = m ? h('button.ib.mini', { type: 'button', title: 'Remove this map', html: icon('close', 11) }) : null;
   clear?.addEventListener('click', (e) => { e.stopPropagation(); setMap(null); });
   const slot = h('div.slot.chslot' + (m ? '.mapped' : '.nothumb'), { role: 'button', tabindex: 0, title: `${CH_LABEL[ch]} map: click to pick an image, or drop one here` },

@@ -83,7 +83,8 @@ function swapPixels(e: PixelEntry) {
   for (const k in e.rts) { const cur = e.holder[k]!; e.holder[k] = e.rts[k]; e.rts[k] = cur; }
   e.layer.thumbDirty = true;
   if (e.effect) { e.effect.thumbDirty = true; if (e.layer.mask) e.layer.mask.dirty = true; markAll(); }
-  else markDirty(Object.keys(e.rts).filter((k) => (PAINT_CH as string[]).includes(k)) as any);
+  // painted normals too (the brush's normal detail): redrawn right away, not on the next change
+  else markDirty(Object.keys(e.rts).filter((k) => (PAINT_CH as string[]).includes(k) || k === 'normal') as any);
 }
 export function undo() {
   if (H.index === 0) { toast('Nothing to undo'); return; }

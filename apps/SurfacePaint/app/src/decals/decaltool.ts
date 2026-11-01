@@ -32,6 +32,8 @@ const ROT_CURSOR = `url("data:image/svg+xml,${encodeURIComponent('<svg xmlns="ht
 
 export function initDecalTool(c: Ctx) {
   ctx = c; modelMesh.add(g3); ctx.scene2d.add(g2);
+  // double-click a text decal: type its words right there
+  ctx.canvas.addEventListener('dblclick', (e) => { if (S.tool !== 'decal') return; const h = pick(e.clientX, e.clientY, ctx.in2D(e.clientX, e.clientY)); if (h && h.d.src.kind === 'text') { e.preventDefault(); editTextInPlace(h.d, e.clientX, e.clientY); } });
   for (const ev of ['decal-sel', 'tool', 'layers', 'paths', 'layer-props', 'prefs', 'texset-switch', 'mode', 'gizmo']) bus.on(ev, rebuild);
 }
 
@@ -294,6 +296,27 @@ function hover(x: number, y: number) {
   ctx.tip(!h ? null : h.what === 'depth' ? 'Drag to set how deep it projects · Shift: 0.1 steps' : h.what === 'rot' ? 'Drag to rotate · Shift: 15° steps' : h.what === 'corner' ? 'Drag to scale · Shift: free · Alt: from the centre' : h.what === 'edge' ? 'Drag to stretch · Shift: keep proportions · Alt: from the centre' : h.d === DEC.sel ? 'Drag to move' + (ctx.in2D(x, y) ? ' · Shift: straight' : '') : 'Click to select', x, y);
 }
 export const decalDragging = () => !!drag;
+/** A text box over the decal: typing changes it live; Enter or clicking away keeps it, Shift+Enter adds a line, Esc puts
+ *  the old words back. One undo step. */
+let inPlace: HTMLTextAreaElement | null = null;
+export function editTextInPlace(d: Decal, x: number, y: number) {
+  inPlace?.remove(); if (DEC.sel !== d) selectDecal(d);
+  const st = d.src.text; if (!st) return;
+  const before = st.text;
+  const ta = document.createElement('textarea'); inPlace = ta;
+  ta.className = 'decal-inplace'; ta.value = st.text; ta.rows = Math.max(1, st.text.split('\n').length); ta.spellcheck = false;
+  ta.style.left = Math.max(8, x - 110) + 'px'; ta.style.top = Math.max(8, y - 20) + 'px'; ta.style.fontFamily = `"${st.font}", sans-serif`;
+  document.body.appendChild(ta); ta.focus(); ta.select();
+  const nameOf = (s: string) => (s.split('\n')[0] || 'Text').slice(0, 24);
+  ta.addEventListener('input', () => { decalEdit(d, 'edit text'); st.text = ta.value; d.name = nameOf(ta.value); ta.rows = Math.max(1, ta.value.split('\n').length); bus.emit('decal-moved'); });
+  const close = (keep: boolean) => {
+    if (inPlace !== ta) return; inPlace = null; ta.remove();
+    if (!keep && st.text !== before) { decalEdit(d, 'edit text'); st.text = before; d.name = nameOf(before); }
+    commitDecalEdit(); bus.emit('decal-moved'); bus.emit('layer-props');
+  };
+  ta.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') close(false); else if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); close(true); } });
+  ta.addEventListener('blur', () => close(true));
+}
 /** Keys for the decal tool: Delete removes the selected decal, Escape / Enter let go of it. */
 export function decalKey(e: KeyboardEvent): boolean {
   if (S.tool !== 'decal' || !DEC.sel) return false;
