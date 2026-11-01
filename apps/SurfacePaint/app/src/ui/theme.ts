@@ -60,8 +60,13 @@ export function applyUiBrightness() {
     s.style.setProperty(s.prop, v, s.priority);
   }
 }
-/** The tool bar's height from Preferences. */
-export function applyTopbarHeight() { document.documentElement.style.setProperty('--topbar-h', Math.round(Math.max(30, Math.min(64, +PREFS.topbarH || 40))) + 'px'); }
+/** The height the tool bar's buttons and fields were drawn for: a taller bar scales them up with it. */
+const TOPBAR_BASE = 34;
+/** The tool bar's height from Preferences: the bar and everything on it (buttons, menus, sliders, text) grow together. */
+export function applyTopbarHeight() {
+  const hpx = Math.round(Math.max(30, Math.min(64, +PREFS.topbarH || 40)));
+  const st = document.documentElement.style; st.setProperty('--topbar-h', hpx + 'px'); st.setProperty('--tb-z', (hpx / TOPBAR_BASE).toFixed(3));
+}
 applyTopbarHeight();
 bus.on('prefs', applyTopbarHeight);
 let last = NaN;
