@@ -7,6 +7,7 @@ import { CFX_ORDER, CFX_LABEL, userCfxOf } from './contentfx';
 import { genName, migrateGen } from './generators';
 import { library } from '../io/library';
 import { bus, h, esc } from '../util';
+import { panelSearch } from '../ui/panelsearch';
 import { icon } from '../ui/icons';
 import { emptyState, iconBtn, slider, showMenu, MenuItem, closeMenus, showMenuBeside } from '../ui/widgets';
 import * as C from '../ui/commands';
@@ -59,7 +60,7 @@ export function mountLayers(el: HTMLElement) {
     iconBtn('trash', 'Delete the selected effect, or layer', () => C.deleteSelected()),
   );
   list = h('div.layers', { role: 'tree', 'aria-label': 'Layers', tabindex: 0 });
-  el.append(bar, list);
+  el.append(bar, h('div.lsearch-row', {}, layerQ.el), list);
   // a re-render between pointer down and up (a pending edit being saved, thumbnails) replaces the row, and the browser then
   // sends the click to the list: select what was pressed anyway, so Delete never hits the previously selected layer
   let downOn: { layer: number; effect: number | null; mask: boolean; t: number } | null = null;
@@ -119,6 +120,8 @@ function updateThumbs() {
   }
 }
 
+/** The layer search: shows the layers (and effects) whose name matches, with the folders they are in. */
+const layerQ = panelSearch('Search layers and effects', () => render());
 let dragId: number | null = null;
 /** The mask effect being dragged (effects move within their own layer). */
 let fxDrag: { layer: number; id: number } | null = null;
@@ -127,15 +130,23 @@ function render() {
   const nSel = selectedLayers().length; const sets = selectedSets().length;
   if (nSel > 1 || sets > 1) list.appendChild(h('div.selbar', {}, h('span', { text: [nSel > 1 ? `${nSel} layers selected` : '', sets > 1 ? `adding to ${sets} texture sets` : ''].filter(Boolean).join(' · ') }), h('span.dim', { text: nSel > 1 ? 'edits apply to all' : 'new layers go into each' })));
   if (!S.layers.length) { list.appendChild(emptyState('paintLayer', 'No layers yet', 'Add a paint layer, a fill layer or a folder with the buttons above, or drag a material here.')); return; }
+  const q = layerQ.q();
+  const nameHit = (L: Layer) => L.name.toLowerCase().includes(q);
+  const fxHit = (L: Layer, e: MaskEffect) => effectLabel(e).toLowerCase().includes(q);
+  const hit = (L: Layer): boolean => !q || nameHit(L) || !!L.mask?.effects.some((e) => fxHit(L, e)) || (L.type === 'folder' && L.children.some(hit));
+  let shown = 0;
   const rec = (layers: Layer[], depth: number) => {
     for (const L of [...layers].reverse()) {
+      if (!hit(L)) continue; shown++;
       list.appendChild(layerRow(L, depth));
-      if (L.anchor) list.appendChild(anchorRow(L, depth));
-      if (L.mask && L.mask.effects.length && fxOpen(L)) for (const e of [...L.mask.effects].reverse()) list.appendChild(effectRow(L, e, depth));
-      if (L.type === 'folder' && L.open) rec(L.children, depth + 1);
+      if (L.anchor && (!q || nameHit(L))) list.appendChild(anchorRow(L, depth));
+      if (L.mask && L.mask.effects.length && (q || fxOpen(L))) for (const e of [...L.mask.effects].reverse()) if (!q || nameHit(L) && fxOpen(L) || fxHit(L, e)) list.appendChild(effectRow(L, e, depth));
+      // while searching, folders with a match inside open up
+      if (L.type === 'folder' && (L.open || (q && L.children.some(hit)))) rec(L.children, depth + 1);
     }
   };
   rec(S.layers, 0);
+  if (q && !shown) list.appendChild(h('div.ps-empty.dim', { text: 'No layer or effect matches.' }));
   restoreRename();
 }
 
@@ -344,11 +355,15 @@ function anchorRow(L: Layer, depth: number) {
   row.addEventListener('contextmenu', (ev) => { ev.preventDefault(); ev.stopPropagation(); showMenu([{ label: 'Rename anchor point', run: () => name.dispatchEvent(new MouseEvent('dblclick')) }, { label: 'Remove anchor point', icon: 'trash', run: () => C.toggleAnchor(L) }], ev.clientX, ev.clientY); });
   return row;
 }
+/** The name an effect shows in the stack. */
+function effectLabel(e: MaskEffect): string {
+  return e.name && e.name !== EFFECT_LABEL[e.type] ? e.name : e.type === 'generator' ? genName(migrateGen(e.p).type) : e.type === 'filter' ? 'Filter · ' + e.p.kind : e.type === 'fill' && e.p.imageName ? e.p.imageName : EFFECT_LABEL[e.type];
+}
 function effectRow(L: Layer, e: MaskEffect, depth: number) {
   const sel = S.active === L.id && S.effect === e.id;
   const eye = h('button.eye', { type: 'button', title: e.visible ? 'Hide effect' : 'Show effect', html: icon(e.visible ? 'eye' : 'eyeOff', 13) });
   eye.addEventListener('click', (ev) => { ev.stopPropagation(); editLayer(L, 'toggle effect'); e.visible = !e.visible; commitParamEdit(); markMaskDirty(L); render(); });
-  const label = e.name && e.name !== EFFECT_LABEL[e.type] ? e.name : e.type === 'generator' ? genName(migrateGen(e.p).type) : e.type === 'filter' ? 'Filter · ' + e.p.kind : e.type === 'fill' && e.p.imageName ? e.p.imageName : EFFECT_LABEL[e.type];
+  const label = effectLabel(e);
   // compact like Substance's effect rows: no thumbnail, the name shows the effect's result on hover
   const ename = h('span.ename', { text: label }); hoverPreview(ename, () => layerPreview(L, e.id), () => label);
   const row = h('div.erow' + (sel ? '.on' : '') + (e.visible ? '' : '.hid'), { 'data-layer': L.id, 'data-effect': e.id, style: { '--depth': depth } as any },

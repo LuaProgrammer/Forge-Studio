@@ -1201,3 +1201,12 @@ canvas.bk-ic { width: 16px !important; height: 16px !important; }
 .tsl-row:hover:not(.on) { background: #3e3e3e; }
 .tsl-row.on { background: #284a73; }
 .layers .lrow.on3 { box-shadow: inset 2px 0 0 #4a86c8, inset 0 -1px 0 #262626; }
+/* search fields of the property panels and the layer stack */
+.psearch { margin: 6px 6px 4px; flex: none; }
+.psearch .txt { height: 22px; }
+.ps-hide { display: none !important; }
+.sec.ps-open .sec-b { display: block !important; }
+.sec.ps-open .sec-h .ic { transform: none; }
+.ps-empty { padding: 14px 10px; font-size: 12px; }
+.lsearch-row { padding: 0 6px 4px; }
+.lsearch-row .psearch { margin: 0; }

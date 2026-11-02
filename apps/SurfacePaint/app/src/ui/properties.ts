@@ -21,6 +21,7 @@ import { library } from '../io/library';
 import { api } from '../io/api';
 import { M } from '../core/model';
 import { bus, h, hexToRgb, rgbToHex, randKey } from '../util';
+import { panelSearch, filterPanel } from './panelsearch';
 import { paletteStrip } from './palettes';
 import { slider, colorRow, selectRow, toggleRow, seg, section, iconBtn, btn, note, emptyState, refreshWidgets, dial, sub, soloable, showMenu, helpTip, showMenuBeside } from './widgets';
 import { ASSET_MIME } from '../layers/layerspanel';
@@ -62,6 +63,9 @@ export function mountProperties(head: HTMLElement, prev: HTMLElement, body: HTML
   bus.on('library', schedule); bus.on('library-thumb', schedule);
   render();
 }
+/** Search fields above the two panels (they filter what each shows). */
+export const toolSearch = panelSearch('Search tool settings', () => { render(); root.scrollTop = 0; });
+export const layerSearch = panelSearch('Search properties', () => { renderLayerPanel(); if (lroot) lroot.scrollTop = 0; });
 const TOOL_NAMES: Record<string, string> = { brush: 'Paint', eraser: 'Eraser', path: 'Paint along path', poly: 'Polygon fill', decal: 'Decals and text', sun: 'Sun light', geo: 'Geometry mask', picker: 'Material picker' };
 /** Tool option widgets call this after a change that alters what is shown. */
 const renderTool = () => schedule();
@@ -99,6 +103,7 @@ function renderToolPanel() {
   else { preview.hidden = false; parts.push(...paintToolColumn()); }
   title.textContent = 'Tool properties – ' + name;
   root.append(...(parts.filter(Boolean) as HTMLElement[]));
+  filterPanel(root, toolSearch.q());
   root.scrollTop = scroll;
   if (!preview.hidden) drawPreviews();
 }
@@ -125,6 +130,7 @@ function renderLayerPanel() {
   if (L && (nSel > 1 || twins) && ctx !== 'none') parts.unshift(h('div.multibar', {}, h('b', { text: nSel > 1 ? `${nSel} layers selected` : 'Linked layer' }),
     h('span', { text: [nSel > 1 ? `Changes here reach every selected layer: blend, opacity and visibility on all of them, ${L.type === 'fill' ? 'fill settings on the fill layers' : L.type === 'folder' ? 'folder settings on the folders' : 'paint settings on the paint layers'}.` : '', twins ? 'The same layer in other texture sets changes with it.' : ''].filter(Boolean).join(' ') })));
   lroot.append(...(parts.filter(Boolean) as HTMLElement[]));
+  filterPanel(lroot, layerSearch.q());
   lroot.scrollTop = scroll;
 }
 
@@ -136,7 +142,7 @@ function paintToolColumn(): HTMLElement[] {
   else if (['stencil', 'clone', 'smudge', 'particle'].includes(S.tool)) groups.push({ k: 'tool', label: TOOL_NAMES[S.tool] || 'Tool', icon: 'tool', els: paintToolSections(render) });
   if (S.tool !== 'poly') groups.push({ k: 'brush', label: 'Brush', icon: 'brush', els: brushSections() }, { k: 'alpha', label: 'Alpha', icon: 'alpha', els: [alphaSection()] }, { k: 'stencil', label: 'Stencil', icon: 'projection', els: [screenStencilSection(render)] });
   groups.push({ k: 'material', label: paintingMask() ? 'Mask value' : 'Material', icon: paintingMask() ? 'mask' : 'sphere', els: [paintingMask() ? maskValueSection() : paintMaterialSection()] });
-  const tab: ToolTab = groups.some((g) => g.k === PREFS.toolTab) ? (PREFS.toolTab as ToolTab) : 'all';
+  const tab: ToolTab = toolSearch.q() ? 'all' : groups.some((g) => g.k === PREFS.toolTab) ? (PREFS.toolTab as ToolTab) : 'all';
   const tabs = h('div.tooltabs', { role: 'tablist', 'aria-label': 'Tool settings' },
     ...[{ k: 'all' as ToolTab, label: 'Everything (one column)', icon: 'menu' }, ...groups].map((g) => h('button.tooltab' + (tab === g.k ? '.on' : ''), { type: 'button', role: 'tab', 'aria-selected': String(tab === g.k), title: g.label, html: icon(g.icon, 15), onclick: () => { setPrefs({ toolTab: g.k }); renderTool(); } })));
   return [tabs, ...groups.filter((g) => tab === 'all' || g.k === tab).flatMap((g) => g.els)];

@@ -36,7 +36,7 @@ import { xsel, xformHit, xformStart, xformMove, xformEnd, drawXform, clearXform,
 
 /** The Arc button arms this: the next click on the model places an arc there. */
 export const arcPlace = { on: false };
-import { bus, clamp, hexToRgb } from '../util';
+import { bus, clamp, hexToRgb, esc } from '../util';
 import { toast } from '../ui/toast';
 import { api } from '../io/api';
 
@@ -737,11 +737,15 @@ const BRUSH_TOOLS = ['brush', 'eraser', 'stencil', 'clone', 'smudge', 'particle'
 /** Lazy mouse: the brush trails the cursor on a string this long (0: off). */
 const lazyR = () => (S.brush.lazy ? S.brush.lazyDist : S.brush.smoothing || 0);
 let lazySvg: SVGSVGElement | null = null;
-/** The lazy-mouse string from the brush to the cursor, while painting. */
+/** The lazy-mouse string from the brush to the cursor while painting, inside a dark circle showing how far the
+ *  cursor can move before the brush follows (colour and strength in Preferences). */
 function drawLazy(bx: number, by: number, mx: number, my: number, hide = false) {
   if (!lazySvg) { lazySvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); lazySvg.setAttribute('class', 'poly-shape'); document.body.appendChild(lazySvg); }
-  if (hide || Math.hypot(mx - bx, my - by) < 1) { lazySvg.innerHTML = ''; return; }
-  lazySvg.innerHTML = `<line x1="${bx}" y1="${by}" x2="${mx}" y2="${my}" class="lazyline"/><circle cx="${mx}" cy="${my}" r="2.5" class="sdot"/>`;
+  if (hide) { lazySvg.innerHTML = ''; return; }
+  const R = lazyR(); const op = Math.max(0, Math.min(1, PREFS.lazyOpacity ?? 0.3)); const col = esc(PREFS.lazyColor || '#000000');
+  const circle = PREFS.lazyCircle !== false && R > 0 ? `<circle cx="${bx}" cy="${by}" r="${R}" fill="${col}" fill-opacity="${op}" stroke="${col}" stroke-opacity="${Math.min(1, op + 0.35)}" stroke-width="1"/>` : '';
+  const line = Math.hypot(mx - bx, my - by) >= 1 ? `<line x1="${bx}" y1="${by}" x2="${mx}" y2="${my}" class="lazyline"/><circle cx="${mx}" cy="${my}" r="2.5" class="sdot"/>` : '';
+  lazySvg.innerHTML = circle + line;
 }
 /** Hand (pan) and Zoom: left-drag navigates instead of using the tool. Space held = hand for a moment. */
 export const nav = { mode: null as null | 'hand' | 'zoom', space: false };

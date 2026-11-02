@@ -35,7 +35,7 @@ import { embedBlobs } from '../core/textures';
 import { icon } from './icons';
 import { slider, iconBtn, showMenu, closeMenus, MenuItem, refreshWidgets, seg, showMenuBeside, toggleRow } from './widgets';
 import { mountLayers, ASSET_MIME, renameActive } from '../layers/layerspanel';
-import { mountProperties, POLY_MODES } from './properties';
+import { mountProperties, POLY_MODES, toolSearch, layerSearch } from './properties';
 import { mountStencilOverlay, mountScreenStencil } from '../painting/painttools';
 import { attachToolCard } from './toolcards';
 import { mountTextureSet, mountDisplay, mountTexSetList, mountHistory, mountLog } from './settingspanels';
@@ -77,9 +77,10 @@ export function buildApp(root: HTMLElement) {
   const propsTitle = h('span', { text: 'Properties' });
   const propsPreview = h('div.pv', { hidden: true }, h('canvas.pv-stroke', { 'aria-label': 'Brush stroke preview' }), h('canvas.pv-mat', { 'aria-label': 'Material preview' }));
   const propsBody = h('div.dock-body.props');
-  const propsPanel = h('div.pcol', {}, propsPreview, propsBody);
+  const propsPanel = h('div.pcol', {}, propsPreview, toolSearch.el, propsBody);
   const layerPropsTitle = h('span', { text: 'Properties' });
   const layerPropsBody = h('div.dock-body.props');
+  const layerPropsPanel = h('div.pcol', {}, layerSearch.el, layerPropsBody);
   const toolstrip = h('nav.toolstrip', { 'aria-label': 'Tools' });
   const tslBody = h('div.tsl');
   const layersTitle = h('span', { text: 'Layers' });
@@ -123,7 +124,7 @@ export function buildApp(root: HTMLElement) {
   buildIconbar(iconbar);
   initDock({ areas, splits, bar: iconbar, center: viewport, root: main }, [
     { id: 'properties', title: 'Tool properties', icon: 'tool', el: propsPanel, titleEl: propsTitle },
-    { id: 'layerprops', title: 'Properties', icon: 'paintLayer', el: layerPropsBody, titleEl: layerPropsTitle },
+    { id: 'layerprops', title: 'Properties', icon: 'paintLayer', el: layerPropsPanel, titleEl: layerPropsTitle },
     { id: 'texsetlist', title: 'Texture set list', icon: 'texset', el: tslBody },
     { id: 'layers', title: 'Layers', icon: 'paintLayer', el: layersPanel, titleEl: layersTitle },
     { id: 'texset', title: 'Texture set settings', icon: 'settings', el: tssBody },
