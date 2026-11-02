@@ -119,7 +119,7 @@ function renderLayerPanel() {
   else if (ctx === 'effect' && e) parts.push(...effectSections(L!, e));
   else parts.push(emptyState('paintLayer', 'No layer selected', 'Select a layer to see its settings.'));
   const name = names[ctx];
-  ltitle.textContent = 'Layer properties' + (name ? ' – ' + name : '');
+  ltitle.textContent = 'Properties' + (name ? ' – ' + name : '');
   if (L && hasGeoMask(L) && S.tool !== 'geo') parts.unshift(geoSection(L, false));
   const nSel = selectedLayers().length; const twins = L ? linkedInOtherSets(L).length : 0;
   if (L && (nSel > 1 || twins) && ctx !== 'none') parts.unshift(h('div.multibar', {}, h('b', { text: nSel > 1 ? `${nSel} layers selected` : 'Linked layer' }),

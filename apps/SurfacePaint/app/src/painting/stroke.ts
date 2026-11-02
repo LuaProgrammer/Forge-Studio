@@ -834,6 +834,20 @@ export function facesInScreenShape(shape: [number, number][], visibleOnly = true
   return out;
 }
 export function polyFill(hit: Hit, erase: boolean) { polyFillFaces(polyFacesAt(hit), erase); }
+/** With symmetry on: the faces plus their mirrored / turned copies (each face's middle, moved by every symmetry copy,
+ *  lands on a face of the other side). Used by the rectangle and lasso selections, as clicks already do. */
+export function withSymmetryFaces(faces: Set<number>): Set<number> {
+  const vars = symVariants(); if (vars.length < 2 || !faces.size) return faces;
+  const g = M.model?.geometry as any; if (!g?.index) return faces;
+  const idx = g.index.array as ArrayLike<number>, P = g.attributes.position as THREE.BufferAttribute;
+  const out = new Set(faces); const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+  for (const f of faces) {
+    a.fromBufferAttribute(P, idx[f * 3]); b.fromBufferAttribute(P, idx[f * 3 + 1]); c.fromBufferAttribute(P, idx[f * 3 + 2]);
+    const mid = a.add(b).add(c).multiplyScalar(1 / 3);
+    for (let i = 1; i < vars.length; i++) { const sn = snapToSurface(mid.clone().applyMatrix4(vars[i])); if (sn) out.add(sn.face); }
+  }
+  return out;
+}
 export function fillWholeLayer() {
   if (!M.model) return;
   if (!beginStroke('paint', { useDepth: false, alpha: false })) return;

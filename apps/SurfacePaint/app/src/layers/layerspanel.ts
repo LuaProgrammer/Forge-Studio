@@ -197,9 +197,10 @@ function layerRow(L: Layer, depth: number) {
   const nCfx = userCfxOf(L).length;
   const name = h('div.lname', {}, L.name, nCfx ? h('span.lcfx', { title: `${nCfx} layer effect${nCfx === 1 ? '' : 's'} on the content`, text: 'fx' }) : '', geoBadge || '');
   const kind = L.type === 'fill' ? ((L as FillLayer).mat ? (L as FillLayer).mat!.name : 'Fill') : L.type === 'folder' ? `${(L as FolderLayer).children.length} layer${(L as FolderLayer).children.length === 1 ? '' : 's'}` : paintKind(L);
+  name.title = `${L.name} · ${kind}`;
   const row = h('div.lrow' + (on ? (S.target === 'content' ? '.on' : S.effect != null ? '.on3' : '.on2') : '') + (!on && LSel.ids.has(L.id) && multiLayers() ? '.msel' : '') + (L.visible ? '' : '.hid') + (L.type === 'folder' ? '.folder' : ''), {
     'data-id': L.id, role: 'treeitem', 'aria-selected': String(on), draggable: 'true', style: { '--depth': depth } as any,
-  }, eye, caret, withFxBar(thumb, L.type === 'folder' ? null : userCfxOf(L).length > 0), h('div.ltext', {}, name, h('span.lkind', {}, kind, fxc || '')), withFxBar(maskSlot, L.mask ? L.mask.effects.length > 0 : null), blendOpacity(L));
+  }, eye, caret, withFxBar(thumb, L.type === 'folder' ? null : userCfxOf(L).length > 0), h('div.ltext', {}, name, fxc || ''), withFxBar(maskSlot, L.mask ? L.mask.effects.length > 0 : null), blendOpacity(L));
   row.addEventListener('click', (e) => {
     // double-click the row (the list re-renders in between, so the clicks are timed): fold or unfold a folder, or the mask effects
     const now = performance.now(); const t = e.target as HTMLElement;
@@ -325,7 +326,7 @@ function anchorRow(L: Layer, depth: number) {
   const used = allLayers().filter((X) => X.mask?.effects.some((e) => (e.type === 'anchor' && e.p.layer === L.id) || (e.type === 'generator' && e.p.anchor === L.id))).length;
   const name = h('span.ename', { text: nm, title: 'Double-click to rename' });
   const row = h('div.erow.arow', { 'data-layer': L.id, style: { '--depth': depth } as any, title: `${nm}: the stack as it looks ${L.type === 'folder' ? 'after this folder' : 'here'}. ${used ? `Read by ${used} mask${used === 1 ? '' : 's'}.` : 'Nothing reads it yet: add Anchor reference to a mask above.'}` },
-    h('span.eye-sp'), h('span.eicon', { html: icon('anchor', 13) }), h('span.ethumb.anchor', { html: icon('anchor', 14) }), name,
+    h('span.eye-sp'), h('span.eicon', { html: icon('anchor', 13) }), name,
     h('span.eblend', { text: used ? `${used} use${used === 1 ? '' : 's'}` : '' }),
     h('button.ib.mini', { type: 'button', title: 'Remove the anchor point', html: icon('close', 10), onclick: (ev: MouseEvent) => { ev.stopPropagation(); C.toggleAnchor(L); } }));
   row.addEventListener('click', () => C.select(L));
@@ -344,9 +345,10 @@ function effectRow(L: Layer, e: MaskEffect, depth: number) {
   const eye = h('button.eye', { type: 'button', title: e.visible ? 'Hide effect' : 'Show effect', html: icon(e.visible ? 'eye' : 'eyeOff', 13) });
   eye.addEventListener('click', (ev) => { ev.stopPropagation(); editLayer(L, 'toggle effect'); e.visible = !e.visible; commitParamEdit(); markMaskDirty(L); render(); });
   const label = e.name && e.name !== EFFECT_LABEL[e.type] ? e.name : e.type === 'generator' ? genName(migrateGen(e.p).type) : e.type === 'filter' ? 'Filter · ' + e.p.kind : e.type === 'fill' && e.p.imageName ? e.p.imageName : EFFECT_LABEL[e.type];
-  const ethumb = h('span.ethumb', {}, canvasCopy(e.thumb) || ''); hoverPreview(ethumb, () => layerPreview(L, e.id), () => label);
+  // compact like Substance's effect rows: no thumbnail, the name shows the effect's result on hover
+  const ename = h('span.ename', { text: label }); hoverPreview(ename, () => layerPreview(L, e.id), () => label);
   const row = h('div.erow' + (sel ? '.on' : '') + (e.visible ? '' : '.hid'), { 'data-layer': L.id, 'data-effect': e.id, style: { '--depth': depth } as any },
-    eye, h('span.eicon', { html: icon(EFFECT_ICON[e.type], 13) }), ethumb, h('span.ename', { text: label }),
+    eye, h('span.eicon', { html: icon(EFFECT_ICON[e.type], 13) }), ename,
     effectBlendOpacity(L, e),
     // × removes the effect (like Substance's sub-rows)
     h('button.ib.mini.erm', { type: 'button', title: 'Remove this effect', html: icon('close', 10), onclick: (ev: MouseEvent) => { ev.stopPropagation(); C.deleteEffect(L, e.id); } }));

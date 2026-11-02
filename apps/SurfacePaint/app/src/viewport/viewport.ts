@@ -30,7 +30,7 @@ import { pathEdit, flushPathRenders, syncSelectedPath, layerPaths, selectPath, m
 import { M, modelScale, uvLineGeometry } from '../core/model';
 import { composite } from '../layers/compositor';
 import { updateThumbs } from '../layers/layers';
-import { applyPath, live, flushDabs, raycastAt, worldPerPixel, symVariants, beginStroke, endStroke, strokeStart, strokeTo, drag, pathDabs, straightLine, path, pathCurve, pathSegments, pathSnap, commitPathEdit, Anchor, polyFacesAt, polyFillFaces, facesGeometry, pickAt, readAt, dab2D, pickHook, polyFacesFrom, faceAtUV, facesUVGeometry, edgeDistUV, polyInfo, stampTangent, PT, facesInScreenShape } from '../painting/stroke';
+import { applyPath, live, flushDabs, raycastAt, worldPerPixel, symVariants, beginStroke, endStroke, strokeStart, strokeTo, drag, pathDabs, straightLine, path, pathCurve, pathSegments, pathSnap, commitPathEdit, Anchor, polyFacesAt, polyFillFaces, facesGeometry, pickAt, readAt, dab2D, pickHook, polyFacesFrom, faceAtUV, facesUVGeometry, edgeDistUV, polyInfo, stampTangent, PT, facesInScreenShape, withSymmetryFaces } from '../painting/stroke';
 import { getTex } from '../core/textures';
 import { xsel, xformHit, xformStart, xformMove, xformEnd, drawXform, clearXform, XF_CURSOR, arcOf, arcDragPoint, moveArcBy, newArcAt, setArc, regenArc, arcFromScreenBox } from '../paths/pathshape';
 
@@ -1137,7 +1137,7 @@ function onPointerUp(e: PointerEvent) {
   if (gesture.kind === 'polyshape') {
     const pts: [number, number][] = S.poly.shape === 'rect' && shapePts.length === 2 ? [[shapePts[0][0], shapePts[0][1]], [shapePts[1][0], shapePts[0][1]], [shapePts[1][0], shapePts[1][1]], [shapePts[0][0], shapePts[1][1]]] : shapePts;
     shapePts = []; drawShape();
-    const faces = facesInScreenShape(pts, S.poly.visibleOnly);
+    const faces = withSymmetryFaces(facesInScreenShape(pts, S.poly.visibleOnly));
     if (faces.size) polyFillFaces(faces, polyErase); else toast('No faces inside the shape.');
   }
   if (gesture.kind === 'poly') { const f = polySel; polySel = null; polyHoverKey = ''; showPolyFaces(null); if (f) polyFillFaces(f, polyErase); polyHover(e.clientX, e.clientY); }
