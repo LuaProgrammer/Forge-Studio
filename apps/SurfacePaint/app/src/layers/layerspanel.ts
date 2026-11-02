@@ -258,7 +258,7 @@ function layerRow(L: Layer, depth: number) {
   row.addEventListener('dragstart', (e) => { dragId = L.id; e.dataTransfer!.effectAllowed = 'move'; e.dataTransfer!.setData('text/plain', 'layer'); row.classList.add('dragging'); });
   row.addEventListener('dragend', () => { dragId = null; row.classList.remove('dragging'); clearDrop(); });
   row.addEventListener('dragover', (e) => {
-    if (fxDrag) { if (fxDrag.layer === L.id) { e.preventDefault(); e.stopPropagation(); clearDrop(); row.classList.add('drop-below'); } return; }
+    if (fxDrag) { e.preventDefault(); e.stopPropagation(); clearDrop(); e.dataTransfer!.dropEffect = e.ctrlKey ? 'copy' : 'move'; row.classList.add(fxDrag.layer === L.id ? 'drop-below' : 'drop-on'); return; }
     const asset = e.dataTransfer?.types.includes(ASSET_MIME);
     if (dragId === null && !asset) return;
     e.preventDefault(); e.stopPropagation(); clearDrop();
@@ -267,7 +267,13 @@ function layerRow(L: Layer, depth: number) {
   });
   row.addEventListener('dragleave', () => row.classList.remove('drop-above', 'drop-below', 'drop-on'));
   row.addEventListener('drop', (e) => {
-    if (fxDrag) { const d = fxDrag; fxDrag = null; if (d.layer === L.id && L.mask) { e.preventDefault(); e.stopPropagation(); clearDrop(); C.moveEffectTo(L, d.id, L.mask.effects.length - 1); C.select(L, 'mask', d.id); } return; }
+    if (fxDrag) {
+      // an effect dropped on a layer: on top of that layer's mask effects (its own layer: moved to the top)
+      const d = fxDrag; fxDrag = null; e.preventDefault(); e.stopPropagation(); clearDrop();
+      if (d.layer === L.id && !e.ctrlKey) { if (L.mask) { C.moveEffectTo(L, d.id, L.mask.effects.length - 1); C.select(L, 'mask', d.id); } return; }
+      const src = findLayer(d.layer)?.L; if (src) C.moveEffectToLayer(src, d.id, L, L.mask ? L.mask.effects.length : 0, e.ctrlKey);
+      return;
+    }
     e.preventDefault(); e.stopPropagation(); clearDrop();
     const f = findLayer(L.id)!; const zone = dropZone(e, row, L);
     const assetId = e.dataTransfer?.getData(ASSET_MIME);
@@ -372,23 +378,25 @@ function effectRow(L: Layer, e: MaskEffect, depth: number) {
     // × removes the effect (like Substance's sub-rows)
     h('button.ib.mini.erm', { type: 'button', title: 'Remove this effect', html: icon('close', 10), onclick: (ev: MouseEvent) => { ev.stopPropagation(); C.deleteEffect(L, e.id); } }));
   row.addEventListener('click', () => C.select(L, 'mask', e.id));
-  // drag to reorder the effects of this layer's mask (the rows show the last effect on top)
+  // drag to reorder the effects, or onto another layer to move it there (Ctrl: copy). The rows show the last effect on top.
   row.draggable = true;
-  row.addEventListener('dragstart', (ev) => { fxDrag = { layer: L.id, id: e.id }; ev.dataTransfer!.effectAllowed = 'move'; ev.dataTransfer!.setData('text/plain', 'effect'); row.classList.add('dragging'); ev.stopPropagation(); });
+  row.addEventListener('dragstart', (ev) => { fxDrag = { layer: L.id, id: e.id }; ev.dataTransfer!.effectAllowed = 'copyMove'; ev.dataTransfer!.setData('text/plain', 'effect'); row.classList.add('dragging'); ev.stopPropagation(); });
   row.addEventListener('dragend', () => { fxDrag = null; row.classList.remove('dragging'); clearDrop(); });
   const half = (ev: DragEvent) => { const r = row.getBoundingClientRect(); return ev.clientY < r.top + r.height / 2 ? 'above' : 'below'; };
   row.addEventListener('dragover', (ev) => {
-    if (!fxDrag || fxDrag.layer !== L.id) return;
-    ev.preventDefault(); ev.stopPropagation(); clearDrop(); if (fxDrag.id !== e.id) row.classList.add('drop-' + half(ev));
+    if (!fxDrag) return;
+    ev.preventDefault(); ev.stopPropagation(); clearDrop(); ev.dataTransfer!.dropEffect = ev.ctrlKey ? 'copy' : 'move';
+    if (fxDrag.id !== e.id || ev.ctrlKey) row.classList.add('drop-' + half(ev));
   });
   row.addEventListener('drop', (ev) => {
-    if (!fxDrag || fxDrag.layer !== L.id) return;
-    ev.preventDefault(); ev.stopPropagation(); clearDrop(); const d = fxDrag; fxDrag = null; if (d.id === e.id || !L.mask) return;
-    const a = L.mask.effects; const from = a.findIndex((x) => x.id === d.id); let to = a.findIndex((x) => x.id === e.id);
+    if (!fxDrag) return;
+    ev.preventDefault(); ev.stopPropagation(); clearDrop(); const d = fxDrag; fxDrag = null; if (!L.mask) return;
+    const copy = ev.ctrlKey; if (d.id === e.id && !copy) return;
+    const a = L.mask.effects; let to = a.findIndex((x) => x.id === e.id);
     // above in the list = later in the effects
     if (half(ev) === 'above') to += 1;
-    if (from < to) to -= 1;
-    C.moveEffectTo(L, d.id, to); C.select(L, 'mask', d.id);
+    if (d.layer === L.id && !copy) { const from = a.findIndex((x) => x.id === d.id); if (from < to) to -= 1; C.moveEffectTo(L, d.id, to); C.select(L, 'mask', d.id); return; }
+    const S0L = findLayer(d.layer)?.L; if (S0L) C.moveEffectToLayer(S0L, d.id, L, to, copy);
   });
   row.addEventListener('contextmenu', (ev) => {
     ev.preventDefault(); C.select(L, 'mask', e.id);

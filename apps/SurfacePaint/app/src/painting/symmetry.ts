@@ -10,6 +10,7 @@ import { M } from '../core/model';
 import { view, modelMesh, requestRender } from '../core/core';
 import { PREFS } from '../core/prefs';
 import { bus } from '../util';
+import { TS } from '../layers/sets';
 
 export type Axis = 'x' | 'y' | 'z';
 export const AXES: readonly Axis[] = ['x', 'y', 'z'];
@@ -130,7 +131,7 @@ function rebuild() {
   }
   // the cut lines (only rebuilt when the planes actually moved)
   const showInter = on && PREFS.symInter !== false;
-  const key = showInter && b ? JSON.stringify([sym.x, sym.y, sym.z, sym.off, sym.radial && sym.rCount > 1, sym.rAxis, sym.rCount, sym.rSpan, sym.rOff, (M.model as any)?.uv?.length, M.model?.bbox?.min.toArray()]) : '';
+  const key = showInter && b ? JSON.stringify([sym.x, sym.y, sym.z, sym.off, sym.radial && sym.rCount > 1, sym.rAxis, sym.rCount, sym.rSpan, sym.rOff, (M.model as any)?.uv?.length, M.model?.bbox?.min.toArray(), TS.sets.map((t) => t.visible)]) : '';
   if (key !== interKey) { interKey = key; inter.geometry.dispose(); inter.geometry = interB.geometry = key ? cutLines() : new THREE.BufferGeometry(); }
   inter.visible = interB.visible = showInter;
   requestRender();
@@ -153,11 +154,16 @@ function cutLines(): THREE.BufferGeometry {
     }
   }
   const nTri = (idx ? idx.count : pos.count) / 3;
+  // hidden texture sets get no cut lines (they are not drawn either)
+  const setOf = M.model?.setOf; const hiddenSet = TS.sets.map((t) => t.visible === false);
+  if (hiddenSet.length && hiddenSet.every(Boolean)) return new THREE.BufferGeometry();
+  const skip = (t: number) => !!setOf && !!hiddenSet[setOf[t]];
   const A = new THREE.Vector3(), B = new THREE.Vector3(), C = new THREE.Vector3(), fn = new THREE.Vector3(), e1 = new THREE.Vector3(), e2 = new THREE.Vector3();
   const P: THREE.Vector3[] = [A, B, C]; const d = [0, 0, 0]; const hit: THREE.Vector3[] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
   for (const cut of cuts) {
     const { n, k } = cut;
     for (let t = 0; t < nTri; t++) {
+      if (skip(t)) continue;
       for (let j = 0; j < 3; j++) { const v = idx ? idx.getX(t * 3 + j) : t * 3 + j; P[j].fromBufferAttribute(pos, v); d[j] = n.dot(P[j]) - k; }
       if ((d[0] > 0 && d[1] > 0 && d[2] > 0) || (d[0] < 0 && d[1] < 0 && d[2] < 0)) continue;
       let c = 0;
@@ -238,4 +244,4 @@ export function symDragMove(x: number, y: number, fine = false) {
 }
 export function symDragEnd() { grab = null; bus.emit('sym'); }
 
-bus.on('prefs', updateSymVisuals); bus.on('model', updateSymVisuals); bus.on('sym', updateSymVisuals); bus.on('mode', updateSymVisuals);
+bus.on('texset', updateSymVisuals); bus.on('prefs', updateSymVisuals); bus.on('model', updateSymVisuals); bus.on('sym', updateSymVisuals); bus.on('mode', updateSymVisuals);

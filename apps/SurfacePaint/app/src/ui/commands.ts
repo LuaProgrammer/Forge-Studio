@@ -5,7 +5,7 @@ import { findLayer } from '../core/state';
 import { S, ToolId, activeLayer, activeEffect, FillLayer, PaintLayer, Layer, MaterialSource, EffectType, EFFECT_LABEL, allLayers, Ch, CH, MaskEffect, CH_LABEL } from '../core/state';
 import { RES, allocResolution, markAll, markDirty, meshMaps, updateAOPreview, bindDisplayMat, display, G } from '../core/core';
 import { M, checkHealth, renderMask } from '../core/model';
-import { undo as hUndo, redo as hRedo, clearHistory, history, H, pushHistory, structEntry } from '../core/history';
+import { undo as hUndo, redo as hRedo, clearHistory, history, H, pushHistory, structEntry, beginGroup, endGroup } from '../core/history';
 import {
   newPaintLayer, newFillLayer, newFolder, insertLayer, deleteLayer, duplicateLayer, clearLayer, materialFromLibrary, setLayerMaterial,
   commitParamEdit, syncLayerTextures, copyInto, editLayer, newMask, newEffect, disposeMask, layerChange, markMaskDirty, groupIntoFolder,
@@ -287,6 +287,27 @@ export function moveEffectTo(L: Layer, id: number, to: number) {
   if (!L.mask) return; const a = L.mask.effects; const i = a.findIndex((e) => e.id === id);
   if (i < 0) return; to = Math.max(0, Math.min(a.length - 1, to)); if (to === i) return;
   layerChange(L, 'move effect', () => { const n = [...a]; const [e] = n.splice(i, 1); n.splice(to, 0, e); L.mask!.effects = n; });
+}
+
+/** Move (or with `copy`, duplicate) effect `id` from `src`'s mask into `dst`'s mask at position `to` (a white mask is
+ *  made when `dst` has none). One undo step. */
+export function moveEffectToLayer(src: Layer, id: number, dst: Layer, to: number, copy = false) {
+  if (!src.mask || src === dst && !copy) return;
+  const e = src.mask.effects.find((x) => x.id === id); if (!e) return;
+  let put = e;
+  if (copy) {
+    put = newEffect(e.type, JSON.parse(JSON.stringify(e.p))); put.name = e.name; put.visible = e.visible; put.opacity = e.opacity; put.blend = e.blend;
+    if (e.rts.m && put.rts.m) copyInto(e.rts.m, put.rts.m);
+  }
+  beginGroup();
+  if (!copy) layerChange(src, 'move effect', () => { src.mask!.effects = src.mask!.effects.filter((x) => x !== e); });
+  layerChange(dst, copy ? 'copy effect' : 'move effect', () => {
+    if (!dst.mask) dst.mask = newMask(1);
+    const n = [...dst.mask.effects]; n.splice(Math.max(0, Math.min(n.length, to)), 0, put); dst.mask.effects = n;
+  });
+  endGroup(copy ? 'copy effect to ' + dst.name : 'move effect to ' + dst.name);
+  put.srcDirty = true; put.thumbDirty = true; markMaskDirty(dst); if (!copy) markMaskDirty(src); markAll();
+  select(dst, 'mask', put.id);
 }
 
 // ---------------------------------------------------------------- anchor points
