@@ -282,6 +282,13 @@ export function moveEffect(L: Layer, id: number, dir: 1 | -1) {
   layerChange(L, 'move effect', () => { const n = [...a]; [n[i], n[j]] = [n[j], n[i]]; L.mask!.effects = n; });
 }
 
+/** Put effect `id` at position `to` of the layer's mask effects (0 = the first, applied first; shown lowest). */
+export function moveEffectTo(L: Layer, id: number, to: number) {
+  if (!L.mask) return; const a = L.mask.effects; const i = a.findIndex((e) => e.id === id);
+  if (i < 0) return; to = Math.max(0, Math.min(a.length - 1, to)); if (to === i) return;
+  layerChange(L, 'move effect', () => { const n = [...a]; const [e] = n.splice(i, 1); n.splice(to, 0, e); L.mask!.effects = n; });
+}
+
 // ---------------------------------------------------------------- anchor points
 /** Anchored layers of the current texture set (the stack is captured at each one). */
 export const anchorLayers = () => allLayers().filter((L) => L.anchor);

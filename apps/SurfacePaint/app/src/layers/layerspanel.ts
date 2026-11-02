@@ -120,6 +120,8 @@ function updateThumbs() {
 }
 
 let dragId: number | null = null;
+/** The mask effect being dragged (effects move within their own layer). */
+let fxDrag: { layer: number; id: number } | null = null;
 function render() {
   list.innerHTML = '';
   const nSel = selectedLayers().length; const sets = selectedSets().length;
@@ -200,7 +202,7 @@ function layerRow(L: Layer, depth: number) {
   name.title = `${L.name} · ${kind}`;
   const row = h('div.lrow' + (on ? (S.target === 'content' ? '.on' : S.effect != null ? '.on3' : '.on2') : '') + (!on && LSel.ids.has(L.id) && multiLayers() ? '.msel' : '') + (L.visible ? '' : '.hid') + (L.type === 'folder' ? '.folder' : ''), {
     'data-id': L.id, role: 'treeitem', 'aria-selected': String(on), draggable: 'true', style: { '--depth': depth } as any,
-  }, eye, caret, withFxBar(thumb, L.type === 'folder' ? null : userCfxOf(L).length > 0), h('div.ltext', {}, name, fxc || ''), withFxBar(maskSlot, L.mask ? L.mask.effects.length > 0 : null), blendOpacity(L));
+  }, eye, caret, thumb, h('div.ltext', {}, name, fxc || ''), maskSlot, blendOpacity(L));
   row.addEventListener('click', (e) => {
     // double-click the row (the list re-renders in between, so the clicks are timed): fold or unfold a folder, or the mask effects
     const now = performance.now(); const t = e.target as HTMLElement;
@@ -245,6 +247,7 @@ function layerRow(L: Layer, depth: number) {
   row.addEventListener('dragstart', (e) => { dragId = L.id; e.dataTransfer!.effectAllowed = 'move'; e.dataTransfer!.setData('text/plain', 'layer'); row.classList.add('dragging'); });
   row.addEventListener('dragend', () => { dragId = null; row.classList.remove('dragging'); clearDrop(); });
   row.addEventListener('dragover', (e) => {
+    if (fxDrag) { if (fxDrag.layer === L.id) { e.preventDefault(); e.stopPropagation(); clearDrop(); row.classList.add('drop-below'); } return; }
     const asset = e.dataTransfer?.types.includes(ASSET_MIME);
     if (dragId === null && !asset) return;
     e.preventDefault(); e.stopPropagation(); clearDrop();
@@ -253,6 +256,7 @@ function layerRow(L: Layer, depth: number) {
   });
   row.addEventListener('dragleave', () => row.classList.remove('drop-above', 'drop-below', 'drop-on'));
   row.addEventListener('drop', (e) => {
+    if (fxDrag) { const d = fxDrag; fxDrag = null; if (d.layer === L.id && L.mask) { e.preventDefault(); e.stopPropagation(); clearDrop(); C.moveEffectTo(L, d.id, L.mask.effects.length - 1); C.select(L, 'mask', d.id); } return; }
     e.preventDefault(); e.stopPropagation(); clearDrop();
     const f = findLayer(L.id)!; const zone = dropZone(e, row, L);
     const assetId = e.dataTransfer?.getData(ASSET_MIME);
@@ -353,6 +357,24 @@ function effectRow(L: Layer, e: MaskEffect, depth: number) {
     // × removes the effect (like Substance's sub-rows)
     h('button.ib.mini.erm', { type: 'button', title: 'Remove this effect', html: icon('close', 10), onclick: (ev: MouseEvent) => { ev.stopPropagation(); C.deleteEffect(L, e.id); } }));
   row.addEventListener('click', () => C.select(L, 'mask', e.id));
+  // drag to reorder the effects of this layer's mask (the rows show the last effect on top)
+  row.draggable = true;
+  row.addEventListener('dragstart', (ev) => { fxDrag = { layer: L.id, id: e.id }; ev.dataTransfer!.effectAllowed = 'move'; ev.dataTransfer!.setData('text/plain', 'effect'); row.classList.add('dragging'); ev.stopPropagation(); });
+  row.addEventListener('dragend', () => { fxDrag = null; row.classList.remove('dragging'); clearDrop(); });
+  const half = (ev: DragEvent) => { const r = row.getBoundingClientRect(); return ev.clientY < r.top + r.height / 2 ? 'above' : 'below'; };
+  row.addEventListener('dragover', (ev) => {
+    if (!fxDrag || fxDrag.layer !== L.id) return;
+    ev.preventDefault(); ev.stopPropagation(); clearDrop(); if (fxDrag.id !== e.id) row.classList.add('drop-' + half(ev));
+  });
+  row.addEventListener('drop', (ev) => {
+    if (!fxDrag || fxDrag.layer !== L.id) return;
+    ev.preventDefault(); ev.stopPropagation(); clearDrop(); const d = fxDrag; fxDrag = null; if (d.id === e.id || !L.mask) return;
+    const a = L.mask.effects; const from = a.findIndex((x) => x.id === d.id); let to = a.findIndex((x) => x.id === e.id);
+    // above in the list = later in the effects
+    if (half(ev) === 'above') to += 1;
+    if (from < to) to -= 1;
+    C.moveEffectTo(L, d.id, to); C.select(L, 'mask', d.id);
+  });
   row.addEventListener('contextmenu', (ev) => {
     ev.preventDefault(); C.select(L, 'mask', e.id);
     // generators and filters can be kept as Library presets right from here (also in Properties › ⋯)
@@ -381,12 +403,6 @@ function paintKind(L: Layer) {
   const ds = ((L as any).decals as { src: { kind: string }; proj: string }[] | undefined) || [];
   if ((L as any).decalLayer && ds.length) { const d = ds[0]; return (d.src.kind === 'text' ? 'Text' : 'Decal') + (d.proj === 'wrap' ? ' · wrap' : d.proj === 'uv' ? ' · 2D' : ''); }
   return ds.length ? `Paint · ${ds.length} decal${ds.length === 1 ? '' : 's'}` : 'Paint';
-}
-/** A thumbnail with Substance's bar under it: orange when that part (content or mask) has effects, grey when it has
- *  none (null: no bar, for folders and the empty mask slot). */
-function withFxBar(t: HTMLElement, fx: boolean | null): HTMLElement {
-  if (fx === null) return h('span.lthumb-w', {}, t, h('span.lfxbar.none'));
-  return h('span.lthumb-w', { title: fx ? 'Has effects' : '' }, t, h('span.lfxbar' + (fx ? '.fx' : '')));
 }
 /** F2: rename the selected layer in place. */
 export function renameActive() { const L = activeLayer(); if (!L) return; const n = list.querySelector(`[data-id="${L.id}"] .lname`) as HTMLElement | null; if (n) { n.scrollIntoView({ block: 'nearest' }); rename(L, n); } }
