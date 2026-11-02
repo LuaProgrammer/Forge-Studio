@@ -8,8 +8,13 @@ import { requestRender } from '../core/core';
 export interface PanelDef { id: string; title: string; icon: string; el: HTMLElement; titleEl?: HTMLElement }
 interface Group { tabs: string[]; active: string; size: number }
 interface Float { tabs: string[]; active: string; x: number; y: number; w: number; h: number }
-type Area = 'left' | 'right' | 'bottom';
-export interface Layout { left: { w: number; groups: Group[] }; right: { w: number; groups: Group[] }; bottom: { h: number; groups: Group[] }; floats: Float[]; bar: string[] }
+/** left / right: the outer columns; left2 / right2: a second column beside each, next to the viewport (made by
+ *  dropping a panel on the viewport's side while that side already has a column). */
+type Area = 'left' | 'left2' | 'right2' | 'right' | 'bottom';
+const AREAS: Area[] = ['left', 'left2', 'right2', 'right', 'bottom'];
+type Col = { w: number; groups: Group[] };
+export interface Layout { left: Col; right: Col; left2?: Col; right2?: Col; bottom: { h: number; groups: Group[] }; floats: Float[]; bar: string[] }
+const col = (a: Area): Col => ((L as any)[a] ||= { w: 300, groups: [] });
 
 const panels = new Map<string, PanelDef>();
 let L: Layout;
@@ -70,14 +75,15 @@ const NEW_PANEL_NEAR: Record<string, string> = { layerprops: 'properties' };
 function sanitize(x: Layout): Layout {
   const known = new Set(ALL_IDS()); const seen = new Set<string>();
   const fix = (gr: Group[]) => gr.map((q) => { q.tabs = q.tabs.filter((t) => known.has(t) && !seen.has(t) && (seen.add(t), true)); if (!q.tabs.includes(q.active)) q.active = q.tabs[0]; q.size = q.size > 0 ? q.size : 1; return q; }).filter((q) => q.tabs.length);
-  x.left.groups = fix(x.left.groups || []); x.right.groups = fix(x.right.groups || []); x.bottom.groups = fix(x.bottom.groups || []);
+  x.left2 ||= { w: 300, groups: [] }; x.right2 ||= { w: 300, groups: [] };
+  x.left.groups = fix(x.left.groups || []); x.right.groups = fix(x.right.groups || []); x.left2.groups = fix(x.left2.groups || []); x.right2.groups = fix(x.right2.groups || []); x.bottom.groups = fix(x.bottom.groups || []);
   x.floats = (x.floats || []).map((f) => { f.tabs = f.tabs.filter((t) => known.has(t) && !seen.has(t) && (seen.add(t), true)); if (!f.tabs.includes(f.active)) f.active = f.tabs[0]; return f; }).filter((f) => f.tabs.length);
   x.bar = (x.bar || []).filter((t) => known.has(t) && !seen.has(t) && (seen.add(t), true));
   (x as any).closed = ((x as any).closed || []).filter((t: string) => known.has(t) && !seen.has(t));
   // panels added in an update go next to their neighbour in layouts saved before them (not into the side bar)
   for (const [id, by] of Object.entries(NEW_PANEL_NEAR)) {
     if (!known.has(id) || seen.has(id) || (x as any).closed.includes(id)) continue;
-    for (const gr of [x.left.groups, x.right.groups, x.bottom.groups]) {
+    for (const gr of [x.left.groups, x.right.groups, x.left2.groups, x.right2.groups, x.bottom.groups]) {
       const k = gr.findIndex((q) => q.tabs.includes(by)); if (k < 0) continue;
       gr.splice(k, 0, { tabs: [id], active: id, size: gr[k].size * 0.7 }); seen.add(id); break;
     }
@@ -99,16 +105,16 @@ export function initDock(o: { areas: Record<Area, HTMLElement>; splits: Record<A
 }
 /** Where a panel is now. */
 function locate(id: string): { kind: 'group'; area: Area; gi: number } | { kind: 'float'; fi: number } | { kind: 'bar' } | null {
-  for (const a of ['left', 'right', 'bottom'] as Area[]) { const gi = L[a].groups.findIndex((q) => q.tabs.includes(id)); if (gi >= 0) return { kind: 'group', area: a, gi }; }
+  for (const a of AREAS) { const gi = (a === 'bottom' ? L.bottom : col(a)).groups.findIndex((q) => q.tabs.includes(id)); if (gi >= 0) return { kind: 'group', area: a, gi }; }
   const fi = L.floats.findIndex((f) => f.tabs.includes(id)); if (fi >= 0) return { kind: 'float', fi };
   if (L.bar.includes(id)) return { kind: 'bar' };
   return null;
 }
 function detach(id: string) {
-  for (const a of ['left', 'right', 'bottom'] as Area[]) for (const q of L[a].groups) { const i = q.tabs.indexOf(id); if (i >= 0) { q.tabs.splice(i, 1); if (q.active === id) q.active = q.tabs[Math.max(0, i - 1)]; } }
+  for (const a of AREAS) for (const q of (a === 'bottom' ? L.bottom : col(a)).groups) { const i = q.tabs.indexOf(id); if (i >= 0) { q.tabs.splice(i, 1); if (q.active === id) q.active = q.tabs[Math.max(0, i - 1)]; } }
   for (const f of L.floats) { const i = f.tabs.indexOf(id); if (i >= 0) { f.tabs.splice(i, 1); if (f.active === id) f.active = f.tabs[Math.max(0, i - 1)]; } }
   L.bar = L.bar.filter((x) => x !== id); (L as any).closed = ((L as any).closed || []).filter((x: string) => x !== id);
-  for (const a of ['left', 'right', 'bottom'] as Area[]) L[a].groups = L[a].groups.filter((q) => q.tabs.length);
+  for (const a of AREAS) (a === 'bottom' ? L.bottom : col(a)).groups = (a === 'bottom' ? L.bottom : col(a)).groups.filter((q) => q.tabs.length);
   L.floats = L.floats.filter((f) => f.tabs.length);
   if (flyOpen === id) flyOpen = null;
 }
@@ -134,7 +140,7 @@ export function panelList() { return [...panels.values()].map((p) => ({ id: p.id
 
 // ---------------------------------------------------------------- render
 function render() {
-  for (const a of ['left', 'right', 'bottom'] as Area[]) renderArea(a);
+  for (const a of AREAS) renderArea(a);
   renderFloats(); renderBar(); renderFly(); save();
   requestAnimationFrame(() => { requestRender(); bus.emit('viewrects'); });
   bus.emit('dock');
@@ -165,12 +171,12 @@ function groupEl(grp: Group, area: Area, gi: number) {
 }
 function renderArea(a: Area) {
   const box = areaEls[a]; box.innerHTML = '';
-  const grs = L[a].groups;
+  const grs = (a === 'bottom' ? L.bottom : col(a)).groups;
   // flex-grow values that add up to less than 1 only share out that fraction of the space (a lone group at 0.6 filled 60%
   // of the column, leaving the rest black): keep the proportions but make them add up to 1
   const tot = grs.reduce((t, q) => t + (q.size > 0 ? q.size : 1), 0); if (tot > 0) for (const q of grs) q.size = (q.size > 0 ? q.size : 1) / tot;
   box.hidden = !grs.length; splitEls[a].hidden = !grs.length;
-  if (a === 'bottom') box.style.height = L.bottom.h + 'px'; else box.style.width = L[a].w + 'px';
+  if (a === 'bottom') box.style.height = L.bottom.h + 'px'; else box.style.width = col(a).w + 'px';
   grs.forEach((q, i) => {
     if (i) box.appendChild(innerSplit(a, i));
     box.appendChild(groupEl(q, a, i));
@@ -182,7 +188,7 @@ function innerSplit(a: Area, i: number) {
   sp.addEventListener('pointerdown', (e) => {
     e.preventDefault(); sp.setPointerCapture(e.pointerId); sp.classList.add('active');
     const box = areaEls[a]; const els = box.querySelectorAll<HTMLElement>(':scope > .dgroup');
-    const A = L[a].groups[i - 1], B = L[a].groups[i]; const ra = els[i - 1].getBoundingClientRect(), rb = els[i].getBoundingClientRect();
+    const A = (a === 'bottom' ? L.bottom : col(a)).groups[i - 1], B = (a === 'bottom' ? L.bottom : col(a)).groups[i]; const ra = els[i - 1].getBoundingClientRect(), rb = els[i].getBoundingClientRect();
     const horiz = a === 'bottom'; const pa = horiz ? ra.width : ra.height, pb = horiz ? rb.width : rb.height; const tot = A.size + B.size; const start = horiz ? e.clientX : e.clientY;
     const mv = (ev: PointerEvent) => {
       const d = (horiz ? ev.clientX : ev.clientY) - start; const na = clamp(pa + d, 60, pa + pb - 60);
@@ -195,15 +201,15 @@ function innerSplit(a: Area, i: number) {
   return sp;
 }
 function setupAreaSplitters(root: HTMLElement) {
-  for (const a of ['left', 'right', 'bottom'] as Area[]) {
+  for (const a of AREAS) {
     const sp = splitEls[a];
     sp.addEventListener('pointerdown', (e) => {
       e.preventDefault(); sp.setPointerCapture(e.pointerId); sp.classList.add('active');
-      const start = a === 'bottom' ? e.clientY : e.clientX; const v0 = a === 'bottom' ? L.bottom.h : L[a].w;
+      const start = a === 'bottom' ? e.clientY : e.clientX; const v0 = a === 'bottom' ? L.bottom.h : col(a).w;
       const mv = (ev: PointerEvent) => {
-        const p = a === 'bottom' ? ev.clientY : ev.clientX; const d = a === 'left' ? p - start : start - p;
+        const p = a === 'bottom' ? ev.clientY : ev.clientX; const d = a === 'left' || a === 'left2' ? p - start : start - p;
         const v = clamp(v0 + d, a === 'bottom' ? 90 : 220, a === 'bottom' ? innerHeight * 0.6 : innerWidth * 0.45);
-        if (a === 'bottom') { L.bottom.h = v; areaEls.bottom.style.height = v + 'px'; } else { L[a].w = v; areaEls[a].style.width = v + 'px'; }
+        if (a === 'bottom') { L.bottom.h = v; areaEls.bottom.style.height = v + 'px'; } else { col(a).w = v; areaEls[a].style.width = v + 'px'; }
         requestRender(); bus.emit('viewrects');
       };
       const up = () => { sp.removeEventListener('pointermove', mv); sp.removeEventListener('pointerup', up); sp.classList.remove('active'); save(); };
@@ -281,7 +287,7 @@ function hitTest(x: number, y: number, id: string): Target | null {
   for (const el of document.querySelectorAll<HTMLElement>('.darea > .dgroup')) {
     const r = el.getBoundingClientRect(); if (!inside(r, x, y)) continue;
     const area = el.dataset.area as Area, gi = +el.dataset.gi!;
-    const only = L[area].groups[gi].tabs.length === 1 && L[area].groups[gi].tabs[0] === id;
+    const only = (area === 'bottom' ? L.bottom : col(area)).groups[gi].tabs.length === 1 && (area === 'bottom' ? L.bottom : col(area)).groups[gi].tabs[0] === id;
     if (area === 'bottom') {
       const fx = (x - r.left) / r.width;
       if (fx < 0.22) return { kind: 'split', area, gi, after: false }; if (fx > 0.78) return { kind: 'split', area, gi, after: true };
@@ -294,12 +300,13 @@ function hitTest(x: number, y: number, id: string): Target | null {
   const c = centerEl.getBoundingClientRect();
   if (inside(c, x, y)) {
     const E = 70;
-    if (x < c.left + E) return { kind: 'edge', area: 'left' };
-    if (x > c.right - E) return { kind: 'edge', area: 'right' };
+    // a side that already has a column gets a second one beside it (next to the viewport)
+    if (x < c.left + E) return { kind: 'edge', area: L.left.groups.length ? 'left2' : 'left' };
+    if (x > c.right - E) return { kind: 'edge', area: L.right.groups.length ? 'right2' : 'right' };
     if (y > c.bottom - E) return { kind: 'edge', area: 'bottom' };
     return { kind: 'float', x: x - 40, y: y - 12 };
   }
-  for (const a of ['left', 'right', 'bottom'] as Area[]) { const r = areaEls[a].getBoundingClientRect(); if (!areaEls[a].hidden && inside(r, x, y)) return { kind: 'edge', area: a }; }
+  for (const a of AREAS) { const r = areaEls[a].getBoundingClientRect(); if (!areaEls[a].hidden && inside(r, x, y)) return { kind: 'edge', area: a }; }
   return { kind: 'float', x: x - 40, y: y - 12 };
 }
 const inside = (r: DOMRect, x: number, y: number) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
@@ -309,8 +316,8 @@ function targetRect(t: Target | null): DOMRect | null {
   if (t.kind === 'float') return new DOMRect(t.x, t.y, 300, 360);
   if (t.kind === 'edge') {
     const c = centerEl.getBoundingClientRect(); const W = 260;
-    if (t.area === 'left') return new DOMRect(c.left, c.top, W, c.height);
-    if (t.area === 'right') return new DOMRect(c.right - W, c.top, W, c.height);
+    if (t.area === 'left' || t.area === 'left2') return new DOMRect(c.left, c.top, W, c.height);
+    if (t.area === 'right' || t.area === 'right2') return new DOMRect(c.right - W, c.top, W, c.height);
     return new DOMRect(c.left, c.bottom - 180, c.width, 180);
   }
   const el = t.area === 'float' ? floatLayer.querySelector<HTMLElement>(`.dfloat[data-fi="${t.gi}"]`) : areaEls[t.area].querySelector<HTMLElement>(`:scope > .dgroup[data-gi="${t.gi}"]`);
@@ -321,14 +328,14 @@ function targetRect(t: Target | null): DOMRect | null {
 }
 function drop(id: string, t: Target) {
   // resolve the destination before detaching (indices shift when an emptied group disappears)
-  const ref = t.kind === 'tab' ? (t.area === 'float' ? L.floats[t.gi] : L[t.area].groups[t.gi]) : t.kind === 'split' ? L[t.area].groups[t.gi] : null;
+  const ref = t.kind === 'tab' ? (t.area === 'float' ? L.floats[t.gi] : (t.area === 'bottom' ? L.bottom : col(t.area)).groups[t.gi]) : t.kind === 'split' ? (t.area === 'bottom' ? L.bottom : col(t.area)).groups[t.gi] : null;
   detach(id);
   if (t.kind === 'bar') L.bar.push(id);
   else if (t.kind === 'float') L.floats.push({ tabs: [id], active: id, x: t.x, y: t.y, w: 320, h: 420 });
-  else if (t.kind === 'edge') L[t.area].groups.push(g([id], t.area === 'bottom' ? 1 : 0.6));
-  else if (t.kind === 'tab' && ref) { ref.tabs.push(id); ref.active = id; if (!L.floats.includes(ref as Float) && !Object.values({ a: L.left.groups, b: L.right.groups, c: L.bottom.groups }).some((gs) => gs.includes(ref as Group))) L.right.groups.push(g([id])); }
+  else if (t.kind === 'edge') (t.area === 'bottom' ? L.bottom : col(t.area)).groups.push(g([id], t.area === 'bottom' ? 1 : 0.6));
+  else if (t.kind === 'tab' && ref) { ref.tabs.push(id); ref.active = id; if (!L.floats.includes(ref as Float) && !AREAS.some((a) => (a === 'bottom' ? L.bottom : col(a)).groups.includes(ref as Group))) L.right.groups.push(g([id])); }
   else if (t.kind === 'split' && ref) {
-    const gs = L[t.area].groups; let i = gs.indexOf(ref as Group); if (i < 0) i = gs.length - 1;
+    const gs = (t.area === 'bottom' ? L.bottom : col(t.area)).groups; let i = gs.indexOf(ref as Group); if (i < 0) i = gs.length - 1;
     gs.splice(i + (t.after ? 1 : 0), 0, g([id], (ref as Group).size || 0.5));
   }
   render();

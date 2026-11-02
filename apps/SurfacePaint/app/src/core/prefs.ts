@@ -25,6 +25,8 @@ export const PREFS = {
   undoSteps: 120, undoMB: 384,
   /** Colour palettes kept for every project, and the palette shown ('project', 'recent' or a palette's name). */
   palettes: [] as { name: string; colors: string[] }[], paletteSel: 'project' as string,
+  /** The colour picker's sliders: RGB, HSV or HSL (switched with the button beside the values). */
+  colorMode: 'rgb' as string,
   /** Depth arrows on a selected planar decal in Surface mode (off: the Depth slider and the gizmo's Z handle set it). */
   decDepthArrows: false,
   /** 'sphere', or 'custom:<path in the Library>' for one of your models (library/previewmodels.ts). */

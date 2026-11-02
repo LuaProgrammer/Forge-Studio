@@ -199,7 +199,7 @@ function layerRow(L: Layer, depth: number) {
   const kind = L.type === 'fill' ? ((L as FillLayer).mat ? (L as FillLayer).mat!.name : 'Fill') : L.type === 'folder' ? `${(L as FolderLayer).children.length} layer${(L as FolderLayer).children.length === 1 ? '' : 's'}` : paintKind(L);
   const row = h('div.lrow' + (on ? (S.target === 'content' ? '.on' : S.effect != null ? '.on3' : '.on2') : '') + (!on && LSel.ids.has(L.id) && multiLayers() ? '.msel' : '') + (L.visible ? '' : '.hid') + (L.type === 'folder' ? '.folder' : ''), {
     'data-id': L.id, role: 'treeitem', 'aria-selected': String(on), draggable: 'true', style: { '--depth': depth } as any,
-  }, eye, caret, thumb, h('div.ltext', {}, name, h('span.lkind', {}, kind, fxc || '')), maskSlot, blendOpacity(L));
+  }, eye, caret, withFxBar(thumb, L.type === 'folder' ? null : userCfxOf(L).length > 0), h('div.ltext', {}, name, h('span.lkind', {}, kind, fxc || '')), withFxBar(maskSlot, L.mask ? L.mask.effects.length > 0 : null), blendOpacity(L));
   row.addEventListener('click', (e) => {
     // double-click the row (the list re-renders in between, so the clicks are timed): fold or unfold a folder, or the mask effects
     const now = performance.now(); const t = e.target as HTMLElement;
@@ -379,6 +379,12 @@ function paintKind(L: Layer) {
   const ds = ((L as any).decals as { src: { kind: string }; proj: string }[] | undefined) || [];
   if ((L as any).decalLayer && ds.length) { const d = ds[0]; return (d.src.kind === 'text' ? 'Text' : 'Decal') + (d.proj === 'wrap' ? ' · wrap' : d.proj === 'uv' ? ' · 2D' : ''); }
   return ds.length ? `Paint · ${ds.length} decal${ds.length === 1 ? '' : 's'}` : 'Paint';
+}
+/** A thumbnail with Substance's bar under it: orange when that part (content or mask) has effects, grey when it has
+ *  none (null: no bar, for folders and the empty mask slot). */
+function withFxBar(t: HTMLElement, fx: boolean | null): HTMLElement {
+  if (fx === null) return h('span.lthumb-w', {}, t, h('span.lfxbar.none'));
+  return h('span.lthumb-w', { title: fx ? 'Has effects' : '' }, t, h('span.lfxbar' + (fx ? '.fx' : '')));
 }
 /** F2: rename the selected layer in place. */
 export function renameActive() { const L = activeLayer(); if (!L) return; const n = list.querySelector(`[data-id="${L.id}"] .lname`) as HTMLElement | null; if (n) { n.scrollIntoView({ block: 'nearest' }); rename(L, n); } }

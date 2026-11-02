@@ -1157,3 +1157,35 @@ canvas.bk-ic { width: 16px !important; height: 16px !important; }
 .tsl-row.on .tsl-name { color: #fff; font-weight: 600; }
 .tsl-row.on .tsl-sub { color: var(--muted); }
 .path-it.on { background: #34373b; box-shadow: inset 0 0 0 1px #5b9be0; }
+/* thumbnails with Substance's effect bar under them: grey = no effects, orange = at least one */
+.lthumb-w { display: flex; flex-direction: column; align-items: stretch; gap: 3px; width: 34px; }
+.lfxbar { height: 3px; border-radius: 1px; background: #5a5a5a; }
+.lfxbar.fx { background: #e8892e; }
+.lfxbar.none { background: transparent; }
+.lrow { min-height: 44px; }
+/* the selected part is the outline around the row, plus a light frame on the thumbnail being edited */
+.lthumb.main.sel, .lthumb.mask.sel { box-shadow: 0 0 0 1px #111, 0 0 0 2px #8ab8ea; }
+/* empty mask slot: a plain grey frame, always visible */
+.lthumb.nomask { background: none; box-shadow: none; border: 1px solid #6c6c6c; opacity: 1; box-sizing: border-box; }
+.lrow:hover .lthumb.nomask { border-color: #8a8a8a; }
+.lthumb.mask.off { background: #2a2a2a; opacity: .45; }
+/* the colour picker */
+.cpk { position: fixed; z-index: 80; width: 252px; background: #2c2c2c; border: 1px solid #111; border-radius: 4px; box-shadow: 0 8px 24px rgba(0,0,0,.55); padding: 8px; display: flex; flex-direction: column; gap: 8px; }
+.cpk-sv { position: relative; height: 150px; border-radius: 3px; cursor: crosshair; touch-action: none; }
+.cpk-sv-knob { position: absolute; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.6); pointer-events: none; }
+.cpk-mid { display: flex; align-items: center; gap: 8px; }
+.cpk-sws { display: flex; border-radius: 50%; overflow: hidden; width: 28px; height: 28px; flex: none; box-shadow: 0 0 0 1px #111; }
+.cpk-sw { flex: 1; cursor: pointer; }
+.cpk-hue { position: relative; flex: 1; height: 12px; border-radius: 6px; background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); cursor: pointer; touch-action: none; }
+.cpk-hue-knob { position: absolute; top: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.6); pointer-events: none; }
+.cpk-rows { display: flex; flex-direction: column; gap: 5px; }
+.cpk-row { display: grid; grid-template-columns: 14px 1fr 46px; align-items: center; gap: 6px; }
+.cpk-l { font-size: 11px; color: var(--muted); font-weight: 600; }
+.cpk-range { -webkit-appearance: none; appearance: none; height: 10px; border-radius: 5px; background: var(--trk, #555); margin: 0; }
+.cpk-range::-webkit-slider-thumb { -webkit-appearance: none; width: 12px; height: 12px; border-radius: 50%; background: #fff; border: 1px solid #111; box-shadow: 0 0 0 1px rgba(255,255,255,.3); cursor: pointer; }
+.cpk-num { width: 46px; height: 22px; padding: 0 4px; text-align: right; }
+.cpk-num::-webkit-inner-spin-button { display: none; }
+.cpk-foot { display: flex; gap: 6px; align-items: center; }
+.cpk-hex { flex: 1; height: 24px; }
+.cpk-mode { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px; border: 1px solid var(--line-2); background: var(--field); color: var(--text); border-radius: 2px; font-size: 11px; font-weight: 600; letter-spacing: .04em; }
+.cpk-mode:hover { color: #fff; border-color: #777; }

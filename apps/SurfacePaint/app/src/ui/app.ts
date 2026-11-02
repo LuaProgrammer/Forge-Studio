@@ -1,6 +1,7 @@
 // Window layout, Substance-style: menu bar, tool options bar, Properties dock + tool strip on the left,
 // 2D | 3D viewports in the middle, Texture Set List / Layers / Texture Set Settings on the right,
 // and an icon bar on the far right that opens the Shelf, Display settings, History and Log.
+import './colorpicker';   // the app's own colour picker for every colour swatch
 import { maskView, setMaskView, showDropPart, hideDropPart } from '../viewport/viewport';
 import { displayUrl } from '../painting/procbrush';
 import { procGear, procTypeThumb } from '../painting/procpanel';
@@ -104,13 +105,13 @@ export function buildApp(root: HTMLElement) {
   const viewport = h('div.viewport', {}, canvas, vpBars, hint, modeBadge, empty, dropzone, bakeOverlay, h('div.vp-loading', { hidden: true, text: 'Working…' }));
   const updEmpty = () => { empty.hidden = !!M.model; };
   bus.on('project', updEmpty); bus.on('model', updEmpty); updEmpty();
-  const areas = { left: h('div.darea.dcol.left'), right: h('div.darea.dcol.right'), bottom: h('div.darea.drow.bottom') };
-  const splits = { left: h('div.splitter.v'), right: h('div.splitter.v'), bottom: h('div.splitter.h') };
+  const areas = { left: h('div.darea.dcol.left'), left2: h('div.darea.dcol.left2'), right2: h('div.darea.dcol.right2'), right: h('div.darea.dcol.right'), bottom: h('div.darea.drow.bottom') };
+  const splits = { left: h('div.splitter.v'), left2: h('div.splitter.v'), right2: h('div.splitter.v'), right: h('div.splitter.v'), bottom: h('div.splitter.h') };
   const center = h('div.center', {}, viewport, splits.bottom, areas.bottom);
   const iconbar = h('nav.iconbar', { 'aria-label': 'Panels' });
 
   const status = h('footer.status');
-  const main = h('div.main', {}, toolstrip, bakeWs, areas.left, splits.left, center, splits.right, areas.right, iconbar);
+  const main = h('div.main', {}, toolstrip, bakeWs, areas.left, splits.left, areas.left2, splits.left2, center, splits.right2, areas.right2, splits.right, areas.right, iconbar);
   root.append(menubar, toolprops, main, status);
 
   buildMenubar(menubar); buildToolstrip(toolstrip); buildToolprops(toolprops);
