@@ -101,7 +101,7 @@ const DAB_FS = (NRM: boolean) => `#define GEO_N 1024.0
 ${NRM ? `#define NRM 1
 uniform int uNMode; uniform sampler2D uNTex; uniform float uNStr, uNSunk, uNFlipG; varying vec4 vTan;` : ''}
 uniform vec4 uDabs[${MAXD}]; uniform vec4 uDabN[${MAXD}]; uniform vec4 uDabT[${MAXD}]; uniform int uCount;
-uniform vec2 uShape; uniform mat4 uRefl, uMV, uProj; uniform sampler2D uDepth, uAlpha, uGeoFlags, uScr; uniform float uUseDepth, uBias, uFar, uHard, uWrap, uUseAlpha, uAlphaA, uHasGeo, uScrOn, uScrScale, uScrAsp, uScrInv;
+uniform vec2 uShape; uniform float uTolAbs; uniform mat4 uRefl, uMV, uProj; uniform sampler2D uDepth, uAlpha, uGeoFlags, uScr; uniform float uUseDepth, uBias, uFar, uHard, uWrap, uUseAlpha, uAlphaA, uHasGeo, uScrOn, uScrScale, uScrAsp, uScrInv;
 varying vec3 vPos; varying vec3 vNrm; varying float vPart;
 void main(){
   // geometry mask: this triangle belongs to a mesh part the layer hides
@@ -142,7 +142,7 @@ void main(){
     if(uUseAlpha>0.5 || shaped){
       vec3 t = normalize(R*uDabT[i].xyz); vec3 b = cross(dn, t);
       vec2 q = vec2(dot(L,t), dot(L,b))/r;
-      if(abs(dot(L,dn)) > r*max(uShape.x, 1.0)*(1.0 + abs(uShape.y))) continue;
+      if(abs(dot(L,dn)) > r*max(uShape.x, 1.0)*(1.0 + abs(uShape.y)) + uTolAbs) continue;
       q.x -= uShape.y*q.y; q.x /= uShape.x;
       if(uUseAlpha>0.5){
         if(abs(q.x)>1.0||abs(q.y)>1.0) continue;
@@ -151,7 +151,10 @@ void main(){
         f *= 1.0 - smoothstep(0.92, 1.0, max(abs(q.x),abs(q.y)));
       } else { float d = length(q); if(d>=1.0) continue; f = 1.0 - smoothstep(uHard, 1.0, d); }
     } else {
-      float d = length(L)/r;
+      // a sphere around the dab; symmetry copies (uTolAbs > 0) measure across the surface and allow some height off
+      // it, so a model that is not perfectly symmetrical still gets the whole stroke on its other side
+      float h = dot(L, dn);
+      float d = uTolAbs > 0.0 ? (abs(h) > r + uTolAbs ? 2.0 : length(L - dn*h)/r) : length(L)/r;
       if(d>=1.0) continue;
       f = 1.0 - smoothstep(uHard, 1.0, d);
     }
@@ -203,7 +206,7 @@ void main(){
 #endif
 }`;
 const dabUniforms = () => ({
-  uDabs: { value: dabArr }, uDabN: { value: dabNArr }, uDabT: { value: dabTArr }, uCount: { value: 0 }, uRefl: { value: new THREE.Matrix4() }, uShape: { value: new THREE.Vector2(1, 0) },
+  uDabs: { value: dabArr }, uDabN: { value: dabNArr }, uDabT: { value: dabTArr }, uCount: { value: 0 }, uRefl: { value: new THREE.Matrix4() }, uTolAbs: { value: 0 }, uShape: { value: new THREE.Vector2(1, 0) },
   uMV: { value: new THREE.Matrix4() }, uProj: { value: new THREE.Matrix4() }, uDepth: { value: null }, uAlpha: { value: null },
   uUseDepth: { value: 0 }, uUseAlpha: { value: 0 }, uAlphaA: { value: 0 }, uBias: { value: 0.01 }, uFar: { value: 100 }, uHard: { value: 0.5 }, uWrap: { value: -0.5 },
   uGeoFlags: { value: null }, uHasGeo: { value: 0 }, uScr: { value: null }, uScrOn: { value: 0 }, uScrScale: { value: 4 }, uScrAsp: { value: 1 }, uScrInv: { value: 0 },

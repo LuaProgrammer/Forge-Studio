@@ -178,6 +178,8 @@ export function beginStroke(mode: 'paint' | 'erase', o: { useDepth?: boolean; op
 let strokeN: RT | null = null;
 /** The normal-map picture the brush stamps (null while it loads). */
 const nrmTex = () => { const nb = S.brush.nrm; return nb?.mode === 'image' && nb.url ? getTex(nb.url) : null; };
+/** How far (model units) a symmetry copy may sit off the mirrored surface and still paint: 2% of the model's size. */
+function symTolerance() { const bb = M.model?.bbox; return bb ? bb.getSize(new THREE.Vector3()).length() * 0.02 : 0; }
 export function flushDabs() {
   const st = live.stroke;
   if (!st || (!st.pending.length && !st.pending2.length)) return;
@@ -216,6 +218,8 @@ export function flushDabs() {
     const ext = Math.max(1, S.brush.stretch ?? 1) * (1 + Math.abs(S.brush.skew ?? 0)) * (st.alpha ? 1.45 : 1.02);
     st.variants.forEach((m, vi) => {
       u.uRefl.value.copy(m);
+      // copies on the other side: the mesh is rarely an exact mirror, so their dabs reach a little off the surface
+      u.uTolAbs.value = vi === 0 ? 0 : symTolerance();
       u.uMV.value.copy(cam.matrixWorldInverse).multiply(modelMesh.matrixWorld).multiply(m);
       u.uDepth.value = st.useDepth ? depthRTs[vi].texture : null;
       for (let i = 0; i < st.pending.length; i += MAXD) {

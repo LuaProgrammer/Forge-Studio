@@ -562,7 +562,7 @@ export function importImageDialog() {
 
 export async function refreshLibrary() { await loadLibrary(true); const n = library.index?.materials.length ?? 0; toast(`Library refreshed: ${n} material${n === 1 ? '' : 's'}`); }
 export const openFolder = (k: 'exports' | 'projects' | 'library' | 'models', sub?: string) => api.openFolder(k, sub).catch((e) => toast(e.message, 'bad'));
-export const exportGlbNow = (fmt: 'glb' | 'gltf' = 'glb') => exportGLB(undefined, fmt).catch((e) => toast('Export failed: ' + e.message, 'bad'));
+export const exportGlbNow = (fmt: 'gltf' = 'gltf') => exportGLB(undefined, fmt).catch((e) => toast('Export failed: ' + e.message, 'bad'));
 export { markMaskDirty, meshMaps };
 
 // ---------------------------------------------------------------- decals

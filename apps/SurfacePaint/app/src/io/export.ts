@@ -1,4 +1,4 @@
-// Exports: Roblox SurfaceAppearance map sets and textured GLB, written straight into Exports\<name>\.
+// Exports: Roblox SurfaceAppearance map sets and textured glTF, written straight into Exports\<name>\.
 import { PREFS } from '../core/prefs';
 import * as THREE from 'three';
 import { TS, forEachSet } from '../layers/sets';
@@ -99,7 +99,8 @@ export async function exportRoblox(o: ExportOpts) {
   await deliver(folder, files, folder + '_SurfaceAppearance.zip');
 }
 
-export async function exportGLB(size = Math.min(S.exportSize, RES), fmt: 'glb' | 'gltf' = 'glb') {
+/** A textured glTF (Roblox imports glTF, OBJ and FBX; it has no use for the binary GLB form). */
+export async function exportGLB(size = Math.min(S.exportSize, RES), fmt: 'glb' | 'gltf' = 'gltf') {
   if (!M.model) return;
   const tex = (kind: MapKind, srgb: boolean) => { const t = new THREE.CanvasTexture(exportMapCanvas(kind, size)); t.flipY = true; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; return t; };
   const mats: THREE.MeshStandardMaterial[] = [];

@@ -177,7 +177,7 @@ export async function exportDialog(o: { variants?: boolean } = {}) {
   // variants: one set of maps per variant, each named after it
   const nVar = VAR.list.length;
   if (nVar) body.appendChild(h('p.note', { text: `This project has ${nVar} variant${nVar === 1 ? '' : 's'}: “Export all variants” writes one set of maps for each (${VAR.list.map((x) => x.name).join(', ')}), with the variant’s name in the file names.` }));
-  const buttons = [{ label: 'Cancel', value: null }, { label: 'Textured glTF', value: 'gltf' }, { label: 'Textured GLB', value: 'glb' },
+  const buttons = [{ label: 'Cancel', value: null }, { label: 'Textured glTF', value: 'gltf' },
     ...(nVar ? [{ label: `Export all ${nVar} variants`, value: 'variants', primary: !!o.variants }] : []), { label: 'Export', value: 'go', primary: !o.variants }];
   const v = await modal('Export textures', body, buttons, { width: 560 });
   if (!v) return;
@@ -201,7 +201,7 @@ export async function exportDialog(o: { variants?: boolean } = {}) {
     return;
   }
   try {
-    if (v === 'glb' || v === 'gltf') { await exportGLB(+size.value, v); return; }
+    if (v === 'gltf') { await exportGLB(+size.value, 'gltf'); return; }
     try { localStorage.setItem('sp.exportPreset', presetIx >= 0 ? allPresets[presetIx].name : ''); } catch { /* */ }
     if (presetIx >= 0) { await exportWithPreset(allPresets[presetIx], +size.value); return; }
     const maps: Record<string, boolean> = {}; for (const c of checks) maps[c.m.kind] = c.cb.checked;

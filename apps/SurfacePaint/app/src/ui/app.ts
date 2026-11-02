@@ -200,7 +200,6 @@ function buildMenubar(bar: HTMLElement) {
       { sep: true },
       { label: 'Export textures…', key: 'Ctrl Shift E', run: exportDialog, disabled: !M.model },
       { label: 'Export one map', disabled: !M.model, sub: () => MAPS.map((m) => ({ label: m.label + ' (' + m.suffix.slice(1) + ')', run: () => exportSingle(m.kind) })) },
-      { label: 'Export textured GLB', run: () => C.exportGlbNow('glb'), disabled: !M.model },
       { label: 'Export textured glTF', run: () => C.exportGlbNow('gltf'), disabled: !M.model },
       { sep: true },
       { label: 'Open Projects folder', run: () => C.openFolder('projects') },
