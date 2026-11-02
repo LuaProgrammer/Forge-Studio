@@ -1210,3 +1210,7 @@ canvas.bk-ic { width: 16px !important; height: 16px !important; }
 .ps-empty { padding: 14px 10px; font-size: 12px; }
 .lsearch-row { padding: 0 6px 4px; }
 .lsearch-row .psearch { margin: 0; }
+/* pop-ups always sit above everything, dialogs included: colour picker, context menus, pickers, previews and tips */
+.alpha-pop, .pk-pop, .hpv, .helptip-pop, .toolcard { z-index: 4000; }
+.cpk { z-index: 5000; }
+.menu { z-index: 5100; }
