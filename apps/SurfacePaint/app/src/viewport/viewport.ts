@@ -446,6 +446,8 @@ function idColorAtPoint(x: number, y: number): string | null {
   const [r, g, b] = readAt(meshMaps.id, hit.uv); const h2 = (n: number) => Math.round(n * 255).toString(16).padStart(2, '0'); return '#' + h2(r) + h2(g) + h2(b);
 }
 /** Faces under the cursor in either view (3D raycast, or the UV triangle in the 2D view). */
+/** (faces: the ones picked on the side under the cursor; the symmetry copy is added when filling, and to the
+ *  highlight through withSymmetryFaces.) */
 function polyFacesUnder(x: number, y: number): { faces: Set<number>; key: string } | null {
   const { r2 } = rects();
   if (inRect(r2, x, y)) { const uv = screenToUV(x, y); const f = uv ? faceAtUV(uv.u, uv.v) : -1; if (f < 0) return null; const faces = polyFacesFrom([f], [edgeDistUV(uv!.u, uv!.v)]); return { faces, key: '2d:' + f + polyInfo.key }; }
@@ -456,8 +458,8 @@ function polyHover(x: number, y: number) {
   const pf = polyFacesUnder(x, y);
   const key = pf ? S.poly.mode + ':' + S.poly.angle + ':' + pf.key : '';
   if (key === polyHoverKey) return; polyHoverKey = key;
-  if (polySel) { if (pf) { for (const f of pf.faces) polySel.add(f); showPolyFaces(polySel, polyErase); } return; }
-  showPolyFaces(pf ? pf.faces : null);
+  if (polySel) { if (pf) { for (const f of pf.faces) polySel.add(f); showPolyFaces(withSymmetryFaces(polySel), polyErase); } return; }
+  showPolyFaces(pf ? withSymmetryFaces(pf.faces) : null);
 }
 // ---------------------------------------------------------------- geometry mask tool: hover a part, click to hide/show it on the layer
 let geoKey = '';
@@ -838,7 +840,7 @@ function onPointerDownCapture(e: PointerEvent) {
     if (e.button === 0 && !e.altKey && S.mode !== 'bake' && S.tool === 'geo' && M.model) { geoClick(e.clientX, e.clientY, e.shiftKey); gesture = { kind: 'pan2d', id: e.pointerId, x: e.clientX, y: e.clientY }; return; }
     if (e.button === 0 && !e.altKey && S.mode !== 'bake' && S.tool === 'poly' && M.model) {
       const f = faceAtUV(uv.u, uv.v);
-      if (f >= 0) { polySel = polyFacesFrom([f], [edgeDistUV(uv.u, uv.v)]); polyErase = e.shiftKey; polyHoverKey = ''; showPolyFaces(polySel, polyErase); gesture = { kind: 'poly', id: e.pointerId }; return; }
+      if (f >= 0) { polySel = polyFacesFrom([f], [edgeDistUV(uv.u, uv.v)]); polyErase = e.shiftKey; polyHoverKey = ''; showPolyFaces(withSymmetryFaces(polySel), polyErase); gesture = { kind: 'poly', id: e.pointerId }; return; }
     }
     if (paintable && e.shiftKey && S.tool !== 'picker') {
       // Shift+drag: a straight line (15° steps, Ctrl: any angle); Shift+click: on from where the last 2D stroke ended
@@ -961,7 +963,7 @@ function onPointerDown(e: PointerEvent) {
   } else if (tool === 'poly') {
     const hit = raycastAt(x, y); if (!hit) return;
     polySel = polyFacesAt(hit); polyErase = e.shiftKey; polyHoverKey = '';
-    showPolyFaces(polySel, polyErase);
+    showPolyFaces(withSymmetryFaces(polySel), polyErase);
     gesture = { kind: 'poly', id: e.pointerId }; canvas.setPointerCapture(e.pointerId);
   } else if (tool === 'picker') {
     const hit = raycastAt(x, y); if (hit && hit.uv) { pickAt(hit.uv); bus.emit('set-tool', 'brush'); }
@@ -1157,7 +1159,7 @@ function onPointerUp(e: PointerEvent) {
   if (gesture.kind === 'polyshape') {
     const pts: [number, number][] = S.poly.shape === 'rect' && shapePts.length === 2 ? [[shapePts[0][0], shapePts[0][1]], [shapePts[1][0], shapePts[0][1]], [shapePts[1][0], shapePts[1][1]], [shapePts[0][0], shapePts[1][1]]] : shapePts;
     shapePts = []; drawShape();
-    const faces = withSymmetryFaces(facesInScreenShape(pts, S.poly.visibleOnly));
+    const faces = facesInScreenShape(pts, S.poly.visibleOnly);   // (the symmetry copy is added when filling)
     if (faces.size) polyFillFaces(faces, polyErase); else toast('No faces inside the shape.');
   }
   if (gesture.kind === 'poly') { const f = polySel; polySel = null; polyHoverKey = ''; showPolyFaces(null); if (f) polyFillFaces(f, polyErase); polyHover(e.clientX, e.clientY); }

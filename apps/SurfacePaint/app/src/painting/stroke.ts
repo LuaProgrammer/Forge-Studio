@@ -6,7 +6,7 @@ import { G, RES, view, modelMesh, modelGroup, uvMesh, subsetMesh, depthScene, de
 import { renderer, makeRT, renderUV, pass, FLOAT_OK, RT, HF } from '../gl/gpu';
 import { matDab2D, MAXD2, dab2Arr, matStencilUV, matSmudge, matCopy, matDilate } from '../gl/shaders';
 import { matDabN, matCovNormal, matDab2DN } from '../gl/shaders';
-import { matDab, matCommit, matDepth, matSolidUV, matPick, MAXD, dabArr, dabNArr, dabTArr, matMask } from '../gl/shaders';
+import { matDab, matCommit, matDepth, matSolidUV, matPick, MAXD, dabArr, dabNArr, dabTArr, matMask, uvMat, ACCUM } from '../gl/shaders';
 import { M, modelScale, ensureAdjacency } from '../core/model';
 import { PREFS } from '../core/prefs';
 import { fillRT, layerChannels, newMask, newEffect, layerChange, markMaskDirty } from '../layers/layers';
@@ -183,9 +183,9 @@ const nrmTex = () => { const nb = S.brush.nrm; return nb?.mode === 'image' && nb
  *  nothing; on one that is not, the copy still lands on the skin instead of floating above or inside it. */
 function onSurface(ds: Dab[], m: THREE.Matrix4): Dab[] {
   const mi = m.clone().invert(); const bb = M.model?.bbox; const lim = bb ? bb.getSize(new THREE.Vector3()).length() * 0.08 : Infinity;
-  const q = new THREE.Vector3();
+  const q = new THREE.Vector3(), nn = new THREE.Vector3(); const rng = snapRange();
   return ds.map((d) => {
-    q.copy(d.p).applyMatrix4(m); const sn = snapToSurface(q);
+    q.copy(d.p).applyMatrix4(m); const sn = snapOriented(q, nn.copy(d.n).transformDirection(m), rng);
     if (!sn || sn.p.distanceTo(q) > lim) return d;   // nothing close: keep the plain mirror
     return { ...d, p: sn.p.clone().applyMatrix4(mi) };
   });
@@ -449,6 +449,22 @@ function triNormal(face: number) {
   const c = new THREE.Vector3().fromBufferAttribute(P, idx.getX(face * 3 + 2));
   return b.sub(a).cross(c.sub(a)).normalize();
 }
+/** Like snapToSurface, but for a point that should land on a surface facing `n` (a symmetry copy): when the nearest
+ *  surface faces another way (a separate piece lying over the body, the inside of a thin part), the surface along
+ *  `n` within `maxDist` that faces the same way is taken instead. */
+const _ray = new THREE.Ray();
+export function snapOriented(p: THREE.Vector3, n: THREE.Vector3, maxDist: number): { p: THREE.Vector3; n: THREE.Vector3; face: number } | null {
+  const bt = (M.model!.geometry as any).boundsTree; const res = bt.closestPointToPoint(p, {});
+  if (res && triNormal(res.faceIndex).dot(n) > 0.35) return { p: res.point.clone(), n: triNormal(res.faceIndex), face: res.faceIndex };
+  _ray.origin.copy(p).addScaledVector(n, maxDist); _ray.direction.copy(n).negate();
+  let best: { p: THREE.Vector3; n: THREE.Vector3; face: number } | null = null; let bd = Infinity;
+  for (const h of bt.raycast(_ray, THREE.DoubleSide) as { point: THREE.Vector3; faceIndex: number }[]) {
+    const tn = triNormal(h.faceIndex); if (tn.dot(n) <= 0.35) continue;
+    const d = h.point.distanceTo(p); if (d < bd && d <= maxDist) { bd = d; best = { p: h.point.clone(), n: tn, face: h.faceIndex }; }
+  }
+  return best || (res ? { p: res.point.clone(), n: triNormal(res.faceIndex), face: res.faceIndex } : null);
+}
+const snapRange = () => { const bb = M.model?.bbox; return bb ? bb.getSize(new THREE.Vector3()).length() * 0.04 : 1; };
 export function snapToSurface(p: THREE.Vector3) {
   const res = (M.model!.geometry as any).boundsTree.closestPointToPoint(p, {});
   if (!res) return null;
@@ -889,10 +905,11 @@ export function edgeDistUV(u: number, v: number): EdgeDist {
 /** Triangles of the texture set being painted (filling other sets' faces would paint the wrong texture). */
 function activeRange() { const t = TS.sets[TS.cur]; return t && TS.sets.length > 1 ? t.range : null; }
 /** Faces a click would fill, including mirrored copies. */
+/** The faces a polygon-fill click picks on the side you click (grown from the face under the cursor by the selection
+ *  mode). Symmetry is added when filling (polyFillFaces) as the exact mirror image of that area, and for the
+ *  highlight as the faces that mostly cover it (withSymmetryFaces). */
 export function polyFacesAt(hit: Hit): Set<number> {
-  const seeds = [hit.face]; const nears: EdgeDist[] = [edgeDist3D(hit.local)]; const vars = symVariants();
-  for (let i = 1; i < vars.length; i++) { const p = hit.local.clone().applyMatrix4(vars[i]); const sn = snapToSurface(p); if (sn) { seeds.push(sn.face); nears.push(edgeDist3D(p)); } }
-  return polyFacesFrom(seeds, nears);
+  return polyFacesFrom([hit.face], [edgeDist3D(hit.local)]);
 }
 export function polyFacesFrom(seeds: number[], nears: (EdgeDist | undefined)[] = []): Set<number> {
   const r = activeRange(); const inSet = (f: number) => !r || (f >= r.start && f < r.start + r.count);
@@ -932,7 +949,80 @@ export function polyFillFaces(faces: Set<number>, erase: boolean) {
   subsetMesh.geometry.dispose(); subsetMesh.geometry = facesGeometry(faces);
   if (!beginStroke(erase ? 'erase' : 'paint', { useDepth: false, alpha: false })) return;
   matSolidUV.uniforms.uV.value = 1; renderUV(matSolidUV, G.stroke, subsetMesh, true);
+  mirrorFill(faces);
   live.stroke!.any = true; endStroke(erase ? 'polygon erase' : 'polygon fill');
+}
+
+// ---- polygon fill with symmetry: the mirror image of the filled area, texel by texel
+// The picked faces are drawn into a mask in texture space. Then, on the other side, every triangle near the mirrored
+// area is drawn (split into small pieces) with, at each corner, the UV of its mirror point on the picked side; each
+// texel reads the mask there. So the other side gets exactly the mirrored area even where its triangles are split
+// differently, sit a little off or have their UV seams elsewhere (as Substance does).
+const matMirrorFill = uvMat(`uniform sampler2D uSel; varying vec3 vSrc;
+void main(){ if(vSrc.z < 0.999) discard; float c = smoothstep(0.3, 0.7, texture2D(uSel, vSrc.xy).r); if(c <= 0.0) discard; gl_FragColor = vec4(c); }`,
+  { uSel: { value: null } }, ACCUM,
+  `attribute vec3 srcuv; varying vec3 vSrc; void main(){ vSrc = srcuv; gl_Position = vec4(uv*2.0-1.0, 0.0, 1.0); }`);
+function mirrorFill(faces: Set<number>) {
+  const vars = symVariants(); if (vars.length < 2) return;
+  const g = M.model?.geometry as any; if (!g?.index || !g.boundsTree) return;
+  const idx = g.index.array as ArrayLike<number>, P = g.attributes.position as THREE.BufferAttribute, U = g.attributes.uv as THREE.BufferAttribute;
+  const r = activeRange(); const inSet = (f: number) => !r || (f >= r.start && f < r.start + r.count);
+  const diag = M.model!.bbox!.getSize(new THREE.Vector3()).length(); const { nb } = ensureAdjacency();
+  const sel = makeRT(RES, RES); fillRT(sel, [0, 0, 0, 0]);
+  matSolidUV.uniforms.uV.value = 1; renderUV(matSolidUV, sel, subsetMesh, true);
+  const A = new THREE.Vector3(), B = new THREE.Vector3(), C = new THREE.Vector3(), q = new THREE.Vector3(), bc = new THREE.Vector3(); const tri = new THREE.Triangle();
+  const ua = new THREE.Vector2(), ub = new THREE.Vector2(), uc = new THREE.Vector2();
+  try {
+    for (let i = 1; i < vars.length; i++) {
+      const m = vars[i], mi = m.clone().invert();
+      // the triangles near the mirrored area: where the picked faces' points land, two rings around
+      let cand = new Set<number>(); const rng = snapRange(); const nn = new THREE.Vector3();
+      for (const f of faces) {
+        A.fromBufferAttribute(P, idx[f * 3]); B.fromBufferAttribute(P, idx[f * 3 + 1]); C.fromBufferAttribute(P, idx[f * 3 + 2]); nn.copy(triNormal(f)).transformDirection(m);
+        for (const w of [[1 / 3, 1 / 3, 1 / 3], [0.7, 0.15, 0.15], [0.15, 0.7, 0.15], [0.15, 0.15, 0.7]]) {
+          q.set(A.x * w[0] + B.x * w[1] + C.x * w[2], A.y * w[0] + B.y * w[1] + C.y * w[2], A.z * w[0] + B.z * w[1] + C.z * w[2]).applyMatrix4(m);
+          const sn = snapOriented(q, nn, rng); if (sn) cand.add(sn.face);
+        }
+      }
+      for (let ring = 0; ring < 2; ring++) { const add: number[] = []; for (const t of cand) for (let e = 0; e < 3; e++) { const n = nb[t * 3 + e]; if (n >= 0) add.push(n); } for (const n of add) cand.add(n); }
+      cand = new Set([...cand].filter(inSet));
+      // each candidate triangle in 4×4 pieces; every piece reads through the picked-side triangle under its middle
+      const pos: number[] = [], uv: number[] = [], src: number[] = []; const N = 4;
+      const pv = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()]; const pu = [new THREE.Vector2(), new THREE.Vector2(), new THREE.Vector2()];
+      const ta = new THREE.Vector3(), tb = new THREE.Vector3(), tc = new THREE.Vector3(), Ua = new THREE.Vector2(), Ub = new THREE.Vector2(), Uc = new THREE.Vector2();
+      const at = (i2: number, j2: number, o: THREE.Vector3, ou: THREE.Vector2) => { const wa = 1 - (i2 + j2) / N, wb = i2 / N, wc = j2 / N; o.set(0, 0, 0).addScaledVector(ta, wa).addScaledVector(tb, wb).addScaledVector(tc, wc); ou.set(0, 0).addScaledVector(Ua, wa).addScaledVector(Ub, wb).addScaledVector(Uc, wc); };
+      const piece = (k: number[][]) => {
+        for (let j = 0; j < 3; j++) at(k[j][0], k[j][1], pv[j], pu[j]);
+        q.copy(pv[0]).add(pv[1]).add(pv[2]).multiplyScalar(1 / 3).applyMatrix4(mi);
+        const res = snapOriented(q, tnBack, rng); const ok = !!res && res.p.distanceTo(q) < diag * 0.03 && nearSel(res.face);
+        let f = -1; if (ok) { f = res!.face; A.fromBufferAttribute(P, idx[f * 3]); B.fromBufferAttribute(P, idx[f * 3 + 1]); C.fromBufferAttribute(P, idx[f * 3 + 2]); tri.set(A, B, C); ua.fromBufferAttribute(U, idx[f * 3]); ub.fromBufferAttribute(U, idx[f * 3 + 1]); uc.fromBufferAttribute(U, idx[f * 3 + 2]); }
+        for (let j = 0; j < 3; j++) {
+          pos.push(pv[j].x, pv[j].y, pv[j].z); uv.push(pu[j].x, pu[j].y);
+          if (f < 0) { src.push(0, 0, 0); continue; }
+          tri.getBarycoord(q.copy(pv[j]).applyMatrix4(mi), bc);
+          src.push(ua.x * bc.x + ub.x * bc.y + uc.x * bc.z, ua.y * bc.x + ub.y * bc.y + uc.y * bc.z, 1);
+        }
+      };
+      // the picked faces and their direct neighbours can be read from (a piece may reach just past the picked area)
+      const near = new Set<number>(faces); for (const f of faces) for (let e = 0; e < 3; e++) { const n = nb[f * 3 + e]; if (n >= 0) near.add(n); }
+      function nearSel(f: number) { return near.has(f); }
+      const tnBack = new THREE.Vector3();
+      for (const t of cand) {
+        tnBack.copy(triNormal(t)).transformDirection(mi);
+        ta.fromBufferAttribute(P, idx[t * 3]); tb.fromBufferAttribute(P, idx[t * 3 + 1]); tc.fromBufferAttribute(P, idx[t * 3 + 2]);
+        Ua.fromBufferAttribute(U, idx[t * 3]); Ub.fromBufferAttribute(U, idx[t * 3 + 1]); Uc.fromBufferAttribute(U, idx[t * 3 + 2]);
+        for (let i2 = 0; i2 < N; i2++) for (let j2 = 0; j2 < N - i2; j2++) {
+          piece([[i2, j2], [i2 + 1, j2], [i2, j2 + 1]]);
+          if (i2 + j2 < N - 1) piece([[i2 + 1, j2], [i2 + 1, j2 + 1], [i2, j2 + 1]]);
+        }
+      }
+      if (!pos.length) continue;
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setAttribute('srcuv', new THREE.Float32BufferAttribute(src, 3));
+      const mesh = new THREE.Mesh(geo, matMirrorFill); mesh.frustumCulled = false; matMirrorFill.uniforms.uSel.value = sel.texture;
+      renderUV(matMirrorFill, G.stroke, mesh, true); geo.dispose();
+    }
+  } finally { sel.dispose(); }
 }
 /** Faces whose centre lies inside a screen-space shape (rectangle or lasso, client pixels), facing the camera and,
  *  with visibleOnly, not hidden behind other faces. Limited to the current texture set. */
@@ -974,11 +1064,30 @@ export function withSymmetryFaces(faces: Set<number>): Set<number> {
   const vars = symVariants(); if (vars.length < 2 || !faces.size) return faces;
   const g = M.model?.geometry as any; if (!g?.index) return faces;
   const idx = g.index.array as ArrayLike<number>, P = g.attributes.position as THREE.BufferAttribute;
-  const out = new Set(faces); const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
-  for (const f of faces) {
+  const r = activeRange(); const inSet = (f: number) => !r || (f >= r.start && f < r.start + r.count);
+  const { nb } = ensureAdjacency();
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), q = new THREE.Vector3();
+  // points spread over a face (its middle, towards each corner, and the middle of each edge's half)
+  const W = [[1 / 3, 1 / 3, 1 / 3], [0.66, 0.17, 0.17], [0.17, 0.66, 0.17], [0.17, 0.17, 0.66], [0.42, 0.42, 0.16], [0.16, 0.42, 0.42], [0.42, 0.16, 0.42]];
+  const rng = snapRange(); const nn = new THREE.Vector3();
+  const samples = (f: number, fn: (p: THREE.Vector3) => void) => {
     a.fromBufferAttribute(P, idx[f * 3]); b.fromBufferAttribute(P, idx[f * 3 + 1]); c.fromBufferAttribute(P, idx[f * 3 + 2]);
-    const mid = a.add(b).add(c).multiplyScalar(1 / 3);
-    for (let i = 1; i < vars.length; i++) { const sn = snapToSurface(mid.clone().applyMatrix4(vars[i])); if (sn) out.add(sn.face); }
+    for (const w of W) { q.set(a.x * w[0] + b.x * w[1] + c.x * w[2], a.y * w[0] + b.y * w[1] + c.y * w[2], a.z * w[0] + b.z * w[1] + c.z * w[2]); fn(q); }
+  };
+  const out = new Set(faces);
+  for (let i = 1; i < vars.length; i++) {
+    const m = vars[i], mi = m.clone().invert();
+    // candidates: the faces the selection's points land on across the mirror, and their neighbours
+    const cand = new Set<number>();
+    for (const f of faces) { nn.copy(triNormal(f)).transformDirection(m); samples(f, (p) => { const sn = snapOriented(p.clone().applyMatrix4(m), nn, rng); if (sn) { cand.add(sn.face); for (let e = 0; e < 3; e++) { const n = nb[sn.face * 3 + e]; if (n >= 0) cand.add(n); } } }); }
+    // a candidate is copied when most of it mirrors back onto the selection: the other side gets the same area even
+    // where its triangles are split differently, its vertices sit a little off, or its normals differ (Substance-like)
+    for (const t of cand) {
+      if (out.has(t) || !inSet(t)) continue;
+      nn.copy(triNormal(t)).transformDirection(mi);
+      let hit = 0; samples(t, (p) => { const sn = snapOriented(p.clone().applyMatrix4(mi), nn, rng); if (sn && faces.has(sn.face)) hit++; });
+      if (hit * 2 > W.length) out.add(t);
+    }
   }
   return out;
 }
