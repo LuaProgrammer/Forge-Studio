@@ -44,6 +44,12 @@ export const api = {
   putThumb: (key: string, png: Blob) => json(req('PUT', `/api/thumb/${key}.png`, png)),
   projects: () => json<{ projects: { name: string; size: number; mtime: number }[]; folder: string }>(req('GET', '/api/projects')),
   loadProject: async (name: string) => (await req('GET', '/api/projects/' + encodeURIComponent(name))).blob(),
+  /** Project files anywhere on the PC (desktop app): the save dialog, the open dialog, reading and writing one. */
+  browseSave: (name: string, start?: string | null) => json<{ path: string | null }>(req('POST', '/api/browse-save', { title: 'Save project as', name, start })),
+  browseProject: () => json<{ path: string | null }>(req('POST', '/api/browse-project', {})),
+  loadProjectFile: async (path: string) => { const r = await req('GET', '/api/project-file?path=' + encodeURIComponent(path)); if (!r.ok) throw new Error('Could not read ' + path); return r.blob(); },
+  saveProjectFile: (path: string, zip: Blob) => json<{ path: string; name: string }>(req('PUT', '/api/project-file', zip, { 'X-Project-Path': encodeURIComponent(path) })),
+  pendingOpen: () => json<{ path: string | null }>(req('GET', '/api/pending-open')),
   saveProject: (name: string, zip: Blob) => json<{ path: string; name: string }>(req('PUT', '/api/projects/' + encodeURIComponent(name), zip)),
   autosave: (name: string, zip: Blob) => json(req('PUT', '/api/autosave', zip, { 'X-Project-Name': encodeURIComponent(name) })),
   autosaveInfo: () => json<{ name?: string; time?: number; clean?: boolean }>(req('GET', '/api/autosave')),

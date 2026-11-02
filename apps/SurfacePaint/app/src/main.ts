@@ -23,7 +23,7 @@ import { startAutosave } from './io/project';
 import { M } from './core/model';
 import { buildApp } from './ui/app';
 import { refreshPreviewModels } from './library/previewmodels';
-import { checkRecovery, newProjectDialog } from './ui/dialogs';
+import { checkRecovery, newProjectDialog, openPendingProject } from './ui/dialogs';
 import { TS } from './layers/sets';
 import * as Paths from './paths/paths';
 import * as Stroke from './painting/stroke';
@@ -67,8 +67,12 @@ async function boot() {
   try { const inf = await api.info(); if ((inf as any).native) { nativeEncode.on = true; document.documentElement.classList.add('native'); } } catch { /* offline: banner via bus */ }
   await refreshPreviewModels();  // your thumbnail models (quick: just the file list)
   await loadLibrary();
-  const recovered = await checkRecovery();
-  if (!recovered) newProjectDialog({ startup: true });
+  // a project double-clicked in Explorer opens straight away; later ones arrive when the window comes to the front
+  window.addEventListener('focus', () => { openPendingProject(); });
+  if (!(await openPendingProject())) {
+    const recovered = await checkRecovery();
+    if (!recovered) newProjectDialog({ startup: true });
+  }
   startWatcher();
   startAutosave(4);
   window.addEventListener('beforeunload', (e) => { if (S.dirty) { e.preventDefault(); e.returnValue = ''; } });

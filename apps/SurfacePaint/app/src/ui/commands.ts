@@ -27,7 +27,7 @@ import { generatorAssets, filterAssets, findFxAsset, fxThumb, applyGeneratorTo, 
 import { openPicker, pickHint, type PickItem } from '../library/assetpicker';
 import type { LibPreset } from '../io/api';
 import { loadLibrary, library } from '../io/library';
-import { saveProject } from '../io/project';
+import { saveProject, saveProjectAs } from '../io/project';
 import { exportGLB } from '../io/export';
 import { reloadMesh, regenerateUVs } from '../io/meshio';
 import { bus, randKey, rgbToHex, h } from '../util';
@@ -57,6 +57,8 @@ export function historyTo(index: number) {
 
 export const save = () => saveProject().catch((e) => toast('Save failed: ' + e.message, 'bad'));
 export async function saveAs() {
+  // the desktop app asks where with the system's save dialog
+  if ((await saveProjectAs().catch((e) => { toast('Save failed: ' + e.message, 'bad'); return true; })) !== null) return;
   const name = await askText('Save project as', 'Project name', S.projectName || S.name);
   if (name) await saveProject(name).catch((e) => toast('Save failed: ' + e.message, 'bad'));
 }

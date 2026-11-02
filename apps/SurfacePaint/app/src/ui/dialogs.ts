@@ -6,7 +6,7 @@ import { M } from '../core/model';
 import { api, isOnline } from '../io/api';
 import { openMeshPath, openMeshFiles, MESH_EXT, meshFromFiles, loadMeshFromPath } from '../io/meshio';
 import { addHighPoly } from '../baking/bake';
-import { openProjectByName, openProjectBlob, saveProject } from '../io/project';
+import { openProjectByName, openProjectBlob, saveProject, openProjectPath } from '../io/project';
 import { exportRoblox, exportGLB, MAPS, exportBase, exportTarget, saveExportTarget, BUILTIN_PRESETS, ExportPreset, ExportOut, PACK_SRC, exportWithPreset, exportNaming } from '../io/export';
 import { VAR, forEachVariant } from '../layers/variants';
 import { library, loadLibrary } from '../io/library';
@@ -92,6 +92,19 @@ export async function newProjectDialog(o: { startup?: boolean } = {}) {
 }
 
 // ---------------------------------------------------------------- open project
+/** A project handed to the desktop app from outside (double-clicked in Explorer, or dropped on the program): open it.
+ *  Checked at start and whenever the window comes back to the front. */
+let pendingBusy = false;
+export async function openPendingProject(): Promise<boolean> {
+  if (pendingBusy || !isOnline()) return false; pendingBusy = true;
+  try {
+    const r = await api.pendingOpen().catch(() => ({ path: null }));
+    if (!r.path) return false;
+    if (!(await confirmDiscard())) return false;
+    await openProjectPath(r.path); return true;
+  } catch (e: any) { toast('Could not open the project: ' + e.message, 'bad'); return false; }
+  finally { pendingBusy = false; }
+}
 export async function openProjectDialog() {
   if (!(await confirmDiscard())) return;
   let projects: { name: string; size: number; mtime: number }[] = [];
@@ -103,11 +116,17 @@ export async function openProjectDialog() {
   const items = projects.length
     ? h('div.pick.tall', {}, ...projects.map((p) => h('button.pick-it', { type: 'button', onclick: () => go({ name: p.name }) }, h('span.pick-n', { text: p.name }), h('span.pick-s', { text: `${fmtAgo(p.mtime * 1000)} · ${fmtBytes(p.size)}` }))))
     : h('p.note', { text: isOnline() ? 'No saved projects yet. Projects you save appear here.' : 'The server is not running, so only files you pick can be opened.' });
-  const body = h('div.form', {}, items, h('div.row.between', {}, btn('Open a file…', () => fileIn.click()), folder ? h('span.note.mono', { text: folder }) : ''), fileIn);
+  // the desktop app's own file picker (the file is then saved back where it is); the browser's otherwise
+  const openFile = async () => {
+    try { const r = await api.browseProject(); if (r.path) go({ path: r.path }); return; } catch { /* not the desktop app */ }
+    fileIn.click();
+  };
+  const body = h('div.form', {}, items, h('div.row.between', {}, btn('Open a file…', () => openFile()), folder ? h('span.note.mono', { text: folder }) : ''), fileIn);
   const v = await modal('Open project', body, [{ label: 'Cancel', value: null }], { width: 540, onOpen: (_r, close) => { go = close; } });
   if (!v) return;
   try {
-    if (v.file) { await openProjectBlob(v.file, null); toast('Opened ' + v.file.name); }
+    if (v.path) await openProjectPath(v.path);
+    else if (v.file) { await openProjectBlob(v.file, null); toast('Opened ' + v.file.name); }
     else await openProjectByName(v.name);
   } catch (e: any) { toast('Could not open the project: ' + e.message, 'bad'); }
 }

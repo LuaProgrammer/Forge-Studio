@@ -41,11 +41,18 @@ pub struct Server {
     settings: Mutex<Map<String, Value>>,
     allowed_model_dirs: Mutex<HashSet<PathBuf>>,
     allowed_export_dirs: Mutex<HashSet<PathBuf>>,
+    /// Project files (.sfp) outside the Projects folder that the user picked or opened: only these can be read / written.
+    allowed_project_files: Mutex<HashSet<PathBuf>>,
+    /// A project to open that came from outside the page (double-clicked in Explorer, or dropped on the program).
+    pending_open: Mutex<Option<String>>,
     library_cache: Mutex<Option<Arc<Value>>>,
     pub port: Mutex<u16>,
     /// Hook for the desktop shell: pick a file / folder with the native dialog (title, start dir) → path.
     pub pick_file: Option<Box<dyn Fn(&str, &str) -> Option<String> + Send + Sync>>,
     pub pick_folder: Option<Box<dyn Fn(&str, &str) -> Option<String> + Send + Sync>>,
+    /// Save dialog for a project (title, start dir, file name) → path, and an open dialog for project files.
+    pub pick_save: Option<Box<dyn Fn(&str, &str, &str) -> Option<String> + Send + Sync>>,
+    pub pick_project: Option<Box<dyn Fn(&str, &str) -> Option<String> + Send + Sync>>,
     /// Desktop window commands from the page (POST /api/native/<cmd>): "fullscreen", "devtools"…
     pub native: Option<Box<dyn Fn(&str) -> bool + Send + Sync>>,
 }
@@ -80,12 +87,21 @@ impl Server {
         let dist = root.join("app").join("dist");
         let s = Server {
             root, dist, settings: Mutex::new(defaults()), allowed_model_dirs: Mutex::new(HashSet::new()), allowed_export_dirs: Mutex::new(HashSet::new()),
-            library_cache: Mutex::new(None), port: Mutex::new(7420), pick_file: None, pick_folder: None, native: None,
+            allowed_project_files: Mutex::new(HashSet::new()), pending_open: Mutex::new(None),
+            library_cache: Mutex::new(None), port: Mutex::new(7420), pick_file: None, pick_folder: None, pick_save: None, pick_project: None, native: None,
         };
         s.load_settings();
         s
     }
     fn settings_file(&self) -> PathBuf { self.root.join("settings.json") }
+    /// A project file to open (from the command line or a second start): the page picks it up and may read it.
+    pub fn set_pending_open(&self, path: &str) {
+        let p = resolve(Path::new(path));
+        if library::ext_of(&p) != "sfp" || !p.is_file() { return; }
+        self.allowed_project_files.lock().insert(p.clone());
+        *self.pending_open.lock() = Some(p.to_string_lossy().to_string());
+    }
+    fn project_file_ok(&self, p: &Path) -> bool { library::ext_of(p) == "sfp" && self.allowed_project_files.lock().contains(&resolve(p)) }
     fn ui_state_file(&self) -> PathBuf { self.root.join("ui_state.json") }
     fn load_settings(&self) {
         let mut st = defaults();
@@ -322,6 +338,15 @@ async fn get(srv: &Arc<Server>, path: &str, q: &std::collections::HashMap<String
             if !ok { return Ok(err("Not found", 404)); }
             Ok(send_file(&p, "no-cache", h, head).await)
         }
+        "/api/project-file" => {
+            let p = PathBuf::from(q.get("path").cloned().unwrap_or_default());
+            if !srv.project_file_ok(&p) { return Ok(err("Not found", 404)); }
+            Ok(send_file(&resolve(&p), "no-cache", h, head).await)
+        }
+        "/api/pending-open" => {
+            let p = srv.pending_open.lock().take();
+            Ok(json_resp(&json!({"path": p}), 200, false))
+        }
         "/api/model-stat" => {
             let p = PathBuf::from(q.get("path").cloned().unwrap_or_default());
             if !MODEL_EXT.contains(&library::ext_of(&p).as_str()) { return Ok(err("Not a mesh file", 400)); }
@@ -341,6 +366,16 @@ async fn put(srv: &Arc<Server>, path: &str, h: &HeaderMap, body: Body) -> Result
         let name = safe_name(n, "untitled"); let dest = srv.projects_dir().join(format!("{name}.sfp"));
         if dest.exists() { let _ = fs::copy(&dest, dest.with_extension("sfp.bak")); }
         write_body_to(&dest, body, len).await?;
+        return Ok(json_resp(&json!({"ok": true, "path": dest.to_string_lossy(), "name": name}), 200, false));
+    }
+    if path == "/api/project-file" {
+        let p = h.get("x-project-path").and_then(|v| v.to_str().ok()).map(|v| percent_decode_str(v).decode_utf8_lossy().to_string()).unwrap_or_default();
+        let dest = PathBuf::from(&p);
+        if !srv.project_file_ok(&dest) { return Ok(err("Pick where to save it first (File › Save as)", 403)); }
+        if let Some(par) = dest.parent() { let _ = fs::create_dir_all(par); }
+        if dest.exists() { let _ = fs::copy(&dest, dest.with_extension("sfp.bak")); }
+        write_body_to(&dest, body, len).await?;
+        let name = dest.file_stem().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
         return Ok(json_resp(&json!({"ok": true, "path": dest.to_string_lossy(), "name": name}), 200, false));
     }
     if path == "/api/autosave" {
@@ -457,6 +492,30 @@ async fn post(srv: &Arc<Server>, path: &str, body: Body) -> Result<Resp, String>
             let p = tokio::task::spawn_blocking(move || s2.pick_folder.as_ref().and_then(|f| f(&title, &start))).await.map_err(|e| e.to_string())?;
             if srv.pick_folder.is_none() { return Ok(err("The folder picker is only in the desktop app.", 500)); }
             if let Some(p) = &p { srv.allowed_export_dirs.lock().insert(resolve(Path::new(p))); }
+            Ok(json_resp(&json!({"path": p}), 200, false))
+        }
+        "/api/browse-save" => {
+            let b = json_body(body).await;
+            let start = s(&b, "start").filter(|x| !x.is_empty()).or_else(|| srv.setting("lastProjectDir").and_then(|v| v.as_str().map(String::from))).unwrap_or_else(|| srv.projects_dir().to_string_lossy().to_string());
+            let name = safe_name(&s(&b, "name").unwrap_or_default(), "Untitled");
+            let title = s(&b, "title").unwrap_or_else(|| "Save project as".into());
+            let s2 = srv.clone();
+            let p = tokio::task::spawn_blocking(move || s2.pick_save.as_ref().and_then(|f| f(&title, &start, &format!("{name}.sfp")))).await.map_err(|e| e.to_string())?;
+            if srv.pick_save.is_none() { return Ok(err("The save dialog is only in the desktop app.", 501)); }
+            let p = p.map(|p| { let mut pb = PathBuf::from(p); if library::ext_of(&pb) != "sfp" { let mut s = pb.into_os_string(); s.push(".sfp"); pb = PathBuf::from(s); } pb });
+            if let Some(pb) = &p {
+                let r = resolve(pb); srv.allowed_project_files.lock().insert(r.clone());
+                if let Some(par) = r.parent() { srv.set_setting("lastProjectDir", json!(par.to_string_lossy())); }
+            }
+            Ok(json_resp(&json!({"path": p.map(|x| resolve(&x).to_string_lossy().to_string())}), 200, false))
+        }
+        "/api/browse-project" => {
+            let _ = read_body(body).await;
+            let start = srv.setting("lastProjectDir").and_then(|v| v.as_str().map(String::from)).unwrap_or_else(|| srv.projects_dir().to_string_lossy().to_string());
+            let s2 = srv.clone();
+            let p = tokio::task::spawn_blocking(move || s2.pick_project.as_ref().and_then(|f| f("Open project", &start))).await.map_err(|e| e.to_string())?;
+            if srv.pick_project.is_none() { return Ok(err("The file picker is only in the desktop app.", 501)); }
+            if let Some(p) = &p { let r = resolve(Path::new(p)); srv.allowed_project_files.lock().insert(r.clone()); if let Some(par) = r.parent() { srv.set_setting("lastProjectDir", json!(par.to_string_lossy())); } }
             Ok(json_resp(&json!({"path": p}), 200, false))
         }
         "/api/export-dir" => {

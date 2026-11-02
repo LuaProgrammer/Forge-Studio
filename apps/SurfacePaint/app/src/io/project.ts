@@ -109,8 +109,16 @@ export async function saveProject(name?: string) {
   const target = name || S.projectName || S.name || 'Untitled';
   const blob = await buildProjectZip();
   if (!isOnline()) return downloadBlob(blob, target + '.sfp');
+  // a project saved (or opened) somewhere you chose goes back to that file
+  if (!name && S.projectPath) {
+    try {
+      const r = await api.saveProjectFile(S.projectPath, blob);
+      S.projectName = r.name; S.dirty = false; S.lastSaved = Date.now();
+      api.autosaveClean().catch(() => {}); bus.emit('saved'); toast('Saved to ' + r.path, 'ok'); return;
+    } catch (e: any) { toast('Could not save to ' + S.projectPath + ' (' + e.message + '). Use File › Save as.', 'bad', undefined, 8000); return; }
+  }
   try {
-    const r = await api.saveProject(target, blob);
+    const r = await api.saveProject(target, blob); S.projectPath = null;
     S.projectName = r.name; S.dirty = false; S.lastSaved = Date.now();
     api.autosaveClean().catch(() => {});
     bus.emit('saved');
@@ -268,7 +276,7 @@ async function openProjectBlobNow(blob: Blob, projectName: string | null) {
   updateSymPlane();
   if (doc.bake) { const hp = S.bake.hp; const B: any = S.bake; for (const [k, v] of Object.entries<any>(doc.bake)) { if (v && typeof v === 'object' && !Array.isArray(v) && B[k] && typeof B[k] === 'object') Object.assign(B[k], v); else B[k] = v; } S.bake.hp = hp; }
   if (doc.exportSize) S.exportSize = doc.exportSize;
-  S.name = doc.name || 'Untitled'; S.projectName = projectName; S.dirty = false; S.lastSaved = Date.now();
+  S.name = doc.name || 'Untitled'; S.projectName = projectName; S.projectPath = null; S.dirty = false; S.lastSaved = Date.now();
   if (S.disp.envId && S.disp.envId !== 'studio') {
     S.disp.envId = migrateLibId(S.disp.envId);
     const hd = library.index?.hdris.find((x) => x.id === S.disp.envId);
@@ -301,8 +309,26 @@ async function restoreMaterial(m: any, zip: JSZip, missing: string[]): Promise<M
 
 export async function openProjectByName(name: string) {
   const blob = await api.loadProject(name);
-  await openProjectBlob(blob, name);
+  await openProjectBlob(blob, name); S.projectPath = null;
   toast('Opened ' + name);
+}
+/** Open a project file from anywhere (desktop app: picked, or double-clicked in Explorer). Saving goes back to it. */
+export async function openProjectPath(path: string) {
+  const blob = await api.loadProjectFile(path);
+  const name = path.split(/[\\/]/).pop()!.replace(/\.sfp$/i, '');
+  await openProjectBlob(blob, name); S.projectPath = path; S.projectName = name; S.dirty = false;
+  toast('Opened ' + path);
+}
+/** Save to a file you pick (the save dialog); without the desktop app, a name in the Projects folder. */
+export async function saveProjectAs(): Promise<boolean | null> {
+  const cur = S.projectName || S.name || 'Untitled';
+  try {
+    const start = S.projectPath ? S.projectPath.replace(/[\\/][^\\/]*$/, '') : null;
+    const r = await api.browseSave(cur, start);
+    if (!r.path) return true;   // cancelled
+    S.projectPath = r.path; S.projectName = r.path.split(/[\\/]/).pop()!.replace(/\.sfp$/i, '');
+    await saveProject(); return true;
+  } catch { return null; }   // no save dialog here: the caller asks for a name instead
 }
 
 // ---------------------------------------------------------------- autosave + recovery

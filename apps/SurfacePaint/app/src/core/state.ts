@@ -173,6 +173,8 @@ export const S = {
   effect: null as number | null,
   name: 'Untitled',
   projectName: null as string | null,
+  /** Where the project file is when it was saved or opened outside the Projects folder (desktop app). */
+  projectPath: null as string | null,
   dirty: false,
   lastSaved: 0,
   mode: 'paint' as 'paint' | 'bake',

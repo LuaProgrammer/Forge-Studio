@@ -90,7 +90,7 @@ export async function newProjectFromMesh(md: MeshData, opts: { res?: number; kee
     void t;
   });
   updateAOPreview(0); const hh = checkHealth();
-  S.name = md.name || 'Untitled'; S.projectName = null; S.dirty = false; S.lastSaved = 0;
+  S.name = md.name || 'Untitled'; S.projectName = null; S.projectPath = null; S.dirty = false; S.lastSaved = 0;
   syncLayerTextures();
   markAll(); resetCameraAngle();
   bus.emit('project'); bus.emit('layers'); bus.emit('texset');
