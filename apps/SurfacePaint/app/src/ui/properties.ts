@@ -11,7 +11,7 @@ import { editLayer, commitParamEdit, channelHasMap, markMaskDirty, defaultFill, 
 const FILL0 = defaultFill();
 const PROJ0 = { scale: FILL0.scale, rotation: FILL0.rotation, offsetU: FILL0.offsetU, offsetV: FILL0.offsetV, sharpness: FILL0.sharpness };
 import { needsMeshMap } from '../layers/masks';
-import { applyPath, removeLastPathPoint, path, pickHook, readAt, pathSnap, commitPathEdit } from '../painting/stroke';
+import { applyPath, removeLastPathPoint, path, pickHook, readAt, pathSnap, commitPathEdit, REC, setRecording, clearRecording, recordedCount, replayRecording } from '../painting/stroke';
 import { pathEdit, canLivePath, layerPaths, selectPath, deletePath, togglePathVisible, clearOrDeletePath, finishPath, bakePaths, bakeAnyPaths } from '../paths/paths';
 import { GEN_BY_ID, migrateGen, genDefaults } from '../layers/generators';
 import { arcOf, fitArc, setArc, regenArc, selectAllPoints } from '../paths/pathshape';
@@ -60,7 +60,7 @@ export function mountProperties(head: HTMLElement, prev: HTMLElement, body: HTML
     const isArc = !!arcOf(); if (isArc !== wasArc) { wasArc = isArc; if (S.tool === 'path') schedule(); } else if (isArc) refreshWidgets();
   });
   bus.on('paths', schedule); bus.on('geo', schedule); bus.on('texset-switch', schedule); bus.on('decal-sel', schedule); bus.on('decal-moved', () => refreshWidgets());
-  bus.on('library', schedule); bus.on('library-thumb', schedule);
+  bus.on('library', schedule); bus.on('library-thumb', schedule); bus.on('recorder', schedule);
   render();
 }
 /** Search fields above the two panels (they filter what each shows). */
@@ -256,7 +256,21 @@ function brushSections() {
       pressureCurveEditor(),
       sub('Seams'), toggleRow('Paint across UV seams without gaps', () => B.seamPad, (v) => { B.seamPad = v; }, 'Carries each stroke a few pixels past the edge of its UV island, so no thin unpainted line shows where the UVs are split'),
     ], { id: 'brush' }),
+    recorderSection(),
   ];
+}
+/** Record brush strokes on the model and paint them again later: on another layer or texture set, or after changing
+ *  the brush or material (stitches, trims, wear you redo often). */
+function recorderSection() {
+  const n = recordedCount();
+  const rec = h('button.btn.small' + (REC.on ? '.rec-on' : ''), { type: 'button', html: `<span class="rec-dot"></span>${REC.on ? 'Stop recording' : 'Record strokes'}`,
+    title: REC.on ? 'Stop: the strokes so far are kept' : 'Every stroke you paint on the model from now on is recorded', onclick: () => setRecording(!REC.on) });
+  return section('Stroke recorder', [
+    note(REC.on ? `Recording… ${n} stroke${n === 1 ? '' : 's'} so far. Paint on the model as usual.` : n ? `${n} recorded stroke${n === 1 ? '' : 's'}. Replay paints them with the brush and material you have now, on the selected layer (the eraser erases them).` : 'Record strokes, then replay them on any layer or texture set, or after changing the brush. Their size follows the brush size.', 'dim'),
+    h('div.row', {}, rec,
+      btn('Replay', () => { if (!replayRecording()) toast('Select a paint layer (or a mask) to replay on'); else toast(`Replayed ${n} stroke${n === 1 ? '' : 's'}`, 'ok'); }, 'small' + (n ? '' : ' ghost'), 'Paint the recorded strokes again (one undo step)'),
+      btn('Clear', () => clearRecording(), 'small ghost', 'Forget the recorded strokes')),
+  ], { id: 'recorder', startCollapsed: true });
 }
 
 export function alphaGrid(onPick: (id: string) => void, activeId?: string | null) {
@@ -375,6 +389,8 @@ function polySection() {
   return [sub('Polygon fill'),
     note('Polygon fill (4): the faces under the cursor light up orange, in the 3D and the 2D view. Click to fill them with the current material, drag to fill several, <b>Shift</b> to erase.', 'dim'),
     toggleRow('Show wireframe', () => S.disp.wire, (v) => C.setWireframe(v), 'Mesh edges in the 3D view and UV lines in the 2D view (W)'),
+    h('div.row', {}, btn(paintingMask() ? 'Filling the mask (white shows the layer)' : 'Fill into a mask instead', () => C.polyIntoMask(), 'small' + (paintingMask() ? ' ghost' : ''),
+      'Quick mask: the faces you fill become white in a black mask on the selected layer (made for you), so the layer shows only there')),
     seg([{ v: 'click', l: 'Click', icon: 'sClick', title: 'Click or drag over faces' }, { v: 'rect', l: 'Rectangle', icon: 'sRect', title: 'Drag a rectangle: every face inside is filled' }, { v: 'lasso', l: 'Lasso', icon: 'sLasso', title: 'Draw a shape: every face inside is filled' }], () => S.poly.shape, (v) => { S.poly.shape = v; renderTool(); bus.emit('brush'); }, 'Select'),
     S.poly.shape !== 'click' ? toggleRow('Only faces you can see', () => S.poly.visibleOnly, (v) => { S.poly.visibleOnly = v; }, 'Off: faces hidden behind others are filled too') : null,
     S.poly.shape === 'click' ? seg(POLY_MODES.map((m) => ({ v: m.v, l: m.l, icon: m.icon, title: m.t })), () => S.poly.mode, (v) => { S.poly.mode = v; renderTool(); bus.emit('brush'); }) : null,
@@ -496,7 +512,8 @@ function fillSections(L: FillLayer) {
   const slot = h('div.slot.mat' + (m ? '' : '.empty.nothumb'), { title: 'Drop a material from the Assets panel here' },
     matThumb || '',
     h('div.slot-text', {}, h('div.slot-name', { text: m ? m.name : 'Material (optional)' }), h('div.slot-sub', { text: m ? `${m.kind === 'library' ? m.source || 'Library' : 'Image'} · ${Object.keys(m.maps).join(', ')}` : 'Drop a material here to use all its maps at once' })),
-    m ? iconBtn('close', 'Remove the material and use plain values', () => { editLayer(L, 'remove material'); L.mat = null; L.fillDirty = true; commitParamEdit(); markAll(); bus.emit('layers'); bus.emit('layer-props'); })
+    m ? h('span.slot-btns', {}, iconBtn('refresh', 'Swap material: pick another, keeping this layer’s mask, effects and settings', (ev: MouseEvent) => C.swapMaterial(L, ev.currentTarget as HTMLElement)),
+      iconBtn('close', 'Remove the material and use plain values', () => { editLayer(L, 'remove material'); L.mat = null; L.fillDirty = true; commitParamEdit(); markAll(); bus.emit('layers'); bus.emit('layer-props'); }))
       : helpTip(`<p>A fill layer covers the model with one look. There are two ways to give it that look:</p>
 <p><b>A whole material</b>: drag one from the Assets panel (Materials) onto this box. Its colour, roughness, metal, height and normal maps are all used at once, and the channel slots below say <i>material map</i>.</p>
 <p><b>Channel by channel</b>: leave this empty and set each channel below yourself, a plain colour or value, or an image dropped on that channel (an alpha, a decal, or one map of a material).</p>

@@ -7,7 +7,7 @@ import { RES, allocResolution, markAll, markDirty, meshMaps, updateAOPreview, bi
 import { M, checkHealth, renderMask } from '../core/model';
 import { undo as hUndo, redo as hRedo, clearHistory, history, H, pushHistory, structEntry, beginGroup, endGroup } from '../core/history';
 import {
-  newPaintLayer, newFillLayer, newFolder, insertLayer, deleteLayer, duplicateLayer, clearLayer, materialFromLibrary, setLayerMaterial,
+  newPaintLayer, newFillLayer, newFolder, insertLayer, deleteLayer, duplicateLayer, clearLayer, materialFromLibrary, setLayerMaterial, mapFor,
   commitParamEdit, syncLayerTextures, copyInto, editLayer, newMask, newEffect, disposeMask, layerChange, markMaskDirty, groupIntoFolder,
 } from '../layers/layers';
 import { invalidateAllSources, needsMeshMap } from '../layers/masks';
@@ -202,6 +202,41 @@ export async function saveSmartMaterial(L: Layer | null = activeLayer()) {
     const r = await api.saveSmart(name.trim(), doc); await loadLibrary(true);
     toast(`Saved to ${r.path}` + (skipped.length ? `. Left out: ${skipped.join(', ')} (painted pixels don't carry over to other meshes).` : ''), 'ok', undefined, 8000);
   } catch (e: any) { toast('Could not save: ' + e.message, 'bad'); }
+}
+/** Quick mask from a polygon selection: the polygon tool now fills a black mask (made if needed) with white, so the
+ *  faces you click, box or lasso become the only place the layer shows. */
+export function polyIntoMask(L: Layer | null = activeLayer()) {
+  if (!L) { toast('Select a layer first'); return; }
+  const e = activeEffect();
+  if (!L.mask) addMask(L, 0, 'paint');
+  else if (!(S.target === 'mask' && S.active === L.id && e?.type === 'paint')) {
+    const pe = [...L.mask.effects].reverse().find((x) => x.type === 'paint');
+    if (pe) select(L, 'mask', pe.id); else addEffect('paint', undefined, L);
+  }
+  if (S.tool !== 'poly') setTool('poly'); S.brush.maskValue = 1;
+  bus.emit('brush'); bus.emit('layer-props');
+  toast(`Polygon fill now paints ${L.name}'s mask white: click, box or lasso faces to show the layer only there (Shift erases).`, 'ok', undefined, 6000);
+}
+/** Swap a fill layer's material for another from the Library: its mask, effects, opacity, blend and colour settings
+ *  stay; only the maps underneath change (height, normal and glow follow what the new material has). */
+export function swapMaterial(L: FillLayer, anchor: HTMLElement) {
+  const ix = library.index; if (!ix?.materials.length) { toast('No materials in the Library yet'); return; }
+  openPicker(anchor, {
+    title: 'Swap material', current: L.mat?.id ?? null,
+    items: ix.materials.map((m) => ({ id: m.id, name: m.name, group: m.origin === 'custom' ? 'Custom' : 'Presets', thumb: library.thumbUrls.get(m.id) || null, icon: 'sphere', title: m.name })),
+    empty: 'No materials found. They live in <span class="mono">Library\\Custom Imports\\Materials</span>.',
+    onPick: (id) => {
+      const m = ix.materials.find((x) => x.id === id); if (!m) return;
+      const had = L.mat; const oldName = had?.name; const src = materialFromLibrary(m);
+      if (!had) { setLayerMaterial(L, src); syncLayerTextures(); return; }
+      commitParamEdit(); editLayer(L, 'swap material'); L.mat = src;
+      for (const ch of ['normal', 'height', 'emis'] as const) { const has = !!mapFor(src, ch); L.fill.ch[ch].on = has; if (has) L.fill.ch[ch].useMap = true; }
+      for (const ch of ['color', 'rough', 'metal'] as const) if (mapFor(src, ch)) L.fill.ch[ch].useMap = true;
+      if (oldName && L.name === oldName) L.name = m.name;
+      L.fillDirty = true; L.thumbDirty = true; commitParamEdit(); markAll(); syncLayerTextures();
+      bus.emit('layers'); bus.emit('layer-props'); toast(`${L.name}: material swapped to ${m.name}`, 'ok');
+    },
+  });
 }
 export function applyMaterial(L: FillLayer, m: LibMaterial) { setLayerMaterial(L, materialFromLibrary(m)); syncLayerTextures(); toast(`${L.name}: material set to ${m.name}`); }
 export { deleteLayer, duplicateLayer, clearLayer, fillWholeLayer };

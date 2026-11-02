@@ -36,6 +36,12 @@ export const markAll = () => markDirty(CH);
 // Every texture set has its own copy (own maps and AO); the emissive-only switch for the glow pass is shared.
 const white1 = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); white1.needsUpdate = true;
 export const emisOnly = { value: 0 };
+/** Export-size preview: the 3D view samples the maps this many mip levels down (0: full resolution). */
+export const lodBias = { value: 0 };
+/** Show the maps as they look at `size` (0: off): a working texture larger than that is sampled at the smaller size. */
+export function setTexPreview(size: number) { lodBias.value = size > 0 ? Math.max(0, Math.log2(RES / size)) : 0; }
+// the roughness, metalness and normal map lookups with that bias
+const biased = (name: string) => (THREE.ShaderChunk as any)[name].replace(/texture2D\(\s*(\w+)\s*,\s*(\w+)\s*\)/g, 'texture2D( $1, $2, uLodBias )');
 /** The map being baked right now, shown on the model while it bakes (like Substance). */
 export const bakeLive = { tex: null as THREE.Texture | null, map: '' };
 export interface DisplayMat { mat: THREE.MeshStandardMaterial; ao: { value: THREE.Texture }; aoAmt: { value: number }; opa: { value: THREE.Texture }; clip: { value: number }; clipOn: { value: number }; blendOn: { value: number } }
@@ -44,15 +50,15 @@ export function makeDisplayMat(): DisplayMat {
   const ao = { value: white1 as THREE.Texture }, aoAmt = { value: 0 };
   const opa = { value: white1 as THREE.Texture }, clip = { value: 0.5 }, clipOn = { value: 0 }, blendOn = { value: 0 };
   mat.onBeforeCompile = (sh) => {
-    sh.uniforms.uAOMap = ao; sh.uniforms.uAOAmt = aoAmt; sh.uniforms.uEmisOnly = emisOnly; sh.uniforms.uOpaMap = opa; sh.uniforms.uClip = clip; sh.uniforms.uClipOn = clipOn; sh.uniforms.uBlendOn = blendOn;
+    sh.uniforms.uAOMap = ao; sh.uniforms.uAOAmt = aoAmt; sh.uniforms.uEmisOnly = emisOnly; sh.uniforms.uOpaMap = opa; sh.uniforms.uClip = clip; sh.uniforms.uClipOn = clipOn; sh.uniforms.uBlendOn = blendOn; sh.uniforms.uLodBias = lodBias;
     sh.fragmentShader = sh.fragmentShader
-      .replace('void main() {', `uniform sampler2D uAOMap; uniform float uAOAmt; uniform float uEmisOnly; uniform sampler2D uOpaMap; uniform float uClip, uClipOn, uBlendOn;\nvec3 sp_s2l(vec3 c){ return mix(c/12.92, pow((c+0.055)/1.055, vec3(2.4)), step(vec3(0.04045), c)); }\nvoid main() {`)
+      .replace('void main() {', `uniform sampler2D uAOMap; uniform float uAOAmt; uniform float uEmisOnly; uniform sampler2D uOpaMap; uniform float uClip, uClipOn, uBlendOn; uniform float uLodBias;\nvec3 sp_s2l(vec3 c){ return mix(c/12.92, pow((c+0.055)/1.055, vec3(2.4)), step(vec3(0.04045), c)); }\nvoid main() {`)
       .replace('#include <map_fragment>', `#ifdef USE_MAP
       // alpha clipping: texels whose opacity is below the threshold are not drawn at all (a hole in the mesh)
       // (blend: soft edges, only fully clear texels are dropped)
       float sp_oa = uClipOn > 0.5 ? texture2D(uOpaMap, vMapUv).r : 1.0;
       if (uClipOn > 0.5 && sp_oa < (uBlendOn > 0.5 ? 0.02 : uClip)) discard;
-      vec4 sampledDiffuseColor = texture2D( map, vMapUv );
+      vec4 sampledDiffuseColor = texture2D( map, vMapUv, uLodBias );
       sampledDiffuseColor.rgb *= mix(1.0, texture2D(uAOMap, vMapUv).r, uAOAmt);
       sampledDiffuseColor.rgb = sp_s2l(sampledDiffuseColor.rgb);
       diffuseColor *= sampledDiffuseColor;
@@ -61,8 +67,11 @@ export function makeDisplayMat(): DisplayMat {
       if (uClipOn > 0.5 && !gl_FrontFacing) diffuseColor.rgb *= 0.45;
     #endif`)
       .replace('#include <emissivemap_fragment>', `#ifdef USE_EMISSIVEMAP
-      totalEmissiveRadiance *= texture2D( emissiveMap, vEmissiveMapUv ).r * diffuseColor.rgb;
+      totalEmissiveRadiance *= texture2D( emissiveMap, vEmissiveMapUv, uLodBias ).r * diffuseColor.rgb;
     #endif`)
+      .replace('#include <roughnessmap_fragment>', biased('roughnessmap_fragment'))
+      .replace('#include <metalnessmap_fragment>', biased('metalnessmap_fragment'))
+      .replace('#include <normal_fragment_maps>', biased('normal_fragment_maps'))
       .replace('#include <opaque_fragment>', `#include <opaque_fragment>
     if(uEmisOnly > 0.5) gl_FragColor = vec4(totalEmissiveRadiance, 1.0);`);
   };

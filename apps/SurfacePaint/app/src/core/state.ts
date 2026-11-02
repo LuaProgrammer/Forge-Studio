@@ -145,7 +145,7 @@ export const S = {
     /** Flat outdoor light from all around (Roblox's OutdoorAmbient), off unless the Roblox preview is on. */
     ambient: 0,
     /** Preview like Roblox: on, its time of day (like Lighting.ClockTime) and the settings it replaced (put back when off). */
-    roblox: false, clock: 14.5, robloxPrev: null as Record<string, any> | null,
+    roblox: false, clock: 14.5, /** Export-size preview in the 3D view (0: off, else the texture size shown). */ texPrev: 0, robloxPrev: null as Record<string, any> | null,
     /** Roblox SurfaceAppearance.AlphaMode: the opacity channel goes into the ColorMap alpha unless off. */
     alphaMode: 'off' as 'off' | 'transparency' | 'overlay',
     /** Opacity below this is cut away in the viewport (alpha clip). */

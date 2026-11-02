@@ -1214,3 +1214,15 @@ canvas.bk-ic { width: 16px !important; height: 16px !important; }
 .alpha-pop, .pk-pop, .hpv, .helptip-pop, .toolcard { z-index: 4000; }
 .cpk { z-index: 5000; }
 .menu { z-index: 5100; }
+/* colour tags: a stripe down the row's left edge, and swatches in the menu */
+.ltag { position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--tag); pointer-events: auto; }
+.lrow.tagged .eye { background: color-mix(in srgb, var(--tag) 22%, #2e2e2e); }
+.tag-sw { display: inline-block; width: 11px; height: 11px; border-radius: 2px; box-shadow: 0 0 0 1px rgba(0,0,0,.5); vertical-align: middle; }
+.tag-sw.on { box-shadow: 0 0 0 1px #000, 0 0 0 2px #fff; }
+.rec-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #c94a4a; margin-right: 6px; vertical-align: 0; }
+.btn.rec-on { border-color: #c94a4a; color: #fff; }
+.btn.rec-on .rec-dot { background: #ff4d4d; animation: recBlink 1s steps(2) infinite; }
+@keyframes recBlink { 50% { opacity: .25; } }
+.ib.mini.texprev { width: auto; padding: 0 5px; font-size: 10px; font-weight: 700; letter-spacing: .02em; color: var(--muted); }
+.ib.mini.texprev.on { color: #fff; background: var(--accent); }
+.slot-btns { display: flex; gap: 2px; }

@@ -200,6 +200,7 @@ function snapObj(L: Layer) {
   if (L.geo) o.geo = L.geo;
   if ((L as any).cfx?.length) o.cfx = (L as any).cfx;
   if ((L as any).tone) o.tone = (L as any).tone;
+  if ((L as any).tag) o.tag = (L as any).tag;
   if (L.mask) o.mask = { enabled: L.mask.enabled, base: L.mask.base, invert: !!L.mask.invert, effects: L.mask.effects.map((e) => ({ id: e.id, type: e.type, name: e.name, visible: e.visible, opacity: e.opacity, blend: e.blend, p: e.p })) };
   return o;
 }
@@ -214,6 +215,7 @@ function applySnap(L: Layer, s: Snap) {
   L.geo = o.geo ? { ...o.geo } : undefined;
   (L as any).cfx = o.cfx ? o.cfx : undefined;
   (L as any).tone = o.tone ? { ...o.tone } : undefined;
+  (L as any).tag = o.tag || undefined;
   L.mask = s.mask;
   if (L.mask && s.effects && o.mask) {
     L.mask.enabled = o.mask.enabled; L.mask.base = o.mask.base; L.mask.invert = !!o.mask.invert;
@@ -380,7 +382,7 @@ function cloneMask(m: Mask | null): Mask | null {
 }
 export function cloneLayer(L: Layer): Layer {
   const id = uid();
-  const base = { id, name: L.name + ' copy', visible: L.visible, chb: { ...L.chb }, cho: { ...L.cho }, mask: cloneMask(L.mask), thumbDirty: true, geo: L.geo ? { ...L.geo } : undefined, cfx: (L as any).cfx ? JSON.parse(JSON.stringify((L as any).cfx)) : undefined, tone: (L as any).tone ? { ...(L as any).tone } : undefined } as any;
+  const base = { id, name: L.name + ' copy', visible: L.visible, chb: { ...L.chb }, cho: { ...L.cho }, mask: cloneMask(L.mask), thumbDirty: true, geo: L.geo ? { ...L.geo } : undefined, cfx: (L as any).cfx ? JSON.parse(JSON.stringify((L as any).cfx)) : undefined, tone: (L as any).tone ? { ...(L as any).tone } : undefined, tag: (L as any).tag } as any;
   if (L.type === 'paint') {
     const C: PaintLayer = { ...base, type: 'paint', rt: {} };
     for (const k in L.rt) { const nu = layerRT(k); copyInto(L.rt[k as Ch]!, nu); C.rt[k as Ch] = nu; }

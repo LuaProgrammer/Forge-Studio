@@ -9,7 +9,7 @@ import { matDabN, matCovNormal, matDab2DN } from '../gl/shaders';
 import { matDab, matCommit, matDepth, matSolidUV, matPick, MAXD, dabArr, dabNArr, dabTArr, matMask } from '../gl/shaders';
 import { M, modelScale, ensureAdjacency } from '../core/model';
 import { fillRT, layerChannels, newMask, newEffect, layerChange, markMaskDirty } from '../layers/layers';
-import { pushHistory, history, H, structEntry } from '../core/history';
+import { pushHistory, history, H, structEntry, beginGroup, endGroup } from '../core/history';
 import { getTex, texError } from '../core/textures';
 import { bus, clamp, hexToRgb, rgbToHex } from '../util';
 import { toast } from '../ui/toast';
@@ -351,6 +351,7 @@ function strokeGeo(L: Layer) {
 }
 const parentOf = (L: Layer): Layer | null => { for (const F of allLayers()) if (F.type === 'folder' && F.children.includes(L)) return F; return null; };
 export function endStroke(label?: string) {
+  if (REC.on && REC.cur) { REC.cur = null; bus.emit('recorder'); }
   const st = live.stroke;
   if (!st) { stampSt.on = false; return; }
   if (stampSt.on) placeStamp();
@@ -488,13 +489,40 @@ function dabAtScreen(x: number, y: number, pr: number) {
     d.t = stampTangent(hit.n, ang);
   }
   st.pending.push(d); drag.lastLocal = hit.local.clone();
+  if (REC.on && REC.cur) REC.cur.push(hit.local.x, hit.local.y, hit.local.z, d.r);
   return d;
+}
+
+// ---------------------------------------------------------------- stroke recorder
+/** While recording, every brush stroke on the model is kept as its points on the surface (model space, so the same
+ *  strokes can go onto any layer or texture set). Replay paints them again with the brush as it is now; the size
+ *  follows the brush size relative to when they were recorded. */
+export const REC = { on: false, strokes: [] as { pts: number[]; size: number }[], cur: null as number[] | null };
+export function setRecording(on: boolean) { REC.on = on; REC.cur = null; bus.emit('recorder'); }
+export function clearRecording() { REC.strokes = []; REC.cur = null; bus.emit('recorder'); }
+export const recordedCount = () => REC.strokes.filter((s) => s.pts.length >= 8).length;
+/** Paint the recorded strokes again on the selected layer (one undo step). */
+export function replayRecording(): boolean {
+  const list = REC.strokes.filter((s) => s.pts.length >= 8); if (!list.length) return false;
+  const mode = S.tool === 'eraser' ? 'erase' : 'paint'; let any = false;
+  beginGroup();
+  try {
+    for (const s of list) {
+      const pts: THREE.Vector3[] = []; let r = 0;
+      for (let i = 0; i < s.pts.length; i += 4) { pts.push(new THREE.Vector3(s.pts[i], s.pts[i + 1], s.pts[i + 2])); r += s.pts[i + 3]; }
+      r = (r / pts.length) * (S.brush.size / Math.max(1, s.size));
+      if (!beginStroke(mode, { useDepth: false })) break;
+      live.stroke!.pending.push(...pathDabs(pts, { radius: r })); endStroke('replay stroke'); any = true;
+    }
+  } finally { endGroup(`replay ${list.length} stroke${list.length === 1 ? '' : 's'}`); }
+  return any;
 }
 // Stamp mode: one stamp per press. It goes down when the button is let go; dragging first sets its size (the edge
 // follows the cursor) and its turn (it points where you drag). The brush's own size and angle come back afterwards.
 const stampSt = { on: false, x: 0, y: 0, pr: 1, size: 0, angle: 0, moved: false };
 export const stamping = () => stampSt.on;
 export function strokeStart(x: number, y: number, pr: number) {
+  if (REC.on && (S.tool === 'brush' || S.tool === 'eraser')) { REC.cur = []; REC.strokes.push({ pts: REC.cur, size: S.brush.size }); bus.emit('recorder'); }
   drag.last = { x, y }; drag.lazy = { x, y }; drag.rem = 0; drag.dir = { x: 1, y: 0 };
   if (S.brush.stamp && (S.tool === 'brush' || S.tool === 'eraser')) { Object.assign(stampSt, { on: true, x, y, pr, size: S.brush.size, angle: S.brush.angle, moved: false }); return; }
   dabAtScreen(x, y, pr); drag.rem = Math.max(1, S.brush.spacing * brushPx(pr));

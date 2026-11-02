@@ -42,6 +42,7 @@ export function maskMenu(L: Layer | null): MenuItem[] {
     { label: 'Add mask with generator', icon: 'gen', run: () => C.addMask(L, 0, 'generator') },
     { label: 'Add mask with color selection', icon: 'colorsel', run: () => C.addMask(L, 0, 'colorsel') },
     { label: 'Add mask with paint', icon: 'brush', run: () => C.addMask(L, 0, 'paint') },
+    { label: 'Add mask from polygon selection', icon: 'poly', run: () => C.polyIntoMask(L) },
     { label: 'Add smart mask', icon: 'smart', disabled: !library.index?.smartmasks?.length, sub: () => (library.index?.smartmasks || []).map((m) => ({ label: m.name, run: () => C.applySmartMask(m.doc, L) })) },
   ];
 }
@@ -121,7 +122,7 @@ function updateThumbs() {
 }
 
 /** The layer search: shows the layers (and effects) whose name matches, with the folders they are in. */
-const layerQ = panelSearch('Search layers and effects', () => render());
+const layerQ = panelSearch('Search layers, effects or tag colours', () => render());
 let dragId: number | null = null;
 /** The mask effect being dragged (effects move within their own layer). */
 let fxDrag: { layer: number; id: number } | null = null;
@@ -131,7 +132,7 @@ function render() {
   if (nSel > 1 || sets > 1) list.appendChild(h('div.selbar', {}, h('span', { text: [nSel > 1 ? `${nSel} layers selected` : '', sets > 1 ? `adding to ${sets} texture sets` : ''].filter(Boolean).join(' · ') }), h('span.dim', { text: nSel > 1 ? 'edits apply to all' : 'new layers go into each' })));
   if (!S.layers.length) { list.appendChild(emptyState('paintLayer', 'No layers yet', 'Add a paint layer, a fill layer or a folder with the buttons above, or drag a material here.')); return; }
   const q = layerQ.q();
-  const nameHit = (L: Layer) => L.name.toLowerCase().includes(q);
+  const nameHit = (L: Layer) => L.name.toLowerCase().includes(q) || (!!tagOf(L) && tagOf(L)!.id.startsWith(q.replace(/^#/, '')) && q.replace(/^#/, '').length >= 2);
   const fxHit = (L: Layer, e: MaskEffect) => effectLabel(e).toLowerCase().includes(q);
   const hit = (L: Layer): boolean => !q || nameHit(L) || !!L.mask?.effects.some((e) => fxHit(L, e)) || (L.type === 'folder' && L.children.some(hit));
   let shown = 0;
@@ -214,6 +215,7 @@ function layerRow(L: Layer, depth: number) {
   const row = h('div.lrow' + (on ? (S.target === 'content' ? '.on' : S.effect != null ? '.on3' : '.on2') : '') + (!on && LSel.ids.has(L.id) && multiLayers() ? '.msel' : '') + (L.visible ? '' : '.hid') + (L.type === 'folder' ? '.folder' : ''), {
     'data-id': L.id, role: 'treeitem', 'aria-selected': String(on), draggable: 'true', style: { '--depth': depth } as any,
   }, eye, caret, thumb, h('div.ltext', {}, name, fxc || ''), maskSlot, blendOpacity(L));
+  const tg = tagOf(L); if (tg) { row.classList.add('tagged'); row.style.setProperty('--tag', tg.col); row.appendChild(h('span.ltag', { title: tg.label + ' tag' })); }
   row.addEventListener('click', (e) => {
     // double-click the row (the list re-renders in between, so the clicks are timed): fold or unfold a folder, or the mask effects
     const now = performance.now(); const t = e.target as HTMLElement;
@@ -361,6 +363,22 @@ function anchorRow(L: Layer, depth: number) {
   row.addEventListener('contextmenu', (ev) => { ev.preventDefault(); ev.stopPropagation(); showMenu([{ label: 'Rename anchor point', run: () => name.dispatchEvent(new MouseEvent('dblclick')) }, { label: 'Remove anchor point', icon: 'trash', run: () => C.toggleAnchor(L) }], ev.clientX, ev.clientY); });
   return row;
 }
+/** Colour tags for layers and folders (searchable by their names). */
+export const TAGS: { id: string; label: string; col: string }[] = [
+  { id: 'red', label: 'Red', col: '#e5534b' }, { id: 'orange', label: 'Orange', col: '#e8892e' }, { id: 'yellow', label: 'Yellow', col: '#d9b83a' },
+  { id: 'green', label: 'Green', col: '#57ab5a' }, { id: 'blue', label: 'Blue', col: '#4a8fe0' }, { id: 'purple', label: 'Purple', col: '#9a6ee0' }, { id: 'grey', label: 'Grey', col: '#8b8b8b' },
+];
+const tagOf = (L: Layer) => TAGS.find((t) => t.id === (L as any).tag) || null;
+/** Set the colour tag of the selected layers (or `L`), one undo step each. */
+function setTag(L: Layer, tag: string | null) {
+  const ls = isSelected(L) && multiLayers() ? selectedLayers() : [L];
+  for (const X of ls) { editLayer(X, 'colour tag'); (X as any).tag = tag || undefined; commitParamEdit(); }
+  render();
+}
+const tagMenu = (L: Layer): MenuItem[] => [
+  ...TAGS.map((t) => ({ label: t.label, swatch: t.col, checked: (L as any).tag === t.id, run: () => setTag(L, t.id) })),
+  { sep: true }, { label: 'No tag', checked: !(L as any).tag, run: () => setTag(L, null) },
+];
 /** The name an effect shows in the stack. */
 function effectLabel(e: MaskEffect): string {
   return e.name && e.name !== EFFECT_LABEL[e.type] ? e.name : e.type === 'generator' ? genName(migrateGen(e.p).type) : e.type === 'filter' ? 'Filter · ' + e.p.kind : e.type === 'fill' && e.p.imageName ? e.p.imageName : EFFECT_LABEL[e.type];
@@ -489,6 +507,8 @@ function layerContext(L: Layer): MenuItem[] {
     { label: 'Merge down', icon: 'merge', key: 'Ctrl E', run: () => C.mergeLayers() },
     ...(L.type === 'folder' ? [{ label: 'Ungroup', icon: 'folder', key: 'Ctrl Shift G', run: () => C.ungroupSelected() } as MenuItem] : []),
     { label: 'Delete', icon: 'trash', key: 'Del', run: () => C.deleteLayer(L) },
+    { label: 'Colour tag', icon: 'dot', sub: () => tagMenu(L) },
+    ...(L.type === 'fill' ? [{ label: (L as FillLayer).mat ? 'Swap material…' : 'Pick a material…', icon: 'sphere', run: () => { const r = list.querySelector(`[data-id="${L.id}"] .lname`) as HTMLElement | null; C.swapMaterial(L as FillLayer, r || list); } } as MenuItem] : []),
     { label: 'Save as smart material…', icon: 'smart', disabled: L.type === 'paint' && !((L as any).decals as any[] | undefined)?.length, run: () => C.saveSmartMaterial(L) },
     { label: L.anchor ? 'Remove anchor point' : 'Add anchor point', icon: 'anchor', run: () => C.toggleAnchor(L) },
     { label: hiddenParts(L).length ? 'Edit geometry mask…' : 'Geometry mask…', icon: 'geomask', run: () => { C.select(L); C.setTool('geo'); } },

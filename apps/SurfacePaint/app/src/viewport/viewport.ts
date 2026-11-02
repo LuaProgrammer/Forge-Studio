@@ -22,7 +22,7 @@ import '../decals/decals';
 import { initDecalTool, decalDown, decalMove, decalUp, decalHandleAt, depthArrowsView } from '../decals/decaltool';
 import { initDecalGizmo, gizmoDown, gizmoMove, gizmoUp, gizmoHover } from '../decals/decalgizmo';
 import { PREFS, setPrefs } from '../core/prefs';
-import { G, RES, flags, view, modelGroup, modelMesh, wireMesh, wireMat, emisOnly, requestRender, meshMaps, bakeLive } from '../core/core';
+import { G, RES, flags, view, modelGroup, modelMesh, wireMesh, wireMat, emisOnly, requestRender, meshMaps, bakeLive, setTexPreview } from '../core/core';
 import { TS, applySetMaterials, refreshStaleSets } from '../layers/sets';
 import { updateSymVisuals, symHandleAt, symDragStart, symDragMove, symDragEnd, setSymHover } from '../painting/symmetry';
 import { snapScreen, snap2D, hideSnapDot } from '../painting/snap';
@@ -655,6 +655,7 @@ function renderGlow() {
 }
 function render() {
   const { r3, r2 } = rects(); const cr = canvas.getBoundingClientRect();
+  setTexPreview(S.mode === 'bake' ? 0 : (S.disp as any).texPrev || 0);
   renderer.setRenderTarget(null);
   renderer.setScissorTest(false);
   renderer.setViewport(0, 0, cr.width, cr.height);

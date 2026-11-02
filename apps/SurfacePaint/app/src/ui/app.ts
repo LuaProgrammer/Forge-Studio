@@ -443,7 +443,7 @@ function buildVpBars(el: HTMLElement) {
     sel.addEventListener('change', () => C.view(sel.value, which));
     return h('div.vp-bar.' + (which === '3d' ? 'v3' : 'v2'), {}, h('span.vp-tag', { text: which === '3d' ? '3D' : '2D' }), sel,
       which === '2d' ? iconBtn('frame', 'Frame the texture', () => frame2D(), 'mini') : iconBtn('frame', 'Frame the model', () => frameModel(), 'mini'),
-      which === '3d' ? glowBtn() : '', which === '3d' ? robloxBtn() : '', ...navBtns(), ...(which === '3d' && S.mode === 'paint' ? [h('span.vp-sep'), ...symSnapControls()] : []));
+      which === '3d' ? glowBtn() : '', which === '3d' ? robloxBtn() : '', which === '3d' ? texPrevBtn() : '', ...navBtns(), ...(which === '3d' && S.mode === 'paint' ? [h('span.vp-sep'), ...symSnapControls()] : []));
   };
   el.append(mk('3d'), mk('2d'), dropHints());
   placeVpBars(el);
@@ -469,6 +469,19 @@ function robloxBtn() {
   const on = !!(S.disp as any).roblox;
   const b = iconBtn('env', on ? 'Previewing like Roblox: click to go back to your own lighting' : 'Preview like Roblox (approximate Future lighting; time of day in the Display panel)', () => C.setRobloxLook(!on), 'mini');
   b.setAttribute('aria-pressed', String(on)); return b;
+}
+/** Export-size preview: the 3D view shows the maps as they look at 1024, 512 or 256 (Roblox may shrink textures in
+ *  game when many are on screen), to catch text and detail that blurs before uploading. */
+function texPrevBtn() {
+  const cur = (S.disp as any).texPrev || 0;
+  const lab = (v: number) => (v >= 1024 ? v / 1024 + 'K' : String(v));
+  const b = h('button.ib.mini.texprev' + (cur ? '.on' : ''), { type: 'button', text: cur ? lab(cur) : 'Full', title: cur ? `Showing the maps at ${cur} × ${cur}: click to change or turn off` : 'Preview at export size: see the maps as Roblox shows them at 1024, 512 or 256 (catches blurry text and detail)' });
+  b.setAttribute('aria-pressed', String(!!cur));
+  b.addEventListener('click', () => {
+    const set = (v: number) => { (S.disp as any).texPrev = v; requestRender(); bus.emit('nav'); if (v && v >= RES) toast(`The textures are ${RES} × ${RES}: at ${v} they already look the same. Try a smaller size.`); };
+    showMenuBeside([{ head: 'Preview at texture size' }, { label: `Full (${RES})`, checked: !cur, run: () => set(0) }, ...[1024, 512, 256].map((v) => ({ label: `${v} × ${v}${v === 1024 ? ' (Roblox’s usual most)' : v === 256 ? ' (shrunk in game)' : ''}`, checked: cur === v, run: () => set(v) }))], b);
+  });
+  return b;
 }
 function glowBtn() {
   const b = iconBtn('sun', 'Emissive glow in the viewport (preview only, Roblox draws its own)', () => { S.disp.bloom = !S.disp.bloom; if (S.disp.bloom && !S.disp.bloomStrength) S.disp.bloomStrength = 0.45; C.applyDisplay(); b.setAttribute('aria-pressed', String(S.disp.bloom)); bus.emit('display-panel'); }, 'mini');
