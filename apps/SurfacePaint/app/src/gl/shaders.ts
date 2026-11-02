@@ -142,7 +142,7 @@ void main(){
     if(uUseAlpha>0.5 || shaped){
       vec3 t = normalize(R*uDabT[i].xyz); vec3 b = cross(dn, t);
       vec2 q = vec2(dot(L,t), dot(L,b))/r;
-      if(abs(dot(L,dn)) > r*max(uShape.x, 1.0)*(1.0 + abs(uShape.y)) + uTolAbs) continue;
+      if(abs(dot(L,dn)) > r*max(uShape.x, 1.0)*(1.0 + abs(uShape.y))) continue;
       q.x -= uShape.y*q.y; q.x /= uShape.x;
       if(uUseAlpha>0.5){
         if(abs(q.x)>1.0||abs(q.y)>1.0) continue;
@@ -151,10 +151,7 @@ void main(){
         f *= 1.0 - smoothstep(0.92, 1.0, max(abs(q.x),abs(q.y)));
       } else { float d = length(q); if(d>=1.0) continue; f = 1.0 - smoothstep(uHard, 1.0, d); }
     } else {
-      // a sphere around the dab; symmetry copies (uTolAbs > 0) measure across the surface and allow some height off
-      // it, so a model that is not perfectly symmetrical still gets the whole stroke on its other side
-      float h = dot(L, dn);
-      float d = uTolAbs > 0.0 ? (abs(h) > r + uTolAbs ? 2.0 : length(L - dn*h)/r) : length(L)/r;
+      float d = length(L)/r;
       if(d>=1.0) continue;
       f = 1.0 - smoothstep(uHard, 1.0, d);
     }

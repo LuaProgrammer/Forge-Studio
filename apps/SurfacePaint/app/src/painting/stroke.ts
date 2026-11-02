@@ -178,8 +178,18 @@ export function beginStroke(mode: 'paint' | 'erase', o: { useDepth?: boolean; op
 let strokeN: RT | null = null;
 /** The normal-map picture the brush stamps (null while it loads). */
 const nrmTex = () => { const nb = S.brush.nrm; return nb?.mode === 'image' && nb.url ? getTex(nb.url) : null; };
-/** How far (model units) a symmetry copy may sit off the mirrored surface and still paint: 2% of the model's size. */
-function symTolerance() { const bb = M.model?.bbox; return bb ? bb.getSize(new THREE.Vector3()).length() * 0.02 : 0; }
+/** Symmetry copies of the stamps: each stamp's mirrored (or turned) spot moved onto the nearest surface, given back
+ *  in the original side's frame (the shader applies the copy's matrix). On an exactly symmetrical mesh this changes
+ *  nothing; on one that is not, the copy still lands on the skin instead of floating above or inside it. */
+function onSurface(ds: Dab[], m: THREE.Matrix4): Dab[] {
+  const mi = m.clone().invert(); const bb = M.model?.bbox; const lim = bb ? bb.getSize(new THREE.Vector3()).length() * 0.08 : Infinity;
+  const q = new THREE.Vector3();
+  return ds.map((d) => {
+    q.copy(d.p).applyMatrix4(m); const sn = snapToSurface(q);
+    if (!sn || sn.p.distanceTo(q) > lim) return d;   // nothing close: keep the plain mirror
+    return { ...d, p: sn.p.clone().applyMatrix4(mi) };
+  });
+}
 export function flushDabs() {
   const st = live.stroke;
   if (!st || (!st.pending.length && !st.pending2.length)) return;
@@ -217,21 +227,22 @@ export function flushDabs() {
     if (st.pending.length > MAXD && !st.smudge) sortDabsByCell(st.pending);
     const ext = Math.max(1, S.brush.stretch ?? 1) * (1 + Math.abs(S.brush.skew ?? 0)) * (st.alpha ? 1.45 : 1.02);
     st.variants.forEach((m, vi) => {
-      u.uRefl.value.copy(m);
-      // copies on the other side: the mesh is rarely an exact mirror, so their dabs reach a little off the surface
-      u.uTolAbs.value = vi === 0 ? 0 : symTolerance();
+      u.uRefl.value.copy(m); u.uTolAbs.value = 0;
+      // the mirrored / turned copies (like Substance): each stamp is mirrored, then put onto the surface that is
+      // really there (meshes are rarely an exact mirror), and painted exactly like the original stamp
+      const list = vi === 0 ? st.pending : onSurface(st.pending, m);
       u.uMV.value.copy(cam.matrixWorldInverse).multiply(modelMesh.matrixWorld).multiply(m);
       u.uDepth.value = st.useDepth ? depthRTs[vi].texture : null;
-      for (let i = 0; i < st.pending.length; i += MAXD) {
-        const to = Math.min(st.pending.length, i + MAXD);
+      for (let i = 0; i < list.length; i += MAXD) {
+        const to = Math.min(list.length, i + MAXD);
         for (let k = i; k < to; k++) {
-          const d = st.pending[k], j = k - i;
+          const d = list[k], j = k - i;
           dabArr[j].set(d.p.x, d.p.y, d.p.z, d.r); dabNArr[j].set(d.n.x, d.n.y, d.n.z, d.f);
           const t = d.t || anyPerp(d.n); dabTArr[j].set(t.x, t.y, t.z, 0);
         }
         u.uCount.value = to - i;
         // the triangles near this batch's stamps, where this copy lands (a mirrored or turned copy is elsewhere)
-        const near = nearMesh(st.pending, i, to, ext, m);
+        const near = nearMesh(list, i, to, ext, m);
         renderUV(matDab, G.stroke, near, true);
         // (a picture still loading paints no normals rather than the shape's)
         if (st.nrm && strokeN && S.brush.nrm.mode === 'image' && nrmTex()) {
