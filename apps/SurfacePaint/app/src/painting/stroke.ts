@@ -8,6 +8,7 @@ import { matDab2D, MAXD2, dab2Arr, matStencilUV, matSmudge, matCopy, matDilate }
 import { matDabN, matCovNormal, matDab2DN } from '../gl/shaders';
 import { matDab, matCommit, matDepth, matSolidUV, matPick, MAXD, dabArr, dabNArr, dabTArr, matMask } from '../gl/shaders';
 import { M, modelScale, ensureAdjacency } from '../core/model';
+import { PREFS } from '../core/prefs';
 import { fillRT, layerChannels, newMask, newEffect, layerChange, markMaskDirty } from '../layers/layers';
 import { pushHistory, history, H, structEntry, beginGroup, endGroup } from '../core/history';
 import { getTex, texError } from '../core/textures';
@@ -468,6 +469,39 @@ export function pressureCurve(p: number) {
 }
 export const drag = { last: { x: 0, y: 0 }, rem: 0, lastLocal: null as THREE.Vector3 | null, lazy: { x: 0, y: 0 }, dir: { x: 1, y: 0 } };
 const brushPx = (pr: number) => S.brush.size * (S.brush.pressureSize ? clamp(pr, S.brush.minSize, 1) : 1);
+
+// ---- brush size: on the model (default; zooming does not change what it covers) or on the screen (Preferences)
+export const sizeOnModel = () => PREFS.brushSpace !== 'screen';
+let sizeRef: { md: unknown; wpp: number; dens: number } | null = null;
+/** For the model: how much surface one "size pixel" covers (local units: the model's size ÷ 900, about a pixel when
+ *  the whole model fills the view), and its average UV per surface length (to size 2D strokes the same). */
+function ref() {
+  const md = M.model; if (sizeRef && sizeRef.md === md) return sizeRef;
+  let wpp = 0.001, dens = 1;
+  if (md?.bbox) {
+    wpp = md.bbox.getSize(new THREE.Vector3()).length() / 900;
+    const U = md.uv; const g = md.geometry; let a2 = 0, a3 = 0;
+    if (g?.index && U) { const idx = g.index; const P = g.attributes.position as THREE.BufferAttribute; const A = new THREE.Vector3(), B = new THREE.Vector3(), C = new THREE.Vector3();
+      const T = Math.min(idx.count / 3, U.length / 6); const stepT = Math.max(1, Math.floor(T / 20000));
+      for (let t = 0; t < T; t += stepT) { A.fromBufferAttribute(P, idx.getX(t * 3)); B.fromBufferAttribute(P, idx.getX(t * 3 + 1)); C.fromBufferAttribute(P, idx.getX(t * 3 + 2));
+        a3 += B.sub(A).cross(C.sub(A)).length(); const j = t * 6; a2 += Math.abs((U[j + 2] - U[j]) * (U[j + 5] - U[j + 1]) - (U[j + 4] - U[j]) * (U[j + 3] - U[j + 1])); } }
+    if (a3 > 0 && a2 > 0) dens = Math.sqrt(a2 / a3);
+  }
+  return (sizeRef = { md, wpp, dens });
+}
+/** Brush radius in the model's local units at a surface point (world position), for `px` size pixels. */
+export function brushLocalR(px: number, world?: THREE.Vector3) {
+  if (sizeOnModel() || !world) return (px / 2) * ref().wpp;
+  return ((px / 2) * worldPerPixel(world)) / modelScale();
+}
+/** How many screen pixels the brush spans at a surface point (for spacing and the cursor). */
+export function brushScreenPx(px: number, world?: THREE.Vector3) {
+  if (!sizeOnModel() || !world) return px;
+  return (px * ref().wpp * modelScale()) / Math.max(1e-12, worldPerPixel(world));
+}
+/** Brush radius in UV units in the 2D view (`zoom`: screen pixels per UV unit). */
+export function brushUVR(px: number, zoom: number) { return sizeOnModel() ? (px / 2) * ref().wpp * ref().dens : px / 2 / zoom; }
+let lastWorld: THREE.Vector3 | null = null;
 function dabAtScreen(x: number, y: number, pr: number) {
   const st = live.stroke!; const B = S.brush; pr = pressureCurve(pr);
   if (B.posJitter > 0) { const a = Math.random() * Math.PI * 2, r = Math.random() * B.posJitter * B.size; x += Math.cos(a) * r; y += Math.sin(a) * r; }
@@ -476,7 +510,8 @@ function dabAtScreen(x: number, y: number, pr: number) {
     if (st.src?.needOff && PT.cloneSrc) { st.src.off.copy(PT.cloneSrc).sub(hit.uv); st.src.needOff = false; }
     if (st.smudge) st.smudge.cur = hit.uv.clone();
   }
-  let wr = (brushPx(pr) / 2) * worldPerPixel(hit.world);
+  lastWorld = hit.world.clone();
+  let wr = brushLocalR(brushPx(pr), hit.world) * modelScale();
   if (S.tool === 'particle' && st.mode === 'paint') { spawnParticles(hit, wr / modelScale()); drag.lastLocal = hit.local.clone(); return null; }
   if (B.sizeJitter > 0) wr *= 1 - B.sizeJitter * Math.random();
   let f = B.flow * (B.pressureFlow ? clamp(pr, B.minFlow, 1) : 1);
@@ -525,7 +560,7 @@ export function strokeStart(x: number, y: number, pr: number) {
   if (REC.on && (S.tool === 'brush' || S.tool === 'eraser')) { REC.cur = []; REC.strokes.push({ pts: REC.cur, size: S.brush.size }); bus.emit('recorder'); }
   drag.last = { x, y }; drag.lazy = { x, y }; drag.rem = 0; drag.dir = { x: 1, y: 0 };
   if (S.brush.stamp && (S.tool === 'brush' || S.tool === 'eraser')) { Object.assign(stampSt, { on: true, x, y, pr, size: S.brush.size, angle: S.brush.angle, moved: false }); return; }
-  dabAtScreen(x, y, pr); drag.rem = Math.max(1, S.brush.spacing * brushPx(pr));
+  lastWorld = null; dabAtScreen(x, y, pr); drag.rem = Math.max(1, S.brush.spacing * brushScreenPx(brushPx(pr), lastWorld || undefined));
 }
 function stampDrag(x: number, y: number) {
   const dx = x - stampSt.x, dy = y - stampSt.y, d = Math.hypot(dx, dy);
@@ -541,7 +576,7 @@ function placeStamp() {
 }
 export function strokeTo(x: number, y: number, pr: number) {
   if (stampSt.on) { stampDrag(x, y); return; }
-  const step = Math.max(1, S.brush.spacing * brushPx(pr));
+  const step = Math.max(1, S.brush.spacing * brushScreenPx(brushPx(pr), lastWorld || undefined));
   const dx = x - drag.last.x, dy = y - drag.last.y, d = Math.hypot(dx, dy);
   if (d <= 0) return;
   drag.dir = { x: dx / d, y: dy / d };
@@ -556,7 +591,63 @@ export function dab2D(u: number, v: number, rUV: number, pr: number) {
   const st = live.stroke; if (!st) return; pr = pressureCurve(pr);
   const B = S.brush;
   const f = B.flow * (B.pressureFlow ? clamp(pr, B.minFlow, 1) : 1);
-  st.pending2.push({ u, v, r: rUV * (B.pressureSize ? clamp(pr, B.minSize, 1) : 1), f });
+  const r = rUV * (B.pressureSize ? clamp(pr, B.minSize, 1) : 1);
+  st.pending2.push({ u, v, r, f });
+  // symmetry in the 2D view goes through the model (like Substance): the spot is found on the surface, mirrored in 3D
+  // and put back into the UVs there, with the size scaled to that island's texel density, so islands of different
+  // sizes (or not mirrored in the UV layout) still get a matching stroke
+  if (st.variants.length > 1) for (const m of mirrorUV(u, v, st.variants)) st.pending2.push({ u: m.u, v: m.v, r: r * m.s, f });
+}
+
+// ---- UV ↔ surface lookups for the 2D view's symmetry
+let uvGrid: { md: unknown; n: number; cells: number[][] } | null = null;
+function uvCells() {
+  const md = M.model!; if (uvGrid && uvGrid.md === md) return uvGrid;
+  const n = 96; const cells: number[][] = Array.from({ length: n * n }, () => []); const U = md.uv; const T = U.length / 6;
+  for (let t = 0; t < T; t++) {
+    const j = t * 6; const x0 = Math.min(U[j], U[j + 2], U[j + 4]), x1 = Math.max(U[j], U[j + 2], U[j + 4]), y0 = Math.min(U[j + 1], U[j + 3], U[j + 5]), y1 = Math.max(U[j + 1], U[j + 3], U[j + 5]);
+    const cx0 = clamp(Math.floor(x0 * n), 0, n - 1), cx1 = clamp(Math.floor(x1 * n), 0, n - 1), cy0 = clamp(Math.floor(y0 * n), 0, n - 1), cy1 = clamp(Math.floor(y1 * n), 0, n - 1);
+    for (let y = cy0; y <= cy1; y++) for (let x = cx0; x <= cx1; x++) cells[y * n + x].push(t);
+  }
+  return (uvGrid = { md, n, cells });
+}
+/** The triangle under a UV point (of the current texture set) and the point's barycentric weights. */
+function locateUV(u: number, v: number): { t: number; w: [number, number, number] } | null {
+  const md = M.model; if (!md) return null; const g = uvCells(); const U = md.uv;
+  const cx = Math.floor(u * g.n), cy = Math.floor(v * g.n); if (cx < 0 || cy < 0 || cx >= g.n || cy >= g.n) return null;
+  const r = activeRange();
+  for (const t of g.cells[cy * g.n + cx]) {
+    if (r && (t < r.start || t >= r.start + r.count)) continue;
+    const j = t * 6; const ax = U[j], ay = U[j + 1], bx = U[j + 2], by = U[j + 3], cx2 = U[j + 4], cy2 = U[j + 5];
+    const d = (by - cy2) * (ax - cx2) + (cx2 - bx) * (ay - cy2); if (Math.abs(d) < 1e-14) continue;
+    const l1 = ((by - cy2) * (u - cx2) + (cx2 - bx) * (v - cy2)) / d, l2 = ((cy2 - ay) * (u - cx2) + (ax - cx2) * (v - cy2)) / d;
+    if (l1 >= -1e-6 && l2 >= -1e-6 && l1 + l2 <= 1 + 1e-6) return { t, w: [l1, l2, 1 - l1 - l2] };
+  }
+  return null;
+}
+const _A = new THREE.Vector3(), _B = new THREE.Vector3(), _C = new THREE.Vector3();
+function triPts(t: number) { const g = M.model!.geometry!; const idx = g.index!; const P = g.attributes.position as THREE.BufferAttribute; _A.fromBufferAttribute(P, idx.getX(t * 3)); _B.fromBufferAttribute(P, idx.getX(t * 3 + 1)); _C.fromBufferAttribute(P, idx.getX(t * 3 + 2)); }
+/** UV size per surface size of a triangle (its texel density, as a length ratio). */
+function density(t: number) {
+  const U = M.model!.uv; const j = t * 6; triPts(t);
+  const a3 = _B.clone().sub(_A).cross(_C.clone().sub(_A)).length(); const a2 = Math.abs((U[j + 2] - U[j]) * (U[j + 5] - U[j + 1]) - (U[j + 4] - U[j]) * (U[j + 3] - U[j + 1]));
+  return a3 > 1e-20 ? Math.sqrt(a2 / a3) : 0;
+}
+/** Where the symmetry copies of a UV point land in the UVs, with the radius scale for each. */
+function mirrorUV(u: number, v: number, vars: THREE.Matrix4[]): { u: number; v: number; s: number }[] {
+  const out: { u: number; v: number; s: number }[] = []; const loc = locateUV(u, v); if (!loc) return out;
+  triPts(loc.t); const p = _A.clone().multiplyScalar(loc.w[0]).add(_B.clone().multiplyScalar(loc.w[1])).add(_C.clone().multiplyScalar(loc.w[2]));
+  const d0 = density(loc.t); if (!d0) return out; const r = activeRange(); const U = M.model!.uv;
+  for (let i = 1; i < vars.length; i++) {
+    const sn = snapToSurface(p.clone().applyMatrix4(vars[i])); if (!sn) continue; const t = sn.face;
+    if (r && (t < r.start || t >= r.start + r.count)) continue;
+    triPts(t); const tri = new THREE.Triangle(_A, _B, _C); const bc = tri.getBarycoord(sn.p, new THREE.Vector3()); if (!bc) continue;
+    const j = t * 6; const d1 = density(t); if (!d1) continue;
+    const mu = U[j] * bc.x + U[j + 2] * bc.y + U[j + 4] * bc.z, mv = U[j + 1] * bc.x + U[j + 3] * bc.y + U[j + 5] * bc.z;
+    if (Math.abs(mu - u) < 1e-7 && Math.abs(mv - v) < 1e-7) continue;   // a point on the mirror plane itself
+    out.push({ u: mu, v: mv, s: d1 / d0 });
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------- dabs along a 3D polyline (path tool, straight lines)
@@ -566,7 +657,7 @@ export function pathDabs(pts: THREE.Vector3[], o: { dash?: number; gap?: number;
   const Ltot = cum[cum.length - 1]; if (Ltot <= 0) return [];
   const centroid = new THREE.Vector3(); pts.forEach((p) => centroid.add(p)); centroid.multiplyScalar(1 / pts.length);
   const cw = modelMesh.localToWorld(centroid.clone());
-  const rBase = o.radius ?? ((S.brush.size / 2) * worldPerPixel(cw)) / modelScale();
+  const rBase = o.radius ?? brushLocalR(S.brush.size, cw);
   const step = Math.max(rBase * Math.max(0.05, S.brush.spacing), Ltot / 20000);
   const diam = rBase * 2; const dash = o.dash || 0; const dashOn = dash > 0; const period = (dash + (o.gap ?? 1)) * diam;
   const out: Dab[] = []; let seg = 0; const useAlpha = !!S.brush.alpha;
@@ -619,7 +710,7 @@ export function pathCurve(A: Anchor[] = path.anchors, closed = S.path.closed): T
   return pts;
 }
 /** Brush radius in model units for the current brush size at a point (paths keep it fixed once made). */
-export function brushRadiusAt(local: THREE.Vector3) { return ((S.brush.size / 2) * worldPerPixel(modelMesh.localToWorld(local.clone()))) / modelScale(); }
+export function brushRadiusAt(local: THREE.Vector3) { return brushLocalR(S.brush.size, modelMesh.localToWorld(local.clone())); }
 // ---- path editing history: every click, drag, insert and delete can be undone
 // an arc path keeps its arc on the point list (anchors.arc): snapshots carry it too
 const arcCopy = (a: any) => (a ? { c: a.c.clone(), ex: a.ex.clone(), ey: a.ey.clone(), start: a.start, sweep: a.sweep, rev: a.rev } : undefined);

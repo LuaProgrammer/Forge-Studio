@@ -4,7 +4,7 @@ import { G, RES, dirty, requestRender, chainRT, meshMaps } from '../core/core';
 import { pass, makeRT, HF } from '../gl/gpu';
 import { matComp, matDilate, matNormal, matMaskOp, matCopy, passMat } from '../gl/shaders';
 import { M } from '../core/model';
-import { fillRT, renderFill, fillUniform, copyInto } from './layers';
+import { fillRT, renderFill, fillUniform, copyInto, refreshColorLinks } from './layers';
 import { evalMask, maskRefsChanged, usesAnchor, anchorUse } from './masks';
 import { live, setSrc } from '../painting/stroke';
 import { geoCover } from './geomask';
@@ -49,6 +49,7 @@ function leaves(): Leaf[] {
 export function composite() {
   if (!M.model) { dirty.clear(); return; }
   const all = allLayers();
+  if (refreshColorLinks()) dirty.add('color');
   for (const L of all) if (L.type === 'fill' && L.fillDirty && below.stroke) dropBelow();
   for (const L of all) if (L.type === 'fill' && L.fillDirty) { if (L.mat || Object.keys(L.fillRT).length || CH.some((c) => L.fill.ch[c]?.img)) for (const c of CH) dirty.add(c); renderFill(L); }
   const st = live.stroke;

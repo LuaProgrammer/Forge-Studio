@@ -2,7 +2,7 @@
 import { hoverPreview } from '../ui/hoverthumb';
 import { S, CH, CH_LABEL, Ch, Layer, FillLayer, FolderLayer, MaskEffect, BLENDS, BLEND_SHORT, BLEND_MENU, MASK_BLENDS, EFFECT_LABEL, EffectType, activeLayer, findLayer, allLayers } from '../core/state';
 import { markAll } from '../core/core';
-import { editLayer, moveLayer, commitParamEdit, markMaskDirty, layerPreview } from './layers';
+import { editLayer, moveLayer, commitParamEdit, markMaskDirty, layerPreview, clearMaskPaint } from './layers';
 import { CFX_ORDER, CFX_LABEL, userCfxOf } from './contentfx';
 import { genName, migrateGen } from './generators';
 import { library } from '../io/library';
@@ -421,7 +421,8 @@ function effectRow(L: Layer, e: MaskEffect, depth: number) {
     // generators and filters can be kept as Library presets right from here (also in Properties › ⋯)
     const save = e.type === 'generator' ? [{ sep: true }, { label: 'Save as generator preset…', icon: 'save', run: () => C.saveGeneratorPreset(e) }]
       : e.type === 'filter' || e.type === 'levels' ? [{ sep: true }, { label: 'Save as filter preset…', icon: 'save', run: () => C.saveMaskFilterPreset(e) }] : [];
-    showMenu([...effectMenu(L), ...save, { sep: true }, { label: 'Move up', run: () => C.moveEffect(L, e.id, 1) }, { label: 'Move down', run: () => C.moveEffect(L, e.id, -1) }, { label: 'Delete effect', key: 'Del', run: () => C.deleteEffect(L, e.id) }], ev.clientX, ev.clientY);
+    const clr = e.type === 'paint' ? [{ label: 'Clear paint', icon: 'eraser', run: () => clearMaskPaint(L, e) }] : [];
+    showMenu([...clr, ...(clr.length ? [{ sep: true }] : []), ...effectMenu(L), ...save, { sep: true }, { label: 'Move up', run: () => C.moveEffect(L, e.id, 1) }, { label: 'Move down', run: () => C.moveEffect(L, e.id, -1) }, { label: 'Delete effect', key: 'Del', run: () => C.deleteEffect(L, e.id) }], ev.clientX, ev.clientY);
   });
   return row;
 }
@@ -507,6 +508,8 @@ function layerContext(L: Layer): MenuItem[] {
     { label: 'Merge down', icon: 'merge', key: 'Ctrl E', run: () => C.mergeLayers() },
     ...(L.type === 'folder' ? [{ label: 'Ungroup', icon: 'folder', key: 'Ctrl Shift G', run: () => C.ungroupSelected() } as MenuItem] : []),
     { label: 'Delete', icon: 'trash', key: 'Del', run: () => C.deleteLayer(L) },
+    ...(L.type === 'paint' ? [{ label: 'Clear paint (keep the layer)', icon: 'eraser', run: () => C.clearLayer(L) } as MenuItem] : []),
+    ...(L.mask?.effects.some((x) => x.type === 'paint') ? [{ label: 'Clear mask paint', icon: 'eraser', run: () => clearMaskPaint(L) } as MenuItem] : []),
     { label: 'Colour tag', icon: 'dot', sub: () => tagMenu(L) },
     ...(L.type === 'fill' ? [{ label: (L as FillLayer).mat ? 'Swap material…' : 'Pick a material…', icon: 'sphere', run: () => { const r = list.querySelector(`[data-id="${L.id}"] .lname`) as HTMLElement | null; C.swapMaterial(L as FillLayer, r || list); } } as MenuItem] : []),
     { label: 'Save as smart material…', icon: 'smart', disabled: L.type === 'paint' && !((L as any).decals as any[] | undefined)?.length, run: () => C.saveSmartMaterial(L) },
@@ -520,7 +523,7 @@ function layerContext(L: Layer): MenuItem[] {
     // live decals (and text) on the layer: turn them into the layer's pixels (no longer editable)
     ...(L.type === 'paint' && ((L as any).decals as any[] | undefined)?.length ? [{ label: (L as any).decals.length === 1 ? 'Bake decal into pixels' : `Bake ${(L as any).decals.length} decals into pixels`, icon: 'bake', run: () => C.bakeDecals([...(L as any).decals]) } as MenuItem, { sep: true } as MenuItem] : []),
     ...(L.type === 'paint' ? [{ label: 'Mirror paint', icon: 'sym', sub: () => { const ax = 'XYZ'[Math.max(0, (['x', 'y', 'z'] as const).findIndex((a) => S.sym[a]))]; return [{ label: `+${ax} side onto −${ax}`, run: () => C.mirrorPaint(1, L) }, { label: `−${ax} side onto +${ax}`, run: () => C.mirrorPaint(-1, L) }]; } } as MenuItem] : []),
-    ...(L.type === 'paint' ? [{ label: 'Fill with the brush material', icon: 'bucket', run: () => C.fillWholeLayer() }, { label: 'Clear layer', icon: 'eraser', run: () => C.clearLayer(L) }] : []),
+    ...(L.type === 'paint' ? [{ label: 'Fill with the brush material', icon: 'bucket', run: () => C.fillWholeLayer() }] : []),
     ...(L.type === 'folder' ? [{ label: (L as FolderLayer).passthrough ? 'Blend: pass through' : 'Blend: normal', checked: (L as FolderLayer).passthrough, run: () => { editLayer(L, 'folder blend'); (L as FolderLayer).passthrough = !(L as FolderLayer).passthrough; commitParamEdit(); render(); } }] : []),
   ];
 }

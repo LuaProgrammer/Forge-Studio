@@ -26,6 +26,16 @@ let listRoot: HTMLElement;
 export function mountTexSetList(el: HTMLElement) { listRoot = el; for (const e of ['project', 'model', 'layers', 'texset', 'texset-switch', 'variants']) bus.on(e, renderList); bus.on('layer-props', updVariantMark); renderList(); }
 // ---- variants (colourways) at the bottom of the texture set list
 let varMark: HTMLElement | null = null;
+/** Show another variant; when the one shown has changes not saved into it, ask first so they are not lost. */
+async function switchVariant(name: string) {
+  const cur = VAR.cur;
+  if (cur && cur !== name && variantChanged()) {
+    const v = await modal('Keep your changes?', `<p>The layers were changed since <b>${cur.replace(/[&<>"]/g, '')}</b> was saved. Switching to <b>${name.replace(/[&<>"]/g, '')}</b> replaces those changes.</p>`,
+      [{ label: 'Cancel', value: 'cancel' }, { label: 'Discard changes', value: 'discard', danger: true }, { label: `Save into ${cur}`, value: 'save', primary: true }], { width: 460 });
+    if (v === 'save') saveVariant(cur); else if (v !== 'discard') return;
+  }
+  showVariant(name);
+}
 function updVariantMark() { if (varMark) varMark.hidden = !variantChanged(); }
 function variantBar(): HTMLElement {
   const cur = VAR.cur && VAR.list.some((v) => v.name === VAR.cur) ? VAR.cur : null;
@@ -45,7 +55,7 @@ async function newVariant() {
 function variantMenu(): MenuItem[] {
   const cur = VAR.cur;
   return [
-    ...(VAR.list.length ? [{ head: 'Show' } as MenuItem, ...VAR.list.map((v) => ({ label: v.name, checked: v.name === cur, run: () => showVariant(v.name) } as MenuItem)), { sep: true } as MenuItem] : []),
+    ...(VAR.list.length ? [{ head: 'Show' } as MenuItem, ...VAR.list.map((v) => ({ label: v.name, checked: v.name === cur, run: () => switchVariant(v.name) } as MenuItem)), { sep: true } as MenuItem] : []),
     { label: 'Save as a new variant…', icon: 'plus', run: () => newVariant() },
     { label: cur ? `Update “${cur}” with how it looks now` : 'Update the variant', icon: 'save', disabled: !cur, run: () => { saveVariant(cur!); toast(`Updated “${cur}”`, 'ok'); } },
     { label: 'Rename…', icon: 'rename', disabled: !cur, run: async () => { const n = (await C.askText('Rename variant', 'Name', cur!, 'Rename'))?.trim(); if (n && n !== cur) renameVariant(cur!, n); } },

@@ -5,9 +5,9 @@ import { levelsEditor } from './levelswidget';
 import { levelsHistogram, levelsInputRev } from '../layers/levelshist';
 import { procGrid, procGear } from '../painting/procpanel';
 import { displayUrl } from '../painting/procbrush';
-import { S, S0, CH, Ch, CH_LABEL, CH_DOT, FillLayer, FolderLayer, Layer, MaskEffect, MASK_BLENDS, EFFECT_LABEL, activeLayer, activeEffect, allLayers } from '../core/state';
+import { S, S0, CH, Ch, CH_LABEL, CH_DOT, FillLayer, FolderLayer, Layer, MaskEffect, MASK_BLENDS, EFFECT_LABEL, activeLayer, activeEffect, allLayers, findLayer } from '../core/state';
 import { markAll, meshMaps, G } from '../core/core';
-import { editLayer, commitParamEdit, channelHasMap, markMaskDirty, defaultFill, EFFECT_DEFAULTS, syncLayerTextures, channelMapUrl } from '../layers/layers';
+import { editLayer, commitParamEdit, channelHasMap, markMaskDirty, defaultFill, EFFECT_DEFAULTS, syncLayerTextures, channelMapUrl, colorLinkOf, fillColorHex } from '../layers/layers';
 const FILL0 = defaultFill();
 const PROJ0 = { scale: FILL0.scale, rotation: FILL0.rotation, offsetU: FILL0.offsetU, offsetV: FILL0.offsetV, sharpness: FILL0.sharpness };
 import { needsMeshMap } from '../layers/masks';
@@ -227,7 +227,7 @@ function brushSections() {
     section('Brush', [
       h('div.row.between', {}, h('span.dim', { text: 'Brush presets live in the Assets panel.' }), btn('Save as preset…', () => C.saveBrushPreset(), 'small ghost')),
       sub('Size and flow'),
-      S1('Size', { min: 2, max: 400, step: 1, def: S0.brush.size, get: () => B.size, set: (v: number) => (B.size = v), fmt: (v: number) => String(v), title: 'Screen-space diameter ([ and ])' }),
+      S1('Size', { min: 2, max: 400, step: 1, def: S0.brush.size, get: () => B.size, set: (v: number) => (B.size = v), fmt: (v: number) => String(v), title: PREFS.brushSpace === 'screen' ? 'Diameter in screen pixels ([ and ]). Preferences › Brush size' : 'Brush size on the model: zooming does not change what it covers ([ and ]). Preferences › Brush size' }),
       S1('Minimum size (%)', { min: 0, max: 1, def: S0.brush.minSize, get: () => B.minSize, set: (v: number) => (B.minSize = v), fmt: pct, title: 'Smallest size at the lightest pen pressure' }),
       S1('Flow', { min: 0.01, max: 1, def: S0.brush.flow, get: () => B.flow, set: (v: number) => (B.flow = v), fmt: pct }),
       S1('Minimum flow (%)', { min: 0, max: 1, def: S0.brush.minFlow, get: () => B.minFlow, set: (v: number) => (B.minFlow = v), fmt: pct, disabled: () => !B.pressureFlow }),
@@ -805,10 +805,32 @@ function channelSlot(L: FillLayer, ch: Ch, changed: () => void, S1: (label: stri
   });
   // under the slot: the value when it is uniform, levels when an image drives a value channel
   let ctl: HTMLElement | null = null;
-  if (!mapped && ch === 'color') ctl = colorBlock(() => fc.v, (c) => { fc.v = c; changed(); }, () => editLayer(L, 'color'), () => { commitParamEdit(); bus.emit('layers'); }, FILL0.ch.color.v);
+  if (!mapped && ch === 'color') ctl = h('div', {}, colorLinkRow(L, changed), colorLinkOf(L) ? colorLinkOffsets(L, changed, S1) : colorBlock(() => fc.v, (c) => { fc.v = c; changed(); }, () => editLayer(L, 'color'), () => { commitParamEdit(); bus.emit('layers'); }, FILL0.ch.color.v));
   else if (!mapped && ch !== 'normal') ctl = S1(CH_LABEL[ch], { min: 0, max: 1, def: (FILL0.ch as any)[ch].v, get: () => fc.v, set: (v: number) => (fc.v = v) });
   else if (mapped && ch !== 'color' && ch !== 'normal') ctl = channelLevels(L, ch, changed);
   return h('div.chblock', {}, slot, ctl || '');
+}
+/** "Colour from": this layer's own colour, or another fill layer's (inherited, with offsets kept relative to it). */
+function colorLinkRow(L: FillLayer, changed: () => void) {
+  const lk = colorLinkOf(L);
+  const others = allLayers().filter((X) => X.type === 'fill' && X !== L) as FillLayer[];
+  return selectRow('Colour from', [{ v: '', l: 'Its own colour' }, ...others.map((X) => ({ v: String(X.id), l: X.name }))], () => (lk ? String(lk.from) : ''), (v: string) => {
+    editLayer(L, v ? 'inherit colour' : 'own colour');
+    const c = L.fill.ch.color as any;
+    if (v) c.link = { from: +v, hue: lk?.hue || 0, sat: lk?.sat || 0, val: lk?.val || 0 };
+    else { c.v = fillColorHex(L); delete c.link; }   // unlinking keeps the colour it had
+    commitParamEdit(); L.fillDirty = true; changed(); render(); bus.emit('layers');
+  }, 'Take the base colour from another fill layer: change that layer’s colour and this one follows, keeping its own hue, saturation and value offsets');
+}
+function colorLinkOffsets(L: FillLayer, changed: () => void, S1: (label: string, o: any) => HTMLElement) {
+  const lk = colorLinkOf(L)!; const A = findLayer(lk.from)?.L;
+  const sw = h('span.link-sw', { style: { background: fillColorHex(L) } as any, title: 'The colour this layer paints' });
+  const upd = () => { sw.style.background = fillColorHex(L); L.fillDirty = true; changed(); };
+  return h('div.link-box', {},
+    h('div.row', {}, sw, h('span.dim', { text: `Follows ${A ? A.name : 'a layer that is gone'}${lk.hue || lk.sat || lk.val ? ', shifted' : ''}.` })),
+    S1('Hue shift', { min: -180, max: 180, step: 1, def: 0, get: () => lk.hue, set: (v: number) => { lk.hue = v; upd(); }, fmt: (v: number) => (v > 0 ? '+' : '') + Math.round(v) + '°' }),
+    S1('Saturation', { min: -1, max: 1, step: 0.01, def: 0, get: () => lk.sat, set: (v: number) => { lk.sat = v; upd(); }, fmt: (v: number) => (v > 0 ? '+' : '') + Math.round(v * 100) }),
+    S1('Value', { min: -1, max: 1, step: 0.01, def: 0, get: () => lk.val, set: (v: number) => { lk.val = v; upd(); }, fmt: (v: number) => (v > 0 ? '+' : '') + Math.round(v * 100) }));
 }
 const hasMaterialMap = (L: FillLayer, ch: Ch) => channelHasMapOfMaterial(L, ch);
 const CH_MAP_KEY: Partial<Record<Ch, string>> = { color: 'color', rough: 'rough', metal: 'metal', height: 'height', normal: 'normal', emis: 'emissive', opacity: 'opacity' };

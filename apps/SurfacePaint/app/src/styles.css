@@ -1226,3 +1226,5 @@ canvas.bk-ic { width: 16px !important; height: 16px !important; }
 .ib.mini.texprev { width: auto; padding: 0 5px; font-size: 10px; font-weight: 700; letter-spacing: .02em; color: var(--muted); }
 .ib.mini.texprev.on { color: #fff; background: var(--accent); }
 .slot-btns { display: flex; gap: 2px; }
+.link-box { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+.link-sw { width: 34px; height: 22px; border-radius: 2px; box-shadow: 0 0 0 1px #111; flex: none; margin-right: 8px; }

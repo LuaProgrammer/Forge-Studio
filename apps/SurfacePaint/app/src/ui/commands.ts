@@ -7,7 +7,7 @@ import { RES, allocResolution, markAll, markDirty, meshMaps, updateAOPreview, bi
 import { M, checkHealth, renderMask } from '../core/model';
 import { undo as hUndo, redo as hRedo, clearHistory, history, H, pushHistory, structEntry, beginGroup, endGroup } from '../core/history';
 import {
-  newPaintLayer, newFillLayer, newFolder, insertLayer, deleteLayer, duplicateLayer, clearLayer, materialFromLibrary, setLayerMaterial, mapFor,
+  newPaintLayer, newFillLayer, newFolder, insertLayer, deleteLayer, duplicateLayer, clearLayer, clearMaskPaint, materialFromLibrary, setLayerMaterial, mapFor,
   commitParamEdit, syncLayerTextures, copyInto, editLayer, newMask, newEffect, disposeMask, layerChange, markMaskDirty, groupIntoFolder,
 } from '../layers/layers';
 import { invalidateAllSources, needsMeshMap } from '../layers/masks';
@@ -202,6 +202,12 @@ export async function saveSmartMaterial(L: Layer | null = activeLayer()) {
     const r = await api.saveSmart(name.trim(), doc); await loadLibrary(true);
     toast(`Saved to ${r.path}` + (skipped.length ? `. Left out: ${skipped.join(', ')} (painted pixels don't carry over to other meshes).` : ''), 'ok', undefined, 8000);
   } catch (e: any) { toast('Could not save: ' + e.message, 'bad'); }
+}
+/** Edit › Clear paint: wipe what was painted on the selection (the layer's paint, or the selected mask's paint). */
+export function clearPaint(L: Layer | null = activeLayer()) {
+  if (!L) return; const e = activeEffect();
+  if (S.target === 'mask' && L.mask) { if (e?.type === 'paint') clearMaskPaint(L, e); else clearMaskPaint(L); return; }
+  if (L.type === 'paint') clearLayer(L); else if (L.mask) clearMaskPaint(L); else toast('Nothing painted to clear here');
 }
 /** Quick mask from a polygon selection: the polygon tool now fills a black mask (made if needed) with white, so the
  *  faces you click, box or lasso become the only place the layer shows. */

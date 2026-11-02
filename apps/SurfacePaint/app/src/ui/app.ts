@@ -211,7 +211,7 @@ function buildMenubar(bar: HTMLElement) {
       { label: 'Redo ' + (history[H.index]?.label || ''), key: 'Ctrl Shift Z', run: C.redo, disabled: H.index >= history.length },
       { sep: true },
       { label: 'Fill layer with the brush material', run: C.fillWholeLayer, disabled: activeLayer()?.type !== 'paint' },
-      { label: 'Clear layer', run: () => C.clearLayer(), disabled: !activeLayer() },
+      { label: 'Clear paint', run: () => C.clearPaint(), disabled: !activeLayer() },
       { label: 'Duplicate layer', key: 'Ctrl D', run: () => C.duplicateSelected(), disabled: !activeLayer() },
       { label: 'Group into a folder', key: 'Ctrl G', run: () => C.groupSelection(), disabled: !activeLayer() },
       { label: 'Merge layers (or merge down)', key: 'Ctrl E', run: () => C.mergeLayers(), disabled: !activeLayer() },
@@ -442,7 +442,7 @@ function buildVpBars(el: HTMLElement) {
     sel.value = which === '3d' ? S.disp.view : S.disp.view2d;
     sel.addEventListener('change', () => C.view(sel.value, which));
     return h('div.vp-bar.' + (which === '3d' ? 'v3' : 'v2'), {}, h('span.vp-tag', { text: which === '3d' ? '3D' : '2D' }), sel,
-      which === '2d' ? iconBtn('frame', 'Frame the texture', () => frame2D(), 'mini') : iconBtn('frame', 'Frame the model', () => frameModel(), 'mini'),
+      which === '2d' ? iconBtn('frame', 'Frame the texture and straighten it (Alt + drag turns the 2D view)', () => frame2D(), 'mini') : iconBtn('frame', 'Frame the model', () => frameModel(), 'mini'),
       which === '3d' ? glowBtn() : '', which === '3d' ? robloxBtn() : '', which === '3d' ? texPrevBtn() : '', ...navBtns(), ...(which === '3d' && S.mode === 'paint' ? [h('span.vp-sep'), ...symSnapControls()] : []));
   };
   el.append(mk('3d'), mk('2d'), dropHints());

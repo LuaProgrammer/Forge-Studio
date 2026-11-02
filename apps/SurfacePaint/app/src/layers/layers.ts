@@ -169,9 +169,38 @@ export function renderFill(L: FillLayer): boolean {
   L.thumbDirty = true;
   return ready;
 }
+// ---- inherited colour: a fill layer can take its base colour from another fill layer, shifted by its own offsets
+export interface ColorLink { from: number; hue: number; sat: number; val: number }
+export const colorLinkOf = (L: FillLayer): ColorLink | null => ((L.fill.ch.color as any).link as ColorLink) || null;
+/** The base colour a fill layer paints: its own, or the linked layer's with this layer's hue / saturation / value
+ *  offsets (links can chain; a loop falls back to the layer's own colour). */
+export function fillColorHex(L: FillLayer, seen: Set<number> = new Set()): string {
+  const lk = colorLinkOf(L); if (!lk || seen.has(L.id)) return L.fill.ch.color.v;
+  seen.add(L.id);
+  const A = findLayer(lk.from)?.L; if (!A || A.type !== 'fill') return L.fill.ch.color.v;
+  const base = fillColorHex(A, seen);
+  if (!lk.hue && !lk.sat && !lk.val) return base;
+  const c = new THREE.Color(base); const hsl = { h: 0, s: 0, l: 0 }; c.getHSL(hsl);
+  // value and saturation as in HSV (what the Color section's sliders do), hue in degrees
+  const [r, g, b] = hexToRgb(base); const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+  let hh = hsl.h, s = mx ? (mx - mn) / mx : 0, v = mx;
+  hh = (((hh + lk.hue / 360) % 1) + 1) % 1; s = Math.min(1, Math.max(0, s + lk.sat)); v = Math.min(1, Math.max(0, v + lk.val));
+  const f = (n: number) => { const k = (n + hh * 6) % 6; return v - v * s * Math.max(0, Math.min(k, 4 - k, 1)); };
+  const hx = (x: number) => Math.round(Math.min(1, Math.max(0, x)) * 255).toString(16).padStart(2, '0');
+  return '#' + hx(f(5)) + hx(f(3)) + hx(f(1));
+}
+/** Fill layers whose linked colour changed get redrawn (called before compositing). */
+export function refreshColorLinks(): boolean {
+  let any = false;
+  for (const X of allLayers()) {
+    if (X.type !== 'fill' || !colorLinkOf(X)) continue;
+    const hx = fillColorHex(X); if ((X as any)._linkHex !== hx) { (X as any)._linkHex = hx; X.fillDirty = true; X.thumbDirty = true; any = true; }
+  }
+  return any;
+}
 export function fillUniform(L: FillLayer, ch: Ch): number[] {
   const v = L.fill.ch[ch].v;
-  if (ch === 'color') { const [r, g, b] = hexToRgb(v); return [r, g, b, 1]; }
+  if (ch === 'color') { const [r, g, b] = hexToRgb(fillColorHex(L)); return [r, g, b, 1]; }
   if (ch === 'normal') return [0.5, 0.5, 1, 1];
   return [v, v, v, 1];
 }
@@ -442,6 +471,11 @@ export function clearLayer(L = activeLayer()) {
   pixelEdit(L, L.rt as any, Object.keys(L.rt), 'clear layer', (_k, _o, nu) => fillRT(nu, [0, 0, 0, 0]));
 }
 
+/** Wipe what was painted into mask paint effects (one undo step each), keeping the effects. */
+export function clearMaskPaint(L: Layer, only?: MaskEffect) {
+  for (const e of only ? [only] : L.mask?.effects || []) if (e.type === 'paint' && e.rts.m) pixelEdit(L, e.rts as any, ['m'], 'clear mask paint', (_k, _o, nu) => fillRT(nu, [0, 0, 0, 0]), e);
+}
+
 // ---------------------------------------------------------------- thumbnails
 const TH0 = 40;
 const thumbRTs = new Map<number, ReturnType<typeof makeRT>>();
@@ -475,7 +509,7 @@ export function updateThumbs(budget = 6): boolean {
     if (!L.thumbDirty || left <= 0) continue;
     L.thumbDirty = false; changed = true; left -= L.mask ? 2 : 1;
     if (L.type === 'paint') L.thumb = rtToCanvas(L.rt.color!.texture, 0, L.thumb, true);
-    else if (L.type === 'fill') L.thumb = L.fillRT.color ? rtToCanvas(L.fillRT.color.texture, 0, L.thumb) : swatch(L.thumb, L.fill.ch.color.on ? L.fill.ch.color.v : '#3a3a3a');
+    else if (L.type === 'fill') L.thumb = L.fillRT.color ? rtToCanvas(L.fillRT.color.texture, 0, L.thumb) : swatch(L.thumb, L.fill.ch.color.on ? fillColorHex(L) : '#3a3a3a');
     if (L.mask) L.mask.thumb = rtToCanvas(L.mask.rt.texture, 1, L.mask.thumb);
   }
   if (changed) bus.emit('thumbs');
@@ -487,7 +521,7 @@ export function layerPreview(L: Layer, what: 'content' | 'mask' | number, size =
   if (what === 'mask') return L.mask ? rtToCanvas(L.mask.rt.texture, 1, undefined, false, size) : null;
   if (typeof what === 'number') { const e = L.mask?.effects.find((x) => x.id === what); const t = e && (e.rts.m || e.src); return t ? rtToCanvas(t.texture, e!.rts.m ? 0 : 1, undefined, !!e!.rts.m, size) : null; }
   if (L.type === 'paint') return rtToCanvas(L.rt.color!.texture, 0, undefined, true, size);
-  if (L.type === 'fill') return L.fillRT.color ? rtToCanvas(L.fillRT.color.texture, 0, undefined, false, size) : swatch(undefined, L.fill.ch.color.on ? L.fill.ch.color.v : '#3a3a3a', size);
+  if (L.type === 'fill') return L.fillRT.color ? rtToCanvas(L.fillRT.color.texture, 0, undefined, false, size) : swatch(undefined, L.fill.ch.color.on ? fillColorHex(L) : '#3a3a3a', size);
   return null;
 }
 export const resNow = () => RES;

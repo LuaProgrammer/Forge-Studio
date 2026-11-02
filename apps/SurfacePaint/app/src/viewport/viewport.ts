@@ -30,7 +30,7 @@ import { pathEdit, flushPathRenders, syncSelectedPath, layerPaths, selectPath, m
 import { M, modelScale, uvLineGeometry } from '../core/model';
 import { composite } from '../layers/compositor';
 import { updateThumbs } from '../layers/layers';
-import { applyPath, live, flushDabs, raycastAt, worldPerPixel, symVariants, beginStroke, endStroke, strokeStart, strokeTo, drag, pathDabs, straightLine, path, pathCurve, pathSegments, pathSnap, commitPathEdit, Anchor, polyFacesAt, polyFillFaces, facesGeometry, pickAt, readAt, dab2D, pickHook, polyFacesFrom, faceAtUV, facesUVGeometry, edgeDistUV, polyInfo, stampTangent, PT, facesInScreenShape, withSymmetryFaces } from '../painting/stroke';
+import { applyPath, live, flushDabs, raycastAt, worldPerPixel, symVariants, beginStroke, endStroke, strokeStart, strokeTo, drag, pathDabs, straightLine, path, pathCurve, pathSegments, pathSnap, commitPathEdit, Anchor, polyFacesAt, polyFillFaces, facesGeometry, pickAt, readAt, dab2D, pickHook, polyFacesFrom, faceAtUV, facesUVGeometry, edgeDistUV, polyInfo, stampTangent, PT, facesInScreenShape, withSymmetryFaces, brushLocalR, brushUVR } from '../painting/stroke';
 import { getTex } from '../core/textures';
 import { xsel, xformHit, xformStart, xformMove, xformEnd, drawXform, clearXform, XF_CURSOR, arcOf, arcDragPoint, moveArcBy, newArcAt, setArc, regenArc, arcFromScreenBox } from '../paths/pathshape';
 
@@ -199,7 +199,7 @@ export function applyDisplay() {
 }
 
 // ---------------------------------------------------------------- 2D view
-const v2 = { cx: 0.5, cy: 0.5, zoom: 0, scene: new THREE.Scene(), cam: new THREE.OrthographicCamera(0, 1, 1, 0, -1, 1), lines: null as THREE.LineSegments | null };
+const v2 = { cx: 0.5, cy: 0.5, zoom: 0, /** view turn in radians (Alt + left drag) */ rot: 0, scene: new THREE.Scene(), cam: new THREE.OrthographicCamera(0, 1, 1, 0, -1, 1), lines: null as THREE.LineSegments | null };
 const plane2D = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).translate(0.5, 0.5, 0), mat2D);
 v2.scene.add(plane2D);
 const border2D = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.PlaneGeometry(1, 1).translate(0.5, 0.5, 0)), new THREE.LineBasicMaterial({ color: 0x777777 }));
@@ -222,13 +222,16 @@ snap2D.rect = () => (canvas ? rects().r2 : null); snap2D.toUV = (x, y) => screen
 function zoom2D(r: DOMRect) { return Math.min(r.width, r.height) * 0.9 * Math.pow(2, v2.zoom); }
 export function screenToUV(x: number, y: number) {
   const { r2 } = rects(); if (!r2) return null; const z = zoom2D(r2);
-  return { u: v2.cx + (x - (r2.left + r2.width / 2)) / z, v: v2.cy - (y - (r2.top + r2.height / 2)) / z, z };
+  const sx = (x - (r2.left + r2.width / 2)) / z, sy = -(y - (r2.top + r2.height / 2)) / z; const c = Math.cos(v2.rot), s = Math.sin(v2.rot);
+  return { u: v2.cx + c * sx + s * sy, v: v2.cy - s * sx + c * sy, z };
 }
 export function uvToScreen(u: number, v: number) {
   const { r2 } = rects(); if (!r2) return null; const z = zoom2D(r2);
-  return { x: r2.left + r2.width / 2 + (u - v2.cx) * z, y: r2.top + r2.height / 2 - (v - v2.cy) * z };
+  const du = u - v2.cx, dv = v - v2.cy; const c = Math.cos(v2.rot), s = Math.sin(v2.rot);
+  return { x: r2.left + r2.width / 2 + (c * du - s * dv) * z, y: r2.top + r2.height / 2 - (s * du + c * dv) * z };
 }
-export function frame2D() { v2.cx = 0.5; v2.cy = 0.5; v2.zoom = 0; requestRender(); }
+/** Frame the texture: centred, fitted and straight again. */
+export function frame2D() { v2.cx = 0.5; v2.cy = 0.5; v2.zoom = 0; v2.rot = 0; requestRender(); }
 
 // ---------------------------------------------------------------- overlays
 const ringGeo = new THREE.RingGeometry(0.93, 1, 64);
@@ -496,7 +499,7 @@ export function updateCursor(x: number, y: number) {
   hideRings();
   if (!M.model || S.mode === 'bake' || !PAINT_TOOLS.includes(S.tool) || orbiting) { requestRender(); return null; }
   const hit = raycastAt(x, y); if (!hit) { requestRender(); return null; }
-  const wr = (S.brush.size / 2) * worldPerPixel(hit.world);
+  const wr = brushLocalR(S.brush.size, hit.world) * modelScale();
   const vars = symVariants(); const nm = new THREE.Matrix3().getNormalMatrix(modelMesh.matrixWorld);
   const square = !!S.brush.alpha; const atex = square ? brushAlphaTex() : null;
   const lone = PREFS.symHideCursors && !!live.stroke; // only the real cursor while a stroke is going
@@ -534,7 +537,7 @@ function moveCursor2D(x: number, y: number) {
   const m2 = new THREE.Matrix4();
   if (on) {
     const uv = screenToUV(x, y)!; cursor2D.userData.uv = [uv.u, uv.v];
-    m2.copy(cursor2DMatrix(uv.u, uv.v, S.brush.size / 2 / uv.z));
+    m2.copy(cursor2DMatrix(uv.u, uv.v, brushUVR(S.brush.size, uv.z)));
     cursor2D.matrixAutoUpdate = false; cursor2D.matrix.copy(m2); cursor2D.matrixWorldNeedsUpdate = true;
   }
   const atex = on && S.brush.alpha ? brushAlphaTex() : null;
@@ -694,8 +697,9 @@ function render() {
     const solo2 = S.mode === 'bake' ? null : soloTex();
     mat2D.uniforms.uTex.value = solo2 || (mm ? mm.texture : G.out[ch].texture); mat2D.uniforms.uMask.value = G.mask.texture; mat2D.uniforms.uMode.value = solo2 ? 1 : vm.mode === 1 ? 1 : vm.mode === 3 ? 3 : 0;
     const zoom = zoom2D(r2);
-    if (S.mode !== 'bake' && cursor2D.visible && cursor2D.userData.uv) { const m = cursor2DMatrix(cursor2D.userData.uv[0], cursor2D.userData.uv[1], (S.brush.size / 2) / zoom); cursor2D.matrix.copy(m); cursor2D.matrixWorldNeedsUpdate = true; alphaPrev2D.matrix.copy(m); alphaPrev2D.matrixWorldNeedsUpdate = true; }
-    v2.cam.left = v2.cx - w / 2 / zoom; v2.cam.right = v2.cx + w / 2 / zoom; v2.cam.top = v2.cy + hh / 2 / zoom; v2.cam.bottom = v2.cy - hh / 2 / zoom; v2.cam.updateProjectionMatrix();
+    if (S.mode !== 'bake' && cursor2D.visible && cursor2D.userData.uv) { const m = cursor2DMatrix(cursor2D.userData.uv[0], cursor2D.userData.uv[1], brushUVR(S.brush.size, zoom)); cursor2D.matrix.copy(m); cursor2D.matrixWorldNeedsUpdate = true; alphaPrev2D.matrix.copy(m); alphaPrev2D.matrixWorldNeedsUpdate = true; }
+    v2.cam.left = -w / 2 / zoom; v2.cam.right = w / 2 / zoom; v2.cam.top = hh / 2 / zoom; v2.cam.bottom = -hh / 2 / zoom;
+    v2.cam.position.set(v2.cx, v2.cy, 0); v2.cam.rotation.set(0, 0, -v2.rot); v2.cam.updateMatrixWorld(); v2.cam.updateProjectionMatrix();
     if (v2.lines) v2.lines.visible = S.disp.wire;
     const tm = renderer.toneMapping; renderer.toneMapping = THREE.NoToneMapping;
     renderer.setViewport(x, 0, w, hh); renderer.setScissor(x, 0, w, hh); renderer.setScissorTest(true);
@@ -730,7 +734,7 @@ function resize() {
 // ---------------------------------------------------------------- input
 let orbiting = false;
 let movePrev: THREE.Vector3 | null = null;
-let gesture: null | { kind: 'stroke' | 'stroke2d' | 'anchor' | 'pan2d' | 'zoom2d' | 'envrot' | 'poly' | 'movepath' | 'decal' | 'sun' | 'stencil' | 'polyshape' | 'line' | 'line2d' | 'brushadj' | 'pxform' | 'arcbox' | 'sunswing' | 'sungizmo' | 'symdrag' | 'gizmo'; id: number; mode?: string; v2?: number; moved?: boolean; ox?: number; oy?: number; idx?: number; x?: number; y?: number; v?: number; lu?: number; lv?: number; rem?: number; sx?: number; sy?: number; ss?: number; sr?: number } = null;
+let gesture: null | { kind: 'rot2d' | 'stroke' | 'stroke2d' | 'anchor' | 'pan2d' | 'zoom2d' | 'envrot' | 'poly' | 'movepath' | 'decal' | 'sun' | 'stencil' | 'polyshape' | 'line' | 'line2d' | 'brushadj' | 'pxform' | 'arcbox' | 'sunswing' | 'sungizmo' | 'symdrag' | 'gizmo'; id: number; mode?: string; v2?: number; moved?: boolean; ox?: number; oy?: number; idx?: number; x?: number; y?: number; v?: number; lu?: number; lv?: number; rem?: number; sx?: number; sy?: number; ss?: number; sr?: number } = null;
 let lastStrokeEnd: THREE.Vector3 | null = null;
 /** Where the last 2D stroke or line ended (Shift+click in the 2D view continues from there). */
 let lastUVEnd: { u: number; v: number } | null = null;
@@ -829,6 +833,8 @@ function onPointerDownCapture(e: PointerEvent) {
     const uv = screenToUV(e.clientX, e.clientY)!;
     if (paintable && S.tool === 'picker') { pickAt(new THREE.Vector2(uv.u, uv.v)); bus.emit('set-tool', 'brush'); return; }
     if (e.button === 0 && !e.altKey && S.mode !== 'bake' && S.tool === 'decal' && decalDown(e.clientX, e.clientY)) { gesture = { kind: 'decal', id: e.pointerId }; return; }
+    // Alt + left drag turns the 2D view (Shift: 15° steps); the frame button straightens it again
+    if (e.button === 0 && e.altKey) { gesture = { kind: 'rot2d', id: e.pointerId, x: e.clientX, y: e.clientY, v: v2.rot, v2: Math.atan2(e.clientY - (r2!.top + r2!.height / 2), e.clientX - (r2!.left + r2!.width / 2)) }; canvas.style.cursor = 'grabbing'; return; }
     if (e.button === 0 && !e.altKey && S.mode !== 'bake' && S.tool === 'geo' && M.model) { geoClick(e.clientX, e.clientY, e.shiftKey); gesture = { kind: 'pan2d', id: e.pointerId, x: e.clientX, y: e.clientY }; return; }
     if (e.button === 0 && !e.altKey && S.mode !== 'bake' && S.tool === 'poly' && M.model) {
       const f = faceAtUV(uv.u, uv.v);
@@ -843,7 +849,7 @@ function onPointerDownCapture(e: PointerEvent) {
       const pr = e.pointerType === 'pen' ? e.pressure || 0.5 : 1;
       const sp = snapScreen(e.clientX, e.clientY); const su = sp.snapped ? screenToUV(sp.x, sp.y)! : uv;
       gesture = { kind: 'stroke2d', id: e.pointerId, lu: su.u, lv: su.v, rem: 0, ox: sp.x, oy: sp.y };
-      dab2D(su.u, su.v, S.brush.size / 2 / uv.z, pr); return;
+      dab2D(su.u, su.v, brushUVR(S.brush.size, uv.z), pr); return;
     }
     gesture = { kind: 'pan2d', id: e.pointerId, x: e.clientX, y: e.clientY };
     return;
@@ -1037,7 +1043,7 @@ function onPointerMove(e: PointerEvent) {
       let mx = e.clientX, my = e.clientY; const R = lazyR();
       if (R > 0) { const dx = mx - gesture.ox!, dy = my - gesture.oy!, d = Math.hypot(dx, dy); if (d > R) { gesture.ox! += (dx * (d - R)) / d; gesture.oy! += (dy * (d - R)) / d; } mx = gesture.ox!; my = gesture.oy!; drawLazy(mx, my, e.clientX, e.clientY); }
       const uv = screenToUV(mx, my)!; const pr = e.pointerType === 'pen' ? e.pressure || 0.5 : 1;
-      const r = S.brush.size / 2 / uv.z; const step = Math.max(r * 2 * S.brush.spacing, 1 / 4096);
+      const r = brushUVR(S.brush.size, uv.z); const step = Math.max(r * 2 * S.brush.spacing, 1 / 4096);
       const du = uv.u - gesture.lu!, dv = uv.v - gesture.lv!, d = Math.hypot(du, dv);
       let t = gesture.rem! ? step - gesture.rem! : step;
       while (t <= d) { dab2D(gesture.lu! + du * (t / d), gesture.lv! + dv * (t / d), r, pr); t += step; }
@@ -1048,7 +1054,15 @@ function onPointerMove(e: PointerEvent) {
     } else if (gesture.kind === 'pan2d') {
       const { r2 } = rects(); if (!r2) return;
       const zoom = Math.min(r2.width, r2.height) * 0.9 * Math.pow(2, v2.zoom);
-      v2.cx -= (e.clientX - gesture.x!) / zoom; v2.cy += (e.clientY - gesture.y!) / zoom; gesture.x = e.clientX; gesture.y = e.clientY; requestRender();
+      const dx = (e.clientX - gesture.x!) / zoom, dy = -(e.clientY - gesture.y!) / zoom; const c = Math.cos(v2.rot), s = Math.sin(v2.rot);
+      v2.cx -= c * dx + s * dy; v2.cy -= -s * dx + c * dy; gesture.x = e.clientX; gesture.y = e.clientY; requestRender();
+    } else if (gesture.kind === 'rot2d') {
+      const { r2 } = rects(); if (!r2) return;
+      // turn about the view's centre, following the cursor around it
+      const a = Math.atan2(e.clientY - (r2.top + r2.height / 2), e.clientX - (r2.left + r2.width / 2));
+      let rot = gesture.v! - (a - gesture.v2!);
+      if (e.shiftKey) { const st = Math.PI / 12; rot = Math.round(rot / st) * st; }
+      v2.rot = Math.atan2(Math.sin(rot), Math.cos(rot)); requestRender();
     } else if (gesture.kind === 'sunswing') {
       const d = S.disp; const dx = e.clientX - gesture.x!, dy = e.clientY - gesture.y!; gesture.x = e.clientX; gesture.y = e.clientY;
       if (d.sunCam) { d.sunCamAz = ((d.sunCamAz + dx * 0.4 + 540) % 360) - 180; d.sunCamEl = clamp(d.sunCamEl - dy * 0.3, -85, 89); }
@@ -1079,6 +1093,7 @@ function onPointerUp(e: PointerEvent) {
   orbiting = false; controls.enabled = true;
   if (navMode() || controls.mouseButtons.LEFT !== (altHeld ? THREE.MOUSE.ROTATE : -1)) { setAlt(altHeld); canvasNavCursor(); }
   if (!gesture || e.pointerId !== gesture.id) return;
+  if (gesture.kind === 'rot2d') canvas.style.cursor = '';
   if (gesture.kind === 'stroke') { lastStrokeEnd = drag.lastLocal ? drag.lastLocal.clone() : null; if (S.tool === 'particle' && live.stroke) particleRelease(); else endStroke(); }
   if (gesture.kind === 'stroke2d') { lastUVEnd = { u: gesture.lu!, v: gesture.lv! }; endStroke(); }
   if (gesture.kind === 'stroke' || gesture.kind === 'stroke2d') drawLazy(0, 0, 0, 0, true);
@@ -1097,7 +1112,7 @@ function onPointerUp(e: PointerEvent) {
       const click = Math.hypot(gesture.sx! - gesture.x!, gesture.sy! - gesture.y!) < 4;
       const from = click ? lastUVEnd : { u: a.u, v: a.v }; const to = click ? { u: a.u, v: a.v } : { u: b.u, v: b.v };
       if (from && beginStroke(mode, { useDepth: false })) {
-        const r = S.brush.size / 2 / a.z; const step = Math.max(r * 2 * S.brush.spacing, 1 / 4096);
+        const r = brushUVR(S.brush.size, a.z); const step = Math.max(r * 2 * S.brush.spacing, 1 / 4096);
         const du = to.u - from.u, dv = to.v - from.v, d = Math.hypot(du, dv);
         for (let t = 0; t <= d + 1e-9; t += step) dab2D(from.u + (d ? (du * t) / d : 0), from.v + (d ? (dv * t) / d : 0), r, 1);
         endStroke('line');
@@ -1152,12 +1167,10 @@ function onWheel(e: WheelEvent) {
   const { r2 } = rects();
   if (inRect(r2, e.clientX, e.clientY)) {
     e.preventDefault(); e.stopImmediatePropagation();
-    const r = r2!; const fit = Math.min(r.width, r.height) * 0.9;
-    const z0 = fit * Math.pow(2, v2.zoom);
-    const ux = v2.cx + (e.clientX - (r.left + r.width / 2)) / z0, uy = v2.cy - (e.clientY - (r.top + r.height / 2)) / z0;
+    // zoom about the point under the cursor (it stays put)
+    const a = screenToUV(e.clientX, e.clientY)!;
     v2.zoom = clamp(v2.zoom - Math.sign(e.deltaY) * 0.25, -2, 6);
-    const z1 = fit * Math.pow(2, v2.zoom);
-    v2.cx = ux - (e.clientX - (r.left + r.width / 2)) / z1; v2.cy = uy + (e.clientY - (r.top + r.height / 2)) / z1;
+    const b = screenToUV(e.clientX, e.clientY)!; v2.cx += a.u - b.u; v2.cy += a.v - b.v;
     requestRender();
   }
 }

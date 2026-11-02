@@ -30,6 +30,9 @@ export const PREFS = {
   /** Depth arrows on a selected planar decal in Surface mode (off: the Depth slider and the gizmo's Z handle set it). */
   decDepthArrows: false,
   /** Lazy mouse: the circle around the brush (the string's reach) while painting, its colour and strength. */
+  /** Brush size: 'model' keeps what it covers on the model when you zoom (Substance's default), 'screen' keeps its
+   *  size on the screen (it covers more of the model when zoomed out). */
+  brushSpace: 'model' as 'model' | 'screen',
   lazyCircle: true, lazyColor: '#000000', lazyOpacity: 0.3,
   /** 'sphere', or 'custom:<path in the Library>' for one of your models (library/previewmodels.ts). */
   matModel: 'sphere' as string, smartModel: 'sphere' as string, genModel: 'sphere' as string, filterModel: 'sphere' as string,
