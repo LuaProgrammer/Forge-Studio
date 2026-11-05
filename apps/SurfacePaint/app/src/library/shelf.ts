@@ -19,6 +19,7 @@ import { toast } from '../ui/toast';
 import { ASSET_MIME } from '../layers/layerspanel';
 import * as C from '../ui/commands';
 import { libraryHelp } from '../ui/dialogs';
+import { importAssets } from './importer';
 
 type Cat = 'all' | 'favs' | 'smart' | 'materials' | 'alphas' | 'procedural' | 'decals' | 'hdris' | 'smartmasks' | 'generators' | 'filters' | 'brushes';
 // in groups (a thin divider between them), like Substance's shelf: everything; materials; painting; effects; lighting.
@@ -124,9 +125,14 @@ export function mountShelf(el: HTMLElement) {
   const foot = h('div.shelf-foot', {}, viewBtns, info, h('div.grow'), sizeBox,
     iconBtn('refresh', 'Rescan the Library folder', () => C.refreshLibrary()),
     iconBtn('folder', 'Open your Custom Imports folder (drop materials, alphas, decals and HDRIs into its subfolders)', () => C.openFolder('library', 'Custom Imports')),
-    iconBtn('plus', 'Add assets: where to get them and where they go', () => libraryHelp()));
+    iconBtn('plus', 'Add assets: drop downloaded textures, .zip material downloads, decals or skies and they are sorted into your Library', () => importAssets()));
   root.append(h('div.shelf-body', {}, crumb, top, grid, foot));
   bus.on('library', () => { renderCats(); renderGrid(); });
+  bus.on('shelf-cat', (c: Cat) => { st.cat = c; st.q = ''; search.value = ''; persist(); renderCats(); renderGrid(); });
+  // files dragged in from Explorer open the Add assets window with them
+  root.addEventListener('dragover', (e) => { if (e.dataTransfer?.types.includes('Files')) { e.preventDefault(); root.classList.add('file-over'); } });
+  root.addEventListener('dragleave', (e) => { if (!root.contains(e.relatedTarget as Node)) root.classList.remove('file-over'); });
+  root.addEventListener('drop', (e) => { const fs = [...(e.dataTransfer?.files || [])]; root.classList.remove('file-over'); if (!fs.length) return; e.preventDefault(); void importAssets(fs); });
   let smartT: any = 0;
   bus.on('library-thumb', (id: string) => {
     if (st.cat === 'smart' || (st.cat === 'all' && grid.querySelector('.card.smart .card-wait'))) { clearTimeout(smartT); smartT = setTimeout(renderGrid, 200); if (st.cat === 'smart') return; }
@@ -206,7 +212,7 @@ function renderGrid() {
       all: 'The library is empty. Put materials, alphas, decals and HDRIs in <span class="mono">Library\\Custom Imports</span>, then press refresh.',
     }[st.cat];
     const p = h('div.empty', {}, h('p', { html: msg }));
-    if (!st.q && ['materials', 'alphas', 'decals', 'hdris', 'all'].includes(st.cat)) p.appendChild(h('button.btn.small', { type: 'button', text: 'Where to get them', onclick: libraryHelp }));
+    if (!st.q && ['materials', 'alphas', 'decals', 'hdris', 'all'].includes(st.cat)) p.append(h('button.btn.small.primary', { type: 'button', text: 'Add assets…', onclick: () => importAssets() }), h('button.btn.small', { type: 'button', text: 'Where to get them', onclick: libraryHelp }));
     grid.appendChild(p); return;
   }
   let last = '';

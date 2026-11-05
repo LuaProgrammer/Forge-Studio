@@ -99,6 +99,8 @@ The default layout matches Substance Painter 9/10: the Assets panel on the left,
 
 ## Brush
 
+**Colours**: the eyedropper in the colour picker (and the eyedropper button beside *Pick from model*) takes a colour from anywhere on the screen, also outside SurfacePaint's window: click the pixel; right-click or Esc cancels. In the desktop app the click is only used for picking.
+
 **Brush keys, as in Substance Painter:** Ctrl + right-drag changes the size (sideways) and hardness (up and down); Ctrl + left-drag changes the flow (sideways) and angle (up and down), in the 3D and 2D views, with the values shown by the cursor. With the Clone tool, a Ctrl+click that does not move still sets the source. **D** turns **Lazy mouse** on and off: the brush trails the cursor on a string (its length is *Lazy distance* in the Brush section) for smooth, steady lines; the string shows while you paint. The Decal tool is on **5**.
 
 **Straight lines:** Shift+drag draws a straight line (15° steps; hold Ctrl for any angle) and Shift+click continues from where the last stroke ended, in the 3D view and in the 2D view.
@@ -125,6 +127,8 @@ Two panels. **Tool properties** always shows the active tool: for the painting t
 
 The Assets panel works like Substance's: *All libraries* at the top, the search box (the chip shows the type you are filtering; × clears it) and a row of type tabs: all assets, favourites, smart materials, materials, alphas, decals, environments, smart masks and brush presets. Docked wide at the bottom, the search sits on the left and the tabs on the right. The bottom row switches between thumbnails and a list, sets the thumbnail size, rescans and opens your Custom Imports folder.
 
+- **Add assets** (the **+** at the bottom, or drag files from Explorer onto the panel): drop what you downloaded and SurfacePaint sorts it. Texture maps of one material (base colour, normal, roughness… or a .zip download) become a material, a picture on its own a decal (or a brush alpha when it is grey), .hdr / .exr files an HDRI. Every guess (and each map's channel) can be changed before *Import*; files are copied into `Library\Custom Imports`.
+- **Update a saved preset**: right-click a layer › *Update smart material*, a mask › *Update smart mask*, or a generator / filter's menu › *Update the preset it came from*. Your own presets are written over; a shipped one gets your version beside it in Custom Imports.
 - **Right-click** any asset to add it to your **favourites** or give it **tags**. Typing a word finds names and tags; `#rust` finds only that tag.
 - **Brush presets**: *Save as preset…* at the top of the Brush tab keeps the brush, its alpha, the material and the tool in `Library\Custom Imports\Brushes`. Double-click one to use it.
 - **Smart masks**: right-click a layer's mask › *Save as smart mask…* keeps its generators, fills, levels and filters in `Library\Custom Imports\Smart Masks`. Drag one onto a layer (or double-click with a layer selected) to put that mask on it.
@@ -162,6 +166,11 @@ Hover a tool in the tool strip for a card that explains it and how to use it (it
 ## Layers
 
 - **Blend modes**: the full Substance list (Normal, Disable, Replace, Multiply, Divide, Darken, Lighten, Linear dodge, Subtract, Difference, Exclusion, Signed addition, Overlay, Screen, burns and dodges, the lights, Tint, Saturation, Color, Value and the three normal-map modes). Folders also have Passthrough.
+- **Mask effects** blend with the same full list (apart from the normal-map modes).
+- **Default names** count on from the highest one in the stack (Layer 3 after Layer 2), and start at 1 again when none is left.
+- **Transform** (Properties, every paint layer, fill layer and folder): offset, rotation and scale in the UV square, mirror X / Y, *Repeat* or *Empty* where the content leaves a gap, and *Move the mask too*. A folder's transform moves everything inside it. On a paint layer, *Apply to the paint* moves the pixels for good so new strokes land under the cursor again.
+- **Texture set resolution**: the size beside each set in the Texture set list is a menu; each set can have its own size (Texture set settings › Size changes the selected set, *Use this size for every set* all of them).
+- **Texture sets in the viewport**: hovering a set in the list hatches it in blue on the model. Hold **Ctrl+Alt** over the model to see which set is under the cursor; **Ctrl+Alt+click** paints that set. With a brush over another set, a note at the bottom says so. Right-click a set › *Focus the camera on it*.
 - **Double-click** a folder (or its arrow) to fold or unfold it; on a layer with mask effects it shows or hides them.
 - **Layer effects** (right-click › *Add layer effect*, or the Effects tab): Hue / saturation, Levels, Brightness / contrast, Blur, Sharpen, Warp and Invert on the layer's own paint or fill, before it blends. Layers with effects show a purple **fx**.
 - **Fill projection**: UV, tri-planar, planar, spherical or cylindrical (with the axis).
@@ -178,6 +187,8 @@ Help › Controls lists every key. **Edit › Preferences › Shortcuts** lets y
 Tool 4 lights up the faces under the cursor, in the 3D view and in the 2D (UV) view (blue by default; change it in Edit › Preferences). **Polygon** fills the quad or n-gon as modelled, **Edge loop** the ring of quads along the edge nearest the cursor, like Alt+click in Blender. Click (or drag across several) to fill them with the current material; Shift erases. **W** (or the Wireframe button) shows the mesh edges. Choose what a click selects: Triangle, Face (flat area up to an edge angle), UV island, Mesh piece, or Part. On a fill layer it paints the layer's mask, so you can put a library material on exactly the polygons you want.
 
 ## Decals and text
+
+Each decal or text is a **fill layer** of its own: the decal's shape is the bottom of the layer's mask, so mask effects (edge wear, levels, blur) work on it, and Properties › *Decal channels* sets each channel to the decal's own picture, the fill's value or material, or off. Decal layers in older projects become fill layers when opened. With symmetry on, a decal and its mirrored copy are cut at the mirror plane so the halves meet in the middle; turning that mirror off removes the copy.
 
 Tool 5 (or D). Pick an image (a Decal or Alpha from the shelf, or **Import image…**) or switch the source to **Text**, then click the model. Text can use the built-in fonts or any font installed on this PC (they are listed from your Windows Fonts folders), with bold, italic, outline, letter spacing, several lines and a bend along an arc.
 

@@ -9,6 +9,8 @@ import { evalMask, maskRefsChanged, usesAnchor, anchorUse } from './masks';
 import { live, setSrc } from '../painting/stroke';
 import { geoCover } from './geomask';
 import { hasCfx, applyCfx, constTex } from './contentfx';
+import { chainXf, xfTexture, type XfState } from './layerxf';
+import { decalChannel } from '../decals/decals';
 import type { RT } from '../gl/gpu';
 
 function dilateInto(src: RT, other: RT, final: RT, first: boolean) {
@@ -20,11 +22,11 @@ function dilateInto(src: RT, other: RT, final: RT, first: boolean) {
   });
 }
 
-interface Leaf { L: Layer; op: Record<Ch, number>; chain: RT | null }
+interface Leaf { L: Layer; op: Record<Ch, number>; chain: RT | null; xf: XfState | null }
 /** Visible leaves bottom to top, with folder opacity and folder masks folded in. */
 function leaves(): Leaf[] {
   const out: Leaf[] = [];
-  const rec = (list: Layer[], op: Record<Ch, number>, chain: RT | null, depth: number) => {
+  const rec = (list: Layer[], op: Record<Ch, number>, chain: RT | null, depth: number, xf: XfState | null) => {
     for (const L of list) {
       if (!L.visible) continue;
       const o = {} as Record<Ch, number>; for (const c of CH) o[c] = op[c] * L.cho[c];
@@ -37,12 +39,12 @@ function leaves(): Leaf[] {
         };
         if (L.mask && L.mask.enabled) mul(L.mask.rt, depth * 2);
         const gc = geoCover(L); if (gc) mul(gc, depth * 2 + 1);
-        rec(L.children, o, ch, depth + 1);
-      } else out.push({ L, op: o, chain });
+        rec(L.children, o, ch, depth + 1, chainXf(xf, L));
+      } else out.push({ L, op: o, chain, xf: chainXf(xf, L) });
     }
   };
   const one = {} as Record<Ch, number>; for (const c of CH) one[c] = 1;
-  rec(S.layers, one, null, 0);
+  rec(S.layers, one, null, 0, null);
   return out;
 }
 
@@ -115,7 +117,10 @@ function compositeChannel(ch: Ch, list: Leaf[], stopAfter?: Layer, base?: number
     if (kept) { copyInto(kept, src); from = si; _belowStats.hits++; } else keepAt = si;
   }
     for (let li = from; li < list.length; li++) {
-      const { L, op, chain } = list[li];
+      const { L, op, chain, xf } = list[li];
+      // the layer's transform (its own and its folders'): content and, unless turned off, its mask
+      const mT = (L: Layer) => (xf && xf.mask ? xfTexture(L.mask!.rt.texture, xf, 1, 'mask') : L.mask!.rt.texture);
+      const cT = (t: import('three').Texture) => (xf ? xfTexture(t, xf, 0, ch) : t);
       if (li === keepAt) {
         const lowp = (RES > 2048 || _belowStats.lowp) && ch !== 'height' && ch !== 'normal';
         const k = below.rts[ch] = makeRT(RES, RES, lowp ? {} : { type: HF }); copyInto(src, k); _belowStats.fills++;
@@ -124,25 +129,28 @@ function compositeChannel(ch: Ch, list: Leaf[], stopAfter?: Layer, base?: number
       const gc = geoCover(L); u.uHasGeo.value = gc ? 1 : 0; u.uGeoT.value = gc ? gc.texture : null;
       // emission: an opaque base colour on top covers the glow underneath, even when the layer paints no emissive itself
       if (ch === 'emis' && S.disp.glowCover !== false && op.color > 0 && (L.chb.color === 0 || L.chb.color === 9)) {
-        const fillCovers = L.type === 'fill' && L.fill.ch.color.on && !L.fill.ch.emis.on;
+        const fillCovers = L.type === 'fill' && ((L as any).decalLayer ? decalChannel(L, 'color') !== 'none' && decalChannel(L, 'emis') === 'none' : L.fill.ch.color.on && !L.fill.ch.emis.on);
         const paintCovers = L.type === 'paint' && !!L.rt.color;
         if (fillCovers || paintCovers) {
           u.uPrev.value = src.texture; u.uOpacity.value = op.color; u.uBlend.value = 0; u.uOcc.value = 1; u.uSOn.value = 0; u.uHasErase.value = 0; u.uHasPErase.value = 0;
           const hasMask = !!(L.mask && L.mask.enabled);
-          u.uHasLMask.value = hasMask ? 1 : 0; u.uMaskT.value = hasMask ? L.mask!.rt.texture : null;
+          u.uHasLMask.value = hasMask ? 1 : 0; u.uMaskT.value = hasMask ? mT(L) : null;
           u.uHasChain.value = chain ? 1 : 0; u.uChain.value = chain ? chain.texture : null;
-          if (L.type === 'paint') { u.uKind.value = 0; u.uLayer.value = L.rt.color!.texture; }
-          else { const ft = L.fillRT.color; u.uKind.value = ft ? 2 : 1; u.uFillTex.value = ft ? ft.texture : null; u.uFill.value.set(0, 0, 0, 1); }
-          pass(matComp, dst); [src, dst] = [dst, src]; u.uOcc.value = 0;
+          if (L.type === 'paint') { u.uKind.value = 0; u.uLayer.value = cT(L.rt.color!.texture); }
+          else if (decalChannel(L, 'color') === 'decal' && (L as any).prt?.color) { u.uKind.value = 2; u.uNoA.value = 1; u.uFillTex.value = cT((L as any).prt.color.texture); }
+          else { const ft = L.fillRT.color; u.uKind.value = ft ? 2 : 1; u.uFillTex.value = ft ? cT(ft.texture) : null; u.uFill.value.set(0, 0, 0, 1); }
+          pass(matComp, dst); [src, dst] = [dst, src]; u.uOcc.value = 0; u.uNoA.value = 0;
         }
       }
       if (op[ch] <= 0) continue;
       // a paint layer's normals: painted with the brush's Normal channel (L.rt.normal) and its decals' normal maps (L.prt)
       if (L.type === 'paint' && ch === 'normal' && !L.prt?.normal && !L.rt.normal) continue;
       if (L.type === 'fill' && !L.fill.ch[ch].on) continue;
+      // a decal layer's channel from its decals: their picture, with the shape coming from the mask
+      const dch = decalChannel(L, ch); if (dch === 'none') continue;
       u.uPrev.value = src.texture; u.uOpacity.value = op[ch]; u.uBlend.value = L.chb[ch] ?? 0;
       const hasMask = !!(L.mask && L.mask.enabled);
-      u.uHasLMask.value = hasMask ? 1 : 0; u.uMaskT.value = hasMask ? L.mask!.rt.texture : null;
+      u.uHasLMask.value = hasMask ? 1 : 0; u.uMaskT.value = hasMask ? mT(L) : null;
       u.uHasChain.value = chain ? 1 : 0; u.uChain.value = chain ? chain.texture : null;
       const isLive = !!st && !st.smudge && st.layer === L && !st.effect && L.type === 'paint' && st.keys.includes(ch);
       // live paths and decals of a paint layer sit under its brush strokes, with the same blend, opacity and mask;
@@ -152,7 +160,7 @@ function compositeChannel(ch: Ch, list: Leaf[], stopAfter?: Layer, base?: number
       u.uHasPErase.value = per ? 1 : 0; u.uPErase.value = per ? per.texture : null;
       if (pr) {
         const pe = (L as any).rt.pe as RT | undefined; const erasing = !!st && st.layer === L && !st.effect && st.mode === 'erase';
-        u.uKind.value = 0; u.uLayer.value = pr.texture; u.uHasErase.value = 1; u.uErase.value = pe ? pe.texture : null;
+        u.uKind.value = 0; u.uLayer.value = xf ? xfTexture(pr.texture, xf, 2, ch) : pr.texture; u.uHasErase.value = 1; u.uErase.value = pe ? pe.texture : null;
         if (!pe) u.uHasErase.value = 0;
         u.uSOn.value = erasing && pe ? 1 : 0; if (erasing) { u.uStroke.value = G.stroke.texture; u.uSMode.value = 1; u.uSOpacity.value = st!.opacity; }
         pass(matComp, dst); [src, dst] = [dst, src];
@@ -160,17 +168,22 @@ function compositeChannel(ch: Ch, list: Leaf[], stopAfter?: Layer, base?: number
       }
       if (L.type === 'paint' && ch === 'normal' && !L.rt.normal) continue;
       const fx = hasCfx(L, ch);
-      if (L.type === 'paint') { u.uKind.value = 0; u.uLayer.value = fx ? applyCfx(L, ch, L.rt[ch]!.texture) : L.rt[ch]!.texture; }
+      if (L.type === 'paint') { u.uKind.value = 0; u.uLayer.value = cT(fx ? applyCfx(L, ch, L.rt[ch]!.texture) : L.rt[ch]!.texture); }
+      else if (L.type === 'fill' && dch === 'decal' && (L as any).prt?.[ch]) {
+        u.uKind.value = 2; u.uNoA.value = 1; const t = ((L as any).prt[ch] as RT).texture; u.uFillTex.value = cT(fx ? applyCfx(L, ch, t) : t);
+      }
       else if (L.type === 'fill') {
-        const ft = L.fillRT[ch]; u.uKind.value = ft ? 2 : 1; u.uFillTex.value = ft ? ft.texture : null; u.uFill.value.fromArray(fillUniform(L, ch));
+        const ft = L.fillRT[ch]; u.uKind.value = ft ? 2 : 1; u.uFillTex.value = ft ? cT(ft.texture) : null; u.uFill.value.fromArray(fillUniform(L, ch));
         // content effects work on a texture: a single-value fill becomes one first
-        if (fx) { u.uKind.value = 2; u.uFillTex.value = applyCfx(L, ch, ft ? ft.texture : constTex(fillUniform(L, ch))); }
+        if (fx) { u.uKind.value = 2; u.uFillTex.value = cT(applyCfx(L, ch, ft ? ft.texture : constTex(fillUniform(L, ch)))); }
+        // a plain value moved with gaps left empty: a texture too
+        else if (!ft && xf && xf.wrap === 'none') { u.uKind.value = 2; u.uFillTex.value = cT(constTex(fillUniform(L, ch))); }
       }
       u.uSOn.value = isLive ? 1 : 0;
       if (isLive) { u.uStroke.value = G.stroke.texture; u.uSMode.value = st!.modeCode; u.uSOpacity.value = st!.opacity; u.uSVal.value.fromArray(st!.values[ch]); }
       setSrc(u, isLive ? st : null, ch);
       pass(matComp, dst); [src, dst] = [dst, src];
-      u.uHasPErase.value = 0;
+      u.uHasPErase.value = 0; u.uNoA.value = 0;
     }
   setSrc(u, null, '');
   u.uHasGeo.value = 0; u.uGeoT.value = null;
@@ -200,15 +213,15 @@ void main(){
 /** Bake the given layers (bottom to top; folders count with their contents and opacity) into `into`'s channels. */
 export function mergeLayersInto(layers: Layer[], into: { rt: Partial<Record<Ch, RT>> }, chs: readonly Ch[]) {
   const list: Leaf[] = [];
-  const rec = (ls: Layer[], op: Record<Ch, number>) => {
+  const rec = (ls: Layer[], op: Record<Ch, number>, xf: XfState | null) => {
     for (const L of ls) {
       if (!L.visible) continue;
       const o = {} as Record<Ch, number>; for (const c of CH) o[c] = op[c] * (L.cho[c] ?? 1);
-      if (L.type === 'folder') rec(L.children, o); else list.push({ L, op: o, chain: null });
+      if (L.type === 'folder') rec(L.children, o, chainXf(xf, L)); else list.push({ L, op: o, chain: null, xf: chainXf(xf, L) });
     }
   };
   const one = {} as Record<Ch, number>; for (const c of CH) one[c] = 1;
-  rec(layers, one);
+  rec(layers, one, null);
   for (const L of list.map((x) => x.L)) if (L.type === 'fill' && L.fillDirty) renderFill(L);
   const tmp = makeRT(RES, RES, { type: HF });
   try {

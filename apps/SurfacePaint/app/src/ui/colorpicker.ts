@@ -3,6 +3,8 @@
 // values switches between them; the choice is kept (Preferences). The input's value follows, with its usual 'input'
 // (while dragging) and 'change' (when done) events, so everything that listened to the system picker still works.
 import { h } from '../util';
+import { api } from '../io/api';
+import { toast } from './toast';
 import { PREFS, setPrefs } from '../core/prefs';
 import { icon } from './icons';
 
@@ -26,6 +28,35 @@ const hsvToHsl = (hh: number, s: number, v: number): [number, number, number] =>
 const hslToHsv = (hh: number, s: number, l: number): [number, number, number] => { const v = l + s * Math.min(l, 1 - l); return [hh, v ? 2 * (1 - l / v) : 0, v]; };
 
 let open: { el: HTMLElement; close: () => void } | null = null;
+
+/** Pick a colour from anywhere on the screen, also outside SurfacePaint's window: the desktop app reads the pixel
+ *  under one click (the click itself does nothing else); in a browser, its own eyedropper. `live` gets the colour under
+ *  the mouse while picking. Resolves to the colour, or null when cancelled (right-click or Esc). */
+export async function pickScreenColor(live?: (hex: string) => void): Promise<string | null> {
+  const native = await api.info().then((i: any) => !!i.screenPick).catch(() => false);
+  if (!native) {
+    const ED = (window as any).EyeDropper;
+    if (!ED) { toast('Picking from the screen needs the desktop app (or a Chromium browser).', 'bad'); return null; }
+    try { return (await new ED().open()).sRGBHex; } catch { return null; }
+  }
+  // a cover over the app: the cursor is a crosshair here and a swatch follows it; outside the window the pick still works
+  const sw = h('div.scrpick-sw'); const cover = h('div.scrpick', {}, sw, h('div.scrpick-tip', { text: 'Click anywhere on the screen to take its colour · right-click or Esc to cancel' }));
+  document.body.append(cover);
+  const mv = (e: PointerEvent) => { sw.style.left = e.clientX + 16 + 'px'; sw.style.top = e.clientY + 16 + 'px'; };
+  cover.addEventListener('pointermove', mv);
+  let done = false;
+  const poll = async () => {
+    while (!done) {
+      try { const r = await fetch('/api/screen-color', { cache: 'no-store' }); if (r.ok) { const j = await r.json(); sw.style.background = j.hex; live?.(j.hex); } } catch { /* */ }
+      await new Promise((r) => setTimeout(r, 40));
+    }
+  };
+  void poll();
+  try {
+    const r = await fetch('/api/screen-pick', { method: 'POST' }); const j = await r.json();
+    return j.hex || null;
+  } catch { return null; } finally { done = true; cover.remove(); }
+}
 
 /** Open the picker beside `anchor`; `input` is the colour input it edits. */
 export function openColorPicker(input: HTMLInputElement, anchor: HTMLElement = input) {
@@ -100,10 +131,9 @@ export function openColorPicker(input: HTMLInputElement, anchor: HTMLElement = i
   hexIn.addEventListener('change', () => { const t = hexIn.value.trim().replace(/^#?/, '#'); if (/^#[0-9a-f]{6}$/i.test(t)) { [hh, s, v] = rgbToHsv(...hexToRgb(t)); draw(); emit(true); } else draw(); });
   modeBtn.addEventListener('click', () => { const m = MODES[(MODES.indexOf(mode()) + 1) % MODES.length]; setPrefs({ colorMode: m }); buildRows(); draw(); });
   drop.addEventListener('click', async () => {
-    const ED = (window as any).EyeDropper; if (!ED) return;
-    try { const r = await new ED().open(); [hh, s, v] = rgbToHsv(...hexToRgb(r.sRGBHex)); draw(); emit(true); } catch { /* cancelled */ }
+    const hexv = await pickScreenColor((live) => { [hh, s, v] = rgbToHsv(...hexToRgb(live)); draw(); });
+    if (hexv) { [hh, s, v] = rgbToHsv(...hexToRgb(hexv)); draw(); emit(true); } else { [hh, s, v] = rgbToHsv(...hexToRgb(input.value || start)); draw(); }
   });
-  if (!(window as any).EyeDropper) drop.hidden = true;
   swOld.addEventListener('click', () => { [hh, s, v] = rgbToHsv(...hexToRgb(start)); draw(); emit(true); });
   buildRows(); draw();
   document.body.appendChild(el);

@@ -8,7 +8,7 @@ import { M, checkHealth, renderMask } from '../core/model';
 import { undo as hUndo, redo as hRedo, clearHistory, history, H, pushHistory, structEntry, beginGroup, endGroup } from '../core/history';
 import {
   newPaintLayer, newFillLayer, newFolder, insertLayer, deleteLayer, duplicateLayer, clearLayer, clearMaskPaint, materialFromLibrary, setLayerMaterial, mapFor,
-  commitParamEdit, syncLayerTextures, copyInto, editLayer, newMask, newEffect, disposeMask, layerChange, markMaskDirty, groupIntoFolder,
+  commitParamEdit, syncLayerTextures, copyInto, editLayer, pixelEdit, newMask, newEffect, disposeMask, layerChange, markMaskDirty, groupIntoFolder,
 } from '../layers/layers';
 import { invalidateAllSources, needsMeshMap } from '../layers/masks';
 import { fillWholeLayer, path, live } from '../painting/stroke';
@@ -18,7 +18,7 @@ import { api, LibMaterial, LibImage, LibSmart } from '../io/api';
 import { applySmart, missingMeshMaps, smartFromLayer, SmartDoc } from '../layers/smart';
 import { renderAllPaths, bakePaths, bakeMaskDecals } from '../paths/paths';
 import { mirrorLayerPaint } from '../painting/mirrorpaint';
-import { DEC, Decal, DecalSrc, DecalProj, decalEdit, commitDecalEdit, selectDecal, decalHomeOf, decalMaps, mirrorUnpaired } from '../decals/decals';
+import { DEC, Decal, DecalSrc, DecalProj, decalEdit, commitDecalEdit, selectDecal, decalHomeOf, decalMaps, mirrorUnpaired, unmirrorDecals } from '../decals/decals';
 import { faceAtUV } from '../painting/stroke';
 import { decalDown, decalUp } from '../decals/decaltool';
 import * as THREE from 'three';
@@ -38,9 +38,11 @@ import { toast } from './toast';
 import { modal, refreshWidgets } from './widgets';
 import { CfxType, CFX_LABEL, userCfxOf, newCfx } from '../layers/contentfx';
 import { embedBlobs } from '../core/textures';
-import { makeRT } from '../gl/gpu';
+import { makeRT, pass, type RT } from '../gl/gpu';
+import { matCopy } from '../gl/shaders';
+import { hasXf, xfOf, chainXf, xfTexture } from '../layers/layerxf';
 import { MESH_MAP_LABEL } from '../core/state';
-import { TS, forEachSet, resizeAllGpu, switchSet, setVisible, forSelectedSets, selectedSets } from '../layers/sets';
+import { TS, forEachSet, resizeAllGpu, resizeActiveGpu, switchSet, setVisible, forSelectedSets, selectedSets } from '../layers/sets';
 import { LSel, isSelected, clearLayerSelection, multiLayers, deleteSelection, duplicateSelection, groupSelectionIntoFolder, copyLayers, pasteLayers, clipboardInfo, ungroupSelection, selectedLayers, setSelectionVisible, mergeSelection } from '../layers/multi';
 export { switchSet, setVisible };
 
@@ -452,7 +454,11 @@ export { frameModel, setViewMode, frame2D, updateSymPlane, applyDisplay, swapVie
 export function setWireframe(v: boolean) { S.disp.wire = v; S.disp.uvWire = v; applyDisplay(); requestRenderNow(); bus.emit('display'); bus.emit('display-panel'); bus.emit('tool'); }
 const requestRenderNow = () => markDirty([]);
 /** X / Y / Z: switch that mirror plane (turning one on also switches symmetry on). */
-export function toggleSym(axis: 'x' | 'y' | 'z') { S.sym[axis] = !S.sym[axis]; if (S.sym[axis]) S.sym.on = true; symChanged(); if (S.sym[axis]) mirrorSelected(); }
+export function toggleSym(axis: 'x' | 'y' | 'z') { S.sym[axis] = !S.sym[axis]; if (S.sym[axis]) S.sym.on = true; symChanged(); if (S.sym[axis]) mirrorSelected(); else unmirrorSelected(['x', 'y', 'z'].indexOf(axis)); }
+/** Mirroring taken away: the selected layer's mirrored decal copies go (the originals stay). */
+function unmirrorSelected(axis: number | null) {
+  const n = unmirrorDecals(axis); if (n) toast(`Removed ${n === 1 ? 'the mirrored copy of the decal' : n + ' mirrored decal copies'} (Ctrl+Z to undo)`, 'ok');
+}
 /** The selected layer's decals without a mirrored copy get one (pressing symmetry after placing them). */
 function mirrorSelected() {
   const ax = (['x', 'y', 'z'] as const).findIndex((a) => S.sym[a]); if (ax < 0) return;
@@ -465,7 +471,7 @@ export function toggleSymmetry() {
   S.sym.on = !S.sym.on;
   if (S.sym.on && !S.sym.x && !S.sym.y && !S.sym.z && !S.sym.radial) S.sym.x = true;
   symChanged(); toast(S.sym.on ? 'Symmetry on' : 'Symmetry off');
-  if (S.sym.on) mirrorSelected();
+  if (S.sym.on) mirrorSelected(); else unmirrorSelected(null);
 }
 // ---------------------------------------------------------------- preview like Roblox
 // An approximation of a default Roblox place with Future lighting: the sun where ClockTime puts it, grey outdoor
@@ -520,8 +526,30 @@ export async function regenUVsDialog() {
   if (r) toast(`New UVs ready (${r.method === 'xatlas' ? 'xatlas' : 'quick unwrap'}), ${(r.health.coverage * 100).toFixed(0)}% of the texture used.`, 'ok');
   bus.emit('mesh-maps');
 }
+/** Change one texture set's size (its layers are resampled; the other sets keep theirs). */
+export async function changeSetResolution(i: number, r: number) {
+  const t = TS.sets[i]; if (!t || !M.model || r === (t.res || RES)) return;
+  if (r > 2048) {
+    const ok = await modal(`Work on “${t.name}” at ${r}×${r}?`, '<p>4096 × 4096 uses four times the GPU memory of 2048 for this set, so big projects can run out of graphics memory and strokes get slower.</p>', [{ label: 'Cancel', value: false }, { label: 'Use ' + r, value: true, primary: true }], { width: 440 });
+    if (!ok) { bus.emit('texset'); return; }
+  }
+  commitParamEdit();
+  const resample = (rt: any) => { const nu = makeRT(r, r, { type: rt.texture.type }); copyInto(rt, nu); rt.dispose(); return nu; };
+  const back = TS.cur; switchSet(i, true);
+  for (const L of allLayers()) {
+    if (L.type === 'paint') for (const k in L.rt) (L.rt as any)[k] = resample((L.rt as any)[k]);
+    if (L.type === 'fill') { for (const k in L.fillRT) (L.fillRT as any)[k].dispose(); L.fillRT = {}; L.fillDirty = true; }
+    if (L.mask) { L.mask.rt = resample(L.mask.rt); for (const e of L.mask.effects) if (e.rts.m) e.rts.m = resample(e.rts.m); }
+  }
+  resizeActiveGpu(r);
+  invalidateAllSources(allLayers()); renderAllPaths(); markAll();
+  if (back !== i) switchSet(back, true);
+  clearHistory(); checkHealth(); S.dirty = true; markAll();
+  bus.emit('texset'); bus.emit('project'); bus.emit('layers');
+  toast(`“${t.name}” is now ${r}×${r}. Undo history was cleared.`);
+}
 export async function changeResolution(r: number) {
-  if (r === RES || !M.model) return;
+  if (!M.model || (r === RES && TS.sets.every((t) => (t.res || RES) === r))) return;
   if (r > 2048) {
     const ok = await modal('Work at ' + r + '×' + r + '?', '<p>Every layer and channel at 4096 × 4096 uses four times the GPU memory of 2048 and sixteen times that of 1024, so big projects can run out of graphics memory and strokes get slower. Roblox takes 4K SurfaceAppearance maps; you can still export smaller ones.</p>' + memNote(r), [{ label: 'Cancel', value: false }, { label: 'Use ' + r, value: true, primary: true }], { width: 460 });
     if (!ok) { bus.emit('project'); return; }
@@ -853,4 +881,51 @@ export function toggleSnap() { S.snap.on = !S.snap.on; if (!S.snap.on) hideSnapD
 export function toggleLazy() {
   const B = S.brush; B.lazy = !B.lazy; if (B.lazy && !B.lazyDist) B.lazyDist = 40;
   toast(B.lazy ? `Lazy mouse on (${B.lazyDist} px)` : 'Lazy mouse off', '', undefined, 1600); bus.emit('brush');
+}
+
+// ---------------------------------------------------------------- layer transform
+/** Move a paint layer's pixels (and its painted mask, when the mask moves along) by its transform, then reset it. */
+export function applyLayerTransform(L: Layer) {
+  if (L.type !== 'paint' || !hasXf(L)) return;
+  const x = xfOf(L); const st = chainXf(null, L)!;
+  const put = (src: RT, nu: RT, ch: Ch | 'mask') => { const t = xfTexture(src.texture, st, 0, ch); const c = matCopy.uniforms; c.uSrc.value = t; c.uMode.value = 0; c.uFlipV.value = 0; c.uLin.value = 0; pass(matCopy, nu); };
+  beginGroup();
+  try {
+    pixelEdit(L, L.rt as any, Object.keys(L.rt), 'apply transform', (k, o, nu) => put(o, nu, k as Ch));
+    if (x.mask && L.mask) for (const e of L.mask.effects) if (e.type === 'paint' && e.rts.m) pixelEdit(L, e.rts as any, ['m'], 'apply transform', (_k, o, nu) => put(o, nu, 'mask'), e);
+    editLayer(L, 'apply transform'); (L as any).xf = undefined; commitParamEdit();
+  } finally { endGroup('apply transform'); }
+  markAll(); bus.emit('layers'); bus.emit('layer-props');
+  toast('Transform applied to the paint', 'ok');
+}
+
+// ---------------------------------------------------------------- updating saved presets
+async function writeOver(rel: string, doc: any, what: string) {
+  try {
+    const r = await api.updateAsset(rel, doc); await loadLibrary(true); bus.emit('layer-props');
+    toast(r.copied ? `${what} is a shipped preset: your version is saved beside it in Custom Imports (${r.path}).` : `Updated ${what}`, 'ok', undefined, r.copied ? 8000 : 4000);
+  } catch (e: any) { toast('Could not update: ' + e.message, 'bad'); }
+}
+/** Write a layer or folder over an existing smart material (keeping its name and description). */
+export async function updateSmartMaterial(L: Layer, item: { path: string; name: string; description?: string; doc?: any }) {
+  const { doc, skipped } = smartFromLayer(L, item.name);
+  if (!doc.layers.length) { toast('Nothing to save: smart materials keep fill layers, folders, decals and text, and their masks (not painted pixels).', 'bad', undefined, 7000); return; }
+  if (item.description || item.doc?.description) (doc as any).description = item.description || item.doc.description;
+  const ok = await modal(`Update “${item.name}”?`, `<p>The smart material is replaced by <b>${L.name.replace(/</g, '&lt;')}</b> as it is now.${skipped.length ? ` Left out: ${skipped.join(', ').replace(/</g, '&lt;')}.` : ''}</p>`, [{ label: 'Cancel', value: false }, { label: 'Update', value: true, primary: true }], { width: 420 });
+  if (ok) await writeOver(item.path, doc, `“${item.name}”`);
+}
+/** Write a layer's mask over an existing smart mask. */
+export async function updateSmartMask(L: Layer, item: { path: string; name: string }) {
+  if (!L.mask) { toast('This layer has no mask.'); return; }
+  const effects = L.mask.effects.filter((e) => e.type !== 'paint' && e.type !== 'compare' && e.type !== 'anchor');
+  if (!effects.length) { toast('Nothing to save: smart masks keep generators, fills, levels, filters and colour selections (not painted strokes).', 'bad', undefined, 7000); return; }
+  const doc = { kind: 'smart-mask', version: 1, name: item.name, mask: { base: L.mask.base, enabled: L.mask.enabled, invert: !!L.mask.invert, effects: effects.map((e) => ({ type: e.type, name: e.name, p: JSON.parse(JSON.stringify(e.p)), blend: e.blend, opacity: e.opacity, visible: e.visible })) } };
+  const ok = await modal(`Update “${item.name}”?`, `<p>The smart mask is replaced by this layer’s mask as it is now.</p>`, [{ label: 'Cancel', value: false }, { label: 'Update', value: true, primary: true }], { width: 400 });
+  if (ok) await writeOver(item.path, doc, `“${item.name}”`);
+}
+/** Write a generator or filter effect over the preset it came from. */
+export async function updateFxPreset(e: MaskEffect) {
+  const a = findFxAsset(e.p.preset) as any; if (!a?.path) { toast('This effect did not come from a saved preset.'); return; }
+  const doc = e.type === 'generator' ? generatorDoc(e, a.name, a.description || '') : { ...maskFilterDoc(e, a.name), description: a.description || '' };
+  await writeOver(a.path, doc, `“${a.name}”`);
 }

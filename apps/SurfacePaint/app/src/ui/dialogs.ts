@@ -290,7 +290,7 @@ export function robloxHelp() {
 }
 export function libraryHelp() {
   modal('Adding materials', `<p>Your own assets go in <span class="mono">Library\\Custom Imports</span>, in the folder for their kind. <span class="mono">Library\\Presets</span> holds what ships with SurfacePaint; it is read-only, and anything you save from the app lands in Custom Imports.</p>
-  <p>Download PBR sets and put them in <span class="mono">Library\\Custom Imports\\Materials</span>, then press refresh in the shelf. Zip files are unpacked for you. Subfolders are fine.</p>
+  <p>The easiest way: press <b>+</b> at the bottom of the Assets panel (or drag files onto it) and drop what you downloaded. SurfacePaint works out what each file is and puts it in the right place. You can also copy PBR sets into <span class="mono">Library\\Custom Imports\\Materials</span> yourself and press refresh. Zip files are unpacked for you. Subfolders are fine.</p>
   <table class="keys"><tr><td>Poly Haven</td><td class="mono">polyhaven.com/textures</td></tr><tr><td>ambientCG</td><td class="mono">ambientcg.com</td></tr><tr><td>cgbookcase</td><td class="mono">cgbookcase.com</td></tr></table>
   <p>Pick the <b>PNG or JPG</b> download. Browsers cannot read EXR or TIFF texture maps. 1K or 2K is plenty for Roblox.</p>
   <p>Grayscale brush shapes go in <span class="mono">Custom Imports\\Alphas</span>, transparent PNGs in <span class="mono">Custom Imports\\Decals</span>, and .hdr or .exr skies in <span class="mono">Custom Imports\\HDRIs</span>.</p>`, [{ label: 'Close', value: 1, primary: true }], { width: 560 });

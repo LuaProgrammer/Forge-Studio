@@ -255,6 +255,15 @@ vec3 rgb2hsv(vec3 c){ vec4 K=vec4(0.0,-1.0/3.0,2.0/3.0,-1.0); vec4 p=mix(vec4(c.
 vec3 hsv2rgb(vec3 c){ vec3 p=abs(fract(c.xxx+vec3(1.0,2.0/3.0,1.0/3.0))*6.0-3.0); return c.z*mix(vec3(1.0),clamp(p-1.0,0.0,1.0),c.y); }
 vec3 colorBurn(vec3 p, vec3 l){ return mix(1.0-min(vec3(1.0),(1.0-p)/max(l,vec3(1e-4))), vec3(1.0), step(1.0-1e-4,p)); }
 vec3 colorDodge(vec3 p, vec3 l){ return mix(min(vec3(1.0),p/max(1.0-l,vec3(1e-4))), vec3(0.0), step(p,vec3(1e-5))); }
+vec3 blendX(int m, vec3 p, vec3 l);
+/** Every layer blend mode (the plain ones too), for masks: the result before opacity. */
+vec3 blendAny(int m, vec3 p, vec3 l){
+  if(m>=10) return blendX(m,p,l);
+  if(m==1) return p*l; if(m==2) return min(p+l,1.0); if(m==3) return 1.0-(1.0-p)*(1.0-l);
+  if(m==4) return mix(2.0*p*l, 1.0-2.0*(1.0-p)*(1.0-l), step(0.5,p)); if(m==5) return clamp(p+2.0*l-1.0,0.0,1.0);
+  if(m==6) return max(p-l,0.0); if(m==7) return min(p,l); if(m==8) return max(p,l);
+  return l;
+}
 vec3 blendX(int m, vec3 p, vec3 l){
   if(m==10) return p;                                              // disable
   if(m==11) return clamp(p/max(l,vec3(1e-4)),0.0,1.0);              // divide
@@ -288,7 +297,7 @@ vec3 blendX(int m, vec3 p, vec3 l){
 export const matComp = passMat(`${GLSL_STROKE}
 ${GLSL_BLENDX}
 uniform sampler2D uPrev, uLayer, uMaskT, uChain, uStroke, uFillTex, uErase, uPErase, uGeoT; uniform int uKind, uBlend, uSMode; uniform vec4 uFill, uSVal;
-uniform float uOpacity, uSOn, uSOpacity, uHasLMask, uHasChain, uHasErase, uHasPErase, uOcc, uHasGeo; varying vec2 vUv;
+uniform float uOpacity, uSOn, uSOpacity, uHasLMask, uHasChain, uHasErase, uHasPErase, uOcc, uHasGeo, uNoA; varying vec2 vUv;
 void main(){
   vec4 prev = texture2D(uPrev, vUv);
   vec3 lv; float cov;
@@ -302,7 +311,7 @@ void main(){
     } else if(uSOn>0.5){ float k = clamp(texture2D(uStroke, vUv).r,0.0,1.0)*uSOpacity; vec4 sv = srcVal(uSVal, k, vUv); L = applyStroke(L, k, uSMode, sv); }
     if(uHasPErase>0.5) L.a *= 1.0 - texture2D(uPErase, vUv).a;   // live erase paths
     lv = L.rgb; cov = L.a; }
-  else if(uKind==2){ vec4 f = texture2D(uFillTex, vUv); lv = f.rgb; cov = f.a; }
+  else if(uKind==2){ vec4 f = texture2D(uFillTex, vUv); lv = f.rgb; cov = uNoA>0.5 ? 1.0 : f.a; }
   else { lv = uFill.rgb; cov = 1.0; }
   if(uHasLMask>0.5) cov *= texture2D(uMaskT, vUv).r;
   if(uHasChain>0.5) cov *= texture2D(uChain, vUv).r;
@@ -325,7 +334,7 @@ void main(){
 }`, {
   uPrev: { value: null }, uLayer: { value: null }, uMaskT: { value: null }, uChain: { value: null }, uStroke: { value: null }, uFillTex: { value: null },
   uKind: { value: 0 }, uBlend: { value: 0 }, uSMode: { value: 0 }, uFill: { value: new THREE.Vector4() }, uSVal: { value: new THREE.Vector4() },
-  uOpacity: { value: 1 }, uSOn: { value: 0 }, uSOpacity: { value: 1 }, uHasLMask: { value: 0 }, uHasChain: { value: 0 }, uErase: { value: null }, uHasErase: { value: 0 }, uPErase: { value: null }, uHasPErase: { value: 0 }, uOcc: { value: 0 }, uGeoT: { value: null }, uHasGeo: { value: 0 }, ...srcU(),
+  uOpacity: { value: 1 }, uSOn: { value: 0 }, uSOpacity: { value: 1 }, uHasLMask: { value: 0 }, uHasChain: { value: 0 }, uErase: { value: null }, uHasErase: { value: 0 }, uPErase: { value: null }, uHasPErase: { value: 0 }, uOcc: { value: 0 }, uGeoT: { value: null }, uHasGeo: { value: 0 }, uNoA: { value: 0 }, ...srcU(),
 });
 
 /** Put a picture under another: top over (bottom x erase alpha). Used to bake live paths and decals into their layer. */
@@ -342,6 +351,7 @@ void main(){
 // ---------------------------------------------------------------- mask stacks
 // uKind 0: blend a source (value r, coverage a) onto prev; 1: levels; 2: invert; 3: threshold; 4: contrast; 5: fill with uVal
 export const matMaskOp = passMat(`${GLSL_STROKE}
+${GLSL_BLENDX}
 uniform sampler2D uPrev, uSrc, uStroke; uniform int uKind, uOp, uSMode; uniform float uOpacity, uSOn, uSOpacity, uVal;
 uniform vec4 uLv; uniform float uGamma; uniform vec4 uSVal; varying vec2 vUv;
 void main(){
@@ -352,7 +362,8 @@ void main(){
     vec4 s = texture2D(uSrc, vUv);
     if(uSOn>0.5){ float k = clamp(texture2D(uStroke, vUv).r,0.0,1.0)*uSOpacity; vec4 sv = srcVal(uSVal, k, vUv); s = applyStroke(s, k, uSMode, sv); }
     float v = s.r, a = s.a*uOpacity, b = v;
-    if(uOp==1) b = p*v; else if(uOp==2) b = min(p+v,1.0); else if(uOp==3) b = max(p-v,0.0); else if(uOp==4) b = max(p,v); else if(uOp==5) b = min(p,v);
+    if(uOp>=100){ b = blendAny(uOp-100, vec3(p), vec3(v)).r; if(uOp==109) a = a > 0.0 ? 1.0 : 0.0; if(uOp==110) a = 0.0; }
+    else if(uOp==1) b = p*v; else if(uOp==2) b = min(p+v,1.0); else if(uOp==3) b = max(p-v,0.0); else if(uOp==4) b = max(p,v); else if(uOp==5) b = min(p,v);
     r = mix(p, b, clamp(a,0.0,1.0));
   } else if(uKind==1){
     float v = clamp((p-uLv.x)/max(uLv.y-uLv.x,1e-4), 0.0, 1.0); v = pow(v, 1.0/max(uGamma,1e-3)); v = mix(uLv.z, uLv.w, v);
@@ -978,9 +989,12 @@ export const matDecal = new THREE.ShaderMaterial({
   // a channel map drawn through the same placement: 1 its colour, 2 a normal map turned into the mesh's tangent space
   uniform int uMapMode; uniform sampler2D uMapT; uniform float uFlipG; varying vec4 vTan;
   uniform sampler2D uOpaT; uniform float uHasOpa;   // an opacity map: cuts the shape
+  uniform vec4 uCut;   // a mirrored decal stops at the mirror plane: xyz the plane's axis (0 = no cut), w the plane; uCutSide the side it keeps
+  uniform float uCutSide;
   uniform vec4 uUV; uniform mat4 uDV, uDP; uniform sampler2D uDepthT, uTex; uniform int uTileMode; uniform vec2 uTile; uniform float uGap, uStagger; varying vec3 vPos; varying vec3 vNrm; varying vec2 vUv; varying vec2 vD; varying float vOk;
   void main(){
     vec2 q; float fade = 1.0;
+    if(uCutSide != 0.0 && (dot(vPos, uCut.xyz) - uCut.w)*uCutSide < 0.0) discard;
     if(uProj==2){ vec2 d = vUv - uUV.xy; float c = cos(uAng), s = sin(uAng); q = vec2(c*d.x + s*d.y, -s*d.x + c*d.y)/uUV.zw; }
     else if(uProj==1){ if(vOk < 0.999) discard; q = vD/uHalf; }
     else {
@@ -1035,7 +1049,7 @@ export const matDecal = new THREE.ShaderMaterial({
   uniforms: {
     uProj: { value: 0 }, uC: { value: new THREE.Vector3() }, uT: { value: new THREE.Vector3(1, 0, 0) }, uB: { value: new THREE.Vector3(0, 1, 0) }, uN: { value: new THREE.Vector3(0, 0, 1) },
     uHalf: { value: new THREE.Vector2(1, 1) }, uBiasD: { value: 0.004 }, uDepth: { value: 1 }, uCos: { value: 0.05 }, uOcc: { value: 0 }, uFar: { value: 1 }, uAng: { value: 0 }, uUseA: { value: 1 }, uFlipX: { value: 0 }, uOutCov: { value: 0 }, uSoft: { value: 0 },
-    uMapMode: { value: 0 }, uMapT: { value: null }, uFlipG: { value: 0 }, uOpaT: { value: null }, uHasOpa: { value: 0 },
+    uMapMode: { value: 0 }, uMapT: { value: null }, uFlipG: { value: 0 }, uOpaT: { value: null }, uHasOpa: { value: 0 }, uCut: { value: new THREE.Vector4() }, uCutSide: { value: 0 },
     uUV: { value: new THREE.Vector4(0.5, 0.5, 0.1, 0.1) }, uTileMode: { value: 0 }, uTile: { value: new THREE.Vector2(1, 1) }, uGap: { value: 0 }, uStagger: { value: 0 }, uDV: { value: new THREE.Matrix4() }, uDP: { value: new THREE.Matrix4() }, uDepthT: { value: null }, uTex: { value: null },
   },
   depthTest: false, depthWrite: false, side: THREE.DoubleSide,

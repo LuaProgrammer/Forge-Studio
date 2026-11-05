@@ -27,19 +27,25 @@ export function defaultFill(): FillParams {
 }
 
 export const newUid = () => uid();
+/** A default name like Substance's: one more than the highest "Base N" in the stack, or "Base 1" when there is none. */
+export function nextLayerName(base: string): string {
+  const re = new RegExp('^' + base.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ' (\\d+)$', 'i');
+  let max = 0; for (const L of allLayers()) { const m = re.exec(L.name); if (m) max = Math.max(max, +m[1]); }
+  return `${base} ${max + 1}`;
+}
 export function newPaintLayer(name?: string): PaintLayer {
   const id = uid();
-  const L: PaintLayer = { id, name: name || `Layer ${id}`, type: 'paint', visible: true, chb: { ...perCh(0), normal: 28 }, cho: perCh(1), mask: null, rt: {}, thumbDirty: true };
+  const L: PaintLayer = { id, name: name || nextLayerName('Layer'), type: 'paint', visible: true, chb: { ...perCh(0), normal: 28 }, cho: perCh(1), mask: null, rt: {}, thumbDirty: true };
   for (const c of PAINT_CH) { L.rt[c] = layerRT(c); fillRT(L.rt[c]!, [0, 0, 0, 0]); }
   return L;
 }
 export function newFillLayer(name?: string, fill?: FillParams): FillLayer {
   const id = uid();
-  return { id, name: name || `Fill layer ${id}`, type: 'fill', visible: true, chb: perCh(0), cho: perCh(1), mask: null, fill: fill || defaultFill(), mat: null, fillRT: {}, fillDirty: true, thumbDirty: true };
+  return { id, name: name || nextLayerName('Fill layer'), type: 'fill', visible: true, chb: perCh(0), cho: perCh(1), mask: null, fill: fill || defaultFill(), mat: null, fillRT: {}, fillDirty: true, thumbDirty: true };
 }
 export function newFolder(name?: string): FolderLayer {
   const id = uid();
-  return { id, name: name || `Folder ${id}`, type: 'folder', visible: true, chb: perCh(0), cho: perCh(1), mask: null, children: [], open: true, passthrough: true, thumbDirty: true };
+  return { id, name: name || nextLayerName('Folder'), type: 'folder', visible: true, chb: perCh(0), cho: perCh(1), mask: null, children: [], open: true, passthrough: true, thumbDirty: true };
 }
 
 // ---------------------------------------------------------------- masks (data; evaluation lives in masks.ts)
@@ -213,6 +219,7 @@ export function syncLayerTextures() {
     // decals: their picture and their channel maps (normal, opacity…), for both the image and the text set
     const decalUrls = (d: any) => { if (d.src?.kind === 'image' && d.src.url) need.add(d.src.url); for (const maps of Object.values(d.mapsBy || {})) for (const m of Object.values((maps as any) || {})) if ((m as any)?.url) need.add((m as any).url); };
     for (const e of L.mask?.effects || []) for (const d of (e as any).decals || []) decalUrls(d);
+    for (const d of L.type !== 'paint' ? (L as any).decals || [] : []) decalUrls(d);
     if (L.type === 'paint') { for (const d of (L as any).decals || []) decalUrls(d); for (const p of L.paths || []) if (p.alpha?.url) need.add(p.alpha.url); }
   }
   if (S.brush.alpha) need.add(S.brush.alpha.url);
@@ -229,6 +236,7 @@ function snapObj(L: Layer) {
   if (L.geo) o.geo = L.geo;
   if ((L as any).cfx?.length) o.cfx = (L as any).cfx;
   if ((L as any).tone) o.tone = (L as any).tone;
+  if ((L as any).xf) o.xf = (L as any).xf;
   if ((L as any).tag) o.tag = (L as any).tag;
   if (L.mask) o.mask = { enabled: L.mask.enabled, base: L.mask.base, invert: !!L.mask.invert, effects: L.mask.effects.map((e) => ({ id: e.id, type: e.type, name: e.name, visible: e.visible, opacity: e.opacity, blend: e.blend, p: e.p })) };
   return o;
@@ -244,6 +252,7 @@ function applySnap(L: Layer, s: Snap) {
   L.geo = o.geo ? { ...o.geo } : undefined;
   (L as any).cfx = o.cfx ? o.cfx : undefined;
   (L as any).tone = o.tone ? { ...o.tone } : undefined;
+  (L as any).xf = o.xf ? { ...o.xf } : undefined;
   (L as any).tag = o.tag || undefined;
   L.mask = s.mask;
   if (L.mask && s.effects && o.mask) {
@@ -411,7 +420,7 @@ function cloneMask(m: Mask | null): Mask | null {
 }
 export function cloneLayer(L: Layer): Layer {
   const id = uid();
-  const base = { id, name: L.name + ' copy', visible: L.visible, chb: { ...L.chb }, cho: { ...L.cho }, mask: cloneMask(L.mask), thumbDirty: true, geo: L.geo ? { ...L.geo } : undefined, cfx: (L as any).cfx ? JSON.parse(JSON.stringify((L as any).cfx)) : undefined, tone: (L as any).tone ? { ...(L as any).tone } : undefined, tag: (L as any).tag } as any;
+  const base = { id, name: L.name + ' copy', visible: L.visible, chb: { ...L.chb }, cho: { ...L.cho }, mask: cloneMask(L.mask), thumbDirty: true, geo: L.geo ? { ...L.geo } : undefined, cfx: (L as any).cfx ? JSON.parse(JSON.stringify((L as any).cfx)) : undefined, tone: (L as any).tone ? { ...(L as any).tone } : undefined, xf: (L as any).xf ? { ...(L as any).xf } : undefined, tag: (L as any).tag } as any;
   if (L.type === 'paint') {
     const C: PaintLayer = { ...base, type: 'paint', rt: {} };
     for (const k in L.rt) { const nu = layerRT(k); copyInto(L.rt[k as Ch]!, nu); C.rt[k as Ch] = nu; }
@@ -423,7 +432,11 @@ export function cloneLayer(L: Layer): Layer {
     }
     return C;
   }
-  if (L.type === 'fill') return { ...base, type: 'fill', fill: JSON.parse(JSON.stringify(L.fill)), mat: L.mat, fillRT: {}, fillDirty: true };
+  if (L.type === 'fill') {
+    const F: any = { ...base, type: 'fill', fill: JSON.parse(JSON.stringify(L.fill)), mat: L.mat, fillRT: {}, fillDirty: true };
+    if ((L as any).decalLayer) { F.decalLayer = true; F.decals = ((L as any).decals || []).map((d: any) => ({ ...d, id: uid(), c: d.c.clone(), n: d.n.clone(), t: d.t.clone(), uv: { ...d.uv }, ch: JSON.parse(JSON.stringify(d.ch)), src: JSON.parse(JSON.stringify(d.src)), chs: d.chs ? JSON.parse(JSON.stringify(d.chs)) : undefined, _wrap: undefined, pair: undefined })); }
+    return F;
+  }
   return { ...base, type: 'folder', children: L.children.map(cloneLayer), open: L.open, passthrough: L.passthrough };
 }
 export function duplicateLayer(L = activeLayer()) {

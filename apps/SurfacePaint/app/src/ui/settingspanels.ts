@@ -10,6 +10,7 @@ import { bakeLog, clearMeshMap } from '../baking/bake';
 import { library } from '../io/library';
 import { bus, h, esc, fmtAgo } from '../util';
 import { TS, selectedSets } from '../layers/sets';
+import { listHoverSet, focusSet } from '../viewport/sethighlight';
 import { texelDensity } from '../viewport/viewport';
 import { SplitMode, SPLIT_LABEL } from '../core/model';
 import { splitCounts, resplitSets } from '../io/meshio';
@@ -80,15 +81,19 @@ function renderList() {
       C.setVisible(i, !t.visible);
     });
     const row = h('div.tsl-row' + (on ? '.on' : '') + (!on && sel.has(i) ? '.msel' : '') + (t.visible ? '' : '.hid'), { title: (t.description ? t.description + '\n' : '') + 'Click to paint this set. Ctrl/Shift+click to select several: new layers, materials and smart materials go into each, and linked layers edit together.', role: 'button', tabindex: 0, 'aria-selected': String(sel.has(i)) },
-      eye, h('span.tsl-name', { text: t.name }), h('span.tsl-sub', { text: `${RES} · ${n} layer${n === 1 ? '' : 's'}` }), h('span.tsl-shader', { text: 'Roblox PBR' }));
+      eye, h('span.tsl-name', { text: t.name }), h('span.tsl-sub', {}, resBtn(t, i), h('span', { text: ` · ${n} layer${n === 1 ? '' : 's'}` })), h('span.tsl-shader', { text: 'Roblox PBR' }));
     row.addEventListener('click', (e) => {
       if (e.ctrlKey || e.metaKey) { if (sel.has(i) && i !== TS.cur) TS.sel.delete(i); else { TS.sel.add(TS.cur); TS.sel.add(i); } renderList(); bus.emit('layers'); return; }
       if (e.shiftKey) { const a = Math.min(TS.cur, i), b = Math.max(TS.cur, i); TS.sel = new Set(Array.from({ length: b - a + 1 }, (_x, k) => a + k)); renderList(); bus.emit('layers'); return; }
       TS.sel = new Set([i]); if (i === TS.cur) { renderList(); bus.emit('layers'); } else C.switchSet(i);
     });
+    row.addEventListener('pointerenter', () => listHoverSet(i));
+    row.addEventListener('pointerleave', () => listHoverSet(-1));
     row.addEventListener('contextmenu', (e) => {
       e.preventDefault(); const clipped = clipboardInfo();
       showMenu([
+        { label: 'Focus the camera on it', icon: 'frame', run: () => focusSet(i) },
+        { sep: true },
         { label: 'Copy layers', run: () => C.copySetLayers(i) },
         { label: 'Paste layers on top' + (clipped ? '' : ' (nothing copied)'), disabled: !clipped, run: () => C.pasteLayersHere(false, i) },
         { label: 'Replace layers with copied', disabled: !clipped, run: () => C.pasteLayersHere(true, i) },
@@ -99,6 +104,13 @@ function renderList() {
     listRoot.appendChild(row);
   });
   listRoot.appendChild(variantBar());
+}
+/** The set's size as a dropdown (each set can have its own, like Substance). */
+function resBtn(t: { res: number; name: string }, i: number) {
+  const r = t.res || RES;
+  const b = h('button.tsl-res', { type: 'button', title: `Texture size of “${t.name}”: click to change it (this set only)`, 'aria-haspopup': 'menu', html: `<span>${r}</span>` + icon('chevronDown', 10) });
+  b.addEventListener('click', (e) => { e.stopPropagation(); showMenuBeside(SIZES(256).map((s) => ({ label: sizeLabel(s), checked: s === r, run: () => C.changeSetResolution(i, s) })), b, { compact: true }); });
+  return b;
 }
 function splitRow() {
   const md = M.model!; const counts = splitCounts(md); const cur = md.split || 'material';
@@ -156,7 +168,8 @@ function generalTab() {
     section('General properties', [
       h('label.field.inline', {}, h('span', { text: 'Name' }), name),
       h('label.field', {}, h('span', { text: 'Description' }), desc),
-      selectRow('Size', SIZES(512).map((r) => ({ v: r, l: sizeLabel(r) })), () => RES, (v) => C.changeResolution(+v), 'Working resolution of every layer'),
+      selectRow('Size', SIZES(256).map((r) => ({ v: r, l: sizeLabel(r) })), () => TS.sets[TS.cur]?.res || RES, (v) => C.changeSetResolution(TS.cur, +v), 'Working resolution of this texture set’s layers (the other sets keep theirs)'),
+      TS.sets.length > 1 ? btn('Use this size for every set', () => C.changeResolution(TS.sets[TS.cur]?.res || RES), 'ghost small') : null,
       selectRow('Shader', [{ v: 'roblox', l: 'Roblox SurfaceAppearance (PBR)' }], () => 'roblox', () => {}),
       slider({ label: 'Height → normal', min: 0, max: 16, hardMax: 1000, step: 0.05, def: S0.disp.normalStrength, get: () => S.disp.normalStrength, set: (v) => { S.disp.normalStrength = v; markDirty(['normal']); S.dirty = true; }, title: 'How strongly the height channel bends the normal map' }),
       seg([{ v: 'gl', l: 'OpenGL (Y+)' }, { v: 'dx', l: 'DirectX (Y−)' }], () => S.disp.normalFormat, (v) => { S.disp.normalFormat = v; S.dirty = true; renderTS(); }, 'Normal export'),

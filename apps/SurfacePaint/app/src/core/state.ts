@@ -21,6 +21,17 @@ export const BLEND_SHORT = ['Norm', 'Mul', 'Add', 'Scrn', 'Ovrl', 'LinL', 'Sub',
 /** Blend menu order and groups, as in Substance Painter (-1 = separator). */
 export const BLEND_MENU = [0, 10, 9, -1, 1, 11, 12, 7, 8, -1, 2, 6, 13, 14, 15, 16, -1, 4, 3, 17, 18, 19, -1, 20, 21, 22, 5, 23, -1, 24, 25, 26, 27, -1, 28, 29, 30];
 export const MASK_BLENDS = ['Normal', 'Multiply', 'Add', 'Subtract', 'Max (lighten)', 'Min (darken)'];
+// Mask effects blend with every layer blend mode (but the normal-map ones). Old projects store 0–5 (MASK_BLENDS); the
+// other modes are stored as 100 + the layer blend's index.
+const MASK_LEGACY = [0, 1, 2, 6, 8, 7];
+/** The layer blend a mask effect's stored blend stands for. */
+export const maskBlendMode = (v: number) => (v >= 100 ? v - 100 : MASK_LEGACY[v] ?? 0);
+/** What a mask effect stores for a layer blend mode. */
+export const maskBlendValue = (mode: number) => { const i = MASK_LEGACY.indexOf(mode); return i >= 0 ? i : 100 + mode; };
+export const maskBlendLabel = (v: number) => BLENDS[maskBlendMode(v)] || 'Normal';
+export const maskBlendShort = (v: number) => BLEND_SHORT[maskBlendMode(v)] || 'Norm';
+/** The mask blend menu: Substance's order, without Passthrough and the normal-map modes (-1 = separator). */
+export const MASK_BLEND_MENU = BLEND_MENU.filter((i) => i < 28);
 
 export interface ChanValue { on: boolean; v: any }
 export type BrushMaterial = Record<Exclude<Ch, 'normal'>, ChanValue>;

@@ -3,6 +3,7 @@
 //! http://127.0.0.1:<port>; writes only inside the SurfacePaint folder and the export folders the user picked.
 pub mod fonts;
 pub mod library;
+pub mod screenpick;
 
 use axum::body::Body;
 use axum::extract::State;
@@ -277,8 +278,15 @@ async fn get(srv: &Arc<Server>, path: &str, q: &std::collections::HashMap<String
             "app": APP_NAME, "version": VERSION, "root": srv.root.to_string_lossy(), "library": srv.lib_root().to_string_lossy(),
             "projects": srv.projects_dir().to_string_lossy(), "exports": srv.exports_dir().to_string_lossy(), "models": srv.models_dir().to_string_lossy(),
             "desktop": srv.desktop_dir().to_string_lossy(), "lastExportDir": srv.setting("lastExportDir").unwrap_or(Value::Null),
-            "platform": platform(), "python": "", "native": true, "server": format!("Rust {}", VERSION),
+            "platform": platform(), "python": "", "native": true, "server": format!("Rust {}", VERSION), "screenPick": screenpick::SUPPORTED,
         })),
+        "/api/screen-color" => {
+            // the pixel under the mouse, anywhere on the screen (the eyedropper's live preview)
+            match screenpick::color_at_cursor() {
+                Some((r, g, b, x, y)) => j(json!({"hex": format!("#{r:02x}{g:02x}{b:02x}"), "x": x, "y": y})),
+                None => Ok(err("Not available", 404)),
+            }
+        }
         "/api/ui-state" => j(fs::read_to_string(srv.ui_state_file()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(json!({}))),
         "/api/settings" => j(Value::Object(srv.settings.lock().clone())),
         "/api/fonts" => {
@@ -457,6 +465,47 @@ async fn put(srv: &Arc<Server>, path: &str, h: &HeaderMap, body: Body) -> Result
         let rel = dest.strip_prefix(srv.lib_root()).unwrap_or(&dest).to_string_lossy().replace('\\', "/");
         return Ok(json_resp(&json!({"ok": true, "rel": rel, "name": name}), 200, false));
     }
+    if path == "/api/import" {
+        // the Add assets window: one downloaded file into Library/Custom Imports/<kind>[/<folder>]/<name>
+        let hv = |k: &str| h.get(k).and_then(|v| v.to_str().ok()).map(|v| percent_decode_str(v).decode_utf8_lossy().to_string()).unwrap_or_default();
+        let kind = hv("x-import-kind"); let folder = hv("x-import-folder"); let name = hv("x-import-name");
+        let exts: &[&str] = match kind.as_str() {
+            "Materials" => &["png", "jpg", "jpeg", "webp", "bmp", "zip"], "Decals" | "Alphas" => &["png", "jpg", "jpeg", "webp", "bmp"],
+            "HDRIs" => &["hdr", "exr", "jpg", "jpeg", "png"], _ => return Ok(err("Unknown kind of asset", 400)),
+        };
+        let file = safe_name(&name, "asset");
+        let ext = file.rsplit_once('.').map(|(_, e)| e.to_lowercase()).unwrap_or_default();
+        if !exts.contains(&ext.as_str()) { return Ok(err(&format!("{kind} take {}", exts.join(", ")), 400)); }
+        let mut dest = srv.lib_root().join(library::CUSTOM).join(&kind);
+        if !folder.is_empty() { dest = dest.join(safe_name(&folder, "Imported")); }
+        let dest = dest.join(&file);
+        if let Some(p) = dest.parent() { let _ = fs::create_dir_all(p); }
+        write_body_to(&dest, body, len).await?;
+        srv.drop_library_cache();
+        return Ok(json_resp(&json!({"ok": true, "path": dest.to_string_lossy()}), 200, false));
+    }
+    if path == "/api/asset-update" {
+        // write over one saved preset (smart material, smart mask, generator or filter preset). Yours are in Custom
+        // Imports and are written in place; a shipped one (Presets) gets your version beside it in Custom Imports.
+        let rel_in = h.get("x-asset-rel").and_then(|v| v.to_str().ok()).map(|v| percent_decode_str(v).decode_utf8_lossy().to_string()).unwrap_or_default();
+        let ok_ext = [".smart.json", ".smart-mask.json", ".generator.json", ".filter.json"];
+        if rel_in.contains("..") || !ok_ext.iter().any(|e| rel_in.to_lowercase().ends_with(e)) { return Ok(err("Not a preset", 400)); }
+        let b = json_body(body).await;
+        let lib = srv.lib_root();
+        let src = lib.join(&rel_in);
+        if !inside(&src, &lib) || !src.is_file() { return Ok(err("Not found", 404)); }
+        let custom = lib.join(library::CUSTOM);
+        let dest = if inside(&src, &custom) { src.clone() } else {
+            // Presets/<Kind folder>/… → Custom Imports/<Kind folder>/<file>
+            let parts: Vec<&str> = rel_in.split('/').collect();
+            let folder = parts.get(1).copied().unwrap_or("Smart Materials");
+            custom.join(folder).join(src.file_name().unwrap_or_default())
+        };
+        if let Some(p) = dest.parent() { let _ = fs::create_dir_all(p); }
+        fs::write(&dest, serde_json::to_string_pretty(&b).unwrap_or_default()).map_err(|e| e.to_string())?;
+        srv.drop_library_cache();
+        return Ok(json_resp(&json!({"ok": true, "path": dest.to_string_lossy(), "copied": dest != src}), 200, false));
+    }
     if let Some(n) = path.strip_prefix("/api/smart/") {
         let name = safe_name(n, "Smart material"); let b = json_body(body).await;
         if s(&b, "kind").as_deref() != Some("smart-material") { return Ok(err("Not a smart material", 400)); }
@@ -497,6 +546,12 @@ async fn post(srv: &Arc<Server>, path: &str, body: Body) -> Result<Resp, String>
             if let (Some(sub), None) = (s(&b, "sub").filter(|x| !x.is_empty()), s(&b, "path").filter(|x| !x.is_empty())) { target = target.join(safe_name(&sub, "untitled")); let _ = fs::create_dir_all(&target); }
             open_in_explorer(&target);
             Ok(json_resp(&json!({"ok": true, "path": target.to_string_lossy()}), 200, false))
+        }
+        "/api/screen-pick" => {
+            // wait for one click anywhere on the screen and return that pixel (right-click or Escape cancels)
+            if !screenpick::SUPPORTED { return Ok(err("Not available", 404)); }
+            let r = tokio::task::spawn_blocking(screenpick::pick).await.map_err(|e| e.to_string())?;
+            Ok(json_resp(&match r { Some((r, g, b)) => json!({"hex": format!("#{r:02x}{g:02x}{b:02x}")}), None => json!({"cancelled": true}) }, 200, false))
         }
         "/api/browse-folder" => {
             let b = json_body(body).await;

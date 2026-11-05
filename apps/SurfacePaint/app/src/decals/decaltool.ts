@@ -225,7 +225,7 @@ function addMirrored(home: DecalHome, d: Decal, axis: number) {
   const plane = c.getComponent(axis) + S.sym.off[axis] * sz.getComponent(axis) * 0.5;
   const key = 'p' + uid(); (d as any).pair = key; (d as any).pairAxis = axis; (d as any).pairPlane = plane;
   const tw: Decal = { ...d, id: uid(), c: d.c.clone(), n: d.n.clone(), t: d.t.clone(), uv: { ...d.uv }, name: d.name + ' (mirror)' } as Decal;
-  mirrorInto(d, tw, axis, plane); (tw as any).pair = key; (tw as any).pairAxis = axis; (tw as any).pairPlane = plane;
+  mirrorInto(d, tw, axis, plane); (tw as any).copy = true; (tw as any).pair = key; (tw as any).pairAxis = axis; (tw as any).pairPlane = plane;
   beginGroup();
   addDecal(L, d, home.list); addDecal(L, tw, home.list);
   endGroup('add decal');

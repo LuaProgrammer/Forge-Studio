@@ -3436,6 +3436,7 @@ dependencies = [
  "tokio-util",
  "trash",
  "walkdir",
+ "windows-sys 0.59.0",
  "zip",
 ]
 

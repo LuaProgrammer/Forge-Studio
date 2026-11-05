@@ -18,10 +18,11 @@ import { library, findMaterial, migrateLibId, migrateLibRel } from './library';
 import { bus } from '../util';
 import { renderAllPaths, pathJSON, pathFromJSON } from '../paths/paths';
 import { getTex } from '../core/textures';
-import { TS, forEachSet, clearSets, buildSets, switchSet, applySetMaterials, setRecords } from '../layers/sets';
+import { TS, forEachSet, clearSets, buildSets, switchSet, applySetMaterials, setRecords, resizeActiveGpu } from '../layers/sets';
 import { toast } from '../ui/toast';
 import { applyDisplay, setEnvironment, updateSymPlane } from '../viewport/viewport';
 import { cameraPresets, setCameraPresets } from '../viewport/campresets';
+import { makeDecalFill } from '../decals/decals';
 import { noteRecent, projectsPath } from './recents';
 
 const FORMAT = 4;
@@ -44,7 +45,7 @@ export async function buildProjectZip(): Promise<Blob> {
   const embeds = new Set<string>(); let n = 0;
   const ser = async (L: Layer): Promise<any> => {
     const i = n++;
-    const meta: any = { id: L.id, name: L.name, type: L.type, visible: L.visible, chb: L.chb, cho: L.cho, files: {}, link: (L as any).link || undefined, anchor: L.anchor || undefined, anchorName: (L as any).anchorName || undefined, geo: L.geo || undefined, cfx: (L as any).cfx?.length ? (L as any).cfx : undefined, tone: (L as any).tone || undefined, tag: (L as any).tag || undefined };
+    const meta: any = { id: L.id, name: L.name, type: L.type, visible: L.visible, chb: L.chb, cho: L.cho, files: {}, link: (L as any).link || undefined, anchor: L.anchor || undefined, anchorName: (L as any).anchorName || undefined, geo: L.geo || undefined, cfx: (L as any).cfx?.length ? (L as any).cfx : undefined, tone: (L as any).tone || undefined, xf: (L as any).xf || undefined, tag: (L as any).tag || undefined };
     if (L.type === 'fill') {
       // channel pictures from the PC are saved inside the project (their blob url means nothing next time)
       meta.fill = { ...L.fill, ch: Object.fromEntries(Object.entries(L.fill.ch).map(([k, c]) => {
@@ -66,7 +67,7 @@ export async function buildProjectZip(): Promise<Blob> {
         for (const [k, m] of Object.entries(maps)) { if (!m) continue; const { url, ...rest } = m; out[k] = m.embedKey || m.rel ? rest : m; if (m.embedKey) embeds.add(m.embedKey); void url; } } }
       return o;
     };
-    const decs = L.type === 'paint' ? ((L as any).decals as Decal[] | undefined) : undefined;
+    const decs = L.type === 'paint' || (L as any).decalLayer ? ((L as any).decals as Decal[] | undefined) : undefined;
     if (decs?.length) meta.decals = decs.map(decOut);
     if ((L as any).decalLayer) meta.decalLayer = true;
     if (L.type === 'folder') { meta.open = L.open; meta.passthrough = L.passthrough; meta.children = []; for (const C of L.children) meta.children.push(await ser(C)); }
@@ -88,7 +89,7 @@ export async function buildProjectZip(): Promise<Blob> {
     const layers: any[] = []; for (const L of r.layers) layers.push(await ser(L));
     const maps: Record<string, string> = {};
     for (const [k, rt] of Object.entries(r.maps)) { if (!rt) continue; const f = `meshmaps/${si}_${k}.png`; zip.file(f, await rtPng(rt, k === 'height', tmp)); maps[k] = f; }
-    sets.push({ name: r.t.name, description: r.t.description, visible: r.t.visible, active: r.active, layers, meshMaps: maps });
+    sets.push({ name: r.t.name, description: r.t.description, visible: r.t.visible, res: r.t.res || RES, active: r.active, layers, meshMaps: maps });
   }
   for (const t of tmp.values()) t.dispose();
   for (const key of embeds) { const b = embedBlobs.get(key); if (b) zip.file(`images/${key}`, b); }
@@ -195,6 +196,7 @@ async function openProjectBlobNow(blob: Blob, projectName: string | null) {
         const f = zip.file(`images/${c.img.embedKey}`);
         if (f) { const b = await f.async('blob'); embedBlobs.set(c.img.embedKey, b); c.img = { ...c.img, url: URL.createObjectURL(b) }; } else { missing.push(c.img.name); c.img = null; }
       }
+      if (meta.decalLayer) { const A = F as any; A.decalLayer = true; A.autoName = meta.name; A.decals = await decIn(meta.decals || []); }
       L = F;
     } else if (meta.type === 'folder') {
       const F = newFolder(meta.name); F.open = meta.open ?? true; F.passthrough = meta.passthrough ?? true;
@@ -207,11 +209,15 @@ async function openProjectBlobNow(blob: Blob, projectName: string | null) {
       if (meta.decals?.length) (Pl as any).decals = await decIn(meta.decals);
       if (meta.decalLayer) (Pl as any).decalLayer = true;
       L = Pl;
+      // decal and text layers used to be paint layers: one that holds only its decals becomes a decal fill layer
+      if (meta.decalLayer && (Pl as any).decals?.length && !Pl.paths?.length && paintIsEmpty(Pl)) {
+        const F = makeDecalFill(meta.name); (F as any).decals = (Pl as any).decals; disposeLayer(Pl); L = F; converted++;
+      }
     }
-    L.visible = meta.visible ?? true; if (meta.link) (L as any).link = meta.link; if (meta.anchor) L.anchor = true; if (meta.anchorName) (L as any).anchorName = meta.anchorName; if (meta.geo) L.geo = { ...meta.geo }; if (meta.cfx) (L as any).cfx = meta.cfx; if (meta.tone) (L as any).tone = meta.tone; if (meta.tag) (L as any).tag = meta.tag; normalizeLayer(L);
+    L.visible = meta.visible ?? true; if (meta.link) (L as any).link = meta.link; if (meta.anchor) L.anchor = true; if (meta.anchorName) (L as any).anchorName = meta.anchorName; if (meta.geo) L.geo = { ...meta.geo }; if (meta.cfx) (L as any).cfx = meta.cfx; if (meta.tone) (L as any).tone = meta.tone; if (meta.xf) (L as any).xf = meta.xf; if (meta.tag) (L as any).tag = meta.tag; normalizeLayer(L);
     L.chb = meta.chb || perCh(meta.blend ?? 0); L.cho = meta.cho || perCh(meta.opacity ?? 1);
     if (meta.mask) {
-      L.mask = newMask(meta.mask.base); L.mask.enabled = meta.mask.enabled ?? true; L.mask.invert = !!meta.mask.invert;
+      L.mask = newMask((L as any).decalLayer && L.type === 'fill' && meta.type === 'paint' ? 0 : meta.mask.base); L.mask.enabled = meta.mask.enabled ?? true; L.mask.invert = !!meta.mask.invert;
       for (const em of meta.mask.effects || []) {
         const e = newEffect(em.type, em.p); Object.assign(e, { name: em.name || '', visible: em.visible ?? true, opacity: em.opacity ?? 1, blend: em.blend ?? 0 });
         if (em.file && e.rts.m) await loadInto(zip, em.file, e.rts.m, 0);
@@ -237,6 +243,8 @@ async function openProjectBlobNow(blob: Blob, projectName: string | null) {
     if (meta.id != null) idMap.set(meta.id, L.id);
     return L;
   };
+  let converted = 0;
+  const paintIsEmpty = (P: any) => { for (const k in P.rt) { const rt = P.rt[k]; const px = readRT(rt, rt.width, rt.height); for (let i = 3; i < px.length; i += 4) if (px[i] > 0.002) return false; } return true; };
   // layer ids are new after loading: masks that point at other layers (compare, anchor) follow them
   const idMap = new Map<number, number>();
   const remapRefs = () => { for (const L of allLayers()) for (const e of L.mask?.effects || []) {
@@ -253,6 +261,8 @@ async function openProjectBlobNow(blob: Blob, projectName: string | null) {
   await forEachSet(async (t, si) => {
     const ds = docSets[si] || docSets.find((x) => x.name === t.name); if (!ds) return;
     t.description = ds.description || ''; t.visible = ds.visible ?? true;
+    // a set saved at its own size gets working textures of that size before its layers are made
+    if (ds.res && ds.res !== RES && [256, 512, 1024, 2048, 4096].includes(ds.res)) resizeActiveGpu(ds.res);
     for (const meta of ds.layers || []) S.layers.push(await de(meta));
     for (const [k, f] of Object.entries<string>(ds.meshMaps || {})) {
       const fz = zip.file(f); if (!fz) continue;
@@ -270,6 +280,7 @@ async function openProjectBlobNow(blob: Blob, projectName: string | null) {
     S.target = 'content'; S.effect = null;
     syncLayerTextures(); renderAllPaths(); markAll();
   });
+  if (converted) toast(`${converted} decal and text layer${converted === 1 ? ' is' : 's are'} now fill layers: the decal's shape is the bottom of the mask.`, '', undefined, 7000);
   if (doc.activeSet) switchSet(doc.activeSet, true);
   variantsFromJSON(doc.variants, allIds);
   applySetMaterials(); checkHealth();

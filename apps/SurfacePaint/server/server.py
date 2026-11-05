@@ -600,6 +600,37 @@ class Handler(BaseHTTPRequestHandler):
                 dest = lib_root() / library.CUSTOM / PREVIEW_DIR / f"{safe_name(stem, 'Model')}.{ext.lower()}"
                 self._write_body_to(dest)
                 return self._send_json({"ok": True, "rel": dest.relative_to(lib_root()).as_posix(), "name": dest.stem})
+            if path == "/api/import":  # the Add assets window: one file into Library/Custom Imports/<kind>[/<folder>]
+                hv = lambda k: urllib.parse.unquote(self.headers.get(k, "") or "")
+                kind, folder, name = hv("X-Import-Kind"), hv("X-Import-Folder"), hv("X-Import-Name")
+                exts = {"Materials": ("png", "jpg", "jpeg", "webp", "bmp", "zip"), "Decals": ("png", "jpg", "jpeg", "webp", "bmp"), "Alphas": ("png", "jpg", "jpeg", "webp", "bmp"), "HDRIs": ("hdr", "exr", "jpg", "jpeg", "png")}.get(kind)
+                if not exts:
+                    return self._err("Unknown kind of asset")
+                fname = safe_name(name, "asset")
+                if fname.rsplit(".", 1)[-1].lower() not in exts:
+                    return self._err(f"{kind} take {', '.join(exts)}")
+                dest = lib_root() / library.CUSTOM / kind
+                if folder:
+                    dest = dest / safe_name(folder, "Imported")
+                dest = dest / fname
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                self._write_body_to(dest)
+                _library_cache = None
+                return self._send_json({"ok": True, "path": str(dest)})
+            if path == "/api/asset-update":  # write over one saved preset; shipped ones get your copy in Custom Imports
+                rel_in = urllib.parse.unquote(self.headers.get("X-Asset-Rel", "") or "")
+                if ".." in rel_in or not rel_in.lower().endswith((".smart.json", ".smart-mask.json", ".generator.json", ".filter.json")):
+                    return self._err("Not a preset")
+                src = (lib_root() / rel_in).resolve()
+                if not inside(src, lib_root()) or not src.is_file():
+                    return self._err("Not found", 404)
+                custom = (lib_root() / library.CUSTOM).resolve()
+                dest = src if inside(src, custom) else custom / (rel_in.split("/")[1] if "/" in rel_in else "Smart Materials") / src.name
+                body = self._json_body()
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.write_text(json.dumps(body, indent=1), "utf-8")
+                _library_cache = None
+                return self._send_json({"ok": True, "path": str(dest), "copied": dest != src})
             if path.startswith("/api/smart/"):
                 name = safe_name(path[len("/api/smart/"):], "Smart material")
                 dest = lib_root() / library.CUSTOM / "Smart Materials" / f"{name}.smart.json"

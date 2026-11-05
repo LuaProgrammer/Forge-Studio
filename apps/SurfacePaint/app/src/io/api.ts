@@ -75,6 +75,8 @@ export const api = {
   savePreset: (kind: 'smart-mask' | 'brush' | 'export-preset' | 'generator' | 'filter', name: string, doc: any) => json<{ ok: boolean; path: string }>(req('PUT', '/api/preset/' + kind + '/' + encodeURIComponent(name), doc)),
   /** Copy one of your models into Library/Custom Imports/Preview Models (for thumbnails). */
   putPreviewModel: (file: string, data: ArrayBuffer) => json<{ ok: boolean; rel: string; name: string }>(req('PUT', '/api/preview-model/' + encodeURIComponent(file), data)),
+  /** Write over a saved preset (path inside the Library); a shipped one gets your copy in Custom Imports. */
+  updateAsset: (rel: string, doc: any) => json<{ ok: boolean; path: string; copied: boolean }>(req('PUT', '/api/asset-update', doc, { 'X-Asset-Rel': encodeURIComponent(rel) })),
   saveSmart: (name: string, doc: any) => json<{ ok: boolean; path: string }>(req('PUT', '/api/smart/' + encodeURIComponent(name), doc)),
   browseModel: () => json<{ path: string | null }>(req('POST', '/api/browse-model', {})),
   recentModel: (path: string) => json(req('POST', '/api/recent-model', { path })),

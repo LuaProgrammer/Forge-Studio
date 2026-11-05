@@ -237,6 +237,9 @@ export function evalMask(L: Layer, guard = new Set<number>()) {
   // unbind textures from the last run first: sampling the target being drawn is a feedback loop and the draw is dropped
   u.uPrev.value = white; u.uSrc.value = white; u.uStroke.value = white;
   u.uKind.value = 5; u.uVal.value = m.base; pass(matMaskOp, cur);
+  // a decal layer's mask starts from its decals' shape (the base colour lies under it)
+  const dcov = (L as any).decalLayer && L.type === 'fill' ? ((L as any).dcov as RT | undefined) : undefined;
+  if (dcov) { u.uKind.value = 0; u.uOp.value = 0; u.uOpacity.value = 1; u.uSOn.value = 0; u.uPrev.value = cur.texture; u.uSrc.value = dcov.texture; pass(matMaskOp, other); [cur, other] = [other, cur]; u.uPrev.value = white; u.uSrc.value = white; }
   for (const e of m.effects) {
     if (!e.visible) continue;
     u.uOpacity.value = e.opacity; u.uSOn.value = 0;

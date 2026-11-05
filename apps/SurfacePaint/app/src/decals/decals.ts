@@ -4,14 +4,14 @@
 // the surface like a sticker: coordinates are grown over the mesh from the decal centre) and 2D (a rectangle
 // in the UV square, placed in the 2D view). Text can also run along a path.
 import * as THREE from 'three';
-import { S, PaintLayer, PathStroke, Ch, PAINT_CH, BrushMaterial, allLayers, Layer, MaskEffect, activeLayer, activeEffect } from '../core/state';
+import { S, PaintLayer, FillLayer, PathStroke, Ch, CH, PAINT_CH, BrushMaterial, allLayers, Layer, MaskEffect, activeLayer, activeEffect } from '../core/state';
 import { RES, layerRT, uvMesh, depthScene, depthMesh, requestRender } from '../core/core';
 import { makeRT, pass, renderUV, renderer, RT, FLOAT_OK, HF } from '../gl/gpu';
 import { matDecal, matDecalApply, matDecalBump, matDepth, matCommit } from '../gl/shaders';
 import { M, ensureAdjacency } from '../core/model';
 import { getTex } from '../core/textures';
 import { chValue, pathCurve } from '../painting/stroke';
-import { fillRT, copyInto, newPaintLayer, insertLayer, deleteLayer } from '../layers/layers';
+import { fillRT, copyInto, newPaintLayer, newFillLayer, newMask, insertLayer, deleteLayer } from '../layers/layers';
 import { decalHooks, decalHooks2, pathHooks2, schedulePaths } from '../paths/paths';
 import { pushHistory, structEntry, beginGroup, endGroup } from '../core/history';
 import { bus, uid } from '../util';
@@ -154,7 +154,7 @@ function textTexture(st: TextStyle) {
   if (textCache.size > 40) { const [k0, v0] = textCache.entries().next().value!; v0.tex.dispose(); textCache.delete(k0); }
   return e;
 }
-bus.on('font-loaded', () => { for (const L of allLayers()) if (L.type === 'paint' && (layerDecals(L).some((d) => d.src.kind === 'text') || L.paths?.some((p) => (p as any).text))) schedulePaths(L); });
+bus.on('font-loaded', () => { for (const L of allLayers()) if ((L.type === 'paint' || isDecalLayer(L)) && (layerDecals(L).some((d) => d.src.kind === 'text') || (L as any).paths?.some((p) => (p as any).text))) schedulePaths(L); });
 /** The decal's picture and its width / height ratio, or null while the image loads. */
 export function decalPicture(d: Decal): { tex: THREE.Texture; aspect: number } | null {
   if (d.src.kind === 'text') return textTexture(d.src.text || defaultText());
@@ -182,7 +182,7 @@ function hasTransparency(url: string): boolean | null {
 }
 bus.on('tex-loaded', () => { for (const L of waiting) schedulePaths(L); waiting.clear(); });
 
-export const layerDecals = (L: PaintLayer): Decal[] => ((L as any).decals as Decal[]) || [];
+export const layerDecals = (L: Layer): Decal[] => ((L as any).decals as Decal[]) || [];
 /** Where a decal lives: on a paint layer, or in a mask's paint effect (text and images in masks stay editable). */
 export interface DecalHome { L: Layer; e: MaskEffect | null; list: Decal[] }
 export function decalHomeOf(d: Decal): DecalHome | null {
@@ -195,7 +195,7 @@ export function decalHomeOf(d: Decal): DecalHome | null {
 /** The decals the tool shows and edits now: the selected paint layer's, or the selected mask paint effect's. */
 export function currentDecalHome(): DecalHome | null {
   const L = activeLayer(); if (!L) return null;
-  if (S.target === 'content') return L.type === 'paint' ? { L, e: null, list: ((L as any).decals ||= []) } : null;
+  if (S.target === 'content') return L.type === 'paint' || isDecalLayer(L) ? { L, e: null, list: ((L as any).decals ||= []) } : null;
   if (!L.mask) return null;
   let e = activeEffect(); if (!e || e.type !== 'paint') e = [...L.mask.effects].reverse().find((x) => x.type === 'paint') || null;
   return e ? { L, e, list: ((e as any).decals ||= []) } : null;
@@ -360,8 +360,16 @@ function drawDecal(d: Decal, target: RT, coverageOnly = false): boolean {
       if (d.occlude) { const dt = projectorDepth(d.c, d.n, b, sz.hw, sz.hh, reach); u.uDepthT.value = dt.texture; u.uDV.value.copy(ortho.matrixWorldInverse); u.uDP.value.copy(ortho.projectionMatrix); u.uFar.value = ortho.far; }
     }
   }
+  // a mirrored pair stops at the mirror plane, each copy on its own side: the two halves meet in the middle
+  const ax = (d as any).pairAxis as number | undefined; u.uCutSide.value = 0;
+  if ((d as any).pair && ax !== undefined && d.proj !== 'uv' && twinOf(d)) {
+    const plane = (d as any).pairPlane ?? 0; const off = d.c.getComponent(ax) - plane;
+    const side = Math.abs(off) > 1e-6 * (1 + Math.abs(plane)) ? Math.sign(off) : (d as any).copy ? -1 : 1;
+    u.uCut.value.set(ax === 0 ? 1 : 0, ax === 1 ? 1 : 0, ax === 2 ? 1 : 0, plane); u.uCutSide.value = side;
+  }
   renderUV(matDecal, target, mesh);
   if (mesh === wrapMesh) mesh.material = matDecal;
+  u.uCutSide.value = 0;
   u.uTileMode.value = 0; u.uHasOpa.value = 0; u.uOpaT.value = null; u.uSoft.value = 0; // text on paths and fills use the same shader untiled and uncut
   return true;
 }
@@ -538,17 +546,36 @@ bus.on('texset-switch', () => selectDecal(null));
 bus.on('project', () => { DEC.sel = null; DEC.layer = null; });
 bus.on('layers', () => { if (DEC.sel && !decalOwner(DEC.sel)) { DEC.sel = null; DEC.layer = null; bus.emit('decal-sel'); } });
 
-/** Each new decal gets a paint layer of its own (like Substance's projections), named after it and placed above the
- *  selected layer: the layer's blend, opacity, mask and visibility then work on that one decal. Marked as made for
- *  a decal, so deleting its last decal removes the layer too. */
-export function newDecalLayer(name: string): PaintLayer {
-  const P = newPaintLayer(name); (P as any).decalLayer = true; (P as any).autoName = name; insertLayer(P, undefined, 'new decal layer'); return P;
+/** Each new decal or text gets a fill layer of its own (like Substance's projections), named after it and placed above
+ *  the selected layer. The decal's shape is the bottom of the layer's mask, so mask effects (edge wear, levels, blur)
+ *  work on it; each channel shows the decal's own picture, or the fill's value or material. Marked as made for a
+ *  decal, so deleting its last decal removes the layer too. */
+export function newDecalLayer(name: string, insert = true): FillLayer {
+  const F = makeDecalFill(name);
+  if (insert) insertLayer(F, undefined, 'new decal layer');
+  return F;
+}
+/** A decal fill layer (not inserted). Every channel starts from the decal. */
+export function makeDecalFill(name: string): FillLayer {
+  const F = newFillLayer(name); const A = F as any;
+  A.decalLayer = true; A.autoName = name; A.decals = [];
+  for (const c of CH) { const fc = F.fill.ch[c] as any; fc.on = c !== 'opacity'; fc.fromDecal = c !== 'opacity'; }
+  F.fill.projection = 'uv'; F.fill.adj.ao = 0;
+  F.mask = newMask(0);
+  return F;
+}
+/** Whether a decal layer's channel comes from its decals (and some decal paints it). */
+export function decalChannel(L: Layer, ch: Ch): 'decal' | 'none' | 'fill' {
+  if (L.type !== 'fill' || !(L as any).decalLayer) return 'fill';
+  const fc = L.fill.ch[ch] as any; if (!fc?.on) return 'none';
+  if (!fc.fromDecal) return 'fill';
+  return layerDecals(L).some((d) => d.visible && (decalChans(d)[ch]?.src ?? 'off') !== 'off') ? 'decal' : 'none';
 }
 /** A decal layer is named after its decal and follows it (a text decal's wording) until you rename the layer. */
 function syncDecalLayerNames() {
   let changed = false;
   for (const L of allLayers()) {
-    if (!isDecalLayer(L)) continue; const A = L as any; const d = layerDecals(L as PaintLayer)[0];
+    if (!isDecalLayer(L)) continue; const A = L as any; const d = layerDecals(L)[0];
     if (!d || A.autoName === undefined || L.name !== A.autoName || d.name === L.name) continue;
     L.name = A.autoName = d.name; changed = true;
   }
@@ -568,11 +595,11 @@ export function moveDecalTo(d: Decal, to: Layer | null) {
   endGroup('move decal to layer');
 }
 /** A layer that only exists for its decal(s). */
-export const isDecalLayer = (L: Layer | null | undefined) => !!L && L.type === 'paint' && !!(L as any).decalLayer;
+export const isDecalLayer = (L: Layer | null | undefined) => !!L && (L.type === 'paint' || L.type === 'fill') && !!(L as any).decalLayer;
 /** Every decal on the paint layers of the current texture set, with its layer (for picking any decal by clicking it). */
 export function allContentDecals(): { L: Layer; d: Decal }[] {
   const out: { L: Layer; d: Decal }[] = [];
-  for (const L of allLayers()) if (L.type === 'paint' && L.visible) for (const d of layerDecals(L)) if (d.visible) out.push({ L, d });
+  for (const L of allLayers()) if ((L.type === 'paint' || isDecalLayer(L)) && L.visible) for (const d of layerDecals(L)) if (d.visible) out.push({ L, d });
   return out;
 }
 
@@ -666,7 +693,7 @@ export function setAngle(d: Decal, deg: number) { const t0 = refAxis(d.n); const
 /** Mirror a decal across the symmetry plane on an axis; the copy keeps reading the right way round. */
 export function mirrorInto(src: Decal, dst: Decal, axis: number, plane: number) {
   const m = (v: THREE.Vector3, point: boolean) => { const o = v.clone(); const c = o.getComponent(axis); o.setComponent(axis, point ? 2 * plane - c : -c); return o; };
-  const { _wrap, id, name, pair, c, n, t, ...rest } = src as any; void _wrap; void id; void name; void pair; void c; void n; void t;
+  const { _wrap, id, name, pair, c, n, t, copy, ...rest } = src as any; void _wrap; void id; void name; void pair; void c; void n; void t; void copy;
   Object.assign(dst, JSON.parse(JSON.stringify({ ...rest, uv: src.uv })));
   dst.c = m(src.c, true); dst.n = m(src.n, false).normalize(); dst.t = m(src.t, false).negate().normalize(); dst._wrap = undefined;
 }
@@ -681,12 +708,42 @@ export function mirrorUnpaired(axis: number): number {
   for (const d of lone) {
     const key = 'p' + uid(); (d as any).pair = key; (d as any).pairAxis = axis; (d as any).pairPlane = plane;
     const tw = { ...d, id: uid(), c: d.c.clone(), n: d.n.clone(), t: d.t.clone(), uv: { ...d.uv }, name: d.name + ' (mirror)' } as Decal;
-    mirrorInto(d, tw, axis, plane); (tw as any).pair = key; (tw as any).pairAxis = axis; (tw as any).pairPlane = plane;
+    mirrorInto(d, tw, axis, plane); (tw as any).copy = true; (tw as any).pair = key; (tw as any).pairAxis = axis; (tw as any).pairPlane = plane;
     const sel = DEC.sel; addDecal(home.L, tw, home.list); DEC.sel = sel;
   }
   endGroup(lone.length === 1 ? 'mirror decal' : `mirror ${lone.length} decals`);
   bus.emit('decal-sel'); bus.emit('layers');
   return lone.length;
+}
+/** Symmetry switched off (or a mirror axis taken away) with a layer selected: the mirrored copies of its decals go,
+ *  the originals stay (one undo step). `axis` null: every copy. Returns how many went. */
+export function unmirrorDecals(axis: number | null): number {
+  const home = currentDecalHome(); if (!home) return 0;
+  const copies: Decal[] = []; const keep: Decal[] = [];
+  for (const d of home.list) {
+    const k = (d as any).pair; if (!k || (axis !== null && (d as any).pairAxis !== axis)) continue;
+    if (copies.includes(d) || keep.includes(d)) continue;
+    const tw = twinOf(d); if (!tw || !home.list.includes(tw)) continue;
+    // the copy: marked as one, else the one named "(mirror)", else the later one
+    const isCopy = (x: Decal) => !!(x as any).copy || / \(mirror\)$/.test(x.name);
+    const copy = isCopy(tw) && !isCopy(d) ? tw : isCopy(d) && !isCopy(tw) ? d : home.list.indexOf(tw) > home.list.indexOf(d) ? tw : d;
+    copies.push(copy); keep.push(copy === d ? tw : d);
+  }
+  if (!copies.length) return 0;
+  const before = keep.map((d) => ({ d, pair: (d as any).pair, axis: (d as any).pairAxis, plane: (d as any).pairPlane }));
+  const idx = copies.map((c) => home.list.indexOf(c));
+  const doIt = () => {
+    for (const c of copies) { const i = home.list.indexOf(c); if (i >= 0) home.list.splice(i, 1); if (DEC.sel === c) DEC.sel = null; }
+    for (const b of before) { delete (b.d as any).pair; delete (b.d as any).pairAxis; delete (b.d as any).pairPlane; }
+    schedulePaths(home.L); bus.emit('decal-sel'); bus.emit('layer-props');
+  };
+  const undoIt = () => {
+    copies.forEach((c, j) => { if (!home.list.includes(c)) home.list.splice(Math.min(idx[j], home.list.length), 0, c); });
+    for (const b of before) Object.assign(b.d as any, { pair: b.pair, pairAxis: b.axis, pairPlane: b.plane });
+    schedulePaths(home.L); bus.emit('decal-sel'); bus.emit('layer-props');
+  };
+  doIt(); pushHistory(structEntry(copies.length === 1 ? 'remove mirrored decal' : 'remove mirrored decals', doIt, undoIt));
+  return copies.length;
 }
 /** The other decal of a mirrored pair. */
 export function twinOf(d: Decal): Decal | null {

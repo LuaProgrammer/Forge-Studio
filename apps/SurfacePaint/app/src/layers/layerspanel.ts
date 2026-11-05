@@ -1,6 +1,6 @@
 // LAYERS: the stack, newest on top. Folders, masks with effect stacks, per-channel blend and opacity.
 import { hoverPreview } from '../ui/hoverthumb';
-import { S, CH, CH_LABEL, Ch, Layer, FillLayer, FolderLayer, MaskEffect, BLENDS, BLEND_SHORT, BLEND_MENU, MASK_BLENDS, EFFECT_LABEL, EffectType, activeLayer, findLayer, allLayers } from '../core/state';
+import { S, CH, CH_LABEL, Ch, Layer, FillLayer, FolderLayer, MaskEffect, BLENDS, BLEND_SHORT, BLEND_MENU, MASK_BLEND_MENU, maskBlendLabel, maskBlendShort, maskBlendMode, maskBlendValue, EFFECT_LABEL, EffectType, activeLayer, findLayer, allLayers } from '../core/state';
 import { markAll } from '../core/core';
 import { editLayer, moveLayer, commitParamEdit, markMaskDirty, layerPreview, clearMaskPaint } from './layers';
 import { CFX_ORDER, CFX_LABEL, userCfxOf } from './contentfx';
@@ -160,7 +160,6 @@ function claim(L: Layer) { if (!(isSelected(L) && multiLayers())) C.select(L); }
 /** A compact blend or opacity box with a small arrow, like Substance's (the full name is in the tooltip). */
 function boBtn(cls: string, title: string, text: string) { return h('button.' + cls, { type: 'button', title, html: `<span class="bo-t">${esc(text)}</span>${icon('chevronDown', 8)}` }); }
 const boSet = (b: HTMLElement, text: string) => { const t = b.querySelector('.bo-t'); if (t) t.textContent = text; };
-const MASK_SHORT = ['Norm', 'Mul', 'Add', 'Sub', 'Max', 'Min'];
 function blendOpacity(L: Layer) {
   const ch = chOf();
   const mixed = S.layerCh === 'all' && CH.some((c) => L.chb[c] !== L.chb.color || L.cho[c] !== L.cho.color);
@@ -325,10 +324,10 @@ function effectBlendOpacity(L: Layer, e: MaskEffect) {
   const mine = () => { if (!(S.active === L.id && S.effect === e.id)) C.select(L, 'mask', e.id); };
   const done = () => { commitParamEdit(); markMaskDirty(L); bus.emit('layers'); bus.emit('layer-props'); };
   const blends = e.type !== 'levels' && e.type !== 'filter';
-  const b = blends ? boBtn('bo-b', 'Blend mode of this effect: ' + MASK_BLENDS[e.blend], MASK_SHORT[e.blend] || MASK_BLENDS[e.blend]) : h('span.bo-b.none');
+  const b = blends ? boBtn('bo-b', 'Blend mode of this effect: ' + maskBlendLabel(e.blend), maskBlendShort(e.blend)) : h('span.bo-b.none');
   if (blends) b.addEventListener('click', (ev) => {
     ev.stopPropagation(); const r = b.getBoundingClientRect(); mine();
-    showMenuBeside(MASK_BLENDS.map((n, i) => ({ label: n, checked: e.blend === i, run: () => { editLayer(L, 'effect blend'); e.blend = i; done(); } })), r, { compact: true });
+    showMenuBeside(MASK_BLEND_MENU.map((i) => i < 0 ? { sep: true } : { label: BLENDS[i], checked: maskBlendMode(e.blend) === i, run: () => { editLayer(L, 'effect blend'); e.blend = maskBlendValue(i); done(); } }), r, { compact: true });
   });
   const o = boBtn('bo-o', 'Opacity of this effect', String(Math.round(e.opacity * 100)));
   o.addEventListener('click', (ev) => {
@@ -479,6 +478,7 @@ function maskContext(L: Layer): MenuItem[] {
     { label: L.mask!.enabled ? 'Disable mask' : 'Enable mask', icon: L.mask!.enabled ? 'eyeOff' : 'eye', run: () => C.toggleMaskEnabled(L) },
     { label: 'Invert mask', key: 'double-click', checked: !!L.mask?.invert, run: () => C.invertMaskBase(L) },
     { label: 'Save as smart mask…', icon: 'smart', run: () => C.saveSmartMask(L) },
+    { label: 'Update smart mask', icon: 'save', disabled: !library.index?.smartmasks?.length, sub: () => (library.index?.smartmasks || []).map((m) => ({ label: m.name, run: () => C.updateSmartMask(L, m) })) },
     { label: 'Replace with smart mask', icon: 'smart', disabled: !library.index?.smartmasks?.length, sub: () => (library.index?.smartmasks || []).map((m) => ({ label: m.name, run: () => C.applySmartMask(m.doc, L) })) },
     { label: 'Remove mask', icon: 'trash', run: () => C.removeMask(L) }];
 }
@@ -513,6 +513,7 @@ function layerContext(L: Layer): MenuItem[] {
     { label: 'Colour tag', icon: 'dot', sub: () => tagMenu(L) },
     ...(L.type === 'fill' ? [{ label: (L as FillLayer).mat ? 'Swap material…' : 'Pick a material…', icon: 'sphere', run: () => { const r = list.querySelector(`[data-id="${L.id}"] .lname`) as HTMLElement | null; C.swapMaterial(L as FillLayer, r || list); } } as MenuItem] : []),
     { label: 'Save as smart material…', icon: 'smart', disabled: L.type === 'paint' && !((L as any).decals as any[] | undefined)?.length, run: () => C.saveSmartMaterial(L) },
+    { label: 'Update smart material', icon: 'save', disabled: (L.type === 'paint' && !((L as any).decals as any[] | undefined)?.length) || !library.index?.smart?.length, sub: () => (library.index?.smart || []).filter((m) => !m.error).map((m) => ({ label: m.name + (m.origin === 'custom' ? '' : ' (shipped)'), run: () => C.updateSmartMaterial(L, m) })) },
     { label: L.anchor ? 'Remove anchor point' : 'Add anchor point', icon: 'anchor', run: () => C.toggleAnchor(L) },
     { label: hiddenParts(L).length ? 'Edit geometry mask…' : 'Geometry mask…', icon: 'geomask', run: () => { C.select(L); C.setTool('geo'); } },
     { label: 'Add layer effect', icon: 'filter', disabled: L.type === 'folder', sub: () => CFX_ORDER.map((t) => ({ label: CFX_LABEL[t], run: () => { C.addCfx(L, t); C.select(L); } })) },

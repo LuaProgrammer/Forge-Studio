@@ -18,6 +18,8 @@ export interface TexSet {
   layers: Layer[]; G: Gpu; meshMaps: Partial<Record<MeshMap, RT>>; display: DisplayMat;
   active: number | null; target: 'content' | 'mask'; effect: number | null;
   range: { start: number; count: number }; uvGeo: THREE.BufferGeometry;
+  /** This set's texture size (each set can have its own, like Substance). */
+  res: number;
 }
 export const TS = { sets: [] as TexSet[], cur: 0, busy: 0, sel: new Set<number>() };
 /** Selected texture sets (Ctrl/Shift+click in the list): the active one plus any others. */
@@ -43,6 +45,8 @@ function stash() {
 /** Load a set into the globals. */
 function load(i: number) {
   const t = TS.sets[i]; TS.cur = i;
+  if (!t.res) t.res = RES;
+  if (t.res !== RES) setRES(t.res);
   S.layers = t.layers; setGpu(t.G); S.active = t.active; S.target = t.target; S.effect = t.effect;
   for (const k of Object.keys(meshMaps)) delete (meshMaps as any)[k];
   Object.assign(meshMaps, t.meshMaps);
@@ -107,7 +111,7 @@ export function buildSets(md: MeshData, keep?: Map<string, TexSet>) {
     if (old) { old.uvGeo.dispose(); old.uvGeo = uvGeo; old.range = ranges[i]; return old; }
     const t: TexSet = {
       name, description: '', visible: true, layers: [], G: i === 0 && !keep ? G : allocGpu(RES), meshMaps: {}, display: i === 0 && !keep ? display : makeDisplayMat(),
-      active: null, target: 'content', effect: null, range: ranges[i], uvGeo,
+      active: null, target: 'content', effect: null, range: ranges[i], uvGeo, res: RES,
     };
     bindDisplayMat(t.display, t.G);
     return t;
@@ -124,8 +128,14 @@ export function buildSets(md: MeshData, keep?: Map<string, TexSet>) {
 /** Resize every set's working textures (layers are resampled by the caller per set). */
 export function resizeAllGpu(res: number) {
   stash(); setRES(res);
-  for (const t of TS.sets) { const old = t.G; t.G = allocGpu(res); bindDisplayMat(t.display, t.G); if (old) disposeGpu(old); }
+  for (const t of TS.sets) { t.res = res; const old = t.G; t.G = allocGpu(res); bindDisplayMat(t.display, t.G); if (old) disposeGpu(old); }
   load(TS.cur); for (let i = 0; i < TS.sets.length; i++) { const c = TS.cur; load(i); renderMask(); load(c); }
+}
+/** Give the active set new working textures at `res` (its layers are resampled by the caller). */
+export function resizeActiveGpu(res: number) {
+  const t = TS.sets[TS.cur]; if (!t) return;
+  const old = G; t.res = res; setRES(res); t.G = allocGpu(res); setGpu(t.G); bindDisplayMat(t.display, t.G); disposeGpu(old);
+  renderMask();
 }
 export function setVisible(i: number, v: boolean) { TS.sets[i].visible = v; applySetMaterials(); requestRender(); bus.emit('texset'); }
 

@@ -1,5 +1,6 @@
 // The 3D (and optional 2D texture) viewport: camera, lighting, environment, overlays and pointer input.
 import * as THREE from 'three';
+import { setPick, setHover, endPick, setNotice } from './sethighlight';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
@@ -813,6 +814,11 @@ function pathTip(x: number, y: number, alt: boolean) {
   else showTip(null);
 }
 function onPointerDownCapture(e: PointerEvent) {
+  // Ctrl+Alt+click (left or right): paint the texture set under the cursor, like Substance
+  if (e.ctrlKey && e.altKey && (e.button === 0 || e.button === 2) && inRect(view.rect3D(), e.clientX, e.clientY) && setPick(e)) {
+    e.stopImmediatePropagation(); e.preventDefault(); controls.enabled = false; setTimeout(() => { controls.enabled = true; }, 0);
+    return;
+  }
   if (S.tool === 'stencil' && stencilKey && S.stencil.url && S.mode !== 'bake' && inRect(view.rect3D(), e.clientX, e.clientY)) {
     e.stopImmediatePropagation(); e.preventDefault(); controls.enabled = false; canvas.setPointerCapture(e.pointerId);
     gesture = { kind: 'stencil', id: e.pointerId, x: e.clientX, y: e.clientY, idx: e.button, sx: S.stencil.x, sy: S.stencil.y, ss: S.stencil.scale, sr: S.stencil.rot };
@@ -1226,6 +1232,9 @@ export function initViewport(cv: HTMLCanvasElement) {
   scene.add(sun); scene.add(modelGroup);
   canvas.addEventListener('pointerdown', onPointerDown);
   canvas.addEventListener('pointermove', onPointerMove);
+  // texture set under the cursor: Ctrl+Alt highlights it; a brush over another set says so
+  canvas.addEventListener('pointermove', (e) => { if (!gesture && e.buttons === 0 && e.pointerType !== 'touch') setHover(e); });
+  canvas.addEventListener('pointerleave', () => { endPick(); setNotice(null); });
   canvas.addEventListener('pointerup', onPointerUp);
   canvas.addEventListener('pointercancel', onPointerUp);
   canvas.addEventListener('pointerleave', () => { showTip(null); if (!gesture) { hideRings(); if (!polySel) showPolyFaces(null); polyHoverKey = ''; geoKey = ''; requestRender(); } });

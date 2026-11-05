@@ -5,7 +5,10 @@ import { levelsEditor } from './levelswidget';
 import { levelsHistogram, levelsInputRev } from '../layers/levelshist';
 import { procGrid, procGear } from '../painting/procpanel';
 import { displayUrl } from '../painting/procbrush';
-import { S, S0, CH, Ch, CH_LABEL, CH_DOT, FillLayer, FolderLayer, Layer, MaskEffect, MASK_BLENDS, EFFECT_LABEL, activeLayer, activeEffect, allLayers, findLayer } from '../core/state';
+import { pickScreenColor } from './colorpicker';
+import { xfOf, xfIsIdentity, XF0, type LayerXf } from '../layers/layerxf';
+import { decalChans, type Decal } from '../decals/decals';
+import { S, S0, CH, Ch, CH_LABEL, CH_DOT, FillLayer, FolderLayer, Layer, MaskEffect, BLENDS, MASK_BLEND_MENU, maskBlendValue, EFFECT_LABEL, activeLayer, activeEffect, allLayers, findLayer } from '../core/state';
 import { markAll, meshMaps, G } from '../core/core';
 import { editLayer, commitParamEdit, channelHasMap, markMaskDirty, defaultFill, EFFECT_DEFAULTS, syncLayerTextures, channelMapUrl, colorLinkOf, fillColorHex } from '../layers/layers';
 const FILL0 = defaultFill();
@@ -116,10 +119,10 @@ function renderLayerPanel() {
   const names: Record<Ctx, string> = { paint: paintingMask() ? 'Mask paint' : 'Paint layer', fill: 'Fill layer', folder: 'Folder', mask: 'Mask', effect: e ? EFFECT_LABEL[e.type] : '', none: '' };
   const parts: (HTMLElement | null)[] = [];
   if (S.mode === 'bake') parts.push(note('Layers are not edited while baking.', 'dim'));
-  else if (ctx === 'paint' && !paintingMask() && L) parts.push(toneSection(L), ...cfxSections(L, schedule), note('Brush settings are in Tool properties.', 'dim'));
+  else if (ctx === 'paint' && !paintingMask() && L) parts.push(toneSection(L), transformSection(L), ...cfxSections(L, schedule), note('Brush settings are in Tool properties.', 'dim'));
   else if (ctx === 'paint' && L) parts.push(maskSection(L));
-  else if (ctx === 'fill') parts.push(...fillSections(L as FillLayer), toneSection(L!), ...cfxSections(L!, schedule));
-  else if (ctx === 'folder') parts.push(folderSection(L as FolderLayer));
+  else if (ctx === 'fill') parts.push(...fillSections(L as FillLayer), toneSection(L!), transformSection(L!), ...cfxSections(L!, schedule));
+  else if (ctx === 'folder') parts.push(folderSection(L as FolderLayer), transformSection(L!));
   else if (ctx === 'mask') parts.push(maskSection(L!));
   else if (ctx === 'effect' && e) parts.push(...effectSections(L!, e));
   else parts.push(emptyState('paintLayer', 'No layer selected', 'Select a layer to see its settings.'));
@@ -493,10 +496,12 @@ function colorBlock(get: () => string, set: (c: string) => void, start: () => vo
     toast('Click the model to take its colour'); (document.getElementById('gl') as HTMLElement).style.cursor = 'crosshair';
     pickHook.fn = (uv) => { const [r, g, b] = readAt(G.out.color, uv); apply(rgbToHex(r, g, b)); };
   }, 'small ghost', 'Take the colour from a spot on the model');
+  const fromScreen = btn('', async () => { const v = await pickScreenColor(); if (v) apply(v.toLowerCase()); }, 'small ghost', 'Pick a colour from anywhere on the screen (also outside SurfacePaint)');
+  fromScreen.innerHTML = icon('picker', 14);
   // just the picker, hex and eyedropper (no swatches)
   const reset = def ? btn('Reset', () => apply(def), 'small ghost', 'Back to the default colour ' + def.toUpperCase()) : null;
   if (reset && get().toLowerCase() === def.toLowerCase()) reset.hidden = true;
-  return h('div.cblock', {}, h('div.cb-top', {}, big, h('div.cb-side', {}, hex, h('div.row', {}, pick, reset || ''))), paletteStrip(apply, get));
+  return h('div.cblock', {}, h('div.cb-top', {}, big, h('div.cb-side', {}, hex, h('div.row', {}, pick, fromScreen, reset || ''))), paletteStrip(apply, get));
 }
 
 // ---------------------------------------------------------------- fill layers
@@ -535,6 +540,7 @@ function fillSections(L: FillLayer) {
   const chSlots = CH_ORDER.filter((ch) => F.ch[ch].on).map((ch) => channelSlot(L, ch, changed, S1, start));
   const hasAO = !!(m && (m.maps.ao || m.maps.arm));
   return [
+    (L as any).decalLayer ? decalChannelsSection(L) : null,
     section('Material', [toggles, slot, h('div.or-sep', { text: 'Or' }), ...chSlots,
       chSlots.length ? note('Drop an image from the Assets panel on a channel, or click it to pick one. <b>Projection</b> below tiles, turns and moves it like a pattern.', 'dim') : note('Switch on the channels this layer should change.', 'dim')], { id: 'fillmat' }),
     m || CH.some((c) => F.ch[c].img && F.ch[c].on) ? projectionSection(F, (lbl) => editLayer(L, lbl), changed, () => render()) : null,
@@ -559,6 +565,51 @@ function fillSections(L: FillLayer) {
       h('div.row.wrap', {}, btn('Add black mask', () => C.addMask(L, 0), 'small'), btn('Add white mask', () => C.addMask(L, 1), 'small'), btn('Mask with generator', () => C.addMask(L, 0, 'generator'), 'small ghost'))], { id: 'fillmask' }),
   ];
 }
+/** A decal or text layer: for each channel, the decal's own picture, the fill's value or material, or nothing. */
+function decalChannelsSection(L: FillLayer) {
+  const ds = ((L as any).decals || []) as Decal[];
+  const row = (ch: Ch) => {
+    const fc = L.fill.ch[ch] as any;
+    const cur = !fc.on ? 'off' : fc.fromDecal ? 'decal' : 'fill';
+    const painted = ds.some((d) => (decalChans(d)[ch]?.src ?? 'off') !== 'off');
+    return seg([{ v: 'decal', l: 'Decal', title: painted ? 'The decal’s own picture (set in the decal’s settings)' : 'The decal does not paint this channel (switch it on in the decal’s settings)' }, { v: 'fill', l: 'Fill', title: 'This layer’s value or material, inside the decal’s shape' }, { v: 'off', l: 'Off', title: 'Leave the channel below as it is' }],
+      () => cur, (v) => { editLayer(L, 'decal channel'); fc.on = v !== 'off'; fc.fromDecal = v === 'decal'; commitParamEdit(); L.fillDirty = true; L.thumbDirty = true; markAll(); render(); }, CH_LABEL[ch] + (cur === 'decal' && !painted ? ' (none)' : ''));
+  };
+  return section('Decal channels', [
+    ...(['color', 'rough', 'metal', 'height', 'normal', 'emis'] as Ch[]).map(row),
+    note('The decal’s shape is the bottom of this layer’s mask: add mask effects (edge wear, levels, blur) on top of it. Pick the decal with the Decal tool to move or restyle it.', 'dim'),
+  ], { id: 'decalch' });
+}
+
+/** Move, turn and scale a layer or folder in the UV square (its mask goes along unless turned off). */
+function transformSection(L: Layer) {
+  const set = (label: string, fn: (x: LayerXf) => void, rerender = false) => {
+    editLayer(L, label); const x = xfOf(L); fn(x); (L as any).xf = xfIsIdentity(x) && x.wrap === 'repeat' && x.mask ? undefined : x;
+    L.thumbDirty = true; markAll(); if (rerender) { commitParamEdit(); schedule(); }
+  };
+  const S1 = (label: string, k: keyof LayerXf, o: { min: number; max: number; step?: number; softMin?: number; softMax?: number; fmt: (v: number) => string }) =>
+    slider({ label, ...o, def: (XF0 as any)[k], get: () => (xfOf(L) as any)[k], set: (v: number) => set(label.toLowerCase(), (x) => { (x as any)[k] = v; if (k === 'sx' && lockScale) x.sy = v; }) });
+  const x = xfOf(L); const moved = !xfIsIdentity(x);
+  const lockScale = x.sx === x.sy;
+  const uv = (v: number) => (v >= 0 ? '+' : '') + v.toFixed(3);
+  return section('Transform', [
+    S1('Offset X', 'ox', { min: -1, max: 1, step: 0.001, fmt: uv }),
+    S1('Offset Y', 'oy', { min: -1, max: 1, step: 0.001, fmt: uv }),
+    S1('Rotation', 'rot', { min: -180, max: 180, step: 0.5, fmt: (v) => v.toFixed(1) + '°' }),
+    S1(lockScale ? 'Scale' : 'Scale X', 'sx', { min: -10, max: 10, softMin: 0.05, softMax: 4, step: 0.01, fmt: (v) => v.toFixed(2) + '×' }),
+    lockScale ? null : S1('Scale Y', 'sy', { min: -10, max: 10, softMin: 0.05, softMax: 4, step: 0.01, fmt: (v) => v.toFixed(2) + '×' }),
+    h('div.row.wrap', {},
+      btn(lockScale ? 'Scale X and Y apart' : 'Scale X and Y together', () => set('scale lock', (y) => { if (lockScale) y.sy = y.sx + 1e-6; else y.sy = y.sx; }, true), 'small ghost'),
+      btn('Mirror X', () => set('mirror', (y) => { y.sx = -y.sx; }, true), 'small ghost'), btn('Mirror Y', () => set('mirror', (y) => { y.sy = -y.sy; }, true), 'small ghost')),
+    seg([{ v: 'repeat', l: 'Repeat', title: 'Where the content moves away, it comes back from the other side (tiled)' }, { v: 'none', l: 'Empty', title: 'Where the content moves away, nothing shows' }], () => x.wrap, (v) => set('transform edges', (y) => { y.wrap = v; }, true), 'Edges'),
+    L.mask ? toggleRow('Move the mask too', () => xfOf(L).mask, (v) => set('transform mask', (y) => { y.mask = v; }, true), 'The layer’s mask moves, turns and scales with its content') : null,
+    h('div.row.wrap', {},
+      btn('Reset transform', () => set('reset transform', (y) => Object.assign(y, XF0), true), 'small ghost'),
+      L.type === 'paint' && moved ? btn('Apply to the paint', () => { C.applyLayerTransform(L); schedule(); }, 'small', 'Moves the painted pixels for good and resets the transform, so new strokes land under the cursor again') : null),
+    note(L.type === 'folder' ? 'Moves everything inside the folder (on top of their own transforms), in the UV square.' : L.type === 'paint' && moved ? 'Moved in the UV square. New strokes are painted where they would be without the move: use Apply to the paint before painting more.' : 'Moves this layer in the UV square, like a Transform filter.', 'dim'),
+  ].filter(Boolean) as HTMLElement[], { id: 'xform', startCollapsed: !moved });
+}
+
 function projectionSection(F: { projection: string; scale: number; rotation: number; offsetU: number; offsetV: number; sharpness: number }, start: (l: string) => void, changed: () => void, rerender: () => void) {
   const S1 = (label: string, o: any) => slider({ ...o, label, onStart: () => start(label.toLowerCase()), set: (v: number) => { o.set(v); changed(); } });
   return section('Projection', [
@@ -603,7 +654,7 @@ function effectSections(L: Layer, e: MaskEffect): HTMLElement[] {
   const S1 = (label: string, o: any, src = true) => slider({ ...o, label, onStart: start(label.toLowerCase()), set: (v: number) => { o.set(v); changed(src); } });
   const p = e.p; const out: HTMLElement[] = [];
   const common = section('Effect', [
-    e.type !== 'levels' && e.type !== 'filter' ? selectRow('Blend', MASK_BLENDS.map((n, i) => ({ v: i, l: n })), () => e.blend, (v) => { editLayer(L, 'effect blend'); e.blend = +v; commitParamEdit(); changed(false); bus.emit('layers'); }) : null,
+    e.type !== 'levels' && e.type !== 'filter' ? selectRow('Blend', MASK_BLEND_MENU.filter((i) => i >= 0).map((i) => ({ v: maskBlendValue(i), l: BLENDS[i] })), () => e.blend, (v) => { editLayer(L, 'effect blend'); e.blend = +v; commitParamEdit(); changed(false); bus.emit('layers'); }) : null,
     S1('Opacity', { min: 0, max: 1, def: 1, get: () => e.opacity, set: (v: number) => (e.opacity = v), fmt: pct }, false),
   ], { id: 'fx-common' });
   const need = needsMeshMap(e);
@@ -652,6 +703,7 @@ function effectSections(L: Layer, e: MaskEffect): HTMLElement[] {
     }
     out.push(section('Generator', kids, { id: 'fx-gen', right: fxMenu([
       { label: 'Save as generator preset…', run: () => C.saveGeneratorPreset(e) },
+      ...(e.p.preset ? [{ label: 'Update the preset it came from', run: () => C.updateFxPreset(e) }] : []),
       { label: 'Reset to ' + (gAsset ? `“${gAsset.name}”` : 'defaults'), run: () => { editLayer(L, 'reset generator'); if (gAsset) { const keep = p.preset; Object.assign(e, { p: { ...generatorParams(gAsset), preset: keep } }); } else { for (const c of def?.ctls || []) if (c.k && c.def !== undefined) p[c.k] = c.def; } commitParamEdit(); e.srcDirty = true; gchg(); render(); bus.emit('layers'); } },
     ]) }));
   } else if (e.type === 'fill') {
@@ -693,7 +745,7 @@ function effectSections(L: Layer, e: MaskEffect): HTMLElement[] {
       }),
       note('The waves show the mask as it is just before this effect. A mask is grey only, so Levels works on its brightness.', 'dim'),
       h('div.row', {}, btn('Invert', () => { editLayer(L, 'levels'); [p.outMin, p.outMax] = [p.outMax, p.outMin]; commitParamEdit(); changed(false); refreshWidgets(); }, 'small ghost'), btn('Reset', () => { editLayer(L, 'levels'); Object.assign(p, { inMin: 0, inMax: 1, gamma: 1, outMin: 0, outMax: 1 }); commitParamEdit(); changed(false); refreshWidgets(); }, 'small ghost')),
-    ], { id: 'fx-levels', right: fxMenu([{ label: 'Save as filter preset…', run: () => C.saveMaskFilterPreset(e) }]) }));
+    ], { id: 'fx-levels', right: fxMenu([{ label: 'Save as filter preset…', run: () => C.saveMaskFilterPreset(e) }, ...(e.p.preset ? [{ label: 'Update the preset it came from', run: () => C.updateFxPreset(e) }] : [])]) }));
   } else if (e.type === 'filter') {
     const fAsset = findFxAsset(p.preset) || filterAssets('mask').find((a) => a.origin === 'preset' && a.doc.base === p.kind) || null;
     const fBtn = pickerButton({ id: fAsset?.id, label: filterLabel(e), thumb: fxThumb(fAsset), icon: 'filter', title: 'Choose a filter from the Library', open: (b) => C.pickMaskFilter(b, L, e) });
@@ -709,7 +761,7 @@ function effectSections(L: Layer, e: MaskEffect): HTMLElement[] {
         : S1(c.label, { min: c.min, max: c.max, step: c.step, fmt: c.fmt, title: c.title, def: (CFX_DEFAULTS as any)[p.kind]?.()[c.k], get: () => p[c.k], set: (v: number) => (p[c.k] = v) }, false));
     }
     if (p.kind === 'contrast') kids.push(S1('Contrast', { min: 0, max: 10, step: 0.05, def: FX0().contrast, get: () => p.contrast, set: (v: number) => (p.contrast = v) }, false), S1('Brightness', { min: -1, max: 1, def: FX0().offset, get: () => p.offset, set: (v: number) => (p.offset = v) }, false));
-    out.push(section('Filter', kids, { id: 'fx-filter', right: fxMenu([{ label: 'Save as filter preset…', run: () => C.saveMaskFilterPreset(e) }]) }));
+    out.push(section('Filter', kids, { id: 'fx-filter', right: fxMenu([{ label: 'Save as filter preset…', run: () => C.saveMaskFilterPreset(e) }, ...(e.p.preset ? [{ label: 'Update the preset it came from', run: () => C.updateFxPreset(e) }] : [])]) }));
   } else if (e.type === 'colorsel') {
     const cols: string[] = p.colors;
     const md = M.model; const partCols = (md?.partNames || []).map((n, i) => { const c = (window as any).THREE_HSL ? null : null; void c; const hh = (i * 0.61803398875) % 1; return { n, hex: hslHex(hh, 0.62, 0.55) }; });
