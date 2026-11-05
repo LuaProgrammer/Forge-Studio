@@ -50,7 +50,13 @@ Press the refresh button in the shelf after adding library files.
 
 ## Starting a project
 
-When SurfacePaint opens (and there is no unsaved work to recover) it shows the **New project** window: pick a model preset, a recent file, or press Select to choose any mesh. **Texture sets** decide how the model is cut into parts that each have their own layers and export their own maps:
+When SurfacePaint opens (and there is no unsaved work to recover) it shows the **start screen**: your recent projects as pictures (click one to open it, right-click to remove it from the list), **New project…**, **Open…**, and **Sample projects**. File › Start screen brings it back any time; untick *Show at start* (or Edit › Preferences) to get the New project window at start instead.
+
+**Sample projects** are ready-made projects to try tools on, in `Library\Presets\Sample Projects`: **Meet Mat** (a head with sharp edges and bevels, a body and a base as three texture sets) and **Suzanne** (Blender's monkey head, one texture set). Each has baked curvature and occlusion, smart materials, a paint layer on top and camera presets. Opening one gives you a copy: Save puts it in Projects and the sample stays as it was.
+
+**Camera presets** (the camera button at the top right, or Viewport › Camera presets) save named views of the model in the project, like Substance's. Library thumbnails can be drawn through a sample's camera: Edit › Preferences › Thumbnails offers *Meet Mat · Thumbnail*, *Suzanne · Thumbnail* and the others next to the sphere. Smart materials use the Meet Mat thumbnail camera by default.
+
+The **New project** window: pick a model preset, a recent file, or press Select to choose any mesh. **Texture sets** decide how the model is cut into parts that each have their own layers and export their own maps:
 
 - **One per material** (like Substance): every Blender material is a set.
 - **One per vertex colour**: paint Color Attributes in Blender and export them with the mesh (OBJ: *Color Attributes*, glTF: *Vertex Colors*, FBX: *Vertex Colors*). Each colour becomes a set.

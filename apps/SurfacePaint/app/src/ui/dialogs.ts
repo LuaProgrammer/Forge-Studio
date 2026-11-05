@@ -18,7 +18,7 @@ import { icon } from './icons';
 import { exportNotes } from '../io/exportcheck';
 import { toast } from './toast';
 
-async function confirmDiscard(): Promise<boolean> {
+export async function confirmDiscard(): Promise<boolean> {
   if (!S.dirty || !M.model) return true;
   const v = await modal('Save changes to ' + S.name + '?', '<p>Your current project has changes that are not saved.</p>',
     [{ label: 'Cancel', value: null }, { label: 'Don’t save', value: 'discard' }, { label: 'Save', value: 'save', primary: true }], { width: 420 });
@@ -329,6 +329,7 @@ export async function preferencesDialog() {
     slider({ label: 'Brightness', min: -1, max: 1, step: 0.01, def: 0, get: () => PREFS.uiBrightness || 0, set: (v) => setPrefs({ uiBrightness: Math.abs(v) < 0.02 ? 0 : v }),
       fmt: (v) => (Math.abs(v) < 0.005 ? 'default' : (v > 0 ? '+' : '') + Math.round(v * 100)), title: 'Makes the panels, fields and lines lighter or darker (like After Effects’ Appearance › Brightness). Text and the 3D view stay as they are. Double-click to reset.' }),
     slider({ label: 'Tool bar height', min: 30, max: 64, step: 1, def: 40, get: () => PREFS.topbarH ?? 40, set: (v) => setPrefs({ topbarH: Math.round(v) }), fmt: (v) => Math.round(v) + ' px', title: 'The bar under the menus with the tool settings (Size, Flow…): its buttons and text grow with it' }),
+    toggleRow('Start screen at start', () => PREFS.startScreen !== false, (v) => setPrefs({ startScreen: v }), 'Recent projects and the sample projects in the empty viewport when SurfacePaint starts. Off: the New project window opens instead.'),
     sub('History'),
     slider({ label: 'Undo steps', min: 10, max: 512, step: 1, def: 120, get: () => PREFS.undoSteps ?? 120, set: (v) => setPrefs({ undoSteps: Math.round(v) }), fmt: (v) => String(Math.round(v)), title: 'How many steps Ctrl+Z can go back (like Blender’s Undo Steps). The oldest are dropped first.' }),
     slider({ label: 'Undo memory', min: 128, max: 4096, step: 64, def: 384, get: () => PREFS.undoMB ?? 384, set: (v) => setPrefs({ undoMB: Math.round(v) }), fmt: (v) => (v >= 1024 ? (v / 1024).toFixed(1) + ' GB' : Math.round(v) + ' MB'), title: 'Painting steps keep whole textures in video memory: this caps them. More lets you undo further back through painting, if your graphics card has the memory.' }),

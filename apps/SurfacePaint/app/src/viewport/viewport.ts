@@ -709,6 +709,27 @@ function render() {
   }
 }
 
+/** A picture of the 3D view as it is now (without the brush cursor), cropped to W × H: for the start screen's recent projects. */
+export function captureView(W = 320, H = 200): Promise<Blob | null> {
+  return new Promise((res) => {
+    const once = () => {
+      afterRenderHooks.splice(afterRenderHooks.indexOf(once), 1);
+      try {
+        const { r3 } = rects(); if (!r3 || !M.model || r3.width < 8 || r3.height < 8) { res(null); return; }
+        hideRings(); render();   // a clean frame, read in the same task (the canvas does not keep its picture)
+        const cr = canvas.getBoundingClientRect(); const k = canvas.width / Math.max(1, cr.width);
+        const sx = (r3.left - cr.left) * k, sy = (r3.top - cr.top) * k, sw = r3.width * k, sh = r3.height * k;
+        const a = W / H; let cw = sw, ch = sw / a; if (ch > sh) { ch = sh; cw = sh * a; }
+        const c2 = document.createElement('canvas'); c2.width = W; c2.height = H;
+        const g = c2.getContext('2d')!; g.imageSmoothingQuality = 'high';
+        g.drawImage(canvas, sx + (sw - cw) / 2, sy + (sh - ch) / 2, cw, ch, 0, 0, W, H);
+        c2.toBlob((b) => res(b), 'image/png');
+      } catch { res(null); }
+    };
+    afterRenderHooks.push(once); requestRender();
+  });
+}
+
 let lastThumbs = 0;
 function tick(now: number) {
   requestAnimationFrame(tick);

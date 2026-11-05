@@ -2,7 +2,10 @@
 // the built-in sphere, or a model of your own (Library/Custom Imports/Preview Models). Materials and smart materials
 // each have their own choice. Every model is centred and scaled to fit in a sphere of radius 1.
 //
-// A preference value is 'sphere' or 'custom:<path inside the Library>'. Your models are read once and kept; until one
+// A sample project's camera works too ('sample:<path of the .sfp inside the Library>#<camera preset>'), like Substance
+// drawing its smart materials on the Meet Mat head: the sample's mesh is seen through that camera, and only the part
+// in view is kept (so a close-up of a big model stays quick to draw).
+// A preference value is 'sphere', 'custom:<path inside the Library>' or 'sample:…'. Your models are read once and kept; until one
 // has loaded (or if it is missing or unreadable) the sphere is used, so a thumbnail never waits on a broken file.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -19,22 +22,49 @@ export interface UserModel { name: string; rel: string; mtime: number; size: num
 export let userModels: UserModel[] = [];
 let listed = false;
 
+/** A sample project that ships with SurfacePaint (Library/Presets/Sample Projects, listed in its samples.json). */
+export interface SampleProject { name: string; rel: string; description: string; preview: string | null; cameras: string[] }
+export let samples: SampleProject[] = [];
+export const SAMPLES_DIR = 'Presets/Sample Projects';
+/** Read the list of sample projects (quick: one small file). */
+export async function refreshSamples(): Promise<SampleProject[]> {
+  try {
+    const r = await fetch('/lib/' + SAMPLES_DIR.split('/').map(encodeURIComponent).join('/') + '/samples.json', { cache: 'no-cache' }); if (!r.ok) throw new Error(r.statusText);
+    const j = await r.json();
+    samples = (j.samples || []).filter((x: any) => x && typeof x.file === 'string').map((x: any) => ({
+      name: String(x.name || x.file.replace(/\.sfp$/i, '')), rel: SAMPLES_DIR + '/' + x.file, description: String(x.description || ''),
+      preview: x.preview ? SAMPLES_DIR + '/' + x.preview : null, cameras: Array.isArray(x.cameras) ? x.cameras.map(String) : [],
+    }));
+  } catch { samples = []; }
+  return samples;
+}
+
 /** Ask the server for your models ('preview-models' fires when the list changes). */
 export async function refreshPreviewModels() {
   try {
     const r = await fetch('/api/preview-models'); if (!r.ok) throw new Error(r.statusText);
     userModels = (await r.json()).models || [];
   } catch { userModels = []; }
+  await refreshSamples();
   listed = true; bus.emit('preview-models');
   return userModels;
 }
 
 /** Old preferences named built-in shapes that no longer exist: they become the sphere. */
-export const normalizeModel = (v: any): PreviewModel => (typeof v === 'string' && v.startsWith('custom:') ? v : SPHERE);
+export const normalizeModel = (v: any): PreviewModel => (typeof v === 'string' && /^(custom|sample):/.test(v) ? v : SPHERE);
 const relOf = (kind: PreviewModel) => (kind.startsWith('custom:') ? kind.slice(7) : null);
+/** A sample camera choice: the sample's file (inside the Library) and the camera preset's name. */
+export function sampleOf(kind: PreviewModel): { rel: string; camera: string } | null {
+  if (!kind.startsWith('sample:')) return null;
+  const v = kind.slice(7); const i = v.lastIndexOf('#');
+  return i < 0 ? { rel: v, camera: '' } : { rel: v.slice(0, i), camera: v.slice(i + 1) };
+}
+export const sampleKind = (rel: string, camera: string): PreviewModel => 'sample:' + rel + '#' + camera;
 /** The choices for a model list: the sphere first, then your models. */
 export function previewOptions(): { v: PreviewModel; l: string }[] {
-  return [{ v: SPHERE, l: 'Sphere' }, ...userModels.map((m) => ({ v: 'custom:' + m.rel, l: m.name }))];
+  return [{ v: SPHERE, l: 'Sphere' },
+    ...samples.flatMap((x) => x.cameras.map((c) => ({ v: sampleKind(x.rel, c), l: `${x.name} · ${c}` }))),
+    ...userModels.map((m) => ({ v: 'custom:' + m.rel, l: m.name }))];
 }
 export const modelLabel = (kind: PreviewModel) => previewOptions().find((o) => o.v === kind)?.l || 'Sphere';
 
@@ -118,6 +148,7 @@ export async function geometryFromFile(name: string, data: ArrayBuffer): Promise
  * is used instead (missing or unreadable file: told once).
  */
 export function ensurePreviewModel(kind: PreviewModel): Promise<boolean> {
+  if (kind.startsWith('sample:')) return ensureSample(kind);
   const rel = relOf(kind);
   if (!rel || cache.has(kind)) return Promise.resolve(!!rel);
   if (failed.has(kind)) return Promise.resolve(false);
@@ -140,13 +171,115 @@ export function ensurePreviewModel(kind: PreviewModel): Promise<boolean> {
   }
   return p;
 }
+// ---------------------------------------------------------------- sample project cameras
+/** How a sample camera looks at its model, in the fitted space the thumbnails draw in. */
+export interface PreviewView { pos: THREE.Vector3; target: THREE.Vector3; fov: number }
+const views = new Map<PreviewModel, PreviewView>();
+const tilings = new Map<PreviewModel, [number, number]>();
+/** Samples are bigger than thumbnail models: what is out of view is dropped first, then this many triangles are kept. */
+export const MAX_SAMPLE_TRIS = 120000;
+function ensureSample(kind: PreviewModel): Promise<boolean> {
+  if (cache.has(kind)) return Promise.resolve(true);
+  if (failed.has(kind)) return Promise.resolve(false);
+  let p = loading.get(kind);
+  if (!p) {
+    p = (async () => {
+      const sm = sampleOf(kind)!;
+      try {
+        const r = await fetch('/lib/' + sm.rel.split('/').map(encodeURIComponent).join('/'));
+        if (!r.ok) throw new Error('The sample project is missing.');
+        const { geo, view, tiling } = await sampleGeometry(await r.arrayBuffer(), sm.camera);
+        cache.set(kind, geo); views.set(kind, view); tilings.set(kind, tiling); return true;
+      } catch (e: any) {
+        failed.add(kind); console.warn('sample thumbnail model', kind, e);
+        const { toast } = await import('../ui/toast');
+        toast(`Could not draw thumbnails through “${sm.camera}” of ${sm.rel.split('/').pop()}: ${e?.message || e} Using the sphere instead.`, 'bad', undefined, 10000);
+        return false;
+      } finally { loading.delete(kind); }
+    })();
+    loading.set(kind, p);
+  }
+  return p;
+}
+/** The triangles of a project file (.sfp) that one of its camera presets sees, ready for thumbnails, and that camera. */
+export async function sampleGeometry(data: ArrayBuffer, cameraName: string): Promise<{ geo: THREE.BufferGeometry; view: PreviewView; tiling: [number, number]; tris: number }> {
+  const JSZip = (await import('jszip')).default;
+  const zip = await JSZip.loadAsync(data);
+  const doc = JSON.parse(await zip.file('project.json')!.async('string'));
+  const bin = await zip.file('mesh.bin')!.async('arraybuffer');
+  const P = doc.mesh.pos, N = doc.mesh.nrm, U = doc.mesh.uv;
+  const pos = new Float32Array(bin.slice(0, P * 4)), nrm = new Float32Array(bin.slice(P * 4, (P + N) * 4)), uv = new Float32Array(bin.slice((P + N) * 4, (P + N + U) * 4));
+  const T = pos.length / 9;
+  const sf = zip.file('sets.bin'); const setOf = sf ? new Uint16Array(await sf.async('arraybuffer')) : new Uint16Array(T);
+  const cams: any[] = Array.isArray(doc.cameras) ? doc.cameras : [];
+  const c = cams.find((x) => x?.name === cameraName) || cams[0];
+  if (!c) throw new Error('It has no camera presets.');
+  // the camera in the mesh's own coordinates (camera presets are kept that way), seeing a square picture
+  const cam = new THREE.PerspectiveCamera(+c.fov || 38, 1, 0.001, 1e6);
+  cam.position.fromArray(c.pos); cam.lookAt(new THREE.Vector3().fromArray(c.target)); cam.updateMatrixWorld(); cam.updateProjectionMatrix();
+  const vp = new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+  const hidden = new Set<number>(); (doc.sets || []).forEach((t: any, i: number) => { if (t?.visible === false) hidden.add(i); });
+  // keep a triangle unless all three corners are past the same edge of the (slightly widened) picture
+  const v = new THREE.Vector4(); const keep: number[] = []; const M = 1.15;
+  for (let t = 0; t < T; t++) {
+    if (hidden.has(setOf[t])) continue;
+    let out = 0b111111;
+    for (let k = 0; k < 3; k++) {
+      const j = t * 9 + k * 3; v.set(pos[j], pos[j + 1], pos[j + 2], 1).applyMatrix4(vp);
+      let o = 0; const w = v.w * M;
+      if (v.x < -w) o |= 1; if (v.x > w) o |= 2; if (v.y < -w) o |= 4; if (v.y > w) o |= 8; if (v.w <= 0) o |= 16; if (v.z > v.w) o |= 32;
+      out &= o;
+    }
+    if (!out) keep.push(t);
+  }
+  if (!keep.length) throw new Error('The camera sees none of the model.');
+  if (keep.length > MAX_SAMPLE_TRIS) {
+    // too many: the ones nearest the middle of the view
+    const d = keep.map((t) => { const j = t * 9; v.set(pos[j], pos[j + 1], pos[j + 2], 1).applyMatrix4(vp); return Math.hypot(v.x / v.w, v.y / v.w); });
+    const ord = keep.map((_, i) => i).sort((a, b) => d[a] - d[b]).slice(0, MAX_SAMPLE_TRIS).sort((a, b) => a - b);
+    keep.splice(0, keep.length, ...ord.map((i) => keep[i]));
+  }
+  // texture sets each have their own 0–1 UVs: lay the ones in view side by side, so maps baked for the thumbnail
+  // (curvature, occlusion, masks) do not land on top of each other
+  const used = [...new Set(keep.map((t) => setOf[t]))].sort((a, b) => a - b);
+  const g = Math.ceil(Math.sqrt(used.length)); const cell = new Map(used.map((si, i) => [si, i]));
+  const op = new Float32Array(keep.length * 9), on = new Float32Array(keep.length * 9), ou = new Float32Array(keep.length * 6);
+  const pad = g > 1 ? 0.01 : 0;
+  keep.forEach((t, i) => {
+    op.set(pos.subarray(t * 9, t * 9 + 9), i * 9); on.set(nrm.subarray(t * 9, t * 9 + 9), i * 9);
+    const ci = cell.get(setOf[t])!; const cx = (ci % g) / g, cy = Math.floor(ci / g) / g;
+    for (let k = 0; k < 3; k++) {
+      const a = uv[t * 6 + k * 2], b = uv[t * 6 + k * 2 + 1];
+      ou[i * 6 + k * 2] = g > 1 ? cx + pad + Math.min(1, Math.max(0, a)) * (1 / g - 2 * pad) : a;
+      ou[i * 6 + k * 2 + 1] = g > 1 ? cy + pad + Math.min(1, Math.max(0, b)) * (1 / g - 2 * pad) : b;
+    }
+  });
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(op, 3)); geo.setAttribute('normal', new THREE.BufferAttribute(on, 3)); geo.setAttribute('uv', new THREE.BufferAttribute(ou, 2));
+  // centre and scale like every thumbnail model, and move the camera along with it
+  geo.computeBoundingBox(); const ctr = geo.boundingBox!.getCenter(new THREE.Vector3()); geo.translate(-ctr.x, -ctr.y, -ctr.z);
+  geo.computeBoundingSphere(); const sc = 1 / (geo.boundingSphere!.radius || 1); geo.scale(sc, sc, sc);
+  geo.computeBoundingBox(); geo.computeBoundingSphere();
+  const tf = (a: number[]) => new THREE.Vector3().fromArray(a).sub(ctr).multiplyScalar(sc);
+  return { geo, view: { pos: tf(c.pos), target: tf(c.target), fov: +c.fov || 38 }, tiling: [2 * g, 2 * g], tris: keep.length };
+}
+/** The camera a thumbnail is drawn through: a sample's camera preset, or null for the usual front view. */
+export const previewView = (kind: PreviewModel): PreviewView | null => views.get(effectiveModel(kind)) || null;
+/** Point a thumbnail camera: through the sample's preset, or back to the usual front view (distance `dist`, fov 30). */
+export function aimPreviewCamera(cam: THREE.PerspectiveCamera, kind: PreviewModel, dist: number) {
+  const v = previewView(kind);
+  if (v) { cam.position.copy(v.pos); cam.fov = v.fov; cam.near = 0.01; cam.far = 50; cam.up.set(0, 1, 0); cam.lookAt(v.target); }
+  else { cam.position.set(0, 0, dist); cam.fov = 30; cam.near = 0.1; cam.far = 20; cam.up.set(0, 1, 0); cam.lookAt(0, 0, 0); }
+  cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+}
+
 /** Forget a model (after it was replaced or deleted). */
-export function forgetPreviewModel(kind: PreviewModel) { cache.get(kind)?.dispose(); cache.delete(kind); failed.delete(kind); }
+export function forgetPreviewModel(kind: PreviewModel) { cache.get(kind)?.dispose(); cache.delete(kind); failed.delete(kind); views.delete(kind); tilings.delete(kind); }
 
 /** How the model is turned to face the camera. */
-export const previewRotation = (kind: PreviewModel): [number, number, number] => (kind === BOX ? [0.42, -0.62, 0] : effectiveModel(kind) === SPHERE ? [0, 0, 0] : [0.3, -0.55, 0]);
+export const previewRotation = (kind: PreviewModel): [number, number, number] => (kind === BOX ? [0.42, -0.62, 0] : effectiveModel(kind) === SPHERE || views.has(effectiveModel(kind)) ? [0, 0, 0] : [0.3, -0.55, 0]);
 /** How many times a material's textures repeat across the model's UVs. */
-export const previewTiling = (kind: PreviewModel) => (kind === BOX ? [3, 3] : effectiveModel(kind) === SPHERE ? [2, 1] : [2, 2]);
+export const previewTiling = (kind: PreviewModel) => (kind === BOX ? [3, 3] : effectiveModel(kind) === SPHERE ? [2, 1] : tilings.get(effectiveModel(kind)) || [2, 2]);
 /** Changes when the drawn model changes (another choice, the file replaced, or it finished loading): for thumbnail caches. */
 export function modelKey(kind: PreviewModel) { const k = effectiveModel(kind); const m = userModels.find((x) => 'custom:' + x.rel === k); return k + (m ? '@' + m.mtime : ''); }
 

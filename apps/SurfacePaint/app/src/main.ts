@@ -31,6 +31,7 @@ import * as FX from './library/fxassets';
 import * as FXT from './library/fxthumbs';
 import { inkStats } from './layers/inklines';
 import { applyUiBrightness } from './ui/theme';
+import { PREFS } from './core/prefs';
 import * as GZM from './decals/decalgizmo';
 import { evalMask, warmGenerators } from './layers/masks';
 import * as Cmd from './ui/commands';
@@ -38,6 +39,8 @@ import * as Bake from './baking/bake';
 import * as Proj from './io/project';
 import * as MeshIO from './io/meshio';
 import * as Viewport from './viewport/viewport';
+import * as CamP from './viewport/campresets';
+import * as PrevM from './library/previewmodels';
 import * as Multi from './layers/multi';
 import * as Lmod from './layers/layers';
 import { DEC, _dbg as DecDbg } from './decals/decals';
@@ -71,11 +74,12 @@ async function boot() {
   window.addEventListener('focus', () => { openPendingProject(); });
   if (!(await openPendingProject())) {
     const recovered = await checkRecovery();
-    if (!recovered) newProjectDialog({ startup: true });
+    // the start screen is in the empty viewport; with it turned off, the New project window opens
+    if (!recovered && PREFS.startScreen === false) newProjectDialog({ startup: true });
   }
   startWatcher();
   startAutosave(4);
   window.addEventListener('beforeunload', (e) => { if (S.dirty) { e.preventDefault(); e.returnValue = ''; } });
-  (window as any).__sp = { S, library, M, history, H, G: () => G, readRT, R: renderer, C: Cmd, Bake, Proj, MeshIO, meshMaps, TS, Paths, Stroke, Viewport, Multi, Lmod, DEC, DecDbg, decalScreen: _decalScreen, depthScreen: _depthScreen, Geo, Dock: { applyWorkspace }, Exp: { exportMapCanvas, canvasBlob, nativeEncode }, Sets: { switchSet }, PathShape, arcPlace, PP, FX, FXT, SYM, PROC, THREE, modelMesh, bus, inkStats, Masks: { evalMask, warm: warmGenerators }, GZM, Smart: { smartFromLayer, applySmart }, Comp: { composite: compositeNow, stats: belowStats, markAll: markAllNow } };
+  (window as any).__sp = { CamP, PrevM, S, library, M, history, H, G: () => G, readRT, R: renderer, C: Cmd, Bake, Proj, MeshIO, meshMaps, TS, Paths, Stroke, Viewport, Multi, Lmod, DEC, DecDbg, decalScreen: _decalScreen, depthScreen: _depthScreen, Geo, Dock: { applyWorkspace }, Exp: { exportMapCanvas, canvasBlob, nativeEncode }, Sets: { switchSet }, PathShape, arcPlace, PP, FX, FXT, SYM, PROC, THREE, modelMesh, bus, inkStats, Masks: { evalMask, warm: warmGenerators }, GZM, Smart: { smartFromLayer, applySmart }, Comp: { composite: compositeNow, stats: belowStats, markAll: markAllNow } };
 }
 boot().catch((e) => { console.error(e); fatal(e?.message || String(e)); });

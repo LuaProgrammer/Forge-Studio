@@ -343,6 +343,20 @@ async fn get(srv: &Arc<Server>, path: &str, q: &std::collections::HashMap<String
             if !srv.project_file_ok(&p) { return Ok(err("Not found", 404)); }
             Ok(send_file(&resolve(&p), "no-cache", h, head).await)
         }
+        "/api/recent-projects" => {
+            // the projects you saved or opened lately, newest first; ones that still exist may be read and saved again
+            let projects = resolve(&srv.projects_dir());
+            let mut out = vec![];
+            for v in srv.setting("recentProjects").and_then(|v| v.as_array().cloned()).unwrap_or_default() {
+                let Some(p) = v.as_str() else { continue }; let pb = resolve(Path::new(p));
+                if library::ext_of(&pb) != "sfp" || !pb.is_file() { continue; }
+                srv.allowed_project_files.lock().insert(pb.clone());
+                let md = fs::metadata(&pb).ok();
+                out.push(json!({"path": pb.to_string_lossy(), "name": pb.file_stem().unwrap_or_default().to_string_lossy(), "size": md.as_ref().map(|m| m.len()).unwrap_or(0),
+                    "mtime": library::mtime(&pb), "inProjects": pb.parent().map(|d| d == projects.as_path()).unwrap_or(false)}));
+            }
+            j(json!({"projects": out, "folder": projects.to_string_lossy()}))
+        }
         "/api/pending-open" => {
             let p = srv.pending_open.lock().take();
             Ok(json_resp(&json!({"path": p}), 200, false))
@@ -538,6 +552,20 @@ async fn post(srv: &Arc<Server>, path: &str, body: Body) -> Result<Resp, String>
             if let Some(p) = s(&b, "path").filter(|x| !x.is_empty()) {
                 let rec: Vec<Value> = srv.setting("recentModels").and_then(|v| v.as_array().cloned()).unwrap_or_default().into_iter().filter(|r| r.as_str() != Some(&p)).take(9).collect();
                 let mut all = vec![json!(p)]; all.extend(rec); srv.set_setting("recentModels", json!(all));
+            }
+            ok()
+        }
+        "/api/recent-project" => {
+            // remember a project you saved or opened (only one this app may already read: in Projects, or picked by you)
+            let b = json_body(body).await;
+            if let Some(p) = s(&b, "path").filter(|x| !x.is_empty()) {
+                let pb = resolve(Path::new(&p)); let key = pb.to_string_lossy().to_string();
+                let mut rec: Vec<Value> = srv.setting("recentProjects").and_then(|v| v.as_array().cloned()).unwrap_or_default()
+                    .into_iter().filter(|r| r.as_str().map(|x| resolve(Path::new(x)) != pb).unwrap_or(false)).collect();
+                let known = library::ext_of(&pb) == "sfp" && (inside(&pb, &srv.projects_dir()) || srv.allowed_project_files.lock().contains(&pb));
+                if b.get("remove").and_then(|v| v.as_bool()).unwrap_or(false) { srv.set_setting("recentProjects", json!(rec)); }
+                else if known { rec.truncate(15); let mut all = vec![json!(key)]; all.extend(rec); srv.set_setting("recentProjects", json!(all)); }
+                else { return Ok(err("Not a project this app opened", 403)); }
             }
             ok()
         }

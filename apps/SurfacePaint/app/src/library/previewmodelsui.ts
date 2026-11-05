@@ -9,7 +9,7 @@ import { redrawMaterialThumbs } from '../io/library';
 import { redrawFxThumbs } from './fxthumbs';
 import { userModels, refreshPreviewModels, previewOptions, geometryFromFile, forgetPreviewModel, PREVIEW_ACCEPT, MAX_PREVIEW_TRIS, SPHERE, type PreviewModel } from './previewmodels';
 
-const HELP = `Library thumbnails are drawn on the <b>sphere</b>, or on a model of your own.<br><br>
+const HELP = `Library thumbnails are drawn on the <b>sphere</b>, through a <b>sample project's camera</b> (like Substance's Meet Mat thumbnails: the sample's model seen through one of its camera presets, e.g. <i>Meet Mat · Thumbnail</i>), or on a model of your own.<br><br>
 <b>Add a model</b> copies a .glb, .obj or .fbx file into <span class="mono">Library\\Custom Imports\\Preview Models</span>, so it stays even if you move the original.<br><br>
 Good thumbnail models are small and simple (up to ${MAX_PREVIEW_TRIS.toLocaleString()} triangles) with UVs that don't overlap: smart material masks such as edge wear follow the model's edges and creases through its UVs. A model without UVs gets them laid out automatically.<br><br>
 Materials, smart materials, generators and filters each have their own choice. Generators that follow edges and creases (edge wear, curvature…) show little on the sphere, so a model with edges suits them better. If a model goes missing, the sphere is used.`;

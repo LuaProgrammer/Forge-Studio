@@ -34,9 +34,12 @@ export const PREFS = {
    *  size on the screen (it covers more of the model when zoomed out). */
   brushSpace: 'model' as 'model' | 'screen',
   lazyCircle: true, lazyColor: '#000000', lazyOpacity: 0.3,
-  /** 'sphere', or 'custom:<path in the Library>' for one of your models (library/previewmodels.ts). */
-  matModel: 'sphere' as string, smartModel: 'sphere' as string, genModel: 'sphere' as string, filterModel: 'sphere' as string,
+  /** 'sphere', 'custom:<path in the Library>' for one of your models, or 'sample:<sample .sfp>#<camera preset>' (library/previewmodels.ts).
+   *  Smart materials start on the Meet Mat sample's Thumbnail camera, like Substance. */
+  matModel: 'sphere' as string, smartModel: 'sample:Presets/Sample Projects/Meet Mat.sfp#Thumbnail' as string, genModel: 'sphere' as string, filterModel: 'sphere' as string,
   loopAngle: 0,
+  /** The start screen (recent projects, samples) in the empty viewport at start; off: the New project window opens. */
+  startScreen: true,
   // symmetry display
   symColor: '#4f8fe6', symPlane: true, symInter: true, symAxis: true, symHandles: true, symHideCursors: false, symGizmo: 14,
 };
@@ -45,7 +48,7 @@ const DEFAULTS = { ...PREFS };
 export const PREFS_DEFAULT: Readonly<Prefs> = DEFAULTS;
 try { Object.assign(PREFS, JSON.parse(localStorage.getItem('sp.prefs') || '{}')); } catch { /* */ }
 // the built-in box, cube and cylinder thumbnail models were removed: those choices become the sphere
-for (const k of ['matModel', 'smartModel', 'genModel', 'filterModel'] as const) if (typeof PREFS[k] !== 'string' || !PREFS[k].startsWith('custom:')) PREFS[k] = 'sphere';
+for (const k of ['matModel', 'smartModel', 'genModel', 'filterModel'] as const) if (typeof PREFS[k] !== 'string' || !/^(custom|sample):/.test(PREFS[k])) PREFS[k] = 'sphere';
 export function setPrefs(p: Partial<Prefs>) {
   Object.assign(PREFS, p);
   try { localStorage.setItem('sp.prefs', JSON.stringify(PREFS)); } catch { /* */ }

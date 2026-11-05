@@ -465,6 +465,18 @@ class Handler(BaseHTTPRequestHandler):
             if path.startswith("/api/projects/"):
                 name = safe_name(path[len("/api/projects/"):])
                 return self._send_file(projects_dir() / f"{name}.sfp")
+            if path == "/api/recent-projects":  # projects saved or opened lately (here: the ones in the Projects folder)
+                out = []
+                for p in SETTINGS.get("recentProjects", []):
+                    try:
+                        pp = Path(p).resolve()
+                    except Exception:
+                        continue
+                    if pp.suffix.lower() != ".sfp" or not pp.is_file():
+                        continue
+                    st = pp.stat()
+                    out.append({"path": str(pp), "name": pp.stem, "size": st.st_size, "mtime": st.st_mtime, "inProjects": pp.parent == projects_dir().resolve()})
+                return self._send_json({"projects": out, "folder": str(projects_dir())})
             if path == "/api/autosave":
                 meta = autosave_dir() / "autosave.json"
                 if meta.exists() and (autosave_dir() / "autosave.sfp").exists():
@@ -679,6 +691,20 @@ class Handler(BaseHTTPRequestHandler):
                     with _lock:
                         rec = [r for r in SETTINGS.get("recentModels", []) if r != p]
                         SETTINGS["recentModels"] = [p] + rec[:9]
+                        save_settings(SETTINGS)
+                return self._send_json({"ok": True})
+            if path == "/api/recent-project":
+                b = self._json_body()
+                p = b.get("path")
+                if p:
+                    pp = Path(p).resolve()
+                    with _lock:
+                        rec = [r for r in SETTINGS.get("recentProjects", []) if Path(r).resolve() != pp]
+                        if not b.get("remove"):
+                            if pp.suffix.lower() != ".sfp" or not inside(pp, projects_dir()):
+                                return self._err("Not a project this app opened", 403)
+                            rec = [str(pp)] + rec[:15]
+                        SETTINGS["recentProjects"] = rec
                         save_settings(SETTINGS)
                 return self._send_json({"ok": True})
             if path == "/api/window-state":

@@ -1,5 +1,5 @@
 // Project files (.sfp = zip): save/open through the server, autosave and crash recovery.
-import { warmGenerators } from '../layers/masks';
+import { warmGenerators, invalidateMeshMapEffects } from '../layers/masks';
 import JSZip from 'jszip';
 import * as THREE from 'three';
 import { Decal, decalJSON, decalFromJSON } from '../decals/decals';
@@ -21,6 +21,8 @@ import { getTex } from '../core/textures';
 import { TS, forEachSet, clearSets, buildSets, switchSet, applySetMaterials, setRecords } from '../layers/sets';
 import { toast } from '../ui/toast';
 import { applyDisplay, setEnvironment, updateSymPlane } from '../viewport/viewport';
+import { cameraPresets, setCameraPresets } from '../viewport/campresets';
+import { noteRecent, projectsPath } from './recents';
 
 const FORMAT = 4;
 
@@ -97,7 +99,7 @@ export async function buildProjectZip(): Promise<Blob> {
   const doc = {
     app: 'SurfacePaint', format: FORMAT, name: S.name, res: RES, active: S.active,
     mesh: { pos: md.pos.length, nrm: md.nrm.length, uv: md.uv.length, uvGenerated: !!md.uvGenerated, uvMethod: md.uvMethod, meshes: md.meshes || 1, sourcePath: md.sourcePath || null, sourceMtime: md.sourceMtime || null, partNames: md.partNames || null, partMat: md.partMat || null, setNames: md.setNames || null, split: md.split || 'material' },
-    sets, activeSet: TS.cur, disp: S.disp, sym: S.sym, palette: (S as any).palette || [], variants: variantsJSON(), exportSize: S.exportSize, bake: { ...S.bake, hp: S.bake.hp }, saved: new Date().toISOString(),
+    sets, activeSet: TS.cur, disp: S.disp, sym: S.sym, palette: (S as any).palette || [], cameras: cameraPresets(), variants: variantsJSON(), exportSize: S.exportSize, bake: { ...S.bake, hp: S.bake.hp }, saved: new Date().toISOString(),
   };
   zip.file('project.json', JSON.stringify(doc, null, 1));
   return zip.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 3 } });
@@ -114,7 +116,7 @@ export async function saveProject(name?: string) {
     try {
       const r = await api.saveProjectFile(S.projectPath, blob);
       S.projectName = r.name; S.dirty = false; S.lastSaved = Date.now();
-      api.autosaveClean().catch(() => {}); bus.emit('saved'); toast('Saved to ' + r.path, 'ok'); return;
+      api.autosaveClean().catch(() => {}); bus.emit('saved'); toast('Saved to ' + r.path, 'ok'); void noteRecent(r.path, true); return;
     } catch (e: any) { toast('Could not save to ' + S.projectPath + ' (' + e.message + '). Use File › Save as.', 'bad', undefined, 8000); return; }
   }
   try {
@@ -123,6 +125,7 @@ export async function saveProject(name?: string) {
     api.autosaveClean().catch(() => {});
     bus.emit('saved');
     toast('Saved to Projects\\' + r.name + '.sfp', 'ok');
+    void noteRecent(r.path, true);
   } catch (e: any) {
     toast('Saving through the server failed (' + e.message + '). Downloading a copy instead.', 'bad');
     downloadBlob(blob, target + '.sfp');
@@ -258,6 +261,8 @@ async function openProjectBlobNow(blob: Blob, projectName: string | null) {
       tx.generateMipmaps = false; tx.minFilter = THREE.LinearFilter; copyMode(tx, rt, k === 'height' ? 3 : 4); disposeImageTexture(tx);
       meshMaps[k as MeshMap] = rt;
     }
+    // generators (edge wear, dirt…) read the mesh maps that just arrived: draw them again with those
+    invalidateMeshMapEffects(allLayers());
     remapRefs();
     for (const [a, b] of idMap) allIds.set(a, b);
     const ids = allLayers(); const act = typeof ds.active === 'number' ? (idMap.get(ds.active) ?? null) : null; idMap.clear();
@@ -271,6 +276,7 @@ async function openProjectBlobNow(blob: Blob, projectName: string | null) {
   // the view order is a layout choice of yours, not part of a project
   // the view layout (2D / 3D, which side) is the app's, kept in Preferences: not taken from the project
   (S as any).palette = Array.isArray(doc.palette) ? doc.palette.filter((c: any) => typeof c === 'string') : []; bus.emit('palettes');
+  setCameraPresets(doc.cameras);
   if (doc.disp) { const { swap: _s, viewMode: _m, ...rest } = doc.disp; void _s; void _m; Object.assign(S.disp, rest); }
   if (doc.sym) { Object.assign(S.sym, doc.sym); if (doc.sym.on === undefined) S.sym.on = !!(doc.sym.x || doc.sym.y || doc.sym.z || doc.sym.radial); S.sym.rOff = S.sym.rOff || [0, 0, 0]; S.sym.rSpan = S.sym.rSpan ?? 360; }
   updateSymPlane();
@@ -311,6 +317,7 @@ export async function openProjectByName(name: string) {
   const blob = await api.loadProject(name);
   await openProjectBlob(blob, name); S.projectPath = null;
   toast('Opened ' + name);
+  void projectsPath(name).then((p) => setTimeout(() => noteRecent(p, true), 1500));
 }
 /** Open a project file from anywhere (desktop app: picked, or double-clicked in Explorer). Saving goes back to it. */
 export async function openProjectPath(path: string) {
@@ -318,6 +325,7 @@ export async function openProjectPath(path: string) {
   const name = path.split(/[\\/]/).pop()!.replace(/\.sfp$/i, '');
   await openProjectBlob(blob, name); S.projectPath = path; S.projectName = name; S.dirty = false;
   toast('Opened ' + path);
+  setTimeout(() => noteRecent(path, true), 1500);
 }
 /** Save to a file you pick (the save dialog); without the desktop app, a name in the Projects folder. */
 export async function saveProjectAs(): Promise<boolean | null> {

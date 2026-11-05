@@ -14,6 +14,8 @@ export interface LibPreset { id: string; name: string; description?: string; pat
 export interface LibraryIndex { materials: LibMaterial[]; alphas: LibImage[]; decals: LibImage[]; hdris: LibImage[]; smart?: LibSmart[]; smartmasks?: LibPreset[]; brushes?: LibPreset[]; exportPresets?: LibPreset[]; generators?: LibPreset[]; filters?: LibPreset[]; warnings: string[]; root?: string }
 export interface ServerInfo { app: string; version: string; root: string; library: string; projects: string; exports: string; models: string; desktop?: string; lastExportDir?: string | null; platform: string; python: string }
 
+export interface RecentProjectInfo { path: string; name: string; size: number; mtime: number; inProjects: boolean }
+
 let online = true;
 export const isOnline = () => online;
 function setOnline(v: boolean) { if (v !== online) { online = v; bus.emit('server', v); } }
@@ -49,6 +51,9 @@ export const api = {
   browseProject: () => json<{ path: string | null }>(req('POST', '/api/browse-project', {})),
   loadProjectFile: async (path: string) => { const r = await req('GET', '/api/project-file?path=' + encodeURIComponent(path)); if (!r.ok) throw new Error('Could not read ' + path); return r.blob(); },
   saveProjectFile: (path: string, zip: Blob) => json<{ path: string; name: string }>(req('PUT', '/api/project-file', zip, { 'X-Project-Path': encodeURIComponent(path) })),
+  /** Projects you saved or opened lately (newest first); those still on disk may be opened and saved again. */
+  recentProjects: () => json<{ projects: RecentProjectInfo[]; folder: string }>(req('GET', '/api/recent-projects')),
+  noteRecentProject: (path: string, remove = false) => json(req('POST', '/api/recent-project', { path, remove })),
   pendingOpen: () => json<{ path: string | null }>(req('GET', '/api/pending-open')),
   saveProject: (name: string, zip: Blob) => json<{ path: string; name: string }>(req('PUT', '/api/projects/' + encodeURIComponent(name), zip)),
   autosave: (name: string, zip: Blob) => json(req('PUT', '/api/autosave', zip, { 'X-Project-Name': encodeURIComponent(name) })),

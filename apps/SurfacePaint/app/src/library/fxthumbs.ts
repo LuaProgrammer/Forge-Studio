@@ -20,13 +20,13 @@ import { materialFromLibrary, mapFor, defaultFill, EFFECT_DEFAULTS } from '../la
 import { genDefaults, migrateGen } from '../layers/generators';
 import { loadTex } from '../core/textures';
 import { PREFS } from '../core/prefs';
-import { previewGeometry, previewRotation, previewTiling, ensurePreviewModel, effectiveModel, modelKey, type PreviewModel } from './previewmodels';
+import { previewGeometry, previewRotation, previewTiling, ensurePreviewModel, effectiveModel, modelKey, aimPreviewCamera, type PreviewModel } from './previewmodels';
 
 const MAP = 256;      // UV-space resolution of the preview shape's maps
 const OUT = 112;      // thumbnail size in pixels
 
 // ---------------------------------------------------------------- the preview shapes
-type Shape = GenTarget & { show: THREE.Mesh };
+type Shape = GenTarget & { show: THREE.Mesh; kind: PreviewModel };
 const shapes = new Map<PreviewModel, Shape>();
 /** The built-in rounded box (kept for test helpers and the filter sample fallback). Thumbnails use the models picked in
  *  Preferences: smart materials, generators and filters each have their own. */
@@ -81,7 +81,7 @@ function buildShape(kind: PreviewModel): Shape {
   renderer.setRenderTarget(null); bake.dispose();
   const show = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ roughness: 0.55, metalness: 0 }));
   show.rotation.set(...previewRotation(kind));
-  return { mesh, bbox: geo.boundingBox!.clone(), maps: { curvature, ao: aoRT }, show };
+  return { mesh, bbox: geo.boundingBox!.clone(), maps: { curvature, ao: aoRT }, show, kind };
 }
 
 // ---------------------------------------------------------------- rendering
@@ -110,6 +110,7 @@ async function shoot(tex: THREE.Texture, srgb: boolean, sh: Shape): Promise<Blob
   m.map = tex; m.needsUpdate = true;
   // only the shape being drawn is shown
   sh.show.visible = true;
+  aimPreviewCamera(cam, sh.kind, 4.15);
   try { renderer.setRenderTarget(msaa); renderer.setClearColor(0x000000, 0); renderer.clear(); renderer.render(scene, cam); }
   finally { sh.show.visible = false; }
   tone.uniforms.uSrc.value = msaa.texture; pass(tone, out); renderer.setRenderTarget(null);
@@ -220,6 +221,7 @@ async function renderSmart(doc: SmartDoc): Promise<Blob | null> {
   const keep = { map: m.map, rm: m.roughnessMap, mm: m.metalnessMap, nm: m.normalMap, r: m.roughness, me: m.metalness, env: scene.environment };
   m.map = S2.col[0].texture; m.roughnessMap = S2.pack.texture; m.metalnessMap = S2.pack.texture; m.normalMap = S2.nrm[0].texture; m.roughness = 1; m.metalness = 1; scene.environment = S2.env; m.needsUpdate = true;
   try {
+    aimPreviewCamera(cam, sh.kind, 4.15);
     renderer.setRenderTarget(msaa); renderer.setClearColor(0x000000, 0); renderer.clear(); renderer.render(scene, cam);
     tone.uniforms.uSrc.value = msaa.texture; pass(tone, out); renderer.setRenderTarget(null);
     return await canvasBlob(pixelsToCanvas(readRT(out, OUT, OUT), OUT, OUT));

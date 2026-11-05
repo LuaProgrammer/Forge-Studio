@@ -1,0 +1,29 @@
+{
+ "samples": [
+  {
+   "name": "Meet Mat",
+   "file": "Meet Mat.sfp",
+   "preview": "Meet Mat.png",
+   "description": "The Meet Mat figure: a head with sharp edges and bevels, a body and a base, each its own texture set. Smart materials on all three, camera presets, a paint layer on top.",
+   "cameras": [
+    "Front",
+    "Three-quarter",
+    "Head close-up",
+    "Thumbnail",
+    "Back"
+   ]
+  },
+  {
+   "name": "Suzanne",
+   "file": "Suzanne.sfp",
+   "preview": "Suzanne.png",
+   "description": "Blender’s monkey head: one texture set, sharp brows and ears, deep eye sockets. A smart material, camera presets and a paint layer on top.",
+   "cameras": [
+    "Front",
+    "Three-quarter",
+    "Thumbnail",
+    "Side"
+   ]
+  }
+ ]
+}

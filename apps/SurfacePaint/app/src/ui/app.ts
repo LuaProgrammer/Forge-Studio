@@ -20,6 +20,7 @@ import { pathEdit, clearOrDeletePath, finishPath, canLivePath } from '../paths/p
 import { xsel, clearXform, selectAllPoints } from '../paths/pathshape';
 import { arcPlace, sunDirection, setSunDirection } from '../viewport/viewport';
 import { path as pathData } from '../painting/stroke';
+import { cameraPresets, applyCameraPreset, saveCameraPreset, deleteCameraPreset, renameCameraPreset } from '../viewport/campresets';
 import { VIEWS, setAlt, frameModel, setViewMode, frame2D, viewRects, swapViews, resetCameraAngle, setNav, navMode, setSpace } from '../viewport/viewport';
 import { isOnline, api } from '../io/api';
 import { library } from '../io/library';
@@ -42,7 +43,8 @@ import { mountTextureSet, mountDisplay, mountTexSetList, mountHistory, mountLog 
 import { mountBake } from '../baking/bakemode';
 import { initDock, togglePanel, showPanel, closePanel, panelList, WORKSPACES, applyWorkspace, saveWorkspace, deleteWorkspace, savedWorkspaces, currentWorkspace } from './dock';
 import { mountShelf, findAsset } from '../library/shelf';
-import { newProjectDialog, openProjectDialog, exportDialog, shortcutsDialog, robloxHelp, libraryHelp, aboutDialog, addHighPolyDialog, preferencesDialog } from './dialogs';
+import { startScreen, startScreenWindow } from './startscreen';
+import { confirmDiscard, newProjectDialog, openProjectDialog, exportDialog, shortcutsDialog, robloxHelp, libraryHelp, aboutDialog, addHighPolyDialog, preferencesDialog } from './dialogs';
 import { clipboardInfo } from '../layers/multi';
 import { DEC } from '../decals/decals';
 import { registerCommands, dispatch } from './shortcuts';
@@ -95,8 +97,9 @@ export function buildApp(root: HTMLElement) {
   const hint = h('div.vp-hint');
   const dropzone = h('div.dropzone', { hidden: true });
   const modeBadge = h('div.mode-badge', { hidden: true, text: 'Baking mode' });
-  const empty = h('div.vp-empty', {}, h('div.vp-empty-card', {}, h('h2', { text: 'No project open' }), h('span', { text: 'Start from a model preset or one of your own meshes.' }),
-    h('div.row', {}, h('button.btn.primary', { type: 'button', text: 'New project…', onclick: () => newProjectDialog() }), h('button.btn', { type: 'button', text: 'Open project…', onclick: () => openProjectDialog() }))));
+  // no project open: the start screen (recent projects, New / Open, sample projects) fills the viewport
+  const startHooks = { newProject: () => newProjectDialog(), openProject: () => openProjectDialog(), confirmDiscard };
+  const empty = h('div.vp-empty', {}, startScreen(startHooks));
   // baking mode, laid out like Substance: its own panels on the left, overlays on the viewport
   const bk = { bakers: h('div.bk-body.bk-list'), settings: h('div.bk-body.bk-set'), crumb: h('div.bk-crumbs'), log: h('div.bk-logpane'), viz: h('div.bake-viz'), show: h('div.bake-show'), actions: h('div.bake-actions') };
   const bkPane = (title: string, ...body: HTMLElement[]) => h('section.bk-pane', {}, h('div.bk-head', {}, h('span.bk-title', { text: title })), ...body);
@@ -104,7 +107,7 @@ export function buildApp(root: HTMLElement) {
     bkPane('Mesh map bakers', bk.bakers), bkPane('Mesh map settings', bk.crumb, bk.settings), h('div.bk-logwrap', {}, bkPane('Baking log', bk.log)));
   const bakeOverlay = h('div.bake-overlay', { hidden: true }, bk.viz, bk.show, bk.actions);
   const viewport = h('div.viewport', {}, canvas, vpBars, hint, modeBadge, empty, dropzone, bakeOverlay, h('div.vp-loading', { hidden: true, text: 'Working…' }));
-  const updEmpty = () => { empty.hidden = !!M.model; };
+  const updEmpty = () => { const was = empty.hidden; empty.hidden = !!M.model; if (was && !empty.hidden) (empty.firstElementChild as any)?.reload?.(); };
   bus.on('project', updEmpty); bus.on('model', updEmpty); updEmpty();
   const areas = { left: h('div.darea.dcol.left'), left2: h('div.darea.dcol.left2'), right2: h('div.darea.dcol.right2'), right: h('div.darea.dcol.right'), bottom: h('div.darea.drow.bottom') };
   const splits = { left: h('div.splitter.v'), left2: h('div.splitter.v'), right2: h('div.splitter.v'), right: h('div.splitter.v'), bottom: h('div.splitter.h') };
@@ -186,11 +189,28 @@ function viewModeItems(): MenuItem[] {
   return [...VIEW_MODES.map((m) => ({ label: m.l, key: m.key, icon: m.icon, checked: S.disp.viewMode === m.v, run: () => setViewMode(m.v) })),
     { sep: true }, { label: 'Swap 2D and 3D', key: 'F4', checked: S.disp.swap, disabled: S.disp.viewMode !== 'split', run: swapViews }];
 }
+/** Camera presets (Substance's saved cameras): go to one, save the current view, update, rename or delete. */
+function cameraMenu(): MenuItem[] {
+  const list = cameraPresets();
+  const ask = (title: string, value: string, ok: string) => C.askText(title, 'Name', value, ok);
+  return [
+    { head: 'Camera presets' },
+    ...(list.length ? list.map((p) => ({ label: p.name, icon: 'camera', disabled: !M.model, run: () => applyCameraPreset(p) })) : [{ label: 'No saved cameras yet', disabled: true }]),
+    { sep: true },
+    { label: 'Save current view as…', disabled: !M.model, run: async () => { const n = await ask('Save camera preset', 'Camera ' + (list.length + 1), 'Save'); if (n?.trim()) { saveCameraPreset(n); toast('Saved camera “' + n.trim() + '”', 'ok'); } } },
+    { label: 'Update with current view', disabled: !list.length, sub: () => list.map((p) => ({ label: p.name, run: () => { saveCameraPreset(p.name); toast('Updated camera “' + p.name + '”', 'ok'); } })) },
+    { label: 'Rename', disabled: !list.length, sub: () => list.map((p) => ({ label: p.name, run: async () => { const n = await ask('Rename camera preset', p.name, 'Rename'); if (n) renameCameraPreset(p.name, n); } })) },
+    { label: 'Delete', disabled: !list.length, sub: () => list.map((p) => ({ label: p.name, run: () => { deleteCameraPreset(p.name); toast('Deleted camera “' + p.name + '”'); } })) },
+    { sep: true },
+    { label: 'Reset camera', disabled: !M.model, run: resetCameraAngle },
+  ];
+}
 function buildMenubar(bar: HTMLElement) {
   const menus: Record<string, () => MenuItem[]> = {
     File: () => [
       { label: 'New…', key: 'Ctrl N', run: newProjectDialog },
       { label: 'Open…', key: 'Ctrl O', run: openProjectDialog },
+      { label: 'Start screen…', run: () => startScreenWindow({ newProject: () => newProjectDialog(), openProject: () => openProjectDialog(), confirmDiscard }) },
       { label: 'Save', key: 'Ctrl S', run: C.save, disabled: !M.model },
       { label: 'Save as…', key: 'Ctrl Shift S', run: C.saveAs, disabled: !M.model },
       { sep: true },
@@ -249,6 +269,7 @@ function buildMenubar(bar: HTMLElement) {
       { sep: true },
       { label: 'Frame the model', key: 'F', run: () => { frameModel(); frame2D(); } },
       { label: 'Reset camera', run: resetCameraAngle },
+      { label: 'Camera presets', disabled: !M.model, sub: cameraMenu },
       { label: 'Wireframe', checked: S.disp.wire, run: () => { S.disp.wire = !S.disp.wire; C.applyDisplay(); } },
     ],
     Library: () => [
@@ -385,7 +406,9 @@ function toolbarRight(el: HTMLElement) {
   const modes = h('div.tp-modes', { role: 'group', 'aria-label': 'Mode' },
     h('button.tp-mode', { type: 'button', title: 'Painting mode', 'aria-pressed': String(S.mode === 'paint'), html: icon('brush', 16), onclick: () => C.exitBake() }),
     h('button.tp-mode', { type: 'button', title: M.model ? 'Baking mode: bake mesh maps (Ctrl+B)' : 'Baking mode (open a model first)', 'aria-pressed': String(S.mode === 'bake'), disabled: !M.model, html: icon('bake', 16), onclick: () => C.enterBake() }));
-  el.append(modes, vmBtn, iconBtn('frame', 'Frame the model (F)', () => { frameModel(); frame2D(); }), iconBtn('camera', 'Reset the camera', () => resetCameraAngle()));
+  const camBtn = h('button.tp-dd', { type: 'button', title: 'Camera presets: saved views of the model (kept in the project)', 'aria-haspopup': 'menu', html: icon('camera', 16) + icon('chevronDown', 12) });
+  camBtn.addEventListener('click', () => showMenuBeside(cameraMenu(), camBtn));
+  el.append(modes, vmBtn, iconBtn('frame', 'Frame the model (F)', () => { frameModel(); frame2D(); }), camBtn);
 }
 
 // ---------------------------------------------------------------- viewport header bars (one per view)

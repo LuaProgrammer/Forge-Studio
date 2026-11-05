@@ -7,7 +7,7 @@ import { renderer, makeRT, readRT, pixelsToCanvas, canvasBlob, MAX_ANISO, HF, pa
 import { passMat, GLSL_SRGB } from '../gl/shaders';
 import { bus, sleep } from '../util';
 import { PREFS } from '../core/prefs';
-import { previewGeometry, previewRotation, previewTiling, ensurePreviewModel, effectiveModel, type PreviewModel } from '../library/previewmodels';
+import { previewGeometry, previewRotation, previewTiling, ensurePreviewModel, effectiveModel, aimPreviewCamera, type PreviewModel } from '../library/previewmodels';
 
 const matModel = () => (PREFS.matModel || 'sphere') as PreviewModel;
 /** Draw every material thumbnail again (the model changed, or your model file was replaced). */
@@ -96,7 +96,7 @@ async function renderMaterialThumb(m: LibMaterial): Promise<Blob> {
     mat.metalnessMap = await load('metal'); if (!mat.metalnessMap) mat.metalness = 0;
     mat.aoMap = await load('ao');
   }
-  const kind = effectiveModel(matModel()); sphere.geometry = previewGeometry(kind); sphere.rotation.set(...previewRotation(kind));
+  const kind = effectiveModel(matModel()); sphere.geometry = previewGeometry(kind); sphere.rotation.set(...previewRotation(kind)); aimPreviewCamera(thumbCam, kind, 3.9);
   sphere.material = mat;
   renderer.setRenderTarget(thumbRT); renderer.setClearColor(0x000000, 0); renderer.clear();
   renderer.render(thumbScene!, thumbCam);

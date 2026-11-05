@@ -72,7 +72,7 @@ async function ensureUVs(md: MeshData) {
 
 /** Start a new project on a mesh: one texture set per material, default layers, fresh history. */
 export async function newProjectFromMesh(md: MeshData, opts: { res?: number; keepDisplay?: boolean; split?: SplitMode } = {}) {
-  clearHistory(); clearSets(); (S as any).palette = []; variantsFromJSON(null);   // a new project: no project palette, no variants
+  clearHistory(); clearSets(); (S as any).palette = []; (S as any).cameras = []; bus.emit('cameras'); variantsFromJSON(null);   // a new project: no project palette, no variants
   if (opts.res && opts.res !== RES) allocResolution(opts.res);
   const wantVcol = opts.split === 'vcolor';
   assignSets(md, opts.split || 'material');

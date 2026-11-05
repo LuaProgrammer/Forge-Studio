@@ -646,7 +646,39 @@ canvas.mm-thumb { display: block; }
 .np-sec { font-weight: 600; color: var(--text-hi); margin-top: 6px; }
 .btn:disabled { opacity: .45; cursor: default; }
 /* empty start */
-.vp-empty { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
+.vp-empty { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; padding: 16px; overflow: auto; }
+/* start screen: compact, recents first */
+.ss { pointer-events: auto; width: min(640px, 100%); background: var(--panel); border: 1px solid var(--line); border-radius: 5px; box-shadow: 0 18px 50px rgba(0, 0, 0, .45); padding: 12px 14px 10px; display: flex; flex-direction: column; gap: 10px; }
+.ss-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.ss-brand { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; color: var(--text-hi); }
+.ss-logo { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 4px; background: var(--accent); color: #fff; }
+.ss-acts { display: flex; gap: 6px; }
+.ss-acts .btn { display: inline-flex; align-items: center; gap: 6px; }
+.ss-tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line-2); }
+.ss-tab { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border: 0; background: none; color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.ss-tab:hover { color: var(--text-hi); }
+.ss-tab[aria-pressed="true"] { color: var(--text-hi); border-bottom-color: var(--accent); }
+.ss-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; max-height: min(420px, calc(100vh - 260px)); overflow: auto; padding: 1px; }
+.ss-grid.loading { min-height: 80px; place-items: center; }
+.ss-card { display: flex; flex-direction: column; align-items: stretch; gap: 2px; padding: 0 0 6px; border: 1px solid #141414; border-radius: 4px; background: var(--panel-2); text-align: left; overflow: hidden; min-width: 0; }
+.ss-card:hover { border-color: var(--accent); background: var(--hover); }
+.ss-card:focus-visible { outline: 1px solid var(--accent-hi); }
+.ss-pic { display: grid; place-items: center; aspect-ratio: 16 / 10; background: #151515; color: var(--faint); overflow: hidden; margin-bottom: 4px; }
+.ss-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ss-card.sample .ss-pic img { object-fit: contain; background: radial-gradient(circle at 50% 40%, #3a3a3a, #1a1a1a 75%); }
+.ss-n { padding: 0 8px; color: var(--text-hi); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ss-s { padding: 0 8px; font-size: 11px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ss-card.sample .ss-s { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.ss-empty { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 22px 10px; color: var(--muted); text-align: center; }
+.ss-empty b { color: var(--text-hi); font-weight: 600; }
+.ss-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 20px; }
+.ss-more { border: 0; background: none; color: var(--accent-hi); padding: 0; }
+.ss-more:hover { text-decoration: underline; }
+.ss-show .tg-lab { color: var(--muted); font-size: 11.5px; }
+.ss-modal { width: min(660px, calc(100vw - 32px)); background: none; border: 0; box-shadow: none; position: relative; }
+.ss-modal .ss { width: 100%; }
+.ss-close { position: absolute; top: 8px; right: 8px; z-index: 1; }
+.ss-modal .ss-head { padding-right: 30px; }
 .vp-empty-card { pointer-events: auto; text-align: center; color: var(--muted); display: flex; flex-direction: column; gap: 10px; align-items: center; }
 .vp-empty-card h2 { margin: 0; font-size: 15px; color: var(--text-hi); font-weight: 600; }
 .shelf-group { grid-column: 1 / -1; font-size: 11px; color: var(--faint); text-transform: uppercase; letter-spacing: .06em; padding: 6px 2px 0; border-bottom: 1px solid var(--line-2); }
