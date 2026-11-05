@@ -121,6 +121,33 @@ export function soupGeometry(md: { pos: Float32Array; nrm: Float32Array; uv: Flo
   return g;
 }
 
+/** Normals for painting: fully smooth over the surface (every corner at the same spot, across hard edges and UV
+ *  seams, averages the faces around it by their angle there). The brush decides how much a spot faces the camera,
+ *  and how far its stamp wraps, from these instead of the flat triangle normals: a low-poly or hard-edged mesh then
+ *  gets a clean, even stroke instead of one that changes strength triangle by triangle, and the two sides of a model
+ *  that is split into triangles differently paint alike under symmetry (as Substance's projection does). */
+function smoothPaintNormals(g: THREE.BufferGeometry): THREE.BufferAttribute {
+  const P = g.attributes.position as THREE.BufferAttribute; const idx = g.index!.array as ArrayLike<number>;
+  g.computeBoundingBox(); const q = (g.boundingBox!.getSize(new THREE.Vector3()).length() || 1) * 1e-5;
+  const key = (i: number) => Math.round(P.getX(i) / q) + ',' + Math.round(P.getY(i) / q) + ',' + Math.round(P.getZ(i) / q);
+  const slot = new Int32Array(P.count); const ids = new Map<string, number>();
+  for (let i = 0; i < P.count; i++) { const k = key(i); let s = ids.get(k); if (s === undefined) { s = ids.size; ids.set(k, s); } slot[i] = s; }
+  const acc = new Float32Array(ids.size * 3);
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), n = new THREE.Vector3(), e1 = new THREE.Vector3(), e2 = new THREE.Vector3();
+  for (let t = 0; t < idx.length; t += 3) {
+    const ia = idx[t], ib = idx[t + 1], ic = idx[t + 2];
+    a.fromBufferAttribute(P, ia); b.fromBufferAttribute(P, ib); c.fromBufferAttribute(P, ic);
+    n.subVectors(b, a).cross(e1.subVectors(c, a)); if (n.lengthSq() < 1e-30) continue; n.normalize();
+    // weight by the corner angle, so how a face is split into triangles does not tip the average
+    const corner = (p: THREE.Vector3, u: THREE.Vector3, v: THREE.Vector3) => e1.subVectors(u, p).normalize().angleTo(e2.subVectors(v, p).normalize());
+    const w = [corner(a, b, c), corner(b, c, a), corner(c, a, b)];
+    [ia, ib, ic].forEach((vi, k) => { const s = slot[vi] * 3; acc[s] += n.x * w[k]; acc[s + 1] += n.y * w[k]; acc[s + 2] += n.z * w[k]; });
+  }
+  const out = new Float32Array(P.count * 3);
+  for (let i = 0; i < P.count; i++) { const s = slot[i] * 3; n.set(acc[s], acc[s + 1], acc[s + 2]); if (n.lengthSq() > 0) n.normalize(); n.toArray(out, i * 3); }
+  return new THREE.BufferAttribute(out, 3);
+}
+
 /** Indexed, tangent-carrying geometry for rendering, raycasting and texture-space passes. */
 export function buildGeometry(md: MeshData) {
   const soup = soupGeometry(md);
@@ -128,6 +155,7 @@ export function buildGeometry(md: MeshData) {
   if (md.part) { const T = md.pos.length / 9; const a = new Float32Array(T * 3); for (let t = 0; t < T; t++) a[t * 3] = a[t * 3 + 1] = a[t * 3 + 2] = md.part[t] ?? 0; soup.setAttribute('aPart', new THREE.BufferAttribute(a, 1)); }
   const g = mergeVertices(soup, 1e-6);
   soup.dispose();
+  g.setAttribute('snormal', smoothPaintNormals(g));
   try { g.computeTangents(); } catch { /* degenerate UVs: shader falls back to a guessed tangent */ }
   const T = g.getAttribute('tangent') as THREE.BufferAttribute | undefined;
   if (T) { const a = T.array as Float32Array; for (let i = 0; i < a.length; i++) if (!Number.isFinite(a[i])) a[i] = 0; }

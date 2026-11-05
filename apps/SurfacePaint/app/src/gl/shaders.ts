@@ -46,8 +46,9 @@ const VS_UV_T = /* glsl */`attribute vec4 tangent; varying vec3 vPos; varying ve
 void main(){ vPos = position; vNrm = normal; vTan = tangent; vUv = uv; gl_Position = vec4(uv*2.0-1.0, 0.0, 1.0); }`;
 
 /** UV-space vertex shader that also passes the mesh part id (geometry mask). */
-const VS_UV_P = /* glsl */`attribute float aPart; varying vec3 vPos; varying vec3 vNrm; varying vec2 vUv; varying float vPart;
-void main(){ vPos = position; vNrm = normal; vUv = uv; vPart = aPart; gl_Position = vec4(uv*2.0-1.0, 0.0, 1.0); }`;
+// (painting reads the smooth paint normals when the mesh has them: see smoothPaintNormals)
+const VS_UV_P = /* glsl */`attribute float aPart; attribute vec3 snormal; varying vec3 vPos; varying vec3 vNrm; varying vec2 vUv; varying float vPart;
+void main(){ vPos = position; vNrm = dot(snormal, snormal) > 0.25 ? snormal : normal; vUv = uv; vPart = aPart; gl_Position = vec4(uv*2.0-1.0, 0.0, 1.0); }`;
 type U = Record<string, { value: any }>;
 export const passMat = (fs: string, uniforms: U, extra: Partial<THREE.ShaderMaterialParameters> = {}) =>
   new THREE.ShaderMaterial({ vertexShader: VS_FS, fragmentShader: fs, uniforms, depthTest: false, depthWrite: false, ...extra });
@@ -226,8 +227,8 @@ void main(){
 export const matDabN = uvMat(DAB_FS(true), { ...dabUniforms(), uNMode: { value: 0 }, uNTex: { value: null }, uNStr: { value: 1 }, uNSunk: { value: 0 }, uNFlipG: { value: 0 } }, {
   blending: THREE.CustomBlending, blendEquation: THREE.AddEquation,
   blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
-}, `attribute float aPart; attribute vec4 tangent; varying vec3 vPos; varying vec3 vNrm; varying vec2 vUv; varying float vPart; varying vec4 vTan;
-void main(){ vPos = position; vNrm = normal; vUv = uv; vPart = aPart; vTan = tangent; gl_Position = vec4(uv*2.0-1.0, 0.0, 1.0); }`);
+}, `attribute float aPart; attribute vec3 snormal; attribute vec4 tangent; varying vec3 vPos; varying vec3 vNrm; varying vec2 vUv; varying float vPart; varying vec4 vTan;
+void main(){ vPos = position; vNrm = dot(snormal, snormal) > 0.25 ? snormal : normal; vUv = uv; vPart = aPart; vTan = tangent; gl_Position = vec4(uv*2.0-1.0, 0.0, 1.0); }`);
 
 export const matSolidUV = uvMat(`uniform float uV; void main(){ gl_FragColor = vec4(uV); }`, { uV: { value: 1 } }, ACCUM);
 export const matMask = uvMat(`void main(){ gl_FragColor = vec4(1.0); }`, {});

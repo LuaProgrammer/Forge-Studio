@@ -38,7 +38,9 @@ export function stencilUV(): RT | null {
   return rt;
 }
 
-export interface Dab { p: THREE.Vector3; n: THREE.Vector3; r: number; f: number; t?: THREE.Vector3 }
+/** One brush stamp. `ray` (model space) is the camera ray it was cast along, when it came from the cursor: its
+ *  symmetry copies are cast along the mirrored ray (see onSurface). */
+export interface Dab { p: THREE.Vector3; n: THREE.Vector3; r: number; f: number; t?: THREE.Vector3; ray?: { o: THREE.Vector3; d: THREE.Vector3 } }
 interface LiveStroke {
   layer: Layer; mode: 'paint' | 'erase'; modeCode: number; keys: string[]; chs: Ch[];
   values: Record<string, number[]>; opacity: number; variants: THREE.Matrix4[]; useDepth: boolean; pending: Dab[]; any: boolean;
@@ -184,8 +186,23 @@ const nrmTex = () => { const nb = S.brush.nrm; return nb?.mode === 'image' && nb
 function onSurface(ds: Dab[], m: THREE.Matrix4): Dab[] {
   const mi = m.clone().invert(); const bb = M.model?.bbox; const lim = bb ? bb.getSize(new THREE.Vector3()).length() * 0.08 : Infinity;
   const q = new THREE.Vector3(), nn = new THREE.Vector3(); const rng = snapRange();
+  const bt = (M.model!.geometry as any).boundsTree; const ray = new THREE.Ray(); const o2 = new THREE.Vector3();
   return ds.map((d) => {
-    q.copy(d.p).applyMatrix4(m); const sn = snapOriented(q, nn.copy(d.n).transformDirection(m), rng);
+    q.copy(d.p).applyMatrix4(m);
+    // a stamp from the cursor: cast its camera ray mirrored (the mirrored camera, looking through the mirrored cursor)
+    // and stamp where that ray meets the model, as Substance mirrors a stroke. On a part that sits a little off its
+    // mirror image (form1's legs are 4 units apart from it) the copy lands on the matching visible spot instead of
+    // inside the part or on a neighbouring facet.
+    if (d.ray && bt) {
+      ray.origin.copy(d.ray.o).applyMatrix4(m); o2.copy(d.ray.o).add(d.ray.d).applyMatrix4(m); ray.direction.subVectors(o2, ray.origin).normalize();
+      const h = bt.raycastFirst(ray, THREE.DoubleSide) as { point: THREE.Vector3; faceIndex: number } | null;
+      if (h && h.point.distanceTo(q) <= lim) {
+        const n = paintNormalAt(h.faceIndex, h.point) || triNormal(h.faceIndex);
+        return { ...d, p: h.point.clone().applyMatrix4(mi), n: n.transformDirection(mi) };
+      }
+    }
+    // otherwise (path stamps, or nothing on the mirrored ray): along the stamp's own mirrored normal
+    const sn = snapAlong(q, nn.copy(d.n).transformDirection(m), rng);
     if (!sn || sn.p.distanceTo(q) > lim) return d;   // nothing close: keep the plain mirror
     return { ...d, p: sn.p.clone().applyMatrix4(mi) };
   });
@@ -417,6 +434,23 @@ export function intersectShown(rc: THREE.Raycaster) {
   const hits = rc.intersectObject(modelMesh, false).filter((h) => faceShown(h.faceIndex!));
   (rc as any).firstHitOnly = fo; return hits.slice(0, 1);
 }
+/** The smooth paint normal at a point of a face (the 'snormal' corners, blended by where the point is). */
+const _pa = new THREE.Vector3(), _pb = new THREE.Vector3(), _pc = new THREE.Vector3(), _pw = new THREE.Vector3(); const _ptri = new THREE.Triangle();
+export function paintNormalAt(face: number, p: THREE.Vector3): THREE.Vector3 | null {
+  const g = M.model?.geometry; const SN = g?.getAttribute('snormal') as THREE.BufferAttribute | undefined; if (!g?.index || !SN) return null;
+  const P = g.attributes.position as THREE.BufferAttribute; const i0 = g.index.getX(face * 3), i1 = g.index.getX(face * 3 + 1), i2 = g.index.getX(face * 3 + 2);
+  _ptri.set(_pa.fromBufferAttribute(P, i0), _pb.fromBufferAttribute(P, i1), _pc.fromBufferAttribute(P, i2));
+  if (!_ptri.getBarycoord(p, _pw)) return null;
+  const n = new THREE.Vector3(SN.getX(i0) * _pw.x + SN.getX(i1) * _pw.y + SN.getX(i2) * _pw.z, SN.getY(i0) * _pw.x + SN.getY(i1) * _pw.y + SN.getY(i2) * _pw.z, SN.getZ(i0) * _pw.x + SN.getZ(i1) * _pw.y + SN.getZ(i2) * _pw.z);
+  return n.lengthSq() > 1e-12 ? n.normalize() : null;
+}
+/** The cursor ray of the last raycastAt, in model space. */
+const _rl = new THREE.Vector3();
+function localRay(): { o: THREE.Vector3; d: THREE.Vector3 } {
+  const o = modelMesh.worldToLocal(raycaster.ray.origin.clone());
+  const d = modelMesh.worldToLocal(_rl.copy(raycaster.ray.origin).add(raycaster.ray.direction)).sub(o).normalize();
+  return { o, d: d.clone() };
+}
 export function raycastAt(x: number, y: number): Hit | null {
   if (!M.model) return null;
   const r = view.rect3D();
@@ -463,6 +497,20 @@ export function snapOriented(p: THREE.Vector3, n: THREE.Vector3, maxDist: number
     const d = h.point.distanceTo(p); if (d < bd && d <= maxDist) { bd = d; best = { p: h.point.clone(), n: tn, face: h.faceIndex }; }
   }
   return best || (res ? { p: res.point.clone(), n: triNormal(res.faceIndex), face: res.faceIndex } : null);
+}
+/** Where the line through `p` along `n` meets a surface facing like `n`, nearest to `p` (within `maxDist`): how a
+ *  mirrored brush stamp finds the skin on the other side. It travels along its own (mirrored) normal, the direction
+ *  it is stamped in, so it never jumps sideways onto a nearby part (a leg next to the body) like the nearest-point
+ *  snap could. Null when nothing is on that line. */
+export function snapAlong(p: THREE.Vector3, n: THREE.Vector3, maxDist: number): { p: THREE.Vector3; n: THREE.Vector3; face: number } | null {
+  const bt = (M.model!.geometry as any).boundsTree;
+  _ray.origin.copy(p).addScaledVector(n, maxDist); _ray.direction.copy(n).negate();
+  let best: { p: THREE.Vector3; n: THREE.Vector3; face: number } | null = null; let bd = Infinity;
+  for (const h of bt.raycast(_ray, THREE.DoubleSide) as { point: THREE.Vector3; faceIndex: number }[]) {
+    const tn = triNormal(h.faceIndex); if (tn.dot(n) <= 0.2) continue;
+    const d = h.point.distanceTo(p); if (d < bd && d <= maxDist) { bd = d; best = { p: h.point.clone(), n: tn, face: h.faceIndex }; }
+  }
+  return best;
 }
 const snapRange = () => { const bb = M.model?.bbox; return bb ? bb.getSize(new THREE.Vector3()).length() * 0.04 : 1; };
 export function snapToSurface(p: THREE.Vector3) {
@@ -547,12 +595,12 @@ function dabAtScreen(x: number, y: number, pr: number) {
   if (B.sizeJitter > 0) wr *= 1 - B.sizeJitter * Math.random();
   let f = B.flow * (B.pressureFlow ? clamp(pr, B.minFlow, 1) : 1);
   if (B.flowJitter > 0) f *= 1 - B.flowJitter * Math.random();
-  const d: Dab = { p: hit.local, n: hit.n, r: wr / modelScale(), f };
+  const d: Dab = { p: hit.local, n: paintNormalAt(hit.face, hit.local) || hit.n, r: wr / modelScale(), f, ray: localRay() };
   // turned stamps (alpha, shaped brush, a normal map picture: it has to face the brush's angle)
   if (st.alpha || brushShaped() || st.nrm) {
     let ang = B.angle + (B.angleJitter ? (Math.random() * 2 - 1) * B.angleJitter : 0);
     if (B.followPath) ang += THREE.MathUtils.radToDeg(Math.atan2(-drag.dir.y, drag.dir.x));
-    d.t = stampTangent(hit.n, ang);
+    d.t = stampTangent(d.n, ang);
   }
   st.pending.push(d); drag.lastLocal = hit.local.clone();
   if (REC.on && REC.cur) REC.cur.push(hit.local.x, hit.local.y, hit.local.z, d.r);
