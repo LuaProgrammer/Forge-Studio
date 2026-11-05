@@ -20,7 +20,8 @@ import { pathEdit, clearOrDeletePath, finishPath, canLivePath } from '../paths/p
 import { xsel, clearXform, selectAllPoints } from '../paths/pathshape';
 import { arcPlace, sunDirection, setSunDirection } from '../viewport/viewport';
 import { path as pathData } from '../painting/stroke';
-import { cameraPresets, applyCameraPreset, saveCameraPreset, deleteCameraPreset, renameCameraPreset } from '../viewport/campresets';
+import { cameraPresets, applyCameraPreset, saveCameraPreset, deleteCameraPreset, renameCameraPreset, thumbnailCamera, setThumbnailCamera } from '../viewport/campresets';
+import { projectCams, projectKind } from '../library/previewmodels';
 import { VIEWS, setAlt, frameModel, setViewMode, frame2D, viewRects, swapViews, resetCameraAngle, setNav, navMode, setSpace } from '../viewport/viewport';
 import { isOnline, api } from '../io/api';
 import { library } from '../io/library';
@@ -191,14 +192,29 @@ function viewModeItems(): MenuItem[] {
 }
 /** Camera presets (Substance's saved cameras): go to one, save the current view, update, rename or delete. */
 function cameraMenu(): MenuItem[] {
-  const list = cameraPresets();
+  const list = cameraPresets(); const tc = thumbnailCamera();
   const ask = (title: string, value: string, ok: string) => C.askText(title, 'Name', value, ok);
+  const path = projectCams.path;
+  const useFor = (keys: string[], what: string) => () => {
+    if (!path) return;
+    setPrefs(Object.fromEntries(keys.map((k) => [k, projectKind(path, '')])));
+    toast(`${what} thumbnails are drawn through this project's thumbnail camera (Preferences › Thumbnails to change).`, 'ok', undefined, 6000);
+  };
   return [
     { head: 'Camera presets' },
-    ...(list.length ? list.map((p) => ({ label: p.name, icon: 'camera', disabled: !M.model, run: () => applyCameraPreset(p) })) : [{ label: 'No saved cameras yet', disabled: true }]),
+    ...(list.length ? list.map((p) => ({ label: p.name, icon: 'camera', key: p.thumb ? 'Thumbnail' : '', disabled: !M.model, run: () => applyCameraPreset(p) })) : [{ label: 'No saved cameras yet', disabled: true }]),
     { sep: true },
     { label: 'Save current view as…', disabled: !M.model, run: async () => { const n = await ask('Save camera preset', 'Camera ' + (list.length + 1), 'Save'); if (n?.trim()) { saveCameraPreset(n); toast('Saved camera “' + n.trim() + '”', 'ok'); } } },
+    { label: 'Save current view as thumbnail camera', disabled: !M.model, run: () => { const n = tc?.name || 'Thumbnail'; saveCameraPreset(n, true); toast(`Saved “${n}” as the thumbnail camera: the project's picture is taken through it when you save.`, 'ok', undefined, 6000); } },
     { label: 'Update with current view', disabled: !list.length, sub: () => list.map((p) => ({ label: p.name, run: () => { saveCameraPreset(p.name); toast('Updated camera “' + p.name + '”', 'ok'); } })) },
+    { label: 'Thumbnail camera', disabled: !list.length, sub: () => [
+      ...list.map((p) => ({ label: p.name, checked: !!p.thumb, run: () => setThumbnailCamera(p.name) })),
+      { sep: true }, { label: 'None (the view as it is)', checked: !tc, run: () => setThumbnailCamera(null) }] },
+    { label: 'Draw Library thumbnails through it', disabled: !tc || !path, sub: () => [
+      { label: 'Smart materials', run: useFor(['smartModel'], 'Smart material') },
+      { label: 'Materials', run: useFor(['matModel'], 'Material') },
+      { label: 'Generators and filters', run: useFor(['genModel', 'filterModel'], 'Generator and filter') },
+      { label: 'All of them', run: useFor(['matModel', 'smartModel', 'genModel', 'filterModel'], 'Library') }] },
     { label: 'Rename', disabled: !list.length, sub: () => list.map((p) => ({ label: p.name, run: async () => { const n = await ask('Rename camera preset', p.name, 'Rename'); if (n) renameCameraPreset(p.name, n); } })) },
     { label: 'Delete', disabled: !list.length, sub: () => list.map((p) => ({ label: p.name, run: () => { deleteCameraPreset(p.name); toast('Deleted camera “' + p.name + '”'); } })) },
     { sep: true },

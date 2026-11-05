@@ -40,7 +40,10 @@ export async function noteRecent(path: string | null, picture = false) {
   if (!picture) return;
   try {
     const { captureView } = await import('../viewport/viewport');
-    const png = await captureView(320, 200);
+    // through the project's thumbnail camera when it has one, else the view as it is
+    const { thumbnailCamera, presetWorld } = await import('../viewport/campresets');
+    const tc = thumbnailCamera();
+    const png = await captureView(320, 200, tc ? presetWorld(tc) : null);
     if (png) await api.putThumb(pathKey(path), png);
   } catch { /* the picture is only a nicety */ }
 }

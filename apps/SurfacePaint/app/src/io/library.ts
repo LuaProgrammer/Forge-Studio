@@ -24,6 +24,9 @@ bus.on('prefs', () => {
   const fx = PREFS.smartModel + '|' + PREFS.genModel + '|' + PREFS.filterModel; if (fx !== lastSmart) { lastSmart = fx; bus.emit('library'); }
 });
 
+// a project whose cameras draw thumbnails was saved again: draw them again
+bus.on('preview-models', () => { if (matModel().startsWith('project:')) redrawMaterialThumbs(); else bus.emit('library'); });
+
 export const library = { index: null as LibraryIndex | null, loading: false, error: null as string | null, thumbUrls: new Map<string, string>() };
 
 export async function loadLibrary(rescan = false) {

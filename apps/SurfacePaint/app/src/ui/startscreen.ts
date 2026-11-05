@@ -27,22 +27,28 @@ export function startScreen(hooks: Hooks): HTMLElement {
   const root = h('div.ss', { role: 'region', 'aria-label': 'Start' });
   let tab: 'recent' | 'samples' = 'recent';
   let recents: RecentProject[] | null = null;
+  // card size and grid / list, remembered
+  const vs = { size: 130, view: 'grid' as 'grid' | 'list' };
+  try { Object.assign(vs, JSON.parse(localStorage.getItem('sp.start') || '{}')); } catch { /* */ }
+  const keep = () => { try { localStorage.setItem('sp.start', JSON.stringify(vs)); } catch { /* */ } };
+  const MIN = 100, MAX = 260;
+  vs.size = Math.min(MAX, Math.max(MIN, +vs.size || 130));
   const tabBtn = (k: typeof tab, label: string, ic: string) => h('button.ss-tab', { type: 'button', 'aria-pressed': String(tab === k), html: icon(ic, 14) + `<span>${label}</span>`, onclick: () => { tab = k; draw(); } });
   const run = async (f: () => Promise<void>) => { if (!(await hooks.confirmDiscard())) return; try { await f(); hooks.done?.(); } catch (e: any) { toast(e.message || String(e), 'bad', undefined, 8000); } };
 
-  const card = (o: { img: string | null; name: string; sub: string; title: string; open: () => void; menu?: (e: MouseEvent) => void; cls?: string }) => {
+  const card = (o: { img: string | null; name: string; sub: string; title: string; open: () => void; menu?: (e: MouseEvent) => void; cls?: string; path?: string }) => {
     const pic = h('span.ss-pic');
     if (o.img) {
       const im = h('img', { src: o.img, alt: '', loading: 'lazy', draggable: 'false' }) as HTMLImageElement;
       im.addEventListener('error', () => { im.remove(); pic.classList.add('none'); pic.innerHTML = icon('cube', 26); });
       pic.append(im);
     } else { pic.classList.add('none'); pic.innerHTML = icon('cube', 26); }
-    const b = h('button.ss-card' + (o.cls || ''), { type: 'button', title: o.title, onclick: o.open }, pic, h('span.ss-n', { text: o.name }), h('span.ss-s', { text: o.sub }));
+    const b = h('button.ss-card' + (o.cls || ''), { type: 'button', title: o.title, onclick: o.open }, pic, h('span.ss-n', { text: o.name }), h('span.ss-s', { text: o.sub }), h('span.ss-p', { text: o.path ? '\u200e' + o.path + '\u200e' : '' }));
     if (o.menu) b.addEventListener('contextmenu', (e) => { e.preventDefault(); o.menu!(e); });
     return b;
   };
   const recentCard = (p: RecentProject) => card({
-    img: p.thumb, name: p.name, sub: `${fmtAgo(p.mtime * 1000)} · ${fmtBytes(p.size)}`, title: p.path + '\nRight-click for more',
+    img: p.thumb, name: p.name, sub: `${fmtAgo(p.mtime * 1000)} · ${fmtBytes(p.size)}`, title: p.path + '\nRight-click for more', path: p.path,
     open: () => run(async () => { if (p.inProjects) await openProjectByName(p.name); else await openProjectPath(p.path); }),
     menu: (e) => showMenu([
       { label: 'Open', run: () => run(async () => { if (p.inProjects) await openProjectByName(p.name); else await openProjectPath(p.path); }) },
@@ -64,17 +70,24 @@ export function startScreen(hooks: Hooks): HTMLElement {
       if (!recents) body = h('div.ss-grid.loading', {}, h('span.dim', { text: 'Loading…' }));
       else if (!recents.length) body = h('div.ss-empty', {}, h('b', { text: 'No recent projects yet' }), h('span', { text: 'Projects you save or open show up here. To try things out right away, open a sample project.' }),
         h('button.btn.small', { type: 'button', text: 'Show sample projects', onclick: () => { tab = 'samples'; draw(); } }));
-      else body = h('div.ss-grid', {}, ...recents.slice(0, 9).map(recentCard));
+      else body = h('div.ss-grid', {}, ...recents.map(recentCard));
     } else {
       body = samples.length ? h('div.ss-grid', {}, ...samples.map(sampleCard))
         : h('div.ss-empty', {}, h('b', { text: 'No sample projects found' }), h('span', { text: 'They live in Library\\Presets\\Sample Projects.' }));
     }
-    const more = tab === 'recent' && recents && recents.length > 9 ? h('button.ss-more', { type: 'button', text: `All ${recents.length} recent and saved projects…`, onclick: () => hooks.openProject() }) : null;
+    if (body.classList.contains('ss-grid')) { body.classList.toggle('list', vs.view === 'list'); body.style.setProperty('--ss', vs.size + 'px'); }
+    // grid / list and the card size, like the Assets panel
+    const views = h('div.shelf-views', {}, ...(['grid', 'list'] as const).map((v) => h('button.ib' + (vs.view === v ? '.on' : ''), { type: 'button', title: v === 'grid' ? 'Show as pictures' : 'Show as a list', 'aria-pressed': String(vs.view === v), html: icon(v === 'grid' ? 'texset' : 'log', 14), onclick: () => { vs.view = v; keep(); draw(); } })));
+    const sizeIn = h('input.tsize', { type: 'range', min: MIN, max: MAX, value: vs.size, 'aria-label': 'Picture size', title: 'Picture size' }) as HTMLInputElement;
+    const fill = () => sizeIn.style.setProperty('--p', ((vs.size - MIN) / (MAX - MIN)) * 100 + '%'); fill();
+    sizeIn.addEventListener('input', () => { vs.size = +sizeIn.value; fill(); root.querySelector<HTMLElement>('.ss-grid')?.style.setProperty('--ss', vs.size + 'px'); keep(); });
+    sizeIn.addEventListener('keydown', (e) => e.stopPropagation());
+    const more = h('div.ss-view', {}, views, h('div.tsize-box', { title: 'Picture size' }, h('span.tsize-ic', { html: icon('tilesS', 12) }), sizeIn, h('span.tsize-ic', { html: icon('tilesL', 14) })));
     const show = h('label.tg.ss-show', { title: 'Off: SurfacePaint opens the New project window at start instead' },
       h('input', { type: 'checkbox', checked: PREFS.startScreen !== false ? '' : undefined, onchange: (e: Event) => setPrefs({ startScreen: (e.target as HTMLInputElement).checked }) }), h('span.tg-box'), h('span.tg-lab', { text: 'Show at start' }));
     root.replaceChildren(
       h('div.ss-head', {}, h('div.ss-brand', {}, h('span.ss-logo', { html: icon('brush', 18) }), h('span', { text: 'SurfacePaint' })), actions),
-      tabs, body, h('div.ss-foot', {}, more || h('span'), show));
+      tabs, body, h('div.ss-foot', {}, more, show));
   };
   const load = async () => {
     if (!isOnline()) { recents = []; draw(); return; }

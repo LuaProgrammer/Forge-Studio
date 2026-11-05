@@ -710,12 +710,16 @@ function render() {
 }
 
 /** A picture of the 3D view as it is now (without the brush cursor), cropped to W × H: for the start screen's recent projects. */
-export function captureView(W = 320, H = 200): Promise<Blob | null> {
+/** With `through`, the picture is taken through that camera (world space) and the view is put straight back, in one task. */
+export function captureView(W = 320, H = 200, through?: { pos: THREE.Vector3; target: THREE.Vector3; fov: number } | null): Promise<Blob | null> {
   return new Promise((res) => {
     const once = () => {
       afterRenderHooks.splice(afterRenderHooks.indexOf(once), 1);
+      const keep = through ? { pos: camera.position.clone(), tgt: controls.target.clone(), fov: camera.fov } : null;
+      const restore = () => { if (!keep) return; camera.position.copy(keep.pos); controls.target.copy(keep.tgt); camera.fov = keep.fov; camera.updateProjectionMatrix(); camera.lookAt(keep.tgt); camera.updateMatrixWorld(); requestRender(); };
       try {
         const { r3 } = rects(); if (!r3 || !M.model || r3.width < 8 || r3.height < 8) { res(null); return; }
+        if (through) { camera.position.copy(through.pos); controls.target.copy(through.target); camera.fov = through.fov; camera.updateProjectionMatrix(); camera.lookAt(through.target); camera.updateMatrixWorld(); }
         hideRings(); render();   // a clean frame, read in the same task (the canvas does not keep its picture)
         const cr = canvas.getBoundingClientRect(); const k = canvas.width / Math.max(1, cr.width);
         const sx = (r3.left - cr.left) * k, sy = (r3.top - cr.top) * k, sw = r3.width * k, sh = r3.height * k;
@@ -723,8 +727,9 @@ export function captureView(W = 320, H = 200): Promise<Blob | null> {
         const c2 = document.createElement('canvas'); c2.width = W; c2.height = H;
         const g = c2.getContext('2d')!; g.imageSmoothingQuality = 'high';
         g.drawImage(canvas, sx + (sw - cw) / 2, sy + (sh - ch) / 2, cw, ch, 0, 0, W, H);
+        restore();
         c2.toBlob((b) => res(b), 'image/png');
-      } catch { res(null); }
+      } catch { restore(); res(null); }
     };
     afterRenderHooks.push(once); requestRender();
   });

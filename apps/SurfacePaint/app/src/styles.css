@@ -430,7 +430,8 @@ div.lrow.msel, div.tsl-row.msel { background: #22374f; box-shadow: inset 2px 0 0
 .shelf-grid.list .card-name { align-self: end; }
 .shelf-grid.list .card-src { margin-top: 0; align-self: start; }
 .card.on { border-color: var(--accent); background: var(--accent-soft); }
-.card-img { aspect-ratio: 1; border-radius: 2px; overflow: hidden; display: grid; place-items: center; background: #1a1a1a; max-width: 100%; }
+/* thumbnails sit on a dark checkerboard (they are drawn with a clear background) */
+.card-img { aspect-ratio: 1; border-radius: 2px; overflow: hidden; display: grid; place-items: center; background: repeating-conic-gradient(#232323 0 25%, #1a1a1a 0 50%) 0 0 / 10px 10px; max-width: 100%; }
 .card-img img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .card-img img.alpha { object-fit: contain; background: #000; }
 .card-img img.decal { object-fit: contain; background: repeating-conic-gradient(#2a2a2a 0 25%, #222 0 50%) 0 0 / 12px 12px; }
@@ -658,7 +659,18 @@ canvas.mm-thumb { display: block; }
 .ss-tab { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border: 0; background: none; color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -1px; }
 .ss-tab:hover { color: var(--text-hi); }
 .ss-tab[aria-pressed="true"] { color: var(--text-hi); border-bottom-color: var(--accent); }
-.ss-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; max-height: min(420px, calc(100vh - 260px)); overflow: auto; padding: 1px; }
+.ss-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--ss, 150px), 1fr)); gap: 8px; max-height: min(420px, calc(100vh - 260px)); overflow: auto; padding: 1px; align-content: start; scrollbar-width: thin; scrollbar-color: #444 transparent; }
+.ss-grid.list { grid-template-columns: 1fr; gap: 1px; }
+.ss-grid.list .ss-card { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: auto auto; column-gap: 10px; align-items: center; padding: 3px 8px 3px 3px; border-color: transparent; background: none; }
+.ss-grid.list .ss-card:hover { background: var(--hover); border-color: transparent; }
+.ss-grid.list .ss-pic { grid-row: 1 / 3; width: calc(var(--ss, 150px) * .42); margin: 0; border-radius: 2px; }
+.ss-grid.list .ss-n { padding: 0; align-self: end; }
+.ss-grid.list .ss-s { padding: 0; align-self: start; }
+.ss-grid.list .ss-p { grid-row: 1 / 3; grid-column: 3; font-size: 11px; color: var(--faint); max-width: 260px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; }
+.ss-grid:not(.list) .ss-p { display: none; }
+.ss-grid.list .ss-card.sample .ss-s { -webkit-line-clamp: 1; }
+.ss-view { display: flex; align-items: center; gap: 6px; }
+.ss-view .shelf-views .ib.on { color: var(--text-hi); background: #3a3a3a; }
 .ss-grid.loading { min-height: 80px; place-items: center; }
 .ss-card { display: flex; flex-direction: column; align-items: stretch; gap: 2px; padding: 0 0 6px; border: 1px solid #141414; border-radius: 4px; background: var(--panel-2); text-align: left; overflow: hidden; min-width: 0; }
 .ss-card:hover { border-color: var(--accent); background: var(--hover); }

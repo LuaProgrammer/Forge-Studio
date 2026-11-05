@@ -10,6 +10,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { bus } from '../util';
+import { api } from '../io/api';
+import { PREFS } from '../core/prefs';
 
 export type PreviewModel = string;
 export const SPHERE: PreviewModel = 'sphere';
@@ -51,20 +53,34 @@ export async function refreshPreviewModels() {
 }
 
 /** Old preferences named built-in shapes that no longer exist: they become the sphere. */
-export const normalizeModel = (v: any): PreviewModel => (typeof v === 'string' && /^(custom|sample):/.test(v) ? v : SPHERE);
+export const normalizeModel = (v: any): PreviewModel => (typeof v === 'string' && /^(custom|sample|project):/.test(v) ? v : SPHERE);
 const relOf = (kind: PreviewModel) => (kind.startsWith('custom:') ? kind.slice(7) : null);
-/** A sample camera choice: the sample's file (inside the Library) and the camera preset's name. */
-export function sampleOf(kind: PreviewModel): { rel: string; camera: string } | null {
-  if (!kind.startsWith('sample:')) return null;
-  const v = kind.slice(7); const i = v.lastIndexOf('#');
-  return i < 0 ? { rel: v, camera: '' } : { rel: v.slice(0, i), camera: v.slice(i + 1) };
+/** A camera choice: a sample's file (inside the Library) or one of your project files (a full path), and the camera
+ *  preset's name ('' = the project's thumbnail camera). */
+export function sampleOf(kind: PreviewModel): { rel: string; camera: string; project: boolean } | null {
+  const project = kind.startsWith('project:'); if (!project && !kind.startsWith('sample:')) return null;
+  const v = kind.slice(project ? 8 : 7); const i = v.lastIndexOf('#');
+  return i < 0 ? { rel: v, camera: '', project } : { rel: v.slice(0, i), camera: v.slice(i + 1), project };
 }
 export const sampleKind = (rel: string, camera: string): PreviewModel => 'sample:' + rel + '#' + camera;
-/** The choices for a model list: the sphere first, then your models. */
+export const projectKind = (path: string, camera: string): PreviewModel => 'project:' + path + '#' + camera;
+const baseName = (p: string) => p.split(/[\\/]/).pop()!.replace(/\.sfp$/i, '');
+/** The open project's cameras, offered as thumbnail cameras once it is saved (set by campresets.ts). */
+export const projectCams = { path: null as string | null, name: '', cameras: [] as { name: string; thumb: boolean }[] };
+/** The choices for a model list: the sphere first, the sample cameras, the open project's cameras, then your models. */
 export function previewOptions(): { v: PreviewModel; l: string }[] {
-  return [{ v: SPHERE, l: 'Sphere' },
-    ...samples.flatMap((x) => x.cameras.map((c) => ({ v: sampleKind(x.rel, c), l: `${x.name} · ${c}` }))),
-    ...userModels.map((m) => ({ v: 'custom:' + m.rel, l: m.name }))];
+  const out = [{ v: SPHERE, l: 'Sphere' },
+    ...samples.flatMap((x) => x.cameras.map((c) => ({ v: sampleKind(x.rel, c), l: `${x.name} · ${c}` })))];
+  if (projectCams.path && projectCams.cameras.length) {
+    out.push({ v: projectKind(projectCams.path, ''), l: `${baseName(projectCams.path)}.sfp · thumbnail camera` });
+    for (const c of projectCams.cameras) out.push({ v: projectKind(projectCams.path, c.name), l: `${baseName(projectCams.path)}.sfp · ${c.name}` });
+  }
+  // a project camera chosen earlier stays listed while another project is open
+  for (const k of ['matModel', 'smartModel', 'genModel', 'filterModel']) {
+    const v = (PREFS as any)[k]; const sm = typeof v === 'string' ? sampleOf(v) : null;
+    if (sm?.project && !out.some((o) => o.v === v)) out.push({ v, l: `${baseName(sm.rel)}.sfp · ${sm.camera || 'thumbnail camera'}` });
+  }
+  return [...out, ...userModels.map((m) => ({ v: 'custom:' + m.rel, l: m.name }))];
 }
 export const modelLabel = (kind: PreviewModel) => previewOptions().find((o) => o.v === kind)?.l || 'Sphere';
 
@@ -148,7 +164,7 @@ export async function geometryFromFile(name: string, data: ArrayBuffer): Promise
  * is used instead (missing or unreadable file: told once).
  */
 export function ensurePreviewModel(kind: PreviewModel): Promise<boolean> {
-  if (kind.startsWith('sample:')) return ensureSample(kind);
+  if (kind.startsWith('sample:') || kind.startsWith('project:')) return ensureSample(kind);
   const rel = relOf(kind);
   if (!rel || cache.has(kind)) return Promise.resolve(!!rel);
   if (failed.has(kind)) return Promise.resolve(false);
@@ -186,14 +202,22 @@ function ensureSample(kind: PreviewModel): Promise<boolean> {
     p = (async () => {
       const sm = sampleOf(kind)!;
       try {
-        const r = await fetch('/lib/' + sm.rel.split('/').map(encodeURIComponent).join('/'));
-        if (!r.ok) throw new Error('The sample project is missing.');
-        const { geo, view, tiling } = await sampleGeometry(await r.arrayBuffer(), sm.camera);
+        let data: ArrayBuffer;
+        if (sm.project) {
+          // the server lets the app read projects it listed (recent ones, the Projects folder)
+          await api.recentProjects().catch(() => null);
+          data = await (await api.loadProjectFile(sm.rel)).arrayBuffer();
+        } else {
+          const r = await fetch('/lib/' + sm.rel.split('/').map(encodeURIComponent).join('/'));
+          if (!r.ok) throw new Error('The sample project is missing.');
+          data = await r.arrayBuffer();
+        }
+        const { geo, view, tiling } = await sampleGeometry(data, sm.camera);
         cache.set(kind, geo); views.set(kind, view); tilings.set(kind, tiling); return true;
       } catch (e: any) {
         failed.add(kind); console.warn('sample thumbnail model', kind, e);
         const { toast } = await import('../ui/toast');
-        toast(`Could not draw thumbnails through “${sm.camera}” of ${sm.rel.split('/').pop()}: ${e?.message || e} Using the sphere instead.`, 'bad', undefined, 10000);
+        toast(`Could not draw thumbnails through “${sm.camera || 'the thumbnail camera'}” of ${baseName(sm.rel)}: ${e?.message || e} Using the sphere instead.`, 'bad', undefined, 10000);
         return false;
       } finally { loading.delete(kind); }
     })();
@@ -212,7 +236,7 @@ export async function sampleGeometry(data: ArrayBuffer, cameraName: string): Pro
   const T = pos.length / 9;
   const sf = zip.file('sets.bin'); const setOf = sf ? new Uint16Array(await sf.async('arraybuffer')) : new Uint16Array(T);
   const cams: any[] = Array.isArray(doc.cameras) ? doc.cameras : [];
-  const c = cams.find((x) => x?.name === cameraName) || cams[0];
+  const c = (cameraName ? cams.find((x) => x?.name === cameraName) : null) || cams.find((x) => x?.thumb) || cams.find((x) => x?.name === 'Thumbnail') || cams[0];
   if (!c) throw new Error('It has no camera presets.');
   // the camera in the mesh's own coordinates (camera presets are kept that way), seeing a square picture
   const cam = new THREE.PerspectiveCamera(+c.fov || 38, 1, 0.001, 1e6);
@@ -281,6 +305,14 @@ export const previewRotation = (kind: PreviewModel): [number, number, number] =>
 /** How many times a material's textures repeat across the model's UVs. */
 export const previewTiling = (kind: PreviewModel) => (kind === BOX ? [3, 3] : effectiveModel(kind) === SPHERE ? [2, 1] : tilings.get(effectiveModel(kind)) || [2, 2]);
 /** Changes when the drawn model changes (another choice, the file replaced, or it finished loading): for thumbnail caches. */
-export function modelKey(kind: PreviewModel) { const k = effectiveModel(kind); const m = userModels.find((x) => 'custom:' + x.rel === k); return k + (m ? '@' + m.mtime : ''); }
+export function modelKey(kind: PreviewModel) { const k = effectiveModel(kind); const m = userModels.find((x) => 'custom:' + x.rel === k); return k + (m ? '@' + m.mtime : '') + (projVer.get(k) ? '#' + projVer.get(k) : ''); }
+const projVer = new Map<PreviewModel, number>();
+/** A project was saved: thumbnails drawn through its cameras are drawn again with its new mesh and cameras. */
+export function projectSaved(path: string) {
+  const norm = (p: string) => p.replace(/\\/g, '/').toLowerCase();
+  let hit = false;
+  for (const k of [...cache.keys(), ...failed]) { const sm = sampleOf(k); if (sm?.project && norm(sm.rel) === norm(path)) { forgetPreviewModel(k); projVer.set(k, (projVer.get(k) || 0) + 1); hit = true; } }
+  if (hit) bus.emit('preview-models');
+}
 
 export const previewModelsListed = () => listed;
