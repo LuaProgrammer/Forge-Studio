@@ -484,6 +484,19 @@ vec2 worley(vec3 p){ vec3 i=floor(p), f=fract(p); float d1=8.0, d2=8.0;
   for(int z=-1;z<=1;z++) for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){ vec3 g=vec3(float(x),float(y),float(z));
     vec3 o=vec3(hash3(i+g), hash3(i+g+17.13), hash3(i+g+31.71)); float d=length(g+o-f); if(d<d1){ d2=d1; d1=d; } else if(d<d2) d2=d; }
   return vec2(d1, d2); }
+// ---- gradient (Perlin) noise, voronoi with jitter, and a frame around a direction
+vec3 grad3(vec3 c){ return vec3(hash3(c), hash3(c + 17.13), hash3(c + 31.71))*2.0 - 1.0; }
+float pnoise(vec3 x){ vec3 i = floor(x), f = fract(x); vec3 u = f*f*f*(f*(f*6.0 - 15.0) + 10.0);
+  float n000 = dot(grad3(i), f), n100 = dot(grad3(i + vec3(1,0,0)), f - vec3(1,0,0)), n010 = dot(grad3(i + vec3(0,1,0)), f - vec3(0,1,0)), n110 = dot(grad3(i + vec3(1,1,0)), f - vec3(1,1,0));
+  float n001 = dot(grad3(i + vec3(0,0,1)), f - vec3(0,0,1)), n101 = dot(grad3(i + vec3(1,0,1)), f - vec3(1,0,1)), n011 = dot(grad3(i + vec3(0,1,1)), f - vec3(0,1,1)), n111 = dot(grad3(i + vec3(1,1,1)), f - vec3(1,1,1));
+  return mix(mix(mix(n000, n100, u.x), mix(n010, n110, u.x), u.y), mix(mix(n001, n101, u.x), mix(n011, n111, u.x), u.y), u.z); }
+// nearest and second distances, and the nearest cell's random value; jitter 0 is a regular grid, 1 fully random
+vec3 vor3(vec3 p, float jit){ vec3 i = floor(p), f = fract(p); float d1 = 8.0, d2 = 8.0, id = 0.0;
+  for(int z=-1;z<=1;z++) for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){ vec3 g = vec3(float(x),float(y),float(z));
+    vec3 o = 0.5 + (vec3(hash3(i+g), hash3(i+g+17.13), hash3(i+g+31.71)) - 0.5)*jit; float d = length(g + o - f);
+    if(d < d1){ d2 = d1; d1 = d; id = hash3(i + g + 5.37); } else if(d < d2) d2 = d; }
+  return vec3(d1, d2, id); }
+void frame(vec3 dn, out vec3 t1, out vec3 t2){ t1 = normalize(abs(dn.y) < 0.9 ? cross(dn, vec3(0.0,1.0,0.0)) : cross(dn, vec3(1.0,0.0,0.0))); t2 = cross(dn, t1); }
 // ---- tiles
 float sdBox(vec2 p, vec2 b){ vec2 d=abs(p)-b; return length(max(d,0.0)) + min(max(d.x,d.y), 0.0); }
 float shape(int s, vec2 l, float soft, float rnd, float aa){
@@ -715,7 +728,7 @@ void main(){
         float len = uP[1]*(0.4 + r3*0.9);
         float f = (top - up)/max(len, 1e-4);  // 0 at the source, 1 at the tip
         if(f < 0.0 || f > 1.15) continue;
-        float wdt = uP[2]*0.5*(1.0 - 0.55*clamp(f, 0.0, 1.0)) + uP[3]*0.35*smoothstep(0.8, 1.0, f)*(1.0 - smoothstep(1.0, 1.12, f));
+        float wdt = uP[2]*0.5*(1.0 - mix(0.55, 0.97, uP[6])*clamp(f, 0.0, 1.0)) + uP[3]*0.35*smoothstep(0.8, 1.0, f)*(1.0 - smoothstep(1.0, 1.12, f));
         float dx = abs(cx - (c + 0.5 + (r3 - 0.5)*0.4));
         float v = (1.0 - smoothstep(wdt*0.7, wdt, dx)) * (1.0 - smoothstep(1.0, 1.12, f)) * mix(1.0, 0.55, clamp(f, 0.0, 1.0));
         acc = max(acc, v*wt);
@@ -742,6 +755,81 @@ void main(){
     else v = e + cv + ao + dr + gr + (nz - 0.5)*2.0*uP[12];
     g = lvl(clamp(v, 0.0, 1.0), uP[13], uP[14]);
   }
+#elif GEN_TYPE==28
+  {   // Perlin noise: smooth gradient noise, one layer or a fractal sum of finer ones
+    vec3 q = p*uScale + uSeed*7.31; int oct = uP[0] > 0.5 ? int(uP[1] + 0.5) : 1;
+    if(uP[3] > 0.0) q += vec3(pnoise(q*0.5 + 3.1), pnoise(q*0.5 + 11.7), pnoise(q*0.5 + 23.3))*uP[3]*2.0;
+    float a = 1.0, s = 0.0, t = 0.0;
+    for(int i=0;i<10;i++){ if(i >= oct) break; s += a*pnoise(q); t += a; q = q*2.0 + vec3(1.7,9.2,3.1); a *= uP[2]; }
+    g = lvl(0.5 + s/max(t, 1e-4)*(oct > 1 ? 1.6 : 1.1), uP[4], uP[5]);
+  }
+#elif GEN_TYPE==29
+  {   // Voronoi: cells around random points; distance, borders, flat cells or distance to the borders; fractal sum
+    vec3 q = p*uScale + uSeed*5.17; int oct = uP[1] > 0.5 ? int(uP[2] + 0.5) : 1; int md = int(uP[0] + 0.5);
+    float a = 1.0, s = 0.0, t = 0.0;
+    for(int i=0;i<8;i++){ if(i >= oct) break; vec3 w = vor3(q, uP[4]); float v;
+      if(md == 0) v = clamp(w.x*1.15, 0.0, 1.0);
+      else if(md == 1){ float e = w.y - w.x; float aa = fwidth(e) + 1e-4; v = 1.0 - smoothstep(uP[7] - aa, uP[7] + aa, e); }
+      else if(md == 2) v = w.z;
+      else v = clamp((w.y - w.x)*1.6, 0.0, 1.0);
+      s += a*v; t += a; q = q*2.0 + vec3(1.7,9.2,3.1); a *= uP[3]; }
+    g = lvl(s/max(t, 1e-4), uP[5], uP[6]);
+  }
+#elif GEN_TYPE==30
+  {   // anisotropic noise: thin streaks along a direction (brushed metal, wood grain); radial makes rays or rings around it
+    vec3 dn = normalize(uDir); vec3 t1, t2; frame(dn, t1, t2); vec3 q; float st = max(uP[1], 1.0);
+    if(uP[0] > 0.5){
+      vec3 c = 0.5*uSize/max(max(uSize.x,uSize.y),uSize.z); vec3 d = p - c; float hh = dot(d, dn); vec2 rp = vec2(dot(d, t1), dot(d, t2));
+      float r = length(rp); float th = atan(rp.y, rp.x);
+      if(uP[5] < 0.5) q = vec3(cos(th)*uScale*2.0, sin(th)*uScale*2.0, (r + hh)*uScale/st);    // rays from the centre
+      else q = vec3((r + hh*0.2)*uScale*4.0, cos(th)*uScale*4.0/st, sin(th)*uScale*4.0/st);    // rings around it
+    } else q = vec3(dot(p, t1)*uScale*4.0, dot(p, t2)*uScale*4.0, dot(p, dn)*uScale*4.0/st);
+    q += uSeed*3.71;
+    float v = fbmN(q, int(uP[2] + 0.5), 0.55);
+    g = lvl(v, uP[4], uP[3]);
+  }
+#elif GEN_TYPE==31
+  {   // clouds: large soft noise; soft, puffy (billows) or wispy (swirled)
+    vec3 q = p*uScale + uSeed*9.13; int st = int(uP[0] + 0.5); int oct = int(uP[1] + 0.5); float v;
+    if(st == 1) v = 1.0 - billowN(q, oct, uP[2])*0.9;
+    else if(st == 2){ q += (vec3(fbmN(q*0.7 + 3.1, 4, 0.5), fbmN(q*0.7 + 11.7, 4, 0.5), fbmN(q*0.7 + 23.3, 4, 0.5)) - 0.5)*3.0; v = fbmN(q*vec3(1.0, 2.2, 1.0), oct, uP[2]); }
+    else v = fbmN(q, oct, uP[2]);
+    g = lvl(v, uP[3], uP[4]);
+  }
+#elif GEN_TYPE==32
+  {   // directional noise: soft noise smeared along a direction
+    vec3 dn = normalize(uDir); vec3 t1, t2; frame(dn, t1, t2); float st = max(uP[0], 1.0);
+    vec3 q = vec3(dot(p, t1), dot(p, t2), dot(p, dn))*uScale + uSeed*4.17; q.z /= st;
+    if(uP[5] > 0.0) q.xy += (vec2(fbmN(q*vec3(0.5,0.5,2.0) + 7.1, 3, 0.5), fbmN(q*vec3(0.5,0.5,2.0) + 19.3, 3, 0.5)) - 0.5)*uP[5]*2.0;
+    g = lvl(fbmN(q, int(uP[1] + 0.5), uP[2]), uP[3], uP[4]);
+  }
+#elif GEN_TYPE==33
+  {   // fibreglass edge wear: worn edges that fray into glass fibres
+    float e = clamp((curv()-0.5)*2.0*(1.0 + uP[0]*4.0), 0.0, 1.0);
+    vec3 q = p*uP[4] + uSeed*6.1;
+    // fibres: thin strands running in a few random directions, crossing like a mat
+    float fib = 0.0;
+    for(int k=0;k<3;k++){ vec3 dd = normalize(vec3(hash3(vec3(float(k), uSeed, 1.0)), hash3(vec3(float(k), uSeed, 2.0)), hash3(vec3(float(k), uSeed, 3.0))) - 0.5);
+      vec3 a, b; frame(dd, a, b); float l = vnoise(vec3(dot(q, a)*6.0, dot(q, b)*6.0, dot(q, dd)*0.4) + float(k)*13.0);
+      fib = max(fib, pow(1.0 - abs(l*2.0 - 1.0), 10.0)); }
+    float ng = fbm(p*uScale + uSeed*7.1 + 3.0);
+    float v = e*(1.0 + uP[3]*fib*1.5) - (ng - 0.5)*uP[5]*1.4;
+    g = lvl(v, uP[1], uP[2]);
+    g = max(g, fib*uP[3]*smoothstep(0.15, 0.6, e)*0.85);
+  }
+#elif GEN_TYPE==34
+  {   // metal edge wear: thin bright edges, nicked by fine scratches, less in occluded corners
+    float e = clamp((curv()-0.5)*2.0*(1.0 + uP[0]*4.0), 0.0, 1.0);
+    float ng = fbm(p*uScale + uSeed*7.1 + 3.0); float fine = fbm(p*uScale*4.3 + uSeed*2.3 + 9.0);
+    float v = e - (ng - 0.5)*uP[3]*1.3 - (fine - 0.5)*uP[3]*0.5;
+    g = lvl(v, uP[1], uP[2]);
+    vec3 q = p*uP[5] + uSeed*3.3; float sc = 0.0;
+    for(int k=0;k<2;k++){ vec3 dd = normalize(vec3(hash3(vec3(float(k), uSeed, 4.0)), hash3(vec3(float(k), uSeed, 5.0)), hash3(vec3(float(k), uSeed, 6.0))) - 0.5);
+      vec3 a, b; frame(dd, a, b); float l = vnoise(vec3(dot(q, a)*8.0, dot(q, b)*8.0, dot(q, dd)*0.25) + float(k)*7.0);
+      sc = max(sc, pow(1.0 - abs(l*2.0 - 1.0), 18.0)*step(0.45, vnoise(q*0.7 + float(k)*5.0))); }
+    g = max(g, sc*uP[4]*smoothstep(0.05, 0.5, e + 0.15));
+    g *= mix(1.0, aoV(), uP[6]);
+  }
 #endif
   if(uInvert>0.5) g = 1.0-g;
   gl_FragColor = vec4(vec3(g),1.0);
@@ -759,7 +847,7 @@ const VS_INK = /* glsl */`attribute vec4 aS0, aS1; varying vec3 vPos; varying ve
 void main(){ vPos = position; vNrm = normal; vUv = uv; vS0 = aS0; vS1 = aS1; gl_Position = vec4(uv*2.0-1.0, 0.0, 1.0); }`;
 export const matInk = uvMat(`${GLSL_NOISE}
 uniform sampler2D uSeg, uNrm, uCurv; uniform vec2 uSegSize, uTexel; uniform float uW, uSoft, uTaper, uWob, uGap, uScale, uSeed, uDetail, uDetThr, uHasN, uHasC, uInvert, uDiag;
-uniform float uStitch, uStOff, uStLen, uStDuty, uStSlant, uStSeam;
+uniform float uStitch, uStOff, uStLen, uStDuty, uStSlant, uStSeam, uStRound, uStJit, uStPos, uStPuff;
 varying vec3 vPos; varying vec3 vNrm; varying vec2 vUv; varying vec4 vS0, vS1;
 vec4 segT(float i, float k){ float t = i*2.0 + k; vec2 c = vec2(mod(t, uSegSize.x), floor(t/uSegSize.x)); return texture2D(uSeg, (c + 0.5)/uSegSize); }
 float segD(float fi){
@@ -783,11 +871,20 @@ void main(){
     segNear(vS1.x, bd, ba); segNear(vS1.y, bd, ba); segNear(vS1.z, bd, ba); segNear(vS1.w, bd, ba);
     // a row of stitches either side of the seam, uStOff from it; each stitch a rounded dash (capsule) of thread width uW
     float row = bd - uStOff; float along = ba + row*uStSlant;
-    float cell = fract(along/uStLen) - 0.5;
-    float halfLen = max(uStDuty*uStLen*0.5 - uW*0.5, 0.0);
-    float cd = length(vec2(max(abs(cell*uStLen) - halfLen, 0.0), row)) - uW*0.5;
+    // path position slides the stitches along the seam; jitter gives each stitch its own small offset, length and lean
+    float ca = along/uStLen + uStPos; float ci = floor(ca); float cell = fract(ca) - 0.5;
+    float j1 = hash3(vec3(ci, 3.1, uSeed)) - 0.5, j2 = hash3(vec3(ci, 7.7, uSeed)) - 0.5, j3 = hash3(vec3(ci, 1.3, uSeed + 4.0)) - 0.5;
+    cell += j1*uStJit*0.25; row += j2*uStJit*uW*0.7;
+    float halfL = uStDuty*uStLen*0.5*(1.0 - uStJit*0.35*(j3 + 0.5));
+    float x = cell*uStLen; float lean = j3*uStJit*0.35; vec2 q = vec2(x + row*lean, row);
+    // roundness: square-ended (0) to a capsule (1)
+    float rr = uW*0.5*clamp(uStRound, 0.0, 1.0);
+    vec2 bq = abs(q) - vec2(max(halfL - rr, 0.0), uW*0.5 - rr);
+    float cd = length(max(bq, 0.0)) + min(max(bq.x, bq.y), 0.0) - rr;
     float aa = max(fwidth(cd), 1e-6);
-    float g = clamp(-cd/(uW*0.5), 0.0, 1.0); g = sqrt(g);   // rounded like a thread (reads well as height)
+    // height profile across the thread: flat (0) to puffy and rounded (1), highest in the middle of each stitch
+    float g = clamp(-cd/(uW*0.5), 0.0, 1.0); g = pow(g, mix(1.0, 0.25, clamp(uStPuff, 0.0, 1.0)));
+    g *= mix(1.0, 1.0 - 0.35*pow(abs(x)/max(halfL, 1e-9), 2.0), uStPuff);
     g *= smoothstep(-aa, aa, -cd + aa);
     if(uStSeam > 0.0) g = max(g, (1.0 - smoothstep(uW*0.15, uW*0.15 + aa*2.0, bd))*uStSeam);
     if(bd > 1e8) g = 0.0;
@@ -817,7 +914,7 @@ void main(){
   }
   if(uInvert > 0.5) g = 1.0 - g;
   gl_FragColor = vec4(vec3(g), 1.0);
-}`, { uStitch: { value: 0 }, uStOff: { value: 0 }, uStLen: { value: 0.01 }, uStDuty: { value: 0.6 }, uStSlant: { value: 0 }, uStSeam: { value: 0 },
+}`, { uStitch: { value: 0 }, uStRound: { value: 1 }, uStJit: { value: 0 }, uStPos: { value: 0 }, uStPuff: { value: 0.5 }, uStOff: { value: 0 }, uStLen: { value: 0.01 }, uStDuty: { value: 0.6 }, uStSlant: { value: 0 }, uStSeam: { value: 0 },
   uSeg: { value: null }, uNrm: { value: null }, uSegSize: { value: new THREE.Vector2(2, 1) }, uTexel: { value: new THREE.Vector2(1 / 1024, 1 / 1024) },
   uW: { value: 0.01 }, uSoft: { value: 0.1 }, uTaper: { value: 0.5 }, uWob: { value: 0 }, uGap: { value: 0 }, uScale: { value: 20 }, uSeed: { value: 1 },
   uDetail: { value: 0 }, uDetThr: { value: 0.25 }, uHasN: { value: 0 }, uHasC: { value: 0 }, uCurv: { value: null }, uInvert: { value: 0 }, uDiag: { value: 1 },
@@ -1169,5 +1266,28 @@ void main(){
   if(uKind==13){ float l = dot(o.rgb, vec3(0.2126, 0.7152, 0.0722)); float v = smoothstep(uP.x - uP.y*0.5 - 1e-4, uP.x + uP.y*0.5 + 1e-4, l); gl_FragColor = vec4(vec3(v), o.a); return; }
   // pixelate: blocks of this many pixels
   if(uKind==14){ vec2 cell = uTexel*max(1.0, uP.x); gl_FragColor = texture2D(uSrc, (floor(vUv/cell)+0.5)*cell); return; }
+  // bevel: uSrc is the shape blurred by the bevel distance, uSrc2 the shape. Inside the shape the blur rises from ~0.5
+  // at the edge to 1 a distance in, which makes the slope; outwards it falls from 0.5 to 0.
+  if(uKind==15){ vec4 a = texture2D(uSrc2, vUv); vec3 b = o.rgb;
+    vec3 r = uP.y > 0.5 ? max(a.rgb, clamp(b*2.0, 0.0, 1.0)) : min(a.rgb, clamp(b*2.0 - 1.0, 0.0, 1.0));
+    r = mix(r, sqrt(r*(2.0 - r)), uP.x);     // linear slope, or rounded like a fillet
+    gl_FragColor = vec4(r, a.a); return; }
+  // stylization (Kuwahara): each pixel takes the mean of the calmest of the four squares around it, which flattens
+  // texture into painterly strokes while edges stay sharp
+  if(uKind==16){ vec2 d = uTexel*max(uP.x, 1.0)/3.0; vec3 m[4]; vec3 s[4];
+    for(int k=0;k<4;k++){ m[k] = vec3(0.0); s[k] = vec3(0.0); }
+    for(int j=0;j<=3;j++) for(int i=0;i<=3;i++){
+      vec3 c0 = texture2D(uSrc, vUv + vec2(-float(i), -float(j))*d).rgb; m[0] += c0; s[0] += c0*c0;
+      vec3 c1 = texture2D(uSrc, vUv + vec2( float(i), -float(j))*d).rgb; m[1] += c1; s[1] += c1*c1;
+      vec3 c2 = texture2D(uSrc, vUv + vec2(-float(i),  float(j))*d).rgb; m[2] += c2; s[2] += c2*c2;
+      vec3 c3 = texture2D(uSrc, vUv + vec2( float(i),  float(j))*d).rgb; m[3] += c3; s[3] += c3*c3; }
+    vec3 best = o.rgb; float bv = 1e9;
+    for(int k=0;k<4;k++){ vec3 mu = m[k]/16.0; vec3 var = abs(s[k]/16.0 - mu*mu); float v = var.r + var.g + var.b; if(v < bv){ bv = v; best = mu; } }
+    if(uP.y > 1.5){ float n = uP.y; best = floor(best*(n-1.0)+0.5)/(n-1.0); }   // fewer tones, like a poster
+    gl_FragColor = vec4(mix(o.rgb, best, uP.z), o.a); return; }
+  // transform: move, turn and scale the picture around the centre; tiled, or nothing outside the square
+  if(uKind==17){ vec2 q = vUv - 0.5 - uP.xy; float cs = cos(uP.z), sn = sin(uP.z); q = vec2(cs*q.x + sn*q.y, -sn*q.x + cs*q.y)/max(uP.w, 1e-3) + 0.5;
+    if(uQ.x > 0.5) q = fract(q); else if(any(lessThan(q, vec2(0.0))) || any(greaterThan(q, vec2(1.0)))){ gl_FragColor = vec4(vec3(uQ.y), o.a); return; }
+    gl_FragColor = texture2D(uSrc, q); return; }
   vec3 c = (o.rgb - 0.5)*uP.y + 0.5 + uP.x; gl_FragColor = vec4(clamp(c, 0.0, 1.0), o.a);
 }`, { uSrc: { value: null }, uSrc2: { value: null }, uKind: { value: 0 }, uP: { value: new THREE.Vector4() }, uQ: { value: new THREE.Vector4(0, 1, 0, 0) }, uTexel: { value: new THREE.Vector2() }, uDir: { value: new THREE.Vector2() }, uColor: { value: 1 } });

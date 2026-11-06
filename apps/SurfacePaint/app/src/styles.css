@@ -960,6 +960,8 @@ canvas.bk-ic { width: 16px !important; height: 16px !important; }
 .chan-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .chan-lv { display: grid; grid-template-columns: 1fr 1fr auto; gap: 6px; align-items: center; padding: 0 0 4px; }
 .chan-lv .btn.on { border-color: var(--accent); color: var(--text-hi); }
+.btn.icon-invert { padding: 2px 5px; display: inline-flex; align-items: center; justify-content: center; min-width: 26px; }
+.btn.icon-invert.on { color: var(--accent-hi); background: var(--accent-soft); }
 .mapchip span { max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; vertical-align: bottom; }
 
 /* symmetry: the toolbar switch and its settings popover */

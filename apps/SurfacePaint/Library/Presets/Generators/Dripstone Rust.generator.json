@@ -1,0 +1,15 @@
+{
+ "kind": "generator",
+ "version": 1,
+ "name": "Dripstone Rust",
+ "description": "Rust drips that start wide and taper to a point, like dripstone.",
+ "base": 26,
+ "params": {
+  "drTaper": 0.9,
+  "drBulb": 0,
+  "drLen": 0.35,
+  "drW": 0.45,
+  "scale": 30,
+  "drStain": 0.6
+ }
+}

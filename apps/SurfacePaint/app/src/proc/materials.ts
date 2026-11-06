@@ -287,6 +287,28 @@ add({
 });
 
 add({
+  id: 'powder-coated', name: 'MatFinish Powder Coated', group: 'Synthetic', desc: 'Powder-coated paint: a satin finish with a fine orange-peel bump, plain or with a metallic flake',
+  params: [
+    { id: 'tint', label: 'Colour', type: 'color', def: '#2f5d8a' },
+    { id: 'rough', label: 'Roughness', type: 'num', def: 0.42, min: 0, max: 1, title: 'Gloss (low) to matt (high); powder coats are usually satin' },
+    { id: 'peel', label: 'Orange peel size', type: 'int', def: 90, min: 16, max: 512, step: 1, title: 'How many bumps fit across a tile (higher: finer)' },
+    { id: 'peelAmt', label: 'Orange peel', type: 'num', def: 0.6, min: 0, max: 1 },
+    { id: 'flake', label: 'Metallic flake', type: 'num', def: 0, min: 0, max: 1, title: 'Metal flakes in the powder (metallic powder coat)' },
+    { id: 'vary', label: 'Colour variation', type: 'num', def: 0.15, min: 0, max: 1 },
+    relief(0.6), seed,
+  ],
+  build: (p, g) => {
+    // orange peel: soft round cells blurred into gentle dimples, with a little noise so it is not a pattern
+    const cells = g.levels(g.invert(g.cells(p.peel, 0.9)), 0.25, 1, { gamma: 0.7 });
+    const peel = g.blur(g.blend(cells, g.noise(p.peel * 1.5, 2, 0.5, 4), 0, 0.3), 1.5);
+    const flake = g.levels(g.noise(Math.min(1024, p.peel * 6), 1, 0.5, 9), 0.62, 0.8);
+    const col = g.blend(g.vary(g.constant(p.tint), g.noise(4, 4, 0.5, 3), 0.01, 0.04 * p.vary, 0.08 * p.vary), g.constant('#ffffff'), 0, 0.18 * p.flake, flake);
+    return { color: col, rough: g.blend(g.blend(g.constant(p.rough), peel, 0, 0.06 * p.peelAmt), g.constant(Math.max(0, p.rough - 0.2)), 0, p.flake, flake),
+      metal: g.blend(g.constant(0), flake, 0, p.flake), height: g.blend(g.constant(0.5), peel, 0, 0.6 * p.peelAmt), relief: p.relief };
+  },
+});
+
+add({
   id: 'scifi-panels', name: 'Sci-fi Panels', group: 'Synthetic', desc: 'Hull panels with seams, rivets and wear',
   params: [
     { id: 'rows', label: 'Panels down', type: 'int', def: 4, min: 1, max: 16, step: 1 },

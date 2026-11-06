@@ -1,0 +1,14 @@
+{
+ "kind": "generator",
+ "version": 1,
+ "name": "Voronoi Fractal",
+ "description": "Voronoi cells with finer cells summed on top.",
+ "base": 29,
+ "params": {
+  "voMode": 3,
+  "scale": 5,
+  "voFrac": true,
+  "nOct": 4,
+  "nRough": 0.55
+ }
+}

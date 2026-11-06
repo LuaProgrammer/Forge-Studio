@@ -42,7 +42,6 @@ export function cfxSections(L: Layer, rerender: () => void): HTMLElement[] {
     if (e.type === 'bc') kids.push(chSel(e), S1(e, 'Brightness', 'bright', { min: -1, max: 1, fmt: pct }), S1(e, 'Contrast', 'contrast', { min: 0, max: 3, fmt: (v) => v.toFixed(2) }));
     if (e.type === 'blur') kids.push(chSel(e), S1(e, 'Radius', 'radius', { min: 0.5, max: 64, step: 0.5, fmt: (v) => v.toFixed(1) + ' px' }));
     if (e.type === 'sharpen') kids.push(chSel(e), S1(e, 'Amount', 'amount', { min: 0, max: 4, fmt: (v) => v.toFixed(2) }), S1(e, 'Radius', 'radius', { min: 0.5, max: 6, step: 0.1, fmt: (v) => v.toFixed(1) + ' px' }));
-    if (e.type === 'warp') kids.push(chSel(e), S1(e, 'Amount', 'amount', { min: 0, max: 0.2, step: 0.001, fmt: (v) => (v * 100).toFixed(1) }), S1(e, 'Scale', 'scale', { min: 1, max: 60, step: 0.5, fmt: (v) => v.toFixed(1) }), S1(e, 'Seed', 'seed', { min: 0, max: 100, step: 1, fmt: (v) => String(v) }));
     if (e.type === 'invert') kids.push(chSel(e), S1(e, 'Amount', 'amount', { min: 0, max: 1, fmt: pct }));
     if (FILTER_CTLS[e.type] && e.type !== 'sharpen') kids.push(chSel(e), ...FILTER_CTLS[e.type].map((c) => c.toggle
       ? toggleRow(c.label, () => !!e.p[c.k], (v) => { editLayer(L, 'layer effect'); e.p[c.k] = v; commitParamEdit(); markAll(); })

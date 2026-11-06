@@ -74,7 +74,13 @@ const TOOL_NAMES: Record<string, string> = { brush: 'Paint', eraser: 'Eraser', p
 const renderTool = () => schedule();
 
 let t: any = 0;
-function schedule() { clearTimeout(t); t = setTimeout(render, 0); }
+// While a control in the panels is held (a slider being dragged), rebuilding them would take the slider away from
+// under the pointer: wait until it is let go.
+let held = false; let pendingRender = false;
+window.addEventListener('pointerdown', (e) => { const el = e.target as HTMLElement; if (el?.closest && (root?.contains(el) || lroot?.contains(el))) held = true; }, true);
+const release = () => { if (!held) return; held = false; if (pendingRender) { pendingRender = false; schedule(); } };
+window.addEventListener('pointerup', release, true); window.addEventListener('pointercancel', release, true);
+function schedule() { if (held) { pendingRender = true; return; } clearTimeout(t); t = setTimeout(() => { if (held) pendingRender = true; else render(); }, 0); }
 
 type Ctx = 'paint' | 'fill' | 'folder' | 'mask' | 'effect' | 'none';
 function context(): Ctx {
@@ -829,7 +835,7 @@ function effectSections(L: Layer, e: MaskEffect): HTMLElement[] {
         hist: () => levelsHistogram(e), rev: () => levelsInputRev(e),
       }),
       note('The waves show the mask as it is just before this effect. A mask is grey only, so Levels works on its brightness.', 'dim'),
-      h('div.row', {}, btn('Invert', () => { editLayer(L, 'levels'); [p.outMin, p.outMax] = [p.outMax, p.outMin]; commitParamEdit(); changed(false); refreshWidgets(); }, 'small ghost'), btn('Reset', () => { editLayer(L, 'levels'); Object.assign(p, { inMin: 0, inMax: 1, gamma: 1, outMin: 0, outMax: 1 }); commitParamEdit(); changed(false); refreshWidgets(); }, 'small ghost')),
+      h('div.row', {}, h('button.btn.small.ghost.icon-invert', { type: 'button', title: 'Invert (swap the output range)', 'aria-label': 'Invert', html: icon('invert', 16), onclick: () => { editLayer(L, 'levels'); [p.outMin, p.outMax] = [p.outMax, p.outMin]; commitParamEdit(); changed(false); refreshWidgets(); } }), btn('Reset', () => { editLayer(L, 'levels'); Object.assign(p, { inMin: 0, inMax: 1, gamma: 1, outMin: 0, outMax: 1 }); commitParamEdit(); changed(false); refreshWidgets(); }, 'small ghost')),
     ], { id: 'fx-levels', right: fxMenu([{ label: 'Save as filter preset…', run: () => C.saveMaskFilterPreset(e) }, ...(e.p.preset ? [{ label: 'Update the preset it came from', run: () => C.updateFxPreset(e) }] : [])]) }));
   } else if (e.type === 'filter') {
     const fAsset = findFxAsset(p.preset) || filterAssets('mask').find((a) => a.origin === 'preset' && a.doc.base === p.kind) || null;
@@ -1026,7 +1032,7 @@ function channelLevels(L: FillLayer, ch: Ch, changed: () => void) {
   const fc = L.fill.ch[ch]; const lv = () => (fc.lv ||= { lo: 0, hi: 1, inv: false });
   const S2 = (label: string, k: 'lo' | 'hi', def: number) => slider({ label, min: 0, max: 1, step: 0.005, compact: true, def, get: () => fc.lv?.[k] ?? def, onStart: () => editLayer(L, 'channel levels'), set: (v: number) => { lv()[k] = v; changed(); }, fmt: (v: number) => Math.round(v * 100) + '' });
   return h('div.chan-lv', {}, S2('Black', 'lo', 0), S2('White', 'hi', 1),
-    h('button.btn.small.ghost' + (fc.lv?.inv ? '.on' : ''), { type: 'button', text: 'Invert', 'aria-pressed': String(!!fc.lv?.inv), onclick: () => { editLayer(L, 'channel invert'); lv().inv = !lv().inv; commitParamEdit(); changed(); schedule(); } }));
+    h('button.btn.small.ghost.icon-invert' + (fc.lv?.inv ? '.on' : ''), { type: 'button', title: 'Invert', 'aria-label': 'Invert', html: icon('invert', 16), 'aria-pressed': String(!!fc.lv?.inv), onclick: () => { editLayer(L, 'channel invert'); lv().inv = !lv().inv; commitParamEdit(); changed(); schedule(); } }));
 }
 function findLayerName(id: number) { return allLayers().find((x) => x.id === id)?.name; }
 function hslHex(hh: number, s: number, l: number) {

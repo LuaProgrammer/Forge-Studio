@@ -1,0 +1,21 @@
+{
+ "kind": "filter",
+ "version": 1,
+ "name": "Stylization",
+ "description": "Painterly look: flattens texture into brush-like patches while keeping edges.",
+ "base": "stylize",
+ "content": {
+  "radius": 6,
+  "tones": 0,
+  "amount": 1
+ },
+ "mask": {
+  "type": "filter",
+  "p": {
+   "kind": "stylize",
+   "radius": 6,
+   "tones": 0,
+   "amount": 1
+  }
+ }
+}

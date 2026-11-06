@@ -1,0 +1,13 @@
+{
+ "kind": "generator",
+ "version": 1,
+ "name": "Perlin Noise Fractal",
+ "description": "Perlin noise with finer layers summed on top (fractal sum).",
+ "base": 28,
+ "params": {
+  "scale": 4,
+  "pnFrac": true,
+  "nOct": 7,
+  "nRough": 0.5
+ }
+}

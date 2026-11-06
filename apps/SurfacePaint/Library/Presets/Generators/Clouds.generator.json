@@ -1,0 +1,11 @@
+{
+ "kind": "generator",
+ "version": 1,
+ "name": "Clouds",
+ "description": "Large, soft cloudy noise.",
+ "base": 31,
+ "params": {
+  "clSt": 0,
+  "scale": 3
+ }
+}

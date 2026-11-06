@@ -60,7 +60,7 @@ export function generatorLabel(e: MaskEffect) {
 }
 
 // ---------------------------------------------------------------- filters
-const MASK_FILTER_NAMES: Record<string, string> = { blur: 'Blur', threshold: 'Threshold', contrast: 'Contrast', invert: 'Invert', highpass: 'High pass', posterize: 'Posterize', edge: 'Edge detect', emboss: 'Emboss', grain: 'Grain', pixelate: 'Pixelate', sharpen: 'Sharpen' };
+const MASK_FILTER_NAMES: Record<string, string> = { blur: 'Blur', threshold: 'Threshold', contrast: 'Contrast', invert: 'Invert', highpass: 'High pass', posterize: 'Posterize', edge: 'Edge detect', emboss: 'Emboss', grain: 'Grain', pixelate: 'Pixelate', sharpen: 'Sharpen', warp: 'Warp', bevel: 'Bevel', stylize: 'Stylization', transform: 'Transform' };
 /** A mask filter or levels effect from a preset. */
 export function applyMaskFilterTo(e: MaskEffect, a: LibPreset) {
   const m = (a.doc as FilterDoc).mask!; const type = m.type === 'levels' ? 'levels' : 'filter';

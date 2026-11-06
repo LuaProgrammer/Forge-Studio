@@ -1,0 +1,21 @@
+{
+ "kind": "filter",
+ "version": 1,
+ "name": "Bevel",
+ "description": "Slopes the edges of white shapes inwards: a height ramp for panels, plates and stamped shapes.",
+ "base": "bevel",
+ "content": {
+  "dist": 12,
+  "round": 0.5,
+  "outward": false
+ },
+ "mask": {
+  "type": "filter",
+  "p": {
+   "kind": "bevel",
+   "dist": 12,
+   "round": 0.5,
+   "outward": false
+  }
+ }
+}

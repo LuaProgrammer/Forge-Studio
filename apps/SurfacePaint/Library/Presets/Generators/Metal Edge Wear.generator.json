@@ -2,13 +2,7 @@
  "kind": "generator",
  "version": 1,
  "name": "Metal Edge Wear",
- "description": "Thin, bright worn edges on metal.",
- "base": 8,
- "params": {
-  "bias": 0.4,
-  "widen": 0.18,
-  "breakup": 0.75,
-  "scale": 14,
-  "contrast": 6
- }
+ "description": "Thin, bright worn edges on metal with fine scratches.",
+ "base": 34,
+ "params": {}
 }

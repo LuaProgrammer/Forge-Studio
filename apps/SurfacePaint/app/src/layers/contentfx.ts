@@ -9,10 +9,10 @@ import { matCfx } from '../gl/shaders';
 import { fillRT } from './layers';
 import { hexToRgb } from '../util';
 
-export type CfxType = 'hsl' | 'levels' | 'bc' | 'blur' | 'sharpen' | 'warp' | 'invert' | 'tint' | 'highpass' | 'posterize' | 'edge' | 'emboss' | 'grain' | 'threshold' | 'pixelate';
+export type CfxType = 'hsl' | 'levels' | 'bc' | 'blur' | 'sharpen' | 'warp' | 'invert' | 'tint' | 'highpass' | 'posterize' | 'edge' | 'emboss' | 'grain' | 'threshold' | 'pixelate' | 'bevel' | 'stylize' | 'transform';
 export interface ContentFx { id: number; type: CfxType; on: boolean; p: Record<string, any> }
-export const CFX_LABEL: Record<CfxType, string> = { hsl: 'Hue / saturation', levels: 'Levels', bc: 'Brightness / contrast', blur: 'Blur', sharpen: 'Sharpen', warp: 'Warp', invert: 'Invert', tint: 'Tint', highpass: 'High pass', posterize: 'Posterize', edge: 'Edge detect', emboss: 'Emboss', grain: 'Grain', threshold: 'Threshold', pixelate: 'Pixelate' };
-export const CFX_ORDER: CfxType[] = ['hsl', 'levels', 'bc', 'blur', 'sharpen', 'highpass', 'warp', 'invert', 'posterize', 'threshold', 'edge', 'emboss', 'grain', 'pixelate'];
+export const CFX_LABEL: Record<CfxType, string> = { hsl: 'Hue / saturation', levels: 'Levels', bc: 'Brightness / contrast', blur: 'Blur', sharpen: 'Sharpen', warp: 'Warp', invert: 'Invert', tint: 'Tint', highpass: 'High pass', posterize: 'Posterize', edge: 'Edge detect', emboss: 'Emboss', grain: 'Grain', threshold: 'Threshold', pixelate: 'Pixelate', bevel: 'Bevel', stylize: 'Stylization', transform: 'Transform' };
+export const CFX_ORDER: CfxType[] = ['hsl', 'levels', 'bc', 'blur', 'sharpen', 'highpass', 'warp', 'invert', 'posterize', 'threshold', 'edge', 'emboss', 'grain', 'pixelate', 'bevel', 'stylize', 'transform'];
 export const CFX_DEFAULTS: Record<CfxType, () => Record<string, any>> = {
   hsl: () => ({ hue: 0, sat: 1, light: 0 }),
   levels: () => ({ inLo: 0, inHi: 1, gamma: 1, outLo: 0, outHi: 1, ch: 'all' }),
@@ -29,6 +29,9 @@ export const CFX_DEFAULTS: Record<CfxType, () => Record<string, any>> = {
   grain: () => ({ amount: 0.15, size: 1, seed: 1, color: false, ch: 'all' }),
   threshold: () => ({ level: 0.5, soft: 0.05, ch: 'all' }),
   pixelate: () => ({ size: 8, ch: 'all' }),
+  bevel: () => ({ dist: 12, round: 0.5, outward: false, ch: 'all' }),
+  stylize: () => ({ radius: 6, tones: 0, amount: 1, ch: 'all' }),
+  transform: () => ({ ox: 0, oy: 0, rot: 0, scale: 1, tile: true, ch: 'all' }),
 };
 let nextId = 1;
 export function newCfx(type: CfxType): ContentFx { return { id: Date.now() % 1e9 + nextId++, type, on: true, p: CFX_DEFAULTS[type]() }; }
@@ -91,6 +94,10 @@ export const FILTER_CTLS: Record<string, FilterCtl[]> = {
   grain: [{ k: 'amount', label: 'Amount', min: 0, max: 1, step: 0.01, fmt: (v) => Math.round(v * 100) + '' }, { k: 'size', label: 'Grain size', min: 1, max: 16, step: 0.5, fmt: px }, { k: 'seed', label: 'Seed', min: 0, max: 100, step: 1, fmt: (v) => String(v) }, { k: 'color', label: 'Coloured grain', toggle: true }],
   threshold: [{ k: 'level', label: 'Level', min: 0, max: 1, step: 0.005, fmt: (v) => Math.round(v * 100) + '' }, { k: 'soft', label: 'Softness', min: 0, max: 1, step: 0.005, fmt: (v) => Math.round(v * 100) + '' }],
   pixelate: [{ k: 'size', label: 'Block size', min: 1, max: 128, step: 1, fmt: (v) => Math.round(v) + ' px' }],
+  warp: [{ k: 'amount', label: 'Intensity', min: 0, max: 0.2, step: 0.001, fmt: (v) => (v * 100).toFixed(1) }, { k: 'scale', label: 'Noise scale', min: 1, max: 60, step: 0.5, fmt: (v) => v.toFixed(1) }, { k: 'seed', label: 'Seed', min: 0, max: 100, step: 1, fmt: (v) => String(v) }],
+  bevel: [{ k: 'dist', label: 'Distance', min: 0.5, max: 128, step: 0.5, fmt: px, title: 'How far in from the edge of a white shape the slope runs' }, { k: 'round', label: 'Corner roundness', min: 0, max: 1, step: 0.01, fmt: (v) => Math.round(v * 100) + '', title: '0: a straight chamfer; 1: a rounded fillet' }, { k: 'outward', label: 'Bevel outwards', toggle: true }],
+  stylize: [{ k: 'radius', label: 'Brush size', min: 1, max: 32, step: 0.5, fmt: px, title: 'Size of the flat patches, like brush strokes' }, { k: 'tones', label: 'Tones', min: 0, max: 16, step: 1, fmt: (v) => (v < 2 ? 'All' : String(Math.round(v))), title: 'Fewer tones for a poster look (All keeps every tone)' }, { k: 'amount', label: 'Amount', min: 0, max: 1, step: 0.01, fmt: (v) => Math.round(v * 100) + '' }],
+  transform: [{ k: 'ox', label: 'Offset X', min: -1, max: 1, step: 0.001, fmt: (v) => v.toFixed(3) }, { k: 'oy', label: 'Offset Y', min: -1, max: 1, step: 0.001, fmt: (v) => v.toFixed(3) }, { k: 'rot', label: 'Rotation', min: -180, max: 180, step: 0.5, fmt: (v) => v.toFixed(1) + '°' }, { k: 'scale', label: 'Scale', min: 0.05, max: 8, step: 0.01, fmt: (v) => v.toFixed(2) + '×' }, { k: 'tile', label: 'Tile', toggle: true, title: 'Repeat the picture; off leaves black outside it' }],
   sharpen: [{ k: 'amount', label: 'Amount', min: 0, max: 4, step: 0.05, fmt: (v) => v.toFixed(2) }, { k: 'radius', label: 'Radius', min: 0.5, max: 6, step: 0.1, fmt: px }],
 };
 /** The newer filters (shared by layer effects and mask filters): one effect over `cur`, written with `step`. */
@@ -110,6 +117,15 @@ function runFilter(type: CfxType, p: Record<string, any>, cur: THREE.Texture, si
     case 'emboss': u.uKind.value = 11; u.uP.value.set(p.amount ?? 1, THREE.MathUtils.degToRad(p.angle ?? 45), Math.max(0.5, (p.dist ?? 1.5) * (size / RES)), 0); break;
     case 'grain': u.uKind.value = 12; u.uP.value.set(p.amount ?? 0.15, Math.max(1, (p.size ?? 1) * (size / RES)), p.seed ?? 1, p.color ? 1 : 0); break;
     case 'threshold': u.uKind.value = 13; u.uP.value.set(p.level ?? 0.5, p.soft ?? 0.05, 0, 0); break;
+    case 'warp': u.uKind.value = 4; u.uP.value.set(p.amount ?? 0.02, p.scale ?? 8, p.seed ?? 1, 0); break;
+    case 'bevel': {
+      const a = rt(4, size), b = rt(5, size); const r = Math.max(0.5, (p.dist ?? 12) * 2) * (size / RES);
+      u.uKind.value = 2; u.uP.value.set(r, 0, 0, 0); u.uDir.value.set(1 / size, 0); pass(matCfx, a);
+      u.uSrc.value = a.texture; u.uDir.value.set(0, 1 / size); pass(matCfx, b);
+      u.uKind.value = 15; u.uSrc.value = b.texture; u.uSrc2.value = cur; u.uP.value.set(p.round ?? 0.5, p.outward ? 1 : 0, 0, 0); break;
+    }
+    case 'stylize': u.uKind.value = 16; u.uP.value.set(Math.max(1, (p.radius ?? 6) * (size / RES)), Math.round(p.tones ?? 0), p.amount ?? 1, 0); break;
+    case 'transform': u.uKind.value = 17; u.uP.value.set(p.ox ?? 0, p.oy ?? 0, THREE.MathUtils.degToRad(p.rot ?? 0), p.scale ?? 1); u.uQ.value.set(p.tile === false ? 0 : 1, 0, 0, 0); break;
     case 'pixelate': u.uKind.value = 14; u.uP.value.set(Math.max(1, (p.size ?? 8) * (size / RES)), 0, 0, 0); break;
     default: return cur;
   }

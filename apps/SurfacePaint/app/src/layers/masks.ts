@@ -2,7 +2,7 @@
 // (paint, fill, generator, levels, filter, colour selection, compare mask).
 import { filterTexture } from './contentfx';
 /** Mask filters that run through the layer-effect filters (see contentfx). */
-export const NEW_MASK_FILTERS = new Set(['highpass', 'posterize', 'edge', 'emboss', 'grain', 'pixelate', 'sharpen']);
+export const NEW_MASK_FILTERS = new Set(['highpass', 'posterize', 'edge', 'emboss', 'grain', 'pixelate', 'sharpen', 'warp', 'bevel', 'stylize', 'transform']);
 import { keepLevelsInput } from './levelshist';
 import * as THREE from 'three';
 import { Layer, MaskEffect, findLayer } from '../core/state';
@@ -110,8 +110,9 @@ function scheduleInkRefresh() {
 function renderInk(p: any, target: RT, diag: number) {
   const st = p.type === 23;
   // stitches: thread width, inset from the seam and stitch length are shares of the model's size
-  const w = (st ? (p.stW ?? 0.003) : (p.inkW ?? 0.003)) * diag;
-  const off = st ? (p.stOff ?? 0.008) * diag : 0;
+  const sz = st ? (p.stSize ?? 1) : 1;   // stitch size scales the whole stitch pattern
+  const w = (st ? (p.stW ?? 0.003) : (p.inkW ?? 0.003)) * diag * sz;
+  const off = st ? (p.stOff ?? 0.008) * diag * sz : 0;
   const o: InkOpts = st
     ? { angle: p.stAngle ?? 30, convex: !!p.stConvex, concave: p.stConcave !== false, borders: p.stBorder !== false, parts: p.stParts !== false, seams: p.stSeams !== false, reach: off + w * 1.5 }
     : { angle: p.inkAngle ?? 20, convex: p.inkConvex !== false, concave: p.inkConcave !== false, borders: p.inkBorder !== false, parts: p.partLines !== false, seams: !!p.inkSeam, reach: w * (1.2 + (p.inkWob ?? 0) * 1.4) };
@@ -125,7 +126,7 @@ function renderInk(p: any, target: RT, diag: number) {
   lastInk.set(p.type, d);
   const u = matInk.uniforms;
   u.uStitch.value = st ? 1 : 0;
-  if (st) { u.uStOff.value = off; u.uStLen.value = Math.max(1e-6, (p.stLen ?? 0.012) * diag); u.uStDuty.value = p.stDuty ?? 0.65; u.uStSlant.value = Math.tan(((p.stSlant ?? 0) * Math.PI) / 180); u.uStSeam.value = p.stSeam ?? 0; }
+  if (st) { u.uStOff.value = off; u.uStLen.value = Math.max(1e-6, (p.stLen ?? 0.012) * diag * sz); u.uStRound.value = p.stRound ?? 1; u.uStJit.value = p.stJit ?? 0; u.uStPos.value = p.stPos ?? 0; u.uStPuff.value = p.stPuff ?? 0.5; u.uStDuty.value = p.stDuty ?? 0.65; u.uStSlant.value = Math.tan(((p.stSlant ?? 0) * Math.PI) / 180); u.uStSeam.value = p.stSeam ?? 0; }
   u.uSeg.value = d.tex; u.uSegSize.value.set(d.w, d.h); u.uW.value = w; u.uDiag.value = diag;
   u.uSoft.value = p.inkSoft ?? 0.1; u.uTaper.value = p.inkTaper ?? 0.5; u.uWob.value = p.inkWob ?? 0; u.uGap.value = p.inkGap ?? 0;
   u.uScale.value = p.scale ?? 20; u.uSeed.value = p.seed ?? 1; u.uInvert.value = p.invert ? 1 : 0;
