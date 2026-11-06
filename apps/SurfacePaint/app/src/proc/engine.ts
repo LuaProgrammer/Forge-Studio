@@ -319,6 +319,8 @@ function take(n: number, hf: boolean): RT {
   return makeRT(n, n, { type: hf ? HF : THREE.UnsignedByteType, repeat: true });
 }
 function give(rt: RT) { pool.push(rt); while (pool.length > 10) pool.shift()!.dispose(); }
+/** Free the spare working targets (all, or those bigger than `keepUpTo`): big ones are not kept between builds. */
+export function trimPool(keepUpTo = 0) { for (let i = pool.length - 1; i >= 0; i--) if (pool[i].width > keepUpTo) { pool[i].dispose(); pool.splice(i, 1); } }
 const copyMat = passMat(`uniform sampler2D uA; uniform float uGrey; varying vec2 vUv; void main(){ vec4 t = texture2D(uA, vUv); gl_FragColor = uGrey > 0.5 ? vec4(vec3(clamp(t.r, 0.0, 1.0)), 1.0) : vec4(clamp(t.rgb, 0.0, 1.0), 1.0); }`, { uA: { value: null }, uGrey: { value: 0 } });
 
 /** Run every node of a graph at `n` × `n`. Targets no longer needed are given back as it goes, except `keep`. */
@@ -354,6 +356,7 @@ export function evaluate(def: ProcDef, params: Record<string, any>, n: number): 
   };
   const maps: ProcMaps = { color: fin(out.color, false), rough: fin(out.rough, true), metal: fin(out.metal, true), height: fin(out.height, true, true), normal: fin(out.normal, false), ao: fin(out.ao, true) };
   for (const r of rts) if (r) give(r);
+  trimPool(512);   // 2K and 4K working targets are big: not kept
   return maps;
 }
 /** Tiles keep sRGB bytes (like image files) in plain render targets, which three.js reads as linear: make a

@@ -92,7 +92,7 @@ export interface PathStroke {
   brush: Record<string, any>; ch: BrushMaterial;
   opts: { closed: boolean; dash: number; gap: number; taperStart: number; taperEnd: number; erase?: boolean; fill?: boolean; outline?: boolean;
     mode?: PathMode; stampGap?: number; fillStroke?: boolean; strokeOffset?: number; mapTile?: number;
-    ribbon?: 'stamps' | 'tile' | 'stretch'; orient?: number; flipImg?: boolean; tileScale?: number };
+    ribbon?: 'stamps' | 'tile' | 'stretch' | 'crack'; orient?: number; flipImg?: boolean; tileScale?: number; crack?: any };
   radius: number; alpha: BrushAlpha | null;
   /** Pictures the path paints into channels instead of their plain value (tiled over the UV square). */
   maps?: Partial<Record<Ch, PathMap>>;
@@ -153,7 +153,8 @@ export const S = {
    *  stamp its alpha along it (ribbon), fill its inside (with an optional line pushed outwards), smudge along it,
    *  or write text along it. */
   path: { mode: 'paint' as PathMode, closed: false, dash: 0, gap: 1, taperStart: 0, taperEnd: 0, keep: true, erase: false, fill: false, outline: true,
-    stampGap: 1, fillStroke: false, strokeOffset: 0, mapTile: 1, ribbon: 'stamps' as 'stamps' | 'tile' | 'stretch', orient: 0, flipImg: false, tileScale: 1, maps: {} as Partial<Record<Ch, PathMap>>,
+    stampGap: 1, fillStroke: false, strokeOffset: 0, mapTile: 1, ribbon: 'stamps' as 'stamps' | 'tile' | 'stretch' | 'crack', orient: 0,
+    crack: { type: 0, thick: 0.6, irr: 0.6, irrScale: 0.5, strat: 0.5, stratShift: 0, seed: 1 }, flipImg: false, tileScale: 1, maps: {} as Partial<Record<Ch, PathMap>>,
     textOn: false, textStyle: { text: 'Text along a path', font: 'Arial Black', bold: false, italic: false, color: '#ffffff', outline: 0, outlineColor: '#000000', spacing: 0, lineHeight: 1, align: 'center', arc: 0, offset: 0, flip: false, size: 4, fit: true } as TextStyle },
   poly: { angle: 20, mode: 'face' as 'tri' | 'polygon' | 'loop' | 'face' | 'island' | 'element' | 'part', shape: 'click' as 'click' | 'rect' | 'lasso', visibleOnly: true },
   /** Projection tool: an image laid over the 3D view (centre and size in view units, height = 1) and painted through. */

@@ -5,7 +5,7 @@
 import { useToolProfile } from '../painting/toolprofiles';
 import { arcJSON, arcOf, arcFromJSON, setArc, clearXform } from './pathshape';
 import * as THREE from 'three';
-import { S, PaintLayer, PathStroke, PathMode, PAINT_CH, Ch, Layer, MaskEffect, activeLayer, activeEffect, allLayers } from '../core/state';
+import { S, S0, PaintLayer, PathStroke, PathMode, PAINT_CH, Ch, Layer, MaskEffect, activeLayer, activeEffect, allLayers } from '../core/state';
 import { M } from '../core/model';
 import { G, layerRT, markDirty, markAll, requestRender } from '../core/core';
 import { fillRT, newUid, pixelEdit, copyInto } from '../layers/layers';
@@ -23,7 +23,7 @@ const brushKeys = ['size', 'hardness', 'flow', 'opacity', 'spacing', 'angle', 's
 const snapBrush = () => Object.fromEntries(brushKeys.map((k) => [k, (S.brush as any)[k]]));
 const snapOpts = () => ({ mode: S.path.mode, closed: S.path.closed, dash: 0, gap: S.path.gap, taperStart: S.path.taperStart, taperEnd: S.path.taperEnd, erase: S.path.erase,
   fill: S.path.mode === 'fill', outline: S.path.mode !== 'fill' || S.path.fillStroke, stampGap: S.path.stampGap, fillStroke: S.path.fillStroke, strokeOffset: S.path.strokeOffset, mapTile: S.path.mapTile,
-  ribbon: S.path.ribbon, orient: S.path.orient, flipImg: S.path.flipImg, tileScale: S.path.tileScale });
+  ribbon: S.path.ribbon, orient: S.path.orient, flipImg: S.path.flipImg, tileScale: S.path.tileScale, crack: { ...S.path.crack } });
 /** Text along the path (its Text mode): a copy of the text settings. */
 const snapText = () => (S.path.mode === 'text' ? { ...S.path.textStyle } : undefined);
 const snapMaps = () => JSON.parse(JSON.stringify(S.path.maps || {}));
@@ -39,6 +39,7 @@ export function modeOf(ps: { opts: PathStroke['opts']; text?: unknown }): PathMo
 function loadPathSettings(ps: PathStroke) {
   const o: any = ps.opts; const mode = modeOf(ps as any);
   Object.assign(S.path, { erase: false, fill: false, outline: true, stampGap: 1, fillStroke: false, strokeOffset: 0, mapTile: 1, ribbon: 'stamps', orient: 0, flipImg: false, tileScale: 1 }, o, { mode });
+  S.path.crack = { ...S0.path.crack, ...(o.crack || {}) };
   if (mode === 'ribbon' && !o.stampGap && o.dash > 0) S.path.stampGap = Math.max(0.2, (o.dash + o.gap) / Math.max(0.2, o.dash));   // old dashes
   if (mode === 'fill' && o.mode === undefined) S.path.fillStroke = o.outline !== false;
   S.path.maps = JSON.parse(JSON.stringify(ps.maps || {}));
@@ -146,7 +147,7 @@ function strokeCoverage(L: Layer, ps: PathStroke) {
   if (mode === 'smudge') return;
   const text = mode === 'text' ? (ps as any).text : null;
   let dabs: any[] = [];
-  const strip = mode === 'ribbon' && (o.ribbon === 'tile' || o.ribbon === 'stretch');
+  const strip = mode === 'ribbon' && (o.ribbon === 'tile' || o.ribbon === 'stretch' || o.ribbon === 'crack');
   if (mode === 'paint') dabs = pathDabs(pathCurve(ps.anchors, o.closed), { taperStart: o.taperStart, taperEnd: o.taperEnd, radius: ps.radius, closed: o.closed });
   else if (mode === 'ribbon' && !strip) {
     // one stamp of the alpha every (size × gap) along the path, each turned with it
@@ -176,6 +177,7 @@ function strokeCoverage(L: Layer, ps: PathStroke) {
 function ribbonStrip(L: Layer, ps: PathStroke, target: RT) {
   const o: any = ps.opts; const closed = !!o.closed;
   const pts = pathCurve(ps.anchors, closed); if (pts.length < 2) return;
+  if (o.ribbon === 'crack') { drawStrip(pts, closed, target, { width: ps.radius * 2, mode: 3, tex: null, crack: { ...S0.path.crack, ...(o.crack || {}) } }); return; }
   const tex = alphaTex(ps, L) as THREE.Texture | null; const im: any = tex?.image;
   const aspect = im?.width && im?.height ? im.width / im.height : 1;
   const width = ps.radius * 2; const orient = o.orient ?? 0;

@@ -7,7 +7,7 @@ import { S } from '../core/state';
 import { variantsFromJSON } from '../layers/variants';
 import { M, MeshData, meshDataFromObject, setModel, renderMask, checkHealth, soupGeometry, uvSignature, assignSets, SplitMode, SPLIT_LABEL } from '../core/model';
 import { TS, TexSet, clearSets, buildSets, forEachSet, setRecords, switchSet } from '../layers/sets';
-import { disposeGpu, subsetMesh } from '../core/core';
+import { disposeGpu, subsetMesh, modelMesh, uvMesh, depthMesh, wireMesh, requestRender } from '../core/core';
 import { facesGeometry } from '../painting/stroke';
 import { matSolidUV } from '../gl/shaders';
 import { newFolder, newMask, newEffect, cloneLayer, copyInto, commitParamEdit } from '../layers/layers';
@@ -322,4 +322,17 @@ export async function resplitSets(mode: SplitMode) {
   bus.emit('project'); bus.emit('layers'); bus.emit('texset'); bus.emit('texset-switch'); bus.emit('mesh-maps');
   const missingMaps = TS.sets.some((x) => !Object.keys(x.meshMaps).length) && old.some((x) => Object.keys(x.meshMaps).length);
   toast(`Texture sets: ${SPLIT_LABEL[mode].toLowerCase()} (${TS.sets.length}). Your layers came along${TS.sets.some((x) => x.layers.some((L) => L.type === 'folder' && L.mask?.effects[0]?.name.startsWith('Triangles from'))) ? '; sets made from several old ones have a folder per old set' : ''}.${missingMaps ? ' Bake mesh maps again for the new sets.' : ''} Undo history was cleared.`, 'ok', undefined, 9000);
+}
+
+/** Close the project and free what it holds on the GPU (layers, undo history, mesh maps, the mesh): for switching to
+ *  Material Lab, so only one workspace is loaded at a time. Unsaved changes should be dealt with first. */
+export function closeProject() {
+  if (!M.model) return;
+  clearHistory(); clearSets();
+  const old = modelMesh.geometry; const empty = new THREE.BufferGeometry();
+  modelMesh.geometry = empty; uvMesh.geometry = empty; depthMesh.geometry = empty; wireMesh.geometry = empty;
+  if ((old as any).boundsTree) (old as any).disposeBoundsTree(); old.dispose();
+  M.model = null; S.layers = []; S.active = null;
+  S.name = 'Untitled'; (S as any).projectName = null; (S as any).projectPath = null; S.dirty = false;
+  bus.emit('model', null); bus.emit('project'); bus.emit('layers'); bus.emit('texset'); requestRender();
 }

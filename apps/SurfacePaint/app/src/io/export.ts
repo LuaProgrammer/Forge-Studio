@@ -132,7 +132,7 @@ export const exportTarget: { dir: string | null; sub: boolean } = { dir: null, s
 try { const t = JSON.parse(localStorage.getItem('sp.exportTarget') || 'null'); if (t) Object.assign(exportTarget, t); } catch { /* */ }
 export function saveExportTarget() { try { localStorage.setItem('sp.exportTarget', JSON.stringify(exportTarget)); } catch { /* */ } if (exportTarget.dir) api.setExportDir(exportTarget.dir).catch(() => { /* */ }); }
 /** Write files where the user chose (or Exports\<folder>\) via the server, or fall back to a browser download. */
-async function deliver(folder: string, pending: { name: string; data: Blob | Promise<Blob> }[], fallbackName: string, single = false) {
+export async function deliver(folder: string, pending: { name: string; data: Blob | Promise<Blob> }[], fallbackName: string, single = false) {
   const files = await Promise.all(pending.map(async (f) => ({ name: f.name, data: await f.data })));
   if (isOnline()) {
     // ask where to save, starting in the chosen export folder (the app's Exports folder unless you picked another)
@@ -148,7 +148,7 @@ async function deliver(folder: string, pending: { name: string; data: Blob | Pro
       let last = ''; const sub = exportTarget.sub || !exportTarget.dir ? folder : '-';
       for (const f of files) last = (await api.exportFile(sub, f.name, f.data, exportTarget.dir)).path;
       const where = last.replace(/[\\/][^\\/]+$/, '');
-      toast(`Exported ${files.length} file${files.length > 1 ? 's' : ''} to ${where}`, 'ok', { label: 'Open folder', run: () => api.openPath(where).catch(() => api.openFolder('exports', folder)) }, 8000);
+      toast(`Exported ${files.length} file${files.length > 1 ? 's' : ''} to ${where}`, 'ok', { label: 'Open folder', run: () => api.openPath(where).catch(() => api.openFolder('exports', folder)) }, 5000);
       return;
     } catch (e: any) { toast('The server could not write the export (' + e.message + '). Downloading instead.', 'bad'); }
   }

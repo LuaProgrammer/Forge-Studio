@@ -18,7 +18,12 @@ const mat = new THREE.ShaderMaterial({
   vertexShader: `varying vec3 vPos; varying vec3 vNrm; void main(){ vPos = position; vNrm = normal; gl_Position = vec4(uv*2.0-1.0, 0.0, 1.0); }`,
   fragmentShader: `precision highp float;
   uniform sampler2D uPts, uTex; uniform int uN, uMode, uOrient; uniform float uTotal, uHalfW, uS0, uLen, uPeriod, uFlip, uUseA, uClosed;
-  uniform vec3 uMin, uMax; varying vec3 vPos; varying vec3 vNrm;
+  uniform vec3 uMin, uMax; uniform vec4 uCrack, uCrack2; varying vec3 vPos; varying vec3 vNrm;
+  float h1(float x){ return fract(sin(x*127.1 + uCrack2.z*13.7)*43758.5453); }
+  float n1(float x){ float i = floor(x), f = fract(x); f = f*f*(3.0 - 2.0*f); return mix(h1(i), h1(i + 1.0), f); }
+  float f1(float x){ return n1(x)*0.55 + n1(x*2.13 + 3.1)*0.28 + n1(x*4.37 + 7.7)*0.17; }
+  float h2(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7)) + uCrack2.z*7.3)*43758.5453); }
+  float n2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0 - 2.0*f); return mix(mix(h2(i), h2(i + vec2(1, 0)), f.x), mix(h2(i + vec2(0, 1)), h2(i + vec2(1, 1)), f.x), f.y); }
   vec4 P(int i){ return texture2D(uPts, vec2((float(i)+0.5)/${MAXP}.0, 0.25)); }
   vec3 Nn(int i){ return texture2D(uPts, vec2((float(i)+0.5)/${MAXP}.0, 0.75)).xyz; }
   void main(){
@@ -41,7 +46,26 @@ const mat = new THREE.ShaderMaterial({
     float v = side/(2.0*uHalfW)*uFlip + 0.5; float u;
     if(uMode == 0){ u = (along - uS0)/uLen + 0.5; if(u < 0.0 || u > 1.0) discard; }        // one picture (text)
     else if(uMode == 1){ float k = mod(along, uPeriod); if(k > uLen) discard; u = k/uLen; }   // tiled, with spacing
-    else u = along/max(uTotal, 1e-9);                                                       // stretched over the path
+    else if(uMode == 2) u = along/max(uTotal, 1e-9);                                        // stretched over the path
+    else {
+      // a crack carved along the path (like Substance's crack paths): the line wanders across the band, its width
+      // changes along it, the edges are jagged and the walls go down in steps (stratification). Coverage = depth.
+      float W = 2.0*uHalfW; float s = along/W; float t = side/uHalfW; float typ = uCrack2.y;
+      float fq = mix(0.25, 2.5, uCrack.z);
+      float wan = (f1(s*fq*0.6 + 11.0) - 0.5)*2.0*uCrack.y*0.55;
+      if(typ > 0.5 && typ < 1.5){ float k = s*fq*0.5; float a = h1(floor(k) + 5.0), b = h1(floor(k) + 6.0); wan = (mix(a, b, fract(k)) - 0.5)*2.0*uCrack.y*0.5; }   // ceramic: straight runs
+      float w = uCrack.x*(0.3 + 0.7*f1(s*fq*0.4 + 2.0));
+      if(typ > 0.5 && typ < 1.5) w *= 0.45;
+      if(uClosed < 0.5){ float e = min(along, uTotal - along)/W; w *= smoothstep(0.0, 2.0, e); }
+      vec2 jq = typ > 1.5 ? vec2(s*fq*1.2, t*9.0) : vec2(s*fq*5.0, t*3.0);                 // wood: long splinters
+      float jag = (n2(jq) - 0.5)*uCrack.y*(typ > 0.5 && typ < 1.5 ? 0.25 : 0.7) + (n2(jq*2.7 + 4.0) - 0.5)*uCrack.y*0.3;
+      float d = abs(t - wan)/max(w, 1e-3) + jag;
+      float depth = clamp(1.0 - d, 0.0, 1.0); depth = pow(depth, typ > 0.5 && typ < 1.5 ? 0.35 : 0.6);
+      float steps = 2.0 + floor(uCrack.w*5.0); float terr = clamp(floor(depth*steps + fract(uCrack2.x + n2(vec2(s*fq*0.8, 1.0))*uCrack.w*0.5)*1.0)/steps, 0.0, 1.0);
+      depth = mix(depth, terr, uCrack.w);
+      if(depth <= 0.0) discard;
+      gl_FragColor = vec4(depth); return;
+    }
     vec2 tuv = uOrient == 0 ? vec2(u, v) : uOrient == 1 ? vec2(1.0-u, 1.0-v) : uOrient == 2 ? vec2(1.0-v, u) : vec2(v, 1.0-u);
     vec4 t = texture2D(uTex, tuv);
     float c = uUseA > 0.5 ? t.a : dot(t.rgb, vec3(0.2126, 0.7152, 0.0722));
@@ -50,7 +74,7 @@ const mat = new THREE.ShaderMaterial({
   }`,
   uniforms: {
     uPts: { value: ptsTex }, uTex: { value: null }, uN: { value: 0 }, uMode: { value: 0 }, uOrient: { value: 0 }, uTotal: { value: 1 }, uHalfW: { value: 0.1 },
-    uS0: { value: 0 }, uLen: { value: 1 }, uPeriod: { value: 1 }, uFlip: { value: 1 }, uUseA: { value: 1 }, uClosed: { value: 0 }, uMin: { value: new THREE.Vector3() }, uMax: { value: new THREE.Vector3() },
+    uS0: { value: 0 }, uLen: { value: 1 }, uPeriod: { value: 1 }, uFlip: { value: 1 }, uUseA: { value: 1 }, uClosed: { value: 0 }, uCrack: { value: new THREE.Vector4(0.6, 0.6, 0.5, 0.5) }, uCrack2: { value: new THREE.Vector4() }, uMin: { value: new THREE.Vector3() }, uMax: { value: new THREE.Vector3() },
   },
   depthTest: false, depthWrite: false, side: THREE.DoubleSide, transparent: true,
   blending: THREE.CustomBlending, blendEquation: THREE.MaxEquation, blendEquationAlpha: THREE.MaxEquation,
@@ -74,9 +98,13 @@ function upload(pts: THREE.Vector3[], closed: boolean) {
   return { n, total, box, closed };
 }
 
+/** A crack along a path: 0 rock, 1 ceramic, 2 wood; thickness, irregularity and its scale, stratification (stepped
+ *  walls) and its shift, and a seed. */
+export interface CrackOpts { type: number; thick: number; irr: number; irrScale: number; strat: number; stratShift: number; seed: number }
 export interface StripOpts {
   /** Width across the path (model units). */ width: number;
-  /** 0: one picture centred at `s0`, `len` long; 1: tiles `len` long every `period`; 2: stretched over the whole path. */ mode: 0 | 1 | 2;
+  /** 0: one picture centred at `s0`, `len` long; 1: tiles `len` long every `period`; 2: stretched over the whole path; 3: a crack. */ mode: 0 | 1 | 2 | 3;
+  /** for mode 3 */ crack?: CrackOpts;
   s0?: number; len?: number; period?: number;
   /** 0 along the path, 1 reversed, 2 / 3 turned a quarter. */ orient?: number;
   flip?: boolean; useAlpha?: boolean; tex: THREE.Texture | null;
@@ -89,6 +117,7 @@ export function drawStrip(pts: THREE.Vector3[], closed: boolean, target: RT, o: 
   u.uS0.value = o.s0 ?? c.total / 2; u.uLen.value = Math.max(1e-6, o.len ?? c.total); u.uPeriod.value = Math.max(1e-6, o.period ?? o.len ?? c.total);
   u.uOrient.value = o.orient ?? 0; u.uFlip.value = o.flip ? -1 : 1; u.uUseA.value = o.useAlpha === false ? 0 : 1; u.uClosed.value = closed ? 1 : 0;
   u.uTex.value = o.tex || white;
+  const ck = o.crack; if (ck) { u.uCrack.value.set(ck.thick, ck.irr, ck.irrScale, ck.strat); u.uCrack2.value.set(ck.stratShift, ck.type, ck.seed, 0); }
   const pad = o.width; u.uMin.value.copy(c.box.min).subScalar(pad); u.uMax.value.copy(c.box.max).addScalar(pad);
   const keep = uvMesh.material; renderUV(mat, target, uvMesh, true); uvMesh.material = keep;
 }

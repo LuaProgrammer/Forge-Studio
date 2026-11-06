@@ -485,6 +485,11 @@ table.keys td:last-child { text-align: right; color: var(--text-hi); padding-lef
 .toast { display: flex; align-items: center; gap: 12px; background: #2f2f2f; border: 1px solid #0d0d0d; border-left: 3px solid var(--accent); padding: 7px 12px; border-radius: 3px; box-shadow: 0 8px 24px rgba(0, 0, 0, .5); pointer-events: auto; transition: opacity .2s, transform .2s; color: var(--text-hi); user-select: text; }
 .toast.ok { border-left-color: var(--ok); } .toast.bad { border-left-color: var(--bad); }
 .toast.out { opacity: 0; transform: translateY(6px); }
+.toast { position: relative; overflow: hidden; }
+.toast-time { position: absolute; left: 0; bottom: 0; height: 2px; width: 100%; background: currentColor; opacity: .45; transform-origin: left; animation: toast-time linear forwards; }
+.toast.ok .toast-time { background: var(--ok); opacity: .8; } .toast.bad .toast-time { background: var(--bad); opacity: .8; }
+.toast.hold .toast-time { animation-play-state: paused; }
+@keyframes toast-time { from { transform: scaleX(1); } to { transform: scaleX(0); } }
 .tbtn { border: 0; background: none; color: var(--accent-hi); font-weight: 600; padding: 0; white-space: nowrap; }
 
 .fatal { position: fixed; inset: 0; display: grid; place-items: center; background: var(--win); z-index: 2000; padding: 24px; text-align: center; }

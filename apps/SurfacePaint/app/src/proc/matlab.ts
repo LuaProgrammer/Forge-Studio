@@ -17,10 +17,14 @@ import { api } from '../io/api';
 import { library, loadLibrary, matThumb } from '../io/library';
 import { ASSET_MIME } from '../layers/layerspanel';
 import { renderOverride } from '../viewport/viewport';
-import { evaluate, disposeMaps, decodeSrgbMap, PROC_DEFS, procDefaults, type ProcMaps, type ProcDef, Graph } from './engine';
+import { evaluate, disposeMaps, decodeSrgbMap, trimPool, PROC_DEFS, procDefaults, type ProcMaps, type ProcDef, Graph } from './engine';
 import { GENS, GEN_BY, genDefaults, LTYPES, LTYPE, BLENDS, CHS, CH_LABEL, newLayer, newDoc, buildStack, buildGen, defaultsOf, noMask, stackUrls,
   type MatDoc, type MLayer, type LType, type PSpec, type Ch } from './stack';
 import { TEMPLATES } from './mltemplates';
+import { M } from '../core/model';
+import { deliver } from '../io/export';
+import { closeProject } from '../io/meshio';
+import { confirmDiscard } from '../ui/dialogs';
 export { TEMPLATES };
 
 type View = 'split' | '3d' | '2d';
@@ -472,7 +476,9 @@ function onKey(e: KeyboardEvent) {
 
 // ---------------------------------------------------------------- open, leave, save, export
 /** Open Material Lab with a material (a new one, a template, a saved one, or the last draft). */
-export function openMatLab(doc?: MatDoc | null, savedName: string | null = null) {
+export async function openMatLab(doc?: MatDoc | null, savedName: string | null = null) {
+  // one workspace at a time: a project open in Texture Painting is closed first (asking to save it)
+  if (M.model) { if (!(await confirmDiscard())) return; closeProject(); }
   const draft = doc ? null : loadDraft();
   ML.doc = doc || draft?.doc || newDoc(); ML.savedName = doc ? savedName : draft?.saved ?? null;
   undoS.length = 0; redoS.length = 0;
@@ -485,9 +491,22 @@ export function openMatLab(doc?: MatDoc | null, savedName: string | null = null)
 export function exitMatLab() {
   ML.active = false; document.body.classList.remove('ml-on'); overlay.hidden = true; side.hidden = true;
   document.querySelector('.ml-picker')?.remove();
-  if (ML.maps) { disposeMaps(ML.maps); ML.maps = null; }
+  unloadGpu();
   window.dispatchEvent(new Event('resize')); bus.emit('project'); requestRender();
 }
+/** Free everything Material Lab holds on the GPU (its tiles, preview scene, pictures), when leaving it. */
+function unloadGpu() {
+  clearTimeout(buildT); clearTimeout(fullT);
+  if (ML.maps) { disposeMaps(ML.maps); ML.maps = null; }
+  if (scene) {
+    scene.environment?.dispose(); mat.dispose(); quadMat.dispose(); quad.geometry.dispose();
+    for (const g of geos.values()) g.dispose(); geos.clear();
+    scene = null;
+  }
+  picRT?.dispose(); picRT = null; trimPool();
+}
+// opening or starting a project leaves Material Lab
+bus.on('model', (md: any) => { if (md && ML.active) exitMatLab(); });
 async function saveToLibrary() {
   const d = ML.doc; if (!d) return;
   const name = d.name.trim() || 'Material';
@@ -506,17 +525,16 @@ async function exportMaps() {
   const n = d.size; const maps = evaluate(tmpDef(d), { seed: d.seed }, n); const out = makeRT(n, n);
   const names: [keyof ProcMaps, string][] = [['color', 'BaseColor'], ['normal', 'Normal'], ['rough', 'Roughness'], ['metal', 'Metallic'], ['height', 'Height'], ['ao', 'AO']];
   const base = (d.name || 'Material').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '_') || 'Material';
+  const files: { name: string; data: Blob }[] = [];
   try {
     for (const [k, suf] of names) {
       toBytes.uniforms.uA.value = maps[k].texture; pass(toBytes, out); toBytes.uniforms.uA.value = null;
       const blob: Blob | null = await new Promise((r) => pixelsToCanvas(readRT(out, n, n), n, n).toBlob(r, 'image/png'));
-      if (!blob) continue;
-      const a = h('a', { href: URL.createObjectURL(blob), download: `${base}_${suf}.png` }) as HTMLAnchorElement; document.body.append(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-      await new Promise((r) => setTimeout(r, 150));
+      if (blob) files.push({ name: `${base}_${suf}.png`, data: blob });
     }
-    toast('Exported 6 maps (normal: OpenGL)', 'ok');
-  } finally { disposeMaps(maps); out.dispose(); }
+  } finally { disposeMaps(maps); out.dispose(); trimPool(); }
+  // asks where to save (starting in the Exports folder, or the last folder used), then offers to open it
+  await deliver(base, files, base + '.zip');
 }
 
 /** A small picture of a material (its base colour tile), for the start screen's templates. */

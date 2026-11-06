@@ -384,6 +384,24 @@ function pathLengthText() {
   const bb = M.model?.bbox; const diag = bb ? bb.getSize(new THREE.Vector3()).length() : 1;
   return `${((l / diag) * 100).toFixed(1)}% of the model · ${l < 10 ? l.toFixed(3) : l.toFixed(1)} units`;
 }
+/** A crack path's settings (Ribbon › Crack), like Substance's crack paths. */
+function crackControls(P: typeof S.path, re: () => void): HTMLElement {
+  const c = P.crack; const pct2 = (v: number) => Math.round(v * 100) + '';
+  const carve = btn('Carve with height', () => {
+    for (const k of Object.keys(S.ch) as (keyof typeof S.ch)[]) (S.ch as any)[k].on = k === 'height';
+    S.ch.height.v = 0; bus.emit('brush'); bus.emit('tool'); re(); toast('The path now paints only height, low: it carves the crack');
+  }, 'small', 'Set the material to paint only a low height, so the crack is carved in (like Substance’s crack presets)');
+  return h('div.col', {},
+    selectRow('Crack type', [{ v: 0, l: 'Rock' }, { v: 1, l: 'Ceramic' }, { v: 2, l: 'Wood' }], () => c.type, (v) => { c.type = +v; re(); }, 'Rock: jagged; ceramic: thin, in straight runs; wood: long splinters'),
+    slider({ label: 'Thickness', min: 0.05, max: 1, step: 0.01, def: 0.6, get: () => c.thick, set: (v) => { c.thick = v; re(); }, fmt: (v) => v.toFixed(2), title: 'How wide the crack opens, in brush sizes' }),
+    slider({ label: 'Irregularity', min: 0, max: 1, step: 0.01, def: 0.6, get: () => c.irr, set: (v) => { c.irr = v; re(); }, fmt: (v) => v.toFixed(2), title: 'How much it wanders and how jagged its edges are' }),
+    slider({ label: 'Irregularity scale', min: 0, max: 1, step: 0.01, def: 0.5, get: () => c.irrScale, set: (v) => { c.irrScale = v; re(); }, fmt: (v) => v.toFixed(2), title: 'Large, slow bends (low) or small, quick ones (high)' }),
+    slider({ label: 'Stratification', min: 0, max: 1, step: 0.01, def: 0.5, get: () => c.strat, set: (v) => { c.strat = v; re(); }, fmt: (v) => v.toFixed(2), title: 'Walls going down in steps, like layered stone' }),
+    slider({ label: 'Stratification shift', min: 0, max: 1, step: 0.01, def: 0, get: () => c.stratShift, set: (v) => { c.stratShift = v; re(); }, fmt: (v) => v.toFixed(2) }),
+    h('div.row.between', {}, slider({ label: 'Seed', min: 0, max: 999, step: 1, def: 1, get: () => c.seed, set: (v) => { c.seed = Math.round(v); re(); }, fmt: (v) => String(Math.round(v)) }),
+      iconBtn('refresh', 'Another random crack', () => { c.seed = Math.floor(Math.random() * 1000); re(); })),
+    h('div.row', {}, carve), note('Width is the brush size. The crack’s depth is its coverage: paint a low Height (or a dark colour) with it.', 'dim'));
+}
 function pathModeControls(): (HTMLElement | null)[] {
   const P = S.path; const re = () => { bus.emit('path'); renderTool(); };
   const out: (HTMLElement | null)[] = [sub('Path type'),
@@ -407,13 +425,15 @@ function pathModeControls(): (HTMLElement | null)[] {
     out.push(
       seg([{ v: 'stamps', l: 'Stamps', icon: 'pmRibbon', title: 'One stamp of the alpha after another, each turned with the path' },
         { v: 'tile', l: 'Tiled', icon: 'tileRepeat', title: 'The alpha as a strip that follows the curve, repeated along it (each tile as long as the picture is wide)' },
-        { v: 'stretch', l: 'Stretched', icon: 'tileOnce', title: 'The alpha stretched once over the whole path, bending with it' }], () => P.ribbon, (v) => { P.ribbon = v as any; re(); }, 'Style'),
-      note(S.brush.alpha ? `${strip ? 'Lays' : 'Stamps'} <b>${esc(S.brush.alpha.name)}</b> along the path; its width is the brush size.` : `Pick an alpha below (or in the Alpha tab); without one it ${strip ? 'draws a plain band' : 'stamps round dots'}.`, 'dim'),
-      P.ribbon !== 'stretch' ? slider({ label: 'Spacing', min: strip ? 1 : 0.2, max: 6, step: 0.05, def: 1, get: () => Math.max(strip ? 1 : 0.2, P.stampGap), set: (v) => (P.stampGap = v), fmt: (v) => v.toFixed(2) + '×', title: strip ? 'Distance from one tile to the next, in tile lengths (1: touching)' : 'Distance from one stamp to the next, in stamp sizes (1: touching). On a closed path it is evened out so the stamps go round in equal steps.' }) : null,
+        { v: 'stretch', l: 'Stretched', icon: 'tileOnce', title: 'The alpha stretched once over the whole path, bending with it' },
+        { v: 'crack', l: 'Crack', icon: 'ppCrack', title: 'A crack carved along the path: jagged, uneven and stepped like broken rock, ceramic or wood (Substance’s crack paths)' }], () => P.ribbon, (v) => { P.ribbon = v as any; re(); }, 'Style'),
+      P.ribbon === 'crack' ? crackControls(P, re) : null,
+      P.ribbon === 'crack' ? null : note(S.brush.alpha ? `${strip ? 'Lays' : 'Stamps'} <b>${esc(S.brush.alpha.name)}</b> along the path; its width is the brush size.` : `Pick an alpha below (or in the Alpha tab); without one it ${strip ? 'draws a plain band' : 'stamps round dots'}.`, 'dim'),
+      P.ribbon !== 'stretch' && P.ribbon !== 'crack' ? slider({ label: 'Spacing', min: strip ? 1 : 0.2, max: 6, step: 0.05, def: 1, get: () => Math.max(strip ? 1 : 0.2, P.stampGap), set: (v) => (P.stampGap = v), fmt: (v) => v.toFixed(2) + '×', title: strip ? 'Distance from one tile to the next, in tile lengths (1: touching)' : 'Distance from one stamp to the next, in stamp sizes (1: touching). On a closed path it is evened out so the stamps go round in equal steps.' }) : null,
       P.ribbon === 'tile' ? slider({ label: 'Tile length', min: 0.1, max: 10, step: 0.05, curve: 'log', def: 1, get: () => P.tileScale, set: (v) => (P.tileScale = v), fmt: (v) => v.toFixed(2) + '×', title: 'How long each tile is: 1 keeps the picture’s own proportions' }) : null,
-      strip ? h('div.row.between', {}, h('span.lbl', { text: 'Image orientation' }), h('div.row.tight', {}, ...[[0, 'Along the path', '→'], [1, 'Reversed', '←'], [2, 'Turned left', '↑'], [3, 'Turned right', '↓']].map(([v, t, a]) => {
+      strip && P.ribbon !== 'crack' ? h('div.row.between', {}, h('span.lbl', { text: 'Image orientation' }), h('div.row.tight', {}, ...[[0, 'Along the path', '→'], [1, 'Reversed', '←'], [2, 'Turned left', '↑'], [3, 'Turned right', '↓']].map(([v, t, a]) => {
         const b = h('button.btn.small.orient' + (P.orient === v ? '.on' : ''), { type: 'button', title: t as string, text: a as string }); b.addEventListener('click', () => { P.orient = v as number; re(); }); return b; }))) : null,
-      strip ? toggleRow('Flip image', () => P.flipImg, (v) => { P.flipImg = v; re(); }, 'Mirrors the picture across the path') : null,
+      strip && P.ribbon !== 'crack' ? toggleRow('Flip image', () => P.flipImg, (v) => { P.flipImg = v; re(); }, 'Mirrors the picture across the path') : null,
       strip ? null : slider({ label: 'Taper start', min: 0, max: 0.5, def: S0.path.taperStart, get: () => P.taperStart, set: (v) => (P.taperStart = v), fmt: pct }),
       strip ? null : slider({ label: 'Taper end', min: 0, max: 0.5, def: S0.path.taperEnd, get: () => P.taperEnd, set: (v) => (P.taperEnd = v), fmt: pct }),
       erase());

@@ -8,5 +8,12 @@ export function toast(msg: string, kind: '' | 'bad' | 'ok' = '', action?: { labe
   if (action) t.appendChild(h('button.tbtn', { type: 'button', text: action.label, onclick: () => { action.run(); t.remove(); } }));
   box.appendChild(t); bus.emit('toast', msg, kind);
   while (box.children.length > 3) box.firstElementChild!.remove();
-  setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 250); }, ms ?? (action ? 7000 : kind === 'bad' ? 6000 : 2400));
+  // a thin line along the bottom runs out with the time left; resting the mouse on the message pauses it
+  const life = ms ?? (action ? 7000 : kind === 'bad' ? 6000 : 2400);
+  const bar = h('span.toast-time'); bar.style.animationDuration = life + 'ms'; t.appendChild(bar);
+  let left = life, started = performance.now(), timer = 0;
+  const go = () => { started = performance.now(); timer = window.setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 250); }, left); };
+  t.addEventListener('pointerenter', () => { clearTimeout(timer); left -= performance.now() - started; t.classList.add('hold'); });
+  t.addEventListener('pointerleave', () => { t.classList.remove('hold'); go(); });
+  go();
 }
