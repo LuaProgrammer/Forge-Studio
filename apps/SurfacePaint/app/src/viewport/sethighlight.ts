@@ -34,6 +34,24 @@ export function highlightSet(i: number) {
   mesh.geometry = t.uvGeo; mesh.visible = true; requestRender();
 }
 
+// ---------------------------------------------------------------- wireframe of one set (an asset dragged over it)
+const wireMat = new THREE.LineBasicMaterial({ color: 0x5aa2ff, transparent: true, opacity: 0.85, depthTest: true, depthFunc: THREE.LessEqualDepth });
+const wireCache = new Map<THREE.BufferGeometry, THREE.BufferGeometry>();
+const wire = new THREE.LineSegments(new THREE.BufferGeometry(), wireMat);
+wire.renderOrder = 6; wire.visible = false; wire.frustumCulled = false;
+let wired = -1;
+/** Outline one set's triangles as a wireframe on the model (-1: none): where a dragged material will land. */
+export function wireSet(i: number) {
+  if (i === wired) return;
+  wired = i;
+  const t = TS.sets[i];
+  if (!t || !M.model) { wire.visible = false; requestRender(); return; }
+  if (wire.parent !== modelMesh) modelMesh.add(wire);
+  let g = wireCache.get(t.uvGeo);
+  if (!g) { g = new THREE.WireframeGeometry(t.uvGeo); for (const [k, v] of wireCache) if (!TS.sets.some((x) => x.uvGeo === k)) { v.dispose(); wireCache.delete(k); } wireCache.set(t.uvGeo, g); }
+  wire.geometry = g; wire.visible = true; requestRender();
+}
+
 /** The texture set a face belongs to. */
 export function setOfFace(f: number) { return TS.sets.findIndex((t) => f >= t.range.start && f < t.range.start + t.range.count); }
 export function setAtScreen(x: number, y: number) { const hit = raycastAt(x, y); return hit ? setOfFace(hit.face) : -1; }

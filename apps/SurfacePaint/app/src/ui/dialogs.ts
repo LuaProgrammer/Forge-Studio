@@ -29,6 +29,17 @@ export async function confirmDiscard(): Promise<boolean> {
 // ---------------------------------------------------------------- new project from a mesh (Substance's New project window)
 export async function newProjectDialog(o: { startup?: boolean } = {}) {
   if (!o.startup && !(await confirmDiscard())) return;
+  const f = await newProjectForm();
+  let okBtn: Element | null = null;
+  const v = await modal('New project', f.el, [{ label: o.startup ? 'Not now' : 'Cancel', value: null }, { label: 'OK', value: 'ok', primary: true }],
+    { width: 640, onOpen: (r, close) => { f.onPick = () => close('ok'); okBtn = r.querySelector('.modal-acts .btn.primary'); f.onReady = (ok) => { if (okBtn) (okBtn as HTMLButtonElement).disabled = !ok; }; f.refresh(); } });
+  if (!v) { bus.emit('project'); return; }
+  await f.create();
+}
+/** The New project settings (mesh, resolution, texture sets, advanced): the New project window and the start screen's
+ *  New project page show the same form. `create` opens the mesh with them. */
+export async function newProjectForm(): Promise<{ el: HTMLElement; create: () => Promise<boolean>; refresh: () => void; onPick: () => void; onReady: (ok: boolean) => void }> {
+  const F = { onPick: () => {}, onReady: (_ok: boolean) => {} };
   let models = { folder: '', files: [] as { path: string; name: string; mtime: number }[], recent: [] as string[], presets: [] as { path: string; name: string; mtime: number; size: number }[], presetsFolder: '' };
   try { models = { ...models, ...(await api.models()) } as any; } catch { /* offline */ }
   let chosenPath = models.recent[0] || ''; let chosenFile: File[] | null = null;
@@ -37,7 +48,7 @@ export async function newProjectDialog(o: { startup?: boolean } = {}) {
     fileLabel.textContent = chosenFile ? chosenFile.map((f) => f.name).join(', ') + '  (uploaded: no live reload)' : chosenPath || 'No mesh selected';
     fileLabel.classList.toggle('dim', !chosenFile && !chosenPath); fileLabel.title = chosenPath;
     list.querySelectorAll<HTMLElement>('.np-item').forEach((el) => el.classList.toggle('on', !chosenFile && el.dataset.path === chosenPath));
-    okBtn && ((okBtn as HTMLButtonElement).disabled = !chosenFile && !chosenPath);
+    F.onReady(!!chosenFile || !!chosenPath);
   };
   const choose = (p: string) => { chosenPath = p; chosenFile = null; showChoice(); };
   const fileIn = h('input', { type: 'file', multiple: '', accept: [...MESH_EXT, 'bin', 'png', 'jpg', 'jpeg', 'webp', 'ktx2'].map((e) => '.' + e).join(','), hidden: true }) as HTMLInputElement;
@@ -78,7 +89,7 @@ export async function newProjectDialog(o: { startup?: boolean } = {}) {
     h('div.np-grid', {},
       h('span.np-l', { text: 'Project name' }), nameIn,
       h('span.np-l', { text: 'Start with' }), start,
-      h('span'), baseBox,
+      h('span'), h('div', {}, baseBox),   // the cell stays when the base settings hide (the grid keeps its pairs)
       h('span.np-l', { text: 'UV unwrap' }), unwrap,
       h('span'), texIn,
       h('span.np-l', { text: 'Bake mesh maps' }), h('div', {}, bakeBox, h('div.row', {}, h('span.np-l', { text: 'at' }), bakeSize)),
@@ -87,7 +98,7 @@ export async function newProjectDialog(o: { startup?: boolean } = {}) {
       h('span'), camIn,
     ));
   adv.addEventListener('toggle', () => { try { localStorage.setItem('sp.newproj.open', (adv as HTMLDetailsElement).open ? '1' : '0'); } catch { /* */ } });
-  const item = (p: { path: string; name: string; sub: string }, icon_ = 'cube') => h('button.np-item', { type: 'button', 'data-path': p.path, title: p.path, onclick: () => choose(p.path), ondblclick: () => { choose(p.path); go('ok'); } },
+  const item = (p: { path: string; name: string; sub: string }, icon_ = 'cube') => h('button.np-item', { type: 'button', 'data-path': p.path, title: p.path, onclick: () => choose(p.path), ondblclick: () => { choose(p.path); F.onPick(); } },
     h('span.np-ic', { html: icon(icon_, 18) }), h('span.np-n', { text: p.name }), h('span.np-s', { text: p.sub }));
   const list = h('div.np-list', {},
     models.presets.length ? h('div.np-h', { text: 'Model presets' }) : null,
@@ -97,7 +108,6 @@ export async function newProjectDialog(o: { startup?: boolean } = {}) {
     models.files.length ? h('div.np-h', { text: 'Models folder' }) : null,
     ...models.files.map((f) => item({ path: f.path, name: f.name, sub: fmtAgo(f.mtime * 1000) })),
     !models.presets.length && !models.recent.length && !models.files.length ? h('p.note', { html: 'Put meshes in <span class="mono">Model Presets For texture tests</span> to see them here, or press Select.' }) : null);
-  let go: (v: any) => void = () => {}; let okBtn: Element | null = null;
   const body = h('div.form.np', {},
     h('div.np-grid', {},
       h('span.np-l', { text: 'Template' }), h('select.sel', { 'aria-label': 'Template' }, h('option', { text: 'Roblox – SurfaceAppearance (PBR Metallic Roughness)' })),
@@ -113,9 +123,7 @@ export async function newProjectDialog(o: { startup?: boolean } = {}) {
     adv,
     h('p.note', { html: 'A <b>texture set</b> is a part painted with its own layers and exported as its own maps. Split by material or by vertex colour to texture parts separately, or keep the whole model as one: then hold <b>Ctrl</b> while dropping a material on the model to put it only on the part (vertex colour or material) under the cursor, like Substance Painter. You can switch later; the layers come along. Pick a file by path (Select) and it reloads when you export it again from Blender.' }),
   );
-  const v = await modal('New project', body, [{ label: o.startup ? 'Not now' : 'Cancel', value: null }, { label: 'OK', value: 'ok', primary: true }],
-    { width: 640, onOpen: (r, close) => { go = close; okBtn = r.querySelector('.modal-acts .btn.primary'); showChoice(); } });
-  if (!v) { bus.emit('project'); return; }
+  const create = async (): Promise<boolean> => {
   try {
     S.disp.normalFormat = nfmt.value as any;
     const r = +res.value; const sp = split.value as any;
@@ -125,10 +133,13 @@ export async function newProjectDialog(o: { startup?: boolean } = {}) {
     const opts = { res: r, split: sp, start: np.start as any, baseColor: np.baseColor, baseRough: np.baseRough, baseMetal: np.baseMetal, importTextures: np.importTextures };
     if (chosenFile) await openMeshFiles(chosenFile, opts);
     else if (chosenPath) await openMeshPath(chosenPath.replace(/^"|"$/g, ''), opts);
-    else { toast('Choose a mesh file first'); return; }
+    else { toast('Choose a mesh file first'); return false; }
     await afterNewProject(np, nameIn.value.trim());
     toast('Project created from ' + S.name, 'ok');
-  } catch (e: any) { toast('Could not open the mesh: ' + e.message, 'bad', undefined, 8000); }
+    return true;
+  } catch (e: any) { toast('Could not open the mesh: ' + e.message, 'bad', undefined, 8000); return false; }
+  };
+  return Object.assign(F, { el: body, create, refresh: showChoice });
 }
 
 /** The New project window's advanced settings that act on the opened project. */

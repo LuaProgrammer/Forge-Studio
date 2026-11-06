@@ -191,19 +191,19 @@ function layerRow(L: Layer, depth: number) {
     if (isSelected(L) && multiLayers()) { setSelectionVisible(!L.visible); return; }
     editLayer(L, L.visible ? 'hide layer' : 'show layer'); L.visible = !L.visible; commitParamEdit(); markAll(); render();
   });
-  const caret = L.type === 'folder' ? h('button.caret' + ((L as FolderLayer).open ? '.open' : ''), { type: 'button', 'aria-label': 'Expand folder', html: icon('chevron', 12) }) : h('span.caret.none');
+  // the arrow beside the eye folds the layer's sub-layers (its mask effects) open and shut; a folder folds with its icon
+  const nfx = L.mask?.effects.length || 0;
+  const caret = L.type !== 'folder' && nfx ? h('button.caret' + (fxOpen(L) ? '.open' : ''), { type: 'button', 'aria-label': (fxOpen(L) ? 'Hide' : 'Show') + ' the sub-layers', title: (fxOpen(L) ? 'Hide' : 'Show') + ` the mask's ${nfx} effect${nfx === 1 ? '' : 's'}`, html: icon('chevron', 12) }) : h('span.caret.none');
   // a double-click on the arrow counts as one toggle (the second click would otherwise fold it straight back)
-  caret.addEventListener('click', (e) => { e.stopPropagation(); if (L.type !== 'folder') return; const now = performance.now(); if (lastFold.id === L.id && now - lastFold.t < 420) { lastFold.t = 0; return; } lastFold = { id: L.id, t: now }; L.open = !L.open; render(); });
+  const once = () => { const now = performance.now(); if (lastFold.id === L.id && now - lastFold.t < 420) { lastFold.t = 0; return false; } lastFold = { id: L.id, t: now }; return true; };
+  caret.addEventListener('click', (e) => { e.stopPropagation(); if (L.type === 'folder' || !nfx || !once()) return; (L as any).fxOpen = !fxOpen(L); render(); });
   // the content thumbnail lights up like the mask's when the layer itself (not its mask or an effect) is selected
-  const thumb = L.type === 'folder' ? h('span.lthumb.main.folder', { html: icon('folder', 18) }) : h('span.lthumb.main' + (on && S.target === 'content' ? '.sel' : '') + (decalThumb(L) ? '.dec' : ''), {}, decalThumb(L) || canvasCopy(L.thumb) || '');
+  const thumb = L.type === 'folder' ? folderIcon(L as FolderLayer, once) : h('span.lthumb.main' + (on && S.target === 'content' ? '.sel' : '') + (decalThumb(L) ? '.dec' : ''), {}, decalThumb(L) || canvasCopy(L.thumb) || '');
   if (L.type !== 'folder') hoverPreview(thumb, () => layerPreview(L, 'content'), () => L.name);
   const maskSlot = L.mask
     ? h('span.lthumb.mask' + (S.target === 'mask' && on && S.effect == null ? '.sel' : '') + (L.mask.enabled ? '' : '.off') + (L.mask.invert ? '.inv' : ''), { title: 'Mask: click to select, double-click to invert, Alt+click to see it on the model, right-click for effects, drop a layer here to add it' + (L.mask.invert ? ' (inverted)' : '') }, canvasCopy(L.mask.thumb) || '', L.mask.invert ? h('span.inv-badge', { text: 'inv' }) : '')
     : h('span.lthumb.nomask', { title: 'No mask. Right-click to add one, or drag another layer here to use it as the mask.' });
   if (L.mask) hoverPreview(maskSlot, () => layerPreview(L, 'mask'), () => L.name + ' · mask' + (L.mask?.invert ? ' (inverted)' : ''));
-  const nfx = L.mask?.effects.length || 0;
-  const fxc = nfx ? h('button.fxcaret' + (fxOpen(L) ? '.open' : ''), { type: 'button', title: (fxOpen(L) ? 'Hide' : 'Show') + ` the mask's ${nfx} effect${nfx === 1 ? '' : 's'}`, html: icon('chevron', 10) + `<span>${nfx}</span>` }) : null;
-  fxc?.addEventListener('click', (ev) => { ev.stopPropagation(); (L as any).fxOpen = !fxOpen(L); render(); });
   const nGeo = hiddenParts(L).length;
   const geoBadge = nGeo ? h('button.lgeo', { type: 'button', title: `Geometry mask: ${nGeo} part${nGeo === 1 ? '' : 's'} hidden. Click to edit.`, html: icon('geomask', 12) }) : null;
   geoBadge?.addEventListener('click', (ev) => { ev.stopPropagation(); C.select(L); C.setTool('geo'); });
@@ -213,7 +213,7 @@ function layerRow(L: Layer, depth: number) {
   name.title = `${L.name} · ${kind}`;
   const row = h('div.lrow' + (on ? (S.target === 'content' ? '.on' : S.effect != null ? '.on3' : '.on2') : '') + (!on && LSel.ids.has(L.id) && multiLayers() ? '.msel' : '') + (L.visible ? '' : '.hid') + (L.type === 'folder' ? '.folder' : ''), {
     'data-id': L.id, role: 'treeitem', 'aria-selected': String(on), draggable: 'true', style: { '--depth': depth } as any,
-  }, eye, caret, thumb, h('div.ltext', {}, name, fxc || ''), maskSlot, blendOpacity(L));
+  }, eye, caret, thumb, h('div.ltext', {}, name), maskSlot, blendOpacity(L));
   const tg = tagOf(L); if (tg) { row.classList.add('tagged'); row.style.setProperty('--tag', tg.col); row.appendChild(h('span.ltag', { title: tg.label + ' tag' })); }
   row.addEventListener('click', (e) => {
     // double-click the row (the list re-renders in between, so the clicks are timed): fold or unfold a folder, or the mask effects
@@ -361,6 +361,16 @@ function anchorRow(L: Layer, depth: number) {
   });
   row.addEventListener('contextmenu', (ev) => { ev.preventDefault(); ev.stopPropagation(); showMenu([{ label: 'Rename anchor point', run: () => name.dispatchEvent(new MouseEvent('dblclick')) }, { label: 'Remove anchor point', icon: 'trash', run: () => C.toggleAnchor(L) }], ev.clientX, ev.clientY); });
   return row;
+}
+/** A folder's icon (like Substance's): a rounded folder in its colour tag's colour (white without one), with the
+ *  fold arrow inside it. Clicking it folds the folder open or shut. */
+function folderIcon(F: FolderLayer, once: () => boolean) {
+  const col = tagOf(F)?.col || '#ffffff';
+  const svg = `<svg width="22" height="18" viewBox="0 0 22 18" aria-hidden="true"><path d="M2.5 3.2c0-.9.7-1.7 1.7-1.7h4.4c.5 0 .9.2 1.2.5l1.3 1.4h6.7c.9 0 1.7.7 1.7 1.7v9.7c0 .9-.7 1.7-1.7 1.7H4.2c-.9 0-1.7-.7-1.7-1.7z" fill="${col}"/>`
+    + (F.open ? `<path d="M7.6 8.2l3.4 3.4 3.4-3.4" fill="none" stroke="#1d1d1d" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>` : `<path d="M9.4 6.4l3.4 3.4-3.4 3.4" fill="none" stroke="#1d1d1d" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>`) + `</svg>`;
+  const b = h('button.lthumb.main.folder' + (F.open ? '.open' : ''), { type: 'button', title: (F.open ? 'Fold' : 'Unfold') + ' the folder', 'aria-label': (F.open ? 'Fold' : 'Unfold') + ' the folder', 'aria-expanded': String(!!F.open), html: svg });
+  b.addEventListener('click', (e) => { e.stopPropagation(); if (!once()) return; F.open = !F.open; render(); });
+  return b;
 }
 /** Colour tags for layers and folders (searchable by their names). */
 export const TAGS: { id: string; label: string; col: string }[] = [

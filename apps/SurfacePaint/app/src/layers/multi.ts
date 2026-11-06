@@ -87,7 +87,7 @@ export function duplicateSelection() {
 export function groupSelectionIntoFolder() {
   const ls = topSelected(); if (!ls.length) return;
   const recs = ls.map((L) => { const f = findLayer(L.id)!; return { L, list: f.list, index: f.index }; });
-  const host = recs[0]; const F = newFolder('Folder');
+  const host = recs[0]; const F = newFolder('Folder'); F.open = true;
   const doIt = () => {
     const at = host.list.indexOf(host.L);
     for (const r of recs) { const i = r.list.indexOf(r.L); if (i >= 0) r.list.splice(i, 1); }

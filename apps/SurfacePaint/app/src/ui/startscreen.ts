@@ -11,6 +11,7 @@ import { listRecents, forgetRecent, type RecentProject } from '../io/recents';
 import { openProjectByName, openProjectPath, openProjectBlob } from '../io/project';
 import { samples, refreshSamples, type SampleProject } from '../library/previewmodels';
 import { showMenu } from './widgets';
+import { newProjectForm } from './dialogs';
 
 type Hooks = { newProject: () => void; openProject: () => void; confirmDiscard: () => Promise<boolean>; done?: () => void };
 
@@ -25,7 +26,8 @@ export async function openSample(x: SampleProject) {
 /** The start screen's contents. `hooks` are the New / Open dialogs (from dialogs.ts, which imports this file). */
 export function startScreen(hooks: Hooks): HTMLElement {
   const root = h('div.ss', { role: 'region', 'aria-label': 'Start' });
-  let tab: 'recent' | 'samples' = 'recent';
+  let tab: 'recent' | 'samples' | 'new' = 'recent';
+  let form: Awaited<ReturnType<typeof newProjectForm>> | null = null; let formBusy = false;
   let recents: RecentProject[] | null = null;
   // card size and grid / list, remembered
   const vs = { size: 130, view: 'grid' as 'grid' | 'list' };
@@ -62,11 +64,23 @@ export function startScreen(hooks: Hooks): HTMLElement {
 
   const draw = () => {
     const actions = h('div.ss-acts', {},
-      h('button.btn.primary', { type: 'button', html: icon('plus', 13) + '<span>New project…</span>', title: 'Start from a mesh (Ctrl+N)', onclick: () => hooks.newProject() }),
+      h('button.btn.primary', { type: 'button', html: icon('plus', 13) + '<span>New project</span>', title: 'Start from a mesh: the settings open here', onclick: () => { tab = 'new'; draw(); } }),
       h('button.btn', { type: 'button', html: icon('folder', 13) + '<span>Open…</span>', title: 'Open a project file (Ctrl+O)', onclick: () => hooks.openProject() }));
-    const tabs = h('div.ss-tabs', { role: 'group' }, tabBtn('recent', 'Recent', 'history'), tabBtn('samples', 'Sample projects', 'sphere'));
+    const tabs = h('div.ss-tabs', { role: 'group' }, tabBtn('recent', 'Recent', 'history'), tabBtn('samples', 'Sample projects', 'sphere'), tabBtn('new', 'New project', 'plus'));
     let body: HTMLElement;
-    if (tab === 'recent') {
+    if (tab === 'new') {
+      // the New project settings, right here (the same form as File › New)
+      body = h('div.ss-new', {}, h('span.dim', { text: 'Loading…' }));
+      const fill = (f: NonNullable<typeof form>) => {
+        const createBtn = h('button.btn.primary', { type: 'button', text: 'Create project' }) as HTMLButtonElement;
+        const go = async () => { if (formBusy) return; if (!(await hooks.confirmDiscard())) return; formBusy = true; createBtn.disabled = true; try { if (await f.create()) { form = null; hooks.done?.(); } } finally { formBusy = false; createBtn.disabled = false; } };
+        createBtn.addEventListener('click', go);
+        f.onPick = go; f.onReady = (ok) => { createBtn.disabled = !ok || formBusy; };
+        body.replaceChildren(f.el, h('div.ss-new-acts', {}, h('button.btn', { type: 'button', text: 'Back', onclick: () => { tab = 'recent'; draw(); } }), createBtn));
+        f.refresh();
+      };
+      if (form) fill(form); else void newProjectForm().then((f) => { form = f; if (tab === 'new') fill(f); });
+    } else if (tab === 'recent') {
       if (!recents) body = h('div.ss-grid.loading', {}, h('span.dim', { text: 'Loading…' }));
       else if (!recents.length) body = h('div.ss-empty', {}, h('b', { text: 'No recent projects yet' }), h('span', { text: 'Projects you save or open show up here. To try things out right away, open a sample project.' }),
         h('button.btn.small', { type: 'button', text: 'Show sample projects', onclick: () => { tab = 'samples'; draw(); } }));
@@ -75,6 +89,7 @@ export function startScreen(hooks: Hooks): HTMLElement {
       body = samples.length ? h('div.ss-grid', {}, ...samples.map(sampleCard))
         : h('div.ss-empty', {}, h('b', { text: 'No sample projects found' }), h('span', { text: 'They live in Library\\Presets\\Sample Projects.' }));
     }
+    root.classList.toggle('wide', tab === 'new');
     if (body.classList.contains('ss-grid')) { body.classList.toggle('list', vs.view === 'list'); body.style.setProperty('--ss', vs.size + 'px'); }
     // grid / list and the card size, like the Assets panel
     const views = h('div.shelf-views', {}, ...(['grid', 'list'] as const).map((v) => h('button.ib' + (vs.view === v ? '.on' : ''), { type: 'button', title: v === 'grid' ? 'Show as pictures' : 'Show as a list', 'aria-pressed': String(vs.view === v), html: icon(v === 'grid' ? 'texset' : 'log', 14), onclick: () => { vs.view = v; keep(); draw(); } })));
@@ -82,7 +97,7 @@ export function startScreen(hooks: Hooks): HTMLElement {
     const fill = () => sizeIn.style.setProperty('--p', ((vs.size - MIN) / (MAX - MIN)) * 100 + '%'); fill();
     sizeIn.addEventListener('input', () => { vs.size = +sizeIn.value; fill(); root.querySelector<HTMLElement>('.ss-grid')?.style.setProperty('--ss', vs.size + 'px'); keep(); });
     sizeIn.addEventListener('keydown', (e) => e.stopPropagation());
-    const more = h('div.ss-view', {}, views, h('div.tsize-box', { title: 'Picture size' }, h('span.tsize-ic', { html: icon('tilesS', 12) }), sizeIn, h('span.tsize-ic', { html: icon('tilesL', 14) })));
+    const more = tab === 'new' ? h('span') : h('div.ss-view', {}, views, h('div.tsize-box', { title: 'Picture size' }, h('span.tsize-ic', { html: icon('tilesS', 12) }), sizeIn, h('span.tsize-ic', { html: icon('tilesL', 14) })));
     const show = h('label.tg.ss-show', { title: 'Off: SurfacePaint opens the New project window at start instead' },
       h('input', { type: 'checkbox', checked: PREFS.startScreen !== false ? '' : undefined, onchange: (e: Event) => setPrefs({ startScreen: (e.target as HTMLInputElement).checked }) }), h('span.tg-box'), h('span.tg-lab', { text: 'Show at start' }));
     root.replaceChildren(

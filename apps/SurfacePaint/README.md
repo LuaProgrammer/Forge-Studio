@@ -50,7 +50,7 @@ Press the refresh button in the shelf after adding library files.
 
 ## Starting a project
 
-When SurfacePaint opens (and there is no unsaved work to recover) it shows the **start screen**: your recent projects as pictures (click one to open it, right-click to remove it from the list), **New project…**, **Open…**, and **Sample projects**. File › Start screen brings it back any time; untick *Show at start* (or Edit › Preferences) to get the New project window at start instead.
+When SurfacePaint opens (and there is no unsaved work to recover) it shows the **start screen**: your recent projects as pictures (click one to open it, right-click to remove it from the list), **New project** (its settings open right there, in the same panel: Back returns to the recent projects), **Open…**, and **Sample projects**. File › Start screen brings it back any time; untick *Show at start* (or Edit › Preferences) to get the New project window at start instead.
 
 **Sample projects** are ready-made projects to try tools on, in `Library\Presets\Sample Projects`: **Meet Mat** (a head with sharp edges and bevels, a body and a base as three texture sets) and **Suzanne** (Blender's monkey head, one texture set). Each has baked curvature and occlusion, smart materials, a paint layer on top and camera presets. Opening one gives you a copy: Save puts it in Projects and the sample stays as it was.
 
@@ -83,7 +83,7 @@ If the mesh had no UVs (or you pressed *Generate new UVs*), tick **Mesh with the
 
 The default layout matches Substance Painter 9/10: the Assets panel on the left, the 2D and 3D views in the middle, and the Texture set list, Layers / Texture set settings and Properties on the right. Display settings, History and Log sit in the side bar on the far right.
 
-- **Move any panel** by dragging its tab: onto another panel to become a tab, onto its top or bottom half to stack above or below, to the left, right or bottom edge of the viewport to dock there, onto the side bar, or into the viewport to float it.
+- **Move any panel** by dragging its tab. Over another panel, over a floating window or over the viewport a **compass** appears in the middle: drop on its centre to join that panel as a tab (over the viewport: float it), or on an arrow to dock above, below or beside it (over the viewport: dock at its left, right or bottom). Over a tab strip the other tabs slide aside and the tab drops right there, which also **reorders** tabs. Drop on the side bar to tuck it away, or anywhere else over the viewport to float it.
 - **Window › Workspace** switches between layouts (Substance default, Substance classic, Properties on the left, Big viewport) and saves your own.
 - Closed panels come back from the **Window** menu.
 - F1 shows 2D + 3D, Shift+F2 3D only, F3 2D only, F4 swaps them. The sun button in the 3D header turns the emissive glow preview on and off.
@@ -171,7 +171,10 @@ Hover a tool in the tool strip for a card that explains it and how to use it (it
 - **Transform** (Properties, every paint layer, fill layer and folder): offset, rotation and scale in the UV square, mirror X / Y, *Repeat* or *Empty* where the content leaves a gap, and *Move the mask too*. A folder's transform moves everything inside it. On a paint layer, *Apply to the paint* moves the pixels for good so new strokes land under the cursor again.
 - **Texture set resolution**: the size beside each set in the Texture set list is a menu; each set can have its own size (Texture set settings › Size changes the selected set, *Use this size for every set* all of them).
 - **Texture sets in the viewport**: hovering a set in the list hatches it in blue on the model. Hold **Ctrl+Alt** over the model to see which set is under the cursor; **Ctrl+Alt+click** paints that set. With a brush over another set, a note at the bottom says so. Right-click a set › *Focus the camera on it*.
-- **Double-click** a folder (or its arrow) to fold or unfold it; on a layer with mask effects it shows or hides them.
+- **Folders** show a rounded folder icon with the fold arrow inside; click it (or double-click the row) to fold or unfold. Its colour tag colours the icon (white without one). New folders, smart materials included, start folded; *Group into folder* keeps the grouped layers in view.
+- **Sub-layers**: a layer with mask effects has an arrow on the left, beside its eye, that shows or hides them (double-clicking the row does too).
+- **Dropping assets on the model**: with several texture sets, the set under the cursor is outlined as a wireframe while you drag a material, smart material, smart mask, generator or filter; it lands in that set, which becomes the one being painted. Hold Ctrl to apply a material only to the part under the cursor.
+- **Fill normal as a colour**: with no normal map, a fill layer's Normal channel is one colour (#8080FF is flat; more red tilts it right, more green up), like Substance's uniform normal.
 - **Layer effects** (right-click › *Add layer effect*, or the Effects tab): Hue / saturation, Levels, Brightness / contrast, Blur, Sharpen, Warp and Invert on the layer's own paint or fill, before it blends. Layers with effects show a purple **fx**.
 - **Fill projection**: UV, tri-planar, planar, spherical or cylindrical (with the axis).
 - **New generators**: Light (the lit side), Edge wear chipped / soft, Sun bleach, Grime streaks and **Ink lines** (toon outline on creases and part borders). Right-click the empty layer list › *Add ink outline layer* sets one up in one click.
@@ -191,6 +194,8 @@ Tool 4 lights up the faces under the cursor, in the 3D view and in the 2D (UV) v
 With symmetry on, a decal and its mirrored copy are cut at the mirror plane so the halves meet in the middle; turning that mirror off removes the copy.
 
 **Decals with maps**: a folder in `Library\Custom Imports\Decals` holding one picture's maps (`Sign_Color.png`, `Sign_Opacity.png`, `Sign_NormalGL.png`, `Sign_Roughness.png`, height, metallic, emissive…) shows as **one** decal named after the folder. Placing it (or picking it for the selected decal) brings every map: the colour map is the picture, the opacity map cuts its shape, and roughness, normal, height, metallic and emissive come from their maps. The Add assets window imports such a set as one decal (it guesses so when there is an opacity map).
+
+**Decal channels** are blocks like the Cut-out one: drop an image on a channel (or click it to pick one) and that channel paints from it, inside the decal's shape; × removes it. The small button on each block switches the channel to the decal's own picture, one colour (base colour) or off, and its values (dark and light parts, strength) sit under the block.
 
 Tool 5 (or D). Pick an image (a Decal or Alpha from the shelf, or **Import image…**) or switch the source to **Text**, then click the model. Text can use the built-in fonts or any font installed on this PC (they are listed from your Windows Fonts folders), with bold, italic, outline, letter spacing, several lines and a bend along an arc.
 

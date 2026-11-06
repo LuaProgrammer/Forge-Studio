@@ -447,7 +447,6 @@ div.lrow.msel, div.tsl-row.msel { background: #22374f; box-shadow: inset 2px 0 0
 .card-flag { position: absolute; top: 6px; left: 6px; color: var(--warn); }
 .shelf-warn { grid-column: 1 / -1; display: flex; gap: 6px; align-items: flex-start; font-size: 12px; color: var(--warn); background: rgba(227, 163, 59, .08); border-radius: 3px; padding: 6px 8px; user-select: text; }
 .shelf-grid .empty { grid-column: 1 / -1; }
-body.dragging-asset .viewport::after { content: ''; position: absolute; inset: 0; box-shadow: inset 0 0 0 2px var(--accent); pointer-events: none; }
 
 /* ------------------------------------------------------------- status bar */
 .status { display: flex; align-items: center; gap: 16px; padding: 0 10px; background: var(--head); border-top: 1px solid var(--line); font-size: 11.5px; color: var(--faint); white-space: nowrap; overflow: hidden; }
@@ -1312,3 +1311,60 @@ canvas.bk-ic { width: 16px !important; height: 16px !important; }
 .np-adv > summary { cursor: pointer; font-weight: 600; color: var(--text-hi); padding: 2px 0 8px; user-select: none; }
 .np-base { display: flex; flex-direction: column; gap: 4px; }
 .np-bake { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 12px; margin-bottom: 4px; }
+
+/* the New project page of the start screen */
+.ss.wide { width: min(700px, 100%); }
+.ss-new { max-height: min(640px, calc(100vh - 180px)); overflow: auto; padding-right: 4px; scrollbar-width: thin; }
+.ss-new .np-list { max-height: 170px; }
+.ss-new-acts { position: sticky; bottom: 0; display: flex; justify-content: flex-end; gap: 6px; padding: 8px 0 2px; background: var(--panel); }
+
+/* decal channels as drop blocks (like the Cut-out one) */
+.chs-blk { display: flex; flex-direction: column; gap: 4px; }
+.chs-blk + .chs-blk { margin-top: 4px; }
+.chs-blk .slot.chslot { grid-template-columns: 44px minmax(0, 1fr) auto auto; }
+.chs-blk .slot-thumb.none { display: grid; place-items: center; color: var(--faint); background: #1c1c1c; }
+.chs-blk.off .slot.chslot { border-style: dashed; background: none; }
+.chs-blk.off .slot-name { color: var(--muted); }
+.chs-blk .chs-pair, .chs-blk > .sl { padding-left: 9px; }
+
+/* folders: the folder icon (in its tag colour) is the fold button; the arrow beside the eye folds sub-layers */
+.lthumb.main.folder { background: none; border: 0; padding: 0; display: grid; place-items: center; cursor: pointer; box-shadow: none; }
+.lthumb.main.folder:hover svg { filter: brightness(1.12) drop-shadow(0 0 2px rgba(255,255,255,.18)); }
+.lrow.folder.tagged .eye { background: none; }
+.caret { cursor: pointer; }
+.caret:hover { color: var(--text-hi); }
+.caret .ic, .caret svg { transition: transform .12s; }
+.caret.open svg { transform: rotate(90deg); }
+
+/* the Tool Properties tabs: a quick bubble right under the button (no waiting for the browser's tooltip) */
+.tooltab { position: relative; }
+.tooltab[data-tip]::after { content: attr(data-tip); position: absolute; top: calc(100% + 5px); left: 50%; transform: translate(-50%, -2px); z-index: 30;
+  padding: 3px 7px; border-radius: 3px; background: #111; color: var(--text-hi); border: 1px solid #3a3a3a; font-size: 11px; white-space: nowrap;
+  pointer-events: none; opacity: 0; transition: opacity .08s, transform .08s; box-shadow: 0 2px 6px rgba(0,0,0,.45); }
+.tooltab[data-tip]::before { content: ''; position: absolute; top: calc(100% + 1px); left: 50%; margin-left: -4px; border: 4px solid transparent; border-bottom-color: #3a3a3a; z-index: 31; opacity: 0; transition: opacity .08s; pointer-events: none; }
+.tooltab[data-tip]:hover::after { opacity: 1; transform: translate(-50%, 0); transition-delay: .12s; }
+.tooltab[data-tip]:hover::before { opacity: 1; transition-delay: .12s; }
+.tooltabs .tooltab:first-child[data-tip]::after { left: 0; transform: translate(0, -2px); }
+.tooltabs .tooltab:first-child[data-tip]:hover::after { transform: translate(0, 0); }
+.tooltabs .tooltab:last-child[data-tip]::after { left: auto; right: 0; transform: translate(0, -2px); }
+.tooltabs .tooltab:last-child[data-tip]:hover::after { transform: translate(0, 0); }
+
+/* docking: the tab being dragged, its stand-in in another strip, and the compass */
+.dtab.dsrc { opacity: .35; }
+.dtab.dsrc.dsrc-in, .dtab.dph { opacity: 1; background: #3a3a3a; color: var(--text-hi); box-shadow: inset 0 2px 0 var(--accent), 0 0 0 1px var(--accent-hi); z-index: 2; position: relative; }
+.dtab.dph { pointer-events: none; }
+.dcompass { position: fixed; z-index: 1150; width: 0; height: 0; pointer-events: none; }
+.dc-b { position: absolute; width: 34px; height: 34px; margin: -17px 0 0 -17px; border-radius: 4px; background: rgba(28, 28, 28, .92); border: 1px solid #4a4a4a; box-shadow: 0 3px 10px rgba(0,0,0,.5); display: grid; place-items: center; }
+.dc-b[hidden] { display: none; }
+.dc-b.on { background: var(--accent); border-color: var(--accent-hi); }
+.dc-t { transform: translateY(-40px); } .dc-b.dc-b { } .dc-l { transform: translateX(-40px); } .dc-r { transform: translateX(40px); }
+.dcompass .dc-b[data-dir="b"] { transform: translateY(40px); }
+.dc-pane { width: 20px; height: 20px; border: 1.5px solid #cfcfcf; border-radius: 2px; position: relative; display: block; }
+.dc-pane::after { content: ''; position: absolute; background: #cfcfcf; opacity: .85; }
+.dc-pane.c::after { inset: 3px; }
+.dc-pane.t::after { left: 0; right: 0; top: 0; height: 45%; }
+.dc-pane.b::after { left: 0; right: 0; bottom: 0; height: 45%; }
+.dc-pane.l::after { top: 0; bottom: 0; left: 0; width: 45%; }
+.dc-pane.r::after { top: 0; bottom: 0; right: 0; width: 45%; }
+.dc-b.on .dc-pane { border-color: #fff; } .dc-b.on .dc-pane::after { background: #fff; }
+.nrm-uni > .dim.small { font-size: 11px; margin-top: 4px; line-height: 1.35; }

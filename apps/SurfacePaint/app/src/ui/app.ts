@@ -11,7 +11,8 @@ import { openSymPanel } from '../painting/sympanel';
 import { symActive } from '../painting/symmetry';
 import { S, S0, ToolId, Layer, activeLayer, CH, CH_LABEL, CH_DOT } from '../core/state';
 import { GPU } from '../gl/gpu';
-import { TS } from '../layers/sets';
+import { TS, switchSet } from '../layers/sets';
+import { wireSet, setAtScreen, setNotice } from '../viewport/sethighlight';
 import { RES, requestRender, meshMaps } from '../core/core';
 import { M } from '../core/model';
 import { H, history } from '../core/history';
@@ -588,32 +589,44 @@ function buildStatus(el: HTMLElement) {
 // ---------------------------------------------------------------- drag and drop onto the viewport
 function setupDrops(vp: HTMLElement, zone: HTMLElement) {
   let depth = 0;
+  // an asset from the shelf needs no banner: the texture set under the cursor shows as a wireframe (that is where it
+  // lands, and that set is the one being painted afterwards); with Ctrl, the part under the cursor lights up instead
+  const isAsset = (e: DragEvent) => (e.dataTransfer?.types || []).includes(ASSET_MIME);
+  const endHints = () => { hideDropPart(); wireSet(-1); setNotice(null); };
   vp.addEventListener('dragenter', (e) => {
     const t = e.dataTransfer?.types || [];
-    if (t.includes(ASSET_MIME) || t.includes('Files')) { depth++; zone.hidden = false; zone.textContent = t.includes('Files') ? (S.mode === 'bake' ? 'Drop a high poly mesh to bake its detail onto this model' : 'Drop a mesh (FBX, OBJ, GLB, or a glTF with its files) or a SurfacePaint project') : 'Drop to add it · hold Ctrl to apply a material only to the part under the cursor'; e.preventDefault(); }
+    if (!t.includes(ASSET_MIME) && !t.includes('Files')) return;
+    depth++; e.preventDefault();
+    if (t.includes('Files') && !t.includes(ASSET_MIME)) { zone.hidden = false; zone.textContent = S.mode === 'bake' ? 'Drop a high poly mesh to bake its detail onto this model' : 'Drop a mesh (FBX, OBJ, GLB, or a glTF with its files), a SurfacePaint project or a picture'; }
   });
   let lastHint = 0;
   vp.addEventListener('dragover', (e) => {
     const t = e.dataTransfer?.types || [];
     if (!t.includes(ASSET_MIME) && !t.includes('Files')) return;
     e.preventDefault();
-    if (!t.includes(ASSET_MIME) || performance.now() - lastHint < 90) return;
+    if (!isAsset(e) || performance.now() - lastHint < 60) return;
     lastHint = performance.now();
-    // Ctrl over the model: the part it would go on lights up (like the polygon fill highlight)
+    if (!M.model) return;
     const ctrl = e.ctrlKey || e.metaKey;
-    const hex = ctrl ? showDropPart(e.clientX, e.clientY) : (hideDropPart(), null);
-    zone.innerHTML = ctrl
-      ? (hex ? 'Release to apply it only to the highlighted part' : meshMaps.id ? 'Release over the model to apply it only to the part under the cursor' : 'Release over the model to apply it only to the part under the cursor (bakes the ID map first)')
-      : 'Drop to add it · hold <b>Ctrl</b> to apply a material only to the part under the cursor';
+    if (ctrl) { wireSet(-1); const hex = showDropPart(e.clientX, e.clientY); setNotice(hex ? 'Release to apply it only to the highlighted part' : 'Ctrl: point at a part of the model to apply it only there'); return; }
+    hideDropPart();
+    const i = TS.sets.length > 1 ? setAtScreen(e.clientX, e.clientY) : -1;
+    wireSet(i);
+    setNotice(TS.sets.length > 1 ? (i >= 0 ? `Drops into texture set “${TS.sets[i].name}”` : 'Point at the texture set to drop it into') : null);
   });
-  vp.addEventListener('dragleave', () => { depth = Math.max(0, depth - 1); if (!depth) { zone.hidden = true; hideDropPart(); } });
+  vp.addEventListener('dragleave', () => { depth = Math.max(0, depth - 1); if (!depth) { zone.hidden = true; endHints(); } });
   vp.addEventListener('drop', async (e) => {
-    e.preventDefault(); depth = 0; zone.hidden = true; hideDropPart();
+    e.preventDefault(); depth = 0; zone.hidden = true; endHints();
     const id = e.dataTransfer?.getData(ASSET_MIME);
     if (id) {
       const a: any = findAsset(id); if (!a) return;
       // Ctrl + drop: only on the part (ID colour) under the cursor, like Substance Painter
       if ((e.ctrlKey || e.metaKey) && (id.startsWith('smart:') || id.startsWith('mat:'))) { C.addMaterialOnId(id.startsWith('smart:') ? 'smart' : 'mat', a, e.clientX, e.clientY); return; }
+      // the texture set under the cursor gets it (and becomes the one being painted)
+      if (M.model && TS.sets.length > 1 && /^(smart|mat|smask|gen|filt):/.test(id)) {
+        const i = setAtScreen(e.clientX, e.clientY);
+        if (i >= 0 && i !== TS.cur) { switchSet(i); setNotice(`Now painting “${TS.sets[i].name}”`, 1800); }
+      }
       if (id.startsWith('smart:')) { C.addSmart(a); return; }
       if (id.startsWith('smask:')) { C.applySmartMask(a.doc); return; }
       if (id.startsWith('gen:')) { C.addGeneratorAsset(activeLayer(), a); return; }

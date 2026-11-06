@@ -27,7 +27,7 @@ type Cat = 'all' | 'favs' | 'smart' | 'materials' | 'alphas' | 'procedural' | 'd
 const CATS: { id: Cat; label: string; icon: string; g: number }[] = [
   { id: 'all', label: 'All assets', icon: 'texset', g: 0 }, { id: 'favs', label: 'Favourites', icon: 'star', g: 0 },
   { id: 'materials', label: 'Materials', icon: 'sphere', g: 1 }, { id: 'smart', label: 'Smart materials', icon: 'smart', g: 1 }, { id: 'smartmasks', label: 'Smart masks', icon: 'mask', g: 1 },
-  { id: 'alphas', label: 'Alphas', icon: 'alpha', g: 2 }, { id: 'procedural', label: 'Procedural brushes', icon: 'settings', g: 2 }, { id: 'decals', label: 'Decals', icon: 'decal', g: 2 }, { id: 'brushes', label: 'Brush presets', icon: 'brush', g: 2 },
+  { id: 'alphas', label: 'Alphas', icon: 'alpha', g: 2 }, { id: 'procedural', label: 'Procedural brushes', icon: 'texture', g: 2 }, { id: 'decals', label: 'Decals', icon: 'decal', g: 2 }, { id: 'brushes', label: 'Brush presets', icon: 'brush', g: 2 },
   { id: 'generators', label: 'Generators', icon: 'gen', g: 3 }, { id: 'filters', label: 'Filters', icon: 'filter', g: 3 },
   { id: 'hdris', label: 'Environments', icon: 'env', g: 4 },
 ];

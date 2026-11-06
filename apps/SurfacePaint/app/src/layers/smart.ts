@@ -99,7 +99,7 @@ function build(sl: SmartLayer, warn: string[], pairs: Map<string, string>): Laye
 /** Add a smart material to the active texture set as one folder (one undo step). Returns names of missing materials. */
 export function applySmart(doc: SmartDoc, at?: { list: Layer[]; index: number }) {
   const warn: string[] = [];
-  const folder = newFolder(doc.name) as FolderLayer; folder.open = true; const pairs = new Map<string, string>();
+  const folder = newFolder(doc.name) as FolderLayer; folder.open = false; const pairs = new Map<string, string>();
   for (const sl of doc.layers) folder.children.push(build(sl, warn, pairs));
   insertLayer(folder, at, 'add smart material');
   syncLayerTextures();

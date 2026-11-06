@@ -182,7 +182,7 @@ export function decalSections(rerender: () => void): HTMLElement[] {
     const styleOf = Object.keys(DECAL_STYLES).find((k) => JSON.stringify(DECAL_STYLES[k].chans()) === JSON.stringify(DECAL_CH.reduce((o, c) => ({ ...o, [c]: chans[c] }), {})));
     mk.push(h('div.decal-styles', {}, ...Object.entries(DECAL_STYLES).map(([k, s]) => h('button.btn.small.ibtn' + (styleOf === k ? '.on' : ''), { type: 'button', title: s.title, html: icon(s.icon, 13) + `<span>${s.label}</span>`,
       onclick: () => edit('decal style ' + s.label.toLowerCase(), (x) => { if (x) x.chs = s.chans(); }, true, rerender) }))),
-      h('div.decal-maps-head', {}, sub('Channels'), helpTip(`Each channel paints from:<br><b>Picture</b>: the decal's own image or text. For base colour, its colours; for the others, its brightness: the left slider is the value where it is dark, the right one where it is light (the same on both: one value).<br><b>Colour</b>: one plain colour (base colour).<br><b>Image</b>: a picture of its own for that channel (a normal map, a roughness map…), drawn where the decal sits, inside its shape. Click the slot to pick one, or drop one on it.<br><b>Off</b>: the surface underneath keeps that channel.<br><br>Normal from the picture raises its outline (negative sinks it).`, 'Decal channels')),
+      h('div.decal-maps-head', {}, sub('Channels'), helpTip(`Drop an image on a channel (a normal map, a roughness map…), or click it to pick one: that channel paints from it, inside the decal's shape.<br>The small button on each switches it to the decal's own <b>Picture</b> (for base colour its colours, for the others its brightness: dark and light parts), one <b>Colour</b> (base colour) or <b>Off</b> (the surface underneath keeps that channel).<br><br>Normal from the picture raises its outline (negative sinks it).`, 'Decal channels')),
       ...DECAL_CH.map((ch) => decalChanRow(d, ch, rerender)));
   } else mk.push(note('New pictures start as a <b>Sticker</b> (their colours and their own roughness), text as <b>Paint</b> (colours only). Select a decal to change what it paints.', 'dim'));
   out.push(section('Material', mk, { id: 'decal-mat' }));
@@ -191,33 +191,69 @@ export function decalSections(rerender: () => void): HTMLElement[] {
 }
 
 const SRC_LABEL: Record<ChanSrc, string> = { pic: 'Picture', value: 'Colour', map: 'Image', off: 'Off' };
-/** One channel of a decal: its source (picture, colour, image of its own, off) and its value(s). */
+/** One channel of a decal as a block like the Cut-out one: drop an image on it (or click to pick one) and the channel
+ *  paints from that image; the small button switches it to the decal's own picture, one colour, or off. Values (dark /
+ *  light parts, strength, colour) sit under the block while the channel is on. */
 function decalChanRow(d: Decal, ch: Ch, rerender: () => void): HTMLElement {
   const c = decalChans(d)[ch] || { src: 'off', lo: 0, hi: 0 };
   // decals from before the channel rows get their own settings at the first change
   const setC = (label: string, fn: (c: DecalChan) => void, re = false) => edit(label, (x) => { if (!x) return; const all = (x.chs ||= JSON.parse(JSON.stringify(decalChans(x)))); const cc = (all[ch] ||= { src: 'off', lo: 0, hi: 0 }); fn(cc); }, re, re ? rerender : undefined);
-  const srcs: ChanSrc[] = ch === 'color' ? ['pic', 'value', 'map', 'off'] : ['pic', 'map', 'off'];
   const label = ch === 'normal' ? 'Normal' : CH_LABEL[ch];
-  const srcBtn = h('button.chs-src' + (c.src === 'off' ? '.off' : ''), { type: 'button', title: 'Where this channel’s value comes from', html: icon('chevronDown', 9) }, h('span', { text: SRC_LABEL[c.src] }));
-  srcBtn.addEventListener('click', () => showMenuBeside(srcs.map((s) => ({ label: SRC_LABEL[s], checked: c.src === s, run: () => setC('decal ' + label.toLowerCase() + ' source', (cc) => {
-    cc.src = s;
-    // a sensible value when a channel comes on
-    if (s !== 'off' && c.src === 'off') { const dv: Record<string, [number, number]> = { rough: [0.45, 0.45], metal: [0, 0], height: [0.5, 0.8], normal: [1, 1], emis: [1, 1] }; const v = dv[ch]; if (v) { cc.lo = v[0]; cc.hi = v[1]; } }
+  const m = decalMaps(d)?.[ch];
+  const setMap = (img: ChannelImage | null) => edit(img ? 'decal map' : 'remove decal map', (x) => {
+    if (!x) return;
+    const kind = x.src.kind; const by = (x.mapsBy ||= {});
+    const all = (x.chs ||= JSON.parse(JSON.stringify(decalChans(x)))); const cc = (all[ch] ||= { src: 'off', lo: 0, hi: 1 });
+    if (img) {
+      (by[kind] ||= {})[ch] = { url: img.url, rel: img.rel, name: img.name, embedKey: img.embedKey, flipG: img.flipG };
+      cc.src = 'map'; if (ch === 'height' && Math.abs(cc.hi - cc.lo) < 0.05) { cc.lo = 0.5; cc.hi = 0.8; } else if (ch !== 'height' && ch !== 'normal' && cc.lo === cc.hi) { cc.lo = 0; cc.hi = 1; }
+    } else {
+      if (by[kind]) { delete by[kind]![ch]; if (!Object.keys(by[kind]!).length) delete by[kind]; if (!by.image && !by.text) x.mapsBy = undefined; }
+      if (cc.src === 'map') cc.src = ch === 'color' ? 'pic' : 'off';
+    }
+  }, true, rerender);
+  const setSrc = (s: ChanSrc) => setC('decal ' + label.toLowerCase() + ' source', (cc) => {
+    const was = cc.src; cc.src = s;
+    if (s !== 'off' && was === 'off') { const dv: Record<string, [number, number]> = { rough: [0.45, 0.45], metal: [0, 0], height: [0.5, 0.8], normal: [1, 1], emis: [1, 1] }; const v = dv[ch]; if (v) { cc.lo = v[0]; cc.hi = v[1]; } }
     if (s === 'value' && !cc.color) cc.color = '#ffffff';
-  }, true) })), srcBtn));
-  const head = h('div.chs-head', {}, h('span.chdot', { style: { background: CH_DOT[ch] } }), h('span.chs-name', { text: label }), h('div.grow'), srcBtn);
+  }, true);
+  // the block
+  const pic = c.src === 'pic' && d.src.url ? d.src.url : null;
+  const thumb = c.src === 'map' && m ? h('span.slot-thumb.checker', {}, h('img', { src: m.url, alt: '' }))
+    : c.src === 'value' ? h('span.slot-thumb', {}, h('span.swatch', { style: { background: c.color || '#ffffff' } }))
+    : pic ? h('span.slot-thumb.checker', {}, h('img', { src: pic, alt: '' })) : h('span.slot-thumb.none', { html: icon(c.src === 'pic' && d.src.kind === 'text' ? 'text' : 'srcImage', 16) });
+  const subText = c.src === 'map' ? (m ? m.name : 'Image missing · drop one here')
+    : c.src === 'value' ? 'One colour · ' + (c.color || '#ffffff').toUpperCase()
+    : c.src === 'pic' ? (ch === 'color' ? 'The decal’s own colours' : ch === 'normal' ? 'Its outline raised' : 'From the decal’s brightness')
+    : 'Off · drop an image or click to pick one';
+  const modes: ChanSrc[] = ch === 'color' ? ['pic', 'value', 'off'] : ['pic', 'off'];
+  const modeBtn = h('button.chs-src' + (c.src === 'off' ? '.off' : ''), { type: 'button', title: 'Where this channel comes from', html: icon('chevronDown', 9) }, h('span', { text: SRC_LABEL[c.src] }));
+  modeBtn.addEventListener('click', (e) => { e.stopPropagation(); showMenuBeside([
+    ...modes.map((s) => ({ label: SRC_LABEL[s], checked: c.src === s, run: () => setSrc(s) })),
+    { label: m ? 'Its image (' + m.name + ')' : 'Pick an image…', checked: c.src === 'map', run: () => { if (m) setSrc('map'); else pick(); } },
+  ], modeBtn); });
+  const clear = c.src === 'map' && m ? h('button.ib.mini', { type: 'button', title: 'Remove this image', html: icon('close', 11) }) : null;
+  clear?.addEventListener('click', (e) => { e.stopPropagation(); setMap(null); });
+  const block = h('div.slot.chslot' + (c.src === 'off' ? '.chs-off' : c.src === 'map' ? '.mapped' : ''), { role: 'button', tabindex: 0, title: `${label}: drop an image here, or click to pick one` },
+    h('span.chdot', { style: { background: CH_DOT[ch] } }), thumb,
+    h('div.slot-text', {}, h('div.slot-name', { text: label }), h('div.slot-sub', { text: subText })), modeBtn, clear || '');
+  const pick = () => pickAnyImage(block, ch, (img) => setMap(img));
+  block.addEventListener('click', pick);
+  block.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } });
+  block.addEventListener('dragover', (e) => { const t = e.dataTransfer?.types || []; if (t.includes(ASSET_MIME) || t.includes('Files')) { e.preventDefault(); e.stopPropagation(); block.classList.add('drop'); } });
+  block.addEventListener('dragleave', () => block.classList.remove('drop'));
+  block.addEventListener('drop', (e) => { block.classList.remove('drop'); e.preventDefault(); e.stopPropagation(); const img = droppedImage(e, ch); if (img) setMap(img); });
+  // values under the block
   const body: (HTMLElement | null)[] = [];
   const fmtV = (v: number) => (ch === 'height' ? (Math.abs(v - 0.5) < 0.005 ? 'flat' : (v > 0.5 ? '+' : '') + ((v - 0.5) * 2).toFixed(2)) : v.toFixed(2));
-  if (c.src === 'map') body.push(decalMapSlot(d, ch, rerender));
   if (c.src === 'value') body.push(colorRow('Colour', () => decalChans(d).color?.color || '#ffffff', (v) => setC('decal colour', (cc) => { cc.color = v; })));
   if (ch === 'normal' && c.src !== 'off') body.push(slider({ label: 'Strength', min: -3, max: 3, step: 0.05, def: 1, get: () => decalChans(d).normal?.hi ?? 1, set: (v) => setC('decal normal strength', (cc) => { cc.hi = v; }), fmt: (v) => (v > 0 ? '+' : '') + v.toFixed(2), title: c.src === 'pic' ? 'How far the outline is raised (negative: sunk into the surface)' : 'How strongly the normal map tilts the surface' }));
   else if (ch !== 'color' && (c.src === 'pic' || c.src === 'map')) {
-    const [mn, mx] = ch === 'height' ? [0, 1] : ch === 'emis' ? [0, 1] : [0, 1];
     body.push(h('div.chs-pair', {},
-      slider({ label: 'Dark parts', min: mn, max: mx, step: 0.01, def: c.lo, get: () => decalChans(d)[ch]?.lo ?? 0, set: (v) => setC('decal ' + label.toLowerCase(), (cc) => { cc.lo = v; }), fmt: fmtV, title: `${label} where the ${c.src === 'map' ? 'image' : 'picture'} is dark` }),
-      slider({ label: 'Light parts', min: mn, max: mx, step: 0.01, def: c.hi, get: () => decalChans(d)[ch]?.hi ?? 0, set: (v) => setC('decal ' + label.toLowerCase(), (cc) => { cc.hi = v; }), fmt: fmtV, title: `${label} where the ${c.src === 'map' ? 'image' : 'picture'} is light (the same as the dark parts: one value)` })));
+      slider({ label: 'Dark parts', min: 0, max: 1, step: 0.01, def: c.lo, get: () => decalChans(d)[ch]?.lo ?? 0, set: (v) => setC('decal ' + label.toLowerCase(), (cc) => { cc.lo = v; }), fmt: fmtV, title: `${label} where the ${c.src === 'map' ? 'image' : 'picture'} is dark` }),
+      slider({ label: 'Light parts', min: 0, max: 1, step: 0.01, def: c.hi, get: () => decalChans(d)[ch]?.hi ?? 0, set: (v) => setC('decal ' + label.toLowerCase(), (cc) => { cc.hi = v; }), fmt: fmtV, title: `${label} where the ${c.src === 'map' ? 'image' : 'picture'} is light (the same as the dark parts: one value)` })));
   }
-  return h('div.chs-row' + (c.src === 'off' ? '.off' : ''), {}, head, ...body.filter(Boolean) as HTMLElement[]);
+  return h('div.chs-blk' + (c.src === 'off' ? '.off' : ''), {}, block, ...body.filter(Boolean) as HTMLElement[]);
 }
 const DECAL_MAPS: Ch[] = ['color', 'height', 'rough', 'metal', 'normal', 'emis', 'opacity'];
 /** One channel's map slot on a decal: click to pick any image, drop one on it, × to remove it. */

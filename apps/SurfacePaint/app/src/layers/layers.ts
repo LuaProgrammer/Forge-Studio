@@ -45,7 +45,7 @@ export function newFillLayer(name?: string, fill?: FillParams): FillLayer {
 }
 export function newFolder(name?: string): FolderLayer {
   const id = uid();
-  return { id, name: name || nextLayerName('Folder'), type: 'folder', visible: true, chb: perCh(0), cho: perCh(1), mask: null, children: [], open: true, passthrough: true, thumbDirty: true };
+  return { id, name: name || nextLayerName('Folder'), type: 'folder', visible: true, chb: perCh(0), cho: perCh(1), mask: null, children: [], open: false, passthrough: true, thumbDirty: true };
 }
 
 // ---------------------------------------------------------------- masks (data; evaluation lives in masks.ts)
@@ -207,7 +207,7 @@ export function refreshColorLinks(): boolean {
 export function fillUniform(L: FillLayer, ch: Ch): number[] {
   const v = L.fill.ch[ch].v;
   if (ch === 'color') { const [r, g, b] = hexToRgb(fillColorHex(L)); return [r, g, b, 1]; }
-  if (ch === 'normal') return [0.5, 0.5, 1, 1];
+  if (ch === 'normal') { const nc = (L.fill.ch.normal as any).nc; if (!nc) return [0.5, 0.5, 1, 1]; const [r, g, b] = hexToRgb(nc); return [r, g, b, 1]; }
   return [v, v, v, 1];
 }
 
@@ -452,8 +452,8 @@ export function moveLayer(L: Layer, toList: Layer[], toIndex: number) {
 }
 /** Wrap the selected layer in a new folder. */
 export function groupIntoFolder(L = activeLayer()) {
-  const F = newFolder('Folder');
-  if (!L) { insertLayer(F, undefined, 'new folder'); return; }
+  const F = newFolder('Folder'); F.open = true;   // the layers just grouped stay in sight
+  if (!L) { F.open = false; insertLayer(F, undefined, 'new folder'); return; }
   const f = findLayer(L.id)!; const list = f.list; const index = f.index;
   const doIt = () => { list.splice(list.indexOf(L), 1, F); F.children = [L]; S.active = F.id; markAll(); bus.emit('layers'); };
   const undoIt = () => { list.splice(list.indexOf(F), 1, L); F.children = []; S.active = L.id; markAll(); bus.emit('layers'); };

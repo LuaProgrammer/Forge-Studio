@@ -259,53 +259,134 @@ function renderFly() {
 }
 
 // ---------------------------------------------------------------- dragging tabs
-type Target = { kind: 'tab'; area: Area | 'float'; gi: number } | { kind: 'split'; area: Area; gi: number; after: boolean } | { kind: 'edge'; area: Area } | { kind: 'bar' } | { kind: 'float'; x: number; y: number };
+// Like Substance and Roblox Studio: over a tab strip the tabs make room and the tab slides into place (drop it there to
+// reorder or join that group); over a panel or the 3D view a compass shows where it can dock (centre: join as a tab /
+// float; arrows: dock on that side). Anywhere else over the 3D view it floats.
+type Target = { kind: 'tab'; area: Area | 'float'; gi: number; index?: number } | { kind: 'split'; area: Area; gi: number; after: boolean } | { kind: 'edge'; area: Area } | { kind: 'bar' } | { kind: 'float'; x: number; y: number };
+type Dir = 'c' | 't' | 'b' | 'l' | 'r';
+let compass: HTMLElement | null = null;
+function makeCompass() {
+  const btn = (d: Dir, ic: string, title: string) => h('div.dc-b.dc-' + d, { 'data-dir': d, title, html: ic });
+  const pane = (cls: string) => `<span class="dc-pane ${cls}"></span>`;
+  return h('div.dcompass', {},
+    btn('t', pane('t'), 'Dock above'), btn('l', pane('l'), 'Dock on the left'), btn('c', pane('c'), 'Join as a tab'), btn('r', pane('r'), 'Dock on the right'), btn('b', pane('b'), 'Dock below'));
+}
+/** The compass over one container: which arrows it offers, where it sits. */
+function showCompass(r: DOMRect, dirs: Dir[], centreTitle: string) {
+  if (!compass) return;
+  compass.hidden = false;
+  compass.style.left = r.left + r.width / 2 + 'px'; compass.style.top = r.top + r.height / 2 + 'px';
+  compass.querySelectorAll<HTMLElement>('.dc-b').forEach((b) => { b.hidden = !dirs.includes(b.dataset.dir as Dir); if (b.dataset.dir === 'c') b.title = centreTitle; });
+}
+function compassDir(x: number, y: number): Dir | null {
+  if (!compass || compass.hidden) return null;
+  for (const b of compass.querySelectorAll<HTMLElement>('.dc-b')) { if (b.hidden) continue; const r = b.getBoundingClientRect(); if (inside(r, x, y)) return b.dataset.dir as Dir; }
+  return null;
+}
+const groupsOf = (a: Area) => (a === 'bottom' ? L.bottom : col(a)).groups;
+/** The tab strip under the pointer, with the group it belongs to. */
+function headAt(x: number, y: number): { head: HTMLElement; area: Area | 'float'; gi: number } | null {
+  for (const hd of document.querySelectorAll<HTMLElement>('.dfloat > .dhead, .darea > .dgroup > .dhead')) {
+    const r = hd.getBoundingClientRect(); if (!inside(r, x, y)) continue;
+    const fw = hd.closest<HTMLElement>('.dfloat'); if (fw) return { head: hd, area: 'float', gi: +fw.dataset.fi! };
+    const gr = hd.closest<HTMLElement>('.dgroup')!; return { head: hd, area: gr.dataset.area as Area, gi: +gr.dataset.gi! };
+  }
+  return null;
+}
+/** Move `el` among a strip's tabs to position `idx`, the others sliding over (FLIP). */
+function placeTab(head: HTMLElement, el: HTMLElement, idx: number) {
+  const tabs = [...head.querySelectorAll<HTMLElement>(':scope > .dtab')];
+  const others = tabs.filter((t) => t !== el);
+  const before = others[idx] || head.querySelector<HTMLElement>(':scope > .grow');
+  if (el.parentElement === head && (el.nextElementSibling === before || (before === el))) return;
+  const first = new Map(tabs.map((t) => [t, t.getBoundingClientRect().left] as const));
+  head.insertBefore(el, before);
+  for (const t of head.querySelectorAll<HTMLElement>(':scope > .dtab')) {
+    const was = first.get(t); if (was == null || t === el) continue;
+    const dx = was - t.getBoundingClientRect().left; if (!dx) continue;
+    t.style.transition = 'none'; t.style.transform = `translateX(${dx}px)`;
+    void t.offsetWidth; t.style.transition = 'transform .14s ease-out'; t.style.transform = '';
+  }
+}
 function startTabDrag(e: PointerEvent, id: string, click: () => void) {
   const sx = e.clientX, sy = e.clientY; let dragging = false; let ghost: HTMLElement | null = null; let hint: HTMLElement | null = null; let target: Target | null = null;
   const tgt = e.currentTarget as HTMLElement; tgt.setPointerCapture(e.pointerId);
+  const home = tgt.parentElement as HTMLElement; const homeNext = tgt.nextSibling;
+  let ph: HTMLElement | null = null;   // the stand-in tab in another strip
+  const restore = () => { ph?.remove(); ph = null; if (tgt.parentElement !== home || tgt.nextSibling !== homeNext) home.insertBefore(tgt, homeNext); };
   const mv = (ev: PointerEvent) => {
     if (!dragging && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 6) return;
-    if (!dragging) { dragging = true; ghost = h('div.dghost', { text: panels.get(id)!.title }); hint = h('div.dhint'); document.body.append(hint, ghost); document.body.classList.add('dock-dragging'); }
-    ghost!.style.left = ev.clientX + 12 + 'px'; ghost!.style.top = ev.clientY + 8 + 'px';
-    target = hitTest(ev.clientX, ev.clientY, id);
+    if (!dragging) {
+      dragging = true; ghost = h('div.dghost', { text: panels.get(id)!.title }); hint = h('div.dhint'); compass = makeCompass(); compass.hidden = true;
+      document.body.append(hint, compass, ghost); document.body.classList.add('dock-dragging'); tgt.classList.add('dsrc');
+    }
+    const x = ev.clientX, y = ev.clientY;
+    ghost!.style.left = x + 12 + 'px'; ghost!.style.top = y + 8 + 'px';
+    // over a tab strip: the tab goes in among the others, right where it is dropped
+    const hd = headAt(x, y);
+    if (hd && !(hd.area === 'float' && L.floats[hd.gi]?.tabs.length === 1 && L.floats[hd.gi].tabs[0] === id)) {
+      compass!.hidden = true; hint!.hidden = true; ghost!.hidden = true;
+      const el = hd.head === home ? (ph?.remove(), ph = null, tgt) : (ph ||= (() => { const c = tgt.cloneNode(true) as HTMLElement; c.classList.add('dph'); c.classList.remove('dsrc'); return c; })());
+      if (el === ph && tgt.parentElement !== home) restore();
+      const tabs = [...hd.head.querySelectorAll<HTMLElement>(':scope > .dtab')].filter((t) => t !== el && t !== tgt);
+      const idx = tabs.filter((t) => { const r = t.getBoundingClientRect(); return r.left + r.width / 2 < x; }).length;
+      placeTab(hd.head, el, idx);
+      target = { kind: 'tab', area: hd.area, gi: hd.gi, index: idx };
+      tgt.classList.toggle('dsrc-in', el === tgt);
+      return;
+    }
+    if (ph || tgt.parentElement !== home || tgt.nextSibling !== homeNext) restore();
+    tgt.classList.remove('dsrc-in'); ghost!.hidden = false;
+    target = hitTest(x, y, id);
     const rc = targetRect(target); if (rc) { hint!.hidden = false; Object.assign(hint!.style, { left: rc.left + 'px', top: rc.top + 'px', width: rc.width + 'px', height: rc.height + 'px' }); } else hint!.hidden = true;
+    compass?.querySelectorAll('.dc-b').forEach((b) => b.classList.toggle('on', !!target && (b as HTMLElement).dataset.dir === lastDir));
   };
   const up = () => {
     tgt.removeEventListener('pointermove', mv); tgt.removeEventListener('pointerup', up); tgt.removeEventListener('pointercancel', up);
-    ghost?.remove(); hint?.remove(); document.body.classList.remove('dock-dragging');
+    ghost?.remove(); hint?.remove(); compass?.remove(); compass = null; ph?.remove(); tgt.classList.remove('dsrc', 'dsrc-in'); document.body.classList.remove('dock-dragging');
     if (!dragging) { click(); return; }
-    if (target) drop(id, target);
+    if (target) drop(id, target); else render();
   };
   tgt.addEventListener('pointermove', mv); tgt.addEventListener('pointerup', up); tgt.addEventListener('pointercancel', up);
 }
+let lastDir: Dir | null = null;
 function hitTest(x: number, y: number, id: string): Target | null {
+  lastDir = null;
   const bar = barEl.getBoundingClientRect();
-  if (x >= bar.left - 4 && x <= bar.right && y >= bar.top && y <= bar.bottom) return { kind: 'bar' };
-  // floating windows first (they are on top)
+  if (x >= bar.left - 4 && x <= bar.right && y >= bar.top && y <= bar.bottom) { if (compass) compass.hidden = true; return { kind: 'bar' }; }
+  // the container under the pointer gets the compass: a floating window (on top), a docked group, or the 3D view
   const fl = [...floatLayer.querySelectorAll<HTMLElement>('.dfloat')].reverse();
-  for (const w of fl) { const r = w.getBoundingClientRect(); if (inside(r, x, y)) { const fi = +w.dataset.fi!; return L.floats[fi].tabs.length === 1 && L.floats[fi].tabs[0] === id ? null : { kind: 'tab', area: 'float', gi: fi }; } }
+  for (const w of fl) {
+    const r = w.getBoundingClientRect(); if (!inside(r, x, y)) continue;
+    const fi = +w.dataset.fi!; const self = L.floats[fi].tabs.length === 1 && L.floats[fi].tabs[0] === id;
+    if (self) { if (compass) compass.hidden = true; return null; }
+    showCompass(r, ['c'], 'Join this window as a tab');
+    const d = compassDir(x, y); lastDir = d;
+    return d === 'c' ? { kind: 'tab', area: 'float', gi: fi } : null;
+  }
   for (const el of document.querySelectorAll<HTMLElement>('.darea > .dgroup')) {
     const r = el.getBoundingClientRect(); if (!inside(r, x, y)) continue;
     const area = el.dataset.area as Area, gi = +el.dataset.gi!;
-    const only = (area === 'bottom' ? L.bottom : col(area)).groups[gi].tabs.length === 1 && (area === 'bottom' ? L.bottom : col(area)).groups[gi].tabs[0] === id;
-    if (area === 'bottom') {
-      const fx = (x - r.left) / r.width;
-      if (fx < 0.22) return { kind: 'split', area, gi, after: false }; if (fx > 0.78) return { kind: 'split', area, gi, after: true };
-    } else {
-      const fy = (y - r.top) / r.height;
-      if (y > r.top + 30 && fy < 0.3) return { kind: 'split', area, gi, after: false }; if (fy > 0.7) return { kind: 'split', area, gi, after: true };
-    }
-    return only ? null : { kind: 'tab', area, gi };
+    const grp = groupsOf(area)[gi]; const only = grp.tabs.length === 1 && grp.tabs[0] === id;
+    const dirs: Dir[] = area === 'bottom' ? ['l', 'c', 'r'] : ['t', 'c', 'b'];
+    showCompass(r, only ? dirs.filter((d) => d !== 'c') : dirs, 'Join this panel as a tab');
+    const d = compassDir(x, y); lastDir = d;
+    if (!d) return null;
+    if (d === 'c') return only ? null : { kind: 'tab', area, gi };
+    return { kind: 'split', area, gi, after: d === 'b' || d === 'r' };
   }
   const c = centerEl.getBoundingClientRect();
   if (inside(c, x, y)) {
-    const E = 70;
+    showCompass(c, ['c', 'l', 'r', 'b'], 'Float it in its own window');
+    const d = compassDir(x, y); lastDir = d;
     // a side that already has a column gets a second one beside it (next to the viewport)
-    if (x < c.left + E) return { kind: 'edge', area: L.left.groups.length ? 'left2' : 'left' };
-    if (x > c.right - E) return { kind: 'edge', area: L.right.groups.length ? 'right2' : 'right' };
-    if (y > c.bottom - E) return { kind: 'edge', area: 'bottom' };
+    if (d === 'l') return { kind: 'edge', area: L.left.groups.length ? 'left2' : 'left' };
+    if (d === 'r') return { kind: 'edge', area: L.right.groups.length ? 'right2' : 'right' };
+    if (d === 'b') return { kind: 'edge', area: 'bottom' };
+    if (d === 'c') return { kind: 'float', x: c.left + c.width / 2 - 160, y: c.top + c.height / 2 - 210 };
     return { kind: 'float', x: x - 40, y: y - 12 };
   }
+  if (compass) compass.hidden = true;
   for (const a of AREAS) { const r = areaEls[a].getBoundingClientRect(); if (!areaEls[a].hidden && inside(r, x, y)) return { kind: 'edge', area: a }; }
   return { kind: 'float', x: x - 40, y: y - 12 };
 }
@@ -313,7 +394,7 @@ const inside = (r: DOMRect, x: number, y: number) => x >= r.left && x <= r.right
 function targetRect(t: Target | null): DOMRect | null {
   if (!t) return null;
   if (t.kind === 'bar') return barEl.getBoundingClientRect();
-  if (t.kind === 'float') return new DOMRect(t.x, t.y, 300, 360);
+  if (t.kind === 'float') return new DOMRect(t.x, t.y, 320, 420);
   if (t.kind === 'edge') {
     const c = centerEl.getBoundingClientRect(); const W = 260;
     if (t.area === 'left' || t.area === 'left2') return new DOMRect(c.left, c.top, W, c.height);
@@ -329,11 +410,12 @@ function targetRect(t: Target | null): DOMRect | null {
 function drop(id: string, t: Target) {
   // resolve the destination before detaching (indices shift when an emptied group disappears)
   const ref = t.kind === 'tab' ? (t.area === 'float' ? L.floats[t.gi] : (t.area === 'bottom' ? L.bottom : col(t.area)).groups[t.gi]) : t.kind === 'split' ? (t.area === 'bottom' ? L.bottom : col(t.area)).groups[t.gi] : null;
+  if (t.kind === 'tab' && ref && ref.tabs.length === 1 && ref.tabs[0] === id) { render(); return; }   // its own lone tab
   detach(id);
   if (t.kind === 'bar') L.bar.push(id);
   else if (t.kind === 'float') L.floats.push({ tabs: [id], active: id, x: t.x, y: t.y, w: 320, h: 420 });
   else if (t.kind === 'edge') (t.area === 'bottom' ? L.bottom : col(t.area)).groups.push(g([id], t.area === 'bottom' ? 1 : 0.6));
-  else if (t.kind === 'tab' && ref) { ref.tabs.push(id); ref.active = id; if (!L.floats.includes(ref as Float) && !AREAS.some((a) => (a === 'bottom' ? L.bottom : col(a)).groups.includes(ref as Group))) L.right.groups.push(g([id])); }
+  else if (t.kind === 'tab' && ref) { ref.tabs.splice(t.index == null ? ref.tabs.length : Math.min(t.index, ref.tabs.length), 0, id); ref.active = id; if (!L.floats.includes(ref as Float) && !AREAS.some((a) => (a === 'bottom' ? L.bottom : col(a)).groups.includes(ref as Group))) L.right.groups.push(g([id])); }
   else if (t.kind === 'split' && ref) {
     const gs = (t.area === 'bottom' ? L.bottom : col(t.area)).groups; let i = gs.indexOf(ref as Group); if (i < 0) i = gs.length - 1;
     gs.splice(i + (t.after ? 1 : 0), 0, g([id], (ref as Group).size || 0.5));

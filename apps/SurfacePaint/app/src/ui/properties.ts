@@ -146,7 +146,7 @@ function paintToolColumn(): HTMLElement[] {
   groups.push({ k: 'material', label: paintingMask() ? 'Mask value' : 'Material', icon: paintingMask() ? 'mask' : 'sphere', els: [paintingMask() ? maskValueSection() : paintMaterialSection()] });
   const tab: ToolTab = toolSearch.q() ? 'all' : groups.some((g) => g.k === PREFS.toolTab) ? (PREFS.toolTab as ToolTab) : 'all';
   const tabs = h('div.tooltabs', { role: 'tablist', 'aria-label': 'Tool settings' },
-    ...[{ k: 'all' as ToolTab, label: 'Everything (one column)', icon: 'menu' }, ...groups].map((g) => h('button.tooltab' + (tab === g.k ? '.on' : ''), { type: 'button', role: 'tab', 'aria-selected': String(tab === g.k), title: g.label, html: icon(g.icon, 15), onclick: () => { setPrefs({ toolTab: g.k }); renderTool(); } })));
+    ...[{ k: 'all' as ToolTab, label: 'Everything (one column)', icon: 'menu' }, ...groups].map((g) => h('button.tooltab' + (tab === g.k ? '.on' : ''), { type: 'button', role: 'tab', 'aria-selected': String(tab === g.k), 'aria-label': g.label, 'data-tip': g.label, html: icon(g.icon, 15), onclick: () => { setPrefs({ toolTab: g.k }); renderTool(); } })));
   return [tabs, ...groups.filter((g) => tab === 'all' || g.k === tab).flatMap((g) => g.els)];
 }
 type ToolTab = 'all' | 'tool' | 'brush' | 'alpha' | 'stencil' | 'material';
@@ -813,7 +813,7 @@ function channelSlot(L: FillLayer, ch: Ch, changed: () => void, S1: (label: stri
   const F = L.fill, fc = F.ch[ch];
   const hasMap = channelHasMap(L, ch); const mapped = hasMap && fc.useMap; const fromMat = mapped && !fc.img;
   const url = mapped ? channelMapUrl(L, ch) : null;
-  const sub = fc.img ? fc.img.name : fromMat ? `${L.mat!.name} · material map` : ch === 'normal' ? 'Flat · drop a normal map here' : (ch === 'color' ? 'Plain colour' : 'Plain value') + ' · drop an image here';
+  const sub = fc.img ? fc.img.name : fromMat ? `${L.mat!.name} · material map` : ch === 'normal' ? ((fc as any).nc && (fc as any).nc.toLowerCase() !== '#8080ff' ? 'One colour ' + (fc as any).nc.toUpperCase() : 'Flat') + ' · drop a normal map here' : (ch === 'color' ? 'Plain colour' : 'Plain value') + ' · drop an image here';
   // a picture only when an image drives the channel: a plain value is shown by the control under the slot
   const thumb = url ? h('span.slot-thumb', {}, h('img', { src: url, alt: '' })) : null;
   const clear = fc.img ? h('button.ib.mini', { type: 'button', title: hasMaterialMap(L, ch) ? 'Remove the image (back to the material’s map)' : 'Remove the image (back to a ' + (ch === 'color' ? 'colour' : 'value') + ')', html: icon('close', 11) }) : null;
@@ -840,6 +840,8 @@ function channelSlot(L: FillLayer, ch: Ch, changed: () => void, S1: (label: stri
   // under the slot: the value when it is uniform, levels when an image drives a value channel
   let ctl: HTMLElement | null = null;
   if (!mapped && ch === 'color') ctl = h('div', {}, colorLinkRow(L, changed), colorLinkOf(L) ? colorLinkOffsets(L, changed, S1) : colorBlock(() => fc.v, (c) => { fc.v = c; changed(); }, () => editLayer(L, 'color'), () => { commitParamEdit(); bus.emit('layers'); }, FILL0.ch.color.v));
+  else if (!mapped && ch === 'normal') ctl = h('div.nrm-uni', {}, colorBlock(() => (fc as any).nc || '#8080ff', (c) => { (fc as any).nc = c; fc.on = true; changed(); }, () => editLayer(L, 'normal colour'), () => { commitParamEdit(); bus.emit('layers'); }, '#8080ff'),
+    h('div.dim.small', { text: 'One normal for the whole layer, like a colour: #8080FF is flat; more red tilts it right, more green up.' }));
   else if (!mapped && ch !== 'normal') ctl = S1(CH_LABEL[ch], { min: 0, max: 1, def: (FILL0.ch as any)[ch].v, get: () => fc.v, set: (v: number) => (fc.v = v) });
   else if (mapped && ch !== 'color' && ch !== 'normal') ctl = channelLevels(L, ch, changed);
   return h('div.chblock', {}, slot, ctl || '');
