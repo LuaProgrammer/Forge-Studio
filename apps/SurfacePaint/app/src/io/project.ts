@@ -22,7 +22,6 @@ import { TS, forEachSet, clearSets, buildSets, switchSet, applySetMaterials, set
 import { toast } from '../ui/toast';
 import { applyDisplay, setEnvironment, updateSymPlane } from '../viewport/viewport';
 import { cameraPresets, setCameraPresets } from '../viewport/campresets';
-import { makeDecalFill } from '../decals/decals';
 import { noteRecent, projectsPath } from './recents';
 
 const FORMAT = 4;
@@ -67,7 +66,7 @@ export async function buildProjectZip(): Promise<Blob> {
         for (const [k, m] of Object.entries(maps)) { if (!m) continue; const { url, ...rest } = m; out[k] = m.embedKey || m.rel ? rest : m; if (m.embedKey) embeds.add(m.embedKey); void url; } } }
       return o;
     };
-    const decs = L.type === 'paint' || (L as any).decalLayer ? ((L as any).decals as Decal[] | undefined) : undefined;
+    const decs = L.type === 'paint' ? ((L as any).decals as Decal[] | undefined) : undefined;
     if (decs?.length) meta.decals = decs.map(decOut);
     if ((L as any).decalLayer) meta.decalLayer = true;
     if (L.type === 'folder') { meta.open = L.open; meta.passthrough = L.passthrough; meta.children = []; for (const C of L.children) meta.children.push(await ser(C)); }
@@ -189,6 +188,9 @@ async function openProjectBlobNow(blob: Blob, projectName: string | null) {
   };
   const de = async (meta: any): Promise<Layer> => {
     let L: Layer;
+    // a decal or text layer saved briefly as a fill layer: back to a paint layer that holds the decal
+    const fromFill = meta.type === 'fill' && !!meta.decalLayer;
+    if (fromFill) { meta = { ...meta, type: 'paint', files: {}, fill: undefined }; if (meta.mask && !(meta.mask.effects || []).length) meta.mask = undefined; }
     if (meta.type === 'fill') {
       const F = newFillLayer(meta.name, { ...defaultFill(), ...meta.fill, ch: { ...defaultFill().ch, ...meta.fill?.ch }, adj: { ...defaultFill().adj, ...meta.fill?.adj } });
       if (meta.mat) F.mat = await restoreMaterial(meta.mat, zip, missing);
@@ -196,7 +198,6 @@ async function openProjectBlobNow(blob: Blob, projectName: string | null) {
         const f = zip.file(`images/${c.img.embedKey}`);
         if (f) { const b = await f.async('blob'); embedBlobs.set(c.img.embedKey, b); c.img = { ...c.img, url: URL.createObjectURL(b) }; } else { missing.push(c.img.name); c.img = null; }
       }
-      if (meta.decalLayer) { const A = F as any; A.decalLayer = true; A.autoName = meta.name; A.decals = await decIn(meta.decals || []); }
       L = F;
     } else if (meta.type === 'folder') {
       const F = newFolder(meta.name); F.open = meta.open ?? true; F.passthrough = meta.passthrough ?? true;
@@ -209,15 +210,11 @@ async function openProjectBlobNow(blob: Blob, projectName: string | null) {
       if (meta.decals?.length) (Pl as any).decals = await decIn(meta.decals);
       if (meta.decalLayer) (Pl as any).decalLayer = true;
       L = Pl;
-      // decal and text layers used to be paint layers: one that holds only its decals becomes a decal fill layer
-      if (meta.decalLayer && (Pl as any).decals?.length && !Pl.paths?.length && paintIsEmpty(Pl)) {
-        const F = makeDecalFill(meta.name); (F as any).decals = (Pl as any).decals; disposeLayer(Pl); L = F; converted++;
-      }
     }
     L.visible = meta.visible ?? true; if (meta.link) (L as any).link = meta.link; if (meta.anchor) L.anchor = true; if (meta.anchorName) (L as any).anchorName = meta.anchorName; if (meta.geo) L.geo = { ...meta.geo }; if (meta.cfx) (L as any).cfx = meta.cfx; if (meta.tone) (L as any).tone = meta.tone; if (meta.xf) (L as any).xf = meta.xf; if (meta.tag) (L as any).tag = meta.tag; normalizeLayer(L);
     L.chb = meta.chb || perCh(meta.blend ?? 0); L.cho = meta.cho || perCh(meta.opacity ?? 1);
     if (meta.mask) {
-      L.mask = newMask((L as any).decalLayer && L.type === 'fill' && meta.type === 'paint' ? 0 : meta.mask.base); L.mask.enabled = meta.mask.enabled ?? true; L.mask.invert = !!meta.mask.invert;
+      L.mask = newMask(fromFill && meta.mask.base === 0 ? 1 : meta.mask.base); L.mask.enabled = meta.mask.enabled ?? true; L.mask.invert = !!meta.mask.invert;
       for (const em of meta.mask.effects || []) {
         const e = newEffect(em.type, em.p); Object.assign(e, { name: em.name || '', visible: em.visible ?? true, opacity: em.opacity ?? 1, blend: em.blend ?? 0 });
         if (em.file && e.rts.m) await loadInto(zip, em.file, e.rts.m, 0);
@@ -243,8 +240,6 @@ async function openProjectBlobNow(blob: Blob, projectName: string | null) {
     if (meta.id != null) idMap.set(meta.id, L.id);
     return L;
   };
-  let converted = 0;
-  const paintIsEmpty = (P: any) => { for (const k in P.rt) { const rt = P.rt[k]; const px = readRT(rt, rt.width, rt.height); for (let i = 3; i < px.length; i += 4) if (px[i] > 0.002) return false; } return true; };
   // layer ids are new after loading: masks that point at other layers (compare, anchor) follow them
   const idMap = new Map<number, number>();
   const remapRefs = () => { for (const L of allLayers()) for (const e of L.mask?.effects || []) {
@@ -280,7 +275,6 @@ async function openProjectBlobNow(blob: Blob, projectName: string | null) {
     S.target = 'content'; S.effect = null;
     syncLayerTextures(); renderAllPaths(); markAll();
   });
-  if (converted) toast(`${converted} decal and text layer${converted === 1 ? ' is' : 's are'} now fill layers: the decal's shape is the bottom of the mask.`, '', undefined, 7000);
   if (doc.activeSet) switchSet(doc.activeSet, true);
   variantsFromJSON(doc.variants, allIds);
   applySetMaterials(); checkHealth();

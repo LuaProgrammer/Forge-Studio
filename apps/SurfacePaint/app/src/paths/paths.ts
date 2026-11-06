@@ -6,7 +6,7 @@ import { useToolProfile } from '../painting/toolprofiles';
 import { arcJSON, arcOf, arcFromJSON, setArc, clearXform } from './pathshape';
 import * as THREE from 'three';
 import { S, PaintLayer, PathStroke, PAINT_CH, Ch, Layer, MaskEffect, activeLayer, activeEffect, allLayers } from '../core/state';
-import { G, RES, layerRT, markDirty, markAll, requestRender } from '../core/core';
+import { G, layerRT, markDirty, markAll, requestRender } from '../core/core';
 import { fillRT, newUid, pixelEdit, copyInto } from '../layers/layers';
 import { pass, RT } from '../gl/gpu';
 import { matCommit, matUnder } from '../gl/shaders';
@@ -76,7 +76,6 @@ export function renderLayerPaths(L: Layer) {
     if (pe.paths || pe.decals || pe.prt === undefined) { e.thumbDirty = true; if (L.mask) L.mask.dirty = true; }
   }
   if (L.mask) markAll();
-  if (L.type === 'fill' && (L as any).decalLayer) { renderDecalFill(L); return; }
   if (L.type !== 'paint') return;
   const decals = (L as any).decals as any[] | undefined;
   const paint = (L.paths || []).filter((p) => p.visible && !p.opts.erase), erase = (L.paths || []).filter((p) => p.visible && p.opts.erase);
@@ -87,17 +86,6 @@ export function renderLayerPaths(L: Layer) {
   else if (r.perase) { r.perase.dispose(); r.perase = undefined; }
   bumpRev(L);   // masks that use this layer's paint (Layer as mask) pick up its decals and paths at once
   L.thumbDirty = true; markDirty(PAINT_CH);
-}
-/** A decal fill layer: its decals' channels (what "from the decal" channels show) and their shape (the bottom of its
- *  mask). */
-function renderDecalFill(L: Layer) {
-  const A = L as any; const ds = ((A.decals || []) as any[]).filter((d) => d.visible);
-  if (!A.prt) A.prt = {};
-  renderPathsInto(L as any, A.prt, [], ds);
-  if (!A.dcov || A.dcov.width !== RES) { A.dcov?.dispose(); A.dcov = layerRT('mask'); }
-  fillRT(A.dcov, [0, 0, 0, 0]); if (ds.length) decalHooks.renderMask(L, A.dcov, ds);
-  if (L.mask) L.mask.dirty = true;
-  bumpRev(L); L.thumbDirty = true; markAll();
 }
 /** Hook for the decal module: draws a layer's decals into a holder (under the paths). */
 export const decalHooks = { render: (_L: PaintLayer, _holder: Partial<Record<Ch, RT>>, _list: any[]) => {}, renderMask: (_L: Layer, _target: RT, _list: any[]) => {} };
@@ -246,7 +234,7 @@ function alphaTex(ps: PathStroke, L: Layer) {
   waitingTex.add(L); return null;
 }
 bus.on('tex-loaded', () => { for (const L of waitingTex) schedulePaths(L); waitingTex.clear(); });
-export const hasPaths = (L: Layer) => (L.type === 'paint' && (L.paths?.length || (L as any).decals?.length)) || (L.type === 'fill' && !!(L as any).decalLayer) || L.mask?.effects.some((e) => (e as any).paths?.length || (e as any).decals?.length);
+export const hasPaths = (L: Layer) => (L.type === 'paint' && (L.paths?.length || (L as any).decals?.length)) || L.mask?.effects.some((e) => (e as any).paths?.length || (e as any).decals?.length);
 export function renderAllPaths() { for (const L of allLayers()) if (hasPaths(L)) renderLayerPaths(L); }
 
 /** Paths as plain data (projects, clones). */

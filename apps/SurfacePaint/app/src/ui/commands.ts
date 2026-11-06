@@ -18,7 +18,7 @@ import { api, LibMaterial, LibImage, LibSmart } from '../io/api';
 import { applySmart, missingMeshMaps, smartFromLayer, SmartDoc } from '../layers/smart';
 import { renderAllPaths, bakePaths, bakeMaskDecals } from '../paths/paths';
 import { mirrorLayerPaint } from '../painting/mirrorpaint';
-import { DEC, Decal, DecalSrc, DecalProj, decalEdit, commitDecalEdit, selectDecal, decalHomeOf, decalMaps, mirrorUnpaired, unmirrorDecals } from '../decals/decals';
+import { DEC, Decal, DecalSrc, DecalProj, decalEdit, commitDecalEdit, selectDecal, decalHomeOf, decalMaps, mirrorUnpaired, unmirrorDecals, type DecalChans } from '../decals/decals';
 import { faceAtUV } from '../painting/stroke';
 import { decalDown, decalUp } from '../decals/decaltool';
 import * as THREE from 'three';
@@ -597,17 +597,38 @@ export { markMaskDirty, meshMaps };
 
 // ---------------------------------------------------------------- decals
 /** Use an image for the selected decal, or for the next one. */
-export function setDecalImage(img: { url: string; rel?: string; embedKey?: string; name: string; useAlpha?: boolean }) {
+/** A Library decal with channel maps: its maps for the decal, and which channel each one paints. */
+export function decalKit(im: LibImage | null | undefined): typeof DEC.kit {
+  const maps = im?.maps; if (!maps || Object.keys(maps).length < 2) return null;
+  const key: Record<string, Ch | 'opacity'> = { color: 'color', normal: 'normal', rough: 'rough', metal: 'metal', height: 'height', emissive: 'emis', opacity: 'opacity' };
+  const out: Record<string, any> = {};
+  for (const [k, rel] of Object.entries(maps)) { const ch = key[k]; if (ch && !out[ch]) out[ch] = { url: api.libUrl(rel), rel, name: im!.name + ' · ' + k, flipG: ch === 'normal' && im!.normalFormat === 'dx' }; }
+  const chs: DecalChans = {
+    color: out.color ? { src: 'pic', lo: 0, hi: 0 } : { src: 'off', lo: 0, hi: 0 },
+    rough: out.rough ? { src: 'map', lo: 0, hi: 1 } : { src: 'pic', lo: 0.45, hi: 0.45 },
+    metal: out.metal ? { src: 'map', lo: 0, hi: 1 } : { src: 'pic', lo: 0, hi: 0 },
+    height: out.height ? { src: 'map', lo: 0.5, hi: 0.8 } : { src: 'off', lo: 0, hi: 0 },
+    normal: out.normal ? { src: 'map', lo: 0, hi: 1 } : { src: 'off', lo: 0, hi: 0 },
+    emis: out.emis ? { src: 'map', lo: 0, hi: 1 } : { src: 'off', lo: 0, hi: 0 },
+  };
+  return { mapsBy: { image: out }, chs };
+}
+export function setDecalImage(img: { url: string; rel?: string; embedKey?: string; name: string; useAlpha?: boolean }, kit: typeof DEC.kit = null) {
   const d = DEC.sel;
-  const src: DecalSrc = { kind: 'image', url: img.url, rel: img.rel, embedKey: img.embedKey, name: img.name, useAlpha: img.useAlpha ?? true };
-  if (d) { decalEdit(d, 'decal image'); d.src = src; d.name = img.name; d.useImageColor = true; commitDecalEdit(); }
-  else { DEC.def.src = src; DEC.def.useImageColor = true; }
+  const src: DecalSrc = { kind: 'image', url: img.url, rel: img.rel, embedKey: img.embedKey, name: img.name, useAlpha: kit?.mapsBy?.image?.opacity ? true : img.useAlpha ?? true };
+  if (d) {
+    decalEdit(d, 'decal image'); d.src = src; d.name = img.name; d.useImageColor = true;
+    // a decal with maps brings them all (and which channel each paints); a plain picture keeps the decal's channels
+    if (kit) { d.mapsBy = { ...(d.mapsBy || {}), image: JSON.parse(JSON.stringify(kit.mapsBy!.image)) }; d.chs = JSON.parse(JSON.stringify(kit.chs)); }
+    commitDecalEdit();
+  }
+  else { DEC.def.src = src; DEC.def.useImageColor = true; DEC.kit = kit; }
   syncLayerTextures(); bus.emit('decal-sel'); bus.emit('layer-props');
   if (S.tool !== 'decal') setTool('decal');
   if (!d) toast(`Decal image: ${img.name}. Click the model to place it.`);
 }
 /** A decal dropped from the assets onto the viewport becomes a decal there (the brush stays as it was). */
-export function dropDecal(im: LibImage, x: number, y: number) { dropPictureAs({ url: api.libUrl(im.path), rel: im.path, name: im.name }, 'decal', x, y); }
+export function dropDecal(im: LibImage, x: number, y: number) { const kit = decalKit(im); dropPictureAs({ url: api.libUrl(im.path), rel: im.path, name: im.name, useAlpha: kit?.mapsBy?.image?.opacity ? true : undefined }, 'decal', x, y, kit); }
 /** What a picture dropped on the model is for (like Substance's "which channel?" on drop). */
 export type DropUse = 'decal' | 'color' | 'height' | 'rough' | 'metal' | 'normal' | 'emis';
 /**
@@ -615,11 +636,11 @@ export type DropUse = 'decal' | 'color' | 'height' | 'rough' | 'metal' | 'normal
  * material's channels); 'color' paints only its colours; the other channels fill the decal's whole box with the
  * picture as that channel's map and paint nothing else. The decal stays editable like any other.
  */
-export function dropPictureAs(img: { url: string; rel?: string; name: string; embedKey?: string; useAlpha?: boolean }, use: DropUse, x: number, y: number) {
+export function dropPictureAs(img: { url: string; rel?: string; name: string; embedKey?: string; useAlpha?: boolean }, use: DropUse, x: number, y: number, kit: typeof DEC.kit = null) {
   if (S.tool !== 'decal') setTool('decal');
   selectDecal(null);
   DEC.def.src = { kind: 'image', url: img.url, rel: img.rel, embedKey: img.embedKey, name: img.name, useAlpha: img.useAlpha ?? true };
-  DEC.def.useImageColor = true;
+  DEC.def.useImageColor = true; DEC.kit = use === 'decal' ? kit : null;
   if (use !== 'decal') {
     const ch = JSON.parse(JSON.stringify(S.ch)); for (const k of Object.keys(ch)) ch[k].on = false;
     if (use === 'color') { ch.color.on = true; DEC.once = { ch, useImageColor: true, name: img.name + ' · colour' }; }

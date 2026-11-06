@@ -7,7 +7,6 @@ import { procGrid, procGear } from '../painting/procpanel';
 import { displayUrl } from '../painting/procbrush';
 import { pickScreenColor } from './colorpicker';
 import { xfOf, xfIsIdentity, XF0, type LayerXf } from '../layers/layerxf';
-import { decalChans, type Decal } from '../decals/decals';
 import { S, S0, CH, Ch, CH_LABEL, CH_DOT, FillLayer, FolderLayer, Layer, MaskEffect, BLENDS, MASK_BLEND_MENU, maskBlendValue, EFFECT_LABEL, activeLayer, activeEffect, allLayers, findLayer } from '../core/state';
 import { markAll, meshMaps, G } from '../core/core';
 import { editLayer, commitParamEdit, channelHasMap, markMaskDirty, defaultFill, EFFECT_DEFAULTS, syncLayerTextures, channelMapUrl, colorLinkOf, fillColorHex } from '../layers/layers';
@@ -540,7 +539,6 @@ function fillSections(L: FillLayer) {
   const chSlots = CH_ORDER.filter((ch) => F.ch[ch].on).map((ch) => channelSlot(L, ch, changed, S1, start));
   const hasAO = !!(m && (m.maps.ao || m.maps.arm));
   return [
-    (L as any).decalLayer ? decalChannelsSection(L) : null,
     section('Material', [toggles, slot, h('div.or-sep', { text: 'Or' }), ...chSlots,
       chSlots.length ? note('Drop an image from the Assets panel on a channel, or click it to pick one. <b>Projection</b> below tiles, turns and moves it like a pattern.', 'dim') : note('Switch on the channels this layer should change.', 'dim')], { id: 'fillmat' }),
     m || CH.some((c) => F.ch[c].img && F.ch[c].on) ? projectionSection(F, (lbl) => editLayer(L, lbl), changed, () => render()) : null,
@@ -565,22 +563,6 @@ function fillSections(L: FillLayer) {
       h('div.row.wrap', {}, btn('Add black mask', () => C.addMask(L, 0), 'small'), btn('Add white mask', () => C.addMask(L, 1), 'small'), btn('Mask with generator', () => C.addMask(L, 0, 'generator'), 'small ghost'))], { id: 'fillmask' }),
   ];
 }
-/** A decal or text layer: for each channel, the decal's own picture, the fill's value or material, or nothing. */
-function decalChannelsSection(L: FillLayer) {
-  const ds = ((L as any).decals || []) as Decal[];
-  const row = (ch: Ch) => {
-    const fc = L.fill.ch[ch] as any;
-    const cur = !fc.on ? 'off' : fc.fromDecal ? 'decal' : 'fill';
-    const painted = ds.some((d) => (decalChans(d)[ch]?.src ?? 'off') !== 'off');
-    return seg([{ v: 'decal', l: 'Decal', title: painted ? 'The decal’s own picture (set in the decal’s settings)' : 'The decal does not paint this channel (switch it on in the decal’s settings)' }, { v: 'fill', l: 'Fill', title: 'This layer’s value or material, inside the decal’s shape' }, { v: 'off', l: 'Off', title: 'Leave the channel below as it is' }],
-      () => cur, (v) => { editLayer(L, 'decal channel'); fc.on = v !== 'off'; fc.fromDecal = v === 'decal'; commitParamEdit(); L.fillDirty = true; L.thumbDirty = true; markAll(); render(); }, CH_LABEL[ch] + (cur === 'decal' && !painted ? ' (none)' : ''));
-  };
-  return section('Decal channels', [
-    ...(['color', 'rough', 'metal', 'height', 'normal', 'emis'] as Ch[]).map(row),
-    note('The decal’s shape is the bottom of this layer’s mask: add mask effects (edge wear, levels, blur) on top of it. Pick the decal with the Decal tool to move or restyle it.', 'dim'),
-  ], { id: 'decalch' });
-}
-
 /** Move, turn and scale a layer or folder in the UV square (its mask goes along unless turned off). */
 function transformSection(L: Layer) {
   const set = (label: string, fn: (x: LayerXf) => void, rerender = false) => {

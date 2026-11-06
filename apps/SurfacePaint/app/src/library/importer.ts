@@ -74,6 +74,8 @@ async function sort(files: File[]): Promise<Group[]> {
     groups.push({ kind, name: pretty(stem(f.name)), items: [{ file: f, kind, folder: '', url: lk.url }], note: kind === 'Alphas' ? 'Grey picture: a brush shape (alpha)' : lk.alpha ? 'Has see-through parts: a decal' : 'A picture to place as a decal' });
   }
   // one map alone with no other maps of its set: probably just a picture (unless it is a base colour)
+  // maps with an opacity map (a cut-out shape): a decal with its channel maps, not a tiling material
+  for (const g of groups) if (g.kind === 'Materials' && g.items.length > 1 && g.items.some((i) => i.map === 'opacity') && g.items.some((i) => i.map === 'color')) { g.kind = 'Decals'; g.note = 'Has a cut-out (opacity) map: one decal with all its maps'; }
   for (const g of groups) if (g.kind === 'Materials' && g.items.length === 1 && g.items[0].map && g.items[0].map !== 'color' && ext(g.items[0].file.name) !== 'zip') g.note = 'Only one map of this material was found';
   return groups;
 }
@@ -99,7 +101,7 @@ export async function importAssets(start: File[] = []) {
 
   const kindSel = (g: Group) => {
     const s = h('select.sel', { 'aria-label': 'Import as' }, ...([['Materials', 'Material'], ['Decals', 'Decal'], ['Alphas', 'Brush shape (alpha)'], ['HDRIs', 'HDRI sky'], ['skip', 'Don’t import']] as [Kind, string][])
-      .filter(([k]) => k === 'skip' || (k === 'HDRIs' ? g.items.every((i) => /\.(hdr|exr|jpe?g|png)$/i.test(i.file.name)) : k === 'Materials' ? true : g.items.length === 1 && IMG.test(g.items[0].file.name)))
+      .filter(([k]) => k === 'skip' || (k === 'HDRIs' ? g.items.every((i) => /\.(hdr|exr|jpe?g|png)$/i.test(i.file.name)) : k === 'Materials' ? true : k === 'Decals' ? g.items.every((i) => IMG.test(i.file.name)) : g.items.length === 1 && IMG.test(g.items[0].file.name)))
       .map(([k, l]) => h('option', { value: k, text: l, selected: g.kind === k ? '' : undefined }))) as HTMLSelectElement;
     s.addEventListener('change', () => { g.kind = s.value as Kind; if (g.kind === 'Materials') for (const it of g.items) if (!it.map && IMG.test(it.file.name)) it.map = 'color'; draw(); });
     return s;
@@ -112,7 +114,7 @@ export async function importAssets(start: File[] = []) {
       const head = h('div.imp-head', {},
         h('span.imp-ic', { html: icon(g.kind === 'Materials' ? 'sphere' : g.kind === 'HDRIs' ? 'globe' : g.kind === 'Alphas' ? 'alpha' : g.kind === 'Decals' ? 'decal' : 'close', 15) }),
         nameIn, kindSel(g), h('button.ib', { type: 'button', title: 'Remove from the list', html: icon('close', 13), onclick: () => { groups.splice(gi, 1); draw(); } }));
-      const rows = g.kind === 'Materials' && g.items.some((i) => i.map) ? g.items.map((it) => {
+      const rows = (g.kind === 'Materials' || g.kind === 'Decals') && g.items.some((i) => i.map) ? g.items.map((it) => {
         const sel = h('select.sel', { 'aria-label': 'Map' }, ...(Object.keys(MAP_LABEL) as MapKind[]).map((k) => h('option', { value: k, text: MAP_LABEL[k], selected: it.map === k ? '' : undefined }))) as HTMLSelectElement;
         sel.addEventListener('change', () => { it.map = sel.value as MapKind; draw(); });
         return h('div.imp-map', {}, it.url ? h('img', { src: it.url, alt: '' }) : h('span.imp-noimg'), h('span.imp-fn', { text: it.file.name, title: it.file.name }), sel);
@@ -139,7 +141,7 @@ export async function importAssets(start: File[] = []) {
     const name = (g.name || 'Imported').trim().replace(/[\\/:*?"<>|]+/g, '_');
     for (const it of g.items) {
       let fname = it.file.name, folder = '';
-      if (g.kind === 'Materials' && ext(it.file.name) !== 'zip') { folder = name; fname = `${name}_${it.map || 'color'}.${ext(it.file.name)}`.replace(/\s+/g, '_'); }
+      if ((g.kind === 'Materials' && ext(it.file.name) !== 'zip') || (g.kind === 'Decals' && g.items.length > 1)) { folder = name; fname = `${name}_${it.map || 'color'}.${ext(it.file.name)}`.replace(/\s+/g, '_'); }
       else if (g.kind !== 'Materials') fname = name + '.' + ext(it.file.name);
       try {
         const r = await fetch('/api/import', { method: 'PUT', body: it.file, headers: { 'X-Import-Kind': encodeURIComponent(g.kind), 'X-Import-Folder': encodeURIComponent(folder), 'X-Import-Name': encodeURIComponent(fname) } });

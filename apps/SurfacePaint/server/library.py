@@ -297,8 +297,31 @@ def scan(root: Path) -> dict:
     def images(sub: str, kind: str):
         out = []
         for base, origin, group in kind_dirs(root, sub):
-            for p in sorted(base.rglob("*")):
-                if p.is_file() and p.suffix.lower() in IMG_OK and ".cache" not in p.parts:
+            files = [p for p in sorted(base.rglob("*")) if p.is_file() and p.suffix.lower() in IMG_OK and ".cache" not in p.parts]
+            # decals: the maps of one picture in one folder are one decal with its channel maps
+            sets = {}
+            if kind == "decal":
+                for p in files:
+                    mt, _res, b = classify(p.stem)
+                    if mt:
+                        sets.setdefault((p.parent, b), {}).setdefault(mt, p)
+                sets = {k: m for k, m in sets.items() if len(m) >= 2 and ("color" in m or "opacity" in m)}
+            used = {q for m in sets.values() for q in m.values()}
+            for (d, b), m in sorted(sets.items(), key=lambda x: (str(x[0][0]), x[0][1])):
+                pic = m.get("color") or m.get("opacity")
+                aid = f"{kind}:" + _rel(pic, root)
+                mt = max(q.stat().st_mtime for q in m.values())
+                tk = thumb_key(aid, mt)
+                maps = {}
+                for k, q in m.items():
+                    maps.setdefault("normal" if k == "normal_dx" else k, _rel(q, root))
+                alone = sum(1 for (d2, _b2) in sets if d2 == d) == 1 and d != base
+                out.append({"id": aid, "name": pretty(d.name if (alone or not b) else b), "path": _rel(pic, root), "mtime": mt, "thumbKey": tk, "thumb": tk in have_thumbs, "origin": origin, "group": group,
+                            "maps": maps, "normalFormat": "dx" if "normal_dx" in m and "normal" not in m else "gl"})
+            for p in files:
+                if p in used:
+                    continue
+                if True:
                     aid = f"{kind}:" + _rel(p, root)
                     m = p.stat().st_mtime
                     tk = thumb_key(aid, m)

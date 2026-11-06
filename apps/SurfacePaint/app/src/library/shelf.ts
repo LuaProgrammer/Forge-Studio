@@ -314,7 +314,7 @@ export function activate(it: Item | undefined | null) {
   if (it.id.startsWith('smart:')) { C.addSmart(it as LibSmart); return; }
   if (it.id.startsWith('mat:')) C.addMaterialLayer(it as LibMaterial);
   else if (it.id.startsWith('hdri:')) C.setEnv(it as LibImage);
-  else if (S.tool === 'decal') { const im = it as LibImage; C.setDecalImage({ url: api.libUrl(im.path), rel: im.path, name: im.name, useAlpha: im.id.startsWith('decal') }); }
+  else if (S.tool === 'decal') { const im = it as LibImage; C.setDecalImage({ url: api.libUrl(im.path), rel: im.path, name: im.name, useAlpha: im.id.startsWith('decal') }, C.decalKit(im)); }
   else C.setBrushAlpha(it as LibImage, it.id.startsWith('decal') ? 'decal' : 'alpha');
 }
 export function findAsset(id: string) {

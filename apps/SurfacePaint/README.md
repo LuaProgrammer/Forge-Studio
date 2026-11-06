@@ -58,7 +58,7 @@ When SurfacePaint opens (and there is no unsaved work to recover) it shows the *
 
 The start screen's recent projects can be shown as pictures or as a list (buttons at the bottom left), with a slider for the picture size.
 
-The **New project** window: pick a model preset, a recent file, or press Select to choose any mesh. **Texture sets** decide how the model is cut into parts that each have their own layers and export their own maps:
+The **New project** window: pick a model preset, a recent file, or press Select to choose any mesh. *Advanced settings* (remembered): project name, what each texture set starts with (a base material with its colour, roughness and metallic, one paint layer, or nothing), UV unwrap (only when missing, or always new UVs), importing the file's own textures, mesh maps to bake right away (and their size), symmetry, the export size and a set of camera presets. **Texture sets** decide how the model is cut into parts that each have their own layers and export their own maps:
 
 - **One per material** (like Substance): every Blender material is a set.
 - **One per vertex colour**: paint Color Attributes in Blender and export them with the mesh (OBJ: *Color Attributes*, glTF: *Vertex Colors*, FBX: *Vertex Colors*). Each colour becomes a set.
@@ -188,7 +188,9 @@ Tool 4 lights up the faces under the cursor, in the 3D view and in the 2D (UV) v
 
 ## Decals and text
 
-Each decal or text is a **fill layer** of its own: the decal's shape is the bottom of the layer's mask, so mask effects (edge wear, levels, blur) work on it, and Properties › *Decal channels* sets each channel to the decal's own picture, the fill's value or material, or off. Decal layers in older projects become fill layers when opened. With symmetry on, a decal and its mirrored copy are cut at the mirror plane so the halves meet in the middle; turning that mirror off removes the copy.
+With symmetry on, a decal and its mirrored copy are cut at the mirror plane so the halves meet in the middle; turning that mirror off removes the copy.
+
+**Decals with maps**: a folder in `Library\Custom Imports\Decals` holding one picture's maps (`Sign_Color.png`, `Sign_Opacity.png`, `Sign_NormalGL.png`, `Sign_Roughness.png`, height, metallic, emissive…) shows as **one** decal named after the folder. Placing it (or picking it for the selected decal) brings every map: the colour map is the picture, the opacity map cuts its shape, and roughness, normal, height, metallic and emissive come from their maps. The Add assets window imports such a set as one decal (it guesses so when there is an opacity map).
 
 Tool 5 (or D). Pick an image (a Decal or Alpha from the shelf, or **Import image…**) or switch the source to **Text**, then click the model. Text can use the built-in fonts or any font installed on this PC (they are listed from your Windows Fonts folders), with bold, italic, outline, letter spacing, several lines and a bend along an arc.
 

@@ -8,7 +8,9 @@ export interface LibMaterial {
 }
 /** Presets ship with SurfacePaint and are read-only; custom assets are yours (Library/Custom Imports). */
 export type LibOrigin = 'preset' | 'custom';
-export interface LibImage { id: string; name: string; path: string; mtime: number; thumbKey: string; thumb: boolean; preview?: string; size?: number; origin?: LibOrigin; group?: string }
+export interface LibImage { id: string; name: string; path: string; mtime: number; thumbKey: string; thumb: boolean; preview?: string; size?: number; origin?: LibOrigin; group?: string;
+  /** A decal that came with channel maps (one folder: colour, opacity, normal, roughness…): Library paths by map. */
+  maps?: Record<string, string>; normalFormat?: 'gl' | 'dx' }
 export interface LibSmart { id: string; name: string; description?: string; group: string; path: string; mtime?: number; doc?: any; error?: string; origin?: LibOrigin }
 export interface LibPreset { id: string; name: string; description?: string; path: string; mtime?: number; doc: any; origin?: LibOrigin; group?: string; preview?: string | null }
 export interface LibraryIndex { materials: LibMaterial[]; alphas: LibImage[]; decals: LibImage[]; hdris: LibImage[]; smart?: LibSmart[]; smartmasks?: LibPreset[]; brushes?: LibPreset[]; exportPresets?: LibPreset[]; generators?: LibPreset[]; filters?: LibPreset[]; warnings: string[]; root?: string }

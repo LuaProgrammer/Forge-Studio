@@ -52,6 +52,41 @@ export async function newProjectDialog(o: { startup?: boolean } = {}) {
   const split = h('select.sel', { 'aria-label': 'Texture sets', title: 'How the model is cut into texture sets. You can change it later in the Texture set list.' },
     h('option', { value: 'material', text: 'One per material (like Substance)' }), h('option', { value: 'vcolor', text: 'One per vertex colour (separate texture sets)' }), h('option', { value: 'whole', text: 'Whole model as one (Ctrl+drop materials onto vertex-colour parts)' })) as HTMLSelectElement;
   split.value = lastSplit;
+  // advanced settings (remembered for the next new project)
+  const NP0 = { start: 'base', baseColor: '#9a9ca1', baseRough: 0.55, baseMetal: 0, importTextures: true, unwrap: 'missing', bake: [] as string[], bakeSize: 1024, cameras: true, sym: 'off', exportSize: 0 };
+  const np = { ...NP0 }; try { Object.assign(np, JSON.parse(localStorage.getItem('sp.newproj') || '{}')); } catch { /* */ }
+  const nameIn = h('input.txt', { type: 'text', placeholder: 'From the mesh file', 'aria-label': 'Project name', spellcheck: 'false' }) as HTMLInputElement;
+  nameIn.addEventListener('keydown', (e) => e.stopPropagation());
+  const sel = (label: string, opts: [string, string][], v: string, title = '') => { const el = h('select.sel', { 'aria-label': label, title }, ...opts.map(([k, l]) => h('option', { value: k, text: l, selected: k === v ? '' : undefined }))) as HTMLSelectElement; return el; };
+  const start = sel('Start with', [['base', 'A base material and a paint layer'], ['paint', 'One paint layer'], ['empty', 'Nothing (empty layer stack)']], np.start);
+  const baseRow = colorRow('Base color', () => np.baseColor, (v) => { np.baseColor = v; });
+  const roughRow = slider({ label: 'Base roughness', min: 0, max: 1, step: 0.01, def: NP0.baseRough, get: () => np.baseRough, set: (v) => { np.baseRough = v; } });
+  const metalRow = slider({ label: 'Base metallic', min: 0, max: 1, step: 0.01, def: NP0.baseMetal, get: () => np.baseMetal, set: (v) => { np.baseMetal = v; } });
+  const baseBox = h('div.np-base', {}, baseRow, roughRow, metalRow);
+  const showBase = () => { baseBox.hidden = start.value !== 'base'; };
+  start.addEventListener('change', showBase); showBase();
+  const texIn = toggleRow('Import the textures the file carries (as a fill layer)', () => np.importTextures, (v) => { np.importTextures = v; });
+  const unwrap = sel('UV unwrap', [['missing', 'Only when the mesh has no UVs'], ['always', 'Always make new UVs (xatlas)']], np.unwrap, 'New UVs: SurfacePaint lays them out itself; export the mesh with your maps so Roblox gets the same UVs');
+  const BAKE: [string, string][] = [['ao', 'Ambient occlusion'], ['curvature', 'Curvature'], ['thickness', 'Thickness'], ['position', 'Position'], ['id', 'ID'], ['wsnormal', 'World space normal']];
+  const bakeBox = h('div.np-bake', {}, ...BAKE.map(([k, l]) => { const cb = h('input', { type: 'checkbox', checked: np.bake.includes(k) ? '' : undefined }) as HTMLInputElement; cb.addEventListener('change', () => { np.bake = cb.checked ? [...new Set([...np.bake, k])] : np.bake.filter((x) => x !== k); }); return h('label.tg', {}, cb, h('span.tg-box'), h('span.tg-lab', { text: l })); }));
+  const bakeSize = sel('Bake size', SIZES(256).map((r) => [String(r), sizeLabel(r, true)] as [string, string]), String(np.bakeSize));
+  const camIn = toggleRow('Add camera presets (front, back, sides, top, three-quarter)', () => np.cameras, (v) => { np.cameras = v; });
+  const symSel = sel('Symmetry', [['off', 'Off'], ['x', 'Mirror X'], ['y', 'Mirror Y'], ['z', 'Mirror Z']], np.sym);
+  const expSel = sel('Export size', [['0', 'Same as the document'], ...SIZES(256).map((r) => [String(r), sizeLabel(r, true)] as [string, string])], String(np.exportSize));
+  const adv = h('details.np-adv', { open: localStorage.getItem('sp.newproj.open') === '1' ? '' : undefined },
+    h('summary', { text: 'Advanced settings' }),
+    h('div.np-grid', {},
+      h('span.np-l', { text: 'Project name' }), nameIn,
+      h('span.np-l', { text: 'Start with' }), start,
+      h('span'), baseBox,
+      h('span.np-l', { text: 'UV unwrap' }), unwrap,
+      h('span'), texIn,
+      h('span.np-l', { text: 'Bake mesh maps' }), h('div', {}, bakeBox, h('div.row', {}, h('span.np-l', { text: 'at' }), bakeSize)),
+      h('span.np-l', { text: 'Symmetry' }), symSel,
+      h('span.np-l', { text: 'Export size' }), expSel,
+      h('span'), camIn,
+    ));
+  adv.addEventListener('toggle', () => { try { localStorage.setItem('sp.newproj.open', (adv as HTMLDetailsElement).open ? '1' : '0'); } catch { /* */ } });
   const item = (p: { path: string; name: string; sub: string }, icon_ = 'cube') => h('button.np-item', { type: 'button', 'data-path': p.path, title: p.path, onclick: () => choose(p.path), ondblclick: () => { choose(p.path); go('ok'); } },
     h('span.np-ic', { html: icon(icon_, 18) }), h('span.np-n', { text: p.name }), h('span.np-s', { text: p.sub }));
   const list = h('div.np-list', {},
@@ -75,6 +110,7 @@ export async function newProjectDialog(o: { startup?: boolean } = {}) {
       h('span.np-l', { text: 'Normal map format' }), nfmt,
       h('span.np-l', { text: 'Texture sets' }), split,
     ),
+    adv,
     h('p.note', { html: 'A <b>texture set</b> is a part painted with its own layers and exported as its own maps. Split by material or by vertex colour to texture parts separately, or keep the whole model as one: then hold <b>Ctrl</b> while dropping a material on the model to put it only on the part (vertex colour or material) under the cursor, like Substance Painter. You can switch later; the layers come along. Pick a file by path (Select) and it reloads when you export it again from Blender.' }),
   );
   const v = await modal('New project', body, [{ label: o.startup ? 'Not now' : 'Cancel', value: null }, { label: 'OK', value: 'ok', primary: true }],
@@ -84,11 +120,39 @@ export async function newProjectDialog(o: { startup?: boolean } = {}) {
     S.disp.normalFormat = nfmt.value as any;
     const r = +res.value; const sp = split.value as any;
     try { localStorage.setItem('sp.split', sp); } catch { /* */ }
-    if (chosenFile) await openMeshFiles(chosenFile, { res: r, split: sp });
-    else if (chosenPath) await openMeshPath(chosenPath.replace(/^"|"$/g, ''), { res: r, split: sp });
+    Object.assign(np, { start: start.value, unwrap: unwrap.value, bakeSize: +bakeSize.value, sym: symSel.value, exportSize: +expSel.value });
+    try { localStorage.setItem('sp.newproj', JSON.stringify(np)); } catch { /* */ }
+    const opts = { res: r, split: sp, start: np.start as any, baseColor: np.baseColor, baseRough: np.baseRough, baseMetal: np.baseMetal, importTextures: np.importTextures };
+    if (chosenFile) await openMeshFiles(chosenFile, opts);
+    else if (chosenPath) await openMeshPath(chosenPath.replace(/^"|"$/g, ''), opts);
     else { toast('Choose a mesh file first'); return; }
+    await afterNewProject(np, nameIn.value.trim());
     toast('Project created from ' + S.name, 'ok');
   } catch (e: any) { toast('Could not open the mesh: ' + e.message, 'bad', undefined, 8000); }
+}
+
+/** The New project window's advanced settings that act on the opened project. */
+async function afterNewProject(np: { unwrap: string; bake: string[]; bakeSize: number; cameras: boolean; sym: string; exportSize: number }, name: string) {
+  if (name) { S.name = name; bus.emit('project'); }
+  if (np.unwrap === 'always' && M.model) { const { regenerateUVs } = await import('../io/meshio'); await regenerateUVs(); bus.emit('mesh-maps'); }
+  S.exportSize = np.exportSize ? Math.min(np.exportSize, RES) : RES;
+  if (np.sym !== 'off') { S.sym.x = np.sym === 'x'; S.sym.y = np.sym === 'y'; S.sym.z = np.sym === 'z'; S.sym.on = true; } else S.sym.on = false;
+  const { updateSymPlane } = await import('../viewport/viewport'); updateSymPlane(); bus.emit('brush'); bus.emit('sym');
+  if (np.cameras && M.model?.bbox) {
+    // camera presets around the model, in its own coordinates
+    const { setCameraPresets } = await import('../viewport/campresets');
+    const THREE = await import('three');
+    const b = M.model.bbox; const c = b.getCenter(new THREE.Vector3()); const r = b.getSize(new THREE.Vector3()).length() / 2;
+    const at = (x: number, y: number, z: number, name: string, thumb = false) => ({ name, pos: [c.x + x * r, c.y + y * r, c.z + z * r] as [number, number, number], target: c.toArray() as [number, number, number], fov: 38, ...(thumb ? { thumb: true } : {}) });
+    setCameraPresets([at(0, 0.05, 3.2, 'Front'), at(0, 0.05, -3.2, 'Back'), at(-3.2, 0.05, 0, 'Left'), at(3.2, 0.05, 0, 'Right'), at(0, 3.2, 0.01, 'Top'), at(2.0, 0.9, 2.5, 'Three-quarter', true)]);
+  }
+  if (np.bake.length) {
+    S.bake.size = np.bakeSize;
+    const { bakeAllSets } = await import('../baking/bake');
+    toast('Baking ' + np.bake.length + ' mesh map' + (np.bake.length === 1 ? '' : 's') + '…');
+    await bakeAllSets(np.bake as any);
+  }
+  S.dirty = false;
 }
 
 // ---------------------------------------------------------------- open project

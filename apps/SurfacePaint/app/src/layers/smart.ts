@@ -1,7 +1,6 @@
 // Smart materials: a folder of fill layers with procedural masks (edge wear, dirt, moss…), stored as JSON
 // that names library materials. Applying one builds the folder on top of the active texture set; any
 // folder can be saved back as a smart material into Library/Custom Imports/Smart Materials.
-import { makeDecalFill } from '../decals/decals';
 import { GEN_BY_ID } from './generators';
 import { S, Layer, FillLayer, FolderLayer, Ch, CH, EffectType, MeshMap, FillParams } from '../core/state';
 import { M } from '../core/model';
@@ -56,14 +55,10 @@ function mergeFill(base: FillParams, f: any): FillParams {
 function build(sl: SmartLayer, warn: string[], pairs: Map<string, string>): Layer {
   let L: Layer;
   if (sl.type === 'paint' || (sl.type === 'fill' && sl.decalLayer)) {
-    // decals and text, laid on the same spot of this model: a decal fill layer (older smart materials kept them on a
-    // paint layer; that becomes a decal fill layer too)
-    const decals = (sl.decals || []).map((o) => decalFromSmart(o, pairs)).filter(Boolean);
-    if (sl.decalLayer || sl.type === 'fill') {
-      const F = makeDecalFill(sl.name); (F as any).decals = decals;
-      if (sl.type === 'fill' && sl.fill) { F.fill = mergeFill(F.fill, sl.fill); F.fillDirty = true; }
-      L = F;
-    } else { const P = newPaintLayer(sl.name); (P as any).decals = decals; L = P; }
+    // decals and text, laid on the same spot of this model (a decal saved briefly as a fill layer comes back as paint)
+    const P = newPaintLayer(sl.name); if (sl.decalLayer) { (P as any).decalLayer = true; (P as any).autoName = sl.name; }
+    (P as any).decals = (sl.decals || []).map((o) => decalFromSmart(o, pairs)).filter(Boolean);
+    L = P;
   } else if (sl.type === 'folder') {
     const F = newFolder(sl.name); F.passthrough = sl.passthrough ?? true; F.open = false;
     for (const c of sl.children || []) F.children.push(build(c, warn, pairs));
@@ -108,7 +103,7 @@ export function applySmart(doc: SmartDoc, at?: { list: Layer[]; index: number })
   for (const sl of doc.layers) folder.children.push(build(sl, warn, pairs));
   insertLayer(folder, at, 'add smart material');
   syncLayerTextures();
-  const rec = (ls: Layer[]) => { for (const L of ls) { if ((L.type === 'paint' || (L as any).decalLayer) && (L as any).decals?.length) schedulePaths(L); if (L.type === 'folder') rec(L.children); } };
+  const rec = (ls: Layer[]) => { for (const L of ls) { if (L.type === 'paint' && (L as any).decals?.length) schedulePaths(L); if (L.type === 'folder') rec(L.children); } };
   rec(folder.children);
   return { folder, missing: [...new Set(warn)] };
 }
@@ -116,15 +111,11 @@ export function applySmart(doc: SmartDoc, at?: { list: Layer[]; index: number })
 // ---------------------------------------------------------------- save a folder as a smart material
 function ser(L: Layer, skipped: string[]): SmartLayer | null {
   // a paint layer: its decals and text travel (re-placed on the model it is applied to); painted pixels cannot
-  const ds = L.type === 'paint' || (L as any).decalLayer ? (((L as any).decals as any[] | undefined) || []) : [];
+  const ds = L.type === 'paint' ? (((L as any).decals as any[] | undefined) || []) : [];
   if (L.type === 'paint' && !ds.length) { skipped.push(L.name); return null; }
   const out: SmartLayer = { type: L.type, name: L.name, visible: L.visible, chb: { ...L.chb }, cho: { ...L.cho } };
   if (L.type === 'paint') {
     out.decals = ds.map((d) => decalToSmart(d, skipped)).filter(Boolean); if ((L as any).decalLayer) out.decalLayer = true;
-    if (!out.decals.length) return null;
-  }
-  if (L.type === 'fill' && (L as any).decalLayer) {
-    out.decals = ds.map((d) => decalToSmart(d, skipped)).filter(Boolean); out.decalLayer = true;
     if (!out.decals.length) return null;
   }
   if (L.type === 'fill') {

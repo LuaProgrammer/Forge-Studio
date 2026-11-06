@@ -113,7 +113,7 @@ export function decalSections(rerender: () => void): HTMLElement[] {
   if (src.kind === 'image') {
     kids.push(h('div.slot' + (src.url ? '' : '.empty'), {}, h('span.slot-thumb.checker', {}, src.url ? h('img', { src: src.url, alt: '' }) : ''),
       h('div.slot-text', {}, h('div.slot-name', { text: src.name || 'No image yet' }), h('div.slot-sub', { text: src.url ? (decalPicture(d || ({ src } as any)) ? 'Ready' : 'Loading…') : 'Pick one below or import your own' }))));
-    kids.push(alphaGrid((id) => { const im = [...(library.index?.decals || []), ...(library.index?.alphas || [])].find((x) => x.id === id); if (im) C.setDecalImage({ url: api.libUrl(im.path), rel: im.path, name: im.name, useAlpha: im.id.startsWith('decal') }); }, null));
+    kids.push(alphaGrid((id) => { const im = [...(library.index?.decals || []), ...(library.index?.alphas || [])].find((x) => x.id === id); if (im) C.setDecalImage({ url: api.libUrl(im.path), rel: im.path, name: im.name, useAlpha: im.id.startsWith('decal') }, C.decalKit(im)); }, null));
     kids.push(h('div.row', {}, btn('Import image…', () => C.importDecalImage(), 'small')),
       d ? toggleRow('Shaped by the picture', () => !d.fullShape, (v) => edit('decal shape', (x) => { if (x) x.fullShape = !v; }, true, rerender), 'Off: the decal fills its whole box (for a height, normal or roughness picture that should cover the area, not follow its outline)') : null,
       toggleRow('Shape from the alpha channel', () => src.useAlpha !== false, (v) => edit('decal alpha', (x) => { (x ? x.src : DEC.def.src).useAlpha = v; }), 'Off: brightness shapes it (for black and white images)'));

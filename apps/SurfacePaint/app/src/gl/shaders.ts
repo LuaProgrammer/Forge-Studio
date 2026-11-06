@@ -297,7 +297,7 @@ vec3 blendX(int m, vec3 p, vec3 l){
 export const matComp = passMat(`${GLSL_STROKE}
 ${GLSL_BLENDX}
 uniform sampler2D uPrev, uLayer, uMaskT, uChain, uStroke, uFillTex, uErase, uPErase, uGeoT; uniform int uKind, uBlend, uSMode; uniform vec4 uFill, uSVal;
-uniform float uOpacity, uSOn, uSOpacity, uHasLMask, uHasChain, uHasErase, uHasPErase, uOcc, uHasGeo, uNoA; varying vec2 vUv;
+uniform float uOpacity, uSOn, uSOpacity, uHasLMask, uHasChain, uHasErase, uHasPErase, uOcc, uHasGeo; varying vec2 vUv;
 void main(){
   vec4 prev = texture2D(uPrev, vUv);
   vec3 lv; float cov;
@@ -311,7 +311,7 @@ void main(){
     } else if(uSOn>0.5){ float k = clamp(texture2D(uStroke, vUv).r,0.0,1.0)*uSOpacity; vec4 sv = srcVal(uSVal, k, vUv); L = applyStroke(L, k, uSMode, sv); }
     if(uHasPErase>0.5) L.a *= 1.0 - texture2D(uPErase, vUv).a;   // live erase paths
     lv = L.rgb; cov = L.a; }
-  else if(uKind==2){ vec4 f = texture2D(uFillTex, vUv); lv = f.rgb; cov = uNoA>0.5 ? 1.0 : f.a; }
+  else if(uKind==2){ vec4 f = texture2D(uFillTex, vUv); lv = f.rgb; cov = f.a; }
   else { lv = uFill.rgb; cov = 1.0; }
   if(uHasLMask>0.5) cov *= texture2D(uMaskT, vUv).r;
   if(uHasChain>0.5) cov *= texture2D(uChain, vUv).r;
@@ -334,7 +334,7 @@ void main(){
 }`, {
   uPrev: { value: null }, uLayer: { value: null }, uMaskT: { value: null }, uChain: { value: null }, uStroke: { value: null }, uFillTex: { value: null },
   uKind: { value: 0 }, uBlend: { value: 0 }, uSMode: { value: 0 }, uFill: { value: new THREE.Vector4() }, uSVal: { value: new THREE.Vector4() },
-  uOpacity: { value: 1 }, uSOn: { value: 0 }, uSOpacity: { value: 1 }, uHasLMask: { value: 0 }, uHasChain: { value: 0 }, uErase: { value: null }, uHasErase: { value: 0 }, uPErase: { value: null }, uHasPErase: { value: 0 }, uOcc: { value: 0 }, uGeoT: { value: null }, uHasGeo: { value: 0 }, uNoA: { value: 0 }, ...srcU(),
+  uOpacity: { value: 1 }, uSOn: { value: 0 }, uSOpacity: { value: 1 }, uHasLMask: { value: 0 }, uHasChain: { value: 0 }, uErase: { value: null }, uHasErase: { value: 0 }, uPErase: { value: null }, uHasPErase: { value: 0 }, uOcc: { value: 0 }, uGeoT: { value: null }, uHasGeo: { value: 0 }, ...srcU(),
 });
 
 /** Put a picture under another: top over (bottom x erase alpha). Used to bake live paths and decals into their layer. */

@@ -219,7 +219,6 @@ export function syncLayerTextures() {
     // decals: their picture and their channel maps (normal, opacity…), for both the image and the text set
     const decalUrls = (d: any) => { if (d.src?.kind === 'image' && d.src.url) need.add(d.src.url); for (const maps of Object.values(d.mapsBy || {})) for (const m of Object.values((maps as any) || {})) if ((m as any)?.url) need.add((m as any).url); };
     for (const e of L.mask?.effects || []) for (const d of (e as any).decals || []) decalUrls(d);
-    for (const d of L.type !== 'paint' ? (L as any).decals || [] : []) decalUrls(d);
     if (L.type === 'paint') { for (const d of (L as any).decals || []) decalUrls(d); for (const p of L.paths || []) if (p.alpha?.url) need.add(p.alpha.url); }
   }
   if (S.brush.alpha) need.add(S.brush.alpha.url);
@@ -432,11 +431,7 @@ export function cloneLayer(L: Layer): Layer {
     }
     return C;
   }
-  if (L.type === 'fill') {
-    const F: any = { ...base, type: 'fill', fill: JSON.parse(JSON.stringify(L.fill)), mat: L.mat, fillRT: {}, fillDirty: true };
-    if ((L as any).decalLayer) { F.decalLayer = true; F.decals = ((L as any).decals || []).map((d: any) => ({ ...d, id: uid(), c: d.c.clone(), n: d.n.clone(), t: d.t.clone(), uv: { ...d.uv }, ch: JSON.parse(JSON.stringify(d.ch)), src: JSON.parse(JSON.stringify(d.src)), chs: d.chs ? JSON.parse(JSON.stringify(d.chs)) : undefined, _wrap: undefined, pair: undefined })); }
-    return F;
-  }
+  if (L.type === 'fill') return { ...base, type: 'fill', fill: JSON.parse(JSON.stringify(L.fill)), mat: L.mat, fillRT: {}, fillDirty: true };
   return { ...base, type: 'folder', children: L.children.map(cloneLayer), open: L.open, passthrough: L.passthrough };
 }
 export function duplicateLayer(L = activeLayer()) {

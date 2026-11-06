@@ -71,7 +71,15 @@ async function ensureUVs(md: MeshData) {
 }
 
 /** Start a new project on a mesh: one texture set per material, default layers, fresh history. */
-export async function newProjectFromMesh(md: MeshData, opts: { res?: number; keepDisplay?: boolean; split?: SplitMode } = {}) {
+/** New project settings beyond the mesh (the New project window's advanced settings). */
+export interface NewProjectOpts {
+  res?: number; keepDisplay?: boolean; split?: SplitMode;
+  /** What each texture set starts with: a base fill and a paint layer (default), only a paint layer, or nothing. */
+  start?: 'base' | 'paint' | 'empty'; baseColor?: string; baseRough?: number; baseMetal?: number;
+  /** Bring textures the file carries in as a fill layer (default on). */
+  importTextures?: boolean;
+}
+export async function newProjectFromMesh(md: MeshData, opts: NewProjectOpts = {}) {
   clearHistory(); clearSets(); (S as any).palette = []; (S as any).cameras = []; bus.emit('cameras'); variantsFromJSON(null);   // a new project: no project palette, no variants
   if (opts.res && opts.res !== RES) allocResolution(opts.res);
   const wantVcol = opts.split === 'vcolor';
@@ -82,11 +90,14 @@ export async function newProjectFromMesh(md: MeshData, opts: { res?: number; kee
   buildSets(md);
   S.target = 'content'; S.effect = null;
   await forEachSet(async (t, i) => {
-    const base = newFillLayer('Base material');
-    base.fill.ch.color.v = '#9a9ca1'; base.fill.ch.rough.v = 0.55;
-    const paint = newPaintLayer('Paint 1');
-    S.layers.push(base, paint); S.active = paint.id;
-    if (i === 0 && md.material && TS.sets.length === 1) await importModelTextures(md);
+    const start = opts.start || 'base';
+    if (start === 'base') {
+      const base = newFillLayer('Base material');
+      base.fill.ch.color.v = opts.baseColor || '#9a9ca1'; base.fill.ch.rough.v = opts.baseRough ?? 0.55; base.fill.ch.metal.v = opts.baseMetal ?? 0;
+      S.layers.push(base);
+    }
+    if (start !== 'empty') { const paint = newPaintLayer('Paint 1'); S.layers.push(paint); S.active = paint.id; } else S.active = null;
+    if (i === 0 && md.material && TS.sets.length === 1 && opts.importTextures !== false) await importModelTextures(md);
     void t;
   });
   updateAOPreview(0); const hh = checkHealth();
@@ -123,17 +134,17 @@ async function importModelTextures(md: MeshData) {
   L.fill.ch.color.on = !!maps.color; L.fill.ch.normal.on = !!maps.normal; L.fill.ch.rough.on = !!maps.arm; L.fill.ch.metal.on = !!maps.arm;
   L.fill.ch.emis.on = !!maps.emissive; L.fill.ch.height.on = false;
   L.fillDirty = true;
-  S.layers.splice(1, 0, L);
+  S.layers.splice(S.layers[0]?.name === 'Base material' ? 1 : 0, 0, L);
   toast('Imported the model’s textures into a fill layer');
 }
 
-export async function openMeshPath(path: string, opts: { res?: number; split?: SplitMode } = {}) {
+export async function openMeshPath(path: string, opts: NewProjectOpts = {}) {
   const md = await loadMeshFromPath(path);
   await newProjectFromMesh(md, opts);
   api.recentModel(path).catch(() => {});
   return md;
 }
-export async function openMeshFile(file: File, opts: { res?: number; split?: SplitMode } = {}) { return openMeshFiles([file], opts); }
+export async function openMeshFile(file: File, opts: NewProjectOpts = {}) { return openMeshFiles([file], opts); }
 
 /** Parse a mesh from browser files. A .gltf can come with its .bin and textures; they are matched by file name. */
 export async function meshFromFiles(files: File[]): Promise<MeshData> {
@@ -156,7 +167,7 @@ export async function meshFromFiles(files: File[]): Promise<MeshData> {
     return md;
   } finally { setTimeout(() => urls.forEach((u) => URL.revokeObjectURL(u)), 30000); }
 }
-export async function openMeshFiles(files: File[], opts: { res?: number; split?: SplitMode } = {}) {
+export async function openMeshFiles(files: File[], opts: NewProjectOpts = {}) {
   const md = await meshFromFiles(files);
   await newProjectFromMesh(md, opts);
   return md;

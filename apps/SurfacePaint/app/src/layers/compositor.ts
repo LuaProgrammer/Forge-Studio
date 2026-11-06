@@ -10,7 +10,6 @@ import { live, setSrc } from '../painting/stroke';
 import { geoCover } from './geomask';
 import { hasCfx, applyCfx, constTex } from './contentfx';
 import { chainXf, xfTexture, type XfState } from './layerxf';
-import { decalChannel } from '../decals/decals';
 import type { RT } from '../gl/gpu';
 
 function dilateInto(src: RT, other: RT, final: RT, first: boolean) {
@@ -129,7 +128,7 @@ function compositeChannel(ch: Ch, list: Leaf[], stopAfter?: Layer, base?: number
       const gc = geoCover(L); u.uHasGeo.value = gc ? 1 : 0; u.uGeoT.value = gc ? gc.texture : null;
       // emission: an opaque base colour on top covers the glow underneath, even when the layer paints no emissive itself
       if (ch === 'emis' && S.disp.glowCover !== false && op.color > 0 && (L.chb.color === 0 || L.chb.color === 9)) {
-        const fillCovers = L.type === 'fill' && ((L as any).decalLayer ? decalChannel(L, 'color') !== 'none' && decalChannel(L, 'emis') === 'none' : L.fill.ch.color.on && !L.fill.ch.emis.on);
+        const fillCovers = L.type === 'fill' && L.fill.ch.color.on && !L.fill.ch.emis.on;
         const paintCovers = L.type === 'paint' && !!L.rt.color;
         if (fillCovers || paintCovers) {
           u.uPrev.value = src.texture; u.uOpacity.value = op.color; u.uBlend.value = 0; u.uOcc.value = 1; u.uSOn.value = 0; u.uHasErase.value = 0; u.uHasPErase.value = 0;
@@ -137,17 +136,14 @@ function compositeChannel(ch: Ch, list: Leaf[], stopAfter?: Layer, base?: number
           u.uHasLMask.value = hasMask ? 1 : 0; u.uMaskT.value = hasMask ? mT(L) : null;
           u.uHasChain.value = chain ? 1 : 0; u.uChain.value = chain ? chain.texture : null;
           if (L.type === 'paint') { u.uKind.value = 0; u.uLayer.value = cT(L.rt.color!.texture); }
-          else if (decalChannel(L, 'color') === 'decal' && (L as any).prt?.color) { u.uKind.value = 2; u.uNoA.value = 1; u.uFillTex.value = cT((L as any).prt.color.texture); }
           else { const ft = L.fillRT.color; u.uKind.value = ft ? 2 : 1; u.uFillTex.value = ft ? cT(ft.texture) : null; u.uFill.value.set(0, 0, 0, 1); }
-          pass(matComp, dst); [src, dst] = [dst, src]; u.uOcc.value = 0; u.uNoA.value = 0;
+          pass(matComp, dst); [src, dst] = [dst, src]; u.uOcc.value = 0;
         }
       }
       if (op[ch] <= 0) continue;
       // a paint layer's normals: painted with the brush's Normal channel (L.rt.normal) and its decals' normal maps (L.prt)
       if (L.type === 'paint' && ch === 'normal' && !L.prt?.normal && !L.rt.normal) continue;
       if (L.type === 'fill' && !L.fill.ch[ch].on) continue;
-      // a decal layer's channel from its decals: their picture, with the shape coming from the mask
-      const dch = decalChannel(L, ch); if (dch === 'none') continue;
       u.uPrev.value = src.texture; u.uOpacity.value = op[ch]; u.uBlend.value = L.chb[ch] ?? 0;
       const hasMask = !!(L.mask && L.mask.enabled);
       u.uHasLMask.value = hasMask ? 1 : 0; u.uMaskT.value = hasMask ? mT(L) : null;
@@ -169,9 +165,6 @@ function compositeChannel(ch: Ch, list: Leaf[], stopAfter?: Layer, base?: number
       if (L.type === 'paint' && ch === 'normal' && !L.rt.normal) continue;
       const fx = hasCfx(L, ch);
       if (L.type === 'paint') { u.uKind.value = 0; u.uLayer.value = cT(fx ? applyCfx(L, ch, L.rt[ch]!.texture) : L.rt[ch]!.texture); }
-      else if (L.type === 'fill' && dch === 'decal' && (L as any).prt?.[ch]) {
-        u.uKind.value = 2; u.uNoA.value = 1; const t = ((L as any).prt[ch] as RT).texture; u.uFillTex.value = cT(fx ? applyCfx(L, ch, t) : t);
-      }
       else if (L.type === 'fill') {
         const ft = L.fillRT[ch]; u.uKind.value = ft ? 2 : 1; u.uFillTex.value = ft ? cT(ft.texture) : null; u.uFill.value.fromArray(fillUniform(L, ch));
         // content effects work on a texture: a single-value fill becomes one first
@@ -183,7 +176,7 @@ function compositeChannel(ch: Ch, list: Leaf[], stopAfter?: Layer, base?: number
       if (isLive) { u.uStroke.value = G.stroke.texture; u.uSMode.value = st!.modeCode; u.uSOpacity.value = st!.opacity; u.uSVal.value.fromArray(st!.values[ch]); }
       setSrc(u, isLive ? st : null, ch);
       pass(matComp, dst); [src, dst] = [dst, src];
-      u.uHasPErase.value = 0; u.uNoA.value = 0;
+      u.uHasPErase.value = 0;
     }
   setSrc(u, null, '');
   u.uHasGeo.value = 0; u.uGeoT.value = null;

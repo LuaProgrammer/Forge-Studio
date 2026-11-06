@@ -310,10 +310,40 @@ pub fn scan(root: &Path) -> Value {
     }
 
     let images = |sub: &str, kind: &str| -> Vec<Value> {
-        kind_dirs(root, sub).into_iter().flat_map(|(base, origin, group)| sorted_files(&base).into_iter().filter(|p| IMG_OK.contains(&ext_of(p).as_str()) && !has_cache(p)).map(|p| {
-            let aid = format!("{}:{}", kind, rel(&p, root)); let m = mtime(&p); let tk = thumb_key(&aid, m);
-            json!({"id": aid, "name": pretty(&stem_of(&p)), "path": rel(&p, root), "mtime": m, "thumbKey": tk, "thumb": have.contains(&tk), "origin": origin, "group": group})
-        }).collect::<Vec<_>>()).collect()
+        let mut out = vec![];
+        for (base, origin, group) in kind_dirs(root, sub) {
+            let files: Vec<PathBuf> = sorted_files(&base).into_iter().filter(|p| IMG_OK.contains(&ext_of(p).as_str()) && !has_cache(p)).collect();
+            // decals: the maps of one picture (Sign007_Color, _Opacity, _NormalGL, _Roughness… in one folder) are one
+            // decal with its channel maps; its picture is the colour map (else the opacity map)
+            let mut sets: BTreeMap<(PathBuf, String), BTreeMap<String, PathBuf>> = BTreeMap::new();
+            if kind == "decal" {
+                for p in &files {
+                    if let Some((mt, _res, b)) = classify(&stem_of(p)) {
+                        let dir = p.parent().map(|d| d.to_path_buf()).unwrap_or_default();
+                        let e = sets.entry((dir, b)).or_default();
+                        if !e.contains_key(&mt) { e.insert(mt, p.clone()); }
+                    }
+                }
+                sets.retain(|_, m| m.len() >= 2 && (m.contains_key("color") || m.contains_key("opacity")));
+            }
+            let in_set = |p: &PathBuf| sets.values().any(|m| m.values().any(|q| q == p));
+            for ((dir, b), m) in &sets {
+                let pic = m.get("color").or_else(|| m.get("opacity")).unwrap();
+                let aid = format!("{}:{}", kind, rel(pic, root)); let mt = m.values().map(|q| mtime(q)).fold(0.0, f64::max); let tk = thumb_key(&aid, mt);
+                let mut maps = Map::new();
+                for (k, q) in m { let key = if k == "normal_dx" { "normal" } else { k.as_str() }; if !maps.contains_key(key) { maps.insert(key.to_string(), json!(rel(q, root))); } }
+                // a folder holding just this one set is named after the folder (what you downloaded), else after the files
+                let alone = sets.keys().filter(|(d2, _)| d2 == dir).count() == 1 && dir != &base;
+                let nm = if b.is_empty() || alone { name_of(dir) } else { b.clone() };
+                out.push(json!({"id": aid, "name": pretty(&nm), "path": rel(pic, root), "mtime": mt, "thumbKey": tk, "thumb": have.contains(&tk), "origin": origin, "group": group,
+                    "maps": maps, "normalFormat": if m.contains_key("normal_dx") && !m.contains_key("normal") { "dx" } else { "gl" }}));
+            }
+            for p in files.iter().filter(|p| !in_set(p)) {
+                let aid = format!("{}:{}", kind, rel(p, root)); let m = mtime(p); let tk = thumb_key(&aid, m);
+                out.push(json!({"id": aid, "name": pretty(&stem_of(p)), "path": rel(p, root), "mtime": m, "thumbKey": tk, "thumb": have.contains(&tk), "origin": origin, "group": group}));
+            }
+        }
+        out
     };
 
     let mut hdris = vec![];

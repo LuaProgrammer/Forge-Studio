@@ -4,14 +4,14 @@
 // the surface like a sticker: coordinates are grown over the mesh from the decal centre) and 2D (a rectangle
 // in the UV square, placed in the 2D view). Text can also run along a path.
 import * as THREE from 'three';
-import { S, PaintLayer, FillLayer, PathStroke, Ch, CH, PAINT_CH, BrushMaterial, allLayers, Layer, MaskEffect, activeLayer, activeEffect } from '../core/state';
+import { S, PaintLayer, PathStroke, Ch, PAINT_CH, BrushMaterial, allLayers, Layer, MaskEffect, activeLayer, activeEffect } from '../core/state';
 import { RES, layerRT, uvMesh, depthScene, depthMesh, requestRender } from '../core/core';
 import { makeRT, pass, renderUV, renderer, RT, FLOAT_OK, HF } from '../gl/gpu';
 import { matDecal, matDecalApply, matDecalBump, matDepth, matCommit } from '../gl/shaders';
 import { M, ensureAdjacency } from '../core/model';
 import { getTex } from '../core/textures';
 import { chValue, pathCurve } from '../painting/stroke';
-import { fillRT, copyInto, newPaintLayer, newFillLayer, newMask, insertLayer, deleteLayer } from '../layers/layers';
+import { fillRT, copyInto, newPaintLayer, insertLayer, deleteLayer } from '../layers/layers';
 import { decalHooks, decalHooks2, pathHooks2, schedulePaths } from '../paths/paths';
 import { pushHistory, structEntry, beginGroup, endGroup } from '../core/history';
 import { bus, uid } from '../util';
@@ -95,6 +95,9 @@ export const DEC = {
   sel: null as Decal | null, layer: null as Layer | null,
   /** For the very next decal only (a picture dropped as one channel): its shape, maps and channels. */
   once: null as null | { fullShape?: boolean; mapsBy?: Decal['mapsBy']; ch?: Decal['ch']; useImageColor?: boolean; name?: string },
+  /** The channel maps and channels that came with the current decal picture (a decal asset with maps): every new
+   *  decal of that picture gets them. */
+  kit: null as null | { mapsBy: Decal['mapsBy']; chs: DecalChans },
 };
 /** The decal settings as they start out (reset arrows). */
 export const DEC0 = { ...DEC.def };
@@ -154,7 +157,7 @@ function textTexture(st: TextStyle) {
   if (textCache.size > 40) { const [k0, v0] = textCache.entries().next().value!; v0.tex.dispose(); textCache.delete(k0); }
   return e;
 }
-bus.on('font-loaded', () => { for (const L of allLayers()) if ((L.type === 'paint' || isDecalLayer(L)) && (layerDecals(L).some((d) => d.src.kind === 'text') || (L as any).paths?.some((p) => (p as any).text))) schedulePaths(L); });
+bus.on('font-loaded', () => { for (const L of allLayers()) if (L.type === 'paint' && (layerDecals(L).some((d) => d.src.kind === 'text') || L.paths?.some((p) => (p as any).text))) schedulePaths(L); });
 /** The decal's picture and its width / height ratio, or null while the image loads. */
 export function decalPicture(d: Decal): { tex: THREE.Texture; aspect: number } | null {
   if (d.src.kind === 'text') return textTexture(d.src.text || defaultText());
@@ -195,7 +198,7 @@ export function decalHomeOf(d: Decal): DecalHome | null {
 /** The decals the tool shows and edits now: the selected paint layer's, or the selected mask paint effect's. */
 export function currentDecalHome(): DecalHome | null {
   const L = activeLayer(); if (!L) return null;
-  if (S.target === 'content') return L.type === 'paint' || isDecalLayer(L) ? { L, e: null, list: ((L as any).decals ||= []) } : null;
+  if (S.target === 'content') return L.type === 'paint' ? { L, e: null, list: ((L as any).decals ||= []) } : null;
   if (!L.mask) return null;
   let e = activeEffect(); if (!e || e.type !== 'paint') e = [...L.mask.effects].reverse().find((x) => x.type === 'paint') || null;
   return e ? { L, e, list: ((e as any).decals ||= []) } : null;
@@ -546,30 +549,11 @@ bus.on('texset-switch', () => selectDecal(null));
 bus.on('project', () => { DEC.sel = null; DEC.layer = null; });
 bus.on('layers', () => { if (DEC.sel && !decalOwner(DEC.sel)) { DEC.sel = null; DEC.layer = null; bus.emit('decal-sel'); } });
 
-/** Each new decal or text gets a fill layer of its own (like Substance's projections), named after it and placed above
- *  the selected layer. The decal's shape is the bottom of the layer's mask, so mask effects (edge wear, levels, blur)
- *  work on it; each channel shows the decal's own picture, or the fill's value or material. Marked as made for a
- *  decal, so deleting its last decal removes the layer too. */
-export function newDecalLayer(name: string, insert = true): FillLayer {
-  const F = makeDecalFill(name);
-  if (insert) insertLayer(F, undefined, 'new decal layer');
-  return F;
-}
-/** A decal fill layer (not inserted). Every channel starts from the decal. */
-export function makeDecalFill(name: string): FillLayer {
-  const F = newFillLayer(name); const A = F as any;
-  A.decalLayer = true; A.autoName = name; A.decals = [];
-  for (const c of CH) { const fc = F.fill.ch[c] as any; fc.on = c !== 'opacity'; fc.fromDecal = c !== 'opacity'; }
-  F.fill.projection = 'uv'; F.fill.adj.ao = 0;
-  F.mask = newMask(0);
-  return F;
-}
-/** Whether a decal layer's channel comes from its decals (and some decal paints it). */
-export function decalChannel(L: Layer, ch: Ch): 'decal' | 'none' | 'fill' {
-  if (L.type !== 'fill' || !(L as any).decalLayer) return 'fill';
-  const fc = L.fill.ch[ch] as any; if (!fc?.on) return 'none';
-  if (!fc.fromDecal) return 'fill';
-  return layerDecals(L).some((d) => d.visible && (decalChans(d)[ch]?.src ?? 'off') !== 'off') ? 'decal' : 'none';
+/** Each new decal gets a paint layer of its own (like Substance's projections), named after it and placed above the
+ *  selected layer: the layer's blend, opacity, mask and visibility then work on that one decal. Marked as made for
+ *  a decal, so deleting its last decal removes the layer too. */
+export function newDecalLayer(name: string, insert = true): PaintLayer {
+  const P = newPaintLayer(name); (P as any).decalLayer = true; (P as any).autoName = name; if (insert) insertLayer(P, undefined, 'new decal layer'); return P;
 }
 /** A decal layer is named after its decal and follows it (a text decal's wording) until you rename the layer. */
 function syncDecalLayerNames() {
@@ -595,11 +579,11 @@ export function moveDecalTo(d: Decal, to: Layer | null) {
   endGroup('move decal to layer');
 }
 /** A layer that only exists for its decal(s). */
-export const isDecalLayer = (L: Layer | null | undefined) => !!L && (L.type === 'paint' || L.type === 'fill') && !!(L as any).decalLayer;
+export const isDecalLayer = (L: Layer | null | undefined) => !!L && L.type === 'paint' && !!(L as any).decalLayer;
 /** Every decal on the paint layers of the current texture set, with its layer (for picking any decal by clicking it). */
 export function allContentDecals(): { L: Layer; d: Decal }[] {
   const out: { L: Layer; d: Decal }[] = [];
-  for (const L of allLayers()) if ((L.type === 'paint' || isDecalLayer(L)) && L.visible) for (const d of layerDecals(L)) if (d.visible) out.push({ L, d });
+  for (const L of allLayers()) if (L.type === 'paint' && L.visible) for (const d of layerDecals(L)) if (d.visible) out.push({ L, d });
   return out;
 }
 
@@ -676,7 +660,7 @@ export function makeDecal(at: { local?: THREE.Vector3; n?: THREE.Vector3; uv?: {
     ch: JSON.parse(JSON.stringify(DEC.once?.ch || S.ch)), useImageColor: DEC.once?.useImageColor ?? D.useImageColor, tile: D.tile ? { ...D.tile } : undefined,
     // shows right away: a picture as a sticker (its colours and its own surface), text as paint (its colours only);
     // a picture dropped as one channel keeps that channel (worked out from `once`)
-    ...(DEC.once ? {} : { chs: DECAL_STYLES[D.src.kind === 'text' ? 'paint' : 'sticker'].chans() }),
+    ...(DEC.once ? {} : DEC.kit && D.src.kind === 'image' ? { chs: JSON.parse(JSON.stringify(DEC.kit.chs)), mapsBy: JSON.parse(JSON.stringify(DEC.kit.mapsBy)) } : { chs: DECAL_STYLES[D.src.kind === 'text' ? 'paint' : 'sticker'].chans() }),
     ...(DEC.once ? { fullShape: DEC.once.fullShape, mapsBy: DEC.once.mapsBy ? JSON.parse(JSON.stringify(DEC.once.mapsBy)) : undefined, ...(DEC.once.name ? { name: DEC.once.name } : {}) } : {}),
   };
 }

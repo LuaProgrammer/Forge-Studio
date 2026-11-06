@@ -47,7 +47,7 @@ export async function pickScreenColor(live?: (hex: string) => void): Promise<str
   let done = false;
   const poll = async () => {
     while (!done) {
-      try { const r = await fetch('/api/screen-color', { cache: 'no-store' }); if (r.ok) { const j = await r.json(); sw.style.background = j.hex; live?.(j.hex); } } catch { /* */ }
+      try { const r = await fetch('/api/screen-color', { cache: 'no-store' }); if (r.ok && !done) { const j = await r.json(); if (!done) { sw.style.background = j.hex; live?.(j.hex); } } } catch { /* */ }
       await new Promise((r) => setTimeout(r, 40));
     }
   };
@@ -74,7 +74,13 @@ export function openColorPicker(input: HTMLInputElement, anchor: HTMLElement = i
   const rows = h('div.cpk-rows');
   const el = h('div.cpk', { role: 'dialog', 'aria-label': 'Colour' }, sv, h('div.cpk-mid', {}, drop, h('div.cpk-sws', {}, swOld, swNew), hue), rows, h('div.cpk-foot', {}, hexIn, modeBtn));
   const hex = () => rgbToHex(...hsvToRgb(hh, s, v));
-  const emit = (final = false) => { input.value = hex(); input.dispatchEvent(new Event(final ? 'change' : 'input', { bubbles: true })); };
+  // a final value (eyedropper, typed hex, the old swatch) is also sent as 'input': colour rows apply on 'input' and
+  // only close the undo step on 'change', so a 'change' alone was dropped and the colour went back when the picker closed
+  const emit = (final = false) => {
+    const was = input.value; input.value = hex();
+    if (final && input.value !== was) input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new Event(final ? 'change' : 'input', { bubbles: true }));
+  };
   // the three sliders of the chosen mode
   const comps = () => {
     const m = mode();
