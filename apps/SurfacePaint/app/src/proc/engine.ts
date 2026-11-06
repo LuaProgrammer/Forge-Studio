@@ -191,7 +191,9 @@ export type ProcParam = { id: string; label: string; type: 'num' | 'int' | 'colo
 export type ProcOut = { color: number; rough: number; metal?: number; height: number; normal?: number; ao?: number; relief?: number };
 export interface ProcDef { id: string; name: string; group: string; desc: string; params: ProcParam[]; build: (p: Record<string, any>, g: Graph) => ProcOut }
 export const PROC_DEFS: ProcDef[] = [];
-export const procDef = (id: string) => PROC_DEFS.find((d) => d.id === id) || null;
+/** Materials made in the node editor (by id "graph:<fingerprint>"), kept apart from the built-in list. */
+export const EXTRA_DEFS = new Map<string, ProcDef & { graph?: any }>();
+export const procDef = (id: string) => PROC_DEFS.find((d) => d.id === id) || EXTRA_DEFS.get(id) || null;
 export const procDefaults = (d: ProcDef) => Object.fromEntries(d.params.map((p) => [p.id, p.def]));
 
 // ---------------------------------------------------------------- evaluation
@@ -205,16 +207,10 @@ function take(n: number, hf: boolean): RT {
 function give(rt: RT) { pool.push(rt); while (pool.length > 10) pool.shift()!.dispose(); }
 const copyMat = passMat(`uniform sampler2D uA; uniform float uGrey; varying vec2 vUv; void main(){ vec4 t = texture2D(uA, vUv); gl_FragColor = uGrey > 0.5 ? vec4(vec3(clamp(t.r, 0.0, 1.0)), 1.0) : vec4(clamp(t.rgb, 0.0, 1.0), 1.0); }`, { uA: { value: null }, uGrey: { value: 0 } });
 
-/** Run a material's graph at `n` × `n` and return its channel tiles (seamless, with mipmaps). */
-export function evaluate(def: ProcDef, params: Record<string, any>, n: number): ProcMaps {
-  const g = new Graph(); g.seed = (Number(params.seed) || 0) * 17.31;
-  const out = def.build({ ...procDefaults(def), ...params }, g);
-  if (out.normal == null) out.normal = g.normal(out.height, out.relief ?? 1);
-  if (out.ao == null) out.ao = g.ao(out.height, 0.012, 1);
-  if (out.metal == null) out.metal = g.constant(0);
+/** Run every node of a graph at `n` × `n`. Targets no longer needed are given back as it goes, except `keep`. */
+function run(g: Graph, n: number, keep: Set<number>, each?: (i: number, rt: RT) => void): (RT | null)[] {
   const N = g.nodes; const uses = new Array(N.length).fill(0);
   for (const nd of N) for (const i of Object.values(nd.ins)) uses[i]++;
-  const keep = new Set([out.color, out.rough, out.metal, out.height, out.normal, out.ao]);
   const rts: (RT | null)[] = new Array(N.length).fill(null);
   N.forEach((nd, i) => {
     const m = OPS[nd.op]; const u = m.uniforms as any;
@@ -223,8 +219,20 @@ export function evaluate(def: ProcDef, params: Record<string, any>, n: number): 
     for (const [k, src] of Object.entries(nd.ins)) u[k].value = rts[src]!.texture;
     const rt = take(n, nd.hf); pass(m, rt); rts[i] = rt;
     for (const k of Object.keys(nd.ins)) u[k].value = null;
+    each?.(i, rt);
     for (const src of Object.values(nd.ins)) { uses[src]--; if (uses[src] <= 0 && !keep.has(src) && rts[src]) { give(rts[src]!); rts[src] = null; } }
   });
+  return rts;
+}
+/** Run a material's graph at `n` × `n` and return its channel tiles (seamless, with mipmaps). */
+export function evaluate(def: ProcDef, params: Record<string, any>, n: number): ProcMaps {
+  const g = new Graph(); g.seed = (Number(params.seed) || 0) * 17.31;
+  const out = def.build({ ...procDefaults(def), ...params }, g);
+  if (out.normal == null) out.normal = g.normal(out.height, out.relief ?? 1);
+  if (out.ao == null) out.ao = g.ao(out.height, 0.012, 1);
+  if (out.metal == null) out.metal = g.constant(0);
+  const keep = new Set([out.color, out.rough, out.metal, out.height, out.normal, out.ao]);
+  const rts = run(g, n, keep);
   // the channel tiles: their own targets with mipmaps, repeating (8-bit, height in half floats)
   const fin = (i: number, grey: boolean, hf = false) => {
     const rt = makeRT(n, n, { type: hf ? HF : THREE.UnsignedByteType, mip: true, repeat: true }); rt.texture.anisotropy = 4;
@@ -233,5 +241,13 @@ export function evaluate(def: ProcDef, params: Record<string, any>, n: number): 
   const maps: ProcMaps = { color: fin(out.color, false), rough: fin(out.rough, true), metal: fin(out.metal, true), height: fin(out.height, true, true), normal: fin(out.normal, false), ao: fin(out.ao, true) };
   for (const r of rts) if (r) give(r);
   return maps;
+}
+/** Small pictures of chosen nodes' results (for the node editor): `pick` gives the graph's node index for each key. */
+export function evaluatePreviews(build: (g: Graph) => Map<string | number, number>, seed: number, n: number, read: (key: string | number, rt: RT) => void) {
+  const g = new Graph(); g.seed = seed * 17.31;
+  const pick = build(g); const want = new Map<number, (string | number)[]>();
+  for (const [k, i] of pick) { if (i == null || i < 0) continue; if (!want.has(i)) want.set(i, []); want.get(i)!.push(k); }
+  const rts = run(g, n, new Set(), (i, rt) => { for (const k of want.get(i) || []) read(k, rt); });
+  for (const r of rts) if (r) give(r);
 }
 export function disposeMaps(m: ProcMaps) { for (const r of Object.values(m)) r.dispose(); }

@@ -6,10 +6,11 @@ import { renderedThumb } from './fxthumbs';
 import { PROC_DEFS, newProc } from '../painting/procbrush';
 import { procTypeThumb } from '../painting/procpanel';
 import { badge } from '../ui/badges';
+import { hoverPreview } from '../ui/hoverthumb';
 import { S, activeLayer } from '../core/state';
 import { fxThumb } from './fxassets';
 import { thumbOrWait } from './assetpicker';
-import { library, loadLibrary, migrateLibId } from '../io/library';
+import { library, loadLibrary, migrateLibId, matThumb, thumbUrlOf } from '../io/library';
 import { api, LibImage, LibMaterial, LibSmart, LibPreset } from '../io/api';
 import { smartThumbMaterial, SmartDoc, missingMaterials } from '../layers/smart';
 import { bus, h, esc } from '../util';
@@ -90,7 +91,22 @@ function decorate(el: HTMLElement, id: string, name: string, it: any) {
   el.appendChild(star);
   if (tags[id]?.length) el.appendChild(h('span.card-tags', { text: tags[id].map((t) => '#' + t).join(' ') }));
   el.addEventListener('contextmenu', (e) => cardMenu(e, id, name, it));
+  hoverBig(el, id, name, it);
   return el;
+}
+
+// ---------------------------------------------------------------- hover preview: the same picture, drawn large
+function bigPicture(id: string, it: any): string | null {
+  if (id.startsWith('mat:')) return matThumb(it as LibMaterial, 240);
+  if (id.startsWith('gen:') || id.startsWith('filt:') || id.startsWith('smart:')) return (it as LibPreset).preview ? api.libUrl((it as LibPreset).preview!) : renderedThumb(it as LibPreset, 240);
+  return null;
+}
+/** The shelf's hover preview (ui/hoverthumb) shows the picture drawn at 240 px (its full size) rather than the card's, enlarged. */
+function hoverBig(el: HTMLElement, id: string, name: string, it: any) {
+  if (!/^(mat|gen|filt|smart):/.test(id)) return;
+  const ci = el.querySelector('.card-img') as HTMLElement | null; if (!ci) return;
+  const desc = String(it.description || it.desc || '').trim();
+  hoverPreview(ci, () => bigPicture(id, it) || (ci.querySelector('img') as HTMLImageElement | null)?.src || null, () => name, desc ? () => desc : undefined);
 }
 
 let root: HTMLElement; let catBox: HTMLElement; let grid: HTMLElement; let search: HTMLInputElement; let info: HTMLElement;
@@ -133,12 +149,7 @@ export function mountShelf(el: HTMLElement) {
   root.addEventListener('dragover', (e) => { if (e.dataTransfer?.types.includes('Files')) { e.preventDefault(); root.classList.add('file-over'); } });
   root.addEventListener('dragleave', (e) => { if (!root.contains(e.relatedTarget as Node)) root.classList.remove('file-over'); });
   root.addEventListener('drop', (e) => { const fs = [...(e.dataTransfer?.files || [])]; root.classList.remove('file-over'); if (!fs.length) return; e.preventDefault(); void importAssets(fs); });
-  let smartT: any = 0;
-  bus.on('library-thumb', (id: string) => {
-    if (st.cat === 'smart' || (st.cat === 'all' && grid.querySelector('.card.smart .card-wait'))) { clearTimeout(smartT); smartT = setTimeout(renderGrid, 200); if (st.cat === 'smart') return; }
-    const card = grid.querySelector(`[data-id="${CSS.escape(id)}"] .card-img`); const url = library.thumbUrls.get(id);
-    if (card && url) { card.innerHTML = ''; card.appendChild(h('img', { src: url, alt: '', loading: 'lazy' })); }
-  });
+
   let lastEnv = S.disp.envId; let lastAlpha = S.brush.alpha?.id;
   bus.on('display', () => { if (S.disp.envId !== lastEnv) { lastEnv = S.disp.envId; renderGrid(); } });
   bus.on('brush', () => { if (S.brush.alpha?.id !== lastAlpha) { lastAlpha = S.brush.alpha?.id; renderGrid(); } });
@@ -229,7 +240,7 @@ function card(it: LibMaterial | LibImage) {
   const cat = catOfId(it.id); const isMat = cat === 'materials';
   const m = it as LibMaterial; const im = it as LibImage;
   let img: HTMLElement;
-  if (isMat) { const u = library.thumbUrls.get(it.id); img = u ? h('img', { src: u, alt: '', loading: 'lazy' }) : h('span.card-wait'); }
+  if (isMat) { const u = matThumb(m); img = u ? h('img', { src: u, alt: '', loading: 'lazy' }) : h('span.card-wait'); }
   else if (cat === 'hdris') img = im.preview ? h('img', { src: api.libUrl(im.preview), alt: '', loading: 'lazy' }) : h('span.card-icon', { html: icon('env', 28) });
   else img = h('img', { src: api.libUrl(im.path), alt: '', loading: 'lazy', class: cat === 'alphas' ? 'alpha' : 'decal' });
   const active = (cat === 'hdris' && S.disp.envId === it.id) || ((cat === 'alphas' || cat === 'decals') && S.brush.alpha?.id === it.id);
@@ -257,7 +268,7 @@ function smartPic(sm: LibSmart, fallback: string | null) {
 }
 function smartCard(sm: LibSmart) {
   const doc = sm.doc as SmartDoc | undefined;
-  const base = doc ? smartThumbMaterial(doc) : null; const u = base ? library.thumbUrls.get(base.id) : null;
+  const base = doc ? smartThumbMaterial(doc) : null; const u = base ? thumbUrlOf(base.id) : null;
   const miss = doc ? missingMaterials(doc) : [];
   const layers = doc ? doc.layers.map((l) => l.name).join(' · ') : '';
   const el = h('button.card.smart', { type: 'button', 'data-id': sm.id, draggable: 'true', title: `${sm.name}\n${sm.description || ''}\nLayers: ${layers}${miss.length ? '\nMissing: ' + miss.join(', ') : ''}\nDrag onto the model or the layer stack · double-click to add` },

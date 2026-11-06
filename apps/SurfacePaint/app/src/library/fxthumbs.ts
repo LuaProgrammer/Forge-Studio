@@ -20,10 +20,11 @@ import { materialFromLibrary, mapFor, defaultFill, EFFECT_DEFAULTS } from '../la
 import { genDefaults, migrateGen } from '../layers/generators';
 import { loadTex } from '../core/textures';
 import { PREFS } from '../core/prefs';
+import { thumbKey, thumbUrl, epoch, bumpEpoch, setThumbGate } from './thumbcache';
 import { previewGeometry, previewRotation, previewTiling, ensurePreviewModel, effectiveModel, modelKey, aimPreviewCamera, type PreviewModel } from './previewmodels';
 
 const MAP = 256;      // UV-space resolution of the preview shape's maps
-const OUT = 112;      // thumbnail size in pixels
+let OUT = 112;        // thumbnail size in pixels (the hover preview draws larger)
 
 // ---------------------------------------------------------------- the preview shapes
 type Shape = GenTarget & { show: THREE.Mesh; kind: PreviewModel };
@@ -102,6 +103,11 @@ function setup() {
   cam = new THREE.PerspectiveCamera(30, 1, 0.1, 20); cam.position.set(0, 0, 4.15); cam.lookAt(0, 0, 0);
   msaa = new THREE.WebGLRenderTarget(OUT, OUT, { type: HF, samples: 4 });
   out = makeRT(OUT, OUT); mapLin = makeRT(MAP, MAP, { type: HF }); mapA = makeRT(MAP, MAP); mapB = makeRT(MAP, MAP); mapC = makeRT(MAP, MAP);
+}
+/** The pictures' size: 112 for the shelf, larger for the hover preview. */
+function sizeOut(n: number) {
+  if (msaa.width === n) return; OUT = n;
+  msaa.dispose(); out.dispose(); msaa = new THREE.WebGLRenderTarget(n, n, { type: HF, samples: 4 }); out = makeRT(n, n);
 }
 /** Draw the preview shape wearing `tex` and return the picture. */
 async function shoot(tex: THREE.Texture, srgb: boolean, sh: Shape): Promise<Blob> {
@@ -265,39 +271,22 @@ export async function debugFilter(id: string) {
 /** For tests: the preview shape's maps as pixels. */
 export function debugMaps() { if (!shape) setup(); return { curv: readRT(shape!.maps.curvature!, MAP, MAP), ao: readRT(shape!.maps.ao!, MAP, MAP), size: MAP }; }
 
-// ---------------------------------------------------------------- cache and queue
-const urls = new Map<string, string | null>();   // asset id + mtime → object URL (null: no picture for this one)
-const queue: LibPreset[] = []; let busy = false;
+// ---------------------------------------------------------------- pictures kept on disk (thumbcache.ts)
 /** Which model preference a thumbnail is drawn on. */
 const prefOf = (a: LibPreset) => (a.id.startsWith('smart:') ? PREFS.smartModel : a.id.startsWith('filt:') ? PREFS.filterModel : PREFS.genModel) || 'sphere';
-const keyOf = (a: LibPreset) => a.id + '|' + (a.mtime ?? 0) + '|' + prefOf(a);
+/** The stored picture's name: what the preset is and does, and what it is drawn on. */
+export const fxThumbKey = (a: LibPreset) => thumbKey('fx', a.id, a.doc || null, prefOf(a), epoch(prefOf(a)));
 /** Draw the smart material, generator and filter thumbnails on this model again (its file was replaced). */
 export function redrawFxThumbs(kind: PreviewModel) {
   // the old file's shape (its maps were baked from the old geometry)
   for (const [s, sh] of [...shapes]) if (s === kind || s.startsWith(kind + '@')) { scene?.remove(sh.show); sh.maps.curvature?.dispose(); sh.maps.ao?.dispose(); (sh.show.material as THREE.Material).dispose(); shapes.delete(s); }
-  for (const k of [...urls.keys()]) if (k.endsWith('|' + kind)) { const u = urls.get(k); if (u) URL.revokeObjectURL(u); urls.delete(k); }
-  bus.emit('library');
+  bumpEpoch(kind); bus.emit('library');
 }
-/** The rendered thumbnail of a preset if it is ready; otherwise it is queued and 'fx-thumb' fires when it is. */
-export function renderedThumb(a: LibPreset): string | null {
-  const k = keyOf(a);
-  if (urls.has(k)) return urls.get(k)!;
-  if (!queue.some((q) => keyOf(q) === k)) { queue.push(a); if (!busy) void drain(); }
-  return null;
+/** Ink lines and stitches need the full model's edge data: no picture (an icon stands in). */
+export const hasFxPicture = (a: LibPreset) => !(a.doc?.kind === 'generator' && (+a.doc.base === 16 || +a.doc.base === 23));
+/** The url of a preset's picture: stored on disk, drawn the first time it is shown. */
+export function renderedThumb(a: LibPreset, size = 112): string | null {
+  if (!hasFxPicture(a)) return null;
+  return thumbUrl(size === 112 ? fxThumbKey(a) : thumbKey(fxThumbKey(a), size), async () => { if (!shape) setup(); sizeOut(size); return renderAsset(a); });
 }
-async function drain() {
-  busy = true;
-  try {
-    let t0 = performance.now();
-    while (queue.length) {
-      // a project is opening: let it have the GPU first
-      while (appBusy.opening) await new Promise((r) => setTimeout(r, 250));
-      const a = queue.shift()!; const k = keyOf(a);
-      try { const b = await renderAsset(a); urls.set(k, b ? URL.createObjectURL(b) : null); }
-      catch (e) { console.warn('thumbnail', a.name, e); urls.set(k, null); }
-      bus.emit('fx-thumb', a.id, urls.get(k));
-      // as many as fit in ~10 ms, then let a frame through so the app stays responsive while a long list fills in
-      if (queue.length && performance.now() - t0 > 10) { await new Promise((r) => requestAnimationFrame(() => r(null))); t0 = performance.now(); }
-    }
-  } finally { busy = false; }
-}
+setThumbGate(async () => { while (appBusy.opening) await new Promise((r) => setTimeout(r, 250)); });

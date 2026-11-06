@@ -1398,3 +1398,55 @@ canvas.bk-ic { width: 16px !important; height: 16px !important; }
 .path-it.pi { grid-template-columns: 22px 14px 16px minmax(0, 1fr) auto 24px 24px; }
 .btn.small.orient { min-width: 26px; padding: 0 6px; }
 .btn.small.orient.on { background: #2f4a6b; border-color: var(--accent); color: var(--text-hi); }
+
+/* thumbnails drawn on demand (thumbcache.ts): hidden while drawing, never a broken-image icon */
+img.tk-wait, img.tk-none { visibility: hidden; }
+.card-img:has(> img.tk-wait) { background: linear-gradient(100deg, transparent 30%, rgba(255,255,255,0.05) 50%, transparent 70%) 0 0 / 200% 100%; animation: tk-shimmer 1.2s linear infinite; }
+@keyframes tk-shimmer { to { background-position: -200% 0; } }
+
+.hpv-pic:has(> img.tk-wait) { background: linear-gradient(100deg, #1c1c1c 30%, #262626 50%, #1c1c1c 70%) 0 0 / 200% 100%; animation: tk-shimmer 1.2s linear infinite; }
+
+/* ---------------------------------------------------------------- node editor (proc/nodeeditor.ts) */
+.center > .ne { flex: none; display: flex; flex-direction: column; min-height: 0; background: #1e1e1e; border-top: 1px solid var(--line); }
+.ne-head { display: flex; align-items: center; gap: 6px; padding: 3px 6px; background: var(--head); border-bottom: 1px solid var(--line); min-height: 30px; flex: none; }
+.ne-head .grow { flex: 1; }
+.ne-title { display: inline-flex; align-items: center; gap: 5px; color: var(--text-hi); }
+.ne-title svg { display: block; }
+.ne-target { color: var(--muted); }
+.ne-name { width: 170px; background: var(--field); border: 1px solid var(--line-2); border-radius: var(--r); padding: 2px 6px; }
+.ne-badge { font-size: 10.5px; padding: 1px 6px; border-radius: 8px; background: var(--accent-soft); color: var(--accent-hi); }
+.ne-canvas { position: relative; flex: 1; min-height: 0; overflow: hidden; outline: none; cursor: default;
+  background-color: #1d1d1d; background-image: radial-gradient(#2c2c2c 1px, transparent 1px); background-size: 22px 22px; }
+.ne-world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.ne-links { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
+.ne-links path { fill: none; stroke: #8a8a8a; stroke-width: 2; }
+.ne-links path.hl { stroke: var(--accent-hi); }
+.ne-links path.drag { stroke: var(--amber); stroke-dasharray: 5 4; }
+.ne-node { position: absolute; width: 214px; background: var(--panel); border: 1px solid #0d0d0d; border-radius: 5px; box-shadow: 0 4px 14px rgba(0,0,0,.45); }
+.ne-node.ne-on { border-color: var(--accent-hi); box-shadow: 0 0 0 1px var(--accent-hi), 0 4px 14px rgba(0,0,0,.45); }
+.ne-node.out { width: 190px; }
+.ne-nh { position: relative; display: flex; align-items: center; height: 24px; padding: 0 22px 0 8px; border-radius: 4px 4px 0 0; color: #fff; font-weight: 600; cursor: grab; }
+.ne-nh:active { cursor: grabbing; }
+.ne-sub { padding: 2px 8px 0; font-size: 10.5px; color: var(--faint); }
+.ne-pv { display: block; width: 72px; height: 72px; margin: 5px 8px 3px; border-radius: 3px; background: #111; image-rendering: auto; }
+.ne-node.out .ne-pv { width: 96px; height: 96px; }
+.ne-in { position: relative; display: flex; align-items: center; gap: 6px; padding: 2px 8px 2px 14px; color: var(--text); }
+.ne-sock { position: absolute; width: 12px; height: 12px; border-radius: 50%; background: #3b3b3b; border: 2px solid #9a9a9a; cursor: crosshair; }
+.ne-sock.o { right: -7px; top: 6px; background: #d8d8d8; }
+.ne-sock.i { left: -7px; top: 50%; margin-top: -6px; }
+.ne-sock.i.on { background: #d8d8d8; }
+.ne-sock:hover { border-color: var(--accent-hi); }
+.ne-node:not(.ne-on) .ne-ps { display: none; }
+.ne-node.ne-on { z-index: 2; }
+.ne-more { padding: 2px 8px 6px; font-size: 10.5px; color: var(--faint); }
+.ne-node.ne-on .ne-more { display: none; }
+.ne-ps { padding: 3px 8px 8px; display: flex; flex-direction: column; gap: 2px; }
+.ne-ps .row, .ne-ps .sl { min-width: 0; }
+.ne-exposed { box-shadow: inset 2px 0 0 var(--amber); padding-left: 4px; }
+.ne-stops { display: flex; flex-direction: column; gap: 3px; }
+.ne-grad { height: 12px; border-radius: 2px; border: 1px solid #0d0d0d; }
+.ne-stop { display: grid; grid-template-columns: 34px 1fr auto; align-items: center; gap: 4px; }
+.ne-stop .row { margin: 0; }
+.ne-empty { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 20px; }
+.ne-empty > div { max-width: 420px; display: flex; flex-direction: column; gap: 8px; align-items: center; }
+.ne-empty .row { display: flex; gap: 8px; }

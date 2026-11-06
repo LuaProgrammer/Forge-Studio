@@ -1,6 +1,7 @@
 // Builds app/src into app/dist (one bundle + fonts + xatlas worker). Run: npm run build
 import * as esbuild from 'esbuild';
-import { cpSync, mkdirSync, copyFileSync, readdirSync } from 'node:fs';
+import { cpSync, mkdirSync, copyFileSync, readdirSync, readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 
 const watch = process.argv.includes('--watch');
 mkdirSync('dist/fonts', { recursive: true });
@@ -12,7 +13,11 @@ const fdir = 'node_modules/@fontsource/source-sans-3/files';
 for (const f of readdirSync(fdir)) if (/latin-(400|600|700)-normal\.woff2$/.test(f) && !f.includes('ext')) copyFileSync(`${fdir}/${f}`, `dist/fonts/${f}`);
 cpSync('src/icons', 'dist/icons', { recursive: true });
 
+// thumbnails kept on disk are drawn again only when the code that draws them changes
+const THUMB_SRC = ['src/gl/shaders.ts', 'src/gl/gpu.ts', 'src/library/fxthumbs.ts', 'src/library/previewmodels.ts', 'src/io/library.ts', 'src/layers/generators.ts', 'src/layers/contentfx.ts', 'src/layers/masks.ts', 'src/proc/engine.ts', 'src/proc/materials.ts'];
+const thumbVer = createHash('sha1').update(THUMB_SRC.map((f) => readFileSync(f)).join('\0')).digest('hex').slice(0, 12);
 const opts = {
+  define: { __THUMB_VER__: JSON.stringify(thumbVer) },
   entryPoints: { app: 'src/main.ts', styles: 'src/styles.css' },
   bundle: true, outdir: 'dist', format: 'esm', target: 'es2022', sourcemap: watch, minify: !watch,
   loader: { '.glsl': 'text' }, external: ['fonts/*'], legalComments: 'linked', logLevel: 'info'

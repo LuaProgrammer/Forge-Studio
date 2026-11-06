@@ -2,6 +2,7 @@
 // 2D | 3D viewports in the middle, Texture Set List / Layers / Texture Set Settings on the right,
 // and an icon bar on the far right that opens the Shelf, Display settings, History and Log.
 import './colorpicker';   // the app's own colour picker for every colour swatch
+import { mountNodeEditor, toggleNodeEditor, nodeEditorOpen } from '../proc/nodeeditor';
 import { maskView, setMaskView, showDropPart, hideDropPart } from '../viewport/viewport';
 import { displayUrl } from '../painting/procbrush';
 import { procGear, procTypeThumb } from '../painting/procpanel';
@@ -120,6 +121,7 @@ export function buildApp(root: HTMLElement) {
   const main = h('div.main', {}, toolstrip, bakeWs, areas.left, splits.left, areas.left2, splits.left2, center, splits.right2, areas.right2, splits.right, areas.right, iconbar);
   root.append(menubar, toolprops, main, status);
 
+  mountNodeEditor(center, viewport);
   buildMenubar(menubar); buildToolstrip(toolstrip); buildToolprops(toolprops);
   mountProperties(propsTitle, propsPreview, propsBody, layerPropsTitle, layerPropsBody); mountStencilOverlay(); mountScreenStencil();
   mountTexSetList(tslBody); mountLayers(layersBody); mountTextureSet(tssBody);
@@ -267,6 +269,8 @@ function buildMenubar(bar: HTMLElement) {
       { label: 'Baking', key: 'Ctrl B', checked: S.mode === 'bake', run: C.enterBake, disabled: !M.model },
     ],
     Window: () => [
+      { label: 'Node editor', checked: nodeEditorOpen(), cmd: 'view.nodes', run: () => toggleNodeEditor() },
+      { sep: true },
       ...panelList().map((p) => ({ label: p.title, checked: p.open, key: p.inBar ? 'side bar' : '', run: () => (p.open ? closePanel(p.id) : showPanel(p.id)) })),
       { sep: true },
       { label: 'Workspace', sub: () => [
@@ -742,6 +746,7 @@ function setupShortcuts(canvas: HTMLCanvasElement) {
     { id: 'path.removelast', label: 'Path: remove last point', group: 'Tools', keys: ['Backspace', 'Delete'], run: () => removeLastPathPoint(), when: pathTool },
     { id: 'view.split', label: '2D and 3D views', group: 'View', keys: ['F1'], run: () => setViewMode('split') },
     { id: 'view.3d', label: '3D view only', group: 'View', keys: ['F3'], run: () => setViewMode('3d') },
+    { id: 'view.nodes', label: 'Node editor (material graph)', group: 'View', keys: ['Shift+F3'], run: () => toggleNodeEditor() },
     { id: 'view.2d', label: '2D view only', group: 'View', keys: ['F2'], run: () => setViewMode('2d') },
     { id: 'view.swap', label: 'Swap the views', group: 'View', keys: ['F4'], run: () => swapViews() },
     { id: 'view.frame', label: 'Frame the model', group: 'View', keys: ['F'], run: () => { frameModel(); frame2D(); } },

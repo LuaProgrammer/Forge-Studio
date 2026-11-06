@@ -3,10 +3,12 @@ import { appBusy } from '../core/state';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { api, LibraryIndex, LibMaterial } from './api';
-import { renderer, makeRT, readRT, pixelsToCanvas, canvasBlob, MAX_ANISO, HF, pass } from '../gl/gpu';
+import { type RT, renderer, makeRT, readRT, pixelsToCanvas, canvasBlob, MAX_ANISO, HF, pass } from '../gl/gpu';
 import { passMat, GLSL_SRGB } from '../gl/shaders';
 import { bus, sleep } from '../util';
-import { PROC_DEFS, procBuildNow } from '../proc/procmat';
+import { PROC_DEFS, procBuildNow, procDef, procDefaults } from '../proc/procmat';
+import { thumbKey, thumbUrl, epoch, bumpEpoch } from '../library/thumbcache';
+import { graphDef, type GraphDoc } from '../proc/nodes';
 import { disposeMaps } from '../proc/engine';
 import { PREFS } from '../core/prefs';
 import { previewGeometry, previewRotation, previewTiling, ensurePreviewModel, effectiveModel, aimPreviewCamera, type PreviewModel } from '../library/previewmodels';
@@ -14,32 +16,39 @@ import { previewGeometry, previewRotation, previewTiling, ensurePreviewModel, ef
 const matModel = () => (PREFS.matModel || 'sphere') as PreviewModel;
 /** Draw every material thumbnail again (the model changed, or your model file was replaced). */
 export function redrawMaterialThumbs() {
-  for (const u of library.thumbUrls.values()) if (u.startsWith('blob:')) URL.revokeObjectURL(u);
-  library.thumbUrls.clear();
-  if (matModel() === 'sphere' && library.index) for (const m of library.index.materials) if (m.thumb) library.thumbUrls.set(m.id, api.thumbUrl(m.thumbKey));
-  queueThumbs(); bus.emit('library');
+  bumpEpoch(matModel()); bus.emit('library');
 }
-// a different model in Preferences: draw every material again (and the smart materials, whose pictures are keyed by it)
+// a different model in Preferences: the pictures have other names, so the shelf simply shows those
 let lastMat = matModel(), lastSmart = PREFS.smartModel + '|' + PREFS.genModel + '|' + PREFS.filterModel;
 bus.on('prefs', () => {
-  if (matModel() !== lastMat) { lastMat = matModel(); redrawMaterialThumbs(); }
+  if (matModel() !== lastMat) { lastMat = matModel(); bus.emit('library'); }
   const fx = PREFS.smartModel + '|' + PREFS.genModel + '|' + PREFS.filterModel; if (fx !== lastSmart) { lastSmart = fx; bus.emit('library'); }
 });
 
 // a project whose cameras draw thumbnails was saved again: draw them again
 bus.on('preview-models', () => { if (matModel().startsWith('project:')) redrawMaterialThumbs(); else bus.emit('library'); });
 
-export const library = { index: null as LibraryIndex | null, loading: false, error: null as string | null, thumbUrls: new Map<string, string>() };
+/** A material's picture on the preview model: stored on disk, drawn (lazily, when it first shows) if it is not. */
+export function matThumb(m: LibMaterial | null | undefined, size = 128): string | null {
+  if (!m) return null;
+  if (size !== 128) return thumbUrl(thumbKey(matThumb(m) || '', size), () => renderMaterialThumb(m, size));
+  const model = matModel(); const proc = (m as any).proc;
+  // the server already keeps sphere pictures of material folders under their own key
+  const key = model === 'sphere' && m.thumbKey && /^[0-9a-f]{8,40}$/.test(m.thumbKey) ? m.thumbKey
+    : thumbKey('mat', m.id, proc ? [proc, procDefaults(procDef(proc)!)] : [m.thumbKey, m.mtime, m.maps], model, epoch(model));
+  return thumbUrl(key, () => renderMaterialThumb(m));
+}
+/** For tests and older callers: the picture urls by material id. */
+export const thumbUrlOf = (id: string) => matThumb(findMaterial(id));
+
+export const library = { index: null as LibraryIndex | null, loading: false, error: null as string | null };
 
 export async function loadLibrary(rescan = false) {
   library.loading = true; bus.emit('library');
   try {
     library.index = await api.library(rescan); library.error = null;
     // the built-in procedural materials come first (made on the GPU at any size; their settings are in Properties)
-    library.index.materials = [...procLibraryEntries(), ...library.index.materials];
-    // the server keeps sphere pictures; other models are drawn here
-    if (matModel() === 'sphere') for (const m of library.index.materials) if (m.thumb && !library.thumbUrls.has(m.id)) library.thumbUrls.set(m.id, api.thumbUrl(m.thumbKey));
-    queueThumbs();
+    library.index.materials = [...procLibraryEntries(), ...graphLibraryEntries(library.index), ...library.index.materials];
   } catch (e: any) { library.error = e.message; }
   library.loading = false; bus.emit('library');
 }
@@ -63,8 +72,8 @@ export function migrateLibId(id: string) {
 }
 
 // ---------------------------------------------------------------- preview spheres
-const TS = 128;
-let thumbScene: THREE.Scene | null = null; let thumbCam: THREE.PerspectiveCamera; let sphere: THREE.Mesh; let thumbRT: THREE.WebGLRenderTarget; let outRT: THREE.WebGLRenderTarget;
+let TS = 128;   // the shelf's size; the hover preview draws larger
+let thumbScene: THREE.Scene | null = null; let thumbCam: THREE.PerspectiveCamera; let sphere: THREE.Mesh; let thumbRT: THREE.WebGLRenderTarget; let outRT: RT;
 // render targets get linear, un-tonemapped output, so finish the thumbnail with ACES + sRGB by hand
 const tonePass = passMat(`${GLSL_SRGB}
 uniform sampler2D uSrc; varying vec2 vUv;
@@ -88,11 +97,25 @@ async function smallTex(url: string, srgb: boolean) {
   t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
   return t;
 }
+/** Materials saved from the node editor. Until the server lists them on their own they are kept beside the smart
+ *  materials (Custom Imports/Smart Materials/<name>.smart.json with "graphMaterial": true); they are taken out of that
+ *  list here and shown with the materials. */
+function graphLibraryEntries(ix: LibraryIndex): LibMaterial[] {
+  const out: LibMaterial[] = []; const keep = [];
+  for (const sm of ix.smart || []) {
+    const g = sm.doc?.graphMaterial ? sm.doc.graph as GraphDoc : null;
+    if (!g) { keep.push(sm); continue; }
+    try { const d = graphDef(g); out.push({ id: 'mat:graph/' + sm.path, name: sm.name, source: 'Node graph', folder: sm.path, maps: {}, normalFormat: 'gl', mtime: sm.mtime || 0, thumbKey: '', thumb: false, group: 'Custom', origin: sm.origin || 'custom', proc: d.id, graphPath: sm.path, desc: sm.description || 'Made in the node editor' } as any); }
+    catch (e) { console.warn('material graph', sm.name, e); }
+  }
+  ix.smart = keep; return out;
+}
 function procLibraryEntries(): LibMaterial[] {
   return PROC_DEFS.map((d) => ({ id: 'mat:proc/' + d.id, name: d.name, source: 'Procedural · ' + d.group, folder: '', maps: {}, normalFormat: 'gl' as const, mtime: 0, thumbKey: '', thumb: false, group: 'Procedural', origin: 'preset' as const, proc: d.id, desc: d.desc } as any));
 }
-async function renderMaterialThumb(m: LibMaterial): Promise<Blob> {
+async function renderMaterialThumb(m: LibMaterial, size = 128): Promise<Blob> {
   if (!thumbScene) setupThumbScene();
+  if (thumbRT.width !== size) { TS = size; thumbRT.dispose(); outRT.dispose(); thumbRT = new THREE.WebGLRenderTarget(size, size, { type: HF, samples: 4 }); outRT = makeRT(size, size); }
   await ensurePreviewModel(matModel());
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 1 });
   const texs: THREE.Texture[] = [];
@@ -134,20 +157,3 @@ async function renderMaterialThumb(m: LibMaterial): Promise<Blob> {
   return canvasBlob(pixelsToCanvas(px, TS, TS));
 }
 
-let queueRunning = false;
-async function queueThumbs() {
-  if (queueRunning || !library.index) return; queueRunning = true;
-  try {
-    for (const m of library.index.materials) {
-      if (library.thumbUrls.has(m.id)) continue;
-      while (appBusy.opening) await sleep(250);   // a project is opening: it goes first
-      try {
-        const blob = await renderMaterialThumb(m);
-        library.thumbUrls.set(m.id, URL.createObjectURL(blob));
-        bus.emit('library-thumb', m.id);
-        if (effectiveModel(matModel()) === 'sphere' && m.thumbKey) api.putThumb(m.thumbKey, blob).catch(() => {});
-      } catch (e) { console.warn('thumbnail failed for', m.name, e); }
-      await sleep(30);
-    }
-  } finally { queueRunning = false; }
-}

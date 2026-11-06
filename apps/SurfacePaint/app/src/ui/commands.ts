@@ -27,7 +27,7 @@ import { bakeAllSets, bakeState } from '../baking/bake';
 import { generatorAssets, filterAssets, findFxAsset, fxThumb, applyGeneratorTo, applyMaskFilterTo, contentFilter, generatorDoc, maskFilterDoc, contentFilterDoc, generatorParams, type FxTarget } from '../library/fxassets';
 import { openPicker, pickHint, type PickItem } from '../library/assetpicker';
 import type { LibPreset } from '../io/api';
-import { loadLibrary, library } from '../io/library';
+import { loadLibrary, library, matThumb } from '../io/library';
 import { saveProject, saveProjectAs } from '../io/project';
 import { exportGLB } from '../io/export';
 import { reloadMesh, regenerateUVs } from '../io/meshio';
@@ -237,7 +237,7 @@ export function swapMaterial(L: FillLayer, anchor: HTMLElement) {
   const ix = library.index; if (!ix?.materials.length) { toast('No materials in the Library yet'); return; }
   openPicker(anchor, {
     title: 'Swap material', current: L.mat?.id ?? null,
-    items: ix.materials.map((m) => ({ id: m.id, name: m.name, group: m.origin === 'custom' ? 'Custom' : 'Presets', thumb: library.thumbUrls.get(m.id) || null, icon: 'sphere', title: m.name })),
+    items: ix.materials.map((m) => ({ id: m.id, name: m.name, group: m.origin === 'custom' ? 'Custom' : 'Presets', thumb: matThumb(m), icon: 'sphere', title: m.name })),
     empty: 'No materials found. They live in <span class="mono">Library\\Custom Imports\\Materials</span>.',
     onPick: (id) => {
       const m = ix.materials.find((x) => x.id === id); if (!m) return;

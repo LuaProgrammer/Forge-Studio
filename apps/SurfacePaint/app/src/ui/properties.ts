@@ -8,19 +8,20 @@ import { displayUrl } from '../painting/procbrush';
 import { pickScreenColor } from './colorpicker';
 import { xfOf, xfIsIdentity, XF0, type LayerXf } from '../layers/layerxf';
 import { procDisplayUrl, isProc, procMaterial, procDef, procDefaults, procSize, type ProcSettings } from '../proc/procmat';
+import { editInNodeEditor } from '../proc/nodeeditor';
 import { S, S0, CH, Ch, CH_LABEL, CH_DOT, FillLayer, FolderLayer, Layer, MaskEffect, BLENDS, MASK_BLEND_MENU, maskBlendValue, EFFECT_LABEL, activeLayer, activeEffect, allLayers, findLayer, type PathMode } from '../core/state';
 import { markAll, meshMaps, G } from '../core/core';
 import { editLayer, commitParamEdit, channelHasMap, markMaskDirty, defaultFill, EFFECT_DEFAULTS, syncLayerTextures, channelMapUrl, colorLinkOf, fillColorHex } from '../layers/layers';
 const FILL0 = defaultFill();
 const PROJ0 = { scale: FILL0.scale, rotation: FILL0.rotation, offsetU: FILL0.offsetU, offsetV: FILL0.offsetV, sharpness: FILL0.sharpness };
-import { needsMeshMap } from '../layers/masks';
+import { needsMeshMap, GEN_INPUTS } from '../layers/masks';
 import { applyPath, removeLastPathPoint, path, pickHook, readAt, pathSnap, commitPathEdit, REC, setRecording, clearRecording, recordedCount, replayRecording, pathCurve } from '../painting/stroke';
 import { pathEdit, canLivePath, layerPaths, selectPath, deletePath, togglePathVisible, clearOrDeletePath, finishPath, bakePaths, bakeAnyPaths, applySmudgePath, modeOf } from '../paths/paths';
 import { GEN_BY_ID, migrateGen, genDefaults } from '../layers/generators';
 import { arcOf, fitArc, setArc, regenArc, selectAllPoints } from '../paths/pathshape';
 import { arcPlace, sunDirection, setSunDirection } from '../viewport/viewport';
 import * as THREE from 'three';
-import { library } from '../io/library';
+import { library, matThumb as libMatThumb } from '../io/library';
 import { api } from '../io/api';
 import { M } from '../core/model';
 import { bus, h, hexToRgb, rgbToHex, randKey } from '../util';
@@ -63,7 +64,7 @@ export function mountProperties(head: HTMLElement, prev: HTMLElement, body: HTML
     const isArc = !!arcOf(); if (isArc !== wasArc) { wasArc = isArc; if (S.tool === 'path') schedule(); } else if (isArc) refreshWidgets();
   });
   bus.on('paths', schedule); bus.on('geo', schedule); bus.on('texset-switch', schedule); bus.on('decal-sel', schedule); bus.on('decal-moved', () => refreshWidgets());
-  bus.on('library', schedule); bus.on('library-thumb', schedule); bus.on('recorder', schedule);
+  bus.on('library', schedule); bus.on('recorder', schedule);
   render();
 }
 /** Search fields above the two panels (they filter what each shows). */
@@ -617,7 +618,7 @@ function fillSections(L: FillLayer) {
   const changed = () => { L.fillDirty = true; L.thumbDirty = true; markAll(); };
   const S1 = (label: string, o: any) => slider({ ...o, label, onStart: start(label.toLowerCase()), set: (v: number) => { o.set(v); changed(); } });
   const m = L.mat; const lib = m?.id ? library.index?.materials.find((x) => x.id === m.id) : null;
-  const thumbUrl = lib ? library.thumbUrls.get(lib.id) : null;
+  const thumbUrl = lib ? libMatThumb(lib) : null;
   // the material slot: a picture only once a material is in it (an empty slot is just a drop target)
   const matThumb = m ? h('span.slot-thumb', {}, thumbUrl ? h('img', { src: thumbUrl, alt: '' }) : m.maps.color && procDisplayUrl(m.maps.color.url) ? h('img', { src: procDisplayUrl(m.maps.color.url), alt: '' }) : '') : null;
   const slot = h('div.slot.mat' + (m ? '' : '.empty.nothumb'), { title: 'Drop a material from the Assets panel here' },
@@ -786,6 +787,26 @@ function effectSections(L: Layer, e: MaskEffect): HTMLElement[] {
         set: (v: number) => { p[c.k] = v; gchg(); } }));
     }
     kids.push(toggleRow('Invert', () => p.invert, (v) => { editLayer(L, 'generator'); p.invert = v; gchg(); }));
+    // an image input (like Substance's Custom input): a baked map, another layer's mask or a picture
+    {
+      const others = allLayers().filter((A) => A !== L && A.mask);
+      const srcs = [...GEN_INPUTS, ...others.map((A) => ({ v: 'layer:' + A.id, l: 'Mask of “' + A.name + '”' }))];
+      const setIn = (k: string, label: string) => (v: any) => { editLayer(L, label); p[k] = v; commitParamEdit(); e.srcDirty = true; gchg(); render(); };
+      kids.push(sub('Input'), selectRow('Image input', srcs, () => p.inSrc || '', setIn('inSrc', 'generator input'), 'An image for the generator to use: a baked map, another layer’s mask or a picture'));
+      if (p.inSrc) {
+        kids.push(seg([{ v: 1, l: 'Mask' }, { v: 2, l: 'Curvature' }, { v: 3, l: 'Add' }, { v: 4, l: 'Cut out' }], () => +(p.inMode ?? 1), setIn('inMode', 'input use'), 'Use input as'));
+        kids.push(note(({ 1: 'The result shows only where the input is white.', 2: 'Edge-based generators (wear, edges, dirt) read the input instead of the baked curvature: grey is flat, white an edge.', 3: 'The input is added on top (the lighter of the two).', 4: 'The result is removed where the input is white.' } as any)[+(p.inMode ?? 1)], 'dim'));
+        if (p.inSrc === 'img') {
+          const imgs = [...(library.index?.alphas || []), ...(library.index?.decals || [])];
+          kids.push(h('div.slot' + (p.inImgUrl ? '' : '.empty'), {}, h('span.slot-thumb', {}, p.inImgUrl ? h('img', { src: p.inImgUrl, alt: '' }) : ''), h('div.slot-text', {}, h('div.slot-name', { text: p.inImgName || 'No picture' }), h('div.slot-sub', { text: 'Pick one below' }))));
+          kids.push(alphaGrid((id) => { const im = imgs.find((x) => x.id === id)!; editLayer(L, 'input picture'); Object.assign(p, { inImgId: im.id, inImgUrl: api.libUrl(im.path), inImgName: im.name }); commitParamEdit(); e.srcDirty = true; gchg(); render(); }, p.inImgId));
+          kids.push(S1('Tiling', { min: 0.25, max: 32, step: 0.01, curve: 'log', def: 1, get: () => p.inScale ?? 1, set: (v: number) => { p.inScale = v; e.srcDirty = true; }, fmt: (v: number) => v.toFixed(2) + '×' }));
+        }
+        kids.push(S1('Input contrast', { min: 0, max: 8, step: 0.01, def: 1, get: () => p.inContrast ?? 1, set: (v: number) => { p.inContrast = v; e.srcDirty = true; }, fmt: (v: number) => v.toFixed(2) }),
+          S1('Input brightness', { min: -1, max: 1, step: 0.001, def: 0, get: () => p.inBias ?? 0, set: (v: number) => { p.inBias = v; e.srcDirty = true; }, fmt: (v: number) => (v * 100).toFixed(0) }),
+          toggleRow('Invert input', () => !!p.inInv, (v) => setIn('inInv', 'invert input')(v)));
+      }
+    }
     if (def?.micro) {
       const anchors = C.anchorLayers().filter((A) => A !== L);
       kids.push(sub('Micro details'),
@@ -959,7 +980,16 @@ function channelSlot(L: FillLayer, ch: Ch, changed: () => void, S1: (label: stri
  *  a quick preview while you drag and the full size when you let go. */
 function procSection(L: FillLayer, start: (l: string) => () => void, changed: () => void, S1: (label: string, o: any) => HTMLElement) {
   const st = () => (L.mat as any).proc as ProcSettings; const def = procDef(st().id); if (!def) return null;
-  const rebuild = (fn: (s: ProcSettings) => void) => { const s2: ProcSettings = JSON.parse(JSON.stringify(st())); fn(s2); const pm = procMaterial(s2); if (pm) L.mat = pm; L.fillDirty = true; changed(); };
+  const rebuild = (fn: (s: ProcSettings) => void) => {
+    const s2: ProcSettings = JSON.parse(JSON.stringify(st())); fn(s2);
+    // a node-editor graph: its shown settings live in the graph's nodes ("<node>.<key>"; the seed is the graph's)
+    if (s2.graph) for (const k of Object.keys(s2.params)) {
+      if (k === 'seed') { s2.graph.seed = s2.params.seed; continue; }
+      const [nid, pk] = k.split('.'); const n = s2.graph.nodes.find((x) => String(x.id) === nid); if (n && pk) n.p[pk] = s2.params[k];
+    }
+    if (s2.graph) s2.params = { seed: s2.graph.seed ?? 0 };
+    const pm = procMaterial(s2); if (pm) L.mat = pm; L.fillDirty = true; changed(); bus.emit('layer-props');
+  };
   const rows: (HTMLElement | null)[] = [note(def.desc + '.', 'dim')];
   for (const p of def.params) {
     const get = () => st().params[p.id] ?? p.def;
@@ -975,7 +1005,9 @@ function procSection(L: FillLayer, start: (l: string) => () => void, changed: ()
   rows.push(selectRow('Texture size', [{ v: '0', l: `Texture set size (${procSize(0)})` }, ...[512, 1024, 2048, 4096].map((n) => ({ v: String(n), l: n >= 1024 ? n / 1024 + 'K' : String(n) }))],
     () => String(st().res || 0), (v) => { editLayer(L, 'material size'); rebuild((s) => { s.res = +v; }); commitParamEdit(); render(); },
     'The size its tiles are built at. They repeat with the Projection scale, so a tile smaller than the texture set is sharp enough when it repeats a few times.'),
-    h('div.row', {}, btn('Reset settings', () => { editLayer(L, 'reset material settings'); rebuild((s) => { s.params = { ...procDefaults(def) }; }); commitParamEdit(); render(); }, 'small ghost')));
+    h('div.row', {}, btn('Reset settings', () => { editLayer(L, 'reset material settings'); rebuild((s) => { s.params = { ...procDefaults(def) }; }); commitParamEdit(); render(); }, 'small ghost'),
+      btn('Edit in node editor', () => editInNodeEditor(), 'small', st().graph ? 'Open this material’s graph in the node editor (Shift+F3)' : 'Open this built-in material as a graph in the node editor, to change anything in it (Shift+F3)')));
+  if (st().graph && def.params.length <= 1) rows.splice(1, 0, note('Right-click a setting in the node editor to show it here.', 'dim'));
   return section('Material settings', rows, { id: 'procmat' });
 }
 /** "Colour from": this layer's own colour, or another fill layer's (inherited, with offsets kept relative to it). */

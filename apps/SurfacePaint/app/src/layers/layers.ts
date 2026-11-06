@@ -80,6 +80,8 @@ export function markMaskDirty(L: Layer | null) {
   if (L.mask) L.mask.dirty = true;
   // masks that compare against this layer change too
   for (const X of allLayers()) if (X.mask?.effects.some((e) => e.type === 'compare' && e.p.layer === L.id)) X.mask.dirty = true;
+  // generators that take this layer's mask as their image input
+  for (const X of allLayers()) if (X !== L && X.mask) for (const e of X.mask.effects) if (e.type === 'generator' && e.p.inSrc === 'layer:' + L.id) { (e as any).srcDirty = true; X.mask.dirty = true; }
   L.thumbDirty = true; markAll();
 }
 

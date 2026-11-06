@@ -920,6 +920,17 @@ void main(){
   uDetail: { value: 0 }, uDetThr: { value: 0.25 }, uHasN: { value: 0 }, uHasC: { value: 0 }, uCurv: { value: null }, uInvert: { value: 0 }, uDiag: { value: 1 },
 }, {}, VS_INK);
 
+// a generator's image input, made ready: a picture tiled (uScale) or a map in UV space, as grey (luminance × alpha)
+export const matGenIn = passMat(`uniform sampler2D uSrc; uniform float uScale, uTile, uInv, uLum, uContrast, uBias; varying vec2 vUv;
+void main(){ vec4 t = texture2D(uSrc, uTile > 0.5 ? fract(vUv*uScale) : vUv);
+  float g = uLum > 0.5 ? dot(t.rgb, vec3(.2126,.7152,.0722))*t.a : t.r;
+  g = clamp((g - 0.5)*uContrast + 0.5 + uBias, 0.0, 1.0); if(uInv > 0.5) g = 1.0 - g; gl_FragColor = vec4(g, g, g, 1.0); }`,
+  { uSrc: { value: null }, uScale: { value: 1 }, uTile: { value: 0 }, uInv: { value: 0 }, uLum: { value: 0 }, uContrast: { value: 1 }, uBias: { value: 0 } });
+// combine a generator's result with its input: 1 multiply (only where the input is white), 3 lighter (max), 4 subtract
+export const matGenInMix = passMat(`uniform sampler2D uA, uB; uniform float uMode; varying vec2 vUv;
+void main(){ float a = texture2D(uA, vUv).r, b = texture2D(uB, vUv).r;
+  float g = uMode < 1.5 ? a*b : uMode < 3.5 ? max(a, b) : a*(1.0 - b); gl_FragColor = vec4(g, g, g, 1.0); }`, { uA: { value: null }, uB: { value: null }, uMode: { value: 1 } });
+
 // anchor reference: a mask from what the stack looked like at an anchor point (value, or its edges / cavities)
 export const matAnchor = passMat(`uniform sampler2D uSrc; uniform int uLum, uMode; uniform vec2 uTexel; uniform float uRadius, uContrast, uBias, uInvert; varying vec2 vUv;
 float v(vec2 uv){ vec4 t = texture2D(uSrc, uv); return uLum==1 ? dot(t.rgb, vec3(.2126,.7152,.0722)) : t.r; }

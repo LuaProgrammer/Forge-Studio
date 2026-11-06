@@ -78,6 +78,10 @@ const P: Record<string, string> = {
   hand: P_(rr(7.6, 5.4, 2.9, 9, 1.45)) + P_(rr(10.9, 3.2, 2.9, 9.5, 1.45)) + P_(rr(14.2, 5, 2.9, 8.5, 1.45)) + P_('M7.6 11h9.5v2.6c0 4.3-2.7 7.9-6.6 7.9-2.6 0-4.3-1.1-5.9-3.7l-2.2-3.9a1.6 1.6 0 0 1 2.7-1.6l2.5 3.5Z'),
   zoom: P_(ci(10.5, 10.5, 7.8) + ci(10.5, 10.5, 5), EO) + P_('M15.2 17.2l2-2 4.7 4.7a1.4 1.4 0 0 1-2 2Z') + P_(plusD(10.5, 6.2, 1.8)),
   refresh: P_('M12 4a8 8 0 0 1 6.2 2.9L20 5v6h-6l2.3-2.3A5.4 5.4 0 1 0 17.2 13.6l2.5.8A8 8 0 1 1 12 4Z'),
+  // node editor: three boxes linked by curves
+  nodes: P_(rr(2, 3, 7, 6, 1.5) + rr(2, 15, 7, 6, 1.5) + rr(15, 9, 7, 6, 1.5)) + P_('M9 6c3 0 3 6 6 6M9 18c3 0 3-6 6-6', ' fill="none" stroke="currentColor" stroke-width="1.6" opacity=".6"'),
+  // arrange: boxes in columns
+  sort: P_(rr(3, 4, 6, 5, 1.2) + rr(3, 15, 6, 5, 1.2) + rr(15, 9.5, 6, 5, 1.2)) + P_('M9 6.5h3v11H9M12 12h3', ' fill="none" stroke="currentColor" stroke-width="1.6" opacity=".6"'),
   // invert: a rounded square, half light and half dark, with a circle and an arrow that take the opposite tone of
   // whatever is under them (one evenodd path: every overlap flips the tone)
   invert: P_(rr(3, 3, 18, 18, 3.2), SOFT) + P_('M12 3H6.2A3.2 3.2 0 0 0 3 6.2v11.6A3.2 3.2 0 0 0 6.2 21H12Z' + ci(12, 12, 5.6) + 'M5.8 10.9h8.4v2.2H5.8Z' + pg(14.2, 8, 19, 12, 14.2, 16), EO),
