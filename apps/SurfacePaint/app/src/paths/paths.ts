@@ -16,12 +16,14 @@ import { live, path, pathCurve, pathDabs, snapToSurface, smudgeAlong, flushDabs,
 import { pushHistory, structEntry, beginGroup, endGroup, bumpRev } from '../core/history';
 import { bus } from '../util';
 import { getTex } from '../core/textures';
+import { drawStrip, curveLength } from './pathstrip';
 
 export const pathEdit = { layer: null as Layer | null, ps: null as PathStroke | null, fresh: false }; // fresh: still being drawn (clicks add points)
 const brushKeys = ['size', 'hardness', 'flow', 'opacity', 'spacing', 'angle', 'stretch', 'skew', 'angleJitter', 'followPath', 'sizeJitter', 'flowJitter', 'posJitter', 'maskValue'] as const;
 const snapBrush = () => Object.fromEntries(brushKeys.map((k) => [k, (S.brush as any)[k]]));
 const snapOpts = () => ({ mode: S.path.mode, closed: S.path.closed, dash: 0, gap: S.path.gap, taperStart: S.path.taperStart, taperEnd: S.path.taperEnd, erase: S.path.erase,
-  fill: S.path.mode === 'fill', outline: S.path.mode !== 'fill' || S.path.fillStroke, stampGap: S.path.stampGap, fillStroke: S.path.fillStroke, strokeOffset: S.path.strokeOffset, mapTile: S.path.mapTile });
+  fill: S.path.mode === 'fill', outline: S.path.mode !== 'fill' || S.path.fillStroke, stampGap: S.path.stampGap, fillStroke: S.path.fillStroke, strokeOffset: S.path.strokeOffset, mapTile: S.path.mapTile,
+  ribbon: S.path.ribbon, orient: S.path.orient, flipImg: S.path.flipImg, tileScale: S.path.tileScale });
 /** Text along the path (its Text mode): a copy of the text settings. */
 const snapText = () => (S.path.mode === 'text' ? { ...S.path.textStyle } : undefined);
 const snapMaps = () => JSON.parse(JSON.stringify(S.path.maps || {}));
@@ -36,7 +38,7 @@ export function modeOf(ps: { opts: PathStroke['opts']; text?: unknown }): PathMo
 /** A path's settings into the Path tool's (selecting a path, undo). */
 function loadPathSettings(ps: PathStroke) {
   const o: any = ps.opts; const mode = modeOf(ps as any);
-  Object.assign(S.path, { erase: false, fill: false, outline: true, stampGap: 1, fillStroke: false, strokeOffset: 0, mapTile: 1 }, o, { mode });
+  Object.assign(S.path, { erase: false, fill: false, outline: true, stampGap: 1, fillStroke: false, strokeOffset: 0, mapTile: 1, ribbon: 'stamps', orient: 0, flipImg: false, tileScale: 1 }, o, { mode });
   if (mode === 'ribbon' && !o.stampGap && o.dash > 0) S.path.stampGap = Math.max(0.2, (o.dash + o.gap) / Math.max(0.2, o.dash));   // old dashes
   if (mode === 'fill' && o.mode === undefined) S.path.fillStroke = o.outline !== false;
   S.path.maps = JSON.parse(JSON.stringify(ps.maps || {}));
@@ -144,15 +146,16 @@ function strokeCoverage(L: Layer, ps: PathStroke) {
   if (mode === 'smudge') return;
   const text = mode === 'text' ? (ps as any).text : null;
   let dabs: any[] = [];
-  if (mode === 'paint') dabs = pathDabs(pathCurve(ps.anchors, o.closed), { taperStart: o.taperStart, taperEnd: o.taperEnd, radius: ps.radius });
-  else if (mode === 'ribbon') {
+  const strip = mode === 'ribbon' && (o.ribbon === 'tile' || o.ribbon === 'stretch');
+  if (mode === 'paint') dabs = pathDabs(pathCurve(ps.anchors, o.closed), { taperStart: o.taperStart, taperEnd: o.taperEnd, radius: ps.radius, closed: o.closed });
+  else if (mode === 'ribbon' && !strip) {
     // one stamp of the alpha every (size × gap) along the path, each turned with it
     const keep = S.brush.spacing; S.brush.spacing = Math.max(0.1, 2 * (o.stampGap ?? 1));
-    try { dabs = pathDabs(pathCurve(ps.anchors, o.closed), { taperStart: o.taperStart, taperEnd: o.taperEnd, radius: ps.radius }); } finally { S.brush.spacing = keep; }
+    try { dabs = pathDabs(pathCurve(ps.anchors, o.closed), { taperStart: o.taperStart, taperEnd: o.taperEnd, radius: ps.radius, closed: o.closed }); } finally { S.brush.spacing = keep; }
   } else if (mode === 'fill' && o.fillStroke && ps.anchors.length >= 2) {
     const ring = pathCurve(ps.anchors, true); const closedRing = ring.length > 2 ? [...offsetCurve(ring, (o.strokeOffset || 0) * ps.radius * 2)] : ring;
     if (closedRing.length > 2) closedRing.push(closedRing[0].clone());
-    dabs = pathDabs(closedRing, { radius: ps.radius });
+    dabs = pathDabs(closedRing, { radius: ps.radius, closed: true });
   }
   // mirrored like a brush stroke when symmetry was on while it was drawn (the symmetry is kept with the path)
   const variants = (ps as any).sym ? symVariants((ps as any).sym) : [new THREE.Matrix4()];
@@ -163,8 +166,24 @@ function strokeCoverage(L: Layer, ps: PathStroke) {
   variants.forEach((m, i) => {
     const P = i === 0 ? ps : mirroredPath(ps, m, i);
     if (text) pathHooks2.text(L as PaintLayer, P, G.stroke);
+    if (strip) ribbonStrip(L, P, G.stroke);
     if (mode === 'fill' && ps.anchors.length >= 3) pathHooks2.fill(L, P, G.stroke);
   });
+}
+/** The Ribbon type's strip: the alpha laid along the curve, tiled (each tile as long as the picture is wide for the
+ *  ribbon's width, times Tile length, with Spacing between) or stretched over the whole path. A closed path gets a
+ *  whole number of tiles, so the join does not show. */
+function ribbonStrip(L: Layer, ps: PathStroke, target: RT) {
+  const o: any = ps.opts; const closed = !!o.closed;
+  const pts = pathCurve(ps.anchors, closed); if (pts.length < 2) return;
+  const tex = alphaTex(ps, L) as THREE.Texture | null; const im: any = tex?.image;
+  const aspect = im?.width && im?.height ? im.width / im.height : 1;
+  const width = ps.radius * 2; const orient = o.orient ?? 0;
+  const natural = (orient >= 2 ? width / aspect : width * aspect) * Math.max(0.05, o.tileScale ?? 1);
+  const total = curveLength(pts);
+  let len = natural, period = natural * Math.max(1, o.stampGap ?? 1);
+  if (closed && o.ribbon === 'tile') { const n = Math.max(1, Math.round(total / period)); const k = total / n / period; period *= k; len *= k; }
+  drawStrip(pts, closed, target, { width, mode: o.ribbon === 'stretch' ? 2 : 1, len, period, orient, flip: !!o.flipImg, useAlpha: tex ? !!ps.alpha?.useAlphaChannel : true, tex });
 }
 // a channel picture tiled over the UV square (what a path paints instead of the channel's plain value)
 const matTile = passMat(`uniform sampler2D uT; uniform float uTile; varying vec2 vUv; void main(){ vec4 t = texture2D(uT, fract(vUv*uTile)); gl_FragColor = vec4(t.rgb, 1.0); }`, { uT: { value: null }, uTile: { value: 1 } });
@@ -369,7 +388,9 @@ const sig = () => JSON.stringify([snapBrush(), S.ch, snapOpts(), S.brush.alpha?.
 let lastCheck = 0;
 export function syncSelectedPath(now: number) {
   // only the Path tool's settings belong to a path (another tool's brush must never flow into it)
-  const ps = pathEdit.ps; if (!ps || S.tool !== 'path' || now - lastCheck < 150) return; lastCheck = now;
+  const ps = pathEdit.ps; if (!ps || S.tool !== 'path') return;
+  if (now - lastCheck < 150) { if (sig() !== lastSig) requestRender(); return; }   // a change waiting: come back for it
+  lastCheck = now;
   const sg = sig(); if (sg === lastSig) return;
   const before = { brush: ps.brush, ch: ps.ch, opts: ps.opts, alpha: ps.alpha, radius: ps.radius, text: (ps as any).text, maps: ps.maps };
   const sizeChanged = ps.brush.size !== S.brush.size;

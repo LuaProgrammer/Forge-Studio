@@ -338,7 +338,7 @@ function pathPick(x: number, y: number) {
   const mine = nearCurve(pathSegments(), x, y, 7);
   if (mine.seg >= 0) return { anchor: -1, seg: mine.seg, at: mine.at, other: null };
   for (const ps of layerPaths()) {
-    if (ps === pathEdit.ps) continue;
+    if (ps === pathEdit.ps || !ps.visible) continue;   // a hidden path is picked from the list, not the model
     const o = nearCurve(pathSegments(ps.anchors, ps.opts.closed), x, y, 7);
     if (o.seg >= 0) return { anchor: -1, seg: -1, at: null, other: ps };
   }

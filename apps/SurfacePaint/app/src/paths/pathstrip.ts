@@ -1,0 +1,96 @@
+// A picture laid along a path's curve, texel by texel (like Substance's ribbon path): every texel finds the nearest
+// point of the curve, which gives how far along the path it is and how far to the side. The picture is drawn in
+// those coordinates, so it bends with the curve however big the mesh's triangles are (working on the vertices made
+// it act like a flat projection on low-poly meshes). Used for text along a path and the Ribbon type's strips.
+import * as THREE from 'three';
+import { M } from '../core/model';
+import { uvMesh } from '../core/core';
+import { renderUV, RT } from '../gl/gpu';
+import { snapToSurface } from '../painting/stroke';
+
+const MAXP = 512;
+const data = new Float32Array(MAXP * 2 * 4);
+const ptsTex = new THREE.DataTexture(data, MAXP, 2, THREE.RGBAFormat, THREE.FloatType);
+ptsTex.minFilter = ptsTex.magFilter = THREE.NearestFilter; ptsTex.generateMipmaps = false;
+const white = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); white.needsUpdate = true;
+
+const mat = new THREE.ShaderMaterial({
+  vertexShader: `varying vec3 vPos; varying vec3 vNrm; void main(){ vPos = position; vNrm = normal; gl_Position = vec4(uv*2.0-1.0, 0.0, 1.0); }`,
+  fragmentShader: `precision highp float;
+  uniform sampler2D uPts, uTex; uniform int uN, uMode, uOrient; uniform float uTotal, uHalfW, uS0, uLen, uPeriod, uFlip, uUseA, uClosed;
+  uniform vec3 uMin, uMax; varying vec3 vPos; varying vec3 vNrm;
+  vec4 P(int i){ return texture2D(uPts, vec2((float(i)+0.5)/${MAXP}.0, 0.25)); }
+  vec3 Nn(int i){ return texture2D(uPts, vec2((float(i)+0.5)/${MAXP}.0, 0.75)).xyz; }
+  void main(){
+    if(any(lessThan(vPos, uMin)) || any(greaterThan(vPos, uMax))) discard;   // far from the path: nothing to do
+    float best = 1e20, along = 0.0, side = 0.0; int bi = 1; float bt = 0.0;
+    vec4 a = P(0);
+    for(int i = 1; i < ${MAXP}; i++){
+      if(i >= uN) break;
+      vec4 b = P(i); vec3 ab = b.xyz - a.xyz; float l2 = max(dot(ab, ab), 1e-20);
+      float t = clamp(dot(vPos - a.xyz, ab)/l2, 0.0, 1.0); vec3 q = a.xyz + ab*t; vec3 d = vPos - q; float dd = dot(d, d);
+      if(dd < best){ best = dd; bi = i; bt = t; along = mix(a.w, b.w, t);
+        vec3 n = normalize(mix(Nn(i-1), Nn(i), t)); vec3 sd = cross(n, ab/sqrt(l2)); side = dot(d, sd); }
+      a = b;
+    }
+    // the open ends: nothing past them
+    if(uClosed < 0.5 && ((bi == 1 && bt <= 0.0) || (bi == uN-1 && bt >= 1.0))) discard;
+    if(abs(side) > uHalfW) discard;
+    // only the surface the path lies on (not the back of a thin part next to it)
+    vec3 cn = normalize(mix(Nn(bi-1), Nn(bi), bt)); if(dot(normalize(vNrm), cn) < 0.15) discard;
+    float v = side/(2.0*uHalfW)*uFlip + 0.5; float u;
+    if(uMode == 0){ u = (along - uS0)/uLen + 0.5; if(u < 0.0 || u > 1.0) discard; }        // one picture (text)
+    else if(uMode == 1){ float k = mod(along, uPeriod); if(k > uLen) discard; u = k/uLen; }   // tiled, with spacing
+    else u = along/max(uTotal, 1e-9);                                                       // stretched over the path
+    vec2 tuv = uOrient == 0 ? vec2(u, v) : uOrient == 1 ? vec2(1.0-u, 1.0-v) : uOrient == 2 ? vec2(1.0-v, u) : vec2(v, 1.0-u);
+    vec4 t = texture2D(uTex, tuv);
+    float c = uUseA > 0.5 ? t.a : dot(t.rgb, vec3(0.2126, 0.7152, 0.0722));
+    if(c <= 0.0) discard;
+    gl_FragColor = vec4(c);
+  }`,
+  uniforms: {
+    uPts: { value: ptsTex }, uTex: { value: null }, uN: { value: 0 }, uMode: { value: 0 }, uOrient: { value: 0 }, uTotal: { value: 1 }, uHalfW: { value: 0.1 },
+    uS0: { value: 0 }, uLen: { value: 1 }, uPeriod: { value: 1 }, uFlip: { value: 1 }, uUseA: { value: 1 }, uClosed: { value: 0 }, uMin: { value: new THREE.Vector3() }, uMax: { value: new THREE.Vector3() },
+  },
+  depthTest: false, depthWrite: false, side: THREE.DoubleSide, transparent: true,
+  blending: THREE.CustomBlending, blendEquation: THREE.MaxEquation, blendEquationAlpha: THREE.MaxEquation,
+});
+
+/** The curve resampled evenly (at most 512 points), with the surface normal and the distance along it at each. */
+function upload(pts: THREE.Vector3[], closed: boolean) {
+  const cum = [0]; for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + pts[i].distanceTo(pts[i - 1]));
+  const total = cum[cum.length - 1];
+  const n = Math.min(MAXP, Math.max(2, pts.length * 2)); let seg = 0;
+  for (let k = 0; k < n; k++) {
+    const s = (total * k) / (n - 1);
+    while (seg < cum.length - 2 && cum[seg + 1] < s) seg++;
+    const t = (s - cum[seg]) / Math.max(1e-12, cum[seg + 1] - cum[seg]);
+    const p = pts[seg].clone().lerp(pts[seg + 1], Math.min(1, Math.max(0, t)));
+    const sn = snapToSurface(p); const nr = sn ? sn.n : new THREE.Vector3(0, 1, 0);
+    data.set([p.x, p.y, p.z, s], k * 4); data.set([nr.x, nr.y, nr.z, 0], (MAXP + k) * 4);
+  }
+  ptsTex.needsUpdate = true;
+  const box = new THREE.Box3().setFromPoints(pts);
+  return { n, total, box, closed };
+}
+
+export interface StripOpts {
+  /** Width across the path (model units). */ width: number;
+  /** 0: one picture centred at `s0`, `len` long; 1: tiles `len` long every `period`; 2: stretched over the whole path. */ mode: 0 | 1 | 2;
+  s0?: number; len?: number; period?: number;
+  /** 0 along the path, 1 reversed, 2 / 3 turned a quarter. */ orient?: number;
+  flip?: boolean; useAlpha?: boolean; tex: THREE.Texture | null;
+}
+/** Draw a picture along a curve as coverage into `target` (the larger value wins where it overlaps). */
+export function drawStrip(pts: THREE.Vector3[], closed: boolean, target: RT, o: StripOpts) {
+  if (pts.length < 2 || !M.model) return;
+  const c = upload(pts, closed); const u = mat.uniforms;
+  u.uN.value = c.n; u.uTotal.value = c.total; u.uHalfW.value = Math.max(1e-6, o.width / 2); u.uMode.value = o.mode;
+  u.uS0.value = o.s0 ?? c.total / 2; u.uLen.value = Math.max(1e-6, o.len ?? c.total); u.uPeriod.value = Math.max(1e-6, o.period ?? o.len ?? c.total);
+  u.uOrient.value = o.orient ?? 0; u.uFlip.value = o.flip ? -1 : 1; u.uUseA.value = o.useAlpha === false ? 0 : 1; u.uClosed.value = closed ? 1 : 0;
+  u.uTex.value = o.tex || white;
+  const pad = o.width; u.uMin.value.copy(c.box.min).subScalar(pad); u.uMax.value.copy(c.box.max).addScalar(pad);
+  const keep = uvMesh.material; renderUV(mat, target, uvMesh, true); uvMesh.material = keep;
+}
+/** The length of a curve. */
+export const curveLength = (pts: THREE.Vector3[]) => { let l = 0; for (let i = 1; i < pts.length; i++) l += pts[i].distanceTo(pts[i - 1]); return l; };

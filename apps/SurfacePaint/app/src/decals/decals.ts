@@ -13,6 +13,7 @@ import { getTex } from '../core/textures';
 import { chValue, pathCurve } from '../painting/stroke';
 import { fillRT, copyInto, newPaintLayer, insertLayer, deleteLayer } from '../layers/layers';
 import { decalHooks, decalHooks2, pathHooks2, schedulePaths } from '../paths/paths';
+import { drawStrip } from '../paths/pathstrip';
 import { pushHistory, structEntry, beginGroup, endGroup } from '../core/history';
 import { bus, uid } from '../util';
 import { ensureFont, fontReady } from '../core/fonts';
@@ -456,18 +457,11 @@ pathHooks2.text = (_L: PaintLayer, ps: PathStroke, target: RT) => {
   let len = 0; for (let i = 1; i < pts.length; i++) len += pts[i].distanceTo(pts[i - 1]);
   if (st.fit !== false && H * pic.aspect > len * 0.98) H = (len * 0.98) / Math.max(1e-6, pic.aspect);
   const Lt = H * pic.aspect;
-  const key = JSON.stringify([pts.length, pts[0].toArray(), pts[pts.length - 1].toArray(), ps.anchors.map((a) => a.p.toArray()), H, M.model!.geometry!.uuid]);
-  // the coordinates along the path are worked out on the mesh's vertices: the band has to reach the corners of the
-  // triangles the text lies on, however small the text is (a low-poly mesh has big triangles)
-  const band = Math.max(H * 0.6, (diag / Math.sqrt(Math.max(1, graph().nv))) * 2.5);
-  let pc = (ps as any)._pc; if (!pc || pc.key !== key) { pc = { key, ...pathCoords(pts, band) }; (ps as any)._pc = pc; }
-  const total = pc.length; const off = st.offset ?? 0;
+  // laid along the curve texel by texel, so it bends with the path (not a flat projection)
+  const total = len; const off = st.offset ?? 0;
   let s0 = st.align === 'left' ? Lt / 2 + off * total : st.align === 'right' ? total - Lt / 2 - off * total : total / 2 + off * total;
   if (st.fit !== false) s0 = Math.min(Math.max(s0, Lt / 2), Math.max(Lt / 2, total - Lt / 2));   // shifting along never pushes it off the ends
-  const per: Float32Array = pc.per; const shifted = new Float32Array(per.length); const flip = st.flip ? -1 : 1;
-  for (let i = 0; i < per.length; i += 2) { if (per[i] > 9000) { shifted[i] = shifted[i + 1] = 1e4; continue; } shifted[i] = (per[i] - s0) * flip; shifted[i + 1] = per[i + 1] * flip; }
-  const u = matDecal.uniforms; u.uProj.value = 1; u.uHalf.value.set(Lt / 2, H / 2); u.uTex.value = pic.tex; u.uUseA.value = 1; u.uFlipX.value = 0; u.uOutCov.value = 1;
-  maxCoverage(() => renderUV(matDecal, target, meshWith(toAttr(shifted)), true)); wrapMesh.material = matDecal;
+  drawStrip(pts, !!ps.opts.closed, target, { width: H, mode: 0, s0, len: Lt, orient: st.flip ? 1 : 0, flip: false, useAlpha: true, tex: pic.tex });
 };
 
 /** Filled inside of a closed path: the outline is flattened onto its best plane, drawn as a shape and projected back. */

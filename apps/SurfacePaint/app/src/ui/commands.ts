@@ -393,6 +393,8 @@ export function setOpacity(L: Layer, v: number, ch: Ch | 'all' = S.layerCh) {
 /** Each alpha choice cancels one still loading (a later pick, or a preset without an alpha, must not be overwritten). */
 let alphaPick = 0;
 /** Any picture as the brush's alpha (a Library alpha, decal or map, or a file from the PC). */
+/** Tools that paint with the brush's alpha: picking an alpha keeps them (others switch to the Brush). */
+const ALPHA_TOOLS: string[] = ['brush', 'eraser', 'path', 'clone', 'smudge', 'particle', 'stencil'];
 export async function setCustomAlpha(img: { url: string; rel?: string; embedKey?: string; name: string }) {
   leaveStamp(); const pick = ++alphaPick;
   const tex = await loadTex(img.url);
@@ -423,7 +425,7 @@ export async function setBrushAlpha(a: LibImage | null, kind: 'alpha' | 'decal' 
     useAlpha = lowA > 20;
   } catch { /* keep guess */ }
   S.brush.alpha = { id: a.id, name: a.name, url, tex, useAlphaChannel: useAlpha };
-  if (S.tool !== 'brush' && S.tool !== 'eraser') setTool('brush');
+  if (!ALPHA_TOOLS.includes(S.tool)) setTool('brush');   // a tool that uses the alpha keeps going (the Path tool's paths too)
   bus.emit('brush'); toast('Brush shape: ' + a.name);
 }
 // ---------------------------------------------------------------- procedural brushes (shapes, noise, scratches, height stamps)
@@ -451,7 +453,7 @@ export async function setProcBrush(pb: ProcBrush, o: { fresh?: boolean; quiet?: 
     applyStampHeight();
     if (!o.quiet) toast('Height stamp: paints raised or sunk detail into Height only. Stamp mode (one per click) is behind the orange gear.', 'ok', undefined, 5000);
   }
-  if (S.tool !== 'brush' && S.tool !== 'eraser') setTool('brush');
+  if (!ALPHA_TOOLS.includes(S.tool)) setTool('brush');   // a tool that uses the alpha keeps going (the Path tool's paths too)
   bus.emit('brush'); syncLayerTextures();
 }
 export async function setEnv(a: LibImage | null) {

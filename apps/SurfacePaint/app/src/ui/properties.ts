@@ -13,7 +13,7 @@ import { editLayer, commitParamEdit, channelHasMap, markMaskDirty, defaultFill, 
 const FILL0 = defaultFill();
 const PROJ0 = { scale: FILL0.scale, rotation: FILL0.rotation, offsetU: FILL0.offsetU, offsetV: FILL0.offsetV, sharpness: FILL0.sharpness };
 import { needsMeshMap } from '../layers/masks';
-import { applyPath, removeLastPathPoint, path, pickHook, readAt, pathSnap, commitPathEdit, REC, setRecording, clearRecording, recordedCount, replayRecording } from '../painting/stroke';
+import { applyPath, removeLastPathPoint, path, pickHook, readAt, pathSnap, commitPathEdit, REC, setRecording, clearRecording, recordedCount, replayRecording, pathCurve } from '../painting/stroke';
 import { pathEdit, canLivePath, layerPaths, selectPath, deletePath, togglePathVisible, clearOrDeletePath, finishPath, bakePaths, bakeAnyPaths, applySmudgePath, modeOf } from '../paths/paths';
 import { GEN_BY_ID, migrateGen, genDefaults } from '../layers/generators';
 import { arcOf, fitArc, setArc, regenArc, selectAllPoints } from '../paths/pathshape';
@@ -372,6 +372,11 @@ const PATH_MODES: { v: PathMode; l: string; icon: string; title: string }[] = [
   { v: 'smudge', l: 'Smudge', icon: 'pmSmudge', title: 'Smudge the layer along the path, like dragging the Smudge tool along it (Enter does it)' },
   { v: 'text', l: 'Text', icon: 'text', title: 'Write text along the path' },
 ];
+function pathLengthText() {
+  const pts = pathCurve(path.anchors, S.path.closed); let l = 0; for (let i = 1; i < pts.length; i++) l += pts[i].distanceTo(pts[i - 1]);
+  const bb = M.model?.bbox; const diag = bb ? bb.getSize(new THREE.Vector3()).length() : 1;
+  return `${((l / diag) * 100).toFixed(1)}% of the model · ${l < 10 ? l.toFixed(3) : l.toFixed(1)} units`;
+}
 function pathModeControls(): (HTMLElement | null)[] {
   const P = S.path; const re = () => { bus.emit('path'); renderTool(); };
   const out: (HTMLElement | null)[] = [sub('Path type'),
@@ -384,15 +389,28 @@ function pathModeControls(): (HTMLElement | null)[] {
       });
       return b;
     })),
+    path.anchors.length >= 2 ? h('div.row.between.dim', {}, h('span', { text: 'Length' }), h('span', { text: pathLengthText(), title: 'How long the path is, in % of the model’s size (and in the model’s own units)' })) : null,
     S.path.closed ? h('div.row.between', {}, h('span.dim', { text: 'Closed path: drag its points to edit it.' }), btn('Open it', () => { P.closed = false; re(); }, 'small ghost', 'Takes away the line from the last point back to the first')) : path.anchors.length >= 3 ? note('Click the first point to close the path.', 'dim') : null];
   const tapers = () => [slider({ label: 'Taper start', min: 0, max: 0.5, def: S0.path.taperStart, get: () => P.taperStart, set: (v) => (P.taperStart = v), fmt: pct }),
     slider({ label: 'Taper end', min: 0, max: 0.5, def: S0.path.taperEnd, get: () => P.taperEnd, set: (v) => (P.taperEnd = v), fmt: pct })];
   const erase = () => toggleRow('Erase instead', () => P.erase, (v) => { P.erase = v; re(); }, 'Takes paint away along the path (black on a mask). Stays live like any path.');
   if (P.mode === 'paint') out.push(...tapers(), erase());
-  if (P.mode === 'ribbon') out.push(
-    note(S.brush.alpha ? `Stamps <b>${esc(S.brush.alpha.name)}</b> along the path.` : 'Pick an alpha below (or in the Alpha tab) to stamp; without one it stamps round dots.', 'dim'),
-    slider({ label: 'Spacing', min: 0.2, max: 6, step: 0.05, def: 1, get: () => P.stampGap, set: (v) => (P.stampGap = v), fmt: (v) => v.toFixed(2) + '×', title: 'Distance from one stamp to the next, in stamp sizes (1: touching)' }),
-    ...tapers(), erase());
+  if (P.mode === 'ribbon') {
+    const strip = P.ribbon !== 'stamps';
+    out.push(
+      seg([{ v: 'stamps', l: 'Stamps', icon: 'pmRibbon', title: 'One stamp of the alpha after another, each turned with the path' },
+        { v: 'tile', l: 'Tiled', icon: 'tileRepeat', title: 'The alpha as a strip that follows the curve, repeated along it (each tile as long as the picture is wide)' },
+        { v: 'stretch', l: 'Stretched', icon: 'tileOnce', title: 'The alpha stretched once over the whole path, bending with it' }], () => P.ribbon, (v) => { P.ribbon = v as any; re(); }, 'Style'),
+      note(S.brush.alpha ? `${strip ? 'Lays' : 'Stamps'} <b>${esc(S.brush.alpha.name)}</b> along the path; its width is the brush size.` : `Pick an alpha below (or in the Alpha tab); without one it ${strip ? 'draws a plain band' : 'stamps round dots'}.`, 'dim'),
+      P.ribbon !== 'stretch' ? slider({ label: 'Spacing', min: strip ? 1 : 0.2, max: 6, step: 0.05, def: 1, get: () => Math.max(strip ? 1 : 0.2, P.stampGap), set: (v) => (P.stampGap = v), fmt: (v) => v.toFixed(2) + '×', title: strip ? 'Distance from one tile to the next, in tile lengths (1: touching)' : 'Distance from one stamp to the next, in stamp sizes (1: touching). On a closed path it is evened out so the stamps go round in equal steps.' }) : null,
+      P.ribbon === 'tile' ? slider({ label: 'Tile length', min: 0.1, max: 10, step: 0.05, curve: 'log', def: 1, get: () => P.tileScale, set: (v) => (P.tileScale = v), fmt: (v) => v.toFixed(2) + '×', title: 'How long each tile is: 1 keeps the picture’s own proportions' }) : null,
+      strip ? h('div.row.between', {}, h('span.lbl', { text: 'Image orientation' }), h('div.row.tight', {}, ...[[0, 'Along the path', '→'], [1, 'Reversed', '←'], [2, 'Turned left', '↑'], [3, 'Turned right', '↓']].map(([v, t, a]) => {
+        const b = h('button.btn.small.orient' + (P.orient === v ? '.on' : ''), { type: 'button', title: t as string, text: a as string }); b.addEventListener('click', () => { P.orient = v as number; re(); }); return b; }))) : null,
+      strip ? toggleRow('Flip image', () => P.flipImg, (v) => { P.flipImg = v; re(); }, 'Mirrors the picture across the path') : null,
+      strip ? null : slider({ label: 'Taper start', min: 0, max: 0.5, def: S0.path.taperStart, get: () => P.taperStart, set: (v) => (P.taperStart = v), fmt: pct }),
+      strip ? null : slider({ label: 'Taper end', min: 0, max: 0.5, def: S0.path.taperEnd, get: () => P.taperEnd, set: (v) => (P.taperEnd = v), fmt: pct }),
+      erase());
+  }
   if (P.mode === 'fill') out.push(
     toggleRow('Line around it', () => P.fillStroke, (v) => { P.fillStroke = v; re(); }, 'Also draws the brush along the edge'),
     P.fillStroke ? slider({ label: 'Line distance', min: -2, max: 8, step: 0.05, def: 0, get: () => P.strokeOffset, set: (v) => (P.strokeOffset = v), fmt: (v) => (v > 0 ? '+' : '') + v.toFixed(2) + '×', title: 'Pushes the line outwards from the filled shape (in brush sizes; negative: inwards)' }) : null,

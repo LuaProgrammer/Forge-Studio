@@ -730,17 +730,22 @@ function mirrorUV(u: number, v: number, vars: THREE.Matrix4[]): { u: number; v: 
 }
 
 // ---------------------------------------------------------------- dabs along a 3D polyline (path tool, straight lines)
-export function pathDabs(pts: THREE.Vector3[], o: { dash?: number; gap?: number; taperStart?: number; taperEnd?: number; radius?: number } = {}): Dab[] {
+export function pathDabs(pts: THREE.Vector3[], o: { dash?: number; gap?: number; taperStart?: number; taperEnd?: number; radius?: number; closed?: boolean } = {}): Dab[] {
   if (pts.length < 2) return [];
   const cum = [0]; for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + pts[i].distanceTo(pts[i - 1]));
   const Ltot = cum[cum.length - 1]; if (Ltot <= 0) return [];
   const centroid = new THREE.Vector3(); pts.forEach((p) => centroid.add(p)); centroid.multiplyScalar(1 / pts.length);
   const cw = modelMesh.localToWorld(centroid.clone());
   const rBase = o.radius ?? brushLocalR(S.brush.size, cw);
-  const step = Math.max(rBase * Math.max(0.05, S.brush.spacing), Ltot / 20000);
+  let step = Math.max(rBase * Math.max(0.05, S.brush.spacing), Ltot / 20000);
+  // a closed path: the spacing is evened out so the stamps go round in equal steps, and none lands twice on the
+  // start (the last step comes back to the first stamp instead)
+  const closedRun = !!o.closed && pts.length > 2 && pts[0].distanceTo(pts[pts.length - 1]) < Ltot * 1e-4;
+  if (closedRun) step = Ltot / Math.max(1, Math.round(Ltot / step));
+  const end = closedRun ? Ltot - step * 0.5 : Ltot + 1e-9;
   const diam = rBase * 2; const dash = o.dash || 0; const dashOn = dash > 0; const period = (dash + (o.gap ?? 1)) * diam;
   const out: Dab[] = []; let seg = 0; const useAlpha = !!S.brush.alpha;
-  for (let s = 0; s <= Ltot + 1e-9; s += step) {
+  for (let s = 0; s <= end; s += step) {
     if (dashOn && s % period > dash * diam) continue;
     while (seg < cum.length - 2 && cum[seg + 1] < s) seg++;
     const t = (s - cum[seg]) / Math.max(1e-12, cum[seg + 1] - cum[seg]);
