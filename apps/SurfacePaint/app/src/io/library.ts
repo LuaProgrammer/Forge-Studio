@@ -8,8 +8,9 @@ import { passMat, GLSL_SRGB } from '../gl/shaders';
 import { bus, sleep } from '../util';
 import { PROC_DEFS, procBuildNow, procDef, procDefaults } from '../proc/procmat';
 import { thumbKey, thumbUrl, epoch, bumpEpoch } from '../library/thumbcache';
-import { graphDef, type GraphDoc } from '../proc/nodes';
-import { disposeMaps } from '../proc/engine';
+import { stackDef, setLibraryLookup, stackUrls, type MatDoc } from '../proc/stack';
+import { loadTex } from '../core/textures';
+import { disposeMaps, decodeSrgbMap } from '../proc/engine';
 import { PREFS } from '../core/prefs';
 import { previewGeometry, previewRotation, previewTiling, ensurePreviewModel, effectiveModel, aimPreviewCamera, type PreviewModel } from '../library/previewmodels';
 
@@ -48,7 +49,7 @@ export async function loadLibrary(rescan = false) {
   try {
     library.index = await api.library(rescan); library.error = null;
     // the built-in procedural materials come first (made on the GPU at any size; their settings are in Properties)
-    library.index.materials = [...procLibraryEntries(), ...graphLibraryEntries(library.index), ...library.index.materials];
+    library.index.materials = [...procLibraryEntries(), ...stackLibraryEntries(library.index), ...library.index.materials];
   } catch (e: any) { library.error = e.message; }
   library.loading = false; bus.emit('library');
 }
@@ -97,19 +98,20 @@ async function smallTex(url: string, srgb: boolean) {
   t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
   return t;
 }
-/** Materials saved from the node editor. Until the server lists them on their own they are kept beside the smart
- *  materials (Custom Imports/Smart Materials/<name>.smart.json with "graphMaterial": true); they are taken out of that
- *  list here and shown with the materials. */
-function graphLibraryEntries(ix: LibraryIndex): LibMaterial[] {
+/** Materials saved from Material Lab. Until the server lists them on their own they are kept beside the smart
+ *  materials (Custom Imports/Smart Materials/<name>.smart.json with "materialStack": true); they are taken out of
+ *  that list here and shown with the materials. */
+function stackLibraryEntries(ix: LibraryIndex): LibMaterial[] {
   const out: LibMaterial[] = []; const keep = [];
   for (const sm of ix.smart || []) {
-    const g = sm.doc?.graphMaterial ? sm.doc.graph as GraphDoc : null;
-    if (!g) { keep.push(sm); continue; }
-    try { const d = graphDef(g); out.push({ id: 'mat:graph/' + sm.path, name: sm.name, source: 'Node graph', folder: sm.path, maps: {}, normalFormat: 'gl', mtime: sm.mtime || 0, thumbKey: '', thumb: false, group: 'Custom', origin: sm.origin || 'custom', proc: d.id, graphPath: sm.path, desc: sm.description || 'Made in the node editor' } as any); }
-    catch (e) { console.warn('material graph', sm.name, e); }
+    const st = sm.doc?.materialStack ? sm.doc.stack as MatDoc : null;
+    if (!st) { keep.push(sm); continue; }
+    try { const d = stackDef(st); out.push({ id: 'mat:stack/' + sm.path, name: sm.name, source: 'Material Lab', folder: sm.path, maps: {}, normalFormat: 'gl', mtime: sm.mtime || 0, thumbKey: '', thumb: false, group: 'Custom', origin: sm.origin || 'custom', proc: d.id, stackPath: sm.path, stack: st, desc: sm.description || 'Made in Material Lab' } as any); }
+    catch (e) { console.warn('material stack', sm.name, e); }
   }
   ix.smart = keep; return out;
 }
+setLibraryLookup(() => library.index);
 function procLibraryEntries(): LibMaterial[] {
   return PROC_DEFS.map((d) => ({ id: 'mat:proc/' + d.id, name: d.name, source: 'Procedural · ' + d.group, folder: '', maps: {}, normalFormat: 'gl' as const, mtime: 0, thumbKey: '', thumb: false, group: 'Procedural', origin: 'preset' as const, proc: d.id, desc: d.desc } as any));
 }
@@ -120,11 +122,14 @@ async function renderMaterialThumb(m: LibMaterial, size = 128): Promise<Blob> {
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 1 });
   const texs: THREE.Texture[] = [];
   // a procedural material: its tiles built small on the GPU
+  // a Material Lab material: its Library pictures first (never a picture with grey stand-ins)
+  const sd = (m as any).proc ? (procDef((m as any).proc) as any) : null;
+  if (sd?.stack) await Promise.all(stackUrls(sd.stack).map((u: string) => loadTex(u)));
   const pm = (m as any).proc ? procBuildNow({ id: (m as any).proc, params: {}, res: 0 }, 512) : null;
   if (pm) {
     const [rx, ry] = previewTiling(matModel());
     for (const r of Object.values(pm)) { r.texture.repeat.set(rx, ry); r.texture.wrapS = r.texture.wrapT = THREE.RepeatWrapping; }
-    pm.color.texture.colorSpace = THREE.SRGBColorSpace;
+    decodeSrgbMap(mat);
     mat.map = pm.color.texture; mat.normalMap = pm.normal.texture; mat.roughnessMap = pm.rough.texture; mat.metalnessMap = pm.metal.texture; mat.aoMap = pm.ao.texture;
   }
   const load = async (k: string, srgb = false) => (pm ? null : m.maps[k] ? (texs.push(await smallTex(api.libUrl(m.maps[k]), srgb)), texs[texs.length - 1]) : null);

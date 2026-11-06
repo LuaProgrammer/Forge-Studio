@@ -659,7 +659,10 @@ function renderGlow() {
   for (const o of hidden) o.visible = true;
   mixPass.uniforms.tGlow.value = (bloomPass as any).renderTargetsHorizontal[0].texture; // bloom only, without the emissive core
 }
+/** Another workspace drawing the view instead (Material Lab): returns true when it drew. */
+export const renderOverride: { fn: null | (() => boolean) } = { fn: null };
 function render() {
+  if (renderOverride.fn && renderOverride.fn()) return;
   const { r3, r2 } = rects(); const cr = canvas.getBoundingClientRect();
   setTexPreview(S.mode === 'bake' ? 0 : (S.disp as any).texPrev || 0);
   renderer.setRenderTarget(null);

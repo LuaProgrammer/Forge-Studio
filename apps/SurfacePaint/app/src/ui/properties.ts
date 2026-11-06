@@ -8,7 +8,6 @@ import { displayUrl } from '../painting/procbrush';
 import { pickScreenColor } from './colorpicker';
 import { xfOf, xfIsIdentity, XF0, type LayerXf } from '../layers/layerxf';
 import { procDisplayUrl, isProc, procMaterial, procDef, procDefaults, procSize, type ProcSettings } from '../proc/procmat';
-import { editInNodeEditor } from '../proc/nodeeditor';
 import { S, S0, CH, Ch, CH_LABEL, CH_DOT, FillLayer, FolderLayer, Layer, MaskEffect, BLENDS, MASK_BLEND_MENU, maskBlendValue, EFFECT_LABEL, activeLayer, activeEffect, allLayers, findLayer, type PathMode } from '../core/state';
 import { markAll, meshMaps, G } from '../core/core';
 import { editLayer, commitParamEdit, channelHasMap, markMaskDirty, defaultFill, EFFECT_DEFAULTS, syncLayerTextures, channelMapUrl, colorLinkOf, fillColorHex } from '../layers/layers';
@@ -982,12 +981,6 @@ function procSection(L: FillLayer, start: (l: string) => () => void, changed: ()
   const st = () => (L.mat as any).proc as ProcSettings; const def = procDef(st().id); if (!def) return null;
   const rebuild = (fn: (s: ProcSettings) => void) => {
     const s2: ProcSettings = JSON.parse(JSON.stringify(st())); fn(s2);
-    // a node-editor graph: its shown settings live in the graph's nodes ("<node>.<key>"; the seed is the graph's)
-    if (s2.graph) for (const k of Object.keys(s2.params)) {
-      if (k === 'seed') { s2.graph.seed = s2.params.seed; continue; }
-      const [nid, pk] = k.split('.'); const n = s2.graph.nodes.find((x) => String(x.id) === nid); if (n && pk) n.p[pk] = s2.params[k];
-    }
-    if (s2.graph) s2.params = { seed: s2.graph.seed ?? 0 };
     const pm = procMaterial(s2); if (pm) L.mat = pm; L.fillDirty = true; changed(); bus.emit('layer-props');
   };
   const rows: (HTMLElement | null)[] = [note(def.desc + '.', 'dim')];
@@ -1006,8 +999,7 @@ function procSection(L: FillLayer, start: (l: string) => () => void, changed: ()
     () => String(st().res || 0), (v) => { editLayer(L, 'material size'); rebuild((s) => { s.res = +v; }); commitParamEdit(); render(); },
     'The size its tiles are built at. They repeat with the Projection scale, so a tile smaller than the texture set is sharp enough when it repeats a few times.'),
     h('div.row', {}, btn('Reset settings', () => { editLayer(L, 'reset material settings'); rebuild((s) => { s.params = { ...procDefaults(def) }; }); commitParamEdit(); render(); }, 'small ghost'),
-      btn('Edit in node editor', () => editInNodeEditor(), 'small', st().graph ? 'Open this material’s graph in the node editor (Shift+F3)' : 'Open this built-in material as a graph in the node editor, to change anything in it (Shift+F3)')));
-  if (st().graph && def.params.length <= 1) rows.splice(1, 0, note('Right-click a setting in the node editor to show it here.', 'dim'));
+      st().stack ? btn('Edit in Material Lab', () => bus.emit('matlab-open', st().stack), 'small', 'Open this material’s layers in Material Lab') : ''));
   return section('Material settings', rows, { id: 'procmat' });
 }
 /** "Colour from": this layer's own colour, or another fill layer's (inherited, with offsets kept relative to it). */

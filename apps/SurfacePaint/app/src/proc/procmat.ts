@@ -9,27 +9,27 @@ import { makeRT, pass, readRT, pixelsToCanvas, RT } from '../gl/gpu';
 import { passMat } from '../gl/shaders';
 import { evaluate, disposeMaps, procDef, procDefaults, ProcDef, ProcMaps, PROC_DEFS } from './engine';
 import './materials';
-import { graphDef, type GraphDoc } from './nodes';
+import { stackDef, type MatDoc } from './stack';
 export { PROC_DEFS, procDef, procDefaults };
 
 /** A procedural material's settings, kept with the layer (and in projects). `res` 0: the texture set's size. */
-export interface ProcSettings { id: string; params: Record<string, any>; res: number; /** a node-editor material: its graph */ graph?: GraphDoc }
+export interface ProcSettings { id: string; params: Record<string, any>; res: number; /** a Material Lab material: its layer stack */ stack?: MatDoc }
 const CHS = ['color', 'rough', 'metal', 'height', 'normal', 'ao'] as const;
 
 function hash(s: string) { let a = 0x811c9dc5, b = 0x9e3779b1; for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = Math.imul(a ^ c, 0x01000193); b = Math.imul(b ^ c, 0x5bd1e995) ^ (b >>> 13); } return (a >>> 0).toString(36) + (b >>> 0).toString(36); }
 const registry = new Map<string, ProcSettings>();   // hash → settings
 /** The material a fill layer uses for a procedural material with these settings. */
 export function procMaterial(st: ProcSettings): MaterialSource | null {
-  // a graph from the node editor: registered under its fingerprint (and carried along, so projects keep it)
-  if (st.graph) { const gd = graphDef(st.graph); st = { ...st, id: gd.id }; }
+  // a Material Lab stack: registered under its fingerprint (and carried along, so projects keep it)
+  if (st.stack) { const sd = stackDef(st.stack); st = { ...st, id: sd.id }; }
   const def = procDef(st.id); if (!def) return null;
-  const graph = (def as any).graph as GraphDoc | undefined;
+  const stack = (def as any).stack as MatDoc | undefined;
   const params = { ...procDefaults(def), ...st.params };
   const h = hash(JSON.stringify([st.id, params])); registry.set(h, { ...st, params });
   const res = st.res ? String(st.res) : 'auto';
   const maps: MaterialSource['maps'] = {};
   for (const c of CHS) (maps as any)[c] = { url: `pmat:${h}@${res}/${c}` };
-  return { kind: 'procedural' as any, id: graph ? 'mat:' + def.id : 'mat:proc/' + def.id, name: def.name, maps, normalFormat: 'gl', source: 'Procedural', proc: { id: st.id, params, res: st.res || 0, ...(graph ? { graph } : {}) } } as MaterialSource;
+  return { kind: 'procedural' as any, id: stack ? 'mat:' + def.id : 'mat:proc/' + def.id, name: def.name, maps, normalFormat: 'gl', source: 'Procedural', proc: { id: st.id, params, res: st.res || 0, ...(stack ? { stack } : {}) } } as MaterialSource;
 }
 export const isProc = (m: MaterialSource | null | undefined): m is MaterialSource & { proc: ProcSettings } => !!m && (m as any).kind === 'procedural' && !!(m as any).proc;
 /** The size a procedural material is built at. */
@@ -66,6 +66,8 @@ function run() {
   const [h, ns] = key.split('@'); const n = +ns; const st = registry.get(h);
   const def = st ? procDef(st.id) : null;
   if (!st || !def) { wanted.delete(key); timer = window.setTimeout(run, 0); return; }
+  // a Material Lab material waits for its Library pictures (getTex starts loading them)
+  if ((def as any).ready && !(def as any).ready()) { timer = window.setTimeout(run, 150); return; }
   const settling = performance.now() - lastAsk < 200;
   const pkey = `${h}@${PREVIEW}`;
   if (n > PREVIEW && !built.has(pkey) && ![...built.keys()].some((k) => k.startsWith(h + '@'))) build(def, st, pkey, PREVIEW);

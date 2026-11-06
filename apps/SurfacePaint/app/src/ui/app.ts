@@ -2,7 +2,7 @@
 // 2D | 3D viewports in the middle, Texture Set List / Layers / Texture Set Settings on the right,
 // and an icon bar on the far right that opens the Shelf, Display settings, History and Log.
 import './colorpicker';   // the app's own colour picker for every colour swatch
-import { mountNodeEditor, toggleNodeEditor, nodeEditorOpen } from '../proc/nodeeditor';
+import { mountMatLab, openMatLab } from '../proc/matlab';
 import { maskView, setMaskView, showDropPart, hideDropPart } from '../viewport/viewport';
 import { displayUrl } from '../painting/procbrush';
 import { procGear, procTypeThumb } from '../painting/procpanel';
@@ -113,15 +113,15 @@ export function buildApp(root: HTMLElement) {
   const updEmpty = () => { const was = empty.hidden; empty.hidden = !!M.model; if (was && !empty.hidden) (empty.firstElementChild as any)?.reload?.(); };
   bus.on('project', updEmpty); bus.on('model', updEmpty); updEmpty();
   const areas = { left: h('div.darea.dcol.left'), left2: h('div.darea.dcol.left2'), right2: h('div.darea.dcol.right2'), right: h('div.darea.dcol.right'), bottom: h('div.darea.drow.bottom') };
-  const splits = { left: h('div.splitter.v'), left2: h('div.splitter.v'), right2: h('div.splitter.v'), right: h('div.splitter.v'), bottom: h('div.splitter.h') };
+  const splits = { left: h('div.splitter.v'), left2: h('div.splitter.v'), right2: h('div.splitter.v.sp-r2'), right: h('div.splitter.v.sp-r'), bottom: h('div.splitter.h') };
   const center = h('div.center', {}, viewport, splits.bottom, areas.bottom);
   const iconbar = h('nav.iconbar', { 'aria-label': 'Panels' });
 
   const status = h('footer.status');
   const main = h('div.main', {}, toolstrip, bakeWs, areas.left, splits.left, areas.left2, splits.left2, center, splits.right2, areas.right2, splits.right, areas.right, iconbar);
   root.append(menubar, toolprops, main, status);
+  mountMatLab(viewport, main, splits.right2);
 
-  mountNodeEditor(center, viewport);
   buildMenubar(menubar); buildToolstrip(toolstrip); buildToolprops(toolprops);
   mountProperties(propsTitle, propsPreview, propsBody, layerPropsTitle, layerPropsBody); mountStencilOverlay(); mountScreenStencil();
   mountTexSetList(tslBody); mountLayers(layersBody); mountTextureSet(tssBody);
@@ -229,6 +229,7 @@ function buildMenubar(bar: HTMLElement) {
     File: () => [
       { label: 'New…', key: 'Ctrl N', run: newProjectDialog },
       { label: 'Open…', key: 'Ctrl O', run: openProjectDialog },
+      { label: 'Material Lab (make a material)', run: () => openMatLab() },
       { label: 'Start screen…', run: () => startScreenWindow({ newProject: () => newProjectDialog(), openProject: () => openProjectDialog(), confirmDiscard }) },
       { label: 'Save', key: 'Ctrl S', run: C.save, disabled: !M.model },
       { label: 'Save as…', key: 'Ctrl Shift S', run: C.saveAs, disabled: !M.model },
@@ -269,8 +270,6 @@ function buildMenubar(bar: HTMLElement) {
       { label: 'Baking', key: 'Ctrl B', checked: S.mode === 'bake', run: C.enterBake, disabled: !M.model },
     ],
     Window: () => [
-      { label: 'Node editor', checked: nodeEditorOpen(), cmd: 'view.nodes', run: () => toggleNodeEditor() },
-      { sep: true },
       ...panelList().map((p) => ({ label: p.title, checked: p.open, key: p.inBar ? 'side bar' : '', run: () => (p.open ? closePanel(p.id) : showPanel(p.id)) })),
       { sep: true },
       { label: 'Workspace', sub: () => [
@@ -746,7 +745,6 @@ function setupShortcuts(canvas: HTMLCanvasElement) {
     { id: 'path.removelast', label: 'Path: remove last point', group: 'Tools', keys: ['Backspace', 'Delete'], run: () => removeLastPathPoint(), when: pathTool },
     { id: 'view.split', label: '2D and 3D views', group: 'View', keys: ['F1'], run: () => setViewMode('split') },
     { id: 'view.3d', label: '3D view only', group: 'View', keys: ['F3'], run: () => setViewMode('3d') },
-    { id: 'view.nodes', label: 'Node editor (material graph)', group: 'View', keys: ['Shift+F3'], run: () => toggleNodeEditor() },
     { id: 'view.2d', label: '2D view only', group: 'View', keys: ['F2'], run: () => setViewMode('2d') },
     { id: 'view.swap', label: 'Swap the views', group: 'View', keys: ['F4'], run: () => swapViews() },
     { id: 'view.frame', label: 'Frame the model', group: 'View', keys: ['F'], run: () => { frameModel(); frame2D(); } },

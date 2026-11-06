@@ -12,6 +12,15 @@ import { openProjectByName, openProjectPath, openProjectBlob } from '../io/proje
 import { samples, refreshSamples, type SampleProject } from '../library/previewmodels';
 import { showMenu } from './widgets';
 import { newProjectForm } from './dialogs';
+import { openMatLab, hasDraft, materialPicture, TEMPLATES } from '../proc/matlab';
+import { library, matThumb } from '../io/library';
+
+/** What SurfacePaint can be used for, as tiles at the top of the start screen. Add one here to add a workspace. */
+interface Workspace { id: string; name: string; desc: string; icon: string }
+export const WORKSPACES: Workspace[] = [
+  { id: 'paint', name: 'Texture Painting', desc: 'Paint and layer materials on your own 3D model, then export its textures', icon: 'brush' },
+  { id: 'material', name: 'Material Lab', desc: 'Build tiling materials from layers: patterns, filters and wear, like Substance Sampler', icon: 'sphere' },
+];
 
 type Hooks = { newProject: () => void; openProject: () => void; confirmDiscard: () => Promise<boolean>; done?: () => void };
 
@@ -30,7 +39,7 @@ export function startScreen(hooks: Hooks): HTMLElement {
   let form: Awaited<ReturnType<typeof newProjectForm>> | null = null; let formBusy = false;
   let recents: RecentProject[] | null = null;
   // card size and grid / list, remembered
-  const vs = { size: 130, view: 'grid' as 'grid' | 'list' };
+  const vs = { size: 130, view: 'grid' as 'grid' | 'list', ws: 'paint' };
   try { Object.assign(vs, JSON.parse(localStorage.getItem('sp.start') || '{}')); } catch { /* */ }
   const keep = () => { try { localStorage.setItem('sp.start', JSON.stringify(vs)); } catch { /* */ } };
   const MIN = 100, MAX = 260;
@@ -62,7 +71,32 @@ export function startScreen(hooks: Hooks): HTMLElement {
     open: () => run(() => openSample(x)), cls: '.sample',
   });
 
+  /** Material Lab: start from a template, carry on with the draft, or open one you saved. */
+  const materialBody = () => {
+    const picCard = (o: { name: string; sub: string; title: string; pic: () => string | null; open: () => void }) => {
+      const pic = h('span.ss-pic'); const b = h('button.ss-card', { type: 'button', title: o.title, onclick: o.open }, pic, h('span.ss-n', { text: o.name }), h('span.ss-s', { text: o.sub }), h('span.ss-p'));
+      requestAnimationFrame(() => { try { const u = o.pic(); if (u) pic.append(h('img', { src: u, alt: '', draggable: 'false' })); else { pic.classList.add('none'); pic.innerHTML = icon('sphere', 26); } } catch { pic.classList.add('none'); pic.innerHTML = icon('sphere', 26); } });
+      return b;
+    };
+    const mine = (library.index?.materials || []).filter((m: any) => m.stack);
+    const tpl = TEMPLATES.map((t) => picCard({ name: t.name, sub: t.desc, title: t.desc, pic: () => materialPicture(t.make()), open: () => openMatLab(t.make()) }));
+    const yours = mine.map((m: any) => picCard({ name: m.name, sub: 'Your material', title: m.stackPath || m.name, pic: () => matThumb(m), open: () => openMatLab(JSON.parse(JSON.stringify(m.stack)), m.name) }));
+    const grid = (cards: HTMLElement[]) => { const g = h('div.ss-grid', {}, ...cards); g.classList.toggle('list', vs.view === 'list'); g.style.setProperty('--ss', vs.size + 'px'); return g; };
+    return h('div.ss-mat', {},
+      h('div.ss-sec', { text: 'Start from' }), grid(tpl),
+      yours.length ? h('div.ss-sec', { text: 'Your materials' }) : '', yours.length ? grid(yours) : '');
+  };
   const draw = () => {
+    const wsTiles = h('div.ss-ws', { role: 'group', 'aria-label': 'What to do' }, ...WORKSPACES.map((w) => h('button.ss-wsb' + (vs.ws === w.id ? '.on' : ''), { type: 'button', 'aria-pressed': String(vs.ws === w.id), onclick: () => { vs.ws = w.id; keep(); draw(); } },
+      h('span.ss-wsi', { html: icon(w.icon, 22) }), h('span.ss-wst', {}, h('b', { text: w.name }), h('span', { text: w.desc })))));
+    if (vs.ws === 'material') {
+      const acts = h('div.ss-acts', {},
+        h('button.btn.primary', { type: 'button', html: icon('plus', 13) + '<span>New material</span>', title: 'A blank material', onclick: () => openMatLab(TEMPLATES[0].make()) }),
+        hasDraft() ? h('button.btn', { type: 'button', html: icon('history', 13) + '<span>Continue where you left off</span>', title: 'The material you were last working on', onclick: () => openMatLab() }) : '');
+      root.classList.remove('wide');
+      root.replaceChildren(h('div.ss-head', {}, h('div.ss-brand', {}, h('span.ss-logo', { html: icon('brush', 18) }), h('span', { text: 'SurfacePaint' })), acts), wsTiles, materialBody());
+      return;
+    }
     const actions = h('div.ss-acts', {},
       h('button.btn.primary', { type: 'button', html: icon('plus', 13) + '<span>New project</span>', title: 'Start from a mesh: the settings open here', onclick: () => { tab = 'new'; draw(); } }),
       h('button.btn', { type: 'button', html: icon('folder', 13) + '<span>Open…</span>', title: 'Open a project file (Ctrl+O)', onclick: () => hooks.openProject() }));
@@ -102,7 +136,7 @@ export function startScreen(hooks: Hooks): HTMLElement {
       h('input', { type: 'checkbox', checked: PREFS.startScreen !== false ? '' : undefined, onchange: (e: Event) => setPrefs({ startScreen: (e.target as HTMLInputElement).checked }) }), h('span.tg-box'), h('span.tg-lab', { text: 'Show at start' }));
     root.replaceChildren(
       h('div.ss-head', {}, h('div.ss-brand', {}, h('span.ss-logo', { html: icon('brush', 18) }), h('span', { text: 'SurfacePaint' })), actions),
-      tabs, body, h('div.ss-foot', {}, more, show));
+      wsTiles, tabs, body, h('div.ss-foot', {}, more, show));
   };
   const load = async () => {
     if (!isOnline()) { recents = []; draw(); return; }

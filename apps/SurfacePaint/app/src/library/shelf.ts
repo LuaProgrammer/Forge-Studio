@@ -65,6 +65,7 @@ function cardMenu(e: MouseEvent, id: string, name: string, it: any) {
     { label: it?.origin === 'custom' ? 'Yours · Library\\Custom Imports' : 'Preset · read-only (save a copy to change it)', disabled: true, run: () => {} },
     { sep: true },
     { label: 'Use', run: () => activate(it) },
+    ...(it?.stack ? [{ label: 'Edit in Material Lab', run: () => bus.emit('matlab-open', it.stack) }] : []),
     ...(/^(mat|smart|gen|filt):/.test(id) ? [{ label: 'Preview model', sub: () => {
       const k = id.startsWith('mat:') ? 'matModel' : id.startsWith('smart:') ? 'smartModel' : id.startsWith('gen:') ? 'genModel' : 'filterModel';
       return [...previewOptions().map((m) => ({ label: m.l, checked: (PREFS as any)[k] === m.v, run: () => setPrefs({ [k]: m.v } as any) })), { sep: true }, { label: 'Add a model…', run: () => addPreviewModel() }];

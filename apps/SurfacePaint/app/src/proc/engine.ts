@@ -136,6 +136,93 @@ const OPS: Record<string, THREE.ShaderMaterial> = {
     void main(){ float h = texture2D(uA, vUv).r; float s = 0.0;
       for(int i = 0; i < 8; i++){ float a = float(i)*0.785398; s += texture2D(uA, vUv + vec2(cos(a), sin(a))*uR).r; }
       gl_FragColor = vec4(vec3(clamp(0.5 + (h - s/8.0)*uStr*20.0, 0.0, 1.0)), 1.0); }`, { uA: T(), uR: V(0.003), uStr: V(1) }),
+  // tile generator (like Substance's): shapes on a grid, each with its own random size, turn, position and brightness.
+  // R height (shape profile × brightness), G a random value per shape, B coverage, A distance to the shape's edge
+  tile: op(`uniform vec2 uCount, uSize, uSizeRnd; uniform float uShape, uScale, uScaleRnd, uRot, uRotRnd, uPosRnd, uOffMode, uOff, uLumRnd, uBevel, uRound, uSides, uPatRot;
+    float sdShape(vec2 q, vec2 hs){
+      float r = min(hs.x, hs.y)*uRound;
+      if(uShape < 0.5){ vec2 d = abs(q) - hs + r; return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - r; }                 // box
+      if(uShape < 1.5){ vec2 e = q/hs; return (length(e) - 1.0)*min(hs.x, hs.y); }                                              // disc / ellipse
+      float n = uShape < 2.5 ? 6.0 : uShape < 3.5 ? 3.0 : uSides;                                                              // hexagon, triangle, polygon
+      vec2 e = q/hs; float a = atan(e.x, e.y) + 3.14159265; float k = 6.2831853/n;
+      return (cos(floor(0.5 + a/k)*k - a)*length(e) - cos(k*0.5))*min(hs.x, hs.y);
+    }
+    void main(){
+      vec2 uv = vUv; if(uPatRot > 0.5) uv = uPatRot < 1.5 ? vec2(uv.y, 1.0 - uv.x) : uPatRot < 2.5 ? 1.0 - uv : vec2(1.0 - uv.y, uv.x);
+      vec2 p = uv*uCount; float best = -1e9, bd = 0.0, rid = 0.0, cov = 0.0, hgt = 0.0;
+      for(int y = -1; y <= 1; y++) for(int x = -1; x <= 1; x++){
+        vec2 c = floor(p) + vec2(float(x), float(y));
+        vec2 off = vec2(0.0);
+        if(uOffMode > 0.5 && uOffMode < 1.5) off.x = mod(c.y, 2.0)*uOff;                         // every other row moves along
+        if(uOffMode > 1.5) off.y = mod(c.x, 2.0)*uOff;                                             // every other column moves up
+        vec2 cc = c; if(uOffMode > 0.5 && uOffMode < 1.5) cc.x = floor(p.x - off.x) + float(x); if(uOffMode > 1.5) cc.y = floor(p.y - off.y) + float(y);
+        vec2 key = mod(cc, uCount); vec2 r1 = hash22(key + 1.3), r2 = hash22(key + 7.9); float r3 = hash12(key + 3.7);
+        vec2 ctr = cc + 0.5 + off + (r1 - 0.5)*uPosRnd;
+        float sc = uScale*(1.0 - uScaleRnd*r2.x);
+        vec2 hs = 0.5*uSize*sc*(1.0 - uSizeRnd*vec2(r2.y, r3));
+        float a = radians(uRot) + (r3 - 0.5)*6.2831853*uRotRnd; vec2 q = p - ctr; q = vec2(cos(a)*q.x + sin(a)*q.y, -sin(a)*q.x + cos(a)*q.y);
+        float d = sdShape(q, max(hs, vec2(1e-4)));
+        if(d < 0.0){
+          float m = min(hs.x, hs.y); float prof = uBevel > 0.0 ? clamp(-d/(m*uBevel + 1e-5), 0.0, 1.0) : 1.0;
+          float lumv = 1.0 - uLumRnd*hash12(key + 11.1);
+          float h = prof*lumv;
+          if(h > best){ best = h; hgt = h; rid = hash12(key + 5.5); bd = -d; cov = 1.0; }
+        }
+      }
+      gl_FragColor = vec4(max(hgt, 0.0), rid, cov, bd);
+    }`, { uCount: { value: new THREE.Vector2(8, 8) }, uSize: { value: new THREE.Vector2(0.9, 0.9) }, uSizeRnd: { value: new THREE.Vector2() }, uShape: V(0), uScale: V(1), uScaleRnd: V(0), uRot: V(0), uRotRnd: V(0), uPosRnd: V(0), uOffMode: V(0), uOff: V(0.5), uLumRnd: V(0), uBevel: V(0), uRound: V(0), uSides: V(5), uPatRot: V(0) }),
+  // other patterns: 0 white noise, 1 herringbone, 2 basket weave, 3 fingerprint, 4 hexagon cells, 5 twill (carbon-fibre-like)
+  // R height, G random per piece, B gap
+  pattern: op(`uniform float uType, uCount, uGap, uBevel, uRatio;
+    void main(){
+      vec2 uv = vUv; float h = 0.0, rnd = 0.0, gap = 0.0;
+      if(uType < 0.5){ vec2 c = floor(uv*uCount); h = hash12(mod(c, vec2(uCount))); rnd = h; }
+      else if(uType < 1.5){
+        // herringbone: planks L long and 1 wide; the lattice (1,1) and (L,−L) holds one lying plank [0,L)×[0,1) and one
+        // standing plank [L,L+1)×[1−L,1); it repeats every 2L across and up, so uCount repeats keep the tile seamless
+        float L = uRatio; float P = 2.0*L; vec2 p = uv*uCount*P;
+        float a0 = floor((p.x + p.y)*0.5), b0 = floor((p.x - p.y)/P); float best = -1.0; vec2 cen = vec2(0.0);
+        for(int j = -2; j <= 2; j++) for(int i = -3; i <= 3; i++){
+          float a = a0 + float(i), b = b0 + float(j); vec2 o = vec2(a + b*L, a - b*L);
+          vec2 q = p - o;
+          if(q.x >= 0.0 && q.x < L && q.y >= 0.0 && q.y < 1.0){ float d = min(min(q.x, L - q.x), min(q.y, 1.0 - q.y)); if(d > best){ best = d; cen = o + vec2(L*0.5, 0.5); } }
+          vec2 r = q - vec2(L, 1.0 - L);
+          if(r.x >= 0.0 && r.x < 1.0 && r.y >= 0.0 && r.y < L){ float d = min(min(r.x, 1.0 - r.x), min(r.y, L - r.y)); if(d > best){ best = d; cen = o + vec2(L + 0.5, 1.0 - L*0.5); } }
+        }
+        float d = max(best, 0.0); gap = 1.0 - step(uGap, d); h = clamp((d - uGap)/max(uBevel, 1e-4), 0.0, 1.0); rnd = hash12(floor(mod(cen*2.0, vec2(uCount*P*2.0))));
+      } else if(uType < 2.5){
+        // basket weave: square blocks of parallel strips, turning a quarter in every other block
+        vec2 p = uv*uCount; vec2 c = floor(p); vec2 f = fract(p); float k = mod(c.x + c.y, 2.0);
+        float s = k < 0.5 ? f.y : f.x; float along = k < 0.5 ? f.x : f.y; float strip = floor(s*uRatio); float fs = fract(s*uRatio);
+        float d = min(min(fs, 1.0 - fs)/uRatio, min(along, 1.0 - along)); gap = 1.0 - step(uGap, d); h = clamp((d - uGap)/max(uBevel, 1e-4), 0.0, 1.0); rnd = hash12(mod(c, vec2(uCount)) + strip*0.37 + k);
+      } else if(uType < 3.5){
+        // fingerprint: warped rings
+        vec2 q = uv - 0.5; float w = fbm(uv, vec2(3.0), 3, 0.5); float r = length(q)*uCount + w*3.0; h = 0.5 + 0.5*sin(r*6.2831853); rnd = w;
+      } else if(uType < 4.5){
+        // hexagon cells
+        vec2 r = vec2(1.0, 1.7320508); vec2 p = uv*vec2(uCount, uCount/1.7320508*2.0)*vec2(1.0, 0.5*1.7320508);
+        vec2 a = mod(p, r) - r*0.5, b = mod(p - r*0.5, r) - r*0.5; vec2 g = dot(a, a) < dot(b, b) ? a : b; vec2 id = p - g;
+        vec2 ag = abs(g); float d = 0.5 - max(dot(ag, normalize(vec2(1.0, 1.7320508))), ag.x);
+        gap = 1.0 - step(uGap, d); h = clamp((d - uGap)/max(uBevel, 1e-4), 0.0, 1.0); rnd = hash12(floor(id*10.0 + 0.5));
+      } else {
+        // twill: strips that go over two and under two, each row one step along (the carbon fibre look)
+        vec2 p = uv*uCount; vec2 c = floor(p); vec2 f = fract(p); float k = mod(c.x + c.y, 4.0) < 2.0 ? 0.0 : 1.0;
+        float across = k < 0.5 ? f.y : f.x; float prof = clamp((min(across, 1.0 - across) - uGap)/max(uBevel, 1e-4), 0.0, 1.0);
+        h = prof; rnd = k; gap = 1.0 - step(uGap, min(across, 1.0 - across));
+      }
+      gl_FragColor = vec4(h, rnd, gap, 1.0);
+    }`, { uType: V(0), uCount: V(8), uGap: V(0.02), uBevel: V(0.05), uRatio: V(3) }),
+  // move / turn / scale / skew a tile (repeating, so it stays seamless with whole-number scales and quarter turns)
+  xform: op(`uniform sampler2D uA; uniform vec2 uOff; uniform mat2 uM;
+    void main(){ vec2 q = uM*(vUv - 0.5) + 0.5 - uOff; gl_FragColor = texture2D(uA, fract(q)); }`, { uA: T(), uOff: V2(), uM: { value: new THREE.Matrix2() } }),
+  // an image (a Library material's map), repeated uRep times; uMode 1 makes it grey, 2 flips green (DirectX normals)
+  image: op(`uniform sampler2D uTex; uniform vec2 uRep; uniform float uMode, uSel;
+    void main(){ vec4 t = texture2D(uTex, fract(vUv*uRep)); if(uMode > 1.5) t.g = 1.0 - t.g;
+      if(uMode > 0.5 && uMode < 1.5){ float v = uSel < 0.5 ? t.r : uSel < 1.5 ? t.g : uSel < 2.5 ? t.b : t.a; t = vec4(vec3(v), 1.0); }
+      gl_FragColor = vec4(t.rgb, 1.0); }`, { uTex: T(), uRep: { value: new THREE.Vector2(1, 1) }, uMode: V(0), uSel: V(0) }),
+  // two normal maps together (detail on top of a base), whiteout blend
+  nblend: op(`uniform sampler2D uA, uB; void main(){ vec3 a = texture2D(uA, vUv).rgb*2.0 - 1.0, b = texture2D(uB, vUv).rgb*2.0 - 1.0;
+    gl_FragColor = vec4(normalize(vec3(a.xy + b.xy, a.z*b.z))*0.5 + 0.5, 1.0); }`, { uA: T(), uB: T() }),
 };
 
 // ---------------------------------------------------------------- graph
@@ -159,6 +246,33 @@ export class Graph {
   dots(o: { count: number; radius?: number; stretch?: number; rot?: number; stagger?: number }) { return this.add('dots', {}, { uCount: Math.max(1, Math.round(o.count)), uRadius: o.radius ?? 0.3, uStretch: o.stretch ?? 1, uRot: o.rot ?? 0, uStagger: o.stagger ?? 0, uSeed: this.seed }); }
   stripes(count: number, warpBy?: number, amount = 0) { return this.add('stripes', warpBy != null ? { uA: warpBy } : {}, { uCount: Math.max(1, Math.round(count)), uHasA: warpBy != null ? 1 : 0, uAmt: amount }); }
   checker(count: number) { return this.add('checker', {}, { uCount: Math.max(1, Math.round(count)) }); }
+  /** Shapes on a grid with random variation (Substance's tile generator). See the 'tile' op for what each channel holds. */
+  tile(o: { cx: number; cy: number; shape?: number; sx?: number; sy?: number; sxr?: number; syr?: number; scale?: number; scaleRnd?: number; rot?: number; rotRnd?: number; posRnd?: number; offMode?: number; off?: number; lumRnd?: number; bevel?: number; round?: number; sides?: number; patRot?: number; seed?: number }) {
+    return this.add('tile', {}, { uCount: new THREE.Vector2(Math.max(1, Math.round(o.cx)), Math.max(1, Math.round(o.cy))), uShape: o.shape ?? 0, uSize: new THREE.Vector2(o.sx ?? 0.9, o.sy ?? 0.9), uSizeRnd: new THREE.Vector2(o.sxr ?? 0, o.syr ?? 0),
+      uScale: o.scale ?? 1, uScaleRnd: o.scaleRnd ?? 0, uRot: o.rot ?? 0, uRotRnd: o.rotRnd ?? 0, uPosRnd: o.posRnd ?? 0, uOffMode: o.offMode ?? 0, uOff: o.off ?? 0.5, uLumRnd: o.lumRnd ?? 0, uBevel: o.bevel ?? 0, uRound: o.round ?? 0, uSides: o.sides ?? 5, uPatRot: o.patRot ?? 0, uSeed: this.seed + (o.seed ?? 0) });
+  }
+  /** 0 white noise, 1 herringbone, 2 basket weave, 3 fingerprint, 4 hexagons, 5 twill. */
+  pattern(type: number, o: { count: number; gap?: number; bevel?: number; ratio?: number; seed?: number }) {
+    return this.add('pattern', {}, { uType: type, uCount: Math.max(1, Math.round(o.count)), uGap: o.gap ?? 0.02, uBevel: o.bevel ?? 0.05, uRatio: Math.max(1, Math.round(o.ratio ?? 3)), uSeed: this.seed + (o.seed ?? 0) });
+  }
+  /** Move (tile units), turn (degrees), scale and skew a map; it repeats, so whole-number scales and quarter turns stay seamless. */
+  xform(a: number, o: { ox?: number; oy?: number; rot?: number; sx?: number; sy?: number; kx?: number; ky?: number }) {
+    const r = ((o.rot ?? 0) * Math.PI) / 180, c = Math.cos(r), s = Math.sin(r);
+    const sx = o.sx || 1, sy = o.sy || 1;
+    // texture coordinate = M · (uv − ½): undo the scale, skew and turn
+    const m = new THREE.Matrix3().set(c, s, 0, -s, c, 0, 0, 0, 1);
+    const k = new THREE.Matrix3().set(1, o.kx ?? 0, 0, o.ky ?? 0, 1, 0, 0, 0, 1);
+    const sc = new THREE.Matrix3().set(sx, 0, 0, 0, sy, 0, 0, 0, 1);
+    const M = sc.multiply(k).multiply(m); const e = M.elements;   // column-major
+    return this.add('xform', { uA: a }, { uOff: new THREE.Vector2(o.ox ?? 0, o.oy ?? 0), uM: new THREE.Matrix2().set(e[0], e[3], e[1], e[4]) as any });
+  }
+  /** A texture repeated `rep` times; mode 1: one channel as grey (sel 0–3), 2: a DirectX normal map made OpenGL. */
+  image(tex: THREE.Texture | null, rep: [number, number] = [1, 1], mode = 0, sel = 0) {
+    if (!tex) return this.constant(mode === 2 ? '#8080ff' : 0.5);
+    return this.add('image', {}, { uTex: tex, uRep: new THREE.Vector2(rep[0], rep[1]), uMode: mode, uSel: sel }, false);
+  }
+  /** Normal detail `b` on top of normal `a`. */
+  nblend(a: number, b: number) { return this.add('nblend', { uA: a, uB: b }, {}, false); }
   /** A plain colour (hex) or grey. */
   constant(c: string | number) { const v = typeof c === 'number' ? new THREE.Vector4(c, c, c, 1) : (() => { const x = new THREE.Color(c); return new THREE.Vector4(x.r, x.g, x.b, 1); })(); return this.add('constant', {}, { uC: v }, false); }
   warp(a: number, by: number, amount: number) { return this.add('warp', { uA: a, uB: by }, { uAmt: amount }); }
@@ -191,8 +305,8 @@ export type ProcParam = { id: string; label: string; type: 'num' | 'int' | 'colo
 export type ProcOut = { color: number; rough: number; metal?: number; height: number; normal?: number; ao?: number; relief?: number };
 export interface ProcDef { id: string; name: string; group: string; desc: string; params: ProcParam[]; build: (p: Record<string, any>, g: Graph) => ProcOut }
 export const PROC_DEFS: ProcDef[] = [];
-/** Materials made in the node editor (by id "graph:<fingerprint>"), kept apart from the built-in list. */
-export const EXTRA_DEFS = new Map<string, ProcDef & { graph?: any }>();
+/** Materials made in Material Lab (by id "stack:<fingerprint>"), kept apart from the built-in list. */
+export const EXTRA_DEFS = new Map<string, ProcDef & { stack?: any }>();
 export const procDef = (id: string) => PROC_DEFS.find((d) => d.id === id) || EXTRA_DEFS.get(id) || null;
 export const procDefaults = (d: ProcDef) => Object.fromEntries(d.params.map((p) => [p.id, p.def]));
 
@@ -214,7 +328,7 @@ function run(g: Graph, n: number, keep: Set<number>, each?: (i: number, rt: RT) 
   const rts: (RT | null)[] = new Array(N.length).fill(null);
   N.forEach((nd, i) => {
     const m = OPS[nd.op]; const u = m.uniforms as any;
-    for (const [k, v] of Object.entries(nd.u)) { if (!u[k]) continue; if (v instanceof THREE.Vector2 || v instanceof THREE.Vector3 || v instanceof THREE.Vector4) u[k].value.copy(v); else if (Array.isArray(v)) v.forEach((x: any, j: number) => u[k].value[j].copy(x)); else u[k].value = v; }
+    for (const [k, v] of Object.entries(nd.u)) { if (!u[k]) continue; if (v instanceof THREE.Vector2 || v instanceof THREE.Vector3 || v instanceof THREE.Vector4 || v instanceof THREE.Matrix2) u[k].value.copy(v); else if (Array.isArray(v)) v.forEach((x: any, j: number) => u[k].value[j].copy(x)); else u[k].value = v; }
     if (u.uTx) u.uTx.value = 1 / n;
     for (const [k, src] of Object.entries(nd.ins)) u[k].value = rts[src]!.texture;
     const rt = take(n, nd.hf); pass(m, rt); rts[i] = rt;
@@ -242,12 +356,12 @@ export function evaluate(def: ProcDef, params: Record<string, any>, n: number): 
   for (const r of rts) if (r) give(r);
   return maps;
 }
-/** Small pictures of chosen nodes' results (for the node editor): `pick` gives the graph's node index for each key. */
-export function evaluatePreviews(build: (g: Graph) => Map<string | number, number>, seed: number, n: number, read: (key: string | number, rt: RT) => void) {
-  const g = new Graph(); g.seed = seed * 17.31;
-  const pick = build(g); const want = new Map<number, (string | number)[]>();
-  for (const [k, i] of pick) { if (i == null || i < 0) continue; if (!want.has(i)) want.set(i, []); want.get(i)!.push(k); }
-  const rts = run(g, n, new Set(), (i, rt) => { for (const k of want.get(i) || []) read(k, rt); });
-  for (const r of rts) if (r) give(r);
+/** Tiles keep sRGB bytes (like image files) in plain render targets, which three.js reads as linear: make a
+ *  MeshStandardMaterial decode its base colour map itself. */
+export function decodeSrgbMap(m: THREE.MeshStandardMaterial) {
+  m.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `#ifdef USE_MAP
+  vec4 sampledDiffuseColor = texture2D( map, vMapUv ); sampledDiffuseColor.rgb = pow( sampledDiffuseColor.rgb, vec3( 2.2 ) ); diffuseColor *= sampledDiffuseColor;
+#endif`); };
+  m.customProgramCacheKey = () => 'srgb-map';
 }
 export function disposeMaps(m: ProcMaps) { for (const r of Object.values(m)) r.dispose(); }
