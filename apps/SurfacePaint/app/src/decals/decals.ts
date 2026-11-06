@@ -664,7 +664,7 @@ export function makeDecal(at: { local?: THREE.Vector3; n?: THREE.Vector3; uv?: {
     ch: JSON.parse(JSON.stringify(DEC.once?.ch || S.ch)), useImageColor: DEC.once?.useImageColor ?? D.useImageColor, tile: D.tile ? { ...D.tile } : undefined,
     // shows right away: a picture as a sticker (its colours and its own surface), text as paint (its colours only);
     // a picture dropped as one channel keeps that channel (worked out from `once`)
-    ...(DEC.once ? {} : DEC.kit && D.src.kind === 'image' ? { chs: JSON.parse(JSON.stringify(DEC.kit.chs)), mapsBy: JSON.parse(JSON.stringify(DEC.kit.mapsBy)) } : { chs: DECAL_STYLES[D.src.kind === 'text' ? 'paint' : 'sticker'].chans() }),
+    ...(DEC.once ? {} : DEC.kit && D.src.kind === 'image' ? { chs: JSON.parse(JSON.stringify(DEC.kit.chs)), mapsBy: JSON.parse(JSON.stringify(DEC.kit.mapsBy)) } : { chs: DECAL_STYLES.paint.chans() }),
     ...(DEC.once ? { fullShape: DEC.once.fullShape, mapsBy: DEC.once.mapsBy ? JSON.parse(JSON.stringify(DEC.once.mapsBy)) : undefined, ...(DEC.once.name ? { name: DEC.once.name } : {}) } : {}),
   };
 }

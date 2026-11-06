@@ -19,7 +19,7 @@ import { api, LibMaterial, LibImage, LibSmart } from '../io/api';
 import { applySmart, missingMeshMaps, smartFromLayer, SmartDoc } from '../layers/smart';
 import { renderAllPaths, bakePaths, bakeMaskDecals } from '../paths/paths';
 import { mirrorLayerPaint } from '../painting/mirrorpaint';
-import { DEC, Decal, DecalSrc, DecalProj, decalEdit, commitDecalEdit, selectDecal, decalHomeOf, decalMaps, mirrorUnpaired, unmirrorDecals, type DecalChans } from '../decals/decals';
+import { DEC, Decal, DecalSrc, DecalProj, decalEdit, commitDecalEdit, selectDecal, decalHomeOf, decalMaps, mirrorUnpaired, unmirrorDecals, type DecalChans, DECAL_STYLES } from '../decals/decals';
 import { faceAtUV } from '../painting/stroke';
 import { decalDown, decalUp } from '../decals/decaltool';
 import * as THREE from 'three';
@@ -625,8 +625,9 @@ export function decalKit(im: LibImage | null | undefined): typeof DEC.kit {
   for (const [k, rel] of Object.entries(maps)) { const ch = key[k]; if (ch && !out[ch]) out[ch] = { url: api.libUrl(rel), rel, name: im!.name + ' · ' + k, flipG: ch === 'normal' && im!.normalFormat === 'dx' }; }
   const chs: DecalChans = {
     color: out.color ? { src: 'pic', lo: 0, hi: 0 } : { src: 'off', lo: 0, hi: 0 },
-    rough: out.rough ? { src: 'map', lo: 0, hi: 1 } : { src: 'pic', lo: 0.45, hi: 0.45 },
-    metal: out.metal ? { src: 'map', lo: 0, hi: 1 } : { src: 'pic', lo: 0, hi: 0 },
+    // only the channels it has maps for (and its colour): the rest of the surface keeps its own
+    rough: out.rough ? { src: 'map', lo: 0, hi: 1 } : { src: 'off', lo: 0.45, hi: 0.45 },
+    metal: out.metal ? { src: 'map', lo: 0, hi: 1 } : { src: 'off', lo: 0, hi: 0 },
     height: out.height ? { src: 'map', lo: 0.5, hi: 0.8 } : { src: 'off', lo: 0, hi: 0 },
     normal: out.normal ? { src: 'map', lo: 0, hi: 1 } : { src: 'off', lo: 0, hi: 0 },
     emis: out.emis ? { src: 'map', lo: 0, hi: 1 } : { src: 'off', lo: 0, hi: 0 },
@@ -638,8 +639,10 @@ export function setDecalImage(img: { url: string; rel?: string; embedKey?: strin
   const src: DecalSrc = { kind: 'image', url: img.url, rel: img.rel, embedKey: img.embedKey, name: img.name, useAlpha: kit?.mapsBy?.image?.opacity ? true : img.useAlpha ?? true };
   if (d) {
     decalEdit(d, 'decal image'); d.src = src; d.name = img.name; d.useImageColor = true;
-    // a decal with maps brings them all (and which channel each paints); a plain picture keeps the decal's channels
+    // a decal with maps brings them all (and which channel each paints); a plain picture paints only its colours:
+    // the maps of the picture before go (text keeps its own)
     if (kit) { d.mapsBy = { ...(d.mapsBy || {}), image: JSON.parse(JSON.stringify(kit.mapsBy!.image)) }; d.chs = JSON.parse(JSON.stringify(kit.chs)); }
+    else { if (d.mapsBy) { delete d.mapsBy.image; if (!d.mapsBy.text) d.mapsBy = undefined; } delete (d as any).cutOn; d.chs = DECAL_STYLES.paint.chans(); }
     commitDecalEdit();
   }
   else { DEC.def.src = src; DEC.def.useImageColor = true; DEC.kit = kit; }

@@ -122,7 +122,6 @@ export function decalSections(rerender: () => void): HTMLElement[] {
     kids.push(...textControls(st, (label, fn) => edit(label, (x) => { fn(); if (x && label === 'text') x.name = (st.text.split('\n')[0] || 'Text').slice(0, 24); })));
   }
   // a cut-out: an opacity picture that trims the shape (white shows, black cuts away)
-  if (d && !inMask) kids.push(h('div.decal-maps-head', {}, sub('Cut-out'), helpTip('An opacity picture drawn where the decal sits: white shows the decal, black cuts it away. Trim a square photo to its sign, or punch holes in text.', 'Cut-out')), decalMapSlot(d, 'opacity', rerender));
   out.push(section('Source', kids, { id: 'decal-src' }));
 
   // ---- placement
@@ -179,20 +178,42 @@ export function decalSections(rerender: () => void): HTMLElement[] {
     return out;
   }
   if (d) {
-    // one-click styles, then one row per channel: where its value comes from, and the value (dark / light parts)
-    const chans = decalChans(d);
+    // like the Fill properties: channel switches at the top, then a block for each channel that is on (where its
+    // value comes from, and the value). "op" is the cut-out: an opacity picture that trims the decal's shape.
+    const chans = decalChans(d); const maps = decalMaps(d) || {};
+    const cutOn = !!maps.opacity || !!(d as any).cutOn;
+    const SHORT: Record<string, string> = { color: 'color', height: 'height', rough: 'rough', metal: 'metal', normal: 'nrm', emis: 'emiss', opacity: 'op' };
+    const ORDER: Ch[] = ['color', 'height', 'rough', 'metal', 'normal', 'emis', 'opacity'];
+    const isOn = (ch: Ch) => (ch === 'opacity' ? cutOn : (chans[ch]?.src ?? 'off') !== 'off');
+    const toggle = (ch: Ch) => {
+      const on = !isOn(ch);
+      if (ch === 'opacity') { edit(on ? 'decal cut-out' : 'remove decal cut-out', (x) => { if (!x) return; (x as any).cutOn = on || undefined; if (!on) { const by = x.mapsBy?.[x.src.kind]; if (by) delete by.opacity; } }, true, rerender); return; }
+      // a channel switched on paints from the picture (its colours, or its brightness for the others)
+      edit('decal ' + (ch === 'normal' ? 'normal' : CH_LABEL[ch].toLowerCase()) + (on ? ' on' : ' off'), (x) => {
+        if (!x) return; const all = (x.chs ||= JSON.parse(JSON.stringify(decalChans(x)))); const cc = (all[ch] ||= { src: 'off', lo: 0, hi: 0 });
+        if (!on) { cc.src = 'off'; return; }
+        cc.src = 'pic'; const dv: Record<string, [number, number]> = { color: [0, 0], rough: [0.45, 0.45], metal: [0, 0], height: [0.5, 0.8], normal: [1, 1], emis: [1, 1] }; const v = dv[ch]; if (v) { cc.lo = v[0]; cc.hi = v[1]; }
+      }, true, rerender);
+    };
+    mk.push(h('div.chtgl', { role: 'group', 'aria-label': 'Channels this decal paints' }, ...ORDER.map((ch) => {
+      const on = isOn(ch);
+      const b = h('button.chtg' + (on ? '.on' : ''), { type: 'button', 'aria-pressed': String(on), style: { '--dot': CH_DOT[ch] } as any, title: (on ? 'Stop painting ' : 'Paint ') + (ch === 'opacity' ? 'a cut-out (opacity picture)' : (ch === 'normal' ? 'normal' : CH_LABEL[ch].toLowerCase())), text: SHORT[ch] });
+      b.addEventListener('click', () => toggle(ch));
+      return b;
+    })),
+      h('div.decal-maps-head', {}, sub('Channels'), helpTip(`The switches choose what the decal paints; the rest of the surface keeps its own. A channel you switch on paints <b>From picture</b>: for base colour the picture's colours, for the others its brightness (dark and light parts).<br>Drop an image on a channel (a normal map, a roughness map…), or click it to pick one: then that channel paints from it, inside the decal's shape. Base colour can also be one <b>Colour</b>.<br><b>op</b> is the cut-out: an opacity picture that trims the shape (white shows, black cuts away).`, 'Decal channels')),
+      ...ORDER.filter((ch) => isOn(ch)).map((ch) => (ch === 'opacity' ? h('div.chs-blk', {}, decalMapSlot(d, 'opacity', rerender)) : decalChanRow(d, ch, rerender))));
+    if (!ORDER.some(isOn)) mk.push(note('Nothing switched on: the decal paints nothing.', 'dim'));
     const styleOf = Object.keys(DECAL_STYLES).find((k) => JSON.stringify(DECAL_STYLES[k].chans()) === JSON.stringify(DECAL_CH.reduce((o, c) => ({ ...o, [c]: chans[c] }), {})));
-    mk.push(h('div.decal-styles', {}, ...Object.entries(DECAL_STYLES).map(([k, s]) => h('button.btn.small.ibtn' + (styleOf === k ? '.on' : ''), { type: 'button', title: s.title, html: icon(s.icon, 13) + `<span>${s.label}</span>`,
-      onclick: () => edit('decal style ' + s.label.toLowerCase(), (x) => { if (x) x.chs = s.chans(); }, true, rerender) }))),
-      h('div.decal-maps-head', {}, sub('Channels'), helpTip(`Drop an image on a channel (a normal map, a roughness map…), or click it to pick one: that channel paints from it, inside the decal's shape.<br>The small button on each switches it to the decal's own <b>Picture</b> (for base colour its colours, for the others its brightness: dark and light parts), one <b>Colour</b> (base colour) or <b>Off</b> (the surface underneath keeps that channel).<br><br>Normal from the picture raises its outline (negative sinks it).`, 'Decal channels')),
-      ...DECAL_CH.map((ch) => decalChanRow(d, ch, rerender)));
-  } else mk.push(note('New pictures start as a <b>Sticker</b> (their colours and their own roughness), text as <b>Paint</b> (colours only). Select a decal to change what it paints.', 'dim'));
+    mk.push(sub('Quick set'), h('div.decal-styles', {}, ...Object.entries(DECAL_STYLES).map(([k, st]) => h('button.btn.small.ibtn' + (styleOf === k ? '.on' : ''), { type: 'button', title: st.title, html: icon(st.icon, 13) + `<span>${st.label}</span>`,
+      onclick: () => edit('decal style ' + st.label.toLowerCase(), (x) => { if (x) x.chs = st.chans(); }, true, rerender) }))));
+  } else mk.push(note('A new picture paints only its colours (unless it comes with maps of its own, which it uses), text too. Select a decal to switch more channels on.', 'dim'));
   out.push(section('Material', mk, { id: 'decal-mat' }));
   void esc; void sub; void selectRow; void iconBtn;
   return out;
 }
 
-const SRC_LABEL: Record<ChanSrc, string> = { pic: 'Picture', value: 'Colour', map: 'Image', off: 'Off' };
+const SRC_LABEL: Record<ChanSrc, string> = { pic: 'From picture', value: 'Colour', map: 'Image', off: 'Off' };
 /** One channel of a decal as a block like the Cut-out one: drop an image on it (or click to pick one) and the channel
  *  paints from that image; the small button switches it to the decal's own picture, one colour, or off. Values (dark /
  *  light parts, strength, colour) sit under the block while the channel is on. */
@@ -228,7 +249,7 @@ function decalChanRow(d: Decal, ch: Ch, rerender: () => void): HTMLElement {
     : c.src === 'value' ? 'One colour · ' + (c.color || '#ffffff').toUpperCase()
     : c.src === 'pic' ? (ch === 'color' ? 'The decal’s own colours' : ch === 'normal' ? 'Its outline raised' : 'From the decal’s brightness')
     : 'Off · drop an image or click to pick one';
-  const modes: ChanSrc[] = ch === 'color' ? ['pic', 'value', 'off'] : ['pic', 'off'];
+  const modes: ChanSrc[] = ch === 'color' ? ['pic', 'value'] : ['pic'];   // off: its chip at the top
   const modeBtn = h('button.chs-src' + (c.src === 'off' ? '.off' : ''), { type: 'button', title: 'Where this channel comes from', html: icon('chevronDown', 9) }, h('span', { text: SRC_LABEL[c.src] }));
   modeBtn.addEventListener('click', (e) => { e.stopPropagation(); showMenuBeside([
     ...modes.map((s) => ({ label: SRC_LABEL[s], checked: c.src === s, run: () => setSrc(s) })),
