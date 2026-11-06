@@ -1,0 +1,237 @@
+// Procedural materials: small node graphs evaluated on the GPU (like Substance's .sbsar materials, but our own).
+// A material builds a graph from its settings (noises, cells, bricks, weaves, warps, blurs, levels, blends, gradient
+// maps…); the graph runs pass by pass at whatever size is asked for and gives seamless tiles for each channel: base
+// colour, roughness, metal, height, normal and occlusion. Everything is measured in the tile (0–1), never in pixels,
+// so 512 and 4K look the same, just sharper.
+//
+// The tiles are handed to fill layers as textures with "pmat:" urls (see ../core/textures), so all projections,
+// tiling, adjustments and exports work on them like on image maps.
+import * as THREE from 'three';
+import { makeRT, pass, RT, HF } from '../gl/gpu';
+import { passMat } from '../gl/shaders';
+
+// ---------------------------------------------------------------- shared GLSL
+const LIB = /* glsl */`
+uniform float uSeed;
+float hash12(vec2 p){ vec3 p3 = fract(vec3(p.xyx)*.1031 + uSeed*0.0137); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y)*p3.z); }
+vec2 hash22(vec2 p){ vec3 p3 = fract(vec3(p.xyx)*vec3(.1031,.1030,.0973) + uSeed*0.0213); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.xx + p3.yz)*p3.zy); }
+// gradient noise that repeats every 'per' cells
+float gnoise(vec2 p, vec2 per){
+  vec2 i = floor(p); vec2 f = fract(p); vec2 u = f*f*f*(f*(f*6.0-15.0)+10.0);
+  vec2 a = hash22(mod(i, per))*2.0-1.0, b = hash22(mod(i+vec2(1,0), per))*2.0-1.0, c = hash22(mod(i+vec2(0,1), per))*2.0-1.0, d = hash22(mod(i+vec2(1,1), per))*2.0-1.0;
+  return mix(mix(dot(a,f), dot(b,f-vec2(1,0)), u.x), mix(dot(c,f-vec2(0,1)), dot(d,f-vec2(1,1)), u.x), u.y);
+}
+float fbm(vec2 uv, vec2 per, int oct, float gain){
+  float s = 0.0, a = 1.0, n = 0.0;
+  for(int i = 0; i < 10; i++){ if(i >= oct) break; s += a*gnoise(uv*per, per); n += a; a *= gain; per *= 2.0; }
+  return clamp(0.5 + s/n*1.1, 0.0, 1.0);
+}
+// cells repeating every 'per': x nearest distance, y second minus nearest (edges), z the cell's random value
+vec3 cells(vec2 uv, vec2 per, float jit){
+  vec2 p = uv*per; vec2 i = floor(p), f = fract(p); float d1 = 8.0, d2 = 8.0; vec2 id = vec2(0.0);
+  for(int y = -1; y <= 1; y++) for(int x = -1; x <= 1; x++){
+    vec2 g = vec2(float(x), float(y)); vec2 c = mod(i + g, per); vec2 o = mix(vec2(0.5), hash22(c), jit); vec2 r = g + o - f; float d = dot(r, r);
+    if(d < d1){ d2 = d1; d1 = d; id = c; } else if(d < d2) d2 = d;
+  }
+  d1 = sqrt(d1); d2 = sqrt(d2); return vec3(d1, d2 - d1, hash12(id + 7.0));
+}
+float lum(vec3 c){ return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+`;
+const op = (body: string, uni: Record<string, any> = {}) => passMat(`${LIB}\nvarying vec2 vUv;\n${body}`, { uSeed: { value: 0 }, ...uni });
+const T = () => ({ value: null as THREE.Texture | null });
+const V = (v = 0) => ({ value: v });
+const V2 = () => ({ value: new THREE.Vector2() });
+
+const OPS: Record<string, THREE.ShaderMaterial> = {
+  noise: op(`uniform vec2 uPer; uniform float uOct, uGain; void main(){ float v = fbm(vUv, uPer, int(uOct), uGain); gl_FragColor = vec4(vec3(v), 1.0); }`, { uPer: V2(), uOct: V(5), uGain: V(0.5) }),
+  cells: op(`uniform vec2 uPer; uniform float uJit; void main(){ vec3 c = cells(vUv, uPer, uJit); gl_FragColor = vec4(c, 1.0); }`, { uPer: V2(), uJit: V(1) }),
+  // bricks / tiles: R the raised face (bevelled), G a random value per brick, B the mortar, A distance to the edge
+  bricks: op(`uniform float uRows, uCols, uOff, uMortar, uBevel, uJitOff;
+    void main(){
+      float row = floor(vUv.y*uRows); float sh = mod(row, 2.0)*uOff + hash12(vec2(row, 3.1))*uJitOff;
+      vec2 p = vec2(vUv.x*uCols + sh, vUv.y*uRows); vec2 cell = floor(p); vec2 f = fract(p);
+      float d = min(min(f.x, 1.0-f.x)/uCols, min(f.y, 1.0-f.y)/uRows);
+      float m = uMortar*0.5; float face = smoothstep(m, m + uBevel + 1e-5, d);
+      gl_FragColor = vec4(face, hash12(vec2(mod(cell.x, uCols), mod(cell.y, uRows)) + 1.7), 1.0 - step(m, d), d);
+    }`, { uRows: V(8), uCols: V(4), uOff: V(0.5), uMortar: V(0.01), uBevel: V(0.01), uJitOff: V(0) }),
+  // over-under weave: R height of the threads, G which way the thread under the point runs
+  weave: op(`uniform float uCount, uWidth;
+    void main(){
+      vec2 p = vUv*uCount; vec2 c = floor(p); vec2 f = fract(p); float k = mod(c.x + c.y, 2.0);
+      float across = k < 0.5 ? f.y : f.x; float along = k < 0.5 ? f.x : f.y;
+      float prof = smoothstep(0.0, 1.0, 1.0 - abs(across - 0.5)*2.0/uWidth);
+      float h = prof*(0.55 + 0.45*sin(3.14159*along));
+      gl_FragColor = vec4(h, k, prof, 1.0);
+    }`, { uCount: V(32), uWidth: V(0.9) }),
+  // fine scratches: R strength
+  scratches: op(`uniform float uCount, uLen, uWidth, uAngle, uSpread;
+    void main(){
+      float v = 0.0;
+      for(int i = 0; i < 96; i++){
+        if(float(i) >= uCount) break;
+        vec2 r = hash22(vec2(float(i), 1.3)); vec2 r2 = hash22(vec2(float(i), 9.7));
+        float a = uAngle + (r2.x - 0.5)*uSpread; vec2 dir = vec2(cos(a), sin(a));
+        vec2 q = vUv - r; q -= floor(q + 0.5);
+        float l = uLen*(0.4 + 0.6*r2.y); float t = clamp(dot(q, dir), -l, l); float d = length(q - dir*t);
+        float fade = 1.0 - abs(t)/l;
+        v = max(v, smoothstep(uWidth, 0.0, d)*fade*(0.5 + 0.5*r.x));
+      }
+      gl_FragColor = vec4(vec3(v), 1.0);
+    }`, { uCount: V(40), uLen: V(0.15), uWidth: V(0.002), uAngle: V(0.3), uSpread: V(0.6) }),
+  // domes on a grid (rivets, studs); uRot turns every other one (diamond plate) and uStretch makes them long
+  dots: op(`uniform float uCount, uRadius, uStretch, uRot, uStagger;
+    void main(){
+      vec2 p = vUv*uCount; float row = floor(p.y); p.x += mod(row, 2.0)*uStagger; vec2 c = floor(p); vec2 f = fract(p) - 0.5;
+      float a = uRot*(mod(c.x + c.y, 2.0)*2.0 - 1.0); vec2 q = vec2(cos(a)*f.x + sin(a)*f.y, -sin(a)*f.x + cos(a)*f.y);
+      q.x /= uStretch; float d = length(q)/uRadius; float h = sqrt(max(0.0, 1.0 - d*d));
+      gl_FragColor = vec4(h, hash12(mod(c, vec2(uCount))), 0.0, 1.0);
+    }`, { uCount: V(8), uRadius: V(0.3), uStretch: V(1), uRot: V(0), uStagger: V(0) }),
+  // linear stripes along y repeating uCount times (wood rings once warped)
+  stripes: op(`uniform float uCount; uniform sampler2D uA; uniform float uHasA, uAmt;
+    void main(){ float w = uHasA > 0.5 ? (texture2D(uA, vUv).r - 0.5)*uAmt : 0.0; float v = 0.5 + 0.5*sin((vUv.y + w)*uCount*6.2831853); gl_FragColor = vec4(vec3(v), 1.0); }`, { uCount: V(8), uA: T(), uHasA: V(0), uAmt: V(0) }),
+  checker: op(`uniform float uCount; void main(){ vec2 c = floor(vUv*uCount); float v = mod(c.x + c.y, 2.0); gl_FragColor = vec4(vec3(v), 1.0); }`, { uCount: V(8) }),
+  constant: op(`uniform vec4 uC; void main(){ gl_FragColor = uC; }`, { uC: { value: new THREE.Vector4() } }),
+  warp: op(`uniform sampler2D uA, uB; uniform float uAmt;
+    void main(){ vec2 o = vec2(texture2D(uB, vUv).r - 0.5, texture2D(uB, vUv + vec2(0.371, 0.137)).r - 0.5)*uAmt; gl_FragColor = texture2D(uA, vUv + o); }`, { uA: T(), uB: T(), uAmt: V(0.05) }),
+  // one direction of a gaussian blur (radius in tile units)
+  blur: op(`uniform sampler2D uA; uniform vec2 uDir; uniform float uR;
+    void main(){ vec4 s = vec4(0.0); float n = 0.0; for(int i = -12; i <= 12; i++){ float x = float(i)/12.0; float w = exp(-x*x*3.0); s += texture2D(uA, vUv + uDir*x*uR)*w; n += w; } gl_FragColor = s/n; }`, { uA: T(), uDir: V2(), uR: V(0.01) }),
+  levels: op(`uniform sampler2D uA; uniform float uLo, uHi, uGamma, uInv, uCh;
+    void main(){ vec4 t = texture2D(uA, vUv); float v = uCh < 0.5 ? t.r : uCh < 1.5 ? t.g : uCh < 2.5 ? t.b : uCh < 3.5 ? t.a : lum(t.rgb);
+      v = clamp((v - uLo)/max(uHi - uLo, 1e-5), 0.0, 1.0); v = pow(v, uGamma); if(uInv > 0.5) v = 1.0 - v; gl_FragColor = vec4(vec3(v), 1.0); }`, { uA: T(), uLo: V(0), uHi: V(1), uGamma: V(1), uInv: V(0), uCh: V(0) }),
+  blend: op(`uniform sampler2D uA, uB, uM; uniform float uHasM, uAmt, uMode;
+    void main(){ vec4 a = texture2D(uA, vUv), b = texture2D(uB, vUv); float k = uAmt*(uHasM > 0.5 ? texture2D(uM, vUv).r : 1.0);
+      vec4 r = b;
+      if(uMode == 1.0) r = a*b; else if(uMode == 2.0) r = a + b; else if(uMode == 3.0) r = a - b; else if(uMode == 4.0) r = max(a, b); else if(uMode == 5.0) r = min(a, b);
+      else if(uMode == 6.0) r = mix(2.0*a*b, 1.0 - 2.0*(1.0-a)*(1.0-b), step(0.5, a)); else if(uMode == 7.0) r = 1.0 - (1.0-a)*(1.0-b);
+      gl_FragColor = vec4(clamp(mix(a, r, k).rgb, 0.0, 1.0), 1.0); }`, { uA: T(), uB: T(), uM: T(), uHasM: V(0), uAmt: V(1), uMode: V(0) }),
+  // grey → colour through up to 6 stops (sRGB colours, positions 0–1)
+  gradmap: op(`uniform sampler2D uA; uniform vec4 uS[6]; uniform float uN;
+    void main(){ float v = texture2D(uA, vUv).r; vec3 c = uS[0].rgb;
+      for(int i = 1; i < 6; i++){ if(float(i) >= uN) break; float t = clamp((v - uS[i-1].a)/max(uS[i].a - uS[i-1].a, 1e-5), 0.0, 1.0); if(v >= uS[i-1].a) c = mix(uS[i-1].rgb, uS[i].rgb, t); }
+      gl_FragColor = vec4(c, 1.0); }`, { uA: T(), uS: { value: Array.from({ length: 6 }, () => new THREE.Vector4()) }, uN: V(2) }),
+  // colour variation: hue / saturation / value shifted by a grey map (0.5: none)
+  hsv: op(`uniform sampler2D uA, uB; uniform vec3 uAmt;
+    vec3 rgb2hsv(vec3 c){ vec4 K=vec4(0.,-1./3.,2./3.,-1.); vec4 p=mix(vec4(c.bg,K.wz),vec4(c.gb,K.xy),step(c.b,c.g)); vec4 q=mix(vec4(p.xyw,c.r),vec4(c.r,p.yzx),step(p.x,c.r)); float d=q.x-min(q.w,q.y); return vec3(abs(q.z+(q.w-q.y)/(6.*d+1e-10)),d/(q.x+1e-10),q.x); }
+    vec3 hsv2rgb(vec3 c){ vec3 p=abs(fract(c.xxx+vec3(1.,2./3.,1./3.))*6.-3.); return c.z*mix(vec3(1.),clamp(p-1.,0.,1.),c.y); }
+    void main(){ vec3 c = texture2D(uA, vUv).rgb; float v = texture2D(uB, vUv).r - 0.5; vec3 h = rgb2hsv(c);
+      h.x = fract(h.x + v*uAmt.x); h.y = clamp(h.y*(1.0 + v*uAmt.y*2.0), 0.0, 1.0); h.z = clamp(h.z*(1.0 + v*uAmt.z*2.0), 0.0, 1.0); gl_FragColor = vec4(hsv2rgb(h), 1.0); }`, { uA: T(), uB: T(), uAmt: { value: new THREE.Vector3() } }),
+  // blur along the slope of another map (runs, drips, eroded edges)
+  slope: op(`uniform sampler2D uA, uB; uniform float uAmt, uTx;
+    void main(){ vec2 p = vUv; vec4 s = vec4(0.0);
+      for(int i = 0; i < 12; i++){ float hx = texture2D(uB, p + vec2(uTx, 0.0)).r - texture2D(uB, p - vec2(uTx, 0.0)).r; float hy = texture2D(uB, p + vec2(0.0, uTx)).r - texture2D(uB, p - vec2(0.0, uTx)).r;
+        vec2 g = vec2(hx, hy); float l = length(g); if(l > 1e-6) p -= g/l*uAmt/12.0; s += texture2D(uA, p); }
+      gl_FragColor = s/12.0; }`, { uA: T(), uB: T(), uAmt: V(0.02), uTx: V(0.002) }),
+  // tangent-space normal (OpenGL) from height; the slope is measured per tile, so it does not change with the size
+  normal: op(`uniform sampler2D uA; uniform float uStr, uTx;
+    void main(){ float hx = texture2D(uA, vUv + vec2(uTx, 0.0)).r - texture2D(uA, vUv - vec2(uTx, 0.0)).r; float hy = texture2D(uA, vUv + vec2(0.0, uTx)).r - texture2D(uA, vUv - vec2(0.0, uTx)).r;
+      vec2 g = vec2(hx, hy)/(2.0*uTx)*uStr*0.02; vec3 n = normalize(vec3(-g, 1.0)); gl_FragColor = vec4(n*0.5 + 0.5, 1.0); }`, { uA: T(), uStr: V(1), uTx: V(0.001) }),
+  // occlusion from height: how much higher the surroundings are
+  ao: op(`uniform sampler2D uA; uniform float uR, uStr;
+    void main(){ float h = texture2D(uA, vUv).r; float o = 0.0;
+      for(int i = 0; i < 16; i++){ float a = float(i)*2.3999632; float r = uR*sqrt((float(i) + 0.5)/16.0); o += max(0.0, texture2D(uA, vUv + vec2(cos(a), sin(a))*r).r - h); }
+      gl_FragColor = vec4(vec3(clamp(1.0 - o/16.0*uStr*8.0, 0.0, 1.0)), 1.0); }`, { uA: T(), uR: V(0.01), uStr: V(1) }),
+  // curvature from height: above 0.5 on ridges and edges, below in creases
+  curv: op(`uniform sampler2D uA; uniform float uR, uStr;
+    void main(){ float h = texture2D(uA, vUv).r; float s = 0.0;
+      for(int i = 0; i < 8; i++){ float a = float(i)*0.785398; s += texture2D(uA, vUv + vec2(cos(a), sin(a))*uR).r; }
+      gl_FragColor = vec4(vec3(clamp(0.5 + (h - s/8.0)*uStr*20.0, 0.0, 1.0)), 1.0); }`, { uA: T(), uR: V(0.003), uStr: V(1) }),
+};
+
+// ---------------------------------------------------------------- graph
+export interface PNode { op: string; ins: Record<string, number>; u: Record<string, any>; hf: boolean }
+export class Graph {
+  nodes: PNode[] = [];
+  seed = 0;
+  private add(op: string, ins: Record<string, number>, u: Record<string, any>, hf = true) { this.nodes.push({ op, ins, u, hf }); return this.nodes.length - 1; }
+  private per(scale: number | [number, number]) { const s = Array.isArray(scale) ? scale : [scale, scale]; return new THREE.Vector2(Math.max(1, Math.round(s[0])), Math.max(1, Math.round(s[1]))); }
+  /** Smooth noise: `scale` cells across the tile (a pair stretches it), `oct` layers of detail, `gain` how strong each finer one is. */
+  noise(scale: number | [number, number], oct = 5, gain = 0.5, seed = 0) { return this.add('noise', {}, { uPer: this.per(scale), uOct: oct, uGain: gain, uSeed: this.seed + seed }); }
+  /** Cells: R distance to the nearest point, G edges (second − nearest), B a random value per cell. */
+  cells(scale: number | [number, number], jitter = 1, seed = 0) { return this.add('cells', {}, { uPer: this.per(scale), uJit: jitter, uSeed: this.seed + seed }); }
+  bricks(o: { rows: number; cols: number; offset?: number; mortar?: number; bevel?: number; jitterOffset?: number; seed?: number }) {
+    return this.add('bricks', {}, { uRows: Math.max(1, Math.round(o.rows)), uCols: Math.max(1, Math.round(o.cols)), uOff: o.offset ?? 0.5, uMortar: o.mortar ?? 0.01, uBevel: o.bevel ?? 0.01, uJitOff: o.jitterOffset ?? 0, uSeed: this.seed + (o.seed ?? 0) });
+  }
+  weave(count: number, width = 0.9) { return this.add('weave', {}, { uCount: Math.max(1, Math.round(count)), uWidth: width }); }
+  scratches(o: { count: number; length?: number; width?: number; angle?: number; spread?: number; seed?: number }) {
+    return this.add('scratches', {}, { uCount: Math.min(96, Math.round(o.count)), uLen: o.length ?? 0.15, uWidth: o.width ?? 0.002, uAngle: o.angle ?? 0.3, uSpread: o.spread ?? 0.6, uSeed: this.seed + (o.seed ?? 0) });
+  }
+  dots(o: { count: number; radius?: number; stretch?: number; rot?: number; stagger?: number }) { return this.add('dots', {}, { uCount: Math.max(1, Math.round(o.count)), uRadius: o.radius ?? 0.3, uStretch: o.stretch ?? 1, uRot: o.rot ?? 0, uStagger: o.stagger ?? 0, uSeed: this.seed }); }
+  stripes(count: number, warpBy?: number, amount = 0) { return this.add('stripes', warpBy != null ? { uA: warpBy } : {}, { uCount: Math.max(1, Math.round(count)), uHasA: warpBy != null ? 1 : 0, uAmt: amount }); }
+  checker(count: number) { return this.add('checker', {}, { uCount: Math.max(1, Math.round(count)) }); }
+  /** A plain colour (hex) or grey. */
+  constant(c: string | number) { const v = typeof c === 'number' ? new THREE.Vector4(c, c, c, 1) : (() => { const x = new THREE.Color(c); return new THREE.Vector4(x.r, x.g, x.b, 1); })(); return this.add('constant', {}, { uC: v }, false); }
+  warp(a: number, by: number, amount: number) { return this.add('warp', { uA: a, uB: by }, { uAmt: amount }); }
+  blur(a: number, radius: number) { const x = this.add('blur', { uA: a }, { uDir: new THREE.Vector2(1, 0), uR: radius }); return this.add('blur', { uA: x }, { uDir: new THREE.Vector2(0, 1), uR: radius }); }
+  /** Levels on one channel (0 R, 1 G, 2 B, 3 A, 4 brightness) into a grey map. */
+  levels(a: number, lo = 0, hi = 1, o: { gamma?: number; invert?: boolean; ch?: number } = {}) { return this.add('levels', { uA: a }, { uLo: lo, uHi: hi, uGamma: o.gamma ?? 1, uInv: o.invert ? 1 : 0, uCh: o.ch ?? 0 }); }
+  invert(a: number) { return this.levels(a, 0, 1, { invert: true }); }
+  channel(a: number, ch: number) { return this.levels(a, 0, 1, { ch }); }
+  /** Blend b over a: mode 0 normal, 1 multiply, 2 add, 3 subtract, 4 lighten, 5 darken, 6 overlay, 7 screen; with a mask. */
+  blend(a: number, b: number, mode = 0, amount = 1, mask?: number) { return this.add('blend', mask != null ? { uA: a, uB: b, uM: mask } : { uA: a, uB: b }, { uHasM: mask != null ? 1 : 0, uAmt: amount, uMode: mode }); }
+  mix(a: number, b: number, mask: number, amount = 1) { return this.blend(a, b, 0, amount, mask); }
+  /** Grey to colour through stops: [[0, '#hex'], [1, '#hex']] (up to 6). */
+  gradmap(a: number, stops: [number, string][]) {
+    const s = stops.slice(0, 6).map(([t, hex]) => { const c = hexSrgb(hex); return new THREE.Vector4(c[0], c[1], c[2], t); });
+    while (s.length < 6) s.push(s[s.length - 1].clone());
+    return this.add('gradmap', { uA: a }, { uS: s, uN: Math.min(6, stops.length) }, false);
+  }
+  /** Colour variation from a grey map: hue (turns), saturation and value amounts. */
+  vary(color: number, by: number, hue = 0, sat = 0, val = 0) { return this.add('hsv', { uA: color, uB: by }, { uAmt: new THREE.Vector3(hue, sat, val) }, false); }
+  slopeBlur(a: number, by: number, amount: number) { return this.add('slope', { uA: a, uB: by }, { uAmt: amount }); }
+  normal(h: number, strength: number) { return this.add('normal', { uA: h }, { uStr: strength }, false); }
+  ao(h: number, radius = 0.01, strength = 1) { return this.add('ao', { uA: h }, { uR: radius, uStr: strength }, false); }
+  curvature(h: number, radius = 0.003, strength = 1) { return this.add('curv', { uA: h }, { uR: radius, uStr: strength }); }
+}
+/** sRGB hex as 0–1 numbers (kept in sRGB: the tiles are stored like image files). */
+function hexSrgb(hex: string): [number, number, number] { const n = parseInt(hex.replace('#', '').padEnd(6, '0').slice(0, 6), 16); return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255]; }
+
+// ---------------------------------------------------------------- materials
+export type ProcParam = { id: string; label: string; type: 'num' | 'int' | 'color' | 'bool'; def: any; min?: number; max?: number; step?: number; title?: string; group?: string };
+export type ProcOut = { color: number; rough: number; metal?: number; height: number; normal?: number; ao?: number; relief?: number };
+export interface ProcDef { id: string; name: string; group: string; desc: string; params: ProcParam[]; build: (p: Record<string, any>, g: Graph) => ProcOut }
+export const PROC_DEFS: ProcDef[] = [];
+export const procDef = (id: string) => PROC_DEFS.find((d) => d.id === id) || null;
+export const procDefaults = (d: ProcDef) => Object.fromEntries(d.params.map((p) => [p.id, p.def]));
+
+// ---------------------------------------------------------------- evaluation
+export type ProcMaps = { color: RT; rough: RT; metal: RT; height: RT; normal: RT; ao: RT };
+const pool: RT[] = [];
+function take(n: number, hf: boolean): RT {
+  const i = pool.findIndex((r) => r.width === n && (r.texture.type === HF) === hf);
+  if (i >= 0) return pool.splice(i, 1)[0];
+  return makeRT(n, n, { type: hf ? HF : THREE.UnsignedByteType, repeat: true });
+}
+function give(rt: RT) { pool.push(rt); while (pool.length > 10) pool.shift()!.dispose(); }
+const copyMat = passMat(`uniform sampler2D uA; uniform float uGrey; varying vec2 vUv; void main(){ vec4 t = texture2D(uA, vUv); gl_FragColor = uGrey > 0.5 ? vec4(vec3(clamp(t.r, 0.0, 1.0)), 1.0) : vec4(clamp(t.rgb, 0.0, 1.0), 1.0); }`, { uA: { value: null }, uGrey: { value: 0 } });
+
+/** Run a material's graph at `n` × `n` and return its channel tiles (seamless, with mipmaps). */
+export function evaluate(def: ProcDef, params: Record<string, any>, n: number): ProcMaps {
+  const g = new Graph(); g.seed = (Number(params.seed) || 0) * 17.31;
+  const out = def.build({ ...procDefaults(def), ...params }, g);
+  if (out.normal == null) out.normal = g.normal(out.height, out.relief ?? 1);
+  if (out.ao == null) out.ao = g.ao(out.height, 0.012, 1);
+  if (out.metal == null) out.metal = g.constant(0);
+  const N = g.nodes; const uses = new Array(N.length).fill(0);
+  for (const nd of N) for (const i of Object.values(nd.ins)) uses[i]++;
+  const keep = new Set([out.color, out.rough, out.metal, out.height, out.normal, out.ao]);
+  const rts: (RT | null)[] = new Array(N.length).fill(null);
+  N.forEach((nd, i) => {
+    const m = OPS[nd.op]; const u = m.uniforms as any;
+    for (const [k, v] of Object.entries(nd.u)) { if (!u[k]) continue; if (v instanceof THREE.Vector2 || v instanceof THREE.Vector3 || v instanceof THREE.Vector4) u[k].value.copy(v); else if (Array.isArray(v)) v.forEach((x: any, j: number) => u[k].value[j].copy(x)); else u[k].value = v; }
+    if (u.uTx) u.uTx.value = 1 / n;
+    for (const [k, src] of Object.entries(nd.ins)) u[k].value = rts[src]!.texture;
+    const rt = take(n, nd.hf); pass(m, rt); rts[i] = rt;
+    for (const k of Object.keys(nd.ins)) u[k].value = null;
+    for (const src of Object.values(nd.ins)) { uses[src]--; if (uses[src] <= 0 && !keep.has(src) && rts[src]) { give(rts[src]!); rts[src] = null; } }
+  });
+  // the channel tiles: their own targets with mipmaps, repeating (8-bit, height in half floats)
+  const fin = (i: number, grey: boolean, hf = false) => {
+    const rt = makeRT(n, n, { type: hf ? HF : THREE.UnsignedByteType, mip: true, repeat: true }); rt.texture.anisotropy = 4;
+    copyMat.uniforms.uA.value = rts[i]!.texture; copyMat.uniforms.uGrey.value = grey ? 1 : 0; pass(copyMat, rt); copyMat.uniforms.uA.value = null; return rt;
+  };
+  const maps: ProcMaps = { color: fin(out.color, false), rough: fin(out.rough, true), metal: fin(out.metal, true), height: fin(out.height, true, true), normal: fin(out.normal, false), ao: fin(out.ao, true) };
+  for (const r of rts) if (r) give(r);
+  return maps;
+}
+export function disposeMaps(m: ProcMaps) { for (const r of Object.values(m)) r.dispose(); }

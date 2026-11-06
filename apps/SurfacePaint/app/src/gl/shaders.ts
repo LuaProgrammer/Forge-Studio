@@ -852,7 +852,20 @@ vec2 xf(vec2 uv){ return rot2(uv*uScale, uRot) + uOff; }
 vec3 rgb2hsv(vec3 c){ vec4 K=vec4(0.,-1./3.,2./3.,-1.); vec4 p=mix(vec4(c.bg,K.wz),vec4(c.gb,K.xy),step(c.b,c.g)); vec4 q=mix(vec4(p.xyw,c.r),vec4(c.r,p.yzx),step(p.x,c.r)); float d=q.x-min(q.w,q.y); float e=1e-10; return vec3(abs(q.z+(q.w-q.y)/(6.*d+e)),d/(q.x+e),q.x); }
 vec3 hsv2rgb(vec3 c){ vec4 K=vec4(1.,2./3.,1./3.,3.); vec3 p=abs(fract(c.xxx+K.xyz)*6.-K.www); return c.z*mix(K.xxx,clamp(p-K.xxx,0.,1.),c.y); }
 
-vec4 sampleUV(sampler2D t, vec2 uv){ return texture2D(t, xf(uv)); }
+// hide repetition (stochastic tiling): every tile gets its own random shift, and neighbouring tiles blend across the
+// joins, so a repeating picture no longer shows a grid (uStoch: 0 off … 1 widest blend)
+uniform float uStoch;
+vec2 sto2(vec2 p){ return fract(sin(vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3))))*43758.5453); }
+vec4 TX(sampler2D t, vec2 uv){
+  if(uStoch <= 0.0) return texture2D(t, uv);
+  vec2 gx = dFdx(uv), gy = dFdy(uv);
+  vec2 g = uv - 0.5; vec2 i = floor(g); vec2 f = fract(g);
+  float b = 0.04 + 0.42*uStoch; vec2 w = smoothstep(0.5 - b, 0.5 + b, f);
+  vec4 a = textureGrad(t, uv + sto2(i), gx, gy), c = textureGrad(t, uv + sto2(i + vec2(1.0, 0.0)), gx, gy);
+  vec4 d = textureGrad(t, uv + sto2(i + vec2(0.0, 1.0)), gx, gy), e = textureGrad(t, uv + sto2(i + vec2(1.0, 1.0)), gx, gy);
+  return mix(mix(a, c, w.x), mix(d, e, w.x), w.y);
+}
+vec4 sampleUV(sampler2D t, vec2 uv){ return TX(t, xf(uv)); }
 // planar, spherical and cylindrical projections (object space); the wrap seam keeps sharp mips (smaller of two gradients)
 vec2 projUV(){
   vec3 p = (vPos-uMin)/uSize; vec3 d = vPos-uCtr;
@@ -877,7 +890,7 @@ void triUVs(vec3 n, out vec2 ux, out vec2 uy, out vec2 uz){
   vec3 s = sign(n); s = vec3(s.x==0.0?1.0:s.x, s.y==0.0?1.0:s.y, s.z==0.0?1.0:s.z);
   ux = xf(vec2(p.z*s.x, p.y)); uy = xf(vec2(p.x*s.y, p.z)); uz = xf(vec2(-p.x*s.z, p.y));
 }
-vec4 sampleTri(sampler2D t, vec3 n){ vec2 a,b,c; triUVs(n,a,b,c); vec3 w = triW(n); return texture2D(t,a)*w.x + texture2D(t,b)*w.y + texture2D(t,c)*w.z; }
+vec4 sampleTri(sampler2D t, vec3 n){ vec2 a,b,c; triUVs(n,a,b,c); vec3 w = triW(n); return TX(t,a)*w.x + TX(t,b)*w.y + TX(t,c)*w.z; }
 vec4 sampleAny(sampler2D t, vec3 N){ return uProj==0 ? sampleUV(t, vUv) : uProj==1 ? sampleTri(t, N) : sampleProj(t); }
 
 float pick(vec4 t){ return uSel==0?t.r:uSel==1?t.g:uSel==2?t.b:uSel==4?t.a:dot(t.rgb,vec3(.2126,.7152,.0722)); }
@@ -897,9 +910,9 @@ void main(){
     } else {
       vec2 a,b,c; triUVs(N,a,b,c); vec3 w = triW(N);
       vec3 s = sign(N); s = vec3(s.x==0.0?1.0:s.x, s.y==0.0?1.0:s.y, s.z==0.0?1.0:s.z);
-      vec3 tx = tnormal(texture2D(uTex,a)); tx.xy = rot2(tx.xy,-uRot); tx.x *= s.x;
-      vec3 ty = tnormal(texture2D(uTex,b)); ty.xy = rot2(ty.xy,-uRot); ty.x *= s.y;
-      vec3 tz = tnormal(texture2D(uTex,c)); tz.xy = rot2(tz.xy,-uRot); tz.x *= -s.z;
+      vec3 tx = tnormal(TX(uTex,a)); tx.xy = rot2(tx.xy,-uRot); tx.x *= s.x;
+      vec3 ty = tnormal(TX(uTex,b)); ty.xy = rot2(ty.xy,-uRot); ty.x *= s.y;
+      vec3 tz = tnormal(TX(uTex,c)); tz.xy = rot2(tz.xy,-uRot); tz.x *= -s.z;
       // whiteout blend each plane's normal into object space
       vec3 nx = vec3(tx.xy + N.zy, abs(tx.z)*N.x).zyx;
       vec3 ny = vec3(ty.xy + N.xz, abs(ty.z)*N.y).xzy;
@@ -927,7 +940,7 @@ void main(){
 }`, {
   uTex: { value: null }, uAO: { value: null }, uCh: { value: 0 }, uSel: { value: 0 }, uProj: { value: 0 }, uPAxis: { value: 1 }, uCtr: { value: new THREE.Vector3() }, uHasAO: { value: 0 }, uAOAmt: { value: 0 },
   uScale: { value: 1 }, uRot: { value: 0 }, uSharp: { value: 4 }, uInvert: { value: 0 }, uMul: { value: 1 }, uAdd: { value: 0 }, uFlipY: { value: 0 }, uNStr: { value: 1 },
-  uHue: { value: 0 }, uSat: { value: 1 }, uBright: { value: 0 }, uContrast: { value: 1 }, uWorld: { value: 0 },
+  uHue: { value: 0 }, uSat: { value: 1 }, uBright: { value: 0 }, uContrast: { value: 1 }, uWorld: { value: 0 }, uStoch: { value: 0 },
   uOff: { value: new THREE.Vector2() }, uMin: { value: new THREE.Vector3() }, uTint: { value: new THREE.Vector3(1, 1, 1) }, uSize: { value: 1 },
 }, {}, VS_UV_T);
 

@@ -8,6 +8,7 @@ const cache = new Map<string, Entry>();
 export const embedBlobs = new Map<string, Blob>(); // key -> original image bytes (saved inside projects)
 import { RES } from './core';
 import { procBlob } from '../painting/procbrush';
+import { procTex } from '../proc/procmat';
 const maxSize = () => Math.max(2048, RES); // library maps: 2K, or full size for a 4K texture set
 
 async function load(url: string, e: Entry) {
@@ -33,6 +34,7 @@ async function load(url: string, e: Entry) {
 
 /** Returns the texture when ready, or null while it loads (a 'tex-loaded' event fires when done). */
 export function getTex(url: string): THREE.Texture | null {
+  if (url.startsWith('pmat:')) return procTex(url);   // a procedural material's tile, built on the GPU
   let e = cache.get(url);
   if (!e) { e = { tex: null, p: null as any, last: performance.now() }; cache.set(url, e); e.p = load(url, e); }
   e.last = performance.now();

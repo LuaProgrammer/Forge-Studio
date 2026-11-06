@@ -42,7 +42,9 @@ export type BrushMaterial = Record<Exclude<Ch, 'normal'>, ChanValue>;
 export type MapKey = 'color' | 'normal' | 'rough' | 'gloss' | 'metal' | 'height' | 'ao' | 'emissive' | 'arm' | 'opacity';
 export interface MapRef { rel?: string; url: string; embedKey?: string; tex?: THREE.Texture | null; missing?: boolean }
 export interface MaterialSource {
-  kind: 'library' | 'image';
+  kind: 'library' | 'image' | 'procedural';
+  /** A procedural material's settings (its maps are "pmat:" tiles built from them). */
+  proc?: { id: string; params: Record<string, any>; res: number };
   id?: string; name: string;
   maps: Partial<Record<MapKey, MapRef>>;
   normalFormat: 'gl' | 'dx'; source?: string;

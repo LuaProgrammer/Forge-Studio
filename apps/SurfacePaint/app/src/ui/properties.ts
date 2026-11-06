@@ -7,6 +7,7 @@ import { procGrid, procGear } from '../painting/procpanel';
 import { displayUrl } from '../painting/procbrush';
 import { pickScreenColor } from './colorpicker';
 import { xfOf, xfIsIdentity, XF0, type LayerXf } from '../layers/layerxf';
+import { procDisplayUrl, isProc, procMaterial, procDef, procDefaults, procSize, type ProcSettings } from '../proc/procmat';
 import { S, S0, CH, Ch, CH_LABEL, CH_DOT, FillLayer, FolderLayer, Layer, MaskEffect, BLENDS, MASK_BLEND_MENU, maskBlendValue, EFFECT_LABEL, activeLayer, activeEffect, allLayers, findLayer, type PathMode } from '../core/state';
 import { markAll, meshMaps, G } from '../core/core';
 import { editLayer, commitParamEdit, channelHasMap, markMaskDirty, defaultFill, EFFECT_DEFAULTS, syncLayerTextures, channelMapUrl, colorLinkOf, fillColorHex } from '../layers/layers';
@@ -612,10 +613,10 @@ function fillSections(L: FillLayer) {
   const m = L.mat; const lib = m?.id ? library.index?.materials.find((x) => x.id === m.id) : null;
   const thumbUrl = lib ? library.thumbUrls.get(lib.id) : null;
   // the material slot: a picture only once a material is in it (an empty slot is just a drop target)
-  const matThumb = m ? h('span.slot-thumb', {}, thumbUrl ? h('img', { src: thumbUrl, alt: '' }) : m.maps.color ? h('img', { src: m.maps.color.url, alt: '' }) : '') : null;
+  const matThumb = m ? h('span.slot-thumb', {}, thumbUrl ? h('img', { src: thumbUrl, alt: '' }) : m.maps.color && procDisplayUrl(m.maps.color.url) ? h('img', { src: procDisplayUrl(m.maps.color.url), alt: '' }) : '') : null;
   const slot = h('div.slot.mat' + (m ? '' : '.empty.nothumb'), { title: 'Drop a material from the Assets panel here' },
     matThumb || '',
-    h('div.slot-text', {}, h('div.slot-name', { text: m ? m.name : 'Material (optional)' }), h('div.slot-sub', { text: m ? `${m.kind === 'library' ? m.source || 'Library' : 'Image'} · ${Object.keys(m.maps).join(', ')}` : 'Drop a material here to use all its maps at once' })),
+    h('div.slot-text', {}, h('div.slot-name', { text: m ? m.name : 'Material (optional)' }), h('div.slot-sub', { text: m ? isProc(m) ? `Procedural · built at ${procSize(m.proc.res)} px · settings below` : `${m.kind === 'library' ? m.source || 'Library' : 'Image'} · ${Object.keys(m.maps).join(', ')}` : 'Drop a material here to use all its maps at once' })),
     m ? h('span.slot-btns', {}, iconBtn('refresh', 'Swap material: pick another, keeping this layer’s mask, effects and settings', (ev: MouseEvent) => C.swapMaterial(L, ev.currentTarget as HTMLElement)),
       iconBtn('close', 'Remove the material and use plain values', () => { editLayer(L, 'remove material'); L.mat = null; L.fillDirty = true; commitParamEdit(); markAll(); bus.emit('layers'); bus.emit('layer-props'); }))
       : helpTip(`<p>A fill layer covers the model with one look. There are two ways to give it that look:</p>
@@ -641,6 +642,7 @@ function fillSections(L: FillLayer) {
   return [
     section('Material', [toggles, slot, h('div.or-sep', { text: 'Or' }), ...chSlots,
       chSlots.length ? note('Drop an image from the Assets panel on a channel, or click it to pick one. <b>Projection</b> below tiles, turns and moves it like a pattern.', 'dim') : note('Switch on the channels this layer should change.', 'dim')], { id: 'fillmat' }),
+    isProc(m) ? procSection(L, start, changed, S1) : null,
     m || CH.some((c) => F.ch[c].img && F.ch[c].on) ? projectionSection(F, (lbl) => editLayer(L, lbl), changed, () => render()) : null,
     section('Adjustments', [
       colorRow('Tint', () => A.tint, (v) => { A.tint = v; changed(); }, { onStart: start('tint'), def: FILL0.adj.tint }),
@@ -701,6 +703,7 @@ function projectionSection(F: { projection: string; scale: number; rotation: num
     S1('Rotation', { min: -180, max: 180, step: 1, def: PROJ0.rotation, get: () => F.rotation, set: (v: number) => (F.rotation = v), fmt: (v: number) => v + '°' }),
     S1('Offset U', { min: -1, max: 1, step: 0.005, def: PROJ0.offsetU, get: () => F.offsetU, set: (v: number) => (F.offsetU = v) }),
     S1('Offset V', { min: -1, max: 1, step: 0.005, def: PROJ0.offsetV, get: () => F.offsetV, set: (v: number) => (F.offsetV = v) }),
+    F.projection === 'uv' || F.projection === 'tri' ? S1('Hide repetition', { min: 0, max: 1, step: 0.01, def: 0, get: () => (F as any).stoch ?? 0, set: (v: number) => ((F as any).stoch = v), fmt: (v: number) => (v ? Math.round(v * 100) + '%' : 'off'), title: 'Gives every repeat of the tile its own random shift and blends them at the joins, so a repeating texture stops showing a grid' }) : null,
     F.projection === 'tri' ? S1('Blend sharpness', { min: 1, max: 24, step: 0.5, def: PROJ0.sharpness, get: () => F.sharpness, set: (v: number) => (F.sharpness = v), fmt: (v: number) => v.toFixed(1) }) : null,
   ], { id: 'projection' });
 }
@@ -915,7 +918,7 @@ function channelSlot(L: FillLayer, ch: Ch, changed: () => void, S1: (label: stri
   const url = mapped ? channelMapUrl(L, ch) : null;
   const sub = fc.img ? fc.img.name : fromMat ? `${L.mat!.name} · material map` : ch === 'normal' ? ((fc as any).nc && (fc as any).nc.toLowerCase() !== '#8080ff' ? 'One colour ' + (fc as any).nc.toUpperCase() : 'Flat') + ' · drop a normal map here' : (ch === 'color' ? 'Plain colour' : 'Plain value') + ' · drop an image here';
   // a picture only when an image drives the channel: a plain value is shown by the control under the slot
-  const thumb = url ? h('span.slot-thumb', {}, h('img', { src: url, alt: '' })) : null;
+  const thumb = url && procDisplayUrl(url) ? h('span.slot-thumb', {}, h('img', { src: procDisplayUrl(url), alt: '' })) : null;
   const clear = fc.img ? h('button.ib.mini', { type: 'button', title: hasMaterialMap(L, ch) ? 'Remove the image (back to the material’s map)' : 'Remove the image (back to a ' + (ch === 'color' ? 'colour' : 'value') + ')', html: icon('close', 11) }) : null;
   clear?.addEventListener('click', (e) => { e.stopPropagation(); editLayer(L, 'channel map'); fc.img = null; if (!channelHasMap(L, ch)) fc.useMap = false; commitParamEdit(); changed(); render(); });
   // a material's map can be switched off for this channel (plain value) and back on
@@ -945,6 +948,29 @@ function channelSlot(L: FillLayer, ch: Ch, changed: () => void, S1: (label: stri
   else if (!mapped && ch !== 'normal') ctl = S1(CH_LABEL[ch], { min: 0, max: 1, def: (FILL0.ch as any)[ch].v, get: () => fc.v, set: (v: number) => (fc.v = v) });
   else if (mapped && ch !== 'color' && ch !== 'normal') ctl = channelLevels(L, ch, changed);
   return h('div.chblock', {}, slot, ctl || '');
+}
+/** A procedural material's settings (like a Substance material's parameters): changing one builds its tiles again,
+ *  a quick preview while you drag and the full size when you let go. */
+function procSection(L: FillLayer, start: (l: string) => () => void, changed: () => void, S1: (label: string, o: any) => HTMLElement) {
+  const st = () => (L.mat as any).proc as ProcSettings; const def = procDef(st().id); if (!def) return null;
+  const rebuild = (fn: (s: ProcSettings) => void) => { const s2: ProcSettings = JSON.parse(JSON.stringify(st())); fn(s2); const pm = procMaterial(s2); if (pm) L.mat = pm; L.fillDirty = true; changed(); };
+  const rows: (HTMLElement | null)[] = [note(def.desc + '.', 'dim')];
+  for (const p of def.params) {
+    const get = () => st().params[p.id] ?? p.def;
+    const setP = (v: any) => rebuild((s) => { s.params[p.id] = v; });
+    if (p.type === 'color') rows.push(colorRow(p.label, get, setP, { onStart: start(p.label.toLowerCase()), def: p.def }));
+    else if (p.type === 'bool') rows.push(toggleRow(p.label, get, (v) => { editLayer(L, p.label.toLowerCase()); setP(v); commitParamEdit(); }, p.title));
+    else if (p.id === 'seed') {
+      const row = S1(p.label, { min: p.min ?? 0, max: p.max ?? 999, step: 1, def: p.def, get, set: (v: number) => setP(Math.round(v)), title: p.title });
+      rows.push(h('div.row.proc-seed', {}, row, iconBtn('refresh', 'Another random variation', () => { editLayer(L, 'random seed'); setP(Math.floor(Math.random() * 1000)); commitParamEdit(); render(); })));
+    } else rows.push(S1(p.label, { min: p.min ?? 0, max: p.max ?? 1, step: p.step ?? (p.type === 'int' ? 1 : 0.01), def: p.def, get, set: (v: number) => setP(p.type === 'int' ? Math.round(v) : v), title: p.title,
+      fmt: p.type === 'int' ? (v: number) => String(Math.round(v)) : undefined }));
+  }
+  rows.push(selectRow('Texture size', [{ v: '0', l: `Texture set size (${procSize(0)})` }, ...[512, 1024, 2048, 4096].map((n) => ({ v: String(n), l: n >= 1024 ? n / 1024 + 'K' : String(n) }))],
+    () => String(st().res || 0), (v) => { editLayer(L, 'material size'); rebuild((s) => { s.res = +v; }); commitParamEdit(); render(); },
+    'The size its tiles are built at. They repeat with the Projection scale, so a tile smaller than the texture set is sharp enough when it repeats a few times.'),
+    h('div.row', {}, btn('Reset settings', () => { editLayer(L, 'reset material settings'); rebuild((s) => { s.params = { ...procDefaults(def) }; }); commitParamEdit(); render(); }, 'small ghost')));
+  return section('Material settings', rows, { id: 'procmat' });
 }
 /** "Colour from": this layer's own colour, or another fill layer's (inherited, with offsets kept relative to it). */
 function colorLinkRow(L: FillLayer, changed: () => void) {

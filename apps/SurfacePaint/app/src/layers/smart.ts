@@ -1,6 +1,7 @@
 // Smart materials: a folder of fill layers with procedural masks (edge wear, dirt, moss…), stored as JSON
 // that names library materials. Applying one builds the folder on top of the active texture set; any
 // folder can be saved back as a smart material into Library/Custom Imports/Smart Materials.
+import { procMaterial } from '../proc/procmat';
 import { GEN_BY_ID } from './generators';
 import { S, Layer, FillLayer, FolderLayer, Ch, CH, EffectType, MeshMap, FillParams } from '../core/state';
 import { M } from '../core/model';
@@ -65,7 +66,9 @@ function build(sl: SmartLayer, warn: string[], pairs: Map<string, string>): Laye
     L = F;
   } else {
     const F = newFillLayer(sl.name);
-    const lib = sl.material ? findLibMaterial(sl.material) : null;
+    const pm = (sl as any).proc ? procMaterial((sl as any).proc) : null;
+    if (pm) F.mat = pm;
+    const lib = !pm && sl.material ? findLibMaterial(sl.material) : null;
     if (sl.material && !lib) warn.push(sl.material);
     const base = defaultFill();
     if (lib) {
@@ -74,6 +77,7 @@ function build(sl: SmartLayer, warn: string[], pairs: Map<string, string>): Laye
       base.ch.normal.on = !!lib.maps.normal; base.ch.height.on = false; base.ch.emis.on = !!lib.maps.emissive;
       if (!lib.maps.metal && !lib.maps.arm) base.ch.metal.v = 0;
     }
+    if (pm) { base.ch.normal.on = true; base.ch.height.on = true; }
     F.fill = mergeFill(base, sl.fill); F.fillDirty = true;
     L = F;
   }
@@ -122,7 +126,8 @@ function ser(L: Layer, skipped: string[]): SmartLayer | null {
     const F = L as FillLayer; out.fill = JSON.parse(JSON.stringify(F.fill));
     // pictures from the PC live only in the project: a smart material can only point at Library files
     for (const [k, c] of Object.entries<any>(out.fill!.ch)) if (c.img?.embedKey || (c.img && !c.img.rel)) { c.img = null; skipped.push(`${F.name} · ${k} picture from a file`); }
-    if (F.mat?.kind === 'library') out.material = F.mat.name;
+    if (F.mat?.proc) (out as any).proc = JSON.parse(JSON.stringify(F.mat.proc));   // procedural: its settings
+    else if (F.mat?.kind === 'library') out.material = F.mat.name;
     else if (F.mat) skipped.push(F.name + ' (image material)');
   }
   if (L.type === 'folder') { out.passthrough = L.passthrough; out.children = L.children.map((c) => ser(c, skipped)).filter(Boolean) as SmartLayer[]; }

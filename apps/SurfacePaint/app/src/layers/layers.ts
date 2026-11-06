@@ -1,6 +1,7 @@
 // Layers: creation, material fills, folders, structure edits, parameter undo and thumbnails.
 import { GEN_BY_ID, migrateGen } from './generators';
 import * as THREE from 'three';
+import { procMaterial } from '../proc/procmat';
 import { S, CH, Ch, PAINT_CH, Layer, PaintLayer, FillLayer, FolderLayer, FillParams, MaterialSource, MapKey, Mask, MaskEffect, EffectType, activeLayer, findLayer, walk, allLayers } from '../core/state';
 import { RES, layerRT, markAll, markDirty, uvMesh } from '../core/core';
 import { makeRT, pass, renderUV, readRT, RT } from '../gl/gpu';
@@ -93,6 +94,7 @@ export const layerChannels = (L: Layer): Ch[] => (L.type === 'paint' ? PAINT_CH 
 
 // ---------------------------------------------------------------- material sources
 export function materialFromLibrary(m: LibMaterial): MaterialSource {
+  if ((m as any).proc) { const pm = procMaterial({ id: (m as any).proc, params: {}, res: 0 }); if (pm) return pm; }
   const maps: MaterialSource['maps'] = {};
   for (const [k, rel] of Object.entries(m.maps)) maps[k as MapKey] = { rel, url: api.libUrl(rel) };
   return { kind: 'library', id: m.id, name: m.name, maps, normalFormat: m.normalFormat, source: m.source };
@@ -128,7 +130,7 @@ const channelImageUrls = (L: FillLayer) => CH.map((c) => L.fill.ch[c]?.img?.url)
 export function setProjection(u: any, f: { projection: string; scale: number; rotation: number; offsetU: number; offsetV: number; sharpness: number }) {
   const md = M.model!; const bb = md.bbox!; const size = new THREE.Vector3(); bb.getSize(size);
   u.uProj.value = ({ uv: 0, tri: 1, planar: 2, spherical: 3, cylindrical: 4 } as Record<string, number>)[f.projection] ?? 0; u.uPAxis.value = (f as any).projAxis ?? 1; bb.getCenter(u.uCtr.value); u.uScale.value = f.scale; u.uRot.value = THREE.MathUtils.degToRad(f.rotation);
-  u.uOff.value.set(f.offsetU, f.offsetV); u.uSharp.value = f.sharpness; u.uMin.value.copy(bb.min); u.uSize.value = Math.max(size.x, size.y, size.z, 1e-5);
+  u.uOff.value.set(f.offsetU, f.offsetV); u.uSharp.value = f.sharpness; if (u.uStoch) u.uStoch.value = (f as any).stoch ?? 0; u.uMin.value.copy(bb.min); u.uSize.value = Math.max(size.x, size.y, size.z, 1e-5);
 }
 
 /** Evaluate a fill layer's texture-driven channels into texture space. Returns false while textures are still loading. */

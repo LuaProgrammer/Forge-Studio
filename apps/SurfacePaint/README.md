@@ -70,6 +70,16 @@ Change it any time with **Split by** at the top of the Texture set list; your la
 
 The Smart materials group in the shelf holds layer stacks built from your library materials (worn painted metal, mossy rock, grimy tiles…). Drag one onto the model or the layer stack, or double-click it. It arrives as a folder you can open and tweak. If its masks need baked maps (curvature, ambient occlusion), SurfacePaint bakes them for you first. Right-click any folder or fill layer › **Save as smart material…** to keep your own in `Library\Custom Imports\Smart Materials`.
 
+## Procedural materials
+
+The **Procedural** group at the top of the Materials shelf holds materials that SurfacePaint builds on the graphics card from small node graphs (noises, cells, bricks, weaves, scratches, warps, blurs, levels, gradient maps, slope blur, normal and occlusion from height), like Substance's built-in materials but our own: Painted Metal Worn, Rusted Steel, Brushed Metal, Diamond Plate, Concrete, Brick Wall, Cobblestone, Floor Tiles, Wood Planks, Woven Fabric, Carbon Fiber, Leather, Textured Plastic, Sci-fi Panels and Dirt Ground.
+
+- Drop one on the model or the layer list like any material: it becomes a fill layer with base colour, roughness, metal, height, normal and occlusion.
+- **Material settings** (Properties, under Material) are its parameters: colours, wear, sizes, counts, relief, *Random seed* (the button gives another variation) and *Reset settings*. While you drag a slider a quick preview is built, and the full size once you let go.
+- **Texture size**: the tiles are built at the texture set's size, or at 512 to 4K. Everything in them is measured in the tile, not in pixels, so any size looks the same, just sharper. They are seamless and repeat with the Projection's Scale (UV or tri-planar), so a 1K or 2K tile repeated a few times stays sharp on a 4K texture set.
+- Projects and smart materials keep the settings, not pictures: the tiles are built again when opened.
+- **Hide repetition** (Projection, for any fill with pictures, image materials too): every repeat of the tile gets its own random shift and the repeats blend at the joins, so a tiling texture stops showing a grid.
+
 ## Blender to SurfacePaint to Roblox
 
 1. Export your mesh from Blender as FBX, OBJ, GLB or glTF (for a .gltf with separate files, pick the .gltf by path, or upload it together with its .bin and textures).

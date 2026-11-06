@@ -23,6 +23,7 @@ import { toast } from '../ui/toast';
 import { applyDisplay, setEnvironment, updateSymPlane } from '../viewport/viewport';
 import { cameraPresets, setCameraPresets } from '../viewport/campresets';
 import { noteRecent, projectsPath } from './recents';
+import { procMaterial } from '../proc/procmat';
 
 const FORMAT = 4;
 
@@ -59,7 +60,8 @@ export async function buildProjectZip(): Promise<Blob> {
       })) };
       if (L.mat) {
         meta.mat = { kind: L.mat.kind, id: L.mat.id, name: L.mat.name, normalFormat: L.mat.normalFormat, source: L.mat.source, maps: {} };
-        for (const [k, ref] of Object.entries(L.mat.maps)) { if (!ref) continue; meta.mat.maps[k] = ref.embedKey ? { embed: ref.embedKey } : { rel: ref.rel }; if (ref.embedKey) embeds.add(ref.embedKey); }
+        if (L.mat.proc) meta.mat.proc = JSON.parse(JSON.stringify(L.mat.proc));   // a procedural material: its settings (the tiles are built again)
+        if (!L.mat.proc) for (const [k, ref] of Object.entries(L.mat.maps)) { if (!ref) continue; meta.mat.maps[k] = ref.embedKey ? { embed: ref.embedKey } : { rel: ref.rel }; if (ref.embedKey) embeds.add(ref.embedKey); }
       }
     }
     if (L.type === 'paint') for (const k in L.rt) { const file = `layers/${i}_${k}.png`; zip.file(file, await rtPng(L.rt[k as keyof typeof L.rt]!, k === 'height', tmp)); meta.files[k] = file; }
@@ -320,6 +322,7 @@ async function openProjectBlobNow(blob: Blob, projectName: string | null) {
 }
 
 async function restoreMaterial(m: any, zip: JSZip, missing: string[]): Promise<MaterialSource> {
+  if (m.kind === 'procedural' && m.proc) { const pm = procMaterial(m.proc); if (pm) return pm; missing.push(m.name); }
   const id = m.kind === 'library' && m.id ? migrateLibId(m.id) : m.id;   // projects from before the Presets / Custom Imports split
   const out: MaterialSource = { kind: m.kind, id, name: m.name, normalFormat: m.normalFormat || 'gl', source: m.source, maps: {} };
   const lib = m.kind === 'library' && id ? findMaterial(id) : null;

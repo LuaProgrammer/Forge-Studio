@@ -6,6 +6,8 @@ import { api, LibraryIndex, LibMaterial } from './api';
 import { renderer, makeRT, readRT, pixelsToCanvas, canvasBlob, MAX_ANISO, HF, pass } from '../gl/gpu';
 import { passMat, GLSL_SRGB } from '../gl/shaders';
 import { bus, sleep } from '../util';
+import { PROC_DEFS, procBuildNow } from '../proc/procmat';
+import { disposeMaps } from '../proc/engine';
 import { PREFS } from '../core/prefs';
 import { previewGeometry, previewRotation, previewTiling, ensurePreviewModel, effectiveModel, aimPreviewCamera, type PreviewModel } from '../library/previewmodels';
 
@@ -33,6 +35,8 @@ export async function loadLibrary(rescan = false) {
   library.loading = true; bus.emit('library');
   try {
     library.index = await api.library(rescan); library.error = null;
+    // the built-in procedural materials come first (made on the GPU at any size; their settings are in Properties)
+    library.index.materials = [...procLibraryEntries(), ...library.index.materials];
     // the server keeps sphere pictures; other models are drawn here
     if (matModel() === 'sphere') for (const m of library.index.materials) if (m.thumb && !library.thumbUrls.has(m.id)) library.thumbUrls.set(m.id, api.thumbUrl(m.thumbKey));
     queueThumbs();
@@ -84,12 +88,31 @@ async function smallTex(url: string, srgb: boolean) {
   t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
   return t;
 }
+function procLibraryEntries(): LibMaterial[] {
+  return PROC_DEFS.map((d) => ({ id: 'mat:proc/' + d.id, name: d.name, source: 'Procedural · ' + d.group, folder: '', maps: {}, normalFormat: 'gl' as const, mtime: 0, thumbKey: '', thumb: false, group: 'Procedural', origin: 'preset' as const, proc: d.id, desc: d.desc } as any));
+}
 async function renderMaterialThumb(m: LibMaterial): Promise<Blob> {
   if (!thumbScene) setupThumbScene();
   await ensurePreviewModel(matModel());
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 1 });
   const texs: THREE.Texture[] = [];
-  const load = async (k: string, srgb = false) => (m.maps[k] ? (texs.push(await smallTex(api.libUrl(m.maps[k]), srgb)), texs[texs.length - 1]) : null);
+  // a procedural material: its tiles built small on the GPU
+  const pm = (m as any).proc ? procBuildNow({ id: (m as any).proc, params: {}, res: 0 }, 512) : null;
+  if (pm) {
+    const [rx, ry] = previewTiling(matModel());
+    for (const r of Object.values(pm)) { r.texture.repeat.set(rx, ry); r.texture.wrapS = r.texture.wrapT = THREE.RepeatWrapping; }
+    pm.color.texture.colorSpace = THREE.SRGBColorSpace;
+    mat.map = pm.color.texture; mat.normalMap = pm.normal.texture; mat.roughnessMap = pm.rough.texture; mat.metalnessMap = pm.metal.texture; mat.aoMap = pm.ao.texture;
+  }
+  const load = async (k: string, srgb = false) => (pm ? null : m.maps[k] ? (texs.push(await smallTex(api.libUrl(m.maps[k]), srgb)), texs[texs.length - 1]) : null);
+  if (pm) {
+    const kind = effectiveModel(matModel()); sphere.geometry = previewGeometry(kind); sphere.rotation.set(...previewRotation(kind)); aimPreviewCamera(thumbCam, kind, 3.9);
+    sphere.material = mat; mat.needsUpdate = true;
+    renderer.setRenderTarget(thumbRT); renderer.setClearColor(0x000000, 0); renderer.clear(); renderer.render(thumbScene!, thumbCam);
+    tonePass.uniforms.uSrc.value = thumbRT.texture; pass(tonePass, outRT); renderer.setRenderTarget(null);
+    const px = readRT(outRT, TS, TS); disposeMaps(pm); mat.dispose();
+    return canvasBlob(pixelsToCanvas(px, TS, TS));
+  }
   mat.map = await load('color', true); if (!mat.map) mat.color.set(0x9a9a9a);
   mat.normalMap = await load('normal'); if (mat.normalMap && m.normalFormat === 'dx') mat.normalScale.set(1, -1);
   const arm = await load('arm');
@@ -122,7 +145,7 @@ async function queueThumbs() {
         const blob = await renderMaterialThumb(m);
         library.thumbUrls.set(m.id, URL.createObjectURL(blob));
         bus.emit('library-thumb', m.id);
-        if (effectiveModel(matModel()) === 'sphere') api.putThumb(m.thumbKey, blob).catch(() => {});
+        if (effectiveModel(matModel()) === 'sphere' && m.thumbKey) api.putThumb(m.thumbKey, blob).catch(() => {});
       } catch (e) { console.warn('thumbnail failed for', m.name, e); }
       await sleep(30);
     }

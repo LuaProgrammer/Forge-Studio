@@ -147,8 +147,8 @@ export function mountShelf(el: HTMLElement) {
 
 type Item = LibMaterial | LibImage | LibSmart;
 // every asset is either yours (Library/Custom Imports) or shipped with SurfacePaint (Library/Presets, read-only)
-const GROUP_ORDER = ['Custom', 'Presets'];
-const GROUP_LABEL: Record<string, string> = { Custom: 'Custom Imports', Presets: 'Presets' };
+const GROUP_ORDER = ['Procedural', 'Custom', 'Presets'];
+const GROUP_LABEL: Record<string, string> = { Custom: 'Custom Imports', Presets: 'Presets', Procedural: 'Procedural (built on the GPU, any size)' };
 const groupOf = (x: any) => x.group || (x.origin === 'custom' ? 'Custom' : 'Presets');
 /** Procedural brushes and height stamps (built in, drawn from settings) as Library items. */
 const procItems = (): any[] => PROC_DEFS.map((d) => ({ id: 'proc:' + d.type, name: d.name, group: 'Presets', origin: 'preset', source: d.kind === 'stamp' ? 'Height stamp' : 'Procedural', def: d }));
