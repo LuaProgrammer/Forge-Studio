@@ -755,6 +755,27 @@ export function pathDabs(pts: THREE.Vector3[], o: { dash?: number; gap?: number;
   }
   return out;
 }
+/** The UV (current texture set) of a point on the surface, or null. */
+export function uvAtSurface(p: THREE.Vector3): THREE.Vector2 | null {
+  const g = M.model?.geometry as any; if (!g?.boundsTree || !g.attributes.uv) return null;
+  const res = g.boundsTree.closestPointToPoint(p, {}); if (!res) return null;
+  const idx = g.index.array, P = g.attributes.position, U = g.attributes.uv; const f = res.faceIndex;
+  const a = new THREE.Vector3().fromBufferAttribute(P, idx[f * 3]), b = new THREE.Vector3().fromBufferAttribute(P, idx[f * 3 + 1]), c = new THREE.Vector3().fromBufferAttribute(P, idx[f * 3 + 2]);
+  const w = new THREE.Triangle(a, b, c).getBarycoord(res.point, new THREE.Vector3()); if (!w) return null;
+  const ua = new THREE.Vector2().fromBufferAttribute(U, idx[f * 3]), ub = new THREE.Vector2().fromBufferAttribute(U, idx[f * 3 + 1]), uc = new THREE.Vector2().fromBufferAttribute(U, idx[f * 3 + 2]);
+  return ua.multiplyScalar(w.x).add(ub.multiplyScalar(w.y)).add(uc.multiplyScalar(w.z));
+}
+/** Smudge along a curve on the selected layer, like dragging the Smudge tool along it (one undo step). */
+export function smudgeAlong(pts: THREE.Vector3[], radius: number, label = 'smudge along path'): boolean {
+  if (pts.length < 2) return false;
+  if (!beginStroke('paint', { useDepth: false, kind: 'smudge' })) return false;
+  const st = live.stroke!;
+  for (const d of pathDabs(pts, { radius })) {
+    const uv = uvAtSurface(d.p); if (!uv) continue;
+    st.smudge!.cur = uv; st.pending.push(d); flushDabs();
+  }
+  endStroke(label); return true;
+}
 export function straightLine(a: THREE.Vector3, b: THREE.Vector3) { const pts = []; for (let i = 0; i <= 64; i++) pts.push(a.clone().lerp(b, i / 64)); return pts; }
 
 // ---------------------------------------------------------------- path tool data

@@ -218,17 +218,13 @@ function centreOffset(d: Decal, two: boolean, x: number, y: number) {
   const c = two ? snap2D.toScreen(d.uv.u, d.uv.v) : localToScreen(d.c);
   grabOff = c ? { x: c.x - x, y: c.y - y } : null;
 }
-/** Symmetry: the decal plus a mirrored copy on the same layer, kept in step while both exist. */
+/** Symmetry: one decal that also paints its reflection across the mirror plane, in the same layer (like Substance:
+ *  the reflection follows the decal and cannot be edited on its own). */
 function addMirrored(home: DecalHome, d: Decal, axis: number) {
-  const L = home.L;
   const md = M.model!; const c = md.bbox!.getCenter(new THREE.Vector3()); const sz = md.bbox!.getSize(new THREE.Vector3());
   const plane = c.getComponent(axis) + S.sym.off[axis] * sz.getComponent(axis) * 0.5;
-  const key = 'p' + uid(); (d as any).pair = key; (d as any).pairAxis = axis; (d as any).pairPlane = plane;
-  const tw: Decal = { ...d, id: uid(), c: d.c.clone(), n: d.n.clone(), t: d.t.clone(), uv: { ...d.uv }, name: d.name + ' (mirror)' } as Decal;
-  mirrorInto(d, tw, axis, plane); (tw as any).copy = true; (tw as any).pair = key; (tw as any).pairAxis = axis; (tw as any).pairPlane = plane;
-  beginGroup();
-  addDecal(L, d, home.list); addDecal(L, tw, home.list);
-  endGroup('add decal');
+  (d as any).mir = { axis, plane };
+  addDecal(home.L, d, home.list);
   selectDecal(d); bus.emit('layers');
 }
 export function decalMove(x: number, y: number, e?: { shiftKey: boolean; altKey: boolean }): boolean {

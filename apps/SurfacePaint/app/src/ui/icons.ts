@@ -104,6 +104,13 @@ const P: Record<string, string> = {
   dot: P_(ci(12, 12, 4.5)),
   // a portable generator: a tubular frame round the engine (soft), the fuel tank on top, a bolt on the side, feet
   gen: P_(rr(2, 7.2, 20, 12.2, 2) + rr(3.7, 8.9, 16.6, 8.8, 1.1), EO) + P_(rr(3.7, 8.9, 16.6, 8.8, 1.1), SOFT) + P_(rr(5.5, 3.6, 9, 3.6, 1.1)) + P_(rr(15.6, 4.3, 2.8, 2.9, 0.7)) + P_(pg(13.1, 9.9, 9.1, 14.1, 11.7, 14.1, 10.6, 17.4, 14.9, 12.6, 12.3, 12.6)) + P_(rr(4, 19.4, 3.4, 2, 0.6) + rr(16.6, 19.4, 3.4, 2, 0.6)),
+  // a painter's palette: soft board, solid paint dots
+  palette: P_('M12 2.6c5.4 0 9.6 3.8 9.6 8.4 0 3-2.3 4.6-4.6 4.6h-1.6c-1 0-1.6.9-1.2 1.8l.4.8c.6 1.4-.4 3.2-2.4 3.2C6.8 21.4 2.4 17.2 2.4 12 2.4 6.8 6.7 2.6 12 2.6Z', SOFT) + P_(ci(7.4, 11.4, 1.7) + ci(9.9, 7, 1.7) + ci(14.8, 6.7, 1.7) + ci(17.9, 10.4, 1.7)),
+  // path modes: paint along (a brush on a curve), ribbon (stamps along it), fill (a filled shape with an outer line), smudge along
+  pmPaint: P_('M2.5 18.5c3-7 8.5-9.5 14-8.5', ' fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" opacity=".45"') + `<g transform="rotate(35 18 8)">` + P_(rr(16.6, 1, 2.8, 8.4, 1.3)) + P_('M16.4 10h3.2l-.3 2.6c-.1.9-.7 1.4-1.3 1.4s-1.2-.5-1.3-1.4Z') + `</g>`,
+  pmRibbon: P_('M2.5 19c4-8 10-11 19-10.5', ' fill="none" stroke="currentColor" stroke-width="1.4" stroke-dasharray="1.6 2" opacity=".5"') + P_(ci(4.4, 16.2, 2.2) + ci(9.4, 11.4, 2.2) + ci(15.2, 9.1, 2.2) + ci(20.6, 8.6, 1.8)),
+  pmFill: P_('M5.5 4.5h10.2l4 8.6-5.2 7H6.2l-3-8Z', SOFT) + P_('M5 2.6h11.9l4.9 10.5-6.3 8.5H5L1.3 11.4ZM6.1 4.5 3.4 11.6l3.1 8.1h8.1l5-6.8-3.8-8.4Z', EO),
+  pmSmudge: P_('M2.5 17.5c2.5-1.6 4.6.4 7-.6s3.6-3 6.5-2.4', ' fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" opacity=".45"') + `<g transform="rotate(-32 15 8)">` + P_(rr(12.2, 1.4, 5.6, 11.4, 2.8)) + `</g>`,
   // a pattern of bricks in two tones
   texture: P_(rr(2.6, 3, 8.6, 5.4, 1) + rr(9.7, 9.3, 4.6, 5.4, 1) + rr(12.8, 15.6, 8.6, 5.4, 1)) + P_(rr(12.8, 3, 8.6, 5.4, 1) + rr(2.6, 9.3, 5.5, 5.4, 1) + rr(15.9, 9.3, 5.5, 5.4, 1) + rr(2.6, 15.6, 8.6, 5.4, 1), SOFT),
   levels: P_(rr(3.5, 10, 3.2, 11, 1)) + P_(rr(8.6, 3, 3.2, 18, 1)) + P_(rr(13.7, 13, 3.2, 8, 1)) + P_(rr(18.8, 7, 3.2, 14, 1)),

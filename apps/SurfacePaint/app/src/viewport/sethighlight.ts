@@ -86,6 +86,7 @@ export function setPick(e: PointerEvent): boolean {
   if (!(e.ctrlKey && e.altKey) || !M.model || TS.sets.length < 2) return false;
   const i = setAtScreen(e.clientX, e.clientY); if (i < 0) return true;
   if (i !== TS.cur) switchSet(i);
+  focusSet(i);   // and the camera turns to it, like the Texture set list's Focus
   setNotice(`Now painting “${TS.sets[i].name}”`, 1800);
   return true;
 }

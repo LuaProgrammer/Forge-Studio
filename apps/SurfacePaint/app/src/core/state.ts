@@ -4,6 +4,8 @@ import type * as THREE from 'three';
 import type { RT } from '../gl/gpu';
 import type { TextStyle } from '../decals/decals';
 
+export interface PathMap { url: string; rel?: string; embedKey?: string; name: string }
+export type PathMode = 'paint' | 'ribbon' | 'fill' | 'smudge' | 'text';
 export const CH = ['color', 'rough', 'metal', 'normal', 'height', 'emis', 'opacity'] as const;
 export type Ch = typeof CH[number];
 export const PAINT_CH: Ch[] = ['color', 'rough', 'metal', 'height', 'emis', 'opacity'];
@@ -85,8 +87,12 @@ export type GeometryMaskState = Record<string, boolean>;
 /** A live path stroke kept in a paint layer: re-painted whenever it is edited. */
 export interface PathStroke {
   id: number; anchors: { p: THREE.Vector3; n: THREE.Vector3; sharp: boolean }[]; visible: boolean;
-  brush: Record<string, any>; ch: BrushMaterial; opts: { closed: boolean; dash: number; gap: number; taperStart: number; taperEnd: number; erase?: boolean; fill?: boolean; outline?: boolean };
+  brush: Record<string, any>; ch: BrushMaterial;
+  opts: { closed: boolean; dash: number; gap: number; taperStart: number; taperEnd: number; erase?: boolean; fill?: boolean; outline?: boolean;
+    mode?: PathMode; stampGap?: number; fillStroke?: boolean; strokeOffset?: number; mapTile?: number };
   radius: number; alpha: BrushAlpha | null;
+  /** Pictures the path paints into channels instead of their plain value (tiled over the UV square). */
+  maps?: Partial<Record<Ch, PathMap>>;
 }
 export interface PaintLayer extends LayerBase { type: 'paint'; rt: Partial<Record<Ch, RT>>; paths?: PathStroke[]; prt?: Partial<Record<Ch, RT>> }
 export interface FillLayer extends LayerBase {
@@ -140,7 +146,11 @@ export const S = {
    *  vertices or wireframe edges (3D view) or UV island borders and corners (2D view) within `px` screen pixels. */
   snap: { on: false, verts: true, edges: true, uv: true, px: 14 },
   sym: { on: false, x: true, y: false, z: false, off: [0, 0, 0] as number[], radial: false, rAxis: 'y' as 'x' | 'y' | 'z', rCount: 6, rSpan: 360, rOff: [0, 0, 0] as number[] },
-  path: { closed: false, dash: 0, gap: 1, taperStart: 0, taperEnd: 0, keep: true, erase: false, fill: false, outline: true,
+  /** Path tool. `mode` is what the selected path does (one at a time, like Substance's path types): paint along it,
+   *  stamp its alpha along it (ribbon), fill its inside (with an optional line pushed outwards), smudge along it,
+   *  or write text along it. */
+  path: { mode: 'paint' as PathMode, closed: false, dash: 0, gap: 1, taperStart: 0, taperEnd: 0, keep: true, erase: false, fill: false, outline: true,
+    stampGap: 1, fillStroke: false, strokeOffset: 0, mapTile: 1, maps: {} as Partial<Record<Ch, PathMap>>,
     textOn: false, textStyle: { text: 'Text along a path', font: 'Arial Black', bold: false, italic: false, color: '#ffffff', outline: 0, outlineColor: '#000000', spacing: 0, lineHeight: 1, align: 'center', arc: 0, offset: 0, flip: false } as TextStyle },
   poly: { angle: 20, mode: 'face' as 'tri' | 'polygon' | 'loop' | 'face' | 'island' | 'element' | 'part', shape: 'click' as 'click' | 'rect' | 'lasso', visibleOnly: true },
   /** Projection tool: an image laid over the 3D view (centre and size in view units, height = 1) and painted through. */

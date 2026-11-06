@@ -5,6 +5,7 @@ import { findLayer } from '../core/state';
 import { S, ToolId, activeLayer, activeEffect, FillLayer, PaintLayer, Layer, MaterialSource, EffectType, EFFECT_LABEL, allLayers, Ch, CH, MaskEffect, CH_LABEL } from '../core/state';
 import { RES, allocResolution, markAll, markDirty, meshMaps, updateAOPreview, bindDisplayMat, display, G } from '../core/core';
 import { M, checkHealth, renderMask } from '../core/model';
+import { particlesBusy, particleFinishNow } from '../painting/particlesim';
 import { undo as hUndo, redo as hRedo, clearHistory, history, H, pushHistory, structEntry, beginGroup, endGroup } from '../core/history';
 import {
   newPaintLayer, newFillLayer, newFolder, insertLayer, deleteLayer, duplicateLayer, clearLayer, clearMaskPaint, materialFromLibrary, setLayerMaterial, mapFor,
@@ -47,7 +48,10 @@ import { LSel, isSelected, clearLayerSelection, multiLayers, deleteSelection, du
 export { switchSet, setVisible };
 
 export function setTool(t: ToolId) { void path; useToolProfile(t); S.tool = t; bus.emit('tool'); }
-export function undo() { if (live.stroke) return; commitParamEdit(); hUndo(); syncLayerTextures(); }
+export function undo() {
+  // a particle brush still running: Undo stops it, and what it painted so far becomes its undo step (undo again to remove it)
+  if (S.tool === 'particle' && particlesBusy()) { particleFinishNow(); toast('Particles stopped: what they painted is kept (Ctrl+Z again removes it)'); return; }
+  if (live.stroke) return; commitParamEdit(); hUndo(); syncLayerTextures(); }
 export function redo() { if (live.stroke) return; commitParamEdit(); hRedo(); syncLayerTextures(); }
 /** Jump to a point in the history panel. */
 export function historyTo(index: number) {
@@ -388,6 +392,22 @@ export function setOpacity(L: Layer, v: number, ch: Ch | 'all' = S.layerCh) {
 // ---------------------------------------------------------------- brush alpha + environment
 /** Each alpha choice cancels one still loading (a later pick, or a preset without an alpha, must not be overwritten). */
 let alphaPick = 0;
+/** Any picture as the brush's alpha (a Library alpha, decal or map, or a file from the PC). */
+export async function setCustomAlpha(img: { url: string; rel?: string; embedKey?: string; name: string }) {
+  leaveStamp(); const pick = ++alphaPick;
+  const tex = await loadTex(img.url);
+  if (pick !== alphaPick) return;
+  if (!tex) { toast('Could not load ' + img.name, 'bad'); return; }
+  let useAlpha = false;
+  try {
+    const im: any = tex.image; const c = document.createElement('canvas'); c.width = 32; c.height = 32; const ctx = c.getContext('2d')!;
+    ctx.drawImage(im, 0, 0, 32, 32); const d = ctx.getImageData(0, 0, 32, 32).data; let lowA = 0;
+    for (let i = 3; i < d.length; i += 4) if (d[i] < 250) lowA++;
+    useAlpha = lowA > 20;
+  } catch { /* keep the brightness */ }
+  S.brush.alpha = { id: 'img:' + (img.rel || img.embedKey || img.url), name: img.name, url: img.url, tex, useAlphaChannel: useAlpha, rel: img.rel, embedKey: img.embedKey } as any;
+  bus.emit('brush'); syncLayerTextures();
+}
 export async function setBrushAlpha(a: LibImage | null, kind: 'alpha' | 'decal' = 'alpha') {
   leaveStamp(); const pick = ++alphaPick;
   if (!a) { S.brush.alpha = null; bus.emit('brush'); syncLayerTextures(); return; }

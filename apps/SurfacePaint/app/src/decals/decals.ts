@@ -363,10 +363,12 @@ function drawDecal(d: Decal, target: RT, coverageOnly = false): boolean {
       if (d.occlude) { const dt = projectorDepth(d.c, d.n, b, sz.hw, sz.hh, reach); u.uDepthT.value = dt.texture; u.uDV.value.copy(ortho.matrixWorldInverse); u.uDP.value.copy(ortho.projectionMatrix); u.uFar.value = ortho.far; }
     }
   }
-  // a mirrored pair stops at the mirror plane, each copy on its own side: the two halves meet in the middle
-  const ax = (d as any).pairAxis as number | undefined; u.uCutSide.value = 0;
-  if ((d as any).pair && ax !== undefined && d.proj !== 'uv' && twinOf(d)) {
-    const plane = (d as any).pairPlane ?? 0; const off = d.c.getComponent(ax) - plane;
+  // a mirrored decal stops at the mirror plane, the decal and its painted reflection each on its own side: the two
+  // halves meet in the middle (old projects' pairs too, until they are folded into one)
+  const mir = (d as any).mir as { axis: number; plane: number } | undefined;
+  const ax = mir ? mir.axis : (d as any).pairAxis as number | undefined; u.uCutSide.value = 0;
+  if (ax !== undefined && d.proj !== 'uv' && (mir || ((d as any).pair && twinOf(d)))) {
+    const plane = mir ? mir.plane : (d as any).pairPlane ?? 0; const off = d.c.getComponent(ax) - plane;
     const side = Math.abs(off) > 1e-6 * (1 + Math.abs(plane)) ? Math.sign(off) : (d as any).copy ? -1 : 1;
     u.uCut.value.set(ax === 0 ? 1 : 0, ax === 1 ? 1 : 0, ax === 2 ? 1 : 0, plane); u.uCutSide.value = side;
   }
@@ -385,6 +387,7 @@ function drawDecalMap(d: Decal, m: DecalMap, ch: Ch, target: RT): boolean {
   try { fillRT(target, [0, 0, 0, 0]); return drawDecal(d, target); } finally { u.uMapMode.value = 0; u.uMapT.value = null; matDecal.blending = THREE.NormalBlending; }
 }
 function renderDecals(L: PaintLayer, holder: Partial<Record<Ch, RT>>, list: Decal[]) {
+  list = withReflections(list);
   if (!decalRT || decalRT.width !== RES) { decalRT?.dispose(); decalRT = makeRT(RES, RES); }
   if (!mapRT || mapRT.width !== RES) { mapRT?.dispose(); mapRT = makeRT(RES, RES, { type: HF }); }
   // a normal texture only while some decal paints normals
@@ -423,6 +426,7 @@ function renderDecals(L: PaintLayer, holder: Partial<Record<Ch, RT>>, list: Deca
 decalHooks.render = renderDecals as any;
 /** Decals in a mask: grey value (mval) where they cover, like brush strokes on the mask. */
 function renderMaskDecals(L: Layer, target: RT, list: Decal[]) {
+  list = withReflections(list);
   if (!decalRT || decalRT.width !== RES) { decalRT?.dispose(); decalRT = makeRT(RES, RES); }
   for (const d of list) {
     if (!drawDecal(d, decalRT, true)) { waiting.add(L); continue; }
@@ -681,53 +685,68 @@ export function mirrorInto(src: Decal, dst: Decal, axis: number, plane: number) 
   Object.assign(dst, JSON.parse(JSON.stringify({ ...rest, uv: src.uv })));
   dst.c = m(src.c, true); dst.n = m(src.n, false).normalize(); dst.t = m(src.t, false).negate().normalize(); dst._wrap = undefined;
 }
-/** Symmetry switched on (or a mirror axis added) with a layer selected: its decals that have no mirrored copy yet get
- *  one on the same layer, kept in step like decals placed with symmetry on (one undo step). Returns how many. */
+// Like Substance: a decal placed with symmetry on is ONE decal that also paints its reflection. The reflection is
+// drawn into the same layer but is not a decal of its own: it cannot be selected or edited, it follows the decal.
+const ghosts = new WeakMap<Decal, Decal>();
+/** The reflection of a mirrored decal, made fresh from it (not part of any list). */
+export function reflectionOf(d: Decal): Decal | null {
+  const m = (d as any).mir as { axis: number; plane: number } | undefined; if (!m || d.proj === 'uv') return null;
+  let g = ghosts.get(d); if (!g) { g = { ...d, c: d.c.clone(), n: d.n.clone(), t: d.t.clone() } as Decal; ghosts.set(d, g); }
+  mirrorInto(d, g, m.axis, m.plane);
+  delete (g as any).mir; (g as any).copy = true; (g as any).mir = { ...m }; (g as any).ghost = true; (g as any).id = -Math.abs(d.id as any) - 1e9; g.name = d.name + ' (mirror)';
+  return g;
+}
+/** A list as it paints: mirrored decals followed by their reflections. Pairs from older projects (two decals kept in
+ *  step) are folded into one mirrored decal first. */
+function withReflections(list: Decal[]): Decal[] {
+  if (list.some((d) => (d as any).pair)) foldPairs(list);
+  if (!list.some((d) => (d as any).mir)) return list;
+  const out: Decal[] = [];
+  for (const d of list) { out.push(d); const g = d.visible === false ? null : reflectionOf(d); if (g) out.push(g); }
+  return out;
+}
+/** Old mirrored pairs → the original with `mir`, the copy removed (data upgrade, no undo step). */
+export function foldPairs(list: Decal[]) {
+  const isCopy = (x: Decal) => !!(x as any).copy || / \(mirror\)$/.test(x.name);
+  for (const d of [...list]) {
+    const k = (d as any).pair; if (!k || !list.includes(d)) continue;
+    const tw = list.find((x) => x !== d && (x as any).pair === k);
+    const ax = (d as any).pairAxis, plane = (d as any).pairPlane ?? 0;
+    if (tw && ax !== undefined) {
+      const copy = isCopy(tw) && !isCopy(d) ? tw : isCopy(d) && !isCopy(tw) ? d : list.indexOf(tw) > list.indexOf(d) ? tw : d;
+      const keep = copy === d ? tw : d;
+      list.splice(list.indexOf(copy), 1); if (DEC.sel === copy) DEC.sel = keep;
+      (keep as any).mir = { axis: ax, plane };
+      for (const x of [keep, copy]) { delete (x as any).pair; delete (x as any).pairAxis; delete (x as any).pairPlane; delete (x as any).copy; }
+    } else { delete (d as any).pair; delete (d as any).pairAxis; delete (d as any).pairPlane; }
+  }
+}
+/** Symmetry switched on (or a mirror axis added) with a layer selected: its decals that are not mirrored yet start
+ *  painting their reflection too (one undo step). Returns how many. */
 export function mirrorUnpaired(axis: number): number {
   const home = currentDecalHome(); const md = M.model; if (!home || !md?.bbox) return 0;
-  const lone = home.list.filter((d) => d.proj !== 'uv' && !twinOf(d)); if (!lone.length) return 0;
+  foldPairs(home.list);
+  const lone = home.list.filter((d) => d.proj !== 'uv' && !(d as any).mir); if (!lone.length) return 0;
   const c = md.bbox.getCenter(new THREE.Vector3()); const sz = md.bbox.getSize(new THREE.Vector3());
   const plane = c.getComponent(axis) + S.sym.off[axis] * sz.getComponent(axis) * 0.5;
-  beginGroup();
-  for (const d of lone) {
-    const key = 'p' + uid(); (d as any).pair = key; (d as any).pairAxis = axis; (d as any).pairPlane = plane;
-    const tw = { ...d, id: uid(), c: d.c.clone(), n: d.n.clone(), t: d.t.clone(), uv: { ...d.uv }, name: d.name + ' (mirror)' } as Decal;
-    mirrorInto(d, tw, axis, plane); (tw as any).copy = true; (tw as any).pair = key; (tw as any).pairAxis = axis; (tw as any).pairPlane = plane;
-    const sel = DEC.sel; addDecal(home.L, tw, home.list); DEC.sel = sel;
-  }
-  endGroup(lone.length === 1 ? 'mirror decal' : `mirror ${lone.length} decals`);
-  bus.emit('decal-sel'); bus.emit('layers');
+  const doIt = () => { for (const d of lone) (d as any).mir = { axis, plane }; schedulePaths(home.L); bus.emit('decal-sel'); bus.emit('layer-props'); };
+  const undoIt = () => { for (const d of lone) delete (d as any).mir; schedulePaths(home.L); bus.emit('decal-sel'); bus.emit('layer-props'); };
+  doIt(); pushHistory(structEntry(lone.length === 1 ? 'mirror decal' : `mirror ${lone.length} decals`, doIt, undoIt));
+  bus.emit('layers');
   return lone.length;
 }
-/** Symmetry switched off (or a mirror axis taken away) with a layer selected: the mirrored copies of its decals go,
- *  the originals stay (one undo step). `axis` null: every copy. Returns how many went. */
+/** Symmetry switched off (or a mirror axis taken away) with a layer selected: its decals stop painting their
+ *  reflection (one undo step). `axis` null: every one. Returns how many. */
 export function unmirrorDecals(axis: number | null): number {
   const home = currentDecalHome(); if (!home) return 0;
-  const copies: Decal[] = []; const keep: Decal[] = [];
-  for (const d of home.list) {
-    const k = (d as any).pair; if (!k || (axis !== null && (d as any).pairAxis !== axis)) continue;
-    if (copies.includes(d) || keep.includes(d)) continue;
-    const tw = twinOf(d); if (!tw || !home.list.includes(tw)) continue;
-    // the copy: marked as one, else the one named "(mirror)", else the later one
-    const isCopy = (x: Decal) => !!(x as any).copy || / \(mirror\)$/.test(x.name);
-    const copy = isCopy(tw) && !isCopy(d) ? tw : isCopy(d) && !isCopy(tw) ? d : home.list.indexOf(tw) > home.list.indexOf(d) ? tw : d;
-    copies.push(copy); keep.push(copy === d ? tw : d);
-  }
-  if (!copies.length) return 0;
-  const before = keep.map((d) => ({ d, pair: (d as any).pair, axis: (d as any).pairAxis, plane: (d as any).pairPlane }));
-  const idx = copies.map((c) => home.list.indexOf(c));
-  const doIt = () => {
-    for (const c of copies) { const i = home.list.indexOf(c); if (i >= 0) home.list.splice(i, 1); if (DEC.sel === c) DEC.sel = null; }
-    for (const b of before) { delete (b.d as any).pair; delete (b.d as any).pairAxis; delete (b.d as any).pairPlane; }
-    schedulePaths(home.L); bus.emit('decal-sel'); bus.emit('layer-props');
-  };
-  const undoIt = () => {
-    copies.forEach((c, j) => { if (!home.list.includes(c)) home.list.splice(Math.min(idx[j], home.list.length), 0, c); });
-    for (const b of before) Object.assign(b.d as any, { pair: b.pair, pairAxis: b.axis, pairPlane: b.plane });
-    schedulePaths(home.L); bus.emit('decal-sel'); bus.emit('layer-props');
-  };
-  doIt(); pushHistory(structEntry(copies.length === 1 ? 'remove mirrored decal' : 'remove mirrored decals', doIt, undoIt));
-  return copies.length;
+  foldPairs(home.list);
+  const hit = home.list.filter((d) => (d as any).mir && (axis === null || (d as any).mir.axis === axis));
+  if (!hit.length) return 0;
+  const was = hit.map((d) => ({ ...(d as any).mir }));
+  const doIt = () => { for (const d of hit) delete (d as any).mir; schedulePaths(home.L); bus.emit('decal-sel'); bus.emit('layer-props'); };
+  const undoIt = () => { hit.forEach((d, i) => { (d as any).mir = { ...was[i] }; }); schedulePaths(home.L); bus.emit('decal-sel'); bus.emit('layer-props'); };
+  doIt(); pushHistory(structEntry(hit.length === 1 ? 'remove decal mirror' : 'remove decal mirrors', doIt, undoIt));
+  return hit.length;
 }
 /** The other decal of a mirrored pair. */
 export function twinOf(d: Decal): Decal | null {

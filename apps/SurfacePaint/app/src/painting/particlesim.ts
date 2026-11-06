@@ -13,7 +13,7 @@ import { S } from '../core/state';
 import { M, modelScale, ensureAdjacency } from '../core/model';
 import { modelMesh, requestRender, view, RES } from '../core/core';
 import { live, endStroke, type Dab, type Hit } from './stroke';
-import { hexToRgb } from '../util';
+import { hexToRgb, h } from '../util';
 
 import { type ParticleSettings, normalizeParticle } from './particlepresets';
 export { PARTICLE_PRESETS, presetSettings, normalizeParticle } from './particlepresets';
@@ -321,12 +321,21 @@ function tickInner(now: number) {
     step(P, dt); acc -= dt; steps++;
   }
   if (steps >= 6) acc = 0;
-  draw();
+  draw(); showTimer(true);
   if (ending && (!parts.length || performance.now() > endBy)) { finish(); return; }
   requestRender();
 }
 let active = false;
-function start() { if (!active) { active = true; last = 0; acc = 0; requestRender(); } }
+function start() { if (!active) { active = true; last = 0; acc = 0; t0 = performance.now(); requestRender(); } }
+// ---------------------------------------------------------------- the elapsed time, at the top of the 3D view while it runs
+let t0 = 0; let timerEl: HTMLElement | null = null; let shownSec = -1;
+function showTimer(on: boolean) {
+  if (!on) { if (timerEl) timerEl.hidden = true; shownSec = -1; return; }
+  if (!timerEl || !timerEl.isConnected) { timerEl = h('div.pt-timer', { role: 'status' }); document.querySelector('.viewport')?.append(timerEl); }
+  const sec = (performance.now() - t0) / 1000; const k = Math.floor(sec * 10); if (k === shownSec && !timerEl.hidden) return; shownSec = k;
+  timerEl.hidden = false;
+  timerEl.innerHTML = `<b>Particles</b> ${sec < 60 ? sec.toFixed(1) + ' s' : Math.floor(sec / 60) + ':' + String(Math.floor(sec % 60)).padStart(2, '0')}` + `<span>${parts.length} live · Ctrl+Z stops</span>`;
+}
 
 /** The brush is over the model (called for every dab while the button is down): emission follows the cursor. */
 export function spawnParticles(hit: Hit, rLocal: number) {
@@ -341,7 +350,7 @@ export function particleFinishNow() { if (live.stroke && (ending || parts.length
 export const particlesBusy = () => ending || parts.length > 0 || cursor.on;
 function finish() {
   while (parts.length) pool.push(parts.pop()!);
-  ending = false; cursor.on = false; active = false; draw();
+  ending = false; cursor.on = false; active = false; draw(); showTimer(false);
   if (live.stroke) endStroke('particles');
 }
 /** For tests: how many particles, how many on the surface, their mean speed. */

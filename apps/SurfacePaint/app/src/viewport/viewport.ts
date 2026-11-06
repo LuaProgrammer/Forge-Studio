@@ -809,7 +809,8 @@ export function showTip(text: string | null, x = 0, y = 0) {
 function pathTip(x: number, y: number, alt: boolean) {
   if (S.tool !== 'path' || S.mode === 'bake' || gesture) { showTip(null); return; }
   const pk = pathPick(x, y);
-  if (pk.anchor >= 0) { const a = path.anchors[pk.anchor]; showTip(alt ? (a.sharp ? 'Alt+click: make it a curve' : 'Alt+click: make it a corner') : 'Drag to move · Alt+click: curve / corner · Ctrl+click: delete', x, y); }
+  if (pk.anchor === 0 && path.anchors.length >= 3 && !S.path.closed && !arcOf() && !alt) showTip('Click to close the path', x, y);
+  else if (pk.anchor >= 0) { const a = path.anchors[pk.anchor]; showTip(alt ? (a.sharp ? 'Alt+click: make it a curve' : 'Alt+click: make it a corner') : 'Drag to move · Alt+click: curve / corner · Ctrl+click: delete', x, y); }
   else if (pk.seg >= 0) showTip('Click to add a point · Shift+drag moves the whole path', x, y);
   else showTip(null);
 }
@@ -957,13 +958,13 @@ function onPointerDown(e: PointerEvent) {
       const hit = raycastAt(x, y); if (!hit) { pathBefore = null; return; }
       gesture = { kind: 'movepath', id: e.pointerId }; pathGate.dragging = true; movePrev = hit.local.clone(); canvas.setPointerCapture(e.pointerId); canvas.style.cursor = 'move'; return;
     }
-    // back on the first point of an open path: close it and finish (like a Bézier pen)
+    // back on the first point of an open path (3 points or more): it closes, and stays selected to edit (like a pen tool)
     if (pk.anchor === 0 && path.anchors.length >= 3 && !S.path.closed && !e.shiftKey && !(e.ctrlKey || e.metaKey) && !isArc) {
       const ps = pathEdit.ps;
-      if (ps) { ps.opts.closed = true; schedulePaths(pathEdit.layer); }
-      S.path.closed = true; bus.emit('path'); commitPathEdit(pathBefore, 'close path'); pathBefore = null;
-      if (ps) finishPath(); else applyPath();   // a live path is kept as it is; otherwise it is painted now, closed
-      S.path.closed = false; bus.emit('brush'); rebuildPathVisual(); return;
+      S.path.closed = true; if (ps) { pathEdit.fresh = false; schedulePaths(pathEdit.layer); }   // the path takes it with its settings (one undo step)
+      bus.emit('path'); commitPathEdit(pathBefore, 'close path'); pathBefore = null;
+      if (!ps) { applyPath(); S.path.closed = false; }   // no live path here (nothing to keep it on): painted now
+      bus.emit('brush'); bus.emit('paths'); rebuildPathVisual(); return;
     }
     if (pk.anchor >= 0) {
       if (e.shiftKey) { path.anchors[pk.anchor].sharp = !path.anchors[pk.anchor].sharp; bus.emit('path'); commitPathEdit(pathBefore, 'corner point'); pathBefore = null; return; }
@@ -983,8 +984,9 @@ function onPointerDown(e: PointerEvent) {
       pathHover.anchor = pk.seg + 1; pathHover.seg = -1;
       gesture = { kind: 'anchor', idx: pk.seg + 1, id: e.pointerId }; pathGate.dragging = true; canvas.setPointerCapture(e.pointerId); bus.emit('path'); return;
     }
-    // a finished path picked again for editing: clicking off it lets go of it first (the next click starts a new path)
-    if (pathEdit.ps && !pathEdit.fresh) { selectPath(null); pathBefore = null; rebuildPathVisual(); return; }
+    // a closed path only has its points edited: clicking off it lets go of it (the next click starts a new path);
+    // an open one picked again carries on from its last point
+    if (pathEdit.ps && S.path.closed) { selectPath(null); pathBefore = null; rebuildPathVisual(); return; }
     const sp = snapScreen(x, y); const hit = raycastAt(sp.x, sp.y); if (!hit) { pathBefore = null; return; }
     path.anchors.push({ p: hit.local.clone(), n: hit.n.clone(), sharp: e.shiftKey });
     gesture = { kind: 'anchor', idx: path.anchors.length - 1, id: e.pointerId }; pathGate.dragging = true; canvas.setPointerCapture(e.pointerId);

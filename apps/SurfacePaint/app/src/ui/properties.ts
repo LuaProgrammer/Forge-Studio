@@ -7,14 +7,14 @@ import { procGrid, procGear } from '../painting/procpanel';
 import { displayUrl } from '../painting/procbrush';
 import { pickScreenColor } from './colorpicker';
 import { xfOf, xfIsIdentity, XF0, type LayerXf } from '../layers/layerxf';
-import { S, S0, CH, Ch, CH_LABEL, CH_DOT, FillLayer, FolderLayer, Layer, MaskEffect, BLENDS, MASK_BLEND_MENU, maskBlendValue, EFFECT_LABEL, activeLayer, activeEffect, allLayers, findLayer } from '../core/state';
+import { S, S0, CH, Ch, CH_LABEL, CH_DOT, FillLayer, FolderLayer, Layer, MaskEffect, BLENDS, MASK_BLEND_MENU, maskBlendValue, EFFECT_LABEL, activeLayer, activeEffect, allLayers, findLayer, type PathMode } from '../core/state';
 import { markAll, meshMaps, G } from '../core/core';
 import { editLayer, commitParamEdit, channelHasMap, markMaskDirty, defaultFill, EFFECT_DEFAULTS, syncLayerTextures, channelMapUrl, colorLinkOf, fillColorHex } from '../layers/layers';
 const FILL0 = defaultFill();
 const PROJ0 = { scale: FILL0.scale, rotation: FILL0.rotation, offsetU: FILL0.offsetU, offsetV: FILL0.offsetV, sharpness: FILL0.sharpness };
 import { needsMeshMap } from '../layers/masks';
 import { applyPath, removeLastPathPoint, path, pickHook, readAt, pathSnap, commitPathEdit, REC, setRecording, clearRecording, recordedCount, replayRecording } from '../painting/stroke';
-import { pathEdit, canLivePath, layerPaths, selectPath, deletePath, togglePathVisible, clearOrDeletePath, finishPath, bakePaths, bakeAnyPaths } from '../paths/paths';
+import { pathEdit, canLivePath, layerPaths, selectPath, deletePath, togglePathVisible, clearOrDeletePath, finishPath, bakePaths, bakeAnyPaths, applySmudgePath, modeOf } from '../paths/paths';
 import { GEN_BY_ID, migrateGen, genDefaults } from '../layers/generators';
 import { arcOf, fitArc, setArc, regenArc, selectAllPoints } from '../paths/pathshape';
 import { arcPlace, sunDirection, setSunDirection } from '../viewport/viewport';
@@ -344,40 +344,112 @@ function toolSection() {
     const live = canLivePath() || !!pathEdit.ps; const list = layerPaths(); const onMask = S.target === 'mask' || activeLayer()?.type === 'fill';
     kids.push(sub('Paths'),
       note(!live ? 'Select a paint layer, a fill layer or a mask to draw paths on it.'
-        : 'Click the model to place points: the stroke appears as you go and stays live. Drag a point to move it, click <b>on the line</b> to add one, <b>Alt-click</b> a point to switch it between curve and corner, <b>Ctrl-click</b> to delete it, <b>Shift-drag</b> the line to move the whole path. Change the brush, alpha or material while a path is selected to restyle it. <b>Enter</b> finishes; click a path later to edit it.' +
+        : 'Click the model to place points: the stroke appears as you go and stays live. Drag a point to move it, click <b>on the line</b> to add one, <b>Alt-click</b> a point to switch it between curve and corner, <b>Ctrl-click</b> to delete it, <b>Shift-drag</b> the line to move the whole path. Change the brush, alpha or material while a path is selected to restyle it. Click the <b>first point</b> to close it. <b>Enter</b> finishes; click a path (here or on the model) to edit it again: an open one carries on from its last point.' +
           (onMask ? ' On a mask it paints white or black (Mask value); erase paths paint black.' : ' Brush strokes on this layer go over it and the eraser removes it; it stays movable until you <b>Bake</b> it.'), 'dim'),
-      list.length ? h('div.pathlist', {}, ...list.map((ps, i) => h('div.path-it' + (ps === pathEdit.ps ? '.on' : ''), { onclick: () => selectPath(ps === pathEdit.ps ? null : ps) },
+      list.length ? h('div.pathlist', {}, ...list.map((ps, i) => h('div.path-it.pi' + (ps === pathEdit.ps ? '.on' : ''), { onclick: () => selectPath(ps === pathEdit.ps ? null : ps) },
         h('button.eye', { type: 'button', title: ps.visible ? 'Hide' : 'Show', html: icon(ps.visible ? 'eye' : 'eyeOff', 13), onclick: (e: MouseEvent) => { e.stopPropagation(); if (e.altKey) { const ps0 = layerPaths(); const only = ps0.every((x) => x.visible === (x === ps)); for (const x of ps0) if (x.visible !== (only ? true : x === ps)) togglePathVisible(x); } else togglePathVisible(ps); } }),
         h('span.path-sw', { style: { background: ps.opts.erase ? 'repeating-linear-gradient(45deg,#555 0 3px,#222 3px 6px)' : onMask ? `rgb(${Math.round((ps.brush.maskValue ?? 1) * 255)},${Math.round((ps.brush.maskValue ?? 1) * 255)},${Math.round((ps.brush.maskValue ?? 1) * 255)})` : ps.ch.color.on ? ps.ch.color.v : '#666' } }),
-        h('span.path-n', { text: ((ps as any).text ? '“' + (ps as any).text.text.slice(0, 14) + '”' : `Path ${i + 1}`) + (ps.opts.erase ? ' (erase)' : '') + (ps.opts.fill ? ' (filled)' : '') }), h('span.dim', { text: `${ps.anchors.length} pts` }),
+        h('span.path-ic', { html: icon(PATH_MODES.find((m) => m.v === modeOf(ps as any))?.icon || 'path', 14), title: PATH_MODES.find((m) => m.v === modeOf(ps as any))?.l }),
+        h('span.path-n', { text: ((ps as any).text ? '“' + (ps as any).text.text.slice(0, 14) + '”' : `Path ${i + 1}`) + (ps.opts.erase ? ' (erase)' : '') + (ps.opts.closed ? ' · closed' : '') }), h('span.dim', { text: `${ps.anchors.length} pts` }),
         h('button.ib.mini', { type: 'button', title: 'Bake this path (it stops being editable)', html: icon('bake', 13), onclick: (e: MouseEvent) => { e.stopPropagation(); bakeAnyPaths([ps]); } }),
         h('button.ib.mini', { type: 'button', title: 'Delete path', html: icon('trash', 13), onclick: (e: MouseEvent) => { e.stopPropagation(); deletePath(ps); } })))) : null,
       list.length ? h('div.row', {}, btn('Bake all paths', () => bakeAnyPaths([...list]), 'small', 'Turns the live paths into ordinary paint, keeping what you erased')) : null,
       h('div.row.between', {}, h('span.path-count.dim', { text: pathCount() }), h('div.row', {}, btn('Remove last', removeLastPathPoint, 'small'),
         btn(pathEdit.ps ? 'Delete path' : 'Clear', clearOrDeletePath, 'small'), btn(pathEdit.ps ? 'Done (Enter)' : 'New path', () => finishPath(), 'small primary'))),
       ...arcControls(),
-      sub('Stroke'),
-      toggleRow('Draw along the line', () => P.outline !== false, (v) => { P.outline = v; bus.emit('path'); renderTool(); }, 'The brush (or its alpha) stamped along the path'),
-      P.outline !== false ? slider({ label: 'Dash', min: 0, max: 6, step: 0.1, def: S0.path.dash, get: () => P.dash, set: (v) => (P.dash = v), fmt: (v) => (v ? v.toFixed(1) + '×' : 'solid'), title: 'Repeat the brush in dashes: with an alpha (e.g. rivets) this makes an array of stamps' }) : null,
-      P.outline !== false ? slider({ label: 'Gap', min: 0.2, max: 6, step: 0.1, def: S0.path.gap, get: () => P.gap, set: (v) => (P.gap = v), fmt: (v) => v.toFixed(1) + '×' }) : null,
-      P.outline !== false ? slider({ label: 'Taper start', min: 0, max: 0.5, def: S0.path.taperStart, get: () => P.taperStart, set: (v) => (P.taperStart = v), fmt: pct }) : null,
-      P.outline !== false ? slider({ label: 'Taper end', min: 0, max: 0.5, def: S0.path.taperEnd, get: () => P.taperEnd, set: (v) => (P.taperEnd = v), fmt: pct }) : null,
-      toggleRow('Closed loop', () => P.closed, (v) => { P.closed = v; bus.emit('path'); renderTool(); }),
-      toggleRow('Fill the inside', () => !!P.fill, (v) => { P.fill = v; if (v) P.closed = true; bus.emit('path'); renderTool(); }, 'Paints the area the closed path surrounds'),
-      toggleRow('Erase along the path', () => P.erase, (v) => { P.erase = v; bus.emit('path'); renderTool(); }, 'Takes paint away instead (black on a mask). Stays live like any path.'),
-      sub('Text along the path'),
-      toggleRow('Write text along the path', () => P.textOn, (v) => { P.textOn = v; renderTool(); }, 'The path draws text instead of brush dabs. Brush size sets the letter height; the material sets its colour.'),
-      ...(P.textOn ? [...textControls(P.textStyle, (_l, fn) => { fn(); }, true),
-        seg([{ v: 'left', l: 'Start', icon: 'alignL' }, { v: 'center', l: 'Middle', icon: 'alignC' }, { v: 'right', l: 'End', icon: 'alignR' }], () => P.textStyle.align, (v) => { P.textStyle.align = v; }, 'Place'),
-        slider({ label: 'Shift along', min: -1, max: 1, def: 0, get: () => P.textStyle.offset ?? 0, set: (v) => { P.textStyle.offset = v; }, fmt: pct }),
-        toggleRow('Read from the other side', () => !!P.textStyle.flip, (v) => { P.textStyle.flip = v; })] : []),
-      sub('Look'),
-      note('Brush size sets the line width (and letter height); the alpha tab picks a stamp shape; the material tab its colour and channels.', 'dim'));
+      ...pathModeControls(),
+      ...pathLook());
   }
   if (S.tool === 'poly') kids.push(...polySection());
   return section(S.tool === 'path' ? 'Path' : 'Polygon fill', kids, { id: 'tool' });
 }
 
+// ---- path modes (like Substance's path types): one at a time, each with its own settings
+const PATH_MODES: { v: PathMode; l: string; icon: string; title: string }[] = [
+  { v: 'paint', l: 'Paint', icon: 'pmPaint', title: 'Paint along the path: the brush (and its alpha) as one stroke' },
+  { v: 'ribbon', l: 'Ribbon', icon: 'pmRibbon', title: 'Stamp the alpha along the path, one after another, each turned with the path' },
+  { v: 'fill', l: 'Fill', icon: 'pmFill', title: 'Fill the inside (an open path is closed with a straight line), with a line around it if you like' },
+  { v: 'smudge', l: 'Smudge', icon: 'pmSmudge', title: 'Smudge the layer along the path, like dragging the Smudge tool along it (Enter does it)' },
+  { v: 'text', l: 'Text', icon: 'text', title: 'Write text along the path' },
+];
+function pathModeControls(): (HTMLElement | null)[] {
+  const P = S.path; const re = () => { bus.emit('path'); renderTool(); };
+  const out: (HTMLElement | null)[] = [sub('Path type'),
+    h('div.pmodes', { role: 'radiogroup', 'aria-label': 'Path type' }, ...PATH_MODES.map((m) => {
+      const b = h('button.pmode' + (P.mode === m.v ? '.on' : ''), { type: 'button', role: 'radio', 'aria-checked': String(P.mode === m.v), title: m.title, html: icon(m.icon, 20) + `<span>${m.l}</span>` });
+      b.addEventListener('click', () => { P.mode = m.v; P.textOn = m.v === 'text'; re(); });
+      return b;
+    })),
+    S.path.closed ? h('div.row.between', {}, h('span.dim', { text: 'Closed path: drag its points to edit it.' }), btn('Open it', () => { P.closed = false; re(); }, 'small ghost', 'Takes away the line from the last point back to the first')) : path.anchors.length >= 3 ? note('Click the first point to close the path.', 'dim') : null];
+  const tapers = () => [slider({ label: 'Taper start', min: 0, max: 0.5, def: S0.path.taperStart, get: () => P.taperStart, set: (v) => (P.taperStart = v), fmt: pct }),
+    slider({ label: 'Taper end', min: 0, max: 0.5, def: S0.path.taperEnd, get: () => P.taperEnd, set: (v) => (P.taperEnd = v), fmt: pct })];
+  const erase = () => toggleRow('Erase instead', () => P.erase, (v) => { P.erase = v; re(); }, 'Takes paint away along the path (black on a mask). Stays live like any path.');
+  if (P.mode === 'paint') out.push(...tapers(), erase());
+  if (P.mode === 'ribbon') out.push(
+    note(S.brush.alpha ? `Stamps <b>${esc(S.brush.alpha.name)}</b> along the path.` : 'Pick an alpha below (or in the Alpha tab) to stamp; without one it stamps round dots.', 'dim'),
+    slider({ label: 'Spacing', min: 0.2, max: 6, step: 0.05, def: 1, get: () => P.stampGap, set: (v) => (P.stampGap = v), fmt: (v) => v.toFixed(2) + '×', title: 'Distance from one stamp to the next, in stamp sizes (1: touching)' }),
+    ...tapers(), erase());
+  if (P.mode === 'fill') out.push(
+    toggleRow('Line around it', () => P.fillStroke, (v) => { P.fillStroke = v; re(); }, 'Also draws the brush along the edge'),
+    P.fillStroke ? slider({ label: 'Line distance', min: -2, max: 8, step: 0.05, def: 0, get: () => P.strokeOffset, set: (v) => (P.strokeOffset = v), fmt: (v) => (v > 0 ? '+' : '') + v.toFixed(2) + '×', title: 'Pushes the line outwards from the filled shape (in brush sizes; negative: inwards)' }) : null,
+    erase());
+  if (P.mode === 'smudge') out.push(
+    note('Smudges the layer along the path when you press <b>Enter</b> (or the button): one undo step, and the path goes.', 'dim'),
+    slider({ label: 'Strength', min: 0, max: 1, def: S0.smudge.strength, get: () => S.smudge.strength, set: (v) => (S.smudge.strength = v), fmt: pct }),
+    pathEdit.ps ? h('div.row', {}, btn('Smudge along it', () => { if (pathEdit.ps) applySmudgePath(pathEdit.ps); }, 'small primary')) : null);
+  if (P.mode === 'text') out.push(...textControls(P.textStyle, (_l, fn) => { fn(); }, true),
+    seg([{ v: 'left', l: 'Start', icon: 'alignL' }, { v: 'center', l: 'Middle', icon: 'alignC' }, { v: 'right', l: 'End', icon: 'alignR' }], () => P.textStyle.align, (v) => { P.textStyle.align = v; }, 'Place'),
+    slider({ label: 'Shift along', min: -1, max: 1, def: 0, get: () => P.textStyle.offset ?? 0, set: (v) => { P.textStyle.offset = v; }, fmt: pct }),
+    toggleRow('Read from the other side', () => !!P.textStyle.flip, (v) => { P.textStyle.flip = v; }));
+  return out;
+}
+/** What the path paints: its channels (each a value or a picture, like Substance's path material) and its alpha. */
+const PATH_CH: Exclude<Ch, 'normal'>[] = ['color', 'height', 'rough', 'metal', 'emis', 'opacity'];
+const PATH_CH_SHORT: Record<string, string> = { color: 'color', height: 'height', rough: 'rough', metal: 'metal', emis: 'emiss', opacity: 'op' };
+function pathLook(): (HTMLElement | null)[] {
+  const P = S.path; if (P.mode === 'smudge') return [];
+  const re = () => { drawPreviews(); bus.emit('path'); renderTool(); };
+  const maps = (P.maps ||= {});
+  const chips = h('div.chtgl.pathch', { role: 'group', 'aria-label': 'Channels the path paints' }, ...PATH_CH.map((ch) => {
+    const on = S.ch[ch].on;
+    const b = h('button.chtg' + (on ? '.on' : ''), { type: 'button', 'aria-pressed': String(on), title: (on ? 'Stop painting ' : 'Paint ') + CH_LABEL[ch].toLowerCase(), text: PATH_CH_SHORT[ch] });
+    b.addEventListener('click', () => { S.ch[ch].on = !on; if (ch === 'opacity' && !on && S.ch.opacity.v > 0.5) S.ch.opacity.v = 0; re(); });
+    return b;
+  }));
+  const blocks = PATH_CH.filter((ch) => S.ch[ch].on).map((ch) => {
+    const m = maps[ch];
+    const thumb = m ? h('span.slot-thumb', {}, h('img', { src: m.url, alt: '' })) : ch === 'color' ? h('span.slot-thumb', {}, h('span.swatch', { style: { background: S.ch.color.v } })) : null;
+    const clear = m ? h('button.ib.mini', { type: 'button', title: 'Remove the picture (back to a value)', html: icon('close', 11) }) : null;
+    clear?.addEventListener('click', (e) => { e.stopPropagation(); delete maps[ch]; re(); });
+    const slot = h('div.slot.chslot' + (m ? '.mapped' : '.nothumb'), { role: 'button', tabindex: 0, title: `${CH_LABEL[ch]}: click to pick a picture, or drop one here` },
+      h('span.chdot', { style: { background: CH_DOT[ch] } }), thumb || '',
+      h('div.slot-text', {}, h('div.slot-name', { text: CH_LABEL[ch] }), h('div.slot-sub', { text: m ? m.name + ' · tiled' : (ch === 'color' ? 'Plain colour' : 'Plain value') + ' · drop a picture here' })), clear || '');
+    const set = (img: ChannelImage) => { maps[ch] = { url: img.url, rel: img.rel, embedKey: img.embedKey, name: img.name }; getTex(img.url); re(); };
+    slot.addEventListener('click', () => pickAnyImage(slot, ch, set));
+    slot.addEventListener('dragover', (e) => { const t = e.dataTransfer?.types || []; if (t.includes(ASSET_MIME) || t.includes('Files')) { e.preventDefault(); slot.classList.add('drop'); } });
+    slot.addEventListener('dragleave', () => slot.classList.remove('drop'));
+    slot.addEventListener('drop', (e) => { slot.classList.remove('drop'); e.preventDefault(); const img = droppedImage(e, ch); if (img) set(img); });
+    const ctl = m ? null : ch === 'color' ? colorBlock(() => S.ch.color.v, (c) => { S.ch.color.v = c; drawPreviews(); }, () => {}, () => {}, S0.ch.color.v)
+      : slider({ label: CH_LABEL[ch], min: 0, max: 1, def: (S0.ch as any)[ch].v, get: () => S.ch[ch].v, set: (v) => { S.ch[ch].v = v; drawPreviews(); }, fmt: (v) => (ch === 'height' ? (Math.abs(v - 0.5) < 0.005 ? 'flat' : (v > 0.5 ? '+' : '') + ((v - 0.5) * 2).toFixed(2)) : v.toFixed(2)) });
+    return h('div.chblock', {}, slot, ctl || '');
+  });
+  // the alpha: any picture (Library alpha, decal, a material map, or a file from the PC)
+  const a = S.brush.alpha;
+  const aSlot = h('div.slot' + (a ? '' : '.empty'), { role: 'button', tabindex: 0, title: 'Click to pick an alpha (also a picture from your PC), or drop one here' },
+    h('span.slot-thumb', {}, a ? h('img', { src: displayUrl(a.url), alt: '' }) : h('span.round-dot')),
+    h('div.slot-text', {}, h('div.slot-name', { text: a ? a.name : 'Round brush' }), h('div.slot-sub', { text: a ? 'Alpha · click to change' : 'No alpha · click to pick one' })),
+    a ? iconBtn('close', 'Back to the round brush', (e) => { e.stopPropagation(); C.setBrushAlpha(null); }) : '');
+  aSlot.addEventListener('click', () => pickAnyImage(aSlot, 'opacity', (img) => C.setCustomAlpha(img)));
+  aSlot.addEventListener('dragover', (e) => { const t = e.dataTransfer?.types || []; if (t.includes(ASSET_MIME) || t.includes('Files')) { e.preventDefault(); aSlot.classList.add('drop'); } });
+  aSlot.addEventListener('dragleave', () => aSlot.classList.remove('drop'));
+  aSlot.addEventListener('drop', (e) => { aSlot.classList.remove('drop'); e.preventDefault(); const img = droppedImage(e, 'opacity'); if (img) C.setCustomAlpha(img); });
+  const anyMap = PATH_CH.some((ch) => S.ch[ch].on && maps[ch]);
+  return [sub('Path material'), chips, ...blocks,
+    anyMap ? slider({ label: 'Picture tiling', min: 0.1, max: 32, step: 0.1, curve: 'log', def: 1, get: () => P.mapTile, set: (v) => { P.mapTile = v; }, fmt: (v) => v.toFixed(1) + '×', title: 'How many times the channel pictures repeat over the texture' }) : null,
+    P.mode !== 'text' && !(P.mode === 'fill' && !P.fillStroke) ? sub('Alpha') : null,
+    P.mode !== 'text' && !(P.mode === 'fill' && !P.fillStroke) ? aSlot : null,
+    note('Brush size sets the line width (and letter height).', 'dim')];
+}
 export const POLY_MODES: { v: 'tri' | 'polygon' | 'loop' | 'face' | 'island' | 'element' | 'part'; l: string; t: string; icon?: string }[] = [
   { v: 'tri', icon: 'pTri', l: 'Triangle', t: 'Exactly the triangle you click' },
   { v: 'polygon', icon: 'pPoly', l: 'Polygon', t: 'The quad or n-gon you click, as it was modelled' },
@@ -491,16 +563,19 @@ function colorBlock(get: () => string, set: (c: string) => void, start: () => vo
   const hex = h('input.txt.mono.cb-hex', { type: 'text', value: get().toUpperCase(), spellcheck: 'false', 'aria-label': 'Hex colour' }) as HTMLInputElement;
   hex.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') hex.blur(); });
   hex.addEventListener('change', () => { const v = hex.value.trim().replace(/^#?/, '#'); if (/^#[0-9a-f]{6}$/i.test(v)) apply(v.toLowerCase()); else hex.value = get().toUpperCase(); });
-  const pick = btn('Pick from model', () => {
+  // compact like Substance's: one colour bar, its hex, and small buttons (from the model, from the screen, palette, reset)
+  const pick = iconBtn('sphere', 'Take the colour from a spot on the model', () => {
     toast('Click the model to take its colour'); (document.getElementById('gl') as HTMLElement).style.cursor = 'crosshair';
     pickHook.fn = (uv) => { const [r, g, b] = readAt(G.out.color, uv); apply(rgbToHex(r, g, b)); };
-  }, 'small ghost', 'Take the colour from a spot on the model');
-  const fromScreen = btn('', async () => { const v = await pickScreenColor(); if (v) apply(v.toLowerCase()); }, 'small ghost', 'Pick a colour from anywhere on the screen (also outside SurfacePaint)');
-  fromScreen.innerHTML = icon('picker', 14);
-  // just the picker, hex and eyedropper (no swatches)
-  const reset = def ? btn('Reset', () => apply(def), 'small ghost', 'Back to the default colour ' + def.toUpperCase()) : null;
+  });
+  const fromScreen = iconBtn('picker', 'Pick a colour from anywhere on the screen (also outside SurfacePaint)', async () => { const v = await pickScreenColor(); if (v) apply(v.toLowerCase()); });
+  const reset = def ? iconBtn('undo', 'Back to the default colour ' + def.toUpperCase(), () => apply(def)) : null;
   if (reset && get().toLowerCase() === def.toLowerCase()) reset.hidden = true;
-  return h('div.cblock', {}, h('div.cb-top', {}, big, h('div.cb-side', {}, hex, h('div.row', {}, pick, fromScreen, reset || ''))), paletteStrip(apply, get));
+  let palOn = false; try { palOn = localStorage.getItem('sp.cb.pal') === '1'; } catch { /* */ }
+  const pal = paletteStrip(apply, get); pal.hidden = !palOn;
+  const palBtn = iconBtn('palette', 'Show the colour palettes', () => { palOn = !palOn; pal.hidden = !palOn; palBtn.classList.toggle('on', palOn); try { localStorage.setItem('sp.cb.pal', palOn ? '1' : '0'); } catch { /* */ } });
+  palBtn.classList.toggle('on', palOn);
+  return h('div.cblock.compact', {}, h('div.cb-row', {}, big, hex, pick, fromScreen, palBtn, reset || ''), pal);
 }
 
 // ---------------------------------------------------------------- fill layers

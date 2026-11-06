@@ -42,6 +42,12 @@ export async function buildProjectZip(): Promise<Blob> {
   commitParamEdit();
   const zip = new JSZip(); const tmp = new Map<number, THREE.WebGLRenderTarget>();
   const embeds = new Set<string>(); let n = 0;
+  // a path's alpha and channel pictures from the PC go inside the project (their blob url means nothing next time)
+  const pathOut = (ps: any) => {
+    const o: any = pathJSON(ps);
+    for (const img of [o.alpha, ...Object.values(o.maps || {})] as any[]) { if (!img) continue; if (img.embedKey) { embeds.add(img.embedKey); delete img.url; } }
+    return o;
+  };
   const ser = async (L: Layer): Promise<any> => {
     const i = n++;
     const meta: any = { id: L.id, name: L.name, type: L.type, visible: L.visible, chb: L.chb, cho: L.cho, files: {}, link: (L as any).link || undefined, anchor: L.anchor || undefined, anchorName: (L as any).anchorName || undefined, geo: L.geo || undefined, cfx: (L as any).cfx?.length ? (L as any).cfx : undefined, tone: (L as any).tone || undefined, xf: (L as any).xf || undefined, tag: (L as any).tag || undefined };
@@ -57,7 +63,7 @@ export async function buildProjectZip(): Promise<Blob> {
       }
     }
     if (L.type === 'paint') for (const k in L.rt) { const file = `layers/${i}_${k}.png`; zip.file(file, await rtPng(L.rt[k as keyof typeof L.rt]!, k === 'height', tmp)); meta.files[k] = file; }
-    if (L.type === 'paint' && L.paths?.length) meta.paths = L.paths.map(pathJSON);
+    if (L.type === 'paint' && L.paths?.length) meta.paths = L.paths.map(pathOut);
     const decOut = (d: Decal) => {
       const o: any = decalJSON(d); o.src = { ...d.src };
       if (d.src.embedKey) { embeds.add(d.src.embedKey); delete o.src.url; } else if (d.src.rel) delete o.src.url;
@@ -73,7 +79,7 @@ export async function buildProjectZip(): Promise<Blob> {
     if (L.mask) {
       meta.mask = { enabled: L.mask.enabled, base: L.mask.base, invert: !!L.mask.invert, effects: [] };
       for (const [j, e] of L.mask.effects.entries()) {
-        const em: any = { id: e.id, type: e.type, name: e.name, visible: e.visible, opacity: e.opacity, blend: e.blend, p: e.p, paths: (e as any).paths?.length ? (e as any).paths.map(pathJSON) : undefined, decals: (e as any).decals?.length ? (e as any).decals.map(decOut) : undefined };
+        const em: any = { id: e.id, type: e.type, name: e.name, visible: e.visible, opacity: e.opacity, blend: e.blend, p: e.p, paths: (e as any).paths?.length ? (e as any).paths.map(pathOut) : undefined, decals: (e as any).decals?.length ? (e as any).decals.map(decOut) : undefined };
         if (e.rts.m) { em.file = `layers/${i}_mask_${j}.png`; zip.file(em.file, await rtPng(e.rts.m, false, tmp)); }
         meta.mask.effects.push(em);
       }
@@ -171,6 +177,20 @@ async function openProjectBlobNow(blob: Blob, projectName: string | null) {
   setModel(md); buildSets(md);
   const missing: string[] = [];
   const perCh = (v: number) => Object.fromEntries(CH.map((c) => [c, v])) as Record<Ch, number>;
+  const pathsIn = async (arr: any[]) => {
+    const out = [];
+    for (const o of arr) {
+      for (const img of [o.alpha, ...Object.values(o.maps || {})] as any[]) {
+        if (!img) continue;
+        if (img.embedKey) { const f = zip.file(`images/${img.embedKey}`); if (f) { const b = await f.async('blob'); embedBlobs.set(img.embedKey, b); img.url = URL.createObjectURL(b); } else missing.push(img.name || 'a path picture'); }
+        else if (img.rel && !img.url) img.url = api.libUrl(img.rel);
+      }
+      if (o.alpha && !o.alpha.url) o.alpha = null;
+      for (const [k, m] of Object.entries(o.maps || {})) if (!(m as any)?.url) delete o.maps[k];
+      out.push(pathFromJSON(o));
+    }
+    return out;
+  };
   const decIn = async (arr: any[]) => {
     const list: Decal[] = [];
     for (const o of arr) {
@@ -206,7 +226,7 @@ async function openProjectBlobNow(blob: Blob, projectName: string | null) {
     } else {
       const Pl = newPaintLayer(meta.name);
       for (const k in meta.files || {}) { if (!(Pl.rt as any)[k]) (Pl.rt as any)[k] = layerRT(k); await loadInto(zip, meta.files[k], (Pl.rt as any)[k], k === 'height' ? 3 : 0); }
-      if (meta.paths?.length) Pl.paths = meta.paths.map(pathFromJSON);
+      if (meta.paths?.length) Pl.paths = await pathsIn(meta.paths);
       if (meta.decals?.length) (Pl as any).decals = await decIn(meta.decals);
       if (meta.decalLayer) (Pl as any).decalLayer = true;
       L = Pl;
@@ -218,7 +238,7 @@ async function openProjectBlobNow(blob: Blob, projectName: string | null) {
       for (const em of meta.mask.effects || []) {
         const e = newEffect(em.type, em.p); Object.assign(e, { name: em.name || '', visible: em.visible ?? true, opacity: em.opacity ?? 1, blend: em.blend ?? 0 });
         if (em.file && e.rts.m) await loadInto(zip, em.file, e.rts.m, 0);
-        if (em.paths?.length) (e as any).paths = em.paths.map(pathFromJSON);
+        if (em.paths?.length) (e as any).paths = await pathsIn(em.paths);
         if (em.decals?.length) (e as any).decals = await decIn(em.decals);
         if (e.type === 'fill' && e.p.imageUrl && e.p.imageRel) e.p.imageUrl = api.libUrl(e.p.imageRel);
         L.mask.effects.push(e);

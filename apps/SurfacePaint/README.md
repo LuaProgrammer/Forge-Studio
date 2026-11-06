@@ -171,9 +171,13 @@ Hover a tool in the tool strip for a card that explains it and how to use it (it
 - **Transform** (Properties, every paint layer, fill layer and folder): offset, rotation and scale in the UV square, mirror X / Y, *Repeat* or *Empty* where the content leaves a gap, and *Move the mask too*. A folder's transform moves everything inside it. On a paint layer, *Apply to the paint* moves the pixels for good so new strokes land under the cursor again.
 - **Texture set resolution**: the size beside each set in the Texture set list is a menu; each set can have its own size (Texture set settings › Size changes the selected set, *Use this size for every set* all of them).
 - **Texture sets in the viewport**: hovering a set in the list hatches it in blue on the model. Hold **Ctrl+Alt** over the model to see which set is under the cursor; **Ctrl+Alt+click** paints that set. With a brush over another set, a note at the bottom says so. Right-click a set › *Focus the camera on it*.
-- **Folders** show a rounded folder icon with the fold arrow inside; click it (or double-click the row) to fold or unfold. Its colour tag colours the icon (white without one). New folders, smart materials included, start folded; *Group into folder* keeps the grouped layers in view.
+- **Folders** show a two-tone rounded folder icon with the fold arrow inside, at the left of the row beside the eye (a wide click target); click it (or double-click the row) to fold or unfold. Its colour tag colours the icon (white without one). New folders, smart materials included, start folded; *Group into folder* keeps the grouped layers in view.
 - **Sub-layers**: a layer with mask effects has an arrow on the left, beside its eye, that shows or hides them (double-clicking the row does too).
 - **Dropping assets on the model**: with several texture sets, the set under the cursor is outlined as a wireframe while you drag a material, smart material, smart mask, generator or filter; it lands in that set, which becomes the one being painted. Hold Ctrl to apply a material only to the part under the cursor.
+- **Particle brush**: an elapsed timer shows at the top of the 3D view while particles run. **Ctrl+Z** while it runs stops it; what it painted so far stays as one undo step (Ctrl+Z again removes it).
+- **Colours** are one compact row like Substance's: the colour bar, its hex, pick from the model, pick from the screen, and the palettes behind their own button.
+- **Ctrl+Alt+click** a texture set on the model also turns the camera to it.
+- **Mirrored decals** (placed with symmetry on) are one decal that also paints its reflection in the same layer, like Substance: the reflection can't be selected or edited, it follows the decal. *Stop mirroring* in the decal's settings takes it away. Mirrored pairs from older projects are folded into one when they are opened.
 - **Fill normal as a colour**: with no normal map, a fill layer's Normal channel is one colour (#8080FF is flat; more red tilts it right, more green up), like Substance's uniform normal.
 - **Layer effects** (right-click › *Add layer effect*, or the Effects tab): Hue / saturation, Levels, Brightness / contrast, Blur, Sharpen, Warp and Invert on the layer's own paint or fill, before it blends. Layers with effects show a purple **fx**.
 - **Fill projection**: UV, tri-planar, planar, spherical or cylindrical (with the axis).
@@ -232,13 +236,21 @@ Right-click a layer › **Add anchor point** to capture the stack as it looks at
 
 ## Paths
 
-Click back on the first point of an open path to close it and finish it, like a Bézier pen. With symmetry on, a path keeps the symmetry it was drawn with: its outline, filled inside and text are mirrored (text on a mirrored copy still reads the right way round).
+With 3 points or more, click back on the first point to **close** the path (there is no Closed checkbox any more); it stays selected so you can keep editing it (*Open it* in the Path section opens it again). Selecting a path (in the list or by clicking its line) puts it straight into editing: an open path carries on from its last point when you click the model, a closed one only has its points edited (clicking off it lets go). With symmetry on, a path keeps the symmetry it was drawn with: its outline, filled inside and text are mirrored (text on a mirrored copy still reads the right way round).
 
 Tool 3. Paths are live on paint layers and in masks, like Substance's paint along path: what you draw shows on the model while you edit, and moving a point repaints it. Paint and erase over them freely; **Bake** turns a path into ordinary paint.
 
 - Click the model to add points; drag points to move them (they turn orange under the cursor).
 - Click on the line to insert a point, then drag it to bend the curve. **Alt+click** a point to switch it between a curve and a sharp corner (hold Alt over it for a hint), Ctrl-click to delete it, Shift-drag the line to move the whole path.
-- While a path is selected, changing the brush size, shape, material or the dash/taper settings restyles it.
+- **Path type** (one at a time, buttons with icons, for the selected path):
+  - **Paint**: the brush and its alpha as one stroke along the path (taper start / end).
+  - **Ribbon**: the alpha stamped along the path one stamp after another, each turned with it (*Spacing* in stamp sizes).
+  - **Fill**: the inside filled (an open path is closed with a straight line); *Line around it* adds the brush along the edge, and *Line distance* pushes that line outwards (or inwards).
+  - **Smudge**: smudges the layer along the path when you press Enter or *Smudge along it* (one undo step; the path goes).
+  - **Text**: text along the path.
+  Paint, Ribbon and Fill can *Erase instead*.
+- **Path material**: chips choose the channels the path paints (color, height, rough, metal, emissive, opacity). Each channel is a plain value or a **picture** (click or drop one on it: a Library map, an alpha, a decal or a file from your PC), tiled over the texture (*Picture tiling*). The **Alpha** slot takes any picture too, also a file from your PC; pictures from your PC are saved inside the project.
+- While a path is selected, changing the brush size, shape, material or the path settings restyles it.
 - Enter (or Done) finishes the path. Click any path's line later to edit it again; the Tool section lists the layer's paths with show/hide and delete.
 - Parts of a path behind the model are drawn faintly, so you can tell which side you are editing.
 - The Stroke options: *Draw along the line* (brush dabs, with dash, gap and tapers), *Closed loop*, *Fill the inside* (fills the closed shape with the current material or mask value) and *Erase along the path* (removes paint, or paints black in a mask, wherever the path goes, and stays live too).

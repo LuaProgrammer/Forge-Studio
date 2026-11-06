@@ -5,13 +5,13 @@
 import { useToolProfile } from '../painting/toolprofiles';
 import { arcJSON, arcOf, arcFromJSON, setArc, clearXform } from './pathshape';
 import * as THREE from 'three';
-import { S, PaintLayer, PathStroke, PAINT_CH, Ch, Layer, MaskEffect, activeLayer, activeEffect, allLayers } from '../core/state';
+import { S, PaintLayer, PathStroke, PathMode, PAINT_CH, Ch, Layer, MaskEffect, activeLayer, activeEffect, allLayers } from '../core/state';
 import { G, layerRT, markDirty, markAll, requestRender } from '../core/core';
 import { fillRT, newUid, pixelEdit, copyInto } from '../layers/layers';
-import { pass, RT } from '../gl/gpu';
-import { matCommit, matUnder } from '../gl/shaders';
+import { pass, RT, makeRT } from '../gl/gpu';
+import { matCommit, matUnder, passMat } from '../gl/shaders';
 import { symActive } from '../painting/symmetry';
-import { live, path, pathCurve, pathDabs, flushDabs, chValue, symVariants, brushRadiusAt, pathHooks, Anchor, pathSnap, maskTarget } from '../painting/stroke';
+import { live, path, pathCurve, pathDabs, snapToSurface, smudgeAlong, flushDabs, chValue, symVariants, brushRadiusAt, pathHooks, Anchor, pathSnap, maskTarget } from '../painting/stroke';
 import { pushHistory, structEntry, beginGroup, endGroup, bumpRev } from '../core/history';
 import { bus } from '../util';
 import { getTex } from '../core/textures';
@@ -19,9 +19,28 @@ import { getTex } from '../core/textures';
 export const pathEdit = { layer: null as Layer | null, ps: null as PathStroke | null, fresh: false }; // fresh: still being drawn (clicks add points)
 const brushKeys = ['size', 'hardness', 'flow', 'opacity', 'spacing', 'angle', 'stretch', 'skew', 'angleJitter', 'followPath', 'sizeJitter', 'flowJitter', 'posJitter', 'maskValue'] as const;
 const snapBrush = () => Object.fromEntries(brushKeys.map((k) => [k, (S.brush as any)[k]]));
-const snapOpts = () => ({ closed: S.path.closed, dash: S.path.dash, gap: S.path.gap, taperStart: S.path.taperStart, taperEnd: S.path.taperEnd, erase: S.path.erase, fill: S.path.fill, outline: S.path.outline });
-/** Text along the path (when that option is on): a copy of the text settings. */
-const snapText = () => (S.path.textOn ? { ...S.path.textStyle } : undefined);
+const snapOpts = () => ({ mode: S.path.mode, closed: S.path.closed, dash: 0, gap: S.path.gap, taperStart: S.path.taperStart, taperEnd: S.path.taperEnd, erase: S.path.erase,
+  fill: S.path.mode === 'fill', outline: S.path.mode !== 'fill' || S.path.fillStroke, stampGap: S.path.stampGap, fillStroke: S.path.fillStroke, strokeOffset: S.path.strokeOffset, mapTile: S.path.mapTile });
+/** Text along the path (its Text mode): a copy of the text settings. */
+const snapText = () => (S.path.mode === 'text' ? { ...S.path.textStyle } : undefined);
+const snapMaps = () => JSON.parse(JSON.stringify(S.path.maps || {}));
+/** What a path does, for paths made before the modes (from its old switches). */
+export function modeOf(ps: { opts: PathStroke['opts']; text?: unknown }): PathMode {
+  const o = ps.opts as any; if (o.mode) return o.mode;
+  if (ps.text) return 'text';
+  if (o.fill) return 'fill';
+  if (o.dash > 0) return 'ribbon';
+  return 'paint';
+}
+/** A path's settings into the Path tool's (selecting a path, undo). */
+function loadPathSettings(ps: PathStroke) {
+  const o: any = ps.opts; const mode = modeOf(ps as any);
+  Object.assign(S.path, { erase: false, fill: false, outline: true, stampGap: 1, fillStroke: false, strokeOffset: 0, mapTile: 1 }, o, { mode });
+  if (mode === 'ribbon' && !o.stampGap && o.dash > 0) S.path.stampGap = Math.max(0.2, (o.dash + o.gap) / Math.max(0.2, o.dash));   // old dashes
+  if (mode === 'fill' && o.mode === undefined) S.path.fillStroke = o.outline !== false;
+  S.path.maps = JSON.parse(JSON.stringify(ps.maps || {}));
+  const tx = (ps as any).text; S.path.textOn = !!tx; if (tx) S.path.textStyle = { ...tx };
+}
 
 // ---------------------------------------------------------------- where paths live
 // On a paint layer's content (L.paths) or on a mask's paint effect (e.paths), so every path stays live:
@@ -100,22 +119,57 @@ function mirroredPath(ps: PathStroke, m: THREE.Matrix4, i: number): PathStroke {
   Object.assign(c, ps, { anchors: A, _pc: c._pc, _copies: undefined });
   return c as PathStroke;
 }
-/** Coverage of one path in G.stroke: brush dabs along it (or text), plus its filled inside when asked. */
+/** A closed curve pushed outwards over the surface by `dist` (the Fill mode's line, set apart from the shape). */
+function offsetCurve(pts: THREE.Vector3[], dist: number): THREE.Vector3[] {
+  if (Math.abs(dist) < 1e-9 || pts.length < 3) return pts;
+  const c = new THREE.Vector3(); pts.forEach((p) => c.add(p)); c.multiplyScalar(1 / pts.length);
+  const n = pts.length; const out: THREE.Vector3[] = [];
+  for (let i = 0; i < n; i++) {
+    const p = pts[i]; const sn = snapToSurface(p); const nrm = sn ? sn.n : new THREE.Vector3(0, 1, 0);
+    const t = pts[(i + 1) % n].clone().sub(pts[(i - 1 + n) % n]);
+    const side = t.clone().cross(nrm); if (side.lengthSq() < 1e-16) { out.push(p.clone()); continue; }
+    side.normalize(); if (side.dot(p.clone().sub(c)) < 0) side.negate();
+    const q = p.clone().addScaledVector(side, dist); const s2 = snapToSurface(q); out.push(s2 ? s2.p : q);
+  }
+  return out;
+}
+/** Coverage of one path in G.stroke, by its mode: brush dabs along it (Paint), its alpha stamped along it (Ribbon),
+ *  its inside with an optional line pushed outwards (Fill), or text along it (Text). Smudge paths paint nothing. */
 function strokeCoverage(L: Layer, ps: PathStroke) {
   fillRT(G.stroke, [0, 0, 0, 0]);
-  const text = (ps as any).text; const outline = ps.opts.outline !== false || !ps.opts.fill;
-  const dabs = text || !outline ? [] : pathDabs(pathCurve(ps.anchors, ps.opts.closed), { ...ps.opts, radius: ps.radius });
+  const mode = modeOf(ps as any); const o: any = ps.opts;
+  if (mode === 'smudge') return;
+  const text = mode === 'text' ? (ps as any).text : null;
+  let dabs: any[] = [];
+  if (mode === 'paint') dabs = pathDabs(pathCurve(ps.anchors, o.closed), { taperStart: o.taperStart, taperEnd: o.taperEnd, radius: ps.radius });
+  else if (mode === 'ribbon') {
+    // one stamp of the alpha every (size × gap) along the path, each turned with it
+    const keep = S.brush.spacing; S.brush.spacing = Math.max(0.1, 2 * (o.stampGap ?? 1));
+    try { dabs = pathDabs(pathCurve(ps.anchors, o.closed), { taperStart: o.taperStart, taperEnd: o.taperEnd, radius: ps.radius }); } finally { S.brush.spacing = keep; }
+  } else if (mode === 'fill' && o.fillStroke && ps.anchors.length >= 2) {
+    const ring = pathCurve(ps.anchors, true); const closedRing = ring.length > 2 ? [...offsetCurve(ring, (o.strokeOffset || 0) * ps.radius * 2)] : ring;
+    if (closedRing.length > 2) closedRing.push(closedRing[0].clone());
+    dabs = pathDabs(closedRing, { radius: ps.radius });
+  }
   // mirrored like a brush stroke when symmetry was on while it was drawn (the symmetry is kept with the path)
   const variants = (ps as any).sym ? symVariants((ps as any).sym) : [new THREE.Matrix4()];
   live.stroke = { layer: L, mode: 'paint', modeCode: 0, keys: [], chs: [], values: {}, opacity: 1, variants, useDepth: false,
     pending: dabs, any: false, alpha: alphaTex(ps, L), alphaA: !!ps.alpha?.useAlphaChannel, effect: null, maskValue: 1, holder: {} as any, pending2: [] };
   flushDabs(); live.stroke = null;
-  // text and the filled inside are drawn once per symmetry copy (the outline's dabs are mirrored by flushDabs)
+  // text and the filled inside are drawn once per symmetry copy (the dabs are mirrored by flushDabs)
   variants.forEach((m, i) => {
     const P = i === 0 ? ps : mirroredPath(ps, m, i);
     if (text) pathHooks2.text(L as PaintLayer, P, G.stroke);
-    if (ps.opts.fill && ps.anchors.length >= 3) pathHooks2.fill(L, P, G.stroke);
+    if (mode === 'fill' && ps.anchors.length >= 3) pathHooks2.fill(L, P, G.stroke);
   });
+}
+// a channel picture tiled over the UV square (what a path paints instead of the channel's plain value)
+const matTile = passMat(`uniform sampler2D uT; uniform float uTile; varying vec2 vUv; void main(){ vec4 t = texture2D(uT, fract(vUv*uTile)); gl_FragColor = vec4(t.rgb, 1.0); }`, { uT: { value: null }, uTile: { value: 1 } });
+let tileRT: RT | null = null;
+function tiledMap(url: string, tile: number): THREE.Texture | null {
+  const t = getTex(url); if (!t) return null;
+  if (!tileRT || tileRT.width !== G.stroke.width) { tileRT?.dispose(); tileRT = makeRT(G.stroke.width, G.stroke.height); }
+  matTile.uniforms.uT.value = t; matTile.uniforms.uTile.value = Math.max(0.05, tile); pass(matTile, tileRT); return tileRT.texture;
 }
 /** Paint the given paths (and decals) of a layer into `holder` (cleared first). */
 export function renderPathsInto(L: PaintLayer, holder: Partial<Record<Ch, RT>>, paths: PathStroke[], decals: any[] = []) {
@@ -134,8 +188,13 @@ export function renderPathsInto(L: PaintLayer, holder: Partial<Record<Ch, RT>>, 
     const u = matCommit.uniforms; u.uStroke.value = G.stroke.texture; u.uOpacity.value = ps.brush.opacity ?? 1; u.uMode.value = 0;
     for (const k of keys) {
       const old = holder[k as Ch]!; const nu = layerRT(k);
+      // a picture for this channel: its colour (base colour) or its brightness (the others), else the plain value
+      const pm = (ps.maps as any)?.[k]; const mt = pm?.url ? tiledMap(pm.url, (ps.opts as any).mapTile ?? 1) : null;
+      if (pm?.url && !mt) waitingTex.add(L);
+      u.uSrcTex.value = mt; u.uSrcMode.value = mt ? (k === 'color' ? 1 : 3) : 0; u.uSrcOff.value.set(0, 0);
       u.uOld.value = old.texture; u.uVal.value.fromArray(values[k]); pass(matCommit, nu); old.dispose(); holder[k as Ch] = nu;
     }
+    u.uSrcTex.value = null; u.uSrcMode.value = 0;
   }
   Object.assign(S.brush, keepBrush); S.ch = keepCh;
 }
@@ -241,14 +300,15 @@ export function renderAllPaths() { for (const L of allLayers()) if (hasPaths(L))
 export function pathJSON(ps: PathStroke) {
   return {
     visible: ps.visible, brush: ps.brush, ch: ps.ch, opts: ps.opts, radius: ps.radius, text: (ps as any).text || undefined,
-    alpha: ps.alpha ? { id: ps.alpha.id, name: ps.alpha.name, url: ps.alpha.url, useAlphaChannel: ps.alpha.useAlphaChannel } : null,
+    alpha: ps.alpha ? { id: ps.alpha.id, name: ps.alpha.name, url: ps.alpha.url, rel: (ps.alpha as any).rel, embedKey: (ps.alpha as any).embedKey, useAlphaChannel: ps.alpha.useAlphaChannel } : null,
+    maps: ps.maps && Object.keys(ps.maps).length ? JSON.parse(JSON.stringify(ps.maps)) : undefined,
     anchors: ps.anchors.map((a) => [a.p.x, a.p.y, a.p.z, a.n.x, a.n.y, a.n.z, a.sharp ? 1 : 0]),
     arc: arcJSON(arcOf(ps.anchors as any)), sym: (ps as any).sym || undefined,
   };
 }
 function pathFromJSONBase(m: any): PathStroke {
   return {
-    id: newUid(), visible: m.visible ?? true, brush: m.brush || {}, ch: m.ch, opts: m.opts, radius: m.radius, text: m.text || undefined,
+    id: newUid(), visible: m.visible ?? true, brush: m.brush || {}, ch: m.ch, opts: m.opts, radius: m.radius, text: m.text || undefined, maps: m.maps || undefined,
     alpha: m.alpha ? { ...m.alpha, url: m.alpha.url, tex: getTex(m.alpha.url) } : null,
     anchors: (m.anchors || []).map((a: number[]) => ({ p: new THREE.Vector3(a[0], a[1], a[2]), n: new THREE.Vector3(a[3], a[4], a[5]), sharp: !!a[6] })),
   } as any;
@@ -266,12 +326,12 @@ export function selectPath(ps: PathStroke | null, L: Layer | null = activeLayer(
     if (S.tool !== 'path') { useToolProfile('path'); S.tool = 'path'; bus.emit('tool'); }
     path.anchors = ps.anchors as Anchor[];
     Object.assign(S.brush, ps.brush, { alpha: ps.alpha }); S.ch = JSON.parse(JSON.stringify(ps.ch));
-    Object.assign(S.path, { erase: false, fill: false, outline: true }, ps.opts);
-    const tx = (ps as any).text; S.path.textOn = !!tx; if (tx) S.path.textStyle = { ...tx };
+    loadPathSettings(ps);
   } else {
     path.anchors = [];
     // these belong to the path you were editing: a new path starts plain
-    Object.assign(S.path, { fill: false, closed: false, erase: false, textOn: false });
+    Object.assign(S.path, { closed: false, erase: false, textOn: false, maps: {} });
+    if (S.path.mode === 'text' || S.path.mode === 'smudge') S.path.mode = 'paint';
   }
   lastSig = sig();
   bus.emit('path'); bus.emit('brush'); bus.emit('brush-material'); bus.emit('paths');
@@ -290,7 +350,7 @@ export function onPathChanged() {
     const home = currentHome(true);
     if (home) {
       const P = home.L; const list = home.list;
-      const ps: PathStroke = { id: newUid(), anchors: path.anchors as any, visible: true, brush: snapBrush(), ch: JSON.parse(JSON.stringify(S.ch)), opts: snapOpts(), radius: brushRadiusAt(path.anchors[0].p), alpha: S.brush.alpha, text: snapText(), sym: anySym() ? JSON.parse(JSON.stringify(S.sym)) : undefined } as any;
+      const ps: PathStroke = { id: newUid(), anchors: path.anchors as any, visible: true, brush: snapBrush(), ch: JSON.parse(JSON.stringify(S.ch)), opts: snapOpts(), radius: brushRadiusAt(path.anchors[0].p), alpha: S.brush.alpha, text: snapText(), maps: snapMaps(), sym: anySym() ? JSON.parse(JSON.stringify(S.sym)) : undefined } as any;
       list.push(ps); pathEdit.ps = ps; pathEdit.layer = P; pathEdit.fresh = true;
       pushHistory(structEntry('new path', () => { if (!list.includes(ps)) list.push(ps); schedulePaths(P); bus.emit('paths'); }, () => { const i = list.indexOf(ps); if (i >= 0) list.splice(i, 1); if (pathEdit.ps === ps) selectPath(null); schedulePaths(P); bus.emit('paths'); }));
       lastSig = sig(); bus.emit('paths');
@@ -302,22 +362,22 @@ export function onPathChanged() {
 const anySym = () => symActive();
 /** Brush / material / path-option changes made while a path is selected go into that path. */
 let lastSig = '';
-const sig = () => JSON.stringify([snapBrush(), S.ch, snapOpts(), S.brush.alpha?.id || null, snapText() || null]);
+const sig = () => JSON.stringify([snapBrush(), S.ch, snapOpts(), S.brush.alpha?.id || null, S.brush.alpha?.url || null, snapText() || null, S.path.maps || {}]);
 let lastCheck = 0;
 export function syncSelectedPath(now: number) {
   // only the Path tool's settings belong to a path (another tool's brush must never flow into it)
   const ps = pathEdit.ps; if (!ps || S.tool !== 'path' || now - lastCheck < 150) return; lastCheck = now;
   const sg = sig(); if (sg === lastSig) return;
-  const before = { brush: ps.brush, ch: ps.ch, opts: ps.opts, alpha: ps.alpha, radius: ps.radius, text: (ps as any).text };
+  const before = { brush: ps.brush, ch: ps.ch, opts: ps.opts, alpha: ps.alpha, radius: ps.radius, text: (ps as any).text, maps: ps.maps };
   const sizeChanged = ps.brush.size !== S.brush.size;
-  ps.brush = snapBrush(); ps.ch = JSON.parse(JSON.stringify(S.ch)); ps.opts = snapOpts(); ps.alpha = S.brush.alpha; (ps as any).text = snapText();
+  ps.brush = snapBrush(); ps.ch = JSON.parse(JSON.stringify(S.ch)); ps.opts = snapOpts(); ps.alpha = S.brush.alpha; (ps as any).text = snapText(); ps.maps = snapMaps();
   if (sizeChanged && ps.anchors.length) ps.radius = (before.radius * S.brush.size) / Math.max(1, before.brush.size);
-  const after = { brush: ps.brush, ch: ps.ch, opts: ps.opts, alpha: ps.alpha, radius: ps.radius, text: (ps as any).text };
+  const after = { brush: ps.brush, ch: ps.ch, opts: ps.opts, alpha: ps.alpha, radius: ps.radius, text: (ps as any).text, maps: ps.maps };
   lastSig = sg; schedulePaths(pathEdit.layer);
   const L = pathEdit.layer;
   pushHistory(structEntry('path settings', () => { Object.assign(ps, after); if (pathEdit.ps === ps) selectPathRefresh(); schedulePaths(L); }, () => { Object.assign(ps, before); if (pathEdit.ps === ps) selectPathRefresh(); schedulePaths(L); }));
 }
-function selectPathRefresh() { const ps = pathEdit.ps!; if (S.tool !== 'path') return; Object.assign(S.brush, ps.brush, { alpha: ps.alpha }); S.ch = JSON.parse(JSON.stringify(ps.ch)); Object.assign(S.path, { erase: false, fill: false, outline: true }, ps.opts); const tx = (ps as any).text; S.path.textOn = !!tx; if (tx) S.path.textStyle = { ...tx }; lastSig = sig(); bus.emit('brush'); bus.emit('brush-material'); }
+function selectPathRefresh() { const ps = pathEdit.ps!; if (S.tool !== 'path') return; Object.assign(S.brush, ps.brush, { alpha: ps.alpha }); S.ch = JSON.parse(JSON.stringify(ps.ch)); loadPathSettings(ps); lastSig = sig(); bus.emit('brush'); bus.emit('brush-material'); bus.emit('paths'); }
 
 export function deletePath(ps: PathStroke) {
   const h = homeOf(ps); if (!h) return; const L = h.L;
@@ -339,7 +399,20 @@ export function movePathBy(ps: PathStroke, delta: THREE.Vector3, snap: (p: THREE
 export const layerPaths = (): PathStroke[] => currentHome(false)?.list || [];
 /** Clear button / Esc: delete the selected live path, or drop the unsaved points. */
 export function clearOrDeletePath() { if (pathEdit.ps) deletePath(pathEdit.ps); else { const b = pathSnap(); path.anchors.length = 0; bus.emit('path'); void b; } }
-export function finishPath() { if (pathEdit.ps) selectPath(null); else if (path.anchors.length) { path.anchors.length = 0; bus.emit('path'); } }
+export function finishPath() {
+  if (pathEdit.ps && modeOf(pathEdit.ps as any) === 'smudge') { applySmudgePath(pathEdit.ps); return; }
+  if (pathEdit.ps) selectPath(null); else if (path.anchors.length) { path.anchors.length = 0; bus.emit('path'); }
+}
+/** A Smudge path does its work once: it smudges the layer along its line and goes (one undo step for both). */
+export function applySmudgePath(ps: PathStroke) {
+  const h = homeOf(ps); if (!h || ps.anchors.length < 2) return false;
+  const keepB = { ...S.brush }; Object.assign(S.brush, ps.brush, { alpha: ps.alpha });
+  beginGroup();
+  let ok = false;
+  try { ok = smudgeAlong(pathCurve(ps.anchors, ps.opts.closed), ps.radius); if (ok) deletePath(ps); }
+  finally { endGroup('smudge along path'); Object.assign(S.brush, keepB); }
+  bus.emit('paths'); return ok;
+}
 bus.on('path', onPathChanged);
 // leaving the layer or the tool ends editing
 bus.on('layers', () => { if (pathEdit.ps && (!pathEdit.layer || S.active !== pathEdit.layer.id)) selectPath(null); });

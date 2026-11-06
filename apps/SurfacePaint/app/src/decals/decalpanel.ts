@@ -144,7 +144,9 @@ export function decalSections(rerender: () => void): HTMLElement[] {
   const D: any = d || DEC.def;
   pk.push(
     toggleRow('Keep proportions', () => D.keepAspect, (v) => edit('decal proportions', (x) => { if (x) { if (!v) { const a = decalAspect(x, decalPicture(x)?.aspect ?? 1); x.h = x.w / a; x.uv.h = x.uv.w / a; } x.keepAspect = v; } else DEC.def.keepAspect = v; }, true, rerender)),
-    toggleRow('Mirror', () => D.flipX, (v) => edit('mirror decal', (x) => { (x || DEC.def).flipX = v; })),
+    toggleRow('Flip the picture', () => D.flipX, (v) => edit('flip decal', (x) => { (x || DEC.def).flipX = v; })),
+    d && (d as any).mir ? h('div.row.between.dec-mir', {}, h('span.dim', { html: `${icon('sym', 13)} Also paints its reflection across ${'XYZ'[(d as any).mir.axis]} (it follows this decal)` }),
+      btn('Stop mirroring', () => edit('remove decal mirror', (x) => { if (x) delete (x as any).mir; }, true, rerender), 'small ghost', 'The reflection goes; this decal stays')) : null,
     slider({ label: 'Opacity', min: 0, max: 1, def: DEC0.opacity, get: () => D.opacity, set: (v) => edit('decal opacity', (x) => { (x || DEC.def).opacity = v; }), fmt: pct }),
     slider({ label: 'Hardness', min: 0, max: 1, def: 1, get: () => D.hard ?? 1, set: (v) => edit('decal hardness', (x) => { (x || DEC.def).hard = v; }), fmt: pct, title: '100%: sharp edges. Lower fades the decal out softly towards its edges' + (proj === 'planar' ? ' and the ends of its depth' : '') }),
   );
