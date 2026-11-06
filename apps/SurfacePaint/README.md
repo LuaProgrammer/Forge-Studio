@@ -247,7 +247,7 @@ Tool 3. Paths are live on paint layers and in masks, like Substance's paint alon
   - **Ribbon**: the alpha stamped along the path one stamp after another, each turned with it (*Spacing* in stamp sizes).
   - **Fill**: the inside filled (an open path is closed with a straight line); *Line around it* adds the brush along the edge, and *Line distance* pushes that line outwards (or inwards).
   - **Smudge**: smudges the layer along the path when you press Enter or *Smudge along it* (one undo step; the path goes).
-  - **Text**: text along the path.
+  - **Text**: text along the path, with its own **Text size** (% of the model's size; the brush size no longer changes it) and *Keep it on the path* (on by default: text that would run off the end shrinks to the path's length, and *Shift along* stays within it). It shows as soon as the path has two points, also on low-poly meshes.
   Paint, Ribbon and Fill can *Erase instead*.
 - **Path material**: chips choose the channels the path paints (color, height, rough, metal, emissive, opacity). Each channel is a plain value or a **picture** (click or drop one on it: a Library map, an alpha, a decal or a file from your PC), tiled over the texture (*Picture tiling*). The **Alpha** slot takes any picture too, also a file from your PC; pictures from your PC are saved inside the project.
 - While a path is selected, changing the brush size, shape, material or the path settings restyles it.

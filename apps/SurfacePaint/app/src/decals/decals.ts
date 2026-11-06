@@ -21,6 +21,7 @@ export interface TextStyle {
   text: string; font: string; bold: boolean; italic: boolean; color: string;
   outline: number; outlineColor: string; spacing: number; lineHeight: number; align: 'left' | 'center' | 'right'; arc: number;
   offset?: number; flip?: boolean;   // text on a path: shift along it, and which side it reads from
+  size?: number; fit?: boolean;      // text on a path: letter height (% of the model's size), and kept within the path's length
 }
 export interface DecalSrc { kind: 'image' | 'text'; url?: string; rel?: string; embedKey?: string; name?: string; useAlpha?: boolean; text?: TextStyle }
 export type DecalProj = 'planar' | 'wrap' | 'uv';
@@ -447,12 +448,22 @@ function maxCoverage(fn: () => void) {
 /** Text along a path: coverage into the stroke texture, committed with the path's material. */
 pathHooks2.text = (_L: PaintLayer, ps: PathStroke, target: RT) => {
   const st: TextStyle = (ps as any).text; if (!st) return;
-  const pic = textTexture(st); const H = ps.radius * 2; const Lt = H * pic.aspect;
   const pts = pathCurve(ps.anchors, ps.opts.closed); if (pts.length < 2) return;
+  // its own size (not the brush's): letter height in % of the model's size; paths from before keep the brush's
+  const pic = textTexture(st); const diag = M.model?.bbox ? M.model.bbox.getSize(new THREE.Vector3()).length() : 1;
+  let H = st.size != null ? (st.size / 100) * diag : ps.radius * 2;
+  // and it stays on the path: shrunk to fit its length when it would run off the end
+  let len = 0; for (let i = 1; i < pts.length; i++) len += pts[i].distanceTo(pts[i - 1]);
+  if (st.fit !== false && H * pic.aspect > len * 0.98) H = (len * 0.98) / Math.max(1e-6, pic.aspect);
+  const Lt = H * pic.aspect;
   const key = JSON.stringify([pts.length, pts[0].toArray(), pts[pts.length - 1].toArray(), ps.anchors.map((a) => a.p.toArray()), H, M.model!.geometry!.uuid]);
-  let pc = (ps as any)._pc; if (!pc || pc.key !== key) { pc = { key, ...pathCoords(pts, H * 0.6) }; (ps as any)._pc = pc; }
+  // the coordinates along the path are worked out on the mesh's vertices: the band has to reach the corners of the
+  // triangles the text lies on, however small the text is (a low-poly mesh has big triangles)
+  const band = Math.max(H * 0.6, (diag / Math.sqrt(Math.max(1, graph().nv))) * 2.5);
+  let pc = (ps as any)._pc; if (!pc || pc.key !== key) { pc = { key, ...pathCoords(pts, band) }; (ps as any)._pc = pc; }
   const total = pc.length; const off = st.offset ?? 0;
-  const s0 = st.align === 'left' ? Lt / 2 + off * total : st.align === 'right' ? total - Lt / 2 - off * total : total / 2 + off * total;
+  let s0 = st.align === 'left' ? Lt / 2 + off * total : st.align === 'right' ? total - Lt / 2 - off * total : total / 2 + off * total;
+  if (st.fit !== false) s0 = Math.min(Math.max(s0, Lt / 2), Math.max(Lt / 2, total - Lt / 2));   // shifting along never pushes it off the ends
   const per: Float32Array = pc.per; const shifted = new Float32Array(per.length); const flip = st.flip ? -1 : 1;
   for (let i = 0; i < per.length; i += 2) { if (per[i] > 9000) { shifted[i] = shifted[i + 1] = 1e4; continue; } shifted[i] = (per[i] - s0) * flip; shifted[i + 1] = per[i + 1] * flip; }
   const u = matDecal.uniforms; u.uProj.value = 1; u.uHalf.value.set(Lt / 2, H / 2); u.uTex.value = pic.tex; u.uUseA.value = 1; u.uFlipX.value = 0; u.uOutCov.value = 1;

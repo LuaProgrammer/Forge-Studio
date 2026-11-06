@@ -6,6 +6,7 @@ import { useToolProfile } from '../painting/toolprofiles';
 import { arcJSON, arcOf, arcFromJSON, setArc, clearXform } from './pathshape';
 import * as THREE from 'three';
 import { S, PaintLayer, PathStroke, PathMode, PAINT_CH, Ch, Layer, MaskEffect, activeLayer, activeEffect, allLayers } from '../core/state';
+import { M } from '../core/model';
 import { G, layerRT, markDirty, markAll, requestRender } from '../core/core';
 import { fillRT, newUid, pixelEdit, copyInto } from '../layers/layers';
 import { pass, RT, makeRT } from '../gl/gpu';
@@ -40,6 +41,8 @@ function loadPathSettings(ps: PathStroke) {
   if (mode === 'fill' && o.mode === undefined) S.path.fillStroke = o.outline !== false;
   S.path.maps = JSON.parse(JSON.stringify(ps.maps || {}));
   const tx = (ps as any).text; S.path.textOn = !!tx; if (tx) S.path.textStyle = { ...tx };
+  // text from before it had its own size: the size it showed at (from the brush), so nothing jumps
+  if (tx && tx.size == null) { const bb = M.model?.bbox; const diag = bb ? bb.getSize(new THREE.Vector3()).length() : 1; S.path.textStyle.size = +((ps.radius * 2) / diag * 100).toFixed(2); S.path.textStyle.fit = true; }
 }
 
 // ---------------------------------------------------------------- where paths live

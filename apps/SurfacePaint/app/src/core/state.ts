@@ -151,7 +151,7 @@ export const S = {
    *  or write text along it. */
   path: { mode: 'paint' as PathMode, closed: false, dash: 0, gap: 1, taperStart: 0, taperEnd: 0, keep: true, erase: false, fill: false, outline: true,
     stampGap: 1, fillStroke: false, strokeOffset: 0, mapTile: 1, maps: {} as Partial<Record<Ch, PathMap>>,
-    textOn: false, textStyle: { text: 'Text along a path', font: 'Arial Black', bold: false, italic: false, color: '#ffffff', outline: 0, outlineColor: '#000000', spacing: 0, lineHeight: 1, align: 'center', arc: 0, offset: 0, flip: false } as TextStyle },
+    textOn: false, textStyle: { text: 'Text along a path', font: 'Arial Black', bold: false, italic: false, color: '#ffffff', outline: 0, outlineColor: '#000000', spacing: 0, lineHeight: 1, align: 'center', arc: 0, offset: 0, flip: false, size: 4, fit: true } as TextStyle },
   poly: { angle: 20, mode: 'face' as 'tri' | 'polygon' | 'loop' | 'face' | 'island' | 'element' | 'part', shape: 'click' as 'click' | 'rect' | 'lasso', visibleOnly: true },
   /** Projection tool: an image laid over the 3D view (centre and size in view units, height = 1) and painted through. */
   stencil: { url: null as string | null, id: null as string | null, name: '', x: 0.5, y: 0.5, scale: 0.6, rot: 0, show: 0.5, hidden: false },

@@ -377,7 +377,11 @@ function pathModeControls(): (HTMLElement | null)[] {
   const out: (HTMLElement | null)[] = [sub('Path type'),
     h('div.pmodes', { role: 'radiogroup', 'aria-label': 'Path type' }, ...PATH_MODES.map((m) => {
       const b = h('button.pmode' + (P.mode === m.v ? '.on' : ''), { type: 'button', role: 'radio', 'aria-checked': String(P.mode === m.v), title: m.title, html: icon(m.icon, 20) + `<span>${m.l}</span>` });
-      b.addEventListener('click', () => { P.mode = m.v; P.textOn = m.v === 'text'; re(); });
+      b.addEventListener('click', () => {
+        P.mode = m.v; P.textOn = m.v === 'text';
+        if (m.v === 'text') { if (P.textStyle.size == null) P.textStyle.size = 4; if (P.textStyle.fit == null) P.textStyle.fit = true; if (!P.textStyle.text?.trim()) P.textStyle.text = 'Text along a path'; }
+        re();
+      });
       return b;
     })),
     S.path.closed ? h('div.row.between', {}, h('span.dim', { text: 'Closed path: drag its points to edit it.' }), btn('Open it', () => { P.closed = false; re(); }, 'small ghost', 'Takes away the line from the last point back to the first')) : path.anchors.length >= 3 ? note('Click the first point to close the path.', 'dim') : null];
@@ -397,7 +401,10 @@ function pathModeControls(): (HTMLElement | null)[] {
     note('Smudges the layer along the path when you press <b>Enter</b> (or the button): one undo step, and the path goes.', 'dim'),
     slider({ label: 'Strength', min: 0, max: 1, def: S0.smudge.strength, get: () => S.smudge.strength, set: (v) => (S.smudge.strength = v), fmt: pct }),
     pathEdit.ps ? h('div.row', {}, btn('Smudge along it', () => { if (pathEdit.ps) applySmudgePath(pathEdit.ps); }, 'small primary')) : null);
-  if (P.mode === 'text') out.push(...textControls(P.textStyle, (_l, fn) => { fn(); }, true),
+  if (P.mode === 'text') out.push(
+    slider({ label: 'Text size', min: 0.3, max: 40, step: 0.05, curve: 'log', def: 4, get: () => P.textStyle.size ?? 4, set: (v) => { P.textStyle.size = v; }, fmt: (v) => v.toFixed(1) + '%', title: 'Letter height, in % of the model’s size (its own setting: the brush size does not change it)' }),
+    toggleRow('Keep it on the path', () => P.textStyle.fit !== false, (v) => { P.textStyle.fit = v; }, 'Shrinks the text to the path’s length when it would run off the end, and keeps Shift along within the path'),
+    ...textControls(P.textStyle, (_l, fn) => { fn(); }, true),
     seg([{ v: 'left', l: 'Start', icon: 'alignL' }, { v: 'center', l: 'Middle', icon: 'alignC' }, { v: 'right', l: 'End', icon: 'alignR' }], () => P.textStyle.align, (v) => { P.textStyle.align = v; }, 'Place'),
     slider({ label: 'Shift along', min: -1, max: 1, def: 0, get: () => P.textStyle.offset ?? 0, set: (v) => { P.textStyle.offset = v; }, fmt: pct }),
     toggleRow('Read from the other side', () => !!P.textStyle.flip, (v) => { P.textStyle.flip = v; }));
@@ -448,7 +455,7 @@ function pathLook(): (HTMLElement | null)[] {
     anyMap ? slider({ label: 'Picture tiling', min: 0.1, max: 32, step: 0.1, curve: 'log', def: 1, get: () => P.mapTile, set: (v) => { P.mapTile = v; }, fmt: (v) => v.toFixed(1) + '×', title: 'How many times the channel pictures repeat over the texture' }) : null,
     P.mode !== 'text' && !(P.mode === 'fill' && !P.fillStroke) ? sub('Alpha') : null,
     P.mode !== 'text' && !(P.mode === 'fill' && !P.fillStroke) ? aSlot : null,
-    note('Brush size sets the line width (and letter height).', 'dim')];
+    P.mode === 'text' ? null : note('Brush size sets the line width.', 'dim')];
 }
 export const POLY_MODES: { v: 'tri' | 'polygon' | 'loop' | 'face' | 'island' | 'element' | 'part'; l: string; t: string; icon?: string }[] = [
   { v: 'tri', icon: 'pTri', l: 'Triangle', t: 'Exactly the triangle you click' },
