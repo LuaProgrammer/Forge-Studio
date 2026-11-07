@@ -24,11 +24,11 @@ export interface PSpec {
   /** On an X setting: the key of its Y partner, which while unset (the pair's lock closed) is the same as X. */
   pairY?: string;
 }
-const num = (k: string, label: string, def: number, min: number, max: number, o: Partial<PSpec> = {}): PSpec => ({ k, label, kind: 'num', def, min, max, step: 0.001, ...o });
-const int = (k: string, label: string, def: number, min: number, max: number, o: Partial<PSpec> = {}): PSpec => ({ k, label, kind: 'int', def, min, max, step: 1, ...o });
-const col = (k: string, label: string, def: string, o: Partial<PSpec> = {}): PSpec => ({ k, label, kind: 'color', def, ...o });
-const sel = (k: string, label: string, def: any, opts: { v: any; l: string }[], o: Partial<PSpec> = {}): PSpec => ({ k, label, kind: 'select', def, opts, ...o });
-const seed = (): PSpec => int('seed', 'Random seed', 0, 0, 999, { title: 'Another random variation' });
+export const num = (k: string, label: string, def: number, min: number, max: number, o: Partial<PSpec> = {}): PSpec => ({ k, label, kind: 'num', def, min, max, step: 0.001, ...o });
+export const int = (k: string, label: string, def: number, min: number, max: number, o: Partial<PSpec> = {}): PSpec => ({ k, label, kind: 'int', def, min, max, step: 1, ...o });
+export const col = (k: string, label: string, def: string, o: Partial<PSpec> = {}): PSpec => ({ k, label, kind: 'color', def, ...o });
+export const sel = (k: string, label: string, def: any, opts: { v: any; l: string }[], o: Partial<PSpec> = {}): PSpec => ({ k, label, kind: 'select', def, opts, ...o });
+export const seed = (): PSpec => int('seed', 'Random seed', 0, 0, 999, { title: 'Another random variation' });
 // a Y partner stays unset: it follows X until the pair's lock is opened
 export const defaultsOf = (ps: PSpec[]) => { const ys = new Set(ps.map((p) => p.pairY).filter(Boolean)); return Object.fromEntries(ps.filter((p) => !ys.has(p.k)).map((p) => [p.k, structuredClone(p.def)])); };
 
@@ -97,7 +97,7 @@ export function buildGen(g: Graph, ref: { id: string; p: Record<string, any> }):
 }
 
 // ---------------------------------------------------------------- layers
-export type LType = 'material' | 'image' | 'paint' | 'scatter' | 'fill' | 'instance' | 'transform' | 'chswitch' | 'colorize' | 'levels' | 'hsl' | 'variation' | 'blur' | 'warp' | 'slopeblur' | 'pertile' | 'grow' | 'bevel' | 'mirror';
+export type LType = 'material' | 'image' | 'paint' | 'scatter' | 'fill' | 'graph' | 'instance' | 'transform' | 'chswitch' | 'colorize' | 'levels' | 'hsl' | 'variation' | 'blur' | 'warp' | 'slopeblur' | 'pertile' | 'grow' | 'bevel' | 'mirror';
 /** What a layer passes on to the layers above that use it: where it shows ('shape'), its own pattern ('pattern':
  *  a fill's generator, a scatter's or paint layer's coverage, an image's brightness) or a channel of the material
  *  right after it. Only layers below can be used, so nothing loops. */
@@ -147,6 +147,7 @@ export const LTYPES: LDef[] = [
       num('metalA', 'Metallic low', 0, 0, 1, { group: 'Values' }), num('metalB', 'Metallic high', 0, 0, 1, { group: 'Values' }),
       num('hA', 'Height low', 0, 0, 1, { group: 'Values' }), num('hB', 'Height high', 1, 0, 1, { group: 'Values' }),
       num('aoA', 'Occlusion low', 1, 0, 1, { group: 'Values' }), num('aoB', 'Occlusion high', 1, 0, 1, { group: 'Values' })] },
+  { type: 'graph', label: 'Graph', cat: 'Material', icon: 'nodes', desc: 'A node graph (like Substance Designer): nodes with big pictures, joined by wires, into a Material output. Edit graph opens it', channels: true, defCh: [...CHS], params: [] },
   { type: 'instance', label: 'Instance', cat: 'Material', icon: 'link', desc: 'Another layer repeated: it follows every change to the original, with its own channels, blending and mask', channels: true, defCh: [...CHS],
     params: [{ k: 'of', label: 'Instance of', kind: 'ref', def: null, title: 'The layer it repeats (a layer below)' },
       sel('maskFrom', 'Mask', 'orig', [{ v: 'orig', l: 'The original’s mask' }, { v: 'own', l: 'Its own (below)' }], { title: 'Use exactly the original’s mask, or give the instance a mask of its own' })] },
@@ -217,6 +218,7 @@ export function stackUrls(doc: MatDoc): string[] {
   const used = new Set(doc.layers.filter((L) => L.on).map((L) => L.uid));
   for (let k = 0; k < doc.layers.length; k++) for (const L of doc.layers) if (used.has(L.uid)) for (const r of layerRefs(L)) used.add(r.uid);
   for (const L of doc.layers) if (used.has(L.uid) && (L.type === 'image' || L.type === 'scatter') && L.p.picUrl) out.push(L.p.picUrl);
+  for (const L of doc.layers) if (used.has(L.uid) && L.type === 'graph') for (const n of L.p.graph?.nodes || []) if (n.type === 'image' && n.p.picUrl) out.push(n.p.picUrl);
   for (const L of doc.layers) if (used.has(L.uid) && L.type === 'material' && L.p.src === 'lib' && L.p.libId) {
     const m = findLib(L.p.libId); if (!m) continue;
     for (const rel of Object.values(m.maps || {})) out.push(api.libUrl(rel as string));
@@ -282,7 +284,7 @@ function maskOf(g: Graph, L: MLayer, s: St, R: Recs, lim: number): number | unde
   return g.levels(src!, m.lo ?? 0, m.hi ?? 1, { invert: !!m.invert });
 }
 /** One material from a layer's source (constant, Library pictures or a built-in procedural material). */
-function sourceOf(g: Graph, L: MLayer): Partial<St> & { nrm?: number } {
+export function sourceOf(g: Graph, L: MLayer): Partial<St> & { nrm?: number } {
   const p = L.p; const rep: [number, number] = [p.rep || 1, p.repY ?? (p.rep || 1)];
   if (p.src === 'proc' && p.procId) {
     const def = PROC_DEFS.find((d) => d.id === p.procId);
@@ -308,6 +310,8 @@ function sourceOf(g: Graph, L: MLayer): Partial<St> & { nrm?: number } {
   }
   return { color: g.constant(p.color || '#8a8a8a'), rough: g.constant(+(p.rough ?? 0.5)), metal: g.constant(+(p.metal ?? 0)), height: g.constant(+(p.height ?? 0.5)) };
 }
+/** Compiles a Graph layer's node graph (set by proc/graph.ts, which needs this module first). */
+export const graphHook: { compile?: (doc: any, g: Graph) => { out: Partial<Record<Ch | 'normal', number>> } } = {};
 /** What a source layer writes, made only when asked for (null: a filter, which works on the material under it). */
 function srcOf(g: Graph, L: MLayer, s: St, R: Recs, lim: number): Src | null {
   const p = L.p;
@@ -355,6 +359,11 @@ function srcOf(g: Graph, L: MLayer, s: St, R: Recs, lim: number): Src | null {
       };
       // they stand up from whatever is under them
       return { vals, cov, pattern: cov, hAdd: { v: hgt, amt: p.hAmt ?? 0.3 } };
+    }
+    case 'graph': {
+      let o: Partial<Record<Ch | 'normal', number>> | null = null; const get = () => (o ??= p.graph && graphHook.compile ? graphHook.compile(p.graph, g).out : {});
+      const vals: Src['vals'] = {}; for (const c of CHS) vals[c] = () => get()[c];
+      return { vals, nrm: () => get().normal, pattern: lazy(() => { const x = get(); return x.height ?? (x.color != null ? g.levels(x.color, 0, 1, { ch: 4 }) : undefined); }) };
     }
     case 'fill': {
       const v = lazy(() => (p.patFrom === 'layer' ? refNode(g, p.ref, R, lim) ?? g.constant(0) : buildGen(g, p.gen || { id: 'tile', p: {} })));

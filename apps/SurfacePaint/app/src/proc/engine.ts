@@ -8,7 +8,7 @@
 // tiling, adjustments and exports work on them like on image maps.
 import * as THREE from 'three';
 import { runTileFx, type TileFx } from '../gl/tilefx';
-import { makeRT, pass, RT, HF } from '../gl/gpu';
+import { makeRT, pass, readRT, RT, HF } from '../gl/gpu';
 import { passMat } from '../gl/shaders';
 
 // ---------------------------------------------------------------- shared GLSL
@@ -412,6 +412,17 @@ function run(g: Graph, n: number, keep: Set<number>, each?: (i: number, rt: RT) 
     for (const src of Object.values(nd.ins)) { uses[src]--; if (uses[src] <= 0 && !keep.has(src) && rts[src]) { give(rts[src]!); rts[src] = null; } }
   });
   return rts;
+}
+/** Pictures of some of a graph's nodes (`grey`: show the red channel as grey): each node's tile at n × n, as bytes. */
+export function snapshot(g: Graph, items: { i: number; grey: boolean }[], n: number): Map<number, Uint8Array> {
+  const want = new Map(items.map((x) => [x.i, x.grey])); const out = new Map<number, Uint8Array>();
+  const tmp = makeRT(n, n);
+  run(g, n, new Set(want.keys()), (i, rt) => {
+    if (!want.has(i) || out.has(i)) return;
+    copyMat.uniforms.uA.value = rt.texture; copyMat.uniforms.uGrey.value = want.get(i) ? 1 : 0; pass(copyMat, tmp); copyMat.uniforms.uA.value = null;
+    out.set(i, readRT(tmp, n, n));
+  }).forEach((r) => r && give(r));
+  tmp.dispose(); return out;
 }
 /** Run a material's graph at `n` × `n` and return its channel tiles (seamless, with mipmaps). */
 export function evaluate(def: ProcDef, params: Record<string, any>, n: number): ProcMaps {

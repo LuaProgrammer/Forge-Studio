@@ -21,6 +21,9 @@ import { library, loadLibrary, matThumb } from '../io/library';
 import { ASSET_MIME } from '../layers/layerspanel';
 import { renderOverride, makeBrushRing, placeBrushRing } from '../viewport/viewport';
 import { setGizmoDriver } from '../viewport/axisgizmo';
+import * as GRAPH from './graph';
+import { newGraph, NODE_BY, nodeTitle, setMaterialChoices, type GraphDoc, type GNode } from './graph';
+import { createGraphView } from './graphui';
 import { type Nav2D, pxPerUnit, toUV, applyCam, zoomAt, panBy, rotStart, rotMove, frameNav, snapLine, drawLine } from '../viewport/nav2d';
 import { trimTileFx } from '../gl/tilefx';
 import { evaluate, disposeMaps, decodeSrgbMap, trimPool, PROC_DEFS, procDefaults, type ProcMaps, type ProcDef, Graph } from './engine';
@@ -49,6 +52,8 @@ const ML = {
   cam: { th: 0.6, ph: 1.2, dist: 5.4 }, light: 0.8,
   /** the tile view: centre, zoom and turn, like Texture Painting's 2D view (shared navigation, viewport/nav2d) */
   nav: { cx: 0.5, cy: 0.5, zoom: 0, rot: 0 } as Nav2D,
+  /** the Graph layer whose graph is open in the editor (in place of the tile), and the node selected in it */
+  graphOf: null as number | null, gsel: null as number | null,
   /** The material file it was opened from or saved to (null: never saved as a file), and unsaved changes. */
   file: null as string | null, dirty: false,
 };
@@ -88,7 +93,7 @@ function doBuild(n: number) {
     // compare: the same without the selected layer, beside it in the tile view (built small)
     if (ML.compare && i >= 0) { const b = evaluate(tmpDef(d, { skip: i, upTo: ML.solo ? i : undefined }), { seed: d.seed }, Math.min(n, PREV)); if (ML.mapsB) disposeMaps(ML.mapsB); ML.mapsB = b; }
     else if (ML.mapsB) { disposeMaps(ML.mapsB); ML.mapsB = null; }
-    ML.buildMs = Math.round(performance.now() - t0); setMaterialMaps(); updStat(n);
+    ML.buildMs = Math.round(performance.now() - t0); setMaterialMaps(); updStat(n); if (ML.graphOf != null) gview.refreshPics();   // pictures that were still loading
   } catch (e) { console.error('Material Lab', e); }
   requestRender();
 }
@@ -220,6 +225,7 @@ function draw(): boolean {
 }
 
 // ---------------------------------------------------------------- DOM
+let gview: ReturnType<typeof createGraphView>;
 let splitEl: HTMLElement, ringEl: HTMLElement, overlay: HTMLElement, side: HTMLElement, el3d: HTMLElement, el2d: HTMLElement, top: HTMLElement, layersEl: HTMLElement, propsEl: HTMLElement, statEl: HTMLElement, tabsEl: HTMLElement;
 /** Build the workspace's elements (once): the overlay in the viewport and the column on the right. */
 export function mountMatLab(viewport: HTMLElement, main: HTMLElement, before: HTMLElement) {
@@ -228,7 +234,13 @@ export function mountMatLab(viewport: HTMLElement, main: HTMLElement, before: HT
   tabsEl = h('div.ml-tabs');
   splitEl = h('div.ml-split', { hidden: true, title: 'Drag: left of the line is without the selected layer' }); ringEl = h('div.ml-ring', { hidden: true });
   el2d = h('div.ml-2d', { 'aria-label': 'The tile: wheel zooms, right or middle drag moves it (left drag too, unless you are painting), Alt + left drag turns it, F frames it' }, splitEl, ringEl, tabsEl);
-  overlay = h('div.ml-view', { hidden: true }, top, h('div.ml-area', {}, el3d, h('div.ml-div'), el2d), statEl);
+  gview = createGraphView({
+    doc: () => graphLayer()?.p.graph ?? null, title: () => graphLayer()?.name || 'Graph', seed: () => ML.doc?.seed ?? 0,
+    touch, changed: () => { changed(); renderProps(); renderLayers(); }, sel: () => ML.gsel, select: (id) => { ML.gsel = id; renderProps(); },
+    picker: (t, a, c, pick) => pickerPanel(t, a, c, pick), genPic, close: closeGraph,
+    rename: (n) => { ML.gsel = n.id; renderProps(); setTimeout(() => (propsEl.querySelector('input.ml-nname') as HTMLInputElement | null)?.select(), 0); },
+  });
+  overlay = h('div.ml-view', { hidden: true }, top, h('div.ml-area', {}, el3d, h('div.ml-div'), el2d, gview.el), statEl);
   viewport.append(overlay);
   layersEl = h('div.ml-layers'); propsEl = h('div.ml-props');
   side = h('aside.ml-side', { hidden: true, 'aria-label': 'Material Lab layers and properties' },
@@ -290,11 +302,44 @@ function renderTop() {
     h('button.ml-tab' + (ML.show3x3 ? '.on' : ''), { type: 'button', text: 'Tiled 3×3', title: 'Show the tile repeated, to check its edges meet', onclick: () => { ML.show3x3 = !ML.show3x3; renderTop(); requestRender(); } }));
   layoutViews();
 }
+// ---------------------------------------------------------------- the graph editor (Material Graph)
+const graphLayer = () => (ML.graphOf != null ? ML.doc?.layers.find((x) => x.uid === ML.graphOf && x.type === 'graph') : undefined);
+/** Open a Graph layer's graph in place of the tile: the 3D preview stays beside it, node settings go in Properties. */
+function openGraph(L: MLayer) {
+  if (!L.p.graph) L.p.graph = newGraph();
+  setMaterialChoices(PROC_DEFS.map((d) => ({ v: d.id, l: d.name })));
+  const first = ML.graphOf !== L.uid; ML.graphOf = L.uid; ML.sel = L.uid; ML.gsel = null;
+  overlay.dataset.graph = '1'; layoutViews(); renderLayers(); renderProps(); gview.render();
+  if (first) requestAnimationFrame(() => gview.frame());
+}
+function closeGraph() { if (ML.graphOf == null) return; ML.graphOf = null; ML.gsel = null; delete overlay.dataset.graph; layoutViews(); renderProps(); }
+/** The selected node's settings, in the Properties panel. */
+function nodeProps(G: GraphDoc, n: GNode): HTMLElement[] {
+  const def = NODE_BY.get(n.type)!; const kids: HTMLElement[] = [];
+  const name = h('input.ml-nname', { type: 'text', value: nodeTitle(n), 'aria-label': 'Node name' }) as HTMLInputElement;
+  name.addEventListener('change', () => { touch(); n.name = name.value.trim() || undefined; changed(true); });
+  name.addEventListener('keydown', (e) => e.stopPropagation());
+  kids.push(h('div.ml-ptitle', {}, h('span', { html: icon(def.icon, 16) }), name, h('span.dim', { text: def.label })), note(def.desc, 'dim'));
+  if (n.type === 'gen') kids.push(...genBlock(n.p.gen, 'Generator'));
+  if (n.type === 'image') kids.push(h('button.ml-genpick', { type: 'button', title: 'Choose another picture', onclick: (e: Event) => pickPicture(e.currentTarget as HTMLElement, (pic) => { touch(); Object.assign(n.p, { picId: pic.id, picName: pic.name, picUrl: pic.url }); changed(true); }) },
+    n.p.picUrl ? h('img', { src: n.p.picUrl, alt: '' }) : h('span.ml-noimg'), h('span', {}, h('b', { text: n.p.picName || 'Choose a picture…' }), h('small', { text: 'From the Library or your computer' })), h('span.ml-chev', { html: icon('chevronDown', 12) })));
+  if (def.params.length) kids.push(h('div.ml-sub', { text: 'Settings' }), ...controls(def.params, n.p, undefined, true));
+  const ins = def.ins.filter((x) => G.links.some((l) => l.to === n.id && l.in === x.k)).map((x) => x.label);
+  kids.push(note(def.ins.length ? (ins.length ? 'Linked: ' + ins.join(', ') : 'Nothing linked yet: drag from another card’s dot into its inputs.') : 'Drag from its dot (right of the picture) into another card’s input.', 'dim'));
+  if (n.type !== 'output') kids.push(h('div.row', {}, btn('Duplicate', () => { const c = { ...n, id: G.next++, x: n.x + 30, y: n.y + 30, p: JSON.parse(JSON.stringify(n.p)) }; touch(); G.nodes.push(c); ML.gsel = c.id; changed(true); }, 'small ghost'),
+    btn('Delete', () => { touch(); G.nodes = G.nodes.filter((x) => x.id !== n.id); G.links = G.links.filter((l) => l.from !== n.id && l.to !== n.id); ML.gsel = null; changed(true); }, 'small ghost')));
+  return kids;
+}
+/** File › Material Graph: Material Lab with a new material made of one Graph layer, its graph open. */
+export async function openMaterialGraph() {
+  const d = newDoc('Graph material'); const L = newLayer('graph', { name: 'Graph' }); L.p.graph = newGraph(); d.layers.push(L);
+  await openMatLab(d); if (!ML.active) return; const G = ML.doc!.layers.find((x) => x.type === 'graph'); if (G) openGraph(G);
+}
 function layoutViews() { overlay.dataset.view = ML.view; window.dispatchEvent(new Event('resize')); requestRender(); }
 function updStat(n: number) { statEl.textContent = `${ML.buildMs} ms · ${n >= 1024 ? n / 1024 + 'K' : n}`; }
 
 // ---------------------------------------------------------------- layers list
-const LICON: Record<LType, string> = { material: 'sphere', image: 'texture', paint: 'brush', scatter: 'particle', fill: 'fillLayer', instance: 'link', transform: 'gzMove', chswitch: 'link', colorize: 'palette', levels: 'levels', hsl: 'palette', variation: 'gen', blur: 'filter', warp: 'filter', slopeblur: 'ppDrop', pertile: 'grid', grow: 'raised', bevel: 'raised', mirror: 'mirrorH' };
+const LICON: Record<LType, string> = { material: 'sphere', image: 'texture', paint: 'brush', scatter: 'particle', fill: 'fillLayer', graph: 'nodes', instance: 'link', transform: 'gzMove', chswitch: 'link', colorize: 'palette', levels: 'levels', hsl: 'palette', variation: 'gen', blur: 'filter', warp: 'filter', slopeblur: 'ppDrop', pertile: 'grid', grow: 'raised', bevel: 'raised', mirror: 'mirrorH' };
 const layerName = (uid: number | undefined) => ML.doc?.layers.find((x) => x.uid === uid)?.name;
 /** The layer row's second line: what it is, and the warnings and notes about it. */
 function rowSub(L: MLayer) {
@@ -304,6 +349,7 @@ function rowSub(L: MLayer) {
 }
 function sub(L: MLayer) {
   if (L.type === 'instance') return 'Instance of ' + (layerName(L.p.of?.uid ?? L.p.of) || '…');
+  if (L.type === 'graph') return 'Graph · ' + (L.p.graph?.nodes.length ?? 0) + ' nodes';
   if (L.type === 'fill') return L.p.patFrom === 'layer' ? 'Fill · pattern of ' + (layerName(L.p.ref?.uid) || '…') : GEN_BY.get(L.p.gen?.id)?.name || 'Fill';
   if (L.type === 'image') return 'Image · ' + (L.p.picName || 'no picture yet');
   if (L.type === 'scatter') return 'Scatter · ' + (L.p.src === 'pic' ? L.p.picName || 'no picture yet' : ['discs', 'leaves', 'pebbles'][L.p.shape ?? 1]);
@@ -320,7 +366,7 @@ function renderLayers() {
     const pk = picking ? (picking.ok.has(L.uid) ? '.pickable' : L.uid === picking.home ? '.pick-home' : '.nopick') : '';
     const row = h('div.ml-row' + (ML.sel === L.uid ? '.on' : '') + (L.on ? '' : '.hid') + pk, { draggable: picking ? 'false' : 'true', 'data-uid': L.uid, onclick: () => {
       if (picking) { if (picking.ok.has(L.uid)) { const p = picking; picking = null; p.done(L.uid); hiRow(null); } else toast(L.uid === picking.home ? 'Pick a layer below this one (Esc cancels)' : 'Only layers below it can be used: pick one under it'); return; }
-      ML.sel = L.uid; renderLayers(); renderProps(); if (ML.solo || ML.maskView || ML.compare) rebuild(); } },
+      ML.sel = L.uid; if (ML.graphOf != null && ML.graphOf !== L.uid) closeGraph(); renderLayers(); renderProps(); if (ML.solo || ML.maskView || ML.compare) rebuild(); } },
       eye, h('span.ml-ic', { html: icon(LICON[L.type] || 'texset', 16) }),
       h('div.ml-rt', {}, h('div.ml-rn', { text: L.name }), h('div.ml-rs', { text: rowSub(L) })));
     if (picking) { row.addEventListener('pointerenter', () => { if (picking?.ok.has(L.uid)) hiRow(L.uid); }); row.addEventListener('pointerleave', () => hiRow(null)); }
@@ -420,6 +466,7 @@ function addMenu(anchor: HTMLElement) {
   add('Layers', 'image', 'Image to material…', () => pickPicture(null, (pic) => insert(imageLayer(pic))), { icon: 'texture', title: 'A photo made into a tiling material' });
   add('Layers', 'scatter', 'Scatter', () => insert(newLayer('scatter', { name: 'Scatter' })), { icon: 'particle', title: 'Shapes or pictures strewn over the material' });
   add('Layers', 'paint', 'Paint layer', () => insert(newLayer('paint', { name: 'Paint' })), { icon: 'brush', title: 'Paint on the tile or the preview' });
+  add('Layers', 'graph', 'Graph (nodes)', () => { const L = newLayer('graph', { name: 'Graph' }); L.p.graph = newGraph(); insert(L); openGraph(L); }, { icon: 'nodes', title: 'A node graph like Substance Designer, edited with big pictures on every node' });
   add('Layers', 'instance', 'Instance of the selected layer', () => { const L = selLayer(); if (L) instanceOf(L); else toast('Select the layer to repeat first'); }, { icon: 'link', title: 'Repeats the selected layer and follows every change to it, with its own channels, blending and mask' });
   for (const d of PROC_DEFS) {
     const m = library.index?.materials.find((x) => x.id === 'mat:proc/' + d.id);
@@ -596,6 +643,8 @@ function genBlock(ref: { id: string; p: Record<string, any> }, label: string): H
 let propsT = 0; const renderPropsSoon = () => { clearTimeout(propsT); propsT = window.setTimeout(renderProps, 0); };
 function renderProps() {
   const d = ML.doc!; const L = selLayer(); const kids: HTMLElement[] = [];
+  const GN = L && L.type === 'graph' && ML.graphOf === L.uid && ML.gsel != null ? L.p.graph?.nodes.find((x: GNode) => x.id === ML.gsel) : null;
+  if (L && GN) { kids.push(...nodeProps(L.p.graph, GN)); propsEl.replaceChildren(...kids); return; }
   if (L) {
     const def = LTYPE.get(L.type)!; refHome = L;
     el2d?.classList.toggle('brushing', L.type === 'paint'); el3d?.classList.toggle('brushing', L.type === 'paint'); if (L.type !== 'paint') hideRing3();
@@ -607,6 +656,8 @@ function renderProps() {
       const base = instanceBase(d, L);
       if (base) kids.push(h('div.row', {}, btn('Select the original', () => { ML.sel = base.uid; renderLayers(); renderProps(); }, 'small ghost', 'Its settings are the instance’s settings: change them there')));
     }
+    if (L.type === 'graph') kids.push(h('div.row', {}, btn(ML.graphOf === L.uid ? 'Back to the tile' : 'Edit graph', () => (ML.graphOf === L.uid ? closeGraph() : openGraph(L)), 'small' + (ML.graphOf === L.uid ? ' ghost' : ' primary'), 'The graph opens in place of the tile: click a node for its settings here')),
+      note(`${L.p.graph?.nodes.length ?? 0} nodes. Channels it does not link into the Material output keep the material under it.`, 'dim'));
     // what it is
     // a fill: where its pattern comes from first, then the generator (when it makes its own)
     const fillHead = L.type === 'fill' ? def.params.filter((s) => s.k === 'patFrom' || s.k === 'ref') : [];
@@ -669,6 +720,7 @@ function valueShown(L: MLayer, k: string) {
 function changed(structural = false) {
   if (!ML.dirty) { ML.dirty = true; bus.emit('project'); }
   rebuild(); saveDraft();
+  if (ML.graphOf != null) { if (!graphLayer()) closeGraph(); else if (structural) gview.render(); else gview.refreshPics(); }
   if (structural) { renderTop(); renderLayers(); renderProps(); }
   else { const row = layersEl.querySelector(`.ml-row[data-uid="${ML.sel}"]`); const L = selLayer(); if (row && L) { row.querySelector('.ml-rn')!.textContent = L.name; row.querySelector('.ml-rs')!.textContent = rowSub(L); } }
 }
@@ -817,6 +869,7 @@ function onKey(e: KeyboardEvent) {
   const t = e.target as HTMLElement; const typing = t && (/^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName) || t.isContentEditable);
   if (document.querySelector('.modal-back')) return;
   const k = e.key.toLowerCase(); const mod = e.ctrlKey || e.metaKey; let done = true;
+  if (!typing && ML.graphOf != null && gview.onKey(e)) { e.preventDefault(); e.stopPropagation(); return; }
   if (picking && k === 'escape') endPick();
   else if (mod && k === 'z' && !e.shiftKey) undo();
   else if (mod && (k === 'y' || (k === 'z' && e.shiftKey))) redo();
@@ -841,6 +894,7 @@ export async function openMatLab(doc?: MatDoc | null, savedName: string | null =
   ML.doc = doc || draft?.doc || newDoc(); ML.savedName = doc ? savedName : draft?.saved ?? null;
   ML.file = doc ? file : draft?.file ?? null; ML.dirty = doc ? false : !!draft?.dirty;
   undoS.length = 0; redoS.length = 0;
+  ML.graphOf = null; ML.gsel = null; delete overlay.dataset.graph;
   ML.sel = ML.doc.layers[ML.doc.layers.length - 1]?.uid ?? null;
   ML.active = true; document.body.classList.add('ml-on'); overlay.hidden = false; side.hidden = false;
   document.querySelector('.ss-back')?.remove();
@@ -855,7 +909,7 @@ export async function openMatLab(doc?: MatDoc | null, savedName: string | null =
   window.dispatchEvent(new Event('resize')); requestRender(); bus.emit('project');
 }
 export function exitMatLab() {
-  picking = null;
+  picking = null; ML.graphOf = null; ML.gsel = null; if (overlay) delete overlay.dataset.graph;
   ML.active = false; document.body.classList.remove('ml-on'); overlay.hidden = true; side.hidden = true;
   setGizmoDriver(null);
   document.querySelector('.ml-picker')?.remove();
@@ -994,4 +1048,4 @@ const testPixels = (d: MatDoc, n = 128, o: Parameters<typeof buildStack>[2] = {}
   for (const k of ['color', 'rough', 'metal', 'normal', 'ao'] as const) out[k] = readRT(m[k], n, n);
   disposeMaps(m); return out;
 };
-export const mlTest = { nodes: testNodes, pixels: testPixels, ring3: () => (ring3 ? { on: ring3.ring.visible, r: ring3.ring.scale.x, inScene: !!ring3.ring.parent } : null), pack: async () => (await packMaterial(ML.doc!, await previewPng())).blob, openBlob: (b: Blob) => openProjectBlob(b, null), state: () => ML, probe: async (u: string) => { const m = await import('../core/textures'); const t = m.getTex(u); return { has: !!t, err: m.texError(u), w: (t?.image as any)?.width }; }, insert, imageLayer, newLayer, changed: () => changed(true), renderTop, setEnv, setShape };
+export const mlTest = { graph: GRAPH, openGraph: (L: MLayer) => openGraph(L), nodes: testNodes, pixels: testPixels, ring3: () => (ring3 ? { on: ring3.ring.visible, r: ring3.ring.scale.x, inScene: !!ring3.ring.parent } : null), pack: async () => (await packMaterial(ML.doc!, await previewPng())).blob, openBlob: (b: Blob) => openProjectBlob(b, null), state: () => ML, probe: async (u: string) => { const m = await import('../core/textures'); const t = m.getTex(u); return { has: !!t, err: m.texError(u), w: (t?.image as any)?.width }; }, insert, imageLayer, newLayer, changed: () => changed(true), renderTop, setEnv, setShape };

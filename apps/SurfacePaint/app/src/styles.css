@@ -1552,3 +1552,50 @@ body.ml-on .toolprops { visibility: hidden; overflow: hidden; min-height: 0; hei
 .ml-card .ml-pic { position: relative; width: 70px; height: 70px; border-radius: 3px; background: #151515; display: grid; place-items: center; color: #4a4a4a; overflow: hidden; }
 .ml-card .ml-pic img { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 0; }
 .ml-card .ml-pic:has(> img.tk-wait) { background: linear-gradient(100deg, #151515 30%, #222 50%, #151515 70%) 0 0 / 200% 100%; animation: tk-shimmer 1.2s linear infinite; }
+
+/* ---------------------------------------------------------------- Material Graph (node editor in Material Lab) */
+.ml-gx { display: none; flex: 1.6; min-width: 0; flex-direction: column; background: #1c1c1c; }
+.ml-view[data-graph] .ml-gx { display: flex; }
+/* the graph takes the tile's place; the 3D preview always stays beside it */
+.ml-view[data-graph] .ml-2d { display: none !important; }
+.ml-view[data-graph] .ml-3d, .ml-view[data-graph] .ml-div { display: block !important; }
+.ml-view[data-graph] .ml-3d { flex: 1; }
+.gx-head { display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 6px 0 10px; background: var(--head); border-bottom: 1px solid var(--line); font-size: 12px; }
+.gx-head .dim { color: var(--faint); font-size: 11px; }
+.gx-crumb { color: var(--accent-hi); display: grid; }
+.gx-stage { position: relative; flex: 1; overflow: hidden; outline: none; cursor: default;
+  background-color: #1c1c1c; background-image: radial-gradient(circle, #2c2c2c 1px, transparent 1.2px); background-size: calc(24px * var(--gx-z, 1)) calc(24px * var(--gx-z, 1)); }
+.gx-stage.panning { cursor: grabbing; }
+.gx-layer { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.gx-wires { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
+.gx-wire { fill: none; stroke-width: 2.2; stroke: #8b8b8b; }
+.gx-wire.color { stroke: #d6a04a; }
+.gx-wire.hi { stroke-width: 3.2; }
+.gx-wire.temp { stroke-dasharray: 6 4; }
+/* a node: a card with a big picture (like Substance Sampler), settings in the Properties panel */
+.gx-node { position: absolute; width: 150px; background: var(--panel); border: 1px solid #0d0d0d; border-radius: 6px; box-shadow: 0 4px 14px rgba(0,0,0,.45); user-select: none; cursor: grab; }
+.gx-node:active { cursor: grabbing; }
+.gx-node.on { border-color: var(--accent-hi); box-shadow: 0 0 0 1px var(--accent-hi), 0 4px 14px rgba(0,0,0,.45); }
+.gx-node.gx-output { width: 168px; border-color: #3a3a3a; }
+.gx-node.gx-output.on { border-color: var(--accent-hi); }
+.gx-title { display: flex; align-items: center; gap: 6px; padding: 5px 8px; font-size: 12px; color: var(--text-hi); border-bottom: 1px solid #1a1a1a; }
+.gx-title span { color: var(--muted); display: grid; }
+.gx-title b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gx-output .gx-title { background: #2c3340; border-radius: 6px 6px 0 0; }
+.gx-ins { padding: 4px 0 2px; }
+.gx-in { position: relative; display: flex; align-items: center; gap: 6px; height: 19px; padding-left: 12px; font-size: 11px; color: var(--muted); cursor: crosshair; }
+.gx-in.opt span:last-child { color: var(--faint); }
+.gx-in.drop { background: var(--accent-soft); color: var(--text-hi); }
+.gx-sock { width: 10px; height: 10px; border-radius: 50%; border: 2px solid #8b8b8b; background: #1c1c1c; flex: none; }
+.gx-in .gx-sock { position: absolute; left: -6px; }
+.gx-in.on .gx-sock { background: #8b8b8b; }
+.gx-sock.color { border-color: #d6a04a; }
+.gx-in.on .gx-sock.color { background: #d6a04a; }
+.gx-sock.any { border-style: dashed; }
+.gx-picw { position: relative; padding: 6px; }
+.gx-pic { display: block; width: 100%; aspect-ratio: 1; border-radius: 3px; background: #141414 repeating-conic-gradient(#191919 0 25%, #141414 0 50%) 0 0 / 16px 16px; image-rendering: auto; }
+.gx-out { position: absolute; right: -7px; top: 50%; margin-top: -7px; width: 14px; height: 14px; background: #8b8b8b; cursor: crosshair; }
+.gx-out.color { background: #d6a04a; }
+.gx-out:hover { box-shadow: 0 0 0 3px rgba(255,255,255,.15); }
+.ml-nname { flex: 1; min-width: 0; background: var(--field); border: 1px solid transparent; color: var(--text-hi); font: 600 13px var(--f-ui); padding: 2px 5px; border-radius: var(--r); }
+.ml-nname:focus { border-color: var(--accent); outline: none; }

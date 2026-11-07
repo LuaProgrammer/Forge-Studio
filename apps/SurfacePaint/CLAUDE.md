@@ -31,6 +31,10 @@ Run the server from `desktop/target/release/spserver` (build it with `cargo buil
 - References: masks, a Fill's pattern, Warp and Slope blur can use another layer below (shape, pattern or a channel
   after it), and instances repeat a layer. They reuse that layer's graph nodes (every node in the graph runs, so
   records are lazy). Links point at layer `uid`s, only to layers below.
+- Material Graph: `proc/graph.ts` (stored graph: nodes, links, positions; node types; compiler into the engine,
+  registered on `graphHook` in stack.ts to avoid a circular import) and `proc/graphui.ts` (the editor: picture cards,
+  wires, settings in Properties). A Graph layer (`type: 'graph'`, `p.graph`) writes the output's channels. Node
+  pictures come from one small build of the whole graph (`snapshot` in engine.ts). Test hooks: `mlTest.graph`.
 - Material files: `.sfp` zips holding `material.json`, the pictures used and a preview. Opening one routes to
   Material Lab and imports any missing assets.
 - Shared filters in `gl/tilefx.ts` (Slope blur, Per-tile variation, Grow/shrink, Bevel, Mirror) are in both

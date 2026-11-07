@@ -2,7 +2,7 @@
 // 2D | 3D viewports in the middle, Texture Set List / Layers / Texture Set Settings on the right,
 // and an icon bar on the far right that opens the Shelf, Display settings, History and Log.
 import './colorpicker';   // the app's own colour picker for every colour swatch
-import { mountMatLab, openMatLab, matLabActive, matLabTitle, saveFile as saveMaterialFile } from '../proc/matlab';
+import { mountMatLab, openMatLab, openMaterialGraph, matLabActive, matLabTitle, saveFile as saveMaterialFile } from '../proc/matlab';
 import { maskView, setMaskView, showDropPart, hideDropPart } from '../viewport/viewport';
 import { displayUrl } from '../painting/procbrush';
 import { procGear, procTypeThumb } from '../painting/procpanel';
@@ -230,6 +230,7 @@ function buildMenubar(bar: HTMLElement) {
       { label: 'New…', key: 'Ctrl N', run: newProjectDialog },
       { label: 'Open…', key: 'Ctrl O', run: openProjectDialog },
       { label: 'Material Lab (make a material)', run: () => openMatLab() },
+      { label: 'Material Graph (make a material from nodes)', run: () => void openMaterialGraph() },
       { label: 'Start screen…', run: () => startScreenWindow({ newProject: () => newProjectDialog(), openProject: () => openProjectDialog(), confirmDiscard }) },
       { label: 'Save', key: 'Ctrl S', run: () => (matLabActive() ? void saveMaterialFile() : C.save()), disabled: !M.model && !matLabActive() },
       { label: 'Save as…', key: 'Ctrl Shift S', run: () => (matLabActive() ? void saveMaterialFile(true) : C.saveAs()), disabled: !M.model && !matLabActive() },
