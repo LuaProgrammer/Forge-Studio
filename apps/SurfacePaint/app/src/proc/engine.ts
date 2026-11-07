@@ -402,7 +402,8 @@ function run(g: Graph, n: number, keep: Set<number>, each?: (i: number, rt: RT) 
       return;
     }
     const m = OPS[nd.op]; const u = m.uniforms as any;
-    for (const [k, v] of Object.entries(nd.u)) { if (!u[k]) continue; if (v instanceof THREE.Vector2 || v instanceof THREE.Vector3 || v instanceof THREE.Vector4 || v instanceof THREE.Matrix2) u[k].value.copy(v); else if (Array.isArray(v)) v.forEach((x: any, j: number) => u[k].value[j].copy(x)); else u[k].value = v; }
+    for (const [k, v] of Object.entries(nd.u)) { if (!u[k]) continue; if (v instanceof THREE.Matrix2) u[k].value.fromArray(v.elements);   // three's Matrix2 has no copy()
+      else if (v instanceof THREE.Vector2 || v instanceof THREE.Vector3 || v instanceof THREE.Vector4) u[k].value.copy(v); else if (Array.isArray(v)) v.forEach((x: any, j: number) => u[k].value[j].copy(x)); else u[k].value = v; }
     if (u.uTx) u.uTx.value = 1 / n;
     for (const [k, src] of Object.entries(nd.ins)) u[k].value = rts[src]!.texture;
     const rt = take(n, nd.hf); pass(m, rt); rts[i] = rt;

@@ -3,8 +3,9 @@
 //   - Material: a plain material, a Library material (its pictures, repeated) or a built-in procedural one
 //   - Fill: a texture generator (tiles, weaves, noises…) written into chosen channels, as values or as a mask
 //   - Filters: transform, channel switch, colorize, levels, hue / saturation, colour variation, blur, warp
-// Any layer can have a mask: a generator, the height under it (low or high spots), its edges or cavities, or a
-// channel. The stack compiles into the procedural engine's graph, so it builds seamless tiles at any size, and a
+// Any layer can have a mask: a generator, the height under it (low or high spots), its edges or cavities, a
+// channel, or another layer below (its shape, its pattern or a channel after it). Instances repeat a layer below and
+// reuse what it built; references to a layer reuse its graph nodes, so one shape can feed many layers. The stack compiles into the procedural engine's graph, so it builds seamless tiles at any size, and a
 // saved one is an ordinary material on fill layers.
 import { Graph, ProcDef, ProcOut, EXTRA_DEFS, PROC_DEFS, procDefaults } from './engine';
 import { getTex } from '../core/textures';
@@ -17,7 +18,7 @@ export const CH_LABEL: Record<Ch, string> = { color: 'Base colour', rough: 'Roug
 
 // ---------------------------------------------------------------- settings description (drives the Properties panel)
 export interface PSpec {
-  k: string; label: string; kind: 'num' | 'int' | 'color' | 'bool' | 'select' | 'seg' | 'stops' | 'angle';
+  k: string; label: string; kind: 'num' | 'int' | 'color' | 'bool' | 'select' | 'seg' | 'stops' | 'angle' | 'ref';
   def: any; min?: number; max?: number; step?: number; opts?: { v: any; l: string }[]; title?: string;
   show?: (p: Record<string, any>) => boolean; group?: string;
   /** On an X setting: the key of its Y partner, which while unset (the pair's lock closed) is the same as X. */
@@ -96,8 +97,15 @@ export function buildGen(g: Graph, ref: { id: string; p: Record<string, any> }):
 }
 
 // ---------------------------------------------------------------- layers
-export type LType = 'material' | 'image' | 'paint' | 'scatter' | 'fill' | 'transform' | 'chswitch' | 'colorize' | 'levels' | 'hsl' | 'variation' | 'blur' | 'warp' | 'slopeblur' | 'pertile' | 'grow' | 'bevel' | 'mirror';
-export interface MaskDef { type: 'none' | 'gen' | 'height' | 'edges' | 'cavity' | 'channel'; gen?: { id: string; p: Record<string, any> }; ch?: Ch; lo: number; hi: number; invert: boolean; breakup: number; bscale: number; bseed: number }
+export type LType = 'material' | 'image' | 'paint' | 'scatter' | 'fill' | 'instance' | 'transform' | 'chswitch' | 'colorize' | 'levels' | 'hsl' | 'variation' | 'blur' | 'warp' | 'slopeblur' | 'pertile' | 'grow' | 'bevel' | 'mirror';
+/** What a layer passes on to the layers above that use it: where it shows ('shape'), its own pattern ('pattern':
+ *  a fill's generator, a scatter's or paint layer's coverage, an image's brightness) or a channel of the material
+ *  right after it. Only layers below can be used, so nothing loops. */
+export type RefOut = 'shape' | 'pattern' | Ch;
+export interface LayerRef { uid: number; out: RefOut }
+export const REF_OUTS: { v: RefOut; l: string }[] = [{ v: 'shape', l: 'Where it shows (its shape)' }, { v: 'pattern', l: 'Its pattern' }, { v: 'color', l: 'Base colour after it (brightness)' },
+  { v: 'rough', l: 'Roughness after it' }, { v: 'metal', l: 'Metallic after it' }, { v: 'height', l: 'Height after it' }, { v: 'ao', l: 'Occlusion after it' }];
+export interface MaskDef { type: 'none' | 'gen' | 'height' | 'edges' | 'cavity' | 'channel' | 'layer'; gen?: { id: string; p: Record<string, any> }; ch?: Ch; ref?: LayerRef; lo: number; hi: number; invert: boolean; breakup: number; bscale: number; bseed: number }
 export interface MLayer { uid: number; type: LType; name: string; on: boolean; opacity: number; blend: number; ch: Record<Ch, boolean>; p: Record<string, any>; mask: MaskDef }
 export interface MatDoc { v: 1; kind: 'material-stack'; name: string; size: number; seed: number; relief: number; aoStr: number; layers: MLayer[] }
 
@@ -131,12 +139,17 @@ export const LTYPES: LDef[] = [
       col('tint', 'Colour', '#6b8a2c', { group: 'Look', show: (p) => p.src !== 'pic', title: 'A picture keeps its own colours' }), num('rough', 'Roughness', 0.7, 0, 1, { group: 'Look' }), num('metal', 'Metallic', 0, 0, 1, { group: 'Look' }),
       num('hAmt', 'Height', 0.3, 0, 1, { group: 'Look', title: 'How much they stand up from the surface' }), num('hRnd', 'Height random', 0.3, 0, 1, { group: 'Look' })] },
   { type: 'fill', label: 'Fill', cat: 'Generator', icon: 'fill', desc: 'A texture generator written into the channels you choose', channels: true, defCh: ['color', 'rough', 'height'],
-    params: [sel('use', 'Use the pattern as', 'values', [{ v: 'values', l: 'Values (from low to high)' }, { v: 'mask', l: 'A mask for the high values' }]),
+    params: [sel('patFrom', 'Pattern from', 'gen', [{ v: 'gen', l: 'A generator' }, { v: 'layer', l: 'Another layer' }], { title: 'Make the pattern here, or use one from a layer below (it is built once and shared)' }),
+      { k: 'ref', label: 'Layer', kind: 'ref', def: null, show: (p) => p.patFrom === 'layer' },
+      sel('use', 'Use the pattern as', 'values', [{ v: 'values', l: 'Values (from low to high)' }, { v: 'mask', l: 'A mask for the high values' }]),
       col('colA', 'Colour low', '#1a1a1a', { group: 'Values' }), col('colB', 'Colour high', '#d8d8d8', { group: 'Values' }),
       num('roughA', 'Roughness low', 0.7, 0, 1, { group: 'Values' }), num('roughB', 'Roughness high', 0.3, 0, 1, { group: 'Values' }),
       num('metalA', 'Metallic low', 0, 0, 1, { group: 'Values' }), num('metalB', 'Metallic high', 0, 0, 1, { group: 'Values' }),
       num('hA', 'Height low', 0, 0, 1, { group: 'Values' }), num('hB', 'Height high', 1, 0, 1, { group: 'Values' }),
       num('aoA', 'Occlusion low', 1, 0, 1, { group: 'Values' }), num('aoB', 'Occlusion high', 1, 0, 1, { group: 'Values' })] },
+  { type: 'instance', label: 'Instance', cat: 'Material', icon: 'link', desc: 'Another layer repeated: it follows every change to the original, with its own channels, blending and mask', channels: true, defCh: [...CHS],
+    params: [{ k: 'of', label: 'Instance of', kind: 'ref', def: null, title: 'The layer it repeats (a layer below)' },
+      sel('maskFrom', 'Mask', 'orig', [{ v: 'orig', l: 'The original’s mask' }, { v: 'own', l: 'Its own (below)' }], { title: 'Use exactly the original’s mask, or give the instance a mask of its own' })] },
   { type: 'transform', label: 'Transform', cat: 'Filter', icon: 'move', desc: 'Move, turn, scale and skew everything below', channels: true, defCh: [...CHS],
     params: [num('ox', 'Offset X', 0, -1, 1), num('oy', 'Offset Y', 0, -1, 1), { k: 'rot', label: 'Rotation', kind: 'angle', def: 0, min: -180, max: 180, step: 0.1, title: 'Quarter turns keep the tile seamless' },
       num('sx', 'Scale X', 1, 0.25, 16, { title: 'Whole numbers keep the tile seamless' }), num('sy', 'Scale Y', 1, 0.25, 16), num('kx', 'Skew horizontal', 0, -2, 2), num('ky', 'Skew vertical', 0, -2, 2)] },
@@ -151,10 +164,14 @@ export const LTYPES: LDef[] = [
   { type: 'variation', label: 'Colour variation', cat: 'Filter', icon: 'noise', desc: 'Uneven colour and roughness, from a noise', channels: false, defCh: [],
     params: [int('scale', 'Scale', 4, 1, 64), num('hue', 'Hue', 0.03, 0, 0.5), num('sat', 'Saturation', 0.2, 0, 1), num('val', 'Brightness', 0.3, 0, 1), num('rough', 'Roughness variation', 0.2, 0, 1), seed()] },
   { type: 'blur', label: 'Blur', cat: 'Filter', icon: 'blur', desc: 'Soften the channels you choose', channels: true, defCh: ['height'], params: [num('radius', 'Radius', 0.005, 0, 0.05)] },
-  { type: 'warp', label: 'Warp', cat: 'Filter', icon: 'warp', desc: 'Bend everything below with a noise', channels: true, defCh: [...CHS], params: [int('scale', 'Noise scale', 6, 1, 64), num('amount', 'Amount', 0.03, 0, 0.3), seed()] },
+  { type: 'warp', label: 'Warp', cat: 'Filter', icon: 'warp', desc: 'Bend everything below with a noise or with another layer', channels: true, defCh: [...CHS],
+    params: [sel('drv', 'Bend by', 0, [{ v: 0, l: 'A noise' }, { v: 1, l: 'Another layer' }], { title: 'What drives the bending: its own noise, or something from a layer below' }),
+      { k: 'ref', label: 'Layer', kind: 'ref', def: null, show: (p) => p.drv === 1 },
+      int('scale', 'Noise scale', 6, 1, 64, { show: (p) => p.drv !== 1 }), num('amount', 'Amount', 0.03, 0, 0.3), int('seed', 'Random seed', 0, 0, 999, { show: (p) => p.drv !== 1, title: 'Another random variation' })] },
   // the shared filters (gl/tilefx, also in Texture Painting); distances are fractions of the tile
   { type: 'slopeblur', label: 'Slope blur', cat: 'Filter', icon: 'filter', desc: 'Smear the channels downhill along a slope: eroded edges, melted or dripping looks', channels: true, defCh: [...CHS],
-    params: [sel('from', 'Slope from', 0, [{ v: 0, l: 'The height' }, { v: 1, l: 'Each channel itself' }, { v: 2, l: 'A noise' }]), num('dist', 'Distance', 0.02, 0.001, 0.2, { title: 'How far it smears' }),
+    params: [sel('from', 'Slope from', 0, [{ v: 0, l: 'The height' }, { v: 1, l: 'Each channel itself' }, { v: 2, l: 'A noise' }, { v: 3, l: 'Another layer' }]),
+      { k: 'ref', label: 'Layer', kind: 'ref', def: null, show: (p) => p.from === 3 }, num('dist', 'Distance', 0.02, 0.001, 0.2, { title: 'How far it smears' }),
       sel('mode', 'Mode', 0, [{ v: 0, l: 'Blur' }, { v: 1, l: 'Darkest (erode)' }, { v: 2, l: 'Lightest (grow)' }]), int('samples', 'Quality', 16, 2, 48, { title: 'Steps along the way: more is smoother and slower' }),
       int('scale', 'Noise scale', 4, 1, 32, { show: (p) => p.from === 2 }), int('seed', 'Seed', 0, 0, 999, { show: (p) => p.from === 2 })] },
   { type: 'pertile', label: 'Per-tile variation', cat: 'Filter', icon: 'gen', desc: 'Find every separate tile, plank or stone and give each its own brightness, colour or tilt (like Substance’s Flood fill)', channels: true, defCh: ['color', 'height'],
@@ -196,8 +213,11 @@ const findLib = (id: string) => libIndexRef()?.materials?.find((m: any) => m.id 
 /** The image urls a stack needs (Library materials), so they can be loaded before it builds. */
 export function stackUrls(doc: MatDoc): string[] {
   const out: string[] = [];
-  for (const L of doc.layers) if (L.on && (L.type === 'image' || L.type === 'scatter') && L.p.picUrl) out.push(L.p.picUrl);
-  for (const L of doc.layers) if (L.on && L.type === 'material' && L.p.src === 'lib' && L.p.libId) {
+  // hidden layers count when a layer that shows uses them
+  const used = new Set(doc.layers.filter((L) => L.on).map((L) => L.uid));
+  for (let k = 0; k < doc.layers.length; k++) for (const L of doc.layers) if (used.has(L.uid)) for (const r of layerRefs(L)) used.add(r.uid);
+  for (const L of doc.layers) if (used.has(L.uid) && (L.type === 'image' || L.type === 'scatter') && L.p.picUrl) out.push(L.p.picUrl);
+  for (const L of doc.layers) if (used.has(L.uid) && L.type === 'material' && L.p.src === 'lib' && L.p.libId) {
     const m = findLib(L.p.libId); if (!m) continue;
     for (const rel of Object.values(m.maps || {})) out.push(api.libUrl(rel as string));
   }
@@ -207,16 +227,59 @@ const chSel = (key: string) => (key.endsWith('.r') ? 0 : key.endsWith('.g') ? 1 
 function readCh(g: Graph, s: St, key: string): number {
   const base = key.split('.')[0] as Ch; return g.levels(s[base], 0, 1, { ch: base === 'color' ? chSel(key) : 0 });
 }
-function maskOf(g: Graph, L: MLayer, s: St): number | undefined {
+// ---------------------------------------------------------------- references between layers
+// While the stack builds, every layer leaves a record: the material right after it, its mask, and (made only when
+// something asks for them, since every node in the graph is built) its shape and pattern. Layers above use those
+// nodes as they are, so a pattern used five times is built once. Hidden layers leave a record too, so a hidden
+// layer can be a source that only feeds others.
+type Lazy = () => number | undefined;
+function lazy(f: () => number | undefined): Lazy { let done = false, v: number | undefined; return () => { if (!done) { done = true; v = f(); } return v; }; }
+/** What a material, image, paint, scatter or fill layer writes (before blending), so an instance can write it again. */
+interface Src { vals: Partial<Record<Ch, Lazy>>; cov?: Lazy; empty?: boolean; pattern?: Lazy; hAdd?: { v: Lazy; amt: number }; nrm?: Lazy }
+interface Rec { i: number; L: MLayer; base: MLayer; src: Src | null; mask: Lazy; after: St; shape: Lazy; pattern: Lazy }
+type Recs = Map<number, Rec>;
+/** The node a reference points at (undefined: that layer is not below, or is gone). */
+function refNode(g: Graph, ref: LayerRef | null | undefined, R: Recs, lim: number): number | undefined {
+  if (!ref) return undefined; const r = R.get(ref.uid); if (!r || r.i >= lim) return undefined;
+  if (ref.out === 'shape') return r.shape();
+  if (ref.out === 'pattern') return r.pattern();
+  const c = (CHS.includes(ref.out as Ch) ? ref.out : 'height') as Ch;
+  return c === 'color' ? g.levels(r.after.color, 0, 1, { ch: 4 }) : r.after[c];
+}
+/** The layers a stack's references point at, by uid (for "Used by" and the missing-link warnings). */
+export function layerRefs(L: MLayer): LayerRef[] {
+  const out: LayerRef[] = [];
+  if (L.mask?.type === 'layer' && L.mask.ref) out.push(L.mask.ref);
+  if (L.type === 'instance' && L.p.of) out.push({ uid: L.p.of.uid ?? L.p.of, out: 'shape' });
+  if (L.type === 'fill' && L.p.patFrom === 'layer' && L.p.ref) out.push(L.p.ref);
+  if (L.type === 'warp' && L.p.drv === 1 && L.p.ref) out.push(L.p.ref);
+  if (L.type === 'slopeblur' && L.p.from === 3 && L.p.ref) out.push(L.p.ref);
+  return out;
+}
+/** A layer's references that point at nothing below it (deleted, or moved above it). */
+export function brokenRefs(doc: MatDoc, L: MLayer): LayerRef[] {
+  const i = doc.layers.indexOf(L); const below = new Set(doc.layers.slice(0, Math.max(0, i)).map((x) => x.uid));
+  return layerRefs(L).filter((r) => !below.has(r.uid));
+}
+/** The layers that use `uid`. */
+export function usersOf(doc: MatDoc, uid: number): MLayer[] { return doc.layers.filter((L) => layerRefs(L).some((r) => r.uid === uid)); }
+/** The layer an instance repeats, following instances of instances. */
+export function instanceBase(doc: MatDoc, L: MLayer): MLayer | null {
+  let x: MLayer | undefined = L; const seen = new Set<number>();
+  while (x && x.type === 'instance') { if (seen.has(x.uid)) return null; seen.add(x.uid); const id = x.p.of?.uid ?? x.p.of; x = doc.layers.find((y) => y.uid === id); }
+  return x || null;
+}
+function maskOf(g: Graph, L: MLayer, s: St, R: Recs, lim: number): number | undefined {
   const m = L.mask; if (!m || m.type === 'none') return undefined;
-  let src: number;
+  let src: number | undefined;
   if (m.type === 'gen') src = buildGen(g, m.gen || { id: 'clouds', p: {} });
   else if (m.type === 'height') src = s.height;
   else if (m.type === 'edges') src = g.levels(g.curvature(s.height, 0.004, 1.5), 0.5, 1);
   else if (m.type === 'cavity') src = g.levels(g.curvature(s.height, 0.004, 1.5), 0, 0.5, { invert: true });
+  else if (m.type === 'layer') { src = refNode(g, m.ref, R, lim); if (src == null) return undefined; }
   else src = readCh(g, s, m.ch || 'height');
-  if (m.breakup > 0) src = g.blend(src, g.noise(m.bscale || 6, 6, 0.55, m.bseed || 0), 6, m.breakup);
-  return g.levels(src, m.lo ?? 0, m.hi ?? 1, { invert: !!m.invert });
+  if (m.breakup > 0) src = g.blend(src!, g.noise(m.bscale || 6, 6, 0.55, m.bseed || 0), 6, m.breakup);
+  return g.levels(src!, m.lo ?? 0, m.hi ?? 1, { invert: !!m.invert });
 }
 /** One material from a layer's source (constant, Library pictures or a built-in procedural material). */
 function sourceOf(g: Graph, L: MLayer): Partial<St> & { nrm?: number } {
@@ -245,67 +308,84 @@ function sourceOf(g: Graph, L: MLayer): Partial<St> & { nrm?: number } {
   }
   return { color: g.constant(p.color || '#8a8a8a'), rough: g.constant(+(p.rough ?? 0.5)), metal: g.constant(+(p.metal ?? 0)), height: g.constant(+(p.height ?? 0.5)) };
 }
-function applyLayer(g: Graph, L: MLayer, s: St) {
-  const p = L.p; const mask = maskOf(g, L, s); const op = L.opacity ?? 1;
-  const put = (c: Ch, v: number | undefined, m = mask) => { if (v == null) return; s[c] = g.blend(s[c], v, L.blend || 0, op, m); };
+/** What a source layer writes, made only when asked for (null: a filter, which works on the material under it). */
+function srcOf(g: Graph, L: MLayer, s: St, R: Recs, lim: number): Src | null {
+  const p = L.p;
   switch (L.type) {
     case 'material': {
-      const src = sourceOf(g, L);
-      for (const c of CHS) if (L.ch[c]) put(c, src[c]);
-      if (src.nrm != null) s.nrm = s.nrm == null ? (mask == null && op >= 1 ? src.nrm : g.blend(g.constant('#8080ff'), src.nrm, 0, op, mask)) : g.blend(s.nrm, src.nrm, 0, op, mask);
-      break;
+      let o: (Partial<St> & { nrm?: number }) | null = null; const get = () => (o ??= sourceOf(g, L));
+      const vals: Src['vals'] = {}; for (const c of CHS) vals[c] = () => get()[c];
+      return { vals, nrm: () => get().nrm, pattern: lazy(() => { const x = get(); return x.height ?? (x.color != null ? g.levels(x.color, 0, 1, { ch: 4 }) : undefined); }) };
     }
     case 'image': {
-      const url = p.picUrl ? p.picUrl : null; const tex = url ? getTex(url) : null;
-      let img = g.image(tex, [p.rep || 1, p.repY ?? (p.rep || 1)]);
-      if (p.tile) img = g.seam(img, p.seamW ?? 0.18, p.seamIrr ?? 0.6);
-      const lum = g.levels(img, 0, 1, { ch: 4 });
-      const col = (p.delight ?? 0) > 0 ? g.delight(img, g.blur(lum, p.dlRad ?? 0.12), p.delight) : img;
-      const lumD = (p.delight ?? 0) > 0 ? g.levels(col, 0, 1, { ch: 4 }) : lum;
-      let hgt = g.hipass(lumD, g.blur(lumD, p.hDetail ?? 0.01), 1.5 + 4 * (p.hStr ?? 0.6));
-      if ((p.hLarge ?? 0) > 0) hgt = g.blend(hgt, lumD, 6, p.hLarge);
-      if (p.hInv) hgt = g.invert(hgt);
-      hgt = g.mix(g.constant(0.5), hgt, g.constant(Math.min(1, (p.hStr ?? 0.6) * 1.5)));
-      const rough = g.mix(g.constant(+(p.rLo ?? 0.85)), g.constant(+(p.rHi ?? 0.55)), lumD);
-      const src: Partial<St> = { color: col, rough, metal: g.constant(+(p.metal ?? 0)), height: hgt };
-      for (const c of CHS) if (L.ch[c]) put(c, src[c]);
-      break;
+      let o: { src: Partial<St>; lum: number } | null = null;
+      const get = () => {
+        if (o) return o;
+        const url = p.picUrl ? p.picUrl : null; const tex = url ? getTex(url) : null;
+        let img = g.image(tex, [p.rep || 1, p.repY ?? (p.rep || 1)]);
+        if (p.tile) img = g.seam(img, p.seamW ?? 0.18, p.seamIrr ?? 0.6);
+        const lum = g.levels(img, 0, 1, { ch: 4 });
+        const col = (p.delight ?? 0) > 0 ? g.delight(img, g.blur(lum, p.dlRad ?? 0.12), p.delight) : img;
+        const lumD = (p.delight ?? 0) > 0 ? g.levels(col, 0, 1, { ch: 4 }) : lum;
+        let hgt = g.hipass(lumD, g.blur(lumD, p.hDetail ?? 0.01), 1.5 + 4 * (p.hStr ?? 0.6));
+        if ((p.hLarge ?? 0) > 0) hgt = g.blend(hgt, lumD, 6, p.hLarge);
+        if (p.hInv) hgt = g.invert(hgt);
+        hgt = g.mix(g.constant(0.5), hgt, g.constant(Math.min(1, (p.hStr ?? 0.6) * 1.5)));
+        const rough = g.mix(g.constant(+(p.rLo ?? 0.85)), g.constant(+(p.rHi ?? 0.55)), lumD);
+        return (o = { src: { color: col, rough, metal: g.constant(+(p.metal ?? 0)), height: hgt }, lum: lumD });
+      };
+      const vals: Src['vals'] = {}; for (const c of CHS) vals[c] = () => get().src[c];
+      return { vals, pattern: () => get().lum };
     }
     case 'paint': {
       const strokes = (p.strokes || []) as TileStroke[];
-      if (!strokes.length) break;
-      const cov = g.custom((rt) => drawStrokes(strokes, rt));
-      const m = mask == null ? cov : g.blend(mask, cov, 1, 1);
+      if (!strokes.length) return { vals: {}, empty: true };
+      const cov = lazy(() => g.custom((rt) => drawStrokes(strokes, rt)));
       const val: Record<Ch, any> = { color: p.color, rough: p.rough, metal: p.metal, height: p.height, ao: 1 };
-      for (const c of CHS) if (L.ch[c]) put(c, g.constant(c === 'color' ? val.color : +val[c]), m);
-      break;
+      const vals: Src['vals'] = {}; for (const c of CHS) vals[c] = lazy(() => g.constant(c === 'color' ? val.color : +val[c]));
+      return { vals, cov, pattern: cov };
     }
     case 'scatter': {
       const tex = p.src === 'pic' && p.picUrl ? getTex(p.picUrl) : null;
       const o = { tex, below: (p.low ?? 0) > 0 ? s.height : undefined, count: p.count, per: p.per, size: p.size, sizeRnd: p.sizeRnd, rotRnd: p.rotRnd, posRnd: p.posRnd, low: p.low, shape: p.shape, lumRnd: p.lumRnd, hRnd: p.hRnd, seed: p.seed };
-      const a = g.scatter(o, 0); const cov = g.levels(a, 0, 1, { ch: 0 }); const hgt = g.levels(a, 0, 1, { ch: 1 });
-      const m = mask == null ? cov : g.blend(mask, cov, 1, 1);
-      const colr = tex ? g.scatter(o, 1) : g.blend(g.constant(p.tint || '#6b8a2c'), g.scatter({ ...o, tex: null }, 1), 1, 1);
-      if (L.ch.color) put('color', colr, m);
-      if (L.ch.rough) put('rough', g.constant(+(p.rough ?? 0.7)), m);
-      if (L.ch.metal) put('metal', g.constant(+(p.metal ?? 0)), m);
-      if (L.ch.ao) put('ao', g.constant(1), m);
+      const a = lazy(() => g.scatter(o, 0)); const cov = lazy(() => g.levels(a()!, 0, 1, { ch: 0 })); const hgt = lazy(() => g.levels(a()!, 0, 1, { ch: 1 }));
+      const vals: Src['vals'] = {
+        color: lazy(() => (tex ? g.scatter(o, 1) : g.blend(g.constant(p.tint || '#6b8a2c'), g.scatter({ ...o, tex: null }, 1), 1, 1))),
+        rough: lazy(() => g.constant(+(p.rough ?? 0.7))), metal: lazy(() => g.constant(+(p.metal ?? 0))), ao: lazy(() => g.constant(1)),
+      };
       // they stand up from whatever is under them
-      if (L.ch.height) s.height = g.blend(s.height, hgt, 2, (p.hAmt ?? 0.3) * op, m);
-      break;
+      return { vals, cov, pattern: cov, hAdd: { v: hgt, amt: p.hAmt ?? 0.3 } };
     }
     case 'fill': {
-      const v = buildGen(g, p.gen || { id: 'tile', p: {} });
+      const v = lazy(() => (p.patFrom === 'layer' ? refNode(g, p.ref, R, lim) ?? g.constant(0) : buildGen(g, p.gen || { id: 'tile', p: {} })));
       const lo: Record<Ch, any> = { color: p.colA, rough: p.roughA, metal: p.metalA, height: p.hA, ao: p.aoA };
       const hi: Record<Ch, any> = { color: p.colB, rough: p.roughB, metal: p.metalB, height: p.hB, ao: p.aoB };
-      if (p.use === 'mask') {
-        const m = mask == null ? v : g.blend(mask, v, 1, 1);
-        for (const c of CHS) if (L.ch[c]) put(c, g.constant(hi[c]), m);
-      } else {
-        for (const c of CHS) if (L.ch[c]) put(c, c === 'color' ? g.gradmap(v, [[0, lo.color], [1, hi.color]]) : g.mix(g.constant(+lo[c]), g.constant(+hi[c]), v));
-      }
-      break;
+      const vals: Src['vals'] = {};
+      if (p.use === 'mask') { for (const c of CHS) vals[c] = lazy(() => g.constant(hi[c])); return { vals, cov: v, pattern: v }; }
+      for (const c of CHS) vals[c] = lazy(() => (c === 'color' ? g.gradmap(v()!, [[0, lo.color], [1, hi.color]]) : g.mix(g.constant(+lo[c]), g.constant(+hi[c]), v()!)));
+      return { vals, pattern: v };
     }
+  }
+  return null;
+}
+/** Write a source into the material: `how` gives the channels, blending and opacity (the layer, or an instance). */
+function writeSrc(g: Graph, src: Src, how: MLayer, mask: number | undefined, s: St) {
+  if (src.empty) return;
+  const op = how.opacity ?? 1;
+  const c0 = src.cov?.(); const m = c0 == null ? mask : mask == null ? c0 : g.blend(mask, c0, 1, 1);
+  for (const c of CHS) {
+    if (!how.ch[c]) continue;
+    if (c === 'height' && src.hAdd) { const h = src.hAdd.v(); if (h != null) s.height = g.blend(s.height, h, 2, src.hAdd.amt * op, m); continue; }
+    const v = src.vals[c]?.(); if (v != null) s[c] = g.blend(s[c], v, how.blend || 0, op, m);
+  }
+  const n = src.nrm?.();
+  if (n != null) s.nrm = s.nrm == null ? (m == null && op >= 1 ? n : g.blend(g.constant('#8080ff'), n, 0, op, m)) : g.blend(s.nrm, n, 0, op, m);
+}
+/** A filter: works on the material under it. */
+function applyFilter(g: Graph, L: MLayer, s: St, mask: number | undefined, R: Recs, lim: number) {
+  const p = L.p; const op = L.opacity ?? 1;
+  const put = (c: Ch, v: number | undefined, m = mask) => { if (v == null) return; s[c] = g.blend(s[c], v, L.blend || 0, op, m); };
+  switch (L.type) {
     case 'transform': {
       const o = { ox: p.ox, oy: p.oy, rot: p.rot, sx: p.sx, sy: p.sy, kx: p.kx, ky: p.ky };
       for (const c of CHS) if (L.ch[c]) put(c, g.xform(s[c], o));
@@ -334,23 +414,46 @@ function applyLayer(g: Graph, L: MLayer, s: St) {
       break;
     }
     case 'blur': for (const c of CHS) if (L.ch[c]) put(c, g.blur(s[c], p.radius || 0.005)); break;
-    case 'slopeblur': { const hs = p.from === 0 ? s.height : undefined; for (const c of CHS) if (L.ch[c]) put(c, g.tilefx('slopeblur', s[c], { ...p, from: p.from === 2 ? 1 : 0 }, { slope: c === 'height' ? undefined : hs })); break; }
+    case 'slopeblur': {
+      if (p.from === 3) { const by = refNode(g, p.ref, R, lim); for (const c of CHS) if (L.ch[c]) put(c, g.tilefx('slopeblur', s[c], { ...p, from: 0 }, { slope: by })); break; }
+      const hs = p.from === 0 ? s.height : undefined; for (const c of CHS) if (L.ch[c]) put(c, g.tilefx('slopeblur', s[c], { ...p, from: p.from === 2 ? 1 : 0 }, { slope: c === 'height' ? undefined : hs })); break;
+    }
     case 'pertile': { const hs = p.shapes === 0 ? s.height : undefined; for (const c of CHS) if (L.ch[c]) put(c, g.tilefx('pertile', s[c], p, { shapes: c === 'height' ? undefined : hs, color: c === 'color' })); break; }
     case 'grow': for (const c of CHS) if (L.ch[c]) put(c, g.tilefx('grow', s[c], p)); break;
     case 'bevel': for (const c of CHS) if (L.ch[c]) put(c, g.tilefx('bevelsdf', s[c], p)); break;
     case 'mirror': for (const c of CHS) if (L.ch[c]) put(c, g.tilefx('mirror', s[c], p)); break;
-    case 'warp': { const n = g.noise(p.scale || 6, 4, 0.5, p.seed || 0); for (const c of CHS) if (L.ch[c]) put(c, g.warp(s[c], n, p.amount || 0.03)); if (s.nrm != null) s.nrm = g.warp(s.nrm, n, p.amount || 0.03); break; }
+    case 'warp': { const n = (p.drv === 1 ? refNode(g, p.ref, R, lim) : undefined) ?? g.noise(p.scale || 6, 4, 0.5, p.seed || 0); for (const c of CHS) if (L.ch[c]) put(c, g.warp(s[c], n, p.amount || 0.03)); if (s.nrm != null) s.nrm = g.warp(s.nrm, n, p.amount || 0.03); break; }
   }
 }
 /** Build a stack into the graph. `upTo` stops after that layer (solo), `skip` leaves one out (compare), `maskOf`
- *  shows that layer's mask as the base colour (mask view). */
+ *  shows where that layer shows (its mask with its own coverage: strokes, scattered shapes, a fill used as a mask)
+ *  as the base colour (mask view). */
 export function buildStack(doc: MatDoc, g: Graph, o: { upTo?: number; skip?: number; maskOf?: number } = {}): ProcOut {
   const s: St = { color: g.constant('#808080'), rough: g.constant(0.5), metal: g.constant(0), height: g.constant(0.5), ao: g.constant(1) };
+  const R: Recs = new Map();
+  const t0 = (L: MLayer, i: number) => { const r = R.get(L.p.of?.uid ?? L.p.of); return !!r && r.i < i; };
   let shown: number | null = null;
   doc.layers.forEach((L, i) => {
-    if (i > (o.upTo ?? Infinity) || i === o.skip || !L.on) return;
-    if (i === o.maskOf) { const m = maskOf(g, L, s); shown = m ?? g.constant(1); if (L.type === 'paint' && (L.p.strokes || []).length) { const st = L.p.strokes as TileStroke[]; const cov = g.custom((rt) => drawStrokes(st, rt)); shown = m == null ? cov : g.blend(m, cov, 1, 1); } }
-    applyLayer(g, L, s);
+    if (i > (o.upTo ?? Infinity)) return;
+    const below: St = { ...s };
+    let base = L, src: Src | null, mask: Lazy;
+    if (L.type === 'instance') {
+      const tr = R.get(L.p.of?.uid ?? L.p.of); const t = tr && tr.i < i ? tr : undefined;
+      if (!t) { src = null; base = L; mask = () => undefined; }
+      else { base = t.base; src = t.src; mask = L.p.maskFrom === 'own' ? lazy(() => maskOf(g, L, below, R, i)) : t.mask; }
+    } else { src = srcOf(g, L, below, R, i); mask = lazy(() => maskOf(g, L, below, R, i)); }
+    const live = L.on && i !== o.skip && !(L.type === 'instance' && !t0(L, i));
+    if (live) {
+      if (src) writeSrc(g, src, L, mask(), s);
+      else if (base.type !== 'instance') applyFilter(g, L === base ? L : { ...base, uid: L.uid, on: true, ch: L.ch, blend: L.blend, opacity: L.opacity }, s, mask(), R, i);
+    }
+    const shape = lazy(() => {
+      if (src?.empty) return g.constant(0);
+      const m = mask(); const c = src?.cov?.();
+      return c == null ? m ?? g.constant(1) : m == null ? c : g.blend(m, c, 1, 1);
+    });
+    R.set(L.uid, { i, L, base, src, mask, after: { ...s }, shape, pattern: lazy(() => src?.pattern?.() ?? shape()) });
+    if (i === o.maskOf) shown = shape()!;
   });
   if (shown != null) { const v = shown; return { color: v, rough: g.constant(1), metal: g.constant(0), height: g.constant(0.5), normal: g.constant('#8080ff'), ao: g.constant(1), relief: 0 }; }
   let normal = g.normal(s.height, doc.relief ?? 1);

@@ -9,7 +9,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
 import { EXRLoader } from 'three/examples/jsm/loaders/EXRLoader.js';
 import { previewGeometry, previewTiling, ensurePreviewModel, previewOptions } from '../library/previewmodels';
-import { h, bus } from '../util';
+import { h, bus, esc } from '../util';
 import { icon } from '../ui/icons';
 import { toast } from '../ui/toast';
 import { slider, colorRow, selectRow, toggleRow, seg, showMenu, btn, iconBtn, note, modal } from '../ui/widgets';
@@ -24,7 +24,7 @@ import { setGizmoDriver } from '../viewport/axisgizmo';
 import { trimTileFx } from '../gl/tilefx';
 import { evaluate, disposeMaps, decodeSrgbMap, trimPool, PROC_DEFS, procDefaults, type ProcMaps, type ProcDef, Graph } from './engine';
 import { GENS, GEN_BY, genDefaults, LTYPES, LTYPE, BLENDS, CHS, CH_LABEL, newLayer, newDoc, buildStack, buildGen, defaultsOf, noMask, stackUrls,
-  type MatDoc, type MLayer, type LType, type PSpec, type Ch } from './stack';
+  REF_OUTS, brokenRefs, usersOf, instanceBase, type MatDoc, type MLayer, type LType, type PSpec, type Ch, type LayerRef, type RefOut } from './stack';
 import { TEMPLATES } from './mltemplates';
 import { M } from '../core/model';
 import { deliver } from '../io/export';
@@ -291,9 +291,17 @@ function layoutViews() { overlay.dataset.view = ML.view; window.dispatchEvent(ne
 function updStat(n: number) { statEl.textContent = `${ML.buildMs} ms · ${n >= 1024 ? n / 1024 + 'K' : n}`; }
 
 // ---------------------------------------------------------------- layers list
-const LICON: Record<LType, string> = { material: 'sphere', image: 'texture', paint: 'brush', scatter: 'particle', fill: 'fillLayer', transform: 'gzMove', chswitch: 'link', colorize: 'palette', levels: 'levels', hsl: 'palette', variation: 'gen', blur: 'filter', warp: 'filter', slopeblur: 'ppDrop', pertile: 'grid', grow: 'raised', bevel: 'raised', mirror: 'mirrorH' };
+const LICON: Record<LType, string> = { material: 'sphere', image: 'texture', paint: 'brush', scatter: 'particle', fill: 'fillLayer', instance: 'link', transform: 'gzMove', chswitch: 'link', colorize: 'palette', levels: 'levels', hsl: 'palette', variation: 'gen', blur: 'filter', warp: 'filter', slopeblur: 'ppDrop', pertile: 'grid', grow: 'raised', bevel: 'raised', mirror: 'mirrorH' };
+const layerName = (uid: number | undefined) => ML.doc?.layers.find((x) => x.uid === uid)?.name;
+/** The layer row's second line: what it is, and the warnings and notes about it. */
+function rowSub(L: MLayer) {
+  const d = ML.doc!;
+  return sub(L) + (L.mask.type !== 'none' && !(L.type === 'instance' && L.p.maskFrom !== 'own') ? ' · masked' : '') + (L.opacity < 1 ? ` · ${Math.round(L.opacity * 100)}%` : '')
+    + (brokenRefs(d, L).length ? ' · ⚠ missing link' : '') + (!L.on && usersOf(d, L.uid).length ? ' · source' : '');
+}
 function sub(L: MLayer) {
-  if (L.type === 'fill') return GEN_BY.get(L.p.gen?.id)?.name || 'Fill';
+  if (L.type === 'instance') return 'Instance of ' + (layerName(L.p.of?.uid ?? L.p.of) || '…');
+  if (L.type === 'fill') return L.p.patFrom === 'layer' ? 'Fill · pattern of ' + (layerName(L.p.ref?.uid) || '…') : GEN_BY.get(L.p.gen?.id)?.name || 'Fill';
   if (L.type === 'image') return 'Image · ' + (L.p.picName || 'no picture yet');
   if (L.type === 'scatter') return 'Scatter · ' + (L.p.src === 'pic' ? L.p.picName || 'no picture yet' : ['discs', 'leaves', 'pebbles'][L.p.shape ?? 1]);
   if (L.type === 'paint') return 'Paint · ' + (L.p.strokes?.length || 0) + ' strokes';
@@ -308,10 +316,10 @@ function renderLayers() {
     const eye = h('button.ib' + (L.on ? '' : '.off'), { type: 'button', title: L.on ? 'Hide' : 'Show', html: icon(L.on ? 'eye' : 'eyeOff', 14), onclick: (e: Event) => { e.stopPropagation(); touch(); L.on = !L.on; changed(); renderLayers(); } });
     const row = h('div.ml-row' + (ML.sel === L.uid ? '.on' : '') + (L.on ? '' : '.hid'), { draggable: 'true', 'data-uid': L.uid, onclick: () => { ML.sel = L.uid; renderLayers(); renderProps(); if (ML.solo || ML.maskView || ML.compare) rebuild(); } },
       eye, h('span.ml-ic', { html: icon(LICON[L.type] || 'texset', 16) }),
-      h('div.ml-rt', {}, h('div.ml-rn', { text: L.name }), h('div.ml-rs', { text: sub(L) + (L.mask.type !== 'none' ? ' · masked' : '') + (L.opacity < 1 ? ` · ${Math.round(L.opacity * 100)}%` : '') })));
+      h('div.ml-rt', {}, h('div.ml-rn', { text: L.name }), h('div.ml-rs', { text: rowSub(L) })));
     row.addEventListener('dblclick', () => renameLayer(L, row));
     row.addEventListener('contextmenu', (e) => { e.preventDefault(); ML.sel = L.uid; renderLayers(); renderProps();
-      showMenu([{ label: 'Rename', run: () => renameLayer(L, row) }, { label: 'Duplicate', run: duplicate }, { label: L.on ? 'Hide' : 'Show', run: () => { touch(); L.on = !L.on; changed(); renderLayers(); } }, { sep: true }, { label: 'Delete', run: removeSel }], e.clientX, e.clientY); });
+      showMenu([{ label: 'Rename', run: () => renameLayer(L, row) }, { label: 'Duplicate', run: duplicate }, { label: 'Create instance', run: () => instanceOf(L) }, { label: L.on ? 'Hide' : 'Show', run: () => { touch(); L.on = !L.on; changed(); renderLayers(); } }, { sep: true }, { label: 'Delete', run: removeSel }], e.clientX, e.clientY); });
     row.addEventListener('dragstart', (e) => { dragUid = L.uid; e.dataTransfer!.effectAllowed = 'move'; e.dataTransfer!.setData('text/plain', 'ml-layer'); });
     row.addEventListener('dragover', (e) => { if (dragUid == null) return; e.preventDefault(); const r = row.getBoundingClientRect(); row.classList.toggle('drop-above', e.clientY < r.top + r.height / 2); row.classList.toggle('drop-below', e.clientY >= r.top + r.height / 2); });
     row.addEventListener('dragleave', () => row.classList.remove('drop-above', 'drop-below'));
@@ -337,8 +345,16 @@ function insert(L: MLayer) {
   const d = ML.doc!; touch(); const i = d.layers.findIndex((x) => x.uid === ML.sel);
   d.layers.splice(i < 0 ? d.layers.length : i + 1, 0, L); ML.sel = L.uid; changed(true);
 }
+/** An instance of `L` right above it: it follows every change to L, with its own channels, blending and mask. */
+function instanceOf(L: MLayer) {
+  const base = instanceBase(ML.doc!, L) || L;
+  const I = newLayer('instance', { name: base.name + ' instance', ch: { ...L.ch }, blend: L.blend, opacity: L.opacity });
+  I.p.of = { uid: L.uid, out: 'shape' }; ML.sel = L.uid; insert(I);
+}
 function duplicate() { const L = selLayer(); if (!L) return; const c: MLayer = JSON.parse(JSON.stringify(L)); c.uid = Date.now() % 1e9 + Math.floor(Math.random() * 1000); c.name = L.name + ' copy'; insert(c); }
-function removeSel() { const d = ML.doc!; const i = d.layers.findIndex((x) => x.uid === ML.sel); if (i < 0) return; touch(); d.layers.splice(i, 1); ML.sel = d.layers[Math.min(i, d.layers.length - 1)]?.uid ?? null; changed(true); }
+function removeSel() { const d = ML.doc!; const i = d.layers.findIndex((x) => x.uid === ML.sel); if (i < 0) return; touch();
+  const users = usersOf(d, d.layers[i].uid); if (users.length) toast(`${users.map((x) => x.name).join(', ')} used it: ${users.length > 1 ? 'their links are' : 'its link is'} missing now (Ctrl+Z brings it back)`);
+  d.layers.splice(i, 1); ML.sel = d.layers[Math.min(i, d.layers.length - 1)]?.uid ?? null; changed(true); }
 function dropAsset(id: string) {
   const im = [...(library.index?.decals || []), ...(library.index?.alphas || [])].find((x) => x.id === id);
   if (im) { insert(imageLayer({ id: im.id, name: im.name, url: api.libUrl(im.path) })); return; }
@@ -395,6 +411,7 @@ function addMenu(anchor: HTMLElement) {
   add('Layers', 'image', 'Image to material…', () => pickPicture(null, (pic) => insert(imageLayer(pic))), { icon: 'texture', title: 'A photo made into a tiling material' });
   add('Layers', 'scatter', 'Scatter', () => insert(newLayer('scatter', { name: 'Scatter' })), { icon: 'particle', title: 'Shapes or pictures strewn over the material' });
   add('Layers', 'paint', 'Paint layer', () => insert(newLayer('paint', { name: 'Paint' })), { icon: 'brush', title: 'Paint on the tile or the preview' });
+  add('Layers', 'instance', 'Instance of the selected layer', () => { const L = selLayer(); if (L) instanceOf(L); else toast('Select the layer to repeat first'); }, { icon: 'link', title: 'Repeats the selected layer and follows every change to it, with its own channels, blending and mask' });
   for (const d of PROC_DEFS) {
     const m = library.index?.materials.find((x) => x.id === 'mat:proc/' + d.id);
     add('Built-in procedurals', 'proc:' + d.id, d.name, () => { const L = newLayer('material', { name: d.name }); Object.assign(L.p, { src: 'proc', procId: d.id, procParams: {} }); insert(L); }, { img: () => (m ? matThumb(m) : null), icon: 'sphere', title: d.desc });
@@ -489,7 +506,24 @@ function controls(ps: PSpec[], obj: Record<string, any>, after?: () => void, str
     else if (s.kind === 'bool') out.push(toggleRow(s.label, () => !!get(), set, s.title));
     else if (s.kind === 'select') out.push(selectRow(s.label, s.opts!, () => get(), (v) => set(typeof s.def === 'number' ? +v : v), s.title));
     else if (s.kind === 'stops') out.push(stopsEditor(obj, s.k));
+    else if (s.kind === 'ref') out.push(...refPicker(obj, s.k, s.k === 'of' ? null : 'pattern', s.label, s.title));
   }
+  return out;
+}
+/** The layer whose settings are showing (references can only point below it). */
+let refHome: MLayer | null = null;
+/** Pick a layer below (and, unless `defOut` is null, what of it to use). Stored as { uid, out }. */
+function refPicker(obj: Record<string, any>, k: string, defOut: RefOut | null, label = 'Layer', title = ''): HTMLElement[] {
+  const d = ML.doc!; const home = refHome; const i = home ? d.layers.indexOf(home) : d.layers.length;
+  const below = d.layers.slice(0, Math.max(0, i)).reverse();
+  const cur = () => obj[k] as LayerRef | null;
+  if (!below.length) return [note('There are no layers below this one to use. Add one under it first (a hidden layer works too: it can feed others without showing).', 'dim')];
+  const opts = [...(cur() && !below.some((x) => x.uid === cur()!.uid) ? [{ v: '', l: '⚠ ' + (layerName(cur()!.uid) ? layerName(cur()!.uid) + ' (now above: move it below)' : 'missing layer') }] : !cur() ? [{ v: '', l: 'Choose a layer…' }] : []),
+    ...below.map((x) => ({ v: String(x.uid), l: x.name + (x.on ? '' : ' (hidden)') }))];
+  const out: HTMLElement[] = [selectRow(label, opts, () => (cur() && below.some((x) => x.uid === cur()!.uid) ? String(cur()!.uid) : ''), (v) => {
+    if (!v) return; touch(); obj[k] = { uid: +v, out: cur()?.out ?? defOut ?? 'shape' }; changed(); renderPropsSoon(); renderLayers();
+  }, title || 'A layer below this one; it is built once and shared')];
+  if (defOut != null && cur()) out.push(selectRow('Use its', REF_OUTS, () => cur()!.out, (v) => { touch(); obj[k] = { ...cur()!, out: v }; changed(); }, 'Where that layer shows, its own pattern, or a channel of the material right after it'));
   return out;
 }
 function stopsEditor(obj: Record<string, any>, k: string): HTMLElement {
@@ -512,10 +546,20 @@ let propsT = 0; const renderPropsSoon = () => { clearTimeout(propsT); propsT = w
 function renderProps() {
   const d = ML.doc!; const L = selLayer(); const kids: HTMLElement[] = [];
   if (L) {
-    const def = LTYPE.get(L.type)!;
+    const def = LTYPE.get(L.type)!; refHome = L;
     kids.push(h('div.ml-ptitle', {}, h('span', { html: icon(LICON[L.type], 16) }), h('b', { text: L.name }), h('span.dim', { text: def.label })), note(def.desc, 'dim'));
+    const users = usersOf(d, L.uid);
+    if (users.length) kids.push(note('Used by ' + users.map((x) => esc(x.name)).join(', ') + (L.on ? '' : '. Hidden, it only feeds them.'), 'dim'));
+    if (brokenRefs(d, L).length) kids.push(note('⚠ A layer this one uses is gone or now above it: pick another below, or move it back under this one.', 'warn-t'));
+    if (L.type === 'instance') {
+      const base = instanceBase(d, L);
+      if (base) kids.push(h('div.row', {}, btn('Select the original', () => { ML.sel = base.uid; renderLayers(); renderProps(); }, 'small ghost', 'Its settings are the instance’s settings: change them there')));
+    }
     // what it is
-    if (L.type === 'fill') kids.push(...genBlock(L.p.gen, 'Generator'));
+    // a fill: where its pattern comes from first, then the generator (when it makes its own)
+    const fillHead = L.type === 'fill' ? def.params.filter((s) => s.k === 'patFrom' || s.k === 'ref') : [];
+    if (fillHead.length) kids.push(...controls(fillHead, L.p, undefined, true));
+    if (L.type === 'fill' && L.p.patFrom !== 'layer') kids.push(...genBlock(L.p.gen, 'Generator'));
     if (L.type === 'material' && L.p.src === 'lib') {
       const m = library.index?.materials.find((x) => x.id === L.p.libId);
       kids.push(h('button.ml-genpick', { type: 'button', onclick: (e: Event) => pickLibMaterial((id) => { touch(); L.p.libId = id; changed(); renderProps(); renderLayers(); }, e.currentTarget as HTMLElement) },
@@ -525,7 +569,7 @@ function renderProps() {
     if (L.type === 'paint') kids.push(seg([{ v: false, l: 'Paint', icon: 'brush' }, { v: true, l: 'Erase', icon: 'eraser' }], () => ML.erase, (v) => { ML.erase = v; }, 'Brush'),
       note('Left drag on the tile or on the preview shape paints; strokes cross the tile’s edges seamlessly. Right drag still moves the view.', 'dim'),
       h('div.row', {}, btn('Clear strokes', () => { touch(); L.p.strokes = []; changed(); renderLayers(); }, 'small ghost', 'Remove everything painted on this layer')));
-    const ps = def.params.filter((s) => !(L.type === 'fill' && s.group === 'Values' && !valueShown(L, s.k)));
+    const ps = def.params.filter((s) => !(L.type === 'fill' && s.group === 'Values' && !valueShown(L, s.k)) && !fillHead.includes(s));
     kids.push(...controls(ps, L.p, undefined, L.type === 'material'));
     if (L.type === 'material' && L.p.src === 'proc') {
       const opts = PROC_DEFS.map((x) => ({ v: x.id, l: x.name }));
@@ -542,11 +586,12 @@ function renderProps() {
     // blending
     kids.push(h('div.ml-sub', { text: 'Blending' }), selectRow('Blend mode', BLENDS, () => L.blend, (v) => { touch(); L.blend = +v; changed(); renderLayers(); }),
       slider({ label: 'Opacity', min: 0, max: 1, step: 0.001, def: 1, get: () => L.opacity, set: (v: number) => { touch(); L.opacity = v; changed(); }, fmt: (v: number) => Math.round(v * 100) + '' }));
-    // mask
-    const mk = L.mask; const mtypes = [{ v: 'none', l: 'No mask' }, { v: 'gen', l: 'Generator' }, { v: 'height', l: 'Height (high spots)' }, { v: 'edges', l: 'Edges' }, { v: 'cavity', l: 'Cavities' }, { v: 'channel', l: 'A channel' }];
-    kids.push(h('div.ml-sub', { text: 'Mask' }), selectRow('Mask', mtypes, () => mk.type, (v) => { touch(); mk.type = v; if (v === 'gen' && !mk.gen) mk.gen = { id: 'clouds', p: genDefaults('clouds') }; changed(); renderProps(); renderLayers(); }, 'Where the layer shows: everywhere, or only where the mask is white'));
-    if (mk.type !== 'none') {
+    // mask (an instance keeps the original's unless it is set to its own)
+    const mk = L.mask; const mtypes = [{ v: 'none', l: 'No mask' }, { v: 'gen', l: 'Generator' }, { v: 'height', l: 'Height (high spots)' }, { v: 'edges', l: 'Edges' }, { v: 'cavity', l: 'Cavities' }, { v: 'channel', l: 'A channel' }, { v: 'layer', l: 'Another layer' }];
+    if (!(L.type === 'instance' && L.p.maskFrom !== 'own')) kids.push(h('div.ml-sub', { text: 'Mask' }), selectRow('Mask', mtypes, () => mk.type, (v) => { touch(); mk.type = v; if (v === 'gen' && !mk.gen) mk.gen = { id: 'clouds', p: genDefaults('clouds') }; changed(); renderProps(); renderLayers(); }, 'Where the layer shows: everywhere, or only where the mask is white'));
+    if (mk.type !== 'none' && !(L.type === 'instance' && L.p.maskFrom !== 'own')) {
       if (mk.type === 'gen') kids.push(...genBlock(mk.gen!, 'Mask generator'));
+      if (mk.type === 'layer') kids.push(...refPicker(mk as any, 'ref', 'shape', 'Layer', 'The layer below whose shape, pattern or channel is the mask'));
       if (mk.type === 'channel') kids.push(selectRow('Channel', CHS.map((c) => ({ v: c, l: CH_LABEL[c] })), () => mk.ch || 'height', (v) => { touch(); mk.ch = v; changed(); }));
       kids.push(slider({ label: 'Range from', min: 0, max: 1, step: 0.001, def: 0, get: () => mk.lo, set: (v: number) => { touch(); mk.lo = v; changed(); } }),
         slider({ label: 'Range to', min: 0, max: 1, step: 0.001, def: 1, get: () => mk.hi, set: (v: number) => { touch(); mk.hi = v; changed(); } }),
@@ -573,7 +618,7 @@ function changed(structural = false) {
   if (!ML.dirty) { ML.dirty = true; bus.emit('project'); }
   rebuild(); saveDraft();
   if (structural) { renderTop(); renderLayers(); renderProps(); }
-  else { const row = layersEl.querySelector(`.ml-row[data-uid="${ML.sel}"]`); const L = selLayer(); if (row && L) { row.querySelector('.ml-rn')!.textContent = L.name; row.querySelector('.ml-rs')!.textContent = sub(L) + (L.mask.type !== 'none' ? ' · masked' : '') + (L.opacity < 1 ? ` · ${Math.round(L.opacity * 100)}%` : ''); } }
+  else { const row = layersEl.querySelector(`.ml-row[data-uid="${ML.sel}"]`); const L = selLayer(); if (row && L) { row.querySelector('.ml-rn')!.textContent = L.name; row.querySelector('.ml-rs')!.textContent = rowSub(L); } }
 }
 
 // ---------------------------------------------------------------- views: orbit, light, 2D pan / zoom
@@ -822,4 +867,11 @@ export function materialPicture(doc: MatDoc, n = 128): string {
 }
 export { newDoc, defaultsOf };
 /** For tests. */
-export const mlTest = { pack: async () => (await packMaterial(ML.doc!, await previewPng())).blob, openBlob: (b: Blob) => openProjectBlob(b, null), state: () => ML, probe: async (u: string) => { const m = await import('../core/textures'); const t = m.getTex(u); return { has: !!t, err: m.texError(u), w: (t?.image as any)?.width }; }, insert, imageLayer, newLayer, changed: () => changed(true), renderTop, setEnv, setShape };
+/** For tests: how many graph nodes a stack makes, and its built tiles as bytes (8-bit maps; height shows in the normal). */
+const testNodes = (d: MatDoc, o: Parameters<typeof buildStack>[2] = {}) => { const g = new Graph(); buildStack(d, g, o); return g.nodes.length; };
+const testPixels = (d: MatDoc, n = 128, o: Parameters<typeof buildStack>[2] = {}) => {
+  const m = evaluate(tmpDef(d, o), { seed: d.seed }, n); const out: Record<string, Uint8Array> = {};
+  for (const k of ['color', 'rough', 'metal', 'normal', 'ao'] as const) out[k] = readRT(m[k], n, n);
+  disposeMaps(m); return out;
+};
+export const mlTest = { nodes: testNodes, pixels: testPixels, pack: async () => (await packMaterial(ML.doc!, await previewPng())).blob, openBlob: (b: Blob) => openProjectBlob(b, null), state: () => ML, probe: async (u: string) => { const m = await import('../core/textures'); const t = m.getTex(u); return { has: !!t, err: m.texError(u), w: (t?.image as any)?.width }; }, insert, imageLayer, newLayer, changed: () => changed(true), renderTop, setEnv, setShape };

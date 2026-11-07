@@ -1,0 +1,42 @@
+# SurfacePaint: notes for Claude
+
+SurfacePaint is a Substance-style texture painter in TypeScript and three.js, with a WebView2 desktop shell and a
+local Rust server. It has two workspaces: **Texture Painting** and **Material Lab**.
+
+## How to work here
+
+- Commit straight to `main` and push, with author `Claude <noreply@anthropic.com>`. One commit per request batch.
+- Test before committing, and update `README.md` every time.
+- No server changes: the Windows exe can't be rebuilt in the cloud, so everything is front-end only.
+- Design rules: keep the UI as close to Substance as possible. Use only the provided models and materials, never
+  switch texture sets automatically, and never reverse-engineer Substance files.
+
+## Build and test
+
+```
+cd app && npx tsc --noEmit -p . && npm run build
+git -C .. checkout app/dist/vendor
+```
+
+Run the server from `desktop/target/release/spserver` (build it with `cargo build --release -p spserver` in
+`desktop/` if it is missing; that Linux binary is only for testing) on port 7420, and test with Playwright through
+`window.__sp` (Material Lab: `__sp.MATLAB`, test hooks in `MATLAB.mlTest`: `nodes(doc)`, `pixels(doc, n, o)`).
+
+## Material Lab
+
+- Layer-based tiling materials: `proc/stack.ts` (the stack, compiled into the graph of `proc/engine.ts`) and
+  `proc/matlab.ts` (the workspace UI).
+- Layers: image, paint, scatter, generator (fill), material, instance and filter layers; a searchable Add panel; a
+  preview with your models and HDRIs; Solo, Mask and Compare views; saves to the Library.
+- References: masks, a Fill's pattern, Warp and Slope blur can use another layer below (shape, pattern or a channel
+  after it), and instances repeat a layer. They reuse that layer's graph nodes (every node in the graph runs, so
+  records are lazy). Links point at layer `uid`s, only to layers below.
+- Material files: `.sfp` zips holding `material.json`, the pictures used and a preview. Opening one routes to
+  Material Lab and imports any missing assets.
+- Shared filters in `gl/tilefx.ts` (Slope blur, Per-tile variation, Grow/shrink, Bevel, Mirror) are in both
+  workspaces.
+
+## Open items
+
+- Material Lab's exposed settings and variations were skipped.
+- The kaleidoscope isn't seamless across tile edges.
