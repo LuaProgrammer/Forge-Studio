@@ -20,6 +20,16 @@ const svgEl = (tag: string, a: Record<string, string | number>) => { const e = d
 let root: HTMLElement; let svg: SVGSVGElement; let host: HTMLElement;
 let hover = -1; let lastKey = ''; let anim = 0;
 
+/** Another 3D view can borrow the gizmo (Material Lab's preview): its camera, where it sits, and how to turn it. The
+ * camera there circles the origin; `dir` is the unit direction from the middle to the camera. */
+export interface GizmoDriver {
+  camera: () => THREE.Camera; rect: () => DOMRect | null;
+  getDir: () => THREE.Vector3; setDir: (d: THREE.Vector3) => void; reset: () => void;
+}
+let driver: GizmoDriver | null = null;
+export function setGizmoDriver(d: GizmoDriver | null) { driver = d; lastKey = ''; cancelAnimationFrame(anim); }
+const cam = () => (driver ? driver.camera() : camera);
+
 export function mountAxisGizmo(viewport: HTMLElement) {
   host = viewport;
   svg = document.createElementNS(NS, 'svg') as SVGSVGElement; svg.setAttribute('width', String(SIZE)); svg.setAttribute('height', String(SIZE)); svg.setAttribute('viewBox', `0 0 ${SIZE} ${SIZE}`);
@@ -39,7 +49,7 @@ export function mountAxisGizmo(viewport: HTMLElement) {
     if (!was.moved) { const k = pick(e); if (k >= 0) lookAlong(k); }
   });
   root.addEventListener('pointerleave', () => { if (hover !== -1) { hover = -1; lastKey = ''; draw(); } });
-  root.addEventListener('dblclick', (e) => { e.stopPropagation(); if (pick(e) < 0) { resetCameraAngle(); } });
+  root.addEventListener('dblclick', (e) => { e.stopPropagation(); if (pick(e) < 0) { if (driver) { driver.reset(); requestRender(); } else resetCameraAngle(); } });
   root.addEventListener('wheel', (e) => e.stopPropagation(), { passive: true });
   const loop = () => { requestAnimationFrame(loop); place(); draw(); };
   requestAnimationFrame(loop);
@@ -47,16 +57,16 @@ export function mountAxisGizmo(viewport: HTMLElement) {
 
 /** Top right of the 3D view (it moves when the 2D view is shown beside it). */
 function place() {
-  const r3 = view.rect3D(); const show = !!M.model && r3.width > 140;
-  root.hidden = !show; if (!show) return;
+  const r3 = driver ? driver.rect() : view.rect3D(); const show = !!r3 && (driver ? true : !!M.model) && r3.width > 140 && r3.height > 140;
+  root.hidden = !show; if (!show || !r3) return;
   const hr = host.getBoundingClientRect();
-  const left = r3.right - hr.left - SIZE - 10, top = r3.top - hr.top + 40;
+  const left = r3.right - hr.left - SIZE - 10, top = r3.top - hr.top + (driver ? 10 : 40);
   root.style.left = left + 'px'; root.style.top = top + 'px';
 }
 
 /** Ball positions on the gizmo (0..2 the + axes, 3..5 the − axes), farthest first. */
 function balls() {
-  const inv = camera.quaternion.clone().invert(); const out: { k: number; x: number; y: number; z: number }[] = [];
+  const inv = cam().quaternion.clone().invert(); const out: { k: number; x: number; y: number; z: number }[] = [];
   AX.forEach((a, i) => {
     const v = a.d.clone().applyQuaternion(inv);
     out.push({ k: i, x: SIZE / 2 + v.x * R, y: SIZE / 2 - v.y * R, z: v.z }, { k: i + 3, x: SIZE / 2 - v.x * R, y: SIZE / 2 + v.y * R, z: -v.z });
@@ -70,8 +80,8 @@ function pick(e: { clientX: number; clientY: number }) {
   return best;
 }
 function draw() {
-  if (!camera || root.hidden) return;
-  const key = camera.quaternion.toArray().map((v) => v.toFixed(4)).join() + hover;
+  if (!cam() || root.hidden) return;
+  const key = cam().quaternion.toArray().map((v) => v.toFixed(4)).join() + hover;
   if (key === lastKey) return; lastKey = key;
   svg.innerHTML = '';
   svg.appendChild(svgEl('circle', { cx: SIZE / 2, cy: SIZE / 2, r: R + BALL + 3, class: 'ag-bg' + (hover >= 0 ? ' on' : '') }));
@@ -87,6 +97,18 @@ function draw() {
 
 /** Look along an axis: from + (k 0..2) or − (3..5); a second click on the axis you look along turns to the other side. */
 function lookAlong(k: number) {
+  if (driver) {
+    const D = driver; const from = D.getDir(); let dir = AX[k % 3].d.clone().multiplyScalar(k < 3 ? 1 : -1);
+    if (from.dot(dir) > 0.999) dir.negate();
+    if (Math.abs(dir.y) > 0.99) dir = new THREE.Vector3(0, Math.sign(dir.y), 0.0015).normalize();
+    const q = new THREE.Quaternion().setFromUnitVectors(from, dir); const t0 = performance.now(); cancelAnimationFrame(anim);
+    const step = (now: number) => {
+      const u = Math.min(1, (now - t0) / 260); const e = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
+      D.setDir(from.clone().applyQuaternion(new THREE.Quaternion().slerp(q, e))); requestRender();
+      if (u < 1 && driver === D) anim = requestAnimationFrame(step);
+    };
+    anim = requestAnimationFrame(step); return;
+  }
   const t = controls.target.clone(); const off = camera.position.clone().sub(t); const dist = off.length() || 4;
   let dir = AX[k % 3].d.clone().multiplyScalar(k < 3 ? 1 : -1);
   if (off.clone().normalize().dot(dir) > 0.999) dir.negate();
@@ -103,6 +125,11 @@ function lookAlong(k: number) {
   anim = requestAnimationFrame(step);
 }
 function orbitBy(dx: number, dy: number) {
+  if (driver) {
+    const s = new THREE.Spherical().setFromVector3(driver.getDir());
+    s.theta -= dx * 0.012; s.phi = THREE.MathUtils.clamp(s.phi - dy * 0.012, 0.002, Math.PI - 0.002);
+    driver.setDir(new THREE.Vector3().setFromSpherical(s)); requestRender(); return;
+  }
   const t = controls.target; const off = camera.position.clone().sub(t);
   const s = new THREE.Spherical().setFromVector3(off);
   s.theta -= dx * 0.012; s.phi = THREE.MathUtils.clamp(s.phi - dy * 0.012, 0.001, Math.PI - 0.001);

@@ -694,18 +694,19 @@ function transformSection(L: Layer) {
     L.thumbDirty = true; markAll(); if (rerender) { commitParamEdit(); schedule(); }
   };
   const S1 = (label: string, k: keyof LayerXf, o: { min: number; max: number; step?: number; softMin?: number; softMax?: number; fmt: (v: number) => string }) =>
-    slider({ label, ...o, def: (XF0 as any)[k], get: () => (xfOf(L) as any)[k], set: (v: number) => set(label.toLowerCase(), (x) => { (x as any)[k] = v; if (k === 'sx' && lockScale) x.sy = v; }) });
+    slider({ label, ...o, def: (XF0 as any)[k], get: () => (xfOf(L) as any)[k], set: (v: number) => set(label.toLowerCase(), (x) => { const both = k === 'sx' && x.sx === x.sy; (x as any)[k] = v; if (both) x.sy = v; }),
+      // the scale pair's lock: closed while X and Y are the same
+      lock: k === 'sx' ? { get: lockOn, set: (on: boolean) => set('scale lock', (y) => { y.sy = on ? y.sx : y.sx + 1e-6; }, true) } : undefined });
+  const lockOn = () => { const t = xfOf(L); return t.sx === t.sy; };
   const x = xfOf(L); const moved = !xfIsIdentity(x);
-  const lockScale = x.sx === x.sy;
   const uv = (v: number) => (v >= 0 ? '+' : '') + v.toFixed(3);
   return section('Transform', [
     S1('Offset X', 'ox', { min: -1, max: 1, step: 0.001, fmt: uv }),
     S1('Offset Y', 'oy', { min: -1, max: 1, step: 0.001, fmt: uv }),
     S1('Rotation', 'rot', { min: -180, max: 180, step: 0.5, fmt: (v) => v.toFixed(1) + '°' }),
-    S1(lockScale ? 'Scale' : 'Scale X', 'sx', { min: -10, max: 10, softMin: 0.05, softMax: 4, step: 0.01, fmt: (v) => v.toFixed(2) + '×' }),
-    lockScale ? null : S1('Scale Y', 'sy', { min: -10, max: 10, softMin: 0.05, softMax: 4, step: 0.01, fmt: (v) => v.toFixed(2) + '×' }),
+    S1('Scale X', 'sx', { min: -10, max: 10, softMin: 0.05, softMax: 4, step: 0.01, fmt: (v) => v.toFixed(2) + '×' }),
+    S1('Scale Y', 'sy', { min: -10, max: 10, softMin: 0.05, softMax: 4, step: 0.01, fmt: (v) => v.toFixed(2) + '×' }),
     h('div.row.wrap', {},
-      btn(lockScale ? 'Scale X and Y apart' : 'Scale X and Y together', () => set('scale lock', (y) => { if (lockScale) y.sy = y.sx + 1e-6; else y.sy = y.sx; }, true), 'small ghost'),
       btn('Mirror X', () => set('mirror', (y) => { y.sx = -y.sx; }, true), 'small ghost'), btn('Mirror Y', () => set('mirror', (y) => { y.sy = -y.sy; }, true), 'small ghost')),
     seg([{ v: 'repeat', l: 'Repeat', title: 'Where the content moves away, it comes back from the other side (tiled)' }, { v: 'none', l: 'Empty', title: 'Where the content moves away, nothing shows' }], () => x.wrap, (v) => set('transform edges', (y) => { y.wrap = v; }, true), 'Edges'),
     L.mask ? toggleRow('Move the mask too', () => xfOf(L).mask, (v) => set('transform mask', (y) => { y.mask = v; }, true), 'The layer’s mask moves, turns and scales with its content') : null,
@@ -799,7 +800,8 @@ function effectSections(L: Layer, e: MaskEffect): HTMLElement[] {
       let v0 = '';
       kids.push(slider({ label: c.label, min: c.min!, max: c.max!, step: c.step, def: c.def, curve: c.curve, fmt: c.fmt, title: c.title, get: () => p[c.k] ?? c.def,
         onStart: () => { v0 = vis(); editLayer(L, c.label.toLowerCase()); }, onEnd: () => { if (vis() !== v0) render(); },
-        set: (v: number) => { p[c.k] = v; gchg(); } }));
+        set: (v: number) => { p[c.k] = v; gchg(); },
+        lock: c.lockKey ? { get: () => p[c.lockKey!] !== false, set: (on: boolean) => { editLayer(L, 'lock X and Y'); if (!on && p[c.lockKey!] !== false) p[c.k.replace(/X$/, 'Y')] = p[c.k] ?? c.def; p[c.lockKey!] = on; commitParamEdit(); gchg(); render(); } } : undefined }));
     }
     kids.push(toggleRow('Invert', () => p.invert, (v) => { editLayer(L, 'generator'); p.invert = v; gchg(); }));
     // an image input (like Substance's Custom input): a baked map, another layer's mask or a picture

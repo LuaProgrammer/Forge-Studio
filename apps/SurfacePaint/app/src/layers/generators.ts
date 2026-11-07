@@ -4,6 +4,8 @@ export type CtlKind = 'slider' | 'select' | 'toggle' | 'seg' | 'sub' | 'note' | 
 export interface Ctl {
   k: string; label: string; kind?: CtlKind;
   min?: number; max?: number; step?: number; def?: any; curve?: 'log' | number; fmt?: (v: number) => string;
+  /** On an X slider: the setting (true / undefined = locked) that the X / Y pair's lock shows and sets. */
+  lockKey?: string;
   opts?: { v: any; l: string }[]; title?: string;
   show?: (p: any) => boolean;
 }
@@ -165,9 +167,8 @@ export const GEN_DEFS: GenDef[] = [
       { k: 'tProj', label: 'Projection', kind: 'select', opts: TILE_PROJ.map((l, i) => ({ v: i, l })), def: 0, title: 'Tri-planar projects from the three axes and blends at the corners, so any model works without UVs' },
       { k: 'tTri', label: 'Corner blend', min: 1, max: 64, step: 0.01, def: 12, curve: 'log', fmt: x1, title: 'How sharply the three projections meet (higher = crisper corners)', show: (p) => n(p.tProj, 0) === 0 },
       { kind: 'sub', k: '', label: 'Tiling' },
-      { k: 'tX', label: 'Tiles X', min: 1, max: 256, step: 0.01, def: 8, curve: 'log', fmt: x1, title: 'Tiles across the longest side of the model (or across the UVs)' },
-      { k: 'tY', label: 'Tiles Y', min: 1, max: 256, step: 0.01, def: 8, curve: 'log', fmt: x1, show: (p) => p.tLock === false },
-      { k: 'tLock', label: 'Same in X and Y', kind: 'toggle', def: true, title: 'Honeycomb keeps the hexagons regular when this is on' },
+      { k: 'tX', label: 'Tiles X', min: 1, max: 256, step: 0.01, def: 8, curve: 'log', fmt: x1, lockKey: 'tLock', title: 'Tiles across the longest side of the model (or across the UVs). With the lock closed Y follows X, and honeycomb keeps its hexagons regular' },
+      { k: 'tY', label: 'Tiles Y', min: 1, max: 256, step: 0.01, def: 8, curve: 'log', fmt: x1 },
       { k: 'tSpace', label: 'Spacing', min: 0.2, max: 5, step: 0.001, def: 1, curve: 'log', fmt: (v) => v.toFixed(2) + '×', title: 'Spreads the tiles apart (above 1) or packs them closer (below 1); the tiles keep their size' },
       { k: 'tSpaceY', label: 'Spacing Y', min: 0.2, max: 5, step: 0.001, def: 1, curve: 'log', fmt: (v) => v.toFixed(2) + '×', title: 'Extra spacing between rows only', show: (p) => p.tLock === false },
       { k: 'tOff', label: 'Offset', min: 0, max: 1, step: 0.001, def: 0.5, fmt: pct, show: (p) => n(p.tLayout, 0) === 1 || n(p.tLayout, 0) === 2 },

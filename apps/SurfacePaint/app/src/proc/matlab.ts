@@ -20,6 +20,7 @@ import { api } from '../io/api';
 import { library, loadLibrary, matThumb } from '../io/library';
 import { ASSET_MIME } from '../layers/layerspanel';
 import { renderOverride } from '../viewport/viewport';
+import { setGizmoDriver } from '../viewport/axisgizmo';
 import { evaluate, disposeMaps, decodeSrgbMap, trimPool, PROC_DEFS, procDefaults, type ProcMaps, type ProcDef, Graph } from './engine';
 import { GENS, GEN_BY, genDefaults, LTYPES, LTYPE, BLENDS, CHS, CH_LABEL, newLayer, newDoc, buildStack, buildGen, defaultsOf, noMask, stackUrls,
   type MatDoc, type MLayer, type LType, type PSpec, type Ch } from './stack';
@@ -451,11 +452,15 @@ function pickLibMaterial(pick: (id: string) => void, anchor: HTMLElement | null 
 // ---------------------------------------------------------------- properties
 function controls(ps: PSpec[], obj: Record<string, any>, after?: () => void, structural = false): HTMLElement[] {
   const out: HTMLElement[] = []; let group = '';
+  const shown = () => ps.map((x) => (!x.show || x.show(obj) ? 1 : 0)).join('');
   for (const s of ps) {
     if (s.show && !s.show(obj)) continue;
     if (s.group && s.group !== group) { group = s.group; out.push(h('div.ml-sub', { text: s.group })); }
     const get = () => obj[s.k] ?? s.def;
-    const set = (v: any) => { touch(); obj[s.k] = v; changed(); after?.(); if (structural || ps.some((x) => x.show)) renderPropsSoon(); };
+    // the panel is built again only when the change shows or hides settings (or picks a new source): rebuilding it
+    // under a slider being dragged would end the drag
+    const slide = s.kind === 'num' || s.kind === 'int' || s.kind === 'angle' || s.kind === 'color';
+    const set = (v: any) => { const was = shown(); touch(); obj[s.k] = v; changed(); after?.(); if ((structural && !slide) || shown() !== was) renderPropsSoon(); };
     if (s.kind === 'num' || s.kind === 'int' || s.kind === 'angle') out.push(slider({ label: s.label, min: s.min ?? 0, max: s.max ?? 1, step: s.step ?? (s.kind === 'int' ? 1 : 0.001), def: s.def, title: s.title, get, set: (v: number) => set(s.kind === 'int' ? Math.round(v) : v), fmt: s.kind === 'angle' ? (v: number) => v.toFixed(1) + '°' : undefined }));
     else if (s.kind === 'color') out.push(colorRow(s.label, get, set, { def: s.def, title: s.title }));
     else if (s.kind === 'bool') out.push(toggleRow(s.label, () => !!get(), set, s.title));
@@ -649,10 +654,18 @@ export async function openMatLab(doc?: MatDoc | null, savedName: string | null =
   ML.active = true; document.body.classList.add('ml-on'); overlay.hidden = false; side.hidden = false;
   document.querySelector('.ss-back')?.remove();
   renderTop(); renderLayers(); renderProps(); saveDraft(); rebuild();
+  // the view selector (axis gizmo) turns the preview's camera while Material Lab is open
+  setGizmoDriver({
+    camera: () => cam, rect: () => { if (!scene || !cam || ML.view === '2d') return null; const r = el3d.getBoundingClientRect(); return r.width ? r : null; },
+    getDir: () => { const c = ML.cam; return new THREE.Vector3(Math.sin(c.ph) * Math.sin(c.th), Math.cos(c.ph), Math.sin(c.ph) * Math.cos(c.th)); },
+    setDir: (d) => { ML.cam.ph = Math.acos(THREE.MathUtils.clamp(d.y, -1, 1)); ML.cam.th = Math.atan2(d.x, d.z); },
+    reset: () => { ML.cam.th = 0.6; ML.cam.ph = 1.2; },
+  });
   window.dispatchEvent(new Event('resize')); requestRender();
 }
 export function exitMatLab() {
   ML.active = false; document.body.classList.remove('ml-on'); overlay.hidden = true; side.hidden = true;
+  setGizmoDriver(null);
   document.querySelector('.ml-picker')?.remove();
   unloadGpu();
   window.dispatchEvent(new Event('resize')); bus.emit('project'); requestRender();

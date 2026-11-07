@@ -21,6 +21,9 @@ export interface SliderOpts {
   /** Slider response: 'log' spreads small values over most of the track (min must be > 0), a number > 1 is a power curve
    * (more room at the low end). Typed values are unaffected. */
   curve?: 'log' | number;
+  /** On an "… X" slider: a lock of its own for the X / Y pair (e.g. a generator's "same in X and Y" setting). While it is
+   * closed the Y slider shows and sets the X value. Without it the pair gets a lock that keeps the two values equal. */
+  lock?: { get: () => boolean; set: (v: boolean) => void };
 }
 const defOf = (d: SliderOpts['def']) => (typeof d === 'function' ? d() : d);
 /** The small reset arrow shown next to a changed value. */
@@ -100,8 +103,74 @@ export function slider(o: SliderOpts): Upd {
   num.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') { commit(); num.blur(); } if (e.key === 'Escape') { el.update!(); num.blur(); } });
   num.addEventListener('change', commit);
   num.addEventListener('focus', () => num.select());
+  (el as any).__sl = o;
   el.update();
   return el;
+}
+
+// ---- X / Y pairs: a slider "Offset X" directly followed by "Offset Y" becomes one row, "Offset", with the two
+// sliders side by side and a lock between them (like Substance's Tiling). Done for every panel as sliders appear.
+const AXES: Record<string, string> = { X: 'Y', U: 'V', horizontal: 'vertical', Horizontal: 'Vertical' };
+/** The shared name of two slider labels that make an X / Y pair, or null. */
+export function pairName(a: string, b: string): string | null {
+  if (a === 'Across' && b === 'Down') return 'Repeat';
+  const m = /^(.*\S)\s+(X|U|horizontal|Horizontal)$/.exec(a);
+  return m && b === m[1] + ' ' + AXES[m[2]] ? m[1] : null;
+}
+const LOCKS_KEY = 'sp.sliderLocks';
+let locks: Record<string, boolean> = {};
+try { locks = JSON.parse(localStorage.getItem(LOCKS_KEY) || '{}') || {}; } catch { /* private window */ }
+function pairUp(A: Upd, B: Upd, name: string) {
+  const a: SliderOpts = (A as any).__sl, b: SliderOpts = (B as any).__sl;
+  const own = a.lock; const key = name.toLowerCase();
+  const isLocked = () => (own ? own.get() : !!locks[key]);
+  const bGet = b.get, bSet = b.set, aSet = a.set;
+  const fit = (v: number, o: SliderOpts) => clamp(v, o.hardMin ?? o.min, o.hardMax ?? Math.max(o.max, v));
+  if (own) {
+    // the pair's own setting: while closed, Y is X
+    b.get = () => (own.get() ? a.get() : bGet());
+    b.set = (v) => (own.get() ? aSet(v) : bSet(v));
+    a.set = (v) => { aSet(v); if (own.get()) B.update?.(); };
+  } else {
+    a.set = (v) => { aSet(v); if (isLocked()) { bSet(fit(v, b)); B.update?.(); } };
+    b.set = (v) => { bSet(v); if (isLocked()) { aSet(fit(v, a)); A.update?.(); } };
+  }
+  const lk = h('button.sl2-lock', { type: 'button' }) as HTMLButtonElement;
+  const paint = () => { const on = isLocked(); lk.classList.toggle('on', on); lk.innerHTML = icon(on ? 'lock' : 'unlock', 13); lk.title = on ? 'X and Y are locked together: click to set them apart' : 'Lock X and Y together'; lk.setAttribute('aria-pressed', String(on)); };
+  lk.addEventListener('pointerdown', (e) => e.stopPropagation());
+  lk.addEventListener('click', (e) => {
+    e.preventDefault(); e.stopPropagation(); const on = !isLocked();
+    if (own) own.set(on);
+    else {
+      locks[key] = on; try { localStorage.setItem(LOCKS_KEY, JSON.stringify(locks)); } catch { /* ignore */ }
+      // closing the lock makes Y the same as X
+      if (on && Math.abs(bGet() - a.get()) > 1e-9) { b.onStart?.(); bSet(fit(a.get(), b)); b.onEnd?.(); }
+    }
+    if (lk.isConnected) { paint(); A.update?.(); B.update?.(); }
+  });
+  const row = h('div.sl2-row');
+  const wrap = track(h('div.sl2', { title: a.title || '' }, h('div.sl2-lab', {}, h('span.sl-t', { text: name })), row)) as Upd;
+  wrap.update = paint;
+  A.classList.add('pair'); B.classList.add('pair');
+  A.replaceWith(wrap); row.append(A, lk, B);
+  paint(); B.update?.();
+}
+function pairIn(root: ParentNode) {
+  for (const A of root.querySelectorAll<Upd>('.sl.slr:not(.pair):not(.compact)')) {
+    const B = A.nextElementSibling as Upd | null;
+    if (!B || !B.matches('.sl.slr:not(.pair):not(.compact)') || !(A as any).__sl || !(B as any).__sl) continue;
+    const name = pairName((A as any).__sl.label, (B as any).__sl.label); if (!name) continue;
+    // X, Y and Z (gravity, wind) stay three rows: a lock for two of them would mean nothing
+    const C = B.nextElementSibling as Upd | null; if (C && (C as any).__sl && /\sZ$/.test((C as any).__sl.label)) continue;
+    pairUp(A, B, name);
+  }
+}
+if (typeof MutationObserver !== 'undefined' && typeof document !== 'undefined') {
+  new MutationObserver((ms) => {
+    const roots = new Set<ParentNode>();
+    for (const m of ms) for (const n of m.addedNodes) if (n.nodeType === 1 && n.parentNode) roots.add(n.parentNode);
+    for (const r of roots) pairIn(r);
+  }).observe(document.documentElement, { childList: true, subtree: true });
 }
 
 export function colorRow(label: string, get: () => string, set: (v: string) => void, o: { onStart?: () => void; onEnd?: () => void; title?: string; def?: string | (() => string | undefined) } = {}): Upd {

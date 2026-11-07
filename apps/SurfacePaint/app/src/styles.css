@@ -1504,3 +1504,14 @@ body.ml-on .toolprops { visibility: hidden; overflow: hidden; min-height: 0; hei
 .ml-split::before { content: ''; position: absolute; left: 6px; top: 0; bottom: 0; width: 2px; background: var(--amber); box-shadow: 0 0 4px rgba(0,0,0,.6); }
 .ml-split::after { content: '⟷'; position: absolute; left: -6px; top: 50%; width: 26px; height: 18px; margin-top: -9px; border-radius: 9px; background: var(--amber); color: #111; font-size: 12px; line-height: 18px; text-align: center; }
 .ml-ring { position: absolute; border: 1px solid rgba(255,255,255,.85); border-radius: 50%; box-shadow: 0 0 0 1px rgba(0,0,0,.5); pointer-events: none; z-index: 2; }
+
+/* X / Y slider pairs: one name, the two sliders side by side with a lock between them */
+.sl2 { display: flex; flex-direction: column; padding: 1px 0 2px; }
+.sl2-lab { color: var(--text); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sl2-row { display: grid; grid-template-columns: minmax(0, 1fr) 22px minmax(0, 1fr); align-items: end; column-gap: 5px; }
+.sl2 .sl.slr { grid-template-columns: minmax(0, 1fr) 50px; padding: 0; }
+.sl2 .sl.slr > .sl-lab .sl-t { display: none; }
+.sl2 .sl.slr > .sl-track { margin: 0 4px; }
+.sl2-lock { width: 22px; height: 22px; padding: 0; margin-bottom: -2px; border: 0; border-radius: var(--r); background: none; color: var(--faint); display: grid; place-items: center; cursor: pointer; }
+.sl2-lock:hover { color: var(--text-hi); background: var(--hover); }
+.sl2-lock.on { color: var(--accent-hi); }
