@@ -12,7 +12,7 @@ import { previewGeometry, previewTiling, ensurePreviewModel, previewOptions } fr
 import { h, bus } from '../util';
 import { icon } from '../ui/icons';
 import { toast } from '../ui/toast';
-import { slider, colorRow, selectRow, toggleRow, seg, showMenu, btn, iconBtn, note, type MenuItem } from '../ui/widgets';
+import { slider, colorRow, selectRow, toggleRow, seg, showMenu, btn, iconBtn, note, modal } from '../ui/widgets';
 import { renderer, makeRT, readRT, pixelsToCanvas, pass, RT } from '../gl/gpu';
 import { passMat } from '../gl/shaders';
 import { requestRender } from '../core/core';
@@ -29,6 +29,10 @@ import { M } from '../core/model';
 import { deliver } from '../io/export';
 import { closeProject } from '../io/meshio';
 import { confirmDiscard } from '../ui/dialogs';
+import { setMaterialOpener, openProjectBlob } from '../io/project';
+import { pathKey } from '../io/recents';
+import { packMaterial, unpackMaterial } from './matfile';
+import type JSZip from 'jszip';
 export { TEMPLATES };
 
 type View = 'split' | '3d' | '2d';
@@ -41,6 +45,8 @@ const ML = {
   disp: true, buildMs: 0, savedName: null as string | null,
   env: 'room', envBg: false, compare: false, split: 0.5, solo: false, maskView: false, erase: false, mapsB: null as ProcMaps | null,
   cam: { th: 0.6, ph: 1.2, dist: 5.4 }, light: 0.8, z2d: 1, pan: { x: 0, y: 0 },
+  /** The material file it was opened from or saved to (null: never saved as a file), and unsaved changes. */
+  file: null as string | null, dirty: false,
 };
 try { const v = JSON.parse(localStorage.getItem('sp.matlab.view') || '{}'); Object.assign(ML, { view: v.view || ML.view, shape: v.shape || ML.shape, tiling: v.tiling || ML.tiling, disp: v.disp ?? ML.disp, env: v.env || 'room', envBg: !!v.envBg }); } catch { /* */ }
 const keepView = () => { try { localStorage.setItem('sp.matlab.view', JSON.stringify({ view: ML.view, shape: ML.shape, tiling: ML.tiling, disp: ML.disp, env: ML.env, envBg: ML.envBg })); } catch { /* */ } };
@@ -84,9 +90,9 @@ function doBuild(n: number) {
 }
 bus.on('tex-loaded', () => { if (ML.active && ML.doc && stackUrls(ML.doc).length) rebuild(); });
 const DRAFT = 'sp.matlab.draft';
-function saveDraft() { try { if (ML.doc) localStorage.setItem(DRAFT, JSON.stringify({ doc: ML.doc, saved: ML.savedName })); } catch { /* */ } }
+function saveDraft() { try { if (ML.doc) localStorage.setItem(DRAFT, JSON.stringify({ doc: ML.doc, saved: ML.savedName, file: ML.file, dirty: ML.dirty })); } catch { /* */ } }
 export function hasDraft() { try { return !!localStorage.getItem(DRAFT); } catch { return false; } }
-function loadDraft(): { doc: MatDoc; saved: string | null } | null { try { const v = JSON.parse(localStorage.getItem(DRAFT) || 'null'); return v?.doc?.layers ? v : null; } catch { return null; } }
+function loadDraft(): { doc: MatDoc; saved: string | null; file?: string | null; dirty?: boolean } | null { try { const v = JSON.parse(localStorage.getItem(DRAFT) || 'null'); return v?.doc?.layers ? v : null; } catch { return null; } }
 
 // ---------------------------------------------------------------- 3D preview
 let scene: THREE.Scene | null = null, cam: THREE.PerspectiveCamera, mesh: THREE.Mesh, mat: THREE.MeshStandardMaterial, key: THREE.DirectionalLight;
@@ -228,6 +234,7 @@ export function mountMatLab(viewport: HTMLElement, main: HTMLElement, before: HT
     h('section.ml-pane.ml-ppane', {}, h('div.ml-ph', {}, h('span', { text: 'PROPERTIES' })), propsEl));
   main.insertBefore(side, before);
   wireViews();
+  setMaterialOpener(openMaterialFile);
   // Library materials dragged from the Assets panel become Material layers
   for (const t of [layersEl, overlay]) {
     t.addEventListener('dragover', (e) => { if (ML.active && (e.dataTransfer?.types.includes(ASSET_MIME) || e.dataTransfer?.types.includes('Files'))) { e.preventDefault(); e.stopPropagation(); e.dataTransfer!.dropEffect = 'copy'; } }, true);
@@ -261,13 +268,14 @@ function renderTop() {
   tiling.addEventListener('change', () => { ML.tiling = +tiling.value; keepView(); setMaterialMaps(); requestRender(); });
   const views = seg([{ v: '3d', l: '3D', title: 'Only the 3D preview' }, { v: 'split', l: 'Both', title: '3D preview and the tile side by side' }, { v: '2d', l: '2D', title: 'Only the tile' }], () => ML.view, (v) => { ML.view = v; keepView(); layoutViews(); requestRender(); });
   top.replaceChildren(
-    h('span.ml-brand', { html: icon('sphere', 14) + '<b>Material Lab</b>' }), name, h('span.dim', { text: 'Size' }), sizeSel,
+    h('span.ml-brand', { html: icon('sphere', 14) + '<b>Material Lab</b>' }), name,
+    iconBtn('save', 'Save the material file (Ctrl+S): to carry on later or give to a friend, with its pictures inside · Save as: Ctrl+Shift+S', () => void saveFile()), h('span.dim', { text: 'Size' }), sizeSel,
     h('div.grow'), shapeSel, tiling, envSel,
     toggleRow('Sky', () => ML.envBg, (v) => { ML.envBg = v; keepView(); void setEnv(ML.env); }, 'Show the sky behind the preview'),
     toggleRow('Height', () => ML.disp, (v) => { ML.disp = v; keepView(); setMaterialMaps(); requestRender(); }, 'Push the surface out by the height (displacement)'),
     views,
     btn('Export maps', () => exportMaps(), 'small', 'Save the maps as PNG files'),
-    btn('Save to Library', () => saveToLibrary(), 'small primary', 'Keep it as a material in your Library, to use on models (Ctrl+S)'),
+    btn('Save to Library', () => saveToLibrary(), 'small primary', 'Keep it as a material in your Library, to use on models'),
     iconBtn('close', 'Leave Material Lab (your material is kept as a draft)', () => exitMatLab()));
   const tabs: { v: typeof ML.ch2d; l: string }[] = [{ v: 'color', l: 'Base colour' }, { v: 'normal', l: 'Normal' }, { v: 'rough', l: 'Roughness' }, { v: 'metal', l: 'Metallic' }, { v: 'height', l: 'Height' }, { v: 'ao', l: 'Occlusion' }];
   tabsEl.replaceChildren(...tabs.map((t) => h('button.ml-tab' + (ML.ch2d === t.v ? '.on' : ''), { type: 'button', text: t.l, onclick: () => { ML.ch2d = t.v; renderTop(); requestRender(); } })),
@@ -557,6 +565,7 @@ function valueShown(L: MLayer, k: string) {
 
 /** Something changed in the material: rebuild (and redraw the panels if the layer list changed). */
 function changed(structural = false) {
+  if (!ML.dirty) { ML.dirty = true; bus.emit('project'); }
   rebuild(); saveDraft();
   if (structural) { renderTop(); renderLayers(); renderProps(); }
   else { const row = layersEl.querySelector(`.ml-row[data-uid="${ML.sel}"]`); const L = selLayer(); if (row && L) { row.querySelector('.ml-rn')!.textContent = L.name; row.querySelector('.ml-rs')!.textContent = sub(L) + (L.mask.type !== 'none' ? ' · masked' : '') + (L.opacity < 1 ? ` · ${Math.round(L.opacity * 100)}%` : ''); } }
@@ -643,7 +652,7 @@ function onKey(e: KeyboardEvent) {
   const k = e.key.toLowerCase(); const mod = e.ctrlKey || e.metaKey; let done = true;
   if (mod && k === 'z' && !e.shiftKey) undo();
   else if (mod && (k === 'y' || (k === 'z' && e.shiftKey))) redo();
-  else if (mod && k === 's') void saveToLibrary();
+  else if (mod && k === 's') void saveFile(e.shiftKey);
   else if (mod && k === 'd' && !typing) duplicate();
   else if ((k === 'delete' || k === 'backspace') && !typing) removeSel();
   else if (typing) done = false;
@@ -654,11 +663,14 @@ function onKey(e: KeyboardEvent) {
 
 // ---------------------------------------------------------------- open, leave, save, export
 /** Open Material Lab with a material (a new one, a template, a saved one, or the last draft). */
-export async function openMatLab(doc?: MatDoc | null, savedName: string | null = null) {
+export async function openMatLab(doc?: MatDoc | null, savedName: string | null = null, file: string | null = null, asked = false) {
   // one workspace at a time: a project open in Texture Painting is closed first (asking to save it)
-  if (M.model) { if (!(await confirmDiscard())) return; closeProject(); }
+  if (M.model) { if (!asked && !(await confirmDiscard())) return; closeProject(); }
+  // another material in place of one with unsaved changes (open, or kept as the draft): ask first
+  if (doc && !asked && !(await confirmMaterialDiscard())) return;
   const draft = doc ? null : loadDraft();
   ML.doc = doc || draft?.doc || newDoc(); ML.savedName = doc ? savedName : draft?.saved ?? null;
+  ML.file = doc ? file : draft?.file ?? null; ML.dirty = doc ? false : !!draft?.dirty;
   undoS.length = 0; redoS.length = 0;
   ML.sel = ML.doc.layers[ML.doc.layers.length - 1]?.uid ?? null;
   ML.active = true; document.body.classList.add('ml-on'); overlay.hidden = false; side.hidden = false;
@@ -671,7 +683,7 @@ export async function openMatLab(doc?: MatDoc | null, savedName: string | null =
     setDir: (d) => { ML.cam.ph = Math.acos(THREE.MathUtils.clamp(d.y, -1, 1)); ML.cam.th = Math.atan2(d.x, d.z); },
     reset: () => { ML.cam.th = 0.6; ML.cam.ph = 1.2; },
   });
-  window.dispatchEvent(new Event('resize')); requestRender();
+  window.dispatchEvent(new Event('resize')); requestRender(); bus.emit('project');
 }
 export function exitMatLab() {
   ML.active = false; document.body.classList.remove('ml-on'); overlay.hidden = true; side.hidden = true;
@@ -700,10 +712,80 @@ async function saveToLibrary() {
   const name = d.name.trim() || 'Material';
   try {
     await api.saveSmart(name, { kind: 'smart-material', version: 1, name, description: 'Made in Material Lab', materialStack: true, stack: d, layers: [] });
-    ML.savedName = name; saveDraft();
+    ML.savedName = name; ML.dirty = false; saveDraft(); bus.emit('project');
     toast(`Saved “${name}” to your Library: it is with the materials (Custom)`, 'ok');
     await loadLibrary(true);
   } catch (err: any) { toast('Could not save: ' + err.message, 'bad'); }
+}
+// ---------------------------------------------------------------- material files (.sfp with material.json)
+const FILES_KEY = 'sp.matlab.files';
+const normPath = (p: string) => p.replace(/\//g, '\\').toLowerCase();
+function knownFiles(): string[] { try { return JSON.parse(localStorage.getItem(FILES_KEY) || '[]'); } catch { return []; } }
+function noteFile(path: string) { try { localStorage.setItem(FILES_KEY, JSON.stringify([normPath(path), ...knownFiles().filter((x) => x !== normPath(path))].slice(0, 200))); } catch { /* */ } }
+/** Whether a recent .sfp file is a material (saved or opened here), for the start screen's two lists. */
+export const isMaterialFile = (path: string) => knownFiles().includes(normPath(path));
+/** The name shown in the title bar while Material Lab is open. */
+export const matLabTitle = () => ({ name: ML.file ? ML.file.split(/[\\/]/).pop()!.replace(/\.sfp$/i, '') : ML.doc?.name || 'New material', dirty: ML.dirty });
+async function previewPng(n = 256): Promise<Blob | null> { try { return await (await fetch(materialPicture(ML.doc!, n))).blob(); } catch { return null; } }
+/** Save the material as a file you can open again or give to someone (asks where the first time, or with `as`). */
+export async function saveFile(as = false): Promise<boolean> {
+  const d = ML.doc; if (!d) return false;
+  const name = (ML.file ? ML.file.split(/[\\/]/).pop()!.replace(/\.sfp$/i, '') : d.name.trim()) || 'Material';
+  let path = as ? null : ML.file;
+  if (!path) {
+    try {
+      const r = await api.browseSave(name, ML.file ? ML.file.replace(/[\\/][^\\/]*$/, '') : null, 'Save material as');
+      if (!r.path) return false;
+      path = r.path;
+    } catch {
+      // no save dialog (the browser): download it instead
+      const { blob } = await packMaterial(d, await previewPng());
+      const a = h('a', { href: URL.createObjectURL(blob), download: safeFileName(name) + '.sfp' }) as HTMLAnchorElement; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      ML.dirty = false; saveDraft(); bus.emit('project'); return true;
+    }
+  }
+  try {
+    toast('Saving ' + name + '…');
+    const preview = await previewPng();
+    const { blob, missing } = await packMaterial(d, preview);
+    const r = await api.saveProjectFile(path, blob);
+    ML.file = r.path || path; ML.dirty = false; saveDraft(); noteFile(ML.file); bus.emit('project');
+    api.noteRecentProject(ML.file).catch(() => {});
+    if (preview) api.putThumb(pathKey(ML.file), preview).catch(() => {});
+    toast(`Saved ${ML.file}` + (missing.length ? ` (not in it: ${missing.join(', ')})` : ''), missing.length ? 'bad' : 'ok', { label: 'Open folder', run: () => api.openPath(ML.file!.replace(/[\\/][^\\/]*$/, '')).catch(() => {}) }, 5000);
+    return true;
+  } catch (e: any) {
+    // a file in the Projects folder that was listed, not picked, may not be written back: ask where
+    if (!as && /403|Save as/i.test(e.message || '')) return saveFile(true);
+    toast('Could not save: ' + (e.message || e), 'bad'); return false;
+  }
+}
+const safeFileName = (s: string) => s.replace(/[\\/:*?"<>|]+/g, '_').trim() || 'Material';
+/** Unsaved changes in the material (open, or kept as the draft): save them, leave them, or stay. */
+async function confirmMaterialDiscard(): Promise<boolean> {
+  let dirty = ML.active && ML.dirty; let name = matLabTitle().name;
+  if (!ML.active) { const dr = loadDraft(); dirty = !!dr?.dirty; name = dr?.file ? dr.file.split(/[\\/]/).pop()!.replace(/\.sfp$/i, '') : dr?.doc.name || 'the material'; }
+  if (!dirty) return true;
+  const v = await modal('Save changes to ' + name + '?', '<p>The material you were making has changes that are not saved in a file.</p>',
+    [{ label: 'Cancel', value: null }, { label: 'Don’t save', value: 'discard' }, { label: 'Save', value: 'save', primary: true }], { width: 420 });
+  if (v === 'save') {
+    if (!ML.active) { const dr = loadDraft()!; ML.doc = dr.doc; ML.file = dr.file ?? null; ML.savedName = dr.saved; }
+    return saveFile();
+  }
+  return v === 'discard';
+}
+/** A material file opened anywhere (File › Open, a recent file, a double-click, a drop). */
+async function openMaterialFile(zip: JSZip, path: string | null, name: string) {
+  // ask about unsaved work before anything is put in the Library
+  if (M.model && !(await confirmDiscard())) return;
+  if (!(await confirmMaterialDiscard())) return;
+  const { doc, pics, mats, notes } = await unpackMaterial(zip);
+  await openMatLab(doc, null, path, true);
+  if (!ML.active || ML.doc !== doc) return;
+  if (path) { noteFile(path); api.noteRecentProject(path).catch(() => {}); }
+  const n = (k: number, w: string) => (k ? `${k} ${w}${k > 1 ? 's' : ''}` : '');
+  const brought = [n(pics, 'picture'), n(mats, 'material')].filter(Boolean).join(' and ');
+  toast(`Opened ${name}` + (brought ? ` · the ${brought} it brought ${pics + mats > 1 ? 'were' : 'was'} added to your Library (Custom Imports)` : '') + (notes.length ? ' · ' + notes.join('; ') : ''), notes.length ? 'bad' : 'ok', undefined, notes.length || brought ? 8000 : 3000);
 }
 const toBytes = passMat(`uniform sampler2D uA; varying vec2 vUv; void main(){ gl_FragColor = vec4(clamp(texture2D(uA, vUv).rgb, 0.0, 1.0), 1.0); }`, { uA: { value: null } });
 async function exportMaps() {
@@ -735,4 +817,4 @@ export function materialPicture(doc: MatDoc, n = 128): string {
 }
 export { newDoc, defaultsOf };
 /** For tests. */
-export const mlTest = { probe: async (u: string) => { const m = await import('../core/textures'); const t = m.getTex(u); return { has: !!t, err: m.texError(u), w: (t?.image as any)?.width }; }, insert, imageLayer, newLayer, changed: () => changed(true), renderTop, setEnv, setShape };
+export const mlTest = { pack: async () => (await packMaterial(ML.doc!, await previewPng())).blob, openBlob: (b: Blob) => openProjectBlob(b, null), state: () => ML, probe: async (u: string) => { const m = await import('../core/textures'); const t = m.getTex(u); return { has: !!t, err: m.texError(u), w: (t?.image as any)?.width }; }, insert, imageLayer, newLayer, changed: () => changed(true), renderTop, setEnv, setShape };

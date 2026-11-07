@@ -1425,7 +1425,9 @@ body.ml-on .toolprops { visibility: hidden; overflow: hidden; min-height: 0; hei
 .ml-top .seg button { min-width: max-content; padding: 0 8px; }
 .ml-brand { display: inline-flex; align-items: center; gap: 6px; color: var(--text-hi); }
 .ml-name { width: 150px; background: var(--field); border: 1px solid var(--line-2); border-radius: var(--r); padding: 3px 6px; color: var(--text-hi); }
-.ml-top .sel { width: auto; }
+.ml-top .sel { width: auto; max-width: 118px; min-width: 0; }
+.ml-top .grow { min-width: 0; }
+.ml-top input.ml-name { max-width: 160px; }
 .ml-area { flex: 1; display: flex; min-height: 0; }
 .ml-3d, .ml-2d { position: relative; flex: 1; min-width: 0; cursor: grab; }
 .ml-3d:active, .ml-2d:active { cursor: grabbing; }

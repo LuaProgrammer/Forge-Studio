@@ -2,7 +2,7 @@
 // 2D | 3D viewports in the middle, Texture Set List / Layers / Texture Set Settings on the right,
 // and an icon bar on the far right that opens the Shelf, Display settings, History and Log.
 import './colorpicker';   // the app's own colour picker for every colour swatch
-import { mountMatLab, openMatLab } from '../proc/matlab';
+import { mountMatLab, openMatLab, matLabActive, matLabTitle, saveFile as saveMaterialFile } from '../proc/matlab';
 import { maskView, setMaskView, showDropPart, hideDropPart } from '../viewport/viewport';
 import { displayUrl } from '../painting/procbrush';
 import { procGear, procTypeThumb } from '../painting/procpanel';
@@ -231,8 +231,8 @@ function buildMenubar(bar: HTMLElement) {
       { label: 'Open…', key: 'Ctrl O', run: openProjectDialog },
       { label: 'Material Lab (make a material)', run: () => openMatLab() },
       { label: 'Start screen…', run: () => startScreenWindow({ newProject: () => newProjectDialog(), openProject: () => openProjectDialog(), confirmDiscard }) },
-      { label: 'Save', key: 'Ctrl S', run: C.save, disabled: !M.model },
-      { label: 'Save as…', key: 'Ctrl Shift S', run: C.saveAs, disabled: !M.model },
+      { label: 'Save', key: 'Ctrl S', run: () => (matLabActive() ? void saveMaterialFile() : C.save()), disabled: !M.model && !matLabActive() },
+      { label: 'Save as…', key: 'Ctrl Shift S', run: () => (matLabActive() ? void saveMaterialFile(true) : C.saveAs()), disabled: !M.model && !matLabActive() },
       { sep: true },
       { label: 'Reload mesh from disk', run: C.reloadMeshNow, disabled: !M.model?.sourcePath },
       { label: 'Import image as a layer…', run: C.importImageDialog, disabled: !M.model },
@@ -315,7 +315,11 @@ function buildMenubar(bar: HTMLElement) {
   }
   bar.append(nav, h('div.grow'), h('div.doc-name'));
   const docName = bar.querySelector('.doc-name') as HTMLElement;
-  const upd = () => { docName.innerHTML = `${esc(S.projectName || S.name)}${S.dirty ? '<span class="dirty" title="Unsaved changes">●</span>' : ''}`; document.title = (S.dirty ? '• ' : '') + (S.projectName || S.name) + ' – SurfacePaint'; };
+  const upd = () => {
+    // Material Lab shows its material (file name, or the material's name) instead of the project
+    const t = matLabActive() ? matLabTitle() : { name: S.projectName || S.name, dirty: S.dirty };
+    docName.innerHTML = `${esc(t.name)}${t.dirty ? '<span class="dirty" title="Unsaved changes">●</span>' : ''}`; document.title = (t.dirty ? '• ' : '') + t.name + ' – SurfacePaint';
+  };
   for (const e of ['project', 'history', 'saved', 'layers']) bus.on(e, upd);
   setInterval(upd, 2000); upd();
 }

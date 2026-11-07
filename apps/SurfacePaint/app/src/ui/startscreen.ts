@@ -12,7 +12,7 @@ import { openProjectByName, openProjectPath, openProjectBlob } from '../io/proje
 import { samples, refreshSamples, type SampleProject } from '../library/previewmodels';
 import { showMenu } from './widgets';
 import { newProjectForm } from './dialogs';
-import { openMatLab, hasDraft, materialPicture, TEMPLATES } from '../proc/matlab';
+import { openMatLab, hasDraft, materialPicture, TEMPLATES, isMaterialFile } from '../proc/matlab';
 import { library, matThumb } from '../io/library';
 
 /** What SurfacePaint can be used for, as tiles at the top of the start screen. Add one here to add a workspace. */
@@ -82,7 +82,10 @@ export function startScreen(hooks: Hooks): HTMLElement {
     const tpl = TEMPLATES.map((t) => picCard({ name: t.name, sub: t.desc, title: t.desc, pic: () => materialPicture(t.make()), open: () => openMatLab(t.make()) }));
     const yours = mine.map((m: any) => picCard({ name: m.name, sub: 'Your material', title: m.stackPath || m.name, pic: () => matThumb(m), open: () => openMatLab(JSON.parse(JSON.stringify(m.stack)), m.name) }));
     const grid = (cards: HTMLElement[]) => { const g = h('div.ss-grid', {}, ...cards); g.classList.toggle('list', vs.view === 'list'); g.style.setProperty('--ss', vs.size + 'px'); return g; };
+    // material files saved or opened lately (.sfp files that hold a material)
+    const files = (recents || []).filter((p) => isMaterialFile(p.path)).map(recentCard);
     return h('div.ss-mat', {},
+      files.length ? h('div.ss-sec', { text: 'Recent files' }) : '', files.length ? grid(files) : '',
       h('div.ss-sec', { text: 'Start from' }), grid(tpl),
       yours.length ? h('div.ss-sec', { text: 'Your materials' }) : '', yours.length ? grid(yours) : '');
   };
@@ -92,6 +95,7 @@ export function startScreen(hooks: Hooks): HTMLElement {
     if (vs.ws === 'material') {
       const acts = h('div.ss-acts', {},
         h('button.btn.primary', { type: 'button', html: icon('plus', 13) + '<span>New material</span>', title: 'A blank material', onclick: () => openMatLab(TEMPLATES[0].make()) }),
+        h('button.btn', { type: 'button', html: icon('folder', 13) + '<span>Open…</span>', title: 'Open a material file (.sfp) you saved or were given', onclick: () => hooks.openProject() }),
         hasDraft() ? h('button.btn', { type: 'button', html: icon('history', 13) + '<span>Continue where you left off</span>', title: 'The material you were last working on', onclick: () => openMatLab() }) : '');
       root.classList.remove('wide');
       root.replaceChildren(h('div.ss-head', {}, h('div.ss-brand', {}, h('span.ss-logo', { html: icon('brush', 18) }), h('span', { text: 'SurfacePaint' })), acts), wsTiles, materialBody());
@@ -116,9 +120,9 @@ export function startScreen(hooks: Hooks): HTMLElement {
       if (form) fill(form); else void newProjectForm().then((f) => { form = f; if (tab === 'new') fill(f); });
     } else if (tab === 'recent') {
       if (!recents) body = h('div.ss-grid.loading', {}, h('span.dim', { text: 'Loading…' }));
-      else if (!recents.length) body = h('div.ss-empty', {}, h('b', { text: 'No recent projects yet' }), h('span', { text: 'Projects you save or open show up here. To try things out right away, open a sample project.' }),
+      else if (!recents.some((p) => !isMaterialFile(p.path))) body = h('div.ss-empty', {}, h('b', { text: 'No recent projects yet' }), h('span', { text: 'Projects you save or open show up here. To try things out right away, open a sample project.' }),
         h('button.btn.small', { type: 'button', text: 'Show sample projects', onclick: () => { tab = 'samples'; draw(); } }));
-      else body = h('div.ss-grid', {}, ...recents.map(recentCard));
+      else body = h('div.ss-grid', {}, ...recents.filter((p) => !isMaterialFile(p.path)).map(recentCard));
     } else {
       body = samples.length ? h('div.ss-grid', {}, ...samples.map(sampleCard))
         : h('div.ss-empty', {}, h('b', { text: 'No sample projects found' }), h('span', { text: 'They live in Library\\Presets\\Sample Projects.' }));

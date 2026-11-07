@@ -18,11 +18,16 @@ import { icon } from './icons';
 import { exportNotes } from '../io/exportcheck';
 import { toast } from './toast';
 
+// "Don't save" for this project a moment ago (e.g. File › Open, then the file turns out to be a material that opens
+// in Material Lab, which closes the project): not asked again
+let discarded: { model: unknown; at: number } | null = null;
 export async function confirmDiscard(): Promise<boolean> {
   if (!S.dirty || !M.model) return true;
+  if (discarded && discarded.model === M.model && Date.now() - discarded.at < 30000) return true;
   const v = await modal('Save changes to ' + S.name + '?', '<p>Your current project has changes that are not saved.</p>',
     [{ label: 'Cancel', value: null }, { label: 'Don’t save', value: 'discard' }, { label: 'Save', value: 'save', primary: true }], { width: 420 });
   if (v === 'save') { await saveProject(); return !S.dirty; }
+  if (v === 'discard') discarded = { model: M.model, at: Date.now() };
   return v === 'discard';
 }
 

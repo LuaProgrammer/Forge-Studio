@@ -151,7 +151,21 @@ async function loadInto(zip: JSZip, file: string, rt: THREE.WebGLRenderTarget, m
   copyMode(t, rt, mode); disposeImageTexture(t);
 }
 
+/** Material Lab files are .sfp files too (a zip with material.json instead of project.json): whatever opens a
+ * project hands them to Material Lab (set by proc/matlab, which this file must not import). */
+type MaterialOpener = (zip: JSZip, path: string | null, name: string) => Promise<void>;
+let materialOpener: MaterialOpener | null = null;
+export function setMaterialOpener(f: MaterialOpener) { materialOpener = f; }
+/** Open it in Material Lab when it is a material file; false when it is a project. */
+async function openIfMaterial(blob: Blob, path: string | null, name: string | null): Promise<boolean> {
+  if (!materialOpener) return false;
+  let zip: JSZip; try { zip = await JSZip.loadAsync(blob); } catch { return false; }
+  if (!zip.file('material.json')) return false;
+  await materialOpener(zip, path, name || (blob instanceof File ? blob.name.replace(/\.sfp$/i, '') : 'Material'));
+  return true;
+}
 export async function openProjectBlob(blob: Blob, projectName: string | null) {
+  if (await openIfMaterial(blob, null, projectName)) return;
   // Library thumbnails and other background work wait while the project opens
   appBusy.opening++;
   try { return await openProjectBlobNow(blob, projectName); } finally { appBusy.opening--; }
@@ -343,6 +357,7 @@ async function restoreMaterial(m: any, zip: JSZip, missing: string[]): Promise<M
 
 export async function openProjectByName(name: string) {
   const blob = await api.loadProject(name);
+  if (await openIfMaterial(blob, await projectsPath(name), name)) return;
   await openProjectBlob(blob, name); S.projectPath = null;
   toast('Opened ' + name);
   void projectsPath(name).then((p) => setTimeout(() => noteRecent(p, true), 1500));
@@ -351,6 +366,7 @@ export async function openProjectByName(name: string) {
 export async function openProjectPath(path: string) {
   const blob = await api.loadProjectFile(path);
   const name = path.split(/[\\/]/).pop()!.replace(/\.sfp$/i, '');
+  if (await openIfMaterial(blob, path, name)) return;
   await openProjectBlob(blob, name); S.projectPath = path; S.projectName = name; S.dirty = false;
   toast('Opened ' + path);
   setTimeout(() => noteRecent(path, true), 1500);
