@@ -55,6 +55,8 @@ export interface FillChannel { on: boolean; v: any; useMap: boolean; img?: { url
 export interface FillParams {
   projection: 'uv' | 'tri' | 'planar' | 'spherical' | 'cylindrical'; projAxis?: 0 | 1 | 2;
   scale: number; rotation: number; offsetU: number; offsetV: number; sharpness: number;
+  /** Tiling across Y when it differs from `scale` (the X / Y lock open); unset: the same as `scale`. */
+  scaleY?: number;
   ch: Record<Ch, FillChannel>;
   adj: {
     tint: string; hue: number; sat: number; bright: number; contrast: number; ao: number;

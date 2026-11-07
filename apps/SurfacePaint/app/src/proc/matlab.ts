@@ -474,12 +474,16 @@ function controls(ps: PSpec[], obj: Record<string, any>, after?: () => void, str
   for (const s of ps) {
     if (s.show && !s.show(obj)) continue;
     if (s.group && s.group !== group) { group = s.group; out.push(h('div.ml-sub', { text: s.group })); }
-    const get = () => obj[s.k] ?? s.def;
+    // the Y of an X / Y pair follows X while it is unset
+    const xOf = ps.find((x) => x.pairY === s.k);
+    const get = () => obj[s.k] ?? (xOf ? obj[xOf.k] ?? xOf.def : s.def);
     // the panel is built again only when the change shows or hides settings (or picks a new source): rebuilding it
     // under a slider being dragged would end the drag
     const slide = s.kind === 'num' || s.kind === 'int' || s.kind === 'angle' || s.kind === 'color';
     const set = (v: any) => { const was = shown(); touch(); obj[s.k] = v; changed(); after?.(); if ((structural && !slide) || shown() !== was) renderPropsSoon(); };
-    if (s.kind === 'num' || s.kind === 'int' || s.kind === 'angle') out.push(slider({ label: s.label, min: s.min ?? 0, max: s.max ?? 1, step: s.step ?? (s.kind === 'int' ? 1 : 0.001), def: s.def, title: s.title, get, set: (v: number) => set(s.kind === 'int' ? Math.round(v) : v), fmt: s.kind === 'angle' ? (v: number) => v.toFixed(1) + '°' : undefined }));
+    if (s.kind === 'num' || s.kind === 'int' || s.kind === 'angle') out.push(slider({ label: s.label, min: s.min ?? 0, max: s.max ?? 1, step: s.step ?? (s.kind === 'int' ? 1 : 0.001), def: xOf ? undefined : s.def, title: s.title, get, set: (v: number) => set(s.kind === 'int' ? Math.round(v) : v), fmt: s.kind === 'angle' ? (v: number) => v.toFixed(1) + '°' : undefined,
+      // the pair's lock: closed while Y is unset; opening it gives Y the X value to start from
+      lock: s.pairY ? { get: () => obj[s.pairY!] == null, set: (on: boolean) => { touch(); if (on) delete obj[s.pairY!]; else obj[s.pairY!] = obj[s.k] ?? s.def; changed(); } } : undefined }));
     else if (s.kind === 'color') out.push(colorRow(s.label, get, set, { def: s.def, title: s.title }));
     else if (s.kind === 'bool') out.push(toggleRow(s.label, () => !!get(), set, s.title));
     else if (s.kind === 'select') out.push(selectRow(s.label, s.opts!, () => get(), (v) => set(typeof s.def === 'number' ? +v : v), s.title));

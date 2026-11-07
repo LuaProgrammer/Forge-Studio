@@ -722,7 +722,10 @@ function projectionSection(F: { projection: string; scale: number; rotation: num
   return section('Projection', [
     selectRow('Mode', [{ v: 'uv', l: 'UV' }, { v: 'tri', l: 'Tri-planar' }, { v: 'planar', l: 'Planar' }, { v: 'spherical', l: 'Spherical' }, { v: 'cylindrical', l: 'Cylindrical' }], () => F.projection, (v) => { start('projection'); F.projection = v; if (v === 'tri' && F.scale === 1) F.scale = 2; commitParamEdit(); changed(); rerender(); }, 'UV follows the model’s UVs. Tri-planar projects from three sides and blends. Planar projects straight along one axis, spherical and cylindrical wrap around the model centre.'),
     ['planar', 'spherical', 'cylindrical'].includes(F.projection) ? seg([{ v: 0, l: 'X' }, { v: 1, l: 'Y' }, { v: 2, l: 'Z' }], () => (F as any).projAxis ?? 1, (v) => { start('projection axis'); (F as any).projAxis = v; commitParamEdit(); changed(); }, F.projection === 'planar' ? 'Along' : 'Axis') : null,
-    S1('Scale', { min: 0.05, max: 40, step: 0.05, softMax: 12, def: PROJ0.scale, get: () => F.scale, set: (v: number) => (F.scale = v), fmt: (v: number) => v.toFixed(2) + '×' }),
+    // Tiling X and Y (like Substance's UV transformations): one row with a lock; closed, Y follows X
+    S1('Tiling X', { min: 0.05, max: 40, step: 0.05, softMax: 12, hardMin: -40, def: PROJ0.scale, get: () => F.scale, set: (v: number) => (F.scale = v), fmt: (v: number) => v.toFixed(2) + '×', title: 'How many times the material repeats (typed negative values mirror it)',
+      lock: { get: () => (F as any).scaleY == null, set: (on: boolean) => { start('tiling lock'); if (on) delete (F as any).scaleY; else (F as any).scaleY = F.scale; commitParamEdit(); changed(); rerender(); } } }),
+    S1('Tiling Y', { min: 0.05, max: 40, step: 0.05, softMax: 12, hardMin: -40, get: () => (F as any).scaleY ?? F.scale, set: (v: number) => ((F as any).scaleY = v), fmt: (v: number) => v.toFixed(2) + '×' }),
     S1('Rotation', { min: -180, max: 180, step: 1, def: PROJ0.rotation, get: () => F.rotation, set: (v: number) => (F.rotation = v), fmt: (v: number) => v + '°' }),
     S1('Offset U', { min: -1, max: 1, step: 0.005, def: PROJ0.offsetU, get: () => F.offsetU, set: (v: number) => (F.offsetU = v) }),
     S1('Offset V', { min: -1, max: 1, step: 0.005, def: PROJ0.offsetV, get: () => F.offsetV, set: (v: number) => (F.offsetV = v) }),

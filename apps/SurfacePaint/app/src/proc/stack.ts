@@ -20,13 +20,16 @@ export interface PSpec {
   k: string; label: string; kind: 'num' | 'int' | 'color' | 'bool' | 'select' | 'seg' | 'stops' | 'angle';
   def: any; min?: number; max?: number; step?: number; opts?: { v: any; l: string }[]; title?: string;
   show?: (p: Record<string, any>) => boolean; group?: string;
+  /** On an X setting: the key of its Y partner, which while unset (the pair's lock closed) is the same as X. */
+  pairY?: string;
 }
 const num = (k: string, label: string, def: number, min: number, max: number, o: Partial<PSpec> = {}): PSpec => ({ k, label, kind: 'num', def, min, max, step: 0.001, ...o });
 const int = (k: string, label: string, def: number, min: number, max: number, o: Partial<PSpec> = {}): PSpec => ({ k, label, kind: 'int', def, min, max, step: 1, ...o });
 const col = (k: string, label: string, def: string, o: Partial<PSpec> = {}): PSpec => ({ k, label, kind: 'color', def, ...o });
 const sel = (k: string, label: string, def: any, opts: { v: any; l: string }[], o: Partial<PSpec> = {}): PSpec => ({ k, label, kind: 'select', def, opts, ...o });
 const seed = (): PSpec => int('seed', 'Random seed', 0, 0, 999, { title: 'Another random variation' });
-export const defaultsOf = (ps: PSpec[]) => Object.fromEntries(ps.map((p) => [p.k, structuredClone(p.def)]));
+// a Y partner stays unset: it follows X until the pair's lock is opened
+export const defaultsOf = (ps: PSpec[]) => { const ys = new Set(ps.map((p) => p.pairY).filter(Boolean)); return Object.fromEntries(ps.filter((p) => !ys.has(p.k)).map((p) => [p.k, structuredClone(p.def)])); };
 
 // ---------------------------------------------------------------- texture generators (grey, 0–1)
 export interface GenDef { id: string; name: string; cat: 'Patterns' | 'Noises'; desc: string; params: PSpec[]; build: (g: Graph, p: any) => number }
@@ -107,9 +110,10 @@ export const LTYPES: LDef[] = [
   { type: 'material', label: 'Material', cat: 'Material', icon: 'sphere', desc: 'A material: plain values, a Library material or a built-in procedural one', channels: true, defCh: [...CHS],
     params: [sel('src', 'Source', 'plain', [{ v: 'plain', l: 'Plain' }, { v: 'lib', l: 'Library material' }, { v: 'proc', l: 'Built-in procedural' }]),
       col('color', 'Base colour', '#8a8a8a', { show: (p) => p.src === 'plain' }), num('rough', 'Roughness', 0.5, 0, 1, { show: (p) => p.src === 'plain' }), num('metal', 'Metallic', 0, 0, 1, { show: (p) => p.src === 'plain' }), num('height', 'Height', 0.5, 0, 1, { show: (p) => p.src === 'plain' }),
-      int('rep', 'Tiling', 1, 1, 16, { show: (p) => p.src !== 'plain', title: 'How many times it repeats across the tile' })] },
+      int('rep', 'Tiling X', 1, 1, 16, { show: (p) => p.src !== 'plain', pairY: 'repY', title: 'How many times it repeats across the tile (whole numbers keep it seamless)' }),
+      int('repY', 'Tiling Y', 1, 1, 16, { show: (p) => p.src !== 'plain' })] },
   { type: 'image', label: 'Image to material', cat: 'Material', icon: 'texture', desc: 'A material from a photo: its colour with the lighting evened out, height and roughness worked out from it, made to tile', channels: true, defCh: [...CHS],
-    params: [int('rep', 'Tiling', 1, 1, 16, { title: 'How many times the picture repeats across the tile' }),
+    params: [int('rep', 'Tiling X', 1, 1, 16, { pairY: 'repY', title: 'How many times the picture repeats across the tile' }), int('repY', 'Tiling Y', 1, 1, 16),
       { k: 'tile', label: 'Make it tile', kind: 'bool', def: true, title: 'Blend the picture’s edges into a copy moved by half a tile, so it repeats without seams' },
       num('seamW', 'Seam width', 0.18, 0.02, 0.5, { show: (p) => !!p.tile, title: 'How far in from the edges the blend reaches' }), num('seamIrr', 'Seam irregularity', 0.6, 0, 1, { show: (p) => !!p.tile }),
       num('delight', 'Even out lighting', 0.7, 0, 1, { group: 'Colour', title: 'Takes out shadows and bright spots baked into the photo' }), num('dlRad', 'Lighting size', 0.12, 0.02, 0.4, { group: 'Colour', title: 'How large the light changes are that get evened out' }),
@@ -197,12 +201,12 @@ function maskOf(g: Graph, L: MLayer, s: St): number | undefined {
 }
 /** One material from a layer's source (constant, Library pictures or a built-in procedural material). */
 function sourceOf(g: Graph, L: MLayer): Partial<St> & { nrm?: number } {
-  const p = L.p; const rep: [number, number] = [p.rep || 1, p.rep || 1];
+  const p = L.p; const rep: [number, number] = [p.rep || 1, p.repY ?? (p.rep || 1)];
   if (p.src === 'proc' && p.procId) {
     const def = PROC_DEFS.find((d) => d.id === p.procId);
     if (def) {
       const o = def.build({ ...procDefaults(def), ...(p.procParams || {}) }, g);
-      const t = (i: number | undefined) => (i == null ? undefined : p.rep > 1 ? g.xform(i, { sx: p.rep, sy: p.rep }) : i);
+      const t = (i: number | undefined) => (i == null ? undefined : rep[0] > 1 || rep[1] > 1 ? g.xform(i, { sx: rep[0], sy: rep[1] }) : i);
       return { color: t(o.color), rough: t(o.rough), metal: t(o.metal), height: t(o.height), ao: t(o.ao) };
     }
   }
@@ -234,7 +238,7 @@ function applyLayer(g: Graph, L: MLayer, s: St) {
     }
     case 'image': {
       const url = p.picUrl ? p.picUrl : null; const tex = url ? getTex(url) : null;
-      let img = g.image(tex, [p.rep || 1, p.rep || 1]);
+      let img = g.image(tex, [p.rep || 1, p.repY ?? (p.rep || 1)]);
       if (p.tile) img = g.seam(img, p.seamW ?? 0.18, p.seamIrr ?? 0.6);
       const lum = g.levels(img, 0, 1, { ch: 4 });
       const col = (p.delight ?? 0) > 0 ? g.delight(img, g.blur(lum, p.dlRad ?? 0.12), p.delight) : img;
