@@ -1,4 +1,5 @@
 // The 3D (and optional 2D texture) viewport: camera, lighting, environment, overlays and pointer input.
+import { pxPerUnit, toUV, fromUV, applyCam, zoomAt, panBy, rotStart, rotMove, frameNav, snapLine, drawLine } from './nav2d';
 import * as THREE from 'three';
 import { setPick, setHover, endPick, setNotice } from './sethighlight';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
@@ -220,19 +221,11 @@ export function rects() {
 export function viewRects() { return canvas ? rects() : { r3: null, r2: null }; }
 snap2D.rect = () => (canvas ? rects().r2 : null); snap2D.toUV = (x, y) => screenToUV(x, y); snap2D.toScreen = (u, v) => uvToScreen(u, v);
 /** Pixels per UV unit in the 2D view, and the UV under a screen point. */
-function zoom2D(r: DOMRect) { return Math.min(r.width, r.height) * 0.9 * Math.pow(2, v2.zoom); }
-export function screenToUV(x: number, y: number) {
-  const { r2 } = rects(); if (!r2) return null; const z = zoom2D(r2);
-  const sx = (x - (r2.left + r2.width / 2)) / z, sy = -(y - (r2.top + r2.height / 2)) / z; const c = Math.cos(v2.rot), s = Math.sin(v2.rot);
-  return { u: v2.cx + c * sx + s * sy, v: v2.cy - s * sx + c * sy, z };
-}
-export function uvToScreen(u: number, v: number) {
-  const { r2 } = rects(); if (!r2) return null; const z = zoom2D(r2);
-  const du = u - v2.cx, dv = v - v2.cy; const c = Math.cos(v2.rot), s = Math.sin(v2.rot);
-  return { x: r2.left + r2.width / 2 + (c * du - s * dv) * z, y: r2.top + r2.height / 2 - (s * du + c * dv) * z };
-}
+function zoom2D(r: DOMRect) { return pxPerUnit(v2, r); }
+export function screenToUV(x: number, y: number) { const { r2 } = rects(); return r2 ? toUV(v2, r2, x, y) : null; }
+export function uvToScreen(u: number, v: number) { const { r2 } = rects(); return r2 ? fromUV(v2, r2, u, v) : null; }
 /** Frame the texture: centred, fitted and straight again. */
-export function frame2D() { v2.cx = 0.5; v2.cy = 0.5; v2.zoom = 0; v2.rot = 0; requestRender(); }
+export function frame2D() { frameNav(v2); requestRender(); }
 
 // ---------------------------------------------------------------- overlays
 const ringGeo = new THREE.RingGeometry(0.93, 1, 64);
@@ -354,20 +347,7 @@ function setPathHover(x: number, y: number) {
 }
 let pathBefore: Anchor[] | null = null;
 
-// ---------------------------------------------------------------- straight lines (Shift+drag)
-function snapLine(x0: number, y0: number, x1: number, y1: number, snap: boolean): [number, number] {
-  if (!snap) return [x1, y1];
-  const d = Math.hypot(x1 - x0, y1 - y0); const step = Math.PI / 12; const a = Math.round(Math.atan2(y1 - y0, x1 - x0) / step) * step;
-  return [x0 + Math.cos(a) * d, y0 + Math.sin(a) * d];
-}
-let lineSvg: SVGSVGElement | null = null;
-function drawLine(x0: number, y0: number, x1: number, y1: number, hide = false) {
-  if (!lineSvg) { lineSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); lineSvg.setAttribute('class', 'poly-shape'); document.body.appendChild(lineSvg); }
-  if (hide) { lineSvg.innerHTML = ''; return; }
-  const ang = Math.round((Math.atan2(-(y1 - y0), x1 - x0) * 180) / Math.PI);
-  lineSvg.innerHTML = `<line x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}" class="sline"/><circle cx="${x0}" cy="${y0}" r="3" class="sdot"/><text x="${x1 + 10}" y="${y1 - 8}" class="stxt">${(ang + 360) % 360}°</text>`;
-}
-
+// straight lines (Shift+drag): snapLine and drawLine live in nav2d (shared with Material Lab)
 let arcSvg: SVGSVGElement | null = null;
 function drawArcBox(x0: number, y0: number, x1: number, y1: number, hide = false) {
   if (!arcSvg) { arcSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); arcSvg.setAttribute('class', 'poly-shape pxf'); document.body.appendChild(arcSvg); }
@@ -704,8 +684,7 @@ function render() {
     mat2D.uniforms.uTex.value = solo2 || (mm ? mm.texture : G.out[ch].texture); mat2D.uniforms.uMask.value = G.mask.texture; mat2D.uniforms.uMode.value = solo2 ? 1 : vm.mode === 1 ? 1 : vm.mode === 3 ? 3 : 0;
     const zoom = zoom2D(r2);
     if (S.mode !== 'bake' && cursor2D.visible && cursor2D.userData.uv) { const m = cursor2DMatrix(cursor2D.userData.uv[0], cursor2D.userData.uv[1], brushUVR(S.brush.size, zoom)); cursor2D.matrix.copy(m); cursor2D.matrixWorldNeedsUpdate = true; alphaPrev2D.matrix.copy(m); alphaPrev2D.matrixWorldNeedsUpdate = true; }
-    v2.cam.left = -w / 2 / zoom; v2.cam.right = w / 2 / zoom; v2.cam.top = hh / 2 / zoom; v2.cam.bottom = -hh / 2 / zoom;
-    v2.cam.position.set(v2.cx, v2.cy, 0); v2.cam.rotation.set(0, 0, -v2.rot); v2.cam.updateMatrixWorld(); v2.cam.updateProjectionMatrix();
+    applyCam(v2, r2, v2.cam, w, hh);
     if (v2.lines) v2.lines.visible = S.disp.wire;
     const tm = renderer.toneMapping; renderer.toneMapping = THREE.NoToneMapping;
     renderer.setViewport(x, 0, w, hh); renderer.setScissor(x, 0, w, hh); renderer.setScissorTest(true);
@@ -872,7 +851,7 @@ function onPointerDownCapture(e: PointerEvent) {
     if (paintable && S.tool === 'picker') { pickAt(new THREE.Vector2(uv.u, uv.v)); bus.emit('set-tool', 'brush'); return; }
     if (e.button === 0 && !e.altKey && S.mode !== 'bake' && S.tool === 'decal' && decalDown(e.clientX, e.clientY)) { gesture = { kind: 'decal', id: e.pointerId }; return; }
     // Alt + left drag turns the 2D view (Shift: 15° steps); the frame button straightens it again
-    if (e.button === 0 && e.altKey) { gesture = { kind: 'rot2d', id: e.pointerId, x: e.clientX, y: e.clientY, v: v2.rot, v2: Math.atan2(e.clientY - (r2!.top + r2!.height / 2), e.clientX - (r2!.left + r2!.width / 2)) }; canvas.style.cursor = 'grabbing'; return; }
+    if (e.button === 0 && e.altKey) { const st = rotStart(v2, r2!, e.clientX, e.clientY); gesture = { kind: 'rot2d', id: e.pointerId, x: e.clientX, y: e.clientY, v: st.rot, v2: st.a }; canvas.style.cursor = 'grabbing'; return; }
     if (e.button === 0 && !e.altKey && S.mode !== 'bake' && S.tool === 'geo' && M.model) { geoClick(e.clientX, e.clientY, e.shiftKey); gesture = { kind: 'pan2d', id: e.pointerId, x: e.clientX, y: e.clientY }; return; }
     if (e.button === 0 && !e.altKey && S.mode !== 'bake' && S.tool === 'poly' && M.model) {
       const f = faceAtUV(uv.u, uv.v);
@@ -1092,16 +1071,11 @@ function onPointerMove(e: PointerEvent) {
       v2.zoom = clamp(gesture.v! - (e.clientY - gesture.y!) / 120, -2, 6); requestRender();
     } else if (gesture.kind === 'pan2d') {
       const { r2 } = rects(); if (!r2) return;
-      const zoom = Math.min(r2.width, r2.height) * 0.9 * Math.pow(2, v2.zoom);
-      const dx = (e.clientX - gesture.x!) / zoom, dy = -(e.clientY - gesture.y!) / zoom; const c = Math.cos(v2.rot), s = Math.sin(v2.rot);
-      v2.cx -= c * dx + s * dy; v2.cy -= -s * dx + c * dy; gesture.x = e.clientX; gesture.y = e.clientY; requestRender();
+      panBy(v2, r2, e.clientX - gesture.x!, e.clientY - gesture.y!); gesture.x = e.clientX; gesture.y = e.clientY; requestRender();
     } else if (gesture.kind === 'rot2d') {
       const { r2 } = rects(); if (!r2) return;
       // turn about the view's centre, following the cursor around it
-      const a = Math.atan2(e.clientY - (r2.top + r2.height / 2), e.clientX - (r2.left + r2.width / 2));
-      let rot = gesture.v! - (a - gesture.v2!);
-      if (e.shiftKey) { const st = Math.PI / 12; rot = Math.round(rot / st) * st; }
-      v2.rot = Math.atan2(Math.sin(rot), Math.cos(rot)); requestRender();
+      rotMove(v2, r2, { rot: gesture.v!, a: gesture.v2! }, e.clientX, e.clientY, e.shiftKey); requestRender();
     } else if (gesture.kind === 'sunswing') {
       const d = S.disp; const dx = e.clientX - gesture.x!, dy = e.clientY - gesture.y!; gesture.x = e.clientX; gesture.y = e.clientY;
       if (d.sunCam) { d.sunCamAz = ((d.sunCamAz + dx * 0.4 + 540) % 360) - 180; d.sunCamEl = clamp(d.sunCamEl - dy * 0.3, -85, 89); }
@@ -1207,10 +1181,7 @@ function onWheel(e: WheelEvent) {
   if (inRect(r2, e.clientX, e.clientY)) {
     e.preventDefault(); e.stopImmediatePropagation();
     // zoom about the point under the cursor (it stays put)
-    const a = screenToUV(e.clientX, e.clientY)!;
-    v2.zoom = clamp(v2.zoom - Math.sign(e.deltaY) * 0.25, -2, 6);
-    const b = screenToUV(e.clientX, e.clientY)!; v2.cx += a.u - b.u; v2.cy += a.v - b.v;
-    requestRender();
+    zoomAt(v2, r2!, e.clientX, e.clientY, e.deltaY); requestRender();
   }
 }
 

@@ -1431,6 +1431,9 @@ body.ml-on .toolprops { visibility: hidden; overflow: hidden; min-height: 0; hei
 .ml-area { flex: 1; display: flex; min-height: 0; }
 .ml-3d, .ml-2d { position: relative; flex: 1; min-width: 0; cursor: grab; }
 .ml-3d:active, .ml-2d:active { cursor: grabbing; }
+/* a Paint layer selected: the plain pointer with the brush ring, like Texture Painting (no hand) */
+.ml-3d.brushing, .ml-2d.brushing, .ml-3d.brushing:active, .ml-2d.brushing:active { cursor: default; }
+.ml-2d.panning, .ml-2d.turning { cursor: grabbing !important; }
 .ml-div { width: 1px; background: var(--line); }
 .ml-view[data-view="3d"] .ml-2d, .ml-view[data-view="3d"] .ml-div { display: none; }
 .ml-view[data-view="2d"] .ml-3d, .ml-view[data-view="2d"] .ml-div { display: none; }

@@ -21,6 +21,7 @@ import { library, loadLibrary, matThumb } from '../io/library';
 import { ASSET_MIME } from '../layers/layerspanel';
 import { renderOverride } from '../viewport/viewport';
 import { setGizmoDriver } from '../viewport/axisgizmo';
+import { type Nav2D, pxPerUnit, toUV, applyCam, zoomAt, panBy, rotStart, rotMove, frameNav, snapLine, drawLine } from '../viewport/nav2d';
 import { trimTileFx } from '../gl/tilefx';
 import { evaluate, disposeMaps, decodeSrgbMap, trimPool, PROC_DEFS, procDefaults, type ProcMaps, type ProcDef, Graph } from './engine';
 import { GENS, GEN_BY, genDefaults, LTYPES, LTYPE, BLENDS, CHS, CH_LABEL, newLayer, newDoc, buildStack, buildGen, defaultsOf, noMask, stackUrls,
@@ -45,7 +46,9 @@ const ML = {
   view: 'split' as View, shape: 'cloth' as Shape, tiling: 2, ch2d: 'color' as 'color' | 'normal' | 'rough' | 'metal' | 'height' | 'ao', show3x3: false,
   disp: true, buildMs: 0, savedName: null as string | null,
   env: 'room', envBg: false, compare: false, split: 0.5, solo: false, maskView: false, erase: false, mapsB: null as ProcMaps | null,
-  cam: { th: 0.6, ph: 1.2, dist: 5.4 }, light: 0.8, z2d: 1, pan: { x: 0, y: 0 },
+  cam: { th: 0.6, ph: 1.2, dist: 5.4 }, light: 0.8,
+  /** the tile view: centre, zoom and turn, like Texture Painting's 2D view (shared navigation, viewport/nav2d) */
+  nav: { cx: 0.5, cy: 0.5, zoom: 0, rot: 0 } as Nav2D,
   /** The material file it was opened from or saved to (null: never saved as a file), and unsaved changes. */
   file: null as string | null, dirty: false,
 };
@@ -203,9 +206,9 @@ function draw(): boolean {
     const x = r2.left - cr.left, y = cr.bottom - r2.bottom;
     renderer.setViewport(x, y, r2.width, r2.height); renderer.setScissor(x, y, r2.width, r2.height); renderer.setScissorTest(true);
     const tm = renderer.toneMapping; renderer.toneMapping = THREE.NoToneMapping;
-    const a = r2.width / r2.height; const z = ML.z2d; const s = 0.86 / z;
-    cam2.left = -a * s; cam2.right = a * s; cam2.top = s; cam2.bottom = -s; cam2.position.set(-ML.pan.x, -ML.pan.y, 0); cam2.updateProjectionMatrix();
-    const reps = ML.show3x3 ? 3 : 1; quad.scale.set(1.6 * reps / 1, 1.6 * reps / 1, 1);
+    applyCam(ML.nav, r2, cam2);
+    // the tile is 0–1 (the 3 × 3 view adds one all round)
+    const reps = ML.show3x3 ? 3 : 1; quad.scale.set(reps, reps, 1); quad.position.set(0.5, 0.5, 0);
     const t = ML.maps[ML.ch2d]; quadMat.uniforms.uTex.value = t.texture; quadMat.uniforms.uReps.value = reps; quadMat.uniforms.uGrey.value = ['rough', 'metal', 'height', 'ao'].includes(ML.ch2d) && !ML.maskView ? 1 : 0;
     // compare: left of the line without the selected layer (in canvas pixels)
     const dpr = renderer.getPixelRatio(); quadMat.uniforms.uSplit.value = ML.compare && ML.mapsB ? (x + r2.width * ML.split) * dpr : -1; quadMat.uniforms.uTexB.value = ML.mapsB ? ML.mapsB[ML.ch2d].texture : null;
@@ -224,7 +227,7 @@ export function mountMatLab(viewport: HTMLElement, main: HTMLElement, before: HT
   el3d = h('div.ml-3d', { 'aria-label': '3D preview: right drag (or Alt + left) turns the camera, left drag turns the light, the wheel zooms' });
   tabsEl = h('div.ml-tabs');
   splitEl = h('div.ml-split', { hidden: true, title: 'Drag: left of the line is without the selected layer' }); ringEl = h('div.ml-ring', { hidden: true });
-  el2d = h('div.ml-2d', { 'aria-label': 'The tile: wheel to zoom, right or middle drag moves it (left drag too, unless you are painting)' }, splitEl, ringEl, tabsEl);
+  el2d = h('div.ml-2d', { 'aria-label': 'The tile: wheel zooms, right or middle drag moves it (left drag too, unless you are painting), Alt + left drag turns it, F frames it' }, splitEl, ringEl, tabsEl);
   overlay = h('div.ml-view', { hidden: true }, top, h('div.ml-area', {}, el3d, h('div.ml-div'), el2d), statEl);
   viewport.append(overlay);
   layersEl = h('div.ml-layers'); propsEl = h('div.ml-props');
@@ -595,6 +598,7 @@ function renderProps() {
   const d = ML.doc!; const L = selLayer(); const kids: HTMLElement[] = [];
   if (L) {
     const def = LTYPE.get(L.type)!; refHome = L;
+    el2d?.classList.toggle('brushing', L.type === 'paint'); el3d?.classList.toggle('brushing', L.type === 'paint');
     kids.push(h('div.ml-ptitle', {}, h('span', { html: icon(LICON[L.type], 16) }), h('b', { text: L.name }), h('span.dim', { text: def.label })), note(def.desc, 'dim'));
     const users = usersOf(d, L.uid);
     if (users.length) kids.push(note('Used by ' + users.map((x) => esc(x.name)).join(', ') + (L.on ? '' : '. Hidden, it only feeds them.'), 'dim'));
@@ -615,7 +619,7 @@ function renderProps() {
     }
     if (L.type === 'image' || (L.type === 'scatter' && L.p.src === 'pic')) kids.push(picButton(L));
     if (L.type === 'paint') kids.push(seg([{ v: false, l: 'Paint', icon: 'brush' }, { v: true, l: 'Erase', icon: 'eraser' }], () => ML.erase, (v) => { ML.erase = v; }, 'Brush'),
-      note('Left drag on the tile or on the preview shape paints; strokes cross the tile’s edges seamlessly. Right drag still moves the view.', 'dim'),
+      note('Left drag on the tile or on the preview shape paints; strokes cross the tile’s edges seamlessly. On the tile, like the 2D view: Shift + drag paints a straight line (15° steps, Ctrl: any angle), Shift + click goes on from the last stroke, Alt + drag turns the view, the wheel zooms, right drag moves it, F frames it. Ctrl + right drag: brush size and hardness; Ctrl + left drag: flow.', 'dim'),
       h('div.row', {}, btn('Clear strokes', () => { touch(); L.p.strokes = []; changed(); renderLayers(); }, 'small ghost', 'Remove everything painted on this layer')));
     const ps = def.params.filter((s) => !(L.type === 'fill' && s.group === 'Values' && !valueShown(L, s.k)) && !fillHead.includes(s));
     kids.push(...controls(ps, L.p, undefined, L.type === 'material'));
@@ -647,7 +651,7 @@ function renderProps() {
         slider({ label: 'Breakup', min: 0, max: 1, step: 0.001, def: 0, get: () => mk.breakup, set: (v: number) => { touch(); mk.breakup = v; changed(); }, title: 'Roughens the mask’s edges with a noise' }),
         slider({ label: 'Breakup scale', min: 1, max: 64, step: 1, def: 6, get: () => mk.bscale, set: (v: number) => { touch(); mk.bscale = Math.round(v); changed(); } }));
     }
-  } else kids.push(note('Select a layer, or add one with +.', 'dim'));
+  } else { kids.push(note('Select a layer, or add one with +.', 'dim')); el2d?.classList.remove('brushing'); el3d?.classList.remove('brushing'); }
   // the material as a whole
   kids.push(h('div.ml-sub.ml-top-sep', { text: 'Material' }),
     slider({ label: 'Random seed', min: 0, max: 999, step: 1, def: 0, get: () => d.seed, set: (v: number) => { touch(); d.seed = Math.round(v); changed(); } }),
@@ -672,11 +676,9 @@ function changed(structural = false) {
 // ---------------------------------------------------------------- views: orbit, light, 2D pan / zoom
 // painting: left drag with a Paint layer selected, on the tile or on the preview shape
 const ray = new THREE.Raycaster();
-function uv2d(ev: PointerEvent): [number, number] | null {
-  const r = el2d.getBoundingClientRect(); const a = r.width / r.height; const sz = 0.86 / ML.z2d;
-  const wx = -ML.pan.x + (((ev.clientX - r.left) / r.width) * 2 - 1) * a * sz, wy = -ML.pan.y + (1 - ((ev.clientY - r.top) / r.height) * 2) * sz;
-  const reps = ML.show3x3 ? 3 : 1; const size = 1.6 * reps; const u = (wx / size + 0.5) * reps, v = (wy / size + 0.5) * reps;
-  return u < 0 || v < 0 || u > reps || v > reps ? null : [u, v];
+function uv2d(ev: { clientX: number; clientY: number }): [number, number] | null {
+  const p = toUV(ML.nav, el2d.getBoundingClientRect(), ev.clientX, ev.clientY); const lo = ML.show3x3 ? -1 : 0, hi = ML.show3x3 ? 2 : 1;
+  return p.u < lo || p.v < lo || p.u > hi || p.v > hi ? null : [p.u, p.v];
 }
 function uv3d(ev: PointerEvent): [number, number] | null {
   if (!scene || !ML.maps) return null; const r = el3d.getBoundingClientRect();
@@ -700,21 +702,59 @@ function paintStroke(e: PointerEvent, el: HTMLElement, at: (ev: PointerEvent) =>
   };
   add(e);
   const mv = (ev: PointerEvent) => { add(ev); ring(ev); };
-  const up = () => { el.removeEventListener('pointermove', mv); el.removeEventListener('pointerup', up); for (let i = strokes.length - 1; i >= 0; i--) if (!strokes[i].pts.length) strokes.splice(i, 1); changed(); renderLayers(); };
+  const up = () => { el.removeEventListener('pointermove', mv); el.removeEventListener('pointerup', up); for (let i = strokes.length - 1; i >= 0; i--) if (!strokes[i].pts.length) strokes.splice(i, 1); if (last && el === el2d) lastEnd = [last[0], last[1]]; changed(); renderLayers(); };
+  el.addEventListener('pointermove', mv); el.addEventListener('pointerup', up);
+  return true;
+}
+/** Where the last stroke on the tile view ended (Shift + click goes on from there, like Texture Painting). */
+let lastEnd: [number, number] | null = null;
+/** Shift + drag on the tile view: a straight line (15° steps, Ctrl: any angle); Shift + click: a line on from where
+ *  the last stroke ended. The same gesture and line preview as Texture Painting's 2D view. */
+function lineStroke(e: PointerEvent): boolean {
+  const L = selLayer(); if (!L || L.type !== 'paint' || e.button !== 0 || !e.shiftKey || e.altKey) return false;
+  e.preventDefault(); el2d.setPointerCapture(e.pointerId);
+  const x0 = e.clientX, y0 = e.clientY; let ex = x0, ey = y0; drawLine(x0, y0, x0, y0);
+  const mv = (ev: PointerEvent) => { [ex, ey] = snapLine(x0, y0, ev.clientX, ev.clientY, !(ev.ctrlKey || ev.metaKey)); drawLine(x0, y0, ex, ey); ring(ev); };
+  const up = () => {
+    el2d.removeEventListener('pointermove', mv); el2d.removeEventListener('pointerup', up); drawLine(0, 0, 0, 0, true);
+    const a = uv2d({ clientX: x0, clientY: y0 }), b = uv2d({ clientX: ex, clientY: ey }); if (!a) return;
+    const click = Math.hypot(ex - x0, ey - y0) < 4;
+    const from = click ? lastEnd : a, to = click ? a : b; if (!from || !to) { lastEnd = a; return; }
+    touch(); (L.p.strokes ||= []).push({ r: (L.p.bSize ?? 0.03) / 2, hard: L.p.bHard ?? 0.5, flow: L.p.bFlow ?? 1, erase: ML.erase, pts: [[+from[0].toFixed(5), +from[1].toFixed(5)], [+to[0].toFixed(5), +to[1].toFixed(5)]] });
+    lastEnd = [to[0], to[1]]; changed(); renderLayers();
+  };
+  el2d.addEventListener('pointermove', mv); el2d.addEventListener('pointerup', up);
+  return true;
+}
+/** Substance's brush keys, as in Texture Painting: Ctrl + right drag = size (sideways) and hardness (up / down);
+ *  Ctrl + left drag = flow (sideways). */
+function brushAdjust(e: PointerEvent, el: HTMLElement): boolean {
+  const L = selLayer(); if (!L || L.type !== 'paint' || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || (e.button !== 0 && e.button !== 2)) return false;
+  e.preventDefault(); el.setPointerCapture(e.pointerId);
+  const sh = e.button === 2; const x0 = e.clientX, y0 = e.clientY; const s0 = L.p.bSize ?? 0.03, h0 = L.p.bHard ?? 0.5, f0 = L.p.bFlow ?? 1; let moved = false;
+  const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
+  const mv = (ev: PointerEvent) => {
+    const dx = ev.clientX - x0, dy = y0 - ev.clientY; if (Math.abs(dx) + Math.abs(dy) > 3 && !moved) { moved = true; touch(); }
+    if (sh) { L.p.bSize = +clamp(s0 * Math.pow(2, dx / 160), 0.002, 0.3).toFixed(4); L.p.bHard = +clamp(h0 + dy / 250, 0, 1).toFixed(3); }
+    else L.p.bFlow = +clamp(f0 + dx / 400, 0.05, 1).toFixed(3);
+    ringAt(x0, y0);
+  };
+  const up = () => { el.removeEventListener('pointermove', mv); el.removeEventListener('pointerup', up); if (moved) { saveDraft(); renderProps(); } };
   el.addEventListener('pointermove', mv); el.addEventListener('pointerup', up);
   return true;
 }
 /** The brush's outline over the tile view. */
+function ringAt(x: number, y: number) { ring({ clientX: x, clientY: y } as PointerEvent); }
 function ring(ev: PointerEvent) {
   const L = selLayer(); if (!L || L.type !== 'paint') { ringEl.hidden = true; return; }
   const r = el2d.getBoundingClientRect(); if (ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom) { ringEl.hidden = true; return; }
-  const px = (1.6 * r.height) / (2 * (0.86 / ML.z2d)) * (L.p.bSize ?? 0.03);
+  const px = pxPerUnit(ML.nav, r) * (L.p.bSize ?? 0.03);
   ringEl.hidden = false; ringEl.style.width = ringEl.style.height = px + 'px'; ringEl.style.left = ev.clientX - r.left - px / 2 + 'px'; ringEl.style.top = ev.clientY - r.top - px / 2 + 'px';
 }
 function wireViews() {
   el2d.addEventListener('pointermove', ring); el2d.addEventListener('pointerleave', () => (ringEl.hidden = true));
   el3d.addEventListener('pointerdown', (e) => {
-    if (paintStroke(e, el3d, uv3d)) return;
+    if (brushAdjust(e, el3d) || paintStroke(e, el3d, uv3d)) return;
     e.preventDefault(); el3d.setPointerCapture(e.pointerId);
     // like the 3D view: right drag (or Alt + left) turns the camera; left drag (or Shift + right) turns the light
     const light = e.button === 2 ? e.shiftKey : !e.altKey; const x0 = e.clientX, y0 = e.clientY; const c0 = { ...ML.cam }, l0 = ML.light;
@@ -727,15 +767,22 @@ function wireViews() {
   el2d.addEventListener('pointerdown', (e) => {
     if ((e.target as HTMLElement).closest('.ml-tabs')) return;
     if ((e.target as HTMLElement).closest('.ml-split')) { splitDrag(e); return; }
-    if (paintStroke(e, el2d, uv2d)) return;
-    e.preventDefault(); el2d.setPointerCapture(e.pointerId); const x0 = e.clientX, y0 = e.clientY, p0 = { ...ML.pan }; const r = el2d.getBoundingClientRect(); const k = (2 * 0.86 / ML.z2d) / r.height;
-    const mv = (ev: PointerEvent) => { ML.pan.x = p0.x + (ev.clientX - x0) * k; ML.pan.y = p0.y - (ev.clientY - y0) * k; requestRender(); };
-    const up = () => { el2d.removeEventListener('pointermove', mv); el2d.removeEventListener('pointerup', up); };
+    if (e.button === 0 && e.altKey) {   // Alt + left drag turns the view (Shift: 15° steps), like Texture Painting's 2D view
+      e.preventDefault(); el2d.setPointerCapture(e.pointerId); const r = el2d.getBoundingClientRect(); const st = rotStart(ML.nav, r, e.clientX, e.clientY); el2d.classList.add('turning');
+      const mv = (ev: PointerEvent) => { rotMove(ML.nav, r, st, ev.clientX, ev.clientY, ev.shiftKey); requestRender(); };
+      const up = () => { el2d.removeEventListener('pointermove', mv); el2d.removeEventListener('pointerup', up); el2d.classList.remove('turning'); };
+      el2d.addEventListener('pointermove', mv); el2d.addEventListener('pointerup', up); return;
+    }
+    if (brushAdjust(e, el2d) || lineStroke(e) || paintStroke(e, el2d, uv2d)) return;
+    // any other drag moves the tile
+    e.preventDefault(); el2d.setPointerCapture(e.pointerId); let x0 = e.clientX, y0 = e.clientY; const r = el2d.getBoundingClientRect(); el2d.classList.add('panning');
+    const mv = (ev: PointerEvent) => { panBy(ML.nav, r, ev.clientX - x0, ev.clientY - y0); x0 = ev.clientX; y0 = ev.clientY; requestRender(); };
+    const up = () => { el2d.removeEventListener('pointermove', mv); el2d.removeEventListener('pointerup', up); el2d.classList.remove('panning'); };
     el2d.addEventListener('pointermove', mv); el2d.addEventListener('pointerup', up);
   });
-  el2d.addEventListener('wheel', (e) => { e.preventDefault(); ML.z2d = Math.max(0.2, Math.min(16, ML.z2d * Math.exp(-e.deltaY * 0.0015))); requestRender(); }, { passive: false });
+  el2d.addEventListener('wheel', (e) => { e.preventDefault(); zoomAt(ML.nav, el2d.getBoundingClientRect(), e.clientX, e.clientY, e.deltaY, -3, 6); ring(e as any); requestRender(); }, { passive: false });
   el2d.addEventListener('contextmenu', (e) => e.preventDefault());
-  el2d.addEventListener('dblclick', () => { ML.z2d = 1; ML.pan = { x: 0, y: 0 }; requestRender(); });
+  el2d.addEventListener('dblclick', (e) => { if (e.shiftKey || selLayer()?.type === 'paint') return; frameNav(ML.nav); requestRender(); });
 }
 function splitDrag(e: PointerEvent) {
   e.preventDefault(); splitEl.setPointerCapture(e.pointerId);
@@ -754,6 +801,7 @@ function onKey(e: KeyboardEvent) {
   else if (mod && k === 's') void saveFile(e.shiftKey);
   else if (mod && k === 'd' && !typing) duplicate();
   else if ((k === 'delete' || k === 'backspace') && !typing) removeSel();
+  else if (k === 'f' && !mod && !typing) { frameNav(ML.nav); requestRender(); }   // frame the tile, like F in Texture Painting
   else if (typing) done = false;
   else if (!mod && !e.altKey && k.length === 1) done = true;    // the painting tools' letters do nothing here
   else done = false;

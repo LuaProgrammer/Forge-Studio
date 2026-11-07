@@ -40,6 +40,9 @@ function dabs(s: TileStroke): number[] {
 /** Draw strokes as coverage into `rt` (cleared first). */
 export function drawStrokes(strokes: TileStroke[], rt: RT) {
   const keep = renderer.getRenderTarget(); const cc = renderer.getClearColor(new THREE.Color()); const ca = renderer.getClearAlpha();
+  // cleared once here; each render below must add to what is there (with autoClear on, every stroke wiped the ones
+  // before it, so only the last stroke stayed and an erase stroke had nothing left to take from)
+  const ac = renderer.autoClear; renderer.autoClear = false;
   renderer.setRenderTarget(rt); renderer.setClearColor(0x000000, 1); renderer.clear();
   for (const s of strokes) {
     const d = dabs(s);
@@ -53,5 +56,5 @@ export function drawStrokes(strokes: TileStroke[], rt: RT) {
       renderer.render(scene, cam);
     }
   }
-  renderer.setRenderTarget(keep); renderer.setClearColor(cc, ca);
+  renderer.setRenderTarget(keep); renderer.setClearColor(cc, ca); renderer.autoClear = ac;
 }
