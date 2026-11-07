@@ -375,34 +375,36 @@ function picButton(L: MLayer): HTMLElement {
 }
 
 // ---------------------------------------------------------------- add menu
+/** The Add panel: every kind of layer as a card (its picture where one exists, else its icon), with a search over
+ * names, descriptions and groups. Generators and procedurals are added straight away, already chosen. */
 function addMenu(anchor: HTMLElement) {
-  const r = anchor.getBoundingClientRect();
-  const items: MenuItem[] = [
-    { head: 'Material' },
-    { label: 'Plain material', icon: 'sphere', run: () => insert(newLayer('material', { name: 'Material' })) },
-    { label: 'Built-in procedural', icon: 'sphere', sub: () => PROC_DEFS.map((d) => ({ label: d.name, run: () => { const L = newLayer('material', { name: d.name }); Object.assign(L.p, { src: 'proc', procId: d.id, procParams: {} }); insert(L); } })) },
-    { label: 'Image to material…', icon: 'texture', run: () => pickPicture(null, (pic) => insert(imageLayer(pic))) },
-    { label: 'Library material…', icon: 'sphere', run: () => pickLibMaterial((id) => { const m = library.index!.materials.find((x) => x.id === id)!; const L = newLayer('material', { name: m.name }); Object.assign(L.p, { src: 'lib', libId: id }); insert(L); }) },
-    { head: 'Generator' },
-    { label: 'Fill with a texture generator…', icon: 'fillLayer', run: () => pickGen(null, (id) => { const L = newLayer('fill', { name: GEN_BY.get(id)!.name }); L.p.gen = { id, p: genDefaults(id) }; insert(L); }) },
-    { label: 'Scatter shapes or pictures', icon: 'particle', run: () => insert(newLayer('scatter', { name: 'Scatter' })) },
-    { head: 'Paint' },
-    { label: 'Paint layer', icon: 'brush', run: () => insert(newLayer('paint', { name: 'Paint' })) },
-    { head: 'Filters' },
-    ...LTYPES.filter((t) => t.cat === 'Filter').map((t) => ({ label: t.label, icon: LICON[t.type], title: t.desc, run: () => insert(newLayer(t.type)) })),
-    { head: 'Wear & weather' },
-    ...WEAR.map((w) => ({ label: w.name, title: w.desc, run: () => insert(w.make()) })),
-  ];
-  showMenu(items, r.left, r.bottom + 2);
+  type Card = Parameters<typeof pickerPanel>[2][number] & { run: () => void };
+  const cards: Card[] = [];
+  const add = (cat: string, id: string, name: string, run: () => void, o: { img?: () => string | null; icon?: string; title?: string } = {}) =>
+    cards.push({ id, name, cat, run, img: o.img || (() => null), icon: o.icon, title: o.title });
+  add('Layers', 'plain', 'Plain material', () => insert(newLayer('material', { name: 'Material' })), { icon: 'sphere', title: 'One colour, roughness, metallic and height' });
+  add('Layers', 'image', 'Image to material…', () => pickPicture(null, (pic) => insert(imageLayer(pic))), { icon: 'texture', title: 'A photo made into a tiling material' });
+  add('Layers', 'scatter', 'Scatter', () => insert(newLayer('scatter', { name: 'Scatter' })), { icon: 'particle', title: 'Shapes or pictures strewn over the material' });
+  add('Layers', 'paint', 'Paint layer', () => insert(newLayer('paint', { name: 'Paint' })), { icon: 'brush', title: 'Paint on the tile or the preview' });
+  for (const d of PROC_DEFS) {
+    const m = library.index?.materials.find((x) => x.id === 'mat:proc/' + d.id);
+    add('Built-in procedurals', 'proc:' + d.id, d.name, () => { const L = newLayer('material', { name: d.name }); Object.assign(L.p, { src: 'proc', procId: d.id, procParams: {} }); insert(L); }, { img: () => (m ? matThumb(m) : null), icon: 'sphere', title: d.desc });
+  }
+  for (const g of GENS) add('Generators · ' + g.cat, 'gen:' + g.id, g.name, () => { const L = newLayer('fill', { name: g.name }); L.p.gen = { id: g.id, p: genDefaults(g.id) }; insert(L); }, { img: () => genPic(g.id), title: 'Fill: ' + g.desc });
+  for (const t of LTYPES.filter((x) => x.cat === 'Filter')) add('Filters', 'f:' + t.type, t.label, () => insert(newLayer(t.type)), { icon: LICON[t.type], title: t.desc });
+  WEAR.forEach((w, i) => add('Wear & weather', 'w:' + i, w.name, () => insert(w.make()), { icon: w.icon, title: w.desc }));
+  for (const m of (library.index?.materials || []).filter((x) => !(x as any).proc))
+    add('Library materials', 'lib:' + m.id, m.name, () => { const L = newLayer('material', { name: m.name }); Object.assign(L.p, { src: 'lib', libId: m.id }); insert(L); }, { img: () => matThumb(m), icon: 'sphere', title: 'Library material: its pictures repeated' });
+  pickerPanel('Add a layer', anchor, cards, (id) => cards.find((c) => c.id === id)?.run(), { wide: true });
 }
 /** Wear layers: materials with a mask that follows the surface (edges, cavities, low or high spots). */
-const WEAR: { name: string; desc: string; make: () => MLayer }[] = [
-  { name: 'Edge wear', desc: 'Bare metal on the raised edges', make: () => { const L = newLayer('material', { name: 'Edge wear' }); Object.assign(L.p, { color: '#b9b9b9', rough: 0.3, metal: 1 }); L.ch.height = false; L.mask = { ...noMask(), type: 'edges', lo: 0.05, hi: 0.35, breakup: 0.6, bscale: 12 }; return L; } },
-  { name: 'Dirt in cavities', desc: 'Dark grime in the creases and gaps', make: () => { const L = newLayer('material', { name: 'Dirt' }); Object.assign(L.p, { color: '#2e261c', rough: 0.9, metal: 0 }); L.ch.height = false; L.ch.metal = true; L.opacity = 0.85; L.mask = { ...noMask(), type: 'cavity', lo: 0.05, hi: 0.5, breakup: 0.5, bscale: 6 }; return L; } },
-  { name: 'Dust on top', desc: 'Light dust where the surface is high', make: () => { const L = newLayer('material', { name: 'Dust' }); Object.assign(L.p, { color: '#b8b0a2', rough: 0.95, metal: 0 }); L.ch.height = false; L.opacity = 0.6; L.mask = { ...noMask(), type: 'height', lo: 0.5, hi: 0.9, breakup: 0.7, bscale: 8 }; return L; } },
-  { name: 'Rust patches', desc: 'Rust in blotches and creases', make: () => { const L = newLayer('fill', { name: 'Rust' }); L.p.gen = { id: 'grunge', p: genDefaults('grunge') }; Object.assign(L.p, { colA: '#3b1d0e', colB: '#9a4a1c', roughA: 0.95, roughB: 0.8, hA: 0.5, hB: 0.53 }); L.ch.metal = true; L.p.metalA = 0; L.p.metalB = 0; L.mask = { ...noMask(), type: 'gen', gen: { id: 'stain', p: genDefaults('stain') }, lo: 0.3, hi: 0.6, breakup: 0.4, bscale: 10 }; return L; } },
-  { name: 'Puddles', desc: 'Water filling the low spots', make: () => { const L = newLayer('material', { name: 'Puddles' }); Object.assign(L.p, { color: '#1c1c1c', rough: 0.04, metal: 0, height: 0.3 }); L.blend = 5; L.ch.color = true; L.mask = { ...noMask(), type: 'height', lo: 0.1, hi: 0.4, invert: true, breakup: 0.3, bscale: 4 }; return L; } },
-  { name: 'Moss', desc: 'Moss in the low, sheltered spots', make: () => { const L = newLayer('fill', { name: 'Moss' }); L.p.gen = { id: 'fractal', p: { ...genDefaults('fractal'), scale: 24 } }; Object.assign(L.p, { colA: '#26331a', colB: '#5f7a2c', roughA: 0.95, roughB: 0.85, hA: 0.5, hB: 0.62 }); L.mask = { ...noMask(), type: 'cavity', lo: 0.0, hi: 0.4, breakup: 0.6, bscale: 7 }; return L; } },
+const WEAR: { name: string; icon: string; desc: string; make: () => MLayer }[] = [
+  { name: 'Edge wear', icon: 'raised', desc: 'Bare metal on the raised edges', make: () => { const L = newLayer('material', { name: 'Edge wear' }); Object.assign(L.p, { color: '#b9b9b9', rough: 0.3, metal: 1 }); L.ch.height = false; L.mask = { ...noMask(), type: 'edges', lo: 0.05, hi: 0.35, breakup: 0.6, bscale: 12 }; return L; } },
+  { name: 'Dirt in cavities', icon: 'sunk', desc: 'Dark grime in the creases and gaps', make: () => { const L = newLayer('material', { name: 'Dirt' }); Object.assign(L.p, { color: '#2e261c', rough: 0.9, metal: 0 }); L.ch.height = false; L.ch.metal = true; L.opacity = 0.85; L.mask = { ...noMask(), type: 'cavity', lo: 0.05, hi: 0.5, breakup: 0.5, bscale: 6 }; return L; } },
+  { name: 'Dust on top', icon: 'ppGrit', desc: 'Light dust where the surface is high', make: () => { const L = newLayer('material', { name: 'Dust' }); Object.assign(L.p, { color: '#b8b0a2', rough: 0.95, metal: 0 }); L.ch.height = false; L.opacity = 0.6; L.mask = { ...noMask(), type: 'height', lo: 0.5, hi: 0.9, breakup: 0.7, bscale: 8 }; return L; } },
+  { name: 'Rust patches', icon: 'ppBurn', desc: 'Rust in blotches and creases', make: () => { const L = newLayer('fill', { name: 'Rust' }); L.p.gen = { id: 'grunge', p: genDefaults('grunge') }; Object.assign(L.p, { colA: '#3b1d0e', colB: '#9a4a1c', roughA: 0.95, roughB: 0.8, hA: 0.5, hB: 0.53 }); L.ch.metal = true; L.p.metalA = 0; L.p.metalB = 0; L.mask = { ...noMask(), type: 'gen', gen: { id: 'stain', p: genDefaults('stain') }, lo: 0.3, hi: 0.6, breakup: 0.4, bscale: 10 }; return L; } },
+  { name: 'Puddles', icon: 'ppPool', desc: 'Water filling the low spots', make: () => { const L = newLayer('material', { name: 'Puddles' }); Object.assign(L.p, { color: '#1c1c1c', rough: 0.04, metal: 0, height: 0.3 }); L.blend = 5; L.ch.color = true; L.mask = { ...noMask(), type: 'height', lo: 0.1, hi: 0.4, invert: true, breakup: 0.3, bscale: 4 }; return L; } },
+  { name: 'Moss', icon: 'ppBranch', desc: 'Moss in the low, sheltered spots', make: () => { const L = newLayer('fill', { name: 'Moss' }); L.p.gen = { id: 'fractal', p: { ...genDefaults('fractal'), scale: 24 } }; Object.assign(L.p, { colA: '#26331a', colB: '#5f7a2c', roughA: 0.95, roughB: 0.85, hA: 0.5, hB: 0.62 }); L.mask = { ...noMask(), type: 'cavity', lo: 0.0, hi: 0.4, breakup: 0.6, bscale: 7 }; return L; } },
 ];
 
 // pictures of generators (grey tiles) for the pickers
@@ -415,30 +417,38 @@ function genPic(id: string, p?: Record<string, any>): string {
   copyGrey.uniforms.uA.value = maps.color.texture; pass(copyGrey, picRT); copyGrey.uniforms.uA.value = null; disposeMaps(maps);
   const url = pixelsToCanvas(readRT(picRT, 96, 96), 96, 96).toDataURL(); genPics.set(k, url); return url;
 }
-function pickerPanel(title: string, anchor: HTMLElement | null, cards: { id: string; name: string; img: () => string | null; cat?: string; title?: string }[], pick: (id: string) => void) {
+/** A card's picture in a frame that shows the icon (shimmering) until the picture is drawn. */
+function pic(src: string, ic?: string) {
+  const f = h('span.ml-pic'); if (ic) f.innerHTML = icon(ic, 26);
+  f.append(h('img', { src, alt: '', loading: 'lazy' })); return f;
+}
+function pickerPanel(title: string, anchor: HTMLElement | null, cards: { id: string; name: string; img: () => string | null; cat?: string; title?: string; icon?: string }[], pick: (id: string) => void, o: { wide?: boolean } = {}) {
   document.querySelector('.ml-picker')?.remove();
   const close = () => { pane.remove(); document.removeEventListener('pointerdown', away, true); document.removeEventListener('keydown', esc, true); };
   const search = h('input.ml-search', { type: 'search', placeholder: 'Search', 'aria-label': 'Search' }) as HTMLInputElement;
   const grid = h('div.ml-grid');
   const fill = () => {
     const q = search.value.trim().toLowerCase(); const groups = new Map<string, typeof cards>();
-    for (const c of cards) if (!q || c.name.toLowerCase().includes(q)) { const g = c.cat || ''; if (!groups.has(g)) groups.set(g, []); groups.get(g)!.push(c); }
+    // every word typed has to be found in the name, the description or the group
+    const words = q.split(/\s+/).filter(Boolean); const hit = (c: (typeof cards)[number]) => { const t = (c.name + ' ' + (c.title || '') + ' ' + (c.cat || '')).toLowerCase(); return words.every((w) => t.includes(w)); };
+    for (const c of cards) if (!words.length || hit(c)) { const g = c.cat || ''; if (!groups.has(g)) groups.set(g, []); groups.get(g)!.push(c); }
     const kids: HTMLElement[] = [];
     for (const [g, cs] of groups) {
       if (g) kids.push(h('div.ml-gh', { text: g }));
-      kids.push(h('div.ml-gg', {}, ...cs.map((c) => { const im = c.img(); return h('button.ml-card', { type: 'button', title: c.title || c.name, onclick: () => { close(); pick(c.id); } }, im ? h('img', { src: im, alt: '', loading: 'lazy' }) : h('span.ml-noimg'), h('span', { text: c.name })); })));
+      kids.push(h('div.ml-gg', {}, ...cs.map((c) => { const im = c.img(); return h('button.ml-card', { type: 'button', title: c.title || c.name, onclick: () => { close(); pick(c.id); } }, im ? pic(im, c.icon) : c.icon ? h('span.ml-noimg.ml-icard', { html: icon(c.icon, 30) }) : h('span.ml-noimg'), h('span', { text: c.name })); })));
     }
+    if (!kids.length) kids.push(h('div.ml-none', { text: 'Nothing called “' + search.value.trim() + '”' }));
     grid.replaceChildren(...kids);
   };
   search.addEventListener('input', fill); search.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') (grid.querySelector('.ml-card') as HTMLElement | null)?.click(); });
-  const pane = h('div.ml-picker', { role: 'dialog', 'aria-label': title }, h('div.ml-pk-head', {}, h('b', { text: title }), search, iconBtn('close', 'Close', close)), grid);
+  const pane = h('div.ml-picker' + (o.wide ? '.wide' : ''), { role: 'dialog', 'aria-label': title }, h('div.ml-pk-head', {}, h('b', { text: title }), search, iconBtn('close', 'Close', close)), grid);
   document.body.append(pane);
   const r = (anchor || side).getBoundingClientRect();
-  pane.style.top = Math.max(8, Math.min(innerHeight - 520, r.top)) + 'px'; pane.style.left = Math.max(8, r.left - 470) + 'px';
+  const place = () => { pane.style.top = Math.max(8, Math.min(innerHeight - pane.offsetHeight - 8, r.top)) + 'px'; pane.style.left = Math.max(8, r.left - pane.offsetWidth - 10) + 'px'; };
   const away = (e: Event) => { if (!pane.contains(e.target as Node)) close(); };
   const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
   setTimeout(() => { document.addEventListener('pointerdown', away, true); document.addEventListener('keydown', esc, true); }, 0);
-  fill(); search.focus();
+  fill(); place(); search.focus();
 }
 function pickGen(anchor: HTMLElement | null, pick: (id: string) => void) {
   pickerPanel('Texture generators', anchor, GENS.map((g) => ({ id: g.id, name: g.name, cat: g.cat, title: g.desc, img: () => genPic(g.id) })), pick);

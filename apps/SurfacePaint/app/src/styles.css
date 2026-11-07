@@ -1515,3 +1515,12 @@ body.ml-on .toolprops { visibility: hidden; overflow: hidden; min-height: 0; hei
 .sl2-lock { width: 22px; height: 22px; padding: 0; margin-bottom: -2px; border: 0; border-radius: var(--r); background: none; color: var(--faint); display: grid; place-items: center; cursor: pointer; }
 .sl2-lock:hover { color: var(--text-hi); background: var(--hover); }
 .sl2-lock.on { color: var(--accent-hi); }
+
+/* the Add panel: taller and wider, icon cards for layers without a picture */
+.ml-picker.wide { width: 560px; max-height: min(720px, calc(100vh - 60px)); }
+.ml-card .ml-icard { display: grid; place-items: center; color: var(--accent-hi); background: linear-gradient(160deg, #262626, #151515); border: 1px solid var(--line); }
+.ml-card:hover .ml-icard { color: #fff; }
+.ml-none { padding: 18px 4px; color: var(--muted); font-size: 12px; text-align: center; }
+.ml-card .ml-pic { position: relative; width: 70px; height: 70px; border-radius: 3px; background: #151515; display: grid; place-items: center; color: #4a4a4a; overflow: hidden; }
+.ml-card .ml-pic img { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 0; }
+.ml-card .ml-pic:has(> img.tk-wait) { background: linear-gradient(100deg, #151515 30%, #222 50%, #151515 70%) 0 0 / 200% 100%; animation: tk-shimmer 1.2s linear infinite; }
