@@ -166,7 +166,7 @@ let overlay: HTMLElement, side: HTMLElement, el3d: HTMLElement, el2d: HTMLElemen
 /** Build the workspace's elements (once): the overlay in the viewport and the column on the right. */
 export function mountMatLab(viewport: HTMLElement, main: HTMLElement, before: HTMLElement) {
   top = h('div.ml-top'); statEl = h('div.ml-stat');
-  el3d = h('div.ml-3d', { 'aria-label': '3D preview: drag to turn, wheel to zoom, Shift or right drag turns the light' });
+  el3d = h('div.ml-3d', { 'aria-label': '3D preview: right drag (or Alt + left) turns the camera, left drag turns the light, the wheel zooms' });
   tabsEl = h('div.ml-tabs');
   el2d = h('div.ml-2d', { 'aria-label': 'The tile: wheel to zoom, drag to move' }, tabsEl);
   overlay = h('div.ml-view', { hidden: true }, top, h('div.ml-area', {}, el3d, h('div.ml-div'), el2d), statEl);
@@ -441,7 +441,9 @@ function changed(structural = false) {
 // ---------------------------------------------------------------- views: orbit, light, 2D pan / zoom
 function wireViews() {
   el3d.addEventListener('pointerdown', (e) => {
-    e.preventDefault(); el3d.setPointerCapture(e.pointerId); const light = e.shiftKey || e.button === 2; const x0 = e.clientX, y0 = e.clientY; const c0 = { ...ML.cam }, l0 = ML.light;
+    e.preventDefault(); el3d.setPointerCapture(e.pointerId);
+    // like the 3D view: right drag (or Alt + left) turns the camera; left drag (or Shift + right) turns the light
+    const light = e.button === 2 ? e.shiftKey : !e.altKey; const x0 = e.clientX, y0 = e.clientY; const c0 = { ...ML.cam }, l0 = ML.light;
     const mv = (ev: PointerEvent) => { const dx = (ev.clientX - x0) / 200, dy = (ev.clientY - y0) / 200; if (light) ML.light = l0 + dx * 2; else { ML.cam.th = c0.th - dx * 1.6; ML.cam.ph = Math.max(0.15, Math.min(Math.PI - 0.15, c0.ph - dy * 1.6)); } requestRender(); };
     const up = () => { el3d.removeEventListener('pointermove', mv); el3d.removeEventListener('pointerup', up); };
     el3d.addEventListener('pointermove', mv); el3d.addEventListener('pointerup', up);
