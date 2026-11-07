@@ -1,0 +1,23 @@
+{
+ "kind": "filter",
+ "version": 1,
+ "name": "Mirror",
+ "description": "Mirrors the left half onto the right (or top onto bottom, or four ways).",
+ "base": "mirror",
+ "content": {
+  "mode": 0,
+  "seg": 6,
+  "rot": 0,
+  "flip": false
+ },
+ "mask": {
+  "type": "filter",
+  "p": {
+   "kind": "mirror",
+   "mode": 0,
+   "seg": 6,
+   "rot": 0,
+   "flip": false
+  }
+ }
+}

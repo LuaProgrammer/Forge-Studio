@@ -7,6 +7,7 @@
 // The tiles are handed to fill layers as textures with "pmat:" urls (see ../core/textures), so all projections,
 // tiling, adjustments and exports work on them like on image maps.
 import * as THREE from 'three';
+import { runTileFx, type TileFx } from '../gl/tilefx';
 import { makeRT, pass, RT, HF } from '../gl/gpu';
 import { passMat } from '../gl/shaders';
 
@@ -268,7 +269,7 @@ const OPS: Record<string, THREE.ShaderMaterial> = {
 };
 
 // ---------------------------------------------------------------- graph
-export interface PNode { op: string; ins: Record<string, number>; u: Record<string, any>; hf: boolean; /** drawn by code instead of a shader pass */ fn?: (rt: RT, n: number) => void }
+export interface PNode { op: string; ins: Record<string, number>; u: Record<string, any>; hf: boolean; /** drawn by code instead of a shader pass (given its inputs' textures) */ fn?: (rt: RT, n: number, ins: Record<string, THREE.Texture>) => void }
 export class Graph {
   nodes: PNode[] = [];
   seed = 0;
@@ -317,6 +318,17 @@ export class Graph {
   nblend(a: number, b: number) { return this.add('nblend', { uA: a, uB: b }, {}, false); }
   /** A map drawn by `fn` into a cleared target (painted strokes). */
   custom(fn: (rt: RT, n: number) => void) { this.nodes.push({ op: 'custom', ins: {}, u: {}, hf: false, fn }); return this.nodes.length - 1; }
+  /** One of the shared filters (gl/tilefx) over map `a`, wrapping round the tile. `shapes` / `slope`: another map the
+   * shapes or the slope come from. Distances in `p` are fractions of the tile. */
+  tilefx(kind: TileFx, a: number, p: Record<string, any>, o: { shapes?: number; slope?: number; color?: boolean } = {}) {
+    const ins: Record<string, number> = { a }; if (o.shapes != null) ins.s = o.shapes; if (o.slope != null) ins.l = o.slope;
+    const frac = ['dist', 'amount', 'width', 'soft'];
+    this.nodes.push({ op: 'custom', ins, u: {}, hf: true, fn: (rt, n, t) => {
+      const q: Record<string, any> = { ...p }; for (const k of frac) if (typeof q[k] === 'number') q[k] = q[k] * n;
+      runTileFx(kind, q, t.a, rt, n, { wrap: true, ref: n, color: o.color, shapes: t.s || null, slope: t.l || null });
+    } });
+    return this.nodes.length - 1;
+  }
   /** Make a picture tile (see the 'seam' op): `width` how far in from the edges, `irregular` how uneven the join is. */
   seam(a: number, width = 0.15, irregular = 0.6) { return this.add('seam', { uA: a }, { uW: width, uIrr: irregular }, false); }
   /** Even out a photo's lighting with its blurred brightness `low`. */
@@ -383,7 +395,12 @@ function run(g: Graph, n: number, keep: Set<number>, each?: (i: number, rt: RT) 
   for (const nd of N) for (const i of Object.values(nd.ins)) uses[i]++;
   const rts: (RT | null)[] = new Array(N.length).fill(null);
   N.forEach((nd, i) => {
-    if (nd.fn) { const rt = take(n, nd.hf); nd.fn(rt, n); rts[i] = rt; each?.(i, rt); return; }
+    if (nd.fn) {
+      const ins: Record<string, THREE.Texture> = {}; for (const [k, src] of Object.entries(nd.ins)) ins[k] = rts[src]!.texture;
+      const rt = take(n, nd.hf); nd.fn(rt, n, ins); rts[i] = rt; each?.(i, rt);
+      for (const src of Object.values(nd.ins)) { uses[src]--; if (uses[src] <= 0 && !keep.has(src) && rts[src]) { give(rts[src]!); rts[src] = null; } }
+      return;
+    }
     const m = OPS[nd.op]; const u = m.uniforms as any;
     for (const [k, v] of Object.entries(nd.u)) { if (!u[k]) continue; if (v instanceof THREE.Vector2 || v instanceof THREE.Vector3 || v instanceof THREE.Vector4 || v instanceof THREE.Matrix2) u[k].value.copy(v); else if (Array.isArray(v)) v.forEach((x: any, j: number) => u[k].value[j].copy(x)); else u[k].value = v; }
     if (u.uTx) u.uTx.value = 1 / n;

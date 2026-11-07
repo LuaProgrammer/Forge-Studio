@@ -96,7 +96,7 @@ export function buildGen(g: Graph, ref: { id: string; p: Record<string, any> }):
 }
 
 // ---------------------------------------------------------------- layers
-export type LType = 'material' | 'image' | 'paint' | 'scatter' | 'fill' | 'transform' | 'chswitch' | 'colorize' | 'levels' | 'hsl' | 'variation' | 'blur' | 'warp';
+export type LType = 'material' | 'image' | 'paint' | 'scatter' | 'fill' | 'transform' | 'chswitch' | 'colorize' | 'levels' | 'hsl' | 'variation' | 'blur' | 'warp' | 'slopeblur' | 'pertile' | 'grow' | 'bevel' | 'mirror';
 export interface MaskDef { type: 'none' | 'gen' | 'height' | 'edges' | 'cavity' | 'channel'; gen?: { id: string; p: Record<string, any> }; ch?: Ch; lo: number; hi: number; invert: boolean; breakup: number; bscale: number; bseed: number }
 export interface MLayer { uid: number; type: LType; name: string; on: boolean; opacity: number; blend: number; ch: Record<Ch, boolean>; p: Record<string, any>; mask: MaskDef }
 export interface MatDoc { v: 1; kind: 'material-stack'; name: string; size: number; seed: number; relief: number; aoStr: number; layers: MLayer[] }
@@ -152,6 +152,25 @@ export const LTYPES: LDef[] = [
     params: [int('scale', 'Scale', 4, 1, 64), num('hue', 'Hue', 0.03, 0, 0.5), num('sat', 'Saturation', 0.2, 0, 1), num('val', 'Brightness', 0.3, 0, 1), num('rough', 'Roughness variation', 0.2, 0, 1), seed()] },
   { type: 'blur', label: 'Blur', cat: 'Filter', icon: 'blur', desc: 'Soften the channels you choose', channels: true, defCh: ['height'], params: [num('radius', 'Radius', 0.005, 0, 0.05)] },
   { type: 'warp', label: 'Warp', cat: 'Filter', icon: 'warp', desc: 'Bend everything below with a noise', channels: true, defCh: [...CHS], params: [int('scale', 'Noise scale', 6, 1, 64), num('amount', 'Amount', 0.03, 0, 0.3), seed()] },
+  // the shared filters (gl/tilefx, also in Texture Painting); distances are fractions of the tile
+  { type: 'slopeblur', label: 'Slope blur', cat: 'Filter', icon: 'filter', desc: 'Smear the channels downhill along a slope: eroded edges, melted or dripping looks', channels: true, defCh: [...CHS],
+    params: [sel('from', 'Slope from', 0, [{ v: 0, l: 'The height' }, { v: 1, l: 'Each channel itself' }, { v: 2, l: 'A noise' }]), num('dist', 'Distance', 0.02, 0.001, 0.2, { title: 'How far it smears' }),
+      sel('mode', 'Mode', 0, [{ v: 0, l: 'Blur' }, { v: 1, l: 'Darkest (erode)' }, { v: 2, l: 'Lightest (grow)' }]), int('samples', 'Quality', 16, 2, 48, { title: 'Steps along the way: more is smoother and slower' }),
+      int('scale', 'Noise scale', 4, 1, 32, { show: (p) => p.from === 2 }), int('seed', 'Seed', 0, 0, 999, { show: (p) => p.from === 2 })] },
+  { type: 'pertile', label: 'Per-tile variation', cat: 'Filter', icon: 'gen', desc: 'Find every separate tile, plank or stone and give each its own brightness, colour or tilt (like Substance’s Flood fill)', channels: true, defCh: ['color', 'height'],
+    params: [sel('shapes', 'Shapes from', 0, [{ v: 0, l: 'The height' }, { v: 1, l: 'Each channel itself' }]), num('level', 'Shapes above', 0.5, 0.01, 0.99, { title: 'What counts as inside a shape (lighter than this)' }),
+      sel('mode', 'Output', 0, [{ v: 0, l: 'Vary each shape' }, { v: 1, l: 'Random grey per shape' }, { v: 2, l: 'Random gradient per shape' }]),
+      num('bright', 'Brightness variation', 0.15, 0, 1, { show: (p) => !p.mode }), num('grad', 'Tilt variation', 0, 0, 1, { show: (p) => !p.mode, title: 'Each shape gets a slope in a random direction (tilted tiles in the height)' }),
+      num('hue', 'Hue variation', 0.04, 0, 1, { show: (p) => !p.mode, title: 'Base colour only' }), seed()] },
+  { type: 'grow', label: 'Grow / shrink', cat: 'Filter', icon: 'filter', desc: 'Make the light shapes thicker or thinner, or turn them into outlines', channels: true, defCh: ['height'],
+    params: [num('amount', 'Grow (− shrinks)', 0.01, -0.1, 0.1), { k: 'outline', label: 'Outline instead', kind: 'bool', def: false }, num('width', 'Line width', 0.004, 0.0005, 0.05, { show: (p) => !!p.outline }),
+      num('soft', 'Edge softness', 0.001, 0.0005, 0.02), num('level', 'Shapes above', 0.5, 0.01, 0.99)] },
+  { type: 'bevel', label: 'Bevel', cat: 'Filter', icon: 'filter', desc: 'Round or chamfer the edges of the raised shapes in the height', channels: true, defCh: ['height'],
+    params: [num('dist', 'Width', 0.02, 0.001, 0.2, { title: 'How far in from the edge the slope runs' }), num('round', 'Roundness', 0.6, 0, 1, { title: '0: a straight chamfer, 1: rounded' }),
+      num('level', 'Shapes above', 0.5, 0.01, 0.99, { title: 'What counts as a raised shape (higher than this); the slope runs down to the height around it' })] },
+  { type: 'mirror', label: 'Mirror', cat: 'Filter', icon: 'filter', desc: 'Mirror one half onto the other, four ways, or as a kaleidoscope', channels: true, defCh: [...CHS],
+    params: [sel('mode', 'Mirror', 0, [{ v: 0, l: 'Left onto right' }, { v: 1, l: 'Top onto bottom' }, { v: 2, l: 'Four ways' }, { v: 3, l: 'Kaleidoscope' }]),
+      { k: 'flip', label: 'Keep the other half', kind: 'bool', def: false, show: (p) => p.mode !== 3 }, int('seg', 'Segments', 6, 2, 24, { show: (p) => p.mode === 3 }), { k: 'rot', label: 'Rotation', kind: 'angle', def: 0, min: -180, max: 180, step: 0.5, show: (p) => p.mode === 3 }] },
 ];
 export const LTYPE = new Map(LTYPES.map((x) => [x.type, x]));
 export const noMask = (): MaskDef => ({ type: 'none', lo: 0, hi: 1, invert: false, breakup: 0, bscale: 6, bseed: 0 });
@@ -315,6 +334,11 @@ function applyLayer(g: Graph, L: MLayer, s: St) {
       break;
     }
     case 'blur': for (const c of CHS) if (L.ch[c]) put(c, g.blur(s[c], p.radius || 0.005)); break;
+    case 'slopeblur': { const hs = p.from === 0 ? s.height : undefined; for (const c of CHS) if (L.ch[c]) put(c, g.tilefx('slopeblur', s[c], { ...p, from: p.from === 2 ? 1 : 0 }, { slope: c === 'height' ? undefined : hs })); break; }
+    case 'pertile': { const hs = p.shapes === 0 ? s.height : undefined; for (const c of CHS) if (L.ch[c]) put(c, g.tilefx('pertile', s[c], p, { shapes: c === 'height' ? undefined : hs, color: c === 'color' })); break; }
+    case 'grow': for (const c of CHS) if (L.ch[c]) put(c, g.tilefx('grow', s[c], p)); break;
+    case 'bevel': for (const c of CHS) if (L.ch[c]) put(c, g.tilefx('bevelsdf', s[c], p)); break;
+    case 'mirror': for (const c of CHS) if (L.ch[c]) put(c, g.tilefx('mirror', s[c], p)); break;
     case 'warp': { const n = g.noise(p.scale || 6, 4, 0.5, p.seed || 0); for (const c of CHS) if (L.ch[c]) put(c, g.warp(s[c], n, p.amount || 0.03)); if (s.nrm != null) s.nrm = g.warp(s.nrm, n, p.amount || 0.03); break; }
   }
 }

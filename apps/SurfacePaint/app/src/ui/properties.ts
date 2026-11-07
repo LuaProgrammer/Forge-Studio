@@ -889,7 +889,10 @@ function effectSections(L: Layer, e: MaskEffect): HTMLElement[] {
     if (p.kind === 'threshold') kids.push(S1('Level', { min: 0, max: 1, def: FX0().level, get: () => p.level, set: (v: number) => (p.level = v) }, false), S1('Softness', { min: 0, max: 1, def: FX0().soft, get: () => p.soft, set: (v: number) => (p.soft = v) }, false));
     if (NEW_MASK_FILTERS.has(p.kind)) for (const c of FILTER_CTLS[p.kind] || []) {
       if (p[c.k] === undefined) p[c.k] = (CFX_DEFAULTS as any)[p.kind]?.()[c.k];
-      kids.push(c.toggle ? toggleRow(c.label, () => !!p[c.k], (v) => { editLayer(L, 'filter'); p[c.k] = v; commitParamEdit(); changed(false); })
+      if (c.show && !c.show(p)) continue;
+      const showsOthers = (FILTER_CTLS[p.kind] || []).some((x) => x.show);
+      if (c.opts) { kids.push(selectRow(c.label, c.opts, () => p[c.k] ?? 0, (v) => { editLayer(L, 'filter'); p[c.k] = +v; commitParamEdit(); changed(false); render(); }, c.title || '')); continue; }
+      kids.push(c.toggle ? toggleRow(c.label, () => !!p[c.k], (v) => { editLayer(L, 'filter'); p[c.k] = v; commitParamEdit(); changed(false); if (showsOthers) render(); })
         : S1(c.label, { min: c.min, max: c.max, step: c.step, fmt: c.fmt, title: c.title, def: (CFX_DEFAULTS as any)[p.kind]?.()[c.k], get: () => p[c.k], set: (v: number) => (p[c.k] = v) }, false));
     }
     if (p.kind === 'contrast') kids.push(S1('Contrast', { min: 0, max: 10, step: 0.05, def: FX0().contrast, get: () => p.contrast, set: (v: number) => (p.contrast = v) }, false), S1('Brightness', { min: -1, max: 1, def: FX0().offset, get: () => p.offset, set: (v: number) => (p.offset = v) }, false));

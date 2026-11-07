@@ -43,8 +43,11 @@ export function cfxSections(L: Layer, rerender: () => void): HTMLElement[] {
     if (e.type === 'blur') kids.push(chSel(e), S1(e, 'Radius', 'radius', { min: 0.5, max: 64, step: 0.5, fmt: (v) => v.toFixed(1) + ' px' }));
     if (e.type === 'sharpen') kids.push(chSel(e), S1(e, 'Amount', 'amount', { min: 0, max: 4, fmt: (v) => v.toFixed(2) }), S1(e, 'Radius', 'radius', { min: 0.5, max: 6, step: 0.1, fmt: (v) => v.toFixed(1) + ' px' }));
     if (e.type === 'invert') kids.push(chSel(e), S1(e, 'Amount', 'amount', { min: 0, max: 1, fmt: pct }));
-    if (FILTER_CTLS[e.type] && e.type !== 'sharpen') kids.push(chSel(e), ...FILTER_CTLS[e.type].map((c) => c.toggle
-      ? toggleRow(c.label, () => !!e.p[c.k], (v) => { editLayer(L, 'layer effect'); e.p[c.k] = v; commitParamEdit(); markAll(); })
+    if (FILTER_CTLS[e.type] && e.type !== 'sharpen') kids.push(chSel(e), ...FILTER_CTLS[e.type].filter((c) => !c.show || c.show(e.p)).map((c) => c.opts
+      // a choice: the panel is drawn again, as it may show or hide other settings
+      ? selectRow(c.label, c.opts, () => e.p[c.k] ?? 0, (v) => { editLayer(L, 'layer effect'); e.p[c.k] = +v; commitParamEdit(); markAll(); rerender(); }, c.title || '')
+      : c.toggle
+      ? toggleRow(c.label, () => !!e.p[c.k], (v) => { editLayer(L, 'layer effect'); e.p[c.k] = v; commitParamEdit(); markAll(); if (FILTER_CTLS[e.type].some((x) => x.show)) rerender(); })
       : S1(e, c.label, c.k, { min: c.min!, max: c.max!, step: c.step, fmt: c.fmt, title: c.title })));
     return h('div.cfx-card' + (e.on ? '' : '.off'), {}, head, ...kids);
   });

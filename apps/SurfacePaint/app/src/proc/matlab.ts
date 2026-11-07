@@ -21,6 +21,7 @@ import { library, loadLibrary, matThumb } from '../io/library';
 import { ASSET_MIME } from '../layers/layerspanel';
 import { renderOverride } from '../viewport/viewport';
 import { setGizmoDriver } from '../viewport/axisgizmo';
+import { trimTileFx } from '../gl/tilefx';
 import { evaluate, disposeMaps, decodeSrgbMap, trimPool, PROC_DEFS, procDefaults, type ProcMaps, type ProcDef, Graph } from './engine';
 import { GENS, GEN_BY, genDefaults, LTYPES, LTYPE, BLENDS, CHS, CH_LABEL, newLayer, newDoc, buildStack, buildGen, defaultsOf, noMask, stackUrls,
   type MatDoc, type MLayer, type LType, type PSpec, type Ch } from './stack';
@@ -290,7 +291,7 @@ function layoutViews() { overlay.dataset.view = ML.view; window.dispatchEvent(ne
 function updStat(n: number) { statEl.textContent = `${ML.buildMs} ms · ${n >= 1024 ? n / 1024 + 'K' : n}`; }
 
 // ---------------------------------------------------------------- layers list
-const LICON: Record<LType, string> = { material: 'sphere', image: 'texture', paint: 'brush', scatter: 'particle', fill: 'fillLayer', transform: 'gzMove', chswitch: 'link', colorize: 'palette', levels: 'levels', hsl: 'palette', variation: 'gen', blur: 'filter', warp: 'filter' };
+const LICON: Record<LType, string> = { material: 'sphere', image: 'texture', paint: 'brush', scatter: 'particle', fill: 'fillLayer', transform: 'gzMove', chswitch: 'link', colorize: 'palette', levels: 'levels', hsl: 'palette', variation: 'gen', blur: 'filter', warp: 'filter', slopeblur: 'ppDrop', pertile: 'grid', grow: 'raised', bevel: 'raised', mirror: 'mirrorH' };
 function sub(L: MLayer) {
   if (L.type === 'fill') return GEN_BY.get(L.p.gen?.id)?.name || 'Fill';
   if (L.type === 'image') return 'Image · ' + (L.p.picName || 'no picture yet');
@@ -707,7 +708,7 @@ function unloadGpu() {
     for (const g of geos.values()) g.dispose(); geos.clear();
     scene = null;
   }
-  picRT?.dispose(); picRT = null; trimPool();
+  picRT?.dispose(); picRT = null; trimPool(); trimTileFx();
 }
 // opening or starting a project leaves Material Lab
 bus.on('model', (md: any) => { if (md && ML.active) exitMatLab(); });

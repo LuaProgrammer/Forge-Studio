@@ -1,0 +1,27 @@
+{
+ "kind": "filter",
+ "version": 1,
+ "name": "Random Tile Grey",
+ "description": "Fills every separate light shape with its own random grey: a mask to vary tiles, planks or stones one by one.",
+ "base": "pertile",
+ "content": {
+  "level": 0.5,
+  "mode": 1,
+  "bright": 0.2,
+  "grad": 0,
+  "hue": 0,
+  "seed": 1
+ },
+ "mask": {
+  "type": "filter",
+  "p": {
+   "kind": "pertile",
+   "level": 0.5,
+   "mode": 1,
+   "bright": 0.2,
+   "grad": 0,
+   "hue": 0,
+   "seed": 1
+  }
+ }
+}

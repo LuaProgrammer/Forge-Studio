@@ -1,0 +1,25 @@
+{
+ "kind": "filter",
+ "version": 1,
+ "name": "Grow Shrink",
+ "description": "Makes light shapes thicker, or thinner with a negative amount.",
+ "base": "grow",
+ "content": {
+  "level": 0.5,
+  "amount": 4,
+  "outline": false,
+  "width": 2,
+  "soft": 0.75
+ },
+ "mask": {
+  "type": "filter",
+  "p": {
+   "kind": "grow",
+   "level": 0.5,
+   "amount": 4,
+   "outline": false,
+   "width": 2,
+   "soft": 0.75
+  }
+ }
+}

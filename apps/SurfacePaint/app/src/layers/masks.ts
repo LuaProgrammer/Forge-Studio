@@ -2,7 +2,7 @@
 // (paint, fill, generator, levels, filter, colour selection, compare mask).
 import { filterTexture } from './contentfx';
 /** Mask filters that run through the layer-effect filters (see contentfx). */
-export const NEW_MASK_FILTERS = new Set(['highpass', 'posterize', 'edge', 'emboss', 'grain', 'pixelate', 'sharpen', 'warp', 'bevel', 'stylize', 'transform']);
+export const NEW_MASK_FILTERS = new Set(['highpass', 'posterize', 'edge', 'emboss', 'grain', 'pixelate', 'sharpen', 'warp', 'bevel', 'stylize', 'transform', 'slopeblur', 'pertile', 'grow', 'mirror']);
 import { keepLevelsInput } from './levelshist';
 import * as THREE from 'three';
 import { Layer, MaskEffect, findLayer } from '../core/state';

@@ -1,0 +1,27 @@
+{
+ "kind": "filter",
+ "version": 1,
+ "name": "Slope Blur Noise",
+ "description": "Smears the picture along a cloudy noise: streaky, flowing, liquid looks.",
+ "base": "slopeblur",
+ "content": {
+  "dist": 32,
+  "samples": 16,
+  "mode": 0,
+  "from": 1,
+  "scale": 4,
+  "seed": 1
+ },
+ "mask": {
+  "type": "filter",
+  "p": {
+   "kind": "slopeblur",
+   "dist": 32,
+   "samples": 16,
+   "mode": 0,
+   "from": 1,
+   "scale": 4,
+   "seed": 1
+  }
+ }
+}
