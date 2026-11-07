@@ -314,11 +314,15 @@ function renderLayers() {
   for (let i = d.layers.length - 1; i >= 0; i--) {
     const L = d.layers[i];
     const eye = h('button.ib' + (L.on ? '' : '.off'), { type: 'button', title: L.on ? 'Hide' : 'Show', html: icon(L.on ? 'eye' : 'eyeOff', 14), onclick: (e: Event) => { e.stopPropagation(); touch(); L.on = !L.on; changed(); renderLayers(); } });
-    const row = h('div.ml-row' + (ML.sel === L.uid ? '.on' : '') + (L.on ? '' : '.hid'), { draggable: 'true', 'data-uid': L.uid, onclick: () => { ML.sel = L.uid; renderLayers(); renderProps(); if (ML.solo || ML.maskView || ML.compare) rebuild(); } },
+    const pk = picking ? (picking.ok.has(L.uid) ? '.pickable' : L.uid === picking.home ? '.pick-home' : '.nopick') : '';
+    const row = h('div.ml-row' + (ML.sel === L.uid ? '.on' : '') + (L.on ? '' : '.hid') + pk, { draggable: picking ? 'false' : 'true', 'data-uid': L.uid, onclick: () => {
+      if (picking) { if (picking.ok.has(L.uid)) { const p = picking; picking = null; p.done(L.uid); hiRow(null); } else toast(L.uid === picking.home ? 'Pick a layer below this one (Esc cancels)' : 'Only layers below it can be used: pick one under it'); return; }
+      ML.sel = L.uid; renderLayers(); renderProps(); if (ML.solo || ML.maskView || ML.compare) rebuild(); } },
       eye, h('span.ml-ic', { html: icon(LICON[L.type] || 'texset', 16) }),
       h('div.ml-rt', {}, h('div.ml-rn', { text: L.name }), h('div.ml-rs', { text: rowSub(L) })));
-    row.addEventListener('dblclick', () => renameLayer(L, row));
-    row.addEventListener('contextmenu', (e) => { e.preventDefault(); ML.sel = L.uid; renderLayers(); renderProps();
+    if (picking) { row.addEventListener('pointerenter', () => { if (picking?.ok.has(L.uid)) hiRow(L.uid); }); row.addEventListener('pointerleave', () => hiRow(null)); }
+    row.addEventListener('dblclick', () => { if (!picking) renameLayer(L, row); });
+    row.addEventListener('contextmenu', (e) => { e.preventDefault(); if (picking) { endPick(); return; } ML.sel = L.uid; renderLayers(); renderProps();
       showMenu([{ label: 'Rename', run: () => renameLayer(L, row) }, { label: 'Duplicate', run: duplicate }, { label: 'Create instance', run: () => instanceOf(L) }, { label: L.on ? 'Hide' : 'Show', run: () => { touch(); L.on = !L.on; changed(); renderLayers(); } }, { sep: true }, { label: 'Delete', run: removeSel }], e.clientX, e.clientY); });
     row.addEventListener('dragstart', (e) => { dragUid = L.uid; e.dataTransfer!.effectAllowed = 'move'; e.dataTransfer!.setData('text/plain', 'ml-layer'); });
     row.addEventListener('dragover', (e) => { if (dragUid == null) return; e.preventDefault(); const r = row.getBoundingClientRect(); row.classList.toggle('drop-above', e.clientY < r.top + r.height / 2); row.classList.toggle('drop-below', e.clientY >= r.top + r.height / 2); });
@@ -332,7 +336,9 @@ function renderLayers() {
     row.addEventListener('dragend', () => (dragUid = null));
     rows.push(row);
   }
-  layersEl.replaceChildren(...rows, h('div.ml-hint', { text: 'Drag Library materials here from Assets. Right-click a layer for more.' }));
+  layersEl.classList.toggle('picking', !!picking);
+  layersEl.replaceChildren(...rows, picking ? h('div.ml-hint.pick', { text: `Click a layer below ${ML.doc!.layers.find((x) => x.uid === picking!.home)?.name || 'it'} to use it · Esc cancels` })
+    : h('div.ml-hint', { text: 'Drag Library materials here from Assets. Right-click a layer for more.' }));
 }
 function renameLayer(L: MLayer, row: HTMLElement) {
   const inp = h('input.ml-ren', { type: 'text', value: L.name }) as HTMLInputElement; const nm = row.querySelector('.ml-rn')!; nm.replaceWith(inp); inp.focus(); inp.select();
@@ -512,17 +518,59 @@ function controls(ps: PSpec[], obj: Record<string, any>, after?: () => void, str
 }
 /** The layer whose settings are showing (references can only point below it). */
 let refHome: MLayer | null = null;
-/** Pick a layer below (and, unless `defOut` is null, what of it to use). Stored as { uid, out }. */
+// ---------------------------------------------------------------- choosing the layer a reference points at
+/** Outline a layer row (and light up its name): the one a reference block or a menu option is about. */
+function hiRow(uid: number | null) {
+  layersEl.querySelectorAll('.ml-row.ref-hi').forEach((r) => r.classList.remove('ref-hi'));
+  if (uid == null) return;
+  const r = layersEl.querySelector(`.ml-row[data-uid="${uid}"]`) as HTMLElement | null; if (!r) return;
+  r.classList.add('ref-hi'); r.scrollIntoView({ block: 'nearest' });
+}
+/** Picking in the layer stack: the layers that can be used light up as the pointer passes; a click takes one. */
+let picking: { ok: Set<number>; home: number; done: (uid: number) => void } | null = null;
+function startPick(ok: number[], home: number, done: (uid: number) => void) { picking = { ok: new Set(ok), home, done }; renderLayers(); renderPropsSoon(); }
+function endPick() { if (!picking) return; picking = null; hiRow(null); renderLayers(); renderPropsSoon(); }
+/** A layer's picture: its generator, material, picture or colour, else its icon. */
+function layerThumb(L: MLayer): HTMLElement {
+  const b = (ML.doc && instanceBase(ML.doc, L)) || L; let url: string | null = null;
+  if (b.type === 'fill' && b.p.patFrom !== 'layer' && b.p.gen?.id) url = genPic(b.p.gen.id, b.p.gen.p);
+  else if (b.type === 'material' && b.p.src === 'lib') url = matThumb(library.index?.materials.find((x) => x.id === b.p.libId));
+  else if (b.type === 'material' && b.p.src === 'proc') url = matThumb(library.index?.materials.find((x) => x.id === 'mat:proc/' + b.p.procId));
+  else if ((b.type === 'image' || b.type === 'scatter') && b.p.picUrl) url = b.p.picUrl;
+  if (url) return h('span.slot-thumb', {}, h('img', { src: url, alt: '' }));
+  if (b.type === 'material' && b.p.src !== 'lib' && b.p.src !== 'proc') { const sw = h('span.swatch'); sw.style.background = b.p.color || '#8a8a8a'; return h('span.slot-thumb', {}, sw); }
+  return h('span.slot-thumb.none', { html: icon(LICON[b.type] || 'texset', 20) });
+}
+/** Pick a layer below (and, unless `defOut` is null, what of it to use). Stored as { uid, out }. Shown as a block
+ *  like a channel slot: click it for the list (each option outlines its layer in the stack as you pass it), or use
+ *  the picker button and click the layer in the stack. */
 function refPicker(obj: Record<string, any>, k: string, defOut: RefOut | null, label = 'Layer', title = ''): HTMLElement[] {
   const d = ML.doc!; const home = refHome; const i = home ? d.layers.indexOf(home) : d.layers.length;
   const below = d.layers.slice(0, Math.max(0, i)).reverse();
   const cur = () => obj[k] as LayerRef | null;
-  if (!below.length) return [note('There are no layers below this one to use. Add one under it first (a hidden layer works too: it can feed others without showing).', 'dim')];
-  const opts = [...(cur() && !below.some((x) => x.uid === cur()!.uid) ? [{ v: '', l: '⚠ ' + (layerName(cur()!.uid) ? layerName(cur()!.uid) + ' (now above: move it below)' : 'missing layer') }] : !cur() ? [{ v: '', l: 'Choose a layer…' }] : []),
-    ...below.map((x) => ({ v: String(x.uid), l: x.name + (x.on ? '' : ' (hidden)') }))];
-  const out: HTMLElement[] = [selectRow(label, opts, () => (cur() && below.some((x) => x.uid === cur()!.uid) ? String(cur()!.uid) : ''), (v) => {
-    if (!v) return; touch(); obj[k] = { uid: +v, out: cur()?.out ?? defOut ?? 'shape' }; changed(); renderPropsSoon(); renderLayers();
-  }, title || 'A layer below this one; it is built once and shared')];
+  if (!below.length) return [h('div.ml-reflab', { text: label }), note('There are no layers below this one to use. Add one under it first (a hidden layer works too: it can feed others without showing).', 'dim')];
+  const choose = (uid: number) => { touch(); obj[k] = { uid, out: cur()?.out ?? defOut ?? 'shape' }; changed(); renderPropsSoon(); renderLayers(); };
+  const linked = cur() ? below.find((x) => x.uid === cur()!.uid) : undefined;
+  const target = cur() ? d.layers.find((x) => x.uid === cur()!.uid) : undefined;
+  const pickingHere = !!picking && picking.home === home?.uid;
+  const pickBtn = h('button.ib' + (pickingHere ? '.on' : ''), { type: 'button', html: icon('picker', 14), 'aria-pressed': String(pickingHere),
+    title: pickingHere ? 'Stop picking (Esc)' : 'Pick it in the layer stack: click a layer below this one',
+    onclick: (e: Event) => { e.stopPropagation(); if (pickingHere) endPick(); else startPick(below.map((x) => x.uid), home!.uid, choose); } });
+  const open = () => {
+    const r = block.getBoundingClientRect(); const c = cur()?.uid;
+    const m = showMenu(below.map((x) => ({ label: x.name + (x.on ? '' : ' (hidden)'), checked: x.uid === c, icon: x.uid === c ? undefined : LICON[x.type], run: () => choose(x.uid), hover: (on: boolean) => hiRow(on ? x.uid : null) })), r.left, r.bottom + 2, block);
+    m.style.minWidth = r.width + 'px';
+  };
+  const block = h('div.slot.chslot.mlref' + (linked ? '.mapped' : '') + (cur() && !linked ? '.broken' : '') + (pickingHere ? '.picking' : ''), { role: 'button', tabindex: 0, title: title || 'A layer below this one; it is built once and shared. Click to choose it from a list',
+    onclick: open, onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } } },
+    h('span.chdot'), linked ? layerThumb(linked) : h('span.slot-thumb.none', { html: icon(cur() ? 'warn' : 'link', 20) }),
+    h('div.slot-text', {}, h('div.slot-name', { text: linked ? linked.name : target ? target.name : cur() ? 'Missing layer' : 'Choose a layer…' }),
+      h('div.slot-sub', { text: pickingHere ? 'Click a layer in the stack (Esc cancels)' : linked ? sub(linked) + (linked.on ? '' : ' · hidden') : target ? '⚠ Now above this layer: move it below, or pick another' : cur() ? '⚠ It was deleted: pick another' : 'Click to choose, or pick it in the stack' })),
+    h('span.slot-btns', {}, pickBtn, h('span.ml-chev', { html: icon('chevronDown', 12) })));
+  // the block outlines its layer in the stack while the pointer is over it
+  block.addEventListener('pointerenter', () => { if (linked && !picking) hiRow(linked.uid); });
+  block.addEventListener('pointerleave', () => { if (!picking) hiRow(null); });
+  const out: HTMLElement[] = [h('div.ml-reflab', { text: label }), block];
   if (defOut != null && cur()) out.push(selectRow('Use its', REF_OUTS, () => cur()!.out, (v) => { touch(); obj[k] = { ...cur()!, out: v }; changed(); }, 'Where that layer shows, its own pattern, or a channel of the material right after it'));
   return out;
 }
@@ -700,7 +748,8 @@ function onKey(e: KeyboardEvent) {
   const t = e.target as HTMLElement; const typing = t && (/^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName) || t.isContentEditable);
   if (document.querySelector('.modal-back')) return;
   const k = e.key.toLowerCase(); const mod = e.ctrlKey || e.metaKey; let done = true;
-  if (mod && k === 'z' && !e.shiftKey) undo();
+  if (picking && k === 'escape') endPick();
+  else if (mod && k === 'z' && !e.shiftKey) undo();
   else if (mod && (k === 'y' || (k === 'z' && e.shiftKey))) redo();
   else if (mod && k === 's') void saveFile(e.shiftKey);
   else if (mod && k === 'd' && !typing) duplicate();
@@ -736,6 +785,7 @@ export async function openMatLab(doc?: MatDoc | null, savedName: string | null =
   window.dispatchEvent(new Event('resize')); requestRender(); bus.emit('project');
 }
 export function exitMatLab() {
+  picking = null;
   ML.active = false; document.body.classList.remove('ml-on'); overlay.hidden = true; side.hidden = true;
   setGizmoDriver(null);
   document.querySelector('.ml-picker')?.remove();

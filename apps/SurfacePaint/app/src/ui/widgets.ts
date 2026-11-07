@@ -294,9 +294,9 @@ export function modal(title: string, body: HTMLElement | string, buttons: DlgBut
 }
 
 // ---------------------------------------------------------------- dropdown / context menus
-export interface MenuItem { label?: string; key?: string; /** Command id: the menu shows its current shortcut. */ cmd?: string; run?: () => void; disabled?: boolean; checked?: boolean; sep?: boolean; head?: string; sub?: () => MenuItem[]; icon?: string; /** A colour square in place of the icon (colour tags). */ swatch?: string }
-let openMenu: HTMLElement | null = null;
-export function closeMenus() { openMenu?.remove(); openMenu = null; document.querySelectorAll('.mb-btn.open').forEach((b) => b.classList.remove('open')); }
+export interface MenuItem { label?: string; key?: string; /** Command id: the menu shows its current shortcut. */ cmd?: string; run?: () => void; disabled?: boolean; checked?: boolean; sep?: boolean; head?: string; sub?: () => MenuItem[]; icon?: string; /** A colour square in place of the icon (colour tags). */ swatch?: string; /** Told when the pointer is over the item (true) and leaves it or the menu closes (false). */ hover?: (on: boolean) => void }
+let openMenu: HTMLElement | null = null; let menuHovers: MenuItem[] = [];
+export function closeMenus() { for (const it of menuHovers) it.hover!(false); menuHovers = []; openMenu?.remove(); openMenu = null; document.querySelectorAll('.mb-btn.open').forEach((b) => b.classList.remove('open')); }
 export function showMenu(items: MenuItem[], x: number, y: number, owner?: HTMLElement) {
   closeMenus();
   const m = h('div.menu', { role: 'menu' });
@@ -314,9 +314,11 @@ export function showMenu(items: MenuItem[], x: number, y: number, owner?: HTMLEl
       if (r.top + sr.height > innerHeight - 4) sub.style.top = Math.max(4, innerHeight - sr.height - 4) + 'px';
     });
     else b.addEventListener('pointerenter', () => m.querySelectorAll('.menu.sub').forEach((s) => s.remove()));
+    if (it.hover) { b.addEventListener('pointerenter', () => it.hover!(true)); b.addEventListener('pointerleave', () => it.hover!(false)); b.addEventListener('focus', () => it.hover!(true)); b.addEventListener('blur', () => it.hover!(false)); }
     b.addEventListener('click', (e) => { e.stopPropagation(); if (it.sub) return; closeMenus(); it.run?.(); });
     m.appendChild(b);
   }
+  menuHovers = items.filter((it) => it.hover);
   document.body.appendChild(m);
   const r = m.getBoundingClientRect();
   // below / right of the point when it fits; else above / left of it; a menu too tall for either stays as close to

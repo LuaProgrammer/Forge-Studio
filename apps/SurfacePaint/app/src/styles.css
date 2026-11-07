@@ -1459,6 +1459,29 @@ body.ml-on .toolprops { visibility: hidden; overflow: hidden; min-height: 0; hei
 .ml-rs { font-size: 10.5px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ml-ren { width: 100%; background: var(--bg); border: 1px solid var(--accent); color: var(--text-hi); padding: 1px 4px; }
 .ml-hint { padding: 6px 4px 2px; font-size: 10.5px; color: var(--faint); }
+/* references: the layer a block or a menu option is about, outlined in the stack with its name lit */
+.ml-row.ref-hi { border-color: var(--amber); box-shadow: 0 0 0 1px var(--amber); }
+.ml-row.ref-hi .ml-rn { color: var(--amber); }
+.ml-row.ref-hi .ml-rs { color: #d9a24a; }
+/* picking a layer in the stack */
+.ml-layers.picking .ml-row { cursor: crosshair; }
+.ml-row.pickable { border-style: dashed; border-color: #5a5a5a; }
+.ml-row.nopick { opacity: .35; cursor: not-allowed !important; }
+.ml-row.pick-home { opacity: .6; cursor: not-allowed !important; box-shadow: inset 3px 0 0 var(--accent); }
+.ml-hint.pick { color: var(--amber); }
+/* the reference block (like a channel slot) */
+.ml-reflab { margin-top: 6px; font-size: 11px; color: var(--muted); }
+.slot.mlref { cursor: pointer; }
+.slot.mlref .chdot { background: var(--accent-hi); }
+.slot.mlref.mapped .slot-sub { color: var(--accent-hi); }
+.slot.mlref:not(.mapped) .chdot { background: #555; }
+.slot.mlref.broken { border-color: var(--amber); }
+.slot.mlref.broken .slot-sub { color: var(--amber); }
+.slot.mlref.picking { border-color: var(--amber); box-shadow: 0 0 0 1px var(--amber); }
+.slot.mlref.picking .slot-sub { color: var(--amber); }
+.slot.mlref .slot-btns { align-items: center; }
+.slot.mlref .ib.on { color: var(--amber); }
+.slot.mlref .ml-chev { display: grid; place-items: center; width: 16px; color: var(--muted); }
 .ml-props { overflow: auto; padding: 8px 10px 16px; display: flex; flex-direction: column; gap: 3px; }
 .ml-props > *, .ml-layers > * { flex: none; }
 .ml-ptitle { display: flex; align-items: center; gap: 6px; color: var(--text-hi); }
