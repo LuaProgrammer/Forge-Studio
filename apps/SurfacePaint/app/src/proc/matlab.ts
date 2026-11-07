@@ -19,7 +19,7 @@ import { requestRender } from '../core/core';
 import { api } from '../io/api';
 import { library, loadLibrary, matThumb } from '../io/library';
 import { ASSET_MIME } from '../layers/layerspanel';
-import { renderOverride } from '../viewport/viewport';
+import { renderOverride, makeBrushRing, placeBrushRing } from '../viewport/viewport';
 import { setGizmoDriver } from '../viewport/axisgizmo';
 import { type Nav2D, pxPerUnit, toUV, applyCam, zoomAt, panBy, rotStart, rotMove, frameNav, snapLine, drawLine } from '../viewport/nav2d';
 import { trimTileFx } from '../gl/tilefx';
@@ -598,7 +598,7 @@ function renderProps() {
   const d = ML.doc!; const L = selLayer(); const kids: HTMLElement[] = [];
   if (L) {
     const def = LTYPE.get(L.type)!; refHome = L;
-    el2d?.classList.toggle('brushing', L.type === 'paint'); el3d?.classList.toggle('brushing', L.type === 'paint');
+    el2d?.classList.toggle('brushing', L.type === 'paint'); el3d?.classList.toggle('brushing', L.type === 'paint'); if (L.type !== 'paint') hideRing3();
     kids.push(h('div.ml-ptitle', {}, h('span', { html: icon(LICON[L.type], 16) }), h('b', { text: L.name }), h('span.dim', { text: def.label })), note(def.desc, 'dim'));
     const users = usersOf(d, L.uid);
     if (users.length) kids.push(note('Used by ' + users.map((x) => esc(x.name)).join(', ') + (L.on ? '' : '. Hidden, it only feeds them.'), 'dim'));
@@ -744,7 +744,28 @@ function brushAdjust(e: PointerEvent, el: HTMLElement): boolean {
   return true;
 }
 /** The brush's outline over the tile view. */
-function ringAt(x: number, y: number) { ring({ clientX: x, clientY: y } as PointerEvent); }
+/** The brush on the 3D preview: Texture Painting's surface cursor (ring and hardness disc), laid on the shape where
+ *  the pointer is, as big as the brush is on the tile there. */
+let ring3: ReturnType<typeof makeBrushRing> | null = null;
+function hideRing3() { if (ring3 && ring3.ring.visible) { ring3.ring.visible = ring3.inner.visible = false; requestRender(); } }
+function ring3d(ev: PointerEvent) {
+  const L = selLayer(); if (!L || L.type !== 'paint' || !scene || !ML.maps || (ev.buttons & 6) || ev.altKey) { hideRing3(); return; }
+  const r = el3d.getBoundingClientRect(); if (ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom) { hideRing3(); return; }
+  ray.setFromCamera(new THREE.Vector2(((ev.clientX - r.left) / r.width) * 2 - 1, 1 - ((ev.clientY - r.top) / r.height) * 2), cam);
+  const hit = ray.intersectObject(mesh, false)[0]; if (!hit || !hit.face || !hit.uv) { hideRing3(); return; }
+  if (!ring3) { ring3 = makeBrushRing(); scene.add(ring3.ring, ring3.inner); }
+  // world size of one tile at the hit: from the triangle's area in the world and in tile units
+  const g = mesh.geometry; const P = g.attributes.position, U = g.attributes.uv; const [tx, ty] = shapeTile(ML.shape); const k = ML.tiling;
+  const f = hit.face; const w = [f.a, f.b, f.c].map((i) => new THREE.Vector3().fromBufferAttribute(P, i).applyMatrix4(mesh.matrixWorld));
+  const t = [f.a, f.b, f.c].map((i) => [U.getX(i) * tx * k, U.getY(i) * ty * k]);
+  const aw = new THREE.Vector3().crossVectors(w[1].clone().sub(w[0]), w[2].clone().sub(w[0])).length();
+  const at = Math.abs((t[1][0] - t[0][0]) * (t[2][1] - t[0][1]) - (t[2][0] - t[0][0]) * (t[1][1] - t[0][1]));
+  const perTile = at > 1e-12 ? Math.sqrt(aw / at) : 1;
+  const n = f.normal.clone().transformDirection(mesh.matrixWorld);
+  if (n.dot(ray.ray.direction) > 0) n.negate();   // facing the camera
+  placeBrushRing(ring3, hit.point, n, ((L.p.bSize ?? 0.03) / 2) * perTile, L.p.bHard ?? 0.5); requestRender();
+}
+function ringAt(x: number, y: number) { const e = { clientX: x, clientY: y, buttons: 0, altKey: false } as PointerEvent; ring(e); ring3d(e); }
 function ring(ev: PointerEvent) {
   const L = selLayer(); if (!L || L.type !== 'paint') { ringEl.hidden = true; return; }
   const r = el2d.getBoundingClientRect(); if (ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom) { ringEl.hidden = true; return; }
@@ -753,6 +774,7 @@ function ring(ev: PointerEvent) {
 }
 function wireViews() {
   el2d.addEventListener('pointermove', ring); el2d.addEventListener('pointerleave', () => (ringEl.hidden = true));
+  el3d.addEventListener('pointermove', ring3d); el3d.addEventListener('pointerleave', hideRing3);
   el3d.addEventListener('pointerdown', (e) => {
     if (brushAdjust(e, el3d) || paintStroke(e, el3d, uv3d)) return;
     e.preventDefault(); el3d.setPointerCapture(e.pointerId);
@@ -849,7 +871,7 @@ function unloadGpu() {
   if (scene) {
     mat.dispose(); quadMat.dispose(); quad.geometry.dispose();
     for (const g of geos.values()) g.dispose(); geos.clear();
-    scene = null;
+    scene = null; ring3 = null;   // the cursor went with the scene
   }
   picRT?.dispose(); picRT = null; trimPool(); trimTileFx();
 }
@@ -972,4 +994,4 @@ const testPixels = (d: MatDoc, n = 128, o: Parameters<typeof buildStack>[2] = {}
   for (const k of ['color', 'rough', 'metal', 'normal', 'ao'] as const) out[k] = readRT(m[k], n, n);
   disposeMaps(m); return out;
 };
-export const mlTest = { nodes: testNodes, pixels: testPixels, pack: async () => (await packMaterial(ML.doc!, await previewPng())).blob, openBlob: (b: Blob) => openProjectBlob(b, null), state: () => ML, probe: async (u: string) => { const m = await import('../core/textures'); const t = m.getTex(u); return { has: !!t, err: m.texError(u), w: (t?.image as any)?.width }; }, insert, imageLayer, newLayer, changed: () => changed(true), renderTop, setEnv, setShape };
+export const mlTest = { nodes: testNodes, pixels: testPixels, ring3: () => (ring3 ? { on: ring3.ring.visible, r: ring3.ring.scale.x, inScene: !!ring3.ring.parent } : null), pack: async () => (await packMaterial(ML.doc!, await previewPng())).blob, openBlob: (b: Blob) => openProjectBlob(b, null), state: () => ML, probe: async (u: string) => { const m = await import('../core/textures'); const t = m.getTex(u); return { has: !!t, err: m.texError(u), w: (t?.image as any)?.width }; }, insert, imageLayer, newLayer, changed: () => changed(true), renderTop, setEnv, setShape };

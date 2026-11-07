@@ -252,6 +252,22 @@ function brushAlphaTex() { const al = S.brush.alpha; if (!al) return null; const
 function setAlphaPrev(m: THREE.Mesh, tex: THREE.Texture) { const u = (m.material as THREE.ShaderMaterial).uniforms; u.uTex.value = tex; u.uA.value = S.brush.alpha?.useAlphaChannel ? 1 : 0; m.visible = true; }
 const ringIn = new THREE.Mesh(new THREE.RingGeometry(0, 1, 48), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.07, depthTest: false, side: THREE.DoubleSide }));
 ringIn.renderOrder = 29; ringIn.visible = false; scene.add(ringIn);
+/** The brush cursor's look on a surface, for other 3D views (Material Lab's preview): the same ring and the faint
+ *  inner disc that shows the hardness. Both lie in their XY plane with radius 1; place them with placeBrushRing. */
+export function makeBrushRing() {
+  const ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, depthTest: false, side: THREE.DoubleSide }));
+  const inner = new THREE.Mesh(ringIn.geometry, (ringIn.material as THREE.Material).clone());
+  ring.renderOrder = 30; inner.renderOrder = 29; ring.visible = inner.visible = false; ring.frustumCulled = inner.frustumCulled = false;
+  return { ring, inner };
+}
+/** Lay the cursor on a surface: at `pos` (world), facing `n`, radius `r` (world), the inner disc at `hardness`. */
+export function placeBrushRing(c: { ring: THREE.Mesh; inner: THREE.Mesh }, pos: THREE.Vector3, n: THREE.Vector3, r: number, hardness: number) {
+  const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), n.clone().normalize());
+  const p = pos.clone().addScaledVector(n, r * 0.02);
+  c.ring.position.copy(p); c.ring.quaternion.copy(q); c.ring.scale.setScalar(r);
+  c.inner.position.copy(p); c.inner.quaternion.copy(q); c.inner.scale.setScalar(r * Math.max(0.02, hardness));
+  c.ring.visible = c.inner.visible = true;
+}
 function hideRings() { rings.forEach((r) => (r.visible = false)); alphaPrev.forEach((m) => (m.visible = false)); ringIn.visible = false; }
 
 /** Symmetry planes, cut lines, radial axis and handles live in ./symmetry. */
