@@ -9,6 +9,7 @@
 import { Graph, ProcDef, ProcOut, EXTRA_DEFS, PROC_DEFS, procDefaults } from './engine';
 import { getTex } from '../core/textures';
 import { api } from '../io/api';
+import { drawStrokes, type TileStroke } from './strokes';
 
 export type Ch = 'color' | 'rough' | 'metal' | 'height' | 'ao';
 export const CHS: Ch[] = ['color', 'rough', 'metal', 'height', 'ao'];
@@ -92,7 +93,7 @@ export function buildGen(g: Graph, ref: { id: string; p: Record<string, any> }):
 }
 
 // ---------------------------------------------------------------- layers
-export type LType = 'material' | 'fill' | 'transform' | 'chswitch' | 'colorize' | 'levels' | 'hsl' | 'variation' | 'blur' | 'warp';
+export type LType = 'material' | 'image' | 'paint' | 'scatter' | 'fill' | 'transform' | 'chswitch' | 'colorize' | 'levels' | 'hsl' | 'variation' | 'blur' | 'warp';
 export interface MaskDef { type: 'none' | 'gen' | 'height' | 'edges' | 'cavity' | 'channel'; gen?: { id: string; p: Record<string, any> }; ch?: Ch; lo: number; hi: number; invert: boolean; breakup: number; bscale: number; bseed: number }
 export interface MLayer { uid: number; type: LType; name: string; on: boolean; opacity: number; blend: number; ch: Record<Ch, boolean>; p: Record<string, any>; mask: MaskDef }
 export interface MatDoc { v: 1; kind: 'material-stack'; name: string; size: number; seed: number; relief: number; aoStr: number; layers: MLayer[] }
@@ -101,12 +102,30 @@ export const BLENDS = ['Normal', 'Multiply', 'Add', 'Subtract', 'Lighten', 'Dark
 const CH_OPTS = [{ v: 'color', l: 'Base colour (brightness)' }, { v: 'color.r', l: 'Base colour red' }, { v: 'color.g', l: 'Base colour green' }, { v: 'color.b', l: 'Base colour blue' }, { v: 'rough', l: 'Roughness' }, { v: 'metal', l: 'Metallic' }, { v: 'height', l: 'Height' }, { v: 'ao', l: 'Occlusion' }];
 const OUT_OPTS = CHS.map((c) => ({ v: c, l: CH_LABEL[c] }));
 
-export interface LDef { type: LType; label: string; cat: 'Material' | 'Generator' | 'Filter'; desc: string; icon: string; params: PSpec[]; channels: boolean; defCh: Ch[] }
+export interface LDef { type: LType; label: string; cat: 'Material' | 'Generator' | 'Filter' | 'Paint'; desc: string; icon: string; params: PSpec[]; channels: boolean; defCh: Ch[] }
 export const LTYPES: LDef[] = [
   { type: 'material', label: 'Material', cat: 'Material', icon: 'sphere', desc: 'A material: plain values, a Library material or a built-in procedural one', channels: true, defCh: [...CHS],
     params: [sel('src', 'Source', 'plain', [{ v: 'plain', l: 'Plain' }, { v: 'lib', l: 'Library material' }, { v: 'proc', l: 'Built-in procedural' }]),
       col('color', 'Base colour', '#8a8a8a', { show: (p) => p.src === 'plain' }), num('rough', 'Roughness', 0.5, 0, 1, { show: (p) => p.src === 'plain' }), num('metal', 'Metallic', 0, 0, 1, { show: (p) => p.src === 'plain' }), num('height', 'Height', 0.5, 0, 1, { show: (p) => p.src === 'plain' }),
       int('rep', 'Tiling', 1, 1, 16, { show: (p) => p.src !== 'plain', title: 'How many times it repeats across the tile' })] },
+  { type: 'image', label: 'Image to material', cat: 'Material', icon: 'texture', desc: 'A material from a photo: its colour with the lighting evened out, height and roughness worked out from it, made to tile', channels: true, defCh: [...CHS],
+    params: [int('rep', 'Tiling', 1, 1, 16, { title: 'How many times the picture repeats across the tile' }),
+      { k: 'tile', label: 'Make it tile', kind: 'bool', def: true, title: 'Blend the picture’s edges into a copy moved by half a tile, so it repeats without seams' },
+      num('seamW', 'Seam width', 0.18, 0.02, 0.5, { show: (p) => !!p.tile, title: 'How far in from the edges the blend reaches' }), num('seamIrr', 'Seam irregularity', 0.6, 0, 1, { show: (p) => !!p.tile }),
+      num('delight', 'Even out lighting', 0.7, 0, 1, { group: 'Colour', title: 'Takes out shadows and bright spots baked into the photo' }), num('dlRad', 'Lighting size', 0.12, 0.02, 0.4, { group: 'Colour', title: 'How large the light changes are that get evened out' }),
+      num('hStr', 'Height strength', 0.6, 0, 1, { group: 'Height' }), num('hDetail', 'Detail size', 0.01, 0.002, 0.08, { group: 'Height', title: 'Smaller: only fine detail; larger: bigger shapes too' }),
+      num('hLarge', 'Large shapes', 0.3, 0, 1, { group: 'Height', title: 'How much the overall brightness counts as height (light: high)' }), { k: 'hInv', label: 'Dark is high', kind: 'bool', def: false, group: 'Height' },
+      num('rLo', 'Roughness in dark parts', 0.85, 0, 1, { group: 'Roughness' }), num('rHi', 'Roughness in light parts', 0.55, 0, 1, { group: 'Roughness' }), num('metal', 'Metallic', 0, 0, 1, { group: 'Roughness' })] },
+  { type: 'paint', label: 'Paint', cat: 'Paint', icon: 'brush', desc: 'Paint on the tile with a brush (on the tile view or on the preview shape); strokes cross the edges seamlessly', channels: true, defCh: ['color', 'rough', 'height'],
+    params: [col('color', 'Base colour', '#c03020'), num('rough', 'Roughness', 0.5, 0, 1), num('metal', 'Metallic', 0, 0, 1), num('height', 'Height', 0.7, 0, 1),
+      num('bSize', 'Brush size', 0.03, 0.002, 0.3, { group: 'Brush', title: 'In tile widths' }), num('bHard', 'Hardness', 0.5, 0, 1, { group: 'Brush' }), num('bFlow', 'Flow', 1, 0.05, 1, { group: 'Brush' })] },
+  { type: 'scatter', label: 'Scatter', cat: 'Generator', icon: 'particle', desc: 'Throw pictures or shapes over the tile (leaves, pebbles, rivets, decals), each a little different, optionally only in the low spots', channels: true, defCh: ['color', 'rough', 'height'],
+    params: [sel('src', 'Scatter', 'shape', [{ v: 'shape', l: 'A shape' }, { v: 'pic', l: 'A picture from the Library' }]), sel('shape', 'Shape', 1, [{ v: 0, l: 'Disc / rivet' }, { v: 1, l: 'Leaf' }, { v: 2, l: 'Pebble' }], { show: (p) => p.src !== 'pic' }),
+      int('count', 'Count across', 8, 1, 64, { title: 'Cells across the tile' }), int('per', 'Per cell', 2, 1, 4), num('size', 'Size', 0.9, 0.05, 3), num('sizeRnd', 'Size random', 0.4, 0, 1),
+      num('rotRnd', 'Rotation random', 1, 0, 1), num('posRnd', 'Position random', 1, 0, 1), num('low', 'Only in low spots', 0, 0, 1, { title: 'Keeps them to the low parts of the material below (leaves in the gaps)' }),
+      num('lumRnd', 'Brightness random', 0.3, 0, 1), seed(),
+      col('tint', 'Colour', '#6b8a2c', { group: 'Look', show: (p) => p.src !== 'pic', title: 'A picture keeps its own colours' }), num('rough', 'Roughness', 0.7, 0, 1, { group: 'Look' }), num('metal', 'Metallic', 0, 0, 1, { group: 'Look' }),
+      num('hAmt', 'Height', 0.3, 0, 1, { group: 'Look', title: 'How much they stand up from the surface' }), num('hRnd', 'Height random', 0.3, 0, 1, { group: 'Look' })] },
   { type: 'fill', label: 'Fill', cat: 'Generator', icon: 'fill', desc: 'A texture generator written into the channels you choose', channels: true, defCh: ['color', 'rough', 'height'],
     params: [sel('use', 'Use the pattern as', 'values', [{ v: 'values', l: 'Values (from low to high)' }, { v: 'mask', l: 'A mask for the high values' }]),
       col('colA', 'Colour low', '#1a1a1a', { group: 'Values' }), col('colB', 'Colour high', '#d8d8d8', { group: 'Values' }),
@@ -154,6 +173,7 @@ const findLib = (id: string) => libIndexRef()?.materials?.find((m: any) => m.id 
 /** The image urls a stack needs (Library materials), so they can be loaded before it builds. */
 export function stackUrls(doc: MatDoc): string[] {
   const out: string[] = [];
+  for (const L of doc.layers) if (L.on && (L.type === 'image' || L.type === 'scatter') && L.p.picUrl) out.push(L.p.picUrl);
   for (const L of doc.layers) if (L.on && L.type === 'material' && L.p.src === 'lib' && L.p.libId) {
     const m = findLib(L.p.libId); if (!m) continue;
     for (const rel of Object.values(m.maps || {})) out.push(api.libUrl(rel as string));
@@ -212,6 +232,45 @@ function applyLayer(g: Graph, L: MLayer, s: St) {
       if (src.nrm != null) s.nrm = s.nrm == null ? (mask == null && op >= 1 ? src.nrm : g.blend(g.constant('#8080ff'), src.nrm, 0, op, mask)) : g.blend(s.nrm, src.nrm, 0, op, mask);
       break;
     }
+    case 'image': {
+      const url = p.picUrl ? p.picUrl : null; const tex = url ? getTex(url) : null;
+      let img = g.image(tex, [p.rep || 1, p.rep || 1]);
+      if (p.tile) img = g.seam(img, p.seamW ?? 0.18, p.seamIrr ?? 0.6);
+      const lum = g.levels(img, 0, 1, { ch: 4 });
+      const col = (p.delight ?? 0) > 0 ? g.delight(img, g.blur(lum, p.dlRad ?? 0.12), p.delight) : img;
+      const lumD = (p.delight ?? 0) > 0 ? g.levels(col, 0, 1, { ch: 4 }) : lum;
+      let hgt = g.hipass(lumD, g.blur(lumD, p.hDetail ?? 0.01), 1.5 + 4 * (p.hStr ?? 0.6));
+      if ((p.hLarge ?? 0) > 0) hgt = g.blend(hgt, lumD, 6, p.hLarge);
+      if (p.hInv) hgt = g.invert(hgt);
+      hgt = g.mix(g.constant(0.5), hgt, g.constant(Math.min(1, (p.hStr ?? 0.6) * 1.5)));
+      const rough = g.mix(g.constant(+(p.rLo ?? 0.85)), g.constant(+(p.rHi ?? 0.55)), lumD);
+      const src: Partial<St> = { color: col, rough, metal: g.constant(+(p.metal ?? 0)), height: hgt };
+      for (const c of CHS) if (L.ch[c]) put(c, src[c]);
+      break;
+    }
+    case 'paint': {
+      const strokes = (p.strokes || []) as TileStroke[];
+      if (!strokes.length) break;
+      const cov = g.custom((rt) => drawStrokes(strokes, rt));
+      const m = mask == null ? cov : g.blend(mask, cov, 1, 1);
+      const val: Record<Ch, any> = { color: p.color, rough: p.rough, metal: p.metal, height: p.height, ao: 1 };
+      for (const c of CHS) if (L.ch[c]) put(c, g.constant(c === 'color' ? val.color : +val[c]), m);
+      break;
+    }
+    case 'scatter': {
+      const tex = p.src === 'pic' && p.picUrl ? getTex(p.picUrl) : null;
+      const o = { tex, below: (p.low ?? 0) > 0 ? s.height : undefined, count: p.count, per: p.per, size: p.size, sizeRnd: p.sizeRnd, rotRnd: p.rotRnd, posRnd: p.posRnd, low: p.low, shape: p.shape, lumRnd: p.lumRnd, hRnd: p.hRnd, seed: p.seed };
+      const a = g.scatter(o, 0); const cov = g.levels(a, 0, 1, { ch: 0 }); const hgt = g.levels(a, 0, 1, { ch: 1 });
+      const m = mask == null ? cov : g.blend(mask, cov, 1, 1);
+      const colr = tex ? g.scatter(o, 1) : g.blend(g.constant(p.tint || '#6b8a2c'), g.scatter({ ...o, tex: null }, 1), 1, 1);
+      if (L.ch.color) put('color', colr, m);
+      if (L.ch.rough) put('rough', g.constant(+(p.rough ?? 0.7)), m);
+      if (L.ch.metal) put('metal', g.constant(+(p.metal ?? 0)), m);
+      if (L.ch.ao) put('ao', g.constant(1), m);
+      // they stand up from whatever is under them
+      if (L.ch.height) s.height = g.blend(s.height, hgt, 2, (p.hAmt ?? 0.3) * op, m);
+      break;
+    }
     case 'fill': {
       const v = buildGen(g, p.gen || { id: 'tile', p: {} });
       const lo: Record<Ch, any> = { color: p.colA, rough: p.roughA, metal: p.metalA, height: p.hA, ao: p.aoA };
@@ -255,10 +314,17 @@ function applyLayer(g: Graph, L: MLayer, s: St) {
     case 'warp': { const n = g.noise(p.scale || 6, 4, 0.5, p.seed || 0); for (const c of CHS) if (L.ch[c]) put(c, g.warp(s[c], n, p.amount || 0.03)); if (s.nrm != null) s.nrm = g.warp(s.nrm, n, p.amount || 0.03); break; }
   }
 }
-/** Build a stack into the graph; `upTo` stops after that layer (for "show this layer"). */
-export function buildStack(doc: MatDoc, g: Graph, upTo = Infinity): ProcOut {
+/** Build a stack into the graph. `upTo` stops after that layer (solo), `skip` leaves one out (compare), `maskOf`
+ *  shows that layer's mask as the base colour (mask view). */
+export function buildStack(doc: MatDoc, g: Graph, o: { upTo?: number; skip?: number; maskOf?: number } = {}): ProcOut {
   const s: St = { color: g.constant('#808080'), rough: g.constant(0.5), metal: g.constant(0), height: g.constant(0.5), ao: g.constant(1) };
-  doc.layers.forEach((L, i) => { if (i <= upTo && L.on) applyLayer(g, L, s); });
+  let shown: number | null = null;
+  doc.layers.forEach((L, i) => {
+    if (i > (o.upTo ?? Infinity) || i === o.skip || !L.on) return;
+    if (i === o.maskOf) { const m = maskOf(g, L, s); shown = m ?? g.constant(1); if (L.type === 'paint' && (L.p.strokes || []).length) { const st = L.p.strokes as TileStroke[]; const cov = g.custom((rt) => drawStrokes(st, rt)); shown = m == null ? cov : g.blend(m, cov, 1, 1); } }
+    applyLayer(g, L, s);
+  });
+  if (shown != null) { const v = shown; return { color: v, rough: g.constant(1), metal: g.constant(0), height: g.constant(0.5), normal: g.constant('#8080ff'), ao: g.constant(1), relief: 0 }; }
   let normal = g.normal(s.height, doc.relief ?? 1);
   if (s.nrm != null) normal = g.nblend(s.nrm, normal);
   const ao = g.blend(g.ao(s.height, 0.012, doc.aoStr ?? 1), s.ao, 1, 1);

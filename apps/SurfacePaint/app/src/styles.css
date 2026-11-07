@@ -1432,9 +1432,9 @@ body.ml-on .toolprops { visibility: hidden; overflow: hidden; min-height: 0; hei
 .ml-div { width: 1px; background: var(--line); }
 .ml-view[data-view="3d"] .ml-2d, .ml-view[data-view="3d"] .ml-div { display: none; }
 .ml-view[data-view="2d"] .ml-3d, .ml-view[data-view="2d"] .ml-div { display: none; }
-.ml-tabs { position: absolute; left: 0; right: 0; bottom: 0; display: flex; gap: 2px; padding: 4px 6px; background: rgba(28,28,28,.92); border-top: 1px solid var(--line); cursor: default; }
-.ml-tabs .grow { flex: 1; }
-.ml-tab { white-space: nowrap; background: none; border: 1px solid transparent; border-radius: var(--r); color: var(--muted); padding: 3px 9px; font-size: 11.5px; }
+.ml-tabs { position: absolute; left: 0; right: 0; bottom: 0; display: flex; flex-wrap: wrap; gap: 2px; padding: 4px 6px; background: rgba(28,28,28,.92); border-top: 1px solid var(--line); cursor: default; }
+.ml-tabs .grow { flex: 0 0 10px; }
+.ml-tab { white-space: nowrap; background: none; border: 1px solid transparent; border-radius: var(--r); color: var(--muted); padding: 3px 7px; font-size: 11.5px; }
 .ml-tab:hover { color: var(--text-hi); }
 .ml-tab.on { background: var(--field); border-color: var(--line-2); color: var(--text-hi); }
 .ml-stat { position: absolute; left: 10px; bottom: 8px; font-size: 11px; color: var(--faint); pointer-events: none; }
@@ -1500,3 +1500,7 @@ body.ml-on .toolprops { visibility: hidden; overflow: hidden; min-height: 0; hei
 .idd span { flex: 1; text-align: left; }
 .idd:hover { border-color: var(--accent); }
 .idd-row { min-height: 26px; }
+.ml-split { position: absolute; top: 0; bottom: 34px; width: 14px; margin-left: -7px; cursor: ew-resize; z-index: 2; }
+.ml-split::before { content: ''; position: absolute; left: 6px; top: 0; bottom: 0; width: 2px; background: var(--amber); box-shadow: 0 0 4px rgba(0,0,0,.6); }
+.ml-split::after { content: '⟷'; position: absolute; left: -6px; top: 50%; width: 26px; height: 18px; margin-top: -9px; border-radius: 9px; background: var(--amber); color: #111; font-size: 12px; line-height: 18px; text-align: center; }
+.ml-ring { position: absolute; border: 1px solid rgba(255,255,255,.85); border-radius: 50%; box-shadow: 0 0 0 1px rgba(0,0,0,.5); pointer-events: none; z-index: 2; }

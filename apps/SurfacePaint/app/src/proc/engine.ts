@@ -223,10 +223,52 @@ const OPS: Record<string, THREE.ShaderMaterial> = {
   // two normal maps together (detail on top of a base), whiteout blend
   nblend: op(`uniform sampler2D uA, uB; void main(){ vec3 a = texture2D(uA, vUv).rgb*2.0 - 1.0, b = texture2D(uB, vUv).rgb*2.0 - 1.0;
     gl_FragColor = vec4(normalize(vec3(a.xy + b.xy, a.z*b.z))*0.5 + 0.5, 1.0); }`, { uA: T(), uB: T() }),
+  // make a picture tile: towards the edges it fades into a copy moved by half a tile (whose edges meet), along an
+  // uneven line so the join does not read as a cross
+  seam: op(`uniform sampler2D uA; uniform float uW, uIrr;
+    void main(){ vec2 e = min(vUv, 1.0 - vUv); float d = min(e.x, e.y);
+      float n = (fbm(vUv, vec2(6.0), 4, 0.55) - 0.5)*uIrr*uW*2.0;
+      float w = 1.0 - smoothstep(uW*0.35, uW, d + n);
+      vec4 a = texture2D(uA, vUv), b = texture2D(uA, fract(vUv + 0.5)); gl_FragColor = mix(a, b, w); }`, { uA: T(), uW: V(0.15), uIrr: V(0.6) }),
+  // take the lighting out of a photo: divide by its blurred brightness (uB), towards the picture's average grey
+  delight: op(`uniform sampler2D uA, uB; uniform float uAmt;
+    void main(){ vec3 c = texture2D(uA, vUv).rgb; vec3 lin = pow(c, vec3(2.2)); float l = max(pow(texture2D(uB, vUv).r, 2.2), 0.02);
+      vec3 d = lin*(0.22/l); vec3 o = pow(clamp(mix(lin, d, uAmt), 0.0, 1.0), vec3(1.0/2.2)); gl_FragColor = vec4(o, 1.0); }`, { uA: T(), uB: T(), uAmt: V(0.8) }),
+  // fine detail of a grey map: 0.5 + (a − blurred a) × strength
+  hipass: op(`uniform sampler2D uA, uB; uniform float uK;
+    void main(){ float v = 0.5 + (texture2D(uA, vUv).r - texture2D(uB, vUv).r)*uK; gl_FragColor = vec4(vec3(clamp(v, 0.0, 1.0)), 1.0); }`, { uA: T(), uB: T(), uK: V(4) }),
+  // scatter: pictures or shapes thrown over the tile, uCount cells across with uPer in each, each with its own size,
+  // turn, place and brightness; uLow keeps them to the low spots of uBelow. uOut 0: R coverage, G height, B random;
+  // uOut 1: the picture's colour
+  scatter: op(`uniform sampler2D uSrc, uBelow; uniform float uHasSrc, uHasBelow, uCount, uPer, uSize, uSizeRnd, uRotRnd, uPosRnd, uLow, uShape, uLumRnd, uHRnd, uOut;
+    float shape(vec2 q, float r){ // q in −1…1
+      if(uShape < 0.5) return smoothstep(1.0, 0.85, length(q));                                                           // disc
+      if(uShape < 1.5){ float w = 0.42*(1.0 - q.y*q.y); float m = smoothstep(w, w - 0.08, abs(q.x)); return m*(1.0 - 0.25*smoothstep(0.03, 0.0, abs(q.x))); }   // leaf with a midrib
+      float a = atan(q.y, q.x); float rr = 0.82 + 0.1*sin(a*3.0 + r*6.0) + 0.06*sin(a*5.0 + r*11.0); return smoothstep(rr, rr - 0.12, length(q));   // pebble
+    }
+    void main(){
+      vec2 p = vUv*uCount; vec2 base = floor(p); float best = -1.0; vec4 o0 = vec4(0.0), o1 = vec4(0.0);
+      for(int y = -1; y <= 1; y++) for(int x = -1; x <= 1; x++) for(int k = 0; k < 4; k++){
+        if(float(k) >= uPer) break;
+        vec2 c = base + vec2(float(x), float(y)); vec2 key = mod(c, vec2(uCount)) + float(k)*17.31;
+        vec2 r1 = hash22(key + 0.37), r2 = hash22(key + 9.1); float r3 = hash12(key + 4.4), ord = hash12(key + 2.2);
+        vec2 ctr = c + 0.5 + (r1 - 0.5)*uPosRnd;
+        if(uHasBelow > 0.5 && uLow > 0.0){ float hb = texture2D(uBelow, fract(ctr/uCount)).r; if(hb > 1.0 - uLow*0.75 + (r3 - 0.5)*0.15) continue; }
+        float sz = 0.5*uSize*(1.0 - uSizeRnd*r2.x); float a = (r2.y - 0.5)*6.2831853*uRotRnd;
+        vec2 q = (p - ctr)/max(sz, 1e-4); q = vec2(cos(a)*q.x + sin(a)*q.y, -sin(a)*q.x + cos(a)*q.y);
+        if(abs(q.x) > 1.0 || abs(q.y) > 1.0) continue;
+        vec4 t = vec4(1.0); float al;
+        if(uHasSrc > 0.5){ t = texture2D(uSrc, q*0.5 + 0.5); al = t.a; } else al = shape(q, r3);
+        if(al < 0.5 || ord <= best) continue;
+        best = ord; float lum = 1.0 - uLumRnd*r3; float hgt = (1.0 - uHRnd*r2.x)*(uHasSrc > 0.5 ? 1.0 : sqrt(max(0.0, 1.0 - dot(q, q))*0.9 + 0.1));
+        o0 = vec4(al, hgt, ord, 1.0); o1 = vec4(t.rgb*lum, 1.0);
+      }
+      gl_FragColor = uOut < 0.5 ? o0 : o1;
+    }`, { uSrc: T(), uBelow: T(), uHasSrc: V(0), uHasBelow: V(0), uCount: V(8), uPer: V(1), uSize: V(0.8), uSizeRnd: V(0.3), uRotRnd: V(1), uPosRnd: V(1), uLow: V(0), uShape: V(0), uLumRnd: V(0.2), uHRnd: V(0.3), uOut: V(0) }),
 };
 
 // ---------------------------------------------------------------- graph
-export interface PNode { op: string; ins: Record<string, number>; u: Record<string, any>; hf: boolean }
+export interface PNode { op: string; ins: Record<string, number>; u: Record<string, any>; hf: boolean; /** drawn by code instead of a shader pass */ fn?: (rt: RT, n: number) => void }
 export class Graph {
   nodes: PNode[] = [];
   seed = 0;
@@ -273,6 +315,18 @@ export class Graph {
   }
   /** Normal detail `b` on top of normal `a`. */
   nblend(a: number, b: number) { return this.add('nblend', { uA: a, uB: b }, {}, false); }
+  /** A map drawn by `fn` into a cleared target (painted strokes). */
+  custom(fn: (rt: RT, n: number) => void) { this.nodes.push({ op: 'custom', ins: {}, u: {}, hf: false, fn }); return this.nodes.length - 1; }
+  /** Make a picture tile (see the 'seam' op): `width` how far in from the edges, `irregular` how uneven the join is. */
+  seam(a: number, width = 0.15, irregular = 0.6) { return this.add('seam', { uA: a }, { uW: width, uIrr: irregular }, false); }
+  /** Even out a photo's lighting with its blurred brightness `low`. */
+  delight(a: number, low: number, amount = 0.8) { return this.add('delight', { uA: a, uB: low }, { uAmt: amount }, false); }
+  hipass(a: number, blurred: number, k = 4) { return this.add('hipass', { uA: a, uB: blurred }, { uK: k }); }
+  /** Pictures or shapes thrown over the tile (see the 'scatter' op); `out` 0 coverage/height/random, 1 colour. */
+  scatter(o: { tex?: THREE.Texture | null; below?: number; count: number; per?: number; size?: number; sizeRnd?: number; rotRnd?: number; posRnd?: number; low?: number; shape?: number; lumRnd?: number; hRnd?: number; seed?: number }, out: 0 | 1) {
+    return this.add('scatter', o.below != null ? { uBelow: o.below } : {}, { uSrc: o.tex || null, uHasSrc: o.tex ? 1 : 0, uHasBelow: o.below != null ? 1 : 0, uCount: Math.max(1, Math.round(o.count)), uPer: Math.max(1, Math.min(4, Math.round(o.per ?? 1))),
+      uSize: o.size ?? 0.8, uSizeRnd: o.sizeRnd ?? 0.3, uRotRnd: o.rotRnd ?? 1, uPosRnd: o.posRnd ?? 1, uLow: o.low ?? 0, uShape: o.shape ?? 0, uLumRnd: o.lumRnd ?? 0.2, uHRnd: o.hRnd ?? 0.3, uOut: out, uSeed: this.seed + (o.seed ?? 0) }, out === 0);
+  }
   /** A plain colour (hex) or grey. */
   constant(c: string | number) { const v = typeof c === 'number' ? new THREE.Vector4(c, c, c, 1) : (() => { const x = new THREE.Color(c); return new THREE.Vector4(x.r, x.g, x.b, 1); })(); return this.add('constant', {}, { uC: v }, false); }
   warp(a: number, by: number, amount: number) { return this.add('warp', { uA: a, uB: by }, { uAmt: amount }); }
@@ -329,6 +383,7 @@ function run(g: Graph, n: number, keep: Set<number>, each?: (i: number, rt: RT) 
   for (const nd of N) for (const i of Object.values(nd.ins)) uses[i]++;
   const rts: (RT | null)[] = new Array(N.length).fill(null);
   N.forEach((nd, i) => {
+    if (nd.fn) { const rt = take(n, nd.hf); nd.fn(rt, n); rts[i] = rt; each?.(i, rt); return; }
     const m = OPS[nd.op]; const u = m.uniforms as any;
     for (const [k, v] of Object.entries(nd.u)) { if (!u[k]) continue; if (v instanceof THREE.Vector2 || v instanceof THREE.Vector3 || v instanceof THREE.Vector4 || v instanceof THREE.Matrix2) u[k].value.copy(v); else if (Array.isArray(v)) v.forEach((x: any, j: number) => u[k].value[j].copy(x)); else u[k].value = v; }
     if (u.uTx) u.uTx.value = 1 / n;

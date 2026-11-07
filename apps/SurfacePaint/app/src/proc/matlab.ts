@@ -6,6 +6,9 @@
 // to Library makes it a material for model texturing; Export maps writes the PNG files.
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
+import { EXRLoader } from 'three/examples/jsm/loaders/EXRLoader.js';
+import { previewGeometry, previewTiling, ensurePreviewModel, previewOptions } from '../library/previewmodels';
 import { h, bus } from '../util';
 import { icon } from '../ui/icons';
 import { toast } from '../ui/toast';
@@ -28,15 +31,18 @@ import { confirmDiscard } from '../ui/dialogs';
 export { TEMPLATES };
 
 type View = 'split' | '3d' | '2d';
-type Shape = 'sphere' | 'cloth' | 'cube' | 'cylinder' | 'plane';
+/** A built-in shape, or a preview model ('custom:…' / 'sample:…', like the Library's thumbnails). */
+type Shape = string;
+const BUILTIN = ['cloth', 'sphere', 'cube', 'cylinder', 'plane'];
 const ML = {
   active: false, doc: null as MatDoc | null, sel: null as number | null, maps: null as ProcMaps | null,
   view: 'split' as View, shape: 'cloth' as Shape, tiling: 2, ch2d: 'color' as 'color' | 'normal' | 'rough' | 'metal' | 'height' | 'ao', show3x3: false,
   disp: true, buildMs: 0, savedName: null as string | null,
+  env: 'room', envBg: false, compare: false, split: 0.5, solo: false, maskView: false, erase: false, mapsB: null as ProcMaps | null,
   cam: { th: 0.6, ph: 1.2, dist: 5.4 }, light: 0.8, z2d: 1, pan: { x: 0, y: 0 },
 };
-try { const v = JSON.parse(localStorage.getItem('sp.matlab.view') || '{}'); Object.assign(ML, { view: v.view || ML.view, shape: v.shape || ML.shape, tiling: v.tiling || ML.tiling, disp: v.disp ?? ML.disp }); } catch { /* */ }
-const keepView = () => { try { localStorage.setItem('sp.matlab.view', JSON.stringify({ view: ML.view, shape: ML.shape, tiling: ML.tiling, disp: ML.disp })); } catch { /* */ } };
+try { const v = JSON.parse(localStorage.getItem('sp.matlab.view') || '{}'); Object.assign(ML, { view: v.view || ML.view, shape: v.shape || ML.shape, tiling: v.tiling || ML.tiling, disp: v.disp ?? ML.disp, env: v.env || 'room', envBg: !!v.envBg }); } catch { /* */ }
+const keepView = () => { try { localStorage.setItem('sp.matlab.view', JSON.stringify({ view: ML.view, shape: ML.shape, tiling: ML.tiling, disp: ML.disp, env: ML.env, envBg: ML.envBg })); } catch { /* */ } };
 export const matLabActive = () => ML.active;
 export const matLabState = () => ML;
 
@@ -53,7 +59,8 @@ function keepSel() { if (ML.doc && !ML.doc.layers.some((L) => L.uid === ML.sel))
 
 // ---------------------------------------------------------------- building
 let buildT = 0, fullT = 0; const PREV = 512;
-const tmpDef = (doc: MatDoc): ProcDef => ({ id: 'mlab', name: doc.name, group: '', desc: '', params: [], build: (_p, g) => buildStack(doc, g) });
+const tmpDef = (doc: MatDoc, o: Parameters<typeof buildStack>[2] = {}): ProcDef => ({ id: 'mlab', name: doc.name, group: '', desc: '', params: [], build: (_p, g) => buildStack(doc, g, o) });
+const selIndex = () => ML.doc ? ML.doc.layers.findIndex((L) => L.uid === ML.sel) : -1;
 function rebuild() {
   clearTimeout(buildT); clearTimeout(fullT);
   buildT = window.setTimeout(() => doBuild(Math.min(PREV, ML.doc?.size || PREV)), 10);
@@ -64,8 +71,12 @@ function doBuild(n: number) {
   for (const u of stackUrls(d)) void import('../core/textures').then((m) => m.getTex(u));
   const t0 = performance.now();
   try {
-    const maps = evaluate(tmpDef(d), { seed: d.seed }, n);
+    const i = selIndex();
+    const maps = evaluate(tmpDef(d, { upTo: ML.solo && i >= 0 ? i : undefined, maskOf: ML.maskView && i >= 0 ? i : undefined }), { seed: d.seed }, n);
     const old = ML.maps; ML.maps = maps; if (old) disposeMaps(old);
+    // compare: the same without the selected layer, beside it in the tile view (built small)
+    if (ML.compare && i >= 0) { const b = evaluate(tmpDef(d, { skip: i, upTo: ML.solo ? i : undefined }), { seed: d.seed }, Math.min(n, PREV)); if (ML.mapsB) disposeMaps(ML.mapsB); ML.mapsB = b; }
+    else if (ML.mapsB) { disposeMaps(ML.mapsB); ML.mapsB = null; }
     ML.buildMs = Math.round(performance.now() - t0); setMaterialMaps(); updStat(n);
   } catch (e) { console.error('Material Lab', e); }
   requestRender();
@@ -80,6 +91,7 @@ function loadDraft(): { doc: MatDoc; saved: string | null } | null { try { const
 let scene: THREE.Scene | null = null, cam: THREE.PerspectiveCamera, mesh: THREE.Mesh, mat: THREE.MeshStandardMaterial, key: THREE.DirectionalLight;
 let scene2: THREE.Scene, cam2: THREE.OrthographicCamera, quad: THREE.Mesh, quadMat: THREE.ShaderMaterial;
 const geos = new Map<Shape, THREE.BufferGeometry>();
+const envs = new Map<string, { env: THREE.Texture; bg: THREE.Texture | null }>();
 function clothGeometry() {
   // a cloth draped over a ball, with folds deepening towards the hem (like Sampler's preview)
   const g = new THREE.SphereGeometry(1, 192, 160, 0, Math.PI * 2, 0, Math.PI * 0.72); const p = g.attributes.position as THREE.BufferAttribute;
@@ -99,32 +111,64 @@ function geo(s: Shape) {
   else if (s === 'cloth') g = clothGeometry();
   else if (s === 'cube') g = new THREE.BoxGeometry(1.4, 1.4, 1.4, 96, 96, 96);
   else if (s === 'cylinder') g = new THREE.CylinderGeometry(0.75, 0.75, 1.7, 160, 96);
-  else { g = new THREE.PlaneGeometry(2.4, 2.4, 256, 256); g.rotateX(-Math.PI / 2 + 0.0001); }
+  else if (s === 'plane') { g = new THREE.PlaneGeometry(2.4, 2.4, 256, 256); g.rotateX(-Math.PI / 2 + 0.0001); }
+  else {
+    // one of your preview models (loaded by ensurePreviewModel), scaled to the preview's size
+    g = previewGeometry(s).clone(); g.computeBoundingSphere(); const bs = g.boundingSphere!;
+    g.translate(-bs.center.x, -bs.center.y, -bs.center.z); g.scale(1.25 / bs.radius, 1.25 / bs.radius, 1.25 / bs.radius);
+    if (!g.attributes.normal) g.computeVertexNormals();
+  }
   geos.set(s, g); return g;
 }
-const SHAPE_TILE: Record<Shape, [number, number]> = { sphere: [2, 1], cloth: [2, 1], cube: [1, 1], cylinder: [2, 1], plane: [1, 1] };
+const shapeTile = (s: Shape): [number, number] => (SHAPE_TILE[s] || previewTiling(s) || [1, 1]) as [number, number];
+async function setShape(s: Shape) {
+  if (!BUILTIN.includes(s)) { toast('Loading the preview model…'); if (!(await ensurePreviewModel(s))) { toast('Could not load that model', 'bad'); return; } }
+  ML.shape = s; keepView(); geos.get(s) || geo(s); setMaterialMaps(); requestRender();
+}
+/** The light around the preview: a room (default) or one of the Library's skies. */
+async function setEnv(id: string) {
+  if (!scene) setup();
+  let e = envs.get(id);
+  if (!e) {
+    const hd = library.index?.hdris.find((x) => x.id === id);
+    if (id === 'room' || !hd) { const pm = new THREE.PMREMGenerator(renderer); e = { env: pm.fromScene(new RoomEnvironment(), 0.04).texture, bg: null }; pm.dispose(); id = 'room'; }
+    else {
+      toast('Loading ' + hd.name + '…');
+      const url = api.libUrl(hd.path); const loader = hd.path.toLowerCase().endsWith('.exr') ? new EXRLoader() : new RGBELoader();
+      const tex: THREE.DataTexture = await (loader as any).loadAsync(url); tex.mapping = THREE.EquirectangularReflectionMapping;
+      const pm = new THREE.PMREMGenerator(renderer); e = { env: pm.fromEquirectangular(tex).texture, bg: tex }; pm.dispose();
+    }
+    envs.set(id, e);
+  }
+  ML.env = id; keepView();
+  scene!.environment = e.env; scene!.background = ML.envBg && e.bg ? e.bg : new THREE.Color('#2a2a2a'); scene!.backgroundBlurriness = 0.35;
+  requestRender();
+}
+const SHAPE_TILE: Record<string, [number, number]> = { sphere: [2, 1], cloth: [2, 1], cube: [1, 1], cylinder: [2, 1], plane: [1, 1] };
 function setup() {
   scene = new THREE.Scene(); scene.background = new THREE.Color('#2a2a2a');
-  const pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+  const pm = new THREE.PMREMGenerator(renderer); const room = pm.fromScene(new RoomEnvironment(), 0.04).texture; pm.dispose(); scene.environment = room; envs.set('room', { env: room, bg: null });
+  if (ML.env !== 'room') void setEnv(ML.env);
   key = new THREE.DirectionalLight(0xffffff, 1.6); scene.add(key, key.target);
   cam = new THREE.PerspectiveCamera(35, 1, 0.05, 50);
   mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 1 }); decodeSrgbMap(mat);
-  mesh = new THREE.Mesh(geo(ML.shape), mat); scene.add(mesh);
+  mesh = new THREE.Mesh(BUILTIN.includes(ML.shape) ? geo(ML.shape) : geo('cloth'), mat); scene.add(mesh);
+  if (!BUILTIN.includes(ML.shape)) void setShape(ML.shape);
   scene2 = new THREE.Scene(); cam2 = new THREE.OrthographicCamera(-1, 1, 1, -1, -1, 1);
   quadMat = new THREE.ShaderMaterial({
     vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix*modelViewMatrix*vec4(position, 1.0); }`,
-    fragmentShader: `uniform sampler2D uTex; uniform float uReps, uGrey; varying vec2 vUv;
-      void main(){ vec2 q = vUv*uReps; vec4 t = texture2D(uTex, fract(q)); vec3 c = uGrey > 0.5 ? vec3(t.r) : t.rgb;
+    fragmentShader: `uniform sampler2D uTex, uTexB; uniform float uReps, uGrey, uSplit; varying vec2 vUv;
+      void main(){ vec2 q = vUv*uReps; vec4 t = uSplit > 0.0 && gl_FragCoord.x < uSplit ? texture2D(uTexB, fract(q)) : texture2D(uTex, fract(q)); vec3 c = uGrey > 0.5 ? vec3(t.r) : t.rgb;
         // the tile's border when it is shown repeated
         vec2 e = abs(fract(q + 0.5) - 0.5); float edge = uReps > 1.5 ? (1.0 - smoothstep(0.0, fwidth(q.x)*1.5, min(e.x, e.y)))*0.35 : 0.0;
         gl_FragColor = vec4(mix(c, vec3(1.0, 0.75, 0.2), edge), 1.0); }`,
-    uniforms: { uTex: { value: null }, uReps: { value: 1 }, uGrey: { value: 0 } }, extensions: { derivatives: true } as any,
+    uniforms: { uTex: { value: null }, uTexB: { value: null }, uReps: { value: 1 }, uGrey: { value: 0 }, uSplit: { value: -1 } }, extensions: { derivatives: true } as any,
   });
   quad = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), quadMat); scene2.add(quad);
 }
 function setMaterialMaps() {
   if (!scene) setup(); const m = ML.maps; if (!m) return;
-  const [tx, ty] = SHAPE_TILE[ML.shape]; const rx = tx * ML.tiling, ry = ty * ML.tiling;
+  const [tx, ty] = shapeTile(ML.shape); const rx = tx * ML.tiling, ry = ty * ML.tiling;
   for (const r of Object.values(m)) { r.texture.wrapS = r.texture.wrapT = THREE.RepeatWrapping; r.texture.repeat.set(rx, ry); }
   mat.map = m.color.texture; mat.roughnessMap = m.rough.texture; mat.metalnessMap = m.metal.texture; mat.normalMap = m.normal.texture; mat.aoMap = m.ao.texture;
   mat.displacementMap = ML.disp && ML.shape !== 'cube' ? m.height.texture : null; mat.displacementScale = 0.03; mat.displacementBias = -0.015;
@@ -143,7 +187,7 @@ function draw(): boolean {
     cam.aspect = r3.width / r3.height; cam.updateProjectionMatrix();
     const c = ML.cam; cam.position.set(c.dist * Math.sin(c.ph) * Math.sin(c.th), c.dist * Math.cos(c.ph), c.dist * Math.sin(c.ph) * Math.cos(c.th)); cam.lookAt(0, 0, 0);
     key.position.set(Math.sin(ML.light) * 4, 3, Math.cos(ML.light) * 4);
-    if (mesh.geometry !== geo(ML.shape)) { mesh.geometry = geo(ML.shape); setMaterialMaps(); }
+    const gg = BUILTIN.includes(ML.shape) || geos.has(ML.shape) ? geo(ML.shape) : mesh.geometry; if (mesh.geometry !== gg) { mesh.geometry = gg; setMaterialMaps(); }
     mesh.visible = !!ML.maps;
     renderer.render(scene!, cam);
   }
@@ -154,7 +198,10 @@ function draw(): boolean {
     const a = r2.width / r2.height; const z = ML.z2d; const s = 0.86 / z;
     cam2.left = -a * s; cam2.right = a * s; cam2.top = s; cam2.bottom = -s; cam2.position.set(-ML.pan.x, -ML.pan.y, 0); cam2.updateProjectionMatrix();
     const reps = ML.show3x3 ? 3 : 1; quad.scale.set(1.6 * reps / 1, 1.6 * reps / 1, 1);
-    const t = ML.maps[ML.ch2d]; quadMat.uniforms.uTex.value = t.texture; quadMat.uniforms.uReps.value = reps; quadMat.uniforms.uGrey.value = ['rough', 'metal', 'height', 'ao'].includes(ML.ch2d) ? 1 : 0;
+    const t = ML.maps[ML.ch2d]; quadMat.uniforms.uTex.value = t.texture; quadMat.uniforms.uReps.value = reps; quadMat.uniforms.uGrey.value = ['rough', 'metal', 'height', 'ao'].includes(ML.ch2d) && !ML.maskView ? 1 : 0;
+    // compare: left of the line without the selected layer (in canvas pixels)
+    const dpr = renderer.getPixelRatio(); quadMat.uniforms.uSplit.value = ML.compare && ML.mapsB ? (x + r2.width * ML.split) * dpr : -1; quadMat.uniforms.uTexB.value = ML.mapsB ? ML.mapsB[ML.ch2d].texture : null;
+    splitEl.hidden = !(ML.compare && ML.mapsB); splitEl.style.left = ML.split * 100 + '%';
     renderer.render(scene2, cam2); renderer.toneMapping = tm;   // the tile's bytes as they are
   }
   renderer.setScissorTest(false);
@@ -162,13 +209,14 @@ function draw(): boolean {
 }
 
 // ---------------------------------------------------------------- DOM
-let overlay: HTMLElement, side: HTMLElement, el3d: HTMLElement, el2d: HTMLElement, top: HTMLElement, layersEl: HTMLElement, propsEl: HTMLElement, statEl: HTMLElement, tabsEl: HTMLElement;
+let splitEl: HTMLElement, ringEl: HTMLElement, overlay: HTMLElement, side: HTMLElement, el3d: HTMLElement, el2d: HTMLElement, top: HTMLElement, layersEl: HTMLElement, propsEl: HTMLElement, statEl: HTMLElement, tabsEl: HTMLElement;
 /** Build the workspace's elements (once): the overlay in the viewport and the column on the right. */
 export function mountMatLab(viewport: HTMLElement, main: HTMLElement, before: HTMLElement) {
   top = h('div.ml-top'); statEl = h('div.ml-stat');
   el3d = h('div.ml-3d', { 'aria-label': '3D preview: right drag (or Alt + left) turns the camera, left drag turns the light, the wheel zooms' });
   tabsEl = h('div.ml-tabs');
-  el2d = h('div.ml-2d', { 'aria-label': 'The tile: wheel to zoom, drag to move' }, tabsEl);
+  splitEl = h('div.ml-split', { hidden: true, title: 'Drag: left of the line is without the selected layer' }); ringEl = h('div.ml-ring', { hidden: true });
+  el2d = h('div.ml-2d', { 'aria-label': 'The tile: wheel to zoom, right or middle drag moves it (left drag too, unless you are painting)' }, splitEl, ringEl, tabsEl);
   overlay = h('div.ml-view', { hidden: true }, top, h('div.ml-area', {}, el3d, h('div.ml-div'), el2d), statEl);
   viewport.append(overlay);
   layersEl = h('div.ml-layers'); propsEl = h('div.ml-props');
@@ -181,8 +229,13 @@ export function mountMatLab(viewport: HTMLElement, main: HTMLElement, before: HT
   wireViews();
   // Library materials dragged from the Assets panel become Material layers
   for (const t of [layersEl, overlay]) {
-    t.addEventListener('dragover', (e) => { if (ML.active && e.dataTransfer?.types.includes(ASSET_MIME)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } });
-    t.addEventListener('drop', (e) => { const id = e.dataTransfer?.getData(ASSET_MIME); if (!ML.active || !id) return; e.preventDefault(); dropAsset(id); });
+    t.addEventListener('dragover', (e) => { if (ML.active && (e.dataTransfer?.types.includes(ASSET_MIME) || e.dataTransfer?.types.includes('Files'))) { e.preventDefault(); e.stopPropagation(); e.dataTransfer!.dropEffect = 'copy'; } }, true);
+    t.addEventListener('drop', (e) => {
+      if (!ML.active) return;
+      const files = [...(e.dataTransfer?.files || [])].filter((f) => /^image\//.test(f.type) || /\.(png|jpe?g|webp|tga|bmp)$/i.test(f.name));
+      if (files.length) { e.preventDefault(); e.stopPropagation(); void imageFromFile(files[0]); return; }
+      const id = e.dataTransfer?.getData(ASSET_MIME); if (!id) return; e.preventDefault(); e.stopPropagation(); dropAsset(id);
+    }, true);
   }
   window.addEventListener('keydown', onKey, true);
   bus.on('matlab-open', (stack: MatDoc) => openMatLab(JSON.parse(JSON.stringify(stack))));
@@ -196,15 +249,20 @@ function renderTop() {
   name.addEventListener('keydown', (e) => e.stopPropagation());
   const sizeSel = h('select.sel', { title: 'The size it is built and exported at (it builds a 512 preview while you drag)' }, ...[512, 1024, 2048, 4096].map((n) => h('option', { value: n, text: n >= 1024 ? n / 1024 + 'K' : String(n), selected: d.size === n ? '' : undefined }))) as HTMLSelectElement;
   sizeSel.addEventListener('change', () => { touch(); d.size = +sizeSel.value; changed(); });
-  const shapes: { v: Shape; l: string }[] = [{ v: 'cloth', l: 'Cloth' }, { v: 'sphere', l: 'Sphere' }, { v: 'cube', l: 'Cube' }, { v: 'cylinder', l: 'Cylinder' }, { v: 'plane', l: 'Plane' }];
-  const shapeSel = h('select.sel', { title: 'Preview shape' }, ...shapes.map((s) => h('option', { value: s.v, text: s.l, selected: ML.shape === s.v ? '' : undefined }))) as HTMLSelectElement;
-  shapeSel.addEventListener('change', () => { ML.shape = shapeSel.value as Shape; keepView(); setMaterialMaps(); requestRender(); });
+  const shapes: { v: Shape; l: string }[] = [{ v: 'cloth', l: 'Cloth' }, { v: 'sphere', l: 'Sphere' }, { v: 'cube', l: 'Cube' }, { v: 'cylinder', l: 'Cylinder' }, { v: 'plane', l: 'Plane' },
+    ...previewOptions().filter((o) => o.v !== 'sphere').map((o) => ({ v: o.v, l: o.l }))];
+  const shapeSel = h('select.sel', { title: 'Preview shape (your models are added in Assets › right-click › Preview model › Add a model…)' }, ...shapes.map((s) => h('option', { value: s.v, text: s.l, selected: ML.shape === s.v ? '' : undefined }))) as HTMLSelectElement;
+  shapeSel.addEventListener('change', () => void setShape(shapeSel.value));
+  const envSel = h('select.sel', { title: 'The light around the preview: a room, or a sky from your Library' }, h('option', { value: 'room', text: 'Room light', selected: ML.env === 'room' ? '' : undefined }),
+    ...(library.index?.hdris || []).map((x) => h('option', { value: x.id, text: x.name, selected: ML.env === x.id ? '' : undefined }))) as HTMLSelectElement;
+  envSel.addEventListener('change', () => void setEnv(envSel.value));
   const tiling = h('select.sel', { title: 'How many times the tile repeats on the preview shape' }, ...[1, 2, 3, 4, 6, 8].map((n) => h('option', { value: n, text: n + '×', selected: ML.tiling === n ? '' : undefined }))) as HTMLSelectElement;
   tiling.addEventListener('change', () => { ML.tiling = +tiling.value; keepView(); setMaterialMaps(); requestRender(); });
   const views = seg([{ v: '3d', l: '3D', title: 'Only the 3D preview' }, { v: 'split', l: 'Both', title: '3D preview and the tile side by side' }, { v: '2d', l: '2D', title: 'Only the tile' }], () => ML.view, (v) => { ML.view = v; keepView(); layoutViews(); requestRender(); });
   top.replaceChildren(
     h('span.ml-brand', { html: icon('sphere', 14) + '<b>Material Lab</b>' }), name, h('span.dim', { text: 'Size' }), sizeSel,
-    h('div.grow'), shapeSel, tiling,
+    h('div.grow'), shapeSel, tiling, envSel,
+    toggleRow('Sky', () => ML.envBg, (v) => { ML.envBg = v; keepView(); void setEnv(ML.env); }, 'Show the sky behind the preview'),
     toggleRow('Height', () => ML.disp, (v) => { ML.disp = v; keepView(); setMaterialMaps(); requestRender(); }, 'Push the surface out by the height (displacement)'),
     views,
     btn('Export maps', () => exportMaps(), 'small', 'Save the maps as PNG files'),
@@ -212,16 +270,23 @@ function renderTop() {
     iconBtn('close', 'Leave Material Lab (your material is kept as a draft)', () => exitMatLab()));
   const tabs: { v: typeof ML.ch2d; l: string }[] = [{ v: 'color', l: 'Base colour' }, { v: 'normal', l: 'Normal' }, { v: 'rough', l: 'Roughness' }, { v: 'metal', l: 'Metallic' }, { v: 'height', l: 'Height' }, { v: 'ao', l: 'Occlusion' }];
   tabsEl.replaceChildren(...tabs.map((t) => h('button.ml-tab' + (ML.ch2d === t.v ? '.on' : ''), { type: 'button', text: t.l, onclick: () => { ML.ch2d = t.v; renderTop(); requestRender(); } })),
-    h('div.grow'), h('button.ml-tab' + (ML.show3x3 ? '.on' : ''), { type: 'button', text: 'Tiled 3×3', title: 'Show the tile repeated, to check its edges meet', onclick: () => { ML.show3x3 = !ML.show3x3; renderTop(); requestRender(); } }));
+    h('div.grow'),
+    h('button.ml-tab' + (ML.solo ? '.on' : ''), { type: 'button', text: 'Solo', title: 'Show the material only up to the selected layer (the layers above it are left out)', onclick: () => { ML.solo = !ML.solo; renderTop(); rebuild(); } }),
+    h('button.ml-tab' + (ML.maskView ? '.on' : ''), { type: 'button', text: 'Mask', title: 'Show the selected layer’s mask (white: where it shows)', onclick: () => { ML.maskView = !ML.maskView; renderTop(); rebuild(); } }),
+    h('button.ml-tab' + (ML.compare ? '.on' : ''), { type: 'button', text: 'Compare', title: 'Split the tile view: left of the line without the selected layer, right with it', onclick: () => { ML.compare = !ML.compare; renderTop(); rebuild(); } }),
+    h('button.ml-tab' + (ML.show3x3 ? '.on' : ''), { type: 'button', text: 'Tiled 3×3', title: 'Show the tile repeated, to check its edges meet', onclick: () => { ML.show3x3 = !ML.show3x3; renderTop(); requestRender(); } }));
   layoutViews();
 }
 function layoutViews() { overlay.dataset.view = ML.view; window.dispatchEvent(new Event('resize')); requestRender(); }
 function updStat(n: number) { statEl.textContent = `${ML.buildMs} ms · ${n >= 1024 ? n / 1024 + 'K' : n}`; }
 
 // ---------------------------------------------------------------- layers list
-const LICON: Record<LType, string> = { material: 'sphere', fill: 'fillLayer', transform: 'gzMove', chswitch: 'link', colorize: 'palette', levels: 'levels', hsl: 'palette', variation: 'gen', blur: 'filter', warp: 'filter' };
+const LICON: Record<LType, string> = { material: 'sphere', image: 'texture', paint: 'brush', scatter: 'particle', fill: 'fillLayer', transform: 'gzMove', chswitch: 'link', colorize: 'palette', levels: 'levels', hsl: 'palette', variation: 'gen', blur: 'filter', warp: 'filter' };
 function sub(L: MLayer) {
   if (L.type === 'fill') return GEN_BY.get(L.p.gen?.id)?.name || 'Fill';
+  if (L.type === 'image') return 'Image · ' + (L.p.picName || 'no picture yet');
+  if (L.type === 'scatter') return 'Scatter · ' + (L.p.src === 'pic' ? L.p.picName || 'no picture yet' : ['discs', 'leaves', 'pebbles'][L.p.shape ?? 1]);
+  if (L.type === 'paint') return 'Paint · ' + (L.p.strokes?.length || 0) + ' strokes';
   if (L.type === 'material') return L.p.src === 'lib' ? (library.index?.materials.find((m) => m.id === L.p.libId)?.name || 'Library material') : L.p.src === 'proc' ? (PROC_DEFS.find((d) => d.id === L.p.procId)?.name || 'Procedural') : 'Plain';
   return LTYPE.get(L.type)!.label;
 }
@@ -231,7 +296,7 @@ function renderLayers() {
   for (let i = d.layers.length - 1; i >= 0; i--) {
     const L = d.layers[i];
     const eye = h('button.ib' + (L.on ? '' : '.off'), { type: 'button', title: L.on ? 'Hide' : 'Show', html: icon(L.on ? 'eye' : 'eyeOff', 14), onclick: (e: Event) => { e.stopPropagation(); touch(); L.on = !L.on; changed(); renderLayers(); } });
-    const row = h('div.ml-row' + (ML.sel === L.uid ? '.on' : '') + (L.on ? '' : '.hid'), { draggable: 'true', 'data-uid': L.uid, onclick: () => { ML.sel = L.uid; renderLayers(); renderProps(); } },
+    const row = h('div.ml-row' + (ML.sel === L.uid ? '.on' : '') + (L.on ? '' : '.hid'), { draggable: 'true', 'data-uid': L.uid, onclick: () => { ML.sel = L.uid; renderLayers(); renderProps(); if (ML.solo || ML.maskView || ML.compare) rebuild(); } },
       eye, h('span.ml-ic', { html: icon(LICON[L.type] || 'texset', 16) }),
       h('div.ml-rt', {}, h('div.ml-rn', { text: L.name }), h('div.ml-rs', { text: sub(L) + (L.mask.type !== 'none' ? ' · masked' : '') + (L.opacity < 1 ? ` · ${Math.round(L.opacity * 100)}%` : '') })));
     row.addEventListener('dblclick', () => renameLayer(L, row));
@@ -265,11 +330,47 @@ function insert(L: MLayer) {
 function duplicate() { const L = selLayer(); if (!L) return; const c: MLayer = JSON.parse(JSON.stringify(L)); c.uid = Date.now() % 1e9 + Math.floor(Math.random() * 1000); c.name = L.name + ' copy'; insert(c); }
 function removeSel() { const d = ML.doc!; const i = d.layers.findIndex((x) => x.uid === ML.sel); if (i < 0) return; touch(); d.layers.splice(i, 1); ML.sel = d.layers[Math.min(i, d.layers.length - 1)]?.uid ?? null; changed(true); }
 function dropAsset(id: string) {
-  const m = library.index?.materials.find((x) => x.id === id); if (!m) { toast('Only materials can be dropped here', 'bad'); return; }
+  const im = [...(library.index?.decals || []), ...(library.index?.alphas || [])].find((x) => x.id === id);
+  if (im) { insert(imageLayer({ id: im.id, name: im.name, url: api.libUrl(im.path) })); return; }
+  const m = library.index?.materials.find((x) => x.id === id); if (!m) { toast('Materials and pictures (decals, alphas) can be dropped here', 'bad'); return; }
   const L = newLayer('material', { name: m.name });
   if ((m as any).stack) { toast('Material Lab materials open with Edit in Material Lab (right-click it)', 'bad'); return; }
   if ((m as any).proc) Object.assign(L.p, { src: 'proc', procId: (m as any).proc, procParams: {} }); else Object.assign(L.p, { src: 'lib', libId: m.id });
   insert(L);
+}
+
+// ---------------------------------------------------------------- pictures (Image to material, Scatter)
+type Pic = { id: string; name: string; url: string };
+function imageLayer(pic: Pic): MLayer { const L = newLayer('image', { name: pic.name }); Object.assign(L.p, { picId: pic.id, picName: pic.name, picUrl: pic.url }); return L; }
+/** A picture from your computer: kept in the Library (Custom Imports › Decals), so saved materials find it again. */
+async function uploadPicture(f: File): Promise<Pic | null> {
+  const name = f.name.replace(/\.[^.]+$/, '').replace(/[\\/:*?"<>|]+/g, '_').trim() || 'Picture'; const ext = (f.name.split('.').pop() || 'png').toLowerCase(); const fname = name + '.' + ext;
+  try {
+    const r = await fetch('/api/import', { method: 'PUT', body: f, headers: { 'X-Import-Kind': encodeURIComponent('Decals'), 'X-Import-Folder': '', 'X-Import-Name': encodeURIComponent(fname) } });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.statusText);
+    await loadLibrary(true);
+    const im = (library.index?.decals || []).find((x) => x.path.replace(/\\/g, '/').endsWith('/' + fname)) || (library.index?.decals || []).find((x) => x.name === name);
+    if (im) return { id: im.id, name: im.name, url: api.libUrl(im.path) };
+  } catch (e: any) { toast('Could not keep the picture in the Library (' + (e.message || e) + '); it is used for now only', 'bad'); }
+  return { id: '', name, url: URL.createObjectURL(f) };
+}
+function chooseFile(): Promise<File | null> {
+  return new Promise((res) => { const i = h('input', { type: 'file', accept: 'image/*' }) as HTMLInputElement; i.addEventListener('change', () => res(i.files?.[0] || null)); i.click(); });
+}
+async function imageFromFile(f: File) { toast('Adding ' + f.name + '…'); const pic = await uploadPicture(f); if (pic) insert(imageLayer(pic)); }
+/** Pick a picture: the Library's decals and alphas, or one from your computer. */
+function pickPicture(anchor: HTMLElement | null, pick: (p: Pic) => void) {
+  const ims = [...(library.index?.decals || []).map((x) => ({ x, cat: 'Decals' })), ...(library.index?.alphas || []).map((x) => ({ x, cat: 'Alphas' }))];
+  const cards = [{ id: '__file', name: 'From a file…', cat: 'Your computer', title: 'A photo or picture from your computer (it is kept in the Library)', img: () => null as string | null },
+    ...ims.map(({ x, cat }) => ({ id: x.id, name: x.name, cat, img: () => api.libUrl(x.preview || x.path) }))];
+  pickerPanel('Pictures', anchor, cards, async (id) => {
+    if (id === '__file') { const f = await chooseFile(); if (!f) return; toast('Adding ' + f.name + '…'); const pic = await uploadPicture(f); if (pic) pick(pic); return; }
+    const x = ims.find((y) => y.x.id === id)!.x; pick({ id: x.id, name: x.name, url: api.libUrl(x.path) });
+  });
+}
+function picButton(L: MLayer): HTMLElement {
+  return h('button.ml-genpick', { type: 'button', title: 'Choose another picture', onclick: (e: Event) => pickPicture(e.currentTarget as HTMLElement, (pic) => { touch(); Object.assign(L.p, { picId: pic.id, picName: pic.name, picUrl: pic.url }); if (L.type === 'image') L.name = pic.name; changed(); renderProps(); renderLayers(); }) },
+    L.p.picUrl ? h('img', { src: L.p.picUrl, alt: '' }) : h('span.ml-noimg'), h('span', {}, h('b', { text: L.p.picName || 'Choose a picture…' }), h('small', { text: 'Drop a photo on the view, or pick one' })), h('span.ml-chev', { html: icon('chevronDown', 12) }));
 }
 
 // ---------------------------------------------------------------- add menu
@@ -279,9 +380,13 @@ function addMenu(anchor: HTMLElement) {
     { head: 'Material' },
     { label: 'Plain material', icon: 'sphere', run: () => insert(newLayer('material', { name: 'Material' })) },
     { label: 'Built-in procedural', icon: 'sphere', sub: () => PROC_DEFS.map((d) => ({ label: d.name, run: () => { const L = newLayer('material', { name: d.name }); Object.assign(L.p, { src: 'proc', procId: d.id, procParams: {} }); insert(L); } })) },
+    { label: 'Image to material…', icon: 'texture', run: () => pickPicture(null, (pic) => insert(imageLayer(pic))) },
     { label: 'Library material…', icon: 'sphere', run: () => pickLibMaterial((id) => { const m = library.index!.materials.find((x) => x.id === id)!; const L = newLayer('material', { name: m.name }); Object.assign(L.p, { src: 'lib', libId: id }); insert(L); }) },
     { head: 'Generator' },
     { label: 'Fill with a texture generator…', icon: 'fillLayer', run: () => pickGen(null, (id) => { const L = newLayer('fill', { name: GEN_BY.get(id)!.name }); L.p.gen = { id, p: genDefaults(id) }; insert(L); }) },
+    { label: 'Scatter shapes or pictures', icon: 'particle', run: () => insert(newLayer('scatter', { name: 'Scatter' })) },
+    { head: 'Paint' },
+    { label: 'Paint layer', icon: 'brush', run: () => insert(newLayer('paint', { name: 'Paint' })) },
     { head: 'Filters' },
     ...LTYPES.filter((t) => t.cat === 'Filter').map((t) => ({ label: t.label, icon: LICON[t.type], title: t.desc, run: () => insert(newLayer(t.type)) })),
     { head: 'Wear & weather' },
@@ -388,6 +493,10 @@ function renderProps() {
       kids.push(h('button.ml-genpick', { type: 'button', onclick: (e: Event) => pickLibMaterial((id) => { touch(); L.p.libId = id; changed(); renderProps(); renderLayers(); }, e.currentTarget as HTMLElement) },
         m ? h('img', { src: matThumb(m) || '', alt: '' }) : h('span.ml-noimg'), h('span', {}, h('b', { text: m?.name || 'Choose a material…' }), h('small', { text: 'Library material' })), h('span.ml-chev', { html: icon('chevronDown', 12) })));
     }
+    if (L.type === 'image' || (L.type === 'scatter' && L.p.src === 'pic')) kids.push(picButton(L));
+    if (L.type === 'paint') kids.push(seg([{ v: false, l: 'Paint', icon: 'brush' }, { v: true, l: 'Erase', icon: 'eraser' }], () => ML.erase, (v) => { ML.erase = v; }, 'Brush'),
+      note('Left drag on the tile or on the preview shape paints; strokes cross the tile’s edges seamlessly. Right drag still moves the view.', 'dim'),
+      h('div.row', {}, btn('Clear strokes', () => { touch(); L.p.strokes = []; changed(); renderLayers(); }, 'small ghost', 'Remove everything painted on this layer')));
     const ps = def.params.filter((s) => !(L.type === 'fill' && s.group === 'Values' && !valueShown(L, s.k)));
     kids.push(...controls(ps, L.p, undefined, L.type === 'material'));
     if (L.type === 'material' && L.p.src === 'proc') {
@@ -439,8 +548,51 @@ function changed(structural = false) {
 }
 
 // ---------------------------------------------------------------- views: orbit, light, 2D pan / zoom
+// painting: left drag with a Paint layer selected, on the tile or on the preview shape
+const ray = new THREE.Raycaster();
+function uv2d(ev: PointerEvent): [number, number] | null {
+  const r = el2d.getBoundingClientRect(); const a = r.width / r.height; const sz = 0.86 / ML.z2d;
+  const wx = -ML.pan.x + (((ev.clientX - r.left) / r.width) * 2 - 1) * a * sz, wy = -ML.pan.y + (1 - ((ev.clientY - r.top) / r.height) * 2) * sz;
+  const reps = ML.show3x3 ? 3 : 1; const size = 1.6 * reps; const u = (wx / size + 0.5) * reps, v = (wy / size + 0.5) * reps;
+  return u < 0 || v < 0 || u > reps || v > reps ? null : [u, v];
+}
+function uv3d(ev: PointerEvent): [number, number] | null {
+  if (!scene || !ML.maps) return null; const r = el3d.getBoundingClientRect();
+  ray.setFromCamera(new THREE.Vector2(((ev.clientX - r.left) / r.width) * 2 - 1, 1 - ((ev.clientY - r.top) / r.height) * 2), cam);
+  const hit = ray.intersectObject(mesh, false)[0]; if (!hit?.uv) return null;
+  const [tx, ty] = shapeTile(ML.shape); return [hit.uv.x * tx * ML.tiling, hit.uv.y * ty * ML.tiling];
+}
+function paintStroke(e: PointerEvent, el: HTMLElement, at: (ev: PointerEvent) => [number, number] | null): boolean {
+  const L = selLayer(); if (!L || L.type !== 'paint' || e.button !== 0 || e.altKey) return false;
+  e.preventDefault(); el.setPointerCapture(e.pointerId); touch();
+  const strokes: any[] = L.p.strokes || (L.p.strokes = []);
+  let cur: any = null; let last: [number, number] | null = null;
+  const add = (ev: PointerEvent) => {
+    const p = at(ev); if (!p) { cur = null; last = null; return; }
+    // a jump (across a seam of the shape, or off and back on) starts a new stroke instead of a line across the tile
+    if (!cur || (last && (Math.abs(p[0] - last[0]) > 0.3 || Math.abs(p[1] - last[1]) > 0.3))) {
+      cur = { r: (L.p.bSize ?? 0.03) / 2, hard: L.p.bHard ?? 0.5, flow: L.p.bFlow ?? 1, erase: ML.erase, pts: [] }; strokes.push(cur);
+    }
+    if (last && Math.hypot(p[0] - last[0], p[1] - last[1]) < cur.r * 0.15) return;
+    cur.pts.push([+p[0].toFixed(5), +p[1].toFixed(5)]); last = p; rebuild();
+  };
+  add(e);
+  const mv = (ev: PointerEvent) => { add(ev); ring(ev); };
+  const up = () => { el.removeEventListener('pointermove', mv); el.removeEventListener('pointerup', up); for (let i = strokes.length - 1; i >= 0; i--) if (!strokes[i].pts.length) strokes.splice(i, 1); changed(); renderLayers(); };
+  el.addEventListener('pointermove', mv); el.addEventListener('pointerup', up);
+  return true;
+}
+/** The brush's outline over the tile view. */
+function ring(ev: PointerEvent) {
+  const L = selLayer(); if (!L || L.type !== 'paint') { ringEl.hidden = true; return; }
+  const r = el2d.getBoundingClientRect(); if (ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom) { ringEl.hidden = true; return; }
+  const px = (1.6 * r.height) / (2 * (0.86 / ML.z2d)) * (L.p.bSize ?? 0.03);
+  ringEl.hidden = false; ringEl.style.width = ringEl.style.height = px + 'px'; ringEl.style.left = ev.clientX - r.left - px / 2 + 'px'; ringEl.style.top = ev.clientY - r.top - px / 2 + 'px';
+}
 function wireViews() {
+  el2d.addEventListener('pointermove', ring); el2d.addEventListener('pointerleave', () => (ringEl.hidden = true));
   el3d.addEventListener('pointerdown', (e) => {
+    if (paintStroke(e, el3d, uv3d)) return;
     e.preventDefault(); el3d.setPointerCapture(e.pointerId);
     // like the 3D view: right drag (or Alt + left) turns the camera; left drag (or Shift + right) turns the light
     const light = e.button === 2 ? e.shiftKey : !e.altKey; const x0 = e.clientX, y0 = e.clientY; const c0 = { ...ML.cam }, l0 = ML.light;
@@ -452,13 +604,22 @@ function wireViews() {
   el3d.addEventListener('wheel', (e) => { e.preventDefault(); ML.cam.dist = Math.max(1.4, Math.min(9, ML.cam.dist * Math.exp(e.deltaY * 0.001))); requestRender(); }, { passive: false });
   el2d.addEventListener('pointerdown', (e) => {
     if ((e.target as HTMLElement).closest('.ml-tabs')) return;
+    if ((e.target as HTMLElement).closest('.ml-split')) { splitDrag(e); return; }
+    if (paintStroke(e, el2d, uv2d)) return;
     e.preventDefault(); el2d.setPointerCapture(e.pointerId); const x0 = e.clientX, y0 = e.clientY, p0 = { ...ML.pan }; const r = el2d.getBoundingClientRect(); const k = (2 * 0.86 / ML.z2d) / r.height;
     const mv = (ev: PointerEvent) => { ML.pan.x = p0.x + (ev.clientX - x0) * k; ML.pan.y = p0.y - (ev.clientY - y0) * k; requestRender(); };
     const up = () => { el2d.removeEventListener('pointermove', mv); el2d.removeEventListener('pointerup', up); };
     el2d.addEventListener('pointermove', mv); el2d.addEventListener('pointerup', up);
   });
   el2d.addEventListener('wheel', (e) => { e.preventDefault(); ML.z2d = Math.max(0.2, Math.min(16, ML.z2d * Math.exp(-e.deltaY * 0.0015))); requestRender(); }, { passive: false });
+  el2d.addEventListener('contextmenu', (e) => e.preventDefault());
   el2d.addEventListener('dblclick', () => { ML.z2d = 1; ML.pan = { x: 0, y: 0 }; requestRender(); });
+}
+function splitDrag(e: PointerEvent) {
+  e.preventDefault(); splitEl.setPointerCapture(e.pointerId);
+  const mv = (ev: PointerEvent) => { const r = el2d.getBoundingClientRect(); ML.split = Math.max(0.02, Math.min(0.98, (ev.clientX - r.left) / r.width)); requestRender(); };
+  const up = () => { splitEl.removeEventListener('pointermove', mv); splitEl.removeEventListener('pointerup', up); };
+  splitEl.addEventListener('pointermove', mv); splitEl.addEventListener('pointerup', up);
 }
 function onKey(e: KeyboardEvent) {
   if (!ML.active) return;
@@ -500,8 +661,10 @@ export function exitMatLab() {
 function unloadGpu() {
   clearTimeout(buildT); clearTimeout(fullT);
   if (ML.maps) { disposeMaps(ML.maps); ML.maps = null; }
+  if (ML.mapsB) { disposeMaps(ML.mapsB); ML.mapsB = null; }
+  for (const e of envs.values()) { e.env.dispose(); e.bg?.dispose(); } envs.clear();
   if (scene) {
-    scene.environment?.dispose(); mat.dispose(); quadMat.dispose(); quad.geometry.dispose();
+    mat.dispose(); quadMat.dispose(); quad.geometry.dispose();
     for (const g of geos.values()) g.dispose(); geos.clear();
     scene = null;
   }
@@ -548,3 +711,5 @@ export function materialPicture(doc: MatDoc, n = 128): string {
   const url = pixelsToCanvas(readRT(out, n, n), n, n).toDataURL(); disposeMaps(maps); out.dispose(); tplPics.set(k, url); return url;
 }
 export { newDoc, defaultsOf };
+/** For tests. */
+export const mlTest = { probe: async (u: string) => { const m = await import('../core/textures'); const t = m.getTex(u); return { has: !!t, err: m.texError(u), w: (t?.image as any)?.width }; }, insert, imageLayer, newLayer, changed: () => changed(true), renderTop, setEnv, setShape };
