@@ -22,7 +22,7 @@ import { ASSET_MIME } from '../layers/layerspanel';
 import { renderOverride, makeBrushRing, placeBrushRing } from '../viewport/viewport';
 import { setGizmoDriver } from '../viewport/axisgizmo';
 import * as GRAPH from './graph';
-import { newGraph, NODE_BY, nodeTitle, setMaterialChoices, type GraphDoc, type GNode } from './graph';
+import { newGraph, newNode, NODE_BY, nodeTitle, setMaterialChoices, type GraphDoc, type GNode } from './graph';
 import { createGraphView } from './graphui';
 import { type Nav2D, pxPerUnit, toUV, applyCam, zoomAt, panBy, rotStart, rotMove, frameNav, snapLine, drawLine } from '../viewport/nav2d';
 import { trimTileFx } from '../gl/tilefx';
@@ -49,7 +49,7 @@ const ML = {
   view: 'split' as View, shape: 'cloth' as Shape, tiling: 2, ch2d: 'color' as 'color' | 'normal' | 'rough' | 'metal' | 'height' | 'ao', show3x3: false,
   disp: true, buildMs: 0, savedName: null as string | null,
   env: 'room', envBg: false, compare: false, split: 0.5, solo: false, maskView: false, erase: false, mapsB: null as ProcMaps | null,
-  cam: { th: 0.6, ph: 1.2, dist: 5.4 }, light: 0.8,
+  cam: { th: 0.6, ph: 1.2, dist: 5.4 }, light: 0.8, swap: false,
   /** the tile view: centre, zoom and turn, like Texture Painting's 2D view (shared navigation, viewport/nav2d) */
   nav: { cx: 0.5, cy: 0.5, zoom: 0, rot: 0 } as Nav2D,
   /** the Graph layer whose graph is open in the editor (in place of the tile), and the node selected in it */
@@ -57,8 +57,8 @@ const ML = {
   /** The material file it was opened from or saved to (null: never saved as a file), and unsaved changes. */
   file: null as string | null, dirty: false,
 };
-try { const v = JSON.parse(localStorage.getItem('sp.matlab.view') || '{}'); Object.assign(ML, { view: v.view || ML.view, shape: v.shape || ML.shape, tiling: v.tiling || ML.tiling, disp: v.disp ?? ML.disp, env: v.env || 'room', envBg: !!v.envBg }); } catch { /* */ }
-const keepView = () => { try { localStorage.setItem('sp.matlab.view', JSON.stringify({ view: ML.view, shape: ML.shape, tiling: ML.tiling, disp: ML.disp, env: ML.env, envBg: ML.envBg })); } catch { /* */ } };
+try { const v = JSON.parse(localStorage.getItem('sp.matlab.view') || '{}'); Object.assign(ML, { swap: !!v.swap, view: v.view || ML.view, shape: v.shape || ML.shape, tiling: v.tiling || ML.tiling, disp: v.disp ?? ML.disp, env: v.env || 'room', envBg: !!v.envBg }); } catch { /* */ }
+const keepView = () => { try { localStorage.setItem('sp.matlab.view', JSON.stringify({ view: ML.view, swap: ML.swap, shape: ML.shape, tiling: ML.tiling, disp: ML.disp, env: ML.env, envBg: ML.envBg })); } catch { /* */ } };
 export const matLabActive = () => ML.active;
 export const matLabState = () => ML;
 
@@ -69,8 +69,10 @@ function touch() {
   if (!undoOpen) { undoS.push(JSON.stringify(ML.doc)); if (undoS.length > 100) undoS.shift(); redoS.length = 0; }
   clearTimeout(undoOpen); undoOpen = window.setTimeout(() => (undoOpen = 0), 600);
 }
-function undo() { if (!undoS.length || !ML.doc) return; redoS.push(JSON.stringify(ML.doc)); ML.doc = JSON.parse(undoS.pop()!); keepSel(); changed(true); }
-function redo() { if (!redoS.length || !ML.doc) return; undoS.push(JSON.stringify(ML.doc)); ML.doc = JSON.parse(redoS.pop()!); keepSel(); changed(true); }
+function undo() { if (!undoS.length || !ML.doc) return; redoS.push(JSON.stringify(ML.doc)); ML.doc = JSON.parse(undoS.pop()!); keepSel(); keepNode(); changed(true); }
+function redo() { if (!redoS.length || !ML.doc) return; undoS.push(JSON.stringify(ML.doc)); ML.doc = JSON.parse(redoS.pop()!); keepSel(); keepNode(); changed(true); }
+/** After undo: the selected node may be gone. */
+function keepNode() { if (ML.gsel != null && !graphLayer()?.p.graph?.nodes.some((n: GNode) => n.id === ML.gsel)) ML.gsel = null; }
 function keepSel() { if (ML.doc && !ML.doc.layers.some((L) => L.uid === ML.sel)) ML.sel = ML.doc.layers[ML.doc.layers.length - 1]?.uid ?? null; }
 
 // ---------------------------------------------------------------- building
@@ -235,12 +237,12 @@ export function mountMatLab(viewport: HTMLElement, main: HTMLElement, before: HT
   splitEl = h('div.ml-split', { hidden: true, title: 'Drag: left of the line is without the selected layer' }); ringEl = h('div.ml-ring', { hidden: true });
   el2d = h('div.ml-2d', { 'aria-label': 'The tile: wheel zooms, right or middle drag moves it (left drag too, unless you are painting), Alt + left drag turns it, F frames it' }, splitEl, ringEl, tabsEl);
   gview = createGraphView({
-    doc: () => graphLayer()?.p.graph ?? null, title: () => graphLayer()?.name || 'Graph', seed: () => ML.doc?.seed ?? 0,
+    doc: () => graphLayer()?.p.graph ?? null, title: () => (isGraphDoc() ? ML.doc!.name : graphLayer()?.name || 'Graph'), seed: () => ML.doc?.seed ?? 0,
     touch, changed: () => { changed(); renderProps(); renderLayers(); }, sel: () => ML.gsel, select: (id) => { ML.gsel = id; renderProps(); },
     picker: (t, a, c, pick) => pickerPanel(t, a, c, pick), genPic, close: closeGraph,
     rename: (n) => { ML.gsel = n.id; renderProps(); setTimeout(() => (propsEl.querySelector('input.ml-nname') as HTMLInputElement | null)?.select(), 0); },
   });
-  overlay = h('div.ml-view', { hidden: true }, top, h('div.ml-area', {}, el3d, h('div.ml-div'), el2d, gview.el), statEl);
+  overlay = h('div.ml-view', { hidden: true }, top, h('div.ml-area', {}, h('div.ml-pv', {}, el3d, h('div.ml-div'), el2d), gview.el), statEl);
   viewport.append(overlay);
   layersEl = h('div.ml-layers'); propsEl = h('div.ml-props');
   side = h('aside.ml-side', { hidden: true, 'aria-label': 'Material Lab layers and properties' },
@@ -282,9 +284,9 @@ function renderTop() {
   envSel.addEventListener('change', () => void setEnv(envSel.value));
   const tiling = h('select.sel', { title: 'How many times the tile repeats on the preview shape' }, ...[1, 2, 3, 4, 6, 8].map((n) => h('option', { value: n, text: n + '×', selected: ML.tiling === n ? '' : undefined }))) as HTMLSelectElement;
   tiling.addEventListener('change', () => { ML.tiling = +tiling.value; keepView(); setMaterialMaps(); requestRender(); });
-  const views = seg([{ v: '3d', l: '3D', title: 'Only the 3D preview' }, { v: 'split', l: 'Both', title: '3D preview and the tile side by side' }, { v: '2d', l: '2D', title: 'Only the tile' }], () => ML.view, (v) => { ML.view = v; keepView(); layoutViews(); requestRender(); });
+  const views = seg([{ v: '3d', l: '3D', title: 'Only the 3D preview (F3)' }, { v: 'split', l: 'Both', title: '3D preview and the tile side by side (F1; F4 swaps them)' }, { v: '2d', l: '2D', title: 'Only the tile (F2)' }], () => ML.view, (v) => setView(v));
   top.replaceChildren(
-    h('span.ml-brand', { html: icon('sphere', 14) + '<b>Material Lab</b>' }), name,
+    h('span.ml-brand', { html: icon(isGraphDoc() ? 'nodes' : 'sphere', 14) + `<b>${isGraphDoc() ? 'Material Graph' : 'Material Lab'}</b>` }), name,
     iconBtn('save', 'Save the material file (Ctrl+S): to carry on later or give to a friend, with its pictures inside · Save as: Ctrl+Shift+S', () => void saveFile()), h('span.dim', { text: 'Size' }), sizeSel,
     h('div.grow'), shapeSel, tiling, envSel,
     toggleRow('Sky', () => ML.envBg, (v) => { ML.envBg = v; keepView(); void setEnv(ML.env); }, 'Show the sky behind the preview'),
@@ -292,13 +294,13 @@ function renderTop() {
     views,
     btn('Export maps', () => exportMaps(), 'small', 'Save the maps as PNG files'),
     btn('Save to Library', () => saveToLibrary(), 'small primary', 'Keep it as a material in your Library, to use on models'),
-    iconBtn('close', 'Leave Material Lab (your material is kept as a draft)', () => exitMatLab()));
+    iconBtn('close', `Leave ${isGraphDoc() ? 'Material Graph' : 'Material Lab'} (your material is kept as a draft)`, () => exitMatLab()));
   const tabs: { v: typeof ML.ch2d; l: string }[] = [{ v: 'color', l: 'Base colour' }, { v: 'normal', l: 'Normal' }, { v: 'rough', l: 'Roughness' }, { v: 'metal', l: 'Metallic' }, { v: 'height', l: 'Height' }, { v: 'ao', l: 'Occlusion' }];
   tabsEl.replaceChildren(...tabs.map((t) => h('button.ml-tab' + (ML.ch2d === t.v ? '.on' : ''), { type: 'button', text: t.l, onclick: () => { ML.ch2d = t.v; renderTop(); requestRender(); } })),
     h('div.grow'),
-    h('button.ml-tab' + (ML.solo ? '.on' : ''), { type: 'button', text: 'Solo', title: 'Show the material only up to the selected layer (the layers above it are left out)', onclick: () => { ML.solo = !ML.solo; renderTop(); rebuild(); } }),
-    h('button.ml-tab' + (ML.maskView ? '.on' : ''), { type: 'button', text: 'Mask', title: 'Show the selected layer’s mask (white: where it shows)', onclick: () => { ML.maskView = !ML.maskView; renderTop(); rebuild(); } }),
-    h('button.ml-tab' + (ML.compare ? '.on' : ''), { type: 'button', text: 'Compare', title: 'Split the tile view: left of the line without the selected layer, right with it', onclick: () => { ML.compare = !ML.compare; renderTop(); rebuild(); } }),
+    h('button.ml-tab.ml-ltab' + (ML.solo ? '.on' : ''), { type: 'button', text: 'Solo', title: 'Show the material only up to the selected layer (the layers above it are left out)', onclick: () => { ML.solo = !ML.solo; renderTop(); rebuild(); } }),
+    h('button.ml-tab.ml-ltab' + (ML.maskView ? '.on' : ''), { type: 'button', text: 'Mask', title: 'Show the selected layer’s mask (white: where it shows)', onclick: () => { ML.maskView = !ML.maskView; renderTop(); rebuild(); } }),
+    h('button.ml-tab.ml-ltab' + (ML.compare ? '.on' : ''), { type: 'button', text: 'Compare', title: 'Split the tile view: left of the line without the selected layer, right with it', onclick: () => { ML.compare = !ML.compare; renderTop(); rebuild(); } }),
     h('button.ml-tab' + (ML.show3x3 ? '.on' : ''), { type: 'button', text: 'Tiled 3×3', title: 'Show the tile repeated, to check its edges meet', onclick: () => { ML.show3x3 = !ML.show3x3; renderTop(); requestRender(); } }));
   layoutViews();
 }
@@ -312,7 +314,7 @@ function openGraph(L: MLayer) {
   overlay.dataset.graph = '1'; layoutViews(); renderLayers(); renderProps(); gview.render();
   if (first) requestAnimationFrame(() => gview.frame());
 }
-function closeGraph() { if (ML.graphOf == null) return; ML.graphOf = null; ML.gsel = null; delete overlay.dataset.graph; layoutViews(); renderProps(); }
+function closeGraph() { if (ML.graphOf == null || isGraphDoc()) return; ML.graphOf = null; ML.gsel = null; delete overlay.dataset.graph; layoutViews(); renderProps(); }
 /** The selected node's settings, in the Properties panel. */
 function nodeProps(G: GraphDoc, n: GNode): HTMLElement[] {
   const def = NODE_BY.get(n.type)!; const kids: HTMLElement[] = [];
@@ -330,12 +332,50 @@ function nodeProps(G: GraphDoc, n: GNode): HTMLElement[] {
     btn('Delete', () => { touch(); G.nodes = G.nodes.filter((x) => x.id !== n.id); G.links = G.links.filter((l) => l.from !== n.id && l.to !== n.id); ML.gsel = null; changed(true); }, 'small ghost')));
   return kids;
 }
-/** File › Material Graph: Material Lab with a new material made of one Graph layer, its graph open. */
-export async function openMaterialGraph() {
-  const d = newDoc('Graph material'); const L = newLayer('graph', { name: 'Graph' }); L.p.graph = newGraph(); d.layers.push(L);
-  await openMatLab(d); if (!ML.active) return; const G = ML.doc!.layers.find((x) => x.type === 'graph'); if (G) openGraph(G);
+/** A Material Graph material: a plain base under one Graph layer (the base keeps the channels the graph leaves out). */
+export function graphDoc(name: string, build?: (g: GraphDoc) => void): MatDoc {
+  const d = newDoc(name); d.graph = true; const L = newLayer('graph', { name: 'Graph' });
+  if (build) { const g: GraphDoc = { nodes: [], links: [], next: 1 }; build(g); L.p.graph = g; } else L.p.graph = newGraph();
+  d.layers.push(L); return d;
 }
-function layoutViews() { overlay.dataset.view = ML.view; window.dispatchEvent(new Event('resize')); requestRender(); }
+/** The Material Graph workspace (File › Material Graph, the start screen): the graph fills the top, the 3D preview
+ *  and the tile sit under it (like Substance Designer), the node settings in Properties. It is Material Lab's engine,
+ *  files and Library underneath, so a graph material saves, exports and paints like any other. */
+export async function openMaterialGraph(doc?: MatDoc | null) { await openMatLab(doc || graphDoc('Graph material')); }
+/** Starting points for Material Graph (the start screen). */
+export const GRAPH_TEMPLATES: { id: string; name: string; desc: string; make: () => MatDoc }[] = [
+  { id: 'blank', name: 'Blank graph', desc: 'Only the Material output', make: () => graphDoc('Graph material', (g) => { newNode(g, 'output', 520, 40); }) },
+  { id: 'tiles', name: 'Tiles', desc: 'A tile pattern through a gradient into the colour and the height', make: () => graphDoc('Tiles', (g) => { Object.assign(g, newGraph()); }) },
+  { id: 'cracked', name: 'Cracked earth', desc: 'Clouds and cracks blended into the height, coloured through a gradient', make: () => graphDoc('Cracked earth', (g) => {
+    const c = newNode(g, 'gen', 0, 0, { gen: { id: 'clouds', p: {} } }); const k = newNode(g, 'gen', 0, 260, { gen: { id: 'cracks', p: {} } });
+    const b = newNode(g, 'blend', 240, 100, { mode: 1, amount: 1 }); const gm = newNode(g, 'gradmap', 480, -60, { stops: [[0, '#2b1d14'], [0.55, '#7a5a3c'], [1, '#c9a77a']] });
+    const v = newNode(g, 'value', 480, 300, { v: 0.85 }); const o = newNode(g, 'output', 740, 60);
+    g.links.push({ from: c.id, to: b.id, in: 'a' }, { from: k.id, to: b.id, in: 'b' }, { from: b.id, to: gm.id, in: 'a' }, { from: gm.id, to: o.id, in: 'color' }, { from: b.id, to: o.id, in: 'height' }, { from: v.id, to: o.id, in: 'rough' });
+  }) },
+  { id: 'rust', name: 'Rusty metal', desc: 'Grunge decides where rust eats the bare metal: colour, metallic and roughness from one mask', make: () => graphDoc('Rusty metal', (g) => {
+    const n = newNode(g, 'gen', 0, 60, { gen: { id: 'grunge', p: {} } }); const m = newNode(g, 'levels', 220, 60, { lo: 0.35, hi: 0.65 });
+    const metal = newNode(g, 'color', 220, -220, { c: '#b9bcc0' }); const rust = newNode(g, 'gen', 0, -220, { gen: { id: 'clouds', p: {} } });
+    const rc = newNode(g, 'gradmap', 220, -470, { stops: [[0, '#4a1d0c'], [1, '#b0521f']] });
+    const col = newNode(g, 'blend', 480, -220, { mode: 0, amount: 1 }); const inv = newNode(g, 'invert', 480, 140);
+    const r = newNode(g, 'levels', 480, 380, { outLo: 0.35, outHi: 0.9 }); const o = newNode(g, 'output', 760, 0);
+    g.links.push({ from: n.id, to: m.id, in: 'a' }, { from: rust.id, to: rc.id, in: 'a' }, { from: metal.id, to: col.id, in: 'a' }, { from: rc.id, to: col.id, in: 'b' }, { from: m.id, to: col.id, in: 'm' },
+      { from: col.id, to: o.id, in: 'color' }, { from: m.id, to: inv.id, in: 'a' }, { from: inv.id, to: o.id, in: 'metal' }, { from: m.id, to: r.id, in: 'a' }, { from: r.id, to: o.id, in: 'rough' });
+  }) },
+];
+/** What kind of material the draft is (for the start screen's Continue). */
+export function draftKind(): 'graph' | 'stack' | null { const d = loadDraft(); return d ? (d.doc.graph ? 'graph' : 'stack') : null; }
+/** Mark the workspace on the page: Material Graph or Material Lab. */
+function markMode() {
+  const g = isGraphDoc(); overlay.dataset.mode = g ? 'graph' : 'lab'; side.dataset.mode = g ? 'graph' : 'lab'; document.body.classList.toggle('mg-on', g);
+  side.setAttribute('aria-label', g ? 'Material Graph properties' : 'Material Lab layers and properties');
+  if (g) { const L = ML.doc!.layers.find((x) => x.type === 'graph') || (() => { const x = newLayer('graph', { name: 'Graph' }); x.p.graph = newGraph(); ML.doc!.layers.push(x); return x; })(); openGraph(L); }
+}
+
+/** The views, as in Texture Painting: F1 both, F2 the tile (2D), F3 the 3D preview, F4 swaps the two sides. */
+function setView(v: typeof ML.view) { ML.view = v; keepView(); layoutViews(); renderTop(); requestRender(); }
+function swapViews() { ML.swap = !ML.swap; keepView(); if (ML.view !== 'split') ML.view = 'split'; layoutViews(); renderTop(); requestRender(); }
+const isGraphDoc = () => !!ML.doc?.graph;
+function layoutViews() { overlay.dataset.view = ML.view; if (ML.swap) overlay.dataset.swap = '1'; else delete overlay.dataset.swap; window.dispatchEvent(new Event('resize')); requestRender(); }
 function updStat(n: number) { statEl.textContent = `${ML.buildMs} ms · ${n >= 1024 ? n / 1024 + 'K' : n}`; }
 
 // ---------------------------------------------------------------- layers list
@@ -466,7 +506,6 @@ function addMenu(anchor: HTMLElement) {
   add('Layers', 'image', 'Image to material…', () => pickPicture(null, (pic) => insert(imageLayer(pic))), { icon: 'texture', title: 'A photo made into a tiling material' });
   add('Layers', 'scatter', 'Scatter', () => insert(newLayer('scatter', { name: 'Scatter' })), { icon: 'particle', title: 'Shapes or pictures strewn over the material' });
   add('Layers', 'paint', 'Paint layer', () => insert(newLayer('paint', { name: 'Paint' })), { icon: 'brush', title: 'Paint on the tile or the preview' });
-  add('Layers', 'graph', 'Graph (nodes)', () => { const L = newLayer('graph', { name: 'Graph' }); L.p.graph = newGraph(); insert(L); openGraph(L); }, { icon: 'nodes', title: 'A node graph like Substance Designer, edited with big pictures on every node' });
   add('Layers', 'instance', 'Instance of the selected layer', () => { const L = selLayer(); if (L) instanceOf(L); else toast('Select the layer to repeat first'); }, { icon: 'link', title: 'Repeats the selected layer and follows every change to it, with its own channels, blending and mask' });
   for (const d of PROC_DEFS) {
     const m = library.index?.materials.find((x) => x.id === 'mat:proc/' + d.id);
@@ -645,6 +684,15 @@ function renderProps() {
   const d = ML.doc!; const L = selLayer(); const kids: HTMLElement[] = [];
   const GN = L && L.type === 'graph' && ML.graphOf === L.uid && ML.gsel != null ? L.p.graph?.nodes.find((x: GNode) => x.id === ML.gsel) : null;
   if (L && GN) { kids.push(...nodeProps(L.p.graph, GN)); propsEl.replaceChildren(...kids); return; }
+  if (isGraphDoc()) {
+    const G = graphLayer()?.p.graph as GraphDoc | undefined;
+    kids.push(h('div.ml-ptitle', {}, h('span', { html: icon('nodes', 16) }), h('b', { text: d.name }), h('span.dim', { text: 'Material Graph' })),
+      note(`${G?.nodes.length ?? 0} nodes, ${G?.links.length ?? 0} links. Click a node to see its settings here.`, 'dim'),
+      h('div.ml-sub', { text: 'In the graph' }),
+      note('<b>Tab</b>, a double-click or <b>+</b>: add a node · drag from a card’s dot to an input: link · drop a wire on nothing: add a node there, linked · <b>Delete</b>, <b>Ctrl+D</b> · <b>F</b> frames · the magnet snaps cards to the grid (hold Ctrl while dragging to do the opposite)', 'dim'),
+      h('div.ml-sub', { text: 'Views' }), note('<b>F1</b> 3D and 2D · <b>F2</b> the tile · <b>F3</b> the 3D preview · <b>F4</b> swaps them', 'dim'));
+    propsEl.replaceChildren(...kids); return;
+  }
   if (L) {
     const def = LTYPE.get(L.type)!; refHome = L;
     el2d?.classList.toggle('brushing', L.type === 'paint'); el3d?.classList.toggle('brushing', L.type === 'paint'); if (L.type !== 'paint') hideRing3();
@@ -871,6 +919,10 @@ function onKey(e: KeyboardEvent) {
   const k = e.key.toLowerCase(); const mod = e.ctrlKey || e.metaKey; let done = true;
   if (!typing && ML.graphOf != null && gview.onKey(e)) { e.preventDefault(); e.stopPropagation(); return; }
   if (picking && k === 'escape') endPick();
+  else if (k === 'f1' && !mod) setView('split');
+  else if (k === 'f2' && !mod) setView('2d');
+  else if (k === 'f3' && !mod) setView('3d');
+  else if (k === 'f4' && !mod) swapViews();
   else if (mod && k === 'z' && !e.shiftKey) undo();
   else if (mod && (k === 'y' || (k === 'z' && e.shiftKey))) redo();
   else if (mod && k === 's') void saveFile(e.shiftKey);
@@ -898,7 +950,7 @@ export async function openMatLab(doc?: MatDoc | null, savedName: string | null =
   ML.sel = ML.doc.layers[ML.doc.layers.length - 1]?.uid ?? null;
   ML.active = true; document.body.classList.add('ml-on'); overlay.hidden = false; side.hidden = false;
   document.querySelector('.ss-back')?.remove();
-  renderTop(); renderLayers(); renderProps(); saveDraft(); rebuild();
+  renderTop(); renderLayers(); renderProps(); markMode(); layoutViews(); saveDraft(); rebuild();
   // the view selector (axis gizmo) turns the preview's camera while Material Lab is open
   setGizmoDriver({
     camera: () => cam, rect: () => { if (!scene || !cam || ML.view === '2d') return null; const r = el3d.getBoundingClientRect(); return r.width ? r : null; },
@@ -909,7 +961,7 @@ export async function openMatLab(doc?: MatDoc | null, savedName: string | null =
   window.dispatchEvent(new Event('resize')); requestRender(); bus.emit('project');
 }
 export function exitMatLab() {
-  picking = null; ML.graphOf = null; ML.gsel = null; if (overlay) delete overlay.dataset.graph;
+  picking = null; ML.graphOf = null; ML.gsel = null; if (overlay) delete overlay.dataset.graph; document.body.classList.remove('mg-on');
   ML.active = false; document.body.classList.remove('ml-on'); overlay.hidden = true; side.hidden = true;
   setGizmoDriver(null);
   document.querySelector('.ml-picker')?.remove();

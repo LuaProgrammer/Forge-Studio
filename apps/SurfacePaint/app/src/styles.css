@@ -659,17 +659,38 @@ canvas.mm-thumb { display: block; }
 /* empty start */
 .vp-empty { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; padding: 16px; overflow: auto; }
 /* start screen: compact, recents first */
-.ss { pointer-events: auto; width: min(640px, 100%); background: var(--panel); border: 1px solid var(--line); border-radius: 5px; box-shadow: 0 18px 50px rgba(0, 0, 0, .45); padding: 12px 14px 10px; display: flex; flex-direction: column; gap: 10px; }
-.ss-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
-.ss-brand { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; color: var(--text-hi); }
-.ss-logo { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 4px; background: var(--accent); color: #fff; }
+/* the start screen: the workspaces down the left, what to start from on the right (like Substance's home screens) */
+.ss { pointer-events: auto; width: min(1040px, 100%); height: min(660px, calc(100vh - 120px)); min-height: 420px; display: grid; grid-template-columns: 236px minmax(0, 1fr);
+  background: #222; border: 1px solid #0c0c0c; border-radius: 8px; box-shadow: 0 24px 70px rgba(0, 0, 0, .55); overflow: hidden; }
+.ss-side { display: flex; flex-direction: column; gap: 4px; padding: 16px 10px 12px; background: linear-gradient(180deg, #1b1c1e, #18191a); border-right: 1px solid #0f0f0f; min-height: 0; }
+.ss-brand { display: flex; align-items: center; gap: 9px; padding: 0 6px 14px; font-size: 15px; font-weight: 600; color: var(--text-hi); letter-spacing: .01em; }
+.ss-logo { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 7px; background: linear-gradient(135deg, #4b95ee, #2f6fd0); color: #fff; box-shadow: 0 2px 8px rgba(47,128,224,.35); }
+.ss-nav { display: flex; flex-direction: column; gap: 3px; }
+.ss-navb { display: flex; align-items: flex-start; gap: 10px; padding: 9px 9px; border: 1px solid transparent; border-radius: 7px; background: none; color: var(--text); text-align: left; }
+.ss-navb:hover { background: rgba(255,255,255,.04); }
+.ss-navb.on { background: var(--accent-soft); border-color: rgba(75,149,238,.35); }
+.ss-navi { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; background: rgba(255,255,255,.06); color: var(--muted); flex: none; }
+.ss-navb.on .ss-navi { background: var(--accent); color: #fff; }
+.ss-navt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ss-navt b { color: var(--text-hi); font-size: 13px; font-weight: 600; }
+.ss-navt span { color: var(--faint); font-size: 11px; line-height: 1.3; }
+.ss-navb.on .ss-navt span { color: var(--muted); }
+.ss-side .ss-show { padding: 0 6px; }
+.ss-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 18px 20px 10px; gap: 10px; }
+.ss-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding-bottom: 12px; border-bottom: 1px solid #191919; }
+.ss-title { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.ss-ti { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 10px; background: #2c2d30; color: var(--accent-hi); flex: none; }
+.ss-title h2 { margin: 0; font-size: 18px; font-weight: 600; color: var(--text-hi); }
+.ss-title p { margin: 2px 0 0; font-size: 12px; color: var(--muted); }
+.ss-body { flex: 1; min-height: 0; overflow: auto; padding-right: 4px; scrollbar-width: thin; scrollbar-color: #444 transparent; }
+.ss-count { margin-left: 6px; color: var(--faint); font-weight: 400; }
 .ss-acts { display: flex; gap: 6px; }
 .ss-acts .btn { display: inline-flex; align-items: center; gap: 6px; }
-.ss-tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line-2); }
+.ss-tabs { display: flex; gap: 2px; border-bottom: 1px solid #191919; }
 .ss-tab { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border: 0; background: none; color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -1px; }
 .ss-tab:hover { color: var(--text-hi); }
 .ss-tab[aria-pressed="true"] { color: var(--text-hi); border-bottom-color: var(--accent); }
-.ss-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--ss, 150px), 1fr)); gap: 8px; max-height: min(420px, calc(100vh - 260px)); overflow: auto; padding: 1px; align-content: start; scrollbar-width: thin; scrollbar-color: #444 transparent; }
+.ss-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--ss, 150px), 1fr)); gap: 12px; padding: 1px 1px 6px; align-content: start; }
 .ss-grid.list { grid-template-columns: 1fr; gap: 1px; }
 .ss-grid.list .ss-card { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: auto auto; column-gap: 10px; align-items: center; padding: 3px 8px 3px 3px; border-color: transparent; background: none; }
 .ss-grid.list .ss-card:hover { background: var(--hover); border-color: transparent; }
@@ -682,25 +703,26 @@ canvas.mm-thumb { display: block; }
 .ss-view { display: flex; align-items: center; gap: 6px; }
 .ss-view .shelf-views .ib.on { color: var(--text-hi); background: #3a3a3a; }
 .ss-grid.loading { min-height: 80px; place-items: center; }
-.ss-card { display: flex; flex-direction: column; align-items: stretch; gap: 2px; padding: 0 0 6px; border: 1px solid #141414; border-radius: 4px; background: var(--panel-2); text-align: left; overflow: hidden; min-width: 0; }
-.ss-card:hover { border-color: var(--accent); background: var(--hover); }
+.ss-card { display: flex; flex-direction: column; align-items: stretch; gap: 2px; padding: 0 0 8px; border: 1px solid #161616; border-radius: 7px; background: #2a2a2a; text-align: left; overflow: hidden; min-width: 0; transition: transform .12s ease, border-color .12s ease, box-shadow .12s ease; }
+.ss-card:hover { border-color: var(--accent-hi); background: #2f3033; transform: translateY(-2px); box-shadow: 0 8px 20px rgba(0,0,0,.35); }
 .ss-card:focus-visible { outline: 1px solid var(--accent-hi); }
-.ss-pic { display: grid; place-items: center; aspect-ratio: 16 / 10; background: #151515; color: var(--faint); overflow: hidden; margin-bottom: 4px; }
+.ss-pic { display: grid; place-items: center; aspect-ratio: 4 / 3; background: #151515; color: var(--faint); overflow: hidden; margin-bottom: 6px; }
 .ss-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .ss-card.sample .ss-pic img { object-fit: contain; background: radial-gradient(circle at 50% 40%, #3a3a3a, #1a1a1a 75%); }
 .ss-n { padding: 0 8px; color: var(--text-hi); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ss-s { padding: 0 8px; font-size: 11px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ss-card.sample .ss-s { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-.ss-empty { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 22px 10px; color: var(--muted); text-align: center; }
+.ss-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 48px 10px; color: var(--muted); text-align: center; }
+.ss-emi { display: grid; place-items: center; width: 54px; height: 54px; border-radius: 14px; background: #2a2b2e; color: var(--faint); }
 .ss-empty b { color: var(--text-hi); font-weight: 600; }
 .ss-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 20px; }
 .ss-more { border: 0; background: none; color: var(--accent-hi); padding: 0; }
 .ss-more:hover { text-decoration: underline; }
 .ss-show .tg-lab { color: var(--muted); font-size: 11.5px; }
-.ss-modal { width: min(660px, calc(100vw - 32px)); background: none; border: 0; box-shadow: none; position: relative; }
+.ss-modal { width: min(1040px, calc(100vw - 32px)); background: none; border: 0; box-shadow: none; position: relative; padding: 0; }
 .ss-modal .ss { width: 100%; }
-.ss-close { position: absolute; top: 8px; right: 8px; z-index: 1; }
-.ss-modal .ss-head { padding-right: 30px; }
+.ss-close { position: absolute; top: 10px; right: 10px; z-index: 1; }
+.ss-modal .ss-top { padding-right: 34px; }
 .vp-empty-card { pointer-events: auto; text-align: center; color: var(--muted); display: flex; flex-direction: column; gap: 10px; align-items: center; }
 .vp-empty-card h2 { margin: 0; font-size: 15px; color: var(--text-hi); font-weight: 600; }
 .shelf-group { grid-column: 1 / -1; font-size: 11px; color: var(--faint); text-transform: uppercase; letter-spacing: .06em; padding: 6px 2px 0; border-bottom: 1px solid var(--line-2); }
@@ -1320,10 +1342,9 @@ canvas.bk-ic { width: 16px !important; height: 16px !important; }
 .np-bake { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 12px; margin-bottom: 4px; }
 
 /* the New project page of the start screen */
-.ss.wide { width: min(700px, 100%); }
-.ss-new { max-height: min(640px, calc(100vh - 180px)); overflow: auto; padding-right: 4px; scrollbar-width: thin; }
+.ss-new { padding-right: 4px; }
 .ss-new .np-list { max-height: 170px; }
-.ss-new-acts { position: sticky; bottom: 0; display: flex; justify-content: flex-end; gap: 6px; padding: 8px 0 2px; background: var(--panel); }
+.ss-new-acts { position: sticky; bottom: 0; display: flex; justify-content: flex-end; gap: 6px; padding: 8px 0 2px; background: #222; }
 
 /* decal channels as drop blocks (like the Cut-out one) */
 .chs-blk { display: flex; flex-direction: column; gap: 4px; }
@@ -1513,15 +1534,8 @@ body.ml-on .toolprops { visibility: hidden; overflow: hidden; min-height: 0; hei
 .ml-card:hover { border-color: var(--accent); background: var(--field); }
 .ml-card img, .ml-card .ml-noimg { width: 70px; height: 70px; border-radius: 3px; background: #111; object-fit: cover; }
 /* start screen: what to do */
-.ss-ws { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; margin: 4px 0 14px; }
-.ss-wsb { display: flex; align-items: center; gap: 12px; padding: 12px 14px; text-align: left; background: var(--field); border: 1px solid var(--line-2); border-radius: 6px; color: var(--text); }
-.ss-wsb:hover { border-color: var(--accent); }
-.ss-wsb.on { border-color: var(--accent-hi); background: var(--accent-soft); }
-.ss-wsi { display: inline-flex; width: 40px; height: 40px; align-items: center; justify-content: center; border-radius: 8px; background: rgba(255,255,255,.06); color: var(--text-hi); flex: none; }
-.ss-wst { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.ss-wst b { color: var(--text-hi); font-size: 13px; }
-.ss-wst span { color: var(--muted); font-size: 11px; line-height: 1.3; }
-.ss-sec { margin: 6px 0; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.ss-sec { margin: 10px 0 8px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.ss-body > .ss-sec:first-child { margin-top: 2px; }
 
 /* dropdown with icons (ui/widgets iconDropdown) */
 .idd { display: inline-flex; align-items: center; gap: 6px; min-width: 150px; justify-content: flex-start; padding: 3px 8px; background: var(--field); border: 1px solid var(--line-2); border-radius: var(--r); color: var(--text-hi); }
@@ -1554,26 +1568,39 @@ body.ml-on .toolprops { visibility: hidden; overflow: hidden; min-height: 0; hei
 .ml-card .ml-pic:has(> img.tk-wait) { background: linear-gradient(100deg, #151515 30%, #222 50%, #151515 70%) 0 0 / 200% 100%; animation: tk-shimmer 1.2s linear infinite; }
 
 /* ---------------------------------------------------------------- Material Graph (node editor in Material Lab) */
-.ml-gx { display: none; flex: 1.6; min-width: 0; flex-direction: column; background: #1c1c1c; }
+.ml-pv { flex: 1; display: flex; min-width: 0; min-height: 0; }
+.ml-view[data-swap] .ml-3d { order: 2; } .ml-view[data-swap] .ml-div { order: 1; } .ml-view[data-swap] .ml-2d { order: 0; }
+.ml-gx { display: none; flex: 1.6; min-width: 0; min-height: 0; flex-direction: column; background: #2e2f31; }
 .ml-view[data-graph] .ml-gx { display: flex; }
-/* the graph takes the tile's place; the 3D preview always stays beside it */
-.ml-view[data-graph] .ml-2d { display: none !important; }
-.ml-view[data-graph] .ml-3d, .ml-view[data-graph] .ml-div { display: block !important; }
-.ml-view[data-graph] .ml-3d { flex: 1; }
+/* a Graph layer in Material Lab: the graph takes the tile's place, the 3D preview stays beside it */
+.ml-view[data-graph]:not([data-mode="graph"]) .ml-2d { display: none !important; }
+.ml-view[data-graph]:not([data-mode="graph"]) .ml-3d, .ml-view[data-graph]:not([data-mode="graph"]) .ml-div { display: block !important; }
+.ml-view[data-graph]:not([data-mode="graph"]) .ml-3d { flex: 1; }
+/* Material Graph (its own workspace): the graph on top, the 3D preview and the tile under it, like Designer; no layers */
+.ml-view[data-mode="graph"] .ml-area { flex-direction: column; }
+.ml-view[data-mode="graph"] .ml-gx { order: -1; flex: 1.45; border-bottom: 1px solid var(--line); }
+.ml-view[data-mode="graph"] .ml-pv { flex: 1; }
+.ml-view[data-mode="graph"] .gx-close { display: none; }
+.ml-side[data-mode="graph"] .ml-lpane { display: none; }
+.ml-side[data-mode="graph"] .ml-ppane { flex: 1; }
 .gx-head { display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 6px 0 10px; background: var(--head); border-bottom: 1px solid var(--line); font-size: 12px; }
 .gx-head .dim { color: var(--faint); font-size: 11px; }
 .gx-crumb { color: var(--accent-hi); display: grid; }
-.gx-stage { position: relative; flex: 1; overflow: hidden; outline: none; cursor: default;
-  background-color: #1c1c1c; background-image: radial-gradient(circle, #2c2c2c 1px, transparent 1.2px); background-size: calc(24px * var(--gx-z, 1)) calc(24px * var(--gx-z, 1)); }
+.gx-stage { position: relative; flex: 1; overflow: hidden; outline: none; cursor: default; background-color: #2e2f31;
+  /* a grid that pans and zooms with the view: fine lines every cell, stronger ones every five */
+  background-image: linear-gradient(rgba(255,255,255,.075) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.075) 1px, transparent 1px),
+    linear-gradient(rgba(255,255,255,.03) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.03) 1px, transparent 1px);
+  background-size: var(--gx-G, 100px) var(--gx-G, 100px), var(--gx-G, 100px) var(--gx-G, 100px), var(--gx-g, 20px) var(--gx-g, 20px), var(--gx-g, 20px) var(--gx-g, 20px);
+  background-position: var(--gx-x, 0) var(--gx-y, 0); }
 .gx-stage.panning { cursor: grabbing; }
 .gx-layer { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
 .gx-wires { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
-.gx-wire { fill: none; stroke-width: 2.2; stroke: #8b8b8b; }
+.gx-wire { fill: none; stroke-width: 2.2; stroke: #a8a8a8; }
 .gx-wire.color { stroke: #d6a04a; }
 .gx-wire.hi { stroke-width: 3.2; }
 .gx-wire.temp { stroke-dasharray: 6 4; }
 /* a node: a card with a big picture (like Substance Sampler), settings in the Properties panel */
-.gx-node { position: absolute; width: 150px; background: var(--panel); border: 1px solid #0d0d0d; border-radius: 6px; box-shadow: 0 4px 14px rgba(0,0,0,.45); user-select: none; cursor: grab; }
+.gx-node { position: absolute; width: 150px; background: #232323; border: 1px solid #111; border-radius: 6px; box-shadow: 0 4px 14px rgba(0,0,0,.45); user-select: none; cursor: grab; }
 .gx-node:active { cursor: grabbing; }
 .gx-node.on { border-color: var(--accent-hi); box-shadow: 0 0 0 1px var(--accent-hi), 0 4px 14px rgba(0,0,0,.45); }
 .gx-node.gx-output { width: 168px; border-color: #3a3a3a; }
@@ -1599,3 +1626,5 @@ body.ml-on .toolprops { visibility: hidden; overflow: hidden; min-height: 0; hei
 .gx-out:hover { box-shadow: 0 0 0 3px rgba(255,255,255,.15); }
 .ml-nname { flex: 1; min-width: 0; background: var(--field); border: 1px solid transparent; color: var(--text-hi); font: 600 13px var(--f-ui); padding: 2px 5px; border-radius: var(--r); }
 .ml-nname:focus { border-color: var(--accent); outline: none; }
+.gx-snap.on { color: var(--accent-hi); background: var(--accent-soft); }
+.ml-view[data-mode="graph"] .ml-ltab { display: none; }   /* Solo, Mask, Compare are about layers */

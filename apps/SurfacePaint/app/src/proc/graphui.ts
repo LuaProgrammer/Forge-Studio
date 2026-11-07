@@ -20,6 +20,10 @@ export interface GraphHost {
   genPic(id: string): string; close(): void; rename(n: GNode): void;
 }
 const PIC = 128;   // the size the pictures are built at
+/** The grid cards snap to (graph units), and whether they do (the magnet in the graph's bar, kept). */
+export const GRID = 20;
+let snapOn = (() => { try { return localStorage.getItem('sp.graph.snap') !== '0'; } catch { return true; } })();
+const snapTo = (v: number, on: boolean) => (on ? Math.round(v / GRID) * GRID : Math.round(v));
 type View = { x: number; y: number; z: number };
 
 export function createGraphView(host: GraphHost) {
@@ -33,7 +37,8 @@ export function createGraphView(host: GraphHost) {
   const cards = new Map<number, HTMLElement>();
   let lastPointer = { x: 0, y: 0 };
   const view = () => { const d = host.doc()!; let v = views.get(d); if (!v) { v = { x: 60, y: 80, z: 1 }; views.set(d, v); } return v; };
-  const applyView = () => { const v = view(); layer.style.transform = `translate(${v.x}px, ${v.y}px) scale(${v.z})`; stage.style.setProperty('--gx-z', String(v.z)); };
+  // the grid moves and scales with the view: minor lines every GRID, major every 5
+  const applyView = () => { const v = view(); layer.style.transform = `translate(${v.x}px, ${v.y}px) scale(${v.z})`; stage.style.setProperty('--gx-g', GRID * v.z + 'px'); stage.style.setProperty('--gx-G', GRID * 5 * v.z + 'px'); stage.style.setProperty('--gx-x', v.x + 'px'); stage.style.setProperty('--gx-y', v.y + 'px'); };
   /** Stage pixels → graph units. */
   const toG = (cx: number, cy: number) => { const r = stage.getBoundingClientRect(); const v = view(); return { x: (cx - r.left - v.x) / v.z, y: (cy - r.top - v.y) / v.z }; };
 
@@ -56,7 +61,8 @@ export function createGraphView(host: GraphHost) {
   function render() {
     const d = host.doc(); if (!d) return;
     head.replaceChildren(h('span.gx-crumb', { html: icon('nodes', 14) }), h('b', { text: host.title() }), h('span.dim', { text: `${d.nodes.length} nodes` }), h('div.grow'),
-      iconBtn('plus', 'Add a node (Tab)', (e) => addAt(e.currentTarget as HTMLElement, null)), iconBtn('frame', 'Frame the graph (F)', frame), iconBtn('close', 'Back to the tile', () => host.close()));
+      h('button.ib.gx-snap' + (snapOn ? '.on' : ''), { type: 'button', 'aria-pressed': String(snapOn), title: 'Snap the cards to the grid (hold Ctrl while dragging for the opposite)', html: icon('magnet', 15), onclick: () => { snapOn = !snapOn; try { localStorage.setItem('sp.graph.snap', snapOn ? '1' : '0'); } catch { /* */ } render(); } }),
+      iconBtn('plus', 'Add a node (Tab)', (e) => addAt(e.currentTarget as HTMLElement, null)), iconBtn('frame', 'Frame the graph (F)', frame), (() => { const b = iconBtn('close', 'Back to the tile', () => host.close()); b.classList.add('gx-close'); return b; })());
     for (const c of cards.values()) c.remove(); cards.clear();
     for (const n of d.nodes) { const c = card(n); cards.set(n.id, c); layer.append(c); }
     applyView(); requestAnimationFrame(wires); refreshPics();
@@ -114,7 +120,8 @@ export function createGraphView(host: GraphHost) {
     const p = at || (() => { const r = stage.getBoundingClientRect(); return toG(r.left + r.width / 2 - 80, r.top + r.height / 2 - 100); })();
     host.picker('Add a node', anchor, cardsList, (id) => {
       const d = host.doc()!; host.touch();
-      const n = id.startsWith('gen:') ? newNode(d, 'gen', p.x, p.y, { gen: { id: id.slice(4), p: genDefaults(id.slice(4)) } }) : newNode(d, id, p.x, p.y);
+      const x = snapTo(p.x, snapOn), y = snapTo(p.y, snapOn);
+      const n = id.startsWith('gen:') ? newNode(d, 'gen', x, y, { gen: { id: id.slice(4), p: genDefaults(id.slice(4)) } }) : newNode(d, id, x, y);
       if (from != null) { const first = NODE_BY.get(n.type)!.ins[0]; if (first) link(from, n.id, first.k, false); }
       host.select(n.id); host.changed(); render();
     });
@@ -176,7 +183,8 @@ export function createGraphView(host: GraphHost) {
       const mv = (ev: PointerEvent) => {
         const dx = (ev.clientX - x0) / view().z, dy = (ev.clientY - y0) / view().z; if (!moved && Math.abs(dx) + Math.abs(dy) < 3) return;
         if (!moved) { moved = true; host.touch(); }
-        n.x = Math.round(nx + dx); n.y = Math.round(ny + dy); nodeEl.style.left = n.x + 'px'; nodeEl.style.top = n.y + 'px'; wires();
+        const sn = snapOn !== (ev.ctrlKey || ev.metaKey);
+        n.x = snapTo(nx + dx, sn); n.y = snapTo(ny + dy, sn); nodeEl.style.left = n.x + 'px'; nodeEl.style.top = n.y + 'px'; wires();
       };
       const up = () => { stage.removeEventListener('pointermove', mv); stage.removeEventListener('pointerup', up); };
       stage.addEventListener('pointermove', mv); stage.addEventListener('pointerup', up); return;

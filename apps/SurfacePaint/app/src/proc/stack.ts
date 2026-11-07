@@ -107,7 +107,8 @@ export const REF_OUTS: { v: RefOut; l: string }[] = [{ v: 'shape', l: 'Where it 
   { v: 'rough', l: 'Roughness after it' }, { v: 'metal', l: 'Metallic after it' }, { v: 'height', l: 'Height after it' }, { v: 'ao', l: 'Occlusion after it' }];
 export interface MaskDef { type: 'none' | 'gen' | 'height' | 'edges' | 'cavity' | 'channel' | 'layer'; gen?: { id: string; p: Record<string, any> }; ch?: Ch; ref?: LayerRef; lo: number; hi: number; invert: boolean; breakup: number; bscale: number; bseed: number }
 export interface MLayer { uid: number; type: LType; name: string; on: boolean; opacity: number; blend: number; ch: Record<Ch, boolean>; p: Record<string, any>; mask: MaskDef }
-export interface MatDoc { v: 1; kind: 'material-stack'; name: string; size: number; seed: number; relief: number; aoStr: number; layers: MLayer[] }
+/** `graph`: made in Material Graph (one Graph layer over a base; it opens in that workspace). */
+export interface MatDoc { v: 1; kind: 'material-stack'; name: string; size: number; seed: number; relief: number; aoStr: number; layers: MLayer[]; graph?: boolean }
 
 export const BLENDS = ['Normal', 'Multiply', 'Add', 'Subtract', 'Lighten', 'Darken', 'Overlay', 'Screen'].map((l, v) => ({ v, l }));
 const CH_OPTS = [{ v: 'color', l: 'Base colour (brightness)' }, { v: 'color.r', l: 'Base colour red' }, { v: 'color.g', l: 'Base colour green' }, { v: 'color.b', l: 'Base colour blue' }, { v: 'rough', l: 'Roughness' }, { v: 'metal', l: 'Metallic' }, { v: 'height', l: 'Height' }, { v: 'ao', l: 'Occlusion' }];

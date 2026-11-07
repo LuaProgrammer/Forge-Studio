@@ -1,7 +1,7 @@
 # SurfacePaint: notes for Claude
 
 SurfacePaint is a Substance-style texture painter in TypeScript and three.js, with a WebView2 desktop shell and a
-local Rust server. It has two workspaces: **Texture Painting** and **Material Lab**.
+local Rust server. It has three workspaces: **Texture Painting**, **Material Lab** and **Material Graph**.
 
 ## How to work here
 
@@ -31,12 +31,14 @@ Run the server from `desktop/target/release/spserver` (build it with `cargo buil
 - References: masks, a Fill's pattern, Warp and Slope blur can use another layer below (shape, pattern or a channel
   after it), and instances repeat a layer. They reuse that layer's graph nodes (every node in the graph runs, so
   records are lazy). Links point at layer `uid`s, only to layers below.
-- Material Graph: `proc/graph.ts` (stored graph: nodes, links, positions; node types; compiler into the engine,
+- Material Graph (its own workspace: `MatDoc.graph`, opened by `openMaterialGraph`; Material Lab's engine with the
+  layers hidden and the graph on top, previews under it): `proc/graph.ts` (stored graph: nodes, links, positions; node types; compiler into the engine,
   registered on `graphHook` in stack.ts to avoid a circular import) and `proc/graphui.ts` (the editor: picture cards,
-  wires, settings in Properties). A Graph layer (`type: 'graph'`, `p.graph`) writes the output's channels. Node
+  wires, settings in Properties). A Graph layer (`type: 'graph'`, `p.graph`) writes the output's channels; Material Lab's Add panel does not offer it. Node
   pictures come from one small build of the whole graph (`snapshot` in engine.ts). Test hooks: `mlTest.graph`.
 - Material files: `.sfp` zips holding `material.json`, the pictures used and a preview. Opening one routes to
   Material Lab and imports any missing assets.
+- Start screen (`ui/startscreen.ts`): workspaces down the left (`WORKSPACES`), content on the right.
 - Shared filters in `gl/tilefx.ts` (Slope blur, Per-tile variation, Grow/shrink, Bevel, Mirror) are in both
   workspaces.
 
