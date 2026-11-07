@@ -51,18 +51,30 @@ const mat = new THREE.ShaderMaterial({
       // a crack carved along the path (like Substance's crack paths): the line wanders across the band, its width
       // changes along it, the edges are jagged and the walls go down in steps (stratification). Coverage = depth.
       float W = 2.0*uHalfW; float s = along/W; float t = side/uHalfW; float typ = uCrack2.y;
-      float fq = mix(0.25, 2.5, uCrack.z);
-      float wan = (f1(s*fq*0.6 + 11.0) - 0.5)*2.0*uCrack.y*0.55;
-      if(typ > 0.5 && typ < 1.5){ float k = s*fq*0.5; float a = h1(floor(k) + 5.0), b = h1(floor(k) + 6.0); wan = (mix(a, b, fract(k)) - 0.5)*2.0*uCrack.y*0.5; }   // ceramic: straight runs
-      float w = uCrack.x*(0.3 + 0.7*f1(s*fq*0.4 + 2.0));
-      if(typ > 0.5 && typ < 1.5) w *= 0.45;
-      if(uClosed < 0.5){ float e = min(along, uTotal - along)/W; w *= smoothstep(0.0, 2.0, e); }
-      vec2 jq = typ > 1.5 ? vec2(s*fq*1.2, t*9.0) : vec2(s*fq*5.0, t*3.0);                 // wood: long splinters
-      float jag = (n2(jq) - 0.5)*uCrack.y*(typ > 0.5 && typ < 1.5 ? 0.25 : 0.7) + (n2(jq*2.7 + 4.0) - 0.5)*uCrack.y*0.3;
-      float d = abs(t - wan)/max(w, 1e-3) + jag;
-      float depth = clamp(1.0 - d, 0.0, 1.0); depth = pow(depth, typ > 0.5 && typ < 1.5 ? 0.35 : 0.6);
-      float steps = 2.0 + floor(uCrack.w*5.0); float terr = clamp(floor(depth*steps + fract(uCrack2.x + n2(vec2(s*fq*0.8, 1.0))*uCrack.w*0.5)*1.0)/steps, 0.0, 1.0);
-      depth = mix(depth, terr, uCrack.w);
+      bool cer = typ > 0.5 && typ < 1.5, wood = typ > 1.5;
+      float irr = uCrack.y; float fq = mix(0.3, 3.0, uCrack.z);
+      // how wide it opens (a share of the band), varying slowly along it; the open ends close to a point
+      float w = uCrack.x*(cer ? 0.3 : 0.6)*(0.45 + 0.55*f1(s*fq*0.5 + 2.0));
+      if(uClosed < 0.5){ float e = min(along, uTotal - along)/W; w *= smoothstep(0.0, 2.5, e); }
+      // the crack's line wanders across the band (ceramic: straight runs with sharp turns), never out of it
+      float room = max(0.0, 1.0 - w);
+      float wan = (f1(s*fq*0.7 + 11.0) - 0.5)*2.0*irr*0.6*room;
+      if(cer){ float k = s*fq*0.6; float a = h1(floor(k) + 5.0), bb = h1(floor(k) + 6.0); wan = (mix(a, bb, fract(k)) - 0.5)*2.0*irr*0.5*room; }
+      // each rim is broken up on its own: fine jags (rock), short splinters along the grain (wood), barely (ceramic)
+      float jf = cer ? 10.0 : wood ? 3.0 : 7.0;
+      float rimL = w*(1.0 + (f1(s*fq*jf + 3.0) - 0.5)*irr*(cer ? 0.4 : 1.1) + (wood ? (n2(vec2(s*fq*1.5, 1.0)) - 0.5)*irr*0.8 : 0.0));
+      float rimR = w*(1.0 + (f1(s*fq*jf + 17.0) - 0.5)*irr*(cer ? 0.4 : 1.1) + (wood ? (n2(vec2(s*fq*1.5, 9.0)) - 0.5)*irr*0.8 : 0.0));
+      float tt = t - wan; float rim = max(tt < 0.0 ? rimL : rimR, 1e-3);
+      float x = abs(tt)/rim;                                   // 0 in the middle, 1 at the rim
+      if(x >= 1.0) discard;
+      // steep walls and a deep middle; a crisp rim (antialiased over about a pixel)
+      float aa = clamp(fwidth(x)*1.5, 1e-3, 0.5);
+      float depth = pow(1.0 - x, cer ? 0.25 : 0.45)*smoothstep(1.0, 1.0 - aa, x);
+      // stratification: the walls go down in steps, like layered stone (the steps shift along the crack)
+      float steps = 2.0 + floor(uCrack.w*4.0);
+      float sh = uCrack2.x + (n2(vec2(s*fq*0.6, 3.0)) - 0.5)*0.6;
+      float terr = clamp((floor(depth*steps + sh) + 0.15)/steps, 0.0, 1.0);
+      depth = mix(depth, max(terr, depth*0.35), uCrack.w);
       if(depth <= 0.0) discard;
       gl_FragColor = vec4(depth); return;
     }

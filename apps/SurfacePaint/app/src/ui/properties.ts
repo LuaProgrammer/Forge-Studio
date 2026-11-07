@@ -26,7 +26,7 @@ import { M } from '../core/model';
 import { bus, h, hexToRgb, rgbToHex, randKey } from '../util';
 import { panelSearch, filterPanel } from './panelsearch';
 import { paletteStrip } from './palettes';
-import { slider, colorRow, selectRow, toggleRow, seg, section, iconBtn, btn, note, emptyState, refreshWidgets, dial, sub, soloable, showMenu, helpTip, showMenuBeside } from './widgets';
+import { slider, colorRow, selectRow, toggleRow, seg, section, iconBtn, btn, note, emptyState, refreshWidgets, dial, sub, soloable, showMenu, helpTip, showMenuBeside, iconDropdown } from './widgets';
 import { ASSET_MIME } from '../layers/layerspanel';
 import { icon } from './icons';
 import { toast } from './toast';
@@ -147,8 +147,8 @@ function renderLayerPanel() {
 function paintToolColumn(): HTMLElement[] {
   // grouped like Substance's tabs under the brush preview: the tool's own options, brush, alpha, stencil, material
   const groups: { k: ToolTab; label: string; icon: string; els: HTMLElement[] }[] = [];
-  if (S.tool === 'path' || S.tool === 'poly') groups.push({ k: 'tool', label: TOOL_NAMES[S.tool] || 'Tool', icon: 'tool', els: [toolSection()] });
-  else if (['stencil', 'clone', 'smudge', 'particle'].includes(S.tool)) groups.push({ k: 'tool', label: TOOL_NAMES[S.tool] || 'Tool', icon: 'tool', els: paintToolSections(render) });
+  if (S.tool === 'path' || S.tool === 'poly') groups.push({ k: 'tool', label: TOOL_NAMES[S.tool] || 'Tool', icon: S.tool === 'path' ? 'path' : 'poly', els: [toolSection()] });
+  else if (['stencil', 'clone', 'smudge', 'particle'].includes(S.tool)) groups.push({ k: 'tool', label: TOOL_NAMES[S.tool] || 'Tool', icon: ({ stencil: 'projection', clone: 'clone', smudge: 'smudge', particle: 'particle' } as any)[S.tool] || 'tool', els: paintToolSections(render) });
   if (S.tool !== 'poly') groups.push({ k: 'brush', label: 'Brush', icon: 'brush', els: brushSections() }, { k: 'alpha', label: 'Alpha', icon: 'alpha', els: [alphaSection()] }, { k: 'stencil', label: 'Stencil', icon: 'projection', els: [screenStencilSection(render)] });
   groups.push({ k: 'material', label: paintingMask() ? 'Mask value' : 'Material', icon: paintingMask() ? 'mask' : 'sphere', els: [paintingMask() ? maskValueSection() : paintMaterialSection()] });
   const tab: ToolTab = toolSearch.q() ? 'all' : groups.some((g) => g.k === PREFS.toolTab) ? (PREFS.toolTab as ToolTab) : 'all';
@@ -405,15 +405,11 @@ function crackControls(P: typeof S.path, re: () => void): HTMLElement {
 function pathModeControls(): (HTMLElement | null)[] {
   const P = S.path; const re = () => { bus.emit('path'); renderTool(); };
   const out: (HTMLElement | null)[] = [sub('Path type'),
-    h('div.pmodes', { role: 'radiogroup', 'aria-label': 'Path type' }, ...PATH_MODES.map((m) => {
-      const b = h('button.pmode' + (P.mode === m.v ? '.on' : ''), { type: 'button', role: 'radio', 'aria-checked': String(P.mode === m.v), title: m.title, html: icon(m.icon, 20) + `<span>${m.l}</span>` });
-      b.addEventListener('click', () => {
-        P.mode = m.v; P.textOn = m.v === 'text';
-        if (m.v === 'text') { if (P.textStyle.size == null) P.textStyle.size = 4; if (P.textStyle.fit == null) P.textStyle.fit = true; if (!P.textStyle.text?.trim()) P.textStyle.text = 'Text along a path'; }
-        re();
-      });
-      return b;
-    })),
+    iconDropdown('Type', PATH_MODES.map((m) => ({ v: m.v, l: m.l, icon: m.icon, title: m.title })), () => P.mode, (v: PathMode) => {
+      P.mode = v; P.textOn = v === 'text';
+      if (v === 'text') { if (P.textStyle.size == null) P.textStyle.size = 4; if (P.textStyle.fit == null) P.textStyle.fit = true; if (!P.textStyle.text?.trim()) P.textStyle.text = 'Text along a path'; }
+      re();
+    }, 'What the path does'),
     path.anchors.length >= 2 ? h('div.row.between.dim', {}, h('span', { text: 'Length' }), h('span', { text: pathLengthText(), title: 'How long the path is, in % of the model’s size (and in the model’s own units)' })) : null,
     S.path.closed ? h('div.row.between', {}, h('span.dim', { text: 'Closed path: drag its points to edit it.' }), btn('Open it', () => { P.closed = false; re(); }, 'small ghost', 'Takes away the line from the last point back to the first')) : path.anchors.length >= 3 ? note('Click the first point to close the path.', 'dim') : null];
   const tapers = () => [slider({ label: 'Taper start', min: 0, max: 0.5, def: S0.path.taperStart, get: () => P.taperStart, set: (v) => (P.taperStart = v), fmt: pct }),
@@ -423,10 +419,10 @@ function pathModeControls(): (HTMLElement | null)[] {
   if (P.mode === 'ribbon') {
     const strip = P.ribbon !== 'stamps';
     out.push(
-      seg([{ v: 'stamps', l: 'Stamps', icon: 'pmRibbon', title: 'One stamp of the alpha after another, each turned with the path' },
+      iconDropdown('Style', [{ v: 'stamps', l: 'Stamps', icon: 'pmRibbon', title: 'One stamp of the alpha after another, each turned with the path' },
         { v: 'tile', l: 'Tiled', icon: 'tileRepeat', title: 'The alpha as a strip that follows the curve, repeated along it (each tile as long as the picture is wide)' },
         { v: 'stretch', l: 'Stretched', icon: 'tileOnce', title: 'The alpha stretched once over the whole path, bending with it' },
-        { v: 'crack', l: 'Crack', icon: 'ppCrack', title: 'A crack carved along the path: jagged, uneven and stepped like broken rock, ceramic or wood (Substance’s crack paths)' }], () => P.ribbon, (v) => { P.ribbon = v as any; re(); }, 'Style'),
+        { v: 'crack', l: 'Crack', icon: 'ppCrack', title: 'A crack carved along the path: jagged, uneven and stepped like broken rock, ceramic or wood (Substance’s crack paths)' }], () => P.ribbon, (v) => { P.ribbon = v as any; re(); }, 'How the alpha is laid along the path'),
       P.ribbon === 'crack' ? crackControls(P, re) : null,
       P.ribbon === 'crack' ? null : note(S.brush.alpha ? `${strip ? 'Lays' : 'Stamps'} <b>${esc(S.brush.alpha.name)}</b> along the path; its width is the brush size.` : `Pick an alpha below (or in the Alpha tab); without one it ${strip ? 'draws a plain band' : 'stamps round dots'}.`, 'dim'),
       P.ribbon !== 'stretch' && P.ribbon !== 'crack' ? slider({ label: 'Spacing', min: strip ? 1 : 0.2, max: 6, step: 0.05, def: 1, get: () => Math.max(strip ? 1 : 0.2, P.stampGap), set: (v) => (P.stampGap = v), fmt: (v) => v.toFixed(2) + '×', title: strip ? 'Distance from one tile to the next, in tile lengths (1: touching)' : 'Distance from one stamp to the next, in stamp sizes (1: touching). On a closed path it is evened out so the stamps go round in equal steps.' }) : null,

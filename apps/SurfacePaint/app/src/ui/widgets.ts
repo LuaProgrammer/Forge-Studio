@@ -372,3 +372,13 @@ export function showMenuBeside(items: MenuItem[], anchor: HTMLElement | DOMRect,
   m.querySelector('.menu-chk:not(:empty)')?.closest('.menu-it')?.scrollIntoView({ block: 'nearest' });
   return m;
 }
+
+/** A labelled dropdown whose choices have icons (shown on the button too). */
+export function iconDropdown(label: string, options: { v: any; l: string; icon?: string; title?: string }[], get: () => any, set: (v: any) => void, title = ''): HTMLElement {
+  const cur = () => options.find((o) => o.v === get()) || options[0];
+  const b = h('button.idd', { type: 'button', title, 'aria-haspopup': 'menu' });
+  const paint = () => { const c = cur(); b.innerHTML = (c.icon ? icon(c.icon, 15) : '') + `<span>${c.l}</span>` + icon('chevronDown', 12); b.title = c.title || title; };
+  paint();
+  b.addEventListener('click', () => showMenuBeside(options.map((o) => ({ label: o.l, icon: o.icon, checked: o.v === get(), run: () => { set(o.v); paint(); } })), b));
+  return h('div.row.between.idd-row', {}, h('span.lbl', { text: label }), b);
+}
