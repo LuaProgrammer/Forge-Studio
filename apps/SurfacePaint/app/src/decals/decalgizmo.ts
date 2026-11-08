@@ -4,7 +4,7 @@
 // the model and hugs it, as before.
 //
 // three.js' TransformControls draws and drives the gizmo. It is fed pointer positions measured in the 3D view (the
-// canvas holds the 2D view too), and works on a stand-in object at the decal (centre, axes, size); every change is
+// canvas holds the 2D view too), and works on a stand-in object at the decal (center, axes, size); every change is
 // copied back onto the decal.
 import * as THREE from 'three';
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
@@ -120,11 +120,11 @@ export function mirrorDecal(vertical: boolean) {
   if (vertical) { if (d.proj === 'uv') d.uv.a = (d.uv.a + 180) % 360; else d.t.negate(); }
   d._wrap = undefined; commitDecalEdit(); sync(); bus.emit('decal-moved'); bus.emit('layer-props');
 }
-/** Back to lying flat on the surface under its centre, upright to the camera, with the picture's proportions. */
+/** Back to lying flat on the surface under its center, upright to the camera, with the picture's proportions. */
 export function resetDecalTransform() {
   const d = DEC.sel; if (!d || d.proj === 'uv') return;
   decalEdit(d, 'reset decal');
-  // the surface normal under the centre: the closest point of the mesh
+  // the surface normal under the center: the closest point of the mesh
   const g = M.model?.geometry; let n = d.n.clone();
   if (g) {
     const P = g.attributes.position.array as Float32Array, N = g.attributes.normal.array as Float32Array; let best = Infinity, bi = -1;

@@ -62,10 +62,10 @@ export function textControls(st: TextStyle, change: (label: string, fn: () => vo
     h('div.row', {},
       h('button.btn.small' + (st.bold ? '.on' : ''), { type: 'button', 'aria-pressed': String(st.bold), html: '<b>B</b>', title: 'Bold', onclick: (e: MouseEvent) => { change('bold', () => { st.bold = !st.bold; }); (e.currentTarget as HTMLElement).setAttribute('aria-pressed', String(st.bold)); } }),
       h('button.btn.small' + (st.italic ? '.on' : ''), { type: 'button', 'aria-pressed': String(st.italic), html: '<i>I</i>', title: 'Italic', onclick: (e: MouseEvent) => { change('italic', () => { st.italic = !st.italic; }); (e.currentTarget as HTMLElement).setAttribute('aria-pressed', String(st.italic)); } }),
-      path ? null : seg([{ v: 'left', l: '', icon: 'alignL', title: 'Left' }, { v: 'center', l: '', icon: 'alignC', title: 'Centre' }, { v: 'right', l: '', icon: 'alignR', title: 'Right' }], () => st.align, (v) => change('align', () => { st.align = v; }))),
-    path ? null : colorRow('Colour', () => st.color, (v) => change('text colour', () => { st.color = v; }), { def: ST0.color }),
+      path ? null : seg([{ v: 'left', l: '', icon: 'alignL', title: 'Left' }, { v: 'center', l: '', icon: 'alignC', title: 'Center' }, { v: 'right', l: '', icon: 'alignR', title: 'Right' }], () => st.align, (v) => change('align', () => { st.align = v; }))),
+    path ? null : colorRow('Color', () => st.color, (v) => change('text color', () => { st.color = v; }), { def: ST0.color }),
     slider({ label: 'Outline', min: 0, max: 1, def: ST0.outline, get: () => st.outline, set: (v) => change('outline', () => { st.outline = v; }), fmt: pct }),
-    st.outline > 0 || !path ? colorRow('Outline colour', () => st.outlineColor, (v) => change('outline colour', () => { st.outlineColor = v; }), { def: ST0.outlineColor }) : null,
+    st.outline > 0 || !path ? colorRow('Outline color', () => st.outlineColor, (v) => change('outline color', () => { st.outlineColor = v; }), { def: ST0.outlineColor }) : null,
     slider({ label: 'Letter spacing', min: -2, max: 6, step: 0.05, def: ST0.spacing, get: () => st.spacing, set: (v) => change('letter spacing', () => { st.spacing = v; }) }),
     path ? null : slider({ label: 'Line height', min: 0.6, max: 2.5, def: ST0.lineHeight, get: () => st.lineHeight, set: (v) => change('line height', () => { st.lineHeight = v; }) }),
     path ? null : slider({ label: 'Bend (arc)', min: -360, max: 360, step: 1, def: ST0.arc, get: () => st.arc, set: (v) => change('bend', () => { st.arc = v; }), fmt: (v) => (v ? v + '°' : 'straight'), title: 'Curves one line of text along a circle; positive bows up' }),
@@ -85,10 +85,10 @@ export function decalSections(rerender: () => void): HTMLElement[] {
   void activeLayer;
   // ---- the list
   // a slim list (each decal has its own layer, so the Layers panel is the main list): name, and a menu for the rest
-  const howTo = P ? 'Click the model to place a decal (or the 2D view for one in UV space). Drag inside its frame to move it, a corner to scale (Shift: free, Alt: from the centre), a side to stretch, just outside a corner to rotate (Shift: 15° steps). Double-click text to type in place. Click off it to let go; the next click places a new one. Space or Hand / Zoom moves the view. It stays editable until you bake it.'
+  const howTo = P ? 'Click the model to place a decal (or the 2D view for one in UV space). Drag inside its frame to move it, a corner to scale (Shift: free, Alt: from the center), a side to stretch, just outside a corner to rotate (Shift: 15° steps). Double-click text to type in place. Click off it to let go; the next click places a new one. Space or Hand / Zoom moves the view. It stays editable until you bake it.'
     : 'Each new decal gets a layer of its own, named after it. To put text or a picture into a mask instead, click the layer’s mask first.';
   out.push(section('Decals', [
-    h('div.decal-maps-head', {}, h('span.dim.decal-hint', { text: inMask ? 'In the mask: they paint the grey below.' : d ? '' : 'Nothing selected: settings for the next decal.' }), helpTip(howTo + (inMask ? '<br><br>In a mask, text and images stay editable and paint the grey set below (white shows the layer, black hides it).' : ''), 'Decals')),
+    h('div.decal-maps-head', {}, h('span.dim.decal-hint', { text: inMask ? 'In the mask: they paint the gray below.' : d ? '' : 'Nothing selected: settings for the next decal.' }), helpTip(howTo + (inMask ? '<br><br>In a mask, text and images stay editable and paint the gray set below (white shows the layer, black hides it).' : ''), 'Decals')),
     list.length ? h('div.pathlist.slim', {}, ...list.map((x) => {
       const more = h('button.ib.mini', { type: 'button', title: 'Move, bake or delete', 'aria-haspopup': 'menu', html: icon('menu', 13) });
       more.addEventListener('click', (e) => { e.stopPropagation(); showMenuBeside([
@@ -172,7 +172,7 @@ export function decalSections(rerender: () => void): HTMLElement[] {
   if (inMask) {
     const get = () => (d ? d.mval ?? 1 : S.brush.maskValue);
     mk.push(seg([{ v: 1, l: 'White (show)', icon: 'maskWhite' }, { v: 0, l: 'Black (hide)', icon: 'maskBlack' }], () => (get() > 0.5 ? 1 : 0), (v) => edit('decal mask value', (x) => { if (x) x.mval = v; else { S.brush.maskValue = v; bus.emit('brush-material'); } }, true, rerender), 'Paints'),
-      slider({ label: 'Grey', min: 0, max: 1, def: 1, get, set: (v) => edit('decal mask value', (x) => { if (x) x.mval = v; else S.brush.maskValue = v; }), fmt: pct }));
+      slider({ label: 'Gray', min: 0, max: 1, def: 1, get, set: (v) => edit('decal mask value', (x) => { if (x) x.mval = v; else S.brush.maskValue = v; }), fmt: pct }));
     out.push(section('Mask value', mk, { id: 'decal-mat' }));
     void esc; void sub; void selectRow; void iconBtn; void bakePaths;
     return out;
@@ -188,7 +188,7 @@ export function decalSections(rerender: () => void): HTMLElement[] {
     const toggle = (ch: Ch) => {
       const on = !isOn(ch);
       if (ch === 'opacity') { edit(on ? 'decal cut-out' : 'remove decal cut-out', (x) => { if (!x) return; (x as any).cutOn = on || undefined; if (!on) { const by = x.mapsBy?.[x.src.kind]; if (by) delete by.opacity; } }, true, rerender); return; }
-      // a channel switched on paints from the picture (its colours, or its brightness for the others)
+      // a channel switched on paints from the picture (its colors, or its brightness for the others)
       edit('decal ' + (ch === 'normal' ? 'normal' : CH_LABEL[ch].toLowerCase()) + (on ? ' on' : ' off'), (x) => {
         if (!x) return; const all = (x.chs ||= JSON.parse(JSON.stringify(decalChans(x)))); const cc = (all[ch] ||= { src: 'off', lo: 0, hi: 0 });
         if (!on) { cc.src = 'off'; return; }
@@ -201,22 +201,22 @@ export function decalSections(rerender: () => void): HTMLElement[] {
       b.addEventListener('click', () => toggle(ch));
       return b;
     })),
-      h('div.decal-maps-head', {}, sub('Channels'), helpTip(`The switches choose what the decal paints; the rest of the surface keeps its own. A channel you switch on paints <b>From picture</b>: for base colour the picture's colours, for the others its brightness (dark and light parts).<br>Drop an image on a channel (a normal map, a roughness map…), or click it to pick one: then that channel paints from it, inside the decal's shape. Base colour can also be one <b>Colour</b>.<br><b>op</b> is the cut-out: an opacity picture that trims the shape (white shows, black cuts away).`, 'Decal channels')),
+      h('div.decal-maps-head', {}, sub('Channels'), helpTip(`The switches choose what the decal paints; the rest of the surface keeps its own. A channel you switch on paints <b>From picture</b>: for base color the picture's colors, for the others its brightness (dark and light parts).<br>Drop an image on a channel (a normal map, a roughness map…), or click it to pick one: then that channel paints from it, inside the decal's shape. Base color can also be one <b>Color</b>.<br><b>op</b> is the cut-out: an opacity picture that trims the shape (white shows, black cuts away).`, 'Decal channels')),
       ...ORDER.filter((ch) => isOn(ch)).map((ch) => (ch === 'opacity' ? h('div.chs-blk', {}, decalMapSlot(d, 'opacity', rerender)) : decalChanRow(d, ch, rerender))));
     if (!ORDER.some(isOn)) mk.push(note('Nothing switched on: the decal paints nothing.', 'dim'));
     const styleOf = Object.keys(DECAL_STYLES).find((k) => JSON.stringify(DECAL_STYLES[k].chans()) === JSON.stringify(DECAL_CH.reduce((o, c) => ({ ...o, [c]: chans[c] }), {})));
     mk.push(sub('Quick set'), h('div.decal-styles', {}, ...Object.entries(DECAL_STYLES).map(([k, st]) => h('button.btn.small.ibtn' + (styleOf === k ? '.on' : ''), { type: 'button', title: st.title, html: icon(st.icon, 13) + `<span>${st.label}</span>`,
       onclick: () => edit('decal style ' + st.label.toLowerCase(), (x) => { if (x) x.chs = st.chans(); }, true, rerender) }))));
-  } else mk.push(note('A new picture paints only its colours (unless it comes with maps of its own, which it uses), text too. Select a decal to switch more channels on.', 'dim'));
+  } else mk.push(note('A new picture paints only its colors (unless it comes with maps of its own, which it uses), text too. Select a decal to switch more channels on.', 'dim'));
   out.push(section('Material', mk, { id: 'decal-mat' }));
   void esc; void sub; void selectRow; void iconBtn;
   return out;
 }
 
-const SRC_LABEL: Record<ChanSrc, string> = { pic: 'From picture', value: 'Colour', map: 'Image', off: 'Off' };
+const SRC_LABEL: Record<ChanSrc, string> = { pic: 'From picture', value: 'Color', map: 'Image', off: 'Off' };
 /** One channel of a decal as a block like the Cut-out one: drop an image on it (or click to pick one) and the channel
- *  paints from that image; the small button switches it to the decal's own picture, one colour, or off. Values (dark /
- *  light parts, strength, colour) sit under the block while the channel is on. */
+ *  paints from that image; the small button switches it to the decal's own picture, one color, or off. Values (dark /
+ *  light parts, strength, color) sit under the block while the channel is on. */
 function decalChanRow(d: Decal, ch: Ch, rerender: () => void): HTMLElement {
   const c = decalChans(d)[ch] || { src: 'off', lo: 0, hi: 0 };
   // decals from before the channel rows get their own settings at the first change
@@ -246,8 +246,8 @@ function decalChanRow(d: Decal, ch: Ch, rerender: () => void): HTMLElement {
     : c.src === 'value' ? h('span.slot-thumb', {}, h('span.swatch', { style: { background: c.color || '#ffffff' } }))
     : pic ? h('span.slot-thumb.checker', {}, h('img', { src: pic, alt: '' })) : h('span.slot-thumb.none', { html: icon(c.src === 'pic' && d.src.kind === 'text' ? 'text' : 'srcImage', 16) });
   const subText = c.src === 'map' ? (m ? m.name : 'Image missing · drop one here')
-    : c.src === 'value' ? 'One colour · ' + (c.color || '#ffffff').toUpperCase()
-    : c.src === 'pic' ? (ch === 'color' ? 'The decal’s own colours' : ch === 'normal' ? 'Its outline raised' : 'From the decal’s brightness')
+    : c.src === 'value' ? 'One color · ' + (c.color || '#ffffff').toUpperCase()
+    : c.src === 'pic' ? (ch === 'color' ? 'The decal’s own colors' : ch === 'normal' ? 'Its outline raised' : 'From the decal’s brightness')
     : 'Off · drop an image or click to pick one';
   const modes: ChanSrc[] = ch === 'color' ? ['pic', 'value'] : ['pic'];   // off: its chip at the top
   const modeBtn = h('button.chs-src' + (c.src === 'off' ? '.off' : ''), { type: 'button', title: 'Where this channel comes from', html: icon('chevronDown', 9) }, h('span', { text: SRC_LABEL[c.src] }));
@@ -269,7 +269,7 @@ function decalChanRow(d: Decal, ch: Ch, rerender: () => void): HTMLElement {
   // values under the block
   const body: (HTMLElement | null)[] = [];
   const fmtV = (v: number) => (ch === 'height' ? (Math.abs(v - 0.5) < 0.005 ? 'flat' : (v > 0.5 ? '+' : '') + ((v - 0.5) * 2).toFixed(2)) : v.toFixed(2));
-  if (c.src === 'value') body.push(colorRow('Colour', () => decalChans(d).color?.color || '#ffffff', (v) => setC('decal colour', (cc) => { cc.color = v; })));
+  if (c.src === 'value') body.push(colorRow('Color', () => decalChans(d).color?.color || '#ffffff', (v) => setC('decal color', (cc) => { cc.color = v; })));
   if (ch === 'normal' && c.src !== 'off') body.push(slider({ label: 'Strength', min: -3, max: 3, step: 0.05, def: 1, get: () => decalChans(d).normal?.hi ?? 1, set: (v) => setC('decal normal strength', (cc) => { cc.hi = v; }), fmt: (v) => (v > 0 ? '+' : '') + v.toFixed(2), title: c.src === 'pic' ? 'How far the outline is raised (negative: sunk into the surface)' : 'How strongly the normal map tilts the surface' }));
   else if (ch !== 'color' && (c.src === 'pic' || c.src === 'map')) {
     body.push(h('div.chs-pair', {},

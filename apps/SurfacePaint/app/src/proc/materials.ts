@@ -1,5 +1,5 @@
 // The built-in procedural materials. Each builds a graph from its settings (see ./engine); sizes are in the tile, so
-// they look the same at any texture size. Colours are sRGB hex like everywhere else in the app.
+// they look the same at any texture size. Colors are sRGB hex like everywhere else in the app.
 import { PROC_DEFS, ProcDef, ProcParam } from './engine';
 
 const seed: ProcParam = { id: 'seed', label: 'Random seed', type: 'int', def: 1, min: 0, max: 999, step: 1, title: 'Another variation of the same material' };
@@ -9,7 +9,7 @@ const add = (d: ProcDef) => PROC_DEFS.push(d);
 add({
   id: 'painted-metal', name: 'Painted Metal Worn', group: 'Metal', desc: 'Paint over steel, chipped and scratched where it wears',
   params: [
-    { id: 'paint', label: 'Paint colour', type: 'color', def: '#3b6aa8' },
+    { id: 'paint', label: 'Paint color', type: 'color', def: '#3b6aa8' },
     { id: 'paintRough', label: 'Paint roughness', type: 'num', def: 0.45, min: 0, max: 1 },
     { id: 'wear', label: 'Wear', type: 'num', def: 0.35, min: 0, max: 1, title: 'How much of the paint has chipped off' },
     { id: 'chip', label: 'Chip size', type: 'num', def: 4, min: 1, max: 16, step: 1 },
@@ -40,7 +40,7 @@ add({
   params: [
     { id: 'rust', label: 'Rust amount', type: 'num', def: 0.5, min: 0, max: 1 },
     { id: 'patch', label: 'Patch size', type: 'num', def: 3, min: 1, max: 12, step: 1 },
-    { id: 'rustColor', label: 'Rust colour', type: 'color', def: '#7a3416' },
+    { id: 'rustColor', label: 'Rust color', type: 'color', def: '#7a3416' },
     { id: 'pitting', label: 'Pitting', type: 'num', def: 0.5, min: 0, max: 1 },
     relief(1.5), seed,
   ],
@@ -61,9 +61,9 @@ add({
 });
 
 add({
-  id: 'brushed-metal', name: 'Brushed Metal', group: 'Metal', desc: 'Fine straight brushing, for aluminium, steel, gold',
+  id: 'brushed-metal', name: 'Brushed Metal', group: 'Metal', desc: 'Fine straight brushing, for aluminum, steel, gold',
   params: [
-    { id: 'tint', label: 'Colour', type: 'color', def: '#c9ccd1' },
+    { id: 'tint', label: 'Color', type: 'color', def: '#c9ccd1' },
     { id: 'rough', label: 'Roughness', type: 'num', def: 0.32, min: 0, max: 1 },
     { id: 'grain', label: 'Grain', type: 'num', def: 128, min: 16, max: 512, step: 1, title: 'How fine the brushing is' },
     { id: 'angle', label: 'Circular', type: 'bool', def: false, title: 'Off: straight lines' },
@@ -82,7 +82,7 @@ add({
   id: 'diamond-plate', name: 'Diamond Plate', group: 'Metal', desc: 'Tread plate with raised diamonds',
   params: [
     { id: 'count', label: 'Diamonds across', type: 'int', def: 10, min: 2, max: 40, step: 1 },
-    { id: 'tint', label: 'Colour', type: 'color', def: '#a8acb3' },
+    { id: 'tint', label: 'Color', type: 'color', def: '#a8acb3' },
     { id: 'wear', label: 'Wear', type: 'num', def: 0.4, min: 0, max: 1 },
     relief(2), seed,
   ],
@@ -97,9 +97,9 @@ add({
 });
 
 add({
-  id: 'concrete', name: 'Concrete', group: 'Stone', desc: 'Cast concrete with pores, stains and colour drift',
+  id: 'concrete', name: 'Concrete', group: 'Stone', desc: 'Cast concrete with pores, stains and color drift',
   params: [
-    { id: 'tint', label: 'Colour', type: 'color', def: '#9b9890' },
+    { id: 'tint', label: 'Color', type: 'color', def: '#9b9890' },
     { id: 'pores', label: 'Pores', type: 'num', def: 0.5, min: 0, max: 1 },
     { id: 'stains', label: 'Stains', type: 'num', def: 0.4, min: 0, max: 1 },
     { id: 'rough', label: 'Roughness', type: 'num', def: 0.86, min: 0, max: 1 },
@@ -119,14 +119,14 @@ add({
 });
 
 add({
-  id: 'brick-wall', name: 'Brick Wall', group: 'Stone', desc: 'Running-bond bricks with mortar and colour per brick',
+  id: 'brick-wall', name: 'Brick Wall', group: 'Stone', desc: 'Running-bond bricks with mortar and color per brick',
   params: [
     { id: 'rows', label: 'Rows', type: 'int', def: 10, min: 2, max: 40, step: 1 },
     { id: 'cols', label: 'Bricks per row', type: 'int', def: 4, min: 1, max: 20, step: 1 },
-    { id: 'brick', label: 'Brick colour', type: 'color', def: '#8a3e2b' },
-    { id: 'mortar', label: 'Mortar colour', type: 'color', def: '#b6ada0' },
+    { id: 'brick', label: 'Brick color', type: 'color', def: '#8a3e2b' },
+    { id: 'mortar', label: 'Mortar color', type: 'color', def: '#b6ada0' },
     { id: 'gap', label: 'Mortar width', type: 'num', def: 0.012, min: 0.002, max: 0.05, step: 0.001 },
-    { id: 'variation', label: 'Colour variation', type: 'num', def: 0.5, min: 0, max: 1 },
+    { id: 'variation', label: 'Color variation', type: 'num', def: 0.5, min: 0, max: 1 },
     { id: 'chipped', label: 'Chipped edges', type: 'num', def: 0.4, min: 0, max: 1 },
     relief(2), seed,
   ],
@@ -148,9 +148,9 @@ add({
   id: 'cobblestone', name: 'Cobblestone', group: 'Stone', desc: 'Rounded stones set in dirt',
   params: [
     { id: 'count', label: 'Stones across', type: 'int', def: 8, min: 2, max: 30, step: 1 },
-    { id: 'stone', label: 'Stone colour', type: 'color', def: '#7f7b74' },
+    { id: 'stone', label: 'Stone color', type: 'color', def: '#7f7b74' },
     { id: 'gap', label: 'Gaps', type: 'num', def: 0.4, min: 0, max: 1 },
-    { id: 'variation', label: 'Colour variation', type: 'num', def: 0.6, min: 0, max: 1 },
+    { id: 'variation', label: 'Color variation', type: 'num', def: 0.6, min: 0, max: 1 },
     relief(2.5), seed,
   ],
   build: (p, g) => {
@@ -169,13 +169,13 @@ add({
   id: 'floor-tiles', name: 'Floor Tiles', group: 'Stone', desc: 'Square tiles with grout',
   params: [
     { id: 'count', label: 'Tiles across', type: 'int', def: 6, min: 1, max: 32, step: 1 },
-    { id: 'tile', label: 'Tile colour', type: 'color', def: '#d9d4c8' },
-    { id: 'grout', label: 'Grout colour', type: 'color', def: '#6f6a62' },
+    { id: 'tile', label: 'Tile color', type: 'color', def: '#d9d4c8' },
+    { id: 'grout', label: 'Grout color', type: 'color', def: '#6f6a62' },
     { id: 'gap', label: 'Grout width', type: 'num', def: 0.008, min: 0.001, max: 0.04, step: 0.001 },
     { id: 'gloss', label: 'Tile roughness', type: 'num', def: 0.18, min: 0, max: 1 },
-    { id: 'variation', label: 'Colour variation', type: 'num', def: 0.25, min: 0, max: 1 },
+    { id: 'variation', label: 'Color variation', type: 'num', def: 0.25, min: 0, max: 1 },
     { id: 'checker', label: 'Checkerboard', type: 'bool', def: false },
-    { id: 'tile2', label: 'Second colour', type: 'color', def: '#262626' },
+    { id: 'tile2', label: 'Second color', type: 'color', def: '#262626' },
     relief(1.5), seed,
   ],
   build: (p, g) => {
@@ -219,8 +219,8 @@ add({
 add({
   id: 'fabric', name: 'Woven Fabric', group: 'Fabric', desc: 'Cloth woven over and under, with fuzz',
   params: [
-    { id: 'tint', label: 'Colour', type: 'color', def: '#3f5a7a' },
-    { id: 'tint2', label: 'Cross thread colour', type: 'color', def: '#34495f' },
+    { id: 'tint', label: 'Color', type: 'color', def: '#3f5a7a' },
+    { id: 'tint2', label: 'Cross thread color', type: 'color', def: '#34495f' },
     { id: 'count', label: 'Threads across', type: 'int', def: 48, min: 8, max: 256, step: 1 },
     { id: 'fuzz', label: 'Fuzz', type: 'num', def: 0.4, min: 0, max: 1 },
     relief(1.2), seed,
@@ -239,7 +239,7 @@ add({
   id: 'carbon-fiber', name: 'Carbon Fiber', group: 'Fabric', desc: 'Twill carbon weave under clear coat',
   params: [
     { id: 'count', label: 'Weave size', type: 'int', def: 24, min: 6, max: 128, step: 1 },
-    { id: 'tint', label: 'Colour', type: 'color', def: '#1b1c1f' },
+    { id: 'tint', label: 'Color', type: 'color', def: '#1b1c1f' },
     { id: 'gloss', label: 'Coat roughness', type: 'num', def: 0.15, min: 0, max: 1 },
     relief(0.6), seed,
   ],
@@ -253,7 +253,7 @@ add({
 add({
   id: 'leather', name: 'Leather', group: 'Organic', desc: 'Grained hide with creases',
   params: [
-    { id: 'tint', label: 'Colour', type: 'color', def: '#5a3420' },
+    { id: 'tint', label: 'Color', type: 'color', def: '#5a3420' },
     { id: 'grain', label: 'Grain size', type: 'int', def: 36, min: 8, max: 120, step: 1 },
     { id: 'creases', label: 'Creases', type: 'num', def: 0.5, min: 0, max: 1 },
     { id: 'rough', label: 'Roughness', type: 'num', def: 0.55, min: 0, max: 1 },
@@ -269,9 +269,9 @@ add({
 });
 
 add({
-  id: 'plastic', name: 'Textured Plastic', group: 'Synthetic', desc: 'Moulded plastic with a fine bump or a sand finish',
+  id: 'plastic', name: 'Textured Plastic', group: 'Synthetic', desc: 'Molded plastic with a fine bump or a sand finish',
   params: [
-    { id: 'tint', label: 'Colour', type: 'color', def: '#d24d3c' },
+    { id: 'tint', label: 'Color', type: 'color', def: '#d24d3c' },
     { id: 'rough', label: 'Roughness', type: 'num', def: 0.45, min: 0, max: 1 },
     { id: 'bump', label: 'Bump size', type: 'int', def: 120, min: 16, max: 512, step: 1 },
     { id: 'bumpAmt', label: 'Bumps', type: 'num', def: 0.5, min: 0, max: 1 },
@@ -289,12 +289,12 @@ add({
 add({
   id: 'powder-coated', name: 'MatFinish Powder Coated', group: 'Synthetic', desc: 'Powder-coated paint: a satin finish with a fine orange-peel bump, plain or with a metallic flake',
   params: [
-    { id: 'tint', label: 'Colour', type: 'color', def: '#2f5d8a' },
+    { id: 'tint', label: 'Color', type: 'color', def: '#2f5d8a' },
     { id: 'rough', label: 'Roughness', type: 'num', def: 0.42, min: 0, max: 1, title: 'Gloss (low) to matt (high); powder coats are usually satin' },
     { id: 'peel', label: 'Orange peel size', type: 'int', def: 90, min: 16, max: 512, step: 1, title: 'How many bumps fit across a tile (higher: finer)' },
     { id: 'peelAmt', label: 'Orange peel', type: 'num', def: 0.6, min: 0, max: 1 },
     { id: 'flake', label: 'Metallic flake', type: 'num', def: 0, min: 0, max: 1, title: 'Metal flakes in the powder (metallic powder coat)' },
-    { id: 'vary', label: 'Colour variation', type: 'num', def: 0.15, min: 0, max: 1 },
+    { id: 'vary', label: 'Color variation', type: 'num', def: 0.15, min: 0, max: 1 },
     relief(0.6), seed,
   ],
   build: (p, g) => {
@@ -313,7 +313,7 @@ add({
   params: [
     { id: 'rows', label: 'Panels down', type: 'int', def: 4, min: 1, max: 16, step: 1 },
     { id: 'cols', label: 'Panels across', type: 'int', def: 3, min: 1, max: 16, step: 1 },
-    { id: 'tint', label: 'Colour', type: 'color', def: '#c3c7cc' },
+    { id: 'tint', label: 'Color', type: 'color', def: '#c3c7cc' },
     { id: 'rivets', label: 'Rivets', type: 'num', def: 0.6, min: 0, max: 1 },
     { id: 'wear', label: 'Wear', type: 'num', def: 0.3, min: 0, max: 1 },
     { id: 'metal', label: 'Metallic', type: 'num', def: 1, min: 0, max: 1 },
@@ -337,7 +337,7 @@ add({
 add({
   id: 'ground', name: 'Dirt Ground', group: 'Organic', desc: 'Earth with pebbles and damp patches',
   params: [
-    { id: 'tint', label: 'Colour', type: 'color', def: '#6b5236' },
+    { id: 'tint', label: 'Color', type: 'color', def: '#6b5236' },
     { id: 'pebbles', label: 'Pebbles', type: 'num', def: 0.5, min: 0, max: 1 },
     { id: 'damp', label: 'Damp patches', type: 'num', def: 0.3, min: 0, max: 1 },
     relief(2), seed,

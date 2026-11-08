@@ -1,6 +1,6 @@
-// Colour palettes beside the colour picker: named palettes kept for every project (Preferences storage), one palette
-// saved inside the project ("This project": a model's own colours), and the recent colours. Click a swatch to use it,
-// + adds the current colour, right-click a swatch to remove it; the menu makes, renames and deletes palettes.
+// Color palettes beside the color picker: named palettes kept for every project (Preferences storage), one palette
+// saved inside the project ("This project": a model's own colors), and the recent colors. Click a swatch to use it,
+// + adds the current color, right-click a swatch to remove it; the menu makes, renames and deletes palettes.
 import { S } from '../core/state';
 import { PREFS, setPrefs } from '../core/prefs';
 import { h, bus } from '../util';
@@ -23,7 +23,7 @@ function savePalettes(list: Palette[]) { setPrefs({ palettes: list.map((p) => ({
 function changed(sel: string) { if (sel === 'project') S.dirty = true; bus.emit('palettes'); }
 const norm = (c: string) => c.toLowerCase();
 
-/** The palette strip: a palette picker and its swatches. `apply` uses a colour, `get` is the colour shown now. */
+/** The palette strip: a palette picker and its swatches. `apply` uses a color, `get` is the color shown now. */
 export function paletteStrip(apply: (c: string) => void, get: () => string): HTMLElement {
   const box = h('div.pal');
   const draw = () => {
@@ -33,7 +33,7 @@ export function paletteStrip(apply: (c: string) => void, get: () => string): HTM
     const label = sel === 'recent' ? 'Recent' : sel === 'project' ? 'This project' : sel;
     const pick = h('button.pal-name', { type: 'button', title: 'Pick a palette, or make a new one', html: icon('chevronDown', 10) }, h('span', { text: label }));
     pick.addEventListener('click', () => showMenuBeside(menu(sel), pick));
-    const add = sel === 'recent' ? null : h('button.pal-add', { type: 'button', title: 'Add the current colour to this palette', html: icon('plus', 12) });
+    const add = sel === 'recent' ? null : h('button.pal-add', { type: 'button', title: 'Add the current color to this palette', html: icon('plus', 12) });
     add?.addEventListener('click', () => { const c = norm(get()); if (!cols.includes(c)) { cols.push(c); if (sel !== 'project') savePalettes(globals()); changed(sel); } });
     const sw = cols.map((c) => {
       const b = h('button.pal-sw', { type: 'button', title: `${c.toUpperCase()} · click to use${sel === 'recent' ? '' : ' · right-click to remove'}`, style: { background: c } as any });
@@ -46,7 +46,7 @@ export function paletteStrip(apply: (c: string) => void, get: () => string): HTM
       return b;
     });
     box.append(h('div.pal-head', {}, pick, h('div.grow'), add || ''),
-      h('div.pal-sws', {}, ...sw, cols.length ? '' : h('span.dim.pal-empty', { text: sel === 'recent' ? 'Colours you use show up here.' : 'Empty: press + to add the current colour.' })));
+      h('div.pal-sws', {}, ...sw, cols.length ? '' : h('span.dim.pal-empty', { text: sel === 'recent' ? 'Colors you use show up here.' : 'Empty: press + to add the current color.' })));
   };
   const off = bus.on('palettes', () => { if (!box.isConnected) { off(); return; } draw(); });
   draw();
@@ -63,13 +63,13 @@ function menu(sel: string): MenuItem[] {
     { label: 'Recent', checked: sel === 'recent', run: () => pick('recent') },
     { sep: true },
     { label: 'New palette…', icon: 'plus', run: async () => {
-      const n = (await askText('New palette', 'Name', 'My colours', 'Create'))?.trim(); if (!n) return;
+      const n = (await askText('New palette', 'Name', 'My colors', 'Create'))?.trim(); if (!n) return;
       const list = globals(); if (list.some((p) => p.name === n) || n === 'project' || n === 'recent') { pick(n); return; }
-      // starts with the colours of the palette shown now
+      // starts with the colors of the palette shown now
       list.push({ name: n, colors: [...(colorsOf(sel) || [])] }); savePalettes(list); pick(n);
     } },
     { label: 'Copy to a palette for every project…', icon: 'duplicate', disabled: isGlobal, run: async () => {
-      const n = (await askText('Keep these colours for every project', 'Palette name', 'My colours', 'Save'))?.trim(); if (!n) return;
+      const n = (await askText('Keep these colors for every project', 'Palette name', 'My colors', 'Save'))?.trim(); if (!n) return;
       const list = globals(); const ex = list.find((p) => p.name === n); const cols = colorsOf(sel) || [];
       if (ex) { for (const c of cols) if (!ex.colors.includes(c)) ex.colors.push(c); } else list.push({ name: n, colors: [...cols] });
       savePalettes(list); pick(n);

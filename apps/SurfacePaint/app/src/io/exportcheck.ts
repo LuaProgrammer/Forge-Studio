@@ -30,7 +30,7 @@ export function exportNotes(size: number, forRoblox: boolean): ExportNote[] {
   if (!allLayers().length) out.push({ level: 'warn', text: 'This texture set has no layers yet: the maps will be plain default values.' });
   if (forRoblox && size > 1024) out.push({ level: 'info', text: `Exporting at ${size} × ${size}. Roblox’s texture guide lists 1024 × 1024 as the most for PBR maps on characters and clothing, and may shrink textures in game when many are on screen. 1024 is the safe choice unless this is a large hero asset.` });
   if (forRoblox && TS.sets.length > 1) out.push({ level: 'info', text: `${TS.sets.length} texture sets export as ${TS.sets.length} sets of maps. In Roblox each one goes on its own MeshPart with its own SurfaceAppearance (split the mesh by material in Blender to match).` });
-  // glow on a dark base colour: Roblox multiplies the emissive by the colour map, so it barely shows
+  // glow on a dark base color: Roblox multiplies the emissive by the color map, so it barely shows
   try {
     if (G.out.emis && G.out.color) {
       const e = small(G.out.emis), c = small(G.out.color); let glow = 0, dark = 0;
@@ -38,7 +38,7 @@ export function exportNotes(size: number, forRoblox: boolean): ExportNote[] {
         if (e[i] < 25) continue; glow++;
         const lum = (0.2126 * c[i] + 0.7152 * c[i + 1] + 0.0722 * c[i + 2]) / 255; if (lum < 0.12) dark++;
       }
-      if (glow > 20 && dark / glow > 0.25) out.push({ level: 'warn', text: `${pct(dark / glow)} of the glowing area sits on a very dark base colour. Roblox multiplies the glow by the colour map, so it will barely light up there: paint a bright colour under the glow.` });
+      if (glow > 20 && dark / glow > 0.25) out.push({ level: 'warn', text: `${pct(dark / glow)} of the glowing area sits on a very dark base color. Roblox multiplies the glow by the color map, so it will barely light up there: paint a bright color under the glow.` });
     }
   } catch { /* the check is a nicety: an export never fails because of it */ }
   void RES;

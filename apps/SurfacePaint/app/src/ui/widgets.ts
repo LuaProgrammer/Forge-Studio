@@ -247,7 +247,7 @@ export function iconBtn(name: string, title: string, onclick: (e: MouseEvent) =>
 export function btn(label: string, onclick: (e: MouseEvent) => void, cls = '', title = '') {
   return h('button.btn' + (cls ? '.' + cls.trim().split(/[\s.]+/).join('.') : ''), { type: 'button', text: label, title, onclick });
 }
-/** Rich help text: key names become key chips, PBR channel names take their channel colour. Only text outside tags is touched. */
+/** Rich help text: key names become key chips, PBR channel names take their channel color. Only text outside tags is touched. */
 const CH_WORDS: [RegExp, string][] = [[/\b(Base colou?r)\b/g, 'color'], [/\b(Roughness)\b/g, 'rough'], [/\b(Metalness|Metallic)\b/g, 'metal'], [/\b(Normal map|Normals?)\b/g, 'normal'], [/\b(Emissive|Emission)\b/g, 'emis'], [/\b(Height)\b/g, 'height'], [/\b(Opacity)\b/g, 'opacity']];
 export function rich(html: string): string {
   let inKbd = false;
@@ -263,7 +263,7 @@ export function rich(html: string): string {
     return t;
   }).join('');
 }
-/** An empty panel's message, centred with a faint icon (like Substance's empty panels). */
+/** An empty panel's message, centered with a faint icon (like Substance's empty panels). */
 export const emptyState = (ic: string, title: string, text = '') => h('div.empty-st', {}, h('span.empty-ic', { html: icon(ic, 30) }), h('b', { text: title }), text ? h('span', { text }) : '');
 export const note = (html: string, cls = '') => h('p.note' + (cls ? '.' + cls.trim().split(/[\s.]+/).join('.') : ''), { html: rich(html) });
 
@@ -294,7 +294,7 @@ export function modal(title: string, body: HTMLElement | string, buttons: DlgBut
 }
 
 // ---------------------------------------------------------------- dropdown / context menus
-export interface MenuItem { label?: string; key?: string; /** Command id: the menu shows its current shortcut. */ cmd?: string; run?: () => void; disabled?: boolean; checked?: boolean; sep?: boolean; head?: string; sub?: () => MenuItem[]; icon?: string; /** A colour square in place of the icon (colour tags). */ swatch?: string; /** Told when the pointer is over the item (true) and leaves it or the menu closes (false). */ hover?: (on: boolean) => void }
+export interface MenuItem { label?: string; key?: string; /** Command id: the menu shows its current shortcut. */ cmd?: string; run?: () => void; disabled?: boolean; checked?: boolean; sep?: boolean; head?: string; sub?: () => MenuItem[]; icon?: string; /** A color square in place of the icon (color tags). */ swatch?: string; /** Told when the pointer is over the item (true) and leaves it or the menu closes (false). */ hover?: (on: boolean) => void }
 let openMenu: HTMLElement | null = null; let menuHovers: MenuItem[] = [];
 export function closeMenus() { for (const it of menuHovers) it.hover!(false); menuHovers = []; openMenu?.remove(); openMenu = null; document.querySelectorAll('.mb-btn.open').forEach((b) => b.classList.remove('open')); }
 export function showMenu(items: MenuItem[], x: number, y: number, owner?: HTMLElement) {
@@ -367,7 +367,7 @@ export const sub = (t: string) => h('div.sub-h', { text: t });
 // Panels re-render while you click (a pending edit is saved, a list refreshes). If that happens between pressing and
 // releasing the mouse, the browser sends the click to whatever checkbox now sits under the pointer, which toggled the
 // wrong one, mostly after scrolling. Remember the checkbox that was pressed and make sure the click goes to it
-// (or to its re-rendered copy), never to a neighbour.
+// (or to its re-rendered copy), never to a neighbor.
 const CHECK = 'label.tg, label.chan-on, .chk, .bk-eye';
 const ctlOf = (t: EventTarget | null) => ((t as HTMLElement)?.closest?.(CHECK) as HTMLElement | null) || null;
 const keyOf = (c: HTMLElement) => {
@@ -399,7 +399,7 @@ document.addEventListener('click', (e) => {
   if (c === intended) return;           // the click reached the right checkbox
   e.preventDefault(); e.stopPropagation();
   if (intended && !c) intended.click(); // the click got lost on a container: deliver it
-  else if (intended && c) intended.click(); // it landed on a neighbour: send it to the one that was pressed
+  else if (intended && c) intended.click(); // it landed on a neighbor: send it to the one that was pressed
 }, true);
 
 // ---------------------------------------------------------------- help tips
@@ -444,7 +444,7 @@ export function showMenuBeside(items: MenuItem[], anchor: HTMLElement | DOMRect,
   return m;
 }
 
-/** A labelled dropdown whose choices have icons (shown on the button too). */
+/** A labeled dropdown whose choices have icons (shown on the button too). */
 export function iconDropdown(label: string, options: { v: any; l: string; icon?: string; title?: string }[], get: () => any, set: (v: any) => void, title = ''): HTMLElement {
   const cur = () => options.find((o) => o.v === get()) || options[0];
   const b = h('button.idd', { type: 'button', title, 'aria-haspopup': 'menu' });

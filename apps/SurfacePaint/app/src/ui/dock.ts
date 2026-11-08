@@ -96,7 +96,7 @@ function sanitize(x: Layout): Layout {
   x.floats = (x.floats || []).map((f) => { f.tabs = f.tabs.filter((t) => known.has(t) && !seen.has(t) && (seen.add(t), true)); if (!f.tabs.includes(f.active)) f.active = f.tabs[0]; return f; }).filter((f) => f.tabs.length);
   x.bar = (x.bar || []).filter((t) => known.has(t) && !seen.has(t) && (seen.add(t), true));
   (x as any).closed = ((x as any).closed || []).filter((t: string) => known.has(t) && !seen.has(t));
-  // panels added in an update go next to their neighbour in layouts saved before them (not into the side bar)
+  // panels added in an update go next to their neighbor in layouts saved before them (not into the side bar)
   for (const [id, by] of Object.entries(NEW_PANEL_NEAR)) {
     if (!known.has(id) || seen.has(id) || (x as any).closed.includes(id)) continue;
     for (const gr of [x.left.groups, x.right.groups, x.left2.groups, x.right2.groups, x.bottom.groups]) {
@@ -277,7 +277,7 @@ function renderFly() {
 
 // ---------------------------------------------------------------- dragging tabs
 // Like Substance and Roblox Studio: over a tab strip the tabs make room and the tab slides into place (drop it there to
-// reorder or join that group); over a panel or the 3D view a compass shows where it can dock (centre: join as a tab /
+// reorder or join that group); over a panel or the 3D view a compass shows where it can dock (center: join as a tab /
 // float; arrows: dock on that side). Anywhere else over the 3D view it floats.
 type Target = { kind: 'tab'; area: Area | 'float'; gi: number; index?: number } | { kind: 'split'; area: Area; gi: number; after: boolean } | { kind: 'edge'; area: Area } | { kind: 'bar' } | { kind: 'float'; x: number; y: number };
 type Dir = 'c' | 't' | 'b' | 'l' | 'r';

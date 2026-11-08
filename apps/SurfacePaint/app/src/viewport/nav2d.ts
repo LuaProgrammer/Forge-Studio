@@ -1,6 +1,6 @@
-// 2D view navigation, shared by Texture Painting's 2D view and Material Lab's tile view: a centre (in texture
+// 2D view navigation, shared by Texture Painting's 2D view and Material Lab's tile view: a center (in texture
 // units), a zoom (powers of two) and a turn. Wheel zooms about the cursor, a drag pans, Alt + left drag turns the
-// view about its centre (Shift: 15° steps). Also the straight-line helpers for Shift + drag strokes.
+// view about its center (Shift: 15° steps). Also the straight-line helpers for Shift + drag strokes.
 import * as THREE from 'three';
 
 export interface Nav2D { cx: number; cy: number; zoom: number; rot: number }
@@ -35,16 +35,16 @@ export function panBy(n: Nav2D, r: DOMRect, dx: number, dy: number) {
   const z = pxPerUnit(n, r); const ux = dx / z, uy = -dy / z; const c = Math.cos(n.rot), s = Math.sin(n.rot);
   n.cx -= c * ux + s * uy; n.cy -= -s * ux + c * uy;
 }
-/** Alt + left drag: start turning (remember the turn and the pointer's angle about the centre)… */
+/** Alt + left drag: start turning (remember the turn and the pointer's angle about the center)… */
 export function rotStart(n: Nav2D, r: DOMRect, x: number, y: number) { return { rot: n.rot, a: Math.atan2(y - (r.top + r.height / 2), x - (r.left + r.width / 2)) }; }
-/** …and follow the pointer round the centre (Shift: 15° steps). */
+/** …and follow the pointer round the center (Shift: 15° steps). */
 export function rotMove(n: Nav2D, r: DOMRect, st: { rot: number; a: number }, x: number, y: number, steps: boolean) {
   const a = Math.atan2(y - (r.top + r.height / 2), x - (r.left + r.width / 2));
   let rot = st.rot - (a - st.a);
   if (steps) { const k = Math.PI / 12; rot = Math.round(rot / k) * k; }
   n.rot = Math.atan2(Math.sin(rot), Math.cos(rot));
 }
-/** Centred, fitted and straight again. */
+/** Centered, fitted and straight again. */
 export function frameNav(n: Nav2D) { n.cx = 0.5; n.cy = 0.5; n.zoom = 0; n.rot = 0; }
 
 // ---------------------------------------------------------------- straight lines (Shift + drag)

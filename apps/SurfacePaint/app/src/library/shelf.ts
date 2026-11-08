@@ -26,7 +26,7 @@ type Cat = 'all' | 'favs' | 'smart' | 'materials' | 'alphas' | 'procedural' | 'd
 // in groups (a thin divider between them), like Substance's shelf: everything; materials; painting; effects; lighting.
 // 'all' and 'favs' stay first (the count of 'all' adds up the rest).
 const CATS: { id: Cat; label: string; icon: string; g: number }[] = [
-  { id: 'all', label: 'All assets', icon: 'texset', g: 0 }, { id: 'favs', label: 'Favourites', icon: 'star', g: 0 },
+  { id: 'all', label: 'All assets', icon: 'texset', g: 0 }, { id: 'favs', label: 'Favorites', icon: 'star', g: 0 },
   { id: 'materials', label: 'Materials', icon: 'sphere', g: 1 }, { id: 'smart', label: 'Smart materials', icon: 'smart', g: 1 }, { id: 'smartmasks', label: 'Smart masks', icon: 'mask', g: 1 },
   { id: 'alphas', label: 'Alphas', icon: 'alpha', g: 2 }, { id: 'procedural', label: 'Procedural brushes', icon: 'texture', g: 2 }, { id: 'decals', label: 'Decals', icon: 'decal', g: 2 }, { id: 'brushes', label: 'Brush presets', icon: 'brush', g: 2 },
   { id: 'generators', label: 'Generators', icon: 'gen', g: 3 }, { id: 'filters', label: 'Filters', icon: 'filter', g: 3 },
@@ -35,10 +35,10 @@ const CATS: { id: Cat; label: string; icon: string; g: number }[] = [
 const st = { cat: 'materials' as Cat, q: '', size: 84, view: 'grid' as 'grid' | 'list' };
 try { const s = JSON.parse(localStorage.getItem('sp.shelf') || '{}'); Object.assign(st, s); } catch { /* */ }
 const persist = () => { try { localStorage.setItem('sp.shelf', JSON.stringify(st)); } catch { /* */ } };
-// favourites and tags, per asset id (kept in this browser, copied to ui_state.json by the page)
+// favorites and tags, per asset id (kept in this browser, copied to ui_state.json by the page)
 let favs: Record<string, true> = {}; let tags: Record<string, string[]> = {};
 try { favs = JSON.parse(localStorage.getItem('sp.favs') || '{}'); tags = JSON.parse(localStorage.getItem('sp.tags') || '{}'); } catch { /* */ }
-// favourites and tags saved before the Library split into Presets / Custom Imports follow their assets
+// favorites and tags saved before the Library split into Presets / Custom Imports follow their assets
 { const mv = <T,>(o: Record<string, T>) => { const n: Record<string, T> = {}; for (const [k, v] of Object.entries(o)) n[migrateLibId(k)] = v; return n; }; favs = mv(favs); tags = mv(tags); }
 const saveMeta = () => { try { localStorage.setItem('sp.favs', JSON.stringify(favs)); localStorage.setItem('sp.tags', JSON.stringify(tags)); } catch { /* */ } };
 function toggleFav(id: string) { if (favs[id]) delete favs[id]; else favs[id] = true; saveMeta(); renderCats(); renderGrid(); }
@@ -59,7 +59,7 @@ async function deleteAsset(it: any) {
 function cardMenu(e: MouseEvent, id: string, name: string, it: any) {
   e.preventDefault(); e.stopPropagation();
   showMenu([
-    { label: favs[id] ? 'Remove from favourites' : 'Add to favourites', icon: 'star', run: () => toggleFav(id) },
+    { label: favs[id] ? 'Remove from favorites' : 'Add to favorites', icon: 'star', run: () => toggleFav(id) },
     { label: 'Tags…', run: () => editTags(id, name) },
     { sep: true },
     { label: it?.origin === 'custom' ? 'Yours · Library\\Custom Imports' : 'Preset · read-only (save a copy to change it)', disabled: true, run: () => {} },
@@ -82,10 +82,10 @@ function cardMenu(e: MouseEvent, id: string, name: string, it: any) {
     } },
   ], e.clientX, e.clientY);
 }
-/** Favourite star and tag line on a card, plus its right-click menu. */
+/** Favorite star and tag line on a card, plus its right-click menu. */
 function decorate(el: HTMLElement, id: string, name: string, it: any) {
-  // star in the top-right corner: click to (un)favourite; shown on hover, always when it is a favourite
-  const star = h('span.card-star' + (favs[id] ? '.on' : ''), { role: 'button', tabindex: -1, title: favs[id] ? 'Remove from favourites' : 'Add to favourites', html: icon('star', 13) });
+  // star in the top-right corner: click to (un)favorite; shown on hover, always when it is a favorite
+  const star = h('span.card-star' + (favs[id] ? '.on' : ''), { role: 'button', tabindex: -1, title: favs[id] ? 'Remove from favorites' : 'Add to favorites', html: icon('star', 13) });
   star.addEventListener('pointerdown', (e) => e.stopPropagation());
   star.addEventListener('click', (e) => { e.stopPropagation(); e.preventDefault(); toggleFav(id); });
   star.addEventListener('dblclick', (e) => e.stopPropagation());
@@ -220,7 +220,7 @@ function renderGrid() {
       generators: 'No generators. They live in <span class="mono">Library\\Presets\\Generators</span>; save your own from a generator’s ≡ menu.',
       filters: 'No filters. They live in <span class="mono">Library\\Presets\\Filters</span>; save your own from a filter’s ≡ menu.',
       brushes: 'No brush presets yet. Set up a brush and press <b>Save as preset…</b> in Properties; they are kept in <span class="mono">Library\\Custom Imports\\Brushes</span>.',
-      favs: 'No favourites yet. Right-click any asset and choose <b>Add to favourites</b>.',
+      favs: 'No favorites yet. Right-click any asset and choose <b>Add to favorites</b>.',
       all: 'The library is empty. Put materials, alphas, decals and HDRIs in <span class="mono">Library\\Custom Imports</span>, then press refresh.',
     }[st.cat];
     const p = h('div.empty', {}, h('p', { html: msg }));

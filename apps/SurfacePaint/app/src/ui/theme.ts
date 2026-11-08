@@ -1,14 +1,14 @@
 // Interface brightness (Edit › Preferences › Interface), like After Effects' Appearance › Brightness: every dark
-// neutral grey of the interface (panels, fields, lines, headers…) moves lighter or darker together. Text, accent and
-// status colours, and the 3D and 2D views, stay as they are.
+// neutral gray of the interface (panels, fields, lines, headers…) moves lighter or darker together. Text, accent and
+// status colors, and the 3D and 2D views, stay as they are.
 //
-// The app's stylesheet is read once: every grey it uses is remembered, then rewritten for the chosen brightness.
+// The app's stylesheet is read once: every gray it uses is remembered, then rewritten for the chosen brightness.
 import { PREFS } from '../core/prefs';
 import { bus } from '../util';
 
-/** How far the greys move at the ends of the slider (in 0-255 steps): less room downwards, the defaults are dark already. */
+/** How far the grays move at the ends of the slider (in 0-255 steps): less room downwards, the defaults are dark already. */
 const LIGHTER = 46, DARKER = 24;
-/** Greys up to this level are interface backgrounds and lines (text greys are lighter and keep their value). */
+/** Grays up to this level are interface backgrounds and lines (text grays are lighter and keep their value). */
 const MAX_GREY = 0x70;
 
 interface Slot { style: CSSStyleDeclaration; prop: string; value: string; priority: string }
@@ -24,7 +24,7 @@ function parse(_m: string, hex?: string, r?: string, g?: string, b?: string): [n
   if (r != null) return [+r, +g!, +b!];
   return null;
 }
-/** Every style value in the app's own stylesheet that uses an interface grey. */
+/** Every style value in the app's own stylesheet that uses an interface gray. */
 function collect(): Slot[] {
   const out: Slot[] = [];
   const walk = (rules: CSSRuleList) => {

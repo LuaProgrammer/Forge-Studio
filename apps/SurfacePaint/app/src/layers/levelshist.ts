@@ -14,7 +14,7 @@ export function keepLevelsInput(holder: object, tex: THREE.Texture) {
   Object.defineProperty(h, '_hinRev', { enumerable: false, writable: true, value: (h._hinRev || 0) + 1 });
 }
 export const levelsInputRev = (holder: object) => (holder as Holder)._hinRev || 0;
-/** 128 bins of the input (brightness, or one colour component), or null before the effect has run. */
+/** 128 bins of the input (brightness, or one color component), or null before the effect has run. */
 export function levelsHistogram(holder: object, comp: 'lum' | 'r' | 'g' | 'b' = 'lum'): Float32Array | null {
   const h = holder as Holder; if (!h._hin) return null;
   if (h._hist && h._hist.rev === h._hinRev && h._hist.comp === comp) return h._hist.bins;

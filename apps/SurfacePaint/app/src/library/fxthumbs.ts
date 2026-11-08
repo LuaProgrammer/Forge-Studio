@@ -44,7 +44,7 @@ function buildShape(kind: PreviewModel): Shape {
   // per-vertex curvature (from how the normals bend) and occlusion (rays), baked into small UV-space maps
   const P = geo.attributes.position.array as Float32Array, N = geo.attributes.normal.array as Float32Array; const nv = P.length / 3;
   const key = (i: number) => `${P[i * 3].toFixed(4)},${P[i * 3 + 1].toFixed(4)},${P[i * 3 + 2].toFixed(4)}`;
-  // neighbours by shared position (the mesh is a triangle soup after the atlas split)
+  // neighbors by shared position (the mesh is a triangle soup after the atlas split)
   const groups = new Map<string, number[]>(); for (let i = 0; i < nv; i++) { const k = key(i); const a = groups.get(k); if (a) a.push(i); else groups.set(k, [i]); }
   const nb: Set<string>[] = Array.from({ length: nv }, () => new Set());
   for (let t = 0; t < nv; t += 3) for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) if (a !== b) nb[t + a].add(key(t + b));
@@ -87,7 +87,7 @@ function buildShape(kind: PreviewModel): Shape {
 
 // ---------------------------------------------------------------- rendering
 let scene: THREE.Scene, cam: THREE.PerspectiveCamera, msaa: THREE.WebGLRenderTarget, out: RT, mapA: RT, mapB: RT, mapC: RT, mapLin: RT;
-/** Colour pictures (sRGB values) to linear, so the preview material shows them right. */
+/** Color pictures (sRGB values) to linear, so the preview material shows them right. */
 const toLin = passMat(`${GLSL_SRGB}
 uniform sampler2D uSrc; varying vec2 vUv;
 void main(){ vec4 c = texture2D(uSrc, vUv); gl_FragColor = vec4(srgbToLin(c.rgb), 1.0); }`, { uSrc: { value: null } });
@@ -135,7 +135,7 @@ function maskFilter(src: RT, type: string, p: any): RT {
   pass(matMaskOp, mapC); return mapC;
 }
 let sample: THREE.Texture | null = null;
-/** A picture for the layer filters to work on: a colourful Library material, else a generated pattern. */
+/** A picture for the layer filters to work on: a colorful Library material, else a generated pattern. */
 async function sampleTexture(): Promise<THREE.Texture> {
   if (sample) return sample;
   const mats = library.index?.materials || [];
@@ -152,7 +152,7 @@ async function sampleTexture(): Promise<THREE.Texture> {
 // ---------------------------------------------------------------- smart materials
 // The whole layer stack is rebuilt on the preview shape: every fill layer's channels (its material's maps, or its
 // plain values), its mask (base value, generators and levels / filters with their blend and opacity), stacked bottom
-// to top into colour, roughness, metal and normal maps, then lit like a material ball (with reflections for metal).
+// to top into color, roughness, metal and normal maps, then lit like a material ball (with reflections for metal).
 const matLayer = passMat(`${GLSL_SRGB}
 uniform sampler2D uPrev, uMask, uTex; uniform float uUseTex, uSel, uInv, uOp, uSrgb, uScale, uMul, uAdd, uFlipG, uMulBlend; uniform vec4 uVal; uniform int uCh; varying vec2 vUv;
 void main(){

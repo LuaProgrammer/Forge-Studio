@@ -22,7 +22,7 @@ function rotRect(cx: number, cy: number, deg: number, x: number, y: number, w: n
 const P_ = (d: string, extra = '') => `<path d="${d}"${extra}/>`;
 const EO = ' fill-rule="evenodd"';
 const SOFT = ' opacity=".45"';
-/** n rays around a centre (rounded bars), used by the sun and the gear. */
+/** n rays around a center (rounded bars), used by the sun and the gear. */
 function rays(cx: number, cy: number, n: number, r0: number, r1: number, w: number) {
   let s = '';
   for (let i = 0; i < n; i++) { const a = (i * 360) / n; s += `<rect x="${f(cx - w / 2)}" y="${f(cy - r1)}" width="${w}" height="${f(r1 - r0)}" rx="${f(w / 2)}" transform="rotate(${f(a)} ${cx} ${cy})"/>`; }

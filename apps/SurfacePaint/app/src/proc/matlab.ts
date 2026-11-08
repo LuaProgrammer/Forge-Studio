@@ -55,7 +55,7 @@ const ML = {
   disp: true, buildMs: 0, savedName: null as string | null,
   env: 'room', envBg: false, compare: false, split: 0.5, solo: false, maskView: false, erase: false, mapsB: null as ProcMaps | null,
   cam: { th: 0.6, ph: 1.2, dist: 5.4 }, light: 0.8, swap: false,
-  /** the tile view: centre, zoom and turn, like Texture Painting's 2D view (shared navigation, viewport/nav2d) */
+  /** the tile view: center, zoom and turn, like Texture Painting's 2D view (shared navigation, viewport/nav2d) */
   nav: { cx: 0.5, cy: 0.5, zoom: 0, rot: 0 } as Nav2D,
   /** the Graph layer whose graph is open in the editor (in place of the tile), and the node selected in it */
   /** Bumped when another document opens (graph views are kept per document and graph, not per object: undo swaps the object). */
@@ -320,7 +320,7 @@ function renderTop() {
     btn('Export maps', () => exportMaps(), 'small', 'Save the maps as PNG files'),
     btn('Save to Library', () => saveToLibrary(), 'small primary', 'Keep it as a material in your Library, to use on models'),
     iconBtn('close', `Leave ${isGraphDoc() ? 'Material Graph' : 'Material Lab'} (your material is kept as a draft)`, () => exitMatLab()));
-  const tabs: { v: typeof ML.ch2d; l: string }[] = [{ v: 'color', l: 'Base colour' }, { v: 'normal', l: 'Normal' }, { v: 'rough', l: 'Roughness' }, { v: 'metal', l: 'Metallic' }, { v: 'height', l: 'Height' }, { v: 'ao', l: 'Occlusion' }];
+  const tabs: { v: typeof ML.ch2d; l: string }[] = [{ v: 'color', l: 'Base color' }, { v: 'normal', l: 'Normal' }, { v: 'rough', l: 'Roughness' }, { v: 'metal', l: 'Metallic' }, { v: 'height', l: 'Height' }, { v: 'ao', l: 'Occlusion' }];
   const gn = isGraphDoc() && ML.gsel != null ? (graphLayer()?.p.graph as GraphDoc | undefined)?.nodes.find((x) => x.id === ML.gsel) : undefined;
   if (gn && gn.type !== 'output') { tabsEl.replaceChildren(h('span.ml-nodechip', { html: icon(NODE_BY.get(gn.type)?.icon || 'nodes', 13) + `<span>${esc(nodeTitle(gn))}</span>` }), h('div.grow'),
     h('button.ml-tab', { type: 'button', text: 'Show the material', title: 'Deselect the node: the 2D view shows the material again', onclick: () => gview.select([]) })); return; }
@@ -384,7 +384,7 @@ function levelsEditor(G: GraphDoc, n: GNode): HTMLElement {
   const p = n.p; if (p.mid == null) p.mid = GRAPH.levelsMid(p);
   const cv = h('canvas.lv-hist') as HTMLCanvasElement;
   const tri = (cls: string, title: string) => h('span.lv-tri.' + cls, { title, role: 'slider', tabindex: 0 });
-  const tLo = tri('lo', 'In black: darker than this becomes black'), tMid = tri('mid', 'In mid: what becomes mid grey'), tHi = tri('hi', 'In white: lighter than this becomes white');
+  const tLo = tri('lo', 'In black: darker than this becomes black'), tMid = tri('mid', 'In mid: what becomes mid gray'), tHi = tri('hi', 'In white: lighter than this becomes white');
   const inTrack = h('div.lv-track', {}, tLo, tMid, tHi);
   const oLo = tri('lo', 'Out black: the darkest it gives'), oHi = tri('hi', 'Out white: the lightest it gives');
   const outBar = h('div.lv-bar'); const outTrack = h('div.lv-track.out', {}, oLo, oHi);
@@ -459,14 +459,14 @@ export async function openMaterialGraph(doc?: MatDoc | null) { await openMatLab(
 /** Starting points for Material Graph (the start screen). */
 export const GRAPH_TEMPLATES: { id: string; name: string; desc: string; make: () => MatDoc }[] = [
   { id: 'blank', name: 'Blank graph', desc: 'Only the Material output', make: () => graphDoc('Graph material', (g) => { newNode(g, 'output', 520, 40); }) },
-  { id: 'tiles', name: 'Tiles', desc: 'A tile pattern through a gradient into the colour and the height', make: () => graphDoc('Tiles', (g) => { Object.assign(g, newGraph()); }) },
-  { id: 'cracked', name: 'Cracked earth', desc: 'Clouds and cracks blended into the height, coloured through a gradient', make: () => graphDoc('Cracked earth', (g) => {
+  { id: 'tiles', name: 'Tiles', desc: 'A tile pattern through a gradient into the color and the height', make: () => graphDoc('Tiles', (g) => { Object.assign(g, newGraph()); }) },
+  { id: 'cracked', name: 'Cracked earth', desc: 'Clouds and cracks blended into the height, colored through a gradient', make: () => graphDoc('Cracked earth', (g) => {
     const c = newNode(g, 'gen', 0, 0, { gen: { id: 'clouds', p: {} } }); const k = newNode(g, 'gen', 0, 260, { gen: { id: 'cracks', p: {} } });
     const b = newNode(g, 'blend', 240, 100, { mode: 1, amount: 1 }); const gm = newNode(g, 'gradmap', 480, -60, { stops: [[0, '#2b1d14'], [0.55, '#7a5a3c'], [1, '#c9a77a']] });
     const v = newNode(g, 'value', 480, 300, { v: 0.85 }); const o = newNode(g, 'output', 740, 60);
     g.links.push({ from: c.id, to: b.id, in: 'a' }, { from: k.id, to: b.id, in: 'b' }, { from: b.id, to: gm.id, in: 'a' }, { from: gm.id, to: o.id, in: 'color' }, { from: b.id, to: o.id, in: 'height' }, { from: v.id, to: o.id, in: 'rough' });
   }) },
-  { id: 'rust', name: 'Rusty metal', desc: 'Grunge decides where rust eats the bare metal: colour, metallic and roughness from one mask', make: () => graphDoc('Rusty metal', (g) => {
+  { id: 'rust', name: 'Rusty metal', desc: 'Grunge decides where rust eats the bare metal: color, metallic and roughness from one mask', make: () => graphDoc('Rusty metal', (g) => {
     const n = newNode(g, 'gen', 0, 60, { gen: { id: 'grunge', p: {} } }); const m = newNode(g, 'levels', 220, 60, { lo: 0.35, hi: 0.65 });
     const metal = newNode(g, 'color', 220, -220, { c: '#b9bcc0' }); const rust = newNode(g, 'gen', 0, -220, { gen: { id: 'clouds', p: {} } });
     const rc = newNode(g, 'gradmap', 220, -470, { stops: [[0, '#4a1d0c'], [1, '#b0521f']] });
@@ -617,7 +617,7 @@ function addMenu(anchor: HTMLElement) {
   const cards: Card[] = [];
   const add = (cat: string, id: string, name: string, run: () => void, o: { img?: () => string | null; icon?: string; title?: string } = {}) =>
     cards.push({ id, name, cat, run, img: o.img || (() => null), icon: o.icon, title: o.title });
-  add('Layers', 'plain', 'Plain material', () => insert(newLayer('material', { name: 'Material' })), { icon: 'sphere', title: 'One colour, roughness, metallic and height' });
+  add('Layers', 'plain', 'Plain material', () => insert(newLayer('material', { name: 'Material' })), { icon: 'sphere', title: 'One color, roughness, metallic and height' });
   add('Layers', 'image', 'Image to material…', () => pickPicture(null, (pic) => insert(imageLayer(pic))), { icon: 'texture', title: 'A photo made into a tiling material' });
   add('Layers', 'scatter', 'Scatter', () => insert(newLayer('scatter', { name: 'Scatter' })), { icon: 'particle', title: 'Shapes or pictures strewn over the material' });
   add('Layers', 'paint', 'Paint layer', () => insert(newLayer('paint', { name: 'Paint' })), { icon: 'brush', title: 'Paint on the tile or the preview' });
@@ -643,7 +643,7 @@ const WEAR: { name: string; icon: string; desc: string; make: () => MLayer }[] =
   { name: 'Moss', icon: 'ppBranch', desc: 'Moss in the low, sheltered spots', make: () => { const L = newLayer('fill', { name: 'Moss' }); L.p.gen = { id: 'fractal', p: { ...genDefaults('fractal'), scale: 24 } }; Object.assign(L.p, { colA: '#26331a', colB: '#5f7a2c', roughA: 0.95, roughB: 0.85, hA: 0.5, hB: 0.62 }); L.mask = { ...noMask(), type: 'cavity', lo: 0.0, hi: 0.4, breakup: 0.6, bscale: 7 }; return L; } },
 ];
 
-// pictures of generators (grey tiles) for the pickers
+// pictures of generators (gray tiles) for the pickers
 const genPics = new Map<string, string>(); let picRT: RT | null = null;
 const copyGrey = passMat(`uniform sampler2D uA; varying vec2 vUv; void main(){ gl_FragColor = vec4(clamp(texture2D(uA, vUv).rgb, 0.0, 1.0), 1.0); }`, { uA: { value: null } });
 function genPic(id: string, p?: Record<string, any>): string {
@@ -734,7 +734,7 @@ function hiRow(uid: number | null) {
 let picking: { ok: Set<number>; home: number; done: (uid: number) => void } | null = null;
 function startPick(ok: number[], home: number, done: (uid: number) => void) { picking = { ok: new Set(ok), home, done }; renderLayers(); renderPropsSoon(); }
 function endPick() { if (!picking) return; picking = null; hiRow(null); renderLayers(); renderPropsSoon(); }
-/** A layer's picture: its generator, material, picture or colour, else its icon. */
+/** A layer's picture: its generator, material, picture or color, else its icon. */
 function layerThumb(L: MLayer): HTMLElement {
   const b = (ML.doc && instanceBase(ML.doc, L)) || L; let url: string | null = null;
   if (b.type === 'fill' && b.p.patFrom !== 'layer' && b.p.gen?.id) url = genPic(b.p.gen.id, b.p.gen.p);
@@ -1195,7 +1195,7 @@ async function exportMaps() {
   await deliver(base, files, base + '.zip');
 }
 
-/** A small picture of a material (its base colour tile), for the start screen's templates. */
+/** A small picture of a material (its base color tile), for the start screen's templates. */
 const tplPics = new Map<string, string>();
 export function materialPicture(doc: MatDoc, n = 128): string {
   const k = JSON.stringify(doc.layers); const c = tplPics.get(k); if (c) return c;

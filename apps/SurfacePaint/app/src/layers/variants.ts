@@ -1,6 +1,6 @@
-// Variants (colourways): the same texture in several versions (red, blue, camo…). A variant remembers, for every layer
+// Variants (colorways): the same texture in several versions (red, blue, camo…). A variant remembers, for every layer
 // of every texture set, whether it shows, its opacity per channel, its Color settings (original / grayscale / tint,
-// hue, saturation, value) and a fill's base colour. Switching is one undo step; layers added after a variant was saved
+// hue, saturation, value) and a fill's base color. Switching is one undo step; layers added after a variant was saved
 // keep how they are. "Export all variants" writes one set of maps per variant, named after it.
 import { S, Layer, CH, Ch, walk } from '../core/state';
 import { markAll } from '../core/core';

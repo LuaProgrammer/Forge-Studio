@@ -36,7 +36,7 @@ function classify(name: string): { map: MapKind; base: string } | null {
   const base = raw.filter((_t, i) => i !== at && !/^\d+k$/i.test(toks[i]) && !IGNORE.has(toks[i])).join('_');
   return { map, base };
 }
-/** Whether a picture has see-through pixels, and whether it is grey (decal or alpha?). */
+/** Whether a picture has see-through pixels, and whether it is gray (decal or alpha?). */
 async function looks(f: File): Promise<{ alpha: boolean; gray: boolean; url: string }> {
   const url = URL.createObjectURL(f);
   try {
@@ -71,9 +71,9 @@ async function sort(files: File[]): Promise<Group[]> {
     }
     const lk = await looks(f);
     const kind: Kind = lk.gray && !lk.alpha ? 'Alphas' : 'Decals';
-    groups.push({ kind, name: pretty(stem(f.name)), items: [{ file: f, kind, folder: '', url: lk.url }], note: kind === 'Alphas' ? 'Grey picture: a brush shape (alpha)' : lk.alpha ? 'Has see-through parts: a decal' : 'A picture to place as a decal' });
+    groups.push({ kind, name: pretty(stem(f.name)), items: [{ file: f, kind, folder: '', url: lk.url }], note: kind === 'Alphas' ? 'Gray picture: a brush shape (alpha)' : lk.alpha ? 'Has see-through parts: a decal' : 'A picture to place as a decal' });
   }
-  // one map alone with no other maps of its set: probably just a picture (unless it is a base colour)
+  // one map alone with no other maps of its set: probably just a picture (unless it is a base color)
   // maps with an opacity map (a cut-out shape): a decal with its channel maps, not a tiling material
   for (const g of groups) if (g.kind === 'Materials' && g.items.length > 1 && g.items.some((i) => i.map === 'opacity') && g.items.some((i) => i.map === 'color')) { g.kind = 'Decals'; g.note = 'Has a cut-out (opacity) map: one decal with all its maps'; }
   for (const g of groups) if (g.kind === 'Materials' && g.items.length === 1 && g.items[0].map && g.items[0].map !== 'color' && ext(g.items[0].file.name) !== 'zip') g.note = 'Only one map of this material was found';

@@ -83,7 +83,7 @@ export function createGraphView(host: GraphHost) {
     const pic = h('canvas.gx-pic', { width: PIC, height: PIC }) as HTMLCanvasElement;
     const ok = outKind(d, n.id);
     const out = def.out ? h('span.gx-out.gx-sock.' + ok, { title: 'Drag to an input to link it (into nothing: add a node it feeds) · right-click: disconnect everything it feeds' }) : null;
-    const outLab = def.out ? h('span.gx-outl', { text: ok === 'color' ? 'Colour' : 'Grey' }) : null;
+    const outLab = def.out ? h('span.gx-outl', { text: ok === 'color' ? 'Color' : 'Gray' }) : null;
     const c = h('div.gx-node' + (s.has(n.id) ? '.on' : '') + (first() === n.id ? '.first' : '') + (host.editing() === n.id ? '.ed' : '') + (n.type === 'output' ? '.gx-output' : ''), { 'data-id': n.id },
       h('div.gx-title', {}, h('span', { html: icon(def.icon, 14) }), h('b', { text: nodeTitle(n) }), host.editing() === n.id ? h('span.gx-edmark', { html: icon('settings', 12), title: 'Its settings are in Properties' }) : ''),
       h('div.gx-body', {}, ins.length ? h('div.gx-ins', {}, ...ins) : null, h('div.gx-picw', {}, pic, out, outLab)));
@@ -106,7 +106,7 @@ export function createGraphView(host: GraphHost) {
     const d = host.doc(); if (!d) return;
     head.replaceChildren(h('span.gx-crumb', { html: icon('nodes', 14) }), h('b', { text: host.title() }), h('span.dim', { text: `${d.nodes.length} nodes` + (sel().size > 1 ? ` · ${sel().size} selected` : '') }), h('div.grow'),
       h('button.ib.gx-snap' + (snapOn ? '.on' : ''), { type: 'button', 'aria-pressed': String(snapOn), title: 'Snap the cards to the grid (hold Ctrl while dragging for the opposite)', html: icon('magnet', 15), onclick: () => { snapOn = !snapOn; try { localStorage.setItem('sp.graph.snap', snapOn ? '1' : '0'); } catch { /* */ } render(); } }),
-      h('button.ib.gx-lookb', { type: 'button', title: 'The graph’s look: colours, grid, corners and lines', html: icon('bucket', 15), onclick: (e: MouseEvent) => lookMenu(e.currentTarget as HTMLElement) }),
+      h('button.ib.gx-lookb', { type: 'button', title: 'The graph’s look: colors, grid, corners and lines', html: icon('bucket', 15), onclick: (e: MouseEvent) => lookMenu(e.currentTarget as HTMLElement) }),
       iconBtn('plus', 'Add a node (Shift+A)', (e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); addAt(r.left - 240, r.bottom + 4, null); }), iconBtn('frame', 'Frame the graph (F)', frame),
       (() => { const b = iconBtn('close', 'Back to the tile', () => host.close()); b.classList.add('gx-close'); return b; })());
     for (const c of cards.values()) c.remove(); cards.clear();
@@ -145,7 +145,7 @@ export function createGraphView(host: GraphHost) {
     let built: ReturnType<typeof compileGraph>;
     try { built = compileGraph(d, g, ids); } catch { return; }
     const items = ids.map((id) => ({ i: built.nodes.get(id)!, grey: outKind(d, id) === 'gray' })).filter((x) => x.i != null);
-    // the output card shows the base colour (or the height when there is none)
+    // the output card shows the base color (or the height when there is none)
     const o = d.nodes.find((n) => n.type === 'output'); const oi = o ? built.out.color ?? built.out.height : undefined;
     if (oi != null) items.push({ i: oi, grey: built.out.color == null });
     if (!items.length) return;
@@ -276,10 +276,10 @@ export function createGraphView(host: GraphHost) {
     const gridOn = h('input', { type: 'checkbox', checked: look.gridOn ? '' : undefined }) as HTMLInputElement; gridOn.addEventListener('change', () => set('gridOn', gridOn.checked));
     const pop = h('div.gx-lookpop', { role: 'dialog', 'aria-label': 'Graph look' },
       h('div.gl-h', {}, h('b', { text: 'Graph look' }), iconBtn('close', 'Close', () => pop.remove())), presets,
-      h('div.gl-sub', { text: 'Background' }), colour('bg', 'Colour'), h('label.gl-row', {}, h('span', { text: 'Grid' }), gridOn), colour('grid', 'Grid lines'), range('gridA', 'Grid strength', 0, 0.5, 0.01),
+      h('div.gl-sub', { text: 'Background' }), colour('bg', 'Color'), h('label.gl-row', {}, h('span', { text: 'Grid' }), gridOn), colour('grid', 'Grid lines'), range('gridA', 'Grid strength', 0, 0.5, 0.01),
       h('div.gl-sub', { text: 'Nodes' }), colour('node', 'Body'), colour('title', 'Title bar'), colour('border', 'Border'), colour('text', 'Text'), colour('sel', 'Selected'),
       range('r', 'Corner roundness', 0, 16, 1, ' px'), range('bw', 'Border thickness', 0, 4, 0.5, ' px'),
-      h('div.gl-sub', { text: 'Wires' }), colour('wire', 'Grey values'), colour('wireC', 'Colours'), range('ww', 'Thickness', 1, 5, 0.1, ' px'));
+      h('div.gl-sub', { text: 'Wires' }), colour('wire', 'Gray values'), colour('wireC', 'Colors'), range('ww', 'Thickness', 1, 5, 0.1, ' px'));
     document.body.append(pop); const r = anchor.getBoundingClientRect();
     pop.style.top = r.bottom + 6 + 'px'; pop.style.left = Math.max(8, Math.min(innerWidth - pop.offsetWidth - 8, r.right - pop.offsetWidth)) + 'px';
     const away = (e: Event) => { if (!pop.contains(e.target as Node) && e.target !== anchor) { pop.remove(); document.removeEventListener('pointerdown', away, true); } };
@@ -449,7 +449,7 @@ export function createGraphView(host: GraphHost) {
     const fh = t.closest('.gx-frame') as HTMLElement | null;
     if (!nodeEl && fh) {
       const f = d.frames?.find((x) => x.id === +fh.dataset.fid!); if (!f) return;
-      showMenu([{ label: 'Rename', run: () => renameFrame(f) }, { label: 'Colour', sub: () => FRAME_COLOURS.map((c) => ({ label: c, swatch: c, checked: f.color === c, run: () => { host.touch(); f.color = c; host.changed(); render(); } })) },
+      showMenu([{ label: 'Rename', run: () => renameFrame(f) }, { label: 'Color', sub: () => FRAME_COLOURS.map((c) => ({ label: c, swatch: c, checked: f.color === c, run: () => { host.touch(); f.color = c; host.changed(); render(); } })) },
         { label: 'Select its nodes', run: () => select(f.nodes) }, { sep: true }, { label: 'Ungroup', key: 'Ctrl Shift G', run: () => ungroup(f.id) }], e.clientX, e.clientY); return;
     }
     if (!nodeEl) { showMenu([{ label: 'Add a node…', key: 'Shift A', run: () => addAt(e.clientX, e.clientY, null) }, { label: 'Select all', key: 'Ctrl A', run: () => select(d.nodes.map((n) => n.id)) }, { label: 'Frame the graph', key: 'F', run: frame }], e.clientX, e.clientY); return; }

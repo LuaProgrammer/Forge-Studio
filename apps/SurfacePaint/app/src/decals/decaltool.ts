@@ -1,7 +1,7 @@
 // The decal tool in the viewport, like a free transform in Photoshop: place decals by clicking the model (3D)
 // or the UV square (2D); drag inside the frame to move, a corner or an edge handle to scale, or just outside a
 // corner to rotate. Shift: free proportions (corners) / keep them (edges) / straight moves (2D) / 15° steps
-// (rotation). Alt: scale around the centre. With symmetry on, new decals get a mirrored copy on their own layer.
+// (rotation). Alt: scale around the center. With symmetry on, new decals get a mirrored copy on their own layer.
 import { snapScreen, snap2D, localToScreen } from '../painting/snap';
 import * as THREE from 'three';
 import { S, activeLayer } from '../core/state';
@@ -157,7 +157,7 @@ function selectWithLayer(d: Decal) {
   }
   selectDecal(d);
 }
-/** A decal placed in a mask paints the brush's mask grey (X swaps black and white). */
+/** A decal placed in a mask paints the brush's mask gray (X swaps black and white). */
 function placeIn(home: DecalHome, d: Decal) { if (home.e) d.mval = S.brush.maskValue; }
 function snapSurface(p: THREE.Vector3) {
   const g = M.model?.geometry as any; const res = g?.boundsTree?.closestPointToPoint(p, {}); if (!res) return null;
@@ -212,7 +212,7 @@ export function decalDown(x: number, y: number, fresh = false): boolean {
   drag = { h: { d, what: 'inside' }, two, st: startOf(d, two, x, y) }; decalDrag.on = true; grabOff = { x: 0, y: 0 };
   rebuild(); return true;
 }
-/** Moving a decal with snapping on: its centre (not the point grabbed) snaps. Offset from the cursor to the centre. */
+/** Moving a decal with snapping on: its center (not the point grabbed) snaps. Offset from the cursor to the center. */
 let grabOff: { x: number; y: number } | null = null;
 function centreOffset(d: Decal, two: boolean, x: number, y: number) {
   const c = two ? snap2D.toScreen(d.uv.u, d.uv.v) : localToScreen(d.c);
@@ -289,7 +289,7 @@ function hover(x: number, y: number) {
   if (S.tool !== 'decal') return;
   const h = pick(x, y, ctx.in2D(x, y));
   ctx.canvas.style.cursor = !h ? 'crosshair' : h.what === 'depth' ? 'ns-resize' : h.what === 'rot' ? ROT_CURSOR : h.what === 'corner' ? 'nwse-resize' : h.what === 'edge' ? ((h.i! % 2) ? 'ew-resize' : 'ns-resize') : 'move';
-  ctx.tip(!h ? null : h.what === 'depth' ? 'Drag to set how deep it projects · Shift: 0.1 steps' : h.what === 'rot' ? 'Drag to rotate · Shift: 15° steps' : h.what === 'corner' ? 'Drag to scale · Shift: free · Alt: from the centre' : h.what === 'edge' ? 'Drag to stretch · Shift: keep proportions · Alt: from the centre' : h.d === DEC.sel ? 'Drag to move' + (ctx.in2D(x, y) ? ' · Shift: straight' : '') : 'Click to select', x, y);
+  ctx.tip(!h ? null : h.what === 'depth' ? 'Drag to set how deep it projects · Shift: 0.1 steps' : h.what === 'rot' ? 'Drag to rotate · Shift: 15° steps' : h.what === 'corner' ? 'Drag to scale · Shift: free · Alt: from the center' : h.what === 'edge' ? 'Drag to stretch · Shift: keep proportions · Alt: from the center' : h.d === DEC.sel ? 'Drag to move' + (ctx.in2D(x, y) ? ' · Shift: straight' : '') : 'Click to select', x, y);
 }
 export const decalDragging = () => !!drag;
 /** A text box over the decal: typing changes it live; Enter or clicking away keeps it, Shift+Enter adds a line, Esc puts
@@ -323,5 +323,5 @@ export function decalKey(e: KeyboardEvent): boolean {
 export const _decalScreen = (d: Decal) => screenPts(d);
 export const _depthScreen = (d: Decal) => (depthShown(d) && depthApart(d) ? depthTips(d).map((p) => ctx.toScreen(p)) : null);
 
-/** Is there a decal handle (corner or side) under the cursor? Alt+drag on one scales from the centre instead of orbiting. */
+/** Is there a decal handle (corner or side) under the cursor? Alt+drag on one scales from the center instead of orbiting. */
 export function decalHandleAt(x: number, y: number) { if (S.tool !== 'decal' || !M.model) return false; const h = pick(x, y, ctx.in2D(x, y)); return !!h && (h.what === 'corner' || h.what === 'edge'); }

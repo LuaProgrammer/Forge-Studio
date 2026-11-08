@@ -122,7 +122,7 @@ function updateThumbs() {
 }
 
 /** The layer search: shows the layers (and effects) whose name matches, with the folders they are in. */
-const layerQ = panelSearch('Search layers, effects or tag colours', () => render());
+const layerQ = panelSearch('Search layers, effects or tag colors', () => render());
 let dragId: number | null = null;
 /** The mask effect being dragged (effects move within their own layer). */
 let fxDrag: { layer: number; id: number } | null = null;
@@ -362,10 +362,10 @@ function anchorRow(L: Layer, depth: number) {
   row.addEventListener('contextmenu', (ev) => { ev.preventDefault(); ev.stopPropagation(); showMenu([{ label: 'Rename anchor point', run: () => name.dispatchEvent(new MouseEvent('dblclick')) }, { label: 'Remove anchor point', icon: 'trash', run: () => C.toggleAnchor(L) }], ev.clientX, ev.clientY); });
   return row;
 }
-/** A folder's icon (like Substance's): a rounded folder in its colour tag's colour (white without one), with the
+/** A folder's icon (like Substance's): a rounded folder in its color tag's color (white without one), with the
  *  fold arrow inside it. Clicking it folds the folder open or shut. */
 function folderIcon(F: FolderLayer, once: () => boolean) {
-  // two tones like the other icons: the back of the folder dimmer, the front in full colour, the arrow cut in dark
+  // two tones like the other icons: the back of the folder dimmer, the front in full color, the arrow cut in dark
   const col = tagOf(F)?.col || '#ffffff';
   const arrow = F.open ? 'M9.4 10.4l3.6 3.6 3.6-3.6' : 'M11.2 8.6l3.6 3.6-3.6 3.6';
   const svg = `<svg width="26" height="22" viewBox="0 0 26 22" aria-hidden="true">`
@@ -376,16 +376,16 @@ function folderIcon(F: FolderLayer, once: () => boolean) {
   b.addEventListener('click', (e) => { e.stopPropagation(); if (!once()) return; F.open = !F.open; render(); });
   return b;
 }
-/** Colour tags for layers and folders (searchable by their names). */
+/** Color tags for layers and folders (searchable by their names). */
 export const TAGS: { id: string; label: string; col: string }[] = [
   { id: 'red', label: 'Red', col: '#e5534b' }, { id: 'orange', label: 'Orange', col: '#e8892e' }, { id: 'yellow', label: 'Yellow', col: '#d9b83a' },
-  { id: 'green', label: 'Green', col: '#57ab5a' }, { id: 'blue', label: 'Blue', col: '#4a8fe0' }, { id: 'purple', label: 'Purple', col: '#9a6ee0' }, { id: 'grey', label: 'Grey', col: '#8b8b8b' },
+  { id: 'green', label: 'Green', col: '#57ab5a' }, { id: 'blue', label: 'Blue', col: '#4a8fe0' }, { id: 'purple', label: 'Purple', col: '#9a6ee0' }, { id: 'grey', label: 'Gray', col: '#8b8b8b' },
 ];
 const tagOf = (L: Layer) => TAGS.find((t) => t.id === (L as any).tag) || null;
-/** Set the colour tag of the selected layers (or `L`), one undo step each. */
+/** Set the color tag of the selected layers (or `L`), one undo step each. */
 function setTag(L: Layer, tag: string | null) {
   const ls = isSelected(L) && multiLayers() ? selectedLayers() : [L];
-  for (const X of ls) { editLayer(X, 'colour tag'); (X as any).tag = tag || undefined; commitParamEdit(); }
+  for (const X of ls) { editLayer(X, 'color tag'); (X as any).tag = tag || undefined; commitParamEdit(); }
   render();
 }
 const tagMenu = (L: Layer): MenuItem[] => [
@@ -524,7 +524,7 @@ function layerContext(L: Layer): MenuItem[] {
     { label: 'Delete', icon: 'trash', key: 'Del', run: () => C.deleteLayer(L) },
     ...(L.type === 'paint' ? [{ label: 'Clear paint (keep the layer)', icon: 'eraser', run: () => C.clearLayer(L) } as MenuItem] : []),
     ...(L.mask?.effects.some((x) => x.type === 'paint') ? [{ label: 'Clear mask paint', icon: 'eraser', run: () => clearMaskPaint(L) } as MenuItem] : []),
-    { label: 'Colour tag', icon: 'dot', sub: () => tagMenu(L) },
+    { label: 'Color tag', icon: 'dot', sub: () => tagMenu(L) },
     ...(L.type === 'fill' ? [{ label: (L as FillLayer).mat ? 'Swap material…' : 'Pick a material…', icon: 'sphere', run: () => { const r = list.querySelector(`[data-id="${L.id}"] .lname`) as HTMLElement | null; C.swapMaterial(L as FillLayer, r || list); } } as MenuItem] : []),
     { label: 'Save as smart material…', icon: 'smart', disabled: L.type === 'paint' && !((L as any).decals as any[] | undefined)?.length, run: () => C.saveSmartMaterial(L) },
     { label: 'Update smart material', icon: 'save', disabled: (L.type === 'paint' && !((L as any).decals as any[] | undefined)?.length) || !library.index?.smart?.length, sub: () => (library.index?.smart || []).filter((m) => !m.error).map((m) => ({ label: m.name + (m.origin === 'custom' ? '' : ' (shipped)'), run: () => C.updateSmartMaterial(L, m) })) },

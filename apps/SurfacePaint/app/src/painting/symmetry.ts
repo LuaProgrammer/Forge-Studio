@@ -1,7 +1,7 @@
 // Symmetry (Substance-style). L switches it on and off; X / Y / Z pick mirror planes and ✳ radial copies around an
 // axis. Everything here is in the model's own space:
-//   - mirror planes sit at the model centre plus an offset (a fraction of half the model's size on that axis);
-//   - radial copies turn around an axis through an origin (the centre plus an offset), spread over an angle span.
+//   - mirror planes sit at the model center plus an offset (a fraction of half the model's size on that axis);
+//   - radial copies turn around an axis through an origin (the center plus an offset), spread over an angle span.
 // The viewport shows the planes, the line where each plane cuts the model ("intersection"), the radial axis and
 // small handles you drag to move a plane or the radial origin. Their look lives in Preferences (PREFS.sym*).
 import * as THREE from 'three';
@@ -63,7 +63,7 @@ export function symVariants(sym: SymSettings = S.sym): THREE.Matrix4[] {
 }
 
 // ---------------------------------------------------------------- display
-const AXIS_COL = [0xe65d5d, 0x67c768, 0x5b9bf0]; // the toolbar's X / Y / Z colours
+const AXIS_COL = [0xe65d5d, 0x67c768, 0x5b9bf0]; // the toolbar's X / Y / Z colors
 const group = new THREE.Group(); group.renderOrder = 30; modelMesh.add(group);
 const planeMat = () => new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.07, depthWrite: false, side: THREE.DoubleSide });
 const edgeMat = () => new THREE.LineBasicMaterial({ transparent: true, opacity: 0.5, depthWrite: false });

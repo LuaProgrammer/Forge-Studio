@@ -135,7 +135,7 @@ export const S = {
      *  over each stamp, turned with it. */
     nrm: { on: false, mode: 'shape' as 'shape' | 'image', strength: 1, sunk: false, url: null as string | null, rel: null as string | null, name: '', flipG: false },
     alpha: null as BrushAlpha | null,
-    maskValue: 1,     // grey the brush paints when it paints a mask
+    maskValue: 1,     // gray the brush paints when it paints a mask
     /** Pen pressure curve: the two inner points of a curve from (0,0) to (1,1). */
     pCurve: [0.25, 0.25, 0.75, 0.75] as number[],
     /** Paint a little past UV island borders so seams never show a gap. */
@@ -159,7 +159,7 @@ export const S = {
     crack: { type: 0, thick: 0.6, irr: 0.6, irrScale: 0.5, strat: 0.5, stratShift: 0, seed: 1 }, flipImg: false, tileScale: 1, maps: {} as Partial<Record<Ch, PathMap>>,
     textOn: false, textStyle: { text: 'Text along a path', font: 'Arial Black', bold: false, italic: false, color: '#ffffff', outline: 0, outlineColor: '#000000', spacing: 0, lineHeight: 1, align: 'center', arc: 0, offset: 0, flip: false, size: 4, fit: true } as TextStyle },
   poly: { angle: 20, mode: 'face' as 'tri' | 'polygon' | 'loop' | 'face' | 'island' | 'element' | 'part', shape: 'click' as 'click' | 'rect' | 'lasso', visibleOnly: true },
-  /** Projection tool: an image laid over the 3D view (centre and size in view units, height = 1) and painted through. */
+  /** Projection tool: an image laid over the 3D view (center and size in view units, height = 1) and painted through. */
   stencil: { url: null as string | null, id: null as string | null, name: '', x: 0.5, y: 0.5, scale: 0.6, rot: 0, show: 0.5, hidden: false },
   clone: { aligned: true },
   smudge: { strength: 0.6 },

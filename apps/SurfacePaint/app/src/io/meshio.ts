@@ -84,7 +84,7 @@ export async function newProjectFromMesh(md: MeshData, opts: NewProjectOpts = {}
   if (opts.res && opts.res !== RES) allocResolution(opts.res);
   const wantVcol = opts.split === 'vcolor';
   assignSets(md, opts.split || 'material');
-  if (wantVcol && md.split !== 'vcolor') toast(`${md.name} has no vertex colours, so it got one texture set per material. In Blender, paint Color Attributes and tick Colors when exporting (OBJ: “Color Attributes”, glTF: “Vertex Colors”).`, 'bad', undefined, 10000);
+  if (wantVcol && md.split !== 'vcolor') toast(`${md.name} has no vertex colors, so it got one texture set per material. In Blender, paint Color Attributes and tick Colors when exporting (OBJ: “Color Attributes”, glTF: “Vertex Colors”).`, 'bad', undefined, 10000);
   const unwrapped = await ensureUVs(md);
   setModel(md);
   buildSets(md);
@@ -106,7 +106,7 @@ export async function newProjectFromMesh(md: MeshData, opts: NewProjectOpts = {}
   markAll(); resetCameraAngle();
   bus.emit('project'); bus.emit('layers'); bus.emit('texset');
   if (unwrapped) toast(`${md.name} had no UVs, so SurfacePaint generated them (${md.uvMethod}). Export the mesh with your maps so Roblox gets the same UVs.`, '', undefined, 9000);
-  if (TS.sets.length > 1) toast(`${md.name}: ${TS.sets.length} texture sets (${md.split === 'vcolor' ? 'one per vertex colour' : 'one per material'}): ${TS.sets.map((t) => t.name).join(', ')}. Switch between them in the Texture set list.`, 'ok', undefined, 8000);
+  if (TS.sets.length > 1) toast(`${md.name}: ${TS.sets.length} texture sets (${md.split === 'vcolor' ? 'one per vertex color' : 'one per material'}): ${TS.sets.map((t) => t.name).join(', ')}. Switch between them in the Texture set list.`, 'ok', undefined, 8000);
   else if (md.split === 'whole' && (md.partMat ? new Set(md.partMat).size > 1 : false)) toast(`${md.name} is textured as a whole. Parts whose UVs overlap will share paint; use Texture sets › Split by to separate them.`, '', undefined, 8000);
   return hh;
 }
@@ -270,7 +270,7 @@ export function splitCounts(md: MeshData) {
  */
 export async function resplitSets(mode: SplitMode) {
   const md = M.model; if (!md || (md.split || 'material') === mode) return;
-  if (mode === 'vcolor' && !md.tcol) { toast('This mesh has no vertex colours. Paint Color Attributes in Blender and export them with the mesh.', 'bad', undefined, 8000); return; }
+  if (mode === 'vcolor' && !md.tcol) { toast('This mesh has no vertex colors. Paint Color Attributes in Blender and export them with the mesh.', 'bad', undefined, 8000); return; }
   commitParamEdit();
   const old = setRecords().slice(); const oldCur = TS.cur;
   const oldSetOf = md.setOf ? md.setOf.slice() : new Uint16Array(md.pos.length / 9);

@@ -133,7 +133,7 @@ function nearData(E: EdgeData, reach: number): InkData {
   const hit = lruGet(nearCache, key); if (hit) return hit;
   inkStats.nearBuilds++; const tn = performance.now();
   const { T, segs, S, segOf, cen, rad, vid, vcount, vtri } = E;
-  // ---- closest marked edges for each triangle. The search starts at the edges and spreads over neighbouring
+  // ---- closest marked edges for each triangle. The search starts at the edges and spreads over neighboring
   // triangles while they are within reach of that edge, so only triangles near an edge are visited at all (most of
   // a mesh is far from every edge). Each triangle keeps its K closest.
   const aS0 = new Float32Array(T * 3 * 4).fill(-1), aS1 = new Float32Array(T * 3 * 4).fill(-1);
@@ -153,7 +153,7 @@ function nearData(E: EdgeData, reach: number): InkData {
     const nOwn = qn;
     for (let qi = 0; qi < qn; qi++) {
       const t = queue[qi]; const d = dist(t);
-      // within reach of this triangle (the same test as before: distance from its centre, less its size, under reach + size)
+      // within reach of this triangle (the same test as before: distance from its center, less its size, under reach + size)
       if (d - rad[t] < reach + rad[t]) {
         const base = t * K; let n = nBest[t];
         if (n < K || d < bestD[base + K - 1]) {

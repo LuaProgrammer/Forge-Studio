@@ -35,7 +35,7 @@ const CATS: { id: string; label: string; icon: string; test: (c: NodeCard) => bo
 // ---------------------------------------------------------------- pictures
 const pics = new Map<string, string>();
 const PIC = 64;
-/** A node's picture: a generator as it comes, a filter on a cloud noise (colour ones on a coloured noise). */
+/** A node's picture: a generator as it comes, a filter on a cloud noise (color ones on a colored noise). */
 export function nodePic(key: string): string | null {
   const c = pics.get(key); if (c !== undefined) return c || null;
   let url = '';

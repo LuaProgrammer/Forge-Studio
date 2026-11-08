@@ -1,11 +1,11 @@
 // Path shapes and group transforms.
-//  • Arcs (like Inkscape's ellipse/arc tool): an ellipse given by a centre and two axis vectors on the surface, a start
+//  • Arcs (like Inkscape's ellipse/arc tool): an ellipse given by a center and two axis vectors on the surface, a start
 //    angle and how full it is (sweep). Its points are generated from those and settle onto the surface, so an arc stays
 //    an arc while you resize, open or close it. Stored on the path's point list (anchors.arc), so it saves and undoes
 //    with the points.
 //  • Group transform (Ctrl+A): every point of the path is selected and a box with handles appears. Drag inside to
 //    move, a corner to scale (proportional; Ctrl: free), a side to stretch one way, the round handle to turn it.
-//    Shift scales / turns around the centre. The box lives in a plane fitted to the points, and the moved points
+//    Shift scales / turns around the center. The box lives in a plane fitted to the points, and the moved points
 //    settle back onto the surface.
 import * as THREE from 'three';
 import { S } from '../core/state';
@@ -59,7 +59,7 @@ function rayLocal(x: number, y: number) {
   const o = modelMesh.worldToLocal(rc.ray.origin.clone()); const d = modelMesh.worldToLocal(rc.ray.origin.clone().add(rc.ray.direction)).sub(o).normalize();
   return { o, d };
 }
-/** A plane for a set of surface points: centre, normal (average normal, or facing the camera), and screen-aligned axes. */
+/** A plane for a set of surface points: center, normal (average normal, or facing the camera), and screen-aligned axes. */
 export interface Frame { c: THREE.Vector3; N: THREE.Vector3; U: THREE.Vector3; V: THREE.Vector3 }
 export function frameFor(A: Anchor[], preferN?: THREE.Vector3): Frame {
   const c = new THREE.Vector3(); const n = new THREE.Vector3();
@@ -84,7 +84,7 @@ function mouseOnPlane(x: number, y: number, F: Frame) {
 }
 
 // ---------------------------------------------------------------- arcs: create, fit, edit
-/** A new arc centred on a surface hit, sized to look about `px` pixels across. */
+/** A new arc centered on a surface hit, sized to look about `px` pixels across. */
 export function newArcAt(local: THREE.Vector3, n: THREE.Vector3, rLocal: number, sweep = 270): Arc {
   const N = n.clone().normalize(); let U = camAxisLocal(0); U.addScaledVector(N, -U.dot(N)); if (U.lengthSq() < 1e-6) U = Math.abs(N.y) < 0.9 ? new THREE.Vector3(0, 1, 0).cross(N) : new THREE.Vector3(1, 0, 0).cross(N);
   U.normalize(); const V = N.clone().cross(U).normalize(); if (V.dot(camAxisLocal(1)) < 0) V.negate();
@@ -97,7 +97,7 @@ export function fitArc(A: Anchor[], closed: boolean): Arc | null {
   const F = frameFor(A); const P = A.map((a) => toPlane(a.p, F));
   let cu = 0, cv = 0, r = 0;
   if (P.length >= 3) {
-    // Kåsa fit: minimise sum (u² + v² + D u + E v + F)²
+    // Kåsa fit: minimize sum (u² + v² + D u + E v + F)²
     let Suu = 0, Suv = 0, Svv = 0, Su = 0, Sv = 0, Sz = 0, Szu = 0, Szv = 0; const n = P.length;
     for (const [u, v] of P) { const z = u * u + v * v; Suu += u * u; Suv += u * v; Svv += v * v; Su += u; Sv += v; Sz += z; Szu += z * u; Szv += z * v; }
     const Mx = [[Suu, Suv, Su], [Suv, Svv, Sv], [Su, Sv, n]]; const b = [-Szu, -Szv, -Sz];
@@ -238,7 +238,7 @@ bus.on('path', () => { if (xsel.on && path.anchors.length < 2) clearXform(); });
 bus.on('paths', () => { if (xsel.on && !drag) drawXform(); });
 
 /** Inkscape-style arc: an ellipse dragged out as a box on screen. Its plane comes from where the ellipse meets the
- * model (so the centre can sit in a hole, like the hub of a tyre); a plain click gives a default-sized arc there. */
+ * model (so the center can sit in a hole, like the hub of a tire); a plain click gives a default-sized arc there. */
 export function arcFromScreenBox(x0: number, y0: number, x1: number, y1: number, hitAt: (x: number, y: number) => { local: THREE.Vector3; n: THREE.Vector3 } | null, sweep = 270): Arc | null {
   const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, rx = Math.abs(x1 - x0) / 2, ry = Math.abs(y1 - y0) / 2;
   const P = new THREE.Vector3(), Nn = new THREE.Vector3(); let k = 0;

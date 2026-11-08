@@ -39,7 +39,7 @@ const dirAngles = (): Ctl[] => [
 const aoInf = (def = 0.5): Ctl => ({ k: 'aoInf', label: 'Occlusion influence', min: 0, max: 1, step: 0.001, def, fmt: pct, title: 'Less in occluded corners (needs a baked AO map)' });
 const n = (v: any, d: number) => (v == null || Number.isNaN(+v) ? d : +v);
 
-export const NOISE_KINDS = ['Clouds', 'Billows', 'Ridges', 'Cells', 'Crystals', 'Fibres'];
+export const NOISE_KINDS = ['Clouds', 'Billows', 'Ridges', 'Cells', 'Crystals', 'Fibers'];
 export const TILE_SHAPES = ['Square', 'Disc', 'Hexagon', 'Diamond', 'Paraboloid', 'Bell', 'Gaussian', 'Thorn', 'Pyramid', 'Brick (bevelled)', 'Gradation', 'Capsule', 'Ring', 'Cross', 'Stripe', 'Image (alpha)'];
 export const TILE_LAYOUTS = ['Grid', 'Rows offset (bricks)', 'Columns offset', 'Honeycomb', 'Checker'];
 export const TILE_PROJ = ['Tri-planar (no UVs needed)', 'Follow the UVs', 'Planar, from the side (X)', 'Planar, from above (Y)', 'Planar, from the front (Z)', 'Cylindrical (around Y)', 'Spherical'];
@@ -180,10 +180,10 @@ export const GEN_DEFS: GenDef[] = [
       { k: 'tRot', label: 'Rotation', min: -180, max: 180, step: 0.1, def: 0, fmt: deg },
       { k: 'tLum', label: 'Brightness', min: 0, max: 1, step: 0.001, def: 1, fmt: pct },
       { kind: 'sub', k: '', label: 'Stroke' },
-      { k: 'tStroke', label: 'Stroke around each tile', kind: 'toggle', def: false, title: 'Adds a layer above this one with an outline round every tile, in its own colour' },
-      { k: 'tStrokeCol', label: 'Stroke colour', kind: 'color', def: '#1a1a1a', show: (p) => !!p.tStroke },
+      { k: 'tStroke', label: 'Stroke around each tile', kind: 'toggle', def: false, title: 'Adds a layer above this one with an outline round every tile, in its own color' },
+      { k: 'tStrokeCol', label: 'Stroke color', kind: 'color', def: '#1a1a1a', show: (p) => !!p.tStroke },
       { k: 'tStrokeW', label: 'Stroke width', min: 0.005, max: 1, step: 0.001, def: 0.12, curve: 'log', fmt: pct1, title: 'Share of the tile size', show: (p) => !!p.tStroke },
-      { k: 'tStrokePos', label: 'Stroke position', kind: 'seg', opts: [{ v: 1, l: 'Outside' }, { v: 0, l: 'Centre' }, { v: -1, l: 'Inside' }], def: 0, show: (p) => !!p.tStroke },
+      { k: 'tStrokePos', label: 'Stroke position', kind: 'seg', opts: [{ v: 1, l: 'Outside' }, { v: 0, l: 'Center' }, { v: -1, l: 'Inside' }], def: 0, show: (p) => !!p.tStroke },
       { kind: 'sub', k: '', label: 'Random' },
       { k: 'tPosR', label: 'Position', min: 0, max: 1, step: 0.001, def: 0, curve: 2, fmt: pct },
       { k: 'tSizeR', label: 'Size', min: 0, max: 1, step: 0.001, def: 0, curve: 1.5, fmt: pct },
@@ -288,7 +288,7 @@ export const GEN_DEFS: GenDef[] = [
       level(0.5, 'Balance', 'Shifts the noise darker or brighter'), sharp(1, 'Contrast'), seed()],
     pack: (p) => [p.pnFrac ? 1 : 0, n(p.nOct, 6), n(p.nRough, 0.5), n(p.nWarp, 0), n(p.bias, 0.5), n(p.contrast, 1)] },
   { id: 29, name: 'Voronoi', group: 'Noise & shape', help: 'Cells around random points: the distance to them, their borders, flat cells or the distance to the borders. Fractal adds finer cells.',
-    ctls: [{ k: 'voMode', label: 'Output', kind: 'select', opts: [{ v: 0, l: 'Distance (round blobs)' }, { v: 1, l: 'Borders (lines)' }, { v: 2, l: 'Cells (flat random grey)' }, { v: 3, l: 'Distance to borders (stones)' }], def: 0 },
+    ctls: [{ k: 'voMode', label: 'Output', kind: 'select', opts: [{ v: 0, l: 'Distance (round blobs)' }, { v: 1, l: 'Borders (lines)' }, { v: 2, l: 'Cells (flat random gray)' }, { v: 3, l: 'Distance to borders (stones)' }], def: 0 },
       { k: 'scale', label: 'Scale', min: 0.2, max: 200, step: 0.01, def: 8, curve: 'log', fmt: x1 },
       { k: 'voJit', label: 'Disorder', min: 0, max: 1, step: 0.001, def: 1, fmt: pct, title: '0: a regular grid; 100: fully random points' },
       { k: 'voEdge', label: 'Border width', min: 0.005, max: 0.5, step: 0.001, def: 0.05, curve: 'log', fmt: pct1, show: (p) => n(p.voMode, 0) === 1 },
@@ -297,7 +297,7 @@ export const GEN_DEFS: GenDef[] = [
       { k: 'nRough', label: 'Roughness', min: 0, max: 1, step: 0.001, def: 0.5, fmt: pct, show: (p) => !!p.voFrac },
       level(0.5, 'Balance', 'Shifts it darker or brighter'), sharp(1, 'Contrast'), seed()],
     pack: (p) => [n(p.voMode, 0), p.voFrac ? 1 : 0, n(p.nOct, 4), n(p.nRough, 0.5), n(p.voJit, 1), n(p.bias, 0.5), n(p.contrast, 1), n(p.voEdge, 0.05)] },
-  { id: 30, name: 'Anisotropic noise', group: 'Noise & shape', help: 'Thin streaks along one direction: brushed metal, grain, scratched plastic. Radial makes them rays from the centre or rings around it (turned metal).',
+  { id: 30, name: 'Anisotropic noise', group: 'Noise & shape', help: 'Thin streaks along one direction: brushed metal, grain, scratched plastic. Radial makes them rays from the center or rings around it (turned metal).',
     ctls: [dir('Streaks run along', 2), ...dirAngles(),
       { k: 'anRad', label: 'Radial', kind: 'toggle', def: false, title: 'Around the direction instead of along it' },
       { k: 'anRing', label: 'Pattern', kind: 'seg', opts: [{ v: 0, l: 'Rays' }, { v: 1, l: 'Rings' }], def: 1, show: (p) => !!p.anRad },
@@ -306,7 +306,7 @@ export const GEN_DEFS: GenDef[] = [
       { k: 'nOct', label: 'Detail', min: 1, max: 8, step: 1, def: 4, fmt: int },
       level(0.5, 'Balance', 'Shifts it darker or brighter'), sharp(2, 'Contrast'), seed()],
     pack: (p) => [p.anRad ? 1 : 0, n(p.anSt, 60), n(p.nOct, 4), n(p.contrast, 2), n(p.bias, 0.5), n(p.anRing, 1)] },
-  { id: 31, name: 'Clouds', group: 'Noise & shape', help: 'Large soft cloudy noise: soft, puffy or wispy. Good for colour variation and grunge.',
+  { id: 31, name: 'Clouds', group: 'Noise & shape', help: 'Large soft cloudy noise: soft, puffy or wispy. Good for color variation and grunge.',
     ctls: [{ k: 'clSt', label: 'Style', kind: 'seg', opts: [{ v: 0, l: 'Soft' }, { v: 1, l: 'Puffy' }, { v: 2, l: 'Wispy' }], def: 0 },
       { k: 'scale', label: 'Scale', min: 0.2, max: 100, step: 0.01, def: 3, curve: 'log', fmt: x1 },
       { k: 'nOct', label: 'Detail', min: 1, max: 8, step: 1, def: 6, fmt: int },
@@ -322,11 +322,11 @@ export const GEN_DEFS: GenDef[] = [
       { k: 'nRough', label: 'Roughness', min: 0, max: 1, step: 0.001, def: 0.5, fmt: pct },
       level(0.5, 'Balance', 'Shifts it darker or brighter'), sharp(1.4, 'Contrast'), seed()],
     pack: (p) => [n(p.dnSt, 8), n(p.nOct, 5), n(p.nRough, 0.5), n(p.bias, 0.5), n(p.contrast, 1.4), n(p.dnWav, 0.3)] },
-  { id: 33, name: 'Fibreglass edge wear', group: 'Wear & weather', needs: 'curvature', micro: true, help: 'Worn edges that fray into glass fibres, for fibreglass, carbon and composite parts.',
+  { id: 33, name: 'Fiberglass edge wear', group: 'Wear & weather', needs: 'curvature', micro: true, help: 'Worn edges that fray into glass fibers, for fiberglass, carbon and composite parts.',
     ctls: [{ k: 'bias', label: 'Wear', min: 0, max: 1, step: 0.001, def: 0.5, fmt: pct1, title: 'More wear to the right' },
       { k: 'widen', label: 'Edge width', min: 0, max: 1, step: 0.001, def: 0.35, fmt: pct1 },
-      { k: 'fbAmt', label: 'Fibres', min: 0, max: 1, step: 0.001, def: 0.7, fmt: pct, title: 'How much the edge frays into fibres' },
-      { k: 'fbScale', label: 'Fibre scale', min: 1, max: 200, step: 0.01, def: 30, curve: 'log', fmt: x1 },
+      { k: 'fbAmt', label: 'Fibers', min: 0, max: 1, step: 0.001, def: 0.7, fmt: pct, title: 'How much the edge frays into fibers' },
+      { k: 'fbScale', label: 'Fiber scale', min: 1, max: 200, step: 0.01, def: 30, curve: 'log', fmt: x1 },
       { k: 'breakup', label: 'Edge roughness', min: 0, max: 1, step: 0.001, def: 0.5, fmt: pct1 },
       { k: 'scale', label: 'Breakup scale', min: 0.2, max: 120, step: 0.01, def: 8, curve: 'log', fmt: x1 }, sharp(4), seed()],
     pack: (p) => [n(p.widen, 0.35), 1 - n(p.bias, 0.5), n(p.contrast, 4), n(p.fbAmt, 0.7), n(p.fbScale, 30), n(p.breakup, 0.5)] },

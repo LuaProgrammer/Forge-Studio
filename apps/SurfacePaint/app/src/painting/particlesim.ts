@@ -1,11 +1,11 @@
-// Physical paint, modelled on Substance Painter's particle brushes (PopcornFX emitter + receiver):
+// Physical paint, modeled on Substance Painter's particle brushes (PopcornFX emitter + receiver):
 //  • EMITTER particles are thrown from the camera, dropped from above, flicked off the surface or born on it, then
 //    fly with gravity, wind, drag and turbulence until they hit the mesh (BVH ray per step).
 //  • on impact a RECEIVER takes over: it lives on the surface and flows with gravity (leaks, rain), sticks (splat,
 //    sand), bounces (sparks), crawls with a heading and branches (veins, electric lines, fracture, burn) or grows in
 //    place (puddle), painting the brush as it goes; its size and opacity change over its life.
 // Surface particles walk the mesh triangle by triangle through the welded adjacency (no closest-point searches):
-// moving over an edge carries them into the neighbour and turns their motion into its plane, so they follow any
+// moving over an edge carries them into the neighbor and turns their motion into its plane, so they follow any
 // curvature, wrap round edges and drop off overhangs or open borders. Fixed time step, no allocations per step,
 // stamps spaced along the path (continuous streaks at any speed).
 import * as THREE from 'three';
@@ -176,7 +176,7 @@ function receive(P: ParticleSettings, p: Pt, fresh: boolean) {
   pool.push(p);
 }
 
-/** A bounce leaves a short skid mark along the surface in the direction it was travelling (sparks, debris). */
+/** A bounce leaves a short skid mark along the surface in the direction it was traveling (sparks, debris). */
 const _sk = { x: 0, y: 0, z: 0, f: 0 } as Pt;
 function skid(p: Pt, vn: number, r: number, op: number, L: number) {
   let tx = p.vx - _n.x * vn, ty = p.vy - _n.y * vn, tz = p.vz - _n.z * vn; let ts = Math.hypot(tx, ty, tz);
@@ -268,7 +268,7 @@ function step(P: ParticleSettings, dt: number) {
       if (P.behave === 'flow') { p.f = -1; p.fly = 0; p.hold = 1; continue; }
       kill(i); continue;
     }
-    // stamps spread evenly along the way travelled this step (all at the end point they would leave a dotted line
+    // stamps spread evenly along the way traveled this step (all at the end point they would leave a dotted line
     // whenever a step is longer than the spacing: thin electric and organic lines especially)
     const gap = Math.max(1e-9, brushR * S.particle.size * Math.max(0.05, r) * P.spacing * 2);
     let along = gap - p.acc;

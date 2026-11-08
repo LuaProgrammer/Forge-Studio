@@ -122,7 +122,7 @@ async function renderMaterialThumb(m: LibMaterial, size = 128): Promise<Blob> {
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 1 });
   const texs: THREE.Texture[] = [];
   // a procedural material: its tiles built small on the GPU
-  // a Material Lab material: its Library pictures first (never a picture with grey stand-ins)
+  // a Material Lab material: its Library pictures first (never a picture with gray stand-ins)
   const sd = (m as any).proc ? (procDef((m as any).proc) as any) : null;
   if (sd?.stack) await Promise.all(stackUrls(sd.stack).map((u: string) => loadTex(u)));
   const pm = (m as any).proc ? procBuildNow({ id: (m as any).proc, params: {}, res: 0 }, 512) : null;

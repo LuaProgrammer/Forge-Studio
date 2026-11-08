@@ -96,11 +96,11 @@ export interface FilterCtl { k: string; label: string; min?: number; max?: numbe
   show?: (p: Record<string, any>) => boolean }
 const px = (v: number) => v.toFixed(1) + ' px';
 export const FILTER_CTLS: Record<string, FilterCtl[]> = {
-  highpass: [{ k: 'radius', label: 'Radius', min: 0.5, max: 64, step: 0.5, fmt: px, title: 'Detail larger than this is flattened to grey' }, { k: 'amount', label: 'Strength', min: 0.1, max: 8, step: 0.05, fmt: (v) => v.toFixed(2) }, { k: 'mono', label: 'Grey only', toggle: true }],
+  highpass: [{ k: 'radius', label: 'Radius', min: 0.5, max: 64, step: 0.5, fmt: px, title: 'Detail larger than this is flattened to gray' }, { k: 'amount', label: 'Strength', min: 0.1, max: 8, step: 0.05, fmt: (v) => v.toFixed(2) }, { k: 'mono', label: 'Gray only', toggle: true }],
   posterize: [{ k: 'steps', label: 'Steps', min: 2, max: 32, step: 1, fmt: (v) => String(Math.round(v)) }],
   edge: [{ k: 'amount', label: 'Strength', min: 0.1, max: 10, step: 0.05, fmt: (v) => v.toFixed(2) }, { k: 'radius', label: 'Width', min: 0.5, max: 8, step: 0.1, fmt: px }, { k: 'invert', label: 'Dark edges on white', toggle: true }],
   emboss: [{ k: 'amount', label: 'Strength', min: 0.1, max: 8, step: 0.05, fmt: (v) => v.toFixed(2) }, { k: 'angle', label: 'Light angle', min: 0, max: 360, step: 1, fmt: (v) => Math.round(v) + '°' }, { k: 'dist', label: 'Depth', min: 0.5, max: 8, step: 0.1, fmt: px }],
-  grain: [{ k: 'amount', label: 'Amount', min: 0, max: 1, step: 0.01, fmt: (v) => Math.round(v * 100) + '' }, { k: 'size', label: 'Grain size', min: 1, max: 16, step: 0.5, fmt: px }, { k: 'seed', label: 'Seed', min: 0, max: 100, step: 1, fmt: (v) => String(v) }, { k: 'color', label: 'Coloured grain', toggle: true }],
+  grain: [{ k: 'amount', label: 'Amount', min: 0, max: 1, step: 0.01, fmt: (v) => Math.round(v * 100) + '' }, { k: 'size', label: 'Grain size', min: 1, max: 16, step: 0.5, fmt: px }, { k: 'seed', label: 'Seed', min: 0, max: 100, step: 1, fmt: (v) => String(v) }, { k: 'color', label: 'Colored grain', toggle: true }],
   threshold: [{ k: 'level', label: 'Level', min: 0, max: 1, step: 0.005, fmt: (v) => Math.round(v * 100) + '' }, { k: 'soft', label: 'Softness', min: 0, max: 1, step: 0.005, fmt: (v) => Math.round(v * 100) + '' }],
   pixelate: [{ k: 'size', label: 'Block size', min: 1, max: 128, step: 1, fmt: (v) => Math.round(v) + ' px' }],
   warp: [{ k: 'amount', label: 'Intensity', min: 0, max: 0.2, step: 0.001, fmt: (v) => (v * 100).toFixed(1) }, { k: 'scale', label: 'Noise scale', min: 1, max: 60, step: 0.5, fmt: (v) => v.toFixed(1) }, { k: 'seed', label: 'Seed', min: 0, max: 100, step: 1, fmt: (v) => String(v) }],
@@ -116,11 +116,11 @@ export const FILTER_CTLS: Record<string, FilterCtl[]> = {
     { k: 'scale', label: 'Noise scale', min: 1, max: 32, step: 1, fmt: (v) => String(Math.round(v)), show: (p) => p.from === 1 },
     { k: 'seed', label: 'Seed', min: 0, max: 100, step: 1, fmt: (v) => String(v), show: (p) => p.from === 1 }],
   pertile: [
-    { k: 'mode', label: 'Output', opts: [{ v: 0, l: 'Vary each shape' }, { v: 1, l: 'Random grey per shape' }, { v: 2, l: 'Random gradient per shape' }], title: 'Shapes are the separate light areas: tiles, planks, stones' },
+    { k: 'mode', label: 'Output', opts: [{ v: 0, l: 'Vary each shape' }, { v: 1, l: 'Random gray per shape' }, { v: 2, l: 'Random gradient per shape' }], title: 'Shapes are the separate light areas: tiles, planks, stones' },
     { k: 'level', label: 'Shapes above', min: 0.01, max: 0.99, step: 0.01, fmt: (v) => Math.round(v * 100) + '', title: 'What counts as inside a shape (lighter than this)' },
     { k: 'bright', label: 'Brightness variation', min: 0, max: 1, step: 0.01, fmt: (v) => Math.round(v * 100) + '', show: (p) => !p.mode },
     { k: 'grad', label: 'Tilt variation', min: 0, max: 1, step: 0.01, fmt: (v) => Math.round(v * 100) + '', title: 'Each shape gets a slope in a random direction (tilted tiles in the height)', show: (p) => !p.mode },
-    { k: 'hue', label: 'Hue variation', min: 0, max: 1, step: 0.01, fmt: (v) => Math.round(v * 100) + '', title: 'Base colour only', show: (p) => !p.mode },
+    { k: 'hue', label: 'Hue variation', min: 0, max: 1, step: 0.01, fmt: (v) => Math.round(v * 100) + '', title: 'Base color only', show: (p) => !p.mode },
     { k: 'seed', label: 'Seed', min: 0, max: 100, step: 1, fmt: (v) => String(v) }],
   grow: [
     { k: 'amount', label: 'Grow (− shrinks)', min: -64, max: 64, step: 0.5, fmt: px, title: 'Makes the light shapes thicker, or thinner below 0' },

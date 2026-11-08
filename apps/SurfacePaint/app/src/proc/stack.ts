@@ -1,8 +1,8 @@
 // Material Lab's materials: a stack of layers, bottom to top, like Substance Sampler. Each layer takes the whole
-// material under it (base colour, roughness, metallic, height, occlusion) and gives a new one:
+// material under it (base color, roughness, metallic, height, occlusion) and gives a new one:
 //   - Material: a plain material, a Library material (its pictures, repeated) or a built-in procedural one
 //   - Fill: a texture generator (tiles, weaves, noises…) written into chosen channels, as values or as a mask
-//   - Filters: transform, channel switch, colorize, levels, hue / saturation, colour variation, blur, warp
+//   - Filters: transform, channel switch, colorize, levels, hue / saturation, color variation, blur, warp
 // Any layer can have a mask: a generator, the height under it (low or high spots), its edges or cavities, a
 // channel, or another layer below (its shape, its pattern or a channel after it). Instances repeat a layer below and
 // reuse what it built; references to a layer reuse its graph nodes, so one shape can feed many layers. The stack compiles into the procedural engine's graph, so it builds seamless tiles at any size, and a
@@ -14,7 +14,7 @@ import { drawStrokes, type TileStroke } from './strokes';
 
 export type Ch = 'color' | 'rough' | 'metal' | 'height' | 'ao';
 export const CHS: Ch[] = ['color', 'rough', 'metal', 'height', 'ao'];
-export const CH_LABEL: Record<Ch, string> = { color: 'Base colour', rough: 'Roughness', metal: 'Metallic', height: 'Height', ao: 'Occlusion' };
+export const CH_LABEL: Record<Ch, string> = { color: 'Base color', rough: 'Roughness', metal: 'Metallic', height: 'Height', ao: 'Occlusion' };
 
 // ---------------------------------------------------------------- settings description (drives the Properties panel)
 export interface PSpec {
@@ -32,7 +32,7 @@ export const seed = (): PSpec => int('seed', 'Random seed', 0, 0, 999, { title: 
 // a Y partner stays unset: it follows X until the pair's lock is opened
 export const defaultsOf = (ps: PSpec[]) => { const ys = new Set(ps.map((p) => p.pairY).filter(Boolean)); return Object.fromEntries(ps.filter((p) => !ys.has(p.k)).map((p) => [p.k, structuredClone(p.def)])); };
 
-// ---------------------------------------------------------------- texture generators (grey, 0–1)
+// ---------------------------------------------------------------- texture generators (gray, 0–1)
 export interface GenDef { id: string; name: string; cat: 'Patterns' | 'Noises'; desc: string; params: PSpec[]; build: (g: Graph, p: any) => number }
 const look = (): PSpec[] => [num('bal', 'Balance', 0.5, 0, 1, { group: 'Look', title: 'Darker or brighter' }), num('con', 'Contrast', 1, 0.1, 10, { group: 'Look' }), { k: 'inv', label: 'Invert', kind: 'bool', def: false, group: 'Look' }];
 const SHAPES = [{ v: 0, l: 'Square' }, { v: 1, l: 'Disc' }, { v: 2, l: 'Hexagon' }, { v: 3, l: 'Triangle' }, { v: 4, l: 'Polygon' }];
@@ -61,7 +61,7 @@ export const GENS: GenDef[] = [
     build: (g, p) => g.levels(g.bricks({ rows: p.rows, cols: p.cols, offset: p.offset, mortar: p.mortar, bevel: p.bevelB, jitterOffset: p.jit, seed: p.seed }), 0, 1, { ch: 0 }) },
   { id: 'herring', name: 'Herringbone', cat: 'Patterns', desc: 'Planks in a zig-zag', params: patParams(2, 3, 0.04, 0.1), build: (g, p) => g.levels(g.pattern(1, p), 0, 1, { ch: 0 }) },
   { id: 'basket', name: 'Basket weave', cat: 'Patterns', desc: 'Blocks of parallel strips turning a quarter each time', params: patParams(6, 3), build: (g, p) => g.levels(g.pattern(2, p), 0, 1, { ch: 0 }) },
-  { id: 'twill', name: 'Twill (carbon fibre)', cat: 'Patterns', desc: 'Strips over two and under two, each row one step along', params: patParams(16, 2, 0.04, 0.2, false), build: (g, p) => g.levels(g.pattern(5, p), 0, 1, { ch: 0 }) },
+  { id: 'twill', name: 'Twill (carbon fiber)', cat: 'Patterns', desc: 'Strips over two and under two, each row one step along', params: patParams(16, 2, 0.04, 0.2, false), build: (g, p) => g.levels(g.pattern(5, p), 0, 1, { ch: 0 }) },
   { id: 'twilldir', name: 'Twill direction', cat: 'Patterns', desc: 'Which way the twill strip runs (white: across, black: up), for anisotropic looks', params: patParams(16, 2, 0.04, 0.2, false), build: (g, p) => g.levels(g.pattern(5, p), 0, 1, { ch: 1 }) },
   { id: 'weave', name: 'Weave', cat: 'Patterns', desc: 'Over-under threads (fabric)', params: [int('count', 'Threads', 32, 1, 256), num('width', 'Thread width', 0.9, 0.1, 1), ...look()], build: (g, p) => g.levels(g.weave(p.count, p.width), 0, 1, { ch: 0 }) },
   { id: 'hexcells', name: 'Hexagons', cat: 'Patterns', desc: 'A honeycomb', params: patParams(8, 1, 0.03, 0.1, false), build: (g, p) => g.levels(g.pattern(4, p), 0, 1, { ch: 0 }) },
@@ -74,11 +74,11 @@ export const GENS: GenDef[] = [
   { id: 'perlin', name: 'Perlin noise', cat: 'Noises', desc: 'Smooth gradient noise, one layer', params: noiseP(8, 1), build: (g, p) => g.noise(p.scale, p.oct, p.gain, p.seed) },
   { id: 'fractal', name: 'Fractal sum', cat: 'Noises', desc: 'Many layers of noise: rough, detailed', params: noiseP(4, 9, 0.65), build: (g, p) => g.noise(p.scale, p.oct, p.gain, p.seed) },
   { id: 'gauss', name: 'Gaussian spots', cat: 'Noises', desc: 'Soft round blobs', params: [scaleP(10), num('soft', 'Softness', 0.6, 0.05, 1), seed(), ...look()], build: (g, p) => g.levels(g.cells(p.scale, 1, p.seed), 0, p.soft * 0.8, { invert: true }) },
-  { id: 'white', name: 'White noise', cat: 'Noises', desc: 'Random grey per cell (grain)', params: [int('count', 'Resolution', 256, 8, 1024), seed(), ...look()], build: (g, p) => g.levels(g.pattern(0, { count: p.count, seed: p.seed }), 0, 1, { ch: 0 }) },
+  { id: 'white', name: 'White noise', cat: 'Noises', desc: 'Random gray per cell (grain)', params: [int('count', 'Resolution', 256, 8, 1024), seed(), ...look()], build: (g, p) => g.levels(g.pattern(0, { count: p.count, seed: p.seed }), 0, 1, { ch: 0 }) },
   { id: 'aniso', name: 'Anisotropic noise', cat: 'Noises', desc: 'Streaks in one direction (brushed metal, grain)', params: [int('sx', 'Scale across', 64, 1, 512), int('sy', 'Scale along', 2, 1, 64), int('oct', 'Detail', 4, 1, 8), seed(), ...look()],
     build: (g, p) => g.noise([p.sx, p.sy], p.oct, 0.5, p.seed) },
   { id: 'cells', name: 'Cells', cat: 'Noises', desc: 'Voronoi: distance to random points', params: [scaleP(8), num('jit', 'Disorder', 1, 0, 1), seed(), ...look()], build: (g, p) => g.levels(g.cells(p.scale, p.jit, p.seed), 0, 1, { ch: 0 }) },
-  { id: 'crystals', name: 'Crystals', cat: 'Noises', desc: 'Flat random grey per cell', params: [scaleP(8), num('jit', 'Disorder', 1, 0, 1), seed(), ...look()], build: (g, p) => g.levels(g.cells(p.scale, p.jit, p.seed), 0, 1, { ch: 2 }) },
+  { id: 'crystals', name: 'Crystals', cat: 'Noises', desc: 'Flat random gray per cell', params: [scaleP(8), num('jit', 'Disorder', 1, 0, 1), seed(), ...look()], build: (g, p) => g.levels(g.cells(p.scale, p.jit, p.seed), 0, 1, { ch: 2 }) },
   { id: 'cracks', name: 'Cracks', cat: 'Noises', desc: 'Lines between cells, warped', params: [scaleP(6), num('width', 'Width', 0.05, 0.005, 0.3), num('warp', 'Warp', 0.03, 0, 0.2), seed(), ...look()],
     build: (g, p) => g.warp(g.levels(g.cells(p.scale, 1, p.seed), 0, p.width, { ch: 1, invert: true }), g.noise(6, 4, 0.5, p.seed + 3), p.warp) },
   { id: 'grunge', name: 'Grunge', cat: 'Noises', desc: 'Blotchy dirt', params: [scaleP(4), num('warp', 'Warp', 0.08, 0, 0.3), seed(), ...look()], build: (g, p) => g.warp(g.noise(p.scale, 7, 0.6, p.seed), g.noise(p.scale, 3, 0.5, p.seed + 7), p.warp) },
@@ -103,47 +103,47 @@ export type LType = 'material' | 'image' | 'paint' | 'scatter' | 'fill' | 'graph
  *  right after it. Only layers below can be used, so nothing loops. */
 export type RefOut = 'shape' | 'pattern' | Ch;
 export interface LayerRef { uid: number; out: RefOut }
-export const REF_OUTS: { v: RefOut; l: string }[] = [{ v: 'shape', l: 'Where it shows (its shape)' }, { v: 'pattern', l: 'Its pattern' }, { v: 'color', l: 'Base colour after it (brightness)' },
+export const REF_OUTS: { v: RefOut; l: string }[] = [{ v: 'shape', l: 'Where it shows (its shape)' }, { v: 'pattern', l: 'Its pattern' }, { v: 'color', l: 'Base color after it (brightness)' },
   { v: 'rough', l: 'Roughness after it' }, { v: 'metal', l: 'Metallic after it' }, { v: 'height', l: 'Height after it' }, { v: 'ao', l: 'Occlusion after it' }];
 export interface MaskDef { type: 'none' | 'gen' | 'height' | 'edges' | 'cavity' | 'channel' | 'layer'; gen?: { id: string; p: Record<string, any> }; ch?: Ch; ref?: LayerRef; lo: number; hi: number; invert: boolean; breakup: number; bscale: number; bseed: number }
 export interface MLayer { uid: number; type: LType; name: string; on: boolean; opacity: number; blend: number; ch: Record<Ch, boolean>; p: Record<string, any>; mask: MaskDef }
 /** `graph`: made in Material Graph (one Graph layer over a base; it opens in that workspace). */
 export interface MatDoc { v: 1; kind: 'material-stack'; name: string; size: number; seed: number; relief: number; aoStr: number; layers: MLayer[]; graph?: boolean }
 
-export const BLENDS = ['Normal', 'Multiply', 'Add', 'Subtract', 'Lighten', 'Darken', 'Overlay', 'Screen', 'Difference', 'Divide', 'Colour dodge', 'Colour burn', 'Soft light'].map((l, v) => ({ v, l }));
-const CH_OPTS = [{ v: 'color', l: 'Base colour (brightness)' }, { v: 'color.r', l: 'Base colour red' }, { v: 'color.g', l: 'Base colour green' }, { v: 'color.b', l: 'Base colour blue' }, { v: 'rough', l: 'Roughness' }, { v: 'metal', l: 'Metallic' }, { v: 'height', l: 'Height' }, { v: 'ao', l: 'Occlusion' }];
+export const BLENDS = ['Normal', 'Multiply', 'Add', 'Subtract', 'Lighten', 'Darken', 'Overlay', 'Screen', 'Difference', 'Divide', 'Color dodge', 'Color burn', 'Soft light'].map((l, v) => ({ v, l }));
+const CH_OPTS = [{ v: 'color', l: 'Base color (brightness)' }, { v: 'color.r', l: 'Base color red' }, { v: 'color.g', l: 'Base color green' }, { v: 'color.b', l: 'Base color blue' }, { v: 'rough', l: 'Roughness' }, { v: 'metal', l: 'Metallic' }, { v: 'height', l: 'Height' }, { v: 'ao', l: 'Occlusion' }];
 const OUT_OPTS = CHS.map((c) => ({ v: c, l: CH_LABEL[c] }));
 
 export interface LDef { type: LType; label: string; cat: 'Material' | 'Generator' | 'Filter' | 'Paint'; desc: string; icon: string; params: PSpec[]; channels: boolean; defCh: Ch[] }
 export const LTYPES: LDef[] = [
   { type: 'material', label: 'Material', cat: 'Material', icon: 'sphere', desc: 'A material: plain values, a Library material or a built-in procedural one', channels: true, defCh: [...CHS],
     params: [sel('src', 'Source', 'plain', [{ v: 'plain', l: 'Plain' }, { v: 'lib', l: 'Library material' }, { v: 'proc', l: 'Built-in procedural' }]),
-      col('color', 'Base colour', '#8a8a8a', { show: (p) => p.src === 'plain' }), num('rough', 'Roughness', 0.5, 0, 1, { show: (p) => p.src === 'plain' }), num('metal', 'Metallic', 0, 0, 1, { show: (p) => p.src === 'plain' }), num('height', 'Height', 0.5, 0, 1, { show: (p) => p.src === 'plain' }),
+      col('color', 'Base color', '#8a8a8a', { show: (p) => p.src === 'plain' }), num('rough', 'Roughness', 0.5, 0, 1, { show: (p) => p.src === 'plain' }), num('metal', 'Metallic', 0, 0, 1, { show: (p) => p.src === 'plain' }), num('height', 'Height', 0.5, 0, 1, { show: (p) => p.src === 'plain' }),
       int('rep', 'Tiling X', 1, 1, 16, { show: (p) => p.src !== 'plain', pairY: 'repY', title: 'How many times it repeats across the tile (whole numbers keep it seamless)' }),
       int('repY', 'Tiling Y', 1, 1, 16, { show: (p) => p.src !== 'plain' })] },
-  { type: 'image', label: 'Image to material', cat: 'Material', icon: 'texture', desc: 'A material from a photo: its colour with the lighting evened out, height and roughness worked out from it, made to tile', channels: true, defCh: [...CHS],
+  { type: 'image', label: 'Image to material', cat: 'Material', icon: 'texture', desc: 'A material from a photo: its color with the lighting evened out, height and roughness worked out from it, made to tile', channels: true, defCh: [...CHS],
     params: [int('rep', 'Tiling X', 1, 1, 16, { pairY: 'repY', title: 'How many times the picture repeats across the tile' }), int('repY', 'Tiling Y', 1, 1, 16),
       { k: 'tile', label: 'Make it tile', kind: 'bool', def: true, title: 'Blend the picture’s edges into a copy moved by half a tile, so it repeats without seams' },
       num('seamW', 'Seam width', 0.18, 0.02, 0.5, { show: (p) => !!p.tile, title: 'How far in from the edges the blend reaches' }), num('seamIrr', 'Seam irregularity', 0.6, 0, 1, { show: (p) => !!p.tile }),
-      num('delight', 'Even out lighting', 0.7, 0, 1, { group: 'Colour', title: 'Takes out shadows and bright spots baked into the photo' }), num('dlRad', 'Lighting size', 0.12, 0.02, 0.4, { group: 'Colour', title: 'How large the light changes are that get evened out' }),
+      num('delight', 'Even out lighting', 0.7, 0, 1, { group: 'Color', title: 'Takes out shadows and bright spots baked into the photo' }), num('dlRad', 'Lighting size', 0.12, 0.02, 0.4, { group: 'Color', title: 'How large the light changes are that get evened out' }),
       num('hStr', 'Height strength', 0.6, 0, 1, { group: 'Height' }), num('hDetail', 'Detail size', 0.01, 0.002, 0.08, { group: 'Height', title: 'Smaller: only fine detail; larger: bigger shapes too' }),
       num('hLarge', 'Large shapes', 0.3, 0, 1, { group: 'Height', title: 'How much the overall brightness counts as height (light: high)' }), { k: 'hInv', label: 'Dark is high', kind: 'bool', def: false, group: 'Height' },
       num('rLo', 'Roughness in dark parts', 0.85, 0, 1, { group: 'Roughness' }), num('rHi', 'Roughness in light parts', 0.55, 0, 1, { group: 'Roughness' }), num('metal', 'Metallic', 0, 0, 1, { group: 'Roughness' })] },
   { type: 'paint', label: 'Paint', cat: 'Paint', icon: 'brush', desc: 'Paint on the tile with a brush (on the tile view or on the preview shape); strokes cross the edges seamlessly', channels: true, defCh: ['color', 'rough', 'height'],
-    params: [col('color', 'Base colour', '#c03020'), num('rough', 'Roughness', 0.5, 0, 1), num('metal', 'Metallic', 0, 0, 1), num('height', 'Height', 0.7, 0, 1),
+    params: [col('color', 'Base color', '#c03020'), num('rough', 'Roughness', 0.5, 0, 1), num('metal', 'Metallic', 0, 0, 1), num('height', 'Height', 0.7, 0, 1),
       num('bSize', 'Brush size', 0.03, 0.002, 0.3, { group: 'Brush', title: 'In tile widths' }), num('bHard', 'Hardness', 0.5, 0, 1, { group: 'Brush' }), num('bFlow', 'Flow', 1, 0.05, 1, { group: 'Brush' })] },
   { type: 'scatter', label: 'Scatter', cat: 'Generator', icon: 'particle', desc: 'Throw pictures or shapes over the tile (leaves, pebbles, rivets, decals), each a little different, optionally only in the low spots', channels: true, defCh: ['color', 'rough', 'height'],
     params: [sel('src', 'Scatter', 'shape', [{ v: 'shape', l: 'A shape' }, { v: 'pic', l: 'A picture from the Library' }]), sel('shape', 'Shape', 1, [{ v: 0, l: 'Disc / rivet' }, { v: 1, l: 'Leaf' }, { v: 2, l: 'Pebble' }], { show: (p) => p.src !== 'pic' }),
       int('count', 'Count across', 8, 1, 64, { title: 'Cells across the tile' }), int('per', 'Per cell', 2, 1, 4), num('size', 'Size', 0.9, 0.05, 3), num('sizeRnd', 'Size random', 0.4, 0, 1),
       num('rotRnd', 'Rotation random', 1, 0, 1), num('posRnd', 'Position random', 1, 0, 1), num('low', 'Only in low spots', 0, 0, 1, { title: 'Keeps them to the low parts of the material below (leaves in the gaps)' }),
       num('lumRnd', 'Brightness random', 0.3, 0, 1), seed(),
-      col('tint', 'Colour', '#6b8a2c', { group: 'Look', show: (p) => p.src !== 'pic', title: 'A picture keeps its own colours' }), num('rough', 'Roughness', 0.7, 0, 1, { group: 'Look' }), num('metal', 'Metallic', 0, 0, 1, { group: 'Look' }),
+      col('tint', 'Color', '#6b8a2c', { group: 'Look', show: (p) => p.src !== 'pic', title: 'A picture keeps its own colors' }), num('rough', 'Roughness', 0.7, 0, 1, { group: 'Look' }), num('metal', 'Metallic', 0, 0, 1, { group: 'Look' }),
       num('hAmt', 'Height', 0.3, 0, 1, { group: 'Look', title: 'How much they stand up from the surface' }), num('hRnd', 'Height random', 0.3, 0, 1, { group: 'Look' })] },
   { type: 'fill', label: 'Fill', cat: 'Generator', icon: 'fill', desc: 'A texture generator written into the channels you choose', channels: true, defCh: ['color', 'rough', 'height'],
     params: [sel('patFrom', 'Pattern from', 'gen', [{ v: 'gen', l: 'A generator' }, { v: 'layer', l: 'Another layer' }], { title: 'Make the pattern here, or use one from a layer below (it is built once and shared)' }),
       { k: 'ref', label: 'Layer', kind: 'ref', def: null, show: (p) => p.patFrom === 'layer' },
       sel('use', 'Use the pattern as', 'values', [{ v: 'values', l: 'Values (from low to high)' }, { v: 'mask', l: 'A mask for the high values' }]),
-      col('colA', 'Colour low', '#1a1a1a', { group: 'Values' }), col('colB', 'Colour high', '#d8d8d8', { group: 'Values' }),
+      col('colA', 'Color low', '#1a1a1a', { group: 'Values' }), col('colB', 'Color high', '#d8d8d8', { group: 'Values' }),
       num('roughA', 'Roughness low', 0.7, 0, 1, { group: 'Values' }), num('roughB', 'Roughness high', 0.3, 0, 1, { group: 'Values' }),
       num('metalA', 'Metallic low', 0, 0, 1, { group: 'Values' }), num('metalB', 'Metallic high', 0, 0, 1, { group: 'Values' }),
       num('hA', 'Height low', 0, 0, 1, { group: 'Values' }), num('hB', 'Height high', 1, 0, 1, { group: 'Values' }),
@@ -155,15 +155,15 @@ export const LTYPES: LDef[] = [
   { type: 'transform', label: 'Transform', cat: 'Filter', icon: 'move', desc: 'Move, turn, scale and skew everything below', channels: true, defCh: [...CHS],
     params: [num('ox', 'Offset X', 0, -1, 1), num('oy', 'Offset Y', 0, -1, 1), { k: 'rot', label: 'Rotation', kind: 'angle', def: 0, min: -180, max: 180, step: 0.1, title: 'Quarter turns keep the tile seamless' },
       num('sx', 'Scale X', 1, 0.25, 16, { title: 'Whole numbers keep the tile seamless' }), num('sy', 'Scale Y', 1, 0.25, 16), num('kx', 'Skew horizontal', 0, -2, 2), num('ky', 'Skew vertical', 0, -2, 2)] },
-  { type: 'chswitch', label: 'Channel switch', cat: 'Filter', icon: 'swap', desc: 'Copy one channel into another (base colour into height, height into roughness…)', channels: false, defCh: [],
+  { type: 'chswitch', label: 'Channel switch', cat: 'Filter', icon: 'swap', desc: 'Copy one channel into another (base color into height, height into roughness…)', channels: false, defCh: [],
     params: [sel('inCh', 'Input channel', 'color', CH_OPTS), sel('outCh', 'Output channel', 'height', OUT_OPTS), num('lo', 'Input black', 0, 0, 1), num('hi', 'Input white', 1, 0, 1), { k: 'inv', label: 'Invert', kind: 'bool', def: false }] },
-  { type: 'colorize', label: 'Colorize', cat: 'Filter', icon: 'palette', desc: 'Colour the material from a channel through a gradient', channels: false, defCh: [],
+  { type: 'colorize', label: 'Colorize', cat: 'Filter', icon: 'palette', desc: 'Color the material from a channel through a gradient', channels: false, defCh: [],
     params: [sel('srcCh', 'From channel', 'height', CH_OPTS), { k: 'stops', label: 'Gradient', kind: 'stops', def: [[0, '#101010'], [1, '#e8e8e8']] }] },
   { type: 'levels', label: 'Levels', cat: 'Filter', icon: 'levels', desc: 'Black and white points of one channel', channels: false, defCh: [],
     params: [sel('chan', 'Channel', 'height', OUT_OPTS), num('lo', 'Input black', 0, 0, 1), num('hi', 'Input white', 1, 0, 1), num('gamma', 'Gamma', 1, 0.1, 5), num('outLo', 'Output black', 0, 0, 1), num('outHi', 'Output white', 1, 0, 1), { k: 'inv', label: 'Invert', kind: 'bool', def: false }] },
-  { type: 'hsl', label: 'Hue / saturation', cat: 'Filter', icon: 'palette', desc: 'Shift the base colour', channels: false, defCh: [],
+  { type: 'hsl', label: 'Hue / saturation', cat: 'Filter', icon: 'palette', desc: 'Shift the base color', channels: false, defCh: [],
     params: [num('hue', 'Hue', 0, -0.5, 0.5), num('sat', 'Saturation', 0, -1, 1), num('val', 'Brightness', 0, -1, 1)] },
-  { type: 'variation', label: 'Colour variation', cat: 'Filter', icon: 'noise', desc: 'Uneven colour and roughness, from a noise', channels: false, defCh: [],
+  { type: 'variation', label: 'Color variation', cat: 'Filter', icon: 'noise', desc: 'Uneven color and roughness, from a noise', channels: false, defCh: [],
     params: [int('scale', 'Scale', 4, 1, 64), num('hue', 'Hue', 0.03, 0, 0.5), num('sat', 'Saturation', 0.2, 0, 1), num('val', 'Brightness', 0.3, 0, 1), num('rough', 'Roughness variation', 0.2, 0, 1), seed()] },
   { type: 'blur', label: 'Blur', cat: 'Filter', icon: 'blur', desc: 'Soften the channels you choose', channels: true, defCh: ['height'], params: [num('radius', 'Radius', 0.005, 0, 0.05)] },
   { type: 'warp', label: 'Warp', cat: 'Filter', icon: 'warp', desc: 'Bend everything below with a noise or with another layer', channels: true, defCh: [...CHS],
@@ -176,11 +176,11 @@ export const LTYPES: LDef[] = [
       { k: 'ref', label: 'Layer', kind: 'ref', def: null, show: (p) => p.from === 3 }, num('dist', 'Distance', 0.02, 0.001, 0.2, { title: 'How far it smears' }),
       sel('mode', 'Mode', 0, [{ v: 0, l: 'Blur' }, { v: 1, l: 'Darkest (erode)' }, { v: 2, l: 'Lightest (grow)' }]), int('samples', 'Quality', 16, 2, 48, { title: 'Steps along the way: more is smoother and slower' }),
       int('scale', 'Noise scale', 4, 1, 32, { show: (p) => p.from === 2 }), int('seed', 'Seed', 0, 0, 999, { show: (p) => p.from === 2 })] },
-  { type: 'pertile', label: 'Per-tile variation', cat: 'Filter', icon: 'gen', desc: 'Find every separate tile, plank or stone and give each its own brightness, colour or tilt (like Substance’s Flood fill)', channels: true, defCh: ['color', 'height'],
+  { type: 'pertile', label: 'Per-tile variation', cat: 'Filter', icon: 'gen', desc: 'Find every separate tile, plank or stone and give each its own brightness, color or tilt (like Substance’s Flood fill)', channels: true, defCh: ['color', 'height'],
     params: [sel('shapes', 'Shapes from', 0, [{ v: 0, l: 'The height' }, { v: 1, l: 'Each channel itself' }]), num('level', 'Shapes above', 0.5, 0.01, 0.99, { title: 'What counts as inside a shape (lighter than this)' }),
-      sel('mode', 'Output', 0, [{ v: 0, l: 'Vary each shape' }, { v: 1, l: 'Random grey per shape' }, { v: 2, l: 'Random gradient per shape' }]),
+      sel('mode', 'Output', 0, [{ v: 0, l: 'Vary each shape' }, { v: 1, l: 'Random gray per shape' }, { v: 2, l: 'Random gradient per shape' }]),
       num('bright', 'Brightness variation', 0.15, 0, 1, { show: (p) => !p.mode }), num('grad', 'Tilt variation', 0, 0, 1, { show: (p) => !p.mode, title: 'Each shape gets a slope in a random direction (tilted tiles in the height)' }),
-      num('hue', 'Hue variation', 0.04, 0, 1, { show: (p) => !p.mode, title: 'Base colour only' }), seed()] },
+      num('hue', 'Hue variation', 0.04, 0, 1, { show: (p) => !p.mode, title: 'Base color only' }), seed()] },
   { type: 'grow', label: 'Grow / shrink', cat: 'Filter', icon: 'filter', desc: 'Make the light shapes thicker or thinner, or turn them into outlines', channels: true, defCh: ['height'],
     params: [num('amount', 'Grow (− shrinks)', 0.01, -0.1, 0.1), { k: 'outline', label: 'Outline instead', kind: 'bool', def: false }, num('width', 'Line width', 0.004, 0.0005, 0.05, { show: (p) => !!p.outline }),
       num('soft', 'Edge softness', 0.001, 0.0005, 0.02), num('level', 'Shapes above', 0.5, 0.01, 0.99)] },
@@ -413,7 +413,7 @@ function applyFilter(g: Graph, L: MLayer, s: St, mask: number | undefined, R: Re
     case 'levels': {
       const c = (p.chan || 'height') as Ch; let v = g.levels(s[c], p.lo ?? 0, p.hi ?? 1, { gamma: p.gamma ?? 1, invert: !!p.inv, ch: c === 'color' ? 4 : 0 });
       if ((p.outLo ?? 0) !== 0 || (p.outHi ?? 1) !== 1) v = g.mix(g.constant(+p.outLo || 0), g.constant(p.outHi ?? 1), v);
-      if (c === 'color') v = g.blend(s.color, v, 1, 1);   // brightness levels on colour: as a multiply of the shades
+      if (c === 'color') v = g.blend(s.color, v, 1, 1);   // brightness levels on color: as a multiply of the shades
       put(c, v); break;
     }
     case 'hsl': put('color', g.vary(s.color, g.constant(1), p.hue * 2, p.sat, p.val)); break;
@@ -437,7 +437,7 @@ function applyFilter(g: Graph, L: MLayer, s: St, mask: number | undefined, R: Re
 }
 /** Build a stack into the graph. `upTo` stops after that layer (solo), `skip` leaves one out (compare), `maskOf`
  *  shows where that layer shows (its mask with its own coverage: strokes, scattered shapes, a fill used as a mask)
- *  as the base colour (mask view). */
+ *  as the base color (mask view). */
 export function buildStack(doc: MatDoc, g: Graph, o: { upTo?: number; skip?: number; maskOf?: number } = {}): ProcOut {
   const s: St = { color: g.constant('#808080'), rough: g.constant(0.5), metal: g.constant(0), height: g.constant(0.5), ao: g.constant(1) };
   const R: Recs = new Map();
@@ -482,7 +482,7 @@ export function stackDef(doc: MatDoc): ProcDef & { stack: MatDoc; ready: () => b
     id, name: d.name || 'Material', group: 'Material Lab', desc: 'Made in Material Lab', stack: d,
     params: [{ id: 'seed', label: 'Random seed', type: 'int' as const, def: d.seed ?? 0, min: 0, max: 999 }],
     build: (p: Record<string, any>, g: Graph) => buildStack({ ...d, seed: p.seed ?? d.seed }, g),
-    /** Library pictures loaded (it builds only then, so a tile is never kept with grey stand-ins) */
+    /** Library pictures loaded (it builds only then, so a tile is never kept with gray stand-ins) */
     ready: () => stackUrls(d).every((u) => !!getTex(u)),
   };
   EXTRA_DEFS.set(id, def as any); return def;

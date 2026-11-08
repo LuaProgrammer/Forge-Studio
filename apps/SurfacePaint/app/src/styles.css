@@ -1,4 +1,4 @@
-/* SurfacePaint: a quiet, dense, Substance-style workbench. Neutral greys so colours are judged fairly;
+/* SurfacePaint: a quiet, dense, Substance-style workbench. Neutral grays so colors are judged fairly;
    one blue for selection and focus; warm amber only for emissive and warnings. */
 @font-face { font-family: 'Source Sans 3'; font-weight: 400; font-display: swap; src: url('fonts/source-sans-3-latin-400-normal.woff2') format('woff2'); }
 @font-face { font-family: 'Source Sans 3'; font-weight: 600; font-display: swap; src: url('fonts/source-sans-3-latin-600-normal.woff2') format('woff2'); }
@@ -60,7 +60,7 @@ button { cursor: pointer; }
 /* ------------------------------------------------------------- docking */
 .darea { display: flex; min-height: 0; min-width: 0; background: var(--win); flex: none; }
 .darea.dcol { flex-direction: column; }
-.darea.drow { flex-direction: row; align-items: stretch; } /* not .row: that utility class centres items and broke the bottom dock */
+.darea.drow { flex-direction: row; align-items: stretch; } /* not .row: that utility class centers items and broke the bottom dock */
 .dgroup { display: flex; flex-direction: column; min-height: 60px; min-width: 120px; background: var(--panel); overflow: hidden; }
 .dhead { display: flex; align-items: stretch; height: 26px; flex: none; background: var(--head); border-bottom: 1px solid var(--line); overflow: hidden; }
 .dtab { display: flex; align-items: center; gap: 6px; padding: 0 6px 0 10px; font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--faint); border-right: 1px solid var(--line); cursor: grab; white-space: nowrap; min-width: 0; touch-action: none; }
@@ -1128,7 +1128,7 @@ canvas.bk-ic { width: 16px !important; height: 16px !important; }
 .badge-card > svg { width: var(--badge-card-icon); height: var(--badge-card-icon); }
 .badge-small { top: var(--badge-small-inset); right: var(--badge-small-inset); width: var(--badge-small-size); height: var(--badge-small-size); }
 .badge-small > svg { width: var(--badge-small-icon); height: var(--badge-small-icon); }
-/* the favourite star moves left so it never covers a badge */
+/* the favorite star moves left so it never covers a badge */
 .card:has(.badge) .card-star { right: calc(var(--badge-card-size) + var(--badge-card-inset) + 6px); }
 
 /* Preferences › Thumbnails: your thumbnail models */
@@ -1178,7 +1178,7 @@ canvas.bk-ic { width: 16px !important; height: 16px !important; }
 .hist-foot { position: sticky; bottom: 0; display: flex; align-items: center; gap: 8px; padding: 6px 8px; background: var(--panel); border-top: 1px solid var(--line); font-size: 11px; margin-top: auto; }
 .hist-foot .btn { flex: none; }
 .hist-wrap { display: flex; flex-direction: column; min-height: 100%; }
-/* colour palettes under the colour picker */
+/* color palettes under the color picker */
 .pal { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
 .pal-head { display: flex; align-items: center; gap: 4px; }
 .pal-name { display: inline-flex; align-items: center; gap: 5px; flex-direction: row-reverse; border: 0; background: none; color: var(--muted); font-size: 11px; padding: 2px 4px; border-radius: 2px; }
@@ -1197,7 +1197,7 @@ canvas.bk-ic { width: 16px !important; height: 16px !important; }
 .exp-note { display: grid; grid-template-columns: 8px 1fr; gap: 8px; font-size: 12px; color: var(--text); line-height: 1.4; }
 .exp-dot { width: 6px; height: 6px; border-radius: 50%; margin-top: 6px; background: var(--muted); }
 .exp-note.warn .exp-dot { background: #ffb547; }
-/* variants (colourways) under the texture set list */
+/* variants (colorways) under the texture set list */
 .var-bar { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-top: 1px solid var(--line); margin-top: 6px; }
 .var-h { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; }
 .var-pick { display: inline-flex; flex-direction: row-reverse; align-items: center; gap: 6px; border: 1px solid var(--line-2); background: var(--field); color: var(--text); border-radius: 2px; padding: 2px 6px; font-size: 12px; max-width: 160px; }
@@ -1229,11 +1229,11 @@ canvas.bk-ic { width: 16px !important; height: 16px !important; }
 .lrow { min-height: 44px; }
 /* the part being edited (content or mask) gets a light frame */
 .lthumb.main.sel, .lthumb.mask.sel { box-shadow: 0 0 0 2px var(--accent-hi); }
-/* empty mask slot: a plain grey frame, always visible */
+/* empty mask slot: a plain gray frame, always visible */
 .lthumb.nomask { background: none; box-shadow: none; border: 1px solid #6c6c6c; opacity: 1; box-sizing: border-box; }
 .lrow:hover .lthumb.nomask { border-color: #8a8a8a; }
 .lthumb.mask.off { background: #2a2a2a; opacity: .45; }
-/* the colour picker */
+/* the color picker */
 .cpk { position: fixed; z-index: 80; width: 252px; background: #2c2c2c; border: 1px solid #111; border-radius: 4px; box-shadow: 0 8px 24px rgba(0,0,0,.55); padding: 8px; display: flex; flex-direction: column; gap: 8px; }
 .cpk-sv { position: relative; height: 150px; border-radius: 3px; cursor: crosshair; touch-action: none; }
 .cpk-sv-knob { position: absolute; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.6); pointer-events: none; }
@@ -1288,11 +1288,11 @@ canvas.bk-ic { width: 16px !important; height: 16px !important; }
 .ps-empty { padding: 14px 10px; font-size: 12px; }
 .lsearch-row { padding: 0 6px 4px; }
 .lsearch-row .psearch { margin: 0; }
-/* pop-ups always sit above everything, dialogs included: colour picker, context menus, pickers, previews and tips */
+/* pop-ups always sit above everything, dialogs included: color picker, context menus, pickers, previews and tips */
 .alpha-pop, .pk-pop, .hpv, .helptip-pop, .toolcard { z-index: 4000; }
 .cpk { z-index: 5000; }
 .menu { z-index: 5100; }
-/* colour tags: a stripe down the row's left edge, and swatches in the menu */
+/* color tags: a stripe down the row's left edge, and swatches in the menu */
 .ltag { position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--tag); pointer-events: auto; }
 .lrow.tagged .eye { background: color-mix(in srgb, var(--tag) 22%, #2e2e2e); }
 .tag-sw { display: inline-block; width: 11px; height: 11px; border-radius: 2px; box-shadow: 0 0 0 1px rgba(0,0,0,.5); vertical-align: middle; }
@@ -1355,7 +1355,7 @@ canvas.bk-ic { width: 16px !important; height: 16px !important; }
 .chs-blk.off .slot-name { color: var(--muted); }
 .chs-blk .chs-pair, .chs-blk > .sl { padding-left: 9px; }
 
-/* folders: the folder icon (in its tag colour) is the fold button; the arrow beside the eye folds sub-layers */
+/* folders: the folder icon (in its tag color) is the fold button; the arrow beside the eye folds sub-layers */
 .lthumb.main.folder { background: none; border: 0; padding: 0; display: grid; place-items: center; cursor: pointer; box-shadow: none; }
 .lthumb.main.folder:hover svg { filter: brightness(1.12) drop-shadow(0 0 2px rgba(255,255,255,.18)); }
 .lrow.folder.tagged .eye { background: none; }
@@ -1397,7 +1397,7 @@ canvas.bk-ic { width: 16px !important; height: 16px !important; }
 .dc-b.on .dc-pane { border-color: #fff; } .dc-b.on .dc-pane::after { background: #fff; }
 .nrm-uni > .dim.small { font-size: 11px; margin-top: 4px; line-height: 1.35; }
 
-/* colour: one compact row like Substance's (bar, hex, small buttons); palettes behind their button */
+/* color: one compact row like Substance's (bar, hex, small buttons); palettes behind their button */
 .cblock.compact { gap: 4px; }
 .cb-row { display: flex; align-items: center; gap: 4px; }
 .cb-row .cb-big { flex: 1; width: auto; min-width: 40px; height: 22px; border-radius: 2px; box-shadow: 0 0 0 1px #0c0c0c, 0 0 0 2px rgba(255,255,255,.55); }
@@ -1537,7 +1537,7 @@ body.ml-on .toolprops { visibility: hidden; overflow: hidden; min-height: 0; hei
 .ml-genpick > span:nth-child(2) { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 .ml-genpick small { color: var(--faint); font-size: 10.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ml-chev { color: var(--muted); }
-/* the gradient editor (like Inkscape's): a big bar, arrows under it at each colour, the selected colour's swatch beside its position */
+/* the gradient editor (like Inkscape's): a big bar, arrows under it at each color, the selected color's swatch beside its position */
 .gd { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 6px; outline: none; }
 .gd-bar { position: relative; height: 30px; border-radius: 4px; border: 1px solid #0d0d0d; cursor: copy;
   background-color: #777; background-image: linear-gradient(45deg, #888 25%, transparent 25%, transparent 75%, #888 75%), linear-gradient(45deg, #888 25%, transparent 25%, transparent 75%, #888 75%); background-size: 12px 12px; background-position: 0 0, 6px 6px; }
@@ -1621,7 +1621,7 @@ body.ml-on .toolprops { visibility: hidden; overflow: hidden; min-height: 0; hei
 .gx-head .dim { color: var(--faint); font-size: 11px; }
 .gx-crumb { color: var(--accent-hi); display: grid; }
 .gx-stage { position: relative; flex: 1; overflow: hidden; outline: none; cursor: default; background-color: var(--gx-bg, #2e2f31);
-  /* a grid that pans and zooms with the view: fine lines every cell, stronger ones every five (the look sets the colours) */
+  /* a grid that pans and zooms with the view: fine lines every cell, stronger ones every five (the look sets the colors) */
   background-image: linear-gradient(var(--gx-gl) 1px, transparent 1px), linear-gradient(90deg, var(--gx-gl) 1px, transparent 1px),
     linear-gradient(var(--gx-gm) 1px, transparent 1px), linear-gradient(90deg, var(--gx-gm) 1px, transparent 1px);
   background-size: var(--gx-G, 100px) var(--gx-G, 100px), var(--gx-G, 100px) var(--gx-G, 100px), var(--gx-g, 20px) var(--gx-g, 20px), var(--gx-g, 20px) var(--gx-g, 20px);
@@ -1639,7 +1639,7 @@ body.ml-on .toolprops { visibility: hidden; overflow: hidden; min-height: 0; hei
 /* a node: a card with a big picture (like Substance Sampler), settings in the Properties panel */
 .gx-node { position: absolute; width: 150px; background: var(--gx-node, #232323); color: var(--gx-text, #f2f2f2); border: var(--gx-bw, 1px) solid var(--gx-border, #111); border-radius: var(--gx-r, 6px); box-shadow: 0 4px 14px rgba(0,0,0,.4); user-select: none; cursor: grab; }
 .gx-node:active { cursor: grabbing; }
-/* hovering: a thin white outline; selected: the look's selection colour (the first selected, which the 2D view shows, thicker) */
+/* hovering: a thin white outline; selected: the look's selection color (the first selected, which the 2D view shows, thicker) */
 .gx-node:hover { box-shadow: 0 0 0 1px rgba(255,255,255,.75), 0 4px 14px rgba(0,0,0,.4); }
 .gx-node.on { border-color: var(--gx-sel, #4b95ee); box-shadow: 0 0 0 1px var(--gx-sel, #4b95ee), 0 4px 14px rgba(0,0,0,.4); }
 .gx-node.on.first { box-shadow: 0 0 0 2px var(--gx-sel, #4b95ee), 0 4px 14px rgba(0,0,0,.4); }
@@ -1750,7 +1750,7 @@ body.ml-on .toolprops { visibility: hidden; overflow: hidden; min-height: 0; hei
 .gw-tools { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .gw-sub { margin-top: 6px; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
 .gw-pos { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px; }
-/* the colour picker, in place (not a popup) */
+/* the color picker, in place (not a popup) */
 .cpk.gw-cpk { position: static; box-shadow: none; border: 1px solid #141414; width: auto; }
 .gw-pick { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px; }
 .gw-pick .btn.on { background: var(--amber); color: #1d1405; }

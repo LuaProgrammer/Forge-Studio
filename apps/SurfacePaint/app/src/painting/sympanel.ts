@@ -32,7 +32,7 @@ function body(): HTMLElement {
       const tg = h('button.axis.' + a, { type: 'button', 'aria-pressed': String(sym[a]), text: a.toUpperCase(), title: `Mirror across ${a.toUpperCase()}` });
       tg.addEventListener('click', () => { C.toggleSym(a); fill(); });
       const row = h('div.sym-row', {}, tg,
-        slider({ label: `${a.toUpperCase()} plane`, min: -half(i) * 1.5, max: half(i) * 1.5, step: half(i) / 400, def: 0, get: () => (sym.off[i] || 0) * half(i), set: (v) => { sym.off[i] = v / half(i); changed(); }, fmt: unitFmt, title: 'Where the mirror plane sits, in model units from the model centre. You can also drag its handle in the viewport (Shift: finer).' }));
+        slider({ label: `${a.toUpperCase()} plane`, min: -half(i) * 1.5, max: half(i) * 1.5, step: half(i) / 400, def: 0, get: () => (sym.off[i] || 0) * half(i), set: (v) => { sym.off[i] = v / half(i); changed(); }, fmt: unitFmt, title: 'Where the mirror plane sits, in model units from the model center. You can also drag its handle in the viewport (Shift: finer).' }));
       if (!sym[a]) row.classList.add('off');
       wrap.appendChild(row);
     }
@@ -46,8 +46,8 @@ function body(): HTMLElement {
     const rad = h('div.sym-sub' + (sym.radial ? '' : '.off'), {},
       slider({ label: 'Copies', min: 2, max: 64, step: 1, softMax: 32, def: S0.sym.rCount, get: () => sym.rCount, set: (v) => { sym.rCount = Math.round(v); changed(); }, fmt: (v) => String(Math.round(v)), title: 'How many copies (including the one you paint)' }),
       slider({ label: 'Angle span', min: 5, max: 360, step: 1, def: 360, get: () => sym.rSpan ?? 360, set: (v) => { sym.rSpan = v; changed(); }, fmt: (v) => Math.round(v) + '°', title: '360° spreads the copies all the way round; less fans them out over that angle (first and last at its ends)' }),
-      ...AXES.filter((_, k) => k !== ai).map((x) => { const k = AXES.indexOf(x); return slider({ label: `Origin ${x.toUpperCase()}`, min: -half(k) * 1.5, max: half(k) * 1.5, step: half(k) / 400, def: 0, get: () => (sym.rOff?.[k] || 0) * half(k), set: (v) => { sym.rOff = sym.rOff || [0, 0, 0]; sym.rOff[k] = v / half(k); changed(); }, fmt: unitFmt, title: 'Where the axis passes through, from the model centre. Or drag the white handle at the top of the axis.' }); }),
-      h('div.row', {}, btn('Centre on model', () => { sym.rOff = [0, 0, 0]; changed(); refreshWidgets(); }, 'small ghost', 'Put the radial axis back through the model centre')));
+      ...AXES.filter((_, k) => k !== ai).map((x) => { const k = AXES.indexOf(x); return slider({ label: `Origin ${x.toUpperCase()}`, min: -half(k) * 1.5, max: half(k) * 1.5, step: half(k) / 400, def: 0, get: () => (sym.rOff?.[k] || 0) * half(k), set: (v) => { sym.rOff = sym.rOff || [0, 0, 0]; sym.rOff[k] = v / half(k); changed(); }, fmt: unitFmt, title: 'Where the axis passes through, from the model center. Or drag the white handle at the top of the axis.' }); }),
+      h('div.row', {}, btn('Center on model', () => { sym.rOff = [0, 0, 0]; changed(); refreshWidgets(); }, 'small ghost', 'Put the radial axis back through the model center')));
     wrap.appendChild(rad);
     // ---------------- mirror existing paint
     const ax = AXES[Math.max(0, AXES.findIndex((a) => sym[a]))].toUpperCase();
@@ -59,7 +59,7 @@ function body(): HTMLElement {
     // ---------------- display
     wrap.appendChild(sub('Display'));
     wrap.append(
-      colorRow('Line colour', () => PREFS.symColor, (v) => setPrefs({ symColor: v }), { def: PREFS_DEFAULT.symColor, title: 'Planes, cut lines, the radial axis and the mirrored cursors' }),
+      colorRow('Line color', () => PREFS.symColor, (v) => setPrefs({ symColor: v }), { def: PREFS_DEFAULT.symColor, title: 'Planes, cut lines, the radial axis and the mirrored cursors' }),
       toggleRow('Show planes', () => PREFS.symPlane, (v) => setPrefs({ symPlane: v })),
       toggleRow('Show intersection', () => PREFS.symInter, (v) => setPrefs({ symInter: v }), 'The line where each plane cuts through the model'),
       toggleRow('Show radial axis', () => PREFS.symAxis, (v) => setPrefs({ symAxis: v })),

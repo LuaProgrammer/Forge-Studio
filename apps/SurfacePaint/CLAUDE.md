@@ -8,6 +8,8 @@ local Rust server. It has three workspaces: **Texture Painting**, **Material Lab
 - Commit straight to `main` and push, with author `Claude <noreply@anthropic.com>`. One commit per request batch.
 - Test before committing, and update `README.md` every time.
 - No server changes: the Windows exe can't be rebuilt in the cloud, so everything is front-end only.
+- US spelling in everything people read (UI text, comments, README): color, gray, center, favorite… Saved keys and
+  ids keep whatever they were (a layer tag id is still `'grey'`), and the importer still recognizes British file names.
 - Design rules: keep the UI as close to Substance as possible. Use only the provided models and materials, never
   switch texture sets automatically, and never reverse-engineer Substance files.
 
@@ -54,7 +56,7 @@ Run the server from `desktop/target/release/spserver` (build it with `cargo buil
   `layoutViews`.
 - Gradients (whole app): `ui/gradient.ts` (inline editor, Gradient Editor window, Pick gradient via the server's
   `/api/screen-color` during a press-drag on a cover after the button: `dragPickGradient`, `fitGradient`; the press must start in the window since the server's hook only sees presses, not releases); smoothness is `<key>Smooth` beside the stops, the engine's
-  `gradmap(a, stops, smooth)`. The colour picker's body is `colorPanel` in `ui/colorpicker.ts`, also for in-place use.
+  `gradmap(a, stops, smooth)`. The color picker's body is `colorPanel` in `ui/colorpicker.ts`, also for in-place use.
 - Start screen (`ui/startscreen.ts`): workspaces down the left (`WORKSPACES`), content on the right.
 - Shared filters in `gl/tilefx.ts` (Slope blur, Per-tile variation, Grow/shrink, Bevel, Mirror) are in both
   workspaces.

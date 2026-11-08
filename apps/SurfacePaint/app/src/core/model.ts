@@ -1,4 +1,4 @@
-// The mesh being painted: import, normalisation, UV health checks and sample models.
+// The mesh being painted: import, normalization, UV health checks and sample models.
 import * as THREE from 'three';
 import { mergeVertices, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { computeBoundsTree, disposeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';
@@ -21,7 +21,7 @@ export interface MeshData {
   partNames?: string[];
   partMat?: string[];                                    // material name per part: one texture set per material
   setOf?: Uint16Array; setNames?: string[];             // texture set per triangle (filled by assignSets)
-  tcol?: Uint8Array; hasVcol?: boolean;                  // vertex colour per triangle (sRGB bytes, 3 per triangle)
+  tcol?: Uint8Array; hasVcol?: boolean;                  // vertex color per triangle (sRGB bytes, 3 per triangle)
   split?: SplitMode;                                     // how the mesh is cut into texture sets
   srcFormat: string;
   uvGenerated?: boolean; uvMethod?: string;
@@ -32,9 +32,9 @@ export interface MeshData {
 }
 
 export const M = { model: null as MeshData | null };
-/** Texture sets: one per material, one per vertex colour, or the whole model as one. */
+/** Texture sets: one per material, one per vertex color, or the whole model as one. */
 export type SplitMode = 'material' | 'vcolor' | 'whole';
-export const SPLIT_LABEL: Record<SplitMode, string> = { material: 'One per material', vcolor: 'One per vertex colour', whole: 'Whole model as one' };
+export const SPLIT_LABEL: Record<SplitMode, string> = { material: 'One per material', vcolor: 'One per vertex color', whole: 'Whole model as one' };
 
 /** Merge every mesh in an imported scene into one triangle soup in a shared space. */
 export function meshDataFromObject(root: THREE.Object3D, srcFormat: string): MeshData {
@@ -65,7 +65,7 @@ export function meshDataFromObject(root: THREE.Object3D, srcFormat: string): Mes
       }
     }
     if (!U) missingUV++;
-    // vertex colours (Blender colour attributes): one colour per triangle, the corners' majority
+    // vertex colors (Blender color attributes): one color per triangle, the corners' majority
     const Cc = g.attributes.color; const tc = new Uint8Array((n / 3) * 3).fill(255);
     if (Cc) {
       anyVcol = true; const q = [0, 0, 0, 0, 0, 0, 0, 0, 0];
@@ -218,7 +218,7 @@ export function uvLineGeometry(md: MeshData, set = -1) {
   return g;
 }
 
-/** Distinct vertex colours (merged when there are too many, e.g. gradients). Returns a set id per triangle and the colours. */
+/** Distinct vertex colors (merged when there are too many, e.g. gradients). Returns a set id per triangle and the colors. */
 export function vcolorGroups(tcol: Uint8Array, maxSets = 24) {
   const T = tcol.length / 3;
   for (let sh = 0; sh <= 7; sh++) {
@@ -236,8 +236,8 @@ export function vcolorGroups(tcol: Uint8Array, maxSets = 24) {
   }
   return { setOf: new Uint16Array(T), colors: ['#ffffff'], counts: [T], merged: true };
 }
-const COLOR_NAMES: [string, number[]][] = [['White', [255, 255, 255]], ['Black', [0, 0, 0]], ['Grey', [128, 128, 128]], ['Red', [220, 40, 40]], ['Orange', [240, 140, 30]], ['Yellow', [240, 220, 40]], ['Green', [50, 180, 60]], ['Cyan', [40, 200, 220]], ['Blue', [40, 80, 220]], ['Purple', [140, 60, 200]], ['Pink', [240, 120, 190]], ['Brown', [130, 80, 40]]];
-/** A readable name for a vertex colour set: "Red #D42A2A". */
+const COLOR_NAMES: [string, number[]][] = [['White', [255, 255, 255]], ['Black', [0, 0, 0]], ['Gray', [128, 128, 128]], ['Red', [220, 40, 40]], ['Orange', [240, 140, 30]], ['Yellow', [240, 220, 40]], ['Green', [50, 180, 60]], ['Cyan', [40, 200, 220]], ['Blue', [40, 80, 220]], ['Purple', [140, 60, 200]], ['Pink', [240, 120, 190]], ['Brown', [130, 80, 40]]];
+/** A readable name for a vertex color set: "Red #D42A2A". */
 export function colorSetName(hex: string) {
   const n = parseInt(hex.slice(1), 16); const c = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
   let best = COLOR_NAMES[0][0], bd = Infinity;
@@ -246,7 +246,7 @@ export function colorSetName(hex: string) {
 }
 
 /**
- * Cut the mesh into texture sets, like Substance: one per material (default), one per vertex colour, or the
+ * Cut the mesh into texture sets, like Substance: one per material (default), one per vertex color, or the
  * whole model as one. Triangles are reordered so each set is a contiguous range (the render groups need that);
  * everything that depends on triangle order is built afterwards. Returns the reorder (new index -> old index) or null.
  */
@@ -258,7 +258,7 @@ export function assignSets(md: MeshData, mode: SplitMode = md.split || 'material
   if (mode === 'whole') names = ['Whole model'];
   else if (mode === 'vcolor') {
     const g = vcolorGroups(md.tcol!);
-    // biggest colour first, the rest by size
+    // biggest color first, the rest by size
     const rank = g.counts.map((c, i) => [c, i]).sort((a, b) => b[0] - a[0]).map((x) => x[1]);
     const remap = new Uint16Array(rank.length); rank.forEach((old, i) => (remap[old] = i));
     for (let t = 0; t < T; t++) setOf[t] = remap[g.setOf[t]];

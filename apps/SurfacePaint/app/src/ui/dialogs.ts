@@ -66,7 +66,7 @@ export async function newProjectForm(): Promise<{ el: HTMLElement; create: () =>
   nfmt.value = S.disp.normalFormat;
   let lastSplit = 'material'; try { lastSplit = localStorage.getItem('sp.split') || 'material'; } catch { /* */ }
   const split = h('select.sel', { 'aria-label': 'Texture sets', title: 'How the model is cut into texture sets. You can change it later in the Texture set list.' },
-    h('option', { value: 'material', text: 'One per material (like Substance)' }), h('option', { value: 'vcolor', text: 'One per vertex colour (separate texture sets)' }), h('option', { value: 'whole', text: 'Whole model as one (Ctrl+drop materials onto vertex-colour parts)' })) as HTMLSelectElement;
+    h('option', { value: 'material', text: 'One per material (like Substance)' }), h('option', { value: 'vcolor', text: 'One per vertex color (separate texture sets)' }), h('option', { value: 'whole', text: 'Whole model as one (Ctrl+drop materials onto vertex-colour parts)' })) as HTMLSelectElement;
   split.value = lastSplit;
   // advanced settings (remembered for the next new project)
   const NP0 = { start: 'base', baseColor: '#9a9ca1', baseRough: 0.55, baseMetal: 0, importTextures: true, unwrap: 'missing', bake: [] as string[], bakeSize: 1024, cameras: true, sym: 'off', exportSize: 0 };
@@ -126,7 +126,7 @@ export async function newProjectForm(): Promise<{ el: HTMLElement; create: () =>
       h('span.np-l', { text: 'Texture sets' }), split,
     ),
     adv,
-    h('p.note', { html: 'A <b>texture set</b> is a part painted with its own layers and exported as its own maps. Split by material or by vertex colour to texture parts separately, or keep the whole model as one: then hold <b>Ctrl</b> while dropping a material on the model to put it only on the part (vertex colour or material) under the cursor, like Substance Painter. You can switch later; the layers come along. Pick a file by path (Select) and it reloads when you export it again from Blender.' }),
+    h('p.note', { html: 'A <b>texture set</b> is a part painted with its own layers and exported as its own maps. Split by material or by vertex color to texture parts separately, or keep the whole model as one: then hold <b>Ctrl</b> while dropping a material on the model to put it only on the part (vertex color or material) under the cursor, like Substance Painter. You can switch later; the layers come along. Pick a file by path (Select) and it reloads when you export it again from Blender.' }),
   );
   const create = async (): Promise<boolean> => {
   try {
@@ -285,7 +285,7 @@ export async function exportDialog(o: { variants?: boolean } = {}) {
   if (v === 'variants') {
     // pick the folder once for all of them
     if (PREFS.askExportFolder !== false) {
-      try { const r = await api.browseFolder(`Save the ${nVar} variants in…`, exportTarget.dir || info?.exports || null); if (!r.path) { toast('Export cancelled'); return; } exportTarget.dir = r.path.replace(/\//g, info?.platform === 'win32' ? '\\' : '/'); saveExportTarget(); } catch { /* no folder picker (browser) */ }
+      try { const r = await api.browseFolder(`Save the ${nVar} variants in…`, exportTarget.dir || info?.exports || null); if (!r.path) { toast('Export canceled'); return; } exportTarget.dir = r.path.replace(/\//g, info?.platform === 'win32' ? '\\' : '/'); saveExportTarget(); } catch { /* no folder picker (browser) */ }
     }
     const maps: Record<string, boolean> = {}; for (const c of checks) maps[c.m.kind] = c.cb.checked;
     exportNaming.noAsk = true;
@@ -352,7 +352,7 @@ export async function checkRecovery(): Promise<boolean> {
 const MOUSE: [string, string][] = [
   ['Orbit', 'Alt + left drag · right drag'], ['Pan · Zoom', 'Alt + middle drag · wheel'], ['Swing the sun', 'Shift + right drag'], ['Turn the environment', 'Ctrl + Shift + right drag'],
   ['Straight line from the last stroke', 'Shift + click'], ['Path point: curve / corner · delete', 'Alt + click · Ctrl + click'],
-  ['Decal: free proportions · from the centre · 15° steps', 'Shift · Alt · Shift while rotating'],
+  ['Decal: free proportions · from the center · 15° steps', 'Shift · Alt · Shift while rotating'],
   ['Pan the view with any tool · Hand and Zoom buttons', 'hold Space · decal and path tools'],
   ['Invert a mask', 'double-click its thumbnail'],
   ['Number boxes: past the slider end · step', 'type the value · mouse wheel while focused'],
@@ -418,22 +418,22 @@ export async function preferencesDialog() {
       'On the model (default, like Substance): zooming in or out does not change how much the brush covers; the circle grows as you zoom in. On the screen: the circle keeps its size and covers more of the model when zoomed out.'),
     sub('Lazy mouse'),
     toggleRow('Show the lazy mouse circle', () => PREFS.lazyCircle !== false, (v) => setPrefs({ lazyCircle: v }), 'While painting with lazy mouse (D): a circle around the brush shows how far the cursor can move before the brush follows'),
-    colorRow('Circle colour', () => PREFS.lazyColor, (v) => setPrefs({ lazyColor: v }), { def: PREFS_DEFAULT.lazyColor }),
+    colorRow('Circle color', () => PREFS.lazyColor, (v) => setPrefs({ lazyColor: v }), { def: PREFS_DEFAULT.lazyColor }),
     slider({ label: 'Circle strength', min: 0.05, max: 1, def: PREFS_DEFAULT.lazyOpacity, get: () => PREFS.lazyOpacity, set: (v) => setPrefs({ lazyOpacity: v }), fmt: (v) => Math.round(v * 100) + '%' }),
     sub('Polygon fill'),
-    colorRow('Highlight colour', () => PREFS.polyColor, (v) => setPrefs({ polyColor: v }), { def: PREFS_DEFAULT.polyColor }),
-    colorRow('Erase highlight colour', () => PREFS.polyEraseColor, (v) => setPrefs({ polyEraseColor: v }), { def: PREFS_DEFAULT.polyEraseColor }),
+    colorRow('Highlight color', () => PREFS.polyColor, (v) => setPrefs({ polyColor: v }), { def: PREFS_DEFAULT.polyColor }),
+    colorRow('Erase highlight color', () => PREFS.polyEraseColor, (v) => setPrefs({ polyEraseColor: v }), { def: PREFS_DEFAULT.polyEraseColor }),
     slider({ label: 'Highlight strength', min: 0.1, max: 1, def: PREFS_DEFAULT.polyOpacity, get: () => PREFS.polyOpacity, set: (v) => setPrefs({ polyOpacity: v }), fmt: (v) => Math.round(v * 100) + '%' }),
     sub('Wireframe'),
-    colorRow('Wireframe colour', () => PREFS.wireColor, (v) => setPrefs({ wireColor: v }), { def: PREFS_DEFAULT.wireColor, title: 'The mesh lines in the 3D view (W)' }),
+    colorRow('Wireframe color', () => PREFS.wireColor, (v) => setPrefs({ wireColor: v }), { def: PREFS_DEFAULT.wireColor, title: 'The mesh lines in the 3D view (W)' }),
     slider({ label: 'Wireframe strength', min: 0.05, max: 1, def: PREFS_DEFAULT.wireOpacity, get: () => PREFS.wireOpacity, set: (v) => setPrefs({ wireOpacity: v }), fmt: (v) => Math.round(v * 100) + '%' }),
-    colorRow('UV lines colour', () => PREFS.uvColor, (v) => setPrefs({ uvColor: v }), { def: PREFS_DEFAULT.uvColor, title: 'The UV island lines in the 2D view' }),
+    colorRow('UV lines color', () => PREFS.uvColor, (v) => setPrefs({ uvColor: v }), { def: PREFS_DEFAULT.uvColor, title: 'The UV island lines in the 2D view' }),
     slider({ label: 'UV lines strength', min: 0.05, max: 1, def: PREFS_DEFAULT.uvOpacity, get: () => PREFS.uvOpacity, set: (v) => setPrefs({ uvOpacity: v }), fmt: (v) => Math.round(v * 100) + '%' }),
     sub('Paths and decals'),
-    colorRow('Path colour', () => PREFS.pathColor, (v) => setPrefs({ pathColor: v }), { def: PREFS_DEFAULT.pathColor }),
-    colorRow('Path point colour', () => PREFS.pointColor, (v) => setPrefs({ pointColor: v }), { def: PREFS_DEFAULT.pointColor, title: 'The control points of a path' }),
+    colorRow('Path color', () => PREFS.pathColor, (v) => setPrefs({ pathColor: v }), { def: PREFS_DEFAULT.pathColor }),
+    colorRow('Path point color', () => PREFS.pointColor, (v) => setPrefs({ pointColor: v }), { def: PREFS_DEFAULT.pointColor, title: 'The control points of a path' }),
     slider({ label: 'Path point size', min: 0.4, max: 3, step: 0.05, def: PREFS_DEFAULT.pointSize, get: () => PREFS.pointSize, set: (v) => setPrefs({ pointSize: v }), fmt: (v) => Math.round(v * 100) + '%' }),
-    colorRow('Decal frame colour', () => PREFS.decalColor, (v) => setPrefs({ decalColor: v }), { def: PREFS_DEFAULT.decalColor }),
+    colorRow('Decal frame color', () => PREFS.decalColor, (v) => setPrefs({ decalColor: v }), { def: PREFS_DEFAULT.decalColor }),
     sub('Exporting'),
     toggleRow('Ask where to save every export', () => PREFS.askExportFolder !== false, (v) => setPrefs({ askExportFolder: v }), 'Opens the folder picker on each export, starting in the export folder you chose. Off: saves straight there.'),
     sub('Thumbnails'),
@@ -450,7 +450,7 @@ export async function preferencesDialog() {
   search.addEventListener('keydown', (e) => e.stopPropagation());
   const empty = h('p.note.dim.prefs-none', { text: 'Nothing matches.', hidden: true });
   search.addEventListener('input', () => { const any = filterFlat(form, search.value.trim().toLowerCase()); empty.hidden = any; });
-  const v = await modal('Preferences', h('div', {}, h('div.searchbox.prefs-search', { html: icon('search', 14) }, search), h('div.prefs-scroll', {}, form, empty)), [{ label: 'Reset colours', value: 'reset' }, { label: 'Close', value: 'ok', primary: true }], { width: 520, onOpen: (r) => { root = r; } });
+  const v = await modal('Preferences', h('div', {}, h('div.searchbox.prefs-search', { html: icon('search', 14) }, search), h('div.prefs-scroll', {}, form, empty)), [{ label: 'Reset colors', value: 'reset' }, { label: 'Close', value: 'ok', primary: true }], { width: 520, onOpen: (r) => { root = r; } });
   void root;
   if (v === 'reset') { resetPrefs(); toast('Preferences reset'); }
 }

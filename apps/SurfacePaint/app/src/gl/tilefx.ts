@@ -1,8 +1,8 @@
 // Five filters shared by Texture Painting (layer effects and mask filters, in the UV square) and Material Lab (on
 // its seamless tiles, where everything wraps round the edges):
 //  slope blur   – smears the picture along the slope of itself (or of a noise): eroded, melted, dripping looks
-//  per-tile     – finds every separate shape (tile, plank, stone) and gives each its own random brightness, colour,
-//                 tilt, or a random grey / gradient (Substance's Flood fill)
+//  per-tile     – finds every separate shape (tile, plank, stone) and gives each its own random brightness, color,
+//                 tilt, or a random gray / gradient (Substance's Flood fill)
 //  grow/shrink  – shapes made thicker or thinner by a distance, or turned into outlines
 //  bevel        – shape edges rounded or chamfered in the height
 //  mirror       – one half mirrored onto the other, four ways, or a kaleidoscope
@@ -41,7 +41,7 @@ void main(){
   gl_FragColor = vec4(o.rgb, texture2D(uSrc, vUv).a);
 }`, { uSrc: { value: null }, uSlope: { value: null }, uInt: { value: 0.02 }, uMode: { value: 0 }, uNoise: { value: 0 }, uScale: { value: 4 }, uSeed: { value: 0 }, uSteps: { value: 16 }, uTx: { value: new THREE.Vector2() }, uWrap: { value: 0 }, uN: { value: 1 } });
 
-// ---- shapes: label every connected shape with the smallest pixel index in it (spread to neighbours, then jump)
+// ---- shapes: label every connected shape with the smallest pixel index in it (spread to neighbors, then jump)
 const labInit = passMat(`${COMMON}
 uniform sampler2D uSrc; uniform float uLevel; varying vec2 vUv;
 void main(){ ivec2 p = ivec2(gl_FragCoord.xy); bool inside = LUM(texture2D(uSrc, vUv)) > uLevel; gl_FragColor = vec4(inside ? float(p.y*uN + p.x) : -1.0, 0.0, 0.0, 1.0); }`,
@@ -167,7 +167,7 @@ const setU = (m: THREE.ShaderMaterial, o: Record<string, any>) => { const u = m.
 
 export type TileFx = 'slopeblur' | 'pertile' | 'grow' | 'bevelsdf' | 'mirror';
 /** One of the filters over `src` into `out` (n × n). Distances and amounts are in pixels of a `ref`-wide picture, so
- * a setting looks the same at any working size. `color`: the colour channel (per-tile hue variation applies). */
+ * a setting looks the same at any working size. `color`: the color channel (per-tile hue variation applies). */
 export function runTileFx(kind: TileFx, p: Record<string, any>, src: THREE.Texture, out: RT, n: number, o: { wrap?: boolean; color?: boolean; ref?: number; shapes?: THREE.Texture | null; slope?: THREE.Texture | null } = {}) {
   // shapes (and the slope) come from the picture itself unless another one is given (Material Lab: its height)
   const shp = o.shapes || src;

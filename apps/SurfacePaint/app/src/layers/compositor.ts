@@ -93,7 +93,7 @@ export function composite() {
 // While a stroke goes on, nothing under the painted layer changes: the stack up to it is kept per channel, so each
 // update only blends the painted layer and the ones above it (a tall stack paints as fast as a short one). Dropped
 // when anything below has to update (a mask or fill), and when the stroke ends. Only for stacks where it pays. Up to
-// 2K it is kept exactly (half-float); at 4K the 8-bit channels (colour, roughness, metal, emissive, opacity: their
+// 2K it is kept exactly (half-float); at 4K the 8-bit channels (color, roughness, metal, emissive, opacity: their
 // maps are 8-bit anyway) are kept in 8 bits to spare video memory (64 MB each instead of 134), height and normals exact.
 const below = { stroke: null as unknown, idx: -1, rts: {} as Partial<Record<Ch, RT>> };
 function dropBelow() { for (const k in below.rts) below.rts[k as Ch]!.dispose(); below.rts = {}; below.stroke = null; below.idx = -1; }
@@ -126,7 +126,7 @@ function compositeChannel(ch: Ch, list: Leaf[], stopAfter?: Layer, base?: number
       }
       if (order && order.get(L)! > stopIdx) break;
       const gc = geoCover(L); u.uHasGeo.value = gc ? 1 : 0; u.uGeoT.value = gc ? gc.texture : null;
-      // emission: an opaque base colour on top covers the glow underneath, even when the layer paints no emissive itself
+      // emission: an opaque base color on top covers the glow underneath, even when the layer paints no emissive itself
       if (ch === 'emis' && S.disp.glowCover !== false && op.color > 0 && (L.chb.color === 0 || L.chb.color === 9)) {
         const fillCovers = L.type === 'fill' && L.fill.ch.color.on && !L.fill.ch.emis.on;
         const paintCovers = L.type === 'paint' && !!L.rt.color;

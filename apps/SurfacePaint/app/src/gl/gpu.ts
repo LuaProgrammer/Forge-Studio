@@ -81,8 +81,8 @@ export function pixelsToCanvas(px: Uint8Array, w: number, h: number) {
   const ctx = c.getContext('2d')!; const img = ctx.createImageData(w, h);
   for (let y = 0; y < h; y++) img.data.set(px.subarray((h - 1 - y) * w * 4, (h - y) * w * 4), y * w * 4);
   ctx.putImageData(img, 0, 0);
-  // a canvas keeps colours premultiplied: where alpha is 0 the colour would be lost (black). Keep the straight pixels
-  // so PNG export can write them exactly (holes keep their colour, which also avoids dark fringes in game).
+  // a canvas keeps colors premultiplied: where alpha is 0 the color would be lost (black). Keep the straight pixels
+  // so PNG export can write them exactly (holes keep their color, which also avoids dark fringes in game).
   let hasAlpha = false; for (let i = 3; i < img.data.length; i += 4) if (img.data[i] < 255) { hasAlpha = true; break; }
   if (hasAlpha) (c as any).__straight = { data: img.data, w, h };
   (c as any).__raw = { px, w, h };

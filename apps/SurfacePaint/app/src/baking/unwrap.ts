@@ -2,7 +2,7 @@
 import { proxy, wrap } from 'comlink';
 import { sleep } from '../util';
 
-/** Weld identical positions and find triangle neighbours (used by unwrap and polygon fill). */
+/** Weld identical positions and find triangle neighbors (used by unwrap and polygon fill). */
 export function weld(pos: Float32Array) {
   const T = (pos.length / 9) | 0;
   const mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];

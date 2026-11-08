@@ -1,7 +1,7 @@
 // Decals, like Substance's projection tool: an image or a piece of text placed on the model and kept live on
 // its paint layer (move, scale, rotate, restyle) until it is baked into the pixels.
 // Projections: planar (a box along the surface normal, optionally only what the projector sees), wrap (follows
-// the surface like a sticker: coordinates are grown over the mesh from the decal centre) and 2D (a rectangle
+// the surface like a sticker: coordinates are grown over the mesh from the decal center) and 2D (a rectangle
 // in the UV square, placed in the 2D view). Text can also run along a path.
 import * as THREE from 'three';
 import { S, PaintLayer, PathStroke, Ch, PAINT_CH, BrushMaterial, allLayers, Layer, MaskEffect, activeLayer, activeEffect } from '../core/state';
@@ -28,7 +28,7 @@ export interface DecalSrc { kind: 'image' | 'text'; url?: string; rel?: string; 
 export type DecalProj = 'planar' | 'wrap' | 'uv';
 export interface Decal {
   id: number; name: string; visible: boolean; src: DecalSrc; proj: DecalProj;
-  c: THREE.Vector3; n: THREE.Vector3; t: THREE.Vector3;  // centre, surface normal, right axis (model space, unit)
+  c: THREE.Vector3; n: THREE.Vector3; t: THREE.Vector3;  // center, surface normal, right axis (model space, unit)
   w: number; h: number;                                    // size in model units (h ignored while keepAspect)
   uv: { u: number; v: number; w: number; h: number; a: number }; // 2D placement in the UV square (a in degrees)
   depth: number; occlude: boolean; opacity: number; flipX: boolean; keepAspect: boolean;
@@ -36,7 +36,7 @@ export interface Decal {
   hard?: number;
   ch: BrushMaterial; useImageColor: boolean;
   _wrap?: { key: string; attr: THREE.BufferAttribute };
-  mval?: number;                                          // in a mask: the grey it paints (1 white, 0 black)
+  mval?: number;                                          // in a mask: the gray it paints (1 white, 0 black)
   tile?: DecalTile;                                        // repeat the picture across the decal
   /** A picture per channel (like a fill layer's channel maps), drawn through the same placement; the main picture
    *  still gives the decal's shape, an opacity map cuts it. Image and text decals keep their own set (switching
@@ -52,7 +52,7 @@ export type DecalMaps = Partial<Record<Ch, DecalMap>>;
 
 // ---------------------------------------------------------------- what a decal paints, channel by channel
 /** Where a channel's value comes from: the decal's own picture (its brightness between the dark and light values; for
- *  base colour, its colours), one plain colour (base colour), a picture of its own for that channel, or nothing (the
+ *  base color, its colors), one plain color (base color), a picture of its own for that channel, or nothing (the
  *  surface keeps its own). lo / hi: the value where the picture is dark / light (equal: one value). Normal: hi is the
  *  strength (negative sinks), from the picture's outline or from a normal map. */
 export type ChanSrc = 'pic' | 'value' | 'map' | 'off';
@@ -63,11 +63,11 @@ export const DECAL_CH: Ch[] = ['color', 'rough', 'metal', 'height', 'normal', 'e
 const off = (): DecalChan => ({ src: 'off', lo: 0, hi: 0 });
 /** One-click styles (each sets every channel). */
 export const DECAL_STYLES: Record<string, { label: string; icon: string; title: string; chans: () => DecalChans }> = {
-  sticker: { label: 'Sticker', icon: 'decal', title: 'Its own colours and its own surface (roughness, no metal): a printed sticker or label', chans: () => ({ color: { src: 'pic', lo: 0, hi: 0 }, rough: { src: 'pic', lo: 0.45, hi: 0.45 }, metal: { src: 'pic', lo: 0, hi: 0 }, height: off(), normal: off(), emis: off() }) },
-  paint: { label: 'Paint', icon: 'brush', title: 'Only its colours: painted on, the surface underneath keeps its roughness and relief', chans: () => ({ color: { src: 'pic', lo: 0, hi: 0 }, rough: off(), metal: off(), height: off(), normal: off(), emis: off() }) },
-  engraved: { label: 'Engraved', icon: 'sunk', title: 'Cut into the surface: relief only, no colour', chans: () => ({ color: off(), rough: off(), metal: off(), height: { src: 'pic', lo: 0.2, hi: 0.2 }, normal: off(), emis: off() }) },
-  embossed: { label: 'Embossed', icon: 'raised', title: 'Raised from the surface: relief only, no colour', chans: () => ({ color: off(), rough: off(), metal: off(), height: { src: 'pic', lo: 0.8, hi: 0.8 }, normal: off(), emis: off() }) },
-  glow: { label: 'Glow sign', icon: 'sun', title: 'Its colours, glowing (emissive): neon, screens, lit signs', chans: () => ({ color: { src: 'pic', lo: 0, hi: 0 }, rough: { src: 'pic', lo: 0.3, hi: 0.3 }, metal: off(), height: off(), normal: off(), emis: { src: 'pic', lo: 1, hi: 1 } }) },
+  sticker: { label: 'Sticker', icon: 'decal', title: 'Its own colors and its own surface (roughness, no metal): a printed sticker or label', chans: () => ({ color: { src: 'pic', lo: 0, hi: 0 }, rough: { src: 'pic', lo: 0.45, hi: 0.45 }, metal: { src: 'pic', lo: 0, hi: 0 }, height: off(), normal: off(), emis: off() }) },
+  paint: { label: 'Paint', icon: 'brush', title: 'Only its colors: painted on, the surface underneath keeps its roughness and relief', chans: () => ({ color: { src: 'pic', lo: 0, hi: 0 }, rough: off(), metal: off(), height: off(), normal: off(), emis: off() }) },
+  engraved: { label: 'Engraved', icon: 'sunk', title: 'Cut into the surface: relief only, no color', chans: () => ({ color: off(), rough: off(), metal: off(), height: { src: 'pic', lo: 0.2, hi: 0.2 }, normal: off(), emis: off() }) },
+  embossed: { label: 'Embossed', icon: 'raised', title: 'Raised from the surface: relief only, no color', chans: () => ({ color: off(), rough: off(), metal: off(), height: { src: 'pic', lo: 0.8, hi: 0.8 }, normal: off(), emis: off() }) },
+  glow: { label: 'Glow sign', icon: 'sun', title: 'Its colors, glowing (emissive): neon, screens, lit signs', chans: () => ({ color: { src: 'pic', lo: 0, hi: 0 }, rough: { src: 'pic', lo: 0.3, hi: 0.3 }, metal: off(), height: off(), normal: off(), emis: { src: 'pic', lo: 1, hi: 1 } }) },
 };
 /** A decal's channels: its own settings, or (decals from before these existed) worked out from its old fields. */
 export function decalChans(d: Decal): DecalChans {
@@ -281,7 +281,7 @@ function growCoords(c: THREE.Vector3, n: THREE.Vector3, t: THREE.Vector3, radius
       if (nd > radius || nd >= dist[j]) continue;
       d3.addScaledVector(ni, -ni.dot(d3)); const pl = d3.length(); if (pl > 1e-12) d3.multiplyScalar(len / pl);
       dist[j] = nd; uv[j * 2] = uv[i * 2] + d3.dot(ei); uv[j * 2 + 1] = uv[i * 2 + 1] + d3.dot(fi);
-      // carry the frame over: the right axis laid into the neighbour's tangent plane
+      // carry the frame over: the right axis laid into the neighbor's tangent plane
       nj.fromArray(G.nrm, j * 3); ej.copy(ei).addScaledVector(nj, -nj.dot(ei)); if (ej.lengthSq() < 1e-12) ej.copy(ei); ej.normalize(); ej.toArray(e1, j * 3);
       heap.push(nd, j);
     }
@@ -344,7 +344,7 @@ function projectorDepth(c: THREE.Vector3, n: THREE.Vector3, b: THREE.Vector3, hw
   renderer.setRenderTarget(depthRT); renderer.setClearColor(0xffffff, 1); renderer.clear(); renderer.render(depthScene, ortho); renderer.setClearColor(0x000000, 0); renderer.setRenderTarget(null);
   return depthRT;
 }
-/** Render one decal's coverage (+colour) into `target`. Returns false while its picture loads. */
+/** Render one decal's coverage (+color) into `target`. Returns false while its picture loads. */
 function drawDecal(d: Decal, target: RT, coverageOnly = false): boolean {
   const pic = decalPicture(d); if (!pic) return false;
   const u = matDecal.uniforms; const sz = decalSize(d, pic.aspect);
@@ -397,7 +397,7 @@ function renderDecals(L: PaintLayer, holder: Partial<Record<Ch, RT>>, list: Deca
   for (const d of list) {
     if (!drawDecal(d, decalRT)) { waiting.add(L); continue; }
     const a = matDecalApply.uniforms; a.uD.value = decalRT.texture; a.uOpacity.value = d.opacity;
-    // channel by channel: the picture (its colours, or its brightness between the dark and light values), one colour,
+    // channel by channel: the picture (its colors, or its brightness between the dark and light values), one color,
     // the channel's own map, or nothing (an opacity map cuts the shape in drawDecal; decals paint no opacity)
     const chans = decalChans(d);
     for (const ch of DECAL_CH) {
@@ -426,7 +426,7 @@ function renderDecals(L: PaintLayer, holder: Partial<Record<Ch, RT>>, list: Deca
   if (depthFresh) { depthFresh = false; setTimeout(() => schedulePaths(L), 30); }
 }
 decalHooks.render = renderDecals as any;
-/** Decals in a mask: grey value (mval) where they cover, like brush strokes on the mask. */
+/** Decals in a mask: gray value (mval) where they cover, like brush strokes on the mask. */
 function renderMaskDecals(L: Layer, target: RT, list: Decal[]) {
   list = withReflections(list);
   if (!decalRT || decalRT.width !== RES) { decalRT?.dispose(); decalRT = makeRT(RES, RES); }
@@ -653,7 +653,7 @@ export function toggleDecalVisible(d: Decal) {
   const L = decalOwner(d); const flip = () => { d.visible = !d.visible; if (L) schedulePaths(L); bus.emit('layer-props'); };
   flip(); pushHistory(structEntry(d.visible ? 'show decal' : 'hide decal', flip, flip));
 }
-/** A new decal from the current settings, centred at a surface point (3D) or a UV point (2D). */
+/** A new decal from the current settings, centered at a surface point (3D) or a UV point (2D). */
 export function makeDecal(at: { local?: THREE.Vector3; n?: THREE.Vector3; uv?: { u: number; v: number } }, camUp: THREE.Vector3): Decal {
   const D = DEC.def; const md = M.model!; const diag = md.bbox!.getSize(new THREE.Vector3()).length();
   const n = (at.n || new THREE.Vector3(0, 0, 1)).clone().normalize();
@@ -667,7 +667,7 @@ export function makeDecal(at: { local?: THREE.Vector3; n?: THREE.Vector3; uv?: {
     uv: { u: at.uv?.u ?? 0.5, v: at.uv?.v ?? 0.5, w: D.size * 1.2, h: D.size * 1.2, a: 0 },
     depth: D.depth, hard: D.hard, occlude: D.occlude, opacity: D.opacity, flipX: D.flipX, keepAspect: D.keepAspect,
     ch: JSON.parse(JSON.stringify(DEC.once?.ch || S.ch)), useImageColor: DEC.once?.useImageColor ?? D.useImageColor, tile: D.tile ? { ...D.tile } : undefined,
-    // shows right away: a picture as a sticker (its colours and its own surface), text as paint (its colours only);
+    // shows right away: a picture as a sticker (its colors and its own surface), text as paint (its colors only);
     // a picture dropped as one channel keeps that channel (worked out from `once`)
     ...(DEC.once ? {} : DEC.kit && D.src.kind === 'image' ? { chs: JSON.parse(JSON.stringify(DEC.kit.chs)), mapsBy: JSON.parse(JSON.stringify(DEC.kit.mapsBy)) } : { chs: DECAL_STYLES.paint.chans() }),
     ...(DEC.once ? { fullShape: DEC.once.fullShape, mapsBy: DEC.once.mapsBy ? JSON.parse(JSON.stringify(DEC.once.mapsBy)) : undefined, ...(DEC.once.name ? { name: DEC.once.name } : {}) } : {}),

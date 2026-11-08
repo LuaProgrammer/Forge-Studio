@@ -58,7 +58,7 @@ function soupCurvature(pos: Float32Array, smooth: number): Float32Array {
     for (let t = 0; t < T; t++) for (let e = 0; e < 3; e++) { const i = vid[t * 3 + e], j = vid[t * 3 + ((e + 1) % 3)]; acc[i] += k[j]; n[i]++; acc[j] += k[i]; n[j]++; }
     const nk = new Float32Array(nv); for (let v = 0; v < nv; v++) nk[v] = n[v] ? 0.5 * k[v] + 0.5 * acc[v] / n[v] : k[v]; k = nk;
   }
-  // normalise by a robust maximum so the result uses the 0-1 range
+  // normalize by a robust maximum so the result uses the 0-1 range
   const abs = Array.from(k, Math.abs).sort((a, b) => a - b); const ref = abs[Math.floor(abs.length * 0.97)] || 1;
   const out = new Float32Array(T * 3); for (let i = 0; i < T * 3; i++) out[i] = Math.max(-1, Math.min(1, k[vid[i]] / ref));
   void elen; void ecnt;
@@ -411,7 +411,7 @@ export async function bakeSelected(only?: MeshMap[]) {
       bus.emit('mesh-maps');
     }
     cover.dispose();
-    if (bakeState.cancel) log('Baking cancelled.', 'warn');
+    if (bakeState.cancel) log('Baking canceled.', 'warn');
     else log(`Done in ${((performance.now() - t0) / 1000).toFixed(1)} s.`, 'ok');
     invalidateMeshMapEffects(allLayers()); markAll(); S.dirty = true;
   } catch (e: any) {

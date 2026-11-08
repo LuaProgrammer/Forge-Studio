@@ -1,7 +1,7 @@
 // Procedural materials: small node graphs evaluated on the GPU (like Substance's .sbsar materials, but our own).
 // A material builds a graph from its settings (noises, cells, bricks, weaves, warps, blurs, levels, blends, gradient
 // maps…); the graph runs pass by pass at whatever size is asked for and gives seamless tiles for each channel: base
-// colour, roughness, metal, height, normal and occlusion. Everything is measured in the tile (0–1), never in pixels,
+// color, roughness, metal, height, normal and occlusion. Everything is measured in the tile (0–1), never in pixels,
 // so 512 and 4K look the same, just sharper.
 //
 // The tiles are handed to fill layers as textures with "pmat:" urls (see ../core/textures), so all projections,
@@ -108,12 +108,12 @@ const OPS: Record<string, THREE.ShaderMaterial> = {
       else if(uMode == 8.0) r = abs(a - b); else if(uMode == 9.0) r = a/max(b, vec4(1e-3)); else if(uMode == 10.0) r = a/max(1.0 - b, vec4(1e-3)); else if(uMode == 11.0) r = 1.0 - (1.0 - a)/max(b, vec4(1e-3));
       else if(uMode == 12.0) r = mix(a - (1.0 - 2.0*b)*a*(1.0 - a), a + (2.0*b - 1.0)*(sqrt(a) - a), step(0.5, b));
       gl_FragColor = vec4(clamp(mix(a, r, k).rgb, 0.0, 1.0), 1.0); }`, { uA: T(), uB: T(), uM: T(), uHasM: V(0), uAmt: V(1), uMode: V(0) }),
-  // grey → colour through up to 6 stops (sRGB colours, positions 0–1)
+  // gray → color through up to 6 stops (sRGB colors, positions 0–1)
   gradmap: op(`uniform sampler2D uA; uniform vec4 uS[16]; uniform float uN, uSm;
     void main(){ float v = texture2D(uA, vUv).r; vec3 c = uS[0].rgb;
       for(int i = 1; i < 16; i++){ if(float(i) >= uN) break; float t = clamp((v - uS[i-1].a)/max(uS[i].a - uS[i-1].a, 1e-5), 0.0, 1.0); t = mix(t, t*t*(3.0-2.0*t), uSm); if(v >= uS[i-1].a) c = mix(uS[i-1].rgb, uS[i].rgb, t); }
       gl_FragColor = vec4(c, 1.0); }`, { uA: T(), uS: { value: Array.from({ length: 16 }, () => new THREE.Vector4()) }, uN: V(2), uSm: V(0) }),
-  // colour variation: hue / saturation / value shifted by a grey map (0.5: none)
+  // color variation: hue / saturation / value shifted by a gray map (0.5: none)
   hsv: op(`uniform sampler2D uA, uB; uniform vec3 uAmt;
     vec3 rgb2hsv(vec3 c){ vec4 K=vec4(0.,-1./3.,2./3.,-1.); vec4 p=mix(vec4(c.bg,K.wz),vec4(c.gb,K.xy),step(c.b,c.g)); vec4 q=mix(vec4(p.xyw,c.r),vec4(c.r,p.yzx),step(p.x,c.r)); float d=q.x-min(q.w,q.y); return vec3(abs(q.z+(q.w-q.y)/(6.*d+1e-10)),d/(q.x+1e-10),q.x); }
     vec3 hsv2rgb(vec3 c){ vec3 p=abs(fract(c.xxx+vec3(1.,2./3.,1./3.))*6.-3.); return c.z*mix(vec3(1.),clamp(p-1.,0.,1.),c.y); }
@@ -140,10 +140,10 @@ const OPS: Record<string, THREE.ShaderMaterial> = {
       for(int i = 0; i < 8; i++){ float a = float(i)*0.785398; s += texture2D(uA, vUv + vec2(cos(a), sin(a))*uR).r; }
       gl_FragColor = vec4(vec3(clamp(0.5 + (h - s/8.0)*uStr*20.0, 0.0, 1.0)), 1.0); }`, { uA: T(), uR: V(0.003), uStr: V(1) }),
 
-  // ---- Designer-style adjustments, one pass for all (uMode); colours are changed channel by channel
+  // ---- Designer-style adjustments, one pass for all (uMode); colors are changed channel by channel
   // 0 histogram scan (p.x position, p.y contrast) · 1 histogram range (p.x range, p.y position) · 2 histogram shift (p.x)
   // 3 threshold (p.x) · 4 clamp (p.x min, p.y max) · 5 quantize (p.x steps) · 6 pow (p.x) · 7 contrast / luminosity (p.x, p.y)
-  // 8 colour to mask (uC colour, p.x range, p.y softness) · 9 levels (p: in black, in white, mid, invert; q: out black, out white)
+  // 8 color to mask (uC color, p.x range, p.y softness) · 9 levels (p: in black, in white, mid, invert; q: out black, out white)
   adj: op(`uniform sampler2D uA; uniform float uMode; uniform vec4 uP, uQ; uniform vec3 uC;
     float f(float v){
       if(uMode < 0.5){ float c = 1.0 - uP.x; float w = max(0.5*(1.0 - uP.y), 1e-3); return clamp((v - c + w)/(2.0*w), 0.0, 1.0); }
@@ -163,10 +163,10 @@ const OPS: Record<string, THREE.ShaderMaterial> = {
   // blur along one direction (uDir: the whole length, in tile units)
   dblur: op(`uniform sampler2D uA; uniform vec2 uDir;
     void main(){ vec4 s = vec4(0.0); for(int i = 0; i < 32; i++){ s += texture2D(uA, vUv + uDir*(float(i)/31.0 - 0.5)); } gl_FragColor = s/32.0; }`, { uA: T(), uDir: V2() }),
-  // move along one direction by a grey map
+  // move along one direction by a gray map
   dwarp: op(`uniform sampler2D uA, uB; uniform vec2 uDir;
     void main(){ gl_FragColor = texture2D(uA, vUv + uDir*texture2D(uB, vUv).r); }`, { uA: T(), uB: T(), uDir: V2() }),
-  // emboss: light a height from one side over a picture (or grey)
+  // emboss: light a height from one side over a picture (or gray)
   emboss: op(`uniform sampler2D uA, uB; uniform float uHasA, uInt, uTx; uniform vec2 uL; uniform vec3 uHi, uLo;
     void main(){ float hx = texture2D(uB, vUv + vec2(uTx, 0.0)).r - texture2D(uB, vUv - vec2(uTx, 0.0)).r; float hy = texture2D(uB, vUv + vec2(0.0, uTx)).r - texture2D(uB, vUv - vec2(0.0, uTx)).r;
       float s = dot(-vec2(hx, hy)/(2.0*uTx)*0.02*uInt, uL); vec3 a = uHasA > 0.5 ? texture2D(uA, vUv).rgb : vec3(0.5);
@@ -213,7 +213,7 @@ const OPS: Record<string, THREE.ShaderMaterial> = {
   hblend: op(`uniform sampler2D uA, uB; uniform float uOff, uCon, uOut;
     void main(){ float a = texture2D(uA, vUv).r + uOff - 0.5, b = texture2D(uB, vUv).r; float w = max((1.0 - uCon)*0.5, 1e-3);
       float m = smoothstep(-w, w, a - b); gl_FragColor = vec4(vec3(uOut < 0.5 ? mix(b, a, m) : m), 1.0); }`, { uA: T(), uB: T(), uOff: V(0.5), uCon: V(0.9), uOut: V(0) }),
-  // three greys into one colour
+  // three grays into one color
   merge: op(`uniform sampler2D uA, uB, uC2;
     void main(){ gl_FragColor = vec4(texture2D(uA, vUv).r, texture2D(uB, vUv).r, texture2D(uC2, vUv).r, 1.0); }`, { uA: T(), uB: T(), uC2: T() }),
   // tile generator (like Substance's): shapes on a grid, each with its own random size, turn, position and brightness.
@@ -285,7 +285,7 @@ const OPS: Record<string, THREE.ShaderMaterial> = {
         vec2 ag = abs(g); float d = 0.5 - max(dot(ag, normalize(vec2(1.0, 1.7320508))), ag.x);
         gap = 1.0 - step(uGap, d); h = clamp((d - uGap)/max(uBevel, 1e-4), 0.0, 1.0); rnd = hash12(floor(id*10.0 + 0.5));
       } else {
-        // twill: strips that go over two and under two, each row one step along (the carbon fibre look)
+        // twill: strips that go over two and under two, each row one step along (the carbon fiber look)
         vec2 p = uv*uCount; vec2 c = floor(p); vec2 f = fract(p); float k = mod(c.x + c.y, 4.0) < 2.0 ? 0.0 : 1.0;
         float across = k < 0.5 ? f.y : f.x; float prof = clamp((min(across, 1.0 - across) - uGap)/max(uBevel, 1e-4), 0.0, 1.0);
         h = prof; rnd = k; gap = 1.0 - step(uGap, min(across, 1.0 - across));
@@ -295,7 +295,7 @@ const OPS: Record<string, THREE.ShaderMaterial> = {
   // move / turn / scale / skew a tile (repeating, so it stays seamless with whole-number scales and quarter turns)
   xform: op(`uniform sampler2D uA; uniform vec2 uOff; uniform mat2 uM;
     void main(){ vec2 q = uM*(vUv - 0.5) + 0.5 - uOff; gl_FragColor = texture2D(uA, fract(q)); }`, { uA: T(), uOff: V2(), uM: { value: new THREE.Matrix2() } }),
-  // an image (a Library material's map), repeated uRep times; uMode 1 makes it grey, 2 flips green (DirectX normals)
+  // an image (a Library material's map), repeated uRep times; uMode 1 makes it gray, 2 flips green (DirectX normals)
   image: op(`uniform sampler2D uTex; uniform vec2 uRep; uniform float uMode, uSel;
     void main(){ vec4 t = texture2D(uTex, fract(vUv*uRep)); if(uMode > 1.5) t.g = 1.0 - t.g;
       if(uMode > 0.5 && uMode < 1.5){ float v = uSel < 0.5 ? t.r : uSel < 1.5 ? t.g : uSel < 2.5 ? t.b : t.a; t = vec4(vec3(v), 1.0); }
@@ -310,16 +310,16 @@ const OPS: Record<string, THREE.ShaderMaterial> = {
       float n = (fbm(vUv, vec2(6.0), 4, 0.55) - 0.5)*uIrr*uW*2.0;
       float w = 1.0 - smoothstep(uW*0.35, uW, d + n);
       vec4 a = texture2D(uA, vUv), b = texture2D(uA, fract(vUv + 0.5)); gl_FragColor = mix(a, b, w); }`, { uA: T(), uW: V(0.15), uIrr: V(0.6) }),
-  // take the lighting out of a photo: divide by its blurred brightness (uB), towards the picture's average grey
+  // take the lighting out of a photo: divide by its blurred brightness (uB), towards the picture's average gray
   delight: op(`uniform sampler2D uA, uB; uniform float uAmt;
     void main(){ vec3 c = texture2D(uA, vUv).rgb; vec3 lin = pow(c, vec3(2.2)); float l = max(pow(texture2D(uB, vUv).r, 2.2), 0.02);
       vec3 d = lin*(0.22/l); vec3 o = pow(clamp(mix(lin, d, uAmt), 0.0, 1.0), vec3(1.0/2.2)); gl_FragColor = vec4(o, 1.0); }`, { uA: T(), uB: T(), uAmt: V(0.8) }),
-  // fine detail of a grey map: 0.5 + (a − blurred a) × strength
+  // fine detail of a gray map: 0.5 + (a − blurred a) × strength
   hipass: op(`uniform sampler2D uA, uB; uniform float uK;
     void main(){ float v = 0.5 + (texture2D(uA, vUv).r - texture2D(uB, vUv).r)*uK; gl_FragColor = vec4(vec3(clamp(v, 0.0, 1.0)), 1.0); }`, { uA: T(), uB: T(), uK: V(4) }),
   // scatter: pictures or shapes thrown over the tile, uCount cells across with uPer in each, each with its own size,
   // turn, place and brightness; uLow keeps them to the low spots of uBelow. uOut 0: R coverage, G height, B random;
-  // uOut 1: the picture's colour
+  // uOut 1: the picture's color
   scatter: op(`uniform sampler2D uSrc, uBelow; uniform float uHasSrc, uHasBelow, uCount, uPer, uSize, uSizeRnd, uRotRnd, uPosRnd, uLow, uShape, uLumRnd, uHRnd, uOut;
     float shape(vec2 q, float r){ // q in −1…1
       if(uShape < 0.5) return smoothstep(1.0, 0.85, length(q));                                                           // disc
@@ -388,7 +388,7 @@ export class Graph {
     const M = sc.multiply(k).multiply(m); const e = M.elements;   // column-major
     return this.add('xform', { uA: a }, { uOff: new THREE.Vector2(o.ox ?? 0, o.oy ?? 0), uM: new THREE.Matrix2().set(e[0], e[3], e[1], e[4]) as any });
   }
-  /** A texture repeated `rep` times; mode 1: one channel as grey (sel 0–3), 2: a DirectX normal map made OpenGL. */
+  /** A texture repeated `rep` times; mode 1: one channel as gray (sel 0–3), 2: a DirectX normal map made OpenGL. */
   image(tex: THREE.Texture | null, rep: [number, number] = [1, 1], mode = 0, sel = 0) {
     if (!tex) return this.constant(mode === 2 ? '#8080ff' : 0.5);
     return this.add('image', {}, { uTex: tex, uRep: new THREE.Vector2(rep[0], rep[1]), uMode: mode, uSel: sel }, false);
@@ -413,30 +413,30 @@ export class Graph {
   /** Even out a photo's lighting with its blurred brightness `low`. */
   delight(a: number, low: number, amount = 0.8) { return this.add('delight', { uA: a, uB: low }, { uAmt: amount }, false); }
   hipass(a: number, blurred: number, k = 4) { return this.add('hipass', { uA: a, uB: blurred }, { uK: k }); }
-  /** Pictures or shapes thrown over the tile (see the 'scatter' op); `out` 0 coverage/height/random, 1 colour. */
+  /** Pictures or shapes thrown over the tile (see the 'scatter' op); `out` 0 coverage/height/random, 1 color. */
   scatter(o: { tex?: THREE.Texture | null; below?: number; count: number; per?: number; size?: number; sizeRnd?: number; rotRnd?: number; posRnd?: number; low?: number; shape?: number; lumRnd?: number; hRnd?: number; seed?: number }, out: 0 | 1) {
     return this.add('scatter', o.below != null ? { uBelow: o.below } : {}, { uSrc: o.tex || null, uHasSrc: o.tex ? 1 : 0, uHasBelow: o.below != null ? 1 : 0, uCount: Math.max(1, Math.round(o.count)), uPer: Math.max(1, Math.min(4, Math.round(o.per ?? 1))),
       uSize: o.size ?? 0.8, uSizeRnd: o.sizeRnd ?? 0.3, uRotRnd: o.rotRnd ?? 1, uPosRnd: o.posRnd ?? 1, uLow: o.low ?? 0, uShape: o.shape ?? 0, uLumRnd: o.lumRnd ?? 0.2, uHRnd: o.hRnd ?? 0.3, uOut: out, uSeed: this.seed + (o.seed ?? 0) }, out === 0);
   }
-  /** A plain colour (hex) or grey. */
+  /** A plain color (hex) or gray. */
   constant(c: string | number) { const v = typeof c === 'number' ? new THREE.Vector4(c, c, c, 1) : (() => { const x = new THREE.Color(c); return new THREE.Vector4(x.r, x.g, x.b, 1); })(); return this.add('constant', {}, { uC: v }, false); }
   warp(a: number, by: number, amount: number) { return this.add('warp', { uA: a, uB: by }, { uAmt: amount }); }
   blur(a: number, radius: number) { const x = this.add('blur', { uA: a }, { uDir: new THREE.Vector2(1, 0), uR: radius }); return this.add('blur', { uA: x }, { uDir: new THREE.Vector2(0, 1), uR: radius }); }
-  /** Levels on one channel (0 R, 1 G, 2 B, 3 A, 4 brightness) into a grey map. */
+  /** Levels on one channel (0 R, 1 G, 2 B, 3 A, 4 brightness) into a gray map. */
   levels(a: number, lo = 0, hi = 1, o: { gamma?: number; invert?: boolean; ch?: number } = {}) { return this.add('levels', { uA: a }, { uLo: lo, uHi: hi, uGamma: o.gamma ?? 1, uInv: o.invert ? 1 : 0, uCh: o.ch ?? 0 }); }
   invert(a: number) { return this.levels(a, 0, 1, { invert: true }); }
   channel(a: number, ch: number) { return this.levels(a, 0, 1, { ch }); }
   /** Blend b over a: mode 0 normal, 1 multiply, 2 add, 3 subtract, 4 lighten, 5 darken, 6 overlay, 7 screen; with a mask. */
   blend(a: number, b: number, mode = 0, amount = 1, mask?: number) { return this.add('blend', mask != null ? { uA: a, uB: b, uM: mask } : { uA: a, uB: b }, { uHasM: mask != null ? 1 : 0, uAmt: amount, uMode: mode }); }
   mix(a: number, b: number, mask: number, amount = 1) { return this.blend(a, b, 0, amount, mask); }
-  /** Grey to colour through stops: [[0, '#hex'], [1, '#hex']] (up to 6). */
-  /** A grey map through a gradient; `smooth` eases into and out of each key (0: straight lines between them). */
+  /** Gray to color through stops: [[0, '#hex'], [1, '#hex']] (up to 6). */
+  /** A gray map through a gradient; `smooth` eases into and out of each key (0: straight lines between them). */
   gradmap(a: number, stops: [number, string][], smooth = 0) {
     const s = stops.slice(0, 16).map(([t, hex]) => { const c = hexSrgb(hex); return new THREE.Vector4(c[0], c[1], c[2], t); });
     while (s.length < 16) s.push(s[s.length - 1].clone());
     return this.add('gradmap', { uA: a }, { uS: s, uN: Math.min(16, stops.length), uSm: Math.max(0, Math.min(1, +smooth || 0)) }, false);
   }
-  /** Colour variation from a grey map: hue (turns), saturation and value amounts. */
+  /** Color variation from a gray map: hue (turns), saturation and value amounts. */
   vary(color: number, by: number, hue = 0, sat = 0, val = 0) { return this.add('hsv', { uA: color, uB: by }, { uAmt: new THREE.Vector3(hue, sat, val) }, false); }
   slopeBlur(a: number, by: number, amount: number) { return this.add('slope', { uA: a, uB: by }, { uAmt: amount }); }
   normal(h: number, strength: number) { return this.add('normal', { uA: h }, { uStr: strength }, false); }
@@ -521,7 +521,7 @@ function run(g: Graph, n: number, keep: Set<number>, each?: (i: number, rt: RT) 
   });
   return rts;
 }
-/** Pictures of some of a graph's nodes (`grey`: show the red channel as grey): each node's tile at n × n, as bytes. */
+/** Pictures of some of a graph's nodes (`gray`: show the red channel as gray): each node's tile at n × n, as bytes. */
 export function snapshot(g: Graph, items: { i: number; grey: boolean }[], n: number): Map<number, Uint8Array> {
   const want = new Map(items.map((x) => [x.i, x.grey])); const out = new Map<number, Uint8Array>();
   const tmp = makeRT(n, n);
@@ -552,7 +552,7 @@ export function evaluate(def: ProcDef, params: Record<string, any>, n: number): 
   return maps;
 }
 /** Tiles keep sRGB bytes (like image files) in plain render targets, which three.js reads as linear: make a
- *  MeshStandardMaterial decode its base colour map itself. */
+ *  MeshStandardMaterial decode its base color map itself. */
 export function decodeSrgbMap(m: THREE.MeshStandardMaterial) {
   m.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `#ifdef USE_MAP
   vec4 sampledDiffuseColor = texture2D( map, vMapUv ); sampledDiffuseColor.rgb = pow( sampledDiffuseColor.rgb, vec3( 2.2 ) ); diffuseColor *= sampledDiffuseColor;

@@ -1,7 +1,7 @@
 // Corner badges on thumbnails: the small round icons that mark what kind of asset a picture is (smart material,
 // procedural brush, …). Every badge in the app comes from here, so they all look and sit the same.
 //
-//  · To add a new kind: add an entry to BADGES (an icon name from icons.ts, its colours and a tooltip), then put
+//  · To add a new kind: add an entry to BADGES (an icon name from icons.ts, its colors and a tooltip), then put
 //    `badge('yourKind')` inside the element that holds the picture.
 //  · To change how every badge looks (size, corner, ring): edit the --badge-* values at the top of styles.css
 //    (the "corner badges" block). Small pictures (brush grids, pickers) use the 'small' size.
@@ -11,7 +11,7 @@ import { icon } from './icons';
 export interface BadgeDef {
   /** Icon name from icons.ts. */
   icon: string;
-  /** Circle colour and icon colour (any CSS colour, or a var(--…) from styles.css). */
+  /** Circle color and icon color (any CSS color, or a var(--…) from styles.css). */
   bg: string; fg: string;
   /** Tooltip. */
   title: string;

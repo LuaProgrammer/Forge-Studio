@@ -51,7 +51,7 @@ function stencilSections(rerender: () => void): HTMLElement[] {
       slider({ label: 'Rotation', min: -180, max: 180, step: 1, def: 0, get: () => P.rot, set: (v) => { P.rot = v; bus.emit('stencil'); }, fmt: (v) => Math.round(v) + '°' }),
       slider({ label: 'Show on screen', min: 0, max: 1, def: S0.stencil.show, get: () => P.show, set: (v) => { P.show = v; bus.emit('stencil'); }, fmt: pct, title: 'How strongly the image shows over the view (painting is not affected)' }),
       toggleRow('Hide the image while painting', () => P.hidden, (v) => { P.hidden = v; bus.emit('stencil'); }),
-      h('div.row', {}, btn('Centre it', () => { P.x = 0.5; P.y = 0.5; P.rot = 0; bus.emit('stencil'); rerender(); }, 'small ghost')),
+      h('div.row', {}, btn('Center it', () => { P.x = 0.5; P.y = 0.5; P.rot = 0; bus.emit('stencil'); rerender(); }, 'small ghost')),
     ], { id: 'stencil' }),
   ];
 }

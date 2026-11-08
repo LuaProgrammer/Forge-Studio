@@ -113,7 +113,7 @@ export function startScreen(hooks: Hooks): HTMLElement {
     if (W.id === 'material' || W.id === 'graph') {
       const graph = W.id === 'graph'; const dk = draftKind();
       const acts = h('div.ss-acts', {},
-        h('button.btn.primary', { type: 'button', html: icon('plus', 13) + `<span>${graph ? 'New graph' : 'New material'}</span>`, title: graph ? 'A new graph: a tile pattern into the colour and height, ready to change' : 'A blank material', onclick: () => (graph ? openMaterialGraph() : openMatLab(TEMPLATES[0].make())) }),
+        h('button.btn.primary', { type: 'button', html: icon('plus', 13) + `<span>${graph ? 'New graph' : 'New material'}</span>`, title: graph ? 'A new graph: a tile pattern into the color and height, ready to change' : 'A blank material', onclick: () => (graph ? openMaterialGraph() : openMatLab(TEMPLATES[0].make())) }),
         h('button.btn', { type: 'button', html: icon('folder', 13) + '<span>Open…</span>', title: 'Open a material file (.sfp) you saved or were given', onclick: () => hooks.openProject() }),
         dk === (graph ? 'graph' : 'stack') ? h('button.btn', { type: 'button', html: icon('history', 13) + '<span>Continue</span>', title: 'The material you were last working on', onclick: () => openMatLab() }) : '');
       root.classList.remove('wide');

@@ -115,7 +115,7 @@ function upload(pts: THREE.Vector3[], closed: boolean) {
 export interface CrackOpts { type: number; thick: number; irr: number; irrScale: number; strat: number; stratShift: number; seed: number }
 export interface StripOpts {
   /** Width across the path (model units). */ width: number;
-  /** 0: one picture centred at `s0`, `len` long; 1: tiles `len` long every `period`; 2: stretched over the whole path; 3: a crack. */ mode: 0 | 1 | 2 | 3;
+  /** 0: one picture centered at `s0`, `len` long; 1: tiles `len` long every `period`; 2: stretched over the whole path; 3: a crack. */ mode: 0 | 1 | 2 | 3;
   /** for mode 3 */ crack?: CrackOpts;
   s0?: number; len?: number; period?: number;
   /** 0 along the path, 1 reversed, 2 / 3 turned a quarter. */ orient?: number;

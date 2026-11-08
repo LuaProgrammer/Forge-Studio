@@ -212,7 +212,7 @@ export function renderPathsInto(L: PaintLayer, holder: Partial<Record<Ch, RT>>, 
     const u = matCommit.uniforms; u.uStroke.value = G.stroke.texture; u.uOpacity.value = ps.brush.opacity ?? 1; u.uMode.value = 0;
     for (const k of keys) {
       const old = holder[k as Ch]!; const nu = layerRT(k);
-      // a picture for this channel: its colour (base colour) or its brightness (the others), else the plain value
+      // a picture for this channel: its color (base color) or its brightness (the others), else the plain value
       const pm = (ps.maps as any)?.[k]; const mt = pm?.url ? tiledMap(pm.url, (ps.opts as any).mapTile ?? 1) : null;
       if (pm?.url && !mt) waitingTex.add(L);
       u.uSrcTex.value = mt; u.uSrcMode.value = mt ? (k === 'color' ? 1 : 3) : 0; u.uSrcOff.value.set(0, 0);
@@ -234,7 +234,7 @@ function renderCoverage(L: Layer, target: RT, paths: PathStroke[]) {
   }
   Object.assign(S.brush, keepBrush);
 }
-/** Mask paths: grey value in R, coverage in A (like a paint effect). Erase paths paint black. */
+/** Mask paths: gray value in R, coverage in A (like a paint effect). Erase paths paint black. */
 function renderMaskPaths(L: Layer, target: RT, paths: PathStroke[], clear = true) {
   if (clear) fillRT(target, [0, 0, 0, 0]);
   const keepBrush = { ...S.brush };

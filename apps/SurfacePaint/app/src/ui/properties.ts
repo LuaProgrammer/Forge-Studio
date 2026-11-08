@@ -322,7 +322,7 @@ function arcControls(): (HTMLElement | null)[] {
   if (!a) {
     out.push(h('div.row.wrap', {},
       path.anchors.length >= 2 ? btn('Make it an arc', () => { const b = pathSnap(); const f = fitArc(path.anchors, S.path.closed); if (!f) return; setArc(path.anchors, f); regenArc(); commitPathEdit(b, 'make arc'); renderTool(); }, 'small', 'Fits a circle through the points; then it has a Fullness slider and stays a clean arc') : null,
-      btn(arcPlace.on ? 'Drag a box on the model…' : 'New arc', () => { arcPlace.on = !arcPlace.on; renderTool(); }, 'small' + (arcPlace.on ? ' primary' : ''), 'Like Inkscape’s arc tool: drag a box and the ellipse fits inside it (Shift: a circle). The centre may sit over a hole, e.g. the hub of a tyre. A click gives a small arc.'),
+      btn(arcPlace.on ? 'Drag a box on the model…' : 'New arc', () => { arcPlace.on = !arcPlace.on; renderTool(); }, 'small' + (arcPlace.on ? ' primary' : ''), 'Like Inkscape’s arc tool: drag a box and the ellipse fits inside it (Shift: a circle). The center may sit over a hole, e.g. the hub of a tire. A click gives a small arc.'),
       path.anchors.length >= 2 ? btn('Transform box (Ctrl+A)', () => selectAllPoints(), 'small ghost', 'Select every point: drag a corner to scale, a side to stretch, the round handle to turn, inside to move') : null));
     return out;
   }
@@ -400,7 +400,7 @@ function crackControls(P: typeof S.path, re: () => void): HTMLElement {
     slider({ label: 'Stratification shift', min: 0, max: 1, step: 0.01, def: 0, get: () => c.stratShift, set: (v) => { c.stratShift = v; re(); }, fmt: (v) => v.toFixed(2) }),
     h('div.row.between', {}, slider({ label: 'Seed', min: 0, max: 999, step: 1, def: 1, get: () => c.seed, set: (v) => { c.seed = Math.round(v); re(); }, fmt: (v) => String(Math.round(v)) }),
       iconBtn('refresh', 'Another random crack', () => { c.seed = Math.floor(Math.random() * 1000); re(); })),
-    h('div.row', {}, carve), note('Width is the brush size. The crack’s depth is its coverage: paint a low Height (or a dark colour) with it.', 'dim'));
+    h('div.row', {}, carve), note('Width is the brush size. The crack’s depth is its coverage: paint a low Height (or a dark color) with it.', 'dim'));
 }
 function pathModeControls(): (HTMLElement | null)[] {
   const P = S.path; const re = () => { bus.emit('path'); renderTool(); };
@@ -471,7 +471,7 @@ function pathLook(): (HTMLElement | null)[] {
     clear?.addEventListener('click', (e) => { e.stopPropagation(); delete maps[ch]; re(); });
     const slot = h('div.slot.chslot' + (m ? '.mapped' : '.nothumb'), { role: 'button', tabindex: 0, title: `${CH_LABEL[ch]}: click to pick a picture, or drop one here` },
       h('span.chdot', { style: { background: CH_DOT[ch] } }), thumb || '',
-      h('div.slot-text', {}, h('div.slot-name', { text: CH_LABEL[ch] }), h('div.slot-sub', { text: m ? m.name + ' · tiled' : (ch === 'color' ? 'Plain colour' : 'Plain value') + ' · drop a picture here' })), clear || '');
+      h('div.slot-text', {}, h('div.slot-name', { text: CH_LABEL[ch] }), h('div.slot-sub', { text: m ? m.name + ' · tiled' : (ch === 'color' ? 'Plain color' : 'Plain value') + ' · drop a picture here' })), clear || '');
     const set = (img: ChannelImage) => { maps[ch] = { url: img.url, rel: img.rel, embedKey: img.embedKey, name: img.name }; getTex(img.url); re(); };
     slot.addEventListener('click', () => pickAnyImage(slot, ch, set));
     slot.addEventListener('dragover', (e) => { const t = e.dataTransfer?.types || []; if (t.includes(ASSET_MIME) || t.includes('Files')) { e.preventDefault(); slot.classList.add('drop'); } });
@@ -500,12 +500,12 @@ function pathLook(): (HTMLElement | null)[] {
 }
 export const POLY_MODES: { v: 'tri' | 'polygon' | 'loop' | 'face' | 'island' | 'element' | 'part'; l: string; t: string; icon?: string }[] = [
   { v: 'tri', icon: 'pTri', l: 'Triangle', t: 'Exactly the triangle you click' },
-  { v: 'polygon', icon: 'pPoly', l: 'Polygon', t: 'The quad or n-gon you click, as it was modelled' },
+  { v: 'polygon', icon: 'pPoly', l: 'Polygon', t: 'The quad or n-gon you click, as it was modeled' },
   { v: 'loop', icon: 'pLoop', l: 'Edge loop', t: 'The ring of quads running along the edge nearest the cursor, like Alt+click in Blender. Stops at triangles and n-gons.' },
-  { v: 'face', icon: 'pFace', l: 'Face', t: 'The flat face you click: neighbours that bend less than the edge angle' },
+  { v: 'face', icon: 'pFace', l: 'Face', t: 'The flat face you click: neighbors that bend less than the edge angle' },
   { v: 'island', icon: 'pIsland', l: 'UV island', t: 'Everything in the same UV island' },
   { v: 'element', icon: 'pPiece', l: 'Mesh piece', t: 'The whole connected piece of mesh' },
-  { v: 'part', icon: 'pPart', l: 'Part', t: 'The whole mesh or material part (one colour in the ID map)' },
+  { v: 'part', icon: 'pPart', l: 'Part', t: 'The whole mesh or material part (one color in the ID map)' },
 ];
 function polySection() {
   return [sub('Polygon fill'),
@@ -598,30 +598,30 @@ function normalDetail(): (HTMLElement | null)[] {
   ];
 }
 
-// ---------------------------------------------------------------- an easier colour picker
+// ---------------------------------------------------------------- an easier color picker
 function recentColors(): string[] { try { return JSON.parse(localStorage.getItem('sp.recent') || '[]'); } catch { return []; } }
 function pushRecent(c: string) { const r = [c.toLowerCase(), ...recentColors().filter((x) => x !== c.toLowerCase())].slice(0, 12); try { localStorage.setItem('sp.recent', JSON.stringify(r)); } catch { /* */ } }
-/** Big swatch, hex box, pick-from-model, recent colours and the Roblox BrickColor palette in one place. */
+/** Big swatch, hex box, pick-from-model, recent colors and the Roblox BrickColor palette in one place. */
 function colorBlock(get: () => string, set: (c: string) => void, start: () => void, done: () => void, def?: string) {
   const apply = (c: string) => { start(); set(c); done(); pushRecent(c); rerenderAll(); };
-  const big = h('input.cb-big', { type: 'color', value: get(), 'aria-label': 'Pick a colour', title: 'Click to open the colour picker' }) as HTMLInputElement;
+  const big = h('input.cb-big', { type: 'color', value: get(), 'aria-label': 'Pick a color', title: 'Click to open the color picker' }) as HTMLInputElement;
   let started = false;
   big.addEventListener('input', () => { if (!started) { start(); started = true; } set(big.value); hex.value = big.value.toUpperCase(); });
   big.addEventListener('change', () => { started = false; done(); pushRecent(big.value); rerenderAll(); });
-  const hex = h('input.txt.mono.cb-hex', { type: 'text', value: get().toUpperCase(), spellcheck: 'false', 'aria-label': 'Hex colour' }) as HTMLInputElement;
+  const hex = h('input.txt.mono.cb-hex', { type: 'text', value: get().toUpperCase(), spellcheck: 'false', 'aria-label': 'Hex color' }) as HTMLInputElement;
   hex.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') hex.blur(); });
   hex.addEventListener('change', () => { const v = hex.value.trim().replace(/^#?/, '#'); if (/^#[0-9a-f]{6}$/i.test(v)) apply(v.toLowerCase()); else hex.value = get().toUpperCase(); });
-  // compact like Substance's: one colour bar, its hex, and small buttons (from the model, from the screen, palette, reset)
-  const pick = iconBtn('sphere', 'Take the colour from a spot on the model', () => {
-    toast('Click the model to take its colour'); (document.getElementById('gl') as HTMLElement).style.cursor = 'crosshair';
+  // compact like Substance's: one color bar, its hex, and small buttons (from the model, from the screen, palette, reset)
+  const pick = iconBtn('sphere', 'Take the color from a spot on the model', () => {
+    toast('Click the model to take its color'); (document.getElementById('gl') as HTMLElement).style.cursor = 'crosshair';
     pickHook.fn = (uv) => { const [r, g, b] = readAt(G.out.color, uv); apply(rgbToHex(r, g, b)); };
   });
-  const fromScreen = iconBtn('picker', 'Pick a colour from anywhere on the screen (also outside SurfacePaint)', async () => { const v = await pickScreenColor(); if (v) apply(v.toLowerCase()); });
-  const reset = def ? iconBtn('undo', 'Back to the default colour ' + def.toUpperCase(), () => apply(def)) : null;
+  const fromScreen = iconBtn('picker', 'Pick a color from anywhere on the screen (also outside SurfacePaint)', async () => { const v = await pickScreenColor(); if (v) apply(v.toLowerCase()); });
+  const reset = def ? iconBtn('undo', 'Back to the default color ' + def.toUpperCase(), () => apply(def)) : null;
   if (reset && get().toLowerCase() === def.toLowerCase()) reset.hidden = true;
   let palOn = false; try { palOn = localStorage.getItem('sp.cb.pal') === '1'; } catch { /* */ }
   const pal = paletteStrip(apply, get); pal.hidden = !palOn;
-  const palBtn = iconBtn('palette', 'Show the colour palettes', () => { palOn = !palOn; pal.hidden = !palOn; palBtn.classList.toggle('on', palOn); try { localStorage.setItem('sp.cb.pal', palOn ? '1' : '0'); } catch { /* */ } });
+  const palBtn = iconBtn('palette', 'Show the color palettes', () => { palOn = !palOn; pal.hidden = !palOn; palBtn.classList.toggle('on', palOn); try { localStorage.setItem('sp.cb.pal', palOn ? '1' : '0'); } catch { /* */ } });
   palBtn.classList.toggle('on', palOn);
   return h('div.cblock.compact', {}, h('div.cb-row', {}, big, hex, pick, fromScreen, palBtn, reset || ''), pal);
 }
@@ -642,8 +642,8 @@ function fillSections(L: FillLayer) {
     m ? h('span.slot-btns', {}, iconBtn('refresh', 'Swap material: pick another, keeping this layer’s mask, effects and settings', (ev: MouseEvent) => C.swapMaterial(L, ev.currentTarget as HTMLElement)),
       iconBtn('close', 'Remove the material and use plain values', () => { editLayer(L, 'remove material'); L.mat = null; L.fillDirty = true; commitParamEdit(); markAll(); bus.emit('layers'); bus.emit('layer-props'); }))
       : helpTip(`<p>A fill layer covers the model with one look. There are two ways to give it that look:</p>
-<p><b>A whole material</b>: drag one from the Assets panel (Materials) onto this box. Its colour, roughness, metal, height and normal maps are all used at once, and the channel slots below say <i>material map</i>.</p>
-<p><b>Channel by channel</b>: leave this empty and set each channel below yourself, a plain colour or value, or an image dropped on that channel (an alpha, a decal, or one map of a material).</p>
+<p><b>A whole material</b>: drag one from the Assets panel (Materials) onto this box. Its color, roughness, metal, height and normal maps are all used at once, and the channel slots below say <i>material map</i>.</p>
+<p><b>Channel by channel</b>: leave this empty and set each channel below yourself, a plain color or value, or an image dropped on that channel (an alpha, a decal, or one map of a material).</p>
 <p>You can mix both: a material, with one channel swapped for another image or a plain value. The switches at the top choose which channels this layer changes at all; the rest show the layers underneath. Add a mask to the layer to put it only in some places.</p>`, 'Material or plain values'));
   slot.addEventListener('dragover', (e) => { if (e.dataTransfer?.types.includes(ASSET_MIME)) { e.preventDefault(); slot.classList.add('drop'); } });
   slot.addEventListener('dragleave', () => slot.classList.remove('drop'));
@@ -720,7 +720,7 @@ function transformSection(L: Layer) {
 function projectionSection(F: { projection: string; scale: number; rotation: number; offsetU: number; offsetV: number; sharpness: number }, start: (l: string) => void, changed: () => void, rerender: () => void) {
   const S1 = (label: string, o: any) => slider({ ...o, label, onStart: () => start(label.toLowerCase()), set: (v: number) => { o.set(v); changed(); } });
   return section('Projection', [
-    selectRow('Mode', [{ v: 'uv', l: 'UV' }, { v: 'tri', l: 'Tri-planar' }, { v: 'planar', l: 'Planar' }, { v: 'spherical', l: 'Spherical' }, { v: 'cylindrical', l: 'Cylindrical' }], () => F.projection, (v) => { start('projection'); F.projection = v; if (v === 'tri' && F.scale === 1) F.scale = 2; commitParamEdit(); changed(); rerender(); }, 'UV follows the model’s UVs. Tri-planar projects from three sides and blends. Planar projects straight along one axis, spherical and cylindrical wrap around the model centre.'),
+    selectRow('Mode', [{ v: 'uv', l: 'UV' }, { v: 'tri', l: 'Tri-planar' }, { v: 'planar', l: 'Planar' }, { v: 'spherical', l: 'Spherical' }, { v: 'cylindrical', l: 'Cylindrical' }], () => F.projection, (v) => { start('projection'); F.projection = v; if (v === 'tri' && F.scale === 1) F.scale = 2; commitParamEdit(); changed(); rerender(); }, 'UV follows the model’s UVs. Tri-planar projects from three sides and blends. Planar projects straight along one axis, spherical and cylindrical wrap around the model center.'),
     ['planar', 'spherical', 'cylindrical'].includes(F.projection) ? seg([{ v: 0, l: 'X' }, { v: 1, l: 'Y' }, { v: 2, l: 'Z' }], () => (F as any).projAxis ?? 1, (v) => { start('projection axis'); (F as any).projAxis = v; commitParamEdit(); changed(); }, F.projection === 'planar' ? 'Along' : 'Axis') : null,
     // Tiling X and Y (like Substance's UV transformations): one row with a lock; closed, Y follows X
     S1('Tiling X', { min: 0.05, max: 40, step: 0.05, softMax: 12, hardMin: -40, def: PROJ0.scale, get: () => F.scale, set: (v: number) => (F.scale = v), fmt: (v: number) => v.toFixed(2) + '×', title: 'How many times the material repeats (typed negative values mirror it)',
@@ -781,7 +781,7 @@ function effectSections(L: Layer, e: MaskEffect): HTMLElement[] {
     openPending(gBtn);
     const kids: (HTMLElement | null)[] = [gBtn, warn];
     if (def?.help) kids.push(note(def.help, 'dim'));
-    if (p.tStrokeOf) kids.push(note('This is the <b>stroke</b> of a tile pattern on the layer below: change the pattern and the stroke there, they update this layer. Its colour is this layer’s Base colour.', 'dim'));
+    if (p.tStrokeOf) kids.push(note('This is the <b>stroke</b> of a tile pattern on the layer below: change the pattern and the stroke there, they update this layer. Its color is this layer’s Base color.', 'dim'));
     const edit = (k: string) => () => editLayer(L, k);
     const vis = () => (def?.ctls || []).map((c) => (c.show ? (c.show(p) ? 1 : 0) : 1)).join('');
     for (const c of def?.ctls || []) {
@@ -815,7 +815,7 @@ function effectSections(L: Layer, e: MaskEffect): HTMLElement[] {
       kids.push(sub('Input'), selectRow('Image input', srcs, () => p.inSrc || '', setIn('inSrc', 'generator input'), 'An image for the generator to use: a baked map, another layer’s mask or a picture'));
       if (p.inSrc) {
         kids.push(seg([{ v: 1, l: 'Mask' }, { v: 2, l: 'Curvature' }, { v: 3, l: 'Add' }, { v: 4, l: 'Cut out' }], () => +(p.inMode ?? 1), setIn('inMode', 'input use'), 'Use input as'));
-        kids.push(note(({ 1: 'The result shows only where the input is white.', 2: 'Edge-based generators (wear, edges, dirt) read the input instead of the baked curvature: grey is flat, white an edge.', 3: 'The input is added on top (the lighter of the two).', 4: 'The result is removed where the input is white.' } as any)[+(p.inMode ?? 1)], 'dim'));
+        kids.push(note(({ 1: 'The result shows only where the input is white.', 2: 'Edge-based generators (wear, edges, dirt) read the input instead of the baked curvature: gray is flat, white an edge.', 3: 'The input is added on top (the lighter of the two).', 4: 'The result is removed where the input is white.' } as any)[+(p.inMode ?? 1)], 'dim'));
         if (p.inSrc === 'img') {
           const imgs = [...(library.index?.alphas || []), ...(library.index?.decals || [])];
           kids.push(h('div.slot' + (p.inImgUrl ? '' : '.empty'), {}, h('span.slot-thumb', {}, p.inImgUrl ? h('img', { src: p.inImgUrl, alt: '' }) : ''), h('div.slot-text', {}, h('div.slot-name', { text: p.inImgName || 'No picture' }), h('div.slot-sub', { text: 'Pick one below' }))));
@@ -856,7 +856,7 @@ function effectSections(L: Layer, e: MaskEffect): HTMLElement[] {
     const anchors = C.anchorLayers().filter((A) => A !== L);
     const A = anchors.find((x) => x.id === p.layer);
     out.push(section('Anchor reference', [
-      note('Reads the layer stack as it looks at an anchor point. Use <b>Edges</b> on painted height to wear the edges of painted bolts or seams, or <b>Value</b> to reuse a painted colour or height as a mask.', 'dim'),
+      note('Reads the layer stack as it looks at an anchor point. Use <b>Edges</b> on painted height to wear the edges of painted bolts or seams, or <b>Value</b> to reuse a painted color or height as a mask.', 'dim'),
       selectRow('Anchor', [{ v: '', l: anchors.length ? 'Choose…' : 'No anchor points yet' }, ...anchors.map((x) => ({ v: String(x.id), l: ((x as any).anchorName || 'Anchor point') + ' · ' + x.name }))], () => (A ? String(A.id) : ''), (v) => { editLayer(L, 'anchor'); p.layer = v === '' ? null : +v; commitParamEdit(); changed(); render(); bus.emit('layers'); }),
       selectRow('Channel', [{ v: 'height', l: 'Height' }, { v: 'color', l: 'Base color (brightness)' }, { v: 'rough', l: 'Roughness' }, { v: 'metal', l: 'Metallic' }, { v: 'emis', l: 'Emissive' }], () => p.channel, (v) => { editLayer(L, 'anchor channel'); p.channel = v; commitParamEdit(); changed(); }),
       seg([{ v: 'value', l: 'Value' }, { v: 'edges', l: 'Edges' }, { v: 'cavity', l: 'Cavities' }], () => p.mode, (v) => { editLayer(L, 'anchor mode'); p.mode = v; commitParamEdit(); changed(); render(); }, 'Use'),
@@ -875,7 +875,7 @@ function effectSections(L: Layer, e: MaskEffect): HTMLElement[] {
         set: (v) => { Object.assign(p, v); changed(false); }, start: () => editLayer(L, 'levels'), end: () => commitParamEdit(),
         hist: () => levelsHistogram(e), rev: () => levelsInputRev(e),
       }),
-      note('The waves show the mask as it is just before this effect. A mask is grey only, so Levels works on its brightness.', 'dim'),
+      note('The waves show the mask as it is just before this effect. A mask is gray only, so Levels works on its brightness.', 'dim'),
       h('div.row', {}, h('button.btn.small.ghost.icon-invert', { type: 'button', title: 'Invert (swap the output range)', 'aria-label': 'Invert', html: icon('invert', 16), onclick: () => { editLayer(L, 'levels'); [p.outMin, p.outMax] = [p.outMax, p.outMin]; commitParamEdit(); changed(false); refreshWidgets(); } }), btn('Reset', () => { editLayer(L, 'levels'); Object.assign(p, { inMin: 0, inMax: 1, gamma: 1, outMin: 0, outMax: 1 }); commitParamEdit(); changed(false); refreshWidgets(); }, 'small ghost')),
     ], { id: 'fx-levels', right: fxMenu([{ label: 'Save as filter preset…', run: () => C.saveMaskFilterPreset(e) }, ...(e.p.preset ? [{ label: 'Update the preset it came from', run: () => C.updateFxPreset(e) }] : [])]) }));
   } else if (e.type === 'filter') {
@@ -902,12 +902,12 @@ function effectSections(L: Layer, e: MaskEffect): HTMLElement[] {
     const md = M.model; const partCols = (md?.partNames || []).map((n, i) => { const c = (window as any).THREE_HSL ? null : null; void c; const hh = (i * 0.61803398875) % 1; return { n, hex: hslHex(hh, 0.62, 0.55) }; });
     const pick = btn('Pick from the model', () => {
       if (!meshMaps.id) { toast('Bake the ID map first'); return; }
-      toast('Click the model to pick a colour'); (document.getElementById('gl') as HTMLElement).style.cursor = 'crosshair';
+      toast('Click the model to pick a color'); (document.getElementById('gl') as HTMLElement).style.cursor = 'crosshair';
       pickHook.fn = (uv) => { const [r, g, b] = readAt(meshMaps.id!, uv); editLayer(L, 'color selection'); p.colors = [...cols, rgbToHex(r, g, b)].slice(-8); commitParamEdit(); changed(); render(); };
     }, 'small primary');
     out.push(section('Color selection', [warn,
-      note('Selects areas of the baked ID map. Each mesh or material part gets its own ID colour.', 'dim'),
-      h('div.row.wrap', {}, ...cols.map((c, i) => h('button.colchip', { type: 'button', title: 'Remove ' + c, style: { background: c }, onclick: () => { editLayer(L, 'color selection'); p.colors = cols.filter((_, j) => j !== i); commitParamEdit(); changed(); render(); } })), cols.length ? '' : h('span.dim', { text: 'No colours yet' })),
+      note('Selects areas of the baked ID map. Each mesh or material part gets its own ID color.', 'dim'),
+      h('div.row.wrap', {}, ...cols.map((c, i) => h('button.colchip', { type: 'button', title: 'Remove ' + c, style: { background: c }, onclick: () => { editLayer(L, 'color selection'); p.colors = cols.filter((_, j) => j !== i); commitParamEdit(); changed(); render(); } })), cols.length ? '' : h('span.dim', { text: 'No colors yet' })),
       h('div.row', {}, pick),
       partCols.length ? sub('Parts') : null,
       partCols.length ? h('div.partlist', {}, ...partCols.map((pc) => h('button.partit', { type: 'button', onclick: () => { if (cols.includes(pc.hex)) return; editLayer(L, 'color selection'); p.colors = [...cols, pc.hex].slice(-8); commitParamEdit(); changed(); render(); } }, h('span.colchip.sm', { style: { background: pc.hex } }), h('span', { text: pc.n })))) : null,
@@ -950,7 +950,7 @@ function assetImageFor(id: string, ch: Ch): { url: string; rel: string; name: st
   const ix = library.index; if (!ix) return null;
   const im = [...ix.alphas, ...ix.decals].find((x) => x.id === id);
   if (im) return { url: api.libUrl(im.path), rel: im.path, name: im.name };
-  // a material gives its map for this channel; without one, its colour map
+  // a material gives its map for this channel; without one, its color map
   const m = ix.materials.find((x) => x.id === id); const key = CH_MAP_KEY[ch];
   const rel = m && key && m.maps[key] ? m.maps[key] : m?.maps.color || null;
   return m && rel ? { url: api.libUrl(rel), rel, name: `${m.name} · ${rel === (key && m.maps[key]) ? CH_LABEL[ch].toLowerCase() : 'base color'}` } : null;
@@ -966,10 +966,10 @@ function channelSlot(L: FillLayer, ch: Ch, changed: () => void, S1: (label: stri
   const F = L.fill, fc = F.ch[ch];
   const hasMap = channelHasMap(L, ch); const mapped = hasMap && fc.useMap; const fromMat = mapped && !fc.img;
   const url = mapped ? channelMapUrl(L, ch) : null;
-  const sub = fc.img ? fc.img.name : fromMat ? `${L.mat!.name} · material map` : ch === 'normal' ? ((fc as any).nc && (fc as any).nc.toLowerCase() !== '#8080ff' ? 'One colour ' + (fc as any).nc.toUpperCase() : 'Flat') + ' · drop a normal map here' : (ch === 'color' ? 'Plain colour' : 'Plain value') + ' · drop an image here';
+  const sub = fc.img ? fc.img.name : fromMat ? `${L.mat!.name} · material map` : ch === 'normal' ? ((fc as any).nc && (fc as any).nc.toLowerCase() !== '#8080ff' ? 'One color ' + (fc as any).nc.toUpperCase() : 'Flat') + ' · drop a normal map here' : (ch === 'color' ? 'Plain color' : 'Plain value') + ' · drop an image here';
   // a picture only when an image drives the channel: a plain value is shown by the control under the slot
   const thumb = url && procDisplayUrl(url) ? h('span.slot-thumb', {}, h('img', { src: procDisplayUrl(url), alt: '' })) : null;
-  const clear = fc.img ? h('button.ib.mini', { type: 'button', title: hasMaterialMap(L, ch) ? 'Remove the image (back to the material’s map)' : 'Remove the image (back to a ' + (ch === 'color' ? 'colour' : 'value') + ')', html: icon('close', 11) }) : null;
+  const clear = fc.img ? h('button.ib.mini', { type: 'button', title: hasMaterialMap(L, ch) ? 'Remove the image (back to the material’s map)' : 'Remove the image (back to a ' + (ch === 'color' ? 'color' : 'value') + ')', html: icon('close', 11) }) : null;
   clear?.addEventListener('click', (e) => { e.stopPropagation(); editLayer(L, 'channel map'); fc.img = null; if (!channelHasMap(L, ch)) fc.useMap = false; commitParamEdit(); changed(); render(); });
   // a material's map can be switched off for this channel (plain value) and back on
   const matTog = !fc.img && hasMaterialMap(L, ch) ? h('button.btn.small.ghost', { type: 'button', text: fc.useMap ? 'Value' : 'Texture', title: fc.useMap ? 'Use a plain value instead of the material’s map' : 'Use the material’s map' }) : null;
@@ -993,8 +993,8 @@ function channelSlot(L: FillLayer, ch: Ch, changed: () => void, S1: (label: stri
   // under the slot: the value when it is uniform, levels when an image drives a value channel
   let ctl: HTMLElement | null = null;
   if (!mapped && ch === 'color') ctl = h('div', {}, colorLinkRow(L, changed), colorLinkOf(L) ? colorLinkOffsets(L, changed, S1) : colorBlock(() => fc.v, (c) => { fc.v = c; changed(); }, () => editLayer(L, 'color'), () => { commitParamEdit(); bus.emit('layers'); }, FILL0.ch.color.v));
-  else if (!mapped && ch === 'normal') ctl = h('div.nrm-uni', {}, colorBlock(() => (fc as any).nc || '#8080ff', (c) => { (fc as any).nc = c; fc.on = true; changed(); }, () => editLayer(L, 'normal colour'), () => { commitParamEdit(); bus.emit('layers'); }, '#8080ff'),
-    h('div.dim.small', { text: 'One normal for the whole layer, like a colour: #8080FF is flat; more red tilts it right, more green up.' }));
+  else if (!mapped && ch === 'normal') ctl = h('div.nrm-uni', {}, colorBlock(() => (fc as any).nc || '#8080ff', (c) => { (fc as any).nc = c; fc.on = true; changed(); }, () => editLayer(L, 'normal color'), () => { commitParamEdit(); bus.emit('layers'); }, '#8080ff'),
+    h('div.dim.small', { text: 'One normal for the whole layer, like a color: #8080FF is flat; more red tilts it right, more green up.' }));
   else if (!mapped && ch !== 'normal') ctl = S1(CH_LABEL[ch], { min: 0, max: 1, def: (FILL0.ch as any)[ch].v, get: () => fc.v, set: (v: number) => (fc.v = v) });
   else if (mapped && ch !== 'color' && ch !== 'normal') ctl = channelLevels(L, ch, changed);
   return h('div.chblock', {}, slot, ctl || '');
@@ -1026,21 +1026,21 @@ function procSection(L: FillLayer, start: (l: string) => () => void, changed: ()
       st().stack ? btn('Edit in Material Lab', () => bus.emit('matlab-open', st().stack), 'small', 'Open this material’s layers in Material Lab') : ''));
   return section('Material settings', rows, { id: 'procmat' });
 }
-/** "Colour from": this layer's own colour, or another fill layer's (inherited, with offsets kept relative to it). */
+/** "Color from": this layer's own color, or another fill layer's (inherited, with offsets kept relative to it). */
 function colorLinkRow(L: FillLayer, changed: () => void) {
   const lk = colorLinkOf(L);
   const others = allLayers().filter((X) => X.type === 'fill' && X !== L) as FillLayer[];
-  return selectRow('Colour from', [{ v: '', l: 'Its own colour' }, ...others.map((X) => ({ v: String(X.id), l: X.name }))], () => (lk ? String(lk.from) : ''), (v: string) => {
-    editLayer(L, v ? 'inherit colour' : 'own colour');
+  return selectRow('Color from', [{ v: '', l: 'Its own color' }, ...others.map((X) => ({ v: String(X.id), l: X.name }))], () => (lk ? String(lk.from) : ''), (v: string) => {
+    editLayer(L, v ? 'inherit color' : 'own color');
     const c = L.fill.ch.color as any;
     if (v) c.link = { from: +v, hue: lk?.hue || 0, sat: lk?.sat || 0, val: lk?.val || 0 };
-    else { c.v = fillColorHex(L); delete c.link; }   // unlinking keeps the colour it had
+    else { c.v = fillColorHex(L); delete c.link; }   // unlinking keeps the color it had
     commitParamEdit(); L.fillDirty = true; changed(); render(); bus.emit('layers');
-  }, 'Take the base colour from another fill layer: change that layer’s colour and this one follows, keeping its own hue, saturation and value offsets');
+  }, 'Take the base color from another fill layer: change that layer’s color and this one follows, keeping its own hue, saturation and value offsets');
 }
 function colorLinkOffsets(L: FillLayer, changed: () => void, S1: (label: string, o: any) => HTMLElement) {
   const lk = colorLinkOf(L)!; const A = findLayer(lk.from)?.L;
-  const sw = h('span.link-sw', { style: { background: fillColorHex(L) } as any, title: 'The colour this layer paints' });
+  const sw = h('span.link-sw', { style: { background: fillColorHex(L) } as any, title: 'The color this layer paints' });
   const upd = () => { sw.style.background = fillColorHex(L); L.fillDirty = true; changed(); };
   return h('div.link-box', {},
     h('div.row', {}, sw, h('span.dim', { text: `Follows ${A ? A.name : 'a layer that is gone'}${lk.hue || lk.sat || lk.val ? ', shifted' : ''}.` })),

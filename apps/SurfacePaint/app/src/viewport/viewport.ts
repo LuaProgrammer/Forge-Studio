@@ -55,7 +55,7 @@ let renderPass: RenderPass; let bokehPass: BokehPass | null = null; let gradePas
 const black1 = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1); black1.needsUpdate = true;
 const postOn = () => { const p = S.disp.post; return !!p && (p.dof || p.grade || p.vignette > 0); };
 
-/** Alt+click a mask thumbnail: the 3D and 2D views show that layer's mask in grey until you Alt+click it again or
+/** Alt+click a mask thumbnail: the 3D and 2D views show that layer's mask in gray until you Alt+click it again or
  *  press Esc (or pick another view). */
 export const maskView = { L: null as Layer | null };
 let maskBadge: HTMLElement | null = null;
@@ -131,7 +131,7 @@ function aimSun(x: number, y: number) {
   setSunDirection(hit.n.clone().transformDirection(modelMesh.matrixWorld).normalize()); return true;
 }
 
-// ---- gizmo: a small sun on a dome around the model, with its path to the centre and the horizon ring
+// ---- gizmo: a small sun on a dome around the model, with its path to the center and the horizon ring
 const GIZMO_R = 2.15;
 const sunGizmo = new THREE.Group(); sunGizmo.visible = false; sunGizmo.renderOrder = 40;
 const sunSprite = (() => {
@@ -224,7 +224,7 @@ snap2D.rect = () => (canvas ? rects().r2 : null); snap2D.toUV = (x, y) => screen
 function zoom2D(r: DOMRect) { return pxPerUnit(v2, r); }
 export function screenToUV(x: number, y: number) { const { r2 } = rects(); return r2 ? toUV(v2, r2, x, y) : null; }
 export function uvToScreen(u: number, v: number) { const { r2 } = rects(); return r2 ? fromUV(v2, r2, u, v) : null; }
-/** Frame the texture: centred, fitted and straight again. */
+/** Frame the texture: centered, fitted and straight again. */
 export function frame2D() { frameNav(v2); requestRender(); }
 
 // ---------------------------------------------------------------- overlays
@@ -408,8 +408,8 @@ function showPolyFaces(faces: Set<number> | null, erase = false) {
   polyHiMat.color.set(erase ? PREFS.polyEraseColor : PREFS.polyColor); polyHi2Mat.color.set(erase ? PREFS.polyEraseColor : PREFS.polyColor); polyHiMat.opacity = PREFS.polyOpacity; polyHi2Mat.opacity = Math.min(1, PREFS.polyOpacity + 0.1); polyHi.visible = polyHi2.visible = true; requestRender();
 }
 // ---------------------------------------------------------------- Ctrl + drag a material: light up the part it would go on
-// Every face gets the ID colour at its centre (read once from the ID map); dragging over the model lights up all faces
-// of the colour under the cursor, in the polygon fill highlight colour.
+// Every face gets the ID color at its center (read once from the ID map); dragging over the model lights up all faces
+// of the color under the cursor, in the polygon fill highlight color.
 let idFaces: { map: unknown; geo: unknown; col: Uint32Array } | null = null; let dropKey = '';
 const ID_RES = 512; let idRT: ReturnType<typeof makeRT> | null = null;
 function faceIdColours(): Uint32Array | null {
@@ -426,7 +426,7 @@ function faceIdColours(): Uint32Array | null {
   }
   idFaces = { map, geo: g, col }; return col;
 }
-/** While a material is Ctrl+dragged over the model: light up the part (ID colour) under the cursor. Returns its colour. */
+/** While a material is Ctrl+dragged over the model: light up the part (ID color) under the cursor. Returns its color. */
 export function showDropPart(x: number, y: number): string | null {
   const hex = x < 0 ? null : idColorAtPoint(x, y); const col = hex ? faceIdColours() : null;
   if (!hex || !col) { if (dropKey) { dropKey = ''; showPolyFaces(null); } return hex; }
@@ -485,7 +485,7 @@ bus.on('tool', () => { pathHover.anchor = -1; pathHover.seg = -1; pathHover.at =
 bus.on('paths', () => rebuildPathVisual());
 function applyPrefColors() { lineFront.color.set(PREFS.pathColor); lineBack.color.set(PREFS.pathColor); anchorMat.color.set(PREFS.pointColor || PREFS.pathColor); anchorHidden.color.set(PREFS.pointColor || PREFS.pathColor); wireMat.opacity = PREFS.wireOpacity; wireMat.color.set(PREFS.wireColor || '#0b0b0b');
   if (v2.lines) { const lm = v2.lines.material as THREE.LineBasicMaterial; lm.color.set(PREFS.uvColor || '#ffffff'); lm.opacity = PREFS.uvOpacity ?? 0.22; }
-  // mirrored / radial copies of the cursor take the symmetry colour
+  // mirrored / radial copies of the cursor take the symmetry color
   const sc = new THREE.Color(PREFS.symColor || '#8db8ff').lerp(new THREE.Color(1, 1, 1), 0.25);
   rings.forEach((r, i) => { if (!i) return; (r.material as THREE.MeshBasicMaterial).color.copy(sc); ((r as any).sq.material as THREE.LineBasicMaterial).color.copy(sc); (alphaPrev[i].material as THREE.ShaderMaterial).uniforms.uCol.value.copy(sc); });
   requestRender(); }
@@ -544,14 +544,14 @@ function moveCursor2D(x: number, y: number) {
   if (on !== cursor2D.visible || on) { cursor2D.visible = on; requestRender(); }
 }
 
-// ---------------------------------------------------------------- bake visualisation
+// ---------------------------------------------------------------- bake visualization
 export const bakeView = { map: 'neutral' as string, showHP: true, showCage: false };
 // after a bake, keep showing the last baked map
 let wasBaking = false;
 bus.on('bake-progress', (running?: boolean) => { if (typeof running === 'boolean') noteBakeEnd(running); });
 function noteBakeEnd(running: boolean) { if (wasBaking && !running && bakeLive.map) { bakeView.map = bakeLive.map; bakeLive.map = ''; bus.emit('bake-view'); } wasBaking = running; requestRender(); }
 const neutralMat = new THREE.MeshStandardMaterial({ color: 0xc9c2a0, roughness: 0.7, metalness: 0 });
-/** Other texture sets in single-channel views: plain grey, so overlapping UVs don't show the wrong texture. */
+/** Other texture sets in single-channel views: plain gray, so overlapping UVs don't show the wrong texture. */
 const otherSetMat = new THREE.MeshBasicMaterial({ color: 0x3a3a3a });
 const hpPreview = new THREE.Group(); modelGroup.add(hpPreview);
 const cageMat = new THREE.MeshBasicMaterial({ color: 0x4f8fe6, transparent: true, opacity: 0.12, depthWrite: false, side: THREE.DoubleSide });
@@ -600,7 +600,7 @@ function ensureComposer(w: number, h: number) {
       fragmentShader: 'uniform sampler2D tDiffuse, tGlow; varying vec2 vUv; void main(){ vec4 b = texture2D(tDiffuse, vUv); gl_FragColor = vec4(b.rgb + texture2D(tGlow, vUv).rgb, b.a); }',
     }), 'tDiffuse');
     composer.addPass(mixPass);
-    // depth of field works on the linear image; colour grading and vignette after tone mapping, on what you see
+    // depth of field works on the linear image; color grading and vignette after tone mapping, on what you see
     bokehPass = new BokehPass(scene, camera, { focus: 4, aperture: 0.002, maxblur: 0.012 }); composer.addPass(bokehPass);
     composer.addPass(new OutputPass());
     gradePass = new ShaderPass(new THREE.ShaderMaterial({
@@ -628,7 +628,7 @@ function updatePost(w: number, hh: number) {
   if (bokehPass) {
     bokehPass.enabled = !!p?.dof;
     if (p?.dof) {
-      // focus: the model centre unless set, aperture as a share of a strong blur
+      // focus: the model center unless set, aperture as a share of a strong blur
       let f = p.focus; if (!f && M.model?.bbox) { const c = modelMesh.localToWorld(M.model.bbox.getCenter(new THREE.Vector3())); f = c.distanceTo(camera.position); }
       const u = (bokehPass as any).uniforms || (bokehPass as any).materialBokeh?.uniforms;
       if (u) { u.focus.value = f || 4; u.aperture.value = (p.aperture * 0.01) / Math.max(1, f || 4); u.maxblur.value = 0.012; }
@@ -770,7 +770,7 @@ const BRUSH_TOOLS = ['brush', 'eraser', 'stencil', 'clone', 'smudge', 'particle'
 const lazyR = () => (S.brush.lazy ? S.brush.lazyDist : S.brush.smoothing || 0);
 let lazySvg: SVGSVGElement | null = null;
 /** The lazy-mouse string from the brush to the cursor while painting, inside a dark circle showing how far the
- *  cursor can move before the brush follows (colour and strength in Preferences). */
+ *  cursor can move before the brush follows (color and strength in Preferences). */
 function drawLazy(bx: number, by: number, mx: number, my: number, hide = false) {
   if (!lazySvg) { lazySvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); lazySvg.setAttribute('class', 'poly-shape'); document.body.appendChild(lazySvg); }
   if (hide) { lazySvg.innerHTML = ''; return; }
@@ -1090,7 +1090,7 @@ function onPointerMove(e: PointerEvent) {
       panBy(v2, r2, e.clientX - gesture.x!, e.clientY - gesture.y!); gesture.x = e.clientX; gesture.y = e.clientY; requestRender();
     } else if (gesture.kind === 'rot2d') {
       const { r2 } = rects(); if (!r2) return;
-      // turn about the view's centre, following the cursor around it
+      // turn about the view's center, following the cursor around it
       rotMove(v2, r2, { rot: gesture.v!, a: gesture.v2! }, e.clientX, e.clientY, e.shiftKey); requestRender();
     } else if (gesture.kind === 'sunswing') {
       const d = S.disp; const dx = e.clientX - gesture.x!, dy = e.clientY - gesture.y!; gesture.x = e.clientX; gesture.y = e.clientY;

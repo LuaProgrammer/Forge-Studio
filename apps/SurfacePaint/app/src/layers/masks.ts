@@ -1,5 +1,5 @@
 // Mask stacks: each layer mask starts white or black and runs its effects bottom to top
-// (paint, fill, generator, levels, filter, colour selection, compare mask).
+// (paint, fill, generator, levels, filter, color selection, compare mask).
 import { filterTexture } from './contentfx';
 /** Mask filters that run through the layer-effect filters (see contentfx). */
 export const NEW_MASK_FILTERS = new Set(['highpass', 'posterize', 'edge', 'emboss', 'grain', 'pixelate', 'sharpen', 'warp', 'bevel', 'stylize', 'transform', 'slopeblur', 'pertile', 'grow', 'mirror']);
@@ -59,7 +59,7 @@ let genTmp: RT | null = null;
 export const GEN_INPUTS = [{ v: '', l: 'None' }, { v: 'bake:curvature', l: 'Curvature (baked)' }, { v: 'bake:ao', l: 'Ambient occlusion (baked)' }, { v: 'bake:thickness', l: 'Thickness (baked)' }, { v: 'bake:height', l: 'Height (baked)' }, { v: 'img', l: 'Picture from the Library' }];
 /** Does this generator read another layer's mask? (then it updates when that mask does) */
 export const genInputLayer = (e: MaskEffect): number | null => (e.type === 'generator' && typeof e.p.inSrc === 'string' && e.p.inSrc.startsWith('layer:') ? +e.p.inSrc.slice(6) : null);
-/** A generator's image input, ready as grey in UV space (null: none, or not loaded yet). */
+/** A generator's image input, ready as gray in UV space (null: none, or not loaded yet). */
 function genInput(L: Layer, e: MaskEffect, guard: Set<number>): RT | null {
   const p = e.p; const src: string = p.inSrc || ''; if (!src) return null;
   let tex: THREE.Texture | null = null; let tile = false, lum = false;
@@ -93,7 +93,7 @@ export async function warmGenerators(types: number[]) {
     warmMats.push(m);  // kept: disposing would drop the program
     const me = new THREE.Mesh(uvMesh.geometry, m); me.frustumCulled = false; scene.add(me);
   }
-  // generators draw into textures (linear colour, no tone mapping): prepare them for that, not for the screen. The
+  // generators draw into textures (linear color, no tone mapping): prepare them for that, not for the screen. The
   // program settings are taken when compileAsync is called, so the target can be put back straight away.
   if (!warmRT) warmRT = makeRT(4, 4);
   const back = renderer.getRenderTarget(); renderer.setRenderTarget(warmRT);
@@ -168,7 +168,7 @@ function renderInk(p: any, target: RT, diag: number) {
   renderUV(matInk, target, inkMesh);
 }
 
-/** The effect's own grey image (value in R, coverage in A); null when the effect works on the stack below. */
+/** The effect's own gray image (value in R, coverage in A); null when the effect works on the stack below. */
 function effectSource(L: Layer, e: MaskEffect, guard: Set<number>): RT | null {
   if (e.type === 'paint') return e.rts.m || null;
   if (e.type === 'compare') {
@@ -310,7 +310,7 @@ export function evalMask(L: Layer, guard = new Set<number>()) {
   m.dirty = false; L.thumbDirty = true;
 }
 
-/** Any generators or colour selections that read mesh maps need recomputing after a bake. */
+/** Any generators or color selections that read mesh maps need recomputing after a bake. */
 export function invalidateMeshMapEffects(layers: Layer[]) {
   for (const L of layers) for (const e of L.mask?.effects || []) if (e.type === 'generator' || e.type === 'colorsel') { e.srcDirty = true; if (L.mask) L.mask.dirty = true; }
 }

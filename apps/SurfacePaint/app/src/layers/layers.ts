@@ -179,11 +179,11 @@ export function renderFill(L: FillLayer): boolean {
   L.thumbDirty = true;
   return ready;
 }
-// ---- inherited colour: a fill layer can take its base colour from another fill layer, shifted by its own offsets
+// ---- inherited color: a fill layer can take its base color from another fill layer, shifted by its own offsets
 export interface ColorLink { from: number; hue: number; sat: number; val: number }
 export const colorLinkOf = (L: FillLayer): ColorLink | null => ((L.fill.ch.color as any).link as ColorLink) || null;
-/** The base colour a fill layer paints: its own, or the linked layer's with this layer's hue / saturation / value
- *  offsets (links can chain; a loop falls back to the layer's own colour). */
+/** The base color a fill layer paints: its own, or the linked layer's with this layer's hue / saturation / value
+ *  offsets (links can chain; a loop falls back to the layer's own color). */
 export function fillColorHex(L: FillLayer, seen: Set<number> = new Set()): string {
   const lk = colorLinkOf(L); if (!lk || seen.has(L.id)) return L.fill.ch.color.v;
   seen.add(L.id);
@@ -199,7 +199,7 @@ export function fillColorHex(L: FillLayer, seen: Set<number> = new Set()): strin
   const hx = (x: number) => Math.round(Math.min(1, Math.max(0, x)) * 255).toString(16).padStart(2, '0');
   return '#' + hx(f(5)) + hx(f(3)) + hx(f(1));
 }
-/** Fill layers whose linked colour changed get redrawn (called before compositing). */
+/** Fill layers whose linked color changed get redrawn (called before compositing). */
 export function refreshColorLinks(): boolean {
   let any = false;
   for (const X of allLayers()) {

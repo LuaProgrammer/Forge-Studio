@@ -1,4 +1,4 @@
-// Each tool family keeps its own brush settings and brush material: the Path tool's colour, height, size and spacing
+// Each tool family keeps its own brush settings and brush material: the Path tool's color, height, size and spacing
 // never change the Brush tool's, and the other way round. The live values stay in S.brush / S.ch (everything reads
 // them); switching family stores them and brings the other family's back.
 import { S, ToolId } from '../core/state';

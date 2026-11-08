@@ -140,7 +140,7 @@ export async function deliver(folder: string, pending: { name: string; data: Blo
       const info = await api.info().catch(() => null);
       try {
         const r = await api.browseFolder(`Save ${files.length === 1 ? files[0].name : files.length + ' files'} in…`, exportTarget.dir || info?.exports || null);
-        if (!r.path) { toast('Export cancelled'); return; }
+        if (!r.path) { toast('Export canceled'); return; }
         exportTarget.dir = r.path.replace(/\//g, info?.platform === 'win32' ? '\\' : '/'); saveExportTarget();
       } catch { /* no folder picker here (browser): the chosen folder it is */ }
     }

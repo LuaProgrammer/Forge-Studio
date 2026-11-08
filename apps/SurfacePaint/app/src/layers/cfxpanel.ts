@@ -28,7 +28,7 @@ export function cfxSections(L: Layer, rerender: () => void): HTMLElement[] {
     const kids: HTMLElement[] = [];
     if (e.type === 'hsl') kids.push(S1(e, 'Hue', 'hue', { min: -0.5, max: 0.5, step: 0.005, fmt: (v) => Math.round(v * 360) + '°' }), S1(e, 'Saturation', 'sat', { min: 0, max: 2, fmt: pct }), S1(e, 'Lightness', 'light', { min: -1, max: 1, fmt: pct }));
     if (e.type === 'levels') {
-      // which part of the colour: all of it, or only red, green or blue (the histogram shows that part)
+      // which part of the color: all of it, or only red, green or blue (the histogram shows that part)
       const comp = () => (e.p.comp || 'rgb') as 'rgb' | 'r' | 'g' | 'b';
       kids.push(chSel(e),
         seg([{ v: 'rgb', l: 'RGB' }, { v: 'r', l: 'R' }, { v: 'g', l: 'G' }, { v: 'b', l: 'B' }], comp, (v) => { editLayer(L, 'layer effect'); e.p.comp = v; commitParamEdit(); markAll(); rerender(); }, 'Component'),
@@ -52,7 +52,7 @@ export function cfxSections(L: Layer, rerender: () => void): HTMLElement[] {
     return h('div.cfx-card' + (e.on ? '' : '.off'), {}, head, ...kids);
   });
   return [section('Layer effects', [
-    note(list.length ? 'Applied top to bottom to this layer’s own paint or fill, before it blends with the layers below.' : 'Filters on this layer’s own content: colour correction, levels, blur, sharpen, warp. They do not touch the mask.', 'dim'),
+    note(list.length ? 'Applied top to bottom to this layer’s own paint or fill, before it blends with the layers below.' : 'Filters on this layer’s own content: color correction, levels, blur, sharpen, warp. They do not touch the mask.', 'dim'),
     ...cards,
     addFilterBtn(L, rerender),
   ], { id: 'cfx' })];

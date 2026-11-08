@@ -6,7 +6,7 @@ import { Graph } from './engine';
 import { getTex } from '../core/textures';
 import { GENS, GEN_BY, genDefaults, buildGen, LTYPE, BLENDS, CHS, num, int, col, sel, seed, defaultsOf, sourceOf, newLayer, graphHook, type PSpec, type Ch } from './stack';
 
-/** What flows along a wire: a grey value or a colour. 'same': whatever comes into the node's first input. */
+/** What flows along a wire: a gray value or a color. 'same': whatever comes into the node's first input. */
 export type Sock = 'gray' | 'color';
 export interface GIn { k: string; label: string; kind: Sock | 'any'; opt?: boolean }
 export interface GNodeDef {
@@ -17,16 +17,16 @@ export interface GNodeDef {
 }
 export interface GNode { id: number; type: string; x: number; y: number; p: Record<string, any>; name?: string }
 export interface GLink { from: number; to: number; in: string }
-/** A group of nodes (Designer's frames): drawn round its nodes, moved with them, named and coloured. */
+/** A group of nodes (Designer's frames): drawn round its nodes, moved with them, named and colored. */
 export interface GFrame { id: number; name: string; color: string; nodes: number[] }
 export interface GraphDoc { nodes: GNode[]; links: GLink[]; next: number; frames?: GFrame[] }
 export const OUT_INS: { k: Ch | 'normal'; label: string; kind: Sock }[] = [
-  { k: 'color', label: 'Base colour', kind: 'color' }, { k: 'rough', label: 'Roughness', kind: 'gray' }, { k: 'metal', label: 'Metallic', kind: 'gray' },
+  { k: 'color', label: 'Base color', kind: 'color' }, { k: 'rough', label: 'Roughness', kind: 'gray' }, { k: 'metal', label: 'Metallic', kind: 'gray' },
   { k: 'height', label: 'Height', kind: 'gray' }, { k: 'ao', label: 'Occlusion', kind: 'gray' }, { k: 'normal', label: 'Normal', kind: 'color' }];
 
 const A: GIn = { k: 'a', label: 'In', kind: 'any' };
 const G: GIn = { k: 'a', label: 'In', kind: 'gray' };
-const C: GIn = { k: 'a', label: 'Colour', kind: 'color' };
+const C: GIn = { k: 'a', label: 'Color', kind: 'color' };
 const grey = (g: Graph, x: number | undefined, def = 0.5) => x ?? g.constant(def);
 /** Levels' mid point (older graphs kept a gamma instead). */
 export const levelsMid = (p: Record<string, any>) => p.mid ?? (p.gamma ? Math.pow(0.5, 1 / p.gamma) : 0.5);
@@ -35,13 +35,13 @@ const lp = (t: string, drop: string[] = []) => (LTYPE.get(t as any)?.params || [
 
 export const NODES: GNodeDef[] = [
   // inputs
-  { type: 'color', label: 'Colour', cat: 'Inputs', icon: 'palette', desc: 'One colour', ins: [], out: 'color', params: [col('c', 'Colour', '#8a8a8a')], build: (g, _i, p) => g.constant(p.c || '#8a8a8a') },
-  { type: 'value', label: 'Value', cat: 'Inputs', icon: 'levels', desc: 'One grey value', ins: [], out: 'gray', params: [num('v', 'Value', 0.5, 0, 1)], build: (g, _i, p) => g.constant(+(p.v ?? 0.5)) },
+  { type: 'color', label: 'Color', cat: 'Inputs', icon: 'palette', desc: 'One color', ins: [], out: 'color', params: [col('c', 'Color', '#8a8a8a')], build: (g, _i, p) => g.constant(p.c || '#8a8a8a') },
+  { type: 'value', label: 'Value', cat: 'Inputs', icon: 'levels', desc: 'One gray value', ins: [], out: 'gray', params: [num('v', 'Value', 0.5, 0, 1)], build: (g, _i, p) => g.constant(+(p.v ?? 0.5)) },
   { type: 'image', label: 'Picture', cat: 'Inputs', icon: 'texture', desc: 'A picture from the Library or your computer, repeated across the tile', ins: [], out: 'color',
     params: [int('rep', 'Repeat', 1, 1, 16), { k: 'tile', label: 'Hide the seams', kind: 'bool', def: false, title: 'Blend the picture across the tile edges so it repeats without a line' }],
     build: (g, _i, p) => { let im = g.image(p.picUrl ? getTex(p.picUrl) : null, [p.rep || 1, p.rep || 1]); if (p.tile) im = g.seam(im, 0.18, 0.6); return im; } },
   { type: 'material', label: 'Material channel', cat: 'Inputs', icon: 'sphere', desc: 'One channel of a procedural material', ins: [], out: 'same',
-    params: [sel('procId', 'Material', 'bricks', []), sel('ch', 'Channel', 'color', CHS.map((c) => ({ v: c, l: ({ color: 'Base colour', rough: 'Roughness', metal: 'Metallic', height: 'Height', ao: 'Occlusion' } as any)[c] }))), int('rep', 'Repeat', 1, 1, 16)],
+    params: [sel('procId', 'Material', 'bricks', []), sel('ch', 'Channel', 'color', CHS.map((c) => ({ v: c, l: ({ color: 'Base color', rough: 'Roughness', metal: 'Metallic', height: 'Height', ao: 'Occlusion' } as any)[c] }))), int('rep', 'Repeat', 1, 1, 16)],
     build: (g, _i, p) => { const L = newLayer('material'); Object.assign(L.p, { src: 'proc', procId: p.procId, rep: p.rep || 1 }); const o = sourceOf(g, L); return o[(p.ch || 'color') as Ch] ?? g.constant(p.ch === 'color' ? '#808080' : 0.5); } },
   // generators: one card per generator; they share this node type
   { type: 'gradient', label: 'Gradient', cat: 'Generators', icon: 'gen', desc: 'Linear, mirrored, axial, radial or circular gradients, turned and repeated', ins: [], out: 'gray',
@@ -53,12 +53,12 @@ export const NODES: GNodeDef[] = [
     build: (g, _i, p) => g.shape(p.mode ?? 1, { tile: p.tile, size: p.size, rot: p.rot, v: p.waves }) },
   { type: 'gen', label: 'Generator', cat: 'Generators', icon: 'gen', desc: 'A pattern or noise', ins: [], out: 'gray', params: [], build: (g, _i, p) => buildGen(g, p.gen || { id: 'tile', p: {} }) },
   // adjust
-  { type: 'levels', label: 'Levels', cat: 'Adjust', icon: 'levels', desc: 'Black, mid and white points in, black and white out (colours channel by channel)', ins: [A], out: 'same',
-    params: [num('lo', 'In black', 0, 0, 1), num('mid', 'In mid', 0.5, 0.01, 0.99, { title: 'Where the mid grey sits between the black and white points' }), num('hi', 'In white', 1, 0, 1),
+  { type: 'levels', label: 'Levels', cat: 'Adjust', icon: 'levels', desc: 'Black, mid and white points in, black and white out (colors channel by channel)', ins: [A], out: 'same',
+    params: [num('lo', 'In black', 0, 0, 1), num('mid', 'In mid', 0.5, 0.01, 0.99, { title: 'Where the mid gray sits between the black and white points' }), num('hi', 'In white', 1, 0, 1),
       num('outLo', 'Out black', 0, 0, 1), num('outHi', 'Out white', 1, 0, 1), { k: 'inv', label: 'Invert', kind: 'bool', def: false }],
     build: (g, i, p) => g.levels2(grey(g, i.a), { lo: p.lo ?? 0, hi: p.hi ?? 1, mid: levelsMid(p), outLo: p.outLo ?? 0, outHi: p.outHi ?? 1, inv: !!p.inv }) },
   { type: 'autolevels', label: 'Auto levels', cat: 'Adjust', icon: 'levels', desc: 'Stretch the darkest value to black and the lightest to white', ins: [A], out: 'same', params: [], build: (g, i) => g.autoLevels(grey(g, i.a)) },
-  { type: 'hscan', label: 'Histogram scan', cat: 'Adjust', icon: 'levels', desc: 'A mask from a grey: where it cuts (position) and how hard (contrast)', ins: [G], out: 'gray',
+  { type: 'hscan', label: 'Histogram scan', cat: 'Adjust', icon: 'levels', desc: 'A mask from a gray: where it cuts (position) and how hard (contrast)', ins: [G], out: 'gray',
     params: [num('pos', 'Position', 0.5, 0, 1), num('con', 'Contrast', 0.5, 0, 1)], build: (g, i, p) => g.adj(grey(g, i.a), 0, [p.pos ?? 0.5, p.con ?? 0.5]) },
   { type: 'hrange', label: 'Histogram range', cat: 'Adjust', icon: 'levels', desc: 'Squeeze the values into a narrower range, and move it', ins: [G], out: 'gray',
     params: [num('range', 'Range', 0.5, 0, 1), num('pos', 'Position', 0.5, 0, 1)], build: (g, i, p) => g.adj(grey(g, i.a), 1, [p.range ?? 0.5, p.pos ?? 0.5]) },
@@ -68,54 +68,54 @@ export const NODES: GNodeDef[] = [
     params: [num('t', 'Threshold', 0.5, 0, 1)], build: (g, i, p) => g.adj(grey(g, i.a), 3, [p.t ?? 0.5]) },
   { type: 'clamp', label: 'Clamp', cat: 'Adjust', icon: 'levels', desc: 'Keep the values between a minimum and a maximum', ins: [A], out: 'same',
     params: [num('min', 'Minimum', 0, 0, 1), num('max', 'Maximum', 1, 0, 1)], build: (g, i, p) => g.adj(grey(g, i.a), 4, [p.min ?? 0, p.max ?? 1]) },
-  { type: 'quantize', label: 'Quantize', cat: 'Adjust', icon: 'levels', desc: 'Only a few steps of grey (or of each colour channel)', ins: [A], out: 'same',
+  { type: 'quantize', label: 'Quantize', cat: 'Adjust', icon: 'levels', desc: 'Only a few steps of gray (or of each color channel)', ins: [A], out: 'same',
     params: [int('steps', 'Steps', 4, 2, 32)], build: (g, i, p) => g.adj(grey(g, i.a), 5, [p.steps ?? 4]) },
   { type: 'pow', label: 'Pow', cat: 'Adjust', icon: 'levels', desc: 'Raise the values to a power: above 1 darkens the mid tones, below 1 lightens them', ins: [A], out: 'same',
     params: [num('e', 'Exponent', 2, 0.1, 8)], build: (g, i, p) => g.adj(grey(g, i.a), 6, [p.e ?? 2]) },
   { type: 'contrast', label: 'Contrast / luminosity', cat: 'Adjust', icon: 'levels', desc: 'More or less contrast, lighter or darker', ins: [A], out: 'same',
     params: [num('con', 'Contrast', 0, -1, 1), num('lum', 'Luminosity', 0, -1, 1)], build: (g, i, p) => g.adj(grey(g, i.a), 7, [p.con ?? 0, p.lum ?? 0]) },
-  { type: 'colormask', label: 'Colour to mask', cat: 'Adjust', icon: 'palette', desc: 'White where the colour is close to the one you pick', ins: [C], out: 'gray',
-    params: [col('c', 'Colour', '#808080'), num('range', 'Range', 0.15, 0, 1), num('soft', 'Softness', 0.1, 0, 1)], build: (g, i, p) => g.adj(i.a ?? g.constant('#808080'), 8, [p.range ?? 0.15, p.soft ?? 0.1], undefined, p.c || '#808080') },
-  { type: 'highpass', label: 'Highpass', cat: 'Adjust', icon: 'levels', desc: 'Only the fine detail, round a mid grey', ins: [G], out: 'gray',
+  { type: 'colormask', label: 'Color to mask', cat: 'Adjust', icon: 'palette', desc: 'White where the color is close to the one you pick', ins: [C], out: 'gray',
+    params: [col('c', 'Color', '#808080'), num('range', 'Range', 0.15, 0, 1), num('soft', 'Softness', 0.1, 0, 1)], build: (g, i, p) => g.adj(i.a ?? g.constant('#808080'), 8, [p.range ?? 0.15, p.soft ?? 0.1], undefined, p.c || '#808080') },
+  { type: 'highpass', label: 'Highpass', cat: 'Adjust', icon: 'levels', desc: 'Only the fine detail, round a mid gray', ins: [G], out: 'gray',
     params: [num('r', 'Radius', 0.02, 0.001, 0.2), num('k', 'Strength', 2, 0.1, 10)], build: (g, i, p) => { const a = grey(g, i.a); return g.hipass(a, g.blur(a, p.r ?? 0.02), p.k ?? 2); } },
   { type: 'invert', label: 'Invert', cat: 'Adjust', icon: 'invert', desc: 'Black becomes white', ins: [A], out: 'same', params: [], build: (g, i) => g.invert(grey(g, i.a)) },
-  { type: 'grayscale', label: 'Greyscale', cat: 'Adjust', icon: 'levels', desc: 'The brightness of a colour', ins: [C], out: 'gray', params: [], build: (g, i) => g.levels(i.a ?? g.constant('#808080'), 0, 1, { ch: 4 }) },
-  { type: 'gradmap', label: 'Gradient map', cat: 'Adjust', icon: 'palette', desc: 'Colour a grey value through a gradient', ins: [G], out: 'color',
+  { type: 'grayscale', label: 'Grayscale', cat: 'Adjust', icon: 'levels', desc: 'The brightness of a color', ins: [C], out: 'gray', params: [], build: (g, i) => g.levels(i.a ?? g.constant('#808080'), 0, 1, { ch: 4 }) },
+  { type: 'gradmap', label: 'Gradient map', cat: 'Adjust', icon: 'palette', desc: 'Color a gray value through a gradient', ins: [G], out: 'color',
     params: [{ k: 'stops', label: 'Gradient', kind: 'stops', def: [[0, '#2a2420'], [1, '#c8b8a0']] }],
     build: (g, i, p) => g.gradmap(grey(g, i.a), (p.stops || [[0, '#000000'], [1, '#ffffff']]).slice().sort((a: any, b: any) => a[0] - b[0]), p.stopsSmooth || 0) },
-  { type: 'hsl', label: 'Hue / saturation', cat: 'Adjust', icon: 'palette', desc: 'Shift a colour', ins: [C], out: 'color', params: lp('hsl'), build: (g, i, p) => g.vary(i.a ?? g.constant('#808080'), g.constant(1), (p.hue ?? 0) * 2, p.sat ?? 0, p.val ?? 0) },
-  { type: 'vary', label: 'Colour variation', cat: 'Adjust', icon: 'gen', desc: 'Uneven colour, from a noise (or the grey you link into By)', ins: [C, { k: 'by', label: 'By', kind: 'gray', opt: true }], out: 'color',
+  { type: 'hsl', label: 'Hue / saturation', cat: 'Adjust', icon: 'palette', desc: 'Shift a color', ins: [C], out: 'color', params: lp('hsl'), build: (g, i, p) => g.vary(i.a ?? g.constant('#808080'), g.constant(1), (p.hue ?? 0) * 2, p.sat ?? 0, p.val ?? 0) },
+  { type: 'vary', label: 'Color variation', cat: 'Adjust', icon: 'gen', desc: 'Uneven color, from a noise (or the gray you link into By)', ins: [C, { k: 'by', label: 'By', kind: 'gray', opt: true }], out: 'color',
     params: lp('variation', ['rough']), build: (g, i, p) => g.vary(i.a ?? g.constant('#808080'), i.by ?? g.noise(p.scale || 4, 6, 0.55, p.seed || 0), p.hue ?? 0, p.sat ?? 0, p.val ?? 0) },
   // channels
-  { type: 'extract', label: 'Channel extract', cat: 'Channels', icon: 'palette', desc: 'One channel of a colour as grey (red, green, blue or the brightness)', ins: [C], out: 'gray',
+  { type: 'extract', label: 'Channel extract', cat: 'Channels', icon: 'palette', desc: 'One channel of a color as gray (red, green, blue or the brightness)', ins: [C], out: 'gray',
     params: [sel('ch', 'Channel', 0, [{ v: 0, l: 'Red' }, { v: 1, l: 'Green' }, { v: 2, l: 'Blue' }, { v: 4, l: 'Brightness' }])], build: (g, i, p) => g.levels(i.a ?? g.constant('#808080'), 0, 1, { ch: p.ch ?? 0 }) },
-  { type: 'merge', label: 'RGB merge', cat: 'Channels', icon: 'palette', desc: 'Three greys into the red, green and blue of one colour', ins: [{ k: 'r', label: 'Red', kind: 'gray' }, { k: 'g', label: 'Green', kind: 'gray' }, { k: 'b', label: 'Blue', kind: 'gray' }], out: 'color',
+  { type: 'merge', label: 'RGB merge', cat: 'Channels', icon: 'palette', desc: 'Three grays into the red, green and blue of one color', ins: [{ k: 'r', label: 'Red', kind: 'gray' }, { k: 'g', label: 'Green', kind: 'gray' }, { k: 'b', label: 'Blue', kind: 'gray' }], out: 'color',
     params: [], build: (g, i) => g.merge(grey(g, i.r, 0), grey(g, i.g, 0), grey(g, i.b, 0)) },
   { type: 'switch', label: 'Switch', cat: 'Channels', icon: 'link', desc: 'Pass on one of two inputs', ins: [{ k: 'a', label: 'Input 1', kind: 'any' }, { k: 'b', label: 'Input 2', kind: 'any' }], out: 'same',
     params: [sel('pick', 'Use', 0, [{ v: 0, l: 'Input 1' }, { v: 1, l: 'Input 2' }])], build: (g, i, p) => (p.pick === 1 ? i.b : i.a) ?? i.a ?? i.b ?? g.constant(0.5) },
   // filters
   { type: 'dirblur', label: 'Directional blur', cat: 'Filters', icon: 'filter', desc: 'Smear along one direction', ins: [A], out: 'same',
     params: [num('angle', 'Angle', 0, 0, 360), num('dist', 'Distance', 0.03, 0, 0.3)], build: (g, i, p) => g.dirBlur(grey(g, i.a), p.angle ?? 0, p.dist ?? 0.03) },
-  { type: 'dirwarp', label: 'Directional warp', cat: 'Filters', icon: 'filter', desc: 'Push along one direction, as far as a grey says (a noise, or the grey linked into By)', ins: [A, { k: 'by', label: 'By', kind: 'gray', opt: true }], out: 'same',
+  { type: 'dirwarp', label: 'Directional warp', cat: 'Filters', icon: 'filter', desc: 'Push along one direction, as far as a gray says (a noise, or the gray linked into By)', ins: [A, { k: 'by', label: 'By', kind: 'gray', opt: true }], out: 'same',
     params: [num('angle', 'Angle', 0, 0, 360), num('amount', 'Amount', 0.05, -0.3, 0.3), int('scale', 'Noise scale', 6, 1, 64), seed()],
     build: (g, i, p) => g.dirWarp(grey(g, i.a), i.by ?? g.noise(p.scale || 6, 4, 0.5, p.seed || 0), p.angle ?? 0, p.amount ?? 0.05) },
-  { type: 'emboss', label: 'Emboss', cat: 'Filters', icon: 'raised', desc: 'Light a height from one side, over the input (or a mid grey)', ins: [{ k: 'a', label: 'In', kind: 'any', opt: true }, { k: 'h', label: 'Height', kind: 'gray' }], out: 'same',
+  { type: 'emboss', label: 'Emboss', cat: 'Filters', icon: 'raised', desc: 'Light a height from one side, over the input (or a mid gray)', ins: [{ k: 'a', label: 'In', kind: 'any', opt: true }, { k: 'h', label: 'Height', kind: 'gray' }], out: 'same',
     params: [num('angle', 'Light angle', 135, 0, 360), num('int', 'Intensity', 1, 0, 10), col('hi', 'Highlight', '#ffffff'), col('lo', 'Shadow', '#000000')],
     build: (g, i, p) => g.emboss(i.a, grey(g, i.h), { angle: p.angle, intensity: p.int, hi: p.hi, lo: p.lo }) },
   { type: 'edges', label: 'Edge detect', cat: 'Filters', icon: 'filter', desc: 'White where the input changes quickly', ins: [A], out: 'gray',
     params: [num('w', 'Width', 0.003, 0.0005, 0.03), num('k', 'Strength', 4, 0.5, 20)], build: (g, i, p) => g.edges(grey(g, i.a), p.w ?? 0.003, p.k ?? 4) },
   { type: 'swirl', label: 'Swirl', cat: 'Filters', icon: 'filter', desc: 'Twist round a point', ins: [A], out: 'same',
-    params: [num('amount', 'Amount', 3, -12, 12), num('r', 'Radius', 0.5, 0.05, 1), num('cx', 'Centre X', 0.5, 0, 1), num('cy', 'Centre Y', 0.5, 0, 1)], build: (g, i, p) => g.swirl(grey(g, i.a), p.amount ?? 3, p.r ?? 0.5, p.cx ?? 0.5, p.cy ?? 0.5) },
+    params: [num('amount', 'Amount', 3, -12, 12), num('r', 'Radius', 0.5, 0.05, 1), num('cx', 'Center X', 0.5, 0, 1), num('cy', 'Center Y', 0.5, 0, 1)], build: (g, i, p) => g.swirl(grey(g, i.a), p.amount ?? 3, p.r ?? 0.5, p.cx ?? 0.5, p.cy ?? 0.5) },
   { type: 'sharpen', label: 'Sharpen', cat: 'Filters', icon: 'filter', desc: 'Crisper detail', ins: [A], out: 'same',
     params: [num('r', 'Radius', 0.004, 0.0005, 0.03), num('k', 'Amount', 1, 0, 5)], build: (g, i, p) => g.sharpen(grey(g, i.a), p.r ?? 0.004, p.k ?? 1) },
   { type: 'maketile', label: 'Make it tile', cat: 'Filters', icon: 'grid', desc: 'Blend across the edges so a picture repeats without a seam', ins: [A], out: 'same',
     params: [num('w', 'Blend width', 0.18, 0.02, 0.45), num('irr', 'Irregular edge', 0.6, 0, 1)], build: (g, i, p) => g.seam(grey(g, i.a), p.w ?? 0.18, p.irr ?? 0.6) },
   { type: 'blur', label: 'Blur', cat: 'Filters', icon: 'filter', desc: 'Soften', ins: [A], out: 'same', params: lp('blur'), build: (g, i, p) => g.blur(grey(g, i.a), p.radius || 0.005) },
-  { type: 'warp', label: 'Warp', cat: 'Filters', icon: 'filter', desc: 'Bend with a noise, or with the grey you link into By', ins: [A, { k: 'by', label: 'By', kind: 'gray', opt: true }], out: 'same',
+  { type: 'warp', label: 'Warp', cat: 'Filters', icon: 'filter', desc: 'Bend with a noise, or with the gray you link into By', ins: [A, { k: 'by', label: 'By', kind: 'gray', opt: true }], out: 'same',
     params: [int('scale', 'Noise scale', 6, 1, 64), num('amount', 'Amount', 0.03, 0, 0.3), seed()], build: (g, i, p) => g.warp(grey(g, i.a), i.by ?? g.noise(p.scale || 6, 4, 0.5, p.seed || 0), p.amount || 0.03) },
   { type: 'slopeblur', label: 'Slope blur', cat: 'Filters', icon: 'filter', desc: 'Smear downhill along a slope (link one into Slope, or it uses its own)', ins: [A, { k: 'slope', label: 'Slope', kind: 'gray', opt: true }], out: 'same',
     params: lp('slopeblur', ['from', 'ref']), build: (g, i, p) => g.tilefx('slopeblur', grey(g, i.a), { ...p, from: 0 }, { slope: i.slope }) },
-  { type: 'pertile', label: 'Per-tile variation', cat: 'Filters', icon: 'gen', desc: 'Every separate shape its own brightness, colour or tilt (shapes from Shapes, or from itself)', ins: [A, { k: 'shapes', label: 'Shapes', kind: 'gray', opt: true }], out: 'same',
+  { type: 'pertile', label: 'Per-tile variation', cat: 'Filters', icon: 'gen', desc: 'Every separate shape its own brightness, color or tilt (shapes from Shapes, or from itself)', ins: [A, { k: 'shapes', label: 'Shapes', kind: 'gray', opt: true }], out: 'same',
     params: lp('pertile', ['shapes']), build: (g, i, p) => g.tilefx('pertile', grey(g, i.a), p, { shapes: i.shapes }) },
   { type: 'grow', label: 'Grow / shrink', cat: 'Filters', icon: 'filter', desc: 'Thicker or thinner light shapes, or outlines', ins: [G], out: 'gray', params: lp('grow'), build: (g, i, p) => g.tilefx('grow', grey(g, i.a), p) },
   { type: 'bevel', label: 'Bevel', cat: 'Filters', icon: 'filter', desc: 'Round or chamfer the edges of raised shapes', ins: [G], out: 'gray', params: lp('bevel'), build: (g, i, p) => g.tilefx('bevelsdf', grey(g, i.a), p) },
@@ -150,7 +150,7 @@ export function newNode(doc: GraphDoc, type: string, x: number, y: number, p: Re
   if (type === 'gen' && !n.p.gen) n.p.gen = { id: 'tile', p: genDefaults('tile') };
   doc.nodes.push(n); return n;
 }
-/** A new graph: a generator through a gradient into the base colour, and into the height. */
+/** A new graph: a generator through a gradient into the base color, and into the height. */
 export function newGraph(): GraphDoc {
   const d: GraphDoc = { nodes: [], links: [], next: 1 };
   const t = newNode(d, 'gen', 0, 0, { gen: { id: 'tile', p: genDefaults('tile') } });
@@ -166,7 +166,7 @@ export function makesLoop(d: GraphDoc, from: number, to: number) {
   while (st.length) { const x = st.pop()!; if (x === to) return true; if (seen.has(x)) continue; seen.add(x); for (const l of d.links) if (l.to === x) st.push(l.from); }
   return false;
 }
-/** What a node puts out: grey or colour ('same' nodes follow their first input). */
+/** What a node puts out: gray or color ('same' nodes follow their first input). */
 export function outKind(d: GraphDoc, id: number, seen = new Set<number>()): Sock {
   const n = d.nodes.find((x) => x.id === id); const def = n && NODE_BY.get(n.type); if (!n || !def) return 'gray';
   if (def.out === 'gray' || def.out === 'color') return def.out;
@@ -189,7 +189,7 @@ export function compileGraph(d: GraphDoc, g: Graph, want: number[] = []) {
     const ins: Record<string, number | undefined> = {};
     for (const s of def.ins) {
       const l = linkInto(d, id, s.k); let v = l ? build(l.from) : undefined;
-      // a colour into a grey input: its brightness
+      // a color into a gray input: its brightness
       if (v != null && s.kind === 'gray' && outKind(d, l!.from) === 'color') v = g.levels(v, 0, 1, { ch: 4 });
       ins[s.k] = v;
     }

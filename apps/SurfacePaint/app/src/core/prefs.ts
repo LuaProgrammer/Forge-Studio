@@ -6,7 +6,7 @@ export const PREFS = {
   pathColor: '#6aa7ff', wireOpacity: 0.38, decalColor: '#ffb547',
   /** 3D wireframe and 2D UV lines. */
   wireColor: '#0b0b0b', uvColor: '#ffffff', uvOpacity: 0.22,
-  /** Path control points: their colour and size (1 = normal). */
+  /** Path control points: their color and size (1 = normal). */
   pointColor: '#6aa7ff', pointSize: 1,
   /** The models Library thumbnails are drawn on: materials and smart materials. */
   /** Exports: ask where to save every time (starting in the chosen export folder). */
@@ -23,13 +23,13 @@ export const PREFS = {
   decGrid: 0.01, decAngle: 15, decGizmo: 0.75,
   /** Undo: how many steps are kept (up to 512), and the memory painting steps may use (each holds whole textures). */
   undoSteps: 120, undoMB: 384,
-  /** Colour palettes kept for every project, and the palette shown ('project', 'recent' or a palette's name). */
+  /** Color palettes kept for every project, and the palette shown ('project', 'recent' or a palette's name). */
   palettes: [] as { name: string; colors: string[] }[], paletteSel: 'project' as string,
-  /** The colour picker's sliders: RGB, HSV or HSL (switched with the button beside the values). */
+  /** The color picker's sliders: RGB, HSV or HSL (switched with the button beside the values). */
   colorMode: 'rgb' as string,
   /** Depth arrows on a selected planar decal in Surface mode (off: the Depth slider and the gizmo's Z handle set it). */
   decDepthArrows: false,
-  /** Lazy mouse: the circle around the brush (the string's reach) while painting, its colour and strength. */
+  /** Lazy mouse: the circle around the brush (the string's reach) while painting, its color and strength. */
   /** Brush size: 'model' keeps what it covers on the model when you zoom (Substance's default), 'screen' keeps its
    *  size on the screen (it covers more of the model when zoomed out). */
   brushSpace: 'model' as 'model' | 'screen',

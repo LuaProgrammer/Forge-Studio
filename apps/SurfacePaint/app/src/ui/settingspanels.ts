@@ -25,7 +25,7 @@ import * as C from './commands';
 // ---------------------------------------------------------------- texture set list
 let listRoot: HTMLElement;
 export function mountTexSetList(el: HTMLElement) { listRoot = el; for (const e of ['project', 'model', 'layers', 'texset', 'texset-switch', 'variants']) bus.on(e, renderList); bus.on('layer-props', updVariantMark); renderList(); }
-// ---- variants (colourways) at the bottom of the texture set list
+// ---- variants (colorways) at the bottom of the texture set list
 let varMark: HTMLElement | null = null;
 /** Show another variant; when the one shown has changes not saved into it, ask first so they are not lost. */
 async function switchVariant(name: string) {
@@ -40,7 +40,7 @@ async function switchVariant(name: string) {
 function updVariantMark() { if (varMark) varMark.hidden = !variantChanged(); }
 function variantBar(): HTMLElement {
   const cur = VAR.cur && VAR.list.some((v) => v.name === VAR.cur) ? VAR.cur : null;
-  const pick = h('button.var-pick', { type: 'button', title: 'Variants: the same texture in several versions (colours, which layers show). Click to switch or manage them.', html: icon('chevronDown', 10) },
+  const pick = h('button.var-pick', { type: 'button', title: 'Variants: the same texture in several versions (colors, which layers show). Click to switch or manage them.', html: icon('chevronDown', 10) },
     h('span', { text: cur || (VAR.list.length ? 'Pick a variant' : 'No variants yet') }));
   pick.addEventListener('click', () => showMenuBeside(variantMenu(), pick));
   varMark = h('span.var-mark', { text: 'changed', title: 'The layers look different from this variant now. Update it to keep the change, or switch back.', hidden: true });
@@ -51,7 +51,7 @@ function variantBar(): HTMLElement {
 }
 async function newVariant() {
   const n = (await C.askText('New variant', 'Name', VAR.list.length ? 'Variant ' + (VAR.list.length + 1) : 'Original', 'Save'))?.trim(); if (!n) return;
-  saveVariant(n); toast(`Saved variant “${n}”: change colours or which layers show, then save another.`, 'ok', undefined, 6000);
+  saveVariant(n); toast(`Saved variant “${n}”: change colors or which layers show, then save another.`, 'ok', undefined, 6000);
 }
 function variantMenu(): MenuItem[] {
   const cur = VAR.cur;
@@ -118,7 +118,7 @@ function splitRow() {
   listRoot.prepend(h('div.tsl-foot', {},
     selectRow('Split by', (['material', 'vcolor', 'whole'] as SplitMode[]).map(opt), () => cur, async (v: SplitMode) => {
       if (v === cur) return;
-      if (v === 'vcolor' && !md.tcol) { toast('This mesh has no vertex colours. In Blender, paint Color Attributes and export them (OBJ: Color Attributes, glTF: Vertex Colors, FBX: Vertex Colors).', 'bad', undefined, 9000); renderList(); return; }
+      if (v === 'vcolor' && !md.tcol) { toast('This mesh has no vertex colors. In Blender, paint Color Attributes and export them (OBJ: Color Attributes, glTF: Vertex Colors, FBX: Vertex Colors).', 'bad', undefined, 9000); renderList(); return; }
       const ok = await modal('Split texture sets ' + SPLIT_LABEL[v].toLowerCase() + '?', `<p>The model gets ${v === 'whole' ? 'one texture set' : `${counts[v]} texture sets`}. Your layers come along: each new set takes the layers of the set its triangles came from; a set made from several gets a folder for each, masked to its part.</p>${v === 'whole' && md.health && md.health.overlap > 0.03 ? '<p class="warn-t">Parts of this mesh share UV space, so as one texture set they will share paint too.</p>' : ''}<p>Mesh maps carry over where a set keeps the same triangles; bake the rest again. Undo history is cleared.</p>`,
         [{ label: 'Cancel', value: false }, { label: 'Split', value: true, primary: true }], { width: 480 });
       if (ok) await resplitSets(v); else renderList();
@@ -173,7 +173,7 @@ function generalTab() {
       selectRow('Shader', [{ v: 'roblox', l: 'Roblox SurfaceAppearance (PBR)' }], () => 'roblox', () => {}),
       slider({ label: 'Height → normal', min: 0, max: 16, hardMax: 1000, step: 0.05, def: S0.disp.normalStrength, get: () => S.disp.normalStrength, set: (v) => { S.disp.normalStrength = v; markDirty(['normal']); S.dirty = true; }, title: 'How strongly the height channel bends the normal map' }),
       seg([{ v: 'gl', l: 'OpenGL (Y+)' }, { v: 'dx', l: 'DirectX (Y−)' }], () => S.disp.normalFormat, (v) => { S.disp.normalFormat = v; S.dirty = true; renderTS(); }, 'Normal export'),
-      selectRow('Alpha mode', [{ v: 'off', l: 'Off (opaque)' }, { v: 'transparency', l: 'Transparency' }, { v: 'overlay', l: 'Overlay' }], () => S.disp.alphaMode, (v) => { S.disp.alphaMode = v; S.dirty = true; C.rebindDisplays(); renderTS(); }, 'Roblox SurfaceAppearance.AlphaMode. Transparency: the opacity channel cuts holes (grilles, leaves, decals). Overlay: it blends the ColorMap over the part colour.'),
+      selectRow('Alpha mode', [{ v: 'off', l: 'Off (opaque)' }, { v: 'transparency', l: 'Transparency' }, { v: 'overlay', l: 'Overlay' }], () => S.disp.alphaMode, (v) => { S.disp.alphaMode = v; S.dirty = true; C.rebindDisplays(); renderTS(); }, 'Roblox SurfaceAppearance.AlphaMode. Transparency: the opacity channel cuts holes (grilles, leaves, decals). Overlay: it blends the ColorMap over the part color.'),
       S.disp.alphaMode === 'transparency' ? seg([{ v: 'clip', l: 'Clip (sharp)', title: 'Below the threshold is cut away, the rest is solid: clean holes, no sorting problems' }, { v: 'blend', l: 'Blend (soft)', title: 'Partly see-through where opacity is between 0 and 1, with soft hole edges. Overlapping see-through parts can draw in the wrong order.' }], () => S.disp.alphaPreview || 'clip', (v) => { S.disp.alphaPreview = v; C.rebindDisplays(); renderTS(); }, 'Preview') : null,
       S.disp.alphaMode === 'transparency' && S.disp.alphaPreview !== 'blend' ? slider({ label: 'Clip below', min: 0.01, max: 0.99, def: 0.5, get: () => S.disp.alphaClip ?? 0.5, set: (v) => { S.disp.alphaClip = v; C.rebindDisplays(); }, fmt: (v) => Math.round(v * 100) + '%', title: 'In the viewport, texels with less opacity than this are not drawn at all; the inside of the model shows through the hole' }) : null,
       S.disp.normalFormat === 'dx' ? note('Roblox only reads OpenGL normal maps. Use DirectX for other engines.', 'warn-t') : null,
@@ -214,14 +214,14 @@ function uvTab() {
     src,
     md.sourcePath ? note(`Re-export from Blender to the same file and the mesh updates here${md.sourceMtime ? `. Last change ${fmtAgo(md.sourceMtime * 1000)}` : ''}.`, 'dim') : null,
     kv('Triangles', (md.pos.length / 9).toLocaleString() + (md.meshes > 1 ? ` in ${md.meshes} meshes` : '')),
-    (md.partNames?.length ?? 0) > 1 ? kv('Parts (ID colours)', String(md.partNames!.length)) : null,
+    (md.partNames?.length ?? 0) > 1 ? kv('Parts (ID colors)', String(md.partNames!.length)) : null,
     kv('UVs', md.uvGenerated ? `generated here (${md.uvMethod || 'quick'})` : 'from the file'),
     hh ? kv('Texture space used', p2(hh.coverage)) : null,
     hh ? kv('Overlapping UV area', p2(hh.overlap), hh.overlap > 0.03) : null,
     hh ? kv('Outside 0–1', p2(hh.outside), hh.outside > 0.02) : null,
     hh ? kv('Collapsed UV faces', p2(hh.degenerate), hh.degenerate > 0.05) : null,
     (() => { const td = texelDensity(); return td.avg ? kv('Texel density', `${td.avg.toFixed(1)} px per unit at ${RES}`) : null; })(),
-    note('When the mesh is measured in studs, that is pixels per stud. The <b>Texel density</b> view colours blurrier areas blue and sharper ones red.', 'dim'),
+    note('When the mesh is measured in studs, that is pixels per stud. The <b>Texel density</b> view colors blurrier areas blue and sharper ones red.', 'dim'),
     h('div.row.wrap', {}, md.sourcePath ? btn('Reload now', () => C.reloadMeshNow(), 'small') : null, btn('Generate new UVs', () => C.regenUVsDialog(), 'small'),
       uvToggle('overlap', 'UV overlap view'), uvToggle('checker', 'UV checker'), uvToggle('density', 'Texel density')),
   ], { id: 'ts-mesh' });
@@ -248,7 +248,7 @@ function renderDP() {
   const dd = () => { applyDisplay(); };
   dpRoot.append(
     section('Environment', [
-      toggleRow('Preview like Roblox (approximate)', () => !!(d as any).roblox, (v) => C.setRobloxLook(v), 'A default Roblox place with Future lighting, roughly: the sun where the time of day puts it, grey outdoor light, the sky’s reflections, a filmic tone curve, and no baked AO in the colour (Roblox has no AO map). Off puts your own lighting back. Check the final look in Studio.'),
+      toggleRow('Preview like Roblox (approximate)', () => !!(d as any).roblox, (v) => C.setRobloxLook(v), 'A default Roblox place with Future lighting, roughly: the sun where the time of day puts it, gray outdoor light, the sky’s reflections, a filmic tone curve, and no baked AO in the color (Roblox has no AO map). Off puts your own lighting back. Check the final look in Studio.'),
       (d as any).roblox ? slider({ label: 'Time of day', min: 5, max: 19, step: 0.25, def: 14.5, get: () => (d as any).clock ?? 14.5, set: (v) => C.setRobloxClock(v), fmt: (v) => `${Math.floor(v)}:${String(Math.round((v % 1) * 60)).padStart(2, '0')}`, title: 'Like Lighting.ClockTime in Studio: the sun rises in the east, is highest in the south at noon' }) : null,
       h('div.row.wrap', {}, btn('SurfacePaint default', () => { (d as any).roblox = false; (d as any).robloxPrev = null; Object.assign(d, { envId: S0.disp.envId, envIntensity: S0.disp.envIntensity, exposure: S0.disp.exposure, light: S0.disp.light, ambient: 0, sunAz: S0.disp.sunAz, sunEl: S0.disp.sunEl, sunFollowEnv: S0.disp.sunFollowEnv, tone: S0.disp.tone, bg: S0.disp.bg, bgColor: S0.disp.bgColor }); C.setEnv(null); dd(); renderDP(); bus.emit('display'); }, 'small ghost')),
       selectRow('Environment map', envs, () => d.envId, (v) => { const hd = library.index?.hdris.find((x) => x.id === v) || null; C.setEnv(hd); }),
@@ -265,15 +265,15 @@ function renderDP() {
     ], { id: 'dp-env' }),
     section('Camera settings', [
       selectRow('Tone mapping', [{ v: 'aces', l: 'ACES filmic' }, { v: 'agx', l: 'AgX' }, { v: 'neutral', l: 'Neutral' }, { v: 'none', l: 'None (linear)' }], () => d.tone, (v) => { d.tone = v; dd(); }),
-      toggleRow('Layers on top cover the glow below', () => d.glowCover !== false, (v) => { d.glowCover = v; markAll(); dd(); }, 'On: an opaque base colour painted or filled over an emissive area hides its glow (also in the exported emissive map). Off: emission shows through layers that do not paint emissive, like Substance.'),
+      toggleRow('Layers on top cover the glow below', () => d.glowCover !== false, (v) => { d.glowCover = v; markAll(); dd(); }, 'On: an opaque base color painted or filled over an emissive area hides its glow (also in the exported emissive map). Off: emission shows through layers that do not paint emissive, like Substance.'),
       slider({ label: 'Emissive glow', min: 0, max: 2, def: (S0.disp.bloom ? S0.disp.bloomStrength : 0), get: () => (d.bloom ? d.bloomStrength : 0), set: (v) => { d.bloomStrength = v; d.bloom = v > 0; dd(); }, fmt: (v) => (v ? v.toFixed(2) : 'off'), title: 'Glow around emissive areas only (preview; Roblox renders its own)' }),
     ], { id: 'dp-cam' }),
     section('Post effects', (() => { const p = d.post; const P0 = S0.disp.post; const R = () => { dd(); renderDP(); }; return [
       note('For nicer screenshots. They only change the viewport, never the exported maps.', 'dim'),
       toggleRow('Depth of field', () => p.dof, (v) => { p.dof = v; R(); }),
       p.dof ? slider({ label: 'Blur', min: 0.05, max: 3, def: P0.aperture, get: () => p.aperture, set: (v) => { p.aperture = v; dd(); }, fmt: (v) => v.toFixed(2) }) : null,
-      p.dof ? slider({ label: 'Focus distance', min: 0, max: 30, step: 0.05, def: 0, get: () => p.focus, set: (v) => { p.focus = v; dd(); }, fmt: (v) => (v ? v.toFixed(2) : 'model'), title: '0 keeps the model centre in focus' }) : null,
-      toggleRow('Colour grading', () => p.grade, (v) => { p.grade = v; R(); }),
+      p.dof ? slider({ label: 'Focus distance', min: 0, max: 30, step: 0.05, def: 0, get: () => p.focus, set: (v) => { p.focus = v; dd(); }, fmt: (v) => (v ? v.toFixed(2) : 'model'), title: '0 keeps the model center in focus' }) : null,
+      toggleRow('Color grading', () => p.grade, (v) => { p.grade = v; R(); }),
       p.grade ? slider({ label: 'Saturation', min: 0, max: 2, def: P0.saturation, get: () => p.saturation, set: (v) => { p.saturation = v; dd(); }, fmt: (v) => Math.round(v * 100) + '%' }) : null,
       p.grade ? slider({ label: 'Contrast', min: 0.5, max: 1.8, def: P0.contrast, get: () => p.contrast, set: (v) => { p.contrast = v; dd(); }, fmt: (v) => v.toFixed(2) }) : null,
       p.grade ? slider({ label: 'Temperature', min: -1, max: 1, def: P0.temperature, get: () => p.temperature, set: (v) => { p.temperature = v; dd(); }, fmt: (v) => (v > 0 ? 'warm ' : v < 0 ? 'cool ' : '') + Math.round(Math.abs(v) * 100) }) : null,

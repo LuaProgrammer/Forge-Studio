@@ -10,8 +10,8 @@ vec3 srgbToLin(vec3 c){ return mix(c/12.92, pow((c+0.055)/1.055, vec3(2.4)), ste
 /** Uniforms of the stroke-source part of GLSL_STROKE (each material gets its own set). */
 export const srcU = () => ({ uSrcTex: { value: null as THREE.Texture | null }, uSrcMode: { value: 0 }, uSrcOff: { value: new THREE.Vector2() } });
 export const GLSL_STROKE = /* glsl */`
-// stroke value from a texture instead of one colour: 1 its colour (projection, clone), 2 the brush value with its
-// coverage, 3 its luminance (masks), 4 a premultiplied colour (the brush's painted normals). Its alpha limits where
+// stroke value from a texture instead of one color: 1 its color (projection, clone), 2 the brush value with its
+// coverage, 3 its luminance (masks), 4 a premultiplied color (the brush's painted normals). Its alpha limits where
 // the stroke lands.
 uniform sampler2D uSrcTex; uniform int uSrcMode; uniform vec2 uSrcOff;
 vec4 srcVal(vec4 val, inout float k, vec2 uv){
@@ -381,7 +381,7 @@ void main(){
   float r = acc/w; gl_FragColor = vec4(r,r,r,1.0);
 }`, { uSrc: { value: null }, uDir: { value: new THREE.Vector2() }, uRadius: { value: 4 } });
 
-// select regions of the baked ID map by colour
+// select regions of the baked ID map by color
 export const matColorSel = passMat(`uniform sampler2D uId; uniform vec3 uCols[8]; uniform int uCount; uniform float uTol; varying vec2 vUv;
 void main(){
   vec3 c = texture2D(uId, vUv).rgb; float m = 0.0;
@@ -423,7 +423,7 @@ export const matDab2DN = passMat(DAB2D_FS(true), { ...dab2DUniforms(), uNTex: { 
   blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
 });
 
-// push colour into the empty gutter around UV islands so mip-mapping and filtering never sample black
+// push color into the empty gutter around UV islands so mip-mapping and filtering never sample black
 export const matDilate = passMat(`uniform sampler2D uTex, uMask; uniform vec2 uTexel; uniform float uStep, uFirst; varying vec2 vUv;
 float filled(vec2 uv){ return uFirst>0.5 ? texture2D(uMask, uv).r : texture2D(uTex, uv).a; }
 void main(){
@@ -559,7 +559,7 @@ float tilesAt(vec2 q, float aa0){
     vec2 l = d / max(sz*sc, vec2(1e-4));
     float aa = aa0 / max(min(sz.x, sz.y)*sc, 1e-4);
     float v;
-    if(uP[23] > 0.5){   // stroke: a band of width uP[24] around the outline, outside / centred / inside (uP[25] = 1 / 0 / -1)
+    if(uP[23] > 0.5){   // stroke: a band of width uP[24] around the outline, outside / centered / inside (uP[25] = 1 / 0 / -1)
       float sd = shapeSD(shp, l, uP[9], aa) - uP[25]*uP[24]*0.5;
       v = 1.0 - smoothstep(-uP[10]*0.5 - aa, aa, abs(sd) - uP[24]*0.5);
     } else v = shape(shp, l, uP[10], uP[9], aa);
@@ -781,7 +781,7 @@ void main(){
     if(uP[0] > 0.5){
       vec3 c = 0.5*uSize/max(max(uSize.x,uSize.y),uSize.z); vec3 d = p - c; float hh = dot(d, dn); vec2 rp = vec2(dot(d, t1), dot(d, t2));
       float r = length(rp); float th = atan(rp.y, rp.x);
-      if(uP[5] < 0.5) q = vec3(cos(th)*uScale*2.0, sin(th)*uScale*2.0, (r + hh)*uScale/st);    // rays from the centre
+      if(uP[5] < 0.5) q = vec3(cos(th)*uScale*2.0, sin(th)*uScale*2.0, (r + hh)*uScale/st);    // rays from the center
       else q = vec3((r + hh*0.2)*uScale*4.0, cos(th)*uScale*4.0/st, sin(th)*uScale*4.0/st);    // rings around it
     } else q = vec3(dot(p, t1)*uScale*4.0, dot(p, t2)*uScale*4.0, dot(p, dn)*uScale*4.0/st);
     q += uSeed*3.71;
@@ -804,10 +804,10 @@ void main(){
     g = lvl(fbmN(q, int(uP[1] + 0.5), uP[2]), uP[3], uP[4]);
   }
 #elif GEN_TYPE==33
-  {   // fibreglass edge wear: worn edges that fray into glass fibres
+  {   // fiberglass edge wear: worn edges that fray into glass fibers
     float e = clamp((curv()-0.5)*2.0*(1.0 + uP[0]*4.0), 0.0, 1.0);
     vec3 q = p*uP[4] + uSeed*6.1;
-    // fibres: thin strands running in a few random directions, crossing like a mat
+    // fibers: thin strands running in a few random directions, crossing like a mat
     float fib = 0.0;
     for(int k=0;k<3;k++){ vec3 dd = normalize(vec3(hash3(vec3(float(k), uSeed, 1.0)), hash3(vec3(float(k), uSeed, 2.0)), hash3(vec3(float(k), uSeed, 3.0))) - 0.5);
       vec3 a, b; frame(dd, a, b); float l = vnoise(vec3(dot(q, a)*6.0, dot(q, b)*6.0, dot(q, dd)*0.4) + float(k)*13.0);
@@ -920,7 +920,7 @@ void main(){
   uDetail: { value: 0 }, uDetThr: { value: 0.25 }, uHasN: { value: 0 }, uHasC: { value: 0 }, uCurv: { value: null }, uInvert: { value: 0 }, uDiag: { value: 1 },
 }, {}, VS_INK);
 
-// a generator's image input, made ready: a picture tiled (uScale) or a map in UV space, as grey (luminance × alpha)
+// a generator's image input, made ready: a picture tiled (uScale) or a map in UV space, as gray (luminance × alpha)
 export const matGenIn = passMat(`uniform sampler2D uSrc; uniform float uScale, uTile, uInv, uLum, uContrast, uBias; varying vec2 vUv;
 void main(){ vec4 t = texture2D(uSrc, uTile > 0.5 ? fract(vUv*uScale) : vUv);
   float g = uLum > 0.5 ? dot(t.rgb, vec3(.2126,.7152,.0722))*t.a : t.r;
@@ -961,7 +961,7 @@ vec2 xf(vec2 uv){ return rot2(uv*vec2(uScale, uScaleY), uRot) + uOff; }
 vec3 rgb2hsv(vec3 c){ vec4 K=vec4(0.,-1./3.,2./3.,-1.); vec4 p=mix(vec4(c.bg,K.wz),vec4(c.gb,K.xy),step(c.b,c.g)); vec4 q=mix(vec4(p.xyw,c.r),vec4(c.r,p.yzx),step(p.x,c.r)); float d=q.x-min(q.w,q.y); float e=1e-10; return vec3(abs(q.z+(q.w-q.y)/(6.*d+e)),d/(q.x+e),q.x); }
 vec3 hsv2rgb(vec3 c){ vec4 K=vec4(1.,2./3.,1./3.,3.); vec3 p=abs(fract(c.xxx+K.xyz)*6.-K.www); return c.z*mix(K.xxx,clamp(p-K.xxx,0.,1.),c.y); }
 
-// hide repetition (stochastic tiling): every tile gets its own random shift, and neighbouring tiles blend across the
+// hide repetition (stochastic tiling): every tile gets its own random shift, and neighboring tiles blend across the
 // joins, so a repeating picture no longer shows a grid (uStoch: 0 off … 1 widest blend)
 uniform float uStoch;
 vec2 sto2(vec2 p){ return fract(sin(vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3))))*43758.5453); }
@@ -1100,7 +1100,7 @@ export const mat2D = new THREE.ShaderMaterial({
 });
 
 // ---------------------------------------------------------------- decals
-// Renders a decal into texture space: rgb = picture colour, a = coverage.
+// Renders a decal into texture space: rgb = picture color, a = coverage.
 // uProj 0 planar (box projection along the normal, optional occlusion), 1 wrap / text on a path (per-vertex
 // surface coordinates in dcoord), 2 placed in the UV square (2D view).
 export const matDecal = new THREE.ShaderMaterial({
@@ -1108,7 +1108,7 @@ export const matDecal = new THREE.ShaderMaterial({
   void main(){ vPos = position; vNrm = normal; vTan = tangent; vUv = uv; vD = dcoord.xy; vOk = dcoord.z; gl_Position = vec4(uv*2.0-1.0, 0.0, 1.0); }`,
   fragmentShader: `uniform int uProj; uniform vec3 uC, uT, uB, uN; uniform vec2 uHalf; uniform float uBiasD, uDepth, uCos, uOcc, uFar, uAng, uUseA, uFlipX, uOutCov;
   uniform float uSoft;   // 1 - hardness: how far in from the edges (and the ends of the depth) the decal fades out
-  // a channel map drawn through the same placement: 1 its colour, 2 a normal map turned into the mesh's tangent space
+  // a channel map drawn through the same placement: 1 its color, 2 a normal map turned into the mesh's tangent space
   uniform int uMapMode; uniform sampler2D uMapT; uniform float uFlipG; varying vec4 vTan;
   uniform sampler2D uOpaT; uniform float uHasOpa;   // an opacity map: cuts the shape
   uniform vec4 uCut;   // a mirrored decal stops at the mirror plane: xyz the plane's axis (0 = no cut), w the plane; uCutSide the side it keeps
@@ -1176,10 +1176,10 @@ export const matDecal = new THREE.ShaderMaterial({
   },
   depthTest: false, depthWrite: false, side: THREE.DoubleSide,
 });
-/** Lay a rendered decal (rgb colour, a coverage) over one channel of a layer. */
+/** Lay a rendered decal (rgb color, a coverage) over one channel of a layer. */
 export const matDecalApply = passMat(`${GLSL_STROKE}
 uniform sampler2D uOld, uD, uM; uniform vec4 uVal; uniform float uUseColor, uOpacity, uLo, uHi; uniform int uMapMode; varying vec2 vUv;
-// uMapMode: 0 the channel's value, 1 the map's colour (base colour, normal), 2 the map's grey (roughness, metal…),
+// uMapMode: 0 the channel's value, 1 the map's color (base color, normal), 2 the map's gray (roughness, metal…),
 // 3 height: white raises by the channel's value, black stays flat, 4 the decal picture's brightness between uLo (dark)
 // and uHi (light), 5 the same from the channel's own map
 void main(){ vec4 d = texture2D(uD, vUv); vec4 v = uUseColor > 0.5 ? vec4(d.rgb, 1.0) : uVal;
@@ -1207,7 +1207,7 @@ void main(){ float on = texture2D(uFlags, vec2((floor(vPart+0.5)+0.5)/${GEO_MAX}
 
 // ---------------------------------------------------------------- projection (stencil), smudge
 /** The projection image as the camera sees it, laid into texture space: each texel looks up where it lands on screen
- *  and reads the image placed there (rgb colour, a = inside the image). */
+ *  and reads the image placed there (rgb color, a = inside the image). */
 export const matStencilUV = uvMat(`uniform sampler2D uImg; uniform vec2 uCenter; uniform float uScale, uRot, uAspV, uAspI, uFlipY; varying vec4 vClip;
 void main(){
   if(vClip.w <= 0.0) { gl_FragColor = vec4(0.0); return; }
@@ -1230,7 +1230,7 @@ void main(){
 }`, { uOld: { value: null }, uStroke: { value: null }, uGeoT: { value: null }, uD: { value: new THREE.Vector2() }, uStr: { value: 0.5 }, uHasGeo: { value: 0 } });
 
 // ---------------------------------------------------------------- layer content effects (filters on a layer's own paint / fill)
-// uKind: 0 hue/sat/lightness (colour), 1 levels, 2 blur (one direction), 3 sharpen, 4 warp, 5 invert, 6 brightness/contrast
+// uKind: 0 hue/sat/lightness (color), 1 levels, 2 blur (one direction), 3 sharpen, 4 warp, 5 invert, 6 brightness/contrast
 // Content with coverage (paint layers) is filtered premultiplied so empty texels do not bleed in.
 export const matCfx = passMat(`${GLSL_NOISE}
 uniform sampler2D uSrc, uSrc2; uniform int uKind; uniform vec4 uP, uQ; uniform vec2 uTexel, uDir; uniform float uColor; varying vec2 vUv;
@@ -1245,7 +1245,7 @@ void main(){
   if(uKind==0){ vec3 h = rgb2hsv2(o.rgb); h.x = fract(h.x + uP.x); h.y = clamp(h.y*uP.y, 0.0, 1.0); vec3 c = hsv2rgb2(h); c = uP.z >= 0.0 ? mix(c, vec3(1.0), uP.z) : c*(1.0+uP.z); gl_FragColor = vec4(c, o.a); return; }
   if(uKind==1){
     vec3 v = clamp((o.rgb-uP.x)/max(uP.y-uP.x,1e-4), 0.0, 1.0); v = pow(v, vec3(1.0/max(uP.z,1e-3))); vec3 r = mix(vec3(uQ.x), vec3(uQ.y), v);
-    // one colour component only (R, G or B), the others stay as they were
+    // one color component only (R, G or B), the others stay as they were
     if (uQ.z > 0.5) { vec3 k = uQ.z < 1.5 ? vec3(1.0,0.0,0.0) : uQ.z < 2.5 ? vec3(0.0,1.0,0.0) : vec3(0.0,0.0,1.0); r = mix(o.rgb, r, k); }
     gl_FragColor = vec4(r, o.a); return; }
   if(uKind==2){
@@ -1261,7 +1261,7 @@ void main(){
     gl_FragColor = texture2D(uSrc, vUv + off*uP.x); return; }
   if(uKind==5){ gl_FragColor = vec4(mix(o.rgb, 1.0-o.rgb, uP.x), o.a); return; }
   if(uKind==7){ float l = dot(o.rgb, vec3(0.2126, 0.7152, 0.0722)); gl_FragColor = vec4(mix(o.rgb, l*uQ.rgb, uP.x), o.a); return; }
-  // high pass: the picture minus its blur (uSrc is the blur, uSrc2 the original), around middle grey
+  // high pass: the picture minus its blur (uSrc is the blur, uSrc2 the original), around middle gray
   if(uKind==8){ vec4 a = texture2D(uSrc2, vUv); vec3 hp = clamp(0.5 + (a.rgb - o.rgb)*uP.x, 0.0, 1.0); gl_FragColor = vec4(uP.y > 0.5 ? vec3(dot(hp, vec3(0.3333))) : hp, a.a); return; }
   // posterize: this many steps
   if(uKind==9){ float n = max(2.0, uP.x); gl_FragColor = vec4(floor(o.rgb*(n-1.0)+0.5)/(n-1.0), o.a); return; }
@@ -1270,7 +1270,7 @@ void main(){
     float tl=lumOf(vUv+vec2(-d.x,d.y)), t=lumOf(vUv+vec2(0.0,d.y)), tr=lumOf(vUv+d), l=lumOf(vUv-vec2(d.x,0.0)), r=lumOf(vUv+vec2(d.x,0.0)), bl=lumOf(vUv-d), b=lumOf(vUv-vec2(0.0,d.y)), br=lumOf(vUv+vec2(d.x,-d.y));
     float gx = (tr+2.0*r+br)-(tl+2.0*l+bl), gy = (tl+2.0*t+tr)-(bl+2.0*b+br); float e = clamp(length(vec2(gx,gy))*uP.x, 0.0, 1.0);
     gl_FragColor = vec4(vec3(uP.z > 0.5 ? 1.0 - e : e), o.a); return; }
-  // emboss: lit from an angle, around middle grey
+  // emboss: lit from an angle, around middle gray
   if(uKind==11){ vec2 dir = vec2(cos(uP.y), sin(uP.y))*uTexel*uP.z; float e = 0.5 + (lumOf(vUv+dir) - lumOf(vUv-dir))*uP.x*4.0; gl_FragColor = vec4(vec3(clamp(e, 0.0, 1.0)), o.a); return; }
   // grain: random speckle added on top
   if(uKind==12){ float n = hash12(floor(vUv/uTexel/max(1.0,uP.y)) + uP.z*17.0) - 0.5; vec3 c = uP.w > 0.5 ? o.rgb + vec3(hash12(floor(vUv/uTexel/max(1.0,uP.y))+uP.z*17.0+3.1)-0.5, n, hash12(floor(vUv/uTexel/max(1.0,uP.y))+uP.z*17.0+7.7)-0.5)*uP.x : o.rgb + n*uP.x; gl_FragColor = vec4(clamp(c, 0.0, 1.0), o.a); return; }
@@ -1297,7 +1297,7 @@ void main(){
     for(int k=0;k<4;k++){ vec3 mu = m[k]/16.0; vec3 var = abs(s[k]/16.0 - mu*mu); float v = var.r + var.g + var.b; if(v < bv){ bv = v; best = mu; } }
     if(uP.y > 1.5){ float n = uP.y; best = floor(best*(n-1.0)+0.5)/(n-1.0); }   // fewer tones, like a poster
     gl_FragColor = vec4(mix(o.rgb, best, uP.z), o.a); return; }
-  // transform: move, turn and scale the picture around the centre; tiled, or nothing outside the square
+  // transform: move, turn and scale the picture around the center; tiled, or nothing outside the square
   if(uKind==17){ vec2 q = vUv - 0.5 - uP.xy; float cs = cos(uP.z), sn = sin(uP.z); q = vec2(cs*q.x + sn*q.y, -sn*q.x + cs*q.y)/max(uP.w, 1e-3) + 0.5;
     if(uQ.x > 0.5) q = fract(q); else if(any(lessThan(q, vec2(0.0))) || any(greaterThan(q, vec2(1.0)))){ gl_FragColor = vec4(vec3(uQ.y), o.a); return; }
     gl_FragColor = texture2D(uSrc, q); return; }

@@ -1,7 +1,7 @@
 // Window layout, Substance-style: menu bar, tool options bar, Properties dock + tool strip on the left,
 // 2D | 3D viewports in the middle, Texture Set List / Layers / Texture Set Settings on the right,
 // and an icon bar on the far right that opens the Shelf, Display settings, History and Log.
-import './colorpicker';   // the app's own colour picker for every colour swatch
+import './colorpicker';   // the app's own color picker for every color swatch
 import { mountMatLab, nodesPanelDef, openMatLab, openMaterialGraph, matLabActive, matLabTitle, saveFile as saveMaterialFile } from '../proc/matlab';
 import { maskView, setMaskView, showDropPart, hideDropPart } from '../viewport/viewport';
 import { displayUrl } from '../painting/procbrush';
@@ -95,7 +95,7 @@ export function buildApp(root: HTMLElement) {
   const shelf = h('div.pcol.shelf', { 'aria-label': 'Shelf' });
   const flyPanes: Record<string, HTMLElement> = { display: h('div.dock-body'), history: h('div.dock-body'), log: h('div.dock-body') };
 
-  // centre: viewport (one canvas, two views)
+  // center: viewport (one canvas, two views)
   const vpBars = h('div.vp-bars');
   const hint = h('div.vp-hint');
   const dropzone = h('div.dropzone', { hidden: true });
@@ -388,7 +388,7 @@ function buildToolprops(el: HTMLElement) {
           h('button.ib' + (GZ.show ? '' : '.off'), { type: 'button', 'aria-pressed': String(GZ.show), title: GZ.show ? 'Hide the gizmo' : 'Show the gizmo', html: icon(GZ.show ? 'eye' : 'eyeOff', 15), onclick: () => toggleGizmo() }),
           h('button.ib.mini', { type: 'button', title: 'Gizmo settings: what shows, snapping steps, size', 'aria-haspopup': 'dialog', html: icon('chevronDown', 10), onclick: (ev: MouseEvent) => gizmoSettings(ev.currentTarget as HTMLElement) }));
       }
-      el.append(h('span.dim.tp-hint', { text: !DEC.sel ? 'Click the model or the 2D view to place one' : d3 && GZ.mode !== 'surface' ? 'Drag the gizmo’s arrows, rings or handles · Shift snaps · click off the decal to let go' : 'Drag inside to move · corners scale (Shift: free, Alt: from centre) · just outside a corner rotates' }));
+      el.append(h('span.dim.tp-hint', { text: !DEC.sel ? 'Click the model or the 2D view to place one' : d3 && GZ.mode !== 'surface' ? 'Drag the gizmo’s arrows, rings or handles · Shift snaps · click off the decal to let go' : 'Drag inside to move · corners scale (Shift: free, Alt: from center) · just outside a corner rotates' }));
       if (DEC.sel) el.append(h('button.btn.small.ibtn', { type: 'button', html: icon('bake', 14) + '<span>Bake into layer</span>', onclick: () => C.bakeSelectedDecal() }), h('button.btn.small.ibtn', { type: 'button', html: icon('check', 14) + '<span>Done</span>', onclick: () => C.deselectDecal() }));
     } else if (S.tool === 'geo') {
       const L = activeLayer(); const off = L ? hiddenParts(L).length : 0;
@@ -538,7 +538,7 @@ function glowBtn() {
 function placeVpBars(el: HTMLElement) {
   const vp = el.parentElement; if (!vp) return;
   const base = vp.getBoundingClientRect(); const { r3, r2 } = viewRects();
-  // the channel bar at the top centre of each view (like Substance), the drop hints in the 3D view's corner
+  // the channel bar at the top center of each view (like Substance), the drop hints in the 3D view's corner
   const put = (bar: HTMLElement | null, r: DOMRect | null) => { if (!bar) return; bar.hidden = !r; if (r) { bar.style.left = Math.max(r.left - base.left + 6, r.left - base.left + r.width / 2 - bar.offsetWidth / 2) + 'px'; bar.style.top = r.top - base.top + 6 + 'px'; } };
   put(el.querySelector('.v3'), r3); put(el.querySelector('.v2'), r2);
   const hint = el.querySelector('.vp-drophint') as HTMLElement | null;
@@ -567,7 +567,7 @@ function renderHint(el: HTMLElement) {
     particle: 'Left drag lets particles loose: they run, fall or splatter over the model with the brush material',
     geo: 'Hover the model to see each mesh part · click a part to hide or show the selected layer there · Shift+click keeps only that part',
     sun: 'Drag the sun gizmo over the dome · click the model to light that spot · Shift+right drag swings the sun (any tool) · Ctrl+Shift+right drag turns the environment',
-    decal: 'Click the model (or the 2D view) to place a decal · drag inside to move, a corner or side to scale, just outside a corner to rotate · Shift: free scale, 15° steps · Alt: from the centre · Del removes · Esc lets go',
+    decal: 'Click the model (or the 2D view) to place a decal · drag inside to move, a corner or side to scale, just outside a corner to rotate · Shift: free scale, 15° steps · Alt: from the center · Del removes · Esc lets go',
   };
   el.textContent = S.mode === 'bake' ? 'Right drag orbits · Middle drag pans · wheel zooms' : hints[S.tool];
 }
@@ -629,7 +629,7 @@ function setupDrops(vp: HTMLElement, zone: HTMLElement) {
     const id = e.dataTransfer?.getData(ASSET_MIME);
     if (id) {
       const a: any = findAsset(id); if (!a) return;
-      // Ctrl + drop: only on the part (ID colour) under the cursor, like Substance Painter
+      // Ctrl + drop: only on the part (ID color) under the cursor, like Substance Painter
       if ((e.ctrlKey || e.metaKey) && (id.startsWith('smart:') || id.startsWith('mat:'))) { C.addMaterialOnId(id.startsWith('smart:') ? 'smart' : 'mat', a, e.clientX, e.clientY); return; }
       // the texture set under the cursor gets it (and becomes the one being painted)
       if (M.model && TS.sets.length > 1 && /^(smart|mat|smask|gen|filt):/.test(id)) {
@@ -674,7 +674,7 @@ function dropUseMenu(img: { url: string; rel?: string; name: string; embedKey?: 
   const as = (use: C.DropUse) => () => C.dropPictureAs(img, use, x, y);
   showMenu([
     { label: 'Use ' + img.name + ' as…', disabled: true, run: () => {} },
-    { label: 'Decal (its shape and colours)', icon: 'decal', run: as('decal') },
+    { label: 'Decal (its shape and colors)', icon: 'decal', run: as('decal') },
     { sep: true },
     { label: 'Base color', run: as('color') },
     { label: 'Height', run: as('height') },

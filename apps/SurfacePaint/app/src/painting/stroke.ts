@@ -55,7 +55,7 @@ interface LiveStroke {
   smudge?: { orig: Record<string, RT>; prev: THREE.Vector2 | null; cur: THREE.Vector2 | null };
 }
 export const live = { stroke: null as LiveStroke | null };
-/** When set, the next click on the model reports its UV instead of painting (used by colour selection). */
+/** When set, the next click on the model reports its UV instead of painting (used by color selection). */
 export const pickHook = { fn: null as null | ((uv: THREE.Vector2) => void) };
 export function readAt(rt: RT, uv: THREE.Vector2): number[] {
   const px = new Uint8Array(4); matPick.uniforms.uSrc.value = rt.texture; matPick.uniforms.uAt.value.copy(uv); pass(matPick, pickRT); renderer.readRenderTargetPixels(pickRT, 0, 0, 1, 1, px); return [px[0] / 255, px[1] / 255, px[2] / 255];
@@ -192,7 +192,7 @@ function onSurface(ds: Dab[], m: THREE.Matrix4): Dab[] {
     // a stamp from the cursor: cast its camera ray mirrored (the mirrored camera, looking through the mirrored cursor)
     // and stamp where that ray meets the model, as Substance mirrors a stroke. On a part that sits a little off its
     // mirror image (form1's legs are 4 units apart from it) the copy lands on the matching visible spot instead of
-    // inside the part or on a neighbouring facet.
+    // inside the part or on a neighboring facet.
     if (d.ray && bt) {
       ray.origin.copy(d.ray.o).applyMatrix4(m); o2.copy(d.ray.o).add(d.ray.d).applyMatrix4(m); ray.direction.subVectors(o2, ray.origin).normalize();
       const h = bt.raycastFirst(ray, THREE.DoubleSide) as { point: THREE.Vector3; faceIndex: number } | null;
@@ -335,7 +335,7 @@ function nearMesh(list: Dab[], from: number, to: number, ext: number, where: THR
   return mesh;
 }
 const _v = new THREE.Vector3();
-/** Sort dabs into spatial cells (z-order-ish) so neighbouring dabs land in the same batch. Order inside a flush does
+/** Sort dabs into spatial cells (z-order-ish) so neighboring dabs land in the same batch. Order inside a flush does
  *  not change the result for normal paint (dabs combine by max/accumulate into the stroke buffer). */
 function sortDabsByCell(list: Dab[]) {
   let rmax = 0; for (const d of list) rmax = Math.max(rmax, d.r);
@@ -850,7 +850,7 @@ export function applyPath() {
 }
 
 // ---------------------------------------------------------------- polygon fill
-// Modes, like Substance's polygon fill: one triangle, a flat face (neighbours within an angle),
+// Modes, like Substance's polygon fill: one triangle, a flat face (neighbors within an angle),
 // a UV island, a connected mesh element, or a whole mesh/material part.
 function flood(seed: number, accept: (t: number, n: number) => boolean) {
   const { nb } = ensureAdjacency();
@@ -912,7 +912,7 @@ function polygons(): Polys {
     while (k < T && of[k] < 0 && shares(k - 1, k) && vid[k * 3] === apex && dot(t, k) > 0.995 && list.length < 64) { list.push(k); of[k] = id; k++; }
     tris.push(list);
   }
-  // meshes without fans (already triangulated in another order): pair each triangle with the neighbour across its longest edge
+  // meshes without fans (already triangulated in another order): pair each triangle with the neighbor across its longest edge
   const quads = tris.filter((x) => x.length === 2).length;
   if (quads < T * 0.15) {
     const g = md.geometry as THREE.BufferGeometry; const idx = g.index!.array; const P = g.attributes.position.array as Float32Array;
@@ -929,7 +929,7 @@ function polygons(): Polys {
   md._polys = { of, tris }; return md._polys;
 }
 interface BEdge { t: number; e: number; a: number; b: number }
-/** Outline edges of a polygon (its triangles' edges whose neighbour is another polygon). */
+/** Outline edges of a polygon (its triangles' edges whose neighbor is another polygon). */
 function outline(pid: number, pg: Polys): BEdge[] {
   const { nb, vid } = ensureAdjacency(); const out: BEdge[] = [];
   for (const t of pg.tris[pid]) for (let e = 0; e < 3; e++) { const n = nb[t * 3 + e]; if (n >= 0 && pg.of[n] === pid) continue; out.push({ t, e, a: vid[t * 3 + e], b: vid[t * 3 + ((e + 1) % 3)] }); }
@@ -1077,7 +1077,7 @@ function mirrorFill(faces: Set<number>) {
           src.push(ua.x * bc.x + ub.x * bc.y + uc.x * bc.z, ua.y * bc.x + ub.y * bc.y + uc.y * bc.z, 1);
         }
       };
-      // the picked faces and their direct neighbours can be read from (a piece may reach just past the picked area)
+      // the picked faces and their direct neighbors can be read from (a piece may reach just past the picked area)
       const near = new Set<number>(faces); for (const f of faces) for (let e = 0; e < 3; e++) { const n = nb[f * 3 + e]; if (n >= 0) near.add(n); }
       function nearSel(f: number) { return near.has(f); }
       const tnBack = new THREE.Vector3();
@@ -1098,7 +1098,7 @@ function mirrorFill(faces: Set<number>) {
     }
   } finally { sel.dispose(); }
 }
-/** Faces whose centre lies inside a screen-space shape (rectangle or lasso, client pixels), facing the camera and,
+/** Faces whose center lies inside a screen-space shape (rectangle or lasso, client pixels), facing the camera and,
  *  with visibleOnly, not hidden behind other faces. Limited to the current texture set. */
 export function facesInScreenShape(shape: [number, number][], visibleOnly = true): Set<number> {
   const out = new Set<number>(); const md = M.model; if (!md?.geometry || shape.length < 3) return out;
@@ -1151,7 +1151,7 @@ export function withSymmetryFaces(faces: Set<number>): Set<number> {
   const out = new Set(faces);
   for (let i = 1; i < vars.length; i++) {
     const m = vars[i], mi = m.clone().invert();
-    // candidates: the faces the selection's points land on across the mirror, and their neighbours
+    // candidates: the faces the selection's points land on across the mirror, and their neighbors
     const cand = new Set<number>();
     for (const f of faces) { nn.copy(triNormal(f)).transformDirection(m); samples(f, (p) => { const sn = snapOriented(p.clone().applyMatrix4(m), nn, rng); if (sn) { cand.add(sn.face); for (let e = 0; e < 3; e++) { const n = nb[sn.face * 3 + e]; if (n >= 0) cand.add(n); } } }); }
     // a candidate is copied when most of it mirrors back onto the selection: the other side gets the same area even

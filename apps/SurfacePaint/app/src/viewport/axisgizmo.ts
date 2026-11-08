@@ -1,4 +1,4 @@
-// The axis selector in the corner of the 3D view (like Blender's navigation gizmo): the three axes as coloured balls
+// The axis selector in the corner of the 3D view (like Blender's navigation gizmo): the three axes as colored balls
 // that turn with the camera. Click a ball to look along that axis (click it again to look from the other side),
 // drag the gizmo to orbit, double-click its middle to go back to the usual three-quarter view.
 import * as THREE from 'three';

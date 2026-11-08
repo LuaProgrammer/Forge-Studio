@@ -168,13 +168,13 @@ export async function addSmart(sm: LibSmart, at?: { list: Layer[]; index: number
     toast(`${sm.name} is ready.`, 'ok');
   } else toast(`Added smart material ${sm.name}. Open the folder to tweak each layer.`, 'ok');
 }
-/** The ID colour under a screen point (null when off the model or no ID map yet). */
+/** The ID color under a screen point (null when off the model or no ID map yet). */
 export function idColorAt(x: number, y: number): string | null {
   if (!meshMaps.id) return null; const hit = raycastAt(x, y); if (!hit?.uv) return null;
   const [r, g, b] = readAt(meshMaps.id, hit.uv); return rgbToHex(r, g, b);
 }
 /** Ctrl + drop (as in Substance Painter): add a material or smart material that shows only on the part under the cursor,
- *  through a Color selection mask on the ID map. The ID map is baked first when there is none, from the vertex colours
+ *  through a Color selection mask on the ID map. The ID map is baked first when there is none, from the vertex colors
  *  when the mesh has them (else from its materials, else its UV islands), so one texture set can hold many parts. */
 export async function addMaterialOnId(kind: 'mat' | 'smart', a: any, x: number, y: number) {
   if (!M.model) return;
@@ -183,7 +183,7 @@ export async function addMaterialOnId(kind: 'mat' | 'smart', a: any, x: number, 
     if (bakeState.running) { toast('Wait for the bake to finish, then drop it again'); return; }
     const md = M.model; const mats = md.partMat ? new Set(md.partMat).size : 1;
     S.bake.id.source = md.hasVcol ? 'vcolor' : mats > 1 ? 'mesh' : 'island';
-    toast(`Baking the ID map from the ${md.hasVcol ? 'vertex colours' : mats > 1 ? 'materials' : 'UV islands'}…`, '', undefined, 4000);
+    toast(`Baking the ID map from the ${md.hasVcol ? 'vertex colors' : mats > 1 ? 'materials' : 'UV islands'}…`, '', undefined, 4000);
     await bakeAllSets(['id']);
     if (!meshMaps.id) { toast('Could not bake the ID map', 'bad'); return; }
   }
@@ -198,7 +198,7 @@ export async function addMaterialOnId(kind: 'mat' | 'smart', a: any, x: number, 
   // the mask goes on with the layer (undo removes both in one step)
   L.mask = newMask(0); const e = newEffect('colorsel', { colors: [hex], tolerance: 0.08 }); e.name = 'Color selection'; L.mask.effects.push(e);
   L.mask.dirty = true; markAll(); bus.emit('layers'); bus.emit('layer-props');
-  toast(`${a.name} applied to this part only (ID ${hex}). Add colours in its Color selection mask to cover more parts.`, 'ok', undefined, 6000);
+  toast(`${a.name} applied to this part only (ID ${hex}). Add colors in its Color selection mask to cover more parts.`, 'ok', undefined, 6000);
   if (kind === 'smart') { const need = missingMeshMaps(a.doc as SmartDoc); if (need.length && !bakeState.running) await bakeAllSets(need); }
 }
 export async function saveSmartMaterial(L: Layer | null = activeLayer()) {
@@ -231,7 +231,7 @@ export function polyIntoMask(L: Layer | null = activeLayer()) {
   bus.emit('brush'); bus.emit('layer-props');
   toast(`Polygon fill now paints ${L.name}'s mask white: click, box or lasso faces to show the layer only there (Shift erases).`, 'ok', undefined, 6000);
 }
-/** Swap a fill layer's material for another from the Library: its mask, effects, opacity, blend and colour settings
+/** Swap a fill layer's material for another from the Library: its mask, effects, opacity, blend and color settings
  *  stay; only the maps underneath change (height, normal and glow follow what the new material has). */
 export function swapMaterial(L: FillLayer, anchor: HTMLElement) {
   const ix = library.index; if (!ix?.materials.length) { toast('No materials in the Library yet'); return; }
@@ -436,7 +436,7 @@ function leaveStamp() {
   for (const k in chBeforeStamp) if ((S.ch as any)[k]) (S.ch as any)[k].on = chBeforeStamp[k];
   chBeforeStamp = null; bus.emit('brush-material');
 }
-/** The height a stamp paints: above the middle grey when raised, below it when sunk. */
+/** The height a stamp paints: above the middle gray when raised, below it when sunk. */
 export function applyStampHeight() { S.ch.height.v = 0.5 + (S.brush.stampSunk ? -1 : 1) * S.brush.stampDepth * 0.5; bus.emit('brush-material'); refreshWidgets(); }
 /** Use a procedural brush (a new one from its type, or changed settings of the current one). */
 export async function setProcBrush(pb: ProcBrush, o: { fresh?: boolean; quiet?: boolean } = {}) {
@@ -496,8 +496,8 @@ export function toggleSymmetry() {
   if (S.sym.on) mirrorSelected(); else unmirrorSelected(null);
 }
 // ---------------------------------------------------------------- preview like Roblox
-// An approximation of a default Roblox place with Future lighting: the sun where ClockTime puts it, grey outdoor
-// ambient, the sky's reflections, a filmic tone curve, no baked AO in the colour (SurfaceAppearance has no AO map).
+// An approximation of a default Roblox place with Future lighting: the sun where ClockTime puts it, gray outdoor
+// ambient, the sky's reflections, a filmic tone curve, no baked AO in the color (SurfaceAppearance has no AO map).
 // It is a preview only: check the final look in Studio.
 const ROBLOX_KEYS = ['envId', 'envIntensity', 'exposure', 'light', 'ambient', 'sunAz', 'sunEl', 'sunFollowEnv', 'sunCam', 'tone', 'bg', 'bgColor', 'aoToColor'] as const;
 /** The sun for a Roblox ClockTime (hours), at Roblox's default latitude: east in the morning, south at noon. */
@@ -627,7 +627,7 @@ export function decalKit(im: LibImage | null | undefined): typeof DEC.kit {
   for (const [k, rel] of Object.entries(maps)) { const ch = key[k]; if (ch && !out[ch]) out[ch] = { url: api.libUrl(rel), rel, name: im!.name + ' · ' + k, flipG: ch === 'normal' && im!.normalFormat === 'dx' }; }
   const chs: DecalChans = {
     color: out.color ? { src: 'pic', lo: 0, hi: 0 } : { src: 'off', lo: 0, hi: 0 },
-    // only the channels it has maps for (and its colour): the rest of the surface keeps its own
+    // only the channels it has maps for (and its color): the rest of the surface keeps its own
     rough: out.rough ? { src: 'map', lo: 0, hi: 1 } : { src: 'off', lo: 0.45, hi: 0.45 },
     metal: out.metal ? { src: 'map', lo: 0, hi: 1 } : { src: 'off', lo: 0, hi: 0 },
     height: out.height ? { src: 'map', lo: 0.5, hi: 0.8 } : { src: 'off', lo: 0, hi: 0 },
@@ -641,7 +641,7 @@ export function setDecalImage(img: { url: string; rel?: string; embedKey?: strin
   const src: DecalSrc = { kind: 'image', url: img.url, rel: img.rel, embedKey: img.embedKey, name: img.name, useAlpha: kit?.mapsBy?.image?.opacity ? true : img.useAlpha ?? true };
   if (d) {
     decalEdit(d, 'decal image'); d.src = src; d.name = img.name; d.useImageColor = true;
-    // a decal with maps brings them all (and which channel each paints); a plain picture paints only its colours:
+    // a decal with maps brings them all (and which channel each paints); a plain picture paints only its colors:
     // the maps of the picture before go (text keeps its own)
     if (kit) { d.mapsBy = { ...(d.mapsBy || {}), image: JSON.parse(JSON.stringify(kit.mapsBy!.image)) }; d.chs = JSON.parse(JSON.stringify(kit.chs)); }
     else { if (d.mapsBy) { delete d.mapsBy.image; if (!d.mapsBy.text) d.mapsBy = undefined; } delete (d as any).cutOn; d.chs = DECAL_STYLES.paint.chans(); }
@@ -657,8 +657,8 @@ export function dropDecal(im: LibImage, x: number, y: number) { const kit = deca
 /** What a picture dropped on the model is for (like Substance's "which channel?" on drop). */
 export type DropUse = 'decal' | 'color' | 'height' | 'rough' | 'metal' | 'normal' | 'emis';
 /**
- * Place a picture as a decal for one use: 'decal' is the picture with its own shape and colours (and the brush
- * material's channels); 'color' paints only its colours; the other channels fill the decal's whole box with the
+ * Place a picture as a decal for one use: 'decal' is the picture with its own shape and colors (and the brush
+ * material's channels); 'color' paints only its colors; the other channels fill the decal's whole box with the
  * picture as that channel's map and paint nothing else. The decal stays editable like any other.
  */
 export function dropPictureAs(img: { url: string; rel?: string; name: string; embedKey?: string; useAlpha?: boolean }, use: DropUse, x: number, y: number, kit: typeof DEC.kit = null) {
@@ -668,7 +668,7 @@ export function dropPictureAs(img: { url: string; rel?: string; name: string; em
   DEC.def.useImageColor = true; DEC.kit = use === 'decal' ? kit : null;
   if (use !== 'decal') {
     const ch = JSON.parse(JSON.stringify(S.ch)); for (const k of Object.keys(ch)) ch[k].on = false;
-    if (use === 'color') { ch.color.on = true; DEC.once = { ch, useImageColor: true, name: img.name + ' · colour' }; }
+    if (use === 'color') { ch.color.on = true; DEC.once = { ch, useImageColor: true, name: img.name + ' · color' }; }
     else {
       if (use !== 'normal') { ch[use].on = true; if (use === 'height' && Math.abs(ch.height.v - 0.5) < 0.05) ch.height.v = 0.8; if (use === 'emis' && !ch.emis.v) ch.emis.v = 1; }
       DEC.once = { ch, fullShape: true, useImageColor: false, mapsBy: { image: { [use]: { url: img.url, rel: img.rel, name: img.name, embedKey: img.embedKey } } }, name: `${img.name} · ${CH_LABEL[use as Ch].toLowerCase()}` };
@@ -759,7 +759,7 @@ export function moveCfx(L: Layer, id: number, d: -1 | 1) {
 export async function saveSmartMask(L: Layer | null = activeLayer()) {
   if (!L?.mask) { toast('This layer has no mask.'); return; }
   const effects = L.mask.effects.filter((e) => e.type !== 'paint' && e.type !== 'compare' && e.type !== 'anchor');
-  if (!effects.length) { toast('Nothing to save: smart masks keep generators, fills, levels, filters and colour selections (not painted strokes).', 'bad', undefined, 7000); return; }
+  if (!effects.length) { toast('Nothing to save: smart masks keep generators, fills, levels, filters and color selections (not painted strokes).', 'bad', undefined, 7000); return; }
   const name = await askText('Save as smart mask', 'Name', L.name + ' mask', 'Save'); if (!name) return;
   const doc = { kind: 'smart-mask', version: 1, name: name.trim(), mask: { base: L.mask.base, enabled: L.mask.enabled, invert: !!L.mask.invert, effects: effects.map((e) => ({ type: e.type, name: e.name, p: JSON.parse(JSON.stringify(e.p)), blend: e.blend, opacity: e.opacity, visible: e.visible })) } };
   try { const r = await api.savePreset('smart-mask', name.trim(), doc); await loadLibrary(true); toast('Saved to ' + r.path, 'ok', undefined, 6000); } catch (e: any) { toast('Could not save: ' + e.message, 'bad'); }
@@ -818,7 +818,7 @@ export function opacityTurnedOn() {
 export function rebindDisplays() { for (const t of TS.sets) bindDisplayMat(t.display, t.G); if (!TS.sets.length) bindDisplayMat(display, G); markDirty(['opacity', 'color']); }
 
 // ---------------------------------------------------------------- tile generator stroke
-// A mask is greyscale, so the coloured stroke lives on its own fill layer right above, with a copy of the tile
+// A mask is grayscale, so the colored stroke lives on its own fill layer right above, with a copy of the tile
 // generator set to draw only the outlines. The two are linked by a key in the generator's parameters (saved with the
 // project); editing the pattern updates the stroke layer, and turning the stroke off removes it.
 const strokeLayerOf = (key: string) => allLayers().find((X) => X.type === 'fill' && X.mask?.effects.some((x) => x.type === 'generator' && x.p.tStrokeOf === key)) as FillLayer | undefined;
@@ -964,7 +964,7 @@ export async function updateSmartMaterial(L: Layer, item: { path: string; name: 
 export async function updateSmartMask(L: Layer, item: { path: string; name: string }) {
   if (!L.mask) { toast('This layer has no mask.'); return; }
   const effects = L.mask.effects.filter((e) => e.type !== 'paint' && e.type !== 'compare' && e.type !== 'anchor');
-  if (!effects.length) { toast('Nothing to save: smart masks keep generators, fills, levels, filters and colour selections (not painted strokes).', 'bad', undefined, 7000); return; }
+  if (!effects.length) { toast('Nothing to save: smart masks keep generators, fills, levels, filters and color selections (not painted strokes).', 'bad', undefined, 7000); return; }
   const doc = { kind: 'smart-mask', version: 1, name: item.name, mask: { base: L.mask.base, enabled: L.mask.enabled, invert: !!L.mask.invert, effects: effects.map((e) => ({ type: e.type, name: e.name, p: JSON.parse(JSON.stringify(e.p)), blend: e.blend, opacity: e.opacity, visible: e.visible })) } };
   const ok = await modal(`Update “${item.name}”?`, `<p>The smart mask is replaced by this layer’s mask as it is now.</p>`, [{ label: 'Cancel', value: false }, { label: 'Update', value: true, primary: true }], { width: 400 });
   if (ok) await writeOver(item.path, doc, `“${item.name}”`);

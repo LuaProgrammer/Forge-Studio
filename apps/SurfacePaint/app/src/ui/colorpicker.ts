@@ -1,4 +1,4 @@
-// The app's own colour picker, used by every colour swatch (it takes over <input type="color">): a saturation /
+// The app's own color picker, used by every color swatch (it takes over <input type="color">): a saturation /
 // brightness square, a hue bar, an eyedropper, the hex value, and sliders in RGB, HSV or HSL. The button beside the
 // values switches between them; the choice is kept (Preferences). The input's value follows, with its usual 'input'
 // (while dragging) and 'change' (when done) events, so everything that listened to the system picker still works.
@@ -29,9 +29,9 @@ const hslToHsv = (hh: number, s: number, l: number): [number, number, number] =>
 
 let open: { el: HTMLElement; close: () => void } | null = null;
 
-/** Pick a colour from anywhere on the screen, also outside SurfacePaint's window: the desktop app reads the pixel
- *  under one click (the click itself does nothing else); in a browser, its own eyedropper. `live` gets the colour under
- *  the mouse while picking. Resolves to the colour, or null when cancelled (right-click or Esc). */
+/** Pick a color from anywhere on the screen, also outside SurfacePaint's window: the desktop app reads the pixel
+ *  under one click (the click itself does nothing else); in a browser, its own eyedropper. `live` gets the color under
+ *  the mouse while picking. Resolves to the color, or null when canceled (right-click or Esc). */
 export async function pickScreenColor(live?: (hex: string) => void): Promise<string | null> {
   const native = await api.info().then((i: any) => !!i.screenPick).catch(() => false);
   if (!native) {
@@ -40,7 +40,7 @@ export async function pickScreenColor(live?: (hex: string) => void): Promise<str
     try { return (await new ED().open()).sRGBHex; } catch { return null; }
   }
   // a cover over the app: the cursor is a crosshair here and a swatch follows it; outside the window the pick still works
-  const sw = h('div.scrpick-sw'); const cover = h('div.scrpick', {}, sw, h('div.scrpick-tip', { text: 'Click anywhere on the screen to take its colour · right-click or Esc to cancel' }));
+  const sw = h('div.scrpick-sw'); const cover = h('div.scrpick', {}, sw, h('div.scrpick-tip', { text: 'Click anywhere on the screen to take its color · right-click or Esc to cancel' }));
   document.body.append(cover);
   const mv = (e: PointerEvent) => { sw.style.left = e.clientX + 16 + 'px'; sw.style.top = e.clientY + 16 + 'px'; };
   cover.addEventListener('pointermove', mv);
@@ -69,14 +69,14 @@ export function colorPanel(input: HTMLInputElement, o: { cls?: string } = {}) {
   const hue = h('div.cpk-hue', {}, h('div.cpk-hue-knob'));
   const swOld = h('span.cpk-sw', { title: 'Before', style: { background: start } as any });
   const swNew = h('span.cpk-sw');
-  const hexIn = h('input.txt.mono.cpk-hex', { type: 'text', spellcheck: 'false', 'aria-label': 'Hex colour' }) as HTMLInputElement;
-  const drop = h('button.ib.mini', { type: 'button', title: 'Pick a colour from anywhere on the screen', html: icon('picker', 14) });
+  const hexIn = h('input.txt.mono.cpk-hex', { type: 'text', spellcheck: 'false', 'aria-label': 'Hex color' }) as HTMLInputElement;
+  const drop = h('button.ib.mini', { type: 'button', title: 'Pick a color from anywhere on the screen', html: icon('picker', 14) });
   const modeBtn = h('button.cpk-mode', { type: 'button', title: 'Switch the sliders: RGB, HSV, HSL (remembered)' });
   const rows = h('div.cpk-rows');
-  const el = h('div.cpk' + (o.cls || ''), { role: 'dialog', 'aria-label': 'Colour' }, sv, h('div.cpk-mid', {}, drop, h('div.cpk-sws', {}, swOld, swNew), hue), rows, h('div.cpk-foot', {}, hexIn, modeBtn));
+  const el = h('div.cpk' + (o.cls || ''), { role: 'dialog', 'aria-label': 'Color' }, sv, h('div.cpk-mid', {}, drop, h('div.cpk-sws', {}, swOld, swNew), hue), rows, h('div.cpk-foot', {}, hexIn, modeBtn));
   const hex = () => rgbToHex(...hsvToRgb(hh, s, v));
-  // a final value (eyedropper, typed hex, the old swatch) is also sent as 'input': colour rows apply on 'input' and
-  // only close the undo step on 'change', so a 'change' alone was dropped and the colour went back when the picker closed
+  // a final value (eyedropper, typed hex, the old swatch) is also sent as 'input': color rows apply on 'input' and
+  // only close the undo step on 'change', so a 'change' alone was dropped and the color went back when the picker closed
   const emit = (final = false) => {
     const was = input.value; input.value = hex();
     if (final && input.value !== was) input.dispatchEvent(new Event('input', { bubbles: true }));
@@ -146,7 +146,7 @@ export function colorPanel(input: HTMLInputElement, o: { cls?: string } = {}) {
   const sync = () => { start = input.value; swOld.style.background = start; [hh, s, v] = rgbToHsv(...hexToRgb(input.value || '#ffffff')); draw(); };
   return { el, sync, commit: () => emit(true), start: () => start, value: hex };
 }
-/** Open the picker beside `anchor`; `input` is the colour input it edits. */
+/** Open the picker beside `anchor`; `input` is the color input it edits. */
 export function openColorPicker(input: HTMLInputElement, anchor: HTMLElement = input) {
   open?.close();
   const P = colorPanel(input); const el = P.el; const start = P.start();
@@ -162,7 +162,7 @@ export function openColorPicker(input: HTMLInputElement, anchor: HTMLElement = i
   open = { el, close };
 }
 
-// every colour input in the app opens this picker instead of the system one
+// every color input in the app opens this picker instead of the system one
 document.addEventListener('click', (e) => {
   const t = e.target as HTMLElement;
   if (t instanceof HTMLInputElement && t.type === 'color' && !t.disabled) { e.preventDefault(); if (open && (open as any).input === t) return; openColorPicker(t); }

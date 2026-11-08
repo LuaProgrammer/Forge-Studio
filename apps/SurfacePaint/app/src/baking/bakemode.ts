@@ -1,4 +1,4 @@
-// BAKING mode: mesh map bakers, common parameters, per-baker settings, visualisation and the baking log.
+// BAKING mode: mesh map bakers, common parameters, per-baker settings, visualization and the baking log.
 import * as THREE from 'three';
 import { S, S0, MESH_MAPS, MESH_MAP_LABEL, MeshMap } from '../core/state';
 import { meshMaps, requestRender, SIZES, sizeLabel } from '../core/core';
@@ -120,9 +120,9 @@ function bakerSection(m: MeshMap) {
   if (m === 'wsnormal') kids.push(note('Normals in object space. Used by the Facing direction generator.', 'dim'));
   if (m === 'id') {
     const vc = !!M.model?.hasVcol || hpMeshes.some((x) => x.md.hasVcol);
-    kids.push(seg([{ v: 'mesh', l: 'Material' }, { v: 'island', l: 'UV island' }, { v: 'vcolor', l: 'Vertex color' }], () => B.id.source, (v) => { B.id.source = v; renderLeft(); }, 'Colour source'),
-      note('Each part gets a flat colour. Use it with a Color selection mask to texture parts separately on one texture set. UV island colours work when baking from the low poly.', 'dim'),
-      B.id.source === 'vcolor' && !vc ? note('This mesh has no vertex colours. Paint them in Blender (Color Attributes) and export them with the mesh.', 'warn-t') : null);
+    kids.push(seg([{ v: 'mesh', l: 'Material' }, { v: 'island', l: 'UV island' }, { v: 'vcolor', l: 'Vertex color' }], () => B.id.source, (v) => { B.id.source = v; renderLeft(); }, 'Color source'),
+      note('Each part gets a flat color. Use it with a Color selection mask to texture parts separately on one texture set. UV island colors work when baking from the low poly.', 'dim'),
+      B.id.source === 'vcolor' && !vc ? note('This mesh has no vertex colors. Paint them in Blender (Color Attributes) and export them with the mesh.', 'warn-t') : null);
   }
   if (m === 'ao' || m === 'bent') kids.push(
     slider({ label: 'Secondary rays', min: 8, max: 256, step: 8, def: S0.bake.ao.samples, get: () => B.ao.samples, set: (v) => (B.ao.samples = v), fmt: (v) => String(v) }),
@@ -136,7 +136,7 @@ function bakerSection(m: MeshMap) {
     slider({ label: 'Edge width', min: 0.002, max: 0.08, step: 0.001, def: S0.bake.curvature.radius, get: () => B.curvature.radius, set: (v) => (B.curvature.radius = v), fmt: (v) => v.toFixed(3), title: 'How far from an edge the curvature reaches, relative to the bounding box diagonal' }),
     slider({ label: 'Smoothing', min: 0, max: 6, step: 1, def: S0.bake.curvature.smooth, get: () => B.curvature.smooth, set: (v) => (B.curvature.smooth = v), fmt: (v) => String(v) }),
     slider({ label: 'Detail from normal map', min: 0, max: 2, def: 0, get: () => B.curvature.fromNormal ?? 0, set: (v) => (B.curvature.fromNormal = v), fmt: (v) => (v ? Math.round(v * 100) + '%' : 'off'), title: 'Adds the bends of the baked normal map (bolts, panel lines, scratches baked from the high poly) to the curvature, so edge wear finds them too. Bakes the normal map first.' }),
-    note('Grey is flat, white is convex edges, black is cavities. Edge wear and dirt generators read it.', 'dim'));
+    note('Gray is flat, white is convex edges, black is cavities. Edge wear and dirt generators read it.', 'dim'));
   if (m === 'position') kids.push(note('Object-space position across the bounding box. Used by Position gradient generators.', 'dim'));
   if (m === 'height') kids.push(note('Distance between the high and low poly surfaces. Needs a high poly mesh.', 'dim'));
   kids.push(h('div.bk-restore', {}, btn('Bake only this', () => bakeAllSets([m]), 'small'), ['ao', 'bent', 'thickness', 'curvature', 'id'].includes(m) ? btn('Restore defaults', restoreDefaults, 'small') : null));

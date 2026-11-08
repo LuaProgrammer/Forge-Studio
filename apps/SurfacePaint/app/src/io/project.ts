@@ -282,7 +282,7 @@ async function openProjectBlobNow(blob: Blob, projectName: string | null) {
     if ((e.type === 'compare' || e.type === 'anchor') && e.p.layer != null && idMap.has(e.p.layer)) e.p.layer = idMap.get(e.p.layer);
     if (e.type === 'generator' && e.p.anchor != null) e.p.anchor = idMap.get(e.p.anchor) ?? null;
   }
-  // inherited colours point at their source layer
+  // inherited colors point at their source layer
   for (const L of allLayers()) { const lk = L.type === 'fill' ? (L.fill.ch.color as any).link : null; if (lk && idMap.has(lk.from)) lk.from = idMap.get(lk.from); } };
   const docSets: any[] = doc.sets || [{ name: md.setNames![0], description: doc.texset?.description || '', layers: doc.layers, meshMaps: doc.meshMaps, active: doc.active }];
   // prepare every generator program the project uses at once (in parallel where the driver can), before drawing
@@ -377,7 +377,7 @@ export async function saveProjectAs(): Promise<boolean | null> {
   try {
     const start = S.projectPath ? S.projectPath.replace(/[\\/][^\\/]*$/, '') : null;
     const r = await api.browseSave(cur, start);
-    if (!r.path) return true;   // cancelled
+    if (!r.path) return true;   // canceled
     S.projectPath = r.path; S.projectName = r.path.split(/[\\/]/).pop()!.replace(/\.sfp$/i, '');
     await saveProject(); return true;
   } catch { return null; }   // no save dialog here: the caller asks for a name instead

@@ -11,11 +11,11 @@ const doc = (name: string, layers: MLayer[], o: Partial<MatDoc> = {}): MatDoc =>
 export interface Template { id: string; name: string; desc: string; make: () => MatDoc }
 export const TEMPLATES: Template[] = [
   { id: 'blank', name: 'Blank', desc: 'One plain material layer to start from', make: () => newDoc('New material') },
-  { id: 'carbon', name: 'Carbon fibre', desc: 'Twill weave, a sheen that changes with the strip direction, fine fibres', make: () => doc('Carbon fibre', [
+  { id: 'carbon', name: 'Carbon fiber', desc: 'Twill weave, a sheen that changes with the strip direction, fine fibers', make: () => doc('Carbon fiber', [
     base({ color: '#0d0d0d', rough: 0.28, metal: 0 }),
     fill('Weave', 'twill', { count: 12, gap: 0.04, bevel: 0.3 }, { colA: '#070707', colB: '#1b1b1b', roughA: 0.45, roughB: 0.24, hA: 0.25, hB: 1 }, { color: true, rough: true, height: true }),
     fill('Strip direction', 'twilldir', { count: 12 }, { colA: '#000000', colB: '#262626' }, { color: true }, { blend: 4, opacity: 0.8 }),
-    fill('Fibres', 'aniso', { sx: 384, sy: 6, oct: 3 }, { colA: '#b8b8b8', colB: '#ffffff', hA: 0.94, hB: 1 }, { color: true, height: true }, { blend: 1, opacity: 0.6 }),
+    fill('Fibers', 'aniso', { sx: 384, sy: 6, oct: 3 }, { colA: '#b8b8b8', colB: '#ffffff', hA: 0.94, hB: 1 }, { color: true, height: true }, { blend: 1, opacity: 0.6 }),
   ], { relief: 1.4 }) },
   { id: 'brushed', name: 'Brushed metal', desc: 'Fine streaks in one direction', make: () => doc('Brushed metal', [
     base({ color: '#b4b4b4', rough: 0.3, metal: 1 }),
@@ -30,7 +30,7 @@ export const TEMPLATES: Template[] = [
     return doc('Worn painted metal', [base({ color: '#8c8c8c', rough: 0.35, metal: 1, height: 0.5 }), paint,
       fill('Scratches', 'scratch', { count: 70, length: 0.12, width: 0.0015 }, { use: 'mask', colB: '#a8a8a8', roughB: 0.3, metalB: 1, hB: 0.47 }, { color: true, rough: true, metal: true, height: true }), dirt]);
   } },
-  { id: 'tiles', name: 'Floor tiles', desc: 'Square tiles with grout and a little colour variation', make: () => doc('Floor tiles', [
+  { id: 'tiles', name: 'Floor tiles', desc: 'Square tiles with grout and a little color variation', make: () => doc('Floor tiles', [
     base({ color: '#d9d4c7', rough: 0.35 }),
     fill('Tiles', 'tile', { cx: 4, cy: 4, sx: 0.96, sy: 0.96, round: 0.08, bevel: 0.06, lumRnd: 0.15 }, { colA: '#5d5952', colB: '#e2ddd0', roughA: 0.85, roughB: 0.25, hA: 0.2, hB: 0.6 }, { color: true, rough: true, height: true }),
     (() => { const L = newLayer('variation'); Object.assign(L.p, { scale: 6, hue: 0.01, sat: 0.1, val: 0.1, rough: 0.2 }); return L; })(),

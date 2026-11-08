@@ -1,6 +1,6 @@
 // The models Library thumbnails are drawn on (Edit › Preferences › Thumbnails, or right-click a material card):
 // the built-in sphere, or a model of your own (Library/Custom Imports/Preview Models). Materials and smart materials
-// each have their own choice. Every model is centred and scaled to fit in a sphere of radius 1.
+// each have their own choice. Every model is centered and scaled to fit in a sphere of radius 1.
 //
 // A sample project's camera works too ('sample:<path of the .sfp inside the Library>#<camera preset>'), like Substance
 // drawing its smart materials on the Meet Mat head: the sample's mesh is seen through that camera, and only the part
@@ -124,7 +124,7 @@ function sphereGeometry() {
   if (!g) { g = fit(clean(new THREE.SphereGeometry(1, 96, 64).toNonIndexed())); cache.set(SPHERE, g); }
   return g;
 }
-/** Centre the model and scale it to fit in a sphere of radius 1. */
+/** Center the model and scale it to fit in a sphere of radius 1. */
 function fit(g: THREE.BufferGeometry) {
   g.computeBoundingBox(); const c = g.boundingBox!.getCenter(new THREE.Vector3()); g.translate(-c.x, -c.y, -c.z);
   g.computeBoundingSphere(); const s = 1 / (g.boundingSphere!.radius || 1); g.scale(s, s, s);
@@ -280,7 +280,7 @@ export async function sampleGeometry(data: ArrayBuffer, cameraName: string): Pro
   });
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(op, 3)); geo.setAttribute('normal', new THREE.BufferAttribute(on, 3)); geo.setAttribute('uv', new THREE.BufferAttribute(ou, 2));
-  // centre and scale like every thumbnail model, and move the camera along with it
+  // center and scale like every thumbnail model, and move the camera along with it
   geo.computeBoundingBox(); const ctr = geo.boundingBox!.getCenter(new THREE.Vector3()); geo.translate(-ctr.x, -ctr.y, -ctr.z);
   geo.computeBoundingSphere(); const sc = 1 / (geo.boundingSphere!.radius || 1); geo.scale(sc, sc, sc);
   geo.computeBoundingBox(); geo.computeBoundingSphere();
