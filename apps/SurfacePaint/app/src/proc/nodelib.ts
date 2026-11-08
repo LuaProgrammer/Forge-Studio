@@ -19,7 +19,16 @@ export const NODE_CARDS: NodeCard[] = [
 ];
 export const NODE_MIME = 'application/x-sp-node';
 /** The categories down the library's left side (generators split into patterns and noises). */
+/** Favorites (starred with a right-click) and the nodes added last, kept in `sp.graph.fav` and `sp.graph.recent`. */
+const lsGet = (k: string): string[] => { try { const v = JSON.parse(localStorage.getItem(k) || '[]'); return Array.isArray(v) ? v : []; } catch { return []; } };
+const lsSet = (k: string, v: string[]) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* */ } };
+const isFav = (key: string) => lsGet('sp.graph.fav').includes(key);
+function toggleFav(key: string) { const f = lsGet('sp.graph.fav'); lsSet('sp.graph.fav', f.includes(key) ? f.filter((x) => x !== key) : [...f, key]); }
+function noteUsed(key: string) { lsSet('sp.graph.recent', [key, ...lsGet('sp.graph.recent').filter((x) => x !== key)].slice(0, 8)); }
+const byKeys = (keys: string[]) => keys.map((k) => NODE_CARDS.find((c) => c.key === k)).filter(Boolean) as NodeCard[];
 const CATS: { id: string; label: string; icon: string; test: (c: NodeCard) => boolean }[] = [
+  { id: 'fav', label: 'Favorites', icon: 'star', test: (c) => isFav(c.key) },
+  { id: 'recent', label: 'Recent', icon: 'history', test: (c) => lsGet('sp.graph.recent').includes(c.key) },
   { id: 'all', label: 'All nodes', icon: 'nodes', test: () => true },
   { id: 'Inputs', label: 'Inputs', icon: 'palette', test: (c) => c.cat === 'Inputs' },
   { id: 'Patterns', label: 'Patterns', icon: 'gen', test: (c) => c.cat === 'Generators' && c.sub === 'Patterns' },
@@ -73,13 +82,15 @@ export function createNodeLibrary(add: (key: string) => void) {
   const draw = () => {
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
     const C = CATS.find((x) => x.id === cat) || CATS[0];
-    const list = NODE_CARDS.filter((c) => (words.length ? words.every((w) => (c.name + ' ' + c.desc + ' ' + c.cat + ' ' + (c.sub || '')).toLowerCase().includes(w)) : C.test(c)));
+    let list = NODE_CARDS.filter((c) => (words.length ? words.every((w) => (c.name + ' ' + c.desc + ' ' + c.cat + ' ' + (c.sub || '')).toLowerCase().includes(w)) : C.test(c)));
+    if (!words.length && C.id === 'recent') list = byKeys(lsGet('sp.graph.recent'));
     cats.replaceChildren(...CATS.map((x) => h('button.nl-cat' + (!words.length && x.id === cat ? '.on' : ''), { type: 'button', role: 'option', 'aria-selected': String(x.id === cat), html: icon(x.icon, 13) + `<span>${x.label}</span><small>${NODE_CARDS.filter(x.test).length}</small>`,
       onclick: () => { cat = x.id; q = ''; search.value = ''; try { localStorage.setItem('sp.graph.libcat', cat); } catch { /* */ } draw(); } })));
     grid.replaceChildren(...(list.length ? list.map((c) => {
-      const b = h('button.nl-it', { type: 'button', draggable: 'true', title: `${c.name}\n${c.desc}\nClick to add, or drag it into the graph` }, picEl(c), h('span', { text: c.name }));
-      b.addEventListener('click', () => add(c.key));
-      b.addEventListener('dragstart', (e) => { e.dataTransfer!.setData(NODE_MIME, c.key); e.dataTransfer!.effectAllowed = 'copy'; });
+      const b = h('button.nl-it' + (isFav(c.key) ? '.fav' : ''), { type: 'button', draggable: 'true', title: `${c.name}\n${c.desc}\nClick to add, or drag it into the graph · right-click: ${isFav(c.key) ? 'remove from' : 'add to'} Favorites` }, picEl(c), h('span', { text: c.name }));
+      b.addEventListener('click', () => { noteUsed(c.key); add(c.key); });
+      b.addEventListener('contextmenu', (e) => { e.preventDefault(); toggleFav(c.key); draw(); });
+      b.addEventListener('dragstart', (e) => { noteUsed(c.key); e.dataTransfer!.setData(NODE_MIME, c.key); e.dataTransfer!.effectAllowed = 'copy'; });
       return b;
     }) : [h('div.nl-none', { text: 'No node called “' + q + '”' })]));
   };
@@ -99,8 +110,8 @@ export function quickSearch(x: number, y: number, pick: (key: string) => void, o
   const input = h('input.nq-q', { type: 'search', placeholder: 'Add a node…', 'aria-label': 'Add a node' }) as HTMLInputElement;
   const list = h('div.nq-list', { role: 'listbox' });
   const el = h('div.nq', { role: 'dialog', 'aria-label': 'Add a node' }, o.title ? h('div.nq-title', { text: o.title }) : '', h('div.nq-top', {}, h('span', { html: icon('search', 12) }), input), list);
-  quick = el; let at = 0; let shown: NodeCard[] = [];
-  const done = (c?: NodeCard) => { closeQuick(); document.removeEventListener('pointerdown', away, true); if (c) pick(c.key); };
+  quick = el; let at = 0; let shown: NodeCard[] = []; let nTop = 0, favN = 0;
+  const done = (c?: NodeCard) => { closeQuick(); document.removeEventListener('pointerdown', away, true); if (c) { noteUsed(c.key); pick(c.key); } };
   const draw = () => {
     const words = input.value.toLowerCase().split(/\s+/).filter(Boolean);
     // names starting with what is typed first, then the rest that contain it
@@ -108,12 +119,15 @@ export function quickSearch(x: number, y: number, pick: (key: string) => void, o
       .sort((a, b) => (words.length ? +!a.name.toLowerCase().startsWith(words[0]) - +!b.name.toLowerCase().startsWith(words[0]) : 0));
     at = Math.min(at, Math.max(0, shown.length - 1));
     // by category (a heading where it changes), unless a search puts the best names first
+    // with nothing typed: your favorites and the ones used last come first
+    if (!words.length) { const top = [...byKeys(lsGet('sp.graph.fav')), ...byKeys(lsGet('sp.graph.recent'))].filter((c, i, a) => a.indexOf(c) === i && shown.includes(c)); shown = [...top, ...shown.filter((c) => !top.includes(c))]; nTop = top.length; favN = byKeys(lsGet('sp.graph.fav')).filter((c) => shown.includes(c)).length; }
     const rows: HTMLElement[] = []; let cat = '';
     shown.forEach((c, i) => {
       const g = c.cat === 'Generators' ? c.sub || c.cat : c.cat;
-      if (!words.length && g !== cat) { cat = g; rows.push(h('div.nq-h', { text: g })); }
-      const r = h('button.nq-it' + (i === at ? '.on' : ''), { type: 'button', role: 'option', title: c.desc, 'data-i': i }, picEl(c), h('span', { text: c.name }), h('small', { text: c.sub || c.cat }));
-      r.addEventListener('click', () => done(c)); r.addEventListener('pointermove', () => { if (at !== i) { at = i; mark(); } }); rows.push(r);
+      if (!words.length && i < nTop) { if (i === 0 && favN) rows.push(h('div.nq-h', { text: 'Favorites' })); if (i === favN) rows.push(h('div.nq-h', { text: 'Recent' })); }
+      else if (!words.length && (g !== cat || i === nTop)) { cat = g; rows.push(h('div.nq-h', { text: g })); }
+      const r = h('button.nq-it' + (i === at ? '.on' : ''), { type: 'button', role: 'option', title: c.desc + '\nRight-click: ' + (isFav(c.key) ? 'remove from' : 'add to') + ' Favorites', 'data-i': i }, picEl(c), h('span', { text: c.name }), h('small', { text: c.sub || c.cat }));
+      r.addEventListener('click', () => done(c)); r.addEventListener('contextmenu', (e) => { e.preventDefault(); toggleFav(c.key); draw(); input.focus(); }); r.addEventListener('pointermove', () => { if (at !== i) { at = i; mark(); } }); rows.push(r);
     });
     list.replaceChildren(...rows);
     if (!shown.length) list.append(h('div.nl-none', { text: 'No node called “' + input.value + '”' }));

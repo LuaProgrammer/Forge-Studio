@@ -1809,3 +1809,7 @@ body.ml-on .toolprops { visibility: hidden; overflow: hidden; min-height: 0; hei
 .gx-reroute .gx-out { right: calc((var(--gx-sock, 14px) + 4px) / -2); top: 50%; }
 .gx-wire.temp.cut { stroke: #e2584d; stroke-dasharray: 5 4; fill: none; }
 .gx-stage.grabbing, .grabbing .gx-node { cursor: move; }
+
+/* favorites */
+.nl-it.fav::after { content: '★'; position: absolute; top: 2px; right: 4px; font-size: 11px; color: var(--accent); }
+.nl-it { position: relative; }

@@ -25,7 +25,8 @@ export interface GraphHost {
   edit(id: number | null): void; editing(): number | null;
   close(): void; rename(n: GNode): void;
 }
-const PIC = 128;   // the size the pictures are built at
+/** The size the card pictures are built at (64, 128 or 256: the graph settings), kept in `sp.graph.res`. */
+let PIC = (() => { try { const v = +(localStorage.getItem('sp.graph.res') || 128); return v === 64 || v === 256 ? v : 128; } catch { return 128; } })();
 /** The grid cards snap to (graph units), and whether they do (the magnet in the graph's bar, kept). */
 export const GRID = 20;
 let snapOn = (() => { try { return localStorage.getItem('sp.graph.snap') !== '0'; } catch { return true; } })();
@@ -383,12 +384,15 @@ export function createGraphView(host: GraphHost) {
       return b;
     }));
     const gridOn = h('input', { type: 'checkbox', checked: look.gridOn ? '' : undefined }) as HTMLInputElement; gridOn.addEventListener('change', () => set('gridOn', gridOn.checked));
+    const resSel = h('select', {}, ...[64, 128, 256].map((v) => h('option', { value: String(v), text: v + ' px', selected: v === PIC ? '' : undefined }))) as HTMLSelectElement;
+    resSel.addEventListener('change', () => { PIC = +resSel.value; try { localStorage.setItem('sp.graph.res', String(PIC)); } catch { /* */ } render(); });
     const pop = h('div.gx-lookpop', { role: 'dialog', 'aria-label': 'Graph settings' },
       h('div.gl-h', {}, h('b', { text: 'Graph settings' }), iconBtn('close', 'Close', () => pop.remove())), presets,
       h('div.gl-sub', { text: 'Background' }), color('bg', 'Color'), h('label.gl-row', {}, h('span', { text: 'Grid' }), gridOn), color('grid', 'Grid lines'), range('gridA', 'Grid strength', 0, 0.5, 0.01),
       h('div.gl-sub', { text: 'Nodes' }), color('node', 'Body'), color('title', 'Title bar'), color('border', 'Border'), color('text', 'Text'), color('sel', 'Selected'),
       range('r', 'Corner roundness', 0, 16, 1, ' px'), range('bw', 'Border thickness', 0, 4, 0.5, ' px'),
       h('div.gl-sub', { text: 'Connectors' }), range('sock', 'Dot size', 8, 24, 1, ' px'),
+      h('div.gl-sub', { text: 'Pictures' }), h('label.gl-row', { title: 'How sharp the pictures on the cards are: smaller is quicker for big graphs' }, h('span', { text: 'Detail' }), resSel),
       h('div.gl-sub', { text: 'Wires' }), color('wire', 'Gray values'), color('wireC', 'Colors'), range('ww', 'Thickness', 1, 5, 0.1, ' px'));
     document.body.append(pop); const r = anchor.getBoundingClientRect();
     pop.style.top = r.bottom + 6 + 'px'; pop.style.left = Math.max(8, Math.min(innerWidth - pop.offsetWidth - 8, r.right - pop.offsetWidth)) + 'px';
@@ -440,7 +444,14 @@ export function createGraphView(host: GraphHost) {
         stage.removeEventListener('pointermove', mv); stage.removeEventListener('pointerup', up); temp.setAttribute('d', '');
         stage.querySelectorAll('.gx-in.drop').forEach((x) => x.classList.remove('drop'));
         const over = overIn(ev);
-        if (over) { const oid = +(over.closest('.gx-node') as HTMLElement).dataset.id!; if (link(from, oid, over.dataset.k!, !pulled)) { host.changed(); render(); return; } }
+        if (over) {
+          const oid = +(over.closest('.gx-node') as HTMLElement).dataset.id!; const ok = over.dataset.k!; const old = d.links.find((l) => l.to === oid && l.in === ok);
+          if (link(from, oid, ok, !pulled)) {
+            // a link pulled onto an input that had one: that one takes the place the pulled link left (they swap)
+            if (pulled && old && !(oid === pulled.to && ok === pulled.k)) link(old.from, pulled.to, pulled.k, false);
+            host.changed(); render(); return;
+          }
+        }
         if (pulled) { host.changed(); render(); return; }   // dropped off: unlinked
         // into nothing: the quick search, and what is picked comes linked
         const s = stage.getBoundingClientRect();
