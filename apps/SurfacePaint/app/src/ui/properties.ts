@@ -1025,9 +1025,9 @@ function procSection(L: FillLayer, start: (l: string) => () => void, changed: ()
   rows.push(selectRow('Texture size', [{ v: '0', l: `Texture set size (${procSize(0)})` }, ...[512, 1024, 2048, 4096].map((n) => ({ v: String(n), l: n >= 1024 ? n / 1024 + 'K' : String(n) }))],
     () => String(st().res || 0), (v) => { editLayer(L, 'material size'); rebuild((s) => { s.res = +v; }); commitParamEdit(); render(); },
     'The size its tiles are built at. They repeat with the Projection scale, so a tile smaller than the texture set is sharp enough when it repeats a few times.'),
-    h('div.row', {}, btn('Reset settings', () => { editLayer(L, 'reset material settings'); rebuild((s) => { s.params = { ...procDefaults(def) }; }); commitParamEdit(); render(); }, 'small ghost'),
+    h('div.row', {}, btn('Reset parameters', () => { editLayer(L, 'reset material settings'); rebuild((s) => { s.params = { ...procDefaults(def) }; }); commitParamEdit(); render(); }, 'small ghost'),
       st().stack ? btn('Edit in Material Lab', () => bus.emit('matlab-open', st().stack), 'small', 'Open this material’s layers in Material Lab') : ''));
-  return section('Material settings', rows, { id: 'procmat' });
+  return section('Material parameters', rows, { id: 'procmat' });
 }
 /** "Color from": this layer's own color, or another fill layer's (inherited, with offsets kept relative to it). */
 function colorLinkRow(L: FillLayer, changed: () => void) {

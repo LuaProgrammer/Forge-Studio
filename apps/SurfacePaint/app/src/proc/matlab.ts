@@ -264,7 +264,7 @@ export function mountMatLab(viewport: HTMLElement, main: HTMLElement, before: HT
       iconBtn('plus', 'Add a layer', (e) => addMenu(e.currentTarget as HTMLElement)),
       iconBtn('duplicate', 'Duplicate the layer (Ctrl+D)', () => duplicate()), iconBtn('trash', 'Delete the layer (Delete)', () => removeSel())), layersEl),
     h('section.ml-pane.ml-ppane', {}, h('div.ml-ph', {}, h('span', { text: 'PROPERTIES' })), propsEl),
-    xpane = h('section.ml-pane.ml-xpane', { hidden: true }, h('div.ml-ph', {}, h('span', { text: 'SETTINGS' }), h('span.dim', { text: 'right-click a setting to add it here' })), xEl));
+    xpane = h('section.ml-pane.ml-xpane', { hidden: true }, h('div.ml-ph', {}, h('span', { text: 'PARAMETERS' }), h('span.dim', { text: 'use the gear-arrow button next to a setting' })), xEl));
   main.insertBefore(side, before);
   // every section can be resized by dragging its edge (kept per layout)
   const lpane = side.querySelector('.ml-lpane') as HTMLElement, ppane = side.querySelector('.ml-ppane') as HTMLElement;
@@ -784,7 +784,7 @@ function controls(ps: PSpec[], obj: Record<string, any>, after?: () => void, str
     else if (s.kind === 'select') out.push(selectRow(s.label, s.opts!, () => get(), (v) => set(typeof s.def === 'number' ? +v : v), s.title));
     else if (s.kind === 'stops') out.push(stopsEditor(obj, s.k));
     else if (s.kind === 'ref') out.push(...refPicker(obj, s.k, s.k === 'of' ? null : 'pattern', s.label, s.title));
-    if (xc && s.kind !== 'stops' && s.kind !== 'ref') markExposable(out[out.length - 1], { uid: xc.uid, node: xc.node, gen: xc.gen, k: s.k }, s.label);
+    if (xc && s.kind !== 'stops' && s.kind !== 'ref') markExposable(out[out.length - 1], { uid: xc.uid, node: xc.node, gen: xc.gen, k: s.k }, s, obj);
   }
   return out;
 }
@@ -892,30 +892,71 @@ function openVariations() {
 // ---------------------------------------------------------------- exposed settings
 const resolveX = resolveExposed;
 const sameX = (a: Exposed, b: Exposed) => a.uid === b.uid && a.node === b.node && !!a.gen === !!b.gen && a.k === b.k;
-/** Right-click a setting: put it in the Settings panel, or take it out. */
-function markExposable(row: HTMLElement | undefined, x: Exposed, label: string) {
+/** A button on a setting (and right-click): expose it as a parameter, in a dialog where it is named and ranged first. */
+function markExposable(row: HTMLElement | undefined, x: Exposed, spec: PSpec, obj: Record<string, any>) {
   if (!row) return;
-  const on = () => !!ML.doc?.exposed?.some((e) => sameX(e, x));
-  row.classList.toggle('xp-on', on());
+  const cur = () => ML.doc?.exposed?.find((e) => sameX(e, x));
+  row.classList.toggle('xp-on', !!cur());
+  const open = () => { void exposeDialog(x, spec, obj); };
+  const btn = h('button.xp-btn', { type: 'button', html: icon('expose', 15), title: cur() ? 'Edit this parameter' : 'Expose this setting as a parameter', onclick: (e: Event) => { e.preventDefault(); e.stopPropagation(); open(); } });
+  row.append(btn); row.classList.add('xp-row');
   row.addEventListener('contextmenu', (e) => {
     if ((e.target as HTMLElement).closest('input')) return;
-    e.preventDefault(); e.stopPropagation();
-    const was = on();
-    const cur = ML.doc?.exposed?.find((q) => sameX(q, x));
-    const edit = (what: 'name' | 'group') => async () => {
-      const d = ML.doc; const e = d?.exposed?.find((q) => sameX(q, x)); if (!d || !e) return;
-      const v = await askText(what === 'name' ? 'Name in Settings' : 'Group in Settings', what === 'name' ? 'The name it has in the Settings panel and in Texture Painting' : 'Settings with the same group are listed together (empty: the layer or node it belongs to)', (what === 'name' ? e.name : e.group) || (what === 'name' ? label : ''));
-      if (v == null) return; touch(); const t = v.trim(); if (t) e[what] = t; else delete e[what]; renderSettings(); saveDraft(); if (!ML.dirty) { ML.dirty = true; bus.emit('project'); }
-    };
-    showMenu([...(was && cur ? [{ label: 'Rename in Settings…', run: edit('name') }, { label: 'Group in Settings…', run: edit('group') }, { sep: true } as any] : []), { label: was ? 'Remove “' + label + '” from Settings' : 'Expose “' + label + '” in Settings', icon: was ? 'close' : 'plus', run: () => {
-      const d = ML.doc; if (!d) return; touch();
-      d.exposed = (d.exposed || []).filter((q) => !sameX(q, x)); if (!was) d.exposed.push({ uid: x.uid, node: x.node, gen: x.gen || undefined, k: x.k });
-      if (!d.exposed.length) delete d.exposed;
-      row.classList.toggle('xp-on', !was); renderSettings(); saveDraft(); if (!ML.dirty) { ML.dirty = true; bus.emit('project'); }
-    } }], e.clientX, e.clientY);
+    e.preventDefault(); e.stopPropagation(); const was = !!cur();
+    showMenu([{ label: was ? 'Edit parameter…' : 'Expose as parameter…', icon: 'expose', run: open },
+      ...(was ? [{ label: 'Remove from Parameters', icon: 'close', run: () => { removeExposed(x); row.classList.remove('xp-on'); } }] : [])], e.clientX, e.clientY);
   });
 }
-/** The Settings panel: the settings chosen with right-click, in one place (only there when there are some). */
+function removeExposed(x: Exposed) {
+  const d = ML.doc; if (!d) return; touch(); d.exposed = (d.exposed || []).filter((q) => !sameX(q, x)); if (!d.exposed.length) delete d.exposed;
+  renderSettings(); renderPropsSoon(); saveDraft(); if (!ML.dirty) { ML.dirty = true; bus.emit('project'); }
+}
+const slugId = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'parameter';
+/** A name that is not taken yet: the same one, or with _1, _2… after it (Opacity, Opacity_1…). */
+function freeName(base: string, taken: Set<string>) { if (!taken.has(base.toLowerCase())) return base; let n = 1; while (taken.has(`${base}_${n}`.toLowerCase())) n++; return `${base}_${n}`; }
+/** The Expose Parameter dialog (like Designer's): identifier, label, group, description and, for a number, its default and range. */
+async function exposeDialog(x: Exposed, spec: PSpec, obj: Record<string, any>) {
+  const d = ML.doc; if (!d) return; const ex = d.exposed?.find((q) => sameX(q, x)); const others = (d.exposed || []).filter((q) => q !== ex);
+  const labelOf = (q: Exposed) => (q.name && q.name.trim()) || resolveX(d, q)?.spec.label || q.k;
+  const takenL = new Set(others.map((q) => labelOf(q).toLowerCase())); const takenI = new Set(others.map((q) => (q.id || slugId(labelOf(q))).toLowerCase()));
+  const label0 = ex ? labelOf(ex) : freeName(spec.label, takenL); const id0 = ex?.id || freeName(slugId(label0), takenI);
+  const num = spec.kind === 'num' || spec.kind === 'int' || spec.kind === 'angle'; const val = obj[spec.k] ?? spec.def;
+  const text = (v: string, ph = '') => h('input', { type: 'text', value: v, placeholder: ph, spellcheck: 'false' }) as HTMLInputElement;
+  const numIn = (v: number | undefined, step: string) => h('input', { type: 'number', value: v == null ? '' : String(v), step }) as HTMLInputElement;
+  const idIn = text(id0), labIn = text(label0);
+  const groups = [...new Set((d.exposed || []).map((q) => q.group?.trim()).filter(Boolean) as string[])];
+  const dl = h('datalist', { id: 'xp-groups' }, ...groups.map((g) => h('option', { value: g })));
+  const grpIn = text(ex?.group || '', 'the layer or node it belongs to'); grpIn.setAttribute('list', 'xp-groups');
+  const descIn = h('textarea', { rows: 3, placeholder: 'What it does (shown as a tip in Texture Painting)' }) as HTMLTextAreaElement; descIn.value = ex?.desc ?? spec.title ?? '';
+  const step0 = ex?.step ?? spec.step ?? (spec.kind === 'int' ? 1 : 0.01);
+  const mnIn = numIn(ex?.min ?? spec.min ?? 0, 'any'), mxIn = numIn(ex?.max ?? spec.max ?? (spec.kind === 'angle' ? 360 : 1), 'any'), stIn = numIn(step0, 'any');
+  const defNum = numIn(typeof val === 'number' ? val : 0, 'any');
+  let defEl: HTMLElement; let readDef: () => any;
+  if (num) { defEl = defNum; readDef = () => (defNum.value === '' ? val : +defNum.value); }
+  else if (spec.kind === 'bool') { const c = h('input', { type: 'checkbox' }) as HTMLInputElement; c.checked = !!val; defEl = c; readDef = () => c.checked; }
+  else if (spec.kind === 'color') { const c = h('input', { type: 'color', value: /^#[0-9a-f]{6}$/i.test(String(val)) ? String(val) : '#808080' }) as HTMLInputElement; defEl = c; readDef = () => (/^#[0-9a-f]{6}$/i.test(String(val)) && c.value.toLowerCase() === String(val).toLowerCase() ? val : c.value); }
+  else { const sl = h('select', {}, ...(spec.opts || []).map((o) => h('option', { value: String(o.v), text: o.l, selected: String(o.v) === String(val) ? '' : undefined }))) as HTMLSelectElement; defEl = sl; readDef = () => (spec.opts || []).find((o) => String(o.v) === sl.value)?.v ?? val; }
+  const row = (t: string, el: HTMLElement) => h('label.xp-fr', {}, h('span', { text: t }), el);
+  const kindName: Record<string, string> = { num: 'Float', int: 'Integer', angle: 'Angle', bool: 'Boolean', color: 'Color', select: 'Choice', seg: 'Choice' };
+  const body = h('div.xp-form', {}, row('Identifier', idIn), row('Label', labIn), row('Group', grpIn), dl, row('Description', descIn), row('Type', h('span.dim', { text: kindName[spec.kind] || spec.kind })),
+    row('Default', defEl), ...(num ? [row('Min', mnIn), row('Max', mxIn), row('Step', stIn)] : []),
+    h('div.dim.small', { text: 'The default is the value the setting gets when the parameter is created. Parameters with the same label are numbered (Opacity, Opacity_1…).' }));
+  const r = await modal(ex ? 'Edit Parameter' : 'Expose Parameter', body, [...(ex ? [{ label: 'Remove', value: 'rm', danger: true }] : []), { label: 'Cancel', value: null }, { label: ex ? 'OK' : 'Expose', value: 'ok', primary: true }], { width: 440 });
+  if (r === 'rm') { removeExposed(x); renderPropsSoon(); return; }
+  if (r !== 'ok') return;
+  touch();
+  const label = freeName((labIn.value.trim() || spec.label).replace(/\s+/g, ' '), takenL); const id = freeName(slugId(idIn.value.trim() || label), takenI);
+  const e: Exposed = { uid: x.uid, node: x.node, gen: x.gen || undefined, k: x.k, id, name: label };
+  const g = grpIn.value.trim(); if (g) e.group = g; const ds = descIn.value.trim(); if (ds && ds !== spec.title) e.desc = ds;
+  let dv = readDef();
+  if (num) { const lo = mnIn.value === '' ? spec.min : +mnIn.value, hi = mxIn.value === '' ? spec.max : +mxIn.value; if (lo != null) e.min = lo; if (hi != null) e.max = hi; if (stIn.value !== '' && +stIn.value > 0) e.step = +stIn.value;
+    if (typeof dv === 'number') { if (e.min != null) dv = Math.max(e.min, dv); if (e.max != null) dv = Math.min(e.max, dv); if (spec.kind === 'int') dv = Math.round(dv); } }
+  obj[spec.k] = dv;
+  if (ex) Object.assign(ex, e, { group: e.group, desc: e.desc }); else (d.exposed ||= []).push(e);
+  if (ex) { if (!e.group) delete ex.group; if (!e.desc) delete ex.desc; }
+  changed(); renderSettings(); renderPropsSoon(); saveDraft(); if (!ML.dirty) { ML.dirty = true; bus.emit('project'); }
+}
+/** The Parameters panel: the settings exposed as parameters, in one place (only there when there are some). */
 function renderSettings() {
   const d = ML.doc; if (!xpane) return;
   if (d?.exposed) { const keep = d.exposed.filter((x) => resolveX(d, x)); if (keep.length !== d.exposed.length) { d.exposed = keep; if (!keep.length) delete d.exposed; } }
@@ -923,12 +964,12 @@ function renderSettings() {
   xpane.hidden = !list.length; if (!d || !list.length) { xEl.replaceChildren(); return; }
   const kids: HTMLElement[] = []; let last: string | null = null;
   const rs = list.map((x) => ({ x, r: resolveX(d, x)! })); const gname = (q: { x: Exposed; r: { owner: string } }) => (q.x.group && q.x.group.trim()) || q.r.owner + (q.x.gen ? ' · generator' : '');
-  const order = [...new Set(rs.map(gname))];   // settings with the same group sit together, in the order the groups were first used
+  const order = [...new Set(rs.map(gname))];   // parameters with the same group sit together, in the order the groups were first used
   rs.sort((a, b) => order.indexOf(gname(a)) - order.indexOf(gname(b)));
   for (const { x, r } of rs) {
     const key = gname({ x, r });
     if (key !== last) { last = key; kids.push(h('div.ml-sub', { text: key })); }
-    kids.push(...controls([{ ...r.spec, label: exposedLabel(x, r.spec), show: undefined, group: undefined, pairY: undefined }], r.obj, undefined, true, { uid: x.uid, node: x.node, gen: x.gen }));
+    kids.push(...controls([{ ...r.spec, label: exposedLabel(x, r.spec), min: x.min ?? r.spec.min, max: x.max ?? r.spec.max, step: x.step ?? r.spec.step, title: x.desc || r.spec.title, show: undefined, group: undefined, pairY: undefined }], r.obj, undefined, true, { uid: x.uid, node: x.node, gen: x.gen }));
   }
   xEl.replaceChildren(...kids);
 }

@@ -67,6 +67,14 @@ const P: Record<string, string> = {
   text: P_('M3.5 3h17v4.6h-2.4l-.7-2.1h-4.1v13l2.3.6V21h-7.2v-1.9l2.3-.6v-13H6.6l-.7 2.1H3.5Z'),
   grid: [0, 1, 2].flatMap((r) => [0, 1, 2].map((c) => P_(rr(3 + c * 6.3, 3 + r * 6.3, 5.4, 5.4, 1), (r + c) % 2 ? SOFT : ''))).join(''),
   plus: P_(plusD(12, 17, 2.8)),
+  // a small graph (three nodes, soft wires) with a plus: add a node
+  addnode: P_(ci(6, 5, 3) + ci(6, 5, 1.15) + ci(6, 19, 3) + ci(6, 19, 1.15) + ci(17.5, 8.5, 3) + ci(17.5, 8.5, 1.15), EO) +
+    P_(rr(5.2, 7.8, 1.6, 8.4, 0.8) + 'M5.2 14.2C5.2 11.2 8 9.2 11.2 9.1H14.4V10.7H11.5C9 10.8 6.8 12 6.8 14.2Z', SOFT) +
+    P_(rr(17.1, 14.6, 1.8, 7, 0.9) + rr(14.5, 17.2, 7, 1.8, 0.9)),
+  // a gear with an arrow leaving it: expose this setting as a parameter
+  expose: P_(ci(11, 12.5, 6.4) + ci(11, 12.5, 3.3), EO + SOFT) + `<g${SOFT}>${rays(11, 12.5, 8, 6.8, 9.6, 2.4)}</g>` +
+    P_(rotRect(14.6, 9.4, -45, -5.2, -1.1, 10.4, 2.2) + pg(21, 3, 21, 10, 14, 3)),
+
   paintLayer: P_(rr(3, 3, 18, 18, 2.5), SOFT) + P_('M6.4 17.2c1.5-4.8 4.5-8.2 10.4-10.1l.8 2.1c-5 1.7-7.5 4.4-8.9 8.7Z'),
   fillLayer: P_(rr(3, 3, 18, 18, 2.5), SOFT) + P_('M3 15.6l5.2-4.2 4.2 3.1 3.2-2.2L21 16v2.5a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 18.5Z'),
   mask: P_(rr(3, 3, 18, 18, 2.5) + ci(12, 12, 5), EO),

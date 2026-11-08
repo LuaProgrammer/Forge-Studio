@@ -109,7 +109,7 @@ export interface MaskDef { type: 'none' | 'gen' | 'height' | 'edges' | 'cavity' 
 export interface MLayer { uid: number; type: LType; name: string; on: boolean; opacity: number; blend: number; ch: Record<Ch, boolean>; p: Record<string, any>; mask: MaskDef }
 /** `graph`: made in Material Graph (one Graph layer over a base; it opens in that workspace). */
 /** A setting shown in the Settings panel: which layer (and node, and its generator) it lives on, and its key. */
-export interface Exposed { uid: number; node?: number; gen?: boolean; k: string; name?: string; group?: string }
+export interface Exposed { uid: number; node?: number; gen?: boolean; k: string; /** identifier (unique), shown name, group and description */ id?: string; name?: string; group?: string; desc?: string; /** a number's range and step as the parameter has them */ min?: number; max?: number; step?: number }
 export interface MatDoc { v: 1; kind: 'material-stack'; name: string; size: number; seed: number; relief: number; aoStr: number; layers: MLayer[]; graph?: boolean; exposed?: Exposed[] }
 
 export const BLENDS = ['Normal', 'Multiply', 'Add', 'Subtract', 'Lighten', 'Darken', 'Overlay', 'Screen', 'Difference', 'Divide', 'Color dodge', 'Color burn', 'Soft light'].map((l, v) => ({ v, l }));
@@ -499,13 +499,13 @@ export function stackDef(doc: MatDoc): ProcDef & { stack: MatDoc; ready: () => b
   // the exposed settings are the material's parameters (x0, x1…), next to the seed: Texture Painting shows them as controls
   const xs: { id: string; x: Exposed }[] = []; const params: ProcDef['params'] = [{ id: 'seed', label: 'Random seed', type: 'int' as const, def: d.seed ?? 0, min: 0, max: 999 }];
   (d.exposed || []).forEach((x, i) => {
-    const r = resolveExposed(d, x); if (!r) return; const sp = r.spec; const pid = 'x' + i; xs.push({ id: pid, x });
-    const base = { id: pid, label: exposedLabel(x, sp), def: r.obj[sp.k] ?? sp.def, title: sp.title, group: (x.group && x.group.trim()) || r.owner };
+    const r = resolveExposed(d, x); if (!r) return; const sp = r.spec; const pid = x.id || 'x' + i; xs.push({ id: pid, x });
+    const base = { id: pid, label: exposedLabel(x, sp), def: r.obj[sp.k] ?? sp.def, title: x.desc || sp.title, group: (x.group && x.group.trim()) || r.owner };
     if (sp.kind === 'color') params.push({ ...base, type: 'color' });
     else if (sp.kind === 'bool') params.push({ ...base, type: 'bool' });
     else if (sp.kind === 'select' || sp.kind === 'seg') params.push({ ...base, type: 'select', opts: sp.opts || [] });
-    else if (sp.kind === 'int') params.push({ ...base, type: 'int', min: sp.min ?? 0, max: sp.max ?? 100, step: 1 });
-    else params.push({ ...base, type: 'num', min: sp.min ?? (sp.kind === 'angle' ? 0 : 0), max: sp.max ?? (sp.kind === 'angle' ? 360 : 1), step: sp.step });
+    else if (sp.kind === 'int') params.push({ ...base, type: 'int', min: x.min ?? sp.min ?? 0, max: x.max ?? sp.max ?? 100, step: 1 });
+    else params.push({ ...base, type: 'num', min: x.min ?? sp.min ?? 0, max: x.max ?? sp.max ?? (sp.kind === 'angle' ? 360 : 1), step: x.step ?? sp.step });
   });
   const def = {
     id, name: d.name || 'Material', group: 'Material Lab', desc: 'Made in Material Lab', stack: d, params,

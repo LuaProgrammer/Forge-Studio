@@ -208,13 +208,22 @@ const border2D = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.PlaneG
 v2.scene.add(border2D);
 v2.scene.background = new THREE.Color('#1d1d1d');
 
+/** How much of the viewport the left view takes when 2D and 3D are side by side (drag the bar between them; double-click: 42%). */
+const SPLIT0 = 0.42;
+let splitFrac = (() => { try { const v = +(localStorage.getItem('sp.view.split') || 0); return v >= 0.1 && v <= 0.9 ? v : SPLIT0; } catch { return SPLIT0; } })();
+export const getSplit = () => splitFrac;
+export function setSplit(f: number | null) {
+  splitFrac = f == null ? SPLIT0 : Math.max(0.1, Math.min(0.9, f));
+  try { if (f == null) localStorage.removeItem('sp.view.split'); else localStorage.setItem('sp.view.split', String(splitFrac)); } catch { /* */ }
+  requestRender(); bus.emit('viewrects');
+}
 export function rects() {
   const r = canvas.getBoundingClientRect();
   const mode = S.disp.viewMode;
   if (mode === '3d') return { r3: r, r2: null as DOMRect | null };
   if (mode === '2d') return { r3: null as DOMRect | null, r2: r };
   // Substance layout: 2D on the left, 3D on the right (F4 swaps)
-  const w2 = Math.round(r.width * 0.42);
+  const w2 = Math.round(r.width * splitFrac);
   const left = new DOMRect(r.left, r.top, w2, r.height), right = new DOMRect(r.left + w2 + 1, r.top, r.width - w2 - 1, r.height);
   return S.disp.swap ? { r3: left, r2: right } : { r3: right, r2: left };
 }

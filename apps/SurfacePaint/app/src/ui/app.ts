@@ -24,6 +24,7 @@ import { arcPlace, sunDirection, setSunDirection } from '../viewport/viewport';
 import { path as pathData } from '../painting/stroke';
 import { cameraPresets, applyCameraPreset, saveCameraPreset, deleteCameraPreset, renameCameraPreset, thumbnailCamera, setThumbnailCamera } from '../viewport/campresets';
 import { projectCams, projectKind } from '../library/previewmodels';
+import { getSplit, setSplit } from '../viewport/viewport';
 import { VIEWS, setAlt, frameModel, setViewMode, frame2D, viewRects, swapViews, resetCameraAngle, setNav, navMode, setSpace } from '../viewport/viewport';
 import { isOnline, api } from '../io/api';
 import { library } from '../io/library';
@@ -109,7 +110,19 @@ export function buildApp(root: HTMLElement) {
   const bakeWs = h('div.bake-ws', { hidden: true },
     bkPane('Mesh map bakers', bk.bakers), bkPane('Mesh map settings', bk.crumb, bk.settings), h('div.bk-logwrap', {}, bkPane('Baking log', bk.log)));
   const bakeOverlay = h('div.bake-overlay', { hidden: true }, bk.viz, bk.show, bk.actions);
-  const viewport = h('div.viewport', {}, canvas, vpBars, hint, modeBadge, empty, dropzone, bakeOverlay, h('div.vp-loading', { hidden: true, text: 'Working…' }));
+  // the bar between the 2D and the 3D view (side by side): drag it to give one of them more room
+  const vpSplit = h('div.vp-split', { title: 'Drag to resize the 2D and 3D views · double-click: back to the default', hidden: true });
+  vpSplit.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return; e.preventDefault(); e.stopPropagation(); vpSplit.setPointerCapture(e.pointerId); vpSplit.classList.add('drag');
+    const mv = (ev: PointerEvent) => { const r = viewport.getBoundingClientRect(); setSplit((ev.clientX - r.left) / Math.max(1, r.width)); };
+    const up = () => { vpSplit.removeEventListener('pointermove', mv); vpSplit.removeEventListener('pointerup', up); vpSplit.classList.remove('drag'); };
+    vpSplit.addEventListener('pointermove', mv); vpSplit.addEventListener('pointerup', up);
+  });
+  vpSplit.addEventListener('dblclick', (e) => { e.preventDefault(); setSplit(null); });
+  const placeSplit = () => { vpSplit.hidden = S.disp.viewMode !== 'split' || S.mode === 'bake' || !M.model; vpSplit.style.left = `calc(${getSplit() * 100}% - 3px)`; };
+  bus.on('viewrects', placeSplit); bus.on('display', placeSplit); bus.on('mode', placeSplit); bus.on('model', placeSplit); bus.on('project', placeSplit);
+  const viewport = h('div.viewport', {}, canvas, vpSplit, vpBars, hint, modeBadge, empty, dropzone, bakeOverlay, h('div.vp-loading', { hidden: true, text: 'Working…' }));
+  setTimeout(placeSplit, 0);
   const updEmpty = () => { const was = empty.hidden; empty.hidden = !!M.model; if (was && !empty.hidden) (empty.firstElementChild as any)?.reload?.(); };
   bus.on('project', updEmpty); bus.on('model', updEmpty); updEmpty();
   const areas = { left: h('div.darea.dcol.left'), left2: h('div.darea.dcol.left2'), right2: h('div.darea.dcol.right2'), right: h('div.darea.dcol.right'), bottom: h('div.darea.drow.bottom') };

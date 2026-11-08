@@ -64,7 +64,9 @@ export function createGraphView(host: GraphHost) {
   const sel = () => { const d = host.doc()!; const k = host.key(); let s = sels.get(k); if (!s) { s = new Set(); sels.set(k, s); } for (const id of [...s]) if (!d.nodes.some((n) => n.id === id)) s.delete(id); return s; };
   const first = () => { const s = sel(); return s.size ? [...s][0] : null; };
   // the grid moves and scales with the view: minor lines every GRID, major every 5
-  const applyView = () => { const v = view(); layer.style.transform = `translate(${v.x}px, ${v.y}px) scale(${v.z})`; stage.style.setProperty('--gx-g', GRID * v.z + 'px'); stage.style.setProperty('--gx-G', GRID * 5 * v.z + 'px'); stage.style.setProperty('--gx-x', v.x + 'px'); stage.style.setProperty('--gx-y', v.y + 'px'); };
+  /** Zoomed out further than this, the cards are plain boxes and the pictures are not built (like Designer, to stay quick). */
+  const FAR = 0.2; let wasFar = false;
+  const applyView = () => { const v = view(); const far = v.z < FAR; stage.style.setProperty('--gx-fz', String(Math.min(30, Math.max(1, 1 / v.z)))); if (far !== wasFar) { wasFar = far; stage.classList.toggle('gx-far', far); if (!far) refreshPics(); } layer.style.transform = `translate(${v.x}px, ${v.y}px) scale(${v.z})`; stage.style.setProperty('--gx-g', GRID * v.z + 'px'); stage.style.setProperty('--gx-G', GRID * 5 * v.z + 'px'); stage.style.setProperty('--gx-x', v.x + 'px'); stage.style.setProperty('--gx-y', v.y + 'px'); };
   /** Stage pixels → graph units. */
   const toG = (cx: number, cy: number) => { const r = stage.getBoundingClientRect(); const v = view(); return { x: (cx - r.left - v.x) / v.z, y: (cy - r.top - v.y) / v.z }; };
   function applyLook() {
@@ -107,7 +109,7 @@ export function createGraphView(host: GraphHost) {
       const pad = 16;
       const fh = h('div.gx-fh', { title: 'Drag to move the group · double-click to rename · right-click for more' }, h('b', { text: f.name }));
       const fr = h('div.gx-frame' + (frameSel === f.id ? '.on' : ''), { 'data-fid': f.id }, fh);
-      Object.assign(fr.style, { left: x0 - pad + 'px', top: y0 - pad - 26 + 'px', width: x1 - x0 + pad * 2 + 'px', height: y1 - y0 + pad * 2 + 26 + 'px' }); fr.style.setProperty('--fc', f.color);
+      Object.assign(fr.style, { left: x0 - pad + 'px', top: y0 - pad - 34 + 'px', width: x1 - x0 + pad * 2 + 'px', height: y1 - y0 + pad * 2 + 34 + 'px' }); fr.style.setProperty('--fc', f.color);
       return fr;
     }));
   }
@@ -116,7 +118,7 @@ export function createGraphView(host: GraphHost) {
     head.replaceChildren(h('span.gx-crumb', { html: icon('nodes', 14) }), h('b', { text: host.title() }), h('span.dim', { text: dimText() }), h('div.grow'),
       h('button.ib.gx-snap' + (snapOn ? '.on' : ''), { type: 'button', 'aria-pressed': String(snapOn), title: 'Snap the cards to the grid (hold Ctrl while dragging for the opposite)', html: icon('magnet', 15), onclick: () => { snapOn = !snapOn; try { localStorage.setItem('sp.graph.snap', snapOn ? '1' : '0'); } catch { /* */ } render(); } }),
       h('button.ib.gx-lookb', { type: 'button', title: 'Graph settings: colors, grid, corners, connectors and wires', html: icon('settings', 15), onclick: (e: MouseEvent) => lookMenu(e.currentTarget as HTMLElement) }),
-      iconBtn('plus', 'Add a node (Shift+A)', (e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); addAt(r.left - 240, r.bottom + 4, null); }), iconBtn('frame', 'Frame the graph (Home) · the selected cards (numpad .)', () => frame()),
+      iconBtn('addnode', 'Add a node (Shift+A)', (e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); addAt(r.left - 240, r.bottom + 4, null); }), iconBtn('frame', 'Frame the graph (Home) · the selected cards (numpad .)', () => frame()),
       (() => { const b = iconBtn('close', 'Back to the tile', () => host.close()); b.classList.add('gx-close'); return b; })());
     for (const c of cards.values()) c.remove(); cards.clear();
     for (const n of d.nodes) { const c = card(n); cards.set(n.id, c); layer.append(c); }
@@ -148,6 +150,7 @@ export function createGraphView(host: GraphHost) {
   let picT = 0;
   function refreshPics() { clearTimeout(picT); picT = window.setTimeout(drawPics, 30); }
   function drawPics() {
+    if (wasFar) return;   // too far out to see them: built again when you zoom in
     const d = host.doc(); if (!d || !el.isConnected || !el.offsetParent) return;
     const g = new Graph(); g.seed = host.seed() * 17.31;
     const ids = d.nodes.filter((n) => NODE_BY.get(n.type)?.out && n.type !== 'reroute').map((n) => n.id);
@@ -175,7 +178,7 @@ export function createGraphView(host: GraphHost) {
     const use = onlySel && sel().size ? d.nodes.filter((n) => sel().has(n.id)) : d.nodes;
     const xs = use.map((n) => n.x), ys = use.map((n) => n.y);
     const x0 = Math.min(...xs) - 30, y0 = Math.min(...ys) - 60, x1 = Math.max(...xs) + 200, y1 = Math.max(...ys) + 260;
-    const v = view(); v.z = Math.max(0.3, Math.min(1.25, Math.min(r.width / (x1 - x0), r.height / (y1 - y0))));
+    const v = view(); v.z = Math.max(0.03, Math.min(1.25, Math.min(r.width / (x1 - x0), r.height / (y1 - y0))));
     v.x = (r.width - (x1 - x0) * v.z) / 2 - x0 * v.z; v.y = (r.height - (y1 - y0) * v.z) / 2 - y0 * v.z; applyView(); requestAnimationFrame(wires);
   }
 
@@ -536,7 +539,7 @@ export function createGraphView(host: GraphHost) {
   }
   stage.addEventListener('wheel', (e) => {
     e.preventDefault(); const v = view(); const r = stage.getBoundingClientRect(); const mx = e.clientX - r.left, my = e.clientY - r.top;
-    const z = Math.max(0.25, Math.min(2, v.z * (e.deltaY < 0 ? 1.12 : 1 / 1.12)));
+    const z = Math.max(0.03, Math.min(2, v.z * (e.deltaY < 0 ? 1.12 : 1 / 1.12)));
     v.x = mx - ((mx - v.x) * z) / v.z; v.y = my - ((my - v.y) * z) / v.z; v.z = z; applyView(); requestAnimationFrame(wires);
   }, { passive: false });
   // a double-click: a card's settings into Properties; a group's name to edit; the background: add a node there
