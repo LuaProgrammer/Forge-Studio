@@ -6,7 +6,7 @@
 // Tab opens the quick search; the Nodes tab (nodelib.ts) adds by click or drag. The gear changes the look.
 import { h } from '../util';
 import { icon } from '../ui/icons';
-import { showMenu, iconBtn } from '../ui/widgets';
+import { showMenu, iconBtn, slider } from '../ui/widgets';
 import { Graph, snapshot } from './engine';
 import { pixelsToCanvas } from '../gl/gpu';
 import { NODE_BY, newNode, nodeTitle, linkInto, makesLoop, outKind, compileGraph, type GraphDoc, type GNode, type GFrame } from './graph';
@@ -262,11 +262,11 @@ export function createGraphView(host: GraphHost) {
     document.querySelector('.gx-lookpop')?.remove();
     const set = (k: keyof Look, v: any) => { (look as any)[k] = v; try { localStorage.setItem('sp.graph.look', JSON.stringify(look)); } catch { /* */ } applyLook(); };
     const colour = (k: keyof Look, label: string) => { const i = h('input', { type: 'color', value: look[k] as string }) as HTMLInputElement; i.addEventListener('input', () => set(k, i.value)); return h('label.gl-row', {}, h('span', { text: label }), i); };
-    const range = (k: keyof Look, label: string, min: number, max: number, step: number, unit = '') => {
-      const out = h('small', { text: look[k] + unit }); const i = h('input', { type: 'range', min, max, step, value: look[k] as number }) as HTMLInputElement;
-      i.addEventListener('input', () => { set(k, +i.value); out.textContent = i.value + unit; requestAnimationFrame(() => { frames(); wires(); }); }); i.addEventListener('keydown', (e) => e.stopPropagation());
-      return h('label.gl-row.r', {}, h('span', { text: label }), i, out);
-    };
+    // the app's own sliders (drag, Shift for fine steps, type a value, reset to the preset's value)
+    const range = (k: keyof Look, label: string, min: number, max: number, step: number, unit = '') => slider({
+      label, min, max, step, get: () => look[k] as number, set: (v: number) => { set(k, v); requestAnimationFrame(() => { frames(); wires(); }); },
+      def: (LOOKS.SurfacePaint as any)[k], fmt: (v: number) => (step >= 1 ? String(Math.round(v)) : v.toFixed(step >= 0.1 ? 1 : 2)) + unit,
+    });
     const presets = h('div.gl-pre', {}, ...Object.keys(LOOKS).map((n) => {
       const L = LOOKS[n]; const b = h('button.gl-preb', { type: 'button', title: n, onclick: () => { look = { ...LOOKS[n] }; try { localStorage.setItem('sp.graph.look', JSON.stringify(look)); } catch { /* */ } applyLook(); pop.remove(); lookMenu(anchor); render(); } },
         h('span.gl-sw', {}, h('i'), h('i')), h('span', { text: n }));

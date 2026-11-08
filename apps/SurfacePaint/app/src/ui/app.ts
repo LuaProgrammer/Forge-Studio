@@ -306,7 +306,7 @@ function buildMenubar(bar: HTMLElement) {
     ],
   };
   bar.innerHTML = '';
-  bar.appendChild(h('div.brand', { html: '<span class="logo"></span><span>SurfacePaint</span>' }));
+  // no name or logo here: the window's own title bar already shows SurfacePaint (it runs as an app), so the menus start at the left
   const nav = h('nav.mb', { 'aria-label': 'Menu' });
   for (const [name, items] of Object.entries(menus)) {
     const b = h('button.mb-btn', { type: 'button', text: name });
