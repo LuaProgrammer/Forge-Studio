@@ -15,7 +15,8 @@ export interface GNodeDef {
   /** Build into the engine graph: `i` holds the input nodes (undefined: not linked). */
   build: (g: Graph, i: Record<string, number | undefined>, p: Record<string, any>, ctx?: { color: boolean }) => number;
 }
-export interface GNode { id: number; type: string; x: number; y: number; p: Record<string, any>; name?: string }
+/** `mute`: the node is bypassed (its first linked input goes straight through, like Blender's M); `hide`: its picture is folded away (H). */
+export interface GNode { id: number; type: string; x: number; y: number; p: Record<string, any>; name?: string; mute?: boolean; hide?: boolean }
 export interface GLink { from: number; to: number; in: string }
 /** A group of nodes (Designer's frames): drawn round its nodes, moved with them, named and colored. */
 export interface GFrame { id: number; name: string; color: string; nodes: number[] }
@@ -129,6 +130,7 @@ export const NODES: GNodeDef[] = [
     build: (g, i, p) => { const c = g.curvature(grey(g, i.a), p.r ?? 0.004, p.str ?? 1.5); return p.mode === 1 ? g.levels(c, 0, 0.5, { invert: true }) : g.levels(c, 0.5, 1); } },
   { type: 'aonode', label: 'Occlusion from height', cat: 'Filters', icon: 'sphere', desc: 'Dark in the low, enclosed places of a height', ins: [{ k: 'a', label: 'Height', kind: 'gray' }], out: 'gray',
     params: [num('r', 'Radius', 0.012, 0.002, 0.05), num('str', 'Strength', 1, 0, 3)], build: (g, i, p) => g.ao(grey(g, i.a), p.r ?? 0.012, p.str ?? 1) },
+  { type: 'reroute', label: 'Reroute', cat: 'Channels', icon: 'dot', desc: 'A dot on a wire to bend it round other cards: what comes in goes out unchanged', ins: [{ k: 'a', label: 'In', kind: 'any' }], out: 'same', params: [], build: (g, i) => i.a ?? g.constant(0.5) },
   { type: 'normal', label: 'Normal from height', cat: 'Filters', icon: 'meshmaps', desc: 'A normal map from a height', ins: [{ k: 'a', label: 'Height', kind: 'gray' }], out: 'color',
     params: [num('str', 'Strength', 1, 0, 8)], build: (g, i, p) => g.normal(grey(g, i.a), p.str ?? 1) },
   // blend
@@ -168,9 +170,16 @@ export function makesLoop(d: GraphDoc, from: number, to: number) {
   while (st.length) { const x = st.pop()!; if (x === to) return true; if (seen.has(x)) continue; seen.add(x); for (const l of d.links) if (l.to === x) st.push(l.from); }
   return false;
 }
+/** A muted node passes its first linked input through (nothing to pass: it is not muted). */
+export function muteLink(d: GraphDoc, n: GNode): GLink | undefined {
+  const def = NODE_BY.get(n.type); if (!n.mute || !def || n.type === 'output') return undefined;
+  for (const s of def.ins) { const l = linkInto(d, n.id, s.k); if (l) return l; }
+  return undefined;
+}
 /** What a node puts out: gray or color ('same' nodes follow their first input). */
 export function outKind(d: GraphDoc, id: number, seen = new Set<number>()): Sock {
   const n = d.nodes.find((x) => x.id === id); const def = n && NODE_BY.get(n.type); if (!n || !def) return 'gray';
+  const ml = muteLink(d, n); if (ml) { if (seen.has(id)) return 'gray'; seen.add(id); return outKind(d, ml.from, seen); }
   if (def.out === 'gray' || def.out === 'color') return def.out;
   if (n.type === 'material') return n.p.ch === 'color' ? 'color' : 'gray';
   if (seen.has(id)) return 'gray'; seen.add(id);
@@ -188,6 +197,7 @@ export function compileGraph(d: GraphDoc, g: Graph, want: number[] = []) {
     if (done.has(id)) return done.get(id); if (busy.has(id)) return undefined;   // a loop (should not happen)
     const n = d.nodes.find((x) => x.id === id); const def = n && NODE_BY.get(n.type); if (!n || !def || !def.out) return undefined;
     busy.add(id);
+    const ml = muteLink(d, n); if (ml) { const r = build(ml.from); busy.delete(id); if (r != null) done.set(id, r); return r; }
     const ins: Record<string, number | undefined> = {};
     for (const s of def.ins) {
       const l = linkInto(d, id, s.k); let v = l ? build(l.from) : undefined;
