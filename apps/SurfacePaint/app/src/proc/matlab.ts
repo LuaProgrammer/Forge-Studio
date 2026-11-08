@@ -796,7 +796,7 @@ function renderProps() {
     kids.push(h('div.ml-ptitle', {}, h('span', { html: icon('nodes', 16) }), h('b', { text: d.name }), h('span.dim', { text: 'Material Graph' })),
       note(`${G?.nodes.length ?? 0} nodes, ${G?.links.length ?? 0} links. Click a node to see it in the 2D view; <b>double-click</b> it for its settings here.`, 'dim'),
       h('div.ml-sub', { text: 'In the graph' }),
-      note('<b>Shift+A</b> (or Tab, a double-click on the background, the Nodes tab): add a node · drag from a card’s dot to an input: link · drop a wire on nothing: add a node there, linked · drag on the background: select a box of cards (Shift / Ctrl: add) · <b>Ctrl+G</b> groups them, <b>Ctrl+Shift+G</b> ungroups · <b>Delete</b>, <b>Ctrl+D</b>, <b>Ctrl+A</b> · middle / right drag moves the view, <b>F</b> frames · the magnet snaps cards to the grid (Ctrl while dragging: the opposite) · the paint bucket changes the look', 'dim'),
+      note('<b>Shift+A</b> (or Tab, a double-click on the background, the Nodes tab): add a node · drag from a card’s dot to an input: link · drop a wire on nothing: add a node there, linked · drag on the background: select a box of cards (Shift / Ctrl: add) · <b>Ctrl+G</b> groups them, <b>Ctrl+Shift+G</b> ungroups · <b>Delete</b>, <b>Ctrl+D</b>, <b>Ctrl+A</b> · middle / right drag moves the view, <b>F</b> frames · the magnet snaps cards to the grid (Ctrl while dragging: the opposite) · the gear sets the look (colors, corners, connector size, wires)', 'dim'),
       h('div.ml-sub', { text: 'Views' }), note('<b>F1</b> 3D and 2D · <b>F2</b> the tile · <b>F3</b> the 3D preview · <b>F4</b> swaps them', 'dim'));
     propsEl.replaceChildren(...kids); return;
   }

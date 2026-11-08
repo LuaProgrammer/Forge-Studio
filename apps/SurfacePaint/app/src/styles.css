@@ -1650,18 +1650,19 @@ body.ml-on .toolprops { visibility: hidden; overflow: hidden; min-height: 0; hei
 .gx-edmark { color: var(--gx-sel, #4b95ee); opacity: 1 !important; }
 .gx-output .gx-title { background: color-mix(in srgb, var(--gx-title, #232323) 70%, #4b6aa0); }
 .gx-ins { padding: 4px 0 2px; }
-.gx-in { position: relative; display: flex; align-items: center; gap: 6px; height: 19px; padding-left: 12px; font-size: 11px; color: var(--gx-text, #ddd); opacity: .85; cursor: inherit; }
+.gx-in { position: relative; display: flex; align-items: center; gap: 6px; height: max(19px, calc(var(--gx-sock, 14px) + 5px)); padding-left: calc(var(--gx-sock, 14px) / 2 + 7px); font-size: 11px; color: var(--gx-text, #ddd); opacity: .85; cursor: inherit; }
 .gx-in.opt span:last-child { opacity: .6; }
 .gx-in.drop { background: var(--accent-soft); color: var(--text-hi); }
-.gx-sock { width: 10px; height: 10px; border-radius: 50%; border: 2px solid #8b8b8b; background: #1c1c1c; flex: none; }
-.gx-in .gx-sock { position: absolute; left: -6px; }
+/* connectors: their size is a graph setting (--gx-sock, the gear in the graph's bar); the output square a little bigger */
+.gx-sock { box-sizing: border-box; width: var(--gx-sock, 14px); height: var(--gx-sock, 14px); border-radius: 50%; border: max(2px, calc(var(--gx-sock, 14px) / 6)) solid #8b8b8b; background: #1c1c1c; flex: none; }
+.gx-in .gx-sock { position: absolute; left: calc(var(--gx-sock, 14px) / -2 - 1px); }
 .gx-in.on .gx-sock { background: #8b8b8b; }
 .gx-sock.color { border-color: #d6a04a; }
 .gx-in.on .gx-sock.color { background: #d6a04a; }
 .gx-sock.any { border-style: dashed; }
 .gx-picw { position: relative; padding: 6px; }
 .gx-pic { display: block; width: 100%; aspect-ratio: 1; border-radius: max(0px, calc(var(--gx-r, 6px) - 3px)); background: #141414 repeating-conic-gradient(#191919 0 25%, #141414 0 50%) 0 0 / 16px 16px; image-rendering: auto; }
-.gx-out { position: absolute; right: -7px; top: 50%; margin-top: -7px; width: 14px; height: 14px; background: #8b8b8b; cursor: crosshair; }
+.gx-out { position: absolute; right: calc((var(--gx-sock, 14px) + 4px) / -2); top: 50%; margin-top: calc((var(--gx-sock, 14px) + 4px) / -2); width: calc(var(--gx-sock, 14px) + 4px); height: calc(var(--gx-sock, 14px) + 4px); background: #8b8b8b; cursor: crosshair; }
 .gx-out.color { background: #d6a04a; }
 .gx-out:hover { box-shadow: 0 0 0 3px rgba(255,255,255,.15); }
 /* only the circles take wires; hovering one lights up its name */
@@ -1689,7 +1690,7 @@ body.ml-on .toolprops { visibility: hidden; overflow: hidden; min-height: 0; hei
 .gx-fh b { font-weight: 600; outline: none; min-width: 20px; }
 .gx-fh b[contenteditable="true"] { background: rgba(0,0,0,.35); padding: 0 4px; border-radius: 2px; cursor: text; }
 .gx-box { position: absolute; border: 1px dashed var(--gx-sel, #4b95ee); background: color-mix(in srgb, var(--gx-sel, #4b95ee) 12%, transparent); pointer-events: none; }
-/* the look (paint bucket) */
+/* the graph settings (the gear) */
 .gx-lookpop { position: fixed; z-index: 60; width: 270px; max-height: calc(100vh - 80px); overflow: auto; background: var(--panel); border: 1px solid #0c0c0c; border-radius: 6px; box-shadow: 0 14px 40px rgba(0,0,0,.5); padding: 8px 10px 10px; font-size: 12px; }
 .gl-h { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
 .gl-h b { color: var(--text-hi); }

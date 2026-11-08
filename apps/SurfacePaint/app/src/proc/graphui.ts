@@ -3,7 +3,7 @@
 // box dragged on the background), moved together, duplicated, deleted and grouped into frames (Ctrl+G). Middle or
 // right drag moves the view, the wheel zooms, F frames. Drag from a card's output dot to an input to link them (into
 // nothing: the quick search adds a node there, already linked); drag a linked input away to unlink it. Shift+A or
-// Tab opens the quick search; the Nodes tab (nodelib.ts) adds by click or drag. The paint bucket changes the look.
+// Tab opens the quick search; the Nodes tab (nodelib.ts) adds by click or drag. The gear changes the look.
 import { h } from '../util';
 import { icon } from '../ui/icons';
 import { showMenu, iconBtn } from '../ui/widgets';
@@ -32,14 +32,14 @@ let snapOn = (() => { try { return localStorage.getItem('sp.graph.snap') !== '0'
 const snapTo = (v: number, on: boolean) => (on ? Math.round(v / GRID) * GRID : Math.round(v));
 type View = { x: number; y: number; z: number };
 
-// ---------------------------------------------------------------- the look (paint bucket)
-interface Look { bg: string; grid: string; gridA: number; gridOn: boolean; node: string; title: string; border: string; text: string; sel: string; wire: string; wireC: string; r: number; bw: number; ww: number }
+// ---------------------------------------------------------------- the look (the gear in the graph's bar)
+interface Look { bg: string; grid: string; gridA: number; gridOn: boolean; node: string; title: string; border: string; text: string; sel: string; wire: string; wireC: string; r: number; bw: number; ww: number; /** connector (input circle) size, px; the output is a little bigger */ sock: number }
 export const LOOKS: Record<string, Look> = {
-  SurfacePaint: { bg: '#2e2f31', grid: '#ffffff', gridA: 0.075, gridOn: true, node: '#232323', title: '#232323', border: '#111111', text: '#f2f2f2', sel: '#4b95ee', wire: '#a8a8a8', wireC: '#d6a04a', r: 6, bw: 1, ww: 2.2 },
-  Designer: { bg: '#3b3b3b', grid: '#000000', gridA: 0.22, gridOn: true, node: '#2a2a2a', title: '#8c2a2a', border: '#151515', text: '#ffffff', sel: '#f0f0f0', wire: '#cfcfcf', wireC: '#e8a33c', r: 2, bw: 1, ww: 2 },
-  Light: { bg: '#d8d9db', grid: '#000000', gridA: 0.08, gridOn: true, node: '#f5f5f5', title: '#e4e6ea', border: '#9a9da3', text: '#1f1f1f', sel: '#2f80e0', wire: '#6b6e73', wireC: '#c4801c', r: 8, bw: 1, ww: 2.2 },
-  Blueprint: { bg: '#123150', grid: '#9fc3ff', gridA: 0.12, gridOn: true, node: '#0d2440', title: '#173b61', border: '#3d6a9c', text: '#e6f0ff', sel: '#ffd166', wire: '#9fc3ff', wireC: '#ffd166', r: 4, bw: 1.5, ww: 2 },
-  Flat: { bg: '#262626', grid: '#ffffff', gridA: 0, gridOn: false, node: '#303030', title: '#303030', border: '#303030', text: '#eeeeee', sel: '#4b95ee', wire: '#8a8a8a', wireC: '#d6a04a', r: 12, bw: 0, ww: 3 },
+  SurfacePaint: { bg: '#2e2f31', grid: '#ffffff', gridA: 0.075, gridOn: true, node: '#232323', title: '#232323', border: '#111111', text: '#f2f2f2', sel: '#4b95ee', wire: '#a8a8a8', wireC: '#d6a04a', r: 6, bw: 1, ww: 2.2, sock: 14 },
+  Designer: { bg: '#3b3b3b', grid: '#000000', gridA: 0.22, gridOn: true, node: '#2a2a2a', title: '#8c2a2a', border: '#151515', text: '#ffffff', sel: '#f0f0f0', wire: '#cfcfcf', wireC: '#e8a33c', r: 2, bw: 1, ww: 2, sock: 14 },
+  Light: { bg: '#d8d9db', grid: '#000000', gridA: 0.08, gridOn: true, node: '#f5f5f5', title: '#e4e6ea', border: '#9a9da3', text: '#1f1f1f', sel: '#2f80e0', wire: '#6b6e73', wireC: '#c4801c', r: 8, bw: 1, ww: 2.2, sock: 14 },
+  Blueprint: { bg: '#123150', grid: '#9fc3ff', gridA: 0.12, gridOn: true, node: '#0d2440', title: '#173b61', border: '#3d6a9c', text: '#e6f0ff', sel: '#ffd166', wire: '#9fc3ff', wireC: '#ffd166', r: 4, bw: 1.5, ww: 2, sock: 14 },
+  Flat: { bg: '#262626', grid: '#ffffff', gridA: 0, gridOn: false, node: '#303030', title: '#303030', border: '#303030', text: '#eeeeee', sel: '#4b95ee', wire: '#8a8a8a', wireC: '#d6a04a', r: 12, bw: 0, ww: 3, sock: 14 },
 };
 let look: Look = (() => { try { return { ...LOOKS.SurfacePaint, ...JSON.parse(localStorage.getItem('sp.graph.look') || '{}') }; } catch { return { ...LOOKS.SurfacePaint }; } })();
 const rgba = (hex: string, a: number) => { const n = parseInt(hex.slice(1), 16); return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`; };
@@ -68,7 +68,7 @@ export function createGraphView(host: GraphHost) {
     const L = look; const s = el.style;
     s.setProperty('--gx-bg', L.bg); s.setProperty('--gx-gl', rgba(L.grid, L.gridOn ? L.gridA : 0)); s.setProperty('--gx-gm', rgba(L.grid, L.gridOn ? L.gridA * 0.4 : 0));
     s.setProperty('--gx-node', L.node); s.setProperty('--gx-title', L.title); s.setProperty('--gx-border', L.border); s.setProperty('--gx-text', L.text); s.setProperty('--gx-sel', L.sel);
-    s.setProperty('--gx-wire', L.wire); s.setProperty('--gx-wirec', L.wireC); s.setProperty('--gx-r', L.r + 'px'); s.setProperty('--gx-bw', L.bw + 'px'); s.setProperty('--gx-ww', String(L.ww));
+    s.setProperty('--gx-wire', L.wire); s.setProperty('--gx-wirec', L.wireC); s.setProperty('--gx-r', L.r + 'px'); s.setProperty('--gx-bw', L.bw + 'px'); s.setProperty('--gx-ww', String(L.ww)); s.setProperty('--gx-sock', (L.sock || 14) + 'px');
   }
   applyLook();
 
@@ -106,7 +106,7 @@ export function createGraphView(host: GraphHost) {
     const d = host.doc(); if (!d) return;
     head.replaceChildren(h('span.gx-crumb', { html: icon('nodes', 14) }), h('b', { text: host.title() }), h('span.dim', { text: `${d.nodes.length} nodes` + (sel().size > 1 ? ` · ${sel().size} selected` : '') }), h('div.grow'),
       h('button.ib.gx-snap' + (snapOn ? '.on' : ''), { type: 'button', 'aria-pressed': String(snapOn), title: 'Snap the cards to the grid (hold Ctrl while dragging for the opposite)', html: icon('magnet', 15), onclick: () => { snapOn = !snapOn; try { localStorage.setItem('sp.graph.snap', snapOn ? '1' : '0'); } catch { /* */ } render(); } }),
-      h('button.ib.gx-lookb', { type: 'button', title: 'The graph’s look: colors, grid, corners and lines', html: icon('bucket', 15), onclick: (e: MouseEvent) => lookMenu(e.currentTarget as HTMLElement) }),
+      h('button.ib.gx-lookb', { type: 'button', title: 'Graph settings: colors, grid, corners, connectors and wires', html: icon('settings', 15), onclick: (e: MouseEvent) => lookMenu(e.currentTarget as HTMLElement) }),
       iconBtn('plus', 'Add a node (Shift+A)', (e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); addAt(r.left - 240, r.bottom + 4, null); }), iconBtn('frame', 'Frame the graph (F)', frame),
       (() => { const b = iconBtn('close', 'Back to the tile', () => host.close()); b.classList.add('gx-close'); return b; })());
     for (const c of cards.values()) c.remove(); cards.clear();
@@ -257,7 +257,7 @@ export function createGraphView(host: GraphHost) {
     b.addEventListener('blur', () => done(true), { once: true });
   }
 
-  // ---------------------------------------------------------------- the look menu (paint bucket)
+  // ---------------------------------------------------------------- the look menu (the gear)
   function lookMenu(anchor: HTMLElement) {
     document.querySelector('.gx-lookpop')?.remove();
     const set = (k: keyof Look, v: any) => { (look as any)[k] = v; try { localStorage.setItem('sp.graph.look', JSON.stringify(look)); } catch { /* */ } applyLook(); };
@@ -274,11 +274,12 @@ export function createGraphView(host: GraphHost) {
       return b;
     }));
     const gridOn = h('input', { type: 'checkbox', checked: look.gridOn ? '' : undefined }) as HTMLInputElement; gridOn.addEventListener('change', () => set('gridOn', gridOn.checked));
-    const pop = h('div.gx-lookpop', { role: 'dialog', 'aria-label': 'Graph look' },
-      h('div.gl-h', {}, h('b', { text: 'Graph look' }), iconBtn('close', 'Close', () => pop.remove())), presets,
+    const pop = h('div.gx-lookpop', { role: 'dialog', 'aria-label': 'Graph settings' },
+      h('div.gl-h', {}, h('b', { text: 'Graph settings' }), iconBtn('close', 'Close', () => pop.remove())), presets,
       h('div.gl-sub', { text: 'Background' }), colour('bg', 'Color'), h('label.gl-row', {}, h('span', { text: 'Grid' }), gridOn), colour('grid', 'Grid lines'), range('gridA', 'Grid strength', 0, 0.5, 0.01),
       h('div.gl-sub', { text: 'Nodes' }), colour('node', 'Body'), colour('title', 'Title bar'), colour('border', 'Border'), colour('text', 'Text'), colour('sel', 'Selected'),
       range('r', 'Corner roundness', 0, 16, 1, ' px'), range('bw', 'Border thickness', 0, 4, 0.5, ' px'),
+      h('div.gl-sub', { text: 'Connectors' }), range('sock', 'Dot size', 8, 24, 1, ' px'),
       h('div.gl-sub', { text: 'Wires' }), colour('wire', 'Gray values'), colour('wireC', 'Colors'), range('ww', 'Thickness', 1, 5, 0.1, ' px'));
     document.body.append(pop); const r = anchor.getBoundingClientRect();
     pop.style.top = r.bottom + 6 + 'px'; pop.style.left = Math.max(8, Math.min(innerWidth - pop.offsetWidth - 8, r.right - pop.offsetWidth)) + 'px';

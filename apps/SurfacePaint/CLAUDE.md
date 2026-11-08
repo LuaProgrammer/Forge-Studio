@@ -41,7 +41,7 @@ Run the server from `desktop/target/release/spserver` (build it with `cargo buil
 - Material files: `.sfp` zips holding `material.json`, the pictures used and a preview. Opening one routes to
   Material Lab and imports any missing assets.
 - Material Graph UI: click selects (2D view shows the node, `ML.gsel`, `nodePreview`), double-click edits
-  (Properties, `ML.gedit`); multi-select, frames (`GraphDoc.frames`), look presets (`LOOKS`, paint bucket) in
+  (Properties, `ML.gedit`); multi-select, frames (`GraphDoc.frames`), look presets (`LOOKS`, the gear; `sock` sets the connector size via `--gx-sock`) in
   `graphui.ts`; the Nodes tab and Shift+A quick search in `proc/nodelib.ts`. The dock switches to Material Graph's
   own layout (`setDockApp('graph')`, panels with `app: 'graph'` live only there; stored as `sp.dock.graph`).
 - Graph editing: only `.gx-sock` circles start wires (`backWire` from a free input; quick search filtered by
