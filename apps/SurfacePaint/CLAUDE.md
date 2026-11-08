@@ -46,10 +46,14 @@ Run the server from `desktop/target/release/spserver` (build it with `cargo buil
   `NodeCard.ins/out`), `wireAt`/`insertOnWire` put nodes into links (double-click a wire, drops, dragging a lone card),
   right-click a circle disconnects. Views and selections are kept by `host.key()` (doc serial + graph uid), so undo
   (which swaps the document object) keeps the camera.
+- Designer-style nodes: most per-pixel adjustments are one engine pass, `adj` (modes in its comment; `levels2`,
+  `autoLevels` reads a 64² copy back), plus `dblur`, `dwarp`, `emboss`, `edges`, `swirl`, `sharpen`, `gradient`, `shape`,
+  `hblend`, `merge`. The Levels editor is `levelsEditor` in matlab.ts (histogram from `gview.pixels(id)`, refreshed on
+  the `sp-graph-pics` event).
 - Resizable sections: `ui/splitter.ts` (`splitter(bar, {pair, dir, key, px})`, sizes in `sp.ml.*`), applied in
   `layoutViews`.
 - Gradients (whole app): `ui/gradient.ts` (inline editor, Gradient Editor window, Pick gradient via the server's
-  `/api/screen-color` while the button is held: `holdPickGradient`, `fitGradient`); smoothness is `<key>Smooth` beside the stops, the engine's
+  `/api/screen-color` during a press-drag on a cover after the button: `dragPickGradient`, `fitGradient`; the press must start in the window since the server's hook only sees presses, not releases); smoothness is `<key>Smooth` beside the stops, the engine's
   `gradmap(a, stops, smooth)`. The colour picker's body is `colorPanel` in `ui/colorpicker.ts`, also for in-place use.
 - Start screen (`ui/startscreen.ts`): workspaces down the left (`WORKSPACES`), content on the right.
 - Shared filters in `gl/tilefx.ts` (Slope blur, Per-tile variation, Grow/shrink, Bevel, Mirror) are in both

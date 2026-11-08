@@ -14,6 +14,7 @@ export interface NodeCard { key: string; name: string; cat: string; sub?: string
 export const NODE_CARDS: NodeCard[] = [
   ...NODES.filter((n) => n.cat === 'Inputs').map((n) => ({ key: n.type, name: n.label, cat: 'Inputs', desc: n.desc, icon: n.icon, ins: n.ins.length > 0, out: !!n.out })),
   ...GENS.map((g) => ({ key: 'gen:' + g.id, name: g.name, cat: 'Generators', sub: g.cat, desc: g.desc, icon: 'gen', ins: false, out: true })),
+  ...NODES.filter((n) => n.cat === 'Generators' && n.type !== 'gen').map((n) => ({ key: n.type, name: n.label, cat: 'Generators', sub: 'Shapes', desc: n.desc, icon: n.icon, ins: false, out: true })),
   ...NODES.filter((n) => n.cat !== 'Inputs' && n.cat !== 'Generators').map((n) => ({ key: n.type, name: n.label, cat: n.cat, desc: n.desc, icon: n.icon, ins: n.ins.length > 0, out: !!n.out })),
 ];
 export const NODE_MIME = 'application/x-sp-node';
@@ -23,7 +24,9 @@ const CATS: { id: string; label: string; icon: string; test: (c: NodeCard) => bo
   { id: 'Inputs', label: 'Inputs', icon: 'palette', test: (c) => c.cat === 'Inputs' },
   { id: 'Patterns', label: 'Patterns', icon: 'gen', test: (c) => c.cat === 'Generators' && c.sub === 'Patterns' },
   { id: 'Noises', label: 'Noises', icon: 'gen', test: (c) => c.cat === 'Generators' && c.sub === 'Noises' },
+  { id: 'Shapes', label: 'Shapes', icon: 'gen', test: (c) => c.cat === 'Generators' && c.sub === 'Shapes' },
   { id: 'Adjust', label: 'Adjustments', icon: 'levels', test: (c) => c.cat === 'Adjust' },
+  { id: 'Channels', label: 'Channels', icon: 'palette', test: (c) => c.cat === 'Channels' },
   { id: 'Filters', label: 'Filters', icon: 'filter', test: (c) => c.cat === 'Filters' },
   { id: 'Blend', label: 'Blending', icon: 'paintLayer', test: (c) => c.cat === 'Blend' },
   { id: 'Output', label: 'Output', icon: 'sphere', test: (c) => c.cat === 'Output' },

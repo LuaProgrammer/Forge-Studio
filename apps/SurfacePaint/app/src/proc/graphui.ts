@@ -129,10 +129,12 @@ export function createGraphView(host: GraphHost) {
     const d = host.doc(); if (!d) return; const paths: string[] = []; const s = sel();
     for (const l of d.links) {
       const a = cards.get(l.from)?.querySelector('.gx-out'), b = cards.get(l.to)?.querySelector(`.gx-in[data-k="${l.in}"] .gx-sock`); if (!a || !b) continue;
-      paths.push(`<path class="gx-wire ${outKind(d, l.from)}${s.has(l.from) || s.has(l.to) ? ' hi' : ''}${hotWire === l ? ' ins' : ''}" d="${curve(sockPos(a), sockPos(b))}"/>`);
+      paths.push(`<path class="gx-wire ${outKind(d, l.from)}${s.has(l.from) || s.has(l.to) ? ' hi' : ''}${hotWire === l ? ' ins' : ''}${hovWire === l ? ' hov' : ''}" d="${curve(sockPos(a), sockPos(b))}"/>`);
     }
     svg.innerHTML = paths.join(''); svg.append(temp);
   }
+  /** Every card's picture as bytes (for the Levels histogram): node id → pixels, PIC × PIC RGBA. */
+  const picPx = new Map<number, Uint8Array>();
   /** Draw every card's picture (one small build of the whole graph). */
   let picT = 0;
   function refreshPics() { clearTimeout(picT); picT = window.setTimeout(drawPics, 30); }
@@ -151,10 +153,12 @@ export function createGraphView(host: GraphHost) {
     try { px = snapshot(g, items, PIC); } catch { return; }
     const put = (id: number, i: number | undefined) => {
       const cv = cards.get(id)?.querySelector('canvas.gx-pic') as HTMLCanvasElement | null; const p = i != null ? px.get(i) : undefined; if (!cv) return;
+      if (p) picPx.set(id, p); else picPx.delete(id);
       const ctx = cv.getContext('2d')!; ctx.clearRect(0, 0, PIC, PIC); if (p) ctx.drawImage(pixelsToCanvas(p, PIC, PIC), 0, 0);
     };
     for (const id of ids) put(id, built.nodes.get(id));
     if (o) put(o.id, oi);
+    window.dispatchEvent(new Event('sp-graph-pics'));
   }
   function frame() {
     const d = host.doc(); if (!d || !d.nodes.length) return; const r = stage.getBoundingClientRect(); if (!r.width) return;
@@ -177,7 +181,7 @@ export function createGraphView(host: GraphHost) {
     if (into && NODE_BY.get(n.type)!.out) { link(n.id, into.to, into.k, false); n.x = snapTo(n.x - 190, snapOn); }
     sel().clear(); sel().add(n.id); render();
     if (onWire !== undefined) { const L = onWire ?? wireAt(at); if (L) insertOnWire(n.id, L); }
-    host.changed(); render(); host.show(n.id);
+    host.changed(); host.edit(n.id); render(); host.show(n.id);
   }
   /** The quick search at a screen point; what is picked lands there: fed by `from`, or feeding `into` (only the nodes
    *  that fit are offered), or spliced into the wire `onWire`. */
@@ -283,7 +287,18 @@ export function createGraphView(host: GraphHost) {
   }
 
   // ---------------------------------------------------------------- pointer
-  stage.addEventListener('pointermove', (e) => { lastPointer = { x: e.clientX, y: e.clientY }; });
+  stage.addEventListener('pointermove', (e) => {
+    lastPointer = { x: e.clientX, y: e.clientY };
+    // hovering a wire (not while dragging, not over a card): it gets thicker and lights up
+    if (hovRaf) return; const x = e.clientX, y = e.clientY, b = e.buttons;   // once a frame: finding the wire walks every link
+    hovRaf = requestAnimationFrame(() => {
+      hovRaf = 0; let L: GLink | null = null;
+      if (!b) { const t = document.elementFromPoint(x, y) as HTMLElement | null; if (t && stage.contains(t) && !t.closest('.gx-node, .gx-fh')) L = wireAt(toG(x, y)); }
+      if (L !== hovWire) { hovWire = L; stage.classList.toggle('onwire', !!L); wires(); }
+    });
+  });
+  let hovRaf = 0;
+  stage.addEventListener('pointerleave', () => { if (hovWire) { hovWire = null; stage.classList.remove('onwire'); wires(); } });
   stage.addEventListener('pointerdown', (e) => {
     const d = host.doc(); if (!d) return; stage.focus({ preventScroll: true }); closeQuick();
     const t = e.target as HTMLElement; const nodeEl = t.closest('.gx-node') as HTMLElement | null; const id = nodeEl ? +nodeEl.dataset.id! : null;
@@ -372,7 +387,7 @@ export function createGraphView(host: GraphHost) {
     };
     stage.addEventListener('pointermove', mv); stage.addEventListener('pointerup', up);
   }
-  let hotWire: GLink | null = null;
+  let hotWire: GLink | null = null, hovWire: GLink | null = null;
   function drag(e: PointerEvent, ids: number[]) {
     const d = host.doc()!; stage.setPointerCapture(e.pointerId);
     // one card with no links can go into a wire it is dropped on
@@ -460,5 +475,5 @@ export function createGraphView(host: GraphHost) {
     if (k === 'enter' && first() != null) { host.edit(first()); render(); return true; }
     return false;
   }
-  return { el, render, refreshPics, frame, onKey, wires, addKey, selected: () => [...sel()], select: (ids: number[]) => select(ids) };
+  return { el, render, refreshPics, frame, onKey, wires, addKey, selected: () => [...sel()], select: (ids: number[]) => select(ids), pixels: (id: number) => ({ px: picPx.get(id) || null, size: PIC }) };
 }

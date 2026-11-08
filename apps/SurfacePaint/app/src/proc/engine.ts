@@ -105,6 +105,8 @@ const OPS: Record<string, THREE.ShaderMaterial> = {
       vec4 r = b;
       if(uMode == 1.0) r = a*b; else if(uMode == 2.0) r = a + b; else if(uMode == 3.0) r = a - b; else if(uMode == 4.0) r = max(a, b); else if(uMode == 5.0) r = min(a, b);
       else if(uMode == 6.0) r = mix(2.0*a*b, 1.0 - 2.0*(1.0-a)*(1.0-b), step(0.5, a)); else if(uMode == 7.0) r = 1.0 - (1.0-a)*(1.0-b);
+      else if(uMode == 8.0) r = abs(a - b); else if(uMode == 9.0) r = a/max(b, vec4(1e-3)); else if(uMode == 10.0) r = a/max(1.0 - b, vec4(1e-3)); else if(uMode == 11.0) r = 1.0 - (1.0 - a)/max(b, vec4(1e-3));
+      else if(uMode == 12.0) r = mix(a - (1.0 - 2.0*b)*a*(1.0 - a), a + (2.0*b - 1.0)*(sqrt(a) - a), step(0.5, b));
       gl_FragColor = vec4(clamp(mix(a, r, k).rgb, 0.0, 1.0), 1.0); }`, { uA: T(), uB: T(), uM: T(), uHasM: V(0), uAmt: V(1), uMode: V(0) }),
   // grey → colour through up to 6 stops (sRGB colours, positions 0–1)
   gradmap: op(`uniform sampler2D uA; uniform vec4 uS[16]; uniform float uN, uSm;
@@ -137,6 +139,83 @@ const OPS: Record<string, THREE.ShaderMaterial> = {
     void main(){ float h = texture2D(uA, vUv).r; float s = 0.0;
       for(int i = 0; i < 8; i++){ float a = float(i)*0.785398; s += texture2D(uA, vUv + vec2(cos(a), sin(a))*uR).r; }
       gl_FragColor = vec4(vec3(clamp(0.5 + (h - s/8.0)*uStr*20.0, 0.0, 1.0)), 1.0); }`, { uA: T(), uR: V(0.003), uStr: V(1) }),
+
+  // ---- Designer-style adjustments, one pass for all (uMode); colours are changed channel by channel
+  // 0 histogram scan (p.x position, p.y contrast) · 1 histogram range (p.x range, p.y position) · 2 histogram shift (p.x)
+  // 3 threshold (p.x) · 4 clamp (p.x min, p.y max) · 5 quantize (p.x steps) · 6 pow (p.x) · 7 contrast / luminosity (p.x, p.y)
+  // 8 colour to mask (uC colour, p.x range, p.y softness) · 9 levels (p: in black, in white, mid, invert; q: out black, out white)
+  adj: op(`uniform sampler2D uA; uniform float uMode; uniform vec4 uP, uQ; uniform vec3 uC;
+    float f(float v){
+      if(uMode < 0.5){ float c = 1.0 - uP.x; float w = max(0.5*(1.0 - uP.y), 1e-3); return clamp((v - c + w)/(2.0*w), 0.0, 1.0); }
+      if(uMode < 1.5) return clamp((v - 0.5)*uP.x + uP.y, 0.0, 1.0);
+      if(uMode < 2.5) return fract(v + uP.x);
+      if(uMode < 3.5) return step(uP.x, v);
+      if(uMode < 4.5) return clamp(v, uP.x, uP.y);
+      if(uMode < 5.5){ float n = max(2.0, uP.x); return min(floor(v*n), n - 1.0)/(n - 1.0); }
+      if(uMode < 6.5) return pow(max(v, 0.0), uP.x);
+      if(uMode < 7.5) return clamp((v - 0.5)*tan((clamp(uP.x, -0.99, 0.99) + 1.0)*0.785398) + 0.5 + uP.y, 0.0, 1.0);
+      float t = clamp((v - uP.x)/max(uP.y - uP.x, 1e-5), 0.0, 1.0); t = pow(t, log(0.5)/log(clamp(uP.z, 0.01, 0.99)));
+      if(uP.w > 0.5) t = 1.0 - t; return mix(uQ.x, uQ.y, t);
+    }
+    void main(){ vec4 t = texture2D(uA, vUv);
+      if(uMode > 7.5 && uMode < 8.5){ float d = distance(t.rgb, uC); float m = 1.0 - smoothstep(uP.x, uP.x + uP.y + 1e-4, d); gl_FragColor = vec4(vec3(m), 1.0); return; }
+      gl_FragColor = vec4(f(t.r), f(t.g), f(t.b), 1.0); }`, { uA: T(), uMode: V(0), uP: { value: new THREE.Vector4() }, uQ: { value: new THREE.Vector4(0, 1, 0, 0) }, uC: { value: new THREE.Vector3() } }),
+  // blur along one direction (uDir: the whole length, in tile units)
+  dblur: op(`uniform sampler2D uA; uniform vec2 uDir;
+    void main(){ vec4 s = vec4(0.0); for(int i = 0; i < 32; i++){ s += texture2D(uA, vUv + uDir*(float(i)/31.0 - 0.5)); } gl_FragColor = s/32.0; }`, { uA: T(), uDir: V2() }),
+  // move along one direction by a grey map
+  dwarp: op(`uniform sampler2D uA, uB; uniform vec2 uDir;
+    void main(){ gl_FragColor = texture2D(uA, vUv + uDir*texture2D(uB, vUv).r); }`, { uA: T(), uB: T(), uDir: V2() }),
+  // emboss: light a height from one side over a picture (or grey)
+  emboss: op(`uniform sampler2D uA, uB; uniform float uHasA, uInt, uTx; uniform vec2 uL; uniform vec3 uHi, uLo;
+    void main(){ float hx = texture2D(uB, vUv + vec2(uTx, 0.0)).r - texture2D(uB, vUv - vec2(uTx, 0.0)).r; float hy = texture2D(uB, vUv + vec2(0.0, uTx)).r - texture2D(uB, vUv - vec2(0.0, uTx)).r;
+      float s = dot(-vec2(hx, hy)/(2.0*uTx)*0.02*uInt, uL); vec3 a = uHasA > 0.5 ? texture2D(uA, vUv).rgb : vec3(0.5);
+      vec3 c = s > 0.0 ? mix(a, uHi, clamp(s, 0.0, 1.0)) : mix(a, uLo, clamp(-s, 0.0, 1.0)); gl_FragColor = vec4(c, 1.0); }`, { uA: T(), uB: T(), uHasA: V(0), uInt: V(1), uTx: V(0.001), uL: V2(), uHi: { value: new THREE.Vector3(1, 1, 1) }, uLo: { value: new THREE.Vector3(0, 0, 0) } }),
+  // edges: how steep the map is (uW: width of the look, in tile units)
+  edges: op(`uniform sampler2D uA; uniform float uW, uK;
+    void main(){ float g = 0.0; for(int i = 0; i < 8; i++){ float a = float(i)*0.785398; vec2 d = vec2(cos(a), sin(a))*uW; g = max(g, abs(lum(texture2D(uA, vUv + d).rgb) - lum(texture2D(uA, vUv - d).rgb))); }
+      gl_FragColor = vec4(vec3(clamp(g*uK, 0.0, 1.0)), 1.0); }`, { uA: T(), uW: V(0.003), uK: V(4) }),
+  // swirl round the middle of the tile
+  swirl: op(`uniform sampler2D uA; uniform float uAmt, uR; uniform vec2 uC;
+    void main(){ vec2 d = vUv - uC; float r = length(d); float k = 1.0 - clamp(r/max(uR, 1e-4), 0.0, 1.0); float a = uAmt*k*k;
+      vec2 q = uC + vec2(cos(a)*d.x - sin(a)*d.y, sin(a)*d.x + cos(a)*d.y); gl_FragColor = texture2D(uA, q); }`, { uA: T(), uAmt: V(3), uR: V(0.5), uC: { value: new THREE.Vector2(0.5, 0.5) } }),
+  // sharpen: the picture plus its difference from a blurred copy (uB)
+  sharpen: op(`uniform sampler2D uA, uB; uniform float uK;
+    void main(){ vec4 a = texture2D(uA, vUv); gl_FragColor = vec4(clamp(a.rgb + (a.rgb - texture2D(uB, vUv).rgb)*uK, 0.0, 1.0), 1.0); }`, { uA: T(), uB: T(), uK: V(1) }),
+  // gradients (Designer's linear 1 / 2 / 3, axial, radial, circular), turned by uRot, repeated uRep times
+  gradient: op(`uniform float uMode, uRot, uRep;
+    void main(){ vec2 p = vUv - 0.5; float c = cos(uRot), s = sin(uRot); p = vec2(c*p.x + s*p.y, -s*p.x + c*p.y); float v;
+      if(uMode < 0.5) v = fract((p.x + 0.5)*uRep);
+      else if(uMode < 1.5) v = 1.0 - abs(fract((p.x + 0.5)*uRep)*2.0 - 1.0);
+      else if(uMode < 2.5) v = abs(fract((p.x + 0.5)*uRep)*2.0 - 1.0);
+      else if(uMode < 3.5) v = clamp(1.0 - abs(p.x)*2.0, 0.0, 1.0);
+      else if(uMode < 4.5) v = clamp(1.0 - length(p)*2.0, 0.0, 1.0);
+      else v = fract(atan(p.y, p.x)/6.2831853 + 0.5);
+      gl_FragColor = vec4(vec3(v), 1.0); }`, { uMode: V(0), uRot: V(0), uRep: V(1) }),
+  // Designer's Shape: one shape per cell, uTile across, uSize big, turned by uRot
+  shape: op(`uniform float uMode, uTile, uSize, uRot, uVar;
+    void main(){ vec2 p = (fract(vUv*uTile) - 0.5)*2.0/max(uSize, 1e-3); float c = cos(uRot), s = sin(uRot); p = vec2(c*p.x + s*p.y, -s*p.x + c*p.y);
+      float r = length(p), m = max(abs(p.x), abs(p.y)), v = 0.0;
+      if(uMode < 0.5) v = step(m, 1.0);                                           // square
+      else if(uMode < 1.5) v = smoothstep(1.0, 0.98, r);                          // disc
+      else if(uMode < 2.5) v = max(0.0, 1.0 - r*r);                               // paraboloid
+      else if(uMode < 3.5) v = r < 1.0 ? 0.5 + 0.5*cos(r*3.14159265) : 0.0;        // bell
+      else if(uMode < 4.5) v = exp(-r*r*4.0)*step(r, 1.0);                        // gaussian
+      else if(uMode < 5.5) v = max(0.0, 1.0 - r);                                 // cone
+      else if(uMode < 6.5) v = max(0.0, 1.0 - m);                                 // pyramid
+      else if(uMode < 7.5) v = pow(max(0.0, 1.0 - r), 3.0);                       // thorn
+      else if(uMode < 8.5) v = abs(p.x) < 1.0 && abs(p.y) < 1.0 ? (p.y + 1.0)*0.5 : 0.0;   // gradation
+      else if(uMode < 9.5) v = abs(p.x) < 1.0 && abs(p.y) < 1.0 ? 0.5 + 0.5*cos(p.x*3.14159265*max(1.0, uVar)) : 0.0;   // waves
+      else if(uMode < 10.5){ vec2 q = vec2(max(abs(p.x) - 0.5, 0.0), p.y); v = smoothstep(0.5, 0.48, length(q)); }   // capsule
+      else { float a = smoothstep(1.0, 0.98, r); float b = smoothstep(1.0, 0.98, length(p - vec2(0.45, 0.0))*1.05); v = a*(1.0 - b); }   // crescent
+      gl_FragColor = vec4(vec3(v), 1.0); }`, { uMode: V(0), uTile: V(1), uSize: V(1), uRot: V(0), uVar: V(4) }),
+  // height blend: the top height (uA, raised by uOff) over the bottom (uB); uOut 0 the height, 1 the mask of where the top wins
+  hblend: op(`uniform sampler2D uA, uB; uniform float uOff, uCon, uOut;
+    void main(){ float a = texture2D(uA, vUv).r + uOff - 0.5, b = texture2D(uB, vUv).r; float w = max((1.0 - uCon)*0.5, 1e-3);
+      float m = smoothstep(-w, w, a - b); gl_FragColor = vec4(vec3(uOut < 0.5 ? mix(b, a, m) : m), 1.0); }`, { uA: T(), uB: T(), uOff: V(0.5), uCon: V(0.9), uOut: V(0) }),
+  // three greys into one colour
+  merge: op(`uniform sampler2D uA, uB, uC2;
+    void main(){ gl_FragColor = vec4(texture2D(uA, vUv).r, texture2D(uB, vUv).r, texture2D(uC2, vUv).r, 1.0); }`, { uA: T(), uB: T(), uC2: T() }),
   // tile generator (like Substance's): shapes on a grid, each with its own random size, turn, position and brightness.
   // R height (shape profile × brightness), G a random value per shape, B coverage, A distance to the shape's edge
   tile: op(`uniform vec2 uCount, uSize, uSizeRnd; uniform float uShape, uScale, uScaleRnd, uRot, uRotRnd, uPosRnd, uOffMode, uOff, uLumRnd, uBevel, uRound, uSides, uPatRot;
@@ -362,6 +441,33 @@ export class Graph {
   slopeBlur(a: number, by: number, amount: number) { return this.add('slope', { uA: a, uB: by }, { uAmt: amount }); }
   normal(h: number, strength: number) { return this.add('normal', { uA: h }, { uStr: strength }, false); }
   ao(h: number, radius = 0.01, strength = 1) { return this.add('ao', { uA: h }, { uR: radius, uStr: strength }, false); }
+  /** One of Designer's adjustments (see the `adj` pass): `p`, `q` its numbers. */
+  adj(a: number, mode: number, p: number[] = [], q: number[] = [0, 1], c?: string) { const v = c ? hexSrgb(c) : [0, 0, 0]; return this.add('adj', { uA: a }, { uMode: mode, uP: new THREE.Vector4(p[0] ?? 0, p[1] ?? 0, p[2] ?? 0, p[3] ?? 0), uQ: new THREE.Vector4(q[0] ?? 0, q[1] ?? 1, 0, 0), uC: new THREE.Vector3(...v) }); }
+  /** Levels channel by channel: in black / mid (0–1 between them) / white, out black / white. */
+  levels2(a: number, o: { lo?: number; mid?: number; hi?: number; outLo?: number; outHi?: number; inv?: boolean }) { return this.adj(a, 9, [o.lo ?? 0, o.hi ?? 1, o.mid ?? 0.5, o.inv ? 1 : 0], [o.outLo ?? 0, o.outHi ?? 1]); }
+  /** Levels that stretch the darkest and lightest values found (a little clipped) to black and white. */
+  autoLevels(a: number, clip = 0.002) {
+    this.nodes.push({ op: 'custom', ins: { a }, u: {}, hf: true, fn: (rt, _n, t) => {
+      const S = 64; const small = makeRT(S, S); autoCopy.uniforms.uA.value = t.a; pass(autoCopy, small); autoCopy.uniforms.uA.value = null; const px = readRT(small, S, S); small.dispose();
+      const vals: number[] = []; for (let i = 0; i < px.length; i += 4) vals.push(px[i] / 255, px[i + 1] / 255, px[i + 2] / 255); vals.sort((x, y) => x - y);
+      const lo = vals[Math.floor(clip * (vals.length - 1))], hi = vals[Math.ceil((1 - clip) * (vals.length - 1))];
+      const m = OPS.adj; const u = m.uniforms as any; u.uA.value = t.a; u.uMode.value = 9; u.uP.value.set(lo, Math.max(hi, lo + 1e-3), 0.5, 0); u.uQ.value.set(0, 1, 0, 0); pass(m, rt); u.uA.value = null;
+    } });
+    return this.nodes.length - 1;
+  }
+  dirBlur(a: number, angle: number, dist: number) { const r = angle * Math.PI / 180; return this.add('dblur', { uA: a }, { uDir: new THREE.Vector2(Math.cos(r) * dist, Math.sin(r) * dist) }); }
+  dirWarp(a: number, by: number, angle: number, amount: number) { const r = angle * Math.PI / 180; return this.add('dwarp', { uA: a, uB: by }, { uDir: new THREE.Vector2(Math.cos(r) * amount, Math.sin(r) * amount) }); }
+  emboss(a: number | undefined, height: number, o: { angle?: number; intensity?: number; hi?: string; lo?: string }) {
+    const r = (o.angle ?? 135) * Math.PI / 180; const ins: Record<string, number> = { uB: height }; if (a != null) ins.uA = a;
+    return this.add('emboss', ins, { uHasA: a != null ? 1 : 0, uInt: o.intensity ?? 1, uL: new THREE.Vector2(Math.cos(r), Math.sin(r)), uHi: new THREE.Vector3(...hexSrgb(o.hi || '#ffffff')), uLo: new THREE.Vector3(...hexSrgb(o.lo || '#000000')) }, false);
+  }
+  edges(a: number, width = 0.003, k = 4) { return this.add('edges', { uA: a }, { uW: width, uK: k }); }
+  swirl(a: number, amount: number, radius: number, cx = 0.5, cy = 0.5) { return this.add('swirl', { uA: a }, { uAmt: amount, uR: radius, uC: new THREE.Vector2(cx, cy) }); }
+  sharpen(a: number, radius: number, k: number) { return this.add('sharpen', { uA: a, uB: this.blur(a, radius) }, { uK: k }, false); }
+  gradient(mode: number, rot = 0, rep = 1) { return this.add('gradient', {}, { uMode: mode, uRot: rot * Math.PI / 180, uRep: Math.max(1, rep) }); }
+  shape(mode: number, o: { tile?: number; size?: number; rot?: number; v?: number }) { return this.add('shape', {}, { uMode: mode, uTile: Math.max(1, Math.round(o.tile ?? 1)), uSize: o.size ?? 1, uRot: (o.rot ?? 0) * Math.PI / 180, uVar: o.v ?? 4 }); }
+  heightBlend(top: number, bottom: number, off = 0.5, contrast = 0.9, mask = false) { return this.add('hblend', { uA: top, uB: bottom }, { uOff: off, uCon: contrast, uOut: mask ? 1 : 0 }); }
+  merge(r: number, g: number, b: number) { return this.add('merge', { uA: r, uB: g, uC2: b }, {}, false); }
   curvature(h: number, radius = 0.003, strength = 1) { return this.add('curv', { uA: h }, { uR: radius, uStr: strength }); }
 }
 /** sRGB hex as 0–1 numbers (kept in sRGB: the tiles are stored like image files). */
@@ -388,6 +494,7 @@ function take(n: number, hf: boolean): RT {
 function give(rt: RT) { pool.push(rt); while (pool.length > 10) pool.shift()!.dispose(); }
 /** Free the spare working targets (all, or those bigger than `keepUpTo`): big ones are not kept between builds. */
 export function trimPool(keepUpTo = 0) { for (let i = pool.length - 1; i >= 0; i--) if (pool[i].width > keepUpTo) { pool[i].dispose(); pool.splice(i, 1); } }
+const autoCopy = passMat(`uniform sampler2D uA; varying vec2 vUv; void main(){ gl_FragColor = vec4(clamp(texture2D(uA, vUv).rgb, 0.0, 1.0), 1.0); }`, { uA: { value: null } });
 const copyMat = passMat(`uniform sampler2D uA; uniform float uGrey; varying vec2 vUv; void main(){ vec4 t = texture2D(uA, vUv); gl_FragColor = uGrey > 0.5 ? vec4(vec3(clamp(t.r, 0.0, 1.0)), 1.0) : vec4(clamp(t.rgb, 0.0, 1.0), 1.0); }`, { uA: { value: null }, uGrey: { value: 0 } });
 
 /** Run every node of a graph at `n` × `n`. Targets no longer needed are given back as it goes, except `keep`. */

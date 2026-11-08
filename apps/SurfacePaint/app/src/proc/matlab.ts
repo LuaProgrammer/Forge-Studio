@@ -368,13 +368,83 @@ function nodeProps(G: GraphDoc, n: GNode): HTMLElement[] {
   if (n.type === 'gen') kids.push(...genBlock(n.p.gen, 'Generator'));
   if (n.type === 'image') kids.push(h('button.ml-genpick', { type: 'button', title: 'Choose another picture', onclick: (e: Event) => pickPicture(e.currentTarget as HTMLElement, (pic) => { touch(); Object.assign(n.p, { picId: pic.id, picName: pic.name, picUrl: pic.url }); changed(true); }) },
     n.p.picUrl ? h('img', { src: n.p.picUrl, alt: '' }) : h('span.ml-noimg'), h('span', {}, h('b', { text: n.p.picName || 'Choose a picture…' }), h('small', { text: 'From the Library or your computer' })), h('span.ml-chev', { html: icon('chevronDown', 12) })));
-  if (def.params.length) kids.push(h('div.ml-sub', { text: 'Settings' }), ...controls(def.params, n.p, undefined, true));
+  if (n.type === 'levels') kids.push(h('div.ml-sub', { text: 'Levels' }), levelsEditor(G, n), h('div.ml-sub', { text: 'Values' }), ...controls(def.params, n.p, undefined, true));
+  else if (def.params.length) kids.push(h('div.ml-sub', { text: 'Settings' }), ...controls(def.params, n.p, undefined, true));
   const ins = def.ins.filter((x) => G.links.some((l) => l.to === n.id && l.in === x.k)).map((x) => x.label);
   kids.push(note(def.ins.length ? (ins.length ? 'Linked: ' + ins.join(', ') : 'Nothing linked yet: drag from another card’s dot into its inputs.') : 'Drag from its dot (right of the picture) into another card’s input.', 'dim'));
   if (n.type !== 'output') kids.push(h('div.row', {}, btn('Duplicate', () => { const c = { ...n, id: G.next++, x: n.x + 40, y: n.y + 40, p: JSON.parse(JSON.stringify(n.p)) }; touch(); G.nodes.push(c); ML.gedit = c.id; changed(true); gview.select([c.id]); }, 'small ghost'),
     btn('Delete', () => { touch(); G.nodes = G.nodes.filter((x) => x.id !== n.id); G.links = G.links.filter((l) => l.from !== n.id && l.to !== n.id); ML.gedit = null; changed(true); gview.select([]); }, 'small ghost'),
     btn('Close', () => { ML.gedit = null; renderProps(); gview.render(); }, 'small ghost', 'Back to the graph’s summary')));
   return kids;
+}
+/** The Levels node's editor (like Designer's): the histogram of what comes in, with the black, mid and white points
+ *  in as triangles under it (the mid stays in its place between the other two), the output range as triangles under a
+ *  black-to-white bar, Auto level and Reset. The numbers are under it for exact values. */
+function levelsEditor(G: GraphDoc, n: GNode): HTMLElement {
+  const p = n.p; if (p.mid == null) p.mid = GRAPH.levelsMid(p);
+  const cv = h('canvas.lv-hist') as HTMLCanvasElement;
+  const tri = (cls: string, title: string) => h('span.lv-tri.' + cls, { title, role: 'slider', tabindex: 0 });
+  const tLo = tri('lo', 'In black: darker than this becomes black'), tMid = tri('mid', 'In mid: what becomes mid grey'), tHi = tri('hi', 'In white: lighter than this becomes white');
+  const inTrack = h('div.lv-track', {}, tLo, tMid, tHi);
+  const oLo = tri('lo', 'Out black: the darkest it gives'), oHi = tri('hi', 'Out white: the lightest it gives');
+  const outBar = h('div.lv-bar'); const outTrack = h('div.lv-track.out', {}, oLo, oHi);
+  const read = h('div.lv-read');
+  const midAt = () => p.lo + p.mid * (p.hi - p.lo);
+  let hist: { l: number[]; rgb: number[][] | null } | null = null;
+  const compute = () => {
+    const l = GRAPH.linkInto(G, n.id, 'a'); const r = l ? gview.pixels(l.from) : null; const px = r?.px;
+    if (!px) { hist = null; return; }
+    const L = new Array(256).fill(0); const R = new Array(256).fill(0), Gr = new Array(256).fill(0), B = new Array(256).fill(0); let colour = false;
+    for (let i = 0; i < px.length; i += 4) { const a = px[i], b = px[i + 1], c = px[i + 2]; if (a !== b || b !== c) colour = true; L[Math.round(0.2126 * a + 0.7152 * b + 0.0722 * c)]++; R[a]++; Gr[b]++; B[c]++; }
+    hist = { l: L, rgb: colour ? [R, Gr, B] : null };
+  };
+  const draw = () => {
+    const w = Math.max(120, cv.clientWidth || 300), ht = 90; const dpr = devicePixelRatio || 1; cv.width = w * dpr; cv.height = ht * dpr;
+    const c = cv.getContext('2d')!; c.scale(dpr, dpr); c.fillStyle = '#161616'; c.fillRect(0, 0, w, ht);
+    if (hist) {
+      const sm = (a: number[]) => a.map((_, i) => (a[Math.max(0, i - 1)] + 2 * a[i] + a[Math.min(255, i + 1)]) / 4);
+      const L = sm(hist.l); const mx = Math.max(1, ...L.slice(1, 255), (L[0] + L[255]) / 4);
+      const path = (a: number[]) => { c.beginPath(); c.moveTo(0, ht); for (let i = 0; i < 256; i++) c.lineTo(i / 255 * w, ht - Math.min(1, a[i] / mx) * (ht - 4)); c.lineTo(w, ht); c.closePath(); };
+      path(L); c.fillStyle = '#9a9a9a'; c.fill();
+      if (hist.rgb) { c.globalCompositeOperation = 'screen'; ['rgba(230,60,60,.35)', 'rgba(60,200,80,.35)', 'rgba(70,110,240,.35)'].forEach((col, k) => { path(sm(hist!.rgb![k])); c.fillStyle = col; c.fill(); }); c.globalCompositeOperation = 'source-over'; }
+    } else { c.fillStyle = '#6a6a6a'; c.font = '11px sans-serif'; c.textAlign = 'center'; c.fillText('Link something into In to see its histogram', w / 2, ht / 2 + 4); }
+    // what is cut off, dimmed; the three points as lines
+    c.fillStyle = 'rgba(0,0,0,.45)'; c.fillRect(0, 0, p.lo * w, ht); c.fillRect(p.hi * w, 0, w - p.hi * w, ht);
+    for (const [v, col] of [[p.lo, '#000'], [midAt(), '#888'], [p.hi, '#fff']] as [number, string][]) { c.strokeStyle = col; c.globalAlpha = 0.8; c.beginPath(); c.moveTo(v * w + 0.5, 0); c.lineTo(v * w + 0.5, ht); c.stroke(); c.globalAlpha = 1; }
+    tLo.style.left = p.lo * 100 + '%'; tMid.style.left = midAt() * 100 + '%'; tHi.style.left = p.hi * 100 + '%';
+    oLo.style.left = p.outLo * 100 + '%'; oHi.style.left = p.outHi * 100 + '%';
+    outBar.style.background = `linear-gradient(90deg, #000, #fff)`;
+    const f = (v: number) => v.toFixed(3);
+    read.textContent = `In  ${f(p.lo)} · ${f(midAt())} · ${f(p.hi)}     Out  ${f(p.outLo)} · ${f(p.outHi)}`;
+  };
+  p.outLo ??= 0; p.outHi ??= 1; p.lo ??= 0; p.hi ??= 1;
+  const dragOn = (el: HTMLElement, track: HTMLElement, set: (v: number) => void) => {
+    el.addEventListener('pointerdown', (e) => {
+      e.preventDefault(); e.stopPropagation(); el.setPointerCapture(e.pointerId); touch(); el.classList.add('drag');
+      const mv = (ev: PointerEvent) => { const r = track.getBoundingClientRect(); set(Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width))); draw(); changed(); };
+      const up = () => { el.removeEventListener('pointermove', mv); el.removeEventListener('pointerup', up); el.classList.remove('drag'); renderProps(); };
+      el.addEventListener('pointermove', mv); el.addEventListener('pointerup', up);
+    });
+    el.addEventListener('keydown', (e) => { const d = e.key === 'ArrowLeft' ? -0.01 : e.key === 'ArrowRight' ? 0.01 : 0; if (!d) return; e.preventDefault(); e.stopPropagation(); touch(); const r = track.getBoundingClientRect(); set(Math.max(0, Math.min(1, (el.getBoundingClientRect().left + 6 - r.left) / r.width + d))); draw(); changed(); });
+  };
+  dragOn(tLo, inTrack, (v) => { p.lo = Math.min(v, p.hi - 0.01); });
+  dragOn(tHi, inTrack, (v) => { p.hi = Math.max(v, p.lo + 0.01); });
+  dragOn(tMid, inTrack, (v) => { p.mid = Math.max(0.01, Math.min(0.99, (v - p.lo) / Math.max(1e-3, p.hi - p.lo))); });
+  dragOn(oLo, outTrack, (v) => { p.outLo = v; });
+  dragOn(oHi, outTrack, (v) => { p.outHi = v; });
+  const auto = () => {
+    compute(); if (!hist) return; const tot = hist.l.reduce((a, b) => a + b, 0); const clip = tot * 0.005; let acc = 0, lo = 0, hi = 255;
+    for (let i = 0; i < 256; i++) { acc += hist.l[i]; if (acc > clip) { lo = i; break; } }
+    acc = 0; for (let i = 255; i >= 0; i--) { acc += hist.l[i]; if (acc > clip) { hi = i; break; } }
+    touch(); p.lo = lo / 255; p.hi = Math.max(p.lo + 0.01, hi / 255); p.mid = 0.5; changed(); renderProps();
+  };
+  const el = h('div.lv', {}, cv, inTrack, h('div.lv-out', {}, outBar, outTrack), read,
+    h('div.row', {}, btn('Auto level', auto, 'small', 'Black and white points at the darkest and lightest values that come in'),
+      btn('Reset', () => { touch(); Object.assign(p, { lo: 0, mid: 0.5, hi: 1, outLo: 0, outHi: 1, inv: false }); delete p.gamma; changed(); renderProps(); }, 'small ghost')));
+  const onPics = () => { if (!el.isConnected) { window.removeEventListener('sp-graph-pics', onPics); return; } compute(); draw(); };
+  window.addEventListener('sp-graph-pics', onPics);
+  requestAnimationFrame(() => { compute(); draw(); });
+  return el;
 }
 /** A Material Graph material: a plain base under one Graph layer (the base keeps the channels the graph leaves out). */
 export function graphDoc(name: string, build?: (g: GraphDoc) => void): MatDoc {

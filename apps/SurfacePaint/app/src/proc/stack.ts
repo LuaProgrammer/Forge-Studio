@@ -110,7 +110,7 @@ export interface MLayer { uid: number; type: LType; name: string; on: boolean; o
 /** `graph`: made in Material Graph (one Graph layer over a base; it opens in that workspace). */
 export interface MatDoc { v: 1; kind: 'material-stack'; name: string; size: number; seed: number; relief: number; aoStr: number; layers: MLayer[]; graph?: boolean }
 
-export const BLENDS = ['Normal', 'Multiply', 'Add', 'Subtract', 'Lighten', 'Darken', 'Overlay', 'Screen'].map((l, v) => ({ v, l }));
+export const BLENDS = ['Normal', 'Multiply', 'Add', 'Subtract', 'Lighten', 'Darken', 'Overlay', 'Screen', 'Difference', 'Divide', 'Colour dodge', 'Colour burn', 'Soft light'].map((l, v) => ({ v, l }));
 const CH_OPTS = [{ v: 'color', l: 'Base colour (brightness)' }, { v: 'color.r', l: 'Base colour red' }, { v: 'color.g', l: 'Base colour green' }, { v: 'color.b', l: 'Base colour blue' }, { v: 'rough', l: 'Roughness' }, { v: 'metal', l: 'Metallic' }, { v: 'height', l: 'Height' }, { v: 'ao', l: 'Occlusion' }];
 const OUT_OPTS = CHS.map((c) => ({ v: c, l: CH_LABEL[c] }));
 

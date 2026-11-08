@@ -148,14 +148,12 @@ export function openGradientWindow(obj: Record<string, any>, k: string, H: GradH
   const nKeys = (() => { try { return +(localStorage.getItem('sp.grad.precision') || 0.5); } catch { return 0.5; } })();
   let precision = nKeys;
   const status = h('span.gw-status');
-  const pickBtn = btn('Pick gradient', () => {}, 'small primary', 'Hold the button and drag: move out of this window to where the line starts, over the colours you want (anywhere on the screen, also outside SurfacePaint), and let go where it ends. Right-click or Esc cancels.');
+  const pickBtn = btn('Pick gradient', async () => {
+    if (picking) return; picking = true; pickBtn.classList.add('on'); pickBtn.textContent = 'Grabbing colours…';
+    try { got(await dragPickGradient(2 + Math.round(precision * (MAX_STOPS - 2)), (msg) => (status.textContent = msg))); }
+    finally { picking = false; pickBtn.classList.remove('on'); pickBtn.textContent = 'Pick gradient'; }
+  }, 'small primary', 'Click, then press and drag over the colours you want (you can drag out of SurfacePaint, over anything on the screen) and let go: what you dragged over becomes the gradient. Right-click or Esc cancels.');
   const got = (g: Stops | null) => { if (g) { H.touch(); stops.splice(0, stops.length, ...g); selOf.set(stops, 0); H.changed(); notify(stops); status.textContent = `Picked ${g.length} colours`; } };
-  // held: picks while the button stays down, and the gradient is made when it is let go
-  pickBtn.addEventListener('pointerdown', async (e) => {
-    if (picking || e.button !== 0) return; picking = true; pickBtn.classList.add('on');
-    try { got(await holdPickGradient(e, pickBtn, el, 2 + Math.round(precision * (MAX_STOPS - 2)), (msg) => (status.textContent = msg))); }
-    finally { picking = false; pickBtn.classList.remove('on'); }
-  });
   const smooth = o.smooth ? [h('div.gw-sub', { text: 'Gradient smoothness' }), slider({ label: 'Smoothness', min: 0, max: 1, step: 0.01, get: () => obj[k + 'Smooth'] || 0, set: (v: number) => { H.touch(); obj[k + 'Smooth'] = v; H.changed(); notify(stops); }, title: '0: straight lines between the keys; 1: eased into and out of each key' })] : [];
   const title = h('div.gw-h', {}, h('span', { html: icon('palette', 14) }), h('b', { text: 'Gradient Editor' + (o.title ? ' · ' + o.title : '') }), h('div.grow'), iconBtn('close', 'Close (Esc)', () => close()));
   const el = h('div.gw', { role: 'dialog', 'aria-label': 'Gradient Editor', tabindex: -1 }, title,
@@ -194,81 +192,41 @@ export function openGradientWindow(obj: Record<string, any>, k: string, H: GradH
 }
 
 // ---------------------------------------------------------------- Pick gradient
-/** Pick gradient while a button is held (pointer `e` went down on `btn`): the line starts where the pointer leaves
- *  `win` (so the way out of the editor is not part of it), follows the pointer over anything on the screen (the
- *  button keeps the pointer while it is held, so this works outside SurfacePaint too) and ends where it is let go.
- *  Without the desktop app's screen reading, the browser's eyedropper picks colours one by one instead. */
-export async function holdPickGradient(e: PointerEvent, btn: HTMLElement, win: HTMLElement | null, n: number, say: (msg: string) => void = () => {}): Promise<Stops | null> {
-  e.preventDefault();
+/** Pick gradient by dragging: after the button, a press starts the line, the colours under the pointer are taken while
+ *  it is held, letting go ends it. The press must land in SurfacePaint's window (a see-through cover catches it), but
+ *  the drag can go anywhere on the screen: the window keeps the pointer while the button is down, and the server reads
+ *  the screen under it. Without the desktop app's screen reading, the browser's eyedropper picks colours one by one. */
+export async function dragPickGradient(n: number, say: (msg: string) => void = () => {}): Promise<Stops | null> {
   const native = await api.info().then((i: any) => !!i.screenPick).catch(() => false);
   if (!native) return pickByEyedropper(n, say);
-  try { btn.setPointerCapture(e.pointerId); } catch { /* */ }
-  const sw = h('div.scrpick-sw'); const strip = h('div.gpk-strip'); const tip = h('div.scrpick-tip', { text: 'Keep holding: move to where the line starts, then over the colours · let go to finish · right-click or Esc cancels' });
-  const panel = h('div.gpk-panel', {}, tip, strip); const ring = h('div.gpk-hold', {}, sw); document.body.append(ring, panel);
-  const samples: { x: number; y: number; hex: string }[] = []; let on = false, done = false, cancel = false, cx = e.clientX, cy = e.clientY;
-  const inside = () => { if (!win) return false; const r = win.getBoundingClientRect(); return cx >= r.left && cx <= r.right && cy >= r.top && cy <= r.bottom; };
-  const mv = (ev: PointerEvent) => { cx = ev.clientX; cy = ev.clientY; sw.style.left = cx + 16 + 'px'; sw.style.top = cy + 16 + 'px'; if (!on && !inside()) { on = true; tip.textContent = 'Move over the colours · let go where the line ends'; say('Picking… let go where the line ends'); } };
+  const sw = h('div.scrpick-sw'); const strip = h('div.gpk-strip'); const tip = h('div.scrpick-tip', { text: 'Press and drag over the colours (out of the window too) · let go to finish · right-click or Esc cancels' });
+  const cover = h('div.scrpick', {}, sw, h('div.gpk-panel', {}, tip, strip)); document.body.append(cover);
+  const samples: { x: number; y: number; hex: string }[] = []; let down = false, done = false, cancel = false;
   let finish!: () => void; const ended = new Promise<void>((r) => (finish = r));
-  const up = (ev: PointerEvent) => { if (ev.pointerId === e.pointerId) { done = true; finish(); } };
-  const key = (ev: KeyboardEvent) => { if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); cancel = done = true; finish(); } };
-  const ctx = (ev: Event) => { ev.preventDefault(); cancel = done = true; finish(); };
-  btn.addEventListener('pointermove', mv); btn.addEventListener('pointerup', up); btn.addEventListener('pointercancel', up); btn.addEventListener('lostpointercapture', up as any);
-  document.addEventListener('keydown', key, true); document.addEventListener('contextmenu', ctx, true);
-  say('Keep holding and move to where the line starts…');
-  const poll = (async () => {
-    while (!done) {
-      try {
-        const r = await fetch('/api/screen-color', { cache: 'no-store' });
-        if (r.ok && !done) {
-          const j = await r.json(); sw.style.background = j.hex;
-          if (on) { const last = samples[samples.length - 1]; if (!last || Math.hypot(j.x - last.x, j.y - last.y) >= 1) { samples.push({ x: j.x, y: j.y, hex: j.hex }); strip.style.background = samples.length > 1 ? `linear-gradient(90deg, ${samples.map((q) => q.hex).join(', ')})` : j.hex; } }
-        }
-      } catch { /* */ }
-      await new Promise((r) => setTimeout(r, 16));
-    }
-  })();
+  const stop = (c: boolean) => { if (done) return; cancel = c; done = true; finish(); };
+  const take = (j: { hex: string; x: number; y: number }) => { const last = samples[samples.length - 1]; if (!last || Math.hypot(j.x - last.x, j.y - last.y) >= 1) { samples.push({ x: j.x, y: j.y, hex: j.hex }); strip.style.background = samples.length > 1 ? `linear-gradient(90deg, ${samples.map((q) => q.hex).join(', ')})` : j.hex; } };
+  const read = async () => { try { const r = await fetch('/api/screen-color', { cache: 'no-store' }); if (r.ok) return await r.json() as { hex: string; x: number; y: number }; } catch { /* */ } return null; };
+  cover.addEventListener('pointermove', (e) => { sw.style.left = e.clientX + 16 + 'px'; sw.style.top = e.clientY + 16 + 'px'; });
+  cover.addEventListener('pointerdown', async (e) => {
+    if (e.button === 2) { e.preventDefault(); stop(true); return; } if (e.button !== 0 || down) return;
+    e.preventDefault(); cover.setPointerCapture(e.pointerId); down = true; cover.classList.add('down');
+    tip.textContent = 'Drag over the colours · let go where the line ends'; say('Grabbing colours… let go to finish');
+    const j = await read(); if (j && !done) take(j);
+  });
+  const up = (e: PointerEvent) => { if (down && e.button === 0) stop(false); };
+  cover.addEventListener('pointerup', up); cover.addEventListener('pointercancel', () => stop(true));
+  cover.addEventListener('contextmenu', (e) => { e.preventDefault(); if (!down) stop(true); });
+  const key = (ev: KeyboardEvent) => { if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); stop(true); } };
+  document.addEventListener('keydown', key, true);
+  say('Grabbing colours: press and drag over them');
+  // the swatch follows what is under the pointer; while the button is down, every new place is a sample
+  const poll = (async () => { while (!done) { const j = await read(); if (j && !done) { sw.style.background = j.hex; if (down) take(j); } await new Promise((r) => setTimeout(r, 16)); } })();
   try {
     await ended; await poll;
-    if (cancel || !samples.length) { say(cancel ? 'Cancelled' : 'Nothing picked: drag out of the window while holding the button'); return null; }
+    if (cancel || !samples.length) { say(cancel ? 'Cancelled' : 'Nothing picked'); return null; }
     if (samples.length < 2) return [[0, samples[0].hex], [1, samples[0].hex]];
     return fitGradient(samples, n);
-  } finally {
-    btn.removeEventListener('pointermove', mv); btn.removeEventListener('pointerup', up); btn.removeEventListener('pointercancel', up); btn.removeEventListener('lostpointercapture', up as any);
-    document.removeEventListener('keydown', key, true); document.removeEventListener('contextmenu', ctx, true); ring.remove(); panel.remove();
-  }
-}
-/** Draw a line over anything on the screen and get its colours as a gradient of up to `n` keys. In the desktop app:
- *  click where it starts, move over the colours, click where it ends (outside SurfacePaint too); in a browser: pick
- *  colours one by one with its eyedropper (Esc ends). Resolves to the keys, or null when cancelled. */
-export async function pickGradient(n: number, say: (msg: string) => void = () => {}): Promise<Stops | null> {
-  const native = await api.info().then((i: any) => !!i.screenPick).catch(() => false);
-  if (!native) return pickByEyedropper(n, say);
-  const sw = h('div.scrpick-sw'); const strip = h('div.gpk-strip'); const tip = h('div.scrpick-tip', { text: 'Click where the line starts (anywhere on the screen) · right-click or Esc cancels' });
-  const cover = h('div.scrpick', {}, sw, h('div.gpk-panel', {}, tip, strip)); document.body.append(cover);
-  cover.addEventListener('pointermove', (e) => { sw.style.left = e.clientX + 16 + 'px'; sw.style.top = e.clientY + 16 + 'px'; });
-  const samples: { x: number; y: number; hex: string }[] = []; let phase: 'start' | 'line' | 'done' = 'start'; const ph = () => phase;   // set while the loop below waits
-  const poll = async () => {
-    while (ph() !== 'done') {
-      try {
-        const r = await fetch('/api/screen-color', { cache: 'no-store' });
-        if (r.ok && ph() !== 'done') {
-          const j = await r.json(); sw.style.background = j.hex;
-          if (ph() === 'line') { const last = samples[samples.length - 1]; if (!last || Math.hypot(j.x - last.x, j.y - last.y) >= 1) { samples.push({ x: j.x, y: j.y, hex: j.hex }); strip.style.background = samples.length > 1 ? `linear-gradient(90deg, ${samples.map((q) => q.hex).join(', ')})` : j.hex; } }
-        }
-      } catch { /* */ }
-      await new Promise((r) => setTimeout(r, 16));
-    }
-  };
-  void poll();
-  const click = async () => { try { const r = await fetch('/api/screen-pick', { method: 'POST' }); const j = await r.json(); return j.hex ? (j.hex as string) : null; } catch { return null; } };
-  try {
-    say('Click where the line starts…');
-    const a = await click(); if (!a) return null;
-    phase = 'line'; tip.textContent = 'Now move over the colours, then click where the line ends'; say('Move over the colours, then click where it ends…');
-    const b = await click(); phase = 'done'; if (!b) return null;
-    if (samples.length < 2) return [[0, a], [1, b]];
-    return fitGradient(samples, n);
-  } finally { phase = 'done'; cover.remove(); }
+  } finally { document.removeEventListener('keydown', key, true); cover.remove(); }
 }
 async function pickByEyedropper(n: number, say: (msg: string) => void): Promise<Stops | null> {
   const ED = (window as any).EyeDropper; if (!ED) { toast('Picking from the screen needs the desktop app (or a Chromium browser).', 'bad'); return null; }
