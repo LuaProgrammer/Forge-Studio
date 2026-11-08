@@ -221,4 +221,6 @@ export function compileGraph(d: GraphDoc, g: Graph, want: number[] = []) {
   return { out, nodes: done };
 }
 graphHook.compile = (doc: GraphDoc, g: Graph) => compileGraph(doc, g);
+graphHook.specs = (type: string) => NODE_BY.get(type)?.params;
+graphHook.title = (n: GNode) => nodeTitle(n);
 export { GENS };

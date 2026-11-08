@@ -13,6 +13,7 @@ import { h, bus, esc } from '../util';
 import { icon } from '../ui/icons';
 import { toast } from '../ui/toast';
 import { gradientEditor } from '../ui/gradient';
+import { askText } from '../ui/commands';
 import { slider, colorRow, selectRow, toggleRow, seg, showMenu, btn, iconBtn, note, modal, refreshWidgets } from '../ui/widgets';
 import { renderer, makeRT, readRT, pixelsToCanvas, pass, RT } from '../gl/gpu';
 import { passMat } from '../gl/shaders';
@@ -32,7 +33,7 @@ import { type Nav2D, pxPerUnit, toUV, applyCam, zoomAt, panBy, rotStart, rotMove
 import { trimTileFx } from '../gl/tilefx';
 import { evaluate, disposeMaps, decodeSrgbMap, trimPool, PROC_DEFS, procDefaults, type ProcMaps, type ProcDef, Graph, curveAt, CURVE_DEF, type CurvePt, type CurveSet } from './engine';
 import { GENS, GEN_BY, genDefaults, LTYPES, LTYPE, BLENDS, CHS, CH_LABEL, newLayer, newDoc, buildStack, buildGen, defaultsOf, noMask, stackUrls,
-  REF_OUTS, brokenRefs, usersOf, instanceBase, type MatDoc, type Exposed, type MLayer, type LType, type PSpec, type Ch, type LayerRef, type RefOut } from './stack';
+  REF_OUTS, brokenRefs, usersOf, instanceBase, type MatDoc, type Exposed, resolveExposed, exposedLabel, type MLayer, type LType, type PSpec, type Ch, type LayerRef, type RefOut } from './stack';
 import { TEMPLATES } from './mltemplates';
 import { M } from '../core/model';
 import { deliver } from '../io/export';
@@ -889,20 +890,7 @@ function openVariations() {
 }
 
 // ---------------------------------------------------------------- exposed settings
-/** The object and spec an exposed setting points at (null when its layer, node or generator setting is gone). */
-function resolveX(d: MatDoc, x: Exposed): { obj: Record<string, any>; spec: PSpec; owner: string } | null {
-  const L = d.layers.find((l) => l.uid === x.uid); if (!L) return null;
-  let obj: Record<string, any>, specs: PSpec[], owner: string;
-  if (x.node != null) {
-    const n = (L.p.graph as GraphDoc | undefined)?.nodes.find((q) => q.id === x.node); const def = n && NODE_BY.get(n.type); if (!n || !def) return null;
-    owner = nodeTitle(n);
-    if (x.gen) { if (!n.p.gen) return null; obj = n.p.gen.p; specs = (GEN_BY.get(n.p.gen.id) || GENS[0]).params; } else { obj = n.p; specs = def.params; }
-  } else {
-    owner = L.name;
-    if (x.gen) { if (!L.p.gen) return null; obj = L.p.gen.p; specs = (GEN_BY.get(L.p.gen.id) || GENS[0]).params; } else { obj = L.p; specs = LTYPE.get(L.type)?.params || []; }
-  }
-  const spec = specs.find((s) => s.k === x.k && s.kind !== 'stops' && s.kind !== 'ref'); return spec ? { obj, spec, owner } : null;
-}
+const resolveX = resolveExposed;
 const sameX = (a: Exposed, b: Exposed) => a.uid === b.uid && a.node === b.node && !!a.gen === !!b.gen && a.k === b.k;
 /** Right-click a setting: put it in the Settings panel, or take it out. */
 function markExposable(row: HTMLElement | undefined, x: Exposed, label: string) {
@@ -913,7 +901,13 @@ function markExposable(row: HTMLElement | undefined, x: Exposed, label: string) 
     if ((e.target as HTMLElement).closest('input')) return;
     e.preventDefault(); e.stopPropagation();
     const was = on();
-    showMenu([{ label: was ? 'Remove “' + label + '” from Settings' : 'Expose “' + label + '” in Settings', icon: was ? 'close' : 'plus', run: () => {
+    const cur = ML.doc?.exposed?.find((q) => sameX(q, x));
+    const edit = (what: 'name' | 'group') => async () => {
+      const d = ML.doc; const e = d?.exposed?.find((q) => sameX(q, x)); if (!d || !e) return;
+      const v = await askText(what === 'name' ? 'Name in Settings' : 'Group in Settings', what === 'name' ? 'The name it has in the Settings panel and in Texture Painting' : 'Settings with the same group are listed together (empty: the layer or node it belongs to)', (what === 'name' ? e.name : e.group) || (what === 'name' ? label : ''));
+      if (v == null) return; touch(); const t = v.trim(); if (t) e[what] = t; else delete e[what]; renderSettings(); saveDraft(); if (!ML.dirty) { ML.dirty = true; bus.emit('project'); }
+    };
+    showMenu([...(was && cur ? [{ label: 'Rename in Settings…', run: edit('name') }, { label: 'Group in Settings…', run: edit('group') }, { sep: true } as any] : []), { label: was ? 'Remove “' + label + '” from Settings' : 'Expose “' + label + '” in Settings', icon: was ? 'close' : 'plus', run: () => {
       const d = ML.doc; if (!d) return; touch();
       d.exposed = (d.exposed || []).filter((q) => !sameX(q, x)); if (!was) d.exposed.push({ uid: x.uid, node: x.node, gen: x.gen || undefined, k: x.k });
       if (!d.exposed.length) delete d.exposed;
@@ -927,11 +921,14 @@ function renderSettings() {
   if (d?.exposed) { const keep = d.exposed.filter((x) => resolveX(d, x)); if (keep.length !== d.exposed.length) { d.exposed = keep; if (!keep.length) delete d.exposed; } }
   const list = d?.exposed || [];
   xpane.hidden = !list.length; if (!d || !list.length) { xEl.replaceChildren(); return; }
-  const kids: HTMLElement[] = []; let last = '';
-  for (const x of list) {
-    const r = resolveX(d, x)!; const key = x.uid + ':' + (x.node ?? '') + (x.gen ? 'g' : '');
-    if (key !== last) { last = key; kids.push(h('div.ml-sub', { text: r.owner + (x.gen ? ' · generator' : '') })); }
-    kids.push(...controls([{ ...r.spec, show: undefined, group: undefined, pairY: undefined }], r.obj, undefined, true, { uid: x.uid, node: x.node, gen: x.gen }));
+  const kids: HTMLElement[] = []; let last: string | null = null;
+  const rs = list.map((x) => ({ x, r: resolveX(d, x)! })); const gname = (q: { x: Exposed; r: { owner: string } }) => (q.x.group && q.x.group.trim()) || q.r.owner + (q.x.gen ? ' · generator' : '');
+  const order = [...new Set(rs.map(gname))];   // settings with the same group sit together, in the order the groups were first used
+  rs.sort((a, b) => order.indexOf(gname(a)) - order.indexOf(gname(b)));
+  for (const { x, r } of rs) {
+    const key = gname({ x, r });
+    if (key !== last) { last = key; kids.push(h('div.ml-sub', { text: key })); }
+    kids.push(...controls([{ ...r.spec, label: exposedLabel(x, r.spec), show: undefined, group: undefined, pairY: undefined }], r.obj, undefined, true, { uid: x.uid, node: x.node, gen: x.gen }));
   }
   xEl.replaceChildren(...kids);
 }

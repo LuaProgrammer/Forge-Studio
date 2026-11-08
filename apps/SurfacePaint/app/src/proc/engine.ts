@@ -517,7 +517,7 @@ function curveTex(c: CurveSet | undefined, color: boolean): THREE.DataTexture {
 function hexSrgb(hex: string): [number, number, number] { const n = parseInt(hex.replace('#', '').padEnd(6, '0').slice(0, 6), 16); return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255]; }
 
 // ---------------------------------------------------------------- materials
-export type ProcParam = { id: string; label: string; type: 'num' | 'int' | 'color' | 'bool'; def: any; min?: number; max?: number; step?: number; title?: string; group?: string };
+export type ProcParam = { id: string; label: string; type: 'num' | 'int' | 'color' | 'bool' | 'select'; opts?: { v: any; l: string }[]; def: any; min?: number; max?: number; step?: number; title?: string; group?: string };
 export type ProcOut = { color: number; rough: number; metal?: number; height: number; normal?: number; ao?: number; relief?: number };
 export interface ProcDef { id: string; name: string; group: string; desc: string; params: ProcParam[]; build: (p: Record<string, any>, g: Graph) => ProcOut }
 export const PROC_DEFS: ProcDef[] = [];

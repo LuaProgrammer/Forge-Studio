@@ -1813,3 +1813,5 @@ body.ml-on .toolprops { visibility: hidden; overflow: hidden; min-height: 0; hei
 /* favorites */
 .nl-it.fav::after { content: '★'; position: absolute; top: 2px; right: 4px; font-size: 11px; color: var(--accent); }
 .nl-it { position: relative; }
+
+.proc-group { margin: 8px 0 2px; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }

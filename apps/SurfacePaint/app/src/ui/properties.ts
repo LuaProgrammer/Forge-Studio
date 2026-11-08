@@ -1008,10 +1008,13 @@ function procSection(L: FillLayer, start: (l: string) => () => void, changed: ()
     const pm = procMaterial(s2); if (pm) L.mat = pm; L.fillDirty = true; changed(); bus.emit('layer-props');
   };
   const rows: (HTMLElement | null)[] = [note(def.desc + '.', 'dim')];
+  let grp = '';
   for (const p of def.params) {
+    if (p.group && p.group !== grp) { grp = p.group; rows.push(h('div.proc-group', { text: p.group })); }
     const get = () => st().params[p.id] ?? p.def;
     const setP = (v: any) => rebuild((s) => { s.params[p.id] = v; });
-    if (p.type === 'color') rows.push(colorRow(p.label, get, setP, { onStart: start(p.label.toLowerCase()), def: p.def }));
+    if (p.type === 'select') rows.push(selectRow(p.label, (p.opts || []).map((o) => ({ v: String(o.v), l: o.l })), () => String(get()), (v) => { editLayer(L, p.label.toLowerCase()); const o = (p.opts || []).find((q) => String(q.v) === v); setP(o ? o.v : v); commitParamEdit(); }, p.title));
+    else if (p.type === 'color') rows.push(colorRow(p.label, get, setP, { onStart: start(p.label.toLowerCase()), def: p.def }));
     else if (p.type === 'bool') rows.push(toggleRow(p.label, get, (v) => { editLayer(L, p.label.toLowerCase()); setP(v); commitParamEdit(); }, p.title));
     else if (p.id === 'seed') {
       const row = S1(p.label, { min: p.min ?? 0, max: p.max ?? 999, step: 1, def: p.def, get, set: (v: number) => setP(Math.round(v)), title: p.title });

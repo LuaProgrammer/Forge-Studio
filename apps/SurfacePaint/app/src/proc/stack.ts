@@ -109,7 +109,7 @@ export interface MaskDef { type: 'none' | 'gen' | 'height' | 'edges' | 'cavity' 
 export interface MLayer { uid: number; type: LType; name: string; on: boolean; opacity: number; blend: number; ch: Record<Ch, boolean>; p: Record<string, any>; mask: MaskDef }
 /** `graph`: made in Material Graph (one Graph layer over a base; it opens in that workspace). */
 /** A setting shown in the Settings panel: which layer (and node, and its generator) it lives on, and its key. */
-export interface Exposed { uid: number; node?: number; gen?: boolean; k: string }
+export interface Exposed { uid: number; node?: number; gen?: boolean; k: string; name?: string; group?: string }
 export interface MatDoc { v: 1; kind: 'material-stack'; name: string; size: number; seed: number; relief: number; aoStr: number; layers: MLayer[]; graph?: boolean; exposed?: Exposed[] }
 
 export const BLENDS = ['Normal', 'Multiply', 'Add', 'Subtract', 'Lighten', 'Darken', 'Overlay', 'Screen', 'Difference', 'Divide', 'Color dodge', 'Color burn', 'Soft light'].map((l, v) => ({ v, l }));
@@ -314,7 +314,7 @@ export function sourceOf(g: Graph, L: MLayer): Partial<St> & { nrm?: number } {
   return { color: g.constant(p.color || '#8a8a8a'), rough: g.constant(+(p.rough ?? 0.5)), metal: g.constant(+(p.metal ?? 0)), height: g.constant(+(p.height ?? 0.5)) };
 }
 /** Compiles a Graph layer's node graph (set by proc/graph.ts, which needs this module first). */
-export const graphHook: { compile?: (doc: any, g: Graph) => { out: Partial<Record<Ch | 'normal', number>> } } = {};
+export const graphHook: { compile?: (doc: any, g: Graph) => { out: Partial<Record<Ch | 'normal', number>> }; specs?: (type: string) => PSpec[] | undefined; title?: (n: any) => string } = {};
 /** What a source layer writes, made only when asked for (null: a filter, which works on the material under it). */
 function srcOf(g: Graph, L: MLayer, s: St, R: Recs, lim: number): Src | null {
   const p = L.p;
@@ -476,14 +476,44 @@ export function buildStack(doc: MatDoc, g: Graph, o: { upTo?: number; skip?: num
 
 // ---------------------------------------------------------------- as a procedural material (fill layers, projects)
 function hash(s: string) { let a = 0x811c9dc5, b = 0x9e3779b1; for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = Math.imul(a ^ c, 0x01000193); b = Math.imul(b ^ c, 0x5bd1e995) ^ (b >>> 13); } return (a >>> 0).toString(36) + (b >>> 0).toString(36); }
-export const stackId = (d: MatDoc) => 'stack:' + hash(JSON.stringify([d.seed, d.relief, d.aoStr, d.layers.map((L) => [L.type, L.on, L.opacity, L.blend, L.ch, L.p, L.mask])]));
+export const stackId = (d: MatDoc) => 'stack:' + hash(JSON.stringify([d.seed, d.relief, d.aoStr, d.layers.map((L) => [L.type, L.on, L.opacity, L.blend, L.ch, L.p, L.mask]), d.exposed || 0]));
+/** The object, spec and owner name an exposed setting points at (null when its layer, node or generator setting is gone). */
+export function resolveExposed(d: MatDoc, x: Exposed): { obj: Record<string, any>; spec: PSpec; owner: string } | null {
+  const L = d.layers.find((l) => l.uid === x.uid); if (!L) return null;
+  let obj: Record<string, any>, specs: PSpec[], owner: string;
+  if (x.node != null) {
+    const n = (L.p.graph as { nodes: any[] } | undefined)?.nodes.find((q) => q.id === x.node); const ns = n && graphHook.specs?.(n.type); if (!n || !ns) return null;
+    owner = graphHook.title ? graphHook.title(n) : n.type;
+    if (x.gen) { if (!n.p.gen) return null; obj = n.p.gen.p; specs = (GEN_BY.get(n.p.gen.id) || GENS[0]).params; } else { obj = n.p; specs = ns; }
+  } else {
+    owner = L.name;
+    if (x.gen) { if (!L.p.gen) return null; obj = L.p.gen.p; specs = (GEN_BY.get(L.p.gen.id) || GENS[0]).params; } else { obj = L.p; specs = LTYPE.get(L.type)?.params || []; }
+  }
+  const spec = specs.find((q) => q.k === x.k && q.kind !== 'stops' && q.kind !== 'ref'); return spec ? { obj, spec, owner } : null;
+}
+/** What an exposed setting is called: the name it was given, or the setting's own. */
+export const exposedLabel = (x: Exposed, spec: PSpec) => (x.name && x.name.trim()) || spec.label;
 export function stackDef(doc: MatDoc): ProcDef & { stack: MatDoc; ready: () => boolean } {
   const id = stackId(doc); const have = EXTRA_DEFS.get(id) as any; if (have) return have;
   const d = JSON.parse(JSON.stringify(doc)) as MatDoc;
+  // the exposed settings are the material's parameters (x0, x1…), next to the seed: Texture Painting shows them as controls
+  const xs: { id: string; x: Exposed }[] = []; const params: ProcDef['params'] = [{ id: 'seed', label: 'Random seed', type: 'int' as const, def: d.seed ?? 0, min: 0, max: 999 }];
+  (d.exposed || []).forEach((x, i) => {
+    const r = resolveExposed(d, x); if (!r) return; const sp = r.spec; const pid = 'x' + i; xs.push({ id: pid, x });
+    const base = { id: pid, label: exposedLabel(x, sp), def: r.obj[sp.k] ?? sp.def, title: sp.title, group: (x.group && x.group.trim()) || r.owner };
+    if (sp.kind === 'color') params.push({ ...base, type: 'color' });
+    else if (sp.kind === 'bool') params.push({ ...base, type: 'bool' });
+    else if (sp.kind === 'select' || sp.kind === 'seg') params.push({ ...base, type: 'select', opts: sp.opts || [] });
+    else if (sp.kind === 'int') params.push({ ...base, type: 'int', min: sp.min ?? 0, max: sp.max ?? 100, step: 1 });
+    else params.push({ ...base, type: 'num', min: sp.min ?? (sp.kind === 'angle' ? 0 : 0), max: sp.max ?? (sp.kind === 'angle' ? 360 : 1), step: sp.step });
+  });
   const def = {
-    id, name: d.name || 'Material', group: 'Material Lab', desc: 'Made in Material Lab', stack: d,
-    params: [{ id: 'seed', label: 'Random seed', type: 'int' as const, def: d.seed ?? 0, min: 0, max: 999 }],
-    build: (p: Record<string, any>, g: Graph) => buildStack({ ...d, seed: p.seed ?? d.seed }, g),
+    id, name: d.name || 'Material', group: 'Material Lab', desc: 'Made in Material Lab', stack: d, params,
+    build: (p: Record<string, any>, g: Graph) => {
+      let dd: MatDoc = { ...d, seed: p.seed ?? d.seed };
+      if (xs.some((q) => p[q.id] !== undefined)) { dd = JSON.parse(JSON.stringify(dd)); for (const q of xs) { if (p[q.id] === undefined) continue; const r = resolveExposed(dd, q.x); if (r) r.obj[r.spec.k] = p[q.id]; } }
+      return buildStack(dd, g);
+    },
     /** Library pictures loaded (it builds only then, so a tile is never kept with gray stand-ins) */
     ready: () => stackUrls(d).every((u) => !!getTex(u)),
   };
