@@ -2,7 +2,7 @@
 // 2D | 3D viewports in the middle, Texture Set List / Layers / Texture Set Settings on the right,
 // and an icon bar on the far right that opens the Shelf, Display settings, History and Log.
 import './colorpicker';   // the app's own colour picker for every colour swatch
-import { mountMatLab, openMatLab, openMaterialGraph, matLabActive, matLabTitle, saveFile as saveMaterialFile } from '../proc/matlab';
+import { mountMatLab, nodesPanelDef, openMatLab, openMaterialGraph, matLabActive, matLabTitle, saveFile as saveMaterialFile } from '../proc/matlab';
 import { maskView, setMaskView, showDropPart, hideDropPart } from '../viewport/viewport';
 import { displayUrl } from '../painting/procbrush';
 import { procGear, procTypeThumb } from '../painting/procpanel';
@@ -136,6 +136,7 @@ export function buildApp(root: HTMLElement) {
     { id: 'layers', title: 'Layers', icon: 'paintLayer', el: layersPanel, titleEl: layersTitle },
     { id: 'texset', title: 'Texture set settings', icon: 'settings', el: tssBody },
     { id: 'shelf', title: 'Assets', icon: 'shelf', el: shelf },
+    nodesPanelDef(),
     { id: 'display', title: 'Display settings', icon: 'display', el: flyPanes.display },
     { id: 'history', title: 'History', icon: 'history', el: flyPanes.history },
     { id: 'log', title: 'Log', icon: 'log', el: flyPanes.log },

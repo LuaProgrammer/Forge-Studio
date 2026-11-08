@@ -1,23 +1,26 @@
-// The graph editor of Material Lab (Material Graph mode). Laid out like Substance Sampler more than Designer: the
-// nodes are cards with a big picture of what each makes, joined by wires; the selected node's settings are in the
-// Properties panel on the side, not on the node. Left drag on the background or middle / right drag moves the view,
-// the wheel zooms, F frames. Drag from a card's output dot to an input to link them (into nothing: add a node there,
-// already linked); drag a linked input away to unlink it. Tab, a double-click or + adds a node.
+// The graph editor of Material Graph. Like Substance Designer: a click selects a node and shows what it makes in the
+// 2D view; a double-click opens its settings in Properties. Several nodes can be selected (Shift / Ctrl click, or a
+// box dragged on the background), moved together, duplicated, deleted and grouped into frames (Ctrl+G). Middle or
+// right drag moves the view, the wheel zooms, F frames. Drag from a card's output dot to an input to link them (into
+// nothing: the quick search adds a node there, already linked); drag a linked input away to unlink it. Shift+A or
+// Tab opens the quick search; the Nodes tab (nodelib.ts) adds by click or drag. The paint bucket changes the look.
 import { h } from '../util';
 import { icon } from '../ui/icons';
 import { showMenu, iconBtn } from '../ui/widgets';
 import { Graph, snapshot } from './engine';
 import { pixelsToCanvas } from '../gl/gpu';
-import { NODES, NODE_BY, GENS, newNode, nodeTitle, linkInto, makesLoop, outKind, compileGraph, type GraphDoc, type GNode } from './graph';
+import { NODE_BY, newNode, nodeTitle, linkInto, makesLoop, outKind, compileGraph, type GraphDoc, type GNode, type GFrame } from './graph';
 import { genDefaults } from './stack';
+import { quickSearch, closeQuick, NODE_MIME } from './nodelib';
 
 export interface GraphHost {
   doc(): GraphDoc | null; title(): string; seed(): number;
   touch(): void; changed(): void;
-  sel(): number | null; select(id: number | null): void;
-  /** A picker of cards (Material Lab's): pick(id) */
-  picker(title: string, anchor: HTMLElement, cards: { id: string; name: string; cat?: string; title?: string; img: () => string | null; icon?: string }[], pick: (id: string) => void): void;
-  genPic(id: string): string; close(): void; rename(n: GNode): void;
+  /** The node shown in the 2D view (the first one selected), or none. */
+  show(id: number | null): void;
+  /** The node whose settings are in Properties (a double-click), or none. */
+  edit(id: number | null): void; editing(): number | null;
+  close(): void; rename(n: GNode): void;
 }
 const PIC = 128;   // the size the pictures are built at
 /** The grid cards snap to (graph units), and whether they do (the magnet in the graph's bar, kept). */
@@ -26,55 +29,102 @@ let snapOn = (() => { try { return localStorage.getItem('sp.graph.snap') !== '0'
 const snapTo = (v: number, on: boolean) => (on ? Math.round(v / GRID) * GRID : Math.round(v));
 type View = { x: number; y: number; z: number };
 
+// ---------------------------------------------------------------- the look (paint bucket)
+interface Look { bg: string; grid: string; gridA: number; gridOn: boolean; node: string; title: string; border: string; text: string; sel: string; wire: string; wireC: string; r: number; bw: number; ww: number }
+export const LOOKS: Record<string, Look> = {
+  SurfacePaint: { bg: '#2e2f31', grid: '#ffffff', gridA: 0.075, gridOn: true, node: '#232323', title: '#232323', border: '#111111', text: '#f2f2f2', sel: '#4b95ee', wire: '#a8a8a8', wireC: '#d6a04a', r: 6, bw: 1, ww: 2.2 },
+  Designer: { bg: '#3b3b3b', grid: '#000000', gridA: 0.22, gridOn: true, node: '#2a2a2a', title: '#8c2a2a', border: '#151515', text: '#ffffff', sel: '#f0f0f0', wire: '#cfcfcf', wireC: '#e8a33c', r: 2, bw: 1, ww: 2 },
+  Light: { bg: '#d8d9db', grid: '#000000', gridA: 0.08, gridOn: true, node: '#f5f5f5', title: '#e4e6ea', border: '#9a9da3', text: '#1f1f1f', sel: '#2f80e0', wire: '#6b6e73', wireC: '#c4801c', r: 8, bw: 1, ww: 2.2 },
+  Blueprint: { bg: '#123150', grid: '#9fc3ff', gridA: 0.12, gridOn: true, node: '#0d2440', title: '#173b61', border: '#3d6a9c', text: '#e6f0ff', sel: '#ffd166', wire: '#9fc3ff', wireC: '#ffd166', r: 4, bw: 1.5, ww: 2 },
+  Flat: { bg: '#262626', grid: '#ffffff', gridA: 0, gridOn: false, node: '#303030', title: '#303030', border: '#303030', text: '#eeeeee', sel: '#4b95ee', wire: '#8a8a8a', wireC: '#d6a04a', r: 12, bw: 0, ww: 3 },
+};
+let look: Look = (() => { try { return { ...LOOKS.SurfacePaint, ...JSON.parse(localStorage.getItem('sp.graph.look') || '{}') }; } catch { return { ...LOOKS.SurfacePaint }; } })();
+const rgba = (hex: string, a: number) => { const n = parseInt(hex.slice(1), 16); return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`; };
+
 export function createGraphView(host: GraphHost) {
   const views = new WeakMap<GraphDoc, View>();
-  const layer = h('div.gx-layer'); const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('class', 'gx-wires');
+  const sels = new WeakMap<GraphDoc, Set<number>>();
+  const layer = h('div.gx-layer'); const frameLayer = h('div.gx-frames');
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('class', 'gx-wires');
   const temp = document.createElementNS('http://www.w3.org/2000/svg', 'path'); temp.setAttribute('class', 'gx-wire temp');
-  layer.append(svg);
+  layer.append(frameLayer, svg);
   const head = h('div.gx-head');
-  const stage = h('div.gx-stage', { tabindex: 0, 'aria-label': 'Graph: drag from an output dot to an input to link, Tab adds a node, Delete removes the selected one, F frames' }, layer);
+  const box = h('div.gx-box', { hidden: true });
+  const stage = h('div.gx-stage', { tabindex: 0, 'aria-label': 'Graph: click a node to see it in the 2D view, double-click for its settings; Shift+A adds a node' }, layer, box);
   const el = h('div.ml-gx', {}, head, stage);
   const cards = new Map<number, HTMLElement>();
-  let lastPointer = { x: 0, y: 0 };
+  let lastPointer = { x: 0, y: 0 }; let frameSel: number | null = null;
   const view = () => { const d = host.doc()!; let v = views.get(d); if (!v) { v = { x: 60, y: 80, z: 1 }; views.set(d, v); } return v; };
+  const sel = () => { const d = host.doc()!; let s = sels.get(d); if (!s) { s = new Set(); sels.set(d, s); } for (const id of [...s]) if (!d.nodes.some((n) => n.id === id)) s.delete(id); return s; };
+  const first = () => { const s = sel(); return s.size ? [...s][0] : null; };
   // the grid moves and scales with the view: minor lines every GRID, major every 5
   const applyView = () => { const v = view(); layer.style.transform = `translate(${v.x}px, ${v.y}px) scale(${v.z})`; stage.style.setProperty('--gx-g', GRID * v.z + 'px'); stage.style.setProperty('--gx-G', GRID * 5 * v.z + 'px'); stage.style.setProperty('--gx-x', v.x + 'px'); stage.style.setProperty('--gx-y', v.y + 'px'); };
   /** Stage pixels → graph units. */
   const toG = (cx: number, cy: number) => { const r = stage.getBoundingClientRect(); const v = view(); return { x: (cx - r.left - v.x) / v.z, y: (cy - r.top - v.y) / v.z }; };
+  function applyLook() {
+    const L = look; const s = el.style;
+    s.setProperty('--gx-bg', L.bg); s.setProperty('--gx-gl', rgba(L.grid, L.gridOn ? L.gridA : 0)); s.setProperty('--gx-gm', rgba(L.grid, L.gridOn ? L.gridA * 0.4 : 0));
+    s.setProperty('--gx-node', L.node); s.setProperty('--gx-title', L.title); s.setProperty('--gx-border', L.border); s.setProperty('--gx-text', L.text); s.setProperty('--gx-sel', L.sel);
+    s.setProperty('--gx-wire', L.wire); s.setProperty('--gx-wirec', L.wireC); s.setProperty('--gx-r', L.r + 'px'); s.setProperty('--gx-bw', L.bw + 'px'); s.setProperty('--gx-ww', String(L.ww));
+  }
+  applyLook();
 
-  // ---------------------------------------------------------------- cards
+  // ---------------------------------------------------------------- cards and frames
   function card(n: GNode): HTMLElement {
-    const d = host.doc()!; const def = NODE_BY.get(n.type)!;
-    const ins = def.ins.map((s) => {
-      const l = linkInto(d, n.id, s.k);
-      return h('div.gx-in' + (l ? '.on' : '') + (s.opt ? '.opt' : ''), { 'data-k': s.k, title: s.label + (s.opt ? ' (optional)' : '') + (l ? ': drag away to unlink' : ': drop a wire here') },
-        h('span.gx-sock.' + (s.kind === 'any' ? (l ? outKind(d, l.from) : 'any') : s.kind)), h('span', { text: s.label }));
+    const d = host.doc()!; const def = NODE_BY.get(n.type)!; const s = sel();
+    const ins = def.ins.map((x) => {
+      const l = linkInto(d, n.id, x.k);
+      return h('div.gx-in' + (l ? '.on' : '') + (x.opt ? '.opt' : ''), { 'data-k': x.k, title: x.label + (x.opt ? ' (optional)' : '') + (l ? ': drag away to unlink' : ': drop a wire here') },
+        h('span.gx-sock.' + (x.kind === 'any' ? (l ? outKind(d, l.from) : 'any') : x.kind)), h('span', { text: x.label }));
     });
     const pic = h('canvas.gx-pic', { width: PIC, height: PIC }) as HTMLCanvasElement;
     const out = def.out ? h('span.gx-out.gx-sock.' + outKind(d, n.id), { title: 'Drag to an input to link it' }) : null;
-    const c = h('div.gx-node' + (host.sel() === n.id ? '.on' : '') + (n.type === 'output' ? '.gx-output' : ''), { 'data-id': n.id },
-      h('div.gx-title', {}, h('span', { html: icon(def.icon, 14) }), h('b', { text: nodeTitle(n) })),
+    const c = h('div.gx-node' + (s.has(n.id) ? '.on' : '') + (first() === n.id ? '.first' : '') + (host.editing() === n.id ? '.ed' : '') + (n.type === 'output' ? '.gx-output' : ''), { 'data-id': n.id },
+      h('div.gx-title', {}, h('span', { html: icon(def.icon, 14) }), h('b', { text: nodeTitle(n) }), host.editing() === n.id ? h('span.gx-edmark', { html: icon('settings', 12), title: 'Its settings are in Properties' }) : ''),
       h('div.gx-body', {}, ins.length ? h('div.gx-ins', {}, ...ins) : null, h('div.gx-picw', {}, pic, out)));
     c.style.left = n.x + 'px'; c.style.top = n.y + 'px';
     return c;
   }
+  function frames() {
+    const d = host.doc(); if (!d) return; d.frames = (d.frames || []).map((f) => ({ ...f, nodes: f.nodes.filter((id) => d.nodes.some((n) => n.id === id)) })).filter((f) => f.nodes.length);
+    frameLayer.replaceChildren(...d.frames.map((f) => {
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (const id of f.nodes) { const n = d.nodes.find((q) => q.id === id)!; const c = cards.get(id); const w = c?.offsetWidth || 150, hh = c?.offsetHeight || 190; x0 = Math.min(x0, n.x); y0 = Math.min(y0, n.y); x1 = Math.max(x1, n.x + w); y1 = Math.max(y1, n.y + hh); }
+      const pad = 16;
+      const fh = h('div.gx-fh', { title: 'Drag to move the group · double-click to rename · right-click for more' }, h('b', { text: f.name }));
+      const fr = h('div.gx-frame' + (frameSel === f.id ? '.on' : ''), { 'data-fid': f.id }, fh);
+      Object.assign(fr.style, { left: x0 - pad + 'px', top: y0 - pad - 26 + 'px', width: x1 - x0 + pad * 2 + 'px', height: y1 - y0 + pad * 2 + 26 + 'px' }); fr.style.setProperty('--fc', f.color);
+      return fr;
+    }));
+  }
   function render() {
     const d = host.doc(); if (!d) return;
-    head.replaceChildren(h('span.gx-crumb', { html: icon('nodes', 14) }), h('b', { text: host.title() }), h('span.dim', { text: `${d.nodes.length} nodes` }), h('div.grow'),
+    head.replaceChildren(h('span.gx-crumb', { html: icon('nodes', 14) }), h('b', { text: host.title() }), h('span.dim', { text: `${d.nodes.length} nodes` + (sel().size > 1 ? ` · ${sel().size} selected` : '') }), h('div.grow'),
       h('button.ib.gx-snap' + (snapOn ? '.on' : ''), { type: 'button', 'aria-pressed': String(snapOn), title: 'Snap the cards to the grid (hold Ctrl while dragging for the opposite)', html: icon('magnet', 15), onclick: () => { snapOn = !snapOn; try { localStorage.setItem('sp.graph.snap', snapOn ? '1' : '0'); } catch { /* */ } render(); } }),
-      iconBtn('plus', 'Add a node (Tab)', (e) => addAt(e.currentTarget as HTMLElement, null)), iconBtn('frame', 'Frame the graph (F)', frame), (() => { const b = iconBtn('close', 'Back to the tile', () => host.close()); b.classList.add('gx-close'); return b; })());
+      h('button.ib.gx-lookb', { type: 'button', title: 'The graph’s look: colours, grid, corners and lines', html: icon('bucket', 15), onclick: (e: MouseEvent) => lookMenu(e.currentTarget as HTMLElement) }),
+      iconBtn('plus', 'Add a node (Shift+A)', (e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); addAt(r.left - 240, r.bottom + 4, null); }), iconBtn('frame', 'Frame the graph (F)', frame),
+      (() => { const b = iconBtn('close', 'Back to the tile', () => host.close()); b.classList.add('gx-close'); return b; })());
     for (const c of cards.values()) c.remove(); cards.clear();
     for (const n of d.nodes) { const c = card(n); cards.set(n.id, c); layer.append(c); }
-    applyView(); requestAnimationFrame(wires); refreshPics();
+    applyView(); frames(); requestAnimationFrame(() => { frames(); wires(); }); refreshPics();
   }
+  /** Mark the selection on the cards (without drawing them again). */
+  function markSel() {
+    const s = sel(); const f = first();
+    for (const [id, c] of cards) { c.classList.toggle('on', s.has(id)); c.classList.toggle('first', id === f); }
+    frameLayer.querySelectorAll('.gx-frame').forEach((x) => x.classList.toggle('on', +(x as HTMLElement).dataset.fid! === frameSel));
+    const dim = head.querySelector('.dim'); if (dim) dim.textContent = `${host.doc()!.nodes.length} nodes` + (s.size > 1 ? ` · ${s.size} selected` : '');
+    wires(); host.show(f);
+  }
+  function select(ids: number[], add = false) { const s = sel(); if (!add) s.clear(); for (const id of ids) s.add(id); frameSel = null; markSel(); }
   /** Where a socket is, in graph units. */
   function sockPos(elm: Element) { const r = elm.getBoundingClientRect(); return toG(r.left + r.width / 2, r.top + r.height / 2); }
   const curve = (a: { x: number; y: number }, b: { x: number; y: number }) => { const dx = Math.max(40, Math.abs(b.x - a.x) * 0.5); return `M${a.x},${a.y} C${a.x + dx},${a.y} ${b.x - dx},${b.y} ${b.x},${b.y}`; };
   function wires() {
-    const d = host.doc(); if (!d) return; const paths: string[] = [];
+    const d = host.doc(); if (!d) return; const paths: string[] = []; const s = sel();
     for (const l of d.links) {
       const a = cards.get(l.from)?.querySelector('.gx-out'), b = cards.get(l.to)?.querySelector(`.gx-in[data-k="${l.in}"] .gx-sock`); if (!a || !b) continue;
-      paths.push(`<path class="gx-wire ${outKind(d, l.from)}${host.sel() === l.from || host.sel() === l.to ? ' hi' : ''}" d="${curve(sockPos(a), sockPos(b))}"/>`);
+      paths.push(`<path class="gx-wire ${outKind(d, l.from)}${s.has(l.from) || s.has(l.to) ? ' hi' : ''}" d="${curve(sockPos(a), sockPos(b))}"/>`);
     }
     svg.innerHTML = paths.join(''); svg.append(temp);
   }
@@ -104,121 +154,228 @@ export function createGraphView(host: GraphHost) {
   function frame() {
     const d = host.doc(); if (!d || !d.nodes.length) return; const r = stage.getBoundingClientRect(); if (!r.width) return;
     const xs = d.nodes.map((n) => n.x), ys = d.nodes.map((n) => n.y);
-    const x0 = Math.min(...xs) - 30, y0 = Math.min(...ys) - 30, x1 = Math.max(...xs) + 200, y1 = Math.max(...ys) + 260;
+    const x0 = Math.min(...xs) - 30, y0 = Math.min(...ys) - 60, x1 = Math.max(...xs) + 200, y1 = Math.max(...ys) + 260;
     const v = view(); v.z = Math.max(0.3, Math.min(1.25, Math.min(r.width / (x1 - x0), r.height / (y1 - y0))));
     v.x = (r.width - (x1 - x0) * v.z) / 2 - x0 * v.z; v.y = (r.height - (y1 - y0) * v.z) / 2 - y0 * v.z; applyView(); requestAnimationFrame(wires);
   }
 
-  // ---------------------------------------------------------------- adding, linking, removing
-  /** The Add panel: every node, generators with their pictures. `from`: link this node's output into the new one. */
-  function addAt(anchor: HTMLElement, at: { x: number; y: number } | null, from?: number) {
-    const cardsList = [
-      ...NODES.filter((n) => n.type !== 'gen' && n.type !== 'output').map((n) => ({ id: n.type, name: n.label, cat: n.cat, title: n.desc, img: () => null, icon: n.icon })),
-      ...GENS.map((gd) => ({ id: 'gen:' + gd.id, name: gd.name, cat: 'Generators · ' + gd.cat, title: gd.desc, img: () => host.genPic(gd.id) })),
-      ...(host.doc()!.nodes.some((n) => n.type === 'output') ? [] : [{ id: 'output', name: 'Material output', cat: 'Output', title: 'The channels the graph makes', img: () => null, icon: 'sphere' }]),
-    ];
-    const p = at || (() => { const r = stage.getBoundingClientRect(); return toG(r.left + r.width / 2 - 80, r.top + r.height / 2 - 100); })();
-    host.picker('Add a node', anchor, cardsList, (id) => {
-      const d = host.doc()!; host.touch();
-      const x = snapTo(p.x, snapOn), y = snapTo(p.y, snapOn);
-      const n = id.startsWith('gen:') ? newNode(d, 'gen', x, y, { gen: { id: id.slice(4), p: genDefaults(id.slice(4)) } }) : newNode(d, id, x, y);
-      if (from != null) { const first = NODE_BY.get(n.type)!.ins[0]; if (first) link(from, n.id, first.k, false); }
-      host.select(n.id); host.changed(); render();
-    });
+  // ---------------------------------------------------------------- adding, linking, removing, grouping
+  /** Add a node by its key (a node type, or "gen:<id>") at `at` (graph units; the middle of the view when not given). */
+  function addKey(key: string, at?: { x: number; y: number } | null, from?: number) {
+    const d = host.doc(); if (!d) return;
+    if (key === 'output' && d.nodes.some((n) => n.type === 'output')) { select([d.nodes.find((n) => n.type === 'output')!.id]); return; }
+    const p = at || (() => { const r = stage.getBoundingClientRect(); return toG(r.left + r.width / 2 - 75, r.top + r.height / 2 - 100); })();
+    host.touch();
+    const x = snapTo(p.x, snapOn), y = snapTo(p.y, snapOn);
+    const n = key.startsWith('gen:') ? newNode(d, 'gen', x, y, { gen: { id: key.slice(4), p: genDefaults(key.slice(4)) } }) : newNode(d, key, x, y);
+    if (from != null) { const firstIn = NODE_BY.get(n.type)!.ins[0]; if (firstIn) link(from, n.id, firstIn.k, false); }
+    sel().clear(); sel().add(n.id); host.changed(); render(); host.show(n.id);
   }
+  /** The quick search at a screen point; what is picked lands there (linked from `from`, when given). */
+  function addAt(cx: number, cy: number, from: number | null) { const at = toG(cx + 10, cy - 10); quickSearch(cx, cy, (key) => addKey(key, at, from ?? undefined)); }
   function link(from: number, to: number, k: string, record = true) {
     const d = host.doc()!; if (makesLoop(d, from, to)) return false;
     if (record) host.touch();
     d.links = d.links.filter((l) => !(l.to === to && l.in === k)); d.links.push({ from, to, in: k }); return true;
   }
-  function removeNode(id: number) {
-    const d = host.doc()!; const n = d.nodes.find((x) => x.id === id); if (!n) return;
-    host.touch(); d.nodes = d.nodes.filter((x) => x.id !== id); d.links = d.links.filter((l) => l.from !== id && l.to !== id);
-    host.select(null); host.changed(); render();
+  function removeSelected() {
+    const d = host.doc()!;
+    if (frameSel != null && !sel().size) { host.touch(); d.frames = (d.frames || []).filter((f) => f.id !== frameSel); frameSel = null; host.changed(); render(); return; }
+    const ids = [...sel()].filter((id) => d.nodes.find((n) => n.id === id)?.type !== 'output'); if (!ids.length) return;
+    host.touch(); d.nodes = d.nodes.filter((x) => !ids.includes(x.id)); d.links = d.links.filter((l) => !ids.includes(l.from) && !ids.includes(l.to));
+    sel().clear(); if (ids.includes(host.editing()!)) host.edit(null); host.changed(); render(); host.show(null);
   }
-  function duplicateNode(id: number) {
-    const d = host.doc()!; const n = d.nodes.find((x) => x.id === id); if (!n || n.type === 'output') return;
-    host.touch(); const c = newNode(d, n.type, n.x + 30, n.y + 30, JSON.parse(JSON.stringify(n.p))); if (n.name) c.name = n.name + ' copy';
-    // its inputs stay linked to the same nodes
-    for (const l of d.links.filter((x) => x.to === id)) d.links.push({ from: l.from, to: c.id, in: l.in });
-    host.select(c.id); host.changed(); render();
+  /** Copies of the selected nodes, linked among themselves as they were, and to the same nodes outside. */
+  function duplicateSelected() {
+    const d = host.doc()!; const ids = [...sel()].filter((id) => d.nodes.find((n) => n.id === id)?.type !== 'output'); if (!ids.length) return;
+    host.touch(); const map = new Map<number, number>();
+    for (const id of ids) { const n = d.nodes.find((x) => x.id === id)!; const c = newNode(d, n.type, n.x + 40, n.y + 40, JSON.parse(JSON.stringify(n.p))); if (n.name) c.name = n.name + ' copy'; map.set(id, c.id); }
+    for (const l of d.links.filter((x) => map.has(x.to))) d.links.push({ from: map.get(l.from) ?? l.from, to: map.get(l.to)!, in: l.in });
+    sel().clear(); for (const id of map.values()) sel().add(id); host.changed(); render();
+  }
+  const FRAME_COLOURS = ['#4b95ee', '#62c283', '#f2b24c', '#e2584d', '#b67be6', '#8a8a8a'];
+  function group() {
+    const d = host.doc()!; const ids = [...sel()]; if (!ids.length) return;
+    host.touch(); d.frames = (d.frames || []).map((f) => ({ ...f, nodes: f.nodes.filter((id) => !ids.includes(id)) })).filter((f) => f.nodes.length);
+    const f: GFrame = { id: d.next++, name: 'Group', color: FRAME_COLOURS[(d.frames.length) % FRAME_COLOURS.length], nodes: ids }; d.frames.push(f);
+    frameSel = f.id; host.changed(); render();
+  }
+  function ungroup(fid?: number) {
+    const d = host.doc()!; const s = sel(); const before = (d.frames || []).length;
+    d.frames = (d.frames || []).filter((f) => (fid != null ? f.id !== fid : !f.nodes.some((id) => s.has(id))));
+    if (d.frames.length !== before) { host.touch(); frameSel = null; host.changed(); render(); }
+  }
+  function renameFrame(f: GFrame) {
+    const b = frameLayer.querySelector(`.gx-frame[data-fid="${f.id}"] .gx-fh b`) as HTMLElement | null; if (!b) return;
+    b.contentEditable = 'true'; b.focus(); document.getSelection()?.selectAllChildren(b);
+    const done = (keep: boolean) => { b.contentEditable = 'false'; const v = (b.textContent || '').trim(); if (keep && v && v !== f.name) { host.touch(); f.name = v; host.changed(); } render(); };
+    b.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); b.blur(); } if (e.key === 'Escape') { b.textContent = f.name; b.blur(); } });
+    b.addEventListener('blur', () => done(true), { once: true });
+  }
+
+  // ---------------------------------------------------------------- the look menu (paint bucket)
+  function lookMenu(anchor: HTMLElement) {
+    document.querySelector('.gx-lookpop')?.remove();
+    const set = (k: keyof Look, v: any) => { (look as any)[k] = v; try { localStorage.setItem('sp.graph.look', JSON.stringify(look)); } catch { /* */ } applyLook(); };
+    const colour = (k: keyof Look, label: string) => { const i = h('input', { type: 'color', value: look[k] as string }) as HTMLInputElement; i.addEventListener('input', () => set(k, i.value)); return h('label.gl-row', {}, h('span', { text: label }), i); };
+    const range = (k: keyof Look, label: string, min: number, max: number, step: number, unit = '') => {
+      const out = h('small', { text: look[k] + unit }); const i = h('input', { type: 'range', min, max, step, value: look[k] as number }) as HTMLInputElement;
+      i.addEventListener('input', () => { set(k, +i.value); out.textContent = i.value + unit; requestAnimationFrame(() => { frames(); wires(); }); }); i.addEventListener('keydown', (e) => e.stopPropagation());
+      return h('label.gl-row.r', {}, h('span', { text: label }), i, out);
+    };
+    const presets = h('div.gl-pre', {}, ...Object.keys(LOOKS).map((n) => {
+      const L = LOOKS[n]; const b = h('button.gl-preb', { type: 'button', title: n, onclick: () => { look = { ...LOOKS[n] }; try { localStorage.setItem('sp.graph.look', JSON.stringify(look)); } catch { /* */ } applyLook(); pop.remove(); lookMenu(anchor); render(); } },
+        h('span.gl-sw', {}, h('i'), h('i')), h('span', { text: n }));
+      const sw = b.querySelector('.gl-sw') as HTMLElement; sw.style.background = L.bg; (sw.children[0] as HTMLElement).style.cssText = `background:${L.node};border:1px solid ${L.border};border-radius:${Math.min(L.r, 4)}px`; (sw.children[1] as HTMLElement).style.background = L.title;
+      return b;
+    }));
+    const gridOn = h('input', { type: 'checkbox', checked: look.gridOn ? '' : undefined }) as HTMLInputElement; gridOn.addEventListener('change', () => set('gridOn', gridOn.checked));
+    const pop = h('div.gx-lookpop', { role: 'dialog', 'aria-label': 'Graph look' },
+      h('div.gl-h', {}, h('b', { text: 'Graph look' }), iconBtn('close', 'Close', () => pop.remove())), presets,
+      h('div.gl-sub', { text: 'Background' }), colour('bg', 'Colour'), h('label.gl-row', {}, h('span', { text: 'Grid' }), gridOn), colour('grid', 'Grid lines'), range('gridA', 'Grid strength', 0, 0.5, 0.01),
+      h('div.gl-sub', { text: 'Nodes' }), colour('node', 'Body'), colour('title', 'Title bar'), colour('border', 'Border'), colour('text', 'Text'), colour('sel', 'Selected'),
+      range('r', 'Corner roundness', 0, 16, 1, ' px'), range('bw', 'Border thickness', 0, 4, 0.5, ' px'),
+      h('div.gl-sub', { text: 'Wires' }), colour('wire', 'Grey values'), colour('wireC', 'Colours'), range('ww', 'Thickness', 1, 5, 0.1, ' px'));
+    document.body.append(pop); const r = anchor.getBoundingClientRect();
+    pop.style.top = r.bottom + 6 + 'px'; pop.style.left = Math.max(8, Math.min(innerWidth - pop.offsetWidth - 8, r.right - pop.offsetWidth)) + 'px';
+    const away = (e: Event) => { if (!pop.contains(e.target as Node) && e.target !== anchor) { pop.remove(); document.removeEventListener('pointerdown', away, true); } };
+    setTimeout(() => document.addEventListener('pointerdown', away, true), 0);
   }
 
   // ---------------------------------------------------------------- pointer
   stage.addEventListener('pointermove', (e) => { lastPointer = { x: e.clientX, y: e.clientY }; });
   stage.addEventListener('pointerdown', (e) => {
-    const d = host.doc(); if (!d) return; stage.focus({ preventScroll: true });
+    const d = host.doc(); if (!d) return; stage.focus({ preventScroll: true }); closeQuick();
     const t = e.target as HTMLElement; const nodeEl = t.closest('.gx-node') as HTMLElement | null; const id = nodeEl ? +nodeEl.dataset.id! : null;
+    // middle or right drag: move the view
+    if (e.button === 1 || e.button === 2) {
+      e.preventDefault(); stage.setPointerCapture(e.pointerId); let x0 = e.clientX, y0 = e.clientY; let moved = false; stage.classList.add('panning');
+      const mv = (ev: PointerEvent) => { const v = view(); v.x += ev.clientX - x0; v.y += ev.clientY - y0; if (ev.clientX !== x0 || ev.clientY !== y0) moved = true; x0 = ev.clientX; y0 = ev.clientY; applyView(); };
+      const up = () => { stage.removeEventListener('pointermove', mv); stage.removeEventListener('pointerup', up); stage.classList.remove('panning'); (stage as any)._panned = moved; };
+      stage.addEventListener('pointermove', mv); stage.addEventListener('pointerup', up); return;
+    }
+    if (e.button !== 0) return;
     // a wire from an output dot, or pulled off a linked input
     const outDot = t.closest('.gx-out'); const inRow = t.closest('.gx-in') as HTMLElement | null;
-    if (e.button === 0 && (outDot || (inRow && inRow.classList.contains('on')))) {
+    if (outDot || (inRow && inRow.classList.contains('on'))) {
       e.preventDefault(); e.stopPropagation(); stage.setPointerCapture(e.pointerId);
       let from = id!; let pulled: { to: number; k: string } | null = null;
       if (!outDot && inRow) { const l = linkInto(d, id!, inRow.dataset.k!)!; from = l.from; pulled = { to: id!, k: l.in }; host.touch(); d.links = d.links.filter((x) => x !== l); wires(); }
       const a = sockPos(cards.get(from)!.querySelector('.gx-out')!); temp.setAttribute('class', 'gx-wire temp ' + outKind(d, from));
+      const overIn = (ev: PointerEvent) => (document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null)?.closest('.gx-in') as HTMLElement | null;
       const mv = (ev: PointerEvent) => {
         temp.setAttribute('d', curve(a, toG(ev.clientX, ev.clientY)));
         stage.querySelectorAll('.gx-in.drop').forEach((x) => x.classList.remove('drop'));
-        const over = (document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null)?.closest('.gx-in') as HTMLElement | null;
-        const oid = over ? +(over.closest('.gx-node') as HTMLElement).dataset.id! : null;
+        const over = overIn(ev); const oid = over ? +(over.closest('.gx-node') as HTMLElement).dataset.id! : null;
         if (over && oid != null && !makesLoop(d, from, oid)) over.classList.add('drop');
       };
       const up = (ev: PointerEvent) => {
         stage.removeEventListener('pointermove', mv); stage.removeEventListener('pointerup', up); temp.setAttribute('d', '');
         stage.querySelectorAll('.gx-in.drop').forEach((x) => x.classList.remove('drop'));
-        const over = (document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null)?.closest('.gx-in') as HTMLElement | null;
+        const over = overIn(ev);
         if (over) { const oid = +(over.closest('.gx-node') as HTMLElement).dataset.id!; if (link(from, oid, over.dataset.k!, !pulled)) { host.changed(); render(); return; } }
         if (pulled) { host.changed(); render(); return; }   // dropped off: unlinked
-        // into nothing: add a node there, linked
+        // into nothing: the quick search, and what is picked comes linked
         const s = stage.getBoundingClientRect();
-        if (ev.clientX > s.left && ev.clientX < s.right && ev.clientY > s.top && ev.clientY < s.bottom) addAt(stage, toG(ev.clientX, ev.clientY - 20), from);
+        if (ev.clientX > s.left && ev.clientX < s.right && ev.clientY > s.top && ev.clientY < s.bottom) addAt(ev.clientX, ev.clientY, from);
       };
       stage.addEventListener('pointermove', mv); stage.addEventListener('pointerup', up); return;
     }
-    // a card: select it, drag to move it
-    if (nodeEl && e.button === 0) {
-      e.preventDefault(); stage.setPointerCapture(e.pointerId);
-      if (host.sel() !== id) { host.select(id); stage.querySelectorAll('.gx-node.on').forEach((x) => x.classList.remove('on')); nodeEl.classList.add('on'); wires(); }
-      const n = d.nodes.find((x) => x.id === id)!; const x0 = e.clientX, y0 = e.clientY, nx = n.x, ny = n.y; let moved = false;
-      const mv = (ev: PointerEvent) => {
-        const dx = (ev.clientX - x0) / view().z, dy = (ev.clientY - y0) / view().z; if (!moved && Math.abs(dx) + Math.abs(dy) < 3) return;
-        if (!moved) { moved = true; host.touch(); }
-        const sn = snapOn !== (ev.ctrlKey || ev.metaKey);
-        n.x = snapTo(nx + dx, sn); n.y = snapTo(ny + dy, sn); nodeEl.style.left = n.x + 'px'; nodeEl.style.top = n.y + 'px'; wires();
-      };
-      const up = () => { stage.removeEventListener('pointermove', mv); stage.removeEventListener('pointerup', up); };
-      stage.addEventListener('pointermove', mv); stage.addEventListener('pointerup', up); return;
+    // a group's title bar: select its nodes, drag to move them all
+    const fh = t.closest('.gx-fh') as HTMLElement | null;
+    if (fh) {
+      e.preventDefault(); const fid = +(fh.closest('.gx-frame') as HTMLElement).dataset.fid!; const f = (d.frames || []).find((x) => x.id === fid); if (!f) return;
+      sel().clear(); frameSel = fid; markSel();
+      drag(e, f.nodes); return;
     }
-    // the background: deselect on a click, any drag moves the view
-    e.preventDefault(); stage.setPointerCapture(e.pointerId); let x0 = e.clientX, y0 = e.clientY, moved = false; stage.classList.add('panning');
-    const mv = (ev: PointerEvent) => { const v = view(); v.x += ev.clientX - x0; v.y += ev.clientY - y0; if (Math.abs(ev.clientX - x0) + Math.abs(ev.clientY - y0) > 0) moved = true; x0 = ev.clientX; y0 = ev.clientY; applyView(); };
-    const up = () => { stage.removeEventListener('pointermove', mv); stage.removeEventListener('pointerup', up); stage.classList.remove('panning'); if (!moved && e.button === 0 && host.sel() != null) { host.select(null); render(); } };
+    // a card: select it (Shift / Ctrl: add or take away), drag to move every selected card
+    if (nodeEl) {
+      e.preventDefault(); const s = sel();
+      if (e.shiftKey || e.ctrlKey || e.metaKey) { if (s.has(id!)) s.delete(id!); else s.add(id!); frameSel = null; markSel(); if (!s.has(id!)) return; }
+      else if (!s.has(id!)) select([id!]);
+      drag(e, [...s]); return;
+    }
+    // the background: a box selects the cards it touches (Shift / Ctrl: adds them); a click clears the selection
+    e.preventDefault(); stage.setPointerCapture(e.pointerId);
+    const r = stage.getBoundingClientRect(); const x0 = e.clientX, y0 = e.clientY; const add = e.shiftKey || e.ctrlKey || e.metaKey; const keep = add ? new Set(sel()) : new Set<number>();
+    const mv = (ev: PointerEvent) => {
+      const bx = Math.min(x0, ev.clientX), by = Math.min(y0, ev.clientY), bw = Math.abs(ev.clientX - x0), bh = Math.abs(ev.clientY - y0);
+      if (bw + bh < 4) return; box.hidden = false; Object.assign(box.style, { left: bx - r.left + 'px', top: by - r.top + 'px', width: bw + 'px', height: bh + 'px' });
+      const s = sel(); s.clear(); for (const k of keep) s.add(k);
+      for (const [cid, c] of cards) { const q = c.getBoundingClientRect(); if (q.right > bx && q.left < bx + bw && q.bottom > by && q.top < by + bh) s.add(cid); }
+      frameSel = null; markSel();
+    };
+    const up = (ev: PointerEvent) => {
+      stage.removeEventListener('pointermove', mv); stage.removeEventListener('pointerup', up);
+      if (box.hidden && Math.abs(ev.clientX - x0) + Math.abs(ev.clientY - y0) < 4 && !add) { select([]); }
+      box.hidden = true;
+    };
     stage.addEventListener('pointermove', mv); stage.addEventListener('pointerup', up);
   });
+  /** Move these cards with the pointer (snapping to the grid; Ctrl does the opposite of the magnet). */
+  function drag(e: PointerEvent, ids: number[]) {
+    const d = host.doc()!; stage.setPointerCapture(e.pointerId);
+    const ns = ids.map((id) => d.nodes.find((x) => x.id === id)!).filter(Boolean); const start = ns.map((n) => ({ n, x: n.x, y: n.y }));
+    const x0 = e.clientX, y0 = e.clientY; let moved = false;
+    const mv = (ev: PointerEvent) => {
+      const dx = (ev.clientX - x0) / view().z, dy = (ev.clientY - y0) / view().z; if (!moved && Math.abs(dx) + Math.abs(dy) < 3) return;
+      if (!moved) { moved = true; host.touch(); }
+      const sn = snapOn !== (ev.ctrlKey || ev.metaKey);
+      // the first card snaps; the others keep where they were from it
+      const lead = start[0]; const nx = snapTo(lead.x + dx, sn) - lead.x, ny = snapTo(lead.y + dy, sn) - lead.y;
+      for (const s of start) { s.n.x = Math.round(s.x + nx); s.n.y = Math.round(s.y + ny); const c = cards.get(s.n.id); if (c) { c.style.left = s.n.x + 'px'; c.style.top = s.n.y + 'px'; } }
+      frames(); wires();
+    };
+    const up = () => { stage.removeEventListener('pointermove', mv); stage.removeEventListener('pointerup', up); if (moved) host.changed(); };
+    stage.addEventListener('pointermove', mv); stage.addEventListener('pointerup', up);
+  }
   stage.addEventListener('wheel', (e) => {
     e.preventDefault(); const v = view(); const r = stage.getBoundingClientRect(); const mx = e.clientX - r.left, my = e.clientY - r.top;
     const z = Math.max(0.25, Math.min(2, v.z * (e.deltaY < 0 ? 1.12 : 1 / 1.12)));
     v.x = mx - ((mx - v.x) * z) / v.z; v.y = my - ((my - v.y) * z) / v.z; v.z = z; applyView(); requestAnimationFrame(wires);
   }, { passive: false });
-  stage.addEventListener('dblclick', (e) => { if ((e.target as HTMLElement).closest('.gx-node')) return; addAt(stage, toG(e.clientX - 80, e.clientY - 40)); });
+  // a double-click: a card's settings into Properties; a group's name to edit; the background: add a node there
+  stage.addEventListener('dblclick', (e) => {
+    // what is under the pointer (a drag holds the pointer on the stage, so the event's target is the stage)
+    const t = (document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null) || (e.target as HTMLElement); const nodeEl = t.closest('.gx-node') as HTMLElement | null;
+    if (nodeEl) { const id = +nodeEl.dataset.id!; host.edit(id); render(); return; }
+    const fh = t.closest('.gx-fh'); if (fh) { const f = host.doc()!.frames?.find((x) => x.id === +(fh.closest('.gx-frame') as HTMLElement).dataset.fid!); if (f) renameFrame(f); return; }
+    addAt(e.clientX, e.clientY, null);
+  });
+  // nodes dragged in from the Nodes tab
+  stage.addEventListener('dragover', (e) => { if (e.dataTransfer?.types.includes(NODE_MIME)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } });
+  stage.addEventListener('drop', (e) => { const k = e.dataTransfer?.getData(NODE_MIME); if (!k) return; e.preventDefault(); e.stopPropagation(); addKey(k, toG(e.clientX - 40, e.clientY - 20)); });
   stage.addEventListener('contextmenu', (e) => {
-    e.preventDefault(); const nodeEl = (e.target as HTMLElement).closest('.gx-node') as HTMLElement | null;
-    if (!nodeEl) { showMenu([{ label: 'Add a node…', key: 'Tab', run: () => addAt(stage, toG(e.clientX, e.clientY)) }, { label: 'Frame the graph', key: 'F', run: frame }], e.clientX, e.clientY); return; }
-    const id = +nodeEl.dataset.id!; const d = host.doc()!; const n = d.nodes.find((x) => x.id === id)!; host.select(id); render();
-    showMenu([{ label: 'Rename', run: () => host.rename(n) }, { label: 'Duplicate', key: 'Ctrl D', run: () => duplicateNode(id), disabled: n.type === 'output' },
-      { label: 'Unlink its inputs', run: () => { host.touch(); d.links = d.links.filter((l) => l.to !== id); host.changed(); render(); } },
-      { sep: true }, { label: 'Delete', key: 'Delete', run: () => removeNode(id), disabled: n.type === 'output' }], e.clientX, e.clientY);
+    e.preventDefault(); if ((stage as any)._panned) { (stage as any)._panned = false; return; }
+    const t = e.target as HTMLElement; const nodeEl = t.closest('.gx-node') as HTMLElement | null; const d = host.doc()!;
+    const fh = t.closest('.gx-frame') as HTMLElement | null;
+    if (!nodeEl && fh) {
+      const f = d.frames?.find((x) => x.id === +fh.dataset.fid!); if (!f) return;
+      showMenu([{ label: 'Rename', run: () => renameFrame(f) }, { label: 'Colour', sub: () => FRAME_COLOURS.map((c) => ({ label: c, swatch: c, checked: f.color === c, run: () => { host.touch(); f.color = c; host.changed(); render(); } })) },
+        { label: 'Select its nodes', run: () => select(f.nodes) }, { sep: true }, { label: 'Ungroup', key: 'Ctrl Shift G', run: () => ungroup(f.id) }], e.clientX, e.clientY); return;
+    }
+    if (!nodeEl) { showMenu([{ label: 'Add a node…', key: 'Shift A', run: () => addAt(e.clientX, e.clientY, null) }, { label: 'Select all', key: 'Ctrl A', run: () => select(d.nodes.map((n) => n.id)) }, { label: 'Frame the graph', key: 'F', run: frame }], e.clientX, e.clientY); return; }
+    const id = +nodeEl.dataset.id!; const n = d.nodes.find((x) => x.id === id)!; if (!sel().has(id)) select([id]);
+    const many = sel().size > 1;
+    showMenu([{ label: 'Settings', run: () => { host.edit(id); render(); } }, { label: 'Rename', run: () => host.rename(n) },
+      { label: many ? 'Duplicate them' : 'Duplicate', key: 'Ctrl D', run: duplicateSelected, disabled: n.type === 'output' && !many },
+      { label: 'Group', key: 'Ctrl G', run: group }, { label: 'Unlink its inputs', run: () => { host.touch(); d.links = d.links.filter((l) => l.to !== id); host.changed(); render(); } },
+      { sep: true }, { label: many ? 'Delete them' : 'Delete', key: 'Delete', run: removeSelected, disabled: n.type === 'output' && !many }], e.clientX, e.clientY);
   });
   /** Keys while the pointer is over the graph (or it has the focus). */
   function onKey(e: KeyboardEvent): boolean {
     if (!el.isConnected || !el.offsetParent) return false;
     const over = stage.matches(':hover') || stage.contains(document.activeElement); if (!over) return false;
-    const k = e.key.toLowerCase(); const mod = e.ctrlKey || e.metaKey; const s = host.sel(); const n = s != null ? host.doc()!.nodes.find((x) => x.id === s) : null;
-    if (k === 'tab' && !mod) { addAt(stage, toG(lastPointer.x - 80, lastPointer.y - 40)); return true; }
+    const k = e.key.toLowerCase(); const mod = e.ctrlKey || e.metaKey; const d = host.doc()!;
+    if ((k === 'a' && e.shiftKey && !mod) || (k === 'tab' && !mod)) { addAt(lastPointer.x, lastPointer.y, null); return true; }
+    if (k === 'a' && mod) { select(d.nodes.map((n) => n.id)); return true; }
     if (k === 'f' && !mod) { frame(); return true; }
-    if ((k === 'delete' || k === 'backspace') && n && n.type !== 'output') { removeNode(n.id); return true; }
-    if (mod && k === 'd' && n) { duplicateNode(n.id); return true; }
+    if (k === 'escape') { select([]); return true; }
+    if (k === 'delete' || k === 'backspace') { removeSelected(); return true; }
+    if (mod && k === 'd') { duplicateSelected(); return true; }
+    if (mod && k === 'g') { if (e.shiftKey) ungroup(); else group(); return true; }
+    if (k === 'enter' && first() != null) { host.edit(first()); render(); return true; }
     return false;
   }
-  return { el, render, refreshPics, frame, onKey, wires };
+  return { el, render, refreshPics, frame, onKey, wires, addKey, selected: () => [...sel()], select: (ids: number[]) => select(ids) };
 }

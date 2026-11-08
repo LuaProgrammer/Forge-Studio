@@ -17,7 +17,9 @@ export interface GNodeDef {
 }
 export interface GNode { id: number; type: string; x: number; y: number; p: Record<string, any>; name?: string }
 export interface GLink { from: number; to: number; in: string }
-export interface GraphDoc { nodes: GNode[]; links: GLink[]; next: number }
+/** A group of nodes (Designer's frames): drawn round its nodes, moved with them, named and coloured. */
+export interface GFrame { id: number; name: string; color: string; nodes: number[] }
+export interface GraphDoc { nodes: GNode[]; links: GLink[]; next: number; frames?: GFrame[] }
 export const OUT_INS: { k: Ch | 'normal'; label: string; kind: Sock }[] = [
   { k: 'color', label: 'Base colour', kind: 'color' }, { k: 'rough', label: 'Roughness', kind: 'gray' }, { k: 'metal', label: 'Metallic', kind: 'gray' },
   { k: 'height', label: 'Height', kind: 'gray' }, { k: 'ao', label: 'Occlusion', kind: 'gray' }, { k: 'normal', label: 'Normal', kind: 'color' }];

@@ -5,7 +5,9 @@ import { bus, h, clamp } from '../util';
 import { icon } from './icons';
 import { requestRender } from '../core/core';
 
-export interface PanelDef { id: string; title: string; icon: string; el: HTMLElement; titleEl?: HTMLElement }
+/** `app`: a panel of one workspace only (Material Graph's Nodes library): it is in that workspace's layout and
+ *  nowhere else. */
+export interface PanelDef { id: string; title: string; icon: string; el: HTMLElement; titleEl?: HTMLElement; app?: 'graph' }
 interface Group { tabs: string[]; active: string; size: number }
 interface Float { tabs: string[]; active: string; x: number; y: number; w: number; h: number }
 /** left / right: the outer columns; left2 / right2: a second column beside each, next to the viewport (made by
@@ -21,6 +23,11 @@ let L: Layout;
 let areaEls: Record<Area, HTMLElement>; let splitEls: Record<Area, HTMLElement>; let barEl: HTMLElement; let flyEl: HTMLElement; let floatLayer: HTMLElement; let centerEl: HTMLElement;
 let flyOpen: string | null = null;
 let current = 'Substance default';
+/** Which layout is up: the app's, or Material Graph's own (its Nodes library, and Assets; no painting panels). Each
+ *  is kept apart, so going in and out of Material Graph leaves your layout as it was. */
+let app: 'main' | 'graph' = 'main';
+const KEY = () => (app === 'graph' ? 'sp.dock.graph' : 'sp.dock');
+const GRAPH_LAYOUT = (): Layout => ({ left: { w: 300, groups: [g(['nodes', 'shelf'])] }, right: { w: 300, groups: [] }, bottom: { h: 200, groups: [] }, floats: [], bar: [] });
 
 // ---------------------------------------------------------------- built-in workspaces
 const g = (tabs: string[], size = 1): Group => ({ tabs, active: tabs[0], size });
@@ -53,11 +60,19 @@ export const WORKSPACES: Record<string, () => Layout> = {
 const ALL_IDS = () => [...panels.keys()];
 
 // ---------------------------------------------------------------- persistence
-function save() { try { localStorage.setItem('sp.dock', JSON.stringify({ L, current })); } catch { /* */ } }
+function save() { try { localStorage.setItem(KEY(), JSON.stringify({ L, current })); } catch { /* */ } }
 function load(): Layout | null {
-  try { const d = JSON.parse(localStorage.getItem('sp.dock') || 'null'); if (d?.L?.right) { current = d.current || current; return d.L; } } catch { /* */ }
+  try { const d = JSON.parse(localStorage.getItem(KEY()) || 'null'); if (d?.L?.right) { if (app === 'main') current = d.current || current; return d.L; } } catch { /* */ }
   return null;
 }
+/** Switch to Material Graph's layout (or back to the app's). */
+export function setDockApp(a: 'main' | 'graph') {
+  if (a === app || !L) return; save(); app = a; flyOpen = null;
+  L = sanitize(load() || (a === 'graph' ? GRAPH_LAYOUT() : WORKSPACES['Substance default']()));
+  if (a === 'graph' && !locate('nodes')) { L.left.groups.unshift(g(['nodes'])); }
+  render();
+}
+export const dockApp = () => app;
 export function savedWorkspaces(): Record<string, Layout> { try { return JSON.parse(localStorage.getItem('sp.workspaces') || '{}'); } catch { return {}; } }
 export function saveWorkspace(name: string) { const all = savedWorkspaces(); all[name] = JSON.parse(JSON.stringify(L)); try { localStorage.setItem('sp.workspaces', JSON.stringify(all)); } catch { /* */ } current = name; save(); bus.emit('workspace'); }
 export function deleteWorkspace(name: string) { const all = savedWorkspaces(); delete all[name]; try { localStorage.setItem('sp.workspaces', JSON.stringify(all)); } catch { /* */ } bus.emit('workspace'); }
@@ -73,7 +88,8 @@ export const currentWorkspace = () => current;
 const NEW_PANEL_NEAR: Record<string, string> = { layerprops: 'properties' };
 /** Drop unknown ids, empty groups, and put panels that are nowhere into the side bar (except ones closed on purpose). */
 function sanitize(x: Layout): Layout {
-  const known = new Set(ALL_IDS()); const seen = new Set<string>();
+  // a workspace's own panels are only in its layout; Material Graph keeps the Assets and its Nodes, nothing else
+  const known = new Set(ALL_IDS().filter((id) => (app === 'graph' ? panels.get(id)!.app === 'graph' || id === 'shelf' : !panels.get(id)!.app))); const seen = new Set<string>();
   const fix = (gr: Group[]) => gr.map((q) => { q.tabs = q.tabs.filter((t) => known.has(t) && !seen.has(t) && (seen.add(t), true)); if (!q.tabs.includes(q.active)) q.active = q.tabs[0]; q.size = q.size > 0 ? q.size : 1; return q; }).filter((q) => q.tabs.length);
   x.left2 ||= { w: 300, groups: [] }; x.right2 ||= { w: 300, groups: [] };
   x.left.groups = fix(x.left.groups || []); x.right.groups = fix(x.right.groups || []); x.left2.groups = fix(x.left2.groups || []); x.right2.groups = fix(x.right2.groups || []); x.bottom.groups = fix(x.bottom.groups || []);
@@ -89,6 +105,7 @@ function sanitize(x: Layout): Layout {
     }
   }
   for (const id of known) if (!seen.has(id) && !(x as any).closed.includes(id)) x.bar.push(id);
+  if (app === 'graph') x.bar = x.bar.filter((id) => id !== 'shelf');   // Assets stays a tab beside Nodes, not in the side bar
   return x;
 }
 

@@ -38,6 +38,10 @@ Run the server from `desktop/target/release/spserver` (build it with `cargo buil
   pictures come from one small build of the whole graph (`snapshot` in engine.ts). Test hooks: `mlTest.graph`.
 - Material files: `.sfp` zips holding `material.json`, the pictures used and a preview. Opening one routes to
   Material Lab and imports any missing assets.
+- Material Graph UI: click selects (2D view shows the node, `ML.gsel`, `nodePreview`), double-click edits
+  (Properties, `ML.gedit`); multi-select, frames (`GraphDoc.frames`), look presets (`LOOKS`, paint bucket) in
+  `graphui.ts`; the Nodes tab and Shift+A quick search in `proc/nodelib.ts`. The dock switches to Material Graph's
+  own layout (`setDockApp('graph')`, panels with `app: 'graph'` live only there; stored as `sp.dock.graph`).
 - Start screen (`ui/startscreen.ts`): workspaces down the left (`WORKSPACES`), content on the right.
 - Shared filters in `gl/tilefx.ts` (Slope blur, Per-tile variation, Grow/shrink, Bevel, Mirror) are in both
   workspaces.
