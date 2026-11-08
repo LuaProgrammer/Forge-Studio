@@ -108,7 +108,9 @@ export const REF_OUTS: { v: RefOut; l: string }[] = [{ v: 'shape', l: 'Where it 
 export interface MaskDef { type: 'none' | 'gen' | 'height' | 'edges' | 'cavity' | 'channel' | 'layer'; gen?: { id: string; p: Record<string, any> }; ch?: Ch; ref?: LayerRef; lo: number; hi: number; invert: boolean; breakup: number; bscale: number; bseed: number }
 export interface MLayer { uid: number; type: LType; name: string; on: boolean; opacity: number; blend: number; ch: Record<Ch, boolean>; p: Record<string, any>; mask: MaskDef }
 /** `graph`: made in Material Graph (one Graph layer over a base; it opens in that workspace). */
-export interface MatDoc { v: 1; kind: 'material-stack'; name: string; size: number; seed: number; relief: number; aoStr: number; layers: MLayer[]; graph?: boolean }
+/** A setting shown in the Settings panel: which layer (and node, and its generator) it lives on, and its key. */
+export interface Exposed { uid: number; node?: number; gen?: boolean; k: string }
+export interface MatDoc { v: 1; kind: 'material-stack'; name: string; size: number; seed: number; relief: number; aoStr: number; layers: MLayer[]; graph?: boolean; exposed?: Exposed[] }
 
 export const BLENDS = ['Normal', 'Multiply', 'Add', 'Subtract', 'Lighten', 'Darken', 'Overlay', 'Screen', 'Difference', 'Divide', 'Color dodge', 'Color burn', 'Soft light'].map((l, v) => ({ v, l }));
 const CH_OPTS = [{ v: 'color', l: 'Base color (brightness)' }, { v: 'color.r', l: 'Base color red' }, { v: 'color.g', l: 'Base color green' }, { v: 'color.b', l: 'Base color blue' }, { v: 'rough', l: 'Roughness' }, { v: 'metal', l: 'Metallic' }, { v: 'height', l: 'Height' }, { v: 'ao', l: 'Occlusion' }];
@@ -189,7 +191,7 @@ export const LTYPES: LDef[] = [
       num('level', 'Shapes above', 0.5, 0.01, 0.99, { title: 'What counts as a raised shape (higher than this); the slope runs down to the height around it' })] },
   { type: 'mirror', label: 'Mirror', cat: 'Filter', icon: 'filter', desc: 'Mirror one half onto the other, four ways, or as a kaleidoscope', channels: true, defCh: [...CHS],
     params: [sel('mode', 'Mirror', 0, [{ v: 0, l: 'Left onto right' }, { v: 1, l: 'Top onto bottom' }, { v: 2, l: 'Four ways' }, { v: 3, l: 'Kaleidoscope' }]),
-      { k: 'flip', label: 'Keep the other half', kind: 'bool', def: false, show: (p) => p.mode !== 3 }, int('seg', 'Segments', 6, 2, 24, { show: (p) => p.mode === 3 }), { k: 'rot', label: 'Rotation', kind: 'angle', def: 0, min: -180, max: 180, step: 0.5, show: (p) => p.mode === 3 }] },
+      { k: 'flip', label: 'Keep the other half', kind: 'bool', def: false, show: (p) => p.mode !== 3 }, int('seg', 'Segments', 6, 2, 24, { show: (p) => p.mode === 3 }), { k: 'seam', label: 'Seamless', kind: 'bool', def: true, show: (p) => p.mode === 3, title: 'Make the kaleidoscope repeat without a seam at the tile’s edges: an odd number of segments goes up to the next even one, and the rotation turns the picture inside' }, { k: 'rot', label: 'Rotation', kind: 'angle', def: 0, min: -180, max: 180, step: 0.5, show: (p) => p.mode === 3 }] },
 ];
 export const LTYPE = new Map(LTYPES.map((x) => [x.type, x]));
 export const noMask = (): MaskDef => ({ type: 'none', lo: 0, hi: 1, invert: false, breakup: 0, bscale: 6, bseed: 0 });

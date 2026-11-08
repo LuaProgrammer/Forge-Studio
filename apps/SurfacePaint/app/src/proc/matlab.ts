@@ -13,7 +13,7 @@ import { h, bus, esc } from '../util';
 import { icon } from '../ui/icons';
 import { toast } from '../ui/toast';
 import { gradientEditor } from '../ui/gradient';
-import { slider, colorRow, selectRow, toggleRow, seg, showMenu, btn, iconBtn, note, modal } from '../ui/widgets';
+import { slider, colorRow, selectRow, toggleRow, seg, showMenu, btn, iconBtn, note, modal, refreshWidgets } from '../ui/widgets';
 import { renderer, makeRT, readRT, pixelsToCanvas, pass, RT } from '../gl/gpu';
 import { passMat } from '../gl/shaders';
 import { requestRender } from '../core/core';
@@ -30,9 +30,9 @@ import { setDockApp } from '../ui/dock';
 import { compileGraph, outKind } from './graph';
 import { type Nav2D, pxPerUnit, toUV, applyCam, zoomAt, panBy, rotStart, rotMove, frameNav, snapLine, drawLine } from '../viewport/nav2d';
 import { trimTileFx } from '../gl/tilefx';
-import { evaluate, disposeMaps, decodeSrgbMap, trimPool, PROC_DEFS, procDefaults, type ProcMaps, type ProcDef, Graph } from './engine';
+import { evaluate, disposeMaps, decodeSrgbMap, trimPool, PROC_DEFS, procDefaults, type ProcMaps, type ProcDef, Graph, curveAt, CURVE_DEF, type CurvePt, type CurveSet } from './engine';
 import { GENS, GEN_BY, genDefaults, LTYPES, LTYPE, BLENDS, CHS, CH_LABEL, newLayer, newDoc, buildStack, buildGen, defaultsOf, noMask, stackUrls,
-  REF_OUTS, brokenRefs, usersOf, instanceBase, type MatDoc, type MLayer, type LType, type PSpec, type Ch, type LayerRef, type RefOut } from './stack';
+  REF_OUTS, brokenRefs, usersOf, instanceBase, type MatDoc, type Exposed, type MLayer, type LType, type PSpec, type Ch, type LayerRef, type RefOut } from './stack';
 import { TEMPLATES } from './mltemplates';
 import { M } from '../core/model';
 import { deliver } from '../io/export';
@@ -239,7 +239,7 @@ function draw(): boolean {
 
 // ---------------------------------------------------------------- DOM
 let gview: ReturnType<typeof createGraphView>;
-let splitEl: HTMLElement, ringEl: HTMLElement, overlay: HTMLElement, side: HTMLElement, el3d: HTMLElement, el2d: HTMLElement, top: HTMLElement, layersEl: HTMLElement, propsEl: HTMLElement, statEl: HTMLElement, tabsEl: HTMLElement;
+let splitEl: HTMLElement, ringEl: HTMLElement, overlay: HTMLElement, side: HTMLElement, el3d: HTMLElement, el2d: HTMLElement, top: HTMLElement, layersEl: HTMLElement, propsEl: HTMLElement, xEl: HTMLElement, xpane: HTMLElement, statEl: HTMLElement, tabsEl: HTMLElement;
 /** Build the workspace's elements (once): the overlay in the viewport and the column on the right. */
 export function mountMatLab(viewport: HTMLElement, main: HTMLElement, before: HTMLElement) {
   top = h('div.ml-top'); statEl = h('div.ml-stat');
@@ -257,12 +257,13 @@ export function mountMatLab(viewport: HTMLElement, main: HTMLElement, before: HT
   const div3 = h('div.ml-div'), gdiv = h('div.ml-gdiv'), pv = h('div.ml-pv', {}, el3d, div3, el2d);
   overlay = h('div.ml-view', { hidden: true }, top, h('div.ml-area', {}, pv, gdiv, gview.el), statEl);
   viewport.append(overlay);
-  layersEl = h('div.ml-layers'); propsEl = h('div.ml-props');
+  layersEl = h('div.ml-layers'); propsEl = h('div.ml-props'); xEl = h('div.ml-props');
   side = h('aside.ml-side', { hidden: true, 'aria-label': 'Material Lab layers and properties' },
     h('section.ml-pane.ml-lpane', {}, h('div.ml-ph', {}, h('span', { text: 'LAYERS' }), h('div.grow'),
       iconBtn('plus', 'Add a layer', (e) => addMenu(e.currentTarget as HTMLElement)),
       iconBtn('duplicate', 'Duplicate the layer (Ctrl+D)', () => duplicate()), iconBtn('trash', 'Delete the layer (Delete)', () => removeSel())), layersEl),
-    h('section.ml-pane.ml-ppane', {}, h('div.ml-ph', {}, h('span', { text: 'PROPERTIES' })), propsEl));
+    h('section.ml-pane.ml-ppane', {}, h('div.ml-ph', {}, h('span', { text: 'PROPERTIES' })), propsEl),
+    xpane = h('section.ml-pane.ml-xpane', { hidden: true }, h('div.ml-ph', {}, h('span', { text: 'SETTINGS' }), h('span.dim', { text: 'right-click a setting to add it here' })), xEl));
   main.insertBefore(side, before);
   // every section can be resized by dragging its edge (kept per layout)
   const lpane = side.querySelector('.ml-lpane') as HTMLElement, ppane = side.querySelector('.ml-ppane') as HTMLElement;
@@ -312,6 +313,7 @@ function renderTop() {
   const views = seg([{ v: '3d', l: '3D', title: 'Only the 3D preview (F3)' }, { v: 'split', l: 'Both', title: '3D preview and the tile side by side (F1; F4 swaps them)' }, { v: '2d', l: '2D', title: 'Only the tile (F2)' }], () => ML.view, (v) => setView(v));
   top.replaceChildren(
     h('span.ml-brand', { html: icon(isGraphDoc() ? 'nodes' : 'sphere', 14) + `<b>${isGraphDoc() ? 'Material Graph' : 'Material Lab'}</b>` }), name,
+    iconBtn('grid', 'Variations: the material with other random seeds, nine at a time', () => openVariations()),
     iconBtn('save', 'Save the material file (Ctrl+S): to carry on later or give to a friend, with its pictures inside · Save as: Ctrl+Shift+S', () => void saveFile()), h('span.dim', { text: 'Size' }), sizeSel,
     h('div.grow'), shapeSel, tiling, envSel,
     toggleRow('Sky', () => ML.envBg, (v) => { ML.envBg = v; keepView(); void setEnv(ML.env); }, 'Show the sky behind the preview'),
@@ -365,11 +367,13 @@ function nodeProps(G: GraphDoc, n: GNode): HTMLElement[] {
   name.addEventListener('change', () => { touch(); n.name = name.value.trim() || undefined; changed(true); });
   name.addEventListener('keydown', (e) => e.stopPropagation());
   kids.push(h('div.ml-ptitle', {}, h('span', { html: icon(def.icon, 16) }), name, h('span.dim', { text: def.label })), note(def.desc, 'dim'));
-  if (n.type === 'gen') kids.push(...genBlock(n.p.gen, 'Generator'));
+  const xc: XCtx | undefined = (graphLayer() || selLayer()) ? { uid: (graphLayer() || selLayer())!.uid, node: n.id } : undefined;
+  if (n.type === 'gen') kids.push(...genBlock(n.p.gen, 'Generator', xc));
   if (n.type === 'image') kids.push(h('button.ml-genpick', { type: 'button', title: 'Choose another picture', onclick: (e: Event) => pickPicture(e.currentTarget as HTMLElement, (pic) => { touch(); Object.assign(n.p, { picId: pic.id, picName: pic.name, picUrl: pic.url }); changed(true); }) },
     n.p.picUrl ? h('img', { src: n.p.picUrl, alt: '' }) : h('span.ml-noimg'), h('span', {}, h('b', { text: n.p.picName || 'Choose a picture…' }), h('small', { text: 'From the Library or your computer' })), h('span.ml-chev', { html: icon('chevronDown', 12) })));
-  if (n.type === 'levels') kids.push(h('div.ml-sub', { text: 'Levels' }), levelsEditor(G, n), h('div.ml-sub', { text: 'Values' }), ...controls(def.params, n.p, undefined, true));
-  else if (def.params.length) kids.push(h('div.ml-sub', { text: 'Settings' }), ...controls(def.params, n.p, undefined, true));
+  if (n.type === 'curve') kids.push(h('div.ml-sub', { text: 'Curve' }), curveEditor(G, n));
+  else if (n.type === 'levels') kids.push(h('div.ml-sub', { text: 'Levels' }), levelsEditor(G, n), h('div.ml-sub', { text: 'Values' }), ...controls(def.params, n.p, undefined, true, xc));
+  else if (def.params.length) kids.push(h('div.ml-sub', { text: 'Settings' }), ...controls(def.params, n.p, undefined, true, xc));
   const ins = def.ins.filter((x) => G.links.some((l) => l.to === n.id && l.in === x.k)).map((x) => x.label);
   kids.push(note(def.ins.length ? (ins.length ? 'Linked: ' + ins.join(', ') : 'Nothing linked yet: drag from another card’s dot into its inputs.') : 'Drag from its dot (right of the picture) into another card’s input.', 'dim'));
   if (n.type !== 'output') kids.push(h('div.row', {}, btn('Duplicate', () => { const c = { ...n, id: G.next++, x: n.x + 40, y: n.y + 40, p: JSON.parse(JSON.stringify(n.p)) }; touch(); G.nodes.push(c); ML.gedit = c.id; changed(true); gview.select([c.id]); }, 'small ghost'),
@@ -394,9 +398,9 @@ function levelsEditor(G: GraphDoc, n: GNode): HTMLElement {
   const compute = () => {
     const l = GRAPH.linkInto(G, n.id, 'a'); const r = l ? gview.pixels(l.from) : null; const px = r?.px;
     if (!px) { hist = null; return; }
-    const L = new Array(256).fill(0); const R = new Array(256).fill(0), Gr = new Array(256).fill(0), B = new Array(256).fill(0); let colour = false;
-    for (let i = 0; i < px.length; i += 4) { const a = px[i], b = px[i + 1], c = px[i + 2]; if (a !== b || b !== c) colour = true; L[Math.round(0.2126 * a + 0.7152 * b + 0.0722 * c)]++; R[a]++; Gr[b]++; B[c]++; }
-    hist = { l: L, rgb: colour ? [R, Gr, B] : null };
+    const L = new Array(256).fill(0); const R = new Array(256).fill(0), Gr = new Array(256).fill(0), B = new Array(256).fill(0); let color = false;
+    for (let i = 0; i < px.length; i += 4) { const a = px[i], b = px[i + 1], c = px[i + 2]; if (a !== b || b !== c) color = true; L[Math.round(0.2126 * a + 0.7152 * b + 0.0722 * c)]++; R[a]++; Gr[b]++; B[c]++; }
+    hist = { l: L, rgb: color ? [R, Gr, B] : null };
   };
   const draw = () => {
     const w = Math.max(120, cv.clientWidth || 300), ht = 90; const dpr = devicePixelRatio || 1; cv.width = w * dpr; cv.height = ht * dpr;
@@ -444,6 +448,66 @@ function levelsEditor(G: GraphDoc, n: GNode): HTMLElement {
   const onPics = () => { if (!el.isConnected) { window.removeEventListener('sp-graph-pics', onPics); return; } compute(); draw(); };
   window.addEventListener('sp-graph-pics', onPics);
   requestAnimationFrame(() => { compute(); draw(); });
+  return el;
+}
+/** The Curve node's editor: the input's histogram behind a square with the curve in it; click an empty place to add a point,
+ *  drag points, right-click (or Delete) one to remove it, double-click it to put it back on the line. Colors get tabs for
+ *  the master curve and red, green and blue ones. Reset puts the shown curve back to the straight line. */
+function curveEditor(G: GraphDoc, n: GNode): HTMLElement {
+  const set: CurveSet = (n.p.curve ||= {} as CurveSet); type K = 'all' | 'r' | 'g' | 'b';
+  let cur: K = 'all'; let sel = -1;
+  const l0 = GRAPH.linkInto(G, n.id, 'a'); const isColor = !!l0 && GRAPH.outKind(G, l0.from) === 'color';
+  const pts = (): CurvePt[] => (set[cur] ||= CURVE_DEF());
+  const cv = h('canvas.cv-box') as HTMLCanvasElement; const read = h('div.lv-read');
+  const SZ = 240; const PAD = 8;
+  const X = (x: number) => PAD + x * (SZ - 2 * PAD), Y = (y: number) => SZ - PAD - y * (SZ - 2 * PAD);
+  const fromX = (px: number) => (px - PAD) / (SZ - 2 * PAD), fromY = (py: number) => (SZ - PAD - py) / (SZ - 2 * PAD);
+  const colOf: Record<K, string> = { all: '#e8e8e8', r: '#ff6a5f', g: '#6adf7a', b: '#6a9bff' };
+  let hist: number[] | null = null;
+  const compute = () => {
+    const l = GRAPH.linkInto(G, n.id, 'a'); const px = l ? gview.pixels(l.from).px : null; if (!px) { hist = null; return; }
+    const H = new Array(256).fill(0); for (let i = 0; i < px.length; i += 4) H[Math.round(0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2])]++; hist = H;
+  };
+  const draw = () => {
+    const dpr = devicePixelRatio || 1; cv.width = SZ * dpr; cv.height = SZ * dpr; cv.style.width = '100%'; cv.style.aspectRatio = '1';
+    const c = cv.getContext('2d')!; c.scale(dpr, dpr); c.fillStyle = '#161616'; c.fillRect(0, 0, SZ, SZ);
+    if (hist) { const mx = Math.max(1, ...hist.slice(1, 255)); c.fillStyle = '#2c2c2c'; for (let i = 0; i < 256; i++) { const hh = Math.min(1, hist[i] / mx) * (SZ - 2 * PAD); c.fillRect(X(i / 255), SZ - PAD - hh, Math.max(1, (SZ - 2 * PAD) / 256), hh); } }
+    c.strokeStyle = '#2a2a2a'; c.lineWidth = 1; for (let i = 0; i <= 4; i++) { c.beginPath(); c.moveTo(X(i / 4) + .5, PAD); c.lineTo(X(i / 4) + .5, SZ - PAD); c.moveTo(PAD, Y(i / 4) + .5); c.lineTo(SZ - PAD, Y(i / 4) + .5); c.stroke(); }
+    c.strokeStyle = '#3a3a3a'; c.beginPath(); c.moveTo(X(0), Y(0)); c.lineTo(X(1), Y(1)); c.stroke();
+    // the other channels' curves, faint, then the shown one
+    for (const k of ['r', 'g', 'b', 'all'] as K[]) {
+      if (k !== 'all' && !isColor) continue; const pp = set[k]; if (!pp || (k !== cur && pp.length === 2 && pp[0][1] === 0 && pp[1][1] === 1)) continue;
+      c.strokeStyle = colOf[k]; c.globalAlpha = k === cur ? 1 : 0.35; c.lineWidth = k === cur ? 2 : 1; c.beginPath();
+      for (let i = 0; i <= 128; i++) { const x = i / 128, y = Math.max(0, Math.min(1, curveAt(pp, x))); i ? c.lineTo(X(x), Y(y)) : c.moveTo(X(x), Y(y)); } c.stroke(); c.globalAlpha = 1;
+    }
+    pts().forEach((q, i) => { c.beginPath(); c.arc(X(q[0]), Y(q[1]), i === sel ? 5.5 : 4, 0, 7); c.fillStyle = i === sel ? colOf[cur] : '#161616'; c.fill(); c.strokeStyle = colOf[cur]; c.lineWidth = 2; c.stroke(); });
+    const q = sel >= 0 ? pts()[sel] : null; read.textContent = q ? `Point ${sel + 1}:  in ${q[0].toFixed(3)}  out ${q[1].toFixed(3)}` : `${pts().length} points · click to add, right-click a point to remove`;
+  };
+  const at = (e: PointerEvent) => { const r = cv.getBoundingClientRect(); return { x: fromX((e.clientX - r.left) * SZ / r.width), y: fromY((e.clientY - r.top) * SZ / r.height), s: SZ / r.width }; };
+  const near = (e: PointerEvent) => { const m = at(e); let b = -1, bd = 9 * m.s; pts().forEach((q, i) => { const d = Math.hypot(X(q[0]) - X(m.x), Y(q[1]) - Y(m.y)); if (d < bd) { bd = d; b = i; } }); return b; };
+  const clampY = (v: number) => Math.max(0, Math.min(1, v));
+  cv.addEventListener('pointerdown', (e) => {
+    if (e.button === 2) return; e.preventDefault(); cv.setPointerCapture(e.pointerId); touch(); const P = pts();
+    let i = near(e); const m = at(e);
+    if (i < 0) { const x = Math.max(0.005, Math.min(0.995, m.x)); P.push([x, clampY(m.y)]); P.sort((a, b) => a[0] - b[0]); i = P.findIndex((q) => q[0] === x); }
+    sel = i; draw();
+    const mv = (ev: PointerEvent) => {
+      const p = at(ev); const q = P[sel]; const last = sel === 0 || sel === P.length - 1;
+      if (!last) q[0] = Math.max(P[sel - 1][0] + 0.01, Math.min(P[sel + 1][0] - 0.01, p.x));
+      q[1] = clampY(p.y); draw(); changed();
+    };
+    const up = () => { cv.removeEventListener('pointermove', mv); cv.removeEventListener('pointerup', up); changed(); };
+    cv.addEventListener('pointermove', mv); cv.addEventListener('pointerup', up);
+  });
+  cv.addEventListener('contextmenu', (e) => { e.preventDefault(); const P = pts(); const i = near(e as any); if (i > 0 && i < P.length - 1) { touch(); P.splice(i, 1); sel = -1; draw(); changed(); } });
+  cv.addEventListener('dblclick', (e) => { const i = near(e as any); if (i >= 0) { touch(); const P = pts(); P[i][1] = i === 0 ? 0 : i === P.length - 1 ? 1 : P[i][0]; draw(); changed(); } });
+  cv.tabIndex = 0;
+  cv.addEventListener('keydown', (e) => { const P = pts(); if ((e.key === 'Delete' || e.key === 'Backspace') && sel > 0 && sel < P.length - 1) { e.preventDefault(); e.stopPropagation(); touch(); P.splice(sel, 1); sel = -1; draw(); changed(); } });
+  const tabs = isColor ? h('div.cv-tabs', {}, ...(['all', 'r', 'g', 'b'] as K[]).map((k) => { const b = h('button.cv-tab' + (k === cur ? '.on' : ''), { type: 'button', text: k === 'all' ? 'All' : k.toUpperCase(), title: k === 'all' ? 'The curve for every channel' : 'Only the ' + { r: 'red', g: 'green', b: 'blue' }[k] + ' channel, after the main curve' });
+    b.style.setProperty('--cc', colOf[k]); b.addEventListener('click', () => { cur = k; sel = -1; tabs.querySelectorAll('.cv-tab').forEach((x) => x.classList.toggle('on', x === b)); draw(); }); return b; })) : null;
+  const el = h('div.lv', {}, ...(tabs ? [tabs] : []), cv, read, h('div.row', {}, btn('Reset', () => { touch(); set[cur] = CURVE_DEF(); sel = -1; draw(); changed(); }, 'small ghost', 'Put this curve back to a straight line'), btn('Reset all', () => { touch(); for (const k of ['all', 'r', 'g', 'b'] as K[]) delete set[k]; sel = -1; draw(); changed(); }, 'small ghost')));
+  const onPics = () => { if (!el.isConnected) { window.removeEventListener('sp-graph-pics', onPics); return; } compute(); draw(); };
+  window.addEventListener('sp-graph-pics', onPics); requestAnimationFrame(() => { compute(); draw(); });
   return el;
 }
 /** A Material Graph material: a plain base under one Graph layer (the base keeps the channels the graph leaves out). */
@@ -696,7 +760,9 @@ function pickLibMaterial(pick: (id: string) => void, anchor: HTMLElement | null 
 }
 
 // ---------------------------------------------------------------- properties
-function controls(ps: PSpec[], obj: Record<string, any>, after?: () => void, structural = false): HTMLElement[] {
+/** Where a group of settings lives, so one of them can be exposed in the Settings panel. */
+type XCtx = { uid: number; node?: number; gen?: boolean };
+function controls(ps: PSpec[], obj: Record<string, any>, after?: () => void, structural = false, xc?: XCtx): HTMLElement[] {
   const out: HTMLElement[] = []; let group = '';
   const shown = () => ps.map((x) => (!x.show || x.show(obj) ? 1 : 0)).join('');
   for (const s of ps) {
@@ -708,7 +774,7 @@ function controls(ps: PSpec[], obj: Record<string, any>, after?: () => void, str
     // the panel is built again only when the change shows or hides settings (or picks a new source): rebuilding it
     // under a slider being dragged would end the drag
     const slide = s.kind === 'num' || s.kind === 'int' || s.kind === 'angle' || s.kind === 'color';
-    const set = (v: any) => { const was = shown(); touch(); obj[s.k] = v; changed(); after?.(); if ((structural && !slide) || shown() !== was) renderPropsSoon(); };
+    const set = (v: any) => { const was = shown(); touch(); obj[s.k] = v; changed(); after?.(); if (ML.doc?.exposed?.length) refreshWidgets(); if ((structural && !slide) || shown() !== was) renderPropsSoon(); };
     if (s.kind === 'num' || s.kind === 'int' || s.kind === 'angle') out.push(slider({ label: s.label, min: s.min ?? 0, max: s.max ?? 1, step: s.step ?? (s.kind === 'int' ? 1 : 0.001), def: xOf ? undefined : s.def, title: s.title, get, set: (v: number) => set(s.kind === 'int' ? Math.round(v) : v), fmt: s.kind === 'angle' ? (v: number) => v.toFixed(1) + '°' : undefined,
       // the pair's lock: closed while Y is unset; opening it gives Y the X value to start from
       lock: s.pairY ? { get: () => obj[s.pairY!] == null, set: (on: boolean) => { touch(); if (on) delete obj[s.pairY!]; else obj[s.pairY!] = obj[s.k] ?? s.def; changed(); } } : undefined }));
@@ -717,6 +783,7 @@ function controls(ps: PSpec[], obj: Record<string, any>, after?: () => void, str
     else if (s.kind === 'select') out.push(selectRow(s.label, s.opts!, () => get(), (v) => set(typeof s.def === 'number' ? +v : v), s.title));
     else if (s.kind === 'stops') out.push(stopsEditor(obj, s.k));
     else if (s.kind === 'ref') out.push(...refPicker(obj, s.k, s.k === 'of' ? null : 'pattern', s.label, s.title));
+    if (xc && s.kind !== 'stops' && s.kind !== 'ref') markExposable(out[out.length - 1], { uid: xc.uid, node: xc.node, gen: xc.gen, k: s.k }, s.label);
   }
   return out;
 }
@@ -780,14 +847,97 @@ function refPicker(obj: Record<string, any>, k: string, defOut: RefOut | null, l
 }
 /** A gradient setting: the app's gradient editor (ui/gradient.ts), with this workspace's undo and rebuild. */
 function stopsEditor(obj: Record<string, any>, k: string): HTMLElement { return gradientEditor(obj, k, { touch, changed: () => changed() }, { smooth: true, title: (() => { const n = isGraphDoc() && ML.gedit != null ? (graphLayer()?.p.graph as GraphDoc | undefined)?.nodes.find((x) => x.id === ML.gedit) : undefined; return n ? nodeTitle(n) : selLayer()?.name; })() }); }
-function genBlock(ref: { id: string; p: Record<string, any> }, label: string): HTMLElement[] {
+function genBlock(ref: { id: string; p: Record<string, any> }, label: string, xc?: XCtx): HTMLElement[] {
   const g = GEN_BY.get(ref.id) || GENS[0];
   const pick = h('button.ml-genpick', { type: 'button', title: 'Choose another generator', onclick: (e: Event) => pickGen(e.currentTarget as HTMLElement, (id) => { touch(); ref.id = id; ref.p = genDefaults(id); changed(); renderProps(); }) },
     h('img', { src: genPic(g.id), alt: '' }), h('span', {}, h('b', { text: g.name }), h('small', { text: g.desc })), h('span.ml-chev', { html: icon('chevronDown', 12) }));
-  return [h('div.ml-sub', { text: label }), pick, ...controls(g.params, ref.p, () => { /* picture of the settings */ }, false)];
+  return [h('div.ml-sub', { text: label }), pick, ...controls(g.params, ref.p, () => { /* picture of the settings */ }, false, xc && { ...xc, gen: true })];
+}
+
+
+// ---------------------------------------------------------------- variations
+/** A picture (base color) of the material with another random seed. */
+let varRT: RT | null = null;
+function docPic(d: MatDoc, seed: number, n = 128): string {
+  const maps = evaluate(tmpDef(d), { seed }, n); if (!varRT) varRT = makeRT(n, n);
+  copyGrey.uniforms.uA.value = maps.color.texture; pass(copyGrey, varRT); copyGrey.uniforms.uA.value = null; disposeMaps(maps);
+  return pixelsToCanvas(readRT(varRT, n, n), n, n).toDataURL();
+}
+/** Variations: the same material with other random seeds, nine at a time. Click one to use it (it can be undone). */
+function openVariations() {
+  const d = ML.doc; if (!d) return;
+  const cur = d.seed; const used = new Set<number>([cur]); let alive = true;
+  const grid = h('div.ml-vars');
+  const more = btn('More', () => fillGrid(), 'small', 'Nine other seeds');
+  const fillGrid = () => {
+    grid.replaceChildren(); const seeds: number[] = [];
+    while (seeds.length < 9 && used.size < 1000) { const v = Math.floor(Math.random() * 1000); if (!used.has(v)) { used.add(v); seeds.push(v); } }
+    const cells = [cur, ...seeds.slice(0, 8)].map((sd) => {
+      const c = h('button.ml-var' + (sd === cur ? '.cur' : ''), { type: 'button', title: sd === cur ? 'The seed it has now' : 'Use seed ' + sd,
+        onclick: () => { if (sd !== cur) { touch(); d.seed = sd; changed(); renderProps(); } close(null); } }, h('span.ml-noimg'), h('small', { text: sd === cur ? 'Now · seed ' + sd : 'Seed ' + sd }));
+      grid.append(c); return { c, sd };
+    });
+    // one picture per turn, so the window opens at once
+    cells.forEach(({ c, sd }, i) => setTimeout(() => {
+      if (!alive || ML.doc !== d) return;
+      try { const im = h('img', { src: docPic(d, sd), alt: '' }); c.querySelector('.ml-noimg')?.replaceWith(im); } catch (e) { console.error('Variations', e); }
+    }, 30 * i));
+  };
+  let close: (v: any) => void = () => {};
+  const box = h('div', {}, note('The same material with other random seeds. Click one to use it · Ctrl+Z goes back.', 'dim'), grid, h('div.row', {}, more));
+  void modal('Variations', box, [{ label: 'Close', value: null, primary: true }], { width: 520, onOpen: (_r, c) => { close = c; fillGrid(); } }).then(() => { alive = false; });
+}
+
+// ---------------------------------------------------------------- exposed settings
+/** The object and spec an exposed setting points at (null when its layer, node or generator setting is gone). */
+function resolveX(d: MatDoc, x: Exposed): { obj: Record<string, any>; spec: PSpec; owner: string } | null {
+  const L = d.layers.find((l) => l.uid === x.uid); if (!L) return null;
+  let obj: Record<string, any>, specs: PSpec[], owner: string;
+  if (x.node != null) {
+    const n = (L.p.graph as GraphDoc | undefined)?.nodes.find((q) => q.id === x.node); const def = n && NODE_BY.get(n.type); if (!n || !def) return null;
+    owner = nodeTitle(n);
+    if (x.gen) { if (!n.p.gen) return null; obj = n.p.gen.p; specs = (GEN_BY.get(n.p.gen.id) || GENS[0]).params; } else { obj = n.p; specs = def.params; }
+  } else {
+    owner = L.name;
+    if (x.gen) { if (!L.p.gen) return null; obj = L.p.gen.p; specs = (GEN_BY.get(L.p.gen.id) || GENS[0]).params; } else { obj = L.p; specs = LTYPE.get(L.type)?.params || []; }
+  }
+  const spec = specs.find((s) => s.k === x.k && s.kind !== 'stops' && s.kind !== 'ref'); return spec ? { obj, spec, owner } : null;
+}
+const sameX = (a: Exposed, b: Exposed) => a.uid === b.uid && a.node === b.node && !!a.gen === !!b.gen && a.k === b.k;
+/** Right-click a setting: put it in the Settings panel, or take it out. */
+function markExposable(row: HTMLElement | undefined, x: Exposed, label: string) {
+  if (!row) return;
+  const on = () => !!ML.doc?.exposed?.some((e) => sameX(e, x));
+  row.classList.toggle('xp-on', on());
+  row.addEventListener('contextmenu', (e) => {
+    if ((e.target as HTMLElement).closest('input')) return;
+    e.preventDefault(); e.stopPropagation();
+    const was = on();
+    showMenu([{ label: was ? 'Remove “' + label + '” from Settings' : 'Expose “' + label + '” in Settings', icon: was ? 'close' : 'plus', run: () => {
+      const d = ML.doc; if (!d) return; touch();
+      d.exposed = (d.exposed || []).filter((q) => !sameX(q, x)); if (!was) d.exposed.push({ uid: x.uid, node: x.node, gen: x.gen || undefined, k: x.k });
+      if (!d.exposed.length) delete d.exposed;
+      row.classList.toggle('xp-on', !was); renderSettings(); saveDraft(); if (!ML.dirty) { ML.dirty = true; bus.emit('project'); }
+    } }], e.clientX, e.clientY);
+  });
+}
+/** The Settings panel: the settings chosen with right-click, in one place (only there when there are some). */
+function renderSettings() {
+  const d = ML.doc; if (!xpane) return;
+  if (d?.exposed) { const keep = d.exposed.filter((x) => resolveX(d, x)); if (keep.length !== d.exposed.length) { d.exposed = keep; if (!keep.length) delete d.exposed; } }
+  const list = d?.exposed || [];
+  xpane.hidden = !list.length; if (!d || !list.length) { xEl.replaceChildren(); return; }
+  const kids: HTMLElement[] = []; let last = '';
+  for (const x of list) {
+    const r = resolveX(d, x)!; const key = x.uid + ':' + (x.node ?? '') + (x.gen ? 'g' : '');
+    if (key !== last) { last = key; kids.push(h('div.ml-sub', { text: r.owner + (x.gen ? ' · generator' : '') })); }
+    kids.push(...controls([{ ...r.spec, show: undefined, group: undefined, pairY: undefined }], r.obj, undefined, true, { uid: x.uid, node: x.node, gen: x.gen }));
+  }
+  xEl.replaceChildren(...kids);
 }
 let propsT = 0; const renderPropsSoon = () => { clearTimeout(propsT); propsT = window.setTimeout(renderProps, 0); };
-function renderProps() {
+function renderProps() { renderPropsMain(); renderSettings(); }
+function renderPropsMain() {
   const d = ML.doc!; const L = selLayer(); const kids: HTMLElement[] = [];
   const GN = L && L.type === 'graph' && ML.graphOf === L.uid && ML.gedit != null ? L.p.graph?.nodes.find((x: GNode) => x.id === ML.gedit) : null;
   if (L && GN) { kids.push(...nodeProps(L.p.graph, GN)); propsEl.replaceChildren(...kids); return; }
@@ -817,7 +967,7 @@ function renderProps() {
     // a fill: where its pattern comes from first, then the generator (when it makes its own)
     const fillHead = L.type === 'fill' ? def.params.filter((s) => s.k === 'patFrom' || s.k === 'ref') : [];
     if (fillHead.length) kids.push(...controls(fillHead, L.p, undefined, true));
-    if (L.type === 'fill' && L.p.patFrom !== 'layer') kids.push(...genBlock(L.p.gen, 'Generator'));
+    if (L.type === 'fill' && L.p.patFrom !== 'layer') kids.push(...genBlock(L.p.gen, 'Generator', { uid: L.uid }));
     if (L.type === 'material' && L.p.src === 'lib') {
       const m = library.index?.materials.find((x) => x.id === L.p.libId);
       kids.push(h('button.ml-genpick', { type: 'button', onclick: (e: Event) => pickLibMaterial((id) => { touch(); L.p.libId = id; changed(); renderProps(); renderLayers(); }, e.currentTarget as HTMLElement) },
@@ -828,7 +978,7 @@ function renderProps() {
       note('Left drag on the tile or on the preview shape paints; strokes cross the tile’s edges seamlessly. On the tile, like the 2D view: Shift + drag paints a straight line (15° steps, Ctrl: any angle), Shift + click goes on from the last stroke, Alt + drag turns the view, the wheel zooms, right drag moves it, F frames it. Ctrl + right drag: brush size and hardness; Ctrl + left drag: flow.', 'dim'),
       h('div.row', {}, btn('Clear strokes', () => { touch(); L.p.strokes = []; changed(); renderLayers(); }, 'small ghost', 'Remove everything painted on this layer')));
     const ps = def.params.filter((s) => !(L.type === 'fill' && s.group === 'Values' && !valueShown(L, s.k)) && !fillHead.includes(s));
-    kids.push(...controls(ps, L.p, undefined, L.type === 'material'));
+    kids.push(...controls(ps, L.p, undefined, L.type === 'material', { uid: L.uid }));
     if (L.type === 'material' && L.p.src === 'proc') {
       const opts = PROC_DEFS.map((x) => ({ v: x.id, l: x.name }));
       kids.push(selectRow('Material', opts, () => L.p.procId || PROC_DEFS[0].id, (v) => { touch(); L.p.procId = v; L.p.procParams = {}; changed(); renderProps(); renderLayers(); }));

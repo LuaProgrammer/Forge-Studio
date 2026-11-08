@@ -52,6 +52,9 @@ Run the server from `desktop/target/release/spserver` (build it with `cargo buil
   `autoLevels` reads a 64² copy back), plus `dblur`, `dwarp`, `emboss`, `edges`, `swirl`, `sharpen`, `gradient`, `shape`,
   `hblend`, `merge`. The Levels editor is `levelsEditor` in matlab.ts (histogram from `gview.pixels(id)`, refreshed on
   the `sp-graph-pics` event).
+- Curve node (`curve` in graph.ts; `Graph.curve` in engine.ts): its points live in `n.p.curve = {all?, r?, g?, b?}` (lists of `[x, y]`), baked into a 1024-wide float LUT (monotone cubic, `curveAt`); `build` gets `ctx.color` (the first input is a color link) for per-channel curves. The editor is `curveEditor` in matlab.ts.
+- Exposed settings: `MatDoc.exposed` (`{uid, node?, gen?, k}`), set by right-clicking a `controls()` row (`markExposable`; `controls` takes an `XCtx`), shown by `renderSettings` in the `.ml-xpane` under Properties (`resolveX` finds the object and spec, and prunes the gone ones). Variations: `openVariations` (a modal of `docPic` seeds).
+- Mirror's kaleidoscope has a `seam` option (default on): even segments and the rotation applied after folding (`uSeam` in tilefx.ts).
 - Resizable sections: `ui/splitter.ts` (`splitter(bar, {pair, dir, key, px})`, sizes in `sp.ml.*`), applied in
   `layoutViews`.
 - Gradients (whole app): `ui/gradient.ts` (inline editor, Gradient Editor window, Pick gradient via the server's
@@ -63,5 +66,4 @@ Run the server from `desktop/target/release/spserver` (build it with `cargo buil
 
 ## Open items
 
-- Material Lab's exposed settings and variations were skipped.
-- The kaleidoscope isn't seamless across tile edges.
+- None right now. Possible later: timing and size labels on node cards, a bypass toggle, a tile sampler, normal/height conversion nodes, anisotropic noises, sub-graphs.

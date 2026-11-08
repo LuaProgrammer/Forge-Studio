@@ -160,6 +160,12 @@ const OPS: Record<string, THREE.ShaderMaterial> = {
     void main(){ vec4 t = texture2D(uA, vUv);
       if(uMode > 7.5 && uMode < 8.5){ float d = distance(t.rgb, uC); float m = 1.0 - smoothstep(uP.x, uP.x + uP.y + 1e-4, d); gl_FragColor = vec4(vec3(m), 1.0); return; }
       gl_FragColor = vec4(f(t.r), f(t.g), f(t.b), 1.0); }`, { uA: T(), uMode: V(0), uP: { value: new THREE.Vector4() }, uQ: { value: new THREE.Vector4(0, 1, 0, 0) }, uC: { value: new THREE.Vector3() } }),
+  // curve: each channel through a 1024-step table (R, G, B: its curve after the master one), looked up and blended
+  curve: op(`uniform sampler2D uA, uL;
+    float lut(float v, int ch){ float k = clamp(v, 0.0, 1.0)*1023.0; float i0 = floor(k); float f = k - i0;
+      vec4 a = texture2D(uL, vec2((i0 + 0.5)/1024.0, 0.5)), b = texture2D(uL, vec2((min(i0 + 1.0, 1023.0) + 0.5)/1024.0, 0.5)); vec4 m = mix(a, b, f);
+      return ch == 0 ? m.r : ch == 1 ? m.g : m.b; }
+    void main(){ vec3 c = texture2D(uA, vUv).rgb; gl_FragColor = vec4(lut(c.r, 0), lut(c.g, 1), lut(c.b, 2), 1.0); }`, { uA: T(), uL: T() }),
   // blur along one direction (uDir: the whole length, in tile units)
   dblur: op(`uniform sampler2D uA; uniform vec2 uDir;
     void main(){ vec4 s = vec4(0.0); for(int i = 0; i < 32; i++){ s += texture2D(uA, vUv + uDir*(float(i)/31.0 - 0.5)); } gl_FragColor = s/32.0; }`, { uA: T(), uDir: V2() }),
@@ -455,6 +461,8 @@ export class Graph {
     } });
     return this.nodes.length - 1;
   }
+  /** A curve (`curve`: the master curve and R, G, B ones, each a list of [x, y] points): see `curveLut`. */
+  curve(a: number, curve: CurveSet | undefined, color: boolean) { return this.add('curve', { uA: a }, { uL: curveTex(curve, color) }, false); }
   dirBlur(a: number, angle: number, dist: number) { const r = angle * Math.PI / 180; return this.add('dblur', { uA: a }, { uDir: new THREE.Vector2(Math.cos(r) * dist, Math.sin(r) * dist) }); }
   dirWarp(a: number, by: number, angle: number, amount: number) { const r = angle * Math.PI / 180; return this.add('dwarp', { uA: a, uB: by }, { uDir: new THREE.Vector2(Math.cos(r) * amount, Math.sin(r) * amount) }); }
   emboss(a: number | undefined, height: number, o: { angle?: number; intensity?: number; hi?: string; lo?: string }) {
@@ -471,6 +479,32 @@ export class Graph {
   curvature(h: number, radius = 0.003, strength = 1) { return this.add('curv', { uA: h }, { uR: radius, uStr: strength }); }
 }
 /** sRGB hex as 0–1 numbers (kept in sRGB: the tiles are stored like image files). */
+// ---- curves: points → a smooth monotone line → a table the shader reads
+export type CurvePt = [number, number];
+export interface CurveSet { all?: CurvePt[]; r?: CurvePt[]; g?: CurvePt[]; b?: CurvePt[] }
+export const CURVE_DEF = (): CurvePt[] => [[0, 0], [1, 1]];
+/** Value of the smooth curve through `pts` (sorted by x) at x: monotone cubic (no overshoot between the points). */
+export function curveAt(pts: CurvePt[], x: number): number {
+  const n = pts.length; if (!n) return x; if (x <= pts[0][0]) return pts[0][1]; if (x >= pts[n - 1][0]) return pts[n - 1][1];
+  let i = 0; while (i < n - 2 && x > pts[i + 1][0]) i++;
+  const d: number[] = []; for (let k = 0; k < n - 1; k++) d.push((pts[k + 1][1] - pts[k][1]) / Math.max(1e-6, pts[k + 1][0] - pts[k][0]));
+  const m: number[] = new Array(n); m[0] = d[0]; m[n - 1] = d[n - 2];
+  for (let k = 1; k < n - 1; k++) m[k] = d[k - 1] * d[k] <= 0 ? 0 : (d[k - 1] + d[k]) / 2;
+  for (let k = 0; k < n - 1; k++) { if (d[k] === 0) { m[k] = 0; m[k + 1] = 0; } else { const a = m[k] / d[k], b = m[k + 1] / d[k], s = a * a + b * b; if (s > 9) { const t = 3 / Math.sqrt(s); m[k] = t * a * d[k]; m[k + 1] = t * b * d[k]; } } }
+  const h = pts[i + 1][0] - pts[i][0], t = (x - pts[i][0]) / h, t2 = t * t, t3 = t2 * t;
+  return (2 * t3 - 3 * t2 + 1) * pts[i][1] + (t3 - 2 * t2 + t) * h * m[i] + (-2 * t3 + 3 * t2) * pts[i + 1][1] + (t3 - t2) * h * m[i + 1];
+}
+const lutCache = new Map<string, THREE.DataTexture>();
+/** The curves as a 1024 × 1 float texture (R, G, B = each channel's curve applied after the master one). Kept for the same curves. */
+function curveTex(c: CurveSet | undefined, color: boolean): THREE.DataTexture {
+  const all = c?.all?.length ? c.all : CURVE_DEF(); const ch = [c?.r, c?.g, c?.b].map((x) => (color && x?.length ? x : CURVE_DEF()));
+  const key = JSON.stringify([all, ch]); let t = lutCache.get(key); if (t) return t;
+  const N = 1024, data = new Float32Array(N * 4);
+  for (let i = 0; i < N; i++) { const m = Math.max(0, Math.min(1, curveAt(all, i / (N - 1)))); for (let k = 0; k < 3; k++) data[i * 4 + k] = Math.max(0, Math.min(1, curveAt(ch[k], m))); data[i * 4 + 3] = 1; }
+  t = new THREE.DataTexture(data, N, 1, THREE.RGBAFormat, THREE.FloatType); t.minFilter = t.magFilter = THREE.NearestFilter; t.generateMipmaps = false; t.needsUpdate = true;
+  if (lutCache.size > 48) { const k0 = lutCache.keys().next().value!; lutCache.get(k0)!.dispose(); lutCache.delete(k0); }
+  lutCache.set(key, t); return t;
+}
 function hexSrgb(hex: string): [number, number, number] { const n = parseInt(hex.replace('#', '').padEnd(6, '0').slice(0, 6), 16); return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255]; }
 
 // ---------------------------------------------------------------- materials

@@ -261,7 +261,7 @@ export function createGraphView(host: GraphHost) {
   function lookMenu(anchor: HTMLElement) {
     document.querySelector('.gx-lookpop')?.remove();
     const set = (k: keyof Look, v: any) => { (look as any)[k] = v; try { localStorage.setItem('sp.graph.look', JSON.stringify(look)); } catch { /* */ } applyLook(); };
-    const colour = (k: keyof Look, label: string) => { const i = h('input', { type: 'color', value: look[k] as string }) as HTMLInputElement; i.addEventListener('input', () => set(k, i.value)); return h('label.gl-row', {}, h('span', { text: label }), i); };
+    const color = (k: keyof Look, label: string) => { const i = h('input', { type: 'color', value: look[k] as string }) as HTMLInputElement; i.addEventListener('input', () => set(k, i.value)); return h('label.gl-row', {}, h('span', { text: label }), i); };
     // the app's own sliders (drag, Shift for fine steps, type a value, reset to the preset's value)
     const range = (k: keyof Look, label: string, min: number, max: number, step: number, unit = '') => slider({
       label, min, max, step, get: () => look[k] as number, set: (v: number) => { set(k, v); requestAnimationFrame(() => { frames(); wires(); }); },
@@ -276,11 +276,11 @@ export function createGraphView(host: GraphHost) {
     const gridOn = h('input', { type: 'checkbox', checked: look.gridOn ? '' : undefined }) as HTMLInputElement; gridOn.addEventListener('change', () => set('gridOn', gridOn.checked));
     const pop = h('div.gx-lookpop', { role: 'dialog', 'aria-label': 'Graph settings' },
       h('div.gl-h', {}, h('b', { text: 'Graph settings' }), iconBtn('close', 'Close', () => pop.remove())), presets,
-      h('div.gl-sub', { text: 'Background' }), colour('bg', 'Color'), h('label.gl-row', {}, h('span', { text: 'Grid' }), gridOn), colour('grid', 'Grid lines'), range('gridA', 'Grid strength', 0, 0.5, 0.01),
-      h('div.gl-sub', { text: 'Nodes' }), colour('node', 'Body'), colour('title', 'Title bar'), colour('border', 'Border'), colour('text', 'Text'), colour('sel', 'Selected'),
+      h('div.gl-sub', { text: 'Background' }), color('bg', 'Color'), h('label.gl-row', {}, h('span', { text: 'Grid' }), gridOn), color('grid', 'Grid lines'), range('gridA', 'Grid strength', 0, 0.5, 0.01),
+      h('div.gl-sub', { text: 'Nodes' }), color('node', 'Body'), color('title', 'Title bar'), color('border', 'Border'), color('text', 'Text'), color('sel', 'Selected'),
       range('r', 'Corner roundness', 0, 16, 1, ' px'), range('bw', 'Border thickness', 0, 4, 0.5, ' px'),
       h('div.gl-sub', { text: 'Connectors' }), range('sock', 'Dot size', 8, 24, 1, ' px'),
-      h('div.gl-sub', { text: 'Wires' }), colour('wire', 'Gray values'), colour('wireC', 'Colors'), range('ww', 'Thickness', 1, 5, 0.1, ' px'));
+      h('div.gl-sub', { text: 'Wires' }), color('wire', 'Gray values'), color('wireC', 'Colors'), range('ww', 'Thickness', 1, 5, 0.1, ' px'));
     document.body.append(pop); const r = anchor.getBoundingClientRect();
     pop.style.top = r.bottom + 6 + 'px'; pop.style.left = Math.max(8, Math.min(innerWidth - pop.offsetWidth - 8, r.right - pop.offsetWidth)) + 'px';
     const away = (e: Event) => { if (!pop.contains(e.target as Node) && e.target !== anchor) { pop.remove(); document.removeEventListener('pointerdown', away, true); } };

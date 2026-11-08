@@ -1774,3 +1774,25 @@ body.ml-on .toolprops { visibility: hidden; overflow: hidden; min-height: 0; hei
 
 /* graph settings: SurfacePaint's own sliders, full width under the label rows */
 .gx-lookpop .sl { margin: 2px 0 4px; }
+
+/* the Curve node's editor */
+.cv-box { width: 100%; display: block; border: 1px solid var(--line); border-radius: 2px; cursor: crosshair; touch-action: none; outline: none; }
+.cv-box:focus-visible { border-color: var(--accent); }
+.cv-tabs { display: flex; gap: 2px; margin-bottom: 4px; }
+.cv-tab { flex: 1; padding: 3px 0; background: var(--field); border: 1px solid transparent; border-radius: 3px; color: var(--muted); font-size: 11px; }
+.cv-tab:hover { color: var(--text-hi); }
+.cv-tab.on { color: var(--cc, #fff); border-color: var(--cc, var(--accent)); background: #202020; }
+
+/* exposed settings */
+.ml-xpane { flex: 0 0 auto; max-height: 38%; border-top: 1px solid var(--line); }
+.ml-xpane[hidden] { display: none; }
+.ml-xpane .ml-ph .dim { margin-left: 8px; font-size: 10px; font-weight: 400; text-transform: none; letter-spacing: 0; }
+.xp-on { box-shadow: inset 2px 0 0 var(--accent); }
+
+/* variations */
+.ml-vars { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 8px 0; }
+.ml-var { display: flex; flex-direction: column; gap: 4px; padding: 4px; background: var(--panel2, var(--panel)); border: 1px solid var(--line); border-radius: 6px; color: var(--text); cursor: pointer; }
+.ml-var:hover { border-color: var(--accent); }
+.ml-var.cur { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.ml-var img, .ml-var .ml-noimg { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 4px; display: block; background: var(--bg); }
+.ml-var small { color: var(--muted); font-size: 11px; }

@@ -118,7 +118,7 @@ export async function encodePNG(rgba: Uint8ClampedArray | Uint8Array, w: number,
   return new Blob([sig, chunk('IHDR', ihdr), chunk('IDAT', z), chunk('IEND', new Uint8Array())], { type: 'image/png' });
 }
 
-/** Load an image file into a raw (non colour-managed) texture, row 0 = bottom. */
+/** Load an image file into a raw (non color-managed) texture, row 0 = bottom. */
 export async function imageTexture(blob: Blob, maxSize = 4096, repeat = false) {
   let bmp = await createImageBitmap(blob, { imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
   if (Math.max(bmp.width, bmp.height) > maxSize) {

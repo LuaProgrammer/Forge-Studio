@@ -135,18 +135,20 @@ void main(){
 
 // ---- mirror and kaleidoscope
 const mirrorMat = passMat(`${COMMON}
-uniform sampler2D uSrc; uniform float uMode, uSeg, uRot, uFlip; varying vec2 vUv;
+uniform sampler2D uSrc; uniform float uMode, uSeg, uRot, uFlip, uSeam; varying vec2 vUv;
 void main(){
   vec2 uv = vUv; bool f = uFlip > 0.5;
   if(uMode < 0.5 || (uMode > 1.5 && uMode < 2.5)){ if(f ? uv.x < 0.5 : uv.x > 0.5) uv.x = 1.0 - uv.x; }
   if(uMode > 0.5 && uMode < 2.5){ if(f ? uv.y < 0.5 : uv.y > 0.5) uv.y = 1.0 - uv.y; }
   if(uMode > 2.5){
-    vec2 d = uv - 0.5; float r = length(d); float seg = 6.2831853/max(uSeg, 2.0);
-    float a = mod(atan(d.y, d.x) - uRot, seg); if(a > seg*0.5) a = seg - a; a += uRot;
+    // seamless: an even number of segments with the fold's mirror lines on the tile's axes (so the left and right edges, and the
+    // top and bottom, see the same pattern); the rotation then only turns what is sampled
+    vec2 d = uv - 0.5; float r = length(d); float ns = uSeam > 0.5 ? 2.0*max(1.0, floor(uSeg*0.5 + 0.5)) : max(uSeg, 2.0); float seg = 6.2831853/ns;
+    float a = mod(atan(d.y, d.x) - (uSeam > 0.5 ? 0.0 : uRot), seg); if(a > seg*0.5) a = seg - a; a += uRot;
     uv = 0.5 + r*vec2(cos(a), sin(a));
   }
   gl_FragColor = texture2D(uSrc, WUV(uv));
-}`, { uSrc: { value: null }, uMode: { value: 0 }, uSeg: { value: 6 }, uRot: { value: 0 }, uFlip: { value: 0 }, uWrap: { value: 0 }, uN: { value: 1 } });
+}`, { uSrc: { value: null }, uMode: { value: 0 }, uSeg: { value: 6 }, uRot: { value: 0 }, uFlip: { value: 0 }, uSeam: { value: 1 }, uWrap: { value: 0 }, uN: { value: 1 } });
 
 // ---- working targets: exact float labels (one channel) and half-float boxes / distances, at most 2048 square
 const work = new Map<string, RT>();
@@ -177,7 +179,7 @@ export function runTileFx(kind: TileFx, p: Record<string, any>, src: THREE.Textu
     slopeMat.uniforms.uTx.value.set(1 / n, 1 / n); pass(slopeMat, out); slopeMat.uniforms.uSrc.value = null; slopeMat.uniforms.uSlope.value = null; return;
   }
   if (kind === 'mirror') {
-    setU(mirrorMat, { uSrc: src, uMode: p.mode ?? 0, uSeg: p.seg ?? 6, uRot: THREE.MathUtils.degToRad(p.rot ?? 0), uFlip: p.flip ? 1 : 0, uWrap: wrap, uN: n });
+    setU(mirrorMat, { uSrc: src, uMode: p.mode ?? 0, uSeg: p.seg ?? 6, uRot: THREE.MathUtils.degToRad(p.rot ?? 0), uFlip: p.flip ? 1 : 0, uSeam: p.seam === false ? 0 : 1, uWrap: wrap, uN: n });
     pass(mirrorMat, out); mirrorMat.uniforms.uSrc.value = null; return;
   }
   const w = Math.min(n, MAXW); const sp = w / n;   // shape-pass pixels per output pixel

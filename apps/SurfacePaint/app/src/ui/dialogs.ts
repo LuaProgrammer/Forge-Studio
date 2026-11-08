@@ -66,7 +66,7 @@ export async function newProjectForm(): Promise<{ el: HTMLElement; create: () =>
   nfmt.value = S.disp.normalFormat;
   let lastSplit = 'material'; try { lastSplit = localStorage.getItem('sp.split') || 'material'; } catch { /* */ }
   const split = h('select.sel', { 'aria-label': 'Texture sets', title: 'How the model is cut into texture sets. You can change it later in the Texture set list.' },
-    h('option', { value: 'material', text: 'One per material (like Substance)' }), h('option', { value: 'vcolor', text: 'One per vertex color (separate texture sets)' }), h('option', { value: 'whole', text: 'Whole model as one (Ctrl+drop materials onto vertex-colour parts)' })) as HTMLSelectElement;
+    h('option', { value: 'material', text: 'One per material (like Substance)' }), h('option', { value: 'vcolor', text: 'One per vertex color (separate texture sets)' }), h('option', { value: 'whole', text: 'Whole model as one (Ctrl+drop materials onto vertex-color parts)' })) as HTMLSelectElement;
   split.value = lastSplit;
   // advanced settings (remembered for the next new project)
   const NP0 = { start: 'base', baseColor: '#9a9ca1', baseRough: 0.55, baseMetal: 0, importTextures: true, unwrap: 'missing', bake: [] as string[], bakeSize: 1024, cameras: true, sym: 'off', exportSize: 0 };

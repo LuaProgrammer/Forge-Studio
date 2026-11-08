@@ -13,7 +13,7 @@ export interface GNodeDef {
   type: string; label: string; cat: 'Inputs' | 'Generators' | 'Adjust' | 'Channels' | 'Filters' | 'Blend' | 'Output'; icon: string; desc: string;
   ins: GIn[]; out: Sock | 'same' | null; params: PSpec[];
   /** Build into the engine graph: `i` holds the input nodes (undefined: not linked). */
-  build: (g: Graph, i: Record<string, number | undefined>, p: Record<string, any>) => number;
+  build: (g: Graph, i: Record<string, number | undefined>, p: Record<string, any>, ctx?: { color: boolean }) => number;
 }
 export interface GNode { id: number; type: string; x: number; y: number; p: Record<string, any>; name?: string }
 export interface GLink { from: number; to: number; in: string }
@@ -57,6 +57,8 @@ export const NODES: GNodeDef[] = [
     params: [num('lo', 'In black', 0, 0, 1), num('mid', 'In mid', 0.5, 0.01, 0.99, { title: 'Where the mid gray sits between the black and white points' }), num('hi', 'In white', 1, 0, 1),
       num('outLo', 'Out black', 0, 0, 1), num('outHi', 'Out white', 1, 0, 1), { k: 'inv', label: 'Invert', kind: 'bool', def: false }],
     build: (g, i, p) => g.levels2(grey(g, i.a), { lo: p.lo ?? 0, hi: p.hi ?? 1, mid: levelsMid(p), outLo: p.outLo ?? 0, outHi: p.outHi ?? 1, inv: !!p.inv }) },
+  { type: 'curve', label: 'Curve', cat: 'Adjust', icon: 'levels', desc: 'Reshape the values with a curve you draw (colors: all together, or red, green and blue each)', ins: [A], out: 'same',
+    params: [], build: (g, i, p, ctx) => g.curve(grey(g, i.a), p.curve, !!ctx?.color) },
   { type: 'autolevels', label: 'Auto levels', cat: 'Adjust', icon: 'levels', desc: 'Stretch the darkest value to black and the lightest to white', ins: [A], out: 'same', params: [], build: (g, i) => g.autoLevels(grey(g, i.a)) },
   { type: 'hscan', label: 'Histogram scan', cat: 'Adjust', icon: 'levels', desc: 'A mask from a gray: where it cuts (position) and how hard (contrast)', ins: [G], out: 'gray',
     params: [num('pos', 'Position', 0.5, 0, 1), num('con', 'Contrast', 0.5, 0, 1)], build: (g, i, p) => g.adj(grey(g, i.a), 0, [p.pos ?? 0.5, p.con ?? 0.5]) },
@@ -193,7 +195,8 @@ export function compileGraph(d: GraphDoc, g: Graph, want: number[] = []) {
       if (v != null && s.kind === 'gray' && outKind(d, l!.from) === 'color') v = g.levels(v, 0, 1, { ch: 4 });
       ins[s.k] = v;
     }
-    const r = def.build(g, ins, n.p); busy.delete(id); done.set(id, r); return r;
+    const first = def.ins[0] && linkInto(d, id, def.ins[0].k);
+    const r = def.build(g, ins, n.p, { color: !!first && outKind(d, first.from) === 'color' }); busy.delete(id); done.set(id, r); return r;
   };
   const out: Partial<Record<Ch | 'normal', number>> = {};
   const o = d.nodes.find((x) => x.type === 'output');
