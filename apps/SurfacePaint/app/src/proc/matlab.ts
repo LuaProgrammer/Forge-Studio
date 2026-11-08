@@ -42,6 +42,7 @@ import { setMaterialOpener, openProjectBlob } from '../io/project';
 import { pathKey } from '../io/recents';
 import { packMaterial, unpackMaterial } from './matfile';
 import type JSZip from 'jszip';
+import { splitter } from '../ui/splitter';
 export { TEMPLATES };
 
 type View = 'split' | '3d' | '2d';
@@ -57,6 +58,8 @@ const ML = {
   /** the tile view: centre, zoom and turn, like Texture Painting's 2D view (shared navigation, viewport/nav2d) */
   nav: { cx: 0.5, cy: 0.5, zoom: 0, rot: 0 } as Nav2D,
   /** the Graph layer whose graph is open in the editor (in place of the tile), and the node selected in it */
+  /** Bumped when another document opens (graph views are kept per document and graph, not per object: undo swaps the object). */
+  docN: 0,
   graphOf: null as number | null, gsel: null as number | null,
   /** the node whose settings are in Properties (a double-click; the selected one, gsel, shows in the 2D view) */
   gedit: null as number | null, nodeMaps: null as ProcMaps | null, nodeGrey: false,
@@ -245,13 +248,14 @@ export function mountMatLab(viewport: HTMLElement, main: HTMLElement, before: HT
   splitEl = h('div.ml-split', { hidden: true, title: 'Drag: left of the line is without the selected layer' }); ringEl = h('div.ml-ring', { hidden: true });
   el2d = h('div.ml-2d', { 'aria-label': 'The tile: wheel zooms, right or middle drag moves it (left drag too, unless you are painting), Alt + left drag turns it, F frames it' }, splitEl, ringEl, tabsEl);
   gview = createGraphView({
-    doc: () => graphLayer()?.p.graph ?? null, title: () => (isGraphDoc() ? ML.doc!.name : graphLayer()?.name || 'Graph'), seed: () => ML.doc?.seed ?? 0,
+    doc: () => graphLayer()?.p.graph ?? null, title: () => (isGraphDoc() ? ML.doc!.name : graphLayer()?.name || 'Graph'), seed: () => ML.doc?.seed ?? 0, key: () => ML.docN + ':' + ML.graphOf,
     touch, changed: () => { changed(); renderProps(); renderLayers(); },
     show: (id) => { if (ML.gsel === id) return; ML.gsel = id; nodePreview(); renderTop(); },
     edit: (id) => { ML.gedit = id; renderProps(); }, editing: () => ML.gedit, close: closeGraph,
     rename: (n) => { ML.gedit = n.id; renderProps(); gview.render(); setTimeout(() => (propsEl.querySelector('input.ml-nname') as HTMLInputElement | null)?.select(), 0); },
   });
-  overlay = h('div.ml-view', { hidden: true }, top, h('div.ml-area', {}, h('div.ml-pv', {}, el3d, h('div.ml-div'), el2d), gview.el), statEl);
+  const div3 = h('div.ml-div'), gdiv = h('div.ml-gdiv'), pv = h('div.ml-pv', {}, el3d, div3, el2d);
+  overlay = h('div.ml-view', { hidden: true }, top, h('div.ml-area', {}, pv, gdiv, gview.el), statEl);
   viewport.append(overlay);
   layersEl = h('div.ml-layers'); propsEl = h('div.ml-props');
   side = h('aside.ml-side', { hidden: true, 'aria-label': 'Material Lab layers and properties' },
@@ -260,6 +264,17 @@ export function mountMatLab(viewport: HTMLElement, main: HTMLElement, before: HT
       iconBtn('duplicate', 'Duplicate the layer (Ctrl+D)', () => duplicate()), iconBtn('trash', 'Delete the layer (Delete)', () => removeSel())), layersEl),
     h('section.ml-pane.ml-ppane', {}, h('div.ml-ph', {}, h('span', { text: 'PROPERTIES' })), propsEl));
   main.insertBefore(side, before);
+  // every section can be resized by dragging its edge (kept per layout)
+  const lpane = side.querySelector('.ml-lpane') as HTMLElement, ppane = side.querySelector('.ml-ppane') as HTMLElement;
+  const sdiv = h('div.ml-sdiv'), pdiv = h('div.ml-pdiv'); side.prepend(sdiv); lpane.after(pdiv);
+  const mode = () => (isGraphDoc() ? 'graph' : overlay.dataset.graph ? 'glayer' : 'lab');
+  const resized = () => { window.dispatchEvent(new Event('resize')); requestRender(); };
+  splits = [
+    splitter(div3, { pair: () => (ML.swap ? [el2d, el3d] : [el3d, el2d]), dir: () => 'h', key: () => `sp.ml.split.${mode()}${ML.swap ? '.swap' : ''}`, moved: resized }),
+    splitter(gdiv, { pair: () => (isGraphDoc() ? [gview.el, pv] : [pv, gview.el]), dir: () => (isGraphDoc() ? 'v' : 'h'), key: () => `sp.ml.gsplit.${mode()}`, moved: resized }),
+    splitter(sdiv, { pair: () => [side.previousElementSibling as HTMLElement, side], dir: () => 'h', key: () => `sp.ml.side.${isGraphDoc() ? 'graph' : 'lab'}`, px: { which: 'b', min: 240, max: () => Math.max(260, innerWidth * 0.6) }, moved: resized }),
+    splitter(pdiv, { pair: () => [lpane, ppane], dir: () => 'v', key: () => 'sp.ml.layersH', px: { which: 'a', min: 60, max: () => Math.max(80, side.clientHeight - 140) } }),
+  ];
   wireViews();
   setMaterialOpener(openMaterialFile);
   // Library materials dragged from the Assets panel become Material layers
@@ -404,7 +419,8 @@ function markMode() {
 function setView(v: typeof ML.view) { ML.view = v; keepView(); layoutViews(); renderTop(); requestRender(); }
 function swapViews() { ML.swap = !ML.swap; keepView(); if (ML.view !== 'split') ML.view = 'split'; layoutViews(); renderTop(); requestRender(); }
 const isGraphDoc = () => !!ML.doc?.graph;
-function layoutViews() { overlay.dataset.view = ML.view; if (ML.swap) overlay.dataset.swap = '1'; else delete overlay.dataset.swap; window.dispatchEvent(new Event('resize')); requestRender(); }
+let splits: { apply(): void }[] = [];
+function layoutViews() { splits.forEach((x) => x.apply()); overlay.dataset.view = ML.view; if (ML.swap) overlay.dataset.swap = '1'; else delete overlay.dataset.swap; window.dispatchEvent(new Event('resize')); requestRender(); }
 function updStat(n: number) { statEl.textContent = `${ML.buildMs} ms · ${n >= 1024 ? n / 1024 + 'K' : n}`; }
 
 // ---------------------------------------------------------------- layers list
@@ -969,7 +985,7 @@ export async function openMatLab(doc?: MatDoc | null, savedName: string | null =
   // another material in place of one with unsaved changes (open, or kept as the draft): ask first
   if (doc && !asked && !(await confirmMaterialDiscard())) return;
   const draft = doc ? null : loadDraft();
-  ML.doc = doc || draft?.doc || newDoc(); ML.savedName = doc ? savedName : draft?.saved ?? null;
+  ML.docN++; ML.doc = doc || draft?.doc || newDoc(); ML.savedName = doc ? savedName : draft?.saved ?? null;
   ML.file = doc ? file : draft?.file ?? null; ML.dirty = doc ? false : !!draft?.dirty;
   undoS.length = 0; redoS.length = 0;
   ML.graphOf = null; ML.gsel = null; delete overlay.dataset.graph;
@@ -1071,7 +1087,7 @@ async function confirmMaterialDiscard(): Promise<boolean> {
   const v = await modal('Save changes to ' + name + '?', '<p>The material you were making has changes that are not saved in a file.</p>',
     [{ label: 'Cancel', value: null }, { label: 'Don’t save', value: 'discard' }, { label: 'Save', value: 'save', primary: true }], { width: 420 });
   if (v === 'save') {
-    if (!ML.active) { const dr = loadDraft()!; ML.doc = dr.doc; ML.file = dr.file ?? null; ML.savedName = dr.saved; }
+    if (!ML.active) { const dr = loadDraft()!; ML.docN++; ML.doc = dr.doc; ML.file = dr.file ?? null; ML.savedName = dr.saved; }
     return saveFile();
   }
   return v === 'discard';

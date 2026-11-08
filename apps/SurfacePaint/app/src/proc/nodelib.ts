@@ -8,12 +8,13 @@ import { pixelsToCanvas } from '../gl/gpu';
 import { NODES, GENS, newNode, compileGraph, outKind, type GraphDoc } from './graph';
 import { genDefaults } from './stack';
 
-export interface NodeCard { key: string; name: string; cat: string; sub?: string; desc: string; icon: string }
+/** `ins` / `out`: whether it takes an input and gives an output (a wire dropped on nothing only offers the ones that fit). */
+export interface NodeCard { key: string; name: string; cat: string; sub?: string; desc: string; icon: string; ins: boolean; out: boolean }
 /** Every node there is: generators one by one, then the rest; the drag / add key is the node type or "gen:<id>". */
 export const NODE_CARDS: NodeCard[] = [
-  ...NODES.filter((n) => n.cat === 'Inputs').map((n) => ({ key: n.type, name: n.label, cat: 'Inputs', desc: n.desc, icon: n.icon })),
-  ...GENS.map((g) => ({ key: 'gen:' + g.id, name: g.name, cat: 'Generators', sub: g.cat, desc: g.desc, icon: 'gen' })),
-  ...NODES.filter((n) => n.cat !== 'Inputs' && n.cat !== 'Generators').map((n) => ({ key: n.type, name: n.label, cat: n.cat, desc: n.desc, icon: n.icon })),
+  ...NODES.filter((n) => n.cat === 'Inputs').map((n) => ({ key: n.type, name: n.label, cat: 'Inputs', desc: n.desc, icon: n.icon, ins: n.ins.length > 0, out: !!n.out })),
+  ...GENS.map((g) => ({ key: 'gen:' + g.id, name: g.name, cat: 'Generators', sub: g.cat, desc: g.desc, icon: 'gen', ins: false, out: true })),
+  ...NODES.filter((n) => n.cat !== 'Inputs' && n.cat !== 'Generators').map((n) => ({ key: n.type, name: n.label, cat: n.cat, desc: n.desc, icon: n.icon, ins: n.ins.length > 0, out: !!n.out })),
 ];
 export const NODE_MIME = 'application/x-sp-node';
 /** The categories down the library's left side (generators split into patterns and noises). */
@@ -88,29 +89,38 @@ export function createNodeLibrary(add: (key: string) => void) {
 // ---------------------------------------------------------------- quick search (Shift+A, Tab)
 let quick: HTMLElement | null = null;
 export function closeQuick() { quick?.remove(); quick = null; }
-/** A list of every node at (x, y): type to filter, arrows and Enter (or a click) to add one. */
-export function quickSearch(x: number, y: number, pick: (key: string) => void) {
+/** A list of every node at (x, y), by category: type to filter, arrows and Enter (or a click) to add one. `only`
+ *  keeps the nodes that fit (a wire from an output: ones that take an input; from an input: ones that give one). */
+export function quickSearch(x: number, y: number, pick: (key: string) => void, o: { only?: (c: NodeCard) => boolean; title?: string } = {}) {
   closeQuick();
   const input = h('input.nq-q', { type: 'search', placeholder: 'Add a node…', 'aria-label': 'Add a node' }) as HTMLInputElement;
   const list = h('div.nq-list', { role: 'listbox' });
-  const el = h('div.nq', { role: 'dialog', 'aria-label': 'Add a node' }, h('div.nq-top', {}, h('span', { html: icon('search', 12) }), input), list);
+  const el = h('div.nq', { role: 'dialog', 'aria-label': 'Add a node' }, o.title ? h('div.nq-title', { text: o.title }) : '', h('div.nq-top', {}, h('span', { html: icon('search', 12) }), input), list);
   quick = el; let at = 0; let shown: NodeCard[] = [];
   const done = (c?: NodeCard) => { closeQuick(); document.removeEventListener('pointerdown', away, true); if (c) pick(c.key); };
   const draw = () => {
     const words = input.value.toLowerCase().split(/\s+/).filter(Boolean);
     // names starting with what is typed first, then the rest that contain it
-    shown = NODE_CARDS.filter((c) => words.every((w) => (c.name + ' ' + c.cat + ' ' + (c.sub || '') + ' ' + c.desc).toLowerCase().includes(w)))
+    shown = NODE_CARDS.filter((c) => (!o.only || o.only(c)) && words.every((w) => (c.name + ' ' + c.cat + ' ' + (c.sub || '') + ' ' + c.desc).toLowerCase().includes(w)))
       .sort((a, b) => (words.length ? +!a.name.toLowerCase().startsWith(words[0]) - +!b.name.toLowerCase().startsWith(words[0]) : 0));
     at = Math.min(at, Math.max(0, shown.length - 1));
-    list.replaceChildren(...shown.map((c, i) => { const r = h('button.nq-it' + (i === at ? '.on' : ''), { type: 'button', role: 'option', title: c.desc }, picEl(c), h('span', { text: c.name }), h('small', { text: c.sub || c.cat }));
-      r.addEventListener('click', () => done(c)); r.addEventListener('pointermove', () => { if (at !== i) { at = i; list.querySelectorAll('.nq-it').forEach((x, j) => x.classList.toggle('on', j === at)); } }); return r; }));
+    // by category (a heading where it changes), unless a search puts the best names first
+    const rows: HTMLElement[] = []; let cat = '';
+    shown.forEach((c, i) => {
+      const g = c.cat === 'Generators' ? c.sub || c.cat : c.cat;
+      if (!words.length && g !== cat) { cat = g; rows.push(h('div.nq-h', { text: g })); }
+      const r = h('button.nq-it' + (i === at ? '.on' : ''), { type: 'button', role: 'option', title: c.desc, 'data-i': i }, picEl(c), h('span', { text: c.name }), h('small', { text: c.sub || c.cat }));
+      r.addEventListener('click', () => done(c)); r.addEventListener('pointermove', () => { if (at !== i) { at = i; mark(); } }); rows.push(r);
+    });
+    list.replaceChildren(...rows);
     if (!shown.length) list.append(h('div.nl-none', { text: 'No node called “' + input.value + '”' }));
   };
+  const mark = () => list.querySelectorAll<HTMLElement>('.nq-it').forEach((x) => x.classList.toggle('on', +x.dataset.i! === at));
   input.addEventListener('input', () => { at = 0; draw(); });
   input.addEventListener('keydown', (e) => {
     e.stopPropagation();
     if (e.key === 'Escape') { e.preventDefault(); done(); }
-    else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); at = Math.max(0, Math.min(shown.length - 1, at + (e.key === 'ArrowDown' ? 1 : -1))); list.querySelectorAll('.nq-it').forEach((x, j) => x.classList.toggle('on', j === at)); (list.children[at] as HTMLElement)?.scrollIntoView({ block: 'nearest' }); }
+    else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); at = Math.max(0, Math.min(shown.length - 1, at + (e.key === 'ArrowDown' ? 1 : -1))); mark(); list.querySelector<HTMLElement>(`.nq-it[data-i="${at}"]`)?.scrollIntoView({ block: 'nearest' }); }
     else if (e.key === 'Enter') { e.preventDefault(); if (shown[at]) done(shown[at]); }
   });
   const away = (e: Event) => { if (!el.contains(e.target as Node)) done(); };

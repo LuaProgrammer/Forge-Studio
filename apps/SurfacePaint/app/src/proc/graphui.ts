@@ -11,10 +11,13 @@ import { Graph, snapshot } from './engine';
 import { pixelsToCanvas } from '../gl/gpu';
 import { NODE_BY, newNode, nodeTitle, linkInto, makesLoop, outKind, compileGraph, type GraphDoc, type GNode, type GFrame } from './graph';
 import { genDefaults } from './stack';
-import { quickSearch, closeQuick, NODE_MIME } from './nodelib';
+import { quickSearch, closeQuick, NODE_MIME, NODE_CARDS } from './nodelib';
+import type { GLink } from './graph';
 
 export interface GraphHost {
   doc(): GraphDoc | null; title(): string; seed(): number;
+  /** Which graph this is (the view and selection stay with it through undo, which swaps the document object). */
+  key(): string;
   touch(): void; changed(): void;
   /** The node shown in the 2D view (the first one selected), or none. */
   show(id: number | null): void;
@@ -42,8 +45,8 @@ let look: Look = (() => { try { return { ...LOOKS.SurfacePaint, ...JSON.parse(lo
 const rgba = (hex: string, a: number) => { const n = parseInt(hex.slice(1), 16); return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`; };
 
 export function createGraphView(host: GraphHost) {
-  const views = new WeakMap<GraphDoc, View>();
-  const sels = new WeakMap<GraphDoc, Set<number>>();
+  const views = new Map<string, View>();
+  const sels = new Map<string, Set<number>>();
   const layer = h('div.gx-layer'); const frameLayer = h('div.gx-frames');
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('class', 'gx-wires');
   const temp = document.createElementNS('http://www.w3.org/2000/svg', 'path'); temp.setAttribute('class', 'gx-wire temp');
@@ -54,8 +57,8 @@ export function createGraphView(host: GraphHost) {
   const el = h('div.ml-gx', {}, head, stage);
   const cards = new Map<number, HTMLElement>();
   let lastPointer = { x: 0, y: 0 }; let frameSel: number | null = null;
-  const view = () => { const d = host.doc()!; let v = views.get(d); if (!v) { v = { x: 60, y: 80, z: 1 }; views.set(d, v); } return v; };
-  const sel = () => { const d = host.doc()!; let s = sels.get(d); if (!s) { s = new Set(); sels.set(d, s); } for (const id of [...s]) if (!d.nodes.some((n) => n.id === id)) s.delete(id); return s; };
+  const view = () => { const k = host.key(); let v = views.get(k); if (!v) { v = { x: 60, y: 80, z: 1 }; views.set(k, v); } return v; };
+  const sel = () => { const d = host.doc()!; const k = host.key(); let s = sels.get(k); if (!s) { s = new Set(); sels.set(k, s); } for (const id of [...s]) if (!d.nodes.some((n) => n.id === id)) s.delete(id); return s; };
   const first = () => { const s = sel(); return s.size ? [...s][0] : null; };
   // the grid moves and scales with the view: minor lines every GRID, major every 5
   const applyView = () => { const v = view(); layer.style.transform = `translate(${v.x}px, ${v.y}px) scale(${v.z})`; stage.style.setProperty('--gx-g', GRID * v.z + 'px'); stage.style.setProperty('--gx-G', GRID * 5 * v.z + 'px'); stage.style.setProperty('--gx-x', v.x + 'px'); stage.style.setProperty('--gx-y', v.y + 'px'); };
@@ -74,14 +77,16 @@ export function createGraphView(host: GraphHost) {
     const d = host.doc()!; const def = NODE_BY.get(n.type)!; const s = sel();
     const ins = def.ins.map((x) => {
       const l = linkInto(d, n.id, x.k);
-      return h('div.gx-in' + (l ? '.on' : '') + (x.opt ? '.opt' : ''), { 'data-k': x.k, title: x.label + (x.opt ? ' (optional)' : '') + (l ? ': drag away to unlink' : ': drop a wire here') },
-        h('span.gx-sock.' + (x.kind === 'any' ? (l ? outKind(d, l.from) : 'any') : x.kind)), h('span', { text: x.label }));
+      return h('div.gx-in' + (l ? '.on' : '') + (x.opt ? '.opt' : ''), { 'data-k': x.k },
+        h('span.gx-sock.gx-isock.' + (x.kind === 'any' ? (l ? outKind(d, l.from) : 'any') : x.kind), { title: x.label + (x.opt ? ' (optional)' : '') + (l ? ': drag away to unlink, right-click to disconnect' : ': drag out to add a node that feeds it, or drop a wire here') }), h('span.gx-inl', { text: x.label }));
     });
     const pic = h('canvas.gx-pic', { width: PIC, height: PIC }) as HTMLCanvasElement;
-    const out = def.out ? h('span.gx-out.gx-sock.' + outKind(d, n.id), { title: 'Drag to an input to link it' }) : null;
+    const ok = outKind(d, n.id);
+    const out = def.out ? h('span.gx-out.gx-sock.' + ok, { title: 'Drag to an input to link it (into nothing: add a node it feeds) · right-click: disconnect everything it feeds' }) : null;
+    const outLab = def.out ? h('span.gx-outl', { text: ok === 'color' ? 'Colour' : 'Grey' }) : null;
     const c = h('div.gx-node' + (s.has(n.id) ? '.on' : '') + (first() === n.id ? '.first' : '') + (host.editing() === n.id ? '.ed' : '') + (n.type === 'output' ? '.gx-output' : ''), { 'data-id': n.id },
       h('div.gx-title', {}, h('span', { html: icon(def.icon, 14) }), h('b', { text: nodeTitle(n) }), host.editing() === n.id ? h('span.gx-edmark', { html: icon('settings', 12), title: 'Its settings are in Properties' }) : ''),
-      h('div.gx-body', {}, ins.length ? h('div.gx-ins', {}, ...ins) : null, h('div.gx-picw', {}, pic, out)));
+      h('div.gx-body', {}, ins.length ? h('div.gx-ins', {}, ...ins) : null, h('div.gx-picw', {}, pic, out, outLab)));
     c.style.left = n.x + 'px'; c.style.top = n.y + 'px';
     return c;
   }
@@ -124,7 +129,7 @@ export function createGraphView(host: GraphHost) {
     const d = host.doc(); if (!d) return; const paths: string[] = []; const s = sel();
     for (const l of d.links) {
       const a = cards.get(l.from)?.querySelector('.gx-out'), b = cards.get(l.to)?.querySelector(`.gx-in[data-k="${l.in}"] .gx-sock`); if (!a || !b) continue;
-      paths.push(`<path class="gx-wire ${outKind(d, l.from)}${s.has(l.from) || s.has(l.to) ? ' hi' : ''}" d="${curve(sockPos(a), sockPos(b))}"/>`);
+      paths.push(`<path class="gx-wire ${outKind(d, l.from)}${s.has(l.from) || s.has(l.to) ? ' hi' : ''}${hotWire === l ? ' ins' : ''}" d="${curve(sockPos(a), sockPos(b))}"/>`);
     }
     svg.innerHTML = paths.join(''); svg.append(temp);
   }
@@ -161,7 +166,7 @@ export function createGraphView(host: GraphHost) {
 
   // ---------------------------------------------------------------- adding, linking, removing, grouping
   /** Add a node by its key (a node type, or "gen:<id>") at `at` (graph units; the middle of the view when not given). */
-  function addKey(key: string, at?: { x: number; y: number } | null, from?: number) {
+  function addKey(key: string, at?: { x: number; y: number } | null, from?: number, into?: { to: number; k: string }, onWire?: GLink | null) {
     const d = host.doc(); if (!d) return;
     if (key === 'output' && d.nodes.some((n) => n.type === 'output')) { select([d.nodes.find((n) => n.type === 'output')!.id]); return; }
     const p = at || (() => { const r = stage.getBoundingClientRect(); return toG(r.left + r.width / 2 - 75, r.top + r.height / 2 - 100); })();
@@ -169,10 +174,45 @@ export function createGraphView(host: GraphHost) {
     const x = snapTo(p.x, snapOn), y = snapTo(p.y, snapOn);
     const n = key.startsWith('gen:') ? newNode(d, 'gen', x, y, { gen: { id: key.slice(4), p: genDefaults(key.slice(4)) } }) : newNode(d, key, x, y);
     if (from != null) { const firstIn = NODE_BY.get(n.type)!.ins[0]; if (firstIn) link(from, n.id, firstIn.k, false); }
-    sel().clear(); sel().add(n.id); host.changed(); render(); host.show(n.id);
+    if (into && NODE_BY.get(n.type)!.out) { link(n.id, into.to, into.k, false); n.x = snapTo(n.x - 190, snapOn); }
+    sel().clear(); sel().add(n.id); render();
+    if (onWire !== undefined) { const L = onWire ?? wireAt(at); if (L) insertOnWire(n.id, L); }
+    host.changed(); render(); host.show(n.id);
   }
-  /** The quick search at a screen point; what is picked lands there (linked from `from`, when given). */
-  function addAt(cx: number, cy: number, from: number | null) { const at = toG(cx + 10, cy - 10); quickSearch(cx, cy, (key) => addKey(key, at, from ?? undefined)); }
+  /** The quick search at a screen point; what is picked lands there: fed by `from`, or feeding `into` (only the nodes
+   *  that fit are offered), or spliced into the wire `onWire`. */
+  function addAt(cx: number, cy: number, from: number | null, into?: { to: number; k: string }, onWire?: GLink) {
+    const at = toG(cx + 10, cy - 10);
+    const o = from != null ? { only: (c: any) => c.ins, title: 'Nodes that take an input' } : into ? { only: (c: any) => c.out, title: 'Nodes that give an output' } : onWire ? { only: (c: any) => c.ins && c.out, title: 'Put a node into this link' } : {};
+    quickSearch(cx, cy, (key) => addKey(key, onWire ? toG(cx - 70, cy - 60) : at, from ?? undefined, into, onWire), o);
+  }
+  // ---------------------------------------------------------------- wires: finding one, putting a node into one (like Blender)
+  /** The points of a link's wire (graph units), or null when its cards are not drawn. */
+  function wirePts(l: GLink) {
+    const a = cards.get(l.from)?.querySelector('.gx-out'), b = cards.get(l.to)?.querySelector(`.gx-in[data-k="${l.in}"] .gx-sock`); if (!a || !b) return null;
+    const p = sockPos(a), q = sockPos(b); const dx = Math.max(40, Math.abs(q.x - p.x) * 0.5); const pts: { x: number; y: number }[] = [];
+    for (let i = 0; i <= 32; i++) { const t = i / 32, u = 1 - t; pts.push({ x: u * u * u * p.x + 3 * u * u * t * (p.x + dx) + 3 * u * t * t * (q.x - dx) + t * t * t * q.x, y: u * u * u * p.y + 3 * u * u * t * p.y + 3 * u * t * t * q.y + t * t * t * q.y }); }
+    return pts;
+  }
+  /** The link whose wire passes under a point (graph units), within a few pixels. */
+  function wireAt(g: { x: number; y: number } | null | undefined, skip?: number): GLink | null {
+    const d = host.doc(); if (!d || !g) return null; const tol = 8 / view().z; let best: GLink | null = null, bd = tol;
+    for (const l of d.links) { if (skip != null && (l.from === skip || l.to === skip)) continue; const pts = wirePts(l); if (!pts) continue;
+      for (let i = 1; i < pts.length; i++) { const a = pts[i - 1], b = pts[i]; const vx = b.x - a.x, vy = b.y - a.y; const t = Math.max(0, Math.min(1, ((g.x - a.x) * vx + (g.y - a.y) * vy) / Math.max(1e-6, vx * vx + vy * vy))); const dd = Math.hypot(g.x - a.x - vx * t, g.y - a.y - vy * t); if (dd < bd) { bd = dd; best = l; } } }
+    return best;
+  }
+  /** Put node `id` into a link: its feeder into the node's first input that fits, the node into where the link went;
+   *  the cards after it move along to make room (like Blender's auto-offset). */
+  function insertOnWire(id: number, L: GLink) {
+    const d = host.doc()!; const n = d.nodes.find((x) => x.id === id); const def = n && NODE_BY.get(n.type); if (!n || !def || !def.out || !def.ins.length) return false;
+    if (makesLoop(d, L.from, id) || makesLoop(d, id, L.to)) return false;
+    const kind = outKind(d, L.from); const k = (def.ins.find((x) => !linkInto(d, id, x.k) && (x.kind === 'any' || x.kind === kind)) || def.ins.find((x) => !linkInto(d, id, x.k)) || def.ins[0]).k;
+    d.links = d.links.filter((x) => x !== L); d.links.push({ from: L.from, to: id, in: k }, { from: id, to: L.to, in: L.in });
+    // room: the card it now feeds (and everything after that) moves right when the new card overlaps it
+    const w = (cards.get(id)?.offsetWidth || 150) + 50; const to = d.nodes.find((x) => x.id === L.to)!; const need = n.x + w - to.x;
+    if (need > 0) { const shift = snapTo(need, snapOn) || need; const seen = new Set<number>(); const st = [to.id]; while (st.length) { const x = st.pop()!; if (seen.has(x)) continue; seen.add(x); for (const l of d.links) if (l.from === x) st.push(l.to); } for (const x of seen) { const q = d.nodes.find((y) => y.id === x); if (q) q.x += shift; } }
+    return true;
+  }
   function link(from: number, to: number, k: string, record = true) {
     const d = host.doc()!; if (makesLoop(d, from, to)) return false;
     if (record) host.touch();
@@ -255,8 +295,9 @@ export function createGraphView(host: GraphHost) {
       stage.addEventListener('pointermove', mv); stage.addEventListener('pointerup', up); return;
     }
     if (e.button !== 0) return;
-    // a wire from an output dot, or pulled off a linked input
-    const outDot = t.closest('.gx-out'); const inRow = t.closest('.gx-in') as HTMLElement | null;
+    // a wire from an output circle, pulled off a linked input's circle, or out of a free input's circle backwards
+    const outDot = t.closest('.gx-out'); const inSock = t.closest('.gx-isock'); const inRow = inSock ? (inSock.closest('.gx-in') as HTMLElement) : null;
+    if (inRow && !inRow.classList.contains('on')) { backWire(e, id!, inRow.dataset.k!, inSock!); return; }
     if (outDot || (inRow && inRow.classList.contains('on'))) {
       e.preventDefault(); e.stopPropagation(); stage.setPointerCapture(e.pointerId);
       let from = id!; let pulled: { to: number; k: string } | null = null;
@@ -313,8 +354,29 @@ export function createGraphView(host: GraphHost) {
     stage.addEventListener('pointermove', mv); stage.addEventListener('pointerup', up);
   });
   /** Move these cards with the pointer (snapping to the grid; Ctrl does the opposite of the magnet). */
+  /** A wire out of a free input, backwards: drop it on a card's output to link that card in, or on nothing to add a
+   *  node that feeds it (only nodes with an output are offered). */
+  function backWire(e: PointerEvent, to: number, k: string, sock: Element) {
+    e.preventDefault(); e.stopPropagation(); stage.setPointerCapture(e.pointerId); const d = host.doc()!;
+    const b = sockPos(sock); temp.setAttribute('class', 'gx-wire temp');
+    const overOut = (ev: PointerEvent) => { const t = document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null; const c = t?.closest('.gx-node') as HTMLElement | null; const id = c ? +c.dataset.id! : null; return id != null && id !== to && NODE_BY.get(d.nodes.find((n) => n.id === id)!.type)?.out ? id : null; };
+    const mv = (ev: PointerEvent) => {
+      const p = toG(ev.clientX, ev.clientY); const dx = Math.max(40, Math.abs(b.x - p.x) * 0.5); temp.setAttribute('d', `M${p.x},${p.y} C${p.x + dx},${p.y} ${b.x - dx},${b.y} ${b.x},${b.y}`);
+      stage.querySelectorAll('.gx-node.drop').forEach((x) => x.classList.remove('drop')); const o = overOut(ev); if (o != null && !makesLoop(d, o, to)) cards.get(o)?.classList.add('drop');
+    };
+    const up = (ev: PointerEvent) => {
+      stage.removeEventListener('pointermove', mv); stage.removeEventListener('pointerup', up); temp.setAttribute('d', ''); stage.querySelectorAll('.gx-node.drop').forEach((x) => x.classList.remove('drop'));
+      const o = overOut(ev); if (o != null) { if (link(o, to, k)) { host.changed(); render(); } return; }
+      const s = stage.getBoundingClientRect(); if (Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 6) return;
+      if (ev.clientX > s.left && ev.clientX < s.right && ev.clientY > s.top && ev.clientY < s.bottom) addAt(ev.clientX, ev.clientY, null, { to, k });
+    };
+    stage.addEventListener('pointermove', mv); stage.addEventListener('pointerup', up);
+  }
+  let hotWire: GLink | null = null;
   function drag(e: PointerEvent, ids: number[]) {
     const d = host.doc()!; stage.setPointerCapture(e.pointerId);
+    // one card with no links can go into a wire it is dropped on
+    const lone = ids.length === 1 && !d.links.some((l) => l.from === ids[0] || l.to === ids[0]) && (() => { const df = NODE_BY.get(d.nodes.find((x) => x.id === ids[0])!.type); return !!df?.out && !!df.ins.length; })();
     const ns = ids.map((id) => d.nodes.find((x) => x.id === id)!).filter(Boolean); const start = ns.map((n) => ({ n, x: n.x, y: n.y }));
     const x0 = e.clientX, y0 = e.clientY; let moved = false;
     const mv = (ev: PointerEvent) => {
@@ -324,9 +386,15 @@ export function createGraphView(host: GraphHost) {
       // the first card snaps; the others keep where they were from it
       const lead = start[0]; const nx = snapTo(lead.x + dx, sn) - lead.x, ny = snapTo(lead.y + dy, sn) - lead.y;
       for (const s of start) { s.n.x = Math.round(s.x + nx); s.n.y = Math.round(s.y + ny); const c = cards.get(s.n.id); if (c) { c.style.left = s.n.x + 'px'; c.style.top = s.n.y + 'px'; } }
+      hotWire = lone ? wireAt(toG(ev.clientX, ev.clientY), ids[0]) : null;
       frames(); wires();
     };
-    const up = () => { stage.removeEventListener('pointermove', mv); stage.removeEventListener('pointerup', up); if (moved) host.changed(); };
+    const up = () => {
+      stage.removeEventListener('pointermove', mv); stage.removeEventListener('pointerup', up);
+      const L = hotWire; hotWire = null;
+      if (moved && L && insertOnWire(ids[0], L)) { host.changed(); render(); return; }
+      if (moved) { host.changed(); wires(); }
+    };
     stage.addEventListener('pointermove', mv); stage.addEventListener('pointerup', up);
   }
   stage.addEventListener('wheel', (e) => {
@@ -340,14 +408,29 @@ export function createGraphView(host: GraphHost) {
     const t = (document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null) || (e.target as HTMLElement); const nodeEl = t.closest('.gx-node') as HTMLElement | null;
     if (nodeEl) { const id = +nodeEl.dataset.id!; host.edit(id); render(); return; }
     const fh = t.closest('.gx-fh'); if (fh) { const f = host.doc()!.frames?.find((x) => x.id === +(fh.closest('.gx-frame') as HTMLElement).dataset.fid!); if (f) renameFrame(f); return; }
+    const L = wireAt(toG(e.clientX, e.clientY)); if (L) { addAt(e.clientX, e.clientY, null, undefined, L); return; }
     addAt(e.clientX, e.clientY, null);
   });
   // nodes dragged in from the Nodes tab
   stage.addEventListener('dragover', (e) => { if (e.dataTransfer?.types.includes(NODE_MIME)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } });
-  stage.addEventListener('drop', (e) => { const k = e.dataTransfer?.getData(NODE_MIME); if (!k) return; e.preventDefault(); e.stopPropagation(); addKey(k, toG(e.clientX - 40, e.clientY - 20)); });
+  // dropped on a wire, it goes into it (when it takes an input and gives an output)
+  stage.addEventListener('drop', (e) => {
+    const k = e.dataTransfer?.getData(NODE_MIME); if (!k) return; e.preventDefault(); e.stopPropagation();
+    const c = NODE_CARDS.find((x) => x.key === k); const L = c?.ins && c.out ? wireAt(toG(e.clientX, e.clientY)) : null;
+    addKey(k, toG(e.clientX - 40, e.clientY - 20), undefined, undefined, L ?? undefined);
+  });
   stage.addEventListener('contextmenu', (e) => {
     e.preventDefault(); if ((stage as any)._panned) { (stage as any)._panned = false; return; }
-    const t = e.target as HTMLElement; const nodeEl = t.closest('.gx-node') as HTMLElement | null; const d = host.doc()!;
+    // what is under the pointer (a right press holds the pointer on the stage for panning)
+    const t = (document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null) || (e.target as HTMLElement); const nodeEl = t.closest('.gx-node') as HTMLElement | null; const d = host.doc()!;
+    // a circle: disconnect it (an input from its feeder; an output from everything it feeds)
+    const sock = t.closest('.gx-sock');
+    if (sock && nodeEl) {
+      const id = +nodeEl.dataset.id!; const k = (sock.closest('.gx-in') as HTMLElement | null)?.dataset.k;
+      const before = d.links.length; const keep = d.links.filter((l) => (k ? !(l.to === id && l.in === k) : l.from !== id));
+      if (keep.length !== before) { host.touch(); d.links = keep; host.changed(); render(); }
+      return;
+    }
     const fh = t.closest('.gx-frame') as HTMLElement | null;
     if (!nodeEl && fh) {
       const f = d.frames?.find((x) => x.id === +fh.dataset.fid!); if (!f) return;

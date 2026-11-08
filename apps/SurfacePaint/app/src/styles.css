@@ -1455,7 +1455,23 @@ body.ml-on .toolprops { visibility: hidden; overflow: hidden; min-height: 0; hei
 /* a Paint layer selected: the plain pointer with the brush ring, like Texture Painting (no hand) */
 .ml-3d.brushing, .ml-2d.brushing, .ml-3d.brushing:active, .ml-2d.brushing:active { cursor: default; }
 .ml-2d.panning, .ml-2d.turning { cursor: grabbing !important; }
-.ml-div { width: 1px; background: var(--line); }
+/* the edges between sections: a line that can be dragged (a wider band under the pointer) */
+.sp-split { position: relative; flex: none; background: var(--line); z-index: 5; }
+.sp-split[data-dir="h"] { width: 1px; cursor: col-resize; }
+.sp-split[data-dir="v"] { height: 1px; cursor: row-resize; }
+.sp-split::after { content: ''; position: absolute; inset: 0; }
+.sp-split[data-dir="h"]::after { left: -3px; right: -3px; }
+.sp-split[data-dir="v"]::after { top: -3px; bottom: -3px; }
+.sp-split:hover, .sp-split.drag { background: var(--accent); }
+.ml-gdiv { display: none; }
+.ml-view[data-graph] .ml-gdiv { display: block; }
+.ml-view[data-mode="graph"] .ml-gdiv { order: -1; }
+.ml-side { position: relative; }
+.ml-sdiv.sp-split { position: absolute; left: -1px; top: 0; bottom: 0; background: transparent; }
+.ml-sdiv.sp-split:hover, .ml-sdiv.sp-split.drag { background: var(--accent); }
+.ml-side[data-mode="graph"] .ml-pdiv { display: none; }
+.ml-pdiv.sp-split { background: transparent; margin-top: -1px; }
+.ml-pdiv.sp-split:hover, .ml-pdiv.sp-split.drag { background: var(--accent); }
 .ml-view[data-view="3d"] .ml-2d, .ml-view[data-view="3d"] .ml-div { display: none; }
 .ml-view[data-view="2d"] .ml-3d, .ml-view[data-view="2d"] .ml-div { display: none; }
 .ml-tabs { position: absolute; left: 0; right: 0; bottom: 0; display: flex; flex-wrap: wrap; gap: 2px; padding: 4px 6px; background: rgba(28,28,28,.92); border-top: 1px solid var(--line); cursor: default; }
@@ -1596,7 +1612,7 @@ body.ml-on .toolprops { visibility: hidden; overflow: hidden; min-height: 0; hei
 .ml-view[data-graph]:not([data-mode="graph"]) .ml-3d { flex: 1; }
 /* Material Graph (its own workspace): the graph on top, the 3D preview and the tile under it, like Designer; no layers */
 .ml-view[data-mode="graph"] .ml-area { flex-direction: column; }
-.ml-view[data-mode="graph"] .ml-gx { order: -1; flex: 1.45; border-bottom: 1px solid var(--line); }
+.ml-view[data-mode="graph"] .ml-gx { order: -2; flex: 1.45; border-bottom: 1px solid var(--line); }
 .ml-view[data-mode="graph"] .ml-pv { flex: 1; }
 .ml-view[data-mode="graph"] .gx-close { display: none; }
 .ml-side[data-mode="graph"] .ml-lpane { display: none; }
@@ -1631,7 +1647,7 @@ body.ml-on .toolprops { visibility: hidden; overflow: hidden; min-height: 0; hei
 .gx-edmark { color: var(--gx-sel, #4b95ee); opacity: 1 !important; }
 .gx-output .gx-title { background: color-mix(in srgb, var(--gx-title, #232323) 70%, #4b6aa0); }
 .gx-ins { padding: 4px 0 2px; }
-.gx-in { position: relative; display: flex; align-items: center; gap: 6px; height: 19px; padding-left: 12px; font-size: 11px; color: var(--gx-text, #ddd); opacity: .85; cursor: crosshair; }
+.gx-in { position: relative; display: flex; align-items: center; gap: 6px; height: 19px; padding-left: 12px; font-size: 11px; color: var(--gx-text, #ddd); opacity: .85; cursor: inherit; }
 .gx-in.opt span:last-child { opacity: .6; }
 .gx-in.drop { background: var(--accent-soft); color: var(--text-hi); }
 .gx-sock { width: 10px; height: 10px; border-radius: 50%; border: 2px solid #8b8b8b; background: #1c1c1c; flex: none; }
@@ -1645,6 +1661,18 @@ body.ml-on .toolprops { visibility: hidden; overflow: hidden; min-height: 0; hei
 .gx-out { position: absolute; right: -7px; top: 50%; margin-top: -7px; width: 14px; height: 14px; background: #8b8b8b; cursor: crosshair; }
 .gx-out.color { background: #d6a04a; }
 .gx-out:hover { box-shadow: 0 0 0 3px rgba(255,255,255,.15); }
+/* only the circles take wires; hovering one lights up its name */
+.gx-sock { cursor: crosshair; transition: box-shadow .08s; }
+.gx-isock:hover { box-shadow: 0 0 0 3px rgba(75,149,238,.35); }
+.gx-in:has(.gx-isock:hover) .gx-inl { color: var(--gx-sel, #4b95ee); opacity: 1; font-weight: 600; }
+.gx-outl { position: absolute; right: 10px; bottom: 9px; padding: 0 4px; font-size: 10px; border-radius: 2px; background: rgba(0,0,0,.55); color: #ccc; pointer-events: none; opacity: 0; transition: opacity .08s; }
+.gx-picw:has(.gx-out:hover) .gx-outl { opacity: 1; color: var(--gx-sel, #4b95ee); font-weight: 600; }
+/* the node whose settings are in Properties (double-clicked): a blue outline until another node is edited */
+.gx-node.ed { border-color: #3d8bff; box-shadow: 0 0 0 2px #3d8bff, 0 4px 14px rgba(0,0,0,.4); }
+.gx-node.ed.on.first { box-shadow: 0 0 0 3px #3d8bff, 0 4px 14px rgba(0,0,0,.4); }
+/* a card dragged over a wire: the wire it would go into */
+.gx-wire.ins { stroke: #fff; stroke-width: calc(var(--gx-ww, 2.2) + 2); }
+.gx-node.drop { box-shadow: 0 0 0 2px #fff, 0 4px 14px rgba(0,0,0,.4); }
 .ml-nname { flex: 1; min-width: 0; background: var(--field); border: 1px solid transparent; color: var(--text-hi); font: 600 13px var(--f-ui); padding: 2px 5px; border-radius: var(--r); }
 .ml-nname:focus { border-color: var(--accent); outline: none; }
 .gx-snap.on { color: var(--accent-hi); background: var(--accent-soft); }
@@ -1696,6 +1724,8 @@ body.ml-on .toolprops { visibility: hidden; overflow: hidden; min-height: 0; hei
 .nl-none { grid-column: 1 / -1; padding: 16px 6px; color: var(--faint); text-align: center; font-size: 12px; }
 /* the quick search (Shift+A) */
 .nq { position: fixed; z-index: 70; width: 250px; background: #2b2b2b; border: 1px solid #0c0c0c; border-radius: 5px; box-shadow: 0 12px 34px rgba(0,0,0,.55); padding: 4px; }
+.nq-title { padding: 3px 6px 5px; font-size: 11px; color: var(--accent-hi); font-weight: 600; }
+.nq-h { padding: 6px 6px 2px; font-size: 10px; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); }
 .nq-top { display: flex; align-items: center; gap: 6px; padding: 2px 4px 4px; color: var(--faint); }
 .nq-q { flex: 1; min-width: 0; background: var(--field); border: 1px solid var(--accent); border-radius: 3px; color: var(--text-hi); padding: 3px 6px; font: inherit; font-size: 12px; outline: none; }
 .nq-list { max-height: 360px; overflow: auto; scrollbar-width: thin; }
@@ -1723,6 +1753,7 @@ body.ml-on .toolprops { visibility: hidden; overflow: hidden; min-height: 0; hei
 .gw-pick .btn.on { background: var(--amber); color: #1d1405; }
 .gw-status { font-size: 11px; color: var(--muted); min-height: 14px; }
 /* picking a gradient off the screen: what the line has passed over so far */
-.gpk-panel { position: fixed; left: 50%; top: 14px; transform: translateX(-50%); display: flex; flex-direction: column; gap: 6px; align-items: center; pointer-events: none; }
+.gpk-hold { position: fixed; left: 0; top: 0; z-index: 10001; pointer-events: none; }
+.gpk-panel { z-index: 10001; position: fixed; left: 50%; top: 14px; transform: translateX(-50%); display: flex; flex-direction: column; gap: 6px; align-items: center; pointer-events: none; }
 .gpk-panel .scrpick-tip { position: static; transform: none; }
 .gpk-strip { width: 320px; height: 16px; border-radius: 3px; border: 1px solid #000; box-shadow: 0 2px 10px rgba(0,0,0,.5); background: #222; }
