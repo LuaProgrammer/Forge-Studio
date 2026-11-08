@@ -12,6 +12,7 @@ import { previewGeometry, previewTiling, ensurePreviewModel, previewOptions } fr
 import { h, bus, esc } from '../util';
 import { icon } from '../ui/icons';
 import { toast } from '../ui/toast';
+import { gradientEditor } from '../ui/gradient';
 import { slider, colorRow, selectRow, toggleRow, seg, showMenu, btn, iconBtn, note, modal } from '../ui/widgets';
 import { renderer, makeRT, readRT, pixelsToCanvas, pass, RT } from '../gl/gpu';
 import { passMat } from '../gl/shaders';
@@ -691,76 +692,8 @@ function refPicker(obj: Record<string, any>, k: string, defOut: RefOut | null, l
   if (defOut != null && cur()) out.push(selectRow('Use its', REF_OUTS, () => cur()!.out, (v) => { touch(); obj[k] = { ...cur()!, out: v }; changed(); }, 'Where that layer shows, its own pattern, or a channel of the material right after it'));
   return out;
 }
-/** Which colour of a gradient is selected (kept while the panel is drawn again). */
-const gradSel = new WeakMap<object, number>();
-const hexRgb = (x: string) => { const n = parseInt(x.replace('#', ''), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
-const rgbHex = (c: number[]) => '#' + c.map((v) => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, '0')).join('');
-/** The colour of a gradient at `t` (for a new colour put on the bar). */
-function gradAt(stops: [number, string][], t: number) {
-  const s = stops.slice().sort((a, b) => a[0] - b[0]);
-  if (t <= s[0][0]) return s[0][1]; if (t >= s[s.length - 1][0]) return s[s.length - 1][1];
-  for (let i = 1; i < s.length; i++) if (t <= s[i][0]) { const a = hexRgb(s[i - 1][1]), b = hexRgb(s[i][1]); const f = (t - s[i - 1][0]) / Math.max(1e-6, s[i][0] - s[i - 1][0]); return rgbHex(a.map((v, j) => v + (b[j] - v) * f)); }
-  return s[s.length - 1][1];
-}
-/** A gradient editor like Inkscape's: the big bar with an arrow under each colour. Double-click the bar to put a
- *  colour there; click an arrow to pick it, drag it along to move it, down off the bar (or Delete) to take it away.
- *  The picked colour's swatch sits beside its position slider. */
-function stopsEditor(obj: Record<string, any>, k: string): HTMLElement {
-  const stops: [number, string][] = obj[k] || (obj[k] = [[0, '#000000'], [1, '#ffffff']]);
-  let sel = Math.min(gradSel.get(stops) ?? 0, stops.length - 1);
-  const fill = h('div.gd-fill'); const bar = h('div.gd-bar', { title: 'Double-click to add a colour here' }, fill); const marks = h('div.gd-marks');
-  const row = h('div.gd-row');
-  const box = h('div.gd', { tabindex: 0, 'aria-label': 'Gradient: arrows mark the colours; Delete removes the picked one' });
-  let hint: HTMLElement | null = null;
-  const paint = () => {
-    const s = stops.slice().sort((a, b) => a[0] - b[0]); if (hint) hint.textContent = `${stops.length} colours · double-click the bar to add`;
-    fill.style.background = `linear-gradient(90deg, ${s.map(([t, c]) => `${c} ${(t * 100).toFixed(2)}%`).join(', ')})`;
-    marks.replaceChildren(...stops.map(([t, c], i) => {
-      const m = h('div.gd-mk' + (i === sel ? '.on' : ''), { title: `${c} at ${t.toFixed(3)} · drag to move, down to remove` }, h('i')); (m.firstChild as HTMLElement).style.background = c; m.style.left = t * 100 + '%';
-      m.addEventListener('pointerdown', (e) => grab(e, i, m)); return m;
-    }));
-  };
-  const pick = (i: number) => { sel = i; gradSel.set(stops, i); paint(); drawRow(); };
-  const remove = (i: number) => { if (stops.length <= 2) { toast('A gradient needs two colours at least'); return; } touch(); stops.splice(i, 1); pick(Math.max(0, Math.min(i, stops.length - 1))); changed(); };
-  /** Drag an arrow along the bar (Shift: steps of 0.05); far below it, it lets go of the colour. */
-  const grab = (e: PointerEvent, i: number, m: HTMLElement) => {
-    e.preventDefault(); e.stopPropagation(); box.focus({ preventScroll: true }); if (sel !== i) pick(i);
-    const mk = marks.children[i] as HTMLElement; mk.setPointerCapture(e.pointerId); const r = marks.getBoundingClientRect(); let moved = false, gone = false;
-    const mv = (ev: PointerEvent) => {
-      if (!moved) { moved = true; touch(); }
-      let t = Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width)); if (ev.shiftKey) t = Math.round(t * 20) / 20;
-      gone = stops.length > 2 && ev.clientY - r.bottom > 30; mk.classList.toggle('gone', gone);
-      stops[i][0] = +t.toFixed(4); mk.style.left = t * 100 + '%'; const s = stops.slice().sort((a, b) => a[0] - b[0]);
-      fill.style.background = `linear-gradient(90deg, ${s.map(([q, c]) => `${c} ${(q * 100).toFixed(2)}%`).join(', ')})`; changed(); drawRow();
-    };
-    const up = () => { mk.removeEventListener('pointermove', mv); mk.removeEventListener('pointerup', up); if (gone) remove(i); else paint(); };
-    mk.addEventListener('pointermove', mv); mk.addEventListener('pointerup', up); void m;
-  };
-  bar.addEventListener('dblclick', (e) => {
-    if (stops.length >= 16) { toast('A gradient holds 16 colours at most'); return; }
-    const r = bar.getBoundingClientRect(); const t = +Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)).toFixed(4);
-    touch(); stops.push([t, gradAt(stops, t)]); pick(stops.length - 1); changed();
-  });
-  box.addEventListener('keydown', (e) => {
-    if (e.target !== box) return;
-    if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); e.stopPropagation(); remove(sel); }
-    else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); e.stopPropagation(); touch(); stops[sel][0] = +Math.max(0, Math.min(1, stops[sel][0] + (e.key === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 0.05 : 0.01))).toFixed(4); paint(); drawRow(); changed(); }
-  });
-  /** The picked colour: its swatch, then its position. */
-  const drawRow = () => {
-    const sp = stops[sel]; if (!sp) return;
-    row.replaceChildren(colorRow('', () => sp[1], (v) => { touch(); sp[1] = v; paint(); changed(); }, { title: 'This colour' }),
-      slider({ label: 'Position', compact: true, min: 0, max: 1, step: 0.001, get: () => sp[0], set: (v: number) => { touch(); sp[0] = v; paint(); changed(); } }),
-      iconBtn('trash', stops.length > 2 ? 'Remove this colour (Delete)' : 'A gradient needs two colours at least', () => remove(sel)));
-  };
-  hint = h('span.gd-hint');
-  const tools = h('div.gd-tools', {}, hint, h('div.grow'),
-    btn('Reverse', () => { touch(); for (const sp of stops) sp[0] = +(1 - sp[0]).toFixed(4); paint(); drawRow(); changed(); }, 'small ghost', 'Flip the gradient end to end'),
-    btn('Even', () => { touch(); const o = stops.map((sp, i) => ({ sp, i })).sort((a, b) => a.sp[0] - b.sp[0]); o.forEach((x, j) => (x.sp[0] = +(j / Math.max(1, o.length - 1)).toFixed(4))); paint(); drawRow(); changed(); }, 'small ghost', 'Space the colours out evenly'));
-  paint(); drawRow();
-  box.append(bar, marks, row, tools);
-  return box;
-}
+/** A gradient setting: the app's gradient editor (ui/gradient.ts), with this workspace's undo and rebuild. */
+function stopsEditor(obj: Record<string, any>, k: string): HTMLElement { return gradientEditor(obj, k, { touch, changed: () => changed() }, { smooth: true, title: (() => { const n = isGraphDoc() && ML.gedit != null ? (graphLayer()?.p.graph as GraphDoc | undefined)?.nodes.find((x) => x.id === ML.gedit) : undefined; return n ? nodeTitle(n) : selLayer()?.name; })() }); }
 function genBlock(ref: { id: string; p: Record<string, any> }, label: string): HTMLElement[] {
   const g = GEN_BY.get(ref.id) || GENS[0];
   const pick = h('button.ml-genpick', { type: 'button', title: 'Choose another generator', onclick: (e: Event) => pickGen(e.currentTarget as HTMLElement, (id) => { touch(); ref.id = id; ref.p = genDefaults(id); changed(); renderProps(); }) },

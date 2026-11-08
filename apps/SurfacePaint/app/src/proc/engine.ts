@@ -107,10 +107,10 @@ const OPS: Record<string, THREE.ShaderMaterial> = {
       else if(uMode == 6.0) r = mix(2.0*a*b, 1.0 - 2.0*(1.0-a)*(1.0-b), step(0.5, a)); else if(uMode == 7.0) r = 1.0 - (1.0-a)*(1.0-b);
       gl_FragColor = vec4(clamp(mix(a, r, k).rgb, 0.0, 1.0), 1.0); }`, { uA: T(), uB: T(), uM: T(), uHasM: V(0), uAmt: V(1), uMode: V(0) }),
   // grey → colour through up to 6 stops (sRGB colours, positions 0–1)
-  gradmap: op(`uniform sampler2D uA; uniform vec4 uS[16]; uniform float uN;
+  gradmap: op(`uniform sampler2D uA; uniform vec4 uS[16]; uniform float uN, uSm;
     void main(){ float v = texture2D(uA, vUv).r; vec3 c = uS[0].rgb;
-      for(int i = 1; i < 16; i++){ if(float(i) >= uN) break; float t = clamp((v - uS[i-1].a)/max(uS[i].a - uS[i-1].a, 1e-5), 0.0, 1.0); if(v >= uS[i-1].a) c = mix(uS[i-1].rgb, uS[i].rgb, t); }
-      gl_FragColor = vec4(c, 1.0); }`, { uA: T(), uS: { value: Array.from({ length: 16 }, () => new THREE.Vector4()) }, uN: V(2) }),
+      for(int i = 1; i < 16; i++){ if(float(i) >= uN) break; float t = clamp((v - uS[i-1].a)/max(uS[i].a - uS[i-1].a, 1e-5), 0.0, 1.0); t = mix(t, t*t*(3.0-2.0*t), uSm); if(v >= uS[i-1].a) c = mix(uS[i-1].rgb, uS[i].rgb, t); }
+      gl_FragColor = vec4(c, 1.0); }`, { uA: T(), uS: { value: Array.from({ length: 16 }, () => new THREE.Vector4()) }, uN: V(2), uSm: V(0) }),
   // colour variation: hue / saturation / value shifted by a grey map (0.5: none)
   hsv: op(`uniform sampler2D uA, uB; uniform vec3 uAmt;
     vec3 rgb2hsv(vec3 c){ vec4 K=vec4(0.,-1./3.,2./3.,-1.); vec4 p=mix(vec4(c.bg,K.wz),vec4(c.gb,K.xy),step(c.b,c.g)); vec4 q=mix(vec4(p.xyw,c.r),vec4(c.r,p.yzx),step(p.x,c.r)); float d=q.x-min(q.w,q.y); return vec3(abs(q.z+(q.w-q.y)/(6.*d+1e-10)),d/(q.x+1e-10),q.x); }
@@ -351,10 +351,11 @@ export class Graph {
   blend(a: number, b: number, mode = 0, amount = 1, mask?: number) { return this.add('blend', mask != null ? { uA: a, uB: b, uM: mask } : { uA: a, uB: b }, { uHasM: mask != null ? 1 : 0, uAmt: amount, uMode: mode }); }
   mix(a: number, b: number, mask: number, amount = 1) { return this.blend(a, b, 0, amount, mask); }
   /** Grey to colour through stops: [[0, '#hex'], [1, '#hex']] (up to 6). */
-  gradmap(a: number, stops: [number, string][]) {
+  /** A grey map through a gradient; `smooth` eases into and out of each key (0: straight lines between them). */
+  gradmap(a: number, stops: [number, string][], smooth = 0) {
     const s = stops.slice(0, 16).map(([t, hex]) => { const c = hexSrgb(hex); return new THREE.Vector4(c[0], c[1], c[2], t); });
     while (s.length < 16) s.push(s[s.length - 1].clone());
-    return this.add('gradmap', { uA: a }, { uS: s, uN: Math.min(16, stops.length) }, false);
+    return this.add('gradmap', { uA: a }, { uS: s, uN: Math.min(16, stops.length), uSm: Math.max(0, Math.min(1, +smooth || 0)) }, false);
   }
   /** Colour variation from a grey map: hue (turns), saturation and value amounts. */
   vary(color: number, by: number, hue = 0, sat = 0, val = 0) { return this.add('hsv', { uA: color, uB: by }, { uAmt: new THREE.Vector3(hue, sat, val) }, false); }

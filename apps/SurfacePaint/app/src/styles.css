@@ -1705,3 +1705,24 @@ body.ml-on .toolprops { visibility: hidden; overflow: hidden; min-height: 0; hei
 .nq-it.on small { color: rgba(255,255,255,.75); }
 .nq-it .nl-pic { width: 20px; height: 20px; border-radius: 2px; }
 .nq-it .nl-pic svg { width: 12px; height: 12px; }
+
+/* ---------------------------------------------------------------- the Gradient Editor window (ui/gradient.ts) */
+.gd-barw { display: flex; flex-direction: column; }
+.gd-bar.big { height: 44px; }
+.gw { position: fixed; z-index: 65; width: 420px; max-height: calc(100vh - 40px); display: flex; flex-direction: column; background: var(--panel); border: 1px solid #0b0b0b; border-radius: 6px; box-shadow: 0 18px 50px rgba(0,0,0,.55); outline: none; }
+.gw-h { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 6px 0 10px; background: var(--head); border-bottom: 1px solid var(--line); border-radius: 6px 6px 0 0; cursor: move; user-select: none; font-size: 12px; }
+.gw-h b { color: var(--text-hi); font-weight: 600; }
+.gw-h > span { color: var(--accent-hi); display: grid; }
+.gw-body { padding: 10px 12px 12px; overflow: auto; display: flex; flex-direction: column; gap: 6px; }
+.gw-tools { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.gw-sub { margin-top: 6px; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.gw-pos { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px; }
+/* the colour picker, in place (not a popup) */
+.cpk.gw-cpk { position: static; box-shadow: none; border: 1px solid #141414; width: auto; }
+.gw-pick { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px; }
+.gw-pick .btn.on { background: var(--amber); color: #1d1405; }
+.gw-status { font-size: 11px; color: var(--muted); min-height: 14px; }
+/* picking a gradient off the screen: what the line has passed over so far */
+.gpk-panel { position: fixed; left: 50%; top: 14px; transform: translateX(-50%); display: flex; flex-direction: column; gap: 6px; align-items: center; pointer-events: none; }
+.gpk-panel .scrpick-tip { position: static; transform: none; }
+.gpk-strip { width: 320px; height: 16px; border-radius: 3px; border: 1px solid #000; box-shadow: 0 2px 10px rgba(0,0,0,.5); background: #222; }

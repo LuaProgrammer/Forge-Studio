@@ -58,11 +58,12 @@ export async function pickScreenColor(live?: (hex: string) => void): Promise<str
   } catch { return null; } finally { done = true; cover.remove(); }
 }
 
-/** Open the picker beside `anchor`; `input` is the colour input it edits. */
-export function openColorPicker(input: HTMLInputElement, anchor: HTMLElement = input) {
-  open?.close();
+/** The picker's body, for the popup and for other windows that show it in place (the Gradient Editor): it edits
+ *  `input`'s value (sending its 'input' / 'change' events). `sync()` reads the input again after it was changed
+ *  from outside; `commit()` sends the final 'change'. */
+export function colorPanel(input: HTMLInputElement, o: { cls?: string } = {}) {
   let [hh, s, v] = rgbToHsv(...hexToRgb(input.value || '#ffffff'));
-  const start = input.value;
+  let start = input.value;
   const mode = (): Mode => (MODES.includes(PREFS.colorMode as Mode) ? (PREFS.colorMode as Mode) : 'rgb');
   const sv = h('div.cpk-sv', {}, h('div.cpk-sv-knob'));
   const hue = h('div.cpk-hue', {}, h('div.cpk-hue-knob'));
@@ -72,7 +73,7 @@ export function openColorPicker(input: HTMLInputElement, anchor: HTMLElement = i
   const drop = h('button.ib.mini', { type: 'button', title: 'Pick a colour from anywhere on the screen', html: icon('picker', 14) });
   const modeBtn = h('button.cpk-mode', { type: 'button', title: 'Switch the sliders: RGB, HSV, HSL (remembered)' });
   const rows = h('div.cpk-rows');
-  const el = h('div.cpk', { role: 'dialog', 'aria-label': 'Colour' }, sv, h('div.cpk-mid', {}, drop, h('div.cpk-sws', {}, swOld, swNew), hue), rows, h('div.cpk-foot', {}, hexIn, modeBtn));
+  const el = h('div.cpk' + (o.cls || ''), { role: 'dialog', 'aria-label': 'Colour' }, sv, h('div.cpk-mid', {}, drop, h('div.cpk-sws', {}, swOld, swNew), hue), rows, h('div.cpk-foot', {}, hexIn, modeBtn));
   const hex = () => rgbToHex(...hsvToRgb(hh, s, v));
   // a final value (eyedropper, typed hex, the old swatch) is also sent as 'input': colour rows apply on 'input' and
   // only close the undo step on 'change', so a 'change' alone was dropped and the colour went back when the picker closed
@@ -142,6 +143,14 @@ export function openColorPicker(input: HTMLInputElement, anchor: HTMLElement = i
   });
   swOld.addEventListener('click', () => { [hh, s, v] = rgbToHsv(...hexToRgb(start)); draw(); emit(true); });
   buildRows(); draw();
+  const sync = () => { start = input.value; swOld.style.background = start; [hh, s, v] = rgbToHsv(...hexToRgb(input.value || '#ffffff')); draw(); };
+  return { el, sync, commit: () => emit(true), start: () => start, value: hex };
+}
+/** Open the picker beside `anchor`; `input` is the colour input it edits. */
+export function openColorPicker(input: HTMLInputElement, anchor: HTMLElement = input) {
+  open?.close();
+  const P = colorPanel(input); const el = P.el; const start = P.start();
+  const emit = (final: boolean) => { if (final) P.commit(); };
   document.body.appendChild(el);
   const r = anchor.getBoundingClientRect(); const pw = el.offsetWidth, ph = el.offsetHeight;
   el.style.left = clamp(r.left, 8, innerWidth - pw - 8) + 'px';

@@ -408,7 +408,7 @@ function applyFilter(g: Graph, L: MLayer, s: St, mask: number | undefined, R: Re
     }
     case 'colorize': {
       const v = readCh(g, s, p.srcCh || 'height');
-      put('color', g.gradmap(v, (p.stops || [[0, '#000000'], [1, '#ffffff']]).slice().sort((a: any, b: any) => a[0] - b[0]))); break;
+      put('color', g.gradmap(v, (p.stops || [[0, '#000000'], [1, '#ffffff']]).slice().sort((a: any, b: any) => a[0] - b[0]), p.stopsSmooth || 0)); break;
     }
     case 'levels': {
       const c = (p.chan || 'height') as Ch; let v = g.levels(s[c], p.lo ?? 0, p.hi ?? 1, { gamma: p.gamma ?? 1, invert: !!p.inv, ch: c === 'color' ? 4 : 0 });

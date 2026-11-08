@@ -51,7 +51,7 @@ export const NODES: GNodeDef[] = [
   { type: 'grayscale', label: 'Greyscale', cat: 'Adjust', icon: 'levels', desc: 'The brightness of a colour', ins: [C], out: 'gray', params: [], build: (g, i) => g.levels(i.a ?? g.constant('#808080'), 0, 1, { ch: 4 }) },
   { type: 'gradmap', label: 'Gradient map', cat: 'Adjust', icon: 'palette', desc: 'Colour a grey value through a gradient', ins: [G], out: 'color',
     params: [{ k: 'stops', label: 'Gradient', kind: 'stops', def: [[0, '#2a2420'], [1, '#c8b8a0']] }],
-    build: (g, i, p) => g.gradmap(grey(g, i.a), (p.stops || [[0, '#000000'], [1, '#ffffff']]).slice().sort((a: any, b: any) => a[0] - b[0])) },
+    build: (g, i, p) => g.gradmap(grey(g, i.a), (p.stops || [[0, '#000000'], [1, '#ffffff']]).slice().sort((a: any, b: any) => a[0] - b[0]), p.stopsSmooth || 0) },
   { type: 'hsl', label: 'Hue / saturation', cat: 'Adjust', icon: 'palette', desc: 'Shift a colour', ins: [C], out: 'color', params: lp('hsl'), build: (g, i, p) => g.vary(i.a ?? g.constant('#808080'), g.constant(1), (p.hue ?? 0) * 2, p.sat ?? 0, p.val ?? 0) },
   { type: 'vary', label: 'Colour variation', cat: 'Adjust', icon: 'gen', desc: 'Uneven colour, from a noise (or the grey you link into By)', ins: [C, { k: 'by', label: 'By', kind: 'gray', opt: true }], out: 'color',
     params: lp('variation', ['rough']), build: (g, i, p) => g.vary(i.a ?? g.constant('#808080'), i.by ?? g.noise(p.scale || 4, 6, 0.55, p.seed || 0), p.hue ?? 0, p.sat ?? 0, p.val ?? 0) },

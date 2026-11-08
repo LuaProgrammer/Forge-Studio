@@ -42,6 +42,9 @@ Run the server from `desktop/target/release/spserver` (build it with `cargo buil
   (Properties, `ML.gedit`); multi-select, frames (`GraphDoc.frames`), look presets (`LOOKS`, paint bucket) in
   `graphui.ts`; the Nodes tab and Shift+A quick search in `proc/nodelib.ts`. The dock switches to Material Graph's
   own layout (`setDockApp('graph')`, panels with `app: 'graph'` live only there; stored as `sp.dock.graph`).
+- Gradients (whole app): `ui/gradient.ts` (inline editor, Gradient Editor window, Pick gradient via the server's
+  `/api/screen-color` + `/api/screen-pick`, `fitGradient`); smoothness is `<key>Smooth` beside the stops, the engine's
+  `gradmap(a, stops, smooth)`. The colour picker's body is `colorPanel` in `ui/colorpicker.ts`, also for in-place use.
 - Start screen (`ui/startscreen.ts`): workspaces down the left (`WORKSPACES`), content on the right.
 - Shared filters in `gl/tilefx.ts` (Slope blur, Per-tile variation, Grow/shrink, Bevel, Mirror) are in both
   workspaces.
