@@ -54,6 +54,7 @@ Run the server from `desktop/target/release/spserver` (build it with `cargo buil
   the `sp-graph-pics` event).
 - Curve node (`curve` in graph.ts; `Graph.curve` in engine.ts): its points live in `n.p.curve = {all?, r?, g?, b?}` (lists of `[x, y]`), baked into a 1024-wide float LUT (monotone cubic, `curveAt`); `build` gets `ctx.color` (the first input is a color link) for per-channel curves. The editor is `curveEditor` in matlab.ts.
 - Exposed settings: `MatDoc.exposed` (`{uid, node?, gen?, k}`), set by right-clicking a `controls()` row (`markExposable`; `controls` takes an `XCtx`), shown by `renderSettings` in the `.ml-xpane` under Properties (`resolveX` finds the object and spec, and prunes the gone ones). Variations: `openVariations` (a modal of `docPic` seeds).
+- `n2h` (Height from normal): one engine pass that sums the normal's slope along 8 lines (24 taps each) out to `reach`.
 - Mirror's kaleidoscope has a `seam` option (default on): even segments and the rotation applied after folding (`uSeam` in tilefx.ts).
 - Blender-style graph editing (graphui.ts, near `link`): `GNode.mute` (bypass: `muteLink` in graph.ts feeds `compileGraph` and `outKind`) and `hide`; the `reroute` node (its card is drawn small in `card()`); `toggleMute`, `toggleHide`, `dissolve`, `copy`/`paste` (module-level `clip`), `grab` (`grabEnd` holds the keys while it runs), `connect` (F), `selectLinked`, `cutLinks` (Ctrl+right drag), `addReroute` (wire right-click menu). Home frames the graph (F is Blender's make links now).
 - Resizable sections: `ui/splitter.ts` (`splitter(bar, {pair, dir, key, px})`, sizes in `sp.ml.*`), applied in
@@ -67,4 +68,4 @@ Run the server from `desktop/target/release/spserver` (build it with `cargo buil
 
 ## Open items
 
-- None right now. Possible later: timing and size labels on node cards, a tile sampler, a height-from-normal node, anisotropic noises, sub-graphs.
+- None right now. Possible later: a tile sampler node, sub-graphs, per-card timing (the header shows the whole build's time: `buildMs`), Library materials that keep their source and exposed settings (the Library stores baked maps, so exposed settings only work in the editors).

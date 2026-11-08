@@ -133,6 +133,8 @@ export const NODES: GNodeDef[] = [
   { type: 'reroute', label: 'Reroute', cat: 'Channels', icon: 'dot', desc: 'A dot on a wire to bend it round other cards: what comes in goes out unchanged', ins: [{ k: 'a', label: 'In', kind: 'any' }], out: 'same', params: [], build: (g, i) => i.a ?? g.constant(0.5) },
   { type: 'normal', label: 'Normal from height', cat: 'Filters', icon: 'meshmaps', desc: 'A normal map from a height', ins: [{ k: 'a', label: 'Height', kind: 'gray' }], out: 'color',
     params: [num('str', 'Strength', 1, 0, 8)], build: (g, i, p) => g.normal(grey(g, i.a), p.str ?? 1) },
+  { type: 'n2h', label: 'Height from normal', cat: 'Filters', icon: 'meshmaps', desc: 'A height worked out from a normal map: good for the shapes, the very large areas stay flat. Give it the strength the normal was made with', ins: [{ k: 'a', label: 'Normal', kind: 'color' }], out: 'gray',
+    params: [num('str', 'Strength', 1, 0.05, 8), num('reach', 'Reach', 0.25, 0.02, 0.5, { title: 'How far it looks around each pixel (as a share of the tile)' })], build: (g, i, p) => g.n2h(i.a ?? g.constant('#8080ff'), p.str ?? 1, p.reach ?? 0.25) },
   // blend
   { type: 'blend', label: 'Blend', cat: 'Blend', icon: 'paintLayer', desc: 'Put one over another, through a mask if you link one', ins: [{ k: 'a', label: 'Background', kind: 'any' }, { k: 'b', label: 'Foreground', kind: 'any' }, { k: 'm', label: 'Mask', kind: 'gray', opt: true }], out: 'same',
     params: [sel('mode', 'Blend mode', 0, BLENDS), num('amount', 'Opacity', 1, 0, 1)],

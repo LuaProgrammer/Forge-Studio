@@ -129,6 +129,14 @@ const OPS: Record<string, THREE.ShaderMaterial> = {
   normal: op(`uniform sampler2D uA; uniform float uStr, uTx;
     void main(){ float hx = texture2D(uA, vUv + vec2(uTx, 0.0)).r - texture2D(uA, vUv - vec2(uTx, 0.0)).r; float hy = texture2D(uA, vUv + vec2(0.0, uTx)).r - texture2D(uA, vUv - vec2(0.0, uTx)).r;
       vec2 g = vec2(hx, hy)/(2.0*uTx)*uStr*0.02; vec3 n = normalize(vec3(-g, 1.0)); gl_FragColor = vec4(n*0.5 + 0.5, 1.0); }`, { uA: T(), uStr: V(1), uTx: V(0.001) }),
+  // height from a normal map: the slope read from the normal is summed along 8 lines out to a reach, and the heights
+  // along each line are averaged (a good guess for the shapes, not for the very large areas: those stay flat)
+  n2h: op(`uniform sampler2D uA; uniform float uStr, uR;
+    void main(){ float acc = 0.0;
+      for(int k = 0; k < 8; k++){ float a = float(k)*0.785398; vec2 d = vec2(cos(a), sin(a));
+        for(int j = 0; j < 24; j++){ float t = (float(j) + 0.5)/24.0*uR; vec3 n = texture2D(uA, vUv + d*t).rgb*2.0 - 1.0; vec2 g = -n.xy/max(n.z, 0.2);
+          acc -= dot(g, d)*(uR/24.0)*(1.0 - (float(j) + 0.5)/24.0); } }
+      gl_FragColor = vec4(vec3(clamp(0.5 + acc/8.0*50.0/uStr, 0.0, 1.0)), 1.0); }`, { uA: T(), uStr: V(1), uR: V(0.25) }),
   // occlusion from height: how much higher the surroundings are
   ao: op(`uniform sampler2D uA; uniform float uR, uStr;
     void main(){ float h = texture2D(uA, vUv).r; float o = 0.0;
@@ -446,6 +454,7 @@ export class Graph {
   vary(color: number, by: number, hue = 0, sat = 0, val = 0) { return this.add('hsv', { uA: color, uB: by }, { uAmt: new THREE.Vector3(hue, sat, val) }, false); }
   slopeBlur(a: number, by: number, amount: number) { return this.add('slope', { uA: a, uB: by }, { uAmt: amount }); }
   normal(h: number, strength: number) { return this.add('normal', { uA: h }, { uStr: strength }, false); }
+  n2h(n: number, strength: number, reach: number) { return this.add('n2h', { uA: n }, { uStr: Math.max(0.05, strength), uR: reach }, false); }
   ao(h: number, radius = 0.01, strength = 1) { return this.add('ao', { uA: h }, { uR: radius, uStr: strength }, false); }
   /** One of Designer's adjustments (see the `adj` pass): `p`, `q` its numbers. */
   adj(a: number, mode: number, p: number[] = [], q: number[] = [0, 1], c?: string) { const v = c ? hexSrgb(c) : [0, 0, 0]; return this.add('adj', { uA: a }, { uMode: mode, uP: new THREE.Vector4(p[0] ?? 0, p[1] ?? 0, p[2] ?? 0, p[3] ?? 0), uQ: new THREE.Vector4(q[0] ?? 0, q[1] ?? 1, 0, 0), uC: new THREE.Vector3(...v) }); }

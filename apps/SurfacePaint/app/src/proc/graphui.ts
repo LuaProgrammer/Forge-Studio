@@ -112,7 +112,7 @@ export function createGraphView(host: GraphHost) {
   }
   function render() {
     const d = host.doc(); if (!d) return;
-    head.replaceChildren(h('span.gx-crumb', { html: icon('nodes', 14) }), h('b', { text: host.title() }), h('span.dim', { text: `${d.nodes.length} nodes` + (sel().size > 1 ? ` · ${sel().size} selected` : '') }), h('div.grow'),
+    head.replaceChildren(h('span.gx-crumb', { html: icon('nodes', 14) }), h('b', { text: host.title() }), h('span.dim', { text: dimText() }), h('div.grow'),
       h('button.ib.gx-snap' + (snapOn ? '.on' : ''), { type: 'button', 'aria-pressed': String(snapOn), title: 'Snap the cards to the grid (hold Ctrl while dragging for the opposite)', html: icon('magnet', 15), onclick: () => { snapOn = !snapOn; try { localStorage.setItem('sp.graph.snap', snapOn ? '1' : '0'); } catch { /* */ } render(); } }),
       h('button.ib.gx-lookb', { type: 'button', title: 'Graph settings: colors, grid, corners, connectors and wires', html: icon('settings', 15), onclick: (e: MouseEvent) => lookMenu(e.currentTarget as HTMLElement) }),
       iconBtn('plus', 'Add a node (Shift+A)', (e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); addAt(r.left - 240, r.bottom + 4, null); }), iconBtn('frame', 'Frame the graph (Home) · the selected cards (numpad .)', () => frame()),
@@ -126,7 +126,7 @@ export function createGraphView(host: GraphHost) {
     const s = sel(); const f = first();
     for (const [id, c] of cards) { c.classList.toggle('on', s.has(id)); c.classList.toggle('first', id === f); }
     frameLayer.querySelectorAll('.gx-frame').forEach((x) => x.classList.toggle('on', +(x as HTMLElement).dataset.fid! === frameSel));
-    const dim = head.querySelector('.dim'); if (dim) dim.textContent = `${host.doc()!.nodes.length} nodes` + (s.size > 1 ? ` · ${s.size} selected` : '');
+    const dim = head.querySelector('.dim'); if (dim) dim.textContent = dimText();
     wires(); host.show(f);
   }
   function select(ids: number[], add = false) { const s = sel(); if (!add) s.clear(); for (const id of ids) s.add(id); frameSel = null; markSel(); }
@@ -158,7 +158,8 @@ export function createGraphView(host: GraphHost) {
     if (oi != null) items.push({ i: oi, grey: built.out.color == null });
     if (!items.length) return;
     let px: Map<number, Uint8Array>;
-    try { px = snapshot(g, items, PIC); } catch { return; }
+    const t0 = performance.now(); try { px = snapshot(g, items, PIC); } catch { return; }
+    buildMs = Math.round(performance.now() - t0); const dim = head.querySelector('.dim'); if (dim) dim.textContent = dimText();
     const put = (id: number, i: number | undefined) => {
       const cv = cards.get(id)?.querySelector('canvas.gx-pic') as HTMLCanvasElement | null; const p = i != null ? px.get(i) : undefined; if (!cv) return;
       if (p) picPx.set(id, p); else picPx.delete(id);
@@ -263,6 +264,9 @@ export function createGraphView(host: GraphHost) {
     sel().clear(); for (const id of map.values()) sel().add(id); host.changed(); render();
   }
   /** G (or Shift+D, which copies first): the selected cards follow the pointer until a click puts them down (Esc or a right click: back). */
+  /** The graph's size in the header: nodes, how many are selected, and how long the last picture build took. */
+  let buildMs = 0;
+  const dimText = () => `${host.doc()?.nodes.length ?? 0} nodes` + (sel().size > 1 ? ` · ${sel().size} selected` : '') + (buildMs ? ` · ${buildMs} ms` : '');
   let grabEnd: ((ok: boolean) => void) | null = null;
   function grab() {
     if (grabEnd) return;
