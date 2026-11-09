@@ -276,6 +276,13 @@ export function rich(html: string): string {
 }
 /** An empty panel's message, centered with a faint icon (like Substance's empty panels). */
 export const emptyState = (ic: string, title: string, text = '') => h('div.empty-st', {}, h('span.empty-ic', { html: icon(ic, 30) }), h('b', { text: title }), text ? h('span', { text }) : '');
+/** Help as bullet points (each item rich text, like note()); an optional first line above them. */
+export const tips = (items: string[], lead = '') => h('div.tips', {}, ...(lead ? [h('p.note.dim', { html: rich(lead) })] : []), h('ul.tips-l', {}, ...items.map((t) => h('li', { html: rich(t) }))));
+/** Keys written plainly as keycaps: "Ctrl+Shift+G", "Alt+right drag", "Ctrl+C / V" (words starting lowercase stay
+ *  text: gestures such as drag, click, wheel). */
+export const kb = (spec: string) => spec.split(/( \/ | or | · |, )/).map((part, i) => (i % 2 ? part : part.split('+').map((t) => (/^[a-z]/.test(t) ? t : '<kbd>' + t + '</kbd>')).join('+'))).join('');
+/** Controls as a two-column list: the keys or gesture on the left, what it does on the right. */
+export const keyRows = (rows: [string, string][]) => h('dl.keyrows', {}, ...rows.flatMap(([k, d]) => [h('dt', { html: k.includes('<') ? k : kb(k) }), h('dd', { html: rich(d) })]));
 export const note = (html: string, cls = '') => h('p.note' + (cls ? '.' + cls.trim().split(/[\s.]+/).join('.') : ''), { html: rich(html) });
 
 // ---------------------------------------------------------------- modal dialog

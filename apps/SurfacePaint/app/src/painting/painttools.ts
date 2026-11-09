@@ -7,7 +7,7 @@ import { getTex } from '../core/textures';
 import { library } from '../io/library';
 import { api } from '../io/api';
 import { bus, h } from '../util';
-import { slider, toggleRow, seg, section, note, btn, sub } from '../ui/widgets';
+import { slider, toggleRow, seg, section, note, tips, keyRows, btn, sub } from '../ui/widgets';
 
 import { ASSET_MIME } from '../layers/layerspanel';
 import { icon } from '../ui/icons';
@@ -44,7 +44,7 @@ function stencilSections(rerender: () => void): HTMLElement[] {
   const grid = list.length ? h('div.agrid', {}, ...list.slice(0, 120).map((a) => h('button.acell' + (P.id === a.id ? '.on' : ''), { type: 'button', title: a.name, onclick: () => setStencilImage(a) }, h('img', { src: a.url, alt: '', loading: 'lazy', onerror: (ev: Event) => (ev.target as HTMLElement).parentElement?.remove() })))) : note('Put images in <span class="mono">Library\\Decals</span>, or load a file.', 'dim');
   return [
     section('Projection', [
-      note('The image sits over the 3D view; painting puts it on the model where the brush goes. Hold <b>S</b>: left drag moves it, right drag scales, middle drag turns it. Base color comes from the image; the other channels from the material tab.', 'dim'),
+      tips(['Base color comes from the image; the other channels from the material tab.'], 'The image sits over the 3D view; painting puts it on the model where the brush goes.'), keyRows([['S+left drag', 'Move the image'], ['S+right drag', 'Scale it'], ['S+middle drag', 'Turn it']]),
       slot, h('div.row', {}, btn('Load an image file…', () => file.click(), 'small'), file), grid,
       sub('Placement'),
       slider({ label: 'Scale', min: 0.05, max: 3, def: S0.stencil.scale, get: () => P.scale, set: (v) => { P.scale = v; bus.emit('stencil'); }, fmt: (v) => v.toFixed(2) + '×' }),
@@ -82,7 +82,7 @@ export function mountStencilOverlay() {
 export function paintToolSections(rerender: () => void): HTMLElement[] {
   if (S.tool === 'stencil') return stencilSections(rerender);
   if (S.tool === 'clone') return [section('Clone', [
-    note('<b>Ctrl+click</b> the model to choose where to copy from, then paint: what is under the source point (all the layers, as you see it) is copied to where you paint. Works in texture space, so source and target should be on similar UV islands.', 'dim'),
+    tips(['<b>Ctrl+click</b> the model to choose where to copy from.', 'Then paint: what is under the source point (all the layers, as you see it) is copied to where you paint.', 'It works in texture space, so source and target should be on similar UV islands.']),
     toggleRow('Aligned', () => S.clone.aligned, (v) => { S.clone.aligned = v; }, 'On: the source moves with you between strokes. Off: every stroke starts again from the source point.'),
     note(PT.cloneSrc ? 'Source set.' : 'No source yet.', PT.cloneSrc ? 'ok-t' : 'warn-t'),
     PT.cloneSrc ? h('div.row', {}, btn('Forget the source', () => { PT.cloneSrc = null; PT.cloneOff = null; bus.emit('tool'); rerender(); }, 'small ghost')) : null,
@@ -112,7 +112,7 @@ function particleSections(rerender: () => void): HTMLElement[] {
   const beh = P.behave;
   return [
     section('Physical brush', [
-      note('Like Substance’s physical brushes: an <b>emitter</b> throws particles (from the camera, from above, off the surface or right on it); when they reach the model a <b>receiver</b> takes over and paints as it flows, sticks, bounces, crawls or spreads. They keep going after you let go.', 'dim'),
+      tips(['An <b>emitter</b> throws particles: from the camera, from above, off the surface or right on it.', 'When they reach the model, a <b>receiver</b> takes over and paints as it flows, sticks, bounces, crawls or spreads.', 'They keep going after you let go.'], 'Like Substance’s physical brushes:'),
       grid,
       h('div.row', {}, btn('Restore preset defaults', () => pick(P.preset), 'small ghost')),
       S2('Particle size', 'size', 0.05, 2, { fmt: (v) => v.toFixed(2) + '×', title: 'Relative to the brush size' }),

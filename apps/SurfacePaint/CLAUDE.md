@@ -81,6 +81,8 @@ Run the server from `desktop/target/release/spserver` (build it with `cargo buil
 - Built-in procedurals as graphs: `proc/proc2graph.ts` `procToGraph(id, params)` runs a `ProcDef.build` against a `Recorder` (one method per engine call the materials use; a Proxy throws `Unsupported` for others), adds extract nodes where a color meets a gray input (the engine reads red, the graph would take brightness), lays cards out by depth, and finds Parameters by re-tracing with each setting changed (`findParams`: values that follow it exactly). Opened by `openBuiltinGraph` (matlab.ts; bus `matgraph-open-builtin`) from the start screen, shelf.ts and properties.ts. The gens `cells`, `bricks`, `weave`, `dots` have `ch` (`chOut`/`pickCh` in stack.ts; -1 all channels). Test: every built-in compares pixel-identical to its graph (`mlTest.procToGraph`). A new engine call in materials.ts needs a Recorder method.
 - Space out: `spaceOut(ids?, record)` in graphui.ts (pairwise push-apart along the smaller overlap, unselected cards fixed, real card sizes from the DOM; gap = `look.pad` % of the mean card width, `Look.pad` default 35, −60…150; a negative gap first scales the movable cards toward their center by the largest per-pair factor that keeps that overlap, slider in the look menu's *Spacing*); in the card and background menus, and run after `openBuiltinGraph` (no undo step).
 
+- Help text: `tips(items, lead?)` (bullets) and `keyRows([[keys, what]])` (two columns; `kb('Ctrl+Shift+G')` writes the keycaps, lowercase words stay text) in ui/widgets.ts; write new help that way instead of long `note()` paragraphs.
+
 ## Open items
 
 - None right now. Possible later: sub-graphs, per-card timing (the header shows the whole build's time: `buildMs`).

@@ -11,7 +11,7 @@ import { exportRoblox, exportGLB, MAPS, exportBase, exportTarget, saveExportTarg
 import { VAR, forEachVariant } from '../layers/variants';
 import { library, loadLibrary } from '../io/library';
 import { h, esc, fmtAgo, fmtBytes, bus } from '../util';
-import { modal, btn, colorRow, slider, sub, note, selectRow, toggleRow } from './widgets';
+import { modal, btn, colorRow, slider, sub, note, tips, selectRow, toggleRow } from './widgets';
 import { THEMES, themeSwatch } from './theme';
 import { PREFS, PREFS_DEFAULT, setPrefs, resetPrefs } from '../core/prefs';
 import { commands, keysOf, shortcutEditor, resetKeys } from './shortcuts';
@@ -127,7 +127,7 @@ export async function newProjectForm(): Promise<{ el: HTMLElement; create: () =>
       h('span.np-l', { text: 'Texture sets' }), split,
     ),
     adv,
-    h('p.note', { html: 'A <b>texture set</b> is a part painted with its own layers and exported as its own maps. Split by material or by vertex color to texture parts separately, or keep the whole model as one: then hold <b>Ctrl</b> while dropping a material on the model to put it only on the part (vertex color or material) under the cursor, like Substance Painter. You can switch later; the layers come along. Pick a file by path (Select) and it reloads when you export it again from Blender.' }),
+    tips(['<b>Split</b> by material or by vertex color to texture parts separately.', '<b>One set</b> for the whole model: hold <b>Ctrl</b> while dropping a material on the model to put it only on the part (vertex color or material) under the cursor, like Substance Painter.', 'You can switch later; the layers come along.', 'Pick a file by path (Select) and it reloads when you export it again from Blender.'], 'A <b>texture set</b> is a part painted with its own layers and exported as its own maps.'),
   );
   const create = async (): Promise<boolean> => {
   try {

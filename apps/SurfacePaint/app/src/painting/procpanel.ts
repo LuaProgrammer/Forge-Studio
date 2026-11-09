@@ -4,7 +4,7 @@ import { h, bus } from '../util';
 import { badge } from '../ui/badges';
 import { S, S0 } from '../core/state';
 import { PROC_DEFS, PROC_GROUPS, procDef, newProc, renderProcCanvas, displayUrl, type ProcBrush, type ProcKind } from './procbrush';
-import { slider, seg, toggleRow, note, btn, refreshWidgets } from '../ui/widgets';
+import { slider, seg, toggleRow, note, tips, btn, refreshWidgets } from '../ui/widgets';
 import { icon } from '../ui/icons';
 import * as C from '../ui/commands';
 
@@ -65,7 +65,7 @@ export function openProcSettings(anchor: HTMLElement) {
     kids.push(h('div.sub-h', { text: 'Height' }),
       seg([{ v: false, l: 'Raised', icon: 'raised', title: 'Sticks out of the surface' }, { v: true, l: 'Sunk', icon: 'sunk', title: 'Goes into the surface' }], () => S.brush.stampSunk, (v) => { S.brush.stampSunk = v; C.applyStampHeight(); }, 'Direction'),
       slider({ label: 'Depth', min: 0.02, max: 1, def: S0.brush.stampDepth, get: () => S.brush.stampDepth, set: (v) => { S.brush.stampDepth = v; C.applyStampHeight(); }, fmt: (v) => Math.round(v * 100) + '%', title: 'How far it sticks out or goes in' }),
-      note('Stamps paint the Height channel; the app turns height into normal detail. If it looks too faint in the material view, raise <b>Height → normal</b> in Texture set settings (it sets how strongly all height shows). Turn on other channels in Material to color the stamp too.', 'dim'));
+      tips(['Stamps paint the Height channel; the app turns height into normal detail.', 'Too faint in the material view? Raise <b>Height → normal</b> in Texture set settings (it sets how strongly all height shows).', 'Turn on other channels in Material to color the stamp too.']));
   }
   kids.push(toggleRow('Stamp mode: one per click', () => S.brush.stamp, (v) => { S.brush.stamp = v; bus.emit('brush'); }, 'Each click places one stamp; drag while the button is down to size and turn it. Off: paints a stroke as usual.'));
   pop = h('div.pk-pop.proc-pop', { role: 'dialog', 'aria-label': def.name + ' settings' }, h('div.ap-head', {}, h('b', { text: 'Procedural brush' }), btn('Reset', () => { Object.assign(pb.p, def.p); change(); refreshWidgets(); }, 'small ghost', 'Back to the default settings')), h('div.proc-body', {}, ...kids));

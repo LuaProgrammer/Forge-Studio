@@ -14,7 +14,7 @@ import { toast } from '../ui/toast';
 import { gradientEditor } from '../ui/gradient';
 import { askText } from '../ui/commands';
 import { panelSearch, filterFlat } from '../ui/panelsearch';
-import { slider, colorRow, selectRow, toggleRow, textRow, seg, showMenu, btn, iconBtn, note, modal, refreshWidgets } from '../ui/widgets';
+import { slider, colorRow, selectRow, toggleRow, textRow, seg, showMenu, btn, iconBtn, note, tips, keyRows, modal, refreshWidgets } from '../ui/widgets';
 import { renderer, makeRT, readRT, pixelsToCanvas, pass, RT } from '../gl/gpu';
 import { passMat } from '../gl/shaders';
 import { requestRender } from '../core/core';
@@ -1056,9 +1056,44 @@ function renderPropsMain() {
     const G = graphLayer()?.p.graph as GraphDoc | undefined;
     kids.push(h('div.ml-ptitle', {}, h('span', { html: icon('nodes', 16) }), h('b', { text: d.name }), h('span.dim', { text: 'Material Graph' })),
       note(`${G?.nodes.length ?? 0} nodes, ${G?.links.length ?? 0} links. Click a node to see it in the 2D view; <b>double-click</b> it for its settings here.`, 'dim'),
-      h('div.ml-sub', { text: 'In the graph' }),
-      note('<b>Shift+A</b> (or Tab, a double-click on the background, the Nodes tab): add a node · drag from a card’s dot to an input: link · drop a wire on nothing: add a node there, linked · drag on the background: select a box of cards (Shift / Ctrl: add) · <b>Ctrl+G</b> groups them, <b>Ctrl+Shift+G</b> ungroups · <b>Delete</b>, <b>Ctrl+D</b>, <b>Ctrl+A</b> · like Blender: <b>M</b> mutes (bypasses) a card, <b>H</b> (or the arrow on its title) collapses it, <b>G</b> grabs the selection (a click puts it down, Esc cancels; <b>Shift+D</b> copies first), <b>F</b> links the selected cards left to right, <b>Ctrl+X</b> dissolves them (keeping the links), <b>Ctrl+C</b> / <b>V</b>, <b>L</b> / <b>Shift+L</b> select what feeds / what they feed, <b>Ctrl+I</b> inverts the selection, <b>Alt</b> or <b>Ctrl + right drag</b> cuts the links it crosses, <b>Ctrl+F</b> finds a node (the view glides to it), a dragged wire snaps to the nearest circle in reach, right-click a wire for a reroute · middle / right drag moves the view, <b>Home</b> frames the graph, <b>numpad .</b> the selected cards · the magnet snaps cards to the grid (Ctrl while dragging: the opposite) · the gear sets the look (colors, corners, connector size, wires)', 'dim'),
-      h('div.ml-sub', { text: 'Views' }), note('<b>F1</b> 3D and 2D · <b>F2</b> the tile · <b>F3</b> the 3D preview · <b>F4</b> swaps them', 'dim'));
+      h('div.ml-sub', { text: 'Adding and linking' }), keyRows([
+        ['Shift+A', 'Add a node (also <b>Tab</b>, a double-click on the background, or the Nodes tab)'],
+        ['Q', 'Add one of your favorite nodes'],
+        ['drag a dot', 'From a card’s output dot to an input: link them (the wire snaps to the nearest circle)'],
+        ['drop on nothing', 'Drop a wire on the background: add a node there, already linked'],
+        ['F', 'Link the selected cards left to right'],
+        ['right-click a wire', 'Add a reroute, or a node, on it'],
+      ]),
+      h('div.ml-sub', { text: 'Selecting' }), keyRows([
+        ['drag', 'On the background: select a box of cards and wires (<b>Shift</b> / <b>Ctrl</b>: add)'],
+        ['Alt+drag', 'Draw a line: select the wires it crosses'],
+        ['Ctrl+A', 'Select all'],
+        ['Ctrl+I', 'Invert the selection'],
+        ['L / Shift+L', 'Select what feeds the selection / what it feeds'],
+        ['Ctrl+F', 'Find a node (the view glides to it)'],
+      ]),
+      h('div.ml-sub', { text: 'Editing' }), keyRows([
+        ['G', 'Grab the selection (a click puts it down, <b>Esc</b> cancels); <kbd>Shift</kbd>+<kbd>D</kbd> copies it first'],
+        ['Ctrl+D', 'Duplicate'],
+        ['Ctrl+C / V', 'Copy and paste'],
+        ['Delete', 'Delete the selection'],
+        ['Ctrl+X', 'Dissolve: delete, keeping the links through'],
+        ['M', 'Mute (bypass) a card'],
+        ['H', 'Collapse a card (or the arrow on its title)'],
+        ['X', 'Swap the selected wires'],
+        ['Ctrl+G', 'Group the selection in a frame'],
+        ['Ctrl+Shift+G', 'Ungroup'],
+        ['Alt+right drag', 'Cut the links the line crosses (also <b>Ctrl</b>+right drag)'],
+        ['right-click', 'More: space out, cable manage, mute, collapse…'],
+      ]),
+      h('div.ml-sub', { text: 'Moving around' }), keyRows([
+        ['middle / right drag', 'Move the view'],
+        ['wheel', 'Zoom'],
+        ['Home', 'Frame the graph'],
+        ['Num .', 'Frame the selected cards'],
+      ]),
+      tips(['The <b>magnet</b> snaps cards to the grid (<b>Ctrl</b> while dragging: the opposite).', 'The <b>gear</b> sets the look: colors, corners, connector size, wires, Space out gap.']),
+      h('div.ml-sub', { text: 'Views' }), keyRows([['F1', '3D and 2D'], ['F2', 'The tile'], ['F3', 'The 3D preview'], ['F4', 'Swap them']]));
     propsEl.replaceChildren(...kids); return;
   }
   if (L) {
@@ -1086,7 +1121,9 @@ function renderPropsMain() {
     }
     if (L.type === 'image' || (L.type === 'scatter' && L.p.src === 'pic')) kids.push(picButton(L));
     if (L.type === 'paint') kids.push(seg([{ v: false, l: 'Paint', icon: 'brush' }, { v: true, l: 'Erase', icon: 'eraser' }], () => ML.erase, (v) => { ML.erase = v; }, 'Brush'),
-      note('Left drag on the tile or on the preview shape paints; strokes cross the tile’s edges seamlessly. On the tile, like the 2D view: Shift + drag paints a straight line (15° steps, Ctrl: any angle), Shift + click goes on from the last stroke, Alt + drag turns the view, the wheel zooms, right drag moves it, F frames it. Ctrl + right drag: brush size and hardness; Ctrl + left drag: flow.', 'dim'),
+      note('Left drag on the tile or on the preview shape paints; strokes cross the tile’s edges seamlessly.', 'dim'),
+      keyRows([['Shift+drag', 'A straight line (15° steps; <b>Ctrl</b>: any angle)'], ['Shift+click', 'Go on from the last stroke'], ['Ctrl+right drag', 'Brush size and hardness'], ['Ctrl+left drag', 'Flow'],
+        ['Alt+drag', 'Turn the view (on the tile)'], ['wheel', 'Zoom'], ['right drag', 'Move the view'], ['F', 'Frame the tile']]),
       h('div.row', {}, btn('Clear strokes', () => { touch(); L.p.strokes = []; changed(); renderLayers(); }, 'small ghost', 'Remove everything painted on this layer')));
     const ps = def.params.filter((s) => !(L.type === 'fill' && s.group === 'Values' && !valueShown(L, s.k)) && !fillHead.includes(s));
     kids.push(...controls(ps, L.p, undefined, L.type === 'material', { uid: L.uid }));

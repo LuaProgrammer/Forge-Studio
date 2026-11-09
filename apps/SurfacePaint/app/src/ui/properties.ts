@@ -26,7 +26,7 @@ import { M } from '../core/model';
 import { bus, h, hexToRgb, rgbToHex, randKey } from '../util';
 import { panelSearch, filterPanel } from './panelsearch';
 import { paletteStrip } from './palettes';
-import { slider, colorRow, selectRow, toggleRow, seg, section, iconBtn, btn, note, emptyState, refreshWidgets, dial, sub, soloable, showMenu, helpTip, showMenuBeside, iconDropdown } from './widgets';
+import { slider, colorRow, selectRow, toggleRow, seg, section, iconBtn, btn, note, tips, keyRows, emptyState, refreshWidgets, dial, sub, soloable, showMenu, helpTip, showMenuBeside, iconDropdown } from './widgets';
 import { ASSET_MIME } from '../layers/layerspanel';
 import { icon } from './icons';
 import { toast } from './toast';
@@ -177,7 +177,7 @@ function toneSection(L: Layer) {
 
 function sunSection() {
   return section('Sun light', [
-    note('Drag the <b>sun</b> over the dome around the model, or click the model to shine straight onto that spot. From any tool: <b>Shift + right-drag</b> swings the sun (sideways turns it, up and down raises it).', 'dim'),
+    keyRows([['drag the sun', 'Move it over the dome around the model'], ['click the model', 'Shine straight onto that spot'], ['Shift+right drag', 'From any tool: swing the sun (sideways turns it, up and down raises it)']]),
     slider({ label: 'Strength', min: 0, max: 4, def: S0.disp.light, get: () => S.disp.light, set: (v) => { S.disp.light = v; C.applyDisplay(); } }),
     toggleRow('Follow the camera', () => !!S.disp.sunCam, (v) => { const dir = sunDirection(); S.disp.sunCam = v; setSunDirection(dir); renderTool(); }, 'The sun keeps its angle to your view, like a light over your shoulder: whatever you look at stays lit while you orbit'),
     S.disp.sunCam
@@ -509,7 +509,7 @@ export const POLY_MODES: { v: 'tri' | 'polygon' | 'loop' | 'face' | 'island' | '
 ];
 function polySection() {
   return [sub('Polygon fill'),
-    note('Polygon fill (4): the faces under the cursor light up orange, in the 3D and the 2D view. Click to fill them with the current material, drag to fill several, <b>Shift</b> to erase.', 'dim'),
+    note('Polygon fill (4): the faces under the cursor light up orange, in the 3D and the 2D view.', 'dim'), keyRows([['click', 'Fill them with the current material'], ['drag', 'Fill several'], ['Shift', 'Erase']]),
     toggleRow('Show wireframe', () => S.disp.wire, (v) => C.setWireframe(v), 'Mesh edges in the 3D view and UV lines in the 2D view (W)'),
     h('div.row', {}, btn(paintingMask() ? 'Filling the mask (white shows the layer)' : 'Fill into a mask instead', () => C.polyIntoMask(), 'small' + (paintingMask() ? ' ghost' : ''),
       'Quick mask: the faces you fill become white in a black mask on the selected layer (made for you), so the layer shows only there')),
@@ -572,7 +572,7 @@ function paintMaterialSection() {
   }));
   const rows = (['color', 'rough', 'metal', 'height', 'emis', 'opacity'] as const).map((ch) => chanControl(ch, S.ch[ch], drawPreviews));
   const targets = channelTargets(() => S.ch as any, (fn) => { fn(S.ch as any); drawPreviews(); rerenderAll(); });
-  return section('Material', [targets, note('Tick what the brush paints. Unticked channels are left as they are. <b>Roughness</b>: low is shiny, high is matte. <b>Emissive</b> makes it glow in Roblox. <b>Normal</b> paints relief only.', 'dim'), ...rows,
+  return section('Material', [targets, tips(['<b>Roughness</b>: low is shiny, high is matte.', '<b>Emissive</b> makes it glow in Roblox.', '<b>Normal</b> paints relief only.'], 'Tick what the brush paints; unticked channels are left as they are.'), ...rows,
     sub('Color'), colorBlock(() => S.ch.color.v, (c) => { S.ch.color.v = c; S.ch.color.on = true; drawPreviews(); }, () => {}, () => {}, S0.ch.color.v),
     ...normalDetail(),
     sub('Presets'), mats], { id: 'paintmat' });
@@ -856,7 +856,7 @@ function effectSections(L: Layer, e: MaskEffect): HTMLElement[] {
     const anchors = C.anchorLayers().filter((A) => A !== L);
     const A = anchors.find((x) => x.id === p.layer);
     out.push(section('Anchor reference', [
-      note('Reads the layer stack as it looks at an anchor point. Use <b>Edges</b> on painted height to wear the edges of painted bolts or seams, or <b>Value</b> to reuse a painted color or height as a mask.', 'dim'),
+      tips(['<b>Edges</b> on painted height: wear the edges of painted bolts or seams.', '<b>Value</b>: reuse a painted color or height as a mask.'], 'Reads the layer stack as it looks at an anchor point.'),
       selectRow('Anchor', [{ v: '', l: anchors.length ? 'Choose…' : 'No anchor points yet' }, ...anchors.map((x) => ({ v: String(x.id), l: ((x as any).anchorName || 'Anchor point') + ' · ' + x.name }))], () => (A ? String(A.id) : ''), (v) => { editLayer(L, 'anchor'); p.layer = v === '' ? null : +v; commitParamEdit(); changed(); render(); bus.emit('layers'); }),
       selectRow('Channel', [{ v: 'height', l: 'Height' }, { v: 'color', l: 'Base color (brightness)' }, { v: 'rough', l: 'Roughness' }, { v: 'metal', l: 'Metallic' }, { v: 'emis', l: 'Emissive' }], () => p.channel, (v) => { editLayer(L, 'anchor channel'); p.channel = v; commitParamEdit(); changed(); }),
       seg([{ v: 'value', l: 'Value' }, { v: 'edges', l: 'Edges' }, { v: 'cavity', l: 'Cavities' }], () => p.mode, (v) => { editLayer(L, 'anchor mode'); p.mode = v; commitParamEdit(); changed(); render(); }, 'Use'),
