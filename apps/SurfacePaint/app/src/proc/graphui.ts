@@ -6,11 +6,12 @@
 // Tab opens the quick search; the Nodes tab (nodelib.ts) adds by click or drag. The gear changes the look.
 import { h } from '../util';
 import { icon } from '../ui/icons';
+import { toast } from '../ui/toast';
 import { showMenu, iconBtn, slider } from '../ui/widgets';
 import type { MenuItem } from '../ui/widgets';
 import { Graph, snapshot } from './engine';
 import { pixelsToCanvas } from '../gl/gpu';
-import { NODE_BY, newNode, nodeTitle, linkInto, makesLoop, outKind, compileGraph, type GraphDoc, type GNode, type GFrame } from './graph';
+import { linkKey, type GTie, NODE_BY, newNode, nodeTitle, linkInto, makesLoop, outKind, compileGraph, type GraphDoc, type GNode, type GFrame } from './graph';
 import { genDefaults } from './stack';
 import { quickSearch, closeQuick, NODE_MIME, NODE_CARDS } from './nodelib';
 import type { GLink } from './graph';
@@ -54,10 +55,14 @@ export function createGraphView(host: GraphHost) {
   const layer = h('div.gx-layer'); const frameLayer = h('div.gx-frames');
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('class', 'gx-wires');
   const temp = document.createElementNS('http://www.w3.org/2000/svg', 'path'); temp.setAttribute('class', 'gx-wire temp');
-  layer.append(frameLayer, svg);
+  // zip ties sit over the wires, under the cards
+  const tieLayer = h('div.gx-ties');
+  layer.append(frameLayer, svg, tieLayer);
   const head = h('div.gx-head');
   const box = h('div.gx-box', { hidden: true });
-  const stage = h('div.gx-stage', { tabindex: 0, 'aria-label': 'Graph: click a node to see it in the 2D view, double-click for its settings; Shift+A adds a node' }, layer, box);
+  // the Cable manage pop-up over a selection whose wires could be bundled
+  const cableBtn = h('button.gx-cable', { type: 'button', hidden: true, html: icon('zip', 14) + '<span>Cable manage</span>', title: 'Bundle the selection’s wires with zip ties (they run through one clip, neatly side by side)', onclick: (e: Event) => { e.stopPropagation(); cableManage(); } });
+  const stage = h('div.gx-stage', { tabindex: 0, 'aria-label': 'Graph: click a node to see it in the 2D view, double-click for its settings; Shift+A adds a node' }, layer, box, cableBtn);
   const el = h('div.ml-gx', {}, head, stage);
   const cards = new Map<number, HTMLElement>();
   let lastPointer = { x: 0, y: 0 }; let frameSel: number | null = null; let cutArm = false;
@@ -140,13 +145,39 @@ export function createGraphView(host: GraphHost) {
   /** Where a socket is, in graph units. */
   function sockPos(elm: Element) { const r = elm.getBoundingClientRect(); return toG(r.left + r.width / 2, r.top + r.height / 2); }
   const curve = (a: { x: number; y: number }, b: { x: number; y: number }) => { const dx = Math.max(40, Math.abs(b.x - a.x) * 0.5); return `M${a.x},${a.y} C${a.x + dx},${a.y} ${b.x - dx},${b.y} ${b.x},${b.y}`; };
+  // ---- zip ties: where each tied wire passes (side by side through its tie, in the order of their ends)
+  const TIE_GAP = 6;
+  function tieSpots(d: GraphDoc) {
+    const at = new Map<string, { x: number; y: number }>(); const shown: { t: GTie; n: number; y0: number }[] = []; const live = new Map(d.links.map((l) => [linkKey(l), l]));
+    const taken = new Set<string>();
+    for (const t of d.ties || []) {
+      const ls = t.links.filter((k) => live.has(k) && !taken.has(k)).map((k) => live.get(k)!).filter((l) => cards.has(l.from) && cards.has(l.to)); if (ls.length < 2) continue;
+      // in the order their ends come, so the bundle does not cross itself
+      const mid = (l: GLink) => { const a = cards.get(l.from)!.querySelector('.gx-out'), b = cards.get(l.to)!.querySelector(`.gx-in[data-k="${l.in}"] .gx-sock`); return a && b ? sockPos(a).y + sockPos(b).y : 0; };
+      ls.sort((p, q) => mid(p) - mid(q));
+      const y0 = t.y - ((ls.length - 1) * TIE_GAP) / 2;
+      ls.forEach((l, i) => { const k = linkKey(l); taken.add(k); at.set(k, { x: t.x, y: y0 + i * TIE_GAP }); });
+      shown.push({ t, n: ls.length, y0 });
+    }
+    return { at, shown };
+  }
+  let spots: ReturnType<typeof tieSpots> | null = null;
+  /** A link's wire as an SVG path: one curve, or two through its zip tie. */
+  function wirePath(l: GLink, p: { x: number; y: number }, q: { x: number; y: number }) {
+    const t = spots?.at.get(linkKey(l)); if (!t) return curve(p, q);
+    const second = curve(t, q); return curve(p, t) + ' ' + second.slice(second.indexOf('C'));
+  }
   function wires() {
     const d = host.doc(); if (!d) return; const paths: string[] = []; const s = sel();
+    spots = tieSpots(d);
     for (const l of d.links) {
       const a = cards.get(l.from)?.querySelector('.gx-out'), b = cards.get(l.to)?.querySelector(`.gx-in[data-k="${l.in}"] .gx-sock`); if (!a || !b) continue;
-      paths.push(`<path class="gx-wire ${outKind(d, l.from)}${s.has(l.from) || s.has(l.to) ? ' hi' : ''}${hotWire === l ? ' ins' : ''}${hovWire === l ? ' hov' : ''}" d="${curve(sockPos(a), sockPos(b))}"/>`);
+      paths.push(`<path class="gx-wire ${outKind(d, l.from)}${s.has(l.from) || s.has(l.to) ? ' hi' : ''}${hotWire === l ? ' ins' : ''}${hovWire === l ? ' hov' : ''}" d="${wirePath(l, sockPos(a), sockPos(b))}"/>`);
     }
     svg.innerHTML = paths.join(''); svg.append(temp);
+    // the clips
+    tieLayer.replaceChildren(...spots.shown.map(({ t, n, y0 }) => { const el = h('div.gx-tie', { 'data-tid': t.id, title: 'Zip tie: drag to move it · double-click or right-click to cut it' }); Object.assign(el.style, { left: t.x - 7 + 'px', top: y0 - 7 + 'px', height: (n - 1) * TIE_GAP + 14 + 'px' }); return el; }));
+    placeCable();
   }
   /** Every card's picture as bytes (for the Levels histogram): node id → pixels, PIC × PIC RGBA. */
   const picPx = new Map<number, Uint8Array>();
@@ -212,8 +243,9 @@ export function createGraphView(host: GraphHost) {
   /** The points of a link's wire (graph units), or null when its cards are not drawn. */
   function wirePts(l: GLink) {
     const a = cards.get(l.from)?.querySelector('.gx-out'), b = cards.get(l.to)?.querySelector(`.gx-in[data-k="${l.in}"] .gx-sock`); if (!a || !b) return null;
-    const p = sockPos(a), q = sockPos(b); const dx = Math.max(40, Math.abs(q.x - p.x) * 0.5); const pts: { x: number; y: number }[] = [];
-    for (let i = 0; i <= 32; i++) { const t = i / 32, u = 1 - t; pts.push({ x: u * u * u * p.x + 3 * u * u * t * (p.x + dx) + 3 * u * t * t * (q.x - dx) + t * t * t * q.x, y: u * u * u * p.y + 3 * u * u * t * p.y + 3 * u * t * t * q.y + t * t * t * q.y }); }
+    const p = sockPos(a), q = sockPos(b); const pts: { x: number; y: number }[] = [];
+    const seg = (p: { x: number; y: number }, q: { x: number; y: number }, n: number) => { const dx = Math.max(40, Math.abs(q.x - p.x) * 0.5); for (let i = pts.length ? 1 : 0; i <= n; i++) { const t = i / n, u = 1 - t; pts.push({ x: u * u * u * p.x + 3 * u * u * t * (p.x + dx) + 3 * u * t * t * (q.x - dx) + t * t * t * q.x, y: u * u * u * p.y + 3 * u * u * t * p.y + 3 * u * t * t * q.y + t * t * t * q.y }); } };
+    const t = spots?.at.get(linkKey(l)); if (t) { seg(p, t, 20); seg(t, q, 20); } else seg(p, q, 32);
     return pts;
   }
   /** The link whose wire passes under a point (graph units), within a few pixels. */
@@ -424,6 +456,7 @@ export function createGraphView(host: GraphHost) {
   stage.addEventListener('pointerdown', (e) => {
     const d = host.doc(); if (!d) return; stage.focus({ preventScroll: true }); closeQuick(); closeFind(); (stage as any)._panned = false;
     const t = e.target as HTMLElement; const nodeEl = t.closest('.gx-node') as HTMLElement | null; const id = nodeEl ? +nodeEl.dataset.id! : null;
+    if (t.closest('.gx-cable')) return;   // the Cable manage pop-up is a button of its own
     // middle or right drag: move the view
     if (e.button === 2 && (e.ctrlKey || e.metaKey || e.altKey)) { e.preventDefault(); cutLinks(e); return; }
     if (e.button === 0 && cutArm) { e.preventDefault(); armCut(false); cutLinks(e); return; }
@@ -434,6 +467,15 @@ export function createGraphView(host: GraphHost) {
       stage.addEventListener('pointermove', mv); stage.addEventListener('pointerup', up); return;
     }
     if (e.button !== 0) return;
+    // a zip tie: drag it to move the bundle
+    const tieEl = t.closest('.gx-tie') as HTMLElement | null;
+    if (tieEl) {
+      e.preventDefault(); e.stopPropagation(); stage.setPointerCapture(e.pointerId); const tt = (d.ties || []).find((x) => x.id === +tieEl.dataset.tid!); if (!tt) return;
+      const g0 = toG(e.clientX, e.clientY), x0 = tt.x, y0 = tt.y; let moved = false;
+      const mv = (ev: PointerEvent) => { const g = toG(ev.clientX, ev.clientY); if (!moved) { moved = true; host.touch(); } tt.x = Math.round(x0 + g.x - g0.x); tt.y = Math.round(y0 + g.y - g0.y); wires(); };
+      const up = () => { stage.removeEventListener('pointermove', mv); stage.removeEventListener('pointerup', up); if (moved) host.changed(); };
+      stage.addEventListener('pointermove', mv); stage.addEventListener('pointerup', up); return;
+    }
     // the arrow on a card's title: collapse or expand that card
     if (t.closest('.gx-fold') && id != null) { e.preventDefault(); e.stopPropagation(); toggleHide([id]); return; }
     // a wire from an output circle, pulled off a linked input's circle, or out of a free input's circle backwards
@@ -530,6 +572,53 @@ export function createGraphView(host: GraphHost) {
     };
     raf = requestAnimationFrame(tick);
     return { move: (ev: PointerEvent) => { last = ev; }, stop: () => cancelAnimationFrame(raf) };
+  }
+  // ---- Cable manage: zip-tie the wires that run together
+  /** Where ties would go for these cards: wires converging on one card get a tie just before it, one output feeding
+   *  several cards a tie just after it (each wire in one tie). */
+  function planTies(ids: Set<number>) {
+    const d = host.doc()!; const out: { x: number; y: number; links: string[] }[] = []; const used = new Set<GLink>();
+    const ends = (l: GLink) => { const a = cards.get(l.from)?.querySelector('.gx-out'), b = cards.get(l.to)?.querySelector(`.gx-in[data-k="${l.in}"] .gx-sock`); return a && b ? { a: sockPos(a), b: sockPos(b) } : null; };
+    const cand = d.links.filter((l) => (ids.has(l.from) || ids.has(l.to)) && ends(l));
+    const mean = (v: number[]) => v.reduce((s, x) => s + x, 0) / v.length;
+    for (const to of new Set(cand.map((l) => l.to))) {
+      const ls = cand.filter((l) => l.to === to && !used.has(l)); if (new Set(ls.map((l) => l.from)).size < 2) continue;
+      const e = ls.map(ends) as { a: { x: number; y: number }; b: { x: number; y: number } }[]; const left = Math.min(...e.map((x) => x.b.x)), src = mean(e.map((x) => x.a.x));
+      if (left - src < 50) continue;
+      out.push({ x: left - Math.max(24, (left - src) * 0.35), y: mean(e.map((x) => x.b.y)), links: ls.map(linkKey) }); ls.forEach((l) => used.add(l));
+    }
+    for (const from of new Set(cand.map((l) => l.from))) {
+      const ls = cand.filter((l) => l.from === from && !used.has(l)); if (ls.length < 2) continue;
+      const e = ls.map(ends) as { a: { x: number; y: number }; b: { x: number; y: number } }[]; const right = e[0].a.x, dst = mean(e.map((x) => x.b.x));
+      if (dst - right < 50) continue;
+      out.push({ x: right + Math.max(24, (dst - right) * 0.35), y: e[0].a.y * 0.7 + mean(e.map((x) => x.b.y)) * 0.3, links: ls.map(linkKey) }); ls.forEach((l) => used.add(l));
+    }
+    return out;
+  }
+  /** Bundle the selection's wires with zip ties (the pop-up over the selection, or the menu). */
+  function cableManage() {
+    const d = host.doc(); if (!d) return; const ids = new Set(sel().size ? sel() : d.nodes.map((n) => n.id)); const plan = planTies(ids);
+    if (!plan.length) { toast('No wires to bundle here: zip ties gather two or more long wires that leave one card or come into one'); return; }
+    host.touch(); const keys = new Set(plan.flatMap((p) => p.links));
+    d.ties = (d.ties || []).map((t) => ({ ...t, links: t.links.filter((k) => !keys.has(k)) })).filter((t) => t.links.length >= 2);
+    let id = Math.max(0, ...d.ties.map((t) => t.id)) + 1;
+    for (const p of plan) d.ties.push({ id: id++, x: Math.round(p.x), y: Math.round(p.y), links: p.links });
+    host.changed(); wires(); toast(`${plan.length} zip tie${plan.length > 1 ? 's' : ''}: drag one to move it, double-click to cut it`, 'ok');
+  }
+  /** Cut zip ties: one, the ones on the selection's wires, or all. */
+  function cutTies(which: 'sel' | 'all' | number) {
+    const d = host.doc(); if (!d?.ties?.length) return; const s = sel();
+    const hit = (t: GTie) => (typeof which === 'number' ? t.id === which : which === 'all' ? true : t.links.some((k) => { const m = /^(\d+)>(\d+)\./.exec(k); return !!m && (s.has(+m[1]) || s.has(+m[2])); }));
+    const keep = d.ties.filter((t) => !hit(t)); if (keep.length === d.ties.length) return;
+    host.touch(); d.ties = keep; if (!keep.length) delete d.ties; host.changed(); wires();
+  }
+  /** The Cable manage pop-up: over the selection (two or more cards) when it has wires to bundle. */
+  function placeCable() {
+    const s = sel(); if (s.size < 2 || grabEnd) { cableBtn.hidden = true; return; }
+    const plan = planTies(s); if (!plan.length) { cableBtn.hidden = true; return; }
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity; for (const id of s) { const c = cards.get(id); if (!c) continue; const r = c.getBoundingClientRect(); x0 = Math.min(x0, r.left); x1 = Math.max(x1, r.right); y0 = Math.min(y0, r.top); }
+    const st = stage.getBoundingClientRect(); if (!isFinite(x0)) { cableBtn.hidden = true; return; }
+    cableBtn.hidden = false; cableBtn.style.left = Math.max(6, Math.min(st.width - 140, (x0 + x1) / 2 - st.left - 60)) + 'px'; cableBtn.style.top = Math.max(6, y0 - st.top - 36) + 'px';
   }
   /** Cut links from the menu: the next left drag draws the cutting line (Esc: never mind). */
   function armCut(on: boolean) { cutArm = on; stage.classList.toggle('cutarm', on); }
@@ -648,6 +737,7 @@ export function createGraphView(host: GraphHost) {
     // what is under the pointer (a drag holds the pointer on the stage, so the event's target is the stage)
     const t = (document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null) || (e.target as HTMLElement); const nodeEl = t.closest('.gx-node') as HTMLElement | null;
     if (t.closest('.gx-fold')) return;
+    const tie = t.closest('.gx-tie') as HTMLElement | null; if (tie) { cutTies(+tie.dataset.tid!); return; }
     if (nodeEl) { const id = +nodeEl.dataset.id!; host.edit(id); render(); return; }
     const fh = t.closest('.gx-fh'); if (fh) { const f = host.doc()!.frames?.find((x) => x.id === +(fh.closest('.gx-frame') as HTMLElement).dataset.fid!); if (f) renameFrame(f); return; }
     const L = wireAt(toG(e.clientX, e.clientY)); if (L) { addAt(e.clientX, e.clientY, null, undefined, L); return; }
@@ -665,6 +755,8 @@ export function createGraphView(host: GraphHost) {
     e.preventDefault(); if ((stage as any)._panned) { (stage as any)._panned = false; return; }
     // what is under the pointer (a right press holds the pointer on the stage for panning)
     const t = (document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null) || (e.target as HTMLElement); const nodeEl = t.closest('.gx-node') as HTMLElement | null; const d = host.doc()!;
+    const tie = t.closest('.gx-tie') as HTMLElement | null;
+    if (tie) { showMenu(own([{ label: 'Cut this zip tie', icon: 'close', run: () => cutTies(+tie.dataset.tid!) }, { label: 'Cut every zip tie', run: () => cutTies('all') }]), e.clientX, e.clientY); return; }
     // a circle: disconnect it (an input from its feeder; an output from everything it feeds)
     const sock = t.closest('.gx-sock');
     if (sock && nodeEl) {
@@ -729,6 +821,8 @@ export function createGraphView(host: GraphHost) {
       { label: 'Dissolve', key: 'Ctrl X', run: () => dissolve(), disabled: !only },
       { label: 'Group', key: 'Ctrl G', run: group, disabled: !has },
       { label: 'Ungroup', key: 'Ctrl Shift G', run: () => ungroup(), disabled: !(d.frames || []).length },
+      { label: has ? 'Cable manage the selection' : 'Cable manage every wire', icon: 'zip', run: cableManage, disabled: !planTies(new Set(has ? s : d.nodes.map((n) => n.id))).length },
+      { label: has ? 'Cut the selection’s zip ties' : 'Cut every zip tie', run: () => cutTies(has ? 'sel' : 'all'), disabled: !(d.ties || []).length },
       { sep: true },
       { label: 'Delete', key: 'Delete', run: removeSelected, disabled: !only }];
   }

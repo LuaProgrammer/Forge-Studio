@@ -33,7 +33,7 @@ import * as FX from './library/fxassets';
 import * as FXT from './library/fxthumbs';
 import { inkStats } from './layers/inklines';
 import { applyUiBrightness } from './ui/theme';
-import { PREFS } from './core/prefs';
+import { PREFS, setPrefs } from './core/prefs';
 import * as GZM from './decals/decalgizmo';
 import { evalMask, warmGenerators } from './layers/masks';
 import * as Cmd from './ui/commands';
@@ -83,6 +83,6 @@ async function boot() {
   startWatcher();
   startAutosave(4);
   window.addEventListener('beforeunload', (e) => { if (S.dirty) { e.preventDefault(); e.returnValue = ''; } });
-  (window as any).__sp = { LIGHT, PMAT, MATLAB, CamP, PrevM, S, library, M, history, H, G: () => G, readRT, R: renderer, C: Cmd, Bake, Proj, MeshIO, meshMaps, TS, Paths, Stroke, Viewport, Multi, Lmod, DEC, DecDbg, decalScreen: _decalScreen, depthScreen: _depthScreen, Geo, Dock: { applyWorkspace }, Exp: { exportMapCanvas, canvasBlob, nativeEncode }, Sets: { switchSet }, PathShape, arcPlace, PP, FX, FXT, SYM, PROC, THREE, modelMesh, bus, inkStats, Masks: { evalMask, warm: warmGenerators }, GZM, Smart: { smartFromLayer, applySmart }, Comp: { composite: compositeNow, stats: belowStats, markAll: markAllNow } };
+  (window as any).__sp = { LIGHT, setPrefs, PMAT, MATLAB, CamP, PrevM, S, library, M, history, H, G: () => G, readRT, R: renderer, C: Cmd, Bake, Proj, MeshIO, meshMaps, TS, Paths, Stroke, Viewport, Multi, Lmod, DEC, DecDbg, decalScreen: _decalScreen, depthScreen: _depthScreen, Geo, Dock: { applyWorkspace }, Exp: { exportMapCanvas, canvasBlob, nativeEncode }, Sets: { switchSet }, PathShape, arcPlace, PP, FX, FXT, SYM, PROC, THREE, modelMesh, bus, inkStats, Masks: { evalMask, warm: warmGenerators }, GZM, Smart: { smartFromLayer, applySmart }, Comp: { composite: compositeNow, stats: belowStats, markAll: markAllNow } };
 }
 boot().catch((e) => { console.error(e); fatal(e?.message || String(e)); });

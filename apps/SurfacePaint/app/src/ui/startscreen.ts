@@ -12,7 +12,7 @@ import { openProjectByName, openProjectPath, openProjectBlob } from '../io/proje
 import { samples, refreshSamples, type SampleProject } from '../library/previewmodels';
 import { showMenu } from './widgets';
 import { newProjectForm } from './dialogs';
-import { openMatLab, openMaterialGraph, materialPicture, TEMPLATES, GRAPH_TEMPLATES, draftKind, isMaterialFile } from '../proc/matlab';
+import { openMatLab, openMaterialGraph, continueMaterialGraph, materialPicture, TEMPLATES, GRAPH_TEMPLATES, canContinue, isMaterialFile } from '../proc/matlab';
 import { library, matThumb } from '../io/library';
 
 /** What SurfacePaint can be used for, as tiles at the top of the start screen. Add one here to add a workspace. */
@@ -111,11 +111,11 @@ export function startScreen(hooks: Hooks): HTMLElement {
     const top = (acts: HTMLElement) => h('header.ss-top', {}, h('div.ss-title', {}, h('span.ss-ti', { html: icon(W.icon, 20) }), h('div', {}, h('h2', { text: W.name }), h('p', { text: W.desc }))), acts);
     let main: HTMLElement;
     if (W.id === 'material' || W.id === 'graph') {
-      const graph = W.id === 'graph'; const dk = draftKind();
+      const graph = W.id === 'graph';
       const acts = h('div.ss-acts', {},
         h('button.btn.primary', { type: 'button', html: icon('plus', 13) + `<span>${graph ? 'New graph' : 'New material'}</span>`, title: graph ? 'A new graph: a tile pattern into the color and height, ready to change' : 'A blank material', onclick: () => (graph ? openMaterialGraph() : openMatLab(TEMPLATES[0].make())) }),
         h('button.btn', { type: 'button', html: icon('folder', 13) + '<span>Open…</span>', title: 'Open a material file (.sfp) you saved or were given', onclick: () => hooks.openProject() }),
-        dk === (graph ? 'graph' : 'stack') ? h('button.btn', { type: 'button', html: icon('history', 13) + '<span>Continue</span>', title: 'The material you were last working on', onclick: () => openMatLab() }) : '');
+        canContinue(graph ? 'graph' : 'stack') ? h('button.btn', { type: 'button', html: icon('history', 13) + '<span>Continue</span>', title: graph ? 'The graph you were last working on' : 'The material you were last working on', onclick: () => (graph ? continueMaterialGraph() : openMatLab()) }) : '');
       root.classList.remove('wide');
       main = h('main.ss-main', {}, top(acts), materialBody(graph), h('div.ss-foot', {}, viewCtl, h('span')));
     } else {

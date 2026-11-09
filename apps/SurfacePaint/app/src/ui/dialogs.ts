@@ -12,6 +12,7 @@ import { VAR, forEachVariant } from '../layers/variants';
 import { library, loadLibrary } from '../io/library';
 import { h, esc, fmtAgo, fmtBytes, bus } from '../util';
 import { modal, btn, colorRow, slider, sub, note, selectRow, toggleRow } from './widgets';
+import { THEMES, themeSwatch } from './theme';
 import { PREFS, PREFS_DEFAULT, setPrefs, resetPrefs } from '../core/prefs';
 import { commands, keysOf, shortcutEditor, resetKeys } from './shortcuts';
 import { icon } from './icons';
@@ -403,9 +404,18 @@ function filterFlat(box: HTMLElement, q: string): boolean {
   close();
   return any || !q;
 }
+/** The theme choices as small swatch buttons (window, panel, text and accent colors). */
+function themePicker() {
+  const wrap = h('div.theme-pick', { role: 'radiogroup', 'aria-label': 'Theme' });
+  const draw = () => wrap.replaceChildren(...THEMES.map((t) => { const c = themeSwatch(t); const on = (PREFS.theme || 'default') === t.id;
+    return h('button.theme-sw' + (on ? '.on' : ''), { type: 'button', role: 'radio', 'aria-checked': String(on), title: t.name, onclick: () => { setPrefs({ theme: t.id }); draw(); } },
+      h('span.theme-pv', { style: `background:${c.win}` }, h('span', { style: `background:${c.panel}` }, h('i', { style: `background:${c.text}` }), h('i', { style: `background:${c.text};width:50%` }), h('b', { style: `background:${c.accent}` }))), h('span.theme-nm', { text: t.name })); }));
+  draw(); return h('div.row.theme-row', {}, h('label.sl-lab', { text: 'Theme' }), wrap);
+}
 export async function preferencesDialog() {
   const body = () => h('div.form.prefs', {},
     sub('Interface'),
+    themePicker(),
     slider({ label: 'Brightness', min: -1, max: 1, step: 0.01, def: 0, get: () => PREFS.uiBrightness || 0, set: (v) => setPrefs({ uiBrightness: Math.abs(v) < 0.02 ? 0 : v }),
       fmt: (v) => (Math.abs(v) < 0.005 ? 'default' : (v > 0 ? '+' : '') + Math.round(v * 100)), title: 'Makes the panels, fields and lines lighter or darker (like After Effects’ Appearance › Brightness). Text and the 3D view stay as they are. Double-click to reset.' }),
     slider({ label: 'Tool bar height', min: 30, max: 64, step: 1, def: 40, get: () => PREFS.topbarH ?? 40, set: (v) => setPrefs({ topbarH: Math.round(v) }), fmt: (v) => Math.round(v) + ' px', title: 'The bar under the menus with the tool settings (Size, Flow…): its buttons and text grow with it' }),

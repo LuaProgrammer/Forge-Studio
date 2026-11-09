@@ -109,10 +109,36 @@ function doBuild(n: number) {
   requestRender();
 }
 bus.on('tex-loaded', () => { if (ML.active && ML.doc && stackUrls(ML.doc).length) rebuild(); });
-const DRAFT = 'sp.matlab.draft';
-function saveDraft() { try { if (ML.doc) localStorage.setItem(DRAFT, JSON.stringify({ doc: ML.doc, saved: ML.savedName, file: ML.file, dirty: ML.dirty })); } catch { /* */ } }
-export function hasDraft() { try { return !!localStorage.getItem(DRAFT); } catch { return false; } }
-function loadDraft(): { doc: MatDoc; saved: string | null; file?: string | null; dirty?: boolean } | null { try { const v = JSON.parse(localStorage.getItem(DRAFT) || 'null'); return v?.doc?.layers ? v : null; } catch { return null; } }
+// ---- Material Lab and Material Graph are separate workspaces: each has its own material, file, unsaved changes,
+// undo and draft. Opening one never asks about the other; the other's material waits, as it was, until you go back.
+type Kind = 'stack' | 'graph';
+const kindOf = (d: MatDoc): Kind => (d.graph ? 'graph' : 'stack');
+export const KIND_NAME: Record<Kind, string> = { stack: 'Material Lab', graph: 'Material Graph' };
+const DRAFTS: Record<Kind, string> = { stack: 'sp.matlab.draft', graph: 'sp.matgraph.draft' };
+type Draft = { doc: MatDoc; saved: string | null; file?: string | null; dirty?: boolean };
+function saveDraft() { try { if (ML.doc) localStorage.setItem(DRAFTS[kindOf(ML.doc)], JSON.stringify({ doc: ML.doc, saved: ML.savedName, file: ML.file, dirty: ML.dirty })); } catch { /* */ } }
+export function hasDraft(k: Kind = 'stack') { return !!loadDraft(k); }
+function loadDraft(k: Kind): Draft | null {
+  try {
+    const v = JSON.parse(localStorage.getItem(DRAFTS[k]) || 'null'); if (v?.doc?.layers && kindOf(v.doc) === k) return v;
+    // from before the two had their own drafts: Material Lab's draft may hold a graph
+    if (k === 'graph') { const o = JSON.parse(localStorage.getItem(DRAFTS.stack) || 'null'); if (o?.doc?.layers && kindOf(o.doc) === 'graph') return o; }
+    return null;
+  } catch { return null; }
+}
+/** The other workspace's material while this one is open (kept in memory with its undo). */
+interface Parked { doc: MatDoc; savedName: string | null; file: string | null; dirty: boolean; undo: string[]; redo: string[]; sel: number | null }
+const parked: Partial<Record<Kind, Parked>> = {};
+function park() {
+  const d = ML.doc; if (!d) return; saveDraft();
+  parked[kindOf(d)] = { doc: d, savedName: ML.savedName, file: ML.file, dirty: ML.dirty, undo: undoS.splice(0), redo: redoS.splice(0), sel: ML.sel };
+  ML.doc = null; ML.graphOf = null; ML.gsel = null; ML.gedit = null;
+}
+function unpark(k: Kind) {
+  const p = parked[k]; if (!p) return false; delete parked[k];
+  ML.docN++; ML.doc = p.doc; ML.savedName = p.savedName; ML.file = p.file; ML.dirty = p.dirty; ML.sel = p.sel;
+  undoS.length = 0; undoS.push(...p.undo); redoS.length = 0; redoS.push(...p.redo); return true;
+}
 
 // ---------------------------------------------------------------- 3D preview
 let scene: THREE.Scene | null = null, cam: THREE.PerspectiveCamera, mesh: THREE.Mesh, mat: THREE.MeshStandardMaterial, rig: LightRig;
@@ -521,6 +547,8 @@ export function graphDoc(name: string, build?: (g: GraphDoc) => void): MatDoc {
  *  and the tile sit under it (like Substance Designer), the node settings in Properties. It is Material Lab's engine,
  *  files and Library underneath, so a graph material saves, exports and paints like any other. */
 export async function openMaterialGraph(doc?: MatDoc | null) { await openMatLab(doc || graphDoc('Graph material')); }
+/** Back to the graph you were working on (or its draft). */
+export async function continueMaterialGraph() { await openMatLab(null, null, null, false, 'graph'); }
 /** Starting points for Material Graph (the start screen). */
 export const GRAPH_TEMPLATES: { id: string; name: string; desc: string; make: () => MatDoc }[] = [
   { id: 'blank', name: 'Blank graph', desc: 'Only the Material output', make: () => graphDoc('Graph material', (g) => { newNode(g, 'output', 520, 40); }) },
@@ -542,7 +570,10 @@ export const GRAPH_TEMPLATES: { id: string; name: string; desc: string; make: ()
   }) },
 ];
 /** What kind of material the draft is (for the start screen's Continue). */
-export function draftKind(): 'graph' | 'stack' | null { const d = loadDraft(); return d ? (d.doc.graph ? 'graph' : 'stack') : null; }
+/** Whether a workspace has a material to continue (open in it, waiting, or kept as its draft). */
+export function canContinue(k: Kind) { return (ML.doc && kindOf(ML.doc) === k) || !!parked[k] || !!loadDraft(k); }
+/** @deprecated: the kind of the Material Lab draft; use canContinue. */
+export function draftKind(): Kind | null { return canContinue('stack') ? 'stack' : canContinue('graph') ? 'graph' : null; }
 /** Mark the workspace on the page: Material Graph or Material Lab. */
 function markMode() {
   const g = isGraphDoc(); setDockApp(g ? 'graph' : 'main'); overlay.dataset.mode = g ? 'graph' : 'lab'; side.dataset.mode = g ? 'graph' : 'lab'; document.body.classList.toggle('mg-on', g);
@@ -1252,17 +1283,23 @@ function onKey(e: KeyboardEvent) {
 
 // ---------------------------------------------------------------- open, leave, save, export
 /** Open Material Lab with a material (a new one, a template, a saved one, or the last draft). */
-export async function openMatLab(doc?: MatDoc | null, savedName: string | null = null, file: string | null = null, asked = false) {
-  // one workspace at a time: a project open in Texture Painting is closed first (asking to save it)
+export async function openMatLab(doc?: MatDoc | null, savedName: string | null = null, file: string | null = null, asked = false, kind?: Kind) {
+  const want: Kind = doc ? kindOf(doc) : kind ?? 'stack';
+  // a project open in Texture Painting is closed first (asking to save it)
   if (M.model) { if (!asked && !(await confirmDiscard())) return; closeProject(); }
-  // another material in place of one with unsaved changes (open, or kept as the draft): ask first
-  if (doc && !asked && !(await confirmMaterialDiscard())) return;
-  const draft = doc ? null : loadDraft();
-  ML.docN++; ML.doc = doc || draft?.doc || newDoc(); ML.savedName = doc ? savedName : draft?.saved ?? null;
-  ML.file = doc ? file : draft?.file ?? null; ML.dirty = doc ? false : !!draft?.dirty;
-  undoS.length = 0; redoS.length = 0;
+  // the other workspace's material steps aside, as it is: no question about it
+  if (ML.doc && kindOf(ML.doc) !== want) park();
+  // another material in place of one with unsaved changes in this workspace: ask first
+  if (doc && !asked && !(await confirmMaterialDiscard(want))) return;
+  if (doc) { delete parked[want]; ML.docN++; ML.doc = doc; ML.savedName = savedName; ML.file = file; ML.dirty = false; undoS.length = 0; redoS.length = 0; }
+  else if (ML.doc && kindOf(ML.doc) === want) { /* still open here (left and back): keep it with its undo */ }
+  else if (!unpark(want)) {
+    const draft = loadDraft(want);
+    ML.docN++; ML.doc = draft?.doc || (want === 'graph' ? graphDoc('Graph material') : newDoc()); ML.savedName = draft?.saved ?? null;
+    ML.file = draft?.file ?? null; ML.dirty = !!draft?.dirty; undoS.length = 0; redoS.length = 0;
+  }
   ML.graphOf = null; ML.gsel = null; delete overlay.dataset.graph;
-  ML.sel = ML.doc.layers[ML.doc.layers.length - 1]?.uid ?? null;
+  if (!ML.doc!.layers.some((x) => x.uid === ML.sel)) ML.sel = ML.doc!.layers[ML.doc!.layers.length - 1]?.uid ?? null;
   ML.active = true; document.body.classList.add('ml-on'); overlay.hidden = false; side.hidden = false;
   document.querySelector('.ss-back')?.remove();
   renderTop(); renderLayers(); renderProps(); markMode(); layoutViews(); saveDraft(); rebuild();
@@ -1352,23 +1389,28 @@ export async function saveFile(as = false): Promise<boolean> {
 }
 const safeFileName = (s: string) => s.replace(/[\\/:*?"<>|]+/g, '_').trim() || 'Material';
 /** Unsaved changes in the material (open, or kept as the draft): save them, leave them, or stay. */
-async function confirmMaterialDiscard(): Promise<boolean> {
-  let dirty = ML.active && ML.dirty; let name = matLabTitle().name;
-  if (!ML.active) { const dr = loadDraft(); dirty = !!dr?.dirty; name = dr?.file ? dr.file.split(/[\\/]/).pop()!.replace(/\.sfp$/i, '') : dr?.doc.name || 'the material'; }
-  if (!dirty) return true;
-  const v = await modal('Save changes to ' + name + '?', '<p>The material you were making has changes that are not saved in a file.</p>',
-    [{ label: 'Cancel', value: null }, { label: 'Don’t save', value: 'discard' }, { label: 'Save', value: 'save', primary: true }], { width: 420 });
+async function confirmMaterialDiscard(k: Kind): Promise<boolean> {
+  // the material of that workspace: open, waiting, or its draft
+  const open = ML.doc && kindOf(ML.doc) === k; const p = parked[k]; const dr = open || p ? null : loadDraft(k);
+  const dirty = open ? ML.dirty : p ? p.dirty : !!dr?.dirty; if (!dirty) return true;
+  const file = open ? ML.file : p ? p.file : dr?.file; const docName = open ? ML.doc!.name : p ? p.doc.name : dr?.doc.name;
+  const name = file ? file.split(/[\\/]/).pop()!.replace(/\.sfp$/i, '') : docName || 'the material';
+  const v = await modal(`${KIND_NAME[k]}: save changes to ${name}?`, `<p>The ${k === 'graph' ? 'graph' : 'material'} you were making in <b>${KIND_NAME[k]}</b> has changes that are not saved in a file. Opening another one in ${KIND_NAME[k]} replaces it.</p>`,
+    [{ label: 'Cancel', value: null }, { label: 'Don’t save', value: 'discard' }, { label: 'Save', value: 'save', primary: true }], { width: 440 });
   if (v === 'save') {
-    if (!ML.active) { const dr = loadDraft()!; ML.docN++; ML.doc = dr.doc; ML.file = dr.file ?? null; ML.savedName = dr.saved; }
+    if (!open) { if (ML.doc) park(); if (!unpark(k)) { ML.docN++; ML.doc = dr!.doc; ML.file = dr!.file ?? null; ML.savedName = dr!.saved; ML.dirty = true; } }
     return saveFile();
   }
+  if (v === 'discard') { delete parked[k]; try { localStorage.removeItem(DRAFTS[k]); } catch { /* */ } }
   return v === 'discard';
 }
 /** A material file opened anywhere (File › Open, a recent file, a double-click, a drop). */
 async function openMaterialFile(zip: JSZip, path: string | null, name: string) {
   // ask about unsaved work before anything is put in the Library
   if (M.model && !(await confirmDiscard())) return;
-  if (!(await confirmMaterialDiscard())) return;
+  // (which workspace it opens in: Material Graph for a graph, Material Lab for layers)
+  let k: Kind = 'stack'; try { const j = JSON.parse(await zip.file('material.json')!.async('string')); if (j?.doc?.graph) k = 'graph'; } catch { /* unpack says what is wrong */ }
+  if (!(await confirmMaterialDiscard(k))) return;
   const { doc, pics, mats, notes } = await unpackMaterial(zip);
   await openMatLab(doc, null, path, true);
   if (!ML.active || ML.doc !== doc) return;

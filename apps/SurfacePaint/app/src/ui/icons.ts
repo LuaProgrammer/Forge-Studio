@@ -72,6 +72,8 @@ const P: Record<string, string> = {
     P_(rr(5.2, 7.8, 1.6, 8.4, 0.8) + 'M5.2 14.2C5.2 11.2 8 9.2 11.2 9.1H14.4V10.7H11.5C9 10.8 6.8 12 6.8 14.2Z', SOFT) +
     P_(rr(17.1, 14.6, 1.8, 7, 0.9) + rr(14.5, 17.2, 7, 1.8, 0.9)),
   // a gear with an arrow leaving it: expose this setting as a parameter
+  // a zip tie: the strap's loop (light tone), the strap and its locking head
+  zip: P_(ci(9, 15, 6.2) + ci(9, 15, 4.2), EO + SOFT) + P_(rotRect(15.2, 8.8, -45, -5.6, -1.4, 11.2, 2.8) + rr(17, 2.5, 5, 5, 1.2)) + P_(rr(18.4, 3.9, 2.2, 2.2, 0.5), ' fill="#000" fill-opacity=".35"'),
   expose: P_(ci(11, 12.5, 6.4) + ci(11, 12.5, 3.3), EO + SOFT) + `<g${SOFT}>${rays(11, 12.5, 8, 6.8, 9.6, 2.4)}</g>` +
     P_(rotRect(14.6, 9.4, -45, -5.2, -1.1, 10.4, 2.2) + pg(21, 3, 21, 10, 14, 3)),
 

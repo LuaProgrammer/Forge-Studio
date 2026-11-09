@@ -657,6 +657,9 @@ canvas.mm-thumb { display: block; }
 .btn:disabled { opacity: .45; cursor: default; }
 /* empty start */
 .vp-empty { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; padding: 16px; overflow: auto; }
+/* nothing open: the start screen alone, over an empty window (only the menu bar and the status bar show) */
+body.home .vp-empty { position: fixed; top: 28px; bottom: 22px; left: 0; right: 0; z-index: 30; background: var(--win); pointer-events: auto; padding: 24px; }
+body.home .vp-empty .ss { width: min(1180px, 100%); height: min(780px, calc(100vh - 110px)); }
 /* start screen: compact, recents first */
 /* the start screen: the workspaces down the left, what to start from on the right (like Substance's home screens) */
 .ss { pointer-events: auto; width: min(1040px, 100%); height: min(660px, calc(100vh - 120px)); min-height: 420px; display: grid; grid-template-columns: 236px minmax(0, 1fr);
@@ -681,7 +684,7 @@ canvas.mm-thumb { display: block; }
 .ss-ti { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 10px; background: #2c2d30; color: var(--accent-hi); flex: none; }
 .ss-title h2 { margin: 0; font-size: 18px; font-weight: 600; color: var(--text-hi); }
 .ss-title p { margin: 2px 0 0; font-size: 12px; color: var(--muted); }
-.ss-body { flex: 1; min-height: 0; overflow: auto; padding-right: 4px; scrollbar-width: thin; scrollbar-color: #444 transparent; }
+.ss-body { flex: 1; min-height: 0; overflow: auto; padding: 8px 6px 2px 2px; margin: 0 -6px 0 -2px; scrollbar-width: thin; scrollbar-color: #444 transparent; }
 .ss-count { margin-left: 6px; color: var(--faint); font-weight: 400; }
 .ss-acts { display: flex; gap: 6px; }
 .ss-acts .btn { display: inline-flex; align-items: center; gap: 6px; }
@@ -689,7 +692,7 @@ canvas.mm-thumb { display: block; }
 .ss-tab { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border: 0; background: none; color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -1px; }
 .ss-tab:hover { color: var(--text-hi); }
 .ss-tab[aria-pressed="true"] { color: var(--text-hi); border-bottom-color: var(--accent); }
-.ss-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--ss, 150px), 1fr)); gap: 12px; padding: 1px 1px 6px; align-content: start; }
+.ss-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--ss, 150px), 1fr)); gap: 12px; padding: 4px 2px 8px; align-content: start; }
 .ss-grid.list { grid-template-columns: 1fr; gap: 1px; }
 .ss-grid.list .ss-card { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: auto auto; column-gap: 10px; align-items: center; padding: 3px 8px 3px 3px; border-color: transparent; background: none; }
 .ss-grid.list .ss-card:hover { background: var(--hover); border-color: transparent; }
@@ -1851,3 +1854,31 @@ body.ml-on .toolprops { visibility: hidden; overflow: hidden; min-height: 0; hei
 .gx-far .gx-node .gx-pic, .gx-far .gx-node canvas { visibility: hidden; }
 .gx-far .gx-node .gx-title { visibility: hidden; }
 .gx-far .gx-fh { font-weight: 700; }
+
+/* Preferences › Interface › Theme: swatches (window, a panel with two text lines and an accent dot) */
+.theme-row { display: grid; grid-template-columns: 1fr; gap: 6px; }
+.theme-pick { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; }
+.theme-sw { display: flex; flex-direction: column; gap: 4px; padding: 4px; border: 1px solid transparent; border-radius: 6px; background: none; color: var(--muted); text-align: left; }
+.theme-sw:hover { background: var(--hover); }
+.theme-sw.on { border-color: var(--accent); color: var(--text-hi); }
+.theme-pv { display: block; height: 46px; border-radius: 4px; padding: 6px; border: 1px solid rgba(0,0,0,.35); }
+.theme-pv > span { display: flex; flex-direction: column; gap: 4px; height: 100%; border-radius: 3px; padding: 6px; position: relative; }
+.theme-pv i { display: block; height: 3px; width: 70%; border-radius: 2px; opacity: .85; }
+.theme-pv b { position: absolute; right: 6px; bottom: 6px; width: 10px; height: 10px; border-radius: 50%; }
+.theme-nm { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* light themes: what sits on the (still dark) viewport or draws white keeps its dark backing */
+body.theme-light .pv-stroke, body.theme-light .pv-mat { background: #1d1d1d; }
+body.theme-light .vp-drophint, body.theme-light .vp-drophint * { color: #d6d6d6; }
+body.theme-light .vp-drophint .dh-k { color: #a8a8a8; }
+
+/* zip ties ("Cable manage"): the clip a bundle of wires runs through, and the pop-up over a selection */
+.gx-ties { position: absolute; left: 0; top: 0; }
+.gx-tie { position: absolute; width: 14px; border-radius: 4px; cursor: grab; z-index: 1;
+  background: repeating-linear-gradient(180deg, #7ad39b 0 2px, #5fb982 2px 4px); border: 1px solid #1d4a31; box-shadow: 0 1px 4px rgba(0,0,0,.45); }
+.gx-tie::before { content: ''; position: absolute; inset: -8px -8px; }
+.gx-tie::after { content: ''; position: absolute; left: -2px; top: -8px; width: 16px; height: 8px; border-radius: 2px; background: #4fa873; border: 1px solid #1d4a31; }
+.gx-tie:hover { filter: brightness(1.15); }
+.gx-cable { position: absolute; z-index: 5; display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px 0 8px; border-radius: 13px; border: 1px solid rgba(0,0,0,.4);
+  background: #2b6e48; color: #fff; font-size: 12px; box-shadow: 0 4px 14px rgba(0,0,0,.45); cursor: pointer; }
+.gx-cable:hover { background: #33845a; }
+.gx-cable[hidden] { display: none; }

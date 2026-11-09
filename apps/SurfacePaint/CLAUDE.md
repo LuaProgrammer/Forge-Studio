@@ -68,7 +68,10 @@ Run the server from `desktop/target/release/spserver` (build it with `cargo buil
 - Gradients (whole app): `ui/gradient.ts` (inline editor, Gradient Editor window, Pick gradient via the server's
   `/api/screen-color` during a press-drag on a cover after the button: `dragPickGradient`, `fitGradient`; the press must start in the window since the server's hook only sees presses, not releases); smoothness is `<key>Smooth` beside the stops, the engine's
   `gradmap(a, stops, smooth)`. The color picker's body is `colorPanel` in `ui/colorpicker.ts`, also for in-place use.
-- Start screen (`ui/startscreen.ts`): workspaces down the left (`WORKSPACES`), content on the right.
+- Start screen (`ui/startscreen.ts`): workspaces down the left (`WORKSPACES`), content on the right. With nothing open, `body.home` (set in app.ts `updEmpty`) makes it cover the window (only the menu and status bars show) and the title is blank.
+- Material Lab and Material Graph are separate sessions in matlab.ts: `kindOf(doc)` ('stack' | 'graph'), drafts per kind (`DRAFTS`, `loadDraft(k)`), the other kind's material parked in memory with its undo (`park`/`unpark`, `parked`); `openMatLab(doc?, …, kind?)`, `continueMaterialGraph`, `canContinue(k)`; `confirmMaterialDiscard(k)` titles prompts with `KIND_NAME`.
+- Themes: `ui/theme.ts` `THEMES` (hue/sat/lift/accent, `light`); `applyTheme` rewrites the stylesheet's neutral grays (and, for light themes, dark tints and see-through whites) from the values read once; rules whose selector has `theme-light` are skipped (write light-theme fixes there). `PREFS.theme`; picker in Preferences (`themePicker` in dialogs.ts) and Window › Theme.
+- Zip ties: `GraphDoc.ties` (`GTie {id,x,y,links: linkKey[]}`), drawn by `wires()` through `tieSpots`/`wirePath` (also `wirePts`), clips in `.gx-ties`; `planTies` (fan-in before a card, fan-out after an output), `cableManage`, `cutTies`, the `.gx-cable` pop-up (`placeCable`).
 - Shared filters in `gl/tilefx.ts` (Slope blur, Per-tile variation, Grow/shrink, Bevel, Mirror) are in both
   workspaces.
 

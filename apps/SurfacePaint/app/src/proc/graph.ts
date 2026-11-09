@@ -20,7 +20,10 @@ export interface GNode { id: number; type: string; x: number; y: number; p: Reco
 export interface GLink { from: number; to: number; in: string }
 /** A group of nodes (Designer's frames): drawn round its nodes, moved with them, named and colored. */
 export interface GFrame { id: number; name: string; color: string; nodes: number[] }
-export interface GraphDoc { nodes: GNode[]; links: GLink[]; next: number; frames?: GFrame[] }
+/** A zip tie: the wires of these links (keys `from>to.in`) run through one point, bundled ("Cable manage"). */
+export interface GTie { id: number; x: number; y: number; links: string[] }
+export interface GraphDoc { nodes: GNode[]; links: GLink[]; next: number; frames?: GFrame[]; ties?: GTie[] }
+export const linkKey = (l: GLink) => `${l.from}>${l.to}.${l.in}`;
 export const OUT_INS: { k: Ch | 'normal'; label: string; kind: Sock }[] = [
   { k: 'color', label: 'Base color', kind: 'color' }, { k: 'rough', label: 'Roughness', kind: 'gray' }, { k: 'metal', label: 'Metallic', kind: 'gray' },
   { k: 'height', label: 'Height', kind: 'gray' }, { k: 'ao', label: 'Occlusion', kind: 'gray' }, { k: 'normal', label: 'Normal', kind: 'color' }];

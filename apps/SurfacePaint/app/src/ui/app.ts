@@ -48,6 +48,7 @@ import { mountBake } from '../baking/bakemode';
 import { initDock, togglePanel, showPanel, closePanel, panelList, WORKSPACES, applyWorkspace, saveWorkspace, deleteWorkspace, savedWorkspaces, currentWorkspace } from './dock';
 import { mountShelf, findAsset } from '../library/shelf';
 import { startScreen, startScreenWindow } from './startscreen';
+import { THEMES, themeSwatch } from './theme';
 import { confirmDiscard, newProjectDialog, openProjectDialog, exportDialog, shortcutsDialog, robloxHelp, libraryHelp, aboutDialog, addHighPolyDialog, preferencesDialog } from './dialogs';
 import { clipboardInfo } from '../layers/multi';
 import { DEC } from '../decals/decals';
@@ -123,7 +124,8 @@ export function buildApp(root: HTMLElement) {
   bus.on('viewrects', placeSplit); bus.on('display', placeSplit); bus.on('mode', placeSplit); bus.on('model', placeSplit); bus.on('project', placeSplit);
   const viewport = h('div.viewport', {}, canvas, vpSplit, vpBars, hint, modeBadge, empty, dropzone, bakeOverlay, h('div.vp-loading', { hidden: true, text: 'Working…' }));
   setTimeout(placeSplit, 0);
-  const updEmpty = () => { const was = empty.hidden; empty.hidden = !!M.model; if (was && !empty.hidden) (empty.firstElementChild as any)?.reload?.(); };
+  // with nothing open, the start screen is all there is: no workspace's panels behind it (body.home)
+  const updEmpty = () => { const was = empty.hidden; empty.hidden = !!M.model; document.body.classList.toggle('home', !empty.hidden && !matLabActive()); if (was && !empty.hidden) (empty.firstElementChild as any)?.reload?.(); };
   bus.on('project', updEmpty); bus.on('model', updEmpty); updEmpty();
   const areas = { left: h('div.darea.dcol.left'), left2: h('div.darea.dcol.left2'), right2: h('div.darea.dcol.right2'), right: h('div.darea.dcol.right'), bottom: h('div.darea.drow.bottom') };
   const splits = { left: h('div.splitter.v'), left2: h('div.splitter.v'), right2: h('div.splitter.v.sp-r2'), right: h('div.splitter.v.sp-r'), bottom: h('div.splitter.h') };
@@ -290,6 +292,7 @@ function buildMenubar(bar: HTMLElement) {
     Window: () => [
       ...panelList().map((p) => ({ label: p.title, checked: p.open, key: p.inBar ? 'side bar' : '', run: () => (p.open ? closePanel(p.id) : showPanel(p.id)) })),
       { sep: true },
+      { label: 'Theme', sub: () => THEMES.map((t) => ({ label: t.name, checked: (PREFS.theme || 'default') === t.id, swatch: themeSwatch(t).panel, run: () => setPrefs({ theme: t.id }) })) },
       { label: 'Workspace', sub: () => [
         ...Object.keys(WORKSPACES).map((n) => ({ label: n, checked: currentWorkspace() === n, run: () => applyWorkspace(n) })),
         ...(Object.keys(savedWorkspaces()).length ? [{ sep: true } as MenuItem, ...Object.keys(savedWorkspaces()).map((n) => ({ label: n, checked: currentWorkspace() === n, run: () => applyWorkspace(n) }))] : []),
@@ -336,6 +339,8 @@ function buildMenubar(bar: HTMLElement) {
   const upd = () => {
     // Material Lab shows its material (file name, or the material's name) instead of the project
     const t = matLabActive() ? matLabTitle() : { name: S.projectName || S.name, dirty: S.dirty };
+    // nothing open (the start screen): no document name
+    if (!matLabActive() && !M.model) { docName.innerHTML = ''; document.title = 'SurfacePaint'; return; }
     docName.innerHTML = `${esc(t.name)}${t.dirty ? '<span class="dirty" title="Unsaved changes">●</span>' : ''}`; document.title = (t.dirty ? '• ' : '') + t.name + ' – SurfacePaint';
   };
   for (const e of ['project', 'history', 'saved', 'layers']) bus.on(e, upd);

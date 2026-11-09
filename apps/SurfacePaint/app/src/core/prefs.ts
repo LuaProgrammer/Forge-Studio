@@ -13,6 +13,8 @@ export const PREFS = {
   askExportFolder: true,
   /** Interface brightness: -1 darkest … 0 as designed … +1 lightest (ui/theme.ts). */
   uiBrightness: 0,
+  /** Interface theme (ui/theme.ts THEMES): 'default', dark tints, or light ones. */
+  theme: 'default' as string,
   /** Height of the tool bar under the menus, in pixels. */
   topbarH: 40,
   /** Tool properties: which tab under the brush preview is open ('all' shows everything in one column). */
