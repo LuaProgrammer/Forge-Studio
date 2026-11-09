@@ -1,7 +1,7 @@
 // The graph editor of Material Graph. Like Substance Designer: a click selects a node and shows what it makes in the
 // 2D view; a double-click opens its settings in Properties. Several nodes can be selected (Shift / Ctrl click, or a
 // box dragged on the background), moved together, duplicated, deleted and grouped into frames (Ctrl+G). Middle or
-// right drag moves the view, the wheel zooms, Home frames. Blender-style keys: M mutes, H collapses (or the arrow on the title), G grabs (Shift+D copies and grabs), F links the selected cards, Ctrl+X dissolves, Ctrl+C / V copy and paste, L selects linked, Ctrl or Alt + right drag cuts links, Ctrl+F finds a node. A dragged wire snaps to the nearest circle in reach. Drag from a card's output dot to an input to link them (into
+// right drag moves the view, the wheel zooms, Home frames. Blender-style keys: M mutes, H collapses (or the arrow on the title), G grabs (Shift+D copies and grabs), F links the selected cards, Ctrl+X dissolves, Ctrl+C / V copy and paste, L selects linked, Ctrl or Alt + right drag cuts links, Alt + left drag selects the links the line crosses, Ctrl+F finds a node. A dragged wire snaps to the nearest circle in reach. Drag from a card's output dot to an input to link them (into
 // nothing: the quick search adds a node there, already linked); drag a linked input away to unlink it. Shift+A or
 // Tab opens the quick search; the Nodes tab (nodelib.ts) adds by click or drag. The gear changes the look.
 import { h } from '../util';
@@ -50,6 +50,18 @@ export const LOOKS: Record<string, Look> = {
 let look: Look = (() => { try { return { ...LOOKS.SurfacePaint, ...JSON.parse(localStorage.getItem('sp.graph.look') || '{}') }; } catch { return { ...LOOKS.SurfacePaint }; } })();
 const rgba = (hex: string, a: number) => { const n = parseInt(hex.slice(1), 16); return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`; };
 
+type Pt = { x: number; y: number };
+/** Whether segments a–b and c–e cross. */
+function segCross(a: Pt, b: Pt, c: Pt, e: Pt) {
+  const o = (p: Pt, q: Pt, r: Pt) => (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x); return o(a, b, c) * o(a, b, e) < 0 && o(c, e, a) * o(c, e, b) < 0;
+}
+/** Whether any part of a polyline is inside the box (a point in it, or a segment crossing its edges). */
+function wireInBox(pts: Pt[], x: number, y: number, w: number, h: number) {
+  const inside = (p: Pt) => p.x > x && p.x < x + w && p.y > y && p.y < y + h; if (pts.some(inside)) return true;
+  const c = [{ x, y }, { x: x + w, y }, { x: x + w, y: y + h }, { x, y: y + h }];
+  for (let i = 1; i < pts.length; i++) for (let j = 0; j < 4; j++) if (segCross(pts[i - 1], pts[i], c[j], c[(j + 1) % 4])) return true;
+  return false;
+}
 export function createGraphView(host: GraphHost) {
   const views = new Map<string, View>();
   const sels = new Map<string, Set<number>>();
@@ -66,7 +78,7 @@ export function createGraphView(host: GraphHost) {
   const stage = h('div.gx-stage', { tabindex: 0, 'aria-label': 'Graph: click a node to see it in the 2D view, double-click for its settings; Shift+A adds a node' }, layer, box, cableBtn);
   const el = h('div.ml-gx', {}, head, stage);
   const cards = new Map<number, HTMLElement>();
-  let lastPointer = { x: 0, y: 0 }; let frameSel: number | null = null; let cutArm = false;
+  let lastPointer = { x: 0, y: 0 }; let frameSel: number | null = null; let cutArm: false | 'cut' | 'select' = false;
   /** How near (screen pixels) a dragged wire has to come to a circle to snap to it. */
   const SNAP_PX = 34;
   const view = () => { const k = host.key(); let v = views.get(k); if (!v) { v = { x: 60, y: 80, z: 1 }; views.set(k, v); } return v; };
@@ -177,7 +189,7 @@ export function createGraphView(host: GraphHost) {
     spots = tieSpots(d); const ws = wsel();
     for (const l of d.links) {
       const a = cards.get(l.from)?.querySelector('.gx-out'), b = cards.get(l.to)?.querySelector(`.gx-in[data-k="${l.in}"] .gx-sock`); if (!a || !b) continue;
-      paths.push(`<path class="gx-wire ${outKind(d, l.from)}${s.has(l.from) || s.has(l.to) ? ' hi' : ''}${ws.has(linkKey(l)) ? ' sel' : ''}${hotWire === l ? ' ins' : ''}${hovWire === l ? ' hov' : ''}" d="${wirePath(l, sockPos(a), sockPos(b))}"/>`);
+      paths.push(`<path data-k="${linkKey(l)}" class="gx-wire ${outKind(d, l.from)}${s.has(l.from) || s.has(l.to) ? ' hi' : ''}${ws.has(linkKey(l)) ? ' sel' : ''}${hotWire === l ? ' ins' : ''}${hovWire === l ? ' hov' : ''}" d="${wirePath(l, sockPos(a), sockPos(b))}"/>`);
     }
     svg.innerHTML = paths.join(''); svg.append(temp);
     // the clips
@@ -357,18 +369,21 @@ export function createGraphView(host: GraphHost) {
     d.links = d.links.filter((x) => x !== L); d.links.push({ from: L.from, to: r.id, in: 'a' }, { from: r.id, to: L.to, in: L.in });
     select([r.id]); host.changed(); render();
   }
-  /** Alt or Ctrl + right drag (or Cut links in the menu, then a left drag): draw a line; every link it crosses is cut. */
-  function cutLinks(e: PointerEvent) {
+  /** Alt or Ctrl + right drag (or Cut links in the menu, then a left drag): draw a line; every link it crosses is cut.
+   *  Alt + left drag draws the same line but selects the links it crosses instead (Shift / Ctrl: adds them). */
+  function cutLinks(e: PointerEvent, mode: 'cut' | 'select' = 'cut') {
     const d = host.doc()!; stage.setPointerCapture(e.pointerId); const pts = [toG(e.clientX, e.clientY)]; let moved = false;
-    const mv = (ev: PointerEvent) => { const q = toG(ev.clientX, ev.clientY); const l = pts[pts.length - 1]; if (Math.hypot(q.x - l.x, q.y - l.y) > 3) { pts.push(q); moved = true; temp.setAttribute('class', 'gx-wire temp cut'); temp.setAttribute('d', 'M' + pts.map((p) => p.x + ',' + p.y).join(' L')); } };
-    const cross = (a: { x: number; y: number }, b: { x: number; y: number }, c: { x: number; y: number }, e2: { x: number; y: number }) => {
-      const o = (p: typeof a, q: typeof a, r: typeof a) => (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x); return o(a, b, c) * o(a, b, e2) < 0 && o(c, e2, a) * o(c, e2, b) < 0;
-    };
+    const cls = 'gx-wire temp ' + (mode === 'cut' ? 'cut' : 'pick');
+    const mv = (ev: PointerEvent) => { const q = toG(ev.clientX, ev.clientY); const l = pts[pts.length - 1]; if (Math.hypot(q.x - l.x, q.y - l.y) > 3) { pts.push(q); moved = true; temp.setAttribute('class', cls); temp.setAttribute('d', 'M' + pts.map((p) => p.x + ',' + p.y).join(' L')); } };
     const up = () => {
       stage.removeEventListener('pointermove', mv); stage.removeEventListener('pointerup', up); temp.setAttribute('d', ''); temp.setAttribute('class', 'gx-wire temp'); (stage as any)._panned = true;
       if (!moved) { (stage as any)._panned = false; return; }
-      const cut = d.links.filter((l) => { const w = wirePts(l); if (!w) return false; for (let i = 1; i < w.length; i++) for (let j = 1; j < pts.length; j++) if (cross(w[i - 1], w[i], pts[j - 1], pts[j])) return true; return false; });
-      if (cut.length) { host.touch(); d.links = d.links.filter((l) => !cut.includes(l)); host.changed(); render(); }
+      const hit = d.links.filter((l) => { const w = wirePts(l); if (!w) return false; for (let i = 1; i < w.length; i++) for (let j = 1; j < pts.length; j++) if (segCross(w[i - 1], w[i], pts[j - 1], pts[j])) return true; return false; });
+      if (mode === 'select') {
+        const w = wsel(); if (!(e.shiftKey || e.ctrlKey || e.metaKey)) { w.clear(); sel().clear(); frameSel = null; }
+        for (const l of hit) w.add(linkKey(l)); markSel(); return;
+      }
+      if (hit.length) { host.touch(); d.links = d.links.filter((l) => !hit.includes(l)); host.changed(); render(); }
     };
     stage.addEventListener('pointermove', mv); stage.addEventListener('pointerup', up);
   }
@@ -469,7 +484,8 @@ export function createGraphView(host: GraphHost) {
     if (t.closest('.gx-cable')) return;   // the Cable manage pop-up is a button of its own
     // middle or right drag: move the view
     if (e.button === 2 && (e.ctrlKey || e.metaKey || e.altKey)) { e.preventDefault(); cutLinks(e); return; }
-    if (e.button === 0 && cutArm) { e.preventDefault(); armCut(false); cutLinks(e); return; }
+    if (e.button === 0 && e.altKey && !cutArm) { e.preventDefault(); cutLinks(e, 'select'); return; }
+    if (e.button === 0 && cutArm) { e.preventDefault(); const m = cutArm; armCut(false); cutLinks(e, m); return; }
     if (e.button === 1 || e.button === 2) {
       e.preventDefault(); stage.setPointerCapture(e.pointerId); let x0 = e.clientX, y0 = e.clientY; let moved = false; stage.classList.add('panning');
       const mv = (ev: PointerEvent) => { const v = view(); v.x += ev.clientX - x0; v.y += ev.clientY - y0; if (ev.clientX !== x0 || ev.clientY !== y0) moved = true; x0 = ev.clientX; y0 = ev.clientY; applyView(); };
@@ -551,16 +567,16 @@ export function createGraphView(host: GraphHost) {
       if (add && w.has(k)) w.delete(k); else w.add(k);
       markSel(); return;
     }
-    // the background: a box selects the cards it touches and the wires whose middle it holds (Shift / Ctrl: adds them); a click clears the selection
+    // the background: a box selects the cards it touches and any wire with a part inside it (Shift / Ctrl: adds them); a click clears the selection
     e.preventDefault(); stage.setPointerCapture(e.pointerId);
     const r = stage.getBoundingClientRect(); const x0 = e.clientX, y0 = e.clientY; const add = e.shiftKey || e.ctrlKey || e.metaKey; const keep = add ? new Set(sel()) : new Set<number>(); const keepW = add ? new Set(wsel()) : new Set<string>();
-    const mids = d.links.map((l) => { const pts = wirePts(l); if (!pts) return null; const m = pts[Math.floor(pts.length / 2)]; const v = view(); return { k: linkKey(l), x: r.left + v.x + m.x * v.z, y: r.top + v.y + m.y * v.z }; }).filter(Boolean) as { k: string; x: number; y: number }[];
+    const v0 = view(); const wireBox = d.links.map((l) => { const pts = wirePts(l); if (!pts) return null; return { k: linkKey(l), pts: pts.map((m) => ({ x: r.left + v0.x + m.x * v0.z, y: r.top + v0.y + m.y * v0.z })) }; }).filter(Boolean) as { k: string; pts: { x: number; y: number }[] }[];
     const mv = (ev: PointerEvent) => {
       const bx = Math.min(x0, ev.clientX), by = Math.min(y0, ev.clientY), bw = Math.abs(ev.clientX - x0), bh = Math.abs(ev.clientY - y0);
       if (bw + bh < 4) return; box.hidden = false; Object.assign(box.style, { left: bx - r.left + 'px', top: by - r.top + 'px', width: bw + 'px', height: bh + 'px' });
       const s = sel(); s.clear(); for (const k of keep) s.add(k);
       for (const [cid, c] of cards) { const q = c.getBoundingClientRect(); if (q.right > bx && q.left < bx + bw && q.bottom > by && q.top < by + bh) s.add(cid); }
-      const w = wsel(); w.clear(); for (const k of keepW) w.add(k); for (const m of mids) if (m.x > bx && m.x < bx + bw && m.y > by && m.y < by + bh) w.add(m.k);
+      const w = wsel(); w.clear(); for (const k of keepW) w.add(k); for (const m of wireBox) if (wireInBox(m.pts, bx, by, bw, bh)) w.add(m.k);
       frameSel = null; markSel();
     };
     const up = (ev: PointerEvent) => {
@@ -675,7 +691,7 @@ export function createGraphView(host: GraphHost) {
     cableBtn.hidden = false; cableBtn.style.left = Math.max(6, Math.min(st.width - 140, (x0 + x1) / 2 - st.left - 60)) + 'px'; cableBtn.style.top = Math.max(6, y0 - st.top - 36) + 'px';
   }
   /** Cut links from the menu: the next left drag draws the cutting line (Esc: never mind). */
-  function armCut(on: boolean) { cutArm = on; stage.classList.toggle('cutarm', on); }
+  function armCut(on: boolean, mode: 'cut' | 'select' = 'cut') { cutArm = on ? mode : false; stage.classList.toggle('cutarm', on); }
   // ---------------------------------------------------------------- find a node: a list of the graph's cards; the view glides to the one picked
   let findEl: HTMLElement | null = null; let flyRaf = 0;
   function closeFind() { findEl?.remove(); findEl = null; }
@@ -864,6 +880,7 @@ export function createGraphView(host: GraphHost) {
       { label: 'Paste', key: 'Ctrl V', run: () => paste(), disabled: !clip },
       { sep: true },
       { label: 'Cut links', key: 'Alt Right drag', run: () => armCut(true) },
+      { label: 'Select links', key: 'Alt Left drag', run: () => armCut(true, 'select') },
       { label: 'Select', sub: () => [
         { label: 'All', key: 'Ctrl A', run: () => select(d.nodes.map((n) => n.id)) },
         { label: 'None', key: 'Esc', run: () => select([]), disabled: !has },
@@ -921,5 +938,5 @@ export function createGraphView(host: GraphHost) {
     if (k === 'enter' && first() != null) { host.edit(first()); render(); return true; }
     return false;
   }
-  return { el, render, refreshPics, frame, onKey, renameSelected, wires, addKey, selected: () => [...sel()], select: (ids: number[]) => select(ids), pixels: (id: number) => ({ px: picPx.get(id) || null, size: PIC }) };
+  return { el, render, refreshPics, frame, onKey, renameSelected, wires, addKey, selected: () => [...sel()], selectedLinks: () => [...wsel()], select: (ids: number[]) => select(ids), pixels: (id: number) => ({ px: picPx.get(id) || null, size: PIC }) };
 }

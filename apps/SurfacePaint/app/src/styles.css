@@ -236,6 +236,8 @@ kbd { display: inline-block; font: 600 10.5px/1 var(--f-ui); color: var(--text-h
 .cr-pick::-webkit-color-swatch { border: 0; border-radius: 1px; }
 .cr-hex { flex: 1; min-width: 0; height: 20px; background: var(--field); border: 1px solid #101010; border-radius: 2px; padding: 0 6px; font-family: var(--f-mono); font-size: 11.5px; }
 .sl.select .sel { grid-column: 2 / 4; }
+.sl.select .sl-text { grid-column: 2 / 4; min-width: 0; background: var(--field); border: 1px solid var(--line, transparent); color: var(--text-hi); font: 12px var(--f-ui); padding: 3px 6px; border-radius: var(--r); }
+.sl.select .sl-text:focus { border-color: var(--accent); outline: none; }
 .sl.segrow .seg { grid-column: 2 / 4; }
 .sl.mapped { grid-template-columns: minmax(84px, 38%) minmax(0, 1fr) auto; }
 .mapchip { display: inline-flex; align-items: center; gap: 5px; color: var(--accent-hi); font-size: 12px; }
@@ -1836,6 +1838,7 @@ body.ml-on .toolprops { visibility: hidden; overflow: hidden; min-height: 0; hei
 .gx-reroute .gx-in .gx-sock { top: calc(var(--gx-sock, 14px) / -2); left: calc(var(--gx-sock, 14px) / -2 - 1px); }
 .gx-reroute .gx-out { right: calc((var(--gx-sock, 14px) + 4px) / -2); top: 50%; }
 .gx-wire.temp.cut { stroke: #e2584d; stroke-dasharray: 5 4; fill: none; }
+.gx-wire.temp.pick { stroke: var(--accent, #4aa3ff); stroke-dasharray: 3 4; fill: none; }
 .gx-stage.grabbing, .grabbing .gx-node { cursor: move; }
 
 /* favorites */

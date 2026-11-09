@@ -199,6 +199,17 @@ export function selectRow(label: string, options: { v: string | number; l: strin
   return el;
 }
 
+/** A label and a one-line text box (the value is set on change: Enter or leaving the box). */
+export function textRow(label: string, get: () => string, set: (v: string) => void, title = '', placeholder = ''): Upd {
+  const tx = h('input.sl-text', { type: 'text', 'aria-label': label, placeholder, spellcheck: 'false' }) as HTMLInputElement;
+  const el = track(h('div.sl.select', { title }, h('label.sl-lab', { text: label }), tx)) as Upd;
+  el.update = () => { if (document.activeElement !== tx) tx.value = get() ?? ''; };
+  tx.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') tx.blur(); });
+  tx.addEventListener('change', () => set(tx.value));
+  el.update();
+  return el;
+}
+
 export function toggleRow(label: string, get: () => boolean, set: (v: boolean) => void, title = ''): Upd {
   const cb = h('input', { type: 'checkbox' }) as HTMLInputElement;
   const el = track(h('label.tg', { title }, cb, h('span.tg-box'), h('span.tg-lab', { text: label }))) as Upd;

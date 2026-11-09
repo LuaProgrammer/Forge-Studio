@@ -97,6 +97,8 @@ const OPS: Record<string, THREE.ShaderMaterial> = {
   // one direction of a gaussian blur (radius in tile units)
   blur: op(`uniform sampler2D uA; uniform vec2 uDir; uniform float uR;
     void main(){ vec4 s = vec4(0.0); float n = 0.0; for(int i = -12; i <= 12; i++){ float x = float(i)/12.0; float w = exp(-x*x*3.0); s += texture2D(uA, vUv + uDir*x*uR)*w; n += w; } gl_FragColor = s/n; }`, { uA: T(), uDir: V2(), uR: V(0.01) }),
+  // some channels turned over (uM: 1 per channel to invert): a DirectX normal's green, glossiness to roughness
+  chinv: op(`uniform sampler2D uA; uniform vec3 uM; void main(){ vec4 t = texture2D(uA, vUv); gl_FragColor = vec4(mix(t.rgb, 1.0 - t.rgb, uM), t.a); }`, { uA: { value: null }, uM: { value: new THREE.Vector3() } }),
   levels: op(`uniform sampler2D uA; uniform float uLo, uHi, uGamma, uInv, uCh;
     void main(){ vec4 t = texture2D(uA, vUv); float v = uCh < 0.5 ? t.r : uCh < 1.5 ? t.g : uCh < 2.5 ? t.b : uCh < 3.5 ? t.a : lum(t.rgb);
       v = clamp((v - uLo)/max(uHi - uLo, 1e-5), 0.0, 1.0); v = pow(v, uGamma); if(uInv > 0.5) v = 1.0 - v; gl_FragColor = vec4(vec3(v), 1.0); }`, { uA: T(), uLo: V(0), uHi: V(1), uGamma: V(1), uInv: V(0), uCh: V(0) }),
@@ -558,6 +560,8 @@ export class Graph {
   /** Levels on one channel (0 R, 1 G, 2 B, 3 A, 4 brightness) into a gray map. */
   levels(a: number, lo = 0, hi = 1, o: { gamma?: number; invert?: boolean; ch?: number } = {}) { return this.add('levels', { uA: a }, { uLo: lo, uHi: hi, uGamma: o.gamma ?? 1, uInv: o.invert ? 1 : 0, uCh: o.ch ?? 0 }); }
   invert(a: number) { return this.levels(a, 0, 1, { invert: true }); }
+  /** Turns over the channels marked 1 in `m` ([0, 1, 0]: a normal's green, OpenGL ⇄ DirectX). */
+  chInvert(a: number, m: [number, number, number]) { return this.add('chinv', { uA: a }, { uM: new THREE.Vector3(...m) }); }
   channel(a: number, ch: number) { return this.levels(a, 0, 1, { ch }); }
   /** Blend b over a: mode 0 normal, 1 multiply, 2 add, 3 subtract, 4 lighten, 5 darken, 6 overlay, 7 screen; with a mask. */
   blend(a: number, b: number, mode = 0, amount = 1, mask?: number) { return this.add('blend', mask != null ? { uA: a, uB: b, uM: mask } : { uA: a, uB: b }, { uHasM: mask != null ? 1 : 0, uAmt: amount, uMode: mode }); }

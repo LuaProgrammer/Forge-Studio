@@ -30,6 +30,33 @@ export const OUT_INS: { k: Ch | 'normal'; label: string; kind: Sock }[] = [
   { k: 'color', label: 'Base color', kind: 'color' }, { k: 'rough', label: 'Roughness', kind: 'gray' }, { k: 'metal', label: 'Metallic', kind: 'gray' },
   { k: 'height', label: 'Height', kind: 'gray' }, { k: 'ao', label: 'Occlusion', kind: 'gray' }, { k: 'normal', label: 'Normal', kind: 'color' }];
 
+/** The Material output node's settings (Designer's output Attributes, Usage and the graph's Normal format, for our one
+ *  output): per map Enabled (off: the graph leaves it to the material under it, and it is not exported), what an
+ *  unlinked map does (keep the material under it, or a value), the exported file's name; and Roughness's glossiness
+ *  options and the Normal format (OpenGL / DirectX, for the linked normal and the exported one). */
+export const OUT_VAL: Record<string, string | number> = { color: '#808080', rough: 0.5, metal: 0, height: 0.5, ao: 1, normal: '#8080ff' };
+export const OUT_FILE: Record<string, string> = { color: 'BaseColor', rough: 'Roughness', metal: 'Metallic', height: 'Height', ao: 'AO', normal: 'Normal' };
+export const outOn = (p: Record<string, any> | undefined, k: string) => p?.['on_' + k] !== false;
+export const outFile = (p: Record<string, any> | undefined, k: string) => String(p?.['file_' + k] || '').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '_') || OUT_FILE[k];
+function outParams(): PSpec[] {
+  return OUT_INS.flatMap((o): PSpec[] => {
+    const G = o.label; const k = o.k; const on = (p: any) => outOn(p, k);
+    const xs: PSpec[] = [
+      { k: 'on_' + k, label: 'Enabled', kind: 'bool', def: true, group: G, title: 'Off: the graph leaves this map to the material under the Graph layer, and Export skips it' },
+      k === 'normal'
+        ? sel('un_' + k, 'Not linked', 'keep', [{ v: 'keep', l: 'Keep the material under it' }, { v: 'value', l: 'Flat (no normal detail)' }], { group: G, show: on, title: 'What the map is while nothing is linked into it' })
+        : sel('un_' + k, 'Not linked', 'keep', [{ v: 'keep', l: 'Keep the material under it' }, { v: 'value', l: 'Use a value' }], { group: G, show: on, title: 'What the map is while nothing is linked into it' }),
+    ];
+    if (k === 'color') xs.push(col('val_' + k, 'Value', OUT_VAL[k] as string, { group: G, show: (p) => on(p) && p['un_' + k] === 'value' }));
+    else if (k !== 'normal') xs.push(num('val_' + k, 'Value', OUT_VAL[k] as number, 0, 1, { group: G, show: (p) => on(p) && p['un_' + k] === 'value' }));
+    if (k === 'rough') xs.push({ k: 'glossIn', label: 'Linked map is glossiness', kind: 'bool', def: false, group: G, show: on, title: 'The linked map is glossiness (white: shiny): it is turned over into roughness' },
+      { k: 'glossOut', label: 'Export as glossiness', kind: 'bool', def: false, group: G, show: on, title: 'Export writes glossiness (1 − roughness), for engines that want it' });
+    if (k === 'normal') xs.push(sel('nfmt', 'Normal format', 'gl', [{ v: 'gl', l: 'OpenGL (Y+)' }, { v: 'dx', l: 'DirectX (Y−)' }], { group: G, show: on, title: 'How the linked normal map is read and how Normal is exported (DirectX: green points down)' }));
+    xs.push({ k: 'file_' + k, label: 'File name', kind: 'text', def: OUT_FILE[k], group: G, show: on, title: 'The exported file is <material>_<this>.png' });
+    return xs;
+  });
+}
+
 const A: GIn = { k: 'a', label: 'In', kind: 'any' };
 const G: GIn = { k: 'a', label: 'In', kind: 'gray' };
 const C: GIn = { k: 'a', label: 'Color', kind: 'color' };
@@ -214,7 +241,7 @@ export const NODES: GNodeDef[] = [
     params: [num('off', 'Height offset', 0.5, 0, 1), num('con', 'Contrast', 0.9, 0, 1), sel('out', 'Gives', 0, [{ v: 0, l: 'Height' }, { v: 1, l: 'Mask' }])],
     build: (g, i, p) => g.heightBlend(grey(g, i.a), grey(g, i.b), p.off ?? 0.5, p.con ?? 0.9, p.out === 1) },
   // output
-  { type: 'output', label: 'Material output', cat: 'Output', icon: 'sphere', desc: 'The channels the graph makes (the ones not linked keep the material under the Graph layer)', ins: OUT_INS.map((o) => ({ k: o.k, label: o.label, kind: o.kind, opt: true })), out: null, params: [], build: (g) => g.constant(0) },
+  { type: 'output', label: 'Material output', cat: 'Output', icon: 'sphere', desc: 'The channels the graph makes (the ones not linked keep the material under the Graph layer)', ins: OUT_INS.map((o) => ({ k: o.k, label: o.label, kind: o.kind, opt: true })), out: null, params: outParams(), build: (g) => g.constant(0) },
 ];
 export const NODE_BY = new Map(NODES.map((d) => [d.type, d]));
 // the material list for Material channel nodes (filled in when the procedural materials are known)
@@ -284,8 +311,13 @@ export function compileGraph(d: GraphDoc, g: Graph, want: number[] = []) {
   const out: Partial<Record<Ch | 'normal', number>> = {};
   const o = d.nodes.find((x) => x.type === 'output');
   if (o) for (const s of OUT_INS) {
-    const l = linkInto(d, o.id, s.k); if (!l) continue; let v = build(l.from); if (v == null) continue;
+    const P = o.p; if (!outOn(P, s.k)) continue;
+    const l = linkInto(d, o.id, s.k);
+    if (!l) { if (P?.['un_' + s.k] === 'value') out[s.k] = s.k === 'normal' ? g.constant(OUT_VAL.normal) : g.constant(P['val_' + s.k] ?? OUT_VAL[s.k]); continue; }
+    let v = build(l.from); if (v == null) continue;
     if (s.kind === 'gray' && outKind(d, l.from) === 'color') v = g.levels(v, 0, 1, { ch: 4 });
+    if (s.k === 'rough' && P?.glossIn) v = g.invert(v);
+    if (s.k === 'normal' && P?.nfmt === 'dx') v = g.chInvert(v, [0, 1, 0]);
     out[s.k] = v;
   }
   for (const id of want) build(id);

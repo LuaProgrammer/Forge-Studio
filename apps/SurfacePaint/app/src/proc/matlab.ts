@@ -14,7 +14,7 @@ import { toast } from '../ui/toast';
 import { gradientEditor } from '../ui/gradient';
 import { askText } from '../ui/commands';
 import { panelSearch, filterFlat } from '../ui/panelsearch';
-import { slider, colorRow, selectRow, toggleRow, seg, showMenu, btn, iconBtn, note, modal, refreshWidgets } from '../ui/widgets';
+import { slider, colorRow, selectRow, toggleRow, textRow, seg, showMenu, btn, iconBtn, note, modal, refreshWidgets } from '../ui/widgets';
 import { renderer, makeRT, readRT, pixelsToCanvas, pass, RT } from '../gl/gpu';
 import { passMat } from '../gl/shaders';
 import { requestRender } from '../core/core';
@@ -24,7 +24,7 @@ import { ASSET_MIME } from '../layers/layerspanel';
 import { renderOverride, makeBrushRing, placeBrushRing } from '../viewport/viewport';
 import { setGizmoDriver } from '../viewport/axisgizmo';
 import * as GRAPH from './graph';
-import { newGraph, newNode, NODE_BY, nodeTitle, setMaterialChoices, type GraphDoc, type GNode } from './graph';
+import { newGraph, newNode, NODE_BY, nodeTitle, setMaterialChoices, outOn, outFile, type GraphDoc, type GNode } from './graph';
 import { createGraphView } from './graphui';
 import { createNodeLibrary } from './nodelib';
 import { setDockApp } from '../ui/dock';
@@ -389,6 +389,17 @@ function nodePreview() {
   }, 40);
 }
 /** The selected node's settings, in the Properties panel. */
+/** The Material output node's Properties: the material's own settings (size, normal and occlusion strength), then
+ *  each map (Enabled, what it is while not linked, its file name) with Roughness's glossiness and the Normal format. */
+function outputProps(n: GNode, xc?: XCtx): HTMLElement[] {
+  const d = ML.doc!; const sizes = [512, 1024, 2048, 4096].map((v) => ({ v, l: v >= 1024 ? v / 1024 + 'K' : String(v) }));
+  return [h('div.ml-sub', { text: 'Material' }),
+    selectRow('Output size', sizes, () => d.size, (v) => { touch(); d.size = +v; changed(); renderTop(); }, 'The size it is built and exported at (also in the bar above)'),
+    slider({ label: 'Normal strength', min: 0, max: 8, step: 0.01, def: 1, get: () => d.relief, set: (v: number) => { touch(); d.relief = v; changed(); }, title: 'How strongly the height shows as surface detail' }),
+    slider({ label: 'Occlusion strength', min: 0, max: 4, step: 0.01, def: 1, get: () => d.aoStr, set: (v: number) => { touch(); d.aoStr = v; changed(); } }),
+    ...controls(NODE_BY.get('output')!.params, n.p, undefined, true, xc),
+    h('div.row', {}, btn('Export maps…', () => void exportMaps(), 'small', 'Build the enabled maps at the output size and save them as PNG files'))];
+}
 function nodeProps(G: GraphDoc, n: GNode): HTMLElement[] {
   const def = NODE_BY.get(n.type)!; const kids: HTMLElement[] = [];
   const name = h('input.ml-nname', { type: 'text', value: nodeTitle(n), 'aria-label': 'Node name' }) as HTMLInputElement;
@@ -405,6 +416,7 @@ function nodeProps(G: GraphDoc, n: GNode): HTMLElement[] {
     n.p.picUrl ? h('img', { src: n.p.picUrl, alt: '' }) : h('span.ml-noimg'), h('span', {}, h('b', { text: n.p.picName || 'Choose a picture…' }), h('small', { text: 'From the Library or your computer' })), h('span.ml-chev', { html: icon('chevronDown', 12) })));
   if (n.type === 'curve') kids.push(h('div.ml-sub', { text: 'Curve' }), curveEditor(G, n));
   else if (n.type === 'levels') kids.push(h('div.ml-sub', { text: 'Levels' }), levelsEditor(G, n), h('div.ml-sub', { text: 'Values' }), ...controls(def.params, n.p, undefined, true, xc));
+  else if (n.type === 'output') kids.push(...outputProps(n, xc));
   else if (def.params.length) kids.push(h('div.ml-sub', { text: 'Settings' }), ...controls(def.params, n.p, undefined, true, xc));
   const ins = def.ins.filter((x) => G.links.some((l) => l.to === n.id && l.in === x.k)).map((x) => x.label);
   kids.push(note(def.ins.length ? (ins.length ? 'Linked: ' + ins.join(', ') : 'Nothing linked yet: drag from another card’s dot into its inputs.') : 'Drag from its dot (right of the picture) into another card’s input.', 'dim'));
@@ -828,10 +840,11 @@ function controls(ps: PSpec[], obj: Record<string, any>, after?: () => void, str
       lock: s.pairY ? { get: () => obj[s.pairY!] == null, set: (on: boolean) => { touch(); if (on) delete obj[s.pairY!]; else obj[s.pairY!] = obj[s.k] ?? s.def; changed(); } } : undefined }));
     else if (s.kind === 'color') out.push(colorRow(s.label, get, set, { def: s.def, title: s.title }));
     else if (s.kind === 'bool') out.push(toggleRow(s.label, () => !!get(), set, s.title));
+    else if (s.kind === 'text') out.push(textRow(s.label, () => String(get() ?? ''), set, s.title, String(s.def ?? '')));
     else if (s.kind === 'select') out.push(selectRow(s.label, s.opts!, () => get(), (v) => set(typeof s.def === 'number' ? +v : v), s.title));
     else if (s.kind === 'stops') out.push(stopsEditor(obj, s.k));
     else if (s.kind === 'ref') out.push(...refPicker(obj, s.k, s.k === 'of' ? null : 'pattern', s.label, s.title));
-    if (xc && s.kind !== 'stops' && s.kind !== 'ref') markExposable(out[out.length - 1], { uid: xc.uid, node: xc.node, gen: xc.gen, k: s.k }, s, obj);
+    if (xc && s.kind !== 'stops' && s.kind !== 'ref' && s.kind !== 'text') markExposable(out[out.length - 1], { uid: xc.uid, node: xc.node, gen: xc.gen, k: s.k }, s, obj);
   }
   return out;
 }
@@ -1428,18 +1441,27 @@ async function openMaterialFile(zip: JSZip, path: string | null, name: string) {
   const brought = [n(pics, 'picture'), n(mats, 'material')].filter(Boolean).join(' and ');
   toast(`Opened ${name}` + (brought ? ` · the ${brought} it brought ${pics + mats > 1 ? 'were' : 'was'} added to your Library (Custom Imports)` : '') + (notes.length ? ' · ' + notes.join('; ') : ''), notes.length ? 'bad' : 'ok', undefined, notes.length || brought ? 8000 : 3000);
 }
-const toBytes = passMat(`uniform sampler2D uA; varying vec2 vUv; void main(){ gl_FragColor = vec4(clamp(texture2D(uA, vUv).rgb, 0.0, 1.0), 1.0); }`, { uA: { value: null } });
+const toBytes = passMat(`uniform sampler2D uA; uniform vec3 uInv; varying vec2 vUv; void main(){ vec3 c = clamp(texture2D(uA, vUv).rgb, 0.0, 1.0); gl_FragColor = vec4(mix(c, 1.0 - c, uInv), 1.0); }`, { uA: { value: null }, uInv: { value: new THREE.Vector3() } });
+/** Which maps Export writes and how: a Material graph's output node decides which go out, their file names, glossiness
+ *  and the normal format. */
+function exportPlan() {
+  const d = ML.doc!;
+  const o = d.layers.filter((L) => L.type === 'graph' && L.on).map((L) => (L.p.graph as GraphDoc | undefined)?.nodes.find((x) => x.type === 'output')).filter(Boolean).pop()?.p;
+  const names: [keyof ProcMaps, string][] = (['color', 'normal', 'rough', 'metal', 'height', 'ao'] as const).filter((k) => outOn(o, k)).map((k) => [k, outFile(o, k)]);
+  const inv = (k: string): [number, number, number] => (k === 'rough' && o?.glossOut ? [1, 1, 1] : k === 'normal' && o?.nfmt === 'dx' ? [0, 1, 0] : [0, 0, 0]);
+  return { names, inv };
+}
 async function exportMaps() {
   const d = ML.doc; if (!d) return;
   toast('Building the maps at ' + d.size + '…', 'ok');
   await new Promise((r) => setTimeout(r, 30));
   const n = d.size; const maps = evaluate(tmpDef(d), { seed: d.seed }, n); const out = makeRT(n, n);
-  const names: [keyof ProcMaps, string][] = [['color', 'BaseColor'], ['normal', 'Normal'], ['rough', 'Roughness'], ['metal', 'Metallic'], ['height', 'Height'], ['ao', 'AO']];
+  const { names, inv } = exportPlan();
   const base = (d.name || 'Material').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '_') || 'Material';
   const files: { name: string; data: Blob }[] = [];
   try {
     for (const [k, suf] of names) {
-      toBytes.uniforms.uA.value = maps[k].texture; pass(toBytes, out); toBytes.uniforms.uA.value = null;
+      toBytes.uniforms.uA.value = maps[k].texture; toBytes.uniforms.uInv.value.set(...inv(k)); pass(toBytes, out); toBytes.uniforms.uA.value = null; toBytes.uniforms.uInv.value.set(0, 0, 0);
       const blob: Blob | null = await new Promise((r) => pixelsToCanvas(readRT(out, n, n), n, n).toBlob(r, 'image/png'));
       if (blob) files.push({ name: `${base}_${suf}.png`, data: blob });
     }
@@ -1465,7 +1487,7 @@ const testPixels = (d: MatDoc, n = 128, o: Parameters<typeof buildStack>[2] = {}
   for (const k of ['color', 'rough', 'metal', 'normal', 'ao'] as const) out[k] = readRT(m[k], n, n);
   disposeMaps(m); return out;
 };
-export const mlTest = { graph: GRAPH, openGraph: (L: MLayer) => openGraph(L), nodes: testNodes, pixels: testPixels, ring3: () => (ring3 ? { on: ring3.ring.visible, r: ring3.ring.scale.x, inScene: !!ring3.ring.parent } : null), pack: async () => (await packMaterial(ML.doc!, await previewPng())).blob, openBlob: (b: Blob) => openProjectBlob(b, null), state: () => ML, probe: async (u: string) => { const m = await import('../core/textures'); const t = m.getTex(u); return { has: !!t, err: m.texError(u), w: (t?.image as any)?.width }; }, insert, imageLayer, newLayer, changed: () => changed(true), renderTop, setEnv, setShape };
+export const mlTest = { graph: GRAPH, gview: () => gview, exportNames: () => exportPlan(), openGraph: (L: MLayer) => openGraph(L), nodes: testNodes, pixels: testPixels, ring3: () => (ring3 ? { on: ring3.ring.visible, r: ring3.ring.scale.x, inScene: !!ring3.ring.parent } : null), pack: async () => (await packMaterial(ML.doc!, await previewPng())).blob, openBlob: (b: Blob) => openProjectBlob(b, null), state: () => ML, probe: async (u: string) => { const m = await import('../core/textures'); const t = m.getTex(u); return { has: !!t, err: m.texError(u), w: (t?.image as any)?.width }; }, insert, imageLayer, newLayer, changed: () => changed(true), renderTop, setEnv, setShape };
 
 /** The Nodes tab of the dock (only in Material Graph's layout): the node library. */
 export function nodesPanelDef() {

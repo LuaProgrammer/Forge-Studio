@@ -18,7 +18,7 @@ export const CH_LABEL: Record<Ch, string> = { color: 'Base color', rough: 'Rough
 
 // ---------------------------------------------------------------- settings description (drives the Properties panel)
 export interface PSpec {
-  k: string; label: string; kind: 'num' | 'int' | 'color' | 'bool' | 'select' | 'seg' | 'stops' | 'angle' | 'ref';
+  k: string; label: string; kind: 'num' | 'int' | 'color' | 'bool' | 'select' | 'seg' | 'stops' | 'angle' | 'ref' | 'text';
   def: any; min?: number; max?: number; step?: number; opts?: { v: any; l: string }[]; title?: string;
   show?: (p: Record<string, any>) => boolean; group?: string;
   /** On an X setting: the key of its Y partner, which while unset (the pair's lock closed) is the same as X. */
