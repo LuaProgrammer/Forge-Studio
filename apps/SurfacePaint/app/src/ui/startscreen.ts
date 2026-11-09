@@ -12,7 +12,7 @@ import { openProjectByName, openProjectPath, openProjectBlob } from '../io/proje
 import { samples, refreshSamples, type SampleProject } from '../library/previewmodels';
 import { showMenu } from './widgets';
 import { newProjectForm } from './dialogs';
-import { openMatLab, openMaterialGraph, continueMaterialGraph, materialPicture, TEMPLATES, GRAPH_TEMPLATES, canContinue, isMaterialFile } from '../proc/matlab';
+import { openMatLab, openMaterialGraph, openBuiltinGraph, continueMaterialGraph, materialPicture, TEMPLATES, GRAPH_TEMPLATES, canContinue, isMaterialFile } from '../proc/matlab';
 import { library, matThumb } from '../io/library';
 
 /** What SurfacePaint can be used for, as tiles at the top of the start screen. Add one here to add a workspace. */
@@ -86,12 +86,15 @@ export function startScreen(hooks: Hooks): HTMLElement {
     const open = (d: any, name?: string) => (graph ? openMaterialGraph(d) : openMatLab(d, name ?? null));
     const tpl = (graph ? GRAPH_TEMPLATES : TEMPLATES).map((t) => picCard({ name: t.name, sub: t.desc, title: t.desc, ic: graph ? 'nodes' : 'sphere', pic: () => materialPicture(t.make()), open: () => open(t.make()) }));
     const yours = mine.map((m: any) => picCard({ name: m.name, sub: 'In your Library', title: m.stackPath || m.name, pic: () => matThumb(m), open: () => (graph ? openMaterialGraph(JSON.parse(JSON.stringify(m.stack))) : openMatLab(JSON.parse(JSON.stringify(m.stack)), m.name)) }));
+    // the built-in procedural materials, opened as graphs to change and save as your own
+    const builtins = graph ? (library.index?.materials || []).filter((m: any) => m.proc && !m.stack).map((m: any) => picCard({ name: m.name, sub: 'Built-in · ' + (m.source || '').replace(/^Procedural · /, ''), title: (m.desc || m.name) + ' (opens as a graph you can change and save)', pic: () => matThumb(m), open: () => void openBuiltinGraph(m.proc) })) : [];
     // material files saved or opened lately (.sfp files that hold a material)
     const files = (recents || []).filter((p) => isMaterialFile(p.path)).map(recentCard);
     return h('div.ss-body', {},
       files.length ? sec('Recent files', files.length) : '', files.length ? grid(files) : '',
       sec('Start from'), grid(tpl),
-      yours.length ? sec('Your materials', yours.length) : '', yours.length ? grid(yours) : '');
+      yours.length ? sec('Your materials', yours.length) : '', yours.length ? grid(yours) : '',
+      builtins.length ? sec('Built-in materials', builtins.length) : '', builtins.length ? grid(builtins) : '');
   };
   const draw = () => {
     const W = WORKSPACES.find((w) => w.id === vs.ws) || WORKSPACES[0];

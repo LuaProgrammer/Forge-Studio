@@ -29,6 +29,7 @@ import { createGraphView } from './graphui';
 import { createNodeLibrary } from './nodelib';
 import { setDockApp } from '../ui/dock';
 import { compileGraph, outKind } from './graph';
+import { procToGraph } from './proc2graph';
 import { type Nav2D, pxPerUnit, toUV, applyCam, zoomAt, panBy, rotStart, rotMove, frameNav, snapLine, drawLine } from '../viewport/nav2d';
 import { trimTileFx } from '../gl/tilefx';
 import { evaluate, disposeMaps, decodeSrgbMap, trimPool, PROC_DEFS, procDefaults, type ProcMaps, type ProcDef, Graph, curveAt, CURVE_DEF, type CurvePt, type CurveSet } from './engine';
@@ -319,6 +320,7 @@ export function mountMatLab(viewport: HTMLElement, main: HTMLElement, before: HT
   }
   window.addEventListener('keydown', onKey, true);
   bus.on('matlab-open', (stack: MatDoc) => openMatLab(JSON.parse(JSON.stringify(stack))));
+  bus.on('matgraph-open-builtin', (o: { id: string; params?: Record<string, any> }) => void openBuiltinGraph(o.id, o.params));
   renderOverride.fn = draw;
 }
 
@@ -571,6 +573,11 @@ export async function openMaterialGraph(doc?: MatDoc | null) { await openMatLab(
 /** Back to the graph you were working on (or its draft). */
 export async function continueMaterialGraph() { await openMatLab(null, null, null, false, 'graph'); }
 /** Starting points for Material Graph (the start screen). */
+/** A built-in procedural material opened as a Material Graph (its settings as Parameters), to change and save. */
+export async function openBuiltinGraph(id: string, params?: Record<string, any>) {
+  let d: MatDoc; try { d = procToGraph(id, params); } catch (e: any) { toast('This material can’t be opened as a graph: ' + e.message, 'bad'); return; }
+  await openMaterialGraph(d);
+}
 export const GRAPH_TEMPLATES: { id: string; name: string; desc: string; make: () => MatDoc }[] = [
   { id: 'blank', name: 'Blank graph', desc: 'Only the Material output', make: () => graphDoc('Graph material', (g) => { newNode(g, 'output', 520, 40); }) },
   { id: 'tiles', name: 'Tiles', desc: 'A tile pattern through a gradient into the color and the height', make: () => graphDoc('Tiles', (g) => { Object.assign(g, newGraph()); }) },
@@ -1487,7 +1494,7 @@ const testPixels = (d: MatDoc, n = 128, o: Parameters<typeof buildStack>[2] = {}
   for (const k of ['color', 'rough', 'metal', 'normal', 'ao'] as const) out[k] = readRT(m[k], n, n);
   disposeMaps(m); return out;
 };
-export const mlTest = { graph: GRAPH, gview: () => gview, exportNames: () => exportPlan(), openGraph: (L: MLayer) => openGraph(L), nodes: testNodes, pixels: testPixels, ring3: () => (ring3 ? { on: ring3.ring.visible, r: ring3.ring.scale.x, inScene: !!ring3.ring.parent } : null), pack: async () => (await packMaterial(ML.doc!, await previewPng())).blob, openBlob: (b: Blob) => openProjectBlob(b, null), state: () => ML, probe: async (u: string) => { const m = await import('../core/textures'); const t = m.getTex(u); return { has: !!t, err: m.texError(u), w: (t?.image as any)?.width }; }, insert, imageLayer, newLayer, changed: () => changed(true), renderTop, setEnv, setShape };
+export const mlTest = { graph: GRAPH, procToGraph, gview: () => gview, exportNames: () => exportPlan(), openGraph: (L: MLayer) => openGraph(L), nodes: testNodes, pixels: testPixels, ring3: () => (ring3 ? { on: ring3.ring.visible, r: ring3.ring.scale.x, inScene: !!ring3.ring.parent } : null), pack: async () => (await packMaterial(ML.doc!, await previewPng())).blob, openBlob: (b: Blob) => openProjectBlob(b, null), state: () => ML, probe: async (u: string) => { const m = await import('../core/textures'); const t = m.getTex(u); return { has: !!t, err: m.texError(u), w: (t?.image as any)?.width }; }, insert, imageLayer, newLayer, changed: () => changed(true), renderTop, setEnv, setShape };
 
 /** The Nodes tab of the dock (only in Material Graph's layout): the node library. */
 export function nodesPanelDef() {

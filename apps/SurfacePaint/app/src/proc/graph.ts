@@ -189,7 +189,7 @@ export const NODES: GNodeDef[] = [
     params: lp('variation', ['rough']), build: (g, i, p) => g.vary(i.a ?? g.constant('#808080'), i.by ?? g.noise(p.scale || 4, 6, 0.55, p.seed || 0), p.hue ?? 0, p.sat ?? 0, p.val ?? 0) },
   // channels
   { type: 'extract', label: 'Channel extract', cat: 'Channels', icon: 'palette', desc: 'One channel of a color as gray (red, green, blue or the brightness)', ins: [C], out: 'gray',
-    params: [sel('ch', 'Channel', 0, [{ v: 0, l: 'Red' }, { v: 1, l: 'Green' }, { v: 2, l: 'Blue' }, { v: 4, l: 'Brightness' }])], build: (g, i, p) => g.levels(i.a ?? g.constant('#808080'), 0, 1, { ch: p.ch ?? 0 }) },
+    params: [sel('ch', 'Channel', 0, [{ v: 0, l: 'Red' }, { v: 1, l: 'Green' }, { v: 2, l: 'Blue' }, { v: 3, l: 'Alpha' }, { v: 4, l: 'Brightness' }])], build: (g, i, p) => g.levels(i.a ?? g.constant('#808080'), 0, 1, { ch: p.ch ?? 0 }) },
   { type: 'merge', label: 'RGB merge', cat: 'Channels', icon: 'palette', desc: 'Three grays into the red, green and blue of one color', ins: [{ k: 'r', label: 'Red', kind: 'gray' }, { k: 'g', label: 'Green', kind: 'gray' }, { k: 'b', label: 'Blue', kind: 'gray' }], out: 'color',
     params: [], build: (g, i) => g.merge(grey(g, i.r, 0), grey(g, i.g, 0), grey(g, i.b, 0)) },
   { type: 'switch', label: 'Switch', cat: 'Channels', icon: 'link', desc: 'Pass on one of two inputs', ins: [{ k: 'a', label: 'Input 1', kind: 'any' }, { k: 'b', label: 'Input 2', kind: 'any' }], out: 'same',

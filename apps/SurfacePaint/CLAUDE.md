@@ -78,6 +78,7 @@ Run the server from `desktop/target/release/spserver` (build it with `cargo buil
   workspaces.
 
 - Material output settings: `outParams()` in graph.ts (per map `on_<k>`, `un_<k>` keep/value, `val_<k>`, `file_<k>`; `glossIn`, `glossOut`, `nfmt` gl/dx; helpers `outOn`, `outFile`, `OUT_VAL`, `OUT_FILE`), applied in `compileGraph`'s output loop (`g.chInvert` for DX green) and in matlab.ts `exportPlan` (export names, `toBytes`' `uInv`); the Properties are `outputProps` (adds the doc's size, relief, aoStr). PSpec kind `'text'` uses `textRow` (widgets.ts). Test hooks: `mlTest.gview()`, `mlTest.exportNames()`.
+- Built-in procedurals as graphs: `proc/proc2graph.ts` `procToGraph(id, params)` runs a `ProcDef.build` against a `Recorder` (one method per engine call the materials use; a Proxy throws `Unsupported` for others), adds extract nodes where a color meets a gray input (the engine reads red, the graph would take brightness), lays cards out by depth, and finds Parameters by re-tracing with each setting changed (`findParams`: values that follow it exactly). Opened by `openBuiltinGraph` (matlab.ts; bus `matgraph-open-builtin`) from the start screen, shelf.ts and properties.ts. The gens `cells`, `bricks`, `weave`, `dots` have `ch` (`chOut`/`pickCh` in stack.ts; -1 all channels). Test: every built-in compares pixel-identical to its graph (`mlTest.procToGraph`). A new engine call in materials.ts needs a Recorder method.
 
 ## Open items
 
