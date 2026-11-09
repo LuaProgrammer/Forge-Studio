@@ -16,7 +16,7 @@ export interface GNodeDef {
   build: (g: Graph, i: Record<string, number | undefined>, p: Record<string, any>, ctx?: { color: boolean }) => number;
 }
 /** `mute`: the node is bypassed (its first linked input goes straight through, like Blender's M); `hide`: its picture is folded away (H). */
-export interface GNode { id: number; type: string; x: number; y: number; p: Record<string, any>; name?: string; mute?: boolean; hide?: boolean }
+export interface GNode { id: number; type: string; x: number; y: number; p: Record<string, any>; name?: string; mute?: boolean; /** Collapsed to its title bar (H). */ hide?: boolean }
 export interface GLink { from: number; to: number; in: string }
 /** A group of nodes (Designer's frames): drawn round its nodes, moved with them, named and colored. */
 export interface GFrame { id: number; name: string; color: string; nodes: number[] }

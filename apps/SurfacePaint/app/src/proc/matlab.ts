@@ -898,8 +898,11 @@ function markExposable(row: HTMLElement | undefined, x: Exposed, spec: PSpec, ob
   const cur = () => ML.doc?.exposed?.find((e) => sameX(e, x));
   row.classList.toggle('xp-on', !!cur());
   const open = () => { void exposeDialog(x, spec, obj); };
-  const btn = h('button.xp-btn', { type: 'button', html: icon('expose', 15), title: cur() ? 'Edit this parameter' : 'Expose this setting as a parameter', onclick: (e: Event) => { e.preventDefault(); e.stopPropagation(); open(); } });
-  row.append(btn); row.classList.add('xp-row');
+  const btn = h('button.xp-btn', { type: 'button', html: icon('expose', 14), title: cur() ? 'Edit this parameter' : 'Expose this setting as a parameter', onclick: (e: Event) => { e.preventDefault(); e.stopPropagation(); open(); } });
+  // beside the setting's name, shown while the pointer is anywhere over the row
+  const lab = row.querySelector('.sl2-lab .sl-t, .sl-lab .sl-t, .tg-lab') as HTMLElement | null;
+  if (lab) lab.after(btn); else { const l = row.querySelector('label.sl-lab, .sl-lab'); if (l) l.append(btn); else row.prepend(btn); }
+  row.classList.add('xp-row');
   row.addEventListener('contextmenu', (e) => {
     if ((e.target as HTMLElement).closest('input')) return;
     e.preventDefault(); e.stopPropagation(); const was = !!cur();
@@ -984,7 +987,7 @@ function renderPropsMain() {
     kids.push(h('div.ml-ptitle', {}, h('span', { html: icon('nodes', 16) }), h('b', { text: d.name }), h('span.dim', { text: 'Material Graph' })),
       note(`${G?.nodes.length ?? 0} nodes, ${G?.links.length ?? 0} links. Click a node to see it in the 2D view; <b>double-click</b> it for its settings here.`, 'dim'),
       h('div.ml-sub', { text: 'In the graph' }),
-      note('<b>Shift+A</b> (or Tab, a double-click on the background, the Nodes tab): add a node · drag from a card’s dot to an input: link · drop a wire on nothing: add a node there, linked · drag on the background: select a box of cards (Shift / Ctrl: add) · <b>Ctrl+G</b> groups them, <b>Ctrl+Shift+G</b> ungroups · <b>Delete</b>, <b>Ctrl+D</b>, <b>Ctrl+A</b> · like Blender: <b>M</b> mutes (bypasses) a card, <b>H</b> folds its picture, <b>G</b> grabs the selection (a click puts it down, Esc cancels; <b>Shift+D</b> copies first), <b>F</b> links the selected cards left to right, <b>Ctrl+X</b> dissolves them (keeping the links), <b>Ctrl+C</b> / <b>V</b>, <b>L</b> / <b>Shift+L</b> select what feeds / what they feed, <b>Ctrl+I</b> inverts the selection, <b>Ctrl + right drag</b> cuts the links it crosses, right-click a wire for a reroute · middle / right drag moves the view, <b>Home</b> frames the graph, <b>numpad .</b> the selected cards · the magnet snaps cards to the grid (Ctrl while dragging: the opposite) · the gear sets the look (colors, corners, connector size, wires)', 'dim'),
+      note('<b>Shift+A</b> (or Tab, a double-click on the background, the Nodes tab): add a node · drag from a card’s dot to an input: link · drop a wire on nothing: add a node there, linked · drag on the background: select a box of cards (Shift / Ctrl: add) · <b>Ctrl+G</b> groups them, <b>Ctrl+Shift+G</b> ungroups · <b>Delete</b>, <b>Ctrl+D</b>, <b>Ctrl+A</b> · like Blender: <b>M</b> mutes (bypasses) a card, <b>H</b> (or the arrow on its title) collapses it, <b>G</b> grabs the selection (a click puts it down, Esc cancels; <b>Shift+D</b> copies first), <b>F</b> links the selected cards left to right, <b>Ctrl+X</b> dissolves them (keeping the links), <b>Ctrl+C</b> / <b>V</b>, <b>L</b> / <b>Shift+L</b> select what feeds / what they feed, <b>Ctrl+I</b> inverts the selection, <b>Alt</b> or <b>Ctrl + right drag</b> cuts the links it crosses, <b>Ctrl+F</b> finds a node (the view glides to it), a dragged wire snaps to the nearest circle in reach, right-click a wire for a reroute · middle / right drag moves the view, <b>Home</b> frames the graph, <b>numpad .</b> the selected cards · the magnet snaps cards to the grid (Ctrl while dragging: the opposite) · the gear sets the look (colors, corners, connector size, wires)', 'dim'),
       h('div.ml-sub', { text: 'Views' }), note('<b>F1</b> 3D and 2D · <b>F2</b> the tile · <b>F3</b> the 3D preview · <b>F4</b> swaps them', 'dim'));
     propsEl.replaceChildren(...kids); return;
   }

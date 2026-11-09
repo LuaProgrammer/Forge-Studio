@@ -1787,12 +1787,12 @@ body.ml-on .toolprops { visibility: hidden; overflow: hidden; min-height: 0; hei
 .ml-xpane { flex: 0 0 auto; max-height: 38%; border-top: 1px solid var(--line); }
 .ml-xpane[hidden] { display: none; }
 .ml-xpane .ml-ph .dim { margin-left: 8px; font-size: 10px; font-weight: 400; text-transform: none; letter-spacing: 0; }
-.xp-row { position: relative; padding-right: 22px; }
-.sl2 .xp-btn { top: -19px; right: -4px; }
-.ml-xpane .xp-btn { right: 56px; }
 .xp-on .sl-t, .xp-on .tg-lab, .xp-on > label.sl-lab { color: var(--accent); font-weight: 700; }
-.xp-btn { position: absolute; right: 0; top: 0; width: 20px; height: 20px; padding: 0; display: grid; place-items: center; background: transparent; border: 0; border-radius: 4px; color: var(--muted); cursor: pointer; opacity: 0; transition: opacity .12s; z-index: 2; }
-.xp-row:hover .xp-btn, .xp-on .xp-btn, .xp-btn:focus-visible { opacity: 1; }
+.xp-btn { flex: 0 0 auto; width: 18px; height: 18px; margin: -2px 0 -2px 3px; padding: 0; display: inline-grid; place-items: center; vertical-align: middle; background: transparent; border: 0; border-radius: 3px; color: var(--muted); cursor: pointer; opacity: 0; transition: opacity .1s; }
+.sl2-lab { display: flex; align-items: center; }
+.tg .xp-btn { margin-left: 4px; }
+.xp-row:hover .xp-btn, .sl2:hover .xp-btn, .xp-on .xp-btn, .xp-btn:focus-visible { opacity: 1; }
+.sl2:has(.xp-on) > .sl2-lab .sl-t { color: var(--accent); font-weight: 700; }
 .xp-on .xp-btn { color: var(--accent); }
 .xp-btn:hover { background: rgba(255,255,255,.1); color: var(--text); }
 .xp-form { display: flex; flex-direction: column; gap: 8px; }
@@ -1812,9 +1812,21 @@ body.ml-on .toolprops { visibility: hidden; overflow: hidden; min-height: 0; hei
 /* Blender-style graph editing */
 .gx-node.mute { opacity: .5; }
 .gx-node.mute .gx-title b { text-decoration: line-through; }
-.gx-node.hide .gx-pic { display: none; }
-.gx-node.hide .gx-picw { height: 22px; padding: 0; }
-.gx-node.hide .gx-outl { display: none; }
+/* collapsed cards (H, or the arrow): only the title bar, with the linked inputs on its left edge and the output on its right */
+.gx-title .gx-fold { display: grid; place-items: center; width: 12px; margin: 0 -3px 0 -4px; opacity: .6; cursor: pointer; border-radius: 2px; }
+.gx-title .gx-fold:hover { opacity: 1; background: rgba(255,255,255,.12); }
+.gx-node.collapsed .gx-title { border-bottom: 0; border-radius: calc(var(--gx-r, 6px) - 1px); }
+.gx-node.collapsed .gx-body { position: absolute; inset: 0; pointer-events: none; }
+.gx-node.collapsed .gx-ins { position: absolute; left: 0; top: 0; bottom: 0; padding: 0; display: flex; flex-direction: column; justify-content: center; gap: calc(var(--gx-sock, 14px) * .45); }
+.gx-node.collapsed .gx-in { height: 0; padding: 0; }
+.gx-node.collapsed .gx-in:not(.on), .gx-node.collapsed .gx-inl, .gx-node.collapsed .gx-pic, .gx-node.collapsed .gx-outl { display: none; }
+.gx-node.collapsed .gx-in .gx-sock { top: calc(var(--gx-sock, 14px) / -2); pointer-events: auto; }
+.gx-node.collapsed .gx-picw { position: absolute; inset: 0; padding: 0; }
+.gx-node.collapsed .gx-out { pointer-events: auto; }
+.gx-node.found { animation: gx-found .9s ease-out; }
+@keyframes gx-found { 0%, 40% { box-shadow: 0 0 0 4px var(--gx-sel, #4b95ee), 0 4px 14px rgba(0,0,0,.4); } 100% { box-shadow: 0 0 0 1px var(--gx-sel, #4b95ee), 0 4px 14px rgba(0,0,0,.4); } }
+.gx-stage.cutarm { cursor: crosshair; }
+.gx-find .gx-find-ic { display: grid; place-items: center; width: 20px; opacity: .75; }
 .gx-reroute { --gx-sock: 10px; width: 26px; height: 18px; border-radius: 9px; padding: 0; background: var(--gx-node, #232323); }
 .gx-reroute .gx-in { position: absolute; left: 0; top: 50%; height: 0; padding: 0; }
 .gx-reroute .gx-in .gx-sock { top: calc(var(--gx-sock, 14px) / -2); left: calc(var(--gx-sock, 14px) / -2 - 1px); }

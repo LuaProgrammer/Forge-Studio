@@ -1,12 +1,13 @@
 // The graph editor of Material Graph. Like Substance Designer: a click selects a node and shows what it makes in the
 // 2D view; a double-click opens its settings in Properties. Several nodes can be selected (Shift / Ctrl click, or a
 // box dragged on the background), moved together, duplicated, deleted and grouped into frames (Ctrl+G). Middle or
-// right drag moves the view, the wheel zooms, Home frames. Blender-style keys: M mutes, H hides pictures, G grabs (Shift+D copies and grabs), F links the selected cards, Ctrl+X dissolves, Ctrl+C / V copy and paste, L selects linked, Ctrl+right drag cuts links. Drag from a card's output dot to an input to link them (into
+// right drag moves the view, the wheel zooms, Home frames. Blender-style keys: M mutes, H collapses (or the arrow on the title), G grabs (Shift+D copies and grabs), F links the selected cards, Ctrl+X dissolves, Ctrl+C / V copy and paste, L selects linked, Ctrl or Alt + right drag cuts links, Ctrl+F finds a node. A dragged wire snaps to the nearest circle in reach. Drag from a card's output dot to an input to link them (into
 // nothing: the quick search adds a node there, already linked); drag a linked input away to unlink it. Shift+A or
 // Tab opens the quick search; the Nodes tab (nodelib.ts) adds by click or drag. The gear changes the look.
 import { h } from '../util';
 import { icon } from '../ui/icons';
 import { showMenu, iconBtn, slider } from '../ui/widgets';
+import type { MenuItem } from '../ui/widgets';
 import { Graph, snapshot } from './engine';
 import { pixelsToCanvas } from '../gl/gpu';
 import { NODE_BY, newNode, nodeTitle, linkInto, makesLoop, outKind, compileGraph, type GraphDoc, type GNode, type GFrame } from './graph';
@@ -59,7 +60,9 @@ export function createGraphView(host: GraphHost) {
   const stage = h('div.gx-stage', { tabindex: 0, 'aria-label': 'Graph: click a node to see it in the 2D view, double-click for its settings; Shift+A adds a node' }, layer, box);
   const el = h('div.ml-gx', {}, head, stage);
   const cards = new Map<number, HTMLElement>();
-  let lastPointer = { x: 0, y: 0 }; let frameSel: number | null = null;
+  let lastPointer = { x: 0, y: 0 }; let frameSel: number | null = null; let cutArm = false;
+  /** How near (screen pixels) a dragged wire has to come to a circle to snap to it. */
+  const SNAP_PX = 34;
   const view = () => { const k = host.key(); let v = views.get(k); if (!v) { v = { x: 60, y: 80, z: 1 }; views.set(k, v); } return v; };
   const sel = () => { const d = host.doc()!; const k = host.key(); let s = sels.get(k); if (!s) { s = new Set(); sels.set(k, s); } for (const id of [...s]) if (!d.nodes.some((n) => n.id === id)) s.delete(id); return s; };
   const first = () => { const s = sel(); return s.size ? [...s][0] : null; };
@@ -95,8 +98,8 @@ export function createGraphView(host: GraphHost) {
     const ok = outKind(d, n.id);
     const out = def.out ? h('span.gx-out.gx-sock.' + ok, { title: 'Drag to an input to link it (into nothing: add a node it feeds) · right-click: disconnect everything it feeds' }) : null;
     const outLab = def.out ? h('span.gx-outl', { text: ok === 'color' ? 'Color' : 'Gray' }) : null;
-    const c = h('div.gx-node' + (s.has(n.id) ? '.on' : '') + (first() === n.id ? '.first' : '') + (host.editing() === n.id ? '.ed' : '') + (n.type === 'output' ? '.gx-output' : '') + (n.mute && def.ins.length ? '.mute' : '') + (n.hide ? '.hide' : ''), { 'data-id': n.id },
-      h('div.gx-title', {}, h('span', { html: icon(def.icon, 14) }), h('b', { text: nodeTitle(n) }), host.editing() === n.id ? h('span.gx-edmark', { html: icon('settings', 12), title: 'Its settings are in Properties' }) : ''),
+    const c = h('div.gx-node' + (s.has(n.id) ? '.on' : '') + (first() === n.id ? '.first' : '') + (host.editing() === n.id ? '.ed' : '') + (n.type === 'output' ? '.gx-output' : '') + (n.mute && def.ins.length ? '.mute' : '') + (n.hide ? '.collapsed' : ''), { 'data-id': n.id },
+      h('div.gx-title', {}, h('span.gx-fold', { html: icon(n.hide ? 'chevron' : 'chevronDown', 11), title: n.hide ? 'Expand (H)' : 'Collapse (H)' }), h('span', { html: icon(def.icon, 14) }), h('b', { text: nodeTitle(n) }), host.editing() === n.id ? h('span.gx-edmark', { html: icon('settings', 12), title: 'Its settings are in Properties' }) : ''),
       h('div.gx-body', {}, ins.length ? h('div.gx-ins', {}, ...ins) : null, h('div.gx-picw', {}, pic, out, outLab)));
     c.style.left = n.x + 'px'; c.style.top = n.y + 'px';
     return c;
@@ -239,9 +242,10 @@ export function createGraphView(host: GraphHost) {
     const d = host.doc()!; const ns = movable().filter((n) => NODE_BY.get(n.type)!.ins.length && n.type !== 'reroute'); if (!ns.length) return;
     const on = !ns.every((n) => n.mute); host.touch(); for (const n of ns) { if (on) n.mute = true; else delete n.mute; } host.changed(); render();
   }
-  /** H: fold the pictures of the selected cards away (to make the graph smaller); again: unfold. */
-  function toggleHide() {
-    const ns = movable().filter((n) => n.type !== 'reroute'); if (!ns.length) return;
+  /** H (or the arrow on a card's title): collapse the cards to their title bar, with only their linked circles, like
+   *  Blender; again: expand. `ids`: these cards instead of the selection. */
+  function toggleHide(ids?: number[]) {
+    const d = host.doc()!; const ns = (ids ? ids.map((id) => d.nodes.find((n) => n.id === id)!).filter(Boolean) : [...sel()].map((id) => d.nodes.find((n) => n.id === id)!).filter(Boolean)).filter((n) => n.type !== 'reroute'); if (!ns.length) return;
     const on = !ns.every((n) => n.hide); host.touch(); for (const n of ns) { if (on) n.hide = true; else delete n.hide; } host.changed(); render();
   }
   /** Ctrl+X: take the selected cards out and join what fed them to what they fed (like Blender's dissolve). */
@@ -315,7 +319,7 @@ export function createGraphView(host: GraphHost) {
     d.links = d.links.filter((x) => x !== L); d.links.push({ from: L.from, to: r.id, in: 'a' }, { from: r.id, to: L.to, in: L.in });
     select([r.id]); host.changed(); render();
   }
-  /** Ctrl + right drag: draw a line; every link it crosses is cut. */
+  /** Alt or Ctrl + right drag (or Cut links in the menu, then a left drag): draw a line; every link it crosses is cut. */
   function cutLinks(e: PointerEvent) {
     const d = host.doc()!; stage.setPointerCapture(e.pointerId); const pts = [toG(e.clientX, e.clientY)]; let moved = false;
     const mv = (ev: PointerEvent) => { const q = toG(ev.clientX, ev.clientY); const l = pts[pts.length - 1]; if (Math.hypot(q.x - l.x, q.y - l.y) > 3) { pts.push(q); moved = true; temp.setAttribute('class', 'gx-wire temp cut'); temp.setAttribute('d', 'M' + pts.map((p) => p.x + ',' + p.y).join(' L')); } };
@@ -417,10 +421,11 @@ export function createGraphView(host: GraphHost) {
   let hovRaf = 0;
   stage.addEventListener('pointerleave', () => { if (hovWire) { hovWire = null; stage.classList.remove('onwire'); wires(); } });
   stage.addEventListener('pointerdown', (e) => {
-    const d = host.doc(); if (!d) return; stage.focus({ preventScroll: true }); closeQuick();
+    const d = host.doc(); if (!d) return; stage.focus({ preventScroll: true }); closeQuick(); closeFind(); (stage as any)._panned = false;
     const t = e.target as HTMLElement; const nodeEl = t.closest('.gx-node') as HTMLElement | null; const id = nodeEl ? +nodeEl.dataset.id! : null;
     // middle or right drag: move the view
-    if (e.button === 2 && (e.ctrlKey || e.metaKey)) { e.preventDefault(); cutLinks(e); return; }
+    if (e.button === 2 && (e.ctrlKey || e.metaKey || e.altKey)) { e.preventDefault(); cutLinks(e); return; }
+    if (e.button === 0 && cutArm) { e.preventDefault(); armCut(false); cutLinks(e); return; }
     if (e.button === 1 || e.button === 2) {
       e.preventDefault(); stage.setPointerCapture(e.pointerId); let x0 = e.clientX, y0 = e.clientY; let moved = false; stage.classList.add('panning');
       const mv = (ev: PointerEvent) => { const v = view(); v.x += ev.clientX - x0; v.y += ev.clientY - y0; if (ev.clientX !== x0 || ev.clientY !== y0) moved = true; x0 = ev.clientX; y0 = ev.clientY; applyView(); };
@@ -428,6 +433,8 @@ export function createGraphView(host: GraphHost) {
       stage.addEventListener('pointermove', mv); stage.addEventListener('pointerup', up); return;
     }
     if (e.button !== 0) return;
+    // the arrow on a card's title: collapse or expand that card
+    if (t.closest('.gx-fold') && id != null) { e.preventDefault(); e.stopPropagation(); toggleHide([id]); return; }
     // a wire from an output circle, pulled off a linked input's circle, or out of a free input's circle backwards
     const outDot = t.closest('.gx-out'); const inSock = t.closest('.gx-isock'); const inRow = inSock ? (inSock.closest('.gx-in') as HTMLElement) : null;
     if (inRow && !inRow.classList.contains('on')) { backWire(e, id!, inRow.dataset.k!, inSock!); return; }
@@ -437,16 +444,21 @@ export function createGraphView(host: GraphHost) {
       if (!outDot && inRow) { const l = linkInto(d, id!, inRow.dataset.k!)!; from = l.from; pulled = { to: id!, k: l.in }; host.touch(); d.links = d.links.filter((x) => x !== l); wires(); }
       const a = sockPos(cards.get(from)!.querySelector('.gx-out')!); temp.setAttribute('class', 'gx-wire temp ' + outKind(d, from));
       const overIn = (ev: PointerEvent) => (document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null)?.closest('.gx-in') as HTMLElement | null;
+      // the input it would go into: the one under the pointer, or (like Blender) the nearest free circle in reach
+      const target = (ev: PointerEvent) => {
+        const ok = (row: HTMLElement | null) => { const c = row?.closest('.gx-node') as HTMLElement | null; return !!c && +c.dataset.id! !== from && !makesLoop(d, from, +c.dataset.id!); };
+        const o = overIn(ev); if (o && ok(o)) return o;
+        const s = nearSock(ev, '.gx-in .gx-isock', (x) => ok(x.closest('.gx-in'))); return s ? (s.closest('.gx-in') as HTMLElement) : null;
+      };
       const mv = (ev: PointerEvent) => {
-        temp.setAttribute('d', curve(a, toG(ev.clientX, ev.clientY)));
         stage.querySelectorAll('.gx-in.drop').forEach((x) => x.classList.remove('drop'));
-        const over = overIn(ev); const oid = over ? +(over.closest('.gx-node') as HTMLElement).dataset.id! : null;
-        if (over && oid != null && !makesLoop(d, from, oid)) over.classList.add('drop');
+        const over = target(ev); if (over) over.classList.add('drop');
+        temp.setAttribute('d', curve(a, over ? sockPos(over.querySelector('.gx-isock')!) : toG(ev.clientX, ev.clientY)));
       };
       const up = (ev: PointerEvent) => {
         stage.removeEventListener('pointermove', mv); stage.removeEventListener('pointerup', up); temp.setAttribute('d', '');
         stage.querySelectorAll('.gx-in.drop').forEach((x) => x.classList.remove('drop'));
-        const over = overIn(ev);
+        const over = target(ev);
         if (over) {
           const oid = +(over.closest('.gx-node') as HTMLElement).dataset.id!; const ok = over.dataset.k!; const old = d.links.find((l) => l.to === oid && l.in === ok);
           if (link(from, oid, ok, !pulled)) {
@@ -493,16 +505,85 @@ export function createGraphView(host: GraphHost) {
     };
     stage.addEventListener('pointermove', mv); stage.addEventListener('pointerup', up);
   });
+  /** The circle matching `q` nearest the pointer, within reach (Blender's link snapping), that `ok` accepts. */
+  function nearSock(ev: PointerEvent, q: string, ok: (x: HTMLElement) => boolean): HTMLElement | null {
+    let best: HTMLElement | null = null; let bd = SNAP_PX;
+    stage.querySelectorAll<HTMLElement>(q).forEach((x) => {
+      const r = x.getBoundingClientRect(); if (!r.width || !x.offsetParent) return;
+      const dd = Math.hypot(r.left + r.width / 2 - ev.clientX, r.top + r.height / 2 - ev.clientY); if (dd < bd && ok(x)) { bd = dd; best = x; }
+    });
+    return best;
+  }
+  /** Cut links from the menu: the next left drag draws the cutting line (Esc: never mind). */
+  function armCut(on: boolean) { cutArm = on; stage.classList.toggle('cutarm', on); }
+  // ---------------------------------------------------------------- find a node: a list of the graph's cards; the view glides to the one picked
+  let findEl: HTMLElement | null = null; let flyRaf = 0;
+  function closeFind() { findEl?.remove(); findEl = null; }
+  function findNode(cx: number, cy: number) {
+    const d = host.doc(); if (!d) return; closeQuick(); closeFind();
+    const input = h('input.nq-q', { type: 'search', placeholder: 'Find a node…', 'aria-label': 'Find a node' }) as HTMLInputElement;
+    const list = h('div.nq-list', { role: 'listbox' });
+    const el = h('div.nq.gx-find', { role: 'dialog', 'aria-label': 'Find a node' }, h('div.nq-title', { text: 'Find a node' }), h('div.nq-top', {}, h('span', { html: icon('search', 12) }), input), list);
+    findEl = el; let at = 0; let shown: GNode[] = [];
+    const away = (e: Event) => { if (!el.contains(e.target as Node)) done(); };
+    const done = (n?: GNode) => { document.removeEventListener('pointerdown', away, true); closeFind(); if (n) flyTo(n.id); };
+    const typeName = (n: GNode) => { const c = NODE_CARDS.find((x) => x.key === (n.type === 'gen' ? 'gen:' + n.p.gen?.id : n.type)); return c?.name || NODE_BY.get(n.type)?.label || n.type; };
+    const draw = () => {
+      const words = input.value.toLowerCase().split(/\s+/).filter(Boolean);
+      shown = d.nodes.filter((n) => words.every((w) => (nodeTitle(n) + ' ' + typeName(n)).toLowerCase().includes(w))).sort((a, b) => a.y - b.y || a.x - b.x);
+      at = Math.min(at, Math.max(0, shown.length - 1));
+      list.replaceChildren(...shown.map((n, i) => {
+        const r = h('button.nq-it' + (i === at ? '.on' : ''), { type: 'button', role: 'option', 'data-i': i }, h('span.gx-find-ic', { html: icon(NODE_BY.get(n.type)?.icon || 'nodes', 14) }), h('span', { text: nodeTitle(n) }), h('small', { text: (typeName(n) !== nodeTitle(n) ? typeName(n) : '') + (n.mute ? ' · muted' : '') }));
+        r.addEventListener('click', () => done(n)); r.addEventListener('pointermove', () => { if (at !== i) { at = i; mark(); } }); return r;
+      }));
+      if (!shown.length) list.append(h('div.nl-none', { text: 'No node called “' + input.value + '”' }));
+    };
+    const mark = () => list.querySelectorAll<HTMLElement>('.nq-it').forEach((x) => x.classList.toggle('on', +x.dataset.i! === at));
+    input.addEventListener('input', () => { at = 0; draw(); });
+    input.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'Escape') { e.preventDefault(); done(); }
+      else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); at = Math.max(0, Math.min(shown.length - 1, at + (e.key === 'ArrowDown' ? 1 : -1))); mark(); list.querySelector<HTMLElement>(`.nq-it[data-i="${at}"]`)?.scrollIntoView({ block: 'nearest' }); }
+      else if (e.key === 'Enter') { e.preventDefault(); if (shown[at]) done(shown[at]); }
+    });
+    document.body.append(el); draw();
+    el.style.left = Math.max(6, Math.min(innerWidth - el.offsetWidth - 6, cx)) + 'px'; el.style.top = Math.max(6, Math.min(innerHeight - el.offsetHeight - 6, cy)) + 'px';
+    setTimeout(() => document.addEventListener('pointerdown', away, true), 0); input.focus();
+  }
+  /** Glide the view to a card (not a jump): its middle comes to the middle of the graph, zoomed in enough to read it. */
+  function flyTo(id: number) {
+    const d = host.doc()!; const n = d.nodes.find((q) => q.id === id); if (!n) return; const c = cards.get(id);
+    const r = stage.getBoundingClientRect(); const v = view(); const w = c?.offsetWidth || 150, hh = c?.offsetHeight || 190;
+    const z0 = v.z, z1 = Math.min(1.25, Math.max(v.z, 0.8));
+    const c0 = { x: (r.width / 2 - v.x) / z0, y: (r.height / 2 - v.y) / z0 }, c1 = { x: n.x + w / 2, y: n.y + hh / 2 };
+    const dist = Math.hypot((c1.x - c0.x) * z0, (c1.y - c0.y) * z0); const T = Math.min(900, 320 + dist * 0.35); const t0 = performance.now();
+    select([id]); cancelAnimationFrame(flyRaf);
+    const step = (now: number) => {
+      const k = Math.min(1, (now - t0) / T); const e = k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
+      const z = Math.exp(Math.log(z0) + (Math.log(z1) - Math.log(z0)) * e); const cx = c0.x + (c1.x - c0.x) * e, cy = c0.y + (c1.y - c0.y) * e;
+      const vv = view(); vv.z = z; vv.x = r.width / 2 - cx * z; vv.y = r.height / 2 - cy * z; applyView(); wires();
+      if (k < 1) flyRaf = requestAnimationFrame(step);
+      else { const cc = cards.get(id); if (cc) { cc.classList.remove('found'); void cc.offsetWidth; cc.classList.add('found'); setTimeout(() => cc.classList.remove('found'), 900); } }
+    };
+    flyRaf = requestAnimationFrame(step);
+  }
   /** Move these cards with the pointer (snapping to the grid; Ctrl does the opposite of the magnet). */
   /** A wire out of a free input, backwards: drop it on a card's output to link that card in, or on nothing to add a
    *  node that feeds it (only nodes with an output are offered). */
   function backWire(e: PointerEvent, to: number, k: string, sock: Element) {
     e.preventDefault(); e.stopPropagation(); stage.setPointerCapture(e.pointerId); const d = host.doc()!;
     const b = sockPos(sock); temp.setAttribute('class', 'gx-wire temp');
-    const overOut = (ev: PointerEvent) => { const t = document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null; const c = t?.closest('.gx-node') as HTMLElement | null; const id = c ? +c.dataset.id! : null; return id != null && id !== to && NODE_BY.get(d.nodes.find((n) => n.id === id)!.type)?.out ? id : null; };
+    const okOut = (id: number) => id !== to && !!NODE_BY.get(d.nodes.find((n) => n.id === id)?.type || '')?.out && !makesLoop(d, id, to);
+    // the card under the pointer, or the nearest output circle in reach
+    const overOut = (ev: PointerEvent) => {
+      const t = document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null; const c = t?.closest('.gx-node') as HTMLElement | null; const id = c ? +c.dataset.id! : null;
+      if (id != null && okOut(id)) return id;
+      const s = nearSock(ev, '.gx-out', (x) => okOut(+(x.closest('.gx-node') as HTMLElement).dataset.id!)); return s ? +(s.closest('.gx-node') as HTMLElement).dataset.id! : null;
+    };
     const mv = (ev: PointerEvent) => {
-      const p = toG(ev.clientX, ev.clientY); const dx = Math.max(40, Math.abs(b.x - p.x) * 0.5); temp.setAttribute('d', `M${p.x},${p.y} C${p.x + dx},${p.y} ${b.x - dx},${b.y} ${b.x},${b.y}`);
-      stage.querySelectorAll('.gx-node.drop').forEach((x) => x.classList.remove('drop')); const o = overOut(ev); if (o != null && !makesLoop(d, o, to)) cards.get(o)?.classList.add('drop');
+      const o0 = overOut(ev); const oc = o0 != null ? cards.get(o0)?.querySelector('.gx-out') : null;
+      const p = oc ? sockPos(oc) : toG(ev.clientX, ev.clientY); const dx = Math.max(40, Math.abs(b.x - p.x) * 0.5); temp.setAttribute('d', `M${p.x},${p.y} C${p.x + dx},${p.y} ${b.x - dx},${b.y} ${b.x},${b.y}`);
+      stage.querySelectorAll('.gx-node.drop').forEach((x) => x.classList.remove('drop')); if (o0 != null) cards.get(o0)?.classList.add('drop');
     };
     const up = (ev: PointerEvent) => {
       stage.removeEventListener('pointermove', mv); stage.removeEventListener('pointerup', up); temp.setAttribute('d', ''); stage.querySelectorAll('.gx-node.drop').forEach((x) => x.classList.remove('drop'));
@@ -546,6 +627,7 @@ export function createGraphView(host: GraphHost) {
   stage.addEventListener('dblclick', (e) => {
     // what is under the pointer (a drag holds the pointer on the stage, so the event's target is the stage)
     const t = (document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null) || (e.target as HTMLElement); const nodeEl = t.closest('.gx-node') as HTMLElement | null;
+    if (t.closest('.gx-fold')) return;
     if (nodeEl) { const id = +nodeEl.dataset.id!; host.edit(id); render(); return; }
     const fh = t.closest('.gx-fh'); if (fh) { const f = host.doc()!.frames?.find((x) => x.id === +(fh.closest('.gx-frame') as HTMLElement).dataset.fid!); if (f) renameFrame(f); return; }
     const L = wireAt(toG(e.clientX, e.clientY)); if (L) { addAt(e.clientX, e.clientY, null, undefined, L); return; }
@@ -582,17 +664,54 @@ export function createGraphView(host: GraphHost) {
       if (L) { showMenu([{ label: 'Add a reroute', icon: 'dot', run: () => addReroute(L, g0) }, { label: 'Add a node here…', run: () => addAt(e.clientX, e.clientY, null, undefined, L) }, { sep: true },
         { label: 'Cut the link', run: () => { host.touch(); d.links = d.links.filter((x) => x !== L); host.changed(); render(); } }], e.clientX, e.clientY); return; }
     }
-    if (!nodeEl) { showMenu([{ label: 'Add a node…', key: 'Shift A', run: () => addAt(e.clientX, e.clientY, null) }, { label: 'Select all', key: 'Ctrl A', run: () => select(d.nodes.map((n) => n.id)) }, { label: 'Frame the graph', key: 'Home', run: () => frame() }, { label: 'Paste', key: 'Ctrl V', run: () => paste(), disabled: !clip }], e.clientX, e.clientY); return; }
+    if (!nodeEl) { showMenu(own(graphMenu(e.clientX, e.clientY)), e.clientX, e.clientY); return; }
     const id = +nodeEl.dataset.id!; const n = d.nodes.find((x) => x.id === id)!; if (!sel().has(id)) select([id]);
     const many = sel().size > 1;
     const hasIns = !!NODE_BY.get(n.type)!.ins.length && n.type !== 'output' && n.type !== 'reroute';
-    showMenu([{ label: 'Settings', run: () => { host.edit(id); render(); } }, { label: 'Rename', run: () => host.rename(n) },
-      { label: n.mute ? 'Unmute (use it again)' : 'Mute (bypass it)', key: 'M', run: toggleMute, disabled: !hasIns }, { label: n.hide ? 'Show the picture' : 'Hide the picture', key: 'H', run: toggleHide, disabled: n.type === 'reroute' },
+    showMenu(own([{ label: 'Settings', run: () => { host.edit(id); render(); } }, { label: 'Rename', run: () => host.rename(n) },
+      { label: n.mute ? 'Unmute (use it again)' : 'Mute (bypass it)', key: 'M', run: toggleMute, disabled: !hasIns }, { label: n.hide ? 'Expand' : 'Collapse', key: 'H', run: () => toggleHide(), disabled: n.type === 'reroute' },
       { label: 'Copy', key: 'Ctrl C', run: () => { copy(); }, disabled: n.type === 'output' && !many }, { label: 'Dissolve (delete, keep the links)', key: 'Ctrl X', run: () => dissolve(), disabled: n.type === 'output' && !many },
       { label: many ? 'Duplicate them' : 'Duplicate', key: 'Ctrl D', run: duplicateSelected, disabled: n.type === 'output' && !many },
+      { label: 'Grab (move with the pointer)', key: 'G', run: grab, disabled: n.type === 'output' && !many }, { label: 'Link them left to right', key: 'F', run: connect, disabled: !many },
+      { label: 'Select what feeds it', key: 'L', run: () => selectLinked(false) }, { label: 'Select what it feeds', key: 'Shift L', run: () => selectLinked(true) },
+      { label: 'Find a node…', icon: 'search', key: 'Ctrl F', run: () => findNode(e.clientX, e.clientY) },
       { label: 'Group', key: 'Ctrl G', run: group }, { label: 'Unlink its inputs', run: () => { host.touch(); d.links = d.links.filter((l) => l.to !== id); host.changed(); render(); } },
-      { sep: true }, { label: many ? 'Delete them' : 'Delete', key: 'Delete', run: removeSelected, disabled: n.type === 'output' && !many }], e.clientX, e.clientY);
+      { sep: true }, { label: many ? 'Delete them' : 'Delete', key: 'Delete', run: removeSelected, disabled: n.type === 'output' && !many }]), e.clientX, e.clientY);
   });
+  /** The graph's keys are its own (G here is not the painter's tool key), so menus show them as written. */
+  const own = (items: MenuItem[]): MenuItem[] => items.map((it) => ({ ...it, cmd: it.key ? 'graph-own' : it.cmd, sub: it.sub ? () => own(it.sub!()) : undefined }));
+  /** The graph's right-click menu (on the background): every general command with its key, like Blender's. */
+  function graphMenu(cx: number, cy: number): MenuItem[] {
+    const d = host.doc()!; const s = sel(); const has = s.size > 0; const only = movable().length > 0; const many = s.size > 1;
+    const all = [...s].map((id) => d.nodes.find((n) => n.id === id)!).filter(Boolean);
+    return [{ head: 'Graph' },
+      { label: 'Add a node…', icon: 'addnode', key: 'Shift A', run: () => addAt(cx, cy, null) },
+      { label: 'Find a node…', icon: 'search', key: 'Ctrl F', run: () => findNode(cx, cy) },
+      { label: 'Paste', key: 'Ctrl V', run: () => paste(), disabled: !clip },
+      { sep: true },
+      { label: 'Cut links', key: 'Alt Right drag', run: () => armCut(true) },
+      { label: 'Select', sub: () => [
+        { label: 'All', key: 'Ctrl A', run: () => select(d.nodes.map((n) => n.id)) },
+        { label: 'None', key: 'Esc', run: () => select([]), disabled: !has },
+        { label: 'Invert', key: 'Ctrl I', run: () => select(d.nodes.map((n) => n.id).filter((id) => !s.has(id))) },
+        { label: 'What feeds the selection', key: 'L', run: () => selectLinked(false), disabled: !has },
+        { label: 'What the selection feeds', key: 'Shift L', run: () => selectLinked(true), disabled: !has }] },
+      { label: 'View', sub: () => [
+        { label: 'Frame the graph', key: 'Home', run: () => frame() },
+        { label: 'Frame the selection', key: 'Num .', run: () => frame(true), disabled: !has }] },
+      { sep: true },
+      { label: 'Mute (bypass)', key: 'M', run: toggleMute, disabled: !only },
+      { label: all.length && all.every((n) => n.hide) ? 'Expand' : 'Collapse', key: 'H', run: () => toggleHide(), disabled: !has },
+      { label: 'Grab', key: 'G', run: grab, disabled: !only },
+      { label: 'Link left to right', key: 'F', run: connect, disabled: !many },
+      { label: 'Copy', key: 'Ctrl C', run: () => { copy(); }, disabled: !only },
+      { label: 'Duplicate', key: 'Ctrl D', run: duplicateSelected, disabled: !only },
+      { label: 'Dissolve', key: 'Ctrl X', run: () => dissolve(), disabled: !only },
+      { label: 'Group', key: 'Ctrl G', run: group, disabled: !has },
+      { label: 'Ungroup', key: 'Ctrl Shift G', run: () => ungroup(), disabled: !(d.frames || []).length },
+      { sep: true },
+      { label: 'Delete', key: 'Delete', run: removeSelected, disabled: !only }];
+  }
   /** Keys while the pointer is over the graph (or it has the focus). */
   function onKey(e: KeyboardEvent): boolean {
     if (!el.isConnected || !el.offsetParent) return false;
@@ -603,6 +722,7 @@ export function createGraphView(host: GraphHost) {
     if (k === 'a' && mod) { select(d.nodes.map((n) => n.id)); return true; }
     if (k === 'home') { frame(); return true; }
     if ((k === '.' || e.code === 'NumpadDecimal') && !mod) { frame(true); return true; }
+    if (k === 'f' && mod && !e.shiftKey) { findNode(lastPointer.x, lastPointer.y); return true; }
     if (k === 'f' && !mod) { connect(); return true; }
     if (k === 'm' && !mod) { toggleMute(); return true; }
     if (k === 'h' && !mod) { toggleHide(); return true; }
@@ -613,7 +733,7 @@ export function createGraphView(host: GraphHost) {
     if (k === 'c' && mod) { copy(); return true; }
     if (k === 'v' && mod) { paste(); return true; }
     if (k === 'd' && e.shiftKey && !mod) { duplicateSelected(); grab(); return true; }
-    if (k === 'escape') { select([]); return true; }
+    if (k === 'escape') { if (cutArm) armCut(false); else select([]); return true; }
     if (k === 'delete' || k === 'backspace') { removeSelected(); return true; }
     if (mod && k === 'd') { duplicateSelected(); return true; }
     if (mod && k === 'g') { if (e.shiftKey) ungroup(); else group(); return true; }
