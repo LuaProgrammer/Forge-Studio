@@ -568,7 +568,7 @@ function rowSub(L: MLayer) {
     + (brokenRefs(d, L).length ? ' · ⚠ missing link' : '') + (!L.on && usersOf(d, L.uid).length ? ' · source' : '');
 }
 function sub(L: MLayer) {
-  if (L.type === 'instance') return 'Instance of ' + (layerName(L.p.of?.uid ?? L.p.of) || '…');
+  if (L.type === 'instance') return 'Instance Link of ' + (layerName(L.p.of?.uid ?? L.p.of) || '…');
   if (L.type === 'graph') return 'Graph · ' + (L.p.graph?.nodes.length ?? 0) + ' nodes';
   if (L.type === 'fill') return L.p.patFrom === 'layer' ? 'Fill · pattern of ' + (layerName(L.p.ref?.uid) || '…') : GEN_BY.get(L.p.gen?.id)?.name || 'Fill';
   if (L.type === 'image') return 'Image · ' + (L.p.picName || 'no picture yet');
@@ -592,7 +592,7 @@ function renderLayers() {
     if (picking) { row.addEventListener('pointerenter', () => { if (picking?.ok.has(L.uid)) hiRow(L.uid); }); row.addEventListener('pointerleave', () => hiRow(null)); }
     row.addEventListener('dblclick', () => { if (!picking) renameLayer(L, row); });
     row.addEventListener('contextmenu', (e) => { e.preventDefault(); if (picking) { endPick(); return; } ML.sel = L.uid; renderLayers(); renderProps();
-      showMenu([{ label: 'Rename', run: () => renameLayer(L, row) }, { label: 'Duplicate', run: duplicate }, { label: 'Create instance', run: () => instanceOf(L) }, { label: L.on ? 'Hide' : 'Show', run: () => { touch(); L.on = !L.on; changed(); renderLayers(); } }, { sep: true }, { label: 'Delete', run: removeSel }], e.clientX, e.clientY); });
+      showMenu([{ label: 'Rename', run: () => renameLayer(L, row) }, { label: 'Duplicate', run: duplicate }, { label: 'Create Instance Link', run: () => instanceOf(L) }, { label: L.on ? 'Hide' : 'Show', run: () => { touch(); L.on = !L.on; changed(); renderLayers(); } }, { sep: true }, { label: 'Delete', run: removeSel }], e.clientX, e.clientY); });
     row.addEventListener('dragstart', (e) => { dragUid = L.uid; e.dataTransfer!.effectAllowed = 'move'; e.dataTransfer!.setData('text/plain', 'ml-layer'); });
     row.addEventListener('dragover', (e) => { if (dragUid == null) return; e.preventDefault(); const r = row.getBoundingClientRect(); row.classList.toggle('drop-above', e.clientY < r.top + r.height / 2); row.classList.toggle('drop-below', e.clientY >= r.top + r.height / 2); });
     row.addEventListener('dragleave', () => row.classList.remove('drop-above', 'drop-below'));
@@ -609,9 +609,15 @@ function renderLayers() {
   layersEl.replaceChildren(...rows, picking ? h('div.ml-hint.pick', { text: `Click a layer below ${ML.doc!.layers.find((x) => x.uid === picking!.home)?.name || 'it'} to use it · Esc cancels` })
     : h('div.ml-hint', { text: 'Drag Library materials here from Assets. Right-click a layer for more.' }));
 }
-function renameLayer(L: MLayer, row: HTMLElement) {
-  const inp = h('input.ml-ren', { type: 'text', value: L.name }) as HTMLInputElement; const nm = row.querySelector('.ml-rn')!; nm.replaceWith(inp); inp.focus(); inp.select();
-  const done = () => { if (inp.value.trim() && inp.value !== L.name) { touch(); L.name = inp.value.trim(); changed(); } renderLayers(); };
+function renameLayer(L: MLayer, _row?: HTMLElement) {
+  // the row on screen now: a click (or the right-click) draws the list again first, so the row the event came from
+  // is gone by the time this runs
+  const row = layersEl.querySelector(`.ml-row[data-uid="${L.uid}"]`) as HTMLElement | null; const nm = row?.querySelector('.ml-rn'); if (!row || !nm) return;
+  const inp = h('input.ml-ren', { type: 'text', value: L.name, spellcheck: 'false' }) as HTMLInputElement; nm.replaceWith(inp); row.draggable = false; inp.focus(); inp.select();
+  for (const ev of ['click', 'dblclick', 'pointerdown', 'mousedown']) inp.addEventListener(ev, (e) => e.stopPropagation());
+  // once only: drawing the list again takes the box away, and a focused box taken away fires blur a second time
+  let over = false;
+  const done = () => { if (over) return; over = true; const v = inp.value.trim(); if (v && v !== L.name) { touch(); (ML.doc!.layers.find((x) => x.uid === L.uid) || L).name = v; changed(); } renderLayers(); };
   inp.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') inp.blur(); if (e.key === 'Escape') { inp.value = L.name; inp.blur(); } });
   inp.addEventListener('blur', done);
 }
@@ -623,7 +629,7 @@ function insert(L: MLayer) {
 /** An instance of `L` right above it: it follows every change to L, with its own channels, blending and mask. */
 function instanceOf(L: MLayer) {
   const base = instanceBase(ML.doc!, L) || L;
-  const I = newLayer('instance', { name: base.name + ' instance', ch: { ...L.ch }, blend: L.blend, opacity: L.opacity });
+  const I = newLayer('instance', { name: base.name + ' link', ch: { ...L.ch }, blend: L.blend, opacity: L.opacity });
   I.p.of = { uid: L.uid, out: 'shape' }; ML.sel = L.uid; insert(I);
 }
 function duplicate() { const L = selLayer(); if (!L) return; const c: MLayer = JSON.parse(JSON.stringify(L)); c.uid = Date.now() % 1e9 + Math.floor(Math.random() * 1000); c.name = L.name + ' copy'; insert(c); }
@@ -686,7 +692,7 @@ function addMenu(anchor: HTMLElement) {
   add('Layers', 'image', 'Image to material…', () => pickPicture(null, (pic) => insert(imageLayer(pic))), { icon: 'texture', title: 'A photo made into a tiling material' });
   add('Layers', 'scatter', 'Scatter', () => insert(newLayer('scatter', { name: 'Scatter' })), { icon: 'particle', title: 'Shapes or pictures strewn over the material' });
   add('Layers', 'paint', 'Paint layer', () => insert(newLayer('paint', { name: 'Paint' })), { icon: 'brush', title: 'Paint on the tile or the preview' });
-  add('Layers', 'instance', 'Instance of the selected layer', () => { const L = selLayer(); if (L) instanceOf(L); else toast('Select the layer to repeat first'); }, { icon: 'link', title: 'Repeats the selected layer and follows every change to it, with its own channels, blending and mask' });
+  add('Layers', 'instance', 'Instance Link of the selected layer', () => { const L = selLayer(); if (L) instanceOf(L); else toast('Select the layer to repeat first'); }, { icon: 'link', title: 'Repeats the selected layer and follows every change to it, with its own channels, blending and mask' });
   for (const d of PROC_DEFS) {
     const m = library.index?.materials.find((x) => x.id === 'mat:proc/' + d.id);
     add('Built-in procedurals', 'proc:' + d.id, d.name, () => { const L = newLayer('material', { name: d.name }); Object.assign(L.p, { src: 'proc', procId: d.id, procParams: {} }); insert(L); }, { img: () => (m ? matThumb(m) : null), icon: 'sphere', title: d.desc });
@@ -1000,7 +1006,7 @@ function renderPropsMain() {
     if (brokenRefs(d, L).length) kids.push(note('⚠ A layer this one uses is gone or now above it: pick another below, or move it back under this one.', 'warn-t'));
     if (L.type === 'instance') {
       const base = instanceBase(d, L);
-      if (base) kids.push(h('div.row', {}, btn('Select the original', () => { ML.sel = base.uid; renderLayers(); renderProps(); }, 'small ghost', 'Its settings are the instance’s settings: change them there')));
+      if (base) kids.push(h('div.row', {}, btn('Select the original', () => { ML.sel = base.uid; renderLayers(); renderProps(); }, 'small ghost', 'Its settings are the Instance Link’s settings: change them there')));
     }
     if (L.type === 'graph') kids.push(h('div.row', {}, btn(ML.graphOf === L.uid ? 'Back to the tile' : 'Edit graph', () => (ML.graphOf === L.uid ? closeGraph() : openGraph(L)), 'small' + (ML.graphOf === L.uid ? ' ghost' : ' primary'), 'The graph opens in place of the tile: click a node for its settings here')),
       note(`${L.p.graph?.nodes.length ?? 0} nodes. Channels it does not link into the Material output keep the material under it.`, 'dim'));
@@ -1068,7 +1074,7 @@ function changed(structural = false) {
   rebuild(); saveDraft();
   if (ML.graphOf != null) { if (!graphLayer()) closeGraph(); else { if (structural) gview.render(); else gview.refreshPics(); nodePreview(); } }
   if (structural) { renderTop(); renderLayers(); renderProps(); }
-  else { const row = layersEl.querySelector(`.ml-row[data-uid="${ML.sel}"]`); const L = selLayer(); if (row && L) { row.querySelector('.ml-rn')!.textContent = L.name; row.querySelector('.ml-rs')!.textContent = rowSub(L); } }
+  else { const row = layersEl.querySelector(`.ml-row[data-uid="${ML.sel}"]`); const L = selLayer(); if (row && L) { const n = row.querySelector('.ml-rn'), sb = row.querySelector('.ml-rs'); if (n) n.textContent = L.name; if (sb) sb.textContent = rowSub(L); } }   // (no name label while it is being renamed)
 }
 
 // ---------------------------------------------------------------- views: orbit, light, 2D pan / zoom

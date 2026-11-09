@@ -31,7 +31,7 @@ Run the server from `desktop/target/release/spserver` (build it with `cargo buil
 - Layers: image, paint, scatter, generator (fill), material, instance and filter layers; a searchable Add panel; a
   preview with your models and HDRIs; Solo, Mask and Compare views; saves to the Library.
 - References: masks, a Fill's pattern, Warp and Slope blur can use another layer below (shape, pattern or a channel
-  after it), and instances repeat a layer. They reuse that layer's graph nodes (every node in the graph runs, so
+  after it), and instances (shown as **Instance Links**; the stored type stays `'instance'`) repeat a layer. They reuse that layer's graph nodes (every node in the graph runs, so
   records are lazy). Links point at layer `uid`s, only to layers below.
 - Material Graph (its own workspace: `MatDoc.graph`, opened by `openMaterialGraph`; Material Lab's engine with the
   layers hidden and the graph on top, previews under it): `proc/graph.ts` (stored graph: nodes, links, positions; node types; compiler into the engine,
@@ -61,6 +61,7 @@ Run the server from `desktop/target/release/spserver` (build it with `cargo buil
 - Painter 2D/3D split: `splitFrac` in `viewport/viewport.ts` (`getSplit`/`setSplit`, `sp.view.split`), dragged with the `.vp-split` bar made in `ui/app.ts` (double-click resets).
 - Graph far zoom: below `FAR` (0.2) the stage gets `.gx-far` (cards drawn plain, `drawPics` skipped); frame labels (`.gx-fh`, absolutely placed above the frame box with `bottom: 100%`, Designer-style) scale with `--gx-fz`; min zoom 0.03.
 - Lighting (every 3D view): `gl/lighting.ts`. One env cache (`studioEnv`, `loadEnv`, `cachedEnv`; `analyzeSky` finds the balance `gain` against `studioLum()`, the sky's sun direction/color, sky/ground colors; `withoutSun` clamps the sun out of the IBL copy) and `LightRig` (sun with PCF soft shadows, hemisphere fill, environment, background with `untone` so a flat color survives the tone curve) plus `applyTone` (`toneGain`: Neutral/AgX get ACES's 1/0.6 so exposure 1 matches). The painter (`applyLights` in viewport.ts, settings in `S.disp`: `light`, `envIntensity`, `shadows`, `shadowSoft`, `envBalance`, `sunSkyColor`, `sunFromSky`, `lightV`; `setEnvironment(id, path, {keepSun})`, `sunToSky`) and Material Lab/Graph (`applyLights` in matlab.ts, reading the same `S.disp`) both use it. Old projects are migrated once in project.ts (`lightV`).
+- Layer rename in Material Lab (`renameLayer`) looks the row up by uid (clicks redraw the list first); `changed()` skips the name label while the box replaces it.
 - Resizable sections: `ui/splitter.ts` (`splitter(bar, {pair, dir, key, px})`, sizes in `sp.ml.*`), applied in
   `layoutViews`.
 - Gradients (whole app): `ui/gradient.ts` (inline editor, Gradient Editor window, Pick gradient via the server's
