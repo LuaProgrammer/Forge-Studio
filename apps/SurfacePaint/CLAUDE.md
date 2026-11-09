@@ -72,9 +72,10 @@ Run the server from `desktop/target/release/spserver` (build it with `cargo buil
 - Material Lab and Material Graph are separate sessions in matlab.ts: `kindOf(doc)` ('stack' | 'graph'), drafts per kind (`DRAFTS`, `loadDraft(k)`), the other kind's material parked in memory with its undo (`park`/`unpark`, `parked`); `openMatLab(doc?, …, kind?)`, `continueMaterialGraph`, `canContinue(k)`; `confirmMaterialDiscard(k)` titles prompts with `KIND_NAME`.
 - Themes: `ui/theme.ts` `THEMES` (hue/sat/lift/accent, `light`); `applyTheme` rewrites the stylesheet's neutral grays (and, for light themes, dark tints and see-through whites) from the values read once; rules whose selector has `theme-light` are skipped (write light-theme fixes there). `PREFS.theme`; picker in Preferences (`themePicker` in dialogs.ts) and Window › Theme.
 - Zip ties: `GraphDoc.ties` (`GTie {id,x,y,links: linkKey[]}`), drawn by `wires()` through `tieSpots`/`wirePath` (also `wirePts`), clips in `.gx-ties`; `planTies` (fan-in before a card, fan-out after an output), `cableManage`, `cutTies`, the `.gx-cable` pop-up (`placeCable`).
+- Tile generator / Tile sampler: graph nodes `tilegen` / `tilesampler` (`TILE_NODES`, `tileParams`, `tileBuild` in graph.ts; `sub: 'Patterns'` for the Nodes tab), one engine op `tilegen` (`Graph.tileGen(o, pats, maps)`): a 5 × 5 cell neighborhood per pixel, 15 built-in shapes (`shape()`), up to six pattern inputs (`pin()`), the sampler's maps sampled at each tile center (`uHas*` flags).
 - Shared filters in `gl/tilefx.ts` (Slope blur, Per-tile variation, Grow/shrink, Bevel, Mirror) are in both
   workspaces.
 
 ## Open items
 
-- None right now. Possible later: a tile sampler node, sub-graphs, per-card timing (the header shows the whole build's time: `buildMs`).
+- None right now. Possible later: sub-graphs, per-card timing (the header shows the whole build's time: `buildMs`).

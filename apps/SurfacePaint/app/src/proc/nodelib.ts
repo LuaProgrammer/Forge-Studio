@@ -14,7 +14,7 @@ export interface NodeCard { key: string; name: string; cat: string; sub?: string
 export const NODE_CARDS: NodeCard[] = [
   ...NODES.filter((n) => n.cat === 'Inputs').map((n) => ({ key: n.type, name: n.label, cat: 'Inputs', desc: n.desc, icon: n.icon, ins: n.ins.length > 0, out: !!n.out })),
   ...GENS.map((g) => ({ key: 'gen:' + g.id, name: g.name, cat: 'Generators', sub: g.cat, desc: g.desc, icon: 'gen', ins: false, out: true })),
-  ...NODES.filter((n) => n.cat === 'Generators' && n.type !== 'gen').map((n) => ({ key: n.type, name: n.label, cat: 'Generators', sub: 'Shapes', desc: n.desc, icon: n.icon, ins: false, out: true })),
+  ...NODES.filter((n) => n.cat === 'Generators' && n.type !== 'gen').map((n) => ({ key: n.type, name: n.label, cat: 'Generators', sub: n.sub || 'Shapes', desc: n.desc, icon: n.icon, ins: n.ins.length > 0, out: true })),
   ...NODES.filter((n) => n.cat !== 'Inputs' && n.cat !== 'Generators').map((n) => ({ key: n.type, name: n.label, cat: n.cat, desc: n.desc, icon: n.icon, ins: n.ins.length > 0, out: !!n.out })),
 ];
 export const NODE_MIME = 'application/x-sp-node';

@@ -265,6 +265,103 @@ const OPS: Record<string, THREE.ShaderMaterial> = {
       }
       gl_FragColor = vec4(max(hgt, 0.0), rid, cov, bd);
     }`, { uCount: { value: new THREE.Vector2(8, 8) }, uSize: { value: new THREE.Vector2(0.9, 0.9) }, uSizeRnd: { value: new THREE.Vector2() }, uShape: V(0), uScale: V(1), uScaleRnd: V(0), uRot: V(0), uRotRnd: V(0), uPosRnd: V(0), uOffMode: V(0), uOff: V(0.5), uLumRnd: V(0), uBevel: V(0), uRound: V(0), uSides: V(5), uPatRot: V(0) }),
+  // Tile Generator / Tile Sampler (like Substance Designer's): a grid of tiles, each a built-in shape or one of up to
+  // six pattern inputs (any node: a Shape, a Picture…), with per-tile size, scale, offset, rotation, mirroring, masking
+  // and luminance, blended (add, max or add/sub) over a background. The sampler's maps are read at each tile's center.
+  tilegen: op(`uniform vec2 uCount, uSize, uSizeRnd, uInter, uMiddle, uPosRnd, uGOff;
+    uniform float uPattern, uSpec, uNIn, uDist, uSizeMode, uScale, uScaleRnd, uScaleSeed, uOff, uOffRnd, uOffSeed, uVert,
+      uRot90, uRot90Rnd, uQuinc, uRot, uRotRnd, uSymRnd, uSymMode, uMaskRnd, uMaskInv, uLum, uLumRnd, uLumNum, uLumScale, uBlend,
+      uHasBg, uHasScale, uHasRot, uHasDisp, uHasVec, uHasMask, uHasCol, uHasDistM, uScaleK, uScaleVecK, uScaleAff, uRotK, uDispK, uVecK, uMaskThr, uMaskMapInv, uColMode, uColK;
+    uniform sampler2D uP0, uP1, uP2, uP3, uP4, uP5, uBg, uMScale, uMRot, uMDisp, uMVec, uMMask, uMCol, uMDist;
+    float lum(vec4 c){ return dot(c.rgb, vec3(0.299, 0.587, 0.114)); }
+    float pin(float i, vec2 t){
+      if(i < 0.5) return lum(texture2D(uP0, t)); if(i < 1.5) return lum(texture2D(uP1, t)); if(i < 2.5) return lum(texture2D(uP2, t));
+      if(i < 3.5) return lum(texture2D(uP3, t)); if(i < 4.5) return lum(texture2D(uP4, t)); return lum(texture2D(uP5, t));
+    }
+    // the built-in patterns, over the tile's box (-1..1); s is "Pattern specific"
+    float shape(float k, vec2 q, float s){
+      float r = length(q), m = max(abs(q.x), abs(q.y)); float soft = max(0.002, s);
+      if(m > 1.0) return 0.0;
+      if(k < 1.5) return clamp((1.0 - m)/soft, 0.0, 1.0);                                             // 1 square (specific: bevel)
+      if(k < 2.5) return clamp((1.0 - r)/soft, 0.0, 1.0);                                             // 2 disc
+      if(k < 3.5) return max(0.0, 1.0 - r*r);                                                         // 3 paraboloid
+      if(k < 4.5) return r < 1.0 ? pow(0.5 + 0.5*cos(3.14159265*r), 1.0 + s*3.0) : 0.0;             // 4 bell
+      if(k < 5.5) return r < 1.0 ? exp(-r*r*(3.0 + s*12.0)) : 0.0;                                    // 5 gaussian
+      if(k < 6.5) return pow(max(0.0, 1.0 - r), 2.0 + s*6.0);                                         // 6 thorn
+      if(k < 7.5) return 1.0 - m;                                                                     // 7 pyramid
+      if(k < 8.5) return clamp((1.0 - m)/(0.04 + s*0.6), 0.0, 1.0);                                   // 8 brick (bevelled box)
+      if(k < 9.5) return pow(q.x*0.5 + 0.5, 1.0 + s*4.0);                                             // 9 gradation
+      if(k < 10.5) return 0.5 + 0.5*cos(3.14159265*q.x*(1.0 + floor(s*9.0)));                         // 10 waves
+      if(k < 11.5) return 0.5 + 0.5*cos(3.14159265*q.y);                                              // 11 half bell (a ridge)
+      if(k < 12.5) return pow(1.0 - abs(q.y), 1.5 + s*4.0);                                           // 12 ridged bell (sharp ridge)
+      if(k < 13.5){ float a = clamp((1.0 - r)/0.03, 0.0, 1.0); float b = clamp((0.92 - length(q - vec2(0.0, 0.25 + s*0.6)))/0.03, 0.0, 1.0); return a*(1.0 - b); }   // 13 crescent
+      if(k < 14.5){ float L = 0.15 + s*0.6, R = 1.0 - L; float d = length(vec2(max(abs(q.x) - L, 0.0), q.y)); return clamp((R - d)/0.03, 0.0, 1.0); }   // 14 capsule
+      return max(0.0, 1.0 - r);                                                                       // 15 cone
+    }
+    vec2 rot(vec2 v, float a){ float c = cos(a), s = sin(a); return vec2(c*v.x + s*v.y, -s*v.x + c*v.y); }
+    void main(){
+      vec2 cnt = uCount; vec2 p = (vUv - uGOff)*cnt;
+      if(uVert > 0.5){ p = p.yx; cnt = cnt.yx; }   // vertical offset: columns move instead of rows
+      float acc = uHasBg > 0.5 ? lum(texture2D(uBg, vUv)) : 0.0; float total = cnt.x*cnt.y;
+      for(int y = -2; y <= 2; y++){
+        float row = floor(p.y) + float(y); float rk = mod(row, cnt.y);
+        float shift = fract(rk*uOff) + (hash12(vec2(rk, 17.3 + uOffSeed)) - 0.5)*uOffRnd;
+        for(int x = -2; x <= 2; x++){
+          float col = floor(p.x - shift) + float(x); vec2 key = vec2(mod(col, cnt.x), rk);
+          vec2 r1 = hash22(key + 1.3), r2 = hash22(key + 7.9 + uScaleSeed), r3 = hash22(key + 13.1); float r4 = hash12(key + 21.7), r5 = hash12(key + 31.3);
+          vec2 ctr = vec2(col + 0.5 + shift, row + 0.5) + (r1 - 0.5)*uPosRnd;
+          // the maps (Tile Sampler), read at the tile's center
+          vec2 c01 = fract(ctr/cnt); if(uVert > 0.5) c01 = c01.yx; c01 = fract(c01 + uGOff);
+          if(uHasDisp > 0.5) ctr += (texture2D(uMDisp, c01).r - 0.5)*uDispK*vec2(1.0, 0.0);
+          if(uHasVec > 0.5){ vec4 v = texture2D(uMVec, c01); ctr += (v.rg - 0.5)*2.0*uVecK; }
+          if(uHasMask > 0.5){ float mv = texture2D(uMMask, c01).r; if(uMaskMapInv > 0.5) mv = 1.0 - mv; if(mv < uMaskThr) continue; }
+          if((r4 < uMaskRnd) != (uMaskInv > 0.5)) continue;
+          float sc = uScale*(1.0 - uScaleRnd*r2.x);
+          vec2 sk = vec2(1.0);
+          if(uHasScale > 0.5){ float sm = mix(1.0, texture2D(uMScale, c01).r, uScaleK); sk = uScaleAff < 0.5 ? vec2(sm) : uScaleAff < 1.5 ? vec2(sm, 1.0) : vec2(1.0, sm); }
+          if(uHasVec > 0.5 && uScaleVecK > 0.0){ vec4 v = texture2D(uMVec, c01); sk *= mix(vec2(1.0), v.rg*2.0, uScaleVecK); }
+          vec2 size = uSizeMode < 0.5 ? 1.0 - uInter : uSize;
+          size *= 1.0 - uSizeRnd*r3;
+          if(mod(col, 2.0) > 0.5) size.x *= uMiddle.x*2.0; if(mod(row, 2.0) > 0.5) size.y *= uMiddle.y*2.0;
+          vec2 hs = 0.5*size*sc*sk; if(uVert > 0.5) hs = hs.yx;
+          vec2 q = p - ctr;
+          float a = (uRot + (r5 - 0.5)*uRotRnd)*6.2831853;
+          if(uHasRot > 0.5) a += texture2D(uMRot, c01).r*uRotK*6.2831853;
+          q = rot(q, a); if(uVert > 0.5) q = q.yx;
+          vec2 l = q/max(hs, vec2(1e-4));
+          if(max(abs(l.x), abs(l.y)) > 1.6) continue;
+          // quarter turns, quincunx flip, mirroring
+          float k90 = uRot90 + (hash12(key + 41.9) < uRot90Rnd ? floor(hash12(key + 47.3)*4.0) : 0.0) + (uQuinc > 0.5 && mod(col + row, 2.0) > 0.5 ? 1.0 : 0.0);
+          k90 = mod(k90, 4.0); if(k90 > 0.5) l = k90 < 1.5 ? vec2(l.y, -l.x) : k90 < 2.5 ? -l : vec2(-l.y, l.x);
+          if(hash12(key + 53.1) < uSymRnd){ float mm = uSymMode < 0.5 ? floor(hash12(key + 59.7)*3.0) : uSymMode - 1.0; if(mm < 0.5 || mm > 1.5) l.x = -l.x; if(mm > 0.5) l.y = -l.y; }
+          // which pattern
+          float t;
+          if(uPattern < 0.5 && uNIn > 0.5){
+            float idx = uDist < 0.5 ? floor(hash12(key + 61.3)*uNIn) : uDist < 1.5 ? mod(key.x + key.y*cnt.x, uNIn) : (uHasDistM > 0.5 ? floor(texture2D(uMDist, c01).r*uNIn*0.9999) : 0.0);
+            if(max(abs(l.x), abs(l.y)) > 1.0) continue;
+            t = pin(clamp(idx, 0.0, uNIn - 1.0), vec2(l.x, -l.y)*0.5 + 0.5);
+          } else t = shape(uPattern < 0.5 ? 1.0 : uPattern, l, uSpec);
+          if(t <= 0.0) continue;
+          // luminance: random, by number, by scale; the sampler's color mode
+          float lv = uLum*(1.0 - uLumRnd*hash12(key + 71.1));
+          if(uLumNum > 0.5) lv *= (key.x + key.y*cnt.x + 1.0)/total;
+          if(uLumScale > 0.5) lv *= clamp(sc/max(uScale, 1e-4), 0.0, 1.0);
+          if(uColMode > 0.5){
+            float cv = uColMode < 1.5 ? (uHasCol > 0.5 ? lum(texture2D(uMCol, c01)) : 1.0) : uColMode < 2.5 ? clamp(sc/max(uScale, 1e-4), 0.0, 1.0)
+              : uColMode < 3.5 ? (key.y + 0.5)/cnt.y : uColMode < 4.5 ? (key.x + 0.5)/cnt.x : (uNIn > 0.5 ? (floor(hash12(key + 61.3)*uNIn) + 1.0)/uNIn : 1.0);
+            lv = mix(lv, lv*cv, uColK);
+          }
+          float v = t*lv;
+          acc = uBlend < 0.5 ? acc + v : uBlend < 1.5 ? max(acc, v) : acc + t*(lv*2.0 - 1.0);
+        }
+      }
+      gl_FragColor = vec4(vec3(clamp(acc, 0.0, 1.0)), 1.0);
+    }`, Object.fromEntries([
+      ...['uCount', 'uSize', 'uSizeRnd', 'uInter', 'uMiddle', 'uPosRnd', 'uGOff'].map((k) => [k, V2()]),
+      ...['uPattern', 'uSpec', 'uNIn', 'uDist', 'uSizeMode', 'uScale', 'uScaleRnd', 'uScaleSeed', 'uOff', 'uOffRnd', 'uOffSeed', 'uVert', 'uRot90', 'uRot90Rnd', 'uQuinc', 'uRot', 'uRotRnd', 'uSymRnd', 'uSymMode', 'uMaskRnd', 'uMaskInv', 'uLum', 'uLumRnd', 'uLumNum', 'uLumScale', 'uBlend',
+        'uHasBg', 'uHasScale', 'uHasRot', 'uHasDisp', 'uHasVec', 'uHasMask', 'uHasCol', 'uHasDistM', 'uScaleK', 'uScaleVecK', 'uScaleAff', 'uRotK', 'uDispK', 'uVecK', 'uMaskThr', 'uMaskMapInv', 'uColMode', 'uColK'].map((k) => [k, V(0)]),
+      ...['uP0', 'uP1', 'uP2', 'uP3', 'uP4', 'uP5', 'uBg', 'uMScale', 'uMRot', 'uMDisp', 'uMVec', 'uMMask', 'uMCol', 'uMDist'].map((k) => [k, { value: null }]),
+    ])),
   // other patterns: 0 white noise, 1 herringbone, 2 basket weave, 3 fingerprint, 4 hexagon cells, 5 twill (carbon-fibre-like)
   // R height, G random per piece, B gap
   pattern: op(`uniform float uType, uCount, uGap, uBevel, uRatio;
@@ -386,6 +483,28 @@ export class Graph {
   tile(o: { cx: number; cy: number; shape?: number; sx?: number; sy?: number; sxr?: number; syr?: number; scale?: number; scaleRnd?: number; rot?: number; rotRnd?: number; posRnd?: number; offMode?: number; off?: number; lumRnd?: number; bevel?: number; round?: number; sides?: number; patRot?: number; seed?: number }) {
     return this.add('tile', {}, { uCount: new THREE.Vector2(Math.max(1, Math.round(o.cx)), Math.max(1, Math.round(o.cy))), uShape: o.shape ?? 0, uSize: new THREE.Vector2(o.sx ?? 0.9, o.sy ?? 0.9), uSizeRnd: new THREE.Vector2(o.sxr ?? 0, o.syr ?? 0),
       uScale: o.scale ?? 1, uScaleRnd: o.scaleRnd ?? 0, uRot: o.rot ?? 0, uRotRnd: o.rotRnd ?? 0, uPosRnd: o.posRnd ?? 0, uOffMode: o.offMode ?? 0, uOff: o.off ?? 0.5, uLumRnd: o.lumRnd ?? 0, uBevel: o.bevel ?? 0, uRound: o.round ?? 0, uSides: o.sides ?? 5, uPatRot: o.patRot ?? 0, uSeed: this.seed + (o.seed ?? 0) });
+  }
+  /** Tile Generator / Tile Sampler: `pats` are up to six pattern inputs (used when `o.pattern` is 0, Image input);
+   *  `maps` the sampler's map inputs (bg, scale, rot, disp, vec, mask, col, dist). See the tilegen op for the settings. */
+  tileGen(o: Record<string, any>, pats: number[], maps: Partial<Record<'bg' | 'scale' | 'rot' | 'disp' | 'vec' | 'mask' | 'col' | 'dist', number>> = {}) {
+    const ins: Record<string, number> = {}; pats.slice(0, 6).forEach((x, i) => (ins['uP' + i] = x));
+    const MK: Record<string, string> = { bg: 'uBg', scale: 'uMScale', rot: 'uMRot', disp: 'uMDisp', vec: 'uMVec', mask: 'uMMask', col: 'uMCol', dist: 'uMDist' };
+    const HAS: Record<string, string> = { bg: 'uHasBg', scale: 'uHasScale', rot: 'uHasRot', disp: 'uHasDisp', vec: 'uHasVec', mask: 'uHasMask', col: 'uHasCol', dist: 'uHasDistM' };
+    const u: Record<string, any> = {}; for (const [k, v] of Object.entries(maps)) if (v != null) { ins[MK[k]] = v; u[HAS[k]] = 1; }
+    for (const k of Object.values(HAS)) if (!(k in u)) u[k] = 0;
+    const v2 = (x: any, d: [number, number]) => new THREE.Vector2(...((Array.isArray(x) ? x : [x ?? d[0], x ?? d[1]]) as [number, number]));
+    Object.assign(u, {
+      uCount: new THREE.Vector2(Math.max(1, Math.round(o.cx ?? 8)), Math.max(1, Math.round(o.cy ?? 8))), uPattern: o.pattern ?? 1, uSpec: o.spec ?? 0, uNIn: Math.min(pats.length, Math.max(1, o.nIn ?? 6)) * (pats.length ? 1 : 0), uDist: o.dist ?? 0,
+      uSizeMode: o.sizeMode ?? 0, uInter: v2([o.interX ?? 0.1, o.interY ?? 0.1], [0.1, 0.1]), uSize: v2([o.sizeX ?? 0.9, o.sizeY ?? 0.9], [0.9, 0.9]), uSizeRnd: v2([o.sizeRndX ?? 0, o.sizeRndY ?? 0], [0, 0]), uMiddle: v2([o.midX ?? 0.5, o.midY ?? 0.5], [0.5, 0.5]),
+      uScale: o.scale ?? 1, uScaleRnd: o.scaleRnd ?? 0, uScaleSeed: (o.scaleSeed ?? 0) * 1.37,
+      uOff: o.offset ?? 0, uOffRnd: o.offsetRnd ?? 0, uOffSeed: (o.offsetSeed ?? 0) * 1.91, uVert: o.vertical ? 1 : 0, uPosRnd: v2([o.posRndX ?? 0, o.posRndY ?? 0], [0, 0]), uGOff: v2([o.gOffX ?? 0, o.gOffY ?? 0], [0, 0]),
+      uRot90: (o.rot90 ?? 0) / 90, uRot90Rnd: o.rot90Rnd ?? 0, uQuinc: o.quincunx ? 1 : 0, uRot: o.rot ?? 0, uRotRnd: o.rotRnd ?? 0,
+      uSymRnd: o.symRnd ?? 0, uSymMode: o.symMode ?? 0, uMaskRnd: o.maskRnd ?? 0, uMaskInv: o.maskInv ? 1 : 0,
+      uLum: o.lum ?? 1, uLumRnd: o.lumRnd ?? 0, uLumNum: o.lumNum ? 1 : 0, uLumScale: o.lumScale ? 1 : 0, uBlend: o.blend ?? 0,
+      uScaleK: o.scaleMapK ?? 1, uScaleVecK: o.scaleVecK ?? 0, uScaleAff: o.scaleAff ?? 0, uRotK: o.rotMapK ?? 1, uDispK: o.dispK ?? 0.5, uVecK: o.vecK ?? 0.5,
+      uMaskThr: o.maskThr ?? 0.5, uMaskMapInv: o.maskMapInv ? 1 : 0, uColMode: o.colMode ?? 0, uColK: o.colK ?? 1, uSeed: this.seed + (o.seed ?? 0),
+    });
+    return this.add('tilegen', ins, u);
   }
   /** 0 white noise, 1 herringbone, 2 basket weave, 3 fingerprint, 4 hexagons, 5 twill. */
   pattern(type: number, o: { count: number; gap?: number; bevel?: number; ratio?: number; seed?: number }) {

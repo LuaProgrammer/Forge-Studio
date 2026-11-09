@@ -11,6 +11,8 @@ export type Sock = 'gray' | 'color';
 export interface GIn { k: string; label: string; kind: Sock | 'any'; opt?: boolean }
 export interface GNodeDef {
   type: string; label: string; cat: 'Inputs' | 'Generators' | 'Adjust' | 'Channels' | 'Filters' | 'Blend' | 'Output'; icon: string; desc: string;
+  /** The Nodes tab's sub-list for a generator (Shapes when not given). */
+  sub?: string;
   ins: GIn[]; out: Sock | 'same' | null; params: PSpec[];
   /** Build into the engine graph: `i` holds the input nodes (undefined: not linked). */
   build: (g: Graph, i: Record<string, number | undefined>, p: Record<string, any>, ctx?: { color: boolean }) => number;
@@ -37,6 +39,71 @@ export const levelsMid = (p: Record<string, any>) => p.mid ?? (p.gamma ? Math.po
 /** A filter layer's settings, for the node that does the same thing (less the ones about the stack). */
 const lp = (t: string, drop: string[] = []) => (LTYPE.get(t as any)?.params || []).filter((s) => !drop.includes(s.k));
 
+
+// ---- Tile Generator and Tile Sampler (Substance Designer's), sharing one engine pass (tilegen). Their settings, grouped
+// as in Designer; the sampler adds the map inputs and what they drive.
+const TILE_PATTERNS = ['Image input', 'Square', 'Disc', 'Paraboloid', 'Bell', 'Gaussian', 'Thorn', 'Pyramid', 'Brick', 'Gradation', 'Waves', 'Half bell', 'Ridged bell', 'Crescent', 'Capsule', 'Cone'];
+const isImg = (p: Record<string, any>) => (p.pattern ?? -1) <= 0;
+const tileParams = (sampler: boolean): PSpec[] => {
+  const G = (g: string, xs: PSpec[]) => xs.map((x) => ({ ...x, group: g }));
+  return [
+    ...G('Tiling', [int('cx', 'X amount', 10, 1, 64), int('cy', 'Y amount', 10, 1, 64), int('seed', 'Random seed', 0, 0, 1000)]),
+    ...G('Pattern', [
+      sel('pattern', 'Pattern', -1, [{ v: -1, l: 'Auto (image input when one is linked)' }, ...TILE_PATTERNS.map((l, v) => ({ v, l }))], { title: 'The shape of every tile: a built-in one, or the node(s) linked to the Pattern inputs (Image input)' }),
+      num('spec', 'Pattern specific', 0, 0, 1, { title: 'Depends on the pattern: the bevel of a square or brick, the softness of a disc, how sharp a bell or thorn is, the number of waves, a crescent\'s cut, a capsule\'s length' }),
+      int('nIn', 'Pattern input number', 6, 1, 6, { title: 'How many of the linked Pattern inputs to use', show: isImg }),
+      sel('dist', 'Pattern input distribution', 0, [{ v: 0, l: 'Random' }, { v: 1, l: 'By pattern number' }, ...(sampler ? [{ v: 2, l: 'Distribution map' }] : [])], { show: isImg }),
+    ]),
+    ...G('Size', [
+      sel('sizeMode', 'Size mode', 0, [{ v: 0, l: 'Normal: interstice' }, { v: 1, l: 'Normal: size' }]),
+      num('interX', 'Interstice X', 0.1, 0, 1, { show: (p) => !p.sizeMode, title: 'The gap between tiles across' }), num('interY', 'Interstice Y', 0.1, 0, 1, { show: (p) => !p.sizeMode }),
+      num('sizeX', 'Size X', 0.9, 0, 2, { show: (p) => !!p.sizeMode }), num('sizeY', 'Size Y', 0.9, 0, 2, { show: (p) => !!p.sizeMode }),
+      num('sizeRndX', 'Size random X', 0, 0, 1), num('sizeRndY', 'Size random Y', 0, 0, 1),
+      num('midX', 'Middle size X', 0.5, 0, 1, { title: 'Every other column wider (above 0.5) or narrower' }), num('midY', 'Middle size Y', 0.5, 0, 1, { title: 'Every other row taller or shorter' }),
+    ]),
+    ...G('Scale', [
+      num('scale', 'Scale', 1, 0, 2), num('scaleRnd', 'Scale random', 0, 0, 1), int('scaleSeed', 'Scale random seed', 0, 0, 1000),
+      ...(sampler ? [num('scaleMapK', 'Scale map multiplier', 1, 0, 1, { title: 'How much the Scale map scales each tile' }), num('scaleVecK', 'Scale vector map multiplier', 0, 0, 1, { title: 'Vector map: red scales across, green up and down' }),
+        sel('scaleAff', 'Scale map affects', 0, [{ v: 0, l: 'X and Y' }, { v: 1, l: 'X' }, { v: 2, l: 'Y' }])] : []),
+    ]),
+    ...G('Position', [
+      num('offset', 'Offset', 0, 0, 1, { title: 'Each row moves along by this much more than the one before (0.5: bricks)' }), num('offsetRnd', 'Offset random', 0, 0, 1), int('offsetSeed', 'Offset random seed', 0, 0, 1000),
+      { k: 'vertical', label: 'Vertical offset', kind: 'bool', def: false, title: 'Columns move up instead of rows moving along' } as PSpec,
+      num('posRndX', 'Position random X', 0, 0, 1), num('posRndY', 'Position random Y', 0, 0, 1), num('gOffX', 'Global offset X', 0, 0, 1), num('gOffY', 'Global offset Y', 0, 0, 1),
+      ...(sampler ? [num('dispK', 'Displacement map intensity', 0.5, 0, 2, { title: 'The Displacement map moves each tile along' }), num('vecK', 'Vector map displacement', 0.5, 0, 2, { title: 'The Vector map (red across, green up and down, 0.5 still) moves each tile' })] : []),
+    ]),
+    ...G('Rotation', [
+      sel('rot90', 'Rotation', 0, [0, 90, 180, 270].map((v) => ({ v, l: v + '°' }))), num('rot90Rnd', 'Rotation random (90° steps)', 0, 0, 1),
+      { k: 'quincunx', label: 'Quincunx flip', kind: 'bool', def: false, title: 'Every other tile turned a quarter (a basket weave)' } as PSpec,
+      num('rot', 'Free rotation', 0, 0, 1, { title: 'In turns (1 = 360°)' }), num('rotRnd', 'Free rotation random', 0, 0, 1),
+      ...(sampler ? [num('rotMapK', 'Rotation map multiplier', 1, 0, 1)] : []),
+    ]),
+    ...G('Symmetry', [num('symRnd', 'Symmetry random', 0, 0, 1, { title: 'How many tiles are mirrored' }), sel('symMode', 'Symmetry random mode', 0, ['Random', 'Horizontal', 'Vertical', 'Horizontal + vertical'].map((l, v) => ({ v, l })))]),
+    ...G('Mask', [num('maskRnd', 'Mask random', 0, 0, 1, { title: 'Hides tiles at random' }), { k: 'maskInv', label: 'Invert mask', kind: 'bool', def: false } as PSpec,
+      ...(sampler ? [num('maskThr', 'Mask map threshold', 0.5, 0, 1, { title: 'Tiles where the Mask map is darker than this are hidden' }), { k: 'maskMapInv', label: 'Mask map invert', kind: 'bool', def: false } as PSpec] : [])]),
+    ...G('Color', [num('lum', 'Color (gray)', 1, 0, 1), num('lumRnd', 'Luminance random', 0, 0, 1),
+      { k: 'lumNum', label: 'Luminance by number', kind: 'bool', def: false, title: 'Fades from dark to light over the tiles in order' } as PSpec, { k: 'lumScale', label: 'Luminance by scale', kind: 'bool', def: false, title: 'Smaller tiles are darker' } as PSpec,
+      ...(sampler ? [sel('colMode', 'Color parametrization mode', 0, ['Random only', 'Color map', 'Scale', 'Row index', 'Column index', 'Pattern index'].map((l, v) => ({ v, l }))), num('colK', 'Color parametrization multiplier', 1, 0, 1)] : [])]),
+    ...G('Blending', [sel('blend', 'Blending mode', 1, [{ v: 0, l: 'Add' }, { v: 1, l: 'Max' }, { v: 2, l: 'Add / sub' }], { title: 'How overlapping tiles combine (with each other and the Background input)' })]),
+  ];
+};
+const PAT_INS: GIn[] = [1, 2, 3, 4, 5, 6].map((n) => ({ k: 'p' + n, label: 'Pattern ' + n, kind: 'any', opt: true }));
+const tileBuild = (sampler: boolean) => (g: Graph, i: Record<string, number | undefined>, p: Record<string, any>) => {
+  const pats = PAT_INS.map((x) => i[x.k]).filter((x): x is number => x != null);
+  const pattern = (p.pattern ?? -1) < 0 ? (pats.length ? 0 : 1) : p.pattern;
+  const maps = sampler ? { bg: i.bg, scale: i.scale, rot: i.rot, disp: i.disp, vec: i.vec, mask: i.mask, col: i.col, dist: i.dist } : { bg: i.bg };
+  return g.tileGen({ ...p, pattern, nIn: Math.min(p.nIn ?? 6, pats.length || 1) }, pats, maps);
+};
+export const TILE_NODES: GNodeDef[] = [
+  { type: 'tilegen', label: 'Tile generator', cat: 'Generators', sub: 'Patterns', icon: 'grid', desc: 'A grid of tiles, like Designer’s: a built-in shape or what you link into the Pattern inputs (a Shape, a Picture, any node), with random size, offset, rotation, mirroring, masking and luminance',
+    ins: [...PAT_INS, { k: 'bg', label: 'Background', kind: 'gray', opt: true }], out: 'gray', params: tileParams(false), build: tileBuild(false) },
+  { type: 'tilesampler', label: 'Tile sampler', cat: 'Generators', sub: 'Patterns', icon: 'grid', desc: 'The Tile generator plus maps that drive each tile, like Designer’s: scale, rotation, displacement, vector, mask, color and pattern distribution maps',
+    ins: [...PAT_INS, { k: 'bg', label: 'Background', kind: 'gray', opt: true }, { k: 'scale', label: 'Scale map', kind: 'gray', opt: true }, { k: 'rot', label: 'Rotation map', kind: 'gray', opt: true },
+      { k: 'disp', label: 'Displacement map', kind: 'gray', opt: true }, { k: 'vec', label: 'Vector map', kind: 'color', opt: true }, { k: 'mask', label: 'Mask map', kind: 'gray', opt: true },
+      { k: 'col', label: 'Color map', kind: 'any', opt: true }, { k: 'dist', label: 'Pattern distribution map', kind: 'gray', opt: true }],
+    out: 'gray', params: tileParams(true), build: tileBuild(true) },
+];
+
 export const NODES: GNodeDef[] = [
   // inputs
   { type: 'color', label: 'Color', cat: 'Inputs', icon: 'palette', desc: 'One color', ins: [], out: 'color', params: [col('c', 'Color', '#8a8a8a')], build: (g, _i, p) => g.constant(p.c || '#8a8a8a') },
@@ -55,6 +122,7 @@ export const NODES: GNodeDef[] = [
     params: [sel('mode', 'Shape', 1, ['Square', 'Disc', 'Paraboloid', 'Bell', 'Gaussian', 'Cone', 'Pyramid', 'Thorn', 'Gradation', 'Waves', 'Capsule', 'Crescent'].map((l, v) => ({ v, l }))),
       int('tile', 'Tiling', 1, 1, 32), num('size', 'Size', 0.8, 0.05, 2), num('rot', 'Rotation', 0, 0, 360), int('waves', 'Waves', 4, 1, 16, { title: 'For Waves: how many' })],
     build: (g, _i, p) => g.shape(p.mode ?? 1, { tile: p.tile, size: p.size, rot: p.rot, v: p.waves }) },
+  ...TILE_NODES,
   { type: 'gen', label: 'Generator', cat: 'Generators', icon: 'gen', desc: 'A pattern or noise', ins: [], out: 'gray', params: [], build: (g, _i, p) => buildGen(g, p.gen || { id: 'tile', p: {} }) },
   // adjust
   { type: 'levels', label: 'Levels', cat: 'Adjust', icon: 'levels', desc: 'Black, mid and white points in, black and white out (colors channel by channel)', ins: [A], out: 'same',
