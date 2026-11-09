@@ -196,9 +196,12 @@ export function buildApp(root: HTMLElement) {
 }
 
 // ---------------------------------------------------------------- menus
-/** F1 2D / 3D, F2 2D only, F3 3D only (the number matches the view), F4 swap; over the Layers panel F2 renames the layer. */
+/** F1 2D / 3D, F2 2D only, F3 3D only (the number matches the view), F4 swap, with the pointer over the viewport;
+ *  anywhere else F2 renames the selected layer. */
 let hoverEl: Element | null = null;
 document.addEventListener('pointermove', (e) => { hoverEl = e.target as Element; }, { passive: true, capture: true });
+/** The pointer is over the viewport (where F1–F4 switch the views). */
+const overViewport = () => !!hoverEl?.closest?.('.viewport');
 const overLayers = () => !!hoverEl?.closest?.('.dgroup, .dfloat, .dflyout')?.querySelector('.layers') && !!hoverEl?.closest('.dbody');
 const VIEW_MODES: { v: '3d' | 'split' | '2d'; l: string; key: string; icon: string }[] = [
   { v: 'split', l: '2D / 3D', key: 'F1', icon: 'split' }, { v: '2d', l: '2D only', key: 'F2', icon: 'square' }, { v: '3d', l: '3D only', key: 'F3', icon: 'cube' },
@@ -735,7 +738,7 @@ function setupShortcuts(canvas: HTMLCanvasElement) {
     { id: 'edit.paste', label: 'Paste layers', group: 'Edit', keys: ['Ctrl+V'], run: () => C.pasteLayersHere(false), when: paint },
     { id: 'edit.pastereplace', label: 'Replace all layers with copied', group: 'Edit', keys: ['Ctrl+Shift+V'], run: () => C.pasteLayersHere(true), when: paint },
     { id: 'edit.prefs', label: 'Preferences', group: 'Edit', keys: ['Ctrl+,'], run: () => preferencesDialog() },
-    { id: 'layer.rename', label: 'Rename layer', group: 'Layers', keys: ['F2'], run: () => renameActive(), when: () => paint() && overLayers() },
+    { id: 'layer.rename', label: 'Rename layer', group: 'Layers', keys: ['F2'], run: () => renameActive(), when: () => paint() && !!activeLayer() && (overLayers() || !overViewport()) },
     { id: 'layer.newpaint', label: 'New paint layer', group: 'Layers', keys: ['Ctrl+Alt+P'], run: () => C.addPaintLayer(), when: paint },
     { id: 'layer.newfill', label: 'New fill layer', group: 'Layers', keys: ['Ctrl+Alt+F'], run: () => C.addFillLayer(null), when: paint },
     { id: 'layer.newfolder', label: 'New folder', group: 'Layers', keys: ['Ctrl+Alt+G'], run: () => C.addFolder(), when: paint },

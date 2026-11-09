@@ -732,6 +732,8 @@ export function createGraphView(host: GraphHost) {
       { sep: true },
       { label: 'Delete', key: 'Delete', run: removeSelected, disabled: !only }];
   }
+  /** F2 (like Blender): rename the selected card. False when nothing is selected. */
+  function renameSelected() { const id = first(); const n = id != null ? host.doc()?.nodes.find((x) => x.id === id) : null; if (!n || n.type === 'reroute') return false; host.rename(n); return true; }
   /** Keys while the pointer is over the graph (or it has the focus). */
   function onKey(e: KeyboardEvent): boolean {
     if (!el.isConnected || !el.offsetParent) return false;
@@ -744,6 +746,7 @@ export function createGraphView(host: GraphHost) {
     if ((k === '.' || e.code === 'NumpadDecimal') && !mod) { frame(true); return true; }
     if (k === 'f' && mod && !e.shiftKey) { findNode(lastPointer.x, lastPointer.y); return true; }
     if (k === 'f' && !mod) { connect(); return true; }
+    if (k === 'f2' && !mod) { renameSelected(); return true; }
     if (k === 'm' && !mod) { toggleMute(); return true; }
     if (k === 'h' && !mod) { toggleHide(); return true; }
     if (k === 'g' && !mod) { grab(); return true; }
@@ -760,5 +763,5 @@ export function createGraphView(host: GraphHost) {
     if (k === 'enter' && first() != null) { host.edit(first()); render(); return true; }
     return false;
   }
-  return { el, render, refreshPics, frame, onKey, wires, addKey, selected: () => [...sel()], select: (ids: number[]) => select(ids), pixels: (id: number) => ({ px: picPx.get(id) || null, size: PIC }) };
+  return { el, render, refreshPics, frame, onKey, renameSelected, wires, addKey, selected: () => [...sel()], select: (ids: number[]) => select(ids), pixels: (id: number) => ({ px: picPx.get(id) || null, size: PIC }) };
 }

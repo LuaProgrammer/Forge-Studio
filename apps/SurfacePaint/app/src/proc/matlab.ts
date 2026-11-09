@@ -550,7 +550,8 @@ function markMode() {
   if (g) { const L = ML.doc!.layers.find((x) => x.type === 'graph') || (() => { const x = newLayer('graph', { name: 'Graph' }); x.p.graph = newGraph(); ML.doc!.layers.push(x); return x; })(); openGraph(L); }
 }
 
-/** The views, as in Texture Painting: F1 both, F2 the tile (2D), F3 the 3D preview, F4 swaps the two sides. */
+/** The views, as in Texture Painting: F1 both, F2 the tile (2D), F3 the 3D preview, F4 swaps the two sides (F2 only
+ *  with the pointer over the previews: elsewhere it renames). */
 function setView(v: typeof ML.view) { ML.view = v; keepView(); layoutViews(); renderTop(); requestRender(); }
 function swapViews() { ML.swap = !ML.swap; keepView(); if (ML.view !== 'split') ML.view = 'split'; layoutViews(); renderTop(); requestRender(); }
 const isGraphDoc = () => !!ML.doc?.graph;
@@ -1229,7 +1230,12 @@ function onKey(e: KeyboardEvent) {
   if (isGraphDoc() && mod && (k === 'd' || k === 'g')) { e.preventDefault(); return; }
   if (picking && k === 'escape') endPick();
   else if (k === 'f1' && !mod) setView('split');
-  else if (k === 'f2' && !mod) setView('2d');
+  else if (k === 'f2' && !mod) {
+    // over the previews F2 shows only the tile; anywhere else (the Layers panel, Properties…) it renames, like Texture Painting
+    if (document.querySelector('.ml-3d:hover, .ml-2d:hover')) setView('2d');
+    else if (ML.graphOf != null && gview.renameSelected()) { /* the selected node */ }
+    else { const L = selLayer(); if (L && !isGraphDoc()) renameLayer(L); }
+  }
   else if (k === 'f3' && !mod) setView('3d');
   else if (k === 'f4' && !mod) swapViews();
   else if (mod && k === 'z' && !e.shiftKey) undo();
