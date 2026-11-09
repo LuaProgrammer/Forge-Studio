@@ -409,6 +409,21 @@ export function createGraphView(host: GraphHost) {
     const R = d.nodes.map((n) => { const c = cards.get(n.id); return { n, x: n.x, y: n.y, w: c?.offsetWidth || 150, h: c?.offsetHeight || 190, m: move.has(n.id) }; });
     const W = R.reduce((t, r) => t + r.w, 0) / Math.max(1, R.length); const gap = ((look.pad ?? 35) / 100) * W;
     let moved = false;
+    // a negative gap draws the cards closer: the selection is first shrunk toward its middle (keeping its shape) until
+    // its closest pair overlaps by that much; the push below then sorts out any pair that overlaps more
+    if (gap < 0) {
+      const M = R.filter((r) => r.m); let need = 0;
+      for (let i = 0; i < M.length; i++) for (let j = i + 1; j < M.length; j++) {
+        const a = M[i], b = M[j]; const dx = Math.abs(a.x + a.w / 2 - b.x - b.w / 2), dy = Math.abs(a.y + a.h / 2 - b.y - b.h / 2);
+        const sx = dx > 1e-3 ? ((a.w + b.w) / 2 + gap) / dx : Infinity, sy = dy > 1e-3 ? ((a.h + b.h) / 2 + gap) / dy : Infinity;
+        need = Math.max(need, Math.min(sx, sy));
+      }
+      if (M.length > 1 && need > 0 && need < 0.999) {
+        const cx = M.reduce((t, r) => t + r.x + r.w / 2, 0) / M.length, cy = M.reduce((t, r) => t + r.y + r.h / 2, 0) / M.length;
+        for (const r of M) { r.x = cx + (r.x + r.w / 2 - cx) * need - r.w / 2; r.y = cy + (r.y + r.h / 2 - cy) * need - r.h / 2; }
+        moved = true;
+      }
+    }
     for (let it = 0; it < 400; it++) {
       let any = false;
       for (let i = 0; i < R.length; i++) for (let j = i + 1; j < R.length; j++) {
@@ -480,7 +495,7 @@ export function createGraphView(host: GraphHost) {
       h('div.gl-sub', { text: 'Nodes' }), color('node', 'Body'), color('title', 'Title bar'), color('border', 'Border'), color('text', 'Text'), color('sel', 'Selected'),
       range('r', 'Corner roundness', 0, 16, 1, ' px'), range('bw', 'Border thickness', 0, 4, 0.5, ' px'),
       h('div.gl-sub', { text: 'Connectors' }), range('sock', 'Dot size', 8, 24, 1, ' px'),
-      h('div.gl-sub', { text: 'Spacing' }), range('pad', 'Space out gap', 0, 150, 1, ' %'),
+      h('div.gl-sub', { text: 'Spacing' }), range('pad', 'Space out gap', -60, 150, 1, ' %'),
       h('div.gl-sub', { text: 'Pictures' }), h('label.gl-row', { title: 'How sharp the pictures on the cards are: smaller is quicker for big graphs' }, h('span', { text: 'Detail' }), resSel),
       h('div.gl-sub', { text: 'Wires' }), color('wire', 'Gray values'), color('wireC', 'Colors'), range('ww', 'Thickness', 1, 5, 0.1, ' px'));
     // a search box over the settings
