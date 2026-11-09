@@ -451,13 +451,15 @@ export function createGraphView(host: GraphHost) {
         const o = overIn(ev); if (o && ok(o)) return o;
         const s = nearSock(ev, '.gx-in .gx-isock', (x) => ok(x.closest('.gx-in'))); return s ? (s.closest('.gx-in') as HTMLElement) : null;
       };
+      const pan = autoPan((ev) => mv(ev));
       const mv = (ev: PointerEvent) => {
+        pan.move(ev);
         stage.querySelectorAll('.gx-in.drop').forEach((x) => x.classList.remove('drop'));
         const over = target(ev); if (over) over.classList.add('drop');
         temp.setAttribute('d', curve(a, over ? sockPos(over.querySelector('.gx-isock')!) : toG(ev.clientX, ev.clientY)));
       };
       const up = (ev: PointerEvent) => {
-        stage.removeEventListener('pointermove', mv); stage.removeEventListener('pointerup', up); temp.setAttribute('d', '');
+        pan.stop(); stage.removeEventListener('pointermove', mv); stage.removeEventListener('pointerup', up); temp.setAttribute('d', '');
         stage.querySelectorAll('.gx-in.drop').forEach((x) => x.classList.remove('drop'));
         const over = target(ev);
         if (over) {
@@ -514,6 +516,20 @@ export function createGraphView(host: GraphHost) {
       const dd = Math.hypot(r.left + r.width / 2 - ev.clientX, r.top + r.height / 2 - ev.clientY); if (dd < bd && ok(x)) { bd = dd; best = x; }
     });
     return best;
+  }
+  /** While a wire or cards are dragged near (or past) the graph's edge, the view scrolls that way (like Blender), so
+   *  a far card can be reached without zooming out. `onPan(ev, dx, dy)` runs after each step with the last pointer
+   *  event and the screen pixels the view moved. */
+  function autoPan(onPan: (ev: PointerEvent, dx: number, dy: number) => void) {
+    let last: PointerEvent | null = null; let raf = 0; const E = 40, MAX = 16;
+    const f = (p: number, a: number, b: number) => (p < a + E ? -Math.min(1.6, (a + E - p) / (E * 1.5)) : p > b - E ? Math.min(1.6, (p - (b - E)) / (E * 1.5)) : 0);
+    const tick = () => {
+      raf = requestAnimationFrame(tick); if (!last) return; const r = stage.getBoundingClientRect();
+      const fx = f(last.clientX, r.left, r.right), fy = f(last.clientY, r.top, r.bottom); if (!fx && !fy) return;
+      const v = view(); const dx = fx * MAX, dy = fy * MAX; v.x -= dx; v.y -= dy; applyView(); wires(); onPan(last, dx, dy);
+    };
+    raf = requestAnimationFrame(tick);
+    return { move: (ev: PointerEvent) => { last = ev; }, stop: () => cancelAnimationFrame(raf) };
   }
   /** Cut links from the menu: the next left drag draws the cutting line (Esc: never mind). */
   function armCut(on: boolean) { cutArm = on; stage.classList.toggle('cutarm', on); }
@@ -581,13 +597,14 @@ export function createGraphView(host: GraphHost) {
       if (id != null && okOut(id)) return id;
       const s = nearSock(ev, '.gx-out', (x) => okOut(+(x.closest('.gx-node') as HTMLElement).dataset.id!)); return s ? +(s.closest('.gx-node') as HTMLElement).dataset.id! : null;
     };
+    const pan = autoPan((ev) => mv(ev));
     const mv = (ev: PointerEvent) => {
-      const o0 = overOut(ev); const oc = o0 != null ? cards.get(o0)?.querySelector('.gx-out') : null;
+      pan.move(ev); const o0 = overOut(ev); const oc = o0 != null ? cards.get(o0)?.querySelector('.gx-out') : null;
       const p = oc ? sockPos(oc) : toG(ev.clientX, ev.clientY); const dx = Math.max(40, Math.abs(b.x - p.x) * 0.5); temp.setAttribute('d', `M${p.x},${p.y} C${p.x + dx},${p.y} ${b.x - dx},${b.y} ${b.x},${b.y}`);
       stage.querySelectorAll('.gx-node.drop').forEach((x) => x.classList.remove('drop')); if (o0 != null) cards.get(o0)?.classList.add('drop');
     };
     const up = (ev: PointerEvent) => {
-      stage.removeEventListener('pointermove', mv); stage.removeEventListener('pointerup', up); temp.setAttribute('d', ''); stage.querySelectorAll('.gx-node.drop').forEach((x) => x.classList.remove('drop'));
+      pan.stop(); stage.removeEventListener('pointermove', mv); stage.removeEventListener('pointerup', up); temp.setAttribute('d', ''); stage.querySelectorAll('.gx-node.drop').forEach((x) => x.classList.remove('drop'));
       const o = overOut(ev); if (o != null) { if (link(o, to, k)) { host.changed(); render(); } return; }
       const s = stage.getBoundingClientRect(); if (Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 6) return;
       if (ev.clientX > s.left && ev.clientX < s.right && ev.clientY > s.top && ev.clientY < s.bottom) addAt(ev.clientX, ev.clientY, null, { to, k });
@@ -600,10 +617,12 @@ export function createGraphView(host: GraphHost) {
     // one card with no links can go into a wire it is dropped on
     const lone = ids.length === 1 && !d.links.some((l) => l.from === ids[0] || l.to === ids[0]) && (() => { const df = NODE_BY.get(d.nodes.find((x) => x.id === ids[0])!.type); return !!df?.out && !!df.ins.length; })();
     const ns = ids.map((id) => d.nodes.find((x) => x.id === id)!).filter(Boolean); const start = ns.map((n) => ({ n, x: n.x, y: n.y }));
-    const x0 = e.clientX, y0 = e.clientY; let moved = false;
+    const x0 = e.clientX, y0 = e.clientY; let moved = false; let px = 0, py = 0;
+    const pan = autoPan((ev, ddx, ddy) => { if (!moved) return; px += ddx; py += ddy; mv(ev); });
     const mv = (ev: PointerEvent) => {
-      const dx = (ev.clientX - x0) / view().z, dy = (ev.clientY - y0) / view().z; if (!moved && Math.abs(dx) + Math.abs(dy) < 3) return;
+      const dx = (ev.clientX - x0 + px) / view().z, dy = (ev.clientY - y0 + py) / view().z; if (!moved && Math.abs(dx) + Math.abs(dy) < 3) return;
       if (!moved) { moved = true; host.touch(); }
+      pan.move(ev);
       const sn = snapOn !== (ev.ctrlKey || ev.metaKey);
       // the first card snaps; the others keep where they were from it
       const lead = start[0]; const nx = snapTo(lead.x + dx, sn) - lead.x, ny = snapTo(lead.y + dy, sn) - lead.y;
@@ -612,7 +631,7 @@ export function createGraphView(host: GraphHost) {
       frames(); wires();
     };
     const up = () => {
-      stage.removeEventListener('pointermove', mv); stage.removeEventListener('pointerup', up);
+      pan.stop(); stage.removeEventListener('pointermove', mv); stage.removeEventListener('pointerup', up);
       const L = hotWire; hotWire = null;
       if (moved && L && insertOnWire(ids[0], L)) { host.changed(); render(); return; }
       if (moved) { host.changed(); wires(); }
