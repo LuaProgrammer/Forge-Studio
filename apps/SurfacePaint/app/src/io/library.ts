@@ -1,7 +1,7 @@
 // The asset library index (from the server) and material preview-sphere thumbnails.
 import { appBusy } from '../core/state';
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { studioEnv } from '../gl/lighting';
 import { api, LibraryIndex, LibMaterial } from './api';
 import { type RT, renderer, makeRT, readRT, pixelsToCanvas, canvasBlob, MAX_ANISO, HF, pass } from '../gl/gpu';
 import { passMat, GLSL_SRGB } from '../gl/shaders';
@@ -82,8 +82,7 @@ vec3 aces(vec3 x){ return clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14), 0.0, 1
 void main(){ vec4 c = texture2D(uSrc, vUv); gl_FragColor = vec4(linToSrgb(aces(c.rgb*1.1)), c.a); }`, { uSrc: { value: null } });
 function setupThumbScene() {
   thumbScene = new THREE.Scene();
-  const pm = new THREE.PMREMGenerator(renderer);
-  thumbScene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+  thumbScene.environment = studioEnv().env;   // the studio room shared with every view (gl/lighting.ts)
   const key = new THREE.DirectionalLight(0xffffff, 1.2); key.position.set(2, 3, 2.5); thumbScene.add(key);
   thumbCam = new THREE.PerspectiveCamera(30, 1, 0.1, 20); thumbCam.position.set(0, 0, 3.9);
   sphere = new THREE.Mesh(previewGeometry('sphere'), new THREE.MeshStandardMaterial()); thumbScene.add(sphere);

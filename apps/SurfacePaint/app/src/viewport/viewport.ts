@@ -3,9 +3,7 @@ import { pxPerUnit, toUV, fromUV, applyCam, zoomAt, panBy, rotStart, rotMove, fr
 import * as THREE from 'three';
 import { setPick, setHover, endPick, setNotice } from './sethighlight';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
-import { EXRLoader } from 'three/examples/jsm/loaders/EXRLoader.js';
+import { LightRig, studioEnv, loadEnv, cachedEnv, applyTone, sunAngles, LIGHT_DEFAULTS, type EnvInfo } from '../gl/lighting';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
@@ -46,10 +44,10 @@ export const scene = new THREE.Scene();
 export let camera: THREE.PerspectiveCamera;
 export let controls: OrbitControls;
 let canvas: HTMLCanvasElement;
-let pmrem: THREE.PMREMGenerator;
-const sun = new THREE.DirectionalLight(0xffffff, 0.6);
-/** Flat light from the sky above and the ground below (the Roblox preview's outdoor ambient). */
-const ambientLight = new THREE.HemisphereLight(0xc4c4c4, 0x7f7f7f, 0);
+/** The lights (shared with Material Lab and Material Graph: gl/lighting.ts): the environment, the sun with its soft
+ *  shadows, and the fill from the sky and ground (the Roblox preview's outdoor ambient). */
+const rig = new LightRig(scene, 1.9);
+const sun = rig.sun;
 let composer: EffectComposer | null = null; let bloomPass: UnrealBloomPass; let glowComposer: EffectComposer | null = null; let mixPass: ShaderPass;
 let renderPass: RenderPass; let bokehPass: BokehPass | null = null; let gradePass: ShaderPass | null = null;
 const black1 = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1); black1.needsUpdate = true;
@@ -76,26 +74,24 @@ export const VIEWS: Record<string, { label: string; ch?: Ch; mode?: number; key?
 };
 
 // ---------------------------------------------------------------- environment
-const envCache = new Map<string, { env: THREE.Texture; bg: THREE.Texture | null }>();
-let currentEnv: { env: THREE.Texture; bg: THREE.Texture | null } | null = null;
-function studioEnv() {
-  if (!envCache.has('studio')) envCache.set('studio', { env: pmrem.fromScene(new RoomEnvironment(), 0.04).texture, bg: null });
-  return envCache.get('studio')!;
+let currentEnv: EnvInfo | null = null;
+/** Light the scene with the studio or a Library sky. With "sun from the sky" on, the sun moves to where the sky's
+ *  own sun is (and turns with the sky), so the shadows and highlights match the picture. */
+export async function setEnvironment(id: string, path?: string, o: { keepSun?: boolean } = {}) {
+  let e: EnvInfo;
+  if (id === 'studio' || !path) { e = studioEnv(); id = 'studio'; }
+  else { if (!cachedEnv(id)) toast('Loading environment…'); e = await loadEnv(id, path); }
+  currentEnv = e; S.disp.envId = id; rig.setEnv(e);
+  const d = S.disp;
+  if (e.sun && !o.keepSun && (d as any).sunFromSky !== false && !(d as any).roblox) { const a = sunAngles(e.sun.dir); Object.assign(d, { sunFollowEnv: true, sunCam: false, sunAz: a.az, sunEl: Math.round(THREE.MathUtils.clamp(a.el, 3, 89) * 10) / 10 }); bus.emit('display-panel'); }
+  applyDisplay();
 }
-export async function setEnvironment(id: string, path?: string) {
-  if (id === 'studio' || !path) { currentEnv = studioEnv(); S.disp.envId = 'studio'; applyDisplay(); return; }
-  let e = envCache.get(id);
-  if (!e) {
-    const url = api.libUrl(path);
-    const loader = path.toLowerCase().endsWith('.exr') ? new EXRLoader() : new RGBELoader();
-    toast('Loading environment…');
-    const tex: THREE.DataTexture = await (loader as any).loadAsync(url);
-    tex.mapping = THREE.EquirectangularReflectionMapping;
-    e = { env: pmrem.fromEquirectangular(tex).texture, bg: tex };
-    envCache.set(id, e);
-  }
-  currentEnv = e; S.disp.envId = id; applyDisplay();
+/** Put the sun back where the sky's sun is (the "Sun from the sky" button). False when the sky has none. */
+export function sunToSky() {
+  const e = currentEnv; if (!e?.sun) return false; const a = sunAngles(e.sun.dir);
+  Object.assign(S.disp, { sunFollowEnv: true, sunCam: false, sunAz: a.az, sunEl: Math.round(THREE.MathUtils.clamp(a.el, 3, 89) * 10) / 10 }); applyDisplay(); bus.emit('display-panel'); bus.emit('sun'); return true;
 }
+export const envHasSun = () => !!currentEnv?.sun;
 
 // ---------------------------------------------------------------- sun
 /** Camera axes in world space: right, up, and back (towards the viewer). */
@@ -111,7 +107,14 @@ export function sunDirection() {
   const az = (d.sunFollowEnv ? THREE.MathUtils.degToRad(d.envRot) : 0) + d.sunAz, el = THREE.MathUtils.degToRad(d.sunEl);
   return new THREE.Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el));
 }
-function placeSun() { sun.position.copy(sunDirection()).multiplyScalar(6); placeSunGizmo(); }
+function placeSun() { applyLights(); placeSunGizmo(); }
+/** Everything about the lights from the display settings (through the shared rig). */
+function applyLights() {
+  const d = S.disp as typeof S.disp & Record<string, any>;
+  rig.apply({ sunDir: sunDirection(), sun: d.light, envIntensity: d.envIntensity, fill: d.ambient || 0, envRot: THREE.MathUtils.degToRad(d.envRot),
+    shadows: d.shadows !== false, softness: d.shadowSoft ?? LIGHT_DEFAULTS.softness, balance: d.envBalance !== false && !d.roblox, sunColor: d.sunSkyColor !== false && !d.roblox,
+    background: { sky: d.bg === 'env', blur: d.bgBlur, color: d.bgColor, toneMapped: (d.bloom && d.bloomStrength > 0) || postOn(), tone: d.tone, exposure: d.exposure } });
+}
 /** Point the sun along a world direction (stored in the current mode: world angles, or angles to the camera). */
 export function setSunDirection(dir: THREE.Vector3, emit = true) {
   const d = S.disp; const v = dir.clone().normalize();
@@ -183,18 +186,9 @@ function dragSunGizmo(x: number, y: number) {
 }
 export function applyDisplay() {
   const d = S.disp;
-  if (!currentEnv) currentEnv = studioEnv();
-  scene.environment = currentEnv.env;
-  (scene as any).environmentIntensity = d.envIntensity;
-  const rot = THREE.MathUtils.degToRad(d.envRot);
-  scene.environmentRotation.set(0, rot, 0); scene.backgroundRotation.set(0, rot, 0);
-  if (d.bg === 'env' && currentEnv.bg) { scene.background = currentEnv.bg; scene.backgroundBlurriness = d.bgBlur; (scene as any).backgroundIntensity = d.envIntensity; }
-  else scene.background = new THREE.Color(d.bgColor);
-  sun.intensity = d.light;
-  ambientLight.intensity = d.ambient || 0; if (!ambientLight.parent && scene) scene.add(ambientLight);
+  if (!currentEnv) { currentEnv = studioEnv(); rig.setEnv(currentEnv); }
   placeSun();
-  renderer.toneMapping = ({ none: THREE.NoToneMapping, aces: THREE.ACESFilmicToneMapping, agx: THREE.AgXToneMapping, neutral: THREE.NeutralToneMapping } as any)[d.tone] ?? THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = d.exposure;
+  applyTone(d.tone, d.exposure);
   for (const t of TS.sets) { const m = t.display.mat; m.emissive.set(d.tint); m.emissiveIntensity = d.strength; m.color.set(d.colorTint); m.needsUpdate = true; }
   wireMesh.visible = d.wire;
   requestRender();
@@ -1229,8 +1223,8 @@ export function initViewport(cv: HTMLCanvasElement) {
   controls.addEventListener('change', () => { requestRender(); depthArrowsView(); if (xsel.on) drawXform(); if (S.disp.sunCam) placeSun(); });
   controls.addEventListener('start', () => { orbiting = true; hideRings(); });
   controls.addEventListener('end', () => { orbiting = false; });
-  pmrem = new THREE.PMREMGenerator(renderer);
-  scene.add(sun); scene.add(modelGroup);
+
+  scene.add(modelGroup); modelMesh.castShadow = modelMesh.receiveShadow = true;
   canvas.addEventListener('pointerdown', onPointerDown);
   canvas.addEventListener('pointermove', onPointerMove);
   // texture set under the cursor: Ctrl+Alt highlights it; a brush over another set says so

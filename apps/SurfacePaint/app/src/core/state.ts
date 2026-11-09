@@ -166,9 +166,13 @@ export const S = {
   particle: { ...PARTICLE_BASE } as ParticleSettings,
   disp: {
     view: 'pbr', view2d: 'color', viewMode: 'split' as '3d' | 'split' | '2d', swap: true, // 3D left, 2D right (like Substance) ortho: false,
-    envId: 'studio', exposure: 1, envRot: 0, envIntensity: 1, bg: 'solid' as 'solid' | 'env', bgBlur: 0.6, bgColor: '#2a2a2a',
-    tone: 'aces', glowCover: true as boolean, bloom: true, bloomStrength: 0.45, light: 0.6, sunAz: 0.6, sunEl: 51.3, sunFollowEnv: true, sunCam: false, sunCamAz: 35, sunCamEl: 30, sunGizmo: true, wire: false, uvWire: false,
+    envId: 'studio', exposure: 1, envRot: 0, envIntensity: 0.8, bg: 'solid' as 'solid' | 'env', bgBlur: 0.6, bgColor: '#2a2a2a',
+    tone: 'neutral', glowCover: true as boolean, bloom: true, bloomStrength: 0.45, light: 3.2, sunAz: 0.6, sunEl: 51.3, sunFollowEnv: true, sunCam: false, sunCamAz: 35, sunCamEl: 30, sunGizmo: true, wire: false, uvWire: false,
     tint: '#ffffff', strength: 1.5, colorTint: '#ffffff', normalStrength: 1, normalFormat: 'gl' as 'gl' | 'dx', aoToColor: 0,
+    /** The lighting (gl/lighting.ts, shared by every 3D view): the sun casts soft shadows (softness 0–1); a sky is
+     *  brought to the studio's brightness (balance); the sun takes the sky's sun color, and moves to the sky's sun
+     *  when a sky is picked. `lightV` 2: projects saved before these get the brighter defaults once. */
+    shadows: true, shadowSoft: 0.45, envBalance: true, sunSkyColor: true, sunFromSky: true, lightV: 2,
     /** Flat outdoor light from all around (Roblox's OutdoorAmbient), off unless the Roblox preview is on. */
     ambient: 0,
     /** Preview like Roblox: on, its time of day (like Lighting.ClockTime) and the settings it replaced (put back when off). */

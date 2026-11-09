@@ -14,7 +14,7 @@ import { library } from '../io/library';
 import { api, type LibPreset } from '../io/api';
 import { bus } from '../util';
 import { generatorParams, contentFilter } from './fxassets';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { studioEnv } from '../gl/lighting';
 import { findLibMaterial, type SmartDoc, type SmartLayer } from '../layers/smart';
 import { materialFromLibrary, mapFor, defaultFill, EFFECT_DEFAULTS } from '../layers/layers';
 import { genDefaults, migrateGen } from '../layers/generators';
@@ -176,7 +176,7 @@ async function renderSmart(doc: SmartDoc): Promise<Blob | null> {
   if (!sm) {
     const mk = () => [makeRT(MAP, MAP, { type: HF }), makeRT(MAP, MAP, { type: HF })];
     sm = { col: mk(), rough: mk(), metal: mk(), nrm: mk(), mask: mk(), gen: makeRT(MAP, MAP), pack: makeRT(MAP, MAP), env: null };
-    const pm = new THREE.PMREMGenerator(renderer); sm.env = pm.fromScene(new RoomEnvironment(), 0.04).texture; pm.dispose();
+    sm.env = studioEnv().env;
   }
   const S2 = sm; const want = (PREFS.smartModel || 'sphere') as PreviewModel; await ensurePreviewModel(want); const kind = effectiveModel(want); const sh = shapeFor(kind);
   flat(S2.col[0], [...lin('#7a7a7a'), 1]); flat(S2.rough[0], [0.6, 0.6, 0.6, 1]); flat(S2.metal[0], [0, 0, 0, 1]); flat(S2.nrm[0], [0.5, 0.5, 1, 1]);

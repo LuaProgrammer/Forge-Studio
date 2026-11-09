@@ -52,6 +52,7 @@ import { composite as compositeNow, _belowStats as belowStats } from './layers/c
 import * as Geo from './layers/geomask';
 import { meshMaps, modelMesh, markAll as markAllNow } from './core/core';
 import { bus, h, nextFrame } from './util';
+import * as LIGHT from './gl/lighting';
 
 function fatal(msg: string) {
   document.body.appendChild(h('div.fatal', {}, h('div', {}, h('h1', { text: 'SurfacePaint could not start' }), h('p', { text: msg }))));
@@ -82,6 +83,6 @@ async function boot() {
   startWatcher();
   startAutosave(4);
   window.addEventListener('beforeunload', (e) => { if (S.dirty) { e.preventDefault(); e.returnValue = ''; } });
-  (window as any).__sp = { PMAT, MATLAB, CamP, PrevM, S, library, M, history, H, G: () => G, readRT, R: renderer, C: Cmd, Bake, Proj, MeshIO, meshMaps, TS, Paths, Stroke, Viewport, Multi, Lmod, DEC, DecDbg, decalScreen: _decalScreen, depthScreen: _depthScreen, Geo, Dock: { applyWorkspace }, Exp: { exportMapCanvas, canvasBlob, nativeEncode }, Sets: { switchSet }, PathShape, arcPlace, PP, FX, FXT, SYM, PROC, THREE, modelMesh, bus, inkStats, Masks: { evalMask, warm: warmGenerators }, GZM, Smart: { smartFromLayer, applySmart }, Comp: { composite: compositeNow, stats: belowStats, markAll: markAllNow } };
+  (window as any).__sp = { LIGHT, PMAT, MATLAB, CamP, PrevM, S, library, M, history, H, G: () => G, readRT, R: renderer, C: Cmd, Bake, Proj, MeshIO, meshMaps, TS, Paths, Stroke, Viewport, Multi, Lmod, DEC, DecDbg, decalScreen: _decalScreen, depthScreen: _depthScreen, Geo, Dock: { applyWorkspace }, Exp: { exportMapCanvas, canvasBlob, nativeEncode }, Sets: { switchSet }, PathShape, arcPlace, PP, FX, FXT, SYM, PROC, THREE, modelMesh, bus, inkStats, Masks: { evalMask, warm: warmGenerators }, GZM, Smart: { smartFromLayer, applySmart }, Comp: { composite: compositeNow, stats: belowStats, markAll: markAllNow } };
 }
 boot().catch((e) => { console.error(e); fatal(e?.message || String(e)); });

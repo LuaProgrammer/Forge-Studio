@@ -5,9 +5,8 @@
 // The stack (stack.ts) builds on the GPU: a quick 512 version while you drag, the full size when you let go. Save
 // to Library makes it a material for model texturing; Export maps writes the PNG files.
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
-import { EXRLoader } from 'three/examples/jsm/loaders/EXRLoader.js';
+import { LightRig, studioEnv, loadEnv, cachedEnv, applyTone, LIGHT_DEFAULTS, type EnvInfo } from '../gl/lighting';
+import { S } from '../core/state';
 import { previewGeometry, previewTiling, ensurePreviewModel, previewOptions } from '../library/previewmodels';
 import { h, bus, esc } from '../util';
 import { icon } from '../ui/icons';
@@ -116,10 +115,9 @@ export function hasDraft() { try { return !!localStorage.getItem(DRAFT); } catch
 function loadDraft(): { doc: MatDoc; saved: string | null; file?: string | null; dirty?: boolean } | null { try { const v = JSON.parse(localStorage.getItem(DRAFT) || 'null'); return v?.doc?.layers ? v : null; } catch { return null; } }
 
 // ---------------------------------------------------------------- 3D preview
-let scene: THREE.Scene | null = null, cam: THREE.PerspectiveCamera, mesh: THREE.Mesh, mat: THREE.MeshStandardMaterial, key: THREE.DirectionalLight;
+let scene: THREE.Scene | null = null, cam: THREE.PerspectiveCamera, mesh: THREE.Mesh, mat: THREE.MeshStandardMaterial, rig: LightRig;
 let scene2: THREE.Scene, cam2: THREE.OrthographicCamera, quad: THREE.Mesh, quadMat: THREE.ShaderMaterial;
 const geos = new Map<Shape, THREE.BufferGeometry>();
-const envs = new Map<string, { env: THREE.Texture; bg: THREE.Texture | null }>();
 function clothGeometry() {
   // a cloth draped over a ball, with folds deepening towards the hem (like Sampler's preview)
   const g = new THREE.SphereGeometry(1, 192, 160, 0, Math.PI * 2, 0, Math.PI * 0.72); const p = g.attributes.position as THREE.BufferAttribute;
@@ -153,34 +151,36 @@ async function setShape(s: Shape) {
   if (!BUILTIN.includes(s)) { toast('Loading the preview model…'); if (!(await ensurePreviewModel(s))) { toast('Could not load that model', 'bad'); return; } }
   ML.shape = s; keepView(); geos.get(s) || geo(s); setMaterialMaps(); requestRender();
 }
-/** The light around the preview: a room (default) or one of the Library's skies. */
+/** The light around the preview: a room (default) or one of the Library's skies (the same lighting as Texture
+ *  Painting's viewport: gl/lighting.ts). */
 async function setEnv(id: string) {
   if (!scene) setup();
-  let e = envs.get(id);
-  if (!e) {
-    const hd = library.index?.hdris.find((x) => x.id === id);
-    if (id === 'room' || !hd) { const pm = new THREE.PMREMGenerator(renderer); e = { env: pm.fromScene(new RoomEnvironment(), 0.04).texture, bg: null }; pm.dispose(); id = 'room'; }
-    else {
-      toast('Loading ' + hd.name + '…');
-      const url = api.libUrl(hd.path); const loader = hd.path.toLowerCase().endsWith('.exr') ? new EXRLoader() : new RGBELoader();
-      const tex: THREE.DataTexture = await (loader as any).loadAsync(url); tex.mapping = THREE.EquirectangularReflectionMapping;
-      const pm = new THREE.PMREMGenerator(renderer); e = { env: pm.fromEquirectangular(tex).texture, bg: tex }; pm.dispose();
-    }
-    envs.set(id, e);
-  }
-  ML.env = id; keepView();
-  scene!.environment = e.env; scene!.background = ML.envBg && e.bg ? e.bg : new THREE.Color('#2a2a2a'); scene!.backgroundBlurriness = 0.35;
+  const hd = library.index?.hdris.find((x) => x.id === id);
+  let e: EnvInfo;
+  if (id === 'room' || !hd) { e = studioEnv(); id = 'room'; }
+  else { if (!cachedEnv(id)) toast('Loading ' + hd.name + '…'); e = await loadEnv(id, hd.path); }
+  ML.env = id; keepView(); rig.setEnv(e);
   requestRender();
+}
+/** The lights from the shared display settings (sun strength, shadows, balance, tone). Dragging the light turns the
+ *  sun around the preview; with a sky that has a sun, it turns the sky and its sun together. */
+function applyLights() {
+  const d = S.disp as typeof S.disp & Record<string, any>; const skySun = d.sunFromSky !== false && !!rig.env.sun;
+  const rot = skySun ? ML.light : 0;
+  const dir = skySun ? rig.skySun(rot)! : new THREE.Vector3(Math.sin(ML.light) * 4, 3, Math.cos(ML.light) * 4).normalize();
+  if (dir.y < 0.05) dir.y = 0.05;
+  rig.apply({ sunDir: dir.normalize(), sun: d.light, envIntensity: d.envIntensity, fill: 0, envRot: rot, shadows: d.shadows !== false, softness: d.shadowSoft ?? LIGHT_DEFAULTS.softness,
+    balance: d.envBalance !== false, sunColor: d.sunSkyColor !== false, background: { sky: ML.envBg, blur: 0.35, color: '#2a2a2a' } });
+  applyTone(d.tone, d.exposure);
 }
 const SHAPE_TILE: Record<string, [number, number]> = { sphere: [2, 1], cloth: [2, 1], cube: [1, 1], cylinder: [2, 1], plane: [1, 1] };
 function setup() {
   scene = new THREE.Scene(); scene.background = new THREE.Color('#2a2a2a');
-  const pm = new THREE.PMREMGenerator(renderer); const room = pm.fromScene(new RoomEnvironment(), 0.04).texture; pm.dispose(); scene.environment = room; envs.set('room', { env: room, bg: null });
+  rig = new LightRig(scene, 1.7);
   if (ML.env !== 'room') void setEnv(ML.env);
-  key = new THREE.DirectionalLight(0xffffff, 1.6); scene.add(key, key.target);
   cam = new THREE.PerspectiveCamera(35, 1, 0.05, 50);
   mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 1 }); decodeSrgbMap(mat);
-  mesh = new THREE.Mesh(BUILTIN.includes(ML.shape) ? geo(ML.shape) : geo('cloth'), mat); scene.add(mesh);
+  mesh = new THREE.Mesh(BUILTIN.includes(ML.shape) ? geo(ML.shape) : geo('cloth'), mat); mesh.castShadow = mesh.receiveShadow = true; scene.add(mesh);
   if (!BUILTIN.includes(ML.shape)) void setShape(ML.shape);
   scene2 = new THREE.Scene(); cam2 = new THREE.OrthographicCamera(-1, 1, 1, -1, -1, 1);
   quadMat = new THREE.ShaderMaterial({
@@ -214,7 +214,7 @@ function draw(): boolean {
     renderer.setViewport(x, y, r3.width, r3.height); renderer.setScissor(x, y, r3.width, r3.height); renderer.setScissorTest(true);
     cam.aspect = r3.width / r3.height; cam.updateProjectionMatrix();
     const c = ML.cam; cam.position.set(c.dist * Math.sin(c.ph) * Math.sin(c.th), c.dist * Math.cos(c.ph), c.dist * Math.sin(c.ph) * Math.cos(c.th)); cam.lookAt(0, 0, 0);
-    key.position.set(Math.sin(ML.light) * 4, 3, Math.cos(ML.light) * 4);
+    applyLights();
     const gg = BUILTIN.includes(ML.shape) || geos.has(ML.shape) ? geo(ML.shape) : mesh.geometry; if (mesh.geometry !== gg) { mesh.geometry = gg; setMaterialMaps(); }
     mesh.visible = !!ML.maps;
     renderer.render(scene!, cam);
@@ -1276,7 +1276,6 @@ function unloadGpu() {
   clearTimeout(buildT); clearTimeout(fullT);
   if (ML.maps) { disposeMaps(ML.maps); ML.maps = null; }
   if (ML.mapsB) { disposeMaps(ML.mapsB); ML.mapsB = null; }
-  for (const e of envs.values()) { e.env.dispose(); e.bg?.dispose(); } envs.clear();
   if (scene) {
     mat.dispose(); quadMat.dispose(); quad.geometry.dispose();
     for (const g of geos.values()) g.dispose(); geos.clear();

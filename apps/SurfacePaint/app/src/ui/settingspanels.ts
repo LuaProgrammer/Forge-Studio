@@ -3,7 +3,7 @@
 import { S, S0, CH, CH_LABEL, CH_DOT, CH_FORMAT, MESH_MAPS, MESH_MAP_LABEL, MeshMap, allLayers } from '../core/state';
 import { RES, SIZES, sizeLabel, markDirty, markAll, meshMaps, bindDisplayMat, display, G } from '../core/core';
 import { M } from '../core/model';
-import { applyDisplay } from '../viewport/viewport';
+import { applyDisplay, sunToSky, envHasSun } from '../viewport/viewport';
 import { history, H, clearHistory } from '../core/history';
 import { rtToCanvas } from '../layers/layers';
 import { bakeLog, clearMeshMap } from '../baking/bake';
@@ -250,12 +250,18 @@ function renderDP() {
     section('Environment', [
       toggleRow('Preview like Roblox (approximate)', () => !!(d as any).roblox, (v) => C.setRobloxLook(v), 'A default Roblox place with Future lighting, roughly: the sun where the time of day puts it, gray outdoor light, the sky’s reflections, a filmic tone curve, and no baked AO in the color (Roblox has no AO map). Off puts your own lighting back. Check the final look in Studio.'),
       (d as any).roblox ? slider({ label: 'Time of day', min: 5, max: 19, step: 0.25, def: 14.5, get: () => (d as any).clock ?? 14.5, set: (v) => C.setRobloxClock(v), fmt: (v) => `${Math.floor(v)}:${String(Math.round((v % 1) * 60)).padStart(2, '0')}`, title: 'Like Lighting.ClockTime in Studio: the sun rises in the east, is highest in the south at noon' }) : null,
-      h('div.row.wrap', {}, btn('SurfacePaint default', () => { (d as any).roblox = false; (d as any).robloxPrev = null; Object.assign(d, { envId: S0.disp.envId, envIntensity: S0.disp.envIntensity, exposure: S0.disp.exposure, light: S0.disp.light, ambient: 0, sunAz: S0.disp.sunAz, sunEl: S0.disp.sunEl, sunFollowEnv: S0.disp.sunFollowEnv, tone: S0.disp.tone, bg: S0.disp.bg, bgColor: S0.disp.bgColor }); C.setEnv(null); dd(); renderDP(); bus.emit('display'); }, 'small ghost')),
+      h('div.row.wrap', {}, btn('SurfacePaint default', () => { (d as any).roblox = false; (d as any).robloxPrev = null; Object.assign(d, { envId: S0.disp.envId, envIntensity: S0.disp.envIntensity, exposure: S0.disp.exposure, light: S0.disp.light, ambient: 0, sunAz: S0.disp.sunAz, sunEl: S0.disp.sunEl, sunFollowEnv: S0.disp.sunFollowEnv, tone: S0.disp.tone, bg: S0.disp.bg, bgColor: S0.disp.bgColor, shadows: S0.disp.shadows, shadowSoft: S0.disp.shadowSoft, envBalance: S0.disp.envBalance, sunSkyColor: S0.disp.sunSkyColor, sunFromSky: S0.disp.sunFromSky }); C.setEnv(null); dd(); renderDP(); bus.emit('display'); }, 'small ghost')),
       selectRow('Environment map', envs, () => d.envId, (v) => { const hd = library.index?.hdris.find((x) => x.id === v) || null; C.setEnv(hd); }),
       slider({ label: 'Rotation', min: 0, max: 360, step: 1, def: S0.disp.envRot, get: () => d.envRot, set: (v) => { d.envRot = v; dd(); }, fmt: (v) => v + '°', title: 'Or Ctrl + Shift + right-drag in the viewport' }),
-      slider({ label: 'Intensity', min: 0, max: 3, def: S0.disp.envIntensity, get: () => d.envIntensity, set: (v) => { d.envIntensity = v; dd(); } }),
+      slider({ label: 'Intensity', min: 0, max: 3, def: S0.disp.envIntensity, get: () => d.envIntensity, set: (v) => { d.envIntensity = v; dd(); }, title: 'How much light the environment gives (the fill around the sun)' }),
+      toggleRow('Balance the sky’s brightness', () => d.envBalance !== false, (v) => { d.envBalance = v; dd(); }, 'Brings a dim or bright HDRI to the studio’s level, so a dark sky does not leave the model dark. Off: the sky as it was shot.'),
       slider({ label: 'Exposure', min: 0.1, max: 3, def: S0.disp.exposure, get: () => d.exposure, set: (v) => { d.exposure = v; dd(); } }),
-      slider({ label: 'Sun', min: 0, max: 4, def: S0.disp.light, get: () => d.light, set: (v) => { d.light = v; dd(); }, title: 'A directional light. Aim it with the Sun tool (6): click where it should shine.' }),
+      slider({ label: 'Sun', min: 0, max: 8, def: S0.disp.light, get: () => d.light, set: (v) => { d.light = v; dd(); }, title: 'A directional light. Aim it with the Sun tool (6): click where it should shine.' }),
+      toggleRow('Shadows', () => d.shadows !== false, (v) => { d.shadows = v; dd(); renderDP(); }, 'The sun casts soft shadows on the model (also in Material Lab and Material Graph)'),
+      d.shadows !== false ? slider({ label: 'Shadow softness', min: 0, max: 1, def: S0.disp.shadowSoft, get: () => d.shadowSoft ?? S0.disp.shadowSoft, set: (v) => { d.shadowSoft = v; dd(); } }) : null,
+      toggleRow('Sun from the sky', () => d.sunFromSky !== false, (v) => { d.sunFromSky = v; if (v) sunToSky(); dd(); }, 'Picking an HDRI that has a sun puts this sun where the sky’s sun is (and turns it with the sky), so shadows and highlights match the picture'),
+      toggleRow('Sun takes the sky’s color', () => d.sunSkyColor !== false, (v) => { d.sunSkyColor = v; dd(); }, 'A sunset sky gives a warm sun, a cold one a cooler sun. Off: a white sun.'),
+      envHasSun() ? h('div.row.wrap', {}, btn('Put the sun on the sky’s sun', () => { sunToSky(); }, 'small ghost')) : null,
       slider({ label: 'Sun direction', min: -180, max: 180, step: 1, def: Math.round(((THREE_deg(S0.disp.sunAz) + 540) % 360) - 180), get: () => Math.round(((THREE_deg(d.sunAz) + 540) % 360) - 180), set: (v) => { d.sunAz = (v * Math.PI) / 180; dd(); }, fmt: (v) => v + '°' }),
       slider({ label: 'Sun height', min: -85, max: 89, step: 1, def: S0.disp.sunEl, get: () => d.sunEl, set: (v) => { d.sunEl = v; dd(); }, fmt: (v) => v + '°' }),
       toggleRow('Sun turns with the environment', () => d.sunFollowEnv, (v) => { d.sunFollowEnv = v; dd(); }),

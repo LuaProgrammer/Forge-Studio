@@ -157,6 +157,12 @@ The default layout matches Substance Painter 9/10: the Assets panel on the left,
 - The bottom-left status line shows the triangles, texture set, selected layer and whether there are **unsaved changes**.
 - **Glow under other layers**: a base color painted or filled on top hides the emission underneath, in the viewport and in the exported emissive map. Untick *Layers on top cover the glow below* in Display settings for Substance's behavior (emission shows through layers that paint no emissive).
 - **Environments**: Display settings lists the skies in `Library\Presets\HDRIs` (18 Poly Haven skies are included) and `Library\Custom Imports\HDRIs` (drop your own .hdr or .exr files in there).
+- **Lighting** (one setup shared by every 3D view: Texture Painting's viewport and the Material Lab and Material Graph previews, so a material looks the same everywhere). The defaults are brighter and have more depth than before: a stronger sun (3.2) over a softer fill from the environment (0.8), **soft shadows** from the sun (*Shadows* and *Shadow softness* in Display settings; they also fall in the Lab and Graph previews), and the **Neutral** tone curve, which keeps your base colors as painted instead of washing them out (*Exposure 1* is now equally bright on every tone curve). Picking an HDRI:
+  - *Balance the sky's brightness* (on) brings a dim or bright sky to the studio's level, so a dark sky no longer leaves the model dark (most skies were 2–5× dimmer than the studio).
+  - *Sun from the sky* (on): when the sky has a sun (or a strong lamp or softbox), the sun moves to where it is in the picture and turns with the sky, so shadows and highlights match the background. *Put the sun on the sky's sun* puts it back after you move it. The sky's own sun is taken out of its soft light (the picture behind keeps it), so it is not counted twice.
+  - *Sun takes the sky's color*: a sunset sky gives a warm sun, a cold sky a cooler one.
+  - The background color is shown exactly as picked whatever the tone curve.
+  - Projects saved before this get the new defaults once when opened (values you had changed yourself stay as they were). In Material Lab and Material Graph, dragging the light with a sunny sky turns the sky and its sun together.
 - **Sun tool** (6 or U): click a spot on the model and the sun turns to shine straight onto it. Its strength and height are in the tool bar and Display settings; untick *Follow environment* to keep it fixed when you rotate the sky.
 
 ## Brush

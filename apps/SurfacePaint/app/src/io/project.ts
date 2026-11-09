@@ -4,7 +4,7 @@ import JSZip from 'jszip';
 import * as THREE from 'three';
 import { Decal, decalJSON, decalFromJSON } from '../decals/decals';
 import { variantsJSON, variantsFromJSON } from '../layers/variants';
-import { S, CH, Ch, Layer, MaterialSource, MapKey, MeshMap, allLayers, appBusy } from '../core/state';
+import { S0, S, CH, Ch, Layer, MaterialSource, MapKey, MeshMap, allLayers, appBusy } from '../core/state';
 import { RES, allocResolution, layerRT, markAll, meshMaps, updateAOPreview } from '../core/core';
 import { M, MeshData, setModel, renderMask, checkHealth } from '../core/model';
 import { newPaintLayer, newFillLayer, newFolder, newMask, newEffect, disposeLayer, defaultFill, syncLayerTextures, commitParamEdit, newUid, normalizeLayer } from '../layers/layers';
@@ -318,7 +318,17 @@ async function openProjectBlobNow(blob: Blob, projectName: string | null) {
   // the view layout (2D / 3D, which side) is the app's, kept in Preferences: not taken from the project
   (S as any).palette = Array.isArray(doc.palette) ? doc.palette.filter((c: any) => typeof c === 'string') : []; bus.emit('palettes');
   setCameraPresets(doc.cameras);
-  if (doc.disp) { const { swap: _s, viewMode: _m, ...rest } = doc.disp; void _s; void _m; Object.assign(S.disp, rest); }
+  if (doc.disp) {
+    const { swap: _s, viewMode: _m, ...rest } = doc.disp; void _s; void _m; Object.assign(S.disp, rest);
+    // projects from before the new lighting kept the old, dim defaults: give them the new ones once (values that were
+    // changed by hand stay as they are)
+    if (!doc.disp.lightV) {
+      const D = S.disp as any, N = S0.disp as any;
+      if (!D.roblox) { if (D.light === 0.6) D.light = N.light; if (D.envIntensity === 1) D.envIntensity = N.envIntensity; if (D.tone === 'aces') D.tone = N.tone; }
+      for (const k of ['shadows', 'shadowSoft', 'envBalance', 'sunSkyColor', 'sunFromSky']) if (doc.disp[k] === undefined) D[k] = N[k];
+      D.lightV = 2;
+    }
+  }
   if (doc.sym) { Object.assign(S.sym, doc.sym); if (doc.sym.on === undefined) S.sym.on = !!(doc.sym.x || doc.sym.y || doc.sym.z || doc.sym.radial); S.sym.rOff = S.sym.rOff || [0, 0, 0]; S.sym.rSpan = S.sym.rSpan ?? 360; }
   updateSymPlane();
   if (doc.bake) { const hp = S.bake.hp; const B: any = S.bake; for (const [k, v] of Object.entries<any>(doc.bake)) { if (v && typeof v === 'object' && !Array.isArray(v) && B[k] && typeof B[k] === 'object') Object.assign(B[k], v); else B[k] = v; } S.bake.hp = hp; }
@@ -327,7 +337,7 @@ async function openProjectBlobNow(blob: Blob, projectName: string | null) {
   if (S.disp.envId && S.disp.envId !== 'studio') {
     S.disp.envId = migrateLibId(S.disp.envId);
     const hd = library.index?.hdris.find((x) => x.id === S.disp.envId);
-    if (hd) setEnvironment(hd.id, hd.path).catch(() => setEnvironment('studio')); else setEnvironment('studio');
+    if (hd) setEnvironment(hd.id, hd.path, { keepSun: true }).catch(() => setEnvironment('studio')); else setEnvironment('studio');
   } else applyDisplay();
   updateAOPreview(S.disp.aoToColor);
   syncLayerTextures(); updateSymPlane(); markAll();
