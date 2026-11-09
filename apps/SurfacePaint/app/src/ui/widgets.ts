@@ -453,3 +453,25 @@ export function iconDropdown(label: string, options: { v: any; l: string; icon?:
   b.addEventListener('click', () => showMenuBeside(options.map((o) => ({ label: o.l, icon: o.icon, checked: o.v === get(), run: () => { set(o.v); paint(); } })), b));
   return h('div.row.between.idd-row', {}, h('span.lbl', { text: label }), b);
 }
+
+// ---------------------------------------------------------------- the wheel over a dropdown steps through its choices
+// (every <select> in the app). It waits until the pointer has rested on the dropdown a moment, so scrolling a long panel
+// past one does not change it; a focused dropdown takes the wheel at once.
+{
+  let over: HTMLSelectElement | null = null; let since = 0; let last = 0;
+  // a panel that draws itself again after a change puts a new dropdown in the old one's place: it carries on
+  const meet = (s: HTMLSelectElement | null, now: number) => { if (s === over) return; const swapped = !!over && !over.isConnected && now - last < 900; over = s; if (!swapped) since = now; };
+  document.addEventListener('pointerover', (e) => meet((e.target as HTMLElement)?.closest?.('select') as HTMLSelectElement | null, performance.now()), true);
+  document.addEventListener('wheel', (e) => {
+    const s = (e.target as HTMLElement)?.closest?.('select') as HTMLSelectElement | null;
+    if (!s || s.disabled || s.multiple || e.ctrlKey) return;
+    const now = performance.now(); meet(s, now);
+    if (document.activeElement !== s && now - since < 280) return;    // still scrolling past: let the panel scroll
+    e.preventDefault(); e.stopPropagation();
+    if (now - last < 70 || !e.deltaY) return; last = now;            // one step per notch, however fast a trackpad fires
+    const opts = [...s.options]; let i = s.selectedIndex; const dir = e.deltaY > 0 ? 1 : -1;
+    do { i += dir; } while (i >= 0 && i < opts.length && opts[i].disabled);
+    if (i < 0 || i >= opts.length || i === s.selectedIndex) return;
+    s.selectedIndex = i; s.dispatchEvent(new Event('input', { bubbles: true })); s.dispatchEvent(new Event('change', { bubbles: true }));
+  }, { capture: true, passive: false });
+}

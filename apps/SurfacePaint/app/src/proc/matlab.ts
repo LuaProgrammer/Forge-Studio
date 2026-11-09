@@ -13,6 +13,7 @@ import { icon } from '../ui/icons';
 import { toast } from '../ui/toast';
 import { gradientEditor } from '../ui/gradient';
 import { askText } from '../ui/commands';
+import { panelSearch, filterFlat } from '../ui/panelsearch';
 import { slider, colorRow, selectRow, toggleRow, seg, showMenu, btn, iconBtn, note, modal, refreshWidgets } from '../ui/widgets';
 import { renderer, makeRT, readRT, pixelsToCanvas, pass, RT } from '../gl/gpu';
 import { passMat } from '../gl/shaders';
@@ -394,7 +395,11 @@ function nodeProps(G: GraphDoc, n: GNode): HTMLElement[] {
   name.addEventListener('change', () => { touch(); n.name = name.value.trim() || undefined; changed(true); });
   name.addEventListener('keydown', (e) => e.stopPropagation());
   kids.push(h('div.ml-ptitle', {}, h('span', { html: icon(def.icon, 16) }), name, h('span.dim', { text: def.label })), note(def.desc, 'dim'));
-  const xc: XCtx | undefined = (graphLayer() || selLayer()) ? { uid: (graphLayer() || selLayer())!.uid, node: n.id } : undefined;
+  // a search box over the settings (kept while the same node's settings are drawn again)
+  if (nodeQ.id !== n.id) nodeQ = { id: n.id, q: '' };
+  const body = h('div.ml-pbody'); const box = panelSearch('Search this node’s settings', (q) => { nodeQ.q = q.trim().toLowerCase(); filterFlat(body, nodeQ.q); });
+  const qIn = box.el.querySelector('input') as HTMLInputElement; qIn.value = nodeQ.q;
+  const top = kids.length; const xc: XCtx | undefined = (graphLayer() || selLayer()) ? { uid: (graphLayer() || selLayer())!.uid, node: n.id } : undefined;
   if (n.type === 'gen') kids.push(...genBlock(n.p.gen, 'Generator', xc));
   if (n.type === 'image') kids.push(h('button.ml-genpick', { type: 'button', title: 'Choose another picture', onclick: (e: Event) => pickPicture(e.currentTarget as HTMLElement, (pic) => { touch(); Object.assign(n.p, { picId: pic.id, picName: pic.name, picUrl: pic.url }); changed(true); }) },
     n.p.picUrl ? h('img', { src: n.p.picUrl, alt: '' }) : h('span.ml-noimg'), h('span', {}, h('b', { text: n.p.picName || 'Choose a picture…' }), h('small', { text: 'From the Library or your computer' })), h('span.ml-chev', { html: icon('chevronDown', 12) })));
@@ -406,8 +411,12 @@ function nodeProps(G: GraphDoc, n: GNode): HTMLElement[] {
   if (n.type !== 'output') kids.push(h('div.row', {}, btn('Duplicate', () => { const c = { ...n, id: G.next++, x: n.x + 40, y: n.y + 40, p: JSON.parse(JSON.stringify(n.p)) }; touch(); G.nodes.push(c); ML.gedit = c.id; changed(true); gview.select([c.id]); }, 'small ghost'),
     btn('Delete', () => { touch(); G.nodes = G.nodes.filter((x) => x.id !== n.id); G.links = G.links.filter((l) => l.from !== n.id && l.to !== n.id); ML.gedit = null; changed(true); gview.select([]); }, 'small ghost'),
     btn('Close', () => { ML.gedit = null; renderProps(); gview.render(); }, 'small ghost', 'Back to the graph’s summary')));
+  // everything under the title goes in the searchable body
+  body.append(...kids.splice(top)); if (nodeQ.q) requestAnimationFrame(() => filterFlat(body, nodeQ.q));
+  kids.push(box.el, body);
   return kids;
 }
+let nodeQ = { id: -1, q: '' };
 /** The Levels node's editor (like Designer's): the histogram of what comes in, with the black, mid and white points
  *  in as triangles under it (the mid stays in its place between the other two), the output range as triangles under a
  *  black-to-white bar, Auto level and Reset. The numbers are under it for exact values. */

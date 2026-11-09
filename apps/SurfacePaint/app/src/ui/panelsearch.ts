@@ -35,3 +35,21 @@ export function filterPanel(root: HTMLElement, q: string) {
   }
   if (!any) root.appendChild(h('div.ps-empty.dim', { text: 'Nothing here matches.' }));
 }
+
+/** Filter a flat list of settings under headings (`head` matches the heading rows): a row shows when its text matches;
+ *  a heading shows when it or one of its rows does (a matching heading shows its whole group). */
+export function filterFlat(root: HTMLElement, q: string, head = '.ml-sub, .sub-h, .gx-lh') {
+  root.querySelector(':scope > .ps-empty')?.remove();
+  const kids = ([...root.children] as HTMLElement[]).filter((c) => !c.matches('.ps-empty'));
+  for (const c of kids) c.classList.remove('ps-hide');
+  if (!q) return;
+  let any = false; let group: { h: HTMLElement | null; rows: HTMLElement[] }[] = [{ h: null, rows: [] }];
+  for (const c of kids) { if (c.matches(head)) group.push({ h: c, rows: [] }); else group[group.length - 1].rows.push(c); }
+  group = group.filter((g) => g.h || g.rows.length);
+  for (const g of group) {
+    const whole = !!g.h && txt(g.h).includes(q); let hit = false;
+    for (const r of g.rows) { const m = whole || txt(r).includes(q); r.classList.toggle('ps-hide', !m); hit ||= m; }
+    if (g.h) g.h.classList.toggle('ps-hide', !hit && !whole); any ||= hit || whole;
+  }
+  if (!any) root.appendChild(h('div.ps-empty.dim', { text: 'Nothing here matches.' }));
+}

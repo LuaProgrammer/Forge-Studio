@@ -1725,7 +1725,7 @@ body.ml-on .toolprops { visibility: hidden; overflow: hidden; min-height: 0; hei
 .nl-grid { overflow: auto; padding: 6px; display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 4px; align-content: start; scrollbar-width: thin; }
 .nl-it { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 3px 2px 4px; border: 1px solid transparent; border-radius: 4px; background: none; color: var(--text); font-size: 10.5px; line-height: 1.15; text-align: center; cursor: grab; }
 .nl-it:hover { background: var(--hover); border-color: #444; }
-.nl-it > span:last-child { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-break: break-word; }
+.nl-it > span:not(.nl-pic) { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-break: break-word; }
 .nl-pic { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 3px; background: #151515; color: var(--muted); overflow: hidden; flex: none; }
 .nl-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .nl-none { grid-column: 1 / -1; padding: 16px 6px; color: var(--faint); text-align: center; font-size: 12px; }
@@ -1839,7 +1839,6 @@ body.ml-on .toolprops { visibility: hidden; overflow: hidden; min-height: 0; hei
 .gx-stage.grabbing, .grabbing .gx-node { cursor: move; }
 
 /* favorites */
-.nl-it.fav::after { content: '★'; position: absolute; top: 2px; right: 4px; font-size: 11px; color: var(--accent); }
 .nl-it { position: relative; }
 
 .proc-group { margin: 8px 0 2px; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
@@ -1882,3 +1881,15 @@ body.theme-light .vp-drophint .dh-k { color: #a8a8a8; }
   background: #2b6e48; color: #fff; font-size: 12px; box-shadow: 0 4px 14px rgba(0,0,0,.45); cursor: pointer; }
 .gx-cable:hover { background: #33845a; }
 .gx-cable[hidden] { display: none; }
+
+/* the favorite star beside a node (Nodes tab, Shift+A, Q): gray, yellow when it is a favorite */
+.nl-star { display: inline-grid; place-items: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 3px; background: none; color: #5d5d5d; cursor: pointer; flex: none; }
+.nl-star:hover { color: #9a9a9a; background: rgba(255,255,255,.08); }
+.nl-star.on { color: #f2c230; }
+.nl-star.on:hover { color: #ffd65a; }
+.nl-it .nl-star { position: absolute; top: 1px; right: 1px; }
+.nq-it small { display: inline-flex; align-items: center; gap: 4px; }
+.nq-it.on .nl-star:not(.on) { color: rgba(255,255,255,.55); }
+
+/* selected wires (click one; Shift+click adds): the accent color, a little thicker */
+.gx-wire.sel { stroke: var(--gx-sel, #4b95ee); stroke-width: calc(var(--gx-ww, 2.2) + 1.5); }
