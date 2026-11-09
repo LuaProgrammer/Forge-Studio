@@ -109,10 +109,11 @@ export function createGraphView(host: GraphHost) {
     frameLayer.replaceChildren(...d.frames.map((f) => {
       let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
       for (const id of f.nodes) { const n = d.nodes.find((q) => q.id === id)!; const c = cards.get(id); const w = c?.offsetWidth || 150, hh = c?.offsetHeight || 190; x0 = Math.min(x0, n.x); y0 = Math.min(y0, n.y); x1 = Math.max(x1, n.x + w); y1 = Math.max(y1, n.y + hh); }
-      const pad = 16;
+      const pad = 18;
+      // Designer's frames: just the box, its name sitting on top of it (anchored at its bottom, so it grows upward as the view zooms out)
       const fh = h('div.gx-fh', { title: 'Drag to move the group · double-click to rename · right-click for more' }, h('b', { text: f.name }));
       const fr = h('div.gx-frame' + (frameSel === f.id ? '.on' : ''), { 'data-fid': f.id }, fh);
-      Object.assign(fr.style, { left: x0 - pad + 'px', top: y0 - pad - 34 + 'px', width: x1 - x0 + pad * 2 + 'px', height: y1 - y0 + pad * 2 + 34 + 'px' }); fr.style.setProperty('--fc', f.color);
+      Object.assign(fr.style, { left: x0 - pad + 'px', top: y0 - pad + 'px', width: x1 - x0 + pad * 2 + 'px', height: y1 - y0 + pad * 2 + 'px' }); fr.style.setProperty('--fc', f.color);
       return fr;
     }));
   }

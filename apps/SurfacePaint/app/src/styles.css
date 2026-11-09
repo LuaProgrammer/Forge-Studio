@@ -1683,9 +1683,10 @@ body.ml-on .toolprops { visibility: hidden; overflow: hidden; min-height: 0; hei
 
 /* groups (frames) behind the cards, box selection */
 .gx-frames { position: absolute; left: 0; top: 0; }
-.gx-frame { position: absolute; border: 1px solid color-mix(in srgb, var(--fc) 70%, transparent); background: color-mix(in srgb, var(--fc) 12%, transparent); border-radius: calc(var(--gx-r, 6px) + 2px); }
+.gx-frame { position: absolute; border: 1px solid color-mix(in srgb, var(--fc) 55%, transparent); background: color-mix(in srgb, var(--fc) 22%, transparent); border-radius: calc(var(--gx-r, 6px) + 2px); }
 .gx-frame.on { border-width: 2px; }
-.gx-fh { height: calc(34px * var(--gx-fz, 1)); display: flex; align-items: center; padding: 0 calc(12px * var(--gx-fz, 1)); background: color-mix(in srgb, var(--fc) 45%, transparent); border-radius: calc(var(--gx-r, 6px) + 1px) calc(var(--gx-r, 6px) + 1px) 0 0; cursor: grab; color: #fff; font-size: calc(18px * var(--gx-fz, 1)); white-space: nowrap; overflow: visible; }
+.gx-fh { position: absolute; left: 0; bottom: 100%; max-width: none; padding: 0 0 calc(3px * var(--gx-fz, 1)) calc(2px * var(--gx-fz, 1)); cursor: grab; color: #f2f2f2; font-size: calc(17px * var(--gx-fz, 1)); line-height: 1.15; white-space: nowrap; text-shadow: 0 1px calc(3px * var(--gx-fz, 1)) rgba(0,0,0,.6); }
+.gx-fh:hover, .gx-frame.on .gx-fh { color: #fff; }
 .gx-fh b { font-weight: 600; outline: none; min-width: 20px; }
 .gx-fh b[contenteditable="true"] { background: rgba(0,0,0,.35); padding: 0 4px; border-radius: 2px; cursor: text; }
 .gx-box { position: absolute; border: 1px dashed var(--gx-sel, #4b95ee); background: color-mix(in srgb, var(--gx-sel, #4b95ee) 12%, transparent); pointer-events: none; }
@@ -1849,4 +1850,4 @@ body.ml-on .toolprops { visibility: hidden; overflow: hidden; min-height: 0; hei
 /* zoomed far out: plain boxes, the frame names stay readable */
 .gx-far .gx-node .gx-pic, .gx-far .gx-node canvas { visibility: hidden; }
 .gx-far .gx-node .gx-title { visibility: hidden; }
-.gx-far .gx-fh { background: color-mix(in srgb, var(--fc) 30%, transparent); font-weight: 700; }
+.gx-far .gx-fh { font-weight: 700; }
