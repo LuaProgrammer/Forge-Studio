@@ -39,13 +39,13 @@ const snapTo = (v: number, on: boolean) => (on ? Math.round(v / GRID) * GRID : M
 type View = { x: number; y: number; z: number };
 
 // ---------------------------------------------------------------- the look (the gear in the graph's bar)
-interface Look { bg: string; grid: string; gridA: number; gridOn: boolean; node: string; title: string; border: string; text: string; sel: string; wire: string; wireC: string; r: number; bw: number; ww: number; /** connector (input circle) size, px; the output is a little bigger */ sock: number }
+interface Look { bg: string; grid: string; gridA: number; gridOn: boolean; node: string; title: string; border: string; text: string; sel: string; wire: string; wireC: string; r: number; bw: number; ww: number; /** connector (input circle) size, px; the output is a little bigger */ sock: number; /** Space out: the gap between cards, in % of a card's width */ pad: number }
 export const LOOKS: Record<string, Look> = {
-  SurfacePaint: { bg: '#2e2f31', grid: '#ffffff', gridA: 0.075, gridOn: true, node: '#232323', title: '#232323', border: '#111111', text: '#f2f2f2', sel: '#4b95ee', wire: '#a8a8a8', wireC: '#d6a04a', r: 6, bw: 1, ww: 2.2, sock: 14 },
-  Designer: { bg: '#3b3b3b', grid: '#000000', gridA: 0.22, gridOn: true, node: '#2a2a2a', title: '#8c2a2a', border: '#151515', text: '#ffffff', sel: '#f0f0f0', wire: '#cfcfcf', wireC: '#e8a33c', r: 2, bw: 1, ww: 2, sock: 14 },
-  Light: { bg: '#d8d9db', grid: '#000000', gridA: 0.08, gridOn: true, node: '#f5f5f5', title: '#e4e6ea', border: '#9a9da3', text: '#1f1f1f', sel: '#2f80e0', wire: '#6b6e73', wireC: '#c4801c', r: 8, bw: 1, ww: 2.2, sock: 14 },
-  Blueprint: { bg: '#123150', grid: '#9fc3ff', gridA: 0.12, gridOn: true, node: '#0d2440', title: '#173b61', border: '#3d6a9c', text: '#e6f0ff', sel: '#ffd166', wire: '#9fc3ff', wireC: '#ffd166', r: 4, bw: 1.5, ww: 2, sock: 14 },
-  Flat: { bg: '#262626', grid: '#ffffff', gridA: 0, gridOn: false, node: '#303030', title: '#303030', border: '#303030', text: '#eeeeee', sel: '#4b95ee', wire: '#8a8a8a', wireC: '#d6a04a', r: 12, bw: 0, ww: 3, sock: 14 },
+  SurfacePaint: { bg: '#2e2f31', grid: '#ffffff', gridA: 0.075, gridOn: true, node: '#232323', title: '#232323', border: '#111111', text: '#f2f2f2', sel: '#4b95ee', wire: '#a8a8a8', wireC: '#d6a04a', r: 6, bw: 1, ww: 2.2, sock: 14, pad: 35 },
+  Designer: { bg: '#3b3b3b', grid: '#000000', gridA: 0.22, gridOn: true, node: '#2a2a2a', title: '#8c2a2a', border: '#151515', text: '#ffffff', sel: '#f0f0f0', wire: '#cfcfcf', wireC: '#e8a33c', r: 2, bw: 1, ww: 2, sock: 14, pad: 35 },
+  Light: { bg: '#d8d9db', grid: '#000000', gridA: 0.08, gridOn: true, node: '#f5f5f5', title: '#e4e6ea', border: '#9a9da3', text: '#1f1f1f', sel: '#2f80e0', wire: '#6b6e73', wireC: '#c4801c', r: 8, bw: 1, ww: 2.2, sock: 14, pad: 35 },
+  Blueprint: { bg: '#123150', grid: '#9fc3ff', gridA: 0.12, gridOn: true, node: '#0d2440', title: '#173b61', border: '#3d6a9c', text: '#e6f0ff', sel: '#ffd166', wire: '#9fc3ff', wireC: '#ffd166', r: 4, bw: 1.5, ww: 2, sock: 14, pad: 35 },
+  Flat: { bg: '#262626', grid: '#ffffff', gridA: 0, gridOn: false, node: '#303030', title: '#303030', border: '#303030', text: '#eeeeee', sel: '#4b95ee', wire: '#8a8a8a', wireC: '#d6a04a', r: 12, bw: 0, ww: 3, sock: 14, pad: 35 },
 };
 let look: Look = (() => { try { return { ...LOOKS.SurfacePaint, ...JSON.parse(localStorage.getItem('sp.graph.look') || '{}') }; } catch { return { ...LOOKS.SurfacePaint }; } })();
 const rgba = (hex: string, a: number) => { const n = parseInt(hex.slice(1), 16); return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`; };
@@ -400,6 +400,35 @@ export function createGraphView(host: GraphHost) {
     sel().clear(); if (ids.includes(host.editing()!)) host.edit(null); host.changed(); render(); host.show(null);
   }
   /** Copies of the selected nodes, linked among themselves as they were, and to the same nodes outside. */
+  /** Space out (right-click): pushes the selected cards (or every card) apart until none overlaps another, with a gap
+   *  of the look's Padding (a share of a card's width) all round, so the wires between them show. Each overlap is
+   *  undone the short way (sideways or up / down), so the layout keeps its shape; cards not selected stay put. */
+  function spaceOut(ids?: number[] | null, record = true) {
+    const d = host.doc(); if (!d) return 0;
+    const move = new Set(ids && ids.length > 1 ? ids : d.nodes.map((n) => n.id));
+    const R = d.nodes.map((n) => { const c = cards.get(n.id); return { n, x: n.x, y: n.y, w: c?.offsetWidth || 150, h: c?.offsetHeight || 190, m: move.has(n.id) }; });
+    const W = R.reduce((t, r) => t + r.w, 0) / Math.max(1, R.length); const gap = ((look.pad ?? 35) / 100) * W;
+    let moved = false;
+    for (let it = 0; it < 400; it++) {
+      let any = false;
+      for (let i = 0; i < R.length; i++) for (let j = i + 1; j < R.length; j++) {
+        const a = R[i], b = R[j]; if (!a.m && !b.m) continue;
+        const ox = Math.min(a.x + a.w + gap - b.x, b.x + b.w + gap - a.x), oy = Math.min(a.y + a.h + gap - b.y, b.y + b.h + gap - a.y);
+        if (ox <= 0.5 || oy <= 0.5) continue;
+        any = true;
+        // the shorter way out; the side each goes to follows their centers (the later card goes right / down on a tie)
+        const horiz = ox < oy; const ca = horiz ? a.x + a.w / 2 : a.y + a.h / 2, cb = horiz ? b.x + b.w / 2 : b.y + b.h / 2;
+        const dir = cb > ca || (cb === ca && j > i) ? 1 : -1; const amt = (horiz ? ox : oy) + 0.5;
+        const ka = a.m ? (b.m ? 0.5 : 1) : 0, kb = b.m ? (a.m ? 0.5 : 1) : 0;
+        if (horiz) { a.x -= dir * amt * ka; b.x += dir * amt * kb; } else { a.y -= dir * amt * ka; b.y += dir * amt * kb; }
+      }
+      if (!any) break; moved = true;
+    }
+    if (!moved) return 0;
+    if (record) host.touch();
+    let n = 0; for (const r of R) { const x = Math.round(r.x), y = Math.round(r.y); if (x !== r.n.x || y !== r.n.y) { r.n.x = x; r.n.y = y; n++; } }
+    if (record) host.changed(); render(); return n;
+  }
   function duplicateSelected() {
     const d = host.doc()!; const ids = [...sel()].filter((id) => d.nodes.find((n) => n.id === id)?.type !== 'output'); if (!ids.length) return;
     host.touch(); const map = new Map<number, number>();
@@ -451,6 +480,7 @@ export function createGraphView(host: GraphHost) {
       h('div.gl-sub', { text: 'Nodes' }), color('node', 'Body'), color('title', 'Title bar'), color('border', 'Border'), color('text', 'Text'), color('sel', 'Selected'),
       range('r', 'Corner roundness', 0, 16, 1, ' px'), range('bw', 'Border thickness', 0, 4, 0.5, ' px'),
       h('div.gl-sub', { text: 'Connectors' }), range('sock', 'Dot size', 8, 24, 1, ' px'),
+      h('div.gl-sub', { text: 'Spacing' }), range('pad', 'Space out gap', 0, 150, 1, ' %'),
       h('div.gl-sub', { text: 'Pictures' }), h('label.gl-row', { title: 'How sharp the pictures on the cards are: smaller is quicker for big graphs' }, h('span', { text: 'Detail' }), resSel),
       h('div.gl-sub', { text: 'Wires' }), color('wire', 'Gray values'), color('wireC', 'Colors'), range('ww', 'Thickness', 1, 5, 0.1, ' px'));
     // a search box over the settings
@@ -865,6 +895,7 @@ export function createGraphView(host: GraphHost) {
       { label: 'Grab (move with the pointer)', key: 'G', run: grab, disabled: n.type === 'output' && !many }, { label: 'Link them left to right', key: 'F', run: connect, disabled: !many },
       { label: 'Select what feeds it', key: 'L', run: () => selectLinked(false) }, { label: 'Select what it feeds', key: 'Shift L', run: () => selectLinked(true) },
       { label: 'Find a node…', icon: 'search', key: 'Ctrl F', run: () => findNode(e.clientX, e.clientY) },
+      { label: many ? 'Space them out' : 'Space out every node', run: () => spaceOut(many ? [...sel()] : null) },
       { label: 'Group', key: 'Ctrl G', run: group }, { label: 'Unlink its inputs', run: () => { host.touch(); d.links = d.links.filter((l) => l.to !== id); host.changed(); render(); } },
       { sep: true }, { label: many ? 'Delete them' : 'Delete', key: 'Delete', run: removeSelected, disabled: n.type === 'output' && !many }]), e.clientX, e.clientY);
   });
@@ -898,6 +929,7 @@ export function createGraphView(host: GraphHost) {
       { label: 'Copy', key: 'Ctrl C', run: () => { copy(); }, disabled: !only },
       { label: 'Duplicate', key: 'Ctrl D', run: duplicateSelected, disabled: !only },
       { label: 'Dissolve', key: 'Ctrl X', run: () => dissolve(), disabled: !only },
+      { label: has && s.size > 1 ? 'Space out the selection' : 'Space out every node', run: () => spaceOut(has ? [...s] : null) },
       { label: 'Group', key: 'Ctrl G', run: group, disabled: !has },
       { label: 'Ungroup', key: 'Ctrl Shift G', run: () => ungroup(), disabled: !(d.frames || []).length },
       { label: has ? 'Cable manage the selection' : 'Cable manage every wire', icon: 'zip', run: cableManage, disabled: !planTies(new Set(has ? s : d.nodes.map((n) => n.id))).length },
@@ -938,5 +970,5 @@ export function createGraphView(host: GraphHost) {
     if (k === 'enter' && first() != null) { host.edit(first()); render(); return true; }
     return false;
   }
-  return { el, render, refreshPics, frame, onKey, renameSelected, wires, addKey, selected: () => [...sel()], selectedLinks: () => [...wsel()], select: (ids: number[]) => select(ids), pixels: (id: number) => ({ px: picPx.get(id) || null, size: PIC }) };
+  return { el, render, refreshPics, frame, onKey, renameSelected, wires, addKey, spaceOut, selected: () => [...sel()], selectedLinks: () => [...wsel()], select: (ids: number[]) => select(ids), pixels: (id: number) => ({ px: picPx.get(id) || null, size: PIC }) };
 }

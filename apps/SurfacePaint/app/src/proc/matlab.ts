@@ -577,6 +577,9 @@ export async function continueMaterialGraph() { await openMatLab(null, null, nul
 export async function openBuiltinGraph(id: string, params?: Record<string, any>) {
   let d: MatDoc; try { d = procToGraph(id, params); } catch (e: any) { toast('This material can’t be opened as a graph: ' + e.message, 'bad'); return; }
   await openMaterialGraph(d);
+  // the cards are laid out by depth; once they are drawn (their real sizes known) they are spaced out with the look's gap
+  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  if (ML.doc === d && gview) { gview.spaceOut(null, false); gview.frame(); }
 }
 export const GRAPH_TEMPLATES: { id: string; name: string; desc: string; make: () => MatDoc }[] = [
   { id: 'blank', name: 'Blank graph', desc: 'Only the Material output', make: () => graphDoc('Graph material', (g) => { newNode(g, 'output', 520, 40); }) },
