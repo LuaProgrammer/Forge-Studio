@@ -10,12 +10,12 @@ import { GENS, GEN_BY, genDefaults, buildGen, LTYPE, BLENDS, CHS, num, int, col,
 export type Sock = 'gray' | 'color';
 export interface GIn { k: string; label: string; kind: Sock | 'any'; opt?: boolean }
 export interface GNodeDef {
-  type: string; label: string; cat: 'Inputs' | 'Generators' | 'Adjust' | 'Channels' | 'Filters' | 'Blend' | 'Output'; icon: string; desc: string;
+  type: string; label: string; cat: 'Inputs' | 'Generators' | 'Adjust' | 'Channels' | 'Filters' | 'Blend' | 'Output' | 'Sub'; icon: string; desc: string;
   /** The Nodes tab's sub-list for a generator (Shapes when not given). */
   sub?: string;
   ins: GIn[]; out: Sock | 'same' | null; params: PSpec[];
   /** Build into the engine graph: `i` holds the input nodes (undefined: not linked). */
-  build: (g: Graph, i: Record<string, number | undefined>, p: Record<string, any>, ctx?: { color: boolean }) => number;
+  build: (g: Graph, i: Record<string, number | undefined>, p: Record<string, any>, ctx?: { color: boolean; ext?: Record<string, number | undefined> }) => number;
 }
 /** `mute`: the node is bypassed (its first linked input goes straight through, like Blender's M); `hide`: its picture is folded away (H). */
 export interface GNode { id: number; type: string; x: number; y: number; p: Record<string, any>; name?: string; mute?: boolean; /** Collapsed to its title bar (H). */ hide?: boolean }
@@ -255,6 +255,36 @@ const FX2_NODES: GNodeDef[] = [
     build: (g, i, p) => { const h = grey(g, i.a); const e = g.levels(g.curvature(h, p.r ?? 0.006, 2), 0.5, 1); return g.fx2(5, e, h, p); } },
 ];
 
+// ---- Sub-graphs: a node that holds a graph of its own. Inside, Input nodes are what is linked into it (in1…in8) and
+// Result nodes what it gives; the node gives its first Result, and a "Sub-graph result" node linked after it another.
+export const SUB_SLOTS = ['in1', 'in2', 'in3', 'in4', 'in5', 'in6', 'in7', 'in8'];
+export const subIns = (sg: GraphDoc | undefined): GNode[] => (sg?.nodes || []).filter((n) => n.type === 'subin').sort((a, b) => SUB_SLOTS.indexOf(a.p.k) - SUB_SLOTS.indexOf(b.p.k));
+export const subOuts = (sg: GraphDoc | undefined): GNode[] => (sg?.nodes || []).filter((n) => n.type === 'subout').sort((a, b) => a.y - b.y || a.id - b.id);
+/** An empty sub-graph: one input straight into one result. */
+export function newSubGraph(): GraphDoc {
+  const d: GraphDoc = { nodes: [], links: [], next: 1 };
+  const a = newNode(d, 'subin', 0, 0, { k: 'in1' }); const o = newNode(d, 'subout', 320, 0); d.links.push({ from: a.id, to: o.id, in: 'a' }); return d;
+}
+const SUB_NODES: GNodeDef[] = [
+  { type: 'sub', label: 'Sub-graph', cat: 'Sub', icon: 'nodes', desc: 'A graph inside a node: open it to edit what is inside. Its Input nodes are this node’s inputs, its Result nodes what it gives',
+    ins: SUB_SLOTS.map((k, i) => ({ k, label: 'Input ' + (i + 1), kind: 'any' as Sock, opt: true })), out: 'same', params: [],
+    build: (g, i, p) => { const sg = p.graph as GraphDoc | undefined; const outs = subOuts(sg); const o = outs[p.out || 0] || outs[0]; if (!sg || !o) return g.constant(0);
+      return compileGraph(sg, g, [o.id], i).nodes.get(o.id) ?? g.constant(0); } },
+  { type: 'subpick', label: 'Sub-graph result', cat: 'Sub', icon: 'nodes', desc: 'Another result of the sub-graph linked into it (a sub-graph node gives its first Result; this one picks any of them)',
+    ins: [{ k: 'a', label: 'Sub-graph', kind: 'any' }], out: 'same', params: [], build: (g, i) => i.a ?? g.constant(0) },
+  { type: 'subin', label: 'Input', cat: 'Sub', icon: 'chevron', desc: 'Inside a sub-graph: what is linked into the sub-graph node’s input. Not linked there, it gives the value set here',
+    ins: [], out: 'same', params: [{ k: 'label', label: 'Name', kind: 'text', def: '' } as PSpec, sel('kind', 'Takes', 'gray', [{ v: 'gray', l: 'Gray' }, { v: 'color', l: 'Color' }]),
+      num('def', 'Value when not linked', 0.5, 0, 1, { show: (p) => p.kind !== 'color' }), col('defc', 'Color when not linked', '#808080', { show: (p) => p.kind === 'color' })],
+    build: (g, _i, p, ctx) => ctx?.ext?.[p.k] ?? (p.kind === 'color' ? g.constant(p.defc || '#808080') : g.constant(p.def ?? 0.5)) },
+  { type: 'subout', label: 'Result', cat: 'Sub', icon: 'chevron', desc: 'Inside a sub-graph: what the sub-graph node gives. With several, the top one is the node’s own output',
+    ins: [A], out: 'same', params: [{ k: 'label', label: 'Name', kind: 'text', def: '' } as PSpec], build: (g, i) => i.a ?? g.constant(0) },
+];
+/** A node's inputs as they are now: a sub-graph's are the Input nodes inside it. */
+export function insOf(n: GNode): GIn[] {
+  if (n.type !== 'sub') return NODE_BY.get(n.type)?.ins || [];
+  return subIns(n.p.graph).map((x, i) => ({ k: x.p.k, label: x.name || x.p.label || 'Input ' + (i + 1), kind: (x.p.kind === 'color' ? 'color' : 'gray') as Sock, opt: true }));
+}
+
 export const NODES: GNodeDef[] = [
   // inputs
   { type: 'color', label: 'Color', cat: 'Inputs', icon: 'palette', desc: 'One color', ins: [], out: 'color', params: [col('c', 'Color', '#8a8a8a')], build: (g, _i, p) => g.constant(p.c || '#8a8a8a') },
@@ -355,7 +385,7 @@ export const NODES: GNodeDef[] = [
   { type: 'reroute', label: 'Reroute', cat: 'Channels', icon: 'dot', desc: 'A dot on a wire to bend it round other cards: what comes in goes out unchanged', ins: [{ k: 'a', label: 'In', kind: 'any' }], out: 'same', params: [], build: (g, i) => i.a ?? g.constant(0.5) },
   { type: 'normal', label: 'Normal from height', cat: 'Filters', icon: 'meshmaps', desc: 'A normal map from a height', ins: [{ k: 'a', label: 'Height', kind: 'gray' }], out: 'color',
     params: [num('str', 'Strength', 1, 0, 8)], build: (g, i, p) => g.normal(grey(g, i.a), p.str ?? 1) },
-  NCOMBINE_NODE, ...FLOOD_NODES, ...SHAPE_FX, ...FX2_NODES,
+  NCOMBINE_NODE, ...FLOOD_NODES, ...SHAPE_FX, ...FX2_NODES, ...SUB_NODES,
   { type: 'n2h', label: 'Height from normal', cat: 'Filters', icon: 'meshmaps', desc: 'A height worked out from a normal map: good for the shapes, the very large areas stay flat. Give it the strength the normal was made with', ins: [{ k: 'a', label: 'Normal', kind: 'color' }], out: 'gray',
     params: [num('str', 'Strength', 1, 0.05, 8), num('reach', 'Reach', 0.25, 0.02, 0.5, { title: 'How far it looks around each pixel (as a share of the tile)' })], build: (g, i, p) => g.n2h(i.a ?? g.constant('#8080ff'), p.str ?? 1, p.reach ?? 0.25) },
   // blend
@@ -373,7 +403,7 @@ export const NODE_BY = new Map(NODES.map((d) => [d.type, d]));
 export function setMaterialChoices(opts: { v: string; l: string }[]) { const s = NODE_BY.get('material')!.params[0]; s.opts = opts; if (opts.length && !opts.some((o) => o.v === s.def)) s.def = opts[0].v; }
 
 /** A node's title: its own name, a generator's name, or its type. */
-export function nodeTitle(n: GNode) { return n.name || (n.type === 'gen' ? GEN_BY.get(n.p.gen?.id)?.name || 'Generator' : NODE_BY.get(n.type)?.label || n.type); }
+export function nodeTitle(n: GNode) { return n.name || ((n.type === 'subin' || n.type === 'subout') && n.p.label ? n.p.label : '') || (n.type === 'gen' ? GEN_BY.get(n.p.gen?.id)?.name || 'Generator' : NODE_BY.get(n.type)?.label || n.type); }
 export function newNode(doc: GraphDoc, type: string, x: number, y: number, p: Record<string, any> = {}): GNode {
   const def = NODE_BY.get(type)!; const n: GNode = { id: doc.next++, type, x: Math.round(x), y: Math.round(y), p: { ...defaultsOf(def.params), ...p } };
   if (type === 'gen' && !n.p.gen) n.p.gen = { id: 'tile', p: genDefaults('tile') };
@@ -408,6 +438,9 @@ export function outKind(d: GraphDoc, id: number, seen = new Set<number>()): Sock
   if (def.out === 'gray' || def.out === 'color') return def.out;
   if (n.type === 'material') return n.p.ch === 'color' ? 'color' : 'gray';
   if (n.type === 'lava') return n.p.out === 2 || n.p.out === 3 ? 'color' : 'gray';
+  if (n.type === 'subin') return n.p.kind === 'color' ? 'color' : 'gray';
+  if (n.type === 'sub') { const sg = n.p.graph as GraphDoc | undefined; const outs = subOuts(sg); const o = outs[n.p.out || 0] || outs[0]; return sg && o ? outKind(sg, o.id) : 'gray'; }
+  if (n.type === 'subpick') { const l = linkInto(d, id, 'a'); const src = l && d.nodes.find((x) => x.id === l.from); if (src?.type !== 'sub') return l ? outKind(d, l.from, seen) : 'gray'; const sg = src.p.graph as GraphDoc; const outs = subOuts(sg); const o = outs[n.p.out || 0] || outs[0]; return o ? outKind(sg, o.id) : 'gray'; }
   if (n.type === 'floodfill' || n.type === 'ffmapper') { const o = n.p.out ?? (n.type === 'ffmapper' ? 5 : 0); if (o === 1 || o === 4) return 'color'; if (o !== 5) return 'gray'; const l = linkInto(d, id, 'p'); return l ? outKind(d, l.from, seen) : 'gray'; }
   if (seen.has(id)) return 'gray'; seen.add(id);
   const first = def.ins.find((x) => x.kind === 'any') || def.ins[0];
@@ -418,17 +451,33 @@ export function outKind(d: GraphDoc, id: number, seen = new Set<number>()): Sock
 
 /** Compile a graph into the engine graph. Returns each node's engine node (built only for what reaches the output,
  *  or for `want`, such as the nodes whose pictures are shown) and the output channels. */
-export function compileGraph(d: GraphDoc, g: Graph, want: number[] = []) {
+export function compileGraph(d: GraphDoc, g: Graph, want: number[] = [], ext?: Record<string, number | undefined>) {
   const done = new Map<number, number>(); const busy = new Set<number>();
   /** the engine passes each card adds itself (first, one past the last): for the per-card timing */
   const own = new Map<number, [number, number]>();
+  // a sub-graph is compiled once, with all its results (the node gives one, Sub-graph result nodes the others)
+  const subs = new Map<number, Map<number, number>>();
+  const subResult = (n: GNode, out: number): number | undefined => {
+    const sg = n.p.graph as GraphDoc | undefined; const outs = subOuts(sg); const o = outs[out] || outs[0]; if (!sg || !o) return g.constant(0);
+    let got = subs.get(n.id);
+    if (!got) {
+      const ins: Record<string, number | undefined> = {};
+      for (const s of insOf(n)) { const l = linkInto(d, n.id, s.k); let v = l ? build(l.from) : undefined; if (v != null && s.kind === 'gray' && outKind(d, l!.from) === 'color') v = g.levels(v, 0, 1, { ch: 4 }); ins[s.k] = v; }
+      const g0 = g.nodes.length; got = compileGraph(sg, g, outs.map((x) => x.id), ins).nodes; subs.set(n.id, got); own.set(n.id, [g0, g.nodes.length]);
+    }
+    return got.get(o.id);
+  };
   const build = (id: number): number | undefined => {
     if (done.has(id)) return done.get(id); if (busy.has(id)) return undefined;   // a loop (should not happen)
     const n = d.nodes.find((x) => x.id === id); const def = n && NODE_BY.get(n.type); if (!n || !def || !def.out) return undefined;
     busy.add(id);
     const ml = muteLink(d, n); if (ml) { const r = build(ml.from); busy.delete(id); if (r != null) done.set(id, r); return r; }
     const ins: Record<string, number | undefined> = {};
-    for (const s of def.ins) {
+    // another result of a sub-graph: built from that sub-graph with the same inputs
+    if (n.type === 'subpick') { const l = linkInto(d, id, 'a'); const src = l && d.nodes.find((x) => x.id === l.from);
+      if (src?.type === 'sub' && !muteLink(d, src)) { const r = subResult(src, n.p.out || 0); busy.delete(id); if (r != null) done.set(id, r); return r; } }
+    if (n.type === 'sub') { const r = subResult(n, n.p.out || 0); busy.delete(id); if (r != null) done.set(id, r); return r; }
+    for (const s of insOf(n)) {
       const l = linkInto(d, id, s.k); let v = l ? build(l.from) : undefined;
       // a color into a gray input: its brightness
       if (v != null && s.kind === 'gray' && outKind(d, l!.from) === 'color') v = g.levels(v, 0, 1, { ch: 4 });
@@ -436,7 +485,7 @@ export function compileGraph(d: GraphDoc, g: Graph, want: number[] = []) {
     }
     const first = def.ins[0] && linkInto(d, id, def.ins[0].k);
     const g0 = g.nodes.length;
-    const r = def.build(g, ins, n.p, { color: !!first && outKind(d, first.from) === 'color' }); busy.delete(id); done.set(id, r); own.set(id, [g0, g.nodes.length]); return r;
+    const r = def.build(g, ins, n.p, { color: !!first && outKind(d, first.from) === 'color', ext }); busy.delete(id); done.set(id, r); own.set(id, [g0, g.nodes.length]); return r;
   };
   const out: Partial<Record<OutKey, number>> = {};
   const o = d.nodes.find((x) => x.type === 'output');
@@ -452,6 +501,20 @@ export function compileGraph(d: GraphDoc, g: Graph, want: number[] = []) {
   }
   for (const id of want) build(id);
   return { out, nodes: done, own };
+}
+/** The graph at `path` (sub-graph node ids from the root down) and, built into `g`, what feeds its Input nodes there. */
+export function graphAt(root: GraphDoc, path: number[], g?: Graph): { doc: GraphDoc; ext?: Record<string, number | undefined> } | null {
+  let d = root; let ext: Record<string, number | undefined> | undefined;
+  for (const id of path) {
+    const n = d.nodes.find((x) => x.id === id); if (!n || n.type !== 'sub' || !n.p.graph) return null;
+    if (g) {
+      const e: Record<string, number | undefined> = {}; const ins = insOf(n); const b = compileGraph(d, g, ins.map((s) => linkInto(d, n.id, s.k)?.from).filter((x): x is number => x != null), ext);
+      for (const s of ins) { const l = linkInto(d, n.id, s.k); let v = l ? b.nodes.get(l.from) : undefined; if (v != null && s.kind === 'gray' && outKind(d, l!.from) === 'color') v = g.levels(v, 0, 1, { ch: 4 }); e[s.k] = v; }
+      ext = e;
+    }
+    d = n.p.graph as GraphDoc;
+  }
+  return { doc: d, ext };
 }
 graphHook.compile = (doc: GraphDoc, g: Graph) => compileGraph(doc, g);
 graphHook.specs = (type: string) => NODE_BY.get(type)?.params;

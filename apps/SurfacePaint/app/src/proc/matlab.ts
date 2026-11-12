@@ -25,7 +25,7 @@ import { ASSET_MIME } from '../layers/layerspanel';
 import { renderOverride, makeBrushRing, placeBrushRing } from '../viewport/viewport';
 import { setGizmoDriver } from '../viewport/axisgizmo';
 import * as GRAPH from './graph';
-import { newGraph, newNode, NODE_BY, nodeTitle, setMaterialChoices, outOn, outFile, type GraphDoc, type GNode } from './graph';
+import { newGraph, newNode, NODE_BY, nodeTitle, setMaterialChoices, outOn, outFile, graphAt, insOf, subIns, subOuts, type GraphDoc, type GNode } from './graph';
 import { createGraphView } from './graphui';
 import { createNodeLibrary } from './nodelib';
 import { setDockApp } from '../ui/dock';
@@ -65,6 +65,8 @@ const ML = {
   /** Bumped when another document opens (graph views are kept per document and graph, not per object: undo swaps the object). */
   docN: 0,
   graphOf: null as number | null, gsel: null as number | null,
+  /** the sub-graph being edited: the Sub-graph node ids from the layer's graph down (empty: the graph itself) */
+  gpath: [] as number[],
   /** the node whose settings are in Properties (a double-click; the selected one, gsel, shows in the 2D view) */
   gedit: null as number | null, nodeMaps: null as ProcMaps | null, nodeGrey: false,
   /** The material file it was opened from or saved to (null: never saved as a file), and unsaved changes. */
@@ -85,7 +87,15 @@ function touch() {
 function undo() { if (!undoS.length || !ML.doc) return; redoS.push(JSON.stringify(ML.doc)); ML.doc = JSON.parse(undoS.pop()!); keepSel(); keepNode(); changed(true); }
 function redo() { if (!redoS.length || !ML.doc) return; undoS.push(JSON.stringify(ML.doc)); ML.doc = JSON.parse(redoS.pop()!); keepSel(); keepNode(); changed(true); }
 /** After undo: the selected node may be gone. */
-function keepNode() { const has = (id: number | null) => id != null && !!graphLayer()?.p.graph?.nodes.some((n: GNode) => n.id === id); if (!has(ML.gsel)) ML.gsel = null; if (!has(ML.gedit)) ML.gedit = null; }
+/** The graph being edited: the layer's, or the sub-graph gone into (ML.gpath). */
+function curGraph(): GraphDoc | null {
+  const root = graphLayer()?.p.graph as GraphDoc | undefined; if (!root) return null;
+  const at = graphAt(root, ML.gpath); if (at) return at.doc;
+  ML.gpath = []; return root;   // the way down is gone (undo, a deleted node)
+}
+function enterSub(id: number) { const G = curGraph(); const n = G?.nodes.find((x) => x.id === id); if (!n || n.type !== 'sub' || !n.p.graph) return; ML.gpath = [...ML.gpath, id]; ML.gsel = null; ML.gedit = null; dropNodeMaps(); renderProps(); renderTop(); gview.render(); requestAnimationFrame(() => gview.frame()); }
+function leaveSub(depth: number) { if (depth >= ML.gpath.length) return; const back = ML.gpath[depth]; ML.gpath = ML.gpath.slice(0, depth); ML.gsel = null; ML.gedit = null; dropNodeMaps(); renderProps(); renderTop(); gview.render(); gview.select([back]); }
+function keepNode() { const has = (id: number | null) => id != null && !!curGraph()?.nodes.some((n: GNode) => n.id === id); if (!has(ML.gsel)) ML.gsel = null; if (!has(ML.gedit)) ML.gedit = null; }
 function keepSel() { if (ML.doc && !ML.doc.layers.some((L) => L.uid === ML.sel)) ML.sel = ML.doc.layers[ML.doc.layers.length - 1]?.uid ?? null; }
 
 // ---------------------------------------------------------------- building
@@ -285,7 +295,11 @@ export function mountMatLab(viewport: HTMLElement, main: HTMLElement, before: HT
   splitEl = h('div.ml-split', { hidden: true, title: 'Drag: left of the line is without the selected layer' }); ringEl = h('div.ml-ring', { hidden: true });
   el2d = h('div.ml-2d', { 'aria-label': 'The tile: wheel zooms, right or middle drag moves it (left drag too, unless you are painting), Alt + left drag turns it, F frames it' }, splitEl, ringEl, tabsEl);
   gview = createGraphView({
-    doc: () => graphLayer()?.p.graph ?? null, title: () => (isGraphDoc() ? ML.doc!.name : graphLayer()?.name || 'Graph'), seed: () => ML.doc?.seed ?? 0, size: () => ML.doc?.size ?? 1024, key: () => ML.docN + ':' + ML.graphOf,
+    doc: () => curGraph(), enter: enterSub,
+    crumbs: () => { const root = graphLayer()?.p.graph as GraphDoc | undefined; if (!root) return []; const out = [{ name: isGraphDoc() ? ML.doc!.name : graphLayer()?.name || 'Graph', go: () => leaveSub(0) }]; let d = root;
+      ML.gpath.forEach((id, i) => { const n = d.nodes.find((x) => x.id === id); if (!n) return; out.push({ name: nodeTitle(n), go: () => leaveSub(i + 1) }); d = n.p.graph; }); return out; },
+    ext: (g) => { const root = graphLayer()?.p.graph as GraphDoc | undefined; return root && ML.gpath.length ? graphAt(root, ML.gpath, g)?.ext : undefined; },
+    title: () => (isGraphDoc() ? ML.doc!.name : graphLayer()?.name || 'Graph'), seed: () => ML.doc?.seed ?? 0, size: () => ML.doc?.size ?? 1024, key: () => ML.docN + ':' + ML.graphOf + (ML.gpath.length ? '/' + ML.gpath.join('/') : ''),
     touch, changed: () => { changed(); renderProps(); renderLayers(); },
     show: (id) => { if (ML.gsel === id) return; ML.gsel = id; nodePreview(); renderTop(); },
     edit: (id) => { ML.gedit = id; renderProps(); }, editing: () => ML.gedit, close: closeGraph,
@@ -362,7 +376,7 @@ function renderTop() {
     iconBtn('close', `Leave ${isGraphDoc() ? 'Material Graph' : 'Material Lab'} (your material is kept as a draft)`, () => exitMatLab()));
   const tabs: { v: typeof ML.ch2d; l: string }[] = [{ v: 'color', l: 'Base color' }, { v: 'normal', l: 'Normal' }, { v: 'rough', l: 'Roughness' }, { v: 'metal', l: 'Metallic' }, { v: 'height', l: 'Height' }, { v: 'ao', l: 'Occlusion' },
     ...(ML.maps?.emissive ? [{ v: 'emissive' as const, l: 'Emission' }] : []), ...(ML.maps?.opacity ? [{ v: 'opacity' as const, l: 'Opacity' }] : [])];
-  const gn = isGraphDoc() && ML.gsel != null ? (graphLayer()?.p.graph as GraphDoc | undefined)?.nodes.find((x) => x.id === ML.gsel) : undefined;
+  const gn = isGraphDoc() && ML.gsel != null ? curGraph()?.nodes.find((x) => x.id === ML.gsel) : undefined;
   if (gn && gn.type !== 'output') { tabsEl.replaceChildren(h('span.ml-nodechip', { html: icon(NODE_BY.get(gn.type)?.icon || 'nodes', 13) + `<span>${esc(nodeTitle(gn))}</span>` }), h('div.grow'),
     h('button.ml-tab', { type: 'button', text: 'Show the material', title: 'Deselect the node: the 2D view shows the material again', onclick: () => gview.select([]) })); return; }
   tabsEl.replaceChildren(...tabs.map((t) => h('button.ml-tab' + (ML.ch2d === t.v ? '.on' : ''), { type: 'button', text: t.l, onclick: () => { ML.ch2d = t.v; renderTop(); requestRender(); } })),
@@ -379,21 +393,21 @@ const graphLayer = () => (ML.graphOf != null ? ML.doc?.layers.find((x) => x.uid 
 function openGraph(L: MLayer) {
   if (!L.p.graph) L.p.graph = newGraph();
   setMaterialChoices(PROC_DEFS.map((d) => ({ v: d.id, l: d.name })));
-  const first = ML.graphOf !== L.uid; ML.graphOf = L.uid; ML.sel = L.uid; ML.gsel = null; ML.gedit = null; dropNodeMaps();
+  const first = ML.graphOf !== L.uid; ML.graphOf = L.uid; ML.sel = L.uid; ML.gsel = null; ML.gedit = null; if (first) ML.gpath = []; dropNodeMaps();
   overlay.dataset.graph = '1'; layoutViews(); renderLayers(); renderProps(); gview.render();
   if (first) requestAnimationFrame(() => gview.frame());
 }
-function closeGraph() { if (ML.graphOf == null || isGraphDoc()) return; ML.graphOf = null; ML.gsel = null; ML.gedit = null; dropNodeMaps(); delete overlay.dataset.graph; layoutViews(); renderProps(); }
+function closeGraph() { if (ML.graphOf == null || isGraphDoc()) return; ML.gpath = []; ML.graphOf = null; ML.gsel = null; ML.gedit = null; dropNodeMaps(); delete overlay.dataset.graph; layoutViews(); renderProps(); }
 /** The selected node's tile for the 2D view (built at the preview size, after each change). */
 let nodeT = 0;
 function dropNodeMaps() { clearTimeout(nodeT); if (ML.nodeMaps) { disposeMaps(ML.nodeMaps); ML.nodeMaps = null; } }
 function nodePreview() {
   clearTimeout(nodeT);
-  const G = graphLayer()?.p.graph as GraphDoc | undefined; const id = ML.gsel; const n = id != null ? G?.nodes.find((x) => x.id === id) : undefined;
+  const G = curGraph() || undefined; const id = ML.gsel; const n = id != null ? G?.nodes.find((x) => x.id === id) : undefined;
   if (!G || !n || n.type === 'output' || !NODE_BY.get(n.type)?.out) { if (ML.nodeMaps) { dropNodeMaps(); requestRender(); } return; }
   nodeT = window.setTimeout(() => {
     if (!ML.active || ML.gsel !== id) return;
-    const def: ProcDef = { id: 'node', name: '', group: '', desc: '', params: [], build: (_p, g: Graph) => { const r = compileGraph(G, g, [id!]); const v = r.nodes.get(id!) ?? g.constant(0.5); return { color: v, rough: v, metal: v, height: v, normal: v, ao: v }; } };
+    const def: ProcDef = { id: 'node', name: '', group: '', desc: '', params: [], build: (_p, g: Graph) => { const root = graphLayer()?.p.graph as GraphDoc | undefined; const ext = root && ML.gpath.length ? graphAt(root, ML.gpath, g)?.ext : undefined; const r = compileGraph(G, g, [id!], ext); const v = r.nodes.get(id!) ?? g.constant(0.5); return { color: v, rough: v, metal: v, height: v, normal: v, ao: v }; } };
     try { const m = evaluate(def, { seed: ML.doc?.seed ?? 0 }, Math.min(1024, ML.doc?.size || 1024)); if (ML.nodeMaps) disposeMaps(ML.nodeMaps); ML.nodeMaps = m; ML.nodeGrey = outKind(G, id!) === 'gray'; }
     catch (e) { console.error('node preview', e); }
     requestRender();
@@ -411,6 +425,26 @@ function outputProps(n: GNode, xc?: XCtx): HTMLElement[] {
     ...controls(NODE_BY.get('output')!.params, n.p, undefined, true, xc),
     h('div.row', {}, btn('Export maps…', () => void exportMaps(), 'small', 'Build the enabled maps at the output size and save them as PNG files'))];
 }
+/** A Sub-graph node's Properties: which result it gives, a way in, and the settings of the nodes inside it. */
+function subProps(G: GraphDoc, n: GNode): HTMLElement[] {
+  const src = n.type === 'sub' ? n : G.nodes.find((x) => x.id === G.links.find((l) => l.to === n.id && l.in === 'a')?.from);
+  const sg = src?.type === 'sub' ? src.p.graph as GraphDoc : undefined; const kids: HTMLElement[] = [];
+  if (!sg) return [note('Link a Sub-graph node into it.', 'dim')];
+  const outs = subOuts(sg);
+  kids.push(h('div.ml-sub', { text: 'Sub-graph' }),
+    selectRow('Result', outs.map((o, i) => ({ v: i, l: nodeTitle(o) + (outs.length > 1 ? ` (${i + 1})` : '') })), () => Math.min(n.p.out || 0, Math.max(0, outs.length - 1)), (v) => { touch(); n.p.out = +v; changed(true); }, 'Which of the sub-graph’s Result nodes this node gives'));
+  if (n.type !== 'sub') return kids;
+  kids.push(h('div.row', {}, btn('Open the sub-graph', () => enterSub(n.id), 'small', 'Edit the nodes inside (Ctrl+Enter); the path at the top of the graph leads back')),
+    note(`${sg.nodes.filter((x) => x.type !== 'subin' && x.type !== 'subout').length} nodes inside, ${subIns(sg).length} inputs, ${outs.length} result${outs.length === 1 ? '' : 's'}.`, 'dim'));
+  // the settings of the nodes inside, node by node (Input and Result nodes have only their names)
+  for (const x of sg.nodes) {
+    if (x.type === 'subin' || x.type === 'subout' || x.type === 'reroute' || x.type === 'sub') continue;
+    const def = NODE_BY.get(x.type); if (!def) continue;
+    const rows = x.type === 'gen' ? genBlock(x.p.gen, nodeTitle(x)) : def.params.length ? [h('div.ml-sub', { text: nodeTitle(x) }), ...controls(def.params, x.p, undefined, true)] : [];
+    kids.push(...rows);
+  }
+  return kids;
+}
 function nodeProps(G: GraphDoc, n: GNode): HTMLElement[] {
   const def = NODE_BY.get(n.type)!; const kids: HTMLElement[] = [];
   const name = h('input.ml-nname', { type: 'text', value: nodeTitle(n), 'aria-label': 'Node name' }) as HTMLInputElement;
@@ -421,7 +455,9 @@ function nodeProps(G: GraphDoc, n: GNode): HTMLElement[] {
   if (nodeQ.id !== n.id) nodeQ = { id: n.id, q: '' };
   const body = h('div.ml-pbody'); const box = panelSearch('Search this node’s settings', (q) => { nodeQ.q = q.trim().toLowerCase(); filterFlat(body, nodeQ.q); });
   const qIn = box.el.querySelector('input') as HTMLInputElement; qIn.value = nodeQ.q;
-  const top = kids.length; const xc: XCtx | undefined = (graphLayer() || selLayer()) ? { uid: (graphLayer() || selLayer())!.uid, node: n.id } : undefined;
+  // settings inside a sub-graph cannot be material Parameters (they are reached through the Sub-graph node)
+  const top = kids.length; const xc: XCtx | undefined = !ML.gpath.length && (graphLayer() || selLayer()) ? { uid: (graphLayer() || selLayer())!.uid, node: n.id } : undefined;
+  if (n.type === 'sub' || n.type === 'subpick') kids.push(...subProps(G, n));
   if (n.type === 'gen') kids.push(...genBlock(n.p.gen, 'Generator', xc));
   if (n.type === 'image') kids.push(h('button.ml-genpick', { type: 'button', title: 'Choose another picture', onclick: (e: Event) => pickPicture(e.currentTarget as HTMLElement, (pic) => { touch(); Object.assign(n.p, { picId: pic.id, picName: pic.name, picUrl: pic.url }); changed(true); }) },
     n.p.picUrl ? h('img', { src: n.p.picUrl, alt: '' }) : h('span.ml-noimg'), h('span', {}, h('b', { text: n.p.picName || 'Choose a picture…' }), h('small', { text: 'From the Library or your computer' })), h('span.ml-chev', { html: icon('chevronDown', 12) })));
@@ -429,8 +465,8 @@ function nodeProps(G: GraphDoc, n: GNode): HTMLElement[] {
   else if (n.type === 'levels') kids.push(h('div.ml-sub', { text: 'Levels' }), levelsEditor(G, n), h('div.ml-sub', { text: 'Values' }), ...controls(def.params, n.p, undefined, true, xc));
   else if (n.type === 'output') kids.push(...outputProps(n, xc));
   else if (def.params.length) kids.push(h('div.ml-sub', { text: 'Settings' }), ...controls(def.params, n.p, undefined, true, xc));
-  const ins = def.ins.filter((x) => G.links.some((l) => l.to === n.id && l.in === x.k)).map((x) => x.label);
-  kids.push(note(def.ins.length ? (ins.length ? 'Linked: ' + ins.join(', ') : 'Nothing linked yet: drag from another card’s dot into its inputs.') : 'Drag from its dot (right of the picture) into another card’s input.', 'dim'));
+  const ins = insOf(n).filter((x) => G.links.some((l) => l.to === n.id && l.in === x.k)).map((x) => x.label);
+  kids.push(note(insOf(n).length ? (ins.length ? 'Linked: ' + ins.join(', ') : 'Nothing linked yet: drag from another card’s dot into its inputs.') : 'Drag from its dot (right of the picture) into another card’s input.', 'dim'));
   if (n.type !== 'output') kids.push(h('div.row', {}, btn('Duplicate', () => { const c = { ...n, id: G.next++, x: n.x + 40, y: n.y + 40, p: JSON.parse(JSON.stringify(n.p)) }; touch(); G.nodes.push(c); ML.gedit = c.id; changed(true); gview.select([c.id]); }, 'small ghost'),
     btn('Delete', () => { touch(); G.nodes = G.nodes.filter((x) => x.id !== n.id); G.links = G.links.filter((l) => l.from !== n.id && l.to !== n.id); ML.gedit = null; changed(true); gview.select([]); }, 'small ghost'),
     btn('Close', () => { ML.gedit = null; renderProps(); gview.render(); }, 'small ghost', 'Back to the graph’s summary')));
@@ -1060,8 +1096,9 @@ let propsT = 0; const renderPropsSoon = () => { clearTimeout(propsT); propsT = w
 function renderProps() { renderPropsMain(); renderSettings(); }
 function renderPropsMain() {
   const d = ML.doc!; const L = selLayer(); const kids: HTMLElement[] = [];
-  const GN = L && L.type === 'graph' && ML.graphOf === L.uid && ML.gedit != null ? L.p.graph?.nodes.find((x: GNode) => x.id === ML.gedit) : null;
-  if (L && GN) { kids.push(...nodeProps(L.p.graph, GN)); propsEl.replaceChildren(...kids); return; }
+  const CG = L && L.type === 'graph' && ML.graphOf === L.uid ? curGraph() : null;
+  const GN = CG && ML.gedit != null ? CG.nodes.find((x: GNode) => x.id === ML.gedit) : null;
+  if (L && CG && GN) { kids.push(...nodeProps(CG, GN)); propsEl.replaceChildren(...kids); return; }
   if (isGraphDoc()) {
     const G = graphLayer()?.p.graph as GraphDoc | undefined;
     kids.push(h('div.ml-ptitle', {}, h('span', { html: icon('nodes', 16) }), h('b', { text: d.name }), h('span.dim', { text: 'Material Graph' })),

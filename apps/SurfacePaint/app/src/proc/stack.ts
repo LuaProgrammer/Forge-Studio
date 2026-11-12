@@ -228,7 +228,9 @@ export function stackUrls(doc: MatDoc): string[] {
   const used = new Set(doc.layers.filter((L) => L.on).map((L) => L.uid));
   for (let k = 0; k < doc.layers.length; k++) for (const L of doc.layers) if (used.has(L.uid)) for (const r of layerRefs(L)) used.add(r.uid);
   for (const L of doc.layers) if (used.has(L.uid) && (L.type === 'image' || L.type === 'scatter') && L.p.picUrl) out.push(L.p.picUrl);
-  for (const L of doc.layers) if (used.has(L.uid) && L.type === 'graph') for (const n of L.p.graph?.nodes || []) if (n.type === 'image' && n.p.picUrl) out.push(n.p.picUrl);
+  // pictures in a graph, and in the sub-graphs inside it
+  const walk = (gd: any) => { for (const n of gd?.nodes || []) { if (n.type === 'image' && n.p.picUrl) out.push(n.p.picUrl); if (n.type === 'sub') walk(n.p.graph); } };
+  for (const L of doc.layers) if (used.has(L.uid) && L.type === 'graph') walk(L.p.graph);
   for (const L of doc.layers) if (used.has(L.uid) && L.type === 'material' && L.p.src === 'lib' && L.p.libId) {
     const m = findLib(L.p.libId); if (!m) continue;
     for (const rel of Object.values(m.maps || {})) out.push(api.libUrl(rel as string));

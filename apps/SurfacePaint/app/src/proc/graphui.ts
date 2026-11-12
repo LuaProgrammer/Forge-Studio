@@ -12,15 +12,17 @@ import { showMenu, iconBtn, slider } from '../ui/widgets';
 import type { MenuItem } from '../ui/widgets';
 import { Graph, snapshot, timeGraph } from './engine';
 import { pixelsToCanvas } from '../gl/gpu';
-import { linkKey, type GTie, NODE_BY, newNode, nodeTitle, linkInto, makesLoop, outKind, compileGraph, type GraphDoc, type GNode, type GFrame } from './graph';
+import { linkKey, type GTie, NODE_BY, newNode, nodeTitle, insOf, subOuts, newSubGraph, SUB_SLOTS, linkInto, makesLoop, outKind, compileGraph, type GraphDoc, type GNode, type GFrame } from './graph';
 import { genDefaults } from './stack';
-import { quickSearch, closeQuick, NODE_MIME, NODE_CARDS } from './nodelib';
+import { quickSearch, closeQuick, NODE_MIME, NODE_CARDS, savedSubs, setSavedSubs } from './nodelib';
 import type { GLink } from './graph';
 
 export interface GraphHost {
   doc(): GraphDoc | null; title(): string; seed(): number;
   /** The size the material is built at (for the per-card timing). */
   size?(): number;
+  /** Sub-graphs: go into one, the way back up (root first; `go` leaves down to that level), and what feeds the Input nodes of the graph shown. */
+  enter?(id: number): void; crumbs?(): { name: string; go: () => void }[]; ext?(g: Graph): Record<string, number | undefined> | undefined;
   /** Which graph this is (the view and selection stay with it through undo, which swaps the document object). */
   key(): string;
   touch(): void; changed(): void;
@@ -115,7 +117,7 @@ export function createGraphView(host: GraphHost) {
         h('div.gx-in' + (l ? '.on' : ''), { 'data-k': 'a' }, h('span.gx-sock.gx-isock.' + (l ? ok : 'any'))), h('span.gx-out.gx-sock.' + ok));
       r.style.left = n.x + 'px'; r.style.top = n.y + 'px'; return r;
     }
-    const ins = def.ins.map((x) => {
+    const ins = insOf(n).map((x) => {
       const l = linkInto(d, n.id, x.k);
       return h('div.gx-in' + (l ? '.on' : '') + (x.opt ? '.opt' : ''), { 'data-k': x.k },
         h('span.gx-sock.gx-isock.' + (x.kind === 'any' ? (l ? outKind(d, l.from) : 'any') : x.kind), { title: x.label + (x.opt ? ' (optional)' : '') + (l ? ': drag away to unlink, right-click to disconnect' : ': drag out to add a node that feeds it, or drop a wire here') }), h('span.gx-inl', { text: x.label }));
@@ -125,7 +127,7 @@ export function createGraphView(host: GraphHost) {
     const out = def.out ? h('span.gx-out.gx-sock.' + ok, { title: 'Drag to an input to link it (into nothing: add a node it feeds) · right-click: disconnect everything it feeds' }) : null;
     const outLab = def.out ? h('span.gx-outl', { text: ok === 'color' ? 'Color' : 'Gray' }) : null;
     const c = h('div.gx-node' + (s.has(n.id) ? '.on' : '') + (first() === n.id ? '.first' : '') + (host.editing() === n.id ? '.ed' : '') + (n.type === 'output' ? '.gx-output' : '') + (n.mute && def.ins.length ? '.mute' : '') + (n.hide ? '.collapsed' : ''), { 'data-id': n.id },
-      h('div.gx-title', {}, h('span.gx-fold', { html: icon(n.hide ? 'chevron' : 'chevronDown', 11), title: n.hide ? 'Expand (H)' : 'Collapse (H)' }), h('span', { html: icon(def.icon, 14) }), h('b', { text: nodeTitle(n) }), host.editing() === n.id ? h('span.gx-edmark', { html: icon('settings', 12), title: 'Its settings are in Properties' }) : ''),
+      h('div.gx-title', {}, h('span.gx-fold', { html: icon(n.hide ? 'chevron' : 'chevronDown', 11), title: n.hide ? 'Expand (H)' : 'Collapse (H)' }), h('span', { html: icon(def.icon, 14) }), h('b', { text: nodeTitle(n) }), n.type === 'sub' ? h('button.gx-open', { type: 'button', title: 'Open the sub-graph (Ctrl+Enter)', html: icon('chevron', 11), onpointerdown: (e: Event) => e.stopPropagation(), onclick: (e: Event) => { e.stopPropagation(); host.enter?.(n.id); } }) : null, host.editing() === n.id ? h('span.gx-edmark', { html: icon('settings', 12), title: 'Its settings are in Properties' }) : ''),
       h('div.gx-body', {}, ins.length ? h('div.gx-ins', {}, ...ins) : null, h('div.gx-picw', {}, pic, out, outLab)));
     c.style.left = n.x + 'px'; c.style.top = n.y + 'px';
     return c;
@@ -186,7 +188,10 @@ export function createGraphView(host: GraphHost) {
   }
   function render() {
     const d = host.doc(); if (!d) return;
-    head.replaceChildren(h('span.gx-crumb', { html: icon('nodes', 14) }), h('b', { text: host.title() }), h('span.dim', { text: dimText() }), h('div.grow'),
+    const cr = host.crumbs?.() || [];
+    head.replaceChildren(h('span.gx-crumb', { html: icon('nodes', 14) }),
+      ...(cr.length > 1 ? cr.flatMap((c, i) => (i === cr.length - 1 ? [h('b', { text: c.name })] : [h('button.gx-up', { type: 'button', text: c.name, title: 'Back up to ' + c.name, onclick: c.go }), h('span.gx-sep', { text: '›' })])) : [h('b', { text: host.title() })]),
+      h('span.dim', { text: dimText() }), h('div.grow'),
       h('button.ib.gx-snap' + (snapOn ? '.on' : ''), { type: 'button', 'aria-pressed': String(snapOn), title: 'Snap the cards to the grid (hold Ctrl while dragging for the opposite)', html: icon('magnet', 15), onclick: () => { snapOn = !snapOn; try { localStorage.setItem('sp.graph.snap', snapOn ? '1' : '0'); } catch { /* */ } render(); } }),
       h('button.ib.gx-timeb' + (timing ? '.on' : ''), { type: 'button', 'aria-pressed': String(timing), title: 'Timing: show how long each card takes to build at the material’s size (up to 2K). Cards well above the graph’s average are tinted: amber from 1.75×, red from 3×', html: icon('timer', 15), onclick: () => { timing = !timing; try { localStorage.setItem('sp.graph.timing', timing ? '1' : '0'); } catch { /* */ } render(); } }),
       h('button.ib.gx-lookb', { type: 'button', title: 'Graph settings: colors, grid, corners, connectors and wires', html: icon('settings', 15), onclick: (e: MouseEvent) => lookMenu(e.currentTarget as HTMLElement) }),
@@ -253,7 +258,7 @@ export function createGraphView(host: GraphHost) {
     const g = new Graph(); g.seed = host.seed() * 17.31;
     const ids = d.nodes.filter((n) => NODE_BY.get(n.type)?.out && n.type !== 'reroute').map((n) => n.id);
     let built: ReturnType<typeof compileGraph>;
-    try { built = compileGraph(d, g, ids); } catch { return; }
+    try { built = compileGraph(d, g, ids, host.ext?.(g)); } catch { return; }
     const items = ids.map((id) => ({ i: built.nodes.get(id)!, grey: outKind(d, id) === 'gray' })).filter((x) => x.i != null);
     // the output card shows the base color (or the height when there is none)
     const o = d.nodes.find((n) => n.type === 'output'); const oi = o ? built.out.color ?? built.out.height : undefined;
@@ -280,7 +285,9 @@ export function createGraphView(host: GraphHost) {
     const g = new Graph(); g.seed = host.seed() * 17.31; const ids = d.nodes.map((n) => n.id);
     let built: ReturnType<typeof compileGraph>; let t: number[];
     timeN = Math.min(2048, host.size?.() || 1024);
-    try { built = compileGraph(d, g, ids); t = timeGraph(g, timeN); } catch { return; }
+    let pre = 0;
+    try { const ext = host.ext?.(g); pre = g.nodes.length; built = compileGraph(d, g, ids, ext); t = timeGraph(g, timeN); } catch { return; }
+    void pre;
     times.clear(); timeTotal = 0;
     for (const [id, [a, b]] of built.own) { let s = 0; for (let i = a; i < b; i++) s += t[i] || 0; times.set(id, s); timeTotal += s; }
     showTimes();
@@ -316,8 +323,13 @@ export function createGraphView(host: GraphHost) {
     const p = at || (() => { const r = stage.getBoundingClientRect(); return toG(r.left + r.width / 2 - 75, r.top + r.height / 2 - 100); })();
     host.touch();
     const x = snapTo(p.x, snapOn), y = snapTo(p.y, snapOn);
-    const n = key.startsWith('gen:') ? newNode(d, 'gen', x, y, { gen: { id: key.slice(4), p: genDefaults(key.slice(4)) } }) : newNode(d, key, x, y);
-    if (from != null) { const firstIn = NODE_BY.get(n.type)!.ins[0]; if (firstIn) link(from, n.id, firstIn.k, false); }
+    const saved = key.startsWith('sub:') ? savedSubs().find((q) => q.name === key.slice(4)) : null;
+    const n = key.startsWith('gen:') ? newNode(d, 'gen', x, y, { gen: { id: key.slice(4), p: genDefaults(key.slice(4)) } })
+      : saved ? Object.assign(newNode(d, 'sub', x, y, { graph: JSON.parse(JSON.stringify(saved.graph)) }), { name: saved.name })
+      : key === 'sub' ? newNode(d, 'sub', x, y, { graph: newSubGraph() })
+      : key === 'subin' ? newNode(d, 'subin', x, y, { k: SUB_SLOTS.find((k) => !d.nodes.some((q) => q.type === 'subin' && q.p.k === k)) || 'in8' })
+      : newNode(d, key, x, y);
+    if (from != null) { const firstIn = insOf(n)[0]; if (firstIn) link(from, n.id, firstIn.k, false); }
     if (into && NODE_BY.get(n.type)!.out) { link(n.id, into.to, into.k, false); n.x = snapTo(n.x - 190, snapOn); }
     sel().clear(); sel().add(n.id); render();
     if (onWire !== undefined) { const L = onWire ?? wireAt(at); if (L) insertOnWire(n.id, L); }
@@ -351,7 +363,7 @@ export function createGraphView(host: GraphHost) {
   function insertOnWire(id: number, L: GLink) {
     const d = host.doc()!; const n = d.nodes.find((x) => x.id === id); const def = n && NODE_BY.get(n.type); if (!n || !def || !def.out || !def.ins.length) return false;
     if (makesLoop(d, L.from, id) || makesLoop(d, id, L.to)) return false;
-    const kind = outKind(d, L.from); const k = (def.ins.find((x) => !linkInto(d, id, x.k) && (x.kind === 'any' || x.kind === kind)) || def.ins.find((x) => !linkInto(d, id, x.k)) || def.ins[0]).k;
+    const kind = outKind(d, L.from); const k = (insOf(n).find((x) => !linkInto(d, id, x.k) && (x.kind === 'any' || x.kind === kind)) || insOf(n).find((x) => !linkInto(d, id, x.k)) || def.ins[0]).k;
     d.links = d.links.filter((x) => x !== L); d.links.push({ from: L.from, to: id, in: k }, { from: id, to: L.to, in: L.in });
     // room: the card it now feeds (and everything after that) moves right when the new card overlaps it
     const w = (cards.get(id)?.offsetWidth || 150) + 50; const to = d.nodes.find((x) => x.id === L.to)!; const need = n.x + w - to.x;
@@ -533,6 +545,72 @@ export function createGraphView(host: GraphHost) {
     host.touch(); d.frames = d.frames || [];
     const f: GFrame = { id: d.next++, name: 'Group', color: FRAME_COLOURS[d.frames.length % FRAME_COLOURS.length], ...b }; d.frames.push(f);
     frameSel = f.id; host.changed(); render();
+  }
+  // ---- sub-graphs
+  /** Ctrl+Alt+G: the selected cards become one Sub-graph node. What fed them from outside becomes its inputs; what
+   *  they fed outside comes from the node (the first result) and from Sub-graph result nodes (the others). */
+  function collapseSub() {
+    const d = host.doc()!; const S = new Set([...sel()].filter((id) => { const n = d.nodes.find((x) => x.id === id); return n && n.type !== 'output' && n.type !== 'subin' && n.type !== 'subout'; }));
+    if (!S.size) return;
+    const inL = d.links.filter((l) => S.has(l.to) && !S.has(l.from)), outL = d.links.filter((l) => S.has(l.from) && !S.has(l.to));
+    const srcs = [...new Set(inL.map((l) => l.from))];
+    if (srcs.length > SUB_SLOTS.length) { toast(`A sub-graph takes up to ${SUB_SLOTS.length} inputs; this selection is fed by ${srcs.length} nodes.`, 'bad'); return; }
+    // a card outside that sits between two selected ones would be fed by the sub-graph and feed it: a loop
+    const down = new Set<number>(); const walk = (id: number) => { for (const l of d.links) if (l.from === id && !S.has(l.to) && !down.has(l.to)) { down.add(l.to); walk(l.to); } }; S.forEach(walk);
+    if (srcs.some((x) => down.has(x))) { toast('A card between the selected ones is not selected: add it to the selection (it would be fed by the sub-graph and feed it).', 'bad'); return; }
+    host.touch();
+    const ns = d.nodes.filter((n) => S.has(n.id)); const x0 = Math.min(...ns.map((n) => n.x)), y0 = Math.min(...ns.map((n) => n.y)), x1 = Math.max(...ns.map((n) => n.x)), y1 = Math.max(...ns.map((n) => n.y));
+    const sg: GraphDoc = { nodes: ns.map((n) => ({ ...n, x: n.x - x0 + 260, y: n.y - y0 })), links: d.links.filter((l) => S.has(l.from) && S.has(l.to)), next: d.next };
+    // inputs: one per outside node feeding the selection, in the order they sit (top to bottom)
+    const yOf = (id: number) => d.nodes.find((n) => n.id === id)?.y ?? 0; srcs.sort((a, b) => yOf(a) - yOf(b));
+    const slot = new Map<number, string>();
+    srcs.forEach((src, i) => { const k = SUB_SLOTS[i]; slot.set(src, k); const sn = d.nodes.find((n) => n.id === src)!;
+      const a = newNode(sg, 'subin', 0, i * 220, { k, kind: outKind(d, src), label: nodeTitle(sn) });
+      for (const l of inL.filter((q) => q.from === src)) sg.links.push({ from: a.id, to: l.to, in: l.in }); });
+    // results: one per card feeding something outside (or the last card when nothing is)
+    let outs = [...new Set(outL.map((l) => l.from))]; outs.sort((a, b) => yOf(a) - yOf(b));
+    if (!outs.length) { const fed = new Set(sg.links.map((l) => l.from)); const last = ns.filter((n) => NODE_BY.get(n.type)?.out && !fed.has(n.id)).sort((a, b) => b.x - a.x)[0]; if (last) outs = [last.id]; }
+    const outIdx = new Map<number, number>();
+    outs.forEach((src, i) => { const sn = ns.find((n) => n.id === src)!; const o = newNode(sg, 'subout', x1 - x0 + 560, i * 220, { label: nodeTitle(sn) }); sg.links.push({ from: src, to: o.id, in: 'a' }); outIdx.set(src, i); });
+    // subOuts() orders results top to bottom: the same order as here
+    d.nodes = d.nodes.filter((n) => !S.has(n.id)); d.links = d.links.filter((l) => !S.has(l.from) && !S.has(l.to));
+    const sub = newNode(d, 'sub', Math.round((x0 + x1) / 2), Math.round((y0 + y1) / 2), { graph: sg }); sub.name = 'Sub-graph';
+    for (const [src, k] of slot) d.links.push({ from: src, to: sub.id, in: k });
+    const picks = new Map<number, number>();
+    for (const l of outL) {
+      const i = outIdx.get(l.from)!;
+      if (i === 0) { d.links.push({ from: sub.id, to: l.to, in: l.in }); continue; }
+      let p = picks.get(i); if (p == null) { const pn = newNode(d, 'subpick', sub.x + 200, sub.y + i * 120, { out: i }); pn.hide = true; d.links.push({ from: sub.id, to: pn.id, in: 'a' }); p = pn.id; picks.set(i, p); }
+      d.links.push({ from: p, to: l.to, in: l.in });
+    }
+    if (d.ties) d.ties = d.ties.filter((t) => t.links.every((k) => d.links.some((l) => linkKey(l) === k)));
+    sel().clear(); sel().add(sub.id); wsel().clear(); host.changed(); render(); host.edit(sub.id);
+  }
+  /** Put a sub-graph's cards back into this graph, linked as they were. */
+  function expandSub(id: number) {
+    const d = host.doc()!; const n = d.nodes.find((x) => x.id === id); const sg = n?.p.graph as GraphDoc | undefined; if (!n || !sg) return;
+    host.touch(); const map = new Map<number, number>(); const inner = sg.nodes.filter((q) => q.type !== 'subin' && q.type !== 'subout');
+    const ix = Math.min(...inner.map((q) => q.x), Infinity), iy = Math.min(...inner.map((q) => q.y), Infinity);
+    for (const q of inner) { const c = newNode(d, q.type, n.x + q.x - (isFinite(ix) ? ix : 0), n.y + q.y - (isFinite(iy) ? iy : 0), JSON.parse(JSON.stringify(q.p))); if (q.name) c.name = q.name; if (q.mute) c.mute = true; if (q.hide) c.hide = true; map.set(q.id, c.id); }
+    const typeOf = (i: number) => sg.nodes.find((q) => q.id === i)?.type;
+    // what an inner node id stands for outside: itself, or (an Input) what is linked into that slot
+    const outer = (i: number): number | undefined => { if (typeOf(i) === 'subin') { const k = sg.nodes.find((q) => q.id === i)!.p.k; return linkInto(d, id, k)?.from; } return map.get(i); };
+    for (const l of sg.links) { if (typeOf(l.to) === 'subout') continue; const f = outer(l.from), t = map.get(l.to); if (f != null && t != null) d.links.push({ from: f, to: t, in: l.in }); }
+    const outs = subOuts(sg); const resultOf = (i: number) => { const o = outs[i] || outs[0]; const l = o && linkInto(sg, o.id, 'a'); return l ? outer(l.from) : undefined; };
+    const picks = d.nodes.filter((q) => q.type === 'subpick' && linkInto(d, q.id, 'a')?.from === id);
+    for (const l of [...d.links]) {
+      if (l.from === id && !picks.some((p) => p.id === l.to)) { const f = resultOf(n.p.out || 0); if (f != null) d.links.push({ from: f, to: l.to, in: l.in }); }
+      const pk = picks.find((p) => p.id === l.from); if (pk) { const f = resultOf(pk.p.out || 0); if (f != null) d.links.push({ from: f, to: l.to, in: l.in }); }
+    }
+    const gone = new Set([id, ...picks.map((p) => p.id)]);
+    d.nodes = d.nodes.filter((q) => !gone.has(q.id)); d.links = d.links.filter((l) => !gone.has(l.from) && !gone.has(l.to));
+    sel().clear(); for (const v of map.values()) sel().add(v); host.changed(); render();
+  }
+  /** Keep a sub-graph for other materials: it shows in the Nodes tab under Sub-graphs. */
+  function saveSub(n: GNode) {
+    const name = (n.name || 'Sub-graph').trim(); const all = savedSubs().filter((q) => q.name !== name);
+    all.push({ name, graph: JSON.parse(JSON.stringify(n.p.graph)) }); setSavedSubs(all);
+    toast(`Saved “${name}” to the Nodes tab (Sub-graphs)`, 'ok');
   }
   /** Ctrl+Shift+G: remove the selected frame, or the innermost frame round each selected card (the cards stay). */
   function ungroup(fid?: number) {
@@ -1000,7 +1078,12 @@ export function createGraphView(host: GraphHost) {
       { label: 'Select what feeds it', key: 'L', run: () => selectLinked(false) }, { label: 'Select what it feeds', key: 'Shift L', run: () => selectLinked(true) },
       { label: 'Find a node…', icon: 'search', key: 'Ctrl F', run: () => findNode(e.clientX, e.clientY) },
       { label: many ? 'Space them out' : 'Space out every node', run: () => spaceOut(many ? [...sel()] : null) },
-      { label: 'Group selected', key: 'Ctrl G', run: group }, { label: 'Ungroup', key: 'Ctrl Shift G', run: () => ungroup(), disabled: !(d.frames || []).length }, { label: 'Unlink its inputs', run: () => { host.touch(); d.links = d.links.filter((l) => l.to !== id); host.changed(); render(); } },
+      { label: 'Group selected', key: 'Ctrl G', run: group }, { label: 'Ungroup', key: 'Ctrl Shift G', run: () => ungroup(), disabled: !(d.frames || []).length },
+      { sep: true },
+      ...(n.type === 'sub' && !many ? [{ label: 'Open the sub-graph', key: 'Ctrl Enter', run: () => host.enter?.(id) }, { label: 'Expand it back into nodes', run: () => expandSub(id) },
+        { label: 'Save to the Nodes tab…', run: () => saveSub(n) }] as MenuItem[] : []),
+      { label: many ? 'Collapse them into a sub-graph' : 'Collapse into a sub-graph', key: 'Ctrl Alt G', run: collapseSub, disabled: n.type === 'output' && !many },
+      { label: 'Unlink its inputs', run: () => { host.touch(); d.links = d.links.filter((l) => l.to !== id); host.changed(); render(); } },
       { sep: true }, { label: many ? 'Delete them' : 'Delete', key: 'Delete', run: removeSelected, disabled: n.type === 'output' && !many }]), e.clientX, e.clientY);
   });
   /** The graph's keys are its own (G here is not the painter's tool key), so menus show them as written. */
@@ -1070,6 +1153,8 @@ export function createGraphView(host: GraphHost) {
     if (k === 'escape') { if (cutArm) armCut(false); else select([]); return true; }
     if (k === 'delete' || k === 'backspace') { removeSelected(); return true; }
     if (mod && k === 'd') { duplicateSelected(); return true; }
+    if (mod && e.altKey && k === 'g') { collapseSub(); return true; }
+    if (mod && k === 'enter') { const id = first(); const n = id != null ? host.doc()?.nodes.find((x) => x.id === id) : null; if (n?.type === 'sub') { host.enter?.(n.id); return true; } }
     if (mod && k === 'g') { if (e.shiftKey) ungroup(); else group(); return true; }
     if (k === 'enter' && first() != null) { host.edit(first()); render(); return true; }
     return false;

@@ -17,6 +17,15 @@ export const NODE_CARDS: NodeCard[] = [
   ...NODES.filter((n) => n.cat === 'Generators' && n.type !== 'gen').map((n) => ({ key: n.type, name: n.label, cat: 'Generators', sub: n.sub || 'Shapes', desc: n.desc, icon: n.icon, ins: n.ins.length > 0, out: true })),
   ...NODES.filter((n) => n.cat !== 'Inputs' && n.cat !== 'Generators').map((n) => ({ key: n.type, name: n.label, cat: n.cat, desc: n.desc, icon: n.icon, ins: n.ins.length > 0, out: !!n.out })),
 ];
+/** Sub-graphs saved from a graph (the card menu's "Save to the Nodes tab"), kept in `sp.graph.subs`; their key is "sub:<name>". */
+export interface SavedSub { name: string; graph: GraphDoc }
+export const savedSubs = (): SavedSub[] => { try { const v = JSON.parse(localStorage.getItem('sp.graph.subs') || '[]'); return Array.isArray(v) ? v : []; } catch { return []; } };
+export function setSavedSubs(v: SavedSub[]) { try { localStorage.setItem('sp.graph.subs', JSON.stringify(v)); } catch { /* */ } syncSubCards(); window.dispatchEvent(new Event('sp-subs')); }
+function syncSubCards() {
+  for (let i = NODE_CARDS.length - 1; i >= 0; i--) if (NODE_CARDS[i].key.startsWith('sub:')) NODE_CARDS.splice(i, 1);
+  for (const q of savedSubs()) NODE_CARDS.push({ key: 'sub:' + q.name, name: q.name, cat: 'Sub', desc: 'Your sub-graph (right-click to remove it from the list)', icon: 'nodes', ins: q.graph.nodes.some((n) => n.type === 'subin'), out: true });
+}
+syncSubCards();
 export const NODE_MIME = 'application/x-sp-node';
 /** The categories down the library's left side (generators split into patterns and noises). */
 /** Favorites (starred with a right-click) and the nodes added last, kept in `sp.graph.fav` and `sp.graph.recent`. */
@@ -45,6 +54,7 @@ const CATS: { id: string; label: string; icon: string; test: (c: NodeCard) => bo
   { id: 'Filters', label: 'Filters', icon: 'filter', test: (c) => c.cat === 'Filters' },
   { id: 'Blend', label: 'Blending', icon: 'paintLayer', test: (c) => c.cat === 'Blend' },
   { id: 'Output', label: 'Output', icon: 'sphere', test: (c) => c.cat === 'Output' },
+  { id: 'Sub', label: 'Sub-graphs', icon: 'nodes', test: (c) => c.cat === 'Sub' },
 ];
 
 // ---------------------------------------------------------------- pictures
@@ -55,10 +65,12 @@ export function nodePic(key: string): string | null {
   const c = pics.get(key); if (c !== undefined) return c || null;
   let url = '';
   try {
-    if (['image', 'output', 'material'].includes(key)) { pics.set(key, ''); return null; }
+    if (['image', 'output', 'material', 'sub', 'subin', 'subout', 'subpick'].includes(key)) { pics.set(key, ''); return null; }
     const d: GraphDoc = { nodes: [], links: [], next: 1 };
     let n;
     if (key.startsWith('gen:')) n = newNode(d, 'gen', 0, 0, { gen: { id: key.slice(4), p: genDefaults(key.slice(4)) } });
+    else if (key.startsWith('sub:')) { const q = savedSubs().find((x) => x.name === key.slice(4)); if (!q) { pics.set(key, ''); return null; }
+      const src = newNode(d, 'gen', 0, 0, { gen: { id: 'clouds', p: genDefaults('clouds') } }); n = newNode(d, 'sub', 0, 0, { graph: q.graph }); d.links.push({ from: src.id, to: n.id, in: 'in1' }); }
     else {
       const src = newNode(d, 'gen', 0, 0, { gen: { id: 'clouds', p: genDefaults('clouds') } });
       const col = newNode(d, 'gradmap', 0, 0, { stops: [[0, '#1f2c4a'], [0.5, '#b0623a'], [1, '#f0d9a0']] });
@@ -85,6 +97,7 @@ export function createNodeLibrary(add: (key: string) => void) {
   const search = h('input.nl-q', { type: 'search', placeholder: 'Search nodes', 'aria-label': 'Search nodes' }) as HTMLInputElement;
   const cats = h('div.nl-cats', { role: 'listbox', 'aria-label': 'Categories' }); const grid = h('div.nl-grid');
   const el = h('div.nl', {}, h('div.nl-top', {}, h('span', { html: icon('search', 13) }), search), h('div.nl-body', {}, cats, grid));
+  window.addEventListener('sp-subs', () => { for (const k of [...pics.keys()]) if (k.startsWith('sub:')) pics.delete(k); if (el.isConnected) draw(); });
   const draw = () => {
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
     const C = CATS.find((x) => x.id === cat) || CATS[0];
@@ -95,7 +108,7 @@ export function createNodeLibrary(add: (key: string) => void) {
     grid.replaceChildren(...(list.length ? list.map((c) => {
       const b = h('div.nl-it' + (isFav(c.key) ? '.fav' : ''), { role: 'button', tabindex: 0, draggable: 'true', title: `${c.name}\n${c.desc}\nClick to add, or drag it into the graph · the star (or right-click): ${isFav(c.key) ? 'remove from' : 'add to'} Favorites` }, picEl(c), h('span', { text: c.name }), starBtn(c.key, draw));
       b.addEventListener('click', () => { noteUsed(c.key); add(c.key); });
-      b.addEventListener('contextmenu', (e) => { e.preventDefault(); toggleFav(c.key); draw(); });
+      b.addEventListener('contextmenu', (e) => { e.preventDefault(); if (c.key.startsWith('sub:')) { setSavedSubs(savedSubs().filter((x) => 'sub:' + x.name !== c.key)); return; } toggleFav(c.key); draw(); });
       b.addEventListener('dragstart', (e) => { noteUsed(c.key); e.dataTransfer!.setData(NODE_MIME, c.key); e.dataTransfer!.effectAllowed = 'copy'; });
       return b;
     }) : [h('div.nl-none', { text: 'No node called “' + q + '”' })]));

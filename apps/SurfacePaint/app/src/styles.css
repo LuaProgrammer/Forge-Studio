@@ -2034,3 +2034,9 @@ body.is-busy, body.is-busy * { cursor: progress !important; }
 .gx-node.slow { box-shadow: 0 0 0 2px #d9a441; } .gx-node.slow .gx-ms { background: #d9a441; color: #1a1a1a; font-weight: 600; }
 .gx-node.slower { box-shadow: 0 0 0 2px #e0553d; } .gx-node.slower .gx-ms { background: #e0553d; color: #fff; font-weight: 600; }
 .gx-timeb.on { color: var(--accent-hi); }
+
+/* sub-graphs: the way back up in the graph's header, and the open button on a Sub-graph card */
+.gx-up { border: 0; background: none; color: var(--accent-hi); font: inherit; font-weight: 600; padding: 2px 4px; border-radius: 3px; cursor: pointer; }
+.gx-up:hover { background: rgba(255,255,255,.07); text-decoration: underline; } .gx-sep { opacity: .5; }
+.gx-open { border: 0; background: var(--accent); color: #fff; width: 18px; height: 18px; border-radius: 3px; display: inline-flex; align-items: center; justify-content: center; padding: 0; flex: none; opacity: 1 !important; }
+.gx-open:hover { filter: brightness(1.2); }
