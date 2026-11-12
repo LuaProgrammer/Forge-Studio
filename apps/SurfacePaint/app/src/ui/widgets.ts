@@ -421,13 +421,14 @@ document.addEventListener('click', (e) => {
 }, true);
 
 // ---------------------------------------------------------------- help tips
-/** A small ⓘ-style question mark: resting the mouse on it (or focusing it) shows a longer explanation. */
-export function helpTip(html: string, title = '') {
-  const b = h('button.helptip', { type: 'button', 'aria-label': 'What is this?' + (title ? ' ' + title : ''), html: icon('help', 14) });
+/** A small ⓘ-style question mark: resting the mouse on it (or focusing it) shows a longer explanation. With a
+ *  `label` it reads "How to use ?" and so on; `html` can also build the content (tips, keyRows). */
+export function helpTip(html: string | (() => HTMLElement), title = '', label = '') {
+  const b = h('button.helptip' + (label ? '.labeled' : ''), { type: 'button', 'aria-label': (label || 'What is this?') + (title ? ' ' + title : ''), html: (label ? `<span>${label}</span>` : '') + icon('help', 14) });
   let pop: HTMLElement | null = null;
   const open = () => {
     if (pop) return;
-    pop = h('div.helptip-pop', { role: 'tooltip' }, title ? h('b', { text: title }) : '', h('div', { html: rich(html) }));
+    pop = h('div.helptip-pop' + (typeof html === 'string' ? '' : '.wide'), { role: 'tooltip' }, title ? h('b', { text: title }) : '', typeof html === 'string' ? h('div', { html: rich(html) }) : html());
     document.body.appendChild(pop);
     const r = b.getBoundingClientRect(); const w = pop.offsetWidth, ph = pop.offsetHeight;
     let x = r.left - w - 8; if (x < 6) x = Math.min(innerWidth - w - 6, r.right + 8);

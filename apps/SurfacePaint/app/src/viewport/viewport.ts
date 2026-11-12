@@ -278,12 +278,25 @@ export const updateSymPlane = () => updateSymVisuals();
 
 const pathGroup = new THREE.Group(); modelMesh.add(pathGroup);
 const anchorGeo = new THREE.SphereGeometry(1, 14, 10);
-// paths are drawn twice: solid where visible, faint where the model hides them (so you can tell which side you edit)
+// paths, their points and the preview are depth tested: the model hides whatever is on its far side (no x-ray)
 const mk = (color: number, depth: boolean, opacity: number) => new THREE.MeshBasicMaterial({ color, depthTest: depth, depthWrite: false, transparent: true, opacity });
-const anchorMat = mk(0x4f8fe6, true, 1), anchorSharpMat = mk(0xffffff, true, 1), anchorHoverMat = mk(0xffb547, true, 1), anchorHidden = mk(0x4f8fe6, false, 0.22);
-const ghostMat = mk(0xffb547, false, 0.75);
+const anchorMat = mk(0x4f8fe6, true, 1), anchorSharpMat = mk(0xffffff, true, 1), anchorHoverMat = mk(0xffb547, true, 1);
+const ghostMat = mk(0xffb547, true, 0.85);
 const lineFront = new THREE.LineBasicMaterial({ color: 0x6aa7ff, transparent: true, opacity: 0.95, depthWrite: false });
-const lineBack = new THREE.LineBasicMaterial({ color: 0x6aa7ff, transparent: true, opacity: 0.18, depthTest: false, depthWrite: false });
+/** The next segment, from the last point to the cursor (dashed, like Substance's pen preview). */
+const previewMat = new THREE.LineDashedMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, depthWrite: false, dashSize: 1, gapSize: 1 });
+const previewLine = new THREE.Line(new THREE.BufferGeometry(), previewMat); previewLine.renderOrder = 20; previewLine.frustumCulled = false; previewLine.visible = false;
+/** Where the next point would go (model space), or null when no preview shows. */
+let previewAt: { p: THREE.Vector3; n: THREE.Vector3 } | null = null;
+// the Path tool's cursor: a two-toned Bézier pen nib (hot spot at its tip), with a + over a line and a ring over a closable first point
+const penSvg = (badge: string) => `<svg xmlns='http://www.w3.org/2000/svg' width='26' height='26' viewBox='0 0 26 26'>`
+  + `<path d='M2 2 L6.5 15 L11 18.5 L18.5 11 L15 6.5 Z' fill='white' stroke='black' stroke-width='1.3' stroke-linejoin='round'/>`
+  + `<path d='M2 2 L6.5 15 L11 18.5 L8.6 8.6 Z' fill='%23333'/><path d='M2 2 L8.6 8.6' stroke='black' stroke-width='1.1'/><circle cx='8.6' cy='8.6' r='1.6' fill='white' stroke='black' stroke-width='1'/>`
+  + `<path d='M11 18.5 L13.5 21 L21 13.5 L18.5 11 Z' fill='%234f8fe6' stroke='black' stroke-width='1.1' stroke-linejoin='round'/>${badge}</svg>`;
+const penCur = (badge = '') => `url("data:image/svg+xml,${penSvg(badge).replace(/</g, '%3C').replace(/>/g, '%3E').replace(/"/g, "'")}") 2 2, crosshair`;
+const PEN = penCur(), PEN_ADD = penCur(`<path d='M18 21h7M21.5 17.5v7' stroke='black' stroke-width='3'/><path d='M18 21h7M21.5 17.5v7' stroke='white' stroke-width='1.4'/>`),
+  PEN_CLOSE = penCur(`<circle cx='21' cy='21' r='3.6' fill='none' stroke='black' stroke-width='3'/><circle cx='21' cy='21' r='3.6' fill='none' stroke='%23ffb547' stroke-width='1.5'/>`);
+export const PATH_CURSORS = { PEN, PEN_ADD, PEN_CLOSE };
 const otherFront = new THREE.LineBasicMaterial({ color: 0xb0b0b0, transparent: true, opacity: 0.55, depthWrite: false });
 const otherHover = new THREE.LineBasicMaterial({ color: 0xffb547, transparent: true, opacity: 0.95, depthWrite: false });
 const ghost = new THREE.Mesh(anchorGeo, ghostMat); ghost.renderOrder = 22; ghost.visible = false;
@@ -309,7 +322,7 @@ function addLine(pts: THREE.Vector3[], front: THREE.Material, back: THREE.Materi
   if (back) { const l2 = new THREE.Line(geo, back); l2.renderOrder = 18; l2.frustumCulled = false; pathGroup.add(l2); }
 }
 function rebuildPathVisual() {
-  for (const m of [...pathGroup.children]) { pathGroup.remove(m); if ((m as any).isLine) (m as THREE.Line).geometry.dispose(); }
+  for (const m of [...pathGroup.children]) { pathGroup.remove(m); if ((m as any).isLine && m !== previewLine) (m as THREE.Line).geometry.dispose(); }
   pathGroup.visible = S.tool === 'path' && S.mode !== 'bake';
   if (!M.model || !pathGroup.visible) { requestRender(); return; }
   const r = (0.02 * (PREFS.pointSize || 1)) / (modelScale() || 1);
@@ -321,10 +334,10 @@ function rebuildPathVisual() {
   path.anchors.forEach((a, i) => {
     const hov = i === pathHover.anchor; const sc = (a.sharp ? r * 0.85 : r) * (hov ? 1.45 : 1);
     const m = new THREE.Mesh(anchorGeo, hov ? anchorHoverMat : a.sharp ? anchorSharpMat : anchorMat); m.scale.setScalar(sc); m.position.copy(a.p); m.renderOrder = 21; pathGroup.add(m);
-    const hm = new THREE.Mesh(anchorGeo, anchorHidden); hm.scale.setScalar(sc); hm.position.copy(a.p); hm.renderOrder = 17; pathGroup.add(hm);
   });
   const pts = pathCurve();
-  if (pts.length > 1) addLine(surfacePts(pts), lineFront, lineBack);
+  if (pts.length > 1) addLine(surfacePts(pts), lineFront, null);
+  pathGroup.add(previewLine); drawPreview();
   drawXform();
   ghost.visible = pathHover.seg >= 0 && !!pathHover.at;
   if (ghost.visible) { ghost.position.copy(pathHover.at!); ghost.scale.setScalar(r * 0.75); }
@@ -362,7 +375,35 @@ function setPathHover(x: number, y: number) {
     Object.assign(pathHover, h); rebuildPathVisual();
   }
   const xh = S.tool === 'path' ? xformHit(x, y) : null;
-  canvas.style.cursor = S.tool !== 'path' ? '' : xh ? XF_CURSOR[xh] : arcPlace.on ? 'crosshair' : h.anchor >= 0 ? 'grab' : h.seg >= 0 ? (arcOf() ? 'move' : 'copy') : h.other ? 'pointer' : '';
+  const closable = h.anchor === 0 && canClose();
+  setPreview(S.tool === 'path' && !xh && !arcPlace.on && !xsel.on && h.anchor < 0 && h.seg < 0 && !h.other ? x : null, y);
+  canvas.style.cursor = S.tool !== 'path' ? '' : xh ? XF_CURSOR[xh] : arcPlace.on ? 'crosshair' : closable ? PEN_CLOSE : h.anchor >= 0 ? 'grab' : h.seg >= 0 ? (arcOf() ? 'move' : PEN_ADD) : h.other ? 'pointer' : PEN;
+}
+/** The open path being drawn can take its next point (it is not closed or an arc). */
+const canGrow = () => path.anchors.length >= 1 && !S.path.closed && !arcOf();
+/** Clicking the first point would close the path. */
+const canClose = () => path.anchors.length >= 3 && !S.path.closed && !arcOf();
+/** Move the next-segment preview to the model under (x, y); null x hides it. */
+function setPreview(x: number | null, y: number) {
+  let at: typeof previewAt = null;
+  if (x != null && canGrow() && M.model && S.mode !== 'bake') { const sp = S.snap.on ? snapScreen(x, y) : { x, y }; const hit = raycastAt(sp.x, sp.y); if (hit) at = { p: hit.local.clone(), n: hit.n.clone() }; }
+  if (!at && !previewAt) return;
+  previewAt = at; drawPreview(); requestRender();
+}
+function drawPreview() {
+  previewLine.visible = false;
+  if (!previewAt || !canGrow() || S.tool !== 'path') return;
+  const A = [...path.anchors, { p: previewAt.p, n: previewAt.n, sharp: false }] as Anchor[];
+  const segs = pathSegments(A, false); const last = segs[segs.length - 1]; if (!last || last.length < 2) return;
+  const pts = surfacePts(last);
+  previewLine.geometry.dispose(); previewLine.geometry = new THREE.BufferGeometry().setFromPoints(pts); previewLine.computeLineDistances();
+  const d = 0.012 / (modelScale() || 1); previewMat.dashSize = d; previewMat.gapSize = d * 0.8;
+  previewLine.visible = true;
+}
+/** Delete / Backspace in the Path tool: the point under the cursor, or else the last one. */
+export function deletePathPoint() {
+  const i = pathHover.anchor >= 0 && pathHover.anchor < path.anchors.length ? pathHover.anchor : path.anchors.length - 1; if (i < 0) return;
+  const b = pathSnap(); path.anchors.splice(i, 1); pathHover.anchor = -1; bus.emit('path'); commitPathEdit(b, 'delete path point'); rebuildPathVisual();
 }
 let pathBefore: Anchor[] | null = null;
 
@@ -484,9 +525,9 @@ function geoClick(x: number, y: number, shift: boolean) {
   geoKey = ''; geoHover(x, y);
 }
 bus.on('geo', () => { geoKey = ''; });
-bus.on('tool', () => { pathHover.anchor = -1; pathHover.seg = -1; pathHover.at = null; pathHover.other = null; showPolyFaces(null); polyHoverKey = ''; geoKey = ''; showTip(null); rebuildPathVisual(); });
+bus.on('tool', () => { pathHover.anchor = -1; pathHover.seg = -1; pathHover.at = null; pathHover.other = null; previewAt = null; if (canvas) canvas.style.cursor = S.tool === 'path' ? PEN : ''; showPolyFaces(null); polyHoverKey = ''; geoKey = ''; showTip(null); rebuildPathVisual(); });
 bus.on('paths', () => rebuildPathVisual());
-function applyPrefColors() { lineFront.color.set(PREFS.pathColor); lineBack.color.set(PREFS.pathColor); anchorMat.color.set(PREFS.pointColor || PREFS.pathColor); anchorHidden.color.set(PREFS.pointColor || PREFS.pathColor); wireMat.opacity = PREFS.wireOpacity; wireMat.color.set(PREFS.wireColor || '#0b0b0b');
+function applyPrefColors() { lineFront.color.set(PREFS.pathColor); anchorMat.color.set(PREFS.pointColor || PREFS.pathColor); wireMat.opacity = PREFS.wireOpacity; wireMat.color.set(PREFS.wireColor || '#0b0b0b');
   if (v2.lines) { const lm = v2.lines.material as THREE.LineBasicMaterial; lm.color.set(PREFS.uvColor || '#ffffff'); lm.opacity = PREFS.uvOpacity ?? 0.22; }
   // mirrored / radial copies of the cursor take the symmetry color
   const sc = new THREE.Color(PREFS.symColor || '#8db8ff').lerp(new THREE.Color(1, 1, 1), 0.25);
@@ -951,7 +992,7 @@ function onPointerDown(e: PointerEvent) {
       // drag a box for the arc's ellipse (a click gives a default-sized one)
       gesture = { kind: 'arcbox', id: e.pointerId, x, y, sx: x, sy: y }; canvas.setPointerCapture(e.pointerId); drawArcBox(x, y, x, y); return;
     }
-    const pk = pathPick(x, y); pathBefore = pathSnap();
+    const pk = pathPick(x, y); pathBefore = pathSnap(); previewAt = null; previewLine.visible = false;
     const isArc = !!arcOf();
     if (isArc && pk.anchor >= 0) { gesture = { kind: 'anchor', idx: pk.anchor, id: e.pointerId }; pathGate.dragging = true; canvas.setPointerCapture(e.pointerId); canvas.style.cursor = 'grabbing'; return; }
     if (isArc && pk.seg >= 0 && pk.at) {
@@ -960,7 +1001,7 @@ function onPointerDown(e: PointerEvent) {
       gesture = { kind: 'movepath', id: e.pointerId }; pathGate.dragging = true; movePrev = hit.local.clone(); canvas.setPointerCapture(e.pointerId); canvas.style.cursor = 'move'; return;
     }
     // back on the first point of an open path (3 points or more): it closes, and stays selected to edit (like a pen tool)
-    if (pk.anchor === 0 && path.anchors.length >= 3 && !S.path.closed && !e.shiftKey && !(e.ctrlKey || e.metaKey) && !isArc) {
+    if (pk.anchor === 0 && canClose() && !e.shiftKey && !(e.ctrlKey || e.metaKey)) {
       const ps = pathEdit.ps;
       S.path.closed = true; if (ps) { pathEdit.fresh = false; schedulePaths(pathEdit.layer); }   // the path takes it with its settings (one undo step)
       bus.emit('path'); commitPathEdit(pathBefore, 'close path'); pathBefore = null;
@@ -1232,7 +1273,7 @@ export function initViewport(cv: HTMLCanvasElement) {
   canvas.addEventListener('pointerleave', () => { endPick(); setNotice(null); });
   canvas.addEventListener('pointerup', onPointerUp);
   canvas.addEventListener('pointercancel', onPointerUp);
-  canvas.addEventListener('pointerleave', () => { showTip(null); if (!gesture) { hideRings(); if (!polySel) showPolyFaces(null); polyHoverKey = ''; geoKey = ''; requestRender(); } });
+  canvas.addEventListener('pointerleave', () => { showTip(null); if (previewAt) { previewAt = null; previewLine.visible = false; requestRender(); } if (!gesture) { hideRings(); if (!polySel) showPolyFaces(null); polyHoverKey = ''; geoKey = ''; requestRender(); } });
   bus.on('texset-switch', () => { showPolyFaces(null); polyHoverKey = ''; geoKey = ''; });
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   new ResizeObserver(resize).observe(canvas);

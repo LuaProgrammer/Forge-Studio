@@ -1080,6 +1080,12 @@ canvas.bk-ic { width: 16px !important; height: 16px !important; }
 .helptip:hover, .helptip:focus-visible { color: var(--accent-hi); }
 .helptip-pop { position: fixed; z-index: 95; width: 290px; padding: 10px 12px; background: #1d1d1d; border: 1px solid var(--line-2); border-radius: 4px; box-shadow: 0 10px 30px rgba(0,0,0,.6); font-size: 12px; line-height: 1.5; color: var(--text); pointer-events: none; }
 .helptip-pop > b { display: block; margin-bottom: 4px; color: var(--text-hi); }
+.helptip.labeled { display: inline-flex; gap: 4px; width: auto; height: 20px; padding: 0 4px; border-radius: 3px; font: inherit; font-size: 12px; }
+.helptip.labeled:hover, .helptip.labeled:focus-visible { background: rgba(255,255,255,.05); }
+.helptip-pop.wide { width: 330px; }
+.helptip-pop .tips-l { margin: 2px 0 8px; padding-left: 16px; } .helptip-pop .tips-l li { margin: 2px 0; }
+.helptip-pop .keyrows { margin: 0; }
+.path-howto { display: flex; justify-content: flex-start; margin: -2px 0 4px -4px; }
 .helptip-pop p b { color: var(--text-hi); }
 .helptip-pop p { margin: 0 0 6px; } .helptip-pop p:last-child { margin: 0; }
 .slot.nothumb { grid-template-columns: minmax(0, 1fr) auto auto; }

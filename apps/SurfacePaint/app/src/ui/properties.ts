@@ -349,10 +349,17 @@ function toolSection() {
   const P = S.path; const kids: (HTMLElement | null)[] = [];
   if (S.tool === 'path') {
     const live = canLivePath() || !!pathEdit.ps; const list = layerPaths(); const onMask = S.target === 'mask' || activeLayer()?.type === 'fill';
-    kids.push(sub('Paths'),
-      note(!live ? 'Select a paint layer, a fill layer or a mask to draw paths on it.'
-        : 'Click the model to place points: the stroke appears as you go and stays live. Drag a point to move it, click <b>on the line</b> to add one, <b>Alt-click</b> a point to switch it between curve and corner, <b>Ctrl-click</b> to delete it, <b>Shift-drag</b> the line to move the whole path. Change the brush, alpha or material while a path is selected to restyle it. Click the <b>first point</b> to close it. <b>Enter</b> finishes; click a path (here or on the model) to edit it again: an open one carries on from its last point.' +
-          (onMask ? ' On a mask it paints white or black (Mask value); erase paths paint black.' : ' Brush strokes on this layer go over it and the eraser removes it; it stays movable until you <b>Bake</b> it.'), 'dim'),
+    const howTo = () => h('div', {},
+      tips(['<b>Click</b> the model to place points: a dashed preview shows the next stretch of curve.',
+        '<b>Enter</b> finishes the path. It stays live; <b>click its line</b> to edit it again and carry on from its last point.',
+        'Hover the <b>first point</b> (it turns orange) and click to close the loop.',
+        'Click <b>on the line</b> to add a point; drag points to reshape.',
+        'Down to two points, a closed path opens again and you can keep drawing.',
+        'Change the brush, alpha or material while a path is selected to restyle it.',
+        onMask ? 'On a mask it paints white or black (Mask value); erase paths paint black.' : 'Brush strokes on this layer go over it and the eraser removes it, until you <b>Bake</b> it.']),
+      keyRows([['Alt+click', 'point: curve / corner'], ['Ctrl+click', 'delete a point'], ['Delete', 'point under the cursor, else the last'], ['Shift+drag', 'the line: move the whole path'], ['Enter', 'finish'], ['Esc', 'let go']]));
+    kids.push(h('div.row.between', {}, sub('Paths'), live ? helpTip(howTo, 'Path tool', 'How to use') : null),
+      !live ? note('Select a paint layer, a fill layer or a mask to draw paths on it.', 'dim') : null,
       list.length ? h('div.pathlist', {}, ...list.map((ps, i) => h('div.path-it.pi' + (ps === pathEdit.ps ? '.on' : ''), { onclick: () => selectPath(ps === pathEdit.ps ? null : ps) },
         h('button.eye', { type: 'button', title: ps.visible ? 'Hide' : 'Show', html: icon(ps.visible ? 'eye' : 'eyeOff', 13), onclick: (e: MouseEvent) => { e.stopPropagation(); if (e.altKey) { const ps0 = layerPaths(); const only = ps0.every((x) => x.visible === (x === ps)); for (const x of ps0) if (x.visible !== (only ? true : x === ps)) togglePathVisible(x); } else togglePathVisible(ps); } }),
         h('span.path-sw', { style: { background: ps.opts.erase ? 'repeating-linear-gradient(45deg,#555 0 3px,#222 3px 6px)' : onMask ? `rgb(${Math.round((ps.brush.maskValue ?? 1) * 255)},${Math.round((ps.brush.maskValue ?? 1) * 255)},${Math.round((ps.brush.maskValue ?? 1) * 255)})` : ps.ch.color.on ? ps.ch.color.v : '#666' } }),

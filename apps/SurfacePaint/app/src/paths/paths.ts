@@ -370,6 +370,8 @@ pathHooks.select = (ps: PathStroke | null) => {
 
 /** Called when the editor's points change. Starts a live path on a paint layer once there are two points. */
 export function onPathChanged() {
+  // a closed path that drops under three points is a line again: open, and drawing carries on from its last point
+  if (S.path.closed && path.anchors.length < 3 && !arcOf()) S.path.closed = false;
   if (!pathEdit.ps && canLivePath() && path.anchors.length >= 2) {
     const home = currentHome(true);
     if (home) {

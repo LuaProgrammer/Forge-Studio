@@ -331,6 +331,9 @@ With 3 points or more, click back on the first point to **close** the path (ther
 Tool 3. Paths are live on paint layers and in masks, like Substance's paint along path: what you draw shows on the model while you edit, and moving a point repaints it. Paint and erase over them freely; **Bake** turns a path into ordinary paint.
 
 - Click the model to add points; drag points to move them (they turn orange under the cursor).
+- **How it flows** (like Substance's pen): press **3**; the cursor becomes a two-toned pen. Click the model for the first point; a **dashed preview** shows the next stretch of curve as you move. Each click adds a point. **Enter** finishes: the points go away and the path stays live. Click its line to bring the points back and carry on from the last one. Hover the **first point** (it turns orange, the pen shows a ring, the preview stops) and click to close the loop; points can still be added on its line. Delete points until only two are left and a closed path opens again, so you can keep drawing from its last point. Click the model when no path is selected to start a new one.
+- **Delete** / **Backspace** removes the point under the cursor, or else the last point.
+- The Path section's **How to use** (hover the ?) lists all of this and the keys.
 - Click on the line to insert a point, then drag it to bend the curve. **Alt+click** a point to switch it between a curve and a sharp corner (hold Alt over it for a hint), Ctrl-click to delete it, Shift-drag the line to move the whole path.
 - **Path type** (a dropdown with icons, for the selected path; the tool's tab shows the pen icon):
   - **Paint**: the brush and its alpha as one stroke along the path (taper start / end).
@@ -342,7 +345,7 @@ Tool 3. Paths are live on paint layers and in masks, like Substance's paint alon
 - **Path material**: chips choose the channels the path paints (color, height, rough, metal, emissive, opacity). Each channel is a plain value or a **picture** (click or drop one on it: a Library map, an alpha, a decal or a file from your PC), tiled over the texture (*Picture tiling*). The **Alpha** slot takes any picture too, also a file from your PC; pictures from your PC are saved inside the project.
 - While a path is selected, changing the brush size, shape, material or the path settings restyles it.
 - Enter (or Done) finishes the path. Click any path's line later to edit it again; the Tool section lists the layer's paths with show/hide and delete.
-- Parts of a path behind the model are drawn faintly, so you can tell which side you are editing.
+- Paths, their points and the preview are hidden where the model covers them (no x-ray): you only see the side you are working on.
 - The Stroke options: *Draw along the line* (brush dabs, with dash, gap and tapers), *Closed loop*, *Fill the inside* (fills the closed shape with the current material or mask value) and *Erase along the path* (removes paint, or paints black in a mask, wherever the path goes, and stays live too).
 - Every change can be undone.
 

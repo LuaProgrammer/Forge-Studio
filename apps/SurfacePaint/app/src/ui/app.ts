@@ -24,7 +24,7 @@ import { arcPlace, sunDirection, setSunDirection } from '../viewport/viewport';
 import { path as pathData } from '../painting/stroke';
 import { cameraPresets, applyCameraPreset, saveCameraPreset, deleteCameraPreset, renameCameraPreset, thumbnailCamera, setThumbnailCamera } from '../viewport/campresets';
 import { projectCams, projectKind } from '../library/previewmodels';
-import { getSplit, setSplit } from '../viewport/viewport';
+import { getSplit, setSplit, deletePathPoint } from '../viewport/viewport';
 import { VIEWS, setAlt, frameModel, setViewMode, frame2D, viewRects, swapViews, resetCameraAngle, setNav, navMode, setSpace } from '../viewport/viewport';
 import { isOnline, api } from '../io/api';
 import { library } from '../io/library';
@@ -769,7 +769,7 @@ function setupShortcuts(canvas: HTMLCanvasElement) {
     { id: 'path.done', label: 'Path: finish', group: 'Tools', keys: ['Enter'], run: () => (pathEdit.ps || canLivePath() ? finishPath() : applyPath()), when: pathTool },
     { id: 'path.clear', label: 'Path: let go / clear', group: 'Tools', keys: ['Escape'], run: () => { if (xsel.on) clearXform(); else if (arcPlace.on) { arcPlace.on = false; bus.emit('paths'); } else finishPath(); }, when: pathTool },
     { id: 'path.selectall', label: 'Path: select all points (transform box)', group: 'Tools', keys: ['Ctrl+A'], run: () => { if (!selectAllPoints()) toast('Place at least two points first'); }, when: () => pathTool() && pathData.anchors.length > 0 },
-    { id: 'path.removelast', label: 'Path: remove last point', group: 'Tools', keys: ['Backspace', 'Delete'], run: () => removeLastPathPoint(), when: pathTool },
+    { id: 'path.removelast', label: 'Path: delete point (under the cursor, else the last)', group: 'Tools', keys: ['Backspace', 'Delete'], run: () => deletePathPoint(), when: pathTool },
     { id: 'view.split', label: '2D and 3D views', group: 'View', keys: ['F1'], run: () => setViewMode('split') },
     { id: 'view.3d', label: '3D view only', group: 'View', keys: ['F3'], run: () => setViewMode('3d') },
     { id: 'view.2d', label: '2D view only', group: 'View', keys: ['F2'], run: () => setViewMode('2d') },
