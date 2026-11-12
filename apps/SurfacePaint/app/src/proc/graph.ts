@@ -187,6 +187,74 @@ const PATX_NODES: GNodeDef[] = [
   px('chevron', 'Chevron', 6, 'Zigzag stripes (chevrons)', [num('spec', 'Steepness', 0.3, 0, 1), num('size', 'Width', 0.5, 0.02, 1), num('soft', 'Softness', 0.1, 0, 1)]),
 ];
 
+// ---- Flood fill and its mappers, more generators (Designer, Material Maker), shape effects, more filters, and our own
+const FF_OUTS = ['Random gray', 'Random color', 'Gradient', 'Box size', 'Box center (red / green)', 'Pattern in each shape'];
+const ffParams = (def: number): PSpec[] => [sel('out', 'Gives', def, FF_OUTS.map((l, v) => ({ v, l }))),
+  num('lumRnd', 'Luminance random', 1, 0, 1, { show: (p) => p.out === 0 || p.out === 5, title: 'How far the grays (or the pattern’s brightness) vary between shapes' }),
+  num('ang', 'Angle', 0, 0, 360, { show: (p) => p.out === 2 }), num('angRnd', 'Angle random', 0, 0, 1, { show: (p) => p.out === 2 }),
+  num('rotRnd', 'Rotation random', 0, 0, 1, { show: (p) => p.out === 5 }), num('scaleRnd', 'Scale random', 0, 0, 1, { show: (p) => p.out === 5 }),
+  { k: 'keep', label: 'Keep the pattern’s proportions', kind: 'bool', def: true, show: (p) => p.out === 5, title: 'Off: the pattern is stretched to each shape’s box' } as PSpec, seed()];
+const ffBuild = (g: Graph, i: Record<string, number | undefined>, p: Record<string, any>) => g.floodFill(grey(g, i.a, 0), p.out ?? 0, { ang: p.ang, angRnd: p.angRnd, rotRnd: p.rotRnd, scaleRnd: p.scaleRnd, keep: p.keep, lumRnd: p.lumRnd, seed: p.seed }, i.p);
+const FF_DESC = 'Finds every separate light shape (as in Designer, the shapes must be apart: black between them) and gives each one its own ';
+const FLOOD_NODES: GNodeDef[] = [
+  { type: 'floodfill', label: 'Flood fill', cat: 'Filters', icon: 'gen', desc: FF_DESC + 'random gray, color, gradient, size or a pattern: the step that makes tiles, stones and planks each look different',
+    ins: [{ k: 'a', label: 'Shapes', kind: 'gray' }, { k: 'p', label: 'Pattern', kind: 'any', opt: true }], out: 'same', params: ffParams(0), build: ffBuild },
+  { type: 'ffgradient', label: 'Flood fill to gradient', cat: 'Filters', icon: 'gen', desc: FF_DESC + 'gradient, at an angle that can vary: for slopes of tiles and stones (into a height blend)',
+    ins: [{ k: 'a', label: 'Shapes', kind: 'gray' }], out: 'gray', params: ffParams(2), build: ffBuild },
+  { type: 'ffmapper', label: 'Flood fill mapper', cat: 'Filters', icon: 'gen', desc: FF_DESC + 'copy of the Pattern, fitted into its box, turned and sized at random',
+    ins: [{ k: 'a', label: 'Shapes', kind: 'gray' }, { k: 'p', label: 'Pattern', kind: 'any', opt: true }], out: 'same', params: ffParams(5), build: ffBuild },
+];
+const gx = (type: string, label: string, mode: number, sub: string, desc: string, params: PSpec[], out: Sock = 'gray', colors?: (p: any) => string[]): GNodeDef => ({ type, label, cat: 'Generators', sub, icon: sub === 'Noises' ? 'gen' : 'grid', desc, ins: [], out,
+  params: [...params, seed()], build: (g, _i, p) => g.genx(mode, p, colors?.(p)) });
+const GENX_NODES: GNodeDef[] = [
+  gx('fibers', 'Fibers', 0, 'Patterns', 'Thin curving fibers every way: paper, felt, hair, straw', [int('count', 'Density', 12, 1, 64), num('len', 'Length', 2, 0.3, 4, { title: 'In grid cells' }), num('size', 'Thickness', 0.4, 0.05, 2), num('spec', 'Curl', 0.3, 0, 1), num('spread', 'Directions', 0.75, 0, 0.75, { title: '0: mostly one way, up to every way' }), num('angle', 'Angle', 0, 0, 360)]),
+  gx('fur', 'Fur', 1, 'Patterns', 'Short tapered strands lying one way: fur, grass, brushed strokes', [int('count', 'Density', 10, 1, 64), num('len', 'Length', 1.5, 0.3, 4), num('size', 'Thickness', 0.8, 0.05, 2), num('spec', 'Curl', 0.2, 0, 1), num('angle', 'Angle', 90, 0, 360), num('spread', 'Angle random', 0.6, 0, 3.14)]),
+  gx('dirt', 'Dirt', 2, 'Noises', 'Blotches of dirt with fine specks', [int('count', 'Scale', 4, 1, 32), num('spec', 'Blotches', 0.3, 0, 1), num('size', 'Specks', 0.5, 0, 1)]),
+  gx('fluid', 'Fluid', 3, 'Noises', 'Noise folded through itself: marble, swirling liquid, smoke', [int('count', 'Scale', 3, 1, 32), num('warp', 'Swirl', 0.5, 0, 2), num('spec', 'Veins', 0.3, 0, 1, { title: 'Towards thin vein lines' })]),
+  gx('truchet', 'Truchet', 4, 'Patterns', 'Quarter circles in every cell, turned at random: winding maze-like lines', [int('count', 'Amount', 8, 1, 64), num('size', 'Width', 0.4, 0.02, 1), num('spec', 'Roundness', 0.5, 0, 1)]),
+  gx('ubricks', 'Uneven bricks', 5, 'Patterns', 'Bricks of random lengths, rows can lean (Material Maker’s uneven and skewed bricks): stone walls, flagstones', [int('count', 'Rows', 8, 1, 64), num('rnd', 'Unevenness', 0.4, 0, 0.9, { title: 'How often bricks join into longer ones' }),
+    num('angle', 'Skew', 0, -1, 1), num('size', 'Brick size', 0.6, 0, 1, { title: 'Below 1: mortar between' }), num('spec', 'Bevel', 0.3, 0, 1), outSel(['Height', 'Mask', 'Random per brick'])]),
+  gx('studs', 'Studs', 6, 'Patterns', 'Round raised studs on a grid with a bevelled edge (the classic Roblox top surface)', [int('count', 'Amount', 4, 1, 64), num('size', 'Size', 0.6, 0.1, 0.98), num('spec', 'Bevel', 0.3, 0, 1)]),
+  gx('inlets', 'Inlets', 7, 'Patterns', 'Round recesses with a tube in the middle (the classic Roblox bottom surface)', [int('count', 'Amount', 4, 1, 64), num('size', 'Size', 0.7, 0.1, 0.98), num('spec', 'Bevel', 0.2, 0, 1)]),
+  gx('wiremesh', 'Wire mesh', 8, 'Patterns', 'Wires across and up, woven over and under (Designer’s Mesh): grilles, screens. Use its Mask output for Opacity', [int('count', 'Amount', 8, 1, 128), num('size', 'Wire width', 0.25, 0.02, 1), outSel(['Height', 'Mask'])]),
+  gx('splattercirc', 'Splatter circular', 9, 'Patterns', 'Discs on rings round the middle (Designer’s Splatter circular): rosettes, bolt circles, dials', [int('count', 'Amount (outer ring)', 12, 1, 64), int('rings', 'Rings', 3, 1, 8), num('rad', 'Radius', 0.42, 0.02, 0.5),
+    num('size', 'Size', 0.5, 0.05, 3), num('rnd', 'Size random', 0, 0, 1), num('spec', 'Spiral', 0, 0, 1), num('angle', 'Rotation', 0, 0, 360)]),
+];
+const LAVA_NODE: GNodeDef = gx('lava', 'Lava', 10, 'Noises', 'Cooled crust plates floating on glowing molten rock. Use one per output: Height, Heat (a mask), Base color, Emission and Roughness all line up',
+  [int('count', 'Scale', 5, 1, 32), num('size', 'Crack width', 0.4, 0, 1), num('cool', 'Cooling', 0.5, 0, 1, { title: '0: mostly molten, 1: crusted over with thin glowing cracks' }), num('warp', 'Flow', 0.3, 0, 1),
+    col('c1', 'Crust', '#1e1a17'), col('c2', 'Glow', '#e02a00'), col('c3', 'Hottest', '#ffc040'),
+    sel('out', 'Output', 0, ['Height', 'Heat (mask)', 'Base color', 'Emission', 'Roughness'].map((l, v) => ({ v, l })))], 'gray', (p) => [p.c1, p.c2, p.c3]);
+LAVA_NODE.out = 'same'; LAVA_NODE.cat = 'Generators';
+const SHAPE_FX: GNodeDef[] = [
+  { type: 'stroke', label: 'Shape stroke', cat: 'Filters', icon: 'filter', desc: 'An outline round the light shapes, inside or outside their edge (Designer’s Shape stroke)', ins: [G], out: 'gray',
+    params: [num('width', 'Width', 0.005, 0.0005, 0.05), num('amount', 'Offset (− inside)', 0, -0.05, 0.05), num('soft', 'Softness', 0.001, 0.0005, 0.02), { k: 'keep', label: 'Keep the shapes', kind: 'bool', def: false } as PSpec],
+    build: (g, i, p) => { const a = grey(g, i.a, 0); const o = g.tilefx('grow', a, { amount: p.amount ?? 0, outline: true, width: p.width ?? 0.005, soft: p.soft ?? 0.001, level: 0.5 }); return p.keep ? g.blend(a, o, 4) : o; } },
+  { type: 'glow', label: 'Shape glow', cat: 'Filters', icon: 'filter', desc: 'A soft glow spreading out from the light shapes (Designer’s Shape glow): with Emission, neon and hot edges', ins: [A], out: 'same',
+    params: [num('r', 'Size', 0.02, 0.001, 0.2), num('k', 'Intensity', 1.5, 0, 6), { k: 'only', label: 'Glow only', kind: 'bool', def: false } as PSpec],
+    build: (g, i, p) => { const a = grey(g, i.a, 0); const gl = g.levels(g.blur(a, p.r ?? 0.02), 0, 1 / Math.max(0.05, p.k ?? 1.5)); return p.only ? gl : g.blend(gl, a, 4); } },
+  { type: 'dropshadow', label: 'Shape drop shadow', cat: 'Filters', icon: 'filter', desc: 'The shapes over a soft shadow cast to one side, on the Background (white when nothing is linked)', ins: [{ k: 'a', label: 'Shapes', kind: 'gray' }, { k: 'bg', label: 'Background', kind: 'any', opt: true }], out: 'same',
+    params: [num('angle', 'Angle', 315, 0, 360), num('dist', 'Distance', 0.02, 0, 0.2), num('r', 'Softness', 0.01, 0.001, 0.1), num('op', 'Opacity', 0.7, 0, 1)],
+    build: (g, i, p) => { const a = grey(g, i.a, 0); const r = (p.angle ?? 315) * Math.PI / 180; const sh = g.xform(g.blur(a, p.r ?? 0.01), { ox: Math.cos(r) * (p.dist ?? 0.02), oy: Math.sin(r) * (p.dist ?? 0.02) });
+      const bg = i.bg ?? g.constant(1); const dark = g.blend(bg, g.invert(sh), 1, p.op ?? 0.7); return g.blend(dark, a, 0, 1, a); } },
+];
+const FX2_NODES: GNodeDef[] = [
+  { type: 'vwarp', label: 'Vector warp', cat: 'Filters', icon: 'filter', desc: 'Push each pixel by a vector map (red across, green up and down, 0.5 still), like Designer’s', ins: [A, { k: 'v', label: 'Vector map', kind: 'color' }], out: 'same',
+    params: [num('amt', 'Intensity', 0.1, -1, 1)], build: (g, i, p) => g.fx2(0, grey(g, i.a), i.v ?? g.constant('#808080'), p) },
+  { type: 'vmorph', label: 'Vector morph', cat: 'Filters', icon: 'filter', desc: 'Smear along a vector map in small steps, following it as it turns (Designer’s Vector morph): flowing streaks, fur flow', ins: [A, { k: 'v', label: 'Vector map', kind: 'color' }], out: 'same',
+    params: [num('amt', 'Intensity', 0.1, -1, 1)], build: (g, i, p) => g.fx2(1, grey(g, i.a), i.v ?? g.constant('#808080'), p) },
+  { type: 'pixelate', label: 'Pixelate', cat: 'Filters', icon: 'grid', desc: 'Big square pixels (Material Maker’s Pixelize)', ins: [A], out: 'same', params: [int('count', 'Pixels across', 32, 2, 512)], build: (g, i, p) => g.fx2(2, grey(g, i.a), undefined, p) },
+  { type: 'folds', label: 'Fold creases', cat: 'Filters', icon: 'filter', desc: 'Adds straight fold lines across a height, ridges and valleys, like folded paper, cloth or a map (the filter twin of Creases)', ins: [{ k: 'a', label: 'Height', kind: 'gray', opt: true }], out: 'gray',
+    params: [int('count', 'Folds', 5, 1, 12), num('amt', 'Depth', 0.4, 0, 2), num('size', 'Sharpness', 0.3, 0.02, 2, { title: 'How wide each fold is (lower: sharper)' }), num('angle', 'Angle', 0, 0, 360), num('spec', 'Angle random', 1, 0, 1), seed()],
+    build: (g, i, p) => g.fx2(3, grey(g, i.a), undefined, p) },
+  { type: 'settle', label: 'Dust / moss', cat: 'Filters', icon: 'gen', desc: 'Where dust, snow or moss settles on a height: on flat tops and slopes facing one way, and gathering in the hollows. Gives a mask', ins: [{ k: 'a', label: 'Height', kind: 'gray' }], out: 'gray',
+    params: [num('amt', 'Amount', 0.25, 0, 1), num('angle', 'From', 90, 0, 360, { title: 'The way it comes from (90: from above, in the tile)' }), num('spec', 'In hollows', 0.5, 0, 1), num('size', 'Breakup', 0.4, 0, 1), int('count', 'Breakup scale', 6, 1, 64), seed()],
+    build: (g, i, p) => { const h = grey(g, i.a); return g.fx2(4, h, g.ao(h, 0.015, 1.5), p); } },
+  { type: 'edgewear', label: 'Edge wear', cat: 'Filters', icon: 'gen', desc: 'Chips and worn spots along the raised edges of a height, broken up by noise. Gives the wear mask, or the height with the chips cut in', ins: [{ k: 'a', label: 'Height', kind: 'gray' }], out: 'gray',
+    params: [num('amt', 'Amount', 0.35, 0, 1), num('r', 'Edge width', 0.006, 0.001, 0.03), num('size', 'Softness', 0.3, 0, 1), int('count', 'Chip scale', 12, 1, 64), num('spec', 'Chip depth', 0.15, 0, 1, { show: (p) => p.out === 1 }),
+      sel('out', 'Gives', 0, [{ v: 0, l: 'Wear mask' }, { v: 1, l: 'Chipped height' }]), seed()],
+    build: (g, i, p) => { const h = grey(g, i.a); const e = g.levels(g.curvature(h, p.r ?? 0.006, 2), 0.5, 1); return g.fx2(5, e, h, p); } },
+];
+
 export const NODES: GNodeDef[] = [
   // inputs
   { type: 'color', label: 'Color', cat: 'Inputs', icon: 'palette', desc: 'One color', ins: [], out: 'color', params: [col('c', 'Color', '#8a8a8a')], build: (g, _i, p) => g.constant(p.c || '#8a8a8a') },
@@ -205,7 +273,7 @@ export const NODES: GNodeDef[] = [
     params: [sel('mode', 'Shape', 1, ['Square', 'Disc', 'Paraboloid', 'Bell', 'Gaussian', 'Cone', 'Pyramid', 'Thorn', 'Gradation', 'Waves', 'Capsule', 'Crescent'].map((l, v) => ({ v, l }))),
       int('tile', 'Tiling', 1, 1, 32), num('size', 'Size', 0.8, 0.05, 2), num('rot', 'Rotation', 0, 0, 360), int('waves', 'Waves', 4, 1, 16, { title: 'For Waves: how many' })],
     build: (g, _i, p) => g.shape(p.mode ?? 1, { tile: p.tile, size: p.size, rot: p.rot, v: p.waves }) },
-  ...TILE_NODES, WEAVE_NODE, SPLATTER_NODE, ...PATX_NODES, CREASES_NODE,
+  ...TILE_NODES, WEAVE_NODE, SPLATTER_NODE, ...PATX_NODES, CREASES_NODE, ...GENX_NODES, LAVA_NODE,
   { type: 'gen', label: 'Generator', cat: 'Generators', icon: 'gen', desc: 'A pattern or noise', ins: [], out: 'gray', params: [], build: (g, _i, p) => buildGen(g, p.gen || { id: 'tile', p: {} }) },
   // adjust
   { type: 'levels', label: 'Levels', cat: 'Adjust', icon: 'levels', desc: 'Black, mid and white points in, black and white out (colors channel by channel)', ins: [A], out: 'same',
@@ -287,7 +355,7 @@ export const NODES: GNodeDef[] = [
   { type: 'reroute', label: 'Reroute', cat: 'Channels', icon: 'dot', desc: 'A dot on a wire to bend it round other cards: what comes in goes out unchanged', ins: [{ k: 'a', label: 'In', kind: 'any' }], out: 'same', params: [], build: (g, i) => i.a ?? g.constant(0.5) },
   { type: 'normal', label: 'Normal from height', cat: 'Filters', icon: 'meshmaps', desc: 'A normal map from a height', ins: [{ k: 'a', label: 'Height', kind: 'gray' }], out: 'color',
     params: [num('str', 'Strength', 1, 0, 8)], build: (g, i, p) => g.normal(grey(g, i.a), p.str ?? 1) },
-  NCOMBINE_NODE,
+  NCOMBINE_NODE, ...FLOOD_NODES, ...SHAPE_FX, ...FX2_NODES,
   { type: 'n2h', label: 'Height from normal', cat: 'Filters', icon: 'meshmaps', desc: 'A height worked out from a normal map: good for the shapes, the very large areas stay flat. Give it the strength the normal was made with', ins: [{ k: 'a', label: 'Normal', kind: 'color' }], out: 'gray',
     params: [num('str', 'Strength', 1, 0.05, 8), num('reach', 'Reach', 0.25, 0.02, 0.5, { title: 'How far it looks around each pixel (as a share of the tile)' })], build: (g, i, p) => g.n2h(i.a ?? g.constant('#8080ff'), p.str ?? 1, p.reach ?? 0.25) },
   // blend
@@ -339,6 +407,8 @@ export function outKind(d: GraphDoc, id: number, seen = new Set<number>()): Sock
   const ml = muteLink(d, n); if (ml) { if (seen.has(id)) return 'gray'; seen.add(id); return outKind(d, ml.from, seen); }
   if (def.out === 'gray' || def.out === 'color') return def.out;
   if (n.type === 'material') return n.p.ch === 'color' ? 'color' : 'gray';
+  if (n.type === 'lava') return n.p.out === 2 || n.p.out === 3 ? 'color' : 'gray';
+  if (n.type === 'floodfill' || n.type === 'ffmapper') { const o = n.p.out ?? (n.type === 'ffmapper' ? 5 : 0); if (o === 1 || o === 4) return 'color'; if (o !== 5) return 'gray'; const l = linkInto(d, id, 'p'); return l ? outKind(d, l.from, seen) : 'gray'; }
   if (seen.has(id)) return 'gray'; seen.add(id);
   const first = def.ins.find((x) => x.kind === 'any') || def.ins[0];
   const l = first && linkInto(d, id, first.k); if (!l) return 'gray';
