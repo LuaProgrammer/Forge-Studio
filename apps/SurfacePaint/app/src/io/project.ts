@@ -4,7 +4,7 @@ import JSZip from 'jszip';
 import * as THREE from 'three';
 import { Decal, decalJSON, decalFromJSON } from '../decals/decals';
 import { variantsJSON, variantsFromJSON } from '../layers/variants';
-import { S0, S, CH, Ch, Layer, MaterialSource, MapKey, MeshMap, allLayers, appBusy } from '../core/state';
+import { S0, S, CH, Ch, Layer, MaterialSource, MapKey, MeshMap, allLayers, appBusy, ASIDE } from '../core/state';
 import { RES, allocResolution, layerRT, markAll, meshMaps, updateAOPreview } from '../core/core';
 import { M, MeshData, setModel, renderMask, checkHealth } from '../core/model';
 import { newPaintLayer, newFillLayer, newFolder, newMask, newEffect, disposeLayer, defaultFill, syncLayerTextures, commitParamEdit, newUid, normalizeLayer } from '../layers/layers';
@@ -24,6 +24,7 @@ import { applyDisplay, setEnvironment, updateSymPlane } from '../viewport/viewpo
 import { cameraPresets, setCameraPresets } from '../viewport/campresets';
 import { noteRecent, projectsPath } from './recents';
 import { procMaterial } from '../proc/procmat';
+import { busy } from '../ui/progress';
 
 const FORMAT = 4;
 
@@ -113,7 +114,8 @@ export async function buildProjectZip(): Promise<Blob> {
   return zip.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 3 } });
 }
 
-export async function saveProject(name?: string) {
+export async function saveProject(...a: Parameters<typeof saveProject_>): ReturnType<typeof saveProject_> { return busy('Saving the project…', () => saveProject_(...a)) as any; }
+async function saveProject_(name?: string) {
   if (!M.model) return;
   if (live.stroke) return;
   const target = name || S.projectName || S.name || 'Untitled';
@@ -164,7 +166,8 @@ async function openIfMaterial(blob: Blob, path: string | null, name: string | nu
   await materialOpener(zip, path, name || (blob instanceof File ? blob.name.replace(/\.sfp$/i, '') : 'Material'));
   return true;
 }
-export async function openProjectBlob(blob: Blob, projectName: string | null) {
+export async function openProjectBlob(...a: Parameters<typeof openProjectBlob_>): ReturnType<typeof openProjectBlob_> { return busy('Opening the project…', () => openProjectBlob_(...a)) as any; }
+async function openProjectBlob_(blob: Blob, projectName: string | null) {
   if (await openIfMaterial(blob, null, projectName)) return;
   // Library thumbnails and other background work wait while the project opens
   appBusy.opening++;
@@ -405,6 +408,6 @@ export function startAutosave(minutes = 4) {
       lastAutosave = Date.now(); bus.emit('autosaved', lastAutosave);
     } catch (e) { console.warn('autosave failed', e); }
   }, 20000);
-  window.addEventListener('pagehide', () => { if (!S.dirty) api.markCleanBeacon(); });
+  window.addEventListener('pagehide', () => { if (!S.dirty && !ASIDE.painting?.dirty) api.markCleanBeacon(); });
 }
 export const autosaveTime = () => lastAutosave;

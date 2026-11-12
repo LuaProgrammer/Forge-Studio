@@ -18,12 +18,15 @@ import { commands, keysOf, shortcutEditor, resetKeys } from './shortcuts';
 import { icon } from './icons';
 import { exportNotes } from '../io/exportcheck';
 import { toast } from './toast';
+import { confirmAsideDiscard } from './wstabs';
 
 // "Don't save" for this project a moment ago (e.g. File › Open, then the file turns out to be a material that opens
 // in Material Lab, which closes the project): not asked again
 let discarded: { model: unknown; at: number } | null = null;
 export async function confirmDiscard(): Promise<boolean> {
-  if (!S.dirty || !M.model) return true;
+  // a project set aside in the Texture Painting tab is replaced too
+  if (!M.model) return confirmAsideDiscard();
+  if (!S.dirty) return true;
   if (discarded && discarded.model === M.model && Date.now() - discarded.at < 30000) return true;
   const v = await modal('Save changes to ' + S.name + '?', '<p>Your current project has changes that are not saved.</p>',
     [{ label: 'Cancel', value: null }, { label: 'Don’t save', value: 'discard' }, { label: 'Save', value: 'save', primary: true }], { width: 420 });
@@ -420,7 +423,12 @@ export async function preferencesDialog() {
     sub('Appearance'),
     themePicker(),
     slider({ label: 'Brightness', min: -1, max: 1, step: 0.01, def: 0, get: () => PREFS.uiBrightness || 0, set: (v) => setPrefs({ uiBrightness: Math.abs(v) < 0.02 ? 0 : v }),
-      fmt: (v) => (Math.abs(v) < 0.005 ? 'default' : (v > 0 ? '+' : '') + Math.round(v * 100)), title: 'Makes the panels, fields and lines lighter or darker (like After Effects’ Appearance › Brightness). Text and the 3D view stay as they are. Double-click to reset.' }),
+      fmt: (v) => (Math.abs(v) < 0.005 ? 'default' : (v > 0 ? '+' : '') + Math.round(v * 100)), title: 'Makes the panels, fields and lines lighter or darker (like After Effects’ Appearance › Brightness). Text and the 3D view stay as they are.' }),
+    slider({ label: 'Corner radius', min: 0, max: 10, step: 0.5, def: 3, get: () => PREFS.uiRadius ?? 3, set: (v) => setPrefs({ uiRadius: v }), fmt: (v) => (v === 0 ? 'square' : v + ' px'),
+      title: 'How round the corners of buttons, fields, cards, menus and windows are: 0 for square, 3 as designed, up to 10 for soft' }),
+    toggleRow('Menu borders', () => !!PREFS.menuBorders, (v) => setPrefs({ menuBorders: v }), 'A light border round menus, dropdowns, pop-ups, tooltips and windows, so they stand out from what is behind them'),
+    slider({ label: 'UI scale', min: 0.9, max: 1.5, step: 0.05, def: 1, get: () => PREFS.uiScale || 1, set: (v) => setPrefs({ uiScale: Math.round(v * 20) / 20 }), fmt: (v) => Math.round(v * 100) + ' %',
+      title: 'The size of the whole interface: text, buttons and panels (for high-resolution or small screens)' }),
     sub('Layout'),
     slider({ label: 'Tool bar height', min: 30, max: 64, step: 1, def: 40, get: () => PREFS.topbarH ?? 40, set: (v) => setPrefs({ topbarH: Math.round(v) }), fmt: (v) => Math.round(v) + ' px', title: 'The bar under the menus with the tool settings (Size, Flow…): its buttons and text grow with it' }),
     toggleRow('Start screen at start', () => PREFS.startScreen !== false, (v) => setPrefs({ startScreen: v }), 'Recent projects and the sample projects in the empty viewport when SurfacePaint starts. Off: the New project window opens instead.'),

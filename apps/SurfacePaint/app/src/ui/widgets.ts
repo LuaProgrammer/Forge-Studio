@@ -42,7 +42,7 @@ export function slider(o: SliderOpts): Upd {
   const tr = h('div.sl-track', { tabindex: 0, role: 'slider', 'aria-label': o.label, 'aria-valuemin': o.min, 'aria-valuemax': o.max }, fill, knob);
   const num = h('input.sl-num', { type: 'text', inputmode: 'decimal', 'aria-label': o.label + ' value', spellcheck: 'false' }) as HTMLInputElement;
   const rs = resetBtn(o.label, () => { const d = defOf(o.def); if (d === undefined) return; o.onStart?.(); o.set(d); o.onEnd?.(); el.update!(); });
-  const el = track(h('div.sl.slr' + (o.compact ? '.compact' : ''), { title: (o.title ? o.title + ' · ' : '') + 'Shift+drag: fine control' }, h('span.sl-lab', {}, h('span.sl-t', { text: o.label }), rs), tr, num)) as Upd;
+  const el = track(h('div.sl.slr' + (o.compact ? '.compact' : ''), { title: (o.title ? o.title + '\n' : '') + 'Drag the name or the bar · Shift+drag: fine · Ctrl+drag: coarse steps · double-click: type a value · right-click: reset' }, h('span.sl-lab', {}, h('span.sl-t', { text: o.label }), rs), tr, num)) as Upd;
   const q = (v: number) => clamp(Math.round(v / step) * step, o.min, o.max);
   // typed values may go past the slider's end (10x). Only true fractions stay in range: opacity, flow, hardness
   // and the like, where more than 100% means nothing (sliders can also pass hardMax themselves)
@@ -67,6 +67,31 @@ export function slider(o: SliderOpts): Upd {
     const d = defOf(o.def); rs.hidden = d === undefined || Math.abs(v - d) <= Math.max(1e-6, step * 0.5);
   };
   const fromX = (x: number) => { const r = tr.getBoundingClientRect(); o.set(qc(fromT((x - r.left) / r.width))); el.update!(); };
+  // Ctrl while dragging: coarse, the value snaps to twentieths of the slider
+  const coarse = (v: number) => { const s = (hi - o.min) / 20; return clamp(+(o.min + Math.round((v - o.min) / s) * s).toFixed(decimals + 2), o.min, o.max); };
+  const reset = () => { const d = defOf(o.def); if (d === undefined) return; o.onStart?.(); o.set(d); o.onEnd?.(); el.update!(); };
+  const typeIn = () => { num.focus(); num.select(); };
+  // the name scrubs the value (Substance-style): drag left or right, relative to where it was; Shift fine, Ctrl coarse
+  const lab = el.querySelector('.sl-t') as HTMLElement;
+  lab.classList.add('sl-scrub');
+  lab.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return; e.preventDefault(); lab.setPointerCapture(e.pointerId);
+    const w = tr.getBoundingClientRect().width || 120; let t0 = toT(o.get()), x0 = e.clientX, moved = false, sh = e.shiftKey;
+    const mv = (ev: PointerEvent) => {
+      if (ev.shiftKey !== sh) { sh = ev.shiftKey; t0 = toT(o.get()); x0 = ev.clientX; }
+      const dx = ev.clientX - x0; if (!moved && Math.abs(dx) < 3) return;
+      if (!moved) { moved = true; o.onStart?.(); el.classList.add('drag'); }
+      const v = fromT(t0 + (dx / w) * (sh ? 0.1 : 1));
+      o.set(ev.ctrlKey || ev.metaKey ? coarse(v) : lg || pw !== 1 ? qc(v) : clamp(+(v.toFixed(decimals + 2)), o.min, o.max)); el.update!();
+    };
+    const up = () => { lab.removeEventListener('pointermove', mv); lab.removeEventListener('pointerup', up); lab.removeEventListener('pointercancel', up); if (moved) { el.classList.remove('drag'); o.onEnd?.(); } };
+    lab.addEventListener('pointermove', mv); lab.addEventListener('pointerup', up); lab.addEventListener('pointercancel', up);
+  });
+  lab.addEventListener('dblclick', (e) => { e.preventDefault(); typeIn(); });
+  tr.addEventListener('dblclick', (e) => { e.preventDefault(); typeIn(); });
+  // right-click resets (rows that can be exposed as parameters have their own menu, with Reset in it)
+  el.addEventListener('contextmenu', (e) => { if ((e.target as HTMLElement).closest('input') || el.closest('.xp-row')) return; if (defOf(o.def) === undefined) return; e.preventDefault(); e.stopPropagation(); reset(); });
+  (el as any).__reset = reset;
   // Shift while dragging: fine mode, the knob moves a tenth as fast (relative to where Shift went down)
   tr.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return; e.preventDefault(); tr.focus();
@@ -77,7 +102,8 @@ export function slider(o: SliderOpts): Upd {
         if (!fine) fine = { x: ev.clientX, t: toT(o.get()) };
         const r = tr.getBoundingClientRect(); const v = fromT(fine.t + ((ev.clientX - fine.x) / r.width) * 0.1);
         o.set(lg || pw !== 1 ? qc(v) : clamp(+(v.toFixed(decimals + 2)), o.min, o.max)); el.update!();
-      } else { fine = null; fromX(ev.clientX); }
+      } else if (ev.ctrlKey || ev.metaKey) { fine = null; const r = tr.getBoundingClientRect(); o.set(coarse(fromT((ev.clientX - r.left) / r.width))); el.update!(); }
+      else { fine = null; fromX(ev.clientX); }
     };
     const up = () => { tr.removeEventListener('pointermove', mv); tr.removeEventListener('pointerup', up); tr.removeEventListener('pointercancel', up); el.classList.remove('drag'); o.onEnd?.(); };
     tr.addEventListener('pointermove', mv); tr.addEventListener('pointerup', up); tr.addEventListener('pointercancel', up);

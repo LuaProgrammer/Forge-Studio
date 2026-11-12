@@ -46,6 +46,7 @@ import { pathKey } from '../io/recents';
 import { packMaterial, unpackMaterial } from './matfile';
 import type JSZip from 'jszip';
 import { splitter } from '../ui/splitter';
+import { busy } from '../ui/progress';
 export { TEMPLATES };
 
 type View = 'split' | '3d' | '2d';
@@ -117,7 +118,7 @@ function doBuild(n: number) {
 bus.on('tex-loaded', () => { if (ML.active && ML.doc && stackUrls(ML.doc).length) rebuild(); });
 // ---- Material Lab and Material Graph are separate workspaces: each has its own material, file, unsaved changes,
 // undo and draft. Opening one never asks about the other; the other's material waits, as it was, until you go back.
-type Kind = 'stack' | 'graph';
+export type Kind = 'stack' | 'graph';
 const kindOf = (d: MatDoc): Kind => (d.graph ? 'graph' : 'stack');
 export const KIND_NAME: Record<Kind, string> = { stack: 'Material Lab', graph: 'Material Graph' };
 const DRAFTS: Record<Kind, string> = { stack: 'sp.matlab.draft', graph: 'sp.matgraph.draft' };
@@ -985,7 +986,8 @@ function markExposable(row: HTMLElement | undefined, x: Exposed, spec: PSpec, ob
     if ((e.target as HTMLElement).closest('input')) return;
     e.preventDefault(); e.stopPropagation(); const was = !!cur();
     showMenu([{ label: was ? 'Edit parameter…' : 'Expose as parameter…', icon: 'expose', run: open },
-      ...(was ? [{ label: 'Remove from Parameters', icon: 'close', run: () => { removeExposed(x); row.classList.remove('xp-on'); } }] : [])], e.clientX, e.clientY);
+      ...(was ? [{ label: 'Remove from Parameters', icon: 'close', run: () => { removeExposed(x); row.classList.remove('xp-on'); } }] : []),
+      ...((row as any).__reset ? [{ sep: true } as any, { label: 'Reset to default', icon: 'refresh', run: () => (row as any).__reset() }] : [])], e.clientX, e.clientY);
   });
 }
 function removeExposed(x: Exposed) {
@@ -1363,7 +1365,7 @@ function onKey(e: KeyboardEvent) {
 export async function openMatLab(doc?: MatDoc | null, savedName: string | null = null, file: string | null = null, asked = false, kind?: Kind) {
   const want: Kind = doc ? kindOf(doc) : kind ?? 'stack';
   // a project open in Texture Painting is closed first (asking to save it)
-  if (M.model) { if (!asked && !(await confirmDiscard())) return; closeProject(); }
+  if (M.model && !(await matHooks.paintingAside())) return;
   // the other workspace's material steps aside, as it is: no question about it
   if (ML.doc && kindOf(ML.doc) !== want) park();
   // another material in place of one with unsaved changes in this workspace: ask first
@@ -1413,7 +1415,8 @@ function unloadGpu() {
 bus.on('model', (md: any) => { if (md && ML.active) exitMatLab(); });
 /** Save to Library: a window to check and change what goes in (name, description, tags, favorite, size) before it
  *  is saved; it says whether this makes a new Library material or replaces one of yours. */
-async function saveToLibrary() {
+async function saveToLibrary(...a: Parameters<typeof saveToLibrary_>): ReturnType<typeof saveToLibrary_> { return busy('Saving to the Library…', () => saveToLibrary_(...a)) as any; }
+async function saveToLibrary_() {
   const d = ML.doc; if (!d) return;
   const graph = isGraphDoc(); const where = graph ? 'Material Graph Editor' : 'Material Lab';
   const mine = () => (library.index?.materials || []).filter((m: any) => m.stack) as any[];
@@ -1468,6 +1471,22 @@ function noteFile(path: string) { try { localStorage.setItem(FILES_KEY, JSON.str
 /** Whether a recent .sfp file is a material (saved or opened here), for the start screen's two lists. */
 export const isMaterialFile = (path: string) => knownFiles().includes(normPath(path));
 /** The name shown in the title bar while Material Lab is open. */
+/** Workspace tabs (ui/wstabs.ts): a material open in a workspace this session (in it now, or set aside), or null. */
+export function materialSession(k: Kind): { name: string; dirty: boolean; active: boolean } | null {
+  const nm = (file: string | null, doc: MatDoc) => (file ? file.split(/[\\/]/).pop()!.replace(/\.sfp$/i, '') : doc.name || 'New material');
+  if (ML.doc && kindOf(ML.doc) === k) return { name: nm(ML.file, ML.doc), dirty: ML.dirty, active: ML.active };
+  const p = parked[k]; return p ? { name: nm(p.file, p.doc), dirty: p.dirty, active: false } : null;
+}
+/** Close a workspace's material (asking about unsaved changes). */
+export async function closeMaterialSession(k: Kind): Promise<boolean> {
+  if (!(await confirmMaterialDiscard(k))) return false;
+  if (ML.doc && kindOf(ML.doc) === k) { if (ML.active) exitMatLab(); ML.doc = null; ML.file = null; ML.savedName = null; ML.dirty = false; undoS.length = 0; redoS.length = 0; }
+  delete parked[k]; try { localStorage.removeItem(DRAFTS[k]); } catch { /* */ }
+  bus.emit('project'); return true;
+}
+/** What happens to a project open in Texture Painting when a material workspace opens: ui/wstabs.ts sets it aside
+ *  (kept, its GPU memory freed); without the tabs it is closed, asking to save it first. */
+export const matHooks = { paintingAside: async (): Promise<boolean> => { if (!(await confirmDiscard())) return false; closeProject(); return true; } };
 export const matLabTitle = () => ({ name: ML.file ? ML.file.split(/[\\/]/).pop()!.replace(/\.sfp$/i, '') : ML.doc?.name || 'New material', dirty: ML.dirty });
 async function previewPng(n = 256): Promise<Blob | null> { try { return await (await fetch(materialPicture(ML.doc!, n))).blob(); } catch { return null; } }
 /** Save the material as a file you can open again or give to someone (asks where the first time, or with `as`). */
@@ -1523,7 +1542,7 @@ async function confirmMaterialDiscard(k: Kind): Promise<boolean> {
 /** A material file opened anywhere (File › Open, a recent file, a double-click, a drop). */
 async function openMaterialFile(zip: JSZip, path: string | null, name: string) {
   // ask about unsaved work before anything is put in the Library
-  if (M.model && !(await confirmDiscard())) return;
+  if (M.model && !(await matHooks.paintingAside())) return;
   // (which workspace it opens in: Material Graph for a graph, Material Lab for layers)
   let k: Kind = 'stack'; try { const j = JSON.parse(await zip.file('material.json')!.async('string')); if (j?.doc?.graph) k = 'graph'; } catch { /* unpack says what is wrong */ }
   if (!(await confirmMaterialDiscard(k))) return;
@@ -1552,7 +1571,8 @@ function exportPlan() {
   const alphaIn = extra.includes('opacity') && outOn(o, 'opacity') && opPack !== 'file' ? 'color' : null;
   return { names, inv, alphaIn, lum: (k: string) => k === 'emissive' && !!o?.emMask };
 }
-async function exportMaps() {
+async function exportMaps(...a: Parameters<typeof exportMaps_>): ReturnType<typeof exportMaps_> { return busy('Exporting maps…', () => exportMaps_(...a)) as any; }
+async function exportMaps_() {
   const d = ML.doc; if (!d) return;
   toast('Building the maps at ' + d.size + '…', 'ok');
   await new Promise((r) => setTimeout(r, 30));

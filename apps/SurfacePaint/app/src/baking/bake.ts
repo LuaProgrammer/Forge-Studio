@@ -11,6 +11,7 @@ import { makeRT, pass, renderUV, renderer, HF, RT } from '../gl/gpu';
 import { passMat, matDilate, matMask } from '../gl/shaders';
 import { invalidateMeshMapEffects } from '../layers/masks';
 import { bus, nextFrame } from '../util';
+import { busy } from '../ui/progress';
 
 export const bakeLog: { t: number; msg: string; kind?: string }[] = [];
 export function log(msg: string, kind = '') { bakeLog.push({ t: Date.now(), msg, kind }); bus.emit('bake-log'); }
@@ -304,7 +305,8 @@ function dilate(src: RT, cover: RT, size: number, width: number): RT {
 
 // ---------------------------------------------------------------- run
 export const bakeState = { running: false, cancel: false, progress: 0, label: '' };
-export async function bakeSelected(only?: MeshMap[]) {
+export async function bakeSelected(...a: Parameters<typeof bakeSelected_>): ReturnType<typeof bakeSelected_> { return busy('Baking mesh maps…', () => bakeSelected_(...a)) as any; }
+async function bakeSelected_(only?: MeshMap[]) {
   const md = M.model; if (!md || bakeState.running) return;
   const B = S.bake;
   const maps = (only || (Object.keys(B.on) as MeshMap[]).filter((k) => B.on[k])).filter((k) => k !== 'opacity')
@@ -422,7 +424,8 @@ export async function bakeSelected(only?: MeshMap[]) {
   }
 }
 /** Bake the selected maps for every texture set that is ticked (all by default). */
-export async function bakeAllSets(only?: MeshMap[]) {
+export async function bakeAllSets(...a: Parameters<typeof bakeAllSets_>): ReturnType<typeof bakeAllSets_> { return busy('Baking mesh maps…', () => bakeAllSets_(...a)) as any; }
+async function bakeAllSets_(only?: MeshMap[]) {
   const { TS, forEachSet } = await import('../layers/sets');
   if (TS.sets.length <= 1) return bakeSelected(only);
   const skip = (S.bake as any).skipSets || {};

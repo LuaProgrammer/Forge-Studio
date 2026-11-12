@@ -54,6 +54,8 @@ The **menu bar** (File, Edit, Mode, Window, Viewport, Library, Help) starts at t
 
 When SurfacePaint opens (and there is no unsaved work to recover) it shows the **start screen**, laid out like Substance's home screens: the workspaces down the left (**Texture Painting**, **Material Lab**, **Material Graph**, each with what it is for) and, on the right, the chosen workspace's title, its New / Open buttons and what to start from. For Texture Painting: your recent projects as pictures (click one to open it, right-click to remove it from the list), **New project** (its settings open right there, in the same panel: Back returns to the recent projects), **Open…**, and **Sample projects**. Nothing is loaded behind it: the window is empty apart from the menu bar and the status bar (no panels, no project name) until you open or start something. File › Start screen brings it back any time; untick *Show at start* (or Edit › Preferences) to get the New project window at start instead.
 
+The start screen has a **Search** box over everything on the page (projects, samples, templates, materials; **/** jumps to it). Recent projects come in groups, **Pinned** (right-click › *Pin to the top*), **Today**, **This week** and **Earlier**, and a project whose file has been moved or deleted since shows under **Missing**, to locate or remove. A **Continue** banner at the top opens what you were working on: the project set aside in its tab, or the last one (in Material Lab and Material Graph, the material in its tab or the last draft). **Drop** a project, material file or model on it to open it. Keys: arrows move between cards, Enter opens, Delete takes a recent project off the list, **1** / **2** / **3** switch workspaces.
+
 **Sample projects** are ready-made projects to try tools on, in `Library\Presets\Sample Projects`: **Meet Mat** (a head with sharp edges and bevels, a body and a base as three texture sets) and **Suzanne** (Blender's monkey head, one texture set). Each has baked curvature and occlusion, smart materials, a paint layer on top and camera presets. Opening one gives you a copy: Save puts it in Projects and the sample stays as it was.
 
 **Camera presets** (the camera button at the top right, or Viewport › Camera presets) save named views of the model in the project, like Substance's: position the camera, then *Save current view as…* and name it. *Save current view as thumbnail camera* (or *Thumbnail camera* › pick one) makes a preset the project's **thumbnail camera**: the project's picture on the start screen is taken through it when you save. *Draw Library thumbnails through it* draws smart materials, materials, generators or filters through that camera (the central part of what it sees, on a dark checkerboard). Edit › Preferences › Thumbnails lists the same choices next to the sphere: the samples' cameras (*Meet Mat · Thumbnail*…) and, once the open project is saved, its own (*Name.sfp · thumbnail camera*). Smart materials use the Meet Mat thumbnail camera by default.
@@ -164,6 +166,14 @@ If the mesh had no UVs (or you pressed *Generate new UVs*), tick **Mesh with the
 
 ## The window
 
+**Workspace tabs** (like Photoshop's document tabs) sit in the menu bar: **Texture Painting**, **Material Lab** and **Material Graph**, each shown while something is open in it, with its name and a ● for unsaved changes. Click one to switch. The workspaces you are not in are **unloaded**: a painting project is packed into memory (what Save would write) and its video memory freed, then opened again when you click its tab (its undo history starts over); if it has unsaved changes it is also autosaved, so it can be recovered. Material Lab and Material Graph keep their material and undo and free their video memory when you leave. Opening Material Lab or Material Graph from anywhere sets the painting project aside instead of closing it. **✕** (or a middle-click) closes a tab, asking about unsaved changes; the grid button at the left shows the start screen with everything kept.
+
+**Command palette** (**Ctrl+Shift+P**, also Help › Command palette): one search box over every menu command, tool, shortcut command, panel and Preferences page, with its shortcut. Every word you type must match; ↑ ↓ and Enter run one; the ones you used lately come first.
+
+**Tooltips** are the app's own: they show after a short rest (at once when moving from one to the next), with shortcuts drawn as keys.
+
+**Slow jobs** (opening, saving, exporting, baking, switching workspaces, Save to Library) show a moving bar with what is happening above the status bar, and the busy pointer.
+
 The default layout matches Substance Painter 9/10: the Assets panel on the left, the 2D and 3D views in the middle, and the Texture set list, Layers / Texture set settings and Properties on the right. Display settings, History and Log sit in the side bar on the far right.
 
 - **Move any panel** by dragging its tab. Over another panel, over a floating window or over the viewport a **compass** appears in the middle: drop on its center to join that panel as a tab (over the viewport: float it), or on an arrow to dock above, below or beside it (over the viewport: dock at its left, right or bottom). Over a tab strip the other tabs slide aside and the tab drops right there, which also **reorders** tabs. Drop on the side bar to tuck it away, or anywhere else over the viewport to float it.
@@ -204,7 +214,7 @@ With the decal or path tool, the view headers get **Hand** (drag to pan) and **Z
 
 ## Number boxes
 
-Every value box takes typed numbers, also past the end of its slider, up to 10× its end. Only true percentages such as opacity, flow and hardness stay between 0 and 100. With the box selected, the mouse wheel steps the value (Shift: 10 steps). Above the slider's end the wheel only goes down.
+Every value box takes typed numbers, also past the end of its slider, up to 10× its end. Only true percentages such as opacity, flow and hardness stay between 0 and 100. With the box selected, the mouse wheel steps it (Shift: 10 steps). Sliders all work the same way, like Substance's: **drag the name** to scrub the value (relative to where it was), or drag the bar; **Shift** while dragging is fine control, **Ctrl** snaps to twentieths of the slider; **double-click** the name or bar to type a value; **right-click** resets it to its default (on settings that can be exposed as parameters, the right-click menu has *Reset to default*).
 
 **Reset arrows:** a value that differs from its default shows a small blue arrow next to its name. Click it to put that one value back (sliders, number boxes, color boxes and the brush angle; layer changes can be undone as usual).
 
@@ -333,7 +343,7 @@ Right-click a layer › **Add anchor point** to capture the stack as it looks at
 
 ## Messages
 
-Messages at the bottom of the viewport show how long they stay with a thin line that runs out; resting the mouse on one keeps it. Exports say where the files went, with **Open folder**, for 5 seconds.
+Messages at the bottom of the viewport show the time left with a **draining bar** in their color (blue, green for done, red for a problem) over a faint track. They stay at least 4 seconds, longer for long messages, 7 or more with a button. Resting the mouse on one pauses it (the bar dims and stripes, with ⏸). Each has **✕** to close it and a **pin** to keep it until you close it. The same message again counts up (**×2**) and restarts instead of stacking; problems and successes have an icon.
 
 ## Paths
 
@@ -418,3 +428,5 @@ The server (`server\server.py`) uses only Python's standard library.
 ## Preferences
 
 Edit › Preferences has categories down the left (**Interface**, **Editing**, **Viewport**, **Files**, **Shortcuts**) and the chosen one's settings on the right; it reopens on the category you last used. The search box looks through every category at once: matches are listed under each category's name, the tabs show how many each has (click one to jump to its matches), and Esc clears the search.
+
+**Interface › Appearance** also has **Corner radius** (0 square, 3 as designed, up to 10 soft: every button, field, card, menu and window follows), **Menu borders** (a light edge round menus, dropdowns, pop-ups, tooltips and windows) and **UI scale** (90 to 150 %: the whole interface, with the 3D view kept sharp).

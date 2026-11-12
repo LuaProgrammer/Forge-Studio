@@ -53,6 +53,8 @@ import { confirmDiscard, newProjectDialog, openProjectDialog, exportDialog, shor
 import { clipboardInfo } from '../layers/multi';
 import { DEC } from '../decals/decals';
 import { registerCommands, dispatch } from './shortcuts';
+import { workspaceTabs } from './wstabs';
+import { openPalette, paletteSources } from './palette';
 import { decalKey } from '../decals/decaltool';
 import { toast } from './toast';
 import * as C from './commands';
@@ -319,6 +321,7 @@ function buildMenubar(bar: HTMLElement) {
       { label: 'Where to get materials', run: libraryHelp },
     ],
     Help: () => [
+      { label: 'Command palette…', key: 'Ctrl Shift P', run: () => openPalette() },
       { label: 'Controls and shortcuts', run: shortcutsDialog },
       { label: 'Using the maps in Roblox', run: robloxHelp },
       { label: 'About SurfacePaint', run: aboutDialog },
@@ -334,7 +337,8 @@ function buildMenubar(bar: HTMLElement) {
     b.addEventListener('pointerenter', () => { if (document.querySelector('.mb-btn.open') && !b.classList.contains('open')) open(); });
     nav.appendChild(b);
   }
-  bar.append(nav, h('div.grow'), h('div.doc-name'));
+  bar.append(nav, workspaceTabs(), h('div.grow'), h('div.doc-name', { hidden: true }));
+  paletteSources(() => menus, (tab) => { try { if (tab) localStorage.setItem('sp.prefs.tab', tab); } catch { /* */ } void preferencesDialog(); });
   const docName = bar.querySelector('.doc-name') as HTMLElement;
   const upd = () => {
     // Material Lab shows its material (file name, or the material's name) instead of the project
@@ -743,6 +747,7 @@ function setupShortcuts(canvas: HTMLCanvasElement) {
     { id: 'edit.paste', label: 'Paste layers', group: 'Edit', keys: ['Ctrl+V'], run: () => C.pasteLayersHere(false), when: paint },
     { id: 'edit.pastereplace', label: 'Replace all layers with copied', group: 'Edit', keys: ['Ctrl+Shift+V'], run: () => C.pasteLayersHere(true), when: paint },
     { id: 'edit.prefs', label: 'Preferences', group: 'Edit', keys: ['Ctrl+,'], run: () => preferencesDialog() },
+    { id: 'app.palette', label: 'Command palette', group: 'Edit', keys: ['Ctrl+Shift+P'], run: () => openPalette() },
     { id: 'layer.rename', label: 'Rename layer', group: 'Layers', keys: ['F2'], run: () => renameActive(), when: () => paint() && !!activeLayer() && (overLayers() || !overViewport()) },
     { id: 'layer.newpaint', label: 'New paint layer', group: 'Layers', keys: ['Ctrl+Alt+P'], run: () => C.addPaintLayer(), when: paint },
     { id: 'layer.newfill', label: 'New fill layer', group: 'Layers', keys: ['Ctrl+Alt+F'], run: () => C.addFillLayer(null), when: paint },

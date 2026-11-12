@@ -234,6 +234,8 @@ export function findLayer(id: number | null): { L: Layer; list: Layer[]; index: 
 export const activeLayer = (): Layer | null => findLayer(S.active)?.L || null;
 /** Something heavy is going on (a project opening): background work such as Library thumbnails waits. */
 export const appBusy = { opening: 0 };
+/** A painting project set aside by the workspace tabs (ui/wstabs.ts): packed in memory, its GPU memory freed. */
+export const ASIDE = { painting: null as null | { blob: Blob; name: string; path: string | null; dirty: boolean; saved: number | null; label: string } };
 export const allLayers = () => [...walk()].map((x) => x.L);
 export function activeEffect(): MaskEffect | null {
   const L = activeLayer(); if (!L || !L.mask || S.effect == null) return null;

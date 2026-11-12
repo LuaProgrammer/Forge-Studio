@@ -15,6 +15,7 @@ import { api, isOnline } from './api';
 import { downloadBlob } from './project';
 import { hexToRgb } from '../util';
 import { toast } from '../ui/toast';
+import { busy } from '../ui/progress';
 
 export const MAPS = [
   { kind: 'color', suffix: '_ALB', prop: 'ColorMap', label: 'Base color' },
@@ -87,7 +88,8 @@ ${withMesh ? `\n${exportBase()}.obj carries the UVs these maps were painted on.$
 }
 
 export interface ExportOpts { size: number; maps: Record<string, boolean>; mesh: boolean }
-export async function exportRoblox(o: ExportOpts) {
+export async function exportRoblox(...a: Parameters<typeof exportRoblox_>): ReturnType<typeof exportRoblox_> { return busy('Exporting textures…', () => exportRoblox_(...a)) as any; }
+async function exportRoblox_(o: ExportOpts) {
   if (!M.model) return;
   const size = Math.min(o.size, RES); const folder = exportBase();
   const files: { name: string; data: Blob | Promise<Blob> }[] = [];
@@ -100,7 +102,8 @@ export async function exportRoblox(o: ExportOpts) {
 }
 
 /** A textured glTF (Roblox imports glTF, OBJ and FBX; it has no use for the binary GLB form). */
-export async function exportGLB(size = Math.min(S.exportSize, RES), fmt: 'glb' | 'gltf' = 'gltf') {
+export async function exportGLB(...a: Parameters<typeof exportGLB_>): ReturnType<typeof exportGLB_> { return busy('Exporting glTF…', () => exportGLB_(...a)) as any; }
+async function exportGLB_(size = Math.min(S.exportSize, RES), fmt: 'glb' | 'gltf' = 'gltf') {
   if (!M.model) return;
   const tex = (kind: MapKind, srgb: boolean) => { const t = new THREE.CanvasTexture(exportMapCanvas(kind, size)); t.flipY = true; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; return t; };
   const mats: THREE.MeshStandardMaterial[] = [];
@@ -122,7 +125,8 @@ function aoCanvas(size: number) {
   const px = readRT(rt, size, size); rt.dispose(); return pixelsToCanvas(px, size, size);
 }
 
-export async function exportSingle(kind: MapKind) {
+export async function exportSingle(...a: Parameters<typeof exportSingle_>): ReturnType<typeof exportSingle_> { return busy('Exporting the map…', () => exportSingle_(...a)) as any; }
+async function exportSingle_(kind: MapKind) {
   const m = MAPS.find((x) => x.kind === kind)!; const size = Math.min(S.exportSize, RES);
   await deliver(exportBase(), [{ name: setPrefix() + m.suffix + '.png', data: await canvasBlob(exportMapCanvas(kind, size)) }], setPrefix() + m.suffix + '.png', true);
 }
@@ -185,7 +189,8 @@ function texCanvas(tex: THREE.Texture, kind: number, size: number) {
   pass(matExport, rt); const px = readRT(rt, size, size); rt.dispose(); return px;
 }
 /** Export with a preset: each output's four channels picked from the maps. */
-export async function exportWithPreset(p: ExportPreset, size: number) {
+export async function exportWithPreset(...a: Parameters<typeof exportWithPreset_>): ReturnType<typeof exportWithPreset_> { return busy('Exporting textures…', () => exportWithPreset_(...a)) as any; }
+async function exportWithPreset_(p: ExportPreset, size: number) {
   if (!M.model) return;
   size = Math.min(size, RES); const folder = exportBase(); const files: { name: string; data: Blob | Promise<Blob> }[] = [];
   await forEachSet(async () => {
