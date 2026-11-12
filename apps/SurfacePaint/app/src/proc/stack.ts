@@ -215,7 +215,7 @@ export function newDoc(name = 'New material'): MatDoc {
 }
 
 // ---------------------------------------------------------------- compile
-type St = Record<Ch, number> & { nrm?: number };
+type St = Record<Ch, number> & { nrm?: number; /** emission and opacity: only Graph layers make them */ emis?: number; opac?: number };
 let libIndexRef: () => any = () => null;
 /** Where Library materials come from (set by io/library, which imports this file). */
 export function setLibraryLookup(f: () => any) { libIndexRef = f; }
@@ -247,7 +247,7 @@ function readCh(g: Graph, s: St, key: string): number {
 type Lazy = () => number | undefined;
 function lazy(f: () => number | undefined): Lazy { let done = false, v: number | undefined; return () => { if (!done) { done = true; v = f(); } return v; }; }
 /** What a material, image, paint, scatter or fill layer writes (before blending), so an instance can write it again. */
-interface Src { vals: Partial<Record<Ch, Lazy>>; cov?: Lazy; empty?: boolean; pattern?: Lazy; hAdd?: { v: Lazy; amt: number }; nrm?: Lazy }
+interface Src { vals: Partial<Record<Ch, Lazy>>; cov?: Lazy; empty?: boolean; pattern?: Lazy; hAdd?: { v: Lazy; amt: number }; nrm?: Lazy; emis?: Lazy; opac?: Lazy }
 interface Rec { i: number; L: MLayer; base: MLayer; src: Src | null; mask: Lazy; after: St; shape: Lazy; pattern: Lazy }
 type Recs = Map<number, Rec>;
 /** The node a reference points at (undefined: that layer is not below, or is gone). */
@@ -321,7 +321,7 @@ export function sourceOf(g: Graph, L: MLayer): Partial<St> & { nrm?: number } {
   return { color: g.constant(p.color || '#8a8a8a'), rough: g.constant(+(p.rough ?? 0.5)), metal: g.constant(+(p.metal ?? 0)), height: g.constant(+(p.height ?? 0.5)) };
 }
 /** Compiles a Graph layer's node graph (set by proc/graph.ts, which needs this module first). */
-export const graphHook: { compile?: (doc: any, g: Graph) => { out: Partial<Record<Ch | 'normal', number>> }; specs?: (type: string) => PSpec[] | undefined; title?: (n: any) => string } = {};
+export const graphHook: { compile?: (doc: any, g: Graph) => { out: Partial<Record<Ch | 'normal' | 'emis' | 'opacity', number>> }; specs?: (type: string) => PSpec[] | undefined; title?: (n: any) => string } = {};
 /** What a source layer writes, made only when asked for (null: a filter, which works on the material under it). */
 function srcOf(g: Graph, L: MLayer, s: St, R: Recs, lim: number): Src | null {
   const p = L.p;
@@ -371,9 +371,9 @@ function srcOf(g: Graph, L: MLayer, s: St, R: Recs, lim: number): Src | null {
       return { vals, cov, pattern: cov, hAdd: { v: hgt, amt: p.hAmt ?? 0.3 } };
     }
     case 'graph': {
-      let o: Partial<Record<Ch | 'normal', number>> | null = null; const get = () => (o ??= p.graph && graphHook.compile ? graphHook.compile(p.graph, g).out : {});
+      let o: Partial<Record<Ch | 'normal' | 'emis' | 'opacity', number>> | null = null; const get = () => (o ??= p.graph && graphHook.compile ? graphHook.compile(p.graph, g).out : {});
       const vals: Src['vals'] = {}; for (const c of CHS) vals[c] = () => get()[c];
-      return { vals, nrm: () => get().normal, pattern: lazy(() => { const x = get(); return x.height ?? (x.color != null ? g.levels(x.color, 0, 1, { ch: 4 }) : undefined); }) };
+      return { vals, nrm: () => get().normal, emis: () => get().emis, opac: () => get().opacity, pattern: lazy(() => { const x = get(); return x.height ?? (x.color != null ? g.levels(x.color, 0, 1, { ch: 4 }) : undefined); }) };
     }
     case 'fill': {
       const v = lazy(() => (p.patFrom === 'layer' ? refNode(g, p.ref, R, lim) ?? g.constant(0) : buildGen(g, p.gen || { id: 'tile', p: {} })));
@@ -399,6 +399,8 @@ function writeSrc(g: Graph, src: Src, how: MLayer, mask: number | undefined, s: 
   }
   const n = src.nrm?.();
   if (n != null) s.nrm = s.nrm == null ? (m == null && op >= 1 ? n : g.blend(g.constant('#8080ff'), n, 0, op, m)) : g.blend(s.nrm, n, 0, op, m);
+  const e = src.emis?.(); if (e != null) s.emis = g.blend(s.emis ?? g.constant('#000000'), e, 0, op, m);
+  const a = src.opac?.(); if (a != null) s.opac = g.blend(s.opac ?? g.constant(1), a, 0, op, m);
 }
 /** A filter: works on the material under it. */
 function applyFilter(g: Graph, L: MLayer, s: St, mask: number | undefined, R: Recs, lim: number) {
@@ -409,6 +411,7 @@ function applyFilter(g: Graph, L: MLayer, s: St, mask: number | undefined, R: Re
       const o = { ox: p.ox, oy: p.oy, rot: p.rot, sx: p.sx, sy: p.sy, kx: p.kx, ky: p.ky };
       for (const c of CHS) if (L.ch[c]) put(c, g.xform(s[c], o));
       if (s.nrm != null && L.ch.height) s.nrm = g.xform(s.nrm, o);
+      if (s.emis != null) s.emis = g.xform(s.emis, o); if (s.opac != null) s.opac = g.xform(s.opac, o);
       break;
     }
     case 'chswitch': {
@@ -441,7 +444,7 @@ function applyFilter(g: Graph, L: MLayer, s: St, mask: number | undefined, R: Re
     case 'grow': for (const c of CHS) if (L.ch[c]) put(c, g.tilefx('grow', s[c], p)); break;
     case 'bevel': for (const c of CHS) if (L.ch[c]) put(c, g.tilefx('bevelsdf', s[c], p)); break;
     case 'mirror': for (const c of CHS) if (L.ch[c]) put(c, g.tilefx('mirror', s[c], p)); break;
-    case 'warp': { const n = (p.drv === 1 ? refNode(g, p.ref, R, lim) : undefined) ?? g.noise(p.scale || 6, 4, 0.5, p.seed || 0); for (const c of CHS) if (L.ch[c]) put(c, g.warp(s[c], n, p.amount || 0.03)); if (s.nrm != null) s.nrm = g.warp(s.nrm, n, p.amount || 0.03); break; }
+    case 'warp': { const n = (p.drv === 1 ? refNode(g, p.ref, R, lim) : undefined) ?? g.noise(p.scale || 6, 4, 0.5, p.seed || 0); for (const c of CHS) if (L.ch[c]) put(c, g.warp(s[c], n, p.amount || 0.03)); if (s.nrm != null) s.nrm = g.warp(s.nrm, n, p.amount || 0.03); if (s.emis != null) s.emis = g.warp(s.emis, n, p.amount || 0.03); if (s.opac != null) s.opac = g.warp(s.opac, n, p.amount || 0.03); break; }
   }
 }
 /** Build a stack into the graph. `upTo` stops after that layer (solo), `skip` leaves one out (compare), `maskOf`
@@ -478,7 +481,7 @@ export function buildStack(doc: MatDoc, g: Graph, o: { upTo?: number; skip?: num
   let normal = g.normal(s.height, doc.relief ?? 1);
   if (s.nrm != null) normal = g.nblend(s.nrm, normal);
   const ao = g.blend(g.ao(s.height, 0.012, doc.aoStr ?? 1), s.ao, 1, 1);
-  return { color: s.color, rough: s.rough, metal: s.metal, height: s.height, normal, ao, relief: doc.relief ?? 1 };
+  return { color: s.color, rough: s.rough, metal: s.metal, height: s.height, normal, ao, relief: doc.relief ?? 1, emissive: s.emis, opacity: s.opac };
 }
 
 // ---------------------------------------------------------------- as a procedural material (fill layers, projects)
@@ -500,6 +503,15 @@ export function resolveExposed(d: MatDoc, x: Exposed): { obj: Record<string, any
 }
 /** What an exposed setting is called: the name it was given, or the setting's own. */
 export const exposedLabel = (x: Exposed, spec: PSpec) => (x.name && x.name.trim()) || spec.label;
+/** The maps beyond the usual six that a material makes: emission and opacity, from Graph layers whose output gives them. */
+export function extraMaps(d: MatDoc): ('emissive' | 'opacity')[] {
+  const out = new Set<'emissive' | 'opacity'>();
+  for (const L of d.layers) {
+    if (L.type !== 'graph' || !L.on) continue; const gd = L.p.graph as { nodes: any[]; links: any[] } | undefined; const o = gd?.nodes.find((n) => n.type === 'output'); if (!o) continue;
+    for (const [k, m] of [['emis', 'emissive'], ['opacity', 'opacity']] as const) if (o.p?.['on_' + k] !== false && (gd!.links.some((l) => l.to === o.id && l.in === k) || o.p?.['un_' + k] === 'value')) out.add(m);
+  }
+  return [...out];
+}
 export function stackDef(doc: MatDoc): ProcDef & { stack: MatDoc; ready: () => boolean } {
   const id = stackId(doc); const have = EXTRA_DEFS.get(id) as any; if (have) return have;
   const d = JSON.parse(JSON.stringify(doc)) as MatDoc;
@@ -515,6 +527,7 @@ export function stackDef(doc: MatDoc): ProcDef & { stack: MatDoc; ready: () => b
     else params.push({ ...base, type: 'num', min: x.min ?? sp.min ?? 0, max: x.max ?? sp.max ?? (sp.kind === 'angle' ? 360 : 1), step: x.step ?? sp.step });
   });
   const def = {
+    extra: extraMaps(d),
     id, name: d.name || 'Material', group: d.graph ? 'Material Graph' : 'Material Lab', desc: d.desc || (d.graph ? 'Made in the Material Graph Editor' : 'Made in Material Lab'), stack: d, params,
     build: (p: Record<string, any>, g: Graph) => {
       let dd: MatDoc = { ...d, seed: p.seed ?? d.seed };

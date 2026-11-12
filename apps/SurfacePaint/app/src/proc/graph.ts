@@ -28,16 +28,18 @@ export interface GFrame { id: number; name: string; color: string; x?: number; y
 export interface GTie { id: number; x: number; y: number; links: string[] }
 export interface GraphDoc { nodes: GNode[]; links: GLink[]; next: number; frames?: GFrame[]; ties?: GTie[] }
 export const linkKey = (l: GLink) => `${l.from}>${l.to}.${l.in}`;
-export const OUT_INS: { k: Ch | 'normal'; label: string; kind: Sock }[] = [
+export type OutKey = Ch | 'normal' | 'emis' | 'opacity';
+export const OUT_INS: { k: OutKey; label: string; kind: Sock }[] = [
   { k: 'color', label: 'Base color', kind: 'color' }, { k: 'rough', label: 'Roughness', kind: 'gray' }, { k: 'metal', label: 'Metallic', kind: 'gray' },
-  { k: 'height', label: 'Height', kind: 'gray' }, { k: 'ao', label: 'Occlusion', kind: 'gray' }, { k: 'normal', label: 'Normal', kind: 'color' }];
+  { k: 'height', label: 'Height', kind: 'gray' }, { k: 'ao', label: 'Occlusion', kind: 'gray' }, { k: 'normal', label: 'Normal', kind: 'color' },
+  { k: 'emis', label: 'Emission', kind: 'color' }, { k: 'opacity', label: 'Opacity', kind: 'gray' }];
 
 /** The Material output node's settings (Designer's output Attributes, Usage and the graph's Normal format, for our one
  *  output): per map Enabled (off: the graph leaves it to the material under it, and it is not exported), what an
  *  unlinked map does (keep the material under it, or a value), the exported file's name; and Roughness's glossiness
  *  options and the Normal format (OpenGL / DirectX, for the linked normal and the exported one). */
-export const OUT_VAL: Record<string, string | number> = { color: '#808080', rough: 0.5, metal: 0, height: 0.5, ao: 1, normal: '#8080ff' };
-export const OUT_FILE: Record<string, string> = { color: 'BaseColor', rough: 'Roughness', metal: 'Metallic', height: 'Height', ao: 'AO', normal: 'Normal' };
+export const OUT_VAL: Record<string, string | number> = { color: '#808080', rough: 0.5, metal: 0, height: 0.5, ao: 1, normal: '#8080ff', emis: '#000000', opacity: 1 };
+export const OUT_FILE: Record<string, string> = { color: 'BaseColor', rough: 'Roughness', metal: 'Metallic', height: 'Height', ao: 'AO', normal: 'Normal', emis: 'Emissive', opacity: 'Opacity' };
 export const outOn = (p: Record<string, any> | undefined, k: string) => p?.['on_' + k] !== false;
 export const outFile = (p: Record<string, any> | undefined, k: string) => String(p?.['file_' + k] || '').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '_') || OUT_FILE[k];
 function outParams(): PSpec[] {
@@ -49,11 +51,13 @@ function outParams(): PSpec[] {
         ? sel('un_' + k, 'Not linked', 'keep', [{ v: 'keep', l: 'Keep the material under it' }, { v: 'value', l: 'Flat (no normal detail)' }], { group: G, show: on, title: 'What the map is while nothing is linked into it' })
         : sel('un_' + k, 'Not linked', 'keep', [{ v: 'keep', l: 'Keep the material under it' }, { v: 'value', l: 'Use a value' }], { group: G, show: on, title: 'What the map is while nothing is linked into it' }),
     ];
-    if (k === 'color') xs.push(col('val_' + k, 'Value', OUT_VAL[k] as string, { group: G, show: (p) => on(p) && p['un_' + k] === 'value' }));
+    if (k === 'color' || k === 'emis') xs.push(col('val_' + k, 'Value', OUT_VAL[k] as string, { group: G, show: (p) => on(p) && p['un_' + k] === 'value' }));
     else if (k !== 'normal') xs.push(num('val_' + k, 'Value', OUT_VAL[k] as number, 0, 1, { group: G, show: (p) => on(p) && p['un_' + k] === 'value' }));
     if (k === 'rough') xs.push({ k: 'glossIn', label: 'Linked map is glossiness', kind: 'bool', def: false, group: G, show: on, title: 'The linked map is glossiness (white: shiny): it is turned over into roughness' },
       { k: 'glossOut', label: 'Export as glossiness', kind: 'bool', def: false, group: G, show: on, title: 'Export writes glossiness (1 − roughness), for engines that want it' });
     if (k === 'normal') xs.push(sel('nfmt', 'Normal format', 'gl', [{ v: 'gl', l: 'OpenGL (Y+)' }, { v: 'dx', l: 'DirectX (Y−)' }], { group: G, show: on, title: 'How the linked normal map is read and how Normal is exported (DirectX: green points down)' }));
+    if (k === 'emis') xs.push({ k: 'emMask', label: 'Export as a mask', kind: 'bool', def: false, group: G, show: on, title: 'Export writes the emission’s brightness as gray: Roblox’s EmissiveMask (set the glow color with EmissiveTint and its strength with EmissiveStrength)' });
+    if (k === 'opacity') xs.push(sel('opPack', 'Export', 'both', [{ v: 'file', l: 'Its own file' }, { v: 'alpha', l: 'In the base color’s alpha (Roblox)' }, { v: 'both', l: 'Both' }], { group: G, show: on, title: 'Roblox reads opacity from the ColorMap’s alpha (AlphaMode: Transparency): the base color is then exported with it' }));
     xs.push({ k: 'file_' + k, label: 'File name', kind: 'text', def: OUT_FILE[k], group: G, show: on, title: 'The exported file is <material>_<this>.png' });
     return xs;
   });
@@ -133,6 +137,56 @@ export const TILE_NODES: GNodeDef[] = [
     out: 'gray', params: tileParams(true), build: tileBuild(true) },
 ];
 
+// ---- Weave generator, Shape splatter, Creases and more patterns (Designer's and Material Maker's)
+const outSel = (opts: string[], def = 0, title = 'What the node puts out') => sel('out', 'Output', def, opts.map((l, v) => ({ v, l })), { title });
+const WEAVE_NODE: GNodeDef = { type: 'weavegen', label: 'Weave generator', cat: 'Generators', sub: 'Patterns', icon: 'grid',
+  desc: 'Strips across and up crossing over and under, like Designer’s Weave generator: plain, twill, basket or satin, with gaps, round or flat strips and bends where they cross',
+  ins: [], out: 'gray', params: [
+    sel('kind', 'Weave', 0, ['Plain (over one, under one)', 'Twill (over n, under n)', 'Basket (n strips together)', 'Satin (long floats)'].map((l, v) => ({ v, l }))),
+    int('n', 'n', 2, 1, 8, { show: (p) => p.kind === 1 || p.kind === 2, title: 'Strips per step (twill) or per block (basket). Keep the amounts a multiple of it (2n for twill) so it tiles' }),
+    int('cx', 'X amount', 4, 1, 128, { title: 'Strips up and down' }), int('cy', 'Y amount', 4, 1, 128, { title: 'Strips across' }),
+    num('wx', 'Width X', 0.8, 0.05, 1, { title: 'How wide the strips going up are (1: no gap)' }), num('wy', 'Width Y', 0.8, 0.05, 1, { title: 'How wide the strips going across are' }),
+    num('round', 'Roundness', 0, 0, 1, { title: '0: flat strips, 1: round threads' }), num('bend', 'Crossing bend', 0.3, 0, 1, { title: 'How far from a crossing a strip starts to dip under the next one' }),
+    num('low', 'Under height', 0.5, 0, 1, { title: 'How high a strip is where it goes under' }), num('hRnd', 'Height random', 0, 0, 1, { title: 'Each strip a little lower at random' }), seed(),
+    outSel(['Height', 'Strips across (mask)', 'Strips up (mask)', 'Random per strip', 'Mask (strips, not gaps)'], 0, 'Height, or masks for coloring: the strips that show going across or up, a random gray per strip, or every strip (for opacity: the gaps are see-through)')],
+  build: (g, _i, p) => g.weaveGen({ cx: p.cx, cy: p.cy, wx: p.wx, wy: p.wy, kind: p.kind, n: p.n, round: p.round, bend: p.bend, low: p.low, hRnd: p.hRnd, out: p.out, seed: p.seed }) };
+const SPL_INS: GIn[] = [1, 2, 3, 4].map((n) => ({ k: 'p' + n, label: 'Pattern ' + n, kind: 'any', opt: true }));
+const SPLATTER_NODE: GNodeDef = { type: 'splatter', label: 'Shape splatter', cat: 'Generators', sub: 'Patterns', icon: 'gen',
+  desc: 'Shapes thrown over the tile, like Designer’s Shape splatter: a built-in shape or what you link into the Pattern inputs (picked at random), each sized, turned, mirrored and layered at random. Stones, leaves, scales, rivets',
+  ins: [...SPL_INS, { k: 'bg', label: 'Background', kind: 'gray', opt: true }, { k: 'mask', label: 'Mask map', kind: 'gray', opt: true }, { k: 'scale', label: 'Scale map', kind: 'gray', opt: true }], out: 'gray',
+  params: [
+    int('amount', 'Amount', 8, 1, 64, { title: 'Shapes across the tile (one per grid cell, so amount × amount in all)' }),
+    sel('shape', 'Pattern', -1, [{ v: -1, l: 'Auto (pattern inputs when linked)' }, ...TILE_PATTERNS.slice(1).map((l, v) => ({ v: v + 1, l }))]),
+    num('spec', 'Pattern specific', 0.2, 0, 1), num('size', 'Size', 0.6, 0.05, 2, { title: 'In grid cells: above 0.5 they overlap their neighbors' }), num('sizeRnd', 'Size random', 0.3, 0, 1),
+    num('posRnd', 'Position random', 0.5, 0, 1, { title: '0: on the grid; 1: anywhere within a cell either way' }),
+    num('rot', 'Rotation', 0, 0, 1, { title: 'In turns' }), num('rotRnd', 'Rotation random', 1, 0, 1), { k: 'flip', label: 'Mirror at random', kind: 'bool', def: false } as PSpec,
+    num('hRnd', 'Height random', 0.3, 0, 1), num('maskRnd', 'Mask random', 0, 0, 1, { title: 'Leaves out shapes at random' }), num('maskThr', 'Mask map threshold', 0.5, 0, 1, { title: 'Shapes are only placed where the Mask map is lighter than this' }),
+    sel('blend', 'Blending', 1, [{ v: 0, l: 'Max (highest wins)' }, { v: 1, l: 'Layered (each over the ones under it)' }, { v: 2, l: 'Add' }]), seed(),
+    outSel(['Height', 'Random per shape', 'Mask'])],
+  build: (g, i, p) => { const pats = SPL_INS.map((x) => i[x.k]).filter((x): x is number => x != null); return g.splatter(p, pats, { bg: i.bg, mask: i.mask, scale: i.scale }); } };
+const CREASES_NODE: GNodeDef = { type: 'creases', label: 'Creases', cat: 'Generators', sub: 'Noises', icon: 'gen',
+  desc: 'Folded, ridged noise: sharp crease lines like crumpled paper, cloth folds, leather or rock (Designer’s Creased)', ins: [], out: 'gray',
+  params: [int('scale', 'Scale', 4, 1, 64), int('oct', 'Detail', 4, 1, 8), num('sharp', 'Sharpness', 4, 0.5, 16, { title: 'How thin and sharp the creases are' }), num('warp', 'Warp', 0.1, 0, 0.5, { title: 'Bends the creases' }),
+    { k: 'inv', label: 'Invert (creases down)', kind: 'bool', def: false } as PSpec, seed()],
+  build: (g, _i, p) => g.creases(p.scale ?? 4, p.oct ?? 4, p.sharp ?? 4, p.warp ?? 0.1, !!p.inv, p.seed || 0) };
+const NCOMBINE_NODE: GNodeDef = { type: 'ncombine', label: 'Normal combine', cat: 'Filters', icon: 'meshmaps',
+  desc: 'Two normal maps into one (OpenGL): a detail normal over a base one', ins: [{ k: 'a', label: 'Base', kind: 'color' }, { k: 'b', label: 'Detail', kind: 'color' }], out: 'color',
+  params: [sel('mode', 'Technique', 1, [{ v: 0, l: 'Whiteout' }, { v: 1, l: 'Detail oriented' }, { v: 2, l: 'Linear (UDN)' }], { title: 'Detail oriented (reoriented normal mapping) bends the detail along the base, the most accurate; Whiteout is close and cheaper; Linear flattens strong slopes' }),
+    num('amt', 'Detail strength', 1, 0, 4)],
+  build: (g, i, p) => g.normalCombine(i.a ?? g.constant('#8080ff'), i.b ?? g.constant('#8080ff'), p.mode ?? 1, p.amt ?? 1) };
+const PX_OUT = outSel(['Height', 'Mask', 'Random per shape']);
+const px = (type: string, label: string, mode: number, desc: string, params: PSpec[]): GNodeDef => ({ type, label, cat: 'Generators', sub: 'Patterns', icon: 'grid', desc, ins: [], out: 'gray',
+  params: [int('count', 'Amount', 8, 1, 128), ...params, PX_OUT], build: (g, _i, p) => g.patx(mode, p) });
+const PATX_NODES: GNodeDef[] = [
+  px('scales', 'Scales (arc pavement)', 0, 'Round scales in rows, each row over the one above it: fish and dragon scales, roof shingles, arc pavement', [num('size', 'Size', 0.9, 0.3, 1.5), num('spec', 'Doming', 0.3, 0, 1, { title: 'How rounded each scale is' })]),
+  px('polygon', 'Polygon', 1, 'A grid of polygons (triangle to many sides)', [int('sides', 'Sides', 6, 3, 16), num('size', 'Size', 0.8, 0.05, 1.5), num('soft', 'Softness', 0.05, 0, 1), num('rot', 'Rotation', 0, 0, 360)]),
+  px('star', 'Star', 2, 'A grid of stars', [int('sides', 'Points', 5, 3, 16), num('inner', 'Inner radius', 0.45, 0.05, 1), num('size', 'Size', 0.8, 0.05, 1.5), num('soft', 'Softness', 0.05, 0, 1), num('rot', 'Rotation', 0, 0, 360)]),
+  px('trigrid', 'Triangle grid', 3, 'Triangles pointing up and down in rows, bevelled, with gaps (Designer’s Triangle grid). Rows come in pairs, so an odd amount rounds up', [num('size', 'Size', 0.85, 0, 1, { title: 'Below 1: gaps between the triangles' }), num('soft', 'Bevel', 0.1, 0, 1)]),
+  px('chainlink', 'Chain-link mesh', 4, 'A wire fence: diagonal wires crossing over and under. Use its Mask output for Opacity', [num('size', 'Wire width', 0.25, 0.02, 1)]),
+  px('starburst', 'Starburst', 5, 'Rays out from the middle of each cell', [int('sides', 'Rays', 12, 2, 64), num('spec', 'Sharpness', 0.15, 0, 1), num('size', 'Reach', 1, 0, 2), num('rot', 'Rotation', 0, 0, 360)]),
+  px('chevron', 'Chevron', 6, 'Zigzag stripes (chevrons)', [num('spec', 'Steepness', 0.3, 0, 1), num('size', 'Width', 0.5, 0.02, 1), num('soft', 'Softness', 0.1, 0, 1)]),
+];
+
 export const NODES: GNodeDef[] = [
   // inputs
   { type: 'color', label: 'Color', cat: 'Inputs', icon: 'palette', desc: 'One color', ins: [], out: 'color', params: [col('c', 'Color', '#8a8a8a')], build: (g, _i, p) => g.constant(p.c || '#8a8a8a') },
@@ -151,7 +205,7 @@ export const NODES: GNodeDef[] = [
     params: [sel('mode', 'Shape', 1, ['Square', 'Disc', 'Paraboloid', 'Bell', 'Gaussian', 'Cone', 'Pyramid', 'Thorn', 'Gradation', 'Waves', 'Capsule', 'Crescent'].map((l, v) => ({ v, l }))),
       int('tile', 'Tiling', 1, 1, 32), num('size', 'Size', 0.8, 0.05, 2), num('rot', 'Rotation', 0, 0, 360), int('waves', 'Waves', 4, 1, 16, { title: 'For Waves: how many' })],
     build: (g, _i, p) => g.shape(p.mode ?? 1, { tile: p.tile, size: p.size, rot: p.rot, v: p.waves }) },
-  ...TILE_NODES,
+  ...TILE_NODES, WEAVE_NODE, SPLATTER_NODE, ...PATX_NODES, CREASES_NODE,
   { type: 'gen', label: 'Generator', cat: 'Generators', icon: 'gen', desc: 'A pattern or noise', ins: [], out: 'gray', params: [], build: (g, _i, p) => buildGen(g, p.gen || { id: 'tile', p: {} }) },
   // adjust
   { type: 'levels', label: 'Levels', cat: 'Adjust', icon: 'levels', desc: 'Black, mid and white points in, black and white out (colors channel by channel)', ins: [A], out: 'same',
@@ -233,6 +287,7 @@ export const NODES: GNodeDef[] = [
   { type: 'reroute', label: 'Reroute', cat: 'Channels', icon: 'dot', desc: 'A dot on a wire to bend it round other cards: what comes in goes out unchanged', ins: [{ k: 'a', label: 'In', kind: 'any' }], out: 'same', params: [], build: (g, i) => i.a ?? g.constant(0.5) },
   { type: 'normal', label: 'Normal from height', cat: 'Filters', icon: 'meshmaps', desc: 'A normal map from a height', ins: [{ k: 'a', label: 'Height', kind: 'gray' }], out: 'color',
     params: [num('str', 'Strength', 1, 0, 8)], build: (g, i, p) => g.normal(grey(g, i.a), p.str ?? 1) },
+  NCOMBINE_NODE,
   { type: 'n2h', label: 'Height from normal', cat: 'Filters', icon: 'meshmaps', desc: 'A height worked out from a normal map: good for the shapes, the very large areas stay flat. Give it the strength the normal was made with', ins: [{ k: 'a', label: 'Normal', kind: 'color' }], out: 'gray',
     params: [num('str', 'Strength', 1, 0.05, 8), num('reach', 'Reach', 0.25, 0.02, 0.5, { title: 'How far it looks around each pixel (as a share of the tile)' })], build: (g, i, p) => g.n2h(i.a ?? g.constant('#8080ff'), p.str ?? 1, p.reach ?? 0.25) },
   // blend
@@ -310,7 +365,7 @@ export function compileGraph(d: GraphDoc, g: Graph, want: number[] = []) {
     const first = def.ins[0] && linkInto(d, id, def.ins[0].k);
     const r = def.build(g, ins, n.p, { color: !!first && outKind(d, first.from) === 'color' }); busy.delete(id); done.set(id, r); return r;
   };
-  const out: Partial<Record<Ch | 'normal', number>> = {};
+  const out: Partial<Record<OutKey, number>> = {};
   const o = d.nodes.find((x) => x.type === 'output');
   if (o) for (const s of OUT_INS) {
     const P = o.p; if (!outOn(P, s.k)) continue;

@@ -369,6 +369,7 @@ export function setLayerMaterial(L: FillLayer, mat: MaterialSource | null, opts:
       if (ch === 'metal') { L.fill.ch.metal.on = true; if (!has) L.fill.ch.metal.v = 0; }
       if (ch === 'height') L.fill.ch.height.on = has;
       if (ch === 'emis') L.fill.ch.emis.on = has;
+      if (ch === 'opacity') L.fill.ch.opacity.on = has;
     }
     if (/^Fill layer/.test(L.name)) L.name = mat.name;
   }

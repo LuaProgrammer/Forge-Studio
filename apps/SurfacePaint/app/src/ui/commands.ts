@@ -142,7 +142,7 @@ function addFillLayerHere(mat?: MaterialSource | null, at?: { list: Layer[]; ind
     L.mat = mat;
     const hh = M.model.health; L.fill.projection = hh && hh.level !== 'ok' ? 'tri' : 'uv';
     if (L.fill.projection === 'tri') L.fill.scale = 2;
-    L.fill.ch.emis.on = !!mat.maps.emissive;
+    L.fill.ch.emis.on = !!mat.maps.emissive; L.fill.ch.opacity.on = !!mat.maps.opacity;
     if (!mat.maps.metal && !mat.maps.arm) L.fill.ch.metal.v = 0;
   }
   L.fillDirty = true;

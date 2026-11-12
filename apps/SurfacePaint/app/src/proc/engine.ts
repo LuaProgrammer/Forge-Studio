@@ -43,6 +43,28 @@ const T = () => ({ value: null as THREE.Texture | null });
 const V = (v = 0) => ({ value: v });
 const V2 = () => ({ value: new THREE.Vector2() });
 
+// the Tile generator's built-in shapes over a box (-1..1), also used by Shape splatter; s is "Pattern specific"
+const SHAPE_GLSL = /* glsl */`
+    float shape(float k, vec2 q, float s){
+      float r = length(q), m = max(abs(q.x), abs(q.y)); float soft = max(0.002, s);
+      if(m > 1.0) return 0.0;
+      if(k < 1.5) return clamp((1.0 - m)/soft, 0.0, 1.0);                                             // 1 square (specific: bevel)
+      if(k < 2.5) return clamp((1.0 - r)/soft, 0.0, 1.0);                                             // 2 disc
+      if(k < 3.5) return max(0.0, 1.0 - r*r);                                                         // 3 paraboloid
+      if(k < 4.5) return r < 1.0 ? pow(0.5 + 0.5*cos(3.14159265*r), 1.0 + s*3.0) : 0.0;             // 4 bell
+      if(k < 5.5) return r < 1.0 ? exp(-r*r*(3.0 + s*12.0)) : 0.0;                                    // 5 gaussian
+      if(k < 6.5) return pow(max(0.0, 1.0 - r), 2.0 + s*6.0);                                         // 6 thorn
+      if(k < 7.5) return 1.0 - m;                                                                     // 7 pyramid
+      if(k < 8.5) return clamp((1.0 - m)/(0.04 + s*0.6), 0.0, 1.0);                                   // 8 brick (bevelled box)
+      if(k < 9.5) return pow(q.x*0.5 + 0.5, 1.0 + s*4.0);                                             // 9 gradation
+      if(k < 10.5) return 0.5 + 0.5*cos(3.14159265*q.x*(1.0 + floor(s*9.0)));                         // 10 waves
+      if(k < 11.5) return 0.5 + 0.5*cos(3.14159265*q.y);                                              // 11 half bell (a ridge)
+      if(k < 12.5) return pow(1.0 - abs(q.y), 1.5 + s*4.0);                                           // 12 ridged bell (sharp ridge)
+      if(k < 13.5){ float a = clamp((1.0 - r)/0.03, 0.0, 1.0); float b = clamp((0.92 - length(q - vec2(0.0, 0.25 + s*0.6)))/0.03, 0.0, 1.0); return a*(1.0 - b); }   // 13 crescent
+      if(k < 14.5){ float L = 0.15 + s*0.6, R = 1.0 - L; float d = length(vec2(max(abs(q.x) - L, 0.0), q.y)); return clamp((R - d)/0.03, 0.0, 1.0); }   // 14 capsule
+      return max(0.0, 1.0 - r);                                                                       // 15 cone
+    }
+`;
 const OPS: Record<string, THREE.ShaderMaterial> = {
   noise: op(`uniform vec2 uPer; uniform float uOct, uGain; void main(){ float v = fbm(vUv, uPer, int(uOct), uGain); gl_FragColor = vec4(vec3(v), 1.0); }`, { uPer: V2(), uOct: V(5), uGain: V(0.5) }),
   cells: op(`uniform vec2 uPer; uniform float uJit; void main(){ vec3 c = cells(vUv, uPer, uJit); gl_FragColor = vec4(c, 1.0); }`, { uPer: V2(), uJit: V(1) }),
@@ -281,26 +303,7 @@ const OPS: Record<string, THREE.ShaderMaterial> = {
       if(i < 3.5) return lum(texture2D(uP3, t)); if(i < 4.5) return lum(texture2D(uP4, t)); return lum(texture2D(uP5, t));
     }
     // the built-in patterns, over the tile's box (-1..1); s is "Pattern specific"
-    float shape(float k, vec2 q, float s){
-      float r = length(q), m = max(abs(q.x), abs(q.y)); float soft = max(0.002, s);
-      if(m > 1.0) return 0.0;
-      if(k < 1.5) return clamp((1.0 - m)/soft, 0.0, 1.0);                                             // 1 square (specific: bevel)
-      if(k < 2.5) return clamp((1.0 - r)/soft, 0.0, 1.0);                                             // 2 disc
-      if(k < 3.5) return max(0.0, 1.0 - r*r);                                                         // 3 paraboloid
-      if(k < 4.5) return r < 1.0 ? pow(0.5 + 0.5*cos(3.14159265*r), 1.0 + s*3.0) : 0.0;             // 4 bell
-      if(k < 5.5) return r < 1.0 ? exp(-r*r*(3.0 + s*12.0)) : 0.0;                                    // 5 gaussian
-      if(k < 6.5) return pow(max(0.0, 1.0 - r), 2.0 + s*6.0);                                         // 6 thorn
-      if(k < 7.5) return 1.0 - m;                                                                     // 7 pyramid
-      if(k < 8.5) return clamp((1.0 - m)/(0.04 + s*0.6), 0.0, 1.0);                                   // 8 brick (bevelled box)
-      if(k < 9.5) return pow(q.x*0.5 + 0.5, 1.0 + s*4.0);                                             // 9 gradation
-      if(k < 10.5) return 0.5 + 0.5*cos(3.14159265*q.x*(1.0 + floor(s*9.0)));                         // 10 waves
-      if(k < 11.5) return 0.5 + 0.5*cos(3.14159265*q.y);                                              // 11 half bell (a ridge)
-      if(k < 12.5) return pow(1.0 - abs(q.y), 1.5 + s*4.0);                                           // 12 ridged bell (sharp ridge)
-      if(k < 13.5){ float a = clamp((1.0 - r)/0.03, 0.0, 1.0); float b = clamp((0.92 - length(q - vec2(0.0, 0.25 + s*0.6)))/0.03, 0.0, 1.0); return a*(1.0 - b); }   // 13 crescent
-      if(k < 14.5){ float L = 0.15 + s*0.6, R = 1.0 - L; float d = length(vec2(max(abs(q.x) - L, 0.0), q.y)); return clamp((R - d)/0.03, 0.0, 1.0); }   // 14 capsule
-      return max(0.0, 1.0 - r);                                                                       // 15 cone
-    }
-    vec2 rot(vec2 v, float a){ float c = cos(a), s = sin(a); return vec2(c*v.x + s*v.y, -s*v.x + c*v.y); }
+${SHAPE_GLSL}    vec2 rot(vec2 v, float a){ float c = cos(a), s = sin(a); return vec2(c*v.x + s*v.y, -s*v.x + c*v.y); }
     void main(){
       vec2 cnt = uCount; vec2 p = (vUv - uGOff)*cnt;
       if(uVert > 0.5){ p = p.yx; cnt = cnt.yx; }   // vertical offset: columns move instead of rows
@@ -458,6 +461,123 @@ const OPS: Record<string, THREE.ShaderMaterial> = {
       }
       gl_FragColor = uOut < 0.5 ? o0 : o1;
     }`, { uSrc: T(), uBelow: T(), uHasSrc: V(0), uHasBelow: V(0), uCount: V(8), uPer: V(1), uSize: V(0.8), uSizeRnd: V(0.3), uRotRnd: V(1), uPosRnd: V(1), uLow: V(0), uShape: V(0), uLumRnd: V(0.2), uHRnd: V(0.3), uOut: V(0) }),
+  // Weave generator (Designer's): strips across (weft) and up (warp) crossing over and under. R: by uOut
+  weavegen: op(`uniform vec2 uCount, uWidth; uniform float uKind, uN, uRound, uBend, uLow, uHRnd, uOut, uTx;
+    float hTop(vec2 c){                                   // 1: the strip across is on top in cell c
+      c = mod(c, uCount);
+      if(uKind < 0.5) return mod(c.x + c.y, 2.0);                                     // plain: over one, under one
+      if(uKind < 1.5) return step(uN, mod(c.x + c.y, 2.0*uN));                        // twill: over n, under n, one step each row
+      if(uKind < 2.5) return mod(floor(c.x/uN) + floor(c.y/uN), 2.0);                 // basket: n strips together
+      return mod(c.x*2.0 + c.y, 5.0) < 0.5 ? 0.0 : 1.0;                               // satin (5): long floats
+    }
+    float prof(float d, float w, float aa){ if(d >= w) return 0.0; float e = clamp((w - d)/aa, 0.0, 1.0); return e*mix(1.0, sqrt(max(0.0, 1.0 - (d/w)*(d/w))), uRound); }
+    void main(){
+      vec2 p = vUv*uCount; vec2 c = floor(p); vec2 f = fract(p); float aa = max(uTx*max(uCount.x, uCount.y)*1.5, 1e-4);
+      float t0 = hTop(c);
+      float nx = f.x < 0.5 ? -1.0 : 1.0, ny = f.y < 0.5 ? -1.0 : 1.0;
+      float sH = mix(t0, 0.5*(t0 + hTop(c + vec2(nx, 0.0))), smoothstep(1.0 - uBend, 1.0, abs(f.x - 0.5)*2.0));
+      float v0 = 1.0 - t0; float sV = mix(v0, 0.5*(v0 + 1.0 - hTop(c + vec2(0.0, ny))), smoothstep(1.0 - uBend, 1.0, abs(f.y - 0.5)*2.0));
+      float rh = hash12(vec2(mod(c.y, uCount.y), 5.1)), rv = hash12(vec2(mod(c.x, uCount.x), 8.3));
+      float pH = prof(abs(f.y - 0.5), uWidth.y*0.5, aa), pV = prof(abs(f.x - 0.5), uWidth.x*0.5, aa);
+      float hH = pH*mix(uLow, 1.0, sH)*(1.0 - uHRnd*rh), hV = pV*mix(uLow, 1.0, sV)*(1.0 - uHRnd*rv);
+      bool topH = hH >= hV; float o;
+      if(uOut < 0.5) o = max(hH, hV);
+      else if(uOut < 1.5) o = topH && pH > 0.0 ? 1.0 : 0.0;
+      else if(uOut < 2.5) o = !topH && pV > 0.0 ? 1.0 : 0.0;
+      else if(uOut < 3.5) o = pH + pV > 0.0 ? (topH ? rh : rv) : 0.0;
+      else o = clamp(max(pH, pV)*8.0, 0.0, 1.0);
+      gl_FragColor = vec4(vec3(o), 1.0);
+    }`, { uCount: V2(), uWidth: V2(), uKind: V(0), uN: V(2), uRound: V(0), uBend: V(0.3), uLow: V(0.5), uHRnd: V(0), uOut: V(0), uTx: V(0.001) }),
+  // Shape splatter (Designer's): one shape per grid cell, thrown about, sized, turned and layered
+  splatter: op(`uniform float uAmt, uSize, uSizeRnd, uRot, uRotRnd, uPosRnd, uHRnd, uMaskRnd, uShape, uSpec, uNIn, uBlend, uOut, uHasBg, uHasMask, uMaskThr, uHasScale, uFlip;
+    uniform sampler2D uP0, uP1, uP2, uP3, uBg, uMMask, uMScale;
+    ${SHAPE_GLSL}
+    float pin(float i, vec2 t){ vec4 c; if(i < 0.5) c = texture2D(uP0, t); else if(i < 1.5) c = texture2D(uP1, t); else if(i < 2.5) c = texture2D(uP2, t); else c = texture2D(uP3, t); return dot(c.rgb, vec3(0.299, 0.587, 0.114)); }
+    void main(){
+      vec2 p = vUv*uAmt; vec2 c0 = floor(p);
+      float best = 0.0, bestOrd = -1.0, bestId = 0.0, sum = 0.0;
+      for(int y = -2; y <= 2; y++) for(int x = -2; x <= 2; x++){
+        vec2 c = c0 + vec2(float(x), float(y)); vec2 cw = mod(c, uAmt);
+        vec2 r = hash22(cw + 0.31), r2 = hash22(cw + 17.7), r3 = hash22(cw + 41.3);
+        if(r3.x < uMaskRnd) continue;
+        vec2 ctr = c + 0.5 + (r - 0.5)*2.0*uPosRnd;
+        if(uHasMask > 0.5 && texture2D(uMMask, fract((ctr)/uAmt)).r < uMaskThr) continue;
+        float sc = uSize*(1.0 - uSizeRnd*r2.x); if(uHasScale > 0.5) sc *= texture2D(uMScale, fract(ctr/uAmt)).r;
+        if(sc <= 0.001) continue;
+        float a = (uRot + (r2.y - 0.5)*uRotRnd)*6.2831853;
+        vec2 d = p - ctr; vec2 q = vec2(cos(a)*d.x + sin(a)*d.y, -sin(a)*d.x + cos(a)*d.y)/sc;
+        if(uFlip > 0.5 && r3.y < 0.5) q.x = -q.x;
+        if(max(abs(q.x), abs(q.y)) > 1.0) continue;
+        float v = uShape < 0.5 ? pin(floor(r3.y*uNIn), q*0.5 + 0.5) : shape(uShape, q, uSpec);
+        if(v <= 0.0) continue;
+        float h = v*(1.0 - uHRnd*hash12(cw + 3.3));
+        sum += h;
+        float ord = hash12(cw + 9.1);
+        if(uBlend < 0.5){ if(h > best){ best = h; bestId = ord; } }        // max
+        else if(ord > bestOrd){ bestOrd = ord; best = h; bestId = ord; }  // layered: each shape fully over the ones under it
+      }
+      float hgt = uBlend > 1.5 ? min(sum, 1.0) : best;
+      float bg = uHasBg > 0.5 ? texture2D(uBg, vUv).r : 0.0;
+      float o = uOut < 0.5 ? max(hgt, bg) : uOut < 1.5 ? (hgt > 0.0 ? bestId : 0.0) : (hgt > 0.0 ? 1.0 : 0.0);
+      gl_FragColor = vec4(vec3(o), 1.0);
+    }`, { uAmt: V(8), uSize: V(0.6), uSizeRnd: V(0), uRot: V(0), uRotRnd: V(0), uPosRnd: V(0.5), uHRnd: V(0), uMaskRnd: V(0), uShape: V(2), uSpec: V(0.2), uNIn: V(1), uBlend: V(0), uOut: V(0),
+      uHasBg: V(0), uHasMask: V(0), uMaskThr: V(0.5), uHasScale: V(0), uFlip: V(0), uP0: T(), uP1: T(), uP2: T(), uP3: T(), uBg: T(), uMMask: T(), uMScale: T() }),
+  // Creases: folded, ridged noise (sharp crease lines), warped
+  creases: op(`uniform vec2 uPer; uniform float uOct, uSharp, uWarp, uInv;
+    void main(){
+      vec2 w = vec2(gnoise(vUv*uPer*0.5 + 3.1, uPer*0.5), gnoise(vUv*uPer*0.5 + 7.9, uPer*0.5));
+      vec2 uv = vUv + w*uWarp; vec2 per = uPer; float s = 0.0, a = 1.0, n = 0.0;
+      for(int i = 0; i < 8; i++){ if(float(i) >= uOct) break; float k = 1.0 - abs(gnoise(uv*per, per))*2.2; s += a*pow(clamp(k, 0.0, 1.0), uSharp); n += a; a *= 0.5; per *= 2.0; }
+      float v = s/n; v = uInv > 0.5 ? 1.0 - v : v; gl_FragColor = vec4(vec3(v), 1.0);
+    }`, { uPer: V2(), uOct: V(4), uSharp: V(4), uWarp: V(0.1), uInv: V(0) }),
+  // Normal combine: whiteout, detail-oriented (reoriented normal mapping) or linear
+  ncomb: op(`uniform sampler2D uA, uB; uniform float uMode, uAmt;
+    void main(){
+      vec3 a = texture2D(uA, vUv).rgb*2.0 - 1.0, b = texture2D(uB, vUv).rgb*2.0 - 1.0; b.xy *= uAmt; b = normalize(b); a = normalize(a);
+      vec3 r;
+      if(uMode < 0.5) r = normalize(vec3(a.xy + b.xy, a.z*b.z));
+      else if(uMode < 1.5){ vec3 t = a + vec3(0.0, 0.0, 1.0); vec3 u = b*vec3(-1.0, -1.0, 1.0); r = normalize(t*dot(t, u)/t.z - u); }
+      else r = normalize(a + vec3(b.xy, 0.0));
+      gl_FragColor = vec4(r*0.5 + 0.5, 1.0);
+    }`, { uA: T(), uB: T(), uMode: V(0), uAmt: V(1) }),
+  // more patterns, one pass: 0 scales, 1 polygons, 2 stars, 3 triangle grid, 4 chain-link mesh, 5 starburst, 6 chevron
+  patx: op(`uniform float uMode, uCount, uSize, uSoft, uRot, uSides, uInner, uSpec, uOut, uTx;
+    vec2 rotv(vec2 v, float a){ float c = cos(a), s = sin(a); return vec2(c*v.x - s*v.y, s*v.x + c*v.y); }
+    float poly(vec2 q, float n){ float a = atan(q.y, q.x); float k = 6.2831853/n; return length(q)*cos(mod(a + k*0.5, k) - k*0.5)/cos(k*0.5); }
+    float star(vec2 q, float n, float inner){ float a = atan(q.y, q.x); float k = 6.2831853/n; float t = abs(mod(a, k)/k - 0.5)*2.0; float rr = mix(inner, 1.0, pow(t, 1.5)); return length(q)/rr; }
+    float edge(float d, float aa){ return clamp((uSize - d)/max(uSoft, aa), 0.0, 1.0); }
+    void main(){
+      float aa = max(uTx*uCount*2.0, 1e-4); vec2 p = vUv*uCount; vec2 c = floor(p), f = fract(p); float v = 0.0, id = hash12(mod(c, uCount) + 1.3), m = 0.0;
+      if(uMode < 0.5){                      // scales (arc pavement): rows of round scales, each over the row above it
+        float bo = -1e9;
+        for(int g = 0; g < 2; g++) for(int y = -1; y <= 1; y++) for(int x = -1; x <= 1; x++){
+          vec2 ctr = c + vec2(float(x), float(y)) + (g == 0 ? vec2(0.5, 0.0) : vec2(0.0, 0.5)); float r = length(p - ctr)/max(0.05, uSize*0.75);
+          if(r < 1.0 && -ctr.y > bo){ bo = -ctr.y; v = pow(1.0 - r, 0.4 + uSpec*2.0); m = 1.0; id = hash12(mod(ctr*2.0, uCount*2.0) + 4.0); }
+        }
+      } else if(uMode < 1.5){ float d = poly(rotv(f - 0.5, uRot)*2.0, uSides); v = edge(d, aa); m = step(0.001, v); }
+      else if(uMode < 2.5){ float d = star(rotv(f - 0.5, uRot)*2.0, uSides, uInner); v = edge(d, aa); m = step(0.001, v); }
+      else if(uMode < 3.5){                 // triangles pointing up and down in rows (base 1, height 1), bevelled
+        vec2 q = vec2(p.x, floor(uCount*0.5 + 0.5)*2.0*vUv.y); float s1 = q.x + 0.5*q.y, s2 = q.x - 0.5*q.y; float fy = fract(q.y);
+        float d = min(min(fy, 1.0 - fy), min(min(fract(s1), 1.0 - fract(s1)), min(fract(s2), 1.0 - fract(s2)))*0.8944);
+        float g = (1.0 - uSize)*0.15; v = clamp((d - g)/max(uSoft*0.3 + 0.002, aa), 0.0, 1.0); m = step(0.001, v);
+        id = hash12(mod(vec2(floor(s1) + floor(s2)*31.0, floor(q.y)), vec2(uCount*64.0, uCount*2.0)) + 2.0);
+      } else if(uMode < 4.5){               // chain-link mesh: diagonal wires going over and under
+        float u1 = p.x + p.y, u2 = p.x - p.y; float d1 = abs(fract(u1) - 0.5), d2 = abs(fract(u2) - 0.5); float w = uSize*0.5; aa = max(uTx*uCount*1.5, 1e-4);
+        float s1 = clamp((w - d1)/aa, 0.0, 1.0), s2 = clamp((w - d2)/aa, 0.0, 1.0);
+        float over = mod(floor(u1) + floor(u2), 2.0);
+        float b1 = 0.6 + 0.4*(over > 0.5 ? 1.0 : 0.0), b2 = 0.6 + 0.4*(over > 0.5 ? 0.0 : 1.0);
+        float h1 = s1*sqrt(max(0.0, 1.0 - (d1/w)*(d1/w)))*b1, h2 = s2*sqrt(max(0.0, 1.0 - (d2/w)*(d2/w)))*b2;
+        v = max(h1, h2); m = max(s1, s2);
+      } else if(uMode < 5.5){               // starburst: rays from the middle of each cell
+        vec2 q = rotv(f - 0.5, uRot); float a = atan(q.y, q.x); float r = length(q)*2.0;
+        v = pow(0.5 + 0.5*cos(a*uSides), 1.0 + uSpec*20.0)*clamp(1.2 - r*(1.0 - uSize*0.5), 0.0, 1.0); m = step(0.05, v);
+      } else {                              // chevron (zigzag stripes)
+        float z = fract(p.y + abs(fract(p.x) - 0.5)*(0.5 + uSpec*3.0)); float d = abs(z - 0.5)*2.0;
+        v = clamp((uSize - d)/max(uSoft, aa), 0.0, 1.0); m = step(0.001, v); id = hash12(vec2(floor(p.y + abs(fract(p.x) - 0.5)*(0.5 + uSpec*3.0)), 2.0));
+      }
+      float o = uOut < 0.5 ? v : uOut < 1.5 ? m : m*id;
+      gl_FragColor = vec4(vec3(o), 1.0);
+    }`, { uMode: V(0), uCount: V(8), uSize: V(0.8), uSoft: V(0.05), uRot: V(0), uSides: V(6), uInner: V(0.45), uSpec: V(0.3), uOut: V(0), uTx: V(0.001) }),
 };
 
 // ---------------------------------------------------------------- graph
@@ -609,6 +729,27 @@ export class Graph {
   heightBlend(top: number, bottom: number, off = 0.5, contrast = 0.9, mask = false) { return this.add('hblend', { uA: top, uB: bottom }, { uOff: off, uCon: contrast, uOut: mask ? 1 : 0 }); }
   merge(r: number, g: number, b: number) { return this.add('merge', { uA: r, uB: g, uC2: b }, {}, false); }
   curvature(h: number, radius = 0.003, strength = 1) { return this.add('curv', { uA: h }, { uR: radius, uStr: strength }); }
+  /** Designer's Weave generator: `kind` 0 plain, 1 twill (n), 2 basket (n), 3 satin; `out` 0 height, 1 strips across, 2 strips up, 3 random per strip, 4 mask. */
+  weaveGen(o: { cx: number; cy: number; wx: number; wy: number; kind?: number; n?: number; round?: number; bend?: number; low?: number; hRnd?: number; out?: number; seed?: number }) {
+    return this.add('weavegen', {}, { uCount: new THREE.Vector2(Math.max(1, Math.round(o.cx)), Math.max(1, Math.round(o.cy))), uWidth: new THREE.Vector2(o.wx, o.wy), uKind: o.kind ?? 0, uN: Math.max(1, Math.round(o.n ?? 2)),
+      uRound: o.round ?? 0, uBend: o.bend ?? 0.3, uLow: o.low ?? 0.5, uHRnd: o.hRnd ?? 0, uOut: o.out ?? 0, uSeed: this.seed + (o.seed ?? 0) });
+  }
+  /** Designer's Shape splatter: one shape (built in, or the linked patterns when `shape` is 0) per grid cell. */
+  splatter(o: Record<string, any>, pats: number[], maps: { bg?: number; mask?: number; scale?: number } = {}) {
+    const ins: Record<string, number> = {}; pats.slice(0, 4).forEach((x, k) => (ins['uP' + k] = x)); for (let k = pats.length; k < 4; k++) if (pats.length) ins['uP' + k] = pats[0];
+    if (maps.bg != null) ins.uBg = maps.bg; if (maps.mask != null) ins.uMMask = maps.mask; if (maps.scale != null) ins.uMScale = maps.scale;
+    return this.add('splatter', ins, { uAmt: Math.max(1, Math.round(o.amount ?? 8)), uSize: o.size ?? 0.6, uSizeRnd: o.sizeRnd ?? 0, uRot: o.rot ?? 0, uRotRnd: o.rotRnd ?? 0, uPosRnd: o.posRnd ?? 0.5, uHRnd: o.hRnd ?? 0,
+      uMaskRnd: o.maskRnd ?? 0, uShape: pats.length && (o.shape ?? -1) < 0 ? 0 : Math.max(1, o.shape ?? 2), uSpec: o.spec ?? 0.2, uNIn: Math.max(1, Math.min(pats.length || 1, 4)), uBlend: o.blend ?? 0, uOut: o.out ?? 0,
+      uHasBg: maps.bg != null ? 1 : 0, uHasMask: maps.mask != null ? 1 : 0, uMaskThr: o.maskThr ?? 0.5, uHasScale: maps.scale != null ? 1 : 0, uFlip: o.flip ? 1 : 0, uSeed: this.seed + (o.seed ?? 0) });
+  }
+  creases(scale: number, oct = 4, sharp = 4, warp = 0.1, invert = false, seed = 0) { return this.add('creases', {}, { uPer: this.per(scale), uOct: oct, uSharp: sharp, uWarp: warp, uInv: invert ? 1 : 0, uSeed: this.seed + seed }); }
+  /** Two normal maps into one (`mode` 0 whiteout, 1 detail oriented, 2 linear); `amount` scales the detail's slopes. */
+  normalCombine(base: number, detail: number, mode = 0, amount = 1) { return this.add('ncomb', { uA: base, uB: detail }, { uMode: mode, uAmt: amount }, false); }
+  /** More patterns (see the patx pass for the modes). */
+  patx(mode: number, o: { count?: number; size?: number; soft?: number; rot?: number; sides?: number; inner?: number; spec?: number; out?: number; seed?: number }) {
+    return this.add('patx', {}, { uMode: mode, uCount: Math.max(1, Math.round(o.count ?? 8)), uSize: o.size ?? 0.8, uSoft: o.soft ?? 0.05, uRot: (o.rot ?? 0) * Math.PI / 180, uSides: Math.max(3, Math.round(o.sides ?? 6)),
+      uInner: o.inner ?? 0.45, uSpec: o.spec ?? 0.3, uOut: o.out ?? 0, uSeed: this.seed + (o.seed ?? 0) });
+  }
 }
 /** sRGB hex as 0–1 numbers (kept in sRGB: the tiles are stored like image files). */
 // ---- curves: points → a smooth monotone line → a table the shader reads
@@ -641,7 +782,7 @@ function hexSrgb(hex: string): [number, number, number] { const n = parseInt(hex
 
 // ---------------------------------------------------------------- materials
 export type ProcParam = { id: string; label: string; type: 'num' | 'int' | 'color' | 'bool' | 'select'; opts?: { v: any; l: string }[]; def: any; min?: number; max?: number; step?: number; title?: string; group?: string };
-export type ProcOut = { color: number; rough: number; metal?: number; height: number; normal?: number; ao?: number; relief?: number };
+export type ProcOut = { color: number; rough: number; metal?: number; height: number; normal?: number; ao?: number; relief?: number; emissive?: number; opacity?: number };
 export interface ProcDef { id: string; name: string; group: string; desc: string; params: ProcParam[]; build: (p: Record<string, any>, g: Graph) => ProcOut }
 export const PROC_DEFS: ProcDef[] = [];
 /** Materials made in Material Lab (by id "stack:<fingerprint>"), kept apart from the built-in list. */
@@ -650,7 +791,7 @@ export const procDef = (id: string) => PROC_DEFS.find((d) => d.id === id) || EXT
 export const procDefaults = (d: ProcDef) => Object.fromEntries(d.params.map((p) => [p.id, p.def]));
 
 // ---------------------------------------------------------------- evaluation
-export type ProcMaps = { color: RT; rough: RT; metal: RT; height: RT; normal: RT; ao: RT };
+export type ProcMaps = { color: RT; rough: RT; metal: RT; height: RT; normal: RT; ao: RT; /** only when the material makes them */ emissive?: RT; opacity?: RT };
 const pool: RT[] = [];
 function take(n: number, hf: boolean): RT {
   const i = pool.findIndex((r) => r.width === n && (r.texture.type === HF) === hf);
@@ -705,7 +846,7 @@ export function evaluate(def: ProcDef, params: Record<string, any>, n: number): 
   if (out.normal == null) out.normal = g.normal(out.height, out.relief ?? 1);
   if (out.ao == null) out.ao = g.ao(out.height, 0.012, 1);
   if (out.metal == null) out.metal = g.constant(0);
-  const keep = new Set([out.color, out.rough, out.metal, out.height, out.normal, out.ao]);
+  const keep = new Set([out.color, out.rough, out.metal, out.height, out.normal, out.ao, ...(out.emissive != null ? [out.emissive] : []), ...(out.opacity != null ? [out.opacity] : [])]);
   const rts = run(g, n, keep);
   // the channel tiles: their own targets with mipmaps, repeating (8-bit, height in half floats)
   const fin = (i: number, grey: boolean, hf = false) => {
@@ -713,6 +854,8 @@ export function evaluate(def: ProcDef, params: Record<string, any>, n: number): 
     copyMat.uniforms.uA.value = rts[i]!.texture; copyMat.uniforms.uGrey.value = grey ? 1 : 0; pass(copyMat, rt); copyMat.uniforms.uA.value = null; return rt;
   };
   const maps: ProcMaps = { color: fin(out.color, false), rough: fin(out.rough, true), metal: fin(out.metal, true), height: fin(out.height, true, true), normal: fin(out.normal, false), ao: fin(out.ao, true) };
+  if (out.emissive != null) maps.emissive = fin(out.emissive, false);
+  if (out.opacity != null) maps.opacity = fin(out.opacity, true);
   for (const r of rts) if (r) give(r);
   trimPool(512);   // 2K and 4K working targets are big: not kept
   return maps;
@@ -722,6 +865,8 @@ export function evaluate(def: ProcDef, params: Record<string, any>, n: number): 
 export function decodeSrgbMap(m: THREE.MeshStandardMaterial) {
   m.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `#ifdef USE_MAP
   vec4 sampledDiffuseColor = texture2D( map, vMapUv ); sampledDiffuseColor.rgb = pow( sampledDiffuseColor.rgb, vec3( 2.2 ) ); diffuseColor *= sampledDiffuseColor;
+#endif`).replace('#include <emissivemap_fragment>', `#ifdef USE_EMISSIVEMAP
+  totalEmissiveRadiance *= pow( texture2D( emissiveMap, vEmissiveMapUv ).rgb, vec3( 2.2 ) );
 #endif`); };
   m.customProgramCacheKey = () => 'srgb-map';
 }

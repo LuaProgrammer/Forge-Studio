@@ -28,7 +28,7 @@ export function procMaterial(st: ProcSettings): MaterialSource | null {
   const h = hash(JSON.stringify([st.id, params])); registry.set(h, { ...st, params });
   const res = st.res ? String(st.res) : 'auto';
   const maps: MaterialSource['maps'] = {};
-  for (const c of CHS) (maps as any)[c] = { url: `pmat:${h}@${res}/${c}` };
+  for (const c of [...CHS, ...((def as any).extra || [])]) (maps as any)[c] = { url: `pmat:${h}@${res}/${c}` };
   return { kind: 'procedural' as any, id: stack ? 'mat:' + def.id : 'mat:proc/' + def.id, name: def.name, maps, normalFormat: 'gl', source: 'Procedural', proc: { id: st.id, params, res: st.res || 0, ...(stack ? { stack } : {}) } } as MaterialSource;
 }
 export const isProc = (m: MaterialSource | null | undefined): m is MaterialSource & { proc: ProcSettings } => !!m && (m as any).kind === 'procedural' && !!(m as any).proc;
@@ -48,13 +48,13 @@ export function procTex(url: string): THREE.Texture | null {
   const st = registry.get(m[1]); if (!st) return null;
   const n = m[2] === 'auto' ? procSize(0) : procSize(+m[2]); const ch = m[3] as keyof ProcMaps;
   const key = `${m[1]}@${n}`; const b = built.get(key);
-  if (b) { b.last = performance.now(); return b.maps[ch].texture; }
+  if (b) { b.last = performance.now(); return b.maps[ch]?.texture ?? null; }
   wanted.set(key, performance.now()); schedule();
   const pv = built.get(`${m[1]}@${PREVIEW}`) || [...built.entries()].find(([k]) => k.startsWith(m[1] + '@'))?.[1];
-  if (pv) { pv.last = performance.now(); return pv.maps[ch].texture; }
+  if (pv) { pv.last = performance.now(); return pv.maps[ch]?.texture ?? null; }
   // nothing of these settings yet (a slider is moving): the last build of the same material stands in, so the layer
   // does not flash empty
-  const prev = latest.get(st.id); if (prev && [...built.values()].includes(prev)) return prev.maps[ch].texture;
+  const prev = latest.get(st.id); if (prev && [...built.values()].includes(prev)) return prev.maps[ch]?.texture ?? null;
   return null;
 }
 let timer = 0; let lastAsk = 0;

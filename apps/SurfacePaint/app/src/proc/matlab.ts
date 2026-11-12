@@ -34,7 +34,7 @@ import { procToGraph } from './proc2graph';
 import { type Nav2D, pxPerUnit, toUV, applyCam, zoomAt, panBy, rotStart, rotMove, frameNav, snapLine, drawLine } from '../viewport/nav2d';
 import { trimTileFx } from '../gl/tilefx';
 import { evaluate, disposeMaps, decodeSrgbMap, trimPool, PROC_DEFS, procDefaults, type ProcMaps, type ProcDef, Graph, curveAt, CURVE_DEF, type CurvePt, type CurveSet } from './engine';
-import { GENS, GEN_BY, genDefaults, LTYPES, LTYPE, BLENDS, CHS, CH_LABEL, newLayer, newDoc, buildStack, buildGen, defaultsOf, noMask, stackUrls,
+import { GENS, GEN_BY, genDefaults, LTYPES, LTYPE, BLENDS, CHS, CH_LABEL, newLayer, newDoc, buildStack, extraMaps, buildGen, defaultsOf, noMask, stackUrls,
   REF_OUTS, brokenRefs, usersOf, instanceBase, type MatDoc, type Exposed, resolveExposed, exposedLabel, type MLayer, type LType, type PSpec, type Ch, type LayerRef, type RefOut } from './stack';
 import { TEMPLATES } from './mltemplates';
 import { M } from '../core/model';
@@ -54,7 +54,7 @@ type Shape = string;
 const BUILTIN = ['cloth', 'sphere', 'cube', 'cylinder', 'plane'];
 const ML = {
   active: false, doc: null as MatDoc | null, sel: null as number | null, maps: null as ProcMaps | null,
-  view: 'split' as View, shape: 'cloth' as Shape, tiling: 2, ch2d: 'color' as 'color' | 'normal' | 'rough' | 'metal' | 'height' | 'ao', show3x3: false,
+  view: 'split' as View, shape: 'cloth' as Shape, tiling: 2, ch2d: 'color' as 'color' | 'normal' | 'rough' | 'metal' | 'height' | 'ao' | 'emissive' | 'opacity', show3x3: false,
   disp: true, buildMs: 0, savedName: null as string | null,
   env: 'room', envBg: false, compare: false, split: 0.5, solo: false, maskView: false, erase: false, mapsB: null as ProcMaps | null,
   cam: { th: 0.6, ph: 1.2, dist: 5.4 }, light: 0.8, swap: false,
@@ -104,6 +104,9 @@ function doBuild(n: number) {
     const i = selIndex();
     const maps = evaluate(tmpDef(d, { upTo: ML.solo && i >= 0 ? i : undefined, maskOf: ML.maskView && i >= 0 ? i : undefined }), { seed: d.seed }, n);
     const old = ML.maps; ML.maps = maps; if (old) disposeMaps(old);
+    // the Emission / Opacity tabs come and go with the maps
+    const xk = (m: ProcMaps | null) => (m?.emissive ? 'e' : '') + (m?.opacity ? 'o' : '');
+    if (xk(old) !== xk(maps)) { if ((ML.ch2d === 'emissive' || ML.ch2d === 'opacity') && !maps[ML.ch2d]) ML.ch2d = 'color'; queueMicrotask(() => renderTop()); }
     // compare: the same without the selected layer, beside it in the tile view (built small)
     if (ML.compare && i >= 0) { const b = evaluate(tmpDef(d, { skip: i, upTo: ML.solo ? i : undefined }), { seed: d.seed }, Math.min(n, PREV)); if (ML.mapsB) disposeMaps(ML.mapsB); ML.mapsB = b; }
     else if (ML.mapsB) { disposeMaps(ML.mapsB); ML.mapsB = null; }
@@ -228,6 +231,9 @@ function setMaterialMaps() {
   const [tx, ty] = shapeTile(ML.shape); const rx = tx * ML.tiling, ry = ty * ML.tiling;
   for (const r of Object.values(m)) { r.texture.wrapS = r.texture.wrapT = THREE.RepeatWrapping; r.texture.repeat.set(rx, ry); }
   mat.map = m.color.texture; mat.roughnessMap = m.rough.texture; mat.metalnessMap = m.metal.texture; mat.normalMap = m.normal.texture; mat.aoMap = m.ao.texture;
+  // emission and opacity (Graph outputs): the map lights the surface; opacity cuts it (soft edges blend)
+  mat.emissiveMap = m.emissive?.texture || null; mat.emissive.set(m.emissive ? 0xffffff : 0x000000); mat.emissiveIntensity = 1;
+  mat.alphaMap = m.opacity?.texture || null; mat.transparent = !!m.opacity; mat.alphaTest = m.opacity ? 0.02 : 0; mat.side = m.opacity ? THREE.DoubleSide : THREE.FrontSide; mat.depthWrite = true;
   mat.displacementMap = ML.disp && ML.shape !== 'cube' ? m.height.texture : null; mat.displacementScale = 0.03; mat.displacementBias = -0.015;
   mat.needsUpdate = true;
 }
@@ -256,10 +262,10 @@ function draw(): boolean {
     // the tile is 0–1 (the 3 × 3 view adds one all round)
     const reps = ML.show3x3 ? 3 : 1; quad.scale.set(reps, reps, 1); quad.position.set(0.5, 0.5, 0);
     // Material Graph: the selected node's tile (as Designer's 2D view), else the material's channel
-    const t = ML.nodeMaps ? ML.nodeMaps.color : ML.maps[ML.ch2d]; quadMat.uniforms.uTex.value = t.texture; quadMat.uniforms.uReps.value = reps;
-    quadMat.uniforms.uGrey.value = ML.nodeMaps ? (ML.nodeGrey ? 1 : 0) : ['rough', 'metal', 'height', 'ao'].includes(ML.ch2d) && !ML.maskView ? 1 : 0;
+    const t = ML.nodeMaps ? ML.nodeMaps.color : ML.maps[ML.ch2d] || ML.maps.color; quadMat.uniforms.uTex.value = t.texture; quadMat.uniforms.uReps.value = reps;
+    quadMat.uniforms.uGrey.value = ML.nodeMaps ? (ML.nodeGrey ? 1 : 0) : ['rough', 'metal', 'height', 'ao', 'opacity'].includes(ML.ch2d) && !ML.maskView && !!ML.maps[ML.ch2d] ? 1 : 0;
     // compare: left of the line without the selected layer (in canvas pixels)
-    const dpr = renderer.getPixelRatio(); quadMat.uniforms.uSplit.value = ML.compare && ML.mapsB ? (x + r2.width * ML.split) * dpr : -1; quadMat.uniforms.uTexB.value = ML.mapsB ? ML.mapsB[ML.ch2d].texture : null;
+    const dpr = renderer.getPixelRatio(); quadMat.uniforms.uSplit.value = ML.compare && ML.mapsB ? (x + r2.width * ML.split) * dpr : -1; quadMat.uniforms.uTexB.value = ML.mapsB ? (ML.mapsB[ML.ch2d] || ML.mapsB.color).texture : null;
     splitEl.hidden = !(ML.compare && ML.mapsB); splitEl.style.left = ML.split * 100 + '%';
     renderer.render(scene2, cam2); renderer.toneMapping = tm;   // the tile's bytes as they are
   }
@@ -353,7 +359,8 @@ function renderTop() {
     btn('Export maps', () => exportMaps(), 'small', 'Save the maps as PNG files'),
     btn('Save to Library', () => saveToLibrary(), 'small primary', 'Keep it as a material in your Library, to use on models'),
     iconBtn('close', `Leave ${isGraphDoc() ? 'Material Graph' : 'Material Lab'} (your material is kept as a draft)`, () => exitMatLab()));
-  const tabs: { v: typeof ML.ch2d; l: string }[] = [{ v: 'color', l: 'Base color' }, { v: 'normal', l: 'Normal' }, { v: 'rough', l: 'Roughness' }, { v: 'metal', l: 'Metallic' }, { v: 'height', l: 'Height' }, { v: 'ao', l: 'Occlusion' }];
+  const tabs: { v: typeof ML.ch2d; l: string }[] = [{ v: 'color', l: 'Base color' }, { v: 'normal', l: 'Normal' }, { v: 'rough', l: 'Roughness' }, { v: 'metal', l: 'Metallic' }, { v: 'height', l: 'Height' }, { v: 'ao', l: 'Occlusion' },
+    ...(ML.maps?.emissive ? [{ v: 'emissive' as const, l: 'Emission' }] : []), ...(ML.maps?.opacity ? [{ v: 'opacity' as const, l: 'Opacity' }] : [])];
   const gn = isGraphDoc() && ML.gsel != null ? (graphLayer()?.p.graph as GraphDoc | undefined)?.nodes.find((x) => x.id === ML.gsel) : undefined;
   if (gn && gn.type !== 'output') { tabsEl.replaceChildren(h('span.ml-nodechip', { html: icon(NODE_BY.get(gn.type)?.icon || 'nodes', 13) + `<span>${esc(nodeTitle(gn))}</span>` }), h('div.grow'),
     h('button.ml-tab', { type: 'button', text: 'Show the material', title: 'Deselect the node: the 2D view shows the material again', onclick: () => gview.select([]) })); return; }
@@ -1528,27 +1535,36 @@ async function openMaterialFile(zip: JSZip, path: string | null, name: string) {
   const brought = [n(pics, 'picture'), n(mats, 'material')].filter(Boolean).join(' and ');
   toast(`Opened ${name}` + (brought ? ` · the ${brought} it brought ${pics + mats > 1 ? 'were' : 'was'} added to your Library (Custom Imports)` : '') + (notes.length ? ' · ' + notes.join('; ') : ''), notes.length ? 'bad' : 'ok', undefined, notes.length || brought ? 8000 : 3000);
 }
-const toBytes = passMat(`uniform sampler2D uA; uniform vec3 uInv; varying vec2 vUv; void main(){ vec3 c = clamp(texture2D(uA, vUv).rgb, 0.0, 1.0); gl_FragColor = vec4(mix(c, 1.0 - c, uInv), 1.0); }`, { uA: { value: null }, uInv: { value: new THREE.Vector3() } });
+const toBytes = passMat(`uniform sampler2D uA, uAl; uniform vec3 uInv; uniform float uHasAl, uLum; varying vec2 vUv; void main(){ vec3 c = clamp(texture2D(uA, vUv).rgb, 0.0, 1.0); c = mix(c, 1.0 - c, uInv);
+  if(uLum > 0.5) c = vec3(dot(c, vec3(0.299, 0.587, 0.114)));   // emission as a mask
+  gl_FragColor = vec4(c, uHasAl > 0.5 ? clamp(texture2D(uAl, vUv).r, 0.0, 1.0) : 1.0); }`, { uA: { value: null }, uAl: { value: null }, uHasAl: { value: 0 }, uLum: { value: 0 }, uInv: { value: new THREE.Vector3() } });
 /** Which maps Export writes and how: a Material graph's output node decides which go out, their file names, glossiness
  *  and the normal format. */
 function exportPlan() {
   const d = ML.doc!;
   const o = d.layers.filter((L) => L.type === 'graph' && L.on).map((L) => (L.p.graph as GraphDoc | undefined)?.nodes.find((x) => x.type === 'output')).filter(Boolean).pop()?.p;
-  const names: [keyof ProcMaps, string][] = (['color', 'normal', 'rough', 'metal', 'height', 'ao'] as const).filter((k) => outOn(o, k)).map((k) => [k, outFile(o, k)]);
+  const extra = extraMaps(d); const outKey = (k: keyof ProcMaps) => (k === 'emissive' ? 'emis' : k);
+  const opPack = o?.opPack || 'both';
+  const names: [keyof ProcMaps, string][] = (['color', 'normal', 'rough', 'metal', 'height', 'ao', 'emissive', 'opacity'] as const)
+    .filter((k) => (k !== 'emissive' && k !== 'opacity') || extra.includes(k)).filter((k) => outOn(o, outKey(k))).filter((k) => k !== 'opacity' || opPack !== 'alpha').map((k) => [k, outFile(o, outKey(k))]);
   const inv = (k: string): [number, number, number] => (k === 'rough' && o?.glossOut ? [1, 1, 1] : k === 'normal' && o?.nfmt === 'dx' ? [0, 1, 0] : [0, 0, 0]);
-  return { names, inv };
+  /** opacity goes into the base color's alpha (Roblox's ColorMap) */
+  const alphaIn = extra.includes('opacity') && outOn(o, 'opacity') && opPack !== 'file' ? 'color' : null;
+  return { names, inv, alphaIn, lum: (k: string) => k === 'emissive' && !!o?.emMask };
 }
 async function exportMaps() {
   const d = ML.doc; if (!d) return;
   toast('Building the maps at ' + d.size + '…', 'ok');
   await new Promise((r) => setTimeout(r, 30));
   const n = d.size; const maps = evaluate(tmpDef(d), { seed: d.seed }, n); const out = makeRT(n, n);
-  const { names, inv } = exportPlan();
+  const { names, inv, alphaIn, lum } = exportPlan();
   const base = (d.name || 'Material').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '_') || 'Material';
   const files: { name: string; data: Blob }[] = [];
   try {
     for (const [k, suf] of names) {
-      toBytes.uniforms.uA.value = maps[k].texture; toBytes.uniforms.uInv.value.set(...inv(k)); pass(toBytes, out); toBytes.uniforms.uA.value = null; toBytes.uniforms.uInv.value.set(0, 0, 0);
+      const src = maps[k]; if (!src) continue; const al = k === alphaIn ? maps.opacity : undefined; const U = toBytes.uniforms;
+      U.uA.value = src.texture; U.uInv.value.set(...inv(k)); U.uAl.value = al?.texture ?? null; U.uHasAl.value = al ? 1 : 0; U.uLum.value = lum(k) ? 1 : 0;
+      pass(toBytes, out); U.uA.value = null; U.uAl.value = null; U.uHasAl.value = 0; U.uLum.value = 0; U.uInv.value.set(0, 0, 0);
       const blob: Blob | null = await new Promise((r) => pixelsToCanvas(readRT(out, n, n), n, n).toBlob(r, 'image/png'));
       if (blob) files.push({ name: `${base}_${suf}.png`, data: blob });
     }
@@ -1571,7 +1587,7 @@ export { newDoc, defaultsOf };
 const testNodes = (d: MatDoc, o: Parameters<typeof buildStack>[2] = {}) => { const g = new Graph(); buildStack(d, g, o); return g.nodes.length; };
 const testPixels = (d: MatDoc, n = 128, o: Parameters<typeof buildStack>[2] = {}) => {
   const m = evaluate(tmpDef(d, o), { seed: d.seed }, n); const out: Record<string, Uint8Array> = {};
-  for (const k of ['color', 'rough', 'metal', 'normal', 'ao'] as const) out[k] = readRT(m[k], n, n);
+  for (const k of ['color', 'rough', 'metal', 'normal', 'ao', 'emissive', 'opacity'] as const) { const r = m[k]; if (r) out[k] = readRT(r, n, n); }
   disposeMaps(m); return out;
 };
 export const mlTest = { graph: GRAPH, procToGraph, gview: () => gview, exportNames: () => exportPlan(), openGraph: (L: MLayer) => openGraph(L), nodes: testNodes, pixels: testPixels, ring3: () => (ring3 ? { on: ring3.ring.visible, r: ring3.ring.scale.x, inScene: !!ring3.ring.parent } : null), pack: async () => (await packMaterial(ML.doc!, await previewPng())).blob, openBlob: (b: Blob) => openProjectBlob(b, null), state: () => ML, probe: async (u: string) => { const m = await import('../core/textures'); const t = m.getTex(u); return { has: !!t, err: m.texError(u), w: (t?.image as any)?.width }; }, insert, imageLayer, newLayer, changed: () => changed(true), renderTop, setEnv, setShape };
