@@ -39,7 +39,7 @@ const snapTo = (v: number, on: boolean) => (on ? Math.round(v / GRID) * GRID : M
 type View = { x: number; y: number; z: number };
 
 // ---------------------------------------------------------------- the look (the gear in the graph's bar)
-interface Look { bg: string; grid: string; gridA: number; gridOn: boolean; node: string; title: string; border: string; text: string; sel: string; wire: string; wireC: string; r: number; bw: number; ww: number; /** connector (input circle) size, px; the output is a little bigger */ sock: number; /** Space out: the gap between cards, in % of a card's width */ pad: number }
+interface Look { bg: string; grid: string; gridA: number; gridOn: boolean; node: string; title: string; border: string; text: string; sel: string; wire: string; wireC: string; r: number; bw: number; ww: number; /** connector (input circle) size, px; the output is a little bigger */ sock: number; /** Space out: the gap between cards, in % of a card's width */ pad: number; /** frame label size on screen, px: it follows the zoom between these */ fsMin?: number; fsMax?: number }
 export const LOOKS: Record<string, Look> = {
   SurfacePaint: { bg: '#2e2f31', grid: '#ffffff', gridA: 0.075, gridOn: true, node: '#232323', title: '#232323', border: '#111111', text: '#f2f2f2', sel: '#4b95ee', wire: '#a8a8a8', wireC: '#d6a04a', r: 6, bw: 1, ww: 2.2, sock: 14, pad: 35 },
   Designer: { bg: '#3b3b3b', grid: '#000000', gridA: 0.22, gridOn: true, node: '#2a2a2a', title: '#8c2a2a', border: '#151515', text: '#ffffff', sel: '#f0f0f0', wire: '#cfcfcf', wireC: '#e8a33c', r: 2, bw: 1, ww: 2, sock: 14, pad: 35 },
@@ -47,6 +47,8 @@ export const LOOKS: Record<string, Look> = {
   Blueprint: { bg: '#123150', grid: '#9fc3ff', gridA: 0.12, gridOn: true, node: '#0d2440', title: '#173b61', border: '#3d6a9c', text: '#e6f0ff', sel: '#ffd166', wire: '#9fc3ff', wireC: '#ffd166', r: 4, bw: 1.5, ww: 2, sock: 14, pad: 35 },
   Flat: { bg: '#262626', grid: '#ffffff', gridA: 0, gridOn: false, node: '#303030', title: '#303030', border: '#303030', text: '#eeeeee', sel: '#4b95ee', wire: '#8a8a8a', wireC: '#d6a04a', r: 12, bw: 0, ww: 3, sock: 14, pad: 35 },
 };
+// frame label limits (on screen, px): every preset gets the same defaults
+for (const L of Object.values(LOOKS)) { L.fsMin ??= 11; L.fsMax ??= 34; }
 let look: Look = (() => { try { return { ...LOOKS.SurfacePaint, ...JSON.parse(localStorage.getItem('sp.graph.look') || '{}') }; } catch { return { ...LOOKS.SurfacePaint }; } })();
 const rgba = (hex: string, a: number) => { const n = parseInt(hex.slice(1), 16); return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`; };
 
@@ -91,7 +93,7 @@ export function createGraphView(host: GraphHost) {
   // the grid moves and scales with the view: minor lines every GRID, major every 5
   /** Zoomed out further than this, the cards are plain boxes and the pictures are not built (like Designer, to stay quick). */
   const FAR = 0.2; let wasFar = false;
-  const applyView = () => { const v = view(); const far = v.z < FAR; stage.style.setProperty('--gx-fz', String(Math.min(30, Math.max(1, 1 / v.z)))); if (far !== wasFar) { wasFar = far; stage.classList.toggle('gx-far', far); if (!far) refreshPics(); } layer.style.transform = `translate(${v.x}px, ${v.y}px) scale(${v.z})`; stage.style.setProperty('--gx-g', GRID * v.z + 'px'); stage.style.setProperty('--gx-G', GRID * 5 * v.z + 'px'); stage.style.setProperty('--gx-x', v.x + 'px'); stage.style.setProperty('--gx-y', v.y + 'px'); };
+  const applyView = () => { const v = view(); const far = v.z < FAR; stage.style.setProperty('--gx-fz', String(Math.min(30, Math.max(1, 1 / v.z)))); stage.style.setProperty('--gx-iz', String(1 / v.z)); stage.style.setProperty('--gx-fs', Math.min(look.fsMax ?? 34, Math.max(look.fsMin ?? 11, 17 * v.z)) / v.z + 'px'); if (far !== wasFar) { wasFar = far; stage.classList.toggle('gx-far', far); if (!far) refreshPics(); } layer.style.transform = `translate(${v.x}px, ${v.y}px) scale(${v.z})`; stage.style.setProperty('--gx-g', GRID * v.z + 'px'); stage.style.setProperty('--gx-G', GRID * 5 * v.z + 'px'); stage.style.setProperty('--gx-x', v.x + 'px'); stage.style.setProperty('--gx-y', v.y + 'px'); };
   /** Stage pixels → graph units. */
   const toG = (cx: number, cy: number) => { const r = stage.getBoundingClientRect(); const v = view(); return { x: (cx - r.left - v.x) / v.z, y: (cy - r.top - v.y) / v.z }; };
   function applyLook() {
@@ -126,18 +128,59 @@ export function createGraphView(host: GraphHost) {
     c.style.left = n.x + 'px'; c.style.top = n.y + 'px';
     return c;
   }
+  // ---- frames: free boxes; members are the cards (and smaller frames) whose center is inside
+  const cardSize = (id: number) => { const c = cards.get(id); return { w: c?.offsetWidth || 150, h: c?.offsetHeight || 190 }; };
+  const nodeCenter = (n: GNode) => { const z = cardSize(n.id); return { x: n.x + z.w / 2, y: n.y + z.h / 2 }; };
+  const inFrame = (f: GFrame, p: Pt) => p.x >= f.x! && p.x <= f.x! + f.w! && p.y >= f.y! && p.y <= f.y! + f.h!;
+  const area = (f: GFrame) => f.w! * f.h!;
+  /** What a frame holds now: card ids, and the frames nested in it (smaller, center inside: so inner ones drag along). */
+  function members(f: GFrame) {
+    const d = host.doc()!; fitOld();
+    return { nodes: d.nodes.filter((n) => inFrame(f, nodeCenter(n))).map((n) => n.id),
+      frames: (d.frames || []).filter((g) => g !== f && area(g) < area(f) && inFrame(f, { x: g.x! + g.w! / 2, y: g.y! + g.h! / 2 })) };
+  }
+  /** The box round some cards (and frames), with room for the drag strip on top. */
+  function boxAround(ids: number[], frs: GFrame[] = []) {
+    const d = host.doc()!; let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const id of ids) { const n = d.nodes.find((q) => q.id === id); if (!n) continue; const z = cardSize(id); x0 = Math.min(x0, n.x); y0 = Math.min(y0, n.y); x1 = Math.max(x1, n.x + z.w); y1 = Math.max(y1, n.y + z.h); }
+    for (const g of frs) { x0 = Math.min(x0, g.x!); y0 = Math.min(y0, g.y!); x1 = Math.max(x1, g.x! + g.w!); y1 = Math.max(y1, g.y! + g.h!); }
+    if (!isFinite(x0)) return null;
+    const pad = 24, top = 44; return { x: Math.round(x0 - pad), y: Math.round(y0 - top), w: Math.round(x1 - x0 + pad * 2), h: Math.round(y1 - y0 + pad + top) };
+  }
+  /** Frames saved before they had their own box: fitted once round the nodes they listed. */
+  function fitOld() {
+    const d = host.doc(); if (!d) return;
+    for (const f of d.frames || []) if (f.w == null || f.x == null) { const b = boxAround(f.nodes || []) || { x: 0, y: 0, w: 300, h: 200 }; Object.assign(f, b); delete f.nodes; }
+  }
+  const FR_EDGES = ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'];
   function frames() {
-    const d = host.doc(); if (!d) return; d.frames = (d.frames || []).map((f) => ({ ...f, nodes: f.nodes.filter((id) => d.nodes.some((n) => n.id === id)) })).filter((f) => f.nodes.length);
-    frameLayer.replaceChildren(...d.frames.map((f) => {
-      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-      for (const id of f.nodes) { const n = d.nodes.find((q) => q.id === id)!; const c = cards.get(id); const w = c?.offsetWidth || 150, hh = c?.offsetHeight || 190; x0 = Math.min(x0, n.x); y0 = Math.min(y0, n.y); x1 = Math.max(x1, n.x + w); y1 = Math.max(y1, n.y + hh); }
-      const pad = 18;
-      // Designer's frames: just the box, its name sitting on top of it (anchored at its bottom, so it grows upward as the view zooms out)
+    const d = host.doc(); if (!d) return; fitOld();
+    // bigger frames first, so a frame inside another is drawn (and picked) on top of it
+    const list = [...(d.frames || [])].sort((a, b) => area(b) - area(a));
+    frameLayer.replaceChildren(...list.map((f) => {
+      // Designer's frames: the box, its name sitting on top of it, a 14 px drag strip along its top and resize edges
       const fh = h('div.gx-fh', { title: 'Drag to move the group · double-click to rename · right-click for more' }, h('b', { text: f.name }));
-      const fr = h('div.gx-frame' + (frameSel === f.id ? '.on' : ''), { 'data-fid': f.id }, fh);
-      Object.assign(fr.style, { left: x0 - pad + 'px', top: y0 - pad + 'px', width: x1 - x0 + pad * 2 + 'px', height: y1 - y0 + pad * 2 + 'px' }); fr.style.setProperty('--fc', f.color);
+      const strip = h('div.gx-fdrag', { title: 'Drag to move the frame and everything inside it' });
+      const fr = h('div.gx-frame' + (frameSel === f.id ? '.on' : ''), { 'data-fid': f.id }, strip, fh, ...FR_EDGES.map((k) => h('div.gx-frs.' + k, { 'data-d': k })));
+      Object.assign(fr.style, { left: f.x + 'px', top: f.y + 'px', width: f.w + 'px', height: f.h + 'px' }); fr.style.setProperty('--fc', f.color);
       return fr;
     }));
+  }
+  /** Drag a frame's edge or corner: what ends up inside it belongs to it. */
+  function resizeFrame(e: PointerEvent, f: GFrame, dir: string) {
+    stage.setPointerCapture(e.pointerId); const x0 = e.clientX, y0 = e.clientY; const r0 = { x: f.x!, y: f.y!, w: f.w!, h: f.h! }; let moved = false; const MIN_W = 80, MIN_H = 60;
+    const mv = (ev: PointerEvent) => {
+      const dx = (ev.clientX - x0) / view().z, dy = (ev.clientY - y0) / view().z; if (!moved && Math.abs(dx) + Math.abs(dy) < 2) return;
+      if (!moved) { moved = true; host.touch(); }
+      const sn = snapOn !== (ev.ctrlKey || ev.metaKey); let { x, y, w, h: hh } = r0;
+      if (dir.includes('e')) w = Math.max(MIN_W, snapTo(r0.x + r0.w + dx, sn) - r0.x);
+      if (dir.includes('s')) hh = Math.max(MIN_H, snapTo(r0.y + r0.h + dy, sn) - r0.y);
+      if (dir.includes('w')) { const nx = Math.min(snapTo(r0.x + dx, sn), r0.x + r0.w - MIN_W); w = r0.x + r0.w - nx; x = nx; }
+      if (dir.includes('n')) { const ny = Math.min(snapTo(r0.y + dy, sn), r0.y + r0.h - MIN_H); hh = r0.y + r0.h - ny; y = ny; }
+      Object.assign(f, { x, y, w, h: hh }); frames();
+    };
+    const up = () => { stage.removeEventListener('pointermove', mv); stage.removeEventListener('pointerup', up); if (moved) host.changed(); };
+    stage.addEventListener('pointermove', mv); stage.addEventListener('pointerup', up);
   }
   function render() {
     const d = host.doc(); if (!d) return;
@@ -452,16 +495,22 @@ export function createGraphView(host: GraphHost) {
     sel().clear(); for (const id of map.values()) sel().add(id); host.changed(); render();
   }
   const FRAME_COLOURS = ['#4b95ee', '#62c283', '#f2b24c', '#e2584d', '#b67be6', '#8a8a8a'];
+  /** Ctrl+G: a new frame round the selected cards (and the selected frame), wherever they are: in other frames or not. */
   function group() {
-    const d = host.doc()!; const ids = [...sel()]; if (!ids.length) return;
-    host.touch(); d.frames = (d.frames || []).map((f) => ({ ...f, nodes: f.nodes.filter((id) => !ids.includes(id)) })).filter((f) => f.nodes.length);
-    const f: GFrame = { id: d.next++, name: 'Group', color: FRAME_COLOURS[(d.frames.length) % FRAME_COLOURS.length], nodes: ids }; d.frames.push(f);
+    const d = host.doc()!; fitOld(); const ids = [...sel()]; const fs = frameSel != null ? (d.frames || []).filter((f) => f.id === frameSel) : [];
+    const b = boxAround(ids, fs); if (!b) return;
+    host.touch(); d.frames = d.frames || [];
+    const f: GFrame = { id: d.next++, name: 'Group', color: FRAME_COLOURS[d.frames.length % FRAME_COLOURS.length], ...b }; d.frames.push(f);
     frameSel = f.id; host.changed(); render();
   }
+  /** Ctrl+Shift+G: remove the selected frame, or the innermost frame round each selected card (the cards stay). */
   function ungroup(fid?: number) {
-    const d = host.doc()!; const s = sel(); const before = (d.frames || []).length;
-    d.frames = (d.frames || []).filter((f) => (fid != null ? f.id !== fid : !f.nodes.some((id) => s.has(id))));
-    if (d.frames.length !== before) { host.touch(); frameSel = null; host.changed(); render(); }
+    const d = host.doc()!; fitOld(); const all = d.frames || []; const drop = new Set<GFrame>();
+    const id = fid ?? (sel().size ? null : frameSel);
+    if (id != null) all.filter((f) => f.id === id).forEach((f) => drop.add(f));
+    else for (const n of d.nodes.filter((q) => sel().has(q.id))) { const c = nodeCenter(n); const inner = all.filter((f) => inFrame(f, c)).sort((a, b) => area(a) - area(b))[0]; if (inner) drop.add(inner); }
+    if (!drop.size) return;
+    host.touch(); d.frames = all.filter((f) => !drop.has(f)); frameSel = null; host.changed(); render();
   }
   function renameFrame(f: GFrame) {
     const b = frameLayer.querySelector(`.gx-frame[data-fid="${f.id}"] .gx-fh b`) as HTMLElement | null; if (!b) return;
@@ -478,7 +527,7 @@ export function createGraphView(host: GraphHost) {
     const color = (k: keyof Look, label: string) => { const i = h('input', { type: 'color', value: look[k] as string }) as HTMLInputElement; i.addEventListener('input', () => set(k, i.value)); return h('label.gl-row', {}, h('span', { text: label }), i); };
     // the app's own sliders (drag, Shift for fine steps, type a value, reset to the preset's value)
     const range = (k: keyof Look, label: string, min: number, max: number, step: number, unit = '') => slider({
-      label, min, max, step, get: () => look[k] as number, set: (v: number) => { set(k, v); requestAnimationFrame(() => { frames(); wires(); }); },
+      label, min, max, step, get: () => look[k] as number, set: (v: number) => { set(k, v); if (k === 'fsMin' && v > (look.fsMax ?? 34)) set('fsMax', v); if (k === 'fsMax' && v < (look.fsMin ?? 11)) set('fsMin', v); applyView(); requestAnimationFrame(() => { frames(); wires(); }); },
       def: (LOOKS.SurfacePaint as any)[k], fmt: (v: number) => (step >= 1 ? String(Math.round(v)) : v.toFixed(step >= 0.1 ? 1 : 2)) + unit,
     });
     const presets = h('div.gl-pre', {}, ...Object.keys(LOOKS).map((n) => {
@@ -496,6 +545,7 @@ export function createGraphView(host: GraphHost) {
       range('r', 'Corner roundness', 0, 16, 1, ' px'), range('bw', 'Border thickness', 0, 4, 0.5, ' px'),
       h('div.gl-sub', { text: 'Connectors' }), range('sock', 'Dot size', 8, 24, 1, ' px'),
       h('div.gl-sub', { text: 'Spacing' }), range('pad', 'Space out gap', -60, 150, 1, ' %'),
+      h('div.gl-sub', { text: 'Frames' }), range('fsMin', 'Label size: smallest', 6, 40, 1, ' px'), range('fsMax', 'Label size: largest', 8, 96, 1, ' px'),
       h('div.gl-sub', { text: 'Pictures' }), h('label.gl-row', { title: 'How sharp the pictures on the cards are: smaller is quicker for big graphs' }, h('span', { text: 'Detail' }), resSel),
       h('div.gl-sub', { text: 'Wires' }), color('wire', 'Gray values'), color('wireC', 'Colors'), range('ww', 'Thickness', 1, 5, 0.1, ' px'));
     // a search box over the settings
@@ -517,7 +567,7 @@ export function createGraphView(host: GraphHost) {
     if (hovRaf) return; const x = e.clientX, y = e.clientY, b = e.buttons;   // once a frame: finding the wire walks every link
     hovRaf = requestAnimationFrame(() => {
       hovRaf = 0; let L: GLink | null = null;
-      if (!b) { const t = document.elementFromPoint(x, y) as HTMLElement | null; if (t && stage.contains(t) && !t.closest('.gx-node, .gx-fh')) L = wireAt(toG(x, y)); }
+      if (!b) { const t = document.elementFromPoint(x, y) as HTMLElement | null; if (t && stage.contains(t) && !t.closest('.gx-node, .gx-fh, .gx-fdrag, .gx-frs')) L = wireAt(toG(x, y)); }
       if (L !== hovWire) { hovWire = L; stage.classList.toggle('onwire', !!L); wires(); }
     });
   });
@@ -590,12 +640,17 @@ export function createGraphView(host: GraphHost) {
       };
       stage.addEventListener('pointermove', mv); stage.addEventListener('pointerup', up); return;
     }
-    // a group's title bar: select its nodes, drag to move them all
-    const fh = t.closest('.gx-fh') as HTMLElement | null;
-    if (fh) {
-      e.preventDefault(); const fid = +(fh.closest('.gx-frame') as HTMLElement).dataset.fid!; const f = (d.frames || []).find((x) => x.id === fid); if (!f) return;
-      sel().clear(); frameSel = fid; markSel();
-      drag(e, f.nodes); return;
+    // a frame's resize edge, or its drag strip / name: the frame moves with every card and frame inside it
+    const frs = t.closest('.gx-frs') as HTMLElement | null;
+    const fh = t.closest('.gx-fh, .gx-fdrag') as HTMLElement | null;
+    if ((frs || fh) && e.button === 0) {
+      e.preventDefault(); const fid = +(t.closest('.gx-frame') as HTMLElement).dataset.fid!; const f = (d.frames || []).find((x) => x.id === fid); if (!f) return;
+      sel().clear(); wsel().clear(); frameSel = fid; markSel();
+      if (frs) { resizeFrame(e, f, frs.dataset.d!); return; }
+      const m = members(f); const inner = new Set<GFrame>(m.frames);
+      // a nested frame's cards come along even when a resize left them hanging over its edge
+      for (const g of m.frames) for (const id of members(g).nodes) if (!m.nodes.includes(id)) m.nodes.push(id);
+      drag(e, m.nodes, [f, ...inner]); return;
     }
     // a card: select it (Shift / Ctrl: add or take away), drag to move every selected card
     if (nodeEl) {
@@ -823,11 +878,12 @@ export function createGraphView(host: GraphHost) {
     if (d.links.some((l) => l.from === id)) return false;
     return df.ins.some((x) => !d.links.some((l) => l.to === id && l.in === x.k));
   }
-  function drag(e: PointerEvent, ids: number[]) {
+  function drag(e: PointerEvent, ids: number[], frs: GFrame[] = []) {
     const d = host.doc()!; stage.setPointerCapture(e.pointerId);
+    const fstart = frs.map((f) => ({ f, x: f.x!, y: f.y! }));
     // one card with no links can go into a wire it is dropped on
     // (like Blender: a card whose output is free and that has a free input, even if other inputs are linked)
-    const lone = ids.length === 1 && canInsert(ids[0]);
+    const lone = !frs.length && ids.length === 1 && canInsert(ids[0]);
     const ns = ids.map((id) => d.nodes.find((x) => x.id === id)!).filter(Boolean); const start = ns.map((n) => ({ n, x: n.x, y: n.y }));
     const x0 = e.clientX, y0 = e.clientY; let moved = false; let px = 0, py = 0;
     const pan = autoPan((ev, ddx, ddy) => { if (!moved) return; px += ddx; py += ddy; mv(ev); });
@@ -837,8 +893,10 @@ export function createGraphView(host: GraphHost) {
       pan.move(ev);
       const sn = snapOn !== (ev.ctrlKey || ev.metaKey);
       // the first card snaps; the others keep where they were from it
-      const lead = start[0]; const nx = snapTo(lead.x + dx, sn) - lead.x, ny = snapTo(lead.y + dy, sn) - lead.y;
+      // a dragged frame leads (its corner snaps); otherwise the first card
+      const lead = fstart[0] || start[0]; const nx = snapTo(lead.x + dx, sn) - lead.x, ny = snapTo(lead.y + dy, sn) - lead.y;
       for (const s of start) { s.n.x = Math.round(s.x + nx); s.n.y = Math.round(s.y + ny); const c = cards.get(s.n.id); if (c) { c.style.left = s.n.x + 'px'; c.style.top = s.n.y + 'px'; } }
+      for (const q of fstart) { q.f.x = Math.round(q.x + nx); q.f.y = Math.round(q.y + ny); }
       hotWire = lone ? wireAt(toG(ev.clientX, ev.clientY), ids[0]) : null;
       frames(); wires();
     };
@@ -892,7 +950,7 @@ export function createGraphView(host: GraphHost) {
     if (!nodeEl && fh) {
       const f = d.frames?.find((x) => x.id === +fh.dataset.fid!); if (!f) return;
       showMenu([{ label: 'Rename', run: () => renameFrame(f) }, { label: 'Color', sub: () => FRAME_COLOURS.map((c) => ({ label: c, swatch: c, checked: f.color === c, run: () => { host.touch(); f.color = c; host.changed(); render(); } })) },
-        { label: 'Select its nodes', run: () => select(f.nodes) }, { sep: true }, { label: 'Ungroup', key: 'Ctrl Shift G', run: () => ungroup(f.id) }], e.clientX, e.clientY); return;
+        { label: 'Select its nodes', run: () => select(members(f).nodes) }, { label: 'Group selected', key: 'Ctrl G', run: group, disabled: !sel().size }, { sep: true }, { label: 'Ungroup', key: 'Ctrl Shift G', run: () => ungroup(f.id) }], e.clientX, e.clientY); return;
     }
     if (!nodeEl) {
       const g0 = toG(e.clientX, e.clientY); const L = wireAt(g0);
@@ -911,7 +969,7 @@ export function createGraphView(host: GraphHost) {
       { label: 'Select what feeds it', key: 'L', run: () => selectLinked(false) }, { label: 'Select what it feeds', key: 'Shift L', run: () => selectLinked(true) },
       { label: 'Find a node…', icon: 'search', key: 'Ctrl F', run: () => findNode(e.clientX, e.clientY) },
       { label: many ? 'Space them out' : 'Space out every node', run: () => spaceOut(many ? [...sel()] : null) },
-      { label: 'Group', key: 'Ctrl G', run: group }, { label: 'Unlink its inputs', run: () => { host.touch(); d.links = d.links.filter((l) => l.to !== id); host.changed(); render(); } },
+      { label: 'Group selected', key: 'Ctrl G', run: group }, { label: 'Ungroup', key: 'Ctrl Shift G', run: () => ungroup(), disabled: !(d.frames || []).length }, { label: 'Unlink its inputs', run: () => { host.touch(); d.links = d.links.filter((l) => l.to !== id); host.changed(); render(); } },
       { sep: true }, { label: many ? 'Delete them' : 'Delete', key: 'Delete', run: removeSelected, disabled: n.type === 'output' && !many }]), e.clientX, e.clientY);
   });
   /** The graph's keys are its own (G here is not the painter's tool key), so menus show them as written. */
@@ -945,7 +1003,7 @@ export function createGraphView(host: GraphHost) {
       { label: 'Duplicate', key: 'Ctrl D', run: duplicateSelected, disabled: !only },
       { label: 'Dissolve', key: 'Ctrl X', run: () => dissolve(), disabled: !only },
       { label: has && s.size > 1 ? 'Space out the selection' : 'Space out every node', run: () => spaceOut(has ? [...s] : null) },
-      { label: 'Group', key: 'Ctrl G', run: group, disabled: !has },
+      { label: 'Group selected', key: 'Ctrl G', run: group, disabled: !has && frameSel == null },
       { label: 'Ungroup', key: 'Ctrl Shift G', run: () => ungroup(), disabled: !(d.frames || []).length },
       { label: has ? 'Cable manage the selection' : 'Cable manage every wire', icon: 'zip', run: cableManage, disabled: !planTies(new Set(has ? s : d.nodes.map((n) => n.id))).length },
       { label: has ? 'Cut the selection’s zip ties' : 'Cut every zip tie', run: () => cutTies(has ? 'sel' : 'all'), disabled: !(d.ties || []).length },

@@ -20,8 +20,10 @@ export interface GNodeDef {
 /** `mute`: the node is bypassed (its first linked input goes straight through, like Blender's M); `hide`: its picture is folded away (H). */
 export interface GNode { id: number; type: string; x: number; y: number; p: Record<string, any>; name?: string; mute?: boolean; /** Collapsed to its title bar (H). */ hide?: boolean }
 export interface GLink { from: number; to: number; in: string }
-/** A group of nodes (Designer's frames): drawn round its nodes, moved with them, named and colored. */
-export interface GFrame { id: number; name: string; color: string; nodes: number[] }
+/** A frame (Designer's groups): a free rectangle in graph units, named and colored. What it holds is worked out
+ *  live: every card, and every smaller frame, whose center is inside it (so dragging a card out takes it out).
+ *  `nodes` is only in frames saved before frames had their own box (they are fitted round those nodes once). */
+export interface GFrame { id: number; name: string; color: string; x?: number; y?: number; w?: number; h?: number; nodes?: number[] }
 /** A zip tie: the wires of these links (keys `from>to.in`) run through one point, bundled ("Cable manage"). */
 export interface GTie { id: number; x: number; y: number; links: string[] }
 export interface GraphDoc { nodes: GNode[]; links: GLink[]; next: number; frames?: GFrame[]; ties?: GTie[] }
