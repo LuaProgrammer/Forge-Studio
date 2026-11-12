@@ -10,7 +10,7 @@ import { toast } from '../ui/toast';
 import { panelSearch, filterFlat } from '../ui/panelsearch';
 import { showMenu, iconBtn, slider } from '../ui/widgets';
 import type { MenuItem } from '../ui/widgets';
-import { Graph, snapshot } from './engine';
+import { Graph, snapshot, timeGraph } from './engine';
 import { pixelsToCanvas } from '../gl/gpu';
 import { linkKey, type GTie, NODE_BY, newNode, nodeTitle, linkInto, makesLoop, outKind, compileGraph, type GraphDoc, type GNode, type GFrame } from './graph';
 import { genDefaults } from './stack';
@@ -19,6 +19,8 @@ import type { GLink } from './graph';
 
 export interface GraphHost {
   doc(): GraphDoc | null; title(): string; seed(): number;
+  /** The size the material is built at (for the per-card timing). */
+  size?(): number;
   /** Which graph this is (the view and selection stay with it through undo, which swaps the document object). */
   key(): string;
   touch(): void; changed(): void;
@@ -186,12 +188,13 @@ export function createGraphView(host: GraphHost) {
     const d = host.doc(); if (!d) return;
     head.replaceChildren(h('span.gx-crumb', { html: icon('nodes', 14) }), h('b', { text: host.title() }), h('span.dim', { text: dimText() }), h('div.grow'),
       h('button.ib.gx-snap' + (snapOn ? '.on' : ''), { type: 'button', 'aria-pressed': String(snapOn), title: 'Snap the cards to the grid (hold Ctrl while dragging for the opposite)', html: icon('magnet', 15), onclick: () => { snapOn = !snapOn; try { localStorage.setItem('sp.graph.snap', snapOn ? '1' : '0'); } catch { /* */ } render(); } }),
+      h('button.ib.gx-timeb' + (timing ? '.on' : ''), { type: 'button', 'aria-pressed': String(timing), title: 'Timing: show how long each card takes to build at the material’s size (up to 2K). Cards well above the graph’s average are tinted: amber from 1.75×, red from 3×', html: icon('timer', 15), onclick: () => { timing = !timing; try { localStorage.setItem('sp.graph.timing', timing ? '1' : '0'); } catch { /* */ } render(); } }),
       h('button.ib.gx-lookb', { type: 'button', title: 'Graph settings: colors, grid, corners, connectors and wires', html: icon('settings', 15), onclick: (e: MouseEvent) => lookMenu(e.currentTarget as HTMLElement) }),
       iconBtn('addnode', 'Add a node (Shift+A)', (e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); addAt(r.left - 240, r.bottom + 4, null); }), iconBtn('frame', 'Frame the graph (Home) · the selected cards (numpad .)', () => frame()),
       (() => { const b = iconBtn('close', 'Back to the tile', () => host.close()); b.classList.add('gx-close'); return b; })());
     for (const c of cards.values()) c.remove(); cards.clear();
     for (const n of d.nodes) { const c = card(n); cards.set(n.id, c); layer.append(c); }
-    applyView(); frames(); requestAnimationFrame(() => { frames(); wires(); }); refreshPics();
+    applyView(); frames(); requestAnimationFrame(() => { frames(); wires(); }); refreshPics(); showTimes();
   }
   /** Mark the selection on the cards (without drawing them again). */
   function markSel() {
@@ -243,7 +246,7 @@ export function createGraphView(host: GraphHost) {
   const picPx = new Map<number, Uint8Array>();
   /** Draw every card's picture (one small build of the whole graph). */
   let picT = 0;
-  function refreshPics() { clearTimeout(picT); picT = window.setTimeout(drawPics, 30); }
+  function refreshPics() { clearTimeout(picT); picT = window.setTimeout(drawPics, 30); if (timing) { clearTimeout(timeT); timeT = window.setTimeout(runTiming, 450); } }
   function drawPics() {
     if (wasFar) return;   // too far out to see them: built again when you zoom in
     const d = host.doc(); if (!d || !el.isConnected || !el.offsetParent) return;
@@ -267,6 +270,34 @@ export function createGraphView(host: GraphHost) {
     for (const id of ids) put(id, built.nodes.get(id));
     if (o) put(o.id, oi);
     window.dispatchEvent(new Event('sp-graph-pics'));
+  }
+  // ---- timing: how long each card takes to build (its own passes, at the material's size), on the card, slow ones tinted
+  let timing = (() => { try { return localStorage.getItem('sp.graph.timing') === '1'; } catch { return false; } })();
+  let timeT = 0; const times = new Map<number, number>(); let timeTotal = 0, timeN = 0;
+  const fmtMs = (ms: number) => (ms >= 100 ? Math.round(ms) + ' ms' : ms >= 10 ? ms.toFixed(1) + ' ms' : ms.toFixed(2) + ' ms');
+  function runTiming() {
+    const d = host.doc(); if (!timing || !d || !el.isConnected || !el.offsetParent) return;
+    const g = new Graph(); g.seed = host.seed() * 17.31; const ids = d.nodes.map((n) => n.id);
+    let built: ReturnType<typeof compileGraph>; let t: number[];
+    timeN = Math.min(2048, host.size?.() || 1024);
+    try { built = compileGraph(d, g, ids); t = timeGraph(g, timeN); } catch { return; }
+    times.clear(); timeTotal = 0;
+    for (const [id, [a, b]] of built.own) { let s = 0; for (let i = a; i < b; i++) s += t[i] || 0; times.set(id, s); timeTotal += s; }
+    showTimes();
+  }
+  function showTimes() {
+    stage.classList.toggle('gx-timing', timing);
+    for (const [id, c] of cards) {
+      let b = c.querySelector('.gx-ms') as HTMLElement | null; const ms = times.get(id);
+      if (!timing || ms == null) { b?.remove(); c.classList.remove('slow', 'slower'); continue; }
+      if (!b) { b = h('span.gx-ms'); c.append(b); }
+      const share = timeTotal > 0 ? ms / timeTotal : 0;
+      b.textContent = fmtMs(ms); b.title = `${fmtMs(ms)} of ${fmtMs(timeTotal)} (${Math.round(share * 100)} %) at ${timeN} × ${timeN}`;
+      // slow: well above what a card of this graph takes on average (1.75× amber, 3× red)
+      const avg = timeTotal / Math.max(1, times.size); const rel = avg > 0 ? ms / avg : 0;
+      c.classList.toggle('slower', rel >= 3 && ms >= 1); c.classList.toggle('slow', rel >= 1.75 && rel < 3 && ms >= 1);
+    }
+    const dim = head.querySelector('.dim'); if (dim) dim.textContent = dimText();
   }
   function frame(onlySel = false) {
     const d = host.doc(); if (!d || !d.nodes.length) return; const r = stage.getBoundingClientRect(); if (!r.width) return;
@@ -367,7 +398,7 @@ export function createGraphView(host: GraphHost) {
   /** G (or Shift+D, which copies first): the selected cards follow the pointer until a click puts them down (Esc or a right click: back). */
   /** The graph's size in the header: nodes, how many are selected, and how long the last picture build took. */
   let buildMs = 0;
-  const dimText = () => `${host.doc()?.nodes.length ?? 0} nodes` + (sel().size > 1 ? ` · ${sel().size} selected` : '') + (buildMs ? ` · ${buildMs} ms` : '');
+  const dimText = () => `${host.doc()?.nodes.length ?? 0} nodes` + (sel().size > 1 ? ` · ${sel().size} selected` : '') + (buildMs ? ` · ${buildMs} ms` : '') + (timing && timeTotal ? ` · whole graph ${fmtMs(timeTotal)} at ${timeN >= 1024 ? timeN / 1024 + 'K' : timeN}` : '');
   let grabEnd: ((ok: boolean) => void) | null = null;
   function grab() {
     if (grabEnd) return;

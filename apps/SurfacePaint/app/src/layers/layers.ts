@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { procMaterial } from '../proc/procmat';
 import { S, CH, Ch, PAINT_CH, Layer, PaintLayer, FillLayer, FolderLayer, FillParams, MaterialSource, MapKey, Mask, MaskEffect, EffectType, activeLayer, findLayer, walk, allLayers } from '../core/state';
 import { RES, layerRT, markAll, markDirty, uvMesh } from '../core/core';
-import { makeRT, pass, renderUV, readRT, RT } from '../gl/gpu';
+import { makeRT, pass, renderUV, readRT, RT, renderer } from '../gl/gpu';
 import { matConst, matFill, matCopy } from '../gl/shaders';
 import { M } from '../core/model';
 import { getTex, syncTextures } from '../core/textures';
@@ -496,12 +496,29 @@ export function clearMaskPaint(L: Layer, only?: MaskEffect) {
 // ---------------------------------------------------------------- thumbnails
 const TH0 = 40;
 const thumbRTs = new Map<number, ReturnType<typeof makeRT>>();
-export function rtToCanvas(tex: THREE.Texture, mode: number, cv?: HTMLCanvasElement, alphaBg = false, TH = TH0) {
+function thumbDraw(tex: THREE.Texture, mode: number, TH: number) {
   let thumbRT = thumbRTs.get(TH); if (!thumbRT) { thumbRT = makeRT(TH, TH); thumbRTs.set(TH, thumbRT); }
   const u = matCopy.uniforms; u.uSrc.value = tex; u.uFlipV.value = 0; u.uLin.value = 0; u.uMode.value = mode; u.uChan.value = 0;
-  pass(matCopy, thumbRT);
-  const px = readRT(thumbRT, TH, TH);
+  pass(matCopy, thumbRT); return thumbRT;
+}
+export function rtToCanvas(tex: THREE.Texture, mode: number, cv?: HTMLCanvasElement, alphaBg = false, TH = TH0) {
+  const px = readRT(thumbDraw(tex, mode, TH), TH, TH);
   const c = cv || document.createElement('canvas'); c.width = TH; c.height = TH;
+  return thumbFill(c, px, alphaBg, TH);
+}
+/** The layer list's thumbnails are read back without holding up the frame: the picture is drawn now, its pixels arrive
+ *  a frame or two later (the canvas keeps its last picture until then), and the list is told once they are all in. */
+let thumbsOut = 0;
+function rtToCanvasLater(tex: THREE.Texture, mode: number, cv?: HTMLCanvasElement, alphaBg = false, TH = TH0) {
+  const c = cv || Object.assign(document.createElement('canvas'), { width: TH, height: TH });
+  const R = renderer as any; if (!R.readRenderTargetPixelsAsync) return rtToCanvas(tex, mode, c, alphaBg, TH);
+  const rt = thumbDraw(tex, mode, TH); const px = new Uint8Array(TH * TH * 4); const n = ((c as any).__n = ((c as any).__n || 0) + 1);
+  thumbsOut++;
+  const done = () => { if (--thumbsOut === 0) bus.emit('thumbs'); };
+  (R.readRenderTargetPixelsAsync(rt, 0, 0, TH, TH, px) as Promise<unknown>).then(() => { if ((c as any).__n === n) { if (c.width !== TH) { c.width = TH; c.height = TH; } thumbFill(c, px, alphaBg, TH); } done(); }, done);
+  return c;
+}
+function thumbFill(c: HTMLCanvasElement, px: Uint8Array, alphaBg: boolean, TH: number) {
   const ctx = c.getContext('2d')!; const img = ctx.createImageData(TH, TH);
   for (let y = 0; y < TH; y++) for (let x = 0; x < TH; x++) {
     const s = ((TH - 1 - y) * TH + x) * 4, d = (y * TH + x) * 4;
@@ -521,13 +538,13 @@ export function updateThumbs(budget = 6): boolean {
     if (left <= 0) break;
     if (L.mask) for (const e of L.mask.effects) if (e.thumbDirty && left > 0) {
       e.thumbDirty = false; changed = true; left--;
-      const t = e.rts.m || e.src; if (t) e.thumb = rtToCanvas(t.texture, e.rts.m ? 0 : 1, e.thumb, !!e.rts.m);
+      const t = e.rts.m || e.src; if (t) e.thumb = rtToCanvasLater(t.texture, e.rts.m ? 0 : 1, e.thumb, !!e.rts.m);
     }
     if (!L.thumbDirty || left <= 0) continue;
     L.thumbDirty = false; changed = true; left -= L.mask ? 2 : 1;
-    if (L.type === 'paint') L.thumb = rtToCanvas(L.rt.color!.texture, 0, L.thumb, true);
-    else if (L.type === 'fill') L.thumb = L.fillRT.color ? rtToCanvas(L.fillRT.color.texture, 0, L.thumb) : swatch(L.thumb, L.fill.ch.color.on ? fillColorHex(L) : '#3a3a3a');
-    if (L.mask) L.mask.thumb = rtToCanvas(L.mask.rt.texture, 1, L.mask.thumb);
+    if (L.type === 'paint') L.thumb = rtToCanvasLater(L.rt.color!.texture, 0, L.thumb, true);
+    else if (L.type === 'fill') L.thumb = L.fillRT.color ? rtToCanvasLater(L.fillRT.color.texture, 0, L.thumb) : swatch(L.thumb, L.fill.ch.color.on ? fillColorHex(L) : '#3a3a3a');
+    if (L.mask) L.mask.thumb = rtToCanvasLater(L.mask.rt.texture, 1, L.mask.thumb);
   }
   if (changed) bus.emit('thumbs');
   return left <= 0 && allLayers().some((L) => L.thumbDirty || L.mask?.effects.some((e) => e.thumbDirty));

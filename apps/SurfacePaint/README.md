@@ -112,6 +112,8 @@ The start screen's left column picks what you want to do: **Texture Painting** (
   - More patterns: **Scales** (arc pavement: rows of round scales, each over the row above), **Polygon** (3 to 16 sides), **Star**, **Triangle grid**, **Chain-link mesh** (a wire fence; its *Mask* output is the opacity), **Starburst** and **Chevron**. Each has *Output*: height, mask, or a random gray per shape.
   - **Creases** (*Noises*): folded, ridged noise with sharp crease lines (crumpled paper, cloth folds, leather, rock); *Sharpness*, *Warp*, *Invert*.
   - **Normal combine** (*Filters*): a detail normal map over a base one, **Detail oriented** (reoriented normal mapping: the detail bends along the base), **Whiteout** or **Linear**, with *Detail strength*.
+  - **Timing** (the stopwatch in the graph's header): each card shows how long it takes to build at the material's size (up to 2K), and the header the whole graph's time. Cards well above the graph's average are tinted, amber from 1.75× and red from 3×, so you can see what makes a graph slow.
+  - **Only what changed is rebuilt**: in Material Lab and Material Graph each node's result is kept (up to 192 MB of video memory, freed when you leave), so changing a setting redraws that node and the ones after it, not the whole graph; nodes nothing uses are not drawn at all.
   - **Flood fill** (*Filters*, like Designer's): finds every separate light shape (across the tile's edges too) and gives each its own **random gray**, **random color**, **gradient** (*Angle*, *Angle random*), **box size**, **box center**, or a **Pattern** fitted into it (turned and sized at random). *Flood fill to gradient* and *Flood fill mapper* are the same node set up for those jobs. The shapes must be apart (black between them), as in Designer.
   - More generators: **Fibers**, **Fur**, **Truchet**, **Uneven bricks** (random lengths, rows can lean: Material Maker's uneven and skewed bricks), **Wire mesh** (woven grille; *Mask* output for Opacity), **Splatter circular** (discs on rings, with a spiral), **Studs** and **Inlets** (the classic Roblox top and bottom surfaces), and the noises **Dirt** and **Fluid** (marbled swirls, with *Veins*).
   - **Lava** (*Noises*): cooled crust plates on glowing molten rock, with *Cooling*, *Crack width*, *Flow* and three colors. Its *Output* gives the height, the heat (a mask), the base color, the emission or the roughness, all lined up: use one card per output.
@@ -430,3 +432,10 @@ The server (`server\server.py`) uses only Python's standard library.
 Edit › Preferences has categories down the left (**Interface**, **Editing**, **Viewport**, **Files**, **Shortcuts**) and the chosen one's settings on the right; it reopens on the category you last used. The search box looks through every category at once: matches are listed under each category's name, the tabs show how many each has (click one to jump to its matches), and Esc clears the search.
 
 **Interface › Appearance** also has **Corner radius** (0 square, 3 as designed, up to 10 soft: every button, field, card, menu and window follows), **Menu borders** (a light edge round menus, dropdowns, pop-ups, tooltips and windows) and **UI scale** (90 to 150 %: the whole interface, with the 3D view kept sharp).
+
+## Speed
+
+- **Opening a project** no longer redraws the half-loaded project every frame while its layers arrive: it is composited once when it is in (about 40 % faster on the Meet Mat sample in testing).
+- **Layer thumbnails** are read back from the graphics card without holding up the frame.
+- **Saving** encodes up to three layers at a time, and hands pixels straight to the server's encoder.
+- Material graphs keep each node's result between builds (see *Material Graph*).

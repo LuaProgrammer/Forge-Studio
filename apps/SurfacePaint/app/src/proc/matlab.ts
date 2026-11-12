@@ -33,7 +33,7 @@ import { compileGraph, outKind } from './graph';
 import { procToGraph } from './proc2graph';
 import { type Nav2D, pxPerUnit, toUV, applyCam, zoomAt, panBy, rotStart, rotMove, frameNav, snapLine, drawLine } from '../viewport/nav2d';
 import { trimTileFx } from '../gl/tilefx';
-import { evaluate, disposeMaps, decodeSrgbMap, trimPool, PROC_DEFS, procDefaults, type ProcMaps, type ProcDef, Graph, curveAt, CURVE_DEF, type CurvePt, type CurveSet } from './engine';
+import { evaluate, disposeMaps, decodeSrgbMap, trimPool, nodeCache, PROC_DEFS, procDefaults, type ProcMaps, type ProcDef, Graph, curveAt, CURVE_DEF, type CurvePt, type CurveSet } from './engine';
 import { GENS, GEN_BY, genDefaults, LTYPES, LTYPE, BLENDS, CHS, CH_LABEL, newLayer, newDoc, buildStack, extraMaps, buildGen, defaultsOf, noMask, stackUrls,
   REF_OUTS, brokenRefs, usersOf, instanceBase, type MatDoc, type Exposed, resolveExposed, exposedLabel, type MLayer, type LType, type PSpec, type Ch, type LayerRef, type RefOut } from './stack';
 import { TEMPLATES } from './mltemplates';
@@ -285,7 +285,7 @@ export function mountMatLab(viewport: HTMLElement, main: HTMLElement, before: HT
   splitEl = h('div.ml-split', { hidden: true, title: 'Drag: left of the line is without the selected layer' }); ringEl = h('div.ml-ring', { hidden: true });
   el2d = h('div.ml-2d', { 'aria-label': 'The tile: wheel zooms, right or middle drag moves it (left drag too, unless you are painting), Alt + left drag turns it, F frames it' }, splitEl, ringEl, tabsEl);
   gview = createGraphView({
-    doc: () => graphLayer()?.p.graph ?? null, title: () => (isGraphDoc() ? ML.doc!.name : graphLayer()?.name || 'Graph'), seed: () => ML.doc?.seed ?? 0, key: () => ML.docN + ':' + ML.graphOf,
+    doc: () => graphLayer()?.p.graph ?? null, title: () => (isGraphDoc() ? ML.doc!.name : graphLayer()?.name || 'Graph'), seed: () => ML.doc?.seed ?? 0, size: () => ML.doc?.size ?? 1024, key: () => ML.docN + ':' + ML.graphOf,
     touch, changed: () => { changed(); renderProps(); renderLayers(); },
     show: (id) => { if (ML.gsel === id) return; ML.gsel = id; nodePreview(); renderTop(); },
     edit: (id) => { ML.gedit = id; renderProps(); }, editing: () => ML.gedit, close: closeGraph,
@@ -1379,7 +1379,7 @@ export async function openMatLab(doc?: MatDoc | null, savedName: string | null =
   }
   ML.graphOf = null; ML.gsel = null; delete overlay.dataset.graph;
   if (!ML.doc!.layers.some((x) => x.uid === ML.sel)) ML.sel = ML.doc!.layers[ML.doc!.layers.length - 1]?.uid ?? null;
-  ML.active = true; document.body.classList.add('ml-on'); overlay.hidden = false; side.hidden = false;
+  ML.active = true; nodeCache.on = true; document.body.classList.add('ml-on'); overlay.hidden = false; side.hidden = false;
   document.querySelector('.ss-back')?.remove();
   renderTop(); renderLayers(); renderProps(); markMode(); layoutViews(); saveDraft(); rebuild();
   // the view selector (axis gizmo) turns the preview's camera while Material Lab is open
@@ -1393,7 +1393,7 @@ export async function openMatLab(doc?: MatDoc | null, savedName: string | null =
 }
 export function exitMatLab() {
   picking = null; ML.graphOf = null; ML.gsel = null; ML.gedit = null; dropNodeMaps(); if (overlay) delete overlay.dataset.graph; document.body.classList.remove('mg-on'); setDockApp('main');
-  ML.active = false; document.body.classList.remove('ml-on'); overlay.hidden = true; side.hidden = true;
+  ML.active = false; nodeCache.on = false; document.body.classList.remove('ml-on'); overlay.hidden = true; side.hidden = true;
   setGizmoDriver(null);
   document.querySelector('.ml-picker')?.remove();
   unloadGpu();

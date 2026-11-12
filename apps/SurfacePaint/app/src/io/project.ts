@@ -9,7 +9,7 @@ import { RES, allocResolution, layerRT, markAll, meshMaps, updateAOPreview } fro
 import { M, MeshData, setModel, renderMask, checkHealth } from '../core/model';
 import { newPaintLayer, newFillLayer, newFolder, newMask, newEffect, disposeLayer, defaultFill, syncLayerTextures, commitParamEdit, newUid, normalizeLayer } from '../layers/layers';
 import { clearHistory } from '../core/history';
-import { makeRT, pass, readRT, pixelsToCanvas, canvasBlob, imageTexture, disposeImageTexture, HF } from '../gl/gpu';
+import { makeRT, pass, readRT, pixelsToCanvas, pixelsBlob, canvasBlob, imageTexture, disposeImageTexture, HF } from '../gl/gpu';
 import { matCopy } from '../gl/shaders';
 import { embedBlobs } from '../core/textures';
 import { live } from '../painting/stroke';
@@ -31,12 +31,26 @@ const FORMAT = 4;
 function copyMode(src: THREE.Texture, dst: THREE.WebGLRenderTarget, mode: number) {
   const u = matCopy.uniforms; u.uSrc.value = src; u.uFlipV.value = 0; u.uLin.value = 0; u.uMode.value = mode; u.uChan.value = 0; pass(matCopy, dst);
 }
-async function rtPng(rt: THREE.WebGLRenderTarget, packHeight: boolean, tmpCache: Map<number, THREE.WebGLRenderTarget>) {
+// Saving encodes several layers at once (the server uses every core; the browser's encoder runs off the main
+// thread): the pixels are read one after the other, and up to ENC of them are being encoded at any time.
+const ENC = 3; let encBusy = 0; const encWait: (() => void)[] = [];
+const encSlot = async () => { if (encBusy >= ENC) await new Promise<void>((r) => encWait.push(r)); encBusy++; };
+const encDone = () => { encBusy--; encWait.shift()?.(); };
+/** The PNG of a layer texture, as a promise the zip waits for; resolves once its pixels are read (so the next layer
+ *  can be read while this one is encoded). */
+async function rtPng(rt: THREE.WebGLRenderTarget, packHeight: boolean, tmpCache: Map<number, THREE.WebGLRenderTarget>): Promise<{ data: Promise<Blob> }> {
+  await encSlot();
+  let data: Promise<Blob>;
+  try { data = rtPngNow(rt, packHeight, tmpCache); } catch (e) { encDone(); throw e; }
+  data.then(encDone, encDone);
+  return { data };
+}
+function rtPngNow(rt: THREE.WebGLRenderTarget, packHeight: boolean, tmpCache: Map<number, THREE.WebGLRenderTarget>) {
   const w = rt.width; let src = rt;
   const tmp = () => { let t = tmpCache.get(w); if (!t) { t = makeRT(w, w); tmpCache.set(w, t); } return t; };
   if (packHeight) { src = tmp(); copyMode(rt.texture, src, 2); } // 16-bit packed into two bytes
   else if (rt.texture.type !== THREE.UnsignedByteType) { src = tmp(); copyMode(rt.texture, src, 0); } // half float → 8 bit
-  return canvasBlob(pixelsToCanvas(readRT(src, w, w), w, w));
+  return pixelsBlob(readRT(src, w, w), w, w);
 }
 
 export async function buildProjectZip(): Promise<Blob> {
@@ -65,7 +79,7 @@ export async function buildProjectZip(): Promise<Blob> {
         if (!L.mat.proc) for (const [k, ref] of Object.entries(L.mat.maps)) { if (!ref) continue; meta.mat.maps[k] = ref.embedKey ? { embed: ref.embedKey } : { rel: ref.rel }; if (ref.embedKey) embeds.add(ref.embedKey); }
       }
     }
-    if (L.type === 'paint') for (const k in L.rt) { const file = `layers/${i}_${k}.png`; zip.file(file, await rtPng(L.rt[k as keyof typeof L.rt]!, k === 'height', tmp)); meta.files[k] = file; }
+    if (L.type === 'paint') for (const k in L.rt) { const file = `layers/${i}_${k}.png`; zip.file(file, (await rtPng(L.rt[k as keyof typeof L.rt]!, k === 'height', tmp)).data); meta.files[k] = file; }
     if (L.type === 'paint' && L.paths?.length) meta.paths = L.paths.map(pathOut);
     const decOut = (d: Decal) => {
       const o: any = decalJSON(d); o.src = { ...d.src };
@@ -83,7 +97,7 @@ export async function buildProjectZip(): Promise<Blob> {
       meta.mask = { enabled: L.mask.enabled, base: L.mask.base, invert: !!L.mask.invert, effects: [] };
       for (const [j, e] of L.mask.effects.entries()) {
         const em: any = { id: e.id, type: e.type, name: e.name, visible: e.visible, opacity: e.opacity, blend: e.blend, p: e.p, paths: (e as any).paths?.length ? (e as any).paths.map(pathOut) : undefined, decals: (e as any).decals?.length ? (e as any).decals.map(decOut) : undefined };
-        if (e.rts.m) { em.file = `layers/${i}_mask_${j}.png`; zip.file(em.file, await rtPng(e.rts.m, false, tmp)); }
+        if (e.rts.m) { em.file = `layers/${i}_mask_${j}.png`; zip.file(em.file, (await rtPng(e.rts.m, false, tmp)).data); }
         meta.mask.effects.push(em);
       }
     }
@@ -96,7 +110,7 @@ export async function buildProjectZip(): Promise<Blob> {
   for (const [si, r] of recs.entries()) {
     const layers: any[] = []; for (const L of r.layers) layers.push(await ser(L));
     const maps: Record<string, string> = {};
-    for (const [k, rt] of Object.entries(r.maps)) { if (!rt) continue; const f = `meshmaps/${si}_${k}.png`; zip.file(f, await rtPng(rt, k === 'height', tmp)); maps[k] = f; }
+    for (const [k, rt] of Object.entries(r.maps)) { if (!rt) continue; const f = `meshmaps/${si}_${k}.png`; zip.file(f, (await rtPng(rt, k === 'height', tmp)).data); maps[k] = f; }
     sets.push({ name: r.t.name, description: r.t.description, visible: r.t.visible, res: r.t.res || RES, active: r.active, layers, meshMaps: maps });
   }
   for (const t of tmp.values()) t.dispose();

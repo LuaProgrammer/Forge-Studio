@@ -2028,3 +2028,9 @@ body.is-busy, body.is-busy * { cursor: progress !important; }
 .ss.drop-on::after { content: 'Drop to open'; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); background: var(--accent); color: #fff; padding: 8px 16px; border-radius: var(--r); font-weight: 600; pointer-events: none; z-index: 5; }
 .ss { position: relative; }
 .ss-sec[hidden], .ss-grid[hidden], .ss-card[hidden], .ss-banner[hidden] { display: none !important; }
+
+/* Material Graph timing: each card's build time under it, slow cards tinted */
+.gx-ms { position: absolute; left: 0; top: 100%; margin-top: calc(3px * var(--gx-iz, 1)); font-size: calc(10.5px * var(--gx-fz, 1)); line-height: 1.2; padding: 1px 5px; border-radius: 3px; background: rgba(0,0,0,.55); color: #cfcfcf; white-space: nowrap; pointer-events: auto; }
+.gx-node.slow { box-shadow: 0 0 0 2px #d9a441; } .gx-node.slow .gx-ms { background: #d9a441; color: #1a1a1a; font-weight: 600; }
+.gx-node.slower { box-shadow: 0 0 0 2px #e0553d; } .gx-node.slower .gx-ms { background: #e0553d; color: #fff; font-weight: 600; }
+.gx-timeb.on { color: var(--accent-hi); }

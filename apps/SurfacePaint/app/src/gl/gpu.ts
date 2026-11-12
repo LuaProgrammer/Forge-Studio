@@ -76,6 +76,11 @@ export function readRT(rt: THREE.WebGLRenderTarget, w = rt.width, h = rt.height)
 }
 
 /** GPU texture rows are bottom-up; image rows top-down. */
+/** PNG bytes of GPU pixels (rows bottom-up), without going through a canvas when the server encodes natively. */
+export function pixelsBlob(px: Uint8Array, w: number, h: number): Promise<Blob> {
+  if (nativeEncode.on) return encodeNative({ px, w, h }).catch(() => { nativeEncode.on = false; return canvasBlob(pixelsToCanvas(px, w, h)); });
+  return canvasBlob(pixelsToCanvas(px, w, h));
+}
 export function pixelsToCanvas(px: Uint8Array, w: number, h: number) {
   const c = document.createElement('canvas'); c.width = w; c.height = h;
   const ctx = c.getContext('2d')!; const img = ctx.createImageData(w, h);

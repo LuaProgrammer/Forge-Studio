@@ -721,7 +721,7 @@ ${SHAPE_GLSL}    vec2 rot(vec2 v, float a){ float c = cos(a), s = sin(a); return
 };
 
 // ---------------------------------------------------------------- graph
-export interface PNode { op: string; ins: Record<string, number>; u: Record<string, any>; hf: boolean; /** drawn by code instead of a shader pass (given its inputs' textures) */ fn?: (rt: RT, n: number, ins: Record<string, THREE.Texture>) => void }
+export interface PNode { op: string; ins: Record<string, number>; u: Record<string, any>; hf: boolean; /** drawn by code instead of a shader pass (given its inputs' textures) */ fn?: (rt: RT, n: number, ins: Record<string, THREE.Texture>) => void; /** for a node drawn by code: what it draws depends only on this and its inputs (so its result can be kept) */ key?: string }
 export class Graph {
   nodes: PNode[] = [];
   seed = 0;
@@ -797,7 +797,7 @@ export class Graph {
   tilefx(kind: TileFx, a: number, p: Record<string, any>, o: { shapes?: number; slope?: number; color?: boolean } = {}) {
     const ins: Record<string, number> = { a }; if (o.shapes != null) ins.s = o.shapes; if (o.slope != null) ins.l = o.slope;
     const frac = ['dist', 'amount', 'width', 'soft'];
-    this.nodes.push({ op: 'custom', ins, u: {}, hf: true, fn: (rt, n, t) => {
+    this.nodes.push({ op: 'custom', ins, u: {}, hf: true, key: 'tilefx|' + kind + '|' + JSON.stringify(p) + '|' + (o.color ? 1 : 0) + Object.keys(ins).join(''), fn: (rt, n, t) => {
       const q: Record<string, any> = { ...p }; for (const k of frac) if (typeof q[k] === 'number') q[k] = q[k] * n;
       runTileFx(kind, q, t.a, rt, n, { wrap: true, ref: n, color: o.color, shapes: t.s || null, slope: t.l || null });
     } });
@@ -845,7 +845,7 @@ export class Graph {
   levels2(a: number, o: { lo?: number; mid?: number; hi?: number; outLo?: number; outHi?: number; inv?: boolean }) { return this.adj(a, 9, [o.lo ?? 0, o.hi ?? 1, o.mid ?? 0.5, o.inv ? 1 : 0], [o.outLo ?? 0, o.outHi ?? 1]); }
   /** Levels that stretch the darkest and lightest values found (a little clipped) to black and white. */
   autoLevels(a: number, clip = 0.002) {
-    this.nodes.push({ op: 'custom', ins: { a }, u: {}, hf: true, fn: (rt, _n, t) => {
+    this.nodes.push({ op: 'custom', ins: { a }, u: {}, hf: true, key: 'auto|' + clip, fn: (rt, _n, t) => {
       const S = 64; const small = makeRT(S, S); autoCopy.uniforms.uA.value = t.a; pass(autoCopy, small); autoCopy.uniforms.uA.value = null; const px = readRT(small, S, S); small.dispose();
       const vals: number[] = []; for (let i = 0; i < px.length; i += 4) vals.push(px[i] / 255, px[i + 1] / 255, px[i + 2] / 255); vals.sort((x, y) => x - y);
       const lo = vals[Math.floor(clip * (vals.length - 1))], hi = vals[Math.ceil((1 - clip) * (vals.length - 1))];
@@ -872,7 +872,7 @@ export class Graph {
   /** Flood fill: each separate light shape found (the tile wraps), then turned into `mode` 0 random gray, 1 random color,
    *  2 a gradient across it, 3 its box size, 4 its box center, 5 a pattern fitted into it. Labels on the CPU at the size built. */
   floodFill(a: number, mode: number, o: { ang?: number; angRnd?: number; rotRnd?: number; scaleRnd?: number; keep?: boolean; lumRnd?: number; seed?: number } = {}, pattern?: number) {
-    this.nodes.push({ op: 'custom', ins: { a }, u: {}, hf: true, fn: (rt, n, t) => floodData(t.a, rt, n) });
+    this.nodes.push({ op: 'custom', ins: { a }, u: {}, hf: true, key: 'flood', fn: (rt, n, t) => floodData(t.a, rt, n) });
     const data = this.nodes.length - 1;
     const ins: Record<string, number> = { uF: data, uA: a }; if (pattern != null) ins.uP = pattern;
     return this.add('ffout', ins, { uMode: mode, uAng: (o.ang ?? 0) * Math.PI / 180, uAngRnd: o.angRnd ?? 0, uRotRnd: o.rotRnd ?? 0, uScaleRnd: o.scaleRnd ?? 0, uKeep: o.keep === false ? 0 : 1, uHasP: pattern != null ? 1 : 0, uLumRnd: o.lumRnd ?? 1, uSeed: this.seed + (o.seed ?? 0) }, mode === 1 || mode === 4 || mode === 5 ? false : true);
@@ -989,35 +989,110 @@ function take(n: number, hf: boolean): RT {
   if (i >= 0) return pool.splice(i, 1)[0];
   return makeRT(n, n, { type: hf ? HF : THREE.UnsignedByteType, repeat: true });
 }
-function give(rt: RT) { pool.push(rt); while (pool.length > 10) pool.shift()!.dispose(); }
+function give(rt: RT) { if ((rt as any)._kept) return; pool.push(rt); while (pool.length > 10) pool.shift()!.dispose(); }
 /** Free the spare working targets (all, or those bigger than `keepUpTo`): big ones are not kept between builds. */
-export function trimPool(keepUpTo = 0) { for (let i = pool.length - 1; i >= 0; i--) if (pool[i].width > keepUpTo) { pool[i].dispose(); pool.splice(i, 1); } }
+export function trimPool(keepUpTo = 0) { for (let i = pool.length - 1; i >= 0; i--) if (pool[i].width > keepUpTo) { pool[i].dispose(); pool.splice(i, 1); } if (!keepUpTo) clearNodeCache(); }
+
+// ---- kept results: a node's tile is kept between builds under a key made of what it is (its pass, settings, size)
+// and the keys of its inputs. Changing one setting then only draws that node and the ones after it; everything
+// before it, and every branch it does not feed, is taken as it was. Nodes nobody needs are not drawn at all.
+const KEEP_MB = 192, KEEP_MAX_N = 2048;
+const kept = new Map<string, { rt: RT; used: number }>(); let keptBytes = 0, runNo = 0;
+/** On only while Material Lab or Material Graph is open (they turn it on and free it when left): while painting, the
+ *  video memory belongs to the texture sets. */
+export const nodeCache = { on: false, hits: 0, drawn: 0 };
+export function clearNodeCache() { for (const e of kept.values()) { (e.rt as any)._kept = false; e.rt.dispose(); } kept.clear(); keptBytes = 0; }
+/** A setting as text for the key; null when it cannot be told apart from another (the node is then drawn every time). */
+function keyOf(v: any): string | null {
+  if (v == null) return '_'; const t = typeof v;
+  if (t === 'number' || t === 'boolean' || t === 'string') return t[0] + v;
+  if (v.isTexture) return v.isRenderTargetTexture ? null : 'T' + v.uuid + ':' + v.version + (v.image ? '' : '?');   // a render target's contents change without telling
+  if (v.isVector2 || v.isVector3 || v.isVector4 || v.isColor) return 'V' + v.toArray().join(',');
+  if (v.elements) return 'M' + Array.from(v.elements as number[]).join(',');
+  if (Array.isArray(v)) { let o = '['; for (const x of v) { const k = keyOf(x); if (k == null) return null; o += k + ';'; } return o + ']'; }
+  return null;
+}
+function hash(str: string) {   // cyrb53
+  let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+  for (let i = 0; i < str.length; i++) { const c = str.charCodeAt(i); h1 = Math.imul(h1 ^ c, 2654435761); h2 = Math.imul(h2 ^ c, 1597334677); }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909); h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (h2 >>> 0).toString(36) + (h1 >>> 0).toString(36);
+}
+/** The key of every node of a graph at size n (null: not keepable, like everything after it). */
+function nodeKeys(g: Graph, n: number): (string | null)[] {
+  const keys: (string | null)[] = [];
+  g.nodes.forEach((nd, i) => {
+    let k: string | null = nd.fn ? (nd.key != null ? 'F' + nd.key : null) : 'O' + nd.op;
+    if (k != null) for (const name of Object.keys(nd.u).sort()) { const x = keyOf(nd.u[name]); if (x == null) { k = null; break; } k += '|' + name + '=' + x; }
+    if (k != null) for (const name of Object.keys(nd.ins).sort()) { const x = keys[nd.ins[name]]; if (x == null) { k = null; break; } k += '|' + name + '<' + x; }
+    keys[i] = k == null ? null : hash(n + (nd.hf ? 'h' : 'b') + k);
+  });
+  return keys;
+}
 const autoCopy = passMat(`uniform sampler2D uA; varying vec2 vUv; void main(){ gl_FragColor = vec4(clamp(texture2D(uA, vUv).rgb, 0.0, 1.0), 1.0); }`, { uA: { value: null } });
 const copyMat = passMat(`uniform sampler2D uA; uniform float uGrey; varying vec2 vUv; void main(){ vec4 t = texture2D(uA, vUv); gl_FragColor = uGrey > 0.5 ? vec4(vec3(clamp(t.r, 0.0, 1.0)), 1.0) : vec4(clamp(t.rgb, 0.0, 1.0), 1.0); }`, { uA: { value: null }, uGrey: { value: 0 } });
 
 /** Run every node of a graph at `n` × `n`. Targets no longer needed are given back as it goes, except `keep`. */
-function run(g: Graph, n: number, keep: Set<number>, each?: (i: number, rt: RT) => void): (RT | null)[] {
-  const N = g.nodes; const uses = new Array(N.length).fill(0);
-  for (const nd of N) for (const i of Object.values(nd.ins)) uses[i]++;
-  const rts: (RT | null)[] = new Array(N.length).fill(null);
+function run(g: Graph, n: number, keep: Set<number>, each?: (i: number, rt: RT) => void, times?: number[]): (RT | null)[] {
+  const N = g.nodes; const rts: (RT | null)[] = new Array(N.length).fill(null);
+  // timing a graph draws every node afresh, waiting for the graphics card after each one
+  const cache = nodeCache.on && !times && n <= KEEP_MAX_N; const keys = cache ? nodeKeys(g, n) : []; const me = ++runNo;
+  // what is kept is settled before anything is drawn, and held for this build (so making room cannot take it away)
+  const plan = N.map((_nd, i) => { const e = cache && keys[i] != null ? kept.get(keys[i]!) : undefined; if (e) e.used = me; return e || null; });
+  const hit = (i: number) => plan[i];
+  // what has to be there: the nodes asked for, and the inputs of every node that has to be drawn
+  const need = new Uint8Array(N.length); for (const i of keep) if (i >= 0 && i < N.length) need[i] = 1;
+  if (times) need.fill(1);
+  for (let i = N.length - 1; i >= 0; i--) if (need[i] && !hit(i)) for (const src of Object.values(N[i].ins)) need[src] = 1;
+  const uses = new Array(N.length).fill(0);
+  for (let i = 0; i < N.length; i++) if (need[i] && !hit(i)) for (const src of Object.values(N[i].ins)) uses[src]++;
+  const release = (nd: PNode) => { for (const src of Object.values(nd.ins)) { uses[src]--; if (uses[src] <= 0 && !keep.has(src) && rts[src]) { give(rts[src]!); rts[src] = null; } } };
+  const budget = KEEP_MB * 1048576;
+  const store = (i: number, rt: RT) => {
+    const k = cache ? keys[i] : null; if (k == null || kept.has(k)) return;
+    if (keptBytes + rt._bytes > budget) for (const [ok, e] of kept) { if (keptBytes + rt._bytes <= budget) break; if (e.used === me) continue; kept.delete(ok); keptBytes -= e.rt._bytes; (e.rt as any)._kept = false; e.rt.dispose(); }
+    if (keptBytes + rt._bytes > budget) return;   // a graph too big to keep whole: the rest is drawn each time, as before
+    (rt as any)._kept = true; kept.set(k, { rt, used: me }); keptBytes += rt._bytes;
+  };
   N.forEach((nd, i) => {
+    if (!need[i]) return;
+    // kept from an earlier build, or drawn a moment ago by a twin of this node (then its inputs were asked for: let them go)
+    const twin = !plan[i] && cache && keys[i] != null ? kept.get(keys[i]!) : undefined;
+    const e = plan[i] || twin;
+    if (e) { e.used = me; kept.delete(keys[i]!); kept.set(keys[i]!, e); rts[i] = e.rt; nodeCache.hits++; each?.(i, e.rt); if (twin) release(nd); return; }
+    nodeCache.drawn++;
+    const t0 = times ? performance.now() : 0;
+    const rt = take(n, nd.hf);
     if (nd.fn) {
       const ins: Record<string, THREE.Texture> = {}; for (const [k, src] of Object.entries(nd.ins)) ins[k] = rts[src]!.texture;
-      const rt = take(n, nd.hf); nd.fn(rt, n, ins); rts[i] = rt; each?.(i, rt);
-      for (const src of Object.values(nd.ins)) { uses[src]--; if (uses[src] <= 0 && !keep.has(src) && rts[src]) { give(rts[src]!); rts[src] = null; } }
-      return;
+      nd.fn(rt, n, ins);
+    } else {
+      const m = OPS[nd.op]; const u = m.uniforms as any;
+      for (const [k, v] of Object.entries(nd.u)) { if (!u[k]) continue; if (v instanceof THREE.Matrix2) u[k].value.fromArray(v.elements);   // three's Matrix2 has no copy()
+        else if (v instanceof THREE.Vector2 || v instanceof THREE.Vector3 || v instanceof THREE.Vector4) u[k].value.copy(v); else if (Array.isArray(v)) v.forEach((x: any, j: number) => u[k].value[j].copy(x)); else u[k].value = v; }
+      if (u.uTx) u.uTx.value = 1 / n;
+      for (const [k, src] of Object.entries(nd.ins)) u[k].value = rts[src]!.texture;
+      pass(m, rt);
+      for (const k of Object.keys(nd.ins)) u[k].value = null;
     }
-    const m = OPS[nd.op]; const u = m.uniforms as any;
-    for (const [k, v] of Object.entries(nd.u)) { if (!u[k]) continue; if (v instanceof THREE.Matrix2) u[k].value.fromArray(v.elements);   // three's Matrix2 has no copy()
-      else if (v instanceof THREE.Vector2 || v instanceof THREE.Vector3 || v instanceof THREE.Vector4) u[k].value.copy(v); else if (Array.isArray(v)) v.forEach((x: any, j: number) => u[k].value[j].copy(x)); else u[k].value = v; }
-    if (u.uTx) u.uTx.value = 1 / n;
-    for (const [k, src] of Object.entries(nd.ins)) u[k].value = rts[src]!.texture;
-    const rt = take(n, nd.hf); pass(m, rt); rts[i] = rt;
-    for (const k of Object.keys(nd.ins)) u[k].value = null;
-    each?.(i, rt);
-    for (const src of Object.values(nd.ins)) { uses[src]--; if (uses[src] <= 0 && !keep.has(src) && rts[src]) { give(rts[src]!); rts[src] = null; } }
+    if (times) { waitFor(rt); times[i] = performance.now() - t0; }
+    rts[i] = rt; store(i, rt); each?.(i, rt); release(nd);
   });
   return rts;
+}
+/** Wait until the graphics card has finished drawing `rt`: one pixel of it is copied and read back (browsers do not
+ *  wait on gl.finish). */
+let tinyRT: RT | null = null;
+function waitFor(rt: RT) {
+  if (!tinyRT) tinyRT = makeRT(1, 1);
+  copyMat.uniforms.uA.value = rt.texture; copyMat.uniforms.uGrey.value = 0; pass(copyMat, tinyRT); copyMat.uniforms.uA.value = null; readRT(tinyRT, 1, 1);
+}
+/** How long each node of a graph takes to draw at n × n, in ms (every node drawn afresh, one at a time). */
+export function timeGraph(g: Graph, n: number): number[] {
+  const times: number[] = new Array(g.nodes.length).fill(0);
+  if (!tinyRT) tinyRT = makeRT(1, 1); readRT(tinyRT, 1, 1);   // whatever was still being drawn is not counted
+  run(g, n, new Set(), undefined, times).forEach((r) => r && give(r));
+  return times;
 }
 /** Pictures of some of a graph's nodes (`gray`: show the red channel as gray): each node's tile at n × n, as bytes. */
 export function snapshot(g: Graph, items: { i: number; grey: boolean }[], n: number): Map<number, Uint8Array> {

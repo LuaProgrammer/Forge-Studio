@@ -420,6 +420,8 @@ export function outKind(d: GraphDoc, id: number, seen = new Set<number>()): Sock
  *  or for `want`, such as the nodes whose pictures are shown) and the output channels. */
 export function compileGraph(d: GraphDoc, g: Graph, want: number[] = []) {
   const done = new Map<number, number>(); const busy = new Set<number>();
+  /** the engine passes each card adds itself (first, one past the last): for the per-card timing */
+  const own = new Map<number, [number, number]>();
   const build = (id: number): number | undefined => {
     if (done.has(id)) return done.get(id); if (busy.has(id)) return undefined;   // a loop (should not happen)
     const n = d.nodes.find((x) => x.id === id); const def = n && NODE_BY.get(n.type); if (!n || !def || !def.out) return undefined;
@@ -433,7 +435,8 @@ export function compileGraph(d: GraphDoc, g: Graph, want: number[] = []) {
       ins[s.k] = v;
     }
     const first = def.ins[0] && linkInto(d, id, def.ins[0].k);
-    const r = def.build(g, ins, n.p, { color: !!first && outKind(d, first.from) === 'color' }); busy.delete(id); done.set(id, r); return r;
+    const g0 = g.nodes.length;
+    const r = def.build(g, ins, n.p, { color: !!first && outKind(d, first.from) === 'color' }); busy.delete(id); done.set(id, r); own.set(id, [g0, g.nodes.length]); return r;
   };
   const out: Partial<Record<OutKey, number>> = {};
   const o = d.nodes.find((x) => x.type === 'output');
@@ -448,7 +451,7 @@ export function compileGraph(d: GraphDoc, g: Graph, want: number[] = []) {
     out[s.k] = v;
   }
   for (const id of want) build(id);
-  return { out, nodes: done };
+  return { out, nodes: done, own };
 }
 graphHook.compile = (doc: GraphDoc, g: Graph) => compileGraph(doc, g);
 graphHook.specs = (type: string) => NODE_BY.get(type)?.params;

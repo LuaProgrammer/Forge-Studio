@@ -15,7 +15,7 @@ bus.on('tool', () => particleFinishNow());
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { renderer, fsCam, makeRT, readRT, pass as gpuPass } from '../gl/gpu';
 import { matInspect, mat2D, matCopy } from '../gl/shaders';
-import { S, Ch, allLayers, activeLayer, type Layer } from '../core/state';
+import { S, Ch, allLayers, activeLayer, appBusy, type Layer } from '../core/state';
 import { partNameOfFace, facesOfPart, partOn, togglePart, soloPart } from '../layers/geomask';
 import { syncMultiEdit } from '../layers/layers';
 import '../decals/decals';
@@ -778,9 +778,14 @@ export function captureView(W = 320, H = 200, through?: { pos: THREE.Vector3; ta
   });
 }
 
-let lastThumbs = 0;
+let lastThumbs = 0, wasOpening = false;
 function tick(now: number) {
   requestAnimationFrame(tick);
+  // while a project opens, nothing is composited, drawn or given thumbnails: its layers arrive one by one, and
+  // drawing the half-loaded stack every frame only made opening slower. It is all done once when it is in.
+  // (decals and paths whose pictures just arrived are still drawn at once: they belong to the set being loaded)
+  if (appBusy.opening) { wasOpening = true; if (!live.stroke) flushPathRenders(now); return; }
+  if (wasOpening) { wasOpening = false; requestRender(); }
   particleFrame(now);
   if (live.stroke && live.stroke.pending.length) flushDabs();
   if (live.stroke && live.stroke.pending2.length) flushDabs();
