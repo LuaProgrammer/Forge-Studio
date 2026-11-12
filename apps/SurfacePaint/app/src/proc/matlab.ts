@@ -20,6 +20,7 @@ import { passMat } from '../gl/shaders';
 import { requestRender } from '../core/core';
 import { api } from '../io/api';
 import { library, loadLibrary, matThumb } from '../io/library';
+import { assetMeta, setAssetMeta } from '../library/shelf';
 import { ASSET_MIME } from '../layers/layerspanel';
 import { renderOverride, makeBrushRing, placeBrushRing } from '../viewport/viewport';
 import { setGizmoDriver } from '../viewport/axisgizmo';
@@ -1403,14 +1404,53 @@ function unloadGpu() {
 }
 // opening or starting a project leaves Material Lab
 bus.on('model', (md: any) => { if (md && ML.active) exitMatLab(); });
+/** Save to Library: a window to check and change what goes in (name, description, tags, favorite, size) before it
+ *  is saved; it says whether this makes a new Library material or replaces one of yours. */
 async function saveToLibrary() {
   const d = ML.doc; if (!d) return;
-  const name = d.name.trim() || 'Material';
+  const graph = isGraphDoc(); const where = graph ? 'Material Graph Editor' : 'Material Lab';
+  const mine = () => (library.index?.materials || []).filter((m: any) => m.stack) as any[];
+  const find = (n: string) => mine().find((m) => m.name.trim().toLowerCase() === n.trim().toLowerCase());
+  const clean = (n: string) => n.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const was = ML.savedName ? find(ML.savedName) : null; const first = find(d.name) || was;
+  const nameIn = h('input.txt', { type: 'text', value: d.name.trim() || 'Material', 'aria-label': 'Name', maxlength: '80', spellcheck: 'false' }) as HTMLInputElement;
+  const descIn = h('textarea.txt.sv-desc', { rows: '2', 'aria-label': 'Description', placeholder: 'Made in ' + (graph ? 'the ' : '') + where }) as HTMLTextAreaElement; descIn.value = d.desc || '';
+  const tagsIn = h('input.txt', { type: 'text', value: (first ? assetMeta(first.id).tags : []).join(', '), 'aria-label': 'Tags', placeholder: 'metal, worn, sci-fi', spellcheck: 'false' }) as HTMLInputElement;
+  for (const el of [nameIn, descIn, tagsIn]) el.addEventListener('keydown', (e: any) => { if (e.key !== 'Enter' && e.key !== 'Escape') e.stopPropagation(); });
+  let fav = first ? assetMeta(first.id).fav : false; let size = d.size; let dropOld = false;
+  const state = h('p.note.sv-state'); const oldRow = h('div');
+  const upd = () => {
+    const n = clean(nameIn.value); const hit = n ? find(n) : null; const renamed = !!was && !!n && was.name.trim().toLowerCase() !== n.toLowerCase();
+    state.className = 'note sv-state ' + (!n ? 'warn-t' : hit ? 'warn-t' : 'ok-t');
+    state.innerHTML = !n ? 'Give it a name.' : hit ? `Replaces <b>${esc(hit.name)}</b> in your Library (made in ${hit.stack.graph ? 'the Material Graph Editor' : 'Material Lab'}).` : `A new material in your Library, under <b>Custom imports</b>.`;
+    oldRow.replaceChildren(...(renamed && !hit ? [toggleRow(`Remove the old “${was.name}” (rename it)`, () => dropOld, (v) => { dropOld = v; }, 'On: the earlier save goes to the Recycle Bin, so the Library holds only the new name. Off: both stay, as two materials.')] : []));
+    if (!renamed || hit) dropOld = false;
+  };
+  nameIn.addEventListener('input', upd); upd();
+  let pic: HTMLElement; try { pic = h('img.sv-pic', { src: docPic(d, d.seed, 160), alt: '' }); } catch { pic = h('div.sv-pic'); }
+  const G = graph ? graphLayer()?.p.graph as GraphDoc | undefined : undefined; const nx = (d.exposed || []).length;
+  const body = h('div.form.sv-form', {},
+    h('div.sv-top', {}, pic, h('div.sv-main', {},
+      h('label.field', {}, h('span', { text: 'Name' }), nameIn), state,
+      h('p.note.dim', { text: `${where} · ${graph ? (G?.nodes.length ?? 0) + ' nodes' : d.layers.length + ' layers'} · ${nx ? nx + (nx === 1 ? ' parameter' : ' parameters') : 'no parameters'}` }))),
+    h('label.field', {}, h('span', { text: 'Description' }), descIn),
+    h('label.field', {}, h('span', { text: 'Tags (separated by commas)' }), tagsIn),
+    selectRow('Size', [512, 1024, 2048, 4096].map((v) => ({ v, l: v >= 1024 ? v / 1024 + 'K' : String(v) })), () => size, (v) => { size = +v; }, 'The size the material is built at when you use it'),
+    toggleRow('Add to favorites', () => fav, (v) => { fav = v; }, 'Shows it under Favorites in the Library'),
+    oldRow);
+  const ok = await modal('Save to Library', body, [{ label: 'Cancel', value: false }, { label: 'Save', value: true, primary: true }], { width: 520, onOpen: (r) => setTimeout(() => { r.querySelector<HTMLInputElement>('input.txt')?.select(); }, 0) });
+  if (!ok) return;
+  const name = clean(nameIn.value); if (!name) { toast('The material needs a name', 'bad'); return; }
+  const desc = descIn.value.trim();
+  if (name !== d.name || desc !== (d.desc || '') || size !== d.size) { touch(); d.name = name; if (desc) d.desc = desc; else delete d.desc; d.size = size; changed(); renderTop(); }
   try {
-    await api.saveSmart(name, { kind: 'smart-material', version: 1, name, description: 'Made in Material Lab', materialStack: true, stack: d, layers: [] });
+    const r = await api.saveSmart(name, { kind: 'smart-material', version: 1, name, description: desc || 'Made in ' + (graph ? 'the ' : '') + where, materialStack: true, stack: d, layers: [] });
+    if (dropOld && was?.stackPath) { try { await api.deleteAsset(was.stackPath); setAssetMeta(was.id, { fav: false, tags: [] }); } catch (e) { console.warn('remove old', e); } }
     ML.savedName = name; ML.dirty = false; saveDraft(); bus.emit('project');
-    toast(`Saved “${name}” to your Library: it is with the materials (Custom)`, 'ok');
     await loadLibrary(true);
+    const it = find(name); setAssetMeta(it?.id || 'mat:stack/' + r.path, { fav, tags: tagsIn.value.split(',') });
+    bus.emit('library');
+    toast(`Saved “${name}” to your Library: it is with the materials (Custom imports)`, 'ok');
   } catch (err: any) { toast('Could not save: ' + err.message, 'bad'); }
 }
 // ---------------------------------------------------------------- material files (.sfp with material.json)

@@ -760,7 +760,27 @@ body.home .vp-empty .ss { width: min(1180px, 100%); height: min(780px, calc(100v
 .fxcaret:hover { color: var(--text-hi); background: #474747; }
 .fxcaret svg { transition: transform .12s; }
 .fxcaret.open svg { transform: rotate(90deg); }
-.prefs-scroll { max-height: min(70vh, 640px); overflow: auto; padding-right: 4px; }
+.sv-top { display: grid; grid-template-columns: 128px 1fr; gap: 12px; align-items: start; }
+.sv-pic { width: 128px; height: 128px; border-radius: var(--r); background: var(--field); object-fit: cover; display: block; }
+.sv-main { display: grid; gap: 6px; min-width: 0; }
+.sv-desc { resize: vertical; min-height: 44px; font: 12px/1.4 var(--f-ui); }
+.sv-state { font-size: 12px; }
+.prefs-cols { display: grid; grid-template-columns: 168px 1fr; gap: 12px; height: min(68vh, 600px); }
+.prefs-nav { display: flex; flex-direction: column; gap: 2px; padding-right: 8px; border-right: 1px solid var(--line); min-height: 0; }
+.prefs-tab { display: flex; align-items: center; gap: 8px; padding: 7px 9px; border: 0; border-radius: var(--r); background: none; color: var(--text); font: 12.5px var(--f-ui); text-align: left; cursor: pointer; }
+.prefs-tab:hover { background: rgba(255,255,255,.06); }
+.prefs-tab.on { background: var(--accent); color: #fff; }
+.prefs-tab.miss { opacity: .4; }
+.prefs-tab:focus-visible { outline: 1px solid var(--accent-hi); outline-offset: -1px; }
+.prefs-ti { display: inline-flex; opacity: .85; }
+.prefs-n { margin-left: auto; font-size: 10.5px; font-variant-numeric: tabular-nums; padding: 1px 6px; border-radius: 8px; background: rgba(255,255,255,.12); }
+.prefs-n:empty { display: none; }
+.prefs-foot { margin-top: auto; font-size: 11px; }
+.prefs-scroll { overflow: auto; padding-right: 6px; min-height: 0; }
+.prefs-cat { position: sticky; top: 0; z-index: 2; margin: 0 0 4px; padding: 5px 8px; border-radius: var(--r); background: var(--field); color: var(--text-hi); font-size: 12px; font-weight: 600; }
+.prefs-cat[hidden] { display: none; }
+.prefs-scroll .prefs + .prefs-cat { margin-top: 14px; }
+.prefs-scroll .prefs > .sub-h:first-child { margin-top: 0; }
 .keyed { display: flex; flex-direction: column; gap: 2px; }
 .key-row { display: grid; grid-template-columns: minmax(0, 1fr) 150px 22px; gap: 6px; align-items: center; font-size: 12px; }
 .key-box { height: 22px; border: 1px solid #444; border-radius: 3px; background: var(--field); color: var(--text-hi); font: 11px var(--mono, monospace); cursor: pointer; text-align: left; padding: 0 6px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }

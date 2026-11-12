@@ -412,14 +412,19 @@ function themePicker() {
       h('span.theme-pv', { style: `background:${c.win}` }, h('span', { style: `background:${c.panel}` }, h('i', { style: `background:${c.text}` }), h('i', { style: `background:${c.text};width:50%` }), h('b', { style: `background:${c.accent}` }))), h('span.theme-nm', { text: t.name })); }));
   draw(); return h('div.row.theme-row', {}, h('label.sl-lab', { text: 'Theme' }), wrap);
 }
+/** Preferences: categories down the left (like Roblox Studio's settings), the chosen one's rows on the right. Searching
+ *  looks through every category at once and shows what matches under each category's name. */
 export async function preferencesDialog() {
-  const body = () => h('div.form.prefs', {},
-    sub('Interface'),
+  const cats: { id: string; name: string; icon: string; rows: () => HTMLElement[] }[] = [
+   { id: 'interface', name: 'Interface', icon: 'display', rows: () => [
+    sub('Appearance'),
     themePicker(),
     slider({ label: 'Brightness', min: -1, max: 1, step: 0.01, def: 0, get: () => PREFS.uiBrightness || 0, set: (v) => setPrefs({ uiBrightness: Math.abs(v) < 0.02 ? 0 : v }),
       fmt: (v) => (Math.abs(v) < 0.005 ? 'default' : (v > 0 ? '+' : '') + Math.round(v * 100)), title: 'Makes the panels, fields and lines lighter or darker (like After Effects’ Appearance › Brightness). Text and the 3D view stay as they are. Double-click to reset.' }),
+    sub('Layout'),
     slider({ label: 'Tool bar height', min: 30, max: 64, step: 1, def: 40, get: () => PREFS.topbarH ?? 40, set: (v) => setPrefs({ topbarH: Math.round(v) }), fmt: (v) => Math.round(v) + ' px', title: 'The bar under the menus with the tool settings (Size, Flow…): its buttons and text grow with it' }),
     toggleRow('Start screen at start', () => PREFS.startScreen !== false, (v) => setPrefs({ startScreen: v }), 'Recent projects and the sample projects in the empty viewport when SurfacePaint starts. Off: the New project window opens instead.'),
+   ] }, { id: 'editing', name: 'Editing', icon: 'brush', rows: () => [
     sub('History'),
     slider({ label: 'Undo steps', min: 10, max: 512, step: 1, def: 120, get: () => PREFS.undoSteps ?? 120, set: (v) => setPrefs({ undoSteps: Math.round(v) }), fmt: (v) => String(Math.round(v)), title: 'How many steps Ctrl+Z can go back (like Blender’s Undo Steps). The oldest are dropped first.' }),
     slider({ label: 'Undo memory', min: 128, max: 4096, step: 64, def: 384, get: () => PREFS.undoMB ?? 384, set: (v) => setPrefs({ undoMB: Math.round(v) }), fmt: (v) => (v >= 1024 ? (v / 1024).toFixed(1) + ' GB' : Math.round(v) + ' MB'), title: 'Painting steps keep whole textures in video memory: this caps them. More lets you undo further back through painting, if your graphics card has the memory.' }),
@@ -430,6 +435,7 @@ export async function preferencesDialog() {
     toggleRow('Show the lazy mouse circle', () => PREFS.lazyCircle !== false, (v) => setPrefs({ lazyCircle: v }), 'While painting with lazy mouse (D): a circle around the brush shows how far the cursor can move before the brush follows'),
     colorRow('Circle color', () => PREFS.lazyColor, (v) => setPrefs({ lazyColor: v }), { def: PREFS_DEFAULT.lazyColor }),
     slider({ label: 'Circle strength', min: 0.05, max: 1, def: PREFS_DEFAULT.lazyOpacity, get: () => PREFS.lazyOpacity, set: (v) => setPrefs({ lazyOpacity: v }), fmt: (v) => Math.round(v * 100) + '%' }),
+   ] }, { id: 'viewport', name: 'Viewport', icon: 'cube', rows: () => [
     sub('Polygon fill'),
     colorRow('Highlight color', () => PREFS.polyColor, (v) => setPrefs({ polyColor: v }), { def: PREFS_DEFAULT.polyColor }),
     colorRow('Erase highlight color', () => PREFS.polyEraseColor, (v) => setPrefs({ polyEraseColor: v }), { def: PREFS_DEFAULT.polyEraseColor }),
@@ -444,24 +450,45 @@ export async function preferencesDialog() {
     colorRow('Path point color', () => PREFS.pointColor, (v) => setPrefs({ pointColor: v }), { def: PREFS_DEFAULT.pointColor, title: 'The control points of a path' }),
     slider({ label: 'Path point size', min: 0.4, max: 3, step: 0.05, def: PREFS_DEFAULT.pointSize, get: () => PREFS.pointSize, set: (v) => setPrefs({ pointSize: v }), fmt: (v) => Math.round(v * 100) + '%' }),
     colorRow('Decal frame color', () => PREFS.decalColor, (v) => setPrefs({ decalColor: v }), { def: PREFS_DEFAULT.decalColor }),
+   ] }, { id: 'files', name: 'Files', icon: 'folder', rows: () => [
     sub('Exporting'),
     toggleRow('Ask where to save every export', () => PREFS.askExportFolder !== false, (v) => setPrefs({ askExportFolder: v }), 'Opens the folder picker on each export, starting in the export folder you chose. Off: saves straight there.'),
     sub('Thumbnails'),
     thumbnailPrefs(),
+   ] }, { id: 'keys', name: 'Shortcuts', icon: 'tool', rows: () => [
     sub('Shortcuts'),
     note('Click a key and press the new one. Backspace removes it, Esc cancels. Keys the browser keeps for itself (Ctrl+N, Ctrl+T, Ctrl+W, Ctrl+U) cannot be used.', 'dim'),
     shortcutEditor(),
     h('div.row', {}, btn('Reset all shortcuts', () => { resetKeys(); toast('Shortcuts reset'); const p = document.querySelector('.keyed'); p?.replaceWith(shortcutEditor()); }, 'small ghost')),
-    note('Preferences are kept in this browser and apply right away.', 'dim'));
-  let root: HTMLElement | null = null;
-  // search: rows whose label or tooltip matches (a matching heading keeps its whole section), shortcuts included
-  const form = body();
-  const search = h('input.txt.search', { type: 'search', placeholder: 'Search preferences and shortcuts', 'aria-label': 'Search preferences' }) as HTMLInputElement;
-  search.addEventListener('keydown', (e) => e.stopPropagation());
-  const empty = h('p.note.dim.prefs-none', { text: 'Nothing matches.', hidden: true });
-  search.addEventListener('input', () => { const any = filterFlat(form, search.value.trim().toLowerCase()); empty.hidden = any; });
-  const v = await modal('Preferences', h('div', {}, h('div.searchbox.prefs-search', { html: icon('search', 14) }, search), h('div.prefs-scroll', {}, form, empty)), [{ label: 'Reset colors', value: 'reset' }, { label: 'Close', value: 'ok', primary: true }], { width: 520, onOpen: (r) => { root = r; } });
-  void root;
+   ] }];
+  const KEY = 'sp.prefs.tab'; let cur = cats[0].id; try { const t = localStorage.getItem(KEY); if (t && cats.some((x) => x.id === t)) cur = t; } catch { /* */ }
+  const panes = cats.map((x) => ({ ...x, head: h('div.prefs-cat', { text: x.name }), form: h('div.form.prefs', {}, ...x.rows()), tab: null as any as HTMLButtonElement, count: h('span.prefs-n') }));
+  const search = h('input.txt.search', { type: 'search', placeholder: 'Search all preferences and shortcuts', 'aria-label': 'Search preferences' }) as HTMLInputElement;
+  const empty = h('p.note.dim.prefs-none', { text: 'Nothing matches in any category.', hidden: true });
+  const scroll = h('div.prefs-scroll', {}, ...panes.flatMap((x) => [x.head, x.form]), empty);
+  const apply = () => {
+    const q = search.value.trim().toLowerCase(); let any = false;
+    for (const x of panes) {
+      const hit = filterFlat(x.form, q); const n = q ? [...x.form.children].filter((el) => !(el as HTMLElement).hidden && !el.classList.contains('sub-h')).length : 0;
+      const show = q ? hit && n > 0 : x.id === cur; if (q && show) any = true;
+      x.form.hidden = !show; x.head.hidden = !(q && show);
+      x.tab.classList.toggle('on', !q && x.id === cur); x.tab.classList.toggle('miss', !!q && !show); x.tab.setAttribute('aria-selected', String(!q && x.id === cur));
+      x.count.textContent = q && show ? String(n) : '';
+    }
+    empty.hidden = !q || any; nav.classList.toggle('searching', !!q);
+  };
+  // a tab shows its category; while searching it jumps to that category's matches (or, with none, leaves the search)
+  const pick = (x: typeof panes[number]) => {
+    if (search.value.trim() && !x.form.hidden) { x.head.scrollIntoView({ block: 'start', behavior: 'smooth' }); return; }
+    cur = x.id; try { localStorage.setItem(KEY, cur); } catch { /* */ } search.value = ''; apply(); scroll.scrollTop = 0;
+  };
+  for (const x of panes) x.tab = h('button.prefs-tab', { type: 'button', role: 'tab', onclick: () => pick(x) }, h('span.prefs-ti', { html: icon(x.icon, 15) }), h('span', { text: x.name }), x.count) as HTMLButtonElement;
+  const nav = h('div.prefs-nav', { role: 'tablist', 'aria-orientation': 'vertical' }, ...panes.map((x) => x.tab), h('p.note.dim.prefs-foot', { text: 'Kept in this browser; changes apply right away.' }));
+  nav.addEventListener('keydown', (e) => { if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return; e.preventDefault(); e.stopPropagation(); const i = panes.findIndex((x) => x.id === cur); const x = panes[(i + (e.key === 'ArrowDown' ? 1 : -1) + panes.length) % panes.length]; pick(x); x.tab.focus(); });
+  search.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape' && search.value) { e.preventDefault(); search.value = ''; apply(); } });
+  search.addEventListener('input', () => { apply(); scroll.scrollTop = 0; });
+  apply();
+  const v = await modal('Preferences', h('div.prefs-win', {}, h('div.searchbox.prefs-search', { html: icon('search', 14) }, search), h('div.prefs-cols', {}, nav, scroll)), [{ label: 'Reset colors', value: 'reset' }, { label: 'Close', value: 'ok', primary: true }], { width: 780, onOpen: () => setTimeout(() => search.focus(), 0) });
   if (v === 'reset') { resetPrefs(); toast('Preferences reset'); }
 }
 

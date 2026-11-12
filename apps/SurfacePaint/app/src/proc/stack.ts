@@ -117,7 +117,7 @@ export interface MLayer { uid: number; type: LType; name: string; on: boolean; o
 /** `graph`: made in Material Graph (one Graph layer over a base; it opens in that workspace). */
 /** A setting shown in the Settings panel: which layer (and node, and its generator) it lives on, and its key. */
 export interface Exposed { uid: number; node?: number; gen?: boolean; k: string; /** identifier (unique), shown name, group and description */ id?: string; name?: string; group?: string; desc?: string; /** a number's range and step as the parameter has them */ min?: number; max?: number; step?: number }
-export interface MatDoc { v: 1; kind: 'material-stack'; name: string; size: number; seed: number; relief: number; aoStr: number; layers: MLayer[]; graph?: boolean; exposed?: Exposed[] }
+export interface MatDoc { v: 1; kind: 'material-stack'; name: string; size: number; seed: number; relief: number; aoStr: number; layers: MLayer[]; graph?: boolean; exposed?: Exposed[]; /** the Library description (Save to Library) */ desc?: string }
 
 export const BLENDS = ['Normal', 'Multiply', 'Add', 'Subtract', 'Lighten', 'Darken', 'Overlay', 'Screen', 'Difference', 'Divide', 'Color dodge', 'Color burn', 'Soft light'].map((l, v) => ({ v, l }));
 const CH_OPTS = [{ v: 'color', l: 'Base color (brightness)' }, { v: 'color.r', l: 'Base color red' }, { v: 'color.g', l: 'Base color green' }, { v: 'color.b', l: 'Base color blue' }, { v: 'rough', l: 'Roughness' }, { v: 'metal', l: 'Metallic' }, { v: 'height', l: 'Height' }, { v: 'ao', l: 'Occlusion' }];
@@ -515,7 +515,7 @@ export function stackDef(doc: MatDoc): ProcDef & { stack: MatDoc; ready: () => b
     else params.push({ ...base, type: 'num', min: x.min ?? sp.min ?? 0, max: x.max ?? sp.max ?? (sp.kind === 'angle' ? 360 : 1), step: x.step ?? sp.step });
   });
   const def = {
-    id, name: d.name || 'Material', group: 'Material Lab', desc: 'Made in Material Lab', stack: d, params,
+    id, name: d.name || 'Material', group: d.graph ? 'Material Graph' : 'Material Lab', desc: d.desc || (d.graph ? 'Made in the Material Graph Editor' : 'Made in Material Lab'), stack: d, params,
     build: (p: Record<string, any>, g: Graph) => {
       let dd: MatDoc = { ...d, seed: p.seed ?? d.seed };
       if (xs.some((q) => p[q.id] !== undefined)) { dd = JSON.parse(JSON.stringify(dd)); for (const q of xs) { if (p[q.id] === undefined) continue; const r = resolveExposed(dd, q.x); if (r) r.obj[r.spec.k] = p[q.id]; } }

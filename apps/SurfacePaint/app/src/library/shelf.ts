@@ -41,6 +41,13 @@ try { favs = JSON.parse(localStorage.getItem('sp.favs') || '{}'); tags = JSON.pa
 // favorites and tags saved before the Library split into Presets / Custom Imports follow their assets
 { const mv = <T,>(o: Record<string, T>) => { const n: Record<string, T> = {}; for (const [k, v] of Object.entries(o)) n[migrateLibId(k)] = v; return n; }; favs = mv(favs); tags = mv(tags); }
 const saveMeta = () => { try { localStorage.setItem('sp.favs', JSON.stringify(favs)); localStorage.setItem('sp.tags', JSON.stringify(tags)); } catch { /* */ } };
+/** An asset's favorite mark and tags, for other parts of the app (Material Lab's Save to Library). */
+export const assetMeta = (id: string) => ({ fav: !!favs[id], tags: tags[id] || [] });
+export function setAssetMeta(id: string, m: { fav?: boolean; tags?: string[] }) {
+  if (m.fav !== undefined) { if (m.fav) favs[id] = true; else delete favs[id]; }
+  if (m.tags) { const t = [...new Set(m.tags.map((x) => x.trim().toLowerCase()).filter(Boolean))]; if (t.length) tags[id] = t; else delete tags[id]; }
+  saveMeta();
+}
 function toggleFav(id: string) { if (favs[id]) delete favs[id]; else favs[id] = true; saveMeta(); renderCats(); renderGrid(); }
 async function editTags(id: string, name: string) {
   const v = await C.askText('Tags for ' + name, 'Tags (separated by commas)', (tags[id] || []).join(', '), 'Save'); if (v === null) return;
@@ -65,8 +72,8 @@ function cardMenu(e: MouseEvent, id: string, name: string, it: any) {
     { label: it?.origin === 'custom' ? 'Yours · Library\\Custom Imports' : 'Preset · read-only (save a copy to change it)', disabled: true, run: () => {} },
     { sep: true },
     { label: 'Use', run: () => activate(it) },
-    ...(it?.stack ? [{ label: 'Edit in Material Lab', run: () => bus.emit('matlab-open', it.stack) }] : []),
-    ...(it?.proc && !it?.stack ? [{ label: 'Edit in Material Graph', run: () => bus.emit('matgraph-open-builtin', { id: it.proc }) }] : []),
+    ...(it?.stack ? [{ label: it.stack.graph ? 'Edit in Material Graph Editor' : 'Edit in Material Lab', icon: it.stack.graph ? 'nodes' : 'sphere', run: () => bus.emit('matlab-open', it.stack) }] : []),
+    ...(it?.proc && !it?.stack ? [{ label: 'Edit in Material Graph Editor', icon: 'nodes', run: () => bus.emit('matgraph-open-builtin', { id: it.proc }) }] : []),
     ...(/^(mat|smart|gen|filt):/.test(id) ? [{ label: 'Preview model', sub: () => {
       const k = id.startsWith('mat:') ? 'matModel' : id.startsWith('smart:') ? 'smartModel' : id.startsWith('gen:') ? 'genModel' : 'filterModel';
       return [...previewOptions().map((m) => ({ label: m.l, checked: (PREFS as any)[k] === m.v, run: () => setPrefs({ [k]: m.v } as any) })), { sep: true }, { label: 'Add a model…', run: () => addPreviewModel() }];

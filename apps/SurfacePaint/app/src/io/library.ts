@@ -105,7 +105,7 @@ function stackLibraryEntries(ix: LibraryIndex): LibMaterial[] {
   for (const sm of ix.smart || []) {
     const st = sm.doc?.materialStack ? sm.doc.stack as MatDoc : null;
     if (!st) { keep.push(sm); continue; }
-    try { const d = stackDef(st); out.push({ id: 'mat:stack/' + sm.path, name: sm.name, source: 'Material Lab', folder: sm.path, maps: {}, normalFormat: 'gl', mtime: sm.mtime || 0, thumbKey: '', thumb: false, group: 'Custom', origin: sm.origin || 'custom', proc: d.id, stackPath: sm.path, stack: st, desc: sm.description || 'Made in Material Lab' } as any); }
+    try { const d = stackDef(st); out.push({ id: 'mat:stack/' + sm.path, name: sm.name, source: st.graph ? 'Material Graph' : 'Material Lab', folder: sm.path, maps: {}, normalFormat: 'gl', mtime: sm.mtime || 0, thumbKey: '', thumb: false, group: 'Custom', origin: sm.origin || 'custom', proc: d.id, stackPath: sm.path, stack: st, desc: st.desc || sm.doc?.description || sm.description || (st.graph ? 'Made in the Material Graph Editor' : 'Made in Material Lab') } as any); }
     catch (e) { console.warn('material stack', sm.name, e); }
   }
   ix.smart = keep; return out;

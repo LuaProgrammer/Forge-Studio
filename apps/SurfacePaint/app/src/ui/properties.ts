@@ -1026,8 +1026,8 @@ function procSection(L: FillLayer, start: (l: string) => () => void, changed: ()
     () => String(st().res || 0), (v) => { editLayer(L, 'material size'); rebuild((s) => { s.res = +v; }); commitParamEdit(); render(); },
     'The size its tiles are built at. They repeat with the Projection scale, so a tile smaller than the texture set is sharp enough when it repeats a few times.'),
     h('div.row', {}, btn('Reset parameters', () => { editLayer(L, 'reset material settings'); rebuild((s) => { s.params = { ...procDefaults(def) }; }); commitParamEdit(); render(); }, 'small ghost'),
-      st().stack ? btn('Edit in Material Lab', () => bus.emit('matlab-open', st().stack), 'small', 'Open this material’s layers in Material Lab')
-        : btn('Edit in Material Graph', () => bus.emit('matgraph-open-builtin', { id: st().id, params: st().params }), 'small', 'Open this built-in material as a node graph (with these settings) to change anything in it and save it to your Library')));
+      st().stack ? btn(st().stack.graph ? 'Edit in Material Graph Editor' : 'Edit in Material Lab', () => bus.emit('matlab-open', st().stack), 'small', st().stack.graph ? 'Open this material’s nodes in the Material Graph Editor' : 'Open this material’s layers in Material Lab')
+        : btn('Edit in Material Graph Editor', () => bus.emit('matgraph-open-builtin', { id: st().id, params: st().params }), 'small', 'Open this built-in material as a node graph (with these settings) to change anything in it and save it to your Library')));
   return section('Material parameters', rows, { id: 'procmat' });
 }
 /** "Color from": this layer's own color, or another fill layer's (inherited, with offsets kept relative to it). */
