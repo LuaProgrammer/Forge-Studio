@@ -1,4 +1,6 @@
 // Every user-facing action, shared by menus, toolbar buttons, shortcuts and drag-and-drop.
+import { renderSvg, svgColors } from '../decals/svgdecal';
+import { layerHooks } from '../paths/paths';
 import { anchorLayers, anchorsBelow, anchorLabel } from '../layers/anchors';
 import { procAlpha, procFromUrl, type ProcBrush } from '../painting/procbrush';
 import { genDefaults } from '../layers/generators';
@@ -262,6 +264,10 @@ export { deleteLayer, duplicateLayer, clearLayer, fillWholeLayer };
 
 // ---------------------------------------------------------------- masks
 export function addMask(L: Layer | null = activeLayer(), base: 0 | 1 = 1, firstEffect?: EffectType, p?: Record<string, any>) {
+  if (!L) return;
+  addMaskRaw(L, base, firstEffect, p);
+}
+function addMaskRaw(L: Layer, base: 0 | 1, firstEffect?: EffectType, p?: Record<string, any>) {
   if (!L) return;
   let eid: number | null = null;
   layerChange(L, base ? 'add white mask' : 'add black mask', () => {
@@ -695,10 +701,40 @@ export function dropPictureAs(img: { url: string; rel?: string; name: string; em
     else toast('Drop it on the model (or the 2D view) to place it there.');
   } finally { DEC.once = null; }
 }
+/** An .svg as a vector decal: drawn crisp at 4096 px, kept as vector text with the decal so its colors can be swapped. */
+export async function importSvgDecal(f?: File) {
+  if (!f) {
+    const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.svg,image/svg+xml';
+    inp.onchange = () => { const g = inp.files?.[0]; if (g) void importSvgDecal(g); }; inp.click(); return;
+  }
+  try {
+    const text = await f.text(); const svg = { text, colors: {} as Record<string, string> };
+    const r = await renderSvg(svg); const name = f.name.replace(/\.[^.]+$/, '');
+    setDecalImage({ url: r.url, embedKey: r.embedKey, name, useAlpha: true });
+    const src = DEC.sel ? DEC.sel.src : DEC.def.src; src.svg = svg; commitDecalEdit(); bus.emit('layer-props');
+    toast(`SVG decal: ${name} (${svgColors(text).length} colors you can swap in its Properties)`, 'ok');
+  } catch (e) { toast('Could not read that SVG: ' + (e as Error).message, 'bad'); }
+}
+/** An .svg dropped on the model: placed there as a vector decal. */
+export async function dropSvgDecal(f: File, x: number, y: number) {
+  try {
+    const svg = { text: await f.text(), colors: {} as Record<string, string> }; const r = await renderSvg(svg);
+    dropPictureAs({ url: r.url, embedKey: r.embedKey, name: f.name.replace(/\.[^.]+$/, ''), useAlpha: true }, 'decal', x, y);
+    if (DEC.sel && DEC.sel.src.url === r.url) { DEC.sel.src.svg = svg; bus.emit('layer-props'); }
+  } catch (e) { toast('Could not read that SVG: ' + (e as Error).message, 'bad'); }
+}
+/** Swap one of an SVG decal's colors (draws its picture again; one undo step). */
+export async function setSvgColor(d: Decal, from: string, to: string) {
+  if (!d.src.svg) return;
+  const svg = { text: d.src.svg.text, colors: { ...d.src.svg.colors, [from]: to } };
+  const r = await renderSvg(svg);
+  decalEdit(d, 'SVG color'); d.src = { ...d.src, url: r.url, embedKey: r.embedKey, svg }; commitDecalEdit(); bus.emit('decal-sel'); bus.emit('layer-props');
+}
 export function importDecalImage() {
   const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/png,image/jpeg,image/webp,image/svg+xml,image/bmp';
   inp.onchange = () => {
     const f = inp.files?.[0]; if (!f) return;
+    if (/\.svg$/i.test(f.name) || f.type === 'image/svg+xml') { void importSvgDecal(f); return; }
     const key = randKey(); embedBlobs.set(key, f);
     setDecalImage({ url: URL.createObjectURL(f), embedKey: key, name: f.name.replace(/\.[^.]+$/, ''), useAlpha: !/\.jpe?g$/i.test(f.name) });
   };
@@ -990,3 +1026,5 @@ export async function updateFxPreset(e: MaskEffect) {
   const doc = e.type === 'generator' ? generatorDoc(e, a.name, a.description || '') : { ...maskFilterDoc(e, a.name), description: a.description || '' };
   await writeOver(a.path, doc, `“${a.name}”`);
 }
+
+layerHooks.addMask = (L, base) => addMaskRaw(L, base);

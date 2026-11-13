@@ -24,7 +24,8 @@ export interface TextStyle {
   offset?: number; flip?: boolean;   // text on a path: shift along it, and which side it reads from
   size?: number; fit?: boolean;      // text on a path: letter height (% of the model's size), and kept within the path's length
 }
-export interface DecalSrc { kind: 'image' | 'text'; url?: string; rel?: string; embedKey?: string; name?: string; useAlpha?: boolean; text?: TextStyle }
+export interface DecalSrc { kind: 'image' | 'text'; url?: string; rel?: string; embedKey?: string; name?: string; useAlpha?: boolean; text?: TextStyle;
+  /** an SVG decal: its vector text and swapped colors (the url is its drawn picture) */ svg?: { text: string; colors: Record<string, string> } }
 export type DecalProj = 'planar' | 'wrap' | 'uv';
 export interface Decal {
   id: number; name: string; visible: boolean; src: DecalSrc; proj: DecalProj;

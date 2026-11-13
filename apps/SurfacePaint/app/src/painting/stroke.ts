@@ -736,7 +736,7 @@ function mirrorUV(u: number, v: number, vars: THREE.Matrix4[]): { u: number; v: 
 }
 
 // ---------------------------------------------------------------- dabs along a 3D polyline (path tool, straight lines)
-export function pathDabs(pts: THREE.Vector3[], o: { dash?: number; gap?: number; taperStart?: number; taperEnd?: number; radius?: number; closed?: boolean } = {}): Dab[] {
+export function pathDabs(pts: THREE.Vector3[], o: { dash?: number; gap?: number; taperStart?: number; taperEnd?: number; radius?: number; closed?: boolean; profile?: string; dots?: number } = {}): Dab[] {
   if (pts.length < 2) return [];
   const cum = [0]; for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + pts[i].distanceTo(pts[i - 1]));
   const Ltot = cum[cum.length - 1]; if (Ltot <= 0) return [];
@@ -747,6 +747,7 @@ export function pathDabs(pts: THREE.Vector3[], o: { dash?: number; gap?: number;
   // a closed path: the spacing is evened out so the stamps go round in equal steps, and none lands twice on the
   // start (the last step comes back to the first stamp instead)
   const closedRun = !!o.closed && pts.length > 2 && pts[0].distanceTo(pts[pts.length - 1]) < Ltot * 1e-4;
+  if (o.dots) step = Math.max(step, o.dots * rBase * 2);   // dotted: one stamp every (gap + 1) sizes
   if (closedRun) step = Ltot / Math.max(1, Math.round(Ltot / step));
   const end = closedRun ? Ltot - step * 0.5 : Ltot + 1e-9;
   const diam = rBase * 2; const dash = o.dash || 0; const dashOn = dash > 0; const period = (dash + (o.gap ?? 1)) * diam;
@@ -760,7 +761,9 @@ export function pathDabs(pts: THREE.Vector3[], o: { dash?: number; gap?: number;
     const uu = s / Ltot; let f = 1;
     if (o.taperStart) f = Math.min(f, uu / o.taperStart);
     if (o.taperEnd) f = Math.min(f, (1 - uu) / o.taperEnd);
-    const d: Dab = { p: sn.p, n: sn.n, r: rBase * Math.max(0.06, clamp(f, 0, 1)), f: S.brush.flow };
+    // width profile along the path (vector stroke styles)
+    const pf = o.profile === 'bulge' ? 0.15 + 0.85 * Math.sin(Math.PI * uu) : o.profile === 'pinch' ? 1 - 0.85 * Math.sin(Math.PI * uu) : o.profile === 'wave' ? 0.6 + 0.4 * Math.sin(uu * Math.PI * 8) : 1;
+    const d: Dab = { p: sn.p, n: sn.n, r: rBase * Math.max(0.06, clamp(f, 0, 1)) * pf, f: S.brush.flow };
     if (useAlpha || brushShaped()) d.t = stampTangent(sn.n, S.brush.angle, pts[seg + 1].clone().sub(pts[seg]));
     out.push(d);
   }

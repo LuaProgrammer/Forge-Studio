@@ -10,7 +10,7 @@ import { M } from '../core/model';
 import { G, layerRT, markDirty, markAll, requestRender } from '../core/core';
 import { fillRT, newUid, pixelEdit, copyInto } from '../layers/layers';
 import { pass, RT, makeRT } from '../gl/gpu';
-import { matCommit, matUnder, passMat } from '../gl/shaders';
+import { matCommit, matUnder, passMat, matBlur } from '../gl/shaders';
 import { symActive } from '../painting/symmetry';
 import { live, path, pathCurve, pathDabs, snapToSurface, smudgeAlong, flushDabs, chValue, symVariants, brushRadiusAt, pathHooks, Anchor, pathSnap, maskTarget } from '../painting/stroke';
 import { pushHistory, structEntry, beginGroup, endGroup, bumpRev } from '../core/history';
@@ -23,7 +23,9 @@ const brushKeys = ['size', 'hardness', 'flow', 'opacity', 'spacing', 'angle', 's
 const snapBrush = () => Object.fromEntries(brushKeys.map((k) => [k, (S.brush as any)[k]]));
 const snapOpts = () => ({ mode: S.path.mode, closed: S.path.closed, dash: 0, gap: S.path.gap, taperStart: S.path.taperStart, taperEnd: S.path.taperEnd, erase: S.path.erase,
   fill: S.path.mode === 'fill', outline: S.path.mode !== 'fill' || S.path.fillStroke, stampGap: S.path.stampGap, fillStroke: S.path.fillStroke, strokeOffset: S.path.strokeOffset, mapTile: S.path.mapTile,
-  ribbon: S.path.ribbon, orient: S.path.orient, flipImg: S.path.flipImg, tileScale: S.path.tileScale, crack: { ...S.path.crack } });
+  ribbon: S.path.ribbon, orient: S.path.orient, flipImg: S.path.flipImg, tileScale: S.path.tileScale, crack: { ...S.path.crack },
+  combine: S.path.combine, feather: S.path.feather, expand: S.path.expand, invert: S.path.invert, strokeStyle: S.path.strokeStyle, dashLen: S.path.dashLen, dashGap: S.path.dashGap,
+  profile: S.path.profile, capStart: S.path.capStart, capEnd: S.path.capEnd });
 /** Text along the path (its Text mode): a copy of the text settings. */
 const snapText = () => (S.path.mode === 'text' ? { ...S.path.textStyle } : undefined);
 const snapMaps = () => JSON.parse(JSON.stringify(S.path.maps || {}));
@@ -38,7 +40,8 @@ export function modeOf(ps: { opts: PathStroke['opts']; text?: unknown }): PathMo
 /** A path's settings into the Path tool's (selecting a path, undo). */
 function loadPathSettings(ps: PathStroke) {
   const o: any = ps.opts; const mode = modeOf(ps as any);
-  Object.assign(S.path, { erase: false, fill: false, outline: true, stampGap: 1, fillStroke: false, strokeOffset: 0, mapTile: 1, ribbon: 'stamps', orient: 0, flipImg: false, tileScale: 1 }, o, { mode });
+  Object.assign(S.path, { erase: false, fill: false, outline: true, stampGap: 1, fillStroke: false, strokeOffset: 0, mapTile: 1, ribbon: 'stamps', orient: 0, flipImg: false, tileScale: 1,
+    combine: 'add', feather: 0, expand: 0, invert: false, strokeStyle: 'solid', dashLen: 2, dashGap: 1, profile: 'none', capStart: 'none', capEnd: 'none' }, o, { mode });
   S.path.crack = { ...S0.path.crack, ...(o.crack || {}) };
   if (mode === 'ribbon' && !o.stampGap && o.dash > 0) S.path.stampGap = Math.max(0.2, (o.dash + o.gap) / Math.max(0.2, o.dash));   // old dashes
   if (mode === 'fill' && o.mode === undefined) S.path.fillStroke = o.outline !== false;
@@ -148,7 +151,8 @@ function strokeCoverage(L: Layer, ps: PathStroke) {
   const text = mode === 'text' ? (ps as any).text : null;
   let dabs: any[] = [];
   const strip = mode === 'ribbon' && (o.ribbon === 'tile' || o.ribbon === 'stretch' || o.ribbon === 'crack');
-  if (mode === 'paint') dabs = pathDabs(pathCurve(ps.anchors, o.closed), { taperStart: o.taperStart, taperEnd: o.taperEnd, radius: ps.radius, closed: o.closed });
+  if (mode === 'paint') dabs = pathDabs(pathCurve(ps.anchors, o.closed), { taperStart: o.taperStart, taperEnd: o.taperEnd, radius: ps.radius, closed: o.closed, profile: o.profile,
+    dash: o.strokeStyle === 'dash' ? Math.max(0.05, o.dashLen ?? 2) : 0, gap: o.dashGap ?? 1, dots: o.strokeStyle === 'dots' ? Math.max(0.2, (o.dashGap ?? 1) + 1) : 0 });
   else if (mode === 'ribbon' && !strip) {
     // one stamp of the alpha every (size × gap) along the path, each turned with it
     const keep = S.brush.spacing; S.brush.spacing = Math.max(0.1, 2 * (o.stampGap ?? 1));
@@ -168,9 +172,54 @@ function strokeCoverage(L: Layer, ps: PathStroke) {
     const P = i === 0 ? ps : mirroredPath(ps, m, i);
     if (text) pathHooks2.text(L as PaintLayer, P, G.stroke);
     if (strip) ribbonStrip(L, P, G.stroke);
-    if (mode === 'fill' && ps.anchors.length >= 3) pathHooks2.fill(L, P, G.stroke);
+    if (mode === 'fill' && ps.anchors.length >= 3) pathHooks2.fill(L, o.expand ? expandedPath(P, o.expand * ps.radius * 2) : P, G.stroke);
+    if (mode === 'paint' && !o.closed && (o.capStart && o.capStart !== 'none' || o.capEnd && o.capEnd !== 'none')) drawCaps(L, P);
   });
+  // a vector mask's edge: soft (feather) and / or turned inside out (invert)
+  if (o.feather > 0) featherStroke(o.feather);
+  if (o.invert) invertStroke();
 }
+/** A closed path pushed out (or in, negative) over the surface: the Fill mode's Expand. */
+function expandedPath(ps: PathStroke, dist: number): PathStroke {
+  const ring = offsetCurve(pathCurve(ps.anchors, true), dist);
+  return { ...ps, anchors: ring.map((p) => { const sn = snapToSurface(p); return { p: sn ? sn.p : p, n: sn ? sn.n : new THREE.Vector3(0, 1, 0), sharp: true }; }) } as PathStroke;
+}
+/** Arrowheads, round or bar caps at an open path's ends (filled shapes laid flat on the surface). */
+function drawCaps(L: Layer, ps: PathStroke) {
+  const o: any = ps.opts; const pts = pathCurve(ps.anchors, false); if (pts.length < 2) return;
+  const total = curveLength(pts); const r = ps.radius;
+  const back = (fromEnd: boolean, dist: number) => {   // a point `dist` back along the curve from an end
+    const seq = fromEnd ? [...pts].reverse() : pts; let acc = 0;
+    for (let i = 1; i < seq.length; i++) { const d = seq[i].distanceTo(seq[i - 1]); if (acc + d >= dist) return seq[i - 1].clone().lerp(seq[i], (dist - acc) / Math.max(1e-12, d)); acc += d; }
+    return seq[seq.length - 1].clone();
+  };
+  const one = (cap: string, atEnd: boolean) => {
+    if (!cap || cap === 'none') return;
+    const tip = (atEnd ? pts[pts.length - 1] : pts[0]).clone(); const sn = snapToSurface(tip); if (!sn) return;
+    const dir = tip.clone().sub(back(atEnd, Math.min(total * 0.5, r * 3))).normalize(); const side = dir.clone().cross(sn.n).normalize();
+    let poly: THREE.Vector3[] = [];
+    if (cap === 'arrow') { const len = r * 5, w = r * 3; poly = [tip.clone().addScaledVector(dir, len * 0.55), tip.clone().addScaledVector(dir, -len * 0.45).addScaledVector(side, w), tip.clone().addScaledVector(dir, -len * 0.45).addScaledVector(side, -w)]; }
+    else if (cap === 'round') { for (let i = 0; i < 16; i++) { const a = (i / 16) * Math.PI * 2; poly.push(tip.clone().addScaledVector(dir, Math.cos(a) * r * 1.8).addScaledVector(side, Math.sin(a) * r * 1.8)); } }
+    else if (cap === 'bar') { const w = r * 3.2, d = r * 0.7; poly = [tip.clone().addScaledVector(side, w).addScaledVector(dir, d), tip.clone().addScaledVector(side, -w).addScaledVector(dir, d), tip.clone().addScaledVector(side, -w).addScaledVector(dir, -d), tip.clone().addScaledVector(side, w).addScaledVector(dir, -d)]; }
+    const anchors = poly.map((p) => { const s2 = snapToSurface(p); return { p: s2 ? s2.p : p, n: s2 ? s2.n : sn.n.clone(), sharp: true }; });
+    pathHooks2.fill(L, { ...ps, anchors, opts: { ...ps.opts, closed: true } } as PathStroke, G.stroke);
+  };
+  one(o.capStart, false); one(o.capEnd, true);
+}
+let featherTmp: RT | null = null;
+function featherStroke(px: number) {
+  if (!featherTmp || featherTmp.width !== G.stroke.width) { featherTmp?.dispose(); featherTmp = makeRT(G.stroke.width, G.stroke.height); }
+  const u = matBlur.uniforms; u.uRadius.value = Math.min(64, px);
+  u.uSrc.value = G.stroke.texture; u.uDir.value.set(1 / G.stroke.width, 0); pass(matBlur, featherTmp);
+  u.uSrc.value = featherTmp.texture; u.uDir.value.set(0, 1 / G.stroke.height); pass(matBlur, G.stroke);
+}
+const matInvertCov = passMat(`uniform sampler2D uT; varying vec2 vUv; void main(){ float k = 1.0 - clamp(texture2D(uT, vUv).r, 0.0, 1.0); gl_FragColor = vec4(k, k, k, k); }`, { uT: { value: null } });
+function invertStroke() {
+  if (!featherTmp || featherTmp.width !== G.stroke.width) { featherTmp?.dispose(); featherTmp = makeRT(G.stroke.width, G.stroke.height); }
+  copyInto(G.stroke, featherTmp); matInvertCov.uniforms.uT.value = featherTmp.texture; pass(matInvertCov, G.stroke);
+}
+/** How a path's paint meets what the paths below it painted (vector booleans): add, subtract, intersect, exclude. */
+const combineMode = (ps: PathStroke) => ({ add: 0, subtract: 1, intersect: 4, exclude: 5 } as Record<string, number>)[(ps.opts as any).combine || 'add'] ?? 0;
 /** The Ribbon type's strip: the alpha laid along the curve, tiled (each tile as long as the picture is wide for the
  *  ribbon's width, times Tile length, with Spacing between) or stretched over the whole path. A closed path gets a
  *  whole number of tiles, so the join does not show. */
@@ -209,7 +258,7 @@ export function renderPathsInto(L: PaintLayer, holder: Partial<Record<Ch, RT>>, 
     if (!keys.length) continue;
     const values: Record<string, number[]> = {}; for (const c of PAINT_CH) values[c] = chValue(c, (ps.ch as any)[c]);
     strokeCoverage(L, ps);
-    const u = matCommit.uniforms; u.uStroke.value = G.stroke.texture; u.uOpacity.value = ps.brush.opacity ?? 1; u.uMode.value = 0;
+    const u = matCommit.uniforms; u.uStroke.value = G.stroke.texture; u.uOpacity.value = ps.brush.opacity ?? 1; u.uMode.value = combineMode(ps);
     for (const k of keys) {
       const old = holder[k as Ch]!; const nu = layerRT(k);
       // a picture for this channel: its color (base color) or its brightness (the others), else the plain value
@@ -242,7 +291,7 @@ function renderMaskPaths(L: Layer, target: RT, paths: PathStroke[], clear = true
     if (ps.anchors.length < 2) continue;
     Object.assign(S.brush, ps.brush, { alpha: ps.alpha }); strokeCoverage(L, ps);
     const v = ps.opts.erase ? 0 : (ps.brush.maskValue ?? 1);
-    const nu = layerRT('mask'); const u = matCommit.uniforms; u.uStroke.value = G.stroke.texture; u.uOpacity.value = ps.brush.opacity ?? 1; u.uMode.value = 0;
+    const nu = layerRT('mask'); const u = matCommit.uniforms; u.uStroke.value = G.stroke.texture; u.uOpacity.value = ps.brush.opacity ?? 1; u.uMode.value = combineMode(ps);
     u.uOld.value = target.texture; u.uVal.value.set(v, v, v, 1); pass(matCommit, nu); copyInto(nu, target); nu.dispose();
   }
   Object.assign(S.brush, keepBrush);
@@ -448,3 +497,44 @@ bus.on('texset-switch', () => selectPath(null));
 bus.on('project', () => { pathEdit.ps = null; pathEdit.layer = null; });
 export { pathSnap, symVariants };
 export type { RT };
+
+
+// ---------------------------------------------------------------- vector commands
+/** A copy of a path pushed out (dist > 0) or in over the surface: a closed one all round, an open one to its left
+ *  (as seen along it). The copy is a free path (shapes and arcs stop being one), placed after the original. */
+export function offsetPath(ps: PathStroke, dist: number) {
+  const home = homeOf(ps); if (!home || ps.anchors.length < 2) return null;
+  const closed = !!ps.opts.closed;
+  let pts: THREE.Vector3[];
+  if (closed) pts = offsetCurve(ps.anchors.map((a) => a.p.clone()), dist);
+  else pts = ps.anchors.map((a, i, A) => {
+    const t = A[Math.min(A.length - 1, i + 1)].p.clone().sub(A[Math.max(0, i - 1)].p); const side = a.n.clone().cross(t).normalize();
+    const q = a.p.clone().addScaledVector(side, dist); const sn = snapToSurface(q); return sn ? sn.p : q;
+  });
+  const copy = pathFromJSONBase(pathJSON(ps));
+  copy.anchors = pts.map((p, i) => { const sn = snapToSurface(p); return { p: sn ? sn.p : p, n: sn ? sn.n : ps.anchors[i].n.clone(), sharp: ps.anchors[i].sharp }; });
+  const list = home.list; const at = list.indexOf(ps) + 1;
+  const doIt = () => { list.splice(at, 0, copy); schedulePaths(home.L); bus.emit('paths'); };
+  const undoIt = () => { const i = list.indexOf(copy); if (i >= 0) list.splice(i, 1); if (pathEdit.ps === copy) selectPath(null); schedulePaths(home.L); bus.emit('paths'); };
+  doIt(); pushHistory(structEntry(dist >= 0 ? 'outset path' : 'inset path', doIt, undoIt));
+  return copy;
+}
+/** A closed path on a paint layer becomes the layer's vector mask: it moves into the mask (a black one is made when
+ *  there is none) as a white filled shape, still editable; feather, expand and invert work there too. */
+export function makeVectorMask(ps: PathStroke) {
+  const home = homeOf(ps); if (!home || home.e) return false;
+  const L = home.L; const from = home.list; const idx = from.indexOf(ps);
+  const hadMask = !!L.mask; const oldOpts = { ...ps.opts }; const oldMv = ps.brush.maskValue;
+  beginGroup();
+  if (!L.mask) layerHooks.addMask(L, 0);
+  const e = maskTarget(L); if (!e) { endGroup('vector mask'); return false; }
+  const pe = e as any; if (!pe.paths) pe.paths = [];
+  const to: PathStroke[] = pe.paths;
+  const doIt = () => { const i = from.indexOf(ps); if (i >= 0) from.splice(i, 1); to.push(ps); Object.assign(ps.opts, { mode: 'fill', fill: true, closed: true, erase: false }); ps.brush.maskValue = 1; if (pathEdit.ps === ps) selectPath(null); schedulePaths(L); if (L.mask) L.mask.dirty = true; markAll(); bus.emit('paths'); bus.emit('layers'); };
+  const undoIt = () => { const i = to.indexOf(ps); if (i >= 0) to.splice(i, 1); from.splice(Math.min(idx, from.length), 0, ps); ps.opts = { ...oldOpts }; ps.brush.maskValue = oldMv; schedulePaths(L); if (L.mask) L.mask.dirty = true; markAll(); bus.emit('paths'); bus.emit('layers'); };
+  doIt(); pushHistory(structEntry('vector mask', doIt, undoIt));
+  endGroup('vector mask');
+  void hadMask; return true;
+}
+/** Set by the commands module (it owns mask creation). */
+export const layerHooks = { addMask: (_L: Layer, _base: 0 | 1) => {} };

@@ -276,6 +276,7 @@ function buildMenubar(bar: HTMLElement) {
       { sep: true },
       { label: 'Reload mesh from disk', run: C.reloadMeshNow, disabled: !M.model?.sourcePath },
       { label: 'Import image as a layer…', run: C.importImageDialog, disabled: !M.model },
+      { label: 'Import SVG as a decal…', run: () => { if (S.tool !== 'decal') C.setTool('decal'); void C.importSvgDecal(); }, disabled: !M.model },
       { label: 'Add high poly mesh for baking…', run: addHighPolyDialog, disabled: !M.model },
       { sep: true },
       { label: 'Export textures…', key: 'Ctrl Shift E', run: exportDialog, disabled: !M.model },
@@ -725,6 +726,9 @@ function setupDrops(vp: HTMLElement, zone: HTMLElement) {
     }
     const files = [...(e.dataTransfer?.files || [])]; if (!files.length) return;
     // an image file from Explorer: the same choice (it is kept inside the project)
+    // an SVG: a vector decal where it was dropped (its colors stay swappable)
+    const svgf = files.find((f) => /\.svg$/i.test(f.name) || f.type === 'image/svg+xml');
+    if (svgf && M.model) { void C.dropSvgDecal(svgf, e.clientX, e.clientY); return; }
     const pic = files.find((f) => /^image\//.test(f.type) || /\.(png|jpe?g|webp|bmp|tga|gif)$/i.test(f.name));
     if (pic && !files.some((f) => MESH_EXT.includes(f.name.split('.').pop()!.toLowerCase()) || /\.(sfp|zip)$/i.test(f.name))) {
       if (!M.model) { toast('Open a model first, then drop the picture on it.'); return; }

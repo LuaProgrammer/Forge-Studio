@@ -89,12 +89,15 @@ interface LayerBase {
 }
 export type GeometryMaskState = Record<string, boolean>;
 /** A live path stroke kept in a paint layer: re-painted whenever it is edited. */
+export type PathCap = 'none' | 'arrow' | 'round' | 'bar';
 export interface PathStroke {
   id: number; anchors: { p: THREE.Vector3; n: THREE.Vector3; sharp: boolean }[]; visible: boolean;
   brush: Record<string, any>; ch: BrushMaterial;
   opts: { closed: boolean; dash: number; gap: number; taperStart: number; taperEnd: number; erase?: boolean; fill?: boolean; outline?: boolean;
     mode?: PathMode; stampGap?: number; fillStroke?: boolean; strokeOffset?: number; mapTile?: number;
-    ribbon?: 'stamps' | 'tile' | 'stretch' | 'crack'; orient?: number; flipImg?: boolean; tileScale?: number; crack?: any };
+    ribbon?: 'stamps' | 'tile' | 'stretch' | 'crack'; orient?: number; flipImg?: boolean; tileScale?: number; crack?: any;
+    combine?: 'add' | 'subtract' | 'intersect' | 'exclude'; feather?: number; expand?: number; invert?: boolean;
+    strokeStyle?: 'solid' | 'dash' | 'dots'; dashLen?: number; dashGap?: number; profile?: 'none' | 'bulge' | 'pinch' | 'wave'; capStart?: PathCap; capEnd?: PathCap };
   radius: number; alpha: BrushAlpha | null;
   /** Pictures the path paints into channels instead of their plain value (tiled over the UV square). */
   maps?: Partial<Record<Ch, PathMap>>;
@@ -159,6 +162,10 @@ export const S = {
   path: { mode: 'paint' as PathMode, closed: false, dash: 0, gap: 1, taperStart: 0, taperEnd: 0, keep: true, erase: false, fill: false, outline: true,
     stampGap: 1, fillStroke: false, strokeOffset: 0, mapTile: 1, ribbon: 'stamps' as 'stamps' | 'tile' | 'stretch' | 'crack', orient: 0,
     crack: { type: 0, thick: 0.6, irr: 0.6, irrScale: 0.5, strat: 0.5, stratShift: 0, seed: 1 }, flipImg: false, tileScale: 1, maps: {} as Partial<Record<Ch, PathMap>>,
+    /** vector extras: how a path combines with the paths below it, the mask-style edge (feather px, expand × size, invert),
+     *  stroke styles (dashes / dots, width profile, end caps) and the offset-copy distance (× size) */
+    combine: 'add' as 'add' | 'subtract' | 'intersect' | 'exclude', feather: 0, expand: 0, invert: false,
+    strokeStyle: 'solid' as 'solid' | 'dash' | 'dots', dashLen: 2, dashGap: 1, profile: 'none' as 'none' | 'bulge' | 'pinch' | 'wave', capStart: 'none' as PathCap, capEnd: 'none' as PathCap, offAmt: 1,
     textOn: false, textStyle: { text: 'Text along a path', font: 'Arial Black', bold: false, italic: false, color: '#ffffff', outline: 0, outlineColor: '#000000', spacing: 0, lineHeight: 1, align: 'center', arc: 0, offset: 0, flip: false, size: 4, fit: true } as TextStyle },
   /** Gradient tool: the brush material (or mask value) fading out along a dragged line. */
   /** Fill by color: tolerance and softness in %, what is compared, contiguous (connected in the texture) or everywhere. */

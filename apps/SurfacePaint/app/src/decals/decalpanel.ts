@@ -1,6 +1,7 @@
 // Properties for the decal tool: the decals on this layer, what they show (an image or text), how they are
 // placed (planar, wrap, 2D) and which channels they paint. Without a selected decal it edits what the
 // next decal starts as.
+import { svgColors } from './svgdecal';
 import * as THREE from 'three';
 import { S, S0, activeLayer, PaintLayer } from '../core/state';
 import { M } from '../core/model';
@@ -114,7 +115,7 @@ export function decalSections(rerender: () => void): HTMLElement[] {
     kids.push(h('div.slot' + (src.url ? '' : '.empty'), {}, h('span.slot-thumb.checker', {}, src.url ? h('img', { src: src.url, alt: '' }) : ''),
       h('div.slot-text', {}, h('div.slot-name', { text: src.name || 'No image yet' }), h('div.slot-sub', { text: src.url ? (decalPicture(d || ({ src } as any)) ? 'Ready' : 'Loading…') : 'Pick one below or import your own' }))));
     kids.push(alphaGrid((id) => { const im = [...(library.index?.decals || []), ...(library.index?.alphas || [])].find((x) => x.id === id); if (im) C.setDecalImage({ url: api.libUrl(im.path), rel: im.path, name: im.name, useAlpha: im.id.startsWith('decal') }, C.decalKit(im)); }, null));
-    kids.push(h('div.row', {}, btn('Import image…', () => C.importDecalImage(), 'small')),
+    kids.push(h('div.row', {}, btn('Import image…', () => C.importDecalImage(), 'small'), btn('Import SVG…', () => { void C.importSvgDecal(); }, 'small ghost', 'A vector picture: drawn crisp at 4096 px, its colors swappable')),
       d ? toggleRow('Shaped by the picture', () => !d.fullShape, (v) => edit('decal shape', (x) => { if (x) x.fullShape = !v; }, true, rerender), 'Off: the decal fills its whole box (for a height, normal or roughness picture that should cover the area, not follow its outline)') : null,
       toggleRow('Shape from the alpha channel', () => src.useAlpha !== false, (v) => edit('decal alpha', (x) => { (x ? x.src : DEC.def.src).useAlpha = v; }), 'Off: brightness shapes it (for black and white images)'));
   } else {
@@ -210,6 +211,15 @@ export function decalSections(rerender: () => void): HTMLElement[] {
   } else mk.push(note('A new picture paints only its colors (unless it comes with maps of its own, which it uses), text too. Select a decal to switch more channels on.', 'dim'));
   out.push(section('Material', mk, { id: 'decal-mat' }));
   void esc; void sub; void selectRow; void iconBtn;
+  // an SVG decal: its colors, each swappable (the picture is drawn again from the vector)
+  if (d?.src.svg) {
+    const sv = d.src.svg; const cols = svgColors(sv.text);
+    out.push(section('SVG colors', [
+      note('Drawn from the vector at 4096 px. Swap any of its colors:', 'dim'),
+      ...cols.slice(0, 24).map((c) => colorRow(c.toUpperCase(), () => sv.colors[c] || c, (v) => { void C.setSvgColor(d, c, v); }, { def: c, title: 'This color of the SVG (right-click: back to the original)' })),
+      cols.length > 24 ? note(`${cols.length - 24} more colors are not listed.`, 'dim') : null,
+    ].filter(Boolean) as HTMLElement[], { id: 'decal-svg' }));
+  }
   return out;
 }
 

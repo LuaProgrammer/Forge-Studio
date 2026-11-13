@@ -1,4 +1,5 @@
 // The 3D (and optional 2D texture) viewport: camera, lighting, environment, overlays and pointer input.
+import type { PathStroke } from '../core/state';
 import { GL, startGradient, moveGradientEnd, applyGradient, cancelGradient, gradGroup, addStop, moveStop, removeStop, setStopColor } from '../painting/gradlive';
 import { openColorPicker } from '../ui/colorpicker';
 import { pxPerUnit, toUV, fromUV, applyCam, zoomAt, panBy, rotStart, rotMove, frameNav, snapLine, drawLine } from './nav2d';
@@ -28,17 +29,18 @@ import { PREFS, setPrefs } from '../core/prefs';
 import { G, RES, flags, view, modelGroup, modelMesh, wireMesh, wireMat, emisOnly, requestRender, meshMaps, bakeLive, setTexPreview } from '../core/core';
 import { TS, applySetMaterials, refreshStaleSets } from '../layers/sets';
 import { updateSymVisuals, symHandleAt, symDragStart, symDragMove, symDragEnd, setSymHover } from '../painting/symmetry';
-import { snapScreen, snap2D, hideSnapDot } from '../painting/snap';
+import { snapScreen, snap2D, hideSnapDot, snapHooks } from '../painting/snap';
 import { pathEdit, flushPathRenders, syncSelectedPath, layerPaths, selectPath, movePathBy, pathGate, finishPath, schedulePaths } from '../paths/paths';
 import { M, modelScale, uvLineGeometry } from '../core/model';
 import { composite } from '../layers/compositor';
 import { updateThumbs } from '../layers/layers';
 import { applyPath, live, flushDabs, raycastAt, worldPerPixel, symVariants, beginStroke, endStroke, strokeStart, strokeTo, drag, pathDabs, straightLine, path, pathCurve, pathSegments, pathSnap, commitPathEdit, Anchor, polyFacesAt, polyFillFaces, rayPlaneAt, colorFill, facesGeometry, pickAt, readAt, dab2D, pickHook, polyFacesFrom, faceAtUV, facesUVGeometry, edgeDistUV, polyInfo, stampTangent, PT, facesInScreenShape, withSymmetryFaces, brushLocalR, brushUVR } from '../painting/stroke';
 import { getTex } from '../core/textures';
-import { xsel, xformHit, xformStart, xformMove, xformEnd, drawXform, clearXform, XF_CURSOR, arcOf, arcDragPoint, moveArcBy, newArcAt, setArc, regenArc, arcFromScreenBox } from '../paths/pathshape';
+import { xsel, xformHit, xformStart, xformMove, xformEnd, drawXform, clearXform, XF_CURSOR, arcOf, arcDragPoint, moveArcBy, newArcAt, setArc, regenArc, arcFromScreenBox , type ShapeKind } from '../paths/pathshape';
 
 /** The Arc button arms this: the next click on the model places an arc there. */
-export const arcPlace = { on: false };
+/** The next box drag on the model draws an arc or a shape (Path tool › Shapes). */
+export const arcPlace = { on: false, kind: 'arc' as ShapeKind };
 import { bus, clamp, hexToRgb, esc } from '../util';
 import { toast } from '../ui/toast';
 import { api } from '../io/api';
@@ -412,6 +414,19 @@ let pathBefore: Anchor[] | null = null;
 
 // straight lines (Shift+drag): snapLine and drawLine live in nav2d (shared with Material Lab)
 let arcSvg: SVGSVGElement | null = null;
+// vector snapping: the points of the other paths here and of this one (not the point being dragged)
+let snapSkip = -1;
+snapHooks.on = () => S.tool === 'path';
+snapHooks.points = () => {
+  const out: THREE.Vector3[] = [];
+  const L = activeLayer(); const lists: PathStroke[][] = [];
+  if (L?.type === 'paint' && L.paths) lists.push(L.paths);
+  for (const e of L?.mask?.effects || []) if ((e as any).paths) lists.push((e as any).paths);
+  for (const list of lists) for (const ps of list) if (ps !== pathEdit.ps && ps.visible) for (const a of ps.anchors) out.push(a.p);
+  path.anchors.forEach((a, i) => { if (i !== snapSkip) out.push(a.p); });
+  return out;
+};
+const SHAPE_NAME: Record<string, string> = { rect: 'rectangle', ellipse: 'ellipse', polygon: 'polygon', star: 'star', arc: 'arc' };
 function drawArcBox(x0: number, y0: number, x1: number, y1: number, hide = false) {
   if (!arcSvg) { arcSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); arcSvg.setAttribute('class', 'poly-shape pxf'); document.body.appendChild(arcSvg); }
   if (hide) { arcSvg.innerHTML = ''; return; }
@@ -473,6 +488,8 @@ function drawGizmo() {
   if (!gizmo) {
     gizmo = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); gizmo.setAttribute('class', 'grad-gizmo'); document.body.appendChild(gizmo);
     gizmo.addEventListener('pointerdown', gradGizmoDown); gizmo.addEventListener('dblclick', gradGizmoDbl);
+    // right-click a color: its picker
+    gizmo.addEventListener('contextmenu', (c) => { const t = c.target as Element; if (t.getAttribute?.('data-h') !== 'stop') return; c.preventDefault(); c.stopPropagation(); const i = +t.getAttribute('data-i')!; selStop = i; recolorStop(i, t); });
   }
   const A = gScreen(g.a), B = gScreen(g.b);
   if (!A || !B) { gizmo.innerHTML = ''; gizmoRaf = requestAnimationFrame(drawGizmo); return; }
@@ -480,6 +497,7 @@ function drawGizmo() {
   const sh = S.grad.shape; const c = g.erase ? '#ff5a4a' : '#ffffff';
   gizmo.innerHTML = (sh === 'radial' ? `<circle cx="${A[0]}" cy="${A[1]}" r="${R}" class="gz-guide"/>` : '')
     + (sh === 'reflected' ? `<line x1="${A[0]}" y1="${A[1]}" x2="${2 * A[0] - B[0]}" y2="${2 * A[1] - B[1]}" class="gz-guide"/>` : '')
+    + `<line x1="${A[0]}" y1="${A[1]}" x2="${B[0]}" y2="${B[1]}" class="gz-hit" data-h="rail"><title>Click to add a color here</title></line>`
     + `<line x1="${A[0]}" y1="${A[1]}" x2="${B[0]}" y2="${B[1]}" class="gz-shadow"/><line x1="${A[0]}" y1="${A[1]}" x2="${B[0]}" y2="${B[1]}" class="gz-line" style="stroke:${c}"/>`
     + `<rect x="${M2[0] - 6}" y="${M2[1] - 6}" width="12" height="12" transform="rotate(45 ${M2[0]} ${M2[1]})" class="gz-h gz-mid" data-h="both"><title>Move the gradient</title></rect>`
     + `<circle cx="${A[0]}" cy="${A[1]}" r="7" class="gz-h gz-a" data-h="a"><title>Start: drag it (snaps to the surface; Alt: off it)</title></circle>`
@@ -502,12 +520,12 @@ const showT = (t: number) => (S.grad.reverse ? 1 - t : t);
 function stopsSvg(A: [number, number], B: [number, number]) {
   if ((S.grad.colors || 'stops') !== 'stops' || Math.hypot(B[0] - A[0], B[1] - A[1]) < 24) return '';
   const r = railOf(A, B); const p0 = r.at(0), p1 = r.at(1);
-  let out = `<line x1="${p0[0]}" y1="${p0[1]}" x2="${p1[0]}" y2="${p1[1]}" class="gz-rail" data-h="rail"><title>Double-click to add a color</title></line>`;
+  let out = `<line x1="${p0[0]}" y1="${p0[1]}" x2="${p1[0]}" y2="${p1[1]}" class="gz-rail" data-h="rail"><title>Click to add a color</title></line>`;
   S.grad.stops.forEach(([t, c], i) => {
     const p = r.at(showT(t)); const tick = [p[0] + (A[0] - r.at(0)[0]), p[1] + (A[1] - r.at(0)[1])];
     const off = i === stopOff;
     out += `<line x1="${tick[0]}" y1="${tick[1]}" x2="${p[0]}" y2="${p[1]}" class="gz-tick"/>`
-      + `<rect x="${p[0] - 6}" y="${p[1] - 6}" width="12" height="12" rx="2" fill="${c}" class="gz-h gz-stop${i === selStop ? ' sel' : ''}${off ? ' off' : ''}" data-h="stop" data-i="${i}"><title>${c.toUpperCase()} at ${Math.round(t * 100)}%: drag along to move, away to remove, double-click to change the color${i === selStop ? ' (Delete removes it)' : ''}</title></rect>`;
+      + `<rect x="${p[0] - 6}" y="${p[1] - 6}" width="12" height="12" rx="2" fill="${c}" class="gz-h gz-stop${i === selStop ? ' sel' : ''}${off ? ' off' : ''}" data-h="stop" data-i="${i}"><title>${c.toUpperCase()} at ${Math.round(t * 100)}%: drag along to move, away to remove; right-click (or double-click) to change the color${i === selStop ? ' (Delete removes it)' : ''}</title></rect>`;
   });
   return out;
 }
@@ -525,10 +543,17 @@ function gradGizmoDbl(e: MouseEvent) {
   const t = e.target as Element; const h = t.getAttribute?.('data-h'); const g = GL.cur; if (!g || !h) return;
   e.preventDefault(); e.stopPropagation();
   if (h === 'stop') { const i = +t.getAttribute('data-i')!; selStop = i; recolorStop(i, t); return; }
-  if (h === 'rail' || h === 'a' || h === 'b') {
+}
+/** A click (no drag) on the rail or the gradient line adds a color there. */
+function railClick(e: PointerEvent) {
+  const g = GL.cur; if (!g) return; const x0 = e.clientX, y0 = e.clientY;
+  const up = (u: PointerEvent) => {
+    window.removeEventListener('pointerup', up);
+    if (Math.hypot(u.clientX - x0, u.clientY - y0) > 4 || !GL.cur) return;
     const A = gScreen(g.a), B = gScreen(g.b); if (!A || !B) return;
-    const tt = railOf(A, B).tOf(e.clientX, e.clientY).t; const i = addStop(showT(Math.max(0, Math.min(1, tt)))); if (i >= 0) selStop = i;
-  }
+    const tt = railOf(A, B).tOf(u.clientX, u.clientY).t; const i = addStop(showT(Math.max(0, Math.min(1, tt)))); if (i >= 0) selStop = i;
+  };
+  window.addEventListener('pointerup', up);
 }
 function stopDrag(e: PointerEvent, i: number) {
   const g = GL.cur; if (!g) return; selStop = i; const id = ++gradGroup.id;
@@ -539,15 +564,17 @@ function stopDrag(e: PointerEvent, i: number) {
     gradGroup.id = id; moveStop(i, showT(Math.max(0, Math.min(1, t))));
   };
   const up = () => {
-    window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up);
+    window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('contextmenu', rc, true);
     if (stopOff === i) { stopOff = -1; selStop = -1; removeStop(i); } else bus.emit('gradient-edit');
     gradGroup.id = 0;
   };
-  window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
+  // right-click while holding it: its color picker (the drag ends where it is)
+  const rc = (c: MouseEvent) => { c.preventDefault(); c.stopPropagation(); stopOff = -1; up(); const el = document.querySelector(`.grad-gizmo .gz-stop[data-i="${i}"]`); if (el) recolorStop(i, el); };
+  window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('contextmenu', rc, true);
 }
 function gradGizmoDown(e: PointerEvent) {
-  if ((e.target as Element).getAttribute?.('data-h') === 'stop') { e.preventDefault(); e.stopPropagation(); if (e.detail < 2) stopDrag(e, +(e.target as Element).getAttribute('data-i')!); return; }
-  if ((e.target as Element).getAttribute?.('data-h') === 'rail') { e.preventDefault(); e.stopPropagation(); return; }
+  if ((e.target as Element).getAttribute?.('data-h') === 'stop') { e.preventDefault(); e.stopPropagation(); if (e.button === 0 && e.detail < 2) stopDrag(e, +(e.target as Element).getAttribute('data-i')!); return; }
+  if ((e.target as Element).getAttribute?.('data-h') === 'rail') { e.preventDefault(); e.stopPropagation(); if (e.button === 0) railClick(e); return; }
   const which = (e.target as Element).getAttribute?.('data-h') as GEnd | null; const g = GL.cur; if (!which || !g) return;
   e.preventDefault(); e.stopPropagation();
   const el = e.target as Element; (el as any).setPointerCapture?.(e.pointerId);
@@ -1262,7 +1289,7 @@ function onPointerMove(e: PointerEvent) {
       updateCursor(drag.last.x, drag.last.y);
       if (lazyR() > 0) drawLazy(drag.last.x, drag.last.y, e.clientX, e.clientY);
     } else if (gesture.kind === 'anchor') {
-      const sp = snapScreen(e.clientX, e.clientY); const hit = raycastAt(sp.x, sp.y); if (hit) { if (arcOf()) arcDragPoint(gesture.idx!, hit.local); else { path.anchors[gesture.idx!].p.copy(hit.local); path.anchors[gesture.idx!].n.copy(hit.n); bus.emit('path'); } }
+      snapSkip = gesture.idx!; const sp = snapScreen(e.clientX, e.clientY); const hit = raycastAt(sp.x, sp.y); if (hit) { if (arcOf()) arcDragPoint(gesture.idx!, hit.local); else { path.anchors[gesture.idx!].p.copy(hit.local); path.anchors[gesture.idx!].n.copy(hit.n); bus.emit('path'); } }
     } else if (gesture.kind === 'arcbox') {
       gesture.sx = e.clientX; gesture.sy = e.clientY;
       if (e.shiftKey) { const d = Math.max(Math.abs(e.clientX - gesture.x!), Math.abs(e.clientY - gesture.y!)); gesture.sx = gesture.x! + Math.sign(e.clientX - gesture.x! || 1) * d; gesture.sy = gesture.y! + Math.sign(e.clientY - gesture.y! || 1) * d; }
@@ -1403,13 +1430,14 @@ function onPointerUp(e: PointerEvent) {
       const hit = raycastAt(x0, y0);
       if (hit) arc = newArcAt(hit.local, hit.n, (90 * worldPerPixel(modelMesh.localToWorld(hit.local.clone()))) / (modelScale() || 1));
     } else arc = arcFromScreenBox(x0, y0, x1, y1, (x, y) => raycastAt(x, y));
+    if (arc && arcPlace.kind !== 'arc') Object.assign(arc, { kind: arcPlace.kind, sweep: 360, start: 0, sides: arcPlace.kind === 'star' ? 5 : 6, inner: 0.45, round: 0, rot: 0 });
     if (arc) {
       arcPlace.on = false; if (pathEdit.ps) selectPath(null);
-      const b = pathSnap(); setArc(path.anchors, arc); regenArc(); commitPathEdit(b, 'new arc'); bus.emit('paths');
-    } else toast('The arc has to touch the model somewhere');
+      const b = pathSnap(); setArc(path.anchors, arc); regenArc(); commitPathEdit(b, arc.kind && arc.kind !== 'arc' ? 'new ' + SHAPE_NAME[arc.kind] : 'new arc'); bus.emit('paths');
+    } else toast('The shape has to touch the model somewhere');
   }
   if (gesture.kind === 'pxform') { xformEnd(); pathGate.dragging = false; if (pathBefore) commitPathEdit(pathBefore, 'transform path'); pathBefore = null; setPathHover(e.clientX, e.clientY); }
-  if (gesture.kind === 'anchor' || gesture.kind === 'movepath') { pathGate.dragging = false; if (pathBefore) commitPathEdit(pathBefore, gesture.kind === 'movepath' ? 'move path' : 'path point'); pathBefore = null; movePrev = null; canvas.style.cursor = ''; setPathHover(e.clientX, e.clientY); }
+  if (gesture.kind === 'anchor' || gesture.kind === 'movepath') { snapSkip = -1; hideSnapDot(); pathGate.dragging = false; if (pathBefore) commitPathEdit(pathBefore, gesture.kind === 'movepath' ? 'move path' : 'path point'); pathBefore = null; movePrev = null; canvas.style.cursor = ''; setPathHover(e.clientX, e.clientY); }
   if (gesture.kind === 'line') {
     drawLine(0, 0, 0, 0, true);
     const mode = S.tool === 'eraser' ? 'erase' : 'paint'; const x0 = gesture.x!, y0 = gesture.y!, x1 = gesture.sx!, y1 = gesture.sy!;

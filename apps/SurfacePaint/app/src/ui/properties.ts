@@ -16,9 +16,10 @@ const FILL0 = defaultFill();
 const PROJ0 = { scale: FILL0.scale, rotation: FILL0.rotation, offsetU: FILL0.offsetU, offsetV: FILL0.offsetV, sharpness: FILL0.sharpness };
 import { needsMeshMap, GEN_INPUTS } from '../layers/masks';
 import { applyPath, removeLastPathPoint, path, pickHook, readAt, pathSnap, commitPathEdit, REC, setRecording, clearRecording, recordedCount, replayRecording, pathCurve } from '../painting/stroke';
+import { offsetPath, makeVectorMask, homeOf as homeOfPath } from '../paths/paths';
 import { pathEdit, canLivePath, layerPaths, selectPath, deletePath, togglePathVisible, clearOrDeletePath, finishPath, bakePaths, bakeAnyPaths, applySmudgePath, modeOf } from '../paths/paths';
 import { GEN_BY_ID, migrateGen, genDefaults } from '../layers/generators';
-import { arcOf, fitArc, setArc, regenArc, selectAllPoints } from '../paths/pathshape';
+import { arcOf, fitArc, setArc, regenArc, selectAllPoints , isShape, type ShapeKind, type Arc } from '../paths/pathshape';
 import { arcPlace, sunDirection, setSunDirection } from '../viewport/viewport';
 import * as THREE from 'three';
 import { library, matThumb as libMatThumb } from '../io/library';
@@ -357,12 +358,39 @@ function maskValueSection() {
 }
 
 // ---- path shape: arcs (Inkscape-style) and the transform box
+const SHAPES: { k: ShapeKind; l: string; t: string }[] = [{ k: 'rect', l: 'Rectangle', t: 'Drag a box on the model (Shift: a square)' }, { k: 'ellipse', l: 'Ellipse', t: 'Drag a box (Shift: a circle)' },
+  { k: 'polygon', l: 'Polygon', t: 'Drag a box: a polygon fitted in it (sides in its settings)' }, { k: 'star', l: 'Star', t: 'Drag a box: a star fitted in it (points and depth in its settings)' }];
+/** Vector shapes (rectangle, ellipse, polygon, star): drawn as a box like the arc, then edited by their settings. */
+function shapeButtons() {
+  return h('div.row.wrap.shape-btns', {}, ...SHAPES.map((s) => btn(s.l, () => { const on = !(arcPlace.on && arcPlace.kind === s.k); arcPlace.on = on; arcPlace.kind = s.k; if (on && pathEdit.ps) selectPath(null); renderTool(); }, 'small' + (arcPlace.on && arcPlace.kind === s.k ? ' primary' : ' ghost'), s.t)));
+}
+function shapeControls(a: Arc): (HTMLElement | null)[] {
+  const diag = M.model?.bbox ? M.model.bbox.getSize(new THREE.Vector3()).length() : 1;
+  let before: any = null;
+  const edit = { onStart: () => { before = pathSnap(); }, onEnd: () => { if (before) commitPathEdit(before, 'shape'); before = null; } };
+  const sizeFmt = (v: number) => ((v / diag) * 100).toFixed(1) + '%';
+  const setK = (fn: (x: Arc) => void) => { const x = arcOf(); if (x) { fn(x); regenArc(); } };
+  const once = (label: string, fn: (x: Arc) => void) => { const b = pathSnap(); setK(fn); commitPathEdit(b, label); renderTool(); };
+  return [
+    seg(SHAPES.map((s) => ({ v: s.k, l: s.l })), () => a.kind!, (v) => once('shape kind', (x) => { x.kind = v as ShapeKind; if (v === 'star' && (x.sides || 0) < 3) x.sides = 5; })),
+    note('Drag any <b>point</b> to resize it, Shift + drag the <b>line</b> to move it, <b>Ctrl+A</b> for a box to scale, stretch and turn it.', 'dim'),
+    a.kind === 'polygon' || a.kind === 'star' ? slider({ label: a.kind === 'star' ? 'Points' : 'Sides', min: 3, max: 24, step: 1, def: a.kind === 'star' ? 5 : 6, get: () => arcOf()?.sides ?? 5, set: (v) => setK((x) => (x.sides = Math.round(v))), ...edit }) : null,
+    a.kind === 'star' ? slider({ label: 'Depth', min: 0.05, max: 1, step: 0.01, def: 0.45, get: () => arcOf()?.inner ?? 0.45, set: (v) => setK((x) => (x.inner = v)), fmt: (v) => Math.round((1 - v) * 100) + '%', title: 'How deep the cuts between the points go', ...edit }) : null,
+    a.kind !== 'ellipse' ? slider({ label: 'Corner rounding', min: 0, max: 1, step: 0.01, def: 0, get: () => arcOf()?.round ?? 0, set: (v) => setK((x) => (x.round = v)), fmt: (v) => Math.round(v * 100) + '%', ...edit }) : null,
+    slider({ label: 'Rotation', min: -180, max: 180, step: 0.5, def: 0, get: () => arcOf()?.rot ?? 0, set: (v) => setK((x) => (x.rot = v)), fmt: (v) => Math.round(v) + '°', ...edit }),
+    slider({ label: 'Width', min: diag * 0.003, max: diag * 0.8, step: diag * 0.0005, curve: 'log', get: () => (arcOf()?.ex.length() ?? 0) * 2, set: (v) => setK((x) => x.ex.setLength(v / 2)), fmt: sizeFmt, ...edit }),
+    slider({ label: 'Height', min: diag * 0.003, max: diag * 0.8, step: diag * 0.0005, curve: 'log', get: () => (arcOf()?.ey.length() ?? 0) * 2, set: (v) => setK((x) => x.ey.setLength(v / 2)), fmt: sizeFmt, ...edit }),
+    h('div.row.wrap', {}, btn('Transform box (Ctrl+A)', () => selectAllPoints(), 'small ghost'),
+      btn('Free path', () => { const b = pathSnap(); setArc(path.anchors, null); bus.emit('path'); commitPathEdit(b, 'free path'); renderTool(); }, 'small', 'Stops being a shape: its points can then be moved one by one')),
+  ];
+}
 function arcControls(): (HTMLElement | null)[] {
-  const a = arcOf(); const out: (HTMLElement | null)[] = [sub('Shape')];
+  const a = arcOf(); const out: (HTMLElement | null)[] = [sub('Shape'), shapeButtons()];
+  if (a && isShape(a)) { out.push(...shapeControls(a)); return out; }
   if (!a) {
     out.push(h('div.row.wrap', {},
       path.anchors.length >= 2 ? btn('Make it an arc', () => { const b = pathSnap(); const f = fitArc(path.anchors, S.path.closed); if (!f) return; setArc(path.anchors, f); regenArc(); commitPathEdit(b, 'make arc'); renderTool(); }, 'small', 'Fits a circle through the points; then it has a Fullness slider and stays a clean arc') : null,
-      btn(arcPlace.on ? 'Drag a box on the model…' : 'New arc', () => { arcPlace.on = !arcPlace.on; renderTool(); }, 'small' + (arcPlace.on ? ' primary' : ''), 'Like Inkscape’s arc tool: drag a box and the ellipse fits inside it (Shift: a circle). The center may sit over a hole, e.g. the hub of a tire. A click gives a small arc.'),
+      btn(arcPlace.on && arcPlace.kind === 'arc' ? 'Drag a box on the model…' : 'New arc', () => { arcPlace.on = !(arcPlace.on && arcPlace.kind === 'arc'); arcPlace.kind = 'arc'; renderTool(); }, 'small' + (arcPlace.on && arcPlace.kind === 'arc' ? ' primary' : ''), 'Like Inkscape’s arc tool: drag a box and the ellipse fits inside it (Shift: a circle). The center may sit over a hole, e.g. the hub of a tire. A click gives a small arc.'),
       path.anchors.length >= 2 ? btn('Transform box (Ctrl+A)', () => selectAllPoints(), 'small ghost', 'Select every point: drag a corner to scale, a side to stretch, the round handle to turn, inside to move') : null));
     return out;
   }
@@ -498,6 +526,39 @@ function pathModeControls(): (HTMLElement | null)[] {
     seg([{ v: 'left', l: 'Start', icon: 'alignL' }, { v: 'center', l: 'Middle', icon: 'alignC' }, { v: 'right', l: 'End', icon: 'alignR' }], () => P.textStyle.align, (v) => { P.textStyle.align = v; }, 'Place'),
     slider({ label: 'Shift along', min: -1, max: 1, def: 0, get: () => P.textStyle.offset ?? 0, set: (v) => { P.textStyle.offset = v; }, fmt: pct }),
     toggleRow('Read from the other side', () => !!P.textStyle.flip, (v) => { P.textStyle.flip = v; }));
+  out.push(...vectorControls(re));
+  return out;
+}
+/** Vector extras for a path: stroke styles (Paint), how it combines with the paths below, a mask-style edge, and the
+ *  path commands (offset copy, vector mask). */
+function vectorControls(re: () => void): (HTMLElement | null)[] {
+  const P = S.path; if (P.mode === 'smudge') return [];
+  const set = <K extends keyof typeof P>(k: K) => (v: any) => { (P as any)[k] = v; re(); };
+  const capOpts = [{ v: 'none', l: 'None' }, { v: 'arrow', l: 'Arrow' }, { v: 'round', l: 'Round' }, { v: 'bar', l: 'Bar' }];
+  const out: (HTMLElement | null)[] = [];
+  if (P.mode === 'paint') out.push(sub('Stroke style'),
+    seg([{ v: 'solid', l: 'Solid' }, { v: 'dash', l: 'Dashed' }, { v: 'dots', l: 'Dotted' }], () => P.strokeStyle || 'solid', set('strokeStyle')),
+    P.strokeStyle === 'dash' ? slider({ label: 'Dash length', min: 0.1, max: 12, step: 0.05, curve: 'log', def: 2, get: () => P.dashLen ?? 2, set: (v) => { P.dashLen = v; bus.emit('path'); }, fmt: (v) => v.toFixed(2) + '× size' }) : null,
+    P.strokeStyle !== 'solid' ? slider({ label: 'Gap', min: 0, max: 8, step: 0.05, def: 1, get: () => P.dashGap ?? 1, set: (v) => { P.dashGap = v; bus.emit('path'); }, fmt: (v) => v.toFixed(2) + '× size' }) : null,
+    selectRow('Width profile', [{ v: 'none', l: 'Even' }, { v: 'bulge', l: 'Thick in the middle' }, { v: 'pinch', l: 'Thin in the middle' }, { v: 'wave', l: 'Wavy' }], () => P.profile || 'none', set('profile'), 'How the line’s width changes along it (with the tapers on top)'),
+    !P.closed ? selectRow('Start cap', capOpts, () => P.capStart || 'none', set('capStart'), 'A shape at the first point: arrowhead, dot or bar') : null,
+    !P.closed ? selectRow('End cap', capOpts, () => P.capEnd || 'none', set('capEnd'), 'A shape at the last point') : null);
+  if (P.mode !== 'text') out.push(sub('Vector'),
+    h('div.row', {}, h('label', { text: 'Combine' }), seg([{ v: 'add', l: 'Add', title: 'Painted over what the paths below painted' }, { v: 'subtract', l: 'Subtract', title: 'Cuts its shape out of the paths below' },
+      { v: 'intersect', l: 'Intersect', title: 'Keeps the paths below only inside it' }, { v: 'exclude', l: 'Exclude', title: 'Paints where it or the paths below are, not where both are' }], () => P.combine || 'add', set('combine'))),
+    P.mode === 'fill' ? slider({ label: 'Expand', min: -3, max: 3, step: 0.01, def: 0, get: () => P.expand ?? 0, set: (v) => { P.expand = v; bus.emit('path'); }, fmt: (v) => (v > 0 ? '+' : '') + v.toFixed(2) + '× size', title: 'Grows (or shrinks, below 0) the filled shape over the surface' }) : null,
+    slider({ label: 'Feather', min: 0, max: 64, step: 0.5, def: 0, get: () => P.feather ?? 0, set: (v) => { P.feather = v; bus.emit('path'); }, fmt: (v) => v.toFixed(1) + ' px', title: 'Softens the edge (texture pixels)' }),
+    toggleRow('Invert', () => !!P.invert, set('invert'), 'Paints everywhere except where the path is (a vector mask turned inside out)'));
+  const ps = pathEdit.ps;
+  if (ps) {
+    const home = homeOfPath(ps);
+    out.push(sub('Path commands'),
+      slider({ label: 'Offset distance', min: 0.1, max: 10, step: 0.05, curve: 'log', def: 1, get: () => P.offAmt ?? 1, set: (v) => (P.offAmt = v), fmt: (v) => v.toFixed(2) + '× size', title: 'How far the offset copy sits from this path' }),
+      h('div.row.wrap', {},
+        btn('Outset copy', () => { const c = offsetPath(ps, (P.offAmt ?? 1) * ps.radius * 2); if (c) selectPath(c); }, 'small', ps.opts.closed ? 'A copy all round the outside' : 'A copy beside it (to the left as it runs)'),
+        btn('Inset copy', () => { const c = offsetPath(ps, -(P.offAmt ?? 1) * ps.radius * 2); if (c) selectPath(c); }, 'small', ps.opts.closed ? 'A copy all round the inside' : 'A copy beside it (to the right)'),
+        ps.opts.closed && home && !home.e ? btn('Use as vector mask', () => { if (makeVectorMask(ps)) toast('The path is now the layer’s vector mask: select the mask to edit it.', 'ok'); }, 'small', 'Moves the path into the layer’s mask as a white filled shape (a black mask is made if there is none): only its inside shows, and it stays editable') : null));
+  }
   return out;
 }
 /** What the path paints: its channels (each a value or a picture, like Substance's path material) and its alpha. */

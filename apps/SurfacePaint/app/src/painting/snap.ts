@@ -18,7 +18,35 @@ function showDot(x: number, y: number, kind: string) {
   if (!dot) { dot = document.createElement('div'); dot.className = 'snapdot'; document.body.appendChild(dot); }
   dot.hidden = false; dot.dataset.kind = kind; dot.style.left = x + 'px'; dot.style.top = y + 'px';
 }
-export function hideSnapDot() { if (dot) dot.hidden = true; }
+export function hideSnapDot() { if (dot) dot.hidden = true; showGuides([]); }
+
+// ---------------------------------------------------------------- path points and alignment guides (vector snapping)
+/** Set by the viewport while the Path tool is on: the points other paths (and this one) have, and the index of the
+ *  point being dragged in the path being edited (it must not snap to itself). */
+export const snapHooks = { points: (): THREE.Vector3[] => [], on: () => false };
+let guideSvg: SVGSVGElement | null = null;
+function showGuides(lines: [number, number, number, number][]) {
+  if (!guideSvg) { if (!lines.length) return; guideSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); guideSvg.setAttribute('class', 'snap-guides'); document.body.appendChild(guideSvg); }
+  guideSvg.innerHTML = lines.map(([a, b, c, d]) => `<line x1="${a}" y1="${b}" x2="${c}" y2="${d}"/>`).join('');
+}
+/** Another path point within reach wins; else the cursor lines up with points across or down (guides). */
+function snapToPoints(x: number, y: number): Snapped & { guides?: [number, number, number, number][] } | null {
+  if (!snapHooks.on()) return null;
+  const r = view.rect3D(); const px = S.snap.px; const pts = snapHooks.points(); if (!pts.length) return null;
+  const scr = pts.map((p) => toScreen(p, r)).filter((s) => s[2]);
+  let best: [number, number] | null = null, bd = px;
+  for (const [sx, sy] of scr) { const d = Math.hypot(sx - x, sy - y); if (d < bd) { bd = d; best = [sx, sy]; } }
+  if (best) return { x: best[0], y: best[1], snapped: true, kind: 'vertex' };
+  let gx: number | null = null, gy: number | null = null, dx = px * 0.8, dy = px * 0.8; let ax: [number, number] | null = null, ay: [number, number] | null = null;
+  for (const [sx, sy] of scr) {
+    if (Math.abs(sx - x) < dx) { dx = Math.abs(sx - x); gx = sx; ax = [sx, sy]; }
+    if (Math.abs(sy - y) < dy) { dy = Math.abs(sy - y); gy = sy; ay = [sx, sy]; }
+  }
+  if (gx == null && gy == null) return null;
+  const nx = gx ?? x, ny = gy ?? y; const guides: [number, number, number, number][] = [];
+  if (ax) guides.push([ax[0], ax[1], nx, ny]); if (ay) guides.push([ay[0], ay[1], nx, ny]);
+  return { x: nx, y: ny, snapped: true, kind: 'guide' as any, guides };
+}
 
 const inRect = (r: DOMRect | null, x: number, y: number) => !!r && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
 
@@ -26,8 +54,11 @@ const inRect = (r: DOMRect | null, x: number, y: number) => !!r && x >= r.left &
 export function snapScreen(x: number, y: number): Snapped {
   if (!S.snap.on || !M.model) { hideSnapDot(); return { x, y, snapped: false }; }
   const r2 = snap2D.rect();
-  const out = inRect(r2, x, y) ? snapInUV(x, y) : snapIn3D(x, y);
-  if (out.snapped) showDot(out.x, out.y, out.kind!); else hideSnapDot();
+  const in2 = inRect(r2, x, y);
+  // path points first (and lining up with them), then the mesh's corners and edges
+  const pp = in2 ? null : snapToPoints(x, y);
+  const out = pp ?? (in2 ? snapInUV(x, y) : snapIn3D(x, y));
+  if (out.snapped) { showDot(out.x, out.y, out.kind!); showGuides((out as any).guides || []); } else hideSnapDot();
   return out;
 }
 

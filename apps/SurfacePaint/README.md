@@ -305,14 +305,38 @@ Drag across the model (or the 2D view) to lay a gradient. It stays **live** unti
 snap to the surface; Alt drags one off it) or the **middle diamond** to move it, and change everything in Tool properties:
 **Linear / Radial / Reflected**, the **colors** (the same gradient editor as the node graph: stops, smoothness, the Gradient
 Editor window) or **Brush material** (only its opacity fades), **Start / End opacity**, **Reverse**, **Smooth**. **Colors on the canvas** (like a vector program's gradient annotator): a rail runs beside the line with a swatch per
-color. Drag a swatch along it to move it, drag it away to remove it, double-click it to change its color, double-click the
-rail to add one; Delete removes the selected one. While the gradient is live, **Ctrl+Z / Ctrl+Y** step through each edit
+color. Drag a swatch along it to move it, drag it away to remove it, right-click (or double-click) it to change its color, also
+while you hold it; click the rail or the gradient line to add one; Delete removes the selected one. While the gradient is live, **Ctrl+Z / Ctrl+Y** step through each edit
 (drawing it, moving an end or the middle, adding, moving, recoloring or removing a color, any setting); undoing past the
 first drops it, and Redo brings it back. **Enter**
 applies it (so does a new gradient, another tool, another layer or saving) as one undo step; **Esc** drops it. Shift erases
 with it, Ctrl snaps the angle to 15°. With no layer selected a new paint layer **Gradient n** takes it. In 3D the fade runs
 through the whole texture set as it looks on screen (symmetry mirrors it); drawn in the 2D view it follows the UVs. On a mask
 it paints grays.
+
+## Vector tools (Path tool)
+
+- **Shapes**: Path Properties › *Shape* › **Rectangle**, **Ellipse**, **Polygon** or **Star**, then drag a box on the model
+  (Shift: square / circle). A shape stays a shape: change its kind, sides or points, star depth, **corner rounding**,
+  rotation, width and height; drag a point to resize it, Shift + drag its line to move it, Ctrl+A for the transform box.
+  *Free path* turns it into ordinary points. The path type decides what it paints (Fill for a solid shape, Paint for its
+  outline).
+- **Stroke styles** (Paint type): **Solid / Dashed / Dotted** with dash length and gap, a **width profile** (thick or thin in
+  the middle, wavy) and **end caps** on open paths (arrow, round, bar).
+- **Combine** with the paths below it on the same layer or mask: **Add**, **Subtract**, **Intersect**, **Exclude**.
+- **Edges**: **Expand** (Fill: grows or shrinks the shape over the surface), **Feather** (soft edge, in texture pixels),
+  **Invert** (everywhere but the path).
+- **Path commands**: **Outset copy / Inset copy** (a parallel copy at the offset distance: all round a closed path, beside an
+  open one) and **Use as vector mask** (a closed path moves into the layer's mask as a white filled shape, a black mask is
+  made when there is none; it stays editable there, with Expand, Feather and Invert).
+- **Snapping** (the magnet, Shift+Tab): path points also snap to the other paths' points, and line up with them across or
+  down, with blue guide lines.
+
+## SVG decals
+
+**File › Import SVG as a decal…**, the decal tool's *Import SVG…*, or drop an .svg on the model. The vector is drawn at
+4096 px (crisp on a 4K texture) and kept with the decal: **SVG colors** in its Properties lists every color it uses, and each
+can be swapped (the picture is drawn again; one undo step).
 
 ## Brush shapes
 

@@ -46,6 +46,9 @@ vec4 applyStroke(vec4 o, float k, int mode, vec4 val){
   if(mode==0){ float a = k + o.a*(1.0-k); vec3 c = a>1e-4 ? (val.rgb*k + o.rgb*o.a*(1.0-k))/a : val.rgb; return vec4(c,a); }
   if(mode==1) return vec4(o.rgb, o.a*(1.0-k));
   if(mode==2){ float m = mix(o.r,1.0,k); return vec4(m,m,m,1.0); }
+  // vector booleans for paths: 4 intersect (keeps what is under the path), 5 exclude (either, not both)
+  if(mode==4) return vec4(o.rgb, o.a*k);
+  if(mode==5){ float a = o.a*(1.0-k) + k*(1.0-o.a); vec3 c = a>1e-4 ? (o.rgb*o.a*(1.0-k) + val.rgb*k*(1.0-o.a))/a : val.rgb; return vec4(c,a); }
   float m = mix(o.r,0.0,k); return vec4(m,m,m,1.0);
 }`;
 

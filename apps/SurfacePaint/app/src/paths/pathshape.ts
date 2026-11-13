@@ -15,12 +15,17 @@ import { path, Anchor } from '../painting/stroke';
 import { bus } from '../util';
 
 const DEG = Math.PI / 180;
-export interface Arc { c: THREE.Vector3; ex: THREE.Vector3; ey: THREE.Vector3; start: number; sweep: number; rev: boolean }
+/** An arc, or (with `kind`) a vector shape drawn the same way: center + axis vectors on the surface. Shapes are
+ *  closed: rectangle (corners at ±ex ±ey), ellipse, polygon (`sides`, a point up), star (`sides` points, inner points at
+ *  `inner` × the radius); `round` rounds every corner (0…1 of the shorter neighboring side), `rot` turns it (degrees). */
+export type ShapeKind = 'arc' | 'rect' | 'ellipse' | 'polygon' | 'star';
+export interface Arc { c: THREE.Vector3; ex: THREE.Vector3; ey: THREE.Vector3; start: number; sweep: number; rev: boolean; kind?: ShapeKind; sides?: number; inner?: number; round?: number; rot?: number }
+export const isShape = (a: Arc | null) => !!a && !!a.kind && a.kind !== 'arc';
 export const arcOf = (A: Anchor[] = path.anchors): Arc | null => (A as any)?.arc || null;
-export const cloneArc = (a: Arc | null): Arc | null => (a ? { c: a.c.clone(), ex: a.ex.clone(), ey: a.ey.clone(), start: a.start, sweep: a.sweep, rev: a.rev } : null);
+export const cloneArc = (a: Arc | null): Arc | null => (a ? { c: a.c.clone(), ex: a.ex.clone(), ey: a.ey.clone(), start: a.start, sweep: a.sweep, rev: a.rev, kind: a.kind, sides: a.sides, inner: a.inner, round: a.round, rot: a.rot } : null);
 export function setArc(A: Anchor[], a: Arc | null) { if (a) (A as any).arc = a; else delete (A as any).arc; }
-export const arcJSON = (a: Arc | null) => (a ? { c: a.c.toArray(), ex: a.ex.toArray(), ey: a.ey.toArray(), start: a.start, sweep: a.sweep, rev: a.rev } : undefined);
-export const arcFromJSON = (j: any): Arc | null => (j ? { c: new THREE.Vector3().fromArray(j.c), ex: new THREE.Vector3().fromArray(j.ex), ey: new THREE.Vector3().fromArray(j.ey), start: +j.start || 0, sweep: +j.sweep || 360, rev: !!j.rev } : null);
+export const arcJSON = (a: Arc | null) => (a ? { c: a.c.toArray(), ex: a.ex.toArray(), ey: a.ey.toArray(), start: a.start, sweep: a.sweep, rev: a.rev, kind: a.kind, sides: a.sides, inner: a.inner, round: a.round, rot: a.rot } : undefined);
+export const arcFromJSON = (j: any): Arc | null => (j ? { c: new THREE.Vector3().fromArray(j.c), ex: new THREE.Vector3().fromArray(j.ex), ey: new THREE.Vector3().fromArray(j.ey), start: +j.start || 0, sweep: +j.sweep || 360, rev: !!j.rev, kind: j.kind, sides: j.sides, inner: j.inner, round: j.round, rot: j.rot } : null);
 export const arcNormal = (a: Arc) => a.ex.clone().cross(a.ey).normalize();
 
 /** Closest point on the surface (model space) and its face normal. */
@@ -32,9 +37,42 @@ export function snapSurf(p: THREE.Vector3) {
   return { p: (res.point as THREE.Vector3).clone(), n: b.sub(a).cross(c.sub(a)).normalize() };
 }
 
-/** Rebuild an arc path's points from its arc (closed when it is a full ellipse). */
+/** A shape's outline in its own unit square (−1…1), corners rounded when asked. */
+function shapeOutline(a: Arc): { u: number; v: number; sharp: boolean }[] {
+  const k = a.kind!; const n = Math.max(3, Math.round(a.sides || (k === 'star' ? 5 : 6)));
+  if (k === 'ellipse') return Array.from({ length: 24 }, (_, i) => { const t = (i / 24) * Math.PI * 2; return { u: Math.cos(t), v: Math.sin(t), sharp: false }; });
+  let V: [number, number][];
+  if (k === 'rect') V = [[-1, 1], [1, 1], [1, -1], [-1, -1]];
+  else {
+    const m = k === 'star' ? n * 2 : n; const inner = Math.max(0.05, Math.min(1, a.inner ?? 0.45));
+    V = Array.from({ length: m }, (_, i) => { const t = Math.PI / 2 - (i / m) * Math.PI * 2; const r = k === 'star' && i % 2 ? inner : 1; return [Math.cos(t) * r, Math.sin(t) * r] as [number, number]; });
+  }
+  const rot = ((a.rot || 0) * Math.PI) / 180;
+  if (rot) V = V.map(([u, v]) => [u * Math.cos(rot) - v * Math.sin(rot), u * Math.sin(rot) + v * Math.cos(rot)]);
+  const rd = Math.max(0, Math.min(1, a.round || 0));
+  if (rd < 1e-3) return V.map(([u, v]) => ({ u, v, sharp: true }));
+  // each corner becomes a short curve (a quadratic from the two edge points through the corner)
+  const out: { u: number; v: number; sharp: boolean }[] = []; const N = V.length; const STEPS = 6;
+  for (let i = 0; i < N; i++) {
+    const P = V[(i - 1 + N) % N], C = V[i], Q = V[(i + 1) % N];
+    const lp = Math.hypot(P[0] - C[0], P[1] - C[1]), lq = Math.hypot(Q[0] - C[0], Q[1] - C[1]); const r = (rd * Math.min(lp, lq)) / 2;
+    const A0 = [C[0] + ((P[0] - C[0]) / lp) * r, C[1] + ((P[1] - C[1]) / lp) * r], B0 = [C[0] + ((Q[0] - C[0]) / lq) * r, C[1] + ((Q[1] - C[1]) / lq) * r];
+    for (let s = 0; s <= STEPS; s++) { const t = s / STEPS, w = 1 - t; out.push({ u: w * w * A0[0] + 2 * w * t * C[0] + t * t * B0[0], v: w * w * A0[1] + 2 * w * t * C[1] + t * t * B0[1], sharp: true }); }
+  }
+  return out;
+}
+/** Rebuild an arc path's points from its arc (closed when it is a full ellipse), or a shape's from its settings. */
 export function regenArc(A: Anchor[] = path.anchors, emit = true) {
   const a = arcOf(A); if (!a) return;
+  if (isShape(a)) {
+    const nrm = arcNormal(a); const pts: Anchor[] = [];
+    for (const o of shapeOutline(a)) { const p = a.c.clone().addScaledVector(a.ex, o.u).addScaledVector(a.ey, o.v); const sn = snapSurf(p); pts.push({ p: sn ? sn.p : p, n: sn ? sn.n : nrm.clone(), sharp: o.sharp }); }
+    if (a.rev) pts.reverse();
+    A.length = 0; A.push(...pts);
+    if (A === path.anchors && !S.path.closed) S.path.closed = true;
+    if (emit) bus.emit('path');
+    return;
+  }
   a.sweep = Math.max(1, Math.min(360, a.sweep));
   const full = a.sweep >= 359.5; const K = full ? 24 : Math.max(2, Math.ceil(a.sweep / 15));
   const nrm = arcNormal(a); const pts: Anchor[] = [];
@@ -130,7 +168,7 @@ function arcParam(a: Arc, p: THREE.Vector3) {
 /** Dragging one of an arc's points: the end points open / close it, the others resize it. */
 export function arcDragPoint(idx: number, p: THREE.Vector3) {
   const a = arcOf(); if (!a) return;
-  const n = path.anchors.length; const full = a.sweep >= 359.5;
+  const n = path.anchors.length; const full = a.sweep >= 359.5 || isShape(a);
   const first = a.rev ? n - 1 : 0, last = a.rev ? 0 : n - 1;
   const { deg, k } = arcParam(a, p);
   if (!full && idx === first) {
