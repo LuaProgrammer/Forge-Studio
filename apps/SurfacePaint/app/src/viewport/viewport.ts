@@ -17,6 +17,7 @@ import { renderer, fsCam, makeRT, readRT, pass as gpuPass } from '../gl/gpu';
 import { matInspect, mat2D, matCopy } from '../gl/shaders';
 import { S, Ch, allLayers, activeLayer, appBusy, type Layer } from '../core/state';
 import { partNameOfFace, facesOfPart, partOn, togglePart, soloPart } from '../layers/geomask';
+import { HIDDEN, partOfFace, facesOfName, togglePartHidden, isolatePart } from './hideparts';
 import { syncMultiEdit } from '../layers/layers';
 import '../decals/decals';
 import { initDecalTool, decalDown, decalMove, decalUp, decalHandleAt, depthArrowsView } from '../decals/decaltool';
@@ -30,7 +31,7 @@ import { pathEdit, flushPathRenders, syncSelectedPath, layerPaths, selectPath, m
 import { M, modelScale, uvLineGeometry } from '../core/model';
 import { composite } from '../layers/compositor';
 import { updateThumbs } from '../layers/layers';
-import { applyPath, live, flushDabs, raycastAt, worldPerPixel, symVariants, beginStroke, endStroke, strokeStart, strokeTo, drag, pathDabs, straightLine, path, pathCurve, pathSegments, pathSnap, commitPathEdit, Anchor, polyFacesAt, polyFillFaces, gradientFill, rayPlaneAt, facesGeometry, pickAt, readAt, dab2D, pickHook, polyFacesFrom, faceAtUV, facesUVGeometry, edgeDistUV, polyInfo, stampTangent, PT, facesInScreenShape, withSymmetryFaces, brushLocalR, brushUVR } from '../painting/stroke';
+import { applyPath, live, flushDabs, raycastAt, worldPerPixel, symVariants, beginStroke, endStroke, strokeStart, strokeTo, drag, pathDabs, straightLine, path, pathCurve, pathSegments, pathSnap, commitPathEdit, Anchor, polyFacesAt, polyFillFaces, gradientFill, rayPlaneAt, colorFill, facesGeometry, pickAt, readAt, dab2D, pickHook, polyFacesFrom, faceAtUV, facesUVGeometry, edgeDistUV, polyInfo, stampTangent, PT, facesInScreenShape, withSymmetryFaces, brushLocalR, brushUVR } from '../painting/stroke';
 import { getTex } from '../core/textures';
 import { xsel, xformHit, xformStart, xformMove, xformEnd, drawXform, clearXform, XF_CURSOR, arcOf, arcDragPoint, moveArcBy, newArcAt, setArc, regenArc, arcFromScreenBox } from '../paths/pathshape';
 
@@ -546,7 +547,31 @@ function geoClick(x: number, y: number, shift: boolean) {
   geoKey = ''; geoHover(x, y);
 }
 bus.on('geo', () => { geoKey = ''; });
-bus.on('tool', () => { pathHover.anchor = -1; pathHover.seg = -1; pathHover.at = null; pathHover.other = null; previewAt = null; if (canvas) canvas.style.cursor = S.tool === 'path' ? PEN : ''; showPolyFaces(null); polyHoverKey = ''; geoKey = ''; showTip(null); rebuildPathVisual(); });
+function colorFillAt(uv: THREE.Vector2, erase: boolean) {
+  if (!activeLayer()) { toast('Select a layer first.'); return; }
+  if (!colorFill(uv, erase)) toast('Nothing matched there.');
+}
+// ---------------------------------------------------------------- Hide parts tool: hover a part, click hides it (view only)
+let hideKey = '';
+function hidePartUnder(x: number, y: number): string | null {
+  const { r2 } = rects();
+  if (inRect(r2, x, y)) { const uv = screenToUV(x, y); const f = uv ? faceAtUV(uv.u, uv.v) : -1; return f >= 0 ? partOfFace(f) : null; }
+  const hit = raycastAt(x, y); return hit ? partOfFace(hit.face) : null;
+}
+function hideHover(x: number, y: number) {
+  if (S.tool !== 'hide' || S.mode === 'bake') { if (hideKey) { hideKey = ''; showPolyFaces(null); showTip(null); } return; }
+  const name = hidePartUnder(x, y);
+  if (name) showTip(HIDDEN.has(name) ? `${name} (hidden in the 3D view) · click to show it` : `${name} · click to hide it · Shift+click: only this part`, x, y); else showTip(null);
+  if ((name || '') === hideKey) return; hideKey = name || '';
+  showPolyFaces(name && !HIDDEN.has(name) ? facesOfName(name) : null, true);
+}
+function hideClick(x: number, y: number, shift: boolean) {
+  const name = hidePartUnder(x, y); if (!name) return;
+  if (shift) isolatePart(name); else togglePartHidden(name);
+  hideKey = '-'; hideHover(x, y);
+}
+bus.on('hidden-parts', () => { hideKey = '-'; });
+bus.on('tool', () => { pathHover.anchor = -1; pathHover.seg = -1; pathHover.at = null; pathHover.other = null; previewAt = null; if (canvas) canvas.style.cursor = S.tool === 'path' ? PEN : ''; showPolyFaces(null); polyHoverKey = ''; geoKey = ''; hideKey = ''; showTip(null); rebuildPathVisual(); });
 bus.on('paths', () => rebuildPathVisual());
 function applyPrefColors() { lineFront.color.set(PREFS.pathColor); anchorMat.color.set(PREFS.pointColor || PREFS.pathColor); wireMat.opacity = PREFS.wireOpacity; wireMat.color.set(PREFS.wireColor || '#0b0b0b');
   if (v2.lines) { const lm = v2.lines.material as THREE.LineBasicMaterial; lm.color.set(PREFS.uvColor || '#ffffff'); lm.opacity = PREFS.uvOpacity ?? 0.22; }
@@ -938,6 +963,8 @@ function onPointerDownCapture(e: PointerEvent) {
     if (e.button === 0 && !e.altKey && S.mode !== 'bake' && S.tool === 'decal' && decalDown(e.clientX, e.clientY)) { gesture = { kind: 'decal', id: e.pointerId }; return; }
     // Alt + left drag turns the 2D view (Shift: 15° steps); the frame button straightens it again
     if (e.button === 0 && e.altKey) { const st = rotStart(v2, r2!, e.clientX, e.clientY); gesture = { kind: 'rot2d', id: e.pointerId, x: e.clientX, y: e.clientY, v: st.rot, v2: st.a }; canvas.style.cursor = 'grabbing'; return; }
+    if (e.button === 0 && !e.altKey && S.mode !== 'bake' && S.tool === 'cfill' && M.model) { colorFillAt(new THREE.Vector2(uv.u, uv.v), e.shiftKey); gesture = { kind: 'pan2d', id: e.pointerId, x: e.clientX, y: e.clientY }; return; }
+    if (e.button === 0 && !e.altKey && S.mode !== 'bake' && S.tool === 'hide' && M.model) { hideClick(e.clientX, e.clientY, e.shiftKey); gesture = { kind: 'pan2d', id: e.pointerId, x: e.clientX, y: e.clientY }; return; }
     if (e.button === 0 && !e.altKey && S.mode !== 'bake' && S.tool === 'geo' && M.model) { geoClick(e.clientX, e.clientY, e.shiftKey); gesture = { kind: 'pan2d', id: e.pointerId, x: e.clientX, y: e.clientY }; return; }
     if (e.button === 0 && !e.altKey && S.mode !== 'bake' && S.tool === 'poly' && M.model) {
       const f = faceAtUV(uv.u, uv.v);
@@ -1073,6 +1100,10 @@ function onPointerDown(e: PointerEvent) {
     gesture = { kind: 'gradient', id: e.pointerId }; canvas.setPointerCapture(e.pointerId);
   } else if (tool === 'picker') {
     const hit = raycastAt(x, y); if (hit && hit.uv) { pickAt(hit.uv); bus.emit('set-tool', 'brush'); }
+  } else if (tool === 'cfill') {
+    const hit = raycastAt(x, y); if (hit?.uv) colorFillAt(hit.uv, e.shiftKey);
+  } else if (tool === 'hide') {
+    hideClick(x, y, e.shiftKey);
   } else if (tool === 'geo') {
     geoClick(x, y, e.shiftKey);
   } else if (tool === 'sun') {
@@ -1194,7 +1225,7 @@ function onPointerMove(e: PointerEvent) {
   }
   // snapping on: show where a click would land
   if (e.buttons === 0) { if (S.snap.on && (BRUSH_TOOLS.includes(S.tool) || S.tool === 'path' || S.tool === 'decal')) snapScreen(e.clientX, e.clientY); else hideSnapDot(); }
-  if (e.buttons === 0) { updateCursor(e.clientX, e.clientY); moveCursor2D(e.clientX, e.clientY); if (S.tool === 'path') { setPathHover(e.clientX, e.clientY); pathTip(e.clientX, e.clientY, e.altKey); } polyHover(e.clientX, e.clientY); geoHover(e.clientX, e.clientY); if (S.tool === 'decal') { if (gizmoHover(e.clientX, e.clientY)) canvas.style.cursor = 'pointer'; else decalMove(e.clientX, e.clientY, e); } }
+  if (e.buttons === 0) { updateCursor(e.clientX, e.clientY); moveCursor2D(e.clientX, e.clientY); if (S.tool === 'path') { setPathHover(e.clientX, e.clientY); pathTip(e.clientX, e.clientY, e.altKey); } polyHover(e.clientX, e.clientY); geoHover(e.clientX, e.clientY); hideHover(e.clientX, e.clientY); if (S.tool === 'decal') { if (gizmoHover(e.clientX, e.clientY)) canvas.style.cursor = 'pointer'; else decalMove(e.clientX, e.clientY, e); } }
 }
 function onPointerUp(e: PointerEvent) {
   orbiting = false; controls.enabled = true;

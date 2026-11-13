@@ -54,6 +54,7 @@ import { clipboardInfo } from '../layers/multi';
 import { DEC } from '../decals/decals';
 import { registerCommands, dispatch } from './shortcuts';
 import { workspaceTabs, tabHooks } from './wstabs';
+import { HIDDEN, showAllParts, invertHidden } from '../viewport/hideparts';
 import { openPalette, paletteSources } from './palette';
 import { decalKey } from '../decals/decaltool';
 import { toast } from './toast';
@@ -66,6 +67,8 @@ const TOOLS: { id: ToolId; icon: string; label: string; keys: string }[] = [
   { id: 'decal', icon: 'decal', label: 'Decals and text', keys: '5 or D' }, { id: 'sun', icon: 'sun', label: 'Sun light: click where the sun should shine', keys: '6 or U' }, { id: 'geo', icon: 'geomask', label: 'Geometry mask', keys: '7 or K' },
   { id: 'stencil', icon: 'projection', label: 'Projection: paint an image through the brush', keys: '8 or J' }, { id: 'clone', icon: 'clone', label: 'Clone: Ctrl+click a source, then paint', keys: '9 or O' },
   { id: 'smudge', icon: 'smudge', label: 'Smudge: smear the paint', keys: '0 or N' }, { id: 'particle', icon: 'particle', label: 'Particle brush', keys: 'Q' },
+  { id: 'cfill', icon: 'cfill', label: 'Fill by color: click a color to fill everywhere it is', keys: 'V' },
+  { id: 'hide', icon: 'eyeOff', label: 'Hide parts: click a part to hide it · Alt+H shows all', keys: 'Y' },
   { id: 'gradient', icon: 'gradtool', label: 'Gradient: drag across the model', keys: 'T' },
   { id: 'picker', icon: 'picker', label: 'Material picker', keys: 'I' },
 ];
@@ -191,11 +194,21 @@ export function buildApp(root: HTMLElement) {
   bus.on('gizmo', () => { if (S.tool === 'decal') buildToolprops(toolprops); });
   bus.on('sun', () => refreshWidgets());
   for (const ev of ['geo', 'layers', 'texset-switch']) bus.on(ev, () => { if (S.tool === 'geo') buildToolprops(toolprops); });
+  bus.on('hidden-parts', () => { if (S.tool === 'hide') buildToolprops(toolprops); });
   bus.on('display', () => { buildVpBars(vpBars); buildToolprops(toolprops); });
   bus.on('project', () => buildToolprops(toolprops));
   bus.on('nav', () => buildVpBars(vpBars));
   bus.on('tool', () => buildVpBars(vpBars));
   bus.on('viewrects', () => placeVpBars(vpBars));
+  // Hide parts: a chip over the 3D view while anything is hidden, whatever the tool (click: show everything)
+  const hideChip = h('button.vp-hidechip', { type: 'button', hidden: true, onclick: () => showAllParts() });
+  viewport.append(hideChip);
+  bus.on('hidden-parts', () => {
+    hideChip.hidden = !HIDDEN.size;
+    hideChip.innerHTML = icon('eyeOff', 13) + `<span>${HIDDEN.size} part${HIDDEN.size === 1 ? '' : 's'} hidden</span><b>Show all</b><kbd>Alt+H</kbd>`;
+    hideChip.title = 'Hidden: ' + [...HIDDEN].join(', ') + '\nClick (or Alt+H) to show every part';
+    placeVpBars(vpBars);
+  });
   window.addEventListener('resize', () => placeVpBars(vpBars));
   bus.on('server', (on: boolean) => { if (!on) toast('Lost the connection to the SurfacePaint server. Saving and exports will download instead until it is back.', 'bad', undefined, 8000); buildStatus(status); });
   buildVpBars(vpBars);
@@ -422,6 +435,13 @@ function buildToolprops(el: HTMLElement) {
       }
       el.append(h('span.dim.tp-hint', { text: !DEC.sel ? 'Click the model or the 2D view to place one' : d3 && GZ.mode !== 'surface' ? 'Drag the gizmo’s arrows, rings or handles · Shift snaps · click off the decal to let go' : 'Drag inside to move · corners scale (Shift: free, Alt: from center) · just outside a corner rotates' }));
       if (DEC.sel) el.append(h('button.btn.small.ibtn', { type: 'button', html: icon('bake', 14) + '<span>Bake into layer</span>', onclick: () => C.bakeSelectedDecal() }), h('button.btn.small.ibtn', { type: 'button', html: icon('check', 14) + '<span>Done</span>', onclick: () => C.deselectDecal() }));
+    } else if (S.tool === 'cfill') {
+      el.append(slider({ label: 'Tolerance', min: 0, max: 100, step: 0.5, compact: true, def: S0.cfill.tol, get: () => S.cfill.tol, set: (v) => (S.cfill.tol = v), fmt: (v) => v + '%' }),
+        seg([{ v: 'false', l: 'All' }, { v: 'true', l: 'Connected' }], () => String(S.cfill.contig), (v) => { S.cfill.contig = v === 'true'; bus.emit('layer-props'); }));
+    } else if (S.tool === 'hide') {
+      el.append(h('span.dim.tp-hint', { text: HIDDEN.size ? `${HIDDEN.size} part${HIDDEN.size === 1 ? '' : 's'} hidden · click parts to hide them` : 'Click parts to hide them from the view' }),
+        h('button.btn.small', { type: 'button', text: 'Show all', disabled: !HIDDEN.size, title: 'Alt+H', onclick: () => showAllParts() }),
+        h('button.btn.small', { type: 'button', text: 'Invert', onclick: () => invertHidden() }));
     } else if (S.tool === 'geo') {
       const L = activeLayer(); const off = L ? hiddenParts(L).length : 0;
       el.append(h('span.dim.tp-hint', { text: L ? `${L.name}: ${off ? off + ' of ' + setParts().length + ' parts hidden' : 'reaches every part'} · click parts to hide or show it there` : 'Select a layer or folder' }),
@@ -573,6 +593,8 @@ function placeVpBars(el: HTMLElement) {
   // the channel bar at the top center of each view (like Substance), the drop hints in the 3D view's corner
   const put = (bar: HTMLElement | null, r: DOMRect | null) => { if (!bar) return; bar.hidden = !r; if (r) { bar.style.left = Math.max(r.left - base.left + 6, r.left - base.left + r.width / 2 - bar.offsetWidth / 2) + 'px'; bar.style.top = r.top - base.top + 6 + 'px'; } };
   put(el.querySelector('.v3'), r3); put(el.querySelector('.v2'), r2);
+  const chip = vp.querySelector('.vp-hidechip') as HTMLElement | null;
+  if (chip && !chip.hidden && r3) { chip.style.left = r3.left - base.left + 10 + 'px'; chip.style.top = r3.top - base.top + 40 + 'px'; }
   const hint = el.querySelector('.vp-drophint') as HTMLElement | null;
   if (hint) { hint.hidden = !r3 || S.mode === 'bake'; if (r3) { hint.style.left = r3.left - base.left + 8 + 'px'; hint.style.top = r3.bottom - base.top - hint.offsetHeight - 30 + 'px'; } }
   let div = el.querySelector('.vp-div') as HTMLElement | null;
@@ -588,6 +610,8 @@ function buildIconbar(el: HTMLElement) {
 
 function renderHint(el: HTMLElement) {
   const hints: Record<ToolId, string> = {
+    cfill: 'Click a color on the model or the 2D view: every texel close to it takes the material · Shift+click erases',
+    hide: 'Click a part to hide it · Shift+click: only this part · Alt+H shows every part',
     gradient: 'Drag across the model: the material fades from the start to the end · Shift erases · Ctrl snaps the angle',
     brush: 'Left drag paints · Shift+drag draws a straight line (15° steps, Ctrl: any angle) · Shift+click: line from the last stroke · Right drag or Alt+left orbits · [ ] size',
     eraser: 'Left drag erases · Right drag or Alt+left orbits · Middle drag pans',
@@ -768,7 +792,8 @@ function setupShortcuts(canvas: HTMLCanvasElement) {
     { id: 'layer.delete', label: 'Delete layer', group: 'Layers', keys: ['Delete'], run: () => C.deleteSelected(), when: () => paint() && S.tool !== 'path' && S.tool !== 'decal' },
     tool('brush', 'Paint', ['1', 'B']), tool('eraser', 'Eraser', ['2', 'E']), tool('path', 'Path', ['3', 'P']), tool('poly', 'Polygon fill', ['4', 'G']),
     tool('decal', 'Decals and text', ['5']), tool('sun', 'Sun light', ['6', 'U']), tool('geo', 'Geometry mask', ['7', 'K']), tool('picker', 'Material picker', ['I']),
-    tool('stencil', 'Projection', ['8', 'J']), tool('clone', 'Clone', ['9', 'O']), tool('smudge', 'Smudge', ['0', 'N']), tool('particle', 'Particle brush', ['Q']), tool('gradient', 'Gradient', ['T']),
+    tool('stencil', 'Projection', ['8', 'J']), tool('clone', 'Clone', ['9', 'O']), tool('smudge', 'Smudge', ['0', 'N']), tool('particle', 'Particle brush', ['Q']), tool('gradient', 'Gradient', ['T']), tool('hide', 'Hide parts', ['Y']), tool('cfill', 'Fill by color', ['V']),
+    { id: 'view.showparts', label: 'Show hidden parts', group: 'View', keys: ['Alt+H'], run: () => showAllParts(), when: paint },
     { id: 'brush.smaller', label: 'Brush smaller', group: 'Tools', keys: ['['], run: () => { S.brush.size = clamp(Math.round(S.brush.size / 1.15), 2, 400); refreshWidgets(); } },
     { id: 'brush.bigger', label: 'Brush bigger', group: 'Tools', keys: [']'], run: () => { S.brush.size = clamp(Math.round(S.brush.size * 1.15), 2, 400); refreshWidgets(); } },
     { id: 'brush.maskswap', label: 'Swap mask paint black / white', group: 'Tools', keys: ['X'], run: () => { S.brush.maskValue = 1 - S.brush.maskValue; bus.emit('brush-material'); refreshWidgets(); }, when: paint },

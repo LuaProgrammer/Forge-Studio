@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { S, PaintLayer, PathStroke, Ch, PAINT_CH, BrushMaterial, allLayers, Layer, MaskEffect, activeLayer, activeEffect } from '../core/state';
 import { RES, layerRT, uvMesh, depthScene, depthMesh, requestRender } from '../core/core';
 import { makeRT, pass, renderUV, renderer, RT, FLOAT_OK, HF } from '../gl/gpu';
-import { matDecal, matDecalApply, matDecalBump, matDepth, matCommit } from '../gl/shaders';
+import { matDecal, matDecalApply, matDecalBump, matDepth, matCommit, HIDE_U } from '../gl/shaders';
 import { M, ensureAdjacency } from '../core/model';
 import { getTex } from '../core/textures';
 import { chValue, pathCurve } from '../painting/stroke';
@@ -341,7 +341,7 @@ function projectorDepth(c: THREE.Vector3, n: THREE.Vector3, b: THREE.Vector3, hw
   ortho.position.copy(c).addScaledVector(n, reach); ortho.up.copy(b); ortho.lookAt(c); ortho.updateProjectionMatrix(); ortho.updateMatrixWorld();
   depthMesh.matrix.identity(); depthMesh.matrixWorldNeedsUpdate = true; depthMesh.updateMatrixWorld(true);
   matDepth.uniforms.uFar.value = ortho.far; matDepth.uniforms.uRefl.value.identity();
-  renderer.setRenderTarget(depthRT); renderer.setClearColor(0xffffff, 1); renderer.clear(); renderer.render(depthScene, ortho); renderer.setClearColor(0x000000, 0); renderer.setRenderTarget(null);
+  renderer.setRenderTarget(depthRT); renderer.setClearColor(0xffffff, 1); renderer.clear(); const hideOn = HIDE_U.uHideOn.value; HIDE_U.uHideOn.value = 0; renderer.render(depthScene, ortho); HIDE_U.uHideOn.value = hideOn; renderer.setClearColor(0x000000, 0); renderer.setRenderTarget(null);
   return depthRT;
 }
 /** Render one decal's coverage (+color) into `target`. Returns false while its picture loads. */

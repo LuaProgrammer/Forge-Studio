@@ -1,3 +1,4 @@
+import * as HideParts from './viewport/hideparts';
 // SurfacePaint entry point.
 import * as PMAT from './proc/procmat';
 import * as MATLAB from './proc/matlab';
@@ -91,6 +92,6 @@ async function boot() {
   startWatcher();
   startAutosave(4);
   window.addEventListener('beforeunload', (e) => { if (S.dirty) { e.preventDefault(); e.returnValue = ''; } });
-  (window as any).__sp = { ENG: Engine, UI: { toast: Toast.toast, openPalette: Palette.openPalette, WS: WsTabs }, LIGHT, setPrefs, PMAT, MATLAB, CamP, PrevM, S, library, M, history, H, G: () => G, readRT, R: renderer, C: Cmd, Bake, Proj, MeshIO, meshMaps, TS, Paths, Stroke, Viewport, Multi, Lmod, DEC, DecDbg, decalScreen: _decalScreen, depthScreen: _depthScreen, Geo, Dock: { applyWorkspace }, Exp: { exportMapCanvas, canvasBlob, nativeEncode }, Sets: { switchSet }, PathShape, arcPlace, PP, FX, FXT, SYM, PROC, THREE, modelMesh, bus, inkStats, Masks: { evalMask, warm: warmGenerators }, GZM, Smart: { smartFromLayer, applySmart }, Comp: { composite: compositeNow, stats: belowStats, markAll: markAllNow } };
+  (window as any).__sp = { Hide: HideParts, ENG: Engine, UI: { toast: Toast.toast, openPalette: Palette.openPalette, WS: WsTabs }, LIGHT, setPrefs, PMAT, MATLAB, CamP, PrevM, S, library, M, history, H, G: () => G, readRT, R: renderer, C: Cmd, Bake, Proj, MeshIO, meshMaps, TS, Paths, Stroke, Viewport, Multi, Lmod, DEC, DecDbg, decalScreen: _decalScreen, depthScreen: _depthScreen, Geo, Dock: { applyWorkspace }, Exp: { exportMapCanvas, canvasBlob, nativeEncode }, Sets: { switchSet }, PathShape, arcPlace, PP, FX, FXT, SYM, PROC, THREE, modelMesh, bus, inkStats, Masks: { evalMask, warm: warmGenerators }, GZM, Smart: { smartFromLayer, applySmart }, Comp: { composite: compositeNow, stats: belowStats, markAll: markAllNow } };
 }
 boot().catch((e) => { console.error(e); fatal(e?.message || String(e)); });

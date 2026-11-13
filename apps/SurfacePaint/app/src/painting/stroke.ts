@@ -2,11 +2,11 @@
 import * as THREE from 'three';
 import { S, Ch, PAINT_CH, activeLayer, activeEffect, Layer, MaskEffect, PaintLayer, allLayers } from '../core/state';
 import { TS } from '../layers/sets';
-import { G, RES, view, modelMesh, modelGroup, uvMesh, subsetMesh, depthScene, depthMesh, markDirty, requestRender, layerRT } from '../core/core';
-import { renderer, makeRT, renderUV, pass, FLOAT_OK, RT, HF } from '../gl/gpu';
+import { G, RES, view, modelMesh, modelGroup, uvMesh, subsetMesh, depthScene, depthMesh, markDirty, requestRender, layerRT, meshMaps } from '../core/core';
+import { renderer, makeRT, renderUV, pass, readRT, FLOAT_OK, RT, HF } from '../gl/gpu';
 import { matDab2D, MAXD2, dab2Arr, matStencilUV, matSmudge, matCopy, matDilate } from '../gl/shaders';
 import { matDabN, matCovNormal, matDab2DN } from '../gl/shaders';
-import { matDab, matCommit, matDepth, matSolidUV, matGradUV, matPick, MAXD, dabArr, dabNArr, dabTArr, matMask, uvMat, ACCUM } from '../gl/shaders';
+import { matDab, matCommit, matDepth, matSolidUV, matGradUV, matColorSim, matPickA, matPick, MAXD, dabArr, dabNArr, dabTArr, matMask, uvMat, ACCUM } from '../gl/shaders';
 import { M, modelScale, ensureAdjacency } from '../core/model';
 import { PREFS } from '../core/prefs';
 import { fillRT, layerChannels, newMask, newEffect, layerChange, markMaskDirty } from '../layers/layers';
@@ -14,7 +14,8 @@ import { pushHistory, history, H, structEntry, beginGroup, endGroup } from '../c
 import { getTex, texError } from '../core/textures';
 import { bus, clamp, hexToRgb, rgbToHex } from '../util';
 import { toast } from '../ui/toast';
-import { geoCover, strokeGeoFlags } from '../layers/geomask';
+import { geoCover, strokeGeoFlags, hiddenCover } from '../layers/geomask';
+import { HIDDEN, faceHidden } from '../viewport/hideparts';
 import { spawnParticles } from './particlesim';
 
 /** Paint tool state that is not saved: the clone source (texture space) and the offset of an aligned clone. */
@@ -212,6 +213,7 @@ export function flushDabs() {
   if (!st || (!st.pending.length && !st.pending2.length)) return;
   if (st.smudge) fillRT(G.stroke, [0, 0, 0, 0]);
   if (st.pending2.length) {
+    setEdge(matDab2D.uniforms);
     const u2 = matDab2D.uniforms; u2.uHard.value = Math.min(0.97, S.brush.hardness); u2.uShape.value.set(Math.max(0.02, S.brush.stretch ?? 1), S.brush.skew ?? 0, (S.brush.angle * Math.PI) / 180);
     u2.uUseAlpha.value = st.alpha ? 1 : 0; u2.uAlpha.value = st.alpha; u2.uAlphaA.value = st.alphaA ? 1 : 0;
     for (let i = 0; i < st.pending2.length; i += MAXD2) {
@@ -236,6 +238,7 @@ export function flushDabs() {
     u.uShape.value.set(Math.max(0.02, S.brush.stretch ?? 1), S.brush.skew ?? 0);
     // geometry mask: dabs skip the triangles of parts this layer (or a folder around it) hides, so paint cannot bleed onto them
     const gf = strokeGeoFlags(st.layer); u.uHasGeo.value = gf ? 1 : 0; u.uGeoFlags.value = gf;
+    setEdge(u);
     const sc = S.brush.screen; const stex = sc.on && sc.url ? getTex(sc.url) : null;
     u.uScrOn.value = stex ? 1 : 0; u.uScr.value = stex; u.uScrScale.value = sc.scale; u.uScrInv.value = sc.invert ? 1 : 0;
     { const vr = view.rect3D(); const img: any = stex?.image; u.uScrAsp.value = (vr.width / Math.max(1, vr.height)) / (img ? img.width / Math.max(1, img.height) : 1); }
@@ -378,6 +381,7 @@ export function ensurePathErase(L: PaintLayer) {
 }
 /** The geometry mask a stroke on this layer obeys: its own, or the nearest folder's around it. */
 function strokeGeo(L: Layer) {
+  const v = hiddenCover(L); if (v) return v;   // parts hidden in the view take no paint either
   let X: Layer | null = L;
   while (X) { const c = geoCover(X); if (c) return c; X = parentOf(X); }
   return null;
@@ -423,13 +427,14 @@ const _ndc = new THREE.Vector2();
 export interface Hit { world: THREE.Vector3; local: THREE.Vector3; n: THREE.Vector3; uv: THREE.Vector2 | null; face: number; dist: number }
 /** Is this triangle in a texture set that is shown? (hidden sets are not there for the mouse or the brush) */
 export function faceShown(f: number) {
+  if (faceHidden(f)) return false;
   if (!TS.sets.some((t) => !t.visible)) return true;
   for (const t of TS.sets) if (f >= t.range.start && f < t.range.start + t.range.count) return t.visible;
   return true;
 }
 /** Ray hits on the model, nearest first, skipping hidden texture sets. */
 export function intersectShown(rc: THREE.Raycaster) {
-  if (!TS.sets.some((t) => !t.visible)) return rc.intersectObject(modelMesh, false);
+  if (!HIDDEN.size && !TS.sets.some((t) => !t.visible)) return rc.intersectObject(modelMesh, false);
   const fo = (rc as any).firstHitOnly; (rc as any).firstHitOnly = false;
   const hits = rc.intersectObject(modelMesh, false).filter((h) => faceShown(h.faceIndex!));
   (rc as any).firstHitOnly = fo; return hits.slice(0, 1);
@@ -1027,6 +1032,50 @@ export function gradientFill(a: THREE.Vector3, b: THREE.Vector3, erase: boolean)
   u.uFrom.value = G_.reverse ? to : from; u.uTo.value = G_.reverse ? from : to;
   for (const m of symVariants()) { u.uA.value.copy(a).applyMatrix4(m); u.uB.value.copy(b).applyMatrix4(m); renderUV(matGradUV, G.stroke, uvMesh, true); }
   live.stroke!.any = true; endStroke(erase ? 'gradient erase' : 'gradient');
+}
+/** Fill by color: every texel of the texture set whose color (or roughness / metallic) is close to the one at `uv`
+ *  takes the brush material (or the mask value); `contig` keeps it to the area connected to the click (in the texture). */
+/** Edge brush uniforms (brush and eraser strokes; off without a baked curvature map). */
+function setEdge(u: Record<string, THREE.IUniform>) {
+  const E = S.brush.edge; const cv = meshMaps.curvature;
+  const on = !!E?.on && !!cv && (S.tool === 'brush' || S.tool === 'eraser');
+  u.uEdgeOn.value = on ? 1 : 0; u.uCurvT.value = on ? cv!.texture : null;
+  if (!on) return;
+  const lo = (E.level / 100) * 0.6; u.uEdgeLo.value = lo; u.uEdgeHi.value = lo + Math.max(0.004, (E.soft / 100) * 0.4);
+  u.uEdgeMode.value = E.mode === 'cavities' ? 1 : E.mode === 'both' ? 2 : 0;
+}
+export function colorFill(uv: THREE.Vector2, erase: boolean): boolean {
+  const F = S.cfill; const L = activeLayer(); if (!L) return false;
+  const lrt = F.src === 'layer' && L.type === 'paint' ? (L as PaintLayer).rt[F.ch] : null;
+  const src = lrt || G.out[F.ch];
+  // the reference: the texel under the click
+  const px = new Uint8Array(4); const pk = matPickA.uniforms; pk.uSrc.value = src.texture; pk.uAt.value.copy(uv); pass(matPickA, pickRT);
+  renderer.readRenderTargetPixels(pickRT, 0, 0, 1, 1, px);
+  const u = matColorSim.uniforms; u.uRef.value.set(px[0] / 255, px[1] / 255, px[2] / 255, px[3] / 255);
+  u.uTol.value = F.tol / 100; u.uSoft.value = F.soft / 100; u.uMode.value = F.ch !== 'color' ? 2 : lrt ? 1 : 0; u.uSrc.value = src.texture;
+  let mask: THREE.DataTexture | null = null;
+  if (F.contig) {
+    // similarity everywhere, then a flood fill from the clicked texel (4 neighbors; stops at UV seams)
+    const tmp = makeRT(RES, RES); fillRT(tmp, [0, 0, 0, 0]); renderUV(matColorSim, tmp, uvMesh, true);
+    const d = readRT(tmp); tmp.dispose();
+    const N = RES; const sx = Math.min(N - 1, Math.max(0, Math.floor(uv.x * N))), sy = Math.min(N - 1, Math.max(0, Math.floor(uv.y * N)));
+    const out = new Uint8Array(N * N * 4); const seen = new Uint8Array(N * N); const q = new Int32Array(N * N);
+    let h = 0, t = 0; const s0 = sy * N + sx;
+    if (d[s0 * 4] > 127) { q[t++] = s0; seen[s0] = 1; }
+    while (h < t) {
+      const k = q[h++]; out[k * 4] = d[k * 4]; const x = k % N, y = (k - x) / N;
+      const nb = [x > 0 ? k - 1 : -1, x < N - 1 ? k + 1 : -1, y > 0 ? k - N : -1, y < N - 1 ? k + N : -1];
+      for (const j of nb) if (j >= 0 && !seen[j]) { seen[j] = 1; if (d[j * 4] > 0) { if (d[j * 4] > 127) q[t++] = j; else out[j * 4] = d[j * 4]; } }
+    }
+    if (!t) return false;
+    mask = new THREE.DataTexture(out, N, N, THREE.RGBAFormat); mask.needsUpdate = true;
+  }
+  if (!beginStroke(erase ? 'erase' : 'paint', { useDepth: false, alpha: false })) { mask?.dispose(); return false; }
+  if (mask) { u.uMode.value = 3; u.uSrc.value = mask; }
+  renderUV(matColorSim, G.stroke, uvMesh, true);
+  u.uSrc.value = null; mask?.dispose();
+  live.stroke!.any = true; endStroke(erase ? 'fill by color (erase)' : 'fill by color');
+  return true;
 }
 export function polyFillFaces(faces: Set<number>, erase: boolean) {
   if (!faces.size) return;

@@ -107,7 +107,7 @@ export interface FillLayer extends LayerBase {
 export interface FolderLayer extends LayerBase { type: 'folder'; children: Layer[]; open: boolean; passthrough: boolean }
 export type Layer = PaintLayer | FillLayer | FolderLayer;
 
-export type ToolId = 'brush' | 'eraser' | 'path' | 'poly' | 'gradient' | 'picker' | 'decal' | 'sun' | 'geo' | 'stencil' | 'clone' | 'smudge' | 'particle';
+export type ToolId = 'brush' | 'eraser' | 'path' | 'poly' | 'gradient' | 'cfill' | 'hide' | 'picker' | 'decal' | 'sun' | 'geo' | 'stencil' | 'clone' | 'smudge' | 'particle';
 export interface BrushAlpha { id: string; name: string; url: string; tex: THREE.Texture | null; useAlphaChannel: boolean; /** A procedural brush's settings (its url is "proc:…"). */ proc?: import('../painting/procbrush').ProcBrush }
 
 // ---------------------------------------------------------------- baking
@@ -126,6 +126,8 @@ export const S = {
     angle: 0, stretch: 1, skew: 0, angleJitter: 0, followPath: false, sizeJitter: 0, flowJitter: 0, posJitter: 0,
     /** Lazy mouse (D): the brush trails the cursor on a string this many pixels long. */
     lazy: false, lazyDist: 40,
+    /** Edge brush: paint only lands on edges / cavities of the baked curvature (level and softness in %). */
+    edge: { on: false, mode: 'edges' as 'edges' | 'cavities' | 'both', level: 10, soft: 20 },
     /** Stamp mode: one stamp per click (drag while pressed to size and turn it), for rivets, bolts and decals. */
     stamp: false,
     /** Height stamps: raised or sunk, and how deep (the height value they paint is 0.5 ± depth / 2). */
@@ -159,6 +161,8 @@ export const S = {
     crack: { type: 0, thick: 0.6, irr: 0.6, irrScale: 0.5, strat: 0.5, stratShift: 0, seed: 1 }, flipImg: false, tileScale: 1, maps: {} as Partial<Record<Ch, PathMap>>,
     textOn: false, textStyle: { text: 'Text along a path', font: 'Arial Black', bold: false, italic: false, color: '#ffffff', outline: 0, outlineColor: '#000000', spacing: 0, lineHeight: 1, align: 'center', arc: 0, offset: 0, flip: false, size: 4, fit: true } as TextStyle },
   /** Gradient tool: the brush material (or mask value) fading out along a dragged line. */
+  /** Fill by color: tolerance and softness in %, what is compared, contiguous (connected in the texture) or everywhere. */
+  cfill: { tol: 8, soft: 4, src: 'visible' as 'visible' | 'layer', ch: 'color' as 'color' | 'rough' | 'metal', contig: false },
   grad: { shape: 'linear' as 'linear' | 'radial' | 'reflected', reverse: false, smooth: false, from: 100, to: 0 },
   poly: { angle: 20, mode: 'face' as 'tri' | 'polygon' | 'loop' | 'face' | 'island' | 'element' | 'part', shape: 'click' as 'click' | 'rect' | 'lasso', visibleOnly: true },
   /** Projection tool: an image laid over the 3D view (center and size in view units, height = 1) and painted through. */
@@ -213,8 +217,8 @@ export const S = {
   mode: 'paint' as 'paint' | 'bake',
 };
 /** The settings as they start out: the defaults the reset arrows next to changed values go back to. */
-export const S0 = JSON.parse(JSON.stringify({ brush: { ...S.brush, alpha: null }, ch: S.ch, sym: S.sym, path: S.path, poly: S.poly, grad: S.grad, disp: S.disp, bake: { ...S.bake, hp: [] }, stencil: S.stencil, smudge: S.smudge, particle: S.particle })) as {
-  brush: typeof S.brush; ch: typeof S.ch; sym: typeof S.sym; path: typeof S.path; poly: typeof S.poly; grad: typeof S.grad; disp: typeof S.disp; bake: typeof S.bake; stencil: typeof S.stencil; smudge: typeof S.smudge; particle: typeof S.particle;
+export const S0 = JSON.parse(JSON.stringify({ brush: { ...S.brush, alpha: null }, ch: S.ch, sym: S.sym, path: S.path, poly: S.poly, grad: S.grad, cfill: S.cfill, disp: S.disp, bake: { ...S.bake, hp: [] }, stencil: S.stencil, smudge: S.smudge, particle: S.particle })) as {
+  brush: typeof S.brush; ch: typeof S.ch; sym: typeof S.sym; path: typeof S.path; poly: typeof S.poly; grad: typeof S.grad; cfill: typeof S.cfill; disp: typeof S.disp; bake: typeof S.bake; stencil: typeof S.stencil; smudge: typeof S.smudge; particle: typeof S.particle;
 };
 
 // ---------------------------------------------------------------- tree helpers

@@ -10,6 +10,7 @@ import { xfOf, xfIsIdentity, XF0, type LayerXf } from '../layers/layerxf';
 import { procDisplayUrl, isProc, procMaterial, procDef, procDefaults, procSize, type ProcSettings } from '../proc/procmat';
 import { S, S0, CH, Ch, CH_LABEL, CH_DOT, FillLayer, FolderLayer, Layer, MaskEffect, BLENDS, MASK_BLEND_MENU, maskBlendValue, EFFECT_LABEL, activeLayer, activeEffect, allLayers, findLayer, type PathMode } from '../core/state';
 import { markAll, meshMaps, G } from '../core/core';
+import { bakeSelected } from '../baking/bake';
 import { editLayer, commitParamEdit, channelHasMap, markMaskDirty, defaultFill, EFFECT_DEFAULTS, syncLayerTextures, channelMapUrl, colorLinkOf, fillColorHex } from '../layers/layers';
 const FILL0 = defaultFill();
 const PROJ0 = { scale: FILL0.scale, rotation: FILL0.rotation, offsetU: FILL0.offsetU, offsetV: FILL0.offsetV, sharpness: FILL0.sharpness };
@@ -36,6 +37,7 @@ import { DEC } from '../decals/decals';
 import { selectedLayers } from '../layers/multi';
 import { linkedInOtherSets } from '../layers/sets';
 import { geoSection } from '../layers/geopanel';
+import { hideSection } from './hidepanel';
 import { paintToolSections, screenStencilSection, pressureCurveEditor } from '../painting/painttools';
 import { cfxSections } from '../layers/cfxpanel';
 import { toneOf, TONE0, type LayerTone } from '../layers/contentfx';
@@ -62,14 +64,14 @@ export function mountProperties(head: HTMLElement, prev: HTMLElement, body: HTML
     // an arc made, undone or freed elsewhere swaps the Shape controls; arc drags in the viewport move the sliders
     const isArc = !!arcOf(); if (isArc !== wasArc) { wasArc = isArc; if (S.tool === 'path') schedule(); } else if (isArc) refreshWidgets();
   });
-  bus.on('paths', schedule); bus.on('geo', schedule); bus.on('texset-switch', schedule); bus.on('decal-sel', schedule); bus.on('decal-moved', () => refreshWidgets());
+  bus.on('paths', schedule); bus.on('geo', schedule); bus.on('hidden-parts', () => { if (S.tool === 'hide') schedule(); }); bus.on('texset-switch', schedule); bus.on('decal-sel', schedule); bus.on('decal-moved', () => refreshWidgets());
   bus.on('library', schedule); bus.on('recorder', schedule);
   render();
 }
 /** Search fields above the two panels (they filter what each shows). */
 export const toolSearch = panelSearch('Search tool settings', () => { render(); root.scrollTop = 0; });
 export const layerSearch = panelSearch('Search properties', () => { renderLayerPanel(); if (lroot) lroot.scrollTop = 0; });
-const TOOL_NAMES: Record<string, string> = { brush: 'Paint', eraser: 'Eraser', path: 'Paint along path', poly: 'Polygon fill', gradient: 'Gradient', decal: 'Decals and text', sun: 'Sun light', geo: 'Geometry mask', picker: 'Material picker' };
+const TOOL_NAMES: Record<string, string> = { brush: 'Paint', eraser: 'Eraser', path: 'Paint along path', poly: 'Polygon fill', gradient: 'Gradient', cfill: 'Fill by color', hide: 'Hide parts', decal: 'Decals and text', sun: 'Sun light', geo: 'Geometry mask', picker: 'Material picker' };
 /** Tool option widgets call this after a change that alters what is shown. */
 const renderTool = () => schedule();
 
@@ -107,6 +109,7 @@ function renderToolPanel() {
   let name = TOOL_NAMES[S.tool] || 'Paint';
   if (S.tool === 'decal') { name = DEC.sel ? DEC.sel.name : 'Decals and text'; parts.push(...decalSections(renderTool)); }
   else if (S.tool === 'geo') parts.push(geoSection(L));
+  else if (S.tool === 'hide') parts.push(hideSection());
   else if (S.tool === 'sun') parts.push(sunSection());
   else if (S.tool === 'picker') parts.push(note('Click the model to pick up its material.', 'dim'));
   else { preview.hidden = false; parts.push(...paintToolColumn()); }
@@ -147,9 +150,9 @@ function renderLayerPanel() {
 function paintToolColumn(): HTMLElement[] {
   // grouped like Substance's tabs under the brush preview: the tool's own options, brush, alpha, stencil, material
   const groups: { k: ToolTab; label: string; icon: string; els: HTMLElement[] }[] = [];
-  if (S.tool === 'path' || S.tool === 'poly' || S.tool === 'gradient') groups.push({ k: 'tool', label: TOOL_NAMES[S.tool] || 'Tool', icon: S.tool === 'path' ? 'path' : S.tool === 'poly' ? 'poly' : 'gradtool', els: [toolSection()] });
+  if (S.tool === 'path' || S.tool === 'poly' || S.tool === 'gradient' || S.tool === 'cfill') groups.push({ k: 'tool', label: TOOL_NAMES[S.tool] || 'Tool', icon: S.tool === 'path' ? 'path' : S.tool === 'poly' ? 'poly' : S.tool === 'cfill' ? 'cfill' : 'gradtool', els: [toolSection()] });
   else if (['stencil', 'clone', 'smudge', 'particle'].includes(S.tool)) groups.push({ k: 'tool', label: TOOL_NAMES[S.tool] || 'Tool', icon: ({ stencil: 'projection', clone: 'clone', smudge: 'smudge', particle: 'particle' } as any)[S.tool] || 'tool', els: paintToolSections(render) });
-  if (S.tool !== 'poly' && S.tool !== 'gradient') groups.push({ k: 'brush', label: 'Brush', icon: 'brush', els: brushSections() }, { k: 'alpha', label: 'Alpha', icon: 'alpha', els: [alphaSection()] }, { k: 'stencil', label: 'Stencil', icon: 'projection', els: [screenStencilSection(render)] });
+  if (S.tool !== 'poly' && S.tool !== 'gradient' && S.tool !== 'cfill') groups.push({ k: 'brush', label: 'Brush', icon: 'brush', els: brushSections() }, { k: 'alpha', label: 'Alpha', icon: 'alpha', els: [alphaSection()] }, { k: 'stencil', label: 'Stencil', icon: 'projection', els: [screenStencilSection(render)] });
   groups.push({ k: 'material', label: paintingMask() ? 'Mask value' : 'Material', icon: paintingMask() ? 'mask' : 'sphere', els: [paintingMask() ? maskValueSection() : paintMaterialSection()] });
   const tab: ToolTab = toolSearch.q() ? 'all' : groups.some((g) => g.k === PREFS.toolTab) ? (PREFS.toolTab as ToolTab) : 'all';
   const tabs = h('div.tooltabs', { role: 'tablist', 'aria-label': 'Tool settings' },
@@ -229,6 +232,20 @@ function drawPreviews() {
 }
 
 // ---------------------------------------------------------------- paint tabs
+/** Edge brush: brush / eraser strokes only land on the edges or cavities of the baked curvature. */
+function edgeRows(): HTMLElement[] {
+  const E = S.brush.edge ?? (S.brush.edge = { ...S0.brush.edge });
+  const has = !!meshMaps.curvature; const off = () => !E.on;
+  return [h('div.row.between', {}, sub('Edges only'), helpTip(() => h('div', {},
+      tips(['With <b>Edges only</b> on, the brush and eraser paint just the sharp edges (or the cavities) under them: scrub over a corner and only the corner takes paint.',
+        'It reads the texture set’s baked <b>curvature</b> map. <b>Level</b> is how sharp a spot must be; <b>Softness</b> fades in the spots just below it.'])), 'Edges only', 'How to use')),
+    toggleRow('Edges only', () => E.on, (v) => { E.on = v; renderTool(); }, 'Paint only lands on edges or cavities (needs the curvature map)'),
+    E.on && !has ? h('div.row.between', {}, h('span.warn', { text: 'Needs a baked curvature map.' }), btn('Bake curvature', () => { void bakeSelected(['curvature']).then(() => renderTool()); }, 'small', 'Bake only the curvature map of this texture set')) : null,
+    h('div.row', {}, h('label', { text: 'Where' }), seg([{ v: 'edges', l: 'Edges', title: 'Convex edges and corners' }, { v: 'cavities', l: 'Cavities', title: 'Creases and inner corners' }, { v: 'both', l: 'Both' }], () => E.mode, (v) => { E.mode = v as any; })),
+    slider({ label: 'Level', min: 0, max: 100, step: 1, def: S0.brush.edge.level, get: () => E.level, set: (v) => (E.level = v), fmt: (v) => v + '%', disabled: off, title: 'How sharp an edge must be to take paint (higher: only the sharpest)' }),
+    slider({ label: 'Softness', min: 0, max: 100, step: 1, def: S0.brush.edge.soft, get: () => E.soft, set: (v) => (E.soft = v), fmt: (v) => v + '%', disabled: off, title: 'Fade in the edges just below the level instead of a hard cut' }),
+  ].filter(Boolean) as HTMLElement[];
+}
 function brushSections() {
   const B = S.brush;
   const S1 = (label: string, o: any) => slider({ label, ...o, set: (v: number) => { o.set(v); drawPreviews(); } });
@@ -256,6 +273,7 @@ function brushSections() {
       sub('Projection'),
       selectRow('Alignment', [{ v: 'wrap', l: 'Tangent | Wrap' }, { v: 'camera', l: 'Camera' }], () => (B.occlusion ? 'wrap' : 'camera'), (v) => { B.occlusion = v === 'wrap'; }, 'Wrap paints only what the camera sees and follows the surface'),
       slider({ label: 'Backface culling', min: 30, max: 180, step: 1, def: S0.brush.wrap, get: () => B.wrap, set: (v) => (B.wrap = v), fmt: (v) => v + '°', title: 'How far paint wraps around edges. Lower it to stop paint reaching the back of thin parts.' }),
+      ...edgeRows(),
       sub('Lazy mouse'),
       toggleRow('Lazy mouse (D)', () => !!B.lazy || (B.smoothing || 0) > 0, (v) => { B.lazy = v; if (!v) B.smoothing = 0; if (v && !B.lazyDist) B.lazyDist = 40; bus.emit('brush'); }, 'The brush trails the cursor on a string, for smooth, steady lines'),
       S1('Lazy distance', { min: 2, max: 200, step: 1, def: S0.brush.lazyDist, get: () => B.lazyDist, set: (v: number) => (B.lazyDist = v), fmt: (v: number) => v + ' px', disabled: () => !B.lazy, title: 'How far the cursor gets ahead of the brush' }),
@@ -376,7 +394,8 @@ function toolSection() {
   }
   if (S.tool === 'poly') kids.push(...polySection());
   if (S.tool === 'gradient') kids.push(...gradientSection());
-  return section(S.tool === 'path' ? 'Path' : S.tool === 'gradient' ? 'Gradient' : 'Polygon fill', kids, { id: 'tool' });
+  if (S.tool === 'cfill') kids.push(...colorFillSection());
+  return section(S.tool === 'path' ? 'Path' : S.tool === 'gradient' ? 'Gradient' : S.tool === 'cfill' ? 'Fill by color' : 'Polygon fill', kids, { id: 'tool' });
 }
 
 // ---- path modes (like Substance's path types): one at a time, each with its own settings
@@ -515,6 +534,19 @@ export const POLY_MODES: { v: 'tri' | 'polygon' | 'loop' | 'face' | 'island' | '
   { v: 'element', icon: 'pPiece', l: 'Mesh piece', t: 'The whole connected piece of mesh' },
   { v: 'part', icon: 'pPart', l: 'Part', t: 'The whole mesh or material part (one color in the ID map)' },
 ];
+function colorFillSection() {
+  const F = S.cfill; const pct = (v: number) => v + '%';
+  return [h('div.row.between', {}, sub(paintingMask() ? 'Into the mask' : 'Into the layer'), helpTip(() => h('div', {},
+      tips(['<b>Click</b> the model or the 2D view: every texel whose color is close to the one you clicked takes the ' + (paintingMask() ? 'mask value' : 'current material') + '.',
+        '<b>Connected</b> keeps it to the patch around the click (it stops at UV seams); <b>All</b> fills every match in the texture set.',
+        'Parts hidden with Hide parts are left alone.']),
+      keyRows([['click', 'Fill'], ['Shift+click', 'Erase instead']])), 'Fill by color', 'How to use')),
+    h('div.row', {}, h('label', { text: 'Compare' }), seg([{ v: 'visible', l: 'What you see', title: 'The finished texture (all layers)' }, { v: 'layer', l: 'This layer', title: 'Only the selected paint layer (empty texels match each other)' }], () => F.src, (v) => { F.src = v as any; renderTool(); })),
+    h('div.row', {}, h('label', { text: 'Channel' }), seg([{ v: 'color', l: 'Color' }, { v: 'rough', l: 'Roughness' }, { v: 'metal', l: 'Metallic' }], () => F.ch, (v) => { F.ch = v as any; renderTool(); })),
+    slider({ label: 'Tolerance', min: 0, max: 100, step: 0.5, def: S0.cfill.tol, get: () => F.tol, set: (v) => (F.tol = v), fmt: pct, title: 'How different a texel may be and still count as the same color' }),
+    slider({ label: 'Softness', min: 0, max: 50, step: 0.5, def: S0.cfill.soft, get: () => F.soft, set: (v) => (F.soft = v), fmt: pct, title: 'Texels just past the tolerance fade in instead of a hard edge' }),
+    toggleRow('Connected only', () => F.contig, (v) => { F.contig = v; }, 'Only the patch around the click, not every match')];
+}
 function gradientSection() {
   const R = S.grad; const pct = (v: number) => v + '%';
   return [h('div.row.between', {}, sub(paintingMask() ? 'Into the mask' : 'Into the layer'), helpTip(() => h('div', {},

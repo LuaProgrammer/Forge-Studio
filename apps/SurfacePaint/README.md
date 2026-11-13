@@ -306,6 +306,25 @@ through the whole texture set. **Linear**, **Radial** (out from the start) or **
 **End** strength, **Reverse**, **Smooth** (eased ramp). Shift erases with it, Ctrl snaps the angle to 15°. The fade follows the screen:
 the far end lies on the plane through the start that faces the camera. Symmetry lays a mirrored copy.
 
+## Fill by color (V)
+
+Click a color on the model or in the 2D view: every texel close to it takes the brush material (or the mask value). **Compare**
+*What you see* (all layers) or *This layer*; **Channel** color, roughness or metallic; **Tolerance** and **Softness**; **Connected
+only** keeps it to the patch around the click (it stops at UV seams), otherwise every match in the texture set fills. Shift+click erases.
+
+## Hide parts (Y)
+
+Click a mesh part to hide it from the view; Shift+click keeps only that part (again: all of them). Hidden parts are not drawn,
+clicks and the brush go through to what is behind, and no stroke, fill or gradient lands on them. Your layers still reach them and
+exports are unchanged. **Alt+H**, the *parts hidden* chip at the top left of the 3D view, or the eyes in Tool properties bring them
+back; opening another model shows everything. Not saved with the project.
+
+## Edges only (Brush)
+
+**Brush › Edges only** makes the brush and eraser paint just the edges, the cavities or both under them, read from the texture
+set's baked curvature (a *Bake curvature* button shows when it is missing). **Level** is how sharp a spot must be, **Softness**
+fades in the ones just below it.
+
 ## Polygon fill
 
 Tool 4 lights up the faces under the cursor, in the 3D view and in the 2D (UV) view (blue by default; change it in Edit › Preferences). **Polygon** fills the quad or n-gon as modeled, **Edge loop** the ring of quads along the edge nearest the cursor, like Alt+click in Blender. Click (or drag across several) to fill them with the current material; Shift erases. **W** (or the Wireframe button) shows the mesh edges. Choose what a click selects: Triangle, Face (flat area up to an edge angle), UV island, Mesh piece, or Part. On a fill layer it paints the layer's mask, so you can put a library material on exactly the polygons you want.

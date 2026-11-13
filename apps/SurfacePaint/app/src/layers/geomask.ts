@@ -14,6 +14,7 @@ import { M } from '../core/model';
 import { TS } from './sets';
 import { layerChange } from './layers';
 import { bus } from '../util';
+import { HIDDEN } from '../viewport/hideparts';
 
 export interface MeshPartInfo { name: string; ids: number[]; tris: number }
 
@@ -84,7 +85,22 @@ export function geoCover(L: Layer): RT | null {
 export function strokeGeoFlags(L: Layer): THREE.DataTexture | null {
   const off = new Set<string>(); let X: Layer | null = L;
   while (X) { for (const n of hiddenParts(X)) off.add(n); X = parentOf(X); }
+  for (const n of HIDDEN) off.add(n);
   return off.size ? fillFlags(strokeFlagTex, [...off]) : null;
+}
+/** Hide parts: the cover of the parts this set shows (minus what the layer's geometry masks hide), or null when none of its parts is hidden. */
+let viewRT: RT | null = null; let viewKey = '';
+export function hiddenCover(L: Layer): RT | null {
+  const parts = setParts(); if (!parts.some((p) => HIDDEN.has(p.name))) return null;
+  const off = new Set<string>(HIDDEN); let X: Layer | null = L;
+  while (X) { for (const n of hiddenParts(X)) off.add(n); X = parentOf(X); }
+  const list = parts.map((p) => p.name).filter((n) => off.has(n));
+  const geo = uvMesh.geometry; const key = list.join('\u0001') + '|' + RES + '|' + geo.uuid;
+  if (viewRT && viewKey === key && viewRT.width === RES) return viewRT;
+  if (!viewRT || viewRT.width !== RES) { viewRT?.dispose(); viewRT = makeRT(RES, RES); }
+  matGeoCover.uniforms.uFlags.value = fillFlags(coverFlags, list);
+  renderUV(matGeoCover, viewRT, uvMesh); uvMesh.material = matMask;
+  viewKey = key; return viewRT;
 }
 const parentOf = (L: Layer): Layer | null => { for (const F of allLayers()) if (F.type === 'folder' && F.children.includes(L)) return F; return null; };
 

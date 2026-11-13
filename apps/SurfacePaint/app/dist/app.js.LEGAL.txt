@@ -7,6 +7,13 @@ three/build/three.module.js:
    * SPDX-License-Identifier: MIT
    */
 
+comlink/dist/esm/comlink.mjs:
+  /**
+   * @license
+   * Copyright 2019 Google LLC
+   * SPDX-License-Identifier: Apache-2.0
+   */
+
 three/examples/jsm/libs/fflate.module.js:
   /*!
   fflate - fast JavaScript compression/decompression
@@ -14,13 +21,6 @@ three/examples/jsm/libs/fflate.module.js:
   Licensed under MIT. https://github.com/101arrowz/fflate/blob/master/LICENSE
   version 0.8.2
   */
-
-comlink/dist/esm/comlink.mjs:
-  /**
-   * @license
-   * Copyright 2019 Google LLC
-   * SPDX-License-Identifier: Apache-2.0
-   */
 
 jszip/dist/jszip.min.js:
   /*!

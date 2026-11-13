@@ -2,6 +2,23 @@
 // so each texel knows its 3D position, normal and tangent.
 import * as THREE from 'three';
 
+// ---------------------------------------------------------------- Hide parts (view only)
+// Part ids switched off in uHideT are not drawn, left out of the brush's depth and of the wireframe. Materials get it
+// through hideVS/hideFS (the vertex shader must not declare aPart itself).
+const hideTex = (() => { const d = new Uint8Array(1024 * 4).fill(255); const t = new THREE.DataTexture(d, 1024, 1, THREE.RGBAFormat); t.magFilter = t.minFilter = THREE.NearestFilter; t.colorSpace = THREE.NoColorSpace; t.needsUpdate = true; return t; })();
+export const HIDE_U = { uHideT: { value: hideTex }, uHideOn: { value: 0 } };
+const MAIN_RE = /void\s+main\s*\(\s*\)\s*\{/;
+export const hideVS = (vs: string) => 'attribute float aPart;\nvarying float vHidePart;\n' + vs.replace(MAIN_RE, (m) => m + ' vHidePart = aPart;');
+export const hideFS = (fs: string) => 'uniform sampler2D uHideT; uniform float uHideOn; varying float vHidePart;\n'
+  + fs.replace(MAIN_RE, (m) => m + ' if (uHideOn > 0.5 && texture2D(uHideT, vec2((floor(vHidePart + 0.5) + 0.5) / 1024.0, 0.5)).r < 0.5) discard;');
+/** Adds Hide parts to a three.js built-in material (keeps its own onBeforeCompile). */
+export function hideInMaterial(m: THREE.Material) {
+  const prev = m.onBeforeCompile;
+  m.onBeforeCompile = (sh, r) => { prev.call(m, sh, r); Object.assign(sh.uniforms, HIDE_U); sh.vertexShader = hideVS(sh.vertexShader); sh.fragmentShader = hideFS(sh.fragmentShader); };
+  const key = m.customProgramCacheKey.bind(m); m.customProgramCacheKey = () => key() + '|hide';
+}
+function hideInShader(m: THREE.ShaderMaterial) { m.vertexShader = hideVS(m.vertexShader); m.fragmentShader = hideFS(m.fragmentShader); Object.assign(m.uniforms, HIDE_U); }
+
 export const GLSL_SRGB = /* glsl */`
 vec3 linToSrgb(vec3 c){ c = clamp(c,0.0,1.0); return mix(c*12.92, 1.055*pow(c, vec3(1.0/2.4)) - 0.055, step(vec3(0.0031308), c)); }
 vec3 srgbToLin(vec3 c){ return mix(c/12.92, pow((c+0.055)/1.055, vec3(2.4)), step(vec3(0.04045), c)); }`;
@@ -98,12 +115,17 @@ export const dabTArr = Array.from({ length: MAXD }, () => new THREE.Vector4());
  *  each dab's normal comes from a normal-map picture laid over the stamp, or from the slope of the stamp's shape (its
  *  alpha, or the round brush) as a raised or sunk bevel; it is turned into the mesh's tangent space, and later dabs lie
  *  over earlier ones. Output: premultiplied normal, coverage in alpha. */
+/** Edge brush: dabs only land where the baked curvature says edge (mode 0), cavity (1) or either (2). */
+const EDGE_GLSL = `uniform sampler2D uCurvT; uniform float uEdgeOn, uEdgeLo, uEdgeHi; uniform int uEdgeMode;
+float edgeK(vec2 uv){ float c = (texture2D(uCurvT, uv).r - 0.5)*2.0; float e = uEdgeMode == 0 ? c : uEdgeMode == 1 ? -c : abs(c); return smoothstep(uEdgeLo, uEdgeHi, e); }`;
+const edgeUniforms = () => ({ uCurvT: { value: null }, uEdgeOn: { value: 0 }, uEdgeLo: { value: 0.05 }, uEdgeHi: { value: 0.15 }, uEdgeMode: { value: 0 } });
 const DAB_FS = (NRM: boolean) => `#define GEO_N 1024.0
+${EDGE_GLSL}
 ${NRM ? `#define NRM 1
 uniform int uNMode; uniform sampler2D uNTex; uniform float uNStr, uNSunk, uNFlipG; varying vec4 vTan;` : ''}
 uniform vec4 uDabs[${MAXD}]; uniform vec4 uDabN[${MAXD}]; uniform vec4 uDabT[${MAXD}]; uniform int uCount;
 uniform vec2 uShape; uniform float uTolAbs; uniform mat4 uRefl, uMV, uProj; uniform sampler2D uDepth, uAlpha, uGeoFlags, uScr; uniform float uUseDepth, uBias, uFar, uHard, uWrap, uUseAlpha, uAlphaA, uHasGeo, uScrOn, uScrScale, uScrAsp, uScrInv;
-varying vec3 vPos; varying vec3 vNrm; varying float vPart;
+varying vec3 vPos; varying vec3 vNrm; varying float vPart; varying vec2 vUv;
 void main(){
   // geometry mask: this triangle belongs to a mesh part the layer hides
   if(uHasGeo>0.5 && texture2D(uGeoFlags, vec2((floor(vPart+0.5)+0.5)/GEO_N, 0.5)).r < 0.5) discard;
@@ -195,6 +217,7 @@ void main(){
     float sv = dot(st.rgb, vec3(0.333))*st.a; if(uScrInv > 0.5) sv = 1.0-sv;
     a *= sv;
   }
+  if(uEdgeOn > 0.5) a *= edgeK(vUv);
   if(a<=0.0) discard;
 #ifdef NRM
   float na = aacc*(a/max(1.0-inv, 1e-5)); if(na < 0.004) discard;
@@ -207,7 +230,7 @@ const dabUniforms = () => ({
   uDabs: { value: dabArr }, uDabN: { value: dabNArr }, uDabT: { value: dabTArr }, uCount: { value: 0 }, uRefl: { value: new THREE.Matrix4() }, uTolAbs: { value: 0 }, uShape: { value: new THREE.Vector2(1, 0) },
   uMV: { value: new THREE.Matrix4() }, uProj: { value: new THREE.Matrix4() }, uDepth: { value: null }, uAlpha: { value: null },
   uUseDepth: { value: 0 }, uUseAlpha: { value: 0 }, uAlphaA: { value: 0 }, uBias: { value: 0.01 }, uFar: { value: 100 }, uHard: { value: 0.5 }, uWrap: { value: -0.5 },
-  uGeoFlags: { value: null }, uHasGeo: { value: 0 }, uScr: { value: null }, uScrOn: { value: 0 }, uScrScale: { value: 4 }, uScrAsp: { value: 1 }, uScrInv: { value: 0 },
+  ...edgeUniforms(), uGeoFlags: { value: null }, uHasGeo: { value: 0 }, uScr: { value: null }, uScrOn: { value: 0 }, uScrScale: { value: 4 }, uScrAsp: { value: 1 }, uScrInv: { value: 0 },
 });
 export const matDab = uvMat(DAB_FS(false), dabUniforms(), ACCUM, VS_UV_P);
 /** The brush's Normal channel "from the shape": the whole stroke's coverage as a height, its slope in texture space
@@ -238,6 +261,18 @@ void main(){ vec3 d = uB - uA; float l2 = max(dot(d, d), 1e-12); float t = dot(v
   gl_FragColor = vec4(mix(uFrom, uTo, t)); }`,
   { uA: { value: new THREE.Vector3() }, uB: { value: new THREE.Vector3() }, uShape: { value: 0 }, uFrom: { value: 1 }, uTo: { value: 0 }, uSmooth: { value: 0 } },
   { blending: THREE.CustomBlending, blendEquation: THREE.MaxEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendEquationAlpha: THREE.MaxEquation, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneFactor });
+/** Fill by color: coverage where the source matches uRef (uMode 0 color, 1 color + alpha, 2 one channel, 3 copy a mask's red). */
+export const matColorSim = uvMat(`uniform sampler2D uSrc; uniform vec4 uRef; uniform float uTol, uSoft; uniform int uMode; varying vec2 vUv;
+void main(){ vec4 c = texture2D(uSrc, vUv); float k;
+  if (uMode == 3) k = c.r;
+  else { vec4 e = abs(c - uRef); float d = uMode == 2 ? e.r : max(max(e.r, e.g), e.b); if (uMode == 1) d = max(d, e.a);
+    k = 1.0 - smoothstep(uTol, uTol + uSoft + 1e-4, d); }
+  gl_FragColor = vec4(k); }`,
+  { uSrc: { value: null }, uRef: { value: new THREE.Vector4() }, uTol: { value: 0.1 }, uSoft: { value: 0.05 }, uMode: { value: 0 } },
+  { blending: THREE.CustomBlending, blendEquation: THREE.MaxEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendEquationAlpha: THREE.MaxEquation, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneFactor });
+/** One texel, all four channels (Fill by color's reference). */
+export const matPickA = passMat(`uniform sampler2D uSrc; uniform vec2 uAt; varying vec2 vUv; void main(){ gl_FragColor = texture2D(uSrc, uAt); }`,
+  { uSrc: { value: null }, uAt: { value: new THREE.Vector2() } });
 export const matSolidUV = uvMat(`uniform float uV; void main(){ gl_FragColor = vec4(uV); }`, { uV: { value: 1 } }, ACCUM);
 export const matMask = uvMat(`void main(){ gl_FragColor = vec4(1.0); }`, {});
 export const matOverlap = uvMat(`void main(){ gl_FragColor = vec4(0.125,0.125,0.125,1.0); }`, {}, { blending: THREE.AdditiveBlending, transparent: true });
@@ -402,7 +437,8 @@ export const MAXD2 = 32;
 export const dab2Arr = Array.from({ length: MAXD2 }, () => new THREE.Vector4());
 /** Dabs painted in the 2D view (in the UV square). With NRM: a normal-map picture over each stamp, turned with it; the
  *  UV axes are the tangent-space axes, so its normal only turns with the stamp (premultiplied, coverage in alpha). */
-const DAB2D_FS = (NRM: boolean) => `uniform vec4 uD[${MAXD2}]; uniform int uCount; uniform float uHard; uniform sampler2D uAlpha; uniform float uUseAlpha, uAlphaA; uniform vec3 uShape; varying vec2 vUv;
+const DAB2D_FS = (NRM: boolean) => `${EDGE_GLSL}
+uniform vec4 uD[${MAXD2}]; uniform int uCount; uniform float uHard; uniform sampler2D uAlpha; uniform float uUseAlpha, uAlphaA; uniform vec3 uShape; varying vec2 vUv;
 ${NRM ? 'uniform sampler2D uNTex; uniform float uNStr, uNFlipG;' : ''}
 void main(){
   float inv = 1.0; float cs = cos(uShape.z), sn = sin(uShape.z);
@@ -421,10 +457,10 @@ void main(){
       nacc = an > 1e-5 ? (nts*wi + nacc*aacc*(1.0 - wi))/an : nacc; aacc = an;
     }` : ''}
   }
-  float a = 1.0-inv; if(a<=0.0) discard;
+  float a = 1.0-inv; if(uEdgeOn > 0.5) a *= edgeK(vUv); if(a<=0.0) discard;
   ${NRM ? 'if(aacc < 0.004) discard; gl_FragColor = vec4(normalize(nacc)*0.5 + 0.5, aacc);' : 'gl_FragColor = vec4(a);'}
 }`;
-const dab2DUniforms = () => ({ uD: { value: dab2Arr }, uCount: { value: 0 }, uHard: { value: 0.5 }, uAlpha: { value: null }, uUseAlpha: { value: 0 }, uAlphaA: { value: 0 }, uShape: { value: new THREE.Vector3(1, 0, 0) } });
+const dab2DUniforms = () => ({ ...edgeUniforms(), uD: { value: dab2Arr }, uCount: { value: 0 }, uHard: { value: 0.5 }, uAlpha: { value: null }, uUseAlpha: { value: 0 }, uAlphaA: { value: 0 }, uShape: { value: new THREE.Vector3(1, 0, 0) } });
 export const matDab2D = passMat(DAB2D_FS(false), dab2DUniforms(), ACCUM);
 export const matDab2DN = passMat(DAB2D_FS(true), { ...dab2DUniforms(), uNTex: { value: null }, uNStr: { value: 1 }, uNFlipG: { value: 0 } }, {
   blending: THREE.CustomBlending, blendEquation: THREE.AddEquation,
@@ -1069,6 +1105,7 @@ export const matDepth = new THREE.ShaderMaterial({
   fragmentShader: `uniform float uFar; varying float vD; void main(){ gl_FragColor = vec4(vD/uFar, 0.0, 0.0, 1.0); }`,
   uniforms: { uRefl: { value: new THREE.Matrix4() }, uFar: { value: 100 } }, side: THREE.DoubleSide,
 });
+hideInShader(matDepth);
 
 // viewport inspection: raw channels, UV checker, UV overlap heat
 export const matInspect = new THREE.ShaderMaterial({
@@ -1093,6 +1130,7 @@ export const matInspect = new THREE.ShaderMaterial({
   }`,
   uniforms: { uTex: { value: null }, uOverlap: { value: null }, uMode: { value: 0 }, uRes: { value: 1024 }, uTarget: { value: 100 } },
 });
+hideInShader(matInspect);
 
 // 2D texture view
 export const mat2D = new THREE.ShaderMaterial({

@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { S } from './state';
 import { HF, makeRT, RT } from '../gl/gpu';
 import { CH, Ch, MeshMap } from './state';
-import { matDepth, matMask } from '../gl/shaders';
+import { matDepth, matMask, hideInMaterial } from '../gl/shaders';
 
 export let RES = 1024;
 /** Texture sizes offered everywhere (4K when the GPU allows it; Roblox takes up to 4096 × 4096). */
@@ -75,6 +75,7 @@ export function makeDisplayMat(): DisplayMat {
       .replace('#include <opaque_fragment>', `#include <opaque_fragment>
     if(uEmisOnly > 0.5) gl_FragColor = vec4(totalEmissiveRadiance, 1.0);`);
   };
+  hideInMaterial(mat);
   return { mat, ao, aoAmt, opa, clip, clipOn, blendOn };
 }
 export function bindDisplayMat(d: DisplayMat, g: Gpu) {
@@ -128,6 +129,7 @@ export const modelGroup = new THREE.Group();
 export const modelMesh: THREE.Mesh<THREE.BufferGeometry, THREE.Material | THREE.Material[]> = new THREE.Mesh(new THREE.BufferGeometry(), pbr);
 modelGroup.add(modelMesh);
 export const wireMat = new THREE.MeshBasicMaterial({ color: 0x0b0b0b, wireframe: true, transparent: true, opacity: 0.38, depthWrite: false });
+hideInMaterial(wireMat);
 export const wireMesh = new THREE.Mesh(modelMesh.geometry, wireMat);
 wireMesh.visible = false; modelMesh.add(wireMesh);
 export const uvMesh = new THREE.Mesh(modelMesh.geometry, matMask); uvMesh.frustumCulled = false;
