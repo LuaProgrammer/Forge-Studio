@@ -143,6 +143,14 @@ export function setPart(L: Layer | null, name: string, on: boolean) {
   change(L, (on ? 'show ' : 'hide ') + name + ' (geometry mask)', (g) => { g[name] = on; });
 }
 export const togglePart = (L: Layer | null, name: string) => { if (L) setPart(L, name, !partOn(L, name)); };
+/** Hide parts: a material dropped while parts are hidden goes only onto the shown ones (a geometry mask hides the rest). */
+export function onlyShownParts(L: Layer | null): string[] {
+  if (!L) return [];
+  const names = setParts().map((p) => p.name).filter((n) => HIDDEN.has(n));
+  if (!names.length || names.length === setParts().length) return [];
+  change(L, 'only the shown parts', (g) => { for (const n of names) g[n] = false; });
+  return names;
+}
 /** Select all / clear all: every part of this texture set on or off. */
 export function setAllParts(L: Layer | null = activeLayer(), on: boolean) {
   if (!L) return; change(L, on ? 'geometry mask: all parts' : 'geometry mask: no parts', (g) => { for (const p of setParts()) g[p.name] = on; });

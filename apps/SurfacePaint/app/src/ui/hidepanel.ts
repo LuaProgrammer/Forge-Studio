@@ -1,5 +1,5 @@
 // Tool properties of Hide parts (Y): every part of the model with an eye, Show all / Invert, and the help.
-import { h } from '../util';
+import { h, bus } from '../util';
 import { section, btn, tips, keyRows, helpTip } from './widgets';
 import { icon } from './icons';
 import { HIDDEN, allPartNames, togglePartHidden, isolatePart, showAllParts, invertHidden } from '../viewport/hideparts';
@@ -8,9 +8,11 @@ export function hideSection(): HTMLElement {
   const names = allPartNames();
   const rows = names.map((n) => {
     const on = !HIDDEN.has(n);
-    const row = h('div.geo-row' + (on ? '' : '.off'), { title: `${n}: click to ${on ? 'hide' : 'show'} it · Alt+click: only this part` },
+    const row = h('div.geo-row' + (on ? '' : '.off'), { title: `${n}: click to ${on ? 'hide' : 'show'} it · Shift+click: only this part` },
       h('span.hp-eye', { html: icon(on ? 'eye' : 'eyeOff', 14) }), h('span.geo-name', { text: n }));
-    row.addEventListener('click', (e) => { if (e.altKey) isolatePart(n); else togglePartHidden(n); });
+    row.addEventListener('click', (e) => { if (e.altKey || e.shiftKey) isolatePart(n); else togglePartHidden(n); });
+    row.addEventListener('pointerenter', () => bus.emit('hide-hover', n));
+    row.addEventListener('pointerleave', () => bus.emit('hide-hover', null));
     return row;
   });
   return section('Hide parts', [

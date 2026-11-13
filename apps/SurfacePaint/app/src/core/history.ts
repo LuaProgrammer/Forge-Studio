@@ -1,7 +1,7 @@
 // Undo/redo. Pixel edits keep the previous render target (no copies); structure and parameter edits keep closures.
 import type { RT } from '../gl/gpu';
 import type { Layer } from './state';
-import { S } from './state';
+import { S , liveHooks } from './state';
 import { bus } from '../util';
 import { markDirty, markAll } from './core';
 import { PAINT_CH } from './state';
@@ -87,12 +87,14 @@ function swapPixels(e: PixelEntry) {
   else markDirty(Object.keys(e.rts).filter((k) => (PAINT_CH as string[]).includes(k) || k === 'normal') as any);
 }
 export function undo() {
+  liveHooks.settle();
   if (H.index === 0) { toast('Nothing to undo'); return; }
   const e = history[H.index - 1];
   H.index--; applyEntry(e, false);
   S.dirty = true; bus.emit('history'); bus.emit('layers'); toast('Undo ' + e.label);
 }
 export function redo() {
+  liveHooks.settle();
   if (H.index >= history.length) { toast('Nothing to redo'); return; }
   const e = history[H.index];
   H.index++; applyEntry(e, true);

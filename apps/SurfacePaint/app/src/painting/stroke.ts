@@ -1,12 +1,12 @@
 // Painting: brush strokes in 3D with mirroring and occlusion, the path tool, polygon fill and the material picker.
 import * as THREE from 'three';
-import { S, Ch, PAINT_CH, activeLayer, activeEffect, Layer, MaskEffect, PaintLayer, allLayers } from '../core/state';
+import { S, Ch, PAINT_CH, activeLayer, activeEffect, Layer, MaskEffect, PaintLayer, allLayers , liveHooks } from '../core/state';
 import { TS } from '../layers/sets';
 import { G, RES, view, modelMesh, modelGroup, uvMesh, subsetMesh, depthScene, depthMesh, markDirty, requestRender, layerRT, meshMaps } from '../core/core';
 import { renderer, makeRT, renderUV, pass, readRT, FLOAT_OK, RT, HF } from '../gl/gpu';
 import { matDab2D, MAXD2, dab2Arr, matStencilUV, matSmudge, matCopy, matDilate } from '../gl/shaders';
 import { matDabN, matCovNormal, matDab2DN } from '../gl/shaders';
-import { matDab, matCommit, matDepth, matSolidUV, matGradUV, matColorSim, matPickA, matPick, MAXD, dabArr, dabNArr, dabTArr, matMask, uvMat, ACCUM } from '../gl/shaders';
+import { matDab, matCommit, matDepth, matSolidUV, matColorSim, matPickA, matPick, MAXD, dabArr, dabNArr, dabTArr, matMask, uvMat, ACCUM } from '../gl/shaders';
 import { M, modelScale, ensureAdjacency } from '../core/model';
 import { PREFS } from '../core/prefs';
 import { fillRT, layerChannels, newMask, newEffect, layerChange, markMaskDirty } from '../layers/layers';
@@ -117,6 +117,7 @@ export function maskTarget(L: Layer): MaskEffect | null {
 }
 
 export function beginStroke(mode: 'paint' | 'erase', o: { useDepth?: boolean; opacity?: number; alpha?: boolean; kind?: 'stencil' | 'clone' | 'smudge' | null } = {}): boolean {
+  liveHooks.settle();
   const L = activeLayer(); const md = M.model;
   if (!md || !L) { toast('Add a layer first'); return false; }
   if (!L.visible) { toast('The selected layer is hidden. Show it to paint.'); return false; }
@@ -1022,16 +1023,6 @@ export function facesGeometry(faces: Iterable<number>) {
   const sg = new THREE.BufferGeometry();
   sg.setAttribute('position', new THREE.BufferAttribute(pos, 3)); sg.setAttribute('normal', new THREE.BufferAttribute(nrm, 3)); sg.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
   return sg;
-}
-/** Gradient tool: the current material (or mask value) over the whole texture set, fading from `a` to `b` (model space). */
-export function gradientFill(a: THREE.Vector3, b: THREE.Vector3, erase: boolean) {
-  if (a.distanceToSquared(b) < 1e-12) return;
-  if (!beginStroke(erase ? 'erase' : 'paint', { useDepth: false, alpha: false })) return;
-  const G_ = S.grad; const u = matGradUV.uniforms; const from = G_.from / 100, to = G_.to / 100;
-  u.uShape.value = G_.shape === 'radial' ? 1 : G_.shape === 'reflected' ? 2 : 0; u.uSmooth.value = G_.smooth ? 1 : 0;
-  u.uFrom.value = G_.reverse ? to : from; u.uTo.value = G_.reverse ? from : to;
-  for (const m of symVariants()) { u.uA.value.copy(a).applyMatrix4(m); u.uB.value.copy(b).applyMatrix4(m); renderUV(matGradUV, G.stroke, uvMesh, true); }
-  live.stroke!.any = true; endStroke(erase ? 'gradient erase' : 'gradient');
 }
 /** Fill by color: every texel of the texture set whose color (or roughness / metallic) is close to the one at `uv`
  *  takes the brush material (or the mask value); `contig` keeps it to the area connected to the click (in the texture). */

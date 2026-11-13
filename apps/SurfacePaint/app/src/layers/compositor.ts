@@ -1,6 +1,7 @@
 // Flattens the layer tree into the six output channels (plus the final normal map).
-import { S, CH, Ch, BASE, Layer, allLayers, findLayer, walk } from '../core/state';
-import { G, RES, dirty, requestRender, chainRT, meshMaps } from '../core/core';
+import { S, CH, Ch, BASE, Layer, FillLayer, allLayers, findLayer, walk } from '../core/state';
+import { anchorIsBelow } from './anchors';
+import { G, RES, dirty, requestRender, chainRT, meshMaps, layerRT } from '../core/core';
 import { pass, makeRT, HF } from '../gl/gpu';
 import { matComp, matDilate, matNormal, matMaskOp, matCopy, passMat } from '../gl/shaders';
 import { M } from '../core/model';
@@ -60,15 +61,38 @@ export function composite() {
   // masks that read anchor points wait until the anchors are captured
   const anchored = all.filter((L) => usesAnchor(L));
   for (const L of all) if (!anchored.includes(L) && maskDue(L)) { if (!(st && st.layer === L)) dropBelow(); evalMask(L); for (const c of CH) dirty.add(c); }
-  keepOff = anchored.length > 0; if (keepOff) dropBelow();
+  // fill layers whose channels read an anchor point (anchors only feed layers above them)
+  const fillAnch: { L: FillLayer; ch: Ch; A: Layer }[] = [];
+  for (const L of all) if (L.type === 'fill') for (const ch of CH) { const id = L.fill.ch[ch]?.on ? L.fill.ch[ch].anchor : null; const A = id != null ? findLayer(id)?.L : null; if (A?.anchor && anchorIsBelow(A, L) && ch !== 'normal') fillAnch.push({ L, ch, A });
+    // a broken reference (the anchor gone or above): the channel gives nothing, once
+    else if (id != null && L.fillRT[ch] && (L as any)._anch?.[ch] !== -1) { fillRT(L.fillRT[ch]!, [0, 0, 0, 0]); ((L as any)._anch ||= {})[ch] = -1; dirty.add(ch); } }
+  keepOff = anchored.length > 0 || fillAnch.length > 0; if (keepOff) dropBelow();
   const list = leaves();
-  if (anchored.length) {
+  if (anchored.length || fillAnch.length) {
     const need = new Map<Layer, Set<Ch>>();
-    for (const L of anchored) for (const e of L.mask!.effects) { const u = e.visible ? anchorUse(e) : null; const A = u ? findLayer(u.layer)?.L : null; if (u && A?.anchor) { if (!need.has(A)) need.set(A, new Set()); need.get(A)!.add(u.ch as Ch); } }
+    const want = (A: Layer, ch: Ch) => { if (!need.has(A)) need.set(A, new Set()); need.get(A)!.add(ch); };
+    for (const L of anchored) for (const e of L.mask!.effects) {
+      const u = e.visible ? anchorUse(e) : null; const A = u ? findLayer(u.layer)?.L : null; if (!u || !A?.anchor) continue;
+      // a reference breaks (or mends) when the order changes: read again
+      const below = anchorIsBelow(A, L); if ((e as any)._anchOk !== below) { (e as any)._anchOk = below; e.srcDirty = true; L.mask!.dirty = true; }
+      if (!below) continue;
+      if (u.ch === 'mask') { const v = (A.mask as any)?._ver || 0; if (e._anchVer !== v) { e._anchVer = v; e.srcDirty = true; L.mask!.dirty = true; } continue; }
+      want(A, u.ch as Ch);
+    }
+    for (const f of fillAnch) want(f.A, f.ch);
     for (const [A, chs] of need) for (const ch of chs) {
-      if (A.anchorRT?.[ch] && !dirty.has(ch)) continue;
-      captureAnchor(A, ch, list);
-      for (const L of anchored) for (const e of L.mask!.effects) { const u = anchorUse(e); if (u && u.layer === A.id && u.ch === ch) { e.srcDirty = true; L.mask!.dirty = true; } }
+      const fresh = !A.anchorRT?.[ch] || dirty.has(ch);
+      if (fresh) captureAnchor(A, ch, list);
+      for (const L of anchored) for (const e of L.mask!.effects) { const u = anchorUse(e); if (fresh && u && u.layer === A.id && u.ch === ch) { e.srcDirty = true; L.mask!.dirty = true; } }
+      // fill channels take a copy of the capture (their own texture, so blend, opacity and the mask apply as usual)
+      for (const f of fillAnch) if (f.A === A && f.ch === ch) {
+        let rt = f.L.fillRT[ch]; const stale = !rt || rt.width !== RES || (f.L as any)._anch?.[ch] !== A.id;
+        if (!fresh && !stale) continue;
+        if (!rt || rt.width !== RES) { rt?.dispose(); rt = f.L.fillRT[ch] = layerRT(ch === 'height' ? 'height' : 'c'); }
+        ((f.L as any)._anch ||= {})[ch] = A.id;
+        const cu = matCopy.uniforms; cu.uSrc.value = A.anchorRT![ch]!.texture; cu.uMode.value = 0; cu.uFlipV.value = 0; cu.uLin.value = 0; pass(matCopy, rt);
+        dirty.add(ch);
+      }
     }
     for (const L of anchored) if (maskDue(L)) { evalMask(L); for (const c of CH) dirty.add(c); }
   }

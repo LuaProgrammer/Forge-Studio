@@ -80,7 +80,7 @@ const isImg = (p: Record<string, any>) => (p.pattern ?? -1) <= 0;
 const tileParams = (sampler: boolean): PSpec[] => {
   const G = (g: string, xs: PSpec[]) => xs.map((x) => ({ ...x, group: g }));
   return [
-    ...G('Tiling', [int('cx', 'X amount', 10, 1, 64), int('cy', 'Y amount', 10, 1, 64), int('seed', 'Random seed', 0, 0, 1000)]),
+    ...G('Tiling', [int('cx', 'Amount X', 10, 1, 64), int('cy', 'Amount Y', 10, 1, 64), int('seed', 'Random seed', 0, 0, 1000)]),
     ...G('Pattern', [
       sel('pattern', 'Pattern', -1, [{ v: -1, l: 'Auto (image input when one is linked)' }, ...TILE_PATTERNS.map((l, v) => ({ v, l }))], { title: 'The shape of every tile: a built-in one, or the node(s) linked to the Pattern inputs (Image input)' }),
       num('spec', 'Pattern specific', 0, 0, 1, { title: 'Depends on the pattern: the bevel of a square or brick, the softness of a disc, how sharp a bell or thorn is, the number of waves, a crescent\'s cut, a capsule\'s length' }),
@@ -144,7 +144,7 @@ const WEAVE_NODE: GNodeDef = { type: 'weavegen', label: 'Weave generator', cat: 
   ins: [], out: 'gray', params: [
     sel('kind', 'Weave', 0, ['Plain (over one, under one)', 'Twill (over n, under n)', 'Basket (n strips together)', 'Satin (long floats)'].map((l, v) => ({ v, l }))),
     int('n', 'n', 2, 1, 8, { show: (p) => p.kind === 1 || p.kind === 2, title: 'Strips per step (twill) or per block (basket). Keep the amounts a multiple of it (2n for twill) so it tiles' }),
-    int('cx', 'X amount', 4, 1, 128, { title: 'Strips up and down' }), int('cy', 'Y amount', 4, 1, 128, { title: 'Strips across' }),
+    int('cx', 'Amount X', 4, 1, 128, { title: 'Strips up and down' }), int('cy', 'Amount Y', 4, 1, 128, { title: 'Strips across' }),
     num('wx', 'Width X', 0.8, 0.05, 1, { title: 'How wide the strips going up are (1: no gap)' }), num('wy', 'Width Y', 0.8, 0.05, 1, { title: 'How wide the strips going across are' }),
     num('round', 'Roundness', 0, 0, 1, { title: '0: flat strips, 1: round threads' }), num('bend', 'Crossing bend', 0.3, 0, 1, { title: 'How far from a crossing a strip starts to dip under the next one' }),
     num('low', 'Under height', 0.5, 0, 1, { title: 'How high a strip is where it goes under' }), num('hRnd', 'Height random', 0, 0, 1, { title: 'Each strip a little lower at random' }), seed(),

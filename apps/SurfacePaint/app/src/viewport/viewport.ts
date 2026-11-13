@@ -1,4 +1,5 @@
 // The 3D (and optional 2D texture) viewport: camera, lighting, environment, overlays and pointer input.
+import { GL, startGradient, moveGradientEnd, applyGradient, cancelGradient } from '../painting/gradlive';
 import { pxPerUnit, toUV, fromUV, applyCam, zoomAt, panBy, rotStart, rotMove, frameNav, snapLine, drawLine } from './nav2d';
 import * as THREE from 'three';
 import { setPick, setHover, endPick, setNotice } from './sethighlight';
@@ -31,7 +32,7 @@ import { pathEdit, flushPathRenders, syncSelectedPath, layerPaths, selectPath, m
 import { M, modelScale, uvLineGeometry } from '../core/model';
 import { composite } from '../layers/compositor';
 import { updateThumbs } from '../layers/layers';
-import { applyPath, live, flushDabs, raycastAt, worldPerPixel, symVariants, beginStroke, endStroke, strokeStart, strokeTo, drag, pathDabs, straightLine, path, pathCurve, pathSegments, pathSnap, commitPathEdit, Anchor, polyFacesAt, polyFillFaces, gradientFill, rayPlaneAt, colorFill, facesGeometry, pickAt, readAt, dab2D, pickHook, polyFacesFrom, faceAtUV, facesUVGeometry, edgeDistUV, polyInfo, stampTangent, PT, facesInScreenShape, withSymmetryFaces, brushLocalR, brushUVR } from '../painting/stroke';
+import { applyPath, live, flushDabs, raycastAt, worldPerPixel, symVariants, beginStroke, endStroke, strokeStart, strokeTo, drag, pathDabs, straightLine, path, pathCurve, pathSegments, pathSnap, commitPathEdit, Anchor, polyFacesAt, polyFillFaces, rayPlaneAt, colorFill, facesGeometry, pickAt, readAt, dab2D, pickHook, polyFacesFrom, faceAtUV, facesUVGeometry, edgeDistUV, polyInfo, stampTangent, PT, facesInScreenShape, withSymmetryFaces, brushLocalR, brushUVR } from '../painting/stroke';
 import { getTex } from '../core/textures';
 import { xsel, xformHit, xformStart, xformMove, xformEnd, drawXform, clearXform, XF_CURSOR, arcOf, arcDragPoint, moveArcBy, newArcAt, setArc, regenArc, arcFromScreenBox } from '../paths/pathshape';
 
@@ -427,7 +428,7 @@ function drawShape() {
 
 // ---------------------------------------------------------------- gradient tool
 /** The drag of the Gradient tool: start on the model (model space), the two screen ends, erase with Shift. */
-let gradDrag: { a: THREE.Vector3; s: [number, number]; e: [number, number]; erase: boolean } | null = null;
+let gradDrag: { a: THREE.Vector3; s: [number, number]; e: [number, number]; erase: boolean; uv?: boolean } | null = null;
 function drawGradLine() {
   if (!shapeSvg) { shapeSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); shapeSvg.setAttribute('class', 'poly-shape'); document.body.appendChild(shapeSvg); }
   const g = gradDrag; if (!g) { shapeSvg.innerHTML = ''; return; }
@@ -438,13 +439,74 @@ function drawGradLine() {
     + (S.grad.shape === 'reflected' ? `<line x1="${x1}" y1="${y1}" x2="${2 * x1 - x2}" y2="${2 * y1 - y2}" stroke="${c}" stroke-opacity=".6" stroke-dasharray="5 4"/>` : '')
     + ln(3, '#000', 'stroke-opacity=".55"') + ln(1.5, c) + dot(x1, y1, S.grad.reverse ? '#000' : c) + dot(x2, y2, S.grad.reverse ? c : '#000');
 }
-/** Ends the drag: the far end lies on the plane through the start that faces the camera, so the fade runs as it looks on screen. */
+/** Ends the drag and lays a live gradient (editable with the gizmo until applied). In 3D the far end lies on the
+ *  plane through the start that faces the camera, so the fade runs as it looks on screen; in the 2D view the ends are UVs. */
 function gradientDrop() {
   const g = gradDrag; gradDrag = null; drawGradLine(); if (!g) return;
-  if (Math.hypot(g.e[0] - g.s[0], g.e[1] - g.s[1]) < 4) { toast('Drag across the model to lay a gradient.'); return; }
-  const n = view.camera.getWorldDirection(new THREE.Vector3()).transformDirection(modelMesh.matrixWorld.clone().invert());
-  const b = rayPlaneAt(g.e[0], g.e[1], g.a, n); if (b) gradientFill(g.a, b, g.erase);
+  if (Math.hypot(g.e[0] - g.s[0], g.e[1] - g.s[1]) < 4) { toast('Drag across the ' + (g.uv ? 'texture' : 'model') + ' to lay a gradient.'); return; }
+  if (g.uv) { const b = screenToUV(g.e[0], g.e[1]); if (b) startGradient('uv', g.a, new THREE.Vector3(b.u, b.v, 0), g.erase); return; }
+  const b = rayPlaneAt(g.e[0], g.e[1], g.a, camDirLocal()); if (b) startGradient('3d', g.a, b, g.erase);
 }
+const camDirLocal = () => view.camera.getWorldDirection(new THREE.Vector3()).transformDirection(modelMesh.matrixWorld.clone().invert());
+
+// ---- the live gradient's gizmo: start (filled), end (ring) and the middle (moves both), over the view it was drawn in
+let gizmo: SVGSVGElement | null = null; let gizmoRaf = 0;
+type GEnd = 'a' | 'b' | 'both';
+function gScreen(p: THREE.Vector3): [number, number] | null {
+  const g = GL.cur!;
+  if (g.space === 'uv') { const q = uvToScreen(p.x, p.y); return q ? [q.x, q.y] : null; }
+  const r = view.rect3D(); const w = modelMesh.localToWorld(p.clone()).project(view.camera);
+  if (w.z > 1 || w.z < -1) return null;
+  return [r.left + ((w.x + 1) / 2) * r.width, r.top + ((1 - w.y) / 2) * r.height];
+}
+function gPoint(x: number, y: number, near: THREE.Vector3, snap: boolean): THREE.Vector3 | null {
+  const g = GL.cur!;
+  if (g.space === 'uv') { const q = screenToUV(x, y); return q ? new THREE.Vector3(q.u, q.v, 0) : null; }
+  if (snap) { const hit = raycastAt(x, y); if (hit) return hit.local.clone(); }
+  return rayPlaneAt(x, y, near, camDirLocal());
+}
+function drawGizmo() {
+  gizmoRaf = 0;
+  const g = GL.cur;
+  if (!g || S.tool !== 'gradient') { if (gizmo) gizmo.innerHTML = ''; return; }
+  if (!gizmo) {
+    gizmo = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); gizmo.setAttribute('class', 'grad-gizmo'); document.body.appendChild(gizmo);
+    gizmo.addEventListener('pointerdown', gradGizmoDown);
+  }
+  const A = gScreen(g.a), B = gScreen(g.b);
+  if (!A || !B) { gizmo.innerHTML = ''; gizmoRaf = requestAnimationFrame(drawGizmo); return; }
+  const M2: [number, number] = [(A[0] + B[0]) / 2, (A[1] + B[1]) / 2]; const R = Math.hypot(B[0] - A[0], B[1] - A[1]);
+  const sh = S.grad.shape; const c = g.erase ? '#ff5a4a' : '#ffffff';
+  gizmo.innerHTML = (sh === 'radial' ? `<circle cx="${A[0]}" cy="${A[1]}" r="${R}" class="gz-guide"/>` : '')
+    + (sh === 'reflected' ? `<line x1="${A[0]}" y1="${A[1]}" x2="${2 * A[0] - B[0]}" y2="${2 * A[1] - B[1]}" class="gz-guide"/>` : '')
+    + `<line x1="${A[0]}" y1="${A[1]}" x2="${B[0]}" y2="${B[1]}" class="gz-shadow"/><line x1="${A[0]}" y1="${A[1]}" x2="${B[0]}" y2="${B[1]}" class="gz-line" style="stroke:${c}"/>`
+    + `<rect x="${M2[0] - 6}" y="${M2[1] - 6}" width="12" height="12" transform="rotate(45 ${M2[0]} ${M2[1]})" class="gz-h gz-mid" data-h="both"><title>Move the gradient</title></rect>`
+    + `<circle cx="${A[0]}" cy="${A[1]}" r="7" class="gz-h gz-a" data-h="a"><title>Start: drag it (snaps to the surface; Alt: off it)</title></circle>`
+    + `<circle cx="${B[0]}" cy="${B[1]}" r="7" class="gz-h gz-b" data-h="b"><title>End: drag it (snaps to the surface; Alt: off it)</title></circle>`;
+  gizmoRaf = requestAnimationFrame(drawGizmo);   // follows the camera while the gradient is open
+}
+function gradGizmoDown(e: PointerEvent) {
+  const which = (e.target as Element).getAttribute?.('data-h') as GEnd | null; const g = GL.cur; if (!which || !g) return;
+  e.preventDefault(); e.stopPropagation();
+  const el = e.target as Element; (el as any).setPointerCapture?.(e.pointerId);
+  const mid = g.a.clone().add(g.b).multiplyScalar(0.5); const start = gPoint(e.clientX, e.clientY, which === 'b' ? g.b : which === 'a' ? g.a : mid, false);
+  const move = (m: PointerEvent) => {
+    const cur = GL.cur; if (!cur) return;
+    if (which === 'both') { const p = gPoint(m.clientX, m.clientY, mid, false); if (p && start) { const d = p.clone().sub(start); start.copy(p); mid.add(d); moveGradientEnd('both', p, d); } return; }
+    const other = which === 'a' ? cur.b : cur.a; const p = gPoint(m.clientX, m.clientY, which === 'a' ? cur.a : cur.b, !m.altKey) || gPoint(m.clientX, m.clientY, other, false);
+    if (p) moveGradientEnd(which, p);
+  };
+  const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); bus.emit('gradient-live'); };
+  window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
+}
+bus.on('gradient-live', () => { if (!gizmoRaf) gizmoRaf = requestAnimationFrame(drawGizmo); });
+bus.on('tool', () => { if (!gizmoRaf) gizmoRaf = requestAnimationFrame(drawGizmo); });
+// Enter applies the gradient being edited, Esc drops it (not while typing in a box)
+window.addEventListener('keydown', (e) => {
+  if (!GL.cur || (e.target as HTMLElement)?.closest?.('input, textarea, select, [contenteditable]')) return;
+  if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); applyGradient(); toast('Gradient applied'); }
+  else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancelGradient(); toast('Gradient dropped'); }
+}, true);
 
 // ---------------------------------------------------------------- clone source marker
 const cloneMarker = new THREE.Mesh(new THREE.RingGeometry(0.55, 1, 32), new THREE.MeshBasicMaterial({ color: 0x3fb6ff, depthTest: false, transparent: true, opacity: 0.9, side: THREE.DoubleSide }));
@@ -517,7 +579,8 @@ function polyFacesUnder(x: number, y: number): { faces: Set<number>; key: string
   const hit = raycastAt(x, y); if (!hit) return null; const faces = polyFacesAt(hit); return { faces, key: '3d:' + hit.face + polyInfo.key };
 }
 function polyHover(x: number, y: number) {
-  if (S.tool !== 'poly' || S.mode === 'bake') { if ((polyHi.visible || polyHi2.visible) && !polySel) showPolyFaces(null); polyHoverKey = ''; return; }
+  // only clears its own highlight (others' tools draw theirs with the same overlay)
+  if (S.tool !== 'poly' || S.mode === 'bake') { if (polyHoverKey && (polyHi.visible || polyHi2.visible) && !polySel) showPolyFaces(null); polyHoverKey = ''; return; }
   const pf = polyFacesUnder(x, y);
   const key = pf ? S.poly.mode + ':' + S.poly.angle + ':' + pf.key : '';
   if (key === polyHoverKey) return; polyHoverKey = key;
@@ -571,6 +634,12 @@ function hideClick(x: number, y: number, shift: boolean) {
   hideKey = '-'; hideHover(x, y);
 }
 bus.on('hidden-parts', () => { hideKey = '-'; });
+// a part row hovered in Tool properties: red over a shown part (a click hides it), blue over a hidden one
+bus.on('hide-hover', (name: string | null) => {
+  if (S.tool !== 'hide') return;
+  hideKey = name ? 'list:' + name : '';
+  showPolyFaces(name ? facesOfName(name) : null, !!name && !HIDDEN.has(name));
+});
 bus.on('tool', () => { pathHover.anchor = -1; pathHover.seg = -1; pathHover.at = null; pathHover.other = null; previewAt = null; if (canvas) canvas.style.cursor = S.tool === 'path' ? PEN : ''; showPolyFaces(null); polyHoverKey = ''; geoKey = ''; hideKey = ''; showTip(null); rebuildPathVisual(); });
 bus.on('paths', () => rebuildPathVisual());
 function applyPrefColors() { lineFront.color.set(PREFS.pathColor); anchorMat.color.set(PREFS.pointColor || PREFS.pathColor); wireMat.opacity = PREFS.wireOpacity; wireMat.color.set(PREFS.wireColor || '#0b0b0b');
@@ -963,6 +1032,7 @@ function onPointerDownCapture(e: PointerEvent) {
     if (e.button === 0 && !e.altKey && S.mode !== 'bake' && S.tool === 'decal' && decalDown(e.clientX, e.clientY)) { gesture = { kind: 'decal', id: e.pointerId }; return; }
     // Alt + left drag turns the 2D view (Shift: 15° steps); the frame button straightens it again
     if (e.button === 0 && e.altKey) { const st = rotStart(v2, r2!, e.clientX, e.clientY); gesture = { kind: 'rot2d', id: e.pointerId, x: e.clientX, y: e.clientY, v: st.rot, v2: st.a }; canvas.style.cursor = 'grabbing'; return; }
+    if (e.button === 0 && !e.altKey && S.mode !== 'bake' && S.tool === 'gradient' && M.model) { gradDrag = { a: new THREE.Vector3(uv.u, uv.v, 0), s: [e.clientX, e.clientY], e: [e.clientX, e.clientY], erase: e.shiftKey, uv: true }; drawGradLine(); gesture = { kind: 'gradient', id: e.pointerId }; canvas.setPointerCapture(e.pointerId); return; }
     if (e.button === 0 && !e.altKey && S.mode !== 'bake' && S.tool === 'cfill' && M.model) { colorFillAt(new THREE.Vector2(uv.u, uv.v), e.shiftKey); gesture = { kind: 'pan2d', id: e.pointerId, x: e.clientX, y: e.clientY }; return; }
     if (e.button === 0 && !e.altKey && S.mode !== 'bake' && S.tool === 'hide' && M.model) { hideClick(e.clientX, e.clientY, e.shiftKey); gesture = { kind: 'pan2d', id: e.pointerId, x: e.clientX, y: e.clientY }; return; }
     if (e.button === 0 && !e.altKey && S.mode !== 'bake' && S.tool === 'geo' && M.model) { geoClick(e.clientX, e.clientY, e.shiftKey); gesture = { kind: 'pan2d', id: e.pointerId, x: e.clientX, y: e.clientY }; return; }

@@ -253,14 +253,18 @@ export const matDabN = uvMat(DAB_FS(true), { ...dabUniforms(), uNMode: { value: 
 }, `attribute float aPart; attribute vec3 snormal; attribute vec4 tangent; varying vec3 vPos; varying vec3 vNrm; varying vec2 vUv; varying float vPart; varying vec4 vTan;
 void main(){ vPos = position; vNrm = dot(snormal, snormal) > 0.25 ? snormal : normal; vUv = uv; vPart = aPart; vTan = tangent; gl_Position = vec4(uv*2.0-1.0, 0.0, 1.0); }`);
 
-/** Gradient tool: coverage fading along A → B in model space (uShape 0 linear, 1 radial, 2 reflected). Copies combine by max. */
-export const matGradUV = uvMat(`uniform vec3 uA; uniform vec3 uB; uniform int uShape; uniform float uFrom; uniform float uTo; uniform float uSmooth; varying vec3 vPos;
-void main(){ vec3 d = uB - uA; float l2 = max(dot(d, d), 1e-12); float t = dot(vPos - uA, d) / l2;
-  if (uShape == 1) t = length(vPos - uA) / sqrt(l2); else if (uShape == 2) t = abs(t);
-  t = clamp(t, 0.0, 1.0); if (uSmooth > 0.5) t = t * t * (3.0 - 2.0 * t);
-  gl_FragColor = vec4(mix(uFrom, uTo, t)); }`,
-  { uA: { value: new THREE.Vector3() }, uB: { value: new THREE.Vector3() }, uShape: { value: 0 }, uFrom: { value: 1 }, uTo: { value: 0 }, uSmooth: { value: 0 } },
-  { blending: THREE.CustomBlending, blendEquation: THREE.MaxEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendEquationAlpha: THREE.MaxEquation, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneFactor });
+export const matGradTex = uvMat(`uniform int uSpace, uN, uShape; uniform vec3 uA[8]; uniform vec3 uB[8]; uniform float uEase, uFrom, uTo; uniform sampler2D uRamp;
+varying vec3 vPos; varying vec2 vUv;
+void main(){
+  vec3 P = uSpace == 1 ? vec3(vUv, 0.0) : vPos; float ab = -1.0, tb = 0.0, sb = -1e9;
+  for (int i = 0; i < 8; i++) { if (i >= uN) break;
+    vec3 d = uB[i] - uA[i]; float l2 = max(dot(d, d), 1e-12); float t = dot(P - uA[i], d) / l2;
+    if (uShape == 1) t = length(P - uA[i]) / sqrt(l2); else if (uShape == 2) t = abs(t);
+    t = clamp(t, 0.0, 1.0); if (uEase > 0.5) t = t * t * (3.0 - 2.0 * t);
+    float a = mix(uFrom, uTo, t); float s = a - t * 1e-3; if (s > sb) { sb = s; ab = a; tb = t; } }
+  gl_FragColor = vec4(texture2D(uRamp, vec2(tb * 0.996 + 0.002, 0.5)).rgb, ab); }`,
+  { uSpace: { value: 0 }, uN: { value: 1 }, uShape: { value: 0 }, uA: { value: Array.from({ length: 8 }, () => new THREE.Vector3()) }, uB: { value: Array.from({ length: 8 }, () => new THREE.Vector3()) },
+    uEase: { value: 0 }, uFrom: { value: 1 }, uTo: { value: 1 }, uRamp: { value: null } }, { blending: THREE.NoBlending });
 /** Fill by color: coverage where the source matches uRef (uMode 0 color, 1 color + alpha, 2 one channel, 3 copy a mask's red). */
 export const matColorSim = uvMat(`uniform sampler2D uSrc; uniform vec4 uRef; uniform float uTol, uSoft; uniform int uMode; varying vec2 vUv;
 void main(){ vec4 c = texture2D(uSrc, vUv); float k;

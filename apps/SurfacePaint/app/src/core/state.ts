@@ -51,7 +51,7 @@ export interface MaterialSource {
 }
 
 /** One channel of a fill layer: a value, or a map (the material's, or any image picked for this channel), with levels. */
-export interface FillChannel { on: boolean; v: any; useMap: boolean; img?: { url: string; rel?: string; name: string; embedKey?: string } | null; lv?: { lo: number; hi: number; inv: boolean } }
+export interface FillChannel { on: boolean; v: any; useMap: boolean; /** reads an anchor point (layer id) instead of an image */ anchor?: number | null; img?: { url: string; rel?: string; name: string; embedKey?: string } | null; lv?: { lo: number; hi: number; inv: boolean } }
 export interface FillParams {
   projection: 'uv' | 'tri' | 'planar' | 'spherical' | 'cylindrical'; projAxis?: 0 | 1 | 2;
   scale: number; rotation: number; offsetU: number; offsetV: number; sharpness: number;
@@ -70,7 +70,7 @@ export type EffectType = 'paint' | 'fill' | 'generator' | 'levels' | 'filter' | 
 export const EFFECT_LABEL: Record<EffectType, string> = { paint: 'Paint', fill: 'Fill', generator: 'Generator', levels: 'Levels', filter: 'Filter', colorsel: 'Color selection', compare: 'Compare mask', anchor: 'Anchor reference' };
 export interface MaskEffect {
   id: number; type: EffectType; name: string; visible: boolean; opacity: number; blend: number;
-  p: Record<string, any>; _rev?: number;
+  p: Record<string, any>; _rev?: number; _anchVer?: number;
   rts: { m?: RT };          // paint effects keep their pixels here (value in R, coverage in A)
   src?: RT | null; srcDirty?: boolean; thumb?: HTMLCanvasElement; thumbDirty?: boolean;
 }
@@ -163,7 +163,7 @@ export const S = {
   /** Gradient tool: the brush material (or mask value) fading out along a dragged line. */
   /** Fill by color: tolerance and softness in %, what is compared, contiguous (connected in the texture) or everywhere. */
   cfill: { tol: 8, soft: 4, src: 'visible' as 'visible' | 'layer', ch: 'color' as 'color' | 'rough' | 'metal', contig: false },
-  grad: { shape: 'linear' as 'linear' | 'radial' | 'reflected', reverse: false, smooth: false, from: 100, to: 0 },
+  grad: { shape: 'linear' as 'linear' | 'radial' | 'reflected', reverse: false, smooth: false, from: 100, to: 100, colors: 'stops' as 'stops' | 'material', stops: [[0, '#000000'], [1, '#ffffff']] as [number, string][], stopsSmooth: 0 },
   poly: { angle: 20, mode: 'face' as 'tri' | 'polygon' | 'loop' | 'face' | 'island' | 'element' | 'part', shape: 'click' as 'click' | 'rect' | 'lasso', visibleOnly: true },
   /** Projection tool: an image laid over the 3D view (center and size in view units, height = 1) and painted through. */
   stencil: { url: null as string | null, id: null as string | null, name: '', x: 0.5, y: 0.5, scale: 0.6, rot: 0, show: 0.5, hidden: false },
@@ -243,6 +243,8 @@ export const appBusy = { opening: 0 };
 /** A painting project set aside by the workspace tabs (ui/wstabs.ts): packed in memory, its GPU memory freed. */
 export const ASIDE = { painting: null as null | { blob: Blob; name: string; path: string | null; dirty: boolean; saved: number | null; label: string } };
 export const allLayers = () => [...walk()].map((x) => x.L);
+/** Something kept open on the layer (the Gradient tool's live gradient): settled (applied) before anything else changes the stack. */
+export const liveHooks = { settle: () => {} };
 export function activeEffect(): MaskEffect | null {
   const L = activeLayer(); if (!L || !L.mask || S.effect == null) return null;
   return L.mask.effects.find((e) => e.id === S.effect) || null;

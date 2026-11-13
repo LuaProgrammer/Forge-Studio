@@ -1,7 +1,8 @@
 // Every user-facing action, shared by menus, toolbar buttons, shortcuts and drag-and-drop.
+import { anchorLayers, anchorsBelow, anchorLabel } from '../layers/anchors';
 import { procAlpha, procFromUrl, type ProcBrush } from '../painting/procbrush';
 import { genDefaults } from '../layers/generators';
-import { findLayer } from '../core/state';
+import { findLayer , liveHooks } from '../core/state';
 import { S, ToolId, activeLayer, activeEffect, FillLayer, PaintLayer, Layer, MaterialSource, EffectType, EFFECT_LABEL, allLayers, Ch, CH, MaskEffect, CH_LABEL } from '../core/state';
 import { RES, allocResolution, markAll, markDirty, meshMaps, updateAOPreview, bindDisplayMat, display, G } from '../core/core';
 import { M, checkHealth, renderMask } from '../core/model';
@@ -88,6 +89,7 @@ async function askPresetName(title: string, name: string, desc: string): Promise
 
 // ---------------------------------------------------------------- selection
 export function select(L: Layer | null, target: 'content' | 'mask' = 'content', effect: number | null = null) {
+  liveHooks.settle();
   commitParamEdit();
   // already selected just like this: nothing changes, so nothing re-draws (a re-draw would swallow a double-click)
   if (L && S.active === L.id && S.target === target && S.effect === effect && LSel.ids.size === 1 && LSel.ids.has(L.id)) return;
@@ -361,13 +363,23 @@ export function moveEffectToLayer(src: Layer, id: number, dst: Layer, to: number
 
 // ---------------------------------------------------------------- anchor points
 /** Anchored layers of the current texture set (the stack is captured at each one). */
-export const anchorLayers = () => allLayers().filter((L) => L.anchor);
+export { anchorLayers, anchorsBelow, anchorLabel, anchorUsers, anchorState } from '../layers/anchors';
+/** Select an anchor point's layer (from a reference: "Go to anchor"). */
+export function goToAnchor(id: number | null | undefined) {
+  const A = id != null ? findLayer(id)?.L : null; if (!A?.anchor) { toast('That anchor point is gone.', 'bad'); return; }
+  for (const F of allLayers()) if (F.type === 'folder' && !F.open && allLayersIn(F).includes(A)) F.open = true;
+  select(A); bus.emit('layers'); toast(`Anchor point “${anchorLabel(A)}”`);
+}
+const allLayersIn = (F: Layer): Layer[] => (F.type === 'folder' ? F.children.flatMap((c) => [c, ...allLayersIn(c)]) : []);
 export function toggleAnchor(L: Layer | null = activeLayer()) {
   if (!L) return;
+  // a new anchor point starts with its layer's name (like Substance), renamed from its row
+  const named = !(L as any).anchorName;
   const flip = () => {
     L.anchor = !L.anchor;
+    if (named) (L as any).anchorName = L.anchor ? L.name : undefined;
     if (!L.anchor && L.anchorRT) { for (const k in L.anchorRT) (L.anchorRT as any)[k]?.dispose(); L.anchorRT = undefined; }
-    for (const X of allLayers()) if (X.mask) for (const e of X.mask.effects) if ((e.type === 'anchor' && e.p.layer === L.id) || (e.type === 'generator' && e.p.anchor === L.id)) { e.srcDirty = true; X.mask.dirty = true; }
+    for (const X of allLayers()) { if (X.mask) for (const e of X.mask.effects) if ((e.type === 'anchor' && e.p.layer === L.id) || (e.type === 'generator' && e.p.anchor === L.id) || (e.type === 'fill' && e.p.anchor === L.id)) { e.srcDirty = true; X.mask.dirty = true; } if (X.type === 'fill' && CH.some((ch) => X.fill.ch[ch]?.anchor === L.id)) X.fillDirty = true; }
     markAll(); bus.emit('layers'); bus.emit('layer-props');
   };
   flip(); pushHistory(structEntry(L.anchor ? 'add anchor point' : 'remove anchor point', flip, flip));
@@ -376,8 +388,8 @@ export function toggleAnchor(L: Layer | null = activeLayer()) {
 /** Mask effect that reads an anchor point (the topmost anchor below by default). */
 export function addAnchorReference(L: Layer | null = activeLayer()) {
   if (!L) return;
-  const anchors = anchorLayers().filter((A) => A !== L);
-  if (!anchors.length) { toast('No anchor points yet. Right-click the layer whose look you want to reuse (for example painted bolts with height) › Add anchor point.', 'bad', undefined, 9000); return; }
+  const anchors = anchorsBelow(L);
+  if (!anchors.length) { toast(anchorLayers().some((A) => A !== L) ? 'No anchor point below this layer: a layer can only read anchors under it. Move the anchored layer down, or add an anchor point lower in the stack.' : 'No anchor points yet. Right-click the layer whose look you want to reuse (for example painted bolts with height) › Add anchor point.', 'bad', undefined, 9000); return; }
   addEffect('anchor', { layer: anchors[anchors.length - 1].id }, L);
 }
 

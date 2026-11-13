@@ -27,7 +27,7 @@ import { M } from '../core/model';
 import { bus, h, hexToRgb, rgbToHex, randKey } from '../util';
 import { panelSearch, filterPanel } from './panelsearch';
 import { paletteStrip } from './palettes';
-import { slider, colorRow, selectRow, toggleRow, seg, section, iconBtn, btn, note, tips, keyRows, emptyState, refreshWidgets, dial, sub, soloable, showMenu, helpTip, showMenuBeside, iconDropdown } from './widgets';
+import { textRow, slider, colorRow, selectRow, toggleRow, seg, section, iconBtn, btn, note, tips, keyRows, emptyState, refreshWidgets, dial, sub, soloable, showMenu, helpTip, showMenuBeside, iconDropdown } from './widgets';
 import { ASSET_MIME } from '../layers/layerspanel';
 import { icon } from './icons';
 import { toast } from './toast';
@@ -38,10 +38,12 @@ import { selectedLayers } from '../layers/multi';
 import { linkedInOtherSets } from '../layers/sets';
 import { geoSection } from '../layers/geopanel';
 import { hideSection } from './hidepanel';
+import { GL, updateGradient, applyGradient, cancelGradient } from '../painting/gradlive';
+import { gradientEditor } from './gradient';
 import { paintToolSections, screenStencilSection, pressureCurveEditor } from '../painting/painttools';
 import { cfxSections } from '../layers/cfxpanel';
 import { toneOf, TONE0, type LayerTone } from '../layers/contentfx';
-import { pickerButton, pickHint, openPicker, closePicker } from '../library/assetpicker';
+import { pickerButton, pickHint, openPicker, closePicker, type PickItem } from '../library/assetpicker';
 import { embedBlobs, getTex } from '../core/textures';
 import { PREFS, setPrefs } from '../core/prefs';
 import { findFxAsset, fxThumb, generatorAssets, filterAssets, generatorLabel, filterLabel, generatorParams } from '../library/fxassets';
@@ -64,7 +66,7 @@ export function mountProperties(head: HTMLElement, prev: HTMLElement, body: HTML
     // an arc made, undone or freed elsewhere swaps the Shape controls; arc drags in the viewport move the sliders
     const isArc = !!arcOf(); if (isArc !== wasArc) { wasArc = isArc; if (S.tool === 'path') schedule(); } else if (isArc) refreshWidgets();
   });
-  bus.on('paths', schedule); bus.on('geo', schedule); bus.on('hidden-parts', () => { if (S.tool === 'hide') schedule(); }); bus.on('texset-switch', schedule); bus.on('decal-sel', schedule); bus.on('decal-moved', () => refreshWidgets());
+  bus.on('paths', schedule); bus.on('geo', schedule); bus.on('gradient-live', () => { if (S.tool === 'gradient' && !!GL.cur !== gradWasLive) { gradWasLive = !!GL.cur; schedule(); } }); bus.on('hidden-parts', () => { if (S.tool === 'hide') schedule(); }); bus.on('texset-switch', schedule); bus.on('decal-sel', schedule); bus.on('decal-moved', () => refreshWidgets());
   bus.on('library', schedule); bus.on('recorder', schedule);
   render();
 }
@@ -138,6 +140,7 @@ function renderLayerPanel() {
   const name = names[ctx];
   ltitle.textContent = 'Properties' + (name ? ' – ' + name : '');
   if (L && hasGeoMask(L) && S.tool !== 'geo') parts.unshift(geoSection(L, false));
+  if (L?.anchor && (ctx === 'fill' || ctx === 'folder' || (ctx === 'paint' && !paintingMask()))) parts.unshift(anchorSection(L));
   const nSel = selectedLayers().length; const twins = L ? linkedInOtherSets(L).length : 0;
   if (L && (nSel > 1 || twins) && ctx !== 'none') parts.unshift(h('div.multibar', {}, h('b', { text: nSel > 1 ? `${nSel} layers selected` : 'Linked layer' }),
     h('span', { text: [nSel > 1 ? `Changes here reach every selected layer: blend, opacity and visibility on all of them, ${L.type === 'fill' ? 'fill settings on the fill layers' : L.type === 'folder' ? 'folder settings on the folders' : 'paint settings on the paint layers'}.` : '', twins ? 'The same layer in other texture sets changes with it.' : ''].filter(Boolean).join(' ') })));
@@ -146,6 +149,25 @@ function renderLayerPanel() {
   lroot.scrollTop = scroll;
 }
 
+/** An anchored layer's anchor point (like Substance's anchor properties): its name, and everything that reads it. */
+function anchorSection(L: Layer) {
+  const users = C.anchorUsers(L);
+  const rows = users.map((u) => {
+    const ok = C.anchorState(L.id, u.L) === 'ok';
+    const r = h('button.anchor-use' + (ok ? '' : '.broken'), { type: 'button', title: ok ? 'Select it' : 'Broken: this reader is below the anchor point (anchors only feed layers above them)' },
+      h('span.au-ic', { html: icon(u.e ? 'mask' : 'fill', 13) }), h('span.au-name', { text: u.L.name }), h('em', { text: u.what + (u.ch ? ' · ' + CH_LABEL[u.ch as Ch] : '') + (ok ? '' : ' · broken') }));
+    r.addEventListener('click', () => (u.e ? C.select(u.L, 'mask', u.e.id) : C.select(u.L)));
+    return r;
+  });
+  return section('Anchor point', [
+    textRow('Name', () => C.anchorLabel(L), (v: string) => { editLayer(L, 'rename anchor'); (L as any).anchorName = v.trim() || L.name; commitParamEdit(); bus.emit('layers'); }, 'The name references show (it starts as the layer’s name)'),
+    tips([`Captures the stack as it looks ${L.type === 'folder' ? 'after everything in this folder' : 'at this layer'}: every channel, and the layer’s mask.`,
+      'Layers above can read it: a fill layer’s channel, a Fill or Anchor reference mask effect, or Micro details in edge and dirt generators.',
+      'A reader below the anchor gets nothing (the reference breaks until it is moved back above).']),
+    sub('Used by'), users.length ? h('div.anchor-uses', {}, ...rows) : note('Nothing reads it yet.', 'dim'),
+    h('div.row', {}, btn('Remove anchor point', () => C.toggleAnchor(L), 'small ghost')),
+  ], { id: 'anchor' });
+}
 /** Painting tools: the tool's own options, then brush, alpha and material, in one column (sections fold away). */
 function paintToolColumn(): HTMLElement[] {
   // grouped like Substance's tabs under the brush preview: the tool's own options, brush, alpha, stencil, material
@@ -547,18 +569,24 @@ function colorFillSection() {
     slider({ label: 'Softness', min: 0, max: 50, step: 0.5, def: S0.cfill.soft, get: () => F.soft, set: (v) => (F.soft = v), fmt: pct, title: 'Texels just past the tolerance fade in instead of a hard edge' }),
     toggleRow('Connected only', () => F.contig, (v) => { F.contig = v; }, 'Only the patch around the click, not every match')];
 }
+let gradWasLive = false;
 function gradientSection() {
-  const R = S.grad; const pct = (v: number) => v + '%';
+  const R = S.grad; const pct = (v: number) => v + '%'; const up = () => updateGradient(); const lv = GL.cur;
   return [h('div.row.between', {}, sub(paintingMask() ? 'Into the mask' : 'Into the layer'), helpTip(() => h('div', {},
-      tips(['<b>Drag</b> across the model: the ' + (paintingMask() ? 'mask value' : 'current material') + ' is laid at the start and fades out toward the end.',
-        'The fade runs as you see it on screen and goes through the whole texture set, the far side too.',
-        'On a mask it fades the layer in or out. Symmetry lays a copy from each mirrored side.']),
-      keyRows([['drag', 'Lay the gradient'], ['Shift', 'Erase with it'], ['Ctrl', 'Snap the angle to 15°']])), 'Gradient', 'How to use')),
-    seg([{ v: 'linear', l: 'Linear', title: 'Fades along the line' }, { v: 'radial', l: 'Radial', title: 'Fades outward from the start, in every direction' }, { v: 'reflected', l: 'Reflected', title: 'Fades to both sides of the start' }], () => R.shape, (v) => { R.shape = v as any; renderTool(); bus.emit('brush'); }),
-    slider({ label: 'Start', min: 0, max: 100, step: 1, def: S0.grad.from, get: () => R.from, set: (v) => (R.from = v), fmt: pct, title: 'How strong the material is where the drag starts' }),
-    slider({ label: 'End', min: 0, max: 100, step: 1, def: S0.grad.to, get: () => R.to, set: (v) => (R.to = v), fmt: pct, title: 'How strong it is where the drag ends, and beyond' }),
-    toggleRow('Reverse', () => R.reverse, (v) => { R.reverse = v; }, 'Swap the start and the end'),
-    toggleRow('Smooth', () => R.smooth, (v) => { R.smooth = v; }, 'Ease in and out instead of a straight ramp')];
+      tips(['<b>Drag</b> across the model or the 2D view to lay a gradient. It stays live: drag its <b>ends</b> (they snap to the surface) or the <b>middle</b> diamond to move it, and change the colors, shape and opacity here.',
+        '<b>Enter</b> applies it (so does a new gradient, another tool or another layer); <b>Esc</b> drops it.',
+        'No layer selected: a new paint layer “Gradient n” takes it. On a mask it paints grays (the colors’ brightness).',
+        'In 3D the fade runs through the whole texture set as it looks on screen; drawn in the 2D view it follows the UVs. Symmetry mirrors a 3D gradient.']),
+      keyRows([['drag', 'Lay a gradient'], ['Shift', 'Erase with it'], ['Ctrl', 'Snap the angle to 15°'], ['Alt', 'Drag an end off the surface'], ['Enter', 'Apply'], ['Esc', 'Drop it']])), 'Gradient', 'How to use')),
+    lv ? h('div.row.wrap.grad-live', {}, h('span.dim', { text: `Live ${lv.space === 'uv' ? '2D' : '3D'} gradient: drag its handles in the view` }), h('div.grow'),
+      btn('Apply', () => applyGradient(), 'small', 'Apply it to the layer (Enter)'), btn('Drop', () => cancelGradient(), 'small ghost', 'Drop it (Esc)')) : null,
+    seg([{ v: 'linear', l: 'Linear', title: 'Fades along the line' }, { v: 'radial', l: 'Radial', title: 'Fades outward from the start, in every direction' }, { v: 'reflected', l: 'Reflected', title: 'Fades to both sides of the start' }], () => R.shape, (v) => { R.shape = v as any; up(); renderTool(); bus.emit('brush'); }),
+    h('div.row', {}, h('label', { text: 'Colors' }), seg([{ v: 'stops', l: 'Gradient', title: 'The colors of the gradient below' }, { v: 'material', l: 'Brush material', title: 'The brush material, only its opacity fading' }], () => R.colors || 'stops', (v) => { R.colors = v as any; up(); renderTool(); })),
+    (R.colors || 'stops') === 'stops' ? gradientEditor(R as any, 'stops', { touch: () => {}, changed: up }, { smooth: true, title: 'Gradient tool' }) : null,
+    slider({ label: 'Start opacity', min: 0, max: 100, step: 1, def: S0.grad.from, get: () => R.from, set: (v) => { R.from = v; up(); }, fmt: pct, title: 'How opaque the gradient is at its start' }),
+    slider({ label: 'End opacity', min: 0, max: 100, step: 1, def: S0.grad.to, get: () => R.to, set: (v) => { R.to = v; up(); }, fmt: pct, title: 'How opaque it is at its end (and beyond)' }),
+    toggleRow('Reverse', () => R.reverse, (v) => { R.reverse = v; up(); }, 'Swap the start and the end'),
+    toggleRow('Smooth', () => R.smooth, (v) => { R.smooth = v; up(); }, 'Ease in and out instead of a straight ramp')];
 }
 function polySection() {
   return [sub('Polygon fill'),
@@ -881,9 +909,9 @@ function effectSections(L: Layer, e: MaskEffect): HTMLElement[] {
       }
     }
     if (def?.micro) {
-      const anchors = C.anchorLayers().filter((A) => A !== L);
+      const anchors = C.anchorsBelow(L);
       kids.push(sub('Micro details'),
-        selectRow('From anchor', [{ v: '', l: anchors.length ? 'None' : 'None (add an anchor point first)' }, ...anchors.map((A) => ({ v: String(A.id), l: A.name }))], () => (p.anchor == null ? '' : String(p.anchor)), (v) => { editLayer(L, 'micro details'); p.anchor = v === '' ? null : +v; commitParamEdit(); gchg(); render(); }, 'Painted height at an anchor point (bolts, seams, scratches) adds its own edges and cavities'),
+        selectRow('From anchor', [{ v: '', l: anchors.length ? 'None' : 'None (add an anchor point first)' }, ...anchors.map((A) => ({ v: String(A.id), l: C.anchorLabel(A) }))], () => (p.anchor == null ? '' : String(p.anchor)), (v) => { editLayer(L, 'micro details'); p.anchor = v === '' ? null : +v; commitParamEdit(); gchg(); render(); }, 'Painted height at an anchor point (bolts, seams, scratches) adds its own edges and cavities'),
         p.anchor != null ? S1('Micro detail strength', { min: 0, max: 2, def: FX0().micro, get: () => p.micro ?? 0.6, set: (v: number) => (p.micro = v), fmt: pct }) : null);
     }
     out.push(section('Generator', kids, { id: 'fx-gen', right: fxMenu([
@@ -892,31 +920,60 @@ function effectSections(L: Layer, e: MaskEffect): HTMLElement[] {
       { label: 'Reset to ' + (gAsset ? `“${gAsset.name}”` : 'defaults'), run: () => { editLayer(L, 'reset generator'); if (gAsset) { const keep = p.preset; Object.assign(e, { p: { ...generatorParams(gAsset), preset: keep } }); } else { for (const c of def?.ctls || []) if (c.k && c.def !== undefined) p[c.k] = c.def; } commitParamEdit(); e.srcDirty = true; gchg(); render(); bus.emit('layers'); } },
     ]) }));
   } else if (e.type === 'fill') {
-    const imgs = [...(library.index?.alphas || []), ...(library.index?.decals || [])];
-    const kids: (HTMLElement | null)[] = [
-      seg([{ v: 'value', l: 'Value', icon: 'srcValue' }, { v: 'image', l: 'Image', icon: 'srcImage' }], () => p.mode, (v) => { editLayer(L, 'fill mode'); p.mode = v; commitParamEdit(); changed(); render(); }, 'Source'),
-    ];
-    if (p.mode === 'value') kids.push(S1('Value', { min: 0, max: 1, def: FX0().value, get: () => p.value, set: (v: number) => (p.value = v), fmt: pct }));
-    else {
-      kids.push(h('div.slot' + (p.imageUrl ? '' : '.empty'), {}, h('span.slot-thumb', {}, p.imageUrl ? h('img', { src: p.imageUrl, alt: '' }) : ''), h('div.slot-text', {}, h('div.slot-name', { text: p.imageName || 'No image' }), h('div.slot-sub', { text: 'Pick a grayscale image below' }))));
-      kids.push(alphaGrid((id) => { const im = imgs.find((x) => x.id === id)!; editLayer(L, 'fill image'); Object.assign(p, { imageId: im.id, imageRel: im.path, imageUrl: api.libUrl(im.path), imageName: im.name, useAlpha: im.id.startsWith('decal') }); commitParamEdit(); changed(); render(); bus.emit('layers'); }, p.imageId));
-      kids.push(toggleRow('Use the image’s alpha', () => p.useAlpha, (v) => { editLayer(L, 'fill image'); p.useAlpha = v; changed(); }));
-    }
-    kids.push(toggleRow('Invert', () => p.invert, (v) => { editLayer(L, 'fill'); p.invert = v; changed(); }));
+    // Substance's Fill effect: one Grayscale slot (a uniform value, an anchor point below, or a picture), picked from a
+    // categorized resource list
+    const mode: string = p.mode || 'value';
+    const A = mode === 'anchor' && p.anchor != null ? findLayer(p.anchor)?.L || null : null;
+    const ast = mode === 'anchor' ? C.anchorState(p.anchor, L) : 'none';
+    const v = Math.round((p.value ?? 1) * 255);
+    const thumb = mode === 'image' && p.imageUrl ? h('img', { src: p.imageUrl, alt: '' }) : mode === 'anchor' ? h('span.slot-ic', { html: icon('anchor', 18) }) : h('span.slot-swatch', { style: { background: `rgb(${v},${v},${v})` } });
+    const slot = h('div.slot.fxslot', { role: 'button', tabindex: 0, title: 'Click to choose what fills the mask: a uniform value, an anchor point or a picture' },
+      h('span.slot-thumb', {}, thumb),
+      h('div.slot-text', {}, h('div.slot-name', { text: mode === 'value' ? 'grayscale' : mode === 'image' ? p.imageName || 'No picture' : A ? C.anchorLabel(A) : 'Missing anchor point' }),
+        h('div.slot-sub', { text: mode === 'value' ? 'uniform color' : mode === 'image' ? (String(p.imageId || '').startsWith('decal') ? 'decal' : 'alpha') : ast === 'above' ? 'anchor point above this layer: not read' : ast === 'gone' ? 'removed' : 'anchor point' })),
+      h('span.slot-caret', { html: icon('chevronDown', 12) }));
+    const pick = () => {
+      const below = C.anchorsBelow(L);
+      const items: PickItem[] = [{ id: 'u', name: 'Uniform color', group: 'Uniform', thumb: null, icon: 'srcValue', title: 'One gray value everywhere' },
+        ...below.map((X) => ({ id: 'a:' + X.id, name: C.anchorLabel(X), group: 'Anchor points', thumb: null, icon: 'anchor', title: `The stack as it looks at “${X.name}”` })),
+        ...(library.index?.alphas || []).map((im) => ({ id: 'i:' + im.id, name: im.name, group: 'Alphas', thumb: api.libUrl(im.path), icon: 'alpha' })),
+        ...(library.index?.decals || []).map((im) => ({ id: 'i:' + im.id, name: im.name, group: 'Decals', thumb: api.libUrl(im.path), icon: 'alpha' }))];
+      openPicker(slot, { title: 'Grayscale', tabs: true, items, current: mode === 'value' ? 'u' : mode === 'anchor' ? 'a:' + p.anchor : 'i:' + p.imageId,
+        groups: ['Uniform', 'Anchor points', 'Alphas', 'Decals'], emptyFor: { 'Anchor points': 'No anchor point below this layer yet. Right-click a layer under it › Add anchor point.' },
+        onPick: (id) => {
+          editLayer(L, 'fill source');
+          if (id === 'u') p.mode = 'value';
+          else if (id.startsWith('a:')) { p.mode = 'anchor'; p.anchor = +id.slice(2); p.anchorCh ||= 'color'; }
+          else { const im = [...(library.index?.alphas || []), ...(library.index?.decals || [])].find((x) => x.id === id.slice(2)); if (im) Object.assign(p, { mode: 'image', imageId: im.id, imageRel: im.path, imageUrl: api.libUrl(im.path), imageName: im.name, useAlpha: im.id.startsWith('decal') }); }
+          commitParamEdit(); e.srcDirty = true; changed(); render();
+        } });
+    };
+    slot.addEventListener('click', pick); slot.addEventListener('keydown', (k) => { if (k.key === 'Enter' || k.key === ' ') { k.preventDefault(); pick(); } });
+    const kids: (HTMLElement | null)[] = [sub('Grayscale'), slot];
+    if (mode === 'value') kids.push(S1('Grayscale', { min: 0, max: 1, def: FX0().value, get: () => p.value, set: (x: number) => (p.value = x), fmt: pct }));
+    else if (mode === 'anchor') {
+      kids.push(selectRow('Channel', [{ v: 'color', l: 'Base color (brightness)' }, { v: 'height', l: 'Height' }, { v: 'rough', l: 'Roughness' }, { v: 'metal', l: 'Metallic' }, { v: 'emis', l: 'Emissive' }, { v: 'mask', l: 'Its mask' }],
+        () => p.anchorCh || 'color', (x) => { editLayer(L, 'anchor channel'); p.anchorCh = x; commitParamEdit(); e.srcDirty = true; changed(); }, 'What the anchor gives the mask: a channel of the stack at the anchor, or the anchored layer’s own mask'));
+      if (ast === 'above') kids.push(note('This anchor point is above the layer, so it is not read (Substance breaks the reference the same way). Move the anchored layer below this one.', 'warn'));
+      if (A) kids.push(h('div.row', {}, btn('Go to anchor point', () => C.goToAnchor(A.id), 'small ghost', 'Select the anchored layer')));
+    } else kids.push(toggleRow('Use the picture’s alpha', () => p.useAlpha, (x) => { editLayer(L, 'fill image'); p.useAlpha = x; changed(); }));
+    kids.push(toggleRow('Invert', () => p.invert, (x) => { editLayer(L, 'fill'); p.invert = x; changed(); }));
     out.push(section('Fill', kids, { id: 'fx-fill' }));
-    if (p.mode === 'image') out.push(projectionSection(p as any, (l) => editLayer(L, l), () => changed(), () => render()));
+    if (mode === 'image') out.push(projectionSection(p as any, (l) => editLayer(L, l), () => changed(), () => render()));
   } else if (e.type === 'anchor') {
-    const anchors = C.anchorLayers().filter((A) => A !== L);
-    const A = anchors.find((x) => x.id === p.layer);
+    const anchors = C.anchorsBelow(L);
+    const A = anchors.find((x) => x.id === p.layer); const ast = C.anchorState(p.layer, L);
     out.push(section('Anchor reference', [
       tips(['<b>Edges</b> on painted height: wear the edges of painted bolts or seams.', '<b>Value</b>: reuse a painted color or height as a mask.'], 'Reads the layer stack as it looks at an anchor point.'),
-      selectRow('Anchor', [{ v: '', l: anchors.length ? 'Choose…' : 'No anchor points yet' }, ...anchors.map((x) => ({ v: String(x.id), l: ((x as any).anchorName || 'Anchor point') + ' · ' + x.name }))], () => (A ? String(A.id) : ''), (v) => { editLayer(L, 'anchor'); p.layer = v === '' ? null : +v; commitParamEdit(); changed(); render(); bus.emit('layers'); }),
+      selectRow('Anchor', [{ v: '', l: anchors.length ? 'Choose…' : 'No anchor points yet' }, ...anchors.map((x) => ({ v: String(x.id), l: C.anchorLabel(x) + (C.anchorLabel(x) !== x.name ? ' · ' + x.name : '') }))], () => (A ? String(A.id) : ''), (v) => { editLayer(L, 'anchor'); p.layer = v === '' ? null : +v; commitParamEdit(); changed(); render(); bus.emit('layers'); }),
       selectRow('Channel', [{ v: 'height', l: 'Height' }, { v: 'color', l: 'Base color (brightness)' }, { v: 'rough', l: 'Roughness' }, { v: 'metal', l: 'Metallic' }, { v: 'emis', l: 'Emissive' }], () => p.channel, (v) => { editLayer(L, 'anchor channel'); p.channel = v; commitParamEdit(); changed(); }),
       seg([{ v: 'value', l: 'Value' }, { v: 'edges', l: 'Edges' }, { v: 'cavity', l: 'Cavities' }], () => p.mode, (v) => { editLayer(L, 'anchor mode'); p.mode = v; commitParamEdit(); changed(); render(); }, 'Use'),
       p.mode !== 'value' ? S1('Width (px)', { min: 1, max: 24, step: 0.5, def: FX0().radius, get: () => p.radius, set: (v: number) => (p.radius = v) }) : null,
       S1('Contrast', { min: 0.1, max: 10, step: 0.05, def: FX0().contrast, get: () => p.contrast, set: (v: number) => (p.contrast = v) }),
       S1('Offset', { min: -1, max: 1, def: FX0().bias, get: () => p.bias, set: (v: number) => (p.bias = v) }),
       toggleRow('Invert', () => p.invert, (v) => { editLayer(L, 'anchor'); p.invert = v; changed(); }),
+      ast === 'above' ? note('The chosen anchor point is above this layer, so it is not read. Move the anchored layer below this one.', 'warn') : null,
+      A ? h('div.row', {}, btn('Go to anchor point', () => C.goToAnchor(A.id), 'small ghost', 'Select the anchored layer')) : null,
     ], { id: 'fx-anchor' }));
   } else if (e.type === 'levels') {
     const lAsset = findFxAsset(p.preset) || filterAssets('mask').find((a) => a.origin === 'preset' && a.doc.base === 'levels') || null;
@@ -995,7 +1052,7 @@ const CH_ORDER: Ch[] = ['color', 'height', 'rough', 'metal', 'normal', 'emis', '
 const CH_SHORT: Record<Ch, string> = { color: 'color', height: 'height', rough: 'rough', metal: 'metal', normal: 'nrm', emis: 'emiss', opacity: 'op' };
 /** Put an image on one fill channel (it then follows the layer's Projection: tiling, rotation, offset). */
 function setChannelImage(L: FillLayer, ch: Ch, img: ChannelImage) {
-  const fc = L.fill.ch[ch]; editLayer(L, 'channel map'); fc.img = img; fc.useMap = true; fc.on = true;
+  const fc = L.fill.ch[ch]; editLayer(L, 'channel map'); fc.img = img; fc.anchor = null; fc.useMap = true; fc.on = true;
   commitParamEdit(); syncLayerTextures(); L.fillDirty = true; L.thumbDirty = true; markAll(); schedule(); bus.emit('layers');
 }
 /** What an asset dragged from the shelf gives a channel: an alpha or decal picture, or a material's map for that channel. */
@@ -1021,7 +1078,14 @@ function channelSlot(L: FillLayer, ch: Ch, changed: () => void, S1: (label: stri
   const url = mapped ? channelMapUrl(L, ch) : null;
   const sub = fc.img ? fc.img.name : fromMat ? `${L.mat!.name} · material map` : ch === 'normal' ? ((fc as any).nc && (fc as any).nc.toLowerCase() !== '#8080ff' ? 'One color ' + (fc as any).nc.toUpperCase() : 'Flat') + ' · drop a normal map here' : (ch === 'color' ? 'Plain color' : 'Plain value') + ' · drop an image here';
   // a picture only when an image drives the channel: a plain value is shown by the control under the slot
-  const thumb = url && procDisplayUrl(url) ? h('span.slot-thumb', {}, h('img', { src: procDisplayUrl(url), alt: '' })) : null;
+  const anc = fc.anchor != null ? findLayer(fc.anchor)?.L || null : null; const ast = fc.anchor != null ? C.anchorState(fc.anchor, L) : 'none';
+  const thumb = fc.anchor != null ? h('span.slot-thumb', {}, h('span.slot-ic', { html: icon('anchor', 18) })) : url && procDisplayUrl(url) ? h('span.slot-thumb', {}, h('img', { src: procDisplayUrl(url), alt: '' })) : null;
+  if (fc.anchor != null) { const gone = h('button.ib.mini', { type: 'button', title: 'Stop reading the anchor point', html: icon('close', 11) }); gone.addEventListener('click', (e) => { e.stopPropagation(); setChannelAnchor(L, ch, null); });
+    const slot = h('div.slot.chslot.mapped.fxslot', { role: 'button', tabindex: 0, title: `${CH_LABEL[ch]}: reads an anchor point (click to pick another source)` },
+      h('span.chdot', { style: { background: CH_DOT[ch] } }), thumb!, h('div.slot-text', {}, h('div.slot-name', { text: CH_LABEL[ch] }), h('div.slot-sub', { text: `Anchor point · ${anc ? C.anchorLabel(anc) : 'removed'}${ast === 'above' ? ' · above this layer: not read' : ''}` })), gone);
+    slot.addEventListener('click', () => pickChannelMap(L, ch, slot));
+    return h('div.chblock', {}, slot, anc ? h('div.row', {}, btn('Go to anchor point', () => C.goToAnchor(anc.id), 'small ghost', 'Select the anchored layer')) : '', ast === 'above' ? note('The anchor point is above this layer, so this channel reads nothing. Move the anchored layer below.', 'warn') : '');
+  }
   const clear = fc.img ? h('button.ib.mini', { type: 'button', title: hasMaterialMap(L, ch) ? 'Remove the image (back to the material’s map)' : 'Remove the image (back to a ' + (ch === 'color' ? 'color' : 'value') + ')', html: icon('close', 11) }) : null;
   clear?.addEventListener('click', (e) => { e.stopPropagation(); editLayer(L, 'channel map'); fc.img = null; if (!channelHasMap(L, ch)) fc.useMap = false; commitParamEdit(); changed(); render(); });
   // a material's map can be switched off for this channel (plain value) and back on
@@ -1111,10 +1175,12 @@ const channelHasMapOfMaterial = (L: FillLayer, ch: Ch) => { const fc = L.fill.ch
 export type ChannelImage = { url: string; rel?: string; name: string; embedKey?: string; flipG?: boolean };
 /** Pick any image for one channel: that channel's maps from Library materials first, then decals, alphas, every other
  *  material map, or a file from the PC (kept inside the project). Shared by fill layers and decals. */
-export function pickAnyImage(anchor: HTMLElement, ch: Ch, onPick: (img: ChannelImage) => void) {
+export function pickAnyImage(anchor: HTMLElement, ch: Ch, onPick: (img: ChannelImage) => void, reader?: Layer, onAnchor?: (id: number) => void) {
   const ix = library.index; if (!ix) return;
   const key = CH_MAP_KEY[ch];
   const items: { id: string; name: string; group: string; thumb: string | null; icon: string; title?: string; url: string; rel: string; flipG?: boolean }[] = [];
+  // anchor points below the layer: the stack as it looks there, for this channel (like a Substance fill layer's anchor source)
+  if (reader && onAnchor && ch !== 'normal') for (const A of C.anchorsBelow(reader)) items.push({ id: 'a:' + A.id, name: C.anchorLabel(A), group: 'Anchor points', thumb: null, icon: 'anchor', title: `${CH_LABEL[ch]} of the stack at “${A.name}”`, url: '', rel: '' });
   if (key) for (const m of ix.materials) { const rel = m.maps[key]; if (rel) items.push({ id: 'm:' + m.id, name: m.name, group: CH_LABEL[ch] + ' maps', thumb: api.libUrl(rel), icon: 'sphere', title: CH_LABEL[ch] + ' map of ' + m.name, url: api.libUrl(rel), rel, flipG: ch === 'normal' && m.normalFormat === 'dx' }); }
   for (const im of [...ix.decals, ...ix.alphas]) items.push({ id: 'i:' + im.id, name: im.name, group: im.id.startsWith('decal') ? 'Decals' : 'Alphas', thumb: api.libUrl(im.path), icon: 'alpha', url: api.libUrl(im.path), rel: im.path });
   const MAPN: Record<string, string> = { color: 'base color', rough: 'roughness', metal: 'metallic', height: 'height', normal: 'normal', emissive: 'emissive', opacity: 'opacity', ao: 'occlusion', arm: 'AO/rough/metal', gloss: 'gloss' };
@@ -1122,8 +1188,8 @@ export function pickAnyImage(anchor: HTMLElement, ch: Ch, onPick: (img: ChannelI
   const fromFile = h('button.btn.small.ghost', { type: 'button', html: icon('folder', 13) + ' From a file…', title: 'Any image on your PC (it is kept inside the project)' });
   fromFile.addEventListener('click', async () => { closePicker(); const f = await chooseImageFile(); if (f) { if (isImageFile(f)) onPick(fileImage(f)); else toast('That is not an image file', 'bad'); } });
   openPicker(anchor, {
-    title: CH_LABEL[ch] + ' map', items, current: null, empty: 'No images in the Library yet.', footer: [fromFile],
-    onPick: (id) => { const it = items.find((x) => x.id === id); if (it) onPick({ url: it.url, rel: it.rel, name: it.name, flipG: it.flipG || undefined }); },
+    title: CH_LABEL[ch] + ' map', items, current: null, empty: 'No images in the Library yet.', footer: [fromFile], tabs: true, groups: reader && onAnchor && ch !== 'normal' ? ['Anchor points'] : undefined, emptyFor: { 'Anchor points': 'No anchor point below this layer yet. Right-click a layer under it › Add anchor point.' },
+    onPick: (id) => { if (id.startsWith('a:') && onAnchor) { onAnchor(+id.slice(2)); return; } const it = items.find((x) => x.id === id); if (it) onPick({ url: it.url, rel: it.rel, name: it.name, flipG: it.flipG || undefined }); },
   });
 }
 /** The picture a drop gives a channel: an image file from Explorer, or a Library asset (null: nothing usable). */
@@ -1131,7 +1197,13 @@ export function droppedImage(e: DragEvent, ch: Ch): ChannelImage | null {
   const file = [...(e.dataTransfer?.files || [])].find(isImageFile); if (file) return fileImage(file);
   const id = e.dataTransfer?.getData(ASSET_MIME); return id ? assetImageFor(id, ch) : null;
 }
-function pickChannelMap(L: FillLayer, ch: Ch, anchor: HTMLElement) { pickAnyImage(anchor, ch, (img) => setChannelImage(L, ch, img)); }
+function pickChannelMap(L: FillLayer, ch: Ch, anchor: HTMLElement) { pickAnyImage(anchor, ch, (img) => setChannelImage(L, ch, img), L, (id) => setChannelAnchor(L, ch, id)); }
+/** A fill channel that reads an anchor point below (null: back to the image / value). */
+function setChannelAnchor(L: FillLayer, ch: Ch, id: number | null) {
+  const fc = L.fill.ch[ch]; editLayer(L, id == null ? 'channel source' : 'channel anchor');
+  fc.anchor = id; if (id != null) { fc.img = null; fc.useMap = true; fc.on = true; } else if (!channelHasMap(L, ch)) fc.useMap = false;
+  L.fillDirty = true; commitParamEdit(); markAll(); bus.emit('layers'); render();
+}
 /** Black point, white point and invert for a mapped channel (applied to the map before its strength). */
 function channelLevels(L: FillLayer, ch: Ch, changed: () => void) {
   const fc = L.fill.ch[ch]; const lv = () => (fc.lv ||= { lo: 0, hi: 1, inv: false });

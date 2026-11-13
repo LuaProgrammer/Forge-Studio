@@ -1,5 +1,6 @@
 // Mask stacks: each layer mask starts white or black and runs its effects bottom to top
 // (paint, fill, generator, levels, filter, color selection, compare mask).
+import { anchorIsBelow } from './anchors';
 import { filterTexture } from './contentfx';
 /** Mask filters that run through the layer-effect filters (see contentfx). */
 export const NEW_MASK_FILTERS = new Set(['highpass', 'posterize', 'edge', 'emboss', 'grain', 'pixelate', 'sharpen', 'warp', 'bevel', 'stylize', 'transform', 'slopeblur', 'pertile', 'grow', 'mirror']);
@@ -184,7 +185,7 @@ function effectSource(L: Layer, e: MaskEffect, guard: Set<number>): RT | null {
     if (!e.src || e.src.width !== RES) { e.src?.dispose(); e.src = layerRT('mask'); e.srcDirty = true; }
     if (!e.srcDirty) return e.src;
     e.srcDirty = false; e.thumbDirty = true;
-    const rt = e.p.layer != null ? anchorRT(e.p.layer, e.p.channel) : null;
+    const rt = e.p.layer != null ? anchorRT(e.p.layer, e.p.channel, L) : null;
     if (!rt) { fillRT(e.src, [0, 0, 0, 1]); return e.src; }
     const u = matAnchor.uniforms; u.uSrc.value = rt.texture; u.uLum.value = e.p.channel === 'color' ? 1 : 0;
     u.uMode.value = e.p.mode === 'edges' ? 1 : e.p.mode === 'cavity' ? 2 : 0; u.uTexel.value.set(1 / RES, 1 / RES);
@@ -200,6 +201,13 @@ function effectSource(L: Layer, e: MaskEffect, guard: Set<number>): RT | null {
     u.uId.value = meshMaps.id?.texture || grey; u.uCount.value = Math.min(8, cols.length); u.uTol.value = e.p.tolerance;
     cols.slice(0, 8).forEach((c, i) => u.uCols.value[i].fromArray(hexToRgb(c)));
     pass(matColorSel, e.src);
+  } else if (e.type === 'fill' && e.p.mode === 'anchor') {
+    // Grayscale from an anchor point (a channel's brightness, or the anchored layer's mask), like Substance's Fill effect
+    const rt = e.p.anchor != null ? anchorRT(e.p.anchor, e.p.anchorCh || 'color', L) : null;
+    if (!rt) { fillRT(e.src, [0, 0, 0, 1]); return e.src; }
+    const u = matAnchor.uniforms; u.uSrc.value = rt.texture; u.uLum.value = (e.p.anchorCh || 'color') === 'color' ? 1 : 0;
+    u.uMode.value = 0; u.uTexel.value.set(1 / RES, 1 / RES); u.uRadius.value = 1; u.uContrast.value = 1; u.uBias.value = 0; u.uInvert.value = e.p.invert ? 1 : 0;
+    pass(matAnchor, e.src);
   } else if (e.type === 'fill') {
     const tex = e.p.mode === 'image' && e.p.imageUrl ? getTex(e.p.imageUrl) : null;
     if (e.p.mode === 'image' && e.p.imageUrl && !tex) { e.srcDirty = true; fillRT(e.src, [0, 0, 0, 1]); return e.src; }
@@ -247,13 +255,16 @@ export function maskRefsChanged(L: Layer) {
 }
 
 /** The captured stack at an anchor point, for one channel (null when there is no such anchor). */
-export function anchorRT(layerId: number, ch: string): RT | null {
+export function anchorRT(layerId: number, ch: string, reader?: Layer): RT | null {
   const A = findLayer(layerId)?.L; if (!A || !A.anchor) return null;
+  if (reader && !anchorIsBelow(A, reader)) return null;   // moved above its reader: the reference is broken
+  if (ch === 'mask') return A.mask?.rt || null;            // the anchored layer's own mask
   return (A.anchorRT as any)?.[ch] || null;
 }
 /** Does this effect read an anchor point? Returns the channel it needs. */
 export function anchorUse(e: MaskEffect): { layer: number; ch: string } | null {
   if (e.type === 'anchor' && e.p.layer != null) return { layer: e.p.layer, ch: e.p.channel };
+  if (e.type === 'fill' && e.p.mode === 'anchor' && e.p.anchor != null) return { layer: e.p.anchor, ch: e.p.anchorCh || 'color' };
   if (e.type === 'generator' && e.p.anchor != null && GEN_BY_ID.get(e.p.type)?.micro) return { layer: e.p.anchor, ch: 'height' };
   return null;
 }
@@ -263,6 +274,7 @@ export function evalMask(L: Layer, guard = new Set<number>()) {
   guard.add(L.id);
   const st = live.stroke; const liveHere = !!st && st.layer === L && !!st.effect;
   if (!m.dirty && !liveHere) return;
+  (m as any)._ver = ((m as any)._ver || 0) + 1;   // readers of this mask through an anchor (channel 'mask') notice
   let cur = G.mA, other = G.mB;
   const u = matMaskOp.uniforms;
   // unbind textures from the last run first: sampling the target being drawn is a feedback loop and the draw is dropped

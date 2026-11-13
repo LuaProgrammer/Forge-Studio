@@ -18,6 +18,10 @@ export interface PickOptions {
   /** Extra buttons along the bottom (e.g. "Save as preset…"). */
   footer?: HTMLElement[];
   empty?: string;
+  /** Categories down the left (Substance's resource list): All plus each group of the items. */
+  tabs?: boolean;
+  /** Categories always listed (in this order), even with nothing in them yet; `emptyFor` says why one is empty. */
+  groups?: string[]; emptyFor?: Record<string, string>;
 }
 
 /** Effects that should open their picker as soon as Properties shows them (a generator or filter just added). */
@@ -38,14 +42,14 @@ export function openPicker(anchor: HTMLElement, o: PickOptions) {
   if (pop && anchorEl === anchor) { closePicker(); return; }
   closePicker();
   anchorEl = anchor; anchor.classList.add('open');
-  let q = '';
+  let q = ''; let tab = '';
   const search = h('input.ap-q', { type: 'search', placeholder: 'Search', 'aria-label': 'Search ' + o.title.toLowerCase() }) as HTMLInputElement;
   const grid = h('div.pk-grid', { role: 'listbox', 'aria-label': o.title });
   const render = () => {
     grid.innerHTML = '';
     const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    const list = o.items.filter((it) => words.every((w) => (it.name + ' ' + (it.title || '')).toLowerCase().includes(w)));
-    if (!list.length) { grid.appendChild(h('p.pk-empty', { html: q ? `Nothing matches “${esc(q)}”.` : o.empty || 'Nothing here yet.' })); return; }
+    const list = o.items.filter((it) => (!tab || it.group === tab) && words.every((w) => (it.name + ' ' + (it.title || '') + ' ' + it.group).toLowerCase().includes(w)));
+    if (!list.length) { grid.appendChild(h('p.pk-empty', { html: q ? `Nothing matches “${esc(q)}”.` : (tab && o.emptyFor?.[tab]) || o.empty || 'Nothing here yet.' })); return; }
     const sorted = [...list].sort((a, b) => GROUPS.indexOf(a.group) - GROUPS.indexOf(b.group));
     let last = '';
     for (const it of sorted) {
@@ -71,8 +75,23 @@ export function openPicker(anchor: HTMLElement, o: PickOptions) {
     if (e.key === 'ArrowRight') go(i + 1); else if (e.key === 'ArrowLeft') go(i - 1); else if (e.key === 'ArrowDown') go(i + cols); else if (e.key === 'ArrowUp') { if (i < cols) { e.preventDefault(); search.focus(); } else go(i - cols); }
     else if (e.key === 'Escape') { e.preventDefault(); closePicker(); }
   });
-  pop = h('div.pk-pop', { role: 'dialog', 'aria-label': o.title },
-    h('div.ap-head', {}, h('b', { text: o.title }), search), grid,
+  // categories: each group with its count, picked to show only that group
+  let tabsEl: HTMLElement | null = null;
+  if (o.tabs) {
+    const groups = [...new Set([...(o.groups || []), ...o.items.map((it) => it.group)])];
+    tabsEl = h('div.pk-tabs', { role: 'tablist' });
+    const paint = () => { for (const b of tabsEl!.children) b.classList.toggle('on', (b as HTMLElement).dataset.g === tab); };
+    for (const g of ['', ...groups]) {
+      const n = g ? o.items.filter((it) => it.group === g).length : o.items.length;
+      const b = h('button.pk-tab', { type: 'button', role: 'tab', 'data-g': g }, h('span', { text: g ? GROUP_LABEL[g] || g : 'All' }), h('em', { text: String(n) }));
+      b.addEventListener('click', () => { tab = g; paint(); render(); search.focus(); }); tabsEl.appendChild(b);
+    }
+    // open on the current item's category
+    const cur = o.items.find((it) => it.id === o.current); if (cur && groups.length > 1) tab = cur.group;
+    paint();
+  }
+  pop = h('div.pk-pop' + (o.tabs ? '.pk-tabbed' : ''), { role: 'dialog', 'aria-label': o.title },
+    h('div.ap-head', {}, h('b', { text: o.title }), search), tabsEl ? h('div.pk-body', {}, tabsEl, grid) : grid,
     o.footer?.length ? h('div.pk-foot', {}, ...o.footer) : '');
   document.body.appendChild(pop);
   render();

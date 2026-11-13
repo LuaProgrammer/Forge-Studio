@@ -2,7 +2,7 @@
 // textures, baked mesh maps and display material. The engine works on the *active* set through the
 // usual globals (S.layers, G, meshMaps, uvMesh, pbr); switching a set swaps those.
 import * as THREE from 'three';
-import { S, Layer, MeshMap } from '../core/state';
+import { S, Layer, MeshMap , liveHooks } from '../core/state';
 import { dirty, G, RES, Gpu, DisplayMat, allocGpu, disposeGpu, setGpu, setRES, makeDisplayMat, bindDisplayMat, setDisplay, display, meshMaps, uvMesh, modelMesh, depthMesh, wireMesh, wireMat, markAll, requestRender, updateAOPreview } from '../core/core';
 import { M, MeshData, setRanges, renderMask, checkHealth } from '../core/model';
 import { disposeLayer } from './layers';
@@ -55,6 +55,7 @@ function load(i: number) {
   updateAOPreview(S.disp.aoToColor);
 }
 export function switchSet(i: number, quiet = false) {
+  liveHooks.settle();
   if (i === TS.cur || !TS.sets[i]) return;
   stash(); load(i);
   // the UV check reads the GPU back (a full wait): not once per set while looping over all of them

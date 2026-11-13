@@ -55,6 +55,8 @@ import { DEC } from '../decals/decals';
 import { registerCommands, dispatch } from './shortcuts';
 import { workspaceTabs, tabHooks } from './wstabs';
 import { HIDDEN, showAllParts, invertHidden } from '../viewport/hideparts';
+import { onlyShownParts } from '../layers/geomask';
+import { updateGradient } from '../painting/gradlive';
 import { openPalette, paletteSources } from './palette';
 import { decalKey } from '../decals/decaltool';
 import { toast } from './toast';
@@ -69,7 +71,7 @@ const TOOLS: { id: ToolId; icon: string; label: string; keys: string }[] = [
   { id: 'smudge', icon: 'smudge', label: 'Smudge: smear the paint', keys: '0 or N' }, { id: 'particle', icon: 'particle', label: 'Particle brush', keys: 'Q' },
   { id: 'cfill', icon: 'cfill', label: 'Fill by color: click a color to fill everywhere it is', keys: 'V' },
   { id: 'hide', icon: 'eyeOff', label: 'Hide parts: click a part to hide it · Alt+H shows all', keys: 'Y' },
-  { id: 'gradient', icon: 'gradtool', label: 'Gradient: drag across the model', keys: 'T' },
+  { id: 'gradient', icon: 'gradtool', label: 'Gradient: drag across the model or the 2D view', keys: 'T' },
   { id: 'picker', icon: 'picker', label: 'Material picker', keys: 'I' },
 ];
 
@@ -410,9 +412,9 @@ function buildToolprops(el: HTMLElement) {
       );
       el.appendChild(brushShapeChip());
     } else if (S.tool === 'gradient') {
-      el.append(seg([{ v: 'linear', l: 'Linear' }, { v: 'radial', l: 'Radial' }, { v: 'reflected', l: 'Reflected' }], () => S.grad.shape, (v) => { S.grad.shape = v as any; bus.emit('layer-props'); }),
-        slider({ label: 'Start', min: 0, max: 100, step: 1, compact: true, def: S0.grad.from, get: () => S.grad.from, set: (v) => (S.grad.from = v), fmt: (v) => v + '%' }),
-        slider({ label: 'End', min: 0, max: 100, step: 1, compact: true, def: S0.grad.to, get: () => S.grad.to, set: (v) => (S.grad.to = v), fmt: (v) => v + '%' }));
+      el.append(seg([{ v: 'linear', l: 'Linear' }, { v: 'radial', l: 'Radial' }, { v: 'reflected', l: 'Reflected' }], () => S.grad.shape, (v) => { S.grad.shape = v as any; updateGradient(); bus.emit('layer-props'); }),
+        slider({ label: 'Start opacity', min: 0, max: 100, step: 1, compact: true, def: S0.grad.from, get: () => S.grad.from, set: (v) => { S.grad.from = v; updateGradient(); }, fmt: (v) => v + '%' }),
+        slider({ label: 'End opacity', min: 0, max: 100, step: 1, compact: true, def: S0.grad.to, get: () => S.grad.to, set: (v) => { S.grad.to = v; updateGradient(); }, fmt: (v) => v + '%' }));
     } else if (S.tool === 'poly') {
       el.append(seg(POLY_MODES.map((m) => ({ v: m.v, l: m.l, icon: m.icon, title: m.t })), () => S.poly.mode, (v) => { S.poly.mode = v; buildToolprops(el); bus.emit('layer-props'); }));
       if (S.poly.mode === 'face') el.append(slider({ label: 'Edge angle', min: 1, max: 90, step: 1, compact: true, def: S0.poly.angle, get: () => S.poly.angle, set: (v) => (S.poly.angle = v), fmt: (v) => v + '°' }));
@@ -511,16 +513,30 @@ function openAlphaPicker(anchor: HTMLElement) {
   };
   const alphas = library.index?.alphas || [];
   const search = h('input.ap-q', { type: 'search', placeholder: 'Search alphas', 'aria-label': 'Search alphas' }) as HTMLInputElement;
-  const grid = h('div.ap-grid', {});
+  const grid = h('div.ap-list', {});
+  // categories, like Substance's alpha shelf: built-in alphas by name, imported ones last
+  const CATS = ['Basic shapes', 'Grunge and wear', 'Hard surface', 'Height stamps', 'Nature and symbols', 'Imported', 'Other'];
+  const BY_NAME: Record<string, string> = {
+    'square hard': 'Basic shapes', 'soft cloud': 'Basic shapes', star: 'Nature and symbols',
+    splatter: 'Grunge and wear', 'spray speckle': 'Grunge and wear', scratches: 'Grunge and wear', 'rust blotch': 'Grunge and wear', 'grunge spots': 'Grunge and wear',
+    'drip streak': 'Grunge and wear', cracks: 'Grunge and wear', 'bullet hole': 'Grunge and wear', fingerprint: 'Grunge and wear',
+    'phillips screw': 'Hard surface', rivet: 'Hard surface', 'hex bolt': 'Hard surface', 'honeycomb grille': 'Hard surface', 'chevron tread': 'Hard surface', crosshatch: 'Hard surface', 'stitch dash': 'Hard surface',
+    'paw print': 'Nature and symbols', heart: 'Nature and symbols', snowflake: 'Nature and symbols', flame: 'Nature and symbols', 'lightning bolt': 'Nature and symbols', leaf: 'Nature and symbols',
+  };
+  const PROC_CAT: Record<string, string> = { shape: 'Basic shapes', noise: 'Grunge and wear', scratch: 'Grunge and wear', stamp: 'Height stamps' };
+  const catOf = (a: any) => BY_NAME[a.name.toLowerCase()] || (/custom imports/i.test(a.path || '') ? 'Imported' : 'Other');
   const fill = () => {
     const q = search.value.trim().toLowerCase(); grid.innerHTML = '';
-    if (!q || 'round default'.includes(q)) grid.append(item(null, 'Round (default)', h('span.ap-round'), null));
-    for (const a of alphas) if (!q || a.name.toLowerCase().includes(q)) grid.append(item(a.id, a.name, h('img', { src: api.libUrl(a.path), alt: '', loading: 'lazy' }), a));
+    const groups = new Map<string, HTMLElement[]>(CATS.map((c) => [c, []]));
+    if (!q || 'round default basic'.includes(q)) groups.get('Basic shapes')!.push(item(null, 'Round (default)', h('span.ap-round'), null));
+    for (const a of alphas) { const c = catOf(a); if (!q || (a.name + ' ' + c).toLowerCase().includes(q)) groups.get(c)!.push(item(a.id, a.name, h('img', { src: api.libUrl(a.path), alt: '', loading: 'lazy' }), a)); }
     // procedural brushes and height stamps (settings behind the orange gear once picked)
-    for (const d of PROC_DEFS) if (!q || (d.name + ' procedural ' + (d.kind === 'stamp' ? 'stamp height' : d.kind)).toLowerCase().includes(q)) {
+    for (const d of PROC_DEFS) { const c = PROC_CAT[d.kind] || 'Other'; if (!q || (d.name + ' procedural ' + c + ' ' + (d.kind === 'stamp' ? 'stamp height' : d.kind)).toLowerCase().includes(q)) {
       const b = h('button.ap-it.proc' + (S.brush.alpha?.proc?.type === d.type ? '.on' : ''), { type: 'button', title: `${d.name} (${d.kind === 'stamp' ? 'height stamp' : 'procedural'})\n${d.help}` }, badged(h('img', { src: procTypeThumb(d.type), alt: '' }), 'proc', { size: 'small' }), h('span', { text: d.name }));
-      b.addEventListener('click', () => { closeAlphaPicker(); C.setProcBrush(newProc(d.type), { fresh: true }); }); grid.append(b);
-    }
+      b.addEventListener('click', () => { closeAlphaPicker(); C.setProcBrush(newProc(d.type), { fresh: true }); }); groups.get(c)!.push(b);
+    } }
+    for (const [c, items] of groups) if (items.length) grid.append(h('div.ap-cat', { text: c }), h('div.ap-grid', {}, ...items));
+    if (!grid.children.length) grid.append(h('div.dim.ap-none', { text: 'No brush shape matches.' }));
   };
   search.addEventListener('input', fill); search.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') closeAlphaPicker(); });
   fill();
@@ -612,7 +628,7 @@ function renderHint(el: HTMLElement) {
   const hints: Record<ToolId, string> = {
     cfill: 'Click a color on the model or the 2D view: every texel close to it takes the material · Shift+click erases',
     hide: 'Click a part to hide it · Shift+click: only this part · Alt+H shows every part',
-    gradient: 'Drag across the model: the material fades from the start to the end · Shift erases · Ctrl snaps the angle',
+    gradient: 'Drag across the model or the 2D view · drag the handles to adjust · Enter applies, Esc drops · Shift erases · Ctrl snaps the angle',
     brush: 'Left drag paints · Shift+drag draws a straight line (15° steps, Ctrl: any angle) · Shift+click: line from the last stroke · Right drag or Alt+left orbits · [ ] size',
     eraser: 'Left drag erases · Right drag or Alt+left orbits · Middle drag pans',
     path: 'Click to add points · drag a point to move it · Alt+click a point: curve or corner · Ctrl+A: transform box (scale, turn, move all points) · Enter finishes · Esc clears',
@@ -693,12 +709,14 @@ function setupDrops(vp: HTMLElement, zone: HTMLElement) {
         const i = setAtScreen(e.clientX, e.clientY);
         if (i >= 0 && i !== TS.cur) { switchSet(i); setNotice(`Now painting “${TS.sets[i].name}”`, 1800); }
       }
-      if (id.startsWith('smart:')) { C.addSmart(a); return; }
+      // parts hidden (Hide parts, Y): the material goes on the shown parts only (Ctrl + drop above still picks one part)
+      const shownOnly = () => { if (!HIDDEN.size) return; const off = onlyShownParts(activeLayer()); if (off.length) toast(`Applied to the shown parts only: ${off.join(', ')} ${off.length === 1 ? 'is' : 'are'} left out by its geometry mask.`, 'ok', undefined, 6000); };
+      if (id.startsWith('smart:')) { await C.addSmart(a); shownOnly(); return; }
       if (id.startsWith('smask:')) { C.applySmartMask(a.doc); return; }
       if (id.startsWith('gen:')) { C.addGeneratorAsset(activeLayer(), a); return; }
       if (id.startsWith('filt:')) { C.addFilterAsset(activeLayer(), a); return; }
       if (id.startsWith('brush:')) { C.applyBrushPreset(a.doc); return; }
-      if (id.startsWith('mat:')) { if (!raycastAt(e.clientX, e.clientY) && !M.model) return; C.addMaterialLayer(a); }
+      if (id.startsWith('mat:')) { if (!raycastAt(e.clientX, e.clientY) && !M.model) return; C.addMaterialLayer(a); shownOnly(); }
       else if (id.startsWith('hdri:')) C.setEnv(a);
       // a picture (decal or alpha): ask what it is for, like Substance's channel choice on drop
       else if (id.startsWith('decal') || id.startsWith('alpha')) dropUseMenu({ url: api.libUrl(a.path), rel: a.path, name: a.name }, e.clientX, e.clientY, id.startsWith('alpha') ? a : null);

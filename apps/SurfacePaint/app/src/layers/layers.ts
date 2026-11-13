@@ -53,7 +53,7 @@ export function newFolder(name?: string): FolderLayer {
 export function newMask(base: 0 | 1): Mask { return { enabled: true, base, effects: [], rt: layerRT('mask'), dirty: true }; }
 export const EFFECT_DEFAULTS: Record<EffectType, () => Record<string, any>> = {
   paint: () => ({}),
-  fill: () => ({ value: 1, mode: 'value', projection: 'uv', scale: 1, rotation: 0, offsetU: 0, offsetV: 0, sharpness: 6, imageId: null, imageUrl: null, imageName: null, useAlpha: false, invert: false }),
+  fill: () => ({ value: 1, mode: 'value', anchor: null as number | null, anchorCh: 'color', projection: 'uv', scale: 1, rotation: 0, offsetU: 0, offsetV: 0, sharpness: 6, imageId: null, imageUrl: null, imageName: null, useAlpha: false, invert: false }),
   generator: () => ({ type: 4, scale: 5, seed: 1, bias: 0.3, contrast: 3, invert: false, axis: 1, dir: 0, breakup: 0.3, widen: 0.3, anchor: null as number | null, micro: 0.6 }),
   levels: () => ({ inMin: 0, inMax: 1, gamma: 1, outMin: 0, outMax: 1 }),
   filter: () => ({ kind: 'blur', radius: 4, level: 0.5, soft: 0.1, contrast: 2, offset: 0 }),
@@ -124,7 +124,7 @@ export function channelMapUrl(L: FillLayer, ch: Ch): string | null {
   const fc = L.fill.ch[ch]; if (fc?.img) return fc.img.url;
   const mf = L.mat ? mapFor(L.mat, ch) : null; return mf ? L.mat!.maps[mf.key]?.url || null : null;
 }
-export function channelHasMap(L: FillLayer, ch: Ch) { return !!(L.fill.ch[ch]?.img || (L.mat && mapFor(L.mat, ch))); }
+export function channelHasMap(L: FillLayer, ch: Ch) { return !!(L.fill.ch[ch]?.anchor != null || L.fill.ch[ch]?.img || (L.mat && mapFor(L.mat, ch))); }
 export function materialUrls(mat: MaterialSource | null) { return mat ? Object.values(mat.maps).map((m) => m!.url) : []; }
 const channelImageUrls = (L: FillLayer) => CH.map((c) => L.fill.ch[c]?.img?.url).filter(Boolean) as string[];
 
@@ -143,6 +143,7 @@ export function renderFill(L: FillLayer): boolean {
   if (md) for (const ch of CH) {
     const fc = L.fill.ch[ch];
     if (!fc.on || !fc.useMap) continue;
+    if (fc.anchor != null) { want.add(ch); if (L.fillRT[ch]) (L as any)._anch && delete (L as any)._anch[ch]; continue; }   // filled from the anchor's capture (compositor)
     // the channel's own image (picked for it) wins over the material's map
     const mf = fc.img ? { key: 'color' as MapKey, sel: ch === 'color' || ch === 'normal' ? 0 : 3, invert: false } : L.mat ? mapFor(L.mat, ch) : null; if (!mf) continue;
     const tex = getTex(fc.img ? fc.img.url : L.mat!.maps[mf.key]!.url);

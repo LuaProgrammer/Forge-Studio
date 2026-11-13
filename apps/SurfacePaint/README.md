@@ -301,10 +301,19 @@ Help › Controls lists every key. **Edit › Preferences › Shortcuts** lets y
 
 ## Gradient (T)
 
-Drag across the model: the current material (or, on a mask, the mask value) is laid at the start and fades out toward the end,
-through the whole texture set. **Linear**, **Radial** (out from the start) or **Reflected** (both sides of the start); **Start** and
-**End** strength, **Reverse**, **Smooth** (eased ramp). Shift erases with it, Ctrl snaps the angle to 15°. The fade follows the screen:
-the far end lies on the plane through the start that faces the camera. Symmetry lays a mirrored copy.
+Drag across the model (or the 2D view) to lay a gradient. It stays **live** until you apply it: drag its **ends** (they
+snap to the surface; Alt drags one off it) or the **middle diamond** to move it, and change everything in Tool properties:
+**Linear / Radial / Reflected**, the **colors** (the same gradient editor as the node graph: stops, smoothness, the Gradient
+Editor window) or **Brush material** (only its opacity fades), **Start / End opacity**, **Reverse**, **Smooth**. **Enter**
+applies it (so does a new gradient, another tool, another layer or saving) as one undo step; **Esc** drops it. Shift erases
+with it, Ctrl snaps the angle to 15°. With no layer selected a new paint layer **Gradient n** takes it. In 3D the fade runs
+through the whole texture set as it looks on screen (symmetry mirrors it); drawn in the 2D view it follows the UVs. On a mask
+it paints grays.
+
+## Brush shapes
+
+The brush shape menu (top bar) groups the shapes: Basic shapes, Grunge and wear, Hard surface, Height stamps, Nature and
+symbols, then your imported ones; four to a row, searchable.
 
 ## Fill by color (V)
 
@@ -314,9 +323,9 @@ only** keeps it to the patch around the click (it stops at UV seams), otherwise 
 
 ## Hide parts (Y)
 
-Click a mesh part to hide it from the view; Shift+click keeps only that part (again: all of them). Hidden parts are not drawn,
-clicks and the brush go through to what is behind, and no stroke, fill or gradient lands on them. Your layers still reach them and
-exports are unchanged. **Alt+H**, the *parts hidden* chip at the top left of the 3D view, or the eyes in Tool properties bring them
+Click a mesh part to hide it from the view; Shift+click keeps only that part (again: all of them). Hovering a part, on the model or in the list, highlights it. Hidden parts are not drawn,
+clicks and the brush go through to what is behind, and no stroke, fill or gradient lands on them. A material dropped on the model while parts are hidden goes only onto the shown parts (a geometry mask leaves the hidden ones
+out); Ctrl + drop still puts it on one part. Your layers still reach them and exports are unchanged. **Alt+H**, the *parts hidden* chip at the top left of the 3D view, or the eyes in Tool properties bring them
 back; opening another model shows everything. Not saved with the project.
 
 ## Edges only (Brush)
@@ -361,7 +370,18 @@ It handles like an image layer in Photoshop:
 
 ## Anchor points
 
-Right-click a layer › **Add anchor point** to capture the stack as it looks at that layer. Masks above can then read it: **Add effect › Anchor reference** (a channel's value, or the edges / cavities of painted height), or pick the anchor as **Micro details** in an Edges, Cavities or Edge wear generator, so wear follows the bolts and seams you painted.
+Right-click a layer › **Add anchor point** to capture the stack as it looks at that layer (every channel, and the layer's
+mask). The anchor starts with its layer's name (rename it from its row or its properties). Like Substance, only layers
+**above** an anchor can read it:
+
+- a **fill layer's channel**: click the channel slot › *Anchor points* (the channel takes the stack at the anchor);
+- the **Fill** mask effect: its *Grayscale* slot opens a categorized list (Uniform, Anchor points, Alphas, Decals), with the
+  anchor's channel or its mask;
+- **Add effect › Anchor reference** (a channel's value, or the edges / cavities of painted height);
+- **Micro details** in an Edges, Cavities or Edge wear generator, so wear follows the bolts and seams you painted.
+
+Selecting the anchored layer lists everything that reads it (click one to go there); readers have **Go to anchor point**. An
+anchor moved above a reader no longer feeds it (the reference shows as broken until it is moved back below).
 
 ## Selecting several things
 

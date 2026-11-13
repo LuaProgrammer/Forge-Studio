@@ -4,7 +4,7 @@ import JSZip from 'jszip';
 import * as THREE from 'three';
 import { Decal, decalJSON, decalFromJSON } from '../decals/decals';
 import { variantsJSON, variantsFromJSON } from '../layers/variants';
-import { S0, S, CH, Ch, Layer, MaterialSource, MapKey, MeshMap, allLayers, appBusy, ASIDE } from '../core/state';
+import { S0, S, CH, Ch, Layer, MaterialSource, MapKey, MeshMap, allLayers, appBusy, ASIDE , liveHooks } from '../core/state';
 import { RES, allocResolution, layerRT, markAll, meshMaps, updateAOPreview } from '../core/core';
 import { M, MeshData, setModel, renderMask, checkHealth } from '../core/model';
 import { newPaintLayer, newFillLayer, newFolder, newMask, newEffect, disposeLayer, defaultFill, syncLayerTextures, commitParamEdit, newUid, normalizeLayer } from '../layers/layers';
@@ -54,6 +54,7 @@ function rtPngNow(rt: THREE.WebGLRenderTarget, packHeight: boolean, tmpCache: Ma
 }
 
 export async function buildProjectZip(): Promise<Blob> {
+  liveHooks.settle();
   const md = M.model; if (!md) throw new Error('No mesh loaded');
   commitParamEdit();
   const zip = new JSZip(); const tmp = new Map<number, THREE.WebGLRenderTarget>();

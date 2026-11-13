@@ -1,4 +1,5 @@
 // LAYERS: the stack, newest on top. Folders, masks with effect stacks, per-channel blend and opacity.
+import { anchorLabel, anchorUsers } from './anchors';
 import { hoverPreview } from '../ui/hoverthumb';
 import { S, CH, CH_LABEL, Ch, Layer, FillLayer, FolderLayer, MaskEffect, BLENDS, BLEND_SHORT, BLEND_MENU, MASK_BLEND_MENU, maskBlendLabel, maskBlendShort, maskBlendMode, maskBlendValue, EFFECT_LABEL, EffectType, activeLayer, findLayer, allLayers } from '../core/state';
 import { markAll } from '../core/core';
@@ -344,10 +345,10 @@ function effectBlendOpacity(L: Layer, e: MaskEffect) {
 /** An anchor point, shown as a sub-layer under its layer (like Substance): the stack as it looks here can be read by
  *  masks above (Anchor reference, or micro details in edge wear and dirt). */
 function anchorRow(L: Layer, depth: number) {
-  const nm = (L as any).anchorName || 'Anchor point';
-  const used = allLayers().filter((X) => X.mask?.effects.some((e) => (e.type === 'anchor' && e.p.layer === L.id) || (e.type === 'generator' && e.p.anchor === L.id))).length;
+  const nm = anchorLabel(L);
+  const used = anchorUsers(L).length;
   const name = h('span.ename', { text: nm, title: 'Double-click to rename' });
-  const row = h('div.erow.arow', { 'data-layer': L.id, style: { '--depth': depth } as any, title: `${nm}: the stack as it looks ${L.type === 'folder' ? 'after this folder' : 'here'}. ${used ? `Read by ${used} mask${used === 1 ? '' : 's'}.` : 'Nothing reads it yet: add Anchor reference to a mask above.'}` },
+  const row = h('div.erow.arow', { 'data-layer': L.id, style: { '--depth': depth } as any, title: `${nm}: the stack as it looks ${L.type === 'folder' ? 'after this folder' : 'here'}. ${used ? `Read by ${used} reference${used === 1 ? '' : 's'} (select it to see them).` : 'Nothing reads it yet: add Anchor reference to a mask above.'}` },
     h('span.eye-sp'), h('span.eicon', { html: icon('anchor', 13) }), name,
     h('span.eblend', { text: used ? `${used} use${used === 1 ? '' : 's'}` : '' }),
     h('button.ib.mini', { type: 'button', title: 'Remove the anchor point', html: icon('close', 10), onclick: (ev: MouseEvent) => { ev.stopPropagation(); C.toggleAnchor(L); } }));
