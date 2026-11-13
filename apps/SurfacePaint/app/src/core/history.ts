@@ -87,6 +87,7 @@ function swapPixels(e: PixelEntry) {
   else markDirty(Object.keys(e.rts).filter((k) => (PAINT_CH as string[]).includes(k) || k === 'normal') as any);
 }
 export function undo() {
+  if (liveHooks.undo()) return;   // a live gradient steps back through its own edits first
   liveHooks.settle();
   if (H.index === 0) { toast('Nothing to undo'); return; }
   const e = history[H.index - 1];
@@ -94,6 +95,7 @@ export function undo() {
   S.dirty = true; bus.emit('history'); bus.emit('layers'); toast('Undo ' + e.label);
 }
 export function redo() {
+  if (liveHooks.redo()) return;
   liveHooks.settle();
   if (H.index >= history.length) { toast('Nothing to redo'); return; }
   const e = history[H.index];

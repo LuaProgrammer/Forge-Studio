@@ -1,5 +1,6 @@
 // The 3D (and optional 2D texture) viewport: camera, lighting, environment, overlays and pointer input.
-import { GL, startGradient, moveGradientEnd, applyGradient, cancelGradient } from '../painting/gradlive';
+import { GL, startGradient, moveGradientEnd, applyGradient, cancelGradient, gradGroup, addStop, moveStop, removeStop, setStopColor } from '../painting/gradlive';
+import { openColorPicker } from '../ui/colorpicker';
 import { pxPerUnit, toUV, fromUV, applyCam, zoomAt, panBy, rotStart, rotMove, frameNav, snapLine, drawLine } from './nav2d';
 import * as THREE from 'three';
 import { setPick, setHover, endPick, setNotice } from './sethighlight';
@@ -471,7 +472,7 @@ function drawGizmo() {
   if (!g || S.tool !== 'gradient') { if (gizmo) gizmo.innerHTML = ''; return; }
   if (!gizmo) {
     gizmo = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); gizmo.setAttribute('class', 'grad-gizmo'); document.body.appendChild(gizmo);
-    gizmo.addEventListener('pointerdown', gradGizmoDown);
+    gizmo.addEventListener('pointerdown', gradGizmoDown); gizmo.addEventListener('dblclick', gradGizmoDbl);
   }
   const A = gScreen(g.a), B = gScreen(g.b);
   if (!A || !B) { gizmo.innerHTML = ''; gizmoRaf = requestAnimationFrame(drawGizmo); return; }
@@ -482,28 +483,91 @@ function drawGizmo() {
     + `<line x1="${A[0]}" y1="${A[1]}" x2="${B[0]}" y2="${B[1]}" class="gz-shadow"/><line x1="${A[0]}" y1="${A[1]}" x2="${B[0]}" y2="${B[1]}" class="gz-line" style="stroke:${c}"/>`
     + `<rect x="${M2[0] - 6}" y="${M2[1] - 6}" width="12" height="12" transform="rotate(45 ${M2[0]} ${M2[1]})" class="gz-h gz-mid" data-h="both"><title>Move the gradient</title></rect>`
     + `<circle cx="${A[0]}" cy="${A[1]}" r="7" class="gz-h gz-a" data-h="a"><title>Start: drag it (snaps to the surface; Alt: off it)</title></circle>`
-    + `<circle cx="${B[0]}" cy="${B[1]}" r="7" class="gz-h gz-b" data-h="b"><title>End: drag it (snaps to the surface; Alt: off it)</title></circle>`;
+    + `<circle cx="${B[0]}" cy="${B[1]}" r="7" class="gz-h gz-b" data-h="b"><title>End: drag it (snaps to the surface; Alt: off it)</title></circle>`
+    + stopsSvg(A, B);
   gizmoRaf = requestAnimationFrame(drawGizmo);   // follows the camera while the gradient is open
 }
+// color stops on the canvas, like a vector program's gradient annotator: a rail beside the line with a swatch per color
+// (drag along it to move, drag away to remove, double-click a swatch to recolor, double-click the rail to add one)
+let selStop = -1; let stopOff = -1;
+const STOP_GAP = 18;
+function railOf(A: [number, number], B: [number, number]) {
+  const dx = B[0] - A[0], dy = B[1] - A[1]; const L = Math.max(1e-6, Math.hypot(dx, dy)); const nx = -dy / L, ny = dx / L;
+  const at = (t: number): [number, number] => [A[0] + dx * t + nx * STOP_GAP, A[1] + dy * t + ny * STOP_GAP];
+  // t of a screen point along the line (and how far it is from the rail)
+  const tOf = (x: number, y: number) => { const t = ((x - A[0]) * dx + (y - A[1]) * dy) / (L * L); const p = at(Math.max(0, Math.min(1, t))); return { t, off: Math.hypot(x - p[0], y - p[1]) }; };
+  return { at, tOf };
+}
+const showT = (t: number) => (S.grad.reverse ? 1 - t : t);
+function stopsSvg(A: [number, number], B: [number, number]) {
+  if ((S.grad.colors || 'stops') !== 'stops' || Math.hypot(B[0] - A[0], B[1] - A[1]) < 24) return '';
+  const r = railOf(A, B); const p0 = r.at(0), p1 = r.at(1);
+  let out = `<line x1="${p0[0]}" y1="${p0[1]}" x2="${p1[0]}" y2="${p1[1]}" class="gz-rail" data-h="rail"><title>Double-click to add a color</title></line>`;
+  S.grad.stops.forEach(([t, c], i) => {
+    const p = r.at(showT(t)); const tick = [p[0] + (A[0] - r.at(0)[0]), p[1] + (A[1] - r.at(0)[1])];
+    const off = i === stopOff;
+    out += `<line x1="${tick[0]}" y1="${tick[1]}" x2="${p[0]}" y2="${p[1]}" class="gz-tick"/>`
+      + `<rect x="${p[0] - 6}" y="${p[1] - 6}" width="12" height="12" rx="2" fill="${c}" class="gz-h gz-stop${i === selStop ? ' sel' : ''}${off ? ' off' : ''}" data-h="stop" data-i="${i}"><title>${c.toUpperCase()} at ${Math.round(t * 100)}%: drag along to move, away to remove, double-click to change the color${i === selStop ? ' (Delete removes it)' : ''}</title></rect>`;
+  });
+  return out;
+}
+let stopInput: HTMLInputElement | null = null;
+function recolorStop(i: number, at: Element) {
+  if (!stopInput) { stopInput = document.createElement('input'); stopInput.type = 'color'; stopInput.className = 'gz-color'; document.body.appendChild(stopInput); }
+  const inp = stopInput; inp.value = S.grad.stops[i]?.[1] || '#ffffff';
+  const r = at.getBoundingClientRect(); Object.assign(inp.style, { position: 'fixed', left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px', opacity: '0', pointerEvents: 'none' });
+  const id = ++gradGroup.id;
+  inp.oninput = () => { gradGroup.id = id; setStopColor(i, inp.value); };
+  inp.onchange = () => { setStopColor(i, inp.value); gradGroup.id = 0; bus.emit('gradient-edit'); };
+  openColorPicker(inp, at as HTMLElement);
+}
+function gradGizmoDbl(e: MouseEvent) {
+  const t = e.target as Element; const h = t.getAttribute?.('data-h'); const g = GL.cur; if (!g || !h) return;
+  e.preventDefault(); e.stopPropagation();
+  if (h === 'stop') { const i = +t.getAttribute('data-i')!; selStop = i; recolorStop(i, t); return; }
+  if (h === 'rail' || h === 'a' || h === 'b') {
+    const A = gScreen(g.a), B = gScreen(g.b); if (!A || !B) return;
+    const tt = railOf(A, B).tOf(e.clientX, e.clientY).t; const i = addStop(showT(Math.max(0, Math.min(1, tt)))); if (i >= 0) selStop = i;
+  }
+}
+function stopDrag(e: PointerEvent, i: number) {
+  const g = GL.cur; if (!g) return; selStop = i; const id = ++gradGroup.id;
+  const move = (m: PointerEvent) => {
+    const A = gScreen(g.a), B = gScreen(g.b); if (!A || !B || !GL.cur) return;
+    const { t, off } = railOf(A, B).tOf(m.clientX, m.clientY);
+    stopOff = off > 48 && S.grad.stops.length > 2 ? i : -1;
+    gradGroup.id = id; moveStop(i, showT(Math.max(0, Math.min(1, t))));
+  };
+  const up = () => {
+    window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up);
+    if (stopOff === i) { stopOff = -1; selStop = -1; removeStop(i); } else bus.emit('gradient-edit');
+    gradGroup.id = 0;
+  };
+  window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
+}
 function gradGizmoDown(e: PointerEvent) {
+  if ((e.target as Element).getAttribute?.('data-h') === 'stop') { e.preventDefault(); e.stopPropagation(); if (e.detail < 2) stopDrag(e, +(e.target as Element).getAttribute('data-i')!); return; }
+  if ((e.target as Element).getAttribute?.('data-h') === 'rail') { e.preventDefault(); e.stopPropagation(); return; }
   const which = (e.target as Element).getAttribute?.('data-h') as GEnd | null; const g = GL.cur; if (!which || !g) return;
   e.preventDefault(); e.stopPropagation();
   const el = e.target as Element; (el as any).setPointerCapture?.(e.pointerId);
   const mid = g.a.clone().add(g.b).multiplyScalar(0.5); const start = gPoint(e.clientX, e.clientY, which === 'b' ? g.b : which === 'a' ? g.a : mid, false);
+  gradGroup.id++; const gid = gradGroup.id;
   const move = (m: PointerEvent) => {
-    const cur = GL.cur; if (!cur) return;
+    const cur = GL.cur; if (!cur) return; gradGroup.id = gid;
     if (which === 'both') { const p = gPoint(m.clientX, m.clientY, mid, false); if (p && start) { const d = p.clone().sub(start); start.copy(p); mid.add(d); moveGradientEnd('both', p, d); } return; }
     const other = which === 'a' ? cur.b : cur.a; const p = gPoint(m.clientX, m.clientY, which === 'a' ? cur.a : cur.b, !m.altKey) || gPoint(m.clientX, m.clientY, other, false);
     if (p) moveGradientEnd(which, p);
   };
-  const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); bus.emit('gradient-live'); };
+  const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); gradGroup.id = 0; bus.emit('gradient-live'); };
   window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
 }
-bus.on('gradient-live', () => { if (!gizmoRaf) gizmoRaf = requestAnimationFrame(drawGizmo); });
+bus.on('gradient-live', () => { if (!GL.cur) selStop = -1; if (!gizmoRaf) gizmoRaf = requestAnimationFrame(drawGizmo); });
 bus.on('tool', () => { if (!gizmoRaf) gizmoRaf = requestAnimationFrame(drawGizmo); });
 // Enter applies the gradient being edited, Esc drops it (not while typing in a box)
 window.addEventListener('keydown', (e) => {
-  if (!GL.cur || (e.target as HTMLElement)?.closest?.('input, textarea, select, [contenteditable]')) return;
+  if (!GL.cur || (e.target as HTMLElement)?.closest?.('input, textarea, select, [contenteditable]') || document.querySelector('.cpk-sv')) return;
+  if ((e.key === 'Delete' || e.key === 'Backspace') && selStop >= 0 && S.grad.stops[selStop]) { e.preventDefault(); e.stopPropagation(); removeStop(selStop); selStop = -1; return; }
   if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); applyGradient(); toast('Gradient applied'); }
   else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancelGradient(); toast('Gradient dropped'); }
 }, true);

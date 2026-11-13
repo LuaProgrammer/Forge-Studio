@@ -14,6 +14,7 @@ import { symVariants } from './symmetry';
 import { insertLayer, newPaintLayer, nextLayerName } from '../layers/layers';
 import { gradAt } from '../ui/gradient';
 import { bus } from '../util';
+import { toast } from '../ui/toast';
 
 export interface GradLive { space: '3d' | 'uv'; a: THREE.Vector3; b: THREE.Vector3; erase: boolean; rt: RT }
 export const GL = { cur: null as GradLive | null };
@@ -47,7 +48,7 @@ function draw() {
   const vs = g.space === 'uv' ? [new THREE.Matrix4()] : symVariants().slice(0, 8);
   vs.forEach((m, i) => { u.uA.value[i].copy(g.a).applyMatrix4(m); u.uB.value[i].copy(g.b).applyMatrix4(m); }); u.uN.value = vs.length;
   renderUV(matGradTex, g.rt, uvMesh); uvMesh.material = matMask;
-  markDirty(st.chs); requestRender(); bus.emit('gradient-live');
+  markDirty(st.chs); requestRender(); track(); bus.emit('gradient-live');
 }
 /** Lay a new gradient (the one being edited is applied first). No layer selected (or a folder): a new paint layer
  *  "Gradient n" takes it. */
@@ -66,6 +67,7 @@ export function startGradient(space: '3d' | 'uv', a: THREE.Vector3, b: THREE.Vec
   st.src = { mode, tex, off: new THREE.Vector2(), needOff: false, owned: [rt] };
   st.any = true;
   GL.cur = { space, a: a.clone(), b: b.clone(), erase, rt };
+  past = []; future = []; cur = null; revive = null;
   draw();
   return true;
 }
@@ -88,10 +90,60 @@ export function applyGradient() {
 }
 /** Drop the gradient being edited (the layer is as it was). */
 export function cancelGradient() {
+  revive = null;
   const g = GL.cur; if (!g) return; GL.cur = null;
   const chs = live.stroke?.chs; cancelStroke(); if (chs) markDirty(chs); requestRender();
   bus.emit('gradient-live');
 }
+// ---- its own undo / redo while it is live: every step (drawn, an end or the middle moved, a stop added, moved,
+// recolored or removed, a setting changed) is one step; undoing past the first drops the gradient (redo brings it back)
+type Snap = { a: THREE.Vector3; b: THREE.Vector3; g: string };
+let past: Snap[] = [], future: Snap[] = [], cur: Snap | null = null; let lastKind = '', lastT = 0, lastGroup = 0;
+let revive: { space: '3d' | 'uv'; erase: boolean; cur: Snap; future: Snap[] } | null = null;
+/** Drags set a group id: all their moves are one step. */
+export const gradGroup = { id: 0 };
+const snap = (): Snap => ({ a: GL.cur!.a.clone(), b: GL.cur!.b.clone(), g: JSON.stringify(S.grad) });
+function kindOf(p: Snap, n: Snap): string {
+  if (!p.a.equals(n.a) || !p.b.equals(n.b)) return 'ends';
+  if (p.g === n.g) return '';
+  const A = JSON.parse(p.g), B = JSON.parse(n.g); return Object.keys(B).filter((k) => JSON.stringify(A[k]) !== JSON.stringify(B[k])).join(',');
+}
+function track() {
+  if (!GL.cur) return; const n = snap(); if (!cur) { cur = n; return; }
+  const k = kindOf(cur, n); if (!k) return;
+  const now = performance.now();
+  const same = k === lastKind && (gradGroup.id ? gradGroup.id === lastGroup : now - lastT < 700 && k !== 'ends');
+  if (!same) { past.push(cur); future = []; }
+  cur = n; lastKind = k; lastT = now; lastGroup = gradGroup.id;
+}
+function restore(s: Snap) {
+  const g = GL.cur!; g.a.copy(s.a); g.b.copy(s.b);
+  const o = JSON.parse(s.g); for (const k of Object.keys(o)) { if (k === 'stops') S.grad.stops.splice(0, S.grad.stops.length, ...o.stops); else (S.grad as any)[k] = o[k]; }
+  cur = s; lastKind = ''; draw(); bus.emit('gradient-edit');
+}
+function undoGradient(): boolean {
+  if (!GL.cur) { revive = null; return false; }
+  if (!past.length) { const g = GL.cur; const r = { space: g.space, erase: g.erase, cur: cur || snap(), future: [...future] }; cancelGradient(); revive = r; toast('Undo: gradient dropped (Redo brings it back)'); return true; }
+  future.push(cur || snap()); restore(past.pop()!); toast('Undo gradient step'); return true;
+}
+function redoGradient(): boolean {
+  if (GL.cur) { if (future.length) { past.push(cur || snap()); restore(future.pop()!); toast('Redo gradient step'); } else toast('Nothing to redo'); return true; }
+  if (!revive) return false;
+  const r = revive; revive = null; const o = JSON.parse(r.cur.g);
+  for (const k of Object.keys(o)) { if (k === 'stops') S.grad.stops.splice(0, S.grad.stops.length, ...o.stops); else (S.grad as any)[k] = o[k]; }
+  if (startGradient(r.space, r.cur.a, r.cur.b, r.erase)) { future = r.future; toast('Redo: gradient'); bus.emit('gradient-edit'); }
+  return true;
+}
+// ---- color stops edited on the canvas (the gizmo): positions 0…1 along start → end
+export function addStop(t: number): number {
+  const st = S.grad.stops; if (st.length >= 16) { toast('A gradient holds 16 colors at most'); return -1; }
+  st.push([Math.max(0, Math.min(1, t)), gradAt(st, t)]); updateGradient(); bus.emit('gradient-edit'); return st.length - 1;
+}
+export function moveStop(i: number, t: number) { const s = S.grad.stops[i]; if (!s) return; s[0] = Math.max(0, Math.min(1, t)); updateGradient(); }
+export function removeStop(i: number) { const st = S.grad.stops; if (st.length <= 2) { toast('A gradient needs two colors at least'); return; } st.splice(i, 1); updateGradient(); bus.emit('gradient-edit'); }
+export function setStopColor(i: number, hex: string) { const s = S.grad.stops[i]; if (!s) return; s[1] = hex; updateGradient(); }
+
 // another stroke, undo, a layer / set / tool change or saving: the gradient is applied first
-liveHooks.settle = applyGradient;
+liveHooks.settle = () => { revive = null; applyGradient(); };
+liveHooks.undo = undoGradient; liveHooks.redo = redoGradient;
 bus.on('tool', () => { if (S.tool !== 'gradient') applyGradient(); });

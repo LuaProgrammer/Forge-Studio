@@ -941,6 +941,11 @@ canvas.bk-ic { width: 16px !important; height: 16px !important; }
 .grad-gizmo .gz-guide { fill: none; stroke: #fff; stroke-opacity: .55; stroke-dasharray: 5 4; }
 .grad-gizmo .gz-h { pointer-events: all; cursor: grab; stroke: #000; stroke-width: 1.5; }
 .grad-gizmo .gz-a { fill: #ffffff; } .grad-gizmo .gz-b { fill: #1c1c1c; stroke: #fff; stroke-width: 2; } .grad-gizmo .gz-mid { fill: var(--accent, #3d8bfd); stroke: #fff; }
+.grad-gizmo .gz-rail { stroke: rgba(255,255,255,.35); stroke-width: 8; stroke-linecap: round; pointer-events: stroke; cursor: copy; }
+.grad-gizmo .gz-rail:hover { stroke: rgba(255,255,255,.55); }
+.grad-gizmo .gz-tick { stroke: #fff; stroke-opacity: .6; stroke-width: 1; }
+.grad-gizmo .gz-stop { stroke: #fff; stroke-width: 1.5; cursor: ew-resize; } .grad-gizmo .gz-stop.sel { stroke: var(--accent-hi, #7db3ff); stroke-width: 3; }
+.grad-gizmo .gz-stop.off { opacity: .35; stroke: #ff5a4a; }
 .grad-gizmo .gz-h:hover { stroke: var(--accent-hi, #7db3ff); stroke-width: 3; }
 .poly-shape { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 6; }
 .poly-shape polygon { fill: rgba(255, 169, 64, .18); stroke: #ffa940; stroke-width: 1.5; stroke-dasharray: 5 4; }

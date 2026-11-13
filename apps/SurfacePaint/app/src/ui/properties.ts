@@ -66,7 +66,7 @@ export function mountProperties(head: HTMLElement, prev: HTMLElement, body: HTML
     // an arc made, undone or freed elsewhere swaps the Shape controls; arc drags in the viewport move the sliders
     const isArc = !!arcOf(); if (isArc !== wasArc) { wasArc = isArc; if (S.tool === 'path') schedule(); } else if (isArc) refreshWidgets();
   });
-  bus.on('paths', schedule); bus.on('geo', schedule); bus.on('gradient-live', () => { if (S.tool === 'gradient' && !!GL.cur !== gradWasLive) { gradWasLive = !!GL.cur; schedule(); } }); bus.on('hidden-parts', () => { if (S.tool === 'hide') schedule(); }); bus.on('texset-switch', schedule); bus.on('decal-sel', schedule); bus.on('decal-moved', () => refreshWidgets());
+  bus.on('paths', schedule); bus.on('geo', schedule); bus.on('gradient-live', () => { if (S.tool === 'gradient' && !!GL.cur !== gradWasLive) { gradWasLive = !!GL.cur; schedule(); } }); bus.on('gradient-edit', () => { if (S.tool === 'gradient') schedule(); }); bus.on('hidden-parts', () => { if (S.tool === 'hide') schedule(); }); bus.on('texset-switch', schedule); bus.on('decal-sel', schedule); bus.on('decal-moved', () => refreshWidgets());
   bus.on('library', schedule); bus.on('recorder', schedule);
   render();
 }

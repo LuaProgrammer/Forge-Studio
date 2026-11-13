@@ -304,7 +304,11 @@ Help › Controls lists every key. **Edit › Preferences › Shortcuts** lets y
 Drag across the model (or the 2D view) to lay a gradient. It stays **live** until you apply it: drag its **ends** (they
 snap to the surface; Alt drags one off it) or the **middle diamond** to move it, and change everything in Tool properties:
 **Linear / Radial / Reflected**, the **colors** (the same gradient editor as the node graph: stops, smoothness, the Gradient
-Editor window) or **Brush material** (only its opacity fades), **Start / End opacity**, **Reverse**, **Smooth**. **Enter**
+Editor window) or **Brush material** (only its opacity fades), **Start / End opacity**, **Reverse**, **Smooth**. **Colors on the canvas** (like a vector program's gradient annotator): a rail runs beside the line with a swatch per
+color. Drag a swatch along it to move it, drag it away to remove it, double-click it to change its color, double-click the
+rail to add one; Delete removes the selected one. While the gradient is live, **Ctrl+Z / Ctrl+Y** step through each edit
+(drawing it, moving an end or the middle, adding, moving, recoloring or removing a color, any setting); undoing past the
+first drops it, and Redo brings it back. **Enter**
 applies it (so does a new gradient, another tool, another layer or saving) as one undo step; **Esc** drops it. Shift erases
 with it, Ctrl snaps the angle to 15°. With no layer selected a new paint layer **Gradient n** takes it. In 3D the fade runs
 through the whole texture set as it looks on screen (symmetry mirrors it); drawn in the 2D view it follows the UVs. On a mask

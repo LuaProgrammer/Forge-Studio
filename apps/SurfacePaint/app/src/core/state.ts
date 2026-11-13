@@ -244,7 +244,7 @@ export const appBusy = { opening: 0 };
 export const ASIDE = { painting: null as null | { blob: Blob; name: string; path: string | null; dirty: boolean; saved: number | null; label: string } };
 export const allLayers = () => [...walk()].map((x) => x.L);
 /** Something kept open on the layer (the Gradient tool's live gradient): settled (applied) before anything else changes the stack. */
-export const liveHooks = { settle: () => {} };
+export const liveHooks = { settle: () => {}, undo: (): boolean => false, redo: (): boolean => false };
 export function activeEffect(): MaskEffect | null {
   const L = activeLayer(); if (!L || !L.mask || S.effect == null) return null;
   return L.mask.effects.find((e) => e.id === S.effect) || null;

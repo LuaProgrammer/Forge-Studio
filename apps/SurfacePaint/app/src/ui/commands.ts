@@ -52,10 +52,13 @@ export function setTool(t: ToolId) { void path; useToolProfile(t); S.tool = t; b
 export function undo() {
   // a particle brush still running: Undo stops it, and what it painted so far becomes its undo step (undo again to remove it)
   if (S.tool === 'particle' && particlesBusy()) { particleFinishNow(); toast('Particles stopped: what they painted is kept (Ctrl+Z again removes it)'); return; }
+  // a live gradient (an open stroke) steps through its own edits
+  if (liveHooks.undo()) return;
   if (live.stroke) return; commitParamEdit(); hUndo(); syncLayerTextures(); }
-export function redo() { if (live.stroke) return; commitParamEdit(); hRedo(); syncLayerTextures(); }
+export function redo() { if (liveHooks.redo()) return; if (live.stroke) return; commitParamEdit(); hRedo(); syncLayerTextures(); }
 /** Jump to a point in the history panel. */
 export function historyTo(index: number) {
+  liveHooks.settle();
   if (live.stroke) return; commitParamEdit();
   while (H.index > index) hUndo();
   while (H.index < index && H.index < history.length) hRedo();
