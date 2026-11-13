@@ -1981,6 +1981,7 @@ body.is-busy, body.is-busy * { cursor: progress !important; }
 .wstabs { display: flex; align-items: stretch; gap: 2px; margin-left: 14px; min-width: 0; align-self: stretch; padding-top: 3px; }
 .wstabs[hidden] { display: none; }
 .wst-home { border: 0; background: none; color: var(--muted); width: 26px; border-radius: var(--r) var(--r) 0 0; display: inline-flex; align-items: center; justify-content: center; }
+.wst-new { margin-left: 2px; width: 24px; }
 .wst-home:hover { color: var(--text-hi, #fff); background: rgba(255,255,255,.05); } .wst-home.on { color: var(--accent-hi); }
 .wst { display: flex; align-items: center; gap: 6px; padding: 0 6px 0 10px; min-width: 0; max-width: 300px; font-size: 12px; color: var(--muted); background: rgba(255,255,255,.025);
   border: 1px solid transparent; border-bottom: 0; border-radius: var(--r) var(--r) 0 0; cursor: default; position: relative; }

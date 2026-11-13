@@ -30,7 +30,7 @@ import { pathEdit, flushPathRenders, syncSelectedPath, layerPaths, selectPath, m
 import { M, modelScale, uvLineGeometry } from '../core/model';
 import { composite } from '../layers/compositor';
 import { updateThumbs } from '../layers/layers';
-import { applyPath, live, flushDabs, raycastAt, worldPerPixel, symVariants, beginStroke, endStroke, strokeStart, strokeTo, drag, pathDabs, straightLine, path, pathCurve, pathSegments, pathSnap, commitPathEdit, Anchor, polyFacesAt, polyFillFaces, facesGeometry, pickAt, readAt, dab2D, pickHook, polyFacesFrom, faceAtUV, facesUVGeometry, edgeDistUV, polyInfo, stampTangent, PT, facesInScreenShape, withSymmetryFaces, brushLocalR, brushUVR } from '../painting/stroke';
+import { applyPath, live, flushDabs, raycastAt, worldPerPixel, symVariants, beginStroke, endStroke, strokeStart, strokeTo, drag, pathDabs, straightLine, path, pathCurve, pathSegments, pathSnap, commitPathEdit, Anchor, polyFacesAt, polyFillFaces, gradientFill, rayPlaneAt, facesGeometry, pickAt, readAt, dab2D, pickHook, polyFacesFrom, faceAtUV, facesUVGeometry, edgeDistUV, polyInfo, stampTangent, PT, facesInScreenShape, withSymmetryFaces, brushLocalR, brushUVR } from '../painting/stroke';
 import { getTex } from '../core/textures';
 import { xsel, xformHit, xformStart, xformMove, xformEnd, drawXform, clearXform, XF_CURSOR, arcOf, arcDragPoint, moveArcBy, newArcAt, setArc, regenArc, arcFromScreenBox } from '../paths/pathshape';
 
@@ -424,6 +424,27 @@ function drawShape() {
   shapeSvg.innerHTML = `<polygon points="${pts.map((p) => p.join(',')).join(' ')}" class="${polyErase ? 'erase' : ''}"/>`;
 }
 
+// ---------------------------------------------------------------- gradient tool
+/** The drag of the Gradient tool: start on the model (model space), the two screen ends, erase with Shift. */
+let gradDrag: { a: THREE.Vector3; s: [number, number]; e: [number, number]; erase: boolean } | null = null;
+function drawGradLine() {
+  if (!shapeSvg) { shapeSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); shapeSvg.setAttribute('class', 'poly-shape'); document.body.appendChild(shapeSvg); }
+  const g = gradDrag; if (!g) { shapeSvg.innerHTML = ''; return; }
+  const [x1, y1] = g.s, [x2, y2] = g.e; const r = Math.hypot(x2 - x1, y2 - y1); const c = g.erase ? '#ff5a4a' : '#ffffff';
+  const ln = (w: number, col: string, extra = '') => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${col}" stroke-width="${w}" ${extra}/>`;
+  const dot = (x: number, y: number, fill: string) => `<circle cx="${x}" cy="${y}" r="4.5" fill="${fill}" stroke="#000" stroke-width="1"/>`;
+  shapeSvg.innerHTML = (S.grad.shape === 'radial' ? `<circle cx="${x1}" cy="${y1}" r="${r}" fill="none" stroke="${c}" stroke-opacity=".6" stroke-dasharray="5 4"/>` : '')
+    + (S.grad.shape === 'reflected' ? `<line x1="${x1}" y1="${y1}" x2="${2 * x1 - x2}" y2="${2 * y1 - y2}" stroke="${c}" stroke-opacity=".6" stroke-dasharray="5 4"/>` : '')
+    + ln(3, '#000', 'stroke-opacity=".55"') + ln(1.5, c) + dot(x1, y1, S.grad.reverse ? '#000' : c) + dot(x2, y2, S.grad.reverse ? c : '#000');
+}
+/** Ends the drag: the far end lies on the plane through the start that faces the camera, so the fade runs as it looks on screen. */
+function gradientDrop() {
+  const g = gradDrag; gradDrag = null; drawGradLine(); if (!g) return;
+  if (Math.hypot(g.e[0] - g.s[0], g.e[1] - g.s[1]) < 4) { toast('Drag across the model to lay a gradient.'); return; }
+  const n = view.camera.getWorldDirection(new THREE.Vector3()).transformDirection(modelMesh.matrixWorld.clone().invert());
+  const b = rayPlaneAt(g.e[0], g.e[1], g.a, n); if (b) gradientFill(g.a, b, g.erase);
+}
+
 // ---------------------------------------------------------------- clone source marker
 const cloneMarker = new THREE.Mesh(new THREE.RingGeometry(0.55, 1, 32), new THREE.MeshBasicMaterial({ color: 0x3fb6ff, depthTest: false, transparent: true, opacity: 0.9, side: THREE.DoubleSide }));
 cloneMarker.renderOrder = 30; cloneMarker.visible = false; cloneMarker.frustumCulled = false;
@@ -810,7 +831,7 @@ function resize() {
 // ---------------------------------------------------------------- input
 let orbiting = false;
 let movePrev: THREE.Vector3 | null = null;
-let gesture: null | { kind: 'rot2d' | 'stroke' | 'stroke2d' | 'anchor' | 'pan2d' | 'zoom2d' | 'envrot' | 'poly' | 'movepath' | 'decal' | 'sun' | 'stencil' | 'polyshape' | 'line' | 'line2d' | 'brushadj' | 'pxform' | 'arcbox' | 'sunswing' | 'sungizmo' | 'symdrag' | 'gizmo'; id: number; mode?: string; v2?: number; moved?: boolean; ox?: number; oy?: number; idx?: number; x?: number; y?: number; v?: number; lu?: number; lv?: number; rem?: number; sx?: number; sy?: number; ss?: number; sr?: number } = null;
+let gesture: null | { kind: 'rot2d' | 'stroke' | 'stroke2d' | 'anchor' | 'pan2d' | 'zoom2d' | 'envrot' | 'poly' | 'gradient' | 'movepath' | 'decal' | 'sun' | 'stencil' | 'polyshape' | 'line' | 'line2d' | 'brushadj' | 'pxform' | 'arcbox' | 'sunswing' | 'sungizmo' | 'symdrag' | 'gizmo'; id: number; mode?: string; v2?: number; moved?: boolean; ox?: number; oy?: number; idx?: number; x?: number; y?: number; v?: number; lu?: number; lv?: number; rem?: number; sx?: number; sy?: number; ss?: number; sr?: number } = null;
 let lastStrokeEnd: THREE.Vector3 | null = null;
 /** Where the last 2D stroke or line ended (Shift+click in the 2D view continues from there). */
 let lastUVEnd: { u: number; v: number } | null = null;
@@ -1046,6 +1067,10 @@ function onPointerDown(e: PointerEvent) {
     polySel = polyFacesAt(hit); polyErase = e.shiftKey; polyHoverKey = '';
     showPolyFaces(withSymmetryFaces(polySel), polyErase);
     gesture = { kind: 'poly', id: e.pointerId }; canvas.setPointerCapture(e.pointerId);
+  } else if (tool === 'gradient') {
+    const hit = raycastAt(x, y); if (!hit) { toast('Start the gradient on the model.'); return; }
+    gradDrag = { a: hit.local.clone(), s: [x, y], e: [x, y], erase: e.shiftKey }; drawGradLine();
+    gesture = { kind: 'gradient', id: e.pointerId }; canvas.setPointerCapture(e.pointerId);
   } else if (tool === 'picker') {
     const hit = raycastAt(x, y); if (hit && hit.uv) { pickAt(hit.uv); bus.emit('set-tool', 'brush'); }
   } else if (tool === 'geo') {
@@ -1091,6 +1116,10 @@ function onPointerMove(e: PointerEvent) {
       gizmoMove(e.clientX, e.clientY, e.shiftKey);
     } else if (gesture.kind === 'decal') {
       decalMove(e.clientX, e.clientY, e);
+    } else if (gesture.kind === 'gradient') {
+      if (gradDrag) { let ex = e.clientX, ey = e.clientY;
+        if (e.ctrlKey) { const dx = ex - gradDrag.s[0], dy = ey - gradDrag.s[1]; const l = Math.hypot(dx, dy); const an = Math.round(Math.atan2(dy, dx) / (Math.PI / 12)) * (Math.PI / 12); ex = gradDrag.s[0] + Math.cos(an) * l; ey = gradDrag.s[1] + Math.sin(an) * l; }
+        gradDrag.e = [ex, ey]; gradDrag.erase = e.shiftKey; drawGradLine(); }
     } else if (gesture.kind === 'poly') {
       polyHover(e.clientX, e.clientY);
     } else if (gesture.kind === 'line') {
@@ -1238,6 +1267,7 @@ function onPointerUp(e: PointerEvent) {
     const faces = facesInScreenShape(pts, S.poly.visibleOnly);   // (the symmetry copy is added when filling)
     if (faces.size) polyFillFaces(faces, polyErase); else toast('No faces inside the shape.');
   }
+  if (gesture.kind === 'gradient') gradientDrop();
   if (gesture.kind === 'poly') { const f = polySel; polySel = null; polyHoverKey = ''; showPolyFaces(null); if (f) polyFillFaces(f, polyErase); polyHover(e.clientX, e.clientY); }
   gesture = null;
 }

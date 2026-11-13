@@ -59,6 +59,7 @@ const P: Record<string, string> = {
   // Bézier pen: a pen nib with its slit and breather hole, and a soft curve with handles behind it
   path: `<g transform="rotate(-38 12 12)">` + P_('M12 22.4L6.4 12.9C6 12.2 6.1 11.3 6.6 10.7L8.9 7.9H15.1L17.4 10.7C17.9 11.3 18 12.2 17.6 12.9Z' + ci(12, 13.4, 1.6) + 'M11.55 15.2h.9v6.1h-.9Z', EO) + P_(rr(8.2, 2.6, 7.6, 3.9, 1.1)) + `</g>` + P_('M2 21.2c2.4-.2 3.6-1.4 4.4-3.3l1.4.6c-1 2.4-2.7 4-5.7 4.2Z', SOFT),
   poly: hexFan(12, 12, 10),
+  gradtool: P_(rr(2.5, 5, 19, 14, 2.5) + rr(4, 6.5, 16, 11, 1.2), EO) + P_('M5.5 8h5v8h-5ZM12 8h2.6v8H12ZM16 8h1.3v8H16ZM18.4 8h.6v8h-.6Z'),
   picker: P_('M17.4 2.7a2.7 2.7 0 0 1 3.9 3.9l-2.3 2.3.9.9-1.8 1.8-6.6-6.6 1.8-1.8.9.9Z') + P_('M11.3 8l4.7 4.7-8 8c-.7.7-1.6 1-2.5 1H3.3l-.6-.6v-2.2c0-.9.3-1.8 1-2.5Z', ' opacity=".6"'),
   undo: P_('M8.5 3.3 2.3 9.4l6.2 6.1v-4.1H14a3.8 3.8 0 0 1 0 7.6h-3V21.6h3a6.6 6.6 0 0 0 0-13.2H8.5Z'),
   redo: `<g transform="translate(24 0) scale(-1 1)">${P_('M8.5 3.3 2.3 9.4l6.2 6.1v-4.1H14a3.8 3.8 0 0 1 0 7.6h-3V21.6h3a6.6 6.6 0 0 0 0-13.2H8.5Z')}</g>`,

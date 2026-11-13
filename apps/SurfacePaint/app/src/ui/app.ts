@@ -53,7 +53,7 @@ import { confirmDiscard, newProjectDialog, openProjectDialog, exportDialog, shor
 import { clipboardInfo } from '../layers/multi';
 import { DEC } from '../decals/decals';
 import { registerCommands, dispatch } from './shortcuts';
-import { workspaceTabs } from './wstabs';
+import { workspaceTabs, tabHooks } from './wstabs';
 import { openPalette, paletteSources } from './palette';
 import { decalKey } from '../decals/decaltool';
 import { toast } from './toast';
@@ -66,6 +66,7 @@ const TOOLS: { id: ToolId; icon: string; label: string; keys: string }[] = [
   { id: 'decal', icon: 'decal', label: 'Decals and text', keys: '5 or D' }, { id: 'sun', icon: 'sun', label: 'Sun light: click where the sun should shine', keys: '6 or U' }, { id: 'geo', icon: 'geomask', label: 'Geometry mask', keys: '7 or K' },
   { id: 'stencil', icon: 'projection', label: 'Projection: paint an image through the brush', keys: '8 or J' }, { id: 'clone', icon: 'clone', label: 'Clone: Ctrl+click a source, then paint', keys: '9 or O' },
   { id: 'smudge', icon: 'smudge', label: 'Smudge: smear the paint', keys: '0 or N' }, { id: 'particle', icon: 'particle', label: 'Particle brush', keys: 'Q' },
+  { id: 'gradient', icon: 'gradtool', label: 'Gradient: drag across the model', keys: 'T' },
   { id: 'picker', icon: 'picker', label: 'Material picker', keys: 'I' },
 ];
 
@@ -106,6 +107,8 @@ export function buildApp(root: HTMLElement) {
   const modeBadge = h('div.mode-badge', { hidden: true, text: 'Baking mode' });
   // no project open: the start screen (recent projects, New / Open, sample projects) fills the viewport
   const startHooks = { newProject: () => newProjectDialog(), openProject: () => openProjectDialog(), confirmDiscard };
+  const openStartWindow = () => startScreenWindow(startHooks);
+  tabHooks.newTab = openStartWindow;
   const empty = h('div.vp-empty', {}, startScreen(startHooks));
   // baking mode, laid out like Substance: its own panels on the left, overlays on the viewport
   const bk = { bakers: h('div.bk-body.bk-list'), settings: h('div.bk-body.bk-set'), crumb: h('div.bk-crumbs'), log: h('div.bk-logpane'), viz: h('div.bake-viz'), show: h('div.bake-show'), actions: h('div.bake-actions') };
@@ -393,6 +396,10 @@ function buildToolprops(el: HTMLElement) {
         slider({ label: 'Spacing', min: 0.03, max: 2, compact: true, def: S0.brush.spacing, get: () => B.spacing, set: (v) => (B.spacing = v), fmt: (v) => String(Math.round(v * 100)) }),
       );
       el.appendChild(brushShapeChip());
+    } else if (S.tool === 'gradient') {
+      el.append(seg([{ v: 'linear', l: 'Linear' }, { v: 'radial', l: 'Radial' }, { v: 'reflected', l: 'Reflected' }], () => S.grad.shape, (v) => { S.grad.shape = v as any; bus.emit('layer-props'); }),
+        slider({ label: 'Start', min: 0, max: 100, step: 1, compact: true, def: S0.grad.from, get: () => S.grad.from, set: (v) => (S.grad.from = v), fmt: (v) => v + '%' }),
+        slider({ label: 'End', min: 0, max: 100, step: 1, compact: true, def: S0.grad.to, get: () => S.grad.to, set: (v) => (S.grad.to = v), fmt: (v) => v + '%' }));
     } else if (S.tool === 'poly') {
       el.append(seg(POLY_MODES.map((m) => ({ v: m.v, l: m.l, icon: m.icon, title: m.t })), () => S.poly.mode, (v) => { S.poly.mode = v; buildToolprops(el); bus.emit('layer-props'); }));
       if (S.poly.mode === 'face') el.append(slider({ label: 'Edge angle', min: 1, max: 90, step: 1, compact: true, def: S0.poly.angle, get: () => S.poly.angle, set: (v) => (S.poly.angle = v), fmt: (v) => v + '°' }));
@@ -581,6 +588,7 @@ function buildIconbar(el: HTMLElement) {
 
 function renderHint(el: HTMLElement) {
   const hints: Record<ToolId, string> = {
+    gradient: 'Drag across the model: the material fades from the start to the end · Shift erases · Ctrl snaps the angle',
     brush: 'Left drag paints · Shift+drag draws a straight line (15° steps, Ctrl: any angle) · Shift+click: line from the last stroke · Right drag or Alt+left orbits · [ ] size',
     eraser: 'Left drag erases · Right drag or Alt+left orbits · Middle drag pans',
     path: 'Click to add points · drag a point to move it · Alt+click a point: curve or corner · Ctrl+A: transform box (scale, turn, move all points) · Enter finishes · Esc clears',
@@ -760,7 +768,7 @@ function setupShortcuts(canvas: HTMLCanvasElement) {
     { id: 'layer.delete', label: 'Delete layer', group: 'Layers', keys: ['Delete'], run: () => C.deleteSelected(), when: () => paint() && S.tool !== 'path' && S.tool !== 'decal' },
     tool('brush', 'Paint', ['1', 'B']), tool('eraser', 'Eraser', ['2', 'E']), tool('path', 'Path', ['3', 'P']), tool('poly', 'Polygon fill', ['4', 'G']),
     tool('decal', 'Decals and text', ['5']), tool('sun', 'Sun light', ['6', 'U']), tool('geo', 'Geometry mask', ['7', 'K']), tool('picker', 'Material picker', ['I']),
-    tool('stencil', 'Projection', ['8', 'J']), tool('clone', 'Clone', ['9', 'O']), tool('smudge', 'Smudge', ['0', 'N']), tool('particle', 'Particle brush', ['Q']),
+    tool('stencil', 'Projection', ['8', 'J']), tool('clone', 'Clone', ['9', 'O']), tool('smudge', 'Smudge', ['0', 'N']), tool('particle', 'Particle brush', ['Q']), tool('gradient', 'Gradient', ['T']),
     { id: 'brush.smaller', label: 'Brush smaller', group: 'Tools', keys: ['['], run: () => { S.brush.size = clamp(Math.round(S.brush.size / 1.15), 2, 400); refreshWidgets(); } },
     { id: 'brush.bigger', label: 'Brush bigger', group: 'Tools', keys: [']'], run: () => { S.brush.size = clamp(Math.round(S.brush.size * 1.15), 2, 400); refreshWidgets(); } },
     { id: 'brush.maskswap', label: 'Swap mask paint black / white', group: 'Tools', keys: ['X'], run: () => { S.brush.maskValue = 1 - S.brush.maskValue; bus.emit('brush-material'); refreshWidgets(); }, when: paint },

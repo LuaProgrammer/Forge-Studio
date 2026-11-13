@@ -230,6 +230,14 @@ export const matDabN = uvMat(DAB_FS(true), { ...dabUniforms(), uNMode: { value: 
 }, `attribute float aPart; attribute vec3 snormal; attribute vec4 tangent; varying vec3 vPos; varying vec3 vNrm; varying vec2 vUv; varying float vPart; varying vec4 vTan;
 void main(){ vPos = position; vNrm = dot(snormal, snormal) > 0.25 ? snormal : normal; vUv = uv; vPart = aPart; vTan = tangent; gl_Position = vec4(uv*2.0-1.0, 0.0, 1.0); }`);
 
+/** Gradient tool: coverage fading along A → B in model space (uShape 0 linear, 1 radial, 2 reflected). Copies combine by max. */
+export const matGradUV = uvMat(`uniform vec3 uA; uniform vec3 uB; uniform int uShape; uniform float uFrom; uniform float uTo; uniform float uSmooth; varying vec3 vPos;
+void main(){ vec3 d = uB - uA; float l2 = max(dot(d, d), 1e-12); float t = dot(vPos - uA, d) / l2;
+  if (uShape == 1) t = length(vPos - uA) / sqrt(l2); else if (uShape == 2) t = abs(t);
+  t = clamp(t, 0.0, 1.0); if (uSmooth > 0.5) t = t * t * (3.0 - 2.0 * t);
+  gl_FragColor = vec4(mix(uFrom, uTo, t)); }`,
+  { uA: { value: new THREE.Vector3() }, uB: { value: new THREE.Vector3() }, uShape: { value: 0 }, uFrom: { value: 1 }, uTo: { value: 0 }, uSmooth: { value: 0 } },
+  { blending: THREE.CustomBlending, blendEquation: THREE.MaxEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendEquationAlpha: THREE.MaxEquation, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneFactor });
 export const matSolidUV = uvMat(`uniform float uV; void main(){ gl_FragColor = vec4(uV); }`, { uV: { value: 1 } }, ACCUM);
 export const matMask = uvMat(`void main(){ gl_FragColor = vec4(1.0); }`, {});
 export const matOverlap = uvMat(`void main(){ gl_FragColor = vec4(0.125,0.125,0.125,1.0); }`, {}, { blending: THREE.AdditiveBlending, transparent: true });

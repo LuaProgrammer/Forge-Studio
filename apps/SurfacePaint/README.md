@@ -169,7 +169,7 @@ If the mesh had no UVs (or you pressed *Generate new UVs*), tick **Mesh with the
 
 ## The window
 
-**Workspace tabs** (like Photoshop's document tabs) sit in the menu bar: **Texture Painting**, **Material Lab** and **Material Graph**, each shown while something is open in it, with its name and a ● for unsaved changes. Click one to switch. The workspaces you are not in are **unloaded**: a painting project is packed into memory (what Save would write) and its video memory freed, then opened again when you click its tab (its undo history starts over); if it has unsaved changes it is also autosaved, so it can be recovered. Material Lab and Material Graph keep their material and undo and free their video memory when you leave. Opening Material Lab or Material Graph from anywhere sets the painting project aside instead of closing it. **✕** (or a middle-click) closes a tab, asking about unsaved changes; the grid button at the left shows the start screen with everything kept.
+**Workspace tabs** (like Photoshop's document tabs) sit in the menu bar: **Texture Painting**, **Material Lab** and **Material Graph**, each shown while something is open in it, with its name and a ● for unsaved changes. Click one to switch. The workspaces you are not in are **unloaded**: a painting project is packed into memory (what Save would write) and its video memory freed, then opened again when you click its tab (its undo history starts over); if it has unsaved changes it is also autosaved, so it can be recovered. Material Lab and Material Graph keep their material and undo and free their video memory when you leave. Opening Material Lab or Material Graph from anywhere sets the painting project aside instead of closing it. **✕** (or a middle-click) closes a tab, asking about unsaved changes; the grid button at the left shows the start screen with everything kept. The **+** after the tabs opens the start screen to start a new project or material.
 
 **Command palette** (**Ctrl+Shift+P**, also Help › Command palette): one search box over every menu command, tool, shortcut command, panel and Preferences page, with its shortcut. Every word you type must match; ↑ ↓ and Enter run one; the ones you used lately come first.
 
@@ -298,6 +298,13 @@ Hover a tool in the tool strip for a card that explains it and how to use it (it
 ## Shortcuts
 
 Help › Controls lists every key. **Edit › Preferences › Shortcuts** lets you change any of them: click the key box and press the new key (Backspace removes it, Esc cancels). Some keys the browser keeps for itself (Ctrl+N, Ctrl+T, Ctrl+W, Ctrl+U), so New project is Ctrl+Alt+N and Ungroup is Ctrl+Shift+G. F2 (or double-clicking a layer's name) renames it. Rest the mouse on any thumbnail (a layer, its mask, a mask effect, a Library card, a picker item or an image slot) to see a large preview beside it.
+
+## Gradient (T)
+
+Drag across the model: the current material (or, on a mask, the mask value) is laid at the start and fades out toward the end,
+through the whole texture set. **Linear**, **Radial** (out from the start) or **Reflected** (both sides of the start); **Start** and
+**End** strength, **Reverse**, **Smooth** (eased ramp). Shift erases with it, Ctrl snaps the angle to 15°. The fade follows the screen:
+the far end lies on the plane through the start that faces the camera. Symmetry lays a mirrored copy.
 
 ## Polygon fill
 

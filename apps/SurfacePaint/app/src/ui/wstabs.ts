@@ -92,6 +92,8 @@ async function closeTab(id: Tab) {
 }
 
 let bar: HTMLElement | null = null;
+/** Set by app.ts: the + after the tabs (opens the start screen over the app). */
+export const tabHooks = { newTab: () => {} };
 function draw() {
   if (!bar) return; const act = activeTab();
   const tabs = TABS.map((t) => ({ t, i: info(t.id) })).filter((x) => x.i);
@@ -108,7 +110,8 @@ function draw() {
       b.addEventListener('auxclick', (e) => { if (e.button === 1) { e.preventDefault(); void closeTab(t.id); } });
       b.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); void switchTo(t.id); } });
       return b;
-    }));
+    }),
+    h('button.wst-home.wst-new', { type: 'button', title: 'New project or material: opens the start screen', 'aria-label': 'New', html: icon('plus', 13), onclick: () => tabHooks.newTab() }));
   bar.hidden = !tabs.length;
   const a = act ? info(act) : null; document.title = a ? (a.dirty ? '• ' : '') + a.name + ' – SurfacePaint' : 'SurfacePaint';
 }

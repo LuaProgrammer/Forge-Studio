@@ -91,6 +91,7 @@ Run the server from `desktop/target/release/spserver` (build it with `cargo buil
 - Help text: `tips(items, lead?)` (bullets) and `keyRows([[keys, what]])` (two columns; `kb('Ctrl+Shift+G')` writes the keycaps, lowercase words stay text) in ui/widgets.ts; write new help that way instead of long `note()` paragraphs.
 - Preferences (`preferencesDialog` in dialogs.ts): `cats` (id, name, icon, rows) → one `.form.prefs` pane per category, `.prefs-nav` tabs, last tab in `sp.prefs.tab`; search runs `filterFlat` on every pane and shows the matching ones under `.prefs-cat` heads (tab counts `.prefs-n`). Add a setting to a category's `rows`.
 - Save to Library (`saveToLibrary` in matlab.ts): a modal (name, `MatDoc.desc`, tags, size, favorite; replace / new state; optional removal of the earlier name). Tags and favorites go through `assetMeta` / `setAssetMeta` (shelf.ts). A saved stack's origin is `stack.graph`: source and menu labels say Material Lab or Material Graph (Editor) (io/library.ts `stackLibraryEntries`, shelf.ts `cardMenu`, properties.ts, `stackDef`).
+- Gradient tool (`'gradient'`, key T): `S.grad` (shape, from/to %, reverse, smooth); viewport `gradDrag`/`drawGradLine` (SVG on `.poly-shape`)/`gradientDrop` (far end via `rayPlaneAt` on the camera-facing plane through the start, model space); `gradientFill` in stroke.ts renders `matGradUV` (shaders.ts, max blending) over `uvMesh` once per `symVariants()` into the stroke coverage. Properties: `gradientSection`. Tab strip **+** (`.wst-new`) calls `tabHooks.newTab` → `startScreenWindow`.
 
 ## Open items
 

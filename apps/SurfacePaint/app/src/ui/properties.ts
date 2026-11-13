@@ -69,7 +69,7 @@ export function mountProperties(head: HTMLElement, prev: HTMLElement, body: HTML
 /** Search fields above the two panels (they filter what each shows). */
 export const toolSearch = panelSearch('Search tool settings', () => { render(); root.scrollTop = 0; });
 export const layerSearch = panelSearch('Search properties', () => { renderLayerPanel(); if (lroot) lroot.scrollTop = 0; });
-const TOOL_NAMES: Record<string, string> = { brush: 'Paint', eraser: 'Eraser', path: 'Paint along path', poly: 'Polygon fill', decal: 'Decals and text', sun: 'Sun light', geo: 'Geometry mask', picker: 'Material picker' };
+const TOOL_NAMES: Record<string, string> = { brush: 'Paint', eraser: 'Eraser', path: 'Paint along path', poly: 'Polygon fill', gradient: 'Gradient', decal: 'Decals and text', sun: 'Sun light', geo: 'Geometry mask', picker: 'Material picker' };
 /** Tool option widgets call this after a change that alters what is shown. */
 const renderTool = () => schedule();
 
@@ -147,9 +147,9 @@ function renderLayerPanel() {
 function paintToolColumn(): HTMLElement[] {
   // grouped like Substance's tabs under the brush preview: the tool's own options, brush, alpha, stencil, material
   const groups: { k: ToolTab; label: string; icon: string; els: HTMLElement[] }[] = [];
-  if (S.tool === 'path' || S.tool === 'poly') groups.push({ k: 'tool', label: TOOL_NAMES[S.tool] || 'Tool', icon: S.tool === 'path' ? 'path' : 'poly', els: [toolSection()] });
+  if (S.tool === 'path' || S.tool === 'poly' || S.tool === 'gradient') groups.push({ k: 'tool', label: TOOL_NAMES[S.tool] || 'Tool', icon: S.tool === 'path' ? 'path' : S.tool === 'poly' ? 'poly' : 'gradtool', els: [toolSection()] });
   else if (['stencil', 'clone', 'smudge', 'particle'].includes(S.tool)) groups.push({ k: 'tool', label: TOOL_NAMES[S.tool] || 'Tool', icon: ({ stencil: 'projection', clone: 'clone', smudge: 'smudge', particle: 'particle' } as any)[S.tool] || 'tool', els: paintToolSections(render) });
-  if (S.tool !== 'poly') groups.push({ k: 'brush', label: 'Brush', icon: 'brush', els: brushSections() }, { k: 'alpha', label: 'Alpha', icon: 'alpha', els: [alphaSection()] }, { k: 'stencil', label: 'Stencil', icon: 'projection', els: [screenStencilSection(render)] });
+  if (S.tool !== 'poly' && S.tool !== 'gradient') groups.push({ k: 'brush', label: 'Brush', icon: 'brush', els: brushSections() }, { k: 'alpha', label: 'Alpha', icon: 'alpha', els: [alphaSection()] }, { k: 'stencil', label: 'Stencil', icon: 'projection', els: [screenStencilSection(render)] });
   groups.push({ k: 'material', label: paintingMask() ? 'Mask value' : 'Material', icon: paintingMask() ? 'mask' : 'sphere', els: [paintingMask() ? maskValueSection() : paintMaterialSection()] });
   const tab: ToolTab = toolSearch.q() ? 'all' : groups.some((g) => g.k === PREFS.toolTab) ? (PREFS.toolTab as ToolTab) : 'all';
   const tabs = h('div.tooltabs', { role: 'tablist', 'aria-label': 'Tool settings' },
@@ -375,7 +375,8 @@ function toolSection() {
       ...pathLook());
   }
   if (S.tool === 'poly') kids.push(...polySection());
-  return section(S.tool === 'path' ? 'Path' : 'Polygon fill', kids, { id: 'tool' });
+  if (S.tool === 'gradient') kids.push(...gradientSection());
+  return section(S.tool === 'path' ? 'Path' : S.tool === 'gradient' ? 'Gradient' : 'Polygon fill', kids, { id: 'tool' });
 }
 
 // ---- path modes (like Substance's path types): one at a time, each with its own settings
@@ -514,6 +515,19 @@ export const POLY_MODES: { v: 'tri' | 'polygon' | 'loop' | 'face' | 'island' | '
   { v: 'element', icon: 'pPiece', l: 'Mesh piece', t: 'The whole connected piece of mesh' },
   { v: 'part', icon: 'pPart', l: 'Part', t: 'The whole mesh or material part (one color in the ID map)' },
 ];
+function gradientSection() {
+  const R = S.grad; const pct = (v: number) => v + '%';
+  return [h('div.row.between', {}, sub(paintingMask() ? 'Into the mask' : 'Into the layer'), helpTip(() => h('div', {},
+      tips(['<b>Drag</b> across the model: the ' + (paintingMask() ? 'mask value' : 'current material') + ' is laid at the start and fades out toward the end.',
+        'The fade runs as you see it on screen and goes through the whole texture set, the far side too.',
+        'On a mask it fades the layer in or out. Symmetry lays a copy from each mirrored side.']),
+      keyRows([['drag', 'Lay the gradient'], ['Shift', 'Erase with it'], ['Ctrl', 'Snap the angle to 15°']])), 'Gradient', 'How to use')),
+    seg([{ v: 'linear', l: 'Linear', title: 'Fades along the line' }, { v: 'radial', l: 'Radial', title: 'Fades outward from the start, in every direction' }, { v: 'reflected', l: 'Reflected', title: 'Fades to both sides of the start' }], () => R.shape, (v) => { R.shape = v as any; renderTool(); bus.emit('brush'); }),
+    slider({ label: 'Start', min: 0, max: 100, step: 1, def: S0.grad.from, get: () => R.from, set: (v) => (R.from = v), fmt: pct, title: 'How strong the material is where the drag starts' }),
+    slider({ label: 'End', min: 0, max: 100, step: 1, def: S0.grad.to, get: () => R.to, set: (v) => (R.to = v), fmt: pct, title: 'How strong it is where the drag ends, and beyond' }),
+    toggleRow('Reverse', () => R.reverse, (v) => { R.reverse = v; }, 'Swap the start and the end'),
+    toggleRow('Smooth', () => R.smooth, (v) => { R.smooth = v; }, 'Ease in and out instead of a straight ramp')];
+}
 function polySection() {
   return [sub('Polygon fill'),
     note('Polygon fill (4): the faces under the cursor light up orange, in the 3D and the 2D view.', 'dim'), keyRows([['click', 'Fill them with the current material'], ['drag', 'Fill several'], ['Shift', 'Erase']]),
