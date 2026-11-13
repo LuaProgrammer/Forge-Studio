@@ -23,7 +23,7 @@ export function hideSnapDot() { if (dot) dot.hidden = true; showGuides([]); }
 // ---------------------------------------------------------------- path points and alignment guides (vector snapping)
 /** Set by the viewport while the Path tool is on: the points other paths (and this one) have, and the index of the
  *  point being dragged in the path being edited (it must not snap to itself). */
-export const snapHooks = { points: (): THREE.Vector3[] => [], on: () => false };
+export const snapHooks = { points: (): THREE.Vector3[] => [], on: () => false, lines: (): { pts: THREE.Vector3[]; closed: boolean }[] => [] };
 let guideSvg: SVGSVGElement | null = null;
 function showGuides(lines: [number, number, number, number][]) {
   if (!guideSvg) { if (!lines.length) return; guideSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); guideSvg.setAttribute('class', 'snap-guides'); document.body.appendChild(guideSvg); }
@@ -32,11 +32,23 @@ function showGuides(lines: [number, number, number, number][]) {
 /** Another path point within reach wins; else the cursor lines up with points across or down (guides). */
 function snapToPoints(x: number, y: number): Snapped & { guides?: [number, number, number, number][] } | null {
   if (!snapHooks.on()) return null;
-  const r = view.rect3D(); const px = S.snap.px; const pts = snapHooks.points(); if (!pts.length) return null;
+  const r = view.rect3D(); const px = S.snap.px; const pts = snapHooks.points();
   const scr = pts.map((p) => toScreen(p, r)).filter((s) => s[2]);
   let best: [number, number] | null = null, bd = px;
   for (const [sx, sy] of scr) { const d = Math.hypot(sx - x, sy - y); if (d < bd) { bd = d; best = [sx, sy]; } }
   if (best) return { x: best[0], y: best[1], snapped: true, kind: 'vertex' };
+  // the slice guide (Path tool › Slice): onto its line
+  let lb: [number, number] | null = null, ld = px;
+  for (const L of snapHooks.lines()) {
+    const S2 = L.pts.map((p) => toScreen(p, r)); const m = S2.length; const last = L.closed ? m : m - 1;
+    for (let i = 0; i < last; i++) {
+      const a = S2[i], b = S2[(i + 1) % m]; if (!a[2] || !b[2]) continue;
+      const dx = b[0] - a[0], dy = b[1] - a[1]; const l2 = dx * dx + dy * dy || 1; const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / l2));
+      const qx = a[0] + dx * t, qy = a[1] + dy * t; const d = Math.hypot(qx - x, qy - y); if (d < ld) { ld = d; lb = [qx, qy]; }
+    }
+  }
+  if (lb) return { x: lb[0], y: lb[1], snapped: true, kind: 'edge' };
+  if (!scr.length) return null;
   let gx: number | null = null, gy: number | null = null, dx = px * 0.8, dy = px * 0.8; let ax: [number, number] | null = null, ay: [number, number] | null = null;
   for (const [sx, sy] of scr) {
     if (Math.abs(sx - x) < dx) { dx = Math.abs(sx - x); gx = sx; ax = [sx, sy]; }

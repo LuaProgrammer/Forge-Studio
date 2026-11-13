@@ -1,5 +1,6 @@
 // The 3D (and optional 2D texture) viewport: camera, lighting, environment, overlays and pointer input.
 import type { PathStroke } from '../core/state';
+import { SL, guideLoops, sliceThrough } from '../paths/slice';
 import { GL, startGradient, moveGradientEnd, applyGradient, cancelGradient, gradGroup, addStop, moveStop, removeStop, setStopColor } from '../painting/gradlive';
 import { openColorPicker } from '../ui/colorpicker';
 import { pxPerUnit, toUV, fromUV, applyCam, zoomAt, panBy, rotStart, rotMove, frameNav, snapLine, drawLine } from './nav2d';
@@ -417,6 +418,7 @@ let arcSvg: SVGSVGElement | null = null;
 // vector snapping: the points of the other paths here and of this one (not the point being dragged)
 let snapSkip = -1;
 snapHooks.on = () => S.tool === 'path';
+snapHooks.lines = () => guideLoops();
 snapHooks.points = () => {
   const out: THREE.Vector3[] = [];
   const L = activeLayer(); const lists: PathStroke[][] = [];
@@ -1196,6 +1198,8 @@ function onPointerDown(e: PointerEvent) {
     strokeStart(sp.x, sp.y, pr);
     canvas.setPointerCapture(e.pointerId);
   } else if (tool === 'path') {
+    // Slice › Pick a spot: the next click on the model cuts through it
+    if (SL.armed) { const hit = raycastAt(x, y); SL.armed = false; bus.emit('slice'); bus.emit('layer-props'); if (hit) { if (!sliceThrough(hit.local)) toast('The plane cuts nothing there'); } return; }
     // Ctrl+A box: handles scale / turn / move every point together; a click elsewhere lets go of the box
     if (xsel.on) {
       const hnd = xformHit(x, y);

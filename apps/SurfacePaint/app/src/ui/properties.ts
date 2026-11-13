@@ -17,6 +17,7 @@ const PROJ0 = { scale: FILL0.scale, rotation: FILL0.rotation, offsetU: FILL0.off
 import { needsMeshMap, GEN_INPUTS } from '../layers/masks';
 import { applyPath, removeLastPathPoint, path, pickHook, readAt, pathSnap, commitPathEdit, REC, setRecording, clearRecording, recordedCount, replayRecording, pathCurve } from '../painting/stroke';
 import { offsetPath, makeVectorMask, homeOf as homeOfPath } from '../paths/paths';
+import { SL, takeView, makeSlicePath, makeSliceRings } from '../paths/slice';
 import { pathEdit, canLivePath, layerPaths, selectPath, deletePath, togglePathVisible, clearOrDeletePath, finishPath, bakePaths, bakeAnyPaths, applySmudgePath, modeOf } from '../paths/paths';
 import { GEN_BY_ID, migrateGen, genDefaults } from '../layers/generators';
 import { arcOf, fitArc, setArc, regenArc, selectAllPoints , isShape, type ShapeKind, type Arc } from '../paths/pathshape';
@@ -384,6 +385,26 @@ function shapeControls(a: Arc): (HTMLElement | null)[] {
       btn('Free path', () => { const b = pathSnap(); setArc(path.anchors, null); bus.emit('path'); commitPathEdit(b, 'free path'); renderTool(); }, 'small', 'Stops being a shape: its points can then be moved one by one')),
   ];
 }
+/** Slice: a plane through the model (X / Y / Z through its middle, or along the view) whose cut line shows on the model,
+ *  snaps the magnet, and becomes closed paths: a center ring, parallel rings, or one through a picked spot. */
+function sliceControls(): (HTMLElement | null)[] {
+  const up = () => { bus.emit('slice'); };
+  return [h('div.row.between', {}, sub('Slice'), helpTip(() => h('div', {},
+      tips(['A plane cuts the model; its line shows in blue. <b>Make path</b> turns the line into a closed path (a tire’s center ring with X, Y or Z through the middle).',
+        '<b>Make rings</b> adds parallel cuts each side (grooves), one path each; <b>Pick a spot</b> cuts through where you click next.',
+        'With the magnet on (Shift+Tab), points you place snap onto the blue line. The path settings above decide what the paths paint (Paint for lines, a dashed style for blocks, Subtract to cut).']),
+      keyRows([['X Y Z', 'Plane across that axis'], ['View', 'Plane facing you (as the view is now)']])), 'Slice', 'How to use')),
+    h('div.row', {}, h('label', { text: 'Plane' }), seg([{ v: 'x', l: 'X' }, { v: 'y', l: 'Y' }, { v: 'z', l: 'Z' }, { v: 'view', l: 'View', title: 'Facing the view as it is now' }], () => SL.axis, (v) => { SL.axis = v as any; if (v === 'view') takeView(); up(); renderTool(); })),
+    slider({ label: 'Position', min: -0.5, max: 0.5, step: 0.001, def: 0, get: () => SL.pos, set: (v) => { SL.pos = v; up(); }, fmt: (v) => (v === 0 ? 'center' : (v > 0 ? '+' : '') + (v * 100).toFixed(1) + '%'), title: 'Where the plane sits across the model (0: its middle)' }),
+    toggleRow('Show the cut line', () => SL.show, (v) => { SL.show = v; up(); }, 'The blue guide on the model (the magnet snaps to it)'),
+    h('div.row.wrap', {},
+      btn('Make path', () => { if (!makeSlicePath()) toast('The plane cuts nothing of this texture set'); }, 'small primary', 'A closed path along the cut line'),
+      btn(SL.armed ? 'Click the model…' : 'Pick a spot', () => { SL.armed = !SL.armed; renderTool(); }, 'small' + (SL.armed ? ' primary' : ' ghost'), 'The next click on the model cuts through that spot (same plane direction)')),
+    slider({ label: 'Rings each side', min: 0, max: 8, step: 1, def: 2, get: () => SL.count, set: (v) => { SL.count = Math.round(v); } }),
+    slider({ label: 'Ring spacing', min: 0.005, max: 0.3, step: 0.001, curve: 'log', def: 0.08, get: () => SL.spacing, set: (v) => { SL.spacing = v; }, fmt: (v) => (v * 100).toFixed(1) + '%', title: 'Distance between the rings, as a share of the model’s size across the plane' }),
+    h('div.row', {}, btn('Make rings', () => { const n = makeSliceRings(); toast(n ? `${n} ring path${n === 1 ? '' : 's'} made` : 'The planes cut nothing of this texture set', n ? 'ok' : 'bad'); }, 'small', 'The cut plus parallel ones each side, one path each (one undo step)')),
+  ];
+}
 function arcControls(): (HTMLElement | null)[] {
   const a = arcOf(); const out: (HTMLElement | null)[] = [sub('Shape'), shapeButtons()];
   if (a && isShape(a)) { out.push(...shapeControls(a)); return out; }
@@ -438,7 +459,7 @@ function toolSection() {
       list.length ? h('div.row', {}, btn('Bake all paths', () => bakeAnyPaths([...list]), 'small', 'Turns the live paths into ordinary paint, keeping what you erased')) : null,
       h('div.row.between', {}, h('span.path-count.dim', { text: pathCount() }), h('div.row', {}, btn('Remove last', removeLastPathPoint, 'small'),
         btn(pathEdit.ps ? 'Delete path' : 'Clear', clearOrDeletePath, 'small'), btn(pathEdit.ps ? 'Done (Enter)' : 'New path', () => finishPath(), 'small primary'))),
-      ...arcControls(),
+      ...arcControls(), ...sliceControls(),
       ...pathModeControls(),
       ...pathLook());
   }

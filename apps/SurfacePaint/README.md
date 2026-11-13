@@ -331,6 +331,11 @@ it paints grays.
   made when there is none; it stays editable there, with Expand, Feather and Invert).
 - **Snapping** (the magnet, Shift+Tab): path points also snap to the other paths' points, and line up with them across or
   down, with blue guide lines.
+- **Slice** (for tire treads and other rings): a plane cuts the model and a **cyan cut line** shows where, on the current
+  texture set's shown parts. Choose the plane's **axis** (X, Y, Z or **View**, the camera's direction) and its **Position**
+  (0 is the model's center). **Make path** turns the longest cut into a closed path in one click; **Pick a spot** then a
+  click on the model cuts through that spot instead. **Make rings** adds parallel rings, *Rings each side* on both sides of
+  the plane at *Ring spacing* apart (one undo step). With the magnet on, path points snap onto the cut line.
 
 ## SVG decals
 
