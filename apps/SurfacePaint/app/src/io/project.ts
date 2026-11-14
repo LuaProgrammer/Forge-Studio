@@ -1,3 +1,4 @@
+import { BRAND } from '../brand';
 // Project files (.sfp = zip): save/open through the server, autosave and crash recovery.
 import { warmGenerators, invalidateMeshMapEffects } from '../layers/masks';
 import JSZip from 'jszip';
@@ -190,7 +191,7 @@ async function openProjectBlob_(blob: Blob, projectName: string | null) {
 }
 async function openProjectBlobNow(blob: Blob, projectName: string | null) {
   const zip = await JSZip.loadAsync(blob);
-  const pj = zip.file('project.json'); if (!pj) throw new Error('This file is not a SurfacePaint project.');
+  const pj = zip.file('project.json'); if (!pj) throw new Error(`This file is not a ${BRAND.name} project.`);
   const doc = JSON.parse(await pj.async('string'));
   const bin = await zip.file('mesh.bin')!.async('arraybuffer');
   const P = doc.mesh.pos, N = doc.mesh.nrm, U = doc.mesh.uv;

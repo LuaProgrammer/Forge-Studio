@@ -1,4 +1,5 @@
-import { checkForUpdates } from './io/update';
+import * as AssetFile from './library/assetfile';
+import { BRAND } from './brand';
 import * as GradLive from './painting/gradlive';
 import * as SliceMod from './paths/slice';
 import * as SnapMod from './painting/snap';
@@ -54,7 +55,7 @@ import * as Multi from './layers/multi';
 import * as Lmod from './layers/layers';
 import { DEC, _dbg as DecDbg } from './decals/decals';
 import { _decalScreen, _depthScreen } from './decals/decaltool';
-import { smartFromLayer, applySmart } from './layers/smart';
+import { smartFromLayer, applySmart, neededMaps } from './layers/smart';
 import { composite as compositeNow, _belowStats as belowStats } from './layers/compositor';
 import * as Geo from './layers/geomask';
 import { meshMaps, modelMesh, markAll as markAllNow } from './core/core';
@@ -66,7 +67,7 @@ import * as WsTabs from './ui/wstabs';
 import * as Engine from './proc/engine';
 
 function fatal(msg: string) {
-  document.body.appendChild(h('div.fatal', {}, h('div', {}, h('h1', { text: 'SurfacePaint could not start' }), h('p', { text: msg }))));
+  document.body.appendChild(h('div.fatal', {}, h('div', {}, h('h1', { text: `${BRAND.name} could not start` }), h('p', { text: msg }))));
 }
 
 async function boot() {
@@ -75,7 +76,7 @@ async function boot() {
   applyUiBrightness();   // the interface brightness from Preferences
   applyAppearance();     // corner radius, menu borders, UI scale
   initTooltips();        // themed tooltips for every title
-  try { initRenderer(canvas); } catch (e: any) { fatal('This browser could not start WebGL 2, which SurfacePaint needs. Use a recent Chrome or Edge with hardware acceleration turned on. (' + e.message + ')'); return; }
+  try { initRenderer(canvas); } catch (e: any) { fatal(`This browser could not start WebGL 2, which ${BRAND.name} needs. Use a recent Chrome or Edge with hardware acceleration turned on. (` + e.message + ')'); return; }
   allocResolution(1024);
   initViewport(canvas);
   // no browser right-click menu (Save as, Print, Share…) anywhere in the app: our own menus show where they make sense;
@@ -92,11 +93,10 @@ async function boot() {
     const recovered = await checkRecovery();
     // the start screen is in the empty viewport; with it turned off, the New project window opens
     if (!recovered && PREFS.startScreen === false) newProjectDialog({ startup: true });
-    setTimeout(() => void checkForUpdates(), 4000);   // release builds: is a newer one out?
   }
   startWatcher();
   startAutosave(4);
   window.addEventListener('beforeunload', (e) => { if (S.dirty) { e.preventDefault(); e.returnValue = ''; } });
-  (window as any).__sp = { Grad: GradLive, Slice: SliceMod, Snap: SnapMod, Hide: HideParts, ENG: Engine, UI: { toast: Toast.toast, openPalette: Palette.openPalette, WS: WsTabs }, LIGHT, setPrefs, PMAT, MATLAB, CamP, PrevM, S, library, M, history, H, G: () => G, readRT, R: renderer, C: Cmd, Bake, Proj, MeshIO, meshMaps, TS, Paths, Stroke, Viewport, Multi, Lmod, DEC, DecDbg, decalScreen: _decalScreen, depthScreen: _depthScreen, Geo, Dock: { applyWorkspace }, Exp: { exportMapCanvas, canvasBlob, nativeEncode }, Sets: { switchSet }, PathShape, arcPlace, PP, FX, FXT, SYM, PROC, THREE, modelMesh, bus, inkStats, Masks: { evalMask, warm: warmGenerators }, GZM, Smart: { smartFromLayer, applySmart }, Comp: { composite: compositeNow, stats: belowStats, markAll: markAllNow } };
+  (window as any).__sp = { AssetFile, PREFS, Grad: GradLive, Slice: SliceMod, Snap: SnapMod, Hide: HideParts, ENG: Engine, UI: { toast: Toast.toast, openPalette: Palette.openPalette, WS: WsTabs }, LIGHT, setPrefs, PMAT, MATLAB, CamP, PrevM, S, library, M, history, H, G: () => G, readRT, R: renderer, C: Cmd, Bake, Proj, MeshIO, meshMaps, TS, Paths, Stroke, Viewport, Multi, Lmod, DEC, DecDbg, decalScreen: _decalScreen, depthScreen: _depthScreen, Geo, Dock: { applyWorkspace }, Exp: { exportMapCanvas, canvasBlob, nativeEncode }, Sets: { switchSet }, PathShape, arcPlace, PP, FX, FXT, SYM, PROC, THREE, modelMesh, bus, inkStats, Masks: { evalMask, warm: warmGenerators }, GZM, Smart: { smartFromLayer, applySmart, neededMaps }, Comp: { composite: compositeNow, stats: belowStats, markAll: markAllNow } };
 }
 boot().catch((e) => { console.error(e); fatal(e?.message || String(e)); });

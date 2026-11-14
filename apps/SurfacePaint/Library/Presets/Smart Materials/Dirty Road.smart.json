@@ -7,12 +7,19 @@
   {
    "type": "fill",
    "name": "Asphalt",
-   "material": "Road007"
+   "proc": {
+    "id": "concrete",
+    "params": {
+     "tint": "#3f3f42",
+     "pores": 0.8,
+     "stains": 0.5,
+     "rough": 0.92
+    }
+   }
   },
   {
    "type": "fill",
    "name": "Dirt",
-   "material": "Ground085",
    "mask": {
     "base": 0,
     "effects": [
@@ -54,7 +61,15 @@
      }
     ]
    },
-   "opacity": 0.85
+   "opacity": 0.85,
+   "proc": {
+    "id": "ground",
+    "params": {
+     "tint": "#8a7a66",
+     "pebbles": 0.3,
+     "damp": 0.2
+    }
+   }
   }
  ]
 }

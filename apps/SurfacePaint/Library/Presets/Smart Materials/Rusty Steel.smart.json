@@ -7,12 +7,17 @@
   {
    "type": "fill",
    "name": "Steel",
-   "material": "Metal050C"
+   "proc": {
+    "id": "brushed-metal",
+    "params": {
+     "tint": "#9a9da3",
+     "rough": 0.38
+    }
+   }
   },
   {
    "type": "fill",
    "name": "Rust",
-   "material": "Ground085",
    "fill": {
     "adj": {
      "tint": "#c0703a",
@@ -67,6 +72,14 @@
       }
      }
     ]
+   },
+   "proc": {
+    "id": "ground",
+    "params": {
+     "tint": "#8a7a66",
+     "pebbles": 0.3,
+     "damp": 0.2
+    }
    }
   }
  ]

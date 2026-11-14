@@ -1,3 +1,4 @@
+import { BRAND } from '../brand';
 // Exports: Roblox SurfaceAppearance map sets and textured glTF, written straight into Exports\<name>\.
 import { PREFS } from '../core/prefs';
 import * as THREE from 'three';
@@ -69,7 +70,7 @@ ${S.disp.alphaMode !== 'off' ? `sa.AlphaMode = Enum.AlphaMode.${S.disp.alphaMode
 }
 function readme(size: number, withMesh: boolean) {
   const md = M.model!;
-  return `SurfacePaint export for "${S.name}" (${size}x${size})
+  return `${BRAND.name} export for "${S.name}" (${size}x${size})
 
 Roblox SurfaceAppearance slots
   <name>_ALB.png            -> ColorMap${S.disp.alphaMode !== 'off' ? ' (alpha = opacity; set AlphaMode to ' + (S.disp.alphaMode === 'overlay' ? 'Overlay' : 'Transparency') + ')' : ''}
@@ -84,7 +85,7 @@ Color            = ${S.disp.colorTint.toUpperCase()}
 
 Roblox computes emissive as (mask x EmissiveStrength x EmissiveTint + lighting) x ColorMap,
 so dark ColorMap areas glow less.
-${withMesh ? `\n${exportBase()}.obj carries the UVs these maps were painted on.${md.uvGenerated ? ' The UVs were generated in SurfacePaint, so import this mesh into Studio instead of the original.' : ''}\n` : ''}`;
+${withMesh ? `\n${exportBase()}.obj carries the UVs these maps were painted on.${md.uvGenerated ? ' The UVs were generated in ${BRAND.name}, so import this mesh into Studio instead of the original.' : ''}\n` : ''}`;
 }
 
 export interface ExportOpts { size: number; maps: Record<string, boolean>; mesh: boolean }

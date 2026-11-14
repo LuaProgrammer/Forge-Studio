@@ -7,12 +7,17 @@
   {
    "type": "fill",
    "name": "Bare steel",
-   "material": "Metal053C"
+   "proc": {
+    "id": "brushed-metal",
+    "params": {
+     "tint": "#a3a6ab",
+     "rough": 0.3
+    }
+   }
   },
   {
    "type": "fill",
    "name": "Paint",
-   "material": "PaintedPlaster013",
    "fill": {
     "ch": {
      "color": {
@@ -54,12 +59,20 @@
       }
      }
     ]
+   },
+   "proc": {
+    "id": "concrete",
+    "params": {
+     "tint": "#d6d0c4",
+     "pores": 0.25,
+     "stains": 0.2,
+     "rough": 0.9
+    }
    }
   },
   {
    "type": "fill",
    "name": "Grime",
-   "material": "Ground085",
    "fill": {
     "adj": {
      "bright": -0.12
@@ -88,7 +101,15 @@
      }
     ]
    },
-   "opacity": 0.75
+   "opacity": 0.75,
+   "proc": {
+    "id": "ground",
+    "params": {
+     "tint": "#8a7a66",
+     "pebbles": 0.3,
+     "damp": 0.2
+    }
+   }
   }
  ]
 }

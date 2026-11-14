@@ -1,4 +1,4 @@
-import { localVersion } from '../io/update';
+import { BRAND, logoImg } from '../brand';
 // Larger dialogs: new project, open project, export, crash recovery, help.
 import { thumbnailPrefs } from '../library/previewmodelsui';
 import { S } from '../core/state';
@@ -87,7 +87,7 @@ export async function newProjectForm(): Promise<{ el: HTMLElement; create: () =>
   const showBase = () => { baseBox.hidden = start.value !== 'base'; };
   start.addEventListener('change', showBase); showBase();
   const texIn = toggleRow('Import the textures the file carries (as a fill layer)', () => np.importTextures, (v) => { np.importTextures = v; });
-  const unwrap = sel('UV unwrap', [['missing', 'Only when the mesh has no UVs'], ['always', 'Always make new UVs (xatlas)']], np.unwrap, 'New UVs: SurfacePaint lays them out itself; export the mesh with your maps so Roblox gets the same UVs');
+  const unwrap = sel('UV unwrap', [['missing', 'Only when the mesh has no UVs'], ['always', 'Always make new UVs (xatlas)']], np.unwrap, `New UVs: ${BRAND.name} lays them out itself; export the mesh with your maps so Roblox gets the same UVs`);
   const BAKE: [string, string][] = [['ao', 'Ambient occlusion'], ['curvature', 'Curvature'], ['thickness', 'Thickness'], ['position', 'Position'], ['id', 'ID'], ['wsnormal', 'World space normal']];
   const bakeBox = h('div.np-bake', {}, ...BAKE.map(([k, l]) => { const cb = h('input', { type: 'checkbox', checked: np.bake.includes(k) ? '' : undefined }) as HTMLInputElement; cb.addEventListener('change', () => { np.bake = cb.checked ? [...new Set([...np.bake, k])] : np.bake.filter((x) => x !== k); }); return h('label.tg', {}, cb, h('span.tg-box'), h('span.tg-lab', { text: l })); }));
   const bakeSize = sel('Bake size', SIZES(256).map((r) => [String(r), sizeLabel(r, true)] as [string, string]), String(np.bakeSize));
@@ -234,7 +234,7 @@ export async function exportDialog(o: { variants?: boolean } = {}) {
     for (const b of whereBtns) b.classList.toggle('on', b.dataset.k === (T.dir ? (info?.desktop && T.dir === info.desktop ? 'desk' : 'pick') : 'app'));
   };
   const whereBtns = [
-    btn('Exports folder', () => { T.dir = null; showWhere(); }, 'small ghost', 'The Exports folder next to SurfacePaint'),
+    btn('Exports folder', () => { T.dir = null; showWhere(); }, 'small ghost', `The Exports folder next to ${BRAND.name}`),
     btn('Desktop', () => { if (info?.desktop) { T.dir = info.desktop; showWhere(); } }, 'small ghost', info?.desktop || 'Your Desktop'),
     btn('Choose folder…', async () => { try { const r = await api.browseFolder('Save the textures in…', T.dir || info?.desktop); if (r.path) { T.dir = r.path.replace(/\//g, info?.platform === 'win32' ? '\\' : '/'); showWhere(); } } catch (e: any) { toast(e.message, 'bad'); } }, 'small', 'Pick any folder on this PC'),
   ];
@@ -342,7 +342,7 @@ export async function checkRecovery(): Promise<boolean> {
   try {
     const a = await api.autosaveInfo();
     if (!a.time || a.clean) return false;
-    const v = await modal('Recover unsaved work?', `<p>SurfacePaint closed before <b>${esc(a.name || 'a project')}</b> was saved. An autosave from ${esc(fmtAgo(a.time * 1000))} is available.</p>`,
+    const v = await modal('Recover unsaved work?', `<p>${BRAND.name} closed before <b>${esc(a.name || 'a project')}</b> was saved. An autosave from ${esc(fmtAgo(a.time * 1000))} is available.</p>`,
       [{ label: 'Discard it', value: 'discard', danger: true }, { label: 'Recover', value: 'recover', primary: true }], { width: 460 });
     if (v === 'recover') {
       const blob = await api.autosaveFile(); await openProjectBlob(blob, null); S.dirty = true;
@@ -371,20 +371,19 @@ export function robloxHelp() {
   modal('Using the maps in Roblox', `<p>Add a <b>SurfaceAppearance</b> under your MeshPart and upload each PNG to its slot. The export folder includes a Luau snippet that sets the emissive values.</p>
   <table class="keys"><tr><td>_ALB</td><td class="mono">ColorMap</td></tr><tr><td>_NOR (OpenGL)</td><td class="mono">NormalMap</td></tr><tr><td>_RGH</td><td class="mono">RoughnessMap</td></tr><tr><td>_MET</td><td class="mono">MetalnessMap</td></tr><tr><td>_EmissiveMask</td><td class="mono">EmissiveMaskContent</td></tr></table>
   <p>Roblox adds emissive light as mask × EmissiveStrength × EmissiveTint, then multiplies it by the ColorMap, so glowing areas need a bright base color underneath. The viewport uses the same formula.</p>
-  <p>Every UV must sit inside 0–1. If SurfacePaint generated UVs, import the exported .obj instead of your original mesh.</p>`, [{ label: 'Close', value: 1, primary: true }], { width: 560 });
+  <p>Every UV must sit inside 0–1. If ${BRAND.name} generated UVs, import the exported .obj instead of your original mesh.</p>`, [{ label: 'Close', value: 1, primary: true }], { width: 560 });
 }
 export function libraryHelp() {
-  modal('Adding materials', `<p>Your own assets go in <span class="mono">Library\\Custom Imports</span>, in the folder for their kind. <span class="mono">Library\\Presets</span> holds what ships with SurfacePaint; it is read-only, and anything you save from the app lands in Custom Imports.</p>
-  <p>The easiest way: press <b>+</b> at the bottom of the Assets panel (or drag files onto it) and drop what you downloaded. SurfacePaint works out what each file is and puts it in the right place. You can also copy PBR sets into <span class="mono">Library\\Custom Imports\\Materials</span> yourself and press refresh. Zip files are unpacked for you. Subfolders are fine.</p>
+  modal('Adding materials', `<p>Your own assets go in <span class="mono">Library\\Custom Imports</span>, in the folder for their kind. <span class="mono">Library\\Presets</span> holds what ships with ${BRAND.name}; it is read-only, and anything you save from the app lands in Custom Imports.</p>
+  <p>The easiest way: press <b>+</b> at the bottom of the Assets panel (or drag files onto it) and drop what you downloaded. ${BRAND.name} works out what each file is and puts it in the right place. You can also copy PBR sets into <span class="mono">Library\\Custom Imports\\Materials</span> yourself and press refresh. Zip files are unpacked for you. Subfolders are fine.</p>
   <table class="keys"><tr><td>Poly Haven</td><td class="mono">polyhaven.com/textures</td></tr><tr><td>ambientCG</td><td class="mono">ambientcg.com</td></tr><tr><td>cgbookcase</td><td class="mono">cgbookcase.com</td></tr></table>
   <p>Pick the <b>PNG or JPG</b> download. Browsers cannot read EXR or TIFF texture maps. 1K or 2K is plenty for Roblox.</p>
   <p>Grayscale brush shapes go in <span class="mono">Custom Imports\\Alphas</span>, transparent PNGs in <span class="mono">Custom Imports\\Decals</span>, and .hdr or .exr skies in <span class="mono">Custom Imports\\HDRIs</span>.</p>`, [{ label: 'Close', value: 1, primary: true }], { width: 560 });
 }
 export async function aboutDialog() {
   let info: any = null; try { info = await api.info(); } catch { /* */ }
-  const ver = await localVersion();
-  modal('About SurfacePaint', h('div.form', {},
-    h('p', { html: `SurfacePaint ${info ? esc(info.version) : ''}${ver ? ` · build ${ver.build}${ver.date ? ' (' + esc(ver.date) + ')' : ''}` : ''} · a local PBR texture painter for Roblox.` }),
+  modal(`About ${BRAND.name}`, h('div.form', {},
+    h('div.row', {}, h('span', { html: logoImg(40) }), h('p', { html: `<b>${esc(BRAND.name)}</b> ${info ? esc(info.version) : ''} · ${esc(BRAND.tagline)}.` })),
     info ? h('table.keys', {}, ...[['Folder', info.root], ['Library', info.library], ['Projects', info.projects], ['Exports', info.exports], ['Server', info.native ? 'Desktop app (built-in Rust server)' : 'Python ' + info.python]].map(([a, b]) => h('tr', {}, h('td', { text: a }), h('td.mono', { text: b })))) : h('p.note', { text: 'The server is not running.' }),
     h('p.note', { html: 'Uses three.js, three-mesh-bvh, xatlas and JSZip.' })), [{ label: 'Close', value: 1, primary: true }], { width: 560 });
 }
@@ -433,8 +432,7 @@ export async function preferencesDialog() {
       title: 'The size of the whole interface: text, buttons and panels (for high-resolution or small screens)' }),
     sub('Layout'),
     slider({ label: 'Tool bar height', min: 30, max: 64, step: 1, def: 40, get: () => PREFS.topbarH ?? 40, set: (v) => setPrefs({ topbarH: Math.round(v) }), fmt: (v) => Math.round(v) + ' px', title: 'The bar under the menus with the tool settings (Size, Flow…): its buttons and text grow with it' }),
-    toggleRow('Check for updates at start', () => PREFS.updateCheck !== false, (v) => setPrefs({ updateCheck: v }), 'Look for a newer SurfacePaint release when it starts (copies installed from a release only). Help › Check for updates does it any time.'),
-    toggleRow('Start screen at start', () => PREFS.startScreen !== false, (v) => setPrefs({ startScreen: v }), 'Recent projects and the sample projects in the empty viewport when SurfacePaint starts. Off: the New project window opens instead.'),
+    toggleRow('Start screen at start', () => PREFS.startScreen !== false, (v) => setPrefs({ startScreen: v }), `Recent projects and the sample projects in the empty viewport when ${BRAND.name} starts. Off: the New project window opens instead.`),
    ] }, { id: 'editing', name: 'Editing', icon: 'brush', rows: () => [
     sub('History'),
     slider({ label: 'Undo steps', min: 10, max: 512, step: 1, def: 120, get: () => PREFS.undoSteps ?? 120, set: (v) => setPrefs({ undoSteps: Math.round(v) }), fmt: (v) => String(Math.round(v)), title: 'How many steps Ctrl+Z can go back (like Blender’s Undo Steps). The oldest are dropped first.' }),

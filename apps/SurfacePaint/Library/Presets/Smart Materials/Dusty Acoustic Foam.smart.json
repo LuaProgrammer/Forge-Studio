@@ -7,12 +7,20 @@
   {
    "type": "fill",
    "name": "Foam",
-   "material": "AcousticFoam003"
+   "proc": {
+    "id": "plastic",
+    "params": {
+     "tint": "#2b2b30",
+     "rough": 0.97,
+     "bump": 48,
+     "bumpAmt": 0.9,
+     "scuffs": 0
+    }
+   }
   },
   {
    "type": "fill",
    "name": "Dust",
-   "material": "PaintedPlaster013",
    "fill": {
     "adj": {
      "tint": "#bdb7ad"
@@ -48,7 +56,16 @@
      }
     ]
    },
-   "opacity": 0.6
+   "opacity": 0.6,
+   "proc": {
+    "id": "concrete",
+    "params": {
+     "tint": "#d6d0c4",
+     "pores": 0.25,
+     "stains": 0.2,
+     "rough": 0.9
+    }
+   }
   }
  ]
 }

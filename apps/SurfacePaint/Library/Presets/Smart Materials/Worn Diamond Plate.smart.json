@@ -7,12 +7,14 @@
   {
    "type": "fill",
    "name": "Diamond plate",
-   "material": "DiamondPlate005A"
+   "proc": {
+    "id": "diamond-plate",
+    "params": {}
+   }
   },
   {
    "type": "fill",
    "name": "Polished edges",
-   "material": "Metal053C",
    "fill": {
     "adj": {
      "bright": 0.1,
@@ -41,12 +43,18 @@
       }
      }
     ]
+   },
+   "proc": {
+    "id": "brushed-metal",
+    "params": {
+     "tint": "#a3a6ab",
+     "rough": 0.3
+    }
    }
   },
   {
    "type": "fill",
    "name": "Dirt",
-   "material": "Ground085",
    "mask": {
     "base": 0,
     "effects": [
@@ -70,7 +78,15 @@
      }
     ]
    },
-   "opacity": 0.7
+   "opacity": 0.7,
+   "proc": {
+    "id": "ground",
+    "params": {
+     "tint": "#8a7a66",
+     "pebbles": 0.3,
+     "damp": 0.2
+    }
+   }
   }
  ]
 }

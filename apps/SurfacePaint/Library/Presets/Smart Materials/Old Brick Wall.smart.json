@@ -7,12 +7,14 @@
   {
    "type": "fill",
    "name": "Bricks",
-   "material": "Bricks101"
+   "proc": {
+    "id": "brick-wall",
+    "params": {}
+   }
   },
   {
    "type": "fill",
    "name": "Grime",
-   "material": "Ground085",
    "fill": {
     "adj": {
      "bright": -0.15
@@ -59,12 +61,19 @@
      }
     ]
    },
-   "opacity": 0.8
+   "opacity": 0.8,
+   "proc": {
+    "id": "ground",
+    "params": {
+     "tint": "#8a7a66",
+     "pebbles": 0.3,
+     "damp": 0.2
+    }
+   }
   },
   {
    "type": "fill",
    "name": "Moss",
-   "material": "Grass005",
    "mask": {
     "base": 0,
     "effects": [
@@ -87,6 +96,14 @@
       }
      }
     ]
+   },
+   "proc": {
+    "id": "ground",
+    "params": {
+     "tint": "#4e6b2c",
+     "pebbles": 0,
+     "damp": 0.5
+    }
    }
   }
  ]

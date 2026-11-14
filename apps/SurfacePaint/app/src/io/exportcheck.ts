@@ -1,3 +1,4 @@
+import { BRAND } from '../brand';
 // Before exporting for Roblox: things worth knowing that the textures alone do not show. Each is a short note with
 // what to do about it; none stops the export.
 // From Roblox's texture specifications (create.roblox.com/docs/art/modeling/texture-specifications): PBR maps up to
@@ -25,7 +26,7 @@ export function exportNotes(size: number, forRoblox: boolean): ExportNote[] {
   const md = M.model; if (!md) return [];
   const out: ExportNote[] = [];
   const hh = md.health || checkHealth();
-  if (hh.outside > 0) out.push({ level: 'warn', text: `${pct(hh.outside)} of the triangles have UVs outside the 0–1 square. Roblox repeats the texture there, so those parts show the wrong paint. Fix the UVs in Blender (or let SurfacePaint make new ones when you open the mesh), then export the mesh with them.` });
+  if (hh.outside > 0) out.push({ level: 'warn', text: `${pct(hh.outside)} of the triangles have UVs outside the 0–1 square. Roblox repeats the texture there, so those parts show the wrong paint. Fix the UVs in Blender (or let ${BRAND.name} make new ones when you open the mesh), then export the mesh with them.` });
   if (hh.overlap > 0.03) out.push({ level: 'info', text: `About ${pct(hh.overlap)} of the UV area is used more than once (mirrored or stacked islands). Paint there shows on every copy: fine for symmetrical parts, not for text or one-sided details.` });
   if (!allLayers().length) out.push({ level: 'warn', text: 'This texture set has no layers yet: the maps will be plain default values.' });
   if (forRoblox && size > 1024) out.push({ level: 'info', text: `Exporting at ${size} × ${size}. Roblox’s texture guide lists 1024 × 1024 as the most for PBR maps on characters and clothing, and may shrink textures in game when many are on screen. 1024 is the safe choice unless this is a large hero asset.` });

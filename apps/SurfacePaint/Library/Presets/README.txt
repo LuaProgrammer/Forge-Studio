@@ -9,7 +9,8 @@ Custom Imports\   Your own assets. Everything you save from the app lands here, 
                   drop files into its folders, then press refresh in the Assets panel.
 
 Both have the same folders:
-  Materials        PBR sets (Poly Haven, ambientCG, cgbookcase). PNG or JPG. Zips are unpacked for you.
+  Materials        your PBR texture sets (Poly Haven, ambientCG, cgbookcase…). PNG or JPG. Zips are unpacked for you.
+                   (None ship with the app: the preset smart materials use procedural materials.)
   Smart Materials  layer stacks (*.smart.json)
   Smart Masks      saved masks (*.smart-mask.json)
   Alphas           grayscale brush shapes (white paints)

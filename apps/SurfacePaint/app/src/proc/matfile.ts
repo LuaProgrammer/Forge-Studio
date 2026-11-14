@@ -1,3 +1,4 @@
+import { BRAND } from '../brand';
 // Material Lab files: a material to keep, carry on later or give to a friend. It is a .sfp file (the desktop app
 // opens, lists and saves those) holding material.json instead of a project: the layer stack, every picture its
 // layers use and the maps of the Library materials in it, so it opens the same on a computer without them. Opened
@@ -58,7 +59,7 @@ const norm = (s: string) => s.replace(/\\/g, '/').toLowerCase();
  * the server they are used from memory for now. */
 export async function unpackMaterial(zip: JSZip): Promise<{ doc: MatDoc; pics: number; mats: number; notes: string[] }> {
   const j: MatJson = JSON.parse(await zip.file('material.json')!.async('string'));
-  if (j.kind !== MATFILE_KIND || !j.doc?.layers) throw new Error('This file is not a SurfacePaint material.');
+  if (j.kind !== MATFILE_KIND || !j.doc?.layers) throw new Error(`This file is not a ${BRAND.name} material.`);
   const doc = j.doc; const notes: string[] = []; let pics = 0, mats = 0; let reload = false;
   if (!library.index) await loadLibrary().catch(() => {});
   const blobOf = async (f: string) => { const z = zip.file(f); return z ? z.async('blob') : null; };

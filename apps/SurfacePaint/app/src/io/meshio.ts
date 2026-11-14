@@ -1,3 +1,4 @@
+import { BRAND } from '../brand';
 // Opening meshes (from a path on disk via the server, or a dropped file) and live-reloading Blender exports.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -105,7 +106,7 @@ export async function newProjectFromMesh(md: MeshData, opts: NewProjectOpts = {}
   syncLayerTextures();
   markAll(); resetCameraAngle();
   bus.emit('project'); bus.emit('layers'); bus.emit('texset');
-  if (unwrapped) toast(`${md.name} had no UVs, so SurfacePaint generated them (${md.uvMethod}). Export the mesh with your maps so Roblox gets the same UVs.`, '', undefined, 9000);
+  if (unwrapped) toast(`${md.name} had no UVs, so ${BRAND.name} generated them (${md.uvMethod}). Export the mesh with your maps so Roblox gets the same UVs.`, '', undefined, 9000);
   if (TS.sets.length > 1) toast(`${md.name}: ${TS.sets.length} texture sets (${md.split === 'vcolor' ? 'one per vertex color' : 'one per material'}): ${TS.sets.map((t) => t.name).join(', ')}. Switch between them in the Texture set list.`, 'ok', undefined, 8000);
   else if (md.split === 'whole' && (md.partMat ? new Set(md.partMat).size > 1 : false)) toast(`${md.name} is textured as a whole. Parts whose UVs overlap will share paint; use Texture sets › Split by to separate them.`, '', undefined, 8000);
   return hh;
@@ -201,7 +202,7 @@ export async function reloadMesh(mtime?: number) {
     assignSets(md, old.split || 'material');
     let note = '';
     if (md.missingUV > 0 && md.missingUV === md.meshes) {
-      if (old.uvGenerated && md.pos.length === old.pos.length) { md.uv = old.uv; md.uvGenerated = true; md.uvMethod = old.uvMethod; note = 'Kept the UVs SurfacePaint generated earlier.'; }
+      if (old.uvGenerated && md.pos.length === old.pos.length) { md.uv = old.uv; md.uvGenerated = true; md.uvMethod = old.uvMethod; note = `Kept the UVs ${BRAND.name} generated earlier.`; }
       else { await ensureUVs(md); note = 'The mesh has no UVs, so new ones were generated; paint may have moved.'; }
     }
     const sameUV = uvSignature(md.uv) === uvSignature(old.uv);

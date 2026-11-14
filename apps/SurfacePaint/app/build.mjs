@@ -1,12 +1,17 @@
 // Builds app/src into app/dist (one bundle + fonts + xatlas worker). Run: npm run build
 import * as esbuild from 'esbuild';
-import { cpSync, mkdirSync, copyFileSync, readdirSync, readFileSync } from 'node:fs';
+import { cpSync, mkdirSync, copyFileSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 
 const watch = process.argv.includes('--watch');
 mkdirSync('dist/fonts', { recursive: true });
 mkdirSync('dist/vendor', { recursive: true });
-copyFileSync('src/index.html', 'dist/index.html');
+// the brand (brand/brand.json, REBRAND.md): the title in index.html and the logo
+const brand = JSON.parse(readFileSync('../brand/brand.json', 'utf8'));
+mkdirSync('dist/brand', { recursive: true });
+copyFileSync('../brand/' + brand.logo, 'dist/brand/' + brand.logo);
+writeFileSync('dist/index.html', readFileSync('src/index.html', 'utf8').replace(/<title>[^<]*<\/title>/, `<title>${brand.name}</title>`)
+  .replace(/href="\/app\/icons\/favicon\.svg"/, `href="/app/brand/${brand.logo}"`));
 copyFileSync('node_modules/xatlasjs/dist/xatlas.js', 'dist/vendor/xatlas.js');
 copyFileSync('node_modules/xatlasjs/dist/xatlas.wasm', 'dist/vendor/xatlas.wasm');
 const fdir = 'node_modules/@fontsource/source-sans-3/files';

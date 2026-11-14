@@ -7,12 +7,16 @@
   {
    "type": "fill",
    "name": "Tiles",
-   "material": "Tiles140"
+   "proc": {
+    "id": "floor-tiles",
+    "params": {
+     "count": 8
+    }
+   }
   },
   {
    "type": "fill",
    "name": "Yellowing",
-   "material": "PaintedPlaster013",
    "fill": {
     "adj": {
      "tint": "#c9b27a"
@@ -48,7 +52,16 @@
      }
     ]
    },
-   "opacity": 0.6
+   "opacity": 0.6,
+   "proc": {
+    "id": "concrete",
+    "params": {
+     "tint": "#d6d0c4",
+     "pores": 0.25,
+     "stains": 0.2,
+     "rough": 0.9
+    }
+   }
   }
  ]
 }

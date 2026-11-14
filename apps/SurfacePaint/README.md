@@ -2,24 +2,11 @@
 
 A local PBR texture painter for Roblox. It runs in your browser and keeps everything in this folder.
 
-## Download
 
-**[⬇ Download SurfacePaint (Windows)](https://github.com/LuaProgrammer/SurfacePaint/releases/latest/download/SurfacePaint.zip)**
-· [all releases](https://github.com/LuaProgrammer/SurfacePaint/releases)
+## Renaming the app
 
-Unzip it anywhere and double-click **SurfacePaint.exe**. Every change to the app is published as a new build.
-
-**Updates:** SurfacePaint looks for a newer build when it starts (at most every 6 hours; turn it off in Preferences, or
-check any time with **Help › Check for updates…**). When one is out it shows what's new; to install it, close SurfacePaint
-and double-click **Update.bat** in its folder. Update.bat downloads only the app's files (and the Presets library only when
-that changed), keeps your projects, exports, settings and Custom Imports, and starts SurfacePaint again.
-
-*For the owner:* `.github/workflows/release.yml` packages every push to `main` (`tools/release.py`) as a release
-`build-N` and keeps the last 5. Friends can only download while the repository is public. To keep the code private,
-create a public repository for the releases, set the repository variable `RELEASE_REPO` (owner/name) and a secret
-`RELEASE_TOKEN` (a token with write access to it), and change the download link above. A copy from a Git checkout has
-no version file, so it does not check for updates.
-
+The name, logo, sample head and asset file extensions live in `brand/brand.json`; see **REBRAND.md** for the full list
+(including the program icon and what needs the desktop app rebuilt).
 
 ## Desktop app (no Python, every shortcut free)
 
@@ -36,6 +23,24 @@ The app window uses its own browser profile (the `.browser-profile` folder here)
 
 Change `"openBrowser"` in `settings.json` to `"tab"` to open a normal browser tab instead, or `"none"` to open it yourself at http://127.0.0.1:7420.
 
+## Sharing assets
+
+Every Library asset you make can travel as **one file**, like Substance's .sbsar and .spsm: right-click it in the Assets
+panel › **Export as file…** and pick a folder. The file carries the asset, every Library picture it uses (a smart
+material's texture materials, a decal's pictures, a brush's shape) and its preview.
+
+| File | Holds |
+|---|---|
+| `.spsm` | a smart material |
+| `.spmat` | a material (from Material Lab or Material Graph, or one of your texture sets) |
+| `.spmsk` | a smart mask |
+| `.spgen` / `.spflt` | a generator or filter preset |
+| `.spbsh` | a brush preset |
+
+To add one, **drop it on the window** (or on the Assets panel's **+** window), or use **Library › Import asset files…**.
+It goes into `Library\Custom Imports` with the pictures it carries (ones you already have are not copied twice), and
+shows up in the Assets panel at once. A name you already have gets a number: *Rusty Steel (2)*.
+
 ## Folders
 
 | Folder | What goes there |
@@ -47,7 +52,7 @@ Both hold the same folders, and the Assets panel lists your Custom Imports first
 
 | Inside Presets / Custom Imports | What goes there |
 |---|---|
-| `Materials` | PBR sets from Poly Haven, ambientCG or cgbookcase (PNG or JPG versions). Zips are unpacked automatically. Subfolders are fine. |
+| `Materials` | Your PBR texture sets (from Poly Haven, ambientCG, cgbookcase…: PNG or JPG versions). Zips are unpacked automatically. Subfolders are fine. None ship with the app: its materials are procedural. |
 | `Smart Materials` | Layer stacks (`*.smart.json`). |
 | `Smart Masks` | Saved masks (`*.smart-mask.json`). |
 | `Alphas` | Grayscale brush shapes (white paints). |
@@ -74,9 +79,9 @@ When SurfacePaint opens (and there is no unsaved work to recover) it shows the *
 
 The start screen has a **Search** box over everything on the page (projects, samples, templates, materials; **/** jumps to it). Recent projects come in groups, **Pinned** (right-click › *Pin to the top*), **Today**, **This week** and **Earlier**, and a project whose file has been moved or deleted since shows under **Missing**, to locate or remove. A **Continue** banner at the top opens what you were working on: the project set aside in its tab, or the last one (in Material Lab and Material Graph, the material in its tab or the last draft). **Drop** a project, material file or model on it to open it. Keys: arrows move between cards, Enter opens, Delete takes a recent project off the list, **1** / **2** / **3** switch workspaces.
 
-**Sample projects** are ready-made projects to try tools on, in `Library\Presets\Sample Projects`: **Meet Mat** (a head with sharp edges and bevels, a body and a base as three texture sets) and **Suzanne** (Blender's monkey head, one texture set). Each has baked curvature and occlusion, smart materials, a paint layer on top and camera presets. Opening one gives you a copy: Save puts it in Projects and the sample stays as it was.
+**Sample projects** are ready-made projects to try tools on, in `Library\Presets\Sample Projects`: **Mascot Head** (a round head with eye sockets, a carved smile, panel seams, beveled ear pods and a top knob, as three texture sets: Head, Eyes and Trim; smart materials are previewed on it) and **Suzanne** (Blender's monkey head, one texture set). Each has baked curvature and occlusion, smart materials, a paint layer on top and camera presets. Opening one gives you a copy: Save puts it in Projects and the sample stays as it was.
 
-**Camera presets** (the camera button at the top right, or Viewport › Camera presets) save named views of the model in the project, like Substance's: position the camera, then *Save current view as…* and name it. *Save current view as thumbnail camera* (or *Thumbnail camera* › pick one) makes a preset the project's **thumbnail camera**: the project's picture on the start screen is taken through it when you save. *Draw Library thumbnails through it* draws smart materials, materials, generators or filters through that camera (the central part of what it sees, on a dark checkerboard). Edit › Preferences › Thumbnails lists the same choices next to the sphere: the samples' cameras (*Meet Mat · Thumbnail*…) and, once the open project is saved, its own (*Name.sfp · thumbnail camera*). Smart materials use the Meet Mat thumbnail camera by default.
+**Camera presets** (the camera button at the top right, or Viewport › Camera presets) save named views of the model in the project, like Substance's: position the camera, then *Save current view as…* and name it. *Save current view as thumbnail camera* (or *Thumbnail camera* › pick one) makes a preset the project's **thumbnail camera**: the project's picture on the start screen is taken through it when you save. *Draw Library thumbnails through it* draws smart materials, materials, generators or filters through that camera (the central part of what it sees, on a dark checkerboard). Edit › Preferences › Thumbnails lists the same choices next to the sphere: the samples' cameras (*Mascot Head · Thumbnail*…) and, once the open project is saved, its own (*Name.sfp · thumbnail camera*). Smart materials use the Mascot Head thumbnail camera by default.
 
 The start screen's recent projects can be shown as pictures or as a list (buttons at the bottom left), with a slider for the picture size.
 
@@ -498,7 +503,7 @@ Limits a layer or folder to some mesh parts (the objects or MeshParts in your fi
 
 It never changes the pixels: hidden parts show the layers below, and turning a part back on brings the layer back. Brush strokes skip hidden parts, triangle by triangle, so paint cannot bleed across a seam onto them. A folder's geometry mask reaches everything inside it, and the setting is saved with the project.
 
-The geometry mask needs several parts in one texture set. With **Split by: One per material** each set usually holds one part already. If parts share UV space (Meet MAT's parts do), they share the same texels, so where they overlap a hidden part still shows the paint of the part you keep. The panel warns when that happens.
+The geometry mask needs several parts in one texture set. With **Split by: One per material** each set usually holds one part already. If parts share UV space, they share the same texels, so where they overlap a hidden part still shows the paint of the part you keep. The panel warns when that happens.
 
 ## Exporting
 
@@ -541,7 +546,7 @@ Edit › Preferences has categories down the left (**Interface**, **Editing**, *
 
 ## Speed
 
-- **Opening a project** no longer redraws the half-loaded project every frame while its layers arrive: it is composited once when it is in (about 40 % faster on the Meet Mat sample in testing).
+- **Opening a project** no longer redraws the half-loaded project every frame while its layers arrive: it is composited once when it is in (about 40 % faster on a three-set sample in testing).
 - **Layer thumbnails** are read back from the graphics card without holding up the frame.
 - **Saving** encodes up to three layers at a time, and hands pixels straight to the server's encoder.
 - Material graphs keep each node's result between builds (see *Material Graph*).

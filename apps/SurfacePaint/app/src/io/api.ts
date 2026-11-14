@@ -1,3 +1,4 @@
+import { BRAND } from '../brand';
 // Thin wrapper around the local Python server (server/server.py).
 import { bus } from '../util';
 
@@ -29,7 +30,7 @@ async function req(method: string, url: string, body?: BodyInit | object, header
   } else b = body as BodyInit;
   let r: Response;
   try { r = await fetch(url, { method, body: b, headers }); }
-  catch (e) { setOnline(false); throw new Error('The SurfacePaint server is not running. Start it with start.bat.'); }
+  catch (e) { setOnline(false); throw new Error(`The ${BRAND.name} server is not running. Start it with start.bat.`); }
   setOnline(true);
   if (!r.ok) {
     let msg = r.status + ' ' + r.statusText;

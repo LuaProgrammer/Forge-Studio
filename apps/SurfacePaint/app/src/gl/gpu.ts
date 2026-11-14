@@ -1,3 +1,4 @@
+import { BRAND } from '../brand';
 // WebGL2 renderer plus the render-target helpers every texture operation uses.
 import * as THREE from 'three';
 
@@ -8,7 +9,7 @@ export let MAX_ANISO = 1;
 
 export function initRenderer(canvas: HTMLCanvasElement) {
   renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: false });
-  if (!renderer.capabilities.isWebGL2) throw new Error('SurfacePaint needs WebGL 2.');
+  if (!renderer.capabilities.isWebGL2) throw new Error(`${BRAND.name} needs WebGL 2.`);
   const gl = renderer.getContext();
   FLOAT_OK = !!gl.getExtension('EXT_color_buffer_float');
   HF = FLOAT_OK ? THREE.HalfFloatType : THREE.UnsignedByteType;

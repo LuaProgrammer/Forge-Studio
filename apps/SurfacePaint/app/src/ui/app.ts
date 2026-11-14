@@ -1,4 +1,5 @@
-import { checkForUpdates } from '../io/update';
+import { isAssetFileName, importAssetFiles, readAssetFile, pickAssetFiles } from '../library/assetfile';
+import { BRAND } from '../brand';
 // Window layout, Substance-style: menu bar, tool options bar, Properties dock + tool strip on the left,
 // 2D | 3D viewports in the middle, Texture Set List / Layers / Texture Set Settings on the right,
 // and an icon bar on the far right that opens the Shelf, Display settings, History and Log.
@@ -213,7 +214,7 @@ export function buildApp(root: HTMLElement) {
     placeVpBars(vpBars);
   });
   window.addEventListener('resize', () => placeVpBars(vpBars));
-  bus.on('server', (on: boolean) => { if (!on) toast('Lost the connection to the SurfacePaint server. Saving and exports will download instead until it is back.', 'bad', undefined, 8000); buildStatus(status); });
+  bus.on('server', (on: boolean) => { if (!on) toast(`Lost the connection to the ${BRAND.name} server. Saving and exports will download instead until it is back.`, 'bad', undefined, 8000); buildStatus(status); });
   buildVpBars(vpBars);
   return canvas;
 }
@@ -338,14 +339,14 @@ function buildMenubar(bar: HTMLElement) {
     Library: () => [
       { label: 'Rescan library', run: C.refreshLibrary },
       { label: 'Open Library folder', run: () => C.openFolder('library') },
+      { label: 'Import asset files…', run: pickAssetFiles },
       { label: 'Where to get materials', run: libraryHelp },
     ],
     Help: () => [
       { label: 'Command palette…', key: 'Ctrl Shift P', run: () => openPalette() },
       { label: 'Controls and shortcuts', run: shortcutsDialog },
       { label: 'Using the maps in Roblox', run: robloxHelp },
-      { label: 'Check for updates…', run: () => void checkForUpdates(true) },
-      { label: 'About SurfacePaint', run: aboutDialog },
+      { label: `About ${BRAND.name}`, run: aboutDialog },
     ],
   };
   bar.innerHTML = '';
@@ -365,8 +366,8 @@ function buildMenubar(bar: HTMLElement) {
     // Material Lab shows its material (file name, or the material's name) instead of the project
     const t = matLabActive() ? matLabTitle() : { name: S.projectName || S.name, dirty: S.dirty };
     // nothing open (the start screen): no document name
-    if (!matLabActive() && !M.model) { docName.innerHTML = ''; document.title = 'SurfacePaint'; return; }
-    docName.innerHTML = `${esc(t.name)}${t.dirty ? '<span class="dirty" title="Unsaved changes">●</span>' : ''}`; document.title = (t.dirty ? '• ' : '') + t.name + ' – SurfacePaint';
+    if (!matLabActive() && !M.model) { docName.innerHTML = ''; document.title = `${BRAND.name}`; return; }
+    docName.innerHTML = `${esc(t.name)}${t.dirty ? '<span class="dirty" title="Unsaved changes">●</span>' : ''}`; document.title = (t.dirty ? '• ' : '') + t.name + ` – ${BRAND.name}`;
   };
   for (const e of ['project', 'history', 'saved', 'layers']) bus.on(e, upd);
   setInterval(upd, 2000); upd();
@@ -682,7 +683,7 @@ function setupDrops(vp: HTMLElement, zone: HTMLElement) {
     const t = e.dataTransfer?.types || [];
     if (!t.includes(ASSET_MIME) && !t.includes('Files')) return;
     depth++; e.preventDefault();
-    if (t.includes('Files') && !t.includes(ASSET_MIME)) { zone.hidden = false; zone.textContent = S.mode === 'bake' ? 'Drop a high poly mesh to bake its detail onto this model' : 'Drop a mesh (FBX, OBJ, GLB, or a glTF with its files), a SurfacePaint project or a picture'; }
+    if (t.includes('Files') && !t.includes(ASSET_MIME)) { zone.hidden = false; zone.textContent = S.mode === 'bake' ? 'Drop a high poly mesh to bake its detail onto this model' : `Drop a mesh (FBX, OBJ, GLB, or a glTF with its files), a ${BRAND.name} project or a picture`; }
   });
   let lastHint = 0;
   vp.addEventListener('dragover', (e) => {
@@ -727,6 +728,9 @@ function setupDrops(vp: HTMLElement, zone: HTMLElement) {
       return;
     }
     const files = [...(e.dataTransfer?.files || [])]; if (!files.length) return;
+    // shareable asset files (smart materials, materials, masks, presets): into the Library
+    const shared = files.filter((f) => isAssetFileName(f.name));
+    if (shared.length) { await importAssetFiles(shared); return; }
     // an image file from Explorer: the same choice (it is kept inside the project)
     // an SVG: a vector decal where it was dropped (its colors stay swappable)
     const svgf = files.find((f) => /\.svg$/i.test(f.name) || f.type === 'image/svg+xml');
@@ -740,6 +744,7 @@ function setupDrops(vp: HTMLElement, zone: HTMLElement) {
     }
     const proj = files.find((f) => /\.(sfp|zip)$/i.test(f.name));
     try {
+      if (proj && /\.zip$/i.test(proj.name) && await readAssetFile(proj)) { await importAssetFiles([proj]); return; }
       if (proj) { await openProjectBlob(proj, null); toast('Opened ' + proj.name); }
       else if (files.some((f) => MESH_EXT.includes(f.name.split('.').pop()!.toLowerCase()))) {
         // in baking mode a dropped mesh is a high poly to bake from (not a new project)

@@ -3,7 +3,7 @@
 // each have their own choice. Every model is centered and scaled to fit in a sphere of radius 1.
 //
 // A sample project's camera works too ('sample:<path of the .sfp inside the Library>#<camera preset>'), like Substance
-// drawing its smart materials on the Meet Mat head: the sample's mesh is seen through that camera, and only the part
+// drawing its smart materials on its sample head: the sample's mesh is seen through that camera, and only the part
 // in view is kept (so a close-up of a big model stays quick to draw).
 // A preference value is 'sphere', 'custom:<path inside the Library>' or 'sample:…'. Your models are read once and kept; until one
 // has loaded (or if it is missing or unreadable) the sphere is used, so a thumbnail never waits on a broken file.

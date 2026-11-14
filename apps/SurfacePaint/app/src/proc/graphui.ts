@@ -1,3 +1,4 @@
+import { BRAND } from '../brand';
 // The graph editor of Material Graph. Like Substance Designer: a click selects a node and shows what it makes in the
 // 2D view; a double-click opens its settings in Properties. Several nodes can be selected (Shift / Ctrl click, or a
 // box dragged on the background), moved together, duplicated, deleted and grouped into frames (Ctrl+G). Middle or
@@ -640,8 +641,8 @@ export function createGraphView(host: GraphHost) {
       def: (LOOKS.SurfacePaint as any)[k], fmt: (v: number) => (step >= 1 ? String(Math.round(v)) : v.toFixed(step >= 0.1 ? 1 : 2)) + unit,
     });
     const presets = h('div.gl-pre', {}, ...Object.keys(LOOKS).map((n) => {
-      const L = LOOKS[n]; const b = h('button.gl-preb', { type: 'button', title: n, onclick: () => { look = { ...LOOKS[n] }; try { localStorage.setItem('sp.graph.look', JSON.stringify(look)); } catch { /* */ } applyLook(); pop.remove(); lookMenu(anchor); render(); } },
-        h('span.gl-sw', {}, h('i'), h('i')), h('span', { text: n }));
+      const L = LOOKS[n]; const shown = n === 'SurfacePaint' ? BRAND.name : n; const b = h('button.gl-preb', { type: 'button', title: shown, onclick: () => { look = { ...LOOKS[n] }; try { localStorage.setItem('sp.graph.look', JSON.stringify(look)); } catch { /* */ } applyLook(); pop.remove(); lookMenu(anchor); render(); } },
+        h('span.gl-sw', {}, h('i'), h('i')), h('span', { text: shown }));
       const sw = b.querySelector('.gl-sw') as HTMLElement; sw.style.background = L.bg; (sw.children[0] as HTMLElement).style.cssText = `background:${L.node};border:1px solid ${L.border};border-radius:${Math.min(L.r, 4)}px`; (sw.children[1] as HTMLElement).style.background = L.title;
       return b;
     }));

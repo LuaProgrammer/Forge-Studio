@@ -1,211 +1,211 @@
 {
-  "kind": "smart-material",
-  "version": 1,
-  "name": "Smart Rubber",
-  "description": "",
-  "layers": [
-    {
-      "type": "fill",
-      "name": "Base Color",
-      "visible": true,
-      "chb": {
-        "color": 1,
-        "rough": 1,
-        "metal": 1,
-        "normal": 1,
-        "height": 1,
-        "emis": 1,
-        "opacity": 1
-      },
-      "cho": {
-        "color": 1,
-        "rough": 1,
-        "metal": 1,
-        "normal": 1,
-        "height": 1,
-        "emis": 1,
-        "opacity": 1
-      },
-      "fill": {
-        "projection": "uv",
-        "scale": 1,
-        "rotation": 0,
-        "offsetU": 0,
-        "offsetV": 0,
-        "sharpness": 6,
-        "ch": {
-          "color": {
-            "on": true,
-            "v": "#313245",
-            "useMap": true
-          },
-          "rough": {
-            "on": true,
-            "v": 0.89,
-            "useMap": true
-          },
-          "metal": {
-            "on": true,
-            "v": 0,
-            "useMap": true
-          },
-          "normal": {
-            "on": false,
-            "v": 0,
-            "useMap": true
-          },
-          "height": {
-            "on": true,
-            "v": 1,
-            "useMap": true
-          },
-          "emis": {
-            "on": false,
-            "v": 0,
-            "useMap": true
-          },
-          "opacity": {
-            "on": false,
-            "v": 1,
-            "useMap": true
-          }
-        },
-        "adj": {
-          "tint": "#ffffff",
-          "hue": 0,
-          "sat": 1,
-          "bright": 0,
-          "contrast": 1,
-          "ao": 0.5,
-          "roughMul": 1,
-          "roughAdd": 0,
-          "roughInvert": false,
-          "metalMul": 1,
-          "normalStrength": 1,
-          "normalFlipY": false,
-          "heightStrength": 1,
-          "heightInvert": false,
-          "emisMul": 1
-        }
-      }
+ "kind": "smart-material",
+ "version": 1,
+ "name": "Smart Rubber",
+ "description": "",
+ "layers": [
+  {
+   "type": "fill",
+   "name": "Base Color",
+   "visible": true,
+   "chb": {
+    "color": 1,
+    "rough": 1,
+    "metal": 1,
+    "normal": 1,
+    "height": 1,
+    "emis": 1,
+    "opacity": 1
+   },
+   "cho": {
+    "color": 1,
+    "rough": 1,
+    "metal": 1,
+    "normal": 1,
+    "height": 1,
+    "emis": 1,
+    "opacity": 1
+   },
+   "fill": {
+    "projection": "uv",
+    "scale": 1,
+    "rotation": 0,
+    "offsetU": 0,
+    "offsetV": 0,
+    "sharpness": 6,
+    "ch": {
+     "color": {
+      "on": true,
+      "v": "#313245",
+      "useMap": true
+     },
+     "rough": {
+      "on": true,
+      "v": 0.89,
+      "useMap": true
+     },
+     "metal": {
+      "on": true,
+      "v": 0,
+      "useMap": true
+     },
+     "normal": {
+      "on": false,
+      "v": 0,
+      "useMap": true
+     },
+     "height": {
+      "on": true,
+      "v": 1,
+      "useMap": true
+     },
+     "emis": {
+      "on": false,
+      "v": 0,
+      "useMap": true
+     },
+     "opacity": {
+      "on": false,
+      "v": 1,
+      "useMap": true
+     }
     },
-    {
-      "type": "fill",
-      "name": "Rubber Unevenness",
-      "visible": true,
-      "chb": {
-        "color": 0,
-        "rough": 0,
-        "metal": 0,
-        "normal": 0,
-        "height": 0,
-        "emis": 0,
-        "opacity": 0
-      },
-      "cho": {
-        "color": 0.09,
-        "rough": 0.09,
-        "metal": 0.09,
-        "normal": 0.09,
-        "height": 0.09,
-        "emis": 0.09,
-        "opacity": 0.09
-      },
-      "fill": {
-        "projection": "uv",
-        "scale": 1,
-        "rotation": 0,
-        "offsetU": 0,
-        "offsetV": 0,
-        "sharpness": 6,
-        "ch": {
-          "color": {
-            "on": false,
-            "v": "#ffffff",
-            "useMap": true
-          },
-          "rough": {
-            "on": true,
-            "v": 1,
-            "useMap": true
-          },
-          "metal": {
-            "on": true,
-            "v": 0,
-            "useMap": true
-          },
-          "normal": {
-            "on": false,
-            "v": 0,
-            "useMap": true
-          },
-          "height": {
-            "on": true,
-            "v": 0.23,
-            "useMap": true
-          },
-          "emis": {
-            "on": false,
-            "v": 0,
-            "useMap": true
-          },
-          "opacity": {
-            "on": false,
-            "v": 1,
-            "useMap": true
-          }
-        },
-        "adj": {
-          "tint": "#ffffff",
-          "hue": 0,
-          "sat": 1,
-          "bright": 0,
-          "contrast": 1,
-          "ao": 0.5,
-          "roughMul": 1,
-          "roughAdd": 0,
-          "roughInvert": false,
-          "metalMul": 0,
-          "normalStrength": 2.57,
-          "normalFlipY": false,
-          "heightStrength": 1,
-          "heightInvert": false,
-          "emisMul": 1
-        }
-      },
-      "mask": {
-        "base": 0,
-        "enabled": true,
-        "effects": [
-          {
-            "type": "generator",
-            "name": "Generator",
-            "p": {
-              "type": 2,
-              "scale": 1200,
-              "seed": 0,
-              "bias": 0.3,
-              "contrast": 3,
-              "invert": false,
-              "axis": 1,
-              "dir": 0,
-              "breakup": 0.3,
-              "widen": 0.3,
-              "anchor": null,
-              "micro": 0.6,
-              "gStart": 1,
-              "gEnd": 0.8230000000000001,
-              "gamma": 100,
-              "gMirror": true,
-              "gWob": 5
-            },
-            "blend": 0,
-            "opacity": 1,
-            "visible": true
-          }
-        ]
-      }
+    "adj": {
+     "tint": "#ffffff",
+     "hue": 0,
+     "sat": 1,
+     "bright": 0,
+     "contrast": 1,
+     "ao": 0.5,
+     "roughMul": 1,
+     "roughAdd": 0,
+     "roughInvert": false,
+     "metalMul": 1,
+     "normalStrength": 1,
+     "normalFlipY": false,
+     "heightStrength": 1,
+     "heightInvert": false,
+     "emisMul": 1
     }
-  ],
-  "needs": []
+   }
+  },
+  {
+   "type": "fill",
+   "name": "Rubber Unevenness",
+   "visible": true,
+   "chb": {
+    "color": 0,
+    "rough": 0,
+    "metal": 0,
+    "normal": 0,
+    "height": 0,
+    "emis": 0,
+    "opacity": 0
+   },
+   "cho": {
+    "color": 0.09,
+    "rough": 0.09,
+    "metal": 0.09,
+    "normal": 0.09,
+    "height": 0.09,
+    "emis": 0.09,
+    "opacity": 0.09
+   },
+   "fill": {
+    "projection": "uv",
+    "scale": 1,
+    "rotation": 0,
+    "offsetU": 0,
+    "offsetV": 0,
+    "sharpness": 6,
+    "ch": {
+     "color": {
+      "on": false,
+      "v": "#ffffff",
+      "useMap": true
+     },
+     "rough": {
+      "on": true,
+      "v": 1,
+      "useMap": true
+     },
+     "metal": {
+      "on": true,
+      "v": 0,
+      "useMap": true
+     },
+     "normal": {
+      "on": false,
+      "v": 0,
+      "useMap": true
+     },
+     "height": {
+      "on": true,
+      "v": 0.23,
+      "useMap": true
+     },
+     "emis": {
+      "on": false,
+      "v": 0,
+      "useMap": true
+     },
+     "opacity": {
+      "on": false,
+      "v": 1,
+      "useMap": true
+     }
+    },
+    "adj": {
+     "tint": "#ffffff",
+     "hue": 0,
+     "sat": 1,
+     "bright": 0,
+     "contrast": 1,
+     "ao": 0.5,
+     "roughMul": 1,
+     "roughAdd": 0,
+     "roughInvert": false,
+     "metalMul": 0,
+     "normalStrength": 2.57,
+     "normalFlipY": false,
+     "heightStrength": 1,
+     "heightInvert": false,
+     "emisMul": 1
+    }
+   },
+   "mask": {
+    "base": 0,
+    "enabled": true,
+    "effects": [
+     {
+      "type": "generator",
+      "name": "Generator",
+      "p": {
+       "type": 2,
+       "scale": 1200,
+       "seed": 0,
+       "bias": 0.3,
+       "contrast": 3,
+       "invert": false,
+       "axis": 1,
+       "dir": 0,
+       "breakup": 0.3,
+       "widen": 0.3,
+       "anchor": null,
+       "micro": 0.6,
+       "gStart": 1,
+       "gEnd": 0.8230000000000001,
+       "gamma": 100,
+       "gMirror": true,
+       "gWob": 5
+      },
+      "blend": 0,
+      "opacity": 1,
+      "visible": true
+     }
+    ]
+   }
+  }
+ ],
+ "needs": []
 }

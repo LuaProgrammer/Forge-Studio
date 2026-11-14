@@ -81,7 +81,10 @@
      "emisMul": 1
     }
    },
-   "material": "Bricks 101"
+   "proc": {
+    "id": "brick-wall",
+    "params": {}
+   }
   }
  ],
  "needs": []

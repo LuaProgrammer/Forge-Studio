@@ -1,3 +1,4 @@
+import { BRAND } from '../brand';
 // Every user-facing action, shared by menus, toolbar buttons, shortcuts and drag-and-drop.
 import { renderSvg, svgColors } from '../decals/svgdecal';
 import { layerHooks } from '../paths/paths';
@@ -561,7 +562,7 @@ export async function reloadMeshNow() {
 }
 export async function regenUVsDialog() {
   if (!M.model) return;
-  const ok = await modal('Generate new UVs?', `<p>SurfacePaint lays out new, non-overlapping UVs with xatlas and moves your paint onto them. Baked mesh maps are cleared, so bake again afterwards.</p><p>Roblox needs the same UVs, so export the mesh with your maps and import that copy into Studio. Undo history is cleared.</p>`,
+  const ok = await modal('Generate new UVs?', `<p>${BRAND.name} lays out new, non-overlapping UVs with xatlas and moves your paint onto them. Baked mesh maps are cleared, so bake again afterwards.</p><p>Roblox needs the same UVs, so export the mesh with your maps and import that copy into Studio. Undo history is cleared.</p>`,
     [{ label: 'Cancel', value: false }, { label: 'Generate UVs', value: true, primary: true }], { width: 460 });
   if (!ok) return;
   toast('Generating UVs…');

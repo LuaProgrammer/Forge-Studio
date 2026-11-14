@@ -1,3 +1,4 @@
+import { BRAND } from '../brand';
 // Workspace tabs (like Photoshop's document tabs), in the menu bar: Texture Painting, Material Lab and Material Graph,
 // each shown while it has something open. One click switches. The workspaces you are not in are unloaded: a painting
 // project is packed into memory (the same file Save writes) and its GPU memory freed, then opened again from it when
@@ -113,7 +114,7 @@ function draw() {
     }),
     h('button.wst-home.wst-new', { type: 'button', title: 'New project or material: opens the start screen', 'aria-label': 'New', html: icon('plus', 13), onclick: () => tabHooks.newTab() }));
   bar.hidden = !tabs.length;
-  const a = act ? info(act) : null; document.title = a ? (a.dirty ? '• ' : '') + a.name + ' – SurfacePaint' : 'SurfacePaint';
+  const a = act ? info(act) : null; document.title = a ? (a.dirty ? '• ' : '') + a.name + ` – ${BRAND.name}` : `${BRAND.name}`;
 }
 /** The tab strip, for the menu bar. */
 export function workspaceTabs(): HTMLElement {

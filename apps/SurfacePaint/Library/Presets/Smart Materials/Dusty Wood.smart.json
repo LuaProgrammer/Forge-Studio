@@ -7,12 +7,14 @@
   {
    "type": "fill",
    "name": "Wood",
-   "material": "Wood092"
+   "proc": {
+    "id": "wood-planks",
+    "params": {}
+   }
   },
   {
    "type": "fill",
    "name": "Dark corners",
-   "material": "Ground085",
    "fill": {
     "adj": {
      "bright": -0.2
@@ -41,12 +43,19 @@
      }
     ]
    },
-   "opacity": 0.5
+   "opacity": 0.5,
+   "proc": {
+    "id": "ground",
+    "params": {
+     "tint": "#8a7a66",
+     "pebbles": 0.3,
+     "damp": 0.2
+    }
+   }
   },
   {
    "type": "fill",
    "name": "Dust",
-   "material": "PaintedPlaster013",
    "fill": {
     "adj": {
      "tint": "#cfc8bb"
@@ -82,7 +91,16 @@
      }
     ]
    },
-   "opacity": 0.7
+   "opacity": 0.7,
+   "proc": {
+    "id": "concrete",
+    "params": {
+     "tint": "#d6d0c4",
+     "pores": 0.25,
+     "stains": 0.2,
+     "rough": 0.9
+    }
+   }
   }
  ]
 }

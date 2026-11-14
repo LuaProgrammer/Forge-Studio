@@ -1,0 +1,20 @@
+{
+  "_help": "The app's name, logo and sample content in one place. See REBRAND.md. After editing, run the build (cd app && npm run build).",
+  "name": "SurfacePaint",
+  "tagline": "a local PBR texture painter for Roblox",
+  "logo": "logo.svg",
+  "_logo": "logo.svg is shown in the app; logo.png (1024 px) is the source of the program and project-file icons (tools/brand_icons.py).",
+  "thumbnailSample": "Mascot Head.sfp",
+  "thumbnailCamera": "Thumbnail",
+  "assetFiles": {
+    "_help": "Extensions of the shareable asset files (one per kind, without the dot). Any of them opens any kind: the file itself says what it holds.",
+    "smart-material": "spsm",
+    "material": "spmat",
+    "smart-mask": "spmsk",
+    "generator": "spgen",
+    "filter": "spflt",
+    "brush": "spbsh",
+    "export-preset": "spexp"
+  },
+  "projectLabel": "SFP"
+}

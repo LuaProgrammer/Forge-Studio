@@ -7,12 +7,17 @@
   {
    "type": "fill",
    "name": "Walkway",
-   "material": "MetalWalkway004"
+   "proc": {
+    "id": "diamond-plate",
+    "params": {
+     "count": 6,
+     "wear": 0.3
+    }
+   }
   },
   {
    "type": "fill",
    "name": "Rust",
-   "material": "Ground085",
    "fill": {
     "adj": {
      "tint": "#b8622e",
@@ -66,6 +71,14 @@
       }
      }
     ]
+   },
+   "proc": {
+    "id": "ground",
+    "params": {
+     "tint": "#8a7a66",
+     "pebbles": 0.3,
+     "damp": 0.2
+    }
    }
   }
  ]

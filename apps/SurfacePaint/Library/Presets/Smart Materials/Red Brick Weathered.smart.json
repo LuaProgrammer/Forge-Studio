@@ -7,12 +7,16 @@
   {
    "type": "fill",
    "name": "Bricks",
-   "material": "Bricks113A"
+   "proc": {
+    "id": "brick-wall",
+    "params": {
+     "brick": "#7a3324"
+    }
+   }
   },
   {
    "type": "fill",
    "name": "Dusty edges",
-   "material": "PaintedPlaster013",
    "fill": {
     "adj": {
      "tint": "#d9cdbf"
@@ -41,12 +45,20 @@
      }
     ]
    },
-   "opacity": 0.55
+   "opacity": 0.55,
+   "proc": {
+    "id": "concrete",
+    "params": {
+     "tint": "#d6d0c4",
+     "pores": 0.25,
+     "stains": 0.2,
+     "rough": 0.9
+    }
+   }
   },
   {
    "type": "fill",
    "name": "Dark cavities",
-   "material": "Ground085",
    "fill": {
     "adj": {
      "bright": -0.25
@@ -75,7 +87,15 @@
      }
     ]
    },
-   "opacity": 0.6
+   "opacity": 0.6,
+   "proc": {
+    "id": "ground",
+    "params": {
+     "tint": "#8a7a66",
+     "pebbles": 0.3,
+     "damp": 0.2
+    }
+   }
   }
  ]
 }

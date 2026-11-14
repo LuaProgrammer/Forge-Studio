@@ -7,12 +7,19 @@
   {
    "type": "fill",
    "name": "Plaster",
-   "material": "PaintedPlaster013"
+   "proc": {
+    "id": "concrete",
+    "params": {
+     "tint": "#d6d0c4",
+     "pores": 0.25,
+     "stains": 0.2,
+     "rough": 0.9
+    }
+   }
   },
   {
    "type": "fill",
    "name": "Stains",
-   "material": "Ground085",
    "fill": {
     "adj": {
      "bright": -0.05,
@@ -60,7 +67,15 @@
      }
     ]
    },
-   "opacity": 0.6
+   "opacity": 0.6,
+   "proc": {
+    "id": "ground",
+    "params": {
+     "tint": "#8a7a66",
+     "pebbles": 0.3,
+     "damp": 0.2
+    }
+   }
   }
  ]
 }

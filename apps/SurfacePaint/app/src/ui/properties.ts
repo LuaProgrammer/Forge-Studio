@@ -1,3 +1,4 @@
+import { BRAND } from '../brand';
 // PROPERTIES (left dock): brush + material for painting, fill settings, folder settings, and each mask effect.
 import { FILTER_CTLS, CFX_DEFAULTS } from '../layers/contentfx';
 import { NEW_MASK_FILTERS } from '../layers/masks';
@@ -815,7 +816,7 @@ function colorBlock(get: () => string, set: (c: string) => void, start: () => vo
     toast('Click the model to take its color'); (document.getElementById('gl') as HTMLElement).style.cursor = 'crosshair';
     pickHook.fn = (uv) => { const [r, g, b] = readAt(G.out.color, uv); apply(rgbToHex(r, g, b)); };
   });
-  const fromScreen = iconBtn('picker', 'Pick a color from anywhere on the screen (also outside SurfacePaint)', async () => { const v = await pickScreenColor(); if (v) apply(v.toLowerCase()); });
+  const fromScreen = iconBtn('picker', `Pick a color from anywhere on the screen (also outside ${BRAND.name})`, async () => { const v = await pickScreenColor(); if (v) apply(v.toLowerCase()); });
   const reset = def ? iconBtn('undo', 'Back to the default color ' + def.toUpperCase(), () => apply(def)) : null;
   if (reset && get().toLowerCase() === def.toLowerCase()) reset.hidden = true;
   let palOn = false; try { palOn = localStorage.getItem('sp.cb.pal') === '1'; } catch { /* */ }

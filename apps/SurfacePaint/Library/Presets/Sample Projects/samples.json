@@ -1,15 +1,15 @@
 {
  "samples": [
   {
-   "name": "Meet Mat",
-   "file": "Meet Mat.sfp",
-   "preview": "Meet Mat.png",
-   "description": "The Meet Mat figure: a head with sharp edges and bevels, a body and a base, each its own texture set. Smart materials on all three, camera presets, a paint layer on top.",
+   "name": "Mascot Head",
+   "file": "Mascot Head.sfp",
+   "preview": "Mascot Head.png",
+   "description": "A round mascot head: eye sockets with crisp rims, a carved smile, panel seams, beveled ear pods and a top knob, as three texture sets (Head, Eyes, Trim). Smart materials, camera presets and a paint layer on top.",
    "cameras": [
     "Front",
     "Three-quarter",
-    "Head close-up",
     "Thumbnail",
+    "Side",
     "Back"
    ]
   },

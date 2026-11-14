@@ -1,3 +1,4 @@
+import { BRAND } from '../brand';
 // Gradients, for the whole app: the inline editor (a bar with an arrow under each color, like Inkscape's), the
 // Gradient Editor window (like Substance Designer's: the bar, Desaturate / Invert positions / Invert colors,
 // smoothness, the picked key's position and color with the full color picker, and Pick gradient), and picking a
@@ -152,7 +153,7 @@ export function openGradientWindow(obj: Record<string, any>, k: string, H: GradH
     if (picking) return; picking = true; pickBtn.classList.add('on'); pickBtn.textContent = 'Grabbing colors…';
     try { got(await dragPickGradient(2 + Math.round(precision * (MAX_STOPS - 2)), (msg) => (status.textContent = msg))); }
     finally { picking = false; pickBtn.classList.remove('on'); pickBtn.textContent = 'Pick gradient'; }
-  }, 'small primary', 'Click, then press and drag over the colors you want (you can drag out of SurfacePaint, over anything on the screen) and let go: what you dragged over becomes the gradient. Right-click or Esc cancels.');
+  }, 'small primary', `Click, then press and drag over the colors you want (you can drag out of ${BRAND.name}, over anything on the screen) and let go: what you dragged over becomes the gradient. Right-click or Esc cancels.`);
   const got = (g: Stops | null) => { if (g) { H.touch(); stops.splice(0, stops.length, ...g); selOf.set(stops, 0); H.changed(); notify(stops); status.textContent = `Picked ${g.length} colors`; } };
   const smooth = o.smooth ? [h('div.gw-sub', { text: 'Gradient smoothness' }), slider({ label: 'Smoothness', min: 0, max: 1, step: 0.01, get: () => obj[k + 'Smooth'] || 0, set: (v: number) => { H.touch(); obj[k + 'Smooth'] = v; H.changed(); notify(stops); }, title: '0: straight lines between the keys; 1: eased into and out of each key' })] : [];
   const title = h('div.gw-h', {}, h('span', { html: icon('palette', 14) }), h('b', { text: 'Gradient Editor' + (o.title ? ' · ' + o.title : '') }), h('div.grow'), iconBtn('close', 'Close (Esc)', () => close()));

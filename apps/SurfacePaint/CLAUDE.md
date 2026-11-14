@@ -105,18 +105,23 @@ Run the server from `desktop/target/release/spserver` (build it with `cargo buil
 - Gradient texture style: `S.grad.steps` and `S.grad.pat` {style none/halftone/hatch/dither/stipple/grain, shape (`SHAPE_IDS` circle…custom), image (data URL, ≤256 px), scale, angle, soft, width, invert, solid, map uv/model}; `setPattern` (gradlive.ts) fills `matGradTex` (shaders.ts: `uForm` is linear/radial/reflected, `uShape` the halftone dot, `pattern()`/`halftone()`); the custom picture becomes a mask in `customMask` (alpha, or the side unlike the border). UI `gradStyleRows` in properties.ts. Test hook `__sp.Grad`.
 - Gradient canvas stops: a click (no drag) on the rail or the line (`.gz-hit`) adds (`railClick`); right-click a swatch, also mid-drag (`contextmenu` listener in `stopDrag`), opens its picker.
 
-## Releases and updates
+## Brand, samples, shareable assets
 
-- `.github/workflows/release.yml` → `tools/release.py` on every push to main: release `build-<run_number>` with
-  `SurfacePaint.zip` (full), `SurfacePaint-update.zip` (no `Library/Presets`, `Library/Custom Imports`, `Projects`),
-  `manifest.json` ({build, sha, repo, presets tree sha, files: git blob shas, notes = commit subjects since the previous
-  release}); both zips carry `app/dist/version.json` + `manifest.json` (gitignored, never committed). `RELEASE_REPO` /
-  `RELEASE_TOKEN` publish elsewhere. Commit subjects are the users' "What's new", so write them for people.
-- App: `io/update.ts` (`localVersion` reads `/app/version.json`; none = Git copy, no checks; `checkForUpdates(manual)`,
-  start-up check in main.ts every 6 h unless `PREFS.updateCheck` is off, `sp.update.skip`); Help › Check for updates…;
-  About shows the build. Installing: `Update.bat` (one line, it may be replaced while running) → `server/update.ps1`
-  (ASCII only, PowerShell 5.1: waits for SurfacePaint.exe to close, robocopy, Presets /MIR only when their tree changed,
-  deletes files the old manifest had and the new lacks, restarts the app).
+- Brand: `brand/brand.json` (name, tagline, logo, `thumbnailSample`/`thumbnailCamera`, `assetFiles` extensions,
+  `projectLabel`) → `app/src/brand.ts` `BRAND` (imported JSON; keys starting with `_` are notes), build.mjs writes the
+  title and favicon into dist/index.html and copies the logo to `dist/brand/`. Write user-visible names as
+  `${BRAND.name}`; saved keys stay (`'sp.*'`, project `app: 'SurfacePaint'`, graph look key `SurfacePaint`).
+  `tools/brand_icons.py` makes the exe/project icons from `brand/logo.png`. REBRAND.md lists the Rust-side bits.
+- No downloaded texture materials ship (Library/Presets/Materials is gone); the preset smart materials use procedural
+  materials (`proc: {id, params}` in smart layers). Never ship third-party models (Meet Mat was removed).
+- Sample head: `tools/make_head.py` (numpy, trimesh, xatlas) → `Model Presets For texture tests/Mascot_Head.obj`; sample
+  project `Library/Presets/Sample Projects/Mascot Head.sfp` (sets Head/Eyes/Trim, cameras incl. Thumbnail) is the default
+  smart-material thumbnail model (`PREFS.smartModel`; old Meet Mat values are migrated).
+- Shareable asset files: `library/assetfile.ts` (zip: `asset.json` {format 'surfacepaint-asset', kind, name, doc,
+  files} + `files/<Library rel>` + `preview.png`). `referencedFiles` walks the doc (rel paths, `kind:` ids, smart
+  layers' `material` names). Import: `placeFile` → PUT `/api/import` into Custom Imports (skips files the Library has),
+  `repoint` rewrites paths, `saveSmart`/`savePreset`, `freeName`. UI: shelf card menu *Export as file…*
+  (`exportFromCard`), Library › Import asset files…, drops on the window / Add assets window.
 
 ## Open items
 

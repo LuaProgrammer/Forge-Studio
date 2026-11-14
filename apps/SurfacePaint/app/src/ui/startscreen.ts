@@ -1,3 +1,4 @@
+import { BRAND, logoImg } from '../brand';
 // The start screen: shown in the empty viewport when no project is open (and from File › Start screen). Like the
 // home screens of Substance's apps: the workspaces down the left (Texture Painting, Material Lab, Material Graph),
 // and what to start from on the right: recent projects or files, samples, templates and your own materials.
@@ -136,9 +137,9 @@ export function startScreen(hooks: Hooks): HTMLElement {
     // the workspaces, down the left
     const nav = h('nav.ss-nav', { 'aria-label': 'Workspaces' }, ...WORKSPACES.map((w) => h('button.ss-navb' + (vs.ws === w.id ? '.on' : ''), { type: 'button', 'aria-pressed': String(vs.ws === w.id), title: w.desc, onclick: () => { vs.ws = w.id; tab = 'recent'; keep(); draw(); } },
       h('span.ss-navi', { html: icon(w.icon, 18) }), h('span.ss-navt', {}, h('b', { text: w.name }), h('span', { text: w.desc })))));
-    const show = h('label.tg.ss-show', { title: 'Off: SurfacePaint opens the New project window at start instead' },
+    const show = h('label.tg.ss-show', { title: `Off: ${BRAND.name} opens the New project window at start instead` },
       h('input', { type: 'checkbox', checked: PREFS.startScreen !== false ? '' : undefined, onchange: (e: Event) => setPrefs({ startScreen: (e.target as HTMLInputElement).checked }) }), h('span.tg-box'), h('span.tg-lab', { text: 'Show at start' }));
-    const side = h('aside.ss-side', {}, h('div.ss-brand', {}, h('span.ss-logo', { html: icon('brush', 16) }), h('span', { text: 'SurfacePaint' })), nav, h('div.grow'), show);
+    const side = h('aside.ss-side', {}, h('div.ss-brand', {}, h('span.ss-logo', { html: logoImg(28) }), h('span', { text: `${BRAND.name}` })), nav, h('div.grow'), show);
     // grid / list and the card size, like the Assets panel
     const views = h('div.shelf-views', {}, ...(['grid', 'list'] as const).map((v) => h('button.ib' + (vs.view === v ? '.on' : ''), { type: 'button', title: v === 'grid' ? 'Show as pictures' : 'Show as a list', 'aria-pressed': String(vs.view === v), html: icon(v === 'grid' ? 'texset' : 'log', 14), onclick: () => { vs.view = v; keep(); draw(); } })));
     const sizeIn = h('input.tsize', { type: 'range', min: MIN, max: MAX, value: vs.size, 'aria-label': 'Picture size', title: 'Picture size' }) as HTMLInputElement;

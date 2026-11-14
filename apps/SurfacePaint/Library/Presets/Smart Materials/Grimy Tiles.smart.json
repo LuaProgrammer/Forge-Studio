@@ -7,12 +7,17 @@
   {
    "type": "fill",
    "name": "Tiles",
-   "material": "Tiles012"
+   "proc": {
+    "id": "floor-tiles",
+    "params": {
+     "count": 5,
+     "tile": "#bfb8aa"
+    }
+   }
   },
   {
    "type": "fill",
    "name": "Grime",
-   "material": "Ground085",
    "fill": {
     "adj": {
      "bright": -0.1
@@ -41,7 +46,15 @@
      }
     ]
    },
-   "opacity": 0.85
+   "opacity": 0.85,
+   "proc": {
+    "id": "ground",
+    "params": {
+     "tint": "#8a7a66",
+     "pebbles": 0.3,
+     "damp": 0.2
+    }
+   }
   }
  ]
 }

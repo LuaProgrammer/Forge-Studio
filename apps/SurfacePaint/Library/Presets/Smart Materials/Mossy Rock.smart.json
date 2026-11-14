@@ -7,12 +7,19 @@
   {
    "type": "fill",
    "name": "Rock",
-   "material": "Rock058"
+   "proc": {
+    "id": "concrete",
+    "params": {
+     "tint": "#7d766c",
+     "pores": 0.9,
+     "stains": 0.6,
+     "rough": 0.9
+    }
+   }
   },
   {
    "type": "fill",
    "name": "Moss",
-   "material": "Grass005",
    "mask": {
     "base": 0,
     "effects": [
@@ -53,6 +60,14 @@
       }
      }
     ]
+   },
+   "proc": {
+    "id": "ground",
+    "params": {
+     "tint": "#4e6b2c",
+     "pebbles": 0,
+     "damp": 0.5
+    }
    }
   }
  ]

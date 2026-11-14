@@ -1,3 +1,5 @@
+import { shareKindOf, exportAssetFile } from './assetfile';
+import { BRAND } from '../brand';
 // SHELF: your Library folder. Drag materials onto the model or the layer stack; double-click to apply.
 import { previewOptions } from './previewmodels';
 import { addPreviewModel } from './previewmodelsui';
@@ -78,6 +80,7 @@ function cardMenu(e: MouseEvent, id: string, name: string, it: any) {
       const k = id.startsWith('mat:') ? 'matModel' : id.startsWith('smart:') ? 'smartModel' : id.startsWith('gen:') ? 'genModel' : 'filterModel';
       return [...previewOptions().map((m) => ({ label: m.l, checked: (PREFS as any)[k] === m.v, run: () => setPrefs({ [k]: m.v } as any) })), { sep: true }, { label: 'Add a model…', run: () => addPreviewModel() }];
     } }] : []),
+    ...(shareKindOf(id, it) ? [{ sep: true }, { label: 'Export as file…', icon: 'export', run: () => void exportFromCard(e, id, it) }] : []),
     ...(it?.origin === 'custom' ? [{ sep: true }, { label: 'Delete (to the Recycle Bin)…', icon: 'trash', run: () => deleteAsset(it) }] : []),
     // tucked away at the bottom: open the asset's own folder in Explorer
     { sep: true },
@@ -89,6 +92,18 @@ function cardMenu(e: MouseEvent, id: string, name: string, it: any) {
       ];
     } },
   ], e.clientX, e.clientY);
+}
+/** Pack a card's asset into one shareable file, with the card's picture as its preview. */
+async function exportFromCard(e: MouseEvent, id: string, it: any) {
+  const k = shareKindOf(id, it); if (!k) return;
+  const card = (e.target as HTMLElement | null)?.closest?.('.card') as HTMLElement | null;
+  let preview: Blob | null = null;
+  try {
+    const cv = card?.querySelector('canvas') as HTMLCanvasElement | null; const im = card?.querySelector('img') as HTMLImageElement | null;
+    if (cv) preview = await new Promise<Blob | null>((res) => cv.toBlob(res, 'image/png'));
+    else if (im?.src) { const r = await fetch(im.src); if (r.ok) preview = await r.blob(); }
+  } catch { preview = null; }
+  await exportAssetFile(k, it, preview);
 }
 /** Favorite star and tag line on a card, plus its right-click menu. */
 function decorate(el: HTMLElement, id: string, name: string, it: any) {
@@ -238,7 +253,7 @@ function renderGrid() {
   let last = '';
   const grouped = true;
   for (const it of list) {
-    if (grouped) { const gname = st.cat === 'all' || st.cat === 'favs' ? kindLabel(it.id) : groupOf(it); if (gname !== last) { last = gname; grid.appendChild(h('div.shelf-group', { text: GROUP_LABEL[gname] || gname, title: gname === 'Presets' ? 'Shipped with SurfacePaint (Library\\Presets). Read-only: anything you save goes to Custom Imports.' : gname === 'Custom' ? 'Your own assets (Library\\Custom Imports)' : '' })); } }
+    if (grouped) { const gname = st.cat === 'all' || st.cat === 'favs' ? kindLabel(it.id) : groupOf(it); if (gname !== last) { last = gname; grid.appendChild(h('div.shelf-group', { text: GROUP_LABEL[gname] || gname, title: gname === 'Presets' ? `Shipped with ${BRAND.name} (Library\\Presets). Read-only: anything you save goes to Custom Imports.` : gname === 'Custom' ? 'Your own assets (Library\\Custom Imports)' : '' })); } }
     grid.appendChild(decorate(it.id.startsWith('proc:') ? procCard(it as any) : it.id.startsWith('smart:') ? smartCard(it as LibSmart) : it.id.startsWith('gen:') || it.id.startsWith('filt:') ? fxCard(it as any) : it.id.startsWith('smask:') || it.id.startsWith('brush:') ? presetCard(it as any) : card(it as LibMaterial | LibImage), it.id, it.name, it));
   }
 }

@@ -1,3 +1,5 @@
+import { isAssetFileName, importAssetFiles } from './assetfile';
+import { BRAND } from '../brand';
 // Add assets: drop or pick downloaded files and SurfacePaint sorts them into the Library. Texture sets (several
 // maps of one material, or a .zip download) become a material; a picture on its own becomes a decal (or a brush
 // alpha); .hdr / .exr skies become HDRIs. Every guess can be changed before importing. Files are copied into
@@ -58,7 +60,7 @@ async function sort(files: File[]): Promise<Group[]> {
     const e = ext(f.name);
     if (e === 'zip') { groups.push({ kind: 'Materials', name: pretty(stem(f.name).replace(/[_-]\d+k.*$/i, '')), items: [{ file: f, kind: 'Materials', folder: '' }], note: 'A downloaded texture set: unpacked into its own material' }); continue; }
     if (e === 'hdr' || e === 'exr') { groups.push({ kind: 'HDRIs', name: pretty(stem(f.name)), items: [{ file: f, kind: 'HDRIs', folder: '' }], note: 'A sky for lighting the viewport' }); continue; }
-    if (!IMG.test(f.name)) { groups.push({ kind: 'skip', name: f.name, items: [{ file: f, kind: 'skip', folder: '' }], note: e === 'tif' || e === 'tiff' || e === 'tga' || e === 'psd' || e === 'dds' ? 'Save it as PNG or JPG first: SurfacePaint cannot read .' + e : 'Not a picture, material or sky' }); continue; }
+    if (!IMG.test(f.name)) { groups.push({ kind: 'skip', name: f.name, items: [{ file: f, kind: 'skip', folder: '' }], note: e === 'tif' || e === 'tiff' || e === 'tga' || e === 'psd' || e === 'dds' ? `Save it as PNG or JPG first: ${BRAND.name} cannot read .` + e : 'Not a picture, material or sky' }); continue; }
     const c = classify(f.name);
     // a lone opacity / alpha / AO map with no other maps of its set is more likely a picture (a brush shape)
     const lone = c && !['color', 'normal', 'normal_dx', 'height', 'arm'].includes(c.map) && !files.some((g) => g !== f && classify(g.name)?.base.toLowerCase() === c.base.toLowerCase());
@@ -83,6 +85,9 @@ async function sort(files: File[]): Promise<Group[]> {
 let openNow = false;
 /** The Add assets window (also opened by dropping files on the Assets panel). */
 export async function importAssets(start: File[] = []) {
+  // shareable asset files go straight into the Library as what they are
+  const shared = start.filter((f) => isAssetFileName(f.name));
+  if (shared.length) { await importAssetFiles(shared); start = start.filter((f) => !shared.includes(f)); if (!start.length) return; }
   if (openNow) return; openNow = true;
   let groups: Group[] = await sort(start);
   const list = h('div.imp-list');
@@ -92,7 +97,10 @@ export async function importAssets(start: File[] = []) {
     h('span.dim', { text: 'or click to pick them: texture maps or .zip downloads (materials), pictures (decals, brush shapes), .hdr skies' }));
   zone.addEventListener('click', () => input.click());
   zone.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); input.click(); } });
-  const add = async (fs: File[]) => { groups = [...groups, ...(await sort(fs))]; draw(); };
+  const add = async (fs: File[]) => {
+    const shared = fs.filter((f) => isAssetFileName(f.name)); if (shared.length) { await importAssetFiles(shared); fs = fs.filter((f) => !shared.includes(f)); }
+    if (fs.length) { groups = [...groups, ...(await sort(fs))]; draw(); }
+  };
   input.addEventListener('change', () => { void add([...(input.files || [])]); input.value = ''; });
   zone.addEventListener('dragover', (e) => { e.preventDefault(); zone.classList.add('over'); });
   zone.addEventListener('dragleave', () => zone.classList.remove('over'));
