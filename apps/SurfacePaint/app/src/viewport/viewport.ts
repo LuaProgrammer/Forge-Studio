@@ -19,7 +19,7 @@ bus.on('tool', () => particleFinishNow());
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { renderer, fsCam, makeRT, readRT, pass as gpuPass } from '../gl/gpu';
 import { matInspect, mat2D, matCopy } from '../gl/shaders';
-import { S, Ch, allLayers, activeLayer, appBusy, type Layer } from '../core/state';
+import { S, Ch, allLayers, activeLayer, appBusy, toolLock, type Layer } from '../core/state';
 import { partNameOfFace, facesOfPart, partOn, togglePart, soloPart } from '../layers/geomask';
 import { HIDDEN, partOfFace, facesOfName, togglePartHidden, isolatePart } from './hideparts';
 import { syncMultiEdit } from '../layers/layers';
@@ -770,7 +770,7 @@ bus.on('layers', () => { if (S.tool === 'path') rebuildPathVisual(); });
 
 export function updateCursor(x: number, y: number) {
   hideRings();
-  if (!M.model || S.mode === 'bake' || !PAINT_TOOLS.includes(S.tool) || orbiting) { requestRender(); return null; }
+  if (!M.model || S.mode === 'bake' || !PAINT_TOOLS.includes(S.tool) || orbiting || toolLock.on) { requestRender(); return null; }
   const hit = raycastAt(x, y); if (!hit) { requestRender(); return null; }
   const wr = brushLocalR(S.brush.size, hit.world) * modelScale();
   const vars = symVariants(); const nm = new THREE.Matrix3().getNormalMatrix(modelMesh.matrixWorld);
@@ -1417,6 +1417,8 @@ function onPointerMove(e: PointerEvent) {
     }
     return;
   }
+  // tools locked (the UV editor): a plain pointer, no brush ring, path preview or tool hovers
+  if (toolLock.on) { hideRings(); showTip(null); if (previewAt) { previewAt = null; previewLine.visible = false; } canvas.style.cursor = navMode() ? canvas.style.cursor : 'default'; if (e.buttons === 0 && navMode()) canvasNavCursor(); requestRender(); return; }
   if (e.buttons === 0 && navMode()) { hideRings(); canvasNavCursor(); requestRender(); return; }
   if (e.buttons === 0 && S.tool === 'sun') canvas.style.cursor = sunGizmoAt(e.clientX, e.clientY) ? 'grab' : '';
   // over a symmetry handle: show it can be dragged (and no brush cursor)

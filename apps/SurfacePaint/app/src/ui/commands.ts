@@ -5,7 +5,7 @@ import { layerHooks } from '../paths/paths';
 import { anchorLayers, anchorsBelow, anchorLabel } from '../layers/anchors';
 import { procAlpha, procFromUrl, type ProcBrush } from '../painting/procbrush';
 import { genDefaults } from '../layers/generators';
-import { findLayer , liveHooks } from '../core/state';
+import { findLayer , liveHooks, toolLock } from '../core/state';
 import { S, ToolId, activeLayer, activeEffect, FillLayer, PaintLayer, Layer, MaterialSource, EffectType, EFFECT_LABEL, allLayers, Ch, CH, MaskEffect, CH_LABEL } from '../core/state';
 import { RES, allocResolution, markAll, markDirty, meshMaps, updateAOPreview, bindDisplayMat, display, G } from '../core/core';
 import { M, checkHealth, renderMask } from '../core/model';
@@ -51,7 +51,7 @@ import { TS, forEachSet, resizeAllGpu, resizeActiveGpu, switchSet, setVisible, f
 import { LSel, isSelected, clearLayerSelection, multiLayers, deleteSelection, duplicateSelection, groupSelectionIntoFolder, copyLayers, pasteLayers, clipboardInfo, ungroupSelection, selectedLayers, setSelectionVisible, mergeSelection } from '../layers/multi';
 export { switchSet, setVisible };
 
-export function setTool(t: ToolId) { void path; useToolProfile(t); S.tool = t; bus.emit('tool'); }
+export function setTool(t: ToolId) { if (toolLock.on) { toast(toolLock.why || 'Tools are off in this mode'); return; } void path; useToolProfile(t); S.tool = t; bus.emit('tool'); }
 export function undo() {
   // a particle brush still running: Undo stops it, and what it painted so far becomes its undo step (undo again to remove it)
   if (S.tool === 'particle' && particlesBusy()) { particleFinishNow(); toast('Particles stopped: what they painted is kept (Ctrl+Z again removes it)'); return; }

@@ -162,7 +162,9 @@ Run the server from `desktop/target/release/spserver` (build it with `cargo buil
 - `ui.ts`: panel `.uve-panel` (top right of r2, dragged by its head `sp.uve.pos`, folded `sp.uve.fold`), status colors
   (`computeStatus`, 512² overlap raster), overlays (`draw2D` in `v2Scene()`, `draw3D` as a child of `modelMesh`), SVG
   transform box `.uve-svg`, window-capture pointer/key handlers (left button only; Alt, Space and nav tools pass), `edit()`
-  = one undo step, `apply()`; closes on texture set switch, mode change, and (without touching UVs) on a new model.
+  = one undo step, `apply()`; `lockTools` sets `toolLock` (core/state.ts: `setTool` refuses, viewport `onPointerMove`
+  draws no ring/preview, Tool properties and the hint line say so) and `body.tools-locked` (CSS grays the tool strip and
+  tool bar); closes on texture set switch, mode change, and (without touching UVs) on a new model.
   `meshout.ts`: OBJ/MTL writer and GLB, through `deliver`. Test hooks: `__sp.UVE.t` (`act`, `select`, `undo`, …).
 
 ## Path bar, gradient snap, autosave

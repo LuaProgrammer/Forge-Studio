@@ -2151,3 +2151,5 @@ body.is-busy, body.is-busy * { cursor: progress !important; }
 .uve-svg .uve-box { fill: none; stroke: #ff9a3c; stroke-width: 1.2; stroke-dasharray: 5 3; }
 .uve-svg .uve-h { fill: #1b1b1b; stroke: #ff9a3c; stroke-width: 1.5; }
 .uve-svg .uve-h.rot { fill: #ff9a3c; }
+body.tools-locked .toolstrip .tool, body.tools-locked .toolprops > * { opacity: .32; pointer-events: none; filter: grayscale(1); }
+body.tools-locked .toolstrip .tool[aria-pressed="true"] { background: none; color: var(--muted); }

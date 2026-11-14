@@ -3,7 +3,7 @@
 // entry point is guarded there, so a failure here closes the editor instead of breaking painting.
 import * as THREE from 'three';
 import { h, bus } from '../util';
-import { S } from '../core/state';
+import { S, toolLock, liveHooks } from '../core/state';
 import { M } from '../core/model';
 import { RES, requestRender, modelMesh } from '../core/core';
 import { TS } from '../layers/sets';
@@ -514,6 +514,8 @@ export function openUVEditor() {
   if (UVE.on) return; const md = M.model; if (!md) { toast('Open a mesh first.'); return; }
   if (S.mode !== 'paint') { toast('The UV editor works in painting mode.'); return; }
   if (S.disp.viewMode === '3d') setViewMode('split', false);
+  try { liveHooks.settle(); } catch { /* */ }
+  lockTools(true);
   UVE.on = true; UVE.start = md.uv.slice(); UVE.undo = []; UVE.redo = []; UVE.sel.clear();
   const g = defaultGaps(TS.sets[TS.cur]?.res || RES); UVE.margin = g.margin; UVE.padding = g.padding;
   if (UVE.original && UVE.original.length !== md.uv.length) UVE.original = null;
@@ -534,7 +536,15 @@ export function openUVEditor() {
   redraw(); bus.emit('uvedit');
 }
 /** Leave without touching the UVs (the mesh went away or was replaced). */
+/** While the editor is open the pointer is a plain pointer: no tool, no brush ring, tool buttons grayed out. */
+function lockTools(on: boolean) {
+  toolLock.on = on; toolLock.why = on ? 'Tools are off while the UV editor is open (Apply or Enter closes it)' : '';
+  document.body.classList.toggle('tools-locked', on);
+  if (!on) { const cv = document.querySelector('#gl') as HTMLElement | null; if (cv) cv.style.cursor = ''; }
+  bus.emit('tool');
+}
 function shut() {
+  if (toolLock.on) lockTools(false);
   UVE.on = false; UVE.seamTool = false; drag = null; live = null; boxRect = null;
   window.removeEventListener('pointerdown', onDown, true); window.removeEventListener('keydown', onKey, true);
   window.removeEventListener('pointermove', onMove, true); window.removeEventListener('pointerup', onUp, true);

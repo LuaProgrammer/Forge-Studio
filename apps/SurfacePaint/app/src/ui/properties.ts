@@ -9,7 +9,7 @@ import { displayUrl } from '../painting/procbrush';
 import { pickScreenColor } from './colorpicker';
 import { xfOf, xfIsIdentity, XF0, type LayerXf } from '../layers/layerxf';
 import { procDisplayUrl, isProc, procMaterial, procDef, procDefaults, procSize, type ProcSettings } from '../proc/procmat';
-import { S, S0, CH, Ch, CH_LABEL, CH_DOT, FillLayer, FolderLayer, Layer, MaskEffect, BLENDS, MASK_BLEND_MENU, maskBlendValue, EFFECT_LABEL, activeLayer, activeEffect, allLayers, findLayer, type PathMode } from '../core/state';
+import { S, S0, CH, Ch, CH_LABEL, CH_DOT, FillLayer, FolderLayer, Layer, MaskEffect, BLENDS, MASK_BLEND_MENU, maskBlendValue, EFFECT_LABEL, activeLayer, activeEffect, allLayers, findLayer, type PathMode , toolLock } from '../core/state';
 import { markAll, meshMaps, G } from '../core/core';
 import { bakeSelected } from '../baking/bake';
 import { editLayer, commitParamEdit, channelHasMap, markMaskDirty, defaultFill, EFFECT_DEFAULTS, syncLayerTextures, channelMapUrl, colorLinkOf, fillColorHex } from '../layers/layers';
@@ -109,6 +109,7 @@ function render() { renderToolPanel(); renderLayerPanel(); }
 function renderToolPanel() {
   const scroll = root.scrollTop;
   root.innerHTML = ''; preview.hidden = true;
+  if (toolLock.on) { title.textContent = 'Tool properties'; root.append(h('div.empty', {}, note(toolLock.why || 'Tools are off in this mode.', 'dim'))); return; }
   if (S.mode === 'bake') { title.textContent = 'Tool properties – Baking'; root.append(note('Baking settings are in the Baking workspace.', 'dim')); return; }
   const L = activeLayer(); const parts: (HTMLElement | null)[] = [];
   let name = TOOL_NAMES[S.tool] || 'Paint';

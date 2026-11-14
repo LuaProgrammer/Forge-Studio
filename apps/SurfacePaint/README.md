@@ -133,7 +133,8 @@ corner:
 
 **Edit UVs** in the 2D view's top bar opens the UV editor for the current texture set (the view switches to 2D + 3D if
 only the 3D view shows). The paint, painted masks and baked mesh maps follow every change, so you can rearrange UVs on
-a model you have already painted. Edits here clear the paint history.
+a model you have already painted. Edits here clear the paint history. While it is open the painting tools are off
+(grayed out, their keys do nothing, and the pointer is a plain pointer); Apply or Cancel turns them back on.
 
 - **Islands are colored by what is wrong with them**: red too big (×1.5 the set's average texel density and up), blue
   too small (×0.67 and down), yellow stretched (1.5× one way), magenta overlapping another island or outside the 0–1
