@@ -496,10 +496,10 @@ Messages at the bottom of the viewport show the time left with a **draining bar*
 
 ## Paths
 
-While the Path tool is on, a **Paths bar** sits at the top of the 3D view, beside the 3D bar (or just under it when the
-view is narrow): the layer's paths as chips (click one to edit it or let it go; its eye shows or hides it, Alt+click
-shows only that one; bake or delete it), **Bake all**, the point count, **Remove last**, **Delete path** / **Clear**
-and **Done** / **New path**: the same as the Paths part of Tool properties.
+While the Path tool is on, a **Paths** list sits in the 3D view's top left corner, like Substance Painter's: click the
+heading to fold or unfold it. It lists the layer's paths, newest on top; **click one to edit it** (it is outlined; click
+it again to let it go), its eye shows or hides it (Alt+click: only that one), and right-click gives Edit, Hide, Bake,
+Bake all paths and Delete.
 
 With 3 points or more, click back on the first point to **close** the path (there is no Closed checkbox any more); it stays selected so you can keep editing it (*Open it* in the Path section opens it again). Selecting a path (in the list or by clicking its line) puts it straight into editing: an open path carries on from its last point when you click the model, a closed one only has its points edited (clicking off it lets go). With symmetry on, a path keeps the symmetry it was drawn with: its outline, filled inside and text are mirrored (text on a mirrored copy still reads the right way round).
 

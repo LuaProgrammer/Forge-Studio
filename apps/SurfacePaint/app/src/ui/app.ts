@@ -627,18 +627,14 @@ function placeVpBars(el: HTMLElement) {
   // the channel bar at the top center of each view (like Substance), the drop hints in the 3D view's corner
   const put = (bar: HTMLElement | null, r: DOMRect | null) => { if (!bar) return; bar.hidden = !r; if (r) { bar.style.left = Math.max(r.left - base.left + 6, r.left - base.left + r.width / 2 - bar.offsetWidth / 2) + 'px'; bar.style.top = r.top - base.top + 6 + 'px'; } };
   put(el.querySelector('.v3'), r3); put(el.querySelector('.v2'), r2); placeUVLegend();
-  // the Path tool's bar: in the top row beside the 3D bar when there is room in the 3D view, else just under it
-  const pb = el.querySelector('.vp-pathbar') as HTMLElement | null; const v3 = el.querySelector('.v3') as HTMLElement | null;
-  if (pb) {
-    pb.hidden = !r3; if (r3 && v3) {
-      pb.style.maxWidth = Math.max(240, r3.width - 16) + 'px';
-      const vr = v3.getBoundingClientRect(); const right = vr.right - base.left + 8;
-      if (right + pb.offsetWidth <= r3.right - base.left - 6) { pb.style.left = right + 'px'; pb.style.top = v3.style.top; }
-      else { pb.style.left = Math.max(r3.left - base.left + 6, r3.left - base.left + r3.width / 2 - pb.offsetWidth / 2) + 'px'; pb.style.top = vr.bottom - base.top + 6 + 'px'; }
-    }
-  }
   const chip = vp.querySelector('.vp-hidechip') as HTMLElement | null;
   if (chip && !chip.hidden && r3) { chip.style.left = r3.left - base.left + 10 + 'px'; chip.style.top = r3.top - base.top + 40 + 'px'; }
+  // the Path tool's list (Substance's Paths): the 3D view's top left corner, under the hidden-parts chip when it shows
+  const pl = el.querySelector('.vp-pathlist') as HTMLElement | null;
+  if (pl && r3) {
+    const below = chip && !chip.hidden ? chip.getBoundingClientRect().bottom - base.top + 6 : r3.top - base.top + 40;
+    pl.style.left = r3.left - base.left + 10 + 'px'; pl.style.top = below + 'px'; pl.style.maxHeight = Math.max(80, r3.bottom - base.top - below - 60) + 'px';
+  } else if (pl) pl.hidden = true;
   const hint = el.querySelector('.vp-drophint') as HTMLElement | null;
   if (hint) { hint.hidden = !r3 || S.mode === 'bake'; if (r3) { hint.style.left = r3.left - base.left + 8 + 'px'; hint.style.top = r3.bottom - base.top - hint.offsetHeight - 30 + 'px'; } }
   let div = el.querySelector('.vp-div') as HTMLElement | null;
