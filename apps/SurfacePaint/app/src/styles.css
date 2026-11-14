@@ -511,11 +511,10 @@ table.keys td:last-child { text-align: right; color: var(--text-hi); padding-lef
 .toast.pinned .toast-pin { opacity: 1; color: var(--tc); }
 /* the time left: 3 px in the message's color over a faint track; paused (dimmed, striped, ⏸) while the mouse is on it */
 .toast-track { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: rgba(255,255,255,.07); }
-.toast-time { position: absolute; inset: 0; background: var(--tc); transform-origin: left; animation: toast-time linear forwards; }
-.toast.hold .toast-time { animation-play-state: paused; opacity: .5; background: repeating-linear-gradient(90deg, var(--tc) 0 6px, transparent 6px 9px); }
+.toast-time { position: absolute; inset: 0; background: var(--tc); transform-origin: left; }   /* drained by toast.ts (drawBar) */
+.toast.hold .toast-time { opacity: .5; background: repeating-linear-gradient(90deg, var(--tc) 0 6px, transparent 6px 9px); }
 .toast.hold::after { content: '⏸'; position: absolute; right: 6px; bottom: 4px; font-size: 9px; color: var(--tc); opacity: .9; line-height: 1; }
-.toast.pinned .toast-time { animation: none; transform: scaleX(1); opacity: .35; }
-@keyframes toast-time { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+.toast.pinned .toast-time { transform: scaleX(1) !important; opacity: .35; }
 .tbtn { border: 0; background: none; color: var(--accent-hi); font-weight: 600; padding: 0; white-space: nowrap; }
 
 .fatal { position: fixed; inset: 0; display: grid; place-items: center; background: var(--win); z-index: 2000; padding: 24px; text-align: center; }

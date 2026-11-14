@@ -26,7 +26,7 @@ export function toast(msg: string, kind: '' | 'bad' | 'ok' = '', action?: { labe
   if (action) t.appendChild(h('button.tbtn', { type: 'button', text: action.label, onclick: () => { action.run(); close(); } }));
   let pinned = false;
   const pin = h('button.toast-b.toast-pin', { type: 'button', title: 'Keep this message (until you close it)', 'aria-label': 'Keep', html: icon('pin', 12) });
-  pin.addEventListener('click', () => { pinned = !pinned; t.classList.toggle('pinned', pinned); pin.title = pinned ? 'Let it go again' : 'Keep this message (until you close it)'; if (pinned) clearTimeout(timer); else { left = total; go(); } });
+  pin.addEventListener('click', () => { pinned = !pinned; t.classList.toggle('pinned', pinned); pin.title = pinned ? 'Let it go again' : 'Keep this message (until you close it)'; if (pinned) clearTimeout(timer); else { left = total; go(); } runBar(); });
   const x = h('button.toast-b', { type: 'button', title: 'Close', 'aria-label': 'Close', html: icon('close', 12) });
   x.addEventListener('click', close);
   t.append(pin, x);
@@ -35,12 +35,22 @@ export function toast(msg: string, kind: '' | 'bad' | 'ok' = '', action?: { labe
   box.appendChild(t);
   let total = life, left = life, started = performance.now(), timer = 0;
   const go = () => { started = performance.now(); clearTimeout(timer); if (!pinned) timer = window.setTimeout(close, left); };
-  const runBar = () => { bar.style.animation = 'none'; void bar.offsetWidth; bar.style.animation = ''; bar.style.animationDuration = total + 'ms'; };
+  // drawn from the timer itself (not a CSS animation: Windows' "Animation effects" off, i.e. reduced motion, turns
+  // those off, and this bar is information: the time left)
+  let raf = 0;
+  const drawBar = () => {
+    raf = 0; if (!t.isConnected) return;
+    const holding = t.classList.contains('hold');
+    const now = pinned ? total : holding ? left : left - (performance.now() - started);
+    bar.style.transform = `scaleX(${Math.max(0, Math.min(1, now / Math.max(1, total)))})`;
+    if (!pinned && !holding && now > 0) raf = requestAnimationFrame(drawBar);
+  };
+  const runBar = () => { if (raf) cancelAnimationFrame(raf); raf = requestAnimationFrame(drawBar); };
   const rec: Live = { el: t, msg, kind, count: 1, restart: (l) => { total = left = l; runBar(); if (!t.classList.contains('hold')) go(); } };
   live.push(rec);
   while (box.children.length > 4) { const first = box.firstElementChild as HTMLElement; const r = live.find((q) => q.el === first); if (r) live.splice(live.indexOf(r), 1); first.remove(); }
   runBar();
-  t.addEventListener('pointerenter', () => { clearTimeout(timer); left -= performance.now() - started; t.classList.add('hold'); });
-  t.addEventListener('pointerleave', () => { t.classList.remove('hold'); go(); });
+  t.addEventListener('pointerenter', () => { clearTimeout(timer); left -= performance.now() - started; t.classList.add('hold'); runBar(); });
+  t.addEventListener('pointerleave', () => { t.classList.remove('hold'); go(); runBar(); });
   go();
 }
