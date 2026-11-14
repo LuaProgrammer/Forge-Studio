@@ -449,6 +449,15 @@ function drawShape() {
 // ---------------------------------------------------------------- gradient tool
 /** The drag of the Gradient tool: start on the model (model space), the two screen ends, erase with Shift. */
 let gradDrag: { a: THREE.Vector3; s: [number, number]; e: [number, number]; erase: boolean; uv?: boolean } | null = null;
+/** The view a gradient lives in (3D or the 2D view), and keeping things inside it: a drag that wanders over the other
+ *  view or the panels stops at the edge, and the handles are clipped to it, never drawn over the menus. */
+function gradRect(uv: boolean): DOMRect | null { const r = rects(); return (uv ? r.r2 : r.r3) || null; }
+function clampTo(r: DOMRect | null, x: number, y: number): [number, number] {
+  if (!r) return [x, y]; return [Math.min(r.right - 2, Math.max(r.left + 2, x)), Math.min(r.bottom - 2, Math.max(r.top + 2, y))];
+}
+function clipToRect(el: Element, r: DOMRect | null) {
+  (el as HTMLElement).style.clipPath = r ? `inset(${r.top}px ${Math.max(0, window.innerWidth - r.right)}px ${Math.max(0, window.innerHeight - r.bottom)}px ${r.left}px)` : '';
+}
 /** Shift while laying or editing a gradient: the end turns around the start in steps of S.grad.snapDeg (on screen). */
 function snapAngle(sx: number, sy: number, ex: number, ey: number): [number, number] {
   const step = (Math.max(1, Math.min(90, +S.grad.snapDeg || 15)) * Math.PI) / 180;
@@ -457,7 +466,8 @@ function snapAngle(sx: number, sy: number, ex: number, ey: number): [number, num
 }
 function drawGradLine() {
   if (!shapeSvg) { shapeSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); shapeSvg.setAttribute('class', 'poly-shape'); document.body.appendChild(shapeSvg); }
-  const g = gradDrag; if (!g) { shapeSvg.innerHTML = ''; return; }
+  const g = gradDrag; if (!g) { shapeSvg.innerHTML = ''; clipToRect(shapeSvg, null); return; }
+  clipToRect(shapeSvg, gradRect(!!g.uv));
   const [x1, y1] = g.s, [x2, y2] = g.e; const r = Math.hypot(x2 - x1, y2 - y1); const c = g.erase ? '#ff5a4a' : '#ffffff';
   const ln = (w: number, col: string, extra = '') => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${col}" stroke-width="${w}" ${extra}/>`;
   const dot = (x: number, y: number, fill: string) => `<circle cx="${x}" cy="${y}" r="4.5" fill="${fill}" stroke="#000" stroke-width="1"/>`;
@@ -501,6 +511,7 @@ function drawGizmo() {
     // right-click a color: its picker
     gizmo.addEventListener('contextmenu', (c) => { const t = c.target as Element; if (t.getAttribute?.('data-h') !== 'stop') return; c.preventDefault(); c.stopPropagation(); const i = +t.getAttribute('data-i')!; selStop = i; recolorStop(i, t); });
   }
+  clipToRect(gizmo, gradRect(g.space === 'uv'));
   const A = gScreen(g.a), B = gScreen(g.b);
   if (!A || !B) { gizmo.innerHTML = ''; gizmoRaf = requestAnimationFrame(drawGizmo); return; }
   const M2: [number, number] = [(A[0] + B[0]) / 2, (A[1] + B[1]) / 2]; const R = Math.hypot(B[0] - A[0], B[1] - A[1]);
@@ -592,10 +603,10 @@ function gradGizmoDown(e: PointerEvent) {
   gradGroup.id++; const gid = gradGroup.id;
   const move = (m: PointerEvent) => {
     const cur = GL.cur; if (!cur) return; gradGroup.id = gid;
-    if (which === 'both') { const p = gPoint(m.clientX, m.clientY, mid, false); if (p && start) { const d = p.clone().sub(start); start.copy(p); mid.add(d); moveGradientEnd('both', p, d); } return; }
+    if (which === 'both') { const [bx, by] = clampTo(gradRect(cur.space === 'uv'), m.clientX, m.clientY); const p = gPoint(bx, by, mid, false); if (p && start) { const d = p.clone().sub(start); start.copy(p); mid.add(d); moveGradientEnd('both', p, d); } return; }
     const other = which === 'a' ? cur.b : cur.a;
-    let mx = m.clientX, my = m.clientY;
-    if (m.shiftKey) { const o = gScreen(other); if (o) [mx, my] = snapAngle(o[0], o[1], mx, my); }
+    const gr = gradRect(cur.space === 'uv'); let [mx, my] = clampTo(gr, m.clientX, m.clientY);
+    if (m.shiftKey) { const o = gScreen(other); if (o) [mx, my] = clampTo(gr, ...snapAngle(o[0], o[1], mx, my)); }
     const p = gPoint(mx, my, which === 'a' ? cur.a : cur.b, !m.altKey && !m.shiftKey) || gPoint(mx, my, other, false);
     if (p) moveGradientEnd(which, p);
   };
@@ -1339,8 +1350,8 @@ function onPointerMove(e: PointerEvent) {
     } else if (gesture.kind === 'decal') {
       decalMove(e.clientX, e.clientY, e);
     } else if (gesture.kind === 'gradient') {
-      if (gradDrag) { let ex = e.clientX, ey = e.clientY;
-        if (e.shiftKey) [ex, ey] = snapAngle(gradDrag.s[0], gradDrag.s[1], ex, ey);
+      if (gradDrag) { const gr = gradRect(!!gradDrag.uv); let [ex, ey] = clampTo(gr, e.clientX, e.clientY);
+        if (e.shiftKey) [ex, ey] = clampTo(gr, ...snapAngle(gradDrag.s[0], gradDrag.s[1], ex, ey));
         gradDrag.e = [ex, ey]; gradDrag.erase = e.ctrlKey || e.metaKey; drawGradLine(); }
     } else if (gesture.kind === 'poly') {
       polyHover(e.clientX, e.clientY);

@@ -652,7 +652,7 @@ function renderHint(el: HTMLElement) {
   const hints: Record<ToolId, string> = {
     cfill: 'Click a color on the model or the 2D view: every texel close to it takes the material · Shift+click erases',
     hide: 'Click a part to hide it · Shift+click: only this part · Alt+H shows every part',
-    gradient: 'Drag across the model or the 2D view · drag the handles to adjust · Enter applies, Esc drops · Shift erases · Ctrl snaps the angle',
+    gradient: 'Drag across the model or the 2D view · drag the handles to adjust · Enter applies, Esc drops · Shift snaps the angle · Ctrl erases',
     brush: 'Left drag paints · Shift+drag draws a straight line (15° steps, Ctrl: any angle) · Shift+click: line from the last stroke · Right drag or Alt+left orbits · [ ] size',
     eraser: 'Left drag erases · Right drag or Alt+left orbits · Middle drag pans',
     path: 'Click to add points · drag a point to move it · Alt+click a point: curve or corner · Ctrl+A: transform box (scale, turn, move all points) · Enter finishes · Esc clears',

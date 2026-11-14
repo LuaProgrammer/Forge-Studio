@@ -368,7 +368,8 @@ color. Drag a swatch along it to move it, drag it away to remove it, right-click
 while you hold it; click the rail or the gradient line to add one; Delete removes the selected one. While the gradient is live, **Ctrl+Z / Ctrl+Y** step through each edit
 (drawing it, moving an end or the middle, adding, moving, recoloring or removing a color, any setting); undoing past the
 first drops it, and Redo brings it back. **Enter**
-applies it (so does a new gradient, another tool, another layer or saving) as one undo step; **Esc** drops it. **Shift** snaps the
+applies it (so does a new gradient, another tool, another layer or saving) as one undo step; **Esc** drops it. The gradient and its handles stay in the view you
+started it in: dragging past its edge (over the other view or the panels) stops at the edge. **Shift** snaps the
 angle in steps of **Snap angle** (15° by default, in Tool properties; also while dragging an end), **Ctrl** erases with it. With no layer selected a new paint layer **Gradient n** takes it. In 3D the fade runs
 through the whole texture set as it looks on screen (symmetry mirrors it); drawn in the 2D view it follows the UVs. On a mask
 it paints grays.

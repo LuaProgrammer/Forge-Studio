@@ -153,6 +153,8 @@ Run the server from `desktop/target/release/spserver` (build it with `cargo buil
 - Ribbon `rot` (`S.path.rot`, `opts.rot`): stamps add it to `S.brush.angle` while `pathDabs` runs; strips rotate the
   tile coords in pathstrip.ts (`uRot`, `uAsp` = tile length / width). Text strips pass no rot.
 - Gradient: Shift = angle snap (`snapAngle`, `S.grad.snapDeg`, also on gizmo end drags), Ctrl/⌘ = erase.
+  Drags and handle moves are clamped to the gradient's view (`gradRect`, `clampTo`); the drag line and the gizmo SVGs
+  are clipped to it (`clipToRect`, a CSS inset clip-path on the full-window SVG).
 - Autosave: `startAutosave()` reads `PREFS.autosaveMin` each tick (0 = off), Preferences › Files › Autosave every.
 
 ## Open items
