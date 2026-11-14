@@ -129,6 +129,21 @@ Run the server from `desktop/target/release/spserver` (build it with `cargo buil
   `repoint` rewrites paths, `saveSmart`/`savePreset`, `freeName`. UI: shelf card menu *Export as file…*
   (`exportFromCard`), Library › Import asset files…, drops on the window / Add assets window.
 
+## Snapshots and UV check
+
+- Snapshots (`io/snapshots.ts`): `SNAP.list` {id, name, date, blob (a whole .sfp built with `buildProjectZip({ snapshots:
+  false })`), thumb, view (world camera)}; stored in the project zip under `snapshots/` (`index.json`, `<id>.sfp`,
+  `<id>.png`, STORE) by `snapshotsToZip` / read by `snapshotsFromZip` (openProjectBlobNow); cleared by new projects
+  (meshio) and closing. Limit `PREFS.snapshots` (default 4, 1–10, Preferences › Files). `takeSnapshot` (asks before
+  dropping the oldest unless quiet), `restoreSnapshot(id, keepNow)` (reopens the blob, keeps list/path/name, dirty),
+  `snapshotsDialog` (File › Snapshots…, Ctrl+Alt+S), compare = wipe between the stored picture and `captureView` through
+  the same camera. Pictures use the thumbnail camera or `framedPose()` (viewport.ts, the model's world bounding sphere).
+  `captureView(…, through)` widens the fov to the crop (split view's narrow 3D area).
+- UV check (`viewport/uvcheck.ts`): modes off/seams/stretch/density/overlap (`sp.uvcheck`), `analyze()` per mesh + set
+  (singular values of the 3D→UV map per triangle, UV-edge counts for borders/seams/islands, a ≤1024² coverage raster for
+  overlaps), overlay group in `v2Scene()`, legend `.uvc-legend` in `.vp-bars` (`placeLegend`). Select `uvCheckSelect`
+  in the 2D bar (app.ts). Test hooks `__sp.UVC`, `__sp.Snaps`.
+
 ## Open items
 
 - None right now. Possible later: sub-graph parameters chosen per setting (now every inner setting shows), exposing them as material Parameters, linked (shared) sub-graph instances.

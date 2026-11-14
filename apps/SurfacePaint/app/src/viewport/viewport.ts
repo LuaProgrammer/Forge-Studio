@@ -233,6 +233,8 @@ snap2D.rect = () => (canvas ? rects().r2 : null); snap2D.toUV = (x, y) => screen
 function zoom2D(r: DOMRect) { return pxPerUnit(v2, r); }
 export function screenToUV(x: number, y: number) { const { r2 } = rects(); return r2 ? toUV(v2, r2, x, y) : null; }
 export function uvToScreen(u: number, v: number) { const { r2 } = rects(); return r2 ? fromUV(v2, r2, u, v) : null; }
+/** The 2D view's scene (0–1 UV space), for overlays such as the UV check. */
+export const v2Scene = () => v2.scene;
 /** Frame the texture: centered, fitted and straight again. */
 export function frame2D() { frameNav(v2); requestRender(); }
 
@@ -832,6 +834,16 @@ export function frameModel() {
   dir.normalize().multiplyScalar((1.6 / Math.sin(Math.min(vf, hf))) * 1.05);
   camera.position.copy(dir); camera.near = 0.01; camera.far = 100; camera.updateProjectionMatrix(); controls.update(); requestRender();
 }
+/** A view of the whole model from the usual three-quarter angle, without moving the camera (for pictures). */
+export function framedPose(fov = 32, aspect = 1.6) {
+  // the model's real bounds in the world (projects keep their own scale)
+  const g = modelMesh.geometry; if (!g.boundingSphere) g.computeBoundingSphere();
+  modelMesh.updateWorldMatrix(true, false);
+  const sph = (g.boundingSphere || new THREE.Sphere(new THREE.Vector3(), 1.6)).clone().applyMatrix4(modelMesh.matrixWorld);
+  const vf = THREE.MathUtils.degToRad(fov / 2); const hf = Math.atan(Math.tan(vf) * aspect);
+  const pos = new THREE.Vector3(1.9, 1.2, 4.2).normalize().multiplyScalar((Math.max(1e-6, sph.radius) / Math.sin(Math.min(vf, hf))) * 1.02).add(sph.center);
+  return { pos, target: sph.center.clone(), fov };
+}
 export function resetCameraAngle() { camera.position.set(1.9, 1.2, 4.2); frameModel(); }
 
 // ---------------------------------------------------------------- render
@@ -970,11 +982,16 @@ export function captureView(W = 320, H = 200, through?: { pos: THREE.Vector3; ta
       const restore = () => { if (!keep) return; camera.position.copy(keep.pos); controls.target.copy(keep.tgt); camera.fov = keep.fov; camera.updateProjectionMatrix(); camera.lookAt(keep.tgt); camera.updateMatrixWorld(); requestRender(); };
       try {
         const { r3 } = rects(); if (!r3 || !M.model || r3.width < 8 || r3.height < 8) { res(null); return; }
-        if (through) { camera.position.copy(through.pos); controls.target.copy(through.target); camera.fov = through.fov; camera.updateProjectionMatrix(); camera.lookAt(through.target); camera.updateMatrixWorld(); }
-        hideRings(); render();   // a clean frame, read in the same task (the canvas does not keep its picture)
         const cr = canvas.getBoundingClientRect(); const k = canvas.width / Math.max(1, cr.width);
         const sx = (r3.left - cr.left) * k, sy = (r3.top - cr.top) * k, sw = r3.width * k, sh = r3.height * k;
         const a = W / H; let cw = sw, ch = sw / a; if (ch > sh) { ch = sh; cw = sh * a; }
+        if (through) {
+          // the picture is a W × H crop of the view: widen the view's angle so the crop sees what the camera's angle covers
+          // (a tall, narrow 3D view in the split layout would otherwise show only the middle of the model)
+          const fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(through.fov / 2)) * (sh / ch)));
+          camera.position.copy(through.pos); controls.target.copy(through.target); camera.fov = fov; camera.updateProjectionMatrix(); camera.lookAt(through.target); camera.updateMatrixWorld();
+        }
+        hideRings(); render();   // a clean frame, read in the same task (the canvas does not keep its picture)
         const c2 = document.createElement('canvas'); c2.width = W; c2.height = H;
         const g = c2.getContext('2d')!; g.imageSmoothingQuality = 'high';
         g.drawImage(canvas, sx + (sw - cw) / 2, sy + (sh - ch) / 2, cw, ch, 0, 0, W, H);

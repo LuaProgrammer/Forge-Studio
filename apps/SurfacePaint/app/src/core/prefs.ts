@@ -40,6 +40,8 @@ export const PREFS = {
   lazyCircle: true, lazyColor: '#000000', lazyOpacity: 0.3,
   /** 'sphere', 'custom:<path in the Library>' for one of your models, or 'sample:<sample .sfp>#<camera preset>' (library/previewmodels.ts).
    *  Smart materials start on the preview mascot (Projects/preview-mascot.sfp, or the built-in head), like Substance. */
+  /** Snapshots a project keeps (File › Snapshots), 1–10: each is a full copy inside the project file. */
+  snapshots: 4,
   matModel: 'sphere' as string, smartModel: 'mascot' as string, genModel: 'sphere' as string, filterModel: 'sphere' as string,
   loopAngle: 0,
   /** The start screen (recent projects, samples) in the empty viewport at start; off: the New project window opens. */

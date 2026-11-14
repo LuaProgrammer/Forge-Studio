@@ -1,3 +1,4 @@
+import { snapshotsToZip, snapshotsFromZip } from './snapshots';
 import { BRAND } from '../brand';
 // Project files (.sfp = zip): save/open through the server, autosave and crash recovery.
 import { warmGenerators, invalidateMeshMapEffects } from '../layers/masks';
@@ -54,7 +55,8 @@ function rtPngNow(rt: THREE.WebGLRenderTarget, packHeight: boolean, tmpCache: Ma
   return pixelsBlob(readRT(src, w, w), w, w);
 }
 
-export async function buildProjectZip(): Promise<Blob> {
+/** `snapshots: false`: without the project's snapshots (a snapshot itself, which must not hold the others). */
+export async function buildProjectZip(o: { snapshots?: boolean } = {}): Promise<Blob> {
   liveHooks.settle();
   const md = M.model; if (!md) throw new Error('No mesh loaded');
   commitParamEdit();
@@ -127,6 +129,7 @@ export async function buildProjectZip(): Promise<Blob> {
     sets, activeSet: TS.cur, disp: S.disp, sym: S.sym, palette: (S as any).palette || [], cameras: cameraPresets(), variants: variantsJSON(), exportSize: S.exportSize, bake: { ...S.bake, hp: S.bake.hp }, saved: new Date().toISOString(),
   };
   zip.file('project.json', JSON.stringify(doc, null, 1));
+  if (o.snapshots !== false) snapshotsToZip(zip);
   return zip.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 3 } });
 }
 
@@ -192,6 +195,7 @@ async function openProjectBlob_(blob: Blob, projectName: string | null) {
 async function openProjectBlobNow(blob: Blob, projectName: string | null) {
   const zip = await JSZip.loadAsync(blob);
   const pj = zip.file('project.json'); if (!pj) throw new Error(`This file is not a ${BRAND.name} project.`);
+  await snapshotsFromZip(zip);
   const doc = JSON.parse(await pj.async('string'));
   const bin = await zip.file('mesh.bin')!.async('arraybuffer');
   const P = doc.mesh.pos, N = doc.mesh.nrm, U = doc.mesh.uv;

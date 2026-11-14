@@ -460,6 +460,8 @@ export async function preferencesDialog() {
     slider({ label: 'Path point size', min: 0.4, max: 3, step: 0.05, def: PREFS_DEFAULT.pointSize, get: () => PREFS.pointSize, set: (v) => setPrefs({ pointSize: v }), fmt: (v) => Math.round(v * 100) + '%' }),
     colorRow('Decal frame color', () => PREFS.decalColor, (v) => setPrefs({ decalColor: v }), { def: PREFS_DEFAULT.decalColor }),
    ] }, { id: 'files', name: 'Files', icon: 'folder', rows: () => [
+    sub('Snapshots'),
+    slider({ label: 'Snapshots per project', min: 1, max: 10, step: 1, def: 4, get: () => PREFS.snapshots ?? 4, set: (v) => setPrefs({ snapshots: v }), title: 'How many snapshots (File › Snapshots…) a project keeps. Each is a full copy of the project inside its file, so more makes files bigger and saving slower.' }),
     sub('Exporting'),
     toggleRow('Ask where to save every export', () => PREFS.askExportFolder !== false, (v) => setPrefs({ askExportFolder: v }), 'Opens the folder picker on each export, starting in the export folder you chose. Off: saves straight there.'),
     sub('Thumbnails'),

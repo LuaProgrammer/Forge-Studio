@@ -1,3 +1,4 @@
+import { UV_CHECKS, uvCheck, setUVCheck, refreshUVCheck, placeLegend as placeUVLegend, type UVCheck } from '../viewport/uvcheck';
 import { isAssetFileName, importAssetFiles, readAssetFile, pickAssetFiles } from '../library/assetfile';
 import { BRAND } from '../brand';
 // Window layout, Substance-style: menu bar, tool options bar, Properties dock + tool strip on the left,
@@ -275,6 +276,7 @@ function buildMenubar(bar: HTMLElement) {
       { label: 'Start screen…', run: () => startScreenWindow({ newProject: () => newProjectDialog(), openProject: () => openProjectDialog(), confirmDiscard }) },
       { label: 'Save', key: 'Ctrl S', run: () => (matLabActive() ? void saveMaterialFile() : C.save()), disabled: !M.model && !matLabActive() },
       { label: 'Save as…', key: 'Ctrl Shift S', run: () => (matLabActive() ? void saveMaterialFile(true) : C.saveAs()), disabled: !M.model && !matLabActive() },
+      { label: 'Snapshots…', key: 'Ctrl Alt S', run: () => void import('../io/snapshots').then((m) => m.snapshotsDialog()), disabled: !M.model || matLabActive() },
       { label: 'Make this the preview mascot…', run: () => void import('../library/previewmodelsui').then((m) => m.useProjectAsMascot()), disabled: !M.model || matLabActive() },
       { sep: true },
       { label: 'Reload mesh from disk', run: C.reloadMeshNow, disabled: !M.model?.sourcePath },
@@ -564,10 +566,19 @@ function buildVpBars(el: HTMLElement) {
     sel.addEventListener('change', () => C.view(sel.value, which));
     return h('div.vp-bar.' + (which === '3d' ? 'v3' : 'v2'), {}, h('span.vp-tag', { text: which === '3d' ? '3D' : '2D' }), sel,
       which === '2d' ? iconBtn('frame', 'Frame the texture and straighten it (Alt + drag turns the 2D view)', () => frame2D(), 'mini') : iconBtn('frame', 'Frame the model', () => frameModel(), 'mini'),
+      which === '2d' ? uvCheckSelect() : '',
       which === '3d' ? glowBtn() : '', which === '3d' ? robloxBtn() : '', which === '3d' ? texPrevBtn() : '', ...navBtns(), ...(which === '3d' && S.mode === 'paint' ? [h('span.vp-sep'), ...symSnapControls()] : []));
   };
   el.append(mk('3d'), mk('2d'), dropHints());
-  placeVpBars(el);
+  placeVpBars(el); refreshUVCheck();
+}
+/** The 2D view's UV check overlay (seams, stretch, texel density, overlaps). */
+function uvCheckSelect() {
+  const sel = h('select.sel.vp-view.uvc-sel', { 'aria-label': 'UV check', title: 'Check the UVs: seams, stretch, texel density or overlapping islands' },
+    ...UV_CHECKS.map((o) => h('option', { value: o.v, text: o.l, title: o.title }))) as HTMLSelectElement;
+  sel.value = uvCheck(); sel.addEventListener('change', () => setUVCheck(sel.value as UVCheck));
+  const off = bus.on('uvcheck', () => { if (!sel.isConnected) { off(); return; } sel.value = uvCheck(); });
+  return sel;
 }
 /** What dropping things on the model does (like Substance's hint box in the view's corner). */
 function dropHints() {
@@ -613,7 +624,7 @@ function placeVpBars(el: HTMLElement) {
   const base = vp.getBoundingClientRect(); const { r3, r2 } = viewRects();
   // the channel bar at the top center of each view (like Substance), the drop hints in the 3D view's corner
   const put = (bar: HTMLElement | null, r: DOMRect | null) => { if (!bar) return; bar.hidden = !r; if (r) { bar.style.left = Math.max(r.left - base.left + 6, r.left - base.left + r.width / 2 - bar.offsetWidth / 2) + 'px'; bar.style.top = r.top - base.top + 6 + 'px'; } };
-  put(el.querySelector('.v3'), r3); put(el.querySelector('.v2'), r2);
+  put(el.querySelector('.v3'), r3); put(el.querySelector('.v2'), r2); placeUVLegend();
   const chip = vp.querySelector('.vp-hidechip') as HTMLElement | null;
   if (chip && !chip.hidden && r3) { chip.style.left = r3.left - base.left + 10 + 'px'; chip.style.top = r3.top - base.top + 40 + 'px'; }
   const hint = el.querySelector('.vp-drophint') as HTMLElement | null;
@@ -801,6 +812,7 @@ function setupShortcuts(canvas: HTMLCanvasElement) {
     { id: 'file.open', label: 'Open project', group: 'File', keys: ['Ctrl+O'], run: () => openProjectDialog() },
     { id: 'file.save', label: 'Save', group: 'File', keys: ['Ctrl+S'], run: () => C.save() },
     { id: 'file.saveas', label: 'Save as', group: 'File', keys: ['Ctrl+Shift+S'], run: () => C.saveAs() },
+    { id: 'file.snapshots', label: 'Snapshots', group: 'File', keys: ['Ctrl+Alt+S'], run: () => { if (M.model && !matLabActive()) void import('../io/snapshots').then((m) => m.snapshotsDialog()); } },
     { id: 'file.export', label: 'Export textures', group: 'File', keys: ['Ctrl+Shift+E'], run: () => exportDialog() },
     { id: 'edit.undo', label: 'Undo', group: 'Edit', keys: ['Ctrl+Z'], run: () => C.undo() },
     { id: 'edit.redo', label: 'Redo', group: 'Edit', keys: ['Ctrl+Shift+Z', 'Ctrl+Y'], run: () => C.redo() },

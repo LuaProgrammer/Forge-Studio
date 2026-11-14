@@ -1,3 +1,4 @@
+import { SNAP } from './snapshots';
 import { BRAND } from '../brand';
 // Opening meshes (from a path on disk via the server, or a dropped file) and live-reloading Blender exports.
 import * as THREE from 'three';
@@ -81,6 +82,7 @@ export interface NewProjectOpts {
   importTextures?: boolean;
 }
 export async function newProjectFromMesh(md: MeshData, opts: NewProjectOpts = {}) {
+  SNAP.list = []; bus.emit('snapshots');   // a new project starts without snapshots
   clearHistory(); clearSets(); (S as any).palette = []; (S as any).cameras = []; bus.emit('cameras'); variantsFromJSON(null);   // a new project: no project palette, no variants
   if (opts.res && opts.res !== RES) allocResolution(opts.res);
   const wantVcol = opts.split === 'vcolor';

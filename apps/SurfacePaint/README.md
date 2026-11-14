@@ -106,6 +106,29 @@ The **New project** window: pick a model preset, a recent file, or press Select 
 
 Change it any time with **Split by** at the top of the Texture set list; your layers come along. Ctrl or Shift+click sets to select several: new layers, materials and smart materials then go into each, and layers made that way stay linked so editing one edits its twins.
 
+## Snapshots
+
+**File › Snapshots…** (Ctrl+Alt+S) keeps named copies of the whole project to come back to. Take one before a big
+change; later **Restore** it (optionally snapshotting the current state first, so the step back can be undone too), or
+**Compare** it with the project now: drag across the picture to wipe between them, seen through the same camera.
+Snapshots are saved inside the project file, and each is about the size of the whole project, so a project keeps up to
+**4** (Edit › Preferences › Files, 1 to 10). A new one past the limit replaces the oldest, after asking. The window
+shows each one's picture, date and size.
+
+## Checking UVs
+
+The 2D view's **UV check** menu (in its top bar) lays an overlay over the current texture set's UVs, with a legend in the
+corner:
+
+- **Seams**: island borders. Orange edges are cuts through the mesh, gray ones are the mesh's own open edges; the legend
+  counts the UV islands.
+- **Stretch**: how much each triangle is squashed one way, blue (none) to red (3× and more), and how much of the UV area
+  is stretched more than 1.5×.
+- **Texel density**: texels per model unit against the set's average, blue (a quarter: blurrier) to red (four times:
+  sharper), with the average and the range.
+- **Overlaps**: red where islands lie on top of each other and share texels (painting there changes every overlapping
+  place: fine for mirrored copies made on purpose).
+
 ## Smart materials
 
 The Smart materials group in the shelf holds layer stacks built from your library materials (worn painted metal, mossy rock, grimy tiles…). Drag one onto the model or the layer stack, or double-click it. It arrives as a folder you can open and tweak. If its masks need baked maps (curvature, ambient occlusion), SurfacePaint bakes them for you first. Right-click any folder or fill layer › **Save as smart material…** to keep your own in `Library\Custom Imports\Smart Materials`.
