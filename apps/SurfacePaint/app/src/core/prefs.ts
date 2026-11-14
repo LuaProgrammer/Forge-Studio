@@ -1,4 +1,3 @@
-import { BRAND } from '../brand';
 // User preferences (Edit › Preferences), kept in this browser.
 import { bus } from '../util';
 
@@ -40,8 +39,8 @@ export const PREFS = {
   brushSpace: 'model' as 'model' | 'screen',
   lazyCircle: true, lazyColor: '#000000', lazyOpacity: 0.3,
   /** 'sphere', 'custom:<path in the Library>' for one of your models, or 'sample:<sample .sfp>#<camera preset>' (library/previewmodels.ts).
-   *  Smart materials start on the brand's sample head (brand/brand.json: thumbnailSample, thumbnailCamera), like Substance. */
-  matModel: 'sphere' as string, smartModel: `sample:Presets/Sample Projects/${BRAND.thumbnailSample}#${BRAND.thumbnailCamera}` as string, genModel: 'sphere' as string, filterModel: 'sphere' as string,
+   *  Smart materials start on the preview mascot (Projects/preview-mascot.sfp, or the built-in head), like Substance. */
+  matModel: 'sphere' as string, smartModel: 'mascot' as string, genModel: 'sphere' as string, filterModel: 'sphere' as string,
   loopAngle: 0,
   /** The start screen (recent projects, samples) in the empty viewport at start; off: the New project window opens. */
   startScreen: true,
@@ -53,9 +52,9 @@ const DEFAULTS = { ...PREFS };
 export const PREFS_DEFAULT: Readonly<Prefs> = DEFAULTS;
 try { Object.assign(PREFS, JSON.parse(localStorage.getItem('sp.prefs') || '{}')); } catch { /* */ }
 // the built-in box, cube and cylinder thumbnail models were removed: those choices become the sphere
-for (const k of ['matModel', 'smartModel', 'genModel', 'filterModel'] as const) if (typeof PREFS[k] !== 'string' || !/^(custom|sample):/.test(PREFS[k])) PREFS[k] = 'sphere';
-// the Meet Mat sample was removed: its cameras become the default sample head's thumbnail camera
-for (const k of ['matModel', 'smartModel', 'genModel', 'filterModel'] as const) if (/Sample Projects\/Meet Mat\.sfp/.test(PREFS[k])) PREFS[k] = DEFAULTS.smartModel;
+for (const k of ['matModel', 'smartModel', 'genModel', 'filterModel'] as const) if (PREFS[k] !== 'mascot' && (typeof PREFS[k] !== 'string' || !/^(custom|sample|project):/.test(PREFS[k]))) PREFS[k] = 'sphere';
+// the old sample heads (Meet Mat, then the built-in head chosen by its file) became the preview mascot
+for (const k of ['matModel', 'smartModel', 'genModel', 'filterModel'] as const) if (/Sample Projects\/(Meet Mat|Mascot Head)\.sfp/.test(PREFS[k])) PREFS[k] = 'mascot';
 export function setPrefs(p: Partial<Prefs>) {
   Object.assign(PREFS, p);
   try { localStorage.setItem('sp.prefs', JSON.stringify(PREFS)); } catch { /* */ }

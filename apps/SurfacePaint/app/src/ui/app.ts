@@ -275,6 +275,7 @@ function buildMenubar(bar: HTMLElement) {
       { label: 'Start screen…', run: () => startScreenWindow({ newProject: () => newProjectDialog(), openProject: () => openProjectDialog(), confirmDiscard }) },
       { label: 'Save', key: 'Ctrl S', run: () => (matLabActive() ? void saveMaterialFile() : C.save()), disabled: !M.model && !matLabActive() },
       { label: 'Save as…', key: 'Ctrl Shift S', run: () => (matLabActive() ? void saveMaterialFile(true) : C.saveAs()), disabled: !M.model && !matLabActive() },
+      { label: 'Make this the preview mascot…', run: () => void import('../library/previewmodelsui').then((m) => m.useProjectAsMascot()), disabled: !M.model || matLabActive() },
       { sep: true },
       { label: 'Reload mesh from disk', run: C.reloadMeshNow, disabled: !M.model?.sourcePath },
       { label: 'Import image as a layer…', run: C.importImageDialog, disabled: !M.model },

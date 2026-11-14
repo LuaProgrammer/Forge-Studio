@@ -115,8 +115,14 @@ Run the server from `desktop/target/release/spserver` (build it with `cargo buil
 - No downloaded texture materials ship (Library/Presets/Materials is gone); the preset smart materials use procedural
   materials (`proc: {id, params}` in smart layers). Never ship third-party models (Meet Mat was removed).
 - Sample head: `tools/make_head.py` (numpy, trimesh, xatlas) → `Model Presets For texture tests/Mascot_Head.obj`; sample
-  project `Library/Presets/Sample Projects/Mascot Head.sfp` (sets Head/Eyes/Trim, cameras incl. Thumbnail) is the default
-  smart-material thumbnail model (`PREFS.smartModel`; old Meet Mat values are migrated).
+  project `Library/Presets/Sample Projects/Mascot Head.sfp` (sets Head/Eyes/Trim, cameras incl. Thumbnail) is the preview
+  mascot's backup.
+- Preview mascot: preview model kind `MASCOT` = `'mascot'` (previewmodels.ts; the default `PREFS.smartModel`, old sample
+  values migrate to it): `Projects/preview-mascot.sfp` (read with `api.loadProject(MASCOT_NAME)`, camera
+  `BRAND.thumbnailCamera` → thumb → first → an automatic three-quarter view in `sampleGeometry`), else the built-in
+  `BRAND.thumbnailSample`. `mascotState` {yours, mtime}, `modelKey` `mascot@yours-<mtime>|builtin`, `checkMascot()` on
+  window focus and on saving that file (`projectSaved`) redraws thumbnails. UI (previewmodelsui.ts): `editMascot`,
+  `useProjectAsMascot` (File › Make this the preview mascot…), `mascotRows` in Preferences › Thumbnails.
 - Shareable asset files: `library/assetfile.ts` (zip: `asset.json` {format 'surfacepaint-asset', kind, name, doc,
   files} + `files/<Library rel>` + `preview.png`). `referencedFiles` walks the doc (rel paths, `kind:` ids, smart
   layers' `material` names). Import: `placeFile` → PUT `/api/import` into Custom Imports (skips files the Library has),

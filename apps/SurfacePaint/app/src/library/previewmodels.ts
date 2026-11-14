@@ -12,9 +12,16 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { bus } from '../util';
 import { api } from '../io/api';
 import { PREFS } from '../core/prefs';
+import { BRAND } from '../brand';
 
 export type PreviewModel = string;
 export const SPHERE: PreviewModel = 'sphere';
+/** The preview mascot: Projects/preview-mascot.sfp when it exists (anyone can replace or edit it), otherwise the built-in
+ *  sample head (brand/brand.json thumbnailSample) as the backup. Seen through its thumbnail camera. */
+export const MASCOT: PreviewModel = 'mascot';
+export const MASCOT_NAME = 'preview-mascot';
+/** Which mascot is drawn: yours (and its file's time, to notice edits) or the built-in one. */
+export const mascotState = { yours: false, mtime: 0, checked: false };
 /** Bigger models make the smart material thumbnails (which bake curvature and occlusion) too slow to draw. */
 export const MAX_PREVIEW_TRIS = 50000;
 export const PREVIEW_ACCEPT = '.glb,.obj,.fbx';
@@ -53,7 +60,7 @@ export async function refreshPreviewModels() {
 }
 
 /** Old preferences named built-in shapes that no longer exist: they become the sphere. */
-export const normalizeModel = (v: any): PreviewModel => (typeof v === 'string' && /^(custom|sample|project):/.test(v) ? v : SPHERE);
+export const normalizeModel = (v: any): PreviewModel => (v === MASCOT ? v : typeof v === 'string' && /^(custom|sample|project):/.test(v) ? v : SPHERE);
 const relOf = (kind: PreviewModel) => (kind.startsWith('custom:') ? kind.slice(7) : null);
 /** A camera choice: a sample's file (inside the Library) or one of your project files (a full path), and the camera
  *  preset's name ('' = the project's thumbnail camera). */
@@ -69,7 +76,7 @@ const baseName = (p: string) => p.split(/[\\/]/).pop()!.replace(/\.sfp$/i, '');
 export const projectCams = { path: null as string | null, name: '', cameras: [] as { name: string; thumb: boolean }[] };
 /** The choices for a model list: the sphere first, the sample cameras, the open project's cameras, then your models. */
 export function previewOptions(): { v: PreviewModel; l: string }[] {
-  const out = [{ v: SPHERE, l: 'Sphere' },
+  const out = [{ v: SPHERE, l: 'Sphere' }, { v: MASCOT, l: 'Preview mascot' },
     ...samples.flatMap((x) => x.cameras.map((c) => ({ v: sampleKind(x.rel, c), l: `${x.name} · ${c}` })))];
   if (projectCams.path && projectCams.cameras.length) {
     out.push({ v: projectKind(projectCams.path, ''), l: `${baseName(projectCams.path)}.sfp · thumbnail camera` });
@@ -83,6 +90,7 @@ export function previewOptions(): { v: PreviewModel; l: string }[] {
   return [...out, ...userModels.map((m) => ({ v: 'custom:' + m.rel, l: m.name }))];
 }
 export const modelLabel = (kind: PreviewModel) => previewOptions().find((o) => o.v === kind)?.l || 'Sphere';
+const builtinMascotRel = () => SAMPLES_DIR + '/' + BRAND.thumbnailSample;
 
 // ---------------------------------------------------------------- geometry
 /** Lay part of a mesh's UVs into one cell of an atlas. */
@@ -164,7 +172,7 @@ export async function geometryFromFile(name: string, data: ArrayBuffer): Promise
  * is used instead (missing or unreadable file: told once).
  */
 export function ensurePreviewModel(kind: PreviewModel): Promise<boolean> {
-  if (kind.startsWith('sample:') || kind.startsWith('project:')) return ensureSample(kind);
+  if (kind === MASCOT || kind.startsWith('sample:') || kind.startsWith('project:')) return ensureSample(kind);
   const rel = relOf(kind);
   if (!rel || cache.has(kind)) return Promise.resolve(!!rel);
   if (failed.has(kind)) return Promise.resolve(false);
@@ -200,10 +208,25 @@ function ensureSample(kind: PreviewModel): Promise<boolean> {
   let p = loading.get(kind);
   if (!p) {
     p = (async () => {
-      const sm = sampleOf(kind)!;
+      const sm = kind === MASCOT ? { rel: builtinMascotRel(), camera: BRAND.thumbnailCamera, project: false } : sampleOf(kind)!;
       try {
-        let data: ArrayBuffer;
-        if (sm.project) {
+        let data: ArrayBuffer | null = null;
+        if (kind === MASCOT) {
+          // yours first; a missing or unreadable one falls back to the built-in head
+          const st = await mascotFile();
+          mascotState.yours = false; mascotState.mtime = st?.mtime || 0; mascotState.checked = true;
+          if (st) {
+            try {
+              const mine = await (await api.loadProject(MASCOT_NAME)).arrayBuffer();
+              const { geo, view, tiling } = await sampleGeometry(mine, BRAND.thumbnailCamera);
+              mascotState.yours = true; cache.set(kind, geo); views.set(kind, view); tilings.set(kind, tiling); return true;
+            } catch (e: any) {
+              const { toast } = await import('../ui/toast');
+              toast(`Could not use your preview mascot (Projects\\${MASCOT_NAME}.sfp): ${e?.message || e} Using the built-in one.`, 'bad', undefined, 10000);
+            }
+          }
+        }
+        if (data) { /* read above */ } else if (sm.project) {
           // the server lets the app read projects it listed (recent ones, the Projects folder)
           await api.recentProjects().catch(() => null);
           data = await (await api.loadProjectFile(sm.rel)).arrayBuffer();
@@ -212,7 +235,7 @@ function ensureSample(kind: PreviewModel): Promise<boolean> {
           if (!r.ok) throw new Error('The sample project is missing.');
           data = await r.arrayBuffer();
         }
-        const { geo, view, tiling } = await sampleGeometry(data, sm.camera);
+        const { geo, view, tiling } = await sampleGeometry(data!, sm.camera);
         cache.set(kind, geo); views.set(kind, view); tilings.set(kind, tiling); return true;
       } catch (e: any) {
         failed.add(kind); console.warn('sample thumbnail model', kind, e);
@@ -236,11 +259,17 @@ export async function sampleGeometry(data: ArrayBuffer, cameraName: string): Pro
   const T = pos.length / 9;
   const sf = zip.file('sets.bin'); const setOf = sf ? new Uint16Array(await sf.async('arraybuffer')) : new Uint16Array(T);
   const cams: any[] = Array.isArray(doc.cameras) ? doc.cameras : [];
-  const c = (cameraName ? cams.find((x) => x?.name === cameraName) : null) || cams.find((x) => x?.thumb) || cams.find((x) => x?.name === 'Thumbnail') || cams[0];
-  if (!c) throw new Error('It has no camera presets.');
+  const c: any = (cameraName ? cams.find((x) => x?.name === cameraName) : null) || cams.find((x) => x?.thumb) || cams.find((x) => x?.name === 'Thumbnail') || cams[0];
+  let c0 = c;
+  if (!c0) {
+    // no camera presets: a three-quarter view of the whole model
+    const b = new THREE.Box3().setFromArray(pos); const ctr = b.getCenter(new THREE.Vector3()); const r = b.getSize(new THREE.Vector3()).length() / 2 || 1;
+    const dir = new THREE.Vector3(0.55, 0.3, 1).normalize();
+    c0 = { name: 'auto', fov: 32, target: ctr.toArray(), pos: ctr.clone().addScaledVector(dir, r / Math.sin((16 * Math.PI) / 180) * 1.05).toArray() };
+  }
   // the camera in the mesh's own coordinates (camera presets are kept that way), seeing a square picture
-  const cam = new THREE.PerspectiveCamera(+c.fov || 38, 1, 0.001, 1e6);
-  cam.position.fromArray(c.pos); cam.lookAt(new THREE.Vector3().fromArray(c.target)); cam.updateMatrixWorld(); cam.updateProjectionMatrix();
+  const cam = new THREE.PerspectiveCamera(+c0.fov || 38, 1, 0.001, 1e6);
+  cam.position.fromArray(c0.pos); cam.lookAt(new THREE.Vector3().fromArray(c0.target)); cam.updateMatrixWorld(); cam.updateProjectionMatrix();
   const vp = new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
   const hidden = new Set<number>(); (doc.sets || []).forEach((t: any, i: number) => { if (t?.visible === false) hidden.add(i); });
   // keep a triangle unless all three corners are past the same edge of the (slightly widened) picture
@@ -285,7 +314,7 @@ export async function sampleGeometry(data: ArrayBuffer, cameraName: string): Pro
   geo.computeBoundingSphere(); const sc = 1 / (geo.boundingSphere!.radius || 1); geo.scale(sc, sc, sc);
   geo.computeBoundingBox(); geo.computeBoundingSphere();
   const tf = (a: number[]) => new THREE.Vector3().fromArray(a).sub(ctr).multiplyScalar(sc);
-  return { geo, view: { pos: tf(c.pos), target: tf(c.target), fov: +c.fov || 38 }, tiling: [2 * g, 2 * g], tris: keep.length };
+  return { geo, view: { pos: tf(c0.pos), target: tf(c0.target), fov: +c0.fov || 38 }, tiling: [2 * g, 2 * g], tris: keep.length };
 }
 /** The camera a thumbnail is drawn through: a sample's camera preset, or null for the usual front view. */
 export const previewView = (kind: PreviewModel): PreviewView | null => views.get(effectiveModel(kind)) || null;
@@ -305,14 +334,36 @@ export const previewRotation = (kind: PreviewModel): [number, number, number] =>
 /** How many times a material's textures repeat across the model's UVs. */
 export const previewTiling = (kind: PreviewModel) => (kind === BOX ? [3, 3] : effectiveModel(kind) === SPHERE ? [2, 1] : tilings.get(effectiveModel(kind)) || [2, 2]);
 /** Changes when the drawn model changes (another choice, the file replaced, or it finished loading): for thumbnail caches. */
-export function modelKey(kind: PreviewModel) { const k = effectiveModel(kind); const m = userModels.find((x) => 'custom:' + x.rel === k); return k + (m ? '@' + m.mtime : '') + (projVer.get(k) ? '#' + projVer.get(k) : ''); }
+export function modelKey(kind: PreviewModel) { const k = effectiveModel(kind);
+  if (k === MASCOT) return MASCOT + '@' + (mascotState.yours ? 'yours-' + mascotState.mtime : 'builtin'); const m = userModels.find((x) => 'custom:' + x.rel === k); return k + (m ? '@' + m.mtime : '') + (projVer.get(k) ? '#' + projVer.get(k) : ''); }
 const projVer = new Map<PreviewModel, number>();
 /** A project was saved: thumbnails drawn through its cameras are drawn again with its new mesh and cameras. */
 export function projectSaved(path: string) {
   const norm = (p: string) => p.replace(/\\/g, '/').toLowerCase();
+  if (norm(path).endsWith('/' + MASCOT_NAME + '.sfp')) void checkMascot();
   let hit = false;
   for (const k of [...cache.keys(), ...failed]) { const sm = sampleOf(k); if (sm?.project && norm(sm.rel) === norm(path)) { forgetPreviewModel(k); projVer.set(k, (projVer.get(k) || 0) + 1); hit = true; } }
   if (hit) bus.emit('preview-models');
 }
 
 export const previewModelsListed = () => listed;
+
+/** Your preview mascot file, if there is one (its time tells edits apart). */
+async function mascotFile(): Promise<{ mtime: number } | null> {
+  try { const r = await api.projects(); const f = r.projects.find((p) => p.name.toLowerCase() === MASCOT_NAME); return f ? { mtime: f.mtime || 1 } : null; }
+  catch { return null; }
+}
+/** Did your preview mascot appear, change or go away since it was read? Then thumbnails are drawn on the new one. */
+export async function checkMascot() {
+  const used = [PREFS.matModel, PREFS.smartModel, PREFS.genModel, PREFS.filterModel].includes(MASCOT);
+  if (!used || !mascotState.checked) return;
+  const st = await mascotFile();
+  const now = st ? 'yours-' + st.mtime : 'builtin', was = mascotState.yours ? 'yours-' + mascotState.mtime : 'builtin';
+  if (now === was) return;
+  forgetPreviewModel(MASCOT); mascotState.checked = false;
+  const { redrawFxThumbs } = await import('./fxthumbs'); const { redrawMaterialThumbs } = await import('../io/library');
+  redrawFxThumbs(MASCOT); if (PREFS.matModel === MASCOT) redrawMaterialThumbs();
+  bus.emit('preview-models');
+}
+// edits made outside (Explorer, another copy of the app) show up when the window comes back
+if (typeof window !== 'undefined') window.addEventListener('focus', () => { void checkMascot(); });

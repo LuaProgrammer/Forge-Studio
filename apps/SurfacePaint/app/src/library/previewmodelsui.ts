@@ -7,12 +7,62 @@ import { toast } from '../ui/toast';
 import { icon } from '../ui/icons';
 import { redrawMaterialThumbs } from '../io/library';
 import { redrawFxThumbs } from './fxthumbs';
-import { userModels, refreshPreviewModels, previewOptions, geometryFromFile, forgetPreviewModel, PREVIEW_ACCEPT, MAX_PREVIEW_TRIS, SPHERE, type PreviewModel } from './previewmodels';
+import { userModels, refreshPreviewModels, previewOptions, geometryFromFile, forgetPreviewModel, PREVIEW_ACCEPT, MAX_PREVIEW_TRIS, SPHERE, MASCOT, MASCOT_NAME, mascotState, checkMascot, SAMPLES_DIR, ensurePreviewModel, type PreviewModel } from './previewmodels';
+import { BRAND } from '../brand';
+import { S } from '../core/state';
+import { M } from '../core/model';
+import { cameraPresets } from '../viewport/campresets';
 
-const HELP = `Library thumbnails are drawn on the <b>sphere</b>, through a <b>sample project's camera</b> (like Substance's sample-head thumbnails: the sample's model seen through one of its camera presets, e.g. <i>Mascot Head · Thumbnail</i>, or the open project's own cameras once it is saved: <i>Name.sfp · thumbnail camera</i>), or on a model of your own.<br><br>
+const HELP = `Library thumbnails are drawn on the <b>sphere</b>, on the <b>preview mascot</b> (the project <span class="mono">Projects\\preview-mascot.sfp</span> seen through its <i>Thumbnail</i> camera; while that file does not exist, the built-in head: edit it, or make any project the mascot, below), through a <b>sample project's camera</b> (like Substance's sample-head thumbnails: the sample's model seen through one of its camera presets, e.g. <i>Mascot Head · Thumbnail</i>, or the open project's own cameras once it is saved: <i>Name.sfp · thumbnail camera</i>), or on a model of your own.<br><br>
 <b>Add a model</b> copies a .glb, .obj or .fbx file into <span class="mono">Library\\Custom Imports\\Preview Models</span>, so it stays even if you move the original.<br><br>
 Good thumbnail models are small and simple (up to ${MAX_PREVIEW_TRIS.toLocaleString()} triangles) with UVs that don't overlap: smart material masks such as edge wear follow the model's edges and creases through its UVs. A model without UVs gets them laid out automatically.<br><br>
 Materials, smart materials, generators and filters each have their own choice. Generators that follow edges and creases (edge wear, curvature…) show little on the sphere, so a model with edges suits them better. If a model goes missing, the sphere is used.`;
+
+// ---------------------------------------------------------------- the preview mascot
+const MASCOT_FILE = `Projects\\${MASCOT_NAME}.sfp`;
+/** Open the mascot to change it: yours, or the built-in head under the mascot's name (Ctrl+S then makes it yours). */
+export async function editMascot() {
+  const { confirmDiscard } = await import('../ui/dialogs'); if (!(await confirmDiscard())) return;
+  const P = await import('../io/project');
+  const mine = await api.projects().then((r) => r.projects.some((p) => p.name.toLowerCase() === MASCOT_NAME)).catch(() => false);
+  if (mine) { await P.openProjectByName(MASCOT_NAME); return; }
+  const r = await fetch('/lib/' + (SAMPLES_DIR + '/' + BRAND.thumbnailSample).split('/').map(encodeURIComponent).join('/'));
+  if (!r.ok) { toast('The built-in mascot is missing from Library\\Presets\\Sample Projects.', 'bad'); return; }
+  await P.openProjectBlob(await r.blob(), MASCOT_NAME);
+  toast(`This is the built-in mascot. Change it (or its model), then press Ctrl+S: it is saved as ${MASCOT_FILE} and thumbnails use it.`, 'ok', undefined, 12000);
+}
+/** Save a copy of the open project as the mascot (the open project stays as it is). */
+export async function useProjectAsMascot() {
+  if (!M.model) { toast('Open a project first.', 'bad'); return; }
+  const cams = cameraPresets() as { name: string; thumb?: boolean }[];
+  const cam = cams.find((c) => c.thumb) || cams.find((c) => c.name === BRAND.thumbnailCamera);
+  const ok = await modal('Make this the preview mascot?', h('div', {},
+    h('p', { html: `A copy of <b>${esc(S.name)}</b> is saved as <span class="mono">${MASCOT_FILE}</span>, and Library thumbnails are drawn on it.` +
+      (await api.projects().then((r) => r.projects.some((p) => p.name.toLowerCase() === MASCOT_NAME)).catch(() => false) ? ' The mascot there now is replaced (a .bak copy is kept beside it).' : '') }),
+    h('p.dim', { html: cam ? `Seen through its camera <b>${esc(cam.name)}</b>.` : `It has no thumbnail camera, so it is seen from the front at an angle. To choose the view, save a camera preset named <b>${esc(BRAND.thumbnailCamera)}</b> (Viewport › Camera presets) and do this again.` })),
+    [{ label: 'Cancel', value: false }, { label: 'Make it the mascot', value: true, primary: true }], { width: 460 });
+  if (!ok) return;
+  try { const P = await import('../io/project'); await api.saveProject(MASCOT_NAME, await P.buildProjectZip()); }
+  catch (e: any) { toast('Could not save it: ' + e.message, 'bad'); return; }
+  if (![PREFS.matModel, PREFS.smartModel, PREFS.genModel, PREFS.filterModel].includes(MASCOT)) setPrefs({ smartModel: MASCOT });
+  mascotState.checked = true; await checkMascot(); await ensurePreviewModel(MASCOT);
+  toast(`${S.name} is the preview mascot now. Delete or rename ${MASCOT_FILE} to go back to the built-in one.`, 'ok', undefined, 9000);
+}
+async function showMascotFile() {
+  try { const info = await api.info(); await api.openPath(info.projects); } catch (e: any) { toast('Could not open the folder: ' + e.message, 'bad'); }
+}
+/** The mascot's part of Preferences › Thumbnails. */
+function mascotRows(): HTMLElement {
+  const used = [PREFS.matModel, PREFS.smartModel, PREFS.genModel, PREFS.filterModel].includes(MASCOT);
+  const which = !mascotState.checked ? (used ? 'Checking…' : `${MASCOT_FILE} if it exists, otherwise the built-in head`)
+    : mascotState.yours ? `Yours: ${MASCOT_FILE}` : `The built-in head (there is no ${MASCOT_FILE})`;
+  return h('div.mascot', {},
+    h('div.row', {}, h('span', { html: `<b>Preview mascot</b> <span class="dim">· ${esc(which)}</span>` })),
+    h('div.row.mascot-btns', {},
+      btn('Edit the mascot', () => void editMascot(), 'small', 'Open it to repaint it or change its model and cameras; Ctrl+S saves it as your mascot'),
+      btn('Use the open project', () => void useProjectAsMascot(), 'small', `Save a copy of the open project as ${MASCOT_FILE}`),
+      btn('Show the file', () => void showMascotFile(), 'small', 'Open the Projects folder: delete or rename preview-mascot.sfp there to go back to the built-in head')));
+}
 
 /** The four thumbnail model choices. */
 const USES = [
@@ -72,6 +122,7 @@ export function thumbnailPrefs(): HTMLElement {
     root.replaceChildren(
       h('div.row.thumbprefs-head', {}, h('span.dim', { text: 'The model Library thumbnails are drawn on' }), helpTip(HELP, 'Thumbnail models')),
       ...USES.map((u) => selectRow(u.l + ' shown on', opts, () => PREFS[u.k], (v) => setPrefs({ [u.k]: v }), (u as any).title || '')),
+      mascotRows(),
       userModels.length ? h('div.thumbmodels', {}, ...userModels.map((m) => h('div.thumbmodel', {},
         h('span.thumbmodel-ic', { html: icon('cube', 13) }), h('span.thumbmodel-name', { text: m.name, title: 'Library\\' + m.rel.replace(/\//g, '\\') }),
         h('span.dim.thumbmodel-use', { text: USES.length && USES.every((u) => PREFS[u.k] === 'custom:' + m.rel) ? 'everything' : USES.filter((u) => PREFS[u.k] === 'custom:' + m.rel).map((u) => u.short).join(' · ') }),
@@ -83,6 +134,7 @@ export function thumbnailPrefs(): HTMLElement {
     root.querySelectorAll<HTMLElement>('.thumbmodel .icon-only').forEach((b) => { b.innerHTML = icon('trash', 13); b.setAttribute('aria-label', 'Remove'); });
   };
   draw(); offs = [bus.on('preview-models', draw), bus.on('prefs', draw)];
+  if (!mascotState.checked && [PREFS.matModel, PREFS.smartModel, PREFS.genModel, PREFS.filterModel].includes(MASCOT)) void ensurePreviewModel(MASCOT).then(() => bus.emit('preview-models'));
   if (!userModels.length) void refreshPreviewModels();
   return root;
 }

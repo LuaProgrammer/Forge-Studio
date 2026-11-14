@@ -81,7 +81,20 @@ The start screen has a **Search** box over everything on the page (projects, sam
 
 **Sample projects** are ready-made projects to try tools on, in `Library\Presets\Sample Projects`: **Mascot Head** (a round head with eye sockets, a carved smile, panel seams, beveled ear pods and a top knob, as three texture sets: Head, Eyes and Trim; smart materials are previewed on it) and **Suzanne** (Blender's monkey head, one texture set). Each has baked curvature and occlusion, smart materials, a paint layer on top and camera presets. Opening one gives you a copy: Save puts it in Projects and the sample stays as it was.
 
-**Camera presets** (the camera button at the top right, or Viewport › Camera presets) save named views of the model in the project, like Substance's: position the camera, then *Save current view as…* and name it. *Save current view as thumbnail camera* (or *Thumbnail camera* › pick one) makes a preset the project's **thumbnail camera**: the project's picture on the start screen is taken through it when you save. *Draw Library thumbnails through it* draws smart materials, materials, generators or filters through that camera (the central part of what it sees, on a dark checkerboard). Edit › Preferences › Thumbnails lists the same choices next to the sphere: the samples' cameras (*Mascot Head · Thumbnail*…) and, once the open project is saved, its own (*Name.sfp · thumbnail camera*). Smart materials use the Mascot Head thumbnail camera by default.
+**Camera presets** (the camera button at the top right, or Viewport › Camera presets) save named views of the model in the project, like Substance's: position the camera, then *Save current view as…* and name it. *Save current view as thumbnail camera* (or *Thumbnail camera* › pick one) makes a preset the project's **thumbnail camera**: the project's picture on the start screen is taken through it when you save. *Draw Library thumbnails through it* draws smart materials, materials, generators or filters through that camera (the central part of what it sees, on a dark checkerboard). Edit › Preferences › Thumbnails lists the same choices next to the sphere: the samples' cameras (*Mascot Head · Thumbnail*…) and, once the open project is saved, its own (*Name.sfp · thumbnail camera*). Smart materials use the **preview mascot** by default.
+
+**The preview mascot** is the model smart material thumbnails are drawn on, and you can swap it for your own. It is a
+normal project file, `Projects\preview-mascot.sfp`, seen through its camera preset named *Thumbnail* (or the one marked
+as its thumbnail camera; with none, a front view at an angle). While that file does not exist, the built-in head
+(`Library\Presets\Sample Projects\Mascot Head.sfp`) stands in as the backup. To change it:
+
+- **File › Make this the preview mascot…** saves a copy of the open project as the mascot (the one there before is kept
+  as `preview-mascot.sfp.bak`).
+- **Edit › Preferences › Thumbnails › Edit the mascot** opens it to repaint it or change its cameras; if you have none
+  yet, it opens the built-in head under the mascot's name, and **Ctrl+S** makes it yours.
+- Or put any project called `preview-mascot.sfp` in the Projects folder yourself. Delete or rename it to go back to the
+  built-in head. Thumbnails are drawn again when the file changes (also when you come back to the window after
+  changing it in Explorer).
 
 The start screen's recent projects can be shown as pictures or as a list (buttons at the bottom left), with a slider for the picture size.
 
