@@ -129,33 +129,42 @@ corner:
 - **Overlaps**: red where islands lie on top of each other and share texels (painting there changes every overlapping
   place: fine for mirrored copies made on purpose).
 
-## Editing UVs
+## UV Editing
 
-**Edit UVs** in the 2D view's top bar opens the UV editor for the current texture set (the view switches to 2D + 3D if
-only the 3D view shows). The paint, painted masks and baked mesh maps follow every change, so you can rearrange UVs on
-a model you have already painted. Edits here clear the paint history. While it is open the painting tools are off
-(grayed out, their keys do nothing, and the pointer is a plain pointer); Apply or Cancel turns them back on.
+**UV Editing** is a workspace of its own: its tab sits next to Texture Painting while a project is open (the 2D view's
+**Edit UVs** button opens it too). It works on the same project, so nothing is set aside: the Texture Painting tab goes
+back and applies. Paint, painted masks and baked mesh maps follow every change, so you can rework UVs on a model you have
+already painted (edits here clear the paint history). The painting tools are replaced by the UV tools while you are in
+it, and it has its own panel layout (UV status on the left, the texture set list and UV tools on the right). Switching
+texture sets keeps you in it, on the new set.
 
-- **Islands are colored by what is wrong with them**: red too big (×1.5 the set's average texel density and up), blue
-  too small (×0.67 and down), yellow stretched (1.5× one way), magenta overlapping another island or outside the 0–1
-  square, orange selected, gray locked. The chips at the top count them; click one to select those islands (Shift adds).
-- **Select**: click an island (Shift adds, Ctrl toggles), drag across empty space for a box, or click the 3D model.
-  Ctrl+A selects all, Esc clears. Locked islands stay put through every action and packing.
-- **Move, scale, turn**: drag an island; the box around the selection scales from its corners and turns by its dot
-  (Shift: 15° steps). Arrange has quarter turns, flips, **Straighten** (smallest box, long side across), **Match
-  density** and **Stack similar** (copies of a part on top of each other).
+- **Tools** (left strip): **Select** (Q: click or box-select islands, drag one to move it, the box's corners scale and
+  its dot turns), **Move** (W), **Rotate** (E), **Scale** (R): drag anywhere to change the selection; Shift moves
+  straight or turns in 15° steps. **Mark seams** (S): click or drag over edges in the 3D or 2D view (again clears).
+  Clicking the model selects its island. Shift / Ctrl+click add / toggle, Ctrl+A all, Esc none, Ctrl+Z / Ctrl+Shift+Z
+  undo and redo inside the workspace.
+- **UV status**: *Show* colors the islands by **Problems** (red too big, blue too small, yellow stretched, magenta
+  overlapping or outside the square, orange selected, gray locked), or each triangle by **Stretch** or **Density**, on
+  the model too. Click a problem chip to select those islands. Stretch counts both squashing one way and parts of an
+  island that are bigger or smaller than the rest of it.
+- **Fix**: **Fix stretch** lays the stretched islands (or the selected ones) flat again keeping their size; an island
+  still past the *Stretch goal* gets a seam from its worst spot to its border and is laid flat again (up to *Most new
+  seams* times), then overlaps are moved to free space (or the set is packed again when there is no room). **Fix
+  overlaps** moves islands lying on others to free space at their size. **Match density** evens out texel density.
+- **Arrange**: quarter turns, flips, **Straighten** (smallest box, long side across), **To rectangle** (a strip such as a
+  belt, tread or trim becomes a straight rectangle, sides by their 3D length), **Stack similar** (copies of a part on top
+  of each other).
+- **Unwrap**: **Unwrap** lays islands flat again cut only at seams (the whole set gets packed); a closed part gets a seam
+  automatically. **Unfold** relaxes islands inside their cuts. **Auto unwrap** makes new UVs for the set with xatlas.
+  *Keep sizes (ARAP)* (on) keeps triangles at their real size as well as their shape; off is angle-only (LSCM, slower).
+  Seams can come from **sharp edges** (with an angle), **between parts**, or **from the UV cuts** the mesh has.
 - **Pack**: Margin (pixels between islands) and Padding (pixels from the edges) at the set's texture size, defaulting
-  to 2 px at 256 up to 32 px at 4096 (padding half of that). Rotate and Match density first are optional; packing goes
-  around locked islands.
-- **Unwrap**: *Mark seams* then click or drag over the 3D model's edges (again to clear); *From UV cuts* marks the cuts
-  the UVs already have. *Unwrap* lays islands flat again cut only at seams (LSCM; the whole set gets packed),
-  *Unfold* relaxes them inside their cuts, *Auto unwrap* makes new UVs for the set with xatlas. A closed part without a
-  seam keeps its UVs and says so.
-- **Undo / Redo** inside the editor (Ctrl+Z, Ctrl+Shift+Z).
-- **Apply** (Enter) keeps the UVs. The project keeps the mesh's original UVs (and your seams) until you choose **Apply as
-  the original UVs** in the arrow menu, so **Revert to original** works across saves. The menu also saves the mesh as a
-  new OBJ or glTF file (one material per texture set) and has *Cancel*, which goes back to the UVs from before the
-  session.
+  to 2 px at 256 up to 32 px at 4096 (padding half of that); Rotate and Match density first are optional; packing goes
+  around locked islands (Lock / Unlock in Selection).
+- **Apply** (top right, Enter) keeps the UVs and goes back to painting. The project keeps the mesh's original UVs (and
+  your seams) until you choose **Apply as the original UVs** in the arrow menu, so **Revert to original** (UV status)
+  works across saves. The menu also saves the mesh as a new OBJ or glTF file (one material per texture set) and has
+  *Cancel*, which goes back to the UVs from before the session.
 
 ## Smart materials
 

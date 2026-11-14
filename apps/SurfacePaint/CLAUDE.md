@@ -1,7 +1,7 @@
 # SurfacePaint: notes for Claude
 
 SurfacePaint is a Substance-style texture painter in TypeScript and three.js, with a WebView2 desktop shell and a
-local Rust server. It has three workspaces: **Texture Painting**, **Material Lab** and **Material Graph**.
+local Rust server. It has four workspaces: **Texture Painting**, **UV Editing**, **Material Lab** and **Material Graph**.
 
 ## How to work here
 
@@ -144,28 +144,35 @@ Run the server from `desktop/target/release/spserver` (build it with `cargo buil
   overlaps), overlay group in `v2Scene()`, legend `.uvc-legend` in `.vp-bars` (`placeLegend`). Select `uvCheckSelect`
   in the 2D bar (app.ts). Test hooks `__sp.UVC`, `__sp.Snaps`.
 
-## UV editor
+## UV Editing (workspace)
 
-- Its own folder `app/src/uvedit/`; the app imports only `uvedit/index.ts` (`uvEditButton` in app.ts's 2D bar behind a
-  try/catch, `uvEditTest` as `__sp.UVE`), whose `guard()` closes the editor with a toast on any error.
-- `topo.ts`: `buildTopo` (islands of the current set's range by UV-joined edges, `measure`, `densities`), `welded`
-  (cached `weld`), `edgeKey` (seam keys = welded vertex ids), `charts(…, seams, keepCuts)` (union-find over corners;
-  `open` = open edges, 0 = closed). `ops.ts` (pure): `transform`, `straighten`/`bestAngle`, `matchDensity`, `flip`,
-  `pack` (skyline with `slidingMax`; `gridTry` when `around` has locked boxes; margin/padding in px at `res`), `stackOnto`
-  (similarity fit, mirrored allowed), `lscm` (CG on the normal equations, two pins).
-- `remap.ts`: `takeBase` keeps copies of the set's UV-space pictures (paint `L.rt`, mask `e.rts`, `meshMaps`) and UVs on
-  the first edit; `commitUV(next, sets)` redraws from the base (`matTransfer`), then `setModel` + `buildSets(keep)` +
-  `switchSet(back)` + fill/paths refresh. `dropBase` on close.
-- `state.ts`: `UVE` (sel/locked by island key = first triangle, seams, `original`, session `start`/`undo`/`redo`, pack
-  options, `defaultGaps(res)`); saved through `core/projext.ts` (`registerProjExt`: `uvedit/original.bin`,
-  `uvedit/state.json`; `extSave`/`extLoad`/`extReset` called by project.ts and meshio.ts, each in try/catch).
-- `ui.ts`: panel `.uve-panel` (top right of r2, dragged by its head `sp.uve.pos`, folded `sp.uve.fold`), status colors
-  (`computeStatus`, 512² overlap raster), overlays (`draw2D` in `v2Scene()`, `draw3D` as a child of `modelMesh`), SVG
-  transform box `.uve-svg`, window-capture pointer/key handlers (left button only; Alt, Space and nav tools pass), `edit()`
-  = one undo step, `apply()`; `lockTools` sets `toolLock` (core/state.ts: `setTool` refuses, viewport `onPointerMove`
-  draws no ring/preview, Tool properties and the hint line say so) and `body.tools-locked` (CSS grays the tool strip and
-  tool bar); closes on texture set switch, mode change, and (without touching UVs) on a new model.
-  `meshout.ts`: OBJ/MTL writer and GLB, through `deliver`. Test hooks: `__sp.UVE.t` (`act`, `select`, `undo`, …).
+- Its own folder `app/src/uvedit/`; the app imports only `uvedit/index.ts` (guarded: `uvEditButton` in the 2D bar,
+  `uvPanelDefs` for the dock, `uvToolStrip` appended to the tool strip, `uvToolbar` in `buildToolprops` while
+  `toolLock.on`, `openUVEditing`/`closeUVEditing`/`isUVEditorOpen` for wstabs.ts; `uvEditTest` as `__sp.UVE`), whose
+  `guard()` closes it with a toast on any error.
+- Workspace: tab `'uv'` in wstabs.ts (shown while the painting project exists; same project, so `switchTo` applies when
+  leaving and opens it instead of setting painting aside; `sib` keeps the pair from looking parked). Dock app `'uv'`
+  (dock.ts `UV_LAYOUT`, `UV_SHARED` = texsetlist/display/log, stored `sp.dock.uv`; panels `uvtools`, `uvinfo` with
+  `app: 'uv'`). `body.uv-on` hides the painting tools (CSS shows `.uv-strip` only) and drop hints; `toolLock` still
+  blocks painting (setTool, viewport hover, Tool properties).
+- `topo.ts`: `buildTopo` (islands by UV-joined edges, `measure`, `densities`), `welded`, `edgeKey` (seam keys = welded
+  vertex ids), `charts(…, seams, keepCuts)` (`open` = open edges). `ops.ts`: `transform`, `straighten`, `matchDensity`,
+  `flip`, `pack` (returns false when it does not fit; skyline / `gridTry` with `around`; `keepSize` only finds room),
+  `stackOnto`, `lscm` (typed rows, optional warm start). `solve.ts`: `triScales`, `triStretch(P,U,t,dens)` (against the
+  island's density: max(smax/d, d/smin)), `densityOf`, `meanStretch`, preconditioned `cg`, `borderLoops`, `circleInit`
+  (Tutte start), `arap` (6 local/global rounds), `openingCut` (closed part → disk), `borderVerts`, `stretchCut` (worst
+  triangle → nearest border, Dijkstra), `rectify` (4 corners: turns > 45° if exactly four, else spread), `sharpSeams`,
+  `partSeams`.
+- `ui.ts` (engine): session, `computeStatus` (per-island problems, per-triangle `triSt`/`triDen`, `overlapsOf`), overlays
+  (`draw2D` status/heat in `v2Scene()`, `draw3D` seams, heat and selection on `modelMesh`), tools `UVE.tool`
+  (select/move/rotate/scale/seam; Q W E R S) in window-capture `onDown`/`onMove`/`onUp`, `edgeNearUV` (2D seams),
+  `edit()` (one undo step, inside `busy`), `act(Action)`, `flatten` (charts → circleInit/LSCM → ARAP → `place`, opens
+  closed charts), `unfold`, `fixStretch`, `repackOverlaps`/`makeRoom`, `rebind` on texture set switch, `openUVEditor`
+  (`setDockApp('uv')`, `lockTools`), `shut`. `uiHooks.render` is set by `panels.ts` (UV tools, UV status, strip, tool
+  bar with the upward Apply menu). `remap.ts`, `state.ts` (+ `tool`, `view`, `arap`, `sharpDeg`, `maxCuts`, `goal`),
+  `meshout.ts` as before; project data through `core/projext.ts`. Test hooks: `__sp.UVE.t` (`act`, `select`, `setTool`,
+  `setView`, `edit`, …), `__sp.UVE.SOLVE`.
+- Speed (78k-triangle head, software GL): Unwrap with ARAP ≈ 6 s, LSCM only ≈ 9 s; most UV edits under a second.
 
 ## Path bar, gradient snap, autosave
 
@@ -182,4 +189,4 @@ Run the server from `desktop/target/release/spserver` (build it with `cargo buil
 
 ## Open items
 
-- None right now. Possible later: a texel density brush in the UV editor, sub-graph parameters chosen per setting (now every inner setting shows), exposing them as material Parameters, linked (shared) sub-graph instances.
+- None right now. Possible later: in UV Editing a texel density brush, pins, a relax brush and loop seams for spheres; sub-graph parameters chosen per setting (now every inner setting shows), exposing them as material Parameters, linked (shared) sub-graph instances.

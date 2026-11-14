@@ -15,17 +15,20 @@ import { buildProjectZip, openProjectBlob, downloadBlob } from '../io/project';
 import { closeProject } from '../io/meshio';
 import { api, isOnline } from '../io/api';
 import { confirmDiscard } from './dialogs';
+import { isUVEditorOpen, openUVEditing, closeUVEditing } from '../uvedit';
 import { openMatLab, exitMatLab, matLabActive, materialSession, closeMaterialSession, matHooks, type Kind } from '../proc/matlab';
 
-type Tab = 'paint' | Kind;
+type Tab = 'paint' | 'uv' | Kind;
 const TABS: { id: Tab; name: string; icon: string }[] = [
-  { id: 'paint', name: 'Texture Painting', icon: 'brush' }, { id: 'stack', name: 'Material Lab', icon: 'sphere' }, { id: 'graph', name: 'Material Graph', icon: 'nodes' },
+  { id: 'paint', name: 'Texture Painting', icon: 'brush' }, { id: 'uv', name: 'UV Editing', icon: 'uv' }, { id: 'stack', name: 'Material Lab', icon: 'sphere' }, { id: 'graph', name: 'Material Graph', icon: 'nodes' },
 ];
 let switching = false, unparking = false;
 const kindNow = (): Kind | null => (matLabActive() ? (document.body.classList.contains('mg-on') ? 'graph' : 'stack') : null);
 /** The tab you are in (null: the start screen). */
-export function activeTab(): Tab | null { const k = kindNow(); if (k) return k; return M.model ? 'paint' : null; }
+export function activeTab(): Tab | null { const k = kindNow(); if (k) return k; return M.model ? (isUVEditorOpen() ? 'uv' : 'paint') : null; }
 function info(id: Tab): { name: string; dirty: boolean } | null {
+  // UV Editing works on the painting project: its tab shows while there is one
+  if (id === 'uv') return M.model ? { name: S.projectName || S.name, dirty: S.dirty } : ASIDE.painting ? { name: ASIDE.painting.label, dirty: ASIDE.painting.dirty } : null;
   if (id === 'paint') { if (M.model) return { name: S.projectName || S.name, dirty: S.dirty }; const a = ASIDE.painting; return a ? { name: a.label, dirty: a.dirty } : null; }
   const s = materialSession(id); return s ? { name: s.name, dirty: s.dirty } : null;
 }
@@ -77,7 +80,10 @@ export async function switchTo(id: Tab | 'home'): Promise<void> {
   const cur = activeTab(); if (cur === id || (id === 'home' && !cur)) return;
   switching = true;
   try {
-    if (cur && cur !== 'paint') exitMatLab();
+    // UV Editing is a mode of the painting project: leaving it applies, entering it needs the project open
+    if (cur === 'uv') { closeUVEditing(); if (id === 'paint') return; }
+    if (id === 'uv') { if (cur !== 'paint' && cur !== 'uv') { if (cur) exitMatLab(); await paintingBack(); } openUVEditing(); return; }
+    if (cur && cur !== 'paint' && cur !== 'uv') exitMatLab();
     if (cur === 'paint' && !(await paintingAside())) return;
     if (id === 'paint') await paintingBack();
     else if (id !== 'home') await busy('Opening ' + TABS.find((t) => t.id === id)!.name + '…', () => openMatLab(null, null, null, true, id));
@@ -85,6 +91,7 @@ export async function switchTo(id: Tab | 'home'): Promise<void> {
   if (pending) { const p = pending; pending = null; return switchTo(p); }
 }
 async function closeTab(id: Tab) {
+  if (id === 'uv') { if (isUVEditorOpen()) closeUVEditing(); draw(); return; }
   if (id === 'paint') {
     if (M.model) { if (!(await confirmDiscard())) return; closeProject(); }
     else if (ASIDE.painting) { if (!(await confirmAsideDiscard())) return; ASIDE.painting = null; }
@@ -102,8 +109,10 @@ function draw() {
     h('button.wst-home' + (act ? '' : '.on'), { type: 'button', title: 'Start screen (everything open stays in its tab)', 'aria-label': 'Start screen', html: icon('grid', 14), onclick: () => void switchTo('home') }),
     ...tabs.map(({ t, i }) => {
       const on = act === t.id;
-      const b = h('div.wst' + (on ? '.on' : '') + (on ? '' : '.parked'), { role: 'tab', 'aria-selected': String(on), tabindex: 0, 'data-tab': t.id,
-        title: `${t.name}: ${i!.name}${i!.dirty ? ' (unsaved changes)' : ''}${on ? '' : '\nSet aside to free memory: click to open it again'}` },
+      // Texture Painting and UV Editing are the same project: the one you are not in is not set aside
+      const sib = (t.id === 'paint' || t.id === 'uv') && (act === 'paint' || act === 'uv');
+      const b = h('div.wst' + (on ? '.on' : '') + (on || sib ? '' : '.parked'), { role: 'tab', 'aria-selected': String(on), tabindex: 0, 'data-tab': t.id,
+        title: `${t.name}: ${i!.name}${i!.dirty ? ' (unsaved changes)' : ''}${on ? '' : sib ? (t.id === 'uv' ? '\nEdit this project’s UVs' : '\nBack to painting (applies the UVs)') : '\nSet aside to free memory: click to open it again'}` },
         h('span.wst-ic', { html: icon(t.icon, 13) }), h('span.wst-ws', { text: t.name }), h('span.wst-sep', { text: '·' }), h('span.wst-n', { text: i!.name }),
         i!.dirty ? h('span.wst-dot', { text: '●' }) : '',
         h('button.wst-x', { type: 'button', 'aria-label': 'Close ' + t.name, title: 'Close', html: icon('close', 10), onclick: (e: Event) => { e.stopPropagation(); void closeTab(t.id); } }));
@@ -119,7 +128,7 @@ function draw() {
 /** The tab strip, for the menu bar. */
 export function workspaceTabs(): HTMLElement {
   bar = h('div.wstabs', { role: 'tablist', 'aria-label': 'Open workspaces' });
-  for (const ev of ['project', 'model', 'layers', 'saved', 'dirty', 'ml-changed', 'prefs']) bus.on(ev, () => requestAnimationFrame(draw));
+  for (const ev of ['project', 'model', 'layers', 'saved', 'dirty', 'ml-changed', 'prefs', 'uvedit']) bus.on(ev, () => requestAnimationFrame(draw));
   setInterval(draw, 1500);   // dirty marks from places that do not announce them
   // a material workspace opening from anywhere (menus, start screen, a file) sets the painting aside instead of closing it
   matHooks.paintingAside = paintingAside;

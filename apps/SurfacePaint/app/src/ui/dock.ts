@@ -7,7 +7,7 @@ import { requestRender } from '../core/core';
 
 /** `app`: a panel of one workspace only (Material Graph's Nodes library): it is in that workspace's layout and
  *  nowhere else. */
-export interface PanelDef { id: string; title: string; icon: string; el: HTMLElement; titleEl?: HTMLElement; app?: 'graph' }
+export interface PanelDef { id: string; title: string; icon: string; el: HTMLElement; titleEl?: HTMLElement; app?: 'graph' | 'uv' }
 interface Group { tabs: string[]; active: string; size: number }
 interface Float { tabs: string[]; active: string; x: number; y: number; w: number; h: number }
 /** left / right: the outer columns; left2 / right2: a second column beside each, next to the viewport (made by
@@ -25,8 +25,12 @@ let flyOpen: string | null = null;
 let current = 'Substance default';
 /** Which layout is up: the app's, or Material Graph's own (its Nodes library, and Assets; no painting panels). Each
  *  is kept apart, so going in and out of Material Graph leaves your layout as it was. */
-let app: 'main' | 'graph' = 'main';
-const KEY = () => (app === 'graph' ? 'sp.dock.graph' : 'sp.dock');
+let app: 'main' | 'graph' | 'uv' = 'main';
+const KEY = () => (app === 'graph' ? 'sp.dock.graph' : app === 'uv' ? 'sp.dock.uv' : 'sp.dock');
+/** UV Editing: its status on the left, the texture set list and its tools on the right. */
+const UV_LAYOUT = (): Layout => ({ left: { w: 280, groups: [g(['uvinfo'])] }, right: { w: 340, groups: [g(['texsetlist'], 0.22), g(['uvtools'], 0.78)] }, bottom: { h: 200, groups: [] }, floats: [], bar: ['display', 'log'] });
+/** Panels of the main layout UV Editing keeps. */
+const UV_SHARED = new Set(['texsetlist', 'display', 'log']);
 const GRAPH_LAYOUT = (): Layout => ({ left: { w: 300, groups: [g(['nodes', 'shelf'])] }, right: { w: 300, groups: [] }, bottom: { h: 200, groups: [] }, floats: [], bar: [] });
 
 // ---------------------------------------------------------------- built-in workspaces
@@ -66,9 +70,9 @@ function load(): Layout | null {
   return null;
 }
 /** Switch to Material Graph's layout (or back to the app's). */
-export function setDockApp(a: 'main' | 'graph') {
+export function setDockApp(a: 'main' | 'graph' | 'uv') {
   if (a === app || !L) return; save(); app = a; flyOpen = null;
-  L = sanitize(load() || (a === 'graph' ? GRAPH_LAYOUT() : WORKSPACES['Substance default']()));
+  L = sanitize(load() || (a === 'graph' ? GRAPH_LAYOUT() : a === 'uv' ? UV_LAYOUT() : WORKSPACES['Substance default']()));
   if (a === 'graph' && !locate('nodes')) { L.left.groups.unshift(g(['nodes'])); }
   render();
 }
@@ -89,7 +93,7 @@ const NEW_PANEL_NEAR: Record<string, string> = { layerprops: 'properties' };
 /** Drop unknown ids, empty groups, and put panels that are nowhere into the side bar (except ones closed on purpose). */
 function sanitize(x: Layout): Layout {
   // a workspace's own panels are only in its layout; Material Graph keeps the Assets and its Nodes, nothing else
-  const known = new Set(ALL_IDS().filter((id) => (app === 'graph' ? panels.get(id)!.app === 'graph' || id === 'shelf' : !panels.get(id)!.app))); const seen = new Set<string>();
+  const known = new Set(ALL_IDS().filter((id) => (app === 'graph' ? panels.get(id)!.app === 'graph' || id === 'shelf' : app === 'uv' ? panels.get(id)!.app === 'uv' || UV_SHARED.has(id) : !panels.get(id)!.app))); const seen = new Set<string>();
   const fix = (gr: Group[]) => gr.map((q) => { q.tabs = q.tabs.filter((t) => known.has(t) && !seen.has(t) && (seen.add(t), true)); if (!q.tabs.includes(q.active)) q.active = q.tabs[0]; q.size = q.size > 0 ? q.size : 1; return q; }).filter((q) => q.tabs.length);
   x.left2 ||= { w: 300, groups: [] }; x.right2 ||= { w: 300, groups: [] };
   x.left.groups = fix(x.left.groups || []); x.right.groups = fix(x.right.groups || []); x.left2.groups = fix(x.left2.groups || []); x.right2.groups = fix(x.right2.groups || []); x.bottom.groups = fix(x.bottom.groups || []);

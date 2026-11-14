@@ -1,6 +1,7 @@
 // UV editor, operations on a UV array (per corner: uv[(t*3+k)*2], uv[...+1]). Pure: they take arrays and return new
 // coordinates, so each can be tested alone and swapped for a better one later (the packer is the obvious candidate).
 import { Island, measure } from './topo';
+import { cg } from './solve';
 
 type V2 = [number, number];
 const islandCorners = (I: { tris: number[] }) => { const out: number[] = []; for (const t of I.tris) out.push(t * 3, t * 3 + 1, t * 3 + 2); return out; };
@@ -56,20 +57,20 @@ export function flip(uv: Float32Array, pos: Float32Array, isl: Island[], axis: '
 
 // ---------------------------------------------------------------- packing
 export interface Box { minU: number; minV: number; maxU: number; maxV: number }
-export interface PackOpts { res: number; margin: number; padding: number; rotate: boolean; match: boolean; /** Boxes to keep clear (locked islands). */ around?: Box[] }
+export interface PackOpts { res: number; margin: number; padding: number; rotate: boolean; match: boolean; /** Boxes to keep clear (locked islands). */ around?: Box[]; /** Keep the islands' size (only find room for them). */ keepSize?: boolean }
 /**
  * Pack islands into the 0–1 square: margin = pixels between islands, padding = pixels from the square's edges, at
  * texture size `res`. Island boxes (turned to their smallest box first when `rotate`) go into a skyline, tallest first,
  * at the largest common scale that fits (binary search), so relative sizes (texel density) are kept.
  */
-export function pack(uv: Float32Array, pos: Float32Array, isl: Island[], o: PackOpts) {
-  if (!isl.length) return;
+export function pack(uv: Float32Array, pos: Float32Array, isl: Island[], o: PackOpts): boolean {
+  if (!isl.length) return false;
   if (o.match) matchDensity(uv, pos, isl);
   if (o.rotate) straighten(uv, pos, isl);
   for (const I of isl) measure(I, pos, uv);
   const boxes = isl.map((I) => ({ I, w: Math.max(1e-6, I.maxU - I.minU), h: Math.max(1e-6, I.maxV - I.minV) }));
   const pad = o.padding / o.res, gap = o.margin / o.res, room = 1 - 2 * pad;
-  if (room <= 0) return;
+  if (room <= 0) return false;
   const tryScale = o.around?.length ? (s: number) => gridTry(boxes, s, gap, pad, o.rotate, o.around!) : (s: number) => {
     // skyline: heights per column of a fine grid
     const N = 1024; const sky = new Float32Array(N);     const order = boxes.map((b, i) => i).sort((a, b) => Math.max(boxes[b].w, boxes[b].h) - Math.max(boxes[a].w, boxes[a].h));
@@ -95,8 +96,9 @@ export function pack(uv: Float32Array, pos: Float32Array, isl: Island[], o: Pack
   };
   // the largest scale that fits
   let a = 0, bnd = 0; for (const b of boxes) bnd += b.w * b.h; let hi = Math.sqrt(1 / Math.max(1e-9, bnd)) * 2, lo = 0, best: ReturnType<typeof tryScale> = null;
-  for (let it = 0; it < 22; it++) { const mid = (lo + hi) / 2; const r = tryScale(mid); if (r) { lo = mid; best = r; } else hi = mid; }
-  if (!best) return; a = lo;
+  if (o.keepSize) { best = tryScale(1); lo = 1; }
+  else for (let it = 0; it < 22; it++) { const mid = (lo + hi) / 2; const r = tryScale(mid); if (r) { lo = mid; best = r; } else hi = mid; }
+  if (!best) return false; a = lo;
   const outer = !o.around?.length; // the skyline works inside the padding; the grid in whole UV space
   boxes.forEach((b, i) => {
     const p = best![i]; const I = b.I; const off = outer ? pad : 0;
@@ -106,6 +108,7 @@ export function pack(uv: Float32Array, pos: Float32Array, isl: Island[], o: Pack
     transform(uv, [I], { sx: a, sy: a, px: I.minU, py: I.minV, dx: off + p.x + gap / 2 - I.minU, dy: off + p.y + gap / 2 - I.minV });
     measure(I, pos, uv); void w; void h;
   });
+  return true;
 }
 
 /** Placement on a grid that already has occupied boxes (locked islands): bottom-left first fit. */
@@ -176,7 +179,7 @@ function slidingMax(a: Float32Array, w: number): Float32Array {
  * `corner[q*3+k]` is the chart vertex of corner k of the chart's q-th triangle. Returns per chart vertex its (u, v),
  * scaled to the chart's 3D size (1 model unit = 1 UV unit) and turned to its smallest box.
  */
-export function lscm(pos: Float32Array, tris: number[], corner: Int32Array, nv: number): Float32Array {
+export function lscm(pos: Float32Array, tris: number[], corner: Int32Array, nv: number, init?: Float32Array | null): Float32Array {
   const out = new Float32Array(nv * 2); if (nv < 3) return out;
   // a 3D position per chart vertex, and the two vertices farthest apart (pins)
   const P = new Float64Array(nv * 3); tris.forEach((t, q) => { for (let k = 0; k < 3; k++) { const v = corner[q * 3 + k]; P[v * 3] = pos[t * 9 + k * 3]; P[v * 3 + 1] = pos[t * 9 + k * 3 + 1]; P[v * 3 + 2] = pos[t * 9 + k * 3 + 2]; } });
@@ -184,46 +187,48 @@ export function lscm(pos: Float32Array, tris: number[], corner: Int32Array, nv: 
   for (let i = 0; i < nv; i++) { const d = d2(0, i); if (d > far) { far = d; p0 = i; } } far = -1;
   for (let i = 0; i < nv; i++) { const d = d2(p0, i); if (d > far) { far = d; p1 = i; } }
   const L = Math.sqrt(far) || 1;
-  // rows: per triangle two equations (real, imaginary) over 3 vertices × (u, v)
-  const nT = tris.length; const rows: { c: number[]; v: number[] }[] = [];
+  // rows: per triangle two equations (real, imaginary) over 3 vertices × (u, v): 6 entries each
+  const nT = tris.length; const RC = new Int32Array(nT * 2 * 6), RV = new Float64Array(nT * 2 * 6); let nr = 0;
   for (let q = 0; q < nT; q++) {
-    const t = tris[q]; const a = corner[q * 3], b = corner[q * 3 + 1], c = corner[q * 3 + 2];
+    const a = corner[q * 3], b = corner[q * 3 + 1], c = corner[q * 3 + 2];
     const ex = [P[b * 3] - P[a * 3], P[b * 3 + 1] - P[a * 3 + 1], P[b * 3 + 2] - P[a * 3 + 2]], fx = [P[c * 3] - P[a * 3], P[c * 3 + 1] - P[a * 3 + 1], P[c * 3 + 2] - P[a * 3 + 2]];
     const l1 = Math.hypot(ex[0], ex[1], ex[2]); if (l1 < 1e-12) continue;
     const x2 = l1, x3 = (ex[0] * fx[0] + ex[1] * fx[1] + ex[2] * fx[2]) / l1;
     const cx = ex[1] * fx[2] - ex[2] * fx[1], cy = ex[2] * fx[0] - ex[0] * fx[2], cz = ex[0] * fx[1] - ex[1] * fx[0]; const dT = Math.hypot(cx, cy, cz); if (dT < 1e-14) continue;
     const y3 = dT / l1; const sq = 1 / Math.sqrt(dT);
-    // W_j = (x_{j+2} - x_{j+1}) + i (y_{j+2} - y_{j+1}) for the local corners (0,0), (x2,0), (x3,y3)
-    const W = [[(x3 - x2) * sq, (y3 - 0) * sq], [(0 - x3) * sq, (0 - y3) * sq], [(x2 - 0) * sq, 0]];
-    const vs = [a, b, c]; void t;
+    // W_j = (x_{j+2} − x_{j+1}) + i (y_{j+2} − y_{j+1}) for the local corners (0,0), (x2,0), (x3,y3)
+    const W = [[(x3 - x2) * sq, y3 * sq], [-x3 * sq, -y3 * sq], [x2 * sq, 0]]; const vs = [a, b, c];
     // real part: Σ a_j u_j − b_j v_j ; imaginary: Σ b_j u_j + a_j v_j  (unknown index: u = 2v, v = 2v+1)
-    rows.push({ c: vs.flatMap((v) => [v * 2, v * 2 + 1]), v: W.flatMap((w) => [w[0], -w[1]]) });
-    rows.push({ c: vs.flatMap((v) => [v * 2, v * 2 + 1]), v: W.flatMap((w) => [w[1], w[0]]) });
+    for (let j = 0; j < 3; j++) {
+      RC[nr * 6 + j * 2] = vs[j] * 2; RV[nr * 6 + j * 2] = W[j][0]; RC[nr * 6 + j * 2 + 1] = vs[j] * 2 + 1; RV[nr * 6 + j * 2 + 1] = -W[j][1];
+      RC[(nr + 1) * 6 + j * 2] = vs[j] * 2; RV[(nr + 1) * 6 + j * 2] = W[j][1]; RC[(nr + 1) * 6 + j * 2 + 1] = vs[j] * 2 + 1; RV[(nr + 1) * 6 + j * 2 + 1] = W[j][0];
+    }
+    nr += 2;
   }
-  // pins: p0 at (0,0), p1 at (L,0); solve the rest by conjugate gradients on the normal equations
-  const fixed = new Map<number, number>([[p0 * 2, 0], [p0 * 2 + 1, 0], [p1 * 2, L], [p1 * 2 + 1, 0]]);
-  const n = nv * 2; const free = new Int32Array(n).fill(-1); let m = 0; for (let i = 0; i < n; i++) if (!fixed.has(i)) free[i] = m++;
-  const rhs = new Float64Array(rows.length);
-  rows.forEach((r, ri) => { let s = 0; r.c.forEach((ci, j) => { const f = fixed.get(ci); if (f !== undefined) s -= r.v[j] * f; }); rhs[ri] = s; });
-  const Ax = (x: Float64Array, out2: Float64Array) => { out2.fill(0); const tmp = new Float64Array(rows.length);
-    rows.forEach((r, ri) => { let s = 0; r.c.forEach((ci, j) => { const f = free[ci]; if (f >= 0) s += r.v[j] * x[f]; }); tmp[ri] = s; });
-    rows.forEach((r, ri) => r.c.forEach((ci, j) => { const f = free[ci]; if (f >= 0) out2[f] += r.v[j] * tmp[ri]; })); };
-  const b = new Float64Array(m); rows.forEach((r, ri) => r.c.forEach((ci, j) => { const f = free[ci]; if (f >= 0) b[f] += r.v[j] * rhs[ri]; }));
-  // start from a flat projection so CG has less to do
+  // pins: p0 at (0,0), p1 at (L,0); the rest by preconditioned CG on the normal equations
+  const n = nv * 2; const fixedV = new Float64Array(n); const isFixed = new Uint8Array(n);
+  isFixed[p0 * 2] = isFixed[p0 * 2 + 1] = isFixed[p1 * 2] = isFixed[p1 * 2 + 1] = 1; fixedV[p1 * 2] = L;
+  const free = new Int32Array(n).fill(-1); let m = 0; for (let i = 0; i < n; i++) if (!isFixed[i]) free[i] = m++;
+  const FR = new Int32Array(nr * 6); for (let k = 0; k < nr * 6; k++) FR[k] = free[RC[k]];
+  const rhs = new Float64Array(nr); for (let r = 0; r < nr; r++) { let s2 = 0; for (let k = r * 6; k < r * 6 + 6; k++) if (FR[k] < 0) s2 -= RV[k] * fixedV[RC[k]]; rhs[r] = s2; }
+  const tmp = new Float64Array(nr);
+  const Ax = (x: Float64Array, out2: Float64Array) => {
+    for (let r = 0; r < nr; r++) { let s2 = 0; for (let k = r * 6; k < r * 6 + 6; k++) { const f = FR[k]; if (f >= 0) s2 += RV[k] * x[f]; } tmp[r] = s2; }
+    out2.fill(0); for (let r = 0; r < nr; r++) { const t = tmp[r]; for (let k = r * 6; k < r * 6 + 6; k++) { const f = FR[k]; if (f >= 0) out2[f] += RV[k] * t; } }
+  };
+  const bvec = new Float64Array(m), diag = new Float64Array(m);
+  for (let r = 0; r < nr; r++) for (let k = r * 6; k < r * 6 + 6; k++) { const f = FR[k]; if (f >= 0) { bvec[f] += RV[k] * rhs[r]; diag[f] += RV[k] * RV[k]; } }
+  // start from `init` (turned and sized so the pins sit where they belong) or a flat projection, so CG has less to do
   const x = new Float64Array(m);
-  { const ax = [P[p1 * 3] - P[p0 * 3], P[p1 * 3 + 1] - P[p0 * 3 + 1], P[p1 * 3 + 2] - P[p0 * 3 + 2]].map((v) => v / L);
-    for (let v = 0; v < nv; v++) { const d = [P[v * 3] - P[p0 * 3], P[v * 3 + 1] - P[p0 * 3 + 1], P[v * 3 + 2] - P[p0 * 3 + 2]]; const u = d[0] * ax[0] + d[1] * ax[1] + d[2] * ax[2]; const r2 = Math.sqrt(Math.max(0, d[0] ** 2 + d[1] ** 2 + d[2] ** 2 - u * u));
-      if (free[v * 2] >= 0) x[free[v * 2]] = u; if (free[v * 2 + 1] >= 0) x[free[v * 2 + 1]] = r2 * (v % 2 ? 1 : -1) * 0.01; } }
-  const r = new Float64Array(m), p = new Float64Array(m), Ap = new Float64Array(m);
-  Ax(x, Ap); for (let i = 0; i < m; i++) { r[i] = b[i] - Ap[i]; p[i] = r[i]; }
-  let rs = 0; for (let i = 0; i < m; i++) rs += r[i] * r[i]; const rs0 = rs || 1;
-  const maxIt = Math.min(4000, 40 + m * 2);
-  for (let it = 0; it < maxIt && rs > rs0 * 1e-14; it++) {
-    Ax(p, Ap); let pAp = 0; for (let i = 0; i < m; i++) pAp += p[i] * Ap[i]; if (Math.abs(pAp) < 1e-30) break;
-    const al = rs / pAp; let rn = 0; for (let i = 0; i < m; i++) { x[i] += al * p[i]; r[i] -= al * Ap[i]; rn += r[i] * r[i]; }
-    const be = rn / rs; rs = rn; for (let i = 0; i < m; i++) p[i] = r[i] + be * p[i];
-  }
-  for (let i = 0; i < n; i++) out[i] = free[i] >= 0 ? x[free[i]] : fixed.get(i)!;
+  if (init) {
+    const ux = init[p1 * 2] - init[p0 * 2], uy = init[p1 * 2 + 1] - init[p0 * 2 + 1]; const l = Math.hypot(ux, uy) || 1;
+    const c = (ux / l) * (L / l), sn = (-uy / l) * (L / l);
+    for (let v = 0; v < nv; v++) { const dx = init[v * 2] - init[p0 * 2], dy = init[v * 2 + 1] - init[p0 * 2 + 1]; const X = c * dx - sn * dy, Y = sn * dx + c * dy; if (free[v * 2] >= 0) x[free[v * 2]] = X; if (free[v * 2 + 1] >= 0) x[free[v * 2 + 1]] = Y; }
+  } else { const ax = [P[p1 * 3] - P[p0 * 3], P[p1 * 3 + 1] - P[p0 * 3 + 1], P[p1 * 3 + 2] - P[p0 * 3 + 2]].map((v) => v / L);
+    for (let v = 0; v < nv; v++) { const d = [P[v * 3] - P[p0 * 3], P[v * 3 + 1] - P[p0 * 3 + 1], P[v * 3 + 2] - P[p0 * 3 + 2]]; const u = d[0] * ax[0] + d[1] * ax[1] + d[2] * ax[2];
+      if (free[v * 2] >= 0) x[free[v * 2]] = u; } }
+  cg(m, Ax, bvec, x, Math.min(2500, 60 + m), 1e-12, diag);
+  for (let i = 0; i < n; i++) out[i] = free[i] >= 0 ? x[free[i]] : fixedV[i];
   // mirrored result (most triangles clockwise): flip
   let neg = 0; tris.forEach((_, q) => { const a2 = corner[q * 3], b2 = corner[q * 3 + 1], c2 = corner[q * 3 + 2];
     const A = (out[b2 * 2] - out[a2 * 2]) * (out[c2 * 2 + 1] - out[a2 * 2 + 1]) - (out[c2 * 2] - out[a2 * 2]) * (out[b2 * 2 + 1] - out[a2 * 2 + 1]); if (A < 0) neg++; });

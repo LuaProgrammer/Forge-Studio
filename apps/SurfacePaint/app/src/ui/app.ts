@@ -1,6 +1,6 @@
 import { pathBar } from './pathbar';
 import { UV_CHECKS, uvCheck, setUVCheck, refreshUVCheck, placeLegend as placeUVLegend, type UVCheck } from '../viewport/uvcheck';
-import { uvEditButton } from '../uvedit';
+import { uvEditButton, uvPanelDefs, uvToolStrip, uvToolbar } from '../uvedit';
 import { isAssetFileName, importAssetFiles, readAssetFile, pickAssetFiles } from '../library/assetfile';
 import { BRAND } from '../brand';
 // Window layout, Substance-style: menu bar, tool options bar, Properties dock + tool strip on the left,
@@ -170,6 +170,7 @@ export function buildApp(root: HTMLElement) {
     { id: 'display', title: 'Display settings', icon: 'display', el: flyPanes.display },
     { id: 'history', title: 'History', icon: 'history', el: flyPanes.history },
     { id: 'log', title: 'Log', icon: 'log', el: flyPanes.log },
+    ...(() => { try { return uvPanelDefs(); } catch (e) { console.error(e); return []; } })(),
   ]);
   bus.on('fly', (f: string) => togglePanel(f));
   bus.on('toggle-shelf', () => togglePanel('shelf'));
@@ -390,6 +391,7 @@ function buildToolstrip(el: HTMLElement) {
   el.append(iconBtn('undo', 'Undo (Ctrl Z)', () => C.undo(), 'tool'), iconBtn('redo', 'Redo (Ctrl Shift Z)', () => C.redo(), 'tool'));
   el.appendChild(h('div.grow'));
   el.append(iconBtn('bake', 'Baking mode (Ctrl B)', () => C.enterBake(), 'tool'));
+  try { el.append(uvToolStrip()); } catch (e) { console.error(e); }   // UV Editing's tools (shown only there)
   const sym = el.querySelector('[title^="Symmetry"]') as HTMLElement;
   const upd = () => sym.setAttribute('aria-pressed', String(symActive()));
   bus.on('brush', upd); bus.on('sym', upd); upd();
@@ -406,6 +408,7 @@ function snapMenu() {
 let symKey = '';
 function buildToolprops(el: HTMLElement) {
   el.innerHTML = '';
+  if (toolLock.on) { let bar: HTMLElement | null = null; try { bar = uvToolbar(); } catch (e) { console.error(e); } if (bar) { el.append(bar); return; } }
   const B = S.brush;
   if (S.mode === 'bake') {
     el.append(h('span.tp-tool', { html: icon('bake', 15) + '<span>Baking</span>' }), h('span.dim', { text: 'Pick the mesh maps on the left, then Bake selected textures. Orbit and zoom work as usual.' }), h('div.grow'));
@@ -669,7 +672,7 @@ function renderHint(el: HTMLElement) {
     sun: 'Drag the sun gizmo over the dome · click the model to light that spot · Shift+right drag swings the sun (any tool) · Ctrl+Shift+right drag turns the environment',
     decal: 'Click the model (or the 2D view) to place a decal · drag inside to move, a corner or side to scale, just outside a corner to rotate · Shift: free scale, 15° steps · Alt: from the center · Del removes · Esc lets go',
   };
-  el.textContent = S.mode === 'bake' ? 'Right drag orbits · Middle drag pans · wheel zooms' : toolLock.on ? 'UV editor: click or drag islands in the 2D view, click the model to select · Right drag orbits · Enter applies' : hints[S.tool];
+  el.textContent = S.mode === 'bake' ? 'Right drag orbits · Middle drag pans · wheel zooms' : toolLock.on ? 'UV Editing: Q select · W move · E rotate · R scale · S seams · click the model to select · Right drag orbits · Enter applies' : hints[S.tool];
 }
 
 const countLayers = () => { let n = 0; const rec = (l: Layer[]) => { for (const x of l) { n++; if (x.type === 'folder') rec(x.children); } }; rec(S.layers); return n; };
