@@ -668,7 +668,43 @@ function gradientSection() {
     slider({ label: 'Start opacity', min: 0, max: 100, step: 1, def: S0.grad.from, get: () => R.from, set: (v) => { R.from = v; up(); }, fmt: pct, title: 'How opaque the gradient is at its start' }),
     slider({ label: 'End opacity', min: 0, max: 100, step: 1, def: S0.grad.to, get: () => R.to, set: (v) => { R.to = v; up(); }, fmt: pct, title: 'How opaque it is at its end (and beyond)' }),
     toggleRow('Reverse', () => R.reverse, (v) => { R.reverse = v; up(); }, 'Swap the start and the end'),
-    toggleRow('Smooth', () => R.smooth, (v) => { R.smooth = v; up(); }, 'Ease in and out instead of a straight ramp')];
+    toggleRow('Smooth', () => R.smooth, (v) => { R.smooth = v; up(); }, 'Ease in and out instead of a straight ramp'),
+    ...gradStyleRows(up)];
+}
+const GRAD_STYLES: { v: string; l: string; title: string }[] = [
+  { v: 'none', l: 'Smooth', title: 'A plain fade' }, { v: 'halftone', l: 'Halftone', title: 'Comic-book dots (or other shapes) that grow along the gradient' },
+  { v: 'hatch', l: 'Hatching', title: 'Pen lines, crossing in more directions as it gets denser' }, { v: 'dither', l: 'Dither', title: 'Ordered pixel dither, like old games and prints' },
+  { v: 'stipple', l: 'Stipple', title: 'Scattered dots, more of them as it gets denser' }, { v: 'grain', l: 'Grain', title: 'A rough, painterly grain that breaks the edge of the fade' }];
+const HT_SHAPES: { v: string; l: string; title: string }[] = [
+  { v: 'circle', l: '●', title: 'Round dots' }, { v: 'square', l: '■', title: 'Squares' }, { v: 'diamond', l: '◆', title: 'Diamonds' },
+  { v: 'line', l: '☰', title: 'Lines that thicken' }, { v: 'cross', l: '✚', title: 'Crosses' }, { v: 'ring', l: '◯', title: 'Rings' }, { v: 'custom', l: 'Image', title: 'Your own picture as the dot' }];
+/** Gradient texture styles: bands (Steps) and a pattern that turns the fade into coverage. */
+function gradStyleRows(up: () => void) {
+  const R = S.grad; R.steps ??= 0; R.pat ??= JSON.parse(JSON.stringify(S0.grad.pat)); const P = R.pat; const D = S0.grad.pat;
+  const re = () => { up(); renderTool(); };
+  const pickImg = async () => {
+    const f = await chooseImageFile(); if (!f) return;
+    const url = await new Promise<string>((res) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result)); fr.readAsDataURL(f); });
+    // kept small: it lives in the tool settings and in each live undo step
+    const im = new Image(); im.src = url; await im.decode().catch(() => null);
+    const N = Math.min(256, Math.max(im.width, im.height) || 256); const c = document.createElement('canvas'); const sc = N / Math.max(im.width || N, im.height || N);
+    c.width = Math.max(1, Math.round((im.width || N) * sc)); c.height = Math.max(1, Math.round((im.height || N) * sc)); c.getContext('2d')!.drawImage(im, 0, 0, c.width, c.height);
+    P.image = c.toDataURL('image/png'); P.shape = 'custom'; re();
+  };
+  const st = P.style;
+  return [sub('Texture style'),
+    slider({ label: 'Steps', min: 0, max: 16, step: 1, def: 0, get: () => R.steps || 0, set: (v) => { R.steps = v < 2 ? 0 : v; up(); }, fmt: (v) => (v < 2 ? 'off' : String(v)), title: 'Hard bands instead of a smooth fade, like cel shading (off below 2)' }),
+    selectRow('Pattern', GRAD_STYLES, () => P.style, (v) => { P.style = v; re(); }, 'Turn the fade into dots, lines or grain: denser toward the end'),
+    st === 'halftone' ? seg(HT_SHAPES, () => P.shape, (v) => { if (v === 'custom' && !P.image) { void pickImg(); return; } P.shape = v; re(); }, 'Dot') : null,
+    st === 'halftone' && P.shape === 'custom' ? h('div.row', {}, P.image ? h('img.grad-htimg', { src: P.image, title: 'The dot picture' }) : null, h('div.grow'),
+      btn(P.image ? 'Change picture…' : 'Choose a picture…', () => void pickImg(), 'small', 'A shape for each dot: a see-through PNG uses its alpha, otherwise the side that differs from the border')) : null,
+    st !== 'none' ? slider({ label: 'Cells', min: 4, max: 400, step: 1, def: D.scale, curve: 'log', get: () => P.scale, set: (v) => { P.scale = v; up(); }, title: 'How many dots or lines fit across: higher is finer' }) : null,
+    st !== 'none' && st !== 'dither' ? slider({ label: 'Angle', min: -90, max: 90, step: 1, def: D.angle, get: () => P.angle, set: (v) => { P.angle = v; up(); }, fmt: (v) => v + '°', title: 'Turns the grid (print halftones use 45°)' }) : null,
+    st === 'hatch' || st === 'stipple' ? slider({ label: st === 'hatch' ? 'Line width' : 'Dot size', min: 0.02, max: 0.45, step: 0.005, def: D.width, get: () => P.width, set: (v) => { P.width = v; up(); }, fmt: (v) => Math.round(v * 100) + '%', title: 'Share of a cell' }) : null,
+    st !== 'none' && st !== 'dither' ? slider({ label: 'Softness', min: 0, max: 1, step: 0.01, def: D.soft, get: () => P.soft, set: (v) => { P.soft = v; up(); }, fmt: (v) => Math.round(v * 100) + '%', title: 'Blur the edges of the dots and lines' }) : null,
+    st !== 'none' ? h('div.row', {}, h('label', { text: 'Lay out' }), seg([{ v: 'uv', l: 'UV', title: 'Cells follow the texture (even size on screen where the UVs are even)' }, { v: 'model', l: 'Model', title: 'Cells projected onto the model from its sides: no breaks at UV seams' }], () => P.map, (v) => { P.map = v; up(); })) : null,
+    st !== 'none' ? toggleRow('Invert', () => P.invert, (v) => { P.invert = v; up(); }, 'Dense at the start instead of the end') : null,
+    st !== 'none' ? toggleRow('One color', () => P.solid, (v) => { P.solid = v; up(); }, 'Every dot in the end color, instead of the gradient’s color where it sits') : null];
 }
 function polySection() {
   return [sub('Polygon fill'),

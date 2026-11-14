@@ -15,6 +15,7 @@ import { insertLayer, newPaintLayer, nextLayerName } from '../layers/layers';
 import { gradAt } from '../ui/gradient';
 import { bus } from '../util';
 import { toast } from '../ui/toast';
+import { M } from '../core/model';
 
 export interface GradLive { space: '3d' | 'uv'; a: THREE.Vector3; b: THREE.Vector3; erase: boolean; rt: RT }
 export const GL = { cur: null as GradLive | null };
@@ -36,6 +37,44 @@ function fillRamp() {
   }
   ramp.needsUpdate = true;
 }
+export const STYLE_IDS = ['none', 'halftone', 'hatch', 'dither', 'stipple', 'grain'] as const;
+export const SHAPE_IDS = ['circle', 'square', 'diamond', 'line', 'cross', 'ring', 'custom'] as const;
+/** The custom halftone picture as a mask (red): its alpha when it has see-through parts, otherwise its darker or brighter
+ *  side, whichever is not the background (read from the border). */
+const imgTex = (() => { const t = new THREE.DataTexture(new Uint8Array(4 * 4), 2, 2, THREE.RGBAFormat); t.magFilter = t.minFilter = THREE.LinearFilter; t.colorSpace = THREE.NoColorSpace; return t; })();
+let imgKey = ''; let imgLoading = '';
+function customMask(url: string) {
+  if (!url || url === imgKey || url === imgLoading) return;
+  imgLoading = url; const im = new Image();
+  im.onload = () => {
+    if (imgLoading !== url) return; imgLoading = '';
+    const N = 256; const c = document.createElement('canvas'); c.width = c.height = N; const x = c.getContext('2d', { willReadFrequently: true })!;
+    const sc = Math.min(N / im.width, N / im.height); const w = im.width * sc, hh = im.height * sc;
+    x.drawImage(im, (N - w) / 2, (N - hh) / 2, w, hh);
+    const d = x.getImageData(0, 0, N, N).data; let see = false, edge = 0, ne = 0;
+    for (let i = 0; i < N * N; i++) { if (d[i * 4 + 3] < 250) see = true; const px = i % N, py = (i / N) | 0; if (px === 0 || py === 0 || px === N - 1 || py === N - 1) { edge += (d[i * 4] + d[i * 4 + 1] + d[i * 4 + 2]) / 3; ne++; } }
+    const darkShape = edge / ne > 127; const out = new Uint8Array(N * N * 4);
+    for (let i = 0; i < N * N; i++) {
+      const a = d[i * 4 + 3] / 255, l = (d[i * 4] * 0.299 + d[i * 4 + 1] * 0.587 + d[i * 4 + 2] * 0.114) / 255;
+      const v = see ? a : darkShape ? 1 - l : l; const yy = N - 1 - ((i / N) | 0); const o = (yy * N + (i % N)) * 4;
+      out[o] = out[o + 1] = out[o + 2] = Math.round(v * 255); out[o + 3] = 255;
+    }
+    (imgTex as any).image = { data: out, width: N, height: N }; imgTex.needsUpdate = true; imgKey = url; updateGradient();
+  };
+  im.onerror = () => { if (imgLoading === url) imgLoading = ''; toast('That picture could not be read', 'bad'); };
+  im.src = url;
+}
+function setPattern(u: Record<string, { value: any }>, R: typeof S.grad) {
+  const P = R.pat; u.uSteps.value = R.steps || 0;
+  u.uStyle.value = P ? Math.max(0, STYLE_IDS.indexOf(P.style as any)) : 0;
+  if (!P || P.style === 'none') return;
+  u.uShape.value = Math.max(0, SHAPE_IDS.indexOf(P.shape as any));
+  if (P.shape === 'custom' && P.style === 'halftone') { if (!P.image) u.uShape.value = 0; else { customMask(P.image); u.uImg.value = imgTex; } }
+  u.uScale.value = P.scale; u.uAngle.value = P.style === 'dither' ? 0 : (P.angle * Math.PI) / 180; u.uSoft.value = P.soft; u.uWidth.value = P.width;
+  u.uInv.value = P.invert ? 1 : 0; u.uSolid.value = P.solid ? 1 : 0; u.uRev.value = R.reverse ? 1 : 0;
+  u.uMap.value = P.map === 'model' ? 1 : 0;
+  const geo = M.model?.geometry; if (geo) { if (!geo.boundingBox) geo.computeBoundingBox(); const b = geo.boundingBox!; b.getCenter(u.uC.value); u.uDiag.value = b.getSize(new THREE.Vector3()).length() / 1.7321; }
+}
 /** The live gradient's texture, drawn again (after any change of its ends or settings). */
 /** The stroke's coverage: the whole texture set (the gradient's opacity limits it through the source texture). */
 function cover() { fillRT(G.stroke, [0, 0, 0, 0]); matSolidUV.uniforms.uV.value = 1; renderUV(matSolidUV, G.stroke, uvMesh, true); uvMesh.material = matMask; }
@@ -43,10 +82,11 @@ function draw() {
   const g = GL.cur; const st = live.stroke; if (!g || !st) return;
   cover(); fillRamp();
   const u = matGradTex.uniforms; const R = S.grad;
-  u.uRamp.value = ramp; u.uSpace.value = g.space === 'uv' ? 1 : 0; u.uShape.value = R.shape === 'radial' ? 1 : R.shape === 'reflected' ? 2 : 0;
+  u.uRamp.value = ramp; u.uSpace.value = g.space === 'uv' ? 1 : 0; u.uForm.value = R.shape === 'radial' ? 1 : R.shape === 'reflected' ? 2 : 0;
   u.uEase.value = R.smooth ? 1 : 0; u.uFrom.value = (R.reverse ? R.to : R.from) / 100; u.uTo.value = (R.reverse ? R.from : R.to) / 100;
   const vs = g.space === 'uv' ? [new THREE.Matrix4()] : symVariants().slice(0, 8);
   vs.forEach((m, i) => { u.uA.value[i].copy(g.a).applyMatrix4(m); u.uB.value[i].copy(g.b).applyMatrix4(m); }); u.uN.value = vs.length;
+  setPattern(u, R);
   renderUV(matGradTex, g.rt, uvMesh); uvMesh.material = matMask;
   markDirty(st.chs); requestRender(); track(); bus.emit('gradient-live');
 }

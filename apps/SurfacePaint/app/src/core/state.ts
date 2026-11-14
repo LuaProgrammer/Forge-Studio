@@ -110,6 +110,8 @@ export interface FillLayer extends LayerBase {
 export interface FolderLayer extends LayerBase { type: 'folder'; children: Layer[]; open: boolean; passthrough: boolean }
 export type Layer = PaintLayer | FillLayer | FolderLayer;
 
+export type GradStyle = 'none' | 'halftone' | 'hatch' | 'dither' | 'stipple' | 'grain';
+export type HalftoneShape = 'circle' | 'square' | 'diamond' | 'line' | 'cross' | 'ring' | 'custom';
 export type ToolId = 'brush' | 'eraser' | 'path' | 'poly' | 'gradient' | 'cfill' | 'hide' | 'picker' | 'decal' | 'sun' | 'geo' | 'stencil' | 'clone' | 'smudge' | 'particle';
 export interface BrushAlpha { id: string; name: string; url: string; tex: THREE.Texture | null; useAlphaChannel: boolean; /** A procedural brush's settings (its url is "proc:…"). */ proc?: import('../painting/procbrush').ProcBrush }
 
@@ -170,7 +172,10 @@ export const S = {
   /** Gradient tool: the brush material (or mask value) fading out along a dragged line. */
   /** Fill by color: tolerance and softness in %, what is compared, contiguous (connected in the texture) or everywhere. */
   cfill: { tol: 8, soft: 4, src: 'visible' as 'visible' | 'layer', ch: 'color' as 'color' | 'rough' | 'metal', contig: false },
-  grad: { shape: 'linear' as 'linear' | 'radial' | 'reflected', reverse: false, smooth: false, from: 100, to: 100, colors: 'stops' as 'stops' | 'material', stops: [[0, '#000000'], [1, '#ffffff']] as [number, string][], stopsSmooth: 0 },
+  grad: { shape: 'linear' as 'linear' | 'radial' | 'reflected', reverse: false, smooth: false, from: 100, to: 100, colors: 'stops' as 'stops' | 'material', stops: [[0, '#000000'], [1, '#ffffff']] as [number, string][], stopsSmooth: 0,
+    steps: 0,   // hard bands (0 = smooth)
+    // texture style: the gradient's value becomes coverage (halftone dots, hatching, dither, stipple or grain)
+    pat: { style: 'none' as GradStyle, shape: 'circle' as HalftoneShape, image: '', scale: 48, angle: 45, soft: 0.1, width: 0.12, invert: false, solid: false, map: 'uv' as 'uv' | 'model' } },
   poly: { angle: 20, mode: 'face' as 'tri' | 'polygon' | 'loop' | 'face' | 'island' | 'element' | 'part', shape: 'click' as 'click' | 'rect' | 'lasso', visibleOnly: true },
   /** Projection tool: an image laid over the 3D view (center and size in view units, height = 1) and painted through. */
   stencil: { url: null as string | null, id: null as string | null, name: '', x: 0.5, y: 0.5, scale: 0.6, rot: 0, show: 0.5, hidden: false },

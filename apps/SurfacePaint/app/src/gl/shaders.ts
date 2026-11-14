@@ -256,18 +256,71 @@ export const matDabN = uvMat(DAB_FS(true), { ...dabUniforms(), uNMode: { value: 
 }, `attribute float aPart; attribute vec3 snormal; attribute vec4 tangent; varying vec3 vPos; varying vec3 vNrm; varying vec2 vUv; varying float vPart; varying vec4 vTan;
 void main(){ vPos = position; vNrm = dot(snormal, snormal) > 0.25 ? snormal : normal; vUv = uv; vPart = aPart; vTan = tangent; gl_Position = vec4(uv*2.0-1.0, 0.0, 1.0); }`);
 
-export const matGradTex = uvMat(`uniform int uSpace, uN, uShape; uniform vec3 uA[8]; uniform vec3 uB[8]; uniform float uEase, uFrom, uTo; uniform sampler2D uRamp;
-varying vec3 vPos; varying vec2 vUv;
+/** Gradient tool: rgb from the color strip, alpha the opacity; Steps bands it and a texture style (uStyle) turns the
+ *  gradient's value into coverage: 1 halftone (uShape 0 circle, 1 square, 2 diamond, 3 line, 4 cross, 5 ring, 6 custom
+ *  picture), 2 hatching, 3 dither (ordered), 4 stipple, 5 grain. Cells are laid in UV or on the model (uMap 1: the
+ *  box-projected face, so no UV seams). */
+export const matGradTex = uvMat(`uniform int uSpace, uN, uShape, uStyle, uMap, uForm; uniform vec3 uA[8]; uniform vec3 uB[8]; uniform float uEase, uFrom, uTo, uSteps;
+uniform float uScale, uAngle, uSoft, uWidth, uInv, uSolid, uRev; uniform vec3 uC; uniform float uDiag; uniform sampler2D uRamp, uImg;
+varying vec3 vPos; varying vec3 vNrm; varying vec2 vUv;
+float h21(vec2 p){ p = fract(p*vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x*p.y); }
+float b2(vec2 a){ a = floor(a); return fract(dot(a, vec2(0.5, a.y*0.75))); }
+float b4(vec2 a){ return b2(0.5*a)*0.25 + b2(a); }
+float b8(vec2 a){ return b4(0.5*a)*0.25 + b2(a); }
+float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
+  return mix(mix(h21(i), h21(i+vec2(1,0)), f.x), mix(h21(i+vec2(0,1)), h21(i+vec2(1,1)), f.x), f.y); }
+mat2 rot(float a){ float c = cos(a), s = sin(a); return mat2(c, s, -s, c); }
+float cov(float d, float aa){ return 1.0 - smoothstep(-aa, aa, d); }
+float halftone(vec2 q, float k){
+  vec2 f = fract(q) - 0.5; float d;
+  if (uShape == 0) { float r = k < 0.785 ? sqrt(k/3.14159) : mix(0.5, 0.7072, (k-0.785)/0.215); d = length(f) - r; }
+  else if (uShape == 1) d = max(abs(f.x), abs(f.y)) - 0.5*sqrt(k);
+  else if (uShape == 2) { float a = k < 0.5 ? sqrt(k*0.5) : 1.0 - sqrt((1.0-k)*0.5); d = abs(f.x) + abs(f.y) - a; }
+  else if (uShape == 3) d = abs(f.y) - 0.5*k;
+  else if (uShape == 4) d = min(abs(f.x), abs(f.y)) - 0.5*(1.0 - sqrt(max(0.0, 1.0-k)));
+  else if (uShape == 5) d = abs(length(f) - 0.3) - k*0.42;
+  else { float s = max(sqrt(k), 1e-3); vec2 u = f/s + 0.5;
+    float v = (u.x < 0.0 || u.y < 0.0 || u.x > 1.0 || u.y > 1.0) ? 0.0 : texture2D(uImg, u).r; d = 0.5 - v; }
+  if (k <= 0.001) return 0.0; if (k >= 0.999 && uShape != 6 && uShape != 5) return 1.0;
+  return cov(d, fwidth(d)*0.75 + uSoft*0.25 + 1e-4); }
+float pattern(vec2 q, float k){
+  if (uStyle == 1) return halftone(q, k);
+  if (uStyle == 2) { float c = 0.0;   // hatching: up to four directions, each fading in as it gets darker
+    for (int j = 0; j < 4; j++) { float w = uWidth*0.5*clamp((k - float(j)*0.25)*4.0, 0.0, 1.0); if (w <= 0.0) break;
+      float an = j == 0 ? 0.0 : j == 1 ? 1.5708 : j == 2 ? 0.7854 : -0.7854; vec2 r = rot(an)*q; float d = abs(fract(r.y) - 0.5) - w;
+      c = max(c, cov(d, fwidth(d)*0.75 + uSoft*0.25 + 1e-4)); }
+    return c; }
+  if (uStyle == 3) return k > b8(q) + 1e-4 ? 1.0 : 0.0;
+  if (uStyle == 4) { vec2 i = floor(q); float c = 0.0;   // stipple: one dot per cell at a random spot, there when its number is under the value
+    for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { vec2 cc = i + vec2(x, y);
+      if (h21(cc + 7.1) >= k) continue; vec2 o = cc + 0.5 + (vec2(h21(cc), h21(cc + 3.3)) - 0.5)*0.7;
+      float d = length(q - o) - uWidth*1.6; c = max(c, cov(d, fwidth(d)*0.75 + uSoft*0.25 + 1e-4)); }
+    return c; }
+  float n = vn(q)*0.55 + vn(q*2.13 + 5.1)*0.3 + vn(q*4.37 + 9.7)*0.15; n = clamp((n - 0.5)*1.6 + 0.5, 0.0, 1.0);
+  float aa = fwidth(n) + uSoft*0.3 + 1e-4; return smoothstep(n - aa, n + aa, k); }
 void main(){
   vec3 P = uSpace == 1 ? vec3(vUv, 0.0) : vPos; float ab = -1.0, tb = 0.0, sb = -1e9;
   for (int i = 0; i < 8; i++) { if (i >= uN) break;
     vec3 d = uB[i] - uA[i]; float l2 = max(dot(d, d), 1e-12); float t = dot(P - uA[i], d) / l2;
-    if (uShape == 1) t = length(P - uA[i]) / sqrt(l2); else if (uShape == 2) t = abs(t);
+    if (uForm == 1) t = length(P - uA[i]) / sqrt(l2); else if (uForm == 2) t = abs(t);
     t = clamp(t, 0.0, 1.0); if (uEase > 0.5) t = t * t * (3.0 - 2.0 * t);
+    if (uSteps > 1.5) t = min(floor(t * uSteps), uSteps - 1.0) / (uSteps - 1.0);
     float a = mix(uFrom, uTo, t); float s = a - t * 1e-3; if (s > sb) { sb = s; ab = a; tb = t; } }
-  gl_FragColor = vec4(texture2D(uRamp, vec2(tb * 0.996 + 0.002, 0.5)).rgb, ab); }`,
+  vec3 col = texture2D(uRamp, vec2(tb * 0.996 + 0.002, 0.5)).rgb;
+  if (uStyle > 0) {
+    float k = uRev > 0.5 ? 1.0 - tb : tb; if (uInv > 0.5) k = 1.0 - k;
+    vec2 q;
+    if (uMap == 1) { vec3 n = abs(normalize(vNrm)); vec3 p = (vPos - uC) / max(uDiag, 1e-6);
+      q = n.x >= n.y && n.x >= n.z ? p.zy : n.y >= n.z ? p.xz : p.xy; }
+    else q = vUv;
+    q = rot(uAngle) * (q * uScale);
+    ab *= pattern(q, k);
+    if (uSolid > 0.5) col = texture2D(uRamp, vec2(uRev > 0.5 ? 0.002 : 0.998, 0.5)).rgb; }
+  gl_FragColor = vec4(col, ab); }`,
   { uSpace: { value: 0 }, uN: { value: 1 }, uShape: { value: 0 }, uA: { value: Array.from({ length: 8 }, () => new THREE.Vector3()) }, uB: { value: Array.from({ length: 8 }, () => new THREE.Vector3()) },
-    uEase: { value: 0 }, uFrom: { value: 1 }, uTo: { value: 1 }, uRamp: { value: null } }, { blending: THREE.NoBlending });
+    uEase: { value: 0 }, uFrom: { value: 1 }, uTo: { value: 1 }, uRamp: { value: null }, uSteps: { value: 0 }, uStyle: { value: 0 }, uMap: { value: 0 },
+    uScale: { value: 48 }, uAngle: { value: 0 }, uSoft: { value: 0.1 }, uWidth: { value: 0.12 }, uInv: { value: 0 }, uSolid: { value: 0 }, uRev: { value: 0 },
+    uC: { value: new THREE.Vector3() }, uDiag: { value: 1 }, uImg: { value: null }, uForm: { value: 0 } }, { blending: THREE.NoBlending });
 /** Fill by color: coverage where the source matches uRef (uMode 0 color, 1 color + alpha, 2 one channel, 3 copy a mask's red). */
 export const matColorSim = uvMat(`uniform sampler2D uSrc; uniform vec4 uRef; uniform float uTol, uSoft; uniform int uMode; varying vec2 vUv;
 void main(){ vec4 c = texture2D(uSrc, vUv); float k;

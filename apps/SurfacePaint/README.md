@@ -314,6 +314,14 @@ with it, Ctrl snaps the angle to 15°. With no layer selected a new paint layer 
 through the whole texture set as it looks on screen (symmetry mirrors it); drawn in the 2D view it follows the UVs. On a mask
 it paints grays.
 
+**Texture style** (for cartoon and print looks, live like everything else): **Steps** turns the fade into hard bands, like cel
+shading. **Pattern** turns it into coverage that gets denser toward the end: **Halftone** (dots that grow, as round dots,
+squares, diamonds, lines, crosses, rings, or **your own picture** as the dot: a see-through PNG uses its alpha, otherwise the
+side that differs from its border), **Hatching** (pen lines that cross in more directions as it darkens), **Dither** (ordered
+pixels), **Stipple** (scattered dots) and **Grain** (a rough, painterly edge). Set the **Cells** (how fine), **Angle**, line
+width or dot size, **Softness**, **Lay out** in UV or on the **Model** (projected from its sides, no breaks at UV seams),
+**Invert**, and **One color** (every dot in the end color instead of the gradient's color under it).
+
 ## Vector tools (Path tool)
 
 - **Shapes**: Path Properties › *Shape* › **Rectangle**, **Ellipse**, **Polygon** or **Star**, then drag a box on the model
