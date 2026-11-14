@@ -162,7 +162,7 @@ export const S = {
    *  stamp its alpha along it (ribbon), fill its inside (with an optional line pushed outwards), smudge along it,
    *  or write text along it. */
   path: { mode: 'paint' as PathMode, closed: false, dash: 0, gap: 1, taperStart: 0, taperEnd: 0, keep: true, erase: false, fill: false, outline: true,
-    stampGap: 1, fillStroke: false, strokeOffset: 0, mapTile: 1, ribbon: 'stamps' as 'stamps' | 'tile' | 'stretch' | 'crack', orient: 0,
+    stampGap: 1, fillStroke: false, strokeOffset: 0, mapTile: 1, ribbon: 'stamps' as 'stamps' | 'tile' | 'stretch' | 'crack', orient: 0, rot: 0,
     crack: { type: 0, thick: 0.6, irr: 0.6, irrScale: 0.5, strat: 0.5, stratShift: 0, seed: 1 }, flipImg: false, tileScale: 1, maps: {} as Partial<Record<Ch, PathMap>>,
     /** vector extras: how a path combines with the paths below it, the mask-style edge (feather px, expand × size, invert),
      *  stroke styles (dashes / dots, width profile, end caps) and the offset-copy distance (× size) */
@@ -174,6 +174,7 @@ export const S = {
   cfill: { tol: 8, soft: 4, src: 'visible' as 'visible' | 'layer', ch: 'color' as 'color' | 'rough' | 'metal', contig: false },
   grad: { shape: 'linear' as 'linear' | 'radial' | 'reflected', reverse: false, smooth: false, from: 100, to: 100, colors: 'stops' as 'stops' | 'material', stops: [[0, '#000000'], [1, '#ffffff']] as [number, string][], stopsSmooth: 0,
     steps: 0,   // hard bands (0 = smooth)
+    snapDeg: 15,   // Shift turns the gradient in steps of this many degrees
     // texture style: the gradient's value becomes coverage (halftone dots, hatching, dither, stipple or grain)
     pat: { style: 'none' as GradStyle, shape: 'circle' as HalftoneShape, image: '', scale: 48, angle: 45, soft: 0.1, width: 0.12, invert: false, solid: false, map: 'uv' as 'uv' | 'model' } },
   poly: { angle: 20, mode: 'face' as 'tri' | 'polygon' | 'loop' | 'face' | 'island' | 'element' | 'part', shape: 'click' as 'click' | 'rect' | 'lasso', visibleOnly: true },

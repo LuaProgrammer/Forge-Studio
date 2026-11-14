@@ -99,7 +99,7 @@ async function boot() {
     if (!recovered && PREFS.startScreen === false) newProjectDialog({ startup: true });
   }
   startWatcher();
-  startAutosave(4);
+  startAutosave();
   window.addEventListener('beforeunload', (e) => { if (S.dirty) { e.preventDefault(); e.returnValue = ''; } });
   (window as any).__sp = { UVC, Snaps, PM: PrevModels, PMUI: PrevModelsUI, AssetFile, PREFS, Grad: GradLive, Slice: SliceMod, Snap: SnapMod, Hide: HideParts, ENG: Engine, UI: { toast: Toast.toast, openPalette: Palette.openPalette, WS: WsTabs }, LIGHT, setPrefs, PMAT, MATLAB, CamP, PrevM, S, library, M, history, H, G: () => G, readRT, R: renderer, C: Cmd, Bake, Proj, MeshIO, meshMaps, TS, Paths, Stroke, Viewport, Multi, Lmod, DEC, DecDbg, decalScreen: _decalScreen, depthScreen: _depthScreen, Geo, Dock: { applyWorkspace }, Exp: { exportMapCanvas, canvasBlob, nativeEncode }, Sets: { switchSet }, PathShape, arcPlace, PP, FX, FXT, SYM, PROC, THREE, modelMesh, bus, inkStats, Masks: { evalMask, warm: warmGenerators }, GZM, Smart: { smartFromLayer, applySmart, neededMaps }, Comp: { composite: compositeNow, stats: belowStats, markAll: markAllNow } };
 }

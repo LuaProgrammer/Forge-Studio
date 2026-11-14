@@ -368,8 +368,8 @@ color. Drag a swatch along it to move it, drag it away to remove it, right-click
 while you hold it; click the rail or the gradient line to add one; Delete removes the selected one. While the gradient is live, **Ctrl+Z / Ctrl+Y** step through each edit
 (drawing it, moving an end or the middle, adding, moving, recoloring or removing a color, any setting); undoing past the
 first drops it, and Redo brings it back. **Enter**
-applies it (so does a new gradient, another tool, another layer or saving) as one undo step; **Esc** drops it. Shift erases
-with it, Ctrl snaps the angle to 15°. With no layer selected a new paint layer **Gradient n** takes it. In 3D the fade runs
+applies it (so does a new gradient, another tool, another layer or saving) as one undo step; **Esc** drops it. **Shift** snaps the
+angle in steps of **Snap angle** (15° by default, in Tool properties; also while dragging an end), **Ctrl** erases with it. With no layer selected a new paint layer **Gradient n** takes it. In 3D the fade runs
 through the whole texture set as it looks on screen (symmetry mirrors it); drawn in the 2D view it follows the UVs. On a mask
 it paints grays.
 
@@ -496,6 +496,11 @@ Messages at the bottom of the viewport show the time left with a **draining bar*
 
 ## Paths
 
+While the Path tool is on, a **Paths bar** sits at the top of the 3D view, beside the 3D bar (or just under it when the
+view is narrow): the layer's paths as chips (click one to edit it or let it go; its eye shows or hides it, Alt+click
+shows only that one; bake or delete it), **Bake all**, the point count, **Remove last**, **Delete path** / **Clear**
+and **Done** / **New path**: the same as the Paths part of Tool properties.
+
 With 3 points or more, click back on the first point to **close** the path (there is no Closed checkbox any more); it stays selected so you can keep editing it (*Open it* in the Path section opens it again). Selecting a path (in the list or by clicking its line) puts it straight into editing: an open path carries on from its last point when you click the model, a closed one only has its points edited (clicking off it lets go). With symmetry on, a path keeps the symmetry it was drawn with: its outline, filled inside and text are mirrored (text on a mirrored copy still reads the right way round).
 
 Tool 3. Paths are live on paint layers and in masks, like Substance's paint along path: what you draw shows on the model while you edit, and moving a point repaints it. Paint and erase over them freely; **Bake** turns a path into ordinary paint.
@@ -507,7 +512,7 @@ Tool 3. Paths are live on paint layers and in masks, like Substance's paint alon
 - Click on the line to insert a point, then drag it to bend the curve. **Alt+click** a point to switch it between a curve and a sharp corner (hold Alt over it for a hint), Ctrl-click to delete it, Shift-drag the line to move the whole path.
 - **Path type** (a dropdown with icons, for the selected path; the tool's tab shows the pen icon):
   - **Paint**: the brush and its alpha as one stroke along the path (taper start / end).
-  - **Ribbon**: the alpha along the path, in one of the styles in the *Style* dropdown: **Stamps** (one after another, each turned with the path; *Spacing* in stamp sizes, evened out on a closed path so the stamps go round in equal steps and none doubles up at the start), **Tiled** (a strip that bends with the curve, repeated along it: *Tile length*, *Spacing*; a closed path gets a whole number of tiles) or **Stretched** (once over the whole path). Strips have *Image orientation* (along, reversed, turned left / right) and *Flip image*; their width is the brush size. A fourth style, **Crack**, carves a crack along the path like Substance's crack paths: *Crack type* (rock: jagged; ceramic: thin, in straight runs; wood: long splinters), *Thickness*, *Irregularity* (how much it wanders and how jagged its edges are), *Irregularity scale*, *Stratification* (walls going down in steps, like layered stone) and its *shift*, and a *Seed* (with a dice button). The crack's depth is its coverage, so it is painted with a low height: *Carve with height* sets that up. It stays live like any path.
+  - **Ribbon**: the alpha along the path, in one of the styles in the *Style* dropdown: **Stamps** (one after another, each turned with the path; *Spacing* in stamp sizes, evened out on a closed path so the stamps go round in equal steps and none doubles up at the start), **Tiled** (a strip that bends with the curve, repeated along it: *Tile length*, *Spacing*; a closed path gets a whole number of tiles) or **Stretched** (once over the whole path). Strips have *Image orientation* (along, reversed, turned left / right) and *Flip image*; their width is the brush size. **Rotation** (−180° to 180°) turns the pattern: every stamp turns that much further, and on strips the picture turns inside each tile (what turns past a tile's edges is cut). A fourth style, **Crack**, carves a crack along the path like Substance's crack paths: *Crack type* (rock: jagged; ceramic: thin, in straight runs; wood: long splinters), *Thickness*, *Irregularity* (how much it wanders and how jagged its edges are), *Irregularity scale*, *Stratification* (walls going down in steps, like layered stone) and its *shift*, and a *Seed* (with a dice button). The crack's depth is its coverage, so it is painted with a low height: *Carve with height* sets that up. It stays live like any path.
   - **Fill**: the inside filled (an open path is closed with a straight line); *Line around it* adds the brush along the edge, and *Line distance* pushes that line outwards (or inwards).
   - **Smudge**: smudges the layer along the path when you press Enter or *Smudge along it* (one undo step; the path goes).
   - **Text**: text along the path, with its own **Text size** (% of the model's size; the brush size no longer changes it) and *Keep it on the path* (on by default: text that would run off the end shrinks to the path's length, and *Shift along* stays within it). Text and ribbon strips are laid along the curve texel by texel, so they bend with the path even across big flat faces (a low-poly cube's side), instead of acting like a flat projection. The Path section also shows the path's **Length**.
@@ -579,6 +584,9 @@ The server (`server\server.py`) uses only Python's standard library.
 Edit › Preferences has categories down the left (**Interface**, **Editing**, **Viewport**, **Files**, **Shortcuts**) and the chosen one's settings on the right; it reopens on the category you last used. The search box looks through every category at once: matches are listed under each category's name, the tabs show how many each has (click one to jump to its matches), and Esc clears the search.
 
 **Interface › Appearance** also has **Corner radius** (0 square, 3 as designed, up to 10 soft: every button, field, card, menu and window follows), **Menu borders** (a light edge round menus, dropdowns, pop-ups, tooltips and windows) and **UI scale** (90 to 150 %: the whole interface, with the 3D view kept sharp).
+
+**Files › Autosave every** (1 to 30 minutes, 4 by default, or Off): while a project has unsaved changes, a recovery
+copy is written this often; after a crash it is offered when the app starts. It never overwrites your project file.
 
 ## Speed
 

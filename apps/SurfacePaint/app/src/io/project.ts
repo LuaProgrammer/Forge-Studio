@@ -1,3 +1,4 @@
+import { PREFS } from '../core/prefs';
 import { snapshotsToZip, snapshotsFromZip } from './snapshots';
 import { BRAND } from '../brand';
 // Project files (.sfp = zip): save/open through the server, autosave and crash recovery.
@@ -418,9 +419,12 @@ export async function saveProjectAs(): Promise<boolean | null> {
 
 // ---------------------------------------------------------------- autosave + recovery
 let lastAutosave = 0;
-export function startAutosave(minutes = 4) {
+/** Every 20 s: when the project has unsaved changes and the interval (Preferences › Files, `PREFS.autosaveMin`; 0 = off)
+ *  has passed since the last copy, a recovery copy is written (offered again after a crash). */
+export function startAutosave() {
   setInterval(async () => {
-    if (!S.dirty || !M.model || live.stroke || !isOnline()) return;
+    const minutes = Math.max(0, +(PREFS.autosaveMin ?? 4));
+    if (!minutes || !S.dirty || !M.model || live.stroke || !isOnline()) return;
     if (Date.now() - lastAutosave < minutes * 60000) return;
     try {
       const blob = await buildProjectZip();

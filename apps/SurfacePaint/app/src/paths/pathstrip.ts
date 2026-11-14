@@ -17,7 +17,7 @@ const white = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
 const mat = new THREE.ShaderMaterial({
   vertexShader: `varying vec3 vPos; varying vec3 vNrm; void main(){ vPos = position; vNrm = normal; gl_Position = vec4(uv*2.0-1.0, 0.0, 1.0); }`,
   fragmentShader: `precision highp float;
-  uniform sampler2D uPts, uTex; uniform int uN, uMode, uOrient; uniform float uTotal, uHalfW, uS0, uLen, uPeriod, uFlip, uUseA, uClosed;
+  uniform sampler2D uPts, uTex; uniform int uN, uMode, uOrient; uniform float uRot, uAsp; uniform float uTotal, uHalfW, uS0, uLen, uPeriod, uFlip, uUseA, uClosed;
   uniform vec3 uMin, uMax; uniform vec4 uCrack, uCrack2; varying vec3 vPos; varying vec3 vNrm;
   float h1(float x){ return fract(sin(x*127.1 + uCrack2.z*13.7)*43758.5453); }
   float n1(float x){ float i = floor(x), f = fract(x); f = f*f*(3.0 - 2.0*f); return mix(h1(i), h1(i + 1.0), f); }
@@ -78,6 +78,9 @@ const mat = new THREE.ShaderMaterial({
       if(depth <= 0.0) discard;
       gl_FragColor = vec4(depth); return;
     }
+    // Rotation: the picture turns inside its tile around the tile's middle (in true proportions); what turns out of it is cut
+    if (uRot != 0.0) { vec2 q = vec2((u - 0.5) * uAsp, v - 0.5); float cr = cos(uRot), sr = sin(uRot); q = vec2(cr*q.x + sr*q.y, -sr*q.x + cr*q.y);
+      u = q.x / uAsp + 0.5; v = q.y + 0.5; if (u < 0.0 || u > 1.0 || v < 0.0 || v > 1.0) discard; }
     vec2 tuv = uOrient == 0 ? vec2(u, v) : uOrient == 1 ? vec2(1.0-u, 1.0-v) : uOrient == 2 ? vec2(1.0-v, u) : vec2(v, 1.0-u);
     vec4 t = texture2D(uTex, tuv);
     float c = uUseA > 0.5 ? t.a : dot(t.rgb, vec3(0.2126, 0.7152, 0.0722));
@@ -85,7 +88,7 @@ const mat = new THREE.ShaderMaterial({
     gl_FragColor = vec4(c);
   }`,
   uniforms: {
-    uPts: { value: ptsTex }, uTex: { value: null }, uN: { value: 0 }, uMode: { value: 0 }, uOrient: { value: 0 }, uTotal: { value: 1 }, uHalfW: { value: 0.1 },
+    uPts: { value: ptsTex }, uTex: { value: null }, uN: { value: 0 }, uMode: { value: 0 }, uOrient: { value: 0 }, uRot: { value: 0 }, uAsp: { value: 1 }, uTotal: { value: 1 }, uHalfW: { value: 0.1 },
     uS0: { value: 0 }, uLen: { value: 1 }, uPeriod: { value: 1 }, uFlip: { value: 1 }, uUseA: { value: 1 }, uClosed: { value: 0 }, uCrack: { value: new THREE.Vector4(0.6, 0.6, 0.5, 0.5) }, uCrack2: { value: new THREE.Vector4() }, uMin: { value: new THREE.Vector3() }, uMax: { value: new THREE.Vector3() },
   },
   depthTest: false, depthWrite: false, side: THREE.DoubleSide, transparent: true,
@@ -119,6 +122,7 @@ export interface StripOpts {
   /** for mode 3 */ crack?: CrackOpts;
   s0?: number; len?: number; period?: number;
   /** 0 along the path, 1 reversed, 2 / 3 turned a quarter. */ orient?: number;
+  /** Degrees the picture turns inside each tile. */ rot?: number;
   flip?: boolean; useAlpha?: boolean; tex: THREE.Texture | null;
 }
 /** Draw a picture along a curve as coverage into `target` (the larger value wins where it overlaps). */
@@ -127,7 +131,9 @@ export function drawStrip(pts: THREE.Vector3[], closed: boolean, target: RT, o: 
   const c = upload(pts, closed); const u = mat.uniforms;
   u.uN.value = c.n; u.uTotal.value = c.total; u.uHalfW.value = Math.max(1e-6, o.width / 2); u.uMode.value = o.mode;
   u.uS0.value = o.s0 ?? c.total / 2; u.uLen.value = Math.max(1e-6, o.len ?? c.total); u.uPeriod.value = Math.max(1e-6, o.period ?? o.len ?? c.total);
-  u.uOrient.value = o.orient ?? 0; u.uFlip.value = o.flip ? -1 : 1; u.uUseA.value = o.useAlpha === false ? 0 : 1; u.uClosed.value = closed ? 1 : 0;
+  u.uOrient.value = o.orient ?? 0; u.uRot.value = ((o.rot || 0) * Math.PI) / 180;
+  // a tile's length against its width (one tile: len; stretched: the whole length)
+  u.uAsp.value = Math.max(1e-6, (o.mode === 2 ? c.total : (o.len ?? c.total)) / Math.max(1e-6, o.width)); u.uFlip.value = o.flip ? -1 : 1; u.uUseA.value = o.useAlpha === false ? 0 : 1; u.uClosed.value = closed ? 1 : 0;
   u.uTex.value = o.tex || white;
   const ck = o.crack; if (ck) { u.uCrack.value.set(ck.thick, ck.irr, ck.irrScale, ck.strat); u.uCrack2.value.set(ck.stratShift, ck.type, ck.seed, 0); }
   const pad = o.width; u.uMin.value.copy(c.box.min).subScalar(pad); u.uMax.value.copy(c.box.max).addScalar(pad);

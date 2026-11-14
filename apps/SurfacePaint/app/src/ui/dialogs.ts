@@ -460,6 +460,10 @@ export async function preferencesDialog() {
     slider({ label: 'Path point size', min: 0.4, max: 3, step: 0.05, def: PREFS_DEFAULT.pointSize, get: () => PREFS.pointSize, set: (v) => setPrefs({ pointSize: v }), fmt: (v) => Math.round(v * 100) + '%' }),
     colorRow('Decal frame color', () => PREFS.decalColor, (v) => setPrefs({ decalColor: v }), { def: PREFS_DEFAULT.decalColor }),
    ] }, { id: 'files', name: 'Files', icon: 'folder', rows: () => [
+    sub('Autosave'),
+    selectRow('Autosave every', [{ v: '0', l: 'Off' }, ...[1, 2, 3, 4, 5, 10, 15, 30].map((m) => ({ v: String(m), l: m === 1 ? '1 minute' : `${m} minutes` }))],
+      () => String(PREFS.autosaveMin ?? 4), (v) => setPrefs({ autosaveMin: +v }),
+      'While a project has unsaved changes, a recovery copy is written this often. After a crash it is offered when the app starts. It never overwrites your project file.'),
     sub('Snapshots'),
     slider({ label: 'Snapshots per project', min: 1, max: 10, step: 1, def: 4, get: () => PREFS.snapshots ?? 4, set: (v) => setPrefs({ snapshots: v }), title: 'How many snapshots (File › Snapshots…) a project keeps. Each is a full copy of the project inside its file, so more makes files bigger and saving slower.' }),
     sub('Exporting'),

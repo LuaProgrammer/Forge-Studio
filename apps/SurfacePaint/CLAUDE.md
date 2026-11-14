@@ -144,6 +144,15 @@ Run the server from `desktop/target/release/spserver` (build it with `cargo buil
   overlaps), overlay group in `v2Scene()`, legend `.uvc-legend` in `.vp-bars` (`placeLegend`). Select `uvCheckSelect`
   in the 2D bar (app.ts). Test hooks `__sp.UVC`, `__sp.Snaps`.
 
+## Path bar, gradient snap, autosave
+
+- Path bar (`ui/pathbar.ts`): one `.vp-bar.vp-pathbar` element refilled on `paths`/`layers`/`history`; appended by
+  `buildVpBars` while `S.tool === 'path'`, placed by `placeVpBars` right of the `.v3` bar when it fits in r3, else under it.
+- Ribbon `rot` (`S.path.rot`, `opts.rot`): stamps add it to `S.brush.angle` while `pathDabs` runs; strips rotate the
+  tile coords in pathstrip.ts (`uRot`, `uAsp` = tile length / width). Text strips pass no rot.
+- Gradient: Shift = angle snap (`snapAngle`, `S.grad.snapDeg`, also on gizmo end drags), Ctrl/⌘ = erase.
+- Autosave: `startAutosave()` reads `PREFS.autosaveMin` each tick (0 = off), Preferences › Files › Autosave every.
+
 ## Open items
 
 - None right now. Possible later: sub-graph parameters chosen per setting (now every inner setting shows), exposing them as material Parameters, linked (shared) sub-graph instances.

@@ -529,6 +529,8 @@ function pathModeControls(): (HTMLElement | null)[] {
       strip && P.ribbon !== 'crack' ? h('div.row.between', {}, h('span.lbl', { text: 'Image orientation' }), h('div.row.tight', {}, ...[[0, 'Along the path', '→'], [1, 'Reversed', '←'], [2, 'Turned left', '↑'], [3, 'Turned right', '↓']].map(([v, t, a]) => {
         const b = h('button.btn.small.orient' + (P.orient === v ? '.on' : ''), { type: 'button', title: t as string, text: a as string }); b.addEventListener('click', () => { P.orient = v as number; re(); }); return b; }))) : null,
       strip && P.ribbon !== 'crack' ? toggleRow('Flip image', () => P.flipImg, (v) => { P.flipImg = v; re(); }, 'Mirrors the picture across the path') : null,
+      P.ribbon !== 'crack' ? slider({ label: 'Rotation', min: -180, max: 180, step: 1, def: 0, get: () => P.rot ?? 0, set: (v) => { P.rot = v; bus.emit('path'); }, fmt: (v) => Math.round(v) + '°',
+        title: strip ? 'Turns the picture inside each tile (what turns past the tile’s edges is cut)' : 'Turns every stamp, on top of following the path' }) : null,
       strip ? null : slider({ label: 'Taper start', min: 0, max: 0.5, def: S0.path.taperStart, get: () => P.taperStart, set: (v) => (P.taperStart = v), fmt: pct }),
       strip ? null : slider({ label: 'Taper end', min: 0, max: 0.5, def: S0.path.taperEnd, get: () => P.taperEnd, set: (v) => (P.taperEnd = v), fmt: pct }),
       erase());
@@ -660,7 +662,7 @@ function gradientSection() {
         '<b>Enter</b> applies it (so does a new gradient, another tool or another layer); <b>Esc</b> drops it.',
         'No layer selected: a new paint layer “Gradient n” takes it. On a mask it paints grays (the colors’ brightness).',
         'In 3D the fade runs through the whole texture set as it looks on screen; drawn in the 2D view it follows the UVs. Symmetry mirrors a 3D gradient.']),
-      keyRows([['drag', 'Lay a gradient'], ['Shift', 'Erase with it'], ['Ctrl', 'Snap the angle to 15°'], ['Alt', 'Drag an end off the surface'], ['Enter', 'Apply'], ['Esc', 'Drop it']])), 'Gradient', 'How to use')),
+      keyRows([['drag', 'Lay a gradient'], ['Shift', 'Snap the angle (in steps of Snap angle; also when dragging an end)'], ['Ctrl', 'Erase with it'], ['Alt', 'Drag an end off the surface'], ['Enter', 'Apply'], ['Esc', 'Drop it']])), 'Gradient', 'How to use')),
     lv ? h('div.row.wrap.grad-live', {}, h('span.dim', { text: `Live ${lv.space === 'uv' ? '2D' : '3D'} gradient: drag its handles in the view` }), h('div.grow'),
       btn('Apply', () => applyGradient(), 'small', 'Apply it to the layer (Enter)'), btn('Drop', () => cancelGradient(), 'small ghost', 'Drop it (Esc)')) : null,
     seg([{ v: 'linear', l: 'Linear', title: 'Fades along the line' }, { v: 'radial', l: 'Radial', title: 'Fades outward from the start, in every direction' }, { v: 'reflected', l: 'Reflected', title: 'Fades to both sides of the start' }], () => R.shape, (v) => { R.shape = v as any; up(); renderTool(); bus.emit('brush'); }),
@@ -670,6 +672,7 @@ function gradientSection() {
     slider({ label: 'End opacity', min: 0, max: 100, step: 1, def: S0.grad.to, get: () => R.to, set: (v) => { R.to = v; up(); }, fmt: pct, title: 'How opaque it is at its end (and beyond)' }),
     toggleRow('Reverse', () => R.reverse, (v) => { R.reverse = v; up(); }, 'Swap the start and the end'),
     toggleRow('Smooth', () => R.smooth, (v) => { R.smooth = v; up(); }, 'Ease in and out instead of a straight ramp'),
+    slider({ label: 'Snap angle', min: 1, max: 90, step: 1, def: 15, get: () => R.snapDeg ?? 15, set: (v) => { R.snapDeg = v; }, fmt: (v) => v + '°', title: 'Hold Shift while dragging to turn the gradient in steps of this angle' }),
     ...gradStyleRows(up)];
 }
 const GRAD_STYLES: { v: string; l: string; title: string }[] = [

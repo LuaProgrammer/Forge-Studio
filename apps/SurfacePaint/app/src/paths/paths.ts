@@ -23,7 +23,7 @@ const brushKeys = ['size', 'hardness', 'flow', 'opacity', 'spacing', 'angle', 's
 const snapBrush = () => Object.fromEntries(brushKeys.map((k) => [k, (S.brush as any)[k]]));
 const snapOpts = () => ({ mode: S.path.mode, closed: S.path.closed, dash: 0, gap: S.path.gap, taperStart: S.path.taperStart, taperEnd: S.path.taperEnd, erase: S.path.erase,
   fill: S.path.mode === 'fill', outline: S.path.mode !== 'fill' || S.path.fillStroke, stampGap: S.path.stampGap, fillStroke: S.path.fillStroke, strokeOffset: S.path.strokeOffset, mapTile: S.path.mapTile,
-  ribbon: S.path.ribbon, orient: S.path.orient, flipImg: S.path.flipImg, tileScale: S.path.tileScale, crack: { ...S.path.crack },
+  ribbon: S.path.ribbon, orient: S.path.orient, rot: S.path.rot ?? 0, flipImg: S.path.flipImg, tileScale: S.path.tileScale, crack: { ...S.path.crack },
   combine: S.path.combine, feather: S.path.feather, expand: S.path.expand, invert: S.path.invert, strokeStyle: S.path.strokeStyle, dashLen: S.path.dashLen, dashGap: S.path.dashGap,
   profile: S.path.profile, capStart: S.path.capStart, capEnd: S.path.capEnd });
 /** Text along the path (its Text mode): a copy of the text settings. */
@@ -40,7 +40,7 @@ export function modeOf(ps: { opts: PathStroke['opts']; text?: unknown }): PathMo
 /** A path's settings into the Path tool's (selecting a path, undo). */
 function loadPathSettings(ps: PathStroke) {
   const o: any = ps.opts; const mode = modeOf(ps as any);
-  Object.assign(S.path, { erase: false, fill: false, outline: true, stampGap: 1, fillStroke: false, strokeOffset: 0, mapTile: 1, ribbon: 'stamps', orient: 0, flipImg: false, tileScale: 1,
+  Object.assign(S.path, { erase: false, fill: false, outline: true, stampGap: 1, fillStroke: false, strokeOffset: 0, mapTile: 1, ribbon: 'stamps', orient: 0, rot: 0, flipImg: false, tileScale: 1,
     combine: 'add', feather: 0, expand: 0, invert: false, strokeStyle: 'solid', dashLen: 2, dashGap: 1, profile: 'none', capStart: 'none', capEnd: 'none' }, o, { mode });
   S.path.crack = { ...S0.path.crack, ...(o.crack || {}) };
   if (mode === 'ribbon' && !o.stampGap && o.dash > 0) S.path.stampGap = Math.max(0.2, (o.dash + o.gap) / Math.max(0.2, o.dash));   // old dashes
@@ -155,8 +155,9 @@ function strokeCoverage(L: Layer, ps: PathStroke) {
     dash: o.strokeStyle === 'dash' ? Math.max(0.05, o.dashLen ?? 2) : 0, gap: o.dashGap ?? 1, dots: o.strokeStyle === 'dots' ? Math.max(0.2, (o.dashGap ?? 1) + 1) : 0 });
   else if (mode === 'ribbon' && !strip) {
     // one stamp of the alpha every (size × gap) along the path, each turned with it
-    const keep = S.brush.spacing; S.brush.spacing = Math.max(0.1, 2 * (o.stampGap ?? 1));
-    try { dabs = pathDabs(pathCurve(ps.anchors, o.closed), { taperStart: o.taperStart, taperEnd: o.taperEnd, radius: ps.radius, closed: o.closed }); } finally { S.brush.spacing = keep; }
+    // Rotation turns every stamp further (on top of the brush's own angle)
+    const keep = S.brush.spacing, keepA = S.brush.angle; S.brush.spacing = Math.max(0.1, 2 * (o.stampGap ?? 1)); S.brush.angle = (keepA || 0) + (o.rot || 0);
+    try { dabs = pathDabs(pathCurve(ps.anchors, o.closed), { taperStart: o.taperStart, taperEnd: o.taperEnd, radius: ps.radius, closed: o.closed }); } finally { S.brush.spacing = keep; S.brush.angle = keepA; }
   } else if (mode === 'fill' && o.fillStroke && ps.anchors.length >= 2) {
     const ring = pathCurve(ps.anchors, true); const closedRing = ring.length > 2 ? [...offsetCurve(ring, (o.strokeOffset || 0) * ps.radius * 2)] : ring;
     if (closedRing.length > 2) closedRing.push(closedRing[0].clone());
@@ -234,7 +235,7 @@ function ribbonStrip(L: Layer, ps: PathStroke, target: RT) {
   const total = curveLength(pts);
   let len = natural, period = natural * Math.max(1, o.stampGap ?? 1);
   if (closed && o.ribbon === 'tile') { const n = Math.max(1, Math.round(total / period)); const k = total / n / period; period *= k; len *= k; }
-  drawStrip(pts, closed, target, { width, mode: o.ribbon === 'stretch' ? 2 : 1, len, period, orient, flip: !!o.flipImg, useAlpha: tex ? !!ps.alpha?.useAlphaChannel : true, tex });
+  drawStrip(pts, closed, target, { width, mode: o.ribbon === 'stretch' ? 2 : 1, len, period, orient, rot: o.rot || 0, flip: !!o.flipImg, useAlpha: tex ? !!ps.alpha?.useAlphaChannel : true, tex });
 }
 // a channel picture tiled over the UV square (what a path paints instead of the channel's plain value)
 const matTile = passMat(`uniform sampler2D uT; uniform float uTile; varying vec2 vUv; void main(){ vec4 t = texture2D(uT, fract(vUv*uTile)); gl_FragColor = vec4(t.rgb, 1.0); }`, { uT: { value: null }, uTile: { value: 1 } });
