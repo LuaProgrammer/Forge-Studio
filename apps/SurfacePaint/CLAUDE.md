@@ -144,6 +144,27 @@ Run the server from `desktop/target/release/spserver` (build it with `cargo buil
   overlaps), overlay group in `v2Scene()`, legend `.uvc-legend` in `.vp-bars` (`placeLegend`). Select `uvCheckSelect`
   in the 2D bar (app.ts). Test hooks `__sp.UVC`, `__sp.Snaps`.
 
+## UV editor
+
+- Its own folder `app/src/uvedit/`; the app imports only `uvedit/index.ts` (`uvEditButton` in app.ts's 2D bar behind a
+  try/catch, `uvEditTest` as `__sp.UVE`), whose `guard()` closes the editor with a toast on any error.
+- `topo.ts`: `buildTopo` (islands of the current set's range by UV-joined edges, `measure`, `densities`), `welded`
+  (cached `weld`), `edgeKey` (seam keys = welded vertex ids), `charts(…, seams, keepCuts)` (union-find over corners;
+  `open` = open edges, 0 = closed). `ops.ts` (pure): `transform`, `straighten`/`bestAngle`, `matchDensity`, `flip`,
+  `pack` (skyline with `slidingMax`; `gridTry` when `around` has locked boxes; margin/padding in px at `res`), `stackOnto`
+  (similarity fit, mirrored allowed), `lscm` (CG on the normal equations, two pins).
+- `remap.ts`: `takeBase` keeps copies of the set's UV-space pictures (paint `L.rt`, mask `e.rts`, `meshMaps`) and UVs on
+  the first edit; `commitUV(next, sets)` redraws from the base (`matTransfer`), then `setModel` + `buildSets(keep)` +
+  `switchSet(back)` + fill/paths refresh. `dropBase` on close.
+- `state.ts`: `UVE` (sel/locked by island key = first triangle, seams, `original`, session `start`/`undo`/`redo`, pack
+  options, `defaultGaps(res)`); saved through `core/projext.ts` (`registerProjExt`: `uvedit/original.bin`,
+  `uvedit/state.json`; `extSave`/`extLoad`/`extReset` called by project.ts and meshio.ts, each in try/catch).
+- `ui.ts`: panel `.uve-panel` (top right of r2, dragged by its head `sp.uve.pos`, folded `sp.uve.fold`), status colors
+  (`computeStatus`, 512² overlap raster), overlays (`draw2D` in `v2Scene()`, `draw3D` as a child of `modelMesh`), SVG
+  transform box `.uve-svg`, window-capture pointer/key handlers (left button only; Alt, Space and nav tools pass), `edit()`
+  = one undo step, `apply()`; closes on texture set switch, mode change, and (without touching UVs) on a new model.
+  `meshout.ts`: OBJ/MTL writer and GLB, through `deliver`. Test hooks: `__sp.UVE.t` (`act`, `select`, `undo`, …).
+
 ## Path bar, gradient snap, autosave
 
 - Paths list (`ui/pathbar.ts`, Substance-style): one `.vp-pathlist` element (pointer-events on: `.vp-bars` passes clicks
@@ -159,4 +180,4 @@ Run the server from `desktop/target/release/spserver` (build it with `cargo buil
 
 ## Open items
 
-- None right now. Possible later: sub-graph parameters chosen per setting (now every inner setting shows), exposing them as material Parameters, linked (shared) sub-graph instances.
+- None right now. Possible later: a texel density brush in the UV editor, sub-graph parameters chosen per setting (now every inner setting shows), exposing them as material Parameters, linked (shared) sub-graph instances.

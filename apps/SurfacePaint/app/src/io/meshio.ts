@@ -1,4 +1,5 @@
 import { SNAP } from './snapshots';
+import { extReset } from '../core/projext';
 import { BRAND } from '../brand';
 // Opening meshes (from a path on disk via the server, or a dropped file) and live-reloading Blender exports.
 import * as THREE from 'three';
@@ -83,6 +84,7 @@ export interface NewProjectOpts {
 }
 export async function newProjectFromMesh(md: MeshData, opts: NewProjectOpts = {}) {
   SNAP.list = []; bus.emit('snapshots');   // a new project starts without snapshots
+  extReset();
   clearHistory(); clearSets(); (S as any).palette = []; (S as any).cameras = []; bus.emit('cameras'); variantsFromJSON(null);   // a new project: no project palette, no variants
   if (opts.res && opts.res !== RES) allocResolution(opts.res);
   const wantVcol = opts.split === 'vcolor';
@@ -331,6 +333,7 @@ export async function resplitSets(mode: SplitMode) {
  *  Material Lab, so only one workspace is loaded at a time. Unsaved changes should be dealt with first. */
 export function closeProject() {
   if (!M.model) return;
+  extReset();
   clearHistory(); clearSets();
   const old = modelMesh.geometry; const empty = new THREE.BufferGeometry();
   modelMesh.geometry = empty; uvMesh.geometry = empty; depthMesh.geometry = empty; wireMesh.geometry = empty;

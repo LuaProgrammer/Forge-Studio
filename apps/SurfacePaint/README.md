@@ -129,6 +129,33 @@ corner:
 - **Overlaps**: red where islands lie on top of each other and share texels (painting there changes every overlapping
   place: fine for mirrored copies made on purpose).
 
+## Editing UVs
+
+**Edit UVs** in the 2D view's top bar opens the UV editor for the current texture set (the view switches to 2D + 3D if
+only the 3D view shows). The paint, painted masks and baked mesh maps follow every change, so you can rearrange UVs on
+a model you have already painted. Edits here clear the paint history.
+
+- **Islands are colored by what is wrong with them**: red too big (×1.5 the set's average texel density and up), blue
+  too small (×0.67 and down), yellow stretched (1.5× one way), magenta overlapping another island or outside the 0–1
+  square, orange selected, gray locked. The chips at the top count them; click one to select those islands (Shift adds).
+- **Select**: click an island (Shift adds, Ctrl toggles), drag across empty space for a box, or click the 3D model.
+  Ctrl+A selects all, Esc clears. Locked islands stay put through every action and packing.
+- **Move, scale, turn**: drag an island; the box around the selection scales from its corners and turns by its dot
+  (Shift: 15° steps). Arrange has quarter turns, flips, **Straighten** (smallest box, long side across), **Match
+  density** and **Stack similar** (copies of a part on top of each other).
+- **Pack**: Margin (pixels between islands) and Padding (pixels from the edges) at the set's texture size, defaulting
+  to 2 px at 256 up to 32 px at 4096 (padding half of that). Rotate and Match density first are optional; packing goes
+  around locked islands.
+- **Unwrap**: *Mark seams* then click or drag over the 3D model's edges (again to clear); *From UV cuts* marks the cuts
+  the UVs already have. *Unwrap* lays islands flat again cut only at seams (LSCM; the whole set gets packed),
+  *Unfold* relaxes them inside their cuts, *Auto unwrap* makes new UVs for the set with xatlas. A closed part without a
+  seam keeps its UVs and says so.
+- **Undo / Redo** inside the editor (Ctrl+Z, Ctrl+Shift+Z).
+- **Apply** (Enter) keeps the UVs. The project keeps the mesh's original UVs (and your seams) until you choose **Apply as
+  the original UVs** in the arrow menu, so **Revert to original** works across saves. The menu also saves the mesh as a
+  new OBJ or glTF file (one material per texture set) and has *Cancel*, which goes back to the UVs from before the
+  session.
+
 ## Smart materials
 
 The Smart materials group in the shelf holds layer stacks built from your library materials (worn painted metal, mossy rock, grimy tiles…). Drag one onto the model or the layer stack, or double-click it. It arrives as a folder you can open and tweak. If its masks need baked maps (curvature, ambient occlusion), SurfacePaint bakes them for you first. Right-click any folder or fill layer › **Save as smart material…** to keep your own in `Library\Custom Imports\Smart Materials`.

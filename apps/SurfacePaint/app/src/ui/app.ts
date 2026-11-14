@@ -1,5 +1,6 @@
 import { pathBar } from './pathbar';
 import { UV_CHECKS, uvCheck, setUVCheck, refreshUVCheck, placeLegend as placeUVLegend, type UVCheck } from '../viewport/uvcheck';
+import { uvEditButton } from '../uvedit';
 import { isAssetFileName, importAssetFiles, readAssetFile, pickAssetFiles } from '../library/assetfile';
 import { BRAND } from '../brand';
 // Window layout, Substance-style: menu bar, tool options bar, Properties dock + tool strip on the left,
@@ -567,13 +568,15 @@ function buildVpBars(el: HTMLElement) {
     sel.addEventListener('change', () => C.view(sel.value, which));
     return h('div.vp-bar.' + (which === '3d' ? 'v3' : 'v2'), {}, h('span.vp-tag', { text: which === '3d' ? '3D' : '2D' }), sel,
       which === '2d' ? iconBtn('frame', 'Frame the texture and straighten it (Alt + drag turns the 2D view)', () => frame2D(), 'mini') : iconBtn('frame', 'Frame the model', () => frameModel(), 'mini'),
-      which === '2d' ? uvCheckSelect() : '',
+      which === '2d' ? uvCheckSelect() : '', which === '2d' ? uvEditBtn() : '',
       which === '3d' ? glowBtn() : '', which === '3d' ? robloxBtn() : '', which === '3d' ? texPrevBtn() : '', ...navBtns(), ...(which === '3d' && S.mode === 'paint' ? [h('span.vp-sep'), ...symSnapControls()] : []));
   };
   el.append(mk('3d'), mk('2d'), dropHints());
   if (S.tool === 'path' && S.mode === 'paint' && M.model) el.append(pathBar());
   placeVpBars(el); refreshUVCheck();
 }
+/** The UV editor's button (the editor is a separate module: if it fails to load, the bar goes on without it). */
+function uvEditBtn(): HTMLElement | string { try { return uvEditButton(); } catch (e) { console.error(e); return ''; } }
 /** The 2D view's UV check overlay (seams, stretch, texel density, overlaps). */
 function uvCheckSelect() {
   const sel = h('select.sel.vp-view.uvc-sel', { 'aria-label': 'UV check', title: 'Check the UVs: seams, stretch, texel density or overlapping islands' },

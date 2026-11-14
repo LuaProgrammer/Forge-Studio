@@ -1,5 +1,6 @@
 import { PREFS } from '../core/prefs';
 import { snapshotsToZip, snapshotsFromZip } from './snapshots';
+import { extSave, extLoad } from '../core/projext';
 import { BRAND } from '../brand';
 // Project files (.sfp = zip): save/open through the server, autosave and crash recovery.
 import { warmGenerators, invalidateMeshMapEffects } from '../layers/masks';
@@ -131,6 +132,7 @@ export async function buildProjectZip(o: { snapshots?: boolean } = {}): Promise<
   };
   zip.file('project.json', JSON.stringify(doc, null, 1));
   if (o.snapshots !== false) snapshotsToZip(zip);
+  extSave(zip);
   return zip.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 3 } });
 }
 
@@ -215,6 +217,7 @@ async function openProjectBlobNow(blob: Blob, projectName: string | null) {
   clearHistory(); clearSets();
   if (doc.res !== RES) allocResolution(doc.res);
   setModel(md); buildSets(md);
+  await extLoad(zip);
   const missing: string[] = [];
   const perCh = (v: number) => Object.fromEntries(CH.map((c) => [c, v])) as Record<Ch, number>;
   const pathsIn = async (arr: any[]) => {
