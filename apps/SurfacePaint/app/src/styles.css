@@ -2077,3 +2077,6 @@ body.is-busy, body.is-busy * { cursor: progress !important; }
 .gx-open { border: 0; background: var(--accent); color: #fff; width: 18px; height: 18px; border-radius: 3px; display: inline-flex; align-items: center; justify-content: center; padding: 0; flex: none; opacity: 1 !important; }
 .gx-open:hover { filter: brightness(1.2); }
 .grad-htimg { width: 32px; height: 32px; object-fit: contain; background: #fff; border-radius: 4px; }
+.upd-notes ul { margin: 4px 0 8px 18px; padding: 0; max-height: 220px; overflow: auto; }
+.upd-notes li { margin: 2px 0; }
+.upd-notes ul { list-style: disc; }

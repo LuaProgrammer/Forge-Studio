@@ -1,3 +1,4 @@
+import { checkForUpdates } from '../io/update';
 // Window layout, Substance-style: menu bar, tool options bar, Properties dock + tool strip on the left,
 // 2D | 3D viewports in the middle, Texture Set List / Layers / Texture Set Settings on the right,
 // and an icon bar on the far right that opens the Shelf, Display settings, History and Log.
@@ -343,6 +344,7 @@ function buildMenubar(bar: HTMLElement) {
       { label: 'Command palette…', key: 'Ctrl Shift P', run: () => openPalette() },
       { label: 'Controls and shortcuts', run: shortcutsDialog },
       { label: 'Using the maps in Roblox', run: robloxHelp },
+      { label: 'Check for updates…', run: () => void checkForUpdates(true) },
       { label: 'About SurfacePaint', run: aboutDialog },
     ],
   };

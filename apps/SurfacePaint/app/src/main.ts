@@ -1,3 +1,4 @@
+import { checkForUpdates } from './io/update';
 import * as GradLive from './painting/gradlive';
 import * as SliceMod from './paths/slice';
 import * as SnapMod from './painting/snap';
@@ -91,6 +92,7 @@ async function boot() {
     const recovered = await checkRecovery();
     // the start screen is in the empty viewport; with it turned off, the New project window opens
     if (!recovered && PREFS.startScreen === false) newProjectDialog({ startup: true });
+    setTimeout(() => void checkForUpdates(), 4000);   // release builds: is a newer one out?
   }
   startWatcher();
   startAutosave(4);

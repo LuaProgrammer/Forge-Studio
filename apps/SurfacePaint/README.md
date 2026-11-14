@@ -2,6 +2,24 @@
 
 A local PBR texture painter for Roblox. It runs in your browser and keeps everything in this folder.
 
+## Download
+
+**[⬇ Download SurfacePaint (Windows)](https://github.com/LuaProgrammer/SurfacePaint/releases/latest/download/SurfacePaint.zip)**
+· [all releases](https://github.com/LuaProgrammer/SurfacePaint/releases)
+
+Unzip it anywhere and double-click **SurfacePaint.exe**. Every change to the app is published as a new build.
+
+**Updates:** SurfacePaint looks for a newer build when it starts (at most every 6 hours; turn it off in Preferences, or
+check any time with **Help › Check for updates…**). When one is out it shows what's new; to install it, close SurfacePaint
+and double-click **Update.bat** in its folder. Update.bat downloads only the app's files (and the Presets library only when
+that changed), keeps your projects, exports, settings and Custom Imports, and starts SurfacePaint again.
+
+*For the owner:* `.github/workflows/release.yml` packages every push to `main` (`tools/release.py`) as a release
+`build-N` and keeps the last 5. Friends can only download while the repository is public. To keep the code private,
+create a public repository for the releases, set the repository variable `RELEASE_REPO` (owner/name) and a secret
+`RELEASE_TOKEN` (a token with write access to it), and change the download link above. A copy from a Git checkout has
+no version file, so it does not check for updates.
+
 
 ## Desktop app (no Python, every shortcut free)
 

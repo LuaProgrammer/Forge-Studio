@@ -1,3 +1,4 @@
+import { localVersion } from '../io/update';
 // Larger dialogs: new project, open project, export, crash recovery, help.
 import { thumbnailPrefs } from '../library/previewmodelsui';
 import { S } from '../core/state';
@@ -381,8 +382,9 @@ export function libraryHelp() {
 }
 export async function aboutDialog() {
   let info: any = null; try { info = await api.info(); } catch { /* */ }
+  const ver = await localVersion();
   modal('About SurfacePaint', h('div.form', {},
-    h('p', { html: `SurfacePaint ${info ? esc(info.version) : ''} · a local PBR texture painter for Roblox.` }),
+    h('p', { html: `SurfacePaint ${info ? esc(info.version) : ''}${ver ? ` · build ${ver.build}${ver.date ? ' (' + esc(ver.date) + ')' : ''}` : ''} · a local PBR texture painter for Roblox.` }),
     info ? h('table.keys', {}, ...[['Folder', info.root], ['Library', info.library], ['Projects', info.projects], ['Exports', info.exports], ['Server', info.native ? 'Desktop app (built-in Rust server)' : 'Python ' + info.python]].map(([a, b]) => h('tr', {}, h('td', { text: a }), h('td.mono', { text: b })))) : h('p.note', { text: 'The server is not running.' }),
     h('p.note', { html: 'Uses three.js, three-mesh-bvh, xatlas and JSZip.' })), [{ label: 'Close', value: 1, primary: true }], { width: 560 });
 }
@@ -431,6 +433,7 @@ export async function preferencesDialog() {
       title: 'The size of the whole interface: text, buttons and panels (for high-resolution or small screens)' }),
     sub('Layout'),
     slider({ label: 'Tool bar height', min: 30, max: 64, step: 1, def: 40, get: () => PREFS.topbarH ?? 40, set: (v) => setPrefs({ topbarH: Math.round(v) }), fmt: (v) => Math.round(v) + ' px', title: 'The bar under the menus with the tool settings (Size, Flow…): its buttons and text grow with it' }),
+    toggleRow('Check for updates at start', () => PREFS.updateCheck !== false, (v) => setPrefs({ updateCheck: v }), 'Look for a newer SurfacePaint release when it starts (copies installed from a release only). Help › Check for updates does it any time.'),
     toggleRow('Start screen at start', () => PREFS.startScreen !== false, (v) => setPrefs({ startScreen: v }), 'Recent projects and the sample projects in the empty viewport when SurfacePaint starts. Off: the New project window opens instead.'),
    ] }, { id: 'editing', name: 'Editing', icon: 'brush', rows: () => [
     sub('History'),

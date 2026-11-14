@@ -105,6 +105,19 @@ Run the server from `desktop/target/release/spserver` (build it with `cargo buil
 - Gradient texture style: `S.grad.steps` and `S.grad.pat` {style none/halftone/hatch/dither/stipple/grain, shape (`SHAPE_IDS` circle…custom), image (data URL, ≤256 px), scale, angle, soft, width, invert, solid, map uv/model}; `setPattern` (gradlive.ts) fills `matGradTex` (shaders.ts: `uForm` is linear/radial/reflected, `uShape` the halftone dot, `pattern()`/`halftone()`); the custom picture becomes a mask in `customMask` (alpha, or the side unlike the border). UI `gradStyleRows` in properties.ts. Test hook `__sp.Grad`.
 - Gradient canvas stops: a click (no drag) on the rail or the line (`.gz-hit`) adds (`railClick`); right-click a swatch, also mid-drag (`contextmenu` listener in `stopDrag`), opens its picker.
 
+## Releases and updates
+
+- `.github/workflows/release.yml` → `tools/release.py` on every push to main: release `build-<run_number>` with
+  `SurfacePaint.zip` (full), `SurfacePaint-update.zip` (no `Library/Presets`, `Library/Custom Imports`, `Projects`),
+  `manifest.json` ({build, sha, repo, presets tree sha, files: git blob shas, notes = commit subjects since the previous
+  release}); both zips carry `app/dist/version.json` + `manifest.json` (gitignored, never committed). `RELEASE_REPO` /
+  `RELEASE_TOKEN` publish elsewhere. Commit subjects are the users' "What's new", so write them for people.
+- App: `io/update.ts` (`localVersion` reads `/app/version.json`; none = Git copy, no checks; `checkForUpdates(manual)`,
+  start-up check in main.ts every 6 h unless `PREFS.updateCheck` is off, `sp.update.skip`); Help › Check for updates…;
+  About shows the build. Installing: `Update.bat` (one line, it may be replaced while running) → `server/update.ps1`
+  (ASCII only, PowerShell 5.1: waits for SurfacePaint.exe to close, robocopy, Presets /MIR only when their tree changed,
+  deletes files the old manifest had and the new lacks, restarts the app).
+
 ## Open items
 
 - None right now. Possible later: sub-graph parameters chosen per setting (now every inner setting shows), exposing them as material Parameters, linked (shared) sub-graph instances.

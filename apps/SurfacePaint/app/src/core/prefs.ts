@@ -44,6 +44,8 @@ export const PREFS = {
   loopAngle: 0,
   /** The start screen (recent projects, samples) in the empty viewport at start; off: the New project window opens. */
   startScreen: true,
+  /** Look for a newer release at start (release builds only; at most every 6 hours). */
+  updateCheck: true,
   // symmetry display
   symColor: '#4f8fe6', symPlane: true, symInter: true, symAxis: true, symHandles: true, symHideCursors: false, symGizmo: 14,
 };
