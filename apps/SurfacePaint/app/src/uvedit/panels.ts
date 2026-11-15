@@ -8,7 +8,8 @@ import { icon } from '../ui/icons';
 import { toast } from '../ui/toast';
 import { slider, toggleRow, seg, section, showMenu, tips, keyRows, note } from '../ui/widgets';
 import { UVE, type UVTool } from './state';
-import { uiHooks, act, closeUVEditor, session, setTool, setView, RAMPS, type Action } from './ui';
+import { uiHooks, act, closeUVEditor, session, setTool, setView, setBg, RAMPS, type Action } from './ui';
+import type { UVBg } from './state';
 import { saveMeshAs } from './meshout';
 
 const safe = (run: () => any) => () => { try { const r = run(); if (r?.catch) r.catch((e: any) => toast(String(e?.message || e), 'bad')); } catch (e: any) { toast(String(e?.message || e), 'bad'); } };
@@ -87,6 +88,14 @@ function renderTools() {
 }
 
 // ---------------------------------------------------------------- left: UV status
+const CHK = (a: string, b: string) => `conic-gradient(${a} 25%, ${b} 0 50%, ${a} 0 75%, ${b} 0) 0 0 / 8px 8px`;
+const BGS: { id: UVBg; title: string; css: string }[] = [
+  { id: 'texture', title: 'The painted texture', css: 'linear-gradient(135deg, #6a8fd0, #c98b5a)' },
+  { id: 'dark', title: 'Dark checkers', css: CHK('#1c1c1c', '#2b2b2b') },
+  { id: 'light', title: 'Light checkers', css: CHK('#ffffff', '#cccccc') },
+  { id: 'gray', title: 'Dark gray', css: '#333' },
+  { id: 'white', title: 'White', css: '#fff' },
+];
 export const infoEl = h('div.uvp');
 function legendBar(stops: number[][], l: string, r: string) {
   const css = stops.map((s, i) => `rgb(${s.map((v) => Math.round(v * 255)).join(',')}) ${Math.round((i / (stops.length - 1)) * 100)}%`).join(',');
@@ -115,6 +124,7 @@ function renderInfo() {
     section('Show', [
       seg([{ v: 'status', l: 'Problems', title: 'Islands colored by what is wrong with them' }, { v: 'stretch', l: 'Stretch', title: 'Each triangle by how much it is squashed one way, on the model too' }, { v: 'density', l: 'Density', title: 'Each triangle by texels per model unit against the average, on the model too' }, { v: 'plain', l: 'None', title: 'Only the selection' }], () => UVE.view, (v) => setView(v)),
       UVE.view === 'stretch' ? legendBar(RAMPS.stretch, 'none', '3× and more') : UVE.view === 'density' ? legendBar(RAMPS.density, '¼× (blurrier)', '4× (sharper)') : null,
+      h('div.uve-bgrow', {}, h('span.dim', { text: 'Background' }), ...BGS.map((g) => h('button.uve-bg' + (UVE.bg === g.id ? '.on' : ''), { type: 'button', title: g.title, 'aria-pressed': String(UVE.bg === g.id), onclick: () => setBg(g.id) }, h('i', { style: { background: g.css } })))),
       h('div.uve-chips', {},
         chip('big', 'Too big', C.big, st?.big.size || 0, 'More texels per model unit than the average (×1.5 and up): sharper than the rest'),
         chip('small', 'Too small', C.small, st?.small.size || 0, 'Fewer texels per model unit than the average (×0.67 and down): blurrier than the rest'),

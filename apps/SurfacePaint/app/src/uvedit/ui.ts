@@ -7,6 +7,8 @@ import { bus } from '../util';
 import { S, toolLock, liveHooks } from '../core/state';
 import { M } from '../core/model';
 import { RES, requestRender, modelMesh } from '../core/core';
+import { mat2D } from '../gl/shaders';
+import { BG_IDS, type UVBg } from './state';
 import { TS } from '../layers/sets';
 import { clearHistory } from '../core/history';
 import { v2Scene, viewRects, screenToUV, uvToScreen, setViewMode, nav } from '../viewport/viewport';
@@ -125,7 +127,7 @@ function draw2D() {
     for (const t of I.tris) { const c = heatOn && !sel ? heat(t - r0)! : ci || [0, 0, 0]; for (let k = 0; k < 3; k++) { pos.push(U[t * 6 + k * 2], U[t * 6 + k * 2 + 1], 0); col.push(c[0], c[1], c[2]); } }
   });
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  fill2 = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: heatOn ? 0.7 : 0.38, depthTest: false, depthWrite: false, side: THREE.DoubleSide }));
+  fill2 = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: heatOn ? 0.7 : UVE.bg === 'light' || UVE.bg === 'white' ? 0.6 : 0.38, depthTest: false, depthWrite: false, side: THREE.DoubleSide }));
   o2 = new THREE.Group(); if (UVE.view !== 'plain' || UVE.sel.size || UVE.locked.size) o2.add(fill2);
   // seams in UV (red)
   const { vid } = welded(md.pos); const sl: number[] = []; const r = range();
@@ -519,6 +521,9 @@ function seamsFromCuts() {
   addSeams(keys, 'along the UV cuts');
 }
 export function setTool(t: typeof UVE.tool) { UVE.tool = t; renderPanel(); drawBox(); }
+/** The 2D view's background (only while UV Editing is open; painting always shows the texture). */
+function applyBg() { mat2D.uniforms.uBg.value = UVE.on ? BG_IDS.indexOf(UVE.bg) : 0; requestRender(); }
+export function setBg(b: UVBg) { UVE.bg = b; try { localStorage.setItem('sp.uve.bg', b); } catch { /* */ } applyBg(); draw2D(); renderPanel(); }
 export function setView(v: typeof UVE.view) { UVE.view = v; draw2D(); draw3D(); renderPanel(); }
 
 // ---------------------------------------------------------------- keys
@@ -558,7 +563,7 @@ export function openUVEditor() {
   UVE.on = true; UVE.start = md.uv.slice(); UVE.undo = []; UVE.redo = []; UVE.sel.clear();
   const g = defaultGaps(TS.sets[TS.cur]?.res || RES); UVE.margin = g.margin; UVE.padding = g.padding;
   if (UVE.original && UVE.original.length !== md.uv.length) UVE.original = null;
-  document.body.classList.add('uv-on'); setDockApp('uv');
+  document.body.classList.add('uv-on'); setDockApp('uv'); applyBg();
   lockTools(true);
   rebuild();
   svg = document.createElementNS(NS, 'svg') as SVGSVGElement; svg.classList.add('uve-svg'); document.body.appendChild(svg);
@@ -589,7 +594,7 @@ function lockTools(on: boolean) {
 }
 /** Leave without touching the UVs (also when the mesh went away or was replaced). */
 function shut() {
-  UVE.on = false; drag = null; live = null; boxRect = null;
+  UVE.on = false; drag = null; live = null; boxRect = null; applyBg();
   document.body.classList.remove('uv-on'); try { setDockApp('main'); } catch { /* */ }
   if (toolLock.on) lockTools(false);
   window.removeEventListener('pointerdown', onDown, true); window.removeEventListener('keydown', onKey, true);
@@ -612,4 +617,4 @@ export const session = {
   get topo() { return topo; }, get status() { return status; }, selIslands, targets, undo, redo, select, selectProblem, revertOriginal,
   islandCount: () => topo?.islands.length || 0, keyOf, COL,
 };
-export const _test = { baseInfo, setTool, setView, fixStretch: () => act('fix'), get topo() { return topo; }, get status() { return status; }, act, edit, undo, redo, select, revertOriginal, seamsFromCuts };
+export const _test = { baseInfo, setTool, setView, setBg, fixStretch: () => act('fix'), get topo() { return topo; }, get status() { return status; }, act, edit, undo, redo, select, revertOriginal, seamsFromCuts };

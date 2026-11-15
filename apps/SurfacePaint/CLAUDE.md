@@ -195,7 +195,7 @@ Run the server from `desktop/target/release/spserver` (build it with `cargo buil
   closed charts), `unfold`, `fixStretch`, `repackOverlaps`/`makeRoom`, `rebind` on texture set switch, `openUVEditor`
   (`setDockApp('uv')`, `lockTools`), `shut`. `uiHooks.render` is set by `panels.ts` (UV tools, UV status, strip, tool
   bar with the upward Apply menu). `remap.ts`, `state.ts` (+ `tool`, `view`, `arap`, `sharpDeg`, `maxCuts`, `goal`),
-  `meshout.ts` as before; project data through `core/projext.ts`. Test hooks: `__sp.UVE.t` (`act`, `select`, `setTool`,
+  `meshout.ts` as before; background `UVE.bg` (`sp.uve.bg`; `applyBg` sets `mat2D.uBg` 1–4 only while open, screen-space 8 px checkers in the shader, swatches `.uve-bg` in the UV status panel); project data through `core/projext.ts`. Test hooks: `__sp.UVE.t` (`act`, `select`, `setTool`,
   `setView`, `edit`, …), `__sp.UVE.SOLVE`.
 - Speed (78k-triangle head, software GL): Unwrap with ARAP ≈ 6 s, LSCM only ≈ 9 s; most UV edits under a second.
 

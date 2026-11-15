@@ -1218,13 +1218,19 @@ hideInShader(matInspect);
 // 2D texture view
 export const mat2D = new THREE.ShaderMaterial({
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
-  fragmentShader: `uniform sampler2D uTex, uMask; uniform int uMode; uniform float uChecker, uPix, uGrid; varying vec2 vUv;
+  fragmentShader: `uniform sampler2D uTex, uMask; uniform int uMode, uBg; uniform float uChecker, uPix, uGrid; varying vec2 vUv;
   void main(){
     // pixel view: each texel drawn as a flat square, with the texel grid once a texel is big enough on screen
     vec2 sz = vec2(textureSize(uTex, 0)); vec2 tc = vUv*sz; vec2 uv = uPix > 0.5 ? (floor(tc) + 0.5)/sz : vUv;
     vec3 c = uMode==1 ? vec3(textureLod(uTex,uv,0.0).r) : textureLod(uTex,uv,0.0).rgb;
     if(uMode==3){ vec2 g = floor(vUv*16.0); c = mix(vec3(0.16,0.17,0.2), vec3(0.82,0.83,0.86), mod(g.x+g.y,2.0)); }
     float m = texture2D(uMask,vUv).r;
+    // UV Editing's background in place of the texture (Photoshop-style: checkers a fixed size on screen)
+    if(uBg > 0){
+      float k = mod(floor(gl_FragCoord.x/8.0) + floor(gl_FragCoord.y/8.0), 2.0);
+      c = uBg == 1 ? mix(vec3(0.11), vec3(0.17), k) : uBg == 2 ? mix(vec3(1.0), vec3(0.8), k) : uBg == 3 ? vec3(0.2) : vec3(1.0);
+      m = 1.0;
+    }
     vec3 o = mix(c*0.3+vec3(0.02), c, m);
     if(uPix > 0.5 && uGrid > 0.5){
       vec2 fw = fwidth(tc); float px = 1.0/max(max(fw.x, fw.y), 1e-6);   // screen pixels per texel
@@ -1233,7 +1239,7 @@ export const mat2D = new THREE.ShaderMaterial({
     }
     gl_FragColor = vec4(o, 1.0);
   }`,
-  uniforms: { uTex: { value: null }, uMask: { value: null }, uMode: { value: 0 }, uChecker: { value: 0 }, uPix: { value: 0 }, uGrid: { value: 1 } }, depthTest: false,
+  uniforms: { uTex: { value: null }, uMask: { value: null }, uMode: { value: 0 }, uBg: { value: 0 }, uChecker: { value: 0 }, uPix: { value: 0 }, uGrid: { value: 1 } }, depthTest: false,
 });
 
 // ---------------------------------------------------------------- decals

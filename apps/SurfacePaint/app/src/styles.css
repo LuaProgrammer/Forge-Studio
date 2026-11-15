@@ -2167,3 +2167,9 @@ body.uv-on .vp-drophint { display: none !important; }
 .vp-selchip button { width: 18px; height: 18px; border: 0; border-radius: 9px; background: none; color: #fff; display: grid; place-items: center; }
 .vp-selchip button:hover { background: #ffffff2a; }
 .vp-px { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.uve-bgrow { display: flex; align-items: center; gap: 5px; margin-bottom: 2px; }
+.uve-bgrow > span { flex: 1; }
+.uve-bg { width: 26px; height: 22px; padding: 2px; border: 1px solid var(--line-2); border-radius: var(--r); background: var(--field); }
+.uve-bg i { display: block; width: 100%; height: 100%; border-radius: 2px; }
+.uve-bg:hover { border-color: var(--muted); }
+.uve-bg.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }

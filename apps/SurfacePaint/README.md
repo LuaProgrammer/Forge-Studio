@@ -166,7 +166,8 @@ texture sets keeps you in it, on the new set.
   undo and redo inside the workspace.
 - **UV status**: *Show* colors the islands by **Problems** (red too big, blue too small, yellow stretched, magenta
   overlapping or outside the square, orange selected, gray locked), or each triangle by **Stretch** or **Density**, on
-  the model too. Click a problem chip to select those islands. Stretch counts both squashing one way and parts of an
+  the model too. Click a problem chip to select those islands. *Background* swaps the painted texture behind the UVs for dark
+  or light checkers, dark gray or white, like Photoshop's canvas (remembered; painting always shows the texture). Stretch counts both squashing one way and parts of an
   island that are bigger or smaller than the rest of it.
 - **Fix**: **Fix stretch** lays the stretched islands (or the selected ones) flat again keeping their size; an island
   still past the *Stretch goal* gets a seam from its worst spot to its border and is laid flat again (up to *Most new
