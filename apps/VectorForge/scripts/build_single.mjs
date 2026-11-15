@@ -1,0 +1,30 @@
+// Builds VectorForge.html: the whole app (JS + CSS + icon) in one file that opens with a double-click,
+// no server needed. Runs from file://, so there is no service worker and no OPFS autosave there
+// (Save downloads a .vforge file instead); everything else works the same.
+import { build } from 'vite';
+import { readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const outDir = join(root, 'node_modules/.vf-single');
+const res = await build({
+  root, logLevel: 'warn', configFile: false, base: './',
+  build: { outDir, emptyOutDir: true, write: false, target: 'es2022', assetsInlineLimit: 1e9, cssCodeSplit: false, modulePreload: false,
+    rollupOptions: { output: { codeSplitting: false } } },
+});
+const out = (Array.isArray(res) ? res[0] : res).output;
+const js = out.filter((o) => o.type === 'chunk').map((o) => o.code).join('\n');
+const css = out.filter((o) => o.type === 'asset' && o.fileName.endsWith('.css')).map((o) => String(o.source)).join('\n');
+const icon = 'data:image/svg+xml,' + encodeURIComponent(readFileSync(join(root, 'public/icons/favicon.svg'), 'utf8'));
+const html = `<!doctype html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#3e3e3e"><title>VectorForge</title><link rel="icon" href="${icon}">
+<style>${css}</style></head>
+<body><div id="app"></div>
+<script type="module">${js.replace(/<\/script/gi, '<\\/script')}</script>
+</body></html>
+`;
+writeFileSync(join(root, 'VectorForge.html'), html);
+rmSync(outDir, { recursive: true, force: true });
+console.log(`VectorForge.html written (${(html.length / 1024).toFixed(0)} KB)`);

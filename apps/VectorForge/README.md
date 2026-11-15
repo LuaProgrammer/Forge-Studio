@@ -4,9 +4,15 @@ An offline-first PWA for designing **2D vector art and game UI**: Roblox UI, HUD
 It has **Inkscape's controls**, **Illustrator's tools and workspace** (gray panels, tool flyouts, control bar, docked
 panel groups, Live Corners, Pathfinder) and **SurfacePaint-style themes**.
 
+**Just want to use it?** Double-click **`VectorForge.html`**. It's the whole app in one file and needs nothing installed.
+Opened from disk, the browser doesn't allow offline install or autosave to browser storage, so **Save** downloads a `.vforge` file instead.
+For the full PWA (installable, autosave), run **`start.bat`** (needs Node.js) or host `dist/`.
+`index.html` is only the developer entry: it stays blank unless the dev server runs it.
+
 ```
 npm install
 npm run dev          # http://localhost:5173
+npm run build:single # rebuilds VectorForge.html
 npm run build        # typecheck + production build with service worker → dist/
 npm test             # unit tests (geometry, live corners, pathfinder, snapping, Inkscape SVG I/O, keymap)
 npm run wasm         # optional: build the Rust geometry engine (see below)
