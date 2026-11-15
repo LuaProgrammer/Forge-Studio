@@ -17,6 +17,19 @@ export function hideInMaterial(m: THREE.Material) {
   m.onBeforeCompile = (sh, r) => { prev.call(m, sh, r); Object.assign(sh.uniforms, HIDE_U); sh.vertexShader = hideVS(sh.vertexShader); sh.fragmentShader = hideFS(sh.fragmentShader); };
   const key = m.customProgramCacheKey.bind(m); m.customProgramCacheKey = () => key() + '|hide';
 }
+/** Pixel view: the 3D view's materials read each map at its texel centers (crisp texels, for pixel art). */
+export const PIX_U = { uPixView: { value: 0 } };
+const PIX_CHUNKS = ['map_fragment', 'roughnessmap_fragment', 'metalnessmap_fragment', 'normal_fragment_maps', 'emissivemap_fragment'];
+export function pixelInMaterial(m: THREE.Material) {
+  const prev = m.onBeforeCompile;
+  m.onBeforeCompile = (sh, r) => {
+    prev.call(m, sh, r); Object.assign(sh.uniforms, PIX_U);
+    let fs = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uPixView;\nvec2 pxq(vec2 uv, vec2 sz){ return uPixView > 0.5 ? (floor(uv*sz) + 0.5)/sz : uv; }');
+    for (const c of PIX_CHUNKS) fs = fs.replace(`#include <${c}>`, (THREE.ShaderChunk as any)[c].replace(/texture2D\(\s*(\w+),\s*(v\w+Uv)\s*\)/g, 'texture2D( $1, pxq( $2, vec2( textureSize( $1, 0 ) ) ) )'));
+    sh.fragmentShader = fs;
+  };
+  const key = m.customProgramCacheKey.bind(m); m.customProgramCacheKey = () => key() + '|pix';
+}
 function hideInShader(m: THREE.ShaderMaterial) { m.vertexShader = hideVS(m.vertexShader); m.fragmentShader = hideFS(m.fragmentShader); Object.assign(m.uniforms, HIDE_U); }
 
 export const GLSL_SRGB = /* glsl */`
@@ -127,7 +140,7 @@ ${EDGE_GLSL}
 ${NRM ? `#define NRM 1
 uniform int uNMode; uniform sampler2D uNTex; uniform float uNStr, uNSunk, uNFlipG; varying vec4 vTan;` : ''}
 uniform vec4 uDabs[${MAXD}]; uniform vec4 uDabN[${MAXD}]; uniform vec4 uDabT[${MAXD}]; uniform int uCount;
-uniform vec2 uShape; uniform float uTolAbs; uniform mat4 uRefl, uMV, uProj; uniform sampler2D uDepth, uAlpha, uGeoFlags, uScr; uniform float uUseDepth, uBias, uFar, uHard, uWrap, uUseAlpha, uAlphaA, uHasGeo, uScrOn, uScrScale, uScrAsp, uScrInv;
+uniform vec2 uShape; uniform float uTolAbs, uPix; uniform mat4 uRefl, uMV, uProj; uniform sampler2D uDepth, uAlpha, uGeoFlags, uScr; uniform float uUseDepth, uBias, uFar, uHard, uWrap, uUseAlpha, uAlphaA, uHasGeo, uScrOn, uScrScale, uScrAsp, uScrInv;
 varying vec3 vPos; varying vec3 vNrm; varying float vPart; varying vec2 vUv;
 void main(){
   // geometry mask: this triangle belongs to a mesh part the layer hides
@@ -181,6 +194,7 @@ void main(){
       if(d>=1.0) continue;
       f = 1.0 - smoothstep(uHard, 1.0, d);
     }
+    if(uPix > 0.5) f = step(0.5, f);   // pixel brush: hard texels, no soft edge
     inv *= 1.0 - f*uDabN[i].w;
 #ifdef NRM
     {
@@ -233,7 +247,7 @@ const dabUniforms = () => ({
   uDabs: { value: dabArr }, uDabN: { value: dabNArr }, uDabT: { value: dabTArr }, uCount: { value: 0 }, uRefl: { value: new THREE.Matrix4() }, uTolAbs: { value: 0 }, uShape: { value: new THREE.Vector2(1, 0) },
   uMV: { value: new THREE.Matrix4() }, uProj: { value: new THREE.Matrix4() }, uDepth: { value: null }, uAlpha: { value: null },
   uUseDepth: { value: 0 }, uUseAlpha: { value: 0 }, uAlphaA: { value: 0 }, uBias: { value: 0.01 }, uFar: { value: 100 }, uHard: { value: 0.5 }, uWrap: { value: -0.5 },
-  ...edgeUniforms(), uGeoFlags: { value: null }, uHasGeo: { value: 0 }, uScr: { value: null }, uScrOn: { value: 0 }, uScrScale: { value: 4 }, uScrAsp: { value: 1 }, uScrInv: { value: 0 },
+  ...edgeUniforms(), uPix: { value: 0 }, uGeoFlags: { value: null }, uHasGeo: { value: 0 }, uScr: { value: null }, uScrOn: { value: 0 }, uScrScale: { value: 4 }, uScrAsp: { value: 1 }, uScrInv: { value: 0 },
 });
 export const matDab = uvMat(DAB_FS(false), dabUniforms(), ACCUM, VS_UV_P);
 /** The brush's Normal channel "from the shape": the whole stroke's coverage as a height, its slope in texture space
@@ -495,19 +509,28 @@ void main(){
 // 2D-view painting: round dabs placed directly in UV space
 export const MAXD2 = 32;
 export const dab2Arr = Array.from({ length: MAXD2 }, () => new THREE.Vector4());
+/** Per 2D dab: a 2×2 map into the stamp's own frame (a copy carried across a seam is turned / flipped) and the UV
+ *  island it may paint on (0 = anywhere), checked against the island map uIsl. */
+export const dab2M = Array.from({ length: MAXD2 }, () => new THREE.Vector4(1, 0, 0, 1));
+export const dab2I = new Array(MAXD2).fill(0);
 /** Dabs painted in the 2D view (in the UV square). With NRM: a normal-map picture over each stamp, turned with it; the
  *  UV axes are the tangent-space axes, so its normal only turns with the stamp (premultiplied, coverage in alpha). */
 const DAB2D_FS = (NRM: boolean) => `${EDGE_GLSL}
-uniform vec4 uD[${MAXD2}]; uniform int uCount; uniform float uHard; uniform sampler2D uAlpha; uniform float uUseAlpha, uAlphaA; uniform vec3 uShape; varying vec2 vUv;
+uniform vec4 uD[${MAXD2}]; uniform vec4 uDM[${MAXD2}]; uniform float uDI[${MAXD2}]; uniform int uCount; uniform float uHard, uPix, uUseIsl; uniform sampler2D uAlpha, uIsl; uniform float uUseAlpha, uAlphaA; uniform vec3 uShape; varying vec2 vUv;
 ${NRM ? 'uniform sampler2D uNTex; uniform float uNStr, uNFlipG;' : ''}
 void main(){
   float inv = 1.0; float cs = cos(uShape.z), sn = sin(uShape.z);
   ${NRM ? 'vec3 nacc = vec3(0.0); float aacc = 0.0;' : ''}
+  float isl = 0.0;
+  if(uUseIsl > 0.5){ vec4 ic = texture2D(uIsl, vUv); isl = floor(ic.r*255.0 + 0.5) + floor(ic.g*255.0 + 0.5)*256.0 + floor(ic.b*255.0 + 0.5)*65536.0; }
   for(int i=0;i<${MAXD2};i++){ if(i>=uCount) break;
+    if(uUseIsl > 0.5 && uDI[i] > 0.5 && abs(isl - uDI[i]) > 0.5) continue;   // this dab stays on its island
     vec2 q = (vUv - uD[i].xy)/uD[i].z; float f;
+    q = mat2(uDM[i].x, uDM[i].z, uDM[i].y, uDM[i].w) * q;
     q = vec2(cs*q.x + sn*q.y, -sn*q.x + cs*q.y); q.x -= uShape.y*q.y; q.x /= uShape.x;
     if(uUseAlpha>0.5){ if(abs(q.x)>1.0||abs(q.y)>1.0) continue; vec4 a = texture2D(uAlpha, q*0.5+0.5); f = uAlphaA>0.5 ? a.a : dot(a.rgb, vec3(0.333)); }
     else { float d = length(q); if(d>=1.0) continue; f = 1.0 - smoothstep(uHard, 1.0, d); }
+    if(uPix > 0.5) f = step(0.5, f);
     inv *= 1.0 - f*uD[i].w;
     ${NRM ? `{
       vec4 m = texture2D(uNTex, clamp(q*0.5+0.5, 0.0, 1.0)); vec3 nd = m.xyz*2.0 - 1.0; if(uNFlipG > 0.5) nd.y = -nd.y;
@@ -520,7 +543,7 @@ void main(){
   float a = 1.0-inv; if(uEdgeOn > 0.5) a *= edgeK(vUv); if(a<=0.0) discard;
   ${NRM ? 'if(aacc < 0.004) discard; gl_FragColor = vec4(normalize(nacc)*0.5 + 0.5, aacc);' : 'gl_FragColor = vec4(a);'}
 }`;
-const dab2DUniforms = () => ({ ...edgeUniforms(), uD: { value: dab2Arr }, uCount: { value: 0 }, uHard: { value: 0.5 }, uAlpha: { value: null }, uUseAlpha: { value: 0 }, uAlphaA: { value: 0 }, uShape: { value: new THREE.Vector3(1, 0, 0) } });
+const dab2DUniforms = () => ({ ...edgeUniforms(), uD: { value: dab2Arr }, uDM: { value: dab2M }, uDI: { value: dab2I }, uPix: { value: 0 }, uUseIsl: { value: 0 }, uIsl: { value: null }, uCount: { value: 0 }, uHard: { value: 0.5 }, uAlpha: { value: null }, uUseAlpha: { value: 0 }, uAlphaA: { value: 0 }, uShape: { value: new THREE.Vector3(1, 0, 0) } });
 export const matDab2D = passMat(DAB2D_FS(false), dab2DUniforms(), ACCUM);
 export const matDab2DN = passMat(DAB2D_FS(true), { ...dab2DUniforms(), uNTex: { value: null }, uNStr: { value: 1 }, uNFlipG: { value: 0 } }, {
   blending: THREE.CustomBlending, blendEquation: THREE.AddEquation,
@@ -1195,14 +1218,22 @@ hideInShader(matInspect);
 // 2D texture view
 export const mat2D = new THREE.ShaderMaterial({
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
-  fragmentShader: `uniform sampler2D uTex, uMask; uniform int uMode; uniform float uChecker; varying vec2 vUv;
+  fragmentShader: `uniform sampler2D uTex, uMask; uniform int uMode; uniform float uChecker, uPix, uGrid; varying vec2 vUv;
   void main(){
-    vec3 c = uMode==1 ? vec3(textureLod(uTex,vUv,0.0).r) : textureLod(uTex,vUv,0.0).rgb;
+    // pixel view: each texel drawn as a flat square, with the texel grid once a texel is big enough on screen
+    vec2 sz = vec2(textureSize(uTex, 0)); vec2 tc = vUv*sz; vec2 uv = uPix > 0.5 ? (floor(tc) + 0.5)/sz : vUv;
+    vec3 c = uMode==1 ? vec3(textureLod(uTex,uv,0.0).r) : textureLod(uTex,uv,0.0).rgb;
     if(uMode==3){ vec2 g = floor(vUv*16.0); c = mix(vec3(0.16,0.17,0.2), vec3(0.82,0.83,0.86), mod(g.x+g.y,2.0)); }
     float m = texture2D(uMask,vUv).r;
-    gl_FragColor = vec4(mix(c*0.3+vec3(0.02), c, m), 1.0);
+    vec3 o = mix(c*0.3+vec3(0.02), c, m);
+    if(uPix > 0.5 && uGrid > 0.5){
+      vec2 fw = fwidth(tc); float px = 1.0/max(max(fw.x, fw.y), 1e-6);   // screen pixels per texel
+      vec2 e = abs(fract(tc + 0.5) - 0.5)/max(fw, vec2(1e-6)); float line = 1.0 - clamp(min(e.x, e.y), 0.0, 1.0);
+      float l = dot(o, vec3(0.333)); o = mix(o, l > 0.5 ? o*0.45 : o*0.6 + 0.3, line*smoothstep(3.5, 7.0, px)*0.8);
+    }
+    gl_FragColor = vec4(o, 1.0);
   }`,
-  uniforms: { uTex: { value: null }, uMask: { value: null }, uMode: { value: 0 }, uChecker: { value: 0 } }, depthTest: false,
+  uniforms: { uTex: { value: null }, uMask: { value: null }, uMode: { value: 0 }, uChecker: { value: 0 }, uPix: { value: 0 }, uGrid: { value: 1 } }, depthTest: false,
 });
 
 // ---------------------------------------------------------------- decals

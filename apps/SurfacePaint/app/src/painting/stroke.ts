@@ -4,7 +4,9 @@ import { S, Ch, PAINT_CH, activeLayer, activeEffect, Layer, MaskEffect, PaintLay
 import { TS } from '../layers/sets';
 import { G, RES, view, modelMesh, modelGroup, uvMesh, subsetMesh, depthScene, depthMesh, markDirty, requestRender, layerRT, meshMaps } from '../core/core';
 import { renderer, makeRT, renderUV, pass, readRT, FLOAT_OK, RT, HF } from '../gl/gpu';
-import { matDab2D, MAXD2, dab2Arr, matStencilUV, matSmudge, matCopy, matDilate } from '../gl/shaders';
+import { islandMap, islandAt, seamCopies } from './uvislands';
+import { clampToSelection } from './selection';
+import { matDab2D, MAXD2, dab2Arr, dab2M, dab2I, matStencilUV, matSmudge, matCopy, matDilate } from '../gl/shaders';
 import { matDabN, matCovNormal, matDab2DN } from '../gl/shaders';
 import { matDab, matCommit, matDepth, matSolidUV, matColorSim, matPickA, matPick, MAXD, dabArr, dabNArr, dabTArr, matMask, uvMat, ACCUM } from '../gl/shaders';
 import { M, modelScale, ensureAdjacency } from '../core/model';
@@ -47,7 +49,9 @@ interface LiveStroke {
   values: Record<string, number[]>; opacity: number; variants: THREE.Matrix4[]; useDepth: boolean; pending: Dab[]; any: boolean;
   alpha: THREE.Texture | null; alphaA: boolean;
   effect: MaskEffect | null; maskValue: number; holder: Record<string, RT | undefined>;
-  pending2: { u: number; v: number; r: number; f: number }[];
+  pending2: { u: number; v: number; r: number; f: number; m?: [number, number, number, number]; isl?: number }[];
+  /** 2D view: the UV island the stroke started on (for “Start island only”). */
+  isl0?: number;
   /** Stroke value from textures (projection, clone): mode per key (see srcVal in the shaders), shared offset. */
   src?: { mode: Record<string, number>; tex: Record<string, THREE.Texture | null>; off: THREE.Vector2; needOff: boolean; owned: RT[] };
   /** The brush's Normal channel: the stroke's normals are painted into G.strokeN alongside its coverage. */
@@ -219,8 +223,10 @@ export function flushDabs() {
     u2.uUseAlpha.value = st.alpha ? 1 : 0; u2.uAlpha.value = st.alpha; u2.uAlphaA.value = st.alphaA ? 1 : 0;
     for (let i = 0; i < st.pending2.length; i += MAXD2) {
       const batch = st.pending2.slice(i, i + MAXD2);
-      batch.forEach((d, j) => dab2Arr[j].set(d.u, d.v, d.r, d.f));
-      u2.uCount.value = batch.length;
+      let anyIsl = false;
+      batch.forEach((d, j) => { dab2Arr[j].set(d.u, d.v, d.r, d.f); const m = d.m; if (m) dab2M[j].set(m[0], m[1], m[2], m[3]); else dab2M[j].set(1, 0, 0, 1); dab2I[j] = d.isl || 0; if (d.isl) anyIsl = true; });
+      u2.uCount.value = batch.length; u2.uPix.value = S.brush.pixel ? 1 : 0;
+      const im = anyIsl ? islandMap() : null; u2.uUseIsl.value = im ? 1 : 0; u2.uIsl.value = im ? im.rt.texture : null;
       const ac = renderer.autoClear; renderer.autoClear = false; pass(matDab2D, G.stroke);
       // a normal-map picture: the same stamps paint their normals (the shape mode works from the coverage, below)
       const nt = st.nrm && strokeN && S.brush.nrm.mode === 'image' ? nrmTex() : null;
@@ -228,12 +234,13 @@ export function flushDabs() {
       renderer.autoClear = ac;
     }
     st.pending2.length = 0; st.any = true;
+    clampToSelection(G.stroke);
   }
   if (st.pending.length) {
     const u = matDab.uniforms; const cam = view.camera;
     cam.updateMatrixWorld();
     u.uProj.value.copy(cam.projectionMatrix); u.uFar.value = cam.far; u.uUseDepth.value = st.useDepth ? 1 : 0;
-    u.uBias.value = (0.012 * 1.6) / cam.far; u.uHard.value = Math.min(0.97, S.brush.hardness);
+    u.uBias.value = (0.012 * 1.6) / cam.far; u.uHard.value = Math.min(0.97, S.brush.hardness); u.uPix.value = S.brush.pixel ? 1 : 0;
     u.uWrap.value = Math.cos(THREE.MathUtils.degToRad(S.brush.wrap));
     u.uUseAlpha.value = st.alpha ? 1 : 0; u.uAlpha.value = st.alpha; u.uAlphaA.value = st.alphaA ? 1 : 0;
     u.uShape.value.set(Math.max(0.02, S.brush.stretch ?? 1), S.brush.skew ?? 0);
@@ -275,9 +282,9 @@ export function flushDabs() {
         }
       }
     });
-    st.pending.length = 0; st.any = true;
+    st.pending.length = 0; st.any = true; clampToSelection(G.stroke);
   }
-  if (S.brush.seamPad && !st.smudge) padSeams();
+  if (S.brush.seamPad && !st.smudge && !S.brush.pixel) padSeams();   // (the pixel brush keeps hard texels)
   // normal detail from the shape: from the whole stroke so far (one smooth bevel, not a bump per dab)
   if (st.nrm && strokeN && S.brush.nrm.mode !== 'image') {
     const nb = S.brush.nrm; const u = matCovNormal.uniforms; u.uStroke.value = G.stroke.texture; u.uTexel.value.set(1 / RES, 1 / RES);
@@ -404,6 +411,7 @@ export function endStroke(label?: string) {
     pushHistory(e as any); markDirty(st.chs); return;
   }
   if (st.src?.needOff === false && S.tool === 'clone') PT.cloneOff = st.src.off.clone();
+  clampToSelection(G.stroke);   // fills and gradients write the buffer directly: keep them inside the selection too
   const e = { type: 'pixels' as const, layer: L, holder: st.holder, effect: st.effect || undefined, rts: {} as Record<string, RT>, label: label || (st.mode === 'erase' ? 'erase' : st.effect ? 'paint mask' : 'stroke') };
   const u = matCommit.uniforms; u.uStroke.value = G.stroke.texture; u.uOpacity.value = st.opacity; u.uMode.value = st.modeCode;
   // geometry mask: the stroke is dropped on mesh parts this layer (or a folder around it) hides
@@ -676,12 +684,25 @@ export function dab2D(u: number, v: number, rUV: number, pr: number) {
   const st = live.stroke; if (!st) return; pr = pressureCurve(pr);
   const B = S.brush;
   const f = B.flow * (B.pressureFlow ? clamp(pr, B.minFlow, 1) : 1);
-  const r = rUV * (B.pressureSize ? clamp(pr, B.minSize, 1) : 1);
-  st.pending2.push({ u, v, r, f });
+  let r = rUV * (B.pressureSize ? clamp(pr, B.minSize, 1) : 1);
+  // pixel brush: the stamp sits on a texel and covers whole texels
+  if (B.pixel) { const N = RES; u = (Math.floor(u * N) + 0.5) / N; v = (Math.floor(v * N) + 0.5) / N; r = Math.max(0.55, Math.round(r * N * 2) / 2) / N; }
+  // clone: the copy offset is set by the first dab (like a 3D stroke's first hit)
+  if (st.src?.needOff && PT.cloneSrc && S.tool === 'clone') { st.src.off.set(PT.cloneSrc.x - u, PT.cloneSrc.y - v); st.src.needOff = false; }
+  // islands: each dab paints only the UV island under it (so islands packed close together take no paint from their
+  // neighbors) and continues across the seams it reaches onto the island on the other side; or only the start island
+  const mode = B.islands ?? 'each';
+  const isl = mode === 'free' ? 0 : mode === 'start' ? (st.isl0 ??= islandAt(u, v, r)) : islandAt(u, v, r);
+  st.pending2.push({ u, v, r, f, isl });
+  if (mode === 'each' && isl) for (const c of seamCopies(u, v, r, isl)) st.pending2.push({ u: c.u, v: c.v, r: r * c.s, f, m: c.m, isl: c.isl });
   // symmetry in the 2D view goes through the model (like Substance): the spot is found on the surface, mirrored in 3D
   // and put back into the UVs there, with the size scaled to that island's texel density, so islands of different
   // sizes (or not mirrored in the UV layout) still get a matching stroke
-  if (st.variants.length > 1) for (const m of mirrorUV(u, v, st.variants)) st.pending2.push({ u: m.u, v: m.v, r: r * m.s, f });
+  if (st.variants.length > 1) for (const m of mirrorUV(u, v, st.variants)) {
+    const mi = mode === 'free' ? 0 : islandAt(m.u, m.v, r * m.s);
+    st.pending2.push({ u: m.u, v: m.v, r: r * m.s, f, isl: mi });
+    if (mode === 'each' && mi) for (const c of seamCopies(m.u, m.v, r * m.s, mi)) st.pending2.push({ u: c.u, v: c.v, r: r * m.s * c.s, f, m: c.m, isl: c.isl });
+  }
 }
 
 // ---- UV ↔ surface lookups for the 2D view's symmetry
@@ -718,6 +739,16 @@ function density(t: number) {
   const a3 = _B.clone().sub(_A).cross(_C.clone().sub(_A)).length(); const a2 = Math.abs((U[j + 2] - U[j]) * (U[j + 5] - U[j + 1]) - (U[j + 4] - U[j]) * (U[j + 3] - U[j + 1]));
   return a3 > 1e-20 ? Math.sqrt(a2 / a3) : 0;
 }
+/** The surface point under a UV point of the current set (model space), its face normal and the UV size per model
+ *  unit there (to size a marker like the 2D brush). Null outside the islands. */
+export function surfaceAtUV(u: number, v: number): { p: THREE.Vector3; n: THREE.Vector3; d: number; t: number } | null {
+  const loc = locateUV(u, v); if (!loc) return null; triPts(loc.t);
+  const p = _A.clone().multiplyScalar(loc.w[0]).add(_B.clone().multiplyScalar(loc.w[1])).add(_C.clone().multiplyScalar(loc.w[2]));
+  const n = _B.clone().sub(_A).cross(_C.clone().sub(_A)).normalize(); const d = density(loc.t); if (!d) return null;
+  return { p, n, d, t: loc.t };
+}
+/** UV size per model unit of a triangle (0 = degenerate). */
+export const uvPerUnit = (t: number) => density(t);
 /** Where the symmetry copies of a UV point land in the UVs, with the radius scale for each. */
 function mirrorUV(u: number, v: number, vars: THREE.Matrix4[]): { u: number; v: number; s: number }[] {
   const out: { u: number; v: number; s: number }[] = []; const loc = locateUV(u, v); if (!loc) return out;
@@ -1038,36 +1069,46 @@ function setEdge(u: Record<string, THREE.IUniform>) {
   const lo = (E.level / 100) * 0.6; u.uEdgeLo.value = lo; u.uEdgeHi.value = lo + Math.max(0.004, (E.soft / 100) * 0.4);
   u.uEdgeMode.value = E.mode === 'cavities' ? 1 : E.mode === 'both' ? 2 : 0;
 }
-export function colorFill(uv: THREE.Vector2, erase: boolean): boolean {
-  const F = S.cfill; const L = activeLayer(); if (!L) return false;
-  const lrt = F.src === 'layer' && L.type === 'paint' ? (L as PaintLayer).rt[F.ch] : null;
+/**
+ * Where a color is (Fill by color and the magic wand): the texels like the one at `uv` (in the active layer or the
+ * whole material, per `F.src`; one channel for `F.ch` other than color), within the tolerance, with a soft edge; only
+ * the connected ones when `F.contig`. A new RES×RES target (the caller disposes it), or null when nothing matches.
+ */
+export function colorRegion(uv: THREE.Vector2, F: { src: string; ch: Ch; tol: number; soft: number; contig: boolean }): RT | null {
+  const L = activeLayer();
+  const lrt = F.src === 'layer' && L?.type === 'paint' ? (L as PaintLayer).rt[F.ch] : null;
   const src = lrt || G.out[F.ch];
   // the reference: the texel under the click
   const px = new Uint8Array(4); const pk = matPickA.uniforms; pk.uSrc.value = src.texture; pk.uAt.value.copy(uv); pass(matPickA, pickRT);
   renderer.readRenderTargetPixels(pickRT, 0, 0, 1, 1, px);
   const u = matColorSim.uniforms; u.uRef.value.set(px[0] / 255, px[1] / 255, px[2] / 255, px[3] / 255);
   u.uTol.value = F.tol / 100; u.uSoft.value = F.soft / 100; u.uMode.value = F.ch !== 'color' ? 2 : lrt ? 1 : 0; u.uSrc.value = src.texture;
-  let mask: THREE.DataTexture | null = null;
+  const out = makeRT(RES, RES); fillRT(out, [0, 0, 0, 0]);
   if (F.contig) {
     // similarity everywhere, then a flood fill from the clicked texel (4 neighbors; stops at UV seams)
-    const tmp = makeRT(RES, RES); fillRT(tmp, [0, 0, 0, 0]); renderUV(matColorSim, tmp, uvMesh, true);
-    const d = readRT(tmp); tmp.dispose();
+    renderUV(matColorSim, out, uvMesh, true);
+    const d = readRT(out);
     const N = RES; const sx = Math.min(N - 1, Math.max(0, Math.floor(uv.x * N))), sy = Math.min(N - 1, Math.max(0, Math.floor(uv.y * N)));
-    const out = new Uint8Array(N * N * 4); const seen = new Uint8Array(N * N); const q = new Int32Array(N * N);
+    const res = new Uint8Array(N * N * 4); const seen = new Uint8Array(N * N); const q = new Int32Array(N * N);
     let h = 0, t = 0; const s0 = sy * N + sx;
     if (d[s0 * 4] > 127) { q[t++] = s0; seen[s0] = 1; }
     while (h < t) {
-      const k = q[h++]; out[k * 4] = d[k * 4]; const x = k % N, y = (k - x) / N;
+      const k = q[h++]; res[k * 4] = d[k * 4]; const x = k % N, y = (k - x) / N;
       const nb = [x > 0 ? k - 1 : -1, x < N - 1 ? k + 1 : -1, y > 0 ? k - N : -1, y < N - 1 ? k + N : -1];
-      for (const j of nb) if (j >= 0 && !seen[j]) { seen[j] = 1; if (d[j * 4] > 0) { if (d[j * 4] > 127) q[t++] = j; else out[j * 4] = d[j * 4]; } }
+      for (const j of nb) if (j >= 0 && !seen[j]) { seen[j] = 1; if (d[j * 4] > 0) { if (d[j * 4] > 127) q[t++] = j; else res[j * 4] = d[j * 4]; } }
     }
-    if (!t) return false;
-    mask = new THREE.DataTexture(out, N, N, THREE.RGBAFormat); mask.needsUpdate = true;
-  }
-  if (!beginStroke(erase ? 'erase' : 'paint', { useDepth: false, alpha: false })) { mask?.dispose(); return false; }
-  if (mask) { u.uMode.value = 3; u.uSrc.value = mask; }
-  renderUV(matColorSim, G.stroke, uvMesh, true);
-  u.uSrc.value = null; mask?.dispose();
+    if (!t) { out.dispose(); u.uSrc.value = null; return null; }
+    const mask = new THREE.DataTexture(res, N, N, THREE.RGBAFormat); mask.needsUpdate = true;
+    fillRT(out, [0, 0, 0, 0]); u.uMode.value = 3; u.uSrc.value = mask; renderUV(matColorSim, out, uvMesh, true); mask.dispose();
+  } else renderUV(matColorSim, out, uvMesh, true);
+  u.uSrc.value = null;
+  return out;
+}
+export function colorFill(uv: THREE.Vector2, erase: boolean): boolean {
+  if (!activeLayer()) return false;
+  const reg = colorRegion(uv, S.cfill); if (!reg) return false;
+  if (!beginStroke(erase ? 'erase' : 'paint', { useDepth: false, alpha: false })) { reg.dispose(); return false; }
+  const c = matCopy.uniforms; c.uSrc.value = reg.texture; c.uMode.value = 0; c.uFlipV.value = 0; c.uLin.value = 0; pass(matCopy, G.stroke); reg.dispose();
   live.stroke!.any = true; endStroke(erase ? 'fill by color (erase)' : 'fill by color');
   return true;
 }

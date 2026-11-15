@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { S } from './state';
 import { HF, makeRT, RT } from '../gl/gpu';
 import { CH, Ch, MeshMap } from './state';
-import { matDepth, matMask, hideInMaterial } from '../gl/shaders';
+import { matDepth, matMask, hideInMaterial , pixelInMaterial } from '../gl/shaders';
 
 export let RES = 1024;
 /** Texture sizes offered everywhere (4K when the GPU allows it; Roblox takes up to 4096 × 4096). */
@@ -75,7 +75,7 @@ export function makeDisplayMat(): DisplayMat {
       .replace('#include <opaque_fragment>', `#include <opaque_fragment>
     if(uEmisOnly > 0.5) gl_FragColor = vec4(totalEmissiveRadiance, 1.0);`);
   };
-  hideInMaterial(mat);
+  hideInMaterial(mat); pixelInMaterial(mat);
   return { mat, ao, aoAmt, opa, clip, clipOn, blendOn };
 }
 export function bindDisplayMat(d: DisplayMat, g: Gpu) {

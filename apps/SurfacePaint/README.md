@@ -129,6 +129,27 @@ corner:
 - **Overlaps**: red where islands lie on top of each other and share texels (painting there changes every overlapping
   place: fine for mirrored copies made on purpose).
 
+## Painting in the 2D view
+
+- **Strokes stay on their islands and cross seams.** Each stamp paints only the UV island under it, so islands packed
+  close together take no paint from each other, and where a stroke reaches an island's border it carries on onto the
+  island on the other side of that seam (turned and sized to match), so there is no hard cut at seams. Brush settings ›
+  *2D view* › *UV islands*: *Stay on islands, cross seams* (the default), *Only the start island*, or *Anywhere* (the old
+  behavior).
+- **Linked cursors**: hovering the 2D view shows a blue ring where the brush is on the model, and hovering the model
+  shows it in the 2D view (View › *Link the 2D and 3D cursors*).
+- **Clone** works in the 2D view too: Ctrl+click a source there (or on the model), then paint.
+- **Pixel art**: *Pixels* in the 2D view's bar (or View › *Pixel view*) shows crisp texels in both views, with a texel
+  grid in the 2D view once you zoom in (View › *Texel grid in pixel view*). Brush › *Pixel brush* paints hard-edged
+  stamps of whole texels (in the 2D view they also sit on texel centers).
+- **Selections** (the **Select** tool, S): drag a **rectangle** or **lasso** (in the 2D view it selects part of the UV
+  square; on the model, the faces inside the shape), click an **island**, or use the **magic wand** on a color (it
+  compares like Fill by color). Shift adds, Ctrl takes away. While a selection is active, painting, fills and gradients
+  in both views stay inside it (smudge is not limited); it shows dimmed outside with a dashed border in both views, and a
+  chip over the 2D view says so (✕ drops it). The tool's settings have *All*, *None*, *Invert*, *Grow*, *Shrink*, and
+  *Fill* / *Clear* (the selection filled with the material below, or erased, on the selected layer). A selection
+  belongs to the texture set: switching sets drops it.
+
 ## UV Editing
 
 **UV Editing** is a workspace of its own: its tab sits next to Texture Painting while a project is open (the 2D view's

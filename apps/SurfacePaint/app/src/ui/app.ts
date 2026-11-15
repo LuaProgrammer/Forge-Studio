@@ -1,6 +1,7 @@
 import { pathBar } from './pathbar';
 import { UV_CHECKS, uvCheck, setUVCheck, refreshUVCheck, placeLegend as placeUVLegend, type UVCheck } from '../viewport/uvcheck';
 import { uvEditButton, uvPanelDefs, uvToolStrip, uvToolbar } from '../uvedit';
+import { SEL, deselect, invertSelection } from '../painting/selection';
 import { isAssetFileName, importAssetFiles, readAssetFile, pickAssetFiles } from '../library/assetfile';
 import { BRAND } from '../brand';
 // Window layout, Substance-style: menu bar, tool options bar, Properties dock + tool strip on the left,
@@ -69,6 +70,7 @@ import * as C from './commands';
 import { hiddenParts, setParts, setAllParts, invertParts } from '../layers/geomask';
 
 const TOOLS: { id: ToolId; icon: string; label: string; keys: string }[] = [
+  { id: 'select', icon: 'sLasso', label: 'Select: rectangle, lasso, island or magic wand; painting stays inside the selection', keys: 'S' },
   { id: 'brush', icon: 'brush', label: 'Paint', keys: '1 or B' }, { id: 'eraser', icon: 'eraser', label: 'Eraser', keys: '2 or E' },
   { id: 'path', icon: 'path', label: 'Path', keys: '3 or P' }, { id: 'poly', icon: 'poly', label: 'Polygon fill', keys: '4 or G' },
   { id: 'decal', icon: 'decal', label: 'Decals and text', keys: '5 or D' }, { id: 'sun', icon: 'sun', label: 'Sun light: click where the sun should shine', keys: '6 or U' }, { id: 'geo', icon: 'geomask', label: 'Geometry mask', keys: '7 or K' },
@@ -217,6 +219,14 @@ export function buildApp(root: HTMLElement) {
     hideChip.title = 'Hidden: ' + [...HIDDEN].join(', ') + '\nClick (or Alt+H) to show every part';
     placeVpBars(vpBars);
   });
+  // a selection limits painting: say so over the 2D view while one is active (✕ drops it)
+  const selChip = h('div.vp-selchip', { hidden: true, title: 'Painting, fills and gradients stay inside the selection' });
+  viewport.append(selChip);
+  bus.on('selection', () => {
+    selChip.hidden = !SEL.on; selChip.innerHTML = ''; if (S.tool === 'select') buildToolprops(toolprops);
+    selChip.append(h('span', { html: icon('sLasso', 13) }), h('span', { text: 'Painting inside the selection' }), h('button', { type: 'button', title: 'Drop the selection', html: icon('close', 11), onclick: () => deselect() }));
+    placeVpBars(vpBars);
+  });
   window.addEventListener('resize', () => placeVpBars(vpBars));
   bus.on('server', (on: boolean) => { if (!on) toast(`Lost the connection to the ${BRAND.name} server. Saving and exports will download instead until it is back.`, 'bad', undefined, 8000); buildStatus(status); });
   buildVpBars(vpBars);
@@ -341,6 +351,9 @@ function buildMenubar(bar: HTMLElement) {
       { label: 'Reset camera', run: resetCameraAngle },
       { label: 'Camera presets', disabled: !M.model, sub: cameraMenu },
       { label: 'Wireframe', checked: S.disp.wire, run: () => { S.disp.wire = !S.disp.wire; C.applyDisplay(); } },
+      { label: 'Pixel view (crisp texels)', checked: S.disp.pixelView, run: () => { S.disp.pixelView = !S.disp.pixelView; C.applyDisplay(); bus.emit('display'); } },
+      { label: 'Texel grid in pixel view', checked: S.disp.pixelGrid, run: () => { S.disp.pixelGrid = !S.disp.pixelGrid; C.applyDisplay(); } },
+      { label: 'Link the 2D and 3D cursors', checked: S.disp.cursorLink, run: () => { S.disp.cursorLink = !S.disp.cursorLink; } },
     ],
     Library: () => [
       { label: 'Rescan library', run: C.refreshLibrary },
@@ -467,6 +480,12 @@ function buildToolprops(el: HTMLElement) {
         slider({ label: 'Height', min: -85, max: 89, step: 1, compact: true, def: S0.disp.sunCam ? 30 : S0.disp.sunEl, get: () => (S.disp.sunCam ? S.disp.sunCamEl : S.disp.sunEl), set: (v) => { if (S.disp.sunCam) S.disp.sunCamEl = v; else S.disp.sunEl = v; C.applyDisplay(); }, fmt: (v) => v + '°' }),
         h('button.btn.small' + (S.disp.sunCam ? '.on' : ''), { type: 'button', 'aria-pressed': String(!!S.disp.sunCam), text: 'Follow camera', title: 'The sun keeps its angle to your view while you orbit', onclick: () => { const dir = sunDirection(); S.disp.sunCam = !S.disp.sunCam; setSunDirection(dir); buildToolprops(el); } }),
         h('span.dim.tp-hint', { text: 'Drag the sun gizmo, or click the model · Shift + right-drag from any tool' }));
+    } else if (S.tool === 'select') {
+      const mode = S.select.mode;
+      el.append(seg([{ v: 'rect', l: 'Rect', icon: 'sRect', title: 'Rectangle' }, { v: 'lasso', l: 'Lasso', icon: 'sLasso' }, { v: 'island', l: 'Island', icon: 'uv' }, { v: 'wand', l: 'Wand', icon: 'cfill', title: 'Magic wand' }], () => mode, (v) => { S.select.mode = v as any; bus.emit('tool'); }),
+        h('button.btn.small', { type: 'button', text: 'None', disabled: !SEL.on, onclick: () => deselect() }),
+        h('button.btn.small', { type: 'button', text: 'Invert', onclick: () => invertSelection() }),
+        h('span.dim.tp-hint', { text: 'Shift adds · Ctrl takes away · painting stays inside' }));
     } else el.append(h('span.dim', { text: 'Click the model to pick up its material.' }));
     el.appendChild(h('div.grow'));
     if (S.tool === 'path') el.append(h('button.btn.small', { type: 'button', text: pathEdit.ps ? 'Delete path' : 'Clear', onclick: clearOrDeletePath }), h('button.btn.small.primary', { type: 'button', text: pathEdit.ps ? 'Done (Enter)' : 'New path', onclick: () => finishPath() }), h('div.sep'));
@@ -571,12 +590,18 @@ function buildVpBars(el: HTMLElement) {
     sel.addEventListener('change', () => C.view(sel.value, which));
     return h('div.vp-bar.' + (which === '3d' ? 'v3' : 'v2'), {}, h('span.vp-tag', { text: which === '3d' ? '3D' : '2D' }), sel,
       which === '2d' ? iconBtn('frame', 'Frame the texture and straighten it (Alt + drag turns the 2D view)', () => frame2D(), 'mini') : iconBtn('frame', 'Frame the model', () => frameModel(), 'mini'),
-      which === '2d' ? uvCheckSelect() : '', which === '2d' ? uvEditBtn() : '',
+      which === '2d' ? uvCheckSelect() : '', which === '2d' ? pixelBtn() : '', which === '2d' ? uvEditBtn() : '',
       which === '3d' ? glowBtn() : '', which === '3d' ? robloxBtn() : '', which === '3d' ? texPrevBtn() : '', ...navBtns(), ...(which === '3d' && S.mode === 'paint' ? [h('span.vp-sep'), ...symSnapControls()] : []));
   };
   el.append(mk('3d'), mk('2d'), dropHints());
   if (S.tool === 'path' && S.mode === 'paint' && M.model) el.append(pathBar());
   placeVpBars(el); refreshUVCheck();
+}
+/** Pixel view: crisp texels in both views and a texel grid in the 2D view when zoomed in (for pixel art). */
+function pixelBtn() {
+  const b = h('button.btn.small.vp-px' + (S.disp.pixelView ? '.on' : ''), { type: 'button', 'aria-pressed': String(S.disp.pixelView), title: 'Pixel view: crisp texels in both views, and the texel grid in the 2D view once you zoom in (View menu: grid on/off)', html: icon('grid', 14) + '<span>Pixels</span>' });
+  b.addEventListener('click', () => { S.disp.pixelView = !S.disp.pixelView; C.applyDisplay(); bus.emit('display'); });
+  return b;
 }
 /** The UV editor's button (the editor is a separate module: if it fails to load, the bar goes on without it). */
 function uvEditBtn(): HTMLElement | string { try { return uvEditButton(); } catch (e) { console.error(e); return ''; } }
@@ -635,6 +660,8 @@ function placeVpBars(el: HTMLElement) {
   put(el.querySelector('.v3'), r3); put(el.querySelector('.v2'), r2); placeUVLegend();
   const chip = vp.querySelector('.vp-hidechip') as HTMLElement | null;
   if (chip && !chip.hidden && r3) { chip.style.left = r3.left - base.left + 10 + 'px'; chip.style.top = r3.top - base.top + 40 + 'px'; }
+  const sc = vp.querySelector('.vp-selchip') as HTMLElement | null; const sr = r2 || r3;
+  if (sc && !sc.hidden && sr) { sc.style.position = 'absolute'; sc.style.zIndex = '6'; sc.style.left = sr.left - base.left + 10 + 'px'; sc.style.top = sr.top - base.top + 40 + 'px'; }
   // the Path tool's list (Substance's Paths): the 3D view's top left corner, under the hidden-parts chip when it shows
   const pl = el.querySelector('.vp-pathlist') as HTMLElement | null;
   if (pl && r3) {
@@ -656,6 +683,7 @@ function buildIconbar(el: HTMLElement) {
 
 function renderHint(el: HTMLElement) {
   const hints: Record<ToolId, string> = {
+    select: 'Drag a rectangle or lasso (2D view: in the UVs; 3D: the faces inside), or click an island / a color · Shift adds, Ctrl takes away · painting stays inside',
     cfill: 'Click a color on the model or the 2D view: every texel close to it takes the material · Shift+click erases',
     hide: 'Click a part to hide it · Shift+click: only this part · Alt+H shows every part',
     gradient: 'Drag across the model or the 2D view · drag the handles to adjust · Enter applies, Esc drops · Shift snaps the angle · Ctrl erases',
@@ -847,7 +875,7 @@ function setupShortcuts(canvas: HTMLCanvasElement) {
     { id: 'layer.hide', label: 'Show / hide layer', group: 'Layers', keys: ['H'], run: () => C.toggleSelectedVisible(), when: paint },
     { id: 'layer.delete', label: 'Delete layer', group: 'Layers', keys: ['Delete'], run: () => C.deleteSelected(), when: () => paint() && S.tool !== 'path' && S.tool !== 'decal' },
     tool('brush', 'Paint', ['1', 'B']), tool('eraser', 'Eraser', ['2', 'E']), tool('path', 'Path', ['3', 'P']), tool('poly', 'Polygon fill', ['4', 'G']),
-    tool('decal', 'Decals and text', ['5']), tool('sun', 'Sun light', ['6', 'U']), tool('geo', 'Geometry mask', ['7', 'K']), tool('picker', 'Material picker', ['I']),
+    tool('decal', 'Decals and text', ['5']), tool('sun', 'Sun light', ['6', 'U']), tool('geo', 'Geometry mask', ['7', 'K']), tool('picker', 'Material picker', ['I']), tool('select', 'Select', ['S']),
     tool('stencil', 'Projection', ['8', 'J']), tool('clone', 'Clone', ['9', 'O']), tool('smudge', 'Smudge', ['0', 'N']), tool('particle', 'Particle brush', ['Q']), tool('gradient', 'Gradient', ['T']), tool('hide', 'Hide parts', ['Y']), tool('cfill', 'Fill by color', ['V']),
     { id: 'view.showparts', label: 'Show hidden parts', group: 'View', keys: ['Alt+H'], run: () => showAllParts(), when: paint },
     { id: 'brush.smaller', label: 'Brush smaller', group: 'Tools', keys: ['['], run: () => { S.brush.size = clamp(Math.round(S.brush.size / 1.15), 2, 400); refreshWidgets(); } },

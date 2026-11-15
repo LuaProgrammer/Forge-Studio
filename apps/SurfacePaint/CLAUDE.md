@@ -144,6 +144,31 @@ Run the server from `desktop/target/release/spserver` (build it with `cargo buil
   overlaps), overlay group in `v2Scene()`, legend `.uvc-legend` in `.vp-bars` (`placeLegend`). Select `uvCheckSelect`
   in the 2D bar (app.ts). Test hooks `__sp.UVC`, `__sp.Snaps`.
 
+## 2D painting extras
+
+- Island map (`painting/uvislands.ts`): `islandMap()` renders the current set's UV islands (ids 1…, RGB-encoded, grown
+  3 texels by `matGrow`) into an RGBA8 target and reads it back; `islandAt(u, v, near)`; `seamIndex` (island-border
+  edges that continue elsewhere, with the 2×2 map + offset across each, a flip when mirrored); `seamCopies(u, v, r,
+  isl)` = one copy per island on the other side. `dab2D` (stroke.ts) tags each 2D dab with an island (`S.brush.islands`
+  each/start/free) and adds the seam copies; `DAB2D_FS` takes per-dab `uDM` (stamp map) and `uDI` (island) and checks
+  `uIsl`. Pixel brush `S.brush.pixel`: `uPix` in both dab shaders (step on the falloff), 2D dabs snapped to texel
+  centers, no seam padding.
+- Cursor link (viewport.ts): `link2D` / `link3D` rings (`showLink2D` from `updateCursor`, `showLink3D` from
+  `moveCursor2D`, via `surfaceAtUV` / `uvPerUnit` in stroke.ts), `S.disp.cursorLink`. Clone in 2D: `paintable` includes
+  clone, `setCloneSource` (Ctrl+click without moving, either view), `cloneMark2D`; `dab2D` sets the offset.
+- Pixel view: `S.disp.pixelView`/`pixelGrid` → `mat2D` `uPix`/`uGrid` (texel-center sampling, grid via `fwidth`) and
+  `PIX_U` in the display materials (`pixelInMaterial`, core.ts: map chunks sample at texel centers). Button `pixelBtn`
+  in the 2D bar, View menu entries.
+- Selections (`painting/selection.ts`): `SEL` {rt, on}; `selectUVPolygon`, `selectFaces` (3D shapes via
+  `facesInScreenShape` + `facesGeometry`), `selectIsland` (island map), `selectColor` (`colorRegion` in stroke.ts, also
+  used by Fill by color), `selectAll`/`deselect`/`invertSelection`/`growSelection`, `fillSelection(erase)`;
+  `clampToSelection(G.stroke)` (min blend) after each flush and before the commit; overlays `over2D` (v2 scene) and
+  `over3D` (current set's draw range on `modelMesh`). Tool `'select'` (S; `S.select` {mode, tol, contig}): gestures
+  `selshape` in viewport.ts (`selOp`), toolbar and `selectSection` (properties.ts), chip `.vp-selchip` (app.ts). Test
+  hooks `__sp.UVI`, `__sp.Sel`.
+- Test note: in headless Chromium (SwiftShader) a stroke that spans frames commits nothing (mouse strokes in both
+  views, also before these changes); test strokes with `beginStroke` / `dab2D` / `endStroke` in one evaluate.
+
 ## UV Editing (workspace)
 
 - Its own folder `app/src/uvedit/`; the app imports only `uvedit/index.ts` (guarded: `uvEditButton` in the 2D bar,
@@ -189,4 +214,4 @@ Run the server from `desktop/target/release/spserver` (build it with `cargo buil
 
 ## Open items
 
-- None right now. Possible later: in UV Editing a texel density brush, pins, a relax brush and loop seams for spheres; sub-graph parameters chosen per setting (now every inner setting shows), exposing them as material Parameters, linked (shared) sub-graph instances.
+- None right now. Possible later: smudge, blur and projection in the 2D view, the path tool in UV space; in UV Editing a texel density brush, pins, a relax brush and loop seams for spheres; sub-graph parameters chosen per setting (now every inner setting shows), exposing them as material Parameters, linked (shared) sub-graph instances.

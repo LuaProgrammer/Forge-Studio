@@ -112,7 +112,7 @@ export type Layer = PaintLayer | FillLayer | FolderLayer;
 
 export type GradStyle = 'none' | 'halftone' | 'hatch' | 'dither' | 'stipple' | 'grain';
 export type HalftoneShape = 'circle' | 'square' | 'diamond' | 'line' | 'cross' | 'ring' | 'custom';
-export type ToolId = 'brush' | 'eraser' | 'path' | 'poly' | 'gradient' | 'cfill' | 'hide' | 'picker' | 'decal' | 'sun' | 'geo' | 'stencil' | 'clone' | 'smudge' | 'particle';
+export type ToolId = 'select' | 'brush' | 'eraser' | 'path' | 'poly' | 'gradient' | 'cfill' | 'hide' | 'picker' | 'decal' | 'sun' | 'geo' | 'stencil' | 'clone' | 'smudge' | 'particle';
 export interface BrushAlpha { id: string; name: string; url: string; tex: THREE.Texture | null; useAlphaChannel: boolean; /** A procedural brush's settings (its url is "proc:…"). */ proc?: import('../painting/procbrush').ProcBrush }
 
 // ---------------------------------------------------------------- baking
@@ -133,6 +133,11 @@ export const S = {
     lazy: false, lazyDist: 40,
     /** Edge brush: paint only lands on edges / cavities of the baked curvature (level and softness in %). */
     edge: { on: false, mode: 'edges' as 'edges' | 'cavities' | 'both', level: 10, soft: 20 },
+    /** 2D view: which UV islands a stroke may paint (each: the one under each dab, carried across seams; start: only
+     *  the one the stroke began on; free: anywhere in the square). */
+    islands: 'each' as 'each' | 'start' | 'free',
+    /** Pixel brush: hard-edged stamps covering whole texels (2D strokes also sit on texel centers). */
+    pixel: false,
     /** Stamp mode: one stamp per click (drag while pressed to size and turn it), for rivets, bolts and decals. */
     stamp: false,
     /** Height stamps: raised or sunk, and how deep (the height value they paint is 0.5 ± depth / 2). */
@@ -169,6 +174,8 @@ export const S = {
     combine: 'add' as 'add' | 'subtract' | 'intersect' | 'exclude', feather: 0, expand: 0, invert: false,
     strokeStyle: 'solid' as 'solid' | 'dash' | 'dots', dashLen: 2, dashGap: 1, profile: 'none' as 'none' | 'bulge' | 'pinch' | 'wave', capStart: 'none' as PathCap, capEnd: 'none' as PathCap, offAmt: 1,
     textOn: false, textStyle: { text: 'Text along a path', font: 'Arial Black', bold: false, italic: false, color: '#ffffff', outline: 0, outlineColor: '#000000', spacing: 0, lineHeight: 1, align: 'center', arc: 0, offset: 0, flip: false, size: 4, fit: true } as TextStyle },
+  /** Select tool: how a selection is made, and the magic wand's tolerance (percent) and connected-only. */
+  select: { mode: 'rect' as 'rect' | 'lasso' | 'island' | 'wand', tol: 15, contig: true },
   /** Gradient tool: the brush material (or mask value) fading out along a dragged line. */
   /** Fill by color: tolerance and softness in %, what is compared, contiguous (connected in the texture) or everywhere. */
   cfill: { tol: 8, soft: 4, src: 'visible' as 'visible' | 'layer', ch: 'color' as 'color' | 'rough' | 'metal', contig: false },
@@ -184,6 +191,9 @@ export const S = {
   smudge: { strength: 0.6 },
   particle: { ...PARTICLE_BASE } as ParticleSettings,
   disp: {
+    /** 2D view extras: the blue ring linking the 2D and 3D cursors, crisp texels when zoomed (pixel view) and the
+     *  texel grid it draws. */
+    cursorLink: true, pixelView: false, pixelGrid: true,
     view: 'pbr', view2d: 'color', viewMode: 'split' as '3d' | 'split' | '2d', swap: true, // 3D left, 2D right (like Substance) ortho: false,
     envId: 'studio', exposure: 1, envRot: 0, envIntensity: 0.8, bg: 'solid' as 'solid' | 'env', bgBlur: 0.6, bgColor: '#2a2a2a',
     tone: 'neutral', glowCover: true as boolean, bloom: true, bloomStrength: 0.45, light: 3.2, sunAz: 0.6, sunEl: 51.3, sunFollowEnv: true, sunCam: false, sunCamAz: 35, sunCamEl: 30, sunGizmo: true, wire: false, uvWire: false,

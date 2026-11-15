@@ -18,7 +18,7 @@ import { particleRelease, particleFinishNow, particleFrame } from '../painting/p
 bus.on('tool', () => particleFinishNow());
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { renderer, fsCam, makeRT, readRT, pass as gpuPass } from '../gl/gpu';
-import { matInspect, mat2D, matCopy } from '../gl/shaders';
+import { matInspect, mat2D, matCopy , PIX_U } from '../gl/shaders';
 import { S, Ch, allLayers, activeLayer, appBusy, toolLock, type Layer } from '../core/state';
 import { partNameOfFace, facesOfPart, partOn, togglePart, soloPart } from '../layers/geomask';
 import { HIDDEN, partOfFace, facesOfName, togglePartHidden, isolatePart } from './hideparts';
@@ -35,7 +35,8 @@ import { pathEdit, flushPathRenders, syncSelectedPath, layerPaths, selectPath, m
 import { M, modelScale, uvLineGeometry } from '../core/model';
 import { composite } from '../layers/compositor';
 import { updateThumbs } from '../layers/layers';
-import { applyPath, live, flushDabs, raycastAt, worldPerPixel, symVariants, beginStroke, endStroke, strokeStart, strokeTo, drag, pathDabs, straightLine, path, pathCurve, pathSegments, pathSnap, commitPathEdit, Anchor, polyFacesAt, polyFillFaces, rayPlaneAt, colorFill, facesGeometry, pickAt, readAt, dab2D, pickHook, polyFacesFrom, faceAtUV, facesUVGeometry, edgeDistUV, polyInfo, stampTangent, PT, facesInScreenShape, withSymmetryFaces, brushLocalR, brushUVR } from '../painting/stroke';
+import { applyPath, live, flushDabs, raycastAt, worldPerPixel, symVariants, beginStroke, endStroke, strokeStart, strokeTo, drag, pathDabs, straightLine, path, pathCurve, pathSegments, pathSnap, commitPathEdit, Anchor, polyFacesAt, polyFillFaces, rayPlaneAt, colorFill, facesGeometry, pickAt, readAt, dab2D, pickHook, polyFacesFrom, faceAtUV, facesUVGeometry, edgeDistUV, polyInfo, stampTangent, PT, facesInScreenShape, withSymmetryFaces, brushLocalR, brushUVR, surfaceAtUV, uvPerUnit } from '../painting/stroke';
+import { selectUVPolygon, selectFaces, selectIsland, selectColor, initSelectionView, type SelOp } from '../painting/selection';
 import { getTex } from '../core/textures';
 import { xsel, xformHit, xformStart, xformMove, xformEnd, drawXform, clearXform, XF_CURSOR, arcOf, arcDragPoint, moveArcBy, newArcAt, setArc, regenArc, arcFromScreenBox , type ShapeKind } from '../paths/pathshape';
 
@@ -197,6 +198,7 @@ export function applyDisplay() {
   applyTone(d.tone, d.exposure);
   for (const t of TS.sets) { const m = t.display.mat; m.emissive.set(d.tint); m.emissiveIntensity = d.strength; m.color.set(d.colorTint); m.needsUpdate = true; }
   wireMesh.visible = d.wire;
+  mat2D.uniforms.uPix.value = d.pixelView ? 1 : 0; mat2D.uniforms.uGrid.value = d.pixelGrid ? 1 : 0; PIX_U.uPixView.value = d.pixelView ? 1 : 0;
   requestRender();
 }
 
@@ -442,8 +444,9 @@ let shapePts: [number, number][] = []; let shapeSvg: SVGSVGElement | null = null
 function drawShape() {
   if (!shapeSvg) { shapeSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); shapeSvg.setAttribute('class', 'poly-shape'); document.body.appendChild(shapeSvg); }
   if (!shapePts.length) { shapeSvg.innerHTML = ''; return; }
-  const pts = S.poly.shape === 'rect' && shapePts.length === 2 ? [shapePts[0], [shapePts[1][0], shapePts[0][1]], shapePts[1], [shapePts[0][0], shapePts[1][1]]] : shapePts;
-  shapeSvg.innerHTML = `<polygon points="${pts.map((p) => p.join(',')).join(' ')}" class="${polyErase ? 'erase' : ''}"/>`;
+  const rect = S.tool === 'select' ? S.select.mode === 'rect' : S.poly.shape === 'rect';
+  const pts = rect && shapePts.length === 2 ? [shapePts[0], [shapePts[1][0], shapePts[0][1]], shapePts[1], [shapePts[0][0], shapePts[1][1]]] : shapePts;
+  shapeSvg.innerHTML = `<polygon points="${pts.map((p) => p.join(',')).join(' ')}" class="${S.tool === 'select' ? (selOp === 'sub' ? 'erase' : 'sel') : polyErase ? 'erase' : ''}"/>`;
 }
 
 // ---------------------------------------------------------------- gradient tool
@@ -627,7 +630,25 @@ window.addEventListener('keydown', (e) => {
 const cloneMarker = new THREE.Mesh(new THREE.RingGeometry(0.55, 1, 32), new THREE.MeshBasicMaterial({ color: 0x3fb6ff, depthTest: false, transparent: true, opacity: 0.9, side: THREE.DoubleSide }));
 cloneMarker.renderOrder = 30; cloneMarker.visible = false; cloneMarker.frustumCulled = false;
 let cloneHit: { local: THREE.Vector3; n: THREE.Vector3 } | null = null;
-function cloneMark(hit: { local: THREE.Vector3; n: THREE.Vector3 }) { cloneHit = { local: hit.local.clone(), n: hit.n.clone() }; placeCloneMarker(); }
+function cloneMark(hit: { local: THREE.Vector3; n: THREE.Vector3 }) { cloneHit = { local: hit.local.clone(), n: hit.n.clone() }; placeCloneMarker(); placeCloneMark2D(); }
+/** Clone: a Ctrl+click (no drag) sets where it copies from, on the model or in the 2D view. */
+function setCloneSource(x: number, y: number) {
+  if (inRect(rects().r2, x, y)) {
+    const uv = screenToUV(x, y); if (!uv) return;
+    PT.cloneSrc = new THREE.Vector2(uv.u, uv.v); PT.cloneOff = null;
+    const sp = surfaceAtUV(uv.u, uv.v); if (sp) cloneMark({ local: sp.p, n: sp.n }); else placeCloneMark2D();
+  } else { const hit = raycastAt(x, y); if (!hit?.uv) return; PT.cloneSrc = hit.uv.clone(); PT.cloneOff = null; cloneMark(hit); }
+  toast('Clone source set. Paint somewhere else to copy it there.', 'ok');
+}
+const cloneMark2D = new THREE.Mesh(new THREE.RingGeometry(0.55, 1, 32), new THREE.MeshBasicMaterial({ color: 0x3fb6ff, depthTest: false, transparent: true, opacity: 0.9, side: THREE.DoubleSide }));
+cloneMark2D.renderOrder = 30; cloneMark2D.visible = false; cloneMark2D.frustumCulled = false;
+/** The clone source in the 2D view (a ring at its UV point, the brush's size there). */
+function placeCloneMark2D() {
+  if (!cloneMark2D.parent) v2.scene.add(cloneMark2D);
+  const src = PT.cloneSrc; cloneMark2D.visible = !!src && S.tool === 'clone'; if (!src) return;
+  cloneMark2D.position.set(src.x, src.y, 0); cloneMark2D.scale.setScalar(Math.max(0.004, brushUVR(S.brush.size, 1) * 0.6)); requestRender();
+}
+bus.on('tool', () => placeCloneMark2D());
 function placeCloneMarker() {
   if (!cloneMarker.parent) modelMesh.add(cloneMarker);
   cloneMarker.visible = !!cloneHit && S.tool === 'clone' && !!PT.cloneSrc; if (!cloneMarker.visible) return;
@@ -769,9 +790,9 @@ let pathVisDirty = false; bus.on('path', () => { pathVisDirty = true; });
 bus.on('layers', () => { if (S.tool === 'path') rebuildPathVisual(); });
 
 export function updateCursor(x: number, y: number) {
-  hideRings();
+  hideRings(); link2D.visible = false;
   if (!M.model || S.mode === 'bake' || !PAINT_TOOLS.includes(S.tool) || orbiting || toolLock.on) { requestRender(); return null; }
-  const hit = raycastAt(x, y); if (!hit) { requestRender(); return null; }
+  const hit = raycastAt(x, y); showLink2D(hit, hit ? brushLocalR(S.brush.size, hit.world) : 0); if (!hit) { requestRender(); return null; }
   const wr = brushLocalR(S.brush.size, hit.world) * modelScale();
   const vars = symVariants(); const nm = new THREE.Matrix3().getNormalMatrix(modelMesh.matrixWorld);
   const square = !!S.brush.alpha; const atex = square ? brushAlphaTex() : null;
@@ -799,20 +820,41 @@ export function updateCursor(x: number, y: number) {
 
 // 2D brush cursor
 const cursor2D = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(Array.from({ length: 48 }, (_, i) => new THREE.Vector3(Math.cos(i / 48 * Math.PI * 2), Math.sin(i / 48 * Math.PI * 2), 0))), new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.8, depthTest: false }));
-cursor2D.visible = false; cursor2D.renderOrder = 5; v2.scene.add(cursor2D);
+cursor2D.visible = false; cursor2D.renderOrder = 5; v2.scene.add(cursor2D); initSelectionView(v2.scene);
+// 2D ↔ 3D cursor link: hovering one view shows where the brush is in the other (blue ring)
+const LINK_COL = 0x3fb6ff;
+const link2D = new THREE.LineLoop(cursor2D.geometry, new THREE.LineBasicMaterial({ color: LINK_COL, transparent: true, opacity: 0.95, depthTest: false }));
+link2D.visible = false; link2D.renderOrder = 7; link2D.frustumCulled = false; v2.scene.add(link2D);
+const link3D = new THREE.Mesh(new THREE.RingGeometry(0.86, 1, 48), new THREE.MeshBasicMaterial({ color: LINK_COL, transparent: true, opacity: 0.95, side: THREE.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
+link3D.visible = false; link3D.renderOrder = 30; link3D.frustumCulled = false;
+const linkOn = () => S.disp.cursorLink !== false;
+/** Show the 3D ring where a 2D point of the current set lies on the model (rUV = the brush's UV radius). */
+function showLink3D(u: number, v: number, rUV: number) {
+  const sp = linkOn() ? surfaceAtUV(u, v) : null; if (!sp) { if (link3D.visible) { link3D.visible = false; requestRender(); } return; }
+  if (!link3D.parent) modelMesh.add(link3D);
+  const r = rUV / sp.d; link3D.position.copy(sp.p).addScaledVector(sp.n, r * 0.03);
+  link3D.lookAt(modelMesh.localToWorld(sp.p.clone().addScaledVector(sp.n, 1))); link3D.scale.setScalar(r); link3D.visible = true; requestRender();
+}
+/** Show the 2D ring where a 3D hit lies in the UVs (hidden when it is on another texture set). */
+function showLink2D(hit: { uv: THREE.Vector2 | null; face: number } | null, localR: number) {
+  const t = TS.sets[TS.cur]; const inSet = !!hit?.uv && (!t || TS.sets.length < 2 || (hit.face >= t.range.start && hit.face < t.range.start + t.range.count));
+  if (!linkOn() || !inSet || !rects().r2) { link2D.visible = false; return; }
+  const r = localR * uvPerUnit(hit!.face); link2D.position.set(hit!.uv!.x, hit!.uv!.y, 0); link2D.scale.setScalar(Math.max(r, 0.002)); link2D.visible = true;
+}
 /** The 2D cursor's placement: at (u, v), turned by the brush angle, stretched and skewed like the dabs. */
 function cursor2DMatrix(u: number, v: number, r: number) {
   return new THREE.Matrix4().makeTranslation(u, v, 0.5).multiply(new THREE.Matrix4().makeRotationZ(THREE.MathUtils.degToRad(S.brush.angle)))
     .multiply(new THREE.Matrix4().set(Math.max(0.02, S.brush.stretch ?? 1), S.brush.skew ?? 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)).multiply(new THREE.Matrix4().makeScale(r, r, 1));
 }
 function moveCursor2D(x: number, y: number) {
-  const { r2 } = rects(); const on = inRect(r2, x, y) && (S.tool === 'brush' || S.tool === 'eraser') && S.mode !== 'bake';
+  const { r2 } = rects(); const on = inRect(r2, x, y) && (S.tool === 'brush' || S.tool === 'eraser' || S.tool === 'clone') && S.mode !== 'bake' && !toolLock.on;
   const m2 = new THREE.Matrix4();
   if (on) {
     const uv = screenToUV(x, y)!; cursor2D.userData.uv = [uv.u, uv.v];
     m2.copy(cursor2DMatrix(uv.u, uv.v, brushUVR(S.brush.size, uv.z)));
     cursor2D.matrixAutoUpdate = false; cursor2D.matrix.copy(m2); cursor2D.matrixWorldNeedsUpdate = true;
-  }
+    showLink3D(uv.u, uv.v, brushUVR(S.brush.size, uv.z));
+  } else if (link3D.visible) { link3D.visible = false; requestRender(); }
   const atex = on && S.brush.alpha ? brushAlphaTex() : null;
   if (atex) { alphaPrev2D.matrixAutoUpdate = false; alphaPrev2D.matrix.copy(m2); alphaPrev2D.matrixWorldNeedsUpdate = true; setAlphaPrev(alphaPrev2D, atex); } else alphaPrev2D.visible = false;
   if (on !== cursor2D.visible || on) { cursor2D.visible = on; requestRender(); }
@@ -1055,7 +1097,9 @@ function resize() {
 // ---------------------------------------------------------------- input
 let orbiting = false;
 let movePrev: THREE.Vector3 | null = null;
-let gesture: null | { kind: 'rot2d' | 'stroke' | 'stroke2d' | 'anchor' | 'pan2d' | 'zoom2d' | 'envrot' | 'poly' | 'gradient' | 'movepath' | 'decal' | 'sun' | 'stencil' | 'polyshape' | 'line' | 'line2d' | 'brushadj' | 'pxform' | 'arcbox' | 'sunswing' | 'sungizmo' | 'symdrag' | 'gizmo'; id: number; mode?: string; v2?: number; moved?: boolean; ox?: number; oy?: number; idx?: number; x?: number; y?: number; v?: number; lu?: number; lv?: number; rem?: number; sx?: number; sy?: number; ss?: number; sr?: number } = null;
+/** The Select tool's way of combining (Shift adds, Ctrl takes away) for the shape being drawn. */
+let selOp: SelOp = 'set';
+let gesture: null | { kind: 'selshape' | 'rot2d' | 'stroke' | 'stroke2d' | 'anchor' | 'pan2d' | 'zoom2d' | 'envrot' | 'poly' | 'gradient' | 'movepath' | 'decal' | 'sun' | 'stencil' | 'polyshape' | 'line' | 'line2d' | 'brushadj' | 'pxform' | 'arcbox' | 'sunswing' | 'sungizmo' | 'symdrag' | 'gizmo'; id: number; mode?: string; v2?: number; moved?: boolean; ox?: number; oy?: number; idx?: number; x?: number; y?: number; v?: number; lu?: number; lv?: number; rem?: number; sx?: number; sy?: number; ss?: number; sr?: number } = null;
 let lastStrokeEnd: THREE.Vector3 | null = null;
 /** Where the last 2D stroke or line ended (Shift+click in the 2D view continues from there). */
 let lastUVEnd: { u: number; v: number } | null = null;
@@ -1156,9 +1200,15 @@ function onPointerDownCapture(e: PointerEvent) {
   if (inRect(r2, e.clientX, e.clientY)) {
     controls.enabled = false; e.stopImmediatePropagation(); canvas.focus({ preventScroll: true });
     canvas.setPointerCapture(e.pointerId);
-    const paintable = e.button === 0 && !e.altKey && S.mode !== 'bake' && (S.tool === 'brush' || S.tool === 'eraser' || S.tool === 'picker') && !!M.model;
+    const paintable = e.button === 0 && !e.altKey && S.mode !== 'bake' && (S.tool === 'brush' || S.tool === 'eraser' || S.tool === 'picker' || S.tool === 'clone') && !!M.model;
     const uv = screenToUV(e.clientX, e.clientY)!;
     if (paintable && S.tool === 'picker') { pickAt(new THREE.Vector2(uv.u, uv.v)); bus.emit('set-tool', 'brush'); return; }
+    if (e.button === 0 && !e.altKey && S.mode !== 'bake' && S.tool === 'select' && M.model) {
+      selOp = e.shiftKey ? 'add' : e.ctrlKey || e.metaKey ? 'sub' : 'set';
+      if (S.select.mode === 'island') selectIsland(uv.u, uv.v, selOp); else if (S.select.mode === 'wand') void selectColor(uv.u, uv.v, selOp);
+      else { shapePts = [[e.clientX, e.clientY]]; drawShape(); gesture = { kind: 'selshape', id: e.pointerId, mode: '2d' }; return; }
+      gesture = { kind: 'pan2d', id: e.pointerId, x: e.clientX, y: e.clientY }; return;
+    }
     if (e.button === 0 && !e.altKey && S.mode !== 'bake' && S.tool === 'decal' && decalDown(e.clientX, e.clientY)) { gesture = { kind: 'decal', id: e.pointerId }; return; }
     // Alt + left drag turns the 2D view (Shift: 15° steps); the frame button straightens it again
     if (e.button === 0 && e.altKey) { const st = rotStart(v2, r2!, e.clientX, e.clientY); gesture = { kind: 'rot2d', id: e.pointerId, x: e.clientX, y: e.clientY, v: st.rot, v2: st.a }; canvas.style.cursor = 'grabbing'; return; }
@@ -1288,6 +1338,12 @@ function onPointerDown(e: PointerEvent) {
     path.anchors.push({ p: hit.local.clone(), n: hit.n.clone(), sharp: e.shiftKey });
     gesture = { kind: 'anchor', idx: path.anchors.length - 1, id: e.pointerId }; pathGate.dragging = true; canvas.setPointerCapture(e.pointerId);
     bus.emit('path');
+  } else if (tool === 'select') {
+    selOp = e.shiftKey ? 'add' : e.ctrlKey || e.metaKey ? 'sub' : 'set';
+    if (S.select.mode === 'rect' || S.select.mode === 'lasso') { shapePts = [[x, y]]; drawShape(); gesture = { kind: 'selshape', id: e.pointerId, mode: '3d' }; canvas.setPointerCapture(e.pointerId); return; }
+    const hit = raycastAt(x, y); const t = TS.sets[TS.cur];
+    if (!hit?.uv || (t && TS.sets.length > 1 && (hit.face < t.range.start || hit.face >= t.range.start + t.range.count))) { toast('Click the current texture set’s part of the model.'); return; }
+    if (S.select.mode === 'island') selectIsland(hit.uv.x, hit.uv.y, selOp); else void selectColor(hit.uv.x, hit.uv.y, selOp);
   } else if (tool === 'poly' && S.poly.shape !== 'click') {
     polyErase = e.shiftKey; shapePts = [[x, y]]; drawShape();
     gesture = { kind: 'polyshape', id: e.pointerId }; canvas.setPointerCapture(e.pointerId);
@@ -1375,6 +1431,11 @@ function onPointerMove(e: PointerEvent) {
         tip = `Flow ${Math.round(B.flow * 100)}%   ·   Angle ${B.angle}°`;
       }
       showTip(tip, gesture.x!, gesture.y!); updateCursor(gesture.x!, gesture.y!); bus.emit('brush');
+    } else if (gesture.kind === 'selshape') {
+      const p: [number, number] = [e.clientX, e.clientY];
+      if (S.select.mode === 'rect') shapePts = [shapePts[0], p];
+      else { const l = shapePts[shapePts.length - 1]; if (Math.hypot(p[0] - l[0], p[1] - l[1]) > 3) shapePts.push(p); }
+      drawShape();
     } else if (gesture.kind === 'polyshape') {
       const p: [number, number] = [e.clientX, e.clientY];
       if (S.poly.shape === 'rect') shapePts = [shapePts[0], p];
@@ -1443,7 +1504,7 @@ function onPointerUp(e: PointerEvent) {
   if (gesture.kind === 'brushadj') {
     showTip(null);
     // Clone: a Ctrl+click without dragging still sets the source
-    if (!gesture.moved && S.tool === 'clone' && gesture.mode === 'fr') { const hit = raycastAt(gesture.x!, gesture.y!); if (hit?.uv) { PT.cloneSrc = hit.uv.clone(); PT.cloneOff = null; cloneMark(hit); toast('Clone source set. Paint somewhere else to copy it there.', 'ok'); } }
+    if (!gesture.moved && S.tool === 'clone' && gesture.mode === 'fr') setCloneSource(gesture.x!, gesture.y!);
     bus.emit('brush');
   }
   if (gesture.kind === 'line2d') {
@@ -1496,6 +1557,15 @@ function onPointerUp(e: PointerEvent) {
       for (let i = 0; i <= n; i++) { const h = raycastAt(x0 + ((x1 - x0) * i) / n, y0 + ((y1 - y0) * i) / n); if (h) { seg.push(h.local.clone()); last = h.local.clone(); } else flush(); }
       flush(); endStroke('line'); if (last) lastStrokeEnd = last;
     }
+  }
+  if (gesture.kind === 'selshape') {
+    const rect = S.select.mode === 'rect';
+    const pts: [number, number][] = rect && shapePts.length === 2 ? [[shapePts[0][0], shapePts[0][1]], [shapePts[1][0], shapePts[0][1]], [shapePts[1][0], shapePts[1][1]], [shapePts[0][0], shapePts[1][1]]] : shapePts;
+    shapePts = []; drawShape();
+    const big = pts.length >= 3 && Math.abs(pts.reduce((a, p, i) => { const q = pts[(i + 1) % pts.length]; return a + p[0] * q[1] - q[0] * p[1]; }, 0)) > 16;
+    if (!big) { if (selOp === 'set') void import('../painting/selection').then((m) => m.deselect()); }
+    else if (gesture.mode === '2d') selectUVPolygon(pts.map(([px, py]) => { const q = screenToUV(px, py)!; return { u: q.u, v: q.v }; }), selOp);
+    else { const faces = facesInScreenShape(pts, true); if (faces.size) selectFaces(facesGeometry(faces), selOp); else toast('No faces inside the shape.'); }
   }
   if (gesture.kind === 'polyshape') {
     const pts: [number, number][] = S.poly.shape === 'rect' && shapePts.length === 2 ? [[shapePts[0][0], shapePts[0][1]], [shapePts[1][0], shapePts[0][1]], [shapePts[1][0], shapePts[1][1]], [shapePts[0][0], shapePts[1][1]]] : shapePts;

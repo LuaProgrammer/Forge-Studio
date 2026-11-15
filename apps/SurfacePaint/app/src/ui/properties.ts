@@ -9,6 +9,7 @@ import { displayUrl } from '../painting/procbrush';
 import { pickScreenColor } from './colorpicker';
 import { xfOf, xfIsIdentity, XF0, type LayerXf } from '../layers/layerxf';
 import { procDisplayUrl, isProc, procMaterial, procDef, procDefaults, procSize, type ProcSettings } from '../proc/procmat';
+import { SEL, selectAll, deselect, invertSelection, growSelection, fillSelection } from '../painting/selection';
 import { S, S0, CH, Ch, CH_LABEL, CH_DOT, FillLayer, FolderLayer, Layer, MaskEffect, BLENDS, MASK_BLEND_MENU, maskBlendValue, EFFECT_LABEL, activeLayer, activeEffect, allLayers, findLayer, type PathMode , toolLock } from '../core/state';
 import { markAll, meshMaps, G } from '../core/core';
 import { bakeSelected } from '../baking/bake';
@@ -60,7 +61,7 @@ try { tab = localStorage.getItem('sp.ptab') || 'brush'; } catch { /* */ }
 
 export function mountProperties(head: HTMLElement, prev: HTMLElement, body: HTMLElement, layerHead: HTMLElement, layerBody: HTMLElement) {
   root = body; title = head; preview = prev; lroot = layerBody; ltitle = layerHead;
-  for (const ev of ['layers', 'layer-props', 'tool', 'brush', 'project', 'mesh-maps', 'texset', 'mode', 'sun', 'display-panel', 'tex-loaded']) bus.on(ev, schedule);
+  for (const ev of ['layers', 'layer-props', 'tool', 'brush', 'project', 'mesh-maps', 'texset', 'mode', 'sun', 'display-panel', 'tex-loaded', 'selection']) bus.on(ev, schedule);
   bus.on('history', () => { refreshWidgets(); drawPreviews(); });
   bus.on('brush-material', () => { refreshWidgets(); drawPreviews(); });
   let wasArc = false;
@@ -76,7 +77,7 @@ export function mountProperties(head: HTMLElement, prev: HTMLElement, body: HTML
 /** Search fields above the two panels (they filter what each shows). */
 export const toolSearch = panelSearch('Search tool settings', () => { render(); root.scrollTop = 0; });
 export const layerSearch = panelSearch('Search properties', () => { renderLayerPanel(); if (lroot) lroot.scrollTop = 0; });
-const TOOL_NAMES: Record<string, string> = { brush: 'Paint', eraser: 'Eraser', path: 'Paint along path', poly: 'Polygon fill', gradient: 'Gradient', cfill: 'Fill by color', hide: 'Hide parts', decal: 'Decals and text', sun: 'Sun light', geo: 'Geometry mask', picker: 'Material picker' };
+const TOOL_NAMES: Record<string, string> = { select: 'Select', brush: 'Paint', eraser: 'Eraser', path: 'Paint along path', poly: 'Polygon fill', gradient: 'Gradient', cfill: 'Fill by color', hide: 'Hide parts', decal: 'Decals and text', sun: 'Sun light', geo: 'Geometry mask', picker: 'Material picker' };
 /** Tool option widgets call this after a change that alters what is shown. */
 const renderTool = () => schedule();
 
@@ -118,6 +119,7 @@ function renderToolPanel() {
   else if (S.tool === 'hide') parts.push(hideSection());
   else if (S.tool === 'sun') parts.push(sunSection());
   else if (S.tool === 'picker') parts.push(note('Click the model to pick up its material.', 'dim'));
+  else if (S.tool === 'select') parts.push(section('Select', selectSection(), { id: 'tool' }), paintMaterialSection());
   else { preview.hidden = false; parts.push(...paintToolColumn()); }
   title.textContent = 'Tool properties – ' + name;
   root.append(...(parts.filter(Boolean) as HTMLElement[]));
@@ -300,6 +302,10 @@ function brushSections() {
       selectRow('Alignment', [{ v: 'wrap', l: 'Tangent | Wrap' }, { v: 'camera', l: 'Camera' }], () => (B.occlusion ? 'wrap' : 'camera'), (v) => { B.occlusion = v === 'wrap'; }, 'Wrap paints only what the camera sees and follows the surface'),
       slider({ label: 'Backface culling', min: 30, max: 180, step: 1, def: S0.brush.wrap, get: () => B.wrap, set: (v) => (B.wrap = v), fmt: (v) => v + '°', title: 'How far paint wraps around edges. Lower it to stop paint reaching the back of thin parts.' }),
       ...edgeRows(),
+      sub('2D view'),
+      selectRow('UV islands', [{ v: 'each', l: 'Stay on islands, cross seams' }, { v: 'start', l: 'Only the start island' }, { v: 'free', l: 'Anywhere' }], () => B.islands ?? 'each', (v) => { B.islands = v as any; },
+        'Strokes in the 2D view: each stamp paints only the UV island under it and carries on across the seams it reaches onto the island on the other side (no hard cut at seams, no paint on islands packed next to it); or only the island the stroke began on; or anywhere in the square'),
+      toggleRow('Pixel brush', () => !!B.pixel, (v) => { B.pixel = v; drawPreviews(); }, 'Hard-edged stamps covering whole texels, for pixel art (in the 2D view they also sit on texel centers). Pair it with Pixel view in the 2D view’s bar'),
       sub('Lazy mouse'),
       toggleRow('Lazy mouse (D)', () => !!B.lazy || (B.smoothing || 0) > 0, (v) => { B.lazy = v; if (!v) B.smoothing = 0; if (v && !B.lazyDist) B.lazyDist = 40; bus.emit('brush'); }, 'The brush trails the cursor on a string, for smooth, steady lines'),
       S1('Lazy distance', { min: 2, max: 200, step: 1, def: S0.brush.lazyDist, get: () => B.lazyDist, set: (v: number) => (B.lazyDist = v), fmt: (v: number) => v + ' px', disabled: () => !B.lazy, title: 'How far the cursor gets ahead of the brush' }),
@@ -642,6 +648,22 @@ export const POLY_MODES: { v: 'tri' | 'polygon' | 'loop' | 'face' | 'island' | '
   { v: 'element', icon: 'pPiece', l: 'Mesh piece', t: 'The whole connected piece of mesh' },
   { v: 'part', icon: 'pPart', l: 'Part', t: 'The whole mesh or material part (one color in the ID map)' },
 ];
+/** The Select tool: how to make a selection, what to do with it. */
+function selectSection(): HTMLElement[] {
+  const X = S.select; const on = SEL.on;
+  return [h('div.row.between', {}, sub(on ? 'A selection is active' : 'Nothing selected'), helpTip(() => h('div', {},
+      tips(['While something is selected, <b>painting, fills and gradients stay inside it</b>, in both views (smudge is not limited).',
+        '<b>Rectangle</b> and <b>Lasso</b>: drag in the 2D view to select part of the UV square, or over the model to select the faces inside the shape (the side facing you).',
+        '<b>Island</b>: click a UV island. <b>Magic wand</b>: click a color (it compares like Fill by color: <i>Compare</i> and <i>Channel</i> there).']),
+      keyRows([['drag / click', 'Select'], ['Shift', 'Add to it'], ['Ctrl', 'Take away from it']])), 'Select', 'How to use')),
+    seg([{ v: 'rect', l: 'Rectangle', icon: 'sRect' }, { v: 'lasso', l: 'Lasso', icon: 'sLasso' }, { v: 'island', l: 'Island', icon: 'uv' }, { v: 'wand', l: 'Magic wand', icon: 'cfill' }], () => X.mode, (v) => { X.mode = v as any; renderTool(); }),
+    X.mode === 'wand' ? slider({ label: 'Tolerance', min: 0, max: 100, step: 0.5, def: 15, get: () => X.tol, set: (v) => (X.tol = v), fmt: (v) => v + '%', title: 'How different a texel may be and still count as the same color' }) : null,
+    X.mode === 'wand' ? toggleRow('Connected only', () => X.contig, (v) => { X.contig = v; }, 'Only the patch around the click, not every match') : null,
+    h('div.row', {}, btn('All', () => selectAll(), 'small', 'Select every island of this texture set'), btn('None', () => deselect(), 'small', 'Paint goes everywhere again'), btn('Invert', () => invertSelection(), 'small')),
+    h('div.row', {}, btn('Grow', () => growSelection(2), 'small', 'Two texels bigger'), btn('Shrink', () => growSelection(-2), 'small', 'Two texels smaller'),
+      btn('Fill', () => void fillSelection(false), 'small primary', 'Fill the selection with the material below on the selected layer'), btn('Clear', () => void fillSelection(true), 'small', 'Erase the selection on the selected layer')),
+  ].filter(Boolean) as HTMLElement[];
+}
 function colorFillSection() {
   const F = S.cfill; const pct = (v: number) => v + '%';
   return [h('div.row.between', {}, sub(paintingMask() ? 'Into the mask' : 'Into the layer'), helpTip(() => h('div', {},
