@@ -175,7 +175,7 @@ function resolvePaint(v: string | undefined, opacity: number, ctx: Ctx, bbox: Re
       const r = (Math.hypot(edge.x - cu.x, edge.y - cu.y) + Math.hypot(edge2.x - cu.x, edge2.y - cu.y)) / 2;
       return { type: 'radial', cx: c.x, cy: c.y, r, fx: f.x, fy: f.y, stops };
     }
-    // Patterns/unsupported paint servers → fallback colour (after url) or grey.
+    // Patterns/unsupported paint servers → fallback color (after url) or gray.
     const fb = v.replace(/url\([^)]*\)/, '').trim();
     const c = fb ? parseColor(fb) : { color: '#808080', alpha: 1 };
     return c ? solid(c.color, c.alpha * opacity) : none();
@@ -446,7 +446,7 @@ export function svgToDocument(text: string, name = 'Imported'): VDocument {
 
 const matrixFromNode = (n: VNode) => transformToMatrix(n.transform);
 
-/** Post-process: fix text anchors with real metrics and centre pivots. */
+/** Post-process: fix text anchors with real metrics and center pivots. */
 export function finalizeImported(store: Store, ids: string[]) {
   for (const id of ids) {
     const n = store.get(id);

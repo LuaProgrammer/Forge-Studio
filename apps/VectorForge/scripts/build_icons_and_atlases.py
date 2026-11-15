@@ -61,7 +61,7 @@ def parse_length(v: str | None) -> float | None:
 def alpha_bleed(img: Image.Image) -> Image.Image:
     """Pixelfix-style edge padding (same algorithm as the Rust/WASM exporter).
 
-    Transparent pixels take the average colour of their already-coloured neighbours,
+    Transparent pixels take the average color of their already-colored neighbors,
     growing outward ring by ring. Alpha is preserved, so the image looks identical
     but bilinear filtering no longer pulls in black at the edges.
     """

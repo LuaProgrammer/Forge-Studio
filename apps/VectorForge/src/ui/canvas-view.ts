@@ -6,6 +6,7 @@ import { localBounds } from '../core/geometry/compute';
 import { rgba } from '../core/renderer/paint';
 import { COLORS, fmt, label } from '../core/tools/draw';
 import { h } from './dom';
+import { onPrefs } from './prefs';
 
 const RULER = 18;
 
@@ -26,6 +27,16 @@ export class CanvasView {
   private textEditor: HTMLTextAreaElement | null = null;
   onCursor: (w: Vec) => void = () => {};
   private initialFit = false;
+  private colors = { pasteboard: '#4c4c4c', ruler: '#474747', line: '#343434', text: '#b8b8b8', tick: '#8a8a8a', light: false };
+
+  /** Read the theme's colors (CSS variables) for the canvas chrome. */
+  refreshColors() {
+    const cs = getComputedStyle(document.documentElement);
+    const v = (k: string, d: string) => cs.getPropertyValue(k).trim() || d;
+    this.colors = { pasteboard: v('--pasteboard', '#4c4c4c'), ruler: v('--ruler', '#474747'), line: v('--line', '#343434'), text: v('--muted', '#b8b8b8'), tick: v('--faint', '#8a8a8a'), light: document.body.classList.contains('theme-light') };
+    this.checkerPattern = null;
+    this.ed.requestRender();
+  }
 
   constructor(private ed: Editor) {
     this.canvas = h('canvas', { class: 'vf-canvas', tabindex: '0' });
@@ -36,6 +47,8 @@ export class CanvasView {
     ed.setCursor = (c) => { this.canvas.style.cursor = c; };
     new ResizeObserver(() => this.resize()).observe(this.el);
     this.bind();
+    onPrefs(() => requestAnimationFrame(() => this.refreshColors()));
+    requestAnimationFrame(() => this.refreshColors());
   }
 
   fitArtboard() {
@@ -66,13 +79,13 @@ export class CanvasView {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
-    ctx.fillStyle = '#1b1c1f';
+    ctx.fillStyle = this.colors.pasteboard;
     ctx.fillRect(0, 0, W, H);
     const base: [number, number, number, number, number, number] = [vp.zoom * k, 0, 0, vp.zoom * k, vp.panX * k, vp.panY * k];
 
     // Artboard
     const a0 = { x: vp.panX * k, y: vp.panY * k }, aw = d.width * vp.zoom * k, ah = d.height * vp.zoom * k;
-    ctx.fillStyle = 'rgba(0,0,0,.35)';
+    ctx.fillStyle = 'rgba(0,0,0,.28)';
     ctx.fillRect(a0.x + 2 * k, a0.y + 3 * k, aw, ah);
     this.checker(a0.x, a0.y, aw, ah);
     if (d.background.alpha > 0) { ctx.fillStyle = rgba(d.background.color, d.background.alpha); ctx.fillRect(a0.x, a0.y, aw, ah); }
@@ -83,7 +96,7 @@ export class CanvasView {
     ctx.globalAlpha = 1; ctx.filter = 'none'; ctx.globalCompositeOperation = 'source-over';
 
     // Artboard border + pixel grid
-    ctx.strokeStyle = 'rgba(255,255,255,.14)';
+    ctx.strokeStyle = 'rgba(0,0,0,.35)';
     ctx.lineWidth = 1;
     ctx.strokeRect(Math.round(a0.x) + 0.5, Math.round(a0.y) + 0.5, Math.round(aw), Math.round(ah));
     if (ed.showPixelGrid && vp.zoom >= 8) this.pixelGrid();
@@ -145,8 +158,9 @@ export class CanvasView {
     if (!this.checkerPattern) {
       const c = document.createElement('canvas'); c.width = c.height = 16;
       const g = c.getContext('2d')!;
-      g.fillStyle = '#2a2c31'; g.fillRect(0, 0, 16, 16);
-      g.fillStyle = '#25272b'; g.fillRect(0, 0, 8, 8); g.fillRect(8, 8, 8, 8);
+      // Illustrator-style transparency grid: light checks on the artboard.
+      g.fillStyle = '#ffffff'; g.fillRect(0, 0, 16, 16);
+      g.fillStyle = '#e6e6e6'; g.fillRect(0, 0, 8, 8); g.fillRect(8, 8, 8, 8);
       this.checkerPattern = this.ctx.createPattern(c, 'repeat');
     }
     this.ctx.fillStyle = this.checkerPattern!;
@@ -156,7 +170,7 @@ export class CanvasView {
   private pixelGrid() {
     const { ctx, ed } = this, vp = ed.viewport, k = ed.dpr;
     const v = vp.visibleWorld();
-    ctx.strokeStyle = 'rgba(255,255,255,.07)'; ctx.lineWidth = 1;
+    ctx.strokeStyle = 'rgba(128,128,128,.22)'; ctx.lineWidth = 1;
     ctx.beginPath();
     for (let x = Math.floor(v.x); x <= v.x + v.w; x++) { const sx = Math.round((x * vp.zoom + vp.panX) * k) + 0.5; ctx.moveTo(sx, 0); ctx.lineTo(sx, this.canvas.height); }
     for (let y = Math.floor(v.y); y <= v.y + v.h; y++) { const sy = Math.round((y * vp.zoom + vp.panY) * k) + 0.5; ctx.moveTo(0, sy); ctx.lineTo(this.canvas.width, sy); }
@@ -166,15 +180,15 @@ export class CanvasView {
   private rulers() {
     const { ctx, ed } = this, vp = ed.viewport, k = ed.dpr, W = this.canvas.width, H = this.canvas.height;
     const R = RULER * k;
-    ctx.fillStyle = '#202125';
+    ctx.fillStyle = this.colors.ruler;
     ctx.fillRect(0, 0, W, R); ctx.fillRect(0, 0, R, H);
-    ctx.strokeStyle = '#2e3036'; ctx.lineWidth = 1;
+    ctx.strokeStyle = this.colors.line; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(0, R + 0.5); ctx.lineTo(W, R + 0.5); ctx.moveTo(R + 0.5, 0); ctx.lineTo(R + 0.5, H); ctx.stroke();
     // Tick spacing: nice step ≥ 50 screen px.
     const steps = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 5000];
     const step = steps.find((s) => s * vp.zoom >= 60) ?? 10000;
     const v = vp.visibleWorld();
-    ctx.fillStyle = '#7d828d'; ctx.strokeStyle = '#4a4e57';
+    ctx.fillStyle = this.colors.text; ctx.strokeStyle = this.colors.tick;
     ctx.font = `${9 * k}px Inter, system-ui, sans-serif`;
     ctx.textAlign = 'left'; ctx.textBaseline = 'top';
     ctx.beginPath();
@@ -206,7 +220,7 @@ export class CanvasView {
       ctx.fillRect((b.x * vp.zoom + vp.panX) * k, 0, b.w * vp.zoom * k, R);
       ctx.fillRect(0, (b.y * vp.zoom + vp.panY) * k, R, b.h * vp.zoom * k);
     }
-    ctx.fillStyle = '#202125'; ctx.fillRect(0, 0, R, R);
+    ctx.fillStyle = this.colors.ruler; ctx.fillRect(0, 0, R, R);
   }
 
   // ───────────── 9-slice guides ─────────────

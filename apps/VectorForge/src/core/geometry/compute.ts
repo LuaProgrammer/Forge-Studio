@@ -2,7 +2,16 @@ import { DEG, identity, invert, multiply, rectUnion, rotate, transformRect, tran
 import type { Store } from '../model/store';
 import type { PathData, RadialNode, TextNode, VNode } from '../model/types';
 import { engine, type RingSet } from './boolean';
-import { arcAnchors, ellipsePath, flattenPath, pathBounds, rectPath } from './path';
+import { anchor, arcAnchors, ellipsePath, flattenPath, pathBounds, rectPath } from './path';
+import { applyLiveCorners, starPath } from './corners';
+import type { CornerStyle } from '../model/types';
+
+/** Rectangle with per-corner live corners (tl, tr, br, bl) in any corner style. */
+export function rectGeometry(w: number, h: number, radius: [number, number, number, number], cs: CornerStyle = 'round'): PathData {
+  const pts = [anchor(0, 0), anchor(w, 0), anchor(w, h), anchor(0, h)];
+  pts.forEach((p, i) => { if (radius[i] > 0) { p.r = radius[i]; p.cs = cs; } });
+  return applyLiveCorners([{ closed: true, nodes: pts }]);
+}
 
 const geomCache = new Map<string, { rev: number; d: PathData | null }>();
 const boundsCache = new Map<string, { rev: number; r: Rect | null }>();
@@ -17,8 +26,9 @@ export function nodeGeometry(store: Store, id: string): PathData | null {
   if (hit && hit.rev === n.rev) return hit.d;
   let d: PathData | null = null;
   switch (n.type) {
-    case 'path': d = n.d; break;
-    case 'rect': d = rectPath(n.w, n.h, n.radius); break;
+    case 'path': d = applyLiveCorners(n.d); break;
+    case 'rect': d = rectGeometry(n.w, n.h, n.radius, n.cornerStyle); break;
+    case 'star': d = starPath(n.points, n.outer, n.inner, n.star, n.corner, n.cornerStyle); break;
     case 'ellipse': d = ellipsePath(n.w, n.h); break;
     case 'boolean': d = booleanGeometry(store, id); break;
     case 'radial': d = n.params.mode === 'wedge' ? wedgeGeometry(n) : null; break;
@@ -37,7 +47,7 @@ export function regionOf(store: Store, id: string, m: Mat, tol = 0.15): RingSet 
   const local = multiply(m, transformToMatrix(n.transform));
   const rule = (n.style.fillRule === 'evenodd' ? 1 : 0) as 0 | 1;
   switch (n.type) {
-    case 'path': case 'rect': case 'ellipse': case 'boolean': {
+    case 'path': case 'rect': case 'star': case 'ellipse': case 'boolean': {
       const d = nodeGeometry(store, id);
       if (!d) return [];
       const rings = flattenPath(d, tol, local).filter((r) => r.pts.length >= 3).map((r) => r.pts);
@@ -80,7 +90,7 @@ function booleanGeometry(store: Store, id: string): PathData | null {
 
 // ───────────── radial ─────────────
 
-/** Angle (degrees, 0 = 12 o'clock, clockwise) of each element centre. */
+/** Angle (degrees, 0 = 12 o'clock, clockwise) of each element center. */
 export function radialAngles(p: RadialNode['params']): number[] {
   const count = Math.max(1, Math.round(p.count));
   const full = Math.abs(p.sweep) >= 359.999;
@@ -95,7 +105,7 @@ export function radialAngles(p: RadialNode['params']): number[] {
   return out;
 }
 
-/** Instance matrices (radial-local) for clone mode: each centres the template on the ring. */
+/** Instance matrices (radial-local) for clone mode: each centers the template on the ring. */
 export function radialInstances(store: Store, n: RadialNode): Mat[] {
   let tb: Rect | null = null;
   for (const c of n.children) tb = rectUnion(tb, childBounds(store, c));
@@ -173,7 +183,7 @@ export function localBounds(store: Store, id: string): Rect | null {
     case 'image': r = { x: 0, y: 0, w: n.w, h: n.h }; break;
     case 'rect': case 'ellipse': r = { x: 0, y: 0, w: n.w, h: n.h }; break;
     case 'text': { const l = textLayout(n); r = { x: 0, y: 0, w: l.width, h: l.height }; break; }
-    case 'path': case 'boolean': {
+    case 'path': case 'boolean': case 'star': {
       const d = nodeGeometry(store, id);
       r = d ? pathBounds(d) : null;
       if (!r && n.type === 'boolean') for (const c of n.children) r = rectUnion(r, childBounds(store, c));
@@ -203,7 +213,7 @@ export function childBounds(store: Store, id: string): Rect | null {
   return lb ? transformRect(m, lb) : null;
 }
 
-const hasTightGeometry = (n: VNode) => n.type === 'path' || n.type === 'rect' || n.type === 'ellipse' || n.type === 'boolean' || (n.type === 'radial' && n.params.mode === 'wedge');
+const hasTightGeometry = (n: VNode) => n.type === 'path' || n.type === 'rect' || n.type === 'star' || n.type === 'ellipse' || n.type === 'boolean' || (n.type === 'radial' && n.params.mode === 'wedge');
 
 export function worldBounds(store: Store, id: string): Rect | null {
   const n = store.get(id);

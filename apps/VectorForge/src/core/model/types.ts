@@ -6,7 +6,12 @@ export interface Anchor {
   ix: number; iy: number; // incoming handle
   ox: number; oy: number; // outgoing handle
   smooth?: boolean;
+  /** Live corner (Illustrator-style): radius in local units, applied non-destructively. */
+  r?: number;
+  /** Corner shape for `r`. */
+  cs?: CornerStyle;
 }
+export type CornerStyle = 'round' | 'inverted' | 'chamfer';
 export interface SubPath { closed: boolean; nodes: Anchor[] }
 export type PathData = SubPath[];
 
@@ -65,7 +70,9 @@ interface Base {
 export interface LayerNode extends Base { type: 'layer'; children: string[]; expanded?: boolean }
 export interface GroupNode extends Base { type: 'group'; children: string[]; expanded?: boolean }
 export interface PathNode extends Base { type: 'path'; d: PathData }
-export interface RectNode extends Base { type: 'rect'; w: number; h: number; radius: [number, number, number, number] }
+export interface RectNode extends Base { type: 'rect'; w: number; h: number; radius: [number, number, number, number]; cornerStyle?: CornerStyle }
+/** Live polygon / star (Illustrator live shape). Centered on the local origin. */
+export interface StarNode extends Base { type: 'star'; points: number; outer: number; inner: number; star: boolean; corner: number; cornerStyle?: CornerStyle }
 export interface EllipseNode extends Base { type: 'ellipse'; w: number; h: number }
 export interface ImageNode extends Base { type: 'image'; w: number; h: number; asset: string; smoothing: boolean }
 export interface TextNode extends Base {
@@ -75,7 +82,7 @@ export interface TextNode extends Base {
 export interface BooleanNode extends Base { type: 'boolean'; op: BooleanOp; children: string[]; expanded?: boolean }
 export interface RadialNode extends Base { type: 'radial'; params: RadialParams; children: string[]; expanded?: boolean }
 
-export type VNode = LayerNode | GroupNode | PathNode | RectNode | EllipseNode | ImageNode | TextNode | BooleanNode | RadialNode;
+export type VNode = LayerNode | GroupNode | PathNode | RectNode | StarNode | EllipseNode | ImageNode | TextNode | BooleanNode | RadialNode;
 export type NodeType = VNode['type'];
 export type ContainerNode = LayerNode | GroupNode | BooleanNode | RadialNode;
 
@@ -92,10 +99,13 @@ export interface VDocument {
   root: string[];
   guides: Guide[];
   assets: Record<string, string>; // assetId → data URL (immutable, excluded from history snapshots)
+  swatches?: Swatch[];
 }
+
+export interface Swatch { id: string; name: string; paint: Paint }
 
 export const isContainer = (n: VNode | undefined): n is ContainerNode =>
   !!n && (n.type === 'layer' || n.type === 'group' || n.type === 'boolean' || n.type === 'radial');
 
 /** Nodes whose own outline is a vector shape (used by booleans, snapping, node editing). */
-export const isShape = (n: VNode) => n.type === 'path' || n.type === 'rect' || n.type === 'ellipse' || n.type === 'boolean' || (n.type === 'radial' && n.params.mode === 'wedge');
+export const isShape = (n: VNode) => n.type === 'path' || n.type === 'rect' || n.type === 'star' || n.type === 'ellipse' || n.type === 'boolean' || (n.type === 'radial' && n.params.mode === 'wedge');

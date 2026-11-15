@@ -2,6 +2,8 @@ import type { Editor } from '../core/editor';
 import { localBounds } from '../core/geometry/compute';
 import { deleteProject, listProjects, type ProjectEntry } from '../io/project';
 import { h } from './dom';
+import { keysFor, type Keymap } from './keymap';
+import { PREFS } from './prefs';
 
 export function modal(title: string, body: HTMLElement, opts: { wide?: boolean; onClose?: () => void } = {}) {
   const close = () => { back.remove(); window.removeEventListener('keydown', esc, true); opts.onClose?.(); };
@@ -51,7 +53,7 @@ export async function nineSlicePreview(ed: Editor, id: string) {
     for (const x of [L, W - R]) { ctx.moveTo(20 + x, 20); ctx.lineTo(20 + x, 20 + H); }
     for (const y of [T, H - B]) { ctx.moveTo(20, 20 + y); ctx.lineTo(20 + W, 20 + y); }
     ctx.stroke();
-    info.textContent = `Preview ${Math.round(W / SCALE)} × ${Math.round(H / SCALE)} px — corners keep their size, edges and centre stretch.`;
+    info.textContent = `Preview ${Math.round(W / SCALE)} × ${Math.round(H / SCALE)} px — corners keep their size, edges and center stretch.`;
   };
   wIn.oninput = draw; hIn.oninput = draw;
   draw();
@@ -73,17 +75,77 @@ export async function projectsDialog(onOpen: (name: string) => void, onFile: () 
   )) : [h('p', { class: 'hint' }, 'No saved projects yet. Ctrl+S saves the current document to this browser’s private storage.')]));
 }
 
-export const SHORTCUTS: [string, string][] = [
-  ['V', 'Select / transform'], ['A', 'Direct node edit'], ['P', 'Pen (cubic Bézier)'], ['R', 'Rectangle'], ['O', 'Ellipse'], ['T', 'Text'], ['G', 'Radial array generator'], ['X', 'Shape Builder'],
-  ['Shift (rotate)', 'Snap rotation to 15°'], ['Alt (drag)', 'Bypass snapping'], ['Alt-drag selection', 'Move pivot'], ['Ctrl (resize)', 'Resize from centre'], ['Shift (resize)', 'Keep proportions'],
-  ['Space / Middle drag', 'Pan'], ['Ctrl + Wheel', 'Zoom'], ['Shift+1 / Shift+2', 'Fit artboard / selection'], ['1', 'Zoom 100%'],
-  ['Ctrl+Z / Ctrl+Shift+Z', 'Undo / Redo'], ['Ctrl+C / X / V', 'Copy / Cut / Paste (SVG on the clipboard)'], ['Ctrl+D', 'Duplicate'], ['Delete', 'Delete'],
-  ['Ctrl+G / Ctrl+Shift+G', 'Group / Ungroup'], ['Ctrl+K / Ctrl+Shift+K', 'Combine / Break apart'], ['PgUp / PgDn, Home / End', 'Raise / lower, top / bottom'],
-  ['Ctrl++ / Ctrl+- / Ctrl+* / Ctrl+^', 'Union / Subtract / Intersect / Exclude'], ['Ctrl+Shift+B', 'Bake to path'],
-  ['Ctrl+S / Ctrl+O', 'Save / open project (OPFS)'], ['Ctrl+E / Ctrl+Shift+E', 'Export PNG / SVG'], ['Ctrl+Shift+C', 'Copy Motion JSON'], ['Ctrl+I', 'Import SVG / image'],
-  ["Ctrl+'", 'Toggle pixel snapping'], ['Shift+O', 'Toggle outline view'], ['?', 'This help'], ['Arrows (+Shift)', 'Nudge 1px (10px)'], ['Esc', 'Deselect / exit group'],
-];
+/** Keyboard shortcuts for the active scheme, grouped by category. */
+export function shortcutsDialog(keys: Keymap) {
+  const groups = new Map<string, HTMLElement[]>();
+  for (const a of keys.actions.values()) {
+    const ks = keysFor(a.id);
+    if (!ks.length) continue;
+    if (!groups.has(a.cat)) groups.set(a.cat, []);
+    groups.get(a.cat)!.push(h('div', { class: 'shortcut' }, h('span', {}, a.label), h('span', {}, ...ks.map((k) => h('kbd', {}, k)))));
+  }
+  const extra: [string, string][] = [
+    ['Space-drag / middle-drag', 'Pan'], ['Ctrl+wheel', 'Zoom'], ['Arrows (Shift ×10, Alt 1 screen px)', 'Move'], ['Alt+click', 'Select below'], ['Ctrl+click', 'Select inside a group'],
+    ['Shift (rotating)', 'Snap to 15°'], ['Ctrl (drawing)', 'Square / circle / snap angle'], ['Shift (drawing)', 'From the center'], ['Alt (dragging)', 'No snapping'],
+  ];
+  modal(`Keyboard shortcuts — ${PREFS.keyScheme === 'illustrator' ? 'Illustrator' : 'Inkscape'} keys`, h('div', { class: 'shortcuts' },
+    ...[...groups].map(([cat, rows]) => h('div', { class: 'sc-group' }, h('h4', {}, cat), ...rows)),
+    h('div', { class: 'sc-group' }, h('h4', {}, 'Mouse'), ...extra.map(([k, d]) => h('div', { class: 'shortcut' }, h('span', {}, d), h('span', {}, h('kbd', {}, k)))))), { wide: true });
+}
 
-export function shortcutsDialog() {
-  modal('Keyboard shortcuts', h('div', { class: 'shortcuts' }, ...SHORTCUTS.map(([k, d]) => h('div', { class: 'shortcut' }, h('kbd', {}, k), h('span', {}, d)))), { wide: true });
+function field(label: string, value: string | number, opts: Record<string, string> = {}) {
+  const inp = h('input', { type: 'number', value: String(value), step: 'any', ...opts });
+  inp.onkeydown = (e) => e.stopPropagation();
+  return { inp, row: h('div', { class: 'prow' }, h('label', {}, label), inp) };
+}
+
+/** Illustrator-style numeric transform (Alt+click with Rotate/Reflect/Scale/Shear): OK or Copy. */
+export function numericTransformDialog(kind: 'rotate' | 'reflect' | 'scale' | 'shear', run: (v: Record<string, number | string>, copy: boolean) => void) {
+  const rows: HTMLElement[] = [];
+  const get: Record<string, () => number | string> = {};
+  if (kind === 'rotate') { const f = field('Angle (°)', 90); rows.push(f.row); get.angle = () => +f.inp.value; }
+  if (kind === 'scale') {
+    const u = field('Uniform (%)', 100), x = field('Horizontal (%)', 100), y = field('Vertical (%)', 100);
+    const uni = h('input', { type: 'checkbox' }); uni.checked = true;
+    const sync = () => { x.row.style.display = y.row.style.display = uni.checked ? 'none' : ''; u.row.style.display = uni.checked ? '' : 'none'; };
+    uni.onchange = sync; sync();
+    rows.push(h('label', { class: 'check' }, uni, h('span', {}, 'Uniform')), u.row, x.row, y.row);
+    get.sx = () => (uni.checked ? +u.inp.value : +x.inp.value); get.sy = () => (uni.checked ? +u.inp.value : +y.inp.value);
+  }
+  if (kind === 'reflect') {
+    const sel = h('select', {}, h('option', { value: 'h' }, 'Horizontal axis'), h('option', { value: 'v' }, 'Vertical axis'), h('option', { value: 'a' }, 'Angle'));
+    const a = field('Angle (°)', 45);
+    sel.onchange = () => { a.row.style.display = sel.value === 'a' ? '' : 'none'; }; sel.onchange(new Event('change'));
+    rows.push(h('div', { class: 'prow' }, h('label', {}, 'Axis'), sel), a.row);
+    get.axis = () => (sel.value === 'a' ? +a.inp.value : sel.value);
+  }
+  if (kind === 'shear') {
+    const a = field('Shear angle (°)', 15);
+    const sel = h('select', {}, h('option', { value: 'h' }, 'Horizontal'), h('option', { value: 'v' }, 'Vertical'));
+    rows.push(a.row, h('div', { class: 'prow' }, h('label', {}, 'Axis'), sel));
+    get.shear = () => +a.inp.value; get.shearAxis = () => sel.value;
+  }
+  const values = () => Object.fromEntries(Object.entries(get).map(([k, f]) => [k, f()]));
+  const close = modal(kind[0].toUpperCase() + kind.slice(1), h('div', { class: 'form' }, ...rows,
+    h('div', { class: 'row end' }, h('button', { class: 'btn', onclick: () => { run(values(), true); close(); } }, 'Copy'), h('button', { class: 'btn primary', onclick: () => { run(values(), false); close(); } }, 'OK'))));
+  setTimeout(() => (rows[0].querySelector('input') as HTMLInputElement | null)?.select(), 30);
+}
+
+/** Corner options (double-click a corner widget): radius and style. */
+export function cornerDialog(r: number, style: string, apply: (r: number, style: 'round' | 'inverted' | 'chamfer') => void) {
+  const f = field('Radius (px)', Math.round(r * 100) / 100, { min: '0' });
+  const sel = h('select', {}, h('option', { value: 'round' }, 'Round'), h('option', { value: 'inverted' }, 'Inverted round'), h('option', { value: 'chamfer' }, 'Chamfer'));
+  sel.value = style;
+  const close = modal('Corners', h('div', { class: 'form' }, h('div', { class: 'prow' }, h('label', {}, 'Corner'), sel), f.row,
+    h('div', { class: 'row end' }, h('button', { class: 'btn primary', onclick: () => { apply(Math.max(0, +f.inp.value || 0), sel.value as 'round'); close(); } }, 'OK'))));
+  setTimeout(() => f.inp.select(), 30);
+}
+
+/** Click (without dragging) with a shape tool: exact size. */
+export function sizeDialog(title: string, done: (w: number, h: number) => void) {
+  const w = field('Width (px)', 100, { min: '0.01' }), hh = field('Height (px)', 100, { min: '0.01' });
+  const ok = () => { done(Math.max(0.01, +w.inp.value || 100), Math.max(0.01, +hh.inp.value || 100)); close(); };
+  [w.inp, hh.inp].forEach((i) => i.addEventListener('keydown', (e) => { if (e.key === 'Enter') ok(); }));
+  const close = modal(title, h('div', { class: 'form' }, w.row, hh.row, h('div', { class: 'row end' }, h('button', { class: 'btn primary', onclick: ok }, 'OK'))));
+  setTimeout(() => w.inp.select(), 30);
 }

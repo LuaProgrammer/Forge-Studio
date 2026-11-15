@@ -1,13 +1,14 @@
 # VectorForge
 
 An offline-first PWA for designing **2D vector art and game UI**: Roblox UI, HUD icons, radial menus and crosshairs.
-It combines Figma-style transforms and snapping with Inkscape-style boolean operations, in a dark, uncluttered studio UI that leaves most of the screen to the canvas.
+It has **Inkscape's controls**, **Illustrator's tools and workspace** (gray panels, tool flyouts, control bar, docked
+panel groups, Live Corners, Pathfinder) and **SurfacePaint-style themes**.
 
 ```
 npm install
 npm run dev          # http://localhost:5173
 npm run build        # typecheck + production build with service worker → dist/
-npm test             # unit tests (geometry, snapping, Inkscape SVG import/export, commands)
+npm test             # unit tests (geometry, live corners, pathfinder, snapping, Inkscape SVG I/O, keymap)
 npm run wasm         # optional: build the Rust geometry engine (see below)
 ```
 
@@ -16,21 +17,84 @@ Rust engine has been built, and the status bar badge shows which one is active (
 
 ---
 
-## Features
+## Workspace
 
-| Area | What you get |
+* **Menu bar**: File · Edit · Object · Path · Select · View · Window · Help. Every item shows its shortcut in the active key scheme.
+* **Control bar**: the options of the active tool (pencil smoothness, polygon sides, star points, spiral turns, eraser size…) and quick fields for the selection: fill, stroke, weight, opacity, X/Y, size, rotation, corner radius and align.
+* **Tools panel**: one column or two. Groups with more tools have a small triangle. Hold the button or right-click to open the flyout, and Alt+click to cycle through the group. The Fill/Stroke widget sits below, with swap, default, and Color / Gradient / None buttons.
+* **Docked panels**: Properties, Layers, Color, Swatches, Gradient, Stroke, Transparency, Transform, Align and Pathfinder, in tabbed groups. Click a tab to bring it forward, double-click the strip to collapse a group, drag a tab onto another group to move it, and drag the bars between groups or the dock's left edge to resize. **Window** reopens any panel and **Reset panels** restores the default layout. The layout is remembered.
+* **Themes** (Edit › Preferences › Interface): Illustrator's four brightness levels (Dark, *Medium Dark* (the default), Medium Light, Light), the SurfacePaint themes (Graphite, Midnight blue, Nordic slate, Plum, Forest, Mocha, Paper, Frost), and **custom themes** you create (tint hue/strength, lightness, accent color, light or dark). A brightness slider and a corner-radius slider apply on top of any theme. The canvas around the artboard can follow the UI brightness like Illustrator's.
+
+## Controls: Inkscape keys by default
+
+| Tools | Keys | | Commands | Keys |
+|---|---|---|---|---|
+| Selection | `S` `F1` | | Group / Ungroup | `Ctrl+G` / `Ctrl+Shift+G` |
+| Node (Direct Selection) | `N` `F2` | | Object to Path | `Ctrl+Shift+C` |
+| Zoom | `Z` `F3` | | Stroke to Path | `Ctrl+Alt+C` |
+| Rectangle / Ellipse | `R` `F4` / `E` `F5` | | Union / Difference / Intersection / Exclusion / Division | `Ctrl++` `Ctrl+-` `Ctrl+*` `Ctrl+^` `Ctrl+/` |
+| Pencil / Pen | `P` `F6` / `B` | | Combine / Break Apart | `Ctrl+K` / `Ctrl+Shift+K` |
+| Type | `T` `F8` | | Inset / Outset / Simplify / Reverse | `Ctrl+(` `Ctrl+)` `Ctrl+L` `Shift+R` |
+| Spiral / Star | `I` `F9` / `*` | | Flip | `H` `V` |
+| Gradient / Eyedropper / Measure | `G` / `D` `F7` / `M` | | Rotate 15° / 90° | `[` `]` / `Ctrl+[` `Ctrl+]` |
+| Shape Builder / Eraser | `X` / `Shift+E` | | Raise / Lower / Top / Bottom | `PgUp` `PgDn` `Home` `End` |
+| Line segment | `\` | | Zoom 1:1 / selection / drawing / page | `1` `3` `4` `5` |
+
+The mouse works the Inkscape way too: arrows nudge by 2 px (Shift ×10, Alt one screen pixel), Alt+click selects the object below, Ctrl+click selects inside a group, double-click enters a group, Tab cycles objects, Space-drag or middle-drag pans, and Ctrl+wheel zooms. When drawing shapes, Ctrl makes a square or circle and Shift draws from the center.
+
+**Preferences › Keyboard** switches to the **Adobe Illustrator** scheme (`V` `A` `P` `M` `L` `R` `O` `S` `C` `Shift+M`, `Ctrl+8`, `Ctrl+Y`, …) and lets you rebind any command. Press `?` for the full list in the active scheme.
+
+## Tools (Illustrator's set)
+
+| Group | Tools |
 |---|---|
-| **Transforms** | Every node stores `x, y, rotation, scaleX, scaleY, pivotX, pivotY` and nothing is baked into the path. You can scale from handles (Shift keeps proportions, Ctrl scales from the centre) and rotate by hovering just outside a corner (Shift snaps to 15°). The pivot crosshair can be dragged (or Alt-drag inside the selection) and snaps to the corners, edge midpoints, centre and guides. A 3×3 grid in the inspector sets the pivot to a preset position. |
-| **Snapping** | Integer pixel-grid snapping (`Ctrl+'`) and Figma-style red alignment guides with live distance labels. It snaps to the edges and centres of other objects, the artboard and guides, using a spatial-hash index. Hold **Alt** to bypass snapping. Drag from the rulers to create guides and drag them back onto a ruler to remove them. |
-| **Booleans** | Union, Subtract, Intersect and Exclude are buttons in the top bar (`Ctrl + + − * ^`). They're **non-destructive**: the children stay live and editable in the layer tree. **Bake to Path** (`Ctrl+Shift+B`) turns the result into clean Béziers. The polygon output is curve-fitted back to cubic curves with sharp corners preserved. |
-| **Shape Builder** (`X`) | Works like Inkscape 1.3's tool. Select overlapping shapes, then click or drag across regions to merge them, Alt-click to delete a region, and press Enter to apply. |
-| **Radial / polar generator** (`G`) | With nothing selected it creates a parametric **wedge menu**. With a selection it wraps it in a **clone array**. Sliders: Count, Radius, Start angle, Sweep, Inner R, Outer R, Gap (wedge gaps have parallel edges) and Auto-rotate. Bake/Expand turns it into real geometry. |
-| **Tools** | `V` select/transform · `A` direct node edit (drag anchors and handles, double-click to toggle corner/smooth or add a node, Delete removes nodes; rects and ellipses convert to paths when first edited) · `P` pen (cubic Bézier, click or drag, Alt for cusps, Shift for 45°) · `R` rectangle · `O` ellipse · `T` text |
-| **Inkscape parity** | Layers (with lock and hide), nested groups, entering a group with double-click, images (PNG/JPG/WebP/SVG with pixelated option), multi-line text, linear and radial gradients, fill rules, dashes, caps and joins, opacity, blend modes, Gaussian blur, Combine / Break Apart (`Ctrl+K` / `Ctrl+Shift+K`), Outset / Inset, align and distribute, flip, z-order. |
-| **Roblox pipeline** | Live **9-slice** guides that you drag on the canvas, a stretch preview, and *Copy Roblox SliceCenter* (accounts for stroke padding). **PNG export** at 1×/2×/3×/4× with **alpha edge-bleed** (Pixelfix-style), so scaled `ImageLabel`s don't get dark halos. The PNG is encoded directly from the straight-alpha buffer because canvas `toBlob` would drop the bled colour. |
-| **Motion bridge** | `BroadcastChannel("creative-suite-sync")` broadcasts `vectorforge/update`, `vectorforge/selection` and `vectorforge/hello`, and answers `request-sync`. `Ctrl+Shift+C` copies JSON with the full layer hierarchy, transforms, world-space anchor points, matrices, SVG `d` strings and editable anchor arrays. |
-| **Persistence** | Autosave to the **Origin Private File System** (OPFS) on every edit. `Ctrl+S` / `Ctrl+O` save and open named projects. You can also download and open `.vforge` files, and the PWA handles `.svg` / `.vforge` files opened from the OS. |
-| **PWA** | A service worker is generated at build time and precaches every hashed asset, so the app launches fully offline. It is installable and has a maskable icon. Measured warm cold-start is ~65 ms to DOMContentLoaded, and the SVG/PNG import/export modules load lazily. |
+| Selection | **Selection**: scale from the handles (Shift keeps proportions, Ctrl scales from the center). Rotate by hovering just outside a corner and dragging (Shift snaps to 15°). Drag the pivot crosshair, which snaps to corners, centers and guides. Live Corner widgets appear on rectangles and stars. |
+| Direct selection | **Node** (drag anchors and handles, marquee select, Ctrl+click toggles cusp/smooth, double-click a segment to add a node, Inkscape node keys: `Shift+C` `S` `Y` `A` `L` `U` `J` `B`, `Ins`, `Del`) · **Lasso** |
+| Pen | **Pen** · **Add Anchor** · **Delete Anchor** · **Anchor Point** (convert) · **Curvature** (click points and the curve flows through them, Alt+click for corners) |
+| Drawing | **Pencil** (freehand with smoothness, fitted to clean Béziers, closes when the ends meet) · **Line** · **Arc** · **Spiral** |
+| Shapes | **Rectangle** · **Rounded Rectangle** · **Ellipse** · **Polygon** · **Star**. Polygon and star are *live shapes*: ↑/↓ while dragging changes the sides or points, and the count, radius, inner ratio and corners stay editable. A plain click opens an exact-size dialog. |
+| Type | **Type**: click to type, multi-line, with font, weight, size, tracking, leading and alignment in Properties. |
+| Transform | **Rotate** · **Reflect** · **Scale** · **Shear**: click to set the origin, then drag. Alt+click opens exact values with *Copy*, and holding Alt on release transforms a copy. |
+| Cutting | **Eraser** (`[` `]` change its size) · **Scissors** (cut a path at a point) · **Knife** (slice shapes in two) |
+| Builders | **Shape Builder** (drag across regions to merge them, Alt to delete) · **Radial Menu** (drag out a wedge menu; with a selection it wraps the objects in a radial array) |
+| Paint | **Gradient** (drag across objects; drag ends and stops on the canvas; double-click the line to add a stop) · **Eyedropper** (copy a look onto the selection, or onto the style for new objects) · **Measure** |
+| Navigate | **Hand** · **Zoom** (click, Shift/Alt+click to zoom out, drag a box) |
+
+### Live Corners (Illustrator)
+
+Every corner of a rectangle, polygon, star **or any path** can be rounded independently and non-destructively:
+
+* Drag the small circle inside a corner. The Selection tool rounds every corner of a rectangle or star, and Shift+drag rounds just one. In the Node tool, select anchors first to round only those.
+* Double-click a widget to set an exact radius and the corner style: **Round**, **Inverted round** or **Chamfer**.
+* Rectangle radii are per corner in Properties. Paths list their live corners there too, and **Path › Expand Live Corners** bakes them into anchors.
+* Object to Path keeps the corners as live corners on the new path, so they stay editable.
+
+### Pathfinder and boolean operations
+
+*Shape modes* (Unite, Minus Front, Intersect, Exclude) stay **live** (children remain editable in Layers) until you
+**Expand** them. *Pathfinders* (**Divide, Trim, Merge, Crop, Outline, Minus Back**) work like Illustrator's, alongside
+Inkscape's **Division**, **Combine/Break Apart**, **Stroke to Path**, **Inset/Outset/Offset**, **Simplify** and **Reverse**. Results are fitted
+back to smooth Béziers with sharp corners kept.
+
+### Panels
+
+* **Properties** shows only what applies to the selection: transform with a pivot grid, rectangle corners and style, polygon/star settings, live corners, character, compound shape, radial array, image, appearance (fill, stroke, opacity), align, Roblox 9-slice and export. With nothing selected it shows the document and the style for new objects.
+* **Color** has HSB/RGB sliders with live gradients, hex, alpha, a spectrum ramp and None. It edits the active Fill or Stroke, or the selected gradient stop.
+* **Swatches** come with defaults, a Roblox palette and gradient swatches. New swatches are saved in the document.
+* **Gradient** has linear/radial, angle/radius, a stop bar (click to add, drag down to remove), stop color, opacity and location, Reverse and Fit.
+* **Stroke** has weight, caps, joins, miter limit, dashed lines with three dash/gap pairs, and Stroke to Path.
+* **Transparency** has blend mode, opacity and blur.
+* **Transform** has a reference point, X/Y/W/H, and exact rotate, shear and scale.
+* **Align** aligns to the selection, artboard or key object, distributes by edges or centers, and distributes spacing.
+* **Pathfinder** is described above.
+* **Layers** has drag-reorder, visibility, lock and rename.
+
+## Roblox & Motion pipeline
+
+* **9-slice**: draggable guides on the canvas, a stretch preview, and *Copy SliceCenter* (accounts for stroke padding).
+* **PNG export** at 1×/2×/3×/4× with **alpha edge-bleed** (Pixelfix-style) encoded straight from the un-premultiplied buffer, so Roblox `ImageLabel`s never show dark halos.
+* **Motion bridge**: `BroadcastChannel("creative-suite-sync")` sends live updates (`vectorforge/update`, `/selection`, `/hello`) and answers `request-sync`. **File › Copy for Motion** (`Ctrl+Alt+Shift+C`) copies JSON with the layer tree, transforms, world anchor points, SVG `d` strings and anchor arrays.
+* **Persistence**: autosave to the Origin Private File System (OPFS), named projects (`Ctrl+S` / `Ctrl+O`), `.vforge` files and OS file handlers. The app works fully offline once installed.
 
 ### SVG compatibility (import ⇄ export)
 
@@ -46,7 +110,7 @@ Rust engine has been built, and the status bar badge shows which one is active (
 | `filter` with `feGaussianBlur`, `mix-blend-mode` | ✅ | ✅ |
 | `image` (data URIs; `image-rendering: pixelated`) | ✅ | ✅ |
 | `text` / `tspan sodipodi:role="line"` | ✅ | ✅ |
-| `sodipodi:namedview` page colour and guides | ✅ | ✅ |
+| `sodipodi:namedview` page color and guides | ✅ | ✅ |
 | Units (mm, cm, in, pt, pc) and `viewBox` scaling | ✅ | px |
 | `clipPath`, `mask`, `pattern`, text-on-path, filters other than blur | ignored (shape is kept) | — |
 
@@ -69,13 +133,17 @@ src/
       boolean.ts            engine interface, ring-set wire format, JS fallback engine
       wasm.ts               lazy loader for wasm-geometry/pkg (import.meta.glob → JS fallback)
       fit.ts                polygon → Bézier fitting (Schneider) with corner detection
+      corners.ts            Live Corners (round / inverted / chamfer on any anchor), live polygon & star
       compute.ts            per-node geometry/bounds caches, booleans, radial instances & wedges
     snapping/               spatial hash + smart/pixel/guide snapper
     renderer/               Canvas2D scene renderer (Path2D cache, layers for group opacity/blur/blend)
-    tools/                  select (gizmo), direct, pen, rect/ellipse, text, shape builder
-    commands.ts             group, booleans, bake, z-order, align, combine, offset, radial…
+    tools/                  select (gizmo + corner widgets), node, pen/anchor tools, drawing tools, transform tools,
+                            scissors/knife/eraser, shape builder, gradient, eyedropper, measure, hand, zoom
+    commands.ts             group, booleans, bake, z-order, align, combine, offset, join/break, simplify, radial…
+    pathfinder.ts           Divide/Trim/Merge/Crop/Outline/Minus Back, division, stroke to path, cuts, shear
     editor.ts, viewport.ts  tool routing, hit testing, camera
-  ui/                       app shell, canvas view (rulers/guides/9-slice), inspector, layers, dialogs
+  ui/                       app shell + actions, menu bar, control bar, toolbox (flyouts), dock, panels/,
+                            keymap (Inkscape/Illustrator schemes), themes, preferences, canvas view, dialogs
   io/                       SVG import/export, PNG export + encoder, OPFS projects, motion bridge
 wasm-geometry/              Rust crate (wasm-bindgen + geo/i_overlay)
 scripts/build_icons_and_atlases.py
@@ -111,20 +179,17 @@ python3 scripts/build_icons_and_atlases.py pwa-icons --out public/icons [--sourc
 pages of at most 1024 px, applies the same alpha edge-bleed, and writes `atlas.json` plus a typed **Luau module**
 with `ImageRectOffset`/`ImageRectSize` and an `Atlas.Apply(label, name)` helper. Only Pillow is required.
 
-## Keyboard
-
-Press `?` in the app to see every shortcut. The main ones:
-`V A P R O T G X` tools · `Space`-drag / middle-drag pan · `Ctrl+wheel` zoom · `Shift+1` fit artboard ·
-`Shift+2` fit selection · `Ctrl+G` / `Ctrl+Shift+G` group / ungroup · `Ctrl+D` duplicate · arrows nudge (Shift ×10) ·
-`Ctrl+E` / `Ctrl+Shift+E` export PNG / SVG · `Ctrl+Shift+C` Motion JSON · `Shift+O` outline view.
-
-Copy and paste use SVG on the system clipboard, so you can paste between VectorForge, Inkscape, Figma and browsers.
-Pasting inside VectorForge is lossless. You can also drop SVG, PNG or `.vforge` files onto the canvas.
+Copy and paste use SVG on the system clipboard, so you can paste between VectorForge, Inkscape, Illustrator, Figma and browsers.
+Pasting inside VectorForge is lossless and lands at the pointer (Inkscape), and **Paste in Place** keeps the position.
+You can also drop SVG, PNG or `.vforge` files onto the canvas.
 
 ## Tests
 
 * `npm test` runs Vitest: matrix and pivot maths, path parsing (arcs and relative commands), flattening, booleans, offset,
-  curve fitting, radial generator, snapping and spatial index, an Inkscape SVG fixture (layers, units, gradients,
-  `use`, text, images), lossless and plain round-trips, and group/ungroup world-space invariants.
+  curve fitting, live corners (round/inverted/chamfer areas), live stars, Pathfinder areas, shear, join/break/reverse,
+  key combos and schemes, radial generator, snapping and spatial index, an Inkscape SVG fixture (layers, units,
+  gradients, `use`, text, images), lossless and plain round-trips, and group/ungroup world-space invariants.
 * `npm run wasm:test` runs the Rust unit tests (boolean areas, fill rules, offset areas, RDP, bleed).
-* `npm run smoke` runs headless-Chrome end-to-end checks against `npm run preview` (set `CHROME=/path/to/chrome`).
+* `npm run smoke` runs headless-Chrome end-to-end checks against `npm run preview` (set `CHROME=/path/to/chrome`):
+  Inkscape keys, live booleans, Pathfinder, corner widgets, hover rotation, every tool once, flyouts, themes,
+  switching to the Illustrator scheme, and all panels.

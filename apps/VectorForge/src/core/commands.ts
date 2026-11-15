@@ -1,9 +1,10 @@
 import { apply, applyVec, invert, matrixToTransform, movePivot, multiply, transformToMatrix, translate, type Mat, type Rect } from './math/matrix';
 import type { Store } from './model/store';
 import { createNode, uid } from './model/factory';
-import { isContainer, type BooleanOp, type ContainerNode, type PathData, type PathNode, type VNode } from './model/types';
+import { isContainer, type BooleanOp, type ContainerNode, type PathData, type PathNode, type SubPath, type VNode } from './model/types';
 import { localBounds, nodeGeometry, radialInstances, selectionBounds, worldBounds } from './geometry/compute';
-import { clonePath, flattenPath, pathBounds, transformPath, translatePath } from './geometry/path';
+import { anchor, clonePath, flattenPath, pathBounds, transformPath, translatePath } from './geometry/path';
+import { applyLiveCorners, hasLiveCorners, starPath } from './geometry/corners';
 import { engine } from './geometry/boolean';
 import { fitRing } from './geometry/fit';
 
@@ -34,7 +35,7 @@ export function translateWorld(store: Store, id: string, dx: number, dy: number,
   store.update(id, { transform: { x: n.transform.x + d.x, y: n.transform.y + d.y } }, silent);
 }
 
-/** Put the pivot at the centre of the local bounds without moving the node. */
+/** Put the pivot at the center of the local bounds without moving the node. */
 export function centerPivot(store: Store, id: string) {
   const n = store.get(id);
   const b = localBounds(store, id);
@@ -165,7 +166,25 @@ export function bakeNode(store: Store, id: string): boolean {
   const n = store.get(id);
   if (!n) return false;
   switch (n.type) {
-    case 'rect': case 'ellipse': {
+    case 'rect': {
+      // Keep corner radii as editable live corners on the new path.
+      const pts = [anchor(0, 0), anchor(n.w, 0), anchor(n.w, n.h), anchor(0, n.h)];
+      pts.forEach((p, i) => { if (n.radius[i] > 0) { p.r = n.radius[i]; p.cs = n.cornerStyle ?? 'round'; } });
+      replaceWithPath(store, id, [{ closed: true, nodes: pts }]);
+      return true;
+    }
+    case 'star': {
+      const raw = starPath(n.points, n.outer, n.inner, n.star, 0);
+      if (n.corner > 0) raw[0].nodes.forEach((p) => { p.r = n.corner; p.cs = n.cornerStyle ?? 'round'; });
+      replaceWithPath(store, id, raw);
+      return true;
+    }
+    case 'path': {
+      if (!hasLiveCorners(n.d)) return false;
+      replaceWithPath(store, id, applyLiveCorners(n.d).map((sp) => ({ closed: sp.closed, nodes: sp.nodes.map(({ r: _r, cs: _c, ...a }) => a) })));
+      return true;
+    }
+    case 'ellipse': {
       replaceWithPath(store, id, clonePath(nodeGeometry(store, id) ?? []));
       return true;
     }
@@ -308,7 +327,7 @@ export function createRadial(store: Store) {
     node.params = { ...node.params, mode: 'clone', radius: Math.max(40, Math.round(Math.max(b.w, b.h) * 1.5)) };
     node.style = { ...node.style, fill: { type: 'none' } };
     wrapSelection(store, node, byPaintOrder(store, ids));
-    // The array's origin is its centre: place it where the template was.
+    // The array's origin is its center: place it where the template was.
     const o = apply(invert(store.parentWorld(node.id)), { x: b.x + b.w / 2, y: b.y + b.h / 2 });
     store.update(node.id, { transform: { x: o.x, y: o.y, pivotX: 0, pivotY: 0, rotation: 0, scaleX: 1, scaleY: 1 } }, true);
     centerPivot(store, node.id);
@@ -326,7 +345,7 @@ export function createRadial(store: Store) {
 export function offsetSelection(store: Store, distance: number) {
   for (const id of topLevelSelection(store)) {
     const n = store.get(id);
-    if (!n || !(n.type === 'path' || n.type === 'rect' || n.type === 'ellipse' || n.type === 'boolean' || n.type === 'radial')) continue;
+    if (!n || !(n.type === 'path' || n.type === 'rect' || n.type === 'star' || n.type === 'ellipse' || n.type === 'boolean' || n.type === 'radial')) continue;
     const d = nodeGeometry(store, id);
     if (!d) continue;
     const rings = flattenPath(d, 0.1).filter((r) => r.closed && r.pts.length >= 3).map((r) => r.pts);
@@ -388,4 +407,126 @@ export function normalizeScale(store: Store, id: string) {
       pivotX: t.pivotX * ax, pivotY: t.pivotY * ay, scaleX: Math.sign(t.scaleX), scaleY: Math.sign(t.scaleY),
     },
   } as Partial<VNode>, true);
+}
+
+/** Reverse path direction (Inkscape Shift+R). */
+export function reversePaths(store: Store) {
+  for (const id of topLevelSelection(store)) {
+    const n = store.get<PathNode>(id);
+    if (n?.type !== 'path') continue;
+    n.d = n.d.map((sp) => ({ closed: sp.closed, nodes: [...sp.nodes].reverse().map((a) => ({ ...a, ix: a.ox, iy: a.oy, ox: a.ix, oy: a.iy })) }));
+    store.changed(id);
+  }
+  store.commit('Reverse path');
+}
+
+/** Simplify (Inkscape Ctrl+L): fewer nodes, same shape within a tolerance relative to size. */
+export function simplifyPaths(store: Store, strength = 1) {
+  for (const id of topLevelSelection(store)) {
+    const n = store.get(id);
+    if (!n || !(n.type === 'path' || n.type === 'ellipse' || n.type === 'rect' || n.type === 'star')) continue;
+    if (n.type !== 'path') bakeNode(store, id);
+    const p = store.get<PathNode>(id)!;
+    const b = pathBounds(p.d);
+    const tol = Math.max(0.05, (b ? Math.max(b.w, b.h) : 100) * 0.002 * strength);
+    p.d = applyLiveCorners(p.d).map((sp) => {
+      const pts = flattenPath([sp], tol / 4)[0]?.pts ?? [];
+      return fitRing(sp.closed ? engine().simplify(pts, tol / 2) : pts, sp.closed, tol);
+    });
+    store.changed(id);
+  }
+  store.commit('Simplify');
+}
+
+/** Flip anchors' in/out handles into lines (Inkscape Shift+L) or curves (Shift+U) between neighbors. */
+export function makeSegments(sp: SubPath, idx: Set<number>, kind: 'line' | 'curve') {
+  const n = sp.nodes.length;
+  const count = sp.closed ? n : n - 1;
+  for (let i = 0; i < count; i++) {
+    const j = (i + 1) % n;
+    if (!idx.has(i) || !idx.has(j)) continue;
+    const a = sp.nodes[i], b = sp.nodes[j];
+    if (kind === 'line') { a.ox = a.x; a.oy = a.y; b.ix = b.x; b.iy = b.y; }
+    else { a.ox = a.x + (b.x - a.x) / 3; a.oy = a.y + (b.y - a.y) / 3; b.ix = b.x - (b.x - a.x) / 3; b.iy = b.y - (b.y - a.y) / 3; }
+  }
+}
+
+/** The anchors a node exposes for node editing (same order as when it is converted to a path). */
+export function editableAnchors(store: Store, id: string): PathData | null {
+  const n = store.get(id);
+  if (!n) return null;
+  if (n.type === 'path') return n.d;
+  if (n.type === 'rect') {
+    const pts = [anchor(0, 0), anchor(n.w, 0), anchor(n.w, n.h), anchor(0, n.h)];
+    pts.forEach((p, i) => { if (n.radius[i] > 0) { p.r = n.radius[i]; p.cs = n.cornerStyle ?? 'round'; } });
+    return [{ closed: true, nodes: pts }];
+  }
+  if (n.type === 'star') {
+    const raw = starPath(n.points, n.outer, n.inner, n.star, 0);
+    if (n.corner > 0) raw[0].nodes.forEach((p) => { p.r = n.corner; p.cs = n.cornerStyle ?? 'round'; });
+    return raw;
+  }
+  if (n.type === 'ellipse') return nodeGeometry(store, id);
+  return null;
+}
+
+/** Join two open-path endpoints (Inkscape Shift+J). `a`/`b` are [nodeId, sub, index]. */
+export function joinEndpoints(store: Store, a: [string, number, number], b: [string, number, number]): boolean {
+  if (a[0] !== b[0]) {
+    // Different paths: merge b into a's path first (Combine), keeping world positions.
+    const pa = store.get<PathNode>(a[0]), pb = store.get<PathNode>(b[0]);
+    if (pa?.type !== 'path' || pb?.type !== 'path') return false;
+    const m = multiply(invert(store.worldMatrix(a[0])), store.worldMatrix(b[0]));
+    const off = pa.d.length;
+    pa.d = [...pa.d, ...transformPath(pb.d, m)];
+    store.remove(b[0]);
+    b = [a[0], b[1] + off, b[2]];
+  }
+  const p = store.get<PathNode>(a[0]);
+  if (p?.type !== 'path') return false;
+  const sa = p.d[a[1]], sb = p.d[b[1]];
+  if (!sa || !sb || sa.closed || sb.closed) return false;
+  const endA = a[2] === sa.nodes.length - 1, endB = b[2] === sb.nodes.length - 1;
+  if (!(endA || a[2] === 0) || !(endB || b[2] === 0)) return false;
+  const rev = (sp: SubPath): SubPath => ({ closed: false, nodes: [...sp.nodes].reverse().map((n) => ({ ...n, ix: n.ox, iy: n.oy, ox: n.ix, oy: n.iy })) });
+  if (a[1] === b[1]) { if (sa.nodes.length > 2) { sa.closed = true; mergeEnds(sa); } store.changed(p.id); return true; }
+  // Orient so A ends at the joined point and B starts there.
+  const A = endA ? sa : rev(sa), B = endB ? rev(sb) : sb;
+  const last = A.nodes[A.nodes.length - 1], first = B.nodes[0];
+  const merged: SubPath = { closed: false, nodes: [...A.nodes] };
+  if (Math.hypot(last.x - first.x, last.y - first.y) < 1e-6) { last.ox = first.ox; last.oy = first.oy; merged.nodes.push(...B.nodes.slice(1)); }
+  else { const mid = anchor((last.x + first.x) / 2, (last.y + first.y) / 2); mid.ix = last.ix === last.x ? mid.x : last.ix; mid.iy = last.iy === last.y ? mid.y : last.iy; merged.nodes.pop(); merged.nodes.push({ ...mid, ix: last.ix, iy: last.iy, ox: first.ox, oy: first.oy }); merged.nodes.push(...B.nodes.slice(1)); }
+  p.d = p.d.filter((_, i) => i !== a[1] && i !== b[1]);
+  p.d.push(merged);
+  store.changed(p.id);
+  return true;
+}
+
+function mergeEnds(sp: SubPath) {
+  const a = sp.nodes[0], z = sp.nodes[sp.nodes.length - 1];
+  if (Math.hypot(a.x - z.x, a.y - z.y) < 1e-6) { a.ix = z.ix; a.iy = z.iy; sp.nodes.pop(); }
+}
+
+/** Break a path at an anchor (Inkscape Shift+B / Illustrator Scissors). Closed paths open there. */
+export function breakAt(store: Store, id: string, sub: number, i: number): boolean {
+  const p = store.get<PathNode>(id);
+  if (p?.type !== 'path') return false;
+  const sp = p.d[sub];
+  if (!sp) return false;
+  const n = sp.nodes.length;
+  if (sp.closed) {
+    const rot = [...sp.nodes.slice(i), ...sp.nodes.slice(0, i)];
+    const dup = { ...rot[0] };
+    rot[0] = { ...rot[0], ix: rot[0].x, iy: rot[0].y };
+    dup.ox = dup.x; dup.oy = dup.y;
+    p.d[sub] = { closed: false, nodes: [...rot, dup] };
+  } else {
+    if (i <= 0 || i >= n - 1) return false;
+    const left = sp.nodes.slice(0, i + 1).map((a) => ({ ...a })), right = sp.nodes.slice(i).map((a) => ({ ...a }));
+    left[left.length - 1].ox = left[left.length - 1].x; left[left.length - 1].oy = left[left.length - 1].y;
+    right[0].ix = right[0].x; right[0].iy = right[0].y;
+    p.d.splice(sub, 1, { closed: false, nodes: left }, { closed: false, nodes: right });
+  }
+  store.changed(id);
+  return true;
 }

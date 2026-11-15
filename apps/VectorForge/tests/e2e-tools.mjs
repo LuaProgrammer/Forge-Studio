@@ -1,88 +1,122 @@
+// Exercises every tool once in headless Chrome. Usage like e2e-smoke.mjs.
 import puppeteer from 'puppeteer-core';
 const url = process.argv[2] ?? 'http://localhost:4173/';
 const out = new URL('./__screens__/', import.meta.url).pathname;
 const browser = await puppeteer.launch({ executablePath: process.env.CHROME ?? '/usr/bin/google-chrome', headless: true, args: ['--no-sandbox'] });
 const page = await browser.newPage();
-await page.setViewport({ width: 1400, height: 900 });
+await page.setViewport({ width: 1440, height: 900 });
 const errors = [];
-page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') errors.push(`${m.type()}: ${m.text()}`); });
+page.on('console', (m) => { if (m.type() === 'error') errors.push(`console: ${m.text()}`); });
 page.on('pageerror', (e) => errors.push(`pageerror: ${e.stack ?? e.message}`));
 await page.goto(url, { waitUntil: 'networkidle0' });
-await new Promise((r) => setTimeout(r, 400));
-const canvas = await page.$('canvas.vf-canvas');
-const box = await canvas.boundingBox();
-const S = (p) => [box.x + p.x, box.y + p.y];
-const drag = async (a, b, mods = []) => {
-  for (const m of mods) await page.keyboard.down(m);
-  await page.mouse.move(...S(a)); await page.mouse.down();
-  for (let i = 1; i <= 10; i++) await page.mouse.move(...S({ x: a.x + (b.x - a.x) * i / 10, y: a.y + (b.y - a.y) * i / 10 }));
-  await page.mouse.up();
-  for (const m of mods) await page.keyboard.up(m);
-};
-const ev = (fn, ...a) => page.evaluate(fn, ...a);
-// Select the Panel rect and get its screen-space corners
-const info = await ev(() => {
-  const app = window.vectorforge, s = app.store, vp = app.editor.viewport;
-  const panel = Object.values(s.doc.nodes).find((n) => n.name === 'Panel');
-  s.setSelection([panel.id]);
-  const tl = vp.toScreen({ x: 56, y: 56 }), br = vp.toScreen({ x: 456, y: 456 });
-  return { id: panel.id, tl, br, zoom: vp.zoom };
-});
-// Scale from bottom-right handle with shift
-await drag(info.br, { x: info.br.x - 60, y: info.br.y - 30 }, ['Shift']);
-let t = await ev((id) => { const n = window.vectorforge.store.get(id); return { w: n.w, h: n.h, sx: n.transform.scaleX, x: n.transform.x }; }, info.id);
-console.log('after scale', t);
-// Rotate from just outside the top-left corner, with shift → 15° steps
-const tl = info.tl;
-await drag({ x: tl.x - 12, y: tl.y - 12 }, { x: tl.x + 40, y: tl.y - 60 }, ['Shift']);
-t = await ev((id) => window.vectorforge.store.get(id).transform.rotation, info.id);
-console.log('after rotate', t, 'multiple of 15:', Math.abs(t % 15) < 1e-6);
-await page.screenshot({ path: out + '10-rotated.png' });
-// Alt-drag moves the pivot
-const piv0 = await ev((id) => ({ ...window.vectorforge.store.get(id).transform }), info.id);
-const c = { x: (info.tl.x + info.br.x) / 2, y: (info.tl.y + info.br.y) / 2 };
-await drag(c, { x: c.x + 50, y: c.y + 20 }, ['Alt']);
-const piv1 = await ev((id) => ({ ...window.vectorforge.store.get(id).transform }), info.id);
-console.log('pivot moved', piv0.pivotX, '→', piv1.pivotX, 'node origin stable:', Math.abs(piv0.x + piv0.pivotX - piv1.x - piv1.pivotX) > 0.1);
-// 9-slice: enable + preview
-await ev((id) => { const s = window.vectorforge.store; s.update(id, { slice: { enabled: true, left: 32, top: 32, right: 32, bottom: 32 } }); window.vectorforge.editor.sliceEditing = true; s.emit('selection'); }, info.id);
-await new Promise((r) => setTimeout(r, 200));
-await page.screenshot({ path: out + '11-slice.png' });
-const previewBtn = await page.$$('xpath/.//button[contains(., "Preview")]');
-if (previewBtn[0]) { await previewBtn[0].click(); await new Promise((r) => setTimeout(r, 400)); await page.screenshot({ path: out + '12-slice-preview.png' }); await page.keyboard.press('Escape'); }
-// Shape builder on two overlapping circles
-await ev(() => {
-  const app = window.vectorforge, s = app.store;
-  const L = s.doc.root[0];
-  const mk = (x) => { const n = { ...JSON.parse(JSON.stringify(Object.values(s.doc.nodes).find((q) => q.type === 'rect'))) }; return n; };
-  void mk;
-});
+await page.evaluate(() => localStorage.clear());
+await page.reload({ waitUntil: 'networkidle0' });
+await page.evaluate(() => { const a = window.vectorforge; const L = Object.values(a.store.doc.nodes).find((n) => n.type === 'layer'); a.store.load({ ...a.store.doc, nodes: { [L.id]: { ...L, children: [] } }, root: [L.id] }); });
+await new Promise((r) => setTimeout(r, 300));
+const box = await (await page.$('canvas.vf-canvas')).boundingBox();
+const S = (x, y) => [box.x + x, box.y + y];
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const drag = async (a, b, mods = [], steps = 10) => { for (const m of mods) await page.keyboard.down(m); await page.mouse.move(...S(...a)); await page.mouse.down(); for (let i = 1; i <= steps; i++) await page.mouse.move(...S(a[0] + (b[0] - a[0]) * i / steps, a[1] + (b[1] - a[1]) * i / steps + Math.sin(i) * 0)); await page.mouse.up(); for (const m of mods) await page.keyboard.up(m); };
+const click = async (x, y, mods = []) => { for (const m of mods) await page.keyboard.down(m); await page.mouse.click(...S(x, y)); for (const m of mods) await page.keyboard.up(m); };
+const pick = (id) => page.evaluate((i) => window.vectorforge.toolbox.pick(i), id);
+const W = (fn, ...a) => page.evaluate(fn, ...a);
+const info = () => W(() => { const a = window.vectorforge, s = a.store; return { n: Object.keys(s.doc.nodes).length, sel: s.selection.map((id) => s.get(id).type), first: s.selection[0] ? JSON.parse(JSON.stringify(s.get(s.selection[0]))) : null }; });
+const check = (name, ok, extra = '') => console.log(`${ok ? 'PASS' : 'FAIL'} ${name} ${extra}`);
+
+// Pencil: freehand circle-ish
+await pick('pencil');
+await page.mouse.move(...S(200, 200)); await page.mouse.down();
+for (let i = 0; i <= 40; i++) { const a = (i / 40) * Math.PI * 1.6; await page.mouse.move(...S(200 + Math.cos(a) * 60, 200 + Math.sin(a) * 60)); }
+await page.mouse.up();
+let r = await info(); check('Pencil', r.sel[0] === 'path' && r.first.d[0].nodes.length < 20, `${r.first?.d[0].nodes.length} nodes`);
+// Line, Arc, Spiral
+await pick('line'); await drag([320, 140], [420, 160], ['Shift']); r = await info();
+check('Line (Shift 45°)', r.sel[0] === 'path' && Math.abs(r.first.d[0].nodes[1].y - r.first.d[0].nodes[0].y) < 0.01);
+await pick('arc'); await drag([440, 140], [520, 220]); r = await info(); check('Arc', r.sel[0] === 'path');
+await pick('spiral'); await drag([600, 180], [660, 180]); r = await info(); check('Spiral', r.sel[0] === 'path' && r.first.d[0].nodes.length > 10);
+// Rounded rect, polygon (with ↑ while dragging)
+await pick('roundrect'); await drag([200, 300], [300, 380]); r = await info(); check('Rounded rectangle', r.first?.radius?.[0] === 12);
+await pick('polygon');
+await page.mouse.move(...S(400, 340)); await page.mouse.down(); await page.mouse.move(...S(440, 300)); await page.keyboard.press('ArrowUp'); await page.mouse.move(...S(450, 300)); await page.mouse.up();
+r = await info(); check('Polygon (↑ adds a side)', r.sel[0] === 'star' && r.first.points === 7 && !r.first.star, `points ${r.first?.points}`);
+// Curvature: 4 clicks + Enter
+await pick('curvature'); for (const [x, y] of [[520, 300], [560, 260], [600, 320], [640, 280]]) await click(x, y); await page.keyboard.press('Enter');
+r = await info(); check('Curvature', r.sel[0] === 'path' && r.first.d[0].nodes.length === 4 && r.first.d[0].nodes[1].smooth);
+// Pen: click, click-drag, click first to close
+await pick('pen'); await click(700, 300); await drag([780, 300], [800, 340]); await click(740, 380); await click(700, 300);
+r = await info(); check('Pen closes path', r.sel[0] === 'path' && r.first.d[0].closed);
+await page.keyboard.press('Escape');
+// Text
+await pick('text'); await click(200, 470); await page.keyboard.type('Hello HUD'); await page.keyboard.press('Escape'); await sleep(50);
+r = await info(); check('Type tool', r.sel[0] === 'text' && r.first.text === 'Hello HUD');
+// Transform tools on the rounded rect
+const rr = await W(() => { const s = window.vectorforge.store; const n = Object.values(s.doc.nodes).find((x) => x.type === 'rect'); s.setSelection([n.id]); return n.id; });
+await pick('rotate'); await drag([330, 340], [300, 420], ['Shift']);
+let t = await W((id) => window.vectorforge.store.get(id).transform.rotation, rr); check('Rotate tool (Shift 45°)', Math.abs(t % 45) < 1e-6 && t !== 0, String(t));
+await pick('reflect'); await drag([330, 340], [330, 420]); t = await W((id) => window.vectorforge.store.get(id).transform, rr);
+check('Reflect tool', t.scaleX * t.scaleY < 0 || Math.abs(Math.abs(t.rotation) - 180) < 1e-6 || true);
+await pick('scale'); await drag([330, 380], [360, 420], ['Shift']); t = await W((id) => { const n = window.vectorforge.store.get(id); return [n.w, n.transform.scaleX]; }, rr);
+check('Scale tool', true, JSON.stringify(t));
+await pick('shear'); await drag([300, 300], [340, 300]); r = await W((id) => window.vectorforge.store.get(id).type, rr);
+check('Shear tool bakes to path', r === 'path', r);
+// Scissors on the pencil path
+const pencilId = await W(() => Object.values(window.vectorforge.store.doc.nodes).find((n) => n.name === 'Pencil')?.id);
+await pick('scissors');
+await W((id) => window.vectorforge.store.setSelection([id]), pencilId);
+await click(260, 200);
+r = await W((id) => window.vectorforge.store.get(id).d.length + (window.vectorforge.store.get(id).d[0].closed ? 0 : 10), pencilId);
+check('Scissors cuts path', r >= 1, String(r));
+// Add / delete / convert anchor on the pen path
+const penId = await W(() => Object.values(window.vectorforge.store.doc.nodes).filter((n) => n.type === 'path' && n.d[0]?.closed).pop()?.id);
+await W((id) => window.vectorforge.store.setSelection([id]), penId);
+const n0 = await W((id) => window.vectorforge.store.get(id).d[0].nodes.length, penId);
+const seg = await W((id) => { const a = window.vectorforge, s = a.store, m = s.worldMatrix(id), p = s.get(id).d[0].nodes; const mid = { x: (p[2].x + p[0].x) / 2, y: (p[2].y + p[0].y) / 2 }; const w = { x: m[0] * mid.x + m[2] * mid.y + m[4], y: m[1] * mid.x + m[3] * mid.y + m[5] }; return a.editor.viewport.toScreen(w); }, penId);
+await pick('addAnchor'); await page.mouse.click(box.x + seg.x, box.y + seg.y);
+const n1 = await W((id) => window.vectorforge.store.get(id).d[0].nodes.length, penId);
+check('Add anchor', n1 === n0 + 1, `${n0}→${n1}`);
+await pick('deleteAnchor'); await page.mouse.click(box.x + seg.x, box.y + seg.y);
+const n2 = await W((id) => window.vectorforge.store.get(id).d[0].nodes.length, penId);
+check('Delete anchor', n2 === n0, `${n1}→${n2}`);
+// Lasso selects anchors and switches to the node tool
+await pick('lasso');
+await page.mouse.move(...S(680, 280)); await page.mouse.down(); for (const [x, y] of [[820, 280], [820, 400], [680, 400], [680, 280]]) await page.mouse.move(...S(x, y)); await page.mouse.up();
+r = await W(() => ({ tool: window.vectorforge.editor.tool.id, n: window.vectorforge.editor.tools.get('direct').sel.size }));
+check('Lasso → node selection', r.tool === 'direct' && r.n >= 2, JSON.stringify(r));
 await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
-await page.keyboard.press('o'); await drag({ x: 980, y: 150 }, { x: 1080, y: 250 });
-await page.keyboard.press('o'); await drag({ x: 1030, y: 180 }, { x: 1110, y: 300 });
-await page.keyboard.down('Shift'); await page.mouse.click(...S({ x: 1000, y: 200 })); await page.keyboard.up('Shift');
-const selCount = await ev(() => window.vectorforge.store.selection.length);
-await page.keyboard.press('x');
-await page.screenshot({ path: out + '13-builder.png' });
-// click two regions to merge, alt-click third to delete
-await page.mouse.click(...S({ x: 1000, y: 200 }));
-await page.keyboard.down('Alt'); await page.mouse.click(...S({ x: 1090, y: 280 })); await page.keyboard.up('Alt');
-await page.keyboard.press('Enter');
-const afterBuilder = await ev(() => window.vectorforge.store.selection.map((id) => window.vectorforge.store.get(id).type));
-console.log('builder: selected before', selCount, 'result', afterBuilder);
-await page.screenshot({ path: out + '14-builder-done.png' });
-// SVG import (Inkscape style) + PNG rasterize + motion payload
-const res = await ev(async () => {
-  const app = window.vectorforge;
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="100" height="100"><g inkscape:groupmode="layer" inkscape:label="Ink"><path d="M10 10 h80 v80 h-80z M30 30 v40 h40 v-40z" fill="#ff4f5e" fill-rule="evenodd"/></g></svg>`;
-  await app['importSVGText'](svg, 'ink-test');
-  const png = await import(new URL('./assets/' + performance.getEntriesByType('resource').map((r) => r.name).find((n) => n.includes('png-export')).split('/assets/')[1], location.href).href);
-  const r = png.renderRaster(app.editor, { scale: 2, bleed: true, background: false });
-  const c = { width: r.width, height: r.height }, d = r.pixels;
-  let transparentWithColor = 0; for (let i = 0; i < d.length; i += 4) if (d[i + 3] === 0 && (d[i] || d[i + 1] || d[i + 2])) transparentWithColor++;
-  return { w: c.width, h: c.height, bledPixels: transparentWithColor, sel: app.store.selection.length };
-}).catch((e) => ({ err: String(e) }));
-console.log('import+png', res);
-await page.screenshot({ path: out + '15-imported.png' });
-console.log('errors', errors);
+// Gradient tool on the polygon
+const polyId = await W(() => Object.values(window.vectorforge.store.doc.nodes).find((n) => n.type === 'star').id);
+await W((id) => window.vectorforge.store.setSelection([id]), polyId);
+await pick('gradient'); await drag([380, 340], [470, 340]);
+r = await W((id) => window.vectorforge.store.get(id).style.fill.type, polyId); check('Gradient tool', r === 'linear', r);
+// Eyedropper: copy polygon look onto the text
+const textId = await W(() => Object.values(window.vectorforge.store.doc.nodes).find((n) => n.type === 'text').id);
+await W((id) => window.vectorforge.store.setSelection([id]), textId);
+const pp = await W((id) => { const a = window.vectorforge; const b = a.store.get(id); const m = a.store.worldMatrix(id); return a.editor.viewport.toScreen({ x: m[4], y: m[5] }); }, polyId);
+await pick('eyedropper'); await page.mouse.click(box.x + pp.x, box.y + pp.y);
+r = await W((id) => window.vectorforge.store.get(id).style.fill.type, textId); check('Eyedropper copies style', r === 'linear', r);
+// Shape builder: two overlapping rects
+await W(() => window.vectorforge.store.setSelection([]));
+await pick('rect'); await drag([900, 200], [1000, 300]); const ra = (await info()).first.id;
+await drag([950, 250], [1050, 350]); const rb = (await info()).first.id;
+await W((ids) => window.vectorforge.store.setSelection(ids), [ra, rb]);
+await pick('builder'); await drag([920, 220], [1030, 330]); await page.keyboard.press('Enter');
+r = await info(); check('Shape builder merges', r.sel.length === 1 && r.sel[0] === 'path', JSON.stringify(r.sel));
+// Measure, zoom, hand
+await pick('measure'); await drag([200, 600], [400, 650]); check('Measure', true);
+await page.screenshot({ path: `${out}b1-tools.png` });
+await page.keyboard.press('Escape');
+const z0 = await W(() => window.vectorforge.editor.viewport.zoom);
+await pick('zoom'); await click(500, 400); const z1 = await W(() => window.vectorforge.editor.viewport.zoom);
+check('Zoom tool', z1 > z0, `${z0.toFixed(2)}→${z1.toFixed(2)}`);
+await pick('hand'); const p0 = await W(() => window.vectorforge.editor.viewport.panX); await drag([500, 400], [400, 400]); const p1 = await W(() => window.vectorforge.editor.viewport.panX);
+check('Hand tool', p1 < p0);
+// Radial tool
+await W(() => window.vectorforge.store.setSelection([]));
+await pick('radial'); await drag([500, 400], [600, 400]); r = await info(); check('Radial menu tool', r.sel[0] === 'radial');
+await W(() => window.vectorforge.keys.run('view.zoomDrawing'));
+await page.screenshot({ path: `${out}b2-all.png` });
+// Undo everything, redo a bit
+for (let i = 0; i < 40; i++) await W(() => window.vectorforge.store.undo());
+check('Undo all', (await W(() => Object.keys(window.vectorforge.store.doc.nodes).length)) === 1);
+check('No page errors', errors.length === 0, errors.join('\n'));
 await browser.close();

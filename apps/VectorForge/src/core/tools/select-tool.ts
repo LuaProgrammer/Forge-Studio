@@ -3,6 +3,7 @@ import type { Editor, PointerInfo, Tool } from '../editor';
 import { localBounds, selectionBounds } from '../geometry/compute';
 import { normalizeScale, topLevelSelection, translateWorld } from '../commands';
 import { COLORS, fmt, handle, label, pivot as drawPivot, resizeCursor, rotateCursor } from './draw';
+import { cornerWidgets, drawCornerArc, drawWidgets, hitWidget, radiusFromPointer, setCornerRadius, type Widget } from './corner-widgets';
 
 interface Frame { m: Mat; b: Rect; single: string | null; pivot: Vec }
 
@@ -11,7 +12,8 @@ type Drag =
   | { kind: 'scale'; frame: Frame; u: number; v: number; w0: Map<string, Mat>; t0: Map<string, Transform> }
   | { kind: 'rotate'; frame: Frame; a0: number; w0: Map<string, Mat>; t0: Map<string, Transform> }
   | { kind: 'pivot'; frame: Frame; t0: Map<string, Transform> }
-  | { kind: 'marquee'; start: Vec; base: string[] };
+  | { kind: 'marquee'; start: Vec; base: string[] }
+  | { kind: 'corner'; w: Widget; targets: Widget[]; r: number };
 
 const HANDLES: [number, number][] = [[0, 0], [0.5, 0], [1, 0], [1, 0.5], [1, 1], [0.5, 1], [0, 1], [0, 0.5]];
 
@@ -19,7 +21,7 @@ const HANDLES: [number, number][] = [[0, 0], [0.5, 0], [1, 0], [1, 0.5], [1, 1],
 export class SelectTool implements Tool {
   id = 'select' as const;
   cursor = 'default';
-  hint = 'Click to select · Drag to move · Corners: scale/rotate · Alt-drag: move pivot · Double-click: enter group / edit';
+  hint = 'Click: select · Shift: add · Alt+click: select below · Ctrl+click: inside group · Drag corners: scale · Just outside corners: rotate (Shift 15°) · Drag ◎: pivot · Circles in corners: round them';
   private drag: Drag | null = null;
 
   constructor(private ed: Editor) {}
@@ -83,13 +85,38 @@ export class SelectTool implements Tool {
     };
   }
 
+  /** Live-corner widgets for a single selected rectangle or star (Illustrator shows them on live shapes). */
+  widgets(): Widget[] {
+    const s = this.ed.store, ids = topLevelSelection(s);
+    if (ids.length !== 1) return [];
+    const t = s.get(ids[0])?.type;
+    return t === 'rect' || t === 'star' ? cornerWidgets(this.ed, ids) : [];
+  }
+
   down(e: PointerInfo) {
     const ed = this.ed, s = ed.store;
     if (e.button !== 0) return;
     const ids = topLevelSelection(s);
+    const cw = hitWidget(ed, this.widgets(), e.screen);
+    if (cw) {
+      const all = this.widgets();
+      if (e.clicks >= 2) { ed.hooks.cornerOptions?.(e.shift ? [cw] : all); return; }
+      // Shift: only this corner (Illustrator rounds all corners of the shape by default).
+      this.drag = { kind: 'corner', w: cw, targets: e.shift ? [cw] : all, r: cw.r };
+      return;
+    }
+    // Inkscape: Alt+click selects the object below the one already selected at this point.
+    if (e.alt && !e.shift) {
+      const stack = this.stackAt(e.world, e.ctrl);
+      if (stack.length) {
+        const cur = s.selection.length === 1 ? stack.indexOf(s.selection[0]) : -1;
+        s.setSelection([stack[(cur + 1) % stack.length]]);
+        return;
+      }
+    }
     const g = this.gizmoHit(e.screen);
     const f = this.frame();
-    if (f && (g?.kind === 'pivot' || (e.alt && this.insideFrame(f, e.world)))) {
+    if (f && g?.kind === 'pivot') {
       this.drag = { kind: 'pivot', frame: f, t0: this.snapshot(ids).t0 };
       return;
     }
@@ -127,9 +154,25 @@ export class SelectTool implements Tool {
     this.drag = { kind: 'marquee', start: e.world, base: e.shift ? [...s.selection] : [] };
   }
 
+  /** Every selectable object under a point, topmost first. */
+  private stackAt(world: Vec, deep: boolean): string[] {
+    const ed = this.ed, out: string[] = [];
+    const seen = new Set<string>();
+    let guard = 0;
+    let leaf = ed.hitLeaf(world);
+    while (leaf && guard++ < 64) {
+      const sel = ed.selectable(leaf, deep);
+      if (!seen.has(sel)) { seen.add(sel); out.push(sel); }
+      const skip = new Set([...seen].flatMap((id) => [id, ...ed.store.descendants(id)]));
+      leaf = ed.hitLeaf(world, (id) => !skip.has(id) && !ed.store.ancestors(id).some((a) => skip.has(a)));
+    }
+    return out;
+  }
+
   move(e: PointerInfo, dragging: boolean) {
     const ed = this.ed, s = ed.store;
     if (!dragging || !this.drag) {
+      if (hitWidget(ed, this.widgets(), e.screen)) { ed.setCursor('pointer'); return; }
       const g = this.gizmoHit(e.screen);
       const f = this.frame();
       if (g?.kind === 'pivot') ed.setCursor('move');
@@ -147,6 +190,13 @@ export class SelectTool implements Tool {
     }
     const d = this.drag;
     switch (d.kind) {
+      case 'corner': {
+        d.r = radiusFromPointer(d.w, e.world);
+        if (ed.snapper.settings.pixel && !e.alt) d.r = Math.round(d.r);
+        setCornerRadius(ed, d.targets, d.r);
+        ed.status(`Corner radius ${fmt(d.r)}`);
+        break;
+      }
       case 'move': {
         let dx = e.world.x - d.start.x, dy = e.world.y - d.start.y;
         if (!d.moved && Math.hypot(dx, dy) * ed.viewport.zoom < 3) return;
@@ -183,7 +233,7 @@ export class SelectTool implements Tool {
         const f = d.frame;
         const pts: Vec[] = [];
         for (const u of [0, 0.5, 1]) for (const v of [0, 0.5, 1]) pts.push(this.framePoint(f, u, v));
-        // Pivot snaps to the frame's corners/edge-midpoints/centre, then guides & pixel grid.
+        // Pivot snaps to the frame's corners/edge-midpoints/center, then guides & pixel grid.
         const p = ed.snapper.snapToPoints(e.world, pts, ed.viewport.zoom);
         if (f.single) {
           const q = apply(invert(s.worldMatrix(f.single)), p);
@@ -256,6 +306,7 @@ export class SelectTool implements Tool {
       case 'rotate': s.commit('Rotate'); break;
       case 'pivot': s.commit('Move pivot'); break;
       case 'marquee': break;
+      case 'corner': s.commit('Round corners'); break;
     }
     ed.requestRender();
   }
@@ -273,7 +324,7 @@ export class SelectTool implements Tool {
       return;
     }
     if (n.type === 'text') { ed.editText(cur, false); return; }
-    if (n.type === 'path' || n.type === 'rect' || n.type === 'ellipse') { s.setSelection([cur]); ed.setTool('direct'); }
+    if (n.type === 'path' || n.type === 'rect' || n.type === 'ellipse' || n.type === 'star') { s.setSelection([cur]); ed.setTool('direct'); }
   }
 
   key(e: KeyboardEvent): boolean {
@@ -302,6 +353,9 @@ export class SelectTool implements Tool {
     const locked = ed.store.selection.some((id) => ed.store.isLocked(id));
     if (!locked) for (const [u, v] of HANDLES) if (!tiny || (u !== 0.5 && v !== 0.5)) handle(ctx, D(this.framePoint(f, u, v)), k);
     drawPivot(ctx, D(f.pivot), k);
+    const d = this.drag;
+    drawWidgets(ed, ctx, this.widgets(), d?.kind === 'corner' ? d.w : null);
+    if (d?.kind === 'corner') drawCornerArc(ed, ctx, d.w, d.r);
     // Size label below the frame.
     const bottom = pts.reduce((a, b) => (b.y > a.y ? b : a));
     const cx = pts.reduce((s, p) => s + p.x, 0) / 4;

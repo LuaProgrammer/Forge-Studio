@@ -56,7 +56,7 @@ export const defaultTransform = (): Transform => ({ x: 0, y: 0, rotation: 0, sca
 /**
  * Local matrix: M = T(x+px, y+py) · R(rot) · S(sx, sy) · T(-px, -py).
  * The pivot's parent-space position is always (x+px, y+py), so rotating or scaling
- * never moves the pivot — exactly the Figma/AE "anchor point" behaviour.
+ * never moves the pivot — exactly the Figma/AE "anchor point" behavior.
  */
 export function transformToMatrix(t: Transform): Mat {
   const c = Math.cos(t.rotation * DEG), s = Math.sin(t.rotation * DEG);

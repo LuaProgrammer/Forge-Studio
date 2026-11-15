@@ -1,0 +1,136 @@
+import { h } from './dom';
+import { modal } from './dialogs';
+import { comboOf, keysFor, type Keymap } from './keymap';
+import { PREFS, setPrefs } from './prefs';
+import { allThemes, themeSwatch, type Theme } from './theme';
+import { uid } from '../core/model/factory';
+
+/** Edit › Preferences (Ctrl+Shift+P in the Inkscape keys, Ctrl+K in Illustrator's). */
+export function preferencesDialog(keys: Keymap, onChange: () => void, tab: 'interface' | 'keyboard' | 'editing' = 'interface') {
+  const nav = h('nav', { class: 'prefs-nav' });
+  const pane = h('div', { class: 'prefs-pane' });
+  const cats: [typeof tab, string, () => HTMLElement[]][] = [
+    ['interface', 'Interface', () => interfacePane()],
+    ['keyboard', 'Keyboard', () => keyboardPane(keys, onChange)],
+    ['editing', 'Editing', () => editingPane(onChange)],
+  ];
+  const show = (id: typeof tab) => {
+    nav.querySelectorAll('button').forEach((b) => b.classList.toggle('active', b.dataset.id === id));
+    pane.replaceChildren(...cats.find((c) => c[0] === id)![2]());
+  };
+  for (const [id, name] of cats) { const b = h('button', { onclick: () => show(id) }, name); b.dataset.id = id; nav.append(b); }
+  modal('Preferences', h('div', { class: 'prefs' }, nav, pane), { wide: true });
+  show(tab);
+}
+
+function rowSlider(label: string, min: number, max: number, step: number, get: () => number, set: (v: number) => void, fmt: (v: number) => string) {
+  const r = h('input', { type: 'range', min: String(min), max: String(max), step: String(step), value: String(get()) });
+  const out = h('span', { class: 'pv' }, fmt(get()));
+  r.oninput = () => { set(+r.value); out.textContent = fmt(+r.value); };
+  r.ondblclick = () => { r.value = '0'; r.dispatchEvent(new Event('input')); };
+  return h('div', { class: 'prow' }, h('label', {}, label), r, out);
+}
+
+function interfacePane(): HTMLElement[] {
+  const grid = h('div', { class: 'theme-grid' });
+  const draw = () => grid.replaceChildren(...allThemes().map((t) => {
+    const c = themeSwatch(t), on = PREFS.theme === t.id;
+    const b = h('button', { class: `theme-sw${on ? ' on' : ''}`, title: t.name, onclick: () => { setPrefs({ theme: t.id }); draw(); } },
+      h('span', { class: 'theme-pv', style: { background: c.win } }, h('span', { style: { background: c.panel } }, h('i', { style: { background: c.text } }), h('i', { style: { background: c.text, width: '50%' } }), h('b', { style: { background: c.accent } }))),
+      h('span', { class: 'theme-nm' }, t.name));
+    if (t.custom) {
+      b.append(h('span', { class: 'theme-edit', title: 'Edit', onclick: (e: Event) => { e.stopPropagation(); editor(t); } }, '✎'));
+    }
+    return b;
+  }), h('button', { class: 'theme-sw add', title: 'New custom theme', onclick: () => editor(null) }, h('span', { class: 'theme-pv plus' }, '+'), h('span', { class: 'theme-nm' }, 'Custom…')));
+  const edWrap = h('div', { class: 'theme-editor' });
+  const editor = (t: Theme | null) => {
+    const base = t ?? { id: uid('t'), name: 'My theme', hue: 210, sat: 0.15, lift: 0, accent: '#2d8ceb', light: false, custom: true };
+    const cur: Theme = { ...base };
+    const save = () => {
+      const list = (PREFS.customThemes ?? []).filter((x) => x.id !== cur.id);
+      setPrefs({ customThemes: [...list, { ...cur, custom: true }], theme: cur.id });
+      draw();
+    };
+    const name = h('input', { type: 'text', value: cur.name });
+    name.oninput = () => { cur.name = name.value || 'Custom'; save(); };
+    name.onkeydown = (e) => e.stopPropagation();
+    const accent = h('input', { type: 'color', value: cur.accent ?? '#2d8ceb' });
+    accent.oninput = () => { cur.accent = accent.value; save(); };
+    const light = h('input', { type: 'checkbox' }); light.checked = !!cur.light;
+    light.onchange = () => { cur.light = light.checked; save(); };
+    edWrap.replaceChildren(h('h4', {}, t ? 'Edit theme' : 'New theme'),
+      h('div', { class: 'prow' }, h('label', {}, 'Name'), name),
+      rowSlider('Tint hue', 0, 360, 1, () => cur.hue ?? 0, (v) => { cur.hue = v; save(); }, (v) => `${Math.round(v)}°`),
+      rowSlider('Tint strength', 0, 0.5, 0.01, () => cur.sat ?? 0, (v) => { cur.sat = v; save(); }, (v) => `${Math.round(v * 200)}%`),
+      rowSlider('Lightness', -0.2, 0.2, 0.005, () => cur.lift ?? 0, (v) => { cur.lift = v; save(); }, (v) => (v > 0 ? '+' : '') + Math.round(v * 500)),
+      h('div', { class: 'prow' }, h('label', {}, 'Accent'), accent),
+      h('label', { class: 'check' }, light, h('span', {}, 'Light theme (dark text on light panels)')),
+      h('div', { class: 'row end' },
+        t ? h('button', { class: 'btn', onclick: () => { setPrefs({ customThemes: (PREFS.customThemes ?? []).filter((x) => x.id !== cur.id), theme: 'medium-dark' }); edWrap.replaceChildren(); draw(); } }, 'Delete theme') : null,
+        h('button', { class: 'btn primary', onclick: () => { save(); edWrap.replaceChildren(); } }, 'Done')));
+    save();
+  };
+  draw();
+  const pb = h('input', { type: 'checkbox' }); pb.checked = PREFS.pasteboardMatchesUI;
+  pb.onchange = () => setPrefs({ pasteboardMatchesUI: pb.checked });
+  return [
+    h('h3', {}, 'Theme'), grid, edWrap,
+    rowSlider('Brightness', -1, 1, 0.01, () => PREFS.uiBrightness, (v) => setPrefs({ uiBrightness: Math.abs(v) < 0.02 ? 0 : v }), (v) => (Math.abs(v) < 0.02 ? 'default' : (v > 0 ? '+' : '') + Math.round(v * 100))),
+    rowSlider('Corner radius', 0, 8, 0.5, () => PREFS.uiRadius, (v) => setPrefs({ uiRadius: v }), (v) => (v === 0 ? 'square' : `${v} px`)),
+    h('label', { class: 'check' }, pb, h('span', {}, 'Canvas around the artboard matches the interface brightness (Illustrator)')),
+  ];
+}
+
+function keyboardPane(keys: Keymap, onChange: () => void): HTMLElement[] {
+  const scheme = h('select', {}, h('option', { value: 'inkscape' }, 'Inkscape (default)'), h('option', { value: 'illustrator' }, 'Adobe Illustrator'));
+  scheme.value = PREFS.keyScheme;
+  scheme.onchange = () => { setPrefs({ keyScheme: scheme.value as 'inkscape' | 'illustrator', keys: {} }); keys.reindex(); render(); onChange(); };
+  const search = h('input', { type: 'search', placeholder: 'Search commands or keys…' });
+  search.onkeydown = (e) => e.stopPropagation();
+  const list = h('div', { class: 'key-list' });
+  const render = () => {
+    const q = search.value.trim().toLowerCase();
+    const groups = new Map<string, HTMLElement[]>();
+    for (const a of keys.actions.values()) {
+      const ks = keysFor(a.id);
+      if (q && !a.label.toLowerCase().includes(q) && !ks.some((k) => k.toLowerCase().includes(q))) continue;
+      const cell = h('div', { class: 'key-cell' }, ...ks.map((k) => h('kbd', {}, k)));
+      const rec = h('button', { class: 'btn small', title: 'Press a new shortcut' }, ks.length ? 'Change' : 'Set');
+      rec.onclick = () => {
+        rec.textContent = 'Press keys…'; rec.classList.add('primary');
+        const on = (e: KeyboardEvent) => {
+          if (['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) return;
+          e.preventDefault(); e.stopPropagation();
+          window.removeEventListener('keydown', on, true);
+          if (e.key === 'Escape') { render(); return; }
+          keys.setKeys(a.id, e.key === 'Backspace' && !e.ctrlKey ? [] : [comboOf(e)]);
+          render(); onChange();
+        };
+        window.addEventListener('keydown', on, true);
+      };
+      const row = h('div', { class: 'key-row' }, h('span', {}, a.label), cell, rec);
+      if (!groups.has(a.cat)) groups.set(a.cat, []);
+      groups.get(a.cat)!.push(row);
+    }
+    list.replaceChildren(...[...groups].flatMap(([cat, rows]) => [h('h4', {}, cat), ...rows]));
+  };
+  search.oninput = render;
+  render();
+  return [
+    h('h3', {}, 'Keyboard shortcuts'),
+    h('div', { class: 'prow' }, h('label', {}, 'Key scheme'), scheme, h('button', { class: 'btn', onclick: () => { keys.resetKeys(); render(); onChange(); } }, 'Reset changes')),
+    h('p', { class: 'hint' }, 'Inkscape’s keys are the default. Click Change and press a combination to rebind; Backspace clears; Esc cancels.'),
+    search, list,
+  ];
+}
+
+function editingPane(onChange: () => void): HTMLElement[] {
+  const nudge = h('input', { type: 'number', min: '0.1', step: '0.5', value: String(PREFS.nudge) });
+  nudge.onkeydown = (e) => e.stopPropagation();
+  nudge.onchange = () => { setPrefs({ nudge: Math.max(0.1, +nudge.value || 2) }); onChange(); };
+  return [
+    h('h3', {}, 'Editing'),
+    h('div', { class: 'prow' }, h('label', {}, 'Arrow keys move by'), nudge, h('span', { class: 'pv' }, 'px (Shift ×10, Alt: 1 screen pixel)')),
+  ];
+}

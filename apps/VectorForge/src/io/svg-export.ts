@@ -71,13 +71,13 @@ class Writer {
       }
       case 'rect': {
         const [a, b, c, d] = n.radius;
-        if (a === b && b === c && c === d) return `<rect ${common}${t} width="${n6(n.w)}" height="${n6(n.h)}"${a ? ` rx="${n6(a)}"` : ''} ${this.style(n.style, true)}/>`;
+        if (a === b && b === c && c === d && (!a || (n.cornerStyle ?? 'round') === 'round')) return `<rect ${common}${t} width="${n6(n.w)}" height="${n6(n.h)}"${a ? ` rx="${n6(a)}"` : ''} ${this.style(n.style, true)}/>`;
         return `<path ${common}${t} d="${pathToSVG(nodeGeometry(this.store, id)!)}" ${this.style(n.style, true)}/>`;
       }
       case 'ellipse':
         return `<ellipse ${common}${t} cx="${n6(n.w / 2)}" cy="${n6(n.h / 2)}" rx="${n6(n.w / 2)}" ry="${n6(n.h / 2)}" ${this.style(n.style, true)}/>`;
-      case 'path':
-        return `<path ${common}${t} d="${pathToSVG(n.d)}" ${this.style(n.style, true)}/>`;
+      case 'path': case 'star':
+        return `<path ${common}${t}${n.type === 'star' ? ` data-vf-star="${n.points},${n.star ? 1 : 0}"` : ''} d="${pathToSVG(nodeGeometry(this.store, id) ?? [])}" ${this.style(n.style, true)}/>`;
       case 'boolean':
         return `<path ${common}${t} data-vf-boolean="${n.op}" d="${pathToSVG(nodeGeometry(this.store, id) ?? [])}" ${this.style(n.style, true, true)}/>`;
       case 'radial': {

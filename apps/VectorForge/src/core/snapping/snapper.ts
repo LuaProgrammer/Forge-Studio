@@ -11,7 +11,7 @@ export interface SnapResult { dx: number; dy: number; lines: SnapLine[]; distanc
 interface Target { id: string; r: Rect }
 
 /**
- * Smart snapping: aligns edges/centres to other objects, the artboard and guides
+ * Smart snapping: aligns edges/centers to other objects, the artboard and guides
  * (Figma-style red guides with live distances), then falls back to the integer pixel grid.
  */
 export class Snapper {
@@ -86,7 +86,7 @@ export class Snapper {
     return { p: q, lines };
   }
 
-  /** Candidate pivot snap points: corners, edge midpoints and centre of a box, plus guide intersections. */
+  /** Candidate pivot snap points: corners, edge midpoints and center of a box, plus guide intersections. */
   snapToPoints(p: Vec, pts: Vec[], zoom: number): Vec {
     const thr = (this.settings.threshold * 1.5) / zoom;
     let best: Vec | null = null, bd = thr;
@@ -109,7 +109,7 @@ export class Snapper {
     return [{ axis, pos: v, from, to }];
   }
 
-  /** Gap measurements to the nearest neighbours left/right/above/below (overlapping on the other axis). */
+  /** Gap measurements to the nearest neighbors left/right/above/below (overlapping on the other axis). */
   private distances(r: Rect): SnapDistance[] {
     const out: SnapDistance[] = [];
     let left: Target | null = null, right: Target | null = null, up: Target | null = null, down: Target | null = null;

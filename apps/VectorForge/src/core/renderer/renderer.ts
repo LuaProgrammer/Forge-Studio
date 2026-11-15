@@ -110,7 +110,7 @@ export class Renderer {
         }
         if (inc) this.drawShape(ctx, n, m, opts);
         return;
-      case 'path': case 'rect': case 'ellipse': case 'boolean':
+      case 'path': case 'rect': case 'star': case 'ellipse': case 'boolean':
         if (inc) this.drawShape(ctx, n, m, opts);
         return;
       case 'image': {
@@ -202,7 +202,7 @@ export class Renderer {
     ctx.setTransform(...m);
     // isPointInPath expects device coords — we use world coords with an identity-device mapping.
     switch (n.type) {
-      case 'path': case 'rect': case 'ellipse': case 'boolean': case 'radial': {
+      case 'path': case 'rect': case 'star': case 'ellipse': case 'boolean': case 'radial': {
         if (n.type === 'radial' && n.params.mode === 'clone') {
           for (const inst of radialInstances(this.store, n)) for (const c of n.children) if (this.hitSubtree(ctx, c, multiply(m, inst), world, tolerance)) return true;
           return false;

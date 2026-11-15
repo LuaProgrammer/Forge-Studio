@@ -138,7 +138,7 @@ export function simplifyClosedJS(ring: Vec[], tol: number): Vec[] {
   return [...a, ...b.slice(1, -1)];
 }
 
-/** Pixelfix-style edge bleed: every fully transparent pixel takes the average colour of its nearest opaque neighbours. */
+/** Pixelfix-style edge bleed: every fully transparent pixel takes the average color of its nearest opaque neighbors. */
 export function alphaBleedJS(px: Uint8ClampedArray | Uint8Array, w: number, h: number) {
   const n = w * h;
   const filled = new Uint8Array(n);

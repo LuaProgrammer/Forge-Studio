@@ -1,12 +1,40 @@
 import type { Rect, Vec } from './math/matrix';
+import type { Widget } from './tools/corner-widgets';
 import { Store } from './model/store';
 import { Viewport } from './viewport';
 import { Renderer } from './renderer/renderer';
 import { Snapper, type SnapDistance, type SnapLine } from './snapping/snapper';
 import { worldBounds, selectionBounds } from './geometry/compute';
-import type { VNode } from './model/types';
+import type { Style, VNode } from './model/types';
+import { defaultStyle, none, solid } from './model/factory';
 
-export type ToolId = 'select' | 'direct' | 'pen' | 'rect' | 'ellipse' | 'text' | 'builder';
+export type ToolId =
+  | 'select' | 'direct' | 'lasso'
+  | 'pen' | 'addAnchor' | 'deleteAnchor' | 'convertAnchor' | 'curvature'
+  | 'pencil' | 'line' | 'arc' | 'spiral'
+  | 'rect' | 'roundrect' | 'ellipse' | 'polygon' | 'star'
+  | 'text'
+  | 'rotate' | 'reflect' | 'scale' | 'shear'
+  | 'scissors' | 'knife' | 'eraser'
+  | 'builder' | 'radial'
+  | 'gradient' | 'eyedropper' | 'measure'
+  | 'hand' | 'zoom';
+
+/** Options shown in the control bar for the drawing/editing tools. */
+export interface ToolOptions {
+  pencilSmooth: number;   // 0..100
+  polygonSides: number;
+  starPoints: number;
+  starRatio: number;      // inner/outer
+  roundRadius: number;
+  spiralTurns: number;
+  spiralDecay: number;    // 0..100 (%)
+  eraserSize: number;
+  arcConcave: boolean;
+  arcClosed: boolean;
+  /** Inkscape: arrow-key nudge distance (px) */
+  nudge: number;
+}
 
 export interface PointerInfo {
   screen: Vec;
@@ -51,12 +79,26 @@ export class Editor {
   /** Multi-selection pivot (world). Reset when the selection changes. */
   selectionPivot: Vec | null = null;
   outlineMode = false;
+  /** Style for newly drawn objects (the Fill/Stroke widget when nothing is selected). */
+  currentStyle: Style = defaultStyle({ fill: solid('#4c8dff'), stroke: none(), strokeWidth: 1 });
+  /** Which of Fill/Stroke the swatches and color panels edit (Illustrator's front swatch). */
+  paintTarget: 'fill' | 'stroke' = 'fill';
+  options: ToolOptions = { pencilSmooth: 50, polygonSides: 6, starPoints: 5, starRatio: 0.5, roundRadius: 12, spiralTurns: 3, spiralDecay: 80, eraserSize: 12, arcConcave: false, arcClosed: false, nudge: 2 };
+  /** Last tool used in each toolbox group (flyouts remember it). */
+  previousTool: ToolId = 'select';
   showPixelGrid = true;
   sliceEditing = false;
   private hitCtx: OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D;
   private renderQueued = false;
   onRender: () => void = () => {};
   editText: (id: string, isNew: boolean) => void = () => {};
+  /** UI hooks the tools can call (dialogs live in the UI layer). */
+  hooks: {
+    cornerOptions?: (targets: Widget[]) => void;
+    numericTransform?: (kind: 'rotate' | 'reflect' | 'scale' | 'shear', origin: Vec) => void;
+    toolOptionsChanged?: () => void;
+    askSize?: (title: string, done: (w: number, h: number) => void) => void;
+  } = {};
   setCursor: (c: string) => void = () => {};
 
   constructor(readonly store: Store) {
@@ -69,9 +111,18 @@ export class Editor {
 
   register(tool: Tool) { this.tools.set(tool.id, tool); }
 
+  /** A copy of the current style for a new object (closed shapes get a fill, open paths a stroke). */
+  newStyle(open = false): Style {
+    const st: Style = JSON.parse(JSON.stringify(this.currentStyle));
+    if (open && st.stroke.type === 'none') { st.stroke = st.fill.type !== 'none' ? st.fill : solid('#000000'); st.strokeWidth = Math.max(1, st.strokeWidth); st.fill = none(); }
+    if (open) st.fill = none();
+    return st;
+  }
+
   setTool(id: ToolId) {
     const next = this.tools.get(id);
     if (!next || next === this.tool) return;
+    if (this.tool) this.previousTool = this.tool.id;
     this.tool?.deactivate?.();
     this.tool = next;
     this.overlay = { lines: [], distances: [], marquee: null };

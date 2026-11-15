@@ -1,0 +1,104 @@
+// Keyboard: every command is an action with key combos per scheme. Inkscape's keys are the default (the control
+// scheme people know from Inkscape); Illustrator's are one click away in Preferences › Keyboard, and any action can
+// be rebound there (overrides are stored per action in PREFS.keys).
+import { PREFS, setPrefs } from './prefs';
+
+export interface Action { id: string; label: string; cat: string; run: () => void; enabled?: () => boolean }
+
+type Scheme = Record<string, string[]>;
+
+export const INKSCAPE: Scheme = {
+  'tool.select': ['S', 'F1'], 'tool.direct': ['N', 'F2'], 'tool.zoom': ['Z', 'F3'], 'tool.rect': ['R', 'F4'], 'tool.ellipse': ['E', 'F5'],
+  'tool.pencil': ['P', 'F6'], 'tool.pen': ['B', 'Shift+F6'], 'tool.text': ['T', 'F8'], 'tool.spiral': ['I', 'F9'], 'tool.star': ['*'],
+  'tool.gradient': ['G', 'Ctrl+F1'], 'tool.eyedropper': ['D', 'F7'], 'tool.measure': ['M'], 'tool.builder': ['X'], 'tool.eraser': ['Shift+E'],
+  'tool.lasso': [], 'tool.line': ['\\'], 'tool.hand': [], 'tool.scissors': [], 'tool.knife': [], 'tool.rotate': [], 'tool.scale': [], 'tool.reflect': [], 'tool.shear': [],
+  'tool.curvature': [], 'tool.polygon': [], 'tool.roundrect': [], 'tool.arc': [], 'tool.radial': [], 'tool.addAnchor': [], 'tool.deleteAnchor': [], 'tool.convertAnchor': [],
+  'edit.undo': ['Ctrl+Z'], 'edit.redo': ['Ctrl+Shift+Z', 'Ctrl+Y'], 'edit.duplicate': ['Ctrl+D'], 'edit.delete': ['Delete', 'Backspace'],
+  'edit.pasteInPlace': ['Ctrl+Alt+V'], 'edit.pasteStyle': ['Ctrl+Shift+V'],
+  'select.all': ['Ctrl+A'], 'select.allLayers': ['Ctrl+Alt+A'], 'select.invert': ['!'], 'select.next': ['Tab'], 'select.prev': ['Shift+Tab'],
+  'object.group': ['Ctrl+G'], 'object.ungroup': ['Ctrl+Shift+G'], 'object.raise': ['PageUp'], 'object.lower': ['PageDown'], 'object.top': ['Home'], 'object.bottom': ['End'],
+  'object.flipH': ['H'], 'object.flipV': ['V'], 'object.rotCCW': ['['], 'object.rotCW': [']'], 'object.rot90CCW': ['Ctrl+['], 'object.rot90CW': ['Ctrl+]'],
+  'object.grow': ['>', '.'], 'object.shrink': ['<', ','], 'object.lock': [], 'object.hide': [], 'object.radial': [],
+  'path.toPath': ['Ctrl+Shift+C'], 'path.strokeToPath': ['Ctrl+Alt+C'], 'path.union': ['Ctrl++', 'Ctrl+='], 'path.difference': ['Ctrl+-'], 'path.intersection': ['Ctrl+*'],
+  'path.exclusion': ['Ctrl+^'], 'path.division': ['Ctrl+/'], 'path.combine': ['Ctrl+K'], 'path.breakApart': ['Ctrl+Shift+K'], 'path.inset': ['Ctrl+('], 'path.outset': ['Ctrl+)'],
+  'path.simplify': ['Ctrl+L'], 'path.reverse': ['Shift+R'], 'path.expandCorners': [],
+  'view.zoomIn': ['+', '='], 'view.zoomOut': ['-'], 'view.zoom100': ['1'], 'view.zoomSelection': ['3'], 'view.zoomDrawing': ['4'], 'view.zoomPage': ['5'],
+  'view.outline': ['Ctrl+5'], 'view.pixelGrid': ['#'], 'view.guides': ['|'], 'view.snapping': ['%'], 'view.pixelSnap': ["Ctrl+'"],
+  'file.new': ['Ctrl+N'], 'file.open': ['Ctrl+O'], 'file.save': ['Ctrl+S'], 'file.saveAs': ['Ctrl+Shift+S'], 'file.import': ['Ctrl+I'],
+  'file.exportPNG': ['Ctrl+Shift+E'], 'file.exportSVG': [], 'file.docProps': ['Ctrl+Shift+D'], 'file.prefs': ['Ctrl+Shift+P'], 'file.motion': ['Ctrl+Alt+Shift+C'],
+  'panel.fillStroke': ['Ctrl+Shift+F'], 'panel.layers': ['Ctrl+Shift+L'], 'panel.align': ['Ctrl+Shift+A'], 'panel.transform': ['Ctrl+Shift+M'], 'panel.swatches': ['Ctrl+Shift+W'],
+  'panel.pathfinder': [], 'panel.stroke': [], 'panel.gradient': [], 'help.shortcuts': ['?'],
+  'paint.swap': [], 'paint.default': [],
+};
+
+export const ILLUSTRATOR: Scheme = {
+  ...Object.fromEntries(Object.keys(INKSCAPE).map((k) => [k, []])),
+  'tool.select': ['V'], 'tool.direct': ['A'], 'tool.lasso': ['Q'], 'tool.pen': ['P'], 'tool.addAnchor': ['+'], 'tool.deleteAnchor': ['-'], 'tool.convertAnchor': ['Shift+C'],
+  'tool.curvature': ['~'], 'tool.pencil': ['N'], 'tool.line': ['\\'], 'tool.rect': ['M'], 'tool.ellipse': ['L'], 'tool.text': ['T'], 'tool.rotate': ['R'], 'tool.reflect': ['O'],
+  'tool.scale': ['S'], 'tool.scissors': ['C'], 'tool.eraser': ['Shift+E'], 'tool.builder': ['Shift+M'], 'tool.gradient': ['G'], 'tool.eyedropper': ['I'], 'tool.hand': ['H'],
+  'tool.zoom': ['Z'], 'tool.measure': [], 'tool.star': [], 'tool.knife': [],
+  'edit.undo': ['Ctrl+Z'], 'edit.redo': ['Ctrl+Shift+Z'], 'edit.duplicate': ['Ctrl+J'], 'edit.delete': ['Delete', 'Backspace'], 'edit.pasteInPlace': ['Ctrl+Shift+V'],
+  'select.all': ['Ctrl+A'], 'select.allLayers': [], 'select.invert': [],
+  'object.group': ['Ctrl+G'], 'object.ungroup': ['Ctrl+Shift+G'], 'object.raise': ['Ctrl+]'], 'object.lower': ['Ctrl+['], 'object.top': ['Ctrl+Shift+]'], 'object.bottom': ['Ctrl+Shift+['],
+  'object.lock': ['Ctrl+2'], 'object.hide': ['Ctrl+3'],
+  'path.toPath': ['Ctrl+Shift+O'], 'path.combine': ['Ctrl+8'], 'path.breakApart': ['Ctrl+Alt+*'], 'path.expandCorners': [],
+  'view.zoomIn': ['Ctrl++', 'Ctrl+='], 'view.zoomOut': ['Ctrl+-'], 'view.zoom100': ['Ctrl+1'], 'view.zoomPage': ['Ctrl+0'], 'view.zoomDrawing': ['Ctrl+Alt+0'],
+  'view.outline': ['Ctrl+Y'], 'view.pixelGrid': ["Ctrl+'"], 'view.guides': ['Ctrl+;'],
+  'file.new': ['Ctrl+N'], 'file.open': ['Ctrl+O'], 'file.save': ['Ctrl+S'], 'file.saveAs': ['Ctrl+Shift+S'], 'file.import': ['Ctrl+Shift+P'],
+  'file.exportPNG': ['Ctrl+Alt+Shift+W'], 'file.exportSVG': ['Ctrl+Alt+Shift+S'], 'file.docProps': ['Ctrl+Alt+P'], 'file.prefs': ['Ctrl+K'], 'file.motion': ['Ctrl+Alt+Shift+C'],
+  'panel.layers': ['F7'], 'panel.align': ['Shift+F7'], 'panel.transform': ['Shift+F8'], 'panel.pathfinder': ['Ctrl+Shift+F9'], 'panel.stroke': ['Ctrl+F10'],
+  'panel.gradient': ['Ctrl+F9'], 'panel.fillStroke': ['F6'], 'help.shortcuts': ['?'],
+  'paint.swap': ['Shift+X'], 'paint.default': ['D'],
+};
+
+export const SCHEMES = { inkscape: INKSCAPE, illustrator: ILLUSTRATOR };
+
+/** Combo string for a keyboard event, e.g. "Ctrl+Shift+K", "Ctrl++", "F2", "Shift+Tab". */
+export function comboOf(e: KeyboardEvent): string {
+  const parts: string[] = [];
+  if (e.ctrlKey || e.metaKey) parts.push('Ctrl');
+  if (e.altKey) parts.push('Alt');
+  let k = e.key;
+  if (k === ' ') k = 'Space';
+  if (k.length === 1) {
+    if (/[a-z]/i.test(k)) { if (e.shiftKey) parts.push('Shift'); k = k.toUpperCase(); }
+    else if (/[0-9]/.test(k) && e.shiftKey) parts.push('Shift'); // digits keep Shift; symbols imply it
+  } else if (e.shiftKey && !['Shift', 'Control', 'Alt', 'Meta'].includes(k)) parts.push('Shift');
+  // Alt+symbol on some layouts produces dead/other characters: fall back to the physical key.
+  if ((e.altKey || e.ctrlKey) && e.code.startsWith('Digit') && !/[0-9]/.test(k) && k.length === 1 && !'()*^%#!'.includes(k)) k = e.code.slice(5);
+  parts.push(k);
+  return parts.join('+');
+}
+
+export function keysFor(id: string): string[] {
+  return PREFS.keys[id] ?? SCHEMES[PREFS.keyScheme]?.[id] ?? [];
+}
+
+export class Keymap {
+  actions = new Map<string, Action>();
+  private index = new Map<string, string>();
+  register(a: Action) { this.actions.set(a.id, a); this.reindex(); }
+  registerAll(list: Action[]) { for (const a of list) this.actions.set(a.id, a); this.reindex(); }
+  reindex() {
+    this.index.clear();
+    for (const id of this.actions.keys()) for (const c of keysFor(id)) this.index.set(c, id);
+  }
+  /** Run the action bound to this event; returns true when handled. */
+  handle(e: KeyboardEvent): boolean {
+    const id = this.index.get(comboOf(e));
+    const a = id ? this.actions.get(id) : undefined;
+    if (!a || (a.enabled && !a.enabled())) return false;
+    a.run();
+    return true;
+  }
+  run(id: string) { const a = this.actions.get(id); if (a && (!a.enabled || a.enabled())) a.run(); }
+  label(id: string) { return keysFor(id)[0] ?? ''; }
+  setKeys(id: string, combos: string[]) {
+    const keys = { ...PREFS.keys, [id]: combos };
+    // A combo belongs to one action: take it away from others.
+    for (const other of this.actions.keys()) if (other !== id) { const cur = keysFor(other); const left = cur.filter((c) => !combos.includes(c)); if (left.length !== cur.length) keys[other] = left; }
+    setPrefs({ keys });
+    this.reindex();
+  }
+  resetKeys() { setPrefs({ keys: {} }); this.reindex(); }
+}

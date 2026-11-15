@@ -1,7 +1,7 @@
 /**
  * Minimal PNG encoder for straight (non-premultiplied) RGBA.
  *
- * Canvas `toBlob` can't keep colour in fully transparent pixels (canvas pixels are
+ * Canvas `toBlob` can't keep color in fully transparent pixels (canvas pixels are
  * premultiplied), which would throw away the alpha edge-bleed. Encoding the raw buffer
  * ourselves preserves it. Uses the browser's native zlib (`CompressionStream('deflate')`).
  */

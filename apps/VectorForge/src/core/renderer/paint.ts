@@ -33,7 +33,7 @@ export function paintStyle(ctx: Ctx, p: Paint): string | CanvasGradient | null {
   }
 }
 
-/** Approximate CSS colour for previews/swatches (first stop for gradients). */
+/** Approximate CSS color for previews/swatches (first stop for gradients). */
 export function paintPreview(p: Paint): string {
   if (p.type === 'none') return 'transparent';
   if (p.type === 'solid') return rgba(p.color, p.alpha);
@@ -41,7 +41,7 @@ export function paintPreview(p: Paint): string {
   return p.type === 'linear' ? `linear-gradient(90deg,${stops})` : `radial-gradient(circle,${stops})`;
 }
 
-/** Parse any CSS colour string (hex, rgb(), named) → hex + alpha. */
+/** Parse any CSS color string (hex, rgb(), named) → hex + alpha. */
 export function parseColor(input: string): { color: string; alpha: number } | null {
   const s = input.trim().toLowerCase();
   if (!s || s === 'none' || s === 'transparent') return null;

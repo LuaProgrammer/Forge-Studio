@@ -1,11 +1,11 @@
-import type { Editor } from '../core/editor';
-import { isContainer, type VNode } from '../core/model/types';
-import { addLayer, deleteSelection, group } from '../core/commands';
-import { clear, h, svgIcon } from './dom';
-import { ICONS, type IconName } from './icons';
+import type { Editor } from '../../core/editor';
+import { isContainer, type VNode } from '../../core/model/types';
+import { addLayer, deleteSelection, group } from '../../core/commands';
+import { clear, h, svgIcon } from '../dom';
+import { ICONS, type IconName } from '../icons';
 
 const TYPE_ICON: Record<VNode['type'], IconName> = {
-  layer: 'layer', group: 'group', path: 'path', rect: 'rect', ellipse: 'ellipse', image: 'image', text: 'text', boolean: 'boolean', radial: 'radial',
+  layer: 'layer', group: 'group', path: 'path', rect: 'rect', star: 'radial', ellipse: 'ellipse', image: 'image', text: 'text', boolean: 'boolean', radial: 'radial',
 };
 
 /** Layer stack: tree of layers/groups/objects with drag-reorder, visibility, lock and rename. */

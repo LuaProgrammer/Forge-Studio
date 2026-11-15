@@ -1,6 +1,6 @@
 import { apply, invert, type Vec } from '../math/matrix';
 import type { Editor, PointerInfo, Tool } from '../editor';
-import { createNode, defaultStyle, none, solid } from '../model/factory';
+import { createNode, solid } from '../model/factory';
 import type { PathNode, VNode } from '../model/types';
 import { anchor } from '../geometry/path';
 import { normalizePathOrigin } from '../commands';
@@ -32,7 +32,7 @@ export class PenTool implements Tool {
 
   private constrain(p: Vec, e: PointerInfo): Vec {
     const n = this.node();
-    if (!e.shift || !n) return p;
+    if (!(e.shift || e.ctrl) || !n) return p;
     const sp = n.d[0];
     const last = this.ed.store.worldMatrix(n.id);
     const a = apply(last, sp.nodes[sp.nodes.length - 1]);
@@ -50,7 +50,7 @@ export class PenTool implements Tool {
       w = ed.snapper.snapPoint(e.world, ed.viewport.zoom, e.alt).p;
       const parent = s.insertionParent();
       const p = toParent(ed, parent, w);
-      const node = createNode({ type: 'path', d: [{ closed: false, nodes: [anchor(p.x, p.y)] }], style: defaultStyle({ fill: none(), stroke: solid('#e6e9ef'), strokeWidth: 2, lineCap: 'round', lineJoin: 'round' }) });
+      const node = createNode({ type: 'path', d: [{ closed: false, nodes: [anchor(p.x, p.y)] }], style: ed.newStyle(true) });
       s.insert(node, parent);
       s.setSelection([node.id]);
       this.pathId = node.id;
@@ -61,7 +61,7 @@ export class PenTool implements Tool {
     const first = ed.viewport.toScreen(apply(s.worldMatrix(n.id), sp.nodes[0]));
     if (sp.nodes.length >= 2 && Math.hypot(first.x - e.screen.x, first.y - e.screen.y) <= 8) {
       sp.closed = true;
-      if (n.style.fill.type === 'none') n.style = { ...n.style, fill: solid('#4c8dff') };
+      if (n.style.fill.type === 'none' && this.ed.currentStyle.fill.type !== 'none') n.style = { ...n.style, fill: JSON.parse(JSON.stringify(this.ed.currentStyle.fill)) };
       this.closing = true;
       this.dragging = true;
       s.changed(n.id);
@@ -148,15 +148,23 @@ export class PenTool implements Tool {
 
 // ───────────────────────── Rectangle / Ellipse ─────────────────────────
 
-/** R / O — drag to draw. Shift: square/circle · Ctrl: from centre · Alt: no snapping. */
+/** R / O — drag to draw. Shift: square/circle · Ctrl: from center · Alt: no snapping. */
 export class ShapeTool implements Tool {
   cursor = 'crosshair';
   hint: string;
   private start: Vec | null = null;
   private nodeId: string | null = null;
+  private kind: 'rect' | 'ellipse';
 
-  constructor(private ed: Editor, public id: 'rect' | 'ellipse') {
-    this.hint = `Drag to draw ${id === 'rect' ? 'a rectangle' : 'an ellipse'} · Shift: ${id === 'rect' ? 'square' : 'circle'} · Ctrl: from centre · Alt: bypass snapping`;
+  constructor(private ed: Editor, public id: 'rect' | 'ellipse' | 'roundrect') {
+    this.kind = id === 'ellipse' ? 'ellipse' : 'rect';
+    this.hint = `Drag to draw ${id === 'ellipse' ? 'an ellipse' : id === 'roundrect' ? 'a rounded rectangle' : 'a rectangle'} · Ctrl: ${id === 'ellipse' ? 'circle' : 'square'} · Shift: from center · Alt: no snapping · Click: enter size`;
+  }
+  private make(w: number, h: number) {
+    const node = createNode({ type: this.kind, w, h } as Partial<VNode> & { type: 'rect' | 'ellipse' });
+    node.style = this.ed.newStyle();
+    if (this.id === 'roundrect' && node.type === 'rect') { const r = this.ed.options.roundRadius; node.radius = [r, r, r, r]; }
+    return node;
   }
   busy() { return !!this.start; }
 
@@ -174,16 +182,16 @@ export class ShapeTool implements Tool {
     let p = sp.p;
     const a = this.start;
     let w = p.x - a.x, h = p.y - a.y;
-    if (e.shift) { const m = Math.max(Math.abs(w), Math.abs(h)); w = m * Math.sign(w || 1); h = m * Math.sign(h || 1); p = { x: a.x + w, y: a.y + h }; }
+    // Inkscape: Ctrl = square/circle, Shift = from the center.
+    if (e.ctrl) { const m = Math.max(Math.abs(w), Math.abs(h)); w = m * Math.sign(w || 1); h = m * Math.sign(h || 1); p = { x: a.x + w, y: a.y + h }; }
     let x0 = Math.min(a.x, p.x), y0 = Math.min(a.y, p.y), W = Math.abs(w), H = Math.abs(h);
-    if (e.ctrl) { x0 = a.x - W; y0 = a.y - H; W *= 2; H *= 2; }
+    if (e.shift) { x0 = a.x - W; y0 = a.y - H; W *= 2; H *= 2; }
     if (W * ed.viewport.zoom < 2 && H * ed.viewport.zoom < 2 && !this.nodeId) return;
     const parent = s.insertionParent();
     const o = toParent(ed, parent, { x: x0, y: y0 });
     if (!this.nodeId) {
-      const node = createNode({ type: this.id, w: W, h: H } as Partial<VNode> & { type: 'rect' | 'ellipse' });
+      const node = this.make(W, H);
       node.transform = { ...node.transform, x: o.x, y: o.y, pivotX: W / 2, pivotY: H / 2 };
-      if (this.id === 'ellipse') node.style = defaultStyle({ fill: solid('#ff4f5e') });
       s.insert(node, parent);
       s.setSelection([node.id]);
       this.nodeId = node.id;
@@ -196,19 +204,24 @@ export class ShapeTool implements Tool {
     const ed = this.ed, s = ed.store;
     ed.overlay.lines = [];
     if (this.start && !this.nodeId) {
-      // Plain click: drop a 100×100 shape centred on the cursor.
-      const parent = s.insertionParent();
-      const o = toParent(ed, parent, { x: Math.round(e.world.x - 50), y: Math.round(e.world.y - 50) });
-      const node = createNode({ type: this.id, w: 100, h: 100 } as Partial<VNode> & { type: 'rect' | 'ellipse' });
-      node.transform = { ...node.transform, x: o.x, y: o.y, pivotX: 50, pivotY: 50 };
-      if (this.id === 'ellipse') node.style = defaultStyle({ fill: solid('#ff4f5e') });
-      s.insert(node, parent);
-      s.setSelection([node.id]);
+      // Plain click (Illustrator): ask for the size, placed at the click point.
+      const at = { x: Math.round(e.world.x), y: Math.round(e.world.y) };
+      const place = (w: number, h: number) => {
+        const parent = s.insertionParent();
+        const o = toParent(ed, parent, at);
+        const node = this.make(w, h);
+        node.transform = { ...node.transform, x: o.x, y: o.y, pivotX: w / 2, pivotY: h / 2 };
+        s.insert(node, parent);
+        s.setSelection([node.id]);
+        s.commit(this.id === 'ellipse' ? 'Ellipse' : 'Rectangle');
+      };
+      this.start = null;
+      if (ed.hooks.askSize) ed.hooks.askSize(this.id === 'ellipse' ? 'Ellipse' : 'Rectangle', place); else place(100, 100);
+      return;
     }
-    if (this.start) s.commit(this.id === 'rect' ? 'Rectangle' : 'Ellipse');
+    if (this.start && this.nodeId) s.commit(this.id === 'ellipse' ? 'Ellipse' : 'Rectangle');
     this.start = null;
     this.nodeId = null;
-    ed.setTool('select');
   }
 
   overlay(ctx: CanvasRenderingContext2D) {
@@ -237,7 +250,8 @@ export class TextTool implements Tool {
     const parent = s.insertionParent();
     const p = toParent(ed, parent, ed.snapper.snapPoint(e.world, ed.viewport.zoom, e.alt).p);
     const node = createNode({ type: 'text', text: '' });
-    node.style = defaultStyle({ fill: solid('#ffffff') });
+    node.style = ed.newStyle();
+    if (node.style.fill.type === 'none') node.style.fill = solid('#000000');
     node.transform = { ...node.transform, x: p.x, y: p.y - node.fontSize * 0.8 };
     s.insert(node, parent);
     s.setSelection([node.id]);

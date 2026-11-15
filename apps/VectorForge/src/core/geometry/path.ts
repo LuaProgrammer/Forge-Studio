@@ -252,7 +252,7 @@ export function nearestOnPath(d: PathData, p: Vec): { sub: number; seg: number; 
   return best;
 }
 
-/** Make an anchor smooth by aligning its handles along the neighbour direction. */
+/** Make an anchor smooth by aligning its handles along the neighbor direction. */
 export function autoSmooth(sp: SubPath, i: number) {
   const n = sp.nodes.length, a = sp.nodes[i];
   const prev = sp.nodes[(i - 1 + n) % n], next = sp.nodes[(i + 1) % n];
