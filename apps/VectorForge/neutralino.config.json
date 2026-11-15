@@ -1,0 +1,50 @@
+{
+  "applicationId": "app.vectorforge.desktop",
+  "version": "0.2.0",
+  "defaultMode": "window",
+  "port": 37421,
+  "documentRoot": "/dist/",
+  "url": "/",
+  "enableServer": true,
+  "enableNativeAPI": false,
+  "tokenSecurity": "one-time",
+  "logging": {
+    "enabled": false,
+    "writeToLogFile": false
+  },
+  "nativeAllowList": [],
+  "globalVariables": {},
+  "modes": {
+    "window": {
+      "title": "VectorForge",
+      "width": 1440,
+      "height": 900,
+      "minWidth": 900,
+      "minHeight": 600,
+      "center": true,
+      "fullScreen": false,
+      "alwaysOnTop": false,
+      "icon": "/dist/icons/icon-512.png",
+      "enableInspector": false,
+      "borderless": false,
+      "maximize": true,
+      "hidden": false,
+      "resizable": true,
+      "exitProcessOnClose": true,
+      "useSavedState": true
+    }
+  },
+  "cli": {
+    "binaryName": "VectorForge",
+    "resourcesPath": "/dist/",
+    "extensionsPath": "/desktop/extensions/",
+    "clientLibrary": "/desktop/neutralino.js",
+    "distributionPath": "/desktop/out",
+    "binaryVersion": "6.4.0",
+    "clientVersion": "6.4.0"
+  },
+  "applicationName": "VectorForge",
+  "description": "VectorForge",
+  "author": "VectorForge",
+  "copyright": ""
+}

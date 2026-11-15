@@ -7,3 +7,10 @@ wasm-geometry/pkg/
 __pycache__/
 scripts/out/
 tests/__screens__/
+bin/
+desktop/out/
+desktop/neutralino.js
+desktop/neutralino.d.ts
+.tmp/
+.storage/
+neutralinojs.log

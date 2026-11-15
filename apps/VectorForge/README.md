@@ -4,14 +4,18 @@ An offline-first PWA for designing **2D vector art and game UI**: Roblox UI, HUD
 It has **Inkscape's controls**, **Illustrator's tools and workspace** (gray panels, tool flyouts, control bar, docked
 panel groups, Live Corners, Pathfinder) and **SurfacePaint-style themes**.
 
-**Just want to use it?** Double-click **`VectorForge.html`**. It's the whole app in one file and needs nothing installed.
-Opened from disk, the browser doesn't allow offline install or autosave to browser storage, so **Save** downloads a `.vforge` file instead.
-For the full PWA (installable, autosave), run **`start.bat`** (needs Node.js) or host `dist/`.
-`index.html` is only the developer entry: it stays blank unless the dev server runs it.
+**Just want to use it?** Double-click **`VectorForge.exe`** (Windows 10/11). It's the whole app in a native window, about 3 MB, built on
+the same Microsoft WebView2 engine as SurfacePaint's exe, so there's nothing to install. Inside, the PWA is served on `http://127.0.0.1:37421`,
+which gives it a real origin, so the service worker, offline mode, OPFS autosave and settings all work and persist between runs.
+Window size and position are remembered. **`VectorForge.html`** is a browser-only copy that opens from disk. Opened that way, the
+browser doesn't allow autosave, so Save downloads a `.vforge` file instead. `index.html` is only the developer entry.
+
+The PWA itself is in `dist/` after `npm run build`. Host it on any HTTPS site (or `npm run preview`) and the browser offers **Install app**.
 
 ```
 npm install
 npm run dev          # http://localhost:5173
+npm run exe          # rebuilds VectorForge.exe (Neutralinojs + WebView2, cross-built from any OS)
 npm run build:single # rebuilds VectorForge.html
 npm run build        # typecheck + production build with service worker → dist/
 npm test             # unit tests (geometry, live corners, pathfinder, snapping, Inkscape SVG I/O, keymap)
