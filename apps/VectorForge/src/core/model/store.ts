@@ -1,0 +1,273 @@
+import { identity, invert, matrixToTransform, multiply, transformToMatrix, type Mat, type Transform } from '../math/matrix';
+import { createDocument, nextRev, syncRevCounter } from './factory';
+import { isContainer, type ContainerNode, type Style, type VDocument, type VNode } from './types';
+
+type Listener = (payload?: unknown) => void;
+export type StoreEvent = 'change' | 'selection' | 'structure' | 'load' | 'tool' | 'view' | 'status';
+
+interface Snapshot { label: string; data: string }
+
+/**
+ * Single source of truth for the document, selection and undo history.
+ * History stores serialized snapshots (assets excluded — they are immutable).
+ */
+export class Store {
+  doc: VDocument;
+  selection: string[] = [];
+  activeLayer: string | null = null;
+  /** Container the user has "entered" (double-click into a group). Clicks select its direct children. */
+  scope: string | null = null;
+  private listeners = new Map<StoreEvent, Set<Listener>>();
+  private past: Snapshot[] = [];
+  private future: Snapshot[] = [];
+  private baseline: string;
+  private worldCache = new Map<string, { rev: number; chain: string; m: Mat }>();
+
+  constructor(doc?: VDocument) {
+    this.doc = doc ?? createDocument();
+    syncRevCounter(this.doc);
+    this.activeLayer = this.doc.root.find((id) => this.doc.nodes[id]?.type === 'layer') ?? null;
+    this.baseline = this.serialize();
+  }
+
+  // ───────────── events ─────────────
+  on(evt: StoreEvent, fn: Listener) {
+    if (!this.listeners.has(evt)) this.listeners.set(evt, new Set());
+    this.listeners.get(evt)!.add(fn);
+    return () => this.listeners.get(evt)!.delete(fn);
+  }
+  emit(evt: StoreEvent, payload?: unknown) {
+    this.listeners.get(evt)?.forEach((fn) => fn(payload));
+  }
+
+  // ───────────── queries ─────────────
+  get<T extends VNode = VNode>(id: string | null | undefined): T | undefined {
+    return id ? (this.doc.nodes[id] as T | undefined) : undefined;
+  }
+  childrenOf(id: string | null): string[] {
+    if (id === null) return this.doc.root;
+    const n = this.doc.nodes[id];
+    return isContainer(n) ? n.children : [];
+  }
+  ancestors(id: string): string[] {
+    const out: string[] = [];
+    let p = this.doc.nodes[id]?.parent ?? null;
+    while (p) { out.push(p); p = this.doc.nodes[p]?.parent ?? null; }
+    return out;
+  }
+  isAncestor(anc: string, id: string) { return this.ancestors(id).includes(anc); }
+  layerOf(id: string): string | null {
+    const chain = [id, ...this.ancestors(id)];
+    for (let i = chain.length - 1; i >= 0; i--) if (this.doc.nodes[chain[i]]?.type === 'layer') return chain[i];
+    return null;
+  }
+  descendants(id: string, out: string[] = []): string[] {
+    for (const c of this.childrenOf(id)) { out.push(c); this.descendants(c, out); }
+    return out;
+  }
+  /** Effective visibility / lock (inherited from ancestors). */
+  isVisible(id: string) { return [id, ...this.ancestors(id)].every((a) => this.doc.nodes[a]?.visible !== false); }
+  isLocked(id: string) { return [id, ...this.ancestors(id)].some((a) => this.doc.nodes[a]?.locked); }
+
+  /** Paint order (bottom → top) of every node. */
+  orderedIds(): string[] {
+    const out: string[] = [];
+    const walk = (ids: string[]) => { for (const id of ids) { out.push(id); walk(this.childrenOf(id)); } };
+    walk(this.doc.root);
+    return out;
+  }
+
+  localMatrix(id: string): Mat {
+    const n = this.doc.nodes[id];
+    return n ? transformToMatrix(n.transform) : identity();
+  }
+  /** Matrix from a node's local space to world (document) space. Cached by rev chain. */
+  worldMatrix(id: string | null): Mat {
+    if (!id) return identity();
+    const n = this.doc.nodes[id];
+    if (!n) return identity();
+    const parentM = this.worldMatrix(n.parent);
+    const chain = n.parent ? this.chainKey(n.parent) : '';
+    const hit = this.worldCache.get(id);
+    if (hit && hit.rev === n.rev && hit.chain === chain) return hit.m;
+    const m = multiply(parentM, transformToMatrix(n.transform));
+    this.worldCache.set(id, { rev: n.rev, chain, m });
+    return m;
+  }
+  private chainKey(id: string): string {
+    let k = '';
+    let p: string | null = id;
+    while (p) { const n: VNode | undefined = this.doc.nodes[p]; if (!n) break; k += `${p}:${n.transform.x},${n.transform.y},${n.transform.rotation},${n.transform.scaleX},${n.transform.scaleY},${n.transform.pivotX},${n.transform.pivotY}|`; p = n.parent; }
+    return k;
+  }
+  parentWorld(id: string): Mat { return this.worldMatrix(this.doc.nodes[id]?.parent ?? null); }
+
+  // ───────────── mutations ─────────────
+  private touch(id: string) {
+    const rev = nextRev();
+    let cur: string | null = id;
+    while (cur) { const n: VNode | undefined = this.doc.nodes[cur]; if (!n) break; n.rev = rev; cur = n.parent; }
+  }
+
+  update<T extends VNode>(id: string, patch: Partial<Omit<T, 'transform' | 'style'>> & { transform?: Partial<Transform>; style?: Partial<Style> }, silent = false) {
+    const n = this.doc.nodes[id];
+    if (!n) return;
+    const { transform, style, ...rest } = patch;
+    Object.assign(n, rest);
+    if (transform) n.transform = { ...n.transform, ...transform };
+    if (style) n.style = { ...n.style, ...style };
+    this.touch(id);
+    if (!silent) this.emit('change');
+  }
+
+  /** Mark a node changed after in-place mutation of nested data (e.g. path anchors). */
+  changed(id: string) { this.touch(id); this.emit('change'); }
+
+  insert(node: VNode, parent: string | null, index?: number) {
+    this.doc.nodes[node.id] = node;
+    node.parent = parent;
+    const list = parent ? (this.doc.nodes[parent] as ContainerNode).children : this.doc.root;
+    list.splice(index ?? list.length, 0, node.id);
+    if (parent) this.touch(parent);
+    this.touch(node.id);
+    this.emit('structure');
+    this.emit('change');
+  }
+
+  /** Detach from parent list (node and subtree stay in the node table). */
+  private detach(id: string) {
+    const n = this.doc.nodes[id];
+    if (!n) return;
+    const list = n.parent ? (this.doc.nodes[n.parent] as ContainerNode | undefined)?.children : this.doc.root;
+    if (list) { const i = list.indexOf(id); if (i >= 0) list.splice(i, 1); }
+    if (n.parent) this.touch(n.parent);
+  }
+
+  remove(id: string) {
+    const n = this.doc.nodes[id];
+    if (!n) return;
+    this.detach(id);
+    for (const d of this.descendants(id)) delete this.doc.nodes[d];
+    delete this.doc.nodes[id];
+    this.selection = this.selection.filter((s) => this.doc.nodes[s]);
+    if (this.activeLayer && !this.doc.nodes[this.activeLayer]) this.activeLayer = this.doc.root.find((r) => this.doc.nodes[r]?.type === 'layer') ?? null;
+    if (this.scope && !this.doc.nodes[this.scope]) this.scope = null;
+    this.emit('structure');
+    this.emit('change');
+  }
+
+  /** Re-parent keeping the node's world-space appearance. */
+  move(id: string, parent: string | null, index?: number, keepWorld = true) {
+    const n = this.doc.nodes[id];
+    if (!n || (parent && (parent === id || this.isAncestor(id, parent)))) return;
+    const world = this.worldMatrix(id);
+    const oldParent = n.parent;
+    const oldList = oldParent ? (this.doc.nodes[oldParent] as ContainerNode).children : this.doc.root;
+    const oldIndex = oldList.indexOf(id);
+    this.detach(id);
+    const list = parent ? (this.doc.nodes[parent] as ContainerNode).children : this.doc.root;
+    let idx = index ?? list.length;
+    if (oldParent === parent && index !== undefined && oldIndex < index) idx--;
+    list.splice(Math.max(0, Math.min(idx, list.length)), 0, id);
+    n.parent = parent;
+    if (keepWorld && oldParent !== parent) {
+      const pw = this.worldMatrix(parent);
+      this.setWorldMatrix(id, world, pw);
+    }
+    this.touch(id);
+    this.emit('structure');
+    this.emit('change');
+  }
+
+  setWorldMatrix(id: string, world: Mat, parentWorld = this.parentWorld(id)) {
+    const n = this.doc.nodes[id];
+    if (!n) return;
+    // local = inv(parentWorld) · world
+    const inv = invertSafe(parentWorld);
+    const local = multiply(inv, world);
+    n.transform = decompose(local, n.transform.pivotX, n.transform.pivotY);
+    this.touch(id);
+  }
+
+  setSelection(ids: string[], emit = true) {
+    const uniq = [...new Set(ids)].filter((id) => this.doc.nodes[id]);
+    this.selection = uniq;
+    if (uniq.length) {
+      const layer = this.layerOf(uniq[uniq.length - 1]);
+      if (layer) this.activeLayer = layer;
+    }
+    if (emit) this.emit('selection');
+  }
+
+  // ───────────── history ─────────────
+  private serialize(): string {
+    const { assets: _a, ...rest } = this.doc;
+    return JSON.stringify(rest);
+  }
+  commit(label: string) {
+    const now = this.serialize();
+    if (now === this.baseline) return;
+    this.past.push({ label, data: this.baseline });
+    if (this.past.length > 200) this.past.shift();
+    this.future = [];
+    this.baseline = now;
+    this.emit('status', `${label}`);
+  }
+  /** Discard uncommitted changes (e.g. cancel a drag with Escape). */
+  revert() { this.restore(this.baseline); }
+  canUndo() { return this.past.length > 0; }
+  canRedo() { return this.future.length > 0; }
+  undo() {
+    const s = this.past.pop();
+    if (!s) return;
+    this.future.push({ label: s.label, data: this.baseline });
+    this.restore(s.data);
+    this.emit('status', `Undo ${s.label}`);
+  }
+  redo() {
+    const s = this.future.pop();
+    if (!s) return;
+    this.past.push({ label: s.label, data: this.baseline });
+    this.restore(s.data);
+    this.emit('status', `Redo ${s.label}`);
+  }
+  private restore(data: string) {
+    const assets = this.doc.assets;
+    this.doc = { ...(JSON.parse(data) as VDocument), assets };
+    this.baseline = data;
+    this.worldCache.clear();
+    this.selection = this.selection.filter((id) => this.doc.nodes[id]);
+    if (this.activeLayer && !this.doc.nodes[this.activeLayer]) this.activeLayer = this.doc.root[0] ?? null;
+    if (this.scope && !this.doc.nodes[this.scope]) this.scope = null;
+    this.emit('structure');
+    this.emit('selection');
+    this.emit('change');
+  }
+
+  load(doc: VDocument) {
+    this.doc = doc;
+    syncRevCounter(doc);
+    this.worldCache.clear();
+    this.past = [];
+    this.future = [];
+    this.selection = [];
+    this.scope = null;
+    this.activeLayer = doc.root.find((id) => doc.nodes[id]?.type === 'layer') ?? null;
+    this.baseline = this.serialize();
+    this.emit('load');
+    this.emit('structure');
+    this.emit('selection');
+    this.emit('change');
+  }
+
+  /** Ensure there is a layer to draw into and return the parent for new objects. */
+  insertionParent(): string | null {
+    if (this.scope && this.doc.nodes[this.scope]) return this.scope;
+    if (this.activeLayer && this.doc.nodes[this.activeLayer]) return this.activeLayer;
+    const first = this.doc.root.find((id) => this.doc.nodes[id]?.type === 'layer');
+    return first ?? null;
+  }
+}
+
+const invertSafe = (m: Mat) => invert(m);
+const decompose = (m: Mat, px: number, py: number) => matrixToTransform(m, px, py);

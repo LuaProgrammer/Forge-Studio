@@ -1,0 +1,242 @@
+import { multiply, transformRect, transformToMatrix, type Mat } from '../math/matrix';
+import type { Store } from '../model/store';
+import type { BlendMode, TextNode, VNode } from '../model/types';
+import { fontString, localBounds, nodeGeometry, radialInstances, textLayout } from '../geometry/compute';
+import { toPath2D, tracePath } from '../geometry/path';
+import { paintStyle } from './paint';
+
+type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+
+const BLEND: Record<BlendMode, GlobalCompositeOperation> = {
+  normal: 'source-over', multiply: 'multiply', screen: 'screen', overlay: 'overlay', darken: 'darken', lighten: 'lighten',
+  'color-dodge': 'color-dodge', 'color-burn': 'color-burn', 'hard-light': 'hard-light', 'soft-light': 'soft-light',
+  difference: 'difference', exclusion: 'exclusion', hue: 'hue', saturation: 'saturation', color: 'color', luminosity: 'luminosity',
+};
+
+export interface DrawOptions {
+  /** Draw only these subtrees (plus ancestors' transforms); used for exports. */
+  only?: Set<string>;
+  /** Ignore `visible: false` for these ids. */
+  hidden?: Set<string>;
+  outlineMode?: boolean;
+}
+
+/** Scene renderer: draws the document tree with Canvas 2D using cached Path2D objects. */
+export class Renderer {
+  private paths = new Map<string, { rev: number; p: Path2D }>();
+  private images = new Map<string, HTMLImageElement>();
+
+  constructor(private store: Store, private onAsync: () => void = () => {}) {}
+
+  image(assetId: string): HTMLImageElement | null {
+    let img = this.images.get(assetId);
+    if (!img) {
+      const src = this.store.doc.assets[assetId];
+      if (!src || typeof Image === 'undefined') return null;
+      img = new Image();
+      img.decoding = 'async';
+      img.onload = () => this.onAsync();
+      img.src = src;
+      this.images.set(assetId, img);
+    }
+    return img.complete && img.naturalWidth ? img : null;
+  }
+
+  path2D(id: string): Path2D | null {
+    const n = this.store.get(id);
+    if (!n) return null;
+    const hit = this.paths.get(id);
+    if (hit && hit.rev === n.rev) return hit.p;
+    const d = nodeGeometry(this.store, id);
+    if (!d) return null;
+    const p = toPath2D(d);
+    this.paths.set(id, { rev: n.rev, p });
+    return p;
+  }
+
+  /** Render a list of sibling subtrees with `base` = world→device matrix. */
+  draw(ctx: Ctx, base: Mat, ids: string[] = this.store.doc.root, opts: DrawOptions = {}) {
+    for (const id of ids) this.drawNode(ctx, id, base, opts, !!opts.only?.has(id));
+  }
+
+  private drawNode(ctx: Ctx, id: string, parentM: Mat, opts: DrawOptions, included: boolean) {
+    const n = this.store.get(id);
+    if (!n) return;
+    if (!n.visible && !opts.hidden?.has(id)) return;
+    const inc = included || !opts.only || opts.only.has(id);
+    if (opts.only && !inc && !this.containsAny(id, opts.only)) return;
+    const m = multiply(parentM, transformToMatrix(n.transform));
+    const st = n.style;
+    const needsLayer = !opts.outlineMode && (n.type === 'group' || n.type === 'layer' || (n.type === 'radial' && n.params.mode === 'clone')) && inc && (st.opacity < 1 || st.blur > 0 || st.blendMode !== 'normal');
+
+    if (needsLayer && typeof OffscreenCanvas !== 'undefined') {
+      const cw = ctx.canvas.width, ch = ctx.canvas.height;
+      const layer = new OffscreenCanvas(cw, ch);
+      const lctx = layer.getContext('2d')!;
+      this.drawContents(lctx, n, m, opts, inc);
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalAlpha *= st.opacity;
+      ctx.globalCompositeOperation = BLEND[st.blendMode] ?? 'source-over';
+      if (st.blur > 0) ctx.filter = `blur(${st.blur * Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2]))}px)`;
+      ctx.drawImage(layer, 0, 0);
+      ctx.restore();
+      return;
+    }
+    ctx.save();
+    if (inc && !opts.outlineMode) {
+      ctx.globalAlpha *= st.opacity;
+      if (st.blendMode !== 'normal') ctx.globalCompositeOperation = BLEND[st.blendMode];
+      if (st.blur > 0 && n.type !== 'group' && n.type !== 'layer') ctx.filter = `blur(${st.blur * Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2]))}px)`;
+    }
+    this.drawContents(ctx, n, m, opts, inc);
+    ctx.restore();
+  }
+
+  private containsAny(id: string, set: Set<string>) {
+    for (const s of set) if (this.store.isAncestor(id, s)) return true;
+    return false;
+  }
+
+  private drawContents(ctx: Ctx, n: VNode, m: Mat, opts: DrawOptions, inc: boolean) {
+    switch (n.type) {
+      case 'layer': case 'group':
+        for (const c of n.children) this.drawNode(ctx, c, m, opts, inc);
+        return;
+      case 'radial':
+        if (n.params.mode === 'clone') {
+          for (const inst of radialInstances(this.store, n)) for (const c of n.children) this.drawNode(ctx, c, multiply(m, inst), opts, inc);
+          return;
+        }
+        if (inc) this.drawShape(ctx, n, m, opts);
+        return;
+      case 'path': case 'rect': case 'ellipse': case 'boolean':
+        if (inc) this.drawShape(ctx, n, m, opts);
+        return;
+      case 'image': {
+        if (!inc) return;
+        ctx.setTransform(...m);
+        const img = this.image(n.asset);
+        if (opts.outlineMode || !img) {
+          ctx.strokeStyle = '#7a8599'; ctx.lineWidth = 1 / Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2]));
+          ctx.strokeRect(0, 0, n.w, n.h);
+          if (!img) { ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(n.w, n.h); ctx.moveTo(n.w, 0); ctx.lineTo(0, n.h); ctx.stroke(); }
+          return;
+        }
+        ctx.imageSmoothingEnabled = n.smoothing;
+        ctx.drawImage(img, 0, 0, n.w, n.h);
+        return;
+      }
+      case 'text':
+        if (inc) this.drawText(ctx, n, m, opts);
+        return;
+    }
+  }
+
+  private drawShape(ctx: Ctx, n: VNode, m: Mat, opts: DrawOptions) {
+    const p = this.path2D(n.id);
+    if (!p) return;
+    ctx.setTransform(...m);
+    const st = n.style;
+    if (opts.outlineMode) {
+      ctx.strokeStyle = '#c9d1e0';
+      ctx.lineWidth = 1 / Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2]) || 1);
+      ctx.stroke(p);
+      return;
+    }
+    const fill = paintStyle(ctx, st.fill);
+    if (fill) { ctx.fillStyle = fill; ctx.fill(p, n.type === 'boolean' ? 'evenodd' : st.fillRule); }
+    const stroke = paintStyle(ctx, st.stroke);
+    if (stroke && st.strokeWidth > 0) {
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = st.strokeWidth;
+      ctx.lineCap = st.lineCap;
+      ctx.lineJoin = st.lineJoin;
+      ctx.miterLimit = st.miterLimit;
+      ctx.setLineDash(st.dash);
+      ctx.stroke(p);
+      ctx.setLineDash([]);
+    }
+  }
+
+  private drawText(ctx: Ctx, n: TextNode, m: Mat, opts: DrawOptions) {
+    ctx.setTransform(...m);
+    const layout = textLayout(n);
+    ctx.font = fontString(n);
+    ctx.textBaseline = 'alphabetic';
+    ctx.textAlign = n.align === 'middle' ? 'center' : n.align === 'end' ? 'right' : 'left';
+    if ('letterSpacing' in ctx) (ctx as unknown as { letterSpacing: string }).letterSpacing = `${n.letterSpacing}px`;
+    const ax = n.align === 'middle' ? layout.width / 2 : n.align === 'end' ? layout.width : 0;
+    const fill = opts.outlineMode ? '#c9d1e0' : paintStyle(ctx, n.style.fill);
+    const stroke = opts.outlineMode ? null : paintStyle(ctx, n.style.stroke);
+    layout.lines.forEach((line, i) => {
+      const y = textBaseline(n, i);
+      if (fill) { ctx.fillStyle = fill; ctx.fillText(line, ax, y); }
+      if (stroke && n.style.strokeWidth > 0) { ctx.strokeStyle = stroke; ctx.lineWidth = n.style.strokeWidth; ctx.lineJoin = n.style.lineJoin; ctx.strokeText(line, ax, y); }
+    });
+  }
+
+  /** Outline of a node in device space (for hover/selection highlights). */
+  outline(ctx: Ctx, id: string, worldToDevice: Mat) {
+    const n = this.store.get(id);
+    if (!n) return;
+    const m = multiply(worldToDevice, this.store.worldMatrix(id));
+    const d = nodeGeometry(this.store, id);
+    ctx.beginPath();
+    if (d && n.type !== 'radial') tracePath(ctx, d, m);
+    else if (n.type === 'radial' && d) tracePath(ctx, d, m);
+    else {
+      const b = localBounds(this.store, id);
+      if (!b) return;
+      const c = [[b.x, b.y], [b.x + b.w, b.y], [b.x + b.w, b.y + b.h], [b.x, b.y + b.h]].map(([x, y]) => ({ x: m[0] * x + m[2] * y + m[4], y: m[1] * x + m[3] * y + m[5] }));
+      ctx.moveTo(c[0].x, c[0].y); c.slice(1).forEach((p) => ctx.lineTo(p.x, p.y)); ctx.closePath();
+    }
+  }
+
+  /** Precise hit test of a single node at a world point. */
+  hit(ctx: Ctx, id: string, world: { x: number; y: number }, tolerance: number): boolean {
+    const n = this.store.get(id);
+    if (!n) return false;
+    const m = this.store.worldMatrix(id);
+    const det = Math.abs(m[0] * m[3] - m[1] * m[2]) || 1;
+    ctx.setTransform(...m);
+    // isPointInPath expects device coords — we use world coords with an identity-device mapping.
+    switch (n.type) {
+      case 'path': case 'rect': case 'ellipse': case 'boolean': case 'radial': {
+        if (n.type === 'radial' && n.params.mode === 'clone') {
+          for (const inst of radialInstances(this.store, n)) for (const c of n.children) if (this.hitSubtree(ctx, c, multiply(m, inst), world, tolerance)) return true;
+          return false;
+        }
+        const p = this.path2D(id);
+        if (!p) return false;
+        const hasFill = n.style.fill.type !== 'none';
+        if (hasFill && ctx.isPointInPath(p, world.x, world.y, n.type === 'boolean' ? 'evenodd' : n.style.fillRule)) return true;
+        ctx.lineWidth = Math.max(n.style.stroke.type !== 'none' ? n.style.strokeWidth : 0, (tolerance * 2) / Math.sqrt(det));
+        return ctx.isPointInStroke(p, world.x, world.y);
+      }
+      default: {
+        const b = localBounds(this.store, id);
+        if (!b) return false;
+        const r = transformRect([1, 0, 0, 1, 0, 0], b);
+        ctx.beginPath(); ctx.rect(r.x, r.y, r.w, r.h);
+        return ctx.isPointInPath(world.x, world.y);
+      }
+    }
+  }
+
+  private hitSubtree(ctx: Ctx, id: string, m: Mat, world: { x: number; y: number }, tol: number): boolean {
+    const n = this.store.get(id);
+    if (!n || !n.visible) return false;
+    const mm = multiply(m, transformToMatrix(n.transform));
+    if (n.type === 'group' || n.type === 'layer') return n.children.some((c) => this.hitSubtree(ctx, c, mm, world, tol));
+    ctx.setTransform(...mm);
+    const p = this.path2D(id);
+    if (p) return ctx.isPointInPath(p, world.x, world.y) || ctx.isPointInStroke(p, world.x, world.y);
+    const b = localBounds(this.store, id);
+    if (!b) return false;
+    ctx.beginPath(); ctx.rect(b.x, b.y, b.w, b.h);
+    return ctx.isPointInPath(world.x, world.y);
+  }
+}
+
+export const textBaseline = (n: TextNode, line: number) => n.fontSize * n.lineHeight * line + n.fontSize * (0.8 + (n.lineHeight - 1) / 2);

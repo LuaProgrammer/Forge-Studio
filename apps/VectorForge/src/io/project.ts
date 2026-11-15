@@ -1,0 +1,70 @@
+import type { VDocument } from '../core/model/types';
+
+/** Project persistence in the Origin Private File System (instant, offline, no permission prompts). */
+const DIR = 'projects';
+const AUTOSAVE = 'autosave.vforge';
+
+async function root(): Promise<FileSystemDirectoryHandle | null> {
+  try { return await navigator.storage.getDirectory(); } catch { return null; }
+}
+async function projectsDir(): Promise<FileSystemDirectoryHandle | null> {
+  const r = await root();
+  return r ? r.getDirectoryHandle(DIR, { create: true }) : null;
+}
+
+export const opfsAvailable = () => typeof navigator !== 'undefined' && !!navigator.storage?.getDirectory;
+
+async function writeFile(dir: FileSystemDirectoryHandle, name: string, text: string) {
+  const fh = await dir.getFileHandle(name, { create: true });
+  const w = await fh.createWritable();
+  await w.write(text);
+  await w.close();
+}
+
+export const serializeDoc = (doc: VDocument) => JSON.stringify(doc);
+export function parseDoc(text: string): VDocument {
+  const d = JSON.parse(text) as VDocument;
+  if (d.format !== 'vectorforge' || !d.nodes || !Array.isArray(d.root)) throw new Error('Not a VectorForge project');
+  d.assets ??= {};
+  d.guides ??= [];
+  return d;
+}
+
+export async function autosave(doc: VDocument) {
+  const r = await root();
+  if (r) await writeFile(r, AUTOSAVE, serializeDoc(doc));
+}
+export async function loadAutosave(): Promise<VDocument | null> {
+  const r = await root();
+  if (!r) return null;
+  try { const f = await (await r.getFileHandle(AUTOSAVE)).getFile(); return parseDoc(await f.text()); } catch { return null; }
+}
+
+export async function saveProject(doc: VDocument) {
+  const d = await projectsDir();
+  if (!d) throw new Error('Origin Private File System not available');
+  await writeFile(d, `${doc.name}.vforge`, serializeDoc(doc));
+}
+
+export interface ProjectEntry { name: string; size: number; modified: number }
+export async function listProjects(): Promise<ProjectEntry[]> {
+  const d = await projectsDir();
+  if (!d) return [];
+  const out: ProjectEntry[] = [];
+  for await (const [name, h] of (d as unknown as { entries(): AsyncIterable<[string, FileSystemHandle]> }).entries()) {
+    if (h.kind !== 'file' || !name.endsWith('.vforge')) continue;
+    const f = await (h as FileSystemFileHandle).getFile();
+    out.push({ name: name.replace(/\.vforge$/, ''), size: f.size, modified: f.lastModified });
+  }
+  return out.sort((a, b) => b.modified - a.modified);
+}
+export async function loadProject(name: string): Promise<VDocument> {
+  const d = await projectsDir();
+  if (!d) throw new Error('OPFS unavailable');
+  const f = await (await d.getFileHandle(`${name}.vforge`)).getFile();
+  return parseDoc(await f.text());
+}
+export async function deleteProject(name: string) {
+  const d = await projectsDir();
+  await d?.removeEntry(`${name}.vforge`);
+}

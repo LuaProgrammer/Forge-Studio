@@ -1,0 +1,28 @@
+{
+  "name": "vectorforge",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Offline-first PWA vector & game-UI design tool for Roblox UI, HUD icons and radial menus.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "wasm": "wasm-pack build wasm-geometry --target web --release --out-dir pkg",
+    "wasm:test": "cargo test --manifest-path wasm-geometry/Cargo.toml",
+    "icons": "python3 scripts/build_icons_and_atlases.py pwa-icons --out public/icons",
+    "smoke": "node tests/e2e-smoke.mjs && node tests/e2e-tools.mjs"
+  },
+  "dependencies": {
+    "polygon-clipping": "^0.15.7"
+  },
+  "devDependencies": {
+    "happy-dom": "^21.0.4",
+    "puppeteer-core": "^25.17.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.3.8",
+    "vitest": "^5.1.0"
+  }
+}

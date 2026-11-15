@@ -1,0 +1,445 @@
+import { apply, invert, type Vec } from '../core/math/matrix';
+import type { Editor, PointerInfo } from '../core/editor';
+import { uid } from '../core/model/factory';
+import type { TextNode } from '../core/model/types';
+import { localBounds } from '../core/geometry/compute';
+import { rgba } from '../core/renderer/paint';
+import { COLORS, fmt, label } from '../core/tools/draw';
+import { h } from './dom';
+
+const RULER = 18;
+
+type Special =
+  | { kind: 'pan'; start: Vec; panX: number; panY: number }
+  | { kind: 'guide'; id: string; axis: 'x' | 'y'; isNew: boolean }
+  | { kind: 'slice'; id: string; side: 'left' | 'right' | 'top' | 'bottom' };
+
+/** The infinite canvas: rendering loop, rulers/guides, pointer routing to tools, text editing overlay. */
+export class CanvasView {
+  readonly el: HTMLDivElement;
+  readonly canvas: HTMLCanvasElement;
+  private ctx: CanvasRenderingContext2D;
+  private down = false;
+  private special: Special | null = null;
+  private spaceHeld = false;
+  private lastPointer: Vec = { x: 0, y: 0 };
+  private textEditor: HTMLTextAreaElement | null = null;
+  onCursor: (w: Vec) => void = () => {};
+  private initialFit = false;
+
+  constructor(private ed: Editor) {
+    this.canvas = h('canvas', { class: 'vf-canvas', tabindex: '0' });
+    this.el = h('div', { class: 'canvas-wrap' }, this.canvas);
+    this.ctx = this.canvas.getContext('2d', { alpha: false })!;
+    ed.onRender = () => this.render();
+    ed.editText = (id, isNew) => this.openTextEditor(id, isNew);
+    ed.setCursor = (c) => { this.canvas.style.cursor = c; };
+    new ResizeObserver(() => this.resize()).observe(this.el);
+    this.bind();
+  }
+
+  fitArtboard() {
+    const d = this.ed.store.doc;
+    this.ed.viewport.fit({ x: 0, y: 0, w: d.width, h: d.height }, 64);
+    this.ed.requestRender();
+  }
+
+  private resize() {
+    const r = this.el.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    this.ed.dpr = dpr;
+    this.canvas.width = Math.max(1, Math.round(r.width * dpr));
+    this.canvas.height = Math.max(1, Math.round(r.height * dpr));
+    this.canvas.style.width = `${r.width}px`;
+    this.canvas.style.height = `${r.height}px`;
+    this.ed.viewport.width = r.width;
+    this.ed.viewport.height = r.height;
+    if (!this.initialFit && r.width > 50) { this.initialFit = true; this.fitArtboard(); }
+    this.render();
+  }
+
+  // ───────────── rendering ─────────────
+  render() {
+    const { ctx, ed } = this;
+    const vp = ed.viewport, k = ed.dpr, s = ed.store, d = s.doc;
+    const W = this.canvas.width, H = this.canvas.height;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.fillStyle = '#1b1c1f';
+    ctx.fillRect(0, 0, W, H);
+    const base: [number, number, number, number, number, number] = [vp.zoom * k, 0, 0, vp.zoom * k, vp.panX * k, vp.panY * k];
+
+    // Artboard
+    const a0 = { x: vp.panX * k, y: vp.panY * k }, aw = d.width * vp.zoom * k, ah = d.height * vp.zoom * k;
+    ctx.fillStyle = 'rgba(0,0,0,.35)';
+    ctx.fillRect(a0.x + 2 * k, a0.y + 3 * k, aw, ah);
+    this.checker(a0.x, a0.y, aw, ah);
+    if (d.background.alpha > 0) { ctx.fillStyle = rgba(d.background.color, d.background.alpha); ctx.fillRect(a0.x, a0.y, aw, ah); }
+
+    // Scene
+    ed.renderer.draw(ctx, base, d.root, { outlineMode: ed.outlineMode });
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 1; ctx.filter = 'none'; ctx.globalCompositeOperation = 'source-over';
+
+    // Artboard border + pixel grid
+    ctx.strokeStyle = 'rgba(255,255,255,.14)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(Math.round(a0.x) + 0.5, Math.round(a0.y) + 0.5, Math.round(aw), Math.round(ah));
+    if (ed.showPixelGrid && vp.zoom >= 8) this.pixelGrid();
+
+    // Guides
+    if (ed.snapper.settings.guides) for (const g of d.guides) {
+      ctx.strokeStyle = 'rgba(0,200,255,.75)'; ctx.lineWidth = 1;
+      ctx.beginPath();
+      if (g.axis === 'x') { const x = Math.round((g.pos * vp.zoom + vp.panX) * k) + 0.5; ctx.moveTo(x, 0); ctx.lineTo(x, H); }
+      else { const y = Math.round((g.pos * vp.zoom + vp.panY) * k) + 0.5; ctx.moveTo(0, y); ctx.lineTo(W, y); }
+      ctx.stroke();
+    }
+
+    // Hover + selection outlines
+    if (ed.hoverId && !s.selection.includes(ed.hoverId) && s.get(ed.hoverId)) {
+      ctx.strokeStyle = COLORS.hover; ctx.lineWidth = 1.5 * k;
+      ed.renderer.outline(ctx, ed.hoverId, base); ctx.stroke();
+    }
+    if (ed.tool?.id === 'select') for (const id of s.selection) {
+      if (!s.get(id)) continue;
+      ctx.strokeStyle = 'rgba(76,141,255,.65)'; ctx.lineWidth = k;
+      ed.renderer.outline(ctx, id, base); ctx.stroke();
+    }
+    if (s.scope && s.get(s.scope)) {
+      ctx.setLineDash([4 * k, 3 * k]); ctx.strokeStyle = 'rgba(255,181,71,.7)'; ctx.lineWidth = k;
+      ed.renderer.outline(ctx, s.scope, base);
+      ctx.stroke(); ctx.setLineDash([]);
+    }
+
+    this.drawSlices();
+    ed.tool?.overlay?.(ctx);
+
+    // Snap guides & distances
+    for (const l of ed.overlay.lines) {
+      ctx.strokeStyle = COLORS.snap; ctx.lineWidth = k;
+      ctx.beginPath();
+      if (l.axis === 'x') { const x = Math.round((l.pos * vp.zoom + vp.panX) * k) + 0.5; ctx.moveTo(x, (l.from * vp.zoom + vp.panY) * k); ctx.lineTo(x, (l.to * vp.zoom + vp.panY) * k); }
+      else { const y = Math.round((l.pos * vp.zoom + vp.panY) * k) + 0.5; ctx.moveTo((l.from * vp.zoom + vp.panX) * k, y); ctx.lineTo((l.to * vp.zoom + vp.panX) * k, y); }
+      ctx.stroke();
+    }
+    for (const dd of ed.overlay.distances) {
+      const p1 = vp.toScreen({ x: dd.x1, y: dd.y1 }), p2 = vp.toScreen({ x: dd.x2, y: dd.y2 });
+      ctx.strokeStyle = COLORS.snap; ctx.lineWidth = k;
+      ctx.beginPath(); ctx.moveTo(p1.x * k, p1.y * k); ctx.lineTo(p2.x * k, p2.y * k); ctx.stroke();
+      label(ctx, fmt(dd.value), { x: ((p1.x + p2.x) / 2) * k, y: ((p1.y + p2.y) / 2) * k }, k);
+    }
+    const m = ed.overlay.marquee;
+    if (m) {
+      const p = vp.toScreen(m);
+      ctx.fillStyle = 'rgba(76,141,255,.08)'; ctx.strokeStyle = 'rgba(76,141,255,.9)'; ctx.lineWidth = k;
+      ctx.fillRect(p.x * k, p.y * k, m.w * vp.zoom * k, m.h * vp.zoom * k);
+      ctx.strokeRect(Math.round(p.x * k) + 0.5, Math.round(p.y * k) + 0.5, Math.round(m.w * vp.zoom * k), Math.round(m.h * vp.zoom * k));
+    }
+    this.rulers();
+  }
+
+  private checkerPattern: CanvasPattern | null = null;
+  private checker(x: number, y: number, w: number, h: number) {
+    if (!this.checkerPattern) {
+      const c = document.createElement('canvas'); c.width = c.height = 16;
+      const g = c.getContext('2d')!;
+      g.fillStyle = '#2a2c31'; g.fillRect(0, 0, 16, 16);
+      g.fillStyle = '#25272b'; g.fillRect(0, 0, 8, 8); g.fillRect(8, 8, 8, 8);
+      this.checkerPattern = this.ctx.createPattern(c, 'repeat');
+    }
+    this.ctx.fillStyle = this.checkerPattern!;
+    this.ctx.fillRect(x, y, w, h);
+  }
+
+  private pixelGrid() {
+    const { ctx, ed } = this, vp = ed.viewport, k = ed.dpr;
+    const v = vp.visibleWorld();
+    ctx.strokeStyle = 'rgba(255,255,255,.07)'; ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let x = Math.floor(v.x); x <= v.x + v.w; x++) { const sx = Math.round((x * vp.zoom + vp.panX) * k) + 0.5; ctx.moveTo(sx, 0); ctx.lineTo(sx, this.canvas.height); }
+    for (let y = Math.floor(v.y); y <= v.y + v.h; y++) { const sy = Math.round((y * vp.zoom + vp.panY) * k) + 0.5; ctx.moveTo(0, sy); ctx.lineTo(this.canvas.width, sy); }
+    ctx.stroke();
+  }
+
+  private rulers() {
+    const { ctx, ed } = this, vp = ed.viewport, k = ed.dpr, W = this.canvas.width, H = this.canvas.height;
+    const R = RULER * k;
+    ctx.fillStyle = '#202125';
+    ctx.fillRect(0, 0, W, R); ctx.fillRect(0, 0, R, H);
+    ctx.strokeStyle = '#2e3036'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(0, R + 0.5); ctx.lineTo(W, R + 0.5); ctx.moveTo(R + 0.5, 0); ctx.lineTo(R + 0.5, H); ctx.stroke();
+    // Tick spacing: nice step ≥ 50 screen px.
+    const steps = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 5000];
+    const step = steps.find((s) => s * vp.zoom >= 60) ?? 10000;
+    const v = vp.visibleWorld();
+    ctx.fillStyle = '#7d828d'; ctx.strokeStyle = '#4a4e57';
+    ctx.font = `${9 * k}px Inter, system-ui, sans-serif`;
+    ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+    ctx.beginPath();
+    for (let x = Math.floor(v.x / step) * step; x <= v.x + v.w; x += step) {
+      const sx = Math.round((x * vp.zoom + vp.panX) * k) + 0.5;
+      if (sx < R) continue;
+      ctx.moveTo(sx, R * 0.35); ctx.lineTo(sx, R);
+      ctx.fillText(String(x), sx + 3 * k, 2 * k);
+      for (let i = 1; i < 5; i++) { const mx = sx + (step / 5) * i * vp.zoom * k; ctx.moveTo(mx, R * 0.75); ctx.lineTo(mx, R); }
+    }
+    ctx.save();
+    for (let y = Math.floor(v.y / step) * step; y <= v.y + v.h; y += step) {
+      const sy = Math.round((y * vp.zoom + vp.panY) * k) + 0.5;
+      if (sy < R) continue;
+      ctx.moveTo(R * 0.35, sy); ctx.lineTo(R, sy);
+      for (let i = 1; i < 5; i++) { const my = sy + (step / 5) * i * vp.zoom * k; ctx.moveTo(R * 0.75, my); ctx.lineTo(R, my); }
+    }
+    ctx.stroke();
+    for (let y = Math.floor(v.y / step) * step; y <= v.y + v.h; y += step) {
+      const sy = Math.round((y * vp.zoom + vp.panY) * k);
+      if (sy < R) continue;
+      ctx.save(); ctx.translate(2 * k, sy + 3 * k); ctx.rotate(Math.PI / 2); ctx.textBaseline = 'bottom'; ctx.fillText(String(y), 0, 0); ctx.restore();
+    }
+    ctx.restore();
+    // Selection extent on rulers
+    const b = ed.selectionBounds();
+    if (b) {
+      ctx.fillStyle = 'rgba(76,141,255,.35)';
+      ctx.fillRect((b.x * vp.zoom + vp.panX) * k, 0, b.w * vp.zoom * k, R);
+      ctx.fillRect(0, (b.y * vp.zoom + vp.panY) * k, R, b.h * vp.zoom * k);
+    }
+    ctx.fillStyle = '#202125'; ctx.fillRect(0, 0, R, R);
+  }
+
+  // ───────────── 9-slice guides ─────────────
+  private sliceTarget() {
+    const s = this.ed.store;
+    if (!this.ed.sliceEditing || s.selection.length !== 1) return null;
+    const n = s.get(s.selection[0]);
+    if (!n?.slice?.enabled) return null;
+    const b = localBounds(s, n.id);
+    return b ? { n, b, m: s.worldMatrix(n.id) } : null;
+  }
+
+  private sliceLines() {
+    const t = this.sliceTarget();
+    if (!t) return [];
+    const { n, b, m } = t, sl = n.slice!;
+    const vp = this.ed.viewport;
+    const S = (p: Vec) => vp.toScreen(apply(m, p));
+    return [
+      { side: 'left' as const, a: S({ x: b.x + sl.left, y: b.y }), b: S({ x: b.x + sl.left, y: b.y + b.h }) },
+      { side: 'right' as const, a: S({ x: b.x + b.w - sl.right, y: b.y }), b: S({ x: b.x + b.w - sl.right, y: b.y + b.h }) },
+      { side: 'top' as const, a: S({ x: b.x, y: b.y + sl.top }), b: S({ x: b.x + b.w, y: b.y + sl.top }) },
+      { side: 'bottom' as const, a: S({ x: b.x, y: b.y + b.h - sl.bottom }), b: S({ x: b.x + b.w, y: b.y + b.h - sl.bottom }) },
+    ];
+  }
+
+  private drawSlices() {
+    const k = this.ed.dpr, ctx = this.ctx;
+    const lines = this.sliceLines();
+    if (!lines.length) return;
+    ctx.strokeStyle = COLORS.slice; ctx.lineWidth = 1.5 * k; ctx.setLineDash([5 * k, 3 * k]);
+    for (const l of lines) { ctx.beginPath(); ctx.moveTo(l.a.x * k, l.a.y * k); ctx.lineTo(l.b.x * k, l.b.y * k); ctx.stroke(); }
+    ctx.setLineDash([]);
+    for (const l of lines) { ctx.fillStyle = COLORS.slice; ctx.beginPath(); ctx.arc(((l.a.x + l.b.x) / 2) * k, ((l.a.y + l.b.y) / 2) * k, 4 * k, 0, Math.PI * 2); ctx.fill(); }
+  }
+
+  private hitSlice(p: Vec) {
+    for (const l of this.sliceLines()) {
+      const dx = l.b.x - l.a.x, dy = l.b.y - l.a.y, len = Math.hypot(dx, dy) || 1;
+      const t = ((p.x - l.a.x) * dx + (p.y - l.a.y) * dy) / (len * len);
+      if (t < 0 || t > 1) continue;
+      if (Math.abs((p.x - l.a.x) * dy - (p.y - l.a.y) * dx) / len <= 5) return l.side;
+    }
+    return null;
+  }
+
+  // ───────────── input ─────────────
+  private info(e: PointerEvent | MouseEvent): PointerInfo {
+    const r = this.canvas.getBoundingClientRect();
+    const screen = { x: e.clientX - r.left, y: e.clientY - r.top };
+    return { screen, world: this.ed.viewport.toWorld(screen), shift: e.shiftKey, alt: e.altKey, ctrl: e.ctrlKey || e.metaKey, button: e.button, clicks: e.detail, native: e };
+  }
+
+  private hitGuide(p: Vec) {
+    const vp = this.ed.viewport;
+    if (!this.ed.snapper.settings.guides) return null;
+    for (const g of this.ed.store.doc.guides) {
+      const sp = g.axis === 'x' ? g.pos * vp.zoom + vp.panX : g.pos * vp.zoom + vp.panY;
+      if (Math.abs((g.axis === 'x' ? p.x : p.y) - sp) <= 3) return g;
+    }
+    return null;
+  }
+
+  private bind() {
+    const c = this.canvas, ed = this.ed;
+    c.addEventListener('contextmenu', (e) => e.preventDefault());
+    c.addEventListener('pointerdown', (e) => {
+      c.focus();
+      this.commitText();
+      const pi = this.info(e);
+      c.setPointerCapture(e.pointerId);
+      this.down = true;
+      const vp = ed.viewport;
+      if (e.button === 1 || (e.button === 0 && this.spaceHeld) || e.button === 2) {
+        this.special = { kind: 'pan', start: pi.screen, panX: vp.panX, panY: vp.panY };
+        c.style.cursor = 'grabbing';
+        return;
+      }
+      // Rulers create guides.
+      if (pi.screen.y < RULER || pi.screen.x < RULER) {
+        const axis = pi.screen.y < RULER ? 'y' : 'x';
+        const g = { id: uid('g'), axis: axis as 'x' | 'y', pos: axis === 'x' ? pi.world.x : pi.world.y };
+        ed.store.doc.guides.push(g);
+        ed.snapper.settings.guides = true;
+        this.special = { kind: 'guide', id: g.id, axis: g.axis, isNew: true };
+        return;
+      }
+      const side = this.hitSlice(pi.screen);
+      if (side) { this.special = { kind: 'slice', id: ed.store.selection[0], side }; return; }
+      if (ed.tool.id === 'select' && !e.altKey) {
+        const g = this.hitGuide(pi.screen);
+        if (g && !ed.hit(pi.world)) { this.special = { kind: 'guide', id: g.id, axis: g.axis, isNew: false }; return; }
+      }
+      ed.tool.down?.(pi);
+    });
+    c.addEventListener('pointermove', (e) => {
+      const pi = this.info(e);
+      this.lastPointer = pi.screen;
+      this.onCursor(pi.world);
+      const sp = this.special;
+      if (sp?.kind === 'pan') {
+        ed.viewport.panX = sp.panX + pi.screen.x - sp.start.x;
+        ed.viewport.panY = sp.panY + pi.screen.y - sp.start.y;
+        ed.requestRender();
+        return;
+      }
+      if (sp?.kind === 'guide') {
+        const g = ed.store.doc.guides.find((x) => x.id === sp.id);
+        if (g) { let v = sp.axis === 'x' ? pi.world.x : pi.world.y; if (ed.snapper.settings.pixel && !e.altKey) v = Math.round(v); g.pos = v; ed.status(`Guide ${sp.axis === 'x' ? 'X' : 'Y'} = ${fmt(v)}`); }
+        ed.requestRender();
+        return;
+      }
+      if (sp?.kind === 'slice') { this.dragSlice(sp, pi); return; }
+      if (!this.down && (this.hitGuide(pi.screen) && ed.tool.id === 'select')) c.style.cursor = this.hitGuide(pi.screen)!.axis === 'x' ? 'col-resize' : 'row-resize';
+      else if (!this.down && this.hitSlice(pi.screen)) c.style.cursor = ['left', 'right'].includes(this.hitSlice(pi.screen)!) ? 'col-resize' : 'row-resize';
+      else if (this.spaceHeld) c.style.cursor = this.down ? 'grabbing' : 'grab';
+      ed.tool.move?.(pi, this.down);
+      if (this.down) ed.requestRender();
+    });
+    const end = (e: PointerEvent) => {
+      if (!this.down) return;
+      this.down = false;
+      const pi = this.info(e);
+      const sp = this.special;
+      this.special = null;
+      if (sp?.kind === 'pan') { c.style.cursor = this.spaceHeld ? 'grab' : ed.tool.cursor; return; }
+      if (sp?.kind === 'guide') {
+        if (pi.screen.x < RULER || pi.screen.y < RULER) ed.store.doc.guides = ed.store.doc.guides.filter((g) => g.id !== sp.id);
+        ed.store.emit('change');
+        ed.store.commit(sp.isNew ? 'Add guide' : 'Move guide');
+        ed.requestRender();
+        return;
+      }
+      if (sp?.kind === 'slice') { ed.store.commit('Edit 9-slice'); return; }
+      ed.tool.up?.(pi);
+    };
+    c.addEventListener('pointerup', end);
+    c.addEventListener('pointercancel', end);
+    c.addEventListener('dblclick', (e) => ed.tool.dblclick?.(this.info(e)));
+    c.addEventListener('pointerleave', () => { if (ed.hoverId) { ed.hoverId = null; ed.requestRender(); } });
+    c.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const pi = this.info(e);
+      if (e.ctrlKey || e.metaKey) {
+        const factor = Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0025));
+        ed.viewport.zoomAt(pi.screen, factor);
+        ed.store.emit('view');
+      } else {
+        const mult = e.deltaMode === 1 ? 16 : 1;
+        if (e.shiftKey && !e.deltaX) ed.viewport.panX -= e.deltaY * mult;
+        else { ed.viewport.panX -= e.deltaX * mult; ed.viewport.panY -= e.deltaY * mult; }
+      }
+      ed.requestRender();
+    }, { passive: false });
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'Space' && !isTyping(e)) { if (!this.spaceHeld) { this.spaceHeld = true; c.style.cursor = 'grab'; } e.preventDefault(); }
+    });
+    window.addEventListener('keyup', (e) => {
+      if (e.code === 'Space') { this.spaceHeld = false; c.style.cursor = ed.tool.cursor; }
+    });
+  }
+
+  private dragSlice(sp: Extract<Special, { kind: 'slice' }>, pi: PointerInfo) {
+    const s = this.ed.store, n = s.get(sp.id);
+    const b = n && localBounds(s, sp.id);
+    if (!n?.slice || !b) return;
+    const q = apply(invert(s.worldMatrix(sp.id)), pi.world);
+    const sl = { ...n.slice };
+    const R = (v: number) => Math.max(0, this.ed.snapper.settings.pixel ? Math.round(v) : v);
+    if (sp.side === 'left') sl.left = Math.min(R(q.x - b.x), b.w - sl.right);
+    if (sp.side === 'right') sl.right = Math.min(R(b.x + b.w - q.x), b.w - sl.left);
+    if (sp.side === 'top') sl.top = Math.min(R(q.y - b.y), b.h - sl.bottom);
+    if (sp.side === 'bottom') sl.bottom = Math.min(R(b.y + b.h - q.y), b.h - sl.top);
+    s.update(sp.id, { slice: sl });
+    this.ed.status(`9-slice  L ${fmt(sl.left)}  T ${fmt(sl.top)}  R ${fmt(sl.right)}  B ${fmt(sl.bottom)}`);
+  }
+
+  zoomBy(factor: number) {
+    this.ed.viewport.zoomAt({ x: this.ed.viewport.width / 2, y: this.ed.viewport.height / 2 }, factor);
+    this.ed.store.emit('view');
+    this.ed.requestRender();
+  }
+
+  // ───────────── text editing overlay ─────────────
+  private editing: { id: string; isNew: boolean } | null = null;
+
+  openTextEditor(id: string, isNew: boolean) {
+    this.commitText();
+    const s = this.ed.store, n = s.get<TextNode>(id);
+    if (!n || n.type !== 'text') return;
+    const m = s.worldMatrix(id), vp = this.ed.viewport;
+    const p = vp.toScreen(apply(m, { x: 0, y: 0 }));
+    const sc = Math.hypot(m[0], m[1]) * vp.zoom;
+    const ta = h('textarea', { class: 'text-editor', spellcheck: false });
+    ta.value = n.text;
+    Object.assign(ta.style, {
+      left: `${p.x}px`, top: `${p.y}px`, font: `${n.fontStyle} ${n.fontWeight} ${n.fontSize * sc}px ${n.fontFamily}`,
+      lineHeight: String(n.lineHeight), transform: `rotate(${n.transform.rotation}deg)`, transformOrigin: '0 0',
+      textAlign: n.align === 'middle' ? 'center' : n.align === 'end' ? 'right' : 'left',
+    });
+    const fit = () => { ta.style.width = '0px'; ta.style.height = '0px'; ta.style.width = `${Math.max(40, ta.scrollWidth + 8)}px`; ta.style.height = `${ta.scrollHeight}px`; };
+    ta.addEventListener('input', () => { s.update(id, { text: ta.value } as Partial<TextNode>); fit(); });
+    ta.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'Escape' || (e.key === 'Enter' && (e.ctrlKey || e.metaKey))) { e.preventDefault(); this.commitText(); this.canvas.focus(); }
+    });
+    ta.addEventListener('blur', () => this.commitText());
+    this.el.append(ta);
+    this.textEditor = ta;
+    this.editing = { id, isNew };
+    requestAnimationFrame(() => { fit(); ta.focus(); ta.select(); });
+  }
+
+  commitText() {
+    const ta = this.textEditor, ed = this.editing;
+    if (!ta || !ed) return;
+    this.textEditor = null; this.editing = null;
+    ta.remove();
+    const s = this.ed.store;
+    const n = s.get<TextNode>(ed.id);
+    if (!n) return;
+    if (!n.text.trim()) { s.remove(ed.id); s.commit('Delete empty text'); return; }
+    const b = localBounds(s, ed.id);
+    if (b && ed.isNew) s.update(ed.id, { transform: { pivotX: b.w / 2, pivotY: b.h / 2 } }, true);
+    s.emit('change');
+    s.commit(ed.isNew ? 'Add text' : 'Edit text');
+    this.ed.setTool('select');
+  }
+
+  get pointer() { return this.lastPointer; }
+}
+
+export const isTyping = (e: Event) => {
+  const t = e.target as HTMLElement | null;
+  return !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
+};

@@ -1,0 +1,67 @@
+import { defineConfig, type Plugin } from 'vite';
+
+/**
+ * Generates `sw.js` after the bundle is written. The worker precaches every emitted
+ * asset (hashed JS/CSS/WASM, icons, manifest) so the app cold-starts fully offline,
+ * and versions its cache by a hash of the asset list so updates replace old caches.
+ */
+function serviceWorkerPlugin(): Plugin {
+  return {
+    name: 'vectorforge-sw',
+    apply: 'build',
+    generateBundle(_opts, bundle) {
+      const files = Object.keys(bundle).filter((f) => !f.endsWith('.map'));
+      const publicFiles = ['manifest.json', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png', 'icons/favicon.svg'];
+      const precache = ['./', ...new Set([...files, ...publicFiles])].map((f) => (f === './' ? f : `./${f}`));
+      let h = 2166136261;
+      for (const ch of precache.join('|')) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
+      const version = (h >>> 0).toString(36);
+      const source = `/* VectorForge service worker — generated at build time */
+const CACHE = 'vectorforge-${version}';
+const PRECACHE = ${JSON.stringify(precache)};
+self.addEventListener('install', (e) => {
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(PRECACHE)).then(() => self.skipWaiting()));
+});
+self.addEventListener('activate', (e) => {
+  e.waitUntil(
+    caches.keys().then((keys) => Promise.all(keys.filter((k) => k.startsWith('vectorforge-') && k !== CACHE).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim())
+  );
+});
+self.addEventListener('fetch', (e) => {
+  const req = e.request;
+  if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
+  if (req.mode === 'navigate') {
+    e.respondWith(caches.match('./').then((hit) => hit || fetch(req)));
+    return;
+  }
+  e.respondWith(
+    caches.match(req).then((hit) => hit || fetch(req).then((res) => {
+      if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); }
+      return res;
+    }))
+  );
+});
+`;
+      this.emitFile({ type: 'asset', fileName: 'sw.js', source });
+    },
+  };
+}
+
+export default defineConfig({
+  base: './',
+  plugins: [serviceWorkerPlugin()],
+  build: {
+    target: 'es2022',
+    sourcemap: false,
+    assetsInlineLimit: 0,
+    chunkSizeWarningLimit: 600,
+  },
+  server: {
+    fs: { allow: ['.'] },
+  },
+  test: {
+    environment: 'node',
+    include: ['tests/**/*.test.ts'],
+  },
+} as Parameters<typeof defineConfig>[0]);

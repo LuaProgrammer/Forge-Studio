@@ -1,0 +1,128 @@
+import { matrixToSVG, transformToMatrix, translate, type Mat, type Rect } from '../core/math/matrix';
+import type { Store } from '../core/model/store';
+import type { Paint, Style } from '../core/model/types';
+import { nodeGeometry, radialInstances, selectionBounds, textLayout } from '../core/geometry/compute';
+import { pathToSVG } from '../core/geometry/path';
+import { textBaseline } from '../core/renderer/renderer';
+
+const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const n6 = (v: number) => String(Math.round(v * 1e4) / 1e4);
+
+export interface SvgExportOptions {
+  /** Export only these nodes (cropped to their bounds). Default: whole document cropped to the artboard. */
+  ids?: string[];
+  /** Embed the VectorForge project JSON for lossless re-import. */
+  embedProject?: boolean;
+  /** Include Inkscape layer/lock metadata (default true). */
+  inkscape?: boolean;
+}
+
+class Writer {
+  defs: string[] = [];
+  private gid = 0;
+  constructor(private store: Store, private opts: SvgExportOptions) {}
+
+  private paint(p: Paint, key: 'fill' | 'stroke'): string {
+    if (p.type === 'none') return `${key}="none"`;
+    if (p.type === 'solid') return `${key}="${p.color}"${p.alpha < 1 ? ` ${key}-opacity="${n6(p.alpha)}"` : ''}`;
+    const id = `vfg${++this.gid}`;
+    const stops = p.stops.map((s) => `<stop offset="${n6(s.offset)}" stop-color="${s.color}"${s.alpha < 1 ? ` stop-opacity="${n6(s.alpha)}"` : ''}/>`).join('');
+    if (p.type === 'linear') this.defs.push(`<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${n6(p.x1)}" y1="${n6(p.y1)}" x2="${n6(p.x2)}" y2="${n6(p.y2)}">${stops}</linearGradient>`);
+    else this.defs.push(`<radialGradient id="${id}" gradientUnits="userSpaceOnUse" cx="${n6(p.cx)}" cy="${n6(p.cy)}" r="${n6(p.r)}" fx="${n6(p.fx)}" fy="${n6(p.fy)}">${stops}</radialGradient>`);
+    return `${key}="url(#${id})"`;
+  }
+
+  private style(s: Style, shape: boolean, forceEvenOdd = false): string {
+    const a: string[] = [];
+    if (shape) {
+      a.push(this.paint(s.fill, 'fill'));
+      a.push(this.paint(s.stroke, 'stroke'));
+      if (s.stroke.type !== 'none') {
+        a.push(`stroke-width="${n6(s.strokeWidth)}"`);
+        if (s.lineCap !== 'butt') a.push(`stroke-linecap="${s.lineCap}"`);
+        if (s.lineJoin !== 'miter') a.push(`stroke-linejoin="${s.lineJoin}"`);
+        if (s.miterLimit !== 4) a.push(`stroke-miterlimit="${n6(s.miterLimit)}"`);
+        if (s.dash.length) a.push(`stroke-dasharray="${s.dash.map(n6).join(' ')}"`);
+      }
+      if (forceEvenOdd || s.fillRule === 'evenodd') a.push('fill-rule="evenodd"');
+    }
+    if (s.opacity < 1) a.push(`opacity="${n6(s.opacity)}"`);
+    const css: string[] = [];
+    if (s.blendMode !== 'normal') css.push(`mix-blend-mode:${s.blendMode}`);
+    if (s.blur > 0) {
+      const id = `vfb${++this.gid}`;
+      this.defs.push(`<filter id="${id}" x="-50%" y="-50%" width="200%" height="200%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="${n6(s.blur)}"/></filter>`);
+      a.push(`filter="url(#${id})"`);
+    }
+    if (css.length) a.push(`style="${css.join(';')}"`);
+    return a.join(' ');
+  }
+
+  node(id: string, m?: Mat): string {
+    const n = this.store.get(id);
+    if (!n) return '';
+    const tm = matrixToSVG(m ?? transformToMatrix(n.transform));
+    const t = tm ? ` transform="${tm}"` : '';
+    const common = `id="${esc(n.id)}"${this.opts.inkscape !== false ? ` inkscape:label="${esc(n.name)}"` : ''}${n.visible ? '' : ' display="none"'}${n.locked && this.opts.inkscape !== false ? ' sodipodi:insensitive="true"' : ''}`;
+    switch (n.type) {
+      case 'layer': case 'group': {
+        const mode = n.type === 'layer' && this.opts.inkscape !== false ? ' inkscape:groupmode="layer"' : '';
+        return `<g ${common}${mode}${t} ${this.style(n.style, false)}>${n.children.map((c) => this.node(c)).join('')}</g>`;
+      }
+      case 'rect': {
+        const [a, b, c, d] = n.radius;
+        if (a === b && b === c && c === d) return `<rect ${common}${t} width="${n6(n.w)}" height="${n6(n.h)}"${a ? ` rx="${n6(a)}"` : ''} ${this.style(n.style, true)}/>`;
+        return `<path ${common}${t} d="${pathToSVG(nodeGeometry(this.store, id)!)}" ${this.style(n.style, true)}/>`;
+      }
+      case 'ellipse':
+        return `<ellipse ${common}${t} cx="${n6(n.w / 2)}" cy="${n6(n.h / 2)}" rx="${n6(n.w / 2)}" ry="${n6(n.h / 2)}" ${this.style(n.style, true)}/>`;
+      case 'path':
+        return `<path ${common}${t} d="${pathToSVG(n.d)}" ${this.style(n.style, true)}/>`;
+      case 'boolean':
+        return `<path ${common}${t} data-vf-boolean="${n.op}" d="${pathToSVG(nodeGeometry(this.store, id) ?? [])}" ${this.style(n.style, true, true)}/>`;
+      case 'radial': {
+        if (n.params.mode === 'wedge') return `<path ${common}${t} data-vf-radial="wedge" d="${pathToSVG(nodeGeometry(this.store, id) ?? [])}" ${this.style(n.style, true)}/>`;
+        const inst = radialInstances(this.store, n).map((im) => `<g transform="${matrixToSVG(im) || 'translate(0,0)'}">${n.children.map((c) => this.node(c)).join('')}</g>`).join('');
+        return `<g ${common}${t} data-vf-radial="clone" ${this.style(n.style, false)}>${inst}</g>`;
+      }
+      case 'image': {
+        const src = this.store.doc.assets[n.asset] ?? '';
+        return `<image ${common}${t} width="${n6(n.w)}" height="${n6(n.h)}" preserveAspectRatio="none" href="${esc(src)}"${n.smoothing ? '' : ' style="image-rendering:pixelated"'} ${this.style(n.style, false)}/>`;
+      }
+      case 'text': {
+        const layout = textLayout(n);
+        const ax = n.align === 'middle' ? layout.width / 2 : n.align === 'end' ? layout.width : 0;
+        const spans = layout.lines.map((l, i) => `<tspan sodipodi:role="line" x="${n6(ax)}" y="${n6(textBaseline(n, i))}">${esc(l)}</tspan>`).join('');
+        const font = `font-family="${esc(n.fontFamily)}" font-size="${n6(n.fontSize)}" font-weight="${n.fontWeight}"${n.fontStyle === 'italic' ? ' font-style="italic"' : ''}${n.align !== 'start' ? ` text-anchor="${n.align}"` : ''}${n.letterSpacing ? ` letter-spacing="${n6(n.letterSpacing)}"` : ''}`;
+        return `<text ${common}${t} xml:space="preserve" ${font} ${this.style(n.style, true)}>${spans}</text>`;
+      }
+    }
+  }
+}
+
+export function exportSVG(store: Store, opts: SvgExportOptions = {}): string {
+  const w = new Writer(store, opts);
+  const d = store.doc;
+  let view: Rect = { x: 0, y: 0, w: d.width, h: d.height };
+  let body = '';
+  if (opts.ids?.length) {
+    const b = selectionBounds(store, opts.ids);
+    if (b) view = { x: Math.floor(b.x), y: Math.floor(b.y), w: Math.ceil(b.x + b.w) - Math.floor(b.x), h: Math.ceil(b.y + b.h) - Math.floor(b.y) };
+    body = opts.ids.map((id) => w.node(id, store.worldMatrix(id))).join('');
+    body = `<g transform="${matrixToSVG(translate(-view.x, -view.y)) || 'translate(0,0)'}">${body}</g>`;
+    view = { ...view, x: 0, y: 0 };
+  } else {
+    body = d.root.map((id) => w.node(id)).join('');
+  }
+  const bg = !opts.ids?.length && d.background.alpha > 0 ? `<rect id="vf-background" width="100%" height="100%" fill="${d.background.color}"${d.background.alpha < 1 ? ` fill-opacity="${n6(d.background.alpha)}"` : ''}/>` : '';
+  const nv = opts.inkscape === false ? '' : `<sodipodi:namedview id="namedview1" pagecolor="${d.background.color}" inkscape:pageopacity="${n6(d.background.alpha)}" inkscape:document-units="px">${opts.ids?.length ? '' : d.guides.map((g) => `<sodipodi:guide position="${g.axis === 'x' ? `${n6(g.pos)},0` : `0,${n6(d.height - g.pos)}`}" orientation="${g.axis === 'x' ? '1,0' : '0,1'}"/>`).join('')}</sodipodi:namedview>`;
+  const meta = opts.embedProject ? `<metadata id="vectorforge-project">${esc(JSON.stringify(d))}</metadata>` : '';
+  const head = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd" width="${n6(view.w)}" height="${n6(view.h)}" viewBox="0 0 ${n6(view.w)} ${n6(view.h)}">`;
+  return `<?xml version="1.0" encoding="UTF-8"?>\n${head}${nv}${meta}${w.defs.length ? `<defs>${w.defs.join('')}</defs>` : ''}${bg}${body}</svg>\n`;
+}
+
+/** Inline SVG for a single node's world geometry (clipboard / Motion bridge). */
+export function nodeToSVGFragment(store: Store, id: string): string {
+  return exportSVG(store, { ids: [id], inkscape: false });
+}
+
