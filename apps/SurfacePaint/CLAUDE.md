@@ -156,6 +156,7 @@ Run the server from `desktop/target/release/spserver` (build it with `cargo buil
 - Cursor link (viewport.ts): `link2D` / `link3D` rings (`showLink2D` from `updateCursor`, `showLink3D` from
   `moveCursor2D`, via `surfaceAtUV` / `uvPerUnit` in stroke.ts), `S.disp.cursorLink`. Clone in 2D: `paintable` includes
   clone, `setCloneSource` (Ctrl+click without moving, either view), `cloneMark2D`; `dab2D` sets the offset.
+- 2D background: `S.disp.bg2d` (`Bg2D` default/dark/light/gray/white/env) → `apply2DBackground` (viewport.ts, from applyDisplay and environment changes): `bg2D` plane behind the square (`bg2DMat`: 8 px screen checkers via `gl_FragCoord − uVp`, flat colors, the env's equirect `bg` toned, or sky/ground colors), `mat2D.uSeeBg` (the empty space between islands becomes transparent). Button + menu `bg2DButton` (ui/bg2d.ts, `BG2D_LIST`).
 - Pixel view: `S.disp.pixelView`/`pixelGrid` → `mat2D` `uPix`/`uGrid` (texel-center sampling, grid via `fwidth`) and
   `PIX_U` in the display materials (`pixelInMaterial`, core.ts: map chunks sample at texel centers). Button `pixelBtn`
   in the 2D bar, View menu entries.
@@ -195,7 +196,7 @@ Run the server from `desktop/target/release/spserver` (build it with `cargo buil
   closed charts), `unfold`, `fixStretch`, `repackOverlaps`/`makeRoom`, `rebind` on texture set switch, `openUVEditor`
   (`setDockApp('uv')`, `lockTools`), `shut`. `uiHooks.render` is set by `panels.ts` (UV tools, UV status, strip, tool
   bar with the upward Apply menu). `remap.ts`, `state.ts` (+ `tool`, `view`, `arap`, `sharpDeg`, `maxCuts`, `goal`),
-  `meshout.ts` as before; background `UVE.bg` (`sp.uve.bg`; `applyBg` sets `mat2D.uBg` 1–4 only while open, screen-space 8 px checkers in the shader, swatches `.uve-bg` in the UV status panel); project data through `core/projext.ts`. Test hooks: `__sp.UVE.t` (`act`, `select`, `setTool`,
+  `meshout.ts` as before; `UVE.tex` (`sp.uve.tex`; off: `bg2DHooks.hideTex` → `mat2D.uHideTex`, the 2D background shows under the UVs; `setBg`/`setTex`, swatches `.uve-bg` in the UV status panel, `uvBgMenuItems` in the 2D bar's menu); project data through `core/projext.ts`. Test hooks: `__sp.UVE.t` (`act`, `select`, `setTool`,
   `setView`, `edit`, …), `__sp.UVE.SOLVE`.
 - Speed (78k-triangle head, software GL): Unwrap with ARAP ≈ 6 s, LSCM only ≈ 9 s; most UV edits under a second.
 

@@ -1,6 +1,7 @@
 import { pathBar } from './pathbar';
 import { UV_CHECKS, uvCheck, setUVCheck, refreshUVCheck, placeLegend as placeUVLegend, type UVCheck } from '../viewport/uvcheck';
-import { uvEditButton, uvPanelDefs, uvToolStrip, uvToolbar } from '../uvedit';
+import { uvEditButton, uvPanelDefs, uvToolStrip, uvToolbar, uvBgMenuItems } from '../uvedit';
+import { bg2DButton } from './bg2d';
 import { SEL, deselect, invertSelection } from '../painting/selection';
 import { isAssetFileName, importAssetFiles, readAssetFile, pickAssetFiles } from '../library/assetfile';
 import { BRAND } from '../brand';
@@ -590,7 +591,7 @@ function buildVpBars(el: HTMLElement) {
     sel.addEventListener('change', () => C.view(sel.value, which));
     return h('div.vp-bar.' + (which === '3d' ? 'v3' : 'v2'), {}, h('span.vp-tag', { text: which === '3d' ? '3D' : '2D' }), sel,
       which === '2d' ? iconBtn('frame', 'Frame the texture and straighten it (Alt + drag turns the 2D view)', () => frame2D(), 'mini') : iconBtn('frame', 'Frame the model', () => frameModel(), 'mini'),
-      which === '2d' ? uvCheckSelect() : '', which === '2d' ? pixelBtn() : '', which === '2d' ? uvEditBtn() : '',
+      which === '2d' ? uvCheckSelect() : '', which === '2d' ? pixelBtn() : '', which === '2d' ? bg2DButton(() => { try { return uvBgMenuItems(); } catch { return []; } }) : '', which === '2d' ? uvEditBtn() : '',
       which === '3d' ? glowBtn() : '', which === '3d' ? robloxBtn() : '', which === '3d' ? texPrevBtn() : '', ...navBtns(), ...(which === '3d' && S.mode === 'paint' ? [h('span.vp-sep'), ...symSnapControls()] : []));
   };
   el.append(mk('3d'), mk('2d'), dropHints());

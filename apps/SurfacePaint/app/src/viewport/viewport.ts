@@ -88,7 +88,7 @@ export async function setEnvironment(id: string, path?: string, o: { keepSun?: b
   let e: EnvInfo;
   if (id === 'studio' || !path) { e = studioEnv(); id = 'studio'; }
   else { if (!cachedEnv(id)) toast('Loading environment…'); e = await loadEnv(id, path); }
-  currentEnv = e; S.disp.envId = id; rig.setEnv(e);
+  currentEnv = e; S.disp.envId = id; rig.setEnv(e); if (S.disp.bg2d === 'env') apply2DBackground();
   const d = S.disp;
   if (e.sun && !o.keepSun && (d as any).sunFromSky !== false && !(d as any).roblox) { const a = sunAngles(e.sun.dir); Object.assign(d, { sunFollowEnv: true, sunCam: false, sunAz: a.az, sunEl: Math.round(THREE.MathUtils.clamp(a.el, 3, 89) * 10) / 10 }); bus.emit('display-panel'); }
   applyDisplay();
@@ -198,6 +198,7 @@ export function applyDisplay() {
   applyTone(d.tone, d.exposure);
   for (const t of TS.sets) { const m = t.display.mat; m.emissive.set(d.tint); m.emissiveIntensity = d.strength; m.color.set(d.colorTint); m.needsUpdate = true; }
   wireMesh.visible = d.wire;
+  apply2DBackground();
   mat2D.uniforms.uPix.value = d.pixelView ? 1 : 0; mat2D.uniforms.uGrid.value = d.pixelGrid ? 1 : 0; PIX_U.uPixView.value = d.pixelView ? 1 : 0;
   requestRender();
 }
@@ -209,6 +210,43 @@ v2.scene.add(plane2D);
 const border2D = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.PlaneGeometry(1, 1).translate(0.5, 0.5, 0)), new THREE.LineBasicMaterial({ color: 0x777777 }));
 v2.scene.add(border2D);
 v2.scene.background = new THREE.Color('#1d1d1d');
+// the chosen 2D background, behind the square (screen-sized checkers like Photoshop's, a flat color, or the environment)
+const BG2D_MODES = ['default', 'dark', 'light', 'gray', 'white', 'env'];
+const bg2DMat = new THREE.ShaderMaterial({
+  vertexShader: `void main(){ gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+  fragmentShader: `uniform int uMode; uniform sampler2D uEnv; uniform float uHasEnv, uExp; uniform vec3 uSky, uGround; uniform vec4 uVp;
+  void main(){
+    vec2 p = gl_FragCoord.xy - uVp.xy; vec2 s = p/uVp.zw; vec3 c;
+    float k = mod(floor(p.x/8.0) + floor(p.y/8.0), 2.0);
+    if(uMode == 1) c = mix(vec3(0.11), vec3(0.17), k);
+    else if(uMode == 2) c = mix(vec3(1.0), vec3(0.8), k);
+    else if(uMode == 3) c = vec3(0.2);
+    else if(uMode == 4) c = vec3(1.0);
+    else if(uHasEnv > 0.5){
+      // the panorama's middle band, filling the view (no stretching), toned for the screen
+      float a = uVp.z/uVp.w; vec2 uv = vec2(0.5 + (s.x - 0.5)*0.5, 0.5 + (s.y - 0.5)*0.5/a*2.0);
+      vec3 h = texture2D(uEnv, clamp(uv, vec2(0.0, 0.02), vec2(1.0, 0.98))).rgb*uExp; c = pow(1.0 - exp(-h), vec3(1.0/2.2));
+    } else c = mix(uGround, uSky, s.y)*0.85;
+    gl_FragColor = vec4(c, 1.0);
+  }`,
+  uniforms: { uMode: { value: 0 }, uEnv: { value: null }, uHasEnv: { value: 0 }, uExp: { value: 1 }, uSky: { value: new THREE.Color() }, uGround: { value: new THREE.Color() }, uVp: { value: new THREE.Vector4(0, 0, 1, 1) } },
+  depthTest: false, depthWrite: false,
+});
+const bg2D = new THREE.Mesh(new THREE.PlaneGeometry(400, 400).translate(0.5, 0.5, 0), bg2DMat);
+bg2D.renderOrder = -10; bg2D.visible = false; bg2D.frustumCulled = false;
+const _vp = new THREE.Vector4();
+bg2D.onBeforeRender = (r) => { r.getCurrentViewport(_vp); bg2DMat.uniforms.uVp.value.copy(_vp); };
+v2.scene.add(bg2D);
+/** Apply the 2D background (S.disp.bg2d); the texture is hidden too when `hideTex` (UV Editing's choice). */
+export const bg2DHooks = { hideTex: () => false };
+export function apply2DBackground() {
+  const mode = BG2D_MODES.indexOf(S.disp.bg2d || 'default'); const u = bg2DMat.uniforms; const hide = (() => { try { return bg2DHooks.hideTex(); } catch { return false; } })();
+  bg2D.visible = mode > 0 || hide; u.uMode.value = Math.max(0, mode);
+  if (mode === 5) { const e = currentEnv; u.uEnv.value = e?.bg || null; u.uHasEnv.value = e?.bg ? 1 : 0; u.uExp.value = (S.disp.envIntensity ?? 1) * (e?.gain ?? 1); if (e) { u.uSky.value.copy(e.sky); u.uGround.value.copy(e.ground); } }
+  if (mode <= 0 && hide) u.uMode.value = 3;   // texture hidden on the usual background: dark gray
+  mat2D.uniforms.uSeeBg.value = mode > 0 ? 1 : 0; mat2D.uniforms.uHideTex.value = hide ? 1 : 0;
+  requestRender();
+}
 
 /** How much of the viewport the left view takes when 2D and 3D are side by side (drag the bar between them; double-click: 42%). */
 const SPLIT0 = 0.42;

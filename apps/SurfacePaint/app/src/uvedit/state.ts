@@ -18,8 +18,8 @@ export interface UVEState {
   tool: UVTool;
   /** What the overlay colors: problems per island, stretch or texel density per triangle, or nothing. */
   view: 'status' | 'stretch' | 'density' | 'plain';
-  /** The 2D view's background while editing: the painted texture, dark or light checkers, dark gray or white. */
-  bg: UVBg;
+  /** Show the painted texture under the UVs (off: the 2D view's background shows through, S.disp.bg2d). */
+  tex: boolean;
   margin: number; padding: number; rotate: boolean; match: boolean;
   /** Unwrap / Unfold also keep sizes (ARAP after LSCM). */
   arap: boolean;
@@ -27,11 +27,11 @@ export interface UVEState {
   sharpDeg: number; maxCuts: number; goal: number;
 }
 export type UVTool = 'select' | 'move' | 'rotate' | 'scale' | 'seam';
-export type UVBg = 'texture' | 'dark' | 'light' | 'gray' | 'white';
-export const BG_IDS: UVBg[] = ['texture', 'dark', 'light', 'gray', 'white'];
-const savedBg = (() => { try { const v = localStorage.getItem('sp.uve.bg'); return BG_IDS.includes(v as UVBg) ? (v as UVBg) : 'texture'; } catch { return 'texture' as UVBg; } })();
+const savedTex = (() => { try { const t = localStorage.getItem('sp.uve.tex'); if (t !== null) return t !== '0'; const old = localStorage.getItem('sp.uve.bg'); return !old || old === 'texture'; } catch { return true; } })();
+/** An older choice of background (sp.uve.bg: dark/light/gray/white instead of the texture), for the 2D background. */
+export const oldUVBg = (() => { try { const v = localStorage.getItem('sp.uve.bg'); return v && v !== 'texture' ? v : null; } catch { return null; } })();
 export const UVE: UVEState = {
-  on: false, sel: new Set(), locked: new Set(), seams: new Set(), original: null, start: null, undo: [], redo: [], tool: 'select', view: 'status', bg: savedBg,
+  on: false, sel: new Set(), locked: new Set(), seams: new Set(), original: null, start: null, undo: [], redo: [], tool: 'select', view: 'status', tex: savedTex,
   margin: 8, padding: 4, rotate: true, match: true, arap: true, sharpDeg: 60, maxCuts: 4, goal: 1.2,
 };
 /** Defaults for a texture size: 2 px at 256 up to 32 px at 4096 between islands, half that from the edges. */

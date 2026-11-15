@@ -112,6 +112,7 @@ export type Layer = PaintLayer | FillLayer | FolderLayer;
 
 export type GradStyle = 'none' | 'halftone' | 'hatch' | 'dither' | 'stipple' | 'grain';
 export type HalftoneShape = 'circle' | 'square' | 'diamond' | 'line' | 'cross' | 'ring' | 'custom';
+export type Bg2D = 'default' | 'dark' | 'light' | 'gray' | 'white' | 'env';
 export type ToolId = 'select' | 'brush' | 'eraser' | 'path' | 'poly' | 'gradient' | 'cfill' | 'hide' | 'picker' | 'decal' | 'sun' | 'geo' | 'stencil' | 'clone' | 'smudge' | 'particle';
 export interface BrushAlpha { id: string; name: string; url: string; tex: THREE.Texture | null; useAlphaChannel: boolean; /** A procedural brush's settings (its url is "proc:…"). */ proc?: import('../painting/procbrush').ProcBrush }
 
@@ -194,6 +195,9 @@ export const S = {
     /** 2D view extras: the blue ring linking the 2D and 3D cursors, crisp texels when zoomed (pixel view) and the
      *  texel grid it draws. */
     cursorLink: true, pixelView: false, pixelGrid: true,
+    /** The 2D view's background (around the square and between the islands): the usual dark, checkers, a flat color or
+     *  the environment. */
+    bg2d: 'default' as Bg2D,
     view: 'pbr', view2d: 'color', viewMode: 'split' as '3d' | 'split' | '2d', swap: true, // 3D left, 2D right (like Substance) ortho: false,
     envId: 'studio', exposure: 1, envRot: 0, envIntensity: 0.8, bg: 'solid' as 'solid' | 'env', bgBlur: 0.6, bgColor: '#2a2a2a',
     tone: 'neutral', glowCover: true as boolean, bloom: true, bloomStrength: 0.45, light: 3.2, sunAz: 0.6, sunEl: 51.3, sunFollowEnv: true, sunCam: false, sunCamAz: 35, sunCamEl: 30, sunGizmo: true, wire: false, uvWire: false,

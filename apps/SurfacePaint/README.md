@@ -139,6 +139,10 @@ corner:
 - **Linked cursors**: hovering the 2D view shows a blue ring where the brush is on the model, and hovering the model
   shows it in the 2D view (View › *Link the 2D and 3D cursors*).
 - **Clone** works in the 2D view too: Ctrl+click a source there (or on the model), then paint.
+- **Background**: the small swatch button in the 2D view's bar picks what shows around the UV square and in the empty
+  space between the islands: the usual dark, dark or light checkers (a fixed size on screen, like Photoshop's), dark
+  gray, white, or the **environment** (the current HDRI's panorama; the studio's sky colors otherwise). In UV Editing
+  the same menu can hide the texture so the background shows under the UVs.
 - **Pixel art**: *Pixels* in the 2D view's bar (or View › *Pixel view*) shows crisp texels in both views, with a texel
   grid in the 2D view once you zoom in (View › *Texel grid in pixel view*). Brush › *Pixel brush* paints hard-edged
   stamps of whole texels (in the 2D view they also sit on texel centers).
@@ -166,8 +170,8 @@ texture sets keeps you in it, on the new set.
   undo and redo inside the workspace.
 - **UV status**: *Show* colors the islands by **Problems** (red too big, blue too small, yellow stretched, magenta
   overlapping or outside the square, orange selected, gray locked), or each triangle by **Stretch** or **Density**, on
-  the model too. Click a problem chip to select those islands. *Background* swaps the painted texture behind the UVs for dark
-  or light checkers, dark gray or white, like Photoshop's canvas (remembered; painting always shows the texture). Stretch counts both squashing one way and parts of an
+  the model too. Click a problem chip to select those islands. *Show the texture* off hides the painted texture so the 2D
+  view's background shows under the UVs; the *Background* swatches are the same choices as the 2D view's button. Stretch counts both squashing one way and parts of an
   island that are bigger or smaller than the rest of it.
 - **Fix**: **Fix stretch** lays the stretched islands (or the selected ones) flat again keeping their size; an island
   still past the *Stretch goal* gets a seam from its worst spot to its border and is laid flat again (up to *Most new

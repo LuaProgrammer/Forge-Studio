@@ -31,6 +31,11 @@ export function uvPanelDefs() {
     { id: 'uvinfo', title: 'UV status', icon: 'uv', el: PANELS.infoEl, app: 'uv' as const },
   ];
 }
+/** UV Editing's entry in the 2D background menu: show the painted texture under the UVs or not. */
+export function uvBgMenuItems(): { label: string; checked: boolean; run: () => void }[] {
+  if (!UVE.on) return [];
+  return [{ label: 'Show the texture under the UVs', checked: UVE.tex, run: () => guard('background', () => UI.setTex(!UVE.tex)) }];
+}
 /** Its tool strip (shown in place of the painting tools) and tool bar. */
 export const uvToolStrip = () => PANELS.stripEl;
 export function uvToolbar(): HTMLElement | null { if (!UVE.on) return null; try { PANELS.render(); return PANELS.barEl; } catch (e) { console.error(e); return null; } }
