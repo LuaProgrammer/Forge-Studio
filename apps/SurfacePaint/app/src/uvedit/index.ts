@@ -8,6 +8,7 @@ import { UVE } from './state';
 import * as OPS from './ops';
 import * as TOPO from './topo';
 import * as SOLVE from './solve';
+import * as PACKSHAPE from './packshape';
 
 function guard<T>(what: string, fn: () => T): T | undefined {
   try {
@@ -48,4 +49,4 @@ export function uvEditButton(): HTMLElement {
   return b;
 }
 /** Test hooks (`__sp.UVE`). */
-export const uvEditTest = { UVE, UI, OPS, TOPO, SOLVE, PANELS, open: () => UI.openUVEditor(), close: (how: 'apply' | 'override' | 'cancel' = 'apply') => UI.closeUVEditor(how), get t() { return UI._test; } };
+export const uvEditTest = { UVE, UI, OPS, TOPO, SOLVE, PANELS, PACKSHAPE, open: () => UI.openUVEditor(), close: (how: 'apply' | 'override' | 'cancel' = 'apply') => UI.closeUVEditor(how), get t() { return UI._test; } };

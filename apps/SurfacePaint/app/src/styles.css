@@ -2145,6 +2145,13 @@ body.is-busy, body.is-busy * { cursor: progress !important; }
 .uve-svg .uve-box { fill: none; stroke: #ff9a3c; stroke-width: 1.2; stroke-dasharray: 5 3; }
 .uve-svg .uve-h { fill: #1b1b1b; stroke: #ff9a3c; stroke-width: 1.5; }
 .uve-svg .uve-h.rot { fill: #ff9a3c; }
+.uve-svg .uve-brush { fill: #ffffff10; stroke: #ffffffcc; stroke-width: 1.2; }
+.uve-b.uve-i { width: 26px; padding: 0; display: inline-grid; place-items: center; }
+.uve-lab { display: inline-flex; align-items: center; gap: 4px; margin-right: 2px; }
+.uve-modes { flex: none; }
+.uve-modes .seg { margin: 0; display: flex; width: auto; }
+.uve-modes .seg button { flex: none; width: auto; padding: 0 10px; white-space: nowrap; }
+.uve-modes .seg button span { overflow: visible; text-overflow: clip; }
 body.tools-locked:not(.uv-on) .toolstrip > .tool, body.tools-locked:not(.uv-on) .toolprops > * { opacity: .32; pointer-events: none; filter: grayscale(1); }
 body.tools-locked:not(.uv-on) .toolstrip > .tool[aria-pressed="true"] { background: none; color: var(--muted); }
 /* UV Editing workspace */

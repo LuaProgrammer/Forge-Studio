@@ -166,8 +166,15 @@ texture sets keeps you in it, on the new set.
 - **Tools** (left strip): **Select** (Q: click or box-select islands, drag one to move it, the box's corners scale and
   its dot turns), **Move** (W), **Rotate** (E), **Scale** (R): drag anywhere to change the selection; Shift moves
   straight or turns in 15° steps. **Mark seams** (S): click or drag over edges in the 3D or 2D view (again clears).
-  Clicking the model selects its island. Shift / Ctrl+click add / toggle, Ctrl+A all, Esc none, Ctrl+Z / Ctrl+Shift+Z
-  undo and redo inside the workspace.
+  Double-click an edge to mark (or clear) its whole **edge loop**. **Relax brush** (B): brush over the 2D view and the
+  points there settle toward their true shape (size with [ and ], strength in Fix). Clicking the model selects there.
+  Shift / Ctrl+click add / toggle, Ctrl+A all, Esc none, Ctrl+Z / Ctrl+Shift+Z undo and redo inside the workspace
+  (seams and pins included).
+- **Selection modes**: **Islands** (1), **Points** (2) and **Edges** (3), in the tool bar and the Selection section. The
+  tools move, turn and scale points or edges as well as islands; the selection carries over when you switch. In Edges
+  mode a double-click selects the loop, and *Edges → seams* / *Select seams* turn selections into seams and back.
+  **Pins** (P, Alt+P to unpin): pinned points stay where they are when you Unwrap, Unfold or Fix stretch (two or more
+  pins hold the island's shape between them).
 - **UV status**: *Show* colors the islands by **Problems** (red too big, blue too small, yellow stretched, magenta
   overlapping or outside the square, orange selected, gray locked), or each triangle by **Stretch** or **Density**, on
   the model too. Click a problem chip to select those islands. *Show the texture* off hides the painted texture so the 2D
@@ -179,14 +186,20 @@ texture sets keeps you in it, on the new set.
   overlaps** moves islands lying on others to free space at their size. **Match density** evens out texel density.
 - **Arrange**: quarter turns, flips, **Straighten** (smallest box, long side across), **To rectangle** (a strip such as a
   belt, tread or trim becomes a straight rectangle, sides by their 3D length), **Stack similar** (copies of a part on top
-  of each other).
-- **Unwrap**: **Unwrap** lays islands flat again cut only at seams (the whole set gets packed); a closed part gets a seam
-  automatically. **Unfold** relaxes islands inside their cuts. **Auto unwrap** makes new UVs for the set with xatlas.
-  *Keep sizes (ARAP)* (on) keeps triangles at their real size as well as their shape; off is angle-only (LSCM, slower).
-  Seams can come from **sharp edges** (with an angle), **between parts**, or **from the UV cuts** the mesh has.
+  of each other). **Align** islands to each other's left, right, top, bottom or middle (one island: to the square), or
+  points into a straight line; **Spread** spaces three or more evenly.
+- **Unwrap**: **Unwrap** lays islands flat again cut only at seams (the whole set gets packed); closed parts, parts with
+  handles (a torus) and tubes that would stay stretched get the seams they need automatically. **Unfold** relaxes islands
+  inside their cuts. *Keep sizes (ARAP)* (on) keeps triangles at their real size as well as their shape; off is
+  angle-only (LSCM, slower). Seams can also come **from the UV cuts** the mesh has.
+- **Auto seams**, like RizomUV's: pick a method, then **Mark seams** (adds them) or **Auto unwrap** (replaces the set's
+  seams, unwraps and packs). **Pelt** (organic: one island per part, cut out to its tips), **Mosaic** (about N nearly
+  flat patches), **Box** (hard surface: by the box side each face points to), **Sharp edges** (with an angle),
+  **Between parts**, and **xatlas** (its own seams and layout).
 - **Pack**: Margin (pixels between islands) and Padding (pixels from the edges) at the set's texture size, defaulting
   to 2 px at 256 up to 32 px at 4096 (padding half of that); Rotate and Match density first are optional; packing goes
-  around locked islands (Lock / Unlock in Selection).
+  around locked islands (Lock / Unlock in Selection). **Tight (by shape)** packs by the islands' outlines so small ones
+  fill the gaps around big ones; it keeps the box layout when that fills more of the square.
 - **Apply** (top right, Enter) keeps the UVs and goes back to painting. The project keeps the mesh's original UVs (and
   your seams) until you choose **Apply as the original UVs** in the arrow menu, so **Revert to original** (UV status)
   works across saves. The menu also saves the mesh as a new OBJ or glTF file (one material per texture set) and has

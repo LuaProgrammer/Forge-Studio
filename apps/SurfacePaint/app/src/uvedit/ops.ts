@@ -179,7 +179,9 @@ function slidingMax(a: Float32Array, w: number): Float32Array {
  * `corner[q*3+k]` is the chart vertex of corner k of the chart's q-th triangle. Returns per chart vertex its (u, v),
  * scaled to the chart's 3D size (1 model unit = 1 UV unit) and turned to its smallest box.
  */
-export function lscm(pos: Float32Array, tris: number[], corner: Int32Array, nv: number, init?: Float32Array | null): Float32Array {
+export function lscm(pos: Float32Array, tris: number[], corner: Int32Array, nv: number, init?: Float32Array | null, fix?: Map<number, [number, number]>): Float32Array {
+  // with two or more pins they are the fixed points (and `init` is in their coordinates)
+  const pinned = !!fix && fix.size >= 2;
   const out = new Float32Array(nv * 2); if (nv < 3) return out;
   // a 3D position per chart vertex, and the two vertices farthest apart (pins)
   const P = new Float64Array(nv * 3); tris.forEach((t, q) => { for (let k = 0; k < 3; k++) { const v = corner[q * 3 + k]; P[v * 3] = pos[t * 9 + k * 3]; P[v * 3 + 1] = pos[t * 9 + k * 3 + 1]; P[v * 3 + 2] = pos[t * 9 + k * 3 + 2]; } });
@@ -207,7 +209,8 @@ export function lscm(pos: Float32Array, tris: number[], corner: Int32Array, nv: 
   }
   // pins: p0 at (0,0), p1 at (L,0); the rest by preconditioned CG on the normal equations
   const n = nv * 2; const fixedV = new Float64Array(n); const isFixed = new Uint8Array(n);
-  isFixed[p0 * 2] = isFixed[p0 * 2 + 1] = isFixed[p1 * 2] = isFixed[p1 * 2 + 1] = 1; fixedV[p1 * 2] = L;
+  if (pinned) for (const [v, [x, y]] of fix!) { isFixed[v * 2] = isFixed[v * 2 + 1] = 1; fixedV[v * 2] = x; fixedV[v * 2 + 1] = y; }
+  else { isFixed[p0 * 2] = isFixed[p0 * 2 + 1] = isFixed[p1 * 2] = isFixed[p1 * 2 + 1] = 1; fixedV[p1 * 2] = L; }
   const free = new Int32Array(n).fill(-1); let m = 0; for (let i = 0; i < n; i++) if (!isFixed[i]) free[i] = m++;
   const FR = new Int32Array(nr * 6); for (let k = 0; k < nr * 6; k++) FR[k] = free[RC[k]];
   const rhs = new Float64Array(nr); for (let r = 0; r < nr; r++) { let s2 = 0; for (let k = r * 6; k < r * 6 + 6; k++) if (FR[k] < 0) s2 -= RV[k] * fixedV[RC[k]]; rhs[r] = s2; }
@@ -220,7 +223,8 @@ export function lscm(pos: Float32Array, tris: number[], corner: Int32Array, nv: 
   for (let r = 0; r < nr; r++) for (let k = r * 6; k < r * 6 + 6; k++) { const f = FR[k]; if (f >= 0) { bvec[f] += RV[k] * rhs[r]; diag[f] += RV[k] * RV[k]; } }
   // start from `init` (turned and sized so the pins sit where they belong) or a flat projection, so CG has less to do
   const x = new Float64Array(m);
-  if (init) {
+  if (init && pinned) { for (let v = 0; v < nv; v++) { if (free[v * 2] >= 0) x[free[v * 2]] = init[v * 2]; if (free[v * 2 + 1] >= 0) x[free[v * 2 + 1]] = init[v * 2 + 1]; } }
+  else if (init) {
     const ux = init[p1 * 2] - init[p0 * 2], uy = init[p1 * 2 + 1] - init[p0 * 2 + 1]; const l = Math.hypot(ux, uy) || 1;
     const c = (ux / l) * (L / l), sn = (-uy / l) * (L / l);
     for (let v = 0; v < nv; v++) { const dx = init[v * 2] - init[p0 * 2], dy = init[v * 2 + 1] - init[p0 * 2 + 1]; const X = c * dx - sn * dy, Y = sn * dx + c * dy; if (free[v * 2] >= 0) x[free[v * 2]] = X; if (free[v * 2 + 1] >= 0) x[free[v * 2 + 1]] = Y; }
@@ -232,6 +236,61 @@ export function lscm(pos: Float32Array, tris: number[], corner: Int32Array, nv: 
   // mirrored result (most triangles clockwise): flip
   let neg = 0; tris.forEach((_, q) => { const a2 = corner[q * 3], b2 = corner[q * 3 + 1], c2 = corner[q * 3 + 2];
     const A = (out[b2 * 2] - out[a2 * 2]) * (out[c2 * 2 + 1] - out[a2 * 2 + 1]) - (out[c2 * 2] - out[a2 * 2]) * (out[b2 * 2 + 1] - out[a2 * 2 + 1]); if (A < 0) neg++; });
-  if (neg > nT / 2) for (let v = 0; v < nv; v++) out[v * 2 + 1] = -out[v * 2 + 1];
+  if (neg > nT / 2 && !pinned) for (let v = 0; v < nv; v++) out[v * 2 + 1] = -out[v * 2 + 1];
   return out;
+}
+
+// ---------------------------------------------------------------- points
+/** Apply an affine map (around a pivot) to some corners. */
+export function transformCorners(uv: Float32Array, corners: ArrayLike<number>, o: { dx?: number; dy?: number; rot?: number; sx?: number; sy?: number; px: number; py: number }) {
+  const c = Math.cos(o.rot || 0), s = Math.sin(o.rot || 0), sx = o.sx ?? 1, sy = o.sy ?? 1;
+  for (let i = 0; i < corners.length; i++) {
+    const k = corners[i]; const x = (uv[k * 2] - o.px) * sx, y = (uv[k * 2 + 1] - o.py) * sy;
+    uv[k * 2] = o.px + x * c - y * s + (o.dx || 0); uv[k * 2 + 1] = o.py + x * s + y * c + (o.dy || 0);
+  }
+}
+
+// ---------------------------------------------------------------- align and distribute
+export type AlignHow = 'left' | 'right' | 'bottom' | 'top' | 'midU' | 'midV';
+/**
+ * Align islands to the edge or middle of their common box (one island: of the 0–1 square). `left` moves every island's
+ * left side to the leftmost one, `midU` centers them across, and so on.
+ */
+export function alignIslands(uv: Float32Array, pos: Float32Array, isl: Island[], how: AlignHow) {
+  for (const I of isl) measure(I, pos, uv);
+  let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (const I of isl) { x0 = Math.min(x0, I.minU); x1 = Math.max(x1, I.maxU); y0 = Math.min(y0, I.minV); y1 = Math.max(y1, I.maxV); }
+  if (isl.length === 1) { x0 = 0; x1 = 1; y0 = 0; y1 = 1; }
+  for (const I of isl) {
+    const dx = how === 'left' ? x0 - I.minU : how === 'right' ? x1 - I.maxU : how === 'midU' ? (x0 + x1) / 2 - (I.minU + I.maxU) / 2 : 0;
+    const dy = how === 'bottom' ? y0 - I.minV : how === 'top' ? y1 - I.maxV : how === 'midV' ? (y0 + y1) / 2 - (I.minV + I.maxV) / 2 : 0;
+    transform(uv, [I], { dx, dy, px: 0, py: 0 }); measure(I, pos, uv);
+  }
+}
+/** Spread islands evenly across (u) or up (v): the outer two stay, the gaps between them become equal. */
+export function distributeIslands(uv: Float32Array, pos: Float32Array, isl: Island[], axis: 'u' | 'v') {
+  if (isl.length < 3) return false;
+  for (const I of isl) measure(I, pos, uv);
+  const lo = (I: Island) => (axis === 'u' ? I.minU : I.minV), hi = (I: Island) => (axis === 'u' ? I.maxU : I.maxV);
+  const s = isl.slice().sort((a, b) => lo(a) + hi(a) - lo(b) - hi(b));
+  const span = hi(s[s.length - 1]) - lo(s[0]); const used = s.reduce((a, I) => a + hi(I) - lo(I), 0); const gap = (span - used) / (s.length - 1);
+  let at = lo(s[0]);
+  for (const I of s) { const d = at - lo(I); transform(uv, [I], axis === 'u' ? { dx: d, px: 0, py: 0 } : { dy: d, px: 0, py: 0 }); at += hi(I) - lo(I) + gap; measure(I, pos, uv); }
+  return true;
+}
+/** Align points (each a list of corners that move together) to the outermost one, or to their middle (a straight line). */
+export function alignPoints(uv: Float32Array, pts: number[][], how: AlignHow) {
+  if (pts.length < 2) return false;
+  const u = pts.map((p) => uv[p[0] * 2]), v = pts.map((p) => uv[p[0] * 2 + 1]);
+  const mean = (a: number[]) => a.reduce((x, y) => x + y, 0) / a.length;
+  const tu = how === 'left' ? Math.min(...u) : how === 'right' ? Math.max(...u) : how === 'midU' ? mean(u) : null;
+  const tv = how === 'bottom' ? Math.min(...v) : how === 'top' ? Math.max(...v) : how === 'midV' ? mean(v) : null;
+  for (const p of pts) for (const k of p) { if (tu !== null) uv[k * 2] = tu; if (tv !== null) uv[k * 2 + 1] = tv; }
+  return true;
+}
+/** Spread points evenly between the outer two, across (u) or up (v), keeping their order. */
+export function distributePoints(uv: Float32Array, pts: number[][], axis: 'u' | 'v') {
+  if (pts.length < 3) return false; const o = axis === 'u' ? 0 : 1;
+  const s = pts.slice().sort((a, b) => uv[a[0] * 2 + o] - uv[b[0] * 2 + o]); const a = uv[s[0][0] * 2 + o], b = uv[s[s.length - 1][0] * 2 + o];
+  s.forEach((p, i) => { const x = a + ((b - a) * i) / (s.length - 1); for (const k of p) uv[k * 2 + o] = x; });
+  return true;
 }
