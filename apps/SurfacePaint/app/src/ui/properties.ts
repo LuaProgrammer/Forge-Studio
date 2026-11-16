@@ -193,7 +193,12 @@ function paintToolColumn(): HTMLElement[] {
     const el = tabs.parentElement?.querySelector<HTMLElement>(`[data-toolgroup="${k}"]`); if (!el) return;
     if (el.classList.contains('collapsed')) el.querySelector<HTMLElement>('.sec-h')?.click();
     const sc = el.closest('.dock-body') as HTMLElement | null; const top = tabs.offsetHeight + 2;
-    if (sc) sc.scrollTo({ top: sc.scrollTop + el.getBoundingClientRect().top - sc.getBoundingClientRect().top - top, behavior: 'smooth' }); else el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (sc) {
+      // a quick glide (about a sixth of a second, easing out) rather than the browser's slow smooth scroll
+      const from = sc.scrollTop, to = Math.min(sc.scrollHeight - sc.clientHeight, from + el.getBoundingClientRect().top - sc.getBoundingClientRect().top - top);
+      const t0 = performance.now(), T = 170; const step = (now: number) => { const f = Math.min(1, (now - t0) / T); sc.scrollTop = from + (to - from) * (1 - Math.pow(1 - f, 3)); if (f < 1) requestAnimationFrame(step); };
+      requestAnimationFrame(step);
+    } else el.scrollIntoView({ block: 'start' });
     tabs.querySelectorAll('.tooltab').forEach((b) => b.classList.toggle('on', (b as HTMLElement).dataset.k === k));
   };
   const tabs = h('div.tooltabs', { role: 'tablist', 'aria-label': 'Jump to' },

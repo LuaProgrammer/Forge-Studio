@@ -192,8 +192,8 @@ export function decalDown(x: number, y: number, fresh = false): boolean {
     if (DEC.sel !== h.d) selectWithLayer(h.d);
     drag = { h, two, st: startOf(h.d, two, x, y) }; decalDrag.on = true; centreOffset(h.d, two, x, y); rebuild(); return true;
   }
-  // clicking off a selected decal only lets go of it; the next click places a new one
-  if (DEC.sel && !fresh) { selectDecal(null); ctx.tip(null); rebuild(); return true; }
+  // clicking anywhere off the selected decal places a new one (on a new decal layer)
+  if (DEC.sel) { selectDecal(null); ctx.tip(null); }
   // a new decal lands on the nearest vertex / edge / UV border when snapping is on
   { const sp = snapScreen(x, y); x = sp.x; y = sp.y; }
   let d: Decal | null = null;

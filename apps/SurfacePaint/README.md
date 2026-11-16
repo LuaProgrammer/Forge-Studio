@@ -523,7 +523,9 @@ fades in the ones just below it.
 - The **path transform box** is the decal frame (drawn on the model in the path's plane, just above its highest point): round corner handles, white side handles, faintly visible through the model. The path's line is laid onto the surface every few millimeters and lifted off it, so no part of it hides inside the model.
 - **Polygon fill** with Rectangle or Lasso: nothing lights up under the pointer; while you drag, the faces inside the shape light up.
 - **Tool properties**: every section is always shown; the buttons under the brush preview jump down to their section (the one-column button is gone).
-- **Text decals**: the color shows the selected letters' color (the first of them), or the first letter's with nothing selected; coloring with nothing selected recolors the whole text.
+- **Text decals**: the color shows the selected letters' color (the first of them), or the first letter's with nothing selected; coloring with nothing selected recolors the whole text (resetting it too, and the text box follows).
+- **New decals**: with the decal tool, a click anywhere outside the selected decal (its frame, handles and rotate zone) places a new decal on a new layer of its own, even while a decal layer is selected.
+- Scrolling panels end with a little room under the last row; the tool tabs glide quickly to their section; in the viewport's path list, bake and delete sit at the right end of each row.
 - The mouse wheel over a layer's **blend mode** steps through the blend modes (rest on it a moment first, like the dropdowns).
 - One click on a **folder icon** folds or unfolds it; it never shows a box around it.
 - **Folders**: a two-tone folder that lights up under the pointer (no button around it). **Drag several selected layers** at once; a folder you drag over lights up to show they will go inside.

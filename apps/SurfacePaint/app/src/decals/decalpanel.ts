@@ -64,7 +64,7 @@ export function textControls(st: TextStyle, change: (label: string, fn: () => vo
   ta.addEventListener('input', () => change('text', () => { st.text = ta.value.replace(/\n/g, ' '); }));
   const pressed = (b: boolean) => String(b);
   // the color shows the selected letters' color (the first of them), else the first letter's
-  const colorEl = path ? null : colorRow('Color', () => (rich ? rich.colorNow() : st.color), (v) => { if (!rich?.applyColor(v)) change('text color', () => { st.color = v; const cs = charStyles(st).map((c) => { const o = { ...c }; delete o.color; return o; }); const runs = toRuns(cs); st.runs = runs.length ? runs : undefined; }); }, { def: ST0.color, title: 'Select some letters in the box to color only them; with nothing selected the whole text changes' });
+  const colorEl = path ? null : colorRow('Color', () => (rich ? rich.colorNow() : st.color), (v) => { if (!rich?.applyColor(v)) change('text color', () => { st.color = v; const cs = charStyles(st).map((c) => { const o = { ...c }; delete o.color; return o; }); const runs = toRuns(cs); st.runs = runs.length ? runs : undefined; }); rich?.refresh(); }, { def: ST0.color, title: 'Select some letters in the box to color only them; with nothing selected the whole text changes' });
   if (rich && colorEl) rich.onSel(() => colorEl.update?.());
   return [
     rich ? rich.el : ta,

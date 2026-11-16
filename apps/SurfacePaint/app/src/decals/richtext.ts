@@ -5,7 +5,7 @@ import { h, esc } from '../util';
 import { type TextStyle, type CharStyle, charStyles, toRuns } from './decals';
 
 type Change = (label: string, fn: () => void) => void;
-export interface RichEditor { el: HTMLElement; tools: HTMLElement[]; applyColor: (c: string) => boolean; setFont: (f: string) => void; colorNow: () => string; onSel: (fn: () => void) => void }
+export interface RichEditor { el: HTMLElement; tools: HTMLElement[]; applyColor: (c: string) => boolean; setFont: (f: string) => void; colorNow: () => string; onSel: (fn: () => void) => void; refresh: () => void }
 
 export function richEditor(st: TextStyle, change: Change): RichEditor {
   const ed = h('div.rt-edit', { contenteditable: 'true', spellcheck: 'false', role: 'textbox', 'aria-multiline': 'true', 'aria-label': 'Text' });
@@ -114,5 +114,7 @@ export function richEditor(st: TextStyle, change: Change): RichEditor {
     /** The color the picker shows: the selection's first letter, else the text's first letter. */
     colorNow: () => { const cs = charStyles(st); const i = sel ? sel[0] : 0; return cs[i]?.color ?? st.color; },
     onSel: (fn: () => void) => { selFns.push(fn); },
+    /** Draw the box again from the style (after a change made outside it, like the whole text's color). */
+    refresh: () => { const r = sel; render(); sync(); if (r && document.activeElement === ed) setSel(r[0], r[1]); },
   };
 }

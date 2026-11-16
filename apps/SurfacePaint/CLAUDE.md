@@ -238,6 +238,13 @@ Run the server from `desktop/target/release/spserver` (build it with `cargo buil
 - widgets.ts dropdown wheel also drives `[data-wheel]` elements with `__wheelStep(dir)` (layer blend buttons).
 - Folder icon toggles on pointerdown.
 
+## Interface batch 4 (Nov 2026)
+
+- `.dock-body::after` / `.uvp::after` add 30 px under scrolling panels. Tool tab jumps (`jump` in properties.ts `paintToolColumn`) glide with their own 170 ms ease-out rAF, not `behavior: 'smooth'`.
+- Path list rows: `.pl-n` flexes so bake/delete (`.pl-act`) sit at the right end.
+- Decals: `decalDown` no longer stops after deselecting; a click off the selected decal (outside its frame, handles and rotate zone) places a new decal on a new layer (`targetHome`), also while a decal layer is active.
+- richtext.ts `refresh()` redraws the box from the style; decalpanel's whole-text color setter (and its reset) calls it.
+
 ## Path bar, gradient snap, autosave
 
 - Paths list (`ui/pathbar.ts`, Substance-style): one `.vp-pathlist` element (pointer-events on: `.vp-bars` passes clicks
