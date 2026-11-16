@@ -2,15 +2,17 @@
 // settings) and links, compiled into the same engine graph (proc/engine.ts) the layer stack compiles into. Each node
 // has one output; its inputs take another node's output. An Output node collects the channels. A Graph layer in
 // the stack writes what its graph makes, so a graph can sit among layers, be instanced and be referenced.
+import { SPLINE_NODES } from './splinenodes';
+import { isSpl, splOf, previewSplines } from './splines';
 import { Graph } from './engine';
 import { getTex } from '../core/textures';
 import { GENS, GEN_BY, genDefaults, buildGen, LTYPE, BLENDS, blendsAfter, CHS, num, int, col, sel, seed, defaultsOf, sourceOf, newLayer, graphHook, type PSpec, type Ch } from './stack';
 
 /** What flows along a wire: a gray value or a color. 'same': whatever comes into the node's first input. */
-export type Sock = 'gray' | 'color';
+export type Sock = 'gray' | 'color' | 'spline';
 export interface GIn { k: string; label: string; kind: Sock | 'any'; opt?: boolean }
 export interface GNodeDef {
-  type: string; label: string; cat: 'Inputs' | 'Generators' | 'Adjust' | 'Channels' | 'Filters' | 'Blend' | 'Output' | 'Sub'; icon: string; desc: string;
+  type: string; label: string; cat: 'Inputs' | 'Generators' | 'Adjust' | 'Channels' | 'Filters' | 'Blend' | 'Output' | 'Sub' | 'Splines'; icon: string; desc: string;
   /** The Nodes tab's sub-list for a generator (Shapes when not given). */
   sub?: string;
   ins: GIn[]; out: Sock | 'same' | null; params: PSpec[];
@@ -463,7 +465,7 @@ export const NODES: GNodeDef[] = [
   { type: 'reroute', label: 'Reroute', cat: 'Channels', icon: 'dot', desc: 'A dot on a wire to bend it round other cards: what comes in goes out unchanged', ins: [{ k: 'a', label: 'In', kind: 'any' }], out: 'same', params: [], build: (g, i) => i.a ?? g.constant(0.5) },
   { type: 'normal', label: 'Normal from height', cat: 'Filters', icon: 'meshmaps', desc: 'A normal map from a height', ins: [{ k: 'a', label: 'Height', kind: 'gray' }], out: 'color',
     params: [num('str', 'Strength', 1, 0, 8)], build: (g, i, p) => g.normal(grey(g, i.a), p.str ?? 1) },
-  NCOMBINE_NODE, ...FLOOD_NODES, ...SHAPE_FX, ...FX2_NODES, ...FX3_NODES, ...SUB_NODES,
+  NCOMBINE_NODE, ...FLOOD_NODES, ...SHAPE_FX, ...FX2_NODES, ...FX3_NODES, ...SPLINE_NODES, ...SUB_NODES,
   { type: 'n2h', label: 'Height from normal', cat: 'Filters', icon: 'meshmaps', desc: 'A height worked out from a normal map: good for the shapes, the very large areas stay flat. Give it the strength the normal was made with', ins: [{ k: 'a', label: 'Normal', kind: 'color' }], out: 'gray',
     params: [num('str', 'Strength', 1, 0.05, 8), num('reach', 'Reach', 0.25, 0.02, 0.5, { title: 'How far it looks around each pixel (as a share of the tile)' })], build: (g, i, p) => g.n2h(i.a ?? g.constant('#8080ff'), p.str ?? 1, p.reach ?? 0.25) },
   // blend
@@ -513,7 +515,7 @@ export function muteLink(d: GraphDoc, n: GNode): GLink | undefined {
 export function outKind(d: GraphDoc, id: number, seen = new Set<number>()): Sock {
   const n = d.nodes.find((x) => x.id === id); const def = n && NODE_BY.get(n.type); if (!n || !def) return 'gray';
   const ml = muteLink(d, n); if (ml) { if (seen.has(id)) return 'gray'; seen.add(id); return outKind(d, ml.from, seen); }
-  if (def.out === 'gray' || def.out === 'color') return def.out;
+  if (def.out === 'gray' || def.out === 'color' || def.out === 'spline') return def.out;
   if (n.type === 'material') return n.p.ch === 'color' ? 'color' : 'gray';
   if (n.type === 'lava') return n.p.out === 2 || n.p.out === 3 ? 'color' : 'gray';
   if (n.type === 'subin') return n.p.kind === 'color' ? 'color' : 'gray';
@@ -531,6 +533,9 @@ export function outKind(d: GraphDoc, id: number, seen = new Set<number>()): Sock
  *  or for `want`, such as the nodes whose pictures are shown) and the output channels. */
 export function compileGraph(d: GraphDoc, g: Graph, want: number[] = [], ext?: Record<string, number | undefined>) {
   const done = new Map<number, number>(); const busy = new Set<number>();
+  // a spline where a picture is wanted: its Preview (thin lines and points), made once per spline
+  const prevs = new Map<number, number>();
+  const img = (v: number | undefined) => { if (!isSpl(v)) return v; let r = prevs.get(v); if (r == null) { const sv = splOf(v); r = previewSplines(g, sv, (sv as any).pv || {}); prevs.set(v, r); } return r; };
   /** the engine passes each card adds itself (first, one past the last): for the per-card timing */
   const own = new Map<number, [number, number]>();
   // a sub-graph is compiled once, with all its results (the node gives one, Sub-graph result nodes the others)
@@ -540,7 +545,7 @@ export function compileGraph(d: GraphDoc, g: Graph, want: number[] = [], ext?: R
     let got = subs.get(n.id);
     if (!got) {
       const ins: Record<string, number | undefined> = {};
-      for (const s of insOf(n)) { const l = linkInto(d, n.id, s.k); let v = l ? build(l.from) : undefined; if (v != null && s.kind === 'gray' && outKind(d, l!.from) === 'color') v = g.levels(v, 0, 1, { ch: 4 }); ins[s.k] = v; }
+      for (const s of insOf(n)) { const l = linkInto(d, n.id, s.k); let v = img(l ? build(l.from) : undefined); if (v != null && s.kind === 'gray' && outKind(d, l!.from) === 'color') v = g.levels(v, 0, 1, { ch: 4 }); ins[s.k] = v; }
       const g0 = g.nodes.length; got = compileGraph(sg, g, outs.map((x) => x.id), ins).nodes; subs.set(n.id, got); own.set(n.id, [g0, g.nodes.length]);
     }
     return got.get(o.id);
@@ -557,6 +562,8 @@ export function compileGraph(d: GraphDoc, g: Graph, want: number[] = [], ext?: R
     if (n.type === 'sub') { const r = subResult(n, n.p.out || 0); busy.delete(id); if (r != null) done.set(id, r); return r; }
     for (const s of insOf(n)) {
       const l = linkInto(d, id, s.k); let v = l ? build(l.from) : undefined;
+      // splines only into spline inputs (anything else gets the spline's preview picture)
+      if (s.kind === 'spline') { if (!isSpl(v)) v = undefined; } else v = img(v);
       // a color into a gray input: its brightness
       if (v != null && s.kind === 'gray' && outKind(d, l!.from) === 'color') v = g.levels(v, 0, 1, { ch: 4 });
       ins[s.k] = v;
@@ -571,14 +578,15 @@ export function compileGraph(d: GraphDoc, g: Graph, want: number[] = [], ext?: R
     const P = o.p; if (!outOn(P, s.k)) continue;
     const l = linkInto(d, o.id, s.k);
     if (!l) { if (P?.['un_' + s.k] === 'value') out[s.k] = s.k === 'normal' ? g.constant(OUT_VAL.normal) : g.constant(P['val_' + s.k] ?? OUT_VAL[s.k]); continue; }
-    let v = build(l.from); if (v == null) continue;
+    let v = img(build(l.from)); if (v == null) continue;
     if (s.kind === 'gray' && outKind(d, l.from) === 'color') v = g.levels(v, 0, 1, { ch: 4 });
     if (s.k === 'rough' && P?.glossIn) v = g.invert(v);
     if (s.k === 'normal' && P?.nfmt === 'dx') v = g.chInvert(v, [0, 1, 0]);
     out[s.k] = v;
   }
   for (const id of want) build(id);
-  return { out, nodes: done, own };
+  const nodes = new Map<number, number>(); for (const [k, v] of done) { const x = img(v); if (x != null) nodes.set(k, x); }
+  return { out, nodes, own };
 }
 /** The graph at `path` (sub-graph node ids from the root down) and, built into `g`, what feeds its Input nodes there. */
 export function graphAt(root: GraphDoc, path: number[], g?: Graph): { doc: GraphDoc; ext?: Record<string, number | undefined> } | null {

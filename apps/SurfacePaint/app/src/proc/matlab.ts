@@ -4,6 +4,7 @@
 //
 // The stack (stack.ts) builds on the GPU: a quick 512 version while you drag, the full size when you let go. Save
 // to Library makes it a material for model texturing; Export maps writes the PNG files.
+import { createSplineEditor, pointsEditor, EDITABLE } from './spline2d';
 import { createXformGizmo, quickRow, quickOps } from './xform2d';
 import * as THREE from 'three';
 import { LightRig, studioEnv, loadEnv, cachedEnv, applyTone, LIGHT_DEFAULTS, type EnvInfo } from '../gl/lighting';
@@ -283,13 +284,19 @@ function draw(): boolean {
     renderer.render(scene2, cam2); renderer.toneMapping = tm;   // the tile's bytes as they are
   }
   renderer.setScissorTest(false);
-  xgiz?.draw();
+  xgiz?.draw(); sped?.draw();
   return true;
 }
 
 // ---------------------------------------------------------------- DOM
 let gview: ReturnType<typeof createGraphView>;
 let xgiz: ReturnType<typeof createXformGizmo> | null = null;
+let sped: ReturnType<typeof createSplineEditor> | null = null;
+/** The spline node (Poly Quadratic, Cubic, Drawn) shown in the 2D view, whose points are edited there. */
+function splineShown() {
+  if (ML.graphOf == null || ML.view === '3d' || ML.gsel == null) return null;
+  const n = curGraph()?.nodes.find((x) => x.id === ML.gsel); return n && EDITABLE.has(n.type) && !n.mute ? n : null;
+}
 /** The Transformation 2D node shown in the 2D view (its frame is drawn over it), or null. */
 function xformShown(): Record<string, any> | null {
   if (ML.graphOf == null || ML.view === '3d' || ML.gsel == null || !ML.nodeMaps) return null;
@@ -305,6 +312,8 @@ export function mountMatLab(viewport: HTMLElement, main: HTMLElement, before: HT
   el2d = h('div.ml-2d', { 'aria-label': 'The tile: wheel zooms, right or middle drag moves it (left drag too, unless you are painting), Alt + left drag turns it, F frames it' }, splitEl, ringEl, tabsEl);
   // Transformation 2D's frame over its result (the selected node's)
   xgiz = createXformGizmo({ el: el2d, nav: () => ML.nav, params: xformShown, begin: touch, apply: () => { changed(false); refreshWidgets(); } });
+  // spline nodes: their points, handles and freehand drawing over their result
+  sped = createSplineEditor({ el: el2d, nav: () => ML.nav, node: splineShown, begin: touch, apply: () => { changed(false); refreshWidgets(); }, props: () => { if (ML.gedit === ML.gsel) renderPropsSoon(); } });
   gview = createGraphView({
     doc: () => curGraph(), enter: enterSub,
     crumbs: () => { const root = graphLayer()?.p.graph as GraphDoc | undefined; if (!root) return []; const out = [{ name: isGraphDoc() ? ML.doc!.name : graphLayer()?.name || 'Graph', go: () => leaveSub(0) }]; let d = root;
@@ -471,6 +480,10 @@ function nodeProps(G: GraphDoc, n: GNode): HTMLElement[] {
   if (n.type === 'gen') kids.push(...genBlock(n.p.gen, 'Generator', xc));
   if (n.type === 'image') kids.push(h('button.ml-genpick', { type: 'button', title: 'Choose another image', onclick: (e: Event) => pickPicture(e.currentTarget as HTMLElement, (pic) => { touch(); Object.assign(n.p, { picId: pic.id, picName: pic.name, picUrl: pic.url }); changed(true); }) },
     n.p.picUrl ? h('img', { src: n.p.picUrl, alt: '' }) : h('span.ml-noimg'), h('span', {}, h('b', { text: n.p.picName || 'Choose an image…' }), h('small', { text: 'From the Library or your computer' })), h('span.ml-chev', { html: icon('chevronDown', 12) })));
+  if (n.type === 'splquad' || n.type === 'splcubic') kids.push(h('div.ml-sub', { text: 'Points properties' }), pointsEditor(n, touch, () => { changed(false); sped?.draw(); }, () => renderPropsSoon()));
+  if (n.type === 'spldraw') kids.push(h('div.row', {}, btn((n.p.strokes?.length || 0) + ' strokes · Clear', () => { touch(); n.p.strokes = []; changed(false); sped?.draw(); renderPropsSoon(); }, 'small ghost', 'Remove every stroke')));
+  if (n.type === 'splsvg') kids.push(h('div.row', {}, btn('Load an .svg file…', () => loadSvgInto(n), 'small', 'Take every path of an SVG file (they are joined into one path data)')));
+  if (EDITABLE.has(n.type)) kids.push(note('Select the node to edit its points in the 2D view: drag them, click the curve to add one, right-click to remove, ✎ Draw (D) to sketch freehand.', 'dim'));
   if (n.type === 'transform') kids.push(h('div.ml-sub', { text: 'Quick' }), quickRow((op) => { touch(); quickOps(n.p, op); changed(false); renderPropsSoon(); }), note('Select the node to edit it with the frame in the 2D view: drag inside to move, a corner to scale (Shift: evenly), a side to stretch, just outside a corner to turn (Shift: 15° steps).', 'dim'));
   if (n.type === 'curve') kids.push(h('div.ml-sub', { text: 'Curve' }), curveEditor(G, n));
   else if (n.type === 'levels') kids.push(h('div.ml-sub', { text: 'Levels' }), levelsEditor(G, n), h('div.ml-sub', { text: 'Values' }), ...controls(def.params, n.p, undefined, true, xc));
@@ -487,6 +500,18 @@ function nodeProps(G: GraphDoc, n: GNode): HTMLElement[] {
   return kids;
 }
 let nodeQ = { id: -1, q: '' };
+/** SVG Path to Spline: every <path d> of a chosen file, joined. */
+function loadSvgInto(n: GNode) {
+  const inp = h('input', { type: 'file', accept: '.svg,image/svg+xml' }) as HTMLInputElement;
+  inp.onchange = async () => { const f = inp.files?.[0]; if (!f) return; const txt = await f.text(); const doc = new DOMParser().parseFromString(txt, 'image/svg+xml');
+    const ds = [...doc.querySelectorAll('path')].map((p) => p.getAttribute('d') || '').filter(Boolean);
+    for (const r of doc.querySelectorAll('rect')) { const x = +(r.getAttribute('x') || 0), y = +(r.getAttribute('y') || 0), w = +(r.getAttribute('width') || 0), hh = +(r.getAttribute('height') || 0); if (w && hh) ds.push(`M${x} ${y}H${x + w}V${y + hh}H${x}Z`); }
+    for (const c of doc.querySelectorAll('circle, ellipse')) { const cx = +(c.getAttribute('cx') || 0), cy = +(c.getAttribute('cy') || 0), rx = +(c.getAttribute('r') || c.getAttribute('rx') || 0), ry = +(c.getAttribute('r') || c.getAttribute('ry') || 0); if (rx) ds.push(`M${cx - rx} ${cy}A${rx} ${ry} 0 1 0 ${cx + rx} ${cy}A${rx} ${ry} 0 1 0 ${cx - rx} ${cy}Z`); }
+    for (const pl of doc.querySelectorAll('polygon, polyline')) { const pts = (pl.getAttribute('points') || '').trim(); if (pts) ds.push('M' + pts + (pl.tagName === 'polygon' ? 'Z' : '')); }
+    if (!ds.length) { toast('No paths in that SVG file', 'bad'); return; }
+    touch(); n.p.d = ds.join(' '); changed(false); renderPropsSoon(); };
+  inp.click();
+}
 /** The Levels node's editor (like Designer's): the histogram of what comes in, with the black, mid and white points
  *  in as triangles under it (the mid stays in its place between the other two), the output range as triangles under a
  *  black-to-white bar, Auto level and Reset. The numbers are under it for exact values. */
