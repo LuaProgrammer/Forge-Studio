@@ -1,6 +1,9 @@
 // The Path tool's list in the 3D view's top left corner, like Substance Painter's: a "Paths" heading that folds open to
 // the layer's paths (newest on top). Click one to edit it (again to let it go); the eye shows or hides it (Alt+click:
 // only this one); right-click to bake or delete it.
+import { pathCurve, uvAtSurface } from '../painting/stroke';
+import { toast } from './toast';
+import type { PathStroke } from '../core/state';
 import { h, bus, esc } from '../util';
 import { icon } from './icons';
 import { showMenu } from './widgets';
@@ -24,6 +27,7 @@ function fill() {
       oncontextmenu: (e: MouseEvent) => { e.preventDefault(); e.stopPropagation();
         showMenu([{ label: on ? 'Stop editing' : 'Edit', run: () => selectPath(on ? null : ps) },
           { label: ps.visible ? 'Hide' : 'Show', run: () => togglePathVisible(ps) },
+          { sep: true }, { label: 'Copy as UV splines (Material Graph)', icon: 'path', run: () => copyUVSplines([ps]) }, { label: 'Copy all paths as UV splines', run: () => copyUVSplines([...layerPaths()]) },
           { sep: true }, { label: 'Bake (it stops being editable)', icon: 'bake', run: () => bakeAnyPaths([ps]) },
           { label: 'Bake all paths', run: () => bakeAnyPaths([...layerPaths()]) },
           { sep: true }, { label: 'Delete', icon: 'trash', run: () => deletePath(ps) }], e.clientX, e.clientY); } },
@@ -47,4 +51,22 @@ export function pathBar(): HTMLElement {
     for (const ev of ['paths', 'layers', 'history', 'project', 'texset']) bus.on(ev, later);
   }
   fill(); return bar;
+}
+
+/** Paths → UV strokes for Material Graph's "Paths from Texture Painting" node (kept in localStorage). A path is split
+ *  where it jumps across a UV seam. */
+function copyUVSplines(list: PathStroke[]) {
+  const strokes: { x: number; y: number }[][] = [];
+  for (const ps of list) {
+    const pts = pathCurve(ps.anchors as any, !!ps.opts.closed); let cur: { x: number; y: number }[] = [];
+    for (let i = 0; i < pts.length; i += Math.max(1, Math.floor(pts.length / 400))) {
+      const uv = uvAtSurface(pts[i]); if (!uv) continue; const q = { x: +uv.x.toFixed(5), y: +uv.y.toFixed(5) }; const l = cur[cur.length - 1];
+      if (l && Math.hypot(q.x - l.x, q.y - l.y) > 0.06) { if (cur.length > 1) strokes.push(cur); cur = []; }
+      if (!l || Math.hypot(q.x - l.x, q.y - l.y) > 0.002) cur.push(q);
+    }
+    if (cur.length > 1) strokes.push(cur);
+  }
+  if (!strokes.length) { toast('Nothing to copy: the model has no UVs there', 'bad'); return; }
+  try { localStorage.setItem('sp.splineClip', JSON.stringify({ strokes, date: Date.now() })); } catch { /* full */ }
+  toast(`${strokes.length} UV spline${strokes.length > 1 ? 's' : ''} copied: paste them in Material Graph's Paths from Texture Painting node`);
 }

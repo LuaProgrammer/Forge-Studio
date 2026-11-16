@@ -148,6 +148,15 @@ export function trim(sp: Spline, u0: number, u1: number, res = 48): Spline {
 // ---------------------------------------------------------------- reading a picture (for nodes that sample one)
 let readRT_: RT | null = null; let copyMat: THREE.ShaderMaterial | null = null;
 const READ = 256;
+/** A picture's colors (READ × READ), with a nearest, wrapping lookup in tile coordinates: [r, g, b] 0–1. */
+export function rgbOf(tex: THREE.Texture | undefined): ((u: number, v: number) => [number, number, number]) | null {
+  if (!tex) return null;
+  if (!readRT_) readRT_ = makeRT(READ, READ);
+  copyMat ||= passMat(`uniform sampler2D uA; varying vec2 vUv; void main(){ gl_FragColor = vec4(texture2D(uA, vUv).rgb, 1.0); }`, { uA: { value: null } });
+  copyMat.uniforms.uA.value = tex; pass(copyMat, readRT_); copyMat.uniforms.uA.value = null;
+  const px = readRT(readRT_, READ, READ);
+  return (u, v) => { const x = Math.floor((((u % 1) + 1) % 1) * READ) % READ, y = Math.floor((((v % 1) + 1) % 1) * READ) % READ; const i = (y * READ + x) * 4; return [px[i] / 255, px[i + 1] / 255, px[i + 2] / 255]; };
+}
 /** A picture as a gray table (READ × READ) and a bilinear, wrapping lookup in tile coordinates. */
 export function grayOf(tex: THREE.Texture | undefined): ((u: number, v: number) => number) | null {
   if (!tex) return null;

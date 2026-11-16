@@ -2,6 +2,8 @@
 // settings) and links, compiled into the same engine graph (proc/engine.ts) the layer stack compiles into. Each node
 // has one output; its inputs take another node's output. An Output node collects the channels. A Graph layer in
 // the stack writes what its graph makes, so a graph can sit among layers, be instanced and be referenced.
+import { svgTexture } from './svgdoc';
+import { svgOf } from './svgedit';
 import { SPLINE_NODES } from './splinenodes';
 import { isSpl, splOf, previewSplines } from './splines';
 import { Graph } from './engine';
@@ -370,6 +372,10 @@ export const NODES: GNodeDef[] = [
   { type: 'image', label: 'Image', cat: 'Inputs', icon: 'texture', desc: 'An image from the Library or your computer, repeated across the tile', ins: [], out: 'color',
     params: [int('rep', 'Repeat', 1, 1, 16), { k: 'tile', label: 'Hide the seams', kind: 'bool', def: false, title: 'Blend the image across the tile edges so it repeats without a line' }],
     build: (g, _i, p) => { let im = g.image(p.picUrl ? getTex(p.picUrl) : null, [p.rep || 1, p.rep || 1]); if (p.tile) im = g.seam(im, 0.18, 0.6); return im; } },
+  { type: 'svg', label: 'SVG', cat: 'Inputs', icon: 'path', desc: 'An SVG drawing, drawn exactly as a browser draws it (fills, strokes, colors, opacity, text). Draw and edit it right in the 2D view with Inkscape-style tools, or open its code (</>)', ins: [], out: 'color',
+    params: [sel('res', 'Resolution', 2048, [512, 1024, 2048, 4096].map((v) => ({ v, l: v + ' px' }))), sel('out', 'Gives', 0, [{ v: 0, l: 'Color' }, { v: 1, l: 'Alpha (coverage as gray)' }]),
+      sel('fit', 'Fit', 'meet', [{ v: 'meet', l: 'Keep proportions' }, { v: 'stretch', l: 'Stretch to the tile' }]), { k: 'bgOn', label: 'Background color', kind: 'bool', def: false }, col('bg', 'Background', '#000000', { show: (p) => !!p.bgOn }), int('rep', 'Repeat', 1, 1, 16)],
+    build: (g, _i, p) => g.image(svgTexture(svgOf({ type: 'svg', p }), { size: p.res || 2048, bg: p.bgOn ? p.bg || '#000000' : null, alpha: p.out === 1, fit: p.fit === 'stretch' ? 'stretch' : 'meet' }), [p.rep || 1, p.rep || 1]) },
   { type: 'material', label: 'Material channel', cat: 'Inputs', icon: 'sphere', desc: 'One channel of a procedural material', ins: [], out: 'same',
     params: [sel('procId', 'Material', 'bricks', []), sel('ch', 'Channel', 'color', CHS.map((c) => ({ v: c, l: ({ color: 'Base color', rough: 'Roughness', metal: 'Metallic', height: 'Height', ao: 'Occlusion' } as any)[c] }))), int('rep', 'Repeat', 1, 1, 16)],
     build: (g, _i, p) => { const L = newLayer('material'); Object.assign(L.p, { src: 'proc', procId: p.procId, rep: p.rep || 1 }); const o = sourceOf(g, L); return o[(p.ch || 'color') as Ch] ?? g.constant(p.ch === 'color' ? '#808080' : 0.5); } },

@@ -39,7 +39,7 @@ export function createSplineEditor(host: SplineHost) {
     const n = host.node(); svg.replaceChildren();
     const on = !!n; svg.style.display = bar.style.display = on ? '' : 'none'; if (!n) return;
     drawBtn.classList.toggle('on', drawMode); svg.classList.toggle('drawing', drawMode);
-    hint.textContent = drawMode ? 'Drag to draw · D or the button to stop' : n.type === 'spldraw' ? 'Draw to add strokes' : 'Drag points · click the curve to add · right-click to remove · double-click to add at the end';
+    hint.textContent = drawMode ? 'Drag to draw, here or on the 3D preview · D or the button to stop' : n.type === 'spldraw' ? 'Draw to add strokes' : 'Drag points · click the curve to add · right-click to remove · double-click to add at the end';
     // the background catches drawing (only while drawing) and double-clicks
     svg.append(S('rect', { class: 'spl-bg', x: 0, y: 0, width: '100%', height: '100%' }));
     for (const sp of ownSplines(n.type, n.p)) {
@@ -75,11 +75,7 @@ export function createSplineEditor(host: SplineHost) {
       svg.setPointerCapture(e.pointerId);
       const mv = (ev: PointerEvent) => { line.push(uvAt(ev)); path.setAttribute('points', line.map((q) => { const s = scr(q.x, q.y); return s.x + ',' + s.y; }).join(' ')); };
       const up = () => { svg.removeEventListener('pointermove', mv); svg.removeEventListener('pointerup', up);
-        const pts = simplify(line, n.p.tol ?? 0.004); if (pts.length < 2) { draw(); return; }
-        host.begin();
-        if (n.type === 'spldraw') { n.p.strokes = [...(n.p.strokes || []), pts.map((q) => ({ x: +q.x.toFixed(4), y: +q.y.toFixed(4) }))]; }
-        else if (n.type === 'splquad') n.p.pts = pts.map((q) => ({ x: +q.x.toFixed(4), y: +q.y.toFixed(4), h: 1, s: 1, t: 0.05 }));
-        else n.p.pts = pts.map((q) => ({ x: +q.x.toFixed(4), y: +q.y.toFixed(4), h: 1, t: 0.05 }));
+        if (!strokeInto(n, [line], host.begin)) { draw(); return; }
         host.apply(); draw(); host.props?.(); };
       svg.addEventListener('pointermove', mv); svg.addEventListener('pointerup', up); return;
     }
@@ -118,7 +114,7 @@ export function createSplineEditor(host: SplineHost) {
     if ((e.key === 'd' || e.key === 'D') && !e.ctrlKey && !e.metaKey && document.querySelector('.ml-2d:hover')) { drawMode = !drawMode; draw(); e.preventDefault(); e.stopPropagation(); }
     if (e.key === 'Escape' && drawMode) { drawMode = false; draw(); }
   }, true);
-  return { draw };
+  return { draw, get drawMode() { return drawMode; } };
 }
 function segDist(q: { x: number; y: number }, a: { x: number; y: number }, b: { x: number; y: number }) {
   const dx = b.x - a.x, dy = b.y - a.y; const t = Math.max(0, Math.min(1, ((q.x - a.x) * dx + (q.y - a.y) * dy) / (dx * dx + dy * dy || 1e-9)));
@@ -140,4 +136,14 @@ export function pointsEditor(n: GNode, begin: () => void, apply: () => void, red
   });
   box.append(h('div.row', {}, h('button.btn.small.ghost', { type: 'button', text: '+ Add point', onclick: () => { begin(); const l = P[P.length - 1]; P.push({ ...l, x: Math.min(0.95, l.x + 0.08) }); apply(); redraw(); } })));
   return box;
+}
+
+/** Freehand strokes (tile coordinates) into a spline node: a Drawn node gets each as a spline, a Poly Quadratic / Cubic
+ *  takes the longest as its points. Used by the 2D view and the 3D preview. False when nothing was long enough. */
+export function strokeInto(n: GNode, lines: { x: number; y: number }[][], begin: () => void): boolean {
+  const done = lines.map((l) => simplify(l, n.p.tol ?? 0.004)).filter((l) => l.length > 1); if (!done.length) return false;
+  begin(); const r = (q: { x: number; y: number }) => ({ x: +q.x.toFixed(4), y: +q.y.toFixed(4) });
+  if (n.type === 'spldraw') n.p.strokes = [...(n.p.strokes || []), ...done.map((l) => l.map(r))];
+  else { const best = done.reduce((a, b) => (b.length > a.length ? b : a)); n.p.pts = best.map((q) => (n.type === 'splquad' ? { ...r(q), h: 1, s: 1, t: 0.05 } : { ...r(q), h: 1, t: 0.05 })); }
+  return true;
 }

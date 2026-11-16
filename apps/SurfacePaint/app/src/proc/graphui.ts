@@ -252,7 +252,8 @@ export function createGraphView(host: GraphHost) {
   const picPx = new Map<number, Uint8Array>();
   /** Draw every card's picture (one small build of the whole graph). */
   let picT = 0;
-  function refreshPics() { clearTimeout(picT); picT = window.setTimeout(drawPics, 30); if (timing) { clearTimeout(timeT); timeT = window.setTimeout(runTiming, 450); } }
+  // throttled, not debounced: pictures keep following a drag (a spline point, a slider) instead of waiting for it to stop
+  function refreshPics() { if (!picT) picT = window.setTimeout(() => { picT = 0; drawPics(); }, 40); if (timing) { clearTimeout(timeT); timeT = window.setTimeout(runTiming, 450); } }
   function drawPics() {
     if (wasFar) return;   // too far out to see them: built again when you zoom in
     const d = host.doc(); if (!d || !el.isConnected || !el.offsetParent) return;

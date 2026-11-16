@@ -4,7 +4,10 @@
 //
 // The stack (stack.ts) builds on the GPU: a quick 512 version while you drag, the full size when you let go. Save
 // to Library makes it a material for model texturing; Export maps writes the PNG files.
-import { createSplineEditor, pointsEditor, EDITABLE } from './spline2d';
+import { createSvgEditor, SVG_EDITABLE, svgOf } from './svgedit';
+import { codeWindow } from '../ui/codewin';
+import { parseSvg } from './svgdoc';
+import { createSplineEditor, pointsEditor, EDITABLE, strokeInto } from './spline2d';
 import { createXformGizmo, quickRow, quickOps } from './xform2d';
 import * as THREE from 'three';
 import { LightRig, studioEnv, loadEnv, cachedEnv, applyTone, LIGHT_DEFAULTS, type EnvInfo } from '../gl/lighting';
@@ -284,7 +287,7 @@ function draw(): boolean {
     renderer.render(scene2, cam2); renderer.toneMapping = tm;   // the tile's bytes as they are
   }
   renderer.setScissorTest(false);
-  xgiz?.draw(); sped?.draw();
+  xgiz?.draw(); sped?.draw(); sved?.draw();
   return true;
 }
 
@@ -292,6 +295,18 @@ function draw(): boolean {
 let gview: ReturnType<typeof createGraphView>;
 let xgiz: ReturnType<typeof createXformGizmo> | null = null;
 let sped: ReturnType<typeof createSplineEditor> | null = null;
+let sved: ReturnType<typeof createSvgEditor> | null = null;
+/** The SVG / SVG to Spline node shown in the 2D view (its drawing is edited there). */
+function svgShown() {
+  if (ML.graphOf == null || ML.view === '3d' || ML.gsel == null) return null;
+  const n = curGraph()?.nodes.find((x) => x.id === ML.gsel); return n && SVG_EDITABLE.has(n.type) && !n.mute ? n : null;
+}
+/** The SVG code window for a node (Apply = one undo step). */
+async function editSvgCode(n: GNode) {
+  const v = await codeWindow({ title: (n.name || NODE_BY.get(n.type)?.label || 'SVG') + ' — SVG code', text: svgOf(n), fileName: (n.name || 'drawing') + '.svg' });
+  if (v == null) return; touch(); n.p.svg = v; changed(false); renderPropsSoon(); requestRender();
+}
+bus.on('svg-ready', () => { if (!ML.active || !ML.doc) return; rebuild(); if (ML.graphOf != null && graphLayer()) { gview.refreshPics(); nodePreview(); } });
 /** The spline node (Poly Quadratic, Cubic, Drawn) shown in the 2D view, whose points are edited there. */
 function splineShown() {
   if (ML.graphOf == null || ML.view === '3d' || ML.gsel == null) return null;
@@ -312,6 +327,8 @@ export function mountMatLab(viewport: HTMLElement, main: HTMLElement, before: HT
   el2d = h('div.ml-2d', { 'aria-label': 'The tile: wheel zooms, right or middle drag moves it (left drag too, unless you are painting), Alt + left drag turns it, F frames it' }, splitEl, ringEl, tabsEl);
   // Transformation 2D's frame over its result (the selected node's)
   xgiz = createXformGizmo({ el: el2d, nav: () => ML.nav, params: xformShown, begin: touch, apply: () => { changed(false); refreshWidgets(); } });
+  // SVG nodes: an Inkscape-style editor over the live drawing
+  sved = createSvgEditor({ el: el2d, nav: () => ML.nav, node: svgShown, begin: touch, apply: () => { changed(false); refreshWidgets(); }, code: (n) => editSvgCode(n) });
   // spline nodes: their points, handles and freehand drawing over their result
   sped = createSplineEditor({ el: el2d, nav: () => ML.nav, node: splineShown, begin: touch, apply: () => { changed(false); refreshWidgets(); }, props: () => { if (ML.gedit === ML.gsel) renderPropsSoon(); } });
   gview = createGraphView({
@@ -481,8 +498,12 @@ function nodeProps(G: GraphDoc, n: GNode): HTMLElement[] {
   if (n.type === 'image') kids.push(h('button.ml-genpick', { type: 'button', title: 'Choose another image', onclick: (e: Event) => pickPicture(e.currentTarget as HTMLElement, (pic) => { touch(); Object.assign(n.p, { picId: pic.id, picName: pic.name, picUrl: pic.url }); changed(true); }) },
     n.p.picUrl ? h('img', { src: n.p.picUrl, alt: '' }) : h('span.ml-noimg'), h('span', {}, h('b', { text: n.p.picName || 'Choose an image…' }), h('small', { text: 'From the Library or your computer' })), h('span.ml-chev', { html: icon('chevronDown', 12) })));
   if (n.type === 'splquad' || n.type === 'splcubic') kids.push(h('div.ml-sub', { text: 'Points properties' }), pointsEditor(n, touch, () => { changed(false); sped?.draw(); }, () => renderPropsSoon()));
+  if (n.type === 'splpaint') kids.push(h('div.row', {}, btn('Paste copied paths', () => { let c: any = null; try { c = JSON.parse(localStorage.getItem('sp.splineClip') || 'null'); } catch { /* */ }
+    if (!c?.strokes?.length) { toast('Nothing copied yet: in Texture Painting, right-click a path in the Paths list › Copy as UV splines', 'bad'); return; }
+    touch(); n.p.strokes = c.strokes; changed(false); renderPropsSoon(); }, 'small', 'Use the paths copied in Texture Painting'), btn((n.p.strokes?.length || 0) + ' · Clear', () => { touch(); n.p.strokes = []; changed(false); renderPropsSoon(); }, 'small ghost')));
   if (n.type === 'spldraw') kids.push(h('div.row', {}, btn((n.p.strokes?.length || 0) + ' strokes · Clear', () => { touch(); n.p.strokes = []; changed(false); sped?.draw(); renderPropsSoon(); }, 'small ghost', 'Remove every stroke')));
-  if (n.type === 'splsvg') kids.push(h('div.row', {}, btn('Load an .svg file…', () => loadSvgInto(n), 'small', 'Take every path of an SVG file (they are joined into one path data)')));
+  if (SVG_EDITABLE.has(n.type)) kids.push(h('div.row', {}, btn('</> Edit SVG code…', () => editSvgCode(n), 'small', 'The SVG as formatted code in a window'), btn('Load .svg…', () => loadSvgInto(n), 'small ghost', 'Use an SVG file (Inkscape, Illustrator, Figma…)')),
+    note('Select the node to draw in the 2D view: tools on the left (S select, N nodes, R rectangle, E ellipse, * star, B pen, P pencil, T text), fill, stroke and order along the top.', 'dim'));
   if (EDITABLE.has(n.type)) kids.push(note('Select the node to edit its points in the 2D view: drag them, click the curve to add one, right-click to remove, ✎ Draw (D) to sketch freehand.', 'dim'));
   if (n.type === 'transform') kids.push(h('div.ml-sub', { text: 'Quick' }), quickRow((op) => { touch(); quickOps(n.p, op); changed(false); renderPropsSoon(); }), note('Select the node to edit it with the frame in the 2D view: drag inside to move, a corner to scale (Shift: evenly), a side to stretch, just outside a corner to turn (Shift: 15° steps).', 'dim'));
   if (n.type === 'curve') kids.push(h('div.ml-sub', { text: 'Curve' }), curveEditor(G, n));
@@ -503,13 +524,9 @@ let nodeQ = { id: -1, q: '' };
 /** SVG Path to Spline: every <path d> of a chosen file, joined. */
 function loadSvgInto(n: GNode) {
   const inp = h('input', { type: 'file', accept: '.svg,image/svg+xml' }) as HTMLInputElement;
-  inp.onchange = async () => { const f = inp.files?.[0]; if (!f) return; const txt = await f.text(); const doc = new DOMParser().parseFromString(txt, 'image/svg+xml');
-    const ds = [...doc.querySelectorAll('path')].map((p) => p.getAttribute('d') || '').filter(Boolean);
-    for (const r of doc.querySelectorAll('rect')) { const x = +(r.getAttribute('x') || 0), y = +(r.getAttribute('y') || 0), w = +(r.getAttribute('width') || 0), hh = +(r.getAttribute('height') || 0); if (w && hh) ds.push(`M${x} ${y}H${x + w}V${y + hh}H${x}Z`); }
-    for (const c of doc.querySelectorAll('circle, ellipse')) { const cx = +(c.getAttribute('cx') || 0), cy = +(c.getAttribute('cy') || 0), rx = +(c.getAttribute('r') || c.getAttribute('rx') || 0), ry = +(c.getAttribute('r') || c.getAttribute('ry') || 0); if (rx) ds.push(`M${cx - rx} ${cy}A${rx} ${ry} 0 1 0 ${cx + rx} ${cy}A${rx} ${ry} 0 1 0 ${cx - rx} ${cy}Z`); }
-    for (const pl of doc.querySelectorAll('polygon, polyline')) { const pts = (pl.getAttribute('points') || '').trim(); if (pts) ds.push('M' + pts + (pl.tagName === 'polygon' ? 'Z' : '')); }
-    if (!ds.length) { toast('No paths in that SVG file', 'bad'); return; }
-    touch(); n.p.d = ds.join(' '); changed(false); renderPropsSoon(); };
+  inp.onchange = async () => { const f = inp.files?.[0]; if (!f) return; const txt = await f.text();
+    if (!parseSvg(txt)) { toast('That file is not a valid SVG', 'bad'); return; }
+    touch(); n.p.svg = txt; changed(false); renderPropsSoon(); requestRender(); };
   inp.click();
 }
 /** The Levels node's editor (like Designer's): the histogram of what comes in, with the black, mid and white points
@@ -671,14 +688,10 @@ export const GRAPH_TEMPLATES: { id: string; name: string; desc: string; make: ()
     const v = newNode(g, 'value', 480, 300, { v: 0.85 }); const o = newNode(g, 'output', 740, 60);
     g.links.push({ from: c.id, to: b.id, in: 'a' }, { from: k.id, to: b.id, in: 'b' }, { from: b.id, to: gm.id, in: 'a' }, { from: gm.id, to: o.id, in: 'color' }, { from: b.id, to: o.id, in: 'height' }, { from: v.id, to: o.id, in: 'rough' });
   }) },
-  { id: 'fabric', name: 'Woven fabric (splines)', desc: 'A plain weave from splines: indigo warp and cream weft threads (Spline Drawn, over and under from their point heights) laid out as yarn by Spline Mappers, the top thread chosen by Height blend', make: () => graphDoc('Woven fabric', (g) => {
-    // 8 threads each way; a thread rises over every other crossing (the point heights), its neighbor the other way
-    const N = 8, at = (c: number) => +((c + 0.5) / N).toFixed(4);
-    const over = (c: number, k: number) => (((c + k) % 2) + 2) % 2 === 0;
-    const weft = Array.from({ length: N }, (_, k) => Array.from({ length: N + 2 }, (_, j) => { const c = j - 1; return { x: at(c), y: at(k), h: over(c, k) ? 1 : 0.2 }; }));
-    const warp = Array.from({ length: N }, (_, c) => Array.from({ length: N + 2 }, (_, j) => { const k = j - 1; return { x: at(c), y: at(k), h: over(c, k) ? 0.2 : 1 }; }));
-    const wf = newNode(g, 'spldraw', 0, -140, { strokes: weft, t: 0.048, smooth: 1, prevPts: false }); wf.name = 'Weft threads';
-    const wp = newNode(g, 'spldraw', 0, 220, { strokes: warp, t: 0.048, smooth: 1, prevPts: false }); wp.name = 'Warp threads';
+  { id: 'fabric', name: 'Woven fabric (splines)', desc: 'A plain weave from splines: indigo warp and cream weft threads (two Spline Weave nodes: weft and warp, over and under from their point heights) laid out as yarn by Spline Mappers, the top thread chosen by Height blend', make: () => graphDoc('Woven fabric', (g) => {
+    // Spline Weave makes the threads (their point heights take them over and under); weft and warp apart, for their colors
+    const wf = newNode(g, 'splweave', 0, -140, { which: 1, t: 0.048, prevPts: false }); wf.name = 'Weft threads';
+    const wp = newNode(g, 'splweave', 0, 220, { which: 2, t: 0.048, prevPts: false }); wp.name = 'Warp threads';
     // the yarn's twist: diagonal lines along each thread
     const ply = newNode(g, 'crosshatch', 0, 40, { count: 3, n: 1, size: 0.55, soft: 0.9, rnd: 0.25 });
     const map = (y: number) => newNode(g, 'splmapg', 260, y, { out: 1, shape: 1, thMode: 1, thMul: 1, cylK: 0.3, splK: 0.62, inK: 0.04, segs: 96, ux: 1 });
@@ -1319,6 +1332,25 @@ function uv3d(ev: PointerEvent): [number, number] | null {
   const hit = ray.intersectObject(mesh, false)[0]; if (!hit?.uv) return null;
   const [tx, ty] = shapeTile(ML.shape); return [hit.uv.x * tx * ML.tiling, hit.uv.y * ty * ML.tiling];
 }
+/** With a spline node drawing (✎ Draw / D), a left drag on the 3D preview draws on the shape: its UVs make the
+ *  stroke (split where it crosses a UV seam or the tile's edge). The ink shows over the preview while drawing. */
+function splineDraw3D(e: PointerEvent): boolean {
+  const n = splineShown() || (() => { const x = curGraph()?.nodes.find((q) => q.id === ML.gsel); return x && EDITABLE.has(x.type) ? x : null; })();
+  if (!n || !sped?.drawMode || e.button !== 0 || e.altKey) return false;
+  e.preventDefault(); e.stopPropagation(); el3d.setPointerCapture(e.pointerId);
+  const r = el3d.getBoundingClientRect(); const ink = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); ink.classList.add('spl-ink3d');
+  const pl = document.createElementNS('http://www.w3.org/2000/svg', 'polyline'); ink.append(pl); el3d.append(ink); const scr: string[] = [];
+  const lines: { x: number; y: number }[][] = [[]];
+  const add = (ev: PointerEvent) => { scr.push(`${ev.clientX - r.left},${ev.clientY - r.top}`); pl.setAttribute('points', scr.join(' '));
+    const uv = uv3d(ev); const cur = lines[lines.length - 1]; if (!uv) { if (cur.length) lines.push([]); return; }
+    const q = { x: uv[0] - Math.floor(uv[0]), y: uv[1] - Math.floor(uv[1]) }; const l = cur[cur.length - 1];
+    if (l && Math.hypot(q.x - l.x, q.y - l.y) > 0.2) lines.push([q]); else cur.push(q); };
+  add(e);
+  const up = () => { el3d.removeEventListener('pointermove', add); el3d.removeEventListener('pointerup', up); ink.remove();
+    if (strokeInto(n, lines, touch)) { changed(false); sped?.draw(); if (ML.gedit === n.id) renderPropsSoon(); } };
+  el3d.addEventListener('pointermove', add); el3d.addEventListener('pointerup', up);
+  return true;
+}
 function paintStroke(e: PointerEvent, el: HTMLElement, at: (ev: PointerEvent) => [number, number] | null): boolean {
   const L = selLayer(); if (!L || L.type !== 'paint' || e.button !== 0 || e.altKey) return false;
   e.preventDefault(); el.setPointerCapture(e.pointerId); touch();
@@ -1409,7 +1441,7 @@ function wireViews() {
   el2d.addEventListener('pointermove', ring); el2d.addEventListener('pointerleave', () => (ringEl.hidden = true));
   el3d.addEventListener('pointermove', ring3d); el3d.addEventListener('pointerleave', hideRing3);
   el3d.addEventListener('pointerdown', (e) => {
-    if (brushAdjust(e, el3d) || paintStroke(e, el3d, uv3d)) return;
+    if (splineDraw3D(e) || brushAdjust(e, el3d) || paintStroke(e, el3d, uv3d)) return;
     e.preventDefault(); el3d.setPointerCapture(e.pointerId);
     // like the 3D view: right drag (or Alt + left) turns the camera; left drag (or Shift + right) turns the light
     const light = e.button === 2 ? e.shiftKey : !e.altKey; const x0 = e.clientX, y0 = e.clientY; const c0 = { ...ML.cam }, l0 = ML.light;

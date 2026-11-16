@@ -1,11 +1,12 @@
 // Material Graph's spline nodes (Substance Designer's Spline tools): makers, editors and renderers. The data and the
 // drawing are in splines.ts; the 2D view editor and the point lists are in spline2d.ts.
+import { docSplines } from './svgdoc';
 import type { Graph } from './engine';
 import type { GNodeDef, GIn } from './graph';
 import { num, int, sel, seed, type PSpec } from './stack';
 import {
   type Spline, type SplineVal, type PPt, type CPt, splHandle, splOf, fixed, derive, polyQuad, cubic, through, circle, flatten, at, resample, reverse, mapPts, trim,
-  grayOf, traceLoops, textLoops, svgSplines, shapePoints, SHAPE_KINDS, renderSplines, fillSplines, mapSplines, flowSplines, scatterSplines, bridgeMap, EMPTY,
+  grayOf, rgbOf, traceLoops, textLoops, svgSplines, shapePoints, SHAPE_KINDS, renderSplines, fillSplines, mapSplines, flowSplines, scatterSplines, bridgeMap, EMPTY,
 } from './splines';
 
 type P = Record<string, any>;
@@ -102,14 +103,61 @@ export const SPLINE_NODES: GNodeDef[] = [
       num('spacing', 'Letter spacing', 0, -0.2, 1), num('lineH', 'Line height', 1.1, 0.5, 3), num('rot', 'Rotation', 0, -180, 180), num('tol', 'Simplify', 1, 0.3, 6, { title: 'Fewer points (smoother, less exact)' }), num('smooth', 'Smoothness', 0.6, 0, 1), ...HT(), APPEND()],
     (p) => { const key = JSON.stringify([p.text, p.font, p.bold, p.italic, p.size, p.x, p.y, p.align, p.spacing, p.lineH, p.rot, p.tol, p.smooth, p.h, p.t]);
       return fixed('tx' + key, cached(textCache, key, () => loopsToSplines(textLoops({ text: String(p.text ?? 'Text').replace(/\\n/g, '\n'), font: p.font, bold: p.bold, italic: p.italic, size: p.size ?? 0.25, x: p.x ?? 0.5, y: p.y ?? 0.5, align: p.align ?? 1, spacing: p.spacing ?? 0, lineH: p.lineH ?? 1.1, rot: p.rot ?? 0, tol: p.tol ?? 1 }), p.smooth ?? 0.6, p.h ?? 1, p.t ?? 0.05))); }),
-  gen('splsvg', 'SVG Path to Spline', 'Your own vector paths: paste an SVG path’s d attribute (or load an .svg file in Properties), fitted into the tile',
-    [{ k: 'd', label: 'Path data (d)', kind: 'text', def: 'M10 80 C 40 10, 65 10, 95 80 S 150 150, 180 80' } as PSpec, bool('fit', 'Fit to the tile', true), num('margin', 'Margin', 0.08, 0, 0.45, { show: (p) => p.fit !== false }), bool('flipY', 'Flip vertically (SVG’s y goes down)', true), ...HT(), APPEND()],
-    (p) => fixed(sigOf('svg', p), svgSplines(p.d || '', { fit: p.fit !== false, margin: p.margin ?? 0.08, flipY: p.flipY !== false }).map((s) => ({ ...s, n: s.n.map((a) => ({ ...a, h: p.h ?? 1, t: p.t ?? 0.05 })) })))),
+  gen('splsvg', 'SVG to Spline', 'Your own vector drawing as splines: every path, rectangle, circle, ellipse, line and polygon of an SVG (with their transforms), in the same place the SVG node draws them. Draw it in the 2D view with Inkscape-style tools, or open its code (</>)',
+    [{ k: 'd', label: 'Path data (d)', kind: 'text', def: 'M10 80 C 40 10, 65 10, 95 80 S 150 150, 180 80', show: (p) => !p.svg } as PSpec, bool('fit', 'Fit to the tile', true, { show: (p) => !p.svg }), num('margin', 'Margin', 0.08, 0, 0.45, { show: (p) => !p.svg && p.fit !== false }), bool('flipY', 'Flip vertically (SVG’s y goes down)', true, { show: (p) => !p.svg }),
+      sel('fitMode', 'Fit', 'meet', [{ v: 'meet', l: 'Keep proportions' }, { v: 'stretch', l: 'Stretch to the tile' }], { show: (p) => !!p.svg }), ...HT(), APPEND()],
+    (p) => p.svg ? fixed(sigOf('svgdoc', { s: p.svg, h: p.h, t: p.t, f: p.fitMode }), docSplines(p.svg, p.h ?? 1, p.t ?? 0.05, p.fitMode === 'stretch' ? 'stretch' : 'meet'))
+      : fixed(sigOf('svg', p), svgSplines(p.d || '', { fit: p.fit !== false, margin: p.margin ?? 0.08, flipY: p.flipY !== false }).map((s) => ({ ...s, n: s.n.map((a) => ({ ...a, h: p.h ?? 1, t: p.t ?? 0.05 })) })))),
   mod('splmask', 'Mask to Spline', 'Traces the outlines of the light shapes in a picture into closed splines (Designer’s Mask to Paths and Paths to Spline)', [GRAY('a', 'Mask', false)],
     [num('thr', 'Threshold', 0.5, 0.01, 0.99), num('tol', 'Simplify', 1, 0.2, 6), int('minPts', 'Smallest outline', 8, 3, 200, { title: 'Outlines with fewer points are left out' }), num('smooth', 'Smoothness', 0.7, 0, 1), ...HT()],
     (p, i) => i.a == null ? EMPTY : derive([], 'mask' + JSON.stringify(p), [i.a], (_x, [tex]) => {
       const f = grayOf(tex); if (!f) return []; const W = 256; const g = new Float32Array(W * W); for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) g[y * W + x] = f((x + 0.5) / W, 1 - (y + 0.5) / W);
       return loopsToSplines(traceLoops(g, W, W, p.thr ?? 0.5, p.tol ?? 1, p.minPts ?? 8), p.smooth ?? 0.7, p.h ?? 1, p.t ?? 0.05);
+    })),
+  gen('splweave', 'Spline Weave', 'Woven threads as splines, their point heights taking each thread over and under (plain, twill, satin, basket, herringbone, oxford): straight into Spline Mapper for fabric, wicker, chain mail',
+    [sel('weave', 'Weave', 0, ['Plain', 'Twill 2/2', 'Twill 2/1', 'Satin (5)', 'Basket 2×2', 'Herringbone', 'Oxford'].map((l, v) => ({ v, l }))), int('nx', 'Threads X', 8, 1, 64, { pairY: 'ny', title: 'Warp threads across (whole numbers repeat seamlessly)' }), int('ny', 'Threads Y', 8, 1, 64),
+      sel('which', 'Threads', 0, [{ v: 0, l: 'Weft then warp' }, { v: 1, l: 'Weft only (across)' }, { v: 2, l: 'Warp only (up)' }]), num('hi', 'Over height', 1, 0, 1), num('lo', 'Under height', 0.2, 0, 1),
+      num('t', 'Thickness', 0.045, 0.002, 0.3, { title: 'Half the thread width, as a part of the tile' }), num('wob', 'Waviness', 0, 0, 0.5, { title: 'Threads wander sideways a little (a part of the gap)' }), num('tRnd', 'Thickness random', 0, 0, 1), seed(), APPEND()],
+    (p) => fixed(sigOf('weave', p), weave(p))),
+  gen('splpaint', 'Paths from Texture Painting', 'Your Texture Painting paths, in UV space: in Texture Painting, right-click a path in the viewport’s Paths list › Copy as UV splines (or Copy all), then Paste here. Breaks where a path crosses a UV seam',
+    [num('smooth', 'Smoothness', 1, 0, 1), ...HT(), APPEND()],
+    (p) => fixed(sigOf('paint', { s: p.strokes, sm: p.smooth, h: p.h, t: p.t }), (p.strokes || []).filter((st: PPt[]) => st.length > 1).map((st: PPt[]) => through(st.map((q) => ({ x: q.x, y: q.y, h: p.h ?? 1, t: p.t ?? 0.05 })), false, p.smooth ?? 1)))),
+  mod('splflowlines', 'Splines from Flow', 'Streamlines that follow a vector map (red across, green up, like Vector warp’s) or an angle map (gray: black 0°, white a full turn): hair, wood grain, brushed metal and currents bending round shapes', [{ k: 'a', label: 'Vector / angle map', kind: 'any', opt: false }],
+    [sel('mode', 'Map is', 0, [{ v: 0, l: 'Vector (red, green)' }, { v: 1, l: 'Angle (gray)' }]), int('count', 'Lines', 48, 1, 1024), num('len', 'Length', 0.3, 0.01, 2), int('steps', 'Steps', 40, 4, 200),
+      bool('both', 'Grow both ways', true), num('angle', 'Angle offset', 0, -180, 180), num('jit', 'Seed jitter', 1, 0, 1), num('lenRnd', 'Length random', 0.3, 0, 1), ...HT(), seed()],
+    (p, i) => i.a == null ? EMPTY : derive([], 'flowl' + JSON.stringify(p), [i.a], (_x, [tex]) => {
+      const f = rgbOf(tex); if (!f) return []; const out: Spline[] = []; const N = Math.max(1, p.count ?? 48); const side = Math.ceil(Math.sqrt(N)); const off = ((p.angle ?? 0) * Math.PI) / 180;
+      const dir = (x: number, y: number) => { const c = f(x, y); let dx: number, dy: number; if ((p.mode ?? 0) === 1) { const a = c[0] * Math.PI * 2 + off; dx = Math.cos(a); dy = Math.sin(a); } else { const a0 = Math.atan2(c[1] * 2 - 1, c[0] * 2 - 1) + off; const m = Math.hypot(c[0] * 2 - 1, c[1] * 2 - 1); dx = Math.cos(a0) * Math.min(1, m * 4); dy = Math.sin(a0) * Math.min(1, m * 4); } return [dx, dy]; };
+      for (let k = 0; k < N; k++) {
+        const r = rnd2(k, p.seed ?? 0); const sx = ((k % side) + 0.5 + (r[0] - 0.5) * (p.jit ?? 1)) / side, sy = (Math.floor(k / side) + 0.5 + (r[1] - 0.5) * (p.jit ?? 1)) / side;
+        const L = (p.len ?? 0.3) * (1 - (p.lenRnd ?? 0) * rnd2(k + 77, p.seed ?? 0)[0]); const steps = Math.max(2, p.steps ?? 40); const h = L / steps;
+        const trace = (sgn: number) => { const pts: { x: number; y: number }[] = []; let x = sx, y = sy; for (let j = 0; j < (p.both !== false ? steps / 2 : steps); j++) { const [dx, dy] = dir(x, y); const d1 = dir(x + dx * h * 0.5 * sgn, y + dy * h * 0.5 * sgn); x += d1[0] * h * sgn; y += d1[1] * h * sgn; pts.push({ x, y }); if (Math.hypot(d1[0], d1[1]) < 0.02) break; } return pts; };
+        const fw = trace(1), bw = p.both !== false ? trace(-1).reverse() : []; const pts = [...bw, { x: sx, y: sy }, ...fw]; if (pts.length < 3) continue;
+        const keep = pts.filter((_, j) => j % 2 === 0 || j === pts.length - 1);
+        out.push(through(keep.map((q) => ({ ...q, h: p.h ?? 1, t: p.t ?? 0.05 })), false));
+      }
+      return out;
+    })),
+  mod('sploffset', 'Spline Offset / Outline', 'Parallel copies of the splines at a distance (stitching beside a seam, road lines, rings), or a closed outline round each one (for Spline Fill)', [S_IN()],
+    [sel('mode', 'Make', 0, [{ v: 0, l: 'Parallel copies' }, { v: 1, l: 'Outline round each spline' }]), num('dist', 'Distance', 0.02, -0.5, 0.5), int('count', 'Copies', 1, 1, 32, { show: (p) => (p.mode ?? 0) === 0 }),
+      sel('side', 'Side', 2, [{ v: 0, l: 'Left' }, { v: 1, l: 'Right' }, { v: 2, l: 'Both' }], { show: (p) => (p.mode ?? 0) === 0 }), bool('keep', 'Keep the input splines', true, { show: (p) => (p.mode ?? 0) === 0 }),
+      bool('byT', 'Distance follows thickness', false, { title: 'Each point offset by its own thickness × Distance × 10' }), bool('caps', 'Round ends', true, { show: (p) => p.mode === 1 }), int('res', 'Resolution (points)', 96, 8, 512)],
+    (p, i) => derive([splOf(i.s)], 'off' + JSON.stringify(p), [], ([list]) => {
+      const out: Spline[] = []; const res = Math.max(8, p.res ?? 96);
+      const shift = (sp: Spline, d: number) => { const pts = resample(sp, res); return pts.map((q) => { const k = p.byT ? d * q.t * 10 : d; return { x: q.x - q.dy * k, y: q.y + q.dx * k, h: q.h, t: q.t }; }); };
+      for (const sp of list) {
+        if ((p.mode ?? 0) === 1) {
+          const d = Math.abs(p.dist ?? 0.02); const L = shift(sp, d), Rr = shift(sp, -d).reverse();
+          if (sp.closed) { out.push(through(L, true), through(Rr, true)); continue; }
+          const cap = (a: { x: number; y: number }, b: { x: number; y: number }) => { if (p.caps === false) return []; const cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2, r = Math.hypot(a.x - cx, a.y - cy); const a0 = Math.atan2(a.y - cy, a.x - cx); return [1, 2, 3].map((j) => ({ x: cx + Math.cos(a0 - (j * Math.PI) / 4) * r, y: cy + Math.sin(a0 - (j * Math.PI) / 4) * r })); };
+          out.push(through([...L, ...cap(L[L.length - 1], Rr[0]), ...Rr, ...cap(Rr[Rr.length - 1], L[0])].map((q) => ({ ...q, h: (q as any).h ?? 1, t: (q as any).t ?? 0.05 })), true));
+        } else {
+          if (p.keep !== false) out.push(sp);
+          for (let c = 1; c <= Math.max(1, p.count ?? 1); c++) { const d = (p.dist ?? 0.02) * c;
+            if ((p.side ?? 2) !== 1) out.push(through(shift(sp, d), sp.closed)); if ((p.side ?? 2) !== 0) out.push(through(shift(sp, -d), sp.closed)); }
+        }
+      }
+      return out;
     })),
   // ---- editing
   mod('spl2d', 'Spline 2D Transform', 'Move, turn and scale splines (about a pivot), and change their height and thickness', [S_IN()],
@@ -236,5 +284,24 @@ function bridge(list: Spline[], p: P): Spline[] {
       out.push(through([a, { x: mx - dy * (p.bend ?? 0) * 0.5, y: my + dx * (p.bend ?? 0) * 0.5, h: (a.h + b.h) / 2, t: (a.t + b.t) / 2 }, b], false)); }
     else out.push(list.length === 2 ? through(pts, false, 0) : through(pts, false, p.smooth ?? 1));
   }
+  return out;
+}
+
+/** Spline Weave: weft rows (across) then warp columns (up); each passes over where the weave says so. */
+function weave(p: P): Spline[] {
+  const NX = Math.max(1, Math.round(p.nx ?? 8)), NY = Math.max(1, Math.round(p.ny ?? p.nx ?? 8)); const w = p.weave ?? 0;
+  const md = (a: number, b: number) => ((a % b) + b) % b;
+  /** whether the weft (row k) lies over the warp (column c) at their crossing */
+  const over = (c: number, k: number) => { switch (w) {
+    case 1: return md(c + k, 4) < 2; case 2: return md(c + k, 3) < 2; case 3: return md(c * 2 + k, 5) !== 0;
+    case 4: return md(Math.floor(c / 2) + Math.floor(k / 2), 2) === 0; case 5: return md(Math.floor(c / 4), 2) === 0 ? md(c + k, 4) < 2 : md(c - k, 4) < 2;
+    case 6: return md(Math.floor(c / 2) + k, 2) === 0; default: return md(c + k, 2) === 0; } };
+  const hi = p.hi ?? 1, lo = p.lo ?? 0.2, T = p.t ?? 0.045; const out: Spline[] = [];
+  const tr = (k: number) => T * (1 - (p.tRnd ?? 0) * rnd2(k, (p.seed ?? 0) + 3)[0]);
+  const wob = (k: number, j: number, n: number) => (p.wob ? (rnd2(k * 131 + j, p.seed ?? 0)[1] - 0.5) * (p.wob ?? 0) / n : 0);
+  if ((p.which ?? 0) !== 2) for (let k = 0; k < NY; k++) { const y = (k + 0.5) / NY; const t = tr(k);
+    out.push(polyQuad(Array.from({ length: NX + 3 }, (_, j) => { const c = j - 1; return { x: (c + 0.5) / NX, y: y + wob(k, md(c, NX), NY), h: over(md(c, NX), k) ? hi : lo, t, s: 1 }; }), false)); }
+  if ((p.which ?? 0) !== 1) for (let c = 0; c < NX; c++) { const x = (c + 0.5) / NX; const t = tr(c + 999);
+    out.push(polyQuad(Array.from({ length: NY + 3 }, (_, j) => { const k = j - 1; return { x: x + wob(c + 500, md(k, NY), NX), y: (k + 0.5) / NY, h: over(c, md(k, NY)) ? lo : hi, t, s: 1 }; }), false)); }
   return out;
 }
