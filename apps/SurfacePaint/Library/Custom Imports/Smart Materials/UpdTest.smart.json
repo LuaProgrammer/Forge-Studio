@@ -1,0 +1,198 @@
+{
+  "kind": "smart-material",
+  "version": 1,
+  "name": "UpdTest",
+  "description": "Made in the Material Graph Editor",
+  "materialStack": true,
+  "stack": {
+    "v": 1,
+    "kind": "material-stack",
+    "name": "UpdTest",
+    "size": 2048,
+    "seed": 0,
+    "relief": 1,
+    "aoStr": 1,
+    "layers": [
+      {
+        "uid": 867470339,
+        "type": "material",
+        "name": "Base material",
+        "on": true,
+        "opacity": 1,
+        "blend": 0,
+        "ch": {
+          "color": true,
+          "rough": true,
+          "metal": true,
+          "height": true,
+          "ao": true
+        },
+        "p": {
+          "src": "plain",
+          "color": "#8a8a8a",
+          "rough": 0.5,
+          "metal": 0,
+          "height": 0.5,
+          "rep": 1
+        },
+        "mask": {
+          "type": "none",
+          "lo": 0,
+          "hi": 1,
+          "invert": false,
+          "breakup": 0,
+          "bscale": 6,
+          "bseed": 0
+        }
+      },
+      {
+        "uid": 867470340,
+        "type": "graph",
+        "name": "Graph",
+        "on": true,
+        "opacity": 1,
+        "blend": 0,
+        "ch": {
+          "color": true,
+          "rough": true,
+          "metal": true,
+          "height": true,
+          "ao": true
+        },
+        "p": {
+          "graph": {
+            "nodes": [
+              {
+                "id": 1,
+                "type": "gen",
+                "x": 0,
+                "y": 0,
+                "p": {
+                  "gen": {
+                    "id": "tile",
+                    "p": {
+                      "shape": 0,
+                      "sides": 5,
+                      "cx": 8,
+                      "cy": 8,
+                      "sx": 0.9,
+                      "sy": 0.9,
+                      "round": 0,
+                      "bevel": 0,
+                      "scale": 1,
+                      "scaleRnd": 0,
+                      "sxr": 0,
+                      "syr": 0,
+                      "offMode": 0,
+                      "off": 0.5,
+                      "posRnd": 0,
+                      "rot": 0,
+                      "rotRnd": 0,
+                      "lumRnd": 0,
+                      "patRot": 0,
+                      "seed": 0,
+                      "bal": 0.5,
+                      "con": 1,
+                      "inv": false
+                    }
+                  }
+                }
+              },
+              {
+                "id": 2,
+                "type": "gradmap",
+                "x": 260,
+                "y": -120,
+                "p": {
+                  "stops": [
+                    [
+                      0,
+                      "#2a2420"
+                    ],
+                    [
+                      1,
+                      "#c8b8a0"
+                    ]
+                  ]
+                }
+              },
+              {
+                "id": 3,
+                "type": "output",
+                "x": 560,
+                "y": 0,
+                "p": {
+                  "on_color": true,
+                  "un_color": "keep",
+                  "val_color": "#808080",
+                  "file_color": "BaseColor",
+                  "on_rough": true,
+                  "un_rough": "keep",
+                  "val_rough": 0.5,
+                  "glossIn": false,
+                  "glossOut": false,
+                  "file_rough": "Roughness",
+                  "on_metal": true,
+                  "un_metal": "keep",
+                  "val_metal": 0,
+                  "file_metal": "Metallic",
+                  "on_height": true,
+                  "un_height": "keep",
+                  "val_height": 0.5,
+                  "file_height": "Height",
+                  "on_ao": true,
+                  "un_ao": "keep",
+                  "val_ao": 1,
+                  "file_ao": "AO",
+                  "on_normal": true,
+                  "un_normal": "keep",
+                  "nfmt": "gl",
+                  "file_normal": "Normal",
+                  "on_emis": true,
+                  "un_emis": "keep",
+                  "val_emis": "#000000",
+                  "emMask": false,
+                  "file_emis": "Emissive",
+                  "on_opacity": true,
+                  "un_opacity": "keep",
+                  "val_opacity": 1,
+                  "opPack": "both",
+                  "file_opacity": "Opacity"
+                }
+              }
+            ],
+            "links": [
+              {
+                "from": 1,
+                "to": 2,
+                "in": "a"
+              },
+              {
+                "from": 2,
+                "to": 3,
+                "in": "color"
+              },
+              {
+                "from": 1,
+                "to": 3,
+                "in": "height"
+              }
+            ],
+            "next": 4
+          }
+        },
+        "mask": {
+          "type": "none",
+          "lo": 0,
+          "hi": 1,
+          "invert": false,
+          "breakup": 0,
+          "bscale": 6,
+          "bseed": 0
+        }
+      }
+    ],
+    "graph": true
+  },
+  "layers": []
+}

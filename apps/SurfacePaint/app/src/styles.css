@@ -2450,7 +2450,8 @@ details > summary:hover { background: #474747; }
 .sve-dcol[hidden] + .mdk-edge, .mdk-edge:has(+ .sve-dcol[hidden]) { display: none; }
 .mdk-ic { display: inline-grid; place-items: center; opacity: .8; }
 .mdk-b { overflow: hidden; }
-.sve-pb { overflow: auto; padding: 8px 10px 30px; display: flex; flex-direction: column; gap: 6px; }
+.sve-pb { overflow: auto; padding: 8px 10px 30px; display: block; }
+.sve-pb > * + * { margin-top: 6px; }
 .mdk-ghost { position: fixed; z-index: 2000; pointer-events: none; padding: 3px 8px; background: var(--accent); color: #fff; font-size: 11px; border-radius: 3px; text-transform: uppercase; letter-spacing: .06em; }
 .mdk-mark { position: fixed; z-index: 1999; pointer-events: none; background: rgba(74,140,255,.18); border: 2px solid var(--accent); border-radius: 3px; }
 .sve-floats .dfloat { z-index: 960; }
@@ -2490,3 +2491,13 @@ span.sve-fold { visibility: hidden; }
 .sve-ldrop { position: absolute; left: 4px; right: 4px; background: var(--accent); pointer-events: none; z-index: 2; }
 .sve-ldrop.into { background: rgba(74,140,255,.22); border: 1px solid var(--accent); }
 .sv-mode { gap: 4px; margin-bottom: 6px; } .sv-mode .btn.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+/* pop-ups opened from inside a dialog (SVG editor, Save to Library) sit above it */
+body:has(.modal-back) .pk-pop, body:has(.modal-back) .gw, body:has(.modal-back) .cpk, body:has(.modal-back) .menu { z-index: 1200; }
+.sve-pad { position: absolute; left: 50%; top: 90px; transform: translateX(-50%); z-index: 50; width: 392px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; background: #2b2b2b; border: 1px solid #111; border-radius: 6px; box-shadow: 0 16px 40px rgba(0,0,0,.6); }
+.sve-padh { display: flex; align-items: center; gap: 8px; }
+.sve-padcv { border-radius: 4px; cursor: crosshair; touch-action: none; }
+.sve-padpv { border-radius: 4px; }
+.sve-padx { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.sve-padf { display: flex; gap: 6px; }
+.sv-target { display: flex; flex-direction: column; gap: 4px; margin-bottom: 4px; } .sv-target[hidden] { display: none; } .sv-target .slot { display: grid; }

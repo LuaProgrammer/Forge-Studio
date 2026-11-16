@@ -11,13 +11,16 @@ import { ROT_ZONE, ROT_CURSOR, showRotBadge, hideRotBadge } from '../ui/rotbadge
 import { bgSwatches, BG2D_LIST } from '../ui/bg2d';
 import type { Bg2D } from '../core/state';
 import { codeWindow } from '../ui/codewin';
+import { gradientEditor, type Stops } from '../ui/gradient';
+import { slider, colorRow, selectRow } from '../ui/widgets';
+import { attachToolCard, TOOL_INFO } from '../ui/toolcards';
 import { icon } from '../ui/icons';
 import { createMiniDock } from '../ui/minidock';
 import { textControls } from '../decals/decalpanel';
 import { type TextStyle, defaultText, charStyles } from '../decals/decals';
 import { type Spline, type SNode, svgSplines } from './splines';
 import { parseSvg, viewBoxOf, parseTransform, shapeToD, SAMPLE_SVG, prettySvg } from './svgdoc';
-import { type MPoly, type Ring, type Poly, elementSplines, splinePts, fillArea, polysToD, union, inter, diff, xor, planarRegions, inPoly, strokeArea, dashes, offsetArea, simplifyPts, smoothPathD, roughPts, roundCorners, cornerInfo, maxRadius, mpArea } from './svgops';
+import { type MPoly, type Ring, type Poly, elementSplines, splinePts, fillArea, polysToD, union, inter, diff, xor, planarRegions, inPoly, strokeArea, dashes, offsetArea, simplifyPts, smoothPathD, roughPts, roundCorners, cornerInfo, maxRadius, mpArea, type Brush, BRUSHES, brushStroke } from './svgops';
 
 export const SVG_EDITABLE = new Set(['svg', 'splsvg']);
 /** The node's SVG document text (an older SVG to Spline node only had path data: wrapped into a document). */
@@ -42,7 +45,7 @@ const mStr = (m: M) => `matrix(${m.map(fmt).join(',')})`;
 const det = (m: M) => Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])) || 1;
 const isLayer = (e: Element) => e.tagName.toLowerCase() === 'g' && (e.getAttribute('inkscape:groupmode') === 'layer' || e.getAttributeNS('http://www.inkscape.org/namespaces/inkscape', 'groupmode') === 'layer');
 const SKIP = new Set(['defs', 'metadata', 'title', 'desc', 'style', 'script', 'lineargradient', 'radialgradient', 'filter', 'clippath', 'mask', 'pattern', 'symbol', 'marker']);
-const editable = (e: Element) => !SKIP.has(e.tagName.toLowerCase()) && !e.tagName.includes(':') && !e.classList.contains('sve-tmp');
+const editable = (e: Element) => !SKIP.has(e.tagName.toLowerCase()) && !e.tagName.includes(':') && !e.classList.contains('sve-tmp') && !e.hasAttribute('data-sp-brushfor');
 const locked = (e: Element) => { for (let x: Element | null = e; x && x.tagName.toLowerCase() !== 'svg'; x = x.parentElement) if (x.hasAttribute('data-sp-lock')) return true; return false; };
 
 /** Splines (cubic nodes, local coordinates) → path data (straight pieces written as L). */
@@ -112,6 +115,22 @@ const TOOLS: [Tool, string, string][] = [
   ['dropper', 'D', 'Dropper (D): click a shape to take its fill and stroke (onto the selection too)'],
   ['builder', 'M', 'Shape builder (M): select shapes first. Drag across regions to merge them, Alt + drag to delete them, click one to cut it out'],
 ];
+const SV_NAMES: Record<Tool, string> = { select: 'Select', node: 'Nodes', rect: 'Rectangle', ellipse: 'Ellipse', star: 'Star and polygon', spiral: 'Spiral', pen: 'Pen (Bézier)', pencil: 'Pencil', calli: 'Calligraphy', text: 'Text', spray: 'Spray', dropper: 'Dropper', builder: 'Shape builder' };
+Object.assign(TOOL_INFO, {
+  'sv-select': { what: 'Picks, moves, scales and turns objects.', how: ['Click to select; Shift+click adds; drag on empty space for a box. Ctrl+click picks inside a group.', 'Drag a corner to scale (Shift or Ctrl: in proportion, Alt: from the center); a side stretches (Shift or Ctrl: in proportion).', 'Just outside a corner turns it (Shift: 15° steps). Smart guides snap it to other objects.'], tip: 'Laying out a design, and fine placement with X, Y, W and H in the bar.' },
+  'sv-node': { what: 'Edits the points of a path and their curve handles; rounds corners live.', how: ['Drag a node or a handle; drag a box to pick several nodes.', 'Double-click the line to add a node; Delete removes the selected ones.', 'Drag the dot inside a corner to round it (Illustrator’s live corners).'], tip: 'Reshaping anything precisely, and soft rounded corners that stay editable.' },
+  'sv-rect': { what: 'Draws rectangles.', how: ['Drag from a corner; Ctrl makes a square, Shift draws from the center.', 'Rounded sets the corner radius; the Node tool rounds corners one by one.'], tip: 'Panels, frames and tiles.' },
+  'sv-ellipse': { what: 'Draws ellipses and circles.', how: ['Drag the box; Ctrl makes a circle, Shift draws from the center.'], tip: 'Rivets, bolts, dots and rings.' },
+  'sv-star': { what: 'Draws stars and polygons from their center.', how: ['Drag from the center; Ctrl snaps the angle.', 'Corners, spoke ratio, rounding and randomness are in the bar.'], tip: 'Badges, gears, sparkles.' },
+  'sv-spiral': { what: 'Draws spirals.', how: ['Drag from the center; turns, divergence and the inner radius are in the bar.'], tip: 'Ornaments, snail shells, swirls.' },
+  'sv-pen': { what: 'Draws Bézier paths point by point.', how: ['Click for a corner, drag for a smooth point.', 'Click the first point to close; Enter or a double-click finishes; Backspace removes the last point.'], tip: 'Clean logos and exact outlines.' },
+  'sv-pencil': { what: 'Draws freehand lines, smoothed into curves.', how: ['Drag to draw; Smoothing in the bar. Ending near the start closes it.'], tip: 'Quick sketches and organic shapes.' },
+  'sv-calli': { what: 'Draws brush strokes as filled shapes, thinner where you move fast.', how: ['Drag to draw; Width and Thinning are in the bar.'], tip: 'Hand-lettering and ink lines.' },
+  'sv-text': { what: 'Places text with the same rich text as Texture Painting.', how: ['Click to type, Enter to place; click a text to edit it in the Text panel.', 'Select a text and a path to run it along the path.'], tip: 'Labels, numbers and signs on a tile.' },
+  'sv-spray': { what: 'Sprays copies of the selection around the pointer.', how: ['Select what to spray, then drag. Width, amount, scale and turn jitter are in the bar.'], tip: 'Scattered leaves, stars, rivets.' },
+  'sv-dropper': { what: 'Takes the fill and stroke of a shape.', how: ['Click a shape: its style becomes the current style and goes onto the selection. Shift: stroke only.'] },
+  'sv-builder': { what: 'Illustrator’s Shape builder: merges or deletes the regions overlapping shapes make.', how: ['Select shapes, then drag across regions to merge them.', 'Alt+drag deletes regions; a click cuts one out on its own.'], tip: 'Building complex shapes from simple overlapping ones.' },
+});
 const DASHES: [string, number[]][] = [['Solid', []], ['Dashed', [3, 2]], ['Dotted', [0.01, 2]], ['Dash dot', [4, 2, 0.01, 2]], ['Long dash', [8, 3]], ['Sparse dots', [0.01, 4]]];
 let clip: string[] = []; let openWin: { focus: () => void } | null = null;
 const STAGE_BG = 'sp.sve.bg';
@@ -167,7 +186,7 @@ export function openSvgEditor(o: SvgEditorOpts) {
   /** Before a change: keep the drawing for Undo. */
   function mark() { undo.push(serialize()); if (undo.length > 200) undo.shift(); redo.length = 0; }
   /** After a change. */
-  function done() { refreshWrap(); renderPanels(); renderTop(); draw(); }
+  function done() { syncBrushes(); refreshWrap(); renderPanels(); renderTop(); draw(); }
   function restore(from: string[], to: string[]) {
     if (!from.length) return; const keep = sel.map(pathOf); to.push(serialize()); load(from.pop()!, true);
     sel = keep.map(byPath).filter((x): x is Element => !!x); done(); renderCtx();
@@ -253,6 +272,7 @@ export function openSvgEditor(o: SvgEditorOpts) {
   const tf = (e: Element) => parseTransform(e.getAttribute('transform'));
   const pickTop = (t: EventTarget | null, deep = false): Element | null => {
     let e = t as Element | null; if (!e || !live.contains(e) || e === live) return null;
+    if (e.hasAttribute('data-sp-brushfor')) e = e.previousElementSibling || e;   // a custom stroke picks its line
     if (!deep) while (e.parentElement && (e.parentElement as Element) !== live && !isLayer(e.parentElement)) e = e.parentElement;
     return editable(e) && !isLayer(e) && !locked(e) ? e : null;
   };
@@ -300,7 +320,7 @@ export function openSvgEditor(o: SvgEditorOpts) {
     else { clearLive(pe.el); pe.live = false; pe.el.setAttribute('d', splinesToD(pe.sps)); }
   }
   function draw() {
-    place(); ui.replaceChildren();
+    place(); followBrushes(); ui.replaceChildren();
     const r = stageRect(); ui.setAttribute('width', String(r.width)); ui.setAttribute('height', String(r.height));
     if (!root) { ui.append(Object.assign(S('text', { x: 20, y: 40, class: 'sve-err' }), { textContent: 'This SVG can’t be read: open </> Code to fix it' })); return; }
     // grid and page
@@ -358,7 +378,8 @@ export function openSvgEditor(o: SvgEditorOpts) {
   const btn = (label: string, title: string, fn: () => void, cls = '') => h('button.sve-b' + cls, { type: 'button', html: label, title, onclick: fn }) as HTMLButtonElement;
   const zoomLabel = h('span.sve-zoom', { title: 'Zoom: 5 fits the page, 3 the selection, 1 is 100 %' });
   function renderTools() {
-    toolsEl.replaceChildren(...TOOLS.map(([t, key, title]) => { const b = btn(icon(ICON[t], 18), title, () => setTool(t), t === tool ? '.on' : ''); b.dataset.key = key; b.setAttribute('aria-pressed', String(t === tool)); return b; }));
+    if (toolsEl.childElementCount) { toolsEl.querySelectorAll<HTMLElement>('.sve-b').forEach((b, i) => { const on = TOOLS[i][0] === tool; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }); return; }
+    toolsEl.replaceChildren(...TOOLS.map(([t, key, title]) => { const b = btn(icon(ICON[t], 18), title, () => setTool(t), t === tool ? '.on' : ''); b.dataset.key = key; b.setAttribute('aria-pressed', String(t === tool)); attachToolCard(b, 'sv-' + t, SV_NAMES[t], key, ICON[t]); return b; }));
   }
   function renderTop() {
     const tg = (name: string, label: string, on: boolean, title: string, fn: () => void) => btn(icon(name, 15) + (label ? `<span>${label}</span>` : ''), title, fn, on ? '.on.txt' : '.txt');
@@ -505,21 +526,32 @@ export function openSvgEditor(o: SvgEditorOpts) {
   const lb = (name: string, label: string, title: string, fn: () => void) => btn(icon(name, 15) + `<span>${label}</span>`, title, fn, '.txt.wide');
   const subh = (t: string) => h('div.sve-sub', { text: t });
   const note = (t: string) => h('div.sve-note', { text: t });
-  function gradOf(e: Element) {
-    const f = getSt(e, 'fill'); const m = f.match(/url\(\s*['"]?#([^'")]+)/); if (!m) return null;
-    let g = live.querySelector('#' + CSS.escape(m[1])); if (!g) return null; const kind = g.tagName.toLowerCase().startsWith('radial') ? 'radial' : 'linear';
-    let stops = g.querySelectorAll('stop'); for (let i = 0; i < 4 && !stops.length; i++) { const hr = g.getAttribute('href') || g.getAttribute('xlink:href'); const t = hr ? live.querySelector(hr) : null; if (!t) break; g = t; stops = g.querySelectorAll('stop'); }
-    const sc = (s?: Element) => toHex(s ? getSt(s, 'stop-color') || '#000' : '#000');
-    const x1 = parseFloat(g.getAttribute('x1') || '0'), y1 = parseFloat(g.getAttribute('y1') || '0'), x2 = parseFloat(g.getAttribute('x2') || '1'), y2 = parseFloat(g.getAttribute('y2') || '0');
-    return { kind, a: sc(stops[0]), b: sc(stops[stops.length - 1]), ang: Math.round((Math.atan2(y2 - y1, x2 - x1) * 180) / Math.PI) };
+  // ---- paint (fill / stroke): flat colors and multi-stop gradients edited with the app's gradient editor
+  type PK = 'fill' | 'stroke';
+  const urlId = (v: string) => v.match(/url\(\s*['"]?#([^'")]+)/)?.[1] || null;
+  /** The gradient a paint uses (following href to the element that holds its stops). */
+  function gradDef(e: Element, k: PK): { def: Element; stopsAt: Element } | null {
+    const id = urlId(getSt(e, k)); if (!id) return null; const def = live.querySelector('#' + CSS.escape(id)); if (!def || !/gradient$/i.test(def.tagName)) return null;
+    let g: Element = def; for (let i = 0; i < 4 && !g.querySelector('stop'); i++) { const hr = g.getAttribute('href') || g.getAttribute('xlink:href'); const t = hr ? live.querySelector(hr) : null; if (!t) break; g = t; }
+    return { def, stopsAt: g };
   }
-  function setGradient(kind: 'linear' | 'radial', a: string, b: string, ang: number) {
-    if (!sel.length) return; mark(); const defs = ensureDefs(); const id = freeId('sveGrad');
-    const g = document.createElementNS(NS, kind === 'linear' ? 'linearGradient' : 'radialGradient'); g.setAttribute('id', id);
-    if (kind === 'linear') { const r = (ang * Math.PI) / 180; g.setAttribute('x1', String(fmt(0.5 - Math.cos(r) / 2))); g.setAttribute('y1', String(fmt(0.5 - Math.sin(r) / 2))); g.setAttribute('x2', String(fmt(0.5 + Math.cos(r) / 2))); g.setAttribute('y2', String(fmt(0.5 + Math.sin(r) / 2))); }
-    for (const [off, c] of [[0, a], [1, b]] as const) { const s = document.createElementNS(NS, 'stop'); s.setAttribute('offset', String(off)); s.setAttribute('stop-color', c); g.appendChild(s); }
-    defs.appendChild(g); sel.forEach((e) => setSt(e, 'fill', `url(#${id})`)); done();
+  const paintKind = (e: Element, k: PK): 'none' | 'flat' | 'linear' | 'radial' => { const g = gradDef(e, k); if (g) return g.def.tagName.toLowerCase().startsWith('radial') ? 'radial' : 'linear'; const v = getSt(e, k) || (getComputedStyle(e) as any)[k]; return !v || v === 'none' ? 'none' : 'flat'; };
+  const stopColor = (s: Element) => { const c = getSt(s, 'stop-color') || '#000000'; return toHex(c); };
+  function readStops(g: Element): Stops { const st = Array.from(g.querySelectorAll('stop')); return st.map((s) => [Math.max(0, Math.min(1, parseFloat(s.getAttribute('offset') || '0') / (/%/.test(s.getAttribute('offset') || '') ? 100 : 1))), stopColor(s)] as [number, string]); }
+  function writeStops(g: Element, stops: Stops) { g.querySelectorAll('stop').forEach((s) => s.remove()); for (const [o, c] of [...stops].sort((a, b) => a[0] - b[0])) g.appendChild(S('stop', { offset: fmt(o), 'stop-color': c })); }
+  const gradAngle = (g: Element) => { const x1 = parseFloat(g.getAttribute('x1') || '0'), y1 = parseFloat(g.getAttribute('y1') || '0'), x2 = parseFloat(g.getAttribute('x2') || '1'), y2 = parseFloat(g.getAttribute('y2') || '0'); return Math.round((Math.atan2(y2 - y1, x2 - x1) * 180) / Math.PI); };
+  function setLinearAngle(g: Element, ang: number) { const r = (ang * Math.PI) / 180; g.setAttribute('gradientUnits', 'objectBoundingBox'); g.setAttribute('x1', String(fmt(0.5 - Math.cos(r) / 2))); g.setAttribute('y1', String(fmt(0.5 - Math.sin(r) / 2))); g.setAttribute('x2', String(fmt(0.5 + Math.cos(r) / 2))); g.setAttribute('y2', String(fmt(0.5 + Math.sin(r) / 2))); }
+  /** Give the selection a paint kind (one shared new gradient for gradients, its colors kept). */
+  function setPaintKind(k: PK, kind: 'none' | 'flat' | 'linear' | 'radial', stops?: Stops) {
+    if (!sel.length) return; mark(); const e0 = sel.find((x) => !isRich(x)) || sel[0]; const cur = gradDef(e0, k);
+    const flat = toHex(getSt(e0, k) && !getSt(e0, k).startsWith('url') && getSt(e0, k) !== 'none' ? getSt(e0, k) : k === 'fill' ? opt.fill : opt.stroke);
+    if (kind === 'none' || kind === 'flat') { const c = cur ? readStops(cur.stopsAt)[0]?.[1] || flat : flat; sel.forEach((x) => setSt(x, k, kind === 'none' ? 'none' : c)); if (k === 'fill') opt.fillOn = kind !== 'none'; else opt.strokeOn = kind !== 'none'; if (kind === 'flat') (opt as any)[k] = c; done(); return; }
+    const id = freeId('sveGrad'); const g = document.createElementNS(NS, kind === 'linear' ? 'linearGradient' : 'radialGradient'); g.setAttribute('id', id);
+    if (kind === 'linear') setLinearAngle(g, cur && cur.def.tagName.toLowerCase().startsWith('linear') ? gradAngle(cur.def) : 0); else { g.setAttribute('cx', '0.5'); g.setAttribute('cy', '0.5'); g.setAttribute('r', '0.5'); }
+    writeStops(g, stops || (cur ? readStops(cur.stopsAt) : [[0, flat], [1, '#000000']])); ensureDefs().appendChild(g); sel.forEach((x) => setSt(x, k, `url(#${id})`)); done();
   }
+  /** Kept for the test hooks: a two-color gradient on the fill. */
+  function setGradient(kind: 'linear' | 'radial', a: string, b: string, ang: number) { setPaintKind('fill', kind, [[0, a], [1, b]]); const g = sel[0] && gradDef(sel[0], 'fill'); if (g && kind === 'linear') setLinearAngle(g.def, ang); done(); }
   function setBlur(v: number) {
     if (!sel.length) return; mark();
     for (const e of sel) { const old = getSt(e, 'filter').match(/#([^)'"]+)/); if (old) live.querySelector('#' + CSS.escape(old[1]))?.remove(); if (v <= 0) { setSt(e, 'filter', null); continue; }
@@ -531,35 +563,147 @@ export function openSvgEditor(o: SvgEditorOpts) {
   function styleFromSel() {
     const e = sel[0]; if (!e || isRich(e)) return;
     const f = getSt(e, 'fill') || getComputedStyle(e).fill, s = getSt(e, 'stroke') || getComputedStyle(e).stroke;
-    opt.fillOn = f !== 'none'; if (opt.fillOn && !f.startsWith('url')) opt.fill = toHex(f); opt.strokeOn = !!s && s !== 'none'; if (opt.strokeOn) opt.stroke = toHex(s);
+    opt.fillOn = f !== 'none'; if (opt.fillOn && !f.startsWith('url')) opt.fill = toHex(f); opt.strokeOn = !!s && s !== 'none'; if (opt.strokeOn && !s.startsWith('url')) opt.stroke = toHex(s);
     const w = parseFloat(getSt(e, 'stroke-width') || getComputedStyle(e).strokeWidth); if (w > 0) opt.width = w;
   }
-  function setGradientQuiet(a: string, b: string) { const e = sel[0]; const g = e && gradOf(e); if (!g) return; const id = getSt(e, 'fill').match(/#([^)'"]+)/)![1]; const st = live.querySelectorAll('#' + CSS.escape(id) + ' stop'); if (st[0]) st[0].setAttribute('stop-color', a); if (st[st.length - 1]) st[st.length - 1].setAttribute('stop-color', b); }
-  const color = (v: string, set: (c: string) => void, title: string) => { const c = h('input.sve-col', { type: 'color', value: v, title }) as HTMLInputElement; let began = false;
-    c.addEventListener('input', () => { if (!began && sel.length) { mark(); began = true; } set(c.value); draw(); refreshWrap(); }); c.addEventListener('change', () => { began = false; set(c.value); done(); }); return c; };
-  function stylePanel(): (HTMLElement | null)[] {
-    const shapes = sel.filter((x) => !isRich(x)); const e = shapes[0]; const live1 = (fn: (e: Element) => void) => { shapes.forEach(fn); };
-    if (sel.length && !shapes.length) return [note('Rich text has its own colors, outline and effects: see the Text panel.')];
-    const g = e ? gradOf(e) : null; const fk = !e ? (opt.fillOn ? 'flat' : 'none') : g ? g.kind : (getSt(e, 'fill') || getComputedStyle(e).fill) === 'none' ? 'none' : 'flat';
-    const kinds = (cur: string, list: [string, string][], set: (k: string) => void) => h('div.sve-seg', {}, ...list.map(([k, l]) => btn(l, l, () => set(k), k === cur ? '.on.txt' : '.txt')));
-    const fillRow = kinds(fk, [['none', 'None'], ['flat', 'Flat'], ['linear', 'Linear'], ['radial', 'Radial']], (k) => {
-      if (k === 'none') { opt.fillOn = false; changeSel((x) => setSt(x, 'fill', 'none')); } else if (k === 'flat') { opt.fillOn = true; changeSel((x) => setSt(x, 'fill', opt.fill)); } else setGradient(k as any, g?.a || opt.fill, g?.b || '#000000', g?.ang || 90);
-      renderPanels(); });
-    const fillCtl = fk === 'flat' ? h('div.sve-row', {}, color(opt.fill, (c) => { opt.fill = c; opt.fillOn = true; live1((x) => setSt(x, 'fill', c)); }, 'Fill color'), numIn('Opacity %', parseFloat(e ? getSt(e, 'fill-opacity') || '1' : '1') * 100, 0, 100, 5, (v) => changeSel((x) => setSt(x, 'fill-opacity', v >= 100 ? null : String(v / 100)))))
-      : g ? h('div.sve-row', {}, color(g.a, (c) => { const gg = gradOf(sel[0]); setGradientQuiet(c, gg?.b || g.b); }, 'First color'), color(g.b, (c) => { const gg = gradOf(sel[0]); setGradientQuiet(gg?.a || g.a, c); }, 'Last color'),
-        g.kind === 'linear' ? numIn('Angle', g.ang, -360, 360, 15, (v) => setGradient('linear', g.a, g.b, v)) : null, ib('svSwap', 'Swap the colors', () => setGradient(g.kind as any, g.b, g.a, g.ang))) : null;
-    const sOn = e ? (getSt(e, 'stroke') || getComputedStyle(e).stroke) !== 'none' : opt.strokeOn;
-    const dash = e ? getSt(e, 'stroke-dasharray') : ''; const sw = e ? parseFloat(getSt(e, 'stroke-width') || getComputedStyle(e).strokeWidth) || 1 : opt.width;
-    const dashIdx = !dash || dash === 'none' ? 0 : Math.max(0, DASHES.findIndex(([, p]) => p.length && p.map((v) => fmt(v * sw)).join(',') === dash.replace(/\s+/g, ',')));
-    const strokeRows = [kinds(sOn ? 'flat' : 'none', [['none', 'None'], ['flat', 'Color']], (k) => { opt.strokeOn = k === 'flat'; changeSel((x) => setSt(x, 'stroke', opt.strokeOn ? opt.stroke : 'none')); renderPanels(); }),
-      sOn ? h('div.sve-row', {}, color(opt.stroke, (c) => { opt.stroke = c; opt.strokeOn = true; live1((x) => setSt(x, 'stroke', c)); }, 'Stroke color'), numIn('Width', sw, 0, 1e4, 0.5, (v) => { opt.width = v; changeSel((x) => { setSt(x, 'stroke-width', String(v)); const d = DASHES[dashIdx][1]; if (d.length) setSt(x, 'stroke-dasharray', d.map((q) => fmt(q * v)).join(',')); }); })) : null,
-      sOn ? h('div.sve-row', {}, select('Dashes', String(dashIdx), DASHES.map(([l], i) => [String(i), l]), (v) => { const d = DASHES[+v][1]; changeSel((x) => { const w = parseFloat(getSt(x, 'stroke-width') || '1') || 1; setSt(x, 'stroke-dasharray', d.length ? d.map((q) => fmt(q * w)).join(',') : null); if (d.some((q) => q < 0.1)) setSt(x, 'stroke-linecap', 'round'); }); })) : null,
-      sOn ? h('div.sve-row', {}, select('Caps', e ? getSt(e, 'stroke-linecap') || 'butt' : 'butt', [['butt', 'Butt'], ['round', 'Round'], ['square', 'Square']], (v) => changeSel((x) => setSt(x, 'stroke-linecap', v))),
-        select('Joins', e ? getSt(e, 'stroke-linejoin') || 'miter' : 'miter', [['miter', 'Miter'], ['round', 'Round'], ['bevel', 'Bevel']], (v) => changeSel((x) => setSt(x, 'stroke-linejoin', v)))) : null];
-    const look = e ? [h('div.sve-row', {}, numIn('Opacity %', parseFloat(getSt(e, 'opacity') || '1') * 100, 0, 100, 5, (v) => changeSel((x) => setSt(x, 'opacity', v >= 100 ? null : String(v / 100)))), numIn('Blur', blurOf(e), 0, 1000, 0.5, setBlur, 'Gaussian blur (document units)')),
-      h('div.sve-row', {}, select('Blend', getSt(e, 'mix-blend-mode') || 'normal', ['normal', 'multiply', 'screen', 'overlay', 'darken', 'lighten', 'color-dodge', 'color-burn', 'hard-light', 'soft-light', 'difference', 'exclusion', 'hue', 'saturation', 'color', 'luminosity'].map((x) => [x, x[0].toUpperCase() + x.slice(1).replace('-', ' ')]), (v) => changeSel((x) => setSt(x, 'mix-blend-mode', v === 'normal' ? null : v))))] : [];
-    return [subh(e ? 'Fill' : 'Fill (next shape)'), fillRow, fillCtl, subh('Stroke'), ...strokeRows, ...(look.length ? [subh('Layer'), ...look] : [])];
+  /** A slider / color change: one undo step per drag, the drawing follows live. */
+  const liveUp = { show: () => { refreshWrap(); syncBrushes(); draw(); } };
+  const KINDS = [{ v: 'none', l: 'None' }, { v: 'flat', l: 'Flat color' }, { v: 'linear', l: 'Linear gradient' }, { v: 'radial', l: 'Radial gradient' }];
+  /** Fill or stroke: the kind in a dropdown, then always its color (or its gradient). */
+  function paintRows(k: PK, shapes: Element[]): HTMLElement[] {
+    const e = shapes[0]; const label = k === 'fill' ? 'Fill' : 'Stroke'; const kind = e ? paintKind(e, k) : (k === 'fill' ? opt.fillOn : opt.strokeOn) ? 'flat' : 'none';
+    const rows: HTMLElement[] = [selectRow(label, e ? KINDS : KINDS.slice(0, 2), () => kind, (v) => { if (!e) { if (k === 'fill') opt.fillOn = v !== 'none'; else opt.strokeOn = v !== 'none'; renderPanels(); return; } setPaintKind(k, v); }, k === 'fill' ? 'What fills the shape' : 'What draws the outline')];
+    const g = e ? gradDef(e, k) : null;
+    if (g) {
+      const obj = { stops: readStops(g.stopsAt) };
+      rows.push(gradientEditor(obj, 'stops', { touch: () => markOnce('grad-' + k), changed: () => { writeStops(g.stopsAt, obj.stops); liveUp.show(); } }, { title: label + ' gradient' }));
+      if (kind === 'linear') rows.push(slider({ label: 'Angle', min: -180, max: 180, step: 1, get: () => gradAngle(g.def), set: (v) => { markOnce('angle-' + k); setLinearAngle(g.def, v); liveUp.show(); }, fmt: (v) => Math.round(v) + '°' }));
+      else rows.push(slider({ label: 'Radius', min: 0.05, max: 1.5, step: 0.01, get: () => parseFloat(g.def.getAttribute('r') || '0.5'), set: (v) => { markOnce('r-' + k); g.def.setAttribute('r', String(fmt(v))); liveUp.show(); } }),
+        slider({ label: 'Center X', min: 0, max: 1, step: 0.01, get: () => parseFloat(g.def.getAttribute('cx') || '0.5'), set: (v) => { markOnce('cx-' + k); g.def.setAttribute('cx', String(fmt(v))); g.def.removeAttribute('fx'); liveUp.show(); } }),
+        slider({ label: 'Center Y', min: 0, max: 1, step: 0.01, get: () => parseFloat(g.def.getAttribute('cy') || '0.5'), set: (v) => { markOnce('cy-' + k); g.def.setAttribute('cy', String(fmt(v))); g.def.removeAttribute('fy'); liveUp.show(); } }));
+      rows.push(selectRow('Beyond the ends', [{ v: 'pad', l: 'Keep the end colors' }, { v: 'reflect', l: 'Mirror' }, { v: 'repeat', l: 'Repeat' }], () => g.def.getAttribute('spreadMethod') || 'pad', (v) => { mark(); g.def.setAttribute('spreadMethod', v); done(); }));
+    } else {
+      // flat (and none: picking a color turns it on)
+      const cur = () => { const v = e ? getSt(e, k) : ''; return v && v !== 'none' && !v.startsWith('url') ? toHex(v) : (opt as any)[k]; };
+      rows.push(colorRow('Color', cur, (v) => { (opt as any)[k] = v; if (k === 'fill') opt.fillOn = true; else opt.strokeOn = true; shapes.forEach((x) => setSt(x, k, v)); liveUp.show(); },
+        { onStart: () => { if (shapes.length) markOnce('color-' + k); }, onEnd: () => { if (shapes.length) done(); else renderPanels(); }, title: kind === 'none' ? 'Picking a color turns the ' + k + ' on' : '' }));
+    }
+    const ok = k === 'fill' ? 'fill-opacity' : 'stroke-opacity';
+    // a custom stroke hides the line itself (its opacity is kept aside in data-sp-so for the brushed shape)
+    const brushed = (x: Element) => k === 'stroke' && x.hasAttribute('data-sp-brush');
+    if (e && kind !== 'none') rows.push(slider({ label: label + ' opacity', min: 0, max: 1, step: 0.01, get: () => parseFloat((brushed(e) ? e.getAttribute('data-sp-so') : getSt(e, ok)) || '1'),
+      set: (v) => { markOnce(ok); shapes.forEach((x) => { if (brushed(x)) x.setAttribute('data-sp-so', String(fmt(v))); else setSt(x, ok, v >= 1 ? null : String(fmt(v))); }); liveUp.show(); }, fmt: (v) => Math.round(v * 100) + '%' }));
+    return rows;
   }
+  function stylePanel(): (HTMLElement | null)[] {
+    const shapes = sel.filter((x) => !isRich(x)); const e = shapes[0];
+    if (sel.length && !shapes.length) return [note('Rich text has its own colors, outline and effects: see the Text panel.')];
+    const sw = e ? parseFloat(getSt(e, 'stroke-width') || getComputedStyle(e).strokeWidth) || 1 : opt.width; const sOn = e ? paintKind(e, 'stroke') !== 'none' : opt.strokeOn;
+    const dash = e ? getSt(e, 'stroke-dasharray') : ''; const dashIdx = !dash || dash === 'none' ? 0 : Math.max(0, DASHES.findIndex(([, p]) => p.length && p.map((v) => fmt(v * sw)).join(',') === dash.replace(/\s+/g, ',')));
+    const br = e ? brushOf(e) : null;
+    const strokeStyle = sOn ? [
+      slider({ label: 'Width', min: 0, max: 50, step: 0.1, get: () => sw, set: (v) => { markOnce('sw'); opt.width = v; shapes.forEach((x) => { setSt(x, 'stroke-width', String(fmt(v))); const d = DASHES[dashIdx][1]; if (d.length) setSt(x, 'stroke-dasharray', d.map((q) => fmt(q * Math.max(v, 0.01))).join(',')); }); liveUp.show(); }, fmt: (v) => String(fmt(v)) }),
+      ...(e ? [
+        selectRow('Custom stroke', [{ v: '', l: 'None (plain stroke)' }, ...BRUSHES.map((b, i) => ({ v: String(i), l: (b.kind === 'profile' ? 'Width · ' : 'Pattern · ') + b.name })), ...(br && !BRUSHES.some((b) => b.name === br.name) ? [{ v: 'mine', l: 'Your drawn stroke' }] : [])],
+          () => (!br ? '' : BRUSHES.findIndex((b) => b.name === br.name) >= 0 ? String(BRUSHES.findIndex((b) => b.name === br.name)) : 'mine'), (v) => { if (v === 'mine') return; setBrush(v === '' ? null : BRUSHES[+v]); }, 'Illustrator-style brushes: a width profile, or a motif repeated along the line'),
+        h('div.row', {}, h('button.btn.small', { type: 'button', text: 'Draw a custom stroke…', title: 'Draw your own width profile or pattern motif', onclick: () => openBrushPad(br) }), br ? h('button.btn.small.ghost', { type: 'button', text: 'Remove', onclick: () => setBrush(null) }) : null)] : []),
+      br ? null : selectRow('Dashes', DASHES.map(([l], i) => ({ v: String(i), l })), () => String(dashIdx), (v) => { const d = DASHES[+v][1]; changeSel((x) => { const w = parseFloat(getSt(x, 'stroke-width') || '1') || 1; setSt(x, 'stroke-dasharray', d.length ? d.map((q) => fmt(q * w)).join(',') : null); if (d.some((q) => q < 0.1)) setSt(x, 'stroke-linecap', 'round'); }); }),
+      br ? null : selectRow('Caps', [{ v: 'butt', l: 'Butt' }, { v: 'round', l: 'Round' }, { v: 'square', l: 'Square' }], () => (e ? getSt(e, 'stroke-linecap') || 'butt' : 'butt'), (v) => changeSel((x) => setSt(x, 'stroke-linecap', v))),
+      br ? null : selectRow('Joins', [{ v: 'miter', l: 'Miter' }, { v: 'round', l: 'Round' }, { v: 'bevel', l: 'Bevel' }], () => (e ? getSt(e, 'stroke-linejoin') || 'miter' : 'miter'), (v) => changeSel((x) => setSt(x, 'stroke-linejoin', v))),
+      ...(e && !br ? [selectRow('Start marker', MARKERS.map((m) => ({ v: m, l: MARKER_NAME[m] })), () => markerOf(e, 'start'), (v) => setMarker('start', v)),
+        selectRow('End marker', MARKERS.map((m) => ({ v: m, l: MARKER_NAME[m] })), () => markerOf(e, 'end'), (v) => setMarker('end', v))] : []),
+    ] : [];
+    const look = e ? [slider({ label: 'Opacity', min: 0, max: 1, step: 0.01, get: () => parseFloat(getSt(e, 'opacity') || '1'), set: (v) => { markOnce('op'); shapes.forEach((x) => setSt(x, 'opacity', v >= 1 ? null : String(fmt(v)))); liveUp.show(); }, fmt: (v) => Math.round(v * 100) + '%' }),
+      slider({ label: 'Blur', min: 0, max: 20, step: 0.1, get: () => blurOf(e), set: (v) => { lastMark = { k: 'blur', t: Date.now() }; setBlur(v); }, fmt: (v) => String(fmt(v)) }),
+      selectRow('Blend', ['normal', 'multiply', 'screen', 'overlay', 'darken', 'lighten', 'color-dodge', 'color-burn', 'hard-light', 'soft-light', 'difference', 'exclusion', 'hue', 'saturation', 'color', 'luminosity'].map((x) => ({ v: x, l: x[0].toUpperCase() + x.slice(1).replace('-', ' ') })), () => getSt(e, 'mix-blend-mode') || 'normal', (v) => changeSel((x) => setSt(x, 'mix-blend-mode', v === 'normal' ? null : v)))] : [];
+    return [subh(e ? 'Fill' : 'Fill (next shape)'), ...paintRows('fill', shapes), subh(e ? 'Stroke' : 'Stroke (next shape)'), ...paintRows('stroke', shapes), ...strokeStyle, ...(look.length ? [subh('Object'), ...look] : [])];
+  }
+  // ---- markers (Inkscape's start / end markers), one per kind and color
+  const MARKERS = ['none', 'arrow', 'triangle', 'dot', 'square', 'diamond', 'bar'] as const; type MK = typeof MARKERS[number];
+  const MARKER_NAME: Record<MK, string> = { none: 'None', arrow: 'Arrow', triangle: 'Triangle', dot: 'Dot', square: 'Square', diamond: 'Diamond', bar: 'Bar' };
+  const markerOf = (e: Element, end: 'start' | 'end') => { const id = urlId(getSt(e, 'marker-' + end)) || ''; const m = id.match(/^sveMk-(\w+)-/); return m ? m[1] : 'none'; };
+  function setMarker(end: 'start' | 'end', kind: string) {
+    changeSel((e) => {
+      if (kind === 'none') { setSt(e, 'marker-' + end, null); return; }
+      const col = toHex(getSt(e, 'stroke') || '#000000'); const id = `sveMk-${kind}-${col.slice(1)}`;
+      if (!live.querySelector('#' + id)) { const m = S('marker', { id, viewBox: '-5 -5 10 10', markerWidth: 4, markerHeight: 4, orient: 'auto-start-reverse', refX: kind === 'arrow' || kind === 'triangle' ? 2 : 0, refY: 0 });
+        const d = ({ arrow: 'M-4 -4 L4 0 L-4 4 L-2 0 Z', triangle: 'M-4 -4 L4 0 L-4 4 Z', dot: 'M-3 0 A3 3 0 1 0 3 0 A3 3 0 1 0 -3 0 Z', square: 'M-3 -3 H3 V3 H-3 Z', diamond: 'M0 -4 L4 0 L0 4 L-4 0 Z', bar: 'M-1 -4.5 H1 V4.5 H-1 Z' } as Record<string, string>)[kind];
+        m.append(S('path', { d, fill: col })); ensureDefs().appendChild(m); }
+      setSt(e, 'marker-' + end, `url(#${id})`);
+    });
+  }
+  // ---- custom strokes: the element keeps its line; a filled companion path right after it draws the brush
+  const brushOf = (e: Element): Brush | null => { try { return JSON.parse(e.getAttribute('data-sp-brush') || 'null'); } catch { return null; } };
+  function setBrush(b: Brush | null) {
+    const L = sel.filter((x) => !isRich(x) && x.tagName.toLowerCase() !== 'g'); if (!L.length) return; mark();
+    for (const e of L) { if (b) { e.setAttribute('data-sp-brush', JSON.stringify(b)); if (!e.hasAttribute('data-sp-so')) e.setAttribute('data-sp-so', getSt(e, 'stroke-opacity') || '1'); setSt(e, 'stroke-opacity', '0'); }
+      else if (e.hasAttribute('data-sp-brush')) { e.removeAttribute('data-sp-brush'); const so = e.getAttribute('data-sp-so'); e.removeAttribute('data-sp-so'); setSt(e, 'stroke-opacity', so && so !== '1' ? so : null); } }
+    done();
+  }
+  const brushKeys = new WeakMap<Element, string>();
+  /** Every brushed element gets its companion right after it (regenerated when its line, width, paint or brush change). */
+  function syncBrushes() {
+    for (const c of Array.from(live.querySelectorAll('[data-sp-brushfor]'))) { const o = c.previousElementSibling; if (!o || o.getAttribute('data-sp-bid') !== c.getAttribute('data-sp-brushfor') || !o.hasAttribute('data-sp-brush')) c.remove(); }
+    for (const e of Array.from(live.querySelectorAll('[data-sp-brush]'))) {
+      let bid = e.getAttribute('data-sp-bid'); if (!bid || live.querySelectorAll(`[data-sp-bid="${bid}"]`).length > 1) { bid = 'b' + Math.random().toString(36).slice(2, 9); e.setAttribute('data-sp-bid', bid); }
+      let c = e.nextElementSibling; if (!c || c.getAttribute('data-sp-brushfor') !== bid) { c = S('path', { 'data-sp-brushfor': bid }); e.after(c); brushKeys.delete(c); }
+      const b = brushOf(e)!; const w = parseFloat(getSt(e, 'stroke-width') || '1') || 1; const paint = getSt(e, 'stroke') || '#000000';
+      const t = e.getAttribute('transform'); if (t) c.setAttribute('transform', t); else c.removeAttribute('transform');
+      c.setAttribute('style', `fill:${paint};stroke:none;opacity:${getSt(e, 'opacity') || 1};fill-opacity:${e.getAttribute('data-sp-so') || 1}`);
+      const key = (e.getAttribute('d') || shapeToD(e) || '') + '|' + w + '|' + e.getAttribute('data-sp-brush');
+      if (brushKeys.get(c) === key) continue; brushKeys.set(c, key);
+      const step = Math.max(w * 0.08, 0.05); const g: MPoly = [];
+      for (const sp of elementSplines(e)) { const pts = simplifyPts(splinePts(sp, I, step), step * 0.2); if (pts.length > 1) g.push(...brushStroke(pts, sp.closed, w, b)); }
+      c.setAttribute('d', polysToD(g)); c.setAttribute('fill-rule', 'nonzero');
+    }
+  }
+  /** Keep companions on their element while it is dragged (only the transform). */
+  function followBrushes() { for (const c of Array.from(live.querySelectorAll('[data-sp-brushfor]'))) { const o = c.previousElementSibling; if (!o) continue; const t = o.getAttribute('transform'); if ((c.getAttribute('transform') || null) !== t) { if (t) c.setAttribute('transform', t); else c.removeAttribute('transform'); } } }
+  /** Draw your own brush: a width profile (drag across the band) or a motif (draw shapes in the box). */
+  function openBrushPad(cur: Brush | null) {
+    document.querySelector('.sve-pad')?.remove();
+    let mode: 'profile' | 'pattern' = cur?.kind || 'profile'; let profL = (cur?.kind === 'profile' && cur.prof?.slice()) || Array(33).fill(1);
+    let motif: Ring[] = (cur?.kind === 'pattern' && cur.motif?.map((r) => r.slice())) || []; let aspect = cur?.aspect || 1.5, gap = cur?.gap ?? 0.3, thick = 0.18;
+    const W = 360, H = 150; const cv = h('canvas.sve-padcv', { width: W, height: H }) as HTMLCanvasElement; const c2 = cv.getContext('2d')!;
+    const preview = h('canvas.sve-padpv', { width: W, height: 70 }) as HTMLCanvasElement;
+    const box = () => { const bw = Math.min(W - 40, (H - 30) * aspect); return { x: (W - bw) / 2, y: 15, w: bw, h: H - 30 }; };
+    const paint = () => {
+      c2.clearRect(0, 0, W, H); c2.fillStyle = '#1c1c1c'; c2.fillRect(0, 0, W, H);
+      if (mode === 'profile') { c2.fillStyle = '#4aa3ff'; c2.beginPath(); profL.forEach((v, i) => { const x = 10 + (i / 32) * (W - 20); c2.lineTo(x, H / 2 - v * (H / 2 - 10)); }); for (let i = 32; i >= 0; i--) c2.lineTo(10 + (i / 32) * (W - 20), H / 2 + profL[i] * (H / 2 - 10)); c2.fill();
+        c2.strokeStyle = 'rgba(255,255,255,.25)'; c2.beginPath(); c2.moveTo(10, H / 2); c2.lineTo(W - 10, H / 2); c2.stroke(); }
+      else { const b = box(); c2.strokeStyle = 'rgba(255,255,255,.3)'; c2.setLineDash([4, 3]); c2.strokeRect(b.x, b.y, b.w, b.h); c2.setLineDash([]); c2.fillStyle = '#4aa3ff';
+        for (const r of motif) { c2.beginPath(); r.forEach(([x, y], i) => (i ? c2.lineTo : c2.moveTo).call(c2, b.x + x * b.w, b.y + (y + 0.5) * b.h)); c2.closePath(); c2.fill(); } }
+      // preview: a wavy line drawn with it
+      const p2 = preview.getContext('2d')!; p2.clearRect(0, 0, W, 70); p2.fillStyle = '#1c1c1c'; p2.fillRect(0, 0, W, 70);
+      const pts: Ring = Array.from({ length: 80 }, (_, i) => [15 + (i / 79) * (W - 30), 35 + Math.sin((i / 79) * Math.PI * 2) * 14] as [number, number]);
+      const g = brushStroke(pts, false, 18, mine()); p2.fillStyle = '#ddd'; for (const poly of g) { p2.beginPath(); for (const r of poly) r.forEach(([x, y], i) => (i ? p2.lineTo : p2.moveTo).call(p2, x, y)); p2.fill('evenodd'); }
+    };
+    const mine = (): Brush => (mode === 'profile' ? { kind: 'profile', name: 'Drawn width', prof: profL.map((v) => +v.toFixed(3)) } : { kind: 'pattern', name: 'Drawn pattern', motif, aspect, gap });
+    cv.addEventListener('pointerdown', (e) => {
+      e.preventDefault(); cv.setPointerCapture(e.pointerId); const r = cv.getBoundingClientRect(); const pts: [number, number][] = [];
+      const at = (ev: PointerEvent) => [ev.clientX - r.left, ev.clientY - r.top] as [number, number];
+      const mv = (ev: PointerEvent) => { const [x, y] = at(ev);
+        if (mode === 'profile') { const i = Math.round(((x - 10) / (W - 20)) * 32); if (i >= 0 && i <= 32) { const v = Math.max(0, Math.min(1, Math.abs(y - H / 2) / (H / 2 - 10))); profL[i] = v; if (pts.length) { const [pi] = pts[pts.length - 1]; const a = Math.min(pi, i), z = Math.max(pi, i); for (let k = a; k <= z; k++) profL[k] = profL[pi] + (v - profL[pi]) * (z === a ? 1 : (k - pi) / (i - pi || 1)); } pts.push([i, 0]); } }
+        else { const b = box(); pts.push([(x - b.x) / b.w, (y - b.y) / b.h - 0.5]); c2.fillStyle = '#9cd0ff'; c2.fillRect(x - 2, y - 2, 4, 4); }
+        if (mode === 'profile') paint(); };
+      const up = () => { cv.removeEventListener('pointermove', mv); cv.removeEventListener('pointerup', up);
+        if (mode === 'pattern' && pts.length > 1) { const closed = pts.length > 6 && Math.hypot(pts[0][0] - pts[pts.length - 1][0], pts[0][1] - pts[pts.length - 1][1]) < 0.12;
+          const shape = closed ? [union([[closeRingX2(simplifyPts(pts, 0.01))]])] : [strokeArea([{ pts: simplifyPts(pts, 0.01), closed: false }], thick, 'round', 'round')];
+          for (const gm of shape) for (const p of gm) motif.push(p[0]); }
+        paint(); };
+      mv(e); cv.addEventListener('pointermove', mv); cv.addEventListener('pointerup', up);
+    });
+    const tabs = h('div.sve-seg', {}); const extra = h('div.sve-padx');
+    const drawTabs = () => { tabs.replaceChildren(...(['profile', 'pattern'] as const).map((m) => h('button.sve-b.txt' + (mode === m ? '.on' : ''), { type: 'button', text: m === 'profile' ? 'Width profile' : 'Pattern', onclick: () => { mode = m; drawTabs(); paint(); } })));
+      extra.replaceChildren(...(mode === 'profile' ? [h('span.sve-hint', { text: 'Drag across the band: its height is the stroke’s thickness along the line.' }), h('button.btn.small.ghost', { type: 'button', text: 'Even', onclick: () => { profL = Array(33).fill(1); paint(); } })]
+        : [h('span.sve-hint', { text: 'Draw in the box: closed loops are filled, open strokes get the thickness.' }), numIn('Thickness', thick, 0.02, 1, 0.02, (v) => (thick = v)), numIn('Length', aspect, 0.2, 6, 0.1, (v) => { aspect = v; paint(); }, 'The motif’s length / height'), numIn('Gap', gap, -1, 4, 0.05, (v) => { gap = v; paint(); }), h('button.btn.small.ghost', { type: 'button', text: 'Clear', onclick: () => { motif = []; paint(); } })])); };
+    const close = () => pad.remove();
+    const pad = h('div.sve-pad', { role: 'dialog', 'aria-label': 'Custom stroke' }, h('div.sve-padh', {}, h('b', { text: 'Custom stroke' }), h('span.grow'), h('button.sve-x', { type: 'button', text: '✕', onclick: close })),
+      tabs, cv, extra, h('div.sve-sub', { text: 'Preview' }), preview,
+      h('div.row.sve-padf', {}, h('span.grow'), h('button.btn.ghost', { type: 'button', text: 'Cancel', onclick: close }), h('button.btn.primary', { type: 'button', text: 'Use it on the selection', onclick: () => { if (mode === 'pattern' && !motif.length) { say('Draw a motif first'); return; } setBrush(mine()); close(); } })));
+    pad.addEventListener('keydown', (e) => e.stopPropagation()); win.append(pad); drawTabs(); paint();
+  }
+  const closeRingX2 = (r: [number, number][]): Ring => (r.length && (r[0][0] !== r[r.length - 1][0] || r[0][1] !== r[r.length - 1][1]) ? [...r, r[0]] : r);
   function textPanel(): (HTMLElement | null)[] {
     const g = sel.find((x) => isRich(x)); const plain = !g ? sel.find((e) => e.tagName.toLowerCase() === 'text') : null;
     if (plain) return [note('This is plain SVG text. Make it rich text to edit it here: per-letter colors, bold / italic / underline, outline, spacing, bends, gradient, shadow and glow.'), lb('text', 'Make it rich text', 'Turn it into editable rich text', () => richFrom(plain))];

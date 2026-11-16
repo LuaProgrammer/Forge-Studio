@@ -281,3 +281,60 @@ export function roundCorners(sps: Spline[], radii: Record<string, number>): Spli
     return { closed: sp.closed, n: nodes };
   });
 }
+
+// ---------------------------------------------------------------- brushed strokes (Illustrator's width profiles and pattern brushes)
+/** A custom stroke: a width profile (thickness along the stroke, 0…1 at 0…1 of its length) or a pattern (filled
+ *  shapes in a box x 0…1 along, y −0.5…0.5 across, repeated along the stroke). */
+export interface Brush { kind: 'profile' | 'pattern'; name?: string; prof?: number[]; motif?: Ring[]; aspect?: number; gap?: number; stretch?: boolean }
+const lerpProf = (p: number[], t: number) => { const x = Math.max(0, Math.min(1, t)) * (p.length - 1); const i = Math.floor(x), f = x - i; return p[i] * (1 - f) + (p[Math.min(p.length - 1, i + 1)] ?? p[i]) * f; };
+/** Points with their distance along the line. */
+function measure(pts: Ring, closed: boolean) { const P = closed ? [...pts, pts[0]] : pts; const d = [0]; for (let i = 1; i < P.length; i++) d.push(d[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1])); return { P, d, L: d[d.length - 1] }; }
+/** Position and normal at distance s. */
+function along(m: ReturnType<typeof measure>, s: number): { x: number; y: number; nx: number; ny: number } {
+  const { P, d, L } = m; s = Math.max(0, Math.min(L, s)); let lo = 0, hi = d.length - 1; while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (d[mid] <= s) lo = mid; else hi = mid; }
+  const a = P[lo], b = P[hi]; const seg = d[hi] - d[lo] || 1e-9; const f = (s - d[lo]) / seg; const tx = (b[0] - a[0]) / seg, ty = (b[1] - a[1]) / seg;
+  return { x: a[0] + (b[0] - a[0]) * f, y: a[1] + (b[1] - a[1]) * f, nx: -ty, ny: tx };
+}
+/** The filled shape of a line drawn with a width profile (width w at the profile's 1). */
+export function profileStroke(pts: Ring, closed: boolean, w: number, prof: number[]): MPoly {
+  const m = measure(pts, closed); if (m.L < 1e-9) return []; const n = Math.max(24, Math.min(1200, Math.ceil(m.L / (w * 0.15 + 1e-9)))); const Lf: Ring = [], Rt: Ring = [];
+  for (let i = 0; i <= n; i++) { const s = (m.L * i) / n; const p = along(m, s); const hw = (w / 2) * lerpProf(prof, i / n); Lf.push([p.x + p.nx * hw, p.y + p.ny * hw]); Rt.push([p.x - p.nx * hw, p.y - p.ny * hw]); }
+  if (closed) { const a = [...Lf, Lf[0]], b = [...Rt, Rt[0]]; return xor([[a]], [[b]]); }
+  const ring = [...Lf, ...Rt.reverse()]; ring.push(ring[0]); return union([[ring]]);
+}
+/** A motif repeated along a line, each copy bent to follow it (height w across the line). */
+export function patternStroke(pts: Ring, closed: boolean, w: number, b: Brush): MPoly {
+  const m = measure(pts, closed); if (m.L < 1e-9 || !b.motif?.length) return []; const len = w * (b.aspect || 1), gap = w * (b.gap || 0);
+  let n = Math.max(1, Math.floor((m.L + gap) / (len + gap))); if (closed) n = Math.max(1, Math.round(m.L / (len + gap)));
+  const unit = closed || b.stretch ? m.L / n : len + gap; const sc = closed || b.stretch ? (unit - gap) / len : 1; const out: MPoly = [];
+  for (let k = 0; k < n; k++) for (const r of b.motif) {
+    const q: Ring = r.map(([x, y]) => { const p = along(m, k * unit + x * len * sc); return [p.x + p.nx * y * w, p.y + p.ny * y * w] as [number, number]; });
+    if (q.length > 2) out.push([closeRingX(q)]);
+  }
+  return out;
+}
+const closeRingX = (r: Ring): Ring => (r.length && (r[0][0] !== r[r.length - 1][0] || r[0][1] !== r[r.length - 1][1]) ? [...r, r[0]] : r);
+const circ = (cx: number, cy: number, rx: number, ry = rx, n = 20): Ring => Array.from({ length: n }, (_, i) => [cx + Math.cos((i / n) * Math.PI * 2) * rx, cy + Math.sin((i / n) * Math.PI * 2) * ry] as [number, number]);
+const prof = (f: (t: number) => number) => Array.from({ length: 33 }, (_, i) => +Math.max(0, f(i / 32)).toFixed(3));
+/** Ready-made custom strokes. */
+export const BRUSHES: Brush[] = [
+  { kind: 'profile', name: 'Taper both ends', prof: prof((t) => Math.sin(Math.PI * t) ** 0.6) },
+  { kind: 'profile', name: 'Taper end', prof: prof((t) => (1 - t) ** 0.7) },
+  { kind: 'profile', name: 'Taper start', prof: prof((t) => t ** 0.7) },
+  { kind: 'profile', name: 'Bulge', prof: prof((t) => 0.35 + 0.65 * Math.sin(Math.PI * t)) },
+  { kind: 'profile', name: 'Teardrop', prof: prof((t) => Math.sin(Math.PI * Math.min(1, t * 1.6)) * (t < 0.31 ? 1 : 1 - (t - 0.31) * 0.9)) },
+  { kind: 'profile', name: 'Ink', prof: prof((t) => (0.65 + 0.35 * Math.sin(t * 23) * Math.cos(t * 7)) * Math.min(1, t * 8, (1 - t) * 8)) },
+  { kind: 'profile', name: 'Pinched', prof: prof((t) => 0.25 + 0.75 * Math.abs(Math.cos(Math.PI * t))) },
+  { kind: 'pattern', name: 'Dots', motif: [circ(0.5, 0, 0.35, 0.35)], aspect: 1, gap: 0.6 },
+  { kind: 'pattern', name: 'Dashes (rounded)', motif: [[...circ(0.2, 0, 0.2, 0.2).slice(5, 16), ...circ(0.8, 0, 0.2, 0.2).slice(15), ...circ(0.8, 0, 0.2, 0.2).slice(0, 6)]], aspect: 3, gap: 0.8 },
+  { kind: 'pattern', name: 'Chevrons', motif: [[[0, -0.5], [0.45, -0.5], [1, 0], [0.45, 0.5], [0, 0.5], [0.55, 0]]], aspect: 0.8, gap: 0.3 },
+  { kind: 'pattern', name: 'Zigzag', motif: [[[0, 0.1], [0.5, -0.5], [1, 0.1], [1, 0.5], [0.5, -0.1], [0, 0.5]]], aspect: 1.2, gap: 0, stretch: true },
+  { kind: 'pattern', name: 'Wave', motif: [[...Array.from({ length: 17 }, (_, i) => [i / 16, Math.sin((i / 16) * Math.PI * 2) * 0.32 - 0.12] as [number, number]), ...Array.from({ length: 17 }, (_, i) => [(16 - i) / 16, Math.sin(((16 - i) / 16) * Math.PI * 2) * 0.32 + 0.12] as [number, number])]], aspect: 2, gap: 0, stretch: true },
+  { kind: 'pattern', name: 'Stitches', motif: [[[0.1, -0.12], [0.9, -0.12], [0.9, 0.12], [0.1, 0.12]]], aspect: 2.2, gap: 0.9 },
+  { kind: 'pattern', name: 'Cross stitch', motif: [[[0, -0.42], [0.12, -0.5], [1, 0.42], [0.88, 0.5]], [[0.88, -0.5], [1, -0.42], [0.12, 0.5], [0, 0.42]]], aspect: 1, gap: 0.25 },
+  { kind: 'pattern', name: 'Chain', motif: [[...circ(0.5, 0, 0.5, 0.36, 24)], [...circ(0.5, 0, 0.3, 0.16, 24).reverse()]], aspect: 1.6, gap: -0.2 },
+  { kind: 'pattern', name: 'Arrows', motif: [[[0, -0.12], [0.6, -0.12], [0.6, -0.4], [1, 0], [0.6, 0.4], [0.6, 0.12], [0, 0.12]]], aspect: 1.6, gap: 0.5 },
+  { kind: 'pattern', name: 'Hearts', motif: [[...Array.from({ length: 28 }, (_, i) => { const t = (i / 28) * Math.PI * 2; const x = 16 * Math.sin(t) ** 3, y = 13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t); return [0.5 + x / 36, -y / 36] as [number, number]; })]], aspect: 1, gap: 0.4 },
+];
+/** A brushed stroke's filled shape (in the line's own space). */
+export function brushStroke(pts: Ring, closed: boolean, w: number, b: Brush): MPoly { return b.kind === 'profile' ? profileStroke(pts, closed, w, b.prof || [1, 1]) : patternStroke(pts, closed, w, b); }

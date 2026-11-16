@@ -1600,9 +1600,17 @@ async function saveToLibrary_() {
   const state = h('p.note.sv-state'); const oldRow = h('div');
   // save under a name (new, or replacing the same name), or update one of your materials in place
   let mode = 'name' as 'name' | 'update'; const list = mine().sort((a, b) => a.name.localeCompare(b.name)); let target: any = was || first || list[0] || null;
-  const targetSel = h('select.sel', { 'aria-label': 'Material to update' }, ...list.map((m) => h('option', { value: m.id, text: `${m.name} · ${m.stack.graph ? 'Material Graph' : 'Material Lab'}`, selected: m === target ? '' : undefined }))) as HTMLSelectElement;
-  targetSel.addEventListener('change', () => { target = list.find((m) => m.id === targetSel.value) || null; if (target) { const mt = assetMeta(target.id); tagsIn.value = mt.tags.join(', '); fav = mt.fav; if (!descIn.value.trim()) descIn.value = target.stack?.desc || ''; } upd(); });
-  const nameField = h('label.field', {}, h('span', { text: 'Name' }), nameIn); const targetField = h('label.field', {}, h('span', { text: 'Material to update' }), targetSel);
+  // the material to update: a picture slot like a fill layer's material, opening the Library's pictures
+  const where2 = (m: any) => (m.stack.graph ? 'Material Graph' : 'Material Lab');
+  const targetSel = h('div.slot.mat.pick', { role: 'button', tabindex: 0, 'aria-label': 'Material to update', title: 'Click to pick which of your materials to update' });
+  const drawSlot = () => { const tu = target ? matThumb(target) : null;
+    targetSel.replaceChildren(h('span.slot-thumb', {}, tu ? h('img', { src: tu, alt: '' }) : h('span', { html: icon('sphere', 18) })),
+      h('div.slot-text', {}, h('div.slot-name', { text: target?.name || 'Pick a material' }), h('div.slot-sub', { text: target ? where2(target) + ' · in your Library' : 'Click to pick one' })), h('span.slot-more', { html: icon('chevronDown', 11) })); };
+  const pickTarget = () => openPicker(targetSel, { title: 'Material to update', current: target?.id, tabs: true, empty: 'No materials of yours in the Library yet.',
+    items: list.map((m) => ({ id: m.id, name: m.name, group: where2(m), thumb: matThumb(m), icon: 'sphere', title: m.stack?.desc || '' })),
+    onPick: (id) => { target = list.find((m) => m.id === id) || null; if (target) { const mt = assetMeta(target.id); tagsIn.value = mt.tags.join(', '); fav = mt.fav; if (!descIn.value.trim()) descIn.value = target.stack?.desc || ''; } drawSlot(); upd(); } });
+  targetSel.addEventListener('click', pickTarget); targetSel.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pickTarget(); } }); drawSlot();
+  const nameField = h('label.field', {}, h('span', { text: 'Name' }), nameIn); const targetField = h('div.sv-target', {}, h('span.dim', { text: 'Material to update' }), targetSel);
   const modeBtn = (m: typeof mode, label: string, title: string) => h('button.btn.small' + (mode === m ? '.on' : ''), { type: 'button', text: label, title, 'aria-pressed': String(mode === m), onclick: () => { mode = m; modeRow.querySelectorAll('button').forEach((b, i) => { const on = (i === 0) === (m === 'name'); b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }); upd(); } });
   const modeRow = h('div.row.sv-mode', {}, modeBtn('name', 'Save by name', 'A new material, or the one with the same name replaced'), list.length ? modeBtn('update', 'Update an existing material', 'Pick one of your materials and overwrite it with this one (its name stays)') : null);
   const upd = () => {
@@ -1633,7 +1641,7 @@ async function saveToLibrary_() {
   if (name !== d.name || desc !== (d.desc || '') || size !== d.size) { touch(); d.name = name; if (desc) d.desc = desc; else delete d.desc; d.size = size; changed(); renderTop(); }
   try {
     const r = await api.saveSmart(name, { kind: 'smart-material', version: 1, name, description: desc || 'Made in ' + (graph ? 'the ' : '') + where, materialStack: true, stack: d, layers: [] });
-    if (updating && target.stackPath && target.stackPath !== r.path) { try { await api.deleteAsset(target.stackPath); } catch (e) { console.warn('replace old', e); } }
+    // updating saves under the material's own name, so the same file is overwritten (nothing to remove)
     if (dropOld && was?.stackPath) { try { await api.deleteAsset(was.stackPath); setAssetMeta(was.id, { fav: false, tags: [] }); } catch (e) { console.warn('remove old', e); } }
     ML.savedName = name; ML.dirty = false; saveDraft(); bus.emit('project');
     await loadLibrary(true);

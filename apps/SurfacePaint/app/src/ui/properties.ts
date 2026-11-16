@@ -203,6 +203,19 @@ function paintToolColumn(): HTMLElement[] {
   };
   const tabs = h('div.tooltabs', { role: 'tablist', 'aria-label': 'Jump to' },
     ...groups.map((g, i) => h('button.tooltab' + (i === 0 ? '.on' : ''), { type: 'button', 'data-k': g.k, 'aria-label': g.label, 'data-tip': g.label, html: icon(g.icon, 15), onclick: () => jump(g.k) })));
+  // like Substance: scrolling through the column lights the button of the section at the top
+  let gliding = 0;
+  const spy = () => {
+    if (!tabs.isConnected) { sc?.removeEventListener('scroll', spy); return; } if (performance.now() < gliding) return;
+    const top = sc!.getBoundingClientRect().top + tabs.offsetHeight + 12; let cur = groups[0]?.k;
+    for (const g of groups) { const el = g.els[0]; if (el?.isConnected && el.getBoundingClientRect().top <= top) cur = g.k; }
+    // at the very bottom the last section counts (it may never reach the top)
+    if (sc!.scrollTop + sc!.clientHeight >= sc!.scrollHeight - 2) { const last = [...groups].reverse().find((g) => g.els[0]?.isConnected && g.els[0].getBoundingClientRect().top < sc!.getBoundingClientRect().bottom); if (last && sc!.scrollTop > 0) cur = last.k; }
+    tabs.querySelectorAll('.tooltab').forEach((b) => b.classList.toggle('on', (b as HTMLElement).dataset.k === cur));
+  };
+  let sc: HTMLElement | null = null;
+  requestAnimationFrame(() => { sc = tabs.closest('.dock-body') as HTMLElement | null; if (sc) { sc.addEventListener('scroll', spy, { passive: true }); spy(); } });
+  tabs.addEventListener('click', () => { gliding = performance.now() + 260; });
   return [tabs, ...groups.flatMap((g) => g.els)];
 }
 type ToolTab = 'all' | 'tool' | 'brush' | 'alpha' | 'stencil' | 'material';
