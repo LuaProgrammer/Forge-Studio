@@ -33,17 +33,30 @@ function resetBtn(label: string, run: () => void) {
   b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); run(); });
   return b;
 }
+/** Sliders whose end was moved by typing a bigger value, for this session: key (section + label) → new end. */
+const RANGES = new Map<string, number>();
+function rangeKey(el: HTMLElement, label: string) {
+  if (!el.isConnected) return '';
+  const sec = el.closest('.sec, details, [data-toolgroup]'); const t = sec?.querySelector('.sec-h span, summary')?.textContent?.trim() || (sec as HTMLElement | null)?.dataset?.toolgroup || '';
+  const pane = el.closest('[data-panel], .dock-panel, .modal') as HTMLElement | null; const pn = pane?.dataset?.panel || pane?.querySelector('.dp-title, .modal-title, h2')?.textContent?.trim() || '';
+  return pn + '|' + t + '|' + label;
+}
 export function slider(o: SliderOpts): Upd {
   const step = o.step ?? 0.01;
   const decimals = step >= 1 ? 0 : step >= 0.1 ? 1 : step >= 0.01 ? 2 : 3;
   const fmt = o.fmt || ((v: number) => v.toFixed(decimals));
-  const hi = o.softMax ?? o.max;
+  // the slider's end: typing a value past it moves the end there for the rest of the session (like Substance)
+  let mx = o.max, hi = o.softMax ?? o.max; let rkey = '', looked = false;
+  const widen = (v: number, keep: boolean) => {
+    if (!(v > hi)) return; hi = v; mx = Math.max(mx, v); tr.setAttribute('aria-valuemax', String(mx));
+    if (keep) { rkey ||= rangeKey(el, o.label); if (rkey) RANGES.set(rkey, Math.max(RANGES.get(rkey) ?? 0, v)); }
+  };
   const fill = h('div.sl-fill'); const knob = h('div.sl-knob');
   const tr = h('div.sl-track', { tabindex: 0, role: 'slider', 'aria-label': o.label, 'aria-valuemin': o.min, 'aria-valuemax': o.max }, fill, knob);
   const num = h('input.sl-num', { type: 'text', inputmode: 'decimal', 'aria-label': o.label + ' value', spellcheck: 'false' }) as HTMLInputElement;
   const rs = resetBtn(o.label, () => { const d = defOf(o.def); if (d === undefined) return; o.onStart?.(); o.set(d); o.onEnd?.(); el.update!(); });
   const el = track(h('div.sl.slr' + (o.compact ? '.compact' : ''), { title: (o.title ? o.title + '\n' : '') + 'Drag the name or the bar · Shift+drag: fine · Ctrl+drag: coarse steps · double-click: type a value · right-click: reset' }, h('span.sl-lab', {}, h('span.sl-t', { text: o.label }), rs), tr, num)) as Upd;
-  const q = (v: number) => clamp(Math.round(v / step) * step, o.min, o.max);
+  const q = (v: number) => clamp(Math.round(v / step) * step, o.min, mx);
   // typed values may go past the slider's end (10x). Only true fractions stay in range: opacity, flow, hardness
   // and the like, where more than 100% means nothing (sliders can also pass hardMax themselves)
   const fraction = o.min >= 0 && o.max <= 1 && /opacity|flow|hardness|grey|gray|alpha|mix|amount|blend|balance|threshold|lazy/i.test(o.label);
@@ -57,9 +70,10 @@ export function slider(o: SliderOpts): Upd {
   const toT = (v: number) => lg ? clamp(Math.log(Math.max(v, o.min) / o.min) / Math.log(hi / o.min), 0, 1) : Math.pow(clamp((v - o.min) / (hi - o.min), 0, 1), 1 / pw);
   const fromT = (t: number) => { t = clamp(t, 0, 1); return lg ? o.min * Math.pow(hi / o.min, t) : o.min + Math.pow(t, pw) * (hi - o.min); };
   // values on a curve snap to a step that suits their size, so tiny values stay reachable
-  const qc = (v: number) => { if (!lg && pw === 1) return q(v); const s = Math.min(step, Math.max(1e-4, Math.abs(v) * 0.01)); const p10 = Math.pow(10, Math.floor(Math.log10(s))); return clamp(Math.round(v / p10) * p10, o.min, o.max); };
+  const qc = (v: number) => { if (!lg && pw === 1) return q(v); const s = Math.min(step, Math.max(1e-4, Math.abs(v) * 0.01)); const p10 = Math.pow(10, Math.floor(Math.log10(s))); return clamp(Math.round(v / p10) * p10, o.min, mx); };
   el.update = () => {
-    const v = o.get(); const t = toT(v);
+    if (!looked && el.isConnected) { looked = true; rkey = rangeKey(el, o.label); const r = rkey ? RANGES.get(rkey) : undefined; if (r !== undefined) widen(r, false); }
+    const v = o.get(); if (v <= typedMax) widen(v, false); const t = toT(v);
     fill.style.width = t * 100 + '%'; knob.style.left = t * 100 + '%';
     if (document.activeElement !== num) num.value = fmt(v);
     tr.setAttribute('aria-valuenow', String(v));
@@ -68,7 +82,7 @@ export function slider(o: SliderOpts): Upd {
   };
   const fromX = (x: number) => { const r = tr.getBoundingClientRect(); o.set(qc(fromT((x - r.left) / r.width))); el.update!(); };
   // Ctrl while dragging: coarse, the value snaps to twentieths of the slider
-  const coarse = (v: number) => { const s = (hi - o.min) / 20; return clamp(+(o.min + Math.round((v - o.min) / s) * s).toFixed(decimals + 2), o.min, o.max); };
+  const coarse = (v: number) => { const s = (hi - o.min) / 20; return clamp(+(o.min + Math.round((v - o.min) / s) * s).toFixed(decimals + 2), o.min, mx); };
   const reset = () => { const d = defOf(o.def); if (d === undefined) return; o.onStart?.(); o.set(d); o.onEnd?.(); el.update!(); };
   const typeIn = () => { num.focus(); num.select(); };
   // the name scrubs the value (Substance-style): drag left or right, relative to where it was; Shift fine, Ctrl coarse
@@ -82,7 +96,7 @@ export function slider(o: SliderOpts): Upd {
       const dx = ev.clientX - x0; if (!moved && Math.abs(dx) < 3) return;
       if (!moved) { moved = true; o.onStart?.(); el.classList.add('drag'); }
       const v = fromT(t0 + (dx / w) * (sh ? 0.1 : 1));
-      o.set(ev.ctrlKey || ev.metaKey ? coarse(v) : lg || pw !== 1 ? qc(v) : clamp(+(v.toFixed(decimals + 2)), o.min, o.max)); el.update!();
+      o.set(ev.ctrlKey || ev.metaKey ? coarse(v) : lg || pw !== 1 ? qc(v) : clamp(+(v.toFixed(decimals + 2)), o.min, mx)); el.update!();
     };
     const up = () => { lab.removeEventListener('pointermove', mv); lab.removeEventListener('pointerup', up); lab.removeEventListener('pointercancel', up); if (moved) { el.classList.remove('drag'); o.onEnd?.(); } };
     lab.addEventListener('pointermove', mv); lab.addEventListener('pointerup', up); lab.addEventListener('pointercancel', up);
@@ -101,7 +115,7 @@ export function slider(o: SliderOpts): Upd {
       if (ev.shiftKey) {
         if (!fine) fine = { x: ev.clientX, t: toT(o.get()) };
         const r = tr.getBoundingClientRect(); const v = fromT(fine.t + ((ev.clientX - fine.x) / r.width) * 0.1);
-        o.set(lg || pw !== 1 ? qc(v) : clamp(+(v.toFixed(decimals + 2)), o.min, o.max)); el.update!();
+        o.set(lg || pw !== 1 ? qc(v) : clamp(+(v.toFixed(decimals + 2)), o.min, mx)); el.update!();
       } else if (ev.ctrlKey || ev.metaKey) { fine = null; const r = tr.getBoundingClientRect(); o.set(coarse(fromT((ev.clientX - r.left) / r.width))); el.update!(); }
       else { fine = null; fromX(ev.clientX); }
     };
@@ -114,16 +128,16 @@ export function slider(o: SliderOpts): Upd {
     if (k === 'ArrowLeft' || k === 'ArrowDown') { o.onStart?.(); o.set(q(o.get() - step * big)); el.update!(); o.onEnd?.(); e.preventDefault(); e.stopPropagation(); }
   });
   // typed values may go past the slider's end (up to typedMax); the knob then just sits at the end
-  const commit = () => { const v = parse(num.value); if (!isNaN(v)) { o.onStart?.(); o.set(clamp(v, o.hardMin ?? o.min, typedMax)); o.onEnd?.(); } el.update!(); };
+  const commit = () => { const v = parse(num.value); if (!isNaN(v)) { o.onStart?.(); const nv = clamp(v, o.hardMin ?? o.min, typedMax); widen(nv, true); o.set(nv); o.onEnd?.(); } el.update!(); };
   // mouse wheel over the focused box: one step per notch (Shift: 10). Above the slider's max, up does nothing; down still works
   num.addEventListener('wheel', (e) => {
     if (document.activeElement !== num) return;
     e.preventDefault(); e.stopPropagation();
     const cur = parse(num.value); const v0 = isNaN(cur) || Math.abs(cur - o.get()) < step * 1.5 ? o.get() : cur;
     const dir = e.deltaY < 0 ? 1 : -1; const big = e.shiftKey ? 10 : 1;
-    if (dir > 0 && v0 >= o.max) return;
+    if (dir > 0 && v0 >= mx) return;
     let nv = round(v0 + dir * step * big);
-    nv = dir > 0 ? Math.min(nv, o.max) : Math.max(nv, o.min);
+    nv = dir > 0 ? Math.min(nv, mx) : Math.max(nv, o.min);
     o.onStart?.(); o.set(nv); o.onEnd?.(); num.value = fmt(nv); el.update!();
   }, { passive: false });
   num.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') { commit(); num.blur(); } if (e.key === 'Escape') { el.update!(); num.blur(); } });

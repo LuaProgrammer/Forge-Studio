@@ -524,6 +524,7 @@ fades in the ones just below it.
 - **Polygon fill** with Rectangle or Lasso: nothing lights up under the pointer; while you drag, the faces inside the shape light up.
 - **Tool properties**: every section is always shown; the buttons under the brush preview jump down to their section (the one-column button is gone).
 - **Text decals**: the color shows the selected letters' color (the first of them), or the first letter's with nothing selected; coloring with nothing selected recolors the whole text (resetting it too, and the text box follows).
+- **Typing past a slider's end** (like Substance): type a bigger value than the slider goes to (Scale 4 on a slider that ends at 2) and that slider then goes up to 4 for the rest of the session, also when you come back to it later. Opacity, flow and other 0–100% values stay capped.
 - **New decals**: with the decal tool, a click anywhere outside the selected decal (its frame, handles and rotate zone) places a new decal on a new layer of its own, even while a decal layer is selected.
 - Scrolling panels end with a little room under the last row; the tool tabs glide quickly to their section; in the viewport's path list, bake and delete sit at the right end of each row.
 - The mouse wheel over a layer's **blend mode** steps through the blend modes (rest on it a moment first, like the dropdowns).

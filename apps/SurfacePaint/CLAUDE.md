@@ -244,6 +244,7 @@ Run the server from `desktop/target/release/spserver` (build it with `cargo buil
 - Path list rows: `.pl-n` flexes so bake/delete (`.pl-act`) sit at the right end.
 - Decals: `decalDown` no longer stops after deselecting; a click off the selected decal (outside its frame, handles and rotate zone) places a new decal on a new layer (`targetHome`), also while a decal layer is active.
 - richtext.ts `refresh()` redraws the box from the style; decalpanel's whole-text color setter (and its reset) calls it.
+- Sliders (widgets.ts `slider`): typing a value past the end moves the end there (`mx`/`hi`, `widen`) for the session: `RANGES` keyed by `rangeKey` (panel | section | label), looked up on the first update once connected; a value above the end (up to `typedMax`) widens that slider too. Fraction sliders (opacity, flow…) never pass 1.
 
 ## Path bar, gradient snap, autosave
 
