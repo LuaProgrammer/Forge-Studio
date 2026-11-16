@@ -36,8 +36,8 @@ import { ASSET_MIME } from '../layers/layerspanel';
 import { icon } from './icons';
 import { toast } from './toast';
 import * as C from './commands';
-import { decalSections, textControls } from '../decals/decalpanel';
-import { DEC } from '../decals/decals';
+import { decalSections, textControls, decalMaterial, decalLayerSection } from '../decals/decalpanel';
+import { DEC, selectDecalQuiet } from '../decals/decals';
 import { selectedLayers } from '../layers/multi';
 import { linkedInOtherSets } from '../layers/sets';
 import { geoSection } from '../layers/geopanel';
@@ -136,7 +136,12 @@ function renderLayerPanel() {
   const names: Record<Ctx, string> = { paint: paintingMask() ? 'Mask paint' : (L as any)?.decalLayer ? 'Decal layer' : 'Paint layer', fill: 'Fill layer', folder: 'Folder', mask: 'Mask', effect: e ? EFFECT_LABEL[e.type] : '', none: '' };
   const parts: (HTMLElement | null)[] = [];
   if (S.mode === 'bake') parts.push(note('Layers are not edited while baking.', 'dim'));
-  else if (ctx === 'paint' && !paintingMask() && L) parts.push(toneSection(L), transformSection(L), ...cfxSections(L, schedule), note('Brush settings are in Tool properties.', 'dim'));
+  else if (ctx === 'paint' && !paintingMask() && L && (L as any).decalLayer) {
+    // a decal layer: its decal's material and the layer's own settings (each decal layer keeps its own)
+    const d = ((L as any).decals as any[] | undefined)?.[0] || null; if (d) selectDecalQuiet(d);
+    parts.push(...(d ? decalMaterial(d, false, schedule) : [note('This decal layer has no decal any more.', 'dim')]), decalLayerSection(L), toneSection(L), transformSection(L), ...cfxSections(L, schedule));
+  }
+  else if (ctx === 'paint' && !paintingMask() && L) parts.push(layerBrushSection(L), toneSection(L), transformSection(L), ...cfxSections(L, schedule), note('Brush size, shape and the rest are in Tool properties.', 'dim'));
   else if (ctx === 'paint' && L) parts.push(maskSection(L));
   else if (ctx === 'fill') parts.push(...fillSections(L as FillLayer), toneSection(L!), transformSection(L!), ...cfxSections(L!, schedule));
   else if (ctx === 'folder') parts.push(folderSection(L as FolderLayer), transformSection(L!));
@@ -332,6 +337,30 @@ function recorderSection() {
   ], { id: 'recorder', startCollapsed: true });
 }
 
+/** The Library's pictures (alphas and decals) in the floating picker, by group. */
+export function pickLibraryPicture(anchor: HTMLElement, onPick: (id: string) => void, current?: string | null, title = 'Pictures') {
+  const items: PickItem[] = [...(library.index?.alphas || []).map((a) => ({ id: a.id, name: a.name, group: 'Alphas', thumb: api.libUrl(a.path), icon: 'alpha' })),
+    ...(library.index?.decals || []).map((a) => ({ id: a.id, name: a.name, group: 'Decals', thumb: api.libUrl(a.path), icon: 'decal' }))];
+  openPicker(anchor, { title, items, current: current ?? null, onPick, tabs: true, groups: ['Alphas', 'Decals'], empty: 'No pictures yet. Put them in <span class="mono">Library\\Custom Imports\\Alphas</span> or <span class="mono">Decals</span>.' });
+}
+/**
+ * A picture slot like a material's map slots: its thumbnail and name; click it to pick another from the Library (a
+ * floating panel), × takes the picture away. Drops of Library pictures land on it too.
+ */
+export function pictureSlot(o: { url?: string | null; name?: string; sub?: string; current?: string | null; onPick: (id: string) => void; onClear?: () => void; title?: string; empty?: string; extra?: HTMLElement | null }) {
+  const has = !!o.url;
+  const clear = has && o.onClear ? iconBtn('close', 'Take the picture away', () => o.onClear!()) : null;
+  const slot = h('div.slot.pick' + (has ? '' : '.empty'), { role: 'button', tabindex: 0, title: (o.title || 'Click to pick a picture from the Library') + ' · drop one from the shelf' },
+    h('span.slot-thumb.checker', {}, has ? h('img', { src: o.url!, alt: '' }) : h('span', { html: icon('srcImage', 16) })),
+    h('div.slot-text', {}, h('div.slot-name', { text: has ? o.name || 'Picture' : o.empty || 'No picture' }), h('div.slot-sub', { text: o.sub || (has ? 'Click to change' : 'Click to pick one from the Library') })),
+    h('div.row.tight', {}, o.extra || '', clear || '', h('span.slot-more', { html: icon('chevronDown', 11) })));
+  const open = (e: Event) => { if ((e.target as HTMLElement).closest('button')) return; pickLibraryPicture(slot, o.onPick, o.current); };
+  slot.addEventListener('click', open); slot.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(e); } });
+  slot.addEventListener('dragover', (e) => { if (e.dataTransfer?.types.includes(ASSET_MIME)) { e.preventDefault(); slot.classList.add('drop'); } });
+  slot.addEventListener('dragleave', () => slot.classList.remove('drop'));
+  slot.addEventListener('drop', (e) => { slot.classList.remove('drop'); const id = e.dataTransfer?.getData(ASSET_MIME) || ''; if ([...(library.index?.alphas || []), ...(library.index?.decals || [])].some((x) => x.id === id)) { e.preventDefault(); e.stopPropagation(); o.onPick(id); } });
+  return slot;
+}
 export function alphaGrid(onPick: (id: string) => void, activeId?: string | null) {
   const items = [...(library.index?.alphas || []), ...(library.index?.decals || [])];
   if (!items.length) return note('Put grayscale brush shapes in <span class="mono">Library\\Custom Imports\\Alphas</span>.', 'dim');
@@ -343,16 +372,18 @@ function alphaSection() {
   const B = S.brush; const a = B.alpha; const pb = a?.proc;
   if (pb && alphaTab === 'images') alphaTab = pb.kind === 'stamp' ? 'stamps' : 'proc';
   const kindName = pb ? (pb.kind === 'stamp' ? 'Height stamp' : 'Procedural') + (B.stamp ? ' · one per click' : '') + ' · gear for settings' : a ? 'Stamp follows the surface' : 'Pick a shape below or drop one from the shelf';
-  const slot = h('div.slot' + (a ? '' : '.empty'), { title: 'Drop an alpha or decal from the shelf here' },
+  const pickImg = (id: string) => { const im = [...(library.index?.alphas || []), ...(library.index?.decals || [])].find((x) => x.id === id); if (im) C.setBrushAlpha(im, id.startsWith('decal') ? 'decal' : 'alpha'); };
+  const slot = h('div.slot.pick' + (a ? '' : '.empty'), { role: 'button', tabindex: 0, title: 'Click to pick a shape from the Library · drop an alpha or decal from the shelf here' },
     h('span.slot-thumb', {}, a ? h('img', { src: displayUrl(a.url), alt: '' }) : h('span.round-dot')),
     h('div.slot-text', {}, h('div.slot-name', { text: a ? a.name : 'Round (soft edge)' }), h('div.slot-sub', { text: kindName })),
-    h('div.row.tight', {}, pb ? procGear() : '', a ? iconBtn('close', 'Back to the round brush', () => C.setBrushAlpha(null)) : ''));
+    h('div.row.tight', {}, pb ? procGear() : '', a ? iconBtn('close', 'Back to the round brush', () => C.setBrushAlpha(null)) : '', h('span.slot-more', { html: icon('chevronDown', 11) })));
+  slot.addEventListener('click', (e) => { if ((e.target as HTMLElement).closest('button')) return; pickLibraryPicture(slot, pickImg, a?.id, 'Brush shape'); });
   slot.addEventListener('dragover', (e) => { if (e.dataTransfer?.types.includes(ASSET_MIME)) { e.preventDefault(); slot.classList.add('drop'); } });
   slot.addEventListener('dragleave', () => slot.classList.remove('drop'));
   slot.addEventListener('drop', (e) => { slot.classList.remove('drop'); const id = e.dataTransfer?.getData(ASSET_MIME) || ''; const im = [...(library.index?.alphas || []), ...(library.index?.decals || [])].find((x) => x.id === id); if (im) { e.preventDefault(); C.setBrushAlpha(im, id.startsWith('decal') ? 'decal' : 'alpha'); } });
   const tabs = seg([{ v: 'images', l: 'Images', title: 'Alphas and decals from the Library' }, { v: 'proc', l: 'Procedural', title: 'Shapes, noise and scratches drawn from settings (orange gear)' }, { v: 'stamps', l: 'Stamps', title: 'Raised or sunk detail painted into Height: rivets, bolts, screws, dents, panels' }], () => alphaTab, (v) => { alphaTab = v; render(); });
   const list = alphaTab === 'images'
-    ? alphaGrid((id) => { const im = [...(library.index?.alphas || []), ...(library.index?.decals || [])].find((x) => x.id === id); if (im) C.setBrushAlpha(im, id.startsWith('decal') ? 'decal' : 'alpha'); }, a?.id)
+    ? note('Click the shape above to pick a picture from the Library.', 'dim')
     : procGrid(alphaTab === 'stamps' ? ['stamp'] : ['shape', 'noise', 'scratch']);
   const stampRow = a ? toggleRow('Stamp mode: one per click', () => B.stamp, (v) => { B.stamp = v; bus.emit('brush'); }, 'Each click places one stamp; drag while the button is down to size and turn it') : null;
   return section('Alpha', [slot, stampRow, tabs, list], { id: 'alpha' });
@@ -457,16 +488,7 @@ function toolSection() {
       keyRows([['Alt+click', 'point: curve / corner'], ['Ctrl+click', 'delete a point'], ['Delete', 'point under the cursor, else the last'], ['Shift+drag', 'the line: move the whole path'], ['Enter', 'finish'], ['Esc', 'let go']]));
     kids.push(h('div.row.between', {}, sub('Paths'), live ? helpTip(howTo, 'Path tool', 'How to use') : null),
       !live ? note('Select a paint layer, a fill layer or a mask to draw paths on it.', 'dim') : null,
-      list.length ? h('div.pathlist', {}, ...list.map((ps, i) => h('div.path-it.pi' + (ps === pathEdit.ps ? '.on' : ''), { onclick: () => selectPath(ps === pathEdit.ps ? null : ps) },
-        h('button.eye', { type: 'button', title: ps.visible ? 'Hide' : 'Show', html: icon(ps.visible ? 'eye' : 'eyeOff', 13), onclick: (e: MouseEvent) => { e.stopPropagation(); if (e.altKey) { const ps0 = layerPaths(); const only = ps0.every((x) => x.visible === (x === ps)); for (const x of ps0) if (x.visible !== (only ? true : x === ps)) togglePathVisible(x); } else togglePathVisible(ps); } }),
-        h('span.path-sw', { style: { background: ps.opts.erase ? 'repeating-linear-gradient(45deg,#555 0 3px,#222 3px 6px)' : onMask ? `rgb(${Math.round((ps.brush.maskValue ?? 1) * 255)},${Math.round((ps.brush.maskValue ?? 1) * 255)},${Math.round((ps.brush.maskValue ?? 1) * 255)})` : ps.ch.color.on ? ps.ch.color.v : '#666' } }),
-        h('span.path-ic', { html: icon(PATH_MODES.find((m) => m.v === modeOf(ps as any))?.icon || 'path', 14), title: PATH_MODES.find((m) => m.v === modeOf(ps as any))?.l }),
-        h('span.path-n', { text: ((ps as any).text ? '“' + (ps as any).text.text.slice(0, 14) + '”' : `Path ${i + 1}`) + (ps.opts.erase ? ' (erase)' : '') + (ps.opts.closed ? ' · closed' : '') }), h('span.dim', { text: `${ps.anchors.length} pts` }),
-        h('button.ib.mini', { type: 'button', title: 'Bake this path (it stops being editable)', html: icon('bake', 13), onclick: (e: MouseEvent) => { e.stopPropagation(); bakeAnyPaths([ps]); } }),
-        h('button.ib.mini', { type: 'button', title: 'Delete path', html: icon('trash', 13), onclick: (e: MouseEvent) => { e.stopPropagation(); deletePath(ps); } })))) : null,
-      list.length ? h('div.row', {}, btn('Bake all paths', () => bakeAnyPaths([...list]), 'small', 'Turns the live paths into ordinary paint, keeping what you erased')) : null,
-      h('div.row.between', {}, h('span.path-count.dim', { text: pathCount() }), h('div.row', {}, btn('Remove last', removeLastPathPoint, 'small'),
-        btn(pathEdit.ps ? 'Delete path' : 'Clear', clearOrDeletePath, 'small'), btn(pathEdit.ps ? 'Done (Enter)' : 'New path', () => finishPath(), 'small primary'))),
+      live ? note('Your paths are in the list at the top left of the 3D view: click one to edit it, its buttons bake or delete it.', 'dim') : null,
       ...arcControls(), ...sliceControls(),
       ...pathModeControls(),
       ...pathLook());
@@ -741,7 +763,7 @@ function polySection() {
       'Quick mask: the faces you fill become white in a black mask on the selected layer (made for you), so the layer shows only there')),
     seg([{ v: 'click', l: 'Click', icon: 'sClick', title: 'Click or drag over faces' }, { v: 'rect', l: 'Rectangle', icon: 'sRect', title: 'Drag a rectangle: every face inside is filled' }, { v: 'lasso', l: 'Lasso', icon: 'sLasso', title: 'Draw a shape: every face inside is filled' }], () => S.poly.shape, (v) => { S.poly.shape = v; renderTool(); bus.emit('brush'); }, 'Select'),
     S.poly.shape !== 'click' ? toggleRow('Only faces you can see', () => S.poly.visibleOnly, (v) => { S.poly.visibleOnly = v; }, 'Off: faces hidden behind others are filled too') : null,
-    S.poly.shape === 'click' ? seg(POLY_MODES.map((m) => ({ v: m.v, l: m.l, icon: m.icon, title: m.t })), () => S.poly.mode, (v) => { S.poly.mode = v; renderTool(); bus.emit('brush'); }) : null,
+    S.poly.shape === 'click' ? selectRow('Select', POLY_MODES.map((m) => ({ v: m.v, l: m.l })), () => S.poly.mode, (v) => { S.poly.mode = v; renderTool(); bus.emit('brush'); }, POLY_MODES.map((m) => `${m.l}: ${m.t}`).join('\n')) : null,
     S.poly.mode === 'face' ? slider({ label: 'Edge angle', min: 1, max: 90, step: 1, def: S0.poly.angle, get: () => S.poly.angle, set: (v) => (S.poly.angle = v), fmt: (v) => v + '°', title: 'How sharp an edge must be to stop the fill' }) : null];
 }
 
@@ -789,6 +811,12 @@ export function chanControl(ch: Exclude<Ch, 'normal'>, src: { on: boolean; v: an
     for (const k of keys) S.ch[k].on = only ? true : k === ch; rerenderAll(); bus.emit('brush-material');
   });
   return row;
+}
+/** A paint layer's own brush material (each paint layer keeps the material it is painted with, like a fill layer's). */
+function layerBrushSection(L: Layer) {
+  const sec = paintMaterialSection(); const t = sec.querySelector('.sec-h span'); if (t) t.textContent = 'Brush material';
+  sec.querySelector('.sec-b')?.prepend(note(`What the brush paints on <b>${esc(L.name)}</b>. Each paint layer keeps its own: select another and its material comes back.`, 'dim'));
+  return sec;
 }
 function paintMaterialSection() {
   const mats = h('div.presets', {}, ...PRESETS.map((p) => {
@@ -1021,8 +1049,9 @@ function effectSections(L: Layer, e: MaskEffect): HTMLElement[] {
       if (kind === 'toggle') { kids.push(toggleRow(c.label, () => !!p[c.k], (v) => { edit(c.k)(); p[c.k] = v; commitParamEdit(); gchg(); render(); }, c.title || '')); continue; }
       if (kind === 'alpha') {
         const imgs = [...(library.index?.alphas || []), ...(library.index?.decals || [])];
-        kids.push(h('div.slot' + (p.tImgUrl ? '' : '.empty'), {}, h('span.slot-thumb', {}, p.tImgUrl ? h('img', { src: p.tImgUrl, alt: '' }) : ''), h('div.slot-text', {}, h('div.slot-name', { text: p.tImgName || 'No image' }), h('div.slot-sub', { text: 'Pick a shape below: white is the tile' }))));
-        kids.push(alphaGrid((id) => { const im = imgs.find((x) => x.id === id)!; editLayer(L, 'tile image'); Object.assign(p, { tImgId: im.id, tImgUrl: api.libUrl(im.path), tImgName: im.name }); commitParamEdit(); gchg(); render(); }, p.tImgId));
+        kids.push(pictureSlot({ url: p.tImgUrl, name: p.tImgName, current: p.tImgId, empty: 'No image', sub: p.tImgUrl ? 'White is the tile · click to change' : 'Click to pick a shape: white is the tile',
+          onPick: (id) => { const im = imgs.find((x) => x.id === id); if (!im) return; editLayer(L, 'tile image'); Object.assign(p, { tImgId: im.id, tImgUrl: api.libUrl(im.path), tImgName: im.name }); commitParamEdit(); gchg(); render(); },
+          onClear: () => { editLayer(L, 'tile image'); delete p.tImgId; delete p.tImgUrl; delete p.tImgName; commitParamEdit(); gchg(); render(); } }));
         continue;
       }
       // sliders that reveal other controls (e.g. wobble → wobble scale) refresh the panel when let go
@@ -1044,8 +1073,9 @@ function effectSections(L: Layer, e: MaskEffect): HTMLElement[] {
         kids.push(note(({ 1: 'The result shows only where the input is white.', 2: 'Edge-based generators (wear, edges, dirt) read the input instead of the baked curvature: gray is flat, white an edge.', 3: 'The input is added on top (the lighter of the two).', 4: 'The result is removed where the input is white.' } as any)[+(p.inMode ?? 1)], 'dim'));
         if (p.inSrc === 'img') {
           const imgs = [...(library.index?.alphas || []), ...(library.index?.decals || [])];
-          kids.push(h('div.slot' + (p.inImgUrl ? '' : '.empty'), {}, h('span.slot-thumb', {}, p.inImgUrl ? h('img', { src: p.inImgUrl, alt: '' }) : ''), h('div.slot-text', {}, h('div.slot-name', { text: p.inImgName || 'No picture' }), h('div.slot-sub', { text: 'Pick one below' }))));
-          kids.push(alphaGrid((id) => { const im = imgs.find((x) => x.id === id)!; editLayer(L, 'input picture'); Object.assign(p, { inImgId: im.id, inImgUrl: api.libUrl(im.path), inImgName: im.name }); commitParamEdit(); e.srcDirty = true; gchg(); render(); }, p.inImgId));
+          kids.push(pictureSlot({ url: p.inImgUrl, name: p.inImgName, current: p.inImgId,
+            onPick: (id) => { const im = imgs.find((x) => x.id === id); if (!im) return; editLayer(L, 'input picture'); Object.assign(p, { inImgId: im.id, inImgUrl: api.libUrl(im.path), inImgName: im.name }); commitParamEdit(); e.srcDirty = true; gchg(); render(); },
+            onClear: () => { editLayer(L, 'input picture'); delete p.inImgId; delete p.inImgUrl; delete p.inImgName; commitParamEdit(); e.srcDirty = true; gchg(); render(); } }));
           kids.push(S1('Tiling', { min: 0.25, max: 32, step: 0.01, curve: 'log', def: 1, get: () => p.inScale ?? 1, set: (v: number) => { p.inScale = v; e.srcDirty = true; }, fmt: (v: number) => v.toFixed(2) + '×' }));
         }
         kids.push(S1('Input contrast', { min: 0, max: 8, step: 0.01, def: 1, get: () => p.inContrast ?? 1, set: (v: number) => { p.inContrast = v; e.srcDirty = true; }, fmt: (v: number) => v.toFixed(2) }),

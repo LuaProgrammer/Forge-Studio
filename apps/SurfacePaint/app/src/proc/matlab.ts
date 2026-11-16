@@ -20,6 +20,7 @@ import { passMat } from '../gl/shaders';
 import { requestRender } from '../core/core';
 import { api } from '../io/api';
 import { library, loadLibrary, matThumb } from '../io/library';
+import { openPicker } from '../library/assetpicker';
 import { assetMeta, setAssetMeta } from '../library/shelf';
 import { ASSET_MIME } from '../layers/layerspanel';
 import { renderOverride, makeBrushRing, placeBrushRing } from '../viewport/viewport';
@@ -876,6 +877,23 @@ function pickLibMaterial(pick: (id: string) => void, anchor: HTMLElement | null 
 // ---------------------------------------------------------------- properties
 /** Where a group of settings lives, so one of them can be exposed in the Settings panel. */
 type XCtx = { uid: number; node?: number; gen?: boolean };
+/**
+ * A procedural material as a slot (like a fill layer's material slot): its picture, name and kind. Click it to pick
+ * another in the floating material picker (with pictures, grouped like the Assets panel).
+ */
+export function procMaterialSlot(get: () => string, set: (id: string) => void, label = 'Material'): HTMLElement {
+  const id = get() || PROC_DEFS[0]?.id; const d = PROC_DEFS.find((x) => x.id === id);
+  const thumbOf = (pid: string) => matThumb(library.index?.materials.find((m) => m.id === 'mat:proc/' + pid) as any) || null;
+  const tu = d ? thumbOf(d.id) : null;
+  const slot = h('div.slot.mat.pick', { role: 'button', tabindex: 0, title: 'Click to pick another material' },
+    h('span.slot-thumb', {}, tu ? h('img', { src: tu, alt: '' }) : h('span', { html: icon('sphere', 18) })),
+    h('div.slot-text', {}, h('div.slot-name', { text: d?.name || 'Material' }), h('div.slot-sub', { text: d ? 'Procedural · ' + d.group : 'Click to pick one' })),
+    h('span.slot-more', { html: icon('chevronDown', 11) }));
+  const open = () => openPicker(slot, { title: label, current: id, tabs: true,
+    items: PROC_DEFS.map((x) => ({ id: x.id, name: x.name, group: x.group, thumb: thumbOf(x.id), icon: 'sphere', title: x.desc })), onPick: (v) => set(v) });
+  slot.addEventListener('click', open); slot.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } });
+  return h('div.ml-matslot', {}, h('div.ml-sub', { text: label }), slot);
+}
 function controls(ps: PSpec[], obj: Record<string, any>, after?: () => void, structural = false, xc?: XCtx): HTMLElement[] {
   const out: HTMLElement[] = []; let group = '';
   const shown = () => ps.map((x) => (!x.show || x.show(obj) ? 1 : 0)).join('');
@@ -895,6 +913,7 @@ function controls(ps: PSpec[], obj: Record<string, any>, after?: () => void, str
     else if (s.kind === 'color') out.push(colorRow(s.label, get, set, { def: s.def, title: s.title }));
     else if (s.kind === 'bool') out.push(toggleRow(s.label, () => !!get(), set, s.title));
     else if (s.kind === 'text') out.push(textRow(s.label, () => String(get() ?? ''), set, s.title, String(s.def ?? '')));
+    else if (s.kind === 'select' && s.k === 'procId') out.push(procMaterialSlot(() => get(), (v) => set(v), s.label));
     else if (s.kind === 'select') out.push(selectRow(s.label, s.opts!, () => get(), (v) => set(typeof s.def === 'number' ? +v : v), s.title));
     else if (s.kind === 'stops') out.push(stopsEditor(obj, s.k));
     else if (s.kind === 'ref') out.push(...refPicker(obj, s.k, s.k === 'of' ? null : 'pattern', s.label, s.title));
@@ -1175,7 +1194,7 @@ function renderPropsMain() {
     kids.push(...controls(ps, L.p, undefined, L.type === 'material', { uid: L.uid }));
     if (L.type === 'material' && L.p.src === 'proc') {
       const opts = PROC_DEFS.map((x) => ({ v: x.id, l: x.name }));
-      kids.push(selectRow('Material', opts, () => L.p.procId || PROC_DEFS[0].id, (v) => { touch(); L.p.procId = v; L.p.procParams = {}; changed(); renderProps(); renderLayers(); }));
+      void opts; kids.push(procMaterialSlot(() => L.p.procId || PROC_DEFS[0].id, (v) => { touch(); L.p.procId = v; L.p.procParams = {}; changed(); renderProps(); renderLayers(); }));
       const pd = PROC_DEFS.find((x) => x.id === (L.p.procId || PROC_DEFS[0].id));
       if (pd) {
         const pp = L.p.procParams || (L.p.procParams = {});

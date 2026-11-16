@@ -1,3 +1,4 @@
+import { meshThumb } from './meshthumbs';
 import { BRAND, logoImg } from '../brand';
 // Larger dialogs: new project, open project, export, crash recovery, help.
 import { thumbnailPrefs } from '../library/previewmodelsui';
@@ -108,15 +109,20 @@ export async function newProjectForm(): Promise<{ el: HTMLElement; create: () =>
       h('span'), camIn,
     ));
   adv.addEventListener('toggle', () => { try { localStorage.setItem('sp.newproj.open', (adv as HTMLDetailsElement).open ? '1' : '0'); } catch { /* */ } });
-  const item = (p: { path: string; name: string; sub: string }, icon_ = 'cube') => h('button.np-item', { type: 'button', 'data-path': p.path, title: p.path, onclick: () => choose(p.path), ondblclick: () => { choose(p.path); F.onPick(); } },
-    h('span.np-ic', { html: icon(icon_, 18) }), h('span.np-n', { text: p.name }), h('span.np-s', { text: p.sub }));
+  // models as cards with a little picture of each (drawn in the background, kept for next time); recent first
+  const item = (p: { path: string; name: string; sub: string; mtime?: number }, icon_ = 'cube') => {
+    const pic = h('span.np-pic', { html: icon(icon_, 26) });
+    const url = meshThumb(p.path, p.mtime || 0, (u) => { if (u) pic.replaceChildren(h('img', { src: u, alt: '' })); else pic.classList.add('none'); });
+    if (url) pic.replaceChildren(h('img', { src: url, alt: '' }));
+    return h('button.np-item.np-card', { type: 'button', 'data-path': p.path, title: p.path, onclick: () => choose(p.path), ondblclick: () => { choose(p.path); F.onPick(); } },
+      pic, h('span.np-n', { text: p.name }), h('span.np-s', { text: p.sub }));
+  };
+  const recent = models.recent.filter((p) => !models.presets.some((x) => x.path === p));
+  const group = (title: string, cards: HTMLElement[]) => (cards.length ? [h('div.np-h', { text: title }), h('div.np-cards', {}, ...cards)] : []);
   const list = h('div.np-list', {},
-    models.presets.length ? h('div.np-h', { text: 'Model presets' }) : null,
-    ...models.presets.map((p) => item({ path: p.path, name: p.name.replace(/\.[^.]+$/, ''), sub: `${p.name.split('.').pop()!.toUpperCase()} · ${fmtBytes(p.size)}` }, 'sphere')),
-    models.recent.length ? h('div.np-h', { text: 'Recent' }) : null,
-    ...models.recent.map((p) => item({ path: p, name: p.split(/[\\/]/).pop()!, sub: p })),
-    models.files.length ? h('div.np-h', { text: 'Models folder' }) : null,
-    ...models.files.map((f) => item({ path: f.path, name: f.name, sub: fmtAgo(f.mtime * 1000) })),
+    ...group('Recent', recent.map((p) => item({ path: p, name: p.split(/[\\/]/).pop()!.replace(/\.[^.]+$/, ''), sub: (p.split('.').pop() || '').toUpperCase() }))),
+    ...group('Model presets', models.presets.map((p) => item({ path: p.path, name: p.name.replace(/\.[^.]+$/, ''), sub: `${p.name.split('.').pop()!.toUpperCase()} · ${fmtBytes(p.size)}`, mtime: p.mtime }, 'sphere'))),
+    ...group('Models folder', models.files.map((f) => item({ path: f.path, name: f.name.replace(/\.[^.]+$/, ''), sub: fmtAgo(f.mtime * 1000), mtime: f.mtime }))),
     !models.presets.length && !models.recent.length && !models.files.length ? h('p.note', { html: 'Put meshes in <span class="mono">Model Presets For texture tests</span> to see them here, or press Select.' }) : null);
   const body = h('div.form.np', {},
     h('div.np-grid', {},
@@ -124,7 +130,7 @@ export async function newProjectForm(): Promise<{ el: HTMLElement; create: () =>
       h('span.np-l', { text: 'File' }), h('div.row', {}, fileLabel, select),
     ),
     list, fileIn,
-    h('div.np-sec', { text: 'Project settings' }),
+    h('div.np-sec', {}, h('span', { text: 'Project settings' })),
     h('div.np-grid', {},
       h('span.np-l', { text: 'Document resolution' }), res,
       h('span.np-l', { text: 'Normal map format' }), nfmt,

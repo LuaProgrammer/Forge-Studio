@@ -609,6 +609,8 @@ export function decalFromSmart(o: any, pairs: Map<string, string>): Decal | null
 function restore(d: Decal, json: string) { if (!json) return; const o = JSON.parse(json); const id = d.id; Object.assign(d, decalFromJSON(o), { id }); d._wrap = undefined; }
 export const decalOwner = (d: Decal): Layer | undefined => decalHomeOf(d)?.L;
 
+/** Select a decal without telling anyone (the layer's Properties showing its decal layer's decal). */
+export function selectDecalQuiet(d: Decal | null) { if (DEC.sel === d) return; commitDecalEdit(); DEC.sel = d; DEC.layer = d ? decalOwner(d) || null : null; requestRender(); }
 export function selectDecal(d: Decal | null) {
   if (DEC.sel === d) return;
   commitDecalEdit();

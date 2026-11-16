@@ -21,6 +21,7 @@ import { Topo, Island, buildTopo, densities, measure, charts, edgeKey, welded, u
 import * as OP from './ops';
 import { commitUV, takeBase, dropBase, hasBase, baseInfo } from './remap';
 import { busy } from '../ui/progress';
+import { boxDraggerSvg } from '../ui/boxdrag';
 import { ROT_CURSOR, showRotBadge, hideRotBadge, inRotZone } from '../ui/rotbadge';
 import { triStretch, meanStretch, arap, circleInit, openingCut, stretchCut, rectify, sharpSeams, partSeams, tubeCuts, cutGraph } from './solve';
 import { fans, edgeLoop } from './loops';
@@ -660,8 +661,7 @@ function drawBox() {
   const b = selBox(live || M.model.uv); if (!b) return;
   const pts4 = [[b.x0, b.y0], [b.x1, b.y0], [b.x1, b.y1], [b.x0, b.y1]].map(([u, v]) => uvToScreen(u, v)!).filter(Boolean);
   if (pts4.length < 4) return;
-  add('polygon', { points: pts4.map((p) => `${p.x},${p.y}`).join(' '), class: 'uve-box' });
-  pts4.forEach((p, i) => add('rect', { x: p.x - 5, y: p.y - 5, width: 10, height: 10, class: 'uve-h', 'data-h': 'c' + i }));
+  svg.insertAdjacentHTML('beforeend', boxDraggerSvg(pts4, { ids: ['c0', 'c1', 'c2', 'c3'] }));
 }
 /** A corner handle (scale), the zone just outside a corner (rotate), or nothing. */
 function handleAt(x: number, y: number): string | null {

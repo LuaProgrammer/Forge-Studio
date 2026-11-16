@@ -71,7 +71,6 @@ import * as C from './commands';
 import { hiddenParts, setParts, setAllParts, invertParts } from '../layers/geomask';
 
 const TOOLS: { id: ToolId; icon: string; label: string; keys: string }[] = [
-  { id: 'select', icon: 'sLasso', label: 'Select: rectangle, lasso, island or magic wand; painting stays inside the selection', keys: 'S' },
   { id: 'brush', icon: 'brush', label: 'Paint', keys: '1 or B' }, { id: 'eraser', icon: 'eraser', label: 'Eraser', keys: '2 or E' },
   { id: 'path', icon: 'path', label: 'Path', keys: '3 or P' }, { id: 'poly', icon: 'poly', label: 'Polygon fill', keys: '4 or G' },
   { id: 'decal', icon: 'decal', label: 'Decals and text', keys: '5 or D' }, { id: 'sun', icon: 'sun', label: 'Sun light: click where the sun should shine', keys: '6 or U' }, { id: 'geo', icon: 'geomask', label: 'Geometry mask', keys: '7 or K' },
@@ -442,7 +441,8 @@ function buildToolprops(el: HTMLElement) {
         slider({ label: 'Start opacity', min: 0, max: 100, step: 1, compact: true, def: S0.grad.from, get: () => S.grad.from, set: (v) => { S.grad.from = v; updateGradient(); }, fmt: (v) => v + '%' }),
         slider({ label: 'End opacity', min: 0, max: 100, step: 1, compact: true, def: S0.grad.to, get: () => S.grad.to, set: (v) => { S.grad.to = v; updateGradient(); }, fmt: (v) => v + '%' }));
     } else if (S.tool === 'poly') {
-      el.append(seg(POLY_MODES.map((m) => ({ v: m.v, l: m.l, icon: m.icon, title: m.t })), () => S.poly.mode, (v) => { S.poly.mode = v; buildToolprops(el); bus.emit('layer-props'); }));
+      { const sel = h('select.sel.tp-sel', { title: 'What a click fills', 'aria-label': 'Fill selector' }, ...POLY_MODES.map((m) => h('option', { value: m.v, text: m.l, title: m.t, selected: S.poly.mode === m.v ? '' : undefined }))) as HTMLSelectElement;
+        sel.addEventListener('change', () => { S.poly.mode = sel.value as any; buildToolprops(el); bus.emit('layer-props'); }); el.append(sel); }
       if (S.poly.mode === 'face') el.append(slider({ label: 'Edge angle', min: 1, max: 90, step: 1, compact: true, def: S0.poly.angle, get: () => S.poly.angle, set: (v) => (S.poly.angle = v), fmt: (v) => v + '°' }));
       const wb = h('button.btn.small' + (S.disp.wire ? '.on' : ''), { type: 'button', 'aria-pressed': String(S.disp.wire), title: 'Show the mesh wireframe in the 3D view and UV lines in the 2D view (W)', html: icon('grid', 14) + '<span>Wireframe</span>' });
       wb.addEventListener('click', () => { C.setWireframe(!S.disp.wire); });
@@ -489,7 +489,7 @@ function buildToolprops(el: HTMLElement) {
         h('span.dim.tp-hint', { text: 'Shift adds · Ctrl takes away · painting stays inside' }));
     } else el.append(h('span.dim', { text: 'Click the model to pick up its material.' }));
     el.appendChild(h('div.grow'));
-    if (S.tool === 'path') el.append(h('button.btn.small', { type: 'button', text: pathEdit.ps ? 'Delete path' : 'Clear', onclick: clearOrDeletePath }), h('button.btn.small.primary', { type: 'button', text: pathEdit.ps ? 'Done (Enter)' : 'New path', onclick: () => finishPath() }), h('div.sep'));
+    if (S.tool === 'path' && pathEdit.ps) el.append(h('button.btn.small.primary', { type: 'button', text: 'Done (Enter)', onclick: () => finishPath() }), h('div.sep'));
   }
   toolbarRight(el);
 }
@@ -876,7 +876,7 @@ function setupShortcuts(canvas: HTMLCanvasElement) {
     { id: 'layer.hide', label: 'Show / hide layer', group: 'Layers', keys: ['H'], run: () => C.toggleSelectedVisible(), when: paint },
     { id: 'layer.delete', label: 'Delete layer', group: 'Layers', keys: ['Delete'], run: () => C.deleteSelected(), when: () => paint() && S.tool !== 'path' && S.tool !== 'decal' },
     tool('brush', 'Paint', ['1', 'B']), tool('eraser', 'Eraser', ['2', 'E']), tool('path', 'Path', ['3', 'P']), tool('poly', 'Polygon fill', ['4', 'G']),
-    tool('decal', 'Decals and text', ['5']), tool('sun', 'Sun light', ['6', 'U']), tool('geo', 'Geometry mask', ['7', 'K']), tool('picker', 'Material picker', ['I']), tool('select', 'Select', ['S']),
+    tool('decal', 'Decals and text', ['5']), tool('sun', 'Sun light', ['6', 'U']), tool('geo', 'Geometry mask', ['7', 'K']), tool('picker', 'Material picker', ['I']),
     tool('stencil', 'Projection', ['8', 'J']), tool('clone', 'Clone', ['9', 'O']), tool('smudge', 'Smudge', ['0', 'N']), tool('particle', 'Particle brush', ['Q']), tool('gradient', 'Gradient', ['T']), tool('hide', 'Hide parts', ['Y']), tool('cfill', 'Fill by color', ['V']),
     { id: 'view.showparts', label: 'Show hidden parts', group: 'View', keys: ['Alt+H'], run: () => showAllParts(), when: paint },
     { id: 'brush.smaller', label: 'Brush smaller', group: 'Tools', keys: ['['], run: () => { S.brush.size = clamp(Math.round(S.brush.size / 1.15), 2, 400); refreshWidgets(); } },

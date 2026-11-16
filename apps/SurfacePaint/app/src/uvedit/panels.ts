@@ -53,7 +53,7 @@ function applyButton() {
 }
 
 // ---------------------------------------------------------------- right: UV tools
-export const toolsEl = h('div.uvp');
+export const toolsEl = h('div.dock-body.uvp');
 function renderTools() {
   const sc = toolsEl.scrollTop; toolsEl.innerHTML = '';
   if (!UVE.on || !M.model) { toolsEl.append(h('div.empty', {}, note('Open <b>UV Editing</b> from its tab or the 2D view’s <b>Edit UVs</b> button.', 'dim'))); return; }
@@ -121,7 +121,7 @@ function renderTools() {
 }
 
 // ---------------------------------------------------------------- left: UV status
-export const infoEl = h('div.uvp');
+export const infoEl = h('div.dock-body.uvp');
 function legendBar(stops: number[][], l: string, r: string) {
   const css = stops.map((s, i) => `rgb(${s.map((v) => Math.round(v * 255)).join(',')}) ${Math.round((i / (stops.length - 1)) * 100)}%`).join(',');
   return h('div.uvc-bar', {}, h('span', { text: l }), h('i', { style: { background: `linear-gradient(90deg, ${css})` } }), h('span', { text: r }));

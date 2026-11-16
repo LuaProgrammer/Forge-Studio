@@ -1,3 +1,4 @@
+import { brushMaterialOf } from '../painting/layerbrush';
 import { PREFS } from '../core/prefs';
 import { snapshotsToZip, snapshotsFromZip } from './snapshots';
 import { extSave, extLoad } from '../core/projext';
@@ -97,6 +98,7 @@ export async function buildProjectZip(o: { snapshots?: boolean } = {}): Promise<
     };
     const decs = L.type === 'paint' ? ((L as any).decals as Decal[] | undefined) : undefined;
     if (decs?.length) meta.decals = decs.map(decOut);
+    if (L.type === 'paint' && !(L as any).decalLayer) { const bc = brushMaterialOf(L); if (bc) meta.brushCh = bc; }
     if ((L as any).decalLayer) meta.decalLayer = true; if ((L as any).decalSub) meta.decalSub = true; if ((L as any).fxDecal === false) meta.fxDecal = false;
     if (L.type === 'folder') { meta.open = L.open; meta.passthrough = L.passthrough; meta.children = []; for (const C of L.children) meta.children.push(await ser(C)); }
     if (L.mask) {
@@ -271,6 +273,7 @@ async function openProjectBlobNow(blob: Blob, projectName: string | null) {
       for (const k in meta.files || {}) { if (!(Pl.rt as any)[k]) (Pl.rt as any)[k] = layerRT(k); await loadInto(zip, meta.files[k], (Pl.rt as any)[k], k === 'height' ? 3 : 0); }
       if (meta.paths?.length) Pl.paths = await pathsIn(meta.paths);
       if (meta.decals?.length) (Pl as any).decals = await decIn(meta.decals);
+      if (meta.brushCh) (Pl as any).brushCh = meta.brushCh;
       if (meta.decalLayer) (Pl as any).decalLayer = true; if (meta.decalSub) (Pl as any).decalSub = true; if (meta.fxDecal === false) (Pl as any).fxDecal = false;
       L = Pl;
     }

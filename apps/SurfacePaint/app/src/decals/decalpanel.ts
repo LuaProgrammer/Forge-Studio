@@ -9,6 +9,7 @@ import { decalMaps } from './decals';
 import { moveDecalTo } from './decals';
 import { allLayers } from '../core/state';
 import { decalChans, DECAL_CH, DECAL_STYLES, type ChanSrc, type DecalChan } from './decals';
+import { isDecalLayer } from './decals';
 import { DEC, DEC0, Decal, DecalSrc, DecalTile, TextStyle, defaultText, currentDecalHome, selectDecal, decalEdit, commitDecalEdit, deleteDecal, toggleDecalVisible, decalPicture, decalAspect, tileOf, angleOf, setAngle } from './decals';
 import { bakePaths } from '../paths/paths';
 import { BASE_FONTS, FONTS, loadFontList, ensureFont } from '../core/fonts';
@@ -18,7 +19,7 @@ import { bus, h, esc } from '../util';
 import { slider, colorRow, toggleRow, seg, section, iconBtn, btn, note, sub, selectRow, helpTip, showMenuBeside } from '../ui/widgets';
 import { icon } from '../ui/icons';
 import * as C from '../ui/commands';
-import { chanControl, alphaGrid, channelTargets, pickAnyImage, droppedImage, type ChannelImage } from '../ui/properties';
+import { chanControl, pictureSlot, alphaGrid, channelTargets, pickAnyImage, droppedImage, type ChannelImage } from '../ui/properties';
 import { CH_DOT, CH_LABEL, type Ch } from '../core/state';
 import { ASSET_MIME } from '../layers/layerspanel';
 import { richEditor } from './richtext';
@@ -144,9 +145,9 @@ export function decalSections(rerender: () => void): HTMLElement[] {
   }, true, rerender);
   const kids: (HTMLElement | null)[] = [seg([{ v: 'image', l: 'Image', icon: 'decal' }, { v: 'text', l: 'Text', icon: 'text' }], () => src.kind, setKind)];
   if (src.kind === 'image') {
-    kids.push(h('div.slot' + (src.url ? '' : '.empty'), {}, h('span.slot-thumb.checker', {}, src.url ? h('img', { src: src.url, alt: '' }) : ''),
-      h('div.slot-text', {}, h('div.slot-name', { text: src.name || 'No image yet' }), h('div.slot-sub', { text: src.url ? (decalPicture(d || ({ src } as any)) ? 'Ready' : 'Loading…') : 'Pick one below or import your own' }))));
-    kids.push(alphaGrid((id) => { const im = [...(library.index?.decals || []), ...(library.index?.alphas || [])].find((x) => x.id === id); if (im) C.setDecalImage({ url: api.libUrl(im.path), rel: im.path, name: im.name, useAlpha: im.id.startsWith('decal') }, C.decalKit(im)); }, null));
+    kids.push(pictureSlot({ url: src.url, name: src.name, empty: 'No image yet', sub: src.url ? (decalPicture(d || ({ src } as any)) ? 'Ready · click to change' : 'Loading…') : 'Click to pick one from the Library, or import your own',
+      onPick: (id) => { const im = [...(library.index?.decals || []), ...(library.index?.alphas || [])].find((x) => x.id === id); if (im) C.setDecalImage({ url: api.libUrl(im.path), rel: im.path, name: im.name, useAlpha: im.id.startsWith('decal') }, C.decalKit(im)); },
+      onClear: () => edit('decal image', (x) => { const sr = x ? x.src : DEC.def.src; sr.url = undefined; sr.rel = undefined; sr.name = undefined; sr.svg = undefined; }, true, rerender) }));
     kids.push(h('div.row', {}, btn('Import image…', () => C.importDecalImage(), 'small'), btn('Import SVG…', () => { void C.importSvgDecal(); }, 'small ghost', 'A vector picture: drawn crisp at 4096 px, its colors swappable')),
       d ? toggleRow('Shaped by the picture', () => !d.fullShape, (v) => edit('decal shape', (x) => { if (x) x.fullShape = !v; }, true, rerender), 'Off: the decal fills its whole box (for a height, normal or roughness picture that should cover the area, not follow its outline)') : null,
       toggleRow('Shape from the alpha channel', () => src.useAlpha !== false, (v) => edit('decal alpha', (x) => { (x ? x.src : DEC.def.src).useAlpha = v; }), 'Off: brightness shapes it (for black and white images)'));
@@ -156,13 +157,6 @@ export function decalSections(rerender: () => void): HTMLElement[] {
   }
   // a cut-out: an opacity picture that trims the shape (white shows, black cuts away)
   out.push(section('Source', kids, { id: 'decal-src' }));
-  // a decal layer: what generators in its mask follow (and where brush paint goes)
-  const DL = activeLayer() as any;
-  if (DL?.decalLayer) out.push(section('Decal layer', [
-    seg([{ v: 'decal', l: 'The decal', title: 'Generators in this layer’s mask follow the decal’s outline (stitches and wear run along the letters or the picture’s edge)' }, { v: 'model', l: 'The model', title: 'Generators follow the model under the decal, as on any layer' }],
-      () => (DL.fxDecal === false ? 'model' : 'decal'), (v) => { DL.fxDecal = v === 'decal'; for (const e of DL.mask?.effects || []) if (e.type === 'generator') e.srcDirty = true; if (DL.mask) DL.mask.dirty = true; markAll(); S.dirty = true; bus.emit('layer-props'); }, 'Generators follow'),
-    note('Brush paint never goes onto the decal itself: painting here makes a paint layer on it (drawn as its sub-layer), so the decal stays editable.', 'dim'),
-  ], { id: 'decal-layer' }));
 
   // ---- placement
   const proj = d ? d.proj : DEC.def.proj;
@@ -207,6 +201,16 @@ export function decalSections(rerender: () => void): HTMLElement[] {
     note('With proportions kept, the decal grows to fit the tiles, so each tile keeps the picture’s shape. Scale the frame to make the whole pattern bigger or smaller.', 'dim'));
   out.push(section('Tiling', tk, { id: 'decal-tile' }));
 
+  // ---- material: a decal on its own decal layer keeps it in that layer's Properties (each layer its own)
+  if (!inMask && d && isDecalLayer(DEC.layer as any)) { out.push(section('Material', [note('This decal’s material is in the layer’s Properties (Properties – Decal layer), like a fill layer’s.', 'dim')], { id: 'decal-mat' })); return out; }
+  out.push(...decalMaterial(d, inMask, rerender));
+  return out;
+}
+
+/** The decal's material (what it paints, channel by channel; in a mask its gray) and an SVG's colors. Shown in the
+ *  decal layer's Properties, or in the tool's for a decal in a mask or on an ordinary paint layer. */
+export function decalMaterial(d: Decal | null, inMask: boolean, rerender: () => void): HTMLElement[] {
+  const out: HTMLElement[] = [];
   // ---- material
   const mk: (HTMLElement | null)[] = [];
   if (inMask) {
@@ -260,6 +264,15 @@ export function decalSections(rerender: () => void): HTMLElement[] {
     ].filter(Boolean) as HTMLElement[], { id: 'decal-svg' }));
   }
   return out;
+}
+
+/** A decal layer's own settings: what generators in its mask follow, and where brush paint goes. */
+export function decalLayerSection(DL: any): HTMLElement {
+  return section('Decal layer', [
+    seg([{ v: 'decal', l: 'The decal', title: 'Generators in this layer’s mask follow the decal’s outline (stitches and wear run along the letters or the picture’s edge)' }, { v: 'model', l: 'The model', title: 'Generators follow the model under the decal, as on any layer' }],
+      () => (DL.fxDecal === false ? 'model' : 'decal'), (v) => { DL.fxDecal = v === 'decal'; for (const e of DL.mask?.effects || []) if (e.type === 'generator') e.srcDirty = true; if (DL.mask) DL.mask.dirty = true; markAll(); S.dirty = true; bus.emit('layer-props'); }, 'Generators follow'),
+    note('Brush paint never goes onto the decal itself: painting here makes a paint layer on it (drawn as its sub-layer), so the decal stays editable.', 'dim'),
+  ], { id: 'decal-layer' });
 }
 
 const SRC_LABEL: Record<ChanSrc, string> = { pic: 'From picture', value: 'Color', map: 'Image', off: 'Off' };

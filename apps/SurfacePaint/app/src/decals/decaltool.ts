@@ -82,19 +82,21 @@ export function rebuild() {
     const geo = new THREE.BufferGeometry().setFromPoints([...f.corners, f.corners[0]]);
     const tgt = f.two ? g2 : g3;
     const l1 = new THREE.Line(geo, mkLine(col, !f.two, sel ? 0.95 : 0.5)); l1.renderOrder = 20; l1.frustumCulled = false; tgt.add(l1);
+    // the decal's handles stay usable where the model hides them: the frame shows faintly through (x-ray)
+    if (!f.two) { const l2 = new THREE.Line(geo, mkLine(col, false, 0.25)); l2.renderOrder = 19; l2.frustumCulled = false; tgt.add(l2); }
     if (!sel) continue;
     const zoom = f.two ? (() => { const a = ctx.uvToScreen(0, 0), b = ctx.uvToScreen(1, 0); return a && b ? Math.abs(b.x - a.x) : 500; })() : 1;
     [...f.corners, ...f.edges].forEach((p, i) => {
-      const m = new THREE.Mesh(f.two ? boxGeo : handleGeo, mkDot(i < 4 ? col : '#ffffff', !f.two)); m.position.copy(p);
+      const m = new THREE.Mesh(f.two ? boxGeo : handleGeo, mkDot(i < 4 ? col : '#ffffff')); m.position.copy(p);
       if (f.two) { m.scale.set(4 / zoom, 4 / zoom, 1); m.rotation.z = THREE.MathUtils.degToRad(d.uv.a); } else m.scale.setScalar(r * (i < 4 ? 1 : 0.8));
       m.renderOrder = 22; tgt.add(m);
     });
     if (!f.two && depthShown(d)) {
       const [a, b] = depthTips(d);
-      const ln = new THREE.Line(new THREE.BufferGeometry().setFromPoints([a, b]), new THREE.LineDashedMaterial({ color: DEPTH_COL, depthTest: true, depthWrite: false, transparent: true, opacity: 0.85, dashSize: r * 1.5, gapSize: r }));
+      const ln = new THREE.Line(new THREE.BufferGeometry().setFromPoints([a, b]), new THREE.LineDashedMaterial({ color: DEPTH_COL, depthTest: false, depthWrite: false, transparent: true, opacity: 0.85, dashSize: r * 1.5, gapSize: r }));
       ln.computeLineDistances(); ln.renderOrder = 21; ln.frustumCulled = false; g3.add(ln); depthObjs.push(ln);
       [a, b].forEach((p, i) => {
-        const m = new THREE.Mesh(coneGeo, mkDot(DEPTH_COL, true)); m.position.copy(p); m.scale.setScalar(r * 1.7);
+        const m = new THREE.Mesh(coneGeo, mkDot(DEPTH_COL)); m.position.copy(p); m.scale.setScalar(r * 1.7);
         m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.n.clone().normalize().multiplyScalar(i ? -1 : 1)); m.renderOrder = 23; g3.add(m); depthObjs.push(m);
       });
     }

@@ -213,6 +213,20 @@ Run the server from `desktop/target/release/spserver` (build it with `cargo buil
 - Decal drag keeps its tangent by parallel transport (decaltool.ts 'inside'), not `setAngle` against up (which flipped at the top).
 - Decal layers (still `type: 'paint'` + `decalLayer`): `decalPaintHook` (core/state.ts, set in decals.ts) makes/picks the paint layer above (`decalSub`, saved) when a paint stroke starts on one; layers panel indents it; Properties title *Decal layer*. Generators: `followsDecal` / `decalEdges` in masks.ts feed the decal's outline (alpha edges of `L.prt`) as curvature (mode 2) unless `fxDecal === false` (toggle in the decal properties' *Decal layer* section; saved); paths.ts marks those generators dirty when the decal re-renders.
 
+## Interface batch 2 (Nov 2026)
+
+- Scroll bars: global `::-webkit-scrollbar` rules (no `scrollbar-width/color` anywhere: they override them). Check boxes: global `input[type=checkbox]` appearance-none style.
+- Section look: `.sec-hrow` (#363636 → hover #444), and every `details > summary` plus `.np-sec` share it.
+- `ui/meshthumbs.ts` `meshThumb(path, mtime, done)`: loads a model file in the background (one at a time), renders a 160 px picture with the main renderer into a target, cached in memory + localStorage (`sp.mthumb.*`); used by the new project form's `.np-card`s (recent, presets, models folder).
+- `pictureSlot` / `pickLibraryPicture` (properties.ts): clickable picture slots opening `openPicker` with Alphas/Decals; used for brush alpha, decal image (`onClear` empties `src.url`), generator tile and input pictures. `alphaGrid` is kept but unused.
+- `procMaterialSlot` (matlab.ts): procedural material slot + picker, used by `controls()` for `procId` selects (Material channel node) and Material Lab material layers.
+- Select tool removed from the strip and keys (code stays). Polygon fill selectors: `selectRow` / a `<select>` in the tool bar. `SL.show` false by default.
+- Paths: Properties shows a note; `ui/pathbar.ts` rows have bake/delete buttons and a *Bake all* foot; the tool bar keeps only *Done (Enter)* while editing.
+- `ui/boxdrag.ts` `boxDraggerSvg(quad, {sides, ids, color})`: the shared transform box markup (path transform box in pathshape.ts `drawXform`, UV Editing's `drawBox` with `data-h` c0…c3).
+- Layers: `folderIcon` is a `.lfold` span (tag-colored two-tone SVG with a gradient, brightens on row hover); multi-drag `dragIds` + `moveDragged` (one history group); folders under a drag get `.drop-into`.
+- Decal handles x-ray again (dots without depth test, a faint back line); the depth arrows too.
+- Per-layer materials: decalpanel.ts `decalMaterial(d, inMask, rerender)` and `decalLayerSection(L)` are drawn by properties.ts for decal layers (after `selectDecalQuiet` picks the layer's decal); the decal tool shows a note instead. `painting/layerbrush.ts`: `brushCh` per paint layer, swapped into `S.ch` when the active layer changes; saved as `meta.brushCh` (`brushMaterialOf`). Paint layer Properties show `layerBrushSection`.
+
 ## Path bar, gradient snap, autosave
 
 - Paths list (`ui/pathbar.ts`, Substance-style): one `.vp-pathlist` element (pointer-events on: `.vp-bars` passes clicks

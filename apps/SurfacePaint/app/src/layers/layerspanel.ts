@@ -12,6 +12,7 @@ import { panelSearch } from '../ui/panelsearch';
 import { icon } from '../ui/icons';
 import { emptyState, iconBtn, slider, showMenu, MenuItem, closeMenus, showMenuBeside } from '../ui/widgets';
 import * as C from '../ui/commands';
+import { beginGroup, endGroup } from '../core/history';
 import { clickSelect, isSelected, multiLayers, selectedLayers, soloLayer, setSelectionVisible, deleteSelection, duplicateSelection, groupSelectionIntoFolder, LSel, clipboardInfo } from './multi';
 import { multiSets, selectedSets } from './sets';
 import { hiddenParts } from './geomask';
@@ -125,6 +126,15 @@ function updateThumbs() {
 /** The layer search: shows the layers (and effects) whose name matches, with the folders they are in. */
 const layerQ = panelSearch('Search layers, effects or tag colors', () => render());
 let dragId: number | null = null;
+/** Every layer being dragged: the selection when the dragged row is part of it (stack order, bottom first). */
+let dragIds: number[] = [];
+/** Move the dragged layers together: into a folder (on top of its contents) or above / below a layer. One undo step. */
+function moveDragged(toList: Layer[], index: number) {
+  const ls = dragIds.map((id) => findLayer(id)?.L).filter(Boolean) as Layer[]; if (!ls.length) return;
+  beginGroup();
+  try { let at = index; for (const D of ls) { if (!findLayer(D.id)) continue; moveLayer(D, toList, at); const g = findLayer(D.id); at = g && g.list === toList ? g.index + 1 : at + 1; } }
+  finally { endGroup(ls.length > 1 ? `move ${ls.length} layers` : 'move layer'); }
+}
 /** The mask effect being dragged (effects move within their own layer). */
 let fxDrag: { layer: number; id: number } | null = null;
 function render() {
@@ -259,17 +269,22 @@ function layerRow(L: Layer, depth: number) {
   });
   row.addEventListener('contextmenu', (e) => { e.preventDefault(); C.select(L); showMenu(multiLayers() ? multiContext() : layerContext(L), e.clientX, e.clientY); });
   // drag to reorder; drop on the middle of a folder to move inside it
-  row.addEventListener('dragstart', (e) => { dragId = L.id; e.dataTransfer!.effectAllowed = 'move'; e.dataTransfer!.setData('text/plain', 'layer'); row.classList.add('dragging'); });
-  row.addEventListener('dragend', () => { dragId = null; row.classList.remove('dragging'); clearDrop(); });
+  row.addEventListener('dragstart', (e) => {
+    dragId = L.id; dragIds = isSelected(L) && multiLayers() ? selectedLayers().reverse().map((x) => x.id) : [L.id];
+    e.dataTransfer!.effectAllowed = 'move'; e.dataTransfer!.setData('text/plain', 'layer'); row.classList.add('dragging');
+    if (dragIds.length > 1) { for (const id of dragIds) list.querySelector(`.lrow[data-id="${id}"]`)?.classList.add('dragging'); const g = h('div.ldrag-ghost', { text: `${dragIds.length} layers` }); document.body.appendChild(g); e.dataTransfer!.setDragImage(g, 10, 10); setTimeout(() => g.remove(), 0); }
+  });
+  row.addEventListener('dragend', () => { dragId = null; dragIds = []; list.querySelectorAll('.lrow.dragging').forEach((x) => x.classList.remove('dragging')); clearDrop(); });
   row.addEventListener('dragover', (e) => {
     if (fxDrag) { e.preventDefault(); e.stopPropagation(); clearDrop(); e.dataTransfer!.dropEffect = e.ctrlKey ? 'copy' : 'move'; row.classList.add(fxDrag.layer === L.id ? 'drop-below' : 'drop-on'); return; }
     const asset = e.dataTransfer?.types.includes(ASSET_MIME);
     if (dragId === null && !asset) return;
     e.preventDefault(); e.stopPropagation(); clearDrop();
     const zone = dropZone(e, row, L);
+    if (!asset && zone === 'in' && L.type === 'folder' && !dragIds.includes(L.id)) { row.classList.add('drop-into'); return; }
     row.classList.add(asset && (L.type === 'fill' || zone === 'in') ? 'drop-on' : zone === 'in' || zone === 'on' ? 'drop-on' : zone === 'above' ? 'drop-above' : 'drop-below');
   });
-  row.addEventListener('dragleave', () => row.classList.remove('drop-above', 'drop-below', 'drop-on'));
+  row.addEventListener('dragleave', () => row.classList.remove('drop-above', 'drop-below', 'drop-on', 'drop-into'));
   row.addEventListener('drop', (e) => {
     if (fxDrag) {
       // an effect dropped on a layer: on top of that layer's mask effects (its own layer: moved to the top)
@@ -296,8 +311,9 @@ function layerRow(L: Layer, depth: number) {
       return;
     }
     if (dragId === null) return;
-    const D = findLayer(dragId)?.L; if (!D || D === L) return;
-    if (zone === 'in' && L.type === 'folder') { moveLayer(D, L.children, L.children.length); L.open = true; }
+    const D = findLayer(dragId)?.L; if (!D || D === L || dragIds.includes(L.id) && dragIds.length > 1) return;
+    if (zone === 'in' && L.type === 'folder') { moveDragged(L.children, L.children.length); L.open = true; bus.emit('layers'); return; }
+    if (dragIds.length > 1 && zone !== 'on') { moveDragged(f.list, f.index + (zone === 'above' ? 1 : 0)); return; }
     else if (zone === 'on') {
       // dropped right on another layer: ask what to do
       showMenu([
@@ -319,7 +335,7 @@ function dropZone(e: DragEvent, row: HTMLElement, L: Layer): 'above' | 'below' |
   if (t > 0.3 && t < 0.7) return L.type === 'folder' ? 'in' : 'on';
   return t < 0.5 ? 'above' : 'below';
 }
-const clearDrop = () => list.querySelectorAll('.drop-above,.drop-below,.drop-on').forEach((x) => x.classList.remove('drop-above', 'drop-below', 'drop-on'));
+const clearDrop = () => list.querySelectorAll('.drop-above,.drop-below,.drop-on,.drop-into').forEach((x) => x.classList.remove('drop-above', 'drop-below', 'drop-on', 'drop-into'));
 
 /** A mask effect's blend mode and opacity, editable right in the stack (levels and filters change what is below
  *  them instead of blending, so they only have opacity). */
@@ -368,16 +384,20 @@ function anchorRow(L: Layer, depth: number) {
 /** A folder's icon (like Substance's): a rounded folder in its color tag's color (white without one), with the
  *  fold arrow inside it. Clicking it folds the folder open or shut. */
 function folderIcon(F: FolderLayer, once: () => boolean) {
-  // two tones like the other icons: the back of the folder dimmer, the front in full color, the arrow cut in dark
-  const col = tagOf(F)?.col || '#ffffff';
-  const arrow = F.open ? 'M9.4 10.4l3.6 3.6 3.6-3.6' : 'M11.2 8.6l3.6 3.6-3.6 3.6';
-  const svg = `<svg width="26" height="22" viewBox="0 0 26 22" aria-hidden="true">`
-    + `<path d="M2 3.6C2 2.5 2.9 1.6 4 1.6h5.4c.6 0 1.1.2 1.5.6l1.6 1.6h9.4c1.1 0 2 .9 2 2v2H2z" fill="${col}" opacity=".55"/>`
-    + `<path d="M2 7.4c0-1 .8-1.8 1.8-1.8h18.4c1 0 1.8.8 1.8 1.8v10.8c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2z" fill="${col}"/>`
-    + `<path d="${arrow}" fill="none" stroke="#1b1b1b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-  const b = h('button.lthumb.main.folder' + (F.open ? '.open' : ''), { type: 'button', title: (F.open ? 'Fold' : 'Unfold') + ' the folder', 'aria-label': (F.open ? 'Fold' : 'Unfold') + ' the folder', 'aria-expanded': String(!!F.open), html: svg });
-  b.addEventListener('click', (e) => { e.stopPropagation(); if (!once()) return; F.open = !F.open; render(); });
-  return b;
+  // two tones with a soft shine: the back panel darker, the front lit from the top, the arrow cut in dark; the tag
+  // color tints it (hovering brightens it, it is not drawn as a button)
+  const col = tagOf(F)?.col || '#d6d6d6'; const g = 'fg' + F.id;
+  const arrow = F.open ? 'M8.6 11.2l3.4 3.4 3.4-3.4' : 'M10.4 9.4l3.4 3.4-3.4 3.4';
+  const svg = `<svg width="24" height="20" viewBox="0 0 24 20" aria-hidden="true"><defs><linearGradient id="${g}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${col}"/><stop offset="1" stop-color="${col}" stop-opacity=".78"/></linearGradient></defs>`
+    + `<path d="M1.5 3.2C1.5 2.2 2.3 1.4 3.3 1.4h5.1c.5 0 1 .2 1.3.6l1.5 1.7h8.9c1 0 1.8.8 1.8 1.8v1.8H1.5z" fill="${col}" opacity=".42"/>`
+    + (F.open ? `<path d="M1.5 7.6c0-.9.7-1.6 1.6-1.6h18.4c1 0 1.7 1 1.4 1.9l-2.6 9.1c-.2.8-1 1.4-1.8 1.4H3.3c-1 0-1.8-.8-1.8-1.8z" fill="url(#${g})"/>`
+      : `<path d="M1.5 7c0-.9.7-1.6 1.6-1.6h17.8c.9 0 1.6.7 1.6 1.6v9.8c0 1-.8 1.8-1.8 1.8H3.3c-1 0-1.8-.8-1.8-1.8z" fill="url(#${g})"/>`)
+    + `<path d="M3 6.3h18" stroke="#fff" stroke-opacity=".35" stroke-width="1"/>`
+    + `<path d="${arrow}" fill="none" stroke="#161616" stroke-opacity=".85" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  const b = h('span.lfold' + (F.open ? '.open' : ''), { role: 'button', tabindex: 0, title: (F.open ? 'Fold' : 'Unfold') + ' the folder', 'aria-label': (F.open ? 'Fold' : 'Unfold') + ' the folder', 'aria-expanded': String(!!F.open), html: svg });
+  const toggle = (e: Event) => { e.stopPropagation(); if (!once()) return; F.open = !F.open; render(); };
+  b.addEventListener('click', toggle); b.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(e); } });
+  return h('span.lthumb.main.folder', {}, b);
 }
 /** Color tags for layers and folders (searchable by their names). */
 export const TAGS: { id: string; label: string; col: string }[] = [

@@ -7,6 +7,7 @@
 //    move, a corner to scale (proportional; Ctrl: free), a side to stretch one way, the round handle to turn it.
 //    Shift scales / turns around the center. The box lives in a plane fitted to the points, and the moved points
 //    settle back onto the surface.
+import { boxDraggerSvg } from '../ui/boxdrag';
 import { ROT_CURSOR, showRotBadge, hideRotBadge, wrapDeg, inRotZone } from '../ui/rotbadge';
 import * as THREE from 'three';
 import { S } from '../core/state';
@@ -211,10 +212,10 @@ export function drawXform() {
   if (!svg) { svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('class', 'poly-shape pxf'); document.body.appendChild(svg); }
   if (!xsel.on || S.tool !== 'path' || path.anchors.length < 2 || !xsel.F || S.mode === 'bake') { svg.innerHTML = ''; return; }
   const { hs, rot, quad, top } = screenHandles();
-  const sq = (h: { x: number; y: number; id: string }) => h.id.length === 2 ? `<rect x="${h.x - 4.5}" y="${h.y - 4.5}" width="9" height="9" class="hc"/>` : `<rect x="${h.x - 3.5}" y="${h.y - 3.5}" width="7" height="7" class="he"/>`;
   void rot; void top;
-  // rotating: just outside a corner (the rotate cursor shows there), no separate handle
-  svg.innerHTML = `<polygon points="${quad.map((p) => p.x + ',' + p.y).join(' ')}" class="box"/>` + hs.map(sq).join('');
+  // the shared transform box (corners scale, sides stretch, just outside a corner rotates)
+  const corner = (id: string) => hs.find((x) => x.id === id)!;
+  svg.innerHTML = boxDraggerSvg([corner('sw'), corner('se'), corner('ne'), corner('nw')], { sides: [hs.find((x) => x.id === 's')!, hs.find((x) => x.id === 'e')!, hs.find((x) => x.id === 'n')!, hs.find((x) => x.id === 'w')!] });
 }
 /** Which handle (or the inside of the box) is under the cursor. */
 export function xformHit(x: number, y: number): HId | null {

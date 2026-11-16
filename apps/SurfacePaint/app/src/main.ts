@@ -1,3 +1,4 @@
+import { initLayerBrush } from './painting/layerbrush';
 import * as UVC from './viewport/uvcheck';
 import { uvEditTest } from './uvedit';
 import * as Snaps from './io/snapshots';
@@ -86,6 +87,7 @@ async function boot() {
   try { initRenderer(canvas); } catch (e: any) { fatal(`This browser could not start WebGL 2, which ${BRAND.name} needs. Use a recent Chrome or Edge with hardware acceleration turned on. (` + e.message + ')'); return; }
   allocResolution(1024);
   initViewport(canvas);
+  initLayerBrush();
   // no browser right-click menu (Save as, Print, Share…) anywhere in the app: our own menus show where they make sense;
   // text boxes keep it for copy and paste
   document.addEventListener('contextmenu', (e) => { const t = e.target as HTMLElement; if (!t.closest?.('input, textarea, [contenteditable="true"]')) e.preventDefault(); });

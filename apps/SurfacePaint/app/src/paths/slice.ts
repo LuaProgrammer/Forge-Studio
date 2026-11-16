@@ -14,7 +14,7 @@ import { bus } from '../util';
 
 export type SliceAxis = 'x' | 'y' | 'z' | 'view';
 /** pos: where the plane sits, as a fraction of the model's size across it (0 = its middle); spacing likewise. */
-export const SL = { axis: 'x' as SliceAxis, pos: 0, show: true, count: 2, spacing: 0.08, armed: false, viewN: new THREE.Vector3(0, 0, 1) };
+export const SL = { axis: 'x' as SliceAxis, pos: 0, show: false, count: 2, spacing: 0.08, armed: false, viewN: new THREE.Vector3(0, 0, 1) };
 
 const diag = () => (M.model?.bbox ? M.model.bbox.getSize(new THREE.Vector3()).length() : 1);
 function normal(): THREE.Vector3 {

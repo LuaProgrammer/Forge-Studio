@@ -32,9 +32,12 @@ function fill() {
           if (e.altKey) { const all = layerPaths(); const only = all.every((x) => x.visible === (x === ps)); for (const x of all) if (x.visible !== (only ? true : x === ps)) togglePathVisible(x); }
           else togglePathVisible(ps); } }),
       h('span.pl-ic', { html: icon('path', 13) }),
-      h('span.pl-n', { html: name + (ps.opts.erase ? ' <span class="dim">(erase)</span>' : '') }));
+      h('span.pl-n', { html: name + (ps.opts.erase ? ' <span class="dim">(erase)</span>' : '') + (ps.opts.closed ? ' <span class="dim">· closed</span>' : '') }),
+      h('button.ib.mini.pl-act', { type: 'button', title: 'Bake this path (it stops being editable)', html: icon('bake', 12), onclick: (e: MouseEvent) => { e.stopPropagation(); bakeAnyPaths([ps]); } }),
+      h('button.ib.mini.pl-act', { type: 'button', title: 'Delete this path', html: icon('trash', 12), onclick: (e: MouseEvent) => { e.stopPropagation(); deletePath(ps); } }));
   });
-  bar.replaceChildren(head, ...(open && !rows.length ? [h('div.dim.pl-empty', { text: 'No paths yet: click the model' })] : rows));
+  const foot = open && list.length > 1 ? h('button.pl-foot', { type: 'button', html: icon('bake', 12) + '<span>Bake all paths</span>', title: 'Turn every live path on this layer into ordinary paint', onclick: () => bakeAnyPaths([...layerPaths()]) }) : null;
+  bar.replaceChildren(head, ...(open && !rows.length ? [h('div.dim.pl-empty', { text: 'No paths yet: click the model' })] : rows), ...(foot ? [foot] : []));
 }
 /** The list (one element, refilled as paths change). */
 export function pathBar(): HTMLElement {
