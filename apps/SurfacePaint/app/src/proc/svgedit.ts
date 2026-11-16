@@ -7,7 +7,8 @@
 //   (booleans, division, combine, outline stroke, offset, simplify, roughen…), Align and distribute, Repeat (radial,
 //   grid, mirror, wrap copies for seamless tiles, jitter), Objects (show / lock / rename / order).
 import { h } from '../util';
-import { ROT_ZONE, ROT_CURSOR, showRotBadge, hideRotBadge } from '../ui/rotbadge';
+import { ROT_ZONE, ROT_CURSOR, showRotBadge, hideRotBadge, inRotZone, wrapDeg } from '../ui/rotbadge';
+import { boxDraggerSvg, type BoxPt } from '../ui/boxdrag';
 import { bgSwatches, BG2D_LIST } from '../ui/bg2d';
 import type { Bg2D } from '../core/state';
 import { codeWindow } from '../ui/codewin';
@@ -132,7 +133,7 @@ Object.assign(TOOL_INFO, {
   'sv-builder': { what: 'Illustrator’s Shape builder: merges or deletes the regions overlapping shapes make.', how: ['Select shapes, then drag across regions to merge them.', 'Alt+drag deletes regions; a click cuts one out on its own.'], tip: 'Building complex shapes from simple overlapping ones.' },
 });
 const DASHES: [string, number[]][] = [['Solid', []], ['Dashed', [3, 2]], ['Dotted', [0.01, 2]], ['Dash dot', [4, 2, 0.01, 2]], ['Long dash', [8, 3]], ['Sparse dots', [0.01, 4]]];
-let clip: string[] = []; let openWin: { focus: () => void } | null = null;
+let clip: string[] = []; let clipSvg = ''; let openWin: { focus: () => void } | null = null;
 const STAGE_BG = 'sp.sve.bg';
 
 export interface SvgEditorOpts { title: string; text: string; fileName?: string; apply: (text: string) => void }
@@ -660,84 +661,149 @@ export function openSvgEditor(o: SvgEditorOpts) {
   /** Keep companions on their element while it is dragged (only the transform). */
   function followBrushes() { for (const c of Array.from(live.querySelectorAll('[data-sp-brushfor]'))) { const o = c.previousElementSibling; if (!o) continue; const t = o.getAttribute('transform'); if ((c.getAttribute('transform') || null) !== t) { if (t) c.setAttribute('transform', t); else c.removeAttribute('transform'); } } }
   /** Draw your own brush: a width profile (drag across the band) or a motif (draw shapes in the box). */
+  /** The selection as a standalone SVG document (each object placed where it is on the page). */
+  function selectionSvg(list = docOrder(sel)): string {
+    const parts = list.map((e) => `<g transform="${mStr(parentM(e))}">${new XMLSerializer().serializeToString(e)}</g>`);
+    const defs = live.querySelector(':scope > defs'); return `<svg xmlns="${NS}" viewBox="${box.join(' ')}">${defs ? new XMLSerializer().serializeToString(defs) : ''}${parts.join('')}</svg>`;
+  }
+  /** Copy: the editor's own clipboard plus the system clipboard (SVG code; as image/svg+xml too where allowed). */
+  function copySel() {
+    clip = docOrder(sel).map((x) => new XMLSerializer().serializeToString(x)); clipSvg = selectionSvg(); if (!sel.length) return;
+    const t = clipSvg; (async () => { try { const CI = (window as any).ClipboardItem; if (CI?.supports?.('image/svg+xml')) await navigator.clipboard.write([new CI({ 'text/plain': new Blob([t], { type: 'text/plain' }), 'image/svg+xml': new Blob([t], { type: 'image/svg+xml' }) })]); else await navigator.clipboard.writeText(t); } catch { try { await navigator.clipboard.writeText(t); } catch { /* the editor's own clipboard still has it */ } } })();
+  }
+  /** An SVG from wherever it can be found: a paste event's data, the system clipboard, else what was copied here. */
+  const svgIn = (t: string) => { if (!t) return ''; const i = t.search(/<svg[\s>]/i); if (i >= 0) { const j = t.lastIndexOf('</svg>'); return j > i ? t.slice(i, j + 6) : t.slice(i); } return /^\s*[mM][\s\d.,-]/.test(t) ? t.trim() : ''; };
+  async function fromTransfer(d: DataTransfer | null): Promise<string> {
+    if (!d) return '';
+    for (const ty of ['image/svg+xml', 'text/html', 'text/plain']) { const v = svgIn(d.getData(ty)); if (v) return v; }
+    for (const f of Array.from(d.files || [])) if (/svg/.test(f.type) || /\.svg$/i.test(f.name)) return svgIn(await f.text());
+    return '';
+  }
+  async function readClipboardSvg(): Promise<string> {
+    try { const items = await (navigator.clipboard as any).read(); for (const it of items) for (const ty of ['image/svg+xml', 'text/html', 'text/plain']) if (it.types.includes(ty)) { const v = svgIn(await (await it.getType(ty)).text()); if (v) return v; } } catch { /* not allowed or not supported */ }
+    try { const v = svgIn(await navigator.clipboard.readText()); if (v) return v; } catch { /* */ }
+    return clipSvg;
+  }
+  /** Draw your own brush: a width profile (drag across the band) or a motif built from pieces (drawn strokes and pasted
+   *  SVGs), each picked, moved, scaled, stretched and turned with the app's transform box. */
   function openBrushPad(cur: Brush | null) {
     document.querySelector('.sve-pad')?.remove();
     let mode: 'profile' | 'pattern' = cur?.kind || 'profile'; let profL = (cur?.kind === 'profile' && cur.prof?.slice()) || Array(33).fill(1);
-    let motif: Ring[] = (cur?.kind === 'pattern' && cur.motif?.map((r) => r.slice())) || []; let aspect = cur?.aspect || 1.5, gap = cur?.gap ?? 0.3, thick = 0.18;
-    // pasted SVGs stay movable pieces (unit-box rings placed at x, y with a size in motif space: x 0…1 along, y −0.5…0.5)
-    type Item = { rings: Ring[]; x: number; y: number; w: number; h: number }; let items: Item[] = []; let pick = -1;
+    let aspect = cur?.aspect || 1.5, gap = cur?.gap ?? 0.3, thick = 0.18;
+    // a piece: rings in a unit box, its center (x across 0…aspect, y −0.5…0.5, both in box heights), size and turn
+    type Item = { rings: Ring[]; cx: number; cy: number; w: number; h: number; rot: number }; let items: Item[] = []; let pick = -1;
+    const pieceOf = (rings: Ring[]): Item | null => { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const r of rings) for (const [x, y] of r) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+      if (!Number.isFinite(x0)) return null; const w = Math.max(x1 - x0, 1e-4), hh = Math.max(y1 - y0, 1e-4);
+      return { rings: rings.map((r) => r.map(([x, y]) => [(x - x0) / w, (y - y0) / hh] as [number, number])), cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, w, h: hh, rot: 0 }; };
+    if (cur?.kind === 'pattern' && cur.motif?.length) { const p = pieceOf(cur.motif.map((r) => r.map(([x, y]) => [x * aspect, y] as [number, number]))); if (p) items.push(p); }
     const W = 360, H = 150; const cv = h('canvas.sve-padcv', { width: W, height: H }) as HTMLCanvasElement; const c2 = cv.getContext('2d')!;
+    const giz = document.createElementNS(NS, 'svg') as SVGSVGElement; giz.setAttribute('class', 'sve-padgiz'); giz.setAttribute('width', String(W)); giz.setAttribute('height', String(H));
+    const stageBox = h('div.sve-padst', {}, cv, giz);
     const preview = h('canvas.sve-padpv', { width: W, height: 70 }) as HTMLCanvasElement;
     const box = () => { const bw = Math.min(W - 40, (H - 30) * aspect); return { x: (W - bw) / 2, y: 15, w: bw, h: H - 30 }; };
-    const toPx = (x: number, y: number) => { const b = box(); return [b.x + x * b.w, b.y + (y + 0.5) * b.h] as [number, number]; };
-    const itemRings = (it: Item) => it.rings.map((r) => r.map(([u, v]) => [it.x + u * it.w, it.y + v * it.h] as [number, number]));
-    const handleAt = (it: Item) => toPx(it.x + it.w, it.y + it.h);
+    const unit = () => box().h;   // one box height in pixels
+    const toPx = (X: number, Y: number) => { const b = box(); return [b.x + X * b.h, b.y + (Y + 0.5) * b.h] as [number, number]; };
+    const fromPx = (px: number, py: number) => { const b = box(); return [(px - b.x) / b.h, (py - b.y) / b.h - 0.5] as [number, number]; };
+    const place = (it: Item, u: number, v: number): [number, number] => { const lx = (u - 0.5) * it.w, ly = (v - 0.5) * it.h, c = Math.cos(it.rot), s = Math.sin(it.rot); return [it.cx + lx * c - ly * s, it.cy + lx * s + ly * c]; };
+    const cornersPx = (it: Item) => [[0, 0], [1, 0], [1, 1], [0, 1]].map(([u, v]) => { const [X, Y] = place(it, u, v); const [px, py] = toPx(X, Y); return { x: px, y: py }; });
+    const toLocal = (it: Item, X: number, Y: number) => { const dx = X - it.cx, dy = Y - it.cy, c = Math.cos(-it.rot), s = Math.sin(-it.rot); return [dx * c - dy * s, dx * s + dy * c]; };
+    const inside = (it: Item, X: number, Y: number) => { const [lx, ly] = toLocal(it, X, Y); return Math.abs(lx) <= it.w / 2 + 0.02 && Math.abs(ly) <= it.h / 2 + 0.02; };
+    const motifOf = (): Ring[] => items.flatMap((it) => it.rings.map((r) => r.map(([u, v]) => { const [X, Y] = place(it, u, v); return [X / aspect, Y] as [number, number]; })));
     const fillRings = (ctx: CanvasRenderingContext2D, rings: Ring[], f: (x: number, y: number) => [number, number]) => { ctx.beginPath(); for (const r of rings) { r.forEach(([x, y], i) => { const [px, py] = f(x, y); if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py); }); ctx.closePath(); } ctx.fill('nonzero'); };
+    const drawGiz = () => {
+      giz.replaceChildren(); const it = items[pick]; if (mode !== 'pattern' || !it) return;
+      const q = cornersPx(it); const mid = (a: BoxPt, b: BoxPt) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+      giz.insertAdjacentHTML('beforeend', boxDraggerSvg(q, { sides: [mid(q[0], q[1]), mid(q[1], q[2]), mid(q[2], q[3]), mid(q[3], q[0])], ids: ['c0', 'c1', 'c2', 'c3', 's0', 's1', 's2', 's3'] }));
+    };
     const paint = () => {
       c2.clearRect(0, 0, W, H); c2.fillStyle = '#1c1c1c'; c2.fillRect(0, 0, W, H);
       if (mode === 'profile') { c2.fillStyle = '#4aa3ff'; c2.beginPath(); profL.forEach((v, i) => { const x = 10 + (i / 32) * (W - 20); c2.lineTo(x, H / 2 - v * (H / 2 - 10)); }); for (let i = 32; i >= 0; i--) c2.lineTo(10 + (i / 32) * (W - 20), H / 2 + profL[i] * (H / 2 - 10)); c2.fill();
         c2.strokeStyle = 'rgba(255,255,255,.25)'; c2.beginPath(); c2.moveTo(10, H / 2); c2.lineTo(W - 10, H / 2); c2.stroke(); }
-      else { const b = box(); c2.strokeStyle = 'rgba(255,255,255,.3)'; c2.setLineDash([4, 3]); c2.strokeRect(b.x, b.y, b.w, b.h); c2.setLineDash([]); c2.fillStyle = '#4aa3ff';
-        fillRings(c2, motif, toPx); items.forEach((it, i) => { c2.fillStyle = i === pick ? '#7cc0ff' : '#4aa3ff'; fillRings(c2, itemRings(it), toPx); });
-        if (items[pick]) { const it = items[pick]; const [ax, ay] = toPx(it.x, it.y), [bx, by] = toPx(it.x + it.w, it.y + it.h); c2.strokeStyle = '#fff'; c2.setLineDash([3, 3]); c2.strokeRect(ax, ay, bx - ax, by - ay); c2.setLineDash([]); c2.fillStyle = '#fff'; c2.fillRect(bx - 4, by - 4, 8, 8); } }
+      else { const b = box(); c2.strokeStyle = 'rgba(255,255,255,.3)'; c2.setLineDash([4, 3]); c2.strokeRect(b.x, b.y, b.w, b.h); c2.setLineDash([]);
+        items.forEach((it, i) => { c2.fillStyle = i === pick ? '#7cc0ff' : '#4aa3ff'; fillRings(c2, it.rings, (u, v) => toPx(...place(it, u, v))); }); }
+      drawGiz();
       const p2 = preview.getContext('2d')!; p2.clearRect(0, 0, W, 70); p2.fillStyle = '#1c1c1c'; p2.fillRect(0, 0, W, 70);
       const pts: Ring = Array.from({ length: 80 }, (_, i) => [15 + (i / 79) * (W - 30), 35 + Math.sin((i / 79) * Math.PI * 2) * 14] as [number, number]);
       p2.fillStyle = '#ddd'; fillRings(p2, brushStroke(pts, false, 18, mine()).flat(), (x, y) => [x, y]);
     };
-    const allMotif = () => [...motif, ...items.flatMap(itemRings)];
-    const mine = (): Brush => (mode === 'profile' ? { kind: 'profile', name: 'Drawn width', prof: profL.map((v) => +v.toFixed(3)) } : { kind: 'pattern', name: 'Drawn pattern', motif: allMotif(), aspect, gap });
-    /** Put an SVG (text from the clipboard, a file, path data) into the box as a movable, resizable piece. */
+    const mine = (): Brush => (mode === 'profile' ? { kind: 'profile', name: 'Drawn width', prof: profL.map((v) => +v.toFixed(3)) } : { kind: 'pattern', name: 'Drawn pattern', motif: motifOf(), aspect, gap });
+    /** An SVG (document or path data) as a new piece. */
     function addSvg(text: string) {
-      const m = svgMotif(text); if (!m) { say('That is not an SVG (or it has no shapes)'); return false; }
-      mode = 'pattern'; if (!motif.length && !items.length) { aspect = Math.max(0.2, Math.min(6, m.aspect)); items.push({ rings: m.rings, x: 0, y: -0.5, w: 1, h: 1 }); }
-      else { const hh = 0.7, w = (m.aspect * hh) / aspect; items.push({ rings: m.rings, x: Math.max(0, (1 - w) / 2), y: -hh / 2, w, h: hh }); }
-      pick = items.length - 1; drawTabs(); paint(); say('Pasted: drag it to move, its corner square to resize (Shift: free), Delete removes it'); return true;
+      const m = svgMotif(text); if (!m) { say('No shapes found in what was pasted: copy shapes (or SVG code) and try again'); return false; }
+      mode = 'pattern'; const rings = m.rings;
+      if (!items.length) { aspect = Math.max(0.2, Math.min(6, m.aspect)); items.push({ rings, cx: aspect / 2, cy: 0, w: aspect, h: 1, rot: 0 }); }
+      else { const hh = 0.7; items.push({ rings, cx: aspect / 2, cy: 0, w: m.aspect * hh, h: hh, rot: 0 }); }
+      pick = items.length - 1; drawTabs(); paint(); say('Pasted: drag it, its corners scale (Shift: freely), sides stretch, just outside a corner turns it; Delete removes it'); return true;
     }
-    const pasteBtn = async () => { try { const t = await navigator.clipboard.readText(); if (!t || !addSvg(t)) say('Nothing usable on the clipboard: copy an SVG (its code) and try again, or press Ctrl+V here'); } catch { say('The clipboard can’t be read from here: press Ctrl+V while the pad is open'); } };
-    const onPaste = (e: ClipboardEvent) => { if (!pad.isConnected) { document.removeEventListener('paste', onPaste, true); return; } const d = e.clipboardData; const t = d?.getData('image/svg+xml') || d?.getData('text/plain') || ''; if (!t) return; e.preventDefault(); e.stopPropagation(); addSvg(t); };
+    const pasteBtn = async () => { const t = await readClipboardSvg(); if (!t) { say('Nothing to paste: copy shapes (Ctrl+C here or in another app) or SVG code first'); return; } addSvg(t); };
+    const onPaste = async (e: ClipboardEvent) => { if (!pad.isConnected) { document.removeEventListener('paste', onPaste, true); return; } e.preventDefault(); e.stopPropagation(); const t = (await fromTransfer(e.clipboardData)) || clipSvg; if (!t) { say('Nothing usable on the clipboard'); return; } addSvg(t); };
     document.addEventListener('paste', onPaste, true);
     const loadFile = () => { const inp = h('input', { type: 'file', accept: '.svg,image/svg+xml' }) as HTMLInputElement; inp.onchange = async () => { const f = inp.files?.[0]; if (f) addSvg(await f.text()); }; inp.click(); };
-    cv.addEventListener('pointerdown', (e) => {
+    // hover cursors like the main transform box
+    stageBox.addEventListener('pointermove', (e) => { if (e.buttons || mode !== 'pattern') return; const r = cv.getBoundingClientRect(); const px = e.clientX - r.left, py = e.clientY - r.top; cv.style.cursor = cursorAt(px, py); });
+    const handleAt = (px: number, py: number): string | null => {
+      const it = items[pick]; if (!it) return null; const q = cornersPx(it);
+      for (let i = 0; i < 4; i++) if (Math.hypot(q[i].x - px, q[i].y - py) < 8) return 'c' + i;
+      for (let i = 0; i < 4; i++) { const a = q[i], b = q[(i + 1) % 4]; if (Math.hypot((a.x + b.x) / 2 - px, (a.y + b.y) / 2 - py) < 7) return 's' + i; }
+      const [X, Y] = fromPx(px, py); if (inRotZone(q, px, py, inside(it, X, Y))) return 'rot';
+      return inside(it, X, Y) ? 'move' : null;
+    };
+    const cursorAt = (px: number, py: number) => { const k = handleAt(px, py); if (k === 'rot') return ROT_CURSOR; if (k === 'move') return 'move'; if (k?.[0] === 'c') return 'nwse-resize'; if (k?.[0] === 's') return 'ew-resize';
+      const [X, Y] = fromPx(px, py); return items.some((it) => inside(it, X, Y)) ? 'pointer' : 'crosshair'; };
+    stageBox.addEventListener('pointerdown', (e) => {
       e.preventDefault(); pad.focus(); cv.setPointerCapture(e.pointerId); const r = cv.getBoundingClientRect(); const pts: [number, number][] = [];
       const at = (ev: PointerEvent) => [ev.clientX - r.left, ev.clientY - r.top] as [number, number];
-      const toM = (x: number, y: number) => { const b = box(); return [(x - b.x) / b.w, (y - b.y) / b.h - 0.5] as [number, number]; };
+      const follow = (mv: (ev: PointerEvent) => void, end?: () => void) => { const up = () => { cv.removeEventListener('pointermove', mv); cv.removeEventListener('pointerup', up); hideRotBadge(); end?.(); paint(); }; cv.addEventListener('pointermove', mv); cv.addEventListener('pointerup', up); };
       if (mode === 'pattern') {
-        const [px, py] = at(e); const [mx, my] = toM(px, py);
-        // the picked piece's corner square resizes it; any piece moves
-        if (items[pick]) { const [hx, hy] = handleAt(items[pick]); if (Math.abs(px - hx) < 8 && Math.abs(py - hy) < 8) { const it = items[pick]; const a = it.w / it.h;
-          const mv = (ev: PointerEvent) => { const [qx, qy] = toM(...at(ev)); let w = Math.max(0.03, qx - it.x), hh = Math.max(0.03, qy - it.y); if (!ev.shiftKey) { const s = Math.max(w / a, hh); w = s * a; hh = s; } it.w = w; it.h = hh; paint(); };
-          const up = () => { cv.removeEventListener('pointermove', mv); cv.removeEventListener('pointerup', up); }; cv.addEventListener('pointermove', mv); cv.addEventListener('pointerup', up); return; } }
-        const hit = items.map((it, i) => i).reverse().find((i) => { const it = items[i]; return mx >= it.x && mx <= it.x + it.w && my >= it.y && my <= it.y + it.h; });
-        if (hit != null) { pick = hit; const it = items[hit]; const ox = mx - it.x, oy = my - it.y; paint();
-          const mv = (ev: PointerEvent) => { const [qx, qy] = toM(...at(ev)); it.x = qx - ox; it.y = qy - oy; paint(); };
-          const up = () => { cv.removeEventListener('pointermove', mv); cv.removeEventListener('pointerup', up); }; cv.addEventListener('pointermove', mv); cv.addEventListener('pointerup', up); return; }
+        const [px, py] = at(e); let k = handleAt(px, py);
+        if (!k) { const [X, Y] = fromPx(px, py); const hit = items.map((_, i) => i).reverse().find((i) => inside(items[i], X, Y)); if (hit != null) { pick = hit; k = 'move'; paint(); } }
+        const it = items[pick];
+        if (k && it) {
+          const s0 = { ...it }; const [X0, Y0] = fromPx(px, py);
+          if (k === 'move') { follow((ev) => { const [X, Y] = fromPx(...at(ev)); it.cx = s0.cx + X - X0; it.cy = s0.cy + Y - Y0; paint(); }); return; }
+          if (k === 'rot') { const a0 = Math.atan2(Y0 - s0.cy, X0 - s0.cx); follow((ev) => { const [X, Y] = fromPx(...at(ev)); let d = Math.atan2(Y - s0.cy, X - s0.cx) - a0; if (ev.shiftKey) d = Math.round(d / (Math.PI / 12)) * (Math.PI / 12);
+            it.rot = s0.rot + d; showRotBadge(ev.clientX, ev.clientY, wrapDeg((it.rot * 180) / Math.PI)); paint(); }); return; }
+          // corners scale against the opposite corner, sides stretch against the opposite side (in the piece's own frame)
+          const ci = +k[1]; const sgn = k[0] === 'c' ? [[-1, -1], [1, -1], [1, 1], [-1, 1]][ci] : [[0, -1], [1, 0], [0, 1], [-1, 0]][ci];
+          const opp = [-sgn[0] * s0.w / 2, -sgn[1] * s0.h / 2]; const c = Math.cos(s0.rot), s = Math.sin(s0.rot);
+          follow((ev) => { const [X, Y] = fromPx(...at(ev)); const dx = X - s0.cx, dy = Y - s0.cy; const lx = dx * c + dy * s, ly = -dx * s + dy * c;
+            let w = sgn[0] ? Math.max(0.02, Math.abs(lx - opp[0])) : s0.w, hh = sgn[1] ? Math.max(0.02, Math.abs(ly - opp[1])) : s0.h;
+            if (k![0] === 'c' && !ev.shiftKey) { const f = Math.max(w / s0.w, hh / s0.h); w = s0.w * f; hh = s0.h * f; }
+            if (k![0] === 's' && (ev.shiftKey || ev.ctrlKey)) { const f = sgn[0] ? w / s0.w : hh / s0.h; w = s0.w * f; hh = s0.h * f; }
+            const mx = sgn[0] ? opp[0] + sgn[0] * w / 2 : 0, my = sgn[1] ? opp[1] + sgn[1] * hh / 2 : 0;
+            it.w = w; it.h = hh; it.cx = s0.cx + mx * c - my * s; it.cy = s0.cy + mx * s + my * c; paint(); });
+          return;
+        }
         if (pick >= 0) { pick = -1; paint(); }
       }
       const mv = (ev: PointerEvent) => { const [x, y] = at(ev);
         if (mode === 'profile') { const i = Math.round(((x - 10) / (W - 20)) * 32); if (i >= 0 && i <= 32) { const v = Math.max(0, Math.min(1, Math.abs(y - H / 2) / (H / 2 - 10))); profL[i] = v; if (pts.length) { const [pi] = pts[pts.length - 1]; const a = Math.min(pi, i), z = Math.max(pi, i); for (let k = a; k <= z; k++) profL[k] = profL[pi] + (v - profL[pi]) * (z === a ? 1 : (k - pi) / (i - pi || 1)); } pts.push([i, 0]); } paint(); }
-        else { pts.push(toM(x, y)); c2.fillStyle = '#9cd0ff'; c2.fillRect(x - 2, y - 2, 4, 4); } };
-      const up = () => { cv.removeEventListener('pointermove', mv); cv.removeEventListener('pointerup', up);
-        if (mode === 'pattern' && pts.length > 1) { const closed = pts.length > 6 && Math.hypot(pts[0][0] - pts[pts.length - 1][0], pts[0][1] - pts[pts.length - 1][1]) < 0.12;
-          const shape = closed ? union([[closeRingX2(simplifyPts(pts, 0.01))]]) : strokeArea([{ pts: simplifyPts(pts, 0.01), closed: false }], thick, 'round', 'round');
-          for (const p of shape) for (const ring of p) motif.push(ring); }
-        paint(); };
-      mv(e); cv.addEventListener('pointermove', mv); cv.addEventListener('pointerup', up);
+        else { pts.push(fromPx(x, y)); c2.fillStyle = '#9cd0ff'; c2.fillRect(x - 2, y - 2, 4, 4); } };
+      mv(e); follow(mv, () => {
+        if (mode !== 'pattern' || pts.length < 2) return; const closed = pts.length > 6 && Math.hypot(pts[0][0] - pts[pts.length - 1][0], pts[0][1] - pts[pts.length - 1][1]) < 0.12;
+        const shape = closed ? union([[closeRingX2(simplifyPts(pts, 0.01))]]) : strokeArea([{ pts: simplifyPts(pts, 0.01), closed: false }], thick, 'round', 'round');
+        const p = pieceOf(shape.flat()); if (p) { items.push(p); pick = items.length - 1; } });
     });
     const tabs = h('div.sve-seg', {}); const extra = h('div.sve-padx');
+    const delPiece = () => { if (items[pick]) { items.splice(pick, 1); pick = -1; paint(); } };
+    const dupPiece = () => { const it = items[pick]; if (!it) return; items.push({ ...it, rings: it.rings.map((r) => r.slice()), cx: it.cx + 0.15, cy: it.cy }); pick = items.length - 1; paint(); };
     const drawTabs = () => { tabs.replaceChildren(...(['profile', 'pattern'] as const).map((m) => h('button.sve-b.txt' + (mode === m ? '.on' : ''), { type: 'button', text: m === 'profile' ? 'Width profile' : 'Pattern', onclick: () => { mode = m; drawTabs(); paint(); } })));
       extra.replaceChildren(...(mode === 'profile' ? [h('span.sve-hint', { text: 'Drag across the band: its height is the stroke’s thickness along the line.' }), h('button.btn.small.ghost', { type: 'button', text: 'Even', onclick: () => { profL = Array(33).fill(1); paint(); } })]
-        : [h('span.sve-hint', { text: 'Draw in the box (closed loops fill, open strokes get the thickness), or paste an SVG (Ctrl+V) and drag / resize it.' }),
-          h('button.btn.small', { type: 'button', text: 'Paste SVG', title: 'Use the SVG on the clipboard (Ctrl+V works too)', onclick: pasteBtn }), h('button.btn.small.ghost', { type: 'button', text: 'Load .svg…', onclick: loadFile }),
-          h('button.btn.small.ghost', { type: 'button', text: 'Delete piece', title: 'Remove the selected pasted piece (Delete)', onclick: () => { if (items[pick]) { items.splice(pick, 1); pick = -1; paint(); } } }),
+        : [h('span.sve-hint', { text: 'Draw pieces in the box (closed loops fill, open strokes get the thickness) or paste an SVG (Ctrl+V). Click a piece to move, scale, stretch or turn it.' }),
+          h('button.btn.small', { type: 'button', text: 'Paste SVG', title: 'Shapes copied here (Ctrl+C) or in another app, or SVG code (Ctrl+V works too)', onclick: pasteBtn }), h('button.btn.small.ghost', { type: 'button', text: 'Load .svg…', onclick: loadFile }),
+          h('button.btn.small.ghost', { type: 'button', text: 'Duplicate', title: 'A copy of the selected piece (Ctrl+D)', onclick: dupPiece }), h('button.btn.small.ghost', { type: 'button', text: 'Delete', title: 'Remove the selected piece (Delete)', onclick: delPiece }),
           numIn('Thickness', thick, 0.02, 1, 0.02, (v) => (thick = v)), numIn('Length', aspect, 0.2, 6, 0.1, (v) => { aspect = v; paint(); }, 'The motif’s length / height'), numIn('Gap', gap, -1, 4, 0.05, (v) => { gap = v; paint(); }),
-          h('button.btn.small.ghost', { type: 'button', text: 'Clear', onclick: () => { motif = []; items = []; pick = -1; paint(); } })])); };
-    const close = () => { pad.remove(); document.removeEventListener('paste', onPaste, true); };
+          h('button.btn.small.ghost', { type: 'button', text: 'Clear', onclick: () => { items = []; pick = -1; paint(); } })])); };
+    const close = () => { pad.remove(); document.removeEventListener('paste', onPaste, true); hideRotBadge(); };
     const pad = h('div.sve-pad', { role: 'dialog', 'aria-label': 'Custom stroke', tabindex: '-1' }, h('div.sve-padh', {}, h('b', { text: 'Custom stroke' }), h('span.grow'), h('button.sve-x', { type: 'button', text: '✕', onclick: close })),
-      tabs, cv, extra, h('div.sve-sub', { text: 'Preview' }), preview,
-      h('div.row.sve-padf', {}, h('span.grow'), h('button.btn.ghost', { type: 'button', text: 'Cancel', onclick: close }), h('button.btn.primary', { type: 'button', text: 'Use it on the selection', onclick: () => { if (mode === 'pattern' && !allMotif().length) { say('Draw or paste a motif first'); return; } setBrush(mine()); close(); } })));
-    pad.addEventListener('keydown', (e) => { if ((e.key === 'Delete' || e.key === 'Backspace') && items[pick] && !(e.target as HTMLElement).closest('input')) { items.splice(pick, 1); pick = -1; paint(); e.preventDefault(); } if (e.key === 'Escape') close(); e.stopPropagation(); });
+      tabs, stageBox, extra, h('div.sve-sub', { text: 'Preview' }), preview,
+      h('div.row.sve-padf', {}, h('span.grow'), h('button.btn.ghost', { type: 'button', text: 'Cancel', onclick: close }), h('button.btn.primary', { type: 'button', text: 'Use it on the selection', onclick: () => { if (mode === 'pattern' && !items.length) { say('Draw or paste a piece first'); return; } setBrush(mine()); close(); } })));
+    pad.addEventListener('keydown', (e) => { const inField = !!(e.target as HTMLElement).closest('input');
+      if (!inField && (e.key === 'Delete' || e.key === 'Backspace')) { delPiece(); e.preventDefault(); }
+      if (!inField && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') { dupPiece(); e.preventDefault(); }
+      if (e.key === 'Escape') { if (pick >= 0) { pick = -1; paint(); } else close(); } e.stopPropagation(); });
     win.append(pad); drawTabs(); paint(); pad.focus();
-    return { addSvg };
+    return { addSvg, items: () => items, pick: (i: number) => { pick = i; paint(); } };
   }
   const closeRingX2 = (r: [number, number][]): Ring => (r.length && (r[0][0] !== r[r.length - 1][0] || r[0][1] !== r[r.length - 1][1]) ? [...r, r[0]] : r);
   function textPanel(): (HTMLElement | null)[] {
@@ -1234,8 +1300,8 @@ export function openSvgEditor(o: SvgEditorOpts) {
       if (kl === 'z' && !e.shiftKey) restore(undo, redo); else if ((kl === 'z' && e.shiftKey) || kl === 'y') restore(redo, undo);
       else if (kl === 'd') duplicate(); else if (kl === 'a') { sel = Array.from(layer().children).filter((x) => editable(x) && !isLayer(x) && !locked(x)); if (tool === 'node') { loadEdits(); nodeSel = new Set(pathEdits.flatMap((pe, pi) => pe.sps.flatMap((sp, si) => sp.n.map((_a, i) => pi + ':' + si + ':' + i)))); } afterSel(); if (tool === 'node') draw(); }
       else if (kl === 'c' && e.shiftKey) { const r = toPath(sel); if (r.changed) done(); } else if (kl === 'c' && e.altKey) outlineStroke();
-      else if (kl === 'c') clip = docOrder(sel).map((x) => new XMLSerializer().serializeToString(x));
-      else if (kl === 'x') { clip = docOrder(sel).map((x) => new XMLSerializer().serializeToString(x)); del(); }
+      else if (kl === 'c') copySel();
+      else if (kl === 'x') { copySel(); del(); }
       else if (kl === 'v') { if (!clip.length) return; mark(); const L = layer(); sel = clip.map((t) => { const d = new DOMParser().parseFromString(`<svg xmlns="${NS}">${t}</svg>`, 'image/svg+xml'); const el = document.importNode(d.documentElement.firstElementChild!, true) as Element; el.removeAttribute('id'); L.appendChild(el); fixClones(el); return el; }); done(); afterSel(); }
       else if (kl === 'g' && e.shiftKey) ungroup(); else if (kl === 'g') group();
       else if (kl === 'k' && e.shiftKey) breakApart(); else if (kl === 'k') combine();
