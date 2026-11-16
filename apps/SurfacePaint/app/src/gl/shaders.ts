@@ -396,7 +396,16 @@ vec3 blendX(int m, vec3 p, vec3 l){
   if(m==21) return mix(2.0*p*l, 1.0-2.0*(1.0-p)*(1.0-l), step(0.5,l));                           // hard light
   if(m==22) return mix(colorBurn(p,2.0*l), colorDodge(p,2.0*(l-0.5)), step(0.5,l));              // vivid light
   if(m==23) return mix(min(p,2.0*l), max(p,2.0*(l-0.5)), step(0.5,l));                           // pin light
-  vec3 hp=rgb2hsv(p), hl=rgb2hsv(l);
+  if(m==31) return step(1.0,p+l);                                  // hard mix
+  if(m==32) return dot(p,vec3(0.2126,0.7152,0.0722)) < dot(l,vec3(0.2126,0.7152,0.0722)) ? p : l;   // darker color
+  if(m==33) return dot(p,vec3(0.2126,0.7152,0.0722)) > dot(l,vec3(0.2126,0.7152,0.0722)) ? p : l;   // lighter color
+  if(m==34) return (p+l)*0.5;                                       // average
+  if(m==35) return min(p+l*dot(l,vec3(0.2126,0.7152,0.0722)),1.0); // luminous add
+  if(m==36) return mix(p,1.0-p,l);                                  // negation by the layer
+  if(m==37) return 1.0-abs(1.0-p-l);                                // negation
+  if(m==38) return clamp(p*p/max(1.0-l,vec3(1e-4)),0.0,1.0);      // reflect
+  if(m==39) return clamp(l*l/max(1.0-p,vec3(1e-4)),0.0,1.0);      // glow
+vec3 hp=rgb2hsv(p), hl=rgb2hsv(l);
   if(m==24) return hsv2rgb(vec3(hl.x, hp.y, hp.z));                 // tint: the layer's hue
   if(m==25) return hsv2rgb(vec3(hp.x, hl.y, hp.z));                 // saturation
   if(m==26) return hsv2rgb(vec3(hl.x, hl.y, hp.z));                 // color: hue and saturation

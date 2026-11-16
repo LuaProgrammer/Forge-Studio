@@ -293,6 +293,16 @@ The start screen's left column picks what you want to do: **Texture Painting** (
 - Your material is also kept as a draft, so leaving Material Lab (×) loses nothing.
 - **One workspace at a time**: opening Material Lab closes the open project (asking to save it first) and leaving Material Lab frees everything it built, so the graphics memory holds only what you are working on. Opening or starting a project leaves Material Lab.
 
+### New in Material Graph (Designer-style nodes)
+
+- **Every blend mode everywhere**: the Blend node, Material Lab's layer blend, the Tile generator's and Shape splatter's blending, and Texture Painting's layers and mask effects all list the full set: Normal, Replace, Disable, Average, Multiply, Divide, Inverse divide, Darken, Linear burn, Color burn, Darker color, Lighten, Screen, Color dodge, Add, Lighter color, Luminous add, Glow, Overlay, Soft light, Hard light, Vivid light, Linear light, Pin light, Hard mix, Subtract, Inverse subtract, Difference, Exclusion, Signed add, Negation, Reflect, Tint (hue), Saturation, Color, Value and the three normal-map modes (graph and layers). Masks skip only the normal-map ones.
+- **Transformation 2D** (was *Transform*): rotation, scale, offset, skew and mirrors, a **tiling mode** (none, horizontal, vertical or both, with a **matte color** around), **filtering** (bilinear or nearest) and quick buttons (90° cw, 180°, 90° ccw, Mirror H/V, ×2, /2, Reset). Select the node and its **frame** shows in the 2D view: drag inside to move (Ctrl: sixteenths), a corner to scale (Shift: evenly), a side to stretch, just outside a corner to turn (Shift: 15° steps).
+- **Stretch X / Y** on shapes: Shape, Polygon, Star, Starburst, Scales, Shape splatter, Studs, Inlets, Splatter circular, Spiral, Bubbles and Rings squash or widen each shape (Y follows X until the pair's lock is opened).
+- **More variations**: Shape adds Ring, Star, Cross, Diamond, Polygon, Heart, Hemisphere, Rounded square, Triangle, Torus and Dome square (with Thickness and Sides); Gradient adds Square, Diamond, Spiral, Conical mirrored, Smooth, Sine waves and Steps; Weave generator adds Herringbone twill, Diamond twill, Rib, Oxford, Steep twill and Random.
+- **New generators**: Fibers 1, Fibers 2, Fibers: wavy hair, felt and streaks (density, length, width, softness, angle and its randomness, waviness, layers, max or add); Weave 2 (cords); Cube 3D; Waveform; Spiral; Crosshatch; Bubbles; Rings; Mosaic (squares split at random); Knit.
+- **New filters**: Multi-directional warp (average, max, min or chain, with an Intensity input), Non-uniform directional warp, Non-uniform blur, Anisotropic blur, Radial (zoom) blur, Spin blur, Cartesian to polar, Polar to cartesian, Distance, Histogram select, Replace color, Gradient dynamic, Pinch / bulge, Ripple, Tile random offset; Normal invert, Normal normalize and Normal intensity (Channels); Dissolve (Blending).
+- The **Picture** node is now called **Image**.
+
 ## Blender to SurfacePaint to Roblox
 
 1. Export your mesh from Blender as FBX, OBJ, GLB or glTF (for a .gltf with separate files, pick the .gltf by path, or upload it together with its .bin and textures).

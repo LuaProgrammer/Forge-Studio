@@ -246,6 +246,13 @@ Run the server from `desktop/target/release/spserver` (build it with `cargo buil
 - richtext.ts `refresh()` redraws the box from the style; decalpanel's whole-text color setter (and its reset) calls it.
 - Sliders (widgets.ts `slider`): typing a value past the end moves the end there (`mx`/`hi`, `widen`) for the session: `RANGES` keyed by `rangeKey` (panel | section | label), looked up on the first update once connected; a value above the end (up to `typedMax`) widens that slider too. Fraction sliders (opacity, flow…) never pass 1.
 
+## Designer node batch (Nov 2026)
+
+- Blend modes: one GLSL `blendMode(a, b, m)` in engine.ts `LIB` (a background, b foreground; indices = stack.ts `BLEND_NAMES`, 0–12 the old ones, 13–39 new; `BLENDS` is the menu in `BLEND_ORDER`). `blendsAfter(own)` appends them to the Tile generator's / Shape splatter's own modes (stored 3 + mode; their shaders call `blendMode` past 2.5). Painter: core/state.ts `BLENDS` 31–39 (hard mix … glow) in shaders.ts `blendX`; `BLEND_MENU` regrouped; `MASK_BLEND_MENU` drops only 28–30.
+- Transformation 2D = node type `transform` (`XFORM_PARAMS` in graph.ts: + `tiling` (bit 1 H, 2 V; default 3), `matte`, `filt`, `mx`/`my`); engine `xform` takes `tiling`, `near`, `matte` (`uTileH/V`, `uNear`, `uMatte`). Frame editor `proc/xform2d.ts` (`xformM` = the engine's matrix, `landed`, `createXformGizmo` SVG `.xf-giz` in `.ml-2d`, drawn from matlab.ts `draw()` via `xformShown()`; `quickOps`/`quickRow` buttons in `nodeProps`).
+- Stretch X/Y: `STRETCH()` (graph.ts, `sx` with `pairY: 'sy'`) → `uStr` in shape, patx, splatter, genx (studs/inlets/splatter circular), gen3. Shape modes 12–22 (`uThk`), gradient 6–12, weavegen kinds 4–9.
+- New passes: `gen3` (0 fibers, 1 weave 2, 2 cube 3D, 3 waveform, 4 spiral, 5 crosshatch, 6 bubbles, 7 rings, 8 mosaic, 9 knit; `GEN3_NODES`, fibers variations via `fibers()`), `fx3` (0 multi-dir warp … 17 tile random; `FX3_NODES` via `f3()`, optional second input `b`).
+
 ## Path bar, gradient snap, autosave
 
 - Paths list (`ui/pathbar.ts`, Substance-style): one `.vp-pathlist` element (pointer-events on: `.vp-bars` passes clicks

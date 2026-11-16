@@ -17,11 +17,12 @@ export const BASE: Record<Ch, number[]> = { color: [0.5, 0.5, 0.5, 1], rough: [0
 // Layer blend modes (the index is what projects store, so new modes only ever go on the end).
 export const BLENDS = ['Normal', 'Multiply', 'Linear dodge (Add)', 'Screen', 'Overlay', 'Linear light', 'Subtract', 'Darken (Min)', 'Lighten (Max)', 'Replace',
   'Disable', 'Divide', 'Inverse divide', 'Inverse subtract', 'Difference', 'Exclusion', 'Signed addition (AddSub)', 'Linear burn', 'Color burn', 'Color dodge',
-  'Soft light', 'Hard light', 'Vivid light', 'Pin light', 'Tint', 'Saturation', 'Color', 'Value', 'Normal map combine', 'Normal map detail', 'Normal map inverse detail'];
+  'Soft light', 'Hard light', 'Vivid light', 'Pin light', 'Tint', 'Saturation', 'Color', 'Value', 'Normal map combine', 'Normal map detail', 'Normal map inverse detail',
+  'Hard mix', 'Darker color', 'Lighter color', 'Average', 'Luminous add', 'Negation by layer', 'Negation', 'Reflect', 'Glow'];
 export const BLEND_SHORT = ['Norm', 'Mul', 'Add', 'Scrn', 'Ovrl', 'LinL', 'Sub', 'Dark', 'Ligh', 'Repl',
-  'Off', 'Div', 'IDiv', 'ISub', 'Diff', 'Excl', 'AdSb', 'LBrn', 'CBrn', 'CDdg', 'Soft', 'Hard', 'Vivd', 'Pin', 'Tint', 'Sat', 'Col', 'Val', 'NCmb', 'NDet', 'NInv'];
+  'Off', 'Div', 'IDiv', 'ISub', 'Diff', 'Excl', 'AdSb', 'LBrn', 'CBrn', 'CDdg', 'Soft', 'Hard', 'Vivd', 'Pin', 'Tint', 'Sat', 'Col', 'Val', 'NCmb', 'NDet', 'NInv', 'HMix', 'DkCl', 'LtCl', 'Avg', 'LAdd', 'NegL', 'Neg', 'Refl', 'Glow'];
 /** Blend menu order and groups, as in Substance Painter (-1 = separator). */
-export const BLEND_MENU = [0, 10, 9, -1, 1, 11, 12, 7, 8, -1, 2, 6, 13, 14, 15, 16, -1, 4, 3, 17, 18, 19, -1, 20, 21, 22, 5, 23, -1, 24, 25, 26, 27, -1, 28, 29, 30];
+export const BLEND_MENU = [0, 10, 9, 34, -1, 1, 11, 12, 7, 17, 18, 32, -1, 8, 3, 19, 2, 33, 35, 39, -1, 4, 20, 21, 22, 5, 23, 31, -1, 6, 13, 14, 15, 16, 36, 37, 38, -1, 24, 25, 26, 27, -1, 28, 29, 30];
 export const MASK_BLENDS = ['Normal', 'Multiply', 'Add', 'Subtract', 'Max (lighten)', 'Min (darken)'];
 // Mask effects blend with every layer blend mode (but the normal-map ones). Old projects store 0–5 (MASK_BLENDS); the
 // other modes are stored as 100 + the layer blend's index.
@@ -33,7 +34,7 @@ export const maskBlendValue = (mode: number) => { const i = MASK_LEGACY.indexOf(
 export const maskBlendLabel = (v: number) => BLENDS[maskBlendMode(v)] || 'Normal';
 export const maskBlendShort = (v: number) => BLEND_SHORT[maskBlendMode(v)] || 'Norm';
 /** The mask blend menu: Substance's order, without Passthrough and the normal-map modes (-1 = separator). */
-export const MASK_BLEND_MENU = BLEND_MENU.filter((i) => i < 28);
+export const MASK_BLEND_MENU = BLEND_MENU.filter((i) => i < 28 || i > 30);
 
 export interface ChanValue { on: boolean; v: any }
 export type BrushMaterial = Record<Exclude<Ch, 'normal'>, ChanValue>;

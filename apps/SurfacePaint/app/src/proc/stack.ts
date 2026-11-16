@@ -119,7 +119,15 @@ export interface MLayer { uid: number; type: LType; name: string; on: boolean; o
 export interface Exposed { uid: number; node?: number; gen?: boolean; k: string; /** identifier (unique), shown name, group and description */ id?: string; name?: string; group?: string; desc?: string; /** a number's range and step as the parameter has them */ min?: number; max?: number; step?: number }
 export interface MatDoc { v: 1; kind: 'material-stack'; name: string; size: number; seed: number; relief: number; aoStr: number; layers: MLayer[]; graph?: boolean; exposed?: Exposed[]; /** the Library description (Save to Library) */ desc?: string }
 
-export const BLENDS = ['Normal', 'Multiply', 'Add', 'Subtract', 'Lighten', 'Darken', 'Overlay', 'Screen', 'Difference', 'Divide', 'Color dodge', 'Color burn', 'Soft light'].map((l, v) => ({ v, l }));
+/** Every blend mode (the stored value is the index, so new ones only go on the end; the engine's `blendMode` in GLSL). */
+export const BLEND_NAMES = ['Normal', 'Multiply', 'Add (linear dodge)', 'Subtract', 'Lighten (max)', 'Darken (min)', 'Overlay', 'Screen', 'Difference', 'Divide', 'Color dodge', 'Color burn', 'Soft light',
+  'Linear light', 'Inverse divide', 'Inverse subtract', 'Exclusion', 'Add / sub (signed)', 'Linear burn', 'Hard light', 'Vivid light', 'Pin light', 'Hard mix', 'Tint (hue)', 'Saturation', 'Color', 'Value',
+  'Replace', 'Disable', 'Normal map combine', 'Normal map detail', 'Normal map inverse detail', 'Darker color', 'Lighter color', 'Average', 'Luminous add', 'Negation by foreground', 'Negation', 'Reflect', 'Glow'];
+/** Menu order, grouped like Substance (normal, darken, lighten, contrast, inversion, component, normal maps). */
+const BLEND_ORDER = [0, 27, 28, 34, 1, 5, 11, 18, 32, 2, 4, 7, 10, 33, 35, 39, 6, 12, 19, 20, 13, 21, 22, 3, 15, 17, 8, 16, 9, 14, 36, 37, 38, 23, 24, 25, 26, 29, 30, 31];
+export const BLENDS = BLEND_ORDER.map((v) => ({ v, l: BLEND_NAMES[v] }));
+/** The same list for places that combine overlapping shapes, after their own first modes (the stored value is 3 + the mode). */
+export const blendsAfter = (own: { v: number; l: string }[]) => [...own, ...BLENDS.filter((b) => b.v < 29).map((b) => ({ v: b.v + 3, l: b.l }))];
 const CH_OPTS = [{ v: 'color', l: 'Base color (brightness)' }, { v: 'color.r', l: 'Base color red' }, { v: 'color.g', l: 'Base color green' }, { v: 'color.b', l: 'Base color blue' }, { v: 'rough', l: 'Roughness' }, { v: 'metal', l: 'Metallic' }, { v: 'height', l: 'Height' }, { v: 'ao', l: 'Occlusion' }];
 const OUT_OPTS = CHS.map((c) => ({ v: c, l: CH_LABEL[c] }));
 

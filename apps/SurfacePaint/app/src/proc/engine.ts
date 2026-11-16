@@ -37,6 +37,49 @@ vec3 cells(vec2 uv, vec2 per, float jit){
   d1 = sqrt(d1); d2 = sqrt(d2); return vec3(d1, d2 - d1, hash12(id + 7.0));
 }
 float lum(vec3 c){ return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+// every blend mode (index = BLENDS in stack.ts; a is the background, b the foreground)
+vec3 bl_hsv(vec3 c){ vec4 K=vec4(0.,-1./3.,2./3.,-1.); vec4 p=mix(vec4(c.bg,K.wz),vec4(c.gb,K.xy),step(c.b,c.g)); vec4 q=mix(vec4(p.xyw,c.r),vec4(c.r,p.yzx),step(p.x,c.r)); float d=q.x-min(q.w,q.y); return vec3(abs(q.z+(q.w-q.y)/(6.*d+1e-10)),d/(q.x+1e-10),q.x); }
+vec3 bl_rgb(vec3 c){ vec3 p=abs(fract(c.xxx+vec3(1.,2./3.,1./3.))*6.-3.); return c.z*mix(vec3(1.),clamp(p-1.,0.,1.),c.y); }
+vec3 bl_dodge(vec3 a, vec3 b){ return a/max(1.0 - b, vec3(1e-3)); }
+vec3 bl_burn(vec3 a, vec3 b){ return 1.0 - (1.0 - a)/max(b, vec3(1e-3)); }
+vec3 blendMode(vec3 a, vec3 b, float mf){
+  int m = int(mf + 0.5);
+  if(m == 0 || m == 27) return b;
+  if(m == 1) return a*b; if(m == 2) return a + b; if(m == 3) return a - b; if(m == 4) return max(a, b); if(m == 5) return min(a, b);
+  if(m == 6) return mix(2.0*a*b, 1.0 - 2.0*(1.0-a)*(1.0-b), step(0.5, a));
+  if(m == 7) return 1.0 - (1.0-a)*(1.0-b); if(m == 8) return abs(a - b); if(m == 9) return a/max(b, vec3(1e-3));
+  if(m == 10) return bl_dodge(a, b); if(m == 11) return bl_burn(a, b);
+  if(m == 12) return mix(a - (1.0 - 2.0*b)*a*(1.0 - a), a + (2.0*b - 1.0)*(sqrt(max(a, 0.0)) - a), step(0.5, b));
+  if(m == 13) return a + 2.0*b - 1.0;                                   // linear light
+  if(m == 14) return b/max(a, vec3(1e-3));                              // inverse divide
+  if(m == 15) return b - a;                                             // inverse subtract
+  if(m == 16) return a + b - 2.0*a*b;                                   // exclusion
+  if(m == 17) return a + b - 0.5;                                       // add / sub (signed addition)
+  if(m == 18) return a + b - 1.0;                                       // linear burn
+  if(m == 19) return mix(2.0*a*b, 1.0 - 2.0*(1.0-a)*(1.0-b), step(0.5, b)); // hard light
+  if(m == 20) return mix(bl_burn(a, 2.0*b), bl_dodge(a, 2.0*b - 1.0), step(0.5, b)); // vivid light
+  if(m == 21) return mix(min(a, 2.0*b), max(a, 2.0*b - 1.0), step(0.5, b));          // pin light
+  if(m == 22) return step(1.0, a + b);                                  // hard mix
+  if(m >= 23 && m <= 26){ vec3 ha = bl_hsv(clamp(a, 0.0, 1.0)), hb = bl_hsv(clamp(b, 0.0, 1.0));
+    if(m == 23) return bl_rgb(vec3(hb.x, ha.y, ha.z));                  // tint (hue)
+    if(m == 24) return bl_rgb(vec3(ha.x, hb.y, ha.z));                  // saturation
+    if(m == 25) return bl_rgb(vec3(hb.x, hb.y, ha.z));                  // color
+    return bl_rgb(vec3(ha.x, ha.y, hb.z)); }                            // value
+  if(m == 28) return a;                                                 // disable
+  if(m >= 29 && m <= 31){ vec3 n1 = a*2.0 - 1.0, n2 = b*2.0 - 1.0; vec3 r;
+    if(m == 29) r = normalize(vec3(n1.xy + n2.xy, n1.z*n2.z));          // normal map combine (whiteout)
+    else { vec3 t = (m == 30 ? n1 : n2) + vec3(0.0, 0.0, 1.0), u = (m == 30 ? n2 : n1)*vec3(-1.0, -1.0, 1.0); r = normalize(t*dot(t, u)/t.z - u); } // detail / inverse detail (RNM)
+    return r*0.5 + 0.5; }
+  if(m == 32) return lum(a) < lum(b) ? a : b;                           // darker color
+  if(m == 33) return lum(a) > lum(b) ? a : b;                           // lighter color
+  if(m == 34) return (a + b)*0.5;                                       // average
+  if(m == 35) return a + b*lum(b);                                      // glow-ish: add weighted by brightness
+  if(m == 36) return mix(a, 1.0 - a, b);                                // negation by foreground
+  if(m == 37) return 1.0 - abs(1.0 - a - b);                            // negation
+  if(m == 38) return clamp(a*a/max(1.0 - b, vec3(1e-3)), 0.0, 1.0);   // reflect
+  if(m == 39) return clamp(b*b/max(1.0 - a, vec3(1e-3)), 0.0, 1.0);   // glow
+  return b;
+}
 `;
 const op = (body: string, uni: Record<string, any> = {}) => passMat(`${LIB}\nvarying vec2 vUv;\n${body}`, { uSeed: { value: 0 }, ...uni });
 const T = () => ({ value: null as THREE.Texture | null });
@@ -126,11 +169,7 @@ const OPS: Record<string, THREE.ShaderMaterial> = {
       v = clamp((v - uLo)/max(uHi - uLo, 1e-5), 0.0, 1.0); v = pow(v, uGamma); if(uInv > 0.5) v = 1.0 - v; gl_FragColor = vec4(vec3(v), 1.0); }`, { uA: T(), uLo: V(0), uHi: V(1), uGamma: V(1), uInv: V(0), uCh: V(0) }),
   blend: op(`uniform sampler2D uA, uB, uM; uniform float uHasM, uAmt, uMode;
     void main(){ vec4 a = texture2D(uA, vUv), b = texture2D(uB, vUv); float k = uAmt*(uHasM > 0.5 ? texture2D(uM, vUv).r : 1.0);
-      vec4 r = b;
-      if(uMode == 1.0) r = a*b; else if(uMode == 2.0) r = a + b; else if(uMode == 3.0) r = a - b; else if(uMode == 4.0) r = max(a, b); else if(uMode == 5.0) r = min(a, b);
-      else if(uMode == 6.0) r = mix(2.0*a*b, 1.0 - 2.0*(1.0-a)*(1.0-b), step(0.5, a)); else if(uMode == 7.0) r = 1.0 - (1.0-a)*(1.0-b);
-      else if(uMode == 8.0) r = abs(a - b); else if(uMode == 9.0) r = a/max(b, vec4(1e-3)); else if(uMode == 10.0) r = a/max(1.0 - b, vec4(1e-3)); else if(uMode == 11.0) r = 1.0 - (1.0 - a)/max(b, vec4(1e-3));
-      else if(uMode == 12.0) r = mix(a - (1.0 - 2.0*b)*a*(1.0 - a), a + (2.0*b - 1.0)*(sqrt(a) - a), step(0.5, b));
+      vec4 r = vec4(blendMode(a.rgb, b.rgb, uMode), 1.0);
       gl_FragColor = vec4(clamp(mix(a, r, k).rgb, 0.0, 1.0), 1.0); }`, { uA: T(), uB: T(), uM: T(), uHasM: V(0), uAmt: V(1), uMode: V(0) }),
   // gray → color through up to 6 stops (sRGB colors, positions 0–1)
   gradmap: op(`uniform sampler2D uA; uniform vec4 uS[16]; uniform float uN, uSm;
@@ -228,11 +267,18 @@ const OPS: Record<string, THREE.ShaderMaterial> = {
       else if(uMode < 2.5) v = abs(fract((p.x + 0.5)*uRep)*2.0 - 1.0);
       else if(uMode < 3.5) v = clamp(1.0 - abs(p.x)*2.0, 0.0, 1.0);
       else if(uMode < 4.5) v = clamp(1.0 - length(p)*2.0, 0.0, 1.0);
-      else v = fract(atan(p.y, p.x)/6.2831853 + 0.5);
+      else if(uMode < 5.5) v = fract(atan(p.y, p.x)/6.2831853 + 0.5);
+      else if(uMode < 6.5) v = clamp(1.0 - max(abs(p.x), abs(p.y))*2.0, 0.0, 1.0);                       // square
+      else if(uMode < 7.5) v = clamp(1.0 - (abs(p.x) + abs(p.y))*2.0, 0.0, 1.0);                         // diamond
+      else if(uMode < 8.5) v = fract(atan(p.y, p.x)/6.2831853 + length(p)*uRep*2.0);                     // spiral
+      else if(uMode < 9.5) v = 1.0 - abs(fract(atan(p.y, p.x)/6.2831853*uRep + 0.5)*2.0 - 1.0);           // conical, mirrored
+      else if(uMode < 10.5){ float t = fract((p.x + 0.5)*uRep); v = t*t*(3.0 - 2.0*t); }                  // smooth (S curve)
+      else if(uMode < 11.5) v = 0.5 + 0.5*sin((p.x + 0.5)*uRep*6.2831853);                                // sine waves
+      else { float t = fract((p.x + 0.5)*uRep); v = floor(t*8.0)/7.0; }                                    // steps
       gl_FragColor = vec4(vec3(v), 1.0); }`, { uMode: V(0), uRot: V(0), uRep: V(1) }),
   // Designer's Shape: one shape per cell, uTile across, uSize big, turned by uRot
-  shape: op(`uniform float uMode, uTile, uSize, uRot, uVar;
-    void main(){ vec2 p = (fract(vUv*uTile) - 0.5)*2.0/max(uSize, 1e-3); float c = cos(uRot), s = sin(uRot); p = vec2(c*p.x + s*p.y, -s*p.x + c*p.y);
+  shape: op(`uniform float uMode, uTile, uSize, uRot, uVar, uThk; uniform vec2 uStr;
+    void main(){ vec2 p = (fract(vUv*uTile) - 0.5)*2.0/max(uSize, 1e-3); float c = cos(uRot), s = sin(uRot); p = vec2(c*p.x + s*p.y, -s*p.x + c*p.y); p /= max(uStr, vec2(1e-3));
       float r = length(p), m = max(abs(p.x), abs(p.y)), v = 0.0;
       if(uMode < 0.5) v = step(m, 1.0);                                           // square
       else if(uMode < 1.5) v = smoothstep(1.0, 0.98, r);                          // disc
@@ -245,8 +291,19 @@ const OPS: Record<string, THREE.ShaderMaterial> = {
       else if(uMode < 8.5) v = abs(p.x) < 1.0 && abs(p.y) < 1.0 ? (p.y + 1.0)*0.5 : 0.0;   // gradation
       else if(uMode < 9.5) v = abs(p.x) < 1.0 && abs(p.y) < 1.0 ? 0.5 + 0.5*cos(p.x*3.14159265*max(1.0, uVar)) : 0.0;   // waves
       else if(uMode < 10.5){ vec2 q = vec2(max(abs(p.x) - 0.5, 0.0), p.y); v = smoothstep(0.5, 0.48, length(q)); }   // capsule
-      else { float a = smoothstep(1.0, 0.98, r); float b = smoothstep(1.0, 0.98, length(p - vec2(0.45, 0.0))*1.05); v = a*(1.0 - b); }   // crescent
-      gl_FragColor = vec4(vec3(v), 1.0); }`, { uMode: V(0), uTile: V(1), uSize: V(1), uRot: V(0), uVar: V(4) }),
+      else if(uMode < 11.5){ float a = smoothstep(1.0, 0.98, r); float b = smoothstep(1.0, 0.98, length(p - vec2(0.45, 0.0))*1.05); v = a*(1.0 - b); }   // crescent
+      else if(uMode < 12.5) v = smoothstep(uThk*0.5 + 0.02, uThk*0.5, abs(r - (1.0 - uThk*0.5)));                     // ring
+      else if(uMode < 13.5){ float n = max(2.0, uVar); float a = atan(p.y, p.x); float k = 6.2831853/n; float t = abs(mod(a + 1.5707963, k)/k - 0.5)*2.0; v = smoothstep(1.0, 0.98, r/mix(0.4, 1.0, pow(t, 1.5))); }   // star
+      else if(uMode < 14.5) v = step(min(abs(p.x), abs(p.y)), uThk*0.5)*step(m, 1.0);                                // cross
+      else if(uMode < 15.5) v = smoothstep(1.0, 0.98, abs(p.x) + abs(p.y));                                           // diamond
+      else if(uMode < 16.5){ float n = max(3.0, uVar); float a = atan(p.y, p.x) + 1.5707963; float k = 6.2831853/n; v = smoothstep(1.0, 0.98, r*cos(mod(a + k*0.5, k) - k*0.5)/cos(k*0.5)); }   // polygon
+      else if(uMode < 17.5){ vec2 q = vec2(abs(p.x), p.y + 0.25)*1.1; float a = q.y - sqrt(q.x)*0.55; v = smoothstep(1.0, 0.97, length(vec2(q.x, a))*1.4); }   // heart
+      else if(uMode < 18.5) v = sqrt(max(0.0, 1.0 - r*r));                                                            // hemisphere
+      else if(uMode < 19.5){ float k = clamp(uThk, 0.0, 1.0); vec2 q = max(abs(p) - (1.0 - k), 0.0); v = smoothstep(k + 0.02, k, length(q)); }   // rounded square
+      else if(uMode < 20.5){ float d = max(abs(p.x)*0.866 + p.y*0.5, -p.y); v = smoothstep(0.5, 0.48, d); }          // triangle
+      else if(uMode < 21.5) v = sqrt(max(0.0, 1.0 - pow((r - (1.0 - uThk*0.5))/(uThk*0.5 + 1e-3), 2.0)));            // torus (round ring)
+      else v = r < 1.0 ? pow(1.0 - m, 0.5) * step(m, 1.0) : 0.0;                                                     // dome-square
+      gl_FragColor = vec4(vec3(v), 1.0); }`, { uMode: V(0), uTile: V(1), uSize: V(1), uRot: V(0), uVar: V(4), uThk: V(0.3), uStr: { value: new THREE.Vector2(1, 1) } }),
   // height blend: the top height (uA, raised by uOff) over the bottom (uB); uOut 0 the height, 1 the mask of where the top wins
   hblend: op(`uniform sampler2D uA, uB; uniform float uOff, uCon, uOut;
     void main(){ float a = texture2D(uA, vUv).r + uOff - 0.5, b = texture2D(uB, vUv).r; float w = max((1.0 - uCon)*0.5, 1e-3);
@@ -357,7 +414,7 @@ ${SHAPE_GLSL}    vec2 rot(vec2 v, float a){ float c = cos(a), s = sin(a); return
             lv = mix(lv, lv*cv, uColK);
           }
           float v = t*lv;
-          acc = uBlend < 0.5 ? acc + v : uBlend < 1.5 ? max(acc, v) : acc + t*(lv*2.0 - 1.0);
+          acc = uBlend < 0.5 ? acc + v : uBlend < 1.5 ? max(acc, v) : uBlend < 2.5 ? acc + t*(lv*2.0 - 1.0) : mix(acc, blendMode(vec3(acc), vec3(lv), uBlend - 3.0).x, clamp(t, 0.0, 1.0));
         }
       }
       gl_FragColor = vec4(vec3(clamp(acc, 0.0, 1.0)), 1.0);
@@ -409,8 +466,11 @@ ${SHAPE_GLSL}    vec2 rot(vec2 v, float a){ float c = cos(a), s = sin(a); return
       gl_FragColor = vec4(h, rnd, gap, 1.0);
     }`, { uType: V(0), uCount: V(8), uGap: V(0.02), uBevel: V(0.05), uRatio: V(3) }),
   // move / turn / scale / skew a tile (repeating, so it stays seamless with whole-number scales and quarter turns)
-  xform: op(`uniform sampler2D uA; uniform vec2 uOff; uniform mat2 uM;
-    void main(){ vec2 q = uM*(vUv - 0.5) + 0.5 - uOff; gl_FragColor = texture2D(uA, fract(q)); }`, { uA: T(), uOff: V2(), uM: { value: new THREE.Matrix2() } }),
+  xform: op(`uniform sampler2D uA; uniform vec2 uOff; uniform mat2 uM; uniform float uTileH, uTileV, uNear, uTx; uniform vec4 uMatte;
+    void main(){ vec2 q = uM*(vUv - 0.5) + 0.5 - uOff;
+      bool out_ = (uTileH < 0.5 && (q.x < 0.0 || q.x > 1.0)) || (uTileV < 0.5 && (q.y < 0.0 || q.y > 1.0));
+      q = fract(q); if(uNear > 0.5) q = (floor(q/uTx) + 0.5)*uTx;
+      gl_FragColor = out_ ? uMatte : texture2D(uA, q); }`, { uA: T(), uOff: V2(), uM: { value: new THREE.Matrix2() }, uTileH: V(1), uTileV: V(1), uNear: V(0), uTx: V(0.001), uMatte: { value: new THREE.Vector4(0, 0, 0, 1) } }),
   // an image (a Library material's map), repeated uRep times; uMode 1 makes it gray, 2 flips green (DirectX normals)
   image: op(`uniform sampler2D uTex; uniform vec2 uRep; uniform float uMode, uSel;
     void main(){ vec4 t = texture2D(uTex, fract(vUv*uRep)); if(uMode > 1.5) t.g = 1.0 - t.g;
@@ -468,7 +528,13 @@ ${SHAPE_GLSL}    vec2 rot(vec2 v, float a){ float c = cos(a), s = sin(a); return
       if(uKind < 0.5) return mod(c.x + c.y, 2.0);                                     // plain: over one, under one
       if(uKind < 1.5) return step(uN, mod(c.x + c.y, 2.0*uN));                        // twill: over n, under n, one step each row
       if(uKind < 2.5) return mod(floor(c.x/uN) + floor(c.y/uN), 2.0);                 // basket: n strips together
-      return mod(c.x*2.0 + c.y, 5.0) < 0.5 ? 0.0 : 1.0;                               // satin (5): long floats
+      if(uKind < 3.5) return mod(c.x*2.0 + c.y, 5.0) < 0.5 ? 0.0 : 1.0;                // satin (5): long floats
+      if(uKind < 4.5){ float s = mod(floor(c.x/(2.0*uN)), 2.0) < 0.5 ? c.x + c.y : c.x - c.y; return step(uN, mod(s, 2.0*uN)); }   // herringbone twill
+      if(uKind < 5.5){ float P = 4.0*uN; float s = abs(mod(c.x, P) - 2.0*uN) + abs(mod(c.y, P) - 2.0*uN); return step(uN, mod(s, 2.0*uN)); }   // diamond twill
+      if(uKind < 6.5) return mod(c.x + floor(c.y/uN), 2.0);                           // rib: each pass doubled
+      if(uKind < 7.5) return mod(floor(c.x/uN) + c.y, 2.0);                           // oxford: n strips up together
+      if(uKind < 8.5) return step(uN, mod(c.x + 2.0*c.y, 2.0*uN));                    // steep twill
+      return step(0.5, hash12(c + 3.7));                                              // random over and under
     }
     float prof(float d, float w, float aa){ if(d >= w) return 0.0; float e = clamp((w - d)/aa, 0.0, 1.0); return e*mix(1.0, sqrt(max(0.0, 1.0 - (d/w)*(d/w))), uRound); }
     void main(){
@@ -489,13 +555,13 @@ ${SHAPE_GLSL}    vec2 rot(vec2 v, float a){ float c = cos(a), s = sin(a); return
       gl_FragColor = vec4(vec3(o), 1.0);
     }`, { uCount: V2(), uWidth: V2(), uKind: V(0), uN: V(2), uRound: V(0), uBend: V(0.3), uLow: V(0.5), uHRnd: V(0), uOut: V(0), uTx: V(0.001) }),
   // Shape splatter (Designer's): one shape per grid cell, thrown about, sized, turned and layered
-  splatter: op(`uniform float uAmt, uSize, uSizeRnd, uRot, uRotRnd, uPosRnd, uHRnd, uMaskRnd, uShape, uSpec, uNIn, uBlend, uOut, uHasBg, uHasMask, uMaskThr, uHasScale, uFlip;
+  splatter: op(`uniform float uAmt, uSize, uSizeRnd, uRot, uRotRnd, uPosRnd, uHRnd, uMaskRnd, uShape, uSpec, uNIn, uBlend, uOut, uHasBg, uHasMask, uMaskThr, uHasScale, uFlip; uniform vec2 uStr;
     uniform sampler2D uP0, uP1, uP2, uP3, uBg, uMMask, uMScale;
     ${SHAPE_GLSL}
     float pin(float i, vec2 t){ vec4 c; if(i < 0.5) c = texture2D(uP0, t); else if(i < 1.5) c = texture2D(uP1, t); else if(i < 2.5) c = texture2D(uP2, t); else c = texture2D(uP3, t); return dot(c.rgb, vec3(0.299, 0.587, 0.114)); }
     void main(){
       vec2 p = vUv*uAmt; vec2 c0 = floor(p);
-      float best = 0.0, bestOrd = -1.0, bestId = 0.0, sum = 0.0;
+      float best = 0.0, bestOrd = -1.0, bestId = 0.0, sum = 0.0, gen = 0.0;
       for(int y = -2; y <= 2; y++) for(int x = -2; x <= 2; x++){
         vec2 c = c0 + vec2(float(x), float(y)); vec2 cw = mod(c, uAmt);
         vec2 r = hash22(cw + 0.31), r2 = hash22(cw + 17.7), r3 = hash22(cw + 41.3);
@@ -505,7 +571,7 @@ ${SHAPE_GLSL}    vec2 rot(vec2 v, float a){ float c = cos(a), s = sin(a); return
         float sc = uSize*(1.0 - uSizeRnd*r2.x); if(uHasScale > 0.5) sc *= texture2D(uMScale, fract(ctr/uAmt)).r;
         if(sc <= 0.001) continue;
         float a = (uRot + (r2.y - 0.5)*uRotRnd)*6.2831853;
-        vec2 d = p - ctr; vec2 q = vec2(cos(a)*d.x + sin(a)*d.y, -sin(a)*d.x + cos(a)*d.y)/sc;
+        vec2 d = p - ctr; vec2 q = vec2(cos(a)*d.x + sin(a)*d.y, -sin(a)*d.x + cos(a)*d.y)/sc/max(uStr, vec2(0.05));
         if(uFlip > 0.5 && r3.y < 0.5) q.x = -q.x;
         if(max(abs(q.x), abs(q.y)) > 1.0) continue;
         float v = uShape < 0.5 ? pin(floor(r3.y*uNIn), q*0.5 + 0.5) : shape(uShape, q, uSpec);
@@ -513,15 +579,16 @@ ${SHAPE_GLSL}    vec2 rot(vec2 v, float a){ float c = cos(a), s = sin(a); return
         float h = v*(1.0 - uHRnd*hash12(cw + 3.3));
         sum += h;
         float ord = hash12(cw + 9.1);
-        if(uBlend < 0.5){ if(h > best){ best = h; bestId = ord; } }        // max
+        if(uBlend > 2.5){ gen = mix(gen, blendMode(vec3(gen), vec3(h), uBlend - 3.0).x, smoothstep(0.0, 0.05, v)); if(ord > bestOrd){ bestOrd = ord; bestId = ord; } }
+        else if(uBlend < 0.5){ if(h > best){ best = h; bestId = ord; } }        // max
         else if(ord > bestOrd){ bestOrd = ord; best = h; bestId = ord; }  // layered: each shape fully over the ones under it
       }
-      float hgt = uBlend > 1.5 ? min(sum, 1.0) : best;
+      float hgt = uBlend > 2.5 ? clamp(gen, 0.0, 1.0) : uBlend > 1.5 ? min(sum, 1.0) : best;
       float bg = uHasBg > 0.5 ? texture2D(uBg, vUv).r : 0.0;
       float o = uOut < 0.5 ? max(hgt, bg) : uOut < 1.5 ? (hgt > 0.0 ? bestId : 0.0) : (hgt > 0.0 ? 1.0 : 0.0);
       gl_FragColor = vec4(vec3(o), 1.0);
     }`, { uAmt: V(8), uSize: V(0.6), uSizeRnd: V(0), uRot: V(0), uRotRnd: V(0), uPosRnd: V(0.5), uHRnd: V(0), uMaskRnd: V(0), uShape: V(2), uSpec: V(0.2), uNIn: V(1), uBlend: V(0), uOut: V(0),
-      uHasBg: V(0), uHasMask: V(0), uMaskThr: V(0.5), uHasScale: V(0), uFlip: V(0), uP0: T(), uP1: T(), uP2: T(), uP3: T(), uBg: T(), uMMask: T(), uMScale: T() }),
+      uHasBg: V(0), uHasMask: V(0), uMaskThr: V(0.5), uHasScale: V(0), uFlip: V(0), uStr: { value: new THREE.Vector2(1, 1) }, uP0: T(), uP1: T(), uP2: T(), uP3: T(), uBg: T(), uMMask: T(), uMScale: T() }),
   // Creases: folded, ridged noise (sharp crease lines), warped
   creases: op(`uniform vec2 uPer; uniform float uOct, uSharp, uWarp, uInv;
     void main(){
@@ -541,7 +608,7 @@ ${SHAPE_GLSL}    vec2 rot(vec2 v, float a){ float c = cos(a), s = sin(a); return
       gl_FragColor = vec4(r*0.5 + 0.5, 1.0);
     }`, { uA: T(), uB: T(), uMode: V(0), uAmt: V(1) }),
   // more patterns, one pass: 0 scales, 1 polygons, 2 stars, 3 triangle grid, 4 chain-link mesh, 5 starburst, 6 chevron
-  patx: op(`uniform float uMode, uCount, uSize, uSoft, uRot, uSides, uInner, uSpec, uOut, uTx;
+  patx: op(`uniform float uMode, uCount, uSize, uSoft, uRot, uSides, uInner, uSpec, uOut, uTx; uniform vec2 uStr;
     vec2 rotv(vec2 v, float a){ float c = cos(a), s = sin(a); return vec2(c*v.x - s*v.y, s*v.x + c*v.y); }
     float poly(vec2 q, float n){ float a = atan(q.y, q.x); float k = 6.2831853/n; return length(q)*cos(mod(a + k*0.5, k) - k*0.5)/cos(k*0.5); }
     float star(vec2 q, float n, float inner){ float a = atan(q.y, q.x); float k = 6.2831853/n; float t = abs(mod(a, k)/k - 0.5)*2.0; float rr = mix(inner, 1.0, pow(t, 1.5)); return length(q)/rr; }
@@ -551,11 +618,11 @@ ${SHAPE_GLSL}    vec2 rot(vec2 v, float a){ float c = cos(a), s = sin(a); return
       if(uMode < 0.5){                      // scales (arc pavement): rows of round scales, each over the row above it
         float bo = -1e9;
         for(int g = 0; g < 2; g++) for(int y = -1; y <= 1; y++) for(int x = -1; x <= 1; x++){
-          vec2 ctr = c + vec2(float(x), float(y)) + (g == 0 ? vec2(0.5, 0.0) : vec2(0.0, 0.5)); float r = length(p - ctr)/max(0.05, uSize*0.75);
+          vec2 ctr = c + vec2(float(x), float(y)) + (g == 0 ? vec2(0.5, 0.0) : vec2(0.0, 0.5)); float r = length((p - ctr)/uStr)/max(0.05, uSize*0.75);
           if(r < 1.0 && -ctr.y > bo){ bo = -ctr.y; v = pow(1.0 - r, 0.4 + uSpec*2.0); m = 1.0; id = hash12(mod(ctr*2.0, uCount*2.0) + 4.0); }
         }
-      } else if(uMode < 1.5){ float d = poly(rotv(f - 0.5, uRot)*2.0, uSides); v = edge(d, aa); m = step(0.001, v); }
-      else if(uMode < 2.5){ float d = star(rotv(f - 0.5, uRot)*2.0, uSides, uInner); v = edge(d, aa); m = step(0.001, v); }
+      } else if(uMode < 1.5){ float d = poly(rotv(f - 0.5, uRot)*2.0/uStr, uSides); v = edge(d, aa); m = step(0.001, v); }
+      else if(uMode < 2.5){ float d = star(rotv(f - 0.5, uRot)*2.0/uStr, uSides, uInner); v = edge(d, aa); m = step(0.001, v); }
       else if(uMode < 3.5){                 // triangles pointing up and down in rows (base 1, height 1), bevelled
         vec2 q = vec2(p.x, floor(uCount*0.5 + 0.5)*2.0*vUv.y); float s1 = q.x + 0.5*q.y, s2 = q.x - 0.5*q.y; float fy = fract(q.y);
         float d = min(min(fy, 1.0 - fy), min(min(fract(s1), 1.0 - fract(s1)), min(fract(s2), 1.0 - fract(s2)))*0.8944);
@@ -569,7 +636,7 @@ ${SHAPE_GLSL}    vec2 rot(vec2 v, float a){ float c = cos(a), s = sin(a); return
         float h1 = s1*sqrt(max(0.0, 1.0 - (d1/w)*(d1/w)))*b1, h2 = s2*sqrt(max(0.0, 1.0 - (d2/w)*(d2/w)))*b2;
         v = max(h1, h2); m = max(s1, s2);
       } else if(uMode < 5.5){               // starburst: rays from the middle of each cell
-        vec2 q = rotv(f - 0.5, uRot); float a = atan(q.y, q.x); float r = length(q)*2.0;
+        vec2 q = rotv(f - 0.5, uRot)/uStr; float a = atan(q.y, q.x); float r = length(q)*2.0;
         v = pow(0.5 + 0.5*cos(a*uSides), 1.0 + uSpec*20.0)*clamp(1.2 - r*(1.0 - uSize*0.5), 0.0, 1.0); m = step(0.05, v);
       } else {                              // chevron (zigzag stripes)
         float z = fract(p.y + abs(fract(p.x) - 0.5)*(0.5 + uSpec*3.0)); float d = abs(z - 0.5)*2.0;
@@ -577,7 +644,144 @@ ${SHAPE_GLSL}    vec2 rot(vec2 v, float a){ float c = cos(a), s = sin(a); return
       }
       float o = uOut < 0.5 ? v : uOut < 1.5 ? m : m*id;
       gl_FragColor = vec4(vec3(o), 1.0);
-    }`, { uMode: V(0), uCount: V(8), uSize: V(0.8), uSoft: V(0.05), uRot: V(0), uSides: V(6), uInner: V(0.45), uSpec: V(0.3), uOut: V(0), uTx: V(0.001) }),
+    }`, { uMode: V(0), uCount: V(8), uSize: V(0.8), uSoft: V(0.05), uRot: V(0), uSides: V(6), uInner: V(0.45), uSpec: V(0.3), uOut: V(0), uTx: V(0.001), uStr: { value: new THREE.Vector2(1, 1) } }),
+  // More generators (Designer-style): uMode 0 soft fibers, 1 weave 2 (cords), 2 cube 3D, 3 waveform, 4 spiral, 5 crosshatch,
+  // 6 bubbles, 7 rings, 8 mosaic (random squares split in four), 9 knit
+  gen3: op(`uniform float uMode, uCount, uSize, uLen, uAngle, uRnd, uSoft, uSpec, uOut, uN, uTx; uniform vec2 uStr;
+    float seg(vec2 p, vec2 a, vec2 b){ vec2 pa = p - a, ba = b - a; float t = clamp(dot(pa, ba)/max(dot(ba, ba), 1e-8), 0.0, 1.0); return length(pa - ba*t); }
+    vec2 rotv(vec2 v, float a){ float c = cos(a), s = sin(a); return vec2(c*v.x - s*v.y, s*v.x + c*v.y); }
+    void main(){
+      float aa = max(uTx*uCount*1.5, 1e-4); float v = 0.0, m = 0.0, id = 0.0;
+      if(uMode < 0.5){                      // fibers: strands with a soft (gaussian) profile, waving across; layered
+        vec2 p = vUv*uCount; vec2 c = floor(p);
+        for(int y = -2; y <= 2; y++) for(int x = -2; x <= 2; x++) for(int k = 0; k < 3; k++){
+          if(float(k) >= uN) break;
+          vec2 cc = c + vec2(float(x), float(y)); vec2 cw = mod(cc, uCount) + float(k)*23.0;
+          vec2 r = hash22(cw), r2 = hash22(cw + 7.7);
+          float a = uAngle + (r2.x - 0.5)*uRnd*3.14159; vec2 dir = vec2(cos(a), sin(a)), nrm = vec2(-dir.y, dir.x);
+          float L = uLen*(0.6 + 0.4*r2.y); vec2 a0 = cc + r - dir*L*0.5;
+          vec2 q = p - a0; float t = dot(q, dir); if(t < -1.0 || t > L + 1.0) continue;
+          float off = dot(q, nrm) - sin(t/max(L, 1e-3)*6.2831853*(0.5 + r.x) + r.y*6.28)*uSpec*0.5;
+          float tt = clamp(t/L, 0.0, 1.0); float ends = smoothstep(0.0, 0.15, tt)*smoothstep(1.0, 0.85, tt);
+          float w = uSize*0.25; float prof = uSoft > 0.01 ? exp(-off*off/(w*w*(0.3 + uSoft*3.0))) : clamp((w - abs(off))/aa, 0.0, 1.0);
+          float b = (0.35 + 0.65*hash12(cw + 2.0))*ends*prof;
+          v = uOut < 0.5 ? max(v, b) : v + b*0.5;
+        }
+        v = clamp(v, 0.0, 1.0); m = step(0.05, v);
+      } else if(uMode < 1.5){               // weave 2: cords going up, each a row of slanted strands (rope)
+        vec2 p = vec2(vUv.x*uCount, vUv.y*uCount*uLen); float col = floor(p.x); float fx = fract(p.x);
+        float dirc = uSpec > 0.5 ? (mod(col, 2.0) < 0.5 ? 1.0 : -1.0) : 1.0;
+        float w = clamp(uSize, 0.05, 1.0); float dx = (fx - 0.5)*2.0/w; float across = sqrt(max(0.0, 1.0 - dx*dx));
+        float sl = p.y + dirc*(fx - 0.5)*uRnd*2.0; float u = fract(sl); float along = sqrt(max(0.0, 1.0 - pow((u - 0.5)*2.0, 2.0)));
+        v = across*mix(1.0, along, 0.85)*step(abs(dx), 1.0); m = step(abs(dx), 1.0); id = hash12(vec2(mod(col, uCount), floor(sl) + 3.0));
+      } else if(uMode < 2.5){               // cube 3D: an isometric stack of cubes (hexagons split in three faces)
+        float R = max(1.0, floor(uCount/1.7320508 + 0.5)); vec2 p = vec2(vUv.x*uCount, vUv.y*R*1.7320508);
+        vec2 A = vec2(1.0, 1.7320508), H = A*0.5; vec2 ga = mod(p, A) - H, gb = mod(p - H, A) - H; vec2 q = dot(ga, ga) < dot(gb, gb) ? ga : gb; vec2 cid = p - q;
+        float an = atan(q.y, q.x); float face = an > 0.5236 && an < 2.618 ? 0.0 : (an >= 2.618 || an < -1.5708 ? 1.0 : 2.0);
+        // distance to the hexagon's rim and to the three inner edges (for gaps)
+        vec2 aq = abs(q); float hexd = 0.5 - max(aq.x, dot(aq, vec2(0.5, 0.8660254)));
+        float e1 = abs(dot(q, vec2(-0.5, 0.8660254))), e2 = abs(dot(q, vec2(0.5, 0.8660254))), e3 = abs(q.x);
+        float inner = face < 0.5 ? min(e1, e2) : face < 1.5 ? min(e2, e3) : min(e1, e3);
+        float gap = uSoft*0.1; float edge = clamp((min(hexd, inner) - gap)/max(aa*0.5, 1e-4), 0.0, 1.0);
+        float shade = face < 0.5 ? 1.0 : face < 1.5 ? mix(1.0, 0.55, uSpec) : mix(1.0, 0.25, uSpec);
+        v = shade*edge; m = edge; id = hash12(mod(cid*2.0, vec2(uCount*2.0, R*4.0)) + face);
+      } else if(uMode < 3.5){               // waveform: wavy lines, each its own phase
+        float y = vUv.y*uCount; float ln = floor(y + 0.5); float ph = hash12(vec2(mod(ln, uCount), 1.7))*uRnd*6.2831853;
+        float wv = sin(vUv.x*6.2831853*max(1.0, floor(uLen + 0.5)) + ph)*uSpec*0.5; float d = abs(y - ln - wv);
+        float w = uSize*0.5; v = uSoft > 0.01 ? exp(-d*d/(w*w*(0.2 + uSoft*2.0))) : clamp((w - d)/aa, 0.0, 1.0); m = step(0.05, v); id = hash12(vec2(mod(ln, uCount), 9.0));
+      } else if(uMode < 4.5){               // spiral arms round the middle of each cell
+        vec2 q = (fract(vUv*uCount) - 0.5)/uStr; float r = length(q)*2.0, a = atan(q.y, q.x);
+        float s = fract((a/6.2831853)*max(1.0, uN) - r*uLen); float d = abs(s - 0.5)*2.0;
+        v = clamp((uSize - d)/max(uSoft, aa*4.0), 0.0, 1.0)*smoothstep(1.0, 0.95, r); m = step(0.05, v);
+      } else if(uMode < 5.5){               // crosshatch: two (or more) sets of lines, each line its own thickness
+        vec2 p = vUv*uCount; float acc = 0.0;
+        for(int k = 0; k < 4; k++){ if(float(k) >= uN) break;
+          vec2 dir = k == 0 ? vec2(1.0, 1.0) : k == 1 ? vec2(1.0, -1.0) : k == 2 ? vec2(1.0, 0.0) : vec2(0.0, 1.0);
+          float u = dot(p, dir); float ln = floor(u + 0.5); float jw = 1.0 - uRnd*hash12(vec2(ln, float(k)*5.0 + 1.0));
+          float jo = (hash12(vec2(ln, float(k)*5.0 + 3.0)) - 0.5)*uRnd*0.4; float d = abs(u - ln - jo)/length(dir);
+          float w = uSize*0.25*jw; acc = max(acc, clamp((w - d)/max(uSoft*0.2, aa), 0.0, 1.0)); }
+        v = acc; m = step(0.05, v);
+      } else if(uMode < 6.5){               // bubbles: rings of random size, a few per cell
+        vec2 p = vUv*uCount; vec2 c = floor(p);
+        for(int y = -1; y <= 1; y++) for(int x = -1; x <= 1; x++) for(int k = 0; k < 3; k++){
+          vec2 cc = c + vec2(float(x), float(y)); vec2 cw = mod(cc, uCount) + float(k)*31.0; vec2 r = hash22(cw);
+          float rad = uLen*0.5*(1.0 - uRnd*hash12(cw + 4.0)); float d = length((p - cc - r)/uStr);
+          float ring = uSpec > 0.5 ? clamp(1.0 - abs(d - rad*(1.0 - uSize*0.5))/(rad*uSize*0.5 + aa), 0.0, 1.0) : sqrt(max(0.0, 1.0 - (d*d)/(rad*rad)));
+          v = max(v, ring);
+        }
+        m = step(0.05, v);
+      } else if(uMode < 7.5){               // rings: concentric rings in each cell
+        vec2 q = (fract(vUv*uCount) - 0.5)*2.0/uStr; float r = length(q); float t = r*uN; float ri = floor(t);
+        float d = abs(fract(t) - 0.5)*2.0; float j = 1.0 - uRnd*hash12(vec2(ri, 2.0));
+        v = (uSoft > 0.01 ? smoothstep(uSize + uSoft, uSize - uSoft*0.5, d) : step(d, uSize))*j*step(r, 1.0); m = step(0.05, v); id = hash12(vec2(ri, 8.0));
+      } else if(uMode < 8.5){               // mosaic: squares split in four at random, down to uN levels, with gaps and bevel
+        vec2 p = fract(vUv); float sz = 1.0/uCount; vec2 cell = floor(p/sz);
+        for(int l = 0; l < 5; l++){ if(float(l) >= uN) break; if(hash12(cell + float(l)*13.7 + sz) > uRnd) break; sz *= 0.5; cell = floor(p/sz); }
+        vec2 f = fract(p/sz); float d = min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y))*sz; float g = uSize*0.01;
+        v = clamp((d - g)/max(uSoft*0.02 + aa*0.3/uCount, 1e-5), 0.0, 1.0); m = step(0.001, v); id = hash12(cell + sz*7.0);
+      } else {                              // knit: columns of V stitches
+        vec2 p = vec2(vUv.x*uCount, vUv.y*uCount*uLen); vec2 c = floor(p); vec2 f = fract(p);
+        float side = f.x < 0.5 ? -1.0 : 1.0; vec2 q = vec2((f.x - 0.5)*2.0, f.y);
+        vec2 lp = vec2(abs(q.x) - 0.5, q.y - 0.5 - abs(q.x)*uSpec*0.6); lp = rotv(lp, 0.6);
+        float e = length(lp/vec2(0.42*uSize + 0.05, 0.75)); v = sqrt(max(0.0, 1.0 - e*e)); m = step(0.001, v); id = hash12(mod(c, vec2(uCount, uCount*uLen)) + side);
+      }
+      float o = uOut < 0.5 || uMode < 0.5 ? v : uOut < 1.5 ? m : m*id;
+      if(uMode < 0.5 && uOut > 1.5) o = m;
+      gl_FragColor = vec4(vec3(o), 1.0);
+    }`, { uMode: V(0), uCount: V(8), uSize: V(0.5), uLen: V(1), uAngle: V(0), uRnd: V(0), uSoft: V(0), uSpec: V(0), uOut: V(0), uN: V(1), uTx: V(0.001), uStr: { value: new THREE.Vector2(1, 1) } }),
+  // More filters (Designer-style): 0 multi-directional warp, 1 non-uniform / anisotropic blur, 2 radial (zoom) blur,
+  // 3 spin blur, 4 cartesian → polar, 5 polar → cartesian, 6 distance, 7 histogram select, 8 replace color, 9 normal
+  // invert, 10 normal normalize, 11 normal intensity, 12 gradient dynamic, 13 non-uniform directional warp, 14 dissolve,
+  // 15 pinch / bulge, 16 ripple, 17 tile random offset
+  fx3: op(`uniform sampler2D uA, uB; uniform float uMode, uAmt, uAngle, uN, uSpec, uSize, uSoft, uOut, uHasB, uTx; uniform vec2 uC; uniform vec3 uC1, uC2;
+    vec2 rotv(vec2 v, float a){ float c = cos(a), s = sin(a); return vec2(c*v.x - s*v.y, s*v.x + c*v.y); }
+    float bv(vec2 q){ return uHasB > 0.5 ? texture2D(uB, q).r : 1.0; }
+    void main(){
+      vec4 o = texture2D(uA, vUv);
+      if(uMode < 0.5){                      // multi-directional warp: pushed along N directions by the intensity input
+        int N = int(uN + 0.5); float steps = 1.0 + floor(uSize*7.0 + 0.5);
+        if(uOut > 2.5){ vec2 q = vUv; for(int i = 0; i < 16; i++){ if(i >= N) break; float a = uAngle + 6.2831853*float(i)/float(N); q += vec2(cos(a), sin(a))*uAmt*bv(q)/float(N); } o = texture2D(uA, q); }
+        else { vec4 acc = uOut < 0.5 ? vec4(0.0) : uOut < 1.5 ? vec4(-1e9) : vec4(1e9); float k = uAmt*bv(vUv);
+          for(int i = 0; i < 16; i++){ if(i >= N) break; float a = uAngle + 6.2831853*float(i)/float(N); vec2 d = vec2(cos(a), sin(a))*k;
+            vec4 s = vec4(0.0); for(int j = 1; j <= 8; j++){ if(float(j) > steps) break; s += texture2D(uA, vUv + d*float(j)/steps); } s /= steps;
+            acc = uOut < 0.5 ? acc + s : uOut < 1.5 ? max(acc, s) : min(acc, s); }
+          o = uOut < 0.5 ? acc/float(N) : acc; }
+      } else if(uMode < 1.5){               // blur over a disc (an ellipse when anisotropic), its size from the second input
+        float r = uAmt*bv(vUv); vec4 s = vec4(0.0); float n = 0.0;
+        for(int i = 0; i < 48; i++){ float t = (float(i) + 0.5)/48.0; float a = float(i)*2.3999632; vec2 d = vec2(cos(a), sin(a))*sqrt(t)*r;
+          d.y *= 1.0 - uSpec; d = rotv(d, uAngle); float w = exp(-t*2.0); s += texture2D(uA, vUv + d)*w; n += w; }
+        o = s/n;
+      } else if(uMode < 2.5){               // zoom blur towards / away from a point
+        vec4 s = vec4(0.0); for(int i = 0; i < 32; i++){ float t = float(i)/31.0; s += texture2D(uA, uC + (vUv - uC)*(1.0 - uAmt*t)); } o = s/32.0;
+      } else if(uMode < 3.5){               // spin blur round a point
+        vec4 s = vec4(0.0); for(int i = 0; i < 32; i++){ float t = (float(i)/31.0 - 0.5)*uAmt; s += texture2D(uA, uC + rotv(vUv - uC, t)); } o = s/32.0;
+      } else if(uMode < 4.5){               // cartesian to polar: the tile wrapped round the middle
+        vec2 q = vUv - 0.5; float a = atan(q.y, q.x)/6.2831853 + 0.5; float r = length(q)*2.0; o = texture2D(uA, vec2(fract(a + uAngle/6.2831853), clamp(1.0 - r, 0.0, 1.0)));
+      } else if(uMode < 5.5){               // polar to cartesian: unwrap a round picture into strips
+        float a = (vUv.x - uAngle/6.2831853)*6.2831853; float r = (1.0 - vUv.y)*0.5; o = texture2D(uA, vec2(0.5) + vec2(cos(a), sin(a))*r);
+      } else if(uMode < 6.5){               // distance from the light shapes (searched round each pixel, out to the max distance)
+        float best = texture2D(uA, vUv).r > 0.5 ? 0.0 : 1.0;
+        if(best > 0.0) for(int i = 0; i < 24; i++){ float a = float(i)*0.2617994; vec2 d = vec2(cos(a), sin(a));
+          for(int j = 1; j <= 24; j++){ float t = float(j)/24.0; if(t >= best) break; if(texture2D(uA, vUv + d*t*uAmt).r > 0.5){ best = t; break; } } }
+        float v = 1.0 - best; o = vec4(vec3(uOut > 0.5 ? best : v), 1.0);
+      } else if(uMode < 7.5){               // histogram select: a band of grays becomes white
+        float v = dot(o.rgb, vec3(0.299, 0.587, 0.114)); float d = abs(v - uSpec); float h = uSize*0.5;
+        o = vec4(vec3(1.0 - smoothstep(h, h + max(uSoft, 1e-3), d)), 1.0);
+      } else if(uMode < 8.5){               // replace color: shift the colors near one toward another, keeping the shading
+        float d = length(o.rgb - uC1); float k = 1.0 - smoothstep(uSize, uSize + max(uSoft, 1e-3), d);
+        o = vec4(clamp(o.rgb + (uC2 - uC1)*k, 0.0, 1.0), 1.0);
+      } else if(uMode < 9.5){ vec3 n = o.rgb; if(uOut < 0.5 || uOut > 1.5) n.g = 1.0 - n.g; if(uOut > 0.5) n.r = 1.0 - n.r; o = vec4(n, 1.0); }   // normal invert
+      else if(uMode < 10.5){ vec3 n = normalize(o.rgb*2.0 - 1.0); o = vec4(n*0.5 + 0.5, 1.0); }                                                   // normal normalize
+      else if(uMode < 11.5){ vec3 n = o.rgb*2.0 - 1.0; n.xy *= uAmt; o = vec4(normalize(vec3(n.xy, max(n.z, 1e-3)))*0.5 + 0.5, 1.0); }           // normal intensity
+      else if(uMode < 12.5){ float v = dot(o.rgb, vec3(0.299, 0.587, 0.114)); o = vec4(texture2D(uB, vec2(clamp(v, 0.002, 0.998), uSpec)).rgb, 1.0); }   // gradient dynamic
+      else if(uMode < 13.5){ float a = (uHasB > 0.5 ? texture2D(uB, vUv).r : 0.0)*6.2831853 + uAngle; o = texture2D(uA, vUv + vec2(cos(a), sin(a))*uAmt); }   // directional warp, angle from a map
+      else if(uMode < 14.5){ float th = uAmt*(uHasB > 0.5 ? 1.0 : 1.0); vec2 cell = floor(vUv/max(uTx*max(1.0, uSize*32.0), 1e-5));    // dissolve: foreground in random specks
+        o = hash12(cell + 1.3) < th ? (uHasB > 0.5 ? texture2D(uB, vUv) : vec4(0.0, 0.0, 0.0, 1.0)) : o; }
+      else if(uMode < 15.5){ vec2 q = vUv - uC; float r = length(q)/max(uSize, 1e-3); float k = r < 1.0 ? pow(r, uAmt < 0.0 ? 1.0 - uAmt : 1.0/(1.0 + uAmt)) : r; o = texture2D(uA, uC + (r > 0.0 ? q/r*k*uSize : q)); }   // pinch / bulge
+      else if(uMode < 16.5){ vec2 d = rotv(vec2(0.0, 1.0), uAngle); float w = sin(dot(vUv, rotv(vec2(1.0, 0.0), uAngle))*6.2831853*max(1.0, floor(uN + 0.5))); o = texture2D(uA, vUv + d*w*uAmt); }   // ripple
+      else { vec2 cell = floor(vUv*uN); vec2 r = (hash22(mod(cell, uN)) - 0.5)*uAmt; o = texture2D(uA, fract(vUv + (uOut > 0.5 ? floor(r*uN)/uN : r))); }   // tile random offset
+      gl_FragColor = vec4(o.rgb, 1.0);
+    }`, { uA: T(), uB: T(), uMode: V(0), uAmt: V(0.1), uAngle: V(0), uN: V(4), uSpec: V(0), uSize: V(0.5), uSoft: V(0.1), uOut: V(0), uHasB: V(0), uTx: V(0.001), uC: { value: new THREE.Vector2(0.5, 0.5) }, uC1: { value: new THREE.Vector3() }, uC2: { value: new THREE.Vector3() } }),
   // Flood fill outputs: uF holds per pixel its shape's box (rg center, ba size, in the tile); uA the shapes
   ffout: op(`uniform sampler2D uF, uA, uP; uniform float uMode, uAng, uAngRnd, uRotRnd, uScaleRnd, uKeep, uHasP, uLumRnd;
     vec3 hsv2rgb(vec3 c){ vec3 p = abs(fract(c.xxx + vec3(0.0, 2.0/3.0, 1.0/3.0))*6.0 - 3.0); return c.z*mix(vec3(1.0), clamp(p - 1.0, 0.0, 1.0), c.y); }
@@ -605,7 +809,7 @@ ${SHAPE_GLSL}    vec2 rot(vec2 v, float a){ float c = cos(a), s = sin(a); return
     }`, { uF: T(), uA: T(), uP: T(), uMode: V(0), uAng: V(0), uAngRnd: V(0), uRotRnd: V(0), uScaleRnd: V(0), uKeep: V(1), uHasP: V(0), uLumRnd: V(1) }),
   // more generators, one pass: 0 fibers, 1 fur, 2 dirt, 3 fluid, 4 truchet, 5 uneven / skewed bricks, 6 studs, 7 inlets,
   // 8 square wire mesh, 9 circular splatter, 10 lava (uOut picks height, heat, color, emission or roughness)
-  genx: op(`uniform float uMode, uCount, uSize, uLen, uAngle, uSpread, uSpec, uRnd, uOut, uTx, uRings, uRad, uWarp, uCool; uniform vec3 uC1, uC2, uC3;
+  genx: op(`uniform float uMode, uCount, uSize, uLen, uAngle, uSpread, uSpec, uRnd, uOut, uTx, uRings, uRad, uWarp, uCool; uniform vec3 uC1, uC2, uC3; uniform vec2 uStr;
     float seg(vec2 p, vec2 a, vec2 b){ vec2 pa = p - a, ba = b - a; float t = clamp(dot(pa, ba)/max(dot(ba, ba), 1e-8), 0.0, 1.0); return length(pa - ba*t); }
     float aa(){ return max(uTx*uCount*1.5, 1e-4); }
     void main(){
@@ -647,7 +851,7 @@ ${SHAPE_GLSL}    vec2 rot(vec2 v, float a){ float c = cos(a), s = sin(a); return
         float id = hash12(vec2(mod(L, cols), row));
         o = uOut < 0.5 ? vec3(v) : uOut < 1.5 ? vec3(step(0.001, v)) : vec3(step(0.001, v)*id);
       } else if(uMode < 7.5){                   // studs (raised) and inlets (round recesses with a tube), Roblox-style
-        float r = length(f - 0.5)*2.0; float R = uSize; float bev = max(uSpec*0.25*R, aa()*2.0);
+        float r = length((f - 0.5)/uStr)*2.0; float R = uSize; float bev = max(uSpec*0.25*R, aa()*2.0);
         if(uMode < 6.5){ float top = clamp((R - r)/bev, 0.0, 1.0); float dome = 1.0 - 0.15*(r/R)*(r/R); o = vec3(top*mix(0.5, 1.0, top)*dome); }
         else { float hole = clamp((r - R)/bev, 0.0, 1.0); float tube = clamp((abs(r - R*0.55) - R*0.12)/bev, 0.0, 1.0); o = vec3(mix(min(1.0, 0.25 + 0.75*hole), max(hole, 0.25 + 0.6*(1.0 - tube)), step(r, R))); }
       } else if(uMode < 8.5){                   // square wire mesh: wires across and up, over and under
@@ -662,7 +866,7 @@ ${SHAPE_GLSL}    vec2 rot(vec2 v, float a){ float c = cos(a), s = sin(a); return
           float rr = uRad*(float(ri) + 1.0)/uRings; float n = max(1.0, floor(uCount*(float(ri) + 1.0)/uRings + 0.5));
           for(int i = 0; i < 64; i++){ if(float(i) >= n) break;
             float a = (float(i) + uSpec*float(ri))/n*6.2831853 + uAngle; vec2 ctr = vec2(cos(a), sin(a))*rr;
-            float sz = uSize*0.08*(1.0 - uRnd*hash12(vec2(float(i), float(ri)))); float d = length(q - ctr)/sz;
+            float sz = uSize*0.08*(1.0 - uRnd*hash12(vec2(float(i), float(ri)))); float d = length((q - ctr)/uStr)/sz;
             v = max(v, d < 1.0 ? sqrt(1.0 - d*d) : 0.0);
           }
         }
@@ -683,7 +887,7 @@ ${SHAPE_GLSL}    vec2 rot(vec2 v, float a){ float c = cos(a), s = sin(a); return
         else o = vec3(mix(0.85, 0.35, heat));
       }
       gl_FragColor = vec4(o, 1.0);
-    }`, { uMode: V(0), uCount: V(8), uSize: V(0.5), uLen: V(1.5), uAngle: V(0), uSpread: V(0.3), uSpec: V(0.3), uRnd: V(0.4), uOut: V(0), uTx: V(0.001), uRings: V(3), uRad: V(0.4), uWarp: V(0.3), uCool: V(0.5),
+    }`, { uMode: V(0), uStr: { value: new THREE.Vector2(1, 1) }, uCount: V(8), uSize: V(0.5), uLen: V(1.5), uAngle: V(0), uSpread: V(0.3), uSpec: V(0.3), uRnd: V(0.4), uOut: V(0), uTx: V(0.001), uRings: V(3), uRad: V(0.4), uWarp: V(0.3), uCool: V(0.5),
       uC1: { value: new THREE.Vector3(0.12, 0.1, 0.09) }, uC2: { value: new THREE.Vector3(0.9, 0.15, 0.0) }, uC3: { value: new THREE.Vector3(1.0, 0.75, 0.2) } }),
   // filters, one pass: 0 vector warp, 1 vector morph, 2 pixelate, 3 fold creases (uA height), 4 settle (dust / moss: uA height, uB occlusion),
   // 5 edge wear (uA edges, uB height)
@@ -773,7 +977,7 @@ export class Graph {
     return this.add('pattern', {}, { uType: type, uCount: Math.max(1, Math.round(o.count)), uGap: o.gap ?? 0.02, uBevel: o.bevel ?? 0.05, uRatio: Math.max(1, Math.round(o.ratio ?? 3)), uSeed: this.seed + (o.seed ?? 0) });
   }
   /** Move (tile units), turn (degrees), scale and skew a map; it repeats, so whole-number scales and quarter turns stay seamless. */
-  xform(a: number, o: { ox?: number; oy?: number; rot?: number; sx?: number; sy?: number; kx?: number; ky?: number }) {
+  xform(a: number, o: { ox?: number; oy?: number; rot?: number; sx?: number; sy?: number; kx?: number; ky?: number; tiling?: number; near?: boolean; matte?: string | number }) {
     const r = ((o.rot ?? 0) * Math.PI) / 180, c = Math.cos(r), s = Math.sin(r);
     const sx = o.sx || 1, sy = o.sy || 1;
     // texture coordinate = M · (uv − ½): undo the scale, skew and turn
@@ -781,7 +985,8 @@ export class Graph {
     const k = new THREE.Matrix3().set(1, o.kx ?? 0, 0, o.ky ?? 0, 1, 0, 0, 0, 1);
     const sc = new THREE.Matrix3().set(sx, 0, 0, 0, sy, 0, 0, 0, 1);
     const M = sc.multiply(k).multiply(m); const e = M.elements;   // column-major
-    return this.add('xform', { uA: a }, { uOff: new THREE.Vector2(o.ox ?? 0, o.oy ?? 0), uM: new THREE.Matrix2().set(e[0], e[3], e[1], e[4]) as any });
+    const t = o.tiling ?? 3; const mt = typeof o.matte === 'string' ? hexSrgb(o.matte) : [o.matte ?? 0, o.matte ?? 0, o.matte ?? 0];
+    return this.add('xform', { uA: a }, { uOff: new THREE.Vector2(o.ox ?? 0, o.oy ?? 0), uM: new THREE.Matrix2().set(e[0], e[3], e[1], e[4]) as any, uTileH: t & 1 ? 1 : 0, uTileV: t & 2 ? 1 : 0, uNear: o.near ? 1 : 0, uMatte: new THREE.Vector4(mt[0], mt[1], mt[2], 1) });
   }
   /** A texture repeated `rep` times; mode 1: one channel as gray (sel 0–3), 2: a DirectX normal map made OpenGL. */
   image(tex: THREE.Texture | null, rep: [number, number] = [1, 1], mode = 0, sel = 0) {
@@ -865,7 +1070,7 @@ export class Graph {
   swirl(a: number, amount: number, radius: number, cx = 0.5, cy = 0.5) { return this.add('swirl', { uA: a }, { uAmt: amount, uR: radius, uC: new THREE.Vector2(cx, cy) }); }
   sharpen(a: number, radius: number, k: number) { return this.add('sharpen', { uA: a, uB: this.blur(a, radius) }, { uK: k }, false); }
   gradient(mode: number, rot = 0, rep = 1) { return this.add('gradient', {}, { uMode: mode, uRot: rot * Math.PI / 180, uRep: Math.max(1, rep) }); }
-  shape(mode: number, o: { tile?: number; size?: number; rot?: number; v?: number }) { return this.add('shape', {}, { uMode: mode, uTile: Math.max(1, Math.round(o.tile ?? 1)), uSize: o.size ?? 1, uRot: (o.rot ?? 0) * Math.PI / 180, uVar: o.v ?? 4 }); }
+  shape(mode: number, o: { tile?: number; size?: number; rot?: number; v?: number; thk?: number; sx?: number; sy?: number }) { return this.add('shape', {}, { uMode: mode, uTile: Math.max(1, Math.round(o.tile ?? 1)), uSize: o.size ?? 1, uRot: (o.rot ?? 0) * Math.PI / 180, uVar: o.v ?? 4, uThk: o.thk ?? 0.3, uStr: new THREE.Vector2(o.sx ?? 1, o.sy ?? o.sx ?? 1) }); }
   heightBlend(top: number, bottom: number, off = 0.5, contrast = 0.9, mask = false) { return this.add('hblend', { uA: top, uB: bottom }, { uOff: off, uCon: contrast, uOut: mask ? 1 : 0 }); }
   merge(r: number, g: number, b: number) { return this.add('merge', { uA: r, uB: g, uC2: b }, {}, false); }
   curvature(h: number, radius = 0.003, strength = 1) { return this.add('curv', { uA: h }, { uR: radius, uStr: strength }); }
@@ -881,7 +1086,18 @@ export class Graph {
   genx(mode: number, o: Record<string, any>, colors: string[] = []) {
     const c = (i: number, d: string) => { const v = hexSrgb(colors[i] || d); return new THREE.Vector3(v[0], v[1], v[2]); };
     return this.add('genx', {}, { uMode: mode, uCount: Math.max(1, Math.round(o.count ?? 8)), uSize: o.size ?? 0.5, uLen: o.len ?? 1.5, uAngle: (o.angle ?? 0) * Math.PI / 180, uSpread: o.spread ?? 0.3, uSpec: o.spec ?? 0.3,
-      uRnd: o.rnd ?? 0.4, uOut: o.out ?? 0, uRings: Math.max(1, Math.round(o.rings ?? 3)), uRad: o.rad ?? 0.4, uWarp: o.warp ?? 0.3, uCool: o.cool ?? 0.5, uC1: c(0, '#1e1a17'), uC2: c(1, '#e02a00'), uC3: c(2, '#ffc040'), uSeed: this.seed + (o.seed ?? 0) }, mode !== 10 || (o.out ?? 0) < 2);
+      uRnd: o.rnd ?? 0.4, uOut: o.out ?? 0, uStr: new THREE.Vector2(o.sx ?? 1, o.sy ?? o.sx ?? 1), uRings: Math.max(1, Math.round(o.rings ?? 3)), uRad: o.rad ?? 0.4, uWarp: o.warp ?? 0.3, uCool: o.cool ?? 0.5, uC1: c(0, '#1e1a17'), uC2: c(1, '#e02a00'), uC3: c(2, '#ffc040'), uSeed: this.seed + (o.seed ?? 0) }, mode !== 10 || (o.out ?? 0) < 2);
+  }
+  /** More generators (see the gen3 pass for the modes). */
+  gen3(mode: number, o: Record<string, any>) {
+    return this.add('gen3', {}, { uMode: mode, uCount: Math.max(1, Math.round(o.count ?? 8)), uSize: o.size ?? 0.5, uLen: o.len ?? 1, uAngle: (o.angle ?? 0) * Math.PI / 180, uRnd: o.rnd ?? 0, uSoft: o.soft ?? 0, uSpec: o.spec ?? 0,
+      uOut: o.out ?? 0, uN: Math.max(1, Math.round(o.n ?? 1)), uStr: new THREE.Vector2(o.sx ?? 1, o.sy ?? o.sx ?? 1), uSeed: this.seed + (o.seed ?? 0) });
+  }
+  /** More filters (see the fx3 pass for the modes); `b` the optional second input. */
+  fx3(mode: number, a: number, b: number | undefined, o: Record<string, any>) {
+    const ins: Record<string, number> = { uA: a }; if (b != null) ins.uB = b; const c3 = (x: string | undefined, d: string) => { const v = hexSrgb(x || d); return new THREE.Vector3(v[0], v[1], v[2]); };
+    return this.add('fx3', ins, { uMode: mode, uAmt: o.amt ?? 0.1, uAngle: (o.angle ?? 0) * Math.PI / 180, uN: Math.max(1, Math.round(o.n ?? 4)), uSpec: o.spec ?? 0, uSize: o.size ?? 0.5, uSoft: o.soft ?? 0.1, uOut: o.out ?? 0,
+      uHasB: b != null ? 1 : 0, uC: new THREE.Vector2(o.cx ?? 0.5, o.cy ?? 0.5), uC1: c3(o.c1, '#808080'), uC2: c3(o.c2, '#ff0000'), uSeed: this.seed + (o.seed ?? 0) });
   }
   /** Filters (see the fx2 pass for the modes): `b` the second input (vector map, occlusion, height). */
   fx2(mode: number, a: number, b: number | undefined, o: Record<string, any>) {
@@ -899,7 +1115,7 @@ export class Graph {
     if (maps.bg != null) ins.uBg = maps.bg; if (maps.mask != null) ins.uMMask = maps.mask; if (maps.scale != null) ins.uMScale = maps.scale;
     return this.add('splatter', ins, { uAmt: Math.max(1, Math.round(o.amount ?? 8)), uSize: o.size ?? 0.6, uSizeRnd: o.sizeRnd ?? 0, uRot: o.rot ?? 0, uRotRnd: o.rotRnd ?? 0, uPosRnd: o.posRnd ?? 0.5, uHRnd: o.hRnd ?? 0,
       uMaskRnd: o.maskRnd ?? 0, uShape: pats.length && (o.shape ?? -1) < 0 ? 0 : Math.max(1, o.shape ?? 2), uSpec: o.spec ?? 0.2, uNIn: Math.max(1, Math.min(pats.length || 1, 4)), uBlend: o.blend ?? 0, uOut: o.out ?? 0,
-      uHasBg: maps.bg != null ? 1 : 0, uHasMask: maps.mask != null ? 1 : 0, uMaskThr: o.maskThr ?? 0.5, uHasScale: maps.scale != null ? 1 : 0, uFlip: o.flip ? 1 : 0, uSeed: this.seed + (o.seed ?? 0) });
+      uHasBg: maps.bg != null ? 1 : 0, uHasMask: maps.mask != null ? 1 : 0, uMaskThr: o.maskThr ?? 0.5, uHasScale: maps.scale != null ? 1 : 0, uFlip: o.flip ? 1 : 0, uStr: new THREE.Vector2(o.sx ?? 1, o.sy ?? o.sx ?? 1), uSeed: this.seed + (o.seed ?? 0) });
   }
   creases(scale: number, oct = 4, sharp = 4, warp = 0.1, invert = false, seed = 0) { return this.add('creases', {}, { uPer: this.per(scale), uOct: oct, uSharp: sharp, uWarp: warp, uInv: invert ? 1 : 0, uSeed: this.seed + seed }); }
   /** Two normal maps into one (`mode` 0 whiteout, 1 detail oriented, 2 linear); `amount` scales the detail's slopes. */
@@ -907,7 +1123,7 @@ export class Graph {
   /** More patterns (see the patx pass for the modes). */
   patx(mode: number, o: { count?: number; size?: number; soft?: number; rot?: number; sides?: number; inner?: number; spec?: number; out?: number; seed?: number }) {
     return this.add('patx', {}, { uMode: mode, uCount: Math.max(1, Math.round(o.count ?? 8)), uSize: o.size ?? 0.8, uSoft: o.soft ?? 0.05, uRot: (o.rot ?? 0) * Math.PI / 180, uSides: Math.max(3, Math.round(o.sides ?? 6)),
-      uInner: o.inner ?? 0.45, uSpec: o.spec ?? 0.3, uOut: o.out ?? 0, uSeed: this.seed + (o.seed ?? 0) });
+      uInner: o.inner ?? 0.45, uSpec: o.spec ?? 0.3, uOut: o.out ?? 0, uStr: new THREE.Vector2((o as any).sx ?? 1, (o as any).sy ?? (o as any).sx ?? 1), uSeed: this.seed + (o.seed ?? 0) });
   }
 }
 /** sRGB hex as 0–1 numbers (kept in sRGB: the tiles are stored like image files). */

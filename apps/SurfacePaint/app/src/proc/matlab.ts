@@ -4,6 +4,7 @@
 //
 // The stack (stack.ts) builds on the GPU: a quick 512 version while you drag, the full size when you let go. Save
 // to Library makes it a material for model texturing; Export maps writes the PNG files.
+import { createXformGizmo, quickRow, quickOps } from './xform2d';
 import * as THREE from 'three';
 import { LightRig, studioEnv, loadEnv, cachedEnv, applyTone, LIGHT_DEFAULTS, type EnvInfo } from '../gl/lighting';
 import { S } from '../core/state';
@@ -282,11 +283,18 @@ function draw(): boolean {
     renderer.render(scene2, cam2); renderer.toneMapping = tm;   // the tile's bytes as they are
   }
   renderer.setScissorTest(false);
+  xgiz?.draw();
   return true;
 }
 
 // ---------------------------------------------------------------- DOM
 let gview: ReturnType<typeof createGraphView>;
+let xgiz: ReturnType<typeof createXformGizmo> | null = null;
+/** The Transformation 2D node shown in the 2D view (its frame is drawn over it), or null. */
+function xformShown(): Record<string, any> | null {
+  if (ML.graphOf == null || ML.view === '3d' || ML.gsel == null || !ML.nodeMaps) return null;
+  const n = curGraph()?.nodes.find((x) => x.id === ML.gsel); return n && n.type === 'transform' && !n.mute ? n.p : null;
+}
 let splitEl: HTMLElement, ringEl: HTMLElement, overlay: HTMLElement, side: HTMLElement, el3d: HTMLElement, el2d: HTMLElement, top: HTMLElement, layersEl: HTMLElement, propsEl: HTMLElement, xEl: HTMLElement, xpane: HTMLElement, statEl: HTMLElement, tabsEl: HTMLElement;
 /** Build the workspace's elements (once): the overlay in the viewport and the column on the right. */
 export function mountMatLab(viewport: HTMLElement, main: HTMLElement, before: HTMLElement) {
@@ -295,6 +303,8 @@ export function mountMatLab(viewport: HTMLElement, main: HTMLElement, before: HT
   tabsEl = h('div.ml-tabs');
   splitEl = h('div.ml-split', { hidden: true, title: 'Drag: left of the line is without the selected layer' }); ringEl = h('div.ml-ring', { hidden: true });
   el2d = h('div.ml-2d', { 'aria-label': 'The tile: wheel zooms, right or middle drag moves it (left drag too, unless you are painting), Alt + left drag turns it, F frames it' }, splitEl, ringEl, tabsEl);
+  // Transformation 2D's frame over its result (the selected node's)
+  xgiz = createXformGizmo({ el: el2d, nav: () => ML.nav, params: xformShown, begin: touch, apply: () => { changed(false); refreshWidgets(); } });
   gview = createGraphView({
     doc: () => curGraph(), enter: enterSub,
     crumbs: () => { const root = graphLayer()?.p.graph as GraphDoc | undefined; if (!root) return []; const out = [{ name: isGraphDoc() ? ML.doc!.name : graphLayer()?.name || 'Graph', go: () => leaveSub(0) }]; let d = root;
@@ -459,8 +469,9 @@ function nodeProps(G: GraphDoc, n: GNode): HTMLElement[] {
   const top = kids.length; const xc: XCtx | undefined = !ML.gpath.length && (graphLayer() || selLayer()) ? { uid: (graphLayer() || selLayer())!.uid, node: n.id } : undefined;
   if (n.type === 'sub' || n.type === 'subpick') kids.push(...subProps(G, n));
   if (n.type === 'gen') kids.push(...genBlock(n.p.gen, 'Generator', xc));
-  if (n.type === 'image') kids.push(h('button.ml-genpick', { type: 'button', title: 'Choose another picture', onclick: (e: Event) => pickPicture(e.currentTarget as HTMLElement, (pic) => { touch(); Object.assign(n.p, { picId: pic.id, picName: pic.name, picUrl: pic.url }); changed(true); }) },
-    n.p.picUrl ? h('img', { src: n.p.picUrl, alt: '' }) : h('span.ml-noimg'), h('span', {}, h('b', { text: n.p.picName || 'Choose a picture…' }), h('small', { text: 'From the Library or your computer' })), h('span.ml-chev', { html: icon('chevronDown', 12) })));
+  if (n.type === 'image') kids.push(h('button.ml-genpick', { type: 'button', title: 'Choose another image', onclick: (e: Event) => pickPicture(e.currentTarget as HTMLElement, (pic) => { touch(); Object.assign(n.p, { picId: pic.id, picName: pic.name, picUrl: pic.url }); changed(true); }) },
+    n.p.picUrl ? h('img', { src: n.p.picUrl, alt: '' }) : h('span.ml-noimg'), h('span', {}, h('b', { text: n.p.picName || 'Choose an image…' }), h('small', { text: 'From the Library or your computer' })), h('span.ml-chev', { html: icon('chevronDown', 12) })));
+  if (n.type === 'transform') kids.push(h('div.ml-sub', { text: 'Quick' }), quickRow((op) => { touch(); quickOps(n.p, op); changed(false); renderPropsSoon(); }), note('Select the node to edit it with the frame in the 2D view: drag inside to move, a corner to scale (Shift: evenly), a side to stretch, just outside a corner to turn (Shift: 15° steps).', 'dim'));
   if (n.type === 'curve') kids.push(h('div.ml-sub', { text: 'Curve' }), curveEditor(G, n));
   else if (n.type === 'levels') kids.push(h('div.ml-sub', { text: 'Levels' }), levelsEditor(G, n), h('div.ml-sub', { text: 'Values' }), ...controls(def.params, n.p, undefined, true, xc));
   else if (n.type === 'output') kids.push(...outputProps(n, xc));
