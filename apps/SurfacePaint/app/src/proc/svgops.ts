@@ -3,7 +3,7 @@
 // (per-node radii kept beside the base path data).
 import pc from 'polygon-clipping';
 import { type Spline, type SNode, svgSplines } from './splines';
-import { shapeToD } from './svgdoc';
+import { shapeToD, parseTransform as parseT } from './svgdoc';
 
 export type M = [number, number, number, number, number, number];
 type Pair = [number, number];
@@ -338,3 +338,39 @@ export const BRUSHES: Brush[] = [
 ];
 /** A brushed stroke's filled shape (in the line's own space). */
 export function brushStroke(pts: Ring, closed: boolean, w: number, b: Brush): MPoly { return b.kind === 'profile' ? profileStroke(pts, closed, w, b.prof || [1, 1]) : patternStroke(pts, closed, w, b); }
+
+/** An SVG (a whole document or just path data) as filled outlines in a unit box (x, y 0…1) plus its width / height,
+ *  for pattern brushes. Shapes with a stroke and no fill become their stroke's outline. */
+export function svgMotif(text: string): { rings: Ring[]; aspect: number } | null {
+  let t = text.trim(); if (!t) return null;
+  if (!/<svg[\s>]/i.test(t)) { if (/^[mM][\s\d.,-]/.test(t)) t = `<svg xmlns="http://www.w3.org/2000/svg"><path d="${t.replace(/"/g, '')}"/></svg>`; else return null; }
+  const doc = new DOMParser().parseFromString(t.slice(t.search(/<svg[\s>]/i)), 'image/svg+xml'); if (doc.querySelector('parsererror')) return null;
+  const root = doc.documentElement;
+  const inh = (e: Element, k: string) => { for (let x: Element | null = e; x; x = x.parentElement) { const m = (x.getAttribute('style') || '').match(new RegExp('(?:^|;)\\s*' + k + '\\s*:\\s*([^;]+)')); const v = (m ? m[1] : x.getAttribute(k) || '').trim(); if (v) return v; if (x === root) break; } return ''; };
+  const mul = (a: M, b: M): M => [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]];
+  const parts: MPoly[] = [];
+  for (const e of Array.from(root.querySelectorAll('path,rect,circle,ellipse,polygon,polyline,line'))) {
+    if (e.closest('defs,clipPath,mask,marker,pattern,symbol') || inh(e, 'display') === 'none') continue;
+    let m: M = [1, 0, 0, 1, 0, 0]; for (let x: Element | null = e; x && x !== root; x = x.parentElement) m = mul(parseT(x.getAttribute('transform')), m);
+    const fill = inh(e, 'fill'), stroke = inh(e, 'stroke'); const tag = e.tagName.toLowerCase();
+    const filled = fill !== 'none' && tag !== 'line' && tag !== 'polyline';
+    if (filled) { const g = fillArea(e, m, 0.5, inh(e, 'fill-rule') || 'nonzero'); if (g.length) parts.push(g); }
+    if (stroke && stroke !== 'none') { const w = (parseFloat(inh(e, 'stroke-width') || '1') || 1) * Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2]));
+      const lines = elementSplines(e).map((sp) => ({ pts: splinePts(sp, m, Math.max(0.2, w * 0.2)), closed: sp.closed })).filter((l) => l.pts.length > 1);
+      const g = strokeArea(lines, w, inh(e, 'stroke-linejoin') || 'miter', inh(e, 'stroke-linecap') || 'butt'); if (g.length) parts.push(g); }
+  }
+  if (!parts.length) return null;
+  const all = union(...parts); let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const p of all) for (const r of p) for (const [x, y] of r) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+  const w = Math.max(x1 - x0, 1e-6), hh = Math.max(y1 - y0, 1e-6); const tol = Math.max(w, hh) * 0.002;
+  const rings: Ring[] = []; for (const p of all) for (const r of p) { const q = simplifyLoop(r, tol).map(([x, y]) => [(x - x0) / w, (y - y0) / hh] as [number, number]); if (q.length > 2) rings.push(q); }
+  return { rings, aspect: w / hh };
+}
+
+/** Douglas–Peucker on a closed ring (split at its farthest point first: the plain version keeps nothing when the
+ *  ends coincide). The result has no repeated closing point. */
+export function simplifyLoop(r: Ring, tol: number): Ring {
+  const q = r.length > 1 && r[0][0] === r[r.length - 1][0] && r[0][1] === r[r.length - 1][1] ? r.slice(0, -1) : r; if (q.length < 4) return q;
+  let far = 1, fd = -1; for (let i = 1; i < q.length; i++) { const d = Math.hypot(q[i][0] - q[0][0], q[i][1] - q[0][1]); if (d > fd) { fd = d; far = i; } }
+  return [...simplifyPts(q.slice(0, far + 1), tol).slice(0, -1), ...simplifyPts([...q.slice(far), q[0]], tol).slice(0, -1)];
+}

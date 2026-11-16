@@ -20,7 +20,7 @@ import { textControls } from '../decals/decalpanel';
 import { type TextStyle, defaultText, charStyles } from '../decals/decals';
 import { type Spline, type SNode, svgSplines } from './splines';
 import { parseSvg, viewBoxOf, parseTransform, shapeToD, SAMPLE_SVG, prettySvg } from './svgdoc';
-import { type MPoly, type Ring, type Poly, elementSplines, splinePts, fillArea, polysToD, union, inter, diff, xor, planarRegions, inPoly, strokeArea, dashes, offsetArea, simplifyPts, smoothPathD, roughPts, roundCorners, cornerInfo, maxRadius, mpArea, type Brush, BRUSHES, brushStroke } from './svgops';
+import { type MPoly, type Ring, type Poly, elementSplines, splinePts, fillArea, polysToD, union, inter, diff, xor, planarRegions, inPoly, strokeArea, dashes, offsetArea, simplifyPts, smoothPathD, roughPts, roundCorners, cornerInfo, maxRadius, mpArea, type Brush, BRUSHES, brushStroke, svgMotif } from './svgops';
 
 export const SVG_EDITABLE = new Set(['svg', 'splsvg']);
 /** The node's SVG document text (an older SVG to Spline node only had path data: wrapped into a document). */
@@ -664,44 +664,80 @@ export function openSvgEditor(o: SvgEditorOpts) {
     document.querySelector('.sve-pad')?.remove();
     let mode: 'profile' | 'pattern' = cur?.kind || 'profile'; let profL = (cur?.kind === 'profile' && cur.prof?.slice()) || Array(33).fill(1);
     let motif: Ring[] = (cur?.kind === 'pattern' && cur.motif?.map((r) => r.slice())) || []; let aspect = cur?.aspect || 1.5, gap = cur?.gap ?? 0.3, thick = 0.18;
+    // pasted SVGs stay movable pieces (unit-box rings placed at x, y with a size in motif space: x 0…1 along, y −0.5…0.5)
+    type Item = { rings: Ring[]; x: number; y: number; w: number; h: number }; let items: Item[] = []; let pick = -1;
     const W = 360, H = 150; const cv = h('canvas.sve-padcv', { width: W, height: H }) as HTMLCanvasElement; const c2 = cv.getContext('2d')!;
     const preview = h('canvas.sve-padpv', { width: W, height: 70 }) as HTMLCanvasElement;
     const box = () => { const bw = Math.min(W - 40, (H - 30) * aspect); return { x: (W - bw) / 2, y: 15, w: bw, h: H - 30 }; };
+    const toPx = (x: number, y: number) => { const b = box(); return [b.x + x * b.w, b.y + (y + 0.5) * b.h] as [number, number]; };
+    const itemRings = (it: Item) => it.rings.map((r) => r.map(([u, v]) => [it.x + u * it.w, it.y + v * it.h] as [number, number]));
+    const handleAt = (it: Item) => toPx(it.x + it.w, it.y + it.h);
+    const fillRings = (ctx: CanvasRenderingContext2D, rings: Ring[], f: (x: number, y: number) => [number, number]) => { ctx.beginPath(); for (const r of rings) { r.forEach(([x, y], i) => { const [px, py] = f(x, y); if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py); }); ctx.closePath(); } ctx.fill('nonzero'); };
     const paint = () => {
       c2.clearRect(0, 0, W, H); c2.fillStyle = '#1c1c1c'; c2.fillRect(0, 0, W, H);
       if (mode === 'profile') { c2.fillStyle = '#4aa3ff'; c2.beginPath(); profL.forEach((v, i) => { const x = 10 + (i / 32) * (W - 20); c2.lineTo(x, H / 2 - v * (H / 2 - 10)); }); for (let i = 32; i >= 0; i--) c2.lineTo(10 + (i / 32) * (W - 20), H / 2 + profL[i] * (H / 2 - 10)); c2.fill();
         c2.strokeStyle = 'rgba(255,255,255,.25)'; c2.beginPath(); c2.moveTo(10, H / 2); c2.lineTo(W - 10, H / 2); c2.stroke(); }
       else { const b = box(); c2.strokeStyle = 'rgba(255,255,255,.3)'; c2.setLineDash([4, 3]); c2.strokeRect(b.x, b.y, b.w, b.h); c2.setLineDash([]); c2.fillStyle = '#4aa3ff';
-        for (const r of motif) { c2.beginPath(); r.forEach(([x, y], i) => (i ? c2.lineTo : c2.moveTo).call(c2, b.x + x * b.w, b.y + (y + 0.5) * b.h)); c2.closePath(); c2.fill(); } }
-      // preview: a wavy line drawn with it
+        fillRings(c2, motif, toPx); items.forEach((it, i) => { c2.fillStyle = i === pick ? '#7cc0ff' : '#4aa3ff'; fillRings(c2, itemRings(it), toPx); });
+        if (items[pick]) { const it = items[pick]; const [ax, ay] = toPx(it.x, it.y), [bx, by] = toPx(it.x + it.w, it.y + it.h); c2.strokeStyle = '#fff'; c2.setLineDash([3, 3]); c2.strokeRect(ax, ay, bx - ax, by - ay); c2.setLineDash([]); c2.fillStyle = '#fff'; c2.fillRect(bx - 4, by - 4, 8, 8); } }
       const p2 = preview.getContext('2d')!; p2.clearRect(0, 0, W, 70); p2.fillStyle = '#1c1c1c'; p2.fillRect(0, 0, W, 70);
       const pts: Ring = Array.from({ length: 80 }, (_, i) => [15 + (i / 79) * (W - 30), 35 + Math.sin((i / 79) * Math.PI * 2) * 14] as [number, number]);
-      const g = brushStroke(pts, false, 18, mine()); p2.fillStyle = '#ddd'; for (const poly of g) { p2.beginPath(); for (const r of poly) r.forEach(([x, y], i) => (i ? p2.lineTo : p2.moveTo).call(p2, x, y)); p2.fill('evenodd'); }
+      p2.fillStyle = '#ddd'; fillRings(p2, brushStroke(pts, false, 18, mine()).flat(), (x, y) => [x, y]);
     };
-    const mine = (): Brush => (mode === 'profile' ? { kind: 'profile', name: 'Drawn width', prof: profL.map((v) => +v.toFixed(3)) } : { kind: 'pattern', name: 'Drawn pattern', motif, aspect, gap });
+    const allMotif = () => [...motif, ...items.flatMap(itemRings)];
+    const mine = (): Brush => (mode === 'profile' ? { kind: 'profile', name: 'Drawn width', prof: profL.map((v) => +v.toFixed(3)) } : { kind: 'pattern', name: 'Drawn pattern', motif: allMotif(), aspect, gap });
+    /** Put an SVG (text from the clipboard, a file, path data) into the box as a movable, resizable piece. */
+    function addSvg(text: string) {
+      const m = svgMotif(text); if (!m) { say('That is not an SVG (or it has no shapes)'); return false; }
+      mode = 'pattern'; if (!motif.length && !items.length) { aspect = Math.max(0.2, Math.min(6, m.aspect)); items.push({ rings: m.rings, x: 0, y: -0.5, w: 1, h: 1 }); }
+      else { const hh = 0.7, w = (m.aspect * hh) / aspect; items.push({ rings: m.rings, x: Math.max(0, (1 - w) / 2), y: -hh / 2, w, h: hh }); }
+      pick = items.length - 1; drawTabs(); paint(); say('Pasted: drag it to move, its corner square to resize (Shift: free), Delete removes it'); return true;
+    }
+    const pasteBtn = async () => { try { const t = await navigator.clipboard.readText(); if (!t || !addSvg(t)) say('Nothing usable on the clipboard: copy an SVG (its code) and try again, or press Ctrl+V here'); } catch { say('The clipboard can’t be read from here: press Ctrl+V while the pad is open'); } };
+    const onPaste = (e: ClipboardEvent) => { if (!pad.isConnected) { document.removeEventListener('paste', onPaste, true); return; } const d = e.clipboardData; const t = d?.getData('image/svg+xml') || d?.getData('text/plain') || ''; if (!t) return; e.preventDefault(); e.stopPropagation(); addSvg(t); };
+    document.addEventListener('paste', onPaste, true);
+    const loadFile = () => { const inp = h('input', { type: 'file', accept: '.svg,image/svg+xml' }) as HTMLInputElement; inp.onchange = async () => { const f = inp.files?.[0]; if (f) addSvg(await f.text()); }; inp.click(); };
     cv.addEventListener('pointerdown', (e) => {
-      e.preventDefault(); cv.setPointerCapture(e.pointerId); const r = cv.getBoundingClientRect(); const pts: [number, number][] = [];
+      e.preventDefault(); pad.focus(); cv.setPointerCapture(e.pointerId); const r = cv.getBoundingClientRect(); const pts: [number, number][] = [];
       const at = (ev: PointerEvent) => [ev.clientX - r.left, ev.clientY - r.top] as [number, number];
+      const toM = (x: number, y: number) => { const b = box(); return [(x - b.x) / b.w, (y - b.y) / b.h - 0.5] as [number, number]; };
+      if (mode === 'pattern') {
+        const [px, py] = at(e); const [mx, my] = toM(px, py);
+        // the picked piece's corner square resizes it; any piece moves
+        if (items[pick]) { const [hx, hy] = handleAt(items[pick]); if (Math.abs(px - hx) < 8 && Math.abs(py - hy) < 8) { const it = items[pick]; const a = it.w / it.h;
+          const mv = (ev: PointerEvent) => { const [qx, qy] = toM(...at(ev)); let w = Math.max(0.03, qx - it.x), hh = Math.max(0.03, qy - it.y); if (!ev.shiftKey) { const s = Math.max(w / a, hh); w = s * a; hh = s; } it.w = w; it.h = hh; paint(); };
+          const up = () => { cv.removeEventListener('pointermove', mv); cv.removeEventListener('pointerup', up); }; cv.addEventListener('pointermove', mv); cv.addEventListener('pointerup', up); return; } }
+        const hit = items.map((it, i) => i).reverse().find((i) => { const it = items[i]; return mx >= it.x && mx <= it.x + it.w && my >= it.y && my <= it.y + it.h; });
+        if (hit != null) { pick = hit; const it = items[hit]; const ox = mx - it.x, oy = my - it.y; paint();
+          const mv = (ev: PointerEvent) => { const [qx, qy] = toM(...at(ev)); it.x = qx - ox; it.y = qy - oy; paint(); };
+          const up = () => { cv.removeEventListener('pointermove', mv); cv.removeEventListener('pointerup', up); }; cv.addEventListener('pointermove', mv); cv.addEventListener('pointerup', up); return; }
+        if (pick >= 0) { pick = -1; paint(); }
+      }
       const mv = (ev: PointerEvent) => { const [x, y] = at(ev);
-        if (mode === 'profile') { const i = Math.round(((x - 10) / (W - 20)) * 32); if (i >= 0 && i <= 32) { const v = Math.max(0, Math.min(1, Math.abs(y - H / 2) / (H / 2 - 10))); profL[i] = v; if (pts.length) { const [pi] = pts[pts.length - 1]; const a = Math.min(pi, i), z = Math.max(pi, i); for (let k = a; k <= z; k++) profL[k] = profL[pi] + (v - profL[pi]) * (z === a ? 1 : (k - pi) / (i - pi || 1)); } pts.push([i, 0]); } }
-        else { const b = box(); pts.push([(x - b.x) / b.w, (y - b.y) / b.h - 0.5]); c2.fillStyle = '#9cd0ff'; c2.fillRect(x - 2, y - 2, 4, 4); }
-        if (mode === 'profile') paint(); };
+        if (mode === 'profile') { const i = Math.round(((x - 10) / (W - 20)) * 32); if (i >= 0 && i <= 32) { const v = Math.max(0, Math.min(1, Math.abs(y - H / 2) / (H / 2 - 10))); profL[i] = v; if (pts.length) { const [pi] = pts[pts.length - 1]; const a = Math.min(pi, i), z = Math.max(pi, i); for (let k = a; k <= z; k++) profL[k] = profL[pi] + (v - profL[pi]) * (z === a ? 1 : (k - pi) / (i - pi || 1)); } pts.push([i, 0]); } paint(); }
+        else { pts.push(toM(x, y)); c2.fillStyle = '#9cd0ff'; c2.fillRect(x - 2, y - 2, 4, 4); } };
       const up = () => { cv.removeEventListener('pointermove', mv); cv.removeEventListener('pointerup', up);
         if (mode === 'pattern' && pts.length > 1) { const closed = pts.length > 6 && Math.hypot(pts[0][0] - pts[pts.length - 1][0], pts[0][1] - pts[pts.length - 1][1]) < 0.12;
-          const shape = closed ? [union([[closeRingX2(simplifyPts(pts, 0.01))]])] : [strokeArea([{ pts: simplifyPts(pts, 0.01), closed: false }], thick, 'round', 'round')];
-          for (const gm of shape) for (const p of gm) motif.push(p[0]); }
+          const shape = closed ? union([[closeRingX2(simplifyPts(pts, 0.01))]]) : strokeArea([{ pts: simplifyPts(pts, 0.01), closed: false }], thick, 'round', 'round');
+          for (const p of shape) for (const ring of p) motif.push(ring); }
         paint(); };
       mv(e); cv.addEventListener('pointermove', mv); cv.addEventListener('pointerup', up);
     });
     const tabs = h('div.sve-seg', {}); const extra = h('div.sve-padx');
     const drawTabs = () => { tabs.replaceChildren(...(['profile', 'pattern'] as const).map((m) => h('button.sve-b.txt' + (mode === m ? '.on' : ''), { type: 'button', text: m === 'profile' ? 'Width profile' : 'Pattern', onclick: () => { mode = m; drawTabs(); paint(); } })));
       extra.replaceChildren(...(mode === 'profile' ? [h('span.sve-hint', { text: 'Drag across the band: its height is the stroke’s thickness along the line.' }), h('button.btn.small.ghost', { type: 'button', text: 'Even', onclick: () => { profL = Array(33).fill(1); paint(); } })]
-        : [h('span.sve-hint', { text: 'Draw in the box: closed loops are filled, open strokes get the thickness.' }), numIn('Thickness', thick, 0.02, 1, 0.02, (v) => (thick = v)), numIn('Length', aspect, 0.2, 6, 0.1, (v) => { aspect = v; paint(); }, 'The motif’s length / height'), numIn('Gap', gap, -1, 4, 0.05, (v) => { gap = v; paint(); }), h('button.btn.small.ghost', { type: 'button', text: 'Clear', onclick: () => { motif = []; paint(); } })])); };
-    const close = () => pad.remove();
-    const pad = h('div.sve-pad', { role: 'dialog', 'aria-label': 'Custom stroke' }, h('div.sve-padh', {}, h('b', { text: 'Custom stroke' }), h('span.grow'), h('button.sve-x', { type: 'button', text: '✕', onclick: close })),
+        : [h('span.sve-hint', { text: 'Draw in the box (closed loops fill, open strokes get the thickness), or paste an SVG (Ctrl+V) and drag / resize it.' }),
+          h('button.btn.small', { type: 'button', text: 'Paste SVG', title: 'Use the SVG on the clipboard (Ctrl+V works too)', onclick: pasteBtn }), h('button.btn.small.ghost', { type: 'button', text: 'Load .svg…', onclick: loadFile }),
+          h('button.btn.small.ghost', { type: 'button', text: 'Delete piece', title: 'Remove the selected pasted piece (Delete)', onclick: () => { if (items[pick]) { items.splice(pick, 1); pick = -1; paint(); } } }),
+          numIn('Thickness', thick, 0.02, 1, 0.02, (v) => (thick = v)), numIn('Length', aspect, 0.2, 6, 0.1, (v) => { aspect = v; paint(); }, 'The motif’s length / height'), numIn('Gap', gap, -1, 4, 0.05, (v) => { gap = v; paint(); }),
+          h('button.btn.small.ghost', { type: 'button', text: 'Clear', onclick: () => { motif = []; items = []; pick = -1; paint(); } })])); };
+    const close = () => { pad.remove(); document.removeEventListener('paste', onPaste, true); };
+    const pad = h('div.sve-pad', { role: 'dialog', 'aria-label': 'Custom stroke', tabindex: '-1' }, h('div.sve-padh', {}, h('b', { text: 'Custom stroke' }), h('span.grow'), h('button.sve-x', { type: 'button', text: '✕', onclick: close })),
       tabs, cv, extra, h('div.sve-sub', { text: 'Preview' }), preview,
-      h('div.row.sve-padf', {}, h('span.grow'), h('button.btn.ghost', { type: 'button', text: 'Cancel', onclick: close }), h('button.btn.primary', { type: 'button', text: 'Use it on the selection', onclick: () => { if (mode === 'pattern' && !motif.length) { say('Draw a motif first'); return; } setBrush(mine()); close(); } })));
-    pad.addEventListener('keydown', (e) => e.stopPropagation()); win.append(pad); drawTabs(); paint();
+      h('div.row.sve-padf', {}, h('span.grow'), h('button.btn.ghost', { type: 'button', text: 'Cancel', onclick: close }), h('button.btn.primary', { type: 'button', text: 'Use it on the selection', onclick: () => { if (mode === 'pattern' && !allMotif().length) { say('Draw or paste a motif first'); return; } setBrush(mine()); close(); } })));
+    pad.addEventListener('keydown', (e) => { if ((e.key === 'Delete' || e.key === 'Backspace') && items[pick] && !(e.target as HTMLElement).closest('input')) { items.splice(pick, 1); pick = -1; paint(); e.preventDefault(); } if (e.key === 'Escape') close(); e.stopPropagation(); });
+    win.append(pad); drawTabs(); paint(); pad.focus();
+    return { addSvg };
   }
   const closeRingX2 = (r: [number, number][]): Ring => (r.length && (r[0][0] !== r[r.length - 1][0] || r[0][1] !== r[r.length - 1][1]) ? [...r, r[0]] : r);
   function textPanel(): (HTMLElement | null)[] {
@@ -1190,7 +1226,7 @@ export function openSvgEditor(o: SvgEditorOpts) {
 
   // ---------------------------------------------------------------- keys
   function key(e: KeyboardEvent) {
-    if (!win.isConnected) return; const tgt = e.target as HTMLElement; if (tgt?.closest?.('input, textarea, select, [contenteditable]') || document.querySelector('.cw-back')) return;
+    if (!win.isConnected) return; const tgt = e.target as HTMLElement; if (tgt?.closest?.('input, textarea, select, [contenteditable], .sve-pad') || document.querySelector('.cw-back')) return;
     if (e.key === ' ') { if (!space) { space = true; stage.classList.add('space'); } e.preventDefault(); e.stopPropagation(); return; }
     const k = e.key; const c = e.ctrlKey || e.metaKey; let used = true;
     if (c) {
@@ -1254,5 +1290,5 @@ export function openSvgEditor(o: SvgEditorOpts) {
   requestAnimationFrame(() => { fit(); stage.focus(); });
   say('Wheel zooms, middle drag or Space + drag pans. S select, N nodes, R E * I shapes, B pen, P pencil, C calligraphy, T text, A spray, D dropper, M shape builder');
   // test hooks
-  return { el: win, get sel() { return sel; }, set sel(v: Element[]) { sel = [...new Set(v)]; afterSel(); }, live, setTool, serialize, bool, division, outlineStroke, offset, roundSel, combine, breakApart, simplify, roughen, radial, gridRepeat, wrapCopies, mirror, alignSel, startBuilder, builderApply, get builder() { return builder; }, get pathEdits() { return pathEdits; }, set nodeSel(v: Set<string>) { nodeSel = v; }, apply, close, undo: () => restore(undo, redo), fit, toDoc, scr: (x: number, y: number) => { const r = stageRect(); const p = scr(x, y); return { x: p.x + r.left, y: p.y + r.top }; }, setGradient, setBlur };
+  return { el: win, get sel() { return sel; }, set sel(v: Element[]) { sel = [...new Set(v)]; afterSel(); }, live, setTool, serialize, bool, division, outlineStroke, offset, roundSel, combine, breakApart, simplify, roughen, radial, gridRepeat, wrapCopies, mirror, alignSel, startBuilder, builderApply, get builder() { return builder; }, get pathEdits() { return pathEdits; }, set nodeSel(v: Set<string>) { nodeSel = v; }, apply, close, undo: () => restore(undo, redo), fit, toDoc, scr: (x: number, y: number) => { const r = stageRect(); const p = scr(x, y); return { x: p.x + r.left, y: p.y + r.top }; }, setGradient, setBlur, openBrushPad };
 }

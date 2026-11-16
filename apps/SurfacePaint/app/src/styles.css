@@ -2501,3 +2501,4 @@ body:has(.modal-back) .pk-pop, body:has(.modal-back) .gw, body:has(.modal-back) 
 .sve-padx { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .sve-padf { display: flex; gap: 6px; }
 .sv-target { display: flex; flex-direction: column; gap: 4px; margin-bottom: 4px; } .sv-target[hidden] { display: none; } .sv-target .slot { display: grid; }
+.sve-pad:focus { outline: none; }
