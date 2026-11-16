@@ -9,8 +9,8 @@ import { toast } from '../ui/toast';
 import { slider, toggleRow, seg, section, showMenu, tips, keyRows, note, selectRow } from '../ui/widgets';
 import { UVE, type UVTool, type AutoMethod, type SelMode } from './state';
 import { uiHooks, act, closeUVEditor, session, setTool, setView, setBg, setTex, setBrush, setPackShape, RAMPS, METHOD_NAME, type Action } from './ui';
-import { S, type Bg2D } from '../core/state';
-import { BG2D_LIST } from '../ui/bg2d';
+import { S } from '../core/state';
+import { bgSwatches } from '../ui/bg2d';
 import { saveMeshAs } from './meshout';
 
 const safe = (run: () => any) => () => { try { const r = run(); if (r?.catch) r.catch((e: any) => toast(String(e?.message || e), 'bad')); } catch (e: any) { toast(String(e?.message || e), 'bad'); } };
@@ -152,7 +152,7 @@ function renderInfo() {
       seg([{ v: 'status', l: 'Problems', title: 'Islands colored by what is wrong with them' }, { v: 'stretch', l: 'Stretch', title: 'Each triangle by how much it is squashed one way, on the model too' }, { v: 'density', l: 'Density', title: 'Each triangle by texels per model unit against the average, on the model too' }, { v: 'plain', l: 'None', title: 'Only the selection' }], () => UVE.view, (v) => setView(v)),
       UVE.view === 'stretch' ? legendBar(RAMPS.stretch, 'none', '3× and more') : UVE.view === 'density' ? legendBar(RAMPS.density, '¼× (blurrier)', '4× (sharper)') : null,
       toggleRow('Show the texture', () => UVE.tex, (v) => setTex(v), 'Off: the 2D view’s background shows under the UVs instead of the painted texture'),
-      h('div.uve-bgrow', {}, h('span.dim', { text: 'Background' }), ...BG2D_LIST.map((g) => h('button.uve-bg' + ((S.disp.bg2d || 'default') === g.id ? '.on' : ''), { type: 'button', title: g.label, 'aria-pressed': String((S.disp.bg2d || 'default') === g.id), onclick: () => setBg(g.id as Bg2D) }, h('i', { style: { background: g.css } })))),
+      bgSwatches(() => S.disp.bg2d || 'default', (b) => setBg(b)),
       h('div.uve-chips', {},
         chip('big', 'Too big', C.big, st?.big.size || 0, 'More texels per model unit than the average (×1.5 and up): sharper than the rest'),
         chip('small', 'Too small', C.small, st?.small.size || 0, 'Fewer texels per model unit than the average (×0.67 and down): blurrier than the rest'),

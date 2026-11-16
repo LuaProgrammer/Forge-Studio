@@ -4,14 +4,15 @@
 //
 // The stack (stack.ts) builds on the GPU: a quick 512 version while you drag, the full size when you let go. Save
 // to Library makes it a material for model texturing; Export maps writes the PNG files.
-import { createSvgEditor, SVG_EDITABLE, svgOf } from './svgedit';
+import { openSvgEditor, SVG_EDITABLE, svgOf } from './svgedit';
 import { codeWindow } from '../ui/codewin';
 import { parseSvg } from './svgdoc';
 import { createSplineEditor, pointsEditor, EDITABLE, strokeInto } from './spline2d';
 import { createXformGizmo, quickRow, quickOps } from './xform2d';
 import * as THREE from 'three';
 import { LightRig, studioEnv, loadEnv, cachedEnv, applyTone, LIGHT_DEFAULTS, type EnvInfo } from '../gl/lighting';
-import { S } from '../core/state';
+import { S, type Bg2D } from '../core/state';
+import { bgSwatches } from '../ui/bg2d';
 import { previewGeometry, previewTiling, ensurePreviewModel, previewOptions } from '../library/previewmodels';
 import { h, bus, esc } from '../util';
 import { icon } from '../ui/icons';
@@ -234,13 +235,19 @@ function setup() {
   scene2 = new THREE.Scene(); cam2 = new THREE.OrthographicCamera(-1, 1, 1, -1, -1, 1);
   quadMat = new THREE.ShaderMaterial({
     vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix*modelViewMatrix*vec4(position, 1.0); }`,
-    fragmentShader: `uniform sampler2D uTex, uTexB; uniform float uReps, uGrey, uSplit; varying vec2 vUv;
+    fragmentShader: `uniform sampler2D uTex, uTexB; uniform float uReps, uGrey, uSplit; varying vec2 vUv; ${BG2D_GLSL}
       void main(){ vec2 q = vUv*uReps; vec4 t = uSplit > 0.0 && gl_FragCoord.x < uSplit ? texture2D(uTexB, fract(q)) : texture2D(uTex, fract(q)); vec3 c = uGrey > 0.5 ? vec3(t.r) : t.rgb;
         // the tile's border when it is shown repeated
         vec2 e = abs(fract(q + 0.5) - 0.5); float edge = uReps > 1.5 ? (1.0 - smoothstep(0.0, fwidth(q.x)*1.5, min(e.x, e.y)))*0.35 : 0.0;
+        // another background than the default shows through the tile's see-through parts
+        if(uBg > 0.5) c = mix(bgAt(gl_FragCoord.xy), c, t.a);
         gl_FragColor = vec4(mix(c, vec3(1.0, 0.75, 0.2), edge), 1.0); }`,
-    uniforms: { uTex: { value: null }, uTexB: { value: null }, uReps: { value: 1 }, uGrey: { value: 0 }, uSplit: { value: -1 } }, extensions: { derivatives: true } as any,
+    uniforms: { uTex: { value: null }, uTexB: { value: null }, uReps: { value: 1 }, uGrey: { value: 0 }, uSplit: { value: -1 }, uBg: { value: 0 }, uVp: { value: new THREE.Vector4() } }, extensions: { derivatives: true } as any,
   });
+  // the 2D view's background (behind the tile; Background swatches in the view's corner)
+  bgMat = new THREE.ShaderMaterial({ vertexShader: `void main(){ gl_Position = vec4(position.xy*2.0, 1.0, 1.0); }`, fragmentShader: `${BG2D_GLSL} void main(){ gl_FragColor = vec4(bgAt(gl_FragCoord.xy), 1.0); }`,
+    uniforms: { uBg: quadMat.uniforms.uBg, uVp: quadMat.uniforms.uVp }, depthTest: false, depthWrite: false });
+  const bgq = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), bgMat); bgq.frustumCulled = false; bgq.renderOrder = -1; scene2.add(bgq);
   quad = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), quadMat); scene2.add(quad);
 }
 function setMaterialMaps() {
@@ -254,6 +261,19 @@ function setMaterialMaps() {
   mat.displacementMap = ML.disp && ML.shape !== 'cube' ? m.height.texture : null; mat.displacementScale = 0.03; mat.displacementBias = -0.015;
   mat.needsUpdate = true;
 }
+const BG2D_GLSL = `uniform float uBg; uniform vec4 uVp;
+  vec3 bgAt(vec2 fc){
+    vec2 p = fc - uVp.xy; float ck = mod(floor(p.x/(8.0*uVp.w)) + floor(p.y/(8.0*uVp.w)), 2.0);
+    if(uBg < 0.5) return vec3(0.106); if(uBg < 1.5) return mix(vec3(0.11), vec3(0.17), ck); if(uBg < 2.5) return mix(vec3(1.0), vec3(0.8), ck);
+    if(uBg < 3.5) return vec3(0.2); if(uBg < 4.5) return vec3(1.0);
+    float y = p.y/max(uVp.z, 1.0); return y > 0.45 ? mix(vec3(0.91, 0.87, 0.78), vec3(0.61, 0.76, 0.93), (y - 0.45)/0.55) : mix(vec3(0.3, 0.29, 0.27), vec3(0.44, 0.42, 0.37), y/0.45);
+  }`;
+let bgMat: THREE.ShaderMaterial;
+/** Material Lab / Graph's own 2D background (the same choices as Texture Painting's and UV Editing's). */
+const ML_BG_IDS: Bg2D[] = ['default', 'dark', 'light', 'gray', 'white', 'env'];
+let mlBg: Bg2D = (() => { try { const v = localStorage.getItem('sp.ml.bg2d') as Bg2D; return ML_BG_IDS.includes(v) ? v : 'default'; } catch { return 'default'; } })();
+function setMlBg(b: Bg2D) { mlBg = b; try { localStorage.setItem('sp.ml.bg2d', b); } catch { /* */ } bgRow?.replaceWith(bgRow = bgSwatches(() => mlBg, setMlBg, { compact: true })); requestRender(); }
+let bgRow: HTMLElement | null = null;
 function draw(): boolean {
   if (!ML.active) return false;
   if (!scene) setup();
@@ -276,6 +296,7 @@ function draw(): boolean {
     renderer.setViewport(x, y, r2.width, r2.height); renderer.setScissor(x, y, r2.width, r2.height); renderer.setScissorTest(true);
     const tm = renderer.toneMapping; renderer.toneMapping = THREE.NoToneMapping;
     applyCam(ML.nav, r2, cam2);
+    { const dpr = renderer.getPixelRatio(); quadMat.uniforms.uBg.value = ML_BG_IDS.indexOf(mlBg); quadMat.uniforms.uVp.value.set(x * dpr, y * dpr, r2.height * dpr, dpr); }
     // the tile is 0–1 (the 3 × 3 view adds one all round)
     const reps = ML.show3x3 ? 3 : 1; quad.scale.set(reps, reps, 1); quad.position.set(0.5, 0.5, 0);
     // Material Graph: the selected node's tile (as Designer's 2D view), else the material's channel
@@ -287,7 +308,7 @@ function draw(): boolean {
     renderer.render(scene2, cam2); renderer.toneMapping = tm;   // the tile's bytes as they are
   }
   renderer.setScissorTest(false);
-  xgiz?.draw(); sped?.draw(); sved?.draw();
+  xgiz?.draw(); sped?.draw();
   return true;
 }
 
@@ -295,11 +316,10 @@ function draw(): boolean {
 let gview: ReturnType<typeof createGraphView>;
 let xgiz: ReturnType<typeof createXformGizmo> | null = null;
 let sped: ReturnType<typeof createSplineEditor> | null = null;
-let sved: ReturnType<typeof createSvgEditor> | null = null;
-/** The SVG / SVG to Spline node shown in the 2D view (its drawing is edited there). */
-function svgShown() {
-  if (ML.graphOf == null || ML.view === '3d' || ML.gsel == null) return null;
-  const n = curGraph()?.nodes.find((x) => x.id === ML.gsel); return n && SVG_EDITABLE.has(n.type) && !n.mute ? n : null;
+/** The SVG editor window for a node (each Apply = one undo step). */
+function editSvg(n: GNode) {
+  const g = ML.doc; const title = (n.name || NODE_BY.get(n.type)?.label || 'SVG') + ' — SVG editor';
+  return openSvgEditor({ title, text: svgOf(n), fileName: (n.name || 'drawing') + '.svg', apply: (v) => { if (ML.doc !== g || !curGraph()?.nodes.includes(n)) return; touch(); n.p.svg = v; changed(false); renderPropsSoon(); requestRender(); } });
 }
 /** The SVG code window for a node (Apply = one undo step). */
 async function editSvgCode(n: GNode) {
@@ -325,10 +345,9 @@ export function mountMatLab(viewport: HTMLElement, main: HTMLElement, before: HT
   tabsEl = h('div.ml-tabs');
   splitEl = h('div.ml-split', { hidden: true, title: 'Drag: left of the line is without the selected layer' }); ringEl = h('div.ml-ring', { hidden: true });
   el2d = h('div.ml-2d', { 'aria-label': 'The tile: wheel zooms, right or middle drag moves it (left drag too, unless you are painting), Alt + left drag turns it, F frames it' }, splitEl, ringEl, tabsEl);
+  el2d.append(bgRow = bgSwatches(() => mlBg, setMlBg, { compact: true }));
   // Transformation 2D's frame over its result (the selected node's)
   xgiz = createXformGizmo({ el: el2d, nav: () => ML.nav, params: xformShown, begin: touch, apply: () => { changed(false); refreshWidgets(); } });
-  // SVG nodes: an Inkscape-style editor over the live drawing
-  sved = createSvgEditor({ el: el2d, nav: () => ML.nav, node: svgShown, begin: touch, apply: () => { changed(false); refreshWidgets(); }, code: (n) => editSvgCode(n) });
   // spline nodes: their points, handles and freehand drawing over their result
   sped = createSplineEditor({ el: el2d, nav: () => ML.nav, node: splineShown, begin: touch, apply: () => { changed(false); refreshWidgets(); }, props: () => { if (ML.gedit === ML.gsel) renderPropsSoon(); } });
   gview = createGraphView({
@@ -502,8 +521,8 @@ function nodeProps(G: GraphDoc, n: GNode): HTMLElement[] {
     if (!c?.strokes?.length) { toast('Nothing copied yet: in Texture Painting, right-click a path in the Paths list › Copy as UV splines', 'bad'); return; }
     touch(); n.p.strokes = c.strokes; changed(false); renderPropsSoon(); }, 'small', 'Use the paths copied in Texture Painting'), btn((n.p.strokes?.length || 0) + ' · Clear', () => { touch(); n.p.strokes = []; changed(false); renderPropsSoon(); }, 'small ghost')));
   if (n.type === 'spldraw') kids.push(h('div.row', {}, btn((n.p.strokes?.length || 0) + ' strokes · Clear', () => { touch(); n.p.strokes = []; changed(false); sped?.draw(); renderPropsSoon(); }, 'small ghost', 'Remove every stroke')));
-  if (SVG_EDITABLE.has(n.type)) kids.push(h('div.row', {}, btn('</> Edit SVG code…', () => editSvgCode(n), 'small', 'The SVG as formatted code in a window'), btn('Load .svg…', () => loadSvgInto(n), 'small ghost', 'Use an SVG file (Inkscape, Illustrator, Figma…)')),
-    note('Select the node to draw in the 2D view: tools on the left (S select, N nodes, R rectangle, E ellipse, * star, B pen, P pencil, T text), fill, stroke and order along the top.', 'dim'));
+  if (SVG_EDITABLE.has(n.type)) kids.push(h('div.row', {}, btn('✎ SVG editor…', () => editSvg(n), 'small primary', 'Draw and edit the SVG in its own window: pen, shapes, live corners, shape builder, booleans…'),
+    btn('</> Code…', () => editSvgCode(n), 'small ghost', 'The SVG as formatted code in a window'), btn('Load .svg…', () => loadSvgInto(n), 'small ghost', 'Use an SVG file (Inkscape, Illustrator, Figma…)')));
   if (EDITABLE.has(n.type)) kids.push(note('Select the node to edit its points in the 2D view: drag them, click the curve to add one, right-click to remove, ✎ Draw (D) to sketch freehand.', 'dim'));
   if (n.type === 'transform') kids.push(h('div.ml-sub', { text: 'Quick' }), quickRow((op) => { touch(); quickOps(n.p, op); changed(false); renderPropsSoon(); }), note('Select the node to edit it with the frame in the 2D view: drag inside to move, a corner to scale (Shift: evenly), a side to stretch, just outside a corner to turn (Shift: 15° steps).', 'dim'));
   if (n.type === 'curve') kids.push(h('div.ml-sub', { text: 'Curve' }), curveEditor(G, n));

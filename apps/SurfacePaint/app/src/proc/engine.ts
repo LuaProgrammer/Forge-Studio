@@ -352,19 +352,19 @@ const OPS: Record<string, THREE.ShaderMaterial> = {
   tilegen: op(`uniform vec2 uCount, uSize, uSizeRnd, uInter, uMiddle, uPosRnd, uGOff;
     uniform float uPattern, uSpec, uNIn, uDist, uSizeMode, uScale, uScaleRnd, uScaleSeed, uOff, uOffRnd, uOffSeed, uVert,
       uRot90, uRot90Rnd, uQuinc, uRot, uRotRnd, uSymRnd, uSymMode, uMaskRnd, uMaskInv, uLum, uLumRnd, uLumNum, uLumScale, uBlend,
-      uHasBg, uHasScale, uHasRot, uHasDisp, uHasVec, uHasMask, uHasCol, uHasDistM, uScaleK, uScaleVecK, uScaleAff, uRotK, uDispK, uVecK, uMaskThr, uMaskMapInv, uColMode, uColK;
+      uHasBg, uHasScale, uHasRot, uHasDisp, uHasVec, uHasMask, uHasCol, uHasDistM, uScaleK, uScaleVecK, uScaleAff, uRotK, uDispK, uVecK, uMaskThr, uMaskMapInv, uColMode, uColK, uColor;
     uniform sampler2D uP0, uP1, uP2, uP3, uP4, uP5, uBg, uMScale, uMRot, uMDisp, uMVec, uMMask, uMCol, uMDist;
     float lum(vec4 c){ return dot(c.rgb, vec3(0.299, 0.587, 0.114)); }
-    float pin(float i, vec2 t){
-      if(i < 0.5) return lum(texture2D(uP0, t)); if(i < 1.5) return lum(texture2D(uP1, t)); if(i < 2.5) return lum(texture2D(uP2, t));
-      if(i < 3.5) return lum(texture2D(uP3, t)); if(i < 4.5) return lum(texture2D(uP4, t)); return lum(texture2D(uP5, t));
+    vec4 pin(float i, vec2 t){
+      if(i < 0.5) return texture2D(uP0, t); if(i < 1.5) return texture2D(uP1, t); if(i < 2.5) return texture2D(uP2, t);
+      if(i < 3.5) return texture2D(uP3, t); if(i < 4.5) return texture2D(uP4, t); return texture2D(uP5, t);
     }
     // the built-in patterns, over the tile's box (-1..1); s is "Pattern specific"
 ${SHAPE_GLSL}    vec2 rot(vec2 v, float a){ float c = cos(a), s = sin(a); return vec2(c*v.x + s*v.y, -s*v.x + c*v.y); }
     void main(){
       vec2 cnt = uCount; vec2 p = (vUv - uGOff)*cnt;
       if(uVert > 0.5){ p = p.yx; cnt = cnt.yx; }   // vertical offset: columns move instead of rows
-      float acc = uHasBg > 0.5 ? lum(texture2D(uBg, vUv)) : 0.0; float total = cnt.x*cnt.y;
+      vec3 acc = uHasBg > 0.5 ? (uColor > 0.5 ? texture2D(uBg, vUv).rgb : vec3(lum(texture2D(uBg, vUv)))) : vec3(0.0); float total = cnt.x*cnt.y;
       for(int y = -2; y <= 2; y++){
         float row = floor(p.y) + float(y); float rk = mod(row, cnt.y);
         float shift = fract(rk*uOff) + (hash12(vec2(rk, 17.3 + uOffSeed)) - 0.5)*uOffRnd;
@@ -397,12 +397,12 @@ ${SHAPE_GLSL}    vec2 rot(vec2 v, float a){ float c = cos(a), s = sin(a); return
           k90 = mod(k90, 4.0); if(k90 > 0.5) l = k90 < 1.5 ? vec2(l.y, -l.x) : k90 < 2.5 ? -l : vec2(-l.y, l.x);
           if(hash12(key + 53.1) < uSymRnd){ float mm = uSymMode < 0.5 ? floor(hash12(key + 59.7)*3.0) : uSymMode - 1.0; if(mm < 0.5 || mm > 1.5) l.x = -l.x; if(mm > 0.5) l.y = -l.y; }
           // which pattern
-          float t;
+          float t; vec3 tc;
           if(uPattern < 0.5 && uNIn > 0.5){
             float idx = uDist < 0.5 ? floor(hash12(key + 61.3)*uNIn) : uDist < 1.5 ? mod(key.x + key.y*cnt.x, uNIn) : (uHasDistM > 0.5 ? floor(texture2D(uMDist, c01).r*uNIn*0.9999) : 0.0);
             if(max(abs(l.x), abs(l.y)) > 1.0) continue;
-            t = pin(clamp(idx, 0.0, uNIn - 1.0), vec2(l.x, -l.y)*0.5 + 0.5);
-          } else t = shape(uPattern < 0.5 ? 1.0 : uPattern, l, uSpec);
+            vec4 pc = pin(clamp(idx, 0.0, uNIn - 1.0), vec2(l.x, -l.y)*0.5 + 0.5); t = lum(pc); tc = uColor > 0.5 ? pc.rgb : vec3(t);
+          } else { t = shape(uPattern < 0.5 ? 1.0 : uPattern, l, uSpec); tc = vec3(t); }
           if(t <= 0.0) continue;
           // luminance: random, by number, by scale; the sampler's color mode
           float lv = uLum*(1.0 - uLumRnd*hash12(key + 71.1));
@@ -413,15 +413,18 @@ ${SHAPE_GLSL}    vec2 rot(vec2 v, float a){ float c = cos(a), s = sin(a); return
               : uColMode < 3.5 ? (key.y + 0.5)/cnt.y : uColMode < 4.5 ? (key.x + 0.5)/cnt.x : (uNIn > 0.5 ? (floor(hash12(key + 61.3)*uNIn) + 1.0)/uNIn : 1.0);
             lv = mix(lv, lv*cv, uColK);
           }
-          float v = t*lv;
-          acc = uBlend < 0.5 ? acc + v : uBlend < 1.5 ? max(acc, v) : uBlend < 2.5 ? acc + t*(lv*2.0 - 1.0) : mix(acc, blendMode(vec3(acc), vec3(lv), uBlend - 3.0).x, clamp(t, 0.0, 1.0));
+          // in color: the Color map tints each tile with its own color (not only its brightness)
+          vec3 lvc = vec3(lv);
+          if(uColor > 0.5 && uColMode > 0.5 && uColMode < 1.5 && uHasCol > 0.5){ vec3 cc = texture2D(uMCol, c01).rgb; float cl = max(lum(vec4(cc, 1.0)), 1e-3); lvc = lv*mix(vec3(1.0), cc/cl, uColK); }
+          vec3 v = tc*lvc;
+          acc = uBlend < 0.5 ? acc + v : uBlend < 1.5 ? max(acc, v) : uBlend < 2.5 ? acc + t*(lvc*2.0 - 1.0) : mix(acc, blendMode(acc, uColor > 0.5 ? v/max(t, 1e-3) : lvc, uBlend - 3.0), clamp(t, 0.0, 1.0));
         }
       }
-      gl_FragColor = vec4(vec3(clamp(acc, 0.0, 1.0)), 1.0);
+      gl_FragColor = vec4(clamp(acc, 0.0, 1.0), 1.0);
     }`, Object.fromEntries([
       ...['uCount', 'uSize', 'uSizeRnd', 'uInter', 'uMiddle', 'uPosRnd', 'uGOff'].map((k) => [k, V2()]),
       ...['uPattern', 'uSpec', 'uNIn', 'uDist', 'uSizeMode', 'uScale', 'uScaleRnd', 'uScaleSeed', 'uOff', 'uOffRnd', 'uOffSeed', 'uVert', 'uRot90', 'uRot90Rnd', 'uQuinc', 'uRot', 'uRotRnd', 'uSymRnd', 'uSymMode', 'uMaskRnd', 'uMaskInv', 'uLum', 'uLumRnd', 'uLumNum', 'uLumScale', 'uBlend',
-        'uHasBg', 'uHasScale', 'uHasRot', 'uHasDisp', 'uHasVec', 'uHasMask', 'uHasCol', 'uHasDistM', 'uScaleK', 'uScaleVecK', 'uScaleAff', 'uRotK', 'uDispK', 'uVecK', 'uMaskThr', 'uMaskMapInv', 'uColMode', 'uColK'].map((k) => [k, V(0)]),
+        'uHasBg', 'uHasScale', 'uHasRot', 'uHasDisp', 'uHasVec', 'uHasMask', 'uHasCol', 'uHasDistM', 'uScaleK', 'uScaleVecK', 'uScaleAff', 'uRotK', 'uDispK', 'uVecK', 'uMaskThr', 'uMaskMapInv', 'uColMode', 'uColK', 'uColor'].map((k) => [k, V(0)]),
       ...['uP0', 'uP1', 'uP2', 'uP3', 'uP4', 'uP5', 'uBg', 'uMScale', 'uMRot', 'uMDisp', 'uMVec', 'uMMask', 'uMCol', 'uMDist'].map((k) => [k, { value: null }]),
     ])),
   // other patterns: 0 white noise, 1 herringbone, 2 basket weave, 3 fingerprint, 4 hexagon cells, 5 twill (carbon-fibre-like)
@@ -968,7 +971,7 @@ export class Graph {
       uSymRnd: o.symRnd ?? 0, uSymMode: o.symMode ?? 0, uMaskRnd: o.maskRnd ?? 0, uMaskInv: o.maskInv ? 1 : 0,
       uLum: o.lum ?? 1, uLumRnd: o.lumRnd ?? 0, uLumNum: o.lumNum ? 1 : 0, uLumScale: o.lumScale ? 1 : 0, uBlend: o.blend ?? 0,
       uScaleK: o.scaleMapK ?? 1, uScaleVecK: o.scaleVecK ?? 0, uScaleAff: o.scaleAff ?? 0, uRotK: o.rotMapK ?? 1, uDispK: o.dispK ?? 0.5, uVecK: o.vecK ?? 0.5,
-      uMaskThr: o.maskThr ?? 0.5, uMaskMapInv: o.maskMapInv ? 1 : 0, uColMode: o.colMode ?? 0, uColK: o.colK ?? 1, uSeed: this.seed + (o.seed ?? 0),
+      uMaskThr: o.maskThr ?? 0.5, uMaskMapInv: o.maskMapInv ? 1 : 0, uColMode: o.colMode ?? 0, uColK: o.colK ?? 1, uColor: o.color ? 1 : 0, uSeed: this.seed + (o.seed ?? 0),
     });
     return this.add('tilegen', ins, u);
   }
