@@ -225,7 +225,18 @@ Run the server from `desktop/target/release/spserver` (build it with `cargo buil
 - `ui/boxdrag.ts` `boxDraggerSvg(quad, {sides, ids, color})`: the shared transform box markup (path transform box in pathshape.ts `drawXform`, UV Editing's `drawBox` with `data-h` c0…c3).
 - Layers: `folderIcon` is a `.lfold` span (tag-colored two-tone SVG with a gradient, brightens on row hover); multi-drag `dragIds` + `moveDragged` (one history group); folders under a drag get `.drop-into`.
 - Decal handles x-ray again (dots without depth test, a faint back line); the depth arrows too.
-- Per-layer materials: decalpanel.ts `decalMaterial(d, inMask, rerender)` and `decalLayerSection(L)` are drawn by properties.ts for decal layers (after `selectDecalQuiet` picks the layer's decal); the decal tool shows a note instead. `painting/layerbrush.ts`: `brushCh` per paint layer, swapped into `S.ch` when the active layer changes; saved as `meta.brushCh` (`brushMaterialOf`). Paint layer Properties show `layerBrushSection`.
+- Per-layer materials: decalpanel.ts `decalMaterial(d, inMask, rerender)` and `decalLayerSection(L)` are drawn by properties.ts for decal layers (after `selectDecalQuiet` picks the layer's decal); the decal tool shows a note instead. `painting/layerbrush.ts`: `brushCh` per paint layer, swapped into `S.ch` when the active layer changes; saved as `meta.brushCh` (`brushMaterialOf`). (The paint layer's Properties no longer repeat it.)
+
+## Interface batch 3 (Nov 2026)
+
+- styles.css: an older `.sec-hrow { background: transparent }` rule (dock props) was overriding the band; now #3a3a3a / hover #474747. `.tg-box` (toggle rows' visible box) restyled like the check boxes. Scroll bars 10 px with `::-webkit-scrollbar-button:single-button` arrow images.
+- `ui/picslot.ts`: `pictureSlot` (options `items`, `pickerTitle`, `emptyIcon`), `pickLibraryPicture`, `libraryPictures`; re-exported by properties.ts; painttools.ts uses it for Projection and Screen stencil. `.slot.pick` min-height 70, 56 px thumb.
+- Path transform box: pathshape.ts `drawXform` builds THREE objects in `xg` (on `modelMesh`) like decaltool's frame, keyed by `xKey` (no redraw on camera moves); `box()` has `h1` (highest anchor height), and `screenHandles` uses it. viewport.ts `surfacePts` subdivides (≤ 0.012 / scale) and lifts 0.009 / scale.
+- Polygon fill shapes: `polyHover` shows nothing for rect/lasso; `polyShapePreview` (throttled) lights the faces inside while dragging.
+- Tool properties: tabs (`.tooltab[data-k]`, sticky `.tooltabs`) jump to `[data-toolgroup]` sections; no 'all' tab.
+- richtext.ts `colorNow()` / `onSel()`; decalpanel's color row follows them.
+- widgets.ts dropdown wheel also drives `[data-wheel]` elements with `__wheelStep(dir)` (layer blend buttons).
+- Folder icon toggles on pointerdown.
 
 ## Path bar, gradient snap, autosave
 

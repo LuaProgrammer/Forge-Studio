@@ -23,6 +23,7 @@ import { chanControl, pictureSlot, alphaGrid, channelTargets, pickAnyImage, drop
 import { CH_DOT, CH_LABEL, type Ch } from '../core/state';
 import { ASSET_MIME } from '../layers/layerspanel';
 import { richEditor } from './richtext';
+import { charStyles, toRuns } from './decals';
 import { markAll } from '../core/core';
 
 const pct = (v: number) => Math.round(v * 100) + '%';
@@ -62,6 +63,9 @@ export function textControls(st: TextStyle, change: (label: string, fn: () => vo
   ta.addEventListener('keydown', (e) => e.stopPropagation());
   ta.addEventListener('input', () => change('text', () => { st.text = ta.value.replace(/\n/g, ' '); }));
   const pressed = (b: boolean) => String(b);
+  // the color shows the selected letters' color (the first of them), else the first letter's
+  const colorEl = path ? null : colorRow('Color', () => (rich ? rich.colorNow() : st.color), (v) => { if (!rich?.applyColor(v)) change('text color', () => { st.color = v; const cs = charStyles(st).map((c) => { const o = { ...c }; delete o.color; return o; }); const runs = toRuns(cs); st.runs = runs.length ? runs : undefined; }); }, { def: ST0.color, title: 'Select some letters in the box to color only them; with nothing selected the whole text changes' });
+  if (rich && colorEl) rich.onSel(() => colorEl.update?.());
   return [
     rich ? rich.el : ta,
     fontSelect(st, (f) => change('font', () => { st.font = f; ta.style.fontFamily = `"${f}", sans-serif`; rich?.setFont(f); })),
@@ -70,7 +74,7 @@ export function textControls(st: TextStyle, change: (label: string, fn: () => vo
         h('button.btn.small' + (st.bold ? '.on' : ''), { type: 'button', 'aria-pressed': pressed(st.bold), html: '<b>B</b>', title: 'Bold', onclick: (e: MouseEvent) => { change('bold', () => { st.bold = !st.bold; }); (e.currentTarget as HTMLElement).setAttribute('aria-pressed', pressed(st.bold)); } }),
         h('button.btn.small' + (st.italic ? '.on' : ''), { type: 'button', 'aria-pressed': pressed(st.italic), html: '<i>I</i>', title: 'Italic', onclick: (e: MouseEvent) => { change('italic', () => { st.italic = !st.italic; }); (e.currentTarget as HTMLElement).setAttribute('aria-pressed', pressed(st.italic)); } })]),
       path ? null : seg([{ v: 'left', l: '', icon: 'alignL', title: 'Left' }, { v: 'center', l: '', icon: 'alignC', title: 'Center' }, { v: 'right', l: '', icon: 'alignR', title: 'Right' }], () => st.align, (v) => change('align', () => { st.align = v; }))),
-    path ? null : colorRow('Color', () => st.color, (v) => { if (!rich?.applyColor(v)) change('text color', () => { st.color = v; }); }, { def: ST0.color, title: 'Select some letters in the box to color only them; with nothing selected the whole text changes' }),
+    colorEl,
     slider({ label: 'Outline', min: 0, max: 1, def: ST0.outline, get: () => st.outline, set: (v) => change('outline', () => { st.outline = v; }), fmt: pct }),
     st.outline > 0 || !path ? colorRow('Outline color', () => st.outlineColor, (v) => change('outline color', () => { st.outlineColor = v; }), { def: ST0.outlineColor }) : null,
     slider({ label: 'Letter spacing', min: -2, max: 6, step: 0.05, def: ST0.spacing, get: () => st.spacing, set: (v) => change('letter spacing', () => { st.spacing = v; }) }),

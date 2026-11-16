@@ -199,9 +199,9 @@ body.dock-dragging, body.dock-dragging * { cursor: grabbing !important; user-sel
 
 /* sections */
 .sec { border-bottom: 1px solid var(--line); }
-.sec-hrow { display: flex; align-items: center; background: #363636; border-top: 1px solid #444; border-bottom: 1px solid #1a1a1a; transition: background .12s; }
+.sec-hrow { display: flex; align-items: center; background: #3a3a3a; border-top: 1px solid #474747; border-bottom: 1px solid #1a1a1a; transition: background .12s; }
 .sec:first-child > .sec-hrow { border-top-color: #3c3c3c; }
-.sec-hrow:hover { background: #444; }
+.sec-hrow:hover { background: #474747; }
 .sec-h { flex: 1; display: flex; align-items: center; gap: 6px; height: 26px; border: 0; background: none; padding: 0 8px; color: var(--text-hi); font-weight: 600; font-size: 12px; text-align: left; }
 .sec-h .ic { color: var(--muted); transition: transform .12s; }
 .sec.collapsed .sec-h .ic { transform: rotate(-90deg); }
@@ -874,7 +874,7 @@ html, body, #app, .main, .center, .viewport, .darea, .dgroup, .dbody, .dhead, .p
 .sl.slr.compact .sl-track::before, .sl.slr.compact .sl-fill { top: 5px; }
 .sl.slr.compact .sl-knob { top: 1px; }
 .sec-h { text-transform: uppercase; font-size: 11px; letter-spacing: .06em; font-weight: 700; color: var(--text-hi); }
-.sec-hrow { background: transparent; border-top: 1px solid #1c1c1c; }
+.sec-hrow { border-top-color: #474747; }
 .sub-h { color: var(--faint); font-size: 11px; font-weight: 600; margin-top: 8px; padding-bottom: 2px; border-bottom: 1px solid var(--line-2); }
 .dtab.on { box-shadow: inset 0 -2px 0 var(--accent); background: var(--panel); }
 .dtab { font-weight: 700; letter-spacing: .05em; }
@@ -2210,13 +2210,21 @@ body.uv-on .vp-drophint { display: none !important; }
 .rt-edit ::selection { background: rgba(80,140,255,.45); }
 .txfx { display: flex; flex-direction: column; gap: 4px; }
 
-/* scroll bars everywhere: a thin flat gray bar with a square thumb */
-::-webkit-scrollbar { width: 8px; height: 8px; background: transparent; }
+/* scroll bars everywhere: a thin flat gray bar with a square thumb and arrow buttons at both ends */
+::-webkit-scrollbar { width: 10px; height: 10px; background: transparent; }
 ::-webkit-scrollbar-track { background: rgba(0,0,0,.18); }
 ::-webkit-scrollbar-thumb { background: #4b4b4b; border: 1px solid #222; border-radius: 0; min-height: 24px; }
 ::-webkit-scrollbar-thumb:hover { background: #5e5e5e; }
 ::-webkit-scrollbar-thumb:active { background: #6e6e6e; }
-::-webkit-scrollbar-corner, ::-webkit-scrollbar-button { background: transparent; display: none; }
+::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-button { display: none; }
+::-webkit-scrollbar-button:single-button { display: block; width: 10px; height: 10px; background-color: rgba(0,0,0,.25); background-repeat: no-repeat; background-position: center; }
+::-webkit-scrollbar-button:single-button:hover { background-color: #3a3a3a; }
+::-webkit-scrollbar-button:single-button:active { background-color: #4b4b4b; }
+::-webkit-scrollbar-button:single-button:vertical:decrement { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10'%3E%3Cpath d='M2.5 6.5L5 4l2.5 2.5' fill='none' stroke='%23999' stroke-width='1.4'/%3E%3C/svg%3E"); }
+::-webkit-scrollbar-button:single-button:vertical:increment { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10'%3E%3Cpath d='M2.5 3.5L5 6l2.5-2.5' fill='none' stroke='%23999' stroke-width='1.4'/%3E%3C/svg%3E"); }
+::-webkit-scrollbar-button:single-button:horizontal:decrement { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10'%3E%3Cpath d='M6.5 2.5L4 5l2.5 2.5' fill='none' stroke='%23999' stroke-width='1.4'/%3E%3C/svg%3E"); }
+::-webkit-scrollbar-button:single-button:horizontal:increment { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10'%3E%3Cpath d='M3.5 2.5L6 5 3.5 7.5' fill='none' stroke='%23999' stroke-width='1.4'/%3E%3C/svg%3E"); }
 
 /* check boxes: a dark square that fills with the accent and a drawn tick */
 input[type=checkbox] { -webkit-appearance: none; appearance: none; width: 15px; height: 15px; flex: none; margin: 0; border: 1px solid #5a5a5a; border-radius: 3px; background: #1a1a1a; box-shadow: inset 0 1px 2px rgba(0,0,0,.5); cursor: pointer; display: inline-grid; place-content: center; vertical-align: middle; transition: background .1s, border-color .1s, box-shadow .1s; }
@@ -2260,11 +2268,29 @@ input[type=checkbox]:disabled { opacity: .45; cursor: default; }
 
 /* every foldable group of settings looks like the panels' section heads: a band with an arrow */
 details > summary { list-style: none; display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 8px; margin: 0 0 6px; cursor: pointer; user-select: none;
-  background: #363636; border-top: 1px solid #444; border-bottom: 1px solid #1a1a1a; color: var(--text-hi); font-weight: 700; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; }
+  background: #3a3a3a; border-top: 1px solid #474747; border-bottom: 1px solid #1a1a1a; color: var(--text-hi); font-weight: 700; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; }
 details > summary::-webkit-details-marker { display: none; }
 details > summary::before { content: ''; width: 6px; height: 6px; border-right: 1.6px solid var(--muted); border-bottom: 1.6px solid var(--muted); transform: rotate(-45deg); transition: transform .12s; margin: 0 3px 0 1px; }
 details[open] > summary::before { transform: rotate(45deg); }
-details > summary:hover { background: #444; }
+details > summary:hover { background: #474747; }
 .np-adv { border-top: 0; padding-top: 0; }
 .np-adv > summary { padding: 0 8px; }
-.np-sec { display: flex; align-items: center; height: 26px; padding: 0 8px; margin-top: 8px; background: #363636; border-top: 1px solid #444; border-bottom: 1px solid #1a1a1a; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; font-weight: 700; color: var(--text-hi); }
+.np-sec { display: flex; align-items: center; height: 26px; padding: 0 8px; margin-top: 8px; background: #3a3a3a; border-top: 1px solid #474747; border-bottom: 1px solid #1a1a1a; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; font-weight: 700; color: var(--text-hi); }
+
+/* the visible check box of toggle rows (.tg-box beside a hidden input): the same drawn box as plain check boxes */
+.tg-box, .chan-on .tg-box { width: 15px; height: 15px; border-radius: 3px; border: 1px solid #5a5a5a; background: #1a1a1a; box-shadow: inset 0 1px 2px rgba(0,0,0,.5); transition: background .1s, border-color .1s, box-shadow .1s; }
+.tg:hover .tg-box { border-color: #8a8a8a; background: #222; }
+.tg input:checked + .tg-box, .chan-on input:checked + .tg-box, .chk.on .tg-box { background: linear-gradient(#5b9cf2, var(--accent)); border-color: var(--accent); box-shadow: 0 0 0 1px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.18); }
+.tg-box::after, .chan-on .tg-box::after { content: ''; width: 8px; height: 4px; border: solid #fff; border-width: 0 0 2px 2px; transform: translateY(-1px) rotate(-45deg) scale(0); transition: transform .12s ease-out; }
+.tg input:checked + .tg-box::after, .chan-on input:checked + .tg-box::after, .chk.on .tg-box::after { width: 8px; height: 4px; transform: translateY(-1px) rotate(-45deg) scale(1); }
+.tg input:focus-visible + .tg-box { outline: none; box-shadow: 0 0 0 2px rgba(79,143,230,.45); }
+
+.lthumb.folder, .lthumb.folder:hover, .lrow .lthumb.folder.sel, .lrow.on .lthumb.folder { background: none !important; box-shadow: none !important; outline: none !important; }
+.lfold, .lfold:hover, .lfold:focus { background: none !important; box-shadow: none !important; }
+
+/* picture slots: as big as the old picture boxes */
+.slot.pick { min-height: 70px; padding: 7px 8px; }
+.slot.pick .slot-thumb { width: 56px; height: 56px; flex: none; }
+.slot.pick .slot-thumb img { width: 100%; height: 100%; object-fit: contain; }
+.slot.pick.empty { border-style: dashed; }
+.tooltabs { position: sticky; top: 0; z-index: 4; background: var(--panel); }

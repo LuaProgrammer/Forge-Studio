@@ -180,6 +180,13 @@ function blendOpacity(L: Layer) {
   const b = boBtn('bo-b', 'Blend mode: ' + full + (mixed ? ' (differs between channels)' : '') + (S.layerCh === 'all' ? ' · all channels' : ' · ' + CH_LABEL[ch]), (L.type === 'folder' && L.passthrough ? 'Pass' : BLEND_SHORT[L.chb[ch]] || full) + (mixed ? '*' : ''));
   // measure before claiming: selecting the layer re-draws the list and this button with it
   b.addEventListener('click', (e) => { e.stopPropagation(); const r = b.getBoundingClientRect(); claim(L); showMenuBeside(blendMenu(L, ch), r, { compact: true }); });
+  // the wheel over it steps through the blend modes (in the menu's order)
+  b.dataset.wheel = '1'; (b as any).__wheelStep = (dir: number) => {
+    const order = BLEND_MENU.filter((i) => i >= 0); const at = order.indexOf(L.chb[ch]); const next = order[Math.max(0, Math.min(order.length - 1, (at < 0 ? 0 : at) + dir))];
+    if (next === undefined || next === L.chb[ch]) return;
+    if (L.type === 'folder' && (L as FolderLayer).passthrough) { editLayer(L, 'folder blend'); (L as FolderLayer).passthrough = false; }
+    C.setBlend(L, next); commitParamEdit();
+  };
   const o = boBtn('bo-o', 'Opacity', String(Math.round(L.cho[ch] * 100)));
   o.addEventListener('click', (e) => {
     e.stopPropagation(); closeMenus(); const r = o.getBoundingClientRect(); claim(L);
@@ -395,8 +402,12 @@ function folderIcon(F: FolderLayer, once: () => boolean) {
     + `<path d="M3 6.3h18" stroke="#fff" stroke-opacity=".35" stroke-width="1"/>`
     + `<path d="${arrow}" fill="none" stroke="#161616" stroke-opacity=".85" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
   const b = h('span.lfold' + (F.open ? '.open' : ''), { role: 'button', tabindex: 0, title: (F.open ? 'Fold' : 'Unfold') + ' the folder', 'aria-label': (F.open ? 'Fold' : 'Unfold') + ' the folder', 'aria-expanded': String(!!F.open), html: svg });
-  const toggle = (e: Event) => { e.stopPropagation(); if (!once()) return; F.open = !F.open; render(); };
-  b.addEventListener('click', toggle); b.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(e); } });
+  // one press folds or unfolds it (on pointer down: the row's own click redraws the list, which used to swallow the first click)
+  const toggle = (e: Event) => { e.stopPropagation(); e.preventDefault(); F.open = !F.open; render(); };
+  void once;
+  b.addEventListener('pointerdown', (e) => { if (e.button === 0) toggle(e); });
+  b.addEventListener('click', (e) => e.stopPropagation()); b.addEventListener('dblclick', (e) => e.stopPropagation());
+  b.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') toggle(e); });
   return h('span.lthumb.main.folder', {}, b);
 }
 /** Color tags for layers and folders (searchable by their names). */

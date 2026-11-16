@@ -7,7 +7,8 @@
 //    move, a corner to scale (proportional; Ctrl: free), a side to stretch one way, the round handle to turn it.
 //    Shift scales / turns around the center. The box lives in a plane fitted to the points, and the moved points
 //    settle back onto the surface.
-import { boxDraggerSvg } from '../ui/boxdrag';
+import { PREFS } from '../core/prefs';
+import { modelScale } from '../core/model';
 import { ROT_CURSOR, showRotBadge, hideRotBadge, wrapDeg, inRotZone } from '../ui/rotbadge';
 import * as THREE from 'three';
 import { S } from '../core/state';
@@ -192,31 +193,49 @@ export function selectAllPoints() {
 export function clearXform() { if (!xsel.on) return; xsel.on = false; xsel.F = null; drawXform(); }
 function box() {
   const F = xsel.F!; let u0 = Infinity, v0 = Infinity, u1 = -Infinity, v1 = -Infinity;
-  for (const a of path.anchors) { const [u, v] = toPlane(a.p, F); u0 = Math.min(u0, u); v0 = Math.min(v0, v); u1 = Math.max(u1, u); v1 = Math.max(v1, v); }
+  let h1 = -Infinity;
+  for (const a of path.anchors) { const [u, v, hh] = toPlane(a.p, F); u0 = Math.min(u0, u); v0 = Math.min(v0, v); u1 = Math.max(u1, u); v1 = Math.max(v1, v); h1 = Math.max(h1, hh); }
   // keep a minimum thickness so a straight path still gets a usable box
   const s = Math.max(u1 - u0, v1 - v0) * 0.04 + 1e-5; if (u1 - u0 < s) { u0 -= s; u1 += s; } if (v1 - v0 < s) { v0 -= s; v1 += s; }
-  return { u0, v0, u1, v1 };
+  return { u0, v0, u1, v1, h1: isFinite(h1) ? h1 : 0 };
 }
 type HId = 'move' | 'rot' | 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
 const HANDLES: [HId, number, number][] = [['nw', 0, 1], ['n', 0.5, 1], ['ne', 1, 1], ['e', 1, 0.5], ['se', 1, 0], ['s', 0.5, 0], ['sw', 0, 0], ['w', 0, 0.5]];
 function screenHandles() {
   const F = xsel.F!; const b = box();
-  const at = (fu: number, fv: number) => toScreen(fromPlane(b.u0 + (b.u1 - b.u0) * fu, b.v0 + (b.v1 - b.v0) * fv, 0, F));
+  const at = (fu: number, fv: number) => toScreen(fromPlane(b.u0 + (b.u1 - b.u0) * fu, b.v0 + (b.v1 - b.v0) * fv, b.h1, F));
   const hs = HANDLES.map(([id, fu, fv]) => ({ id, fu, fv, ...at(fu, fv) }));
   const top = at(0.5, 1), mid = at(0.5, 0.5); const dx = top.x - mid.x, dy = top.y - mid.y, L = Math.hypot(dx, dy) || 1;
   const rot = { id: 'rot' as HId, x: top.x + (dx / L) * 26, y: top.y + (dy / L) * 26 };
   return { b, hs, rot, quad: [at(0, 0), at(1, 0), at(1, 1), at(0, 1)], top };
 }
-let svg: SVGSVGElement | null = null;
+// the transform box is the decal frame's (the same look and handles): a frame in the path's plane, just above its
+// highest point, round corner handles in the decal color, white side handles; it shows faintly through the model
+const xg = new THREE.Group(); xg.renderOrder = 20; modelMesh.add(xg);
+const xHandle = new THREE.SphereGeometry(1, 12, 8);
+let xKey = '';
 export function drawXform() {
-  if (!svg) { svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('class', 'poly-shape pxf'); document.body.appendChild(svg); }
-  if (!xsel.on || S.tool !== 'path' || path.anchors.length < 2 || !xsel.F || S.mode === 'bake') { svg.innerHTML = ''; return; }
-  const { hs, rot, quad, top } = screenHandles();
-  void rot; void top;
-  // the shared transform box (corners scale, sides stretch, just outside a corner rotates)
-  const corner = (id: string) => hs.find((x) => x.id === id)!;
-  svg.innerHTML = boxDraggerSvg([corner('sw'), corner('se'), corner('ne'), corner('nw')], { sides: [hs.find((x) => x.id === 's')!, hs.find((x) => x.id === 'e')!, hs.find((x) => x.id === 'n')!, hs.find((x) => x.id === 'w')!] });
+  const on = xsel.on && S.tool === 'path' && path.anchors.length >= 2 && !!xsel.F && S.mode !== 'bake';
+  if (!on) { if (xg.children.length) { clearX(); requestRender(); } xKey = ''; return; }
+  const F = xsel.F!; const b = box();
+  const key = JSON.stringify([b.u0, b.v0, b.u1, b.v1, b.h1, F.c.toArray(), F.N.toArray(), PREFS.decalColor]);
+  if (key === xKey) return; xKey = key;
+  clearX();
+  const col = PREFS.decalColor || '#ffb547'; const lift = 0.003 / (modelScale() || 1); const r = 0.012 / (modelScale() || 1);
+  const P = (fu: number, fv: number) => fromPlane(b.u0 + (b.u1 - b.u0) * fu, b.v0 + (b.v1 - b.v0) * fv, b.h1 + lift, F);
+  const corners = [P(0, 0), P(1, 0), P(1, 1), P(0, 1)]; const sides = [P(0.5, 0), P(1, 0.5), P(0.5, 1), P(0, 0.5)];
+  const geo = new THREE.BufferGeometry().setFromPoints([...corners, corners[0]]);
+  const front = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: col, depthWrite: false, transparent: true, opacity: 0.95 })); front.renderOrder = 20;
+  const back = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: col, depthTest: false, depthWrite: false, transparent: true, opacity: 0.25 })); back.renderOrder = 19;
+  xg.add(front, back);
+  [...corners, ...sides].forEach((p, i) => {
+    const m = new THREE.Mesh(xHandle, new THREE.MeshBasicMaterial({ color: i < 4 ? col : '#ffffff', depthTest: false, depthWrite: false, transparent: true, opacity: 0.95 }));
+    m.position.copy(p); m.scale.setScalar(r * (i < 4 ? 1 : 0.8)); m.renderOrder = 22; xg.add(m);
+  });
+  for (const o of xg.children) o.frustumCulled = false;
+  requestRender();
 }
+function clearX() { for (const o of [...xg.children]) { xg.remove(o); (o as any).material?.dispose(); if ((o as any).isLine) (o as THREE.Line).geometry.dispose(); } }
 /** Which handle (or the inside of the box) is under the cursor. */
 export function xformHit(x: number, y: number): HId | null {
   if (!xsel.on || !xsel.F || path.anchors.length < 2) return null;

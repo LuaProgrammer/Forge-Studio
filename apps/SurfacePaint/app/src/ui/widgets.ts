@@ -503,12 +503,21 @@ export function iconDropdown(label: string, options: { v: any; l: string; icon?:
 // (every <select> in the app). It waits until the pointer has rested on the dropdown a moment, so scrolling a long panel
 // past one does not change it; a focused dropdown takes the wheel at once.
 {
-  let over: HTMLSelectElement | null = null; let since = 0; let last = 0;
+  // also any element marked data-wheel with a `__wheelStep(dir)` of its own (the layers' blend mode buttons)
+  let over: HTMLElement | null = null; let since = 0; let last = 0;
   // a panel that draws itself again after a change puts a new dropdown in the old one's place: it carries on
-  const meet = (s: HTMLSelectElement | null, now: number) => { if (s === over) return; const swapped = !!over && !over.isConnected && now - last < 900; over = s; if (!swapped) since = now; };
-  document.addEventListener('pointerover', (e) => meet((e.target as HTMLElement)?.closest?.('select') as HTMLSelectElement | null, performance.now()), true);
+  const meet = (s: HTMLElement | null, now: number) => { if (s === over) return; const swapped = !!over && !over.isConnected && now - last < 900; over = s; if (!swapped) since = now; };
+  document.addEventListener('pointerover', (e) => meet((e.target as HTMLElement)?.closest?.('select, [data-wheel]') as HTMLElement | null, performance.now()), true);
   document.addEventListener('wheel', (e) => {
-    const s = (e.target as HTMLElement)?.closest?.('select') as HTMLSelectElement | null;
+    const t = (e.target as HTMLElement)?.closest?.('select, [data-wheel]') as HTMLElement | null;
+    if (t && t.tagName !== 'SELECT') {
+      const step = (t as any).__wheelStep as ((dir: number) => void) | undefined; if (!step || e.ctrlKey) return;
+      const now = performance.now(); meet(t, now);
+      if (now - since < 280) return;
+      e.preventDefault(); e.stopPropagation();
+      if (now - last < 70 || !e.deltaY) return; last = now; step(e.deltaY > 0 ? 1 : -1); return;
+    }
+    const s = t as HTMLSelectElement | null;
     if (!s || s.disabled || s.multiple || e.ctrlKey) return;
     const now = performance.now(); meet(s, now);
     if (document.activeElement !== s && now - since < 280) return;    // still scrolling past: let the panel scroll

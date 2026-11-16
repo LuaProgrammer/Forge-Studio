@@ -5,12 +5,13 @@ import { h, esc } from '../util';
 import { type TextStyle, type CharStyle, charStyles, toRuns } from './decals';
 
 type Change = (label: string, fn: () => void) => void;
-export interface RichEditor { el: HTMLElement; tools: HTMLElement[]; applyColor: (c: string) => boolean; setFont: (f: string) => void }
+export interface RichEditor { el: HTMLElement; tools: HTMLElement[]; applyColor: (c: string) => boolean; setFont: (f: string) => void; colorNow: () => string; onSel: (fn: () => void) => void }
 
 export function richEditor(st: TextStyle, change: Change): RichEditor {
   const ed = h('div.rt-edit', { contenteditable: 'true', spellcheck: 'false', role: 'textbox', 'aria-multiline': 'true', 'aria-label': 'Text' });
   ed.style.fontFamily = `"${st.font}", sans-serif`;
   let sel: [number, number] | null = null;   // the last selection inside the box (kept while a color picker is open)
+  const selFns: (() => void)[] = [];
 
   /** The text as spans, one per run of equal style. */
   function render() {
@@ -65,7 +66,7 @@ export function richEditor(st: TextStyle, change: Change): RichEditor {
       n += L;
     }
   }
-  document.addEventListener('selectionchange', () => { if (!ed.isConnected) return; const g = getSel(); if (g) sel = g[0] === g[1] ? null : g; });
+  document.addEventListener('selectionchange', () => { if (!ed.isConnected) return; const g = getSel(); if (g) { const was = JSON.stringify(sel); sel = g[0] === g[1] ? null : g; if (JSON.stringify(sel) !== was) for (const f of selFns) f(); } });
   ed.addEventListener('keydown', (e) => {
     e.stopPropagation();
     if (e.key === 'Enter') { e.preventDefault(); document.execCommand('insertText', false, '\n'); }
@@ -110,5 +111,8 @@ export function richEditor(st: TextStyle, change: Change): RichEditor {
     /** Color the selected letters (true), or report that nothing is selected (false: the caller colors the whole text). */
     applyColor: (c: string) => { if (!sel) return false; style('color', c, 'text color'); return true; },
     setFont: (f: string) => { ed.style.fontFamily = `"${f}", sans-serif`; },
+    /** The color the picker shows: the selection's first letter, else the text's first letter. */
+    colorNow: () => { const cs = charStyles(st); const i = sel ? sel[0] : 0; return cs[i]?.color ?? st.color; },
+    onSel: (fn: () => void) => { selFns.push(fn); },
   };
 }

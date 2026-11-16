@@ -353,9 +353,15 @@ const ghost = new THREE.Mesh(anchorGeo, ghostMat); ghost.renderOrder = 22; ghost
 /** What the cursor is over in path mode: an anchor (drag it), a spot on the line (insert a point), or another path (select it). */
 const pathHover = { anchor: -1, seg: -1, at: null as THREE.Vector3 | null, other: null as any };
 /** Curve points pulled onto the surface and lifted a little along its normal, so depth testing shows what is hidden. */
+/** The path's line on the surface: points every so often (so straight bits do not cut through curved parts), each
+ *  laid onto the surface and lifted off it, so the whole path stays in sight like Substance's. */
 function surfacePts(pts: THREE.Vector3[]) {
-  const lift = 0.004 / (modelScale() || 1); const out: THREE.Vector3[] = [];
-  for (const p of pts) { const sn = snapPoint(p); out.push(sn ? sn.p.addScaledVector(sn.n, lift) : p.clone()); }
+  const sc = modelScale() || 1; const lift = 0.009 / sc; const maxLen = 0.012 / sc; const out: THREE.Vector3[] = [];
+  const put = (p: THREE.Vector3) => { const sn = snapPoint(p); out.push(sn ? sn.p.addScaledVector(sn.n, lift) : p.clone()); };
+  for (let i = 0; i < pts.length; i++) {
+    if (i > 0) { const a = pts[i - 1], b = pts[i]; const n = Math.min(64, Math.floor(a.distanceTo(b) / maxLen)); for (let k = 1; k <= n; k++) put(a.clone().lerp(b, k / (n + 1))); }
+    put(pts[i]);
+  }
   return out;
 }
 function snapPoint(p: THREE.Vector3) {
@@ -702,6 +708,17 @@ bus.on('tool', () => placeCloneMarker());
 const polyHiMat = new THREE.MeshBasicMaterial({ color: 0xffa940, transparent: true, opacity: 0.38, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, side: THREE.DoubleSide });
 const polyHi = new THREE.Mesh(new THREE.BufferGeometry(), polyHiMat); polyHi.renderOrder = 18; polyHi.visible = false; polyHi.frustumCulled = false; modelMesh.add(polyHi);
 let polyHoverKey = ''; let polySel: Set<number> | null = null; let polyErase = false;
+/** While a Rectangle or Lasso is drawn: light up the faces it would fill (at most every 60 ms). */
+let shapePrevT = 0, shapePrevQueued = false;
+function polyShapePreview() {
+  const now = performance.now();
+  if (now - shapePrevT < 60) { if (!shapePrevQueued) { shapePrevQueued = true; setTimeout(() => { shapePrevQueued = false; polyShapePreview(); }, 70); } return; }
+  shapePrevT = now; if (shapePts.length < 2) return;
+  const pts: [number, number][] = S.poly.shape === 'rect' ? [[shapePts[0][0], shapePts[0][1]], [shapePts[1][0], shapePts[0][1]], [shapePts[1][0], shapePts[1][1]], [shapePts[0][0], shapePts[1][1]]] : shapePts;
+  if (pts.length < 3) return;
+  const faces = facesInScreenShape(pts, S.poly.visibleOnly);
+  showPolyFaces(faces.size ? withSymmetryFaces(faces) : null, polyErase);
+}
 // the same faces lit up in the 2D view
 const polyHi2Mat = new THREE.MeshBasicMaterial({ color: 0xffa940, transparent: true, opacity: 0.45, depthTest: false, depthWrite: false, side: THREE.DoubleSide });
 const polyHi2 = new THREE.Mesh(new THREE.BufferGeometry(), polyHi2Mat); polyHi2.renderOrder = 4; polyHi2.visible = false; polyHi2.frustumCulled = false; v2.scene.add(polyHi2);
@@ -756,6 +773,8 @@ function polyFacesUnder(x: number, y: number): { faces: Set<number>; key: string
 }
 function polyHover(x: number, y: number) {
   // only clears its own highlight (others' tools draw theirs with the same overlay)
+  // with Rectangle or Lasso nothing lights up under the pointer: the faces inside the shape do, while it is drawn
+  if (S.tool === 'poly' && S.poly.shape !== 'click' && S.mode !== 'bake') { if (polyHoverKey && !polySel && !shapePts.length) showPolyFaces(null); polyHoverKey = ''; return; }
   if (S.tool !== 'poly' || S.mode === 'bake') { if (polyHoverKey && (polyHi.visible || polyHi2.visible) && !polySel) showPolyFaces(null); polyHoverKey = ''; return; }
   const pf = polyFacesUnder(x, y);
   const key = pf ? S.poly.mode + ':' + S.poly.angle + ':' + pf.key : '';
@@ -1482,7 +1501,7 @@ function onPointerMove(e: PointerEvent) {
       const p: [number, number] = [e.clientX, e.clientY];
       if (S.poly.shape === 'rect') shapePts = [shapePts[0], p];
       else { const l = shapePts[shapePts.length - 1]; if (Math.hypot(p[0] - l[0], p[1] - l[1]) > 3) shapePts.push(p); }
-      drawShape();
+      drawShape(); polyShapePreview();
     } else if (gesture.kind === 'movepath') {
       const hit = raycastAt(e.clientX, e.clientY);
       if (hit && movePrev) { const d = hit.local.clone().sub(movePrev); movePrev = hit.local.clone(); if (arcOf()) moveArcBy(d); else if (pathEdit.ps) movePathBy(pathEdit.ps, d, snapPoint); else { for (const a of path.anchors) { const sn = snapPoint(a.p.clone().add(d)); if (sn) { a.p.copy(sn.p); a.n.copy(sn.n); } } bus.emit('path'); } }
@@ -1611,7 +1630,7 @@ function onPointerUp(e: PointerEvent) {
   }
   if (gesture.kind === 'polyshape') {
     const pts: [number, number][] = S.poly.shape === 'rect' && shapePts.length === 2 ? [[shapePts[0][0], shapePts[0][1]], [shapePts[1][0], shapePts[0][1]], [shapePts[1][0], shapePts[1][1]], [shapePts[0][0], shapePts[1][1]]] : shapePts;
-    shapePts = []; drawShape();
+    shapePts = []; drawShape(); showPolyFaces(null);
     const faces = facesInScreenShape(pts, S.poly.visibleOnly);   // (the symmetry copy is added when filling)
     if (faces.size) polyFillFaces(faces, polyErase); else toast('No faces inside the shape.');
   }

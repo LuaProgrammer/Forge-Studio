@@ -513,14 +513,19 @@ fades in the ones just below it.
 
 ## Interface details (November 2026)
 
-- **Scroll bars** are thin flat gray bars with a square thumb everywhere; **check boxes** are drawn by the app (a dark square that fills with the accent color and a tick).
+- **Scroll bars** are flat gray bars (10 px) with a square thumb and arrow buttons at both ends; **check boxes** are drawn by the app (a dark square that fills with the accent color and a tick), the toggle rows' boxes too.
 - **Section heads** (in panels, the new project form's *Project settings* and *Advanced settings*, and every other foldable group) are one style: a band with an arrow, a little lighter than the panel, lighter again under the pointer.
 - **New project**: the meshes are picture cards (each model drawn once in the background and remembered), recent ones first, then the model presets and the models folder.
-- **Pictures from the Library** (a decal's image, the brush shape, a generator's tile or input picture) sit in a slot: click it to pick another from a floating panel (Alphas / Decals), × takes it away, and Library pictures can be dropped on it. The long picture grids are gone.
+- **Pictures from the Library** (a decal's image, the brush shape, the Projection image, the Screen stencil, a generator's tile or input picture) sit in a big slot: click it to pick another from a floating panel (Alphas / Decals), × takes it away, and Library pictures can be dropped on it. The long picture grids are gone.
 - **Material channel** nodes (Material Graph) and Material Lab's procedural material layers pick their material from a slot with its picture, which opens the material picker.
 - The **Select** tool is gone from the tool strip. **Polygon fill**'s selectors (Triangle, Polygon, Edge loop, Face, UV island, Mesh piece, Part) are one dropdown. The slice **cut line** starts hidden.
 - **Paths**: the list in Properties is gone; the list at the top left of the 3D view has each path's bake and delete buttons (and *Bake all paths*). *Remove last*, *Clear* and *New path* are gone (Delete removes points, the list deletes paths, clicking the model starts a new one).
-- The **path transform box** looks like the decal frame and UV Editing's box: one shared box with round corner handles and side handles.
+- The **path transform box** is the decal frame (drawn on the model in the path's plane, just above its highest point): round corner handles, white side handles, faintly visible through the model. The path's line is laid onto the surface every few millimeters and lifted off it, so no part of it hides inside the model.
+- **Polygon fill** with Rectangle or Lasso: nothing lights up under the pointer; while you drag, the faces inside the shape light up.
+- **Tool properties**: every section is always shown; the buttons under the brush preview jump down to their section (the one-column button is gone).
+- **Text decals**: the color shows the selected letters' color (the first of them), or the first letter's with nothing selected; coloring with nothing selected recolors the whole text.
+- The mouse wheel over a layer's **blend mode** steps through the blend modes (rest on it a moment first, like the dropdowns).
+- One click on a **folder icon** folds or unfolds it; it never shows a box around it.
 - **Folders**: a two-tone folder that lights up under the pointer (no button around it). **Drag several selected layers** at once; a folder you drag over lights up to show they will go inside.
 - **Decal frames** show faintly through the model again (their handles stay usable behind it).
 - **UV tools** scroll when they do not fit.
@@ -528,7 +533,7 @@ fades in the ones just below it.
 ## Layer materials
 
 - **Decal layers** keep their decal's material in the layer's **Properties** (*Properties – Decal layer*: channels, quick set, SVG colors, and *Generators follow*), each decal layer its own, like a fill layer. The decal tool's own panel keeps the image or text, placement and tiling.
-- **Paint layers** keep their own **brush material**: select another paint layer and the brush takes its material; the one you left remembers what it had (saved with the project). It is shown in the paint layer's Properties as *Brush material* (and in Tool properties as before).
+- **Paint layers** keep their own **brush material**: select another paint layer and the brush takes its material; the one you left remembers what it had (saved with the project). It is edited in Tool properties as before.
 
 ## Polygon fill
 

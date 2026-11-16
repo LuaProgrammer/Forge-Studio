@@ -10,6 +10,7 @@ import { bus, h } from '../util';
 import { slider, toggleRow, seg, section, note, tips, keyRows, btn, sub } from '../ui/widgets';
 
 import { ASSET_MIME } from '../layers/layerspanel';
+import { pictureSlot } from '../ui/picslot';
 import { icon } from '../ui/icons';
 
 const pct = (v: number) => Math.round(v * 100) + '';
@@ -33,19 +34,14 @@ function stencilSections(rerender: () => void): HTMLElement[] {
   const P = S.stencil; const cur = P.url;
   const file = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp,image/bmp', hidden: true }) as HTMLInputElement;
   file.addEventListener('change', () => { const f = file.files?.[0]; if (f) setStencilImage({ id: 'file:' + f.name, name: f.name, url: URL.createObjectURL(f) }); });
-  const slot = h('div.slot' + (cur ? '' : '.empty'), { title: 'Drop a decal or material from the assets here' },
-    h('span.slot-thumb', {}, cur ? h('img', { src: cur, alt: '' }) : h('span', { html: icon('projection', 18) })),
-    h('div.slot-text', {}, h('div.slot-name', { text: cur ? P.name : 'No image' }), h('div.slot-sub', { text: cur ? 'Painted through the brush, as you see it on screen' : 'Pick one below or load a file' })),
-    cur ? btn('Clear', () => setStencilImage(null), 'small ghost') : '');
-  slot.addEventListener('dragover', (e) => { if (e.dataTransfer?.types.includes(ASSET_MIME)) { e.preventDefault(); slot.classList.add('drop'); } });
-  slot.addEventListener('dragleave', () => slot.classList.remove('drop'));
-  slot.addEventListener('drop', (e) => { slot.classList.remove('drop'); const id = e.dataTransfer?.getData(ASSET_MIME) || ''; const im = images().find((x) => x.id === id || x.id === id + ':color'); if (im) { e.preventDefault(); setStencilImage(im); } });
-  const list = images();
-  const grid = list.length ? h('div.agrid', {}, ...list.slice(0, 120).map((a) => h('button.acell' + (P.id === a.id ? '.on' : ''), { type: 'button', title: a.name, onclick: () => setStencilImage(a) }, h('img', { src: a.url, alt: '', loading: 'lazy', onerror: (ev: Event) => (ev.target as HTMLElement).parentElement?.remove() })))) : note('Put images in <span class="mono">Library\\Decals</span>, or load a file.', 'dim');
+  const imgItems = () => images().map((x) => ({ id: x.id, name: x.name, group: x.id.endsWith(':color') ? 'Materials' : x.id.startsWith('decal') ? 'Decals' : 'Alphas', thumb: x.url, icon: 'srcImage' }));
+  const slot = pictureSlot({ url: cur, name: P.name, current: P.id, empty: 'No image', emptyIcon: 'projection', items: imgItems, pickerTitle: 'Projection image',
+    sub: cur ? 'Painted through the brush, as you see it on screen · click to change' : 'Click to pick one from the Library, or load a file',
+    onPick: (id) => { const im = images().find((x) => x.id === id); if (im) setStencilImage(im); }, onClear: () => setStencilImage(null) });
   return [
     section('Projection', [
       tips(['Base color comes from the image; the other channels from the material tab.'], 'The image sits over the 3D view; painting puts it on the model where the brush goes.'), keyRows([['S+left drag', 'Move the image'], ['S+right drag', 'Scale it'], ['S+middle drag', 'Turn it']]),
-      slot, h('div.row', {}, btn('Load an image file…', () => file.click(), 'small'), file), grid,
+      slot, h('div.row', {}, btn('Load an image file…', () => file.click(), 'small'), file),
       sub('Placement'),
       slider({ label: 'Scale', min: 0.05, max: 3, def: S0.stencil.scale, get: () => P.scale, set: (v) => { P.scale = v; bus.emit('stencil'); }, fmt: (v) => v.toFixed(2) + '×' }),
       slider({ label: 'Rotation', min: -180, max: 180, step: 1, def: 0, get: () => P.rot, set: (v) => { P.rot = v; bus.emit('stencil'); }, fmt: (v) => Math.round(v) + '°' }),
@@ -171,7 +167,10 @@ export function screenStencilSection(rerender: () => void): HTMLElement {
   return section('Screen stencil', [
     note('Tile an image over the view and the brush only paints where it is white, like spray paint through a stencil. Turn the camera and paint again for a different angle.', 'dim'),
     toggleRow('Paint through the stencil', () => P.on, (v) => { P.on = v; bus.emit('stencil'); rerender(); }),
-    P.on ? h('div.agrid', {}, ...list.slice(0, 120).map((a) => h('button.acell' + (P.id === a.id ? '.on' : ''), { type: 'button', title: a.name, onclick: () => { P.url = a.url; P.id = a.id; P.name = a.name; getTex(a.url); bus.emit('stencil'); rerender(); } }, h('img', { src: a.url, alt: '', loading: 'lazy', onerror: (ev: Event) => (ev.target as HTMLElement).parentElement?.remove() })))) : null,
+    P.on ? pictureSlot({ url: P.url, name: P.name, current: P.id, empty: 'No stencil image', pickerTitle: 'Screen stencil',
+      items: () => list.map((x) => ({ id: x.id, name: x.name, group: x.id.endsWith(':color') ? 'Materials' : x.id.startsWith('decal') ? 'Decals' : 'Alphas', thumb: x.url, icon: 'srcImage' })),
+      onPick: (id) => { const a = list.find((x) => x.id === id); if (!a) return; P.url = a.url; P.id = a.id; P.name = a.name; getTex(a.url); bus.emit('stencil'); rerender(); },
+      onClear: () => { P.url = null as any; P.id = null as any; P.name = ''; bus.emit('stencil'); rerender(); } }) : null,
     P.on ? slider({ label: 'Tiles across the view', min: 0.5, max: 30, step: 0.1, def: S0.brush.screen.scale, get: () => P.scale, set: (v) => { P.scale = v; bus.emit('stencil'); }, fmt: (v) => v.toFixed(1) }) : null,
     P.on ? toggleRow('Invert (paint where it is black)', () => P.invert, (v) => { P.invert = v; bus.emit('stencil'); }) : null,
     P.on ? slider({ label: 'Show on screen', min: 0, max: 1, def: S0.brush.screen.show, get: () => P.show, set: (v) => { P.show = v; bus.emit('stencil'); }, fmt: pct }) : null,

@@ -141,7 +141,7 @@ function renderLayerPanel() {
     const d = ((L as any).decals as any[] | undefined)?.[0] || null; if (d) selectDecalQuiet(d);
     parts.push(...(d ? decalMaterial(d, false, schedule) : [note('This decal layer has no decal any more.', 'dim')]), decalLayerSection(L), toneSection(L), transformSection(L), ...cfxSections(L, schedule));
   }
-  else if (ctx === 'paint' && !paintingMask() && L) parts.push(layerBrushSection(L), toneSection(L), transformSection(L), ...cfxSections(L, schedule), note('Brush size, shape and the rest are in Tool properties.', 'dim'));
+  else if (ctx === 'paint' && !paintingMask() && L) parts.push(toneSection(L), transformSection(L), ...cfxSections(L, schedule), note('Brush settings are in Tool properties.', 'dim'));
   else if (ctx === 'paint' && L) parts.push(maskSection(L));
   else if (ctx === 'fill') parts.push(...fillSections(L as FillLayer), toneSection(L!), transformSection(L!), ...cfxSections(L!, schedule));
   else if (ctx === 'folder') parts.push(folderSection(L as FolderLayer), transformSection(L!));
@@ -187,10 +187,18 @@ function paintToolColumn(): HTMLElement[] {
   else if (['stencil', 'clone', 'smudge', 'particle'].includes(S.tool)) groups.push({ k: 'tool', label: TOOL_NAMES[S.tool] || 'Tool', icon: ({ stencil: 'projection', clone: 'clone', smudge: 'smudge', particle: 'particle' } as any)[S.tool] || 'tool', els: paintToolSections(render) });
   if (S.tool !== 'poly' && S.tool !== 'gradient' && S.tool !== 'cfill') groups.push({ k: 'brush', label: 'Brush', icon: 'brush', els: brushSections() }, { k: 'alpha', label: 'Alpha', icon: 'alpha', els: [alphaSection()] }, { k: 'stencil', label: 'Stencil', icon: 'projection', els: [screenStencilSection(render)] });
   groups.push({ k: 'material', label: paintingMask() ? 'Mask value' : 'Material', icon: paintingMask() ? 'mask' : 'sphere', els: [paintingMask() ? maskValueSection() : paintMaterialSection()] });
-  const tab: ToolTab = toolSearch.q() ? 'all' : groups.some((g) => g.k === PREFS.toolTab) ? (PREFS.toolTab as ToolTab) : 'all';
-  const tabs = h('div.tooltabs', { role: 'tablist', 'aria-label': 'Tool settings' },
-    ...[{ k: 'all' as ToolTab, label: 'Everything (one column)', icon: 'menu' }, ...groups].map((g) => h('button.tooltab' + (tab === g.k ? '.on' : ''), { type: 'button', role: 'tab', 'aria-selected': String(tab === g.k), 'aria-label': g.label, 'data-tip': g.label, html: icon(g.icon, 15), onclick: () => { setPrefs({ toolTab: g.k }); renderTool(); } })));
-  return [tabs, ...groups.filter((g) => tab === 'all' || g.k === tab).flatMap((g) => g.els)];
+  // like Substance: every section is always there; the buttons jump down to theirs (and open it if folded)
+  for (const g of groups) if (g.els[0]) g.els[0].dataset.toolgroup = g.k;
+  const jump = (k: ToolTab) => {
+    const el = tabs.parentElement?.querySelector<HTMLElement>(`[data-toolgroup="${k}"]`); if (!el) return;
+    if (el.classList.contains('collapsed')) el.querySelector<HTMLElement>('.sec-h')?.click();
+    const sc = el.closest('.dock-body') as HTMLElement | null; const top = tabs.offsetHeight + 2;
+    if (sc) sc.scrollTo({ top: sc.scrollTop + el.getBoundingClientRect().top - sc.getBoundingClientRect().top - top, behavior: 'smooth' }); else el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    tabs.querySelectorAll('.tooltab').forEach((b) => b.classList.toggle('on', (b as HTMLElement).dataset.k === k));
+  };
+  const tabs = h('div.tooltabs', { role: 'tablist', 'aria-label': 'Jump to' },
+    ...groups.map((g, i) => h('button.tooltab' + (i === 0 ? '.on' : ''), { type: 'button', 'data-k': g.k, 'aria-label': g.label, 'data-tip': g.label, html: icon(g.icon, 15), onclick: () => jump(g.k) })));
+  return [tabs, ...groups.flatMap((g) => g.els)];
 }
 type ToolTab = 'all' | 'tool' | 'brush' | 'alpha' | 'stencil' | 'material';
 
@@ -337,30 +345,8 @@ function recorderSection() {
   ], { id: 'recorder', startCollapsed: true });
 }
 
-/** The Library's pictures (alphas and decals) in the floating picker, by group. */
-export function pickLibraryPicture(anchor: HTMLElement, onPick: (id: string) => void, current?: string | null, title = 'Pictures') {
-  const items: PickItem[] = [...(library.index?.alphas || []).map((a) => ({ id: a.id, name: a.name, group: 'Alphas', thumb: api.libUrl(a.path), icon: 'alpha' })),
-    ...(library.index?.decals || []).map((a) => ({ id: a.id, name: a.name, group: 'Decals', thumb: api.libUrl(a.path), icon: 'decal' }))];
-  openPicker(anchor, { title, items, current: current ?? null, onPick, tabs: true, groups: ['Alphas', 'Decals'], empty: 'No pictures yet. Put them in <span class="mono">Library\\Custom Imports\\Alphas</span> or <span class="mono">Decals</span>.' });
-}
-/**
- * A picture slot like a material's map slots: its thumbnail and name; click it to pick another from the Library (a
- * floating panel), × takes the picture away. Drops of Library pictures land on it too.
- */
-export function pictureSlot(o: { url?: string | null; name?: string; sub?: string; current?: string | null; onPick: (id: string) => void; onClear?: () => void; title?: string; empty?: string; extra?: HTMLElement | null }) {
-  const has = !!o.url;
-  const clear = has && o.onClear ? iconBtn('close', 'Take the picture away', () => o.onClear!()) : null;
-  const slot = h('div.slot.pick' + (has ? '' : '.empty'), { role: 'button', tabindex: 0, title: (o.title || 'Click to pick a picture from the Library') + ' · drop one from the shelf' },
-    h('span.slot-thumb.checker', {}, has ? h('img', { src: o.url!, alt: '' }) : h('span', { html: icon('srcImage', 16) })),
-    h('div.slot-text', {}, h('div.slot-name', { text: has ? o.name || 'Picture' : o.empty || 'No picture' }), h('div.slot-sub', { text: o.sub || (has ? 'Click to change' : 'Click to pick one from the Library') })),
-    h('div.row.tight', {}, o.extra || '', clear || '', h('span.slot-more', { html: icon('chevronDown', 11) })));
-  const open = (e: Event) => { if ((e.target as HTMLElement).closest('button')) return; pickLibraryPicture(slot, o.onPick, o.current); };
-  slot.addEventListener('click', open); slot.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(e); } });
-  slot.addEventListener('dragover', (e) => { if (e.dataTransfer?.types.includes(ASSET_MIME)) { e.preventDefault(); slot.classList.add('drop'); } });
-  slot.addEventListener('dragleave', () => slot.classList.remove('drop'));
-  slot.addEventListener('drop', (e) => { slot.classList.remove('drop'); const id = e.dataTransfer?.getData(ASSET_MIME) || ''; if ([...(library.index?.alphas || []), ...(library.index?.decals || [])].some((x) => x.id === id)) { e.preventDefault(); e.stopPropagation(); o.onPick(id); } });
-  return slot;
-}
+export { pickLibraryPicture, pictureSlot } from './picslot';
+import { pickLibraryPicture, pictureSlot } from './picslot';
 export function alphaGrid(onPick: (id: string) => void, activeId?: string | null) {
   const items = [...(library.index?.alphas || []), ...(library.index?.decals || [])];
   if (!items.length) return note('Put grayscale brush shapes in <span class="mono">Library\\Custom Imports\\Alphas</span>.', 'dim');
@@ -371,7 +357,7 @@ let alphaTab: 'images' | 'proc' | 'stamps' = 'images';
 function alphaSection() {
   const B = S.brush; const a = B.alpha; const pb = a?.proc;
   if (pb && alphaTab === 'images') alphaTab = pb.kind === 'stamp' ? 'stamps' : 'proc';
-  const kindName = pb ? (pb.kind === 'stamp' ? 'Height stamp' : 'Procedural') + (B.stamp ? ' · one per click' : '') + ' · gear for settings' : a ? 'Stamp follows the surface' : 'Pick a shape below or drop one from the shelf';
+  const kindName = pb ? (pb.kind === 'stamp' ? 'Height stamp' : 'Procedural') + (B.stamp ? ' · one per click' : '') + ' · gear for settings' : a ? 'Stamp follows the surface' : 'Click to pick a shape, or drop one from the shelf';
   const pickImg = (id: string) => { const im = [...(library.index?.alphas || []), ...(library.index?.decals || [])].find((x) => x.id === id); if (im) C.setBrushAlpha(im, id.startsWith('decal') ? 'decal' : 'alpha'); };
   const slot = h('div.slot.pick' + (a ? '' : '.empty'), { role: 'button', tabindex: 0, title: 'Click to pick a shape from the Library · drop an alpha or decal from the shelf here' },
     h('span.slot-thumb', {}, a ? h('img', { src: displayUrl(a.url), alt: '' }) : h('span.round-dot')),
@@ -811,12 +797,6 @@ export function chanControl(ch: Exclude<Ch, 'normal'>, src: { on: boolean; v: an
     for (const k of keys) S.ch[k].on = only ? true : k === ch; rerenderAll(); bus.emit('brush-material');
   });
   return row;
-}
-/** A paint layer's own brush material (each paint layer keeps the material it is painted with, like a fill layer's). */
-function layerBrushSection(L: Layer) {
-  const sec = paintMaterialSection(); const t = sec.querySelector('.sec-h span'); if (t) t.textContent = 'Brush material';
-  sec.querySelector('.sec-b')?.prepend(note(`What the brush paints on <b>${esc(L.name)}</b>. Each paint layer keeps its own: select another and its material comes back.`, 'dim'));
-  return sec;
 }
 function paintMaterialSection() {
   const mats = h('div.presets', {}, ...PRESETS.map((p) => {
