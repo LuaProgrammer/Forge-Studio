@@ -11,6 +11,10 @@ import { ROT_ZONE, ROT_CURSOR, showRotBadge, hideRotBadge } from '../ui/rotbadge
 import { bgSwatches, BG2D_LIST } from '../ui/bg2d';
 import type { Bg2D } from '../core/state';
 import { codeWindow } from '../ui/codewin';
+import { icon } from '../ui/icons';
+import { createMiniDock } from '../ui/minidock';
+import { textControls } from '../decals/decalpanel';
+import { type TextStyle, defaultText, charStyles } from '../decals/decals';
 import { type Spline, type SNode, svgSplines } from './splines';
 import { parseSvg, viewBoxOf, parseTransform, shapeToD, SAMPLE_SVG, prettySvg } from './svgdoc';
 import { type MPoly, type Ring, type Poly, elementSplines, splinePts, fillArea, polysToD, union, inter, diff, xor, planarRegions, inPoly, strokeArea, dashes, offsetArea, simplifyPts, smoothPathD, roughPts, roundCorners, cornerInfo, maxRadius, mpArea } from './svgops';
@@ -96,12 +100,7 @@ const copyStyle = (from: Element, to: Element) => { for (const a of ['style', 'c
 
 // ---------------------------------------------------------------- tools
 type Tool = 'select' | 'node' | 'rect' | 'ellipse' | 'star' | 'spiral' | 'pen' | 'pencil' | 'calli' | 'text' | 'spray' | 'dropper' | 'builder';
-const ICON: Record<Tool, string> = {
-  select: 'M5 2l11 9-5 1 3 6-2 1-3-6-4 4z', node: 'M3 16C6 4 14 4 17 16M2 15h3v3H2zM15 15h3v3h-3zM9 3h2v2H9z', rect: 'M3 5h14v10H3z', ellipse: 'M10 4a7 6 0 1 0 0.01 0z',
-  star: 'M10 2l2.4 5 5.6.6-4.2 3.8 1.2 5.6L10 14.2 5 17l1.2-5.6L2 7.6 7.6 7z', spiral: 'M10 10m0-1a1 1 0 1 1-1 1 3 3 0 0 1 3-3 4 4 0 0 1 4 4 6 6 0 0 1-6 6 7 7 0 0 1-7-7',
-  pen: 'M3 17l2-6 7-7 4 4-7 7zM12 4l4 4M5 11l4 4', pencil: 'M3 17l1-4 9-9 3 3-9 9zM12 5l3 3', calli: 'M3 15c3-6 6-1 8-6s4-5 6-4M2 17c3 0 4-2 5-4',
-  text: 'M4 4h12M10 4v13M7 17h6', spray: 'M4 12h6v6H4zM6 12V9h2v3M13 5h1M15 8h1M12 9h1M16 4h1M14 11h1', dropper: 'M13 3l4 4-2 2-1-1-7 7H5v-2l7-7-1-1z', builder: 'M3 7a5 5 0 1 0 0.01 0zM9 7a5 5 0 1 0 0.01 0zM9 9.5l2 2',
-};
+const ICON: Record<Tool, string> = { select: 'svSelect', node: 'svNode', rect: 'svRect', ellipse: 'svEllipse', star: 'svStar', spiral: 'svSpiral', pen: 'path', pencil: 'svPencil', calli: 'svCalli', text: 'text', spray: 'svSpray', dropper: 'picker', builder: 'svBuilder' };
 const TOOLS: [Tool, string, string][] = [
   ['select', 'S', 'Select and transform (S): click, Shift+click, drag a box; Ctrl+click picks inside groups; drag to move, corners scale (Shift: in proportion), sides stretch, just outside a corner turns'],
   ['node', 'N', 'Nodes (N): drag nodes and handles, double-click a curve to add one, Delete removes; drag a corner’s dot to round it (live corners)'],
@@ -109,11 +108,10 @@ const TOOLS: [Tool, string, string][] = [
   ['star', '*', 'Star and polygon (*): drag from the center; Ctrl snaps the angle'], ['spiral', 'I', 'Spiral (I): drag from the center'],
   ['pen', 'B', 'Pen, Bézier (B): click corners, drag smooth points, click the first point to close, Enter or double-click to finish, Backspace removes the last point'],
   ['pencil', 'P', 'Pencil (P): freehand lines, smoothed'], ['calli', 'C', 'Calligraphy (C): brush strokes as filled shapes, thinner when fast'],
-  ['text', 'T', 'Text (T): click to type'], ['spray', 'A', 'Spray (A): select something first, then drag to spray copies of it'],
+  ['text', 'T', 'Text (T): click to type; the Text panel has the rest (letters’ colors, outline, bends, effects, text on a path)'], ['spray', 'A', 'Spray (A): select something first, then drag to spray copies of it'],
   ['dropper', 'D', 'Dropper (D): click a shape to take its fill and stroke (onto the selection too)'],
   ['builder', 'M', 'Shape builder (M): select shapes first. Drag across regions to merge them, Alt + drag to delete them, click one to cut it out'],
 ];
-const icon = (d: string) => `<svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"><path d="${d}"/></svg>`;
 const DASHES: [string, number[]][] = [['Solid', []], ['Dashed', [3, 2]], ['Dotted', [0.01, 2]], ['Dash dot', [4, 2, 0.01, 2]], ['Long dash', [8, 3]], ['Sparse dots', [0.01, 4]]];
 let clip: string[] = []; let openWin: { focus: () => void } | null = null;
 const STAGE_BG = 'sp.sve.bg';
@@ -130,7 +128,7 @@ export function openSvgEditor(o: SvgEditorOpts) {
   const live = document.createElementNS(NS, 'svg') as SVGSVGElement; live.classList.add('sve-live');
   const ui = document.createElementNS(NS, 'svg') as SVGSVGElement; ui.classList.add('sve-ui');
   stage.append(wrapEl, live, ui);
-  const toolsEl = h('div.sve-tools'), ctx = h('div.sve-ctx'), side = h('div.sve-side'), topBar = h('div.sve-top'), status = h('span.sve-status'), coords = h('span.sve-xy');
+  const toolsEl = h('div.sve-tools'), ctx = h('div.sve-ctx'), topBar = h('div.sve-top'), status = h('span.sve-status'), coords = h('span.sve-xy');
 
   // ---------------------------------------------------------------- state
   let root: Element | null = null; let rootAttrs: Record<string, string | null> = {};
@@ -139,8 +137,9 @@ export function openSvgEditor(o: SvgEditorOpts) {
   const view = { z: 1, x: 0, y: 0 }; let D: M = I;
   const opt = { rx: 0, corners: 5, ratio: 0.5, polygon: false, round: 0, rnd: 0, seed: 1, turns: 3, div: 1, inner: 0, fontSize: 32, font: 'sans-serif', bold: false, italic: false,
     fill: '#ffffff', stroke: '#000000', fillOn: true, strokeOn: true, width: 4, smooth: 4, cw: 16, thin: 0.5, sprayR: 60, sprayN: 2, sprayS: 0.3, sprayRot: 180,
-    radius: 10, offset: 4, rough: 2, rcount: 8, rcenter: 'page', gcols: 3, grows: 3, ggap: 10, jit: 0.1, align: 'sel', grid: 10, gridOn: false, snap: false, wrap: false };
-  try { Object.assign(opt, JSON.parse(localStorage.getItem('sp.sve.opt') || '{}')); } catch { /* */ }
+    radius: 10, offset: 4, rough: 2, rcount: 8, rcenter: 'page', gcols: 3, grows: 3, ggap: 10, jit: 0.1, align: 'sel', grid: 10, gridOn: false, snap: true, wrap: false,
+    sn: { bbox: true, mid: true, center: true, nodes: true, page: true, guides: true, grid: true, dist: 8 }, gap: '' as string, textSize: 32 };
+  try { const sv = JSON.parse(localStorage.getItem('sp.sve.opt') || '{}'); if (!sv.sn) delete sv.snap; /* snapping was grid-only before: smart guides start on */ Object.assign(opt, sv, { sn: { ...opt.sn, ...(sv.sn || {}) } }); } catch { /* */ }
   let stageBg: Bg2D = (localStorage.getItem(STAGE_BG) as Bg2D) || 'dark';
   const undo: string[] = [], redo: string[] = []; let applied = o.text; let shown = '';
 
@@ -168,7 +167,7 @@ export function openSvgEditor(o: SvgEditorOpts) {
   /** Before a change: keep the drawing for Undo. */
   function mark() { undo.push(serialize()); if (undo.length > 200) undo.shift(); redo.length = 0; }
   /** After a change. */
-  function done() { refreshWrap(); renderSide(); renderTop(); draw(); }
+  function done() { refreshWrap(); renderPanels(); renderTop(); draw(); }
   function restore(from: string[], to: string[]) {
     if (!from.length) return; const keep = sel.map(pathOf); to.push(serialize()); load(from.pop()!, true);
     sel = keep.map(byPath).filter((x): x is Element => !!x); done(); renderCtx();
@@ -179,7 +178,65 @@ export function openSvgEditor(o: SvgEditorOpts) {
   const stageRect = () => stage.getBoundingClientRect();
   const toDoc = (cx: number, cy: number) => { const r = stageRect(); return ap(inv(D), cx - r.left, cy - r.top); };
   const scr = (x: number, y: number) => ap(D, x, y);
-  const snapP = (q: P2, force = false): P2 => (opt.snap || force) && opt.grid > 0 ? { x: Math.round((q.x - box[0]) / opt.grid) * opt.grid + box[0], y: Math.round((q.y - box[1]) / opt.grid) * opt.grid + box[1] } : q;
+  const gridSnap = (q: P2): P2 => ({ x: Math.round((q.x - box[0]) / opt.grid) * opt.grid + box[0], y: Math.round((q.y - box[1]) / opt.grid) * opt.grid + box[1] });
+  // ---------------------------------------------------------------- snapping: Illustrator's smart guides plus Inkscape's snap menu
+  type SPt = { x: number; y: number; k: string };
+  type Guide = { x1: number; y1: number; x2: number; y2: number; k?: string; pt?: boolean };
+  let guides: Guide[] = [];
+  /** What can be snapped to (document space): the page, other objects' boxes (corners, edge middles, centers) and path nodes. */
+  function snapTargets(skip: Element[] = [], skipPts: P2[] = []): SPt[] {
+    const s = opt.sn; const out: SPt[] = [];
+    if (s.page) { const [x0, y0, w, hh] = box; for (const [fx, fy, k] of [[0, 0, 'page corner'], [1, 0, 'page corner'], [0, 1, 'page corner'], [1, 1, 'page corner'], [0.5, 0, 'page edge'], [0.5, 1, 'page edge'], [0, 0.5, 'page edge'], [1, 0.5, 'page edge'], [0.5, 0.5, 'page center']] as const) out.push({ x: x0 + w * fx, y: y0 + hh * fy, k }); }
+    const skipped = (e: Element) => skip.some((x) => x === e || x.contains(e) || e.contains(x));
+    const shown = (c: Element) => editable(c) && !skipped(c) && getSt(c, 'display') !== 'none';
+    const tops: Element[] = []; for (const c of Array.from(live.children)) { if (isLayer(c)) tops.push(...Array.from(c.children).filter(shown)); else if (shown(c)) tops.push(c); }
+    for (const e of tops) { const b = bboxOf(e); if (!b) continue; const cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2;
+      if (s.bbox) out.push({ x: b.x0, y: b.y0, k: 'corner' }, { x: b.x1, y: b.y0, k: 'corner' }, { x: b.x0, y: b.y1, k: 'corner' }, { x: b.x1, y: b.y1, k: 'corner' });
+      if (s.mid) out.push({ x: cx, y: b.y0, k: 'edge middle' }, { x: cx, y: b.y1, k: 'edge middle' }, { x: b.x0, y: cy, k: 'edge middle' }, { x: b.x1, y: cy, k: 'edge middle' });
+      if (s.center) out.push({ x: cx, y: cy, k: 'center' }); }
+    if (s.nodes) { let n = 0; for (const e of Array.from(live.querySelectorAll('path,rect,circle,ellipse,line,polyline,polygon'))) { if (n > 5000) break; if (!editable(e) || locked(e) || (skipped(e) && !skipPts.length)) continue; const m = ctm(e);
+      for (const sp of elementSplines(e)) for (const a of sp.n) { const p = ap(m, a.x, a.y); if (skipPts.some((q) => Math.hypot(q.x - p.x, q.y - p.y) < 1e-6)) continue; out.push({ x: p.x, y: p.y, k: 'node' }); n++; } } }
+    return out;
+  }
+  /** A point (the pointer, a node, a corner being dragged) onto the nearest target, else lined up with one (smart guides), else the grid. */
+  function snapPt(q: P2, Tg: SPt[] | null): P2 {
+    guides = []; if (!opt.snap || !Tg) return q; const s = opt.sn; const thr = s.dist / view.z;
+    let best: SPt | null = null, bd = thr; for (const t of Tg) { const d = Math.hypot(t.x - q.x, t.y - q.y); if (d < bd) { bd = d; best = t; } }
+    if (best) { guides.push({ x1: best.x, y1: best.y, x2: best.x, y2: best.y, k: best.k, pt: true }); return { x: best.x, y: best.y }; }
+    if (s.guides) { let bx: SPt | null = null, dx = thr, by: SPt | null = null, dy = thr;
+      for (const t of Tg) { const a = Math.abs(t.x - q.x), b = Math.abs(t.y - q.y); if (a < dx) { dx = a; bx = t; } if (b < dy) { dy = b; by = t; } }
+      if (bx || by) { const r = { x: bx ? bx.x : q.x, y: by ? by.y : q.y }; if (bx) guides.push({ x1: bx.x, y1: bx.y, x2: r.x, y2: r.y, k: bx.k }); if (by) guides.push({ x1: by.x, y1: by.y, x2: r.x, y2: r.y, k: by.k }); return r; } }
+    if (s.grid && opt.gridOn && opt.grid > 0) return gridSnap(q);
+    return q;
+  }
+  /** A moving box (b moved by dx, dy): its edges, middles and center line up with the targets on each axis. */
+  function snapMove(b: { x0: number; y0: number; x1: number; y1: number }, dx: number, dy: number, Tg: SPt[] | null): [number, number] {
+    guides = []; if (!opt.snap || !Tg) return [dx, dy]; const s = opt.sn; const thr = s.dist / view.z;
+    const X = [b.x0 + dx, b.x1 + dx, (b.x0 + b.x1) / 2 + dx], Y = [b.y0 + dy, b.y1 + dy, (b.y0 + b.y1) / 2 + dy];
+    if (!s.guides) { // point to point only: one of the box's nine points onto a target
+      let best: [number, number, SPt] | null = null; let bd = thr;
+      for (const t of Tg) for (const x of X) for (const y of Y) { const d = Math.hypot(t.x - x, t.y - y); if (d < bd) { bd = d; best = [t.x - x, t.y - y, t]; } }
+      if (best) { guides.push({ x1: best[2].x, y1: best[2].y, x2: best[2].x, y2: best[2].y, k: best[2].k, pt: true }); return [dx + best[0], dy + best[1]]; }
+    } else {
+      let bx: [number, SPt, number] | null = null, by: [number, SPt, number] | null = null;
+      for (const t of Tg) { X.forEach((v, i) => { const d = t.x - v; if (Math.abs(d) < thr && (!bx || Math.abs(d) < Math.abs(bx[0]))) bx = [d, t, i]; }); Y.forEach((v, i) => { const d = t.y - v; if (Math.abs(d) < thr && (!by || Math.abs(d) < Math.abs(by[0]))) by = [d, t, i]; }); }
+      const ndx = dx + (bx ? (bx as [number, SPt, number])[0] : 0), ndy = dy + (by ? (by as [number, SPt, number])[0] : 0);
+      if (bx) { const t = (bx as [number, SPt, number])[1]; guides.push({ x1: t.x, y1: t.y, x2: t.x, y2: t.y < b.y0 + ndy ? b.y1 + ndy : b.y0 + ndy, k: t.k }); }
+      if (by) { const t = (by as [number, SPt, number])[1]; guides.push({ x1: t.x, y1: t.y, x2: t.x < b.x0 + ndx ? b.x1 + ndx : b.x0 + ndx, y2: t.y, k: t.k }); }
+      if (bx || by) return [ndx, ndy];
+    }
+    if (s.grid && opt.gridOn && opt.grid > 0) { const g = gridSnap({ x: b.x0 + dx, y: b.y0 + dy }); return [g.x - b.x0, g.y - b.y0]; }
+    return [dx, dy];
+  }
+  function drawGuides() {
+    for (const g of guides) {
+      const a = scr(g.x1, g.y1), b = scr(g.x2, g.y2);
+      if (!g.pt) ui.append(S('line', { class: 'sve-guide', x1: a.x, y1: a.y, x2: b.x, y2: b.y }));
+      for (const p of g.pt ? [a] : [a, b]) ui.append(S('path', { class: 'sve-gx', d: `M${p.x - 4} ${p.y - 4}L${p.x + 4} ${p.y + 4}M${p.x + 4} ${p.y - 4}L${p.x - 4} ${p.y + 4}` }));
+      if (g.k) ui.append(Object.assign(S('text', { class: 'sve-gk', x: a.x + 7, y: a.y - 6 }), { textContent: g.k }));
+    }
+  }
+  const endSnap = () => { if (guides.length) { guides = []; draw(); } };
   function bboxOf(e: Element) {
     let b: DOMRect; try { b = (e as SVGGraphicsElement).getBBox(); } catch { return null; } if (!b || (b.width === 0 && b.height === 0 && e.tagName !== 'path')) { if (!b) return null; }
     const m = ctm(e); let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
@@ -252,6 +309,7 @@ export function openSvgEditor(o: SvgEditorOpts) {
       const defs = S('defs', {}); defs.append(pat); ui.append(defs, S('rect', { x: 0, y: 0, width: r.width, height: r.height, fill: 'url(#sve-grid)' }));
     }
     const p0 = scr(box[0], box[1]); ui.append(S('rect', { class: 'sve-page', x: p0.x, y: p0.y, width: box[2] * view.z, height: box[3] * view.z }));
+    drawGuides();
     if (builder) return drawBuilder();
     if (tool === 'node') { for (const e of sel) outline(e, true); return drawNodes(); }
     for (const e of sel) outline(e);
@@ -300,24 +358,39 @@ export function openSvgEditor(o: SvgEditorOpts) {
   const btn = (label: string, title: string, fn: () => void, cls = '') => h('button.sve-b' + cls, { type: 'button', html: label, title, onclick: fn }) as HTMLButtonElement;
   const zoomLabel = h('span.sve-zoom', { title: 'Zoom: 5 fits the page, 3 the selection, 1 is 100 %' });
   function renderTools() {
-    toolsEl.replaceChildren(...TOOLS.map(([t, key, title]) => { const b = btn(icon(ICON[t]), title, () => setTool(t), t === tool ? '.on' : ''); b.dataset.key = key; b.setAttribute('aria-pressed', String(t === tool)); return b; }));
+    toolsEl.replaceChildren(...TOOLS.map(([t, key, title]) => { const b = btn(icon(ICON[t], 18), title, () => setTool(t), t === tool ? '.on' : ''); b.dataset.key = key; b.setAttribute('aria-pressed', String(t === tool)); return b; }));
   }
   function renderTop() {
-    const tg = (label: string, on: boolean, title: string, fn: () => void) => btn(label, title, fn, on ? '.on.txt' : '.txt');
+    const tg = (name: string, label: string, on: boolean, title: string, fn: () => void) => btn(icon(name, 15) + (label ? `<span>${label}</span>` : ''), title, fn, on ? '.on.txt' : '.txt');
+    const snapMenuBtn = btn(icon('chevronDown', 11), 'What to snap to (Inkscape’s snap menu)', () => snapMenu(snapMenuBtn), '.caret');
     topBar.replaceChildren(
-      btn(icon('M8 5L3 10l5 5M3 10h9a5 5 0 0 1 0 10'), 'Undo (Ctrl+Z)', () => restore(undo, redo), undo.length ? '' : '.off'),
-      btn(icon('M12 5l5 5-5 5M17 10H8a5 5 0 0 0 0 10'), 'Redo (Ctrl+Shift+Z, Ctrl+Y)', () => restore(redo, undo), redo.length ? '' : '.off'), h('span.sve-sep'),
-      btn('−', 'Zoom out (-)', () => zoomAt(1 / 1.25), '.txt'), zoomLabel, btn('+', 'Zoom in (+)', () => zoomAt(1.25), '.txt'),
-      btn('Fit', 'Fit the page (5)', fit, '.txt'), btn('Selection', 'Zoom to the selection (3)', zoomSel, '.txt'), h('span.sve-sep'),
-      tg('Grid', opt.gridOn, 'Show the grid (#)', () => { opt.gridOn = !opt.gridOn; renderTop(); draw(); }),
+      ib('undo', 'Undo (Ctrl+Z)', () => restore(undo, redo), undo.length ? '' : '.off'), ib('redo', 'Redo (Ctrl+Shift+Z, Ctrl+Y)', () => restore(redo, undo), redo.length ? '' : '.off'), h('span.sve-sep'),
+      ib('svZoomOut', 'Zoom out (-)', () => zoomAt(1 / 1.25)), zoomLabel, ib('svZoomIn', 'Zoom in (+)', () => zoomAt(1.25)), ib('svFit', 'Fit the page (5)', fit), ib('zoom', 'Zoom to the selection (3)', zoomSel), h('span.sve-sep'),
+      tg('grid', 'Grid', opt.gridOn, 'Show the grid (#)', () => { opt.gridOn = !opt.gridOn; renderTop(); draw(); }),
       numIn('', opt.grid, 0.5, 1000, 1, (v) => { opt.grid = v; draw(); }, 'Grid spacing (document units)'),
-      tg('Snap', opt.snap, 'Snap to the grid (%)', () => { opt.snap = !opt.snap; renderTop(); }),
-      tg('Wrap preview', opt.wrap, 'Show the drawing repeated around the page, as the tile repeats', () => { opt.wrap = !opt.wrap; shown = ''; refreshWrap(); renderTop(); }), h('span.sve-sep'),
-      h('label.sve-nl', { title: 'The page (viewBox) size' }, h('span', { text: 'Page' }), pageIn(2), h('span', { text: '×' }), pageIn(3)),
+      h('span.sve-split', {}, tg('magnet', 'Snap', opt.snap, 'Snapping (%): smart guides line things up with other objects, the page, nodes and the grid', () => { opt.snap = !opt.snap; renderTop(); }), snapMenuBtn),
+      tg('svWrap', 'Wrap preview', opt.wrap, 'Show the drawing repeated around the page, as the tile repeats', () => { opt.wrap = !opt.wrap; shown = ''; refreshWrap(); renderTop(); }), h('span.sve-sep'),
+      h('label.sve-nl', { title: 'The page (viewBox) size' }, h('span', { html: icon('svPage', 14) }), pageIn(2), h('span', { text: '×' }), pageIn(3)),
       h('span.sve-gap'),
-      btn('&lt;/&gt; Code', 'The drawing as SVG code', async () => { const v = await codeWindow({ title: 'SVG code', text: serialize(), fileName: o.fileName }); if (v == null) return; mark(); load(v, true); done(); }, '.txt'),
-      btn('Load…', 'Open an .svg file', () => { const inp = h('input', { type: 'file', accept: '.svg,image/svg+xml' }) as HTMLInputElement; inp.onchange = async () => { const f = inp.files?.[0]; if (!f) return; const t = await f.text(); if (!parseSvg(t)) { say('That file is not a readable SVG'); return; } mark(); load(t); done(); }; inp.click(); }, '.txt'),
-      btn('Save…', 'Save the drawing as an .svg file', () => { const a = h('a', { href: URL.createObjectURL(new Blob([prettySvg(serialize())], { type: 'image/svg+xml' })), download: o.fileName || 'drawing.svg' }) as HTMLAnchorElement; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); }, '.txt'));
+      tg('svCode', 'Code', false, 'The drawing as SVG code', async () => { const v = await codeWindow({ title: 'SVG code', text: serialize(), fileName: o.fileName }); if (v == null) return; mark(); load(v, true); done(); }),
+      tg('folder', 'Load', false, 'Open an .svg file', () => { const inp = h('input', { type: 'file', accept: '.svg,image/svg+xml' }) as HTMLInputElement; inp.onchange = async () => { const f = inp.files?.[0]; if (!f) return; const t = await f.text(); if (!parseSvg(t)) { say('That file is not a readable SVG'); return; } mark(); load(t); done(); }; inp.click(); }),
+      tg('save', 'Save', false, 'Save the drawing as an .svg file', () => { const a = h('a', { href: URL.createObjectURL(new Blob([prettySvg(serialize())], { type: 'image/svg+xml' })), download: o.fileName || 'drawing.svg' }) as HTMLAnchorElement; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); }));
+  }
+  /** Inkscape-style popover: what snapping reaches for, and how close. */
+  function snapMenu(anchor: HTMLElement) {
+    document.querySelector('.sve-pop')?.remove();
+    const s = opt.sn; const row = (label: string, k: keyof typeof s, title = '') => check(label, !!s[k], (v) => { (s as any)[k] = v; }, title);
+    const pop = h('div.sve-pop', { role: 'dialog', 'aria-label': 'Snapping' },
+      check('Snapping on (%)', opt.snap, (v) => { opt.snap = v; renderTop(); }),
+      subh('Bounding boxes'), row('Corners', 'bbox'), row('Edge middles', 'mid'), row('Object centers', 'center'),
+      subh('Paths'), row('Nodes', 'nodes', 'Path and shape nodes (corners and smooth points)'),
+      subh('Page'), row('Page corners, edges and center', 'page'),
+      subh('Alignment'), row('Smart guides', 'guides', 'Line up with other objects along X or Y, like Illustrator (guide lines show where)'), row('Grid (while shown)', 'grid'),
+      h('div.sve-row', {}, numIn('Reach (px)', s.dist, 1, 50, 1, (v) => { s.dist = v; }, 'How close (screen pixels) before it snaps')));
+    pop.addEventListener('pointerdown', (e) => e.stopPropagation());
+    const r = anchor.getBoundingClientRect(); Object.assign(pop.style, { left: r.left + 'px', top: r.bottom + 4 + 'px' }); document.body.append(pop);
+    const off = (e: PointerEvent) => { if (!pop.contains(e.target as Node) && e.target !== anchor) { pop.remove(); window.removeEventListener('pointerdown', off, true); } };
+    setTimeout(() => window.addEventListener('pointerdown', off, true));
   }
   function pageIn(k: 2 | 3) { return numIn('', box[k], 1, 100000, 1, (v) => { mark(); box[k] = v; live.setAttribute('viewBox', box.join(' ')); rootAttrs.width = rootAttrs.height = null; done(); }, k === 2 ? 'Page width' : 'Page height').querySelector('input')!; }
   function numIn(label: string, v: number, min: number, max: number, step: number, set: (v: number) => void, title = '') {
@@ -337,12 +410,15 @@ export function openSvgEditor(o: SvgEditorOpts) {
           sel.forEach((e, i) => xformEl(e, m, base[i])); done(); renderCtx(); };
         k.push(numIn('X', b.x0, -1e5, 1e5, 1, set('x')), numIn('Y', b.y0, -1e5, 1e5, 1, set('y')), numIn('W', b.x1 - b.x0, 0.001, 1e5, 1, set('w')), numIn('H', b.y1 - b.y0, 0.001, 1e5, 1, set('h')), h('span.sve-sep'));
       }
-      k.push(btn('⟲', 'Turn 90° left (Ctrl+[)', () => rotSel(-90)), btn('⟳', 'Turn 90° right (Ctrl+])', () => rotSel(90)), btn('⇆', 'Flip horizontally (H)', () => flip(true)), btn('⇅', 'Flip vertically (V)', () => flip(false)), h('span.sve-sep'),
-        btn('⤒', 'Raise to top (Home)', () => order('top')), btn('↑', 'Raise (Page Up)', () => order('up')), btn('↓', 'Lower (Page Down)', () => order('down')), btn('⤓', 'Lower to bottom (End)', () => order('bottom')), h('span.sve-sep'),
-        btn('⧉', 'Duplicate (Ctrl+D)', duplicate), btn('▣', 'Group (Ctrl+G)', group), btn('▢', 'Ungroup (Ctrl+Shift+G)', ungroup), btn('✕', 'Delete (Delete)', del));
+      k.push(ib('svRotL', 'Turn 90° left (Ctrl+[)', () => rotSel(-90)), ib('svRotR', 'Turn 90° right (Ctrl+])', () => rotSel(90)), ib('mirrorH', 'Flip horizontally (H)', () => flip(true)), ib('mirrorV', 'Flip vertically (V)', () => flip(false)), h('span.sve-sep'),
+        ib('svTop', 'Raise to top (Home)', () => order('top')), ib('svUp', 'Raise (Page Up)', () => order('up')), ib('svDown', 'Lower (Page Down)', () => order('down')), ib('svBottom', 'Lower to bottom (End)', () => order('bottom')), h('span.sve-sep'),
+        ib('duplicate', 'Duplicate (Ctrl+D)', duplicate), ib('svGroup', 'Group (Ctrl+G)', group), ib('svUngroup', 'Ungroup (Ctrl+Shift+G)', ungroup), ib('trash', 'Delete (Delete)', del), h('span.sve-sep'),
+        ib('svAlignL', 'Align left edges (Align panel for more)', () => alignSel('x', 0)), ib('svAlignCH', 'Align centers across', () => alignSel('x', 0.5)), ib('svAlignR', 'Align right edges', () => alignSel('x', 1)),
+        ib('svAlignT', 'Align top edges', () => alignSel('y', 0)), ib('svAlignCV', 'Align middles', () => alignSel('y', 0.5)), ib('svAlignB', 'Align bottom edges', () => alignSel('y', 1)));
     } else if (tool === 'node') {
       k.push(btn('Cusp', 'Make the selected nodes corners (handles move on their own)', () => nodeType('cusp'), '.txt'), btn('Smooth', 'Make the selected nodes smooth', () => nodeType('smooth'), '.txt'), btn('Symmetric', 'Make the selected nodes smooth with equal handles', () => nodeType('sym'), '.txt'), h('span.sve-sep'),
         btn('Line', 'Straighten the segments between the selected nodes', () => segType(false), '.txt'), btn('Curve', 'Curve the segments between the selected nodes', () => segType(true), '.txt'), h('span.sve-sep'),
+        ib('svAlignCH', 'Line the selected nodes up vertically (same X)', () => alignNodes('x')), ib('svAlignCV', 'Line the selected nodes up horizontally (same Y)', () => alignNodes('y')), h('span.sve-sep'),
         btn('Add', 'Add nodes between the selected ones (Insert)', addMid, '.txt'), btn('Delete', 'Remove the selected nodes (Delete)', delNodes, '.txt'), btn('Break', 'Break the path at the selected nodes', breakAt, '.txt'), btn('Join', 'Join two selected end nodes', joinEnds, '.txt'), h('span.sve-sep'),
         numIn('Corner radius', opt.radius, 0, 1e5, 1, (v) => { opt.radius = v; }, 'Radius for Round'), btn('Round', 'Round the selected corners (live: change it later by dragging their dots)', () => roundSel(opt.radius), '.txt'), btn('Square', 'Remove the rounding of the selected corners', () => roundSel(0), '.txt'));
     } else if (tool === 'rect') k.push(numIn('Rounded', opt.rx, 0, 1e4, 1, (v) => { opt.rx = v; if (sel.some((e) => e.tagName === 'rect')) { mark(); sel.forEach((e) => { if (e.tagName === 'rect') { e.setAttribute('rx', String(v)); e.setAttribute('ry', String(v)); } }); done(); } }, 'Corner radius of new (and selected) rectangles; Node tool › Round rounds corners one by one'));
@@ -350,29 +426,85 @@ export function openSvgEditor(o: SvgEditorOpts) {
     else if (tool === 'spiral') k.push(numIn('Turns', opt.turns, 0.1, 100, 0.5, (v) => (opt.turns = v)), numIn('Divergence', opt.div, 0.1, 10, 0.1, (v) => (opt.div = v), '1 evenly spaced; more opens outward'), numIn('Inner', opt.inner, 0, 0.95, 0.05, (v) => (opt.inner = v), 'Starting radius'));
     else if (tool === 'pencil') k.push(numIn('Smoothing', opt.smooth, 0, 40, 1, (v) => (opt.smooth = v), 'Screen pixels'));
     else if (tool === 'calli') k.push(numIn('Width', opt.cw, 1, 500, 1, (v) => (opt.cw = v), 'Screen pixels'), numIn('Thinning', opt.thin, -1, 1, 0.1, (v) => (opt.thin = v), 'Thinner when fast (negative: thicker)'));
-    else if (tool === 'text') {
-      k.push(numIn('Size', opt.fontSize, 1, 2000, 1, (v) => { opt.fontSize = v; styleText((e) => setSt(e, 'font-size', v + 'px')); }),
-        select('', opt.font, ['sans-serif', 'serif', 'monospace', 'Arial', 'Arial Black', 'Georgia', 'Impact', 'Times New Roman', 'Courier New', 'Verdana', 'Segoe UI', 'Trebuchet MS', 'Comic Sans MS', 'cursive', 'fantasy'].map((f) => [f, f]), (v) => { opt.font = v; styleText((e) => setSt(e, 'font-family', v)); }),
-        check('Bold', opt.bold, (v) => { opt.bold = v; styleText((e) => setSt(e, 'font-weight', v ? 'bold' : null)); }), check('Italic', opt.italic, (v) => { opt.italic = v; styleText((e) => setSt(e, 'font-style', v ? 'italic' : null)); }));
-    } else if (tool === 'spray') k.push(numIn('Width', opt.sprayR, 4, 1000, 5, (v) => (opt.sprayR = v), 'Screen pixels'), numIn('Amount', opt.sprayN, 1, 20, 1, (v) => (opt.sprayN = v)), numIn('Scale ±', opt.sprayS, 0, 1, 0.05, (v) => (opt.sprayS = v)), numIn('Turn ±°', opt.sprayRot, 0, 180, 5, (v) => (opt.sprayRot = v)));
+    else if (tool === 'text') { k.push(h('span.sve-hint', { text: 'Click to type a new text; click a text to edit it in the Text panel (font, letters’ colors, outline, spacing, bends, gradient, shadow, glow, text on a path).' })); }
+    else if (tool === 'spray') k.push(numIn('Width', opt.sprayR, 4, 1000, 5, (v) => (opt.sprayR = v), 'Screen pixels'), numIn('Amount', opt.sprayN, 1, 20, 1, (v) => (opt.sprayN = v)), numIn('Scale ±', opt.sprayS, 0, 1, 0.05, (v) => (opt.sprayS = v)), numIn('Turn ±°', opt.sprayRot, 0, 180, 5, (v) => (opt.sprayRot = v)));
     else if (tool === 'builder') k.push(h('span.sve-hint', { text: builder ? `${builder.regs.length} regions · drag across to merge · Alt + drag to delete · click one to cut it out · Esc ends` : 'Select two or more overlapping shapes first' }));
     else if (tool === 'pen') k.push(h('span.sve-hint', { text: 'Click: corner · drag: curve · click the first point: close · Enter or double-click: finish · Backspace: remove the last point · Esc: cancel' }));
     else if (tool === 'dropper') k.push(h('span.sve-hint', { text: 'Click a shape: its fill and stroke become the current style (and the selection’s). Shift: stroke only' }));
     ctx.replaceChildren(...(k.filter(Boolean) as HTMLElement[]));
   }
-  const styleText = (fn: (e: Element) => void) => { const t = sel.filter((e) => e.tagName === 'text'); if (!t.length) return; mark(); t.forEach(fn); done(); };
   function setTool(t: Tool) {
     finishPen(false); tool = t; nodeSel.clear(); builder = null; stage.dataset.tool = t;
     if (t === 'node') { const pp = toPath(sel); if (pp.changed) done(); loadEdits(); }
     if (t === 'builder') startBuilder();
+    if (t === 'text') dock?.show('text');
     renderTools(); renderCtx(); draw();
     say(TOOLS.find((x) => x[0] === t)![2]);
   }
 
-  // ---------------------------------------------------------------- the side panels
-  const sec = (title: string, open: boolean, ...kids: (HTMLElement | null)[]) => { const d = h('details.sve-sec', { open }) as HTMLDetailsElement; d.append(h('summary', { text: title }), h('div.sve-secb', {}, ...(kids.filter(Boolean) as HTMLElement[]))); d.addEventListener('toggle', () => (openSecs[title] = d.open)); return d; };
-  const openSecs: Record<string, boolean> = (() => { try { return JSON.parse(localStorage.getItem('sp.sve.secs') || '{}'); } catch { return {}; } })();
-  const isOpen = (t: string, d: boolean) => openSecs[t] ?? d;
+  // ---------------------------------------------------------------- rich text (the painter's text: runs, effects, bends, text on a path)
+  type SvgText = TextStyle & { size?: number; onPath?: string };
+  const isRich = (e: Element | null | undefined): boolean => !!e && e.hasAttribute('data-sp-text');
+  const textOf = (e: Element): SvgText => { try { return JSON.parse(e.getAttribute('data-sp-text') || ''); } catch { return newTextStyle(); } };
+  function newTextStyle(): SvgText { return { ...defaultText(), font: 'Arial', align: 'left', color: opt.fillOn ? opt.fill : '#ffffff', size: opt.textSize }; }
+  let nextText: SvgText = newTextStyle();
+  const measureCtx = document.createElement('canvas').getContext('2d')!;
+  /** Write a rich text group's SVG from its style (its gradient, filter and arc path live in its own <defs>). */
+  function buildText(g: Element, st: SvgText) {
+    g.setAttribute('data-sp-text', JSON.stringify(st)); g.replaceChildren();
+    let uid = g.getAttribute('data-sp-uid'); if (!uid || live.querySelectorAll(`[data-sp-uid="${uid}"]`).length > 1) { uid = freeId('sveT'); while (live.querySelector(`[data-sp-uid="${uid}"]`)) uid += 'x'; g.setAttribute('data-sp-uid', uid); }
+    const px = st.size || 32; const text = st.text || ' '; const cs = charStyles({ ...st, text });
+    const ls = st.spacing * px * 0.1, ol = Math.max(0, st.outline) * px * 0.12; const defs = S('defs', {}); g.append(defs);
+    let fill = st.color;
+    if (st.grad?.on) { const r = (st.grad.angle * Math.PI) / 180; const lg = S('linearGradient', { id: uid + 'g', x1: fmt(0.5 - Math.sin(r) / 2), y1: fmt(0.5 - Math.cos(r) / 2), x2: fmt(0.5 + Math.sin(r) / 2), y2: fmt(0.5 + Math.cos(r) / 2) });
+      lg.append(S('stop', { offset: 0, 'stop-color': st.grad.from }), S('stop', { offset: 1, 'stop-color': st.grad.to })); defs.append(lg); fill = `url(#${uid}g)`; }
+    const sh = st.shadow?.on ? st.shadow : null, gl = st.glow?.on ? st.glow : null; const inner = S('g', {});
+    if (sh || gl) {
+      const f = S('filter', { id: uid + 'f', x: '-60%', y: '-60%', width: '220%', height: '220%', 'color-interpolation-filters': 'sRGB' }); const merge: string[] = [];
+      if (gl) { const ft = S('feComponentTransfer', { in: 'gb', result: 'gb2' }); ft.append(S('feFuncA', { type: 'linear', slope: fmt(gl.strength * 3) }));
+        f.append(S('feGaussianBlur', { in: 'SourceAlpha', stdDeviation: fmt((gl.size * px * 0.35) / 2), result: 'gb' }), ft, S('feFlood', { 'flood-color': gl.color, result: 'gc' }), S('feComposite', { in: 'gc', in2: 'gb2', operator: 'in', result: 'glow' })); merge.push('glow'); }
+      if (sh) { const a = (sh.angle * Math.PI) / 180, d = sh.dist * px * 0.25;
+        f.append(S('feGaussianBlur', { in: 'SourceAlpha', stdDeviation: fmt((sh.blur * px * 0.25) / 2), result: 'sb' }), S('feOffset', { in: 'sb', dx: fmt(Math.cos(a) * d), dy: fmt(Math.sin(a) * d), result: 'so' }),
+          S('feFlood', { 'flood-color': sh.color, 'flood-opacity': sh.opacity, result: 'sc' }), S('feComposite', { in: 'sc', in2: 'so', operator: 'in', result: 'shadow' })); merge.push('shadow'); }
+      const m = S('feMerge', {}); for (const k of [...merge, 'SourceGraphic']) m.append(S('feMergeNode', { in: k })); f.append(m); defs.append(f); inner.setAttribute('filter', `url(#${uid}f)`);
+    }
+    const lines = text.split('\n'); const onPath = st.onPath && live.querySelector('#' + CSS.escape(st.onPath)) ? st.onPath : '';
+    const arc = !onPath && Math.abs(st.arc) > 1 && lines.length === 1;
+    const T = S('text', { 'font-family': `'${st.font}', sans-serif`, 'font-size': px, 'font-weight': st.bold ? 700 : 400, 'font-style': st.italic ? 'italic' : 'normal', 'letter-spacing': fmt(ls), fill,
+      'text-anchor': onPath || arc ? 'middle' : st.align === 'left' ? 'start' : st.align === 'right' ? 'end' : 'middle' });
+    if (ol > 0) for (const [k, v] of [['stroke', st.outlineColor], ['stroke-width', fmt(ol * 2)], ['paint-order', 'stroke'], ['stroke-linejoin', 'round']] as [string, string | number][]) T.setAttribute(k, String(v));
+    const key = (i: number) => { const c = cs[i] || {}; return JSON.stringify([c.color, c.bold, c.italic, c.under]); };
+    const pieces = (parent: Element, a: number, b: number) => { let k0 = a; for (let i = a + 1; i <= b; i++) if (i === b || key(i) !== key(k0)) {
+      const c = cs[k0] || {}; const t = S('tspan', {}); if (c.color) t.setAttribute('fill', c.color); if (c.bold !== undefined) t.setAttribute('font-weight', c.bold ? '700' : '400'); if (c.italic !== undefined) t.setAttribute('font-style', c.italic ? 'italic' : 'normal'); if (c.under) t.setAttribute('text-decoration', 'underline');
+      t.textContent = text.slice(k0, i); parent.append(t); k0 = i; } };
+    if (onPath || arc) {
+      let href = '#' + onPath;
+      if (arc) { measureCtx.font = `${st.italic ? 'italic ' : ''}${st.bold ? '700 ' : ''}${px}px '${st.font}', sans-serif`; const w = measureCtx.measureText(text).width + ls * text.length;
+        const ang = (Math.abs(st.arc) * Math.PI) / 180; const R = w / ang; const t = Math.min(Math.PI * 0.999, ang / 2 + 0.6); const up = st.arc > 0;
+        const P = (th: number) => `${fmt(R * Math.sin(th))} ${fmt(up ? R - R * Math.cos(th) : -(R - R * Math.cos(th)))}`;
+        defs.append(S('path', { id: uid + 'a', d: `M${P(-t)} A${fmt(R)} ${fmt(R)} 0 ${2 * t > Math.PI ? 1 : 0} ${up ? 1 : 0} ${P(t)}` })); href = `#${uid}a`; }
+      const tp = S('textPath', { href, startOffset: fmt(50 + (st.offset || 0) * 50) + '%' }); pieces(tp, 0, text.length); T.append(tp);
+    } else { let at = 0; lines.forEach((l, li) => { const ln = S('tspan', { x: 0, dy: li ? fmt(px * st.lineHeight) : 0 }); if (l.length) pieces(ln, at, at + l.length); else ln.textContent = ' '; T.append(ln); at += l.length + 1; }); }
+    inner.append(T); g.append(inner);
+  }
+  /** Copies of rich text get their own ids for their gradient / filter / arc. */
+  function fixClones(el: Element) { for (const g of [el, ...Array.from(el.querySelectorAll('[data-sp-text]'))]) if (isRich(g)) { g.removeAttribute('data-sp-uid'); buildText(g, textOf(g)); } }
+  /** A plain <text> becomes rich text (its words, size, font and fill kept). */
+  function richFrom(t: Element) {
+    mark(); const st = newTextStyle(); st.text = t.textContent || 'Text'; st.size = parseFloat(getSt(t, 'font-size') || getComputedStyle(t).fontSize) || 32;
+    st.font = (getSt(t, 'font-family') || 'Arial').split(',')[0].replace(/['"]/g, '').trim(); const f = getSt(t, 'fill'); if (f && !f.startsWith('url') && f !== 'none') st.color = toHex(f);
+    st.bold = /bold|[6-9]00/.test(getSt(t, 'font-weight')); st.italic = getSt(t, 'font-style') === 'italic'; st.align = 'left';
+    const g = document.createElementNS(NS, 'g'); g.setAttribute('transform', mStr(mul(tf(t), T(parseFloat(t.getAttribute('x') || '0'), parseFloat(t.getAttribute('y') || '0'))))); t.replaceWith(g); buildText(g, st); sel = [g]; done(); afterSel();
+  }
+  let lastMark = { k: '', t: 0 };
+  /** One undo step for a burst of the same change (typing, dragging a slider). */
+  function markOnce(k: string) { const now = Date.now(); if (k !== lastMark.k || now - lastMark.t > 900) mark(); lastMark = { k, t: now }; }
+
+  // ---------------------------------------------------------------- the panels (dockable: see ui/minidock.ts)
+  const ib = (name: string, title: string, fn: () => void, cls = '') => btn(icon(name, 16), title, fn, cls);
+  const lb = (name: string, label: string, title: string, fn: () => void) => btn(icon(name, 15) + `<span>${label}</span>`, title, fn, '.txt.wide');
+  const subh = (t: string) => h('div.sve-sub', { text: t });
+  const note = (t: string) => h('div.sve-note', { text: t });
   function gradOf(e: Element) {
     const f = getSt(e, 'fill'); const m = f.match(/url\(\s*['"]?#([^'")]+)/); if (!m) return null;
     let g = live.querySelector('#' + CSS.escape(m[1])); if (!g) return null; const kind = g.tagName.toLowerCase().startsWith('radial') ? 'radial' : 'linear';
@@ -397,81 +529,152 @@ export function openSvgEditor(o: SvgEditorOpts) {
   const blurOf = (e: Element) => { const m = getSt(e, 'filter').match(/#([^)'"]+)/); const g = m ? live.querySelector('#' + CSS.escape(m[1]) + ' feGaussianBlur') : null; return g ? parseFloat(g.getAttribute('stdDeviation') || '0') : 0; };
   const changeSel = (fn: (e: Element) => void) => { if (!sel.length) return; mark(); sel.forEach(fn); done(); };
   function styleFromSel() {
-    const e = sel[0]; if (!e) return;
+    const e = sel[0]; if (!e || isRich(e)) return;
     const f = getSt(e, 'fill') || getComputedStyle(e).fill, s = getSt(e, 'stroke') || getComputedStyle(e).stroke;
     opt.fillOn = f !== 'none'; if (opt.fillOn && !f.startsWith('url')) opt.fill = toHex(f); opt.strokeOn = !!s && s !== 'none'; if (opt.strokeOn) opt.stroke = toHex(s);
     const w = parseFloat(getSt(e, 'stroke-width') || getComputedStyle(e).strokeWidth); if (w > 0) opt.width = w;
   }
-  function renderSide() {
-    const e = sel[0];
-    const color = (v: string, set: (c: string) => void, title: string) => { const c = h('input.sve-col', { type: 'color', value: v, title }) as HTMLInputElement; let began = false;
-      c.addEventListener('input', () => { if (!began && sel.length) { mark(); began = true; } set(c.value); draw(); }); c.addEventListener('change', () => { began = false; set(c.value); done(); }); return c; };
-    const live1 = (fn: (e: Element) => void) => { sel.forEach(fn); };
-    // fill
+  function setGradientQuiet(a: string, b: string) { const e = sel[0]; const g = e && gradOf(e); if (!g) return; const id = getSt(e, 'fill').match(/#([^)'"]+)/)![1]; const st = live.querySelectorAll('#' + CSS.escape(id) + ' stop'); if (st[0]) st[0].setAttribute('stop-color', a); if (st[st.length - 1]) st[st.length - 1].setAttribute('stop-color', b); }
+  const color = (v: string, set: (c: string) => void, title: string) => { const c = h('input.sve-col', { type: 'color', value: v, title }) as HTMLInputElement; let began = false;
+    c.addEventListener('input', () => { if (!began && sel.length) { mark(); began = true; } set(c.value); draw(); refreshWrap(); }); c.addEventListener('change', () => { began = false; set(c.value); done(); }); return c; };
+  function stylePanel(): (HTMLElement | null)[] {
+    const shapes = sel.filter((x) => !isRich(x)); const e = shapes[0]; const live1 = (fn: (e: Element) => void) => { shapes.forEach(fn); };
+    if (sel.length && !shapes.length) return [note('Rich text has its own colors, outline and effects: see the Text panel.')];
     const g = e ? gradOf(e) : null; const fk = !e ? (opt.fillOn ? 'flat' : 'none') : g ? g.kind : (getSt(e, 'fill') || getComputedStyle(e).fill) === 'none' ? 'none' : 'flat';
     const kinds = (cur: string, list: [string, string][], set: (k: string) => void) => h('div.sve-seg', {}, ...list.map(([k, l]) => btn(l, l, () => set(k), k === cur ? '.on.txt' : '.txt')));
     const fillRow = kinds(fk, [['none', 'None'], ['flat', 'Flat'], ['linear', 'Linear'], ['radial', 'Radial']], (k) => {
       if (k === 'none') { opt.fillOn = false; changeSel((x) => setSt(x, 'fill', 'none')); } else if (k === 'flat') { opt.fillOn = true; changeSel((x) => setSt(x, 'fill', opt.fill)); } else setGradient(k as any, g?.a || opt.fill, g?.b || '#000000', g?.ang || 90);
-      renderSide(); });
+      renderPanels(); });
     const fillCtl = fk === 'flat' ? h('div.sve-row', {}, color(opt.fill, (c) => { opt.fill = c; opt.fillOn = true; live1((x) => setSt(x, 'fill', c)); }, 'Fill color'), numIn('Opacity %', parseFloat(e ? getSt(e, 'fill-opacity') || '1' : '1') * 100, 0, 100, 5, (v) => changeSel((x) => setSt(x, 'fill-opacity', v >= 100 ? null : String(v / 100)))))
       : g ? h('div.sve-row', {}, color(g.a, (c) => { const gg = gradOf(sel[0]); setGradientQuiet(c, gg?.b || g.b); }, 'First color'), color(g.b, (c) => { const gg = gradOf(sel[0]); setGradientQuiet(gg?.a || g.a, c); }, 'Last color'),
-        g.kind === 'linear' ? numIn('Angle', g.ang, -360, 360, 15, (v) => setGradient('linear', g.a, g.b, v)) : null, btn('⇄', 'Swap the colors', () => setGradient(g.kind as any, g.b, g.a, g.ang))) : null;
-    // stroke
+        g.kind === 'linear' ? numIn('Angle', g.ang, -360, 360, 15, (v) => setGradient('linear', g.a, g.b, v)) : null, ib('svSwap', 'Swap the colors', () => setGradient(g.kind as any, g.b, g.a, g.ang))) : null;
     const sOn = e ? (getSt(e, 'stroke') || getComputedStyle(e).stroke) !== 'none' : opt.strokeOn;
     const dash = e ? getSt(e, 'stroke-dasharray') : ''; const sw = e ? parseFloat(getSt(e, 'stroke-width') || getComputedStyle(e).strokeWidth) || 1 : opt.width;
     const dashIdx = !dash || dash === 'none' ? 0 : Math.max(0, DASHES.findIndex(([, p]) => p.length && p.map((v) => fmt(v * sw)).join(',') === dash.replace(/\s+/g, ',')));
-    const strokeRows = [kinds(sOn ? 'flat' : 'none', [['none', 'None'], ['flat', 'Color']], (k) => { opt.strokeOn = k === 'flat'; changeSel((x) => setSt(x, 'stroke', opt.strokeOn ? opt.stroke : 'none')); renderSide(); }),
+    const strokeRows = [kinds(sOn ? 'flat' : 'none', [['none', 'None'], ['flat', 'Color']], (k) => { opt.strokeOn = k === 'flat'; changeSel((x) => setSt(x, 'stroke', opt.strokeOn ? opt.stroke : 'none')); renderPanels(); }),
       sOn ? h('div.sve-row', {}, color(opt.stroke, (c) => { opt.stroke = c; opt.strokeOn = true; live1((x) => setSt(x, 'stroke', c)); }, 'Stroke color'), numIn('Width', sw, 0, 1e4, 0.5, (v) => { opt.width = v; changeSel((x) => { setSt(x, 'stroke-width', String(v)); const d = DASHES[dashIdx][1]; if (d.length) setSt(x, 'stroke-dasharray', d.map((q) => fmt(q * v)).join(',')); }); })) : null,
       sOn ? h('div.sve-row', {}, select('Dashes', String(dashIdx), DASHES.map(([l], i) => [String(i), l]), (v) => { const d = DASHES[+v][1]; changeSel((x) => { const w = parseFloat(getSt(x, 'stroke-width') || '1') || 1; setSt(x, 'stroke-dasharray', d.length ? d.map((q) => fmt(q * w)).join(',') : null); if (d.some((q) => q < 0.1)) setSt(x, 'stroke-linecap', 'round'); }); })) : null,
       sOn ? h('div.sve-row', {}, select('Caps', e ? getSt(e, 'stroke-linecap') || 'butt' : 'butt', [['butt', 'Butt'], ['round', 'Round'], ['square', 'Square']], (v) => changeSel((x) => setSt(x, 'stroke-linecap', v))),
         select('Joins', e ? getSt(e, 'stroke-linejoin') || 'miter' : 'miter', [['miter', 'Miter'], ['round', 'Round'], ['bevel', 'Bevel']], (v) => changeSel((x) => setSt(x, 'stroke-linejoin', v)))) : null];
     const look = e ? [h('div.sve-row', {}, numIn('Opacity %', parseFloat(getSt(e, 'opacity') || '1') * 100, 0, 100, 5, (v) => changeSel((x) => setSt(x, 'opacity', v >= 100 ? null : String(v / 100)))), numIn('Blur', blurOf(e), 0, 1000, 0.5, setBlur, 'Gaussian blur (document units)')),
       h('div.sve-row', {}, select('Blend', getSt(e, 'mix-blend-mode') || 'normal', ['normal', 'multiply', 'screen', 'overlay', 'darken', 'lighten', 'color-dodge', 'color-burn', 'hard-light', 'soft-light', 'difference', 'exclusion', 'hue', 'saturation', 'color', 'luminosity'].map((x) => [x, x[0].toUpperCase() + x.slice(1).replace('-', ' ')]), (v) => changeSel((x) => setSt(x, 'mix-blend-mode', v === 'normal' ? null : v))))] : [];
-    const fs = sec('Fill and stroke', isOpen('Fill and stroke', true), h('div.sve-sub', { text: 'Fill' }), fillRow, fillCtl, h('div.sve-sub', { text: 'Stroke' }), ...strokeRows, ...(look.length ? [h('div.sve-sub', { text: 'Layer' }), ...look] : []));
-    const pb = (label: string, title: string, fn: () => void) => btn(label, title, fn, '.txt.wide');
-    const corners = sec('Corners', isOpen('Corners', true), h('div.sve-row', {}, numIn('Radius', opt.radius, 0, 1e5, 1, (v) => (opt.radius = v)), btn('Round', 'Round the corners: the selected nodes in the Node tool, else every corner of the selection', () => roundSel(opt.radius), '.txt'), btn('Square', 'Remove the rounding', () => roundSel(0), '.txt')),
-      h('div.sve-note', { text: 'Live corners, like Illustrator’s: in the Node tool (N) each corner has a dot; drag it to round that corner (or every selected one). The rounding stays editable.' }));
-    const path = sec('Path', isOpen('Path', true), h('div.sve-grid', {},
-      pb('Union', 'Union (Ctrl++)', () => bool('union')), pb('Difference', 'Bottom minus the others (Ctrl+-)', () => bool('diff')), pb('Intersection', 'Intersection (Ctrl+*)', () => bool('inter')), pb('Exclusion', 'Exclusion: where an odd number overlap (Ctrl+^)', () => bool('xor')),
-      pb('Division', 'Cut into every region (Ctrl+/)', division), pb('Cut out', 'Top shape cuts the others, keeping both pieces', cutOut), pb('Combine', 'One path from many (Ctrl+K)', combine), pb('Break apart', 'One path per piece (Ctrl+Shift+K)', breakApart),
-      pb('Outline stroke', 'The stroke as a filled shape (Ctrl+Alt+C)', outlineStroke), pb('Object to path', 'Shapes become paths (Ctrl+Shift+C)', () => { const r = toPath(sel); if (r.changed) done(); }), pb('Reverse', 'Reverse the direction', reverse), pb('Simplify', 'Fewer nodes, smoother (Ctrl+L)', simplify)),
-      h('div.sve-row', {}, numIn('Offset', opt.offset, -1e4, 1e4, 1, (v) => (opt.offset = v)), btn('Outset', 'Grow by the offset (Ctrl+))', () => offset(Math.abs(opt.offset)), '.txt'), btn('Inset', 'Shrink by the offset (Ctrl+()', () => offset(-Math.abs(opt.offset)), '.txt')),
-      h('div.sve-row', {}, numIn('Roughness', opt.rough, 0, 100, 0.5, (v) => (opt.rough = v)), btn('Roughen', 'Jagged, hand-made edges (like Inkscape’s Roughen)', roughen, '.txt')));
-    const ab = (d: string, title: string, fn: () => void) => btn(icon(d), title, fn);
-    const align = sec('Align and distribute', isOpen('Align and distribute', false), h('div.sve-row', {}, select('Relative to', opt.align, [['sel', 'Selection'], ['page', 'Page'], ['first', 'First selected'], ['big', 'Biggest']], (v) => (opt.align = v))),
-      h('div.sve-row', {}, ab('M3 2v16M6 6h10v3H6zM6 11h6v3H6z', 'Left edges', () => alignSel('x', 0)), ab('M10 2v16M4 6h12v3H4zM6 11h8v3H6z', 'Centers on the vertical axis', () => alignSel('x', 0.5)), ab('M17 2v16M4 6h10v3H4zM8 11h6v3H8z', 'Right edges', () => alignSel('x', 1)),
-        ab('M2 3h16M6 6v10h3V6zM11 6v6h3V6z', 'Top edges', () => alignSel('y', 0)), ab('M2 10h16M6 4v12h3V4zM11 6v8h3V6z', 'Centers on the horizontal axis', () => alignSel('y', 0.5)), ab('M2 17h16M6 4v10h3V4zM11 8v6h3V8z', 'Bottom edges', () => alignSel('y', 1))),
-      h('div.sve-row', {}, btn('Distribute ↔', 'Even spacing across (centers)', () => distribute('x'), '.txt'), btn('Distribute ↕', 'Even spacing down (centers)', () => distribute('y'), '.txt'), btn('Center on page', 'Move the selection to the page’s center', () => { const k = opt.align; opt.align = 'page'; alignSel('x', 0.5); alignSel('y', 0.5); opt.align = k; }, '.txt')));
-    const rep = sec('Repeat', isOpen('Repeat', false),
-      h('div.sve-row', {}, numIn('Copies', opt.rcount, 2, 200, 1, (v) => (opt.rcount = Math.round(v))), select('', opt.rcenter, [['page', 'Around the page center'], ['sel', 'Around the selection center'], ['below', 'Around a point below it']], (v) => (opt.rcenter = v)), btn('Radial', 'Copies turned around a center (Illustrator’s Repeat › Radial)', radial, '.txt')),
-      h('div.sve-row', {}, numIn('Columns', opt.gcols, 1, 100, 1, (v) => (opt.gcols = Math.round(v))), numIn('Rows', opt.grows, 1, 100, 1, (v) => (opt.grows = Math.round(v))), numIn('Gap', opt.ggap, -1e4, 1e4, 1, (v) => (opt.ggap = v)), btn('Grid', 'Copies in rows and columns', gridRepeat, '.txt')),
-      h('div.sve-row', {}, btn('Mirror ↔', 'A copy flipped across the page’s vertical middle', () => mirror(true), '.txt'), btn('Mirror ↕', 'A copy flipped across the page’s horizontal middle', () => mirror(false), '.txt'),
-        btn('Wrap copies', 'Copies across the page edges, so the tile repeats without seams', wrapCopies, '.txt')),
-      h('div.sve-row', {}, numIn('Jitter', opt.jit, 0, 2, 0.05, (v) => (opt.jit = v)), btn('Jitter', 'Move, turn and scale each selected object a little at random', jitter, '.txt')));
-    side.replaceChildren(fs, corners, path, align, rep, sec('Objects', isOpen('Objects', true), objectsList()));
+    return [subh(e ? 'Fill' : 'Fill (next shape)'), fillRow, fillCtl, subh('Stroke'), ...strokeRows, ...(look.length ? [subh('Layer'), ...look] : [])];
   }
-  function setGradientQuiet(a: string, b: string) { const e = sel[0]; const g = e && gradOf(e); if (!g) return; const id = getSt(e, 'fill').match(/#([^)'"]+)/)![1]; const st = live.querySelectorAll('#' + CSS.escape(id) + ' stop'); if (st[0]) st[0].setAttribute('stop-color', a); if (st[st.length - 1]) st[st.length - 1].setAttribute('stop-color', b); }
-  function objectsList(): HTMLElement {
-    const list = h('div.sve-objs'); const rows: HTMLElement[] = [];
+  function textPanel(): (HTMLElement | null)[] {
+    const g = sel.find((x) => isRich(x)); const plain = !g ? sel.find((e) => e.tagName.toLowerCase() === 'text') : null;
+    if (plain) return [note('This is plain SVG text. Make it rich text to edit it here: per-letter colors, bold / italic / underline, outline, spacing, bends, gradient, shadow and glow.'), lb('text', 'Make it rich text', 'Turn it into editable rich text', () => richFrom(plain))];
+    const st: SvgText = g ? textOf(g) : nextText;
+    const apply = () => { if (g) { buildText(g, st); refreshWrap(); draw(); renderPanels('text'); } else nextText = st; };
+    const change = (label: string, fn: () => void) => { if (g) markOnce('text:' + label); fn(); apply(); };
+    const path = sel.find((e) => e.tagName.toLowerCase() === 'path');
+    const onPathRows = g ? [subh('On a path'),
+      st.onPath ? h('div.sve-row', {}, numIn('Shift along', (st.offset || 0) * 100, -100, 100, 1, (v) => change('offset', () => { st.offset = v / 100; }), 'Moves the text along its path (%)'), btn('Off the path', 'Back to a straight line', () => change('path', () => { st.onPath = undefined; }), '.txt'))
+        : path ? lb('path', 'Put on the selected path', 'The text runs along the path (Inkscape’s Text › Put on Path)', () => { if (!path.id) path.setAttribute('id', freeId('svePath')); change('path', () => { st.onPath = path.id; }); }) : note('Select this text and a path (Shift+click) to run the text along it.')] : [];
+    return [g ? null : note('Settings for the next text (click with T). Select a text to edit it.'),
+      h('div.sve-row', {}, numIn('Size', st.size || opt.textSize, 1, 4000, 1, (v) => change('size', () => { st.size = v; if (!g) opt.textSize = v; }), 'Letter size (document units)')),
+      h('div.sve-textctl', {}, ...(textControls(st, change) as (HTMLElement | null)[]).filter(Boolean) as HTMLElement[]), ...onPathRows];
+  }
+  function cornersPanel(): (HTMLElement | null)[] {
+    return [h('div.sve-row', {}, numIn('Radius', opt.radius, 0, 1e5, 1, (v) => (opt.radius = v)), lb('svCorner', 'Round', 'Round the corners: the selected nodes in the Node tool, else every corner of the selection', () => roundSel(opt.radius)), lb('svRect', 'Square', 'Remove the rounding', () => roundSel(0))),
+      note('Live corners, like Illustrator’s: in the Node tool (N) each corner has a dot; drag it to round that corner (or every selected one). The rounding stays editable.')];
+  }
+  function pathPanel(): (HTMLElement | null)[] {
+    return [subh('Combine shapes'), h('div.sve-grid', {},
+      lb('svUnion', 'Union', 'Union (Ctrl++)', () => bool('union')), lb('svDiff', 'Difference', 'Bottom minus the others (Ctrl+-)', () => bool('diff')), lb('svInter', 'Intersection', 'Intersection (Ctrl+*)', () => bool('inter')), lb('svXor', 'Exclusion', 'Exclusion: where an odd number overlap (Ctrl+^)', () => bool('xor')),
+      lb('svDivide', 'Division', 'Cut into every region (Ctrl+/)', division), lb('svCut', 'Cut out', 'Top shape cuts the others, keeping both pieces', cutOut), lb('svCombine', 'Combine', 'One path from many (Ctrl+K)', combine), lb('svBreak', 'Break apart', 'One path per piece (Ctrl+Shift+K)', breakApart)),
+      subh('Change paths'), h('div.sve-grid', {},
+      lb('svOutline', 'Outline stroke', 'The stroke as a filled shape (Ctrl+Alt+C)', outlineStroke), lb('svToPath', 'Object to path', 'Shapes become paths (Ctrl+Shift+C)', () => { const r = toPath(sel); if (r.changed) done(); }), lb('svReverse', 'Reverse', 'Reverse the direction', reverse), lb('svSimplify', 'Simplify', 'Fewer nodes, smoother (Ctrl+L)', simplify)),
+      h('div.sve-row', {}, numIn('Offset', opt.offset, -1e4, 1e4, 1, (v) => (opt.offset = v)), lb('svOutset', 'Outset', 'Grow by the offset (Ctrl+))', () => offset(Math.abs(opt.offset))), lb('svInset', 'Inset', 'Shrink by the offset (Ctrl+()', () => offset(-Math.abs(opt.offset)))),
+      h('div.sve-row', {}, numIn('Roughness', opt.rough, 0, 100, 0.5, (v) => (opt.rough = v)), lb('svRoughen', 'Roughen', 'Jagged, hand-made edges (like Inkscape’s Roughen)', roughen))];
+  }
+  function alignPanel(): (HTMLElement | null)[] {
+    const gapIn = h('input.sve-num', { type: 'text', value: opt.gap, placeholder: 'even', title: 'Gap for Distribute gaps and Stack (document units). Empty: even spacing' }) as HTMLInputElement;
+    gapIn.addEventListener('change', () => { opt.gap = gapIn.value.trim(); }); gapIn.addEventListener('keydown', (e) => e.stopPropagation());
+    return [h('div.sve-row', {}, select('Relative to', opt.align, [['sel', 'Selection'], ['page', 'Page'], ['first', 'First selected'], ['last', 'Last selected'], ['big', 'Biggest object'], ['small', 'Smallest object']], (v) => (opt.align = v))),
+      subh('Align'), h('div.sve-icons', {}, ib('svAlignL', 'Left edges', () => alignSel('x', 0)), ib('svAlignCH', 'Centers on the vertical axis', () => alignSel('x', 0.5)), ib('svAlignR', 'Right edges', () => alignSel('x', 1)),
+        ib('svAlignT', 'Top edges', () => alignSel('y', 0)), ib('svAlignCV', 'Centers on the horizontal axis', () => alignSel('y', 0.5)), ib('svAlignB', 'Bottom edges', () => alignSel('y', 1)),
+        ib('svFit', 'Center on the page', () => { const k = opt.align; opt.align = 'page'; alignSel('x', 0.5); alignSel('y', 0.5); opt.align = k; })),
+      subh('Distribute'), h('div.sve-icons', {}, ib('svAlignL', 'Distribute left edges evenly', () => distributeBy('x', 0)), ib('svDistH', 'Distribute centers evenly, across', () => distributeBy('x', 0.5)), ib('svAlignR', 'Distribute right edges evenly', () => distributeBy('x', 1)), ib('svGapH', 'Even gaps across (or the Gap below)', () => distributeBy('x', 'gap'))),
+      h('div.sve-icons', {}, ib('svAlignT', 'Distribute top edges evenly', () => distributeBy('y', 0)), ib('svDistV', 'Distribute centers evenly, down', () => distributeBy('y', 0.5)), ib('svAlignB', 'Distribute bottom edges evenly', () => distributeBy('y', 1)), ib('svGapV', 'Even gaps down (or the Gap below)', () => distributeBy('y', 'gap'))),
+      h('div.sve-row', {}, h('label.sve-nl', {}, h('span', { text: 'Gap' }), gapIn)),
+      subh('Match and arrange'), h('div.sve-icons', {}, ib('svSameW', 'Same width as the reference', () => sameSize('w')), ib('svSameH', 'Same height as the reference', () => sameSize('h')), ib('svOutset', 'Same width and height as the reference', () => sameSize('both')),
+        ib('svStack', 'Stack across, side by side (with the Gap)', () => stack('x')), ib('svDistV', 'Stack down, one under another (with the Gap)', () => stack('y')),
+        ib('svSwap', 'Exchange positions (each takes the next one’s place)', exchange), ib('svSpread', 'Remove overlaps (push them apart, with the Gap)', removeOverlaps), ib('svJitter', 'Scatter at random over the reference', randomizePos))];
+  }
+  function repeatPanel(): (HTMLElement | null)[] {
+    return [h('div.sve-row', {}, numIn('Copies', opt.rcount, 2, 200, 1, (v) => (opt.rcount = Math.round(v))), select('', opt.rcenter, [['page', 'Around the page center'], ['sel', 'Around the selection center'], ['below', 'Around a point below it']], (v) => (opt.rcenter = v)), lb('svRadial', 'Radial', 'Copies turned around a center (Illustrator’s Repeat › Radial)', radial)),
+      h('div.sve-row', {}, numIn('Columns', opt.gcols, 1, 100, 1, (v) => (opt.gcols = Math.round(v))), numIn('Rows', opt.grows, 1, 100, 1, (v) => (opt.grows = Math.round(v))), numIn('Gap', opt.ggap, -1e4, 1e4, 1, (v) => (opt.ggap = v)), lb('svGridRep', 'Grid', 'Copies in rows and columns', gridRepeat)),
+      h('div.sve-grid', {}, lb('mirrorH', 'Mirror ↔', 'A copy flipped across the page’s vertical middle', () => mirror(true)), lb('mirrorV', 'Mirror ↕', 'A copy flipped across the page’s horizontal middle', () => mirror(false)),
+        lb('svWrap', 'Wrap copies', 'Copies across the page edges, so the tile repeats without seams', wrapCopies), lb('svJitter', 'Jitter', 'Move, turn and scale each selected object a little at random', jitter)),
+      h('div.sve-row', {}, numIn('Jitter amount', opt.jit, 0, 2, 0.05, (v) => (opt.jit = v)))];
+  }
+  // ---- Layers: every object, groups as folders (fold arrow), a picture of each, show / lock, drag to reorder or into a folder
+  const folded = new WeakSet<Element>();
+  function thumbOf(e: Element) {
+    const b = bboxOf(e); if (!b) return h('span.sve-lt'); const w = Math.max(b.x1 - b.x0, 1e-3), hh = Math.max(b.y1 - b.y0, 1e-3), s = Math.max(w, hh) * 0.08;
+    const sv = document.createElementNS(NS, 'svg'); sv.setAttribute('viewBox', `${fmt(b.x0 - s)} ${fmt(b.y0 - s)} ${fmt(w + 2 * s)} ${fmt(hh + 2 * s)}`); sv.setAttribute('class', 'sve-ltsvg');
+    const wrap = S('g', { transform: mStr(parentM(e)) }); const c = e.cloneNode(true) as Element; c.removeAttribute('id'); setSt(c, 'display', null); wrap.append(c); sv.append(wrap);
+    const box = h('span.sve-lt'); box.append(sv); return box;
+  }
+  function layersList(): HTMLElement {
+    const list = h('div.sve-layers'); const rows: HTMLElement[] = []; let n = 0;
     const walk = (p: Element, depth: number) => {
       for (const c of Array.from(p.children).reverse()) {
-        if (!editable(c)) continue; const hidden = getSt(c, 'display') === 'none'; const lk = c.hasAttribute('data-sp-lock');
-        const name = c.getAttribute('inkscape:label') || c.getAttribute('id') || `${c.tagName.toLowerCase()}${c.tagName === 'text' ? ' “' + (c.textContent || '').slice(0, 16) + '”' : ''}`;
-        const row = h('div.sve-obj' + (sel.includes(c) ? '.on' : ''), { style: { paddingLeft: 4 + depth * 14 + 'px' }, title: 'Click: select · Shift+click: add · double-click: rename' },
-          h('button.sve-eye' + (hidden ? '.off' : ''), { type: 'button', title: hidden ? 'Show' : 'Hide', html: hidden ? '◌' : '●', onclick: (ev: Event) => { ev.stopPropagation(); mark(); setSt(c, 'display', hidden ? null : 'none'); done(); } }),
-          h('button.sve-lock' + (lk ? '.on' : ''), { type: 'button', title: lk ? 'Unlock' : 'Lock (can’t be picked in the drawing)', html: lk ? '🔒' : '🔓', onclick: (ev: Event) => { ev.stopPropagation(); mark(); if (lk) c.removeAttribute('data-sp-lock'); else { c.setAttribute('data-sp-lock', ''); sel = sel.filter((x) => x !== c); } done(); } }),
-          h('span.sve-on', { text: (c.tagName.toLowerCase() === 'g' ? (isLayer(c) ? '▤ ' : '▣ ') : '') + name }));
-        row.addEventListener('click', (ev) => { if (locked(c)) return; sel = (ev as MouseEvent).shiftKey ? (sel.includes(c) ? sel.filter((x) => x !== c) : [...sel, c]) : [c]; styleFromSel(); afterSel(); });
+        if (!editable(c)) continue; n++; const tag = c.tagName.toLowerCase(); const grp = tag === 'g' && !isRich(c); const hidden = getSt(c, 'display') === 'none'; const lk = c.hasAttribute('data-sp-lock');
+        const kids = grp ? Array.from(c.children).filter(editable).length : 0;
+        const name = c.getAttribute('inkscape:label') || c.getAttribute('id') || (isRich(c) ? '“' + textOf(c).text.slice(0, 24) + '”' : tag === 'text' ? '“' + (c.textContent || '').slice(0, 24) + '”' : grp ? (isLayer(c) ? 'Layer' : 'Group') + ` (${kids})` : tag === 'image' ? 'Image' : 'Path');
+        const ic = grp ? 'folder' : isRich(c) || tag === 'text' ? 'text' : tag === 'image' ? 'svImage' : 'path';
+        const fold = grp ? h('button.sve-fold' + (folded.has(c) ? '' : '.open'), { type: 'button', title: folded.has(c) ? 'Open' : 'Close', html: icon('chevronDown', 11), onclick: (ev: Event) => { ev.stopPropagation(); if (folded.has(c)) folded.delete(c); else folded.add(c); renderPanels(); } }) : h('span.sve-fold');
+        const row = h('div.sve-lrow' + (sel.includes(c) ? '.on' : '') + (hidden ? '.hid' : ''), { style: { paddingLeft: 4 + depth * 16 + 'px' }, title: 'Click: select · Shift / Ctrl+click: add · double-click: rename · drag: reorder (onto a folder’s middle: into it)' },
+          fold, n <= 300 ? thumbOf(c) : h('span.sve-lt'), h('span.sve-lic' + (grp ? '.folder' : ''), { html: icon(ic, 14) }), h('span.sve-on', { text: name }),
+          h('button.sve-lb' + (hidden ? '.off' : ''), { type: 'button', title: hidden ? 'Show' : 'Hide', html: icon(hidden ? 'eyeOff' : 'eye', 14), onclick: (ev: Event) => { ev.stopPropagation(); mark(); setSt(c, 'display', hidden ? null : 'none'); done(); } }),
+          h('button.sve-lb' + (lk ? '.on' : '.dim'), { type: 'button', title: lk ? 'Unlock' : 'Lock (can’t be picked in the drawing)', html: icon(lk ? 'lock' : 'unlock', 14), onclick: (ev: Event) => { ev.stopPropagation(); mark(); if (lk) c.removeAttribute('data-sp-lock'); else { c.setAttribute('data-sp-lock', ''); sel = sel.filter((x) => x !== c); } done(); } }));
+        (row as any).__el = c;
+        row.addEventListener('pointerdown', (ev) => { if (ev.button !== 0 || (ev.target as HTMLElement).closest('button, input')) return; layerDrag(ev, c, row, list); });
         row.addEventListener('dblclick', () => { const sp = row.querySelector('.sve-on') as HTMLElement; const inp = h('input.sve-ren', { value: c.getAttribute('id') || '' }) as HTMLInputElement; sp.replaceWith(inp); inp.focus(); inp.select();
-          const fin = (ok: boolean) => { const v = inp.value.trim().replace(/[^\w-]/g, '_'); if (ok && v && !/^\d/.test(v) && (!live.querySelector('#' + v) || live.querySelector('#' + v) === c)) { mark(); c.setAttribute('id', v); done(); } else renderSide(); };
+          const fin = (ok: boolean) => { const v = inp.value.trim().replace(/[^\w-]/g, '_'); if (ok && v && !/^\d/.test(v) && (!live.querySelector('#' + v) || live.querySelector('#' + v) === c)) { mark(); c.setAttribute('id', v); done(); } else renderPanels(); };
           inp.addEventListener('keydown', (ev) => { ev.stopPropagation(); if (ev.key === 'Enter') fin(true); if (ev.key === 'Escape') fin(false); }); inp.addEventListener('blur', () => fin(true)); });
-        rows.push(row); if (c.tagName.toLowerCase() === 'g' && depth < 4) walk(c, depth + 1);
+        rows.push(row); if (grp && depth < 6 && !folded.has(c)) walk(c, depth + 1);
       }
     };
-    walk(live, 0); if (!rows.length) rows.push(h('div.sve-note', { text: 'Nothing drawn yet' }));
+    walk(live, 0); if (!rows.length) rows.push(note('Nothing drawn yet'));
     list.append(...rows); return list;
   }
-  function afterSel() { nodeSel.clear(); if (tool === 'node') loadEdits(); renderSide(); renderCtx(); draw(); const b = bbox(); say(sel.length ? `${sel.length} selected · ${sel.map((x) => x.tagName.toLowerCase()).filter((v, i, a) => a.indexOf(v) === i).join(', ')}${b ? ` · ${fmt(b.x1 - b.x0)} × ${fmt(b.y1 - b.y0)}` : ''}` : ''); }
+  /** Click selects; a drag moves the object above / below another row, or into a folder (its place on the page kept). */
+  function layerDrag(e: PointerEvent, c: Element, row: HTMLElement, list: HTMLElement) {
+    let moving = false; let target: { el: Element; where: 'above' | 'below' | 'into' } | null = null; const line = h('div.sve-ldrop');
+    const mv = (ev: PointerEvent) => {
+      if (!moving && Math.abs(ev.clientY - e.clientY) < 5) return; if (!moving) { moving = true; list.append(line); row.classList.add('drag'); }
+      const over = (document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null)?.closest('.sve-lrow') as HTMLElement | null; target = null; line.style.display = 'none';
+      if (!over || over === row) return; const el = (over as any).__el as Element; if (!el || c.contains(el)) return;
+      const r = over.getBoundingClientRect(), lr = list.getBoundingClientRect(); const f = (ev.clientY - r.top) / r.height; const grp = el.tagName.toLowerCase() === 'g' && !isRich(el);
+      target = { el, where: grp && f > 0.28 && f < 0.72 ? 'into' : f < 0.5 ? 'above' : 'below' };
+      Object.assign(line.style, { display: '', top: (target.where === 'into' ? r.top : target.where === 'above' ? r.top - 1 : r.bottom - 1) - lr.top + list.scrollTop + 'px', height: target.where === 'into' ? r.height + 'px' : '2px' });
+      line.classList.toggle('into', target.where === 'into');
+    };
+    const up = (ev: PointerEvent) => {
+      window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); line.remove(); row.classList.remove('drag');
+      if (!moving) { if (locked(c)) return; sel = ev.shiftKey || ev.ctrlKey ? (sel.includes(c) ? sel.filter((x) => x !== c) : [...sel, c]) : [c]; styleFromSel(); afterSel(); return; }
+      if (!target) return; mark(); const doc = ctm(c); const t = target;
+      // the list runs top to bottom = last to first in the document
+      if (t.where === 'into') t.el.appendChild(c); else if (t.where === 'above') t.el.after(c); else t.el.before(c);
+      c.setAttribute('transform', mStr(mul(inv(parentM(c)), doc))); done();
+    };
+    window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
+  }
+  const PANELS: { id: string; title: string; icon: string; build: () => (HTMLElement | null)[] }[] = [
+    { id: 'layers', title: 'Layers', icon: 'folder', build: () => [layersList()] },
+    { id: 'style', title: 'Fill and stroke', icon: 'palette', build: stylePanel },
+    { id: 'text', title: 'Text', icon: 'text', build: textPanel },
+    { id: 'corners', title: 'Corners', icon: 'svCorner', build: cornersPanel },
+    { id: 'path', title: 'Path', icon: 'svUnion', build: pathPanel },
+    { id: 'align', title: 'Align', icon: 'svAlignL', build: alignPanel },
+    { id: 'repeat', title: 'Repeat', icon: 'svRadial', build: repeatPanel },
+  ];
+  const pEl: Record<string, HTMLElement> = Object.fromEntries(PANELS.map((p) => [p.id, h('div.dock-body.props.sve-pb', { 'data-panel': p.id })]));
+  function renderPanels(skip?: string) { for (const p of PANELS) if (p.id !== skip) pEl[p.id].replaceChildren(...(p.build().filter(Boolean) as HTMLElement[])); }
+  let dock: ReturnType<typeof createMiniDock> | null = null;
+  function afterSel() { if (sel.some((x) => isRich(x))) dock?.show('text'); nodeSel.clear(); if (tool === 'node') loadEdits(); renderPanels(); renderCtx(); draw(); const b = bbox(); say(sel.length ? `${sel.length} selected · ${sel.map((x) => x.tagName.toLowerCase()).filter((v, i, a) => a.indexOf(v) === i).join(', ')}${b ? ` · ${fmt(b.x1 - b.x0)} × ${fmt(b.y1 - b.y0)}` : ''}` : ''); }
 
   // ---------------------------------------------------------------- object actions
   function order(k: 'top' | 'up' | 'down' | 'bottom') { if (!sel.length) return; mark(); for (const e of k === 'down' || k === 'top' ? docOrder(sel) : docOrder(sel).reverse()) { const p = e.parentElement!;
@@ -479,7 +682,7 @@ export function openSvgEditor(o: SvgEditorOpts) {
     done(); }
   function flip(hz: boolean) { const b = bbox(); if (!b) return; const cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2; changeSel((e) => xformEl(e, about(cx, cy, Sc(hz ? -1 : 1, hz ? 1 : -1)), tf(e))); }
   function rotSel(deg: number) { const b = bbox(); if (!b) return; const cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2; changeSel((e) => xformEl(e, about(cx, cy, R((deg * Math.PI) / 180)), tf(e))); }
-  function duplicate() { if (!sel.length) return; mark(); sel = docOrder(sel).map((e) => { const c = e.cloneNode(true) as Element; c.removeAttribute('id'); e.parentElement!.insertBefore(c, docOrder(sel).at(-1)!.nextSibling); return c; }); done(); }
+  function duplicate() { if (!sel.length) return; mark(); const L = docOrder(sel); const after = L.at(-1)!.nextSibling; sel = L.map((e) => { const c = e.cloneNode(true) as Element; c.removeAttribute('id'); L.at(-1)!.parentElement!.insertBefore(c, after); fixClones(c); return c; }); done(); afterSel(); }
   function del() { if (!sel.length) return; mark(); sel.forEach((e) => e.remove()); sel = []; pathEdits = []; done(); afterSel(); }
   function group() { if (!sel.length) return; mark(); const L = docOrder(sel); const last = L.at(-1)!; const g = document.createElementNS(NS, 'g'); last.parentElement!.insertBefore(g, last.nextSibling);
     const gm = ctm(g); for (const e of L) { const m = mul(inv(gm), ctm(e)); g.appendChild(e); e.setAttribute('transform', mStr(m)); }
@@ -544,13 +747,43 @@ export function openSvgEditor(o: SvgEditorOpts) {
   function reverse() { eachPath((sps) => splinesToD(sps.map((sp) => ({ closed: sp.closed, n: [...sp.n].reverse().map((a) => ({ ...a, ix: a.ox, iy: a.oy, ox: a.ix, oy: a.iy })) })))); }
   function refRect(): { x0: number; y0: number; x1: number; y1: number } | null {
     if (opt.align === 'page') return { x0: box[0], y0: box[1], x1: box[0] + box[2], y1: box[1] + box[3] };
-    if (opt.align === 'first') return bboxOf(sel[0]); if (opt.align === 'big') { let best: any = null, ba = -1; for (const e of sel) { const b = bboxOf(e); if (b && (b.x1 - b.x0) * (b.y1 - b.y0) > ba) { ba = (b.x1 - b.x0) * (b.y1 - b.y0); best = b; } } return best; }
+    if (opt.align === 'first') return bboxOf(sel[0]); if (opt.align === 'last') return bboxOf(sel[sel.length - 1]);
+    if (opt.align === 'big' || opt.align === 'small') { let best: any = null, ba = opt.align === 'big' ? -1 : Infinity; for (const e of sel) { const b = bboxOf(e); if (!b) continue; const a = (b.x1 - b.x0) * (b.y1 - b.y0); if (opt.align === 'big' ? a > ba : a < ba) { ba = a; best = b; } } return best; }
     return bbox();
   }
-  function alignSel(ax: 'x' | 'y', f: number) { const r = refRect(); if (!r || !sel.length) return; mark(); for (const e of sel) { const b = bboxOf(e); if (!b) continue; const d = ax === 'x' ? r.x0 + (r.x1 - r.x0) * f - (b.x0 + (b.x1 - b.x0) * f) : r.y0 + (r.y1 - r.y0) * f - (b.y0 + (b.y1 - b.y0) * f); xformEl(e, ax === 'x' ? T(d, 0) : T(0, d), tf(e)); } done(); }
-  function distribute(ax: 'x' | 'y') { if (sel.length < 3) { say('Select three or more'); return; } const L = sel.map((e) => ({ e, b: bboxOf(e)! })).filter((x) => x.b).map((x) => ({ ...x, c: ax === 'x' ? (x.b.x0 + x.b.x1) / 2 : (x.b.y0 + x.b.y1) / 2 })).sort((a, b) => a.c - b.c);
-    mark(); const a = L[0].c, z = L.at(-1)!.c; L.forEach((x, i) => { const d = a + ((z - a) * i) / (L.length - 1) - x.c; xformEl(x.e, ax === 'x' ? T(d, 0) : T(0, d), tf(x.e)); }); done(); }
-  function cloneAt(e: Element, m: M, parent: Element | null = null) { const c = e.cloneNode(true) as Element; c.removeAttribute('id'); c.querySelectorAll('[id]').forEach((x) => x.removeAttribute('id')); (parent || e.parentElement!).appendChild(c); xformEl(c, m, tf(e)); return c; }
+  const moveBy = (e: Element, dx: number, dy: number) => xformEl(e, T(dx, dy), tf(e));
+  const boxes = () => sel.map((e) => ({ e, b: bboxOf(e)! })).filter((x) => x.b);
+  const fixedGap = () => (opt.gap.trim() !== '' && Number.isFinite(+opt.gap) ? +opt.gap : null);
+  function alignSel(ax: 'x' | 'y', f: number) { const r = refRect(); if (!r || !sel.length) return; mark(); for (const { e, b } of boxes()) { const d = ax === 'x' ? r.x0 + (r.x1 - r.x0) * f - (b.x0 + (b.x1 - b.x0) * f) : r.y0 + (r.y1 - r.y0) * f - (b.y0 + (b.y1 - b.y0) * f); moveBy(e, ax === 'x' ? d : 0, ax === 'y' ? d : 0); } done(); }
+  /** Distribute by an edge / the centers (f 0, 0.5, 1) or with even (or fixed) gaps between them. */
+  function distributeBy(ax: 'x' | 'y', f: number | 'gap') {
+    const L = boxes(); const lo = (b: any) => (ax === 'x' ? b.x0 : b.y0), hi = (b: any) => (ax === 'x' ? b.x1 : b.y1);
+    if (L.length < (f === 'gap' ? 2 : 3)) { say(f === 'gap' ? 'Select two or more' : 'Select three or more'); return; } mark();
+    if (f === 'gap') { L.sort((a, b) => lo(a.b) - lo(b.b)); const size = L.reduce((s, x) => s + hi(x.b) - lo(x.b), 0); const g0 = fixedGap(); const gap = g0 ?? (hi(L[L.length - 1].b) - lo(L[0].b) - size) / (L.length - 1);
+      let at = lo(L[0].b); for (const x of L) { const d = at - lo(x.b); moveBy(x.e, ax === 'x' ? d : 0, ax === 'y' ? d : 0); at += hi(x.b) - lo(x.b) + gap; } }
+    else { const k = (b: any) => lo(b) + (hi(b) - lo(b)) * f; L.sort((a, b) => k(a.b) - k(b.b)); const a = k(L[0].b), z = k(L[L.length - 1].b);
+      L.forEach((x, i) => { const d = a + ((z - a) * i) / (L.length - 1) - k(x.b); moveBy(x.e, ax === 'x' ? d : 0, ax === 'y' ? d : 0); }); }
+    done();
+  }
+  function sameSize(which: 'w' | 'h' | 'both') { const r = refRect(); if (!r || !sel.length) return; mark(); const W = r.x1 - r.x0, H = r.y1 - r.y0;
+    for (const { e, b } of boxes()) { const sx = which === 'h' ? 1 : W / Math.max(b.x1 - b.x0, 1e-6), sy = which === 'w' ? 1 : H / Math.max(b.y1 - b.y0, 1e-6); xformEl(e, about((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, Sc(sx, sy)), tf(e)); } done(); }
+  function stack(ax: 'x' | 'y') { const L = boxes(); if (L.length < 2) return; mark(); const gap = fixedGap() ?? 0; L.sort((a, b) => (ax === 'x' ? a.b.x0 - b.b.x0 : a.b.y0 - b.b.y0));
+    let at = ax === 'x' ? L[0].b.x0 : L[0].b.y0; for (const x of L) { const d = at - (ax === 'x' ? x.b.x0 : x.b.y0); moveBy(x.e, ax === 'x' ? d : 0, ax === 'y' ? d : 0); at += (ax === 'x' ? x.b.x1 - x.b.x0 : x.b.y1 - x.b.y0) + gap; } done(); }
+  function exchange() { const L = boxes(); if (L.length < 2) return; mark(); const c = L.map((x) => ({ x: (x.b.x0 + x.b.x1) / 2, y: (x.b.y0 + x.b.y1) / 2 }));
+    L.forEach((x, i) => { const t = c[(i + 1) % L.length]; moveBy(x.e, t.x - c[i].x, t.y - c[i].y); }); done(); }
+  function removeOverlaps() { const L = boxes().map((x) => ({ ...x, d: { x: 0, y: 0 } })); if (L.length < 2) return; mark(); const gap = fixedGap() ?? 0;
+    const at = (x: typeof L[0]) => ({ x0: x.b.x0 + x.d.x, y0: x.b.y0 + x.d.y, x1: x.b.x1 + x.d.x, y1: x.b.y1 + x.d.y });
+    for (let it = 0; it < 60; it++) { let any = false; for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) { const a = at(L[i]), b = at(L[j]);
+      const ox = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) + gap, oy = Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0) + gap; if (ox <= 0 || oy <= 0) continue; any = true;
+      if (ox < oy) { const s = (a.x0 + a.x1 < b.x0 + b.x1 ? -1 : 1) * ox / 2; L[i].d.x += s; L[j].d.x -= s; } else { const s = (a.y0 + a.y1 < b.y0 + b.y1 ? -1 : 1) * oy / 2; L[i].d.y += s; L[j].d.y -= s; } }
+      if (!any) break; }
+    for (const x of L) moveBy(x.e, x.d.x, x.d.y); done(); }
+  function randomizePos() { const r = sel.length > 1 && opt.align === 'sel' ? bbox() : refRect(); if (!r) return; mark(); let s = Date.now() % 7919; const rnd = () => ((s = (s * 9301 + 49297) % 233280) / 233280);
+    for (const { e, b } of boxes()) { const w = b.x1 - b.x0, hh = b.y1 - b.y0; moveBy(e, r.x0 + rnd() * Math.max(0, r.x1 - r.x0 - w) - b.x0, r.y0 + rnd() * Math.max(0, r.y1 - r.y0 - hh) - b.y0); } done(); }
+  function alignNodes(ax: 'x' | 'y') { if (nodeSel.size < 2) { say('Select two or more nodes'); return; } const pts: { pe: PE; a: SNode; p: P2 }[] = []; eachSelNode((pe, _sp, a) => pts.push({ pe, a, p: ap(ctm(pe.el), a.x, a.y) }));
+    const m = pts.reduce((s, x) => s + (ax === 'x' ? x.p.x : x.p.y), 0) / pts.length;
+    nodeEdit(() => { for (const { pe, a, p } of pts) { const t = ax === 'x' ? { x: m, y: p.y } : { x: p.x, y: m }; const l = ap(inv(ctm(pe.el)), t.x, t.y); const dx = l.x - a.x, dy = l.y - a.y; a.x += dx; a.y += dy; a.ix += dx; a.iy += dy; a.ox += dx; a.oy += dy; } }); }
+  function cloneAt(e: Element, m: M, parent: Element | null = null) { const c = e.cloneNode(true) as Element; c.removeAttribute('id'); c.querySelectorAll('[id]').forEach((x) => x.removeAttribute('id')); (parent || e.parentElement!).appendChild(c); xformEl(c, m, tf(e)); fixClones(c); return c; }
   function radial() { const b = bbox(); if (!b) return; const n = Math.max(2, opt.rcount); const cx = opt.rcenter === 'page' ? box[0] + box[2] / 2 : (b.x0 + b.x1) / 2, cy = opt.rcenter === 'page' ? box[1] + box[3] / 2 : opt.rcenter === 'sel' ? (b.y0 + b.y1) / 2 : b.y1 + (b.y1 - b.y0);
     mark(); const L = docOrder(sel); const g = document.createElementNS(NS, 'g'); L.at(-1)!.parentElement!.insertBefore(g, L.at(-1)!.nextSibling); for (const e of L) g.appendChild(e);
     for (let k = 1; k < n; k++) for (const e of L) cloneAt(e, about(cx, cy, R((k * 2 * Math.PI) / n)), g);
@@ -645,10 +878,12 @@ export function openSvgEditor(o: SvgEditorOpts) {
       if (e.shiftKey) { nodeSel.has(nd) ? nodeSel.delete(nd) : nodeSel.add(nd); draw(); return; }
       if (!nodeSel.has(nd)) { nodeSel = new Set([nd]); draw(); }
       const keys = [...nodeSel]; const start = keys.map((k) => { const [pi, si, i] = keyParts(k); return { ...pathEdits[pi].sps[si].n[i] }; }); let began = false; const q0 = toDoc(e.clientX, e.clientY);
-      drag(e, (q0q) => { const q = snapP(q0q); if (!began) { mark(); began = true; }
+      const docOf = (k: string, a: SNode) => ap(ctm(pathEdits[keyParts(k)[0]].el), a.x, a.y); const grab = docOf(nd, start[keys.indexOf(nd)]);
+      const Tg = opt.snap ? snapTargets([], keys.map((k, j) => docOf(k, start[j]))) : null;
+      drag(e, (qq) => { const sn = snapPt({ x: grab.x + qq.x - q0.x, y: grab.y + qq.y - q0.y }, Tg); const q = { x: q0.x + sn.x - grab.x, y: q0.y + sn.y - grab.y }; if (!began) { mark(); began = true; }
         keys.forEach((k, j) => { const [pi, si, i] = keyParts(k); const pe = pathEdits[pi]; const lm = inv(ctm(pe.el)); const d0 = ap(lm, q0.x, q0.y), d1 = ap(lm, q.x, q.y); const lx = d1.x - d0.x, ly = d1.y - d0.y; const a = pe.sps[si].n[i], s0 = start[j];
           Object.assign(a, { x: s0.x + lx, y: s0.y + ly, ix: s0.ix + lx, iy: s0.iy + ly, ox: s0.ox + lx, oy: s0.oy + ly }); });
-        for (const pi of touched()) writePath(pathEdits[pi]); draw(); }, (m) => { if (m) done(); });
+        for (const pi of touched()) writePath(pathEdits[pi]); draw(); }, (m) => { guides = []; if (m) done(); else draw(); });
       return; }
     if (hd) { e.preventDefault(); e.stopPropagation(); const [pi, si, i] = keyParts(hd); const w = hd.split(':')[3]; const pe = pathEdits[pi]; const a = pe.sps[si].n[i]; let began = false; const lm = inv(ctm(pe.el));
       drag(e, (q, ev) => { if (!began) { mark(); began = true; } const l = ap(lm, q.x, q.y); const [hx, hy, ox, oy] = w === 'i' ? ['ix', 'iy', 'ox', 'oy'] as const : ['ox', 'oy', 'ix', 'iy'] as const;
@@ -673,16 +908,19 @@ export function openSvgEditor(o: SvgEditorOpts) {
   function boxDrag(e: PointerEvent, hh: string) {
     const b = bbox(); if (!b) return; mark(); const base = sel.map(tf);
     const cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2; const corners = [[b.x0, b.y0], [b.x1, b.y0], [b.x1, b.y1], [b.x0, b.y1]];
-    const c0 = scr(cx, cy); const r = stageRect(); const a0 = Math.atan2(e.clientY - r.top - c0.y, e.clientX - r.left - c0.x);
-    drag(e, (q0, ev) => { const q = snapP(q0); let m: M;
+    const c0 = scr(cx, cy); const r = stageRect(); const a0 = Math.atan2(e.clientY - r.top - c0.y, e.clientX - r.left - c0.x); const Tg = hh[0] !== 'r' && opt.snap ? snapTargets(sel) : null;
+    drag(e, (q0, ev) => { const q = hh[0] === 'r' ? q0 : snapPt(q0, Tg); let m: M;
       if (hh[0] === 'r') { let deg = ((Math.atan2(ev.clientY - r.top - c0.y, ev.clientX - r.left - c0.x) - a0) * 180) / Math.PI; if (ev.shiftKey || ev.ctrlKey) deg = Math.round(deg / 15) * 15; m = about(cx, cy, R((deg * Math.PI) / 180)); showRotBadge(ev.clientX, ev.clientY, deg); }
       else { const i = +hh[1]; let ax: number, ay: number, sx = 1, sy = 1;
         if (hh[0] === 'c') { const o = ev.altKey ? [cx, cy] : corners[(i + 2) % 4]; ax = o[0]; ay = o[1]; const c = corners[i]; sx = (q.x - ax) / ((c[0] - ax) || 1e-9); sy = (q.y - ay) / ((c[1] - ay) || 1e-9); if (ev.shiftKey || ev.ctrlKey) { const k = Math.max(Math.abs(sx), Math.abs(sy)); sx = Math.sign(sx || 1) * k; sy = Math.sign(sy || 1) * k; } }
         else if (i === 0 || i === 2) { ay = ev.altKey ? cy : i === 0 ? b.y1 : b.y0; ax = cx; sy = (q.y - ay) / (((i === 0 ? b.y0 : b.y1) - ay) || 1e-9); } else { ax = ev.altKey ? cx : i === 1 ? b.x0 : b.x1; ay = cy; sx = (q.x - ax) / (((i === 1 ? b.x1 : b.x0) - ax) || 1e-9); }
+        // a side with Shift / Ctrl scales both ways, in proportion (Inkscape's Ctrl on a side handle)
+        if (hh[0] === 's' && (ev.shiftKey || ev.ctrlKey)) { if (i === 0 || i === 2) sx = Math.abs(sy); else sy = Math.abs(sx); }
         m = about(ax, ay, Sc(sx || 1e-3, sy || 1e-3)); }
-      sel.forEach((x, k) => xformEl(x, m, base[k])); draw(); }, (moved) => { hideRotBadge(); if (moved) { done(); renderCtx(); } else undo.pop(); });
+      sel.forEach((x, k) => xformEl(x, m, base[k])); draw(); }, (moved) => { hideRotBadge(); guides = []; if (moved) { done(); renderCtx(); } else { undo.pop(); draw(); } });
   }
   function finishPen(keep = true) {
+    penTg = null; guides = [];
     if (!pen) return; const p = pen; pen = null; p.el.classList.remove('sve-tmp');
     if (!keep || p.sp.n.length < 2) { p.el.remove(); if (!keep) undo.pop(); draw(); return; }
     straightHandles(p.sp); p.el.setAttribute('d', splinesToD([p.sp])); sel = [p.el]; done(); afterSel();
@@ -691,16 +929,17 @@ export function openSvgEditor(o: SvgEditorOpts) {
     stage.focus({ preventScroll: true });
     if (e.button === 1 || (e.button === 0 && space)) { e.preventDefault(); return pan(e); }
     if (e.button !== 0 || !root) return; e.preventDefault();
-    const q = toDoc(e.clientX, e.clientY); const qs = snapP(q); const hit = pickTop(e.target, e.ctrlKey && tool === 'select');
+    const q = toDoc(e.clientX, e.clientY); const drawing = ['rect', 'ellipse', 'star', 'spiral', 'pen', 'text'].includes(tool); const Tg0 = drawing && opt.snap ? snapTargets(pen ? [pen.el] : []) : null; const qs = drawing ? snapPt(q, Tg0) : q; const hit = pickTop(e.target, e.ctrlKey && tool === 'select');
     if (tool === 'select' || tool === 'node') {
       if (hit) {
         if (e.shiftKey) sel = sel.includes(hit) ? sel.filter((x) => x !== hit) : [...sel, hit]; else if (!sel.includes(hit)) sel = [hit];
         if (tool === 'node') { const r = toPath(sel); if (r.changed) done(); }
         styleFromSel(); afterSel();
         if (tool === 'select') { const base = sel.map(tf); const b0 = bbox(); let began = false;
+          const Tg = opt.snap ? snapTargets(sel) : null;
           drag(e, (qq, ev) => { if (!began) { mark(); began = true; } let dx = qq.x - q.x, dy = qq.y - q.y; if (ev.ctrlKey) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }
-            if (opt.snap && b0) { const s = snapP({ x: b0.x0 + dx, y: b0.y0 + dy }); dx = s.x - b0.x0; dy = s.y - b0.y0; }
-            sel.forEach((x, k) => xformEl(x, T(dx, dy), base[k])); draw(); }, (m) => { if (m) { done(); renderCtx(); } }); }
+            if (b0 && !ev.altKey) { const [sx, sy] = snapMove(b0, dx, dy, Tg); if (ev.ctrlKey) { if (dx) dx = sx; else dy = sy; } else { dx = sx; dy = sy; } } else guides = [];
+            sel.forEach((x, k) => xformEl(x, T(dx, dy), base[k])); draw(); }, (m) => { guides = []; if (m) { done(); renderCtx(); } else draw(); }); }
         return;
       }
       // empty: rubber band (objects, or nodes in the Node tool)
@@ -719,7 +958,8 @@ export function openSvgEditor(o: SvgEditorOpts) {
       const el = tool === 'rect' ? addEl('rect', { x: l0.x, y: l0.y, width: 0, height: 0, ...(opt.rx ? { rx: opt.rx, ry: opt.rx } : {}) }) : tool === 'ellipse' ? addEl('ellipse', { cx: l0.x, cy: l0.y, rx: 0, ry: 0 }) : addEl('path', { d: '' });
       style(el); if (tool === 'spiral') setSt(el, 'fill', 'none'); if (tool === 'spiral' && !opt.strokeOn) setSt(el, 'stroke', opt.fill);
       const seed = (opt.seed = (opt.seed * 7 + 13) % 997);
-      drag(e, (qq, ev) => { const l = local(snapP(qq), L); let w = l.x - l0.x, hh = l.y - l0.y;
+      const TgD = opt.snap ? snapTargets([el]) : null;
+      drag(e, (qq, ev) => { const l = local(snapPt(qq, TgD), L); let w = l.x - l0.x, hh = l.y - l0.y;
         if (ev.ctrlKey && (tool === 'rect' || tool === 'ellipse')) { const k = Math.max(Math.abs(w), Math.abs(hh)); w = Math.sign(w || 1) * k; hh = Math.sign(hh || 1) * k; }
         const cx = ev.shiftKey ? l0.x - w : l0.x, cy = ev.shiftKey ? l0.y - hh : l0.y; const W = ev.shiftKey ? 2 * w : w, H = ev.shiftKey ? 2 * hh : hh;
         if (tool === 'rect') { el.setAttribute('x', String(fmt(Math.min(cx, cx + W)))); el.setAttribute('y', String(fmt(Math.min(cy, cy + H)))); el.setAttribute('width', String(fmt(Math.abs(W)))); el.setAttribute('height', String(fmt(Math.abs(H)))); }
@@ -755,17 +995,17 @@ export function openSvgEditor(o: SvgEditorOpts) {
       const P = pen; const f = P.sp.n[0];
       if (f && P.sp.n.length > 2) { const fs = scr(...(Object.values(ap(ctm(L === live ? null : L), f.x, f.y)) as [number, number])); const r = stageRect(); if (Math.hypot(fs.x - (e.clientX - r.left), fs.y - (e.clientY - r.top)) < 9) { P.sp.closed = true; finishPen(); return; } }
       const a = nodeAt(l.x, l.y); P.sp.n.push(a); updPen();
-      drag(e, (qq) => { const k = local(snapP(qq), L); a.ox = k.x; a.oy = k.y; a.ix = 2 * a.x - k.x; a.iy = 2 * a.y - k.y; updPen(); });
+      drag(e, (qq) => { const k = local(snapPt(qq, Tg0), L); a.ox = k.x; a.oy = k.y; a.ix = 2 * a.x - k.x; a.iy = 2 * a.y - k.y; updPen(); });
       return;
     }
     if (tool === 'text') {
-      const t0 = hit && hit.tagName === 'text' ? hit : null;
-      const r = stageRect(); const inp = h('input.sve-text', { type: 'text', value: t0 ? t0.textContent || '' : '', placeholder: 'Type, Enter to place' }) as HTMLInputElement;
+      const rich = hit && isRich(hit) ? hit : null; const plain = hit && hit.tagName.toLowerCase() === 'text' ? hit : null;
+      if (rich || plain) { sel = [(rich || plain)!]; afterSel(); dock?.show('text'); return; }
+      const r = stageRect(); const inp = h('input.sve-text', { type: 'text', value: '', placeholder: 'Type, Enter to place' }) as HTMLInputElement;
       inp.style.left = e.clientX - r.left + 'px'; inp.style.top = e.clientY - r.top - 14 + 'px'; stage.append(inp); inp.focus(); setTimeout(() => inp.focus(), 0);
       const L = layer(); const l = local(qs, L); let fin0 = false;
       const fin = (ok: boolean) => { if (fin0) return; fin0 = true; const v = inp.value; inp.remove(); stage.focus(); if (!ok || !v.trim()) return; mark();
-        const el = t0 || addEl('text', { x: fmt(l.x), y: fmt(l.y) }, L); if (!t0) { setSt(el, 'font-size', opt.fontSize + 'px'); setSt(el, 'font-family', opt.font); if (opt.bold) setSt(el, 'font-weight', 'bold'); if (opt.italic) setSt(el, 'font-style', 'italic'); setSt(el, 'fill', opt.fillOn ? opt.fill : '#ffffff'); if (opt.strokeOn && opt.width) { setSt(el, 'stroke', opt.stroke); setSt(el, 'stroke-width', String(Math.min(opt.width, opt.fontSize / 12))); setSt(el, 'paint-order', 'stroke'); } }
-        el.textContent = v; sel = [el]; done(); afterSel(); };
+        const g = addEl('g', { transform: `translate(${fmt(l.x)} ${fmt(l.y)})` }, L); buildText(g, { ...nextText, text: v, runs: undefined }); sel = [g]; done(); afterSel(); dock?.show('text'); };
       inp.addEventListener('keydown', (ev) => { ev.stopPropagation(); if (ev.key === 'Enter') fin(true); if (ev.key === 'Escape') fin(false); }); inp.addEventListener('blur', () => fin(true));
       return;
     }
@@ -775,7 +1015,7 @@ export function openSvgEditor(o: SvgEditorOpts) {
       if (!e.shiftKey) { opt.fillOn = f !== 'none'; if (opt.fillOn && !f.startsWith('url')) opt.fill = toHex(f); }
       opt.strokeOn = s !== 'none'; if (opt.strokeOn) opt.stroke = toHex(s); opt.width = parseFloat(w) || opt.width;
       const tgt = sel.filter((x) => x !== src); if (tgt.length) { mark(); tgt.forEach((x) => { if (!e.shiftKey) setSt(x, 'fill', f); setSt(x, 'stroke', s); setSt(x, 'stroke-width', String(parseFloat(w) || 1)); }); done(); }
-      say(`Took ${e.shiftKey ? '' : 'fill ' + (opt.fillOn ? opt.fill : 'none') + ', '}stroke ${opt.strokeOn ? opt.stroke : 'none'}`); renderSide(); return;
+      say(`Took ${e.shiftKey ? '' : 'fill ' + (opt.fillOn ? opt.fill : 'none') + ', '}stroke ${opt.strokeOn ? opt.stroke : 'none'}`); renderPanels(); return;
     }
     if (tool === 'spray') {
       const src = docOrder(sel); if (!src.length) { say('Spray: select what to spray first'); return; } const b = bbox(src)!; const cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2; mark(); let n = 0; let s = Date.now() % 7919;
@@ -792,14 +1032,15 @@ export function openSvgEditor(o: SvgEditorOpts) {
       drag(e, (qq, ev) => { B.alt = ev.altKey; const i = regionAt(qq); if (i >= 0) B.trail.add(i); draw(); }, (_m, ev) => { const ids = [...B.trail]; B.trail.clear(); if (ids.length) builderApply(ids, ev.altKey || B.alt); else draw(); }, 0);
     }
   }
+  let penTg: SPt[] | null = null;
   function updPen() { if (!pen) return; const tmp: Spline = { closed: false, n: pen.sp.n.map((x) => ({ ...x })) }; if (hoverPt && tmp.n.length) { const l = local(hoverPt, pen.parent); tmp.n.push(nodeAt(l.x, l.y)); } straightHandles(tmp); pen.el.setAttribute('d', splinesToD([tmp])); draw(); }
   stage.addEventListener('pointerdown', down);
   stage.addEventListener('pointermove', (e) => {
     const q = toDoc(e.clientX, e.clientY); coords.textContent = `${fmt(q.x)}, ${fmt(q.y)}`;
-    if (pen && !e.buttons) { hoverPt = snapP(q); updPen(); }
+    if (pen && !e.buttons) { hoverPt = snapPt(q, penTg ||= opt.snap ? snapTargets([pen.el]) : null); updPen(); } else if (!e.buttons && guides.length && !pen) { guides = []; draw(); }
     if (builder && !e.buttons) { const i = regionAt(q); if (i !== builder.hover) { builder.hover = i; draw(); } }
   });
-  stage.addEventListener('dblclick', (e) => { if (tool === 'pen') { if (pen?.sp.n.length) pen.sp.n.pop(); finishPen(); return; } const hit = pickTop(e.target); if (tool === 'select' && hit) { if (hit.tagName === 'text') setTool('text'); else if (hit.tagName.toLowerCase() === 'g') { sel = Array.from(hit.children).filter(editable); afterSel(); } else { sel = [hit]; setTool('node'); } } });
+  stage.addEventListener('dblclick', (e) => { if (tool === 'pen') { if (pen?.sp.n.length) pen.sp.n.pop(); finishPen(); return; } const hit = pickTop(e.target); if (tool === 'select' && hit) { if (hit.tagName === 'text' || isRich(hit)) { sel = [hit]; setTool('text'); afterSel(); dock?.show('text'); } else if (hit.tagName.toLowerCase() === 'g') { sel = Array.from(hit.children).filter(editable); afterSel(); } else { sel = [hit]; setTool('node'); } } });
   stage.addEventListener('wheel', (e) => { e.preventDefault(); const r = stageRect(); if (e.ctrlKey || !e.shiftKey) zoomAt(Math.exp(-e.deltaY * (e.deltaMode ? 0.05 : 0.0015)), e.clientX - r.left, e.clientY - r.top); else { view.x -= e.deltaY; draw(); } }, { passive: false });
   stage.addEventListener('contextmenu', (e) => e.preventDefault());
 
@@ -815,7 +1056,7 @@ export function openSvgEditor(o: SvgEditorOpts) {
       else if (kl === 'c' && e.shiftKey) { const r = toPath(sel); if (r.changed) done(); } else if (kl === 'c' && e.altKey) outlineStroke();
       else if (kl === 'c') clip = docOrder(sel).map((x) => new XMLSerializer().serializeToString(x));
       else if (kl === 'x') { clip = docOrder(sel).map((x) => new XMLSerializer().serializeToString(x)); del(); }
-      else if (kl === 'v') { if (!clip.length) return; mark(); const L = layer(); sel = clip.map((t) => { const d = new DOMParser().parseFromString(`<svg xmlns="${NS}">${t}</svg>`, 'image/svg+xml'); const el = document.importNode(d.documentElement.firstElementChild!, true) as Element; el.removeAttribute('id'); L.appendChild(el); return el; }); done(); afterSel(); }
+      else if (kl === 'v') { if (!clip.length) return; mark(); const L = layer(); sel = clip.map((t) => { const d = new DOMParser().parseFromString(`<svg xmlns="${NS}">${t}</svg>`, 'image/svg+xml'); const el = document.importNode(d.documentElement.firstElementChild!, true) as Element; el.removeAttribute('id'); L.appendChild(el); fixClones(el); return el; }); done(); afterSel(); }
       else if (kl === 'g' && e.shiftKey) ungroup(); else if (kl === 'g') group();
       else if (kl === 'k' && e.shiftKey) breakApart(); else if (kl === 'k') combine();
       else if (k === '+' || k === '=') bool('union'); else if (k === '-') bool('diff'); else if (k === '*') bool('inter'); else if (k === '^') bool('xor'); else if (k === '/') division();
@@ -825,14 +1066,14 @@ export function openSvgEditor(o: SvgEditorOpts) {
     else if (k === 'Enter') { if (pen) finishPen(); else used = false; }
     else if (k === 'Escape') { if (pen) finishPen(false); else if (builder) { builder = null; setTool('select'); } else if (nodeSel.size) { nodeSel.clear(); draw(); } else if (sel.length) { sel = []; afterSel(); } else used = false; }
     else if (k === 'Insert') addMid();
-    else if (k.startsWith('Arrow')) { const st = (e.shiftKey ? 10 : 1) * (e.altKey ? 1 / view.z : opt.snap ? opt.grid : 1); const dx = k === 'ArrowLeft' ? -st : k === 'ArrowRight' ? st : 0, dy = k === 'ArrowUp' ? -st : k === 'ArrowDown' ? st : 0;
+    else if (k.startsWith('Arrow')) { const st = (e.shiftKey ? 10 : 1) * (e.altKey ? 1 / view.z : opt.snap && opt.gridOn ? opt.grid : 1); const dx = k === 'ArrowLeft' ? -st : k === 'ArrowRight' ? st : 0, dy = k === 'ArrowUp' ? -st : k === 'ArrowDown' ? st : 0;
       if (tool === 'node' && nodeSel.size) nodeEdit(() => eachSelNode((pe, _sp, a) => { const lm = inv(ctm(pe.el)); const d0 = ap(lm, 0, 0), d1 = ap(lm, dx, dy); const lx = d1.x - d0.x, ly = d1.y - d0.y; a.x += lx; a.y += ly; a.ix += lx; a.iy += ly; a.ox += lx; a.oy += ly; }));
       else changeSel((x) => xformEl(x, T(dx, dy), tf(x))); }
     else if (k === 'PageUp') order('up'); else if (k === 'PageDown') order('down'); else if (k === 'Home') order('top'); else if (k === 'End') order('bottom');
     else if (k === 'h' || k === 'H') flip(true); else if (k === 'v' || k === 'V') flip(false);
     else if (k === '[') rotSel(e.shiftKey ? -90 : -15); else if (k === ']') rotSel(e.shiftKey ? 90 : 15);
     else if (k === '5') fit(); else if (k === '3') zoomSel(); else if (k === '1') zoomAt(1 / view.z); else if (k === '+' || k === '=') zoomAt(1.25); else if (k === '-') zoomAt(0.8);
-    else if (k === '#') { opt.gridOn = !opt.gridOn; renderTop(); draw(); } else if (k === '%') { opt.snap = !opt.snap; renderTop(); }
+    else if (k === '#') { opt.gridOn = !opt.gridOn; renderTop(); draw(); } else if (k === '%') { opt.snap = !opt.snap; renderTop(); say(opt.snap ? 'Snapping on' : 'Snapping off'); }
     else { const t = TOOLS.find(([, kk]) => kk.toLowerCase() === k.toLowerCase()); if (t) setTool(t[0]); else used = false; }
     if (used) { e.preventDefault(); e.stopPropagation(); }
   }
@@ -846,12 +1087,17 @@ export function openSvgEditor(o: SvgEditorOpts) {
     h('button.btn.primary', { type: 'button', text: 'Done', title: 'Apply and close (Ctrl+Enter)', onclick: () => { apply(); close(); } }));
   const bgRow = bgSwatches(() => stageBg, (b) => { stageBg = b; try { localStorage.setItem(STAGE_BG, b); } catch { /* */ } applyStageBg(); }, { compact: true });
   stage.append(bgRow);
-  win.append(head, topBar, h('div.sve-body', {}, toolsEl, h('div.sve-mid', {}, ctx, stage), side), foot);
+  const leftCol = h('div.sve-dcol.sve-coll'), rightCol = h('div.sve-dcol.sve-colr'), floatsEl = h('div.sve-floats');
+  win.append(head, topBar, h('div.sve-body', {}, toolsEl, leftCol, h('div.sve-mid', {}, ctx, stage), rightCol), foot, floatsEl);
   back.append(win); document.body.append(back);
+  // the panels: dock them anywhere (left, right, as tabs) or float them, like Painter's
+  dock = createMiniDock({ left: leftCol, right: rightCol, floats: floatsEl, key: 'sp.sve.dock', panels: PANELS.map((p) => ({ id: p.id, title: p.title, icon: p.icon, el: pEl[p.id] })), changed: () => draw(),
+    def: () => ({ left: { w: 260, groups: [{ tabs: ['layers'], active: 'layers', size: 1 }] }, right: { w: 300, groups: [{ tabs: ['style', 'text'], active: 'style', size: 0.46 }, { tabs: ['path', 'corners'], active: 'path', size: 0.3 }, { tabs: ['align', 'repeat'], active: 'align', size: 0.24 }] }, floats: [] }) });
+  requestAnimationFrame(() => requestAnimationFrame(fit));
   let armed = 0;
   function apply() { const t = serialize(); applied = t; o.apply(t); say('Applied to the node'); }
   function cancel() { if (serialize() !== applied && Date.now() - armed > 3000) { armed = Date.now(); cancelBtn.textContent = 'Discard changes?'; cancelBtn.classList.add('danger'); setTimeout(() => { cancelBtn.textContent = 'Cancel'; cancelBtn.classList.remove('danger'); }, 3000); return; } close(); }
-  function close() { try { localStorage.setItem('sp.sve.opt', JSON.stringify(opt)); localStorage.setItem('sp.sve.secs', JSON.stringify(openSecs)); } catch { /* */ } back.remove(); window.removeEventListener('keydown', key, true); window.removeEventListener('keydown', winKeys, true); window.removeEventListener('keyup', keyUp, true); ro.disconnect(); openWin = null; }
+  function close() { try { localStorage.setItem('sp.sve.opt', JSON.stringify(opt)); } catch { /* */ } back.remove(); document.querySelector('.sve-pop')?.remove(); window.removeEventListener('keydown', key, true); window.removeEventListener('keydown', winKeys, true); window.removeEventListener('keyup', keyUp, true); ro.disconnect(); openWin = null; }
   const winKeys = (e: KeyboardEvent) => { if (!win.isConnected || document.querySelector('.cw-back')) return; if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); e.stopPropagation(); apply(); } else if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); apply(); close(); } };
   window.addEventListener('keydown', winKeys, true); window.addEventListener('keydown', key, true); window.addEventListener('keyup', keyUp, true);
   // drag the window by its title
@@ -860,7 +1106,7 @@ export function openSvgEditor(o: SvgEditorOpts) {
     const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); }; window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up); });
   const ro = new ResizeObserver(() => draw()); ro.observe(stage);
   openWin = { focus: () => stage.focus() };
-  applyStageBg(); load(o.text); renderTools(); renderTop(); renderCtx(); renderSide(); stage.dataset.tool = tool; refreshWrap();
+  applyStageBg(); load(o.text); renderTools(); renderTop(); renderCtx(); renderPanels(); stage.dataset.tool = tool; refreshWrap();
   requestAnimationFrame(() => { fit(); stage.focus(); });
   say('Wheel zooms, middle drag or Space + drag pans. S select, N nodes, R E * I shapes, B pen, P pencil, C calligraphy, T text, A spray, D dropper, M shape builder');
   // test hooks

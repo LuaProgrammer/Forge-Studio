@@ -401,7 +401,7 @@ ${SHAPE_GLSL}    vec2 rot(vec2 v, float a){ float c = cos(a), s = sin(a); return
           if(uPattern < 0.5 && uNIn > 0.5){
             float idx = uDist < 0.5 ? floor(hash12(key + 61.3)*uNIn) : uDist < 1.5 ? mod(key.x + key.y*cnt.x, uNIn) : (uHasDistM > 0.5 ? floor(texture2D(uMDist, c01).r*uNIn*0.9999) : 0.0);
             if(max(abs(l.x), abs(l.y)) > 1.0) continue;
-            vec4 pc = pin(clamp(idx, 0.0, uNIn - 1.0), vec2(l.x, -l.y)*0.5 + 0.5); t = lum(pc); tc = uColor > 0.5 ? pc.rgb : vec3(t);
+            vec4 pc = pin(clamp(idx, 0.0, uNIn - 1.0), l*0.5 + 0.5); t = lum(pc); tc = uColor > 0.5 ? pc.rgb : vec3(t);
           } else { t = shape(uPattern < 0.5 ? 1.0 : uPattern, l, uSpec); tc = vec3(t); }
           if(t <= 0.0) continue;
           // luminance: random, by number, by scale; the sampler's color mode
