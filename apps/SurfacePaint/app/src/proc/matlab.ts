@@ -13,7 +13,7 @@ import * as THREE from 'three';
 import { LightRig, studioEnv, loadEnv, cachedEnv, applyTone, LIGHT_DEFAULTS, type EnvInfo } from '../gl/lighting';
 import { S, type Bg2D } from '../core/state';
 import { bgSwatches } from '../ui/bg2d';
-import { previewGeometry, previewTiling, ensurePreviewModel, previewOptions } from '../library/previewmodels';
+import { previewGeometry, previewTiling, ensurePreviewModel, previewModelsOnly, sameModel } from '../library/previewmodels';
 import { h, bus, esc } from '../util';
 import { icon } from '../ui/icons';
 import { toast } from '../ui/toast';
@@ -410,8 +410,8 @@ function renderTop() {
   const sizeSel = h('select.sel', { title: 'The size it is built and exported at (it builds a 512 preview while you drag)' }, ...[512, 1024, 2048, 4096].map((n) => h('option', { value: n, text: n >= 1024 ? n / 1024 + 'K' : String(n), selected: d.size === n ? '' : undefined }))) as HTMLSelectElement;
   sizeSel.addEventListener('change', () => { touch(); d.size = +sizeSel.value; changed(); });
   const shapes: { v: Shape; l: string }[] = [{ v: 'cloth', l: 'Cloth' }, { v: 'sphere', l: 'Sphere' }, { v: 'cube', l: 'Cube' }, { v: 'cylinder', l: 'Cylinder' }, { v: 'plane', l: 'Plane' },
-    ...previewOptions().filter((o) => o.v !== 'sphere').map((o) => ({ v: o.v, l: o.l }))];
-  const shapeSel = h('select.sel', { title: 'Preview shape (your models are added in Assets › right-click › Preview model › Add a model…)' }, ...shapes.map((s) => h('option', { value: s.v, text: s.l, selected: ML.shape === s.v ? '' : undefined }))) as HTMLSelectElement;
+    ...previewModelsOnly().map((o) => ({ v: o.v, l: o.l }))];
+  const shapeSel = h('select.sel', { title: 'Preview shape (your models are added in Assets › right-click › Preview model › Add a model…)' }, ...shapes.map((s) => h('option', { value: s.v, text: s.l, selected: sameModel(ML.shape, s.v) ? '' : undefined }))) as HTMLSelectElement;
   shapeSel.addEventListener('change', () => void setShape(shapeSel.value));
   const envSel = h('select.sel', { title: 'The light around the preview: a room, or a sky from your Library' }, h('option', { value: 'room', text: 'Room light', selected: ML.env === 'room' ? '' : undefined }),
     ...(library.index?.hdris || []).map((x) => h('option', { value: x.id, text: x.name, selected: ML.env === x.id ? '' : undefined }))) as HTMLSelectElement;
@@ -1598,7 +1598,16 @@ async function saveToLibrary_() {
   for (const el of [nameIn, descIn, tagsIn]) el.addEventListener('keydown', (e: any) => { if (e.key !== 'Enter' && e.key !== 'Escape') e.stopPropagation(); });
   let fav = first ? assetMeta(first.id).fav : false; let size = d.size; let dropOld = false;
   const state = h('p.note.sv-state'); const oldRow = h('div');
+  // save under a name (new, or replacing the same name), or update one of your materials in place
+  let mode = 'name' as 'name' | 'update'; const list = mine().sort((a, b) => a.name.localeCompare(b.name)); let target: any = was || first || list[0] || null;
+  const targetSel = h('select.sel', { 'aria-label': 'Material to update' }, ...list.map((m) => h('option', { value: m.id, text: `${m.name} · ${m.stack.graph ? 'Material Graph' : 'Material Lab'}`, selected: m === target ? '' : undefined }))) as HTMLSelectElement;
+  targetSel.addEventListener('change', () => { target = list.find((m) => m.id === targetSel.value) || null; if (target) { const mt = assetMeta(target.id); tagsIn.value = mt.tags.join(', '); fav = mt.fav; if (!descIn.value.trim()) descIn.value = target.stack?.desc || ''; } upd(); });
+  const nameField = h('label.field', {}, h('span', { text: 'Name' }), nameIn); const targetField = h('label.field', {}, h('span', { text: 'Material to update' }), targetSel);
+  const modeBtn = (m: typeof mode, label: string, title: string) => h('button.btn.small' + (mode === m ? '.on' : ''), { type: 'button', text: label, title, 'aria-pressed': String(mode === m), onclick: () => { mode = m; modeRow.querySelectorAll('button').forEach((b, i) => { const on = (i === 0) === (m === 'name'); b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }); upd(); } });
+  const modeRow = h('div.row.sv-mode', {}, modeBtn('name', 'Save by name', 'A new material, or the one with the same name replaced'), list.length ? modeBtn('update', 'Update an existing material', 'Pick one of your materials and overwrite it with this one (its name stays)') : null);
   const upd = () => {
+    nameField.hidden = mode === 'update'; targetField.hidden = mode !== 'update';
+    if (mode === 'update') { state.className = 'note sv-state ' + (target ? 'warn-t' : 'warn-t'); state.innerHTML = target ? `Updates <b>${esc(target.name)}</b> in your Library with this material (made in ${target.stack.graph ? 'the Material Graph Editor' : 'Material Lab'}). Its name stays.` : 'Pick a material.'; oldRow.replaceChildren(); dropOld = false; return; }
     const n = clean(nameIn.value); const hit = n ? find(n) : null; const renamed = !!was && !!n && was.name.trim().toLowerCase() !== n.toLowerCase();
     state.className = 'note sv-state ' + (!n ? 'warn-t' : hit ? 'warn-t' : 'ok-t');
     state.innerHTML = !n ? 'Give it a name.' : hit ? `Replaces <b>${esc(hit.name)}</b> in your Library (made in ${hit.stack.graph ? 'the Material Graph Editor' : 'Material Lab'}).` : `A new material in your Library, under <b>Custom imports</b>.`;
@@ -1610,7 +1619,7 @@ async function saveToLibrary_() {
   const G = graph ? graphLayer()?.p.graph as GraphDoc | undefined : undefined; const nx = (d.exposed || []).length;
   const body = h('div.form.sv-form', {},
     h('div.sv-top', {}, pic, h('div.sv-main', {},
-      h('label.field', {}, h('span', { text: 'Name' }), nameIn), state,
+      modeRow, nameField, targetField, state,
       h('p.note.dim', { text: `${where} · ${graph ? (G?.nodes.length ?? 0) + ' nodes' : d.layers.length + ' layers'} · ${nx ? nx + (nx === 1 ? ' parameter' : ' parameters') : 'no parameters'}` }))),
     h('label.field', {}, h('span', { text: 'Description' }), descIn),
     h('label.field', {}, h('span', { text: 'Tags (separated by commas)' }), tagsIn),
@@ -1619,17 +1628,18 @@ async function saveToLibrary_() {
     oldRow);
   const ok = await modal('Save to Library', body, [{ label: 'Cancel', value: false }, { label: 'Save', value: true, primary: true }], { width: 520, onOpen: (r) => setTimeout(() => { r.querySelector<HTMLInputElement>('input.txt')?.select(); }, 0) });
   if (!ok) return;
-  const name = clean(nameIn.value); if (!name) { toast('The material needs a name', 'bad'); return; }
+  const updating = mode === 'update' && target; const name = updating ? target.name : clean(nameIn.value); if (!name) { toast('The material needs a name', 'bad'); return; }
   const desc = descIn.value.trim();
   if (name !== d.name || desc !== (d.desc || '') || size !== d.size) { touch(); d.name = name; if (desc) d.desc = desc; else delete d.desc; d.size = size; changed(); renderTop(); }
   try {
     const r = await api.saveSmart(name, { kind: 'smart-material', version: 1, name, description: desc || 'Made in ' + (graph ? 'the ' : '') + where, materialStack: true, stack: d, layers: [] });
+    if (updating && target.stackPath && target.stackPath !== r.path) { try { await api.deleteAsset(target.stackPath); } catch (e) { console.warn('replace old', e); } }
     if (dropOld && was?.stackPath) { try { await api.deleteAsset(was.stackPath); setAssetMeta(was.id, { fav: false, tags: [] }); } catch (e) { console.warn('remove old', e); } }
     ML.savedName = name; ML.dirty = false; saveDraft(); bus.emit('project');
     await loadLibrary(true);
     const it = find(name); setAssetMeta(it?.id || 'mat:stack/' + r.path, { fav, tags: tagsIn.value.split(',') });
     bus.emit('library');
-    toast(`Saved “${name}” to your Library: it is with the materials (Custom imports)`, 'ok');
+    toast(updating ? `Updated “${name}” in your Library` : `Saved “${name}” to your Library: it is with the materials (Custom imports)`, 'ok');
   } catch (err: any) { toast('Could not save: ' + err.message, 'bad'); }
 }
 // ---------------------------------------------------------------- material files (.sfp with material.json)

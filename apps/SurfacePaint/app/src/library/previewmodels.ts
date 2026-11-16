@@ -89,6 +89,16 @@ export function previewOptions(): { v: PreviewModel; l: string }[] {
   }
   return [...out, ...userModels.map((m) => ({ v: 'custom:' + m.rel, l: m.name }))];
 }
+/** Models only (no camera choices): each sample and project once, for previews that turn their own camera
+ *  (Material Lab / Graph's shape list). The kind carries the first camera; `sameModel` matches any of its cameras. */
+export function previewModelsOnly(): { v: PreviewModel; l: string }[] {
+  const out: { v: PreviewModel; l: string }[] = [{ v: MASCOT, l: 'Preview mascot' }]; const seen = new Set<string>();
+  for (const o of previewOptions()) { const sm = sampleOf(o.v); if (!sm) { if (o.v.startsWith('custom:')) out.push(o); continue; }
+    const k = (sm.project ? 'p:' : 's:') + sm.rel; if (seen.has(k)) continue; seen.add(k);
+    out.push({ v: o.v, l: sm.project ? baseName(sm.rel) : samples.find((x) => x.rel === sm.rel)?.name || baseName(sm.rel) }); }
+  return out;
+}
+export const sameModel = (a: string, b: string) => { if (a === b) return true; const x = sampleOf(a as PreviewModel), y = sampleOf(b as PreviewModel); return !!x && !!y && x.project === y.project && x.rel === y.rel; };
 export const modelLabel = (kind: PreviewModel) => previewOptions().find((o) => o.v === kind)?.l || 'Sphere';
 const builtinMascotRel = () => SAMPLES_DIR + '/' + BRAND.thumbnailSample;
 
