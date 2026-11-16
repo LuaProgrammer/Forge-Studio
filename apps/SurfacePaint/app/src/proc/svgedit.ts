@@ -19,7 +19,7 @@ import { icon } from '../ui/icons';
 import { createMiniDock } from '../ui/minidock';
 import { textControls } from '../decals/decalpanel';
 import { type TextStyle, defaultText, charStyles } from '../decals/decals';
-import { type Spline, type SNode, svgSplines } from './splines';
+import { type Spline, type SNode, svgSplines, traceLoops } from './splines';
 import { parseSvg, viewBoxOf, parseTransform, shapeToD, SAMPLE_SVG, prettySvg } from './svgdoc';
 import { type MPoly, type Ring, type Poly, elementSplines, splinePts, fillArea, polysToD, union, inter, diff, xor, planarRegions, inPoly, strokeArea, dashes, offsetArea, simplifyPts, smoothPathD, roughPts, roundCorners, cornerInfo, maxRadius, mpArea, type Brush, BRUSHES, brushStroke, svgMotif } from './svgops';
 
@@ -660,6 +660,25 @@ export function openSvgEditor(o: SvgEditorOpts) {
   }
   /** Keep companions on their element while it is dragged (only the transform). */
   function followBrushes() { for (const c of Array.from(live.querySelectorAll('[data-sp-brushfor]'))) { const o = c.previousElementSibling; if (!o) continue; const t = o.getAttribute('transform'); if ((c.getAttribute('transform') || null) !== t) { if (t) c.setAttribute('transform', t); else c.removeAttribute('transform'); } } }
+  const ringArea = (r: Ring) => { let a = 0; for (let i = 0, j = r.length - 1; i < r.length; j = i++) a += (r[j][0] - r[i][0]) * (r[j][1] + r[i][1]); return Math.abs(a / 2); };
+  /** The browser draws the SVG (256 px) and its outline is traced: shapes the vector reader misses still come through. */
+  async function rasterMotif(text: string): Promise<{ rings: Ring[]; aspect: number } | null> {
+    try {
+      let t = text.trim(); if (!/<svg[\s>]/i.test(t)) t = `<svg xmlns="${NS}"><path d="${t.replace(/"/g, '')}"/></svg>`;
+      const d = new DOMParser().parseFromString(t.slice(t.search(/<svg[\s>]/i)), 'image/svg+xml'); if (d.querySelector('parsererror')) return null;
+      const r = d.documentElement; if (!r.getAttribute('xmlns')) r.setAttribute('xmlns', NS);
+      const vb = (r.getAttribute('viewBox') || '').split(/[\s,]+/).map(Number); const bw = vb.length === 4 && vb[2] > 0 ? vb[2] : parseFloat(r.getAttribute('width') || '') || 300, bh = vb.length === 4 && vb[3] > 0 ? vb[3] : parseFloat(r.getAttribute('height') || '') || 150;
+      const S = 256 / Math.max(bw, bh), W = Math.max(8, Math.round(bw * S)), H = Math.max(8, Math.round(bh * S)); r.setAttribute('width', String(W)); r.setAttribute('height', String(H));
+      const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(d)], { type: 'image/svg+xml' }));
+      const img = new Image(); await new Promise<void>((ok, no) => { img.onload = () => ok(); img.onerror = () => no(); img.src = url; }); URL.revokeObjectURL(url);
+      const P = 2, cw = W + 2 * P, ch = H + 2 * P; const cv = document.createElement('canvas'); cv.width = cw; cv.height = ch; const c = cv.getContext('2d')!; c.drawImage(img, P, P, W, H);
+      const px = c.getImageData(0, 0, cw, ch).data; const g = new Float32Array(cw * ch); for (let i = 0; i < g.length; i++) g[i] = px[i * 4 + 3] / 255;
+      const loops = traceLoops(g, cw, ch, 0.5, 0.6).map((l) => l.map((q) => ({ x: q.x * cw, y: (1 - q.y) * ch }))); if (!loops.length) return null;   // traceLoops gives 0…1, y up
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const l of loops) for (const p of l) { x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x); y1 = Math.max(y1, p.y); }
+      const w = Math.max(x1 - x0, 1e-3), hh = Math.max(y1 - y0, 1e-3);
+      return { rings: loops.map((l) => l.map((p) => [(p.x - x0) / w, (p.y - y0) / hh] as [number, number])).filter((q) => q.length > 2), aspect: w / hh };
+    } catch { return null; }
+  }
   /** Draw your own brush: a width profile (drag across the band) or a motif (draw shapes in the box). */
   /** The selection as a standalone SVG document (each object placed where it is on the page). */
   function selectionSvg(list = docOrder(sel)): string {
@@ -675,12 +694,12 @@ export function openSvgEditor(o: SvgEditorOpts) {
   const svgIn = (t: string) => { if (!t) return ''; const i = t.search(/<svg[\s>]/i); if (i >= 0) { const j = t.lastIndexOf('</svg>'); return j > i ? t.slice(i, j + 6) : t.slice(i); } return /^\s*[mM][\s\d.,-]/.test(t) ? t.trim() : ''; };
   async function fromTransfer(d: DataTransfer | null): Promise<string> {
     if (!d) return '';
-    for (const ty of ['image/svg+xml', 'text/html', 'text/plain']) { const v = svgIn(d.getData(ty)); if (v) return v; }
+    for (const ty of ['text/plain', 'image/svg+xml', 'text/html']) { const v = svgIn(d.getData(ty)); if (v) return v; }
     for (const f of Array.from(d.files || [])) if (/svg/.test(f.type) || /\.svg$/i.test(f.name)) return svgIn(await f.text());
     return '';
   }
   async function readClipboardSvg(): Promise<string> {
-    try { const items = await (navigator.clipboard as any).read(); for (const it of items) for (const ty of ['image/svg+xml', 'text/html', 'text/plain']) if (it.types.includes(ty)) { const v = svgIn(await (await it.getType(ty)).text()); if (v) return v; } } catch { /* not allowed or not supported */ }
+    try { const items = await (navigator.clipboard as any).read(); for (const it of items) for (const ty of ['text/plain', 'image/svg+xml', 'text/html']) if (it.types.includes(ty)) { const v = svgIn(await (await it.getType(ty)).text()); if (v) return v; } } catch { /* not allowed or not supported */ }
     try { const v = svgIn(await navigator.clipboard.readText()); if (v) return v; } catch { /* */ }
     return clipSvg;
   }
@@ -728,8 +747,13 @@ export function openSvgEditor(o: SvgEditorOpts) {
     };
     const mine = (): Brush => (mode === 'profile' ? { kind: 'profile', name: 'Drawn width', prof: profL.map((v) => +v.toFixed(3)) } : { kind: 'pattern', name: 'Drawn pattern', motif: motifOf(), aspect, gap });
     /** An SVG (document or path data) as a new piece. */
-    function addSvg(text: string) {
-      const m = svgMotif(text); if (!m) { say('No shapes found in what was pasted: copy shapes (or SVG code) and try again'); return false; }
+    async function addSvg(text: string) {
+      (window as any).__sveLastPaste = text;
+      // the vector reading keeps exact curves; the browser's own picture (traced) checks it: when the vector one covers
+      // much less than what the browser draws (shapes it does not read: text, images, odd markup), the traced one wins
+      let m = svgMotif(text); const cover = (q: typeof m) => (q ? q.rings.reduce((a, r) => a + ringArea(r), 0) : 0); const lit = (q: typeof m) => cover(q) > 0.01;
+      const r = await rasterMotif(text); if (lit(r) && (!lit(m) || cover(m) < cover(r) * 0.5)) m = r;
+      if (!m || !lit(m)) { say('No shapes found in what was pasted: copy shapes (or SVG code) and try again'); return false; }
       mode = 'pattern'; const rings = m.rings;
       if (!items.length) { aspect = Math.max(0.2, Math.min(6, m.aspect)); items.push({ rings, cx: aspect / 2, cy: 0, w: aspect, h: 1, rot: 0 }); }
       else { const hh = 0.7; items.push({ rings, cx: aspect / 2, cy: 0, w: m.aspect * hh, h: hh, rot: 0 }); }
@@ -803,7 +827,7 @@ export function openSvgEditor(o: SvgEditorOpts) {
       if (!inField && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') { dupPiece(); e.preventDefault(); }
       if (e.key === 'Escape') { if (pick >= 0) { pick = -1; paint(); } else close(); } e.stopPropagation(); });
     win.append(pad); drawTabs(); paint(); pad.focus();
-    return { addSvg, items: () => items, pick: (i: number) => { pick = i; paint(); } };
+    return { addSvg, rasterMotif, items: () => items, pick: (i: number) => { pick = i; paint(); } };
   }
   const closeRingX2 = (r: [number, number][]): Ring => (r.length && (r[0][0] !== r[r.length - 1][0] || r[0][1] !== r[r.length - 1][1]) ? [...r, r[0]] : r);
   function textPanel(): (HTMLElement | null)[] {
