@@ -55,10 +55,13 @@ export function polyQuad(pts: PPt[], closed: boolean, smoothAdd = 0): Spline {
     const s = Math.max(0, Math.min(1, (p.s ?? 1) + smoothAdd));
     if (!inner || s < 1e-4) { out.push(node(p.x, p.y, p.h ?? 1, p.t ?? 0.05)); continue; }
     const A = lerp(p, at(i - 1), 0.5 * s), B = lerp(p, at(i + 1), 0.5 * s);
-    // quadratic A → B with control p, as a cubic
-    A.ox = A.x + (2 / 3) * (p.x - A.x); A.oy = A.y + (2 / 3) * (p.y - A.y);
-    B.ix = B.x + (2 / 3) * (p.x - B.x); B.iy = B.y + (2 / 3) * (p.y - B.y);
-    out.push(A, B);
+    // quadratic A → B with control p, split in two cubics at its middle M, which carries the point's own height and
+    // thickness (so a point's height is reached on the curve, not only blended between the half-way anchors)
+    const M = node(0.25 * A.x + 0.5 * p.x + 0.25 * B.x, 0.25 * A.y + 0.5 * p.y + 0.25 * B.y, p.h ?? 1, p.t ?? 0.05);
+    const q1x = (A.x + p.x) / 2, q1y = (A.y + p.y) / 2, q2x = (p.x + B.x) / 2, q2y = (p.y + B.y) / 2;
+    A.ox = A.x + (2 / 3) * (q1x - A.x); A.oy = A.y + (2 / 3) * (q1y - A.y); M.ix = M.x + (2 / 3) * (q1x - M.x); M.iy = M.y + (2 / 3) * (q1y - M.y);
+    M.ox = M.x + (2 / 3) * (q2x - M.x); M.oy = M.y + (2 / 3) * (q2y - M.y); B.ix = B.x + (2 / 3) * (q2x - B.x); B.iy = B.y + (2 / 3) * (q2y - B.y);
+    out.push(A, M, B);
   }
   // drop anchors on top of each other (smoothness 0 next to each other, or the closing point)
   const n: SNode[] = [];

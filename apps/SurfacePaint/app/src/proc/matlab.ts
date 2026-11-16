@@ -671,6 +671,33 @@ export const GRAPH_TEMPLATES: { id: string; name: string; desc: string; make: ()
     const v = newNode(g, 'value', 480, 300, { v: 0.85 }); const o = newNode(g, 'output', 740, 60);
     g.links.push({ from: c.id, to: b.id, in: 'a' }, { from: k.id, to: b.id, in: 'b' }, { from: b.id, to: gm.id, in: 'a' }, { from: gm.id, to: o.id, in: 'color' }, { from: b.id, to: o.id, in: 'height' }, { from: v.id, to: o.id, in: 'rough' });
   }) },
+  { id: 'fabric', name: 'Woven fabric (splines)', desc: 'A plain weave from splines: indigo warp and cream weft threads (Spline Drawn, over and under from their point heights) laid out as yarn by Spline Mappers, the top thread chosen by Height blend', make: () => graphDoc('Woven fabric', (g) => {
+    // 8 threads each way; a thread rises over every other crossing (the point heights), its neighbor the other way
+    const N = 8, at = (c: number) => +((c + 0.5) / N).toFixed(4);
+    const over = (c: number, k: number) => (((c + k) % 2) + 2) % 2 === 0;
+    const weft = Array.from({ length: N }, (_, k) => Array.from({ length: N + 2 }, (_, j) => { const c = j - 1; return { x: at(c), y: at(k), h: over(c, k) ? 1 : 0.2 }; }));
+    const warp = Array.from({ length: N }, (_, c) => Array.from({ length: N + 2 }, (_, j) => { const k = j - 1; return { x: at(c), y: at(k), h: over(c, k) ? 0.2 : 1 }; }));
+    const wf = newNode(g, 'spldraw', 0, -140, { strokes: weft, t: 0.048, smooth: 1, prevPts: false }); wf.name = 'Weft threads';
+    const wp = newNode(g, 'spldraw', 0, 220, { strokes: warp, t: 0.048, smooth: 1, prevPts: false }); wp.name = 'Warp threads';
+    // the yarn's twist: diagonal lines along each thread
+    const ply = newNode(g, 'crosshatch', 0, 40, { count: 3, n: 1, size: 0.55, soft: 0.9, rnd: 0.25 });
+    const map = (y: number) => newNode(g, 'splmapg', 260, y, { out: 1, shape: 1, thMode: 1, thMul: 1, cylK: 0.3, splK: 0.62, inK: 0.04, segs: 96, ux: 1 });
+    const mw = map(-140), mp = map(220);
+    const top = newNode(g, 'hblend', 520, 40, { off: 0.5, con: 1 });              // the higher thread wins
+    const mask = newNode(g, 'hblend', 520, 260, { off: 0.5, con: 0.85, out: 1 });   // where the weft is on top
+    const fuzz = newNode(g, 'fibers4', 520, -200, { count: 28, size: 0.12, soft: 0.6 });
+    const hgt = newNode(g, 'blend', 760, 40, { mode: 2, amount: 0.06 });          // a little fuzz on the yarn
+    const indigo = newNode(g, 'gradmap', 760, 300, { stops: [[0, '#0c1424'], [0.55, '#1f3558'], [1, '#4d6f9c']] });
+    const cream = newNode(g, 'gradmap', 760, 520, { stops: [[0, '#2a2620'], [0.55, '#9b9180'], [1, '#e2dccb']] });
+    const col = newNode(g, 'blend', 1000, 380, { mode: 0, amount: 1 });
+    const rough = newNode(g, 'levels', 1000, 120, { outLo: 0.95, outHi: 0.72 });
+    const o = newNode(g, 'output', 1240, 160);
+    g.links.push({ from: wf.id, to: mw.id, in: 's' }, { from: wp.id, to: mp.id, in: 's' }, { from: ply.id, to: mw.id, in: 'hm' }, { from: ply.id, to: mp.id, in: 'hm' },
+      { from: mw.id, to: top.id, in: 'a' }, { from: mp.id, to: top.id, in: 'b' }, { from: mw.id, to: mask.id, in: 'a' }, { from: mp.id, to: mask.id, in: 'b' },
+      { from: top.id, to: hgt.id, in: 'a' }, { from: fuzz.id, to: hgt.id, in: 'b' },
+      { from: mp.id, to: indigo.id, in: 'a' }, { from: mw.id, to: cream.id, in: 'a' }, { from: indigo.id, to: col.id, in: 'a' }, { from: cream.id, to: col.id, in: 'b' }, { from: mask.id, to: col.id, in: 'm' },
+      { from: hgt.id, to: rough.id, in: 'a' }, { from: col.id, to: o.id, in: 'color' }, { from: hgt.id, to: o.id, in: 'height' }, { from: rough.id, to: o.id, in: 'rough' });
+  }) },
   { id: 'rust', name: 'Rusty metal', desc: 'Grunge decides where rust eats the bare metal: color, metallic and roughness from one mask', make: () => graphDoc('Rusty metal', (g) => {
     const n = newNode(g, 'gen', 0, 60, { gen: { id: 'grunge', p: {} } }); const m = newNode(g, 'levels', 220, 60, { lo: 0.35, hi: 0.65 });
     const metal = newNode(g, 'color', 220, -220, { c: '#b9bcc0' }); const rust = newNode(g, 'gen', 0, -220, { gen: { id: 'clouds', p: {} } });
