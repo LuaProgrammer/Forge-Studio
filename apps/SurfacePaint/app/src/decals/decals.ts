@@ -4,18 +4,19 @@
 // the surface like a sticker: coordinates are grown over the mesh from the decal center) and 2D (a rectangle
 // in the UV square, placed in the 2D view). Text can also run along a path.
 import * as THREE from 'three';
-import { S, PaintLayer, PathStroke, Ch, PAINT_CH, BrushMaterial, allLayers, Layer, MaskEffect, activeLayer, activeEffect } from '../core/state';
+import { S, PaintLayer, PathStroke, Ch, PAINT_CH, BrushMaterial, allLayers, Layer, MaskEffect, activeLayer, activeEffect, findLayer, decalPaintHook } from '../core/state';
 import { RES, layerRT, uvMesh, depthScene, depthMesh, requestRender } from '../core/core';
 import { makeRT, pass, renderUV, renderer, RT, FLOAT_OK, HF } from '../gl/gpu';
 import { matDecal, matDecalApply, matDecalBump, matDepth, matCommit, HIDE_U } from '../gl/shaders';
 import { M, ensureAdjacency } from '../core/model';
 import { getTex } from '../core/textures';
 import { chValue, pathCurve } from '../painting/stroke';
-import { fillRT, copyInto, newPaintLayer, insertLayer, deleteLayer } from '../layers/layers';
+import { fillRT, copyInto, newPaintLayer, insertLayer, deleteLayer, multiHooks } from '../layers/layers';
 import { decalHooks, decalHooks2, pathHooks2, schedulePaths } from '../paths/paths';
 import { drawStrip } from '../paths/pathstrip';
 import { pushHistory, structEntry, beginGroup, endGroup } from '../core/history';
 import { bus, uid } from '../util';
+import { toast } from '../ui/toast';
 import { ensureFont, fontReady } from '../core/fonts';
 
 export interface TextStyle {
@@ -23,6 +24,8 @@ export interface TextStyle {
   outline: number; outlineColor: string; spacing: number; lineHeight: number; align: 'left' | 'center' | 'right'; arc: number;
   offset?: number; flip?: boolean;   // text on a path: shift along it, and which side it reads from
   size?: number; fit?: boolean;      // text on a path: letter height (% of the model's size), and kept within the path's length
+  /** rich text and effects */
+  runs?: TextRun[]; shadow?: TextShadow; glow?: TextGlow; grad?: TextGrad;
 }
 export interface DecalSrc { kind: 'image' | 'text'; url?: string; rel?: string; embedKey?: string; name?: string; useAlpha?: boolean; text?: TextStyle;
   /** an SVG decal: its vector text and swapped colors (the url is its drawn picture) */ svg?: { text: string; colors: Record<string, string> } }
@@ -107,46 +110,104 @@ export const DEC0 = { ...DEC.def };
 
 // ---------------------------------------------------------------- pictures
 const textCache = new Map<string, { tex: THREE.CanvasTexture; aspect: number; fallback: boolean }>();
-/** Draw a text style onto a canvas (several lines, outline, letter spacing, bent along an arc). */
+/** Rich text: a style for the characters s … e−1 of the text (on top of the decal's own color, bold, italic). */
+export interface TextRun { s: number; e: number; color?: string; bold?: boolean; italic?: boolean; under?: boolean }
+export interface TextShadow { on: boolean; color: string; dist: number; angle: number; blur: number; opacity: number }
+export interface TextGlow { on: boolean; color: string; size: number; strength: number }
+export interface TextGrad { on: boolean; from: string; to: string; angle: number }
+export type CharStyle = { color?: string; bold?: boolean; italic?: boolean; under?: boolean };
+/** Per character styles from the runs (later runs win). */
+export function charStyles(st: TextStyle): CharStyle[] {
+  const n = st.text.length; const out: CharStyle[] = Array.from({ length: n }, () => ({}));
+  for (const r of st.runs || []) for (let i = Math.max(0, r.s); i < Math.min(n, r.e); i++) { const o = out[i]; if (r.color !== undefined) o.color = r.color; if (r.bold !== undefined) o.bold = r.bold; if (r.italic !== undefined) o.italic = r.italic; if (r.under !== undefined) o.under = r.under; }
+  return out;
+}
+/** Per character styles back into as few runs as possible. */
+export function toRuns(cs: CharStyle[]): TextRun[] {
+  const out: TextRun[] = []; const k = (c: CharStyle) => JSON.stringify([c.color, c.bold, c.italic, c.under]);
+  let i = 0;
+  while (i < cs.length) { let j = i + 1; const key = k(cs[i]); while (j < cs.length && k(cs[j]) === key) j++; const c = cs[i]; if (c.color !== undefined || c.bold !== undefined || c.italic !== undefined || c.under !== undefined) out.push({ s: i, e: j, ...c }); i = j; }
+  return out;
+}
+/** Draw a text style onto a canvas: several lines or one bent along an arc, per character colors / bold / italic /
+ *  underline, outline, letter spacing, a gradient fill, a drop shadow and a glow. */
 export function textCanvas(st: TextStyle) {
-  const px = 160; const font = `${st.italic ? 'italic ' : ''}${st.bold ? '700 ' : ''}${px}px "${st.font}", sans-serif`;
+  const px = 160;
+  const fontOf = (b: boolean, it: boolean) => `${it ? 'italic ' : ''}${b ? '700 ' : ''}${px}px "${st.font}", sans-serif`;
   const c = document.createElement('canvas'); let ctx = c.getContext('2d')!;
-  ctx.font = font; (ctx as any).letterSpacing = `${st.spacing * px * 0.1}px`;
-  const lines = (st.text || ' ').split('\n');
-  const ol = Math.max(0, st.outline) * px * 0.12; const pad = Math.ceil(ol + px * 0.12);
-  const lh = px * st.lineHeight;
+  const sp = `${st.spacing * px * 0.1}px`; const setSp = () => { (ctx as any).letterSpacing = sp; };
+  const text = st.text || ' '; const cs = charStyles({ ...st, text });
+  const ol = Math.max(0, st.outline) * px * 0.12;
+  const sh = st.shadow?.on ? st.shadow : null, gl = st.glow?.on ? st.glow : null;
+  const shOff = sh ? sh.dist * px * 0.25 : 0, shBlur = sh ? sh.blur * px * 0.25 : 0, glR = gl ? gl.size * px * 0.35 : 0;
+  const pad = Math.ceil(ol + px * 0.12 + Math.max(glR * 1.6, shOff + shBlur * 1.5));
+  // the pieces: runs of characters sharing a style, each placed (x, y, turn) with its font
+  interface Piece { t: string; x: number; y: number; r: number; font: string; color: string; under: boolean; w: number }
+  const pieces: Piece[] = [];
+  const styleKey = (i: number) => { const x = cs[i] || {}; return [x.color ?? st.color, x.bold ?? st.bold, x.italic ?? st.italic, !!x.under]; };
+  ctx.font = fontOf(st.bold, st.italic); setSp();
+  const lines = text.split('\n');
+  let W = 8, H = 8;
   if (Math.abs(st.arc) > 1 && lines.length === 1) {
     // one line bent along a circle: arc = degrees the text spans (positive bows upward)
-    const chars = [...lines[0]]; const ws = chars.map((ch) => ctx.measureText(ch).width + st.spacing * px * 0.1);
-    const total = ws.reduce((a, b) => a + b, 0) || 1; const ang = THREE.MathUtils.degToRad(Math.abs(st.arc)); const R = total / ang;
-    const sgn = st.arc > 0 ? 1 : -1;
-    const glyphs: { ch: string; x: number; y: number; r: number }[] = []; let acc = -total / 2;
-    for (let i = 0; i < chars.length; i++) {
-      const mid = acc + ws[i] / 2; const th = mid / R; acc += ws[i];
-      glyphs.push({ ch: chars[i], x: R * Math.sin(th), y: sgn * (R - R * Math.cos(th)), r: sgn * th });
-    }
+    const chars = [...lines[0]];
+    const ws = chars.map((ch, i) => { const [, b, it] = styleKey(i); ctx.font = fontOf(b as boolean, it as boolean); return ctx.measureText(ch).width + st.spacing * px * 0.1; });
+    const total = ws.reduce((a, b) => a + b, 0) || 1; const ang = THREE.MathUtils.degToRad(Math.abs(st.arc)); const R = total / ang; const sgn = st.arc > 0 ? 1 : -1;
+    let acc = -total / 2;
+    chars.forEach((ch, i) => {
+      const mid = acc + ws[i] / 2; const th = mid / R; acc += ws[i]; const [col, b, it, u] = styleKey(i);
+      pieces.push({ t: ch, x: R * Math.sin(th), y: sgn * (R - R * Math.cos(th)), r: sgn * th, font: fontOf(b as boolean, it as boolean), color: col as string, under: u as boolean, w: ws[i] });
+    });
     const ext = px * 0.75 + pad;
-    const xs = glyphs.map((g) => g.x), ys = glyphs.map((g) => g.y);
-    const minX = Math.min(...xs) - ext, maxX = Math.max(...xs) + ext, minY = Math.min(...ys) - ext, maxY = Math.max(...ys) + ext;
-    c.width = Math.ceil(maxX - minX); c.height = Math.ceil(maxY - minY); ctx = c.getContext('2d')!;
-    ctx.font = font; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
-    for (const g of glyphs) {
-      ctx.save(); ctx.translate(g.x - minX, g.y - minY); ctx.rotate(g.r);
-      if (ol > 0) { ctx.lineWidth = ol * 2; ctx.strokeStyle = st.outlineColor; ctx.strokeText(g.ch, 0, 0); }
-      ctx.fillStyle = st.color; ctx.fillText(g.ch, 0, 0); ctx.restore();
+    const minX = Math.min(...pieces.map((p) => p.x)) - ext, maxX = Math.max(...pieces.map((p) => p.x)) + ext, minY = Math.min(...pieces.map((p) => p.y)) - ext, maxY = Math.max(...pieces.map((p) => p.y)) + ext;
+    for (const p of pieces) { p.x -= minX; p.y -= minY; }
+    W = Math.ceil(maxX - minX); H = Math.ceil(maxY - minY);
+  } else {
+    const lh = px * st.lineHeight; let at = 0; const rows: { segs: { t: string; s: number }[]; w: number }[] = [];
+    for (const l of lines) {
+      // split the line where the style changes
+      const segs: { t: string; s: number }[] = []; let k0 = at;
+      for (let i = at; i <= at + l.length; i++) {
+        if (i === at + l.length || (i > k0 && JSON.stringify(styleKey(i)) !== JSON.stringify(styleKey(k0)))) { if (i > k0) segs.push({ t: text.slice(k0, i), s: k0 }); k0 = i; }
+      }
+      let w = 0; for (const g of segs) { const [, b, it] = styleKey(g.s); ctx.font = fontOf(b as boolean, it as boolean); w += ctx.measureText(g.t).width; }
+      rows.push({ segs, w }); at += l.length + 1;
     }
-    return c;
+    W = Math.max(8, Math.ceil(Math.max(...rows.map((r) => r.w)) + pad * 2)); H = Math.ceil(lh * (lines.length - 1) + px * 1.25 + pad * 2);
+    rows.forEach((row, li) => {
+      const y = pad + px * 0.62 + li * lh; let x = st.align === 'left' ? pad : st.align === 'right' ? W - pad - row.w : (W - row.w) / 2;
+      for (const g of row.segs) { const [col, b, it, u] = styleKey(g.s); const font = fontOf(b as boolean, it as boolean); ctx.font = font; const w = ctx.measureText(g.t).width; pieces.push({ t: g.t, x, y, r: 0, font, color: col as string, under: u as boolean, w }); x += w; }
+    });
   }
-  const widths = lines.map((l) => ctx.measureText(l).width);
-  c.width = Math.max(8, Math.ceil(Math.max(...widths) + pad * 2)); c.height = Math.ceil(lh * (lines.length - 1) + px * 1.25 + pad * 2);
-  ctx = c.getContext('2d')!; ctx.font = font; (ctx as any).letterSpacing = `${st.spacing * px * 0.1}px`;
-  ctx.textBaseline = 'middle'; ctx.lineJoin = 'round'; ctx.textAlign = st.align;
-  const x = st.align === 'left' ? pad : st.align === 'right' ? c.width - pad : c.width / 2;
-  lines.forEach((l, i) => {
-    const y = pad + px * 0.62 + i * lh;
-    if (ol > 0) { ctx.lineWidth = ol * 2; ctx.strokeStyle = st.outlineColor; ctx.strokeText(l, x, y); }
-    ctx.fillStyle = st.color; ctx.fillText(l, x, y);
-  });
+  c.width = W; c.height = H; ctx = c.getContext('2d')!; setSp(); ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+  const arc = Math.abs(st.arc) > 1 && lines.length === 1; ctx.textAlign = arc ? 'center' : 'left';
+  const each = (fn: (p: Piece) => void, dx = 0, dy = 0) => { for (const p of pieces) { ctx.save(); ctx.translate(p.x + dx, p.y + dy); ctx.rotate(p.r); ctx.font = p.font; fn(p); ctx.restore(); } };
+  const shape = (p: Piece) => { if (ol > 0) { ctx.lineWidth = ol * 2; ctx.strokeText(p.t, 0, 0); } ctx.fillText(p.t, 0, 0); if (p.under) ctx.fillRect(arc ? -p.w / 2 : 0, px * 0.42, p.w, px * 0.07); };
+  // glow: the letters' shape blurred in the glow color, stacked for strength
+  if (gl) {
+    ctx.save(); ctx.filter = `blur(${glR}px)`; ctx.fillStyle = ctx.strokeStyle = gl.color;
+    const n = Math.max(1, Math.round(gl.strength * 3)); for (let i = 0; i < n; i++) each(shape);
+    ctx.restore();
+  }
+  // drop shadow: the shape moved and blurred
+  if (sh) {
+    const a = THREE.MathUtils.degToRad(sh.angle); ctx.save(); ctx.filter = shBlur > 0.5 ? `blur(${shBlur}px)` : 'none'; ctx.globalAlpha = sh.opacity;
+    ctx.fillStyle = ctx.strokeStyle = sh.color; each(shape, Math.cos(a) * shOff, Math.sin(a) * shOff); ctx.restore();
+  }
+  // outline, then the letters
+  if (ol > 0) { ctx.strokeStyle = st.outlineColor; ctx.lineWidth = ol * 2; each((p) => { ctx.strokeText(p.t, 0, 0); if (p.under) { ctx.fillStyle = st.outlineColor; ctx.fillRect((arc ? -p.w / 2 : 0) - ol, px * 0.42 - ol, p.w + ol * 2, px * 0.07 + ol * 2); } }); }
+  // a gradient fill runs across the whole text: each piece gets it in its own (moved, turned) space
+  const G = st.grad?.on ? st.grad : null; const ga = G ? THREE.MathUtils.degToRad(G.angle) : 0, gr = Math.hypot(W, H) / 2;
+  const g0 = [W / 2 - Math.sin(ga) * gr, H / 2 - Math.cos(ga) * gr], g1 = [W / 2 + Math.sin(ga) * gr, H / 2 + Math.cos(ga) * gr];
+  for (const p of pieces) {
+    ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.r); ctx.font = p.font;
+    if (G && p.color === st.color) {
+      const cr = Math.cos(-p.r), sr = Math.sin(-p.r); const loc = (q: number[]) => { const x = q[0] - p.x, y = q[1] - p.y; return [x * cr - y * sr, x * sr + y * cr]; };
+      const [a0, a1] = [loc(g0), loc(g1)]; const lg = ctx.createLinearGradient(a0[0], a0[1], a1[0], a1[1]); lg.addColorStop(0, G.from); lg.addColorStop(1, G.to); ctx.fillStyle = lg;
+    } else ctx.fillStyle = p.color;
+    ctx.fillText(p.t, 0, 0); if (p.under) ctx.fillRect(arc ? -p.w / 2 : 0, px * 0.42, p.w, px * 0.07);
+    ctx.restore();
+  }
   return c;
 }
 function textTexture(st: TextStyle) {
@@ -565,6 +626,18 @@ bus.on('layers', () => { if (DEC.sel && !decalOwner(DEC.sel)) { DEC.sel = null; 
 export function newDecalLayer(name: string, insert = true): PaintLayer {
   const P = newPaintLayer(name); (P as any).decalLayer = true; (P as any).autoName = name; if (insert) insertLayer(P, undefined, 'new decal layer'); return P;
 }
+/** Painting on a decal layer: onto the paint layer that sits on it (just above, marked as its sub-layer), made the
+ *  first time. The decal itself is never painted over. */
+decalPaintHook.fn = (L: Layer) => {
+  const list = findLayer(L.id)?.list; if (!list) return false; const i = list.indexOf(L);
+  const above = list[i + 1];
+  if (above && above.type === 'paint' && (above as any).decalSub) { selectLayerHook(above); return true; }
+  const P = newPaintLayer(`${L.name} · paint`); (P as any).decalSub = true;
+  insertLayer(P, { list, index: i + 1 }, 'paint on the decal');
+  toast(`Painting on “${L.name}” goes onto its own paint layer above it (the decal stays as it is)`, 'ok');
+  return true;
+};
+const selectLayerHook = (L: Layer) => { S.active = L.id; S.target = 'content'; S.effect = null; multiHooks.selectOnly(L.id); bus.emit('layers'); bus.emit('layer-props'); };
 /** A decal layer is named after its decal and follows it (a text decal's wording) until you rename the layer. */
 function syncDecalLayerNames() {
   let changed = false;
@@ -674,7 +747,7 @@ export function makeDecal(at: { local?: THREE.Vector3; n?: THREE.Vector3; uv?: {
     ...(DEC.once ? { fullShape: DEC.once.fullShape, mapsBy: DEC.once.mapsBy ? JSON.parse(JSON.stringify(DEC.once.mapsBy)) : undefined, ...(DEC.once.name ? { name: DEC.once.name } : {}) } : {}),
   };
 }
-export const _dbg = { move: (d: Decal, L: Layer | null) => moveDecalTo(d, L), opa: (url: string) => [transp.get(url), !!getTex(url)], grow: growCoords, graph, depth: () => depthRT, ortho, cover: (d: Decal) => { const rt = makeRT(256, 256); drawDecal(d, rt, true); const px = new Uint8Array(256 * 256 * 4); renderer.readRenderTargetPixels(rt, 0, 0, 256, 256, px); let n = 0; for (let i = 0; i < px.length; i += 4) if (px[i] > 0) n++; rt.dispose(); return n; }, mat: matDecal };
+export const _dbg = { text: (st: TextStyle) => textCanvas(st).toDataURL(), move: (d: Decal, L: Layer | null) => moveDecalTo(d, L), opa: (url: string) => [transp.get(url), !!getTex(url)], grow: growCoords, graph, depth: () => depthRT, ortho, cover: (d: Decal) => { const rt = makeRT(256, 256); drawDecal(d, rt, true); const px = new Uint8Array(256 * 256 * 4); renderer.readRenderTargetPixels(rt, 0, 0, 256, 256, px); let n = 0; for (let i = 0; i < px.length; i += 4) if (px[i] > 0) n++; rt.dispose(); return n; }, mat: matDecal };
 
 // ---------------------------------------------------------------- orientation that does not drift
 /** The decal's "right" direction at zero rotation: model up laid into the surface, turned a quarter. */

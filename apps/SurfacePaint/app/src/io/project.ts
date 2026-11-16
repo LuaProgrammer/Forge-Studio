@@ -97,7 +97,7 @@ export async function buildProjectZip(o: { snapshots?: boolean } = {}): Promise<
     };
     const decs = L.type === 'paint' ? ((L as any).decals as Decal[] | undefined) : undefined;
     if (decs?.length) meta.decals = decs.map(decOut);
-    if ((L as any).decalLayer) meta.decalLayer = true;
+    if ((L as any).decalLayer) meta.decalLayer = true; if ((L as any).decalSub) meta.decalSub = true; if ((L as any).fxDecal === false) meta.fxDecal = false;
     if (L.type === 'folder') { meta.open = L.open; meta.passthrough = L.passthrough; meta.children = []; for (const C of L.children) meta.children.push(await ser(C)); }
     if (L.mask) {
       meta.mask = { enabled: L.mask.enabled, base: L.mask.base, invert: !!L.mask.invert, effects: [] };
@@ -271,7 +271,7 @@ async function openProjectBlobNow(blob: Blob, projectName: string | null) {
       for (const k in meta.files || {}) { if (!(Pl.rt as any)[k]) (Pl.rt as any)[k] = layerRT(k); await loadInto(zip, meta.files[k], (Pl.rt as any)[k], k === 'height' ? 3 : 0); }
       if (meta.paths?.length) Pl.paths = await pathsIn(meta.paths);
       if (meta.decals?.length) (Pl as any).decals = await decIn(meta.decals);
-      if (meta.decalLayer) (Pl as any).decalLayer = true;
+      if (meta.decalLayer) (Pl as any).decalLayer = true; if (meta.decalSub) (Pl as any).decalSub = true; if (meta.fxDecal === false) (Pl as any).fxDecal = false;
       L = Pl;
     }
     L.visible = meta.visible ?? true; if (meta.link) (L as any).link = meta.link; if (meta.anchor) L.anchor = true; if (meta.anchorName) (L as any).anchorName = meta.anchorName; if (meta.geo) L.geo = { ...meta.geo }; if (meta.cfx) (L as any).cfx = meta.cfx; if (meta.tone) (L as any).tone = meta.tone; if (meta.xf) (L as any).xf = meta.xf; if (meta.tag) (L as any).tag = meta.tag; normalizeLayer(L);
@@ -357,7 +357,7 @@ async function openProjectBlobNow(blob: Blob, projectName: string | null) {
     }
   }
   if (doc.sym) { Object.assign(S.sym, doc.sym); if (doc.sym.on === undefined) S.sym.on = !!(doc.sym.x || doc.sym.y || doc.sym.z || doc.sym.radial); S.sym.rOff = S.sym.rOff || [0, 0, 0]; S.sym.rSpan = S.sym.rSpan ?? 360; }
-  updateSymPlane();
+  updateSymPlane(); bus.emit('sym');
   if (doc.bake) { const hp = S.bake.hp; const B: any = S.bake; for (const [k, v] of Object.entries<any>(doc.bake)) { if (v && typeof v === 'object' && !Array.isArray(v) && B[k] && typeof B[k] === 'object') Object.assign(B[k], v); else B[k] = v; } S.bake.hp = hp; }
   if (doc.exportSize) S.exportSize = doc.exportSize;
   S.name = doc.name || 'Untitled'; S.projectName = projectName; S.projectPath = null; S.dirty = false; S.lastSaved = Date.now();

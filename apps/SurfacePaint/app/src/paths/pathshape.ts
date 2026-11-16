@@ -7,6 +7,7 @@
 //    move, a corner to scale (proportional; Ctrl: free), a side to stretch one way, the round handle to turn it.
 //    Shift scales / turns around the center. The box lives in a plane fitted to the points, and the moved points
 //    settle back onto the surface.
+import { ROT_CURSOR, showRotBadge, hideRotBadge, wrapDeg, inRotZone } from '../ui/rotbadge';
 import * as THREE from 'three';
 import { S } from '../core/state';
 import { M } from '../core/model';
@@ -211,20 +212,21 @@ export function drawXform() {
   if (!xsel.on || S.tool !== 'path' || path.anchors.length < 2 || !xsel.F || S.mode === 'bake') { svg.innerHTML = ''; return; }
   const { hs, rot, quad, top } = screenHandles();
   const sq = (h: { x: number; y: number; id: string }) => h.id.length === 2 ? `<rect x="${h.x - 4.5}" y="${h.y - 4.5}" width="9" height="9" class="hc"/>` : `<rect x="${h.x - 3.5}" y="${h.y - 3.5}" width="7" height="7" class="he"/>`;
-  svg.innerHTML = `<polygon points="${quad.map((p) => p.x + ',' + p.y).join(' ')}" class="box"/><line x1="${top.x}" y1="${top.y}" x2="${rot.x}" y2="${rot.y}" class="rl"/>` +
-    hs.map(sq).join('') + `<circle cx="${rot.x}" cy="${rot.y}" r="5.5" class="hr"/>`;
+  void rot; void top;
+  // rotating: just outside a corner (the rotate cursor shows there), no separate handle
+  svg.innerHTML = `<polygon points="${quad.map((p) => p.x + ',' + p.y).join(' ')}" class="box"/>` + hs.map(sq).join('');
 }
 /** Which handle (or the inside of the box) is under the cursor. */
 export function xformHit(x: number, y: number): HId | null {
   if (!xsel.on || !xsel.F || path.anchors.length < 2) return null;
-  const { hs, rot, quad } = screenHandles();
-  if (Math.hypot(rot.x - x, rot.y - y) < 9) return 'rot';
+  const { hs, quad } = screenHandles();
   let best: HId | null = null, bd = 9; for (const h of hs) { const d = Math.hypot(h.x - x, h.y - y); if (d < bd) { bd = d; best = h.id; } }
   if (best) return best;
   let inside = false; for (let i = 0, j = quad.length - 1; i < quad.length; j = i++) { const a = quad[i], b = quad[j]; if ((a.y > y) !== (b.y > y) && x < ((b.x - a.x) * (y - a.y)) / (b.y - a.y) + a.x) inside = !inside; }
+  if (inRotZone(quad, x, y, inside)) return 'rot';
   return inside ? 'move' : null;
 }
-export const XF_CURSOR: Record<string, string> = { move: 'move', rot: 'grab', nw: 'nwse-resize', se: 'nwse-resize', ne: 'nesw-resize', sw: 'nesw-resize', n: 'ns-resize', s: 'ns-resize', e: 'ew-resize', w: 'ew-resize' };
+export const XF_CURSOR: Record<string, string> = { move: 'move', rot: ROT_CURSOR, nw: 'nwse-resize', se: 'nwse-resize', ne: 'nesw-resize', sw: 'nesw-resize', n: 'ns-resize', s: 'ns-resize', e: 'ew-resize', w: 'ew-resize' };
 
 let drag: { h: HId; m0: number[]; b: ReturnType<typeof box>; pts: number[][]; arc: Arc | null; arcP: { c: number[]; ex: number[]; ey: number[] } | null } | null = null;
 export function xformStart(h: HId, x: number, y: number) {
@@ -244,6 +246,7 @@ export function xformMove(x: number, y: number, ev: { shiftKey: boolean; ctrlKey
     let ang = Math.atan2(m[1] - cv, m[0] - cu) - Math.atan2(drag.m0[1] - cv, drag.m0[0] - cu);
     if (ev.shiftKey) ang = Math.round(ang / (15 * DEG)) * 15 * DEG;
     L = [Math.cos(ang), -Math.sin(ang), Math.sin(ang), Math.cos(ang)];
+    { const d = wrapDeg(ang / DEG); showRotBadge(x, y, d, d); }
   } else {
     const fu = h.includes('w') ? 0 : h.includes('e') ? 1 : 0.5, fv = h.includes('n') ? 1 : h.includes('s') ? 0 : 0.5;
     const H0 = [b.u0 + (b.u1 - b.u0) * fu, b.v0 + (b.v1 - b.v0) * fv];
@@ -270,7 +273,7 @@ export function xformMove(x: number, y: number, ev: { shiftKey: boolean; ctrlKey
   }
   drawXform();
 }
-export function xformEnd() { drag = null; drawXform(); }
+export function xformEnd() { drag = null; hideRotBadge(); drawXform(); }
 export const xformDragging = () => !!drag;
 bus.on('path', () => { if (xsel.on && path.anchors.length < 2) clearXform(); });
 bus.on('paths', () => { if (xsel.on && !drag) drawXform(); });

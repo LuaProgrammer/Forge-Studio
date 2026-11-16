@@ -9,7 +9,7 @@ import * as THREE from 'three';
 import { Layer, MaskEffect, findLayer } from '../core/state';
 import { G, RES, layerRT, uvMesh, meshMaps } from '../core/core';
 import { makeRT, pass, renderUV, HF, RT, renderer, fsCam } from '../gl/gpu';
-import { matMaskOp, matBlur, matColorSel, matGen, matFill, matCopy, matAnchor, matInk, matGenIn, matGenInMix } from '../gl/shaders';
+import { passMat, matMaskOp, matBlur, matColorSel, matGen, matFill, matCopy, matAnchor, matInk, matGenIn, matGenInMix } from '../gl/shaders';
 import { GEN_BY_ID, migrateGen } from './generators';
 import { inkData, inkMesh, inkReady, inkBusy, inkQuiet, inkCurrent, type InkData, type InkOpts } from './inklines';
 import { allLayers } from '../core/state';
@@ -40,11 +40,11 @@ export function needsMeshMap(e: MaskEffect): string | null {
 const DIRS = [[0, 1, 0], [0, -1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]];
 /** What a generator renders onto: normally the model being painted; the thumbnail renderer passes its own little mesh. */
 export interface GenTarget { mesh: THREE.Mesh; bbox: THREE.Box3; maps: { curvature?: RT; ao?: RT; thickness?: RT; height?: RT } }
-function renderGenerator(p: any, target: RT, input: RT | null = null) {
+function renderGenerator(p: any, target: RT, input: RT | null = null, forceMode?: number) {
   const md = M.model; if (!md) { fillRT(target, [1, 1, 1, 1]); return; }
   migrateGen(p);
   // an image input used as the curvature: the edge-based generators (wear, stitches' detail…) follow it instead
-  const mode = input ? +(p.inMode ?? 1) : 0;
+  const mode = input ? (forceMode ?? +(p.inMode ?? 1)) : 0;
   const maps = mode === 2 ? { ...meshMaps, curvature: input! } : meshMaps;
   if (p.type === 16 || p.type === 23) { const size = new THREE.Vector3(); md.bbox!.getSize(size); const keep = meshMaps.curvature; if (mode === 2) meshMaps.curvature = input!; try { renderInk(p, target, size.length()); } finally { meshMaps.curvature = keep; } }
   else renderGeneratorOn(p, target, { mesh: uvMesh, bbox: md.bbox!, maps });
@@ -61,6 +61,25 @@ export const GEN_INPUTS = [{ v: '', l: 'None' }, { v: 'bake:curvature', l: 'Curv
 /** Does this generator read another layer's mask? (then it updates when that mask does) */
 export const genInputLayer = (e: MaskEffect): number | null => (e.type === 'generator' && typeof e.p.inSrc === 'string' && e.p.inSrc.startsWith('layer:') ? +e.p.inSrc.slice(6) : null);
 /** A generator's image input, ready as gray in UV space (null: none, or not loaded yet). */
+/** On a decal layer (unless its decal properties say otherwise), a generator with no input of its own follows the
+ *  decal instead of the model: the decal's outline stands in for the model's curvature, so edge wear, stitches and
+ *  ink lines run along the letters or the picture's edge. */
+export const followsDecal = (L: Layer, e: MaskEffect) => e.type === 'generator' && !e.p.inSrc && !!(L as any).decalLayer && (L as any).fxDecal !== false && !!decalCover(L);
+function decalCover(L: Layer): THREE.Texture | null { const prt = (L as any).prt as Record<string, RT | undefined> | undefined; const r = prt?.color || (prt ? Object.values(prt).find(Boolean) : null); return r?.texture || null; }
+const matDecalEdge = passMat(`uniform sampler2D uSrc; uniform vec2 uTexel; varying vec2 vUv;
+float a(vec2 o){ return texture2D(uSrc, vUv + o*uTexel).a; }
+void main(){
+  float gx = 0.0, gy = 0.0;
+  for (int i = 1; i <= 3; i++) { float k = float(i); gx += a(vec2(k, 0.0)) - a(vec2(-k, 0.0)); gy += a(vec2(0.0, k)) - a(vec2(0.0, -k)); }
+  float e = clamp(length(vec2(gx, gy)) * 0.6, 0.0, 1.0);
+  // like a curvature map: 0.5 is flat, the decal's outline reads as a sharp convex edge
+  gl_FragColor = vec4(vec3(0.5 + 0.5 * e), 1.0);
+}`, { uSrc: { value: null }, uTexel: { value: new THREE.Vector2() } });
+function decalEdges(L: Layer, e: MaskEffect): RT | null {
+  const tex = decalCover(L); if (!tex) return null;
+  const ex = e as any; if (!ex._in || ex._in.width !== RES) { ex._in?.dispose(); ex._in = layerRT('mask'); }
+  const u = matDecalEdge.uniforms; u.uSrc.value = tex; u.uTexel.value.set(1 / RES, 1 / RES); pass(matDecalEdge, ex._in); return ex._in;
+}
 function genInput(L: Layer, e: MaskEffect, guard: Set<number>): RT | null {
   const p = e.p; const src: string = p.inSrc || ''; if (!src) return null;
   let tex: THREE.Texture | null = null; let tile = false, lum = false;
@@ -195,7 +214,7 @@ function effectSource(L: Layer, e: MaskEffect, guard: Set<number>): RT | null {
   if (!e.src || e.src.width !== RES) { e.src?.dispose(); e.src = layerRT('mask'); e.srcDirty = true; }
   if (!e.srcDirty) return e.src;
   e.srcDirty = false; e.thumbDirty = true;
-  if (e.type === 'generator') { renderGenerator(e.p, e.src, genInput(L, e, guard)); if (e.p._waitImg) { delete e.p._waitImg; e.srcDirty = true; } }
+  if (e.type === 'generator') { if (followsDecal(L, e)) renderGenerator(e.p, e.src, decalEdges(L, e), 2); else renderGenerator(e.p, e.src, genInput(L, e, guard)); if (e.p._waitImg) { delete e.p._waitImg; e.srcDirty = true; } }
   else if (e.type === 'colorsel') {
     const u = matColorSel.uniforms; const cols: string[] = e.p.colors || [];
     u.uId.value = meshMaps.id?.texture || grey; u.uCount.value = Math.min(8, cols.length); u.uTol.value = e.p.tolerance;

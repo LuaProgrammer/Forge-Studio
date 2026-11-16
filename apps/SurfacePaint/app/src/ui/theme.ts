@@ -15,9 +15,18 @@ export const THEMES: Theme[] = [
   { id: 'plum', name: 'Plum', hue: 268, sat: 0.18, lift: 0.01, accent: '#9d6bf0' },
   { id: 'forest', name: 'Forest', hue: 148, sat: 0.14, accent: '#3fa36b' },
   { id: 'mocha', name: 'Mocha', hue: 26, sat: 0.18, lift: 0.01, accent: '#d0844a' },
+  { id: 'ocean', name: 'Deep ocean', hue: 196, sat: 0.3, accent: '#2bb3c9' },
+  { id: 'dracula', name: 'Vampire', hue: 250, sat: 0.2, lift: 0.015, accent: '#bd93f9' },
+  { id: 'solar', name: 'Solar dark', hue: 192, sat: 0.45, lift: 0.01, accent: '#c99a1a' },
+  { id: 'crimson', name: 'Crimson', hue: 352, sat: 0.16, accent: '#e0504f' },
+  { id: 'olive', name: 'Olive drab', hue: 70, sat: 0.14, accent: '#9fb33c' },
+  { id: 'carbon', name: 'Carbon (high contrast)', lift: -0.06, accent: '#ffb000' },
+  { id: 'steel', name: 'Steel (lighter dark)', hue: 210, sat: 0.06, lift: 0.07, accent: '#4a90e2' },
   { id: 'light', name: 'Light', light: true },
   { id: 'paper', name: 'Paper (warm light)', light: true, hue: 40, sat: 0.3, accent: '#c06a28' },
   { id: 'frost', name: 'Frost (cool light)', light: true, hue: 210, sat: 0.32 },
+  { id: 'sakura', name: 'Sakura (pink light)', light: true, hue: 340, sat: 0.35, accent: '#d14f86' },
+  { id: 'mint', name: 'Mint (green light)', light: true, hue: 150, sat: 0.28, accent: '#279e6a' },
 ];
 export const themeOf = (id?: string) => THEMES.find((t) => t.id === id) || THEMES[0];
 

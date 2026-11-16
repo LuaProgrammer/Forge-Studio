@@ -163,7 +163,7 @@ function renderInfo() {
       note(UVE.original ? 'The mesh’s UVs from before the first edit are kept in the project.' : 'These are the mesh’s original UVs.', 'dim'),
       row(b('Revert to original', () => session.revertOriginal(), 'Back to the UVs the mesh had before it was first edited here (paint follows)', UVE.original ? '' : 'dis')),
     ], { id: 'uv.orig', startCollapsed: true }),
-    section('Keys', [keyRows([['Q / W / E / R', 'Select · Move · Rotate · Scale'], ['S', 'Mark seams'], ['B', 'Relax brush ([ and ] size)'], ['1 / 2 / 3', 'Islands · Points · Edges'], ['P / Alt+P', 'pin / unpin points'], ['Double-click an edge', 'its loop (seams, or the selection)'], ['Shift+click / Ctrl+click', 'add / toggle'], ['Shift+drag', 'straight moves, 15° turns'], ['Ctrl+Z / Ctrl+Shift+Z', 'undo / redo here (seams and pins too)'], ['Enter', 'apply'], ['Right drag', 'orbit the 3D view']]),
+    section('Keys', [keyRows([['Q', 'Select: drag moves, corners scale, just outside a corner turns'], ['S', 'Mark seams'], ['B', 'Relax brush ([ and ] size)'], ['1 / 2 / 3', 'Islands · Points · Edges'], ['P / Alt+P', 'pin / unpin points'], ['Double-click an edge', 'its loop (seams, or the selection)'], ['Shift+click / Ctrl+click', 'add / toggle'], ['Shift+drag', 'straight moves, 15° turns'], ['Ctrl+Z / Ctrl+Shift+Z', 'undo / redo here (seams and pins too)'], ['Enter', 'apply'], ['Right drag', 'orbit the 3D view']]),
       tips(['Edits here clear the paint history: paint, masks and baked maps follow the UVs.', 'Edge loops follow quads (meshes made of triangle pairs too) and stop at poles and borders.'])], { id: 'uv.keys', startCollapsed: true }),
   );
   infoEl.scrollTop = sc;
@@ -171,12 +171,11 @@ function renderInfo() {
 
 // ---------------------------------------------------------------- tool strip and tool bar
 const TOOLS: { id: UVTool; label: string; key: string; icon: string }[] = [
-  { id: 'select', label: 'Select', key: 'Q', icon: 'sClick' }, { id: 'move', label: 'Move', key: 'W', icon: 'gzMove' },
-  { id: 'rotate', label: 'Rotate', key: 'E', icon: 'gzRotate' }, { id: 'scale', label: 'Scale', key: 'R', icon: 'gzScale' }, { id: 'seam', label: 'Mark seams', key: 'S', icon: 'cut' },
+  { id: 'select', label: 'Select', key: 'Q', icon: 'sClick' }, { id: 'seam', label: 'Mark seams', key: 'S', icon: 'cut' },
   { id: 'relax', label: 'Relax brush', key: 'B', icon: 'brush' },
 ];
 const TOOL_HELP: Record<UVTool, string> = {
-  select: 'Click or box-select (islands, points or edges by the mode), drag to move; the box’s corners scale, its dot turns',
+  select: 'Click or box-select (islands, points or edges by the mode), drag to move; the box’s corners scale, just outside them turns',
   move: 'Drag anywhere to move the selection (Shift: straight)', rotate: 'Drag around the selection to turn it (Shift: 15° steps)',
   scale: 'Drag away from the selection’s center to grow it, toward it to shrink it', seam: 'Click or drag over edges in the 3D or 2D view: marks seams, again clears them; double-click: the whole loop',
   relax: 'Brush over the 2D view: points settle toward their true shape ([ ] size)',

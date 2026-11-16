@@ -153,11 +153,11 @@ const sunSprite = (() => {
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, depthWrite: false, sizeAttenuation: false, transparent: true }));
   s.scale.setScalar(0.06); s.renderOrder = 42; return s;
 })();
-const sunRay = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]), new THREE.LineDashedMaterial({ color: 0xffd25c, dashSize: 0.08, gapSize: 0.06, transparent: true, opacity: 0.75, depthTest: false }));
+const sunRay = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]), new THREE.LineDashedMaterial({ color: 0xffd25c, dashSize: 0.08, gapSize: 0.06, transparent: true, opacity: 0.75 }));
 sunRay.renderOrder = 41;
-const horizon = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(Array.from({ length: 96 }, (_, i) => new THREE.Vector3(Math.cos((i / 96) * Math.PI * 2) * GIZMO_R, 0, Math.sin((i / 96) * Math.PI * 2) * GIZMO_R))), new THREE.LineBasicMaterial({ color: 0xffd25c, transparent: true, opacity: 0.22, depthTest: false }));
+const horizon = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(Array.from({ length: 96 }, (_, i) => new THREE.Vector3(Math.cos((i / 96) * Math.PI * 2) * GIZMO_R, 0, Math.sin((i / 96) * Math.PI * 2) * GIZMO_R))), new THREE.LineBasicMaterial({ color: 0xffd25c, transparent: true, opacity: 0.22 }));
 horizon.renderOrder = 40;
-const arcLine = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xffd25c, transparent: true, opacity: 0.4, depthTest: false }));
+const arcLine = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xffd25c, transparent: true, opacity: 0.4 }));
 arcLine.renderOrder = 40;
 sunGizmo.add(horizon, arcLine, sunRay, sunSprite);
 let sunGizmoHot = false; // a Shift+right drag shows it from any tool
@@ -319,6 +319,8 @@ export function placeBrushRing(c: { ring: THREE.Mesh; inner: THREE.Mesh }, pos: 
   c.inner.position.copy(p); c.inner.quaternion.copy(q); c.inner.scale.setScalar(r * Math.max(0.02, hardness));
   c.ring.visible = c.inner.visible = true;
 }
+/** The 2D brush cursor, its alpha preview and the linked rings (UV Editing has none of them). */
+export function hideCursors2D() { cursor2D.visible = false; alphaPrev2D.visible = false; link2D.visible = false; link3D.visible = false; requestRender(); }
 function hideRings() { rings.forEach((r) => (r.visible = false)); alphaPrev.forEach((m) => (m.visible = false)); ringIn.visible = false; }
 
 /** Symmetry planes, cut lines, radial axis and handles live in ./symmetry. */
@@ -1194,13 +1196,13 @@ function onPointerDownCapture(e: PointerEvent) {
     e.stopImmediatePropagation(); e.preventDefault(); controls.enabled = false; setTimeout(() => { controls.enabled = true; }, 0);
     return;
   }
-  if (S.tool === 'stencil' && stencilKey && S.stencil.url && S.mode !== 'bake' && inRect(view.rect3D(), e.clientX, e.clientY)) {
+  if (S.tool === 'stencil' && !toolLock.on && stencilKey && S.stencil.url && S.mode !== 'bake' && inRect(view.rect3D(), e.clientX, e.clientY)) {
     e.stopImmediatePropagation(); e.preventDefault(); controls.enabled = false; canvas.setPointerCapture(e.pointerId);
     gesture = { kind: 'stencil', id: e.pointerId, x: e.clientX, y: e.clientY, idx: e.button, sx: S.stencil.x, sy: S.stencil.y, ss: S.stencil.scale, sr: S.stencil.rot };
     return;
   }
   // Alt+click on a path point switches it between curve and corner (instead of orbiting)
-  if (S.tool === 'path' && e.button === 0 && e.altKey && S.mode !== 'bake' && M.model) {
+  if (S.tool === 'path' && !toolLock.on && e.button === 0 && e.altKey && S.mode !== 'bake' && M.model) {
     const pk = pathPick(e.clientX, e.clientY);
     if (pk.anchor >= 0 && !arcOf()) {
       e.stopImmediatePropagation(); e.preventDefault(); controls.enabled = false;
@@ -1209,7 +1211,7 @@ function onPointerDownCapture(e: PointerEvent) {
       return;
     }
   }
-  if (S.tool === 'decal' && e.button === 0 && e.altKey && S.mode !== 'bake' && decalHandleAt(e.clientX, e.clientY)) {
+  if (S.tool === 'decal' && !toolLock.on && e.button === 0 && e.altKey && S.mode !== 'bake' && decalHandleAt(e.clientX, e.clientY)) {
     e.stopImmediatePropagation(); e.preventDefault(); controls.enabled = false;
     if (decalDown(e.clientX, e.clientY)) { gesture = { kind: 'decal', id: e.pointerId }; canvas.setPointerCapture(e.pointerId); }
     setTimeout(() => { controls.enabled = true; }, 0);
@@ -1217,7 +1219,7 @@ function onPointerDownCapture(e: PointerEvent) {
   }
   // Substance's brush keys: Ctrl + right-drag = size (sideways) and hardness (up/down); Ctrl + left-drag = flow
   // (sideways) and angle (up/down). In the 3D and 2D views. Clone: a Ctrl+click that does not move sets the source.
-  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (e.button === 0 || e.button === 2) && BRUSH_TOOLS.includes(S.tool) && S.mode !== 'bake' && !navMode()) {
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (e.button === 0 || e.button === 2) && BRUSH_TOOLS.includes(S.tool) && S.mode !== 'bake' && !navMode() && !toolLock.on) {
     controls.enabled = false; e.stopImmediatePropagation(); e.preventDefault(); canvas.setPointerCapture(e.pointerId);
     const B = S.brush; const sh = e.button === 2;
     gesture = { kind: 'brushadj', id: e.pointerId, x: e.clientX, y: e.clientY, mode: sh ? 'sh' : 'fr', v: sh ? B.size : B.flow, v2: sh ? B.hardness : B.angle, moved: false };
@@ -1240,6 +1242,7 @@ function onPointerDownCapture(e: PointerEvent) {
     canvas.setPointerCapture(e.pointerId);
     const paintable = e.button === 0 && !e.altKey && S.mode !== 'bake' && (S.tool === 'brush' || S.tool === 'eraser' || S.tool === 'picker' || S.tool === 'clone') && !!M.model;
     const uv = screenToUV(e.clientX, e.clientY)!;
+    if (toolLock.on && e.button === 0 && !e.altKey) return;   // UV Editing: its own tools take the left button
     if (paintable && S.tool === 'picker') { pickAt(new THREE.Vector2(uv.u, uv.v)); bus.emit('set-tool', 'brush'); return; }
     if (e.button === 0 && !e.altKey && S.mode !== 'bake' && S.tool === 'select' && M.model) {
       selOp = e.shiftKey ? 'add' : e.ctrlKey || e.metaKey ? 'sub' : 'set';
@@ -1299,6 +1302,7 @@ function onPointerDownCapture(e: PointerEvent) {
 }
 function onPointerDown(e: PointerEvent) {
   canvas.focus({ preventScroll: true });
+  if (toolLock.on) return;
   if (gesture || e.pointerType === 'touch' || e.button !== 0 || e.altKey || !M.model || S.mode === 'bake' || navMode()) return;
   const x = e.clientX, y = e.clientY; const pr = e.pointerType === 'pen' ? e.pressure || 0.5 : 1;
   const tool = S.tool;
@@ -1517,7 +1521,7 @@ function onPointerMove(e: PointerEvent) {
     return;
   }
   // tools locked (the UV editor): a plain pointer, no brush ring, path preview or tool hovers
-  if (toolLock.on) { hideRings(); showTip(null); if (previewAt) { previewAt = null; previewLine.visible = false; } canvas.style.cursor = navMode() ? canvas.style.cursor : 'default'; if (e.buttons === 0 && navMode()) canvasNavCursor(); requestRender(); return; }
+  if (toolLock.on) { hideRings(); hideCursors2D(); showTip(null); if (previewAt) { previewAt = null; previewLine.visible = false; } canvas.style.cursor = navMode() ? canvas.style.cursor : 'default'; if (e.buttons === 0 && navMode()) canvasNavCursor(); requestRender(); return; }
   if (e.buttons === 0 && navMode()) { hideRings(); canvasNavCursor(); requestRender(); return; }
   if (e.buttons === 0 && S.tool === 'sun') canvas.style.cursor = sunGizmoAt(e.clientX, e.clientY) ? 'grab' : '';
   // over a symmetry handle: show it can be dragged (and no brush cursor)

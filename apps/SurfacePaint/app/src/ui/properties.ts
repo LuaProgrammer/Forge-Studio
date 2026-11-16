@@ -133,7 +133,7 @@ function renderLayerPanel() {
   const scroll = lroot.scrollTop;
   lroot.innerHTML = '';
   const L = activeLayer(); const ctx = context(); const e = activeEffect();
-  const names: Record<Ctx, string> = { paint: paintingMask() ? 'Mask paint' : 'Paint layer', fill: 'Fill layer', folder: 'Folder', mask: 'Mask', effect: e ? EFFECT_LABEL[e.type] : '', none: '' };
+  const names: Record<Ctx, string> = { paint: paintingMask() ? 'Mask paint' : (L as any)?.decalLayer ? 'Decal layer' : 'Paint layer', fill: 'Fill layer', folder: 'Folder', mask: 'Mask', effect: e ? EFFECT_LABEL[e.type] : '', none: '' };
   const parts: (HTMLElement | null)[] = [];
   if (S.mode === 'bake') parts.push(note('Layers are not edited while baking.', 'dim'));
   else if (ctx === 'paint' && !paintingMask() && L) parts.push(toneSection(L), transformSection(L), ...cfxSections(L, schedule), note('Brush settings are in Tool properties.', 'dim'));

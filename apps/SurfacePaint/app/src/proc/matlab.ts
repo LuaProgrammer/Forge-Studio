@@ -372,8 +372,7 @@ function renderTop() {
     toggleRow('Height', () => ML.disp, (v) => { ML.disp = v; keepView(); setMaterialMaps(); requestRender(); }, 'Push the surface out by the height (displacement)'),
     views,
     btn('Export maps', () => exportMaps(), 'small', 'Save the maps as PNG files'),
-    btn('Save to Library', () => saveToLibrary(), 'small primary', 'Keep it as a material in your Library, to use on models'),
-    iconBtn('close', `Leave ${isGraphDoc() ? 'Material Graph' : 'Material Lab'} (your material is kept as a draft)`, () => exitMatLab()));
+    btn('Save to Library', () => saveToLibrary(), 'small primary', 'Keep it as a material in your Library, to use on models'));
   const tabs: { v: typeof ML.ch2d; l: string }[] = [{ v: 'color', l: 'Base color' }, { v: 'normal', l: 'Normal' }, { v: 'rough', l: 'Roughness' }, { v: 'metal', l: 'Metallic' }, { v: 'height', l: 'Height' }, { v: 'ao', l: 'Occlusion' },
     ...(ML.maps?.emissive ? [{ v: 'emissive' as const, l: 'Emission' }] : []), ...(ML.maps?.opacity ? [{ v: 'opacity' as const, l: 'Opacity' }] : [])];
   const gn = isGraphDoc() && ML.gsel != null ? curGraph()?.nodes.find((x) => x.id === ML.gsel) : undefined;

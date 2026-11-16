@@ -113,6 +113,8 @@ export function renderLayerPaths(L: Layer) {
   if (erase.length) { if (!r.perase) r.perase = layerRT('mask'); renderCoverage(L, r.perase, erase); }
   else if (r.perase) { r.perase.dispose(); r.perase = undefined; }
   bumpRev(L);   // masks that use this layer's paint (Layer as mask) pick up its decals and paths at once
+  // generators on a decal layer follow its decal: they redraw when it moves or changes
+  if ((L as any).decalLayer && L.mask) { let any = false; for (const e of L.mask.effects) if (e.type === 'generator' && !e.p.inSrc) { e.srcDirty = true; any = true; } if (any) L.mask.dirty = true; }
   L.thumbDirty = true; markDirty(PAINT_CH);
 }
 /** Hook for the decal module: draws a layer's decals into a holder (under the paths). */

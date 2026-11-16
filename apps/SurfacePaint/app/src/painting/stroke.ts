@@ -1,6 +1,6 @@
 // Painting: brush strokes in 3D with mirroring and occlusion, the path tool, polygon fill and the material picker.
 import * as THREE from 'three';
-import { S, Ch, PAINT_CH, activeLayer, activeEffect, Layer, MaskEffect, PaintLayer, allLayers , liveHooks } from '../core/state';
+import { S, Ch, PAINT_CH, activeLayer, activeEffect, Layer, MaskEffect, PaintLayer, allLayers , liveHooks , decalPaintHook } from '../core/state';
 import { TS } from '../layers/sets';
 import { G, RES, view, modelMesh, modelGroup, uvMesh, subsetMesh, depthScene, depthMesh, markDirty, requestRender, layerRT, meshMaps } from '../core/core';
 import { renderer, makeRT, renderUV, pass, readRT, FLOAT_OK, RT, HF } from '../gl/gpu';
@@ -127,6 +127,8 @@ export function beginStroke(mode: 'paint' | 'erase', o: { useDepth?: boolean; op
   if (!L.visible) { toast('The selected layer is hidden. Show it to paint.'); return false; }
   if (L.type === 'folder' && S.target !== 'mask') { toast('Folders hold layers. Select a layer, or the folder’s mask, to paint.'); return false; }
   let keys: string[]; let chs: Ch[]; let effect: MaskEffect | null = null; let holder: Record<string, RT | undefined>;
+  // a decal layer holds its decal: brush paint goes onto its own paint layer just above (made the first time)
+  if (L.type === 'paint' && S.target !== 'mask' && mode === 'paint' && (L as any).decalLayer && decalPaintHook.fn?.(L)) return beginStroke(mode, o);
   if (L.type === 'paint' && S.target !== 'mask') {
     keys = PAINT_CH.filter((c) => (S.ch as any)[c].on); chs = keys.slice() as Ch[]; holder = L.rt as any;
     // the Normal channel: the layer gets a normal texture the first time it is painted (empty: no normal anywhere)

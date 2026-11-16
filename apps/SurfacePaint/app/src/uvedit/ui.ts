@@ -11,7 +11,7 @@ import { oldUVBg } from './state';
 import type { Bg2D } from '../core/state';
 import { TS } from '../layers/sets';
 import { clearHistory } from '../core/history';
-import { v2Scene, viewRects, screenToUV, uvToScreen, setViewMode, nav, apply2DBackground, bg2DHooks } from '../viewport/viewport';
+import { v2Scene, viewRects, screenToUV, uvToScreen, setViewMode, nav, apply2DBackground, bg2DHooks, hideCursors2D } from '../viewport/viewport';
 import { raycastAt } from '../painting/stroke';
 import { smartUnwrap } from '../baking/unwrap';
 import { setDockApp } from '../ui/dock';
@@ -21,6 +21,7 @@ import { Topo, Island, buildTopo, densities, measure, charts, edgeKey, welded, u
 import * as OP from './ops';
 import { commitUV, takeBase, dropBase, hasBase, baseInfo } from './remap';
 import { busy } from '../ui/progress';
+import { ROT_CURSOR, showRotBadge, hideRotBadge, inRotZone } from '../ui/rotbadge';
 import { triStretch, meanStretch, arap, circleInit, openingCut, stretchCut, rectify, sharpSeams, partSeams, tubeCuts, cutGraph } from './solve';
 import { fans, edgeLoop } from './loops';
 import { boxSeams, mosaicSeams, peltSeams } from './autoseams';
@@ -661,18 +662,17 @@ function drawBox() {
   if (pts4.length < 4) return;
   add('polygon', { points: pts4.map((p) => `${p.x},${p.y}`).join(' '), class: 'uve-box' });
   pts4.forEach((p, i) => add('rect', { x: p.x - 5, y: p.y - 5, width: 10, height: 10, class: 'uve-h', 'data-h': 'c' + i }));
-  const rot = rotHandle(b); if (rot) { const top = uvToScreen((b.x0 + b.x1) / 2, b.y1)!; add('line', { x1: top.x, y1: top.y, x2: rot.x, y2: rot.y, class: 'uve-box' }); add('circle', { cx: rot.x, cy: rot.y, r: 6, class: 'uve-h rot', 'data-h': 'rot' }); }
 }
-function rotHandle(b: { x0: number; x1: number; y0: number; y1: number }) {
-  const top = uvToScreen((b.x0 + b.x1) / 2, b.y1), c = uvToScreen((b.x0 + b.x1) / 2, (b.y1 + b.y0) / 2); if (!top || !c) return null;
-  const dx = top.x - c.x, dy = top.y - c.y, l = Math.hypot(dx, dy) || 1; return { x: top.x + (dx / l) * 26, y: top.y + (dy / l) * 26 };
-}
+/** A corner handle (scale), the zone just outside a corner (rotate), or nothing. */
 function handleAt(x: number, y: number): string | null {
-  if (!svg) return null;
+  if (!svg || !M.model || UVE.tool === 'seam' || UVE.tool === 'relax') return null;
   for (const e of Array.from(svg.querySelectorAll<SVGElement>('[data-h]'))) {
     const r = e.getBoundingClientRect(); if (x >= r.left - 4 && x <= r.right + 4 && y >= r.top - 4 && y <= r.bottom + 4) return e.getAttribute('data-h');
   }
-  return null;
+  const b = selBox(live || M.model.uv); if (!b) return null;
+  const q = [[b.x0, b.y0], [b.x1, b.y0], [b.x1, b.y1], [b.x0, b.y1]].map(([u, v]) => uvToScreen(u, v));
+  const uv = screenToUV(x, y); const inside = !!uv && uv.u >= b.x0 && uv.u <= b.x1 && uv.v >= b.y0 && uv.v <= b.y1;
+  return inRotZone(q, x, y, inside) ? 'rot' : null;
 }
 
 // ---------------------------------------------------------------- pointer: the tools in 2D, picking and seams in 3D
@@ -743,7 +743,14 @@ function dab(x: number, y: number) {
   const md = M.model; const q = screenToUV(x, y); if (!md || !q || !relax || !live) return;
   if (relaxDab(relax.S, md.pos, live, relax.isl, UVE.pins, q.u, q.v, UVE.brushR / pxPerUV(), UVE.brushS)) moveOverlay();
 }
-function onHover(e: PointerEvent) { if (!UVE.on || UVE.tool !== 'relax') return; hover = { x: e.clientX, y: e.clientY }; drawBox(); }
+function onHover(e: PointerEvent) {
+  if (!UVE.on || drag) return;
+  if (UVE.tool === 'relax') { hover = { x: e.clientX, y: e.clientY }; drawBox(); return; }
+  // over the selection box: scale at its corners, rotate just outside them
+  const cv = e.target instanceof HTMLCanvasElement ? e.target : null; if (!cv) return;
+  const { r2 } = viewRects(); if (!inR(r2, e.clientX, e.clientY)) return;
+  const hd = handleAt(e.clientX, e.clientY); cv.style.cursor = hd === 'rot' ? ROT_CURSOR : hd ? (hd === 'c0' || hd === 'c2' ? 'nesw-resize' : 'nwse-resize') : UVE.tool === 'seam' ? 'crosshair' : 'default';
+}
 function onMove(e: PointerEvent) {
   if (!drag || e.pointerId !== drag.id) return; e.stopImmediatePropagation();
   if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 3) drag.moved = true;
@@ -765,13 +772,17 @@ function onMove(e: PointerEvent) {
     if (e.shiftKey) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }   // Shift: straight across or up
     OP.transformCorners(live, drag.cs, { dx, dy, px: 0, py: 0 });
   } else if (drag.kind === 'scale') { const f = Math.hypot(p.x - drag.px, p.y - drag.py) / Math.max(1e-9, Math.hypot(drag.u0 - drag.px, drag.v0 - drag.py)); OP.transformCorners(live, drag.cs, { sx: f, sy: f, px: drag.px, py: drag.py }); }
-  else { let a = Math.atan2(p.y - drag.py, p.x - drag.px) - Math.atan2(drag.v0 - drag.py, drag.u0 - drag.px); if (e.shiftKey) a = Math.round(a / (Math.PI / 12)) * (Math.PI / 12); OP.transformCorners(live, drag.cs, { rot: a, px: drag.px, py: drag.py }); }
+  else {
+    let a = Math.atan2(p.y - drag.py, p.x - drag.px) - Math.atan2(drag.v0 - drag.py, drag.u0 - drag.px); if (e.shiftKey) a = Math.round(a / (Math.PI / 12)) * (Math.PI / 12);
+    a = Math.atan2(Math.sin(a), Math.cos(a)); OP.transformCorners(live, drag.cs, { rot: a, px: drag.px, py: drag.py });
+    const deg = (a * 180) / Math.PI; showRotBadge(e.clientX, e.clientY, deg, deg);
+  }
   moveOverlay(); drawBox();
 }
 function onUp(e: PointerEvent) {
   if (!drag || e.pointerId !== drag.id) return; e.stopImmediatePropagation();
   window.removeEventListener('pointermove', onMove, true); window.removeEventListener('pointerup', onUp, true);
-  const d = drag; drag = null;
+  const d = drag; drag = null; hideRotBadge();
   if (d.kind === 'relax') { relax = null; const next = live; live = null; if (next && !same(next, M.model!.uv)) void edit('Relax', (uv) => { uv.set(next); }); else { draw2D(); drawBox(); } return; }
   if (d.kind === 'band') {
     const rb = boxRect; boxRect = null;
@@ -839,7 +850,7 @@ export function setTex(on: boolean) { UVE.tex = on; try { localStorage.setItem('
 export function setView(v: typeof UVE.view) { UVE.view = v; draw2D(); draw3D(); renderPanel(); }
 
 // ---------------------------------------------------------------- keys
-const TOOL_KEYS: Record<string, typeof UVE.tool> = { q: 'select', w: 'move', e: 'rotate', r: 'scale', s: 'seam', b: 'relax' };
+const TOOL_KEYS: Record<string, typeof UVE.tool> = { q: 'select', s: 'seam', b: 'relax' };
 const MODE_KEYS: Record<string, SelMode> = { '1': 'island', '2': 'point', '3': 'edge' };
 function onKey(e: KeyboardEvent) {
   if (!UVE.on) return; const t = e.target as HTMLElement;
@@ -880,7 +891,7 @@ export function openUVEditor() {
   UVE.on = true; UVE.start = md.uv.slice(); UVE.undo = []; UVE.redo = []; UVE.sel.clear(); UVE.selP.clear(); UVE.selE.clear();
   const g = defaultGaps(TS.sets[TS.cur]?.res || RES); UVE.margin = g.margin; UVE.padding = g.padding;
   if (UVE.original && UVE.original.length !== md.uv.length) UVE.original = null;
-  document.body.classList.add('uv-on'); setDockApp('uv'); applyBg();
+  document.body.classList.add('uv-on'); setDockApp('uv'); applyBg(); try { hideCursors2D(); } catch { /* */ }
   lockTools(true);
   rebuild();
   svg = document.createElementNS(NS, 'svg') as SVGSVGElement; svg.classList.add('uve-svg'); document.body.appendChild(svg);

@@ -701,7 +701,7 @@ function renderHint(el: HTMLElement) {
     sun: 'Drag the sun gizmo over the dome · click the model to light that spot · Shift+right drag swings the sun (any tool) · Ctrl+Shift+right drag turns the environment',
     decal: 'Click the model (or the 2D view) to place a decal · drag inside to move, a corner or side to scale, just outside a corner to rotate · Shift: free scale, 15° steps · Alt: from the center · Del removes · Esc lets go',
   };
-  el.textContent = S.mode === 'bake' ? 'Right drag orbits · Middle drag pans · wheel zooms' : toolLock.on ? 'UV Editing: Q select · W move · E rotate · R scale · S seams · click the model to select · Right drag orbits · Enter applies' : hints[S.tool];
+  el.textContent = S.mode === 'bake' ? 'Right drag orbits · Middle drag pans · wheel zooms' : toolLock.on ? 'UV Editing: Q select (drag moves, corners scale, outside a corner turns) · S seams · B relax · click the model to select · Right drag orbits · Enter applies' : hints[S.tool];
 }
 
 const countLayers = () => { let n = 0; const rec = (l: Layer[]) => { for (const x of l) { n++; if (x.type === 'folder') rec(x.children); } }; rec(S.layers); return n; };

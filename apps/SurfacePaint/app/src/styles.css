@@ -199,7 +199,9 @@ body.dock-dragging, body.dock-dragging * { cursor: grabbing !important; user-sel
 
 /* sections */
 .sec { border-bottom: 1px solid var(--line); }
-.sec-hrow { display: flex; align-items: center; background: var(--panel-2); }
+.sec-hrow { display: flex; align-items: center; background: #343434; border-top: 1px solid #424242; border-bottom: 1px solid #1a1a1a; }
+.sec:first-child > .sec-hrow { border-top-color: #3c3c3c; }
+.sec-hrow:hover { background: #3a3a3a; }
 .sec-h { flex: 1; display: flex; align-items: center; gap: 6px; height: 26px; border: 0; background: none; padding: 0 8px; color: var(--text-hi); font-weight: 600; font-size: 12px; text-align: left; }
 .sec-h .ic { color: var(--muted); transition: transform .12s; }
 .sec.collapsed .sec-h .ic { transform: rotate(-90deg); }
@@ -2029,6 +2031,11 @@ body.is-busy, body.is-busy * { cursor: progress !important; }
 .wst-n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .wst-dot { color: var(--accent-hi); font-size: 9px; flex: none; }
 .wst-x { border: 0; background: none; color: inherit; width: 16px; height: 16px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 3px; opacity: 0; flex: none; }
+.wst { transition: background .12s, color .12s; touch-action: none; user-select: none; }
+.wstabs.sorting .wst { transition: transform .16s ease, background .12s; }
+.wstabs.sorting .wst.dragging { transition: none; z-index: 5; background: #3a3a3a; box-shadow: 0 4px 14px rgba(0,0,0,.45); cursor: grabbing; }
+.wst-in { animation: wst-in .22s ease-out; }
+@keyframes wst-in { from { opacity: 0; transform: translateY(6px) scale(.96); } to { opacity: 1; transform: none; } }
 .wst:hover .wst-x, .wst.on .wst-x { opacity: .7; } .wst-x:hover { opacity: 1 !important; background: rgba(255,255,255,.1); }
 /* command palette (ui/palette.ts) */
 .cmdp-back { position: fixed; inset: 0; z-index: 5900; background: rgba(0,0,0,.25); }
@@ -2184,3 +2191,13 @@ body.uv-on .vp-drophint { display: none !important; }
 .vp-bg2d .caret { font-size: 9px; color: var(--muted); }
 .bg2d-sw { display: inline-block; flex: none; border: 1px solid #0006; border-radius: 2px; vertical-align: -2px; margin-right: 6px; box-shadow: inset 0 0 0 1px #ffffff14; }
 .vp-bg2d .bg2d-sw { margin-right: 0; }
+
+/* the angle readout while rotating (ui/rotbadge.ts) */
+.rot-badge { position: fixed; z-index: 400; pointer-events: none; padding: 3px 8px; border-radius: 4px; background: rgba(16,16,16,.92); border: 1px solid #4a4a4a; color: #fff; font: 600 12px/1.3 var(--font, system-ui); font-variant-numeric: tabular-nums; white-space: pre; box-shadow: 0 3px 10px rgba(0,0,0,.4); }
+.rot-badge[hidden] { display: none; }
+
+/* rich text box for text decals (decals/richtext.ts) */
+.rt-edit { min-height: 44px; max-height: 160px; overflow: auto; white-space: pre-wrap; word-break: break-word; padding: 5px 7px; background: var(--field); border: 1px solid #101010; border-radius: var(--r); font-size: 15px; line-height: 1.3; outline: none; cursor: text; }
+.rt-edit:focus { border-color: var(--accent); }
+.rt-edit ::selection { background: rgba(80,140,255,.45); }
+.txfx { display: flex; flex-direction: column; gap: 4px; }

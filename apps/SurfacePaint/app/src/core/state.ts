@@ -273,6 +273,8 @@ export const allLayers = () => [...walk()].map((x) => x.L);
 /** Something kept open on the layer (the Gradient tool's live gradient): settled (applied) before anything else changes the stack. */
 /** Modes that take the mouse away from painting (the UV editor): tools can't be picked and the brush cursor hides. */
 export const toolLock = { on: false, why: '' };
+/** Set by the decal module: painting on a decal layer goes onto a paint layer of its own just above (returns true when it made or picked one). */
+export const decalPaintHook = { fn: null as null | ((L: Layer) => boolean) };
 export const liveHooks = { settle: () => {}, undo: (): boolean => false, redo: (): boolean => false };
 export function activeEffect(): MaskEffect | null {
   const L = activeLayer(); if (!L || !L.mask || S.effect == null) return null;

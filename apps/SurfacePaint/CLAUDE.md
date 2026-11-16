@@ -202,6 +202,17 @@ Run the server from `desktop/target/release/spserver` (build it with `cargo buil
 - Headless note: each UV commit after the first takes ~12 s of native SwiftShader rendering (JS ≈ 0.5 s); not seen on a GPU.
 - Speed (78k-triangle head, software GL): Unwrap with ARAP ≈ 6 s, LSCM only ≈ 9 s; most UV edits under a second.
 
+## Interface and decal batch (Nov 2026)
+
+- No x-ray lines: symmetry cut lines only where seen (`interB` hidden), axis and handles depth tested; decal frames, handles and depth arrows depth tested in 3D; the light gizmo's lines too. Project load emits `sym` (the toolbar matched stale state).
+- Themes: more entries in `THEMES`; section heads `.sec-hrow` are a brighter band (#343434 with lines).
+- UV Editing: viewport.ts ignores painting gestures while `toolLock.on` (capture branches, `onPointerDown`, the 2D branch); `hideCursors2D()` on open. Its tab (`uvTab` in wstabs.ts) shows while open; switching to painting keeps it (`keepUV`), closing removes it. Strip has Select, Seams, Relax only (W/E/R gone).
+- Workspace tabs: drag to reorder (`dragTab`, order `sp.tabs.order`, `rank`), right-click `tabMenu`, `.wst-in` entry animation. Material Lab/Graph's own ✕ removed.
+- `ui/rotbadge.ts`: `ROT_CURSOR`, `ROT_ZONE`, `inRotZone`, `showRotBadge`/`hideRotBadge` (angle readout); used by UV Editing (`handleAt` returns 'rot' outside corners; no rotate ball), path transform box (`xformHit`, no ball) and decals.
+- Rich text: `TextStyle.runs` (`TextRun` {s, e, color?, bold?, italic?, under?}), `shadow`, `glow`, `grad`; `charStyles`/`toRuns`; `textCanvas` lays out styled pieces then draws glow, shadow, outline, fill (per-piece gradient), underline. Editor `decals/richtext.ts` (contenteditable `.rt-edit`, data-c/b/i/u spans, `applyColor` for the selection); effects in `textEffects` (decalpanel.ts). Test: `__sp.DecDbg.text(style)` → data URL.
+- Decal drag keeps its tangent by parallel transport (decaltool.ts 'inside'), not `setAngle` against up (which flipped at the top).
+- Decal layers (still `type: 'paint'` + `decalLayer`): `decalPaintHook` (core/state.ts, set in decals.ts) makes/picks the paint layer above (`decalSub`, saved) when a paint stroke starts on one; layers panel indents it; Properties title *Decal layer*. Generators: `followsDecal` / `decalEdges` in masks.ts feed the decal's outline (alpha edges of `L.prt`) as curvature (mode 2) unless `fxDecal === false` (toggle in the decal properties' *Decal layer* section; saved); paths.ts marks those generators dirty when the decal re-renders.
+
 ## Path bar, gradient snap, autosave
 
 - Paths list (`ui/pathbar.ts`, Substance-style): one `.vp-pathlist` element (pointer-events on: `.vp-bars` passes clicks

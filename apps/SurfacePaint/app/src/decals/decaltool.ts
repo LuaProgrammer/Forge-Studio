@@ -13,6 +13,7 @@ import { PREFS } from '../core/prefs';
 import { multiHooks } from '../layers/layers';
 import { DEC, decalDrag, Decal, DecalHome, currentDecalHome, decalPicture, decalSize, decalB, makeDecal, addDecal, selectDecal, decalEdit, commitDecalEdit, deleteDecal, angleOf, setAngle, mirrorInto, newDecalLayer, allContentDecals } from './decals';
 import { GZ } from './decalgizmo';
+import { ROT_CURSOR, showRotBadge, hideRotBadge } from '../ui/rotbadge';
 import { bus, uid } from '../util';
 
 interface Ctx {
@@ -27,8 +28,7 @@ let ctx: Ctx;
 const g3 = new THREE.Group(); const g2 = new THREE.Group(); g2.renderOrder = 6;
 const handleGeo = new THREE.SphereGeometry(1, 12, 8); const coneGeo = new THREE.ConeGeometry(1, 2.6, 14).translate(0, 1.3, 0); const boxGeo = new THREE.PlaneGeometry(2, 2);
 const mkLine = (color: string, depth: boolean, opacity: number) => new THREE.LineBasicMaterial({ color, depthTest: depth, depthWrite: false, transparent: true, opacity });
-const mkDot = (color: string) => new THREE.MeshBasicMaterial({ color, depthTest: false, depthWrite: false, transparent: true, opacity: 0.95, side: THREE.DoubleSide });
-const ROT_CURSOR = `url("data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path d="M5 12a7 7 0 1 1 3 5.7" fill="none" stroke="#000" stroke-width="4"/><path d="M5 12a7 7 0 1 1 3 5.7" fill="none" stroke="#fff" stroke-width="2"/><path d="M2 9l3 4 4-3" fill="none" stroke="#fff" stroke-width="2"/></svg>')}") 12 12, crosshair`;
+const mkDot = (color: string, depth = false) => new THREE.MeshBasicMaterial({ color, depthTest: depth, depthWrite: false, transparent: true, opacity: 0.95, side: THREE.DoubleSide });
 
 export function initDecalTool(c: Ctx) {
   ctx = c; modelMesh.add(g3); ctx.scene2d.add(g2);
@@ -82,20 +82,19 @@ export function rebuild() {
     const geo = new THREE.BufferGeometry().setFromPoints([...f.corners, f.corners[0]]);
     const tgt = f.two ? g2 : g3;
     const l1 = new THREE.Line(geo, mkLine(col, !f.two, sel ? 0.95 : 0.5)); l1.renderOrder = 20; l1.frustumCulled = false; tgt.add(l1);
-    if (!f.two) { const l2 = new THREE.Line(geo, mkLine(col, false, 0.15)); l2.renderOrder = 19; l2.frustumCulled = false; tgt.add(l2); }
     if (!sel) continue;
     const zoom = f.two ? (() => { const a = ctx.uvToScreen(0, 0), b = ctx.uvToScreen(1, 0); return a && b ? Math.abs(b.x - a.x) : 500; })() : 1;
     [...f.corners, ...f.edges].forEach((p, i) => {
-      const m = new THREE.Mesh(f.two ? boxGeo : handleGeo, mkDot(i < 4 ? col : '#ffffff')); m.position.copy(p);
+      const m = new THREE.Mesh(f.two ? boxGeo : handleGeo, mkDot(i < 4 ? col : '#ffffff', !f.two)); m.position.copy(p);
       if (f.two) { m.scale.set(4 / zoom, 4 / zoom, 1); m.rotation.z = THREE.MathUtils.degToRad(d.uv.a); } else m.scale.setScalar(r * (i < 4 ? 1 : 0.8));
       m.renderOrder = 22; tgt.add(m);
     });
     if (!f.two && depthShown(d)) {
       const [a, b] = depthTips(d);
-      const ln = new THREE.Line(new THREE.BufferGeometry().setFromPoints([a, b]), new THREE.LineDashedMaterial({ color: DEPTH_COL, depthTest: false, depthWrite: false, transparent: true, opacity: 0.85, dashSize: r * 1.5, gapSize: r }));
+      const ln = new THREE.Line(new THREE.BufferGeometry().setFromPoints([a, b]), new THREE.LineDashedMaterial({ color: DEPTH_COL, depthTest: true, depthWrite: false, transparent: true, opacity: 0.85, dashSize: r * 1.5, gapSize: r }));
       ln.computeLineDistances(); ln.renderOrder = 21; ln.frustumCulled = false; g3.add(ln); depthObjs.push(ln);
       [a, b].forEach((p, i) => {
-        const m = new THREE.Mesh(coneGeo, mkDot(DEPTH_COL)); m.position.copy(p); m.scale.setScalar(r * 1.7);
+        const m = new THREE.Mesh(coneGeo, mkDot(DEPTH_COL, true)); m.position.copy(p); m.scale.setScalar(r * 1.7);
         m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.n.clone().normalize().multiplyScalar(i ? -1 : 1)); m.renderOrder = 23; g3.add(m); depthObjs.push(m);
       });
     }
@@ -259,13 +258,18 @@ export function decalMove(x: number, y: number, e?: { shiftKey: boolean; altKey:
       d.uv.u = st.uv.u + du; d.uv.v = st.uv.v + dv;
     } else if (q.hit && st.hit0) {
       const sn = snapSurface(q.hit.local.clone().add(st.c.clone().sub(st.hit0))) || { p: q.hit.local, n: q.hit.n };
-      d.c.copy(sn.p); d.n.copy(q.hit.n.clone().normalize());
-      setAngle(d, st.angle); // same turn against "up" wherever it goes (no drift)
+      // carry the decal's own sideways direction onto the new surface (parallel transport): it keeps facing the same
+      // way as it slides over the model, also across UV islands and over the top, where a fixed "up" would flip it
+      const prevT = d.t.clone(); const nn = q.hit.n.clone().normalize();
+      d.c.copy(sn.p); d.n.copy(nn);
+      const tt = prevT.addScaledVector(nn, -prevT.dot(nn));
+      if (tt.lengthSq() > 0.04) d.t.copy(tt.normalize()); else setAngle(d, st.angle);
     }
   } else if (h.what === 'rot') {
     let deg = st.angle + THREE.MathUtils.radToDeg(Math.atan2(q.y, q.x) - Math.atan2(st.q0.y, st.q0.x));
     deg = ((deg + 540) % 360) - 180; if (shift) deg = Math.round(deg / 15) * 15;
     if (two) d.uv.a = Math.round(deg * 10) / 10; else setAngle(d, deg);
+    showRotBadge(x, y, deg, deg - st.angle);
   } else if (h.what === 'corner') {
     const [sx, sy] = CORNERS[h.i!];
     let hw: number, hh: number, cx = 0, cy = 0;
@@ -284,7 +288,7 @@ export function decalMove(x: number, y: number, e?: { shiftKey: boolean; altKey:
   d._wrap = undefined;
   rebuild(); bus.emit('decal-moved'); return true;
 }
-export function decalUp(): boolean { if (!drag) return false; drag = null; decalDrag.on = false; commitDecalEdit(); ctx.tip(null); bus.emit('layer-props'); return true; }
+export function decalUp(): boolean { if (!drag) return false; drag = null; hideRotBadge(); decalDrag.on = false; commitDecalEdit(); ctx.tip(null); bus.emit('layer-props'); return true; }
 function hover(x: number, y: number) {
   if (S.tool !== 'decal') return;
   const h = pick(x, y, ctx.in2D(x, y));

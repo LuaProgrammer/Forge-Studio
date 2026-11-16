@@ -71,19 +71,19 @@ const planes = AXES.map(() => {
   const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), planeMat()); m.add(new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.PlaneGeometry(1, 1)), edgeMat()));
   m.visible = false; group.add(m); return m;
 });
-// the cut where the planes meet the model: bright where seen, faint where the model hides it
+// the cut where the planes meet the model: only where it is seen (no lines through the model)
 const interFront = new THREE.LineBasicMaterial({ transparent: true, opacity: 0.95, depthWrite: false });
-const interBack = new THREE.LineBasicMaterial({ transparent: true, opacity: 0.22, depthTest: false, depthWrite: false });
+const interBack = new THREE.LineBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, visible: false });
 const inter = new THREE.LineSegments(new THREE.BufferGeometry(), interFront); inter.renderOrder = 31;
 const interB = new THREE.LineSegments(inter.geometry, interBack); interB.renderOrder = 31;
 group.add(inter, interB);
 // the radial axis (dashed through the model) and its origin
-const axisMat = new THREE.LineDashedMaterial({ transparent: true, opacity: 0.85, depthTest: false, depthWrite: false, dashSize: 1, gapSize: 0.6 });
+const axisMat = new THREE.LineDashedMaterial({ transparent: true, opacity: 0.85, depthWrite: false, dashSize: 1, gapSize: 0.6 });
 const axisLine = new THREE.Line(new THREE.BufferGeometry(), axisMat); axisLine.renderOrder = 32; group.add(axisLine);
 // drag handles (one per mirror plane, one for the radial axis), kept the same size on screen
 const handleGeo = new THREE.SphereGeometry(1, 16, 12);
 const handles = [...AXIS_COL, 0xffffff].map((c, i) => {
-  const m = new THREE.Mesh(handleGeo, new THREE.MeshBasicMaterial({ color: c, depthTest: false, depthWrite: false, transparent: true, opacity: 0.95 }));
+  const m = new THREE.Mesh(handleGeo, new THREE.MeshBasicMaterial({ color: c, depthWrite: false, transparent: true, opacity: 0.95 }));
   m.renderOrder = 40; m.visible = false; (m as any).idx = i;
   m.onBeforeRender = (_r, _s, cam) => {
     const wp = m.getWorldPosition(new THREE.Vector3()); const r = view.rect3D(); const px = handlePx() * 0.5 * (hot === i ? 1.3 : 1);

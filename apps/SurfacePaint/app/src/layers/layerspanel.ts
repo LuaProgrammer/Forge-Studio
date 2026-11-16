@@ -140,7 +140,9 @@ function render() {
   const rec = (layers: Layer[], depth: number) => {
     for (const L of [...layers].reverse()) {
       if (!hit(L)) continue; shown++;
-      list.appendChild(layerRow(L, depth));
+      // a decal layer's paint layer sits on it, drawn as its sub-layer
+      const i = layers.indexOf(L); const sub = (L as any).decalSub && (layers[i - 1] as any)?.decalLayer;
+      list.appendChild(layerRow(L, depth + (sub ? 1 : 0)));
       if (L.anchor && (!q || nameHit(L))) list.appendChild(anchorRow(L, depth));
       if (L.mask && L.mask.effects.length && (q || fxOpen(L))) for (const e of [...L.mask.effects].reverse()) if (!q || nameHit(L) && fxOpen(L) || fxHit(L, e)) list.appendChild(effectRow(L, e, depth));
       // while searching, folders with a match inside open up
@@ -457,7 +459,8 @@ function decalThumb(L: Layer): HTMLElement | null {
 /** "Decal" (or "Text") for a layer made for a decal, "Paint · 3 decals" for a paint layer that also holds some. */
 function paintKind(L: Layer) {
   const ds = ((L as any).decals as { src: { kind: string }; proj: string }[] | undefined) || [];
-  if ((L as any).decalLayer && ds.length) { const d = ds[0]; return (d.src.kind === 'text' ? 'Text' : 'Decal') + (d.proj === 'wrap' ? ' · wrap' : d.proj === 'uv' ? ' · 2D' : ''); }
+  if ((L as any).decalLayer && ds.length) { const d = ds[0]; return 'Decal layer · ' + (d.src.kind === 'text' ? 'text' : 'picture') + (d.proj === 'wrap' ? ' · wrap' : d.proj === 'uv' ? ' · 2D' : ''); }
+  if ((L as any).decalSub) return 'Paint on the decal';
   return ds.length ? `Paint · ${ds.length} decal${ds.length === 1 ? '' : 's'}` : 'Paint';
 }
 /** F2: rename the selected layer in place. */

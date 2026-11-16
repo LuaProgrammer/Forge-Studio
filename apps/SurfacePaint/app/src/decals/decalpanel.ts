@@ -21,6 +21,8 @@ import * as C from '../ui/commands';
 import { chanControl, alphaGrid, channelTargets, pickAnyImage, droppedImage, type ChannelImage } from '../ui/properties';
 import { CH_DOT, CH_LABEL, type Ch } from '../core/state';
 import { ASSET_MIME } from '../layers/layerspanel';
+import { richEditor } from './richtext';
+import { markAll } from '../core/core';
 
 const pct = (v: number) => Math.round(v * 100) + '%';
 const diag = () => { const bb = M.model?.bbox; return bb ? bb.getSize(new THREE.Vector3()).length() : 1; };
@@ -50,29 +52,59 @@ function fontSelect(st: TextStyle, onPick: (f: string) => void) {
   sel.addEventListener('change', () => { ensureFont(sel.value).catch(() => {}); onPick(sel.value); });
   return h('div.sl.select', {}, h('label.sl-lab', { text: 'Font' }), sel);
 }
-/** The text controls, shared by text decals and text on a path. */
+/** The text controls, shared by text decals and text on a path (text decals get the rich text box). */
 export function textControls(st: TextStyle, change: (label: string, fn: () => void) => void, path = false) {
   const ST0 = path ? S0.path.textStyle : defaultText();
-  const ta = h('textarea.txt.decal-text', { rows: path ? 1 : 2, 'aria-label': 'Text', spellcheck: 'false' }) as HTMLTextAreaElement;
+  const rich = path ? null : richEditor(st, change);
+  const ta = h('textarea.txt.decal-text', { rows: 1, 'aria-label': 'Text', spellcheck: 'false' }) as HTMLTextAreaElement;
   ta.value = st.text; ta.style.fontFamily = `"${st.font}", sans-serif`;
   ta.addEventListener('keydown', (e) => e.stopPropagation());
-  ta.addEventListener('input', () => change('text', () => { st.text = path ? ta.value.replace(/\n/g, ' ') : ta.value; }));
+  ta.addEventListener('input', () => change('text', () => { st.text = ta.value.replace(/\n/g, ' '); }));
+  const pressed = (b: boolean) => String(b);
   return [
-    ta,
-    fontSelect(st, (f) => change('font', () => { st.font = f; ta.style.fontFamily = `"${f}", sans-serif`; })),
+    rich ? rich.el : ta,
+    fontSelect(st, (f) => change('font', () => { st.font = f; ta.style.fontFamily = `"${f}", sans-serif`; rich?.setFont(f); })),
     h('div.row', {},
-      h('button.btn.small' + (st.bold ? '.on' : ''), { type: 'button', 'aria-pressed': String(st.bold), html: '<b>B</b>', title: 'Bold', onclick: (e: MouseEvent) => { change('bold', () => { st.bold = !st.bold; }); (e.currentTarget as HTMLElement).setAttribute('aria-pressed', String(st.bold)); } }),
-      h('button.btn.small' + (st.italic ? '.on' : ''), { type: 'button', 'aria-pressed': String(st.italic), html: '<i>I</i>', title: 'Italic', onclick: (e: MouseEvent) => { change('italic', () => { st.italic = !st.italic; }); (e.currentTarget as HTMLElement).setAttribute('aria-pressed', String(st.italic)); } }),
+      ...(rich ? rich.tools : [
+        h('button.btn.small' + (st.bold ? '.on' : ''), { type: 'button', 'aria-pressed': pressed(st.bold), html: '<b>B</b>', title: 'Bold', onclick: (e: MouseEvent) => { change('bold', () => { st.bold = !st.bold; }); (e.currentTarget as HTMLElement).setAttribute('aria-pressed', pressed(st.bold)); } }),
+        h('button.btn.small' + (st.italic ? '.on' : ''), { type: 'button', 'aria-pressed': pressed(st.italic), html: '<i>I</i>', title: 'Italic', onclick: (e: MouseEvent) => { change('italic', () => { st.italic = !st.italic; }); (e.currentTarget as HTMLElement).setAttribute('aria-pressed', pressed(st.italic)); } })]),
       path ? null : seg([{ v: 'left', l: '', icon: 'alignL', title: 'Left' }, { v: 'center', l: '', icon: 'alignC', title: 'Center' }, { v: 'right', l: '', icon: 'alignR', title: 'Right' }], () => st.align, (v) => change('align', () => { st.align = v; }))),
-    path ? null : colorRow('Color', () => st.color, (v) => change('text color', () => { st.color = v; }), { def: ST0.color }),
+    path ? null : colorRow('Color', () => st.color, (v) => { if (!rich?.applyColor(v)) change('text color', () => { st.color = v; }); }, { def: ST0.color, title: 'Select some letters in the box to color only them; with nothing selected the whole text changes' }),
     slider({ label: 'Outline', min: 0, max: 1, def: ST0.outline, get: () => st.outline, set: (v) => change('outline', () => { st.outline = v; }), fmt: pct }),
     st.outline > 0 || !path ? colorRow('Outline color', () => st.outlineColor, (v) => change('outline color', () => { st.outlineColor = v; }), { def: ST0.outlineColor }) : null,
     slider({ label: 'Letter spacing', min: -2, max: 6, step: 0.05, def: ST0.spacing, get: () => st.spacing, set: (v) => change('letter spacing', () => { st.spacing = v; }) }),
     path ? null : slider({ label: 'Line height', min: 0.6, max: 2.5, def: ST0.lineHeight, get: () => st.lineHeight, set: (v) => change('line height', () => { st.lineHeight = v; }) }),
     path ? null : slider({ label: 'Bend (arc)', min: -360, max: 360, step: 1, def: ST0.arc, get: () => st.arc, set: (v) => change('bend', () => { st.arc = v; }), fmt: (v) => (v ? v + '°' : 'straight'), title: 'Curves one line of text along a circle; positive bows up' }),
+    ...textEffects(st, change),
   ];
 }
-
+/** Gradient fill, drop shadow and glow (each with an on switch, its settings shown while on). */
+function textEffects(st: TextStyle, change: (label: string, fn: () => void) => void): HTMLElement[] {
+  const box = h('div.txfx');
+  const draw = () => {
+    const g = st.grad, sh = st.shadow, gl = st.glow;
+    box.replaceChildren(
+      sub('Effects'),
+      toggleRow('Gradient fill', () => !!g?.on, (v) => { change('gradient fill', () => { st.grad = { ...(st.grad || { from: '#ffffff', to: '#7a7a7a', angle: 0 }), on: v } as any; }); draw(); }, 'Letters without a color of their own fade between two colors'),
+      ...(g?.on ? [
+        colorRow('From', () => g.from, (v) => change('gradient', () => { g.from = v; })), colorRow('To', () => g.to, (v) => change('gradient', () => { g.to = v; })),
+        slider({ label: 'Gradient angle', min: -180, max: 180, step: 1, def: 0, get: () => g.angle, set: (v) => change('gradient', () => { g.angle = v; }), fmt: (v) => Math.round(v) + '°' })] : []),
+      toggleRow('Drop shadow', () => !!sh?.on, (v) => { change('shadow', () => { st.shadow = { ...(st.shadow || { color: '#000000', dist: 0.25, angle: 45, blur: 0.15, opacity: 0.75 }), on: v } as any; }); draw(); }),
+      ...(sh?.on ? [
+        colorRow('Shadow color', () => sh.color, (v) => change('shadow', () => { sh.color = v; })),
+        slider({ label: 'Distance', min: 0, max: 1, def: 0.25, get: () => sh.dist, set: (v) => change('shadow', () => { sh.dist = v; }), fmt: pct }),
+        slider({ label: 'Shadow angle', min: -180, max: 180, step: 1, def: 45, get: () => sh.angle, set: (v) => change('shadow', () => { sh.angle = v; }), fmt: (v) => Math.round(v) + '°' }),
+        slider({ label: 'Softness', min: 0, max: 1, def: 0.15, get: () => sh.blur, set: (v) => change('shadow', () => { sh.blur = v; }), fmt: pct }),
+        slider({ label: 'Shadow opacity', min: 0, max: 1, def: 0.75, get: () => sh.opacity, set: (v) => change('shadow', () => { sh.opacity = v; }), fmt: pct })] : []),
+      toggleRow('Glow', () => !!gl?.on, (v) => { change('glow', () => { st.glow = { ...(st.glow || { color: '#ffd84a', size: 0.3, strength: 0.6 }), on: v } as any; }); draw(); }),
+      ...(gl?.on ? [
+        colorRow('Glow color', () => gl.color, (v) => change('glow', () => { gl.color = v; })),
+        slider({ label: 'Glow size', min: 0, max: 1, def: 0.3, get: () => gl.size, set: (v) => change('glow', () => { gl.size = v; }), fmt: pct }),
+        slider({ label: 'Glow strength', min: 0.1, max: 1, def: 0.6, get: () => gl.strength, set: (v) => change('glow', () => { gl.strength = v; }), fmt: pct })] : []),
+    );
+  };
+  draw(); return [box];
+}
 /** Where a decal can move: a new layer of its own, or any other paint layer of this texture set. */
 function moveMenu(x: Decal) {
   const here = currentDecalHome()?.L;
@@ -124,6 +156,13 @@ export function decalSections(rerender: () => void): HTMLElement[] {
   }
   // a cut-out: an opacity picture that trims the shape (white shows, black cuts away)
   out.push(section('Source', kids, { id: 'decal-src' }));
+  // a decal layer: what generators in its mask follow (and where brush paint goes)
+  const DL = activeLayer() as any;
+  if (DL?.decalLayer) out.push(section('Decal layer', [
+    seg([{ v: 'decal', l: 'The decal', title: 'Generators in this layer’s mask follow the decal’s outline (stitches and wear run along the letters or the picture’s edge)' }, { v: 'model', l: 'The model', title: 'Generators follow the model under the decal, as on any layer' }],
+      () => (DL.fxDecal === false ? 'model' : 'decal'), (v) => { DL.fxDecal = v === 'decal'; for (const e of DL.mask?.effects || []) if (e.type === 'generator') e.srcDirty = true; if (DL.mask) DL.mask.dirty = true; markAll(); S.dirty = true; bus.emit('layer-props'); }, 'Generators follow'),
+    note('Brush paint never goes onto the decal itself: painting here makes a paint layer on it (drawn as its sub-layer), so the decal stays editable.', 'dim'),
+  ], { id: 'decal-layer' }));
 
   // ---- placement
   const proj = d ? d.proj : DEC.def.proj;
