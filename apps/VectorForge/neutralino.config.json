@@ -6,13 +6,16 @@
   "documentRoot": "/dist/",
   "url": "/",
   "enableServer": true,
-  "enableNativeAPI": false,
+  "enableNativeAPI": true,
   "tokenSecurity": "one-time",
   "logging": {
     "enabled": false,
     "writeToLogFile": false
   },
-  "nativeAllowList": [],
+  "nativeAllowList": [
+    "window.*",
+    "app.exit"
+  ],
   "globalVariables": {},
   "modes": {
     "window": {
@@ -26,12 +29,14 @@
       "alwaysOnTop": false,
       "icon": "/dist/icons/icon-512.png",
       "enableInspector": false,
-      "borderless": false,
+      "borderless": true,
       "maximize": true,
       "hidden": false,
       "resizable": true,
       "exitProcessOnClose": true,
-      "useSavedState": true
+      "useSavedState": true,
+      "injectGlobals": true,
+      "injectClientLibrary": true
     }
   },
   "cli": {

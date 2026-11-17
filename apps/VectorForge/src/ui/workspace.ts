@@ -12,6 +12,15 @@ interface Column { width: number; groups: Group[] }
 export interface Layout {
   left: Column;
   right: Column;
+  /** Docks above and below the canvas: groups side by side; `width` is the dock's height there. */
+  top?: Column;
+  bottom?: Column;
+  /** Tools panel: docked left (default) or right, or floating at toolsPos. */
+  toolsAt?: 'left' | 'right' | 'float';
+  toolsPos?: { x: number; y: number };
+  /** Control bar: under the menu bar (default), at the bottom, or floating at controlPos. */
+  controlAt?: 'top' | 'bottom' | 'float';
+  controlPos?: { x: number; y: number };
   strip: string[];
   open: string[];
   floats: Floating[];
@@ -39,7 +48,9 @@ const CLASSIC: Layout = {
 export const BUILTIN_WORKSPACES: Record<string, Layout> = { Essentials: ESSENTIALS, 'Essentials Classic': CLASSIC };
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
-type Spot = { kind: 'group'; g: Group } | { kind: 'gap'; side: 'left' | 'right'; at: number } | { kind: 'strip'; at: number } | { kind: 'float'; f: Floating } | { kind: 'loose'; x: number; y: number };
+export type Side = 'left' | 'right' | 'top' | 'bottom';
+const SIDES: Side[] = ['left', 'right', 'top', 'bottom'];
+type Spot = { kind: 'group'; g: Group } | { kind: 'gap'; side: Side; at: number } | { kind: 'strip'; at: number } | { kind: 'float'; f: Floating } | { kind: 'loose'; x: number; y: number };
 
 /**
  * Panels, Illustrator-style: docked in tab groups on either side, iconized on the quick-access strip (click an icon to
@@ -50,12 +61,15 @@ type Spot = { kind: 'group'; g: Group } | { kind: 'gap'; side: 'left' | 'right';
 export class PanelHost {
   readonly left: HTMLElement;
   readonly right: HTMLElement;
+  readonly top: HTMLElement;
+  readonly bottom: HTMLElement;
   readonly strip: HTMLElement;
   readonly layer: HTMLElement;
   private panels = new Map<string, PanelDef>();
   layout: Layout;
   onLayout: (l: Layout) => void = () => {};
   private menuEl: HTMLElement | null = null;
+  private floatEls = new Map<Floating, HTMLElement>();
 
   constructor(defs: PanelDef[]) {
     for (const d of defs) this.panels.set(d.id, d);
@@ -63,6 +77,8 @@ export class PanelHost {
     this.layout = this.sanitize(ws.layouts[ws.current] ?? BUILTIN_WORKSPACES[ws.current] ?? ESSENTIALS);
     this.left = h('aside', { class: 'dock left' });
     this.right = h('aside', { class: 'dock right' });
+    this.top = h('aside', { class: 'dock top' });
+    this.bottom = h('aside', { class: 'dock bottom' });
     this.strip = h('div', { class: 'qstrip' });
     this.layer = h('div', { class: 'float-layer' });
     document.addEventListener('pointerdown', (e) => { if (this.menuEl && !this.menuEl.contains(e.target as Node)) this.closeMenu(); }, true);
@@ -73,7 +89,8 @@ export class PanelHost {
   get current() { return workspacePrefs().current; }
 
   // ───────────── queries ─────────────
-  private allGroups(): Group[] { return [...this.layout.left.groups, ...this.layout.right.groups]; }
+  private col(side: Side): Column { return (this.layout[side] ??= { width: side === 'top' || side === 'bottom' ? 200 : 260, groups: [] }); }
+  private allGroups(): Group[] { return SIDES.flatMap((sd) => this.col(sd).groups); }
   where(id: string): 'dock' | 'strip' | 'float' | null {
     if (this.allGroups().some((g) => g.tabs.includes(id))) return 'dock';
     if (this.layout.strip.includes(id)) return 'strip';
@@ -112,7 +129,7 @@ export class PanelHost {
   }
   float(id: string) { const r = this.panels.get(id)!.el.getBoundingClientRect(); this.floatAt(id, Math.max(60, r.left - 20 || 300), Math.max(80, r.top - 20 || 120)); this.commit(); }
   pinToStrip(id: string, at = this.layout.strip.length) { this.detach(id); this.layout.strip.splice(Math.min(at, this.layout.strip.length), 0, id); this.layout.open = this.layout.open.filter((x) => x !== id); this.commit(); }
-  dock(id: string, side: 'left' | 'right') { this.detach(id); this.layout[side].groups.push({ tabs: [id], active: id }); this.commit(); }
+  dock(id: string, side: Side) { this.detach(id); this.col(side).groups.push({ tabs: [id], active: id }); this.commit(); }
 
   private floatAt(id: string, x: number, y: number) {
     this.detach(id);
@@ -131,8 +148,7 @@ export class PanelHost {
 
   private prune() {
     const L = this.layout;
-    L.left.groups = L.left.groups.filter((g) => g.tabs.length);
-    L.right.groups = L.right.groups.filter((g) => g.tabs.length);
+    for (const sd of SIDES) this.col(sd).groups = this.col(sd).groups.filter((g) => g.tabs.length);
     L.floats = L.floats.filter((f) => f.tabs.length);
   }
 
@@ -244,8 +260,7 @@ export class PanelHost {
   // ───────────── rendering ─────────────
   render() {
     const L = this.layout;
-    this.renderDock('left', this.left);
-    this.renderDock('right', this.right);
+    for (const sd of SIDES) this.renderDock(sd, this[sd]);
     // Strip
     this.strip.replaceChildren(...L.strip.map((id) => {
       const p = this.panels.get(id)!;
@@ -264,12 +279,14 @@ export class PanelHost {
       w.dataset.panel = id;
       return w;
     });
+    this.floatEls.clear();
     const floats = L.floats.map((f) => {
       const body = h('div', { class: 'dock-body' });
       if (!f.collapsed) body.append(this.panels.get(f.active)!.el);
       const tabs = this.tabStrip(f.tabs, f.active, { float: f });
       const head = h('header', { class: 'fp-head' }, tabs, this.headBtns(f.active, () => { for (const id of [...f.tabs]) this.detach(id); this.commit(); }));
       const box = h('div', { class: `float-panel${f.collapsed ? ' collapsed' : ''}`, style: { left: `${f.x}px`, top: `${f.y}px`, width: `${f.w}px`, height: f.collapsed ? 'auto' : `${f.h}px` } }, head, body);
+      this.floatEls.set(f, box);
       box.onpointerdown = () => { if (L.floats[L.floats.length - 1] !== f) { L.floats = [...L.floats.filter((x) => x !== f), f]; box.parentElement?.append(box); } };
       head.ondblclick = (e) => { if (!(e.target as HTMLElement).closest('button')) { f.collapsed = !f.collapsed; this.commit(); } };
       head.onpointerdown = (e) => { if ((e.target as HTMLElement).closest('button')) return; this.moveFloat(e, f, box); };
@@ -327,15 +344,18 @@ export class PanelHost {
     return strip;
   }
 
-  private renderDock(side: 'left' | 'right', el: HTMLElement) {
-    const col = this.layout[side];
-    el.style.width = col.groups.length ? `${col.width}px` : '';
+  private renderDock(side: Side, el: HTMLElement) {
+    const col = this.col(side), row = side === 'top' || side === 'bottom';
+    const dim = row ? 'height' : 'width';
+    el.style.width = el.style.height = '';
+    if (col.groups.length) el.style[dim] = `${col.width}px`;
     el.classList.toggle('empty', !col.groups.length);
     const rz = h('div', { class: 'dock-resize', title: 'Drag to resize' });
     rz.onpointerdown = (e) => {
       rz.setPointerCapture(e.pointerId);
-      const x0 = e.clientX, w0 = col.width, k = side === 'right' ? -1 : 1;
-      rz.onpointermove = (ev) => { col.width = Math.max(200, Math.min(560, w0 + k * (ev.clientX - x0))); el.style.width = `${col.width}px`; this.placeFlyouts(); };
+      const p0 = row ? e.clientY : e.clientX, w0 = col.width, k = side === 'right' || side === 'bottom' ? -1 : 1;
+      const [lo, hi] = row ? [90, 600] : [200, 560];
+      rz.onpointermove = (ev) => { col.width = Math.max(lo, Math.min(hi, w0 + k * ((row ? ev.clientY : ev.clientX) - p0))); el.style[dim] = `${col.width}px`; this.placeFlyouts(); };
       rz.onpointerup = () => { rz.onpointermove = null; this.commit(); };
     };
     const gap = (at: number) => { const g = h('div', { class: 'dock-gap' }); (g as HTMLElement & { _spot?: Spot })._spot = { kind: 'gap', side, at }; return g; };
@@ -353,12 +373,12 @@ export class PanelHost {
         const bar = h('div', { class: 'dock-split' });
         bar.onpointerdown = (e) => {
           bar.setPointerCapture(e.pointerId);
-          const total = el.querySelector('.dock-groups')!.clientHeight || 1;
-          const y0 = e.clientY, a0 = g.height ?? 25, b0 = next.height ?? 25;
+          const gr = el.querySelector('.dock-groups')!, total = (row ? gr.clientWidth : gr.clientHeight) || 1;
+          const y0 = row ? e.clientX : e.clientY, a0 = g.height ?? 25, b0 = next.height ?? 25;
           const sum = col.groups.filter((x) => !x.collapsed).reduce((s, x) => s + (x.height ?? 25), 0);
           const ge = grp, ne = () => el.querySelectorAll<HTMLElement>('.dock-group')[col.groups.indexOf(next)];
           bar.onpointermove = (ev) => {
-            const d = ((ev.clientY - y0) / total) * sum;
+            const d = (((row ? ev.clientX : ev.clientY) - y0) / total) * sum;
             g.height = Math.max(6, a0 + d); next.height = Math.max(6, b0 - d);
             ge.style.flex = `${g.height} 1 0`; ne().style.flex = `${next.height} 1 0`;
           };
@@ -373,16 +393,51 @@ export class PanelHost {
     el.replaceChildren(rz, groups);
   }
 
+  /**
+   * Move a floating panel. Its edges snap (8 px) to the window, the docks and other floating panels; panels touching it
+   * when the drag starts are stuck to it and move along (hold Alt to pull it away from them).
+   */
   private moveFloat(e: PointerEvent, f: Floating, box: HTMLElement) {
-    const x0 = e.clientX, y0 = e.clientY, fx = f.x, fy = f.y;
+    const L = this.layout, SNAP = 8, x0 = e.clientX, y0 = e.clientY;
+    const rect = (q: Floating) => { const el = this.floatEls.get(q); return { x: q.x, y: q.y, w: q.w, h: el?.offsetHeight ?? q.h }; };
+    const touching = (a: ReturnType<typeof rect>, b: ReturnType<typeof rect>) => {
+      const ox = a.x < b.x + b.w + 2 && b.x < a.x + a.w + 2, oy = a.y < b.y + b.h + 2 && b.y < a.y + a.h + 2;
+      const sideX = Math.abs(a.x + a.w - b.x) <= 2 || Math.abs(b.x + b.w - a.x) <= 2, sideY = Math.abs(a.y + a.h - b.y) <= 2 || Math.abs(b.y + b.h - a.y) <= 2;
+      return (sideX && oy) || (sideY && ox);
+    };
+    const group = new Set<Floating>([f]);
+    if (!e.altKey) for (let grew = true; grew;) { grew = false; for (const q of L.floats) if (!group.has(q) && [...group].some((g) => touching(rect(g), rect(q)))) { group.add(q); grew = true; } }
+    const start = new Map([...group].map((q) => [q, { x: q.x, y: q.y }]));
+    // Group bounds relative to f, so the whole group snaps.
+    const rs = [...group].map(rect);
+    const gb = { x: Math.min(...rs.map((r) => r.x)) - f.x, y: Math.min(...rs.map((r) => r.y)) - f.y, r: Math.max(...rs.map((r) => r.x + r.w)) - f.x, b: Math.max(...rs.map((r) => r.y + r.h)) - f.y };
+    const xs: number[] = [0, window.innerWidth], ys: number[] = [0, window.innerHeight];
+    for (const el of [this.left, this.right, this.top, this.bottom]) if (!el.classList.contains('empty')) { const r = el.getBoundingClientRect(); xs.push(r.left, r.right); ys.push(r.top, r.bottom); }
+    const main = document.querySelector('.main')?.getBoundingClientRect();
+    if (main) ys.push(main.top, main.bottom);
+    const others = L.floats.filter((q) => !group.has(q)).map(rect);
+    for (const r of others) { xs.push(r.x, r.x + r.w); ys.push(r.y, r.y + r.h); }
+    const snap1 = (v: number, edges: number[], lines: number[]) => {
+      let best = 0, d = SNAP + 1;
+      for (const ed of edges) for (const ln of lines) if (Math.abs(v + ed - ln) < d) { d = Math.abs(v + ed - ln); best = ln - (v + ed); }
+      return d <= SNAP ? best : 0;
+    };
     const mv = (ev: PointerEvent) => {
-      f.x = Math.max(-f.w + 60, Math.min(window.innerWidth - 60, fx + ev.clientX - x0));
-      f.y = Math.max(0, Math.min(window.innerHeight - 30, fy + ev.clientY - y0));
-      box.style.left = `${f.x}px`; box.style.top = `${f.y}px`;
+      let nx = start.get(f)!.x + ev.clientX - x0, ny = start.get(f)!.y + ev.clientY - y0;
+      if (!ev.shiftKey) { nx += snap1(nx, [gb.x, gb.r], xs); ny += snap1(ny, [gb.y, gb.b], ys); }
+      nx = Math.max(-gb.r + 60, Math.min(window.innerWidth - 60 - gb.x, nx));
+      ny = Math.max(-gb.y, Math.min(window.innerHeight - 30 - gb.y, ny));
+      const dx = nx - start.get(f)!.x, dy = ny - start.get(f)!.y;
+      for (const q of group) {
+        q.x = Math.round(start.get(q)!.x + dx); q.y = Math.round(start.get(q)!.y + dy);
+        const el = this.floatEls.get(q);
+        if (el) { el.style.left = `${q.x}px`; el.style.top = `${q.y}px`; }
+      }
     };
     const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); this.commit(); };
     window.addEventListener('pointermove', mv);
     window.addEventListener('pointerup', up);
+    void box;
   }
 
   // ───────────── drag and drop ─────────────
@@ -434,7 +489,7 @@ export class PanelHost {
       case 'group': if (spot.g.tabs.length === 1 && spot.g.tabs[0] === id) return; this.detach(id); spot.g.tabs.push(id); spot.g.active = id; spot.g.collapsed = false; break;
       case 'float': if (spot.f.tabs.length === 1 && spot.f.tabs[0] === id) return; this.detach(id); spot.f.tabs.push(id); spot.f.active = id; spot.f.collapsed = false; break;
       case 'gap': {
-        const col = L[spot.side];
+        const col = this.col(spot.side);
         const marker: Group = { tabs: [id], active: id };
         col.groups.splice(spot.at, 0, marker);
         this.detach(id);
@@ -461,12 +516,10 @@ export class PanelHost {
   // ───────────── menus ─────────────
   panelMenu(x: number, y: number, id: string) {
     const w = this.where(id);
-    const L = this.layout;
     const g = this.allGroups().find((q) => q.tabs.includes(id));
     this.showMenu(x, y, [
       { label: 'Float', disabled: w === 'float', run: () => this.float(id) },
-      { label: 'Dock right', disabled: !!L.right.groups.find((q) => q.tabs.length === 1 && q.tabs[0] === id), run: () => this.dock(id, 'right') },
-      { label: 'Dock left', disabled: !!L.left.groups.find((q) => q.tabs.length === 1 && q.tabs[0] === id), run: () => this.dock(id, 'left') },
+      ...SIDES.map((sd) => ({ label: `Dock ${sd}`, disabled: !!this.col(sd).groups.find((q) => q.tabs.length === 1 && q.tabs[0] === id), run: () => this.dock(id, sd) })),
       { label: 'Pin to sidebar', disabled: w === 'strip', run: () => this.pinToStrip(id) },
       ...(g && g.tabs.length > 1 ? [{ label: 'Pin tab group to sidebar', run: () => { for (const t of [...g.tabs]) this.pinToStrip(t); } }] : []),
       null,
@@ -491,9 +544,9 @@ export class PanelHost {
     const known = new Set(this.panels.keys());
     const seen = new Set<string>();
     const keep = (id: string) => known.has(id) && !seen.has(id) && (seen.add(id), true);
-    for (const side of ['left', 'right'] as const) {
-      l[side] = { width: l[side]?.width || 260, groups: (l[side]?.groups ?? []).map((g) => ({ ...g, tabs: g.tabs.filter(keep) })).filter((g) => g.tabs.length) };
-      for (const g of l[side].groups) if (!g.tabs.includes(g.active)) g.active = g.tabs[0];
+    for (const side of SIDES) {
+      l[side] = { width: l[side]?.width || (side === 'top' || side === 'bottom' ? 200 : 260), groups: (l[side]?.groups ?? []).map((g) => ({ ...g, tabs: g.tabs.filter(keep) })).filter((g) => g.tabs.length) };
+      for (const g of l[side]!.groups) if (!g.tabs.includes(g.active)) g.active = g.tabs[0];
     }
     l.floats = (l.floats ?? []).map((f) => ({ ...f, tabs: f.tabs.filter(keep) })).filter((f) => f.tabs.length);
     for (const f of l.floats) if (!f.tabs.includes(f.active)) f.active = f.tabs[0];

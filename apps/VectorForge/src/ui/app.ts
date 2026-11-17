@@ -15,6 +15,8 @@ import { commandPalette } from './palette';
 import { snapshotsDialog, takeSnapshot } from './snapshots';
 import { applyUIScale } from './uiscale';
 import { busy } from './busy';
+import { installTitleBar } from './titlebar';
+import { movableBar, placeBar } from './barmove';
 import { startScreen } from './startscreen';
 import { cutPath, division, flatten, fracture, pathfinder, splitPath, strokeToPath } from '../core/pathfinder';
 import { SelectTool } from '../core/tools/select-tool';
@@ -70,6 +72,8 @@ export class App {
   toolbox!: Toolbox;
   props!: PropertiesPanel;
   private appEl!: HTMLElement;
+  private toolsWrap!: HTMLElement;
+  private controlWrap!: HTMLElement;
   private control!: ControlBar;
   readonly docs: Documents;
   private taskbar!: TaskBar;
@@ -382,11 +386,15 @@ export class App {
     this.zoomInput = h('input', { class: 'zoom-input', value: '100%', title: 'Zoom' });
     this.zoomInput.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') { const z = evalMath(this.zoomInput.value.replace('%', '')) ?? NaN; if (z > 0) this.zoomTo(z / 100); this.zoomInput.blur(); } };
     const statusbar = h('div', { class: 'statusbar' }, this.zoomInput, this.deskButton(), this.toolLabel, this.status, h('div', { class: 'spacer' }), this.coords, this.engineBadge);
-    const center = h('div', { class: 'center' }, this.docs.el, this.canvas.el);
+    const center = h('div', { class: 'center' }, this.host.top, this.docs.el, this.canvas.el, this.host.bottom);
+    this.toolsWrap = movableBar('tools', this.toolbox.el, (at, pos) => { const L = this.host.layout; L.toolsAt = at as Layout['toolsAt']; L.toolsPos = pos; this.host.setFlag('toolsTwoColumns', L.toolsTwoColumns); });
+    this.controlWrap = movableBar('control', this.control.el, (at, pos) => { const L = this.host.layout; L.controlAt = at as Layout['controlAt']; L.controlPos = pos; this.host.setFlag('controlBar', true); });
+    const menuRow = h('div', { class: 'menubar-row' }, brand, menubar.el, h('div', { class: 'spacer' }), this.host.switcher());
+    installTitleBar(menuRow, () => this.autosave());
     this.root.append(this.appEl = h('div', { class: 'app' },
-      h('div', { class: 'menubar-row' }, brand, menubar.el, h('div', { class: 'spacer' }), this.host.switcher()),
-      this.control.el,
-      h('div', { class: 'main' }, this.toolbox.el, this.host.left, center, this.host.strip, this.host.right),
+      menuRow,
+      this.controlWrap,
+      h('div', { class: 'main' }, this.toolsWrap, this.host.left, center, this.host.strip, this.host.right),
       statusbar), this.host.layer);
     this.taskbar = new TaskBar(ed, this.keys, this.canvas.el);
     this.taskbar.onHide = () => this.host.setFlag('taskBar', false);
@@ -465,7 +473,10 @@ export class App {
 
   /** Workspace flags: control bar, task bar, tool columns. */
   private applyLayout(l: Layout) {
-    this.control.el.hidden = !l.controlBar;
+    this.controlWrap.hidden = !l.controlBar;
+    placeBar(this.toolsWrap, l.toolsAt ?? 'left', l.toolsPos);
+    placeBar(this.controlWrap, l.controlAt ?? 'top', l.controlPos);
+    this.appEl?.classList.toggle('cb-bottom', l.controlAt === 'bottom');
     this.taskbar.enabled = l.taskBar;
     this.taskbar.place();
     this.toolbox.setColumns(l.toolsTwoColumns);

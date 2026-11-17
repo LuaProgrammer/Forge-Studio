@@ -283,5 +283,26 @@ await shot('w10-start');
 await page.keyboard.press('Escape');
 await wait(100);
 check('Esc closes the start screen', !(await page.$('.start')));
+
+// Docks on all four sides, moving the Tools panel and the control bar
+await W(() => window.vectorforge.host.dock('pathfinder', 'bottom'));
+await wait(150);
+check('Dock a panel at the bottom', (await W(() => !document.querySelector('.dock.bottom').classList.contains('empty') && document.querySelector('.dock.bottom .dock-tab')?.textContent)) === 'Pathfinder');
+const grip = await (await page.$('.bar-grip.tools')).boundingBox();
+await page.mouse.move(grip.x + grip.width / 2, grip.y + 4); await page.mouse.down();
+for (let i = 1; i <= 12; i++) await page.mouse.move(grip.x + (1430 - grip.x) * i / 12, grip.y + 200 * i / 12);
+await page.mouse.up();
+await wait(150);
+check('Tools panel docks on the right', (await W(() => document.querySelector('.bar-wrap.tools').dataset.at)) === 'right');
+const cg = await (await page.$('.bar-grip.control')).boundingBox();
+await page.mouse.move(cg.x + 4, cg.y + cg.height / 2); await page.mouse.down();
+for (let i = 1; i <= 12; i++) await page.mouse.move(cg.x + 4 + 300 * i / 12, cg.y + (400 - cg.y) * i / 12);
+await page.mouse.up();
+await wait(150);
+check('Control bar floats', (await W(() => document.querySelector('.bar-wrap.control').classList.contains('floating'))));
+await shot('w11-docks');
+await W(() => window.vectorforge.host.resetWorkspace());
+await wait(150);
+check('Reset puts the bars back', (await W(() => document.querySelector('.bar-wrap.tools').dataset.at + document.querySelector('.bar-wrap.control').dataset.at)) === 'lefttop');
 check('No page errors', errors.length === 0, errors.join('\n'));
 await browser.close();
