@@ -103,7 +103,12 @@ export interface DocGrid { type: 'rect' | 'iso'; spacing: number; show: boolean;
 
 export interface Guide { id: string; axis: 'x' | 'y'; pos: number; locked?: boolean }
 
+/** A saved state: the document (without its pictures or snapshots) as JSON, a thumbnail and when. */
+export interface Snapshot { id: string; name: string; date: number; data: string; thumb: string }
+
 export interface VDocument {
+  /** File › Snapshots: saved states of this document (kept out of undo). */
+  snapshots?: Snapshot[];
   format: 'vectorforge';
   version: 1;
   name: string;

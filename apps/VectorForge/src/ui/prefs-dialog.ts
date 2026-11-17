@@ -6,23 +6,63 @@ import { comboOf, keysFor, type Keymap } from './keymap';
 import { PREFS, setPrefs } from './prefs';
 import { allThemes, themeSwatch, type Theme } from './theme';
 import { uid } from '../core/model/factory';
+import { applyUIScale } from './uiscale';
 
 /** Edit › Preferences (Ctrl+Shift+P in the Inkscape keys, Ctrl+K in Illustrator's). */
-export function preferencesDialog(keys: Keymap, onChange: () => void, tab: 'interface' | 'keyboard' | 'editing' = 'interface') {
-  const nav = h('nav', { class: 'prefs-nav' });
+type Tab = 'interface' | 'keyboard' | 'editing' | 'files';
+/** Rows a search can match, one level each. */
+const ROWS = '.prow, label.check, .key-row, .theme-sw, .slider-row';
+
+export function preferencesDialog(keys: Keymap, onChange: () => void, tab: Tab = (PREFS.prefsTab as Tab) ?? 'interface') {
+  const find = h('input', { type: 'search', class: 'prefs-find', placeholder: 'Search settings…' });
+  find.onkeydown = (e) => e.stopPropagation();
+  const nav = h('nav', { class: 'prefs-nav' }, find);
   const pane = h('div', { class: 'prefs-pane' });
-  const cats: [typeof tab, string, () => HTMLElement[]][] = [
+  const cats: [Tab, string, () => HTMLElement[]][] = [
     ['interface', 'Interface', () => interfacePane()],
-    ['keyboard', 'Keyboard', () => keyboardPane(keys, onChange)],
     ['editing', 'Editing', () => editingPane(onChange)],
+    ['keyboard', 'Keyboard', () => keyboardPane(keys, onChange)],
+    ['files', 'Files', () => filesPane()],
   ];
-  const show = (id: typeof tab) => {
-    nav.querySelectorAll('button').forEach((b) => b.classList.toggle('active', b.dataset.id === id));
+  let cur = tab;
+  const show = (id: Tab) => {
+    cur = id; setPrefs({ prefsTab: id });
+    find.value = '';
+    nav.querySelectorAll<HTMLElement>('button').forEach((b) => { b.classList.toggle('active', b.dataset.id === id); b.querySelector('.prefs-n')?.remove(); });
     pane.replaceChildren(...cats.find((c) => c[0] === id)![2]());
+  };
+  // Search: every pane at once, only the matching rows, under each pane's name (counts on the tabs).
+  find.oninput = () => {
+    const q = find.value.trim().toLowerCase();
+    if (!q) { show(cur); return; }
+    nav.querySelectorAll<HTMLElement>('button').forEach((b) => b.classList.remove('active'));
+    const out: HTMLElement[] = [];
+    for (const [id, name, build] of cats) {
+      const box = h('div', { class: 'prefs-sec' }, ...build());
+      let n = 0;
+      box.querySelectorAll<HTMLElement>(ROWS).forEach((r) => { const hit = (r.textContent ?? '').toLowerCase().includes(q) || (r.title ?? '').toLowerCase().includes(q); r.hidden = !hit; if (hit) n++; });
+      // Whole blocks that aren't rows (headings, notes, lists) show only when they match themselves.
+      for (const c of [...box.children] as HTMLElement[]) if (!c.matches(ROWS) && !c.querySelector(ROWS)) c.hidden = !(c.textContent ?? '').toLowerCase().includes(q) || c.tagName === 'H3';
+      const b = nav.querySelector<HTMLElement>(`button[data-id="${id}"]`)!;
+      b.querySelector('.prefs-n')?.remove();
+      if (n) { b.append(h('span', { class: 'prefs-n' }, String(n))); out.push(h('h2', { class: 'prefs-cat' }, name), box); }
+    }
+    pane.replaceChildren(...(out.length ? out : [h('p', { class: 'hint' }, 'No setting matches.')]));
   };
   for (const [id, name] of cats) { const b = h('button', { onclick: () => show(id) }, name); b.dataset.id = id; nav.append(b); }
   modal('Preferences', h('div', { class: 'prefs' }, nav, pane), { wide: true });
-  show(tab);
+  show(cats.some((c) => c[0] === tab) ? tab : 'interface');
+  find.focus();
+}
+
+function filesPane(): HTMLElement[] {
+  const st = h('input', { type: 'checkbox' }); st.checked = PREFS.startScreen !== false;
+  st.onchange = () => setPrefs({ startScreen: st.checked });
+  return [
+    h('h3', {}, 'Files'),
+    h('label', { class: 'check' }, st, h('span', {}, 'Show the Start screen when the app opens')),
+    rowSlider('Snapshots kept', 1, 12, 1, () => PREFS.snapshots ?? 6, (v) => setPrefs({ snapshots: v }), (v) => `${v} per document`),
+  ];
 }
 
 function rowSlider(label: string, min: number, max: number, step: number, get: () => number, set: (v: number) => void, fmt: (v: number) => string) {
@@ -80,6 +120,7 @@ function interfacePane(): HTMLElement[] {
     h('h3', {}, 'Theme'), grid, edWrap,
     rowSlider('Brightness', -1, 1, 0.01, () => PREFS.uiBrightness, (v) => setPrefs({ uiBrightness: Math.abs(v) < 0.02 ? 0 : v }), (v) => (Math.abs(v) < 0.02 ? 'default' : (v > 0 ? '+' : '') + Math.round(v * 100))),
     rowSlider('Corner radius', 0, 8, 0.5, () => PREFS.uiRadius, (v) => setPrefs({ uiRadius: v }), (v) => (v === 0 ? 'square' : `${v} px`)),
+    rowSlider('Interface scale', 0.8, 1.5, 0.05, () => PREFS.uiScale ?? 1, (v) => { setPrefs({ uiScale: v }); applyUIScale(); }, (v) => `${Math.round(v * 100)}%`),
     h('label', { class: 'check' }, pb, h('span', {}, 'Canvas around the artboard matches the interface brightness (Illustrator)')),
   ];
 }

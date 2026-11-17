@@ -28,6 +28,16 @@ export interface Prefs {
   /** Export window: last settings and the user's own presets. */
   exportLast?: import('./exportdialog').ExportSettings;
   exportPresets?: (import('./exportdialog').ExportSettings & { name: string })[];
+  /** Last Preferences tab. */
+  prefsTab?: string;
+  /** Snapshots kept per document (File › Snapshots). */
+  snapshots?: number;
+  /** Interface scale (0.8…1.5), SurfacePaint-style. */
+  uiScale?: number;
+  /** Command palette: most recently run commands first. */
+  paletteRecent?: string[];
+  /** Show the Start screen when the app opens. */
+  startScreen?: boolean;
   /** 9-slice window background. */
   sliceBg?: { mode: 'checker' | 'none' | 'color'; color: string };
   /** Tools panel arrangement: groups of tool ids, top to bottom. */

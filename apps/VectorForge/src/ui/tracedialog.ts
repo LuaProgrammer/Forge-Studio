@@ -1,6 +1,7 @@
 // Extensions › Trace Bitmap… (Inkscape Shift+Alt+B): turn the selected image into vector paths, with a live preview.
 import type { Editor } from '../core/editor';
 import { topLevelSelection } from '../core/commands';
+import { busy } from './busy';
 import { placeTrace, traceImage, TRACE_DEFAULTS, type TraceLayer, type TraceOptions } from '../core/extensions';
 import { toPath2D } from '../core/geometry/path';
 import { modal } from './dialogs';
@@ -64,7 +65,7 @@ export async function traceBitmapDialog(ed: Editor) {
   const syncMode = () => { single.hidden = o.mode !== 'brightness'; multi.hidden = o.mode === 'brightness'; };
   mode.onchange = () => { o.mode = mode.value as TraceOptions['mode']; syncMode(); later(); };
   syncMode();
-  const apply = () => { run(); if (!result.length) { toast('Nothing to trace with these settings', 'error'); return; } last = { ...o }; placeTrace(s, id, result, W, H); close(); };
+  const apply = () => void busy('Tracing', () => { run(); if (!result.length) { toast('Nothing to trace with these settings', 'error'); return; } last = { ...o }; placeTrace(s, id, result, W, H); close(); });
   const close = modal('Trace Bitmap', h('div', { class: 'trace' },
     h('div', { class: 'form trace-opts' }, row('Mode', mode), single, multi,
       check('Invert', () => o.invert, (v) => { o.invert = v; }),

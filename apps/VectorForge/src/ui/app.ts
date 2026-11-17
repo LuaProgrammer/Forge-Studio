@@ -11,6 +11,11 @@ import { dynamicOffset, fillBetweenPaths, linkedOffset } from '../core/extension
 import { traceBitmapDialog } from './tracedialog';
 import { radialDialog } from './radialdialog';
 import { exportDialog } from './exportdialog';
+import { commandPalette } from './palette';
+import { snapshotsDialog, takeSnapshot } from './snapshots';
+import { applyUIScale } from './uiscale';
+import { busy } from './busy';
+import { startScreen } from './startscreen';
 import { cutPath, division, flatten, fracture, pathfinder, splitPath, strokeToPath } from '../core/pathfinder';
 import { SelectTool } from '../core/tools/select-tool';
 import { DirectTool } from '../core/tools/direct-tool';
@@ -64,6 +69,7 @@ export class App {
   private host!: PanelHost;
   toolbox!: Toolbox;
   props!: PropertiesPanel;
+  private appEl!: HTMLElement;
   private control!: ControlBar;
   readonly docs: Documents;
   private taskbar!: TaskBar;
@@ -291,6 +297,10 @@ export class App {
       ...Object.entries({ fillStroke: 'color', layers: 'layers', align: 'align', transform: 'transform', swatches: 'swatches', pathfinder: 'pathfinder', stroke: 'stroke', gradient: 'gradient' })
         .map(([k, id]) => A(`panel.${k}`, `${{ color: 'Fill and Stroke', layers: 'Layers', align: 'Align and Distribute', transform: 'Transform', swatches: 'Swatches', pathfinder: 'Pathfinder', stroke: 'Stroke', gradient: 'Gradient' }[id]} panel`, 'Window', () => this.openPanel(id))),
       A('help.shortcuts', 'Keyboard Shortcuts', 'Help', () => shortcutsDialog(this.keys)),
+      A('view.palette', 'Command Palette…', 'View', () => commandPalette(this.keys, this.menuIcons())),
+      A('file.snapshots', 'Snapshots…', 'File', () => snapshotsDialog(ed)),
+      A('file.takeSnapshot', 'Take Snapshot', 'File', () => void takeSnapshot(ed)),
+      A('help.start', 'Start Screen', 'Help', () => this.startScreen()),
       A('paint.swap', 'Swap Fill and Stroke', 'Edit', () => swapFillStroke(ed)),
       A('paint.default', 'Default Fill and Stroke', 'Edit', () => defaultFillStroke(ed)),
     ]);
@@ -306,7 +316,7 @@ export class App {
       'path.splitPath': 'splitPath', 'path.fracture': 'fracture', 'path.flatten': 'flatten', 'path.inset': 'inset', 'path.outset': 'outset', 'path.offset': 'outset',
       'path.simplify': 'simplify', 'path.reverse': 'reverse', 'path.expandCorners': 'roundrect', 'tool.builder': 'builder',
       'path.pf.divide': 'pfDivide', 'path.pf.trim': 'pfTrim', 'path.pf.merge': 'pfMerge', 'path.pf.crop': 'pfCrop', 'path.pf.outline': 'pfOutline', 'path.pf.minusBack': 'pfMinusBack',
-      'file.new': 'newDoc', 'file.open': 'folder', 'file.save': 'download', 'file.import': 'image', 'file.export': 'exportI', 'file.exportPNG': 'exportI', 'file.exportSVG': 'exportI', 'file.docProps': 'docSetup', 'file.prefs': 'settings',
+      'file.new': 'newDoc', 'file.open': 'folder', 'file.save': 'download', 'file.import': 'image', 'file.export': 'exportI', 'view.palette': 'search', 'file.snapshots': 'duplicate', 'file.takeSnapshot': 'duplicate', 'help.start': 'home', 'file.exportPNG': 'exportI', 'file.exportSVG': 'exportI', 'file.docProps': 'docSetup', 'file.prefs': 'settings',
       'edit.undo': 'undo', 'edit.redo': 'redo', 'edit.duplicate': 'duplicate', 'edit.delete': 'trash', 'object.group': 'group', 'object.lock': 'lock', 'object.hide': 'eyeOff',
       'object.flipH': 'flipH', 'object.flipV': 'flipV', 'object.radial': 'radial', 'object.newLayer': 'newLayer', 'object.newSublayer': 'sublayer',
       'object.clipSet': 'clipMask', 'object.maskSet': 'clipMask', 'edit.repeatTransform': 'duplicate',
@@ -322,7 +332,7 @@ export class App {
     const checkPanel = (id: string): MenuItem => ({ label: this.panels[id].title, run: () => host().toggle(id), check: () => host().isOpen(id) });
     const chk = (id: string, check: () => boolean): MenuItem => ({ label: this.keys.actions.get(id)!.label, run: () => this.keys.run(id), check, key: this.keys.label(id) });
     return [
-      ['File', ['file.new', 'file.open', 'file.close', null, 'file.save', 'file.saveAs', 'file.download', null, 'file.import', null, 'file.export', 'file.exportPNG', 'file.exportSVG', 'file.exportInkscape', 'file.motion', null, 'file.docProps', 'file.install']],
+      ['File', ['file.new', 'file.open', 'file.close', null, 'file.save', 'file.saveAs', 'file.download', null, 'file.import', null, 'file.export', 'file.exportPNG', 'file.exportSVG', 'file.exportInkscape', 'file.motion', null, { label: 'Snapshots', sub: ['file.takeSnapshot', 'file.snapshots'] }, null, 'file.docProps', 'file.install']],
       ['Edit', ['edit.undo', 'edit.redo', null, 'edit.cut', 'edit.copy', 'edit.paste', 'edit.pasteInPlace', 'edit.pasteStyle', 'edit.duplicate', 'edit.repeatTransform', 'edit.delete', null, 'paint.swap', 'paint.default', null, 'file.prefs']],
       ['Object', ['object.group', 'object.ungroup', null, { label: 'Arrange', sub: ['object.top', 'object.raise', 'object.lower', 'object.bottom'] },
         { label: 'Align', sub: ['align.left', 'align.hcenter', 'align.right', null, 'align.top', 'align.vcenter', 'align.bottom'] },
@@ -348,7 +358,7 @@ export class App {
         { label: 'Tools in Two Columns', run: () => host().setFlag('toolsTwoColumns', !host().layout.toolsTwoColumns), check: () => host().layout.toolsTwoColumns },
         { label: 'Reset Tools Panel', run: () => this.toolbox.resetLayout() }, null,
         { label: 'Theme…', run: () => preferencesDialog(this.keys, () => this.keysChanged(), 'interface') }, { label: 'Keyboard shortcuts…', run: () => preferencesDialog(this.keys, () => this.keysChanged(), 'keyboard') }]],
-      ['Help', ['help.shortcuts', { label: 'About VectorForge', run: () => toast('VectorForge — Illustrator workspace, Inkscape controls, offline PWA for Roblox UI') }]],
+      ['Help', ['view.palette', 'help.shortcuts', 'help.start', null, { label: 'About VectorForge', run: () => toast('VectorForge — Illustrator workspace, Inkscape controls, offline PWA for Roblox UI') }]],
     ];
   }
 
@@ -362,6 +372,7 @@ export class App {
     this.control.onOpenPanel = (id) => this.openPanel(id);
     this.control.onDocSetup = () => this.documentSetup();
     this.control.onPrefs = () => preferencesDialog(this.keys, () => this.keysChanged());
+    applyUIScale();
     this.toolbox = new Toolbox(ed, this.keys);
     this.toolbox.onColumns = (two) => this.host.setFlag('toolsTwoColumns', two);
     this.status = h('span', { class: 'status-text' });
@@ -372,7 +383,7 @@ export class App {
     this.zoomInput.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') { const z = evalMath(this.zoomInput.value.replace('%', '')) ?? NaN; if (z > 0) this.zoomTo(z / 100); this.zoomInput.blur(); } };
     const statusbar = h('div', { class: 'statusbar' }, this.zoomInput, this.deskButton(), this.toolLabel, this.status, h('div', { class: 'spacer' }), this.coords, this.engineBadge);
     const center = h('div', { class: 'center' }, this.docs.el, this.canvas.el);
-    this.root.append(h('div', { class: 'app' },
+    this.root.append(this.appEl = h('div', { class: 'app' },
       h('div', { class: 'menubar-row' }, brand, menubar.el, h('div', { class: 'spacer' }), this.host.switcher()),
       this.control.el,
       h('div', { class: 'main' }, this.toolbox.el, this.host.left, center, this.host.strip, this.host.right),
@@ -519,7 +530,8 @@ export class App {
     this.engineBadge.textContent = eng.name === 'wasm' ? 'WASM' : 'JS';
     this.engineBadge.classList.toggle('wasm', eng.name === 'wasm');
     this.engineBadge.title = eng.name === 'wasm' ? 'Rust/WASM geometry engine active' : 'JS geometry engine (run `npm run wasm` to build the Rust engine)';
-    this.store.emit('status', `Ready — ${PREFS.keyScheme === 'illustrator' ? 'Illustrator' : 'Inkscape'} keys · ? for shortcuts`);
+    this.store.emit('status', `Ready — ${PREFS.keyScheme === 'illustrator' ? 'Illustrator' : 'Inkscape'} keys · ? for the command palette`);
+    if (PREFS.startScreen !== false) this.startScreen();
     this.editor.requestRender();
   }
 
@@ -531,6 +543,16 @@ export class App {
     d.background = spec?.background ?? last?.background ?? d.background;
     if (spec?.unit) d.unit = spec.unit;
     return d;
+  }
+
+  /** Help › Start Screen (also when the app opens, unless turned off there). */
+  startScreen() {
+    startScreen(this.appEl, {
+      newDoc: (spec) => { const d = this.blankDoc(spec); this.openDoc(d); },
+      newDialog: () => this.newDocument(),
+      openProject: async (name) => { try { this.openDoc(await loadProject(name)); toast(`Opened ${name}`); } catch (e) { toast(String(e), 'error'); } },
+      openFile: async () => { const [f] = await pickFile('.vforge,.svg,application/json,image/svg+xml'); if (f) await this.openFile(f); },
+    });
   }
 
   /** File › New and the "+" tab: the New Document dialog, then a new tab. */
@@ -733,7 +755,8 @@ export class App {
     });
   }
 
-  private async openFile(f: File, insert = false, at?: Vec) {
+  private async openFile(f: File, insert = false, at?: Vec) { return busy(`Opening ${f.name}`, () => this.openFileNow(f, insert, at)); }
+  private async openFileNow(f: File, insert = false, at?: Vec) {
     try {
       if (f.name.endsWith('.vforge') || f.type === 'application/json') { this.openDoc(parseDoc(await f.text())); toast(`Opened ${f.name}`); return; }
       if (f.type === 'image/svg+xml' || f.name.toLowerCase().endsWith('.svg')) {
@@ -806,7 +829,7 @@ export class App {
   private async exportPNG(scales: number[], bleed: boolean, ids?: string[]) {
     const { exportPNG } = await import('../io/png-export');
     const name = ids?.length === 1 ? this.store.get(ids[0])!.name : this.store.doc.name;
-    try { await exportPNG(this.editor, { ids, scales, bleed, name }); toast(`Exported PNG ${scales.map((x) => `${x}x`).join(', ')}${bleed ? ' with edge bleed' : ''} (${engine().name})`); }
+    try { await busy('Exporting', () => exportPNG(this.editor, { ids, scales, bleed, name })); toast(`Exported PNG ${scales.map((x) => `${x}x`).join(', ')}${bleed ? ' with edge bleed' : ''} (${engine().name})`); }
     catch (e) { toast(`Export failed: ${(e as Error).message}`, 'error'); }
   }
 

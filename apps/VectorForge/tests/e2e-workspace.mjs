@@ -13,6 +13,8 @@ page.on('pageerror', (e) => errors.push(`pageerror: ${e.stack ?? e.message}`));
 await page.goto(url, { waitUntil: 'networkidle0' });
 await page.evaluate(async () => { localStorage.clear(); const r = await navigator.storage.getDirectory(); for await (const [n] of r.entries()) await r.removeEntry(n, { recursive: true }); });
 await page.reload({ waitUntil: 'networkidle0' });
+await page.waitForSelector('.start', { timeout: 3000 }).catch(() => {});
+await page.evaluate(() => document.querySelector('.start')?.remove());
 await new Promise((r) => setTimeout(r, 500));
 const wait = (ms = 200) => new Promise((r) => setTimeout(r, ms));
 const shot = (n) => page.screenshot({ path: `${out}${n}.png` });
@@ -242,5 +244,44 @@ await wait(400);
 check('9-slice window opens', !!(await page.$('.modal .ns-src')));
 await shot('w6-nineslice');
 await page.keyboard.press('Escape');
+
+// Command palette
+await W(() => document.activeElement?.blur());
+await page.keyboard.type('?');
+await wait(150);
+check('? opens the command palette', !!(await page.$('.pal')));
+await page.keyboard.type('flip hor');
+await wait(100);
+const pal = await W(() => document.querySelector('.pal-row.on .pal-l')?.textContent);
+check('Palette finds Flip Horizontal', /flip horizontal/i.test(pal ?? ''), pal);
+await shot('w7-palette');
+await page.keyboard.press('Escape');
+// Snapshots: take, change, restore, undo
+await W(() => window.vectorforge.keys.run('file.takeSnapshot'));
+await wait(300);
+const n0 = await W(() => Object.keys(window.vectorforge.store.doc.nodes).length);
+await W(() => { const a = window.vectorforge; a.keys.run('select.all'); a.keys.run('edit.delete'); });
+await W(() => window.vectorforge.keys.run('file.snapshots'));
+await wait(150);
+await shot('w8-snapshots');
+await W(() => [...document.querySelectorAll('.snap .btn')].find((b) => b.textContent === 'Restore').click());
+check('Snapshot restores the document', (await W(() => Object.keys(window.vectorforge.store.doc.nodes).length)) === n0);
+// Preferences search
+await W(() => window.vectorforge.keys.run('file.prefs'));
+await wait(150);
+await page.keyboard.type('scale');
+await wait(100);
+const ps = await W(() => [...document.querySelectorAll('.prefs-pane .prow')].filter((r) => !r.hidden).map((r) => r.textContent));
+check('Preferences search finds Interface scale', ps.some((t) => t.includes('Interface scale')), ps.join('|'));
+await shot('w9-prefs-search');
+await page.keyboard.press('Escape');
+// Start screen
+await W(() => window.vectorforge.keys.run('help.start'));
+await wait(300);
+check('Start screen opens', !!(await page.$('.start .ss-tile')));
+await shot('w10-start');
+await page.keyboard.press('Escape');
+await wait(100);
+check('Esc closes the start screen', !(await page.$('.start')));
 check('No page errors', errors.length === 0, errors.join('\n'));
 await browser.close();

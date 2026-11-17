@@ -12,6 +12,8 @@ page.on('pageerror', (e) => errors.push(`pageerror: ${e.stack ?? e.message}`));
 await page.goto(url, { waitUntil: 'networkidle0' });
 await page.evaluate(() => localStorage.clear());
 await page.reload({ waitUntil: 'networkidle0' });
+await page.waitForSelector('.start', { timeout: 3000 }).catch(() => {});
+await page.evaluate(() => document.querySelector('.start')?.remove());
 await new Promise((r) => setTimeout(r, 400));
 const shot = (n) => page.screenshot({ path: `${out}${n}.png` });
 await shot('a1-start');
@@ -105,6 +107,7 @@ check('Illustrator scheme: M = rect, V = selection', tm === 'rect' && tv === 'se
 // back to dark
 await W(() => { const a = window.vectorforge; a.keys.run('file.prefs'); });
 await new Promise((r) => setTimeout(r, 150));
+await page.evaluate(() => document.querySelector('.prefs-nav button[data-id="interface"]').click());
 await page.evaluate(() => { [...document.querySelectorAll('.theme-sw')].find((b) => b.textContent.includes('Medium Dark')).click(); });
 await page.keyboard.press('Escape');
 // Docked panels: open Pathfinder, Gradient

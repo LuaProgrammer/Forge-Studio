@@ -208,7 +208,7 @@ export class Store {
 
   // ───────────── history ─────────────
   private serialize(): string {
-    const { assets: _a, ...rest } = this.doc;
+    const { assets: _a, snapshots: _s, ...rest } = this.doc;
     return JSON.stringify(rest);
   }
   commit(label: string) {
@@ -221,6 +221,20 @@ export class Store {
     this.emit('status', `${label}`);
     this.emit('history');
   }
+  /** Replace the document with a serialized state (a snapshot), as one undo step. Pictures and snapshots stay. */
+  replaceWith(data: string, label: string) {
+    const { assets, snapshots } = this.doc;
+    this.doc = { ...(JSON.parse(data) as VDocument), assets, snapshots };
+    this.worldCache.clear();
+    this.selection = [];
+    if (this.activeLayer && !this.doc.nodes[this.activeLayer]) this.activeLayer = this.doc.root[0] ?? null;
+    this.scope = null;
+    this.emit('structure');
+    this.emit('change');
+    this.commit(label);
+  }
+  /** Text of the document as undo stores it (no pictures, no snapshots). */
+  stateText() { return this.serialize(); }
   /** Discard uncommitted changes (e.g. cancel a drag with Escape). */
   revert() { this.restore(this.baseline); }
   canUndo() { return this.past.length > 0; }
@@ -242,8 +256,8 @@ export class Store {
     this.emit('history');
   }
   private restore(data: string) {
-    const assets = this.doc.assets;
-    this.doc = { ...(JSON.parse(data) as VDocument), assets };
+    const { assets, snapshots } = this.doc;
+    this.doc = { ...(JSON.parse(data) as VDocument), assets, snapshots };
     this.baseline = data;
     this.worldCache.clear();
     this.selection = this.selection.filter((id) => this.doc.nodes[id]);

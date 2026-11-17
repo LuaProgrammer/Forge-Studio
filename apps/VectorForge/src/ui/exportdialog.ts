@@ -13,6 +13,7 @@ import { askText, askYesNo, modal } from './dialogs';
 import { h, svgIcon, toast } from './dom';
 import { ICONS } from './icons';
 import { evalMath } from './mathfield';
+import { busy } from './busy';
 import { PREFS, setPrefs } from './prefs';
 
 export type ExportFormat = 'png' | 'jpg' | 'webp' | 'svg' | 'plainsvg';
@@ -145,7 +146,7 @@ export function exportDialog(ed: Editor) {
     if (mode === 'single') rows.push(h('div', { class: 'xp-sec' }, h('div', { class: 'xp-h' }, 'File name'), h('div', { class: 'row' }, nameIn, h('span', { class: 'xp-val dim' }, `.${EXT[st.format]}`))));
     else rows.push(h('p', { class: 'hint' }, `Files are named after the ${batchOf === 'objects' ? 'objects' : 'layers'}.`));
     rows.push(h('div', { class: 'row end' }, h('button', { class: 'btn', onclick: () => close() }, 'Cancel'),
-      h('button', { class: 'btn primary', onclick: () => { void run(); } }, mode === 'batch' ? 'Export all' : 'Export')));
+      h('button', { class: 'btn primary', onclick: () => { void busy('Exporting', run); } }, mode === 'batch' ? 'Export all' : 'Export')));
     body.replaceChildren(...rows.filter((x): x is HTMLElement => !!x));
   };
 

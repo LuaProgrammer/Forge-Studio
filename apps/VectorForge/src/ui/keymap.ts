@@ -29,7 +29,7 @@ export const INKSCAPE: Scheme = {
   'file.new': ['Ctrl+N'], 'file.open': ['Ctrl+O'], 'file.save': ['Ctrl+S'], 'file.saveAs': ['Ctrl+Shift+S'], 'file.import': ['Ctrl+I'],
   'file.export': ['Ctrl+Shift+E'], 'file.exportPNG': [], 'file.exportSVG': [], 'file.docProps': ['Ctrl+Shift+D'], 'file.prefs': ['Ctrl+Shift+P'], 'file.motion': ['Ctrl+Alt+Shift+C'],
   'panel.fillStroke': ['Ctrl+Shift+F'], 'panel.layers': ['Ctrl+Shift+L'], 'panel.align': ['Ctrl+Shift+A'], 'panel.transform': ['Ctrl+Shift+M'], 'panel.swatches': ['Ctrl+Shift+W'],
-  'panel.pathfinder': [], 'panel.stroke': [], 'panel.gradient': [], 'help.shortcuts': ['?'],
+  'panel.pathfinder': [], 'panel.stroke': [], 'panel.gradient': [], 'help.shortcuts': [], 'view.palette': ['?'], 'file.snapshots': ['Ctrl+Alt+S'], 'file.takeSnapshot': [],
   'paint.swap': [], 'paint.default': [],
 };
 
@@ -49,7 +49,7 @@ export const ILLUSTRATOR: Scheme = {
   'file.new': ['Ctrl+N'], 'file.open': ['Ctrl+O'], 'file.save': ['Ctrl+S'], 'file.saveAs': ['Ctrl+Shift+S'], 'file.import': ['Ctrl+Shift+P'],
   'file.export': ['Ctrl+Alt+E'], 'file.exportPNG': ['Ctrl+Alt+Shift+W'], 'file.exportSVG': ['Ctrl+Alt+Shift+S'], 'file.docProps': ['Ctrl+Alt+P'], 'file.prefs': ['Ctrl+K'], 'file.motion': ['Ctrl+Alt+Shift+C'],
   'panel.layers': ['F7'], 'panel.align': ['Shift+F7'], 'panel.transform': ['Shift+F8'], 'panel.pathfinder': ['Ctrl+Shift+F9'], 'panel.stroke': ['Ctrl+F10'],
-  'panel.gradient': ['Ctrl+F9'], 'panel.fillStroke': ['F6'], 'help.shortcuts': ['?'],
+  'panel.gradient': ['Ctrl+F9'], 'panel.fillStroke': ['F6'], 'help.shortcuts': ['Ctrl+Alt+Shift+K'], 'view.palette': ['?'], 'file.snapshots': ['Ctrl+Alt+S'], 'file.takeSnapshot': [],
   'paint.swap': ['Shift+X'], 'paint.default': ['D'],
   'file.close': ['Ctrl+W'], 'window.nextDoc': ['Ctrl+Tab'], 'window.prevDoc': ['Ctrl+Shift+Tab'], 'view.smartGuides': ['Ctrl+U'], 'view.snapping': [],
   'edit.repeatTransform': ['Ctrl+D'],
