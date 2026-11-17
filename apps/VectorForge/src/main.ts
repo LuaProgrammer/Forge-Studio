@@ -7,7 +7,18 @@ const app = new App(document.getElementById('app')!);
 const idle = (window as unknown as { requestIdleCallback?: (cb: () => void) => void }).requestIdleCallback ?? ((cb: () => void) => setTimeout(cb, 300));
 idle(() => { app.warmup(); });
 
-if ('serviceWorker' in navigator && import.meta.env.PROD && location.protocol.startsWith('http')) {
+// VectorForge.exe serves the app itself (files are inside the exe) and injects a new connection token into the page on
+// every launch, so it must never run from the offline cache: drop any worker and cache left by an older build.
+const desktop = location.hostname === '127.0.0.1' && location.port === '37421';
+if (desktop && 'serviceWorker' in navigator) {
+  void navigator.serviceWorker.getRegistrations().then(async (regs) => {
+    if (!regs.length) return;
+    await Promise.all(regs.map((r) => r.unregister()));
+    if ('caches' in window) for (const k of await caches.keys()) await caches.delete(k);
+    location.reload();
+  });
+}
+if (!desktop && 'serviceWorker' in navigator && import.meta.env.PROD && location.protocol.startsWith('http')) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('./sw.js').catch((err) => console.warn('[VectorForge] SW registration failed', err));
   });
