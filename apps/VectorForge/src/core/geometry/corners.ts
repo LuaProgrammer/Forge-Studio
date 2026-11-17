@@ -129,7 +129,9 @@ function roundSubpath(sp: SubPath): SubPath {
       continue;
     }
     const p1 = inSeg[3], p2 = outSeg[0];
-    const din = tanEnd(inSeg), dout = tanStart(outSeg);
+    // A segment trimmed to nothing (a square whose corners meet) has no direction: use the original one.
+    const flat = (c: Cubic) => c.every((p) => len(sub(p, c[0])) < 1e-6);
+    const din = tanEnd(flat(inSeg) ? segs[(i - 1 + segs.length) % segs.length] : inSeg), dout = tanStart(flat(outSeg) ? segs[i] : outSeg);
     const style: CornerStyle = a.cs ?? 'round';
     let c1 = p1, c2 = p2;
     if (style === 'round') {

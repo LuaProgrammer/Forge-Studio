@@ -24,7 +24,8 @@ class Writer {
 
   private paint(p: Paint, key: 'fill' | 'stroke'): string {
     if (p.type === 'none') return `${key}="none"`;
-    if (p.type === 'solid') return `${key}="${p.color}"${p.alpha < 1 ? ` ${key}-opacity="${n6(p.alpha)}"` : ''}`;
+    // CMYK colors keep their print values as an ICC color after the sRGB fallback (SVG 1.1), plus device-cmyk for CSS readers.
+    if (p.type === 'solid') return `${key}="${p.color}${p.cmyk ? ` icc-color(cmyk, ${p.cmyk.map((v) => n6(v / 100)).join(', ')})` : ''}"${p.alpha < 1 ? ` ${key}-opacity="${n6(p.alpha)}"` : ''}`;
     const id = `vfg${++this.gid}`;
     const stops = p.stops.map((s) => `<stop offset="${n6(s.offset)}" stop-color="${s.color}"${s.alpha < 1 ? ` stop-opacity="${n6(s.alpha)}"` : ''}/>`).join('');
     if (p.type === 'linear') this.defs.push(`<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${n6(p.x1)}" y1="${n6(p.y1)}" x2="${n6(p.x2)}" y2="${n6(p.y2)}">${stops}</linearGradient>`);
@@ -81,6 +82,11 @@ class Writer {
         return `<path ${common}${t} d="${pathToSVG(nodeGeometry(this.store, id)!)}" ${this.style(n.style, true)}/>`;
       }
       case 'ellipse':
+        if (n.start !== undefined && n.end !== undefined) {
+          // Inkscape keeps arcs editable through sodipodi:arc attributes.
+          const ink = this.opts.inkscape !== false ? ` sodipodi:type="arc" sodipodi:cx="${n6(n.w / 2)}" sodipodi:cy="${n6(n.h / 2)}" sodipodi:rx="${n6(n.w / 2)}" sodipodi:ry="${n6(n.h / 2)}" sodipodi:start="${n6((n.start * Math.PI) / 180)}" sodipodi:end="${n6((n.end * Math.PI) / 180)}" sodipodi:arc-type="${n.arc ?? 'slice'}"${(n.arc ?? 'slice') === 'arc' ? ' sodipodi:open="true"' : ''}` : '';
+          return `<path ${common}${t}${ink} d="${pathToSVG(nodeGeometry(this.store, id) ?? [])}" ${this.style(n.style, true)}/>`;
+        }
         return `<ellipse ${common}${t} cx="${n6(n.w / 2)}" cy="${n6(n.h / 2)}" rx="${n6(n.w / 2)}" ry="${n6(n.h / 2)}" ${this.style(n.style, true)}/>`;
       case 'path': case 'star':
         return `<path ${common}${t}${n.type === 'star' ? ` data-vf-star="${n.points},${n.star ? 1 : 0}"` : ''} d="${pathToSVG(nodeGeometry(this.store, id) ?? [])}" ${this.style(n.style, true)}/>`;

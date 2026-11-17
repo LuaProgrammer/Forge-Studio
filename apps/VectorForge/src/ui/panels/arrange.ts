@@ -104,8 +104,8 @@ export class TransformPanel extends Panel {
     let rot = 0, shear = 0, sc = 100;
     this.el.append(
       h('div', { class: 'row pivot-row' }, grid, h('div', { class: 'col' },
-        this.row(this.num('X', () => this.origin().x, (v, f) => moveTo('x', v, f)), this.num('Y', () => this.origin().y, (v, f) => moveTo('y', v, f))),
-        this.row(this.num('W', () => this.b().w, (v, f) => resize('w', v, f), { min: 0.01 }), this.num('H', () => this.b().h, (v, f) => resize('h', v, f), { min: 0.01 })))),
+        this.row(this.unum('X', () => this.origin().x, (v, f) => moveTo('x', v, f)), this.unum('Y', () => this.origin().y, (v, f) => moveTo('y', v, f)), this.unitSelect()),
+        this.row(this.unum('W', () => this.b().w, (v, f) => resize('w', v, f), { min: 0.01 }), this.unum('H', () => this.b().h, (v, f) => resize('h', v, f), { min: 0.01 })))),
       this.row(
         this.num('∠', () => rot, (v, f) => { if (f) { this.applyM(numericMatrix('rotate', this.origin(), { angle: v }), true, 'Rotate'); rot = 0; } else rot = v; }, { suffix: '°', title: 'Rotate by (° counter-clockwise) — Enter to apply' }),
         this.num('⧄', () => shear, (v, f) => { if (f) { this.applyM(numericMatrix('shear', this.origin(), { shear: v, shearAxis: 'h' }), true, 'Shear'); shear = 0; } else shear = v; }, { suffix: '°', title: 'Shear horizontally by (°) — Enter to apply' }),

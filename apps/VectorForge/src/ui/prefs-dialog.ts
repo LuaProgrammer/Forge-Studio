@@ -131,8 +131,17 @@ function editingPane(onChange: () => void): HTMLElement[] {
   const nudge = h('input', { type: 'number', min: '0.1', step: '0.5', value: String(PREFS.nudge) });
   nudge.onkeydown = (e) => e.stopPropagation();
   nudge.onchange = () => { setPrefs({ nudge: Math.max(0.1, (evalMath(nudge.value) ?? 0) || 2) }); onChange(); };
+  const cv = () => ({ handleSize: 1, centerSize: 1, cue: 'box' as const, ...(PREFS.canvas ?? {}) });
+  const setCv = (p: Partial<NonNullable<typeof PREFS.canvas>>) => { setPrefs({ canvas: { ...cv(), ...p } }); onChange(); };
+  const cue = h('select', {}, h('option', { value: 'box' }, 'Dashed box (Inkscape)'), h('option', { value: 'outline' }, 'Object outline'), h('option', { value: 'both' }, 'Both'));
+  cue.value = cv().cue;
+  cue.onchange = () => setCv({ cue: cue.value as 'box' | 'outline' | 'both' });
   return [
     h('h3', {}, 'Editing'),
     h('div', { class: 'prow' }, h('label', {}, 'Arrow keys move by'), nudge, h('span', { class: 'pv' }, 'px (Shift ×10, Alt: 1 screen pixel)')),
+    h('h3', {}, 'Selection'),
+    h('div', { class: 'prow' }, h('label', {}, 'Selected objects show'), cue),
+    rowSlider('Handle size', 0.6, 2.5, 0.1, () => cv().handleSize, (v) => setCv({ handleSize: v }), (v) => `${Math.round(v * 100)}%`),
+    rowSlider('Rotation center size', 0.6, 2.5, 0.1, () => cv().centerSize, (v) => setCv({ centerSize: v }), (v) => `${Math.round(v * 100)}%`),
   ];
 }

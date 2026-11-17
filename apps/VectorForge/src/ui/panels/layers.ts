@@ -1,8 +1,10 @@
 import type { Editor } from '../../core/editor';
 import { multiply } from '../../core/math/matrix';
-import { isContainer, type VNode } from '../../core/model/types';
+import { isContainer, type BlendMode, type VNode } from '../../core/model/types';
 import { worldBounds } from '../../core/geometry/compute';
-import { addLayer, deleteSelection } from '../../core/commands';
+import { addLayer, deleteSelection, duplicate } from '../../core/commands';
+import { contextMenu } from '../ctxmenu';
+import { syncRanges } from '../mathfield';
 import { clear, h, svgIcon } from '../dom';
 import { ICONS } from '../icons';
 
@@ -10,6 +12,8 @@ import { ICONS } from '../icons';
 const LAYER_COLORS = ['#4f80ff', '#ff4f4f', '#4fd34f', '#4fa8ff', '#ff4fff', '#ffcf4f', '#ff9a4f', '#9a4fff', '#4fd3c8', '#c84f7a'];
 const TYPE_NAMES: Record<VNode['type'], string> = { layer: 'Layers', group: 'Groups', path: 'Paths', rect: 'Shapes', ellipse: 'Shapes', star: 'Shapes', image: 'Images', text: 'Text', boolean: 'Compound shapes', radial: 'Radial arrays', offset: 'Offsets' };
 const THUMB = 22;
+/** Color tags (SurfacePaint): name, color. */
+export const TAGS: [string, string][] = [['Red', '#e5484d'], ['Orange', '#f2994a'], ['Yellow', '#f2c94c'], ['Green', '#46a758'], ['Teal', '#12a594'], ['Blue', '#3e8ef7'], ['Violet', '#8e4ec6'], ['Pink', '#d6409f'], ['Gray', '#8b8d98']];
 
 /**
  * Layers (Illustrator): compact rows with visibility and lock columns, the layer's color, a thumbnail of the art,
@@ -92,10 +96,14 @@ export class LayersPanel {
     const s = this.ed.store;
     const container = isContainer(n);
     const color = this.colorOf(n.id);
-    const vis = h('button', { class: 'ly-col', title: n.visible ? 'Toggle visibility (hide)' : 'Toggle visibility (show)' }, n.visible ? svgIcon(ICONS.eye, 14) : null);
+    // Right side, Inkscape order: opacity & blending, lock (faint while unlocked), visibility.
+    const vis = h('button', { class: `ly-col${n.visible ? '' : ' off'}`, title: n.visible ? 'Hide' : 'Show' }, svgIcon(n.visible ? ICONS.eye : ICONS.eyeOff, 14));
     vis.onclick = (e) => { e.stopPropagation(); s.update(n.id, { visible: !n.visible }); s.commit(n.visible ? 'Show' : 'Hide'); };
-    const lock = h('button', { class: 'ly-col', title: n.locked ? 'Toggle lock (unlock)' : 'Toggle lock (lock)' }, n.locked ? svgIcon(ICONS.lock, 13) : null);
+    const lock = h('button', { class: `ly-col${n.locked ? ' on' : ' faint'}`, title: n.locked ? 'Unlock' : 'Lock' }, svgIcon(n.locked ? ICONS.lock : ICONS.unlock, 13));
     lock.onclick = (e) => { e.stopPropagation(); s.update(n.id, { locked: !n.locked }); s.commit(n.locked ? 'Lock' : 'Unlock'); };
+    const changed = n.style.opacity < 1 || n.style.blendMode !== 'normal';
+    const blend = h('button', { class: `ly-col${changed ? ' on' : ' faint'}`, title: `Opacity ${Math.round(n.style.opacity * 100)}% · ${n.style.blendMode}` }, svgIcon(ICONS.transparency, 13));
+    blend.onclick = (e) => { e.stopPropagation(); this.blendPopover(n.id, blend); };
     const caret = container && n.children.length
       ? h('button', { class: `caret${n.expanded !== false ? ' open' : ''}`, onclick: (e: Event) => { e.stopPropagation(); s.update(n.id, { expanded: n.expanded === false } as Partial<VNode>, true); this.render(); } }, svgIcon(ICONS.caret, 10))
       : h('span', { class: 'caret-spacer' });
@@ -114,23 +122,16 @@ export class LayersPanel {
       input.onkeydown = (ev) => { ev.stopPropagation(); if (ev.key === 'Enter') done(true); if (ev.key === 'Escape') done(false); };
       input.onblur = () => done(true);
     };
-    const targeted = selected || (n.type === 'layer' && inner);
-    const target = h('button', { class: `ly-target${selected ? ' on' : ''}`, title: 'Click to target (select) this object' }, svgIcon(selected ? ICONS.targetOn : ICONS.target, 13));
-    target.onclick = (e) => {
-      e.stopPropagation();
-      if (n.type === 'layer') { s.activeLayer = n.id; s.scope = null; s.setSelection(n.children.filter((c) => s.isVisible(c) && !s.isLocked(c))); return; }
-      const parent = n.parent ? s.get(n.parent) : null;
-      s.scope = parent && parent.type !== 'layer' ? parent.id : null;
-      s.setSelection(e.shiftKey ? [...s.selection, n.id] : [n.id]);
-    };
-    const mark = h('span', { class: `ly-sel${targeted ? ' on' : inner ? ' inner' : ''}`, style: { background: targeted || inner ? color : '' } });
+    void inner;
     const isActiveLayer = n.type === 'layer' && s.activeLayer === n.id;
+    const tag = n.tag ?? (n.type === 'layer' ? color : '');
     const row = h('div', {
-      class: `layer-row type-${n.type}${selected ? ' selected' : ''}${isActiveLayer ? ' active-layer' : ''}${n.visible ? '' : ' hidden'}`,
+      class: `layer-row type-${n.type}${selected ? ' selected' : ''}${isActiveLayer ? ' active-layer' : ''}${n.visible ? '' : ' hidden'}${tag ? ' tagged' : ''}`,
       draggable: 'true',
-    }, vis, lock, h('span', { class: 'ly-bar', style: { background: n.type === 'layer' ? color : 'transparent' } }),
-      h('span', { class: 'ly-indent', style: { width: `${depth * 12}px` } }), caret, thumb, name, target, mark);
-    row.style.setProperty('--ly', color);
+    }, h('span', { class: 'ly-bar', style: { background: tag || 'transparent' } }),
+      h('span', { class: 'ly-indent', style: { width: `${depth * 14}px` } }), caret, thumb, name, blend, lock, vis);
+    row.style.setProperty('--ly', tag || color);
+    row.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); if (!s.selection.includes(n.id) && n.type !== 'layer') s.setSelection([n.id]); this.rowMenu(n, e.clientX, e.clientY); };
     row.onclick = (e) => {
       if (n.type === 'layer') {
         s.activeLayer = n.id;
@@ -185,6 +186,47 @@ export class LayersPanel {
     };
     row.ondragend = () => { this.dragId = null; };
     return row;
+  }
+
+  /** Opacity slider and blend modes for one row (Inkscape's Layers and Objects popover). */
+  private blendPopover(id: string, anchor: HTMLElement) {
+    const s = this.ed.store, n = s.get(id)!;
+    const r = anchor.getBoundingClientRect();
+    const op = h('input', { type: 'range', min: '0', max: '100', step: '1', value: String(Math.round(n.style.opacity * 100)) });
+    const pv = h('span', { class: 'pv' }, `${Math.round(n.style.opacity * 100)}%`);
+    op.oninput = () => { s.update(id, { style: { ...s.get(id)!.style, opacity: +op.value / 100 } }); pv.textContent = `${op.value}%`; };
+    op.onchange = () => s.commit('Opacity');
+    const modes: BlendMode[][] = [['normal'], ['darken', 'multiply', 'color-burn'], ['lighten', 'screen', 'color-dodge'], ['overlay', 'soft-light', 'hard-light'], ['difference', 'exclusion'], ['hue', 'saturation', 'color', 'luminosity']];
+    const nice = (m: string) => m.replace('-', ' ').replace(/^./, (c) => c.toUpperCase());
+    const radios = modes.map((g) => h('div', { class: 'bl-group' }, ...g.map((m) => {
+      const rb = h('input', { type: 'radio', name: 'vf-blend' });
+      rb.checked = s.get(id)!.style.blendMode === m;
+      rb.onchange = () => { s.update(id, { style: { ...s.get(id)!.style, blendMode: m } }); s.commit('Blend mode'); };
+      return h('label', { class: 'check' }, rb, h('span', {}, nice(m)));
+    })));
+    const pop = h('div', { class: 'cb-pop ly-blend' }, h('div', { class: 'snap-head' }, 'Opacity'), h('div', { class: 'row' }, op, pv), h('div', { class: 'snap-head' }, 'Blend mode'), ...radios);
+    pop.style.left = `${Math.min(r.left - 120, window.innerWidth - 300)}px`; pop.style.top = `${Math.min(r.bottom + 4, window.innerHeight - 380)}px`;
+    pop.addEventListener('keydown', (e) => e.stopPropagation());
+    document.body.append(pop);
+    syncRanges(pop);
+    const off = (e: Event) => { if (!pop.contains(e.target as Node)) { pop.remove(); document.removeEventListener('pointerdown', off, true); } };
+    setTimeout(() => document.addEventListener('pointerdown', off, true));
+  }
+
+  /** Right-click on a row: rename, color tag, and the usual object commands. */
+  private rowMenu(n: VNode, x: number, y: number) {
+    const s = this.ed.store;
+    const tag = (c: string | undefined) => { const ids = s.selection.includes(n.id) ? s.selection : [n.id]; for (const id of ids) s.update(id, { tag: c } as Partial<VNode>, true); s.emit('change'); s.commit('Color tag'); };
+    contextMenu(x, y, [
+      { head: n.name },
+      { label: 'Rename', icon: 'edit', run: () => (this.list.querySelector(`[data-id="${n.id}"] .name`) as HTMLElement | null)?.dispatchEvent(new MouseEvent('dblclick')) },
+      { label: 'Color tag', icon: 'color', sub: [{ label: 'None', run: () => tag(undefined), check: !n.tag }, null, ...TAGS.map(([name, c]) => ({ label: name, swatch: c, run: () => tag(c), check: n.tag === c }))] },
+      null,
+      ...(n.type === 'layer' ? [{ label: 'New sublayer', icon: 'sublayer' as const, run: () => { s.activeLayer = n.id; addLayer(s, true); } }, { label: 'Delete layer', icon: 'trash' as const, run: () => { s.remove(n.id); s.commit('Delete layer'); } }]
+        : [{ label: 'Duplicate', icon: 'duplicate' as const, run: () => duplicate(s) }, { label: 'Delete', icon: 'trash' as const, run: () => deleteSelection(s) }]),
+      { label: n.locked ? 'Unlock' : 'Lock', icon: n.locked ? 'unlock' : 'lock', run: () => { s.update(n.id, { locked: !n.locked }); s.commit('Lock'); } },
+      { label: n.visible ? 'Hide' : 'Show', icon: n.visible ? 'eyeOff' : 'eye', run: () => { s.update(n.id, { visible: !n.visible }); s.commit('Visibility'); } },
+    ]);
   }
 
   // ───────────── thumbnails ─────────────

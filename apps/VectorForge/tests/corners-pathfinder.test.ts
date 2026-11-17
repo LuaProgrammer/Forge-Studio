@@ -21,6 +21,10 @@ describe('live corners', () => {
     expect(area(rectGeometry(100, 100, [r, r, r, r], 'chamfer'))).toBeCloseTo(10000 - 4 * (r * r) / 2, 0);
     expect(area(rectGeometry(100, 100, [r, r, r, r], 'inverted'))).toBeCloseTo(10000 - 4 * (Math.PI * r * r) / 4, 0);
   });
+  it('a square with all corners at half its side becomes a circle, not a diamond', () => {
+    expect(area(rectGeometry(100, 100, [50, 50, 50, 50]))).toBeCloseTo(Math.PI * 2500, -1);
+    expect(area(rectGeometry(100, 100, [80, 80, 80, 80]))).toBeCloseTo(Math.PI * 2500, -1);
+  });
   it('per-corner radii are independent and clamped to fit', () => {
     const d = rectGeometry(100, 40, [0, 500, 0, 0]);
     const b = pathBounds(d)!;

@@ -12,6 +12,8 @@ export interface RasterOptions {
   /** Pixelfix-style alpha edge bleed (prevents dark halos on Roblox ImageLabels). */
   bleed: boolean;
   background?: boolean;
+  /** Fill the background with this color instead (#rrggbb, alpha 0…1). */
+  bgColor?: { color: string; alpha: number };
   region?: Rect;
   /** Render this node in its own local (unrotated, unscaled) space — used for 9-slice assets. */
   localNode?: string;
@@ -38,7 +40,8 @@ export function renderRaster(ed: Editor, o: RasterOptions): { canvas: HTMLCanvas
   const canvas = document.createElement('canvas');
   canvas.width = W; canvas.height = H;
   const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
-  if (o.background && s.doc.background.alpha > 0) { ctx.fillStyle = rgba(s.doc.background.color, s.doc.background.alpha); ctx.fillRect(0, 0, W, H); }
+  if (o.bgColor && o.bgColor.alpha > 0) { ctx.fillStyle = rgba(o.bgColor.color, o.bgColor.alpha); ctx.fillRect(0, 0, W, H); }
+  else if (o.background && s.doc.background.alpha > 0) { ctx.fillStyle = rgba(s.doc.background.color, s.doc.background.alpha); ctx.fillRect(0, 0, W, H); }
   let base: Mat = [o.scale, 0, 0, o.scale, -r.x * o.scale, -r.y * o.scale];
   if (o.localNode) base = multiply(base, invert(s.worldMatrix(o.localNode)));
   const only = o.localNode ? [o.localNode] : o.ids;

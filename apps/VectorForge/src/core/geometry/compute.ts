@@ -2,7 +2,7 @@ import { DEG, identity, invert, multiply, rectUnion, rotate, transformRect, tran
 import type { Store } from '../model/store';
 import type { PathData, RadialNode, TextNode, VNode } from '../model/types';
 import { engine, type RingSet } from './boolean';
-import { anchor, arcAnchors, ellipsePath, flattenPath, pathBounds, rectPath } from './path';
+import { anchor, arcAnchors, ellipseArcPath, ellipsePath, flattenPath, pathBounds, rectPath } from './path';
 import { applyLiveCorners, starPath } from './corners';
 import { fitRing } from './fit';
 import type { CornerStyle } from '../model/types';
@@ -45,7 +45,7 @@ export function nodeGeometry(store: Store, id: string): PathData | null {
     case 'path': d = applyLiveCorners(n.d); break;
     case 'rect': d = rectGeometry(n.w, n.h, n.radius, n.cornerStyle); break;
     case 'star': d = starPath(n.points, n.outer, n.inner, n.star, n.corner, n.cornerStyle); break;
-    case 'ellipse': d = ellipsePath(n.w, n.h); break;
+    case 'ellipse': d = n.start !== undefined && n.end !== undefined ? ellipseArcPath(n.w, n.h, n.start, n.end, n.arc ?? 'slice') : ellipsePath(n.w, n.h); break;
     case 'boolean': d = booleanGeometry(store, id); break;
     case 'radial': d = n.params.mode === 'wedge' ? wedgeGeometry(n) : null; break;
     case 'offset': d = offsetGeometry(store, n); break;
@@ -199,7 +199,8 @@ export function localBounds(store: Store, id: string): Rect | null {
   let r: Rect | null = null;
   switch (n.type) {
     case 'image': r = { x: 0, y: 0, w: n.w, h: n.h }; break;
-    case 'rect': case 'ellipse': r = { x: 0, y: 0, w: n.w, h: n.h }; break;
+    case 'rect': r = { x: 0, y: 0, w: n.w, h: n.h }; break;
+    case 'ellipse': r = n.start !== undefined && n.end !== undefined ? pathBounds(nodeGeometry(store, id) ?? []) : { x: 0, y: 0, w: n.w, h: n.h }; break;
     case 'text': { const l = textLayout(n); r = { x: 0, y: 0, w: l.width, h: l.height }; break; }
     case 'path': case 'boolean': case 'star': case 'offset': {
       const d = nodeGeometry(store, id);

@@ -19,6 +19,7 @@ export class PropertiesPanel extends Panel {
   onExportPNG: (scales: number[], bleed: boolean, ids?: string[]) => void = () => {};
   onExportSVG: (ids?: string[]) => void = () => {};
   onSlicePreview: (id: string) => void = () => {};
+  onExportDialog: () => void = () => {};
   onOpenPanel: (id: string) => void = () => {};
   constructor(ed: Editor) { super(ed, 'properties'); this.rebuild(); }
 
@@ -38,6 +39,7 @@ export class PropertiesPanel extends Panel {
       if (n.type === 'radial') this.radialSection(n);
       if (n.type === 'image') this.imageSection(n);
       if (n.type === 'offset') this.offsetSection(n);
+      if (n.type === 'ellipse') this.ellipseSection(n);
       if (n.type === 'group' && n.clip) this.sub(n.clip === 'clip' ? 'Clip group' : 'Mask group', this.hint(`The top object ${n.clip === 'clip' ? 'clips' : 'masks'} the others. Double-click to edit inside.`), this.row(this.btn(n.clip === 'clip' ? 'Release Clip' : 'Release Mask', () => releaseClip(this.ed.store, n.clip!))));
     }
     this.appearanceSection();
@@ -77,8 +79,8 @@ export class PropertiesPanel extends Panel {
     const lock = h('button', { class: `icon-btn small${this.lockAspect ? ' active' : ''}`, title: 'Constrain width and height proportions' }, svgIcon(this.lockAspect ? ICONS.link : ICONS.unlink));
     lock.onclick = () => { this.lockAspect = !this.lockAspect; lock.classList.toggle('active', this.lockAspect); lock.replaceChildren(svgIcon(this.lockAspect ? ICONS.link : ICONS.unlink)); };
     const body: HTMLElement[] = [
-      this.row(this.num('X', () => wb().x, (v, f) => moveTo('x', v, f)), this.num('Y', () => wb().y, (v, f) => moveTo('y', v, f))),
-      this.row(this.num('W', () => size('w'), (v, f) => setSize('w', v, f), { min: 0.01 }), this.num('H', () => size('h'), (v, f) => setSize('h', v, f), { min: 0.01 }), lock),
+      this.row(this.unum('X', () => wb().x, (v, f) => moveTo('x', v, f)), this.unum('Y', () => wb().y, (v, f) => moveTo('y', v, f)), this.unitSelect()),
+      this.row(this.unum('W', () => size('w'), (v, f) => setSize('w', v, f), { min: 0.01 }), this.unum('H', () => size('h'), (v, f) => setSize('h', v, f), { min: 0.01 }), lock),
     ];
     if (single) {
       body.push(this.row(
@@ -96,6 +98,18 @@ export class PropertiesPanel extends Panel {
       body.push(h('div', { class: 'row pivot-row' }, grid, h('div', { class: 'col' }, pv('x'), pv('y'))));
     } else body.push(this.row(this.iconBtn('flipH', 'Flip horizontal', () => flip(s, 'x')), this.iconBtn('flipV', 'Flip vertical', () => flip(s, 'y')), this.btn('More…', () => this.onOpenPanel('transform'))));
     this.sub(single ? `Transform · ${single.name}` : `Transform · ${nodes.length} objects`, ...body);
+  }
+
+  /** Ellipse arc (Inkscape): start and end angles, slice / arc / chord, make whole. Also the diamonds in the Node tool. */
+  private ellipseSection(n: Extract<VNode, { type: 'ellipse' }>) {
+    const s = this.ed.store, cur = () => s.get(n.id) as Extract<VNode, { type: 'ellipse' }>;
+    const set = (p: Partial<Extract<VNode, { type: 'ellipse' }>>, f: boolean) => { s.update(n.id, { start: cur().start ?? 0, end: cur().end ?? 0, ...p } as Partial<VNode>); if (f) this.commit('Arc'); };
+    const seg = h('div', { class: 'seg' }, ...([['slice', 'Slice (pie)'], ['arc', 'Open arc'], ['chord', 'Chord']] as const).map(([k, t]) =>
+      h('button', { class: `btn small${(cur().arc ?? 'slice') === k ? ' active' : ''}`, title: t, onclick: () => set({ arc: k }, true) }, t.split(' ')[0])));
+    this.sub('Arc',
+      this.row(this.num('Start', () => cur().start ?? 0, (v, f) => set({ start: ((v % 360) + 360) % 360 }, f), { suffix: '°' }), this.num('End', () => cur().end ?? 0, (v, f) => set({ end: ((v % 360) + 360) % 360 }, f), { suffix: '°' })),
+      this.row(seg, this.btn('Whole', () => { s.update(n.id, { start: undefined, end: undefined } as Partial<VNode>); this.commit('Whole ellipse'); }, '', 'Make it a whole ellipse again')),
+      this.hint('In the Node tool (N), drag the diamonds: inside the ellipse makes a chord, outside a slice. Ctrl: 15° steps.'));
   }
 
   /** Dynamic / linked offset: the distance (also the diamond on the canvas), and turning it into a plain path. */
@@ -262,18 +276,13 @@ export class PropertiesPanel extends Panel {
   }
 
   private sliceSection(n: VNode) {
-    const s = this.ed.store, ed = this.ed;
+    const s = this.ed.store;
     const sl = () => s.get(n.id)!.slice ?? { enabled: false, left: 0, top: 0, right: 0, bottom: 0 };
-    const set = (patch: Partial<NonNullable<VNode['slice']>>, f: boolean) => { s.update(n.id, { slice: { ...sl(), ...patch } }); if (f) this.commit('9-slice'); };
-    const body: (HTMLElement | null)[] = [this.check('9-slice (Roblox)', () => sl().enabled, (v) => {
-      const b = localBounds(s, n.id), def = b ? Math.round(Math.min(b.w, b.h) / 4) : 8;
-      set(v && !sl().left && !sl().right && !sl().top && !sl().bottom ? { enabled: true, left: def, right: def, top: def, bottom: def } : { enabled: v }, true);
-      ed.sliceEditing = v; this.schedule(); ed.requestRender();
-    })];
-    if (sl().enabled) body.push(
-      this.row(this.num('L', () => sl().left, (v, f) => set({ left: Math.max(0, v) }, f), { min: 0 }), this.num('T', () => sl().top, (v, f) => set({ top: Math.max(0, v) }, f), { min: 0 })),
-      this.row(this.num('R', () => sl().right, (v, f) => set({ right: Math.max(0, v) }, f), { min: 0 }), this.num('B', () => sl().bottom, (v, f) => set({ bottom: Math.max(0, v) }, f), { min: 0 })),
-      this.row(this.btn(ed.sliceEditing ? 'Hide guides' : 'Edit guides', () => { ed.sliceEditing = !ed.sliceEditing; this.schedule(); ed.requestRender(); }), this.btn('Preview', () => this.onSlicePreview(n.id), 'primary')),
+    const on = !!s.get(n.id)!.slice?.enabled;
+    const body: (HTMLElement | null)[] = [this.row(this.btn('9-slice…', () => this.onSlicePreview(n.id), 'primary', 'Set the stretch limits and preview the result'),
+      on ? this.btn('Remove', () => { s.update(n.id, { slice: undefined }); this.commit('Remove 9-slice'); }, '', 'Remove the 9-slice limits') : null)];
+    if (on) body.push(
+      this.hint(`L ${sl().left} · T ${sl().top} · R ${sl().right} · B ${sl().bottom} px`),
       this.row(this.btn('Copy SliceCenter', async () => {
         const b = localBounds(s, n.id); if (!b) return;
         const pad = paintOverflow(s, [n.id], true);
@@ -298,7 +307,7 @@ export class PropertiesPanel extends Panel {
     this.sub(ids?.length ? 'Export selection' : 'Export artboard',
       chips,
       h('label', { class: 'check', title: 'Pixelfix-style edge padding — no dark halos when Roblox scales ImageLabels' }, bleedCb, h('span', {}, 'Alpha edge bleed (Roblox)')),
-      this.row(this.btn('PNG', () => this.onExportPNG([...scales].sort(), bleed, ids?.length ? ids : undefined), 'primary'), this.btn('SVG', () => this.onExportSVG(ids?.length ? ids : undefined))),
+      this.row(this.btn('PNG', () => this.onExportPNG([...scales].sort(), bleed, ids?.length ? ids : undefined), 'primary'), this.btn('SVG', () => this.onExportSVG(ids?.length ? ids : undefined)), this.btn('Export…', () => this.onExportDialog(), '', 'Areas, sizes, formats, batch and presets')),
     );
   }
 

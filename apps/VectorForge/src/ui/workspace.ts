@@ -24,17 +24,16 @@ export interface WorkspacePrefs { current: string; layouts: Record<string, Layou
 const ESSENTIALS: Layout = {
   left: { width: 240, groups: [] },
   right: { width: 272, groups: [{ tabs: ['properties', 'layers'], active: 'properties' }] },
-  strip: ['color', 'swatches', 'gradient', 'stroke', 'transparency', 'transform', 'align', 'pathfinder'],
+  strip: ['fillstroke', 'transformalign', 'pathfinder'],
   open: [], floats: [], controlBar: true, taskBar: true, toolsTwoColumns: false,
 };
 const CLASSIC: Layout = {
   left: { width: 240, groups: [] },
-  right: { width: 262, groups: [
-    { tabs: ['color', 'swatches'], active: 'color', height: 30 },
-    { tabs: ['stroke', 'gradient', 'transparency'], active: 'stroke', height: 26 },
-    { tabs: ['layers'], active: 'layers', height: 44 },
+  right: { width: 272, groups: [
+    { tabs: ['fillstroke'], active: 'fillstroke', height: 55 },
+    { tabs: ['layers'], active: 'layers', height: 45 },
   ] },
-  strip: ['properties', 'transform', 'align', 'pathfinder'],
+  strip: ['properties', 'transformalign', 'pathfinder'],
   open: [], floats: [], controlBar: true, taskBar: true, toolsTwoColumns: false,
 };
 export const BUILTIN_WORKSPACES: Record<string, Layout> = { Essentials: ESSENTIALS, 'Essentials Classic': CLASSIC };
@@ -141,7 +140,7 @@ export class PanelHost {
     this.prune();
     const ws = workspacePrefs();
     ws.layouts[ws.current] = clone(this.layout);
-    setPrefs({ workspace: ws });
+    setPrefs({ workspace: { ...ws, v: LAYOUT_VERSION } as WorkspacePrefs });
     this.render();
     this.onLayout(this.layout);
   }
@@ -155,7 +154,7 @@ export class PanelHost {
     const ws = workspacePrefs();
     if (!this.workspaces().includes(name)) return;
     ws.current = name;
-    setPrefs({ workspace: ws });
+    setPrefs({ workspace: { ...ws, v: LAYOUT_VERSION } as WorkspacePrefs });
     this.layout = this.sanitize(ws.layouts[name] ?? BUILTIN_WORKSPACES[name] ?? ESSENTIALS);
     this.render();
     this.onLayout(this.layout);
@@ -166,7 +165,7 @@ export class PanelHost {
     const base = BUILTIN_WORKSPACES[name] ?? ws.layouts[`__saved:${name}`];
     if (!base) return;
     ws.layouts[name] = clone(base);
-    setPrefs({ workspace: ws });
+    setPrefs({ workspace: { ...ws, v: LAYOUT_VERSION } as WorkspacePrefs });
     if (name === this.current) { this.layout = this.sanitize(base); this.render(); this.onLayout(this.layout); }
   }
   saveAs(name: string) {
@@ -177,7 +176,7 @@ export class PanelHost {
     ws.layouts[name] = clone(this.layout);
     ws.layouts[`__saved:${name}`] = clone(this.layout);
     ws.current = name;
-    setPrefs({ workspace: ws });
+    setPrefs({ workspace: { ...ws, v: LAYOUT_VERSION } as WorkspacePrefs });
     return true;
   }
   deleteWorkspace(name: string) {
@@ -185,7 +184,7 @@ export class PanelHost {
     ws.custom = ws.custom.filter((x) => x !== name);
     delete ws.layouts[name]; delete ws.layouts[`__saved:${name}`];
     if (ws.current === name) ws.current = 'Essentials';
-    setPrefs({ workspace: ws });
+    setPrefs({ workspace: { ...ws, v: LAYOUT_VERSION } as WorkspacePrefs });
     if (this.current === 'Essentials') this.switchWorkspace('Essentials');
   }
   renameWorkspace(from: string, to: string) {
@@ -195,7 +194,7 @@ export class PanelHost {
     ws.custom = ws.custom.map((x) => (x === from ? to : x));
     for (const k of [from, `__saved:${from}`]) if (ws.layouts[k]) { ws.layouts[k.replace(from, to)] = ws.layouts[k]; delete ws.layouts[k]; }
     if (ws.current === from) ws.current = to;
-    setPrefs({ workspace: ws });
+    setPrefs({ workspace: { ...ws, v: LAYOUT_VERSION } as WorkspacePrefs });
     return true;
   }
 
@@ -504,7 +503,9 @@ export class PanelHost {
   }
 }
 
+/** Bumped when the panel set changes; layouts saved for an older set fall back to the built-ins. */
+const LAYOUT_VERSION = 2;
 export function workspacePrefs(): WorkspacePrefs {
-  const w = PREFS.workspace;
+  const w = PREFS.workspace && (PREFS.workspace as { v?: number }).v === LAYOUT_VERSION ? PREFS.workspace : null;
   return w ? { current: w.current ?? 'Essentials', layouts: { ...(w.layouts ?? {}) }, custom: [...(w.custom ?? [])] } : { current: 'Essentials', layouts: {}, custom: [] };
 }

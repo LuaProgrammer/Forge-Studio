@@ -67,7 +67,8 @@ export class ControlBar extends Panel {
   build() {
     const ed = this.ed, s = ed.store, ids = topLevelSelection(s);
     const tool = ed.tool?.id as ToolId | undefined;
-    this.el.append(this.snapButton(), h('span', { class: 'cb-sep' }));
+    // Snapping sits at the far right, like Inkscape's commands bar (CSS order).
+    this.el.append(this.snapButton());
     const label = ids.length === 1 ? kindName(s.get(ids[0])!) : ids.length ? `${ids.length} Objects` : 'No Selection';
     this.el.append(h('span', { class: 'cb-label' }, label));
     // Fill / stroke / weight / opacity (the selection, or the style for new objects)
@@ -94,10 +95,10 @@ export class ControlBar extends Panel {
     const move = (axis: 'x' | 'y', v: number, f: boolean) => { const b = wb(), d = v - (axis === 'x' ? b.x : b.y); for (const id of ids) translateWorld(s, id, axis === 'x' ? d : 0, axis === 'y' ? d : 0); s.emit('change'); if (f) s.commit('Move'); };
     const link = h('button', { class: `icon-btn small cb-link${this.linked ? ' active' : ''}`, title: 'Constrain width and height proportions' }, svgIcon(this.linked ? ICONS.link : ICONS.unlink, 14));
     link.onclick = () => { this.linked = !this.linked; link.classList.toggle('active', this.linked); link.replaceChildren(svgIcon(this.linked ? ICONS.link : ICONS.unlink, 14)); };
-    const size = (axis: 'w' | 'h') => this.num(axis === 'w' ? 'W:' : 'H:', () => selectionSize(s, ids, axis), (v, f) => { resizeSelection(s, ids, axis, v, this.linked); if (f) s.commit('Resize'); }, { min: 0.01, suffix: 'px' });
+    const size = (axis: 'w' | 'h') => this.unum(axis === 'w' ? 'W:' : 'H:', () => selectionSize(s, ids, axis), (v, f) => { resizeSelection(s, ids, axis, v, this.linked); if (f) s.commit('Resize'); }, { min: 0.01 });
     this.el.append(h('span', { class: 'cb-sep' }), h('div', { class: 'cb-group cb-xf' },
-      this.num('X:', () => wb().x, (v, f) => move('x', v, f), { suffix: 'px' }), this.num('Y:', () => wb().y, (v, f) => move('y', v, f), { suffix: 'px' }),
-      size('w'), link, size('h'),
+      this.unum('X:', () => wb().x, (v, f) => move('x', v, f)), this.unum('Y:', () => wb().y, (v, f) => move('y', v, f)),
+      size('w'), link, size('h'), this.unitSelect(),
       single ? this.num('', () => r2(-single.transform.rotation), (v, f) => { s.update(single.id, { transform: { rotation: -v } }); if (f) s.commit('Rotate'); }, { suffix: '°', title: 'Rotation', icon: 'rotateT' }) : null as unknown as HTMLElement));
     const opts = this.toolOptions(tool);
     if (opts.length) this.el.append(h('span', { class: 'cb-sep' }), h('div', { class: 'cb-group' }, ...opts));
@@ -108,9 +109,9 @@ export class ControlBar extends Panel {
     const st = this.ed.snapper.settings;
     const mag = h('button', { class: `cb-magnet${st.enabled ? ' on' : ''}`, title: `Snapping ${st.enabled ? 'on' : 'off'} (%)` }, svgIcon(ICONS.magnet, 16));
     mag.onclick = () => { st.enabled = !st.enabled; saveSnap(this.ed); this.rebuild(); };
-    const more = h('button', { class: 'cb-drop cb-pop-btn', title: 'Snapping options' }, svgIcon(ICONS.chevronDown, 9));
+    const more = h('button', { class: 'cb-snapdrop cb-pop-btn', title: 'Snapping options' }, svgIcon(ICONS.chevronDown, 12));
     more.onclick = () => (this.pop?.classList.contains('snap-pop') ? this.closePop() : this.snapPopover(more));
-    return h('div', { class: 'cb-split' }, mag, more);
+    return h('div', { class: 'cb-split cb-snap' }, mag, more);
   }
 
   private snapPopover(anchor: HTMLElement) {
@@ -121,9 +122,17 @@ export class ControlBar extends Panel {
       cb.onchange = () => { (st as unknown as Record<string, boolean>)[k] = cb.checked; saveSnap(ed); ed.requestRender(); };
       return h('label', { class: 'snap-row', title: hint }, cb, svgIcon(ICONS[icon], 16), h('span', {}, label));
     };
-    const grid = h('input', { type: 'number', min: '1', step: '1', value: String(st.gridSize), class: 'snap-num', title: 'Grid size (px)' });
+    const doc = () => ed.store.doc;
+    const dg = () => (doc().grid ??= { type: 'rect', spacing: st.gridSize || 10, show: false });
+    const grid = h('input', { type: 'number', min: '1', step: '1', value: String(dg().spacing), class: 'snap-num', title: 'Grid spacing (px)' });
     grid.onkeydown = (e) => e.stopPropagation();
-    grid.onchange = () => { st.gridSize = Math.max(1, (evalMath(grid.value) ?? 0) || 10); saveSnap(ed); ed.requestRender(); };
+    grid.onchange = () => { dg().spacing = Math.max(1, (evalMath(grid.value) ?? 0) || 10); ed.store.emit('change'); ed.requestRender(); };
+    const gtype = h('select', { class: 'snap-gtype', title: 'Grid type' }, h('option', { value: 'rect' }, 'Rectangular'), h('option', { value: 'iso' }, 'Isometric'));
+    gtype.value = dg().type;
+    gtype.onchange = () => { dg().type = gtype.value as 'rect' | 'iso'; ed.store.emit('change'); ed.requestRender(); };
+    const gshow = h('input', { type: 'checkbox', title: 'Show the grid (#)' });
+    gshow.checked = dg().show;
+    gshow.onchange = () => { dg().show = gshow.checked; ed.store.emit('change'); ed.requestRender(); };
     const tol = h('input', { type: 'number', min: '1', max: '30', step: '1', value: String(st.threshold), class: 'snap-num', title: 'Snap distance (screen px)' });
     tol.onkeydown = (e) => e.stopPropagation();
     tol.onchange = () => { st.threshold = Math.max(1, Math.min(30, (evalMath(tol.value) ?? 0) || 6)); saveSnap(ed); };
@@ -139,7 +148,8 @@ export class ControlBar extends Panel {
       row('point', 'snapNodes', 'Point', 'Anchor points and corners of other objects'),
       row('guides', 'guides', 'Ruler guides', 'Guides dragged from the rulers (also shows them)'),
       row('artboard', 'snapArtboard', 'Artboard', 'Edges and center of the artboard'),
-      h('div', { class: 'snap-line' }, row('grid', 'snapGrid', 'Grid', 'The document grid (shown while on)'), grid),
+      h('div', { class: 'snap-line' }, row('grid', 'snapGrid', 'Grid', 'Snap to the document grid'), grid),
+      h('div', { class: 'snap-line snap-sub' }, gtype, h('label', { class: 'check' }, gshow, h('span', {}, 'Show'))),
       row('pixel', 'snapPixel', 'Pixel', 'Whole pixels when nothing else snaps'),
       h('div', { class: 'snap-line' }, h('span', { class: 'snap-tol' }, 'Snap distance'), tol, h('span', { class: 'hint' }, 'px')),
       h('p', { class: 'hint' }, 'Hold Alt while dragging to ignore snapping.'));
@@ -202,7 +212,7 @@ export class ControlBar extends Panel {
   private openPop(anchor: HTMLElement, body: HTMLElement) {
     this.closePop();
     const r = anchor.getBoundingClientRect();
-    body.style.left = `${Math.min(r.left - 6, window.innerWidth - 280)}px`;
+    body.style.left = `${Math.max(4, Math.min(r.left - 6, window.innerWidth - (body.classList.contains('snap-pop') ? 250 : 280)))}px`;
     body.style.top = `${r.bottom + 4}px`;
     body.addEventListener('keydown', (e) => e.stopPropagation());
     document.body.append(body);

@@ -21,6 +21,23 @@ export interface Prefs {
   snap?: Partial<SnapSettings>;
   /** Contextual task bar: pinned items in order, rows, and where it was dragged to. */
   taskbar?: TaskbarPrefs;
+  /** My presets in the New Document dialog (sizes in px, shown in their unit). */
+  docPresets?: { name: string; w: number; h: number; unit: import('../core/units').Unit }[];
+  /** Open/closed sections of combined panels. */
+  folds?: Record<string, Record<string, boolean>>;
+  /** Export window: last settings and the user's own presets. */
+  exportLast?: import('./exportdialog').ExportSettings;
+  exportPresets?: (import('./exportdialog').ExportSettings & { name: string })[];
+  /** 9-slice window background. */
+  sliceBg?: { mode: 'checker' | 'none' | 'color'; color: string };
+  /** Tools panel arrangement: groups of tool ids, top to bottom. */
+  toolLayout?: string[][];
+  /** Rulers shown (View › Rulers). */
+  rulers?: boolean;
+  /** Unit of transform fields and rulers. */
+  unit?: import('../core/units').Unit;
+  /** Canvas cues: transform handle and rotation-center sizes (1 = normal), and how selected objects are marked. */
+  canvas?: { handleSize: number; centerSize: number; cue: 'box' | 'outline' | 'both' };
   /** Canvas desk around the page: theme gray, Inkscape's checkerboard, or a color. */
   desk?: { mode: 'theme' | 'checker' | 'color'; color: string };
   /** Size and background of the last new document. */
@@ -29,7 +46,7 @@ export interface Prefs {
   nudge: number;
   showCornerWidgets: boolean;
 }
-export interface TaskbarPrefs { items: string[]; rows: 1 | 2; offset: { x: number; y: number } | null }
+export interface TaskbarPrefs { items: string[]; rows: 1 | 2; offset: { x: number; y: number } | null; /** Phone-style layout: [column, row] per item id ('more' too). */ cells?: Record<string, [number, number]> }
 
 export const PREFS_DEFAULT: Prefs = {
   theme: 'medium-dark', uiBrightness: 0, uiRadius: 2, pasteboardMatchesUI: true,

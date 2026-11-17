@@ -87,6 +87,8 @@ export function glideDrag(el: HTMLElement, e: PointerEvent, onDelta: (dx: number
 
 /** Every slider in the app glides too: press sets the value under the pointer, dragging moves it relatively. */
 export function installSliderGlide() {
+  document.addEventListener('input', (e) => { if (e.target instanceof HTMLInputElement && e.target.type === 'range') syncRanges(e.target.parentElement ?? document); }, true);
+  new MutationObserver(() => syncRangesSoon()).observe(document.body, { childList: true, subtree: true });
   document.addEventListener('pointerdown', (e) => {
     const r = e.target as HTMLInputElement;
     if (!(r instanceof HTMLInputElement) || r.type !== 'range' || e.button !== 0 || r.disabled) return;
@@ -102,3 +104,14 @@ export function installSliderGlide() {
     glideDrag(r, e, (dx) => { v = Math.min(max, Math.max(min, v + dx * perPx)); put(); }, () => r.dispatchEvent(new Event('change', { bubbles: true })));
   }, true);
 }
+
+/** Keep every slider's filled part (--p) in step with its value. */
+export function syncRanges(root: ParentNode = document) {
+  root.querySelectorAll<HTMLInputElement>('input[type=range]').forEach((r) => {
+    const min = +r.min || 0, max = r.max === '' ? 100 : +r.max;
+    r.style.setProperty('--p', `${((+r.value - min) / (max - min || 1)) * 100}%`);
+  });
+}
+let queued = false;
+/** Sync on the next frame (cheap to call often). */
+export function syncRangesSoon() { if (queued) return; queued = true; requestAnimationFrame(() => { queued = false; syncRanges(); }); }

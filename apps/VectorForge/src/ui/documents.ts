@@ -3,6 +3,7 @@ import type { DocState } from '../core/model/store';
 import type { VDocument } from '../core/model/types';
 import { h, svgIcon } from './dom';
 import { ICONS } from './icons';
+import { askYesNo } from './dialogs';
 
 interface View { zoom: number; panX: number; panY: number }
 interface Tab { key: number; state: DocState | null; view: View | null; dirty: boolean }
@@ -20,7 +21,7 @@ export class Documents {
   onNew: () => void = () => {};
   onSwitched: () => void = () => {};
   /** Ask before closing a document with unsaved changes. */
-  confirmClose: (name: string) => boolean = (name) => confirm(`Close “${name}” without saving? Its changes will be lost.`);
+  confirmClose: (name: string, go: () => void) => void = (name, go) => askYesNo('Close document', `Close “${name}” without saving? Its changes will be lost.`, 'Close without saving', go);
 
   constructor(private ed: Editor) {
     this.el = h('div', { class: 'doc-tabs' });
@@ -100,7 +101,7 @@ export class Documents {
     const t = this.tabs[i];
     if (!t) return false;
     const name = i === this.active ? this.ed.store.doc.name : t.state!.doc.name;
-    if (t.dirty && !this.confirmClose(name)) return false;
+    if (t.dirty) { this.confirmClose(name, () => { t.dirty = false; this.close(this.tabs.indexOf(t), blank); }); return false; }
     if (i !== this.active) {
       this.tabs.splice(i, 1);
       if (i < this.active) this.active--;

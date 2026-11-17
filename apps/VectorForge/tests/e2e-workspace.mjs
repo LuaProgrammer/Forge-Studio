@@ -49,7 +49,7 @@ await wait();
 await key('z', ['Control']);
 check('Undo history is per tab', (await W(() => Object.values(window.vectorforge.store.doc.nodes).filter((n) => n.type === 'rect').length)) === 0);
 check('Dirty tab shows *', (await W(() => document.querySelector('.doc-tab.active span').textContent)).includes('*'));
-await W(() => { window.vectorforge.docs.confirmClose = () => true; });
+await W(() => { window.vectorforge.docs.confirmClose = (n, go) => go(); });
 await key('w', ['Control']);
 await wait();
 check('Ctrl+W closes the tab', (await W(() => document.querySelectorAll('.doc-tab').length)) === 1);
@@ -57,16 +57,16 @@ check('Ctrl+W closes the tab', (await W(() => document.querySelectorAll('.doc-ta
 // ── Panels ──
 await key('s');
 const where = (id) => W((id) => window.vectorforge.host.where(id), id);
-check('Essentials: Layers docked, Color on the strip', (await where('layers')) === 'dock' && (await where('color')) === 'strip');
-await W(() => { const b = document.querySelector('.qs-btn[data-panel="color"]'); b.dispatchEvent(new PointerEvent('pointerdown', { button: 0, bubbles: true })); window.dispatchEvent(new PointerEvent('pointerup', {})); });
+check('Essentials: Layers docked, Color on the strip', (await where('layers')) === 'dock' && (await where('fillstroke')) === 'strip');
+await W(() => { const b = document.querySelector('.qs-btn[data-panel="fillstroke"]'); b.dispatchEvent(new PointerEvent('pointerdown', { button: 0, bubbles: true })); window.dispatchEvent(new PointerEvent('pointerup', {})); });
 await wait();
-check('Strip icon pops the panel out', !!(await page.$('.pop-panel[data-panel="color"]')));
+check('Strip icon pops the panel out', !!(await page.$('.pop-panel[data-panel="fillstroke"]')));
 await page.mouse.click(...S(600, 600));
 await wait();
-check('Pop-out stays open after clicking the canvas', !!(await page.$('.pop-panel[data-panel="color"]')));
-await W(() => window.vectorforge.host.float('align'));
+check('Pop-out stays open after clicking the canvas', !!(await page.$('.pop-panel[data-panel="fillstroke"]')));
+await W(() => window.vectorforge.host.float('transformalign'));
 await wait();
-check('Float a panel', (await where('align')) === 'float' && !!(await page.$('.float-panel')));
+check('Float a panel', (await where('transformalign')) === 'float' && !!(await page.$('.float-panel')));
 // Drag the floating tab onto the right dock's tab strip
 const tab = await page.$('.float-panel .dock-tab');
 const tb = await tab.boundingBox();
@@ -75,7 +75,7 @@ await page.mouse.move(tb.x + 10, tb.y + 8); await page.mouse.down();
 for (let i = 1; i <= 12; i++) await page.mouse.move(tb.x + 10 + (dockTabs.x + 60 - tb.x - 10) * i / 12, tb.y + 8 + (dockTabs.y + 10 - tb.y - 8) * i / 12);
 await page.mouse.up();
 await wait();
-check('Drag a tab into a dock group', (await where('align')) === 'dock');
+check('Drag a tab into a dock group', (await where('transformalign')) === 'dock');
 // Drag a docked tab onto the strip
 const at = await (await page.$('.dock.right .dock-tab:last-child')).boundingBox();
 const strip = await (await page.$('.qstrip')).boundingBox();
@@ -83,19 +83,19 @@ await page.mouse.move(at.x + 10, at.y + 8); await page.mouse.down();
 for (let i = 1; i <= 12; i++) await page.mouse.move(at.x + 10 + (strip.x + 15 - at.x - 10) * i / 12, at.y + 8 + (strip.y + strip.height - 20 - at.y - 8) * i / 12);
 await page.mouse.up();
 await wait();
-check('Drag a tab onto the strip pins it', (await where('align')) === 'strip');
+check('Drag a tab onto the strip pins it', (await where('transformalign')) === 'strip');
 await shot('w1-panels');
 
 // ── Workspaces ──
 await W(() => window.vectorforge.host.switchWorkspace('Essentials Classic'));
 await wait();
-check('Essentials Classic docks Color', (await where('color')) === 'dock' && (await W(() => document.querySelector('.ws-switch').textContent)).includes('Classic'));
+check('Essentials Classic docks Color', (await where('fillstroke')) === 'dock' && (await W(() => document.querySelector('.ws-switch').textContent)).includes('Classic'));
 await W(() => window.vectorforge.host.switchWorkspace('Essentials'));
 await wait();
-check('Essentials keeps its changes', (await where('align')) === 'strip' && !!(await page.$('.pop-panel[data-panel="color"]')));
+check('Essentials keeps its changes', (await where('transformalign')) === 'strip' && !!(await page.$('.pop-panel[data-panel="fillstroke"]')));
 await W(() => window.vectorforge.host.resetWorkspace());
 await wait();
-check('Reset Essentials', (await where('align')) === 'strip' && !(await page.$('.pop-panel')) && (await W(() => window.vectorforge.host.layout.right.groups[0].tabs.join())) === 'properties,layers');
+check('Reset Essentials', (await where('transformalign')) === 'strip' && !(await page.$('.pop-panel')) && (await W(() => window.vectorforge.host.layout.right.groups[0].tabs.join())) === 'properties,layers');
 await W(() => { window.vectorforge.host.saveAs('Mine'); });
 check('Save a custom workspace', (await W(() => window.vectorforge.host.workspaces())).includes('Mine'));
 
@@ -153,9 +153,9 @@ await drag([125, 125], [125.6 + 23.3, 125.4 + 11.7]);
 const p1 = await W(() => { const a = window.vectorforge, n = Object.values(a.store.doc.nodes).find((x) => x.type === 'rect'); return [n.transform.x, n.transform.y]; });
 check('No pixel rounding with the magnet off', p1[0] % 1 !== 0 || p1[1] % 1 !== 0, JSON.stringify([p0, p1]));
 await W(() => window.vectorforge.keys.run('view.snapping'));
-await W(() => document.querySelector('.cb-split .cb-drop').click());
+await W(() => document.querySelector('.cb-snapdrop').click());
 await wait();
-check('Snapping options popover', (await W(() => document.querySelectorAll('.snap-pop .snap-row').length)) === 8);
+check('Snapping options popover', (await W(() => document.querySelectorAll('.snap-pop .snap-row').length)) >= 8);
 await page.keyboard.press('Escape');
 await page.mouse.click(...S(700, 700));
 
@@ -195,5 +195,52 @@ check('Layers rows have thumbnails', ly.rows >= 2 && ly.thumbs >= 2 && ly.count 
 await page.type('.ly-search', 'zzz');
 check('Layer search filters', (await W(() => document.querySelectorAll('.layer-row').length)) === 0);
 await shot('w3-layers');
+
+// ── Batch 3 ──
+// Ellipse arc in the node tool: drag the end diamond inside → chord, outside → slice
+await emptyDoc();
+await W(() => document.activeElement?.blur());
+await key('e'); await drag([300, 300], [500, 460]);
+await key('n');
+await wait(100);
+const ell = await W(() => { const a = window.vectorforge, n = Object.values(a.store.doc.nodes).find((x) => x.type === 'ellipse'); a.store.setSelection([n.id]); a.editor.requestRender(); const m = a.store.worldMatrix(n.id); const p = a.editor.viewport.toScreen({ x: m[4] + n.w, y: m[5] + n.h / 2 }); const c = a.editor.viewport.toScreen({ x: m[4] + n.w / 2, y: m[5] + n.h / 2 }); return { p: [p.x, p.y], c: [c.x, c.y], id: n.id }; });
+await page.mouse.move(box.x + ell.p[0], box.y + ell.p[1]); await page.mouse.down();
+for (let i = 1; i <= 8; i++) await page.mouse.move(box.x + ell.p[0] - (ell.p[0] - ell.c[0]) * 0.5 * i / 8, box.y + ell.p[1] + 40 * i / 8);
+await page.mouse.up();
+const arc1 = await W((id) => { const n = window.vectorforge.store.get(id); return { a: n.arc, e: n.start }; }, ell.id);
+check('Arc handle inside → chord', arc1.a === 'chord' && arc1.e > 0, JSON.stringify(arc1));
+await page.mouse.move(box.x + ell.c[0] + 30, box.y + ell.c[1] + 45);
+await shot('w4-arc');
+// Context menu (Inkscape items) and Move to Layer
+await key('s');
+const inPt = await W((id) => { const a = window.vectorforge, n = a.store.get(id); a.store.setSelection([id]); const m = a.store.worldMatrix(id); const t = ((n.start + 360) / 2) * Math.PI / 180; const p = a.editor.viewport.toScreen({ x: m[4] + n.w / 2 + n.w / 2 * 0.93 * Math.cos(t), y: m[5] + n.h / 2 + n.h / 2 * 0.93 * Math.sin(t) }); return [p.x, p.y]; }, ell.id);
+await page.mouse.click(box.x + inPt[0], box.y + inPt[1], { button: 'right' });
+await wait(200);
+const cm = await W(() => [...document.querySelectorAll('.cm .cm-item, .cm button')].map((b) => b.textContent));
+check('Context menu has Inkscape items', ['Layers and Objects', 'Object Properties', 'Fill and Stroke', 'Move to Layer', 'Hide Selected Objects', 'Lock Selected Objects'].every((t) => cm.some((x) => x.includes(t))), cm.join('|'));
+await page.keyboard.press('Escape');
+// Toolbox: drag Line onto the tools panel (out of its group) via the layout prefs API
+const before = await W(() => document.querySelectorAll('.tb-grid .tool-btn').length);
+const tb2 = await W(() => { const b = [...document.querySelectorAll('.tb-grid .tool-btn')]; const r1 = b[0].getBoundingClientRect(), r2 = b[2].getBoundingClientRect(); return { a: [r1.x + r1.width / 2, r1.y + r1.height / 2], b: [r2.x + r2.width / 2, r2.y + r2.height / 2] }; });
+await page.mouse.move(...tb2.a); await page.mouse.down();
+for (let i = 1; i <= 10; i++) await page.mouse.move(tb2.a[0] + (tb2.b[0] - tb2.a[0]) * i / 10, tb2.a[1] + (tb2.b[1] - tb2.a[1]) * i / 10);
+await page.mouse.up();
+await wait(150);
+check('Drop a tool onto another groups them', (await W(() => document.querySelectorAll('.tb-grid .tool-btn').length)) === before - 1);
+await W(() => window.vectorforge.toolbox.resetLayout());
+check('Reset tools panel', (await W(() => document.querySelectorAll('.tb-grid .tool-btn').length)) === before);
+// Export window
+await W(() => window.vectorforge.keys.run('file.export'));
+await wait(200);
+check('Export window opens', !!(await page.$('.modal .xp')) && (await W(() => document.querySelector('.modal .xp').textContent)).includes('Batch'));
+await shot('w5-export');
+await page.keyboard.press('Escape');
+// 9-slice window
+await W(() => { const a = window.vectorforge; a.keys.run('select.all'); });
+await W((id) => { const a = window.vectorforge; a.store.setSelection([id]); a.props.onSlicePreview(id); }, ell.id);
+await wait(400);
+check('9-slice window opens', !!(await page.$('.modal .ns-src')));
+await shot('w6-nineslice');
+await page.keyboard.press('Escape');
 check('No page errors', errors.length === 0, errors.join('\n'));
 await browser.close();

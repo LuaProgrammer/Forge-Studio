@@ -111,9 +111,26 @@ export class Snapper {
     return best;
   }
 
-  /** Grid, then whole pixels. */
+  /** The document grid (rectangular or isometric). */
+  private get grid() { return this.store.doc.grid ?? { type: 'rect' as const, spacing: this.settings.gridSize, show: false }; }
+
+  /** Nearest grid point (both axes); for the isometric grid, the nearest lattice point. */
+  gridPoint(p: Vec): Vec {
+    const g = this.grid, s = g.spacing;
+    if (g.type === 'rect') return { x: Math.round(p.x / s) * s, y: Math.round(p.y / s) * s };
+    const cw = s * Math.cos(Math.PI / 6);
+    // Lattice: a = (0, s), b = (cw, s/2).
+    const j0 = Math.round(p.x / cw);
+    let best = p, bd = Infinity;
+    for (const j of [j0 - 1, j0, j0 + 1]) {
+      const i = Math.round((p.y - (s / 2) * j) / s);
+      for (const ii of [i - 1, i, i + 1]) { const q = { x: j * cw, y: ii * s + (s / 2) * j }, dd = Math.hypot(q.x - p.x, q.y - p.y); if (dd < bd) { bd = dd; best = q; } }
+    }
+    return best;
+  }
+
+  /** Whole pixels (the grid is handled as points, see gridPoint). */
   private fallback(v: number) {
-    if (this.settings.grid && this.settings.gridSize > 0) return Math.round(v / this.settings.gridSize) * this.settings.gridSize;
     if (this.settings.pixel) return Math.round(v);
     return v;
   }
@@ -150,6 +167,12 @@ export class Snapper {
       if (this.settings.spacing) res.distances = this.distances(fr);
       return res;
     }
+    if (this.settings.grid && this.grid.spacing > 0) {
+      // Snap the nearest corner/center of the box to the grid.
+      let bestG: { dx: number; dy: number; d: number } | null = null;
+      for (const q of refs) { const g = this.gridPoint(q), d = Math.hypot(g.x - q.x, g.y - q.y); if (d <= Math.max(thr, this.grid.spacing / 2) && (!bestG || d < bestG.d)) bestG = { dx: g.x - q.x, dy: g.y - q.y, d }; }
+      if (bestG) { res.dx = bestG.dx; res.dy = bestG.dy; if (this.settings.spacing) res.distances = this.distances({ x: r.x + res.dx, y: r.y + res.dy, w: r.w, h: r.h }); return res; }
+    }
     const bx = this.best([r.x, r.x + r.w / 2, r.x + r.w], 'x', thr);
     const by = this.best([r.y, r.y + r.h / 2, r.y + r.h], 'y', thr);
     const ex = bx ? null : this.between(r, 'x', thr), ey = by ? null : this.between(r, 'y', thr);
@@ -168,6 +191,7 @@ export class Snapper {
     const pt = this.nearestPoint([p], thr);
     if (pt) return { p: pt.to, lines: [{ axis: 'x', pos: pt.to.x, from: pt.to.y - 8 / zoom, to: pt.to.y + 8 / zoom }, { axis: 'y', pos: pt.to.y, from: pt.to.x - 8 / zoom, to: pt.to.x + 8 / zoom }] };
     const bx = this.best([p.x], 'x', thr), by = this.best([p.y], 'y', thr);
+    if (!bx && !by && this.settings.grid && this.grid.spacing > 0) return { p: this.gridPoint(p), lines: [] };
     const q = { x: bx ? bx.v : this.fallback(p.x), y: by ? by.v : this.fallback(p.y) };
     const pr = { x: q.x, y: q.y, w: 0, h: 0 };
     const lines = [...(bx ? this.linesAt('x', bx.v, pr) : []), ...(by ? this.linesAt('y', by.v, pr) : [])];

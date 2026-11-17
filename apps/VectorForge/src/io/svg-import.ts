@@ -142,7 +142,7 @@ function gAttr(el: Element, name: string, ctx: Ctx, depth = 0): string | null {
 
 function resolvePaint(v: string | undefined, opacity: number, ctx: Ctx, bbox: Rect | null, offset: Vec, currentColor: string): Paint {
   if (!v || v === 'none' || v === 'transparent') return none();
-  const ref = refId(v);
+  const ref = /url\(/.test(v) ? refId(v) : null;
   if (ref) {
     const g = ctx.defs.get(ref);
     if (g && (g.localName === 'linearGradient' || g.localName === 'radialGradient')) {
@@ -181,6 +181,17 @@ function resolvePaint(v: string | undefined, opacity: number, ctx: Ctx, bbox: Re
     return c ? solid(c.color, c.alpha * opacity) : none();
   }
   if (v === 'currentColor') v = currentColor;
+  // CMYK: "#rrggbb icc-color(name, c, m, y, k)" or "device-cmyk(c m y k)".
+  const icc = /icc-color\(\s*[^,]+,\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*\)/.exec(v);
+  const dev = /device-cmyk\(\s*([\d.]+%?)[\s,]+([\d.]+%?)[\s,]+([\d.]+%?)[\s,]+([\d.]+%?)/.exec(v);
+  const m = icc ?? dev;
+  if (m) {
+    const q = m.slice(1, 5).map((x) => (x.endsWith('%') ? parseFloat(x) : parseFloat(x) * 100)) as [number, number, number, number];
+    const base = parseColor(v.replace(/icc-color\([^)]*\)|device-cmyk\([^)]*\)/g, '').trim());
+    const rgb = q.slice(0, 3).map((c) => Math.round(255 * (1 - c / 100) * (1 - q[3] / 100)));
+    const hex = base?.color ?? `#${rgb.map((x) => x.toString(16).padStart(2, '0')).join('')}`;
+    return { type: 'solid', color: hex, alpha: (base?.alpha ?? 1) * opacity, cmyk: q };
+  }
   const c = parseColor(v);
   return c ? solid(c.color, c.alpha * opacity) : none();
 }

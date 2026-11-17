@@ -5,6 +5,8 @@ import { paintPreview } from '../core/renderer/paint';
 import { h, svgIcon } from './dom';
 import { ICONS, type IconName } from './icons';
 import { evalMath, glideDrag, isPlainNumber } from './mathfield';
+import { UNITS, UNIT_LIST, type Unit } from '../core/units';
+import { setPrefs } from './prefs';
 
 type Binding = { el: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement; get: () => string | number | boolean };
 export const r2 = (v: number) => Math.round(v * 100) / 100;
@@ -40,6 +42,18 @@ export abstract class Panel {
   protected commit(label: string) { this.ed.store.commit(label); }
 
   // ───── builders ─────
+  /** A length field in the current display unit (values stay px inside). */
+  unum(label: string, get: () => number, set: (v: number, final: boolean) => void, o: { min?: number; title?: string } = {}) {
+    const f = UNITS[this.ed.unit];
+    return this.num(label, () => get() / f, (v, fin) => set(v * f, fin), { ...o, step: this.ed.unit === 'px' || this.ed.unit === 'pt' ? 1 : 0.1, suffix: this.ed.unit, min: o.min !== undefined ? o.min / f : undefined });
+  }
+  /** Inkscape's unit menu: changes the unit of every length field and the rulers. */
+  unitSelect() {
+    const sel = h('select', { class: 'unit-sel', title: 'Units for positions and sizes' }, ...UNIT_LIST.map((u) => h('option', { value: u }, u)));
+    sel.value = this.ed.unit;
+    sel.onchange = () => { this.ed.unit = sel.value as Unit; this.ed.store.doc.unit = this.ed.unit; setPrefs({ unit: this.ed.unit }); this.ed.store.emit('structure'); this.ed.requestRender(); };
+    return sel;
+  }
   num(label: string, get: () => number, set: (v: number, final: boolean) => void, o: { step?: number; min?: number; max?: number; suffix?: string; title?: string; icon?: IconName } = {}) {
     const input = h('input', { type: 'number', step: String(o.step ?? 1), value: String(r2(get())), title: o.title ?? label });
     if (o.min !== undefined) input.min = String(o.min);

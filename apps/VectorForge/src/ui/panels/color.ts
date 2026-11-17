@@ -6,6 +6,7 @@ import { hexToRgb, paintPreview, rgbToHex } from '../../core/renderer/paint';
 import { DEG } from '../../core/math/matrix';
 import { h, svgIcon } from '../dom';
 import { ICONS } from '../icons';
+import { askYesNo } from '../dialogs';
 import { fillStrokeWidget, getPaint, Panel, setPaint, styleTargets } from '../widgets';
 
 // ───────────────────────── color maths ─────────────────────────
@@ -69,8 +70,9 @@ export class ColorPanel extends Panel {
     if (p.type === 'linear' || p.type === 'radial') { const st = p.stops[Math.min(this.stopIndex ?? 0, p.stops.length - 1)]; return st ? { color: st.color, alpha: st.alpha } : null; }
     return null;
   }
-  setColor(color: string, alpha: number, final: boolean) {
+  setColor(color: string, alpha: number, final: boolean, cmyk?: [number, number, number, number]) {
     const p = getPaint(this.ed);
+    if (cmyk && p.type !== 'linear' && p.type !== 'radial') { setPaint(this.ed, { type: 'solid', color, alpha, cmyk: cmyk.map((v) => Math.round(v * 10) / 10) as [number, number, number, number] }, final ? 'Color' : false); return; }
     if (p.type === 'linear' || p.type === 'radial') {
       const i = Math.min(this.stopIndex ?? 0, p.stops.length - 1);
       setPaint(this.ed, { ...p, stops: p.stops.map((s, j) => (j === i ? { ...s, color, alpha } : s)) } as Paint, final ? 'Gradient stop color' : false);
@@ -123,8 +125,9 @@ export class ColorPanel extends Panel {
       bar('G', 255, () => rgbNow()[1], ch(1), g2(1));
       bar('B', 255, () => rgbNow()[2], ch(2), g2(2));
     } else {
-      const ck = () => rgbToCmyk(...rgbNow());
-      const ch = (i: number) => (v: number, f: boolean) => { const q = ck(); q[i] = v; put(cmykToRgb(...q), f); };
+      // Exact CMYK values are kept on the color (and exported), not just converted to RGB.
+      const ck = (): [number, number, number, number] => { const p = getPaint(ed); return p.type === 'solid' && p.cmyk ? [...p.cmyk] : rgbToCmyk(...rgbNow()); };
+      const ch = (i: number) => (v: number, f: boolean) => { const q = ck(); q[i] = v; const rgb = cmykToRgb(...q); this.setColor(rgbToHex(rgb[0], rgb[1], rgb[2]), alphaNow(), f, q); };
       const g2 = (i: number) => () => grad((t) => { const q = ck(); q[i] = t * 100; return cmykToRgb(...q); }, 2);
       bar('C', 100, () => ck()[0], ch(0), g2(0));
       bar('M', 100, () => ck()[1], ch(1), g2(1));
@@ -212,12 +215,12 @@ export class SwatchesPanel extends Panel {
     for (const sw of this.list()) {
       const b = h('button', { class: 'sw', title: sw.name, style: { background: paintPreview(sw.paint) } });
       b.onclick = () => applySwatch(ed, sw.paint);
-      b.oncontextmenu = (e) => { e.preventDefault(); if (confirm(`Delete swatch “${sw.name}”?`)) this.save(this.list().filter((x) => x.id !== sw.id), 'Delete swatch'); };
+      b.oncontextmenu = (e) => { e.preventDefault(); askYesNo('Delete swatch', `Delete swatch “${sw.name}”?`, 'Delete', () => this.save(this.list().filter((x) => x.id !== sw.id), 'Delete swatch')); };
       grid.append(b);
     }
     this.el.append(h('div', { class: 'row' }, fillStrokeWidget(ed, 'small'), h('span', { class: 'spacer' }),
       this.btn('+ New', () => { const p = getPaint(ed); if (p.type === 'none') return; this.save([...this.list(), { id: uid('s'), name: p.type === 'solid' ? p.color : `${p.type} gradient`, paint: JSON.parse(JSON.stringify(p)) }], 'New swatch'); }, '', 'Add the active fill/stroke as a swatch'),
-      this.btn('Reset', () => { if (confirm('Restore the default swatches?')) { delete ed.store.doc.swatches; ed.store.emit('change'); this.commit('Reset swatches'); this.rebuild(); } })),
+      this.btn('Reset', () => askYesNo('Reset swatches', 'Restore the default swatches?', 'Reset', () => { delete ed.store.doc.swatches; ed.store.emit('change'); this.commit('Reset swatches'); this.rebuild(); }))),
       grid, this.hint('Click: apply to the active Fill/Stroke · Right-click: delete'));
   }
 }

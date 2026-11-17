@@ -1,6 +1,6 @@
 import { about, apply, DEG, invert, movePivot, multiply, normAngle, rotate, scale, translate, type Mat, type Rect, type Transform, type Vec } from '../math/matrix';
 import type { Editor, PointerInfo, Tool } from '../editor';
-import { localBounds, selectionBounds } from '../geometry/compute';
+import { selectionBounds, worldBounds } from '../geometry/compute';
 import { normalizeScale, topLevelSelection, translateWorld } from '../commands';
 import { applyWorld } from './edit-tools';
 import { offsetHandle } from '../extensions';
@@ -13,10 +13,11 @@ type Drag =
   | { kind: 'move'; start: Vec; r0: Rect; t0: Map<string, Transform>; moved: boolean; clickSelect: string | null; toggle?: boolean }
   | { kind: 'skew'; frame: Frame; u: number; v: number; q0: Vec; M: Mat; ids: string[] }
   | { kind: 'offset'; id: string; d0: number; y0: number }
-  | { kind: 'scale'; frame: Frame; u: number; v: number; w0: Map<string, Mat>; t0: Map<string, Transform> }
+  | { kind: 'scale'; frame: Frame; u: number; v: number; w0: Map<string, Mat>; t0: Map<string, Transform>; baked?: boolean }
   | { kind: 'rotate'; frame: Frame; a0: number; w0: Map<string, Mat>; t0: Map<string, Transform> }
   | { kind: 'pivot'; frame: Frame; t0: Map<string, Transform> }
   | { kind: 'marquee'; start: Vec; base: string[] }
+  | { kind: 'touch'; pts: Vec[]; base: string[]; start: Vec; ctrl: boolean; shift: boolean }
   | { kind: 'corner'; w: Widget; targets: Widget[]; r: number };
 
 const HANDLES: [number, number][] = [[0, 0], [0.5, 0], [1, 0], [1, 0.5], [1, 1], [0.5, 1], [0, 1], [0, 0.5]];
@@ -45,13 +46,13 @@ export class SelectTool implements Tool {
     const s = this.ed.store;
     const ids = topLevelSelection(s);
     if (!ids.length) return null;
+    // Inkscape: the box is always upright (the visual bounding box), whatever the object's rotation.
     if (ids.length === 1) {
       const id = ids[0];
-      const b = localBounds(s, id);
+      const b = worldBounds(s, id);
       if (!b) return null;
-      const m = s.worldMatrix(id);
       const n = s.get(id)!;
-      return { m, b, single: id, pivot: apply(m, { x: n.transform.pivotX, y: n.transform.pivotY }) };
+      return { m: [1, 0, 0, 1, 0, 0], b, single: id, pivot: apply(s.worldMatrix(id), { x: n.transform.pivotX, y: n.transform.pivotY }) };
     }
     const b = selectionBounds(s, ids);
     if (!b) return null;
@@ -66,7 +67,7 @@ export class SelectTool implements Tool {
   /** Screen position of a handle: the frame point pushed a little outward, like Inkscape's arrows. */
   private handleAt(f: Frame, u: number, v: number): Vec {
     const vp = this.ed.viewport, p = vp.toScreen(this.framePoint(f, u, v)), c = vp.toScreen(this.framePoint(f, 0.5, 0.5));
-    const dx = p.x - c.x, dy = p.y - c.y, l = Math.hypot(dx, dy) || 1, off = 9;
+    const dx = p.x - c.x, dy = p.y - c.y, l = Math.hypot(dx, dy) || 1, off = 9 * this.ed.cues.handleSize;
     return { x: p.x + (dx / l) * off, y: p.y + (dy / l) * off };
   }
 
@@ -76,13 +77,14 @@ export class SelectTool implements Tool {
     if (!f || this.ed.store.selection.some((id) => this.ed.store.isLocked(id))) return null;
     const vp = this.ed.viewport;
     // Inkscape: the rotation center only exists (and only moves) with the rotate/skew handles.
-    if (this.mode === 'rotate') { const ps = vp.toScreen(f.pivot); if (Math.hypot(ps.x - screen.x, ps.y - screen.y) <= 9) return { kind: 'pivot' }; }
+    if (this.mode === 'rotate') { const ps = vp.toScreen(f.pivot); if (Math.hypot(ps.x - screen.x, ps.y - screen.y) <= 9 * this.ed.cues.centerSize) return { kind: 'pivot' }; }
     const raw = HANDLES.map(([u, v]) => vp.toScreen(this.framePoint(f, u, v)));
     const tiny = Math.hypot(raw[0].x - raw[4].x, raw[0].y - raw[4].y) < 16;
     for (const [u, v] of HANDLES) {
       if (tiny && (u === 0.5 || v === 0.5)) continue;
       const p = this.handleAt(f, u, v);
-      if (Math.abs(p.x - screen.x) <= 8 && Math.abs(p.y - screen.y) <= 8) {
+      const hr = 8 * this.ed.cues.handleSize;
+      if (Math.abs(p.x - screen.x) <= hr && Math.abs(p.y - screen.y) <= hr) {
         if (this.mode === 'scale') return { kind: 'handle', u, v };
         return u === 0.5 || v === 0.5 ? { kind: 'skew', u, v } : { kind: 'rotate' };
       }
@@ -161,14 +163,11 @@ export class SelectTool implements Tool {
       this.drag = { kind: 'corner', w: cw, targets: e.shift ? [cw] : all, r: cw.r };
       return;
     }
-    // Inkscape: Alt+click selects the object below the one already selected at this point.
-    if (e.alt && !e.shift) {
-      const stack = this.stackAt(e.world, e.ctrl);
-      if (stack.length) {
-        const cur = s.selection.length === 1 ? stack.indexOf(s.selection[0]) : -1;
-        s.setSelection([stack[(cur + 1) % stack.length]]);
-        return;
-      }
+    // Inkscape: Alt+drag draws a touch-selection line (everything it crosses is selected; no box);
+    // Alt+click (no drag) selects the object below the one already selected at this point.
+    if (e.alt) {
+      this.drag = { kind: 'touch', pts: [e.world], base: e.shift ? [...s.selection] : [], start: e.screen, ctrl: e.ctrl, shift: e.shift };
+      return;
     }
     const g = this.gizmoHit(e.screen);
     const f = this.frame();
@@ -293,8 +292,11 @@ export class SelectTool implements Tool {
         if (e.shift) k = Math.tan(Math.round(Math.atan(k) / (15 * DEG)) * 15 * DEG);
         const L: Mat = horiz ? [1, 0, k, 1, -k * anchor, 0] : [1, k, 0, 1, 0, -k * anchor];
         d.M = multiply(f.m, multiply(L, invert(f.m)));
-        ed.status(`Skew ${horiz ? 'horizontal' : 'vertical'} ${fmt(Math.atan(k) / DEG)}° (applied on release)`);
-        ed.requestRender();
+        // Live, like Inkscape: re-apply the skew to the original objects on every move.
+        s.revert();
+        applyWorld(ed, d.ids, d.M, false);
+        s.setSelection(d.ids.filter((id) => s.get(id)));
+        ed.status(`Skew ${horiz ? 'horizontal' : 'vertical'} ${fmt(Math.atan(k) / DEG)}°`);
         break;
       }
       case 'rotate': {
@@ -327,12 +329,27 @@ export class SelectTool implements Tool {
         } else { ed.selectionPivot = p; ed.requestRender(); }
         break;
       }
+      case 'touch': {
+        const last = d.pts[d.pts.length - 1];
+        const steps = Math.max(1, Math.ceil((Math.hypot(e.world.x - last.x, e.world.y - last.y) * ed.viewport.zoom) / 3));
+        const hits = new Set(s.selection.filter((id) => !d.base.includes(id)));
+        for (let i = 1; i <= steps; i++) {
+          const p = { x: last.x + ((e.world.x - last.x) * i) / steps, y: last.y + ((e.world.y - last.y) * i) / steps };
+          const h = ed.hit(p);
+          if (h) hits.add(h);
+        }
+        d.pts.push(e.world);
+        ed.overlay.touch = d.pts;
+        s.setSelection([...new Set([...d.base, ...hits])]);
+        break;
+      }
       case 'marquee': {
         const r = rectFrom(d.start, e.world);
         ed.overlay.marquee = r;
+        // Inkscape: only objects completely inside the box.
         const inside = ed.selectableNodes().filter((id) => {
           const b = selectionBounds(s, [id]);
-          return b && b.x <= r.x + r.w && r.x <= b.x + b.w && b.y <= r.y + r.h && r.y <= b.y + b.h;
+          return b && b.x >= r.x && b.x + b.w <= r.x + r.w && b.y >= r.y && b.y + b.h <= r.y + r.h;
         });
         s.setSelection([...new Set([...d.base, ...inside])]);
         break;
@@ -361,10 +378,17 @@ export class SelectTool implements Tool {
     const clamp = (v: number) => (Math.abs(v) < 1e-4 ? 1e-4 * (Math.sign(v) || 1) : v);
     fx = clamp(fx); fy = clamp(fy);
     const S = multiply(translate(A.x, A.y), multiply(scale(fx, fy), translate(-A.x, -A.y)));
-    for (const [id, w] of d.w0) {
-      s.update(id, { transform: d.t0.get(id)! }, true);
-      // Single: scale in node-local space (no skew). Multi: scale in world space.
-      s.setWorldMatrix(id, f.single ? multiply(w, S) : multiply(multiply(f.m, multiply(S, invert(f.m))), w));
+    // Scaling a turned object unevenly along the page axes skews it: like Inkscape, apply it for real (as a path).
+    const uneven = Math.abs(Math.abs(fx) - Math.abs(fy)) > 1e-6;
+    const turned = [...d.w0.values()].some((w) => Math.abs(w[1]) > 1e-9 || Math.abs(w[2]) > 1e-9);
+    if (uneven && turned) {
+      s.revert();
+      applyWorld(ed, [...d.w0.keys()], S, false);
+      s.setSelection([...d.w0.keys()].filter((id) => s.get(id)));
+      d.baked = true;
+    } else {
+      if (d.baked) { s.revert(); d.baked = false; }
+      for (const [id, w] of d.w0) { s.update(id, { transform: d.t0.get(id)! }, true); s.setWorldMatrix(id, multiply(S, w)); }
     }
     s.emit('change');
     const nb = { w: Math.abs(f.b.w * fx), h: Math.abs(f.b.h * fy) };
@@ -390,8 +414,7 @@ export class SelectTool implements Tool {
       case 'offset': s.commit('Offset'); break;
       case 'skew':
         if (Math.abs(d.M[2]) > 1e-9 || Math.abs(d.M[1]) > 1e-9 || Math.abs(d.M[0] - 1) > 1e-9) {
-          applyWorld(ed, d.ids, d.M, false);
-          for (const id of d.ids) normalizeScale(s, id);
+          for (const id of d.ids) if (s.get(id)) normalizeScale(s, id);
           s.setSelection(d.ids.filter((id) => s.get(id)));
           s.commit('Skew');
         }
@@ -412,6 +435,16 @@ export class SelectTool implements Tool {
       case 'rotate': s.commit('Rotate'); break;
       case 'pivot': s.commit('Move pivot'); break;
       case 'marquee': break;
+      case 'touch': {
+        ed.overlay.touch = null;
+        if (d.pts.length < 3 && Math.hypot(_e.screen.x - d.start.x, _e.screen.y - d.start.y) < 4) {
+          // A plain Alt+click: the object below the selected one here.
+          const stack = this.stackAt(d.pts[0], d.ctrl);
+          if (stack.length) { const cur = s.selection.length === 1 ? stack.indexOf(s.selection[0]) : -1; s.setSelection([stack[(cur + 1) % stack.length]]); }
+        }
+        ed.requestRender();
+        break;
+      }
       case 'corner': s.commit('Round corners'); break;
     }
     ed.requestRender();
@@ -452,7 +485,7 @@ export class SelectTool implements Tool {
     // The frame is dashed (Inkscape); with several objects each also has its own dashed box (drawn by the canvas).
     ctx.lineWidth = k;
     const frame = () => { ctx.beginPath(); pts.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y))); ctx.closePath(); ctx.stroke(); };
-    if (f.single) { ctx.strokeStyle = 'rgba(255,255,255,.85)'; frame(); ctx.setLineDash([4 * k, 4 * k]); ctx.strokeStyle = '#2a2aff'; frame(); ctx.setLineDash([]); }
+    void frame; // the dashed boxes come from the canvas (Preferences › Editing › Selected objects show)
     const tiny = Math.hypot(pts[0].x - pts[2].x, pts[0].y - pts[2].y) < 16 * k;
     const locked = ed.store.selection.some((id) => ed.store.isLocked(id));
     if (!locked && !this.drag) {
@@ -463,17 +496,13 @@ export class SelectTool implements Tool {
         const hp = this.handleAt(f, u, v), p = { x: hp.x * k, y: hp.y * k };
         const a = D(this.framePoint(f, u === 0.5 ? 0 : u, v === 0.5 ? 0 : v)), b = D(this.framePoint(f, u === 0.5 ? 1 : u, v === 0.5 ? 1 : v));
         const along = Math.atan2(b.y - a.y, b.x - a.x), out = Math.atan2(p.y - c.y, p.x - c.x);
-        if (this.mode === 'scale') doubleArrow(ctx, p, side ? along + Math.PI / 2 : out, k);
-        else if (side) skewHandle(ctx, p, along, k);
-        else rotateHandle(ctx, p, out, k);
+        const hk = k * ed.cues.handleSize;
+        if (this.mode === 'scale') doubleArrow(ctx, p, side ? along + Math.PI / 2 : out, hk);
+        else if (side) skewHandle(ctx, p, along, hk);
+        else rotateHandle(ctx, p, out, hk);
       }
     }
-    if (this.drag?.kind === 'skew') {
-      const vp2 = ed.viewport, base: Mat = [vp2.zoom * k, 0, 0, vp2.zoom * k, vp2.panX * k, vp2.panY * k];
-      ctx.strokeStyle = COLORS.accent; ctx.lineWidth = k;
-      for (const id of this.drag.ids) { ed.renderer.outline(ctx, id, multiply(base, this.drag.M)); ctx.stroke(); }
-    }
-    if (this.mode === 'rotate' || this.drag?.kind === 'pivot') rotationCenter(ctx, D(f.pivot), k);
+    if (this.mode === 'rotate' || this.drag?.kind === 'pivot') rotationCenter(ctx, D(f.pivot), k * ed.cues.centerSize);
     const oh = this.offsetHandleScreen();
     if (oh) offsetDiamond(ctx, { x: oh.p.x * k, y: oh.p.y * k }, k);
     const d = this.drag;

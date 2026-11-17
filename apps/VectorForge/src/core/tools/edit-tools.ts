@@ -23,7 +23,7 @@ export class TransformTool implements Tool {
   cursor = 'crosshair';
   hint: string;
   private origin: Vec | null = null;
-  private drag: { start: Vec; w0: Map<string, Mat>; t0: Map<string, Transform>; M: Mat; live: boolean } | null = null;
+  private drag: { start: Vec; w0: Map<string, Mat>; t0: Map<string, Transform>; M: Mat; live: boolean; baked?: boolean } | null = null;
   constructor(private ed: Editor, public id: TKind) {
     const what = { rotate: 'rotate', reflect: 'reflect across an axis through the origin', scale: 'scale', shear: 'shear' }[id];
     this.hint = `Click: set the origin · Drag: ${what} · Shift: constrain · Alt+click: exact values · Alt on release: transform a copy`;
@@ -81,19 +81,24 @@ export class TransformTool implements Tool {
     const s = this.ed.store;
     const { M, live, text } = this.matrix(this.drag.start, e.world, e.shift);
     this.drag.M = M; this.drag.live = live;
-    for (const [id, w] of this.drag.w0) { s.update(id, { transform: this.drag.t0.get(id)! }, true); if (live) s.setWorldMatrix(id, multiply(M, w)); }
+    // Always live (Inkscape): skew and uneven scales of rotated objects are applied for real on every move, from the
+    // state the gesture started in.
+    if (live && !this.drag.baked) for (const [id, w] of this.drag.w0) { s.update(id, { transform: this.drag.t0.get(id)! }, true); s.setWorldMatrix(id, multiply(M, w)); }
+    else { s.revert(); this.drag.baked = true; applyWorld(this.ed, [...this.drag.w0.keys()], M, false); }
     s.emit('change');
-    this.ed.status(text + (live ? '' : ' (preview — applied on release)'));
+    this.ed.status(text);
   }
   up(e: PointerInfo) {
     const d = this.drag; this.drag = null;
     if (!d) return;
     const s = this.ed.store;
     if (Math.hypot(e.world.x - d.start.x, e.world.y - d.start.y) * this.ed.viewport.zoom < 3) {
-      for (const [id, t] of d.t0) s.update(id, { transform: t }, true);
+      if (d.baked) s.revert();
+      else for (const [id, t] of d.t0) s.update(id, { transform: t }, true);
       this.origin = e.world; this.ed.requestRender(); return;
     }
-    for (const [id, t] of d.t0) s.update(id, { transform: t }, true);
+    if (d.baked) s.revert();
+    else for (const [id, t] of d.t0) s.update(id, { transform: t }, true);
     let ids = [...d.w0.keys()];
     if (e.alt) ids = ids.map((id) => cloneSubtree(s, id, s.get(id)!.parent, indexInParent(s, id) + 1));
     applyWorld(this.ed, ids, d.M, d.live);
@@ -102,18 +107,13 @@ export class TransformTool implements Tool {
     s.setSelection(ids);
     s.commit(this.id[0].toUpperCase() + this.id.slice(1) + (e.alt ? ' copy' : ''));
   }
-  key(e: KeyboardEvent) { if (e.key === 'Escape' && this.drag) { const s = this.ed.store; for (const [id, t] of this.drag.t0) s.update(id, { transform: t }, true); this.drag = null; s.emit('change'); return true; } return false; }
+  key(e: KeyboardEvent) { if (e.key === 'Escape' && this.drag) { const s = this.ed.store; if (this.drag.baked) s.revert(); else for (const [id, t] of this.drag.t0) s.update(id, { transform: t }, true); this.drag = null; s.emit('change'); return true; } return false; }
   overlay(ctx: CanvasRenderingContext2D) {
     const o = this.o, k = this.ed.dpr, vp = this.ed.viewport;
     if (!o) return;
     const q = vp.toScreen(o);
     drawPivot(ctx, { x: q.x * k, y: q.y * k }, k);
     const d = this.drag;
-    if (d && !d.live) {
-      ctx.strokeStyle = COLORS.accent; ctx.lineWidth = k;
-      const base: Mat = [vp.zoom * k, 0, 0, vp.zoom * k, vp.panX * k, vp.panY * k];
-      for (const id of d.w0.keys()) { this.ed.renderer.outline(ctx, id, multiply(base, d.M)); ctx.stroke(); }
-    }
     if (d && this.id === 'reflect') {
       const a = Math.atan2(d.M[1], d.M[0]) / 2;
       ctx.setLineDash([5 * k, 4 * k]); ctx.strokeStyle = COLORS.snap;

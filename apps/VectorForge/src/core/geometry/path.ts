@@ -269,3 +269,22 @@ export function autoSmooth(sp: SubPath, i: number) {
 }
 
 export function retract(a: Anchor) { a.ix = a.x; a.iy = a.y; a.ox = a.x; a.oy = a.y; a.smooth = false; }
+
+/** Part of an ellipse (Inkscape's arc): from `start` to `end` degrees clockwise, as a slice, an open arc or a chord. */
+export function ellipseArcPath(w: number, h: number, start: number, end: number, type: 'slice' | 'arc' | 'chord'): PathData {
+  const rx = w / 2, ry = h / 2, cx = rx, cy = ry;
+  const t0 = (start * Math.PI) / 180;
+  let sweep = (((end - start) % 360) + 360) % 360;
+  if (sweep < 1e-6) return ellipsePath(w, h);
+  sweep = (sweep * Math.PI) / 180;
+  const n = Math.max(1, Math.ceil(sweep / (Math.PI / 2) - 1e-9)), dt = sweep / n, k = (4 / 3) * Math.tan(dt / 4);
+  const P = (t: number) => ({ x: cx + rx * Math.cos(t), y: cy + ry * Math.sin(t) });
+  const T = (t: number) => ({ x: -rx * Math.sin(t), y: ry * Math.cos(t) });
+  const nodes: Anchor[] = [];
+  for (let i = 0; i <= n; i++) {
+    const t = t0 + i * dt, p = P(t), d = T(t);
+    nodes.push({ x: p.x, y: p.y, ix: i ? p.x - d.x * k : p.x, iy: i ? p.y - d.y * k : p.y, ox: i < n ? p.x + d.x * k : p.x, oy: i < n ? p.y + d.y * k : p.y, smooth: i > 0 && i < n });
+  }
+  if (type === 'slice') nodes.unshift({ x: cx, y: cy, ix: cx, iy: cy, ox: cx, oy: cy });
+  return [{ closed: type !== 'arc', nodes }];
+}

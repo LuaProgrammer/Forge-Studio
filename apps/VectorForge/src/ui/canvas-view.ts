@@ -1,19 +1,22 @@
-import { apply, invert, type Vec } from '../core/math/matrix';
+import { apply, type Vec } from '../core/math/matrix';
 import type { Editor, PointerInfo } from '../core/editor';
 import { uid } from '../core/model/factory';
-import type { TextNode } from '../core/model/types';
+import type { DocGrid, Guide, TextNode } from '../core/model/types';
 import { localBounds, worldBounds } from '../core/geometry/compute';
 import { rgba } from '../core/renderer/paint';
 import { COLORS, fmt, label } from '../core/tools/draw';
 import { h } from './dom';
 import { onPrefs, PREFS } from './prefs';
+import { contextMenu } from './ctxmenu';
+import { UNITS } from '../core/units';
 
-const RULER = 18;
+/** Ruler thickness (0 while rulers are hidden: View › Rulers). */
+let RULER = 18;
+export function setRulersVisible(on: boolean) { RULER = on ? 18 : 0; }
 
 type Special =
   | { kind: 'pan'; start: Vec; panX: number; panY: number; right?: boolean }
-  | { kind: 'guide'; id: string; axis: 'x' | 'y'; isNew: boolean }
-  | { kind: 'slice'; id: string; side: 'left' | 'right' | 'top' | 'bottom' };
+  | { kind: 'guide'; id: string; axis: 'x' | 'y'; isNew: boolean };
 
 /** The infinite canvas: rendering loop, rulers/guides, pointer routing to tools, text editing overlay. */
 export class CanvasView {
@@ -106,8 +109,8 @@ export class CanvasView {
     ctx.lineWidth = 1;
     ctx.strokeRect(Math.round(a0.x) + 0.5, Math.round(a0.y) + 0.5, Math.round(aw), Math.round(ah));
     if (ed.showPixelGrid && vp.zoom >= 8) this.pixelGrid();
-    const sn = ed.snapper.settings;
-    if (sn.enabled && sn.grid && sn.gridSize * vp.zoom >= 6) this.docGrid(sn.gridSize);
+    const grid = d.grid;
+    if (grid?.show && grid.spacing * vp.zoom >= 5) this.docGrid(grid);
 
     // Guides
     if (ed.snapper.settings.guides) for (const g of d.guides) {
@@ -124,7 +127,13 @@ export class CanvasView {
       ed.renderer.outline(ctx, ed.hoverId, base); ctx.stroke();
     }
     // Inkscape: a dashed box around every selected object.
-    if (ed.tool?.id === 'select' && !ed.tool.busy?.()) for (const id of s.selection) {
+    const cue = ed.cues.cue;
+    if (ed.tool?.id === 'select' && !ed.tool.busy?.() && cue !== 'box') for (const id of s.selection) {
+      if (!s.get(id)) continue;
+      ctx.strokeStyle = 'rgba(42,42,255,.85)'; ctx.lineWidth = k;
+      ed.renderer.outline(ctx, id, base); ctx.stroke();
+    }
+    if (ed.tool?.id === 'select' && !ed.tool.busy?.() && cue !== 'outline') for (const id of s.selection) {
       if (!s.get(id)) continue;
       const b = worldBounds(s, id);
       if (!b) continue;
@@ -140,7 +149,6 @@ export class CanvasView {
       ctx.stroke(); ctx.setLineDash([]);
     }
 
-    this.drawSlices();
     ed.tool?.overlay?.(ctx);
 
     // Snap guides & distances
@@ -157,6 +165,12 @@ export class CanvasView {
       ctx.beginPath(); ctx.moveTo(p1.x * k, p1.y * k); ctx.lineTo(p2.x * k, p2.y * k); ctx.stroke();
       label(ctx, fmt(dd.value), { x: ((p1.x + p2.x) / 2) * k, y: ((p1.y + p2.y) / 2) * k }, k);
     }
+    const tp = ed.overlay.touch;
+    if (tp && tp.length > 1) {
+      // Inkscape's touch-selection line.
+      ctx.strokeStyle = '#ff3b30'; ctx.lineWidth = 1.5 * k; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+      ctx.beginPath(); tp.forEach((w, i) => { const p = vp.toScreen(w); if (i) ctx.lineTo(p.x * k, p.y * k); else ctx.moveTo(p.x * k, p.y * k); }); ctx.stroke();
+    }
     const m = ed.overlay.marquee;
     if (m) {
       const p = vp.toScreen(m);
@@ -170,16 +184,32 @@ export class CanvasView {
   /** Called after every frame (the task bar follows the selection with it). */
   readonly afterRender: (() => void)[] = [];
 
-  /** The snapping grid, over the artboard area in view. */
-  private docGrid(step: number) {
-    const { ctx, ed } = this, vp = ed.viewport, k = ed.dpr, d = ed.store.doc;
-    const v = vp.visibleWorld();
-    const x0 = Math.max(0, Math.floor(v.x / step) * step), x1 = Math.min(d.width, v.x + v.w), y0 = Math.max(0, Math.floor(v.y / step) * step), y1 = Math.min(d.height, v.y + v.h);
-    ctx.strokeStyle = 'rgba(76,141,255,.18)'; ctx.lineWidth = 1;
-    ctx.beginPath();
-    for (let x = x0; x <= x1; x += step) { const sx = Math.round((x * vp.zoom + vp.panX) * k) + 0.5; ctx.moveTo(sx, (Math.max(0, v.y) * vp.zoom + vp.panY) * k); ctx.lineTo(sx, (y1 * vp.zoom + vp.panY) * k); }
-    for (let y = y0; y <= y1; y += step) { const sy = Math.round((y * vp.zoom + vp.panY) * k) + 0.5; ctx.moveTo((Math.max(0, v.x) * vp.zoom + vp.panX) * k, sy); ctx.lineTo((x1 * vp.zoom + vp.panX) * k, sy); }
-    ctx.stroke();
+  /** The document grid (rectangular or isometric), over the whole view; every `major`th line is stronger. */
+  private docGrid(g: DocGrid) {
+    const { ctx, ed } = this, vp = ed.viewport, k = ed.dpr;
+    const v = vp.visibleWorld(), step = g.spacing, major = g.major ?? 5;
+    const col = g.color ?? '#4c8dff';
+    const S = (x: number, y: number) => ({ x: (x * vp.zoom + vp.panX) * k, y: (y * vp.zoom + vp.panY) * k });
+    const pass = (strong: boolean) => {
+      ctx.strokeStyle = col; ctx.globalAlpha = strong ? 0.38 : 0.16; ctx.lineWidth = 1;
+      ctx.beginPath();
+      if (g.type === 'rect') {
+        for (let i = Math.floor(v.x / step); i * step <= v.x + v.w; i++) { if ((i % major === 0) !== strong) continue; const a = S(i * step, v.y), b = S(i * step, v.y + v.h); ctx.moveTo(Math.round(a.x) + 0.5, a.y); ctx.lineTo(Math.round(b.x) + 0.5, b.y); }
+        for (let j = Math.floor(v.y / step); j * step <= v.y + v.h; j++) { if ((j % major === 0) !== strong) continue; const a = S(v.x, j * step), b = S(v.x + v.w, j * step); ctx.moveTo(a.x, Math.round(a.y) + 0.5); ctx.lineTo(b.x, Math.round(b.y) + 0.5); }
+      } else {
+        // Isometric: vertical lines plus lines at ±30°, all through one lattice.
+        const cw = step * Math.cos(Math.PI / 6), t = Math.tan(Math.PI / 6);
+        for (let i = Math.floor(v.x / cw); i * cw <= v.x + v.w; i++) { if ((i % major === 0) !== strong) continue; const a = S(i * cw, v.y), b = S(i * cw, v.y + v.h); ctx.moveTo(Math.round(a.x) + 0.5, a.y); ctx.lineTo(Math.round(b.x) + 0.5, b.y); }
+        // Lines y = ±t·x + c, with c on multiples of the spacing.
+        for (const sg of [1, -1]) {
+          const c0 = Math.min(v.y - sg * t * v.x, v.y - sg * t * (v.x + v.w)), c1 = Math.max(v.y + v.h - sg * t * v.x, v.y + v.h - sg * t * (v.x + v.w));
+          for (let j = Math.floor(c0 / step); j * step <= c1; j++) { if ((j % major === 0) !== strong) continue; const c = j * step; const a = S(v.x, sg * t * v.x + c), b = S(v.x + v.w, sg * t * (v.x + v.w) + c); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); }
+        }
+      }
+      ctx.stroke();
+    };
+    pass(false); pass(true);
+    ctx.globalAlpha = 1;
   }
 
   private deskPattern: CanvasPattern | null = null;
@@ -219,15 +249,20 @@ export class CanvasView {
   }
 
   private rulers() {
+    if (!RULER) return;
     const { ctx, ed } = this, vp = ed.viewport, k = ed.dpr, W = this.canvas.width, H = this.canvas.height;
     const R = RULER * k;
+    const uf = UNITS[ed.unit];
     ctx.fillStyle = this.colors.ruler;
     ctx.fillRect(0, 0, W, R); ctx.fillRect(0, 0, R, H);
     ctx.strokeStyle = this.colors.line; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(0, R + 0.5); ctx.lineTo(W, R + 0.5); ctx.moveTo(R + 0.5, 0); ctx.lineTo(R + 0.5, H); ctx.stroke();
+
     // Tick spacing: nice step ≥ 50 screen px.
     const steps = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 5000];
-    const step = steps.find((s) => s * vp.zoom >= 60) ?? 10000;
+    const stepU = [0.1, 0.2, 0.25, 0.5, ...steps].find((s) => s * uf * vp.zoom >= 60) ?? 10000;
+    const step = stepU * uf;
+    const lab = (v: number) => String(Math.round((v / uf) * 1000) / 1000);
     const v = vp.visibleWorld();
     ctx.fillStyle = this.colors.text; ctx.strokeStyle = this.colors.tick;
     ctx.font = `${9 * k}px Inter, system-ui, sans-serif`;
@@ -237,7 +272,7 @@ export class CanvasView {
       const sx = Math.round((x * vp.zoom + vp.panX) * k) + 0.5;
       if (sx < R) continue;
       ctx.moveTo(sx, R * 0.35); ctx.lineTo(sx, R);
-      ctx.fillText(String(x), sx + 3 * k, 2 * k);
+      ctx.fillText(lab(x), sx + 3 * k, 2 * k);
       for (let i = 1; i < 5; i++) { const mx = sx + (step / 5) * i * vp.zoom * k; ctx.moveTo(mx, R * 0.75); ctx.lineTo(mx, R); }
     }
     ctx.save();
@@ -251,7 +286,7 @@ export class CanvasView {
     for (let y = Math.floor(v.y / step) * step; y <= v.y + v.h; y += step) {
       const sy = Math.round((y * vp.zoom + vp.panY) * k);
       if (sy < R) continue;
-      ctx.save(); ctx.translate(2 * k, sy + 3 * k); ctx.rotate(Math.PI / 2); ctx.textBaseline = 'bottom'; ctx.fillText(String(y), 0, 0); ctx.restore();
+      ctx.save(); ctx.translate(2 * k, sy + 3 * k); ctx.rotate(Math.PI / 2); ctx.textBaseline = 'bottom'; ctx.fillText(lab(y), 0, 0); ctx.restore();
     }
     ctx.restore();
     // Selection extent on rulers
@@ -262,50 +297,17 @@ export class CanvasView {
       ctx.fillRect(0, (b.y * vp.zoom + vp.panY) * k, R, b.h * vp.zoom * k);
     }
     ctx.fillStyle = this.colors.ruler; ctx.fillRect(0, 0, R, R);
-  }
-
-  // ───────────── 9-slice guides ─────────────
-  private sliceTarget() {
-    const s = this.ed.store;
-    if (!this.ed.sliceEditing || s.selection.length !== 1) return null;
-    const n = s.get(s.selection[0]);
-    if (!n?.slice?.enabled) return null;
-    const b = localBounds(s, n.id);
-    return b ? { n, b, m: s.worldMatrix(n.id) } : null;
-  }
-
-  private sliceLines() {
-    const t = this.sliceTarget();
-    if (!t) return [];
-    const { n, b, m } = t, sl = n.slice!;
-    const vp = this.ed.viewport;
-    const S = (p: Vec) => vp.toScreen(apply(m, p));
-    return [
-      { side: 'left' as const, a: S({ x: b.x + sl.left, y: b.y }), b: S({ x: b.x + sl.left, y: b.y + b.h }) },
-      { side: 'right' as const, a: S({ x: b.x + b.w - sl.right, y: b.y }), b: S({ x: b.x + b.w - sl.right, y: b.y + b.h }) },
-      { side: 'top' as const, a: S({ x: b.x, y: b.y + sl.top }), b: S({ x: b.x + b.w, y: b.y + sl.top }) },
-      { side: 'bottom' as const, a: S({ x: b.x, y: b.y + b.h - sl.bottom }), b: S({ x: b.x + b.w, y: b.y + b.h - sl.bottom }) },
-    ];
-  }
-
-  private drawSlices() {
-    const k = this.ed.dpr, ctx = this.ctx;
-    const lines = this.sliceLines();
-    if (!lines.length) return;
-    ctx.strokeStyle = COLORS.slice; ctx.lineWidth = 1.5 * k; ctx.setLineDash([5 * k, 3 * k]);
-    for (const l of lines) { ctx.beginPath(); ctx.moveTo(l.a.x * k, l.a.y * k); ctx.lineTo(l.b.x * k, l.b.y * k); ctx.stroke(); }
-    ctx.setLineDash([]);
-    for (const l of lines) { ctx.fillStyle = COLORS.slice; ctx.beginPath(); ctx.arc(((l.a.x + l.b.x) / 2) * k, ((l.a.y + l.b.y) / 2) * k, 4 * k, 0, Math.PI * 2); ctx.fill(); }
-  }
-
-  private hitSlice(p: Vec) {
-    for (const l of this.sliceLines()) {
-      const dx = l.b.x - l.a.x, dy = l.b.y - l.a.y, len = Math.hypot(dx, dy) || 1;
-      const t = ((p.x - l.a.x) * dx + (p.y - l.a.y) * dy) / (len * len);
-      if (t < 0 || t > 1) continue;
-      if (Math.abs((p.x - l.a.x) * dy - (p.y - l.a.y) * dx) / len <= 5) return l.side;
+    // Guide lock in the ruler corner (Inkscape).
+    {
+      const locked = !!ed.store.doc.guidesLocked, cx = R / 2, cy = R / 2 + 1 * k, u = k;
+      ctx.save();
+      ctx.fillStyle = locked ? '#4c8dff' : this.colors.text;
+      ctx.globalAlpha = locked ? 1 : 0.55;
+      ctx.fillRect(cx - 4 * u, cy - 1 * u, 8 * u, 6 * u);
+      ctx.lineWidth = 1.4 * u; ctx.strokeStyle = ctx.fillStyle;
+      ctx.beginPath(); ctx.arc(cx + (locked ? 0 : 2 * u), cy - 2 * u, 2.6 * u, Math.PI, 0); if (locked) ctx.lineTo(cx + 2.6 * u, cy - 1 * u); ctx.stroke();
+      ctx.restore();
     }
-    return null;
   }
 
   // ───────────── input ─────────────
@@ -319,10 +321,25 @@ export class CanvasView {
     const vp = this.ed.viewport;
     if (!this.ed.snapper.settings.guides) return null;
     for (const g of this.ed.store.doc.guides) {
+      if (g.locked || this.ed.store.doc.guidesLocked) continue;
       const sp = g.axis === 'x' ? g.pos * vp.zoom + vp.panX : g.pos * vp.zoom + vp.panY;
       if (Math.abs((g.axis === 'x' ? p.x : p.y) - sp) <= 3) return g;
     }
     return null;
+  }
+
+  /** Right-click menu of a guide. */
+  private guideMenu(g: Guide, x: number, y: number) {
+    const s = this.ed.store, d = s.doc;
+    const done = (label: string) => { s.emit('change'); s.commit(label); this.ed.requestRender(); };
+    contextMenu(x, y, [
+      { head: g.axis === 'x' ? 'Vertical guide' : 'Horizontal guide' },
+      { label: 'Remove guide', icon: 'trash', run: () => { d.guides = d.guides.filter((q) => q !== g); done('Remove guide'); } },
+      { label: g.locked ? 'Unlock guide' : 'Lock guide', icon: g.locked ? 'unlock' : 'lock', run: () => { g.locked = !g.locked; done(g.locked ? 'Lock guide' : 'Unlock guide'); } },
+      null,
+      { label: d.guidesLocked ? 'Unlock all guides' : 'Lock all guides', icon: 'lock', run: () => { d.guidesLocked = !d.guidesLocked; done('Lock guides'); } },
+      { label: 'Delete all guides', icon: 'trash', run: () => { d.guides = []; done('Delete guides'); } },
+    ]);
   }
 
   private bind() {
@@ -335,13 +352,28 @@ export class CanvasView {
       c.setPointerCapture(e.pointerId);
       this.down = true;
       const vp = ed.viewport;
+      // The ruler corner locks / unlocks all guides (Inkscape).
+      if (e.button === 0 && pi.screen.x < RULER && pi.screen.y < RULER) {
+        const d = ed.store.doc;
+        d.guidesLocked = !d.guidesLocked;
+        ed.store.emit('change'); ed.store.commit(d.guidesLocked ? 'Lock guides' : 'Unlock guides');
+        ed.store.emit('status', d.guidesLocked ? 'Guides locked' : 'Guides unlocked');
+        ed.requestRender();
+        return;
+      }
+      // Right-click on a guide: its menu.
+      if (e.button === 2 && ed.snapper.settings.guides) {
+        const vp2 = ed.viewport;
+        const g = ed.store.doc.guides.find((q) => Math.abs((q.axis === 'x' ? pi.screen.x : pi.screen.y) - (q.axis === 'x' ? q.pos * vp2.zoom + vp2.panX : q.pos * vp2.zoom + vp2.panY)) <= 3);
+        if (g) { this.down = false; this.guideMenu(g, e.clientX, e.clientY); return; }
+      }
       if (e.button === 1 || (e.button === 0 && this.spaceHeld) || e.button === 2) {
         this.special = { kind: 'pan', start: pi.screen, panX: vp.panX, panY: vp.panY, right: e.button === 2 };
         c.style.cursor = 'grabbing';
         return;
       }
       // Rulers create guides.
-      if (pi.screen.y < RULER || pi.screen.x < RULER) {
+      if ((pi.screen.y < RULER || pi.screen.x < RULER) && !ed.store.doc.guidesLocked) {
         const axis = pi.screen.y < RULER ? 'y' : 'x';
         const g = { id: uid('g'), axis: axis as 'x' | 'y', pos: axis === 'x' ? pi.world.x : pi.world.y };
         ed.store.doc.guides.push(g);
@@ -349,8 +381,6 @@ export class CanvasView {
         this.special = { kind: 'guide', id: g.id, axis: g.axis, isNew: true };
         return;
       }
-      const side = this.hitSlice(pi.screen);
-      if (side) { this.special = { kind: 'slice', id: ed.store.selection[0], side }; return; }
       if (ed.tool.id === 'select' && !e.altKey) {
         const g = this.hitGuide(pi.screen);
         if (g && !ed.hit(pi.world)) { this.special = { kind: 'guide', id: g.id, axis: g.axis, isNew: false }; return; }
@@ -362,6 +392,15 @@ export class CanvasView {
       this.lastPointer = pi.screen;
       this.onCursor(pi.world);
       const sp = this.special;
+      // Right button pressed while dragging an object (a chorded press arrives as a move): drop it where it is and
+      // open the context menu for it, like Inkscape.
+      if (this.down && !sp && e.button === 2 && e.buttons & 2) {
+        this.down = false;
+        ed.tool.up?.(pi);
+        ed.requestRender();
+        this.onContextMenu(pi, e.clientX, e.clientY);
+        return;
+      }
       if (sp?.kind === 'pan') {
         ed.viewport.panX = sp.panX + pi.screen.x - sp.start.x;
         ed.viewport.panY = sp.panY + pi.screen.y - sp.start.y;
@@ -374,9 +413,7 @@ export class CanvasView {
         ed.requestRender();
         return;
       }
-      if (sp?.kind === 'slice') { this.dragSlice(sp, pi); return; }
       if (!this.down && (this.hitGuide(pi.screen) && ed.tool.id === 'select')) c.style.cursor = this.hitGuide(pi.screen)!.axis === 'x' ? 'col-resize' : 'row-resize';
-      else if (!this.down && this.hitSlice(pi.screen)) c.style.cursor = ['left', 'right'].includes(this.hitSlice(pi.screen)!) ? 'col-resize' : 'row-resize';
       else if (this.spaceHeld) c.style.cursor = this.down ? 'grabbing' : 'grab';
       ed.tool.move?.(pi, this.down);
       if (this.down) ed.requestRender();
@@ -394,13 +431,14 @@ export class CanvasView {
         return;
       }
       if (sp?.kind === 'guide') {
-        if (pi.screen.x < RULER || pi.screen.y < RULER) ed.store.doc.guides = ed.store.doc.guides.filter((g) => g.id !== sp.id);
+        // Dropped on a ruler or outside the canvas: the guide goes away (Inkscape).
+        const out = pi.screen.x < RULER || pi.screen.y < RULER || pi.screen.x > c.clientWidth || pi.screen.y > c.clientHeight;
+        if (out) ed.store.doc.guides = ed.store.doc.guides.filter((g) => g.id !== sp.id);
         ed.store.emit('change');
         ed.store.commit(sp.isNew ? 'Add guide' : 'Move guide');
         ed.requestRender();
         return;
       }
-      if (sp?.kind === 'slice') { ed.store.commit('Edit 9-slice'); return; }
       ed.tool.up?.(pi);
     };
     c.addEventListener('pointerup', end);
@@ -427,21 +465,6 @@ export class CanvasView {
     window.addEventListener('keyup', (e) => {
       if (e.code === 'Space') { this.spaceHeld = false; c.style.cursor = ed.tool.cursor; }
     });
-  }
-
-  private dragSlice(sp: Extract<Special, { kind: 'slice' }>, pi: PointerInfo) {
-    const s = this.ed.store, n = s.get(sp.id);
-    const b = n && localBounds(s, sp.id);
-    if (!n?.slice || !b) return;
-    const q = apply(invert(s.worldMatrix(sp.id)), pi.world);
-    const sl = { ...n.slice };
-    const R = (v: number) => Math.max(0, this.ed.snapper.pixelOn ? Math.round(v) : v);
-    if (sp.side === 'left') sl.left = Math.min(R(q.x - b.x), b.w - sl.right);
-    if (sp.side === 'right') sl.right = Math.min(R(b.x + b.w - q.x), b.w - sl.left);
-    if (sp.side === 'top') sl.top = Math.min(R(q.y - b.y), b.h - sl.bottom);
-    if (sp.side === 'bottom') sl.bottom = Math.min(R(b.y + b.h - q.y), b.h - sl.top);
-    s.update(sp.id, { slice: sl });
-    this.ed.status(`9-slice  L ${fmt(sl.left)}  T ${fmt(sl.top)}  R ${fmt(sl.right)}  B ${fmt(sl.bottom)}`);
   }
 
   zoomBy(factor: number) {

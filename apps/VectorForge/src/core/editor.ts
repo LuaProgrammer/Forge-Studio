@@ -1,4 +1,5 @@
 import type { Mat, Rect, Vec } from './math/matrix';
+import type { Unit } from './units';
 import type { Widget } from './tools/corner-widgets';
 import { Store } from './model/store';
 import { Viewport } from './viewport';
@@ -64,7 +65,7 @@ export interface Tool {
   busy?(): boolean;
 }
 
-export interface Overlay { lines: SnapLine[]; distances: SnapDistance[]; marquee: Rect | null }
+export interface Overlay { lines: SnapLine[]; distances: SnapDistance[]; marquee: Rect | null; touch?: Vec[] | null }
 
 /** Shared editor context handed to tools and UI. */
 export class Editor {
@@ -79,6 +80,10 @@ export class Editor {
   /** Multi-selection pivot (world). Reset when the selection changes. */
   selectionPivot: Vec | null = null;
   outlineMode = false;
+  /** Unit shown in transform fields and rulers (Inkscape's unit menu). */
+  unit: Unit = 'px';
+  /** Canvas cue settings (Preferences › Editing). */
+  cues = { handleSize: 1, centerSize: 1, cue: 'box' as 'box' | 'outline' | 'both' };
   /** The last transform applied to a selection, in world space (Inkscape's Duplicate and Transform repeats it). */
   lastTransform: Mat | null = null;
   /** Style for newly drawn objects (the Fill/Stroke widget when nothing is selected). */
@@ -89,7 +94,6 @@ export class Editor {
   /** Last tool used in each toolbox group (flyouts remember it). */
   previousTool: ToolId = 'select';
   showPixelGrid = true;
-  sliceEditing = false;
   private hitCtx: OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D;
   private renderQueued = false;
   onRender: () => void = () => {};

@@ -3,7 +3,8 @@ import type { Editor, PointerInfo, Tool } from '../editor';
 import type { Anchor, PathData, PathNode } from '../model/types';
 import { autoSmooth, clonePath, nearestOnPath, retract, splitSegment } from '../geometry/path';
 import { bakeNode, breakAt, editableAnchors, joinEndpoints, makeSegments } from '../commands';
-import { COLORS } from './draw';
+import { COLORS, offsetDiamond } from './draw';
+import type { Store } from '../model/store';
 import { rectFrom } from './select-tool';
 import { cornerWidgets, drawCornerArc, drawWidgets, hitWidget, radiusFromPointer, setCornerRadius, type Widget } from './corner-widgets';
 
@@ -15,7 +16,8 @@ type Drag =
   | { kind: 'anchors'; start: Vec; orig: Map<string, PathData>; moved: boolean; primary: Key }
   | { kind: 'handle'; k: Key; which: 'in' | 'out'; orig: PathData }
   | { kind: 'marquee'; start: Vec; base: Set<Key> }
-  | { kind: 'corner'; w: Widget; targets: Widget[]; r: number };
+  | { kind: 'corner'; w: Widget; targets: Widget[]; r: number }
+  | { kind: 'arc'; id: string; which: 'start' | 'end' };
 
 /**
  * Node tool (Inkscape N / F2, Illustrator Direct Selection A): edit anchors and handles, round any
@@ -24,7 +26,7 @@ type Drag =
 export class DirectTool implements Tool {
   id = 'direct' as const;
   cursor = 'default';
-  hint = 'Drag nodes/handles · Shift: add · Ctrl+click: cusp⇄smooth · Dbl-click segment: add node · Corner circles: round · Shift+C cusp · Shift+S smooth · Shift+Y symmetric · Shift+L lines · Shift+U curves · Ins add · Shift+J join · Shift+B break · Del delete';
+  hint = 'Drag nodes/handles (handle + Shift: same direction, Ctrl: 15° steps) · Shift: add · Ctrl+click: cusp⇄smooth · Dbl-click segment: add node · Corner circles: round · Shift+C cusp · Shift+S smooth · Shift+Y symmetric · Shift+L lines · Shift+U curves · Ins add · Shift+J join · Shift+B break · Del delete';
   sel = new Set<Key>();
   private drag: Drag | null = null;
 
@@ -35,7 +37,22 @@ export class DirectTool implements Tool {
 
   targets(): string[] {
     const s = this.ed.store;
-    return s.selection.filter((id) => { const t = s.get(id)?.type; return t === 'path' || t === 'rect' || t === 'ellipse' || t === 'star'; });
+    return s.selection.filter((id) => { const t = s.get(id)?.type; return t === 'path' || t === 'rect' || t === 'star'; });
+  }
+
+  /** Ellipses keep their shape handles in the node tool, like Inkscape: the arc start and end. */
+  private ellipses(): string[] { const s = this.ed.store; return s.selection.filter((id) => s.get(id)?.type === 'ellipse'); }
+  private arcPoint(id: string, which: 'start' | 'end'): Vec {
+    const n = this.ed.store.get(id) as Extract<ReturnType<Store['get']>, { type: 'ellipse' }>;
+    const a = (((which === 'start' ? n.start : n.end) ?? 0) * Math.PI) / 180;
+    return { x: n.w / 2 + (n.w / 2) * Math.cos(a), y: n.h / 2 + (n.h / 2) * Math.sin(a) };
+  }
+  private hitArc(screen: Vec): { id: string; which: 'start' | 'end' } | null {
+    for (const id of this.ellipses()) for (const which of ['start', 'end'] as const) {
+      const p = this.toScreen(id, this.arcPoint(id, which));
+      if (Math.hypot(p.x - screen.x, p.y - screen.y) <= 7) return { id, which };
+    }
+    return null;
   }
 
   private geom(id: string): PathData | null { return editableAnchors(this.ed.store, id); }
@@ -116,6 +133,8 @@ export class DirectTool implements Tool {
 
   down(e: PointerInfo) {
     const ed = this.ed, s = ed.store;
+    const arc = this.hitArc(e.screen);
+    if (arc) { this.drag = { kind: 'arc', ...arc }; return; }
     const cw = hitWidget(ed, this.widgets(), e.screen);
     if (cw) {
       const all = this.widgets();
@@ -162,9 +181,23 @@ export class DirectTool implements Tool {
   move(e: PointerInfo, dragging: boolean) {
     const ed = this.ed, s = ed.store, d = this.drag;
     if (!dragging || !d) {
-      ed.setCursor(hitWidget(ed, this.widgets(), e.screen) || this.hitAnchor(e.screen) || this.hitHandle(e.screen) ? 'pointer' : 'default');
+      ed.setCursor(this.hitArc(e.screen) || hitWidget(ed, this.widgets(), e.screen) || this.hitAnchor(e.screen) || this.hitHandle(e.screen) ? 'pointer' : 'default');
       const hov = ed.hitLeaf(e.world);
       if (hov !== ed.hoverId) { ed.hoverId = hov; ed.requestRender(); }
+      return;
+    }
+    if (d.kind === 'arc') {
+      // Inkscape: drag the arc ends; with the pointer inside the ellipse it's a chord, outside a slice (pie).
+      const n = s.get(d.id) as Extract<ReturnType<Store['get']>, { type: 'ellipse' }>;
+      const q = apply(invert(s.worldMatrix(d.id)), e.world);
+      const ux = (q.x - n.w / 2) / (n.w / 2 || 1), uy = (q.y - n.h / 2) / (n.h / 2 || 1);
+      let ang = (Math.atan2(uy, ux) * 180) / Math.PI;
+      if (e.ctrl) ang = Math.round(ang / 15) * 15;
+      ang = ((ang % 360) + 360) % 360;
+      const inside = ux * ux + uy * uy < 1;
+      const start = n.start ?? 0, end = n.end ?? 0;
+      s.update(d.id, { start: d.which === 'start' ? ang : start, end: d.which === 'end' ? ang : end, arc: inside ? 'chord' : 'slice' } as never);
+      ed.status(`${d.which === 'start' ? 'Start' : 'End'} ${Math.round(ang * 10) / 10}° · ${inside ? 'chord (pointer inside)' : 'slice (pointer outside)'} · Ctrl: 15° steps`);
       return;
     }
     if (d.kind === 'corner') {
@@ -208,9 +241,13 @@ export class DirectTool implements Tool {
       let q = apply(invert(s.worldMatrix(id)), e.world);
       // Ctrl snaps the handle angle to 15° (Inkscape).
       if (e.ctrl) { const ang = Math.round(Math.atan2(q.y - a.y, q.x - a.x) / (Math.PI / 12)) * (Math.PI / 12); const L = Math.hypot(q.x - a.x, q.y - a.y); q = { x: a.x + Math.cos(ang) * L, y: a.y + Math.sin(ang) * L }; }
+      // Shift keeps the handle's direction and only changes its length.
+      if (e.shift) {
+        const hx = (d.which === 'in' ? a.ix : a.ox) - a.x, hy = (d.which === 'in' ? a.iy : a.oy) - a.y, L0 = Math.hypot(hx, hy);
+        if (L0 > 1e-9) { const ux = hx / L0, uy = hy / L0, L = Math.max(0, (q.x - a.x) * ux + (q.y - a.y) * uy); q = { x: a.x + ux * L, y: a.y + uy * L }; }
+      }
       if (d.which === 'in') { a.ix = q.x; a.iy = q.y; } else { a.ox = q.x; a.oy = q.y; }
-      if (a.smooth && !e.shift) mirror(a, d.which);
-      if (e.shift) a.smooth = false;
+      if (a.smooth) mirror(a, d.which);
       node.d = nd;
       s.changed(id);
       return;
@@ -238,6 +275,12 @@ export class DirectTool implements Tool {
     if (!d) return;
     if (d.kind === 'anchors' && d.moved) ed.store.commit('Move nodes');
     if (d.kind === 'handle') ed.store.commit('Edit handle');
+    if (d.kind === 'arc') {
+      const n = ed.store.get(d.id) as { start?: number; end?: number } | undefined;
+      // Start and end on the same angle: a whole ellipse again.
+      if (n && n.start !== undefined && n.end !== undefined && Math.abs(n.start - n.end) < 0.01) ed.store.update(d.id, { start: undefined, end: undefined } as never);
+      ed.store.commit('Arc');
+    }
     if (d.kind === 'corner') ed.store.commit('Round corners');
     ed.requestRender();
   }
@@ -348,6 +391,11 @@ export class DirectTool implements Tool {
   overlay(ctx: CanvasRenderingContext2D) {
     const k = this.ed.dpr, vp = this.ed.viewport;
     const D = (id: string, p: Vec) => { const q = this.toScreen(id, p); return { x: q.x * k, y: q.y * k }; };
+    for (const id of this.ellipses()) {
+      ctx.strokeStyle = COLORS.accent; ctx.lineWidth = k;
+      this.ed.renderer.outline(ctx, id, [vp.zoom * k, 0, 0, vp.zoom * k, vp.panX * k, vp.panY * k]); ctx.stroke();
+      for (const which of ['start', 'end'] as const) offsetDiamond(ctx, D(id, this.arcPoint(id, which)), k * this.ed.cues.handleSize);
+    }
     for (const id of this.targets()) {
       ctx.strokeStyle = COLORS.accent; ctx.lineWidth = k;
       this.ed.renderer.outline(ctx, id, [vp.zoom * k, 0, 0, vp.zoom * k, vp.panX * k, vp.panY * k]);

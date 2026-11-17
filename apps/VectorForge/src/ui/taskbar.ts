@@ -18,7 +18,7 @@ export const TASK_ITEMS: { id: string; icon: IconName; short?: string }[] = [
   { id: 'edit.duplicate', icon: 'duplicate' }, { id: 'object.lock', icon: 'lock' }, { id: 'object.hide', icon: 'eyeOff' }, { id: 'edit.delete', icon: 'trash' },
   { id: 'object.flipH', icon: 'flipH' }, { id: 'object.flipV', icon: 'flipV' }, { id: 'object.rot90CW', icon: 'rotateT' },
   { id: 'object.top', icon: 'alignT', short: 'To front' }, { id: 'object.bottom', icon: 'alignB', short: 'To back' },
-  { id: 'object.radial', icon: 'radial' }, { id: 'tool.builder', icon: 'builder' },
+  { id: 'ext.radial', icon: 'radial' }, { id: 'tool.builder', icon: 'builder' },
   { id: 'align.left', icon: 'alignL' }, { id: 'align.hcenter', icon: 'alignHC' }, { id: 'align.right', icon: 'alignR' },
   { id: 'align.top', icon: 'alignT' }, { id: 'align.vcenter', icon: 'alignVC' }, { id: 'align.bottom', icon: 'alignB' },
 ];
@@ -49,26 +49,114 @@ export class TaskBar {
 
   private label(id: string) { const it = TASK_ITEMS.find((x) => x.id === id); return it?.short ?? this.keys.actions.get(id)?.label ?? id; }
 
+  /** Editing the layout: drag icons to any cell, like a phone's home screen. */
+  private editing = false;
+
+  /** Every item (and the ⋯ button) gets a cell: saved ones first, the rest fill the first free cells. */
+  private layout(ids: string[]): Map<string, [number, number]> {
+    const p = prefs(), saved = p.cells ?? {};
+    const out = new Map<string, [number, number]>(), used = new Set<string>();
+    const all = [...ids, 'more'];
+    for (const id of all) {
+      const c = saved[id];
+      if (c && !used.has(`${c[0]},${c[1]}`)) { out.set(id, [c[0], c[1]]); used.add(`${c[0]},${c[1]}`); }
+    }
+    const cols = Math.max(1, p.cells ? Math.max(0, ...[...out.values()].map((c) => c[0])) + 1 : p.rows === 2 ? Math.ceil(all.length / 2) : all.length);
+    let i = 0;
+    for (const id of all) {
+      if (out.has(id)) continue;
+      while (used.has(`${i % cols},${Math.floor(i / cols)}`)) i++;
+      out.set(id, [i % cols, Math.floor(i / cols)]); used.add(`${i % cols},${Math.floor(i / cols)}`);
+    }
+    // Drop empty rows and columns so the bar stays compact.
+    const xs = [...new Set([...out.values()].map((c) => c[0]))].sort((a, b) => a - b);
+    const ys = [...new Set([...out.values()].map((c) => c[1]))].sort((a, b) => a - b);
+    for (const [k, c] of out) out.set(k, [xs.indexOf(c[0]), ys.indexOf(c[1])]);
+    return out;
+  }
+
   build() {
     const p = prefs();
     const items = p.items.filter((id) => this.keys.actions.has(id) && TASK_ITEMS.some((x) => x.id === id));
     const grip = h('div', { class: 'tb-grip', title: 'Drag to move the bar' }, svgIcon(ICONS.grip, 12));
     grip.onpointerdown = (e) => this.drag(e);
+    const cells = this.layout(items);
+    const pad = this.editing ? 1 : 0; // a ring of empty cells to drop into while editing
     const btns = items.map((id) => {
       const it = TASK_ITEMS.find((x) => x.id === id)!;
       const a = this.keys.actions.get(id)!;
       const k = this.keys.label(id);
       const b = h('button', { class: 'tb-item', title: `${this.label(id)}${k ? ` (${k})` : ''}` }, svgIcon(ICONS[it.icon], 18));
-      b.onclick = () => { this.keys.run(id); this.refreshEnabled(); };
+      b.onclick = () => { if (this.editing) return; this.keys.run(id); this.refreshEnabled(); };
       (b as HTMLButtonElement & { _act?: typeof a })._act = a;
+      b.dataset.id = id;
       return b;
     });
     const more = h('button', { class: 'tb-item tb-more', title: 'More options' }, svgIcon(ICONS.more, 18));
-    more.onclick = (e) => { e.stopPropagation(); this.moreMenu(more); };
-    const cols = p.rows === 2 ? Math.ceil((btns.length + 1) / 2) : btns.length + 1;
-    const grid = h('div', { class: 'tb-items', style: { gridTemplateColumns: `repeat(${cols}, 30px)` } }, ...btns, more);
-    this.el.replaceChildren(grip, grid);
+    more.dataset.id = 'more';
+    more.onclick = (e) => { e.stopPropagation(); if (!this.editing) this.moreMenu(more); };
+    const cols = Math.max(...[...cells.values()].map((c) => c[0])) + 1 + pad * 2;
+    const rows = Math.max(...[...cells.values()].map((c) => c[1])) + 1 + pad * 2;
+    const grid = h('div', { class: 'tb-items', style: { gridTemplateColumns: `repeat(${cols}, 30px)`, gridTemplateRows: `repeat(${rows}, 28px)` } });
+    if (this.editing) for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) grid.append(h('div', { class: 'tb-slot', style: { gridColumn: String(x + 1), gridRow: String(y + 1) } }));
+    for (const b of [...btns, more]) {
+      const c = cells.get(b.dataset.id!)!;
+      b.style.gridColumn = String(c[0] + 1 + pad); b.style.gridRow = String(c[1] + 1 + pad);
+      if (this.editing) b.onpointerdown = (e) => this.moveIcon(e, b, grid, cells, pad);
+      grid.append(b);
+    }
+    this.el.classList.toggle('editing', this.editing);
+    if (this.editing) {
+      const done = h('button', { class: 'btn small primary tb-done', title: 'Finish arranging' }, 'Done');
+      done.onclick = () => this.setEditing(false);
+      this.el.replaceChildren(grip, grid, done);
+    } else this.el.replaceChildren(grip, grid);
     this.refreshEnabled();
+  }
+
+  setEditing(on: boolean) {
+    this.editing = on;
+    if (on) {
+      const stop = (e: PointerEvent) => { if (!this.el.contains(e.target as Node)) { document.removeEventListener('pointerdown', stop, true); this.setEditing(false); } };
+      setTimeout(() => document.addEventListener('pointerdown', stop, true));
+    }
+    this.build(); this.place();
+  }
+
+  /** Drag one icon to a cell; dropping on another icon swaps them. Saved as cells, so any shape works. */
+  private moveIcon(e: PointerEvent, b: HTMLElement, grid: HTMLElement, cells: Map<string, [number, number]>, pad: number) {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const id = b.dataset.id!, x0 = e.clientX, y0 = e.clientY;
+    b.setPointerCapture(e.pointerId);
+    b.classList.add('lifted');
+    const cellAt = (x: number, y: number): [number, number] => {
+      const r = grid.getBoundingClientRect();
+      return [Math.floor((x - r.left) / 32) - pad, Math.floor((y - r.top) / 30) - pad];
+    };
+    let hot: HTMLElement | null = null;
+    b.onpointermove = (ev) => {
+      b.style.transform = `translate(${ev.clientX - x0}px, ${ev.clientY - y0}px)`;
+      const [cx, cy] = cellAt(ev.clientX, ev.clientY);
+      hot?.classList.remove('hot');
+      hot = [...grid.querySelectorAll<HTMLElement>('.tb-slot')].find((sl) => +sl.style.gridColumn - 1 - pad === cx && +sl.style.gridRow - 1 - pad === cy) ?? null;
+      hot?.classList.add('hot');
+    };
+    b.onpointerup = (ev) => {
+      b.onpointermove = b.onpointerup = null;
+      b.classList.remove('lifted'); b.style.transform = '';
+      const [cx, cy] = cellAt(ev.clientX, ev.clientY);
+      const from = cells.get(id)!;
+      if (cx === from[0] && cy === from[1]) { this.build(); return; }
+      const other = [...cells].find(([k, c]) => k !== id && c[0] === cx && c[1] === cy);
+      if (other) cells.set(other[0], [from[0], from[1]]);
+      cells.set(id, [cx, cy]);
+      const mx = Math.min(...[...cells.values()].map((c) => c[0])), my = Math.min(...[...cells.values()].map((c) => c[1]));
+      const out: Record<string, [number, number]> = {};
+      for (const [k, c] of cells) out[k] = [c[0] - mx, c[1] - my];
+      setPrefs({ taskbar: { ...prefs(), cells: out } });
+      this.build(); this.place();
+    };
   }
 
   private refreshEnabled() {
@@ -123,11 +211,13 @@ export class TaskBar {
     const p = prefs();
     const item = (label: string, run: () => void, check?: boolean) => h('button', { class: `menu-item${check !== undefined ? ' checkable' : ''}${check ? ' checked' : ''}`, onclick: () => { this.closeMenu(); run(); } }, h('span', {}, label));
     const m = h('div', { class: 'ctx-menu' },
-      item('Pin items and order…', () => this.customize()),
-      item('Two rows', () => { setPrefs({ taskbar: { ...p, rows: p.rows === 2 ? 1 : 2 } }); this.build(); this.place(); }, p.rows === 2),
+      item('Arrange icons', () => this.setEditing(true)),
+      item('Pin items…', () => this.customize()),
+      item('One row', () => { setPrefs({ taskbar: { ...p, rows: 1, cells: undefined } }); this.build(); this.place(); }, !p.cells && p.rows !== 2),
+      item('Two rows', () => { setPrefs({ taskbar: { ...p, rows: 2, cells: undefined } }); this.build(); this.place(); }, !p.cells && p.rows === 2),
       h('div', { class: 'menu-sep' }),
       item('Reset bar position', () => { setPrefs({ taskbar: { ...p, offset: null } }); this.place(); }),
-      item('Reset items', () => { setPrefs({ taskbar: { ...p, items: [...TASK_DEFAULT] } }); this.build(); this.place(); }),
+      item('Reset items', () => { setPrefs({ taskbar: { ...p, items: [...TASK_DEFAULT], cells: undefined } }); this.build(); this.place(); }),
       h('div', { class: 'menu-sep' }),
       item('Hide bar', () => this.onHide()));
     document.body.append(m);
@@ -145,10 +235,7 @@ export class TaskBar {
     let order = [...p.items.filter((id) => TASK_ITEMS.some((x) => x.id === id)), ...TASK_ITEMS.map((x) => x.id).filter((id) => !p.items.includes(id))];
     const on = new Set(p.items);
     const list = h('div', { class: 'tbc-list' });
-    const rows = h('input', { type: 'checkbox' });
-    rows.checked = p.rows === 2;
-    const save = () => { setPrefs({ taskbar: { ...prefs(), items: order.filter((id) => on.has(id)), rows: rows.checked ? 2 : 1 } }); this.build(); this.place(); };
-    rows.onchange = save;
+    const save = () => { setPrefs({ taskbar: { ...prefs(), items: order.filter((id) => on.has(id)) } }); this.build(); this.place(); };
     let dragging: string | null = null;
     const fill = () => list.replaceChildren(...order.filter((id) => this.keys.actions.has(id)).map((id) => {
       const it = TASK_ITEMS.find((x) => x.id === id)!;
@@ -170,7 +257,7 @@ export class TaskBar {
     }));
     fill();
     modal('Contextual Task Bar', h('div', { class: 'form' },
-      h('p', { class: 'hint' }, 'Ticked commands are pinned to the bar, top to bottom = left to right. Drag rows to reorder.'),
-      list, h('label', { class: 'check' }, rows, h('span', {}, 'Two rows'))));
+      h('p', { class: 'hint' }, 'Ticked commands are on the bar. To place them, use ⋯ › Arrange icons and drag them anywhere.'),
+      list));
   }
 }

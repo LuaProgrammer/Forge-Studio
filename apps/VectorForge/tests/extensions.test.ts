@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest';
 import { flattenPath, polygonArea } from '../src/core/geometry/path';
 import { nodeGeometry, worldBounds } from '../src/core/geometry/compute';
@@ -120,5 +121,14 @@ describe('trace bitmap', () => {
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = (y * w + x) * 4; const c = x < 13 ? [255, 255, 255] : x < 26 ? [255, 0, 0] : [0, 0, 255]; px.set([...c, 255], i); }
     const layers = traceImage(px, w, h, { ...TRACE_DEFAULTS, mode: 'colors', scans: 3, stack: false, removeBackground: true });
     expect(layers.length).toBe(2);
+  });
+});
+
+describe('CMYK', () => {
+  it('keeps exact CMYK through SVG export and import', async () => {
+    const { svgToDocument } = await import('../src/io/svg-import');
+    const doc = svgToDocument('<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10" fill="#00a0e9 icc-color(cmyk, 0.75, 0.1, 0, 0.05)"/></svg>', 't');
+    const r = Object.values(doc.nodes).find((n) => n.type === 'rect')!;
+    expect(r.style.fill).toMatchObject({ type: 'solid', color: '#00a0e9', cmyk: [75, 10, 0, 5] });
   });
 });

@@ -18,7 +18,8 @@ export type PathData = SubPath[];
 export interface GradientStop { offset: number; color: string; alpha: number }
 export type Paint =
   | { type: 'none' }
-  | { type: 'solid'; color: string; alpha: number }
+  /** `cmyk` keeps exact print values (0–100) when the color was set in CMYK; `color` is its screen preview. */
+  | { type: 'solid'; color: string; alpha: number; cmyk?: [number, number, number, number] }
   | { type: 'linear'; x1: number; y1: number; x2: number; y2: number; stops: GradientStop[] }
   | { type: 'radial'; cx: number; cy: number; r: number; fx: number; fy: number; stops: GradientStop[] };
 
@@ -67,6 +68,8 @@ interface Base {
   rev: number;
   slice?: NineSlice;
   exportScales?: number[];
+  /** Color tag (Layers panel), any CSS color. */
+  tag?: string;
 }
 
 export interface LayerNode extends Base { type: 'layer'; children: string[]; expanded?: boolean }
@@ -76,7 +79,8 @@ export interface PathNode extends Base { type: 'path'; d: PathData }
 export interface RectNode extends Base { type: 'rect'; w: number; h: number; radius: [number, number, number, number]; cornerStyle?: CornerStyle }
 /** Live polygon / star (Illustrator live shape). Centered on the local origin. */
 export interface StarNode extends Base { type: 'star'; points: number; outer: number; inner: number; star: boolean; corner: number; cornerStyle?: CornerStyle }
-export interface EllipseNode extends Base { type: 'ellipse'; w: number; h: number }
+/** Ellipse; with `start`/`end` (degrees, clockwise from 3 o'clock) it is an arc: a slice (pie), open arc or chord. */
+export interface EllipseNode extends Base { type: 'ellipse'; w: number; h: number; start?: number; end?: number; arc?: 'slice' | 'arc' | 'chord' }
 export interface ImageNode extends Base { type: 'image'; w: number; h: number; asset: string; smoothing: boolean }
 export interface TextNode extends Base {
   type: 'text'; text: string; fontSize: number; fontFamily: string; fontWeight: number; fontStyle: 'normal' | 'italic';
@@ -94,7 +98,10 @@ export type VNode = LayerNode | GroupNode | PathNode | RectNode | StarNode | Ell
 export type NodeType = VNode['type'];
 export type ContainerNode = LayerNode | GroupNode | BooleanNode | RadialNode;
 
-export interface Guide { id: string; axis: 'x' | 'y'; pos: number }
+/** Rectangular or isometric (axonometric, 30°) grid; spacing in px. */
+export interface DocGrid { type: 'rect' | 'iso'; spacing: number; show: boolean; color?: string; major?: number }
+
+export interface Guide { id: string; axis: 'x' | 'y'; pos: number; locked?: boolean }
 
 export interface VDocument {
   format: 'vectorforge';
@@ -106,6 +113,12 @@ export interface VDocument {
   nodes: Record<string, VNode>;
   root: string[];
   guides: Guide[];
+  /** Inkscape's ruler-corner lock: no guide can be moved or removed. */
+  guidesLocked?: boolean;
+  /** Display unit of this document (Inkscape's document units). */
+  unit?: import('../units').Unit;
+  /** The document grid (View › Grid), drawn over the page and used by Snap to Grid. */
+  grid?: DocGrid;
   assets: Record<string, string>; // assetId → data URL (immutable, excluded from history snapshots)
   swatches?: Swatch[];
 }
