@@ -11,6 +11,7 @@ import { dynamicOffset, fillBetweenPaths, linkedOffset } from '../core/extension
 import { traceBitmapDialog } from './tracedialog';
 import { radialDialog } from './radialdialog';
 import { exportDialog } from './exportdialog';
+import { CalligraphyTool, PaintBucketTool, SprayTool, TweakTool } from '../core/tools/ink-tools';
 import { commandPalette } from './palette';
 import { findDialog } from './finddialog';
 import { SymbolsPanel } from './panels/symbols';
@@ -123,6 +124,7 @@ export class App {
       new TransformTool(ed, 'rotate'), new TransformTool(ed, 'reflect'), new TransformTool(ed, 'scale'), new TransformTool(ed, 'shear'),
       new EraserTool(ed), new ScissorsTool(ed), new KnifeTool(ed),
       new ShapeBuilderTool(ed), new RadialTool(ed),
+      new PaintBucketTool(ed), new TweakTool(ed), new SprayTool(ed), new CalligraphyTool(ed),
       new GradientTool(ed), new EyedropperTool(ed), new MeasureTool(ed), new HandTool(ed), new ZoomTool(ed),
     ]) ed.register(t);
     this.canvas = new CanvasView(ed);

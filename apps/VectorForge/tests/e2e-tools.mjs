@@ -120,5 +120,39 @@ await page.screenshot({ path: `${out}b2-all.png` });
 // Undo everything, redo a bit
 for (let i = 0; i < 40; i++) await W(() => window.vectorforge.store.undo());
 check('Undo all', (await W(() => Object.keys(window.vectorforge.store.doc.nodes).length)) === 1);
+
+// ── Inkscape tools: Calligraphy, Paint Bucket, Spray, Tweak ──
+await W(() => { const a = window.vectorforge; const L = Object.values(a.store.doc.nodes).find((n) => n.type === 'layer'); a.store.load({ ...a.store.doc, nodes: { [L.id]: { ...L, children: [] } }, root: [L.id] }); a.keys.run('view.zoomPage'); });
+await sleep(100);
+await pick('calligraphy');
+await page.mouse.move(...S(200, 250)); await page.mouse.down();
+for (let i = 0; i <= 30; i++) await page.mouse.move(...S(200 + i * 8, 250 + Math.sin(i / 4) * 40));
+await page.mouse.up();
+r = await info(); check('Calligraphy makes a filled path', r.sel[0] === 'path' && r.first.style.stroke.type === 'none' && r.first.d[0].closed);
+// A ring of four rects with a hole in the middle, then the bucket in the hole
+await pick('rect');
+for (const [a, b] of [[[500, 200], [700, 220]], [[500, 380], [700, 400]], [[500, 200], [520, 400]], [[680, 200], [700, 400]]]) await drag(a, b);
+await pick('bucket'); await click(600, 300);
+r = await info();
+const bb = await W(() => { const a = window.vectorforge, id = a.store.selection[0]; const m = a.store.get(id); return m?.name; });
+check('Paint bucket fills the enclosed area', r.sel[0] === 'path' && bb === 'Bucket fill', JSON.stringify(r.sel));
+// Spray copies of a small star
+await pick('star'); await drag([300, 500], [315, 515]);
+const sn0 = (await info()).n;
+await pick('spray');
+await page.mouse.move(...S(300, 600)); await page.mouse.down();
+for (let i = 0; i <= 20; i++) await page.mouse.move(...S(300 + i * 12, 600));
+await page.mouse.up();
+check('Spray adds copies', (await info()).n > sn0 + 5, `${sn0} → ${(await info()).n}`);
+// Tweak (move) pushes the selection
+await W(() => { const a = window.vectorforge; const st = Object.values(a.store.doc.nodes).find((n) => n.type === 'star'); a.store.setSelection([st.id]); });
+const t0 = await W(() => { const a = window.vectorforge; return a.store.get(a.store.selection[0]).transform.x; });
+await pick('tweak');
+const sc = await W(() => { const a = window.vectorforge, b = window.vectorforge.store.selection[0]; const m = a.store.worldMatrix(b); const p = a.editor.viewport.toScreen({ x: m[4], y: m[5] }); return [p.x, p.y]; });
+await page.mouse.move(box.x + sc[0], box.y + sc[1]); await page.mouse.down();
+for (let i = 1; i <= 10; i++) await page.mouse.move(box.x + sc[0] + i * 5, box.y + sc[1]);
+await page.mouse.up();
+check('Tweak moves the object', (await W(() => { const a = window.vectorforge; return a.store.get(a.store.selection[0]).transform.x; })) > t0 + 5);
+await page.screenshot({ path: `${out}b3-inktools.png` });
 check('No page errors', errors.length === 0, errors.join('\n'));
 await browser.close();

@@ -9,6 +9,7 @@ import { h, svgIcon } from './dom';
 import { evalMath } from './mathfield';
 import { ICONS, type IconName } from './icons';
 import { TOOL_META } from './toolbox';
+import { TWEAK_MODES } from '../core/tools/ink-tools';
 import { DEFAULT_SWATCHES } from './panels/color';
 import { PREFS, setPrefs } from './prefs';
 import { activeStyle, getPaint, Panel, r2, setPaint, setStyle } from './widgets';
@@ -232,6 +233,29 @@ export class ControlBar extends Panel {
       case 'spiral': return wrap([this.num('Turns', () => o.spiralTurns, (v) => { o.spiralTurns = Math.max(0.25, v); }, { min: 0.25, step: 0.25 }), this.num('Decay', () => o.spiralDecay, (v) => { o.spiralDecay = Math.max(5, Math.min(100, v)); }, { min: 5, max: 100, suffix: '%' })]);
       case 'eraser': return wrap([this.num('Size', () => Math.round(o.eraserSize), (v) => { o.eraserSize = Math.max(1, v); }, { min: 1, suffix: 'px', title: 'Eraser size ([ / ])' })]);
       case 'arc': return wrap([this.check('Closed', () => o.arcClosed, (v) => { o.arcClosed = v; }), this.check('Concave', () => o.arcConcave, (v) => { o.arcConcave = v; })]);
+      case 'bucket': return wrap([
+        this.num('Threshold', () => o.bucketThreshold, (v) => { o.bucketThreshold = Math.max(0, Math.min(100, v)); }, { min: 0, max: 100, suffix: '%', title: 'How different a color may be and still be filled' }),
+        this.num('Grow', () => o.bucketGrow, (v) => { o.bucketGrow = v; }, { step: 0.5, suffix: 'px', title: 'Grow (or with a minus, shrink) the fill' }),
+        this.select('Close gaps', [['0', 'None'], ['1', 'Small'], ['2', 'Medium'], ['4', 'Large']], () => String(o.bucketGaps), (v) => { o.bucketGaps = +v; }, false)]);
+      case 'tweak': return wrap([
+        this.select('Mode', TWEAK_MODES.map(([k, l]) => [k, l] as [string, string]), () => o.tweakMode, (v) => { o.tweakMode = v as typeof o.tweakMode; }, false),
+        this.num('Width', () => Math.round(o.tweakWidth), (v) => { o.tweakWidth = Math.max(4, v); }, { min: 4, suffix: 'px', title: 'Brush radius on screen ([ / ])' }),
+        this.num('Force', () => o.tweakForce, (v) => { o.tweakForce = Math.max(1, Math.min(100, v)); }, { min: 1, max: 100, suffix: '%' })]);
+      case 'spray': return wrap([
+        this.select('Mode', [['copy', 'Copies'], ['clone', 'Clones'], ['union', 'Single path']], () => o.sprayMode, (v) => { o.sprayMode = v as typeof o.sprayMode; }, false),
+        this.num('Width', () => Math.round(o.sprayWidth), (v) => { o.sprayWidth = Math.max(4, v); }, { min: 4, suffix: 'px', title: 'Brush radius on screen ([ / ])' }),
+        this.num('Amount', () => o.sprayAmount, (v) => { o.sprayAmount = Math.max(1, Math.round(v)); }, { min: 1, title: 'Copies per burst' }),
+        this.num('Rotation', () => o.sprayRotate, (v) => { o.sprayRotate = Math.max(0, Math.min(100, v)); }, { min: 0, max: 100, suffix: '%', title: 'Random rotation' }),
+        this.num('Scale', () => o.sprayScale, (v) => { o.sprayScale = Math.max(0, Math.min(100, v)); }, { min: 0, max: 100, suffix: '%', title: 'Random size variation' }),
+        this.num('Scatter', () => o.sprayScatter, (v) => { o.sprayScatter = Math.max(0, Math.min(100, v)); }, { min: 0, max: 100, suffix: '%', title: '0 % puts everything on the pointer' })]);
+      case 'calligraphy': return wrap([
+        this.num('Width', () => Math.round(o.calliWidth), (v) => { o.calliWidth = Math.max(1, v); }, { min: 1, suffix: 'px', title: 'Nib width on screen ([ / ])' }),
+        this.num('Thinning', () => o.calliThinning, (v) => { o.calliThinning = Math.max(-100, Math.min(100, v)); }, { min: -100, max: 100, title: 'Fast strokes get thinner (minus: thicker)' }),
+        this.num('Angle', () => o.calliAngle, (v) => { o.calliAngle = v; }, { suffix: '°', title: 'Nib angle' }),
+        this.num('Fixation', () => o.calliFixation, (v) => { o.calliFixation = Math.max(0, Math.min(100, v)); }, { min: 0, max: 100, title: '100: the nib keeps its angle · 0: always across the stroke' }),
+        this.num('Caps', () => o.calliCaps, (v) => { o.calliCaps = Math.max(0, Math.min(100, v)); }, { min: 0, max: 100, title: 'Round the ends' }),
+        this.num('Mass', () => o.calliMass, (v) => { o.calliMass = Math.max(0, Math.min(100, v)); }, { min: 0, max: 100, title: 'The pen lags behind and smooths the line' }),
+        this.num('Tremor', () => o.calliTremor, (v) => { o.calliTremor = Math.max(0, Math.min(100, v)); }, { min: 0, max: 100, title: 'A shaky hand' })]);
       case 'direct': return [h('span', { class: 'cb-hint' }, 'Shift+C cusp · Shift+S smooth · Shift+L lines · Shift+U curves · Shift+J join · Shift+B break')];
       default: return [];
     }

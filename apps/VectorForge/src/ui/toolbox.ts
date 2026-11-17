@@ -35,6 +35,10 @@ export const TOOL_META: Record<ToolId, ToolMeta> = {
   knife: { id: 'knife', name: 'Knife', icon: 'knife' },
   builder: { id: 'builder', name: 'Shape Builder', icon: 'builder' },
   radial: { id: 'radial', name: 'Radial Menu', icon: 'radial' },
+  bucket: { id: 'bucket', name: 'Paint Bucket', icon: 'bucket' },
+  tweak: { id: 'tweak', name: 'Tweak', icon: 'tweak' },
+  spray: { id: 'spray', name: 'Spray', icon: 'spray' },
+  calligraphy: { id: 'calligraphy', name: 'Calligraphy', icon: 'calligraphy' },
   gradient: { id: 'gradient', name: 'Gradient', icon: 'gradientT' },
   eyedropper: { id: 'eyedropper', name: 'Eyedropper', icon: 'eyedropper' },
   measure: { id: 'measure', name: 'Measure', icon: 'measure' },
@@ -45,10 +49,10 @@ export const TOOL_META: Record<ToolId, ToolMeta> = {
 /** Tool groups (Illustrator flyouts), top to bottom. */
 export const TOOL_GROUPS: ToolId[][] = [
   ['select'], ['direct', 'lasso'],
-  ['pen', 'addAnchor', 'deleteAnchor', 'convertAnchor', 'curvature'], ['pencil'],
+  ['pen', 'addAnchor', 'deleteAnchor', 'convertAnchor', 'curvature'], ['pencil', 'calligraphy'],
   ['line', 'arc', 'spiral'], ['rect', 'roundrect', 'ellipse', 'polygon', 'star'], ['text'],
   ['rotate', 'reflect'], ['scale', 'shear'], ['eraser', 'scissors', 'knife'],
-  ['builder'], ['gradient'], ['eyedropper', 'measure'], ['hand', 'zoom'],
+  ['tweak', 'spray'], ['builder'], ['gradient', 'bucket'], ['eyedropper', 'measure'], ['hand', 'zoom'],
 ];
 
 /** The user's arrangement (Preferences: `toolLayout`), with unknown ids dropped and any missing tool appended. */

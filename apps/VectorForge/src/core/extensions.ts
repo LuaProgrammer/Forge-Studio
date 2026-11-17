@@ -153,8 +153,15 @@ function smoothRing(r: Vec[], o: TraceOptions): PathData[number] | null {
   }
   if (pts.length < 3) return null;
   // Midpoints of the staircase edges trace the shape without the jaggies; corners come back where turns are sharp.
-  const mids = pts.map((p, i) => { const q = pts[(i + 1) % pts.length]; return { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 }; });
-  const simple = engine().simplify(mids, 0.35 + o.optimize * 0.6);
+  // Long straight runs keep their ends (a rectangle stays a rectangle, not a diamond of midpoints).
+  const mids: Vec[] = [];
+  pts.forEach((p, i) => {
+    const q = pts[(i + 1) % pts.length];
+    if (Math.hypot(q.x - p.x, q.y - p.y) > 2.5) mids.push(p, q);
+    else mids.push({ x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 });
+  });
+  const uniq = mids.filter((p, i) => { const q = mids[(i + 1) % mids.length]; return Math.hypot(q.x - p.x, q.y - p.y) > 1e-9; });
+  const simple = engine().simplify(uniq, 0.35 + o.optimize * 0.6);
   if (simple.length < 3) return null;
   return fitRing(simple, true, 0.25 + o.optimize, 25 + o.smooth * 90);
 }

@@ -1,0 +1,433 @@
+// Inkscape tools: Paint Bucket (U), Tweak (W), Spray (A) and Calligraphy (C). Their settings are in the control bar.
+import type { Editor, PointerInfo, Tool } from '../editor';
+import type { Paint, PathData, SubPath, VNode } from '../model/types';
+import { apply, applyVec, invert, multiply, rotate, scale, translate, type Mat, type Vec } from '../math/matrix';
+import { createNode } from '../model/factory';
+import { byPaintOrder, cloneSubtree, indexInParent, normalizePathOrigin, topLevelSelection, bakeNode } from '../commands';
+import { regionOf, worldBounds } from '../geometry/compute';
+import { fitRing } from '../geometry/fit';
+import { traceMask, TRACE_DEFAULTS } from '../extensions';
+import { engine } from '../geometry/boolean';
+import { COLORS } from './draw';
+
+const center = (b: { x: number; y: number; w: number; h: number }) => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 });
+/** Smooth falloff: 1 in the middle, 0 at the brush edge. */
+const fall = (d: number, r: number) => (d >= r ? 0 : 0.5 + 0.5 * Math.cos((Math.PI * d) / r));
+
+function brushRing(ctx: CanvasRenderingContext2D, ed: Editor, p: Vec | null, r: number, color = COLORS.accent) {
+  if (!p) return;
+  const k = ed.dpr, q = ed.viewport.toScreen(p);
+  ctx.beginPath(); ctx.arc(q.x * k, q.y * k, r * k, 0, Math.PI * 2);
+  ctx.strokeStyle = color; ctx.lineWidth = 1.2 * k; ctx.setLineDash([4 * k, 3 * k]); ctx.stroke(); ctx.setLineDash([]);
+}
+
+/** World path data → a new path in the active layer. */
+function addPath(ed: Editor, d: PathData, name: string, style: VNode['style']): string {
+  const s = ed.store, parent = s.insertionParent();
+  const inv = invert(s.worldMatrix(parent));
+  const local = d.map((sp) => ({ closed: sp.closed, nodes: sp.nodes.map((a) => { const p = apply(inv, a), i = apply(inv, { x: a.ix, y: a.iy }), o = apply(inv, { x: a.ox, y: a.oy }); return { ...a, x: p.x, y: p.y, ix: i.x, iy: i.y, ox: o.x, oy: o.y }; }) }));
+  const n = createNode({ type: 'path', name, d: local, style });
+  s.insert(n, parent);
+  normalizePathOrigin(s, n.id);
+  return n.id;
+}
+
+// ───────────────────────── Paint Bucket ─────────────────────────
+
+/**
+ * Click inside an area enclosed by shapes: what you see (in the view) is flood-filled from the click, traced and added
+ * as a path with the current fill. Threshold = how different a color may be; Close gaps bridges small openings; Grow
+ * widens the result to tuck under the outlines.
+ */
+export class PaintBucketTool implements Tool {
+  id = 'bucket' as const;
+  cursor = 'crosshair';
+  hint = 'Click inside an area enclosed by shapes to fill it · settings in the control bar';
+  constructor(private ed: Editor) {}
+  down(e: PointerInfo) {
+    const ed = this.ed, s = ed.store, vp = ed.viewport, o = ed.options;
+    // Render what's in view at screen resolution (at most 2048 px a side).
+    const k = Math.min(1, 2048 / Math.max(vp.width, vp.height));
+    const W = Math.max(1, Math.round(vp.width * k)), H = Math.max(1, Math.round(vp.height * k));
+    const c = document.createElement('canvas'); c.width = W; c.height = H;
+    const ctx = c.getContext('2d', { willReadFrequently: true })!;
+    const base: Mat = [vp.zoom * k, 0, 0, vp.zoom * k, vp.panX * k, vp.panY * k];
+    ed.renderer.draw(ctx, base);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    const px = ctx.getImageData(0, 0, W, H).data;
+    const sx = Math.floor(e.screen.x * k), sy = Math.floor(e.screen.y * k);
+    if (sx < 0 || sy < 0 || sx >= W || sy >= H) return;
+    const i0 = (sy * W + sx) * 4, tol = (o.bucketThreshold / 100) * 255;
+    const same = (i: number) => Math.abs(px[i] - px[i0]) <= tol && Math.abs(px[i + 1] - px[i0 + 1]) <= tol && Math.abs(px[i + 2] - px[i0 + 2]) <= tol && Math.abs(px[i + 3] - px[i0 + 3]) <= tol;
+    // Walls: pixels unlike the clicked one, thickened by Close gaps.
+    let wall: Uint8Array = new Uint8Array(W * H);
+    for (let i = 0; i < W * H; i++) wall[i] = same(i * 4) ? 0 : 1;
+    const gaps = Math.round(o.bucketGaps * 2);
+    if (gaps) wall = dilate(wall, W, H, gaps);
+    if (wall[sy * W + sx]) { ed.status('Click inside an area (not on an outline)'); return; }
+    // Flood fill (4-connected), noting whether it leaks out of the view.
+    const fill = new Uint8Array(W * H), stack = [sy * W + sx];
+    fill[sy * W + sx] = 1;
+    let leak = false;
+    while (stack.length) {
+      const p = stack.pop()!, x = p % W, y = (p - x) / W;
+      if (x === 0 || y === 0 || x === W - 1 || y === H - 1) leak = true;
+      for (const q of [x > 0 ? p - 1 : -1, x < W - 1 ? p + 1 : -1, y > 0 ? p - W : -1, y < H - 1 ? p + W : -1]) if (q >= 0 && !fill[q] && !wall[q]) { fill[q] = 1; stack.push(q); }
+    }
+    if (leak) { ed.status('That area is not closed: it runs out of the view (try Close gaps, or zoom out)'); return; }
+    let mask: Uint8Array = gaps ? dilate(fill, W, H, gaps) : fill;
+    const grow = Math.round(o.bucketGrow * vp.zoom * k);
+    if (grow > 0) mask = dilate(mask, W, H, grow);
+    if (grow < 0) mask = erode(mask, W, H, -grow);
+    const d = traceMask(mask, W, H, { ...TRACE_DEFAULTS, speckles: 1, smooth: 0.6, optimize: 0.5 });
+    if (!d.length) return;
+    const toWorld = (x: number, y: number) => ({ x: (x / k - vp.panX) / vp.zoom, y: (y / k - vp.panY) / vp.zoom });
+    const wd = d.map((sp) => ({ closed: sp.closed, nodes: sp.nodes.map((a) => { const p = toWorld(a.x, a.y), i = toWorld(a.ix, a.iy), q = toWorld(a.ox, a.oy); return { ...a, x: p.x, y: p.y, ix: i.x, iy: i.y, ox: q.x, oy: q.y }; }) }));
+    const st = ed.newStyle(false);
+    st.stroke = { type: 'none' };
+    st.fillRule = 'evenodd';
+    const id = addPath(ed, wd, 'Bucket fill', st);
+    // Behind the shapes it fills: at the bottom of the active layer, like Inkscape's default.
+    s.move(id, s.get(id)!.parent, 0);
+    s.setSelection([id]);
+    s.commit('Paint bucket');
+  }
+}
+
+function dilate(m: Uint8Array, W: number, H: number, r: number): Uint8Array {
+  // Cross-shaped dilation, run r times (r is small).
+  let a: Uint8Array = m;
+  for (let n = 0; n < r; n++) {
+    const b = new Uint8Array(W * H);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const i = y * W + x;
+      b[i] = a[i] || (x > 0 && a[i - 1]) || (x < W - 1 && a[i + 1]) || (y > 0 && a[i - W]) || (y < H - 1 && a[i + W]) ? 1 : 0;
+    }
+    a = b;
+  }
+  return a;
+}
+function erode(m: Uint8Array, W: number, H: number, r: number): Uint8Array {
+  const inv = m.map((v) => 1 - v) as Uint8Array;
+  return dilate(inv, W, H, r).map((v) => 1 - v) as Uint8Array;
+}
+
+// ───────────────────────── Tweak ─────────────────────────
+
+export type TweakMode = 'move' | 'inout' | 'scale' | 'rotate' | 'push' | 'shrink' | 'roughen' | 'paint' | 'jitter';
+export const TWEAK_MODES: [TweakMode, string, string][] = [
+  ['move', 'Move', 'Move objects along with the brush'], ['inout', 'Attract / repel', 'Pull objects toward the brush (Shift: push away)'],
+  ['scale', 'Scale', 'Shrink objects (Shift: enlarge)'], ['rotate', 'Rotate', 'Turn objects clockwise (Shift: counterclockwise)'],
+  ['push', 'Push', 'Push the parts of paths under the brush'], ['shrink', 'Shrink / grow', 'Thin paths under the brush (Shift: thicken)'],
+  ['roughen', 'Roughen', 'Make path outlines rough'], ['paint', 'Paint', 'Paint objects with the current fill color'],
+  ['jitter', 'Jitter colors', 'Randomize the colors of objects'],
+];
+
+/** Inkscape's Tweak tool: brush over the selected objects to move, scale, turn, reshape or recolor them. */
+export class TweakTool implements Tool {
+  id = 'tweak' as const;
+  cursor = 'crosshair';
+  hint = 'Brush over selected objects · mode, width and force in the control bar · Shift reverses · [ / ] width';
+  private last: Vec | null = null;
+  private at: Vec | null = null;
+  private down0 = false;
+  constructor(private ed: Editor) {}
+  busy() { return this.down0; }
+  private radius() { return this.ed.options.tweakWidth / this.ed.viewport.zoom; }
+  key(e: KeyboardEvent) {
+    if (e.key === '[' || e.key === ']') { const o = this.ed.options; o.tweakWidth = Math.max(4, Math.min(400, o.tweakWidth * (e.key === ']' ? 1.2 : 0.83))); this.ed.hooks.toolOptionsChanged?.(); this.ed.requestRender(); return true; }
+    return false;
+  }
+  down(e: PointerInfo) {
+    if (!topLevelSelection(this.ed.store).length) { this.ed.status('Select the objects to tweak first'); return; }
+    this.down0 = true; this.last = e.world;
+  }
+  move(e: PointerInfo, dragging: boolean) {
+    this.at = e.world;
+    this.ed.requestRender();
+    if (!dragging || !this.down0 || !this.last) return;
+    const d = { x: e.world.x - this.last.x, y: e.world.y - this.last.y };
+    if (Math.hypot(d.x, d.y) * this.ed.viewport.zoom < 1.5) return;
+    this.apply(e.world, d, e.shift);
+    this.last = e.world;
+  }
+  up() {
+    if (!this.down0) return;
+    this.down0 = false; this.last = null;
+    this.ed.store.commit('Tweak');
+  }
+  overlay(ctx: CanvasRenderingContext2D) { brushRing(ctx, this.ed, this.at, this.ed.options.tweakWidth); }
+
+  private apply(p: Vec, d: Vec, rev: boolean) {
+    const ed = this.ed, s = ed.store, o = ed.options, R = this.radius(), F = o.tweakForce / 100;
+    const mode = o.tweakMode;
+    const ids = topLevelSelection(s);
+    if (mode === 'push' || mode === 'shrink' || mode === 'roughen') {
+      for (const id of this.leaves(ids)) this.reshape(id, p, d, R, F, mode, rev);
+      s.emit('change');
+      return;
+    }
+    for (const id of ids) {
+      const b = worldBounds(s, id);
+      if (!b) continue;
+      const c = center(b), w = fall(Math.hypot(c.x - p.x, c.y - p.y), R + Math.max(b.w, b.h) / 2) * F;
+      if (w <= 0) continue;
+      let M: Mat | null = null;
+      if (mode === 'move') M = translate(d.x * w, d.y * w);
+      else if (mode === 'inout') { const v = { x: p.x - c.x, y: p.y - c.y }, L = Math.hypot(v.x, v.y) || 1, step = Math.min(L, R * 0.08) * w * (rev ? -1 : 1); M = translate((v.x / L) * step, (v.y / L) * step); }
+      else if (mode === 'scale') { const f = 1 + (rev ? 1 : -1) * 0.04 * w; M = multiply(translate(c.x, c.y), multiply(scale(f, f), translate(-c.x, -c.y))); }
+      else if (mode === 'rotate') M = multiply(translate(c.x, c.y), multiply(rotate((rev ? -1 : 1) * 6 * w), translate(-c.x, -c.y)));
+      if (M) s.setWorldMatrix(id, multiply(M, s.worldMatrix(id)));
+      if (mode === 'paint' || mode === 'jitter') this.recolor(id, w, mode);
+    }
+    s.emit('change');
+  }
+
+  /** Paths (and shapes, turned into paths the first time) inside the selection. */
+  private leaves(ids: string[]): string[] {
+    const s = this.ed.store, out: string[] = [];
+    const walk = (id: string) => {
+      const n = s.get(id);
+      if (!n || n.locked) return;
+      if (n.type === 'group' || n.type === 'layer') { n.children.forEach(walk); return; }
+      if (n.type === 'rect' || n.type === 'ellipse' || n.type === 'star') bakeNode(s, id);
+      if (s.get(id)?.type === 'path') out.push(id);
+    };
+    ids.forEach(walk);
+    return out;
+  }
+
+  private reshape(id: string, p: Vec, d: Vec, R: number, F: number, mode: TweakMode, rev: boolean) {
+    const s = this.ed.store, n = s.get(id) as Extract<VNode, { type: 'path' }>;
+    const m = s.worldMatrix(id), inv = invert(m);
+    let touched = false;
+    const dd = n.d.map((sp) => {
+      // Rough outward normal per node from its neighbors (for shrink / grow).
+      const N = sp.nodes.length;
+      return { closed: sp.closed, nodes: sp.nodes.map((a, i) => {
+        const wp = apply(m, a), w = fall(Math.hypot(wp.x - p.x, wp.y - p.y), R) * F;
+        if (w <= 0) return a;
+        touched = true;
+        let mv: Vec;
+        if (mode === 'push') mv = { x: d.x * w, y: d.y * w };
+        else if (mode === 'roughen') { const k = R * 0.12 * w; mv = { x: (Math.random() - 0.5) * k, y: (Math.random() - 0.5) * k }; }
+        else {
+          const prev = apply(m, sp.nodes[(i - 1 + N) % N]), next = apply(m, sp.nodes[(i + 1) % N]);
+          const t = { x: next.x - prev.x, y: next.y - prev.y }, L = Math.hypot(t.x, t.y) || 1;
+          const k = R * 0.05 * w * (rev ? 1 : -1);
+          mv = { x: (t.y / L) * k, y: (-t.x / L) * k };
+        }
+        const lv = applyVec(inv, mv);
+        return { ...a, x: a.x + lv.x, y: a.y + lv.y, ix: a.ix + lv.x, iy: a.iy + lv.y, ox: a.ox + lv.x, oy: a.oy + lv.y };
+      }) };
+    });
+    if (touched) s.update(id, { d: dd } as Partial<VNode>, true);
+  }
+
+  private recolor(id: string, w: number, mode: TweakMode) {
+    const s = this.ed.store;
+    const target = this.ed.currentStyle.fill;
+    const leaves: string[] = [];
+    const walk = (x: string) => { const n = s.get(x); if (!n) return; if ('children' in n && n.type !== 'boolean') (n.children as string[]).forEach(walk); else leaves.push(x); };
+    walk(id);
+    for (const leaf of leaves) {
+      const n = s.get(leaf)!;
+      const f = (pt: Paint): Paint => {
+        if (pt.type !== 'solid') return pt;
+        if (mode === 'paint' && target.type === 'solid') return { ...pt, color: mix(pt.color, target.color, Math.min(1, w * 0.25)) };
+        if (mode === 'jitter') return { ...pt, color: jitter(pt.color, w * 0.15) };
+        return pt;
+      };
+      s.update(leaf, { style: { ...n.style, fill: f(n.style.fill) } }, true);
+    }
+  }
+}
+
+const hex2 = (c: string) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
+const toHex = (r: number[]) => '#' + r.map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('');
+function mix(a: string, b: string, t: number) { const A = hex2(a), B = hex2(b); return toHex(A.map((v, i) => v + (B[i] - v) * t)); }
+function jitter(a: string, amt: number) { return toHex(hex2(a).map((v) => v + (Math.random() - 0.5) * 255 * amt)); }
+
+// ───────────────────────── Spray ─────────────────────────
+
+/** Inkscape's Spray tool: drag to spray copies (or clones, or one merged path) of the selection around the pointer. */
+export class SprayTool implements Tool {
+  id = 'spray' as const;
+  cursor = 'crosshair';
+  hint = 'Select objects, then drag to spray them · copies, clones or one path · settings in the control bar · [ / ] width';
+  private at: Vec | null = null;
+  private src: string[] = [];
+  private made: string[] = [];
+  private lastP: Vec | null = null;
+  constructor(private ed: Editor) {}
+  busy() { return this.src.length > 0; }
+  key(e: KeyboardEvent) {
+    if (e.key === '[' || e.key === ']') { const o = this.ed.options; o.sprayWidth = Math.max(4, Math.min(500, o.sprayWidth * (e.key === ']' ? 1.2 : 0.83))); this.ed.hooks.toolOptionsChanged?.(); this.ed.requestRender(); return true; }
+    return false;
+  }
+  down(e: PointerInfo) {
+    const s = this.ed.store;
+    this.src = byPaintOrder(s, topLevelSelection(s));
+    if (!this.src.length) { this.ed.status('Select what to spray first'); return; }
+    this.made = []; this.lastP = null;
+    this.spray(e.world);
+  }
+  move(e: PointerInfo, dragging: boolean) {
+    this.at = e.world;
+    this.ed.requestRender();
+    if (dragging && this.src.length) this.spray(e.world);
+  }
+  up() {
+    const s = this.ed.store;
+    if (!this.src.length) return;
+    const src = this.src; this.src = [];
+    if (this.ed.options.sprayMode === 'union' && this.made.length) {
+      // One path: the sprayed copies merged into the first selected path.
+      const all = [src[0], ...this.made];
+      let acc = regionOf(s, all[0], s.parentWorld(all[0]));
+      for (const id of all.slice(1)) acc = engine().boolean('union', acc, 1, regionOf(s, id, s.parentWorld(id)), 1);
+      const base = s.get(src[0])!;
+      const d: PathData = acc.map((ring) => fitRing(ring, true, 0.4 / this.ed.viewport.zoom, 60) as SubPath);
+      const style = { ...base.style };
+      for (const id of this.made) s.remove(id);
+      s.remove(src[0]);
+      const pid = addPath(this.ed, d, base.name, style);
+      s.setSelection([pid]);
+      s.commit('Spray');
+      return;
+    }
+    s.setSelection(src);
+    s.commit('Spray');
+  }
+  overlay(ctx: CanvasRenderingContext2D) { brushRing(ctx, this.ed, this.at, this.ed.options.sprayWidth); }
+
+  private spray(p: Vec) {
+    const ed = this.ed, s = ed.store, o = ed.options;
+    const R = o.sprayWidth / ed.viewport.zoom;
+    // Space the bursts by the pointer's travel so a slow drag doesn't pile everything up.
+    if (this.lastP && Math.hypot(p.x - this.lastP.x, p.y - this.lastP.y) < R * 0.25) return;
+    this.lastP = p;
+    for (let n = 0; n < o.sprayAmount; n++) {
+      const id = this.src[Math.floor(Math.random() * this.src.length)];
+      const b = worldBounds(s, id);
+      if (!b) continue;
+      // Scatter 100 % = evenly over the brush, 0 % = all on the pointer.
+      const a = Math.random() * Math.PI * 2, r = R * Math.sqrt(Math.random()) * (o.sprayScatter / 100);
+      const to = { x: p.x + Math.cos(a) * r, y: p.y + Math.sin(a) * r }, c = center(b);
+      const rot = (Math.random() - 0.5) * 2 * 180 * (o.sprayRotate / 100);
+      const sc = 1 + (Math.random() - 0.5) * 2 * (o.sprayScale / 100);
+      const M = multiply(translate(to.x, to.y), multiply(rotate(rot), multiply(scale(sc, sc), translate(-c.x, -c.y))));
+      const src = s.get(id)!;
+      let nid: string;
+      if (o.sprayMode === 'clone') {
+        const cl = createNode({ type: 'clone', ref: id, name: `${src.name} (clone)` } as never) as VNode;
+        cl.transform = { ...src.transform };
+        s.insert(cl, src.parent, indexInParent(s, id) + 1);
+        nid = cl.id;
+      } else nid = cloneSubtree(s, id, src.parent, indexInParent(s, id) + 1);
+      s.setWorldMatrix(nid, multiply(M, s.worldMatrix(id)));
+      this.made.push(nid);
+    }
+    s.emit('change');
+  }
+}
+
+// ───────────────────────── Calligraphy ─────────────────────────
+
+/**
+ * Inkscape's Calligraphy tool: a nib that leaves a filled stroke. Width is in screen pixels; thinning makes fast strokes
+ * thinner (negative: thicker); fixation 100 keeps the nib at its angle, 0 keeps it across the stroke; caps round the
+ * ends; mass makes the pen lag behind and smooth the line; tremor shakes it.
+ */
+export class CalligraphyTool implements Tool {
+  id = 'calligraphy' as const;
+  cursor = 'crosshair';
+  hint = 'Drag to draw calligraphic strokes · width, thinning, angle, fixation, caps, mass in the control bar · [ / ] width';
+  private pts: { p: Vec; w: number; a: number }[] = [];
+  private pen: Vec | null = null;
+  private vel: Vec = { x: 0, y: 0 };
+  private t = 0;
+  private at: Vec | null = null;
+  constructor(private ed: Editor) {}
+  busy() { return this.pts.length > 0; }
+  key(e: KeyboardEvent) {
+    if (e.key === '[' || e.key === ']') { const o = this.ed.options; o.calliWidth = Math.max(1, Math.min(200, o.calliWidth * (e.key === ']' ? 1.2 : 0.83))); this.ed.hooks.toolOptionsChanged?.(); this.ed.requestRender(); return true; }
+    return false;
+  }
+  down(e: PointerInfo) { this.pen = e.world; this.vel = { x: 0, y: 0 }; this.t = performance.now(); this.pts = []; this.add(e.world); }
+  move(e: PointerInfo, dragging: boolean) {
+    this.at = e.world;
+    if (!dragging || !this.pen) { this.ed.requestRender(); return; }
+    this.add(e.world);
+    this.ed.requestRender();
+  }
+  private add(target: Vec) {
+    const o = this.ed.options, z = this.ed.viewport.zoom;
+    const now = performance.now(), dt = Math.max(1, now - this.t); this.t = now;
+    // Mass: the pen follows the pointer like a weight on a spring.
+    const mass = o.calliMass / 100, k = 1 - mass * 0.92;
+    const pen = this.pen!;
+    const np = { x: pen.x + (target.x - pen.x) * k, y: pen.y + (target.y - pen.y) * k };
+    if (o.calliTremor) { const tr = (o.calliTremor / 100) * (o.calliWidth / z) * 0.4; np.x += (Math.random() - 0.5) * tr; np.y += (Math.random() - 0.5) * tr; }
+    this.vel = { x: (np.x - pen.x) / dt, y: (np.y - pen.y) / dt };
+    this.pen = np;
+    const speed = Math.hypot(this.vel.x, this.vel.y) * z; // screen px per ms
+    const width = Math.max(0.02, (o.calliWidth / z) * (1 - (o.calliThinning / 100) * Math.min(1, speed / 3)));
+    // Nib angle: fixed (fixation 100) … across the stroke (fixation 0).
+    const dir = this.pts.length ? Math.atan2(np.y - this.pts[this.pts.length - 1].p.y, np.x - this.pts[this.pts.length - 1].p.x) : 0;
+    const fixed = (-o.calliAngle * Math.PI) / 180, across = dir + Math.PI / 2, f = o.calliFixation / 100;
+    const a = Math.atan2(f * Math.sin(fixed) + (1 - f) * Math.sin(across), f * Math.cos(fixed) + (1 - f) * Math.cos(across));
+    const last = this.pts[this.pts.length - 1];
+    if (last && Math.hypot(np.x - last.p.x, np.y - last.p.y) * z < 1) return;
+    this.pts.push({ p: np, w: width, a });
+  }
+  /** The outline: one side out, the other back, with optional round caps. */
+  private outline(): Vec[] {
+    const o = this.ed.options, P = this.pts;
+    const side = (q: (typeof P)[number], s: number) => ({ x: q.p.x + Math.cos(q.a) * (q.w / 2) * s, y: q.p.y + Math.sin(q.a) * (q.w / 2) * s });
+    const L = P.map((q) => side(q, 1)), Rr = P.map((q) => side(q, -1)).reverse();
+    // Round caps: from one side of the nib to the other around the end, bulging by Caps %.
+    const cap = (q: (typeof P)[number], fwd: Vec, t0: number, t1: number) => {
+      const out: Vec[] = [], u = { x: Math.cos(q.a), y: Math.sin(q.a) }, rr = q.w / 2, rnd = o.calliCaps / 100;
+      for (let i = 1; i < 8; i++) { const t = t0 + ((t1 - t0) * i) / 8; out.push({ x: q.p.x + u.x * Math.cos(t) * rr + fwd.x * Math.sin(t) * rr * rnd, y: q.p.y + u.y * Math.cos(t) * rr + fwd.y * Math.sin(t) * rr * rnd }); }
+      return out;
+    };
+    const unit = (a: Vec, b: Vec) => { const L = Math.hypot(b.x - a.x, b.y - a.y) || 1; return { x: (b.x - a.x) / L, y: (b.y - a.y) / L }; };
+    const first = P[0], lastQ = P[P.length - 1];
+    const fEnd = unit(P[P.length - 2].p, lastQ.p), fStart = unit(P[1].p, first.p);
+    return [...L, ...(o.calliCaps ? cap(lastQ, fEnd, 0, Math.PI) : []), ...Rr, ...(o.calliCaps ? cap(first, fStart, Math.PI, 0) : [])];
+  }
+  up() {
+    const pts = this.pts;
+    if (pts.length < 2) { this.pts = []; this.pen = null; return; }
+    const ring = this.outline();
+    this.pts = []; this.pen = null;
+    const z = this.ed.viewport.zoom;
+    const sp = fitRing(ring, true, 0.6 / z, 60);
+    const st = this.ed.newStyle(false);
+    const ink = this.ed.currentStyle.stroke;
+    st.fill = ink.type === 'none' ? { type: 'solid', color: '#000000', alpha: 1 } : ink;
+    st.stroke = { type: 'none' };
+    st.fillRule = 'nonzero';
+    const id = addPath(this.ed, [sp], 'Calligraphy', st);
+    this.ed.store.setSelection([id]);
+    this.ed.store.commit('Calligraphy');
+  }
+  overlay(ctx: CanvasRenderingContext2D) {
+    const ed = this.ed, k = ed.dpr;
+    if (this.pts.length > 1) {
+      ctx.beginPath();
+      this.outline().forEach((p, i) => { const q = ed.viewport.toScreen(p); i ? ctx.lineTo(q.x * k, q.y * k) : ctx.moveTo(q.x * k, q.y * k); });
+      ctx.closePath();
+      const ink = ed.currentStyle.stroke;
+      ctx.fillStyle = ink.type === 'solid' ? ink.color : '#000';
+      ctx.fill();
+      return;
+    }
+    // The nib, so you can see its width and angle.
+    if (!this.at) return;
+    const o = ed.options, q = ed.viewport.toScreen(this.at), a = (-o.calliAngle * Math.PI) / 180, r = o.calliWidth / 2;
+    ctx.beginPath(); ctx.moveTo((q.x - Math.cos(a) * r) * k, (q.y - Math.sin(a) * r) * k); ctx.lineTo((q.x + Math.cos(a) * r) * k, (q.y + Math.sin(a) * r) * k);
+    ctx.strokeStyle = COLORS.accent; ctx.lineWidth = 2 * k; ctx.stroke();
+  }
+}

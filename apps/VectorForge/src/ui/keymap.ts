@@ -11,7 +11,7 @@ export const INKSCAPE: Scheme = {
   'tool.select': ['S', 'F1'], 'tool.direct': ['N', 'F2'], 'tool.zoom': ['Z', 'F3'], 'tool.rect': ['R', 'F4'], 'tool.ellipse': ['E', 'F5'],
   'tool.pencil': ['P', 'F6'], 'tool.pen': ['B', 'Shift+F6'], 'tool.text': ['T', 'F8'], 'tool.spiral': ['I', 'F9'], 'tool.star': ['*'],
   'tool.gradient': ['G', 'Ctrl+F1'], 'tool.eyedropper': ['D', 'F7'], 'tool.measure': ['M'], 'tool.builder': ['X'], 'tool.eraser': ['Shift+E'],
-  'tool.lasso': [], 'tool.line': ['\\'], 'tool.hand': [], 'tool.scissors': [], 'tool.knife': [], 'tool.rotate': [], 'tool.scale': [], 'tool.reflect': [], 'tool.shear': [],
+  'tool.lasso': [], 'tool.line': ['\\'], 'tool.bucket': ['U', 'Shift+F7'], 'tool.tweak': ['W', 'Shift+F2'], 'tool.spray': ['A', 'Shift+F3'], 'tool.calligraphy': ['C', 'Ctrl+F6'], 'tool.hand': [], 'tool.scissors': [], 'tool.knife': [], 'tool.rotate': [], 'tool.scale': [], 'tool.reflect': [], 'tool.shear': [],
   'tool.curvature': [], 'tool.polygon': [], 'tool.roundrect': [], 'tool.arc': [], 'tool.radial': [], 'tool.addAnchor': [], 'tool.deleteAnchor': [], 'tool.convertAnchor': [],
   'edit.undo': ['Ctrl+Z'], 'edit.redo': ['Ctrl+Shift+Z', 'Ctrl+Y'], 'edit.duplicate': ['Ctrl+D'], 'edit.delete': ['Delete', 'Backspace'],
   'edit.pasteInPlace': ['Ctrl+Alt+V'], 'edit.pasteStyle': ['Ctrl+Shift+V'],
@@ -36,7 +36,7 @@ export const INKSCAPE: Scheme = {
 export const ILLUSTRATOR: Scheme = {
   ...Object.fromEntries(Object.keys(INKSCAPE).map((k) => [k, []])),
   'tool.select': ['V'], 'tool.direct': ['A'], 'tool.lasso': ['Q'], 'tool.pen': ['P'], 'tool.addAnchor': ['+'], 'tool.deleteAnchor': ['-'], 'tool.convertAnchor': ['Shift+C'],
-  'tool.curvature': ['~'], 'tool.pencil': ['N'], 'tool.line': ['\\'], 'tool.rect': ['M'], 'tool.ellipse': ['L'], 'tool.text': ['T'], 'tool.rotate': ['R'], 'tool.reflect': ['O'],
+  'tool.curvature': ['~'], 'tool.bucket': ['K'], 'tool.tweak': ['Shift+R'], 'tool.spray': ['Shift+S'], 'tool.calligraphy': ['Shift+B'], 'tool.pencil': ['N'], 'tool.line': ['\\'], 'tool.rect': ['M'], 'tool.ellipse': ['L'], 'tool.text': ['T'], 'tool.rotate': ['R'], 'tool.reflect': ['O'],
   'tool.scale': ['S'], 'tool.scissors': ['C'], 'tool.eraser': ['Shift+E'], 'tool.builder': ['Shift+M'], 'tool.gradient': ['G'], 'tool.eyedropper': ['I'], 'tool.hand': ['H'],
   'tool.zoom': ['Z'], 'tool.measure': [], 'tool.star': [], 'tool.knife': [],
   'edit.undo': ['Ctrl+Z'], 'edit.redo': ['Ctrl+Shift+Z'], 'edit.duplicate': ['Ctrl+J'], 'edit.delete': ['Delete', 'Backspace'], 'edit.pasteInPlace': ['Ctrl+Shift+V'],

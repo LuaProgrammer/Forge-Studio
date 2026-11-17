@@ -18,6 +18,7 @@ export type ToolId =
   | 'rotate' | 'reflect' | 'scale' | 'shear'
   | 'scissors' | 'knife' | 'eraser'
   | 'builder' | 'radial'
+  | 'bucket' | 'tweak' | 'spray' | 'calligraphy'
   | 'gradient' | 'eyedropper' | 'measure'
   | 'hand' | 'zoom';
 
@@ -35,6 +36,10 @@ export interface ToolOptions {
   arcClosed: boolean;
   /** Inkscape: arrow-key nudge distance (px) */
   nudge: number;
+  bucketThreshold: number; bucketGrow: number; bucketGaps: number;
+  tweakMode: import('./tools/ink-tools').TweakMode; tweakWidth: number; tweakForce: number;
+  sprayMode: 'copy' | 'clone' | 'union'; sprayWidth: number; sprayAmount: number; sprayRotate: number; sprayScale: number; sprayScatter: number;
+  calliWidth: number; calliThinning: number; calliAngle: number; calliFixation: number; calliCaps: number; calliMass: number; calliTremor: number;
 }
 
 export interface PointerInfo {
@@ -90,7 +95,11 @@ export class Editor {
   currentStyle: Style = defaultStyle({ fill: solid('#ffffff'), stroke: solid('#000000'), strokeWidth: 1 });
   /** Which of Fill/Stroke the swatches and color panels edit (Illustrator's front swatch). */
   paintTarget: 'fill' | 'stroke' = 'fill';
-  options: ToolOptions = { pencilSmooth: 50, polygonSides: 6, starPoints: 5, starRatio: 0.5, roundRadius: 12, spiralTurns: 3, spiralDecay: 80, eraserSize: 12, arcConcave: false, arcClosed: false, nudge: 2 };
+  options: ToolOptions = { pencilSmooth: 50, polygonSides: 6, starPoints: 5, starRatio: 0.5, roundRadius: 12, spiralTurns: 3, spiralDecay: 80, eraserSize: 12, arcConcave: false, arcClosed: false, nudge: 2,
+    bucketThreshold: 15, bucketGrow: 0, bucketGaps: 0,
+    tweakMode: 'move', tweakWidth: 40, tweakForce: 30,
+    sprayMode: 'copy', sprayWidth: 60, sprayAmount: 3, sprayRotate: 0, sprayScale: 0, sprayScatter: 80,
+    calliWidth: 14, calliThinning: 10, calliAngle: 30, calliFixation: 90, calliCaps: 0, calliMass: 2, calliTremor: 0 };
   /** Last tool used in each toolbox group (flyouts remember it). */
   previousTool: ToolId = 'select';
   showPixelGrid = true;
