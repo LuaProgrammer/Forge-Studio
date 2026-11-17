@@ -99,7 +99,25 @@ export class CanvasView {
     if (desk.mode !== 'checker') this.checker(a0.x, a0.y, aw, ah);
     if (d.background.alpha > 0) { ctx.fillStyle = rgba(d.background.color, d.background.alpha); ctx.fillRect(a0.x, a0.y, aw, ah); }
 
-    // Scene
+    // Scene; a seamless texture is also shown tiled all around the page, faded, so its edges can be matched.
+    if (d.seamless) {
+      ctx.save();
+      for (const [tx, ty] of [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]]) {
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.globalAlpha = 1; ctx.filter = 'none'; ctx.globalCompositeOperation = 'source-over';
+        this.checker(a0.x + tx * aw, a0.y + ty * ah, aw, ah);
+        if (d.background.alpha > 0) { ctx.fillStyle = rgba(d.background.color, d.background.alpha); ctx.fillRect(a0.x + tx * aw, a0.y + ty * ah, aw, ah); }
+        ctx.save();
+        ed.renderer.draw(ctx, [base[0], 0, 0, base[3], base[4] + tx * aw, base[5] + ty * ah], d.root, { outlineMode: ed.outlineMode });
+        ctx.restore();
+      }
+      ctx.restore();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalAlpha = 1; ctx.filter = 'none'; ctx.globalCompositeOperation = 'source-over';
+      // Fade the copies (everything around the page) so the real page stands out.
+      ctx.beginPath(); ctx.rect(a0.x - aw, a0.y - ah, aw * 3, ah * 3); ctx.rect(a0.x, a0.y, aw, ah);
+      ctx.fillStyle = 'rgba(40,40,40,.42)'; ctx.fill('evenodd');
+    }
     ed.renderer.draw(ctx, base, d.root, { outlineMode: ed.outlineMode });
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalAlpha = 1; ctx.filter = 'none'; ctx.globalCompositeOperation = 'source-over';
@@ -108,6 +126,13 @@ export class CanvasView {
     ctx.strokeStyle = desk.mode === 'checker' ? 'rgba(235,235,235,.9)' : 'rgba(0,0,0,.35)';
     ctx.lineWidth = 1;
     ctx.strokeRect(Math.round(a0.x) + 0.5, Math.round(a0.y) + 0.5, Math.round(aw), Math.round(ah));
+    // Bleed (Illustrator): a red box around the page.
+    const bl = d.bleed;
+    if (bl && (bl.top || bl.right || bl.bottom || bl.left)) {
+      const z = vp.zoom * k;
+      ctx.strokeStyle = 'rgba(230,40,40,.9)';
+      ctx.strokeRect(Math.round(a0.x - bl.left * z) + 0.5, Math.round(a0.y - bl.top * z) + 0.5, Math.round(aw + (bl.left + bl.right) * z), Math.round(ah + (bl.top + bl.bottom) * z));
+    }
     if (ed.showPixelGrid && vp.zoom >= 8) this.pixelGrid();
     const grid = d.grid;
     if (grid?.show && grid.spacing * vp.zoom >= 5) this.docGrid(grid);

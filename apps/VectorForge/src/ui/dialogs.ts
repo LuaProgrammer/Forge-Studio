@@ -4,7 +4,7 @@ import { deleteProject, listProjects, type ProjectEntry } from '../io/project';
 import { h, svgIcon, toast } from './dom';
 import { ICONS } from './icons';
 import { evalMath } from './mathfield';
-import { fromUnit, toUnit, UNIT_LIST, type Unit } from '../core/units';
+import { type Unit } from '../core/units';
 /** A number field's value, math included. */
 const nv = (i: HTMLInputElement) => evalMath(i.value) ?? NaN;
 import { keysFor, type Keymap } from './keymap';
@@ -303,115 +303,6 @@ export const DOC_PRESETS: { group: string; name: string; w: number; h: number }[
   { group: 'Print', name: 'A4 (96 dpi)', w: 794, h: 1123 },
   { group: 'Print', name: 'Letter (96 dpi)', w: 816, h: 1056 },
 ];
-
-function sizeRows(spec: DocSpec) {
-  const name = h('input', { type: 'text', value: spec.name });
-  name.onkeydown = (e) => e.stopPropagation();
-  let unit: Unit = spec.unit ?? 'px';
-  const r4 = (v: number) => Math.round(v * 1000) / 1000;
-  const w = field('Width', r4(toUnit(spec.width, unit)), { min: '0' }), hh = field('Height', r4(toUnit(spec.height, unit)), { min: '0' });
-  const unitSel = h('select', { class: 'unit-sel' }, ...UNIT_LIST.map((u) => h('option', { value: u }, u)));
-  unitSel.value = unit;
-  unitSel.onchange = () => {
-    const pw = fromUnit(nv(w.inp) || 0, unit), ph = fromUnit(nv(hh.inp) || 0, unit);
-    unit = unitSel.value as Unit;
-    w.inp.value = String(r4(toUnit(pw, unit))); hh.inp.value = String(r4(toUnit(ph, unit)));
-  };
-  const orient = h('div', { class: 'seg' });
-  const paintOrient = () => {
-    const land = nv(w.inp) >= nv(hh.inp);
-    orient.replaceChildren(
-      h('button', { class: `icon-btn${!land ? ' active' : ''}`, title: 'Portrait', onclick: () => { if (land) swap(); } }, h('i', { class: 'orient p' })),
-      h('button', { class: `icon-btn${land ? ' active' : ''}`, title: 'Landscape', onclick: () => { if (!land) swap(); } }, h('i', { class: 'orient l' })));
-  };
-  const swap = () => { const t = w.inp.value; w.inp.value = hh.inp.value; hh.inp.value = t; paintOrient(); };
-  w.inp.oninput = hh.inp.oninput = paintOrient;
-  paintOrient();
-  const bg = h('select', {}, h('option', { value: 'none' }, 'Transparent'), h('option', { value: 'white' }, 'White'), h('option', { value: 'color' }, 'Color…'));
-  const col = h('input', { type: 'color', value: spec.background.color });
-  bg.value = spec.background.alpha <= 0 ? 'none' : spec.background.color.toLowerCase() === '#ffffff' ? 'white' : 'color';
-  const syncBg = () => { col.style.display = bg.value === 'color' ? '' : 'none'; };
-  bg.onchange = syncBg; syncBg();
-  const rows = [
-    h('div', { class: 'prow' }, h('label', {}, 'Name'), name),
-    w.row, hh.row,
-    h('div', { class: 'prow' }, h('label', {}, 'Units'), unitSel),
-    h('div', { class: 'prow' }, h('label', {}, 'Orientation'), orient),
-    h('div', { class: 'prow' }, h('label', {}, 'Background'), h('div', { class: 'row' }, bg, col)),
-  ];
-  const read = (): DocSpec => ({
-    name: name.value.trim() || 'Untitled',
-    width: Math.max(1, Math.round(fromUnit(nv(w.inp) || toUnit(spec.width, unit), unit) * 100) / 100), height: Math.max(1, Math.round(fromUnit(nv(hh.inp) || toUnit(spec.height, unit), unit) * 100) / 100),
-    unit,
-    background: bg.value === 'none' ? { color: '#ffffff', alpha: 0 } : { color: bg.value === 'white' ? '#ffffff' : col.value, alpha: 1 },
-  });
-  const setSize = (W: number, H: number, u?: Unit) => { if (u) { unit = u; unitSel.value = u; } w.inp.value = String(r4(toUnit(W, unit))); hh.inp.value = String(r4(toUnit(H, unit))); paintOrient(); };
-  return { rows, read, setSize, name };
-}
-
-/** File › New (and the "+" on the document tabs): Illustrator's New Document dialog, compact. */
-export function newDocumentDialog(last: DocSpec, create: (spec: DocSpec) => void) {
-  const form = sizeRows(last);
-  let picked: HTMLElement | null = null;
-  const presets = h('div', { class: 'nd-presets' });
-  let useTemplate = !!PREFS.template;
-  const fill = () => {
-    const mine = (PREFS.docPresets ?? []).map((p) => ({ ...p, group: 'My presets' }));
-    // Inkscape 1.4: the default template comes first and is picked unless you choose a size.
-    let tpl: HTMLElement | null = null;
-    if (PREFS.template) {
-      let info = { w: 0, h: 0, n: 0 };
-      try { const d = JSON.parse(PREFS.template) as { width: number; height: number; nodes: object }; info = { w: d.width, h: d.height, n: Object.keys(d.nodes).length - 1 }; } catch { /* old */ }
-      const card = h('button', { class: `nd-card${useTemplate ? ' on' : ''}`, title: 'File › Save as Default Template' },
-        h('span', { class: 'nd-thumb' }, svgIcon(ICONS.docSetup, 22)), h('b', {}, 'Default template'), h('small', {}, `${info.w} × ${info.h} px${info.n > 0 ? ` · ${info.n} objects` : ''}`));
-      card.onclick = () => { picked?.classList.remove('on'); card.classList.add('on'); picked = card; useTemplate = true; form.setSize(info.w, info.h, 'px'); };
-      card.ondblclick = () => ok();
-      if (useTemplate) picked = card;
-      tpl = h('div', { class: 'nd-group' }, h('h4', {}, 'Template'), h('div', { class: 'nd-grid' }, card));
-    }
-    const all = [...mine, ...DOC_PRESETS.map((p) => ({ ...p, unit: 'px' as Unit }))];
-    const groups = [...new Set(all.map((p) => p.group))];
-    presets.replaceChildren(...(tpl ? [tpl] : []), ...groups.map((g) => h('div', { class: 'nd-group' }, h('h4', {}, g),
-      h('div', { class: 'nd-grid' }, ...all.filter((p) => p.group === g).map((p) => {
-        const k = Math.min(34 / p.w, 26 / p.h), u = p.unit ?? 'px', r = (v: number) => Math.round(toUnit(v, u) * 100) / 100;
-        const card = h('button', { class: 'nd-card', title: `${r(p.w)} × ${r(p.h)} ${u}` },
-          h('span', { class: 'nd-thumb' }, h('i', { style: { width: `${Math.max(4, p.w * k)}px`, height: `${Math.max(4, p.h * k)}px` } })),
-          h('b', {}, p.name), h('small', {}, `${r(p.w)} × ${r(p.h)} ${u}`));
-        card.onclick = () => { picked?.classList.remove('on'); card.classList.add('on'); picked = card; useTemplate = false; form.setSize(p.w, p.h, u); };
-        card.ondblclick = () => ok();
-        if (g === 'My presets') {
-          const del = h('span', { class: 'nd-del', title: 'Delete this preset' }, svgIcon(ICONS.close, 9));
-          del.onclick = (e) => { e.stopPropagation(); setPrefs({ docPresets: (PREFS.docPresets ?? []).filter((x) => x.name !== p.name) }); fill(); };
-          card.append(del);
-        }
-        return card;
-      })))));
-  };
-  fill();
-  const savePreset = () => {
-    const sp = form.read();
-    askText('Save preset', 'Preset name', `${Math.round(toUnit(sp.width, sp.unit ?? 'px') * 100) / 100} × ${Math.round(toUnit(sp.height, sp.unit ?? 'px') * 100) / 100} ${sp.unit}`, (name) => {
-      setPrefs({ docPresets: [...(PREFS.docPresets ?? []).filter((x) => x.name !== name), { name, w: sp.width, h: sp.height, unit: sp.unit ?? 'px' }] });
-      fill();
-    });
-  };
-  const ok = () => { create({ ...form.read(), template: useTemplate }); close(); };
-  const body = h('div', { class: 'nd' }, presets, h('div', { class: 'nd-side form' }, h('h4', {}, 'Preset details'), ...form.rows,
-    h('div', { class: 'row' }, h('button', { class: 'btn small', onclick: savePreset, title: 'Keep this size and unit as one of My presets' }, 'Save preset…')),
-    h('div', { class: 'row end' }, h('button', { class: 'btn', onclick: () => close() }, 'Close'), h('button', { class: 'btn primary', onclick: ok }, 'Create'))));
-  body.addEventListener('keydown', (e) => { if (e.key === 'Enter') ok(); });
-  const close = modal('New Document', body, { wide: true });
-  setTimeout(() => form.name.select(), 30);
-}
-
-/** File › Document Setup: name, artboard size and background of the open document. */
-export function documentSetupDialog(cur: DocSpec, apply: (spec: DocSpec) => void) {
-  const form = sizeRows(cur);
-  const ok = () => { apply(form.read()); close(); };
-  const body = h('div', { class: 'form' }, ...form.rows, h('div', { class: 'row end' }, h('button', { class: 'btn', onclick: () => close() }, 'Cancel'), h('button', { class: 'btn primary', onclick: ok }, 'OK')));
-  body.addEventListener('keydown', (e) => { if (e.key === 'Enter') ok(); });
-  const close = modal('Document Setup', body);
-}
 
 /** A small themed text prompt (instead of the browser's). */
 export function askText(title: string, label: string, value: string, done: (v: string) => void) {

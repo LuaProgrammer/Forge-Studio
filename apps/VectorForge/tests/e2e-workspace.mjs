@@ -33,9 +33,17 @@ const toScreen = (x, y) => W((x, y) => { const p = window.vectorforge.editor.vie
 check('One tab at start', (await W(() => document.querySelectorAll('.doc-tab').length)) === 1);
 await page.click('.doc-new');
 await wait();
-check('+ opens New Document', !!(await page.$('.nd')));
-await W(() => [...document.querySelectorAll('.nd-card')].find((c) => c.textContent.includes('HUD')).click());
-await page.click('.nd .btn.primary');
+check('+ opens New Document', !!(await page.$('.ndx')));
+await W(() => [...document.querySelectorAll('.ndx-tab')].find((c) => c.textContent === 'Roblox').click());
+await W(() => [...document.querySelectorAll('.ndx-card')].find((c) => c.textContent.includes('HUD')).click());
+// Portrait / landscape swaps the size
+await W(() => document.querySelector('.ndx-or[title="Portrait"]').click());
+const swapped = await W(() => [...document.querySelectorAll('.ndx-num input')].slice(0, 2).map((i) => i.value).join('x'));
+check('Portrait button swaps width and height', swapped === '1080x1920', swapped);
+await W(() => document.querySelector('.ndx-or[title="Landscape"]').click());
+await shot('w0-newdoc');
+// Seamless texture preset sets the flag; checked later via the store
+await page.click('.ndx .btn.primary');
 await wait();
 const t2 = await W(() => ({ tabs: document.querySelectorAll('.doc-tab').length, w: window.vectorforge.store.doc.width, h: window.vectorforge.store.doc.height }));
 check('New tab with the preset size', t2.tabs === 2 && t2.w === 1920 && t2.h === 1080, JSON.stringify(t2));
@@ -397,5 +405,22 @@ await page.keyboard.press('Escape');
 // Wheel on a focused number field
 await W(() => { const i = document.querySelector('.al-gap'); i.focus(); i.value = '10'; i.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true, cancelable: true })); });
 check('Wheel steps a focused number field', (await W(() => document.querySelector('.al-gap').value)) === '11');
+
+// Seamless texture document
+await W(() => window.vectorforge.keys.run('file.new'));
+await wait(200);
+await W(() => [...document.querySelectorAll('.ndx-tab')].find((c) => c.textContent === 'Textures').click());
+await W(() => [...document.querySelectorAll('.ndx-card')].find((c) => c.textContent.includes('Seamless 256')).click());
+await W(() => document.querySelector('.ndx .btn.primary').click());
+await wait(200);
+check('Textures preset makes a seamless document', await W(() => { const d = window.vectorforge.store.doc; return d.seamless === true && d.width === 256; }));
+await key('e'); await drag([300, 300], [380, 380]);
+await W(() => { const a = window.vectorforge; a.keys.run('view.zoomPage'); a.keys.run('view.zoomOut'); a.keys.run('view.zoomOut'); });
+await wait(150);
+await shot('w20-seamless');
+await W(() => window.vectorforge.keys.run('file.docProps'));
+await wait(200);
+check('Document Setup uses the same window', await W(() => document.querySelector('.ndx .btn.primary')?.textContent === 'Apply'));
+await page.keyboard.press('Escape');
 check('No page errors', errors.length === 0, errors.join('\n'));
 await browser.close();

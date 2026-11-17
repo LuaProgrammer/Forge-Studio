@@ -22,7 +22,11 @@ export interface Prefs {
   /** Contextual task bar: pinned items in order, rows, and where it was dragged to. */
   taskbar?: TaskbarPrefs;
   /** My presets in the New Document dialog (sizes in px, shown in their unit). */
-  docPresets?: { name: string; w: number; h: number; unit: import('../core/units').Unit }[];
+  docPresets?: { name: string; w: number; h: number; unit: import('../core/units').Unit; seamless?: boolean }[];
+  /** New Document › Recent: the last sizes made. */
+  recentDocs?: { name: string; w: number; h: number; unit: string; seamless?: boolean }[];
+  /** New Document: Advanced Options open. */
+  docAdvanced?: boolean;
   /** Open/closed sections of combined panels. */
   folds?: Record<string, Record<string, boolean>>;
   /** Export window: last settings and the user's own presets. */

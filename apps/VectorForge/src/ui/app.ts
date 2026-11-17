@@ -44,7 +44,8 @@ import { PropertiesPanel } from './panels/properties';
 import { LayersPanel } from './panels/layers';
 import { ColorPanel, GradientPanel, SwatchesPanel } from './panels/color';
 import { AlignPanel, PathfinderPanel, StrokePanel, TransformPanel, TransparencyPanel } from './panels/arrange';
-import { askText, cornerDialog, documentSetupDialog, newDocumentDialog, nineSlicePreview, numericTransformDialog, projectsDialog, shortcutsDialog, sizeDialog, type DocSpec } from './dialogs';
+import { documentDialog } from './docdialog';
+import { askText, cornerDialog, nineSlicePreview, numericTransformDialog, projectsDialog, shortcutsDialog, sizeDialog, type DocSpec } from './dialogs';
 import { preferencesDialog } from './prefs-dialog';
 import { h, toast } from './dom';
 import { evalMath, installSliderGlide, syncRangesSoon } from './mathfield';
@@ -627,21 +628,37 @@ export class App {
   /** File › New and the "+" tab: the New Document dialog, then a new tab. */
   private newDocument() {
     const last = PREFS.lastDoc ?? { width: 512, height: 512, background: { color: '#ffffff', alpha: 0 } };
-    newDocumentDialog({ name: `Untitled-${this.untitled}`, ...last }, (spec) => {
+    documentDialog('new', { name: `Untitled-${this.untitled}`, ...last }, (spec) => {
       setPrefs({ lastDoc: { width: spec.width, height: spec.height, background: spec.background } });
       if (spec.name === `Untitled-${this.untitled}`) this.untitled++;
-      this.docs.open(this.blankDoc(spec));
+      const d = this.blankDoc(spec);
+      if (!spec.template) {
+        d.unit = spec.unit; d.bleed = spec.bleed; d.colorMode = spec.colorMode; d.ppi = spec.ppi; d.seamless = spec.seamless || undefined;
+      }
+      this.docs.open(d);
+      if (spec.unit) this.editor.unit = spec.unit;
+      this.applyPreviewMode(spec.preview);
     });
   }
 
   private documentSetup() {
     const s = this.store, d = s.doc;
-    documentSetupDialog({ name: d.name, width: d.width, height: d.height, background: { ...d.background }, unit: d.unit ?? this.editor.unit }, (spec) => {
+    documentDialog('setup', { name: d.name, width: d.width, height: d.height, background: { ...d.background }, unit: d.unit ?? this.editor.unit, bleed: d.bleed ? { ...d.bleed } : undefined, colorMode: d.colorMode, ppi: d.ppi, seamless: d.seamless, preview: this.editor.outlineMode ? 'outline' : this.editor.showPixelGrid ? 'pixel' : 'default' }, (spec) => {
       d.name = spec.name; d.width = spec.width; d.height = spec.height; d.background = spec.background;
+      d.bleed = spec.bleed; d.colorMode = spec.colorMode; d.ppi = spec.ppi; d.seamless = spec.seamless || undefined;
+      this.applyPreviewMode(spec.preview);
       if (spec.unit) { d.unit = spec.unit; this.editor.unit = spec.unit; }
       s.emit('change'); s.commit('Document setup');
       this.docs.render();
     });
+  }
+
+  /** Preview Mode from the document window: Default, Pixel (pixel grid) or Outline. */
+  private applyPreviewMode(m?: 'default' | 'pixel' | 'outline') {
+    if (!m) return;
+    this.editor.outlineMode = m === 'outline';
+    this.editor.showPixelGrid = m === 'pixel';
+    this.store.emit('change');
   }
 
   /** A starter radial menu on a rounded panel so the canvas isn't empty on first launch. */

@@ -133,6 +133,14 @@ export interface VDocument {
   guidesLocked?: boolean;
   /** Display unit of this document (Inkscape's document units). */
   unit?: import('../units').Unit;
+  /** Illustrator's bleed around the page (px): drawn as a red box, kept out of the page itself. */
+  bleed?: { top: number; right: number; bottom: number; left: number };
+  /** Color mode: CMYK opens the Color panel in CMYK. */
+  colorMode?: 'rgb' | 'cmyk';
+  /** Raster resolution (ppi) used as the default for exports: 96 screen, 150 medium, 300 high. */
+  ppi?: number;
+  /** Inkscape's seamless pattern: the page is shown tiled around itself, so edges can be matched. */
+  seamless?: boolean;
   /** The document grid (View › Grid), drawn over the page and used by Snap to Grid. */
   grid?: DocGrid;
   assets: Record<string, string>; // assetId → data URL (immutable, excluded from history snapshots)

@@ -61,7 +61,14 @@ export class ColorPanel extends Panel {
   private hue = 210;
   private sat = 70;
   private stopIndex: number | null = null;
-  constructor(ed: Editor) { super(ed, 'color'); this.rebuild(); }
+  constructor(ed: Editor) {
+    super(ed, 'color');
+    // A CMYK document (New Document › Color Mode) opens the panel in CMYK.
+    let seen: string | undefined;
+    const cm = () => { const d = ed.store.doc, key = `${d.name}|${d.colorMode}`; if (key === seen) return; seen = key; if (d.colorMode === 'cmyk' && this.mode !== 'cmyk') { this.mode = 'cmyk'; this.rebuild(); } };
+    ed.store.on('load', cm); ed.store.on('change', cm);
+    this.rebuild();
+  }
 
   /** Which color this panel edits: a solid paint, or the selected stop of a gradient. */
   private current(): { color: string; alpha: number } | null {

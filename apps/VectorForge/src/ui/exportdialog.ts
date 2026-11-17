@@ -57,6 +57,8 @@ export function exportDialog(ed: Editor) {
   const saved = PREFS.exportLast as Partial<ExportSettings> | undefined;
   const st: ExportSettings = { ...DEF, unit: (doc.unit as Unit) ?? 'px', bg: doc.background.color, bgAlpha: doc.background.alpha, ...(saved ?? {}) };
   if (!st.rows?.length) st.rows = [{ suffix: '', format: saved?.format ?? 'png', dpi: saved?.dpi ?? 96 }];
+  // The document's raster resolution (New Document › Raster Effects) is the starting DPI.
+  if (doc.ppi && !saved) st.rows[0].dpi = doc.ppi;
   const sel = topLevelSelection(s);
   let tab = lastTab;
   let area: Area = sel.length ? 'selection' : 'page';
