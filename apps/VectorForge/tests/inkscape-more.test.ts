@@ -77,3 +77,38 @@ describe('symbols', () => {
     expect(Object.values(s.doc.nodes).filter((n) => n.type === 'rect').length).toBe(2);
   });
 });
+
+import { nodeGeometry } from '../src/core/geometry/compute';
+import { defaultEffect } from '../src/core/geometry/effects';
+import { bakeNode } from '../src/core/commands';
+import { flattenPath, polygonArea } from '../src/core/geometry/path';
+describe('path effects', () => {
+  const line = () => {
+    const s = new Store();
+    const p = createNode({ type: 'path', d: [{ closed: false, nodes: [{ x: 0, y: 0, ix: 0, iy: 0, ox: 0, oy: 0 }, { x: 200, y: 0, ix: 200, iy: 0, ox: 200, oy: 0 }] }] });
+    s.insert(p, s.insertionParent());
+    return { s, p };
+  };
+  const area = (d: ReturnType<typeof nodeGeometry>) => Math.abs(flattenPath(d!, 0.05).reduce((a, r) => a + polygonArea(r.pts), 0));
+  it('taper and power stroke turn a line into a filled outline', () => {
+    const { s, p } = line();
+    s.update(p.id, { effects: [{ ...defaultEffect('taper', 'a', 2), width: 10, start: 0.25, end: 0.25 }] } as never);
+    const a = area(nodeGeometry(s, p.id));
+    expect(a).toBeGreaterThan(200 * 10 * 0.6);
+    expect(a).toBeLessThan(200 * 10);
+    s.update(p.id, { effects: [{ ...defaultEffect('powerstroke', 'b', 2), width: 10, w0: 1, w1: 1, w2: 1 }] } as never);
+    expect(area(nodeGeometry(s, p.id))).toBeCloseTo(2000, -2);
+  });
+  it('pattern along path stretches another shape along it; Apply bakes it', () => {
+    const { s, p } = line();
+    const r = createNode({ type: 'rect', w: 10, h: 4 });
+    s.insert(r, s.insertionParent());
+    s.update(p.id, { effects: [{ ...defaultEffect('pattern', 'c', 1), source: r.id }] } as never);
+    expect(area(nodeGeometry(s, p.id))).toBeCloseTo(800, -1);
+    s.update(r.id, { h: 8 } as never);
+    expect(area(nodeGeometry(s, p.id))).toBeCloseTo(1600, -1);
+    expect(bakeNode(s, p.id)).toBe(true);
+    expect(s.get(p.id)!.effects).toBeUndefined();
+    expect(area(nodeGeometry(s, p.id))).toBeCloseTo(1600, -1);
+  });
+});

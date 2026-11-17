@@ -737,3 +737,10 @@ body.panel-dragging .dock.top .dock-gap, body.panel-dragging .dock.bottom .dock-
 .sym img { width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
 .sym-ghost { position: fixed; z-index: 99; width: 40px; height: 40px; pointer-events: none; opacity: .8; }
 .symbols .row .btn { flex: none; display: flex; gap: 6px; align-items: center; }
+.effects { display: flex; flex-direction: column; gap: 8px; padding: 8px; }
+.fx-add { flex: none; display: flex; align-items: center; gap: 5px; }
+.fx-card { display: flex; flex-direction: column; gap: 6px; padding: 6px; background: var(--field); border: 1px solid var(--line); border-radius: var(--r); }
+.fx-card.off > :not(.fx-head) { opacity: .45; }
+.fx-head { display: flex; align-items: center; gap: 4px; }
+.fx-up svg { transform: rotate(180deg); }
+.fx-empty { padding: 4px 0; }

@@ -2,7 +2,8 @@ import { DEG, identity, invert, multiply, rectUnion, rotate, transformRect, tran
 import type { Store } from '../model/store';
 import type { PathData, RadialNode, TextNode, VNode } from '../model/types';
 import { engine, type RingSet } from './boolean';
-import { anchor, arcAnchors, ellipseArcPath, ellipsePath, flattenPath, pathBounds, rectPath } from './path';
+import { anchor, arcAnchors, ellipseArcPath, ellipsePath, flattenPath, pathBounds, rectPath, transformPath } from './path';
+import { runEffects } from './effects';
 import { applyLiveCorners, starPath } from './corners';
 import { fitRing } from './fit';
 import type { CornerStyle } from '../model/types';
@@ -24,6 +25,12 @@ const boundsCache = new Map<string, { rev: string | number; r: Rect | null }>();
 export function geomKey(store: Store, id: string): string | number {
   const n = store.get(id);
   if (!n) return -1;
+  const fx = n.effects?.filter((e) => e.on && e.kind === 'pattern' && e.source);
+  if (fx?.length) return `${baseKey(store, id)}|${fx.map((e) => { const o = store.get(e.source!); return o ? `${geomKey(store, e.source!)}:${o.transform.rotation},${o.transform.scaleX},${o.transform.scaleY}` : 'x'; }).join(';')}`;
+  return baseKey(store, id);
+}
+function baseKey(store: Store, id: string): string | number {
+  const n = store.get(id)!;
   if (n.type === 'clone') { const o = store.get(n.ref); return o ? `${n.rev}|c${geomKey(store, n.ref)}` : `${n.rev}|gone`; }
   if (n.type !== 'offset' || !n.source) return n.rev;
   const src = store.get(n.source);
@@ -60,6 +67,12 @@ export function nodeGeometry(store: Store, id: string): PathData | null {
     case 'offset': d = offsetGeometry(store, n); break;
     default: d = null;
   }
+  if (d && n.effects?.some((e) => e.on)) d = runEffects(d, n.effects, (src) => {
+    const o = store.get(src);
+    if (!o || src === id) return null;
+    const g = cloneDepth(src, () => nodeGeometry(store, src));
+    return g ? transformPath(g, [...transformToMatrix({ ...o.transform, x: 0, y: 0 })] as Mat) : null;
+  });
   geomCache.set(id, { rev: key, d });
   return d;
 }

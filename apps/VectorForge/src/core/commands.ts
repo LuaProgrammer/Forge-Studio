@@ -217,6 +217,11 @@ export function ringsToFittedPath(rings: { x: number; y: number }[][]): PathData
 export function bakeNode(store: Store, id: string): boolean {
   const n = store.get(id);
   if (!n) return false;
+  // Path effects: the result becomes the outline (Inkscape's Object to Path).
+  if (n.effects?.some((e) => e.on) && n.type !== 'clone') {
+    const d = nodeGeometry(store, id);
+    if (d) { replaceWithPath(store, id, clonePath(d).map((sp) => ({ closed: sp.closed, nodes: sp.nodes.map(({ r: _r, cs: _c, ...a }) => a) }))); return true; }
+  }
   switch (n.type) {
     case 'rect': {
       // Keep corner radii as editable live corners on the new path.

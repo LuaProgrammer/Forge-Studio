@@ -74,6 +74,8 @@ class Writer {
     const tm = matrixToSVG(m ?? transformToMatrix(n.transform));
     const t = tm ? ` transform="${tm}"` : '';
     const common = `id="${esc(n.id)}"${this.opts.inkscape !== false ? ` inkscape:label="${esc(n.name)}"` : ''}${n.visible ? '' : ' display="none"'}${n.locked && this.opts.inkscape !== false ? ' sodipodi:insensitive="true"' : ''}`;
+    // Path effects: the result, as a plain path.
+    if (n.effects?.some((e) => e.on) && (n.type === 'rect' || n.type === 'ellipse' || n.type === 'star' || n.type === 'path' || n.type === 'offset' || n.type === 'boolean')) return `<path ${common}${t} data-vf-effects="${n.effects.filter((e) => e.on).map((e) => e.kind).join(' ')}" d="${pathToSVG(nodeGeometry(this.store, id) ?? [])}" ${this.style(n.style, true)}/>`;
     switch (n.type) {
       case 'layer': case 'group': {
         const mode = n.type === 'layer' && this.opts.inkscape !== false ? ' inkscape:groupmode="layer"' : '';

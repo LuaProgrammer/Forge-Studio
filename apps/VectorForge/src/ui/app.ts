@@ -15,6 +15,7 @@ import { CalligraphyTool, PaintBucketTool, SprayTool, TweakTool } from '../core/
 import { commandPalette } from './palette';
 import { findDialog } from './finddialog';
 import { SymbolsPanel } from './panels/symbols';
+import { EffectsPanel } from './panels/effects';
 import { objectsToSymbol } from '../core/symbols';
 import { arrangeDialog } from './arrangedialog';
 import { snapshotsDialog, takeSnapshot } from './snapshots';
@@ -157,6 +158,7 @@ export class App {
       transformalign: { title: 'Transform and Align', icon: 'transform', el: this.xfAlign.el },
       pathfinder: { title: 'Pathfinder', icon: 'pathfinder', el: new PathfinderPanel(ed).el },
       symbols: { title: 'Symbols', icon: 'symbols', el: symbols.el },
+      effects: { title: 'Path Effects', icon: 'pathEffects', el: new EffectsPanel(ed).el },
     };
     this.registerActions();
     this.layout();
@@ -313,8 +315,8 @@ export class App {
       A('view.pointSnap', 'Snap to Point', 'View', snapToggle('point', 'Snap to point')),
       A('view.grid', 'Snap to Grid', 'View', snapToggle('grid', 'Snap to grid')),
       A('view.pixelSnap', 'Snap to Pixel', 'View', snapToggle('pixel', 'Snap to pixel')),
-      ...Object.entries({ fillStroke: 'color', layers: 'layers', align: 'align', transform: 'transform', swatches: 'swatches', pathfinder: 'pathfinder', stroke: 'stroke', gradient: 'gradient', symbols: 'symbols' })
-        .map(([k, id]) => A(`panel.${k}`, `${{ color: 'Fill and Stroke', layers: 'Layers', align: 'Align and Distribute', transform: 'Transform', swatches: 'Swatches', pathfinder: 'Pathfinder', stroke: 'Stroke', gradient: 'Gradient', symbols: 'Symbols' }[id]} panel`, 'Window', () => this.openPanel(id))),
+      ...Object.entries({ fillStroke: 'color', layers: 'layers', align: 'align', transform: 'transform', swatches: 'swatches', pathfinder: 'pathfinder', stroke: 'stroke', gradient: 'gradient', symbols: 'symbols', effects: 'effects' })
+        .map(([k, id]) => A(`panel.${k}`, `${{ color: 'Fill and Stroke', layers: 'Layers', align: 'Align and Distribute', transform: 'Transform', swatches: 'Swatches', pathfinder: 'Pathfinder', stroke: 'Stroke', gradient: 'Gradient', symbols: 'Symbols', effects: 'Path Effects' }[id]} panel`, 'Window', () => this.openPanel(id))),
       A('help.shortcuts', 'Keyboard Shortcuts', 'Help', () => shortcutsDialog(this.keys)),
       A('view.palette', 'Command Palette…', 'View', () => commandPalette(this.keys, this.menuIcons())),
       A('file.snapshots', 'Snapshots…', 'File', () => snapshotsDialog(ed)),

@@ -82,6 +82,7 @@ More Inkscape habits: **right-click** the canvas for Inkscape's object menu (Cut
 | Transform | **Rotate** · **Reflect** · **Scale** · **Shear**: click to set the origin, then drag (the object follows live, no preview outline). Alt+click opens exact values with *Copy*, and holding Alt on release transforms a copy. |
 | Cutting | **Eraser** (`[` `]` change its size) · **Scissors** (cut a path at a point) · **Knife** (slice shapes in two) |
 | Builders | **Shape Builder** (drag across regions to merge them, Alt to delete) |
+| Inkscape | **Tweak** (`W`; brush over the selection to move, attract/repel, scale, rotate, push, shrink/grow, roughen, paint or jitter colors; Shift reverses) · **Spray** (`A`; sprays copies, clones or one merged path of the selection, with rotation/scale variation and scatter) · **Calligraphy** (`C`, with Pencil; a nib with width, thinning, angle, fixation, caps, mass and tremor, leaving a filled shape) · **Paint Bucket** (`U`, with Gradient; click inside an area enclosed by shapes to fill it, with threshold, grow/shrink and close gaps; the fill goes behind the outlines). Settings for all four are in the control bar; `[` `]` change the brush width. |
 | Paint | **Gradient** (drag across objects; drag ends and stops on the canvas; double-click the line to add a stop) · **Eyedropper** (copy a look onto the selection, or onto the style for new objects) · **Measure** |
 | Navigate | **Hand** · **Zoom** (click, Shift/Alt+click to zoom out, drag a box) |
 
@@ -93,6 +94,15 @@ Every corner of a rectangle, polygon, star **or any path** can be rounded indepe
 * Double-click a widget to set an exact radius and the corner style: **Round**, **Inverted round** or **Chamfer**.
 * Rectangle radii are per corner in Properties. Paths list their live corners there too, and **Path › Expand Live Corners** bakes them into anchors.
 * Object to Path keeps the corners as live corners on the new path, so they stay editable.
+
+### Clones, symbols, path effects (Inkscape)
+
+* **Clones**: Edit › Clone › *Create Clone* (`Alt+D`) makes a live copy: change the original's shape or style and every clone follows, while each clone has its own position, size and rotation. *Unlink Clone* (`Alt+Shift+D`) makes it a plain copy, *Select Original* (`Shift+D`) jumps back. Deleting an original turns its clones into plain copies. Clones are written to SVG as `<use>`.
+* **Symbols** panel (`Ctrl+Shift+Y`): Object › *Objects to Symbol* (`Ctrl+Alt+Shift+M`) turns the selection into a symbol and leaves a clone in its place. The panel lists this document's symbols and a built-in **Game UI** set (heart, star, coin, gem, shield, lightning, check, close, play, pause, arrow, settings, lock, trophy, key, crosshair). Click one to place it in the middle of the view, or drag it onto the canvas; right-click a document symbol to rename or delete it.
+* **Path Effects** panel (`Ctrl+&`): live effects on paths and shapes, stacked in order: **Power Stroke** (widths at start, middle and end), **Taper Stroke**, **Pattern Along Path** (another object drawn along this one, stretched or repeated), **Bend** and **Roughen**. Stroke effects turn the stroke color into the fill, like Inkscape. The Node tool still edits the original path; *Apply* (or Object to Path) bakes the result.
+* **Markers** (Stroke section): arrow, triangle, dot, square, diamond or bar on the start, the middle nodes and the end of a stroke, sized by the stroke width. Exported as SVG `<marker>`s.
+* **Object › Arrange…**: the selection on a grid (rows × columns, gaps, alignment in each cell) or on a circle / ellipse (radii, start and end angles, optionally turned to follow it), shown live before you press OK.
+* **Edit › Find / Replace…** (`Ctrl+F`): search names, text, IDs, colors and fonts in the document, the current layer or the selection, by type, with exact / case / hidden / locked options. Find selects the matches; Replace all changes them.
 
 ### Extensions (Inkscape's menu)
 
@@ -243,4 +253,5 @@ You can also drop SVG, PNG or `.vforge` files onto the canvas.
   panels by dragging, workspaces, the task bar, snapping options, rotate/skew mode, Cut Path / Split Path / Fracture / Flatten,
   ellipse arcs, the context menu, arranging tools, the Export and 9-slice windows, the command palette, snapshots,
   Preferences search, the Start screen, docks on all sides and moving the Tools panel and control bar.
-* `tests/extensions.test.ts` covers math in fields, offsets, Fill Between Paths, clip groups, Trace Bitmap and CMYK.
+* `tests/extensions.test.ts` covers math in fields, offsets, Fill Between Paths, clip groups, Trace Bitmap and CMYK; `tests/inkscape-more.test.ts` covers clones, symbols, Arrange and path effects.
+* `tests/e2e-tools.mjs` also runs Calligraphy, Paint Bucket, Spray and Tweak once.

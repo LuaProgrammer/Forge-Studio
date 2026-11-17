@@ -75,6 +75,8 @@ interface Base {
   exportScales?: number[];
   /** Color tag (Layers panel), any CSS color. */
   tag?: string;
+  /** Path Effects, applied in order to the node's outline (paths and shapes). */
+  effects?: import('../geometry/effects').PathEffect[];
 }
 
 export interface LayerNode extends Base { type: 'layer'; children: string[]; expanded?: boolean }

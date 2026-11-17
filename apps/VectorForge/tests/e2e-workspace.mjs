@@ -304,5 +304,44 @@ await shot('w11-docks');
 await W(() => window.vectorforge.host.resetWorkspace());
 await wait(150);
 check('Reset puts the bars back', (await W(() => document.querySelector('.bar-wrap.tools').dataset.at + document.querySelector('.bar-wrap.control').dataset.at)) === 'lefttop');
+
+// ── Clones, symbols, path effects, markers, arrange, find ──
+await emptyDoc();
+await W(() => document.activeElement?.blur());
+await key('r'); await drag([300, 300], [380, 360]);
+await key('s');
+await page.keyboard.down('Alt'); await page.keyboard.press('d'); await page.keyboard.up('Alt');
+check('Alt+D makes a clone', (await types()).join() === 'clone');
+await W(() => window.vectorforge.host.open('symbols'));
+await wait(300);
+await W(() => [...document.querySelectorAll('.symbols .sym')].find((b) => b.title === 'Star').dispatchEvent(new PointerEvent('pointerdown', { button: 0, bubbles: true })));
+await W(() => window.dispatchEvent(new PointerEvent('pointerup', {})));
+await wait(150);
+check('Symbols panel places a Game UI symbol', (await types()).join() === 'clone' && (await W(() => (window.vectorforge.store.doc.symbols ?? []).length)) === 1);
+await shot('w12-symbols');
+// A line with a taper and an end arrow
+await key('\\'); await drag([300, 500], [600, 520]);
+await W(() => window.vectorforge.host.open('effects'));
+await wait(300);
+await W(() => document.querySelector('.fx-add').click());
+await wait(100);
+await W(() => [...document.querySelectorAll('.cm .cm-item, .cm button')].find((b) => b.textContent.includes('Taper Stroke')).click());
+await wait(200);
+const fx = await W(() => { const a = window.vectorforge, n = a.store.get(a.store.selection[0]); return { k: n.effects?.[0]?.kind, fill: n.style.fill.type, stroke: n.style.stroke.type }; });
+check('Taper Stroke turns the stroke into a fill', fx.k === 'taper' && fx.fill === 'solid' && fx.stroke === 'none', JSON.stringify(fx));
+await shot('w13-effects');
+// Arrange and Find
+await W(() => { const a = window.vectorforge; a.keys.run('select.all'); a.keys.run('object.arrange'); });
+await wait(200);
+check('Arrange window opens', !!(await page.$('.modal .ar')));
+await shot('w14-arrange');
+await page.keyboard.press('Escape');
+await W(() => window.vectorforge.keys.run('edit.find'));
+await wait(150);
+await page.keyboard.type('Star');
+await page.keyboard.press('Enter');
+await wait(100);
+check('Find selects matches by name', (await W(() => window.vectorforge.store.selection.length)) >= 1);
+await page.keyboard.press('Escape');
 check('No page errors', errors.length === 0, errors.join('\n'));
 await browser.close();

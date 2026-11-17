@@ -49,6 +49,7 @@ let card: HTMLElement | null = null, owner: HTMLElement | null = null, hideT = 0
 function hide() { clearTimeout(showT); hideT = window.setTimeout(() => { card?.remove(); card = null; owner = null; }, 160); }
 function show(btn: HTMLElement) {
   clearTimeout(hideT);
+  if (!btn.isConnected) return; // the panel was redrawn meanwhile
   if (owner === btn && card) return;
   card?.remove(); owner = btn;
   const id = btn.dataset.tool as ToolId, inf = TOOL_INFO[id];
@@ -64,9 +65,13 @@ function show(btn: HTMLElement) {
   card.addEventListener('pointerleave', hide);
   document.body.append(card);
   const r = btn.getBoundingClientRect(), cr = card.getBoundingClientRect();
-  card.style.left = `${r.right + 8}px`;
+  // Beside the button, on whichever side has room (the Tools panel can be on the right).
+  card.style.left = `${r.right + 8 + cr.width > window.innerWidth ? r.left - cr.width - 8 : r.right + 8}px`;
   card.style.top = `${Math.max(6, Math.min(window.innerHeight - cr.height - 6, r.top - 6))}px`;
 }
+// A card whose button was redrawn away never gets its pointerleave: drop it on the next move.
+if (typeof window !== 'undefined') window.addEventListener('pointermove', () => { if (card && owner && !owner.isConnected) { card.remove(); card = null; owner = null; } }, true);
+
 /** Give a tool button its hover card instead of a plain tooltip. */
 export function attachToolCard(btn: HTMLElement) {
   btn.addEventListener('pointerenter', () => { clearTimeout(hideT); clearTimeout(showT); showT = window.setTimeout(() => show(btn), card ? 0 : 380); });
