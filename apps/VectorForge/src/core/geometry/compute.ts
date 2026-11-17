@@ -24,11 +24,20 @@ const boundsCache = new Map<string, { rev: string | number; r: Rect | null }>();
 export function geomKey(store: Store, id: string): string | number {
   const n = store.get(id);
   if (!n) return -1;
+  if (n.type === 'clone') { const o = store.get(n.ref); return o ? `${n.rev}|c${geomKey(store, n.ref)}` : `${n.rev}|gone`; }
   if (n.type !== 'offset' || !n.source) return n.rev;
   const src = store.get(n.source);
   if (!src) return `${n.rev}|gone`;
   const f = (m: Mat) => m.map((v) => v.toFixed(4)).join(',');
   return `${n.rev}|${src.rev}|${f(store.worldMatrix(n.source))}|${f(store.worldMatrix(id))}`;
+}
+
+/** Guards against a clone that (through groups) contains itself. */
+const cloneStack = new Set<string>();
+export function cloneDepth<T>(ref: string, f: () => T): T | null {
+  if (cloneStack.has(ref) || cloneStack.size > 16) return null;
+  cloneStack.add(ref);
+  try { return f(); } finally { cloneStack.delete(ref); }
 }
 
 export function clearGeometryCache() { geomCache.clear(); boundsCache.clear(); }
@@ -84,6 +93,10 @@ export function regionOf(store: Store, id: string, m: Mat, tol = 0.15): RingSet 
       let acc: RingSet = [];
       for (const c of n.children) acc = engine().boolean('union', acc, 1, regionOf(store, c, local, tol), 1);
       return acc;
+    }
+    case 'clone': {
+      const o = store.get(n.ref);
+      return o ? cloneDepth(n.ref, () => regionOf(store, n.ref, multiply(local, invert(transformToMatrix(o.transform))), tol)) ?? [] : [];
     }
     default: return [];
   }
@@ -199,6 +212,7 @@ export function localBounds(store: Store, id: string): Rect | null {
   let r: Rect | null = null;
   switch (n.type) {
     case 'image': r = { x: 0, y: 0, w: n.w, h: n.h }; break;
+    case 'clone': r = cloneDepth(n.ref, () => localBounds(store, n.ref)); break;
     case 'rect': r = { x: 0, y: 0, w: n.w, h: n.h }; break;
     case 'ellipse': r = n.start !== undefined && n.end !== undefined ? pathBounds(nodeGeometry(store, id) ?? []) : { x: 0, y: 0, w: n.w, h: n.h }; break;
     case 'text': { const l = textLayout(n); r = { x: 0, y: 0, w: l.width, h: l.height }; break; }
@@ -284,6 +298,7 @@ export function paintOverflow(s: Store, roots: string[], local = false): number 
     if (n.style.stroke.type !== 'none' && n.style.strokeWidth > 0) {
       const join = n.style.lineJoin === 'miter' ? Math.min(n.style.miterLimit, 4) : 1;
       p = Math.max(p, (n.style.strokeWidth / 2) * join * k);
+      if (n.style.markerStart || n.style.markerMid || n.style.markerEnd) p = Math.max(p, n.style.strokeWidth * (n.style.markerScale ?? 1) * 3.2 * k);
     }
     const bl = Math.max(n.style.blur, n.style.blurY ?? 0);
     if (bl > 0) p = Math.max(p, bl * 3 * k);

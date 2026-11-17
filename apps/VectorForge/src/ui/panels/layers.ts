@@ -10,7 +10,7 @@ import { ICONS } from '../icons';
 
 /** Illustrator's layer colors, by top-level layer order. */
 const LAYER_COLORS = ['#4f80ff', '#ff4f4f', '#4fd34f', '#4fa8ff', '#ff4fff', '#ffcf4f', '#ff9a4f', '#9a4fff', '#4fd3c8', '#c84f7a'];
-const TYPE_NAMES: Record<VNode['type'], string> = { layer: 'Layers', group: 'Groups', path: 'Paths', rect: 'Shapes', ellipse: 'Shapes', star: 'Shapes', image: 'Images', text: 'Text', boolean: 'Compound shapes', radial: 'Radial arrays', offset: 'Offsets' };
+const TYPE_NAMES: Record<VNode['type'], string> = { layer: 'Layers', group: 'Groups', path: 'Paths', rect: 'Shapes', ellipse: 'Shapes', star: 'Shapes', image: 'Images', text: 'Text', boolean: 'Compound shapes', radial: 'Radial arrays', offset: 'Offsets', clone: 'Clones' };
 const THUMB = 22;
 /** Color tags (SurfacePaint): name, color. */
 export const TAGS: [string, string][] = [['Red', '#e5484d'], ['Orange', '#f2994a'], ['Yellow', '#f2c94c'], ['Green', '#46a758'], ['Teal', '#12a594'], ['Blue', '#3e8ef7'], ['Violet', '#8e4ec6'], ['Pink', '#d6409f'], ['Gray', '#8b8d98']];

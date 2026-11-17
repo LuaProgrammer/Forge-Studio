@@ -239,7 +239,7 @@ export class ControlBar extends Panel {
 }
 
 function kindName(n: VNode) {
-  const names: Record<string, string> = { path: 'Path', rect: 'Rectangle', ellipse: 'Ellipse', star: 'Star', image: 'Image', text: 'Type', group: 'Group', layer: 'Layer', boolean: 'Compound Shape', radial: 'Radial Array' };
+  const names: Record<string, string> = { path: 'Path', rect: 'Rectangle', ellipse: 'Ellipse', star: 'Star', image: 'Image', text: 'Type', group: 'Group', layer: 'Layer', boolean: 'Compound Shape', radial: 'Radial Array', clone: 'Clone' };
   if (n.type === 'star' && !n.star) return 'Polygon';
   return names[n.type] ?? n.type;
 }

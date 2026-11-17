@@ -12,6 +12,10 @@ import { traceBitmapDialog } from './tracedialog';
 import { radialDialog } from './radialdialog';
 import { exportDialog } from './exportdialog';
 import { commandPalette } from './palette';
+import { findDialog } from './finddialog';
+import { SymbolsPanel } from './panels/symbols';
+import { objectsToSymbol } from '../core/symbols';
+import { arrangeDialog } from './arrangedialog';
 import { snapshotsDialog, takeSnapshot } from './snapshots';
 import { applyUIScale } from './uiscale';
 import { busy } from './busy';
@@ -136,6 +140,8 @@ export class App {
     const gradient = new GradientPanel(ed);
     gradient.onEditStop = (i) => color.editStop(i);
     const sec = (id: string, title: string, icon: IconName, el: HTMLElement) => ({ id, title, icon, el });
+    const symbols = new SymbolsPanel(ed);
+    symbols.dropAt = (x, y) => { const r = this.canvas.el.getBoundingClientRect(); return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom ? ed.viewport.toWorld({ x: x - r.left, y: y - r.top }) : null; };
     this.fillStroke = new CombinedPanel('fillstroke', [
       sec('color', 'Color', 'color', color.el), sec('swatches', 'Swatches', 'swatches', new SwatchesPanel(ed).el),
       sec('gradient', 'Gradient', 'gradient', gradient.el), sec('stroke', 'Stroke', 'stroke', new StrokePanel(ed).el),
@@ -148,6 +154,7 @@ export class App {
       fillstroke: { title: 'Fill and Stroke', icon: 'color', el: this.fillStroke.el },
       transformalign: { title: 'Transform and Align', icon: 'transform', el: this.xfAlign.el },
       pathfinder: { title: 'Pathfinder', icon: 'pathfinder', el: new PathfinderPanel(ed).el },
+      symbols: { title: 'Symbols', icon: 'symbols', el: symbols.el },
     };
     this.registerActions();
     this.layout();
@@ -218,6 +225,12 @@ export class App {
       A('edit.pasteInPlace', 'Paste in Place', 'Edit', () => this.pasteInternal(true)),
       A('edit.pasteStyle', 'Paste Style', 'Edit', () => this.pasteStyle(), sel),
       A('edit.duplicate', 'Duplicate', 'Edit', () => cmd.duplicate(s), sel),
+      A('edit.clone', 'Create Clone', 'Edit', () => cmd.cloneSelection(s), sel),
+      A('edit.find', 'Find / Replace…', 'Edit', () => findDialog(ed)),
+      A('object.toSymbol', 'Objects to Symbol', 'Object', () => { if (objectsToSymbol(s)) s.commit('Objects to symbol'); }, sel),
+      A('object.arrange', 'Arrange…', 'Object', () => arrangeDialog(ed), () => cmd.topLevelSelection(s).length > 1),
+      A('edit.unlinkClone', 'Unlink Clone', 'Edit', () => cmd.unlinkSelection(s), () => s.selection.some((id) => s.get(id)?.type === 'clone')),
+      A('edit.selectOriginal', 'Select Original', 'Edit', () => cmd.selectOriginal(s), () => s.selection.some((id) => s.get(id)?.type === 'clone')),
       A('edit.repeatTransform', 'Duplicate and Transform', 'Edit', () => this.repeatTransform(), () => sel() && !!ed.lastTransform),
       A('edit.delete', 'Delete', 'Edit', () => cmd.deleteSelection(s), sel),
       A('select.all', 'Select All', 'Select', () => cmd.selectAll(s)),
@@ -298,8 +311,8 @@ export class App {
       A('view.pointSnap', 'Snap to Point', 'View', snapToggle('point', 'Snap to point')),
       A('view.grid', 'Snap to Grid', 'View', snapToggle('grid', 'Snap to grid')),
       A('view.pixelSnap', 'Snap to Pixel', 'View', snapToggle('pixel', 'Snap to pixel')),
-      ...Object.entries({ fillStroke: 'color', layers: 'layers', align: 'align', transform: 'transform', swatches: 'swatches', pathfinder: 'pathfinder', stroke: 'stroke', gradient: 'gradient' })
-        .map(([k, id]) => A(`panel.${k}`, `${{ color: 'Fill and Stroke', layers: 'Layers', align: 'Align and Distribute', transform: 'Transform', swatches: 'Swatches', pathfinder: 'Pathfinder', stroke: 'Stroke', gradient: 'Gradient' }[id]} panel`, 'Window', () => this.openPanel(id))),
+      ...Object.entries({ fillStroke: 'color', layers: 'layers', align: 'align', transform: 'transform', swatches: 'swatches', pathfinder: 'pathfinder', stroke: 'stroke', gradient: 'gradient', symbols: 'symbols' })
+        .map(([k, id]) => A(`panel.${k}`, `${{ color: 'Fill and Stroke', layers: 'Layers', align: 'Align and Distribute', transform: 'Transform', swatches: 'Swatches', pathfinder: 'Pathfinder', stroke: 'Stroke', gradient: 'Gradient', symbols: 'Symbols' }[id]} panel`, 'Window', () => this.openPanel(id))),
       A('help.shortcuts', 'Keyboard Shortcuts', 'Help', () => shortcutsDialog(this.keys)),
       A('view.palette', 'Command Palette…', 'View', () => commandPalette(this.keys, this.menuIcons())),
       A('file.snapshots', 'Snapshots…', 'File', () => snapshotsDialog(ed)),
@@ -320,7 +333,7 @@ export class App {
       'path.splitPath': 'splitPath', 'path.fracture': 'fracture', 'path.flatten': 'flatten', 'path.inset': 'inset', 'path.outset': 'outset', 'path.offset': 'outset',
       'path.simplify': 'simplify', 'path.reverse': 'reverse', 'path.expandCorners': 'roundrect', 'tool.builder': 'builder',
       'path.pf.divide': 'pfDivide', 'path.pf.trim': 'pfTrim', 'path.pf.merge': 'pfMerge', 'path.pf.crop': 'pfCrop', 'path.pf.outline': 'pfOutline', 'path.pf.minusBack': 'pfMinusBack',
-      'file.new': 'newDoc', 'file.open': 'folder', 'file.save': 'download', 'file.import': 'image', 'file.export': 'exportI', 'view.palette': 'search', 'file.snapshots': 'duplicate', 'file.takeSnapshot': 'duplicate', 'help.start': 'home', 'file.exportPNG': 'exportI', 'file.exportSVG': 'exportI', 'file.docProps': 'docSetup', 'file.prefs': 'settings',
+      'file.new': 'newDoc', 'file.open': 'folder', 'file.save': 'download', 'file.import': 'image', 'file.export': 'exportI', 'view.palette': 'search', 'edit.find': 'find', 'object.arrange': 'arrange', 'object.toSymbol': 'symbols', 'edit.clone': 'clone', 'edit.unlinkClone': 'unlink', 'edit.selectOriginal': 'select', 'file.snapshots': 'duplicate', 'file.takeSnapshot': 'duplicate', 'help.start': 'home', 'file.exportPNG': 'exportI', 'file.exportSVG': 'exportI', 'file.docProps': 'docSetup', 'file.prefs': 'settings',
       'edit.undo': 'undo', 'edit.redo': 'redo', 'edit.duplicate': 'duplicate', 'edit.delete': 'trash', 'object.group': 'group', 'object.lock': 'lock', 'object.hide': 'eyeOff',
       'object.flipH': 'flipH', 'object.flipV': 'flipV', 'object.radial': 'radial', 'object.newLayer': 'newLayer', 'object.newSublayer': 'sublayer',
       'object.clipSet': 'clipMask', 'object.maskSet': 'clipMask', 'edit.repeatTransform': 'duplicate',
@@ -337,8 +350,8 @@ export class App {
     const chk = (id: string, check: () => boolean): MenuItem => ({ label: this.keys.actions.get(id)!.label, run: () => this.keys.run(id), check, key: this.keys.label(id) });
     return [
       ['File', ['file.new', 'file.open', 'file.close', null, 'file.save', 'file.saveAs', 'file.download', null, 'file.import', null, 'file.export', 'file.exportPNG', 'file.exportSVG', 'file.exportInkscape', 'file.motion', null, { label: 'Snapshots', sub: ['file.takeSnapshot', 'file.snapshots'] }, null, 'file.docProps', 'file.install']],
-      ['Edit', ['edit.undo', 'edit.redo', null, 'edit.cut', 'edit.copy', 'edit.paste', 'edit.pasteInPlace', 'edit.pasteStyle', 'edit.duplicate', 'edit.repeatTransform', 'edit.delete', null, 'paint.swap', 'paint.default', null, 'file.prefs']],
-      ['Object', ['object.group', 'object.ungroup', null, { label: 'Arrange', sub: ['object.top', 'object.raise', 'object.lower', 'object.bottom'] },
+      ['Edit', ['edit.undo', 'edit.redo', null, 'edit.cut', 'edit.copy', 'edit.paste', 'edit.pasteInPlace', 'edit.pasteStyle', 'edit.duplicate', { label: 'Clone', sub: ['edit.clone', 'edit.unlinkClone', 'edit.selectOriginal'] }, 'edit.repeatTransform', 'edit.delete', null, 'edit.find', null, 'paint.swap', 'paint.default', null, 'file.prefs']],
+      ['Object', ['object.group', 'object.ungroup', null, { label: 'Order', sub: ['object.top', 'object.raise', 'object.lower', 'object.bottom'] }, 'object.arrange', 'object.toSymbol',
         { label: 'Align', sub: ['align.left', 'align.hcenter', 'align.right', null, 'align.top', 'align.vcenter', 'align.bottom'] },
         { label: 'Transform', sub: ['object.rotCW', 'object.rotCCW', 'object.rot90CW', 'object.rot90CCW', 'object.flipH', 'object.flipV', 'object.grow', 'object.shrink'] },
         null, { label: 'Clip', sub: ['object.clipSet', 'object.clipRelease'] }, { label: 'Mask', sub: ['object.maskSet', 'object.maskRelease'] },
@@ -427,7 +440,7 @@ export class App {
     ] : [
       // Inkscape's object menu, in its order; the extras (Arrange, Align, Transform, Path) follow.
       { head: ids.length === 1 && n ? `${n.name}` : `${ids.length} objects` },
-      'edit.cut', 'edit.copy', 'edit.paste', 'edit.duplicate', 'edit.delete', null,
+      'edit.cut', 'edit.copy', 'edit.paste', 'edit.duplicate', n?.type === 'clone' ? { label: 'Clone', icon: 'duplicate', sub: ['edit.unlinkClone', 'edit.selectOriginal', 'edit.clone'] } : 'edit.clone', 'edit.delete', null,
       { label: 'Layers and Objects…', icon: 'layers', run: () => this.openPanel('layers') },
       { label: 'Object Properties…', icon: 'properties', run: () => this.openPanel('properties') },
       { label: 'Fill and Stroke…', icon: 'color', run: () => this.openPanel('color') }, null,
@@ -438,7 +451,7 @@ export class App {
       clipped === 'mask' ? 'object.maskRelease' : 'object.maskSet', null,
       { label: 'Hide Selected Objects', icon: 'eyeOff', run: () => this.keys.run('object.hide') },
       { label: 'Lock Selected Objects', icon: 'lock', run: () => this.keys.run('object.lock') }, null,
-      { label: 'Arrange', icon: 'layers', sub: ['object.top', 'object.raise', 'object.lower', 'object.bottom'] },
+      { label: 'Order', icon: 'layers', sub: ['object.top', 'object.raise', 'object.lower', 'object.bottom'] }, ...(ids.length > 1 ? ['object.arrange'] : []),
       { label: 'Align', icon: 'align', sub: ['align.left', 'align.hcenter', 'align.right', null, 'align.top', 'align.vcenter', 'align.bottom'] },
       { label: 'Transform', icon: 'transform', sub: ['object.flipH', 'object.flipV', null, 'object.rotCW', 'object.rotCCW', 'object.rot90CW', 'object.rot90CCW', null, 'edit.repeatTransform'] },
       { label: 'Path', icon: 'union', sub: ['path.toPath', 'path.strokeToPath', null, 'path.union', 'path.difference', 'path.intersection', 'path.exclusion', 'path.division', 'path.cutPath', null, 'path.combine', 'path.breakApart', 'path.splitPath', 'path.fracture', 'path.flatten', null, 'path.inset', 'path.outset', 'path.simplify', 'path.reverse'] },

@@ -1,7 +1,8 @@
-import { multiply, transformRect, transformToMatrix, type Mat } from '../math/matrix';
+import { invert, multiply, transformRect, transformToMatrix, type Mat } from '../math/matrix';
 import type { Store } from '../model/store';
 import type { BlendMode, TextNode, VNode } from '../model/types';
-import { fontString, geomKey, localBounds, nodeGeometry, radialInstances, textLayout } from '../geometry/compute';
+import { markerD, markerSpots } from '../geometry/markers';
+import { cloneDepth, fontString, geomKey, localBounds, nodeGeometry, radialInstances, textLayout } from '../geometry/compute';
 import { toPath2D, tracePath } from '../geometry/path';
 import { paintStyle } from './paint';
 
@@ -118,6 +119,12 @@ export class Renderer {
       case 'path': case 'rect': case 'star': case 'ellipse': case 'boolean': case 'offset':
         if (inc) this.drawShape(ctx, n, m, opts);
         return;
+      case 'clone': {
+        // The original drawn in the clone's place: its own transform is replaced by the clone's.
+        const o = this.store.get(n.ref);
+        if (o) cloneDepth(n.ref, () => this.drawNode(ctx, n.ref, multiply(m, invert(transformToMatrix(o.transform))), opts, inc));
+        return;
+      }
       case 'image': {
         if (!inc) return;
         ctx.setTransform(...m);
@@ -204,7 +211,26 @@ export class Renderer {
       ctx.setLineDash(st.dash);
       ctx.stroke(p);
       ctx.setLineDash([]);
+      if (st.markerStart || st.markerMid || st.markerEnd) this.drawMarkers(ctx, n, m, stroke);
     }
+  }
+
+  private markerCache = new Map<string, Path2D>();
+  private drawMarkers(ctx: Ctx, n: VNode, m: Mat, paint: string | CanvasGradient | CanvasPattern) {
+    const d = nodeGeometry(this.store, n.id);
+    if (!d) return;
+    const st = n.style, k = st.strokeWidth * (st.markerScale ?? 1);
+    ctx.fillStyle = paint;
+    for (const sp of markerSpots(d)) {
+      const kind = sp.at === 'start' ? st.markerStart : sp.at === 'mid' ? st.markerMid : st.markerEnd;
+      if (!kind) continue;
+      let p = this.markerCache.get(kind);
+      if (!p) { p = new Path2D(markerD(kind)); this.markerCache.set(kind, p); }
+      const c = Math.cos(sp.a) * k, s = Math.sin(sp.a) * k;
+      ctx.setTransform(...multiply(m, [c, s, -s, c, sp.x, sp.y]));
+      ctx.fill(p);
+    }
+    ctx.setTransform(...m);
   }
 
   private drawText(ctx: Ctx, n: TextNode, m: Mat, opts: DrawOptions) {
@@ -262,6 +288,10 @@ export class Renderer {
         ctx.lineWidth = Math.max(n.style.stroke.type !== 'none' ? n.style.strokeWidth : 0, (tolerance * 2) / Math.sqrt(det));
         return ctx.isPointInStroke(p, world.x, world.y);
       }
+      case 'clone': {
+        const o = this.store.get(n.ref);
+        return !!o && !!cloneDepth(n.ref, () => this.hitSubtree(ctx, n.ref, multiply(m, invert(transformToMatrix(o.transform))), world, tolerance));
+      }
       default: {
         const b = localBounds(this.store, id);
         if (!b) return false;
@@ -277,6 +307,7 @@ export class Renderer {
     if (!n || !n.visible) return false;
     const mm = multiply(m, transformToMatrix(n.transform));
     if (n.type === 'group' || n.type === 'layer') return n.children.some((c) => this.hitSubtree(ctx, c, mm, world, tol));
+    if (n.type === 'clone') { const o = this.store.get(n.ref); return !!o && !!cloneDepth(n.ref, () => this.hitSubtree(ctx, n.ref, multiply(mm, invert(transformToMatrix(o.transform))), world, tol)); }
     ctx.setTransform(...mm);
     const p = this.path2D(id);
     if (p) return ctx.isPointInPath(p, world.x, world.y) || ctx.isPointInStroke(p, world.x, world.y);

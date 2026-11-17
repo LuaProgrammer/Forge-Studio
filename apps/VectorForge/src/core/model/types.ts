@@ -39,6 +39,11 @@ export interface Style {
   blur: number;
   /** Vertical blur when it differs from the horizontal one (Inkscape's directional blur). */
   blurY?: number;
+  /** Inkscape's markers on the stroke's start, middle nodes and end; `markerScale` × the stroke width sizes them. */
+  markerStart?: import('../geometry/markers').MarkerKind;
+  markerMid?: import('../geometry/markers').MarkerKind;
+  markerEnd?: import('../geometry/markers').MarkerKind;
+  markerScale?: number;
 }
 
 export interface NineSlice { enabled: boolean; left: number; top: number; right: number; bottom: number }
@@ -94,7 +99,9 @@ export interface RadialNode extends Base { type: 'radial'; params: RadialParams;
  * last known outline as a fallback): the shape grown or shrunk by `distance`, recomputed live.
  */
 export interface OffsetNode extends Base { type: 'offset'; d: PathData; distance: number; source?: string }
-export type VNode = LayerNode | GroupNode | PathNode | RectNode | StarNode | EllipseNode | ImageNode | TextNode | BooleanNode | RadialNode | OffsetNode;
+/** Inkscape's clone (Alt+D): draws its original (`ref`) in its own place; the original's shape and style follow live. */
+export interface CloneNode extends Base { type: 'clone'; ref: string }
+export type VNode = LayerNode | GroupNode | PathNode | RectNode | StarNode | EllipseNode | ImageNode | TextNode | BooleanNode | RadialNode | OffsetNode | CloneNode;
 export type NodeType = VNode['type'];
 export type ContainerNode = LayerNode | GroupNode | BooleanNode | RadialNode;
 
@@ -126,6 +133,8 @@ export interface VDocument {
   grid?: DocGrid;
   assets: Record<string, string>; // assetId → data URL (immutable, excluded from history snapshots)
   swatches?: Swatch[];
+  /** Inkscape's symbols: masters kept outside the layer tree (parent null, not in `root`); placed as clones. */
+  symbols?: { id: string; name: string; key?: string }[];
 }
 
 export interface Swatch { id: string; name: string; paint: Paint }

@@ -149,9 +149,23 @@ export class Store {
     if (n.parent) this.touch(n.parent);
   }
 
+  /** Take a node out of the layer tree but keep it (symbol masters live like this). */
+  stash(id: string) {
+    const n = this.doc.nodes[id];
+    if (!n) return;
+    this.detach(id);
+    n.parent = null;
+    this.worldCache.clear();
+    this.selection = this.selection.filter((s) => s !== id);
+    this.emit('structure');
+  }
+
+  /** Set by commands.ts: clones of something being removed become plain copies. */
+  static beforeRemove: ((store: Store, id: string) => void) | null = null;
   remove(id: string) {
     const n = this.doc.nodes[id];
     if (!n) return;
+    Store.beforeRemove?.(this, id);
     this.detach(id);
     for (const d of this.descendants(id)) delete this.doc.nodes[d];
     delete this.doc.nodes[id];

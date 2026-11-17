@@ -711,3 +711,29 @@ body.panel-dragging .dock.top .dock-gap, body.panel-dragging .dock.bottom .dock-
 .bar-drop-hint.top { left: 0; right: 0; top: 26px; height: 34px; }
 .bar-drop-hint.bottom { left: 0; right: 0; bottom: 22px; height: 34px; }
 .bar-drop-hint.float { display: none; }
+.ar { display: flex; flex-direction: column; gap: 8px; width: 330px; }
+.ar-row { display: flex; align-items: center; gap: 10px; }
+.ar-f { display: flex; align-items: center; gap: 6px; flex: 1; }
+.ar-f > span:first-child, .ar-l { color: var(--muted); font-size: 11px; min-width: 52px; }
+.ar-num { width: 100%; min-width: 0; }
+.fd { width: 360px; gap: 8px; }
+.fd-row { display: flex; align-items: center; gap: 8px; }
+.fd-l { color: var(--muted); font-size: 11px; min-width: 52px; }
+.fd-checks { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.fd .row .btn { flex: none; }
+.mk-btn { display: flex; align-items: center; gap: 2px; height: 22px; padding: 0 4px; background: var(--field); border: 1px solid var(--line); border-radius: var(--r); color: var(--text); flex: none; }
+.mk-btn:hover { border-color: var(--line-2); }
+.mk-pv { display: grid; place-items: center; }
+.mk-pop { position: fixed; z-index: 95; display: grid; grid-template-columns: repeat(4, auto); gap: 2px; padding: 4px; }
+.mk-it { padding: 4px; border-radius: var(--r); color: var(--text); }
+.mk-it:hover { background: var(--hover); }
+.mk-it.on { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
+.symbols { display: flex; flex-direction: column; gap: 6px; padding: 8px; }
+.sym-find { width: 100%; }
+.sym-head { display: flex; justify-content: space-between; color: var(--muted); font-size: 11px; margin-top: 4px; }
+.sym-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); gap: 4px; }
+.sym { aspect-ratio: 1; display: grid; place-items: center; background: var(--field); border: 1px solid var(--line); border-radius: var(--r); padding: 4px; }
+.sym:hover { border-color: var(--accent); }
+.sym img { width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+.sym-ghost { position: fixed; z-index: 99; width: 40px; height: 40px; pointer-events: none; opacity: .8; }
+.symbols .row .btn { flex: none; display: flex; gap: 6px; align-items: center; }

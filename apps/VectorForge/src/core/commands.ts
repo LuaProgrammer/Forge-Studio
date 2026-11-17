@@ -1,5 +1,5 @@
 import { apply, applyVec, invert, matrixToTransform, movePivot, multiply, transformToMatrix, translate, type Mat, type Rect } from './math/matrix';
-import type { Store } from './model/store';
+import { Store } from './model/store';
 import { createNode, uid } from './model/factory';
 import { isContainer, type BooleanOp, type ContainerNode, type PathData, type PathNode, type SubPath, type VNode } from './model/types';
 import { localBounds, nodeGeometry, radialInstances, selectionBounds, worldBounds } from './geometry/compute';
@@ -82,6 +82,56 @@ export function duplicate(store: Store) {
   store.setSelection(out);
   store.commit('Duplicate');
 }
+
+// ───────────── clones (Inkscape) ─────────────
+/** Edit › Clone › Create Clone (Alt+D): a live copy right above each selected object. */
+export function cloneSelection(store: Store) {
+  const ids = byPaintOrder(store, topLevelSelection(store));
+  if (!ids.length) return;
+  const out = ids.map((id) => {
+    const o = store.get(id)!;
+    const c = createNode({ type: 'clone', ref: id, name: `${o.name} (clone)` } as never) as VNode;
+    c.transform = { ...o.transform };
+    store.insert(c, o.parent, indexInParent(store, id) + 1);
+    return c.id;
+  });
+  store.setSelection(out);
+  store.commit('Clone');
+}
+
+/** Replace a clone with a plain copy of its original (in the clone's place). Returns the copy's id. */
+export function unlinkClone(store: Store, id: string): string | null {
+  const c = store.get(id);
+  if (c?.type !== 'clone' || !store.get(c.ref)) return null;
+  const copy = cloneSubtree(store, c.ref, c.parent, indexInParent(store, id));
+  const n = store.get(copy)!;
+  n.transform = { ...c.transform };
+  n.name = c.name.replace(/ \(clone\)$/, '');
+  if (c.style.opacity < 1) n.style = { ...n.style, opacity: n.style.opacity * c.style.opacity };
+  store.changed(copy);
+  store.remove(id);
+  return copy;
+}
+
+/** Edit › Clone › Unlink Clone (Alt+Shift+D). */
+export function unlinkSelection(store: Store) {
+  const out: string[] = [];
+  for (const id of topLevelSelection(store)) out.push(unlinkClone(store, id) ?? id);
+  store.setSelection(out.filter((id) => store.get(id)));
+  store.commit('Unlink clone');
+}
+
+/** Edit › Clone › Select Original (Shift+D). */
+export function selectOriginal(store: Store) {
+  const refs = store.selection.map((id) => store.get(id)).filter((n): n is Extract<VNode, { type: 'clone' }> => n?.type === 'clone').map((n) => n.ref).filter((r) => store.get(r));
+  if (refs.length) store.setSelection([...new Set(refs)]);
+}
+
+/** Deleting an original turns its clones into plain copies first (Inkscape's default). */
+Store.beforeRemove = (store, id) => {
+  const gone = new Set([id, ...store.descendants(id)]);
+  for (const n of Object.values(store.doc.nodes)) if (n.type === 'clone' && gone.has(n.ref) && !gone.has(n.id)) unlinkClone(store, n.id);
+};
 
 export function deleteSelection(store: Store) {
   const ids = topLevelSelection(store);
@@ -220,6 +270,7 @@ export function bakeNode(store: Store, id: string): boolean {
       for (const c of [...n.children]) any = bakeNode(store, c) || any;
       return any;
     }
+    case 'clone': { const c = unlinkClone(store, id); return c ? (bakeNode(store, c), true) : false; }
     default: return false;
   }
 }

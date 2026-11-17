@@ -9,7 +9,9 @@ import { h, svgIcon } from '../dom';
 import { ICONS, type IconName } from '../icons';
 import { activeStyle, Panel, setStyle } from '../widgets';
 
-/** Stroke panel (Ctrl+F10): weight, caps, corners, miter limit, dashes, stroke to path. */
+import { MARKERS, markerD, type MarkerKind } from '../../core/geometry/markers';
+
+/** Stroke panel (Ctrl+F10): weight, caps, corners, miter limit, dashes, markers, stroke to path. */
 export class StrokePanel extends Panel {
   constructor(ed: Editor) { super(ed, 'stroke'); this.rebuild(); }
   build() {
@@ -40,8 +42,32 @@ export class StrokePanel extends Panel {
         this.num('Limit', () => st().miterLimit, (v, f) => set({ miterLimit: Math.max(1, v) }, f, 'Miter limit'), { min: 1, step: 0.5, title: 'Miter limit' })),
       this.check('Dashed line', () => st().dash.length > 0, (v) => { set({ dash: v ? [6, 4] : [] }, true, 'Dashes'); this.schedule(); }),
       dashed ? h('div', { class: 'dash-grid' }, ...dashFields) : null as unknown as HTMLElement,
+      this.row(h('span', { class: 'row-label' }, 'Markers'), this.markerPick('markerStart', 'Start'), this.markerPick('markerMid', 'Middle nodes'), this.markerPick('markerEnd', 'End')),
+      st().markerStart || st().markerMid || st().markerEnd ? this.row(this.num('Marker size', () => (st().markerScale ?? 1) * 100, (v, f) => set({ markerScale: Math.max(0.1, v / 100) }, f, 'Marker size'), { min: 10, step: 10, suffix: '%' })) : null as unknown as HTMLElement,
       this.row(this.btn('Stroke to path', () => strokeToPath(ed.store), '', 'Ctrl+Alt+C — the stroke becomes a filled shape'), this.btn('Outline object', () => pathfinder(ed.store, 'outline'))),
     );
+  }
+
+  /** A marker picker: the current shape drawn on a little line; click for the choices. */
+  private markerPick(k: 'markerStart' | 'markerMid' | 'markerEnd', title: string) {
+    const ed = this.ed, cur = activeStyle(ed)[k];
+    const pv = (kind: MarkerKind | undefined) => {
+      const flip = k === 'markerStart';
+      const svg = `<svg viewBox="0 0 30 14" width="30" height="14"><path d="M${flip ? 9 : 2} 7H${flip ? 28 : 21}" stroke="currentColor" stroke-width="1.6" opacity=".55"/>${kind ? `<path d="${markerD(kind)}" transform="translate(${flip ? 8 : 22} 7) scale(${flip ? -1.6 : 1.6} 1.6)" fill="currentColor"/>` : ''}</svg>`;
+      const el = h('span', { class: 'mk-pv' }); el.innerHTML = svg; return el;
+    };
+    const b = h('button', { class: 'mk-btn', title: `${title} marker` }, pv(cur), svgIcon(ICONS.chevronDown, 9));
+    b.onclick = () => {
+      const r = b.getBoundingClientRect();
+      const pop = h('div', { class: 'cm mk-pop', style: { left: `${r.left}px`, top: `${r.bottom + 2}px` } }, ...[undefined, ...MARKERS.map((m) => m[0])].map((kind) => {
+        const it = h('button', { class: `mk-it${kind === cur ? ' on' : ''}`, title: kind ? MARKERS.find((m) => m[0] === kind)![1] : 'None' }, pv(kind));
+        it.onclick = () => { pop.remove(); setStyle(ed, { [k]: kind } as never, 'Marker'); this.schedule(); };
+        return it;
+      }));
+      document.body.append(pop);
+      setTimeout(() => document.addEventListener('pointerdown', (e) => { if (!pop.contains(e.target as Node)) pop.remove(); }, { once: true }));
+    };
+    return b;
   }
 }
 

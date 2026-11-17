@@ -50,7 +50,7 @@ export function createNode<T extends VNode['type']>(init: Init<T>): Extract<VNod
     visible: true,
     locked: false,
     transform: defaultTransform(),
-    style: init.type === 'layer' || init.type === 'group' || init.type === 'radial' && (init as { params?: RadialParams }).params?.mode === 'clone' ? containerStyle() : defaultStyle(),
+    style: init.type === 'layer' || init.type === 'group' || init.type === 'clone' || init.type === 'radial' && (init as { params?: RadialParams }).params?.mode === 'clone' ? containerStyle() : defaultStyle(),
     rev: nextRev(),
   };
   const extra: Record<string, unknown> = {};
@@ -70,7 +70,7 @@ export function createNode<T extends VNode['type']>(init: Init<T>): Extract<VNod
 }
 
 const names: Record<string, string> = {
-  layer: 'Layer', group: 'Group', path: 'Path', rect: 'Rectangle', star: 'Star', ellipse: 'Ellipse', image: 'Image', text: 'Text', boolean: 'Boolean', radial: 'Radial Array', offset: 'Offset',
+  layer: 'Layer', group: 'Group', path: 'Path', rect: 'Rectangle', star: 'Star', ellipse: 'Ellipse', image: 'Image', text: 'Text', boolean: 'Boolean', radial: 'Radial Array', offset: 'Offset', clone: 'Clone',
 };
 export const defaultName = (t: string) => names[t] ?? t;
 

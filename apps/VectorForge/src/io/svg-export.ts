@@ -1,4 +1,5 @@
-import { matrixToSVG, transformToMatrix, translate, type Mat, type Rect } from '../core/math/matrix';
+import { markerD } from '../core/geometry/markers';
+import { invert, matrixToSVG, multiply, transformToMatrix, translate, type Mat, type Rect } from '../core/math/matrix';
 import type { Store } from '../core/model/store';
 import type { Paint, Style } from '../core/model/types';
 import { nodeGeometry, radialInstances, selectionBounds, textLayout } from '../core/geometry/compute';
@@ -40,6 +41,14 @@ class Writer {
       a.push(this.paint(s.stroke, 'stroke'));
       if (s.stroke.type !== 'none') {
         a.push(`stroke-width="${n6(s.strokeWidth)}"`);
+        // Markers: one <marker> per shape and color, in stroke-width units like Inkscape's.
+        for (const [k, at] of [[s.markerStart, 'start'], [s.markerMid, 'mid'], [s.markerEnd, 'end']] as const) {
+          if (!k) continue;
+          const col = s.stroke.type === 'solid' ? s.stroke.color : s.stroke.stops[0].color;
+          const sc = s.markerScale ?? 1, mid = `vfm-${k}-${col.slice(1)}-${String(sc).replace('.', '_')}${at === 'start' ? '-s' : ''}`;
+          if (!this.defs.some((d) => d.includes(`id="${mid}"`))) this.defs.push(`<marker id="${mid}" markerUnits="strokeWidth" orient="${at === 'start' ? 'auto-start-reverse' : 'auto'}" markerWidth="${n6(8 * sc)}" markerHeight="${n6(8 * sc)}" viewBox="-4 -4 8 8" refX="0" refY="0" style="overflow:visible"><path d="${markerD(k)}" transform="scale(${n6(sc)})" fill="${col}"/></marker>`);
+          a.push(`marker-${at}="url(#${mid})"`);
+        }
         if (s.lineCap !== 'butt') a.push(`stroke-linecap="${s.lineCap}"`);
         if (s.lineJoin !== 'miter') a.push(`stroke-linejoin="${s.lineJoin}"`);
         if (s.miterLimit !== 4) a.push(`stroke-miterlimit="${n6(s.miterLimit)}"`);
@@ -98,6 +107,15 @@ class Writer {
         if (n.params.mode === 'wedge') return `<path ${common}${t} data-vf-radial="wedge" d="${pathToSVG(nodeGeometry(this.store, id) ?? [])}" ${this.style(n.style, true)}/>`;
         const inst = radialInstances(this.store, n).map((im) => `<g transform="${matrixToSVG(im) || 'translate(0,0)'}">${n.children.map((c) => this.node(c)).join('')}</g>`).join('');
         return `<g ${common}${t} data-vf-radial="clone" ${this.style(n.style, false)}>${inst}</g>`;
+      }
+      case 'clone': {
+        const o = this.store.get(n.ref);
+        if (!o) return '';
+        // A whole document: Inkscape's <use> (its transform = the clone's, minus the original's). Exporting a selection:
+        // the original's content inline, since it may not be in the file.
+        const local = m ?? transformToMatrix(n.transform);
+        if (!this.opts.ids?.length) return `<use ${common} xlink:href="#${esc(n.ref)}" transform="${matrixToSVG(multiply(local, invert(transformToMatrix(o.transform)))) || 'translate(0,0)'}" ${this.style(n.style, false)}/>`;
+        return `<g ${common}${t} ${this.style(n.style, false)}>${this.node(n.ref, [1, 0, 0, 1, 0, 0])}</g>`;
       }
       case 'image': {
         const src = this.store.doc.assets[n.asset] ?? '';
