@@ -234,12 +234,12 @@ check('Reset tools panel', (await W(() => document.querySelectorAll('.tb-grid .t
 // Export window
 await W(() => window.vectorforge.keys.run('file.export'));
 await wait(200);
-check('Export window opens', !!(await page.$('.modal .xp')) && (await W(() => document.querySelector('.modal .xp').textContent)).includes('Batch'));
+check('Export window opens', !!(await page.$('.modal .xp2')) && (await W(() => document.querySelector('.modal .xp2').textContent)).includes('Batch Export'));
 await shot('w5-export');
 await page.keyboard.press('Escape');
 // 9-slice window
 await W(() => { const a = window.vectorforge; a.keys.run('select.all'); });
-await W((id) => { const a = window.vectorforge; a.store.setSelection([id]); a.props.onSlicePreview(id); }, ell.id);
+await W((id) => { const a = window.vectorforge; a.store.setSelection([id]); a.keys.run('ext.nineSlice'); }, ell.id);
 await wait(400);
 check('9-slice window opens', !!(await page.$('.modal .ns-src')));
 await shot('w6-nineslice');

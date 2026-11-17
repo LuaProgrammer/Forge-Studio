@@ -1,7 +1,7 @@
 import type { Editor } from '../core/editor';
 import { localBounds } from '../core/geometry/compute';
 import { deleteProject, listProjects, type ProjectEntry } from '../io/project';
-import { h, svgIcon } from './dom';
+import { h, svgIcon, toast } from './dom';
 import { ICONS } from './icons';
 import { evalMath } from './mathfield';
 import { fromUnit, toUnit, UNIT_LIST, type Unit } from '../core/units';
@@ -10,7 +10,7 @@ const nv = (i: HTMLInputElement) => evalMath(i.value) ?? NaN;
 import { keysFor, type Keymap } from './keymap';
 import { PREFS, setPrefs } from './prefs';
 
-export function modal(title: string, body: HTMLElement, opts: { wide?: boolean; onClose?: () => void } = {}) {
+export function modal(title: string, body: HTMLElement, opts: { wide?: boolean; onClose?: () => void; resizable?: boolean } = {}) {
   const close = () => { back.remove(); window.removeEventListener('keydown', esc, true); opts.onClose?.(); };
   const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
   const box = h('div', { class: `modal${opts.wide ? ' wide' : ''}` },
@@ -35,6 +35,25 @@ export function modal(title: string, body: HTMLElement, opts: { wide?: boolean; 
     head.addEventListener('pointermove', mv);
     head.addEventListener('pointerup', up);
   });
+  // Every window can be resized from its corner (or edges); it keeps that size while open.
+  const rz = h('div', { class: 'modal-rz', title: 'Drag to resize' });
+  rz.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault(); e.stopPropagation();
+    rz.setPointerCapture(e.pointerId);
+    const r = box.getBoundingClientRect(), x0 = e.clientX, y0 = e.clientY;
+    box.classList.add('sized');
+    box.style.maxHeight = 'none';
+    const mv = (ev: PointerEvent) => {
+      // The box is centered, so it grows both ways: double the pointer travel keeps the corner under the pointer.
+      box.style.width = `${Math.max(260, Math.min(window.innerWidth - 16, r.width + (ev.clientX - x0) * 2))}px`;
+      box.style.height = `${Math.max(140, Math.min(window.innerHeight - 16, r.height + (ev.clientY - y0) * 2))}px`;
+    };
+    const up = () => { rz.removeEventListener('pointermove', mv); rz.removeEventListener('pointerup', up); };
+    rz.addEventListener('pointermove', mv);
+    rz.addEventListener('pointerup', up);
+  });
+  box.append(rz);
   document.body.append(back);
   window.addEventListener('keydown', esc, true);
   return close;
@@ -169,6 +188,13 @@ export async function nineSlicePreview(ed: Editor, id: string) {
       h('div', { class: 'ns-col2' }, h('div', { class: 'ns-cap' }, 'Stretched — drag the corner'), h('div', { class: 'ns-resbox' }, resC))),
     h('div', { class: 'slider-row' }, h('label', {}, 'Width'), wIn, h('label', {}, 'Height'), hIn, info),
     h('div', { class: 'row' }, h('span', { class: 'ns-cap' }, 'Background'), bgBtns, h('span', { style: { flex: '1' } }),
+      h('button', { class: 'btn', title: 'Copy the Roblox ScaleType and SliceCenter for an ImageLabel', onclick: async () => {
+        clampSl();
+        const w = Math.round(b.w + padL + padR), hh = Math.round(b.h + padT + padB);
+        const lua = `ScaleType = Enum.ScaleType.Slice\nSliceCenter = Rect.new(${Math.round(sl.left + padL)}, ${Math.round(sl.top + padT)}, ${w - Math.round(sl.right + padR)}, ${hh - Math.round(sl.bottom + padB)})`;
+        try { await navigator.clipboard.writeText(lua); toast('SliceCenter copied'); } catch { toast(lua); }
+      } }, 'Copy SliceCenter'),
+      ...(n.slice?.enabled ? [h('button', { class: 'btn', onclick: () => { s.update(id, { slice: undefined }); s.commit('Remove 9-slice'); close(); } }, 'Remove')] : []),
       h('button', { class: 'btn', onclick: () => close() }, 'Cancel'),
       h('button', { class: 'btn primary', onclick: () => { clampSl(); s.update(id, { slice: { ...sl } }); s.commit('9-slice'); close(); } }, 'OK'))), { wide: true });
   draw();
@@ -260,7 +286,7 @@ export function sizeDialog(title: string, done: (w: number, h: number) => void) 
   setTimeout(() => w.inp.select(), 30);
 }
 
-export interface DocSpec { name: string; width: number; height: number; background: { color: string; alpha: number }; unit?: Unit }
+export interface DocSpec { name: string; width: number; height: number; background: { color: string; alpha: number }; unit?: Unit; /** Start from the default template (File › Save as Default Template). */ template?: boolean }
 
 /** Document size presets for the New Document dialog (Roblox UI sizes first). */
 export const DOC_PRESETS: { group: string; name: string; w: number; h: number }[] = [
@@ -328,17 +354,30 @@ export function newDocumentDialog(last: DocSpec, create: (spec: DocSpec) => void
   const form = sizeRows(last);
   let picked: HTMLElement | null = null;
   const presets = h('div', { class: 'nd-presets' });
+  let useTemplate = !!PREFS.template;
   const fill = () => {
     const mine = (PREFS.docPresets ?? []).map((p) => ({ ...p, group: 'My presets' }));
+    // Inkscape 1.4: the default template comes first and is picked unless you choose a size.
+    let tpl: HTMLElement | null = null;
+    if (PREFS.template) {
+      let info = { w: 0, h: 0, n: 0 };
+      try { const d = JSON.parse(PREFS.template) as { width: number; height: number; nodes: object }; info = { w: d.width, h: d.height, n: Object.keys(d.nodes).length - 1 }; } catch { /* old */ }
+      const card = h('button', { class: `nd-card${useTemplate ? ' on' : ''}`, title: 'File › Save as Default Template' },
+        h('span', { class: 'nd-thumb' }, svgIcon(ICONS.docSetup, 22)), h('b', {}, 'Default template'), h('small', {}, `${info.w} × ${info.h} px${info.n > 0 ? ` · ${info.n} objects` : ''}`));
+      card.onclick = () => { picked?.classList.remove('on'); card.classList.add('on'); picked = card; useTemplate = true; form.setSize(info.w, info.h, 'px'); };
+      card.ondblclick = () => ok();
+      if (useTemplate) picked = card;
+      tpl = h('div', { class: 'nd-group' }, h('h4', {}, 'Template'), h('div', { class: 'nd-grid' }, card));
+    }
     const all = [...mine, ...DOC_PRESETS.map((p) => ({ ...p, unit: 'px' as Unit }))];
     const groups = [...new Set(all.map((p) => p.group))];
-    presets.replaceChildren(...groups.map((g) => h('div', { class: 'nd-group' }, h('h4', {}, g),
+    presets.replaceChildren(...(tpl ? [tpl] : []), ...groups.map((g) => h('div', { class: 'nd-group' }, h('h4', {}, g),
       h('div', { class: 'nd-grid' }, ...all.filter((p) => p.group === g).map((p) => {
         const k = Math.min(34 / p.w, 26 / p.h), u = p.unit ?? 'px', r = (v: number) => Math.round(toUnit(v, u) * 100) / 100;
         const card = h('button', { class: 'nd-card', title: `${r(p.w)} × ${r(p.h)} ${u}` },
           h('span', { class: 'nd-thumb' }, h('i', { style: { width: `${Math.max(4, p.w * k)}px`, height: `${Math.max(4, p.h * k)}px` } })),
           h('b', {}, p.name), h('small', {}, `${r(p.w)} × ${r(p.h)} ${u}`));
-        card.onclick = () => { picked?.classList.remove('on'); card.classList.add('on'); picked = card; form.setSize(p.w, p.h, u); };
+        card.onclick = () => { picked?.classList.remove('on'); card.classList.add('on'); picked = card; useTemplate = false; form.setSize(p.w, p.h, u); };
         card.ondblclick = () => ok();
         if (g === 'My presets') {
           const del = h('span', { class: 'nd-del', title: 'Delete this preset' }, svgIcon(ICONS.close, 9));
@@ -356,7 +395,7 @@ export function newDocumentDialog(last: DocSpec, create: (spec: DocSpec) => void
       fill();
     });
   };
-  const ok = () => { create(form.read()); close(); };
+  const ok = () => { create({ ...form.read(), template: useTemplate }); close(); };
   const body = h('div', { class: 'nd' }, presets, h('div', { class: 'nd-side form' }, h('h4', {}, 'Preset details'), ...form.rows,
     h('div', { class: 'row' }, h('button', { class: 'btn small', onclick: savePreset, title: 'Keep this size and unit as one of My presets' }, 'Save preset…')),
     h('div', { class: 'row end' }, h('button', { class: 'btn', onclick: () => close() }, 'Close'), h('button', { class: 'btn primary', onclick: ok }, 'Create'))));

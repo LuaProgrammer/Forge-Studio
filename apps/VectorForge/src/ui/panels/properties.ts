@@ -1,11 +1,12 @@
 import { movePivot } from '../../core/math/matrix';
 import type { Editor } from '../../core/editor';
 import type { BooleanOp, CornerStyle, ImageNode, PathNode, RadialNode, RadialParams, RectNode, StarNode, TextNode, VNode } from '../../core/model/types';
-import { localBounds, paintOverflow, selectionBounds, worldBounds } from '../../core/geometry/compute';
+import { localBounds, selectionBounds, worldBounds } from '../../core/geometry/compute';
 import { align, bakeSelection, createBoolean, distribute, flip, releaseClip, setPivotRelative, translateWorld, type AlignMode } from '../../core/commands';
 import { hasLiveCorners } from '../../core/geometry/corners';
 import { paintPreview } from '../../core/renderer/paint';
-import { h, svgIcon, toast } from '../dom';
+import { fontButton } from '../fontpicker';
+import { h, svgIcon } from '../dom';
 import { ICONS, type IconName } from '../icons';
 import { activeStyle, getPaint, Panel, setPaint, setStyle } from '../widgets';
 
@@ -45,7 +46,6 @@ export class PropertiesPanel extends Panel {
     this.appearanceSection();
     if (nodes.length >= 2) this.booleanSection(null);
     this.alignSection();
-    if (nodes.length === 1 && n.type !== 'layer') this.sliceSection(n);
     this.exportSection(this.ids);
   }
 
@@ -179,14 +179,10 @@ export class PropertiesPanel extends Panel {
     ta.addEventListener('change', () => set({ text: ta.value }, true));
     ta.addEventListener('keydown', (e) => e.stopPropagation());
     this.bindings.push({ el: ta, get: () => get().text });
-    const fam = h('input', { type: 'text', list: 'vf-fonts', value: n.fontFamily });
-    fam.addEventListener('change', () => set({ fontFamily: fam.value }, true));
-    fam.addEventListener('keydown', (e) => e.stopPropagation());
-    this.bindings.push({ el: fam, get: () => get().fontFamily });
-    const fonts = h('datalist', { id: 'vf-fonts' }, ...['Inter, system-ui, sans-serif', 'Gotham, Montserrat, sans-serif', 'Arial, sans-serif', 'Georgia, serif', 'Impact, sans-serif', 'monospace', 'Fredoka One, cursive', 'Luckiest Guy, cursive'].map((f) => h('option', { value: f })));
+    const fam = fontButton(() => get().fontFamily, (f) => set({ fontFamily: `"${f}", sans-serif` }, true));
     this.sub('Character',
       ta,
-      h('div', { class: 'field wide' }, h('label', {}, 'Font'), fam, fonts),
+      h('div', { class: 'field wide' }, h('label', {}, 'Font'), fam),
       this.row(this.num('Size', () => get().fontSize, (v, f) => set({ fontSize: Math.max(1, v) }, f), { min: 1, suffix: 'px' }),
         this.select('', [['300', 'Light'], ['400', 'Regular'], ['500', 'Medium'], ['600', 'Semibold'], ['700', 'Bold'], ['800', 'Extra Bold'], ['900', 'Black']], () => String(get().fontWeight) as '400', (v) => set({ fontWeight: +v }, true), false)),
       this.row(this.num('↕', () => get().lineHeight, (v, f) => set({ lineHeight: v }, f), { step: 0.05, title: 'Line height' }), this.num('↔', () => get().letterSpacing, (v, f) => set({ letterSpacing: v }, f), { step: 0.5, title: 'Tracking' })),
@@ -273,25 +269,6 @@ export class PropertiesPanel extends Panel {
         this.iconBtn('distH', 'Distribute horizontally', () => distribute(s, 'x')), this.iconBtn('distV', 'Distribute vertically', () => distribute(s, 'y'))),
       this.ids.length === 1 ? this.hint('One object aligns to the artboard.') : null,
     );
-  }
-
-  private sliceSection(n: VNode) {
-    const s = this.ed.store;
-    const sl = () => s.get(n.id)!.slice ?? { enabled: false, left: 0, top: 0, right: 0, bottom: 0 };
-    const on = !!s.get(n.id)!.slice?.enabled;
-    const body: (HTMLElement | null)[] = [this.row(this.btn('9-slice…', () => this.onSlicePreview(n.id), 'primary', 'Set the stretch limits and preview the result'),
-      on ? this.btn('Remove', () => { s.update(n.id, { slice: undefined }); this.commit('Remove 9-slice'); }, '', 'Remove the 9-slice limits') : null)];
-    if (on) body.push(
-      this.hint(`L ${sl().left} · T ${sl().top} · R ${sl().right} · B ${sl().bottom} px`),
-      this.row(this.btn('Copy SliceCenter', async () => {
-        const b = localBounds(s, n.id); if (!b) return;
-        const pad = paintOverflow(s, [n.id], true);
-        const v = sl(), w = Math.round(b.w) + pad * 2, hh = Math.round(b.h) + pad * 2;
-        const lua = `ScaleType = Enum.ScaleType.Slice\nSliceCenter = Rect.new(${Math.round(v.left) + pad}, ${Math.round(v.top) + pad}, ${w - Math.round(v.right) - pad}, ${hh - Math.round(v.bottom) - pad})`;
-        try { await navigator.clipboard.writeText(lua); toast('SliceCenter copied'); } catch { toast(lua); }
-      }, '', 'Copy the Roblox ScaleType and SliceCenter for an ImageLabel')),
-    );
-    this.sub('Roblox', ...body);
   }
 
   exportSection(ids?: string[]) {

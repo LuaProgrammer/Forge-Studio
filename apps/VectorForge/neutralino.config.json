@@ -14,7 +14,13 @@
   },
   "nativeAllowList": [
     "window.*",
-    "app.exit"
+    "app.exit",
+    "os.showSaveDialog",
+    "os.showOpenDialog",
+    "os.showFolderDialog",
+    "os.getPath",
+    "os.getEnv",
+    "filesystem.*"
   ],
   "globalVariables": {},
   "modes": {
@@ -29,7 +35,7 @@
       "alwaysOnTop": false,
       "icon": "/dist/icons/icon-512.png",
       "enableInspector": false,
-      "borderless": true,
+      "borderless": false,
       "maximize": true,
       "hidden": false,
       "resizable": true,

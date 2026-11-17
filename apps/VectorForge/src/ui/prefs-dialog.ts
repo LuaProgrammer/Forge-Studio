@@ -7,6 +7,7 @@ import { PREFS, setPrefs } from './prefs';
 import { allThemes, themeSwatch, type Theme } from './theme';
 import { uid } from '../core/model/factory';
 import { applyUIScale } from './uiscale';
+import { pickFolder } from '../io/files';
 
 /** Edit › Preferences (Ctrl+Shift+P in the Inkscape keys, Ctrl+K in Illustrator's). */
 type Tab = 'interface' | 'keyboard' | 'editing' | 'files';
@@ -58,8 +59,14 @@ export function preferencesDialog(keys: Keymap, onChange: () => void, tab: Tab =
 function filesPane(): HTMLElement[] {
   const st = h('input', { type: 'checkbox' }); st.checked = PREFS.startScreen !== false;
   st.onchange = () => setPrefs({ startScreen: st.checked });
+  const where = h('span', { class: 'pf-path' }, PREFS.defaultFolder ?? 'Documents');
+  const browse = h('button', { class: 'btn small', onclick: async () => { const f = await pickFolder('Default folder for saving and exporting', PREFS.defaultFolder); if (f) { setPrefs({ defaultFolder: f.path }); where.textContent = f.path; } } }, 'Browse…');
+  const reset = h('button', { class: 'btn small', onclick: () => { setPrefs({ defaultFolder: undefined }); where.textContent = 'Documents'; } }, 'Reset');
   return [
     h('h3', {}, 'Files'),
+    h('div', { class: 'prow' }, h('label', {}, 'Default folder'), where, browse, reset),
+    h('p', { class: 'hint' }, 'Save As, Open and Export start here (a document that has been saved exports next to itself). In a browser the folder is remembered until you close the page.'),
+    h('div', { class: 'prow' }, h('label', {}, 'Default template'), h('span', { class: 'pf-path' }, PREFS.template ? 'Yours (File › Template)' : 'Empty document')),
     h('label', { class: 'check' }, st, h('span', {}, 'Show the Start screen when the app opens')),
     rowSlider('Snapshots kept', 1, 12, 1, () => PREFS.snapshots ?? 6, (v) => setPrefs({ snapshots: v }), (v) => `${v} per document`),
   ];

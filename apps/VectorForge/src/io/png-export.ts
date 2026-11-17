@@ -53,12 +53,13 @@ export function renderRaster(ed: Editor, o: RasterOptions): { canvas: HTMLCanvas
   return { canvas, pixels: img.data, width: W, height: H, origin: r };
 }
 
-export async function exportPNG(ed: Editor, opts: { ids?: string[]; scales: number[]; bleed: boolean; name?: string }) {
+export async function exportPNG(ed: Editor, opts: { ids?: string[]; scales: number[]; bleed: boolean; name?: string; write?: (name: string, blob: Blob) => Promise<unknown> }) {
   const base = safeName(opts.name ?? ed.store.doc.name);
   for (const sc of opts.scales) {
     const r = renderRaster(ed, { ids: opts.ids, scale: sc, bleed: opts.bleed, background: !opts.ids?.length });
     if (!r) continue;
     const blob = opts.bleed ? await encodePNG(r.pixels, r.width, r.height) : await new Promise<Blob | null>((res) => r.canvas.toBlob(res, 'image/png'));
-    if (blob) download(blob, sc === 1 ? `${base}.png` : `${base}@${sc}x.png`, 'image/png');
+    const file = sc === 1 ? `${base}.png` : `${base}@${sc}x.png`;
+    if (blob) { if (opts.write) await opts.write(file, blob); else download(blob, file, 'image/png'); }
   }
 }

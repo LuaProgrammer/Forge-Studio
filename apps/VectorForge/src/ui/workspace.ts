@@ -26,6 +26,8 @@ export interface Layout {
   floats: Floating[];
   controlBar: boolean;
   taskBar: boolean;
+  /** Inkscape's swatch bar at the bottom. */
+  swatchBar?: boolean;
   toolsTwoColumns: boolean;
 }
 export interface WorkspacePrefs { current: string; layouts: Record<string, Layout>; custom: string[] }
@@ -162,7 +164,7 @@ export class PanelHost {
   }
 
   /** Change a layout flag (control bar, task bar, tool columns) and remember it in the workspace. */
-  setFlag(k: 'controlBar' | 'taskBar' | 'toolsTwoColumns', v: boolean) { this.layout[k] = v; this.commit(); }
+  setFlag(k: 'controlBar' | 'taskBar' | 'toolsTwoColumns' | 'swatchBar', v: boolean) { this.layout[k] = v; this.commit(); }
 
   // ───────────── workspaces ─────────────
   workspaces(): string[] { return [...Object.keys(BUILTIN_WORKSPACES), ...workspacePrefs().custom]; }

@@ -53,7 +53,7 @@ let wheelOpen = true;
 
 /**
  * Color panel (F6), like Inkscape's Fill and Stroke colors: HSL / HSV / RGB / CMYK sliders with live gradients, alpha,
- * an RGBA hex field and a foldable color wheel. Edits the active Fill or Stroke, or the selected gradient stop.
+ * an RGBA hex field and a foldable color triangle. Edits the active Fill or Stroke, or the selected gradient stop.
  */
 export class ColorPanel extends Panel {
   private mode: Mode = lastMode;
@@ -148,39 +148,65 @@ export class ColorPanel extends Panel {
     picker.oninput = () => this.setColor(picker.value, alphaNow(), false);
     picker.onchange = () => this.commit('Color');
     this.bindings.push({ el: picker, get: () => this.current()?.color ?? '#000000' });
-    // Color wheel (hue around, saturation outward, at the current value), foldable like Inkscape's.
-    const W = 180;
+    // Color triangle (GTK / GIMP): drag the ring for the hue, inside the triangle for saturation and value. Foldable.
+    const W = 180, R = W / 2, RIN = R - 16, TR = RIN - 4;
     const wheel = h('canvas', { class: 'wheel', width: W, height: W });
     const wc = wheel.getContext('2d')!;
+    // Triangle corners: the pure hue points at the hue's angle, white and black follow at +120° and +240°.
+    const corners = () => { const a = this.hue * DEG; return [0, 1, 2].map((k) => ({ x: R + Math.cos(a + (k * 2 * Math.PI) / 3) * TR, y: R + Math.sin(a + (k * 2 * Math.PI) / 3) * TR })); };
+    const bary = (x: number, y: number) => {
+      const [A, B, C] = corners();
+      const d = (B.y - C.y) * (A.x - C.x) + (C.x - B.x) * (A.y - C.y);
+      const u = ((B.y - C.y) * (x - C.x) + (C.x - B.x) * (y - C.y)) / d, v = ((C.y - A.y) * (x - C.x) + (A.x - C.x) * (y - C.y)) / d;
+      return [u, v, 1 - u - v];
+    };
     const drawWheel = () => {
-      const v = rgbToHsb(...rgbNow())[2];
-      const img = wc.createImageData(W, W), R = W / 2;
+      const img = wc.createImageData(W, W);
       for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) {
-        const dx = x - R + 0.5, dy = y - R + 0.5, d = Math.hypot(dx, dy), i = (y * W + x) * 4;
-        if (d > R) continue;
-        const [r, g, b] = hsbToRgb(((Math.atan2(dy, dx) / DEG) + 360) % 360, Math.min(100, (d / R) * 100), Math.max(v, 25));
-        img.data[i] = r; img.data[i + 1] = g; img.data[i + 2] = b; img.data[i + 3] = d > R - 1 ? (R - d) * 255 : 255;
+        const dx = x - R + 0.5, dy = y - R + 0.5, dd = Math.hypot(dx, dy), i = (y * W + x) * 4;
+        let rgb: number[] | null = null, al = 255;
+        if (dd <= R && dd >= RIN) { rgb = hsbToRgb(((Math.atan2(dy, dx) / DEG) + 360) % 360, 100, 100); al = dd > R - 1 ? (R - dd) * 255 : dd < RIN + 1 ? (dd - RIN) * 255 : 255; }
+        else {
+          const [hu, wh, bk] = bary(x + 0.5, y + 0.5);
+          if (hu >= -0.01 && wh >= -0.01 && bk >= -0.01) {
+            const v = Math.max(0, Math.min(1, hu + wh)), sv = v > 1e-6 ? Math.max(0, Math.min(1, hu / v)) : 0;
+            rgb = hsbToRgb(this.hue, sv * 100, v * 100);
+          }
+        }
+        if (!rgb) continue;
+        img.data[i] = rgb[0]; img.data[i + 1] = rgb[1]; img.data[i + 2] = rgb[2]; img.data[i + 3] = al;
       }
       wc.putImageData(img, 0, 0);
-      const [hh, s] = rgbToHsb(...rgbNow()), a = this.hue * DEG, rr = (s / 100) * R;
-      void hh;
-      wc.beginPath(); wc.arc(R + Math.cos(a) * rr, R + Math.sin(a) * rr, 5, 0, Math.PI * 2);
-      wc.lineWidth = 3; wc.strokeStyle = '#000'; wc.stroke(); wc.lineWidth = 1.5; wc.strokeStyle = '#fff'; wc.stroke();
+      const ring = (x: number, y: number) => { wc.beginPath(); wc.arc(x, y, 5, 0, Math.PI * 2); wc.lineWidth = 3; wc.strokeStyle = '#000'; wc.stroke(); wc.lineWidth = 1.5; wc.strokeStyle = '#fff'; wc.stroke(); };
+      const a = this.hue * DEG;
+      ring(R + Math.cos(a) * (R - 8), R + Math.sin(a) * (R - 8));
+      const [, sN, vN] = rgbToHsb(...rgbNow()), s1 = (vN > 0.5 ? sN : this.sat) / 100, v1 = vN / 100;
+      const [A, B, C] = corners(), wa = s1 * v1, wb = (1 - s1) * v1, wk = 1 - v1;
+      ring(A.x * wa + B.x * wb + C.x * wk, A.y * wa + B.y * wb + C.y * wk);
     };
+    let grab: 'ring' | 'tri' | null = null;
     const pickWheel = (e: PointerEvent, f: boolean) => {
-      const b = wheel.getBoundingClientRect(), R = b.width / 2;
-      const dx = e.clientX - b.left - R, dy = e.clientY - b.top - R;
-      this.hue = ((Math.atan2(dy, dx) / DEG) + 360) % 360;
-      this.sat = Math.min(100, (Math.hypot(dx, dy) / R) * 100);
-      let v = rgbToHsb(...rgbNow())[2];
-      if (v < 5) v = 100;
-      put(hsbToRgb(this.hue, this.sat, v), f);
+      const bb = wheel.getBoundingClientRect(), k = W / bb.width;
+      const x = (e.clientX - bb.left) * k, y = (e.clientY - bb.top) * k;
+      if (!grab) grab = Math.hypot(x - R, y - R) >= RIN - 2 ? 'ring' : 'tri';
+      if (grab === 'ring') {
+        this.hue = ((Math.atan2(y - R, x - R) / DEG) + 360) % 360;
+        const [, sN, vN] = rgbToHsb(...rgbNow());
+        put(hsbToRgb(this.hue, vN > 0.5 ? sN : this.sat, Math.max(vN, 1)), f);
+      } else {
+        let [hu, wh, bk] = bary(x, y);
+        hu = Math.max(0, hu); wh = Math.max(0, wh); bk = Math.max(0, bk);
+        const t = hu + wh + bk || 1; hu /= t; wh /= t;
+        const v = hu + wh, sv = v > 1e-6 ? hu / v : this.sat / 100;
+        this.sat = sv * 100;
+        put(hsbToRgb(this.hue, sv * 100, v * 100), f);
+      }
       drawWheel();
     };
-    wheel.onpointerdown = (e) => { wheel.setPointerCapture(e.pointerId); pickWheel(e, false); wheel.onpointermove = (ev) => pickWheel(ev, false); };
-    wheel.onpointerup = (e) => { wheel.onpointermove = null; pickWheel(e, true); };
+    wheel.onpointerdown = (e) => { grab = null; wheel.setPointerCapture(e.pointerId); pickWheel(e, false); wheel.onpointermove = (ev) => pickWheel(ev, false); };
+    wheel.onpointerup = (e) => { wheel.onpointermove = null; pickWheel(e, true); grab = null; };
     this.bindings.push({ el: Object.assign(document.createElement('input'), { type: 'hidden' }), get: () => { if (wheelOpen) drawWheel(); return ''; } });
-    const fold = h('button', { class: `fold-head${wheelOpen ? ' open' : ''}` }, svgIcon(ICONS.caret, 10), h('span', {}, 'Color Wheel'));
+    const fold = h('button', { class: `fold-head${wheelOpen ? ' open' : ''}` }, svgIcon(ICONS.caret, 10), h('span', {}, 'Color Triangle'));
     const wheelBox = h('div', { class: 'wheel-box', hidden: !wheelOpen }, wheel);
     fold.onclick = () => { wheelOpen = !wheelOpen; fold.classList.toggle('open', wheelOpen); wheelBox.hidden = !wheelOpen; if (wheelOpen) drawWheel(); };
     if (wheelOpen) drawWheel();

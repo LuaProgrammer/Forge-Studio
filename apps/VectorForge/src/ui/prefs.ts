@@ -38,6 +38,14 @@ export interface Prefs {
   paletteRecent?: string[];
   /** Show the Start screen when the app opens. */
   startScreen?: boolean;
+  /** Default folder for saving and exporting (a path in the exe). */
+  defaultFolder?: string;
+  /** Recently saved / opened files (paths). */
+  recentFiles?: string[];
+  /** Inkscape 1.4: File › Save as Default Template — new empty documents start from it (serialized document). */
+  template?: string;
+  /** Swatch bar: pinned swatch ids (max 4). */
+  swatchPins?: string[];
   /** 9-slice window background. */
   sliceBg?: { mode: 'checker' | 'none' | 'color'; color: string };
   /** Tools panel arrangement: groups of tool ids, top to bottom. */

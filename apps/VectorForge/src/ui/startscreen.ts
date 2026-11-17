@@ -12,6 +12,8 @@ export interface StartHooks {
   newDialog: () => void;
   openProject: (name: string) => void;
   openFile: () => void;
+  /** Open a recently used file by its path. */
+  openRecent: (path: string) => void;
 }
 
 let shown: HTMLElement | null = null;
@@ -34,10 +36,13 @@ export async function startScreen(host: HTMLElement, hooks: StartHooks) {
   let items: ProjectEntry[] = [];
   const fill = () => {
     const q = find.value.trim().toLowerCase();
+    const files = (PREFS.recentFiles ?? []).filter((p) => !q || p.toLowerCase().includes(q));
     const list = items.filter((p) => !q || p.name.toLowerCase().includes(q));
-    recent.replaceChildren(...(list.length ? list.map((p) => h('button', { class: 'ss-proj', onclick: go(() => hooks.openProject(p.name)) },
+    const fileRows = files.map((p) => h('button', { class: 'ss-proj', title: p, onclick: go(() => hooks.openRecent(p)) },
+      svgIcon(ICONS.folder, 16), h('b', {}, p.split(/[\\/]/).pop() ?? p), h('span', { class: 'ss-path' }, p), h('span', {}, '')));
+    recent.replaceChildren(...fileRows, ...(list.length ? list.map((p) => h('button', { class: 'ss-proj', onclick: go(() => hooks.openProject(p.name)) },
       svgIcon(ICONS.docSetup, 16), h('b', {}, p.name), h('span', {}, new Date(p.modified).toLocaleString()), h('span', {}, `${(p.size / 1024).toFixed(1)} KB`)))
-      : [h('p', { class: 'hint' }, items.length ? 'No project matches.' : 'No saved projects yet. Ctrl+S keeps the document in this app’s storage.')]));
+      : fileRows.length ? [] : [h('p', { class: 'hint' }, items.length ? 'No project matches.' : 'Nothing saved yet. Ctrl+S saves the document where you choose.')]));
   };
   find.oninput = fill;
   const atStart = h('input', { type: 'checkbox' });

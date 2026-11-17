@@ -222,7 +222,7 @@ export class Store {
 
   // ───────────── history ─────────────
   private serialize(): string {
-    const { assets: _a, snapshots: _s, ...rest } = this.doc;
+    const { assets: _a, snapshots: _s, filePath: _f, ...rest } = this.doc;
     return JSON.stringify(rest);
   }
   commit(label: string) {
@@ -270,8 +270,8 @@ export class Store {
     this.emit('history');
   }
   private restore(data: string) {
-    const { assets, snapshots } = this.doc;
-    this.doc = { ...(JSON.parse(data) as VDocument), assets, snapshots };
+    const { assets, snapshots, filePath } = this.doc;
+    this.doc = { ...(JSON.parse(data) as VDocument), assets, snapshots, filePath };
     this.baseline = data;
     this.worldCache.clear();
     this.selection = this.selection.filter((id) => this.doc.nodes[id]);

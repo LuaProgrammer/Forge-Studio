@@ -51,6 +51,19 @@ export function mathInput(input: HTMLInputElement) {
     if (v !== null) input.value = String(Math.round(v * 1e4) / 1e4);
   };
   input.addEventListener('change', fix);
+  // Mouse wheel over the focused box: one step per notch (Shift ×10, Ctrl ×0.1), like SurfacePaint.
+  input.addEventListener('wheel', (e) => {
+    if (document.activeElement !== input || input.disabled || input.readOnly) return;
+    e.preventDefault(); e.stopPropagation();
+    const st = parseFloat(input.getAttribute('step') ?? '1') || 1, k = e.shiftKey ? 10 : e.ctrlKey ? 0.1 : 1;
+    let v = (evalMath(input.value) ?? 0) + (e.deltaY < 0 ? 1 : -1) * st * k;
+    const lo = parseFloat(input.min), hi = parseFloat(input.max);
+    if (!Number.isNaN(lo)) v = Math.max(lo, v);
+    if (!Number.isNaN(hi)) v = Math.min(hi, v);
+    input.value = String(Math.round(v * 1e4) / 1e4);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  }, { passive: false });
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') { fix(); return; }
     if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !e.defaultPrevented) {

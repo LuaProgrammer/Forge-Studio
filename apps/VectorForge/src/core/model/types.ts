@@ -116,6 +116,8 @@ export interface Guide { id: string; axis: 'x' | 'y'; pos: number; locked?: bool
 export interface Snapshot { id: string; name: string; date: number; data: string; thumb: string }
 
 export interface VDocument {
+  /** Where this document was saved or opened from (a path in the exe), for Save. */
+  filePath?: string;
   /** File › Snapshots: saved states of this document (kept out of undo). */
   snapshots?: Snapshot[];
   format: 'vectorforge';
