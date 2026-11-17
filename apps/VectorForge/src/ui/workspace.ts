@@ -28,6 +28,8 @@ export interface Layout {
   taskBar: boolean;
   /** Inkscape's swatch bar at the bottom. */
   swatchBar?: boolean;
+  /** Inkscape's commands bar (the top bar's first row). */
+  commandBar?: boolean;
   toolsTwoColumns: boolean;
 }
 export interface WorkspacePrefs { current: string; layouts: Record<string, Layout>; custom: string[] }
@@ -164,7 +166,7 @@ export class PanelHost {
   }
 
   /** Change a layout flag (control bar, task bar, tool columns) and remember it in the workspace. */
-  setFlag(k: 'controlBar' | 'taskBar' | 'toolsTwoColumns' | 'swatchBar', v: boolean) { this.layout[k] = v; this.commit(); }
+  setFlag(k: 'controlBar' | 'taskBar' | 'toolsTwoColumns' | 'swatchBar' | 'commandBar', v: boolean) { this.layout[k] = v; this.commit(); }
 
   // ───────────── workspaces ─────────────
   workspaces(): string[] { return [...Object.keys(BUILTIN_WORKSPACES), ...workspacePrefs().custom]; }
@@ -400,7 +402,7 @@ export class PanelHost {
    * when the drag starts are stuck to it and move along (hold Alt to pull it away from them).
    */
   private moveFloat(e: PointerEvent, f: Floating, box: HTMLElement) {
-    const L = this.layout, SNAP = 8, x0 = e.clientX, y0 = e.clientY;
+    const L = this.layout, SNAP = 14, x0 = e.clientX, y0 = e.clientY;
     const rect = (q: Floating) => { const el = this.floatEls.get(q); return { x: q.x, y: q.y, w: q.w, h: el?.offsetHeight ?? q.h }; };
     const touching = (a: ReturnType<typeof rect>, b: ReturnType<typeof rect>) => {
       const ox = a.x < b.x + b.w + 2 && b.x < a.x + a.w + 2, oy = a.y < b.y + b.h + 2 && b.y < a.y + a.h + 2;
@@ -427,6 +429,9 @@ export class PanelHost {
     const mv = (ev: PointerEvent) => {
       let nx = start.get(f)!.x + ev.clientX - x0, ny = start.get(f)!.y + ev.clientY - y0;
       if (!ev.shiftKey) { nx += snap1(nx, [gb.x, gb.r], xs); ny += snap1(ny, [gb.y, gb.b], ys); }
+      // Pointer at an edge of the work area (and Shift not held): it will dock there on release.
+      dockTo = !ev.shiftKey && group.size === 1 ? this.edgeAt(ev.clientX, ev.clientY, 28) : null;
+      this.showEdge(dockTo);
       nx = Math.max(-gb.r + 60, Math.min(window.innerWidth - 60 - gb.x, nx));
       ny = Math.max(-gb.y, Math.min(window.innerHeight - 30 - gb.y, ny));
       const dx = nx - start.get(f)!.x, dy = ny - start.get(f)!.y;
@@ -436,10 +441,44 @@ export class PanelHost {
         if (el) { el.style.left = `${q.x}px`; el.style.top = `${q.y}px`; }
       }
     };
-    const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); this.commit(); };
+    let dockTo: Side | null = null;
+    const up = () => {
+      window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up);
+      this.showEdge(null);
+      if (dockTo) { L.floats = L.floats.filter((q) => q !== f); this.col(dockTo).groups.push({ tabs: [...f.tabs], active: f.active }); }
+      this.commit();
+    };
     window.addEventListener('pointermove', mv);
     window.addEventListener('pointerup', up);
     void box;
+  }
+
+  // ───────────── docking at the window's edges ─────────────
+  /** Near an edge of the work area (left / right of the window, top / bottom of the canvas): dock there. */
+  private edgeAt(x: number, y: number, reach = 56): Side | null {
+    const main = document.querySelector('.main')?.getBoundingClientRect(), center = document.querySelector('.center')?.getBoundingClientRect();
+    if (!main) return null;
+    if (y < main.top || y > main.bottom) return null;
+    if (x < main.left + reach) return 'left';
+    if (x > main.right - reach) return 'right';
+    if (center && x > center.left && x < center.right) {
+      if (y < center.top + reach) return 'top';
+      if (y > center.bottom - reach) return 'bottom';
+    }
+    return null;
+  }
+  private edgeHint: HTMLElement | null = null;
+  /** The highlight showing where a panel will dock. */
+  private showEdge(side: Side | null) {
+    if (!side) { this.edgeHint?.remove(); this.edgeHint = null; return; }
+    const main = document.querySelector('.main')!.getBoundingClientRect(), center = document.querySelector('.center')!.getBoundingClientRect();
+    const dock = this[side].getBoundingClientRect(), has = !this[side].classList.contains('empty');
+    const r = side === 'left' ? { l: has ? dock.left : main.left, t: main.top, w: has ? dock.width : 220, h: main.height }
+      : side === 'right' ? { l: has ? dock.left : main.right - 220, t: main.top, w: has ? dock.width : 220, h: main.height }
+      : side === 'top' ? { l: center.left, t: center.top, w: center.width, h: has ? dock.height : 140 }
+      : { l: center.left, t: has ? dock.top : center.bottom - 140, w: center.width, h: has ? dock.height : 140 };
+    this.edgeHint ??= document.body.appendChild(h('div', { class: 'dock-edge-hint' }));
+    Object.assign(this.edgeHint.style, { left: `${r.l}px`, top: `${r.t}px`, width: `${r.w}px`, height: `${r.h}px` });
   }
 
   // ───────────── drag and drop ─────────────
@@ -458,6 +497,9 @@ export class PanelHost {
       }
       while (el && !(el as HTMLElement & { _spot?: Spot })._spot) el = el.parentElement;
       if (el) return { spot: (el as HTMLElement & { _spot: Spot })._spot, el };
+      // Anywhere near an edge of the work area docks there (at the end of that dock).
+      const side = this.edgeAt(x, y);
+      if (side) return { spot: { kind: 'gap', side, at: this.col(side).groups.length }, el: null };
       return { spot: { kind: 'loose', x: x - 30, y: y - 12 }, el: null };
     };
     const mv = (ev: PointerEvent) => {
@@ -469,13 +511,15 @@ export class PanelHost {
         this.closeMenu();
       }
       ghost.style.left = `${ev.clientX + 10}px`; ghost.style.top = `${ev.clientY + 8}px`;
-      const { el } = spotAt(ev.clientX, ev.clientY);
+      const { el, spot } = spotAt(ev.clientX, ev.clientY);
       if (el !== hot) { hot?.classList.remove('drop-hot'); el?.classList.add('drop-hot'); hot = el; }
+      this.showEdge(!el && spot.kind === 'gap' ? spot.side : null);
     };
     const up = (ev: PointerEvent) => {
       window.removeEventListener('pointermove', mv);
       window.removeEventListener('pointerup', up);
       hot?.classList.remove('drop-hot');
+      this.showEdge(null);
       if (!ghost) { click(); return; }
       ghost.remove();
       app.classList.remove('panel-dragging');

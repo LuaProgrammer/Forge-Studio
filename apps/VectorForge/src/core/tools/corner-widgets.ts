@@ -118,6 +118,30 @@ export function setCornerRadius(ed: Editor, targets: Widget[], r: number, style?
   s.emit('change');
 }
 
+const STYLES: CornerStyle[] = ['round', 'inverted', 'chamfer'];
+const STYLE_NAME: Record<CornerStyle, string> = { round: 'Round', inverted: 'Inverted round', chamfer: 'Chamfer' };
+/** Ctrl+click a corner widget (Illustrator): the next corner style — round → inverted → chamfer — on those corners. */
+export function cycleCornerStyle(ed: Editor, targets: Widget[]) {
+  const s = ed.store, first = targets[0], n = s.get(first.node);
+  if (!n) return;
+  const cur: CornerStyle = (n.type === 'path' ? (n as PathNode).d[first.sub]?.nodes[first.i]?.cs : (n as RectNode | StarNode).cornerStyle) ?? 'round';
+  const next = STYLES[(STYLES.indexOf(cur) + 1) % STYLES.length];
+  for (const id of new Set(targets.map((w) => w.node))) {
+    const m = s.get(id);
+    if (!m) continue;
+    if (m.type === 'rect' || m.type === 'star') s.update(id, { cornerStyle: next } as Partial<RectNode>, true);
+    else if (m.type === 'path') {
+      const p = m as PathNode;
+      p.d = p.d.map((sp) => ({ closed: sp.closed, nodes: sp.nodes.map((a) => ({ ...a })) }));
+      for (const w of targets) if (w.node === id) { const a = p.d[w.sub]?.nodes[w.i]; if (a) a.cs = next; }
+      s.changed(id);
+    }
+  }
+  s.emit('change');
+  s.commit('Corner style');
+  ed.status(`Corners: ${STYLE_NAME[next]} · Ctrl+click again for the next style`);
+}
+
 export function drawWidgets(ed: Editor, ctx: CanvasRenderingContext2D, widgets: Widget[], active?: Widget | null) {
   const k = ed.dpr;
   for (const w of widgets) {

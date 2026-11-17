@@ -18,8 +18,10 @@ export function movableBar(kind: BarKind, bar: HTMLElement, drop: (at: BarPlace,
     let moved = false;
     const hint = h('div', { class: 'bar-drop-hint' });
     const zone = (x: number, y: number): BarPlace => {
-      if (kind === 'tools') return x < 70 ? 'left' : x > window.innerWidth - 70 ? 'right' : 'float';
-      return y < 90 ? 'top' : y > window.innerHeight - 70 ? 'bottom' : 'float';
+      // Generous zones: anywhere in the outer fifth of the window (at least 120 px) docks the bar.
+      const zx = Math.max(120, window.innerWidth * 0.2), zy = Math.max(110, window.innerHeight * 0.18);
+      if (kind === 'tools') return x < zx ? 'left' : x > window.innerWidth - zx ? 'right' : 'float';
+      return y < zy ? 'top' : y > window.innerHeight - zy ? 'bottom' : 'float';
     };
     const mv = (ev: PointerEvent) => {
       if (!moved) { if (Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 4) return; moved = true; document.body.append(hint); wrap.classList.add('dragging'); }

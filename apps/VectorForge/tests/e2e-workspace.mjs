@@ -343,5 +343,59 @@ await page.keyboard.press('Enter');
 await wait(100);
 check('Find selects matches by name', (await W(() => window.vectorforge.store.selection.length)) >= 1);
 await page.keyboard.press('Escape');
+
+// ── Batch 5: commands bar, swatch bar, task-bar properties, export, triangle, align, resize, fonts ──
+await W(() => window.vectorforge.host.resetWorkspace());
+await wait(200);
+check('Commands bar sits above the control bar', await W(() => { const c = document.querySelector('.cmdbar'), b = document.querySelector('.controlbar'); return !!c && !!b && c.getBoundingClientRect().bottom <= b.getBoundingClientRect().top + 1 && c.querySelectorAll('.cmd-btn').length > 15; }));
+check('Swatch bar at the bottom', await W(() => { const sb = document.querySelector('.swatchbar'), st = document.querySelector('.statusbar'); return !!sb && sb.getBoundingClientRect().bottom <= st.getBoundingClientRect().top + 1 && sb.querySelectorAll('.sb-sw').length > 10; }));
+await emptyDoc();
+await W(() => document.activeElement?.blur());
+await key('r'); await drag([400, 300], [520, 380]);
+await key('s');
+// Pin a swatch and use the bar
+await W(() => { const sw = document.querySelectorAll('.sb-strip .sb-sw')[3]; sw.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 300, clientY: 800 })); });
+await wait(100);
+await W(() => [...document.querySelectorAll('.cm .cm-item, .cm button')].find((b) => b.textContent.includes('Pin')).click());
+await wait(100);
+check('Pinned swatch shows bigger, first', await W(() => document.querySelectorAll('.sb-pins .sb-sw.pinned').length === 1));
+await W(() => document.querySelector('.sb-pins .sb-sw').click());
+check('Swatch click sets the fill', await W(() => { const a = window.vectorforge; return a.store.get(a.store.selection[0]).style.fill.type === 'solid'; }));
+// Task bar with properties
+await W(() => { const a = window.vectorforge; const cur = a.prefs().taskbar ?? {}; a.setPrefs({ taskbar: { ...cur, items: ['prop:x', 'prop:w', 'path.union', 'file.export'] } }); a.taskbar.build(); a.taskbar.place(); });
+await wait(150);
+check('Task bar shows property fields and any command', await W(() => document.querySelectorAll('.taskbar .tb-prop').length === 2 && document.querySelectorAll('.taskbar .tb-item').length >= 3));
+await W(() => { const i = document.querySelector('.taskbar .tb-prop input'); i.value = '100'; i.dispatchEvent(new Event('change')); });
+check('Task bar X field moves the selection', (await W(() => Math.round(window.vectorforge.selectionBounds().x))) === 100);
+await shot('w15-bars');
+// Color triangle
+await W(() => window.vectorforge.host.open('fillstroke'));
+await wait(300);
+check('Color triangle replaces the wheel', await W(() => [...document.querySelectorAll('.fold-head span')].some((s) => s.textContent === 'Color Triangle')));
+await shot('w16-triangle');
+// Align section in Properties
+await key('r'); await drag([600, 300], [650, 360]);
+await key('s');
+await W(() => window.vectorforge.keys.run('select.all'));
+await W(() => window.vectorforge.host.open('properties'));
+await wait(300);
+check('Properties has full Align & Distribute', await W(() => !!document.querySelector('.al .al-to') && document.querySelectorAll('.al .icon-btn').length >= 20));
+await shot('w17-align');
+// Export window and resizing a window
+await W(() => window.vectorforge.keys.run('file.export'));
+await wait(300);
+check('Export has Single File / Batch Export', await W(() => document.querySelector('.xp2')?.textContent.includes('Single File')));
+await shot('w18-export');
+const rz = await (await page.$('.modal .modal-rz')).boundingBox();
+const mw0 = await W(() => document.querySelector('.modal').getBoundingClientRect().width);
+await page.mouse.move(rz.x + 5, rz.y + 5); await page.mouse.down(); await page.mouse.move(rz.x + 105, rz.y + 65, { steps: 5 }); await page.mouse.up();
+check('Windows resize from the corner', (await W(() => document.querySelector('.modal').getBoundingClientRect().width)) > before + 100);
+await W(() => document.querySelectorAll('.xp-main .xp-tab')[1].click());
+await wait(300);
+await shot('w19-batch');
+await page.keyboard.press('Escape');
+// Wheel on a focused number field
+await W(() => { const i = document.querySelector('.al-gap'); i.focus(); i.value = '10'; i.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true, cancelable: true })); });
+check('Wheel steps a focused number field', (await W(() => document.querySelector('.al-gap').value)) === '11');
 check('No page errors', errors.length === 0, errors.join('\n'));
 await browser.close();

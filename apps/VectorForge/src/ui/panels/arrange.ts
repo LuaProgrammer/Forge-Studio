@@ -1,8 +1,10 @@
+import { deg360 } from '../../core/units';
+import { alignControls } from '../aligncontrols';
 import type { Rect } from '../../core/math/matrix';
 import type { Editor } from '../../core/editor';
 import type { BlendMode, BooleanOp, VNode } from '../../core/model/types';
-import { selectionBounds, worldBounds } from '../../core/geometry/compute';
-import { bakeSelection, createBoolean, flip, offsetSelection, topLevelSelection, translateWorld } from '../../core/commands';
+import { selectionBounds } from '../../core/geometry/compute';
+import { bakeSelection, createBoolean, flip, offsetSelection, translateWorld } from '../../core/commands';
 import { pathfinder, strokeToPath, type PathfinderOp } from '../../core/pathfinder';
 import { applyWorld, numericMatrix } from '../../core/tools/edit-tools';
 import { h, svgIcon } from '../dom';
@@ -133,7 +135,7 @@ export class TransformPanel extends Panel {
         this.row(this.unum('X', () => this.origin().x, (v, f) => moveTo('x', v, f)), this.unum('Y', () => this.origin().y, (v, f) => moveTo('y', v, f)), this.unitSelect()),
         this.row(this.unum('W', () => this.b().w, (v, f) => resize('w', v, f), { min: 0.01 }), this.unum('H', () => this.b().h, (v, f) => resize('h', v, f), { min: 0.01 })))),
       this.row(
-        this.num('∠', () => rot, (v, f) => { if (f) { this.applyM(numericMatrix('rotate', this.origin(), { angle: v }), true, 'Rotate'); rot = 0; } else rot = v; }, { suffix: '°', title: 'Rotate by (° counter-clockwise) — Enter to apply' }),
+        this.num('∠', () => rot, (v, f) => { v = deg360(v); if (f) { this.applyM(numericMatrix('rotate', this.origin(), { angle: v }), true, 'Rotate'); rot = 0; } else rot = v; }, { suffix: '°', title: 'Rotate by (° counter-clockwise) — Enter to apply' }),
         this.num('⧄', () => shear, (v, f) => { if (f) { this.applyM(numericMatrix('shear', this.origin(), { shear: v, shearAxis: 'h' }), true, 'Shear'); shear = 0; } else shear = v; }, { suffix: '°', title: 'Shear horizontally by (°) — Enter to apply' }),
       ),
       this.row(this.num('%', () => sc, (v, f) => { if (f) { this.applyM(numericMatrix('scale', this.origin(), { sx: v, sy: v }), true, 'Scale'); sc = 100; } else sc = v; }, { min: 1, suffix: '%', title: 'Scale uniformly by — Enter to apply' }),
@@ -150,54 +152,8 @@ export class TransformPanel extends Panel {
 
 /** Align panel (Shift+F7 / Ctrl+Shift+A): align to selection, artboard or key object; distribute objects and spacing. */
 export class AlignPanel extends Panel {
-  private to: 'selection' | 'artboard' | 'key' = 'selection';
-  private gap = 10;
   constructor(ed: Editor) { super(ed, 'align'); this.rebuild(); }
-  build() {
-    const s = this.ed.store;
-    const target = (ids: string[]): Rect | null => {
-      if (this.to === 'artboard' || ids.length === 1) return { x: 0, y: 0, w: s.doc.width, h: s.doc.height };
-      if (this.to === 'key') return worldBounds(s, ids[ids.length - 1]);
-      return selectionBounds(s, ids);
-    };
-    const al = (mode: 'l' | 'hc' | 'r' | 't' | 'vc' | 'b') => {
-      const ids = topLevelSelection(s), t = target(ids); if (!t) return;
-      for (const id of ids) {
-        if (this.to === 'key' && id === ids[ids.length - 1]) continue;
-        const b = worldBounds(s, id); if (!b) continue;
-        const dx = mode === 'l' ? t.x - b.x : mode === 'hc' ? t.x + t.w / 2 - b.x - b.w / 2 : mode === 'r' ? t.x + t.w - b.x - b.w : 0;
-        const dy = mode === 't' ? t.y - b.y : mode === 'vc' ? t.y + t.h / 2 - b.y - b.h / 2 : mode === 'b' ? t.y + t.h - b.y - b.h : 0;
-        translateWorld(s, id, dx, dy);
-      }
-      s.emit('change'); this.commit('Align');
-    };
-    const dist = (axis: 'x' | 'y', by: 'start' | 'center' | 'end' | 'gap') => {
-      const ids = topLevelSelection(s);
-      const items = ids.map((id) => ({ id, b: worldBounds(s, id)! })).filter((i) => i.b).sort((a, b) => (axis === 'x' ? a.b.x - b.b.x : a.b.y - b.b.y));
-      if (items.length < (by === 'gap' ? 2 : 3)) return;
-      const pos = (b: Rect) => (axis === 'x' ? [b.x, b.x + b.w / 2, b.x + b.w][by === 'start' ? 0 : by === 'center' ? 1 : 2] : [b.y, b.y + b.h / 2, b.y + b.h][by === 'start' ? 0 : by === 'center' ? 1 : 2]);
-      if (by === 'gap') {
-        let cur = axis === 'x' ? items[0].b.x + items[0].b.w + this.gap : items[0].b.y + items[0].b.h + this.gap;
-        for (const it of items.slice(1)) { const p = axis === 'x' ? it.b.x : it.b.y; translateWorld(s, it.id, axis === 'x' ? cur - p : 0, axis === 'y' ? cur - p : 0); cur += (axis === 'x' ? it.b.w : it.b.h) + this.gap; }
-      } else {
-        const a = pos(items[0].b), z = pos(items[items.length - 1].b);
-        items.forEach((it, i) => { const want = a + ((z - a) * i) / (items.length - 1), d = want - pos(it.b); translateWorld(s, it.id, axis === 'x' ? d : 0, axis === 'y' ? d : 0); });
-      }
-      s.emit('change'); this.commit('Distribute');
-    };
-    const b = (ic: IconName, t: string, fn: () => void) => this.iconBtn(ic, t, fn);
-    this.el.append(
-      h('div', { class: 'plabel' }, 'Align objects'),
-      this.row(b('alignL', 'Horizontal align left', () => al('l')), b('alignHC', 'Horizontal align center', () => al('hc')), b('alignR', 'Horizontal align right', () => al('r')),
-        b('alignT', 'Vertical align top', () => al('t')), b('alignVC', 'Vertical align center', () => al('vc')), b('alignB', 'Vertical align bottom', () => al('b'))),
-      h('div', { class: 'plabel' }, 'Distribute objects'),
-      this.row(b('alignL', 'Distribute left edges', () => dist('x', 'start')), b('distH', 'Distribute horizontal centers', () => dist('x', 'center')), b('alignR', 'Distribute right edges', () => dist('x', 'end')),
-        b('alignT', 'Distribute top edges', () => dist('y', 'start')), b('distV', 'Distribute vertical centers', () => dist('y', 'center')), b('alignB', 'Distribute bottom edges', () => dist('y', 'end'))),
-      h('div', { class: 'plabel' }, 'Distribute spacing'),
-      this.row(b('distH', 'Horizontal spacing', () => dist('x', 'gap')), b('distV', 'Vertical spacing', () => dist('y', 'gap')), this.num('Gap', () => this.gap, (v) => { this.gap = v; }, { suffix: 'px' })),
-      this.select('Align to', [['selection', 'Selection'], ['artboard', 'Artboard'], ['key', 'Key object (last selected)']], () => this.to, (v) => { this.to = v; }),
-    );
-  }
+  build() { this.el.append(alignControls(this.ed)); }
 }
 
 /** Pathfinder (Ctrl+Shift+F9): Inkscape's shape modes (one path right away) + Illustrator's pathfinders. */

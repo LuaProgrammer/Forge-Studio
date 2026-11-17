@@ -112,3 +112,37 @@ describe('path effects', () => {
     expect(area(nodeGeometry(s, p.id))).toBeCloseTo(1600, -1);
   });
 });
+
+import { alignSelection, distributeSelection, exchangePositions, removeOverlaps, ALIGN_DEFAULTS } from '../src/core/align';
+import { deg360 } from '../src/core/units';
+describe('align & distribute (Inkscape)', () => {
+  const three = () => {
+    const s = new Store();
+    const ids = [[0, 0, 10, 10], [50, 20, 30, 30], [200, 5, 20, 20]].map(([x, y, w, h]) => { const r = createNode({ type: 'rect', w, h }); r.transform = { ...r.transform, x, y }; s.insert(r, s.insertionParent()); return r.id; });
+    s.setSelection(ids);
+    return { s, ids };
+  };
+  it('aligns to the last selected / biggest object, which stays put', () => {
+    const { s, ids } = three();
+    alignSelection(s, 'left', { ...ALIGN_DEFAULTS, to: 'last' });
+    expect(ids.map((id) => worldBounds(s, id)!.x)).toEqual([200, 200, 200]);
+    alignSelection(s, 'leftOut', { ...ALIGN_DEFAULTS, to: 'biggest' });
+    expect(worldBounds(s, ids[0])!.x + 10).toBe(worldBounds(s, ids[1])!.x);
+  });
+  it('makes fixed gaps, exchanges positions, removes overlaps', () => {
+    const { s, ids } = three();
+    distributeSelection(s, 'hgap', { ...ALIGN_DEFAULTS, gap: 5 }, true);
+    expect(ids.map((id) => worldBounds(s, id)!.x)).toEqual([0, 15, 50]);
+    const before = ids.map((id) => worldBounds(s, id)!.y);
+    exchangePositions(s);
+    expect(worldBounds(s, ids[0])!.y).not.toBe(before[0]);
+    for (const id of ids) s.update(id, { transform: { ...s.get(id)!.transform, x: 0, y: 0 } });
+    removeOverlaps(s, { ...ALIGN_DEFAULTS, gap: 2 });
+    const bs = ids.map((id) => worldBounds(s, id)!);
+    for (let i = 0; i < 3; i++) for (let j = i + 1; j < 3; j++) {
+      const a = bs[i], b = bs[j];
+      expect(a.x + a.w <= b.x + 0.01 || b.x + b.w <= a.x + 0.01 || a.y + a.h <= b.y + 0.01 || b.y + b.h <= a.y + 0.01).toBe(true);
+    }
+  });
+  it('angles wrap to 0–360', () => { expect([deg360(400), deg360(-30), deg360(360), deg360(720.5)]).toEqual([40, 330, 0, 0.5]); });
+});

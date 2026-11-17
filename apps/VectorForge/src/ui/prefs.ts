@@ -44,6 +44,10 @@ export interface Prefs {
   recentFiles?: string[];
   /** Inkscape 1.4: File › Save as Default Template — new empty documents start from it (serialized document). */
   template?: string;
+  /** Align & Distribute settings, shared by every align command. */
+  align?: Partial<import('../core/align').AlignSettings>;
+  /** Commands bar items ('|' = separator). */
+  commandBar?: string[];
   /** Swatch bar: pinned swatch ids (max 4). */
   swatchPins?: string[];
   /** 9-slice window background. */

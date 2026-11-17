@@ -5,7 +5,7 @@ import { normalizeScale, topLevelSelection, translateWorld } from '../commands';
 import { applyWorld } from './edit-tools';
 import { offsetHandle } from '../extensions';
 import { COLORS, doubleArrow, fmt, label, resizeCursor, rotateCursor, rotateHandle, rotationCenter, skewHandle, offsetDiamond } from './draw';
-import { cornerWidgets, drawCornerArc, drawWidgets, hitWidget, radiusFromPointer, setCornerRadius, type Widget } from './corner-widgets';
+import { cornerWidgets, drawCornerArc, drawWidgets, hitWidget, cycleCornerStyle, radiusFromPointer, setCornerRadius, type Widget } from './corner-widgets';
 
 interface Frame { m: Mat; b: Rect; single: string | null; pivot: Vec }
 
@@ -158,6 +158,7 @@ export class SelectTool implements Tool {
     const cw = hitWidget(ed, this.widgets(), e.screen);
     if (cw) {
       const all = this.widgets();
+      if (e.ctrl) { cycleCornerStyle(ed, e.shift ? [cw] : all); return; }
       if (e.clicks >= 2) { ed.hooks.cornerOptions?.(e.shift ? [cw] : all); return; }
       // Shift: only this corner (Illustrator rounds all corners of the shape by default).
       this.drag = { kind: 'corner', w: cw, targets: e.shift ? [cw] : all, r: cw.r };

@@ -1,11 +1,13 @@
+import { deg360 } from '../../core/units';
 import { movePivot } from '../../core/math/matrix';
 import type { Editor } from '../../core/editor';
 import type { BooleanOp, CornerStyle, ImageNode, PathNode, RadialNode, RadialParams, RectNode, StarNode, TextNode, VNode } from '../../core/model/types';
 import { localBounds, selectionBounds, worldBounds } from '../../core/geometry/compute';
-import { align, bakeSelection, createBoolean, distribute, flip, releaseClip, setPivotRelative, translateWorld, type AlignMode } from '../../core/commands';
+import { bakeSelection, createBoolean, flip, releaseClip, setPivotRelative, translateWorld } from '../../core/commands';
 import { hasLiveCorners } from '../../core/geometry/corners';
 import { paintPreview } from '../../core/renderer/paint';
 import { fontButton } from '../fontpicker';
+import { alignControls } from '../aligncontrols';
 import { h, svgIcon } from '../dom';
 import { ICONS, type IconName } from '../icons';
 import { activeStyle, getPaint, Panel, setPaint, setStyle } from '../widgets';
@@ -84,7 +86,7 @@ export class PropertiesPanel extends Panel {
     ];
     if (single) {
       body.push(this.row(
-        this.num('∠', () => -single.transform.rotation, (v, f) => { s.update(single.id, { transform: { rotation: -v } }); if (f) this.commit('Rotate'); }, { title: 'Rotation (° counter-clockwise, like Illustrator and Inkscape)', suffix: '°' }),
+        this.num('∠', () => deg360(-single.transform.rotation), (v, f) => { s.update(single.id, { transform: { rotation: -deg360(v) } }); if (f) this.commit('Rotate'); }, { title: 'Rotation (0–360°, counter-clockwise, like Inkscape)', suffix: '°' }),
         this.iconBtn('flipH', 'Flip horizontal (H)', () => flip(s, 'x')),
         this.iconBtn('flipV', 'Flip vertical (V)', () => flip(s, 'y')),
       ));
@@ -260,15 +262,9 @@ export class PropertiesPanel extends Panel {
     );
   }
 
+  /** Align & Distribute, all of Inkscape's dialog (the same settings as the menu commands and task-bar buttons). */
   private alignSection() {
-    const s = this.ed.store;
-    const a = (m: AlignMode, i: IconName, t: string) => this.iconBtn(i, t, () => align(s, m));
-    this.sub('Align',
-      this.row(a('left', 'alignL', 'Horizontal align left'), a('hcenter', 'alignHC', 'Horizontal align center'), a('right', 'alignR', 'Horizontal align right'),
-        a('top', 'alignT', 'Vertical align top'), a('vcenter', 'alignVC', 'Vertical align center'), a('bottom', 'alignB', 'Vertical align bottom'),
-        this.iconBtn('distH', 'Distribute horizontally', () => distribute(s, 'x')), this.iconBtn('distV', 'Distribute vertically', () => distribute(s, 'y'))),
-      this.ids.length === 1 ? this.hint('One object aligns to the artboard.') : null,
-    );
+    this.sub('Align', alignControls(this.ed));
   }
 
   exportSection(ids?: string[]) {

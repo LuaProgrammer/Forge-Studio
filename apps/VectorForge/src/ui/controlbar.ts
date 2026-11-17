@@ -1,3 +1,4 @@
+import { deg360 } from '../core/units';
 import type { Editor, ToolId } from '../core/editor';
 import type { Paint, StarNode, VNode } from '../core/model/types';
 import type { Store } from '../core/model/store';
@@ -100,7 +101,7 @@ export class ControlBar extends Panel {
     this.el.append(h('span', { class: 'cb-sep' }), h('div', { class: 'cb-group cb-xf' },
       this.unum('X:', () => wb().x, (v, f) => move('x', v, f)), this.unum('Y:', () => wb().y, (v, f) => move('y', v, f)),
       size('w'), link, size('h'), this.unitSelect(),
-      single ? this.num('', () => r2(-single.transform.rotation), (v, f) => { s.update(single.id, { transform: { rotation: -v } }); if (f) s.commit('Rotate'); }, { suffix: '°', title: 'Rotation', icon: 'rotateT' }) : null as unknown as HTMLElement));
+      single ? this.num('', () => r2(deg360(-single.transform.rotation)), (v, f) => { s.update(single.id, { transform: { rotation: -deg360(v) } }); if (f) s.commit('Rotate'); }, { suffix: '°', title: 'Rotation (0–360°)', icon: 'rotateT' }) : null as unknown as HTMLElement));
     const opts = this.toolOptions(tool);
     if (opts.length) this.el.append(h('span', { class: 'cb-sep' }), h('div', { class: 'cb-group' }, ...opts));
   }
@@ -251,7 +252,7 @@ export class ControlBar extends Panel {
       case 'calligraphy': return wrap([
         this.num('Width', () => Math.round(o.calliWidth), (v) => { o.calliWidth = Math.max(1, v); }, { min: 1, suffix: 'px', title: 'Nib width on screen ([ / ])' }),
         this.num('Thinning', () => o.calliThinning, (v) => { o.calliThinning = Math.max(-100, Math.min(100, v)); }, { min: -100, max: 100, title: 'Fast strokes get thinner (minus: thicker)' }),
-        this.num('Angle', () => o.calliAngle, (v) => { o.calliAngle = v; }, { suffix: '°', title: 'Nib angle' }),
+        this.num('Angle', () => deg360(o.calliAngle), (v) => { o.calliAngle = deg360(v); }, { suffix: '°', title: 'Nib angle' }),
         this.num('Fixation', () => o.calliFixation, (v) => { o.calliFixation = Math.max(0, Math.min(100, v)); }, { min: 0, max: 100, title: '100: the nib keeps its angle · 0: always across the stroke' }),
         this.num('Caps', () => o.calliCaps, (v) => { o.calliCaps = Math.max(0, Math.min(100, v)); }, { min: 0, max: 100, title: 'Round the ends' }),
         this.num('Mass', () => o.calliMass, (v) => { o.calliMass = Math.max(0, Math.min(100, v)); }, { min: 0, max: 100, title: 'The pen lags behind and smooths the line' }),

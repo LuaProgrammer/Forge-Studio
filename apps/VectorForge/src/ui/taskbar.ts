@@ -3,7 +3,11 @@ import { selectionBounds } from '../core/geometry/compute';
 import { h, svgIcon } from './dom';
 import { ICONS, type IconName } from './icons';
 import type { Keymap } from './keymap';
-import { modal } from './dialogs';
+import { commandChooser, PROP_ITEMS } from './cmdchooser';
+import { evalMath } from './mathfield';
+import { resizeSelection, selectionSize } from './controlbar';
+import { translateWorld } from '../core/commands';
+import { deg360, fromUnit, toUnit, type Unit } from '../core/units';
 import { PREFS, setPrefs, type TaskbarPrefs } from './prefs';
 
 /** Everything that can be pinned on the task bar: an action id and its icon. */
@@ -47,7 +51,13 @@ export class TaskBar {
     this.build();
   }
 
-  private label(id: string) { const it = TASK_ITEMS.find((x) => x.id === id); return it?.short ?? this.keys.actions.get(id)?.label ?? id; }
+  private label(id: string) { const it = TASK_ITEMS.find((x) => x.id === id); return it?.short ?? PROP_ITEMS.find((x) => x.id === id)?.label ?? this.keys.actions.get(id)?.label ?? id; }
+  /** Menu icons by command (set by the app), so any command can be pinned. */
+  icons: Record<string, IconName> = {};
+  private iconOf(id: string): IconName { return TASK_ITEMS.find((x) => x.id === id)?.icon ?? PROP_ITEMS.find((x) => x.id === id)?.icon ?? this.icons[id] ?? 'select'; }
+  /** Cells an item takes across: property fields are three wide. */
+  private span(id: string) { return id.startsWith('prop:') ? 3 : 1; }
+  private valid(id: string) { return id.startsWith('prop:') ? PROP_ITEMS.some((x) => x.id === id) : this.keys.actions.has(id); }
 
   /** Editing the layout: drag icons to any cell, like a phone's home screen. */
   private editing = false;
@@ -57,36 +67,36 @@ export class TaskBar {
     const p = prefs(), saved = p.cells ?? {};
     const out = new Map<string, [number, number]>(), used = new Set<string>();
     const all = [...ids, 'more'];
-    for (const id of all) {
-      const c = saved[id];
-      if (c && !used.has(`${c[0]},${c[1]}`)) { out.set(id, [c[0], c[1]]); used.add(`${c[0]},${c[1]}`); }
-    }
-    const cols = Math.max(1, p.cells ? Math.max(0, ...[...out.values()].map((c) => c[0])) + 1 : p.rows === 2 ? Math.ceil(all.length / 2) : all.length);
-    let i = 0;
+    const free = (id: string, x: number, y: number) => { for (let k = 0; k < this.span(id); k++) if (used.has(`${x + k},${y}`)) return false; return true; };
+    const take = (id: string, x: number, y: number) => { out.set(id, [x, y]); for (let k = 0; k < this.span(id); k++) used.add(`${x + k},${y}`); };
+    for (const id of all) { const c = saved[id]; if (c && free(id, c[0], c[1])) take(id, c[0], c[1]); }
+    const widths = all.reduce((a, id) => a + this.span(id), 0);
+    const cols = Math.max(3, p.cells ? Math.max(0, ...[...out].map(([k, c]) => c[0] + this.span(k) - 1)) + 1 : p.rows === 2 ? Math.ceil(widths / 2) : widths);
     for (const id of all) {
       if (out.has(id)) continue;
-      while (used.has(`${i % cols},${Math.floor(i / cols)}`)) i++;
-      out.set(id, [i % cols, Math.floor(i / cols)]); used.add(`${i % cols},${Math.floor(i / cols)}`);
+      let i = 0;
+      while (!(i % cols + this.span(id) <= cols && free(id, i % cols, Math.floor(i / cols)))) i++;
+      take(id, i % cols, Math.floor(i / cols));
     }
     // Drop empty rows and columns so the bar stays compact.
-    const xs = [...new Set([...out.values()].map((c) => c[0]))].sort((a, b) => a - b);
-    const ys = [...new Set([...out.values()].map((c) => c[1]))].sort((a, b) => a - b);
+    const xs = [...new Set([...used].map((k) => +k.split(',')[0]))].sort((a, b) => a - b);
+    const ys = [...new Set([...used].map((k) => +k.split(',')[1]))].sort((a, b) => a - b);
     for (const [k, c] of out) out.set(k, [xs.indexOf(c[0]), ys.indexOf(c[1])]);
     return out;
   }
 
   build() {
     const p = prefs();
-    const items = p.items.filter((id) => this.keys.actions.has(id) && TASK_ITEMS.some((x) => x.id === id));
+    const items = p.items.filter((id) => this.valid(id));
     const grip = h('div', { class: 'tb-grip', title: 'Drag to move the bar' }, svgIcon(ICONS.grip, 12));
     grip.onpointerdown = (e) => this.drag(e);
     const cells = this.layout(items);
     const pad = this.editing ? 1 : 0; // a ring of empty cells to drop into while editing
     const btns = items.map((id) => {
-      const it = TASK_ITEMS.find((x) => x.id === id)!;
+      if (id.startsWith('prop:')) return this.propField(id);
       const a = this.keys.actions.get(id)!;
       const k = this.keys.label(id);
-      const b = h('button', { class: 'tb-item', title: `${this.label(id)}${k ? ` (${k})` : ''}` }, svgIcon(ICONS[it.icon], 18));
+      const b = h('button', { class: 'tb-item', title: `${this.label(id)}${k ? ` (${k})` : ''}` }, svgIcon(ICONS[this.iconOf(id)], 18));
       b.onclick = () => { if (this.editing) return; this.keys.run(id); this.refreshEnabled(); };
       (b as HTMLButtonElement & { _act?: typeof a })._act = a;
       b.dataset.id = id;
@@ -95,13 +105,13 @@ export class TaskBar {
     const more = h('button', { class: 'tb-item tb-more', title: 'More options' }, svgIcon(ICONS.more, 18));
     more.dataset.id = 'more';
     more.onclick = (e) => { e.stopPropagation(); if (!this.editing) this.moreMenu(more); };
-    const cols = Math.max(...[...cells.values()].map((c) => c[0])) + 1 + pad * 2;
+    const cols = Math.max(...[...cells].map(([k, c]) => c[0] + this.span(k))) + pad * 2;
     const rows = Math.max(...[...cells.values()].map((c) => c[1])) + 1 + pad * 2;
     const grid = h('div', { class: 'tb-items', style: { gridTemplateColumns: `repeat(${cols}, 30px)`, gridTemplateRows: `repeat(${rows}, 28px)` } });
     if (this.editing) for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) grid.append(h('div', { class: 'tb-slot', style: { gridColumn: String(x + 1), gridRow: String(y + 1) } }));
     for (const b of [...btns, more]) {
       const c = cells.get(b.dataset.id!)!;
-      b.style.gridColumn = String(c[0] + 1 + pad); b.style.gridRow = String(c[1] + 1 + pad);
+      b.style.gridColumn = `${c[0] + 1 + pad} / span ${this.span(b.dataset.id!)}`; b.style.gridRow = String(c[1] + 1 + pad);
       if (this.editing) b.onpointerdown = (e) => this.moveIcon(e, b, grid, cells, pad);
       grid.append(b);
     }
@@ -148,8 +158,9 @@ export class TaskBar {
       const [cx, cy] = cellAt(ev.clientX, ev.clientY);
       const from = cells.get(id)!;
       if (cx === from[0] && cy === from[1]) { this.build(); return; }
-      const other = [...cells].find(([k, c]) => k !== id && c[0] === cx && c[1] === cy);
-      if (other) cells.set(other[0], [from[0], from[1]]);
+      // Whatever the dropped item now covers swaps into its old place (layout() sorts out any leftover overlap).
+      const w = this.span(id);
+      for (const [k, c] of [...cells]) if (k !== id && c[1] === cy && c[0] < cx + w && cx < c[0] + this.span(k)) cells.set(k, [from[0], from[1]]);
       cells.set(id, [cx, cy]);
       const mx = Math.min(...[...cells.values()].map((c) => c[0])), my = Math.min(...[...cells.values()].map((c) => c[1]));
       const out: Record<string, [number, number]> = {};
@@ -189,6 +200,7 @@ export class TaskBar {
     y = Math.max(24, Math.min(H - hh - 6, y));
     this.el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
     this.refreshEnabled();
+    this.el.querySelectorAll<HTMLInputElement & { _sync?: () => void }>('.tb-prop input').forEach((i) => i._sync?.());
   }
 
   private drag(e: PointerEvent) {
@@ -229,35 +241,45 @@ export class TaskBar {
   private closeMenu() { this.menu?.remove(); this.menu = null; }
   onHide: () => void = () => {};
 
-  /** Pick which commands sit on the bar and in what order (drag the rows, tick the boxes). */
+  /** Pick which commands and properties sit on the bar (any command in the app). */
   customize() {
-    const p = prefs();
-    let order = [...p.items.filter((id) => TASK_ITEMS.some((x) => x.id === id)), ...TASK_ITEMS.map((x) => x.id).filter((id) => !p.items.includes(id))];
-    const on = new Set(p.items);
-    const list = h('div', { class: 'tbc-list' });
-    const save = () => { setPrefs({ taskbar: { ...prefs(), items: order.filter((id) => on.has(id)) } }); this.build(); this.place(); };
-    let dragging: string | null = null;
-    const fill = () => list.replaceChildren(...order.filter((id) => this.keys.actions.has(id)).map((id) => {
-      const it = TASK_ITEMS.find((x) => x.id === id)!;
-      const cb = h('input', { type: 'checkbox' });
-      cb.checked = on.has(id);
-      cb.onchange = () => { if (cb.checked) on.add(id); else on.delete(id); row.classList.toggle('off', !cb.checked); save(); };
-      const row = h('div', { class: `tbc-row${on.has(id) ? '' : ' off'}`, draggable: 'true' }, h('span', { class: 'tbc-grip' }, svgIcon(ICONS.grip, 12)), cb, svgIcon(ICONS[it.icon], 16), h('span', {}, this.label(id)));
-      row.ondragstart = (e) => { dragging = id; e.dataTransfer!.effectAllowed = 'move'; e.dataTransfer!.setData('text/plain', id); };
-      row.ondragover = (e) => {
-        if (!dragging || dragging === id) return;
-        e.preventDefault();
-        const r = row.getBoundingClientRect(), after = e.clientY > r.top + r.height / 2;
-        order = order.filter((x) => x !== dragging);
-        order.splice(order.indexOf(id) + (after ? 1 : 0), 0, dragging);
-        fill(); save();
-      };
-      row.ondragend = () => { dragging = null; };
-      return row;
-    }));
-    fill();
-    modal('Contextual Task Bar', h('div', { class: 'form' },
-      h('p', { class: 'hint' }, 'Ticked commands are on the bar. To place them, use ⋯ › Arrange icons and drag them anywhere.'),
-      list));
+    commandChooser('Contextual Task Bar', this.keys, this.icons, prefs().items, (ids) => { setPrefs({ taskbar: { ...prefs(), items: ids } }); this.build(); this.place(); }, true);
+  }
+
+  /** A live property field (X, Y, W, H, rotation, opacity, stroke width) for the selection. */
+  private propField(id: string): HTMLElement {
+    const s = this.ed.store, ids = () => s.selection.filter((x) => s.get(x));
+    const it = PROP_ITEMS.find((x) => x.id === id)!;
+    const wb = () => selectionBounds(s, ids()) ?? { x: 0, y: 0, w: 0, h: 0 };
+    const one = () => (ids().length === 1 ? s.get(ids()[0])! : null);
+    const unit = () => (this.ed.unit ?? 'px') as Unit;
+    const get = (): number => {
+      switch (id) {
+        case 'prop:x': return toUnit(wb().x, unit());
+        case 'prop:y': return toUnit(wb().y, unit());
+        case 'prop:w': return toUnit(selectionSize(s, ids(), 'w'), unit());
+        case 'prop:h': return toUnit(selectionSize(s, ids(), 'h'), unit());
+        case 'prop:rot': return deg360(-(one()?.transform.rotation ?? 0));
+        case 'prop:opacity': return Math.round((s.get(ids()[0])?.style.opacity ?? 1) * 100);
+        default: return (s.get(ids()[0])?.style.strokeWidth ?? 0);
+      }
+    };
+    const set = (v: number) => {
+      const sel = ids();
+      if (!sel.length) return;
+      if (id === 'prop:x' || id === 'prop:y') { const b = wb(), d = fromUnit(v, unit()) - (id === 'prop:x' ? b.x : b.y); for (const x of sel) translateWorld(s, x, id === 'prop:x' ? d : 0, id === 'prop:y' ? d : 0); s.emit('change'); s.commit('Move'); }
+      else if (id === 'prop:w' || id === 'prop:h') { resizeSelection(s, sel, id === 'prop:w' ? 'w' : 'h', fromUnit(v, unit()), false); s.commit('Resize'); }
+      else if (id === 'prop:rot') { const n = one(); if (n) { s.update(n.id, { transform: { ...n.transform, rotation: -deg360(v) } }); s.commit('Rotate'); } }
+      else if (id === 'prop:opacity') { for (const x of sel) s.update(x, { style: { ...s.get(x)!.style, opacity: Math.max(0, Math.min(100, v)) / 100 } }); s.commit('Opacity'); }
+      else { for (const x of sel) s.update(x, { style: { ...s.get(x)!.style, strokeWidth: Math.max(0, v) } }); s.commit('Stroke width'); }
+    };
+    const short: Record<string, string> = { 'prop:x': 'X', 'prop:y': 'Y', 'prop:w': 'W', 'prop:h': 'H', 'prop:rot': '∠', 'prop:opacity': 'α', 'prop:stroke': '≡' };
+    const inp = h('input', { type: 'number', value: String(Math.round(get() * 100) / 100), step: id === 'prop:opacity' ? '5' : '1', title: it.label });
+    inp.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') inp.blur(); };
+    inp.onchange = () => { const v = evalMath(inp.value); if (v !== null) set(v); inp.value = String(Math.round(get() * 100) / 100); };
+    (inp as HTMLInputElement & { _sync?: () => void })._sync = () => { if (document.activeElement !== inp) inp.value = String(Math.round(get() * 100) / 100); };
+    const wrap = h('label', { class: 'tb-prop', title: it.label }, h('span', {}, short[id] ?? ''), inp);
+    wrap.dataset.id = id;
+    return wrap;
   }
 }

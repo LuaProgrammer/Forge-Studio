@@ -6,7 +6,7 @@ import { bakeNode, breakAt, editableAnchors, joinEndpoints, makeSegments } from 
 import { COLORS, offsetDiamond } from './draw';
 import type { Store } from '../model/store';
 import { rectFrom } from './select-tool';
-import { cornerWidgets, drawCornerArc, drawWidgets, hitWidget, radiusFromPointer, setCornerRadius, type Widget } from './corner-widgets';
+import { cornerWidgets, drawCornerArc, drawWidgets, hitWidget, cycleCornerStyle, radiusFromPointer, setCornerRadius, type Widget } from './corner-widgets';
 
 type Key = string; // `${nodeId}|${sub}|${index}`
 export const akey = (id: string, s: number, i: number) => `${id}|${s}|${i}`;
@@ -138,6 +138,7 @@ export class DirectTool implements Tool {
     const cw = hitWidget(ed, this.widgets(), e.screen);
     if (cw) {
       const all = this.widgets();
+      if (e.ctrl) { cycleCornerStyle(ed, this.sel.size ? all : [cw]); return; }
       if (e.clicks >= 2) { ed.hooks.cornerOptions?.(this.sel.size ? all : [cw]); return; }
       this.drag = { kind: 'corner', w: cw, targets: this.sel.size ? all : [cw], r: cw.r };
       return;

@@ -24,6 +24,7 @@ import { busy } from './busy';
 import { connectNative, native } from './titlebar';
 import { baseName, defaultFolder, dirName, openDialog, readPath, rememberRecent, saveDialog, writeInto, writePath, type Folder } from '../io/files';
 import { SwatchBar } from './swatchbar';
+import { CommandBar } from './commandbar';
 import { movableBar, placeBar } from './barmove';
 import { startScreen } from './startscreen';
 import { cutPath, division, flatten, fracture, pathfinder, splitPath, strokeToPath } from '../core/pathfinder';
@@ -54,7 +55,7 @@ import { UNITS } from '../core/units';
 import { setRulersVisible } from './canvas-view';
 import { contextMenu, type CtxItem } from './ctxmenu';
 import { Keymap, type Action } from './keymap';
-import { align as alignCmd } from '../core/commands';
+import { alignNow } from './aligncontrols';
 import { MenuBar, type MenuItem } from './menubar';
 import { Toolbox, TOOL_META } from './toolbox';
 import { ControlBar, loadSnapPrefs } from './controlbar';
@@ -79,13 +80,18 @@ export class App {
   private host!: PanelHost;
   toolbox!: Toolbox;
   props!: PropertiesPanel;
+  /** For tests and the console. */
+  prefs = () => PREFS;
+  setPrefs = setPrefs;
+  selectionBounds = () => selectionBounds(this.store);
   private appEl!: HTMLElement;
   private toolsWrap!: HTMLElement;
   private swatchBar!: SwatchBar;
+  private commandBar!: CommandBar;
   private controlWrap!: HTMLElement;
   private control!: ControlBar;
   readonly docs: Documents;
-  private taskbar!: TaskBar;
+  taskbar!: TaskBar;
   private status!: HTMLSpanElement;
   private coords!: HTMLSpanElement;
   private zoomInput!: HTMLInputElement;
@@ -202,7 +208,7 @@ export class App {
     const A = (id: string, label: string, cat: string, run: () => void, enabled?: () => boolean): Action => ({ id, label, cat, run, enabled });
     const tools = (Object.keys(TOOL_META) as ToolId[]).map((id) => A(`tool.${id}`, `${TOOL_META[id].name} tool`, 'Tools', () => this.toolbox.pick(id)));
     const pf = (op: Parameters<typeof pathfinder>[1], label: string) => A(`path.pf.${op}`, label, 'Path', () => pathfinder(s, op), two);
-    const al = (m: cmd.AlignMode, label: string) => A(`align.${m}`, label, 'Object', () => alignCmd(s, m), sel);
+    const al = (m: cmd.AlignMode, label: string) => A(`align.${m}`, label, 'Object', () => alignNow(ed, m), sel);
     const snap = ed.snapper.settings;
     const snapToggle = (k: 'enabled' | 'smart' | 'pixel' | 'point' | 'grid', label: string) => () => { snap[k] = !snap[k]; setPrefs({ snap: { ...snap } }); toast(`${label} ${snap[k] ? 'on' : 'off'}`); this.control.schedule(); ed.requestRender(); };
     this.keys.registerAll([
@@ -348,6 +354,9 @@ export class App {
       'path.simplify': 'simplify', 'path.reverse': 'reverse', 'path.expandCorners': 'roundrect', 'tool.builder': 'builder',
       'path.pf.divide': 'pfDivide', 'path.pf.trim': 'pfTrim', 'path.pf.merge': 'pfMerge', 'path.pf.crop': 'pfCrop', 'path.pf.outline': 'pfOutline', 'path.pf.minusBack': 'pfMinusBack',
       'file.new': 'newDoc', 'file.open': 'folder', 'file.save': 'download', 'file.import': 'image', 'file.export': 'exportI', 'view.palette': 'search', 'edit.find': 'find', 'object.arrange': 'arrange', 'object.toSymbol': 'symbols', 'edit.clone': 'clone', 'edit.unlinkClone': 'unlink', 'edit.selectOriginal': 'select', 'file.snapshots': 'duplicate', 'file.takeSnapshot': 'duplicate', 'help.start': 'home', 'file.exportPNG': 'exportI', 'file.exportSVG': 'exportI', 'file.docProps': 'docSetup', 'file.prefs': 'settings',
+      'edit.copy': 'copy', 'edit.cut': 'cut', 'edit.paste': 'paste', 'edit.pasteInPlace': 'paste', 'object.ungroup': 'ungroup',
+      'view.zoomSelection': 'zoomSel', 'view.zoomDrawing': 'zoomDrawing', 'view.zoomPage': 'zoomPage', 'view.zoomOut': 'zoomT',
+      'panel.fillStroke': 'color', 'panel.layers': 'layers', 'panel.align': 'align', 'panel.transform': 'transform', 'panel.swatches': 'swatches', 'panel.pathfinder': 'pathfinder', 'panel.stroke': 'stroke', 'panel.gradient': 'gradient', 'panel.symbols': 'symbols', 'panel.effects': 'pathEffects', 'file.saveAs': 'download', 'file.download': 'download', 'file.close': 'close',
       'edit.undo': 'undo', 'edit.redo': 'redo', 'edit.duplicate': 'duplicate', 'edit.delete': 'trash', 'object.group': 'group', 'object.lock': 'lock', 'object.hide': 'eyeOff',
       'object.flipH': 'flipH', 'object.flipV': 'flipV', 'object.radial': 'radial', 'object.newLayer': 'newLayer', 'object.newSublayer': 'sublayer',
       'object.clipSet': 'clipMask', 'object.maskSet': 'clipMask', 'edit.repeatTransform': 'duplicate',
@@ -386,6 +395,7 @@ export class App {
         ...Object.keys(this.panels).map(checkPanel), null,
         { label: 'Control', run: () => host().setFlag('controlBar', !host().layout.controlBar), check: () => host().layout.controlBar },
         { label: 'Contextual Task Bar', run: () => host().setFlag('taskBar', !host().layout.taskBar), check: () => host().layout.taskBar },
+        { label: 'Commands Bar', run: () => host().setFlag('commandBar', host().layout.commandBar === false), check: () => host().layout.commandBar !== false },
         { label: 'Swatch Bar', run: () => host().setFlag('swatchBar', host().layout.swatchBar === false), check: () => host().layout.swatchBar !== false },
         { label: 'Tools in Two Columns', run: () => host().setFlag('toolsTwoColumns', !host().layout.toolsTwoColumns), check: () => host().layout.toolsTwoColumns },
         { label: 'Reset Tools Panel', run: () => this.toolbox.resetLayout() }, null,
@@ -416,7 +426,9 @@ export class App {
     const statusbar = h('div', { class: 'statusbar' }, this.zoomInput, this.deskButton(), this.toolLabel, this.status, h('div', { class: 'spacer' }), this.coords, this.engineBadge);
     const center = h('div', { class: 'center' }, this.host.top, this.docs.el, this.canvas.el, this.host.bottom);
     this.toolsWrap = movableBar('tools', this.toolbox.el, (at, pos) => { const L = this.host.layout; L.toolsAt = at as Layout['toolsAt']; L.toolsPos = pos; this.host.setFlag('toolsTwoColumns', L.toolsTwoColumns); });
-    this.controlWrap = movableBar('control', this.control.el, (at, pos) => { const L = this.host.layout; L.controlAt = at as Layout['controlAt']; L.controlPos = pos; this.host.setFlag('controlBar', true); });
+    this.commandBar = new CommandBar(this.keys, this.menuIcons());
+    this.commandBar.onHide = () => this.host.setFlag('commandBar', false);
+    this.controlWrap = movableBar('control', h('div', { class: 'cb-stack' }, this.commandBar.el, this.control.el), (at, pos) => { const L = this.host.layout; L.controlAt = at as Layout['controlAt']; L.controlPos = pos; this.host.setFlag('controlBar', true); });
     this.swatchBar = new SwatchBar(ed);
     const menuRow = h('div', { class: 'menubar-row' }, brand, menubar.el, h('div', { class: 'spacer' }), this.host.switcher());
     connectNative();
@@ -426,6 +438,8 @@ export class App {
       h('div', { class: 'main' }, this.toolsWrap, this.host.left, center, this.host.strip, this.host.right),
       this.swatchBar.el, statusbar), this.host.layer);
     this.taskbar = new TaskBar(ed, this.keys, this.canvas.el);
+    this.taskbar.icons = this.menuIcons();
+    this.taskbar.build();
     this.taskbar.onHide = () => this.host.setFlag('taskBar', false);
     this.canvas.afterRender.push(() => this.taskbar.place());
     this.canvas.onCursor = (w: Vec) => { const u = this.editor.unit, f = UNITS[u], r = (v: number) => (u === 'px' ? Math.round(v) : Math.round((v / f) * 100) / 100); this.coords.textContent = `X: ${r(w.x)} ${u}   Y: ${r(w.y)} ${u}`; };
@@ -504,6 +518,7 @@ export class App {
   private applyLayout(l: Layout) {
     this.controlWrap.hidden = !l.controlBar;
     this.swatchBar.el.hidden = l.swatchBar === false;
+    this.commandBar.el.hidden = l.commandBar === false;
     placeBar(this.toolsWrap, l.toolsAt ?? 'left', l.toolsPos);
     placeBar(this.controlWrap, l.controlAt ?? 'top', l.controlPos);
     this.appEl?.classList.toggle('cb-bottom', l.controlAt === 'bottom');
@@ -524,6 +539,7 @@ export class App {
     s.on('status', (m) => { this.status.textContent = String(m ?? ''); });
     s.on('view', () => this.updateZoomField());
     s.on('selection', () => syncRangesSoon());
+    for (const ev of ['selection', 'history', 'load'] as const) s.on(ev, () => this.commandBar.refresh());
     s.on('change', () => {
       syncRangesSoon();
       clearTimeout(this.autosaveTimer);
