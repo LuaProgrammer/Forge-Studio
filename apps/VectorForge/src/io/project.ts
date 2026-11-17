@@ -68,3 +68,21 @@ export async function deleteProject(name: string) {
   const d = await projectsDir();
   await d?.removeEntry(`${name}.vforge`);
 }
+
+/** Every open document tab, autosaved together so a restart brings the tabs back. */
+const SESSION = 'session.json';
+export interface SessionFile { active: number; docs: VDocument[] }
+export async function saveSession(s: SessionFile) {
+  const r = await root();
+  if (r) await writeFile(r, SESSION, JSON.stringify(s));
+}
+export async function loadSession(): Promise<SessionFile | null> {
+  const r = await root();
+  if (!r) return null;
+  try {
+    const f = await (await r.getFileHandle(SESSION)).getFile();
+    const s = JSON.parse(await f.text()) as SessionFile;
+    const docs = (s.docs ?? []).map((d) => parseDoc(JSON.stringify(d)));
+    return docs.length ? { active: Math.min(Math.max(0, s.active | 0), docs.length - 1), docs } : null;
+  } catch { return null; }
+}

@@ -2,13 +2,15 @@ import { about, apply, DEG, invert, movePivot, multiply, normAngle, rotate, scal
 import type { Editor, PointerInfo, Tool } from '../editor';
 import { localBounds, selectionBounds } from '../geometry/compute';
 import { normalizeScale, topLevelSelection, translateWorld } from '../commands';
-import { COLORS, fmt, handle, label, pivot as drawPivot, resizeCursor, rotateCursor } from './draw';
+import { applyWorld } from './edit-tools';
+import { COLORS, fmt, handle, label, pivot as drawPivot, resizeCursor, rotateCursor, rotateHandle, skewHandle } from './draw';
 import { cornerWidgets, drawCornerArc, drawWidgets, hitWidget, radiusFromPointer, setCornerRadius, type Widget } from './corner-widgets';
 
 interface Frame { m: Mat; b: Rect; single: string | null; pivot: Vec }
 
 type Drag =
-  | { kind: 'move'; start: Vec; r0: Rect; t0: Map<string, Transform>; moved: boolean; clickSelect: string | null }
+  | { kind: 'move'; start: Vec; r0: Rect; t0: Map<string, Transform>; moved: boolean; clickSelect: string | null; toggle?: boolean }
+  | { kind: 'skew'; frame: Frame; u: number; v: number; q0: Vec; M: Mat; ids: string[] }
   | { kind: 'scale'; frame: Frame; u: number; v: number; w0: Map<string, Mat>; t0: Map<string, Transform> }
   | { kind: 'rotate'; frame: Frame; a0: number; w0: Map<string, Mat>; t0: Map<string, Transform> }
   | { kind: 'pivot'; frame: Frame; t0: Map<string, Transform> }
@@ -17,14 +19,23 @@ type Drag =
 
 const HANDLES: [number, number][] = [[0, 0], [0.5, 0], [1, 0], [1, 0.5], [1, 1], [0.5, 1], [0, 1], [0, 0.5]];
 
-/** V — select / move / scale / rotate with a Figma-grade transform gizmo and pivot crosshair. */
+/**
+ * Selection tool, all-in-one like Inkscape's: drag to move, corner/side handles scale. Click a selected object again
+ * to switch to rotate/skew handles (corners rotate, sides skew, drag ◎ to move the center); click again to go back.
+ * In both modes, hovering just outside a corner rotates (Illustrator).
+ */
 export class SelectTool implements Tool {
   id = 'select' as const;
   cursor = 'default';
-  hint = 'Click: select · Shift: add · Alt+click: select below · Ctrl+click: inside group · Drag corners: scale · Just outside corners: rotate (Shift 15°) · Drag ◎: pivot · Circles in corners: round them';
+  hint = 'Click: select · click again: rotate/skew handles · Shift: add · Alt+click: select below · Ctrl+click: inside group · Just outside corners: rotate (Shift 15°) · Drag ◎: pivot';
   private drag: Drag | null = null;
+  /** Inkscape's handle mode: scale handles, or rotate (corners) and skew (sides) handles. */
+  mode: 'scale' | 'rotate' = 'scale';
+  private selKey = '';
 
-  constructor(private ed: Editor) {}
+  constructor(private ed: Editor) {
+    ed.store.on('selection', () => { const k = ed.store.selection.join(','); if (k !== this.selKey) { this.selKey = k; this.mode = 'scale'; } });
+  }
 
   busy() { return !!this.drag; }
 
@@ -51,7 +62,7 @@ export class SelectTool implements Tool {
   }
 
   /** What's under the cursor in gizmo terms. */
-  private gizmoHit(screen: Vec): { kind: 'handle'; u: number; v: number } | { kind: 'rotate' } | { kind: 'pivot' } | null {
+  private gizmoHit(screen: Vec): { kind: 'handle'; u: number; v: number } | { kind: 'skew'; u: number; v: number } | { kind: 'rotate' } | { kind: 'pivot' } | null {
     const f = this.frame();
     if (!f || this.ed.store.selection.some((id) => this.ed.store.isLocked(id))) return null;
     const vp = this.ed.viewport;
@@ -61,7 +72,10 @@ export class SelectTool implements Tool {
     const tiny = Math.hypot(corners[0].p.x - corners[4].p.x, corners[0].p.y - corners[4].p.y) < 16;
     for (const c of corners) {
       if (tiny && (c.u === 0.5 || c.v === 0.5)) continue;
-      if (Math.abs(c.p.x - screen.x) <= 6 && Math.abs(c.p.y - screen.y) <= 6) return { kind: 'handle', u: c.u, v: c.v };
+      if (Math.abs(c.p.x - screen.x) <= (this.mode === 'rotate' ? 9 : 6) && Math.abs(c.p.y - screen.y) <= (this.mode === 'rotate' ? 9 : 6)) {
+        if (this.mode === 'scale') return { kind: 'handle', u: c.u, v: c.v };
+        return c.u === 0.5 || c.v === 0.5 ? { kind: 'skew', u: c.u, v: c.v } : { kind: 'rotate' };
+      }
     }
     // Rotation zone: just outside corners.
     for (const c of corners) {
@@ -126,6 +140,10 @@ export class SelectTool implements Tool {
       ed.snapper.prepare(ids, ed.viewport.visibleWorld());
       return;
     }
+    if (f && g?.kind === 'skew') {
+      this.drag = { kind: 'skew', frame: f, u: g.u, v: g.v, q0: apply(invert(f.m), e.world), M: [1, 0, 0, 1, 0, 0], ids };
+      return;
+    }
     if (f && g?.kind === 'rotate') {
       const snap = this.snapshot(ids);
       this.drag = { kind: 'rotate', frame: f, a0: Math.atan2(e.world.y - f.pivot.y, e.world.x - f.pivot.x), ...snap };
@@ -134,6 +152,8 @@ export class SelectTool implements Tool {
     const hit = ed.hit(e.world, e.ctrl);
     if (hit) {
       let clickSelect: string | null = null;
+      // Clicking an object that is already the whole selection toggles the handle mode (Inkscape).
+      const toggle = !e.shift && s.selection.length > 0 && topLevelSelection(s).length === 1 && topLevelSelection(s)[0] === hit;
       if (e.shift) {
         if (s.selection.includes(hit)) clickSelect = hit; // toggle off on click (if no drag)
         else s.setSelection([...s.selection, hit]);
@@ -141,13 +161,13 @@ export class SelectTool implements Tool {
       else if (s.selection.length > 1) clickSelect = hit;
       const moving = topLevelSelection(s);
       ed.snapper.prepare(moving, ed.viewport.visibleWorld());
-      this.drag = { kind: 'move', start: e.world, r0: selectionBounds(s, moving) ?? { x: e.world.x, y: e.world.y, w: 0, h: 0 }, t0: this.snapshot(moving).t0, moved: false, clickSelect };
+      this.drag = { kind: 'move', start: e.world, r0: selectionBounds(s, moving) ?? { x: e.world.x, y: e.world.y, w: 0, h: 0 }, t0: this.snapshot(moving).t0, moved: false, clickSelect, toggle };
       return;
     }
     // Inside the frame of a multi-selection (gaps between objects) still drags it.
     if (f && this.insideFrame(f, e.world) && !e.shift) {
       ed.snapper.prepare(ids, ed.viewport.visibleWorld());
-      this.drag = { kind: 'move', start: e.world, r0: selectionBounds(s, ids)!, t0: this.snapshot(ids).t0, moved: false, clickSelect: null };
+      this.drag = { kind: 'move', start: e.world, r0: selectionBounds(s, ids)!, t0: this.snapshot(ids).t0, moved: false, clickSelect: null, toggle: true };
       return;
     }
     if (!e.shift) s.setSelection([]);
@@ -179,6 +199,9 @@ export class SelectTool implements Tool {
       else if (g?.kind === 'handle' && f) {
         const c = ed.viewport.toScreen(this.framePoint(f, 0.5, 0.5)), p = ed.viewport.toScreen(this.framePoint(f, g.u, g.v));
         ed.setCursor(resizeCursor(Math.atan2(p.y - c.y, p.x - c.x) / DEG));
+      } else if (g?.kind === 'skew' && f) {
+        const a = this.ed.viewport.toScreen(this.framePoint(f, g.u === 0.5 ? 0 : g.u, g.v === 0.5 ? 0 : g.v)), b = this.ed.viewport.toScreen(this.framePoint(f, g.u === 0.5 ? 1 : g.u, g.v === 0.5 ? 1 : g.v));
+        ed.setCursor(resizeCursor(Math.atan2(b.y - a.y, b.x - a.x) / DEG));
       } else if (g?.kind === 'rotate' && f) {
         const c = ed.viewport.toScreen(f.pivot);
         ed.setCursor(rotateCursor(Math.atan2(e.screen.y - c.y, e.screen.x - c.x) / DEG + 135));
@@ -192,7 +215,7 @@ export class SelectTool implements Tool {
     switch (d.kind) {
       case 'corner': {
         d.r = radiusFromPointer(d.w, e.world);
-        if (ed.snapper.settings.pixel && !e.alt) d.r = Math.round(d.r);
+        if (ed.snapper.pixelOn && !e.alt) d.r = Math.round(d.r);
         setCornerRadius(ed, d.targets, d.r);
         ed.status(`Corner radius ${fmt(d.r)}`);
         break;
@@ -211,6 +234,19 @@ export class SelectTool implements Tool {
         break;
       }
       case 'scale': this.doScale(d, e); break;
+      case 'skew': {
+        const f = d.frame, q = apply(invert(f.m), e.world);
+        const horiz = d.u === 0.5;
+        const anchor = horiz ? f.b.y + f.b.h * (1 - d.v) : f.b.x + f.b.w * (1 - d.u);
+        const arm = horiz ? f.b.y + f.b.h * d.v - anchor : f.b.x + f.b.w * d.u - anchor;
+        let k = Math.abs(arm) > 1e-9 ? (horiz ? q.x - d.q0.x : q.y - d.q0.y) / arm : 0;
+        if (e.shift) k = Math.tan(Math.round(Math.atan(k) / (15 * DEG)) * 15 * DEG);
+        const L: Mat = horiz ? [1, 0, k, 1, -k * anchor, 0] : [1, k, 0, 1, 0, -k * anchor];
+        d.M = multiply(f.m, multiply(L, invert(f.m)));
+        ed.status(`Skew ${horiz ? 'horizontal' : 'vertical'} ${fmt(Math.atan(k) / DEG)}° (applied on release)`);
+        ed.requestRender();
+        break;
+      }
       case 'rotate': {
         const f = d.frame;
         let delta = (Math.atan2(e.world.y - f.pivot.y, e.world.x - f.pivot.x) - d.a0) / DEG;
@@ -291,8 +327,17 @@ export class SelectTool implements Tool {
     ed.overlay = { lines: [], distances: [], marquee: null };
     if (!d) return;
     switch (d.kind) {
+      case 'skew':
+        if (Math.abs(d.M[2]) > 1e-9 || Math.abs(d.M[1]) > 1e-9 || Math.abs(d.M[0] - 1) > 1e-9) {
+          applyWorld(ed, d.ids, d.M, false);
+          for (const id of d.ids) normalizeScale(s, id);
+          s.setSelection(d.ids.filter((id) => s.get(id)));
+          s.commit('Skew');
+        }
+        break;
       case 'move':
         if (d.moved) s.commit('Move');
+        else if (d.toggle && !d.clickSelect) { this.mode = this.mode === 'scale' ? 'rotate' : 'scale'; ed.status(this.mode === 'rotate' ? 'Rotate & skew: drag corner arrows to rotate, side arrows to skew, ◎ to move the center · click again for scale handles' : 'Scale handles'); }
         else if (d.clickSelect) {
           if (s.selection.length > 1 && !_e.shift) s.setSelection([d.clickSelect]);
           else s.setSelection(s.selection.filter((x) => x !== d.clickSelect));
@@ -351,7 +396,20 @@ export class SelectTool implements Tool {
     ctx.stroke();
     const tiny = Math.hypot(pts[0].x - pts[2].x, pts[0].y - pts[2].y) < 16 * k;
     const locked = ed.store.selection.some((id) => ed.store.isLocked(id));
-    if (!locked) for (const [u, v] of HANDLES) if (!tiny || (u !== 0.5 && v !== 0.5)) handle(ctx, D(this.framePoint(f, u, v)), k);
+    if (!locked && this.mode === 'scale') for (const [u, v] of HANDLES) if (!tiny || (u !== 0.5 && v !== 0.5)) handle(ctx, D(this.framePoint(f, u, v)), k);
+    if (!locked && this.mode === 'rotate') {
+      const c = D(this.framePoint(f, 0.5, 0.5));
+      for (const [u, v] of HANDLES) {
+        const p = D(this.framePoint(f, u, v));
+        if (u !== 0.5 && v !== 0.5) rotateHandle(ctx, p, Math.atan2(p.y - c.y, p.x - c.x), k);
+        else if (!tiny) { const a = D(this.framePoint(f, u === 0.5 ? 0 : u, v === 0.5 ? 0 : v)), b = D(this.framePoint(f, u === 0.5 ? 1 : u, v === 0.5 ? 1 : v)); skewHandle(ctx, p, Math.atan2(b.y - a.y, b.x - a.x), k); }
+      }
+    }
+    if (this.drag?.kind === 'skew') {
+      const vp2 = ed.viewport, base: Mat = [vp2.zoom * k, 0, 0, vp2.zoom * k, vp2.panX * k, vp2.panY * k];
+      ctx.strokeStyle = COLORS.accent; ctx.lineWidth = k;
+      for (const id of this.drag.ids) { ed.renderer.outline(ctx, id, multiply(base, this.drag.M)); ctx.stroke(); }
+    }
     drawPivot(ctx, D(f.pivot), k);
     const d = this.drag;
     drawWidgets(ed, ctx, this.widgets(), d?.kind === 'corner' ? d.w : null);

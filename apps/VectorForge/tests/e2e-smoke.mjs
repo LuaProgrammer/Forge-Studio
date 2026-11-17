@@ -108,7 +108,7 @@ await new Promise((r) => setTimeout(r, 150));
 await page.evaluate(() => { [...document.querySelectorAll('.theme-sw')].find((b) => b.textContent.includes('Medium Dark')).click(); });
 await page.keyboard.press('Escape');
 // Docked panels: open Pathfinder, Gradient
-for (const id of ['pathfinder', 'gradient', 'stroke', 'transform', 'align', 'swatches', 'transparency', 'layers', 'color']) await W((i) => window.vectorforge['dock'].open(i), id);
+for (const id of ['pathfinder', 'gradient', 'stroke', 'transform', 'align', 'swatches', 'transparency', 'layers', 'color']) await W((i) => window.vectorforge['host'].open(i), id);
 await W(() => { const a = window.vectorforge; a.keys.run('select.all'); });
 await new Promise((r) => setTimeout(r, 200));
 await shot('a9-panels');

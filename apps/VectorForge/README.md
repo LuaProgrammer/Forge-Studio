@@ -29,10 +29,18 @@ Rust engine has been built, and the status bar badge shows which one is active (
 
 ## Workspace
 
-* **Menu bar**: File · Edit · Object · Path · Select · View · Window · Help. Every item shows its shortcut in the active key scheme.
-* **Control bar**: the options of the active tool (pencil smoothness, polygon sides, star points, spiral turns, eraser size…) and quick fields for the selection: fill, stroke, weight, opacity, X/Y, size, rotation, corner radius and align.
+* **Menu bar**: File · Edit · Object · Path · Select · View · Window · Help. Every item shows its shortcut in the active key scheme, and most show their icon (Inkscape-style). The **workspace switcher** sits on the right.
+* **Document tabs** (Illustrator): every open document has its own tab with its own undo history, selection and view. **+** at the end of the strip (or Ctrl+N) opens the **New Document** dialog with size presets (Roblox icons, buttons, radial menus, HUD and phone screens, web, print), orientation and background. Ctrl+Tab / Ctrl+Shift+Tab switch tabs, Ctrl+W or middle-click closes one (it asks first if there are unsaved changes, marked `*`). All open tabs are autosaved and come back when you restart.
+* **Control bar** (Illustrator's top bar): Inkscape's **snapping magnet** first (click to turn snapping on or off, ▾ for the options), then what is selected, the fill and stroke swatches (▾ for a swatches pop-up), stroke weight and opacity (spinner + presets), the shape's own settings (corner radius, points/sides), and editable **X / Y / W / H** with a link for proportions, plus rotation. With nothing selected it shows the active tool's options and **Document Setup** / **Preferences**. Align is not here: it is its own panel, like Inkscape.
+* **Contextual task bar**: floats under the selection with Inkscape's path operations (Union, Difference, Intersection, Exclusion, Division, Combine, Break Apart) and Group, Duplicate, Lock. Drag its grip to park it elsewhere (it stays there). The **⋯** menu pins and orders items (any of ~35 commands), switches to **two rows**, resets the position or the items, or hides the bar (Window › Contextual Task Bar brings it back).
 * **Tools panel**: one column or two. Groups with more tools have a small triangle. Hold the button or right-click to open the flyout, and Alt+click to cycle through the group. The Fill/Stroke widget sits below, with swap, default, and Color / Gradient / None buttons.
-* **Docked panels**: Properties, Layers, Color, Swatches, Gradient, Stroke, Transparency, Transform, Align and Pathfinder, in tabbed groups. Click a tab to bring it forward, double-click the strip to collapse a group, drag a tab onto another group to move it, and drag the bars between groups or the dock's left edge to resize. **Window** reopens any panel and **Reset panels** restores the default layout. The layout is remembered.
+* **Panels** live in three kinds of places, and every one can move between them:
+  * **Docks** on the left and right, in tabbed groups. Double-click a group's header to collapse it, drag the bars between groups or the dock edge to resize.
+  * The **quick-access strip** of icons (right of the canvas, Illustrator's iconized panels). Click an icon to pop the panel out; it **stays open until you close it** (click the icon again or ×), and several can be open at once.
+  * **Floating** windows: drag by the header, resize from the corner, double-click the header to collapse.
+  * Drag any tab or strip icon: onto a tab strip to join that group, between groups (or onto an empty side) for a new group, onto the strip to pin it there, anywhere else to float it. Each panel's **≡** menu (or right-click a tab or icon) has *Float*, *Dock right*, *Dock left*, *Pin to sidebar* and *Close*. Window lists every panel.
+* **Workspaces** (Illustrator): **Essentials** (Properties + Layers docked, the other panels on the strip) and **Essentials Classic** (Color/Swatches, Stroke/Gradient/Transparency and Layers docked; Properties, Transform, Align and Pathfinder on the strip). A workspace remembers the docks, the strip and which pop-outs are open, floating panels, the control bar, the task bar and the tool columns. Changes stay with the workspace until you choose *Reset*; *New Workspace…* saves your own and *Manage Workspaces…* renames or deletes them.
+* **Icons** are filled, two-tone glyphs in the SurfacePaint style.
 * **Themes** (Edit › Preferences › Interface): Illustrator's four brightness levels (Dark, *Medium Dark* (the default), Medium Light, Light), the SurfacePaint themes (Graphite, Midnight blue, Nordic slate, Plum, Forest, Mocha, Paper, Frost), and **custom themes** you create (tint hue/strength, lightness, accent color, light or dark). A brightness slider and a corner-radius slider apply on top of any theme. The canvas around the artboard can follow the UI brightness like Illustrator's.
 
 ## Controls: Inkscape keys by default
@@ -43,6 +51,8 @@ Rust engine has been built, and the status bar badge shows which one is active (
 | Node (Direct Selection) | `N` `F2` | | Object to Path | `Ctrl+Shift+C` |
 | Zoom | `Z` `F3` | | Stroke to Path | `Ctrl+Alt+C` |
 | Rectangle / Ellipse | `R` `F4` / `E` `F5` | | Union / Difference / Intersection / Exclusion / Division | `Ctrl++` `Ctrl+-` `Ctrl+*` `Ctrl+^` `Ctrl+/` |
+| | | | Cut Path / Split Path / Fracture / Flatten | `Ctrl+Alt+/` `Ctrl+Alt+Shift+K` `Alt+Shift+F` `Shift+F` |
+| | | | Snapping on/off · New · Close · Next tab | `%` · `Ctrl+N` · `Ctrl+W` · `Ctrl+Tab` |
 | Pencil / Pen | `P` `F6` / `B` | | Combine / Break Apart | `Ctrl+K` / `Ctrl+Shift+K` |
 | Type | `T` `F8` | | Inset / Outset / Simplify / Reverse | `Ctrl+(` `Ctrl+)` `Ctrl+L` `Shift+R` |
 | Spiral / Star | `I` `F9` / `*` | | Flip | `H` `V` |
@@ -58,7 +68,7 @@ The mouse works the Inkscape way too: arrows nudge by 2 px (Shift ×10, Alt one 
 
 | Group | Tools |
 |---|---|
-| Selection | **Selection**: scale from the handles (Shift keeps proportions, Ctrl scales from the center). Rotate by hovering just outside a corner and dragging (Shift snaps to 15°). Drag the pivot crosshair, which snaps to corners, centers and guides. Live Corner widgets appear on rectangles and stars. |
+| Selection | **Selection**, all-in-one like Inkscape's: drag to move, scale from the handles (Shift keeps proportions, Ctrl scales from the center). **Click a selected object again** for rotate/skew handles (corners rotate, sides skew, Shift snaps to 15°; click again to go back). In both modes you can also rotate by hovering just outside a corner (Illustrator). Drag the pivot crosshair, which snaps to corners, centers and guides. Live Corner widgets appear on rectangles and stars. |
 | Direct selection | **Node** (drag anchors and handles, marquee select, Ctrl+click toggles cusp/smooth, double-click a segment to add a node, Inkscape node keys: `Shift+C` `S` `Y` `A` `L` `U` `J` `B`, `Ins`, `Del`) · **Lasso** |
 | Pen | **Pen** · **Add Anchor** · **Delete Anchor** · **Anchor Point** (convert) · **Curvature** (click points and the curve flows through them, Alt+click for corners) |
 | Drawing | **Pencil** (freehand with smoothness, fitted to clean Béziers, closes when the ends meet) · **Line** · **Arc** · **Spiral** |
@@ -83,7 +93,9 @@ Every corner of a rectangle, polygon, star **or any path** can be rounded indepe
 
 *Shape modes* (Unite, Minus Front, Intersect, Exclude) stay **live** (children remain editable in Layers) until you
 **Expand** them. *Pathfinders* (**Divide, Trim, Merge, Crop, Outline, Minus Back**) work like Illustrator's, alongside
-Inkscape's **Division**, **Combine/Break Apart**, **Stroke to Path**, **Inset/Outset/Offset**, **Simplify** and **Reverse**. Results are fitted
+Inkscape's whole Path menu: **Division**, **Cut Path** (the top path cuts the outlines below into open pieces), **Combine/Break Apart**,
+**Split Path** (separate parts keep their holes), **Fracture** (every overlap becomes a piece), **Flatten** (hidden parts removed),
+**Stroke to Path**, **Inset/Outset/Offset**, **Simplify** and **Reverse**. Results are fitted
 back to smooth Béziers with sharp corners kept.
 
 ### Panels
@@ -97,7 +109,14 @@ back to smooth Béziers with sharp corners kept.
 * **Transform** has a reference point, X/Y/W/H, and exact rotate, shear and scale.
 * **Align** aligns to the selection, artboard or key object, distributes by edges or centers, and distributes spacing.
 * **Pathfinder** is described above.
-* **Layers** has drag-reorder, visibility, lock and rename.
+* **Layers** (Illustrator's): compact rows with visibility and lock columns, the layer color, a **thumbnail** of each object, the name (double-click to rename), the target circle (click to select that object; a double ring marks selected art) and the selected-art square. Search box and a type filter on top; Locate Object, New Layer and Delete below. Drag rows to reorder or to move objects into groups.
+
+### Snapping
+
+The magnet on the control bar turns snapping on or off (`%`); its ▾ opens the options, using Illustrator's snapping:
+**Alignment guides** (edges and centers of other objects), **Spacing guides** (snaps to the middle between two neighbors
+and labels the gaps), **Point** (anchor points of other objects), **Ruler guides**, **Artboard**, **Grid** (with its size; the grid
+shows while it's on), **Pixel** (whole pixels when nothing else snaps) and the snap distance. Hold Alt while dragging to ignore it.
 
 ## Roblox & Motion pipeline
 
@@ -202,4 +221,5 @@ You can also drop SVG, PNG or `.vforge` files onto the canvas.
 * `npm run wasm:test` runs the Rust unit tests (boolean areas, fill rules, offset areas, RDP, bleed).
 * `npm run smoke` runs headless-Chrome end-to-end checks against `npm run preview` (set `CHROME=/path/to/chrome`):
   Inkscape keys, live booleans, Pathfinder, corner widgets, hover rotation, every tool once, flyouts, themes,
-  switching to the Illustrator scheme, and all panels.
+  switching to the Illustrator scheme, and all panels. `tests/e2e-workspace.mjs` covers document tabs, docking/floating/strip
+  panels by dragging, workspaces, the task bar, snapping options, rotate/skew mode and Cut Path / Split Path / Fracture / Flatten.

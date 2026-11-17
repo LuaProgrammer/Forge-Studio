@@ -5,6 +5,7 @@ import type { PathData, PathNode, Style, VNode } from './model/types';
 import { engine, type RingSet } from './geometry/boolean';
 import { nodeGeometry, regionOf } from './geometry/compute';
 import { clonePath, flattenPath, transformPath } from './geometry/path';
+import { fitRing } from './geometry/fit';
 import { applyLiveCorners } from './geometry/corners';
 import { byPaintOrder, indexInParent, normalizePathOrigin, ringsToFittedPath, topLevelSelection } from './commands';
 import { splitComponents } from './tools/shape-builder';
@@ -230,3 +231,89 @@ export function transformDestructive(s: Store, ids: string[], M: Mat) {
 /** Bake live corners into real anchors (Object › Expand corners). */
 export function expandCorners(d: PathData): PathData { return applyLiveCorners(d).map((sp) => ({ closed: sp.closed, nodes: sp.nodes.map(({ r: _r, cs: _c, ...a }) => a) })); }
 
+
+const shapeLike = (s: Store, id: string) => { const t = s.get(id)?.type; return !!t && t !== 'text' && t !== 'image' && t !== 'layer' && t !== 'group'; };
+
+/** Inkscape Split Path: each separate part of a path (with its own holes) becomes its own path. */
+export function splitPath(s: Store) {
+  const out: string[] = [];
+  for (const id of byPaintOrder(s, topLevelSelection(s))) {
+    if (!shapeLike(s, id)) { out.push(id); continue; }
+    const n = s.get(id)!;
+    const parts = splitComponents(worldRegion(s, id)).filter((p) => area(p) > 0.01);
+    if (parts.length < 2) { out.push(id); continue; }
+    let index = indexInParent(s, id) + 1;
+    for (const p of parts) { const nid = pathFromWorld(s, p, n.parent, index++, n.style, n.name); if (nid) out.push(nid); }
+    s.remove(id);
+  }
+  s.setSelection(out.filter((id) => s.get(id)));
+  s.commit('Split path');
+}
+
+/** Inkscape Fracture: every overlapping area becomes its own piece (keeps all of them). */
+export const fracture = (s: Store) => pathfinder(s, 'divide') && s.commit('Fracture');
+/** Inkscape Flatten: hidden parts of lower objects are removed so nothing overlaps. */
+export const flatten = (s: Store) => pathfinder(s, 'trim') && s.commit('Flatten');
+
+/** Where segment ab crosses segment cd: parameter along ab (0…1) or null. */
+function crossT(a: Vec, b: Vec, c: Vec, d: Vec): number | null {
+  const r = { x: b.x - a.x, y: b.y - a.y }, q = { x: d.x - c.x, y: d.y - c.y };
+  const den = r.x * q.y - r.y * q.x;
+  if (Math.abs(den) < 1e-12) return null;
+  const t = ((c.x - a.x) * q.y - (c.y - a.y) * q.x) / den, u = ((c.x - a.x) * r.y - (c.y - a.y) * r.x) / den;
+  return t > 1e-9 && t < 1 - 1e-9 && u >= -1e-9 && u <= 1 + 1e-9 ? t : null;
+}
+
+/**
+ * Inkscape Cut Path: the top path's outline cuts the outlines of the paths below into open pieces (their fill
+ * becomes the stroke color). The top path is used up.
+ */
+export function cutPath(s: Store) {
+  const ids = byPaintOrder(s, topLevelSelection(s)).filter((id) => shapeLike(s, id));
+  if (ids.length < 2) { s.emit('status', 'Select a cutting path on top of the paths to cut'); return false; }
+  const cutter = ids[ids.length - 1];
+  const cg = nodeGeometry(s, cutter);
+  if (!cg) return false;
+  const segs: [Vec, Vec][] = [];
+  for (const r of flattenPath(cg, 0.1, s.worldMatrix(cutter))) {
+    const p = r.pts;
+    for (let i = 0; i + 1 < p.length; i++) segs.push([p[i], p[i + 1]]);
+    if (r.closed && p.length > 2) segs.push([p[p.length - 1], p[0]]);
+  }
+  const out: string[] = [];
+  for (const id of ids.slice(0, -1)) {
+    const n = s.get(id)!, d = nodeGeometry(s, id);
+    if (!d) continue;
+    const pieces: Vec[][] = [];
+    let cutAny = false;
+    for (const r of flattenPath(d, 0.1, s.worldMatrix(id))) {
+      const pts = r.closed ? [...r.pts, r.pts[0]] : r.pts;
+      const runs: Vec[][] = [[pts[0]]];
+      for (let i = 0; i + 1 < pts.length; i++) {
+        const a = pts[i], b = pts[i + 1];
+        const ts = segs.map(([c, e]) => crossT(a, b, c, e)).filter((t): t is number => t !== null).sort((x, y) => x - y);
+        for (const t of ts) { const p = { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t }; runs[runs.length - 1].push(p); runs.push([p]); cutAny = true; }
+        runs[runs.length - 1].push(b);
+      }
+      // A closed outline cut k times gives k pieces: the last run continues into the first.
+      if (r.closed && runs.length > 1) { const last = runs.pop()!; runs[0] = [...last, ...runs[0].slice(1)]; }
+      pieces.push(...runs.filter((p) => p.length > 1));
+    }
+    if (!cutAny) { out.push(id); continue; }
+    const toLocal = invert(s.worldMatrix(n.parent));
+    const color = n.style.stroke.type !== 'none' ? n.style.stroke : n.style.fill;
+    let index = indexInParent(s, id) + 1;
+    for (const p of pieces) {
+      const local = p.map((q) => apply(toLocal, q));
+      const node = createNode({ type: 'path', name: `${n.name} piece`, d: [fitRing(local, false, 0.25)], style: { ...JSON.parse(JSON.stringify(n.style)), fill: { type: 'none' }, stroke: JSON.parse(JSON.stringify(color)), strokeWidth: Math.max(1, n.style.strokeWidth) } });
+      s.insert(node, n.parent, index++);
+      normalizePathOrigin(s, node.id);
+      out.push(node.id);
+    }
+    s.remove(id);
+  }
+  s.remove(cutter);
+  s.setSelection(out.filter((id) => s.get(id)));
+  s.commit('Cut path');
+  return true;
+}

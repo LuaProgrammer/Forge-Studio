@@ -3,7 +3,6 @@ import { createRadial, topLevelSelection } from '../core/commands';
 import { h, svgIcon } from './dom';
 import { ICONS, type IconName } from './icons';
 import type { Keymap } from './keymap';
-import { PREFS, setPrefs } from './prefs';
 import { fillStrokeWidget, getPaint, setPaint } from './widgets';
 
 export interface ToolMeta { id: ToolId; name: string; icon: IconName }
@@ -61,8 +60,13 @@ export class Toolbox {
   private buttons = new Map<number, HTMLButtonElement>();
   private flyout: HTMLElement | null = null;
 
+  /** Called when the double-arrow switches between one and two columns (the workspace remembers it). */
+  onColumns: (two: boolean) => void = () => {};
+  private two = false;
+  setColumns(two: boolean) { this.two = two; this.el.classList.toggle('two', two); }
+
   constructor(private ed: Editor, private keys: Keymap) {
-    this.el = h('div', { class: `toolbox${PREFS.toolsTwoColumns ? ' two' : ''}` });
+    this.el = h('div', { class: 'toolbox' });
     TOOL_GROUPS.forEach((g, i) => this.current.set(i, g[0]));
     this.render();
     ed.store.on('tool', (id) => this.onTool(id as ToolId));
@@ -73,7 +77,7 @@ export class Toolbox {
 
   render() {
     const toggle = h('button', { class: 'tb-collapse', title: 'One or two columns' }, svgIcon(ICONS.chevrons, 12));
-    toggle.onclick = () => { setPrefs({ toolsTwoColumns: !PREFS.toolsTwoColumns }); this.el.classList.toggle('two', PREFS.toolsTwoColumns); };
+    toggle.onclick = () => { this.setColumns(!this.two); this.onColumns(this.two); };
     const grid = h('div', { class: 'tb-grid' });
     TOOL_GROUPS.forEach((g, gi) => {
       const b = h('button', { class: `tool-btn${g.length > 1 ? ' has-more' : ''}` });
@@ -103,7 +107,7 @@ export class Toolbox {
 
   private paintButton(gi: number) {
     const id = this.current.get(gi)!, b = this.buttons.get(gi)!;
-    b.replaceChildren(svgIcon(ICONS[TOOL_META[id].icon], 18));
+    b.replaceChildren(svgIcon(ICONS[TOOL_META[id].icon], 20));
     b.title = this.label(id) + (TOOL_GROUPS[gi].length > 1 ? ' — hold for more tools' : '');
     b.dataset.tool = id;
     b.classList.toggle('active', this.ed.tool?.id === id);

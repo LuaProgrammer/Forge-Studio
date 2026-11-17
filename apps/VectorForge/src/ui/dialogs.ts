@@ -1,7 +1,8 @@
 import type { Editor } from '../core/editor';
 import { localBounds } from '../core/geometry/compute';
 import { deleteProject, listProjects, type ProjectEntry } from '../io/project';
-import { h } from './dom';
+import { h, svgIcon } from './dom';
+import { ICONS } from './icons';
 import { keysFor, type Keymap } from './keymap';
 import { PREFS } from './prefs';
 
@@ -9,7 +10,7 @@ export function modal(title: string, body: HTMLElement, opts: { wide?: boolean; 
   const close = () => { back.remove(); window.removeEventListener('keydown', esc, true); opts.onClose?.(); };
   const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
   const box = h('div', { class: `modal${opts.wide ? ' wide' : ''}` },
-    h('header', {}, h('span', {}, title), h('button', { class: 'icon-btn small close', title: 'Close', onclick: close }, '✕')),
+    h('header', {}, h('span', {}, title), h('button', { class: 'icon-btn small close', title: 'Close', onclick: close }, svgIcon(ICONS.close, 11))),
     body);
   const back = h('div', { class: 'modal-back', onpointerdown: (e: Event) => { if (e.target === back) close(); } }, box);
   document.body.append(back);
@@ -71,7 +72,7 @@ export async function projectsDialog(onOpen: (name: string) => void, onFile: () 
   try { items = await listProjects(); } catch { /* OPFS unavailable */ }
   list.replaceChildren(...(items.length ? items.map((p) => h('div', { class: 'project-item' },
     h('button', { class: 'project-open', onclick: () => { close(); onOpen(p.name); } }, h('strong', {}, p.name), h('span', {}, `${new Date(p.modified).toLocaleString()} · ${(p.size / 1024).toFixed(1)} KB`)),
-    h('button', { class: 'icon-btn small', title: 'Delete', onclick: async (e: Event) => { e.stopPropagation(); if (confirm(`Delete “${p.name}”?`)) { await deleteProject(p.name); (e.target as HTMLElement).closest('.project-item')?.remove(); } } }, '🗑'),
+    h('button', { class: 'icon-btn small', title: 'Delete', onclick: async (e: Event) => { e.stopPropagation(); if (confirm(`Delete “${p.name}”?`)) { await deleteProject(p.name); (e.target as HTMLElement).closest('.project-item')?.remove(); } } }, svgIcon(ICONS.trash, 14)),
   )) : [h('p', { class: 'hint' }, 'No saved projects yet. Ctrl+S saves the current document to this browser’s private storage.')]));
 }
 
@@ -148,4 +149,88 @@ export function sizeDialog(title: string, done: (w: number, h: number) => void) 
   [w.inp, hh.inp].forEach((i) => i.addEventListener('keydown', (e) => { if (e.key === 'Enter') ok(); }));
   const close = modal(title, h('div', { class: 'form' }, w.row, hh.row, h('div', { class: 'row end' }, h('button', { class: 'btn primary', onclick: ok }, 'OK'))));
   setTimeout(() => w.inp.select(), 30);
+}
+
+export interface DocSpec { name: string; width: number; height: number; background: { color: string; alpha: number } }
+
+/** Document size presets for the New Document dialog (Roblox UI sizes first). */
+export const DOC_PRESETS: { group: string; name: string; w: number; h: number }[] = [
+  { group: 'Roblox UI', name: 'Icon', w: 512, h: 512 },
+  { group: 'Roblox UI', name: 'Small icon', w: 128, h: 128 },
+  { group: 'Roblox UI', name: 'Button', w: 400, h: 120 },
+  { group: 'Roblox UI', name: 'Radial menu', w: 800, h: 800 },
+  { group: 'Roblox UI', name: 'HUD (1080p)', w: 1920, h: 1080 },
+  { group: 'Roblox UI', name: 'Phone (landscape)', w: 1334, h: 750 },
+  { group: 'Roblox UI', name: 'Game thumbnail', w: 1920, h: 1080 },
+  { group: 'Roblox UI', name: 'Game icon', w: 1024, h: 1024 },
+  { group: 'Web', name: 'Web (1366)', w: 1366, h: 768 },
+  { group: 'Web', name: 'Favicon', w: 64, h: 64 },
+  { group: 'Print', name: 'A4 (96 dpi)', w: 794, h: 1123 },
+  { group: 'Print', name: 'Letter (96 dpi)', w: 816, h: 1056 },
+];
+
+function sizeRows(spec: DocSpec) {
+  const name = h('input', { type: 'text', value: spec.name });
+  name.onkeydown = (e) => e.stopPropagation();
+  const w = field('Width (px)', spec.width, { min: '1' }), hh = field('Height (px)', spec.height, { min: '1' });
+  const orient = h('div', { class: 'seg' });
+  const paintOrient = () => {
+    const land = +w.inp.value >= +hh.inp.value;
+    orient.replaceChildren(
+      h('button', { class: `icon-btn${!land ? ' active' : ''}`, title: 'Portrait', onclick: () => { if (land) swap(); } }, h('i', { class: 'orient p' })),
+      h('button', { class: `icon-btn${land ? ' active' : ''}`, title: 'Landscape', onclick: () => { if (!land) swap(); } }, h('i', { class: 'orient l' })));
+  };
+  const swap = () => { const t = w.inp.value; w.inp.value = hh.inp.value; hh.inp.value = t; paintOrient(); };
+  w.inp.oninput = hh.inp.oninput = paintOrient;
+  paintOrient();
+  const bg = h('select', {}, h('option', { value: 'none' }, 'Transparent'), h('option', { value: 'white' }, 'White'), h('option', { value: 'color' }, 'Color…'));
+  const col = h('input', { type: 'color', value: spec.background.color });
+  bg.value = spec.background.alpha <= 0 ? 'none' : spec.background.color.toLowerCase() === '#ffffff' ? 'white' : 'color';
+  const syncBg = () => { col.style.display = bg.value === 'color' ? '' : 'none'; };
+  bg.onchange = syncBg; syncBg();
+  const rows = [
+    h('div', { class: 'prow' }, h('label', {}, 'Name'), name),
+    w.row, hh.row,
+    h('div', { class: 'prow' }, h('label', {}, 'Orientation'), orient),
+    h('div', { class: 'prow' }, h('label', {}, 'Background'), h('div', { class: 'row' }, bg, col)),
+  ];
+  const read = (): DocSpec => ({
+    name: name.value.trim() || 'Untitled',
+    width: Math.max(1, Math.round(+w.inp.value || spec.width)), height: Math.max(1, Math.round(+hh.inp.value || spec.height)),
+    background: bg.value === 'none' ? { color: '#ffffff', alpha: 0 } : { color: bg.value === 'white' ? '#ffffff' : col.value, alpha: 1 },
+  });
+  const setSize = (W: number, H: number) => { w.inp.value = String(W); hh.inp.value = String(H); paintOrient(); };
+  return { rows, read, setSize, name };
+}
+
+/** File › New (and the "+" on the document tabs): Illustrator's New Document dialog, compact. */
+export function newDocumentDialog(last: DocSpec, create: (spec: DocSpec) => void) {
+  const form = sizeRows(last);
+  let picked: HTMLElement | null = null;
+  const groups = [...new Set(DOC_PRESETS.map((p) => p.group))];
+  const presets = h('div', { class: 'nd-presets' }, ...groups.map((g) => h('div', { class: 'nd-group' }, h('h4', {}, g),
+    h('div', { class: 'nd-grid' }, ...DOC_PRESETS.filter((p) => p.group === g).map((p) => {
+      const k = Math.min(34 / p.w, 26 / p.h);
+      const card = h('button', { class: 'nd-card', title: `${p.w} × ${p.h} px` },
+        h('span', { class: 'nd-thumb' }, h('i', { style: { width: `${Math.max(4, p.w * k)}px`, height: `${Math.max(4, p.h * k)}px` } })),
+        h('b', {}, p.name), h('small', {}, `${p.w} × ${p.h}`));
+      card.onclick = () => { picked?.classList.remove('on'); card.classList.add('on'); picked = card; form.setSize(p.w, p.h); };
+      card.ondblclick = () => ok();
+      return card;
+    })))));
+  const ok = () => { create(form.read()); close(); };
+  const body = h('div', { class: 'nd' }, presets, h('div', { class: 'nd-side form' }, h('h4', {}, 'Preset details'), ...form.rows,
+    h('div', { class: 'row end' }, h('button', { class: 'btn', onclick: () => close() }, 'Close'), h('button', { class: 'btn primary', onclick: ok }, 'Create'))));
+  body.addEventListener('keydown', (e) => { if (e.key === 'Enter') ok(); });
+  const close = modal('New Document', body, { wide: true });
+  setTimeout(() => form.name.select(), 30);
+}
+
+/** File › Document Setup: name, artboard size and background of the open document. */
+export function documentSetupDialog(cur: DocSpec, apply: (spec: DocSpec) => void) {
+  const form = sizeRows(cur);
+  const ok = () => { apply(form.read()); close(); };
+  const body = h('div', { class: 'form' }, ...form.rows, h('div', { class: 'row end' }, h('button', { class: 'btn', onclick: () => close() }, 'Cancel'), h('button', { class: 'btn primary', onclick: ok }, 'OK')));
+  body.addEventListener('keydown', (e) => { if (e.key === 'Enter') ok(); });
+  const close = modal('Document Setup', body);
 }

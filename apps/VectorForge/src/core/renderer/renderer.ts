@@ -28,6 +28,9 @@ export class Renderer {
 
   constructor(private store: Store, private onAsync: () => void = () => {}) {}
 
+  /** Forget cached paths (another document was swapped in). */
+  clearCaches() { this.paths.clear(); }
+
   image(assetId: string): HTMLImageElement | null {
     let img = this.images.get(assetId);
     if (!img) {

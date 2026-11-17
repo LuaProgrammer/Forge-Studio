@@ -7,7 +7,7 @@ import { clearGeometryCache, selectionBounds, worldBounds } from '../core/geomet
 import { engine } from '../core/geometry/boolean';
 import { loadWasmEngine } from '../core/geometry/wasm';
 import * as cmd from '../core/commands';
-import { division, pathfinder, strokeToPath } from '../core/pathfinder';
+import { cutPath, division, flatten, fracture, pathfinder, splitPath, strokeToPath } from '../core/pathfinder';
 import { SelectTool } from '../core/tools/select-tool';
 import { DirectTool } from '../core/tools/direct-tool';
 import { PenTool, ShapeTool, TextTool } from '../core/tools/create-tools';
@@ -16,7 +16,7 @@ import { ArcTool, CurvatureTool, LineTool, PencilTool, PolyStarTool, RadialTool,
 import { AddAnchorTool, applyWorld, ConvertAnchorTool, DeleteAnchorTool, EraserTool, KnifeTool, LassoTool, numericMatrix, ScissorsTool, TransformTool } from '../core/tools/edit-tools';
 import { EyedropperTool, GradientTool, HandTool, MeasureTool, ZoomTool } from '../core/tools/util-tools';
 import { setCornerRadius } from '../core/tools/corner-widgets';
-import { autosave, loadAutosave, loadProject, parseDoc, saveProject, serializeDoc } from '../io/project';
+import { loadAutosave, loadProject, loadSession, parseDoc, saveProject, saveSession, serializeDoc } from '../io/project';
 import { MotionBridge, copyMotionJSON } from '../io/motion-bridge';
 import { download, pickFile, readAsDataURL, safeName } from '../io/download';
 import { CanvasView, isTyping } from './canvas-view';
@@ -24,15 +24,19 @@ import { PropertiesPanel } from './panels/properties';
 import { LayersPanel } from './panels/layers';
 import { ColorPanel, GradientPanel, SwatchesPanel } from './panels/color';
 import { AlignPanel, PathfinderPanel, StrokePanel, TransformPanel, TransparencyPanel } from './panels/arrange';
-import { cornerDialog, nineSlicePreview, numericTransformDialog, projectsDialog, shortcutsDialog, sizeDialog } from './dialogs';
+import { cornerDialog, documentSetupDialog, newDocumentDialog, nineSlicePreview, numericTransformDialog, projectsDialog, shortcutsDialog, sizeDialog, type DocSpec } from './dialogs';
 import { preferencesDialog } from './prefs-dialog';
 import { h, toast } from './dom';
 import { Keymap, type Action } from './keymap';
+import { align as alignCmd } from '../core/commands';
 import { MenuBar, type MenuItem } from './menubar';
 import { Toolbox, TOOL_META } from './toolbox';
-import { ControlBar } from './controlbar';
-import { Dock } from './dock';
-import { PREFS } from './prefs';
+import { ControlBar, loadSnapPrefs } from './controlbar';
+import { PanelHost, type Layout } from './workspace';
+import { Documents } from './documents';
+import { TaskBar } from './taskbar';
+import { PREFS, setPrefs } from './prefs';
+import type { IconName } from './icons';
 import { applyTheme } from './theme';
 import { defaultFillStroke, swapFillStroke } from './widgets';
 
@@ -45,20 +49,23 @@ export class App {
   readonly editor: Editor;
   readonly canvas: CanvasView;
   readonly keys = new Keymap();
-  private dock!: Dock;
+  private host!: PanelHost;
   private toolbox!: Toolbox;
+  private control!: ControlBar;
+  readonly docs: Documents;
+  private taskbar!: TaskBar;
   private status!: HTMLSpanElement;
   private coords!: HTMLSpanElement;
   private zoomInput!: HTMLInputElement;
   private engineBadge!: HTMLSpanElement;
-  private docTab!: HTMLDivElement;
   private toolLabel!: HTMLSpanElement;
   private clipboard: ClipboardData | null = null;
   private installPrompt: InstallPrompt | null = null;
   private autosaveTimer = 0;
   readonly bridge: MotionBridge;
   private svgCache: ((ids: string[]) => string) | null = null;
-  readonly panels: Record<string, { title: string; el: HTMLElement }>;
+  readonly panels: Record<string, { title: string; icon: IconName; el: HTMLElement }>;
+  private untitled = 1;
 
   constructor(private root: HTMLElement) {
     applyTheme();
@@ -66,6 +73,7 @@ export class App {
     this.editor = new Editor(this.store);
     const ed = this.editor;
     ed.options.nudge = PREFS.nudge;
+    loadSnapPrefs(ed);
     for (const t of [
       new SelectTool(ed), new DirectTool(ed), new LassoTool(ed),
       new PenTool(ed), new AddAnchorTool(ed), new DeleteAnchorTool(ed), new ConvertAnchorTool(ed), new CurvatureTool(ed),
@@ -78,27 +86,28 @@ export class App {
       new GradientTool(ed), new EyedropperTool(ed), new MeasureTool(ed), new HandTool(ed), new ZoomTool(ed),
     ]) ed.register(t);
     this.canvas = new CanvasView(ed);
+    this.docs = new Documents(ed);
     this.hooks();
     // Panels
     const props = new PropertiesPanel(ed);
     props.onExportPNG = (scales, bleed, ids) => this.exportPNG(scales, bleed, ids);
     props.onExportSVG = (ids) => this.exportSVG(ids);
     props.onSlicePreview = (id) => nineSlicePreview(ed, id);
-    props.onOpenPanel = (id) => this.dock.open(id);
+    props.onOpenPanel = (id) => this.host.open(id);
     const color = new ColorPanel(ed);
     const gradient = new GradientPanel(ed);
     gradient.onEditStop = (i) => color.editStop(i);
     this.panels = {
-      properties: { title: 'Properties', el: props.el },
-      layers: { title: 'Layers', el: new LayersPanel(ed).el },
-      color: { title: 'Color', el: color.el },
-      swatches: { title: 'Swatches', el: new SwatchesPanel(ed).el },
-      gradient: { title: 'Gradient', el: gradient.el },
-      stroke: { title: 'Stroke', el: new StrokePanel(ed).el },
-      transparency: { title: 'Transparency', el: new TransparencyPanel(ed).el },
-      transform: { title: 'Transform', el: new TransformPanel(ed).el },
-      align: { title: 'Align', el: new AlignPanel(ed).el },
-      pathfinder: { title: 'Pathfinder', el: new PathfinderPanel(ed).el },
+      properties: { title: 'Properties', icon: 'properties', el: props.el },
+      layers: { title: 'Layers', icon: 'layers', el: new LayersPanel(ed).el },
+      color: { title: 'Color', icon: 'color', el: color.el },
+      swatches: { title: 'Swatches', icon: 'swatches', el: new SwatchesPanel(ed).el },
+      gradient: { title: 'Gradient', icon: 'gradient', el: gradient.el },
+      stroke: { title: 'Stroke', icon: 'stroke', el: new StrokePanel(ed).el },
+      transparency: { title: 'Transparency', icon: 'transparency', el: new TransparencyPanel(ed).el },
+      transform: { title: 'Transform', icon: 'transform', el: new TransformPanel(ed).el },
+      align: { title: 'Align and Distribute', icon: 'align', el: new AlignPanel(ed).el },
+      pathfinder: { title: 'Pathfinder', icon: 'pathfinder', el: new PathfinderPanel(ed).el },
     };
     this.registerActions();
     this.layout();
@@ -138,10 +147,14 @@ export class App {
     const A = (id: string, label: string, cat: string, run: () => void, enabled?: () => boolean): Action => ({ id, label, cat, run, enabled });
     const tools = (Object.keys(TOOL_META) as ToolId[]).map((id) => A(`tool.${id}`, `${TOOL_META[id].name} tool`, 'Tools', () => this.toolbox.pick(id)));
     const pf = (op: Parameters<typeof pathfinder>[1], label: string) => A(`path.pf.${op}`, label, 'Path', () => pathfinder(s, op), two);
+    const al = (m: cmd.AlignMode, label: string) => A(`align.${m}`, label, 'Object', () => alignCmd(s, m), sel);
+    const snap = ed.snapper.settings;
+    const snapToggle = (k: 'enabled' | 'smart' | 'pixel' | 'point' | 'grid', label: string) => () => { snap[k] = !snap[k]; setPrefs({ snap: { ...snap } }); toast(`${label} ${snap[k] ? 'on' : 'off'}`); this.control.schedule(); ed.requestRender(); };
     this.keys.registerAll([
       ...tools,
-      A('file.new', 'New', 'File', () => this.newDocument()),
+      A('file.new', 'New…', 'File', () => this.newDocument()),
       A('file.open', 'Open…', 'File', () => this.openDialog()),
+      A('file.close', 'Close', 'File', () => this.docs.close(this.docs.index, () => this.blankDoc())),
       A('file.save', 'Save', 'File', () => this.save()),
       A('file.saveAs', 'Save As…', 'File', () => this.saveAs()),
       A('file.import', 'Import / Place…', 'File', () => this.importFiles()),
@@ -149,10 +162,12 @@ export class App {
       A('file.exportSVG', 'Export SVG', 'File', () => this.exportSVG(sel() ? cmd.topLevelSelection(s) : undefined)),
       A('file.exportInkscape', 'Save as Inkscape SVG (lossless)', 'File', () => this.exportSVG(undefined, true)),
       A('file.download', 'Download project (.vforge)', 'File', () => download(serializeDoc(s.doc), `${safeName(s.doc.name)}.vforge`, 'application/json')),
-      A('file.docProps', 'Document Properties', 'File', () => { s.setSelection([]); this.dock.open('properties'); }),
+      A('file.docProps', 'Document Setup…', 'File', () => this.documentSetup()),
       A('file.prefs', 'Preferences…', 'Edit', () => preferencesDialog(this.keys, () => this.keysChanged())),
       A('file.motion', 'Copy for Motion (JSON)', 'File', () => this.copyMotion()),
       A('file.install', 'Install app…', 'File', () => this.install()),
+      A('window.nextDoc', 'Next Document', 'Window', () => this.docs.next(1)),
+      A('window.prevDoc', 'Previous Document', 'Window', () => this.docs.next(-1)),
       A('edit.undo', 'Undo', 'Edit', () => { if (!ed.tool.busy?.()) s.undo(); }),
       A('edit.redo', 'Redo', 'Edit', () => s.redo()),
       A('edit.cut', 'Cut', 'Edit', () => { this.copy(); cmd.deleteSelection(s); }, sel),
@@ -190,6 +205,8 @@ export class App {
       A('object.showAll', 'Show All', 'Object', () => { for (const n of Object.values(s.doc.nodes)) if (!n.visible && n.type !== 'layer') s.update(n.id, { visible: true }, true); s.emit('change'); s.commit('Show all'); }),
       A('object.radial', 'Radial Array', 'Object', () => cmd.createRadial(s)),
       A('object.newLayer', 'New Layer', 'Object', () => cmd.addLayer(s)),
+      al('left', 'Align Left'), al('hcenter', 'Align Horizontal Centers'), al('right', 'Align Right'),
+      al('top', 'Align Top'), al('vcenter', 'Align Vertical Centers'), al('bottom', 'Align Bottom'),
       A('path.toPath', 'Object to Path', 'Path', () => cmd.bakeSelection(s), sel),
       A('path.strokeToPath', 'Stroke to Path', 'Path', () => strokeToPath(s), sel),
       A('path.union', 'Union', 'Path', () => cmd.createBoolean(s, 'union'), sel),
@@ -197,8 +214,12 @@ export class App {
       A('path.intersection', 'Intersection', 'Path', () => cmd.createBoolean(s, 'intersect'), sel),
       A('path.exclusion', 'Exclusion', 'Path', () => cmd.createBoolean(s, 'exclude'), sel),
       A('path.division', 'Division', 'Path', () => division(s), two),
+      A('path.cutPath', 'Cut Path', 'Path', () => cutPath(s), two),
       A('path.combine', 'Combine', 'Path', () => cmd.combine(s), two),
       A('path.breakApart', 'Break Apart', 'Path', () => cmd.breakApart(s), sel),
+      A('path.splitPath', 'Split Path', 'Path', () => splitPath(s), sel),
+      A('path.fracture', 'Fracture', 'Path', () => fracture(s), two),
+      A('path.flatten', 'Flatten', 'Path', () => flatten(s), two),
       A('path.inset', 'Inset', 'Path', () => cmd.offsetSelection(s, -PREFS.nudge), sel),
       A('path.outset', 'Outset', 'Path', () => cmd.offsetSelection(s, PREFS.nudge), sel),
       A('path.offset', 'Offset Path…', 'Path', () => this.offsetPrompt(), sel),
@@ -213,13 +234,16 @@ export class App {
       A('view.zoomSelection', 'Zoom Selection', 'View', () => this.fitSelection()),
       A('view.zoomDrawing', 'Zoom Drawing', 'View', () => this.fitDrawing()),
       A('view.zoomPage', 'Zoom Page / Fit Artboard', 'View', () => this.canvas.fitArtboard()),
-      A('view.outline', 'Outline View', 'View', () => { ed.outlineMode = !ed.outlineMode; ed.requestRender(); this.updateDocTab(); }),
+      A('view.outline', 'Outline View', 'View', () => { ed.outlineMode = !ed.outlineMode; ed.requestRender(); this.docs.label(); }),
       A('view.pixelGrid', 'Pixel Grid', 'View', () => { ed.showPixelGrid = !ed.showPixelGrid; ed.requestRender(); }),
-      A('view.guides', 'Guides', 'View', () => { ed.snapper.settings.guides = !ed.snapper.settings.guides; ed.requestRender(); }),
-      A('view.snapping', 'Smart Guides', 'View', () => { ed.snapper.settings.smart = !ed.snapper.settings.smart; toast(`Smart guides ${ed.snapper.settings.smart ? 'on' : 'off'}`); }),
-      A('view.pixelSnap', 'Snap to Pixel', 'View', () => { ed.snapper.settings.pixel = !ed.snapper.settings.pixel; toast(`Snap to pixel ${ed.snapper.settings.pixel ? 'on' : 'off'}`); }),
+      A('view.guides', 'Guides', 'View', () => { snap.guides = !snap.guides; setPrefs({ snap: { ...snap } }); ed.requestRender(); }),
+      A('view.snapping', 'Snapping', 'View', snapToggle('enabled', 'Snapping')),
+      A('view.smartGuides', 'Smart Guides', 'View', snapToggle('smart', 'Smart guides')),
+      A('view.pointSnap', 'Snap to Point', 'View', snapToggle('point', 'Snap to point')),
+      A('view.grid', 'Snap to Grid', 'View', snapToggle('grid', 'Snap to grid')),
+      A('view.pixelSnap', 'Snap to Pixel', 'View', snapToggle('pixel', 'Snap to pixel')),
       ...Object.entries({ fillStroke: 'color', layers: 'layers', align: 'align', transform: 'transform', swatches: 'swatches', pathfinder: 'pathfinder', stroke: 'stroke', gradient: 'gradient' })
-        .map(([k, id]) => A(`panel.${k}`, `${this.panels[id].title} panel`, 'Window', () => this.dock.open(id))),
+        .map(([k, id]) => A(`panel.${k}`, `${this.panels[id].title} panel`, 'Window', () => this.host.open(id))),
       A('help.shortcuts', 'Keyboard Shortcuts', 'Help', () => shortcutsDialog(this.keys)),
       A('paint.swap', 'Swap Fill and Stroke', 'Edit', () => swapFillStroke(ed)),
       A('paint.default', 'Default Fill and Stroke', 'Edit', () => defaultFillStroke(ed)),
@@ -228,41 +252,67 @@ export class App {
 
   private keysChanged() { this.editor.options.nudge = PREFS.nudge; this.toolbox.render(); }
 
+  /** Icons shown in the menus (Inkscape shows them; the Path menu leans on them). */
+  private menuIcons(): Record<string, IconName> {
+    return {
+      'path.toPath': 'toPath', 'path.strokeToPath': 'strokeToPath', 'path.union': 'union', 'path.difference': 'subtract', 'path.intersection': 'intersect',
+      'path.exclusion': 'exclude', 'path.division': 'division', 'path.cutPath': 'cutPath', 'path.combine': 'combine', 'path.breakApart': 'breakApart',
+      'path.splitPath': 'splitPath', 'path.fracture': 'fracture', 'path.flatten': 'flatten', 'path.inset': 'inset', 'path.outset': 'outset', 'path.offset': 'outset',
+      'path.simplify': 'simplify', 'path.reverse': 'reverse', 'path.expandCorners': 'roundrect', 'tool.builder': 'builder',
+      'path.pf.divide': 'pfDivide', 'path.pf.trim': 'pfTrim', 'path.pf.merge': 'pfMerge', 'path.pf.crop': 'pfCrop', 'path.pf.outline': 'pfOutline', 'path.pf.minusBack': 'pfMinusBack',
+      'file.new': 'newDoc', 'file.open': 'folder', 'file.save': 'download', 'file.import': 'image', 'file.exportPNG': 'exportI', 'file.exportSVG': 'exportI', 'file.docProps': 'docSetup', 'file.prefs': 'settings',
+      'edit.undo': 'undo', 'edit.redo': 'redo', 'edit.duplicate': 'duplicate', 'edit.delete': 'trash', 'object.group': 'group', 'object.lock': 'lock', 'object.hide': 'eyeOff',
+      'object.flipH': 'flipH', 'object.flipV': 'flipV', 'object.radial': 'radial', 'object.newLayer': 'newLayer',
+      'align.left': 'alignL', 'align.hcenter': 'alignHC', 'align.right': 'alignR', 'align.top': 'alignT', 'align.vcenter': 'alignVC', 'align.bottom': 'alignB',
+      'view.zoomIn': 'zoomT', 'view.outline': 'outline', 'view.guides': 'guides', 'view.snapping': 'magnet', 'view.grid': 'snapGrid', 'view.pixelSnap': 'snapPixel', 'view.pointSnap': 'snapNodes', 'view.smartGuides': 'snapSmart',
+      'help.shortcuts': 'keyboard', 'file.motion': 'motion',
+    };
+  }
+
   private menus(): [string, MenuItem[]][] {
-    const ed = this.editor;
-    const checkPanel = (id: string): MenuItem => ({ label: this.panels[id].title, run: () => this.dock.toggle(id), check: () => this.dock.isOpen(id) });
+    const ed = this.editor, sn = ed.snapper.settings, host = () => this.host;
+    const checkPanel = (id: string): MenuItem => ({ label: this.panels[id].title, run: () => host().toggle(id), check: () => host().isOpen(id) });
+    const chk = (id: string, check: () => boolean): MenuItem => ({ label: this.keys.actions.get(id)!.label, run: () => this.keys.run(id), check, key: this.keys.label(id) });
     return [
-      ['File', ['file.new', 'file.open', null, 'file.save', 'file.saveAs', 'file.download', null, 'file.import', null, 'file.exportPNG', 'file.exportSVG', 'file.exportInkscape', 'file.motion', null, 'file.docProps', 'file.install']],
+      ['File', ['file.new', 'file.open', 'file.close', null, 'file.save', 'file.saveAs', 'file.download', null, 'file.import', null, 'file.exportPNG', 'file.exportSVG', 'file.exportInkscape', 'file.motion', null, 'file.docProps', 'file.install']],
       ['Edit', ['edit.undo', 'edit.redo', null, 'edit.cut', 'edit.copy', 'edit.paste', 'edit.pasteInPlace', 'edit.pasteStyle', 'edit.duplicate', 'edit.delete', null, 'paint.swap', 'paint.default', null, 'file.prefs']],
       ['Object', ['object.group', 'object.ungroup', null, { label: 'Arrange', sub: ['object.top', 'object.raise', 'object.lower', 'object.bottom'] },
+        { label: 'Align', sub: ['align.left', 'align.hcenter', 'align.right', null, 'align.top', 'align.vcenter', 'align.bottom'] },
         { label: 'Transform', sub: ['object.rotCW', 'object.rotCCW', 'object.rot90CW', 'object.rot90CCW', 'object.flipH', 'object.flipV', 'object.grow', 'object.shrink'] },
         null, 'object.lock', 'object.unlockAll', 'object.hide', 'object.showAll', null, 'object.radial', 'object.newLayer']],
-      ['Path', ['path.toPath', 'path.strokeToPath', null, 'path.union', 'path.difference', 'path.intersection', 'path.exclusion', 'path.division', null,
+      ['Path', ['path.toPath', 'path.strokeToPath', null, 'path.union', 'path.difference', 'path.intersection', 'path.exclusion', 'path.division', 'path.cutPath', null,
+        'path.combine', 'path.breakApart', 'path.splitPath', 'path.fracture', 'path.flatten', null, 'path.inset', 'path.outset', 'path.offset', null,
         { label: 'Pathfinder', sub: ['path.pf.divide', 'path.pf.trim', 'path.pf.merge', 'path.pf.crop', 'path.pf.outline', 'path.pf.minusBack'] },
-        null, 'path.combine', 'path.breakApart', null, 'path.inset', 'path.outset', 'path.offset', 'path.simplify', 'path.reverse', 'path.expandCorners', null, 'tool.builder']],
+        'path.simplify', 'path.reverse', 'path.expandCorners', null, 'tool.builder']],
       ['Select', ['select.all', 'select.allLayers', 'select.none', 'select.invert', null, 'select.next', 'select.prev', null, { label: 'Same', sub: ['select.sameFill', 'select.sameStroke'] }]],
       ['View', ['view.zoomIn', 'view.zoomOut', 'view.zoom100', 'view.zoomSelection', 'view.zoomDrawing', 'view.zoomPage', null,
-        { label: 'Outline', run: () => this.keys.run('view.outline'), check: () => ed.outlineMode, key: this.keys.label('view.outline') },
-        { label: 'Pixel Grid', run: () => this.keys.run('view.pixelGrid'), check: () => ed.showPixelGrid, key: this.keys.label('view.pixelGrid') },
-        { label: 'Guides', run: () => this.keys.run('view.guides'), check: () => ed.snapper.settings.guides, key: this.keys.label('view.guides') },
-        { label: 'Smart Guides', run: () => this.keys.run('view.snapping'), check: () => ed.snapper.settings.smart, key: this.keys.label('view.snapping') },
-        { label: 'Snap to Pixel', run: () => this.keys.run('view.pixelSnap'), check: () => ed.snapper.settings.pixel, key: this.keys.label('view.pixelSnap') }]],
-      ['Window', [...Object.keys(this.panels).map(checkPanel), null, { label: 'Reset panels', run: () => this.dock.reset() }, null,
+        chk('view.outline', () => ed.outlineMode), chk('view.pixelGrid', () => ed.showPixelGrid), chk('view.guides', () => sn.guides), null,
+        chk('view.snapping', () => sn.enabled), chk('view.smartGuides', () => sn.smart), chk('view.pointSnap', () => sn.point), chk('view.grid', () => sn.grid), chk('view.pixelSnap', () => sn.pixel)]],
+      ['Window', [
+        { label: 'Workspace', sub: [...host().workspaces().map((n) => ({ label: n, run: () => host().switchWorkspace(n), check: () => host().current === n })), null,
+          { label: 'Reset Workspace', run: () => host().resetWorkspace() }, { label: 'New Workspace…', run: () => host().newWorkspaceDialog() }, { label: 'Manage Workspaces…', run: () => host().manageDialog() }] },
+        null, 'window.nextDoc', 'window.prevDoc', null,
+        ...Object.keys(this.panels).map(checkPanel), null,
+        { label: 'Control', run: () => host().setFlag('controlBar', !host().layout.controlBar), check: () => host().layout.controlBar },
+        { label: 'Contextual Task Bar', run: () => host().setFlag('taskBar', !host().layout.taskBar), check: () => host().layout.taskBar },
+        { label: 'Tools in Two Columns', run: () => host().setFlag('toolsTwoColumns', !host().layout.toolsTwoColumns), check: () => host().layout.toolsTwoColumns }, null,
         { label: 'Theme…', run: () => preferencesDialog(this.keys, () => this.keysChanged(), 'interface') }, { label: 'Keyboard shortcuts…', run: () => preferencesDialog(this.keys, () => this.keysChanged(), 'keyboard') }]],
-      ['Help', ['help.shortcuts', { label: 'About VectorForge', run: () => toast('VectorForge — Inkscape controls, Illustrator tools, offline PWA for Roblox UI') }]],
+      ['Help', ['help.shortcuts', { label: 'About VectorForge', run: () => toast('VectorForge — Illustrator workspace, Inkscape controls, offline PWA for Roblox UI') }]],
     ];
   }
 
   // ───────────── layout ─────────────
   private layout() {
     const ed = this.editor;
-    const menubar = new MenuBar(this.keys, this.menus());
+    this.host = new PanelHost(Object.entries(this.panels).map(([id, p]) => ({ id, ...p })));
+    const menubar = new MenuBar(this.keys, this.menus(), this.menuIcons());
     const brand = h('div', { class: 'brand', title: 'VectorForge' }, h('b', {}, 'Vf'));
-    const control = new ControlBar(ed);
-    control.onOpenPanel = (id) => this.dock.open(id);
+    this.control = new ControlBar(ed);
+    this.control.onOpenPanel = (id) => this.host.open(id);
+    this.control.onDocSetup = () => this.documentSetup();
+    this.control.onPrefs = () => preferencesDialog(this.keys, () => this.keysChanged());
     this.toolbox = new Toolbox(ed, this.keys);
-    this.dock = new Dock(Object.entries(this.panels).map(([id, p]) => ({ id, ...p })));
-    this.docTab = h('div', { class: 'doc-tab' });
+    this.toolbox.onColumns = (two) => this.host.setFlag('toolsTwoColumns', two);
     this.status = h('span', { class: 'status-text' });
     this.coords = h('span', { class: 'coords' });
     this.toolLabel = h('span', { class: 'status-tool' });
@@ -270,45 +320,78 @@ export class App {
     this.zoomInput = h('input', { class: 'zoom-input', value: '100%', title: 'Zoom' });
     this.zoomInput.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') { const z = parseFloat(this.zoomInput.value); if (z > 0) this.zoomTo(z / 100); this.zoomInput.blur(); } };
     const statusbar = h('div', { class: 'statusbar' }, this.zoomInput, this.toolLabel, this.status, h('div', { class: 'spacer' }), this.coords, this.engineBadge);
-    const center = h('div', { class: 'center' }, h('div', { class: 'doc-tabs' }, this.docTab), this.canvas.el);
+    const center = h('div', { class: 'center' }, this.docs.el, this.canvas.el);
     this.root.append(h('div', { class: 'app' },
-      h('div', { class: 'menubar-row' }, brand, menubar.el),
-      control.el,
-      h('div', { class: 'main' }, this.toolbox.el, center, this.dock.el),
-      statusbar));
-    this.canvas.onCursor = (w: Vec) => { this.coords.textContent = `X ${Math.round(w.x)}  Y ${Math.round(w.y)}`; };
-    this.updateDocTab();
+      h('div', { class: 'menubar-row' }, brand, menubar.el, h('div', { class: 'spacer' }), this.host.switcher()),
+      this.control.el,
+      h('div', { class: 'main' }, this.toolbox.el, this.host.left, center, this.host.strip, this.host.right),
+      statusbar), this.host.layer);
+    this.taskbar = new TaskBar(ed, this.keys, this.canvas.el);
+    this.taskbar.onHide = () => this.host.setFlag('taskBar', false);
+    this.canvas.afterRender.push(() => this.taskbar.place());
+    this.canvas.onCursor = (w: Vec) => { this.coords.textContent = `X: ${Math.round(w.x)} px   Y: ${Math.round(w.y)} px`; };
+    this.host.onLayout = (l) => this.applyLayout(l);
+    this.applyLayout(this.host.layout);
   }
 
-  private updateDocTab() {
-    const s = this.store, z = Math.round(this.editor.viewport.zoom * 100);
-    this.docTab.textContent = `${s.doc.name}.vforge @ ${z}% (RGB/${this.editor.outlineMode ? 'Outline' : 'Preview'})`;
+  /** Workspace flags: control bar, task bar, tool columns. */
+  private applyLayout(l: Layout) {
+    this.control.el.hidden = !l.controlBar;
+    this.taskbar.enabled = l.taskBar;
+    this.taskbar.place();
+    this.toolbox.setColumns(l.toolsTwoColumns);
+  }
+
+  private updateZoomField() {
+    const z = Math.round(this.editor.viewport.zoom * 100);
     if (document.activeElement !== this.zoomInput) this.zoomInput.value = `${z}%`;
+    this.docs.label();
   }
 
   private bindStore() {
     const s = this.store;
     s.on('tool', (id) => { this.toolLabel.textContent = TOOL_META[id as ToolId]?.name ?? ''; });
     s.on('status', (m) => { this.status.textContent = String(m ?? ''); });
-    s.on('view', () => this.updateDocTab());
+    s.on('view', () => this.updateZoomField());
     s.on('change', () => {
-      this.updateDocTab();
       clearTimeout(this.autosaveTimer);
-      this.autosaveTimer = window.setTimeout(() => autosave(s.doc).catch(() => {}), 800);
+      this.autosaveTimer = window.setTimeout(() => this.autosave(), 800);
       document.title = `${s.doc.name} — VectorForge`;
     });
-    s.on('load', () => { clearGeometryCache(); this.canvas.fitArtboard(); });
+    s.on('load', (p) => {
+      clearGeometryCache();
+      this.editor.renderer.clearCaches();
+      if (!(p as { switch?: boolean } | undefined)?.switch) this.canvas.fitArtboard();
+      document.title = `${s.doc.name} — VectorForge`;
+    });
+    this.docs.onSwitched = () => { this.updateZoomField(); this.autosave(); };
+    this.docs.onNew = () => this.newDocument();
+    this.docs.blank = () => this.blankDoc();
+    window.addEventListener('beforeunload', () => { this.autosave(); });
     // Canvas zoom/pan changes come from many places: poll cheaply each frame for the zoom field.
     let lastZ = 0;
-    const tick = () => { const z = this.editor.viewport.zoom; if (z !== lastZ) { lastZ = z; this.updateDocTab(); } requestAnimationFrame(tick); };
+    const tick = () => { const z = this.editor.viewport.zoom; if (z !== lastZ) { lastZ = z; this.updateZoomField(); } requestAnimationFrame(tick); };
     requestAnimationFrame(tick);
+  }
+
+  private autosave() {
+    clearTimeout(this.autosaveTimer);
+    if (!this.docs.count) return;
+    saveSession({ active: this.docs.index, docs: this.docs.docs() }).catch(() => {});
   }
 
   private async boot() {
     window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); this.installPrompt = e as InstallPrompt; });
-    const saved = await loadAutosave().catch(() => null);
-    if (saved) this.store.load(saved);
-    else this.seedDocument();
+    const session = await loadSession().catch(() => null);
+    if (session) {
+      for (const d of session.docs) this.docs.open(d);
+      this.docs.switchTo(session.active);
+      this.untitled = session.docs.length + 1;
+    } else {
+      const saved = await loadAutosave().catch(() => null);
+      if (saved) this.docs.open(saved);
+      else { this.docs.open(createDocument('Untitled-1')); this.untitled = 2; this.seedDocument(); }
+    }
     const lq = (window as unknown as { launchQueue?: { setConsumer(cb: (p: { files: FileSystemFileHandle[] }) => void): void } }).launchQueue;
     lq?.setConsumer(async (params) => { for (const fh of params.files) await this.openFile(await fh.getFile()); });
     const eng = await loadWasmEngine();
@@ -317,6 +400,34 @@ export class App {
     this.engineBadge.title = eng.name === 'wasm' ? 'Rust/WASM geometry engine active' : 'JS geometry engine (run `npm run wasm` to build the Rust engine)';
     this.store.emit('status', `Ready — ${PREFS.keyScheme === 'illustrator' ? 'Illustrator' : 'Inkscape'} keys · ? for shortcuts`);
     this.editor.requestRender();
+  }
+
+  private blankDoc(spec?: Partial<DocSpec>): VDocument {
+    const d = createDocument(spec?.name ?? `Untitled-${this.untitled++}`);
+    const last = PREFS.lastDoc;
+    d.width = spec?.width ?? last?.width ?? d.width;
+    d.height = spec?.height ?? last?.height ?? d.height;
+    d.background = spec?.background ?? last?.background ?? d.background;
+    return d;
+  }
+
+  /** File › New and the "+" tab: the New Document dialog, then a new tab. */
+  private newDocument() {
+    const last = PREFS.lastDoc ?? { width: 512, height: 512, background: { color: '#ffffff', alpha: 0 } };
+    newDocumentDialog({ name: `Untitled-${this.untitled}`, ...last }, (spec) => {
+      setPrefs({ lastDoc: { width: spec.width, height: spec.height, background: spec.background } });
+      if (spec.name === `Untitled-${this.untitled}`) this.untitled++;
+      this.docs.open(this.blankDoc(spec));
+    });
+  }
+
+  private documentSetup() {
+    const s = this.store, d = s.doc;
+    documentSetupDialog({ name: d.name, width: d.width, height: d.height, background: { ...d.background } }, (spec) => {
+      d.name = spec.name; d.width = spec.width; d.height = spec.height; d.background = spec.background;
+      s.emit('change'); s.commit('Document setup');
+      this.docs.render();
+    });
   }
 
   /** A starter radial menu on a rounded panel so the canvas isn't empty on first launch. */
@@ -330,6 +441,7 @@ export class App {
     cmd.createRadial(s);
     s.setSelection([]);
     s.commit('Starter document');
+    this.docs.markClean();
   }
 
   // ───────────── keyboard ─────────────
@@ -487,11 +599,11 @@ export class App {
 
   private async openFile(f: File, insert = false, at?: Vec) {
     try {
-      if (f.name.endsWith('.vforge') || f.type === 'application/json') { this.store.load(parseDoc(await f.text())); toast(`Opened ${f.name}`); return; }
+      if (f.name.endsWith('.vforge') || f.type === 'application/json') { this.openDoc(parseDoc(await f.text())); toast(`Opened ${f.name}`); return; }
       if (f.type === 'image/svg+xml' || f.name.toLowerCase().endsWith('.svg')) {
         const text = await f.text();
         if (insert) await this.importSVGText(text, f.name.replace(/\.svg$/i, ''));
-        else { const { svgToDocument } = await import('../io/svg-import'); this.store.load(svgToDocument(text, f.name.replace(/\.svg$/i, ''))); }
+        else { const { svgToDocument } = await import('../io/svg-import'); this.openDoc(svgToDocument(text, f.name.replace(/\.svg$/i, ''))); }
         return;
       }
       if (f.type.startsWith('image/')) { await this.addImage(f, at); return; }
@@ -528,27 +640,29 @@ export class App {
   }
 
   private openDialog() {
-    projectsDialog(async (name) => { try { this.store.load(await loadProject(name)); toast(`Opened ${name}`); } catch (e) { toast(String(e), 'error'); } },
+    projectsDialog(async (name) => { try { this.openDoc(await loadProject(name)); toast(`Opened ${name}`); } catch (e) { toast(String(e), 'error'); } },
       async () => { const [f] = await pickFile('.vforge,.svg,application/json,image/svg+xml'); if (f) await this.openFile(f); });
+  }
+
+  /** Opened documents get their own tab (an untouched empty tab is reused, like Illustrator). */
+  private openDoc(d: VDocument) {
+    if (this.docs.activeIsPristine()) this.docs.replaceActive(d);
+    else this.docs.open(d);
   }
 
   private async save() {
     try { await saveProject(this.store.doc); toast(`Saved “${this.store.doc.name}” to browser storage`); }
     catch { download(serializeDoc(this.store.doc), `${safeName(this.store.doc.name)}.vforge`, 'application/json'); }
+    this.docs.markClean();
   }
   private async saveAs() {
     const name = prompt('Project name', this.store.doc.name);
     if (!name) return;
     this.store.doc.name = name.trim();
     this.store.emit('change');
+    this.docs.render();
     this.store.commit('Rename document');
     await this.save();
-  }
-
-  private newDocument() {
-    if (!confirm('Start a new document? The current one stays in autosave until you edit the new one.')) return;
-    const d: VDocument = createDocument('Untitled');
-    this.store.load(d);
   }
 
   private async exportPNG(scales: number[], bleed: boolean, ids?: string[]) {

@@ -142,7 +142,7 @@ export function setPaint(ed: Editor, p: Paint, commit: string | false, which = e
 export function fillStrokeWidget(ed: Editor, size: 'big' | 'small' = 'big', onPick?: (which: 'fill' | 'stroke') => void): HTMLElement {
   const fill = h('button', { class: 'fs-fill', title: 'Fill (click to make active; double-click to pick a color)' });
   const stroke = h('button', { class: 'fs-stroke', title: 'Stroke (click to make active; double-click to pick a color)' }, h('span'));
-  const swap = h('button', { class: 'fs-swap', title: 'Swap fill and stroke (Shift+X in the Illustrator keys)' }, '⇄');
+  const swap = h('button', { class: 'fs-swap', title: 'Swap fill and stroke (Shift+X in the Illustrator keys)' }, svgIcon(ICONS.swap, 11));
   const def = h('button', { class: 'fs-default', title: 'Default fill and stroke' }, h('i'), h('b'));
   const wrap = h('div', { class: `fs-widget ${size}` }, stroke, fill, swap, def);
   const paint = () => {

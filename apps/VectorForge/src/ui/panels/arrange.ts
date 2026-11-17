@@ -35,8 +35,8 @@ export class StrokePanel extends Panel {
     }
     this.el.append(
       this.row(this.num('Weight', () => st().strokeWidth, (v, f) => set({ strokeWidth: Math.max(0, v) }, f, 'Stroke weight'), { min: 0, step: 0.5, suffix: 'px' })),
-      this.row(h('span', { class: 'row-label' }, 'Cap'), seg([['butt', '⊢', 'Butt cap'], ['round', '◖', 'Round cap'], ['square', '⊏', 'Projecting cap']], () => st().lineCap, (v) => set({ lineCap: v as CanvasLineCap }, true, 'Cap'))),
-      this.row(h('span', { class: 'row-label' }, 'Corner'), seg([['miter', '⌜', 'Miter join'], ['round', '◜', 'Round join'], ['bevel', '◸', 'Bevel join']], () => st().lineJoin, (v) => set({ lineJoin: v as CanvasLineJoin }, true, 'Join')),
+      this.row(h('span', { class: 'row-label' }, 'Cap'), seg([['butt', 'capButt', 'Butt cap'], ['round', 'capRound', 'Round cap'], ['square', 'capSquare', 'Projecting cap']], () => st().lineCap, (v) => set({ lineCap: v as CanvasLineCap }, true, 'Cap'))),
+      this.row(h('span', { class: 'row-label' }, 'Corner'), seg([['miter', 'joinMiter', 'Miter join'], ['round', 'joinRound', 'Round join'], ['bevel', 'joinBevel', 'Bevel join']], () => st().lineJoin, (v) => set({ lineJoin: v as CanvasLineJoin }, true, 'Join')),
         this.num('Limit', () => st().miterLimit, (v, f) => set({ miterLimit: Math.max(1, v) }, f, 'Miter limit'), { min: 1, step: 0.5, title: 'Miter limit' })),
       this.check('Dashed line', () => st().dash.length > 0, (v) => { set({ dash: v ? [6, 4] : [] }, true, 'Dashes'); this.schedule(); }),
       dashed ? h('div', { class: 'dash-grid' }, ...dashFields) : null as unknown as HTMLElement,
@@ -183,14 +183,6 @@ export class PathfinderPanel extends Panel {
 }
 
 function pfIcon(op: PathfinderOp) {
-  const p: Record<PathfinderOp, string> = {
-    divide: '<rect x="2.5" y="2.5" width="7" height="7"/><rect x="6.5" y="6.5" width="7" height="7"/><path d="M6.5 6.5h3v3h-3z" fill="currentColor"/>',
-    trim: '<rect x="2.5" y="2.5" width="7" height="7" fill="currentColor" fill-opacity=".35"/><rect x="6.5" y="6.5" width="7" height="7" fill="currentColor"/>',
-    merge: '<path d="M2.5 2.5h7v4h4v7h-7v-4h-4z" fill="currentColor" fill-opacity=".6"/>',
-    crop: '<rect x="2.5" y="2.5" width="7" height="7" stroke-dasharray="1.5 1.5"/><rect x="6.5" y="6.5" width="3" height="3" fill="currentColor"/><rect x="6.5" y="6.5" width="7" height="7"/>',
-    outline: '<rect x="2.5" y="2.5" width="7" height="7"/><rect x="6.5" y="6.5" width="7" height="7"/>',
-    minusBack: '<rect x="6.5" y="6.5" width="7" height="7" fill="currentColor"/><rect x="2.5" y="2.5" width="7" height="7" fill="var(--panel)"/><rect x="2.5" y="2.5" width="7" height="7" stroke-dasharray="1.5 1.5"/>',
-  };
-  return svgIcon(p[op]);
+  const m: Record<PathfinderOp, IconName> = { divide: 'pfDivide', trim: 'pfTrim', merge: 'pfMerge', crop: 'pfCrop', outline: 'pfOutline', minusBack: 'pfMinusBack' };
+  return svgIcon(ICONS[m[op]], 20);
 }
-

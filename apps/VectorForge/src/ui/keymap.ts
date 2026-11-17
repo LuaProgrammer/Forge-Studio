@@ -22,6 +22,8 @@ export const INKSCAPE: Scheme = {
   'path.toPath': ['Ctrl+Shift+C'], 'path.strokeToPath': ['Ctrl+Alt+C'], 'path.union': ['Ctrl++', 'Ctrl+='], 'path.difference': ['Ctrl+-'], 'path.intersection': ['Ctrl+*'],
   'path.exclusion': ['Ctrl+^'], 'path.division': ['Ctrl+/'], 'path.combine': ['Ctrl+K'], 'path.breakApart': ['Ctrl+Shift+K'], 'path.inset': ['Ctrl+('], 'path.outset': ['Ctrl+)'],
   'path.simplify': ['Ctrl+L'], 'path.reverse': ['Shift+R'], 'path.expandCorners': [],
+  'path.cutPath': ['Ctrl+Alt+/'], 'path.splitPath': ['Ctrl+Alt+Shift+K'], 'path.fracture': ['Alt+Shift+F'], 'path.flatten': ['Shift+F'],
+  'file.close': ['Ctrl+W'], 'window.nextDoc': ['Ctrl+Tab'], 'window.prevDoc': ['Ctrl+Shift+Tab'], 'view.smartGuides': [], 'view.pointSnap': [], 'view.grid': [],
   'view.zoomIn': ['+', '='], 'view.zoomOut': ['-'], 'view.zoom100': ['1'], 'view.zoomSelection': ['3'], 'view.zoomDrawing': ['4'], 'view.zoomPage': ['5'],
   'view.outline': ['Ctrl+5'], 'view.pixelGrid': ['#'], 'view.guides': ['|'], 'view.snapping': ['%'], 'view.pixelSnap': ["Ctrl+'"],
   'file.new': ['Ctrl+N'], 'file.open': ['Ctrl+O'], 'file.save': ['Ctrl+S'], 'file.saveAs': ['Ctrl+Shift+S'], 'file.import': ['Ctrl+I'],
@@ -49,6 +51,7 @@ export const ILLUSTRATOR: Scheme = {
   'panel.layers': ['F7'], 'panel.align': ['Shift+F7'], 'panel.transform': ['Shift+F8'], 'panel.pathfinder': ['Ctrl+Shift+F9'], 'panel.stroke': ['Ctrl+F10'],
   'panel.gradient': ['Ctrl+F9'], 'panel.fillStroke': ['F6'], 'help.shortcuts': ['?'],
   'paint.swap': ['Shift+X'], 'paint.default': ['D'],
+  'file.close': ['Ctrl+W'], 'window.nextDoc': ['Ctrl+Tab'], 'window.prevDoc': ['Ctrl+Shift+Tab'], 'view.smartGuides': ['Ctrl+U'], 'view.snapping': [],
 };
 
 export const SCHEMES = { inkscape: INKSCAPE, illustrator: ILLUSTRATOR };

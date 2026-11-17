@@ -100,6 +100,8 @@ export class CanvasView {
     ctx.lineWidth = 1;
     ctx.strokeRect(Math.round(a0.x) + 0.5, Math.round(a0.y) + 0.5, Math.round(aw), Math.round(ah));
     if (ed.showPixelGrid && vp.zoom >= 8) this.pixelGrid();
+    const sn = ed.snapper.settings;
+    if (sn.enabled && sn.grid && sn.gridSize * vp.zoom >= 6) this.docGrid(sn.gridSize);
 
     // Guides
     if (ed.snapper.settings.guides) for (const g of d.guides) {
@@ -151,6 +153,21 @@ export class CanvasView {
       ctx.strokeRect(Math.round(p.x * k) + 0.5, Math.round(p.y * k) + 0.5, Math.round(m.w * vp.zoom * k), Math.round(m.h * vp.zoom * k));
     }
     this.rulers();
+    for (const fn of this.afterRender) fn();
+  }
+  /** Called after every frame (the task bar follows the selection with it). */
+  readonly afterRender: (() => void)[] = [];
+
+  /** The snapping grid, over the artboard area in view. */
+  private docGrid(step: number) {
+    const { ctx, ed } = this, vp = ed.viewport, k = ed.dpr, d = ed.store.doc;
+    const v = vp.visibleWorld();
+    const x0 = Math.max(0, Math.floor(v.x / step) * step), x1 = Math.min(d.width, v.x + v.w), y0 = Math.max(0, Math.floor(v.y / step) * step), y1 = Math.min(d.height, v.y + v.h);
+    ctx.strokeStyle = 'rgba(76,141,255,.18)'; ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let x = x0; x <= x1; x += step) { const sx = Math.round((x * vp.zoom + vp.panX) * k) + 0.5; ctx.moveTo(sx, (Math.max(0, v.y) * vp.zoom + vp.panY) * k); ctx.lineTo(sx, (y1 * vp.zoom + vp.panY) * k); }
+    for (let y = y0; y <= y1; y += step) { const sy = Math.round((y * vp.zoom + vp.panY) * k) + 0.5; ctx.moveTo((Math.max(0, v.x) * vp.zoom + vp.panX) * k, sy); ctx.lineTo((x1 * vp.zoom + vp.panX) * k, sy); }
+    ctx.stroke();
   }
 
   private checkerPattern: CanvasPattern | null = null;
@@ -329,7 +346,7 @@ export class CanvasView {
       }
       if (sp?.kind === 'guide') {
         const g = ed.store.doc.guides.find((x) => x.id === sp.id);
-        if (g) { let v = sp.axis === 'x' ? pi.world.x : pi.world.y; if (ed.snapper.settings.pixel && !e.altKey) v = Math.round(v); g.pos = v; ed.status(`Guide ${sp.axis === 'x' ? 'X' : 'Y'} = ${fmt(v)}`); }
+        if (g) { let v = sp.axis === 'x' ? pi.world.x : pi.world.y; if (ed.snapper.pixelOn && !e.altKey) v = Math.round(v); g.pos = v; ed.status(`Guide ${sp.axis === 'x' ? 'X' : 'Y'} = ${fmt(v)}`); }
         ed.requestRender();
         return;
       }
@@ -389,7 +406,7 @@ export class CanvasView {
     if (!n?.slice || !b) return;
     const q = apply(invert(s.worldMatrix(sp.id)), pi.world);
     const sl = { ...n.slice };
-    const R = (v: number) => Math.max(0, this.ed.snapper.settings.pixel ? Math.round(v) : v);
+    const R = (v: number) => Math.max(0, this.ed.snapper.pixelOn ? Math.round(v) : v);
     if (sp.side === 'left') sl.left = Math.min(R(q.x - b.x), b.w - sl.right);
     if (sp.side === 'right') sl.right = Math.min(R(b.x + b.w - q.x), b.w - sl.left);
     if (sp.side === 'top') sl.top = Math.min(R(q.y - b.y), b.h - sl.bottom);

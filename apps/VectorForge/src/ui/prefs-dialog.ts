@@ -1,4 +1,5 @@
-import { h } from './dom';
+import { h, svgIcon } from './dom';
+import { ICONS } from './icons';
 import { modal } from './dialogs';
 import { comboOf, keysFor, type Keymap } from './keymap';
 import { PREFS, setPrefs } from './prefs';
@@ -39,10 +40,10 @@ function interfacePane(): HTMLElement[] {
       h('span', { class: 'theme-pv', style: { background: c.win } }, h('span', { style: { background: c.panel } }, h('i', { style: { background: c.text } }), h('i', { style: { background: c.text, width: '50%' } }), h('b', { style: { background: c.accent } }))),
       h('span', { class: 'theme-nm' }, t.name));
     if (t.custom) {
-      b.append(h('span', { class: 'theme-edit', title: 'Edit', onclick: (e: Event) => { e.stopPropagation(); editor(t); } }, '✎'));
+      b.append(h('span', { class: 'theme-edit', title: 'Edit', onclick: (e: Event) => { e.stopPropagation(); editor(t); } }, svgIcon(ICONS.edit, 12)));
     }
     return b;
-  }), h('button', { class: 'theme-sw add', title: 'New custom theme', onclick: () => editor(null) }, h('span', { class: 'theme-pv plus' }, '+'), h('span', { class: 'theme-nm' }, 'Custom…')));
+  }), h('button', { class: 'theme-sw add', title: 'New custom theme', onclick: () => editor(null) }, h('span', { class: 'theme-pv plus' }, svgIcon(ICONS.plus, 18)), h('span', { class: 'theme-nm' }, 'Custom…')));
   const edWrap = h('div', { class: 'theme-editor' });
   const editor = (t: Theme | null) => {
     const base = t ?? { id: uid('t'), name: 'My theme', hue: 210, sat: 0.15, lift: 0, accent: '#2d8ceb', light: false, custom: true };

@@ -105,10 +105,11 @@ export class PropertiesPanel extends Panel {
     const s = this.ed.store;
     const cur = () => s.get<RectNode>(n.id)!;
     const setAll = (v: number, f: boolean) => { s.update(n.id, { radius: [v, v, v, v] } as Partial<VNode>); if (f) this.commit('Corner radius'); };
-    const one = (i: number, l: string) => this.num(l, () => cur().radius[i], (v, f) => { const r = [...cur().radius] as RectNode['radius']; r[i] = Math.max(0, v); s.update(n.id, { radius: r } as Partial<VNode>); if (f) this.commit('Corner radius'); }, { min: 0, title: `${l} corner radius` });
+    const names = ['Top left', 'Top right', 'Bottom right', 'Bottom left'];
+    const one = (i: number, _l: string, rot: number) => { const f0 = this.num('', () => cur().radius[i], (v, f) => { const r = [...cur().radius] as RectNode['radius']; r[i] = Math.max(0, v); s.update(n.id, { radius: r } as Partial<VNode>); if (f) this.commit('Corner radius'); }, { min: 0, title: `${names[i]} corner radius`, icon: 'cornerTL' }); const ic = f0.querySelector('svg'); if (ic) ic.style.transform = `rotate(${rot}deg)`; return f0; };
     this.sub('Rectangle · corners',
       this.slider('All', () => cur().radius[0], setAll, 0, Math.round(Math.min(n.w, n.h) / 2)),
-      this.row(one(0, '◤'), one(1, '◥')), this.row(one(3, '◣'), one(2, '◢')),
+      this.row(one(0, '', 0), one(1, '', 90)), this.row(one(3, '', 270), one(2, '', 180)),
       this.cornerStyleSelect(() => cur().cornerStyle ?? 'round', (v) => { s.update(n.id, { cornerStyle: v } as Partial<VNode>); this.commit('Corner style'); }),
       this.hint('Tip: drag the circles inside the corners on the canvas. Shift+drag rounds one corner.'),
     );
@@ -221,7 +222,7 @@ export class PropertiesPanel extends Panel {
     color.value = cur.type === 'solid' ? cur.color : '#000000';
     color.oninput = () => setPaint(ed, { type: 'solid', color: color.value, alpha: (() => { const c = getPaint(ed, which); return c.type === 'solid' ? c.alpha : 1; })() }, false, which);
     color.onchange = () => ed.store.commit(which === 'fill' ? 'Fill' : 'Stroke');
-    const none = h('button', { class: 'icon-btn small', title: 'None' }, '⊘');
+    const none = h('button', { class: 'icon-btn small', title: 'None' }, svgIcon(ICONS.none, 14));
     none.onclick = () => setPaint(ed, { type: 'none' }, which === 'fill' ? 'No fill' : 'No stroke', which);
     return h('div', { class: 'row paint-row' }, h('span', { class: 'row-label' }, which === 'fill' ? 'Fill' : 'Stroke'), sw, color, none,
       which === 'stroke' ? this.num('', () => activeStyle(ed).strokeWidth, (v, f) => setStyle(ed, { strokeWidth: Math.max(0, v) }, f ? 'Stroke weight' : false), { min: 0, step: 0.5, suffix: 'px', title: 'Stroke weight' }) : null);

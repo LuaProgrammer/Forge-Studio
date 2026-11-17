@@ -1,5 +1,7 @@
 /** User preferences (stored in localStorage, not in documents). */
 import type { Theme } from './theme';
+import type { WorkspacePrefs } from './workspace';
+import type { SnapSettings } from '../core/snapping/snapper';
 
 export interface Prefs {
   theme: string;
@@ -13,13 +15,19 @@ export interface Prefs {
   /** Per-action overrides: action id → key combos. */
   keys: Record<string, string[]>;
   customThemes: Theme[];
-  /** Dock: which panels are open and in which group/order. */
-  dock?: DockState;
+  /** Workspaces: the current one and every workspace's panel layout. */
+  workspace?: WorkspacePrefs;
+  /** Snapping options (the magnet on the control bar). */
+  snap?: Partial<SnapSettings>;
+  /** Contextual task bar: pinned items in order, rows, and where it was dragged to. */
+  taskbar?: TaskbarPrefs;
+  /** Size and background of the last new document. */
+  lastDoc?: { width: number; height: number; background: { color: string; alpha: number } };
   toolsTwoColumns: boolean;
   nudge: number;
   showCornerWidgets: boolean;
 }
-export interface DockState { groups: { tabs: string[]; active: string; collapsed?: boolean; height?: number }[]; width: number }
+export interface TaskbarPrefs { items: string[]; rows: 1 | 2; offset: { x: number; y: number } | null }
 
 export const PREFS_DEFAULT: Prefs = {
   theme: 'medium-dark', uiBrightness: 0, uiRadius: 2, pasteboardMatchesUI: true,

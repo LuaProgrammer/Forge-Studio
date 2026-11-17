@@ -3,9 +3,10 @@ import { createDocument, nextRev, syncRevCounter } from './factory';
 import { isContainer, type ContainerNode, type Style, type VDocument, type VNode } from './types';
 
 type Listener = (payload?: unknown) => void;
-export type StoreEvent = 'change' | 'selection' | 'structure' | 'load' | 'tool' | 'view' | 'status';
+export type StoreEvent = 'change' | 'selection' | 'structure' | 'load' | 'tool' | 'view' | 'status' | 'history';
 
 interface Snapshot { label: string; data: string }
+export interface DocState { doc: VDocument; past: Snapshot[]; future: Snapshot[]; baseline: string; selection: string[]; activeLayer: string | null; scope: string | null }
 
 /**
  * Single source of truth for the document, selection and undo history.
@@ -212,6 +213,7 @@ export class Store {
     this.future = [];
     this.baseline = now;
     this.emit('status', `${label}`);
+    this.emit('history');
   }
   /** Discard uncommitted changes (e.g. cancel a drag with Escape). */
   revert() { this.restore(this.baseline); }
@@ -223,6 +225,7 @@ export class Store {
     this.future.push({ label: s.label, data: this.baseline });
     this.restore(s.data);
     this.emit('status', `Undo ${s.label}`);
+    this.emit('history');
   }
   redo() {
     const s = this.future.pop();
@@ -230,6 +233,7 @@ export class Store {
     this.past.push({ label: s.label, data: this.baseline });
     this.restore(s.data);
     this.emit('status', `Redo ${s.label}`);
+    this.emit('history');
   }
   private restore(data: string) {
     const assets = this.doc.assets;
@@ -243,6 +247,26 @@ export class Store {
     this.emit('selection');
     this.emit('change');
   }
+
+  /** Everything that belongs to one open document (for document tabs). */
+  getState(): DocState {
+    return { doc: this.doc, past: this.past, future: this.future, baseline: this.baseline, selection: this.selection, activeLayer: this.activeLayer, scope: this.scope };
+  }
+  /** Swap in another open document with its own history and selection. */
+  setState(st: DocState) {
+    this.doc = st.doc; this.past = st.past; this.future = st.future; this.baseline = st.baseline;
+    this.selection = st.selection; this.activeLayer = st.activeLayer; this.scope = st.scope;
+    syncRevCounter(this.doc);
+    this.worldCache.clear();
+    this.emit('load', { switch: true });
+    this.emit('structure');
+    this.emit('selection');
+    this.emit('change');
+  }
+  /** True when the document differs from what was last marked clean. */
+  isDirty(clean: string | null) { return clean === null ? this.past.length > 0 : this.serialize() !== clean; }
+  /** Serialized form used to remember the saved state. */
+  snapshotText() { return this.serialize(); }
 
   load(doc: VDocument) {
     this.doc = doc;

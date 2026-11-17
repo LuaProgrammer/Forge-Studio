@@ -1,76 +1,223 @@
-/** 16×16 stroke icons (currentColor). Hand-drawn for crisp rendering at 1×. */
-export const ICONS = {
-  select: '<path d="M3.5 2.5 L3.5 12.5 L6.2 9.8 L8.2 14 L9.8 13.3 L7.8 9.2 L11.5 9.2 Z" fill="currentColor" stroke="none"/>',
-  direct: '<path d="M3.5 2.5 L3.5 12.5 L6.2 9.8 L8.2 14 L9.8 13.3 L7.8 9.2 L11.5 9.2 Z"/>',
-  pen: '<path d="M8 1.8 L12 9 L8 14 L4 9 Z"/><circle cx="8" cy="8.6" r="1.1"/><path d="M8 1.8 V7.5"/>',
-  rect: '<rect x="2.5" y="3.5" width="11" height="9" rx="0.5"/>',
-  ellipse: '<ellipse cx="8" cy="8" rx="5.5" ry="5"/>',
-  text: '<path d="M3 3.5 H13 M8 3.5 V13 M6.2 13 H9.8"/>',
-  radial: '<circle cx="8" cy="8" r="2"/><path d="M8 1.5 V4 M8 12 V14.5 M1.5 8 H4 M12 8 H14.5 M3.4 3.4 L5.2 5.2 M10.8 10.8 L12.6 12.6 M12.6 3.4 L10.8 5.2 M5.2 10.8 L3.4 12.6"/>',
-  builder: '<circle cx="6" cy="7" r="4"/><circle cx="10" cy="9" r="4"/><path d="M8.2 5.6 a4 4 0 0 1 0 4.8 a4 4 0 0 1 0 -4.8" fill="currentColor" stroke="none"/>',
-  union: '<path d="M2.5 2.5 H9.5 V6.5 H13.5 V13.5 H6.5 V9.5 H2.5 Z" fill="currentColor" fill-opacity=".55"/>',
-  subtract: '<path d="M2.5 2.5 H9.5 V6.5 H6.5 V9.5 H2.5 Z" fill="currentColor" fill-opacity=".55"/><rect x="6.5" y="6.5" width="7" height="7" stroke-dasharray="1.5 1.5"/>',
-  intersect: '<rect x="2.5" y="2.5" width="7" height="7" stroke-dasharray="1.5 1.5"/><rect x="6.5" y="6.5" width="7" height="7" stroke-dasharray="1.5 1.5"/><rect x="6.5" y="6.5" width="3" height="3" fill="currentColor" stroke="none"/>',
-  exclude: '<path d="M2.5 2.5 H9.5 V6.5 H6.5 V9.5 H2.5 Z M9.5 6.5 H13.5 V13.5 H6.5 V9.5 H9.5 Z" fill="currentColor" fill-opacity=".55"/><rect x="6.5" y="6.5" width="3" height="3"/>',
-  bake: '<path d="M3 13 L6 4 L10 4 L13 13"/><circle cx="3" cy="13" r="1.2" fill="currentColor"/><circle cx="13" cy="13" r="1.2" fill="currentColor"/><circle cx="6" cy="4" r="1.2" fill="currentColor"/><circle cx="10" cy="4" r="1.2" fill="currentColor"/>',
-  eye: '<path d="M1.5 8 C3.5 4 12.5 4 14.5 8 C12.5 12 3.5 12 1.5 8 Z"/><circle cx="8" cy="8" r="2"/>',
-  eyeOff: '<path d="M1.5 8 C3.5 4 12.5 4 14.5 8 C12.5 12 3.5 12 1.5 8 Z" opacity=".35"/><path d="M3 13 L13 3"/>',
-  lock: '<rect x="3.5" y="7" width="9" height="6.5" rx="1"/><path d="M5.5 7 V5 a2.5 2.5 0 0 1 5 0 V7"/>',
-  unlock: '<rect x="3.5" y="7" width="9" height="6.5" rx="1" opacity=".5"/><path d="M5.5 7 V5 a2.5 2.5 0 0 1 5 0" opacity=".5"/>',
-  caret: '<path d="M6 4 L10 8 L6 12"/>',
-  layer: '<path d="M8 2.5 L14 5.5 L8 8.5 L2 5.5 Z"/><path d="M2 8.5 L8 11.5 L14 8.5" opacity=".6"/>',
-  group: '<rect x="2.5" y="2.5" width="11" height="11" rx="1" stroke-dasharray="2 1.5"/><rect x="5" y="5" width="6" height="6"/>',
-  path: '<path d="M2.5 12 C4 4 9 14 13.5 4"/><circle cx="2.5" cy="12" r="1"/><circle cx="13.5" cy="4" r="1"/>',
-  image: '<rect x="2.5" y="3" width="11" height="10" rx="1"/><circle cx="6" cy="6.5" r="1.2"/><path d="M2.5 11.5 L6.5 8.5 L9 10.5 L11 9 L13.5 11"/>',
-  boolean: '<circle cx="6" cy="8" r="3.8"/><circle cx="10" cy="8" r="3.8"/>',
-  plus: '<path d="M8 3 V13 M3 8 H13"/>',
-  trash: '<path d="M3 4.5 H13 M6 4.5 V3 H10 V4.5 M4.5 4.5 L5.2 13.5 H10.8 L11.5 4.5"/>',
-  folder: '<path d="M2 4.5 H6.5 L8 6 H14 V13 H2 Z"/>',
-  alignL: '<path d="M2.5 2 V14"/><rect x="4.5" y="4" width="8" height="3"/><rect x="4.5" y="9" width="5" height="3"/>',
-  alignHC: '<path d="M8 2 V14"/><rect x="3" y="4" width="10" height="3"/><rect x="5" y="9" width="6" height="3"/>',
-  alignR: '<path d="M13.5 2 V14"/><rect x="3.5" y="4" width="8" height="3"/><rect x="6.5" y="9" width="5" height="3"/>',
-  alignT: '<path d="M2 2.5 H14"/><rect x="4" y="4.5" width="3" height="8"/><rect x="9" y="4.5" width="3" height="5"/>',
-  alignVC: '<path d="M2 8 H14"/><rect x="4" y="3" width="3" height="10"/><rect x="9" y="5" width="3" height="6"/>',
-  alignB: '<path d="M2 13.5 H14"/><rect x="4" y="3.5" width="3" height="8"/><rect x="9" y="6.5" width="3" height="5"/>',
-  distH: '<path d="M2 2 V14 M14 2 V14"/><rect x="6" y="5" width="4" height="6"/>',
-  distV: '<path d="M2 2 H14 M2 14 H14"/><rect x="5" y="6" width="6" height="4"/>',
-  flipH: '<path d="M8 2 V14" stroke-dasharray="1.5 1.5"/><path d="M6 4 L2 12 H6 Z M10 4 L14 12 H10 Z"/>',
-  flipV: '<path d="M2 8 H14" stroke-dasharray="1.5 1.5"/><path d="M4 6 L12 2 V6 Z M4 10 L12 14 V10 Z"/>',
-  grid: '<path d="M2 5.5 H14 M2 10.5 H14 M5.5 2 V14 M10.5 2 V14"/>',
-  magnet: '<path d="M4 2.5 V8 a4 4 0 0 0 8 0 V2.5 M4 5 H6.5 M9.5 5 H12 M6.5 2.5 V8 a1.5 1.5 0 0 0 3 0 V2.5"/>',
-  guides: '<path d="M2 5 H14 M10 2 V14" stroke-dasharray="2 1.5"/>',
-  slice: '<rect x="2.5" y="2.5" width="11" height="11"/><path d="M5.5 2.5 V13.5 M10.5 2.5 V13.5 M2.5 5.5 H13.5 M2.5 10.5 H13.5" stroke-dasharray="1.2 1.2"/>',
-  outline: '<rect x="2.5" y="2.5" width="11" height="11" rx="2"/><circle cx="8" cy="8" r="2.5"/>',
-  undo: '<path d="M5 6 H10.5 a3 3 0 0 1 0 6 H7"/><path d="M7 3.5 L4.5 6 L7 8.5"/>',
-  redo: '<path d="M11 6 H5.5 a3 3 0 0 0 0 6 H9"/><path d="M9 3.5 L11.5 6 L9 8.5"/>',
-  download: '<path d="M8 2.5 V10 M5 7 L8 10 L11 7 M3 13.5 H13"/>',
-  motion: '<path d="M2.5 11 C5 11 5 5 8 5 S11 11 13.5 11"/><circle cx="8" cy="5" r="1.4" fill="currentColor"/>',
-  keyboard: '<rect x="1.5" y="4" width="13" height="8" rx="1"/><path d="M4 7 H5 M7 7 H8 M10 7 H11 M5 9.5 H11"/>',
-  lasso: '<path d="M8 3c3.6 0 6 1.6 6 3.6S11.6 10 8 10 2 8.6 2 6.6 4.4 3 8 3z"/><path d="M4 9.5c-1 1.3-.6 3.2 1 3.5 1.2.2 1.6-1 1-2"/>',
-  addAnchor: '<path d="M7 1.8 L10.6 8.4 L7 13 L3.4 8.4 Z"/><path d="M12.5 1.5v5M10 4h5"/>',
-  deleteAnchor: '<path d="M7 1.8 L10.6 8.4 L7 13 L3.4 8.4 Z"/><path d="M10 4h5"/>',
-  convertAnchor: '<path d="M3 13 L8 3 L13 13"/><rect x="6.8" y="1.8" width="2.4" height="2.4" fill="currentColor"/>',
-  curvature: '<path d="M2 12 C5 2 11 2 14 12"/><circle cx="2" cy="12" r="1.2" fill="currentColor"/><circle cx="8" cy="4.6" r="1.2" fill="currentColor"/><circle cx="14" cy="12" r="1.2" fill="currentColor"/>',
-  pencil: '<path d="M3 13l1-3.5L11 2.5l2.5 2.5L6.5 12z"/><path d="M9.5 4l2.5 2.5"/>',
-  line: '<path d="M3 13L13 3"/>',
-  arc: '<path d="M3 13C3 7.5 7.5 3 13 3"/>',
-  spiral: '<path d="M8 8.2a.9.9 0 0 1 1 .9 1.9 1.9 0 0 1-2 1.9A2.9 2.9 0 0 1 4.1 8 4 4 0 0 1 8 4a5 5 0 0 1 5 5 6 6 0 0 1-6 6"/>',
-  roundrect: '<rect x="2.5" y="3.5" width="11" height="9" rx="3"/>',
-  polygon: '<path d="M8 2l5.5 4-2 6.5h-7L2.5 6z"/>',
-  star: '<path d="M8 1.8l1.8 4 4.4.4-3.3 2.9 1 4.3L8 11.1l-3.9 2.3 1-4.3L1.8 6.2l4.4-.4z"/>',
-  rotateT: '<path d="M12.5 8a4.5 4.5 0 1 1-1.3-3.2"/><path d="M12 1.8v3.4H8.6"/>',
-  reflect: '<path d="M8 1.5v13" stroke-dasharray="1.5 1.5"/><path d="M6 4L2 12h4z"/><path d="M10 4l4 8h-4z" fill="currentColor"/>',
-  scaleT: '<rect x="2.5" y="7.5" width="6" height="6"/><path d="M6 2.5h7.5V10" stroke-dasharray="1.5 1.5"/><path d="M8.5 7.5l4-4M10 3.5h2.5V6"/>',
-  shear: '<path d="M5 3h8.5L11 13H2.5z"/>',
-  eraser: '<path d="M2.5 10.5l6-6.5 5 4.5-5 5.5H5z"/><path d="M5.5 7.5l4.5 4.2M4 14h10"/>',
-  scissors: '<circle cx="4.2" cy="11.8" r="2"/><circle cx="11.8" cy="11.8" r="2"/><path d="M5.7 10.4L12.5 2M10.3 10.4L3.5 2"/>',
-  knife: '<path d="M13.5 2.5L4 12l-1.5 1.5 3-.5L14 4.5z"/><path d="M9 7l2 2"/>',
-  gradientT: '<rect x="2" y="3" width="12" height="10" rx="1"/><path d="M4.5 10.5l7-5"/><circle cx="4.5" cy="10.5" r="1.3" fill="currentColor"/><rect x="10.3" y="4.3" width="2.4" height="2.4" fill="currentColor"/>',
-  eyedropper: '<path d="M10.5 2.5l3 3-1.5 1.5-3-3z"/><path d="M9.5 5.5L3.5 11.5 3 13l1.5-.5 6-6"/>',
-  measure: '<path d="M2 11l9-9 3 3-9 9z"/><path d="M5 8l1.5 1.5M7 6l1 1M9 4l1.5 1.5"/>',
-  hand: '<path d="M5.5 8V3.5a1 1 0 0 1 2 0V7.5M7.5 7V2.5a1 1 0 0 1 2 0V7.5M9.5 7.5V3.5a1 1 0 0 1 2 0V9c0 3-1.5 5-4.5 5-2 0-3-1-4-3L2 8.8a1 1 0 0 1 1.7-1L5.5 10"/>',
-  zoomT: '<circle cx="7" cy="7" r="4.5"/><path d="M10.3 10.3L14 14M5 7h4M7 5v4"/>',
-  chevrons: '<path d="M4 4l4 4-4 4M9 4l4 4-4 4"/>',
-  close: '<path d="M4 4l8 8M12 4l-8 8"/>',
+// 24-unit glyph icons, filled and dual tone (the SurfacePaint style): fill = currentColor, no outlines; holes use
+// fill-rule="evenodd" and the softer second tone uses opacity. Shapes are built by small helpers so geometry stays exact.
+const f = (n: number) => +n.toFixed(2);
+/** Rounded rectangle as path data (clockwise). */
+const rr = (x: number, y: number, w: number, h: number, r: number) => { r = Math.min(r, w / 2, h / 2); return `M${f(x + r)} ${f(y)}h${f(w - 2 * r)}a${r} ${r} 0 0 1 ${r} ${r}v${f(h - 2 * r)}a${r} ${r} 0 0 1-${r} ${r}h${f(-(w - 2 * r))}a${r} ${r} 0 0 1-${r}-${r}v${f(-(h - 2 * r))}a${r} ${r} 0 0 1 ${r}-${r}Z`; };
+/** Circle as path data. */
+const ci = (cx: number, cy: number, r: number) => `M${f(cx - r)} ${f(cy)}a${r} ${r} 0 1 0 ${f(2 * r)} 0a${r} ${r} 0 1 0 ${f(-2 * r)} 0Z`;
+/** Ellipse as path data. */
+const el = (cx: number, cy: number, rx: number, ry: number) => `M${f(cx - rx)} ${f(cy)}a${rx} ${ry} 0 1 0 ${f(2 * rx)} 0a${rx} ${ry} 0 1 0 ${f(-2 * rx)} 0Z`;
+/** Polygon through points. */
+const pg = (...p: number[]) => 'M' + p.map(f).reduce((s, v, i) => s + (i ? (i % 2 ? ' ' : 'L') : '') + v, '') + 'Z';
+/** Rectangle (x, y, w, h relative to the pivot) turned by deg around (cx, cy), as a polygon. */
+function rotRect(cx: number, cy: number, deg: number, x: number, y: number, w: number, hh: number) {
+  const a = (deg * Math.PI) / 180, c = Math.cos(a), sn = Math.sin(a);
+  return pg(...[[x, y], [x + w, y], [x + w, y + hh], [x, y + hh]].flatMap(([px, py]) => [cx + px * c - py * sn, cy + px * sn + py * c]));
+}
+/** Regular star / polygon points (n points, outer R, inner r; r = 0 → polygon). */
+function starPg(cx: number, cy: number, n: number, R: number, r: number) {
+  const p: number[] = [];
+  const k = r ? n * 2 : n;
+  for (let i = 0; i < k; i++) { const a = (Math.PI * 2 * i) / k - Math.PI / 2, rad = r && i % 2 ? r : R; p.push(cx + rad * Math.cos(a), cy + rad * Math.sin(a)); }
+  return pg(...p);
+}
+const P_ = (d: string, extra = '') => `<path d="${d}"${extra}/>`;
+const EO = ' fill-rule="evenodd"';
+const SOFT = ' opacity=".45"';
+const FAINT = ' opacity=".25"';
+/** A stroked line in the glyph style (round ends), for curves that can't be filled shapes. */
+const SK = (w: number, extra = '') => ` fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"${extra}`;
+const plusD = (cx: number, cy: number, len: number, t: number) => { const a = cx - t / 2, b = cy - len / 2, s = len / 2 - t / 2; return `M${f(a)} ${f(b)}h${t}v${f(s)}h${f(s)}v${t}h${f(-s)}v${f(s)}h${-t}v${f(-s)}h${f(-s)}v${-t}h${f(s)}Z`; };
+const minusD = (cx: number, cy: number, len: number, t: number) => rr(cx - len / 2, cy - t / 2, len, t, t / 2);
+const gear = (cx = 12, cy = 12, R = 9.6, r = 7.2, hole = 3.2) => {
+  const n = 8; let d = '';
+  for (let i = 0; i < n * 2; i++) {
+    const a0 = (Math.PI * 2 * i) / (n * 2) - (Math.PI / (n * 2)) * 0.55, a1 = (Math.PI * 2 * (i + 1)) / (n * 2) - (Math.PI / (n * 2)) * 0.55, rad = i % 2 ? r : R;
+    d += (i ? 'L' : 'M') + f(cx + rad * Math.cos(a0)) + ' ' + f(cy + rad * Math.sin(a0)) + 'L' + f(cx + rad * Math.cos(a1)) + ' ' + f(cy + rad * Math.sin(a1));
+  }
+  return P_(d + 'Z' + ci(cx, cy, hole), EO);
 };
+/** Small square node marker. */
+const node = (x: number, y: number, s = 4.2) => rr(x - s / 2, y - s / 2, s, s, 0.8);
+
+// Two overlapping squares (A behind-left, B front-right) for the boolean / path operation glyphs.
+const A_ = rr(3, 3, 12, 12, 1.6), B_ = rr(9, 9, 12, 12, 1.6);
+const UNION = pg(3, 3, 15, 3, 15, 9, 21, 9, 21, 21, 9, 21, 9, 15, 3, 15);
+const A_MINUS_B = pg(3, 3, 15, 3, 15, 9, 9, 9, 9, 15, 3, 15);
+const B_MINUS_A = pg(15, 9, 21, 9, 21, 21, 9, 21, 9, 15, 15, 15);
+const OVERLAP = pg(9, 9, 15, 9, 15, 15, 9, 15);
+const RING_B = rr(9, 9, 12, 12, 1.6) + rr(10.8, 10.8, 8.4, 8.4, 0.6);
+const RING_A = rr(3, 3, 12, 12, 1.6) + rr(4.8, 4.8, 8.4, 8.4, 0.6);
+
+// The arrow cursor and the pen nib, reused by several tools.
+const ARROW = 'M5 2.5 19 13.2l-6.3.9 3.6 6.6-2.4 1.3-3.6-6.6L5.6 19.8Z';
+const PEN = `<g transform="rotate(-38 12 12)">${P_('M12 22.4L6.4 12.9C6 12.2 6.1 11.3 6.6 10.7L8.9 7.9H15.1L17.4 10.7C17.9 11.3 18 12.2 17.6 12.9Z' + ci(12, 13.4, 1.6) + 'M11.55 15.2h.9v6.1h-.9Z', EO)}${P_(rr(8.2, 2.6, 7.6, 3.9, 1.1))}</g>`;
+const smallPen = `<g transform="translate(-1.5 -1) scale(.8)">${PEN}</g>`;
+const LAYER_TOP = pg(12, 3, 21.5, 8, 12, 13, 2.5, 8);
+const LAYER_LOW = 'M2.5 12.2 12 17.2l9.5-5v2.7L12 19.9 2.5 14.9Z';
+
+export const ICONS = {
+  // ───── tools ─────
+  select: P_(ARROW),
+  direct: P_(ARROW, SOFT) + P_(node(16.8, 17.6, 5.2) + rr(15.6, 16.4, 2.4, 2.4, 0.4), EO),
+  lasso: P_('M12 3c5.2 0 9.5 2.9 9.5 6.6S17.2 16.2 12 16.2c-1.3 0-2.6-.2-3.7-.5l1-1.8c.9.2 1.8.3 2.7.3 4.2 0 7.3-2.2 7.3-4.6S16.2 5 12 5 4.7 7.2 4.7 9.6c0 1.1.6 2.1 1.7 2.9l-1.2 1.6C3.5 12.9 2.5 11.3 2.5 9.6 2.5 5.9 6.8 3 12 3Z') + P_(ci(7.2, 17.6, 2.6), SOFT) + P_('M6.4 19.8c-.5 1-1.4 1.7-2.7 1.9l-.3-1.6c.6-.1 1-.4 1.3-.9Z'),
+  pen: PEN + P_('M2 21.2c2.4-.2 3.6-1.4 4.4-3.3l1.4.6c-1 2.4-2.7 4-5.7 4.2Z', SOFT),
+  addAnchor: smallPen + P_(plusD(18.2, 18.2, 8.4, 2.4)),
+  deleteAnchor: smallPen + P_(minusD(18.2, 18.2, 8.4, 2.4)),
+  convertAnchor: P_(pg(12, 4, 21.2, 18.6, 18.6, 20.2, 12, 9.8, 5.4, 20.2, 2.8, 18.6)) + P_(rr(2, 3, 20, 2, 1), SOFT) + P_(node(12, 4.3, 5)),
+  curvature: P_('M3 19c3-9 6-12 9-12s6 3 9 12', SK(2.2, SOFT)) + P_(ci(3.6, 18.4, 2.4) + ci(12, 7, 2.6) + ci(20.4, 18.4, 2.4)),
+  pencil: `<g transform="rotate(45 12 12)">${P_(rr(9.6, 1.4, 4.8, 3.4, 1.2), SOFT)}${P_(rr(9.6, 5.4, 4.8, 12, 0.6))}${P_(pg(9.6, 18, 14.4, 18, 12, 22.6))}</g>`,
+  line: P_(rotRect(4.2, 19.8, -45, 0, -1.2, 22.4, 2.4)) + P_(ci(4.2, 19.8, 2.4) + ci(19.8, 4.2, 2.4), SOFT),
+  arc: P_('M4 20V4h16Z', FAINT) + P_('M3 21V18.4A15.4 15.4 0 0 1 18.4 3H21v2.6h-2.6A12.8 12.8 0 0 0 5.6 18.4V21Z'),
+  spiral: P_('M12.2 12.4a1.6 1.6 0 0 1-1.5-2 3.4 3.4 0 0 1 4.3-2.3 5.2 5.2 0 0 1 3.1 6.6 7 7 0 0 1-8.8 4.2A8.8 8.8 0 0 1 3.7 7.9', SK(2.3)) + P_(ci(12.2, 12.4, 1.6), SOFT),
+  rect: P_(rr(3, 4.5, 18, 15, 1.4) + rr(5.2, 6.7, 13.6, 10.6, 0.4), EO) + P_(rr(5.2, 6.7, 13.6, 10.6, 0.4), SOFT),
+  roundrect: P_(rr(3, 4.5, 18, 15, 5) + rr(5.2, 6.7, 13.6, 10.6, 2.9), EO) + P_(rr(5.2, 6.7, 13.6, 10.6, 2.9), SOFT),
+  ellipse: P_(el(12, 12, 9.5, 8) + el(12, 12, 7.3, 5.8), EO) + P_(el(12, 12, 7.3, 5.8), SOFT),
+  polygon: P_(starPg(12, 12.6, 6, 10, 0) + starPg(12, 12.6, 6, 7.6, 0), EO) + P_(starPg(12, 12.6, 6, 7.6, 0), SOFT),
+  star: P_(starPg(12, 12.8, 5, 10.4, 4.6) + starPg(12, 12.8, 5, 7.2, 3.2), EO) + P_(starPg(12, 12.8, 5, 7.2, 3.2), SOFT),
+  text: P_('M3.5 3h17v4.6h-2.4l-.7-2.1h-4.1v13l2.3.6V21h-7.2v-1.9l2.3-.6v-13H6.6l-.7 2.1H3.5Z'),
+  rotateT: P_(ci(12, 12, 2.6), SOFT) + P_('M12 3.2a8.8 8.8 0 1 1-8.8 8.8h2.2a6.6 6.6 0 1 0 6.6-6.6Z' + pg(12, 0.4, 16.2, 4.3, 12, 8.2)),
+  reflect: P_(pg(2.5, 5, 10, 12, 2.5, 19), SOFT) + P_(pg(21.5, 5, 14, 12, 21.5, 19) + rr(11.2, 2.5, 1.6, 4, 0.8) + rr(11.2, 10, 1.6, 4, 0.8) + rr(11.2, 17.5, 1.6, 4, 0.8)),
+  scaleT: P_(rr(3, 3, 18, 18, 2.2), SOFT) + P_(rr(3, 12.5, 8.5, 8.5, 1.6) + rotRect(13.2, 10.8, -45, -0.9, -6.2, 1.8, 7) + pg(21, 3, 21, 10.2, 13.8, 3)),
+  shear: P_(pg(9.3, 7.3, 18.6, 7.3, 14.7, 16.7, 5.4, 16.7), SOFT) + P_(pg(8, 5, 22, 5, 16, 19, 2, 19) + pg(9.3, 7.3, 18.6, 7.3, 14.7, 16.7, 5.4, 16.7), EO),
+  eraser: P_('M13.9 3.4a1.5 1.5 0 0 1 2.1 0l5.6 5.6a1.5 1.5 0 0 1 0 2.1l-7.3 7.3-7.7-7.7Z') + P_('M5.5 11.8l7.7 7.7-1.5 1.5H8.4l-6-6a1.5 1.5 0 0 1 0-2.1Z', SOFT) + P_(rr(14, 19.2, 8, 1.8, 0.9)),
+  scissors: P_(pg(9.3, 14.2, 17.4, 2.4, 19.2, 3.6, 11.2, 15.4), SOFT) + P_(pg(14.7, 14.2, 6.6, 2.4, 4.8, 3.6, 12.8, 15.4) + ci(7, 18, 3.4) + ci(7, 18, 1.7) + ci(17, 18, 3.4) + ci(17, 18, 1.7), EO),
+  knife: P_(rotRect(12, 12, -45, -1, -2.4, 12, 4.4) + rotRect(12, 12, -45, 11, -2.4, 0.01, 4.4)) + P_('M19.8 4.2c.6 2.6-1.4 5.6-4.9 8.1l-3.1-3.1Z') + P_(rotRect(12, 12, -45, -11, -2, 9, 4), SOFT),
+  builder: P_(ci(8.5, 10, 6.5), SOFT) + P_(ci(15.5, 10, 6.5), SOFT) + P_('M12 4.8a6.5 6.5 0 0 1 0 10.4 6.5 6.5 0 0 1 0-10.4Z') + P_(plusD(17.5, 18.5, 7, 2.2)),
+  radial: [...Array(8)].map((_, i) => { const a = (i * Math.PI) / 4; return P_(ci(12 + 8 * Math.cos(a), 12 + 8 * Math.sin(a), 2.2), i % 2 ? SOFT : ''); }).join('') + P_(ci(12, 12, 2.6)),
+  gradientT: P_(rr(2.5, 5, 19, 14, 2.5) + rr(4, 6.5, 16, 11, 1.2), EO) + P_('M5.5 8h5v8h-5ZM12 8h2.6v8H12ZM16 8h1.3v8H16ZM18.4 8h.6v8h-.6Z'),
+  eyedropper: P_('M17.4 2.7a2.7 2.7 0 0 1 3.9 3.9l-2.3 2.3.9.9-1.8 1.8-6.6-6.6 1.8-1.8.9.9Z') + P_('M11.3 8l4.7 4.7-8 8c-.7.7-1.6 1-2.5 1H3.3l-.6-.6v-2.2c0-.9.3-1.8 1-2.5Z', SOFT),
+  measure: P_(rotRect(12, 12, -45, -11, -4, 22, 8) + [-7, -3.5, 0, 3.5, 7].map((x, i) => rotRect(12, 12, -45, x - 0.6, -4.1, 1.2, i % 2 ? 2.6 : 4)).join(''), EO),
+  hand: P_(rr(7.6, 5.4, 2.9, 9, 1.45)) + P_(rr(10.9, 3.2, 2.9, 9.5, 1.45)) + P_(rr(14.2, 5, 2.9, 8.5, 1.45)) + P_('M7.6 11h9.5v2.6c0 4.3-2.7 7.9-6.6 7.9-2.6 0-4.3-1.1-5.9-3.7l-2.2-3.9a1.6 1.6 0 0 1 2.7-1.6l2.5 3.5Z', SOFT),
+  zoomT: P_(ci(10.5, 10.5, 7.8) + ci(10.5, 10.5, 5), EO) + P_(ci(10.5, 10.5, 5), FAINT) + P_('M15.2 17.2l2-2 4.7 4.7a1.4 1.4 0 0 1-2 2Z') + P_(plusD(10.5, 10.5, 6.2, 1.8)),
+
+  // ───── path operations (Inkscape's Path menu) ─────
+  union: P_(UNION),
+  subtract: P_(A_MINUS_B) + P_(RING_B, EO + FAINT),
+  intersect: P_(A_ + B_, SOFT) + P_(OVERLAP),
+  exclude: P_(A_MINUS_B + B_MINUS_A),
+  division: P_(pg(3, 3, 15, 3, 15, 8.2, 8.2, 8.2, 8.2, 15, 3, 15)) + P_(pg(9, 9, 15, 9, 15, 15, 9, 15), SOFT) + P_(pg(15.8, 9, 21, 9, 21, 21, 9, 21, 9, 15.8, 15.8, 15.8)),
+  cutPath: P_(B_, FAINT) + P_(rr(3, 3, 12, 2, 1) + rr(3, 3, 2, 12, 1) + rr(3, 13, 6, 2, 1) + rr(13, 3, 2, 6, 1)) + P_(rr(10, 13, 5, 2, 1) + rr(13, 10, 2, 5, 1), SOFT),
+  combine: P_(rr(2, 2, 20, 20, 2.4), FAINT) + P_(rr(4.5, 4.5, 8, 8, 1.4) + ci(15.5, 15.5, 4.2)),
+  breakApart: P_(rr(3, 3, 8.5, 8.5, 1.4) + ci(16.5, 16.5, 4.5)) + P_(rotRect(12, 12, 45, -5.5, -0.8, 11, 1.6), SOFT),
+  splitPath: P_(rr(2.5, 5, 7.8, 14, 2)) + P_(rr(13.7, 5, 7.8, 14, 2)) + P_(rr(11.2, 3, 1.6, 3, 0.8) + rr(11.2, 10.5, 1.6, 3, 0.8) + rr(11.2, 18, 1.6, 3, 0.8), SOFT),
+  fracture: P_('M3.8 10.3a7 7 0 0 1 12.2-4.6l-3.7 4.6Z') + P_('M12.3 10.3 16 5.7a7 7 0 0 1 4.2 4.6Z', SOFT) + P_('M3.8 11.7h16.4a7 7 0 0 1-8.2 8.2 7 7 0 0 1-8.2-8.2Z'),
+  flatten: P_(pg(3, 3, 15, 3, 15, 8.2, 8.2, 8.2, 8.2, 15, 3, 15), SOFT) + P_(rr(9, 9, 12, 12, 1.6)),
+  toPath: P_(rr(4, 4, 16, 16, 0.6), SOFT) + P_(node(4, 4, 5.4) + node(20, 4, 5.4) + node(20, 20, 5.4) + node(4, 20, 5.4)),
+  strokeToPath: P_('M3 17c3-9 7-12 18-12', SK(5.2, SOFT)) + P_('M2.8 19.2 1 17.4C4.4 7.9 9.4 3 21 3v2.6C10.8 5.6 6.4 10 3.6 18.4Z M4.6 16.6C7.4 8.8 11.4 6.4 21 6.4V9c-8.2 0-11.6 2.2-14.2 9.4Z') + P_(node(3.2, 18.1, 4) + node(21, 4.6, 4)),
+  inset: P_(rr(2.5, 2.5, 19, 19, 2.4) + rr(4.5, 4.5, 15, 15, 1.6), EO + SOFT) + P_(rr(7, 7, 10, 10, 1.4)),
+  outset: P_(rr(7, 7, 10, 10, 1.4), SOFT) + P_(rr(2.5, 2.5, 19, 19, 2.4) + rr(4.6, 4.6, 14.8, 14.8, 1.4), EO),
+  simplify: P_('M3 16 6 9l3 7 3-8 3 8 3-7 3 7', SK(1.6, FAINT)) + P_('M3 15c4.5-9 13.5-9 18 0', SK(2.4)),
+  reverse: P_('M4 18c0-7 5-11 13-11', SK(2.4, SOFT)) + P_(pg(15.6, 2.8, 21.5, 7, 15.6, 11.2)) + P_(ci(4, 18.5, 2.4)),
+  bake: P_(rr(4, 4, 16, 16, 0.6), SOFT) + P_(node(4, 4, 5.4) + node(20, 4, 5.4) + node(20, 20, 5.4) + node(4, 20, 5.4)),
+  boolean: P_(UNION, SOFT) + P_(RING_A, EO) + P_(RING_B, EO),
+  pfDivide: P_(pg(3, 3, 15, 3, 15, 8.2, 8.2, 8.2, 8.2, 15, 3, 15)) + P_(OVERLAP, SOFT) + P_(pg(15.8, 9, 21, 9, 21, 21, 9, 21, 9, 15.8, 15.8, 15.8)),
+  pfTrim: P_(A_MINUS_B, SOFT) + P_(B_),
+  pfMerge: P_(UNION),
+  pfCrop: P_(RING_A, EO + FAINT) + P_(OVERLAP),
+  pfOutline: P_(RING_A, EO) + P_(RING_B, EO + SOFT),
+  pfMinusBack: P_(B_MINUS_A) + P_(RING_A, EO + FAINT),
+
+  // ───── objects / layers ─────
+  layer: P_(LAYER_LOW, SOFT) + P_(LAYER_TOP),
+  group: P_('M3 4.2A1.2 1.2 0 0 1 4.2 3H9v2.2H5.2V9H3ZM21 4.2A1.2 1.2 0 0 0 19.8 3H15v2.2h3.8V9H21ZM21 19.8a1.2 1.2 0 0 1-1.2 1.2H15v-2.2h3.8V15H21ZM3 19.8A1.2 1.2 0 0 0 4.2 21H9v-2.2H5.2V15H3Z') + P_(rr(7, 7, 6, 6, 1)) + P_(ci(14.5, 14.5, 3), SOFT),
+  path: P_('M4 18C6 8 18 16 20 6', SK(2, SOFT)) + P_(node(4, 18, 5) + node(20, 6, 5)) + P_(ci(12, 12, 2.2)),
+  image: P_(rr(2.5, 3.5, 19, 17, 2.2), SOFT) + P_(pg(4.5, 18.5, 10, 10.5, 13.4, 15, 15.6, 12.4, 19.5, 18.5) + ci(16.4, 7.8, 1.9)),
+  folder: P_('M2.5 6a1.8 1.8 0 0 1 1.8-1.8h5.5l2.1 2.6h7.8a1.8 1.8 0 0 1 1.8 1.8V18a1.8 1.8 0 0 1-1.8 1.8H4.3A1.8 1.8 0 0 1 2.5 18Z'),
+  newLayer: P_(LAYER_LOW, SOFT) + P_(LAYER_TOP) + P_(plusD(18.5, 18.5, 7, 2.2)),
+  sublayer: P_(rr(3, 3, 12, 4, 1.2)) + P_(rr(9, 10, 12, 4, 1.2) + rr(9, 17, 12, 4, 1.2), SOFT) + P_(rr(5, 7, 1.8, 12, 0.9) + rr(5, 10.9, 4, 1.8, 0.9) + rr(5, 17.2, 4, 1.8, 0.9)),
+  target: P_(ci(12, 12, 8) + ci(12, 12, 5.8), EO),
+  targetOn: P_(ci(12, 12, 8) + ci(12, 12, 5.8), EO) + P_(ci(12, 12, 3.6)),
+  locate: P_(ci(12, 12, 7) + ci(12, 12, 4.6), EO) + P_(rr(11, 1.5, 2, 5, 1) + rr(11, 17.5, 2, 5, 1) + rr(1.5, 11, 5, 2, 1) + rr(17.5, 11, 5, 2, 1)) + P_(ci(12, 12, 2.2), SOFT),
+  clipMask: P_(rr(3, 3, 18, 18, 2.4), SOFT) + P_(rr(3, 3, 18, 18, 2.4) + ci(12, 12, 5.6), EO),
+
+  // ───── panels (icons on the quick-access strip) ─────
+  properties: P_(rr(3, 5, 18, 2, 1) + rr(3, 11, 18, 2, 1) + rr(3, 17, 18, 2, 1), SOFT) + P_(ci(8, 6, 2.6) + ci(16, 12, 2.6) + ci(10, 18, 2.6)),
+  layers: P_(LAYER_LOW, SOFT) + P_(LAYER_TOP),
+  color: P_('M12 2.6c5.4 0 9.6 3.8 9.6 8.4 0 3-2.3 4.6-4.6 4.6h-1.6c-1 0-1.6.9-1.2 1.8l.4.8c.6 1.4-.4 3.2-2.4 3.2C6.8 21.4 2.4 17.2 2.4 12 2.4 6.8 6.7 2.6 12 2.6Z', SOFT) + P_(ci(7.4, 11.4, 1.7) + ci(9.9, 7, 1.7) + ci(14.8, 6.7, 1.7) + ci(17.9, 10.4, 1.7)),
+  swatches: [0, 1, 2].flatMap((r) => [0, 1, 2].map((c) => P_(rr(3 + c * 6.3, 3 + r * 6.3, 5.4, 5.4, 1), (r + c) % 2 ? SOFT : ''))).join(''),
+  gradient: P_(rr(3, 3, 18, 18, 2.4) + rr(4.8, 4.8, 14.4, 14.4, 1.2), EO) + P_('M6.3 6.3h4.6v11.4H6.3ZM12.3 6.3h2.6v11.4h-2.6ZM16.2 6.3h1.3v11.4h-1.3Z'),
+  stroke: P_(rr(3, 4.5, 18, 1.6, 0.8) + rr(3, 9, 18, 3, 1.5) + rr(3, 15, 18, 5, 2.5)),
+  transparency: P_(ci(15, 12, 7), SOFT) + P_(ci(9, 12, 7)),
+  transform: P_(rr(5, 5, 14, 14, 0.5), SOFT) + P_(node(5, 5, 5) + node(19, 5, 5) + node(19, 19, 5) + node(5, 19, 5) + ci(12, 12, 2)),
+  align: P_(rr(3, 2.5, 2.2, 19, 1.1)) + P_(rr(7, 5, 14, 5, 1)) + P_(rr(7, 14, 9, 5, 1), SOFT),
+  pathfinder: P_(A_) + P_(B_MINUS_A, SOFT),
+  info: P_(ci(12, 12, 10) + ci(12, 12, 8.2), EO) + P_(rr(10.9, 10.4, 2.2, 7, 1.1) + ci(12, 7.4, 1.4)),
+
+  // ───── align & distribute ─────
+  alignL: P_(rr(3, 2.5, 2.2, 19, 1.1)) + P_(rr(7, 5, 14, 5, 1)) + P_(rr(7, 14, 9, 5, 1), SOFT),
+  alignHC: P_(rr(4, 5, 16, 5, 1)) + P_(rr(6.5, 14, 11, 5, 1), SOFT) + P_(rr(10.9, 2.5, 2.2, 19, 1.1), ' opacity=".75"'),
+  alignR: P_(rr(18.8, 2.5, 2.2, 19, 1.1)) + P_(rr(3, 5, 14, 5, 1)) + P_(rr(8, 14, 9, 5, 1), SOFT),
+  alignT: P_(rr(2.5, 3, 19, 2.2, 1.1)) + P_(rr(5, 7, 5, 14, 1)) + P_(rr(14, 7, 5, 9, 1), SOFT),
+  alignVC: P_(rr(5, 4, 5, 16, 1)) + P_(rr(14, 6.5, 5, 11, 1), SOFT) + P_(rr(2.5, 10.9, 19, 2.2, 1.1), ' opacity=".75"'),
+  alignB: P_(rr(2.5, 18.8, 19, 2.2, 1.1)) + P_(rr(5, 3, 5, 14, 1)) + P_(rr(14, 8, 5, 9, 1), SOFT),
+  distH: P_(rr(2.5, 6, 4, 12, 1) + rr(10, 3, 4, 18, 1) + rr(17.5, 7.5, 4, 9, 1)) + P_(rr(6.5, 11.2, 3.5, 1.6, 0.8) + rr(14, 11.2, 3.5, 1.6, 0.8), SOFT),
+  distV: P_(rr(6, 2.5, 12, 4, 1) + rr(3, 10, 18, 4, 1) + rr(7.5, 17.5, 9, 4, 1)) + P_(rr(11.2, 6.5, 1.6, 3.5, 0.8) + rr(11.2, 14, 1.6, 3.5, 0.8), SOFT),
+  flipH: P_(pg(2.5, 5, 10, 12, 2.5, 19), SOFT) + P_(pg(21.5, 5, 14, 12, 21.5, 19) + rr(11.2, 2.5, 1.6, 4, 0.8) + rr(11.2, 10, 1.6, 4, 0.8) + rr(11.2, 17.5, 1.6, 4, 0.8)),
+  flipV: P_(pg(5, 2.5, 12, 10, 19, 2.5), SOFT) + P_(pg(5, 21.5, 12, 14, 19, 21.5) + rr(2.5, 11.2, 4, 1.6, 0.8) + rr(10, 11.2, 4, 1.6, 0.8) + rr(17.5, 11.2, 4, 1.6, 0.8)),
+
+  // ───── view / snapping ─────
+  grid: [0, 1, 2].flatMap((r) => [0, 1, 2].map((c) => P_(rr(3 + c * 6.3, 3 + r * 6.3, 5.4, 5.4, 1), (r + c) % 2 ? SOFT : ''))).join(''),
+  magnet: P_('M5 4h4v8a3 3 0 0 0 6 0V4h4v8a7 7 0 0 1-14 0Z', SOFT) + P_(rr(5, 3, 4, 4, 0.6) + rr(15, 3, 4, 4, 0.6)),
+  guides: P_(rr(3, 3, 18, 18, 2.2), FAINT) + P_(rr(8, 1.5, 2, 21, 1) + rr(1.5, 14, 21, 2, 1)),
+  slice: P_(rr(3, 3, 18, 18, 2.4), SOFT) + P_(rr(8, 2, 1.8, 20, 0.9) + rr(14.2, 2, 1.8, 20, 0.9) + rr(2, 8, 20, 1.8, 0.9) + rr(2, 14.2, 20, 1.8, 0.9)),
+  outline: P_(rr(3, 3, 18, 18, 2.4) + rr(4.8, 4.8, 14.4, 14.4, 1.2), EO) + P_(ci(12, 12, 4.8) + ci(12, 12, 3.2), EO + SOFT),
+  snapBBox: P_(rr(5, 5, 14, 14, 0.5), SOFT) + P_(node(5, 5, 5) + node(19, 5, 5) + node(19, 19, 5) + node(5, 19, 5)),
+  snapNodes: P_('M4 18C6 8 18 16 20 6', SK(2, SOFT)) + P_(node(4, 18, 5.4) + node(20, 6, 5.4)),
+  snapSmart: P_(rr(3, 6, 7, 7, 1.2) + rr(14, 6, 7, 12, 1.2), SOFT) + P_(rr(1.5, 5.2, 21, 1.6, 0.8)),
+  snapSpacing: P_(rr(2.5, 6, 5, 12, 1) + rr(16.5, 6, 5, 12, 1), SOFT) + P_(rr(7.5, 11.2, 9, 1.6, 0.8) + rr(7.5, 8.5, 1.6, 7, 0.8) + rr(14.9, 8.5, 1.6, 7, 0.8)),
+  snapMeasure: P_(rr(2.5, 13, 19, 7, 1.4), SOFT) + P_('M5 4h14v6H5Z' + rr(6.4, 5.4, 11.2, 3.2, 0.4), EO) + P_(rr(8, 6.2, 1.4, 1.6, 0.3) + rr(11.3, 6.2, 1.4, 1.6, 0.3) + rr(14.6, 6.2, 1.4, 1.6, 0.3)),
+  snapGrid: [0, 1, 2, 3].map((i) => P_(rr(3 + i * 5.33, 2.5, 1.4, 19, 0.7) + rr(2.5, 3 + i * 5.33, 19, 1.4, 0.7), SOFT)).join('') + P_(ci(8.3, 8.3, 2.6)),
+  snapPixel: [0, 1, 2, 3].flatMap((r) => [0, 1, 2, 3].map((c) => P_(rr(3 + c * 4.6, 3 + r * 4.6, 3.8, 3.8, 0.4), (r === 1 && c === 1) || (r === 2 && c === 2) || (r === 1 && c === 2) ? '' : FAINT))).join(''),
+  snapArtboard: P_(rr(4, 4, 16, 16, 0.8), FAINT) + P_('M2.5 2.5h7v2.2H4.7v4.8H2.5ZM21.5 21.5h-7v-2.2h4.8v-4.8h2.2Z'),
+  snapCenter: P_(rr(4, 4, 16, 16, 1.4), SOFT) + P_(plusD(12, 12, 9, 2.2)),
+
+  // ───── interface ─────
+  eye: P_('M12 4.5c-6.2 0-10.5 7.5-10.5 7.5S5.8 19.5 12 19.5 22.5 12 22.5 12 18.2 4.5 12 4.5Z' + ci(12, 12, 4.4), EO) + P_(ci(12, 12, 2.3)),
+  eyeOff: P_('M12 4.5c-6.2 0-10.5 7.5-10.5 7.5S5.8 19.5 12 19.5 22.5 12 22.5 12 18.2 4.5 12 4.5Z' + ci(12, 12, 4.4), EO + ' opacity=".4"') + P_('M3.4 1.9 22.1 20.6l-1.5 1.5L1.9 3.4Z'),
+  lock: P_(rr(4.5, 10.2, 15, 11.3, 2.2) + ci(12, 15.3, 1.7), EO) + P_('M7.3 10.2V7.6a4.7 4.7 0 0 1 9.4 0v2.6h-2.3V7.6a2.4 2.4 0 0 0-4.8 0v2.6Z'),
+  unlock: P_(rr(4.5, 10.2, 15, 11.3, 2.2) + ci(12, 15.3, 1.7), EO) + P_('M7.3 10.2V7.1a4.7 4.7 0 0 1 9.2-1.4l-2.2.7a2.4 2.4 0 0 0-4.7.7v3.1Z', SOFT),
+  link: `<g transform="rotate(-45 12 12)">${P_(rr(1.5, 8.3, 11.5, 7.4, 3.7) + rr(4, 10.8, 6.5, 2.4, 1.2), EO)}${P_(rr(11, 8.3, 11.5, 7.4, 3.7) + rr(13.5, 10.8, 6.5, 2.4, 1.2), EO)}</g>`,
+  unlink: `<g transform="rotate(-45 12 12)">${P_(rr(0.5, 8.3, 10, 7.4, 3.7) + rr(3, 10.8, 5, 2.4, 1.2), EO)}${P_(rr(13.5, 8.3, 10, 7.4, 3.7) + rr(16, 10.8, 5, 2.4, 1.2), EO + SOFT)}</g>`,
+  plus: P_(plusD(12, 12, 17, 2.8)),
+  minus: P_(minusD(12, 12, 17, 2.8)),
+  close: `<g transform="rotate(45 12 12)">${P_(plusD(12, 12, 20, 2.8))}</g>`,
+  check: P_('M9.5 16.2 4.8 11.5l-1.9 1.9 6.6 6.6L21.1 8.4l-1.9-1.9Z'),
+  trash: P_('M9.2 2.5h5.6l.8 2H20a1 1 0 0 1 1 1V7H3V5.5a1 1 0 0 1 1-1h4.4Z') + P_('M4.8 8.5h14.4l-1.1 12a1.7 1.7 0 0 1-1.7 1.5H7.6a1.7 1.7 0 0 1-1.7-1.5Z' + rr(9.1, 11, 1.8, 7.5, 0.9) + rr(13.1, 11, 1.8, 7.5, 0.9), EO),
+  duplicate: P_(rr(2.5, 2.5, 13, 13, 2), SOFT) + P_(rr(8.5, 8.5, 13, 13, 2)),
+  caret: P_('M8.3 5.2 10.2 3.3 18.9 12l-8.7 8.7-1.9-1.9L15.1 12Z'),
+  chevronDown: `<g transform="rotate(90 12 12)">${P_('M8.3 5.2 10.2 3.3 18.9 12l-8.7 8.7-1.9-1.9L15.1 12Z')}</g>`,
+  chevrons: P_('M3.3 5.2 5.2 3.3 13.9 12l-8.7 8.7-1.9-1.9L10.1 12Z') + P_('M10.3 5.2 12.2 3.3 20.9 12l-8.7 8.7-1.9-1.9L17.1 12Z', SOFT),
+  more: P_(ci(5, 12, 2.1) + ci(12, 12, 2.1) + ci(19, 12, 2.1)),
+  grip: [7, 12, 17].flatMap((y) => [9, 15].map((x) => P_(ci(x, y, 1.6)))).join(''),
+  menu: P_(rr(4, 5.5, 16, 2.2, 1.1) + rr(4, 10.9, 16, 2.2, 1.1) + rr(4, 16.3, 16, 2.2, 1.1)),
+  float: P_(rr(2.5, 8, 13.5, 13, 1.8), SOFT) + P_(rr(8, 3, 13.5, 12, 1.8)),
+  dock: P_(rr(2.5, 3.5, 19, 17, 2), SOFT) + P_(rr(14, 3.5, 7.5, 17, 1.6)),
+  pin: P_('M14.6 2.6 21.4 9.4l-1.8 1.8-1.2-.4-3.6 3.6.6 4.2-1.8 1.8-3.4-3.4L4.6 21.6 3 22l.4-1.6 4.6-5.6-3.4-3.4 1.8-1.8 4.2.6 3.6-3.6-.4-1.2Z'),
+  settings: gear(),
+  search: P_(ci(10.5, 10.5, 7.8) + ci(10.5, 10.5, 5), EO) + P_('M15.2 17.2l2-2 4.7 4.7a1.4 1.4 0 0 1-2 2Z'),
+  filter: P_(pg(3, 4, 21, 4, 14, 12.5, 14, 19.5, 10, 21.5, 10, 12.5)),
+  workspace: P_(rr(2.5, 3.5, 4.5, 17, 1.2) + rr(17, 3.5, 4.5, 17, 1.2)) + P_(rr(8.5, 3.5, 7, 17, 1.2), SOFT),
+  docSetup: P_('M5.5 2.5h8.4l4.6 4.6V12h-2.4V8.2h-3.5V4.9H7.9v14.2H11v2.4H5.5Z', SOFT) + gear(17.2, 17.2, 5.6, 4.2, 1.8),
+  newDoc: P_('M5.5 2.5h8.4l4.6 4.6v14.4h-13Z' + 'M7.9 4.9v14.2h8.2V8.2h-3.5V4.9Z', EO + SOFT) + P_(plusD(12, 13.5, 7.4, 2.2)),
+  home: P_('M12 3 2.5 11.2l1.4 1.6L12 6l8.1 6.8 1.4-1.6Z') + P_('M5.5 12.6 12 7.2l6.5 5.4V20a1 1 0 0 1-1 1h-3.7v-5.4h-3.6V21H6.5a1 1 0 0 1-1-1Z', SOFT),
+  undo: P_('M8.5 3.3 2.3 9.4l6.2 6.1v-4.1H14a3.8 3.8 0 0 1 0 7.6h-3V21.6h3a6.6 6.6 0 0 0 0-13.2H8.5Z'),
+  redo: `<g transform="translate(24 0) scale(-1 1)">${P_('M8.5 3.3 2.3 9.4l6.2 6.1v-4.1H14a3.8 3.8 0 0 1 0 7.6h-3V21.6h3a6.6 6.6 0 0 0 0-13.2H8.5Z')}</g>`,
+  download: P_('M12 15.5 6.6 10.1l1.9-1.9 2.2 2.2V2.8h2.6v7.6l2.2-2.2 1.9 1.9Z') + P_('M3.2 13.3h2.7v5.1h12.2v-5.1h2.7V20a1.5 1.5 0 0 1-1.5 1.5H4.7A1.5 1.5 0 0 1 3.2 20Z', SOFT),
+  exportI: P_('M12 2.3l5.4 5.4-1.9 1.9-2.2-2.2V15h-2.6V7.4L8.5 9.6 6.6 7.7Z') + P_('M3.2 13.3h2.7v5.1h12.2v-5.1h2.7V20a1.5 1.5 0 0 1-1.5 1.5H4.7A1.5 1.5 0 0 1 3.2 20Z', SOFT),
+  motion: P_(ci(4.5, 12, 2.2), FAINT) + P_(ci(10, 12, 3.4), SOFT) + P_(ci(17, 12, 4.6)),
+  keyboard: P_(rr(1.5, 5.5, 21, 13, 2) + [0, 1, 2, 3, 4].map((i) => rr(4 + i * 3.4, 8, 2.2, 2.2, 0.4) + rr(4 + i * 3.4, 11.3, 2.2, 2.2, 0.4)).join('') + rr(6.5, 14.6, 11, 1.9, 0.5), EO),
+  swap: P_('M5 4.5h9.5a4.5 4.5 0 0 1 4.5 4.5v5.5h2.5L17.8 19l-3.7-4.5h2.5V9a2.1 2.1 0 0 0-2.1-2.1H5Z') + P_(pg(2.5, 5.7, 7, 1.8, 7, 9.6), SOFT),
+  none: P_(ci(12, 12, 9) + ci(12, 12, 6.8), EO) + P_(rotRect(12, 12, -45, -9, -1.1, 18, 2.2)),
+  edit: P_(rotRect(12, 12, -45, -7, -2.6, 13, 5.2)) + P_(pg(3, 21, 4.2, 15.8, 8.2, 19.8), SOFT) + P_(rotRect(12, 12, -45, 7.2, -2.6, 3, 5.2), SOFT),
+  capButt: P_(rr(2, 9, 12, 6, 0), SOFT) + P_(rr(14, 4, 2, 16, 1)) + P_(ci(14, 12, 1.6)),
+  capRound: P_('M2 9h12a3 3 0 0 1 0 6H2Z', SOFT) + P_(rr(13.4, 4, 1.6, 16, 0.8)),
+  capSquare: P_(rr(2, 9, 15, 6, 0), SOFT) + P_(rr(13.4, 4, 1.6, 16, 0.8)),
+  joinMiter: P_('M4 20V4h16v6H10v10Z', SOFT) + P_('M4 20V4h16v1.8H5.8V20Z'),
+  joinRound: P_('M4 20V11a7 7 0 0 1 7-7h9v6H11a1 1 0 0 0-1 1v9Z', SOFT) + P_('M4 20V11a7 7 0 0 1 7-7h9v1.8h-9A5.2 5.2 0 0 0 5.8 11v9Z'),
+  joinBevel: P_('M4 20V8l4-4h12v6H10v10Z', SOFT) + P_('M4 20V8l4-4h12v1.8H8.7L5.8 8.7V20Z'),
+  cornerTL: P_(rr(4, 4, 16, 16, 1), FAINT) + P_('M4 20V11a7 7 0 0 1 7-7h9v2.2h-9A4.8 4.8 0 0 0 6.2 11v9Z'),
+  rotateMode: P_('M12 3.2a8.8 8.8 0 1 1-8.8 8.8h2.2a6.6 6.6 0 1 0 6.6-6.6Z' + pg(12, 0.4, 16.2, 4.3, 12, 8.2)) + P_(rr(9, 9, 6, 6, 0.6), SOFT),
+};
+
 export type IconName = keyof typeof ICONS;

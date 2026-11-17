@@ -79,3 +79,40 @@ export function resizeCursor(angle: number): string {
   if (a < 112.5) return 'ns-resize';
   return 'nesw-resize';
 }
+
+/** Inkscape rotate-mode corner handle: a curved double arrow facing away from the center (angle = outward, radians). */
+export function rotateHandle(ctx: CanvasRenderingContext2D, p: Vec, out: number, s: number) {
+  const R = 9 * s, A = 0.72;
+  ctx.save();
+  ctx.translate(p.x, p.y);
+  ctx.rotate(out);
+  const path = () => { ctx.beginPath(); ctx.arc(-R + 3 * s, 0, R, -A, A); };
+  path(); ctx.lineWidth = 5 * s; ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.stroke();
+  path(); ctx.lineWidth = 2 * s; ctx.strokeStyle = COLORS.accent; ctx.stroke();
+  for (const sgn of [-1, 1]) {
+    const a = A * sgn, ex = -R + 3 * s + R * Math.cos(a), ey = R * Math.sin(a);
+    const tx = -Math.sin(a) * sgn, ty = Math.cos(a) * sgn, nx = Math.cos(a), ny = Math.sin(a);
+    ctx.beginPath();
+    ctx.moveTo(ex + tx * 5 * s, ey + ty * 5 * s);
+    ctx.lineTo(ex + nx * 4 * s, ey + ny * 4 * s);
+    ctx.lineTo(ex - nx * 4 * s, ey - ny * 4 * s);
+    ctx.closePath();
+    ctx.lineWidth = 2 * s; ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.stroke();
+    ctx.fillStyle = COLORS.accent; ctx.fill();
+  }
+  ctx.restore();
+}
+
+/** Inkscape rotate-mode side handle: a skew double arrow along the edge (angle = edge direction, radians). */
+export function skewHandle(ctx: CanvasRenderingContext2D, p: Vec, along: number, s: number) {
+  const L = 8 * s;
+  ctx.save();
+  ctx.translate(p.x, p.y);
+  ctx.rotate(along);
+  ctx.beginPath(); ctx.moveTo(-L, 0); ctx.lineTo(L, 0);
+  ctx.lineWidth = 4.5 * s; ctx.strokeStyle = '#fff'; ctx.stroke();
+  ctx.lineWidth = 2 * s; ctx.strokeStyle = COLORS.accent; ctx.stroke();
+  ctx.fillStyle = COLORS.accent;
+  for (const sgn of [-1, 1]) { ctx.beginPath(); ctx.moveTo(sgn * (L + 4 * s), 0); ctx.lineTo(sgn * (L - 2 * s), -4.5 * s); ctx.lineTo(sgn * (L - 2 * s), 4.5 * s); ctx.closePath(); ctx.lineWidth = 2 * s; ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.stroke(); ctx.fill(); }
+  ctx.restore();
+}

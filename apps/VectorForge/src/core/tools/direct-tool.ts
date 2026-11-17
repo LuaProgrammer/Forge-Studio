@@ -169,7 +169,7 @@ export class DirectTool implements Tool {
     }
     if (d.kind === 'corner') {
       d.r = radiusFromPointer(d.w, e.world);
-      if (ed.snapper.settings.pixel && !e.alt) d.r = Math.round(d.r);
+      if (ed.snapper.pixelOn && !e.alt) d.r = Math.round(d.r);
       setCornerRadius(ed, d.targets, d.r);
       ed.status(`Corner radius ${Math.round(d.r * 100) / 100}`);
       return;
