@@ -190,12 +190,12 @@ function styleFrom(st: StyleMap, ctx: Ctx, bbox: Rect | null, offset: Vec): Styl
   const so = st['stroke-opacity'] !== undefined ? parseFloat(st['stroke-opacity']) : 1;
   const currentColor = st['color'] ?? '#000000';
   const dash = st['stroke-dasharray'] && st['stroke-dasharray'] !== 'none' ? st['stroke-dasharray'].split(/[\s,]+/).map((x) => parseLength(x) ?? 0) : [];
-  let blur = 0;
+  let blur = 0, blurY: number | undefined;
   const fid = refId(st['filter']);
   if (fid) {
     const f = ctx.defs.get(fid);
     const gb = f?.getElementsByTagName('feGaussianBlur')[0];
-    if (gb) blur = parseFloat((gb.getAttribute('stdDeviation') ?? '0').split(/[\s,]+/)[0]) || 0;
+    if (gb) { const sd = (gb.getAttribute('stdDeviation') ?? '0').trim().split(/[\s,]+/).map(parseFloat); blur = sd[0] || 0; if (sd.length > 1 && sd[1] !== sd[0]) blurY = sd[1] || 0; }
   }
   const blend = (st['mix-blend-mode'] ?? 'normal') as BlendMode;
   return defaultStyle({
@@ -210,6 +210,7 @@ function styleFrom(st: StyleMap, ctx: Ctx, bbox: Rect | null, offset: Vec): Styl
     opacity: st['opacity'] !== undefined ? Math.max(0, Math.min(1, parseFloat(st['opacity']))) : 1,
     blendMode: blend,
     blur,
+    ...(blurY !== undefined ? { blurY } : {}),
   });
 }
 
@@ -222,8 +223,35 @@ function pointsAttr(s: string | null): Vec[] {
 
 function assignTransform(node: VNode, m: Mat) { node.transform = matrixToTransform(m, 0, 0); }
 
-/** Convert one element (recursively). Returns node ids created (for the given parent list). */
+/** Convert one element (recursively), including its clip-path / mask (as an Inkscape-style clip or mask group). */
 function convert(el: Element, ctx: Ctx, parentStyle: StyleMap, isRootLevel: boolean, useDepth = 0): VNode | null {
+  const n = convertEl(el, ctx, parentStyle, isRootLevel, useDepth);
+  if (!n || n.type === 'layer') return n;
+  const own = ownStyle(el, ctx);
+  for (const kind of ['clip', 'mask'] as const) {
+    const attr = kind === 'clip' ? 'clip-path' : 'mask';
+    const ref = refId(el.getAttribute(attr) ?? own[attr]);
+    const def = ref ? ctx.defs.get(ref) : null;
+    if (!def || useDepth > 6) continue;
+    const parts: VNode[] = [];
+    for (const c of Array.from(def.children)) { const p = convertEl(c, ctx, kind === 'clip' ? { fill: '#000000' } : {}, false, useDepth + 1); if (p) parts.push(p); }
+    if (!parts.length) continue;
+    let src = parts[0];
+    if (parts.length > 1) { const sg = createNode({ type: 'group', name: kind === 'clip' ? 'Clip path' : 'Mask' }); sg.children = parts.map((p) => { p.parent = sg.id; return p.id; }); ctx.nodes.push(sg); src = sg; }
+    // The clip lives in the element's user space: the group takes the element's transform.
+    const g = createNode({ type: 'group', name: kind === 'clip' ? 'Clip group' : 'Mask group' }) as Extract<VNode, { type: 'group' }>;
+    g.clip = kind;
+    g.transform = { ...n.transform };
+    n.transform = { ...n.transform, x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1, pivotX: 0, pivotY: 0 };
+    n.parent = g.id; src.parent = g.id;
+    g.children = [n.id, src.id];
+    ctx.nodes.push(g);
+    return g;
+  }
+  return n;
+}
+
+function convertEl(el: Element, ctx: Ctx, parentStyle: StyleMap, isRootLevel: boolean, useDepth = 0): VNode | null {
   const tag = el.localName;
   if (['defs', 'metadata', 'title', 'desc', 'style', 'script', 'clipPath', 'mask', 'linearGradient', 'radialGradient', 'pattern', 'filter', 'symbol', 'marker', 'namedview'].includes(tag)) return null;
   if (el.namespaceURI === SODI || el.namespaceURI === INK) return null;
@@ -252,7 +280,7 @@ function convert(el: Element, ctx: Ctx, parentStyle: StyleMap, isRootLevel: bool
       const g = createNode({ type: isLayer ? 'layer' : 'group' });
       g.style = { ...g.style, opacity: st['opacity'] !== undefined ? parseFloat(st['opacity']) : 1, blendMode: (st['mix-blend-mode'] ?? 'normal') as BlendMode };
       const fid = refId(st['filter']);
-      if (fid) { const gb = ctx.defs.get(fid)?.getElementsByTagName('feGaussianBlur')[0]; if (gb) g.style.blur = parseFloat(gb.getAttribute('stdDeviation') ?? '0') || 0; }
+      if (fid) { const gb = ctx.defs.get(fid)?.getElementsByTagName('feGaussianBlur')[0]; if (gb) { const sd = (gb.getAttribute('stdDeviation') ?? '0').trim().split(/[\s,]+/).map(parseFloat); g.style.blur = sd[0] || 0; if (sd.length > 1 && sd[1] !== sd[0]) g.style.blurY = sd[1] || 0; } }
       let mm = m;
       if (tag === 'svg') mm = multiply(translate(L('x'), L('y')), m);
       assignTransform(g, mm);

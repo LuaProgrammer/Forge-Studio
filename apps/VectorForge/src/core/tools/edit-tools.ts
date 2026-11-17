@@ -5,7 +5,7 @@ import { selectionBounds, nodeGeometry } from '../geometry/compute';
 import { autoSmooth, clonePath, nearestOnPath, retract, splitSegment } from '../geometry/path';
 import { bakeNode, breakAt, cloneSubtree, editableAnchors, indexInParent, normalizeScale, topLevelSelection } from '../commands';
 import { bufferPolyline, cutRegionFrom, transformDestructive } from '../pathfinder';
-import { COLORS, fmt, pivot as drawPivot } from './draw';
+import { COLORS, fmt, rotationCenter as drawPivot } from './draw';
 import type { DirectTool } from './direct-tool';
 import { akey } from './direct-tool';
 import { pointInRings } from './shape-builder';
@@ -97,6 +97,7 @@ export class TransformTool implements Tool {
     let ids = [...d.w0.keys()];
     if (e.alt) ids = ids.map((id) => cloneSubtree(s, id, s.get(id)!.parent, indexInParent(s, id) + 1));
     applyWorld(this.ed, ids, d.M, d.live);
+    this.ed.lastTransform = d.M;
     for (const id of ids) normalizeScale(s, id);
     s.setSelection(ids);
     s.commit(this.id[0].toUpperCase() + this.id.slice(1) + (e.alt ? ' copy' : ''));

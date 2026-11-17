@@ -2,7 +2,7 @@ import { movePivot } from '../../core/math/matrix';
 import type { Editor } from '../../core/editor';
 import type { BooleanOp, CornerStyle, ImageNode, PathNode, RadialNode, RadialParams, RectNode, StarNode, TextNode, VNode } from '../../core/model/types';
 import { localBounds, paintOverflow, selectionBounds, worldBounds } from '../../core/geometry/compute';
-import { align, bakeSelection, createBoolean, distribute, flip, setPivotRelative, translateWorld, type AlignMode } from '../../core/commands';
+import { align, bakeSelection, createBoolean, distribute, flip, releaseClip, setPivotRelative, translateWorld, type AlignMode } from '../../core/commands';
 import { hasLiveCorners } from '../../core/geometry/corners';
 import { paintPreview } from '../../core/renderer/paint';
 import { h, svgIcon, toast } from '../dom';
@@ -37,6 +37,8 @@ export class PropertiesPanel extends Panel {
       if (n.type === 'boolean') this.booleanSection(n.op);
       if (n.type === 'radial') this.radialSection(n);
       if (n.type === 'image') this.imageSection(n);
+      if (n.type === 'offset') this.offsetSection(n);
+      if (n.type === 'group' && n.clip) this.sub(n.clip === 'clip' ? 'Clip group' : 'Mask group', this.hint(`The top object ${n.clip === 'clip' ? 'clips' : 'masks'} the others. Double-click to edit inside.`), this.row(this.btn(n.clip === 'clip' ? 'Release Clip' : 'Release Mask', () => releaseClip(this.ed.store, n.clip!))));
     }
     this.appearanceSection();
     if (nodes.length >= 2) this.booleanSection(null);
@@ -72,8 +74,8 @@ export class PropertiesPanel extends Panel {
       }
       s.emit('change'); if (final) this.commit('Resize');
     };
-    const lock = h('button', { class: `icon-btn small${this.lockAspect ? ' active' : ''}`, title: 'Constrain width and height proportions' }, svgIcon(this.lockAspect ? ICONS.lock : ICONS.unlock));
-    lock.onclick = () => { this.lockAspect = !this.lockAspect; lock.classList.toggle('active', this.lockAspect); lock.replaceChildren(svgIcon(this.lockAspect ? ICONS.lock : ICONS.unlock)); };
+    const lock = h('button', { class: `icon-btn small${this.lockAspect ? ' active' : ''}`, title: 'Constrain width and height proportions' }, svgIcon(this.lockAspect ? ICONS.link : ICONS.unlink));
+    lock.onclick = () => { this.lockAspect = !this.lockAspect; lock.classList.toggle('active', this.lockAspect); lock.replaceChildren(svgIcon(this.lockAspect ? ICONS.link : ICONS.unlink)); };
     const body: HTMLElement[] = [
       this.row(this.num('X', () => wb().x, (v, f) => moveTo('x', v, f)), this.num('Y', () => wb().y, (v, f) => moveTo('y', v, f))),
       this.row(this.num('W', () => size('w'), (v, f) => setSize('w', v, f), { min: 0.01 }), this.num('H', () => size('h'), (v, f) => setSize('h', v, f), { min: 0.01 }), lock),
@@ -94,6 +96,16 @@ export class PropertiesPanel extends Panel {
       body.push(h('div', { class: 'row pivot-row' }, grid, h('div', { class: 'col' }, pv('x'), pv('y'))));
     } else body.push(this.row(this.iconBtn('flipH', 'Flip horizontal', () => flip(s, 'x')), this.iconBtn('flipV', 'Flip vertical', () => flip(s, 'y')), this.btn('More…', () => this.onOpenPanel('transform'))));
     this.sub(single ? `Transform · ${single.name}` : `Transform · ${nodes.length} objects`, ...body);
+  }
+
+  /** Dynamic / linked offset: the distance (also the diamond on the canvas), and turning it into a plain path. */
+  private offsetSection(n: Extract<VNode, { type: 'offset' }>) {
+    const s = this.ed.store, cur = () => s.get(n.id) as Extract<VNode, { type: 'offset' }>;
+    const src = n.source ? s.get(n.source) : null;
+    this.sub(n.source ? 'Linked offset' : 'Dynamic offset',
+      this.num('Distance', () => cur().distance, (v, f) => { s.update(n.id, { distance: v } as Partial<VNode>); if (f) this.commit('Offset'); }, { step: 0.5, suffix: 'px', title: 'Offset distance (negative shrinks) — or drag the diamond on the canvas' }),
+      n.source ? this.hint(src ? `Follows “${src.name}”: edit that object and this one updates.` : 'Its source was deleted; it keeps the last outline.') : null,
+      this.row(this.btn('Object to Path', () => bakeSelection(s), '', 'Make it a plain, editable path'), n.source && src ? this.btn('Select source', () => s.setSelection([src.id])) : null));
   }
 
   // ───────────── shape settings ─────────────
@@ -175,7 +187,7 @@ export class PropertiesPanel extends Panel {
     const s = this.ed.store;
     const ops: [BooleanOp, IconName, string][] = [['union', 'union', 'Unite'], ['subtract', 'subtract', 'Minus Front'], ['intersect', 'intersect', 'Intersect'], ['exclude', 'exclude', 'Exclude']];
     this.sub(current ? 'Compound shape (live)' : 'Shape modes',
-      this.row(...ops.map(([op, ic, label]) => this.iconBtn(ic, `${label} — live, children stay editable`, () => createBoolean(s, op), current === op)),
+      this.row(...ops.map(([op, ic, label]) => this.iconBtn(ic, `${label} — the result is one path, like Inkscape`, () => createBoolean(s, op), current === op)),
         this.btn(current ? 'Expand' : 'Pathfinder…', () => (current ? bakeSelection(s) : this.onOpenPanel('pathfinder')), current ? 'primary' : '')),
     );
   }

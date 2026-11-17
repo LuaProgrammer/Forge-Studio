@@ -94,7 +94,7 @@ export class TaskBar {
       const vp = ed.viewport;
       const a = vp.toScreen({ x: b.x, y: b.y }), c = vp.toScreen({ x: b.x + b.w, y: b.y + b.h });
       x = (a.x + c.x) / 2 - w / 2;
-      y = c.y + 34; // below the size label
+      y = c.y + 46; // below the handles and the size label
       if (y + hh > H - 8) y = a.y - hh - 14; // no room below: go above
     }
     x = Math.max(6, Math.min(W - w - 6, x));

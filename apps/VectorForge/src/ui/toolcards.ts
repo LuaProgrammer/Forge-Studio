@@ -1,0 +1,71 @@
+// Hover cards for the tools panel (SurfacePaint): what each tool does and how to use it. The card stays open while
+// the mouse is on the button or on the card, so it can be read at leisure.
+import type { ToolId } from '../core/editor';
+import { h, svgIcon } from './dom';
+import { ICONS, type IconName } from './icons';
+import { tipHtml } from './tooltip';
+
+interface Info { what: string; how: string[]; tip?: string }
+export const TOOL_INFO: Record<ToolId, Info> = {
+  select: { what: 'Selects, moves and transforms whole objects.', how: ['Click to select, Shift+click to add, drag on empty canvas for a box.', 'Drag the arrows to scale (Shift keeps proportions, Ctrl from the center).', 'Click the selection again for rotate and skew arrows; drag the center mark to move the rotation center.', 'Alt+click selects the object below; double-click enters a group.'], tip: 'Arranging and sizing everything.' },
+  direct: { what: 'Edits the nodes (anchor points) and handles of paths and shapes.', how: ['Click or box-select nodes; drag nodes or handles.', 'Double-click a segment to add a node; Del removes nodes.', 'Shift+C cusp, Shift+S smooth, Shift+J join, Shift+B break.'], tip: 'Reshaping outlines precisely.' },
+  lasso: { what: 'Selects nodes by drawing a free-form loop around them.', how: ['Drag a loop around the nodes you want.', 'Shift adds to the selection.'] },
+  pen: { what: 'Draws paths node by node with straight and curved segments.', how: ['Click for corners, drag for curves.', 'Click the first node to close; Enter or Esc to finish.', 'Shift or Ctrl snaps the angle to 15°.'], tip: 'Clean, exact outlines.' },
+  addAnchor: { what: 'Adds a node to a path where you click.', how: ['Click on a path segment.'] },
+  deleteAnchor: { what: 'Removes the node you click, keeping the path\'s shape as well as it can.', how: ['Click a node.'] },
+  convertAnchor: { what: 'Switches nodes between corner and smooth.', how: ['Click a node to make it a corner.', 'Drag from a node to pull out smooth handles.'] },
+  curvature: { what: 'Draws smooth curves through the points you click.', how: ['Click points; the curve flows through them.', 'Alt+click (or double-click) for a corner.', 'Enter or Esc to finish.'], tip: 'Organic shapes without handle fiddling.' },
+  pencil: { what: 'Draws freehand and turns your stroke into a smooth path.', how: ['Drag to draw; ending near the start closes the shape.', 'Smoothness is in the control bar.'] },
+  line: { what: 'Draws straight line segments.', how: ['Drag from start to end.', 'Shift snaps the angle to 45°, Alt draws from the center.'] },
+  arc: { what: 'Draws arcs (quarter-ellipse curves).', how: ['Drag the arc\'s box.', 'Closed and Concave are in the control bar.'] },
+  spiral: { what: 'Draws spirals.', how: ['Drag from the center outward.', 'Turns and decay are in the control bar.'] },
+  rect: { what: 'Draws rectangles with live, per-corner rounding.', how: ['Drag a box; Ctrl makes a square, Shift draws from the center.', 'Click without dragging for an exact size.', 'Drag the circles in the corners to round them.'] },
+  roundrect: { what: 'Draws rectangles that start rounded.', how: ['Drag a box; the radius is in the control bar.'] },
+  ellipse: { what: 'Draws ellipses and circles.', how: ['Drag a box; Ctrl makes a circle, Shift draws from the center.', 'Click for an exact size.'] },
+  polygon: { what: 'Draws live polygons.', how: ['Drag from the center; ↑/↓ while dragging changes the sides.', 'Sides and corners stay editable in Properties.'] },
+  star: { what: 'Draws live stars.', how: ['Drag from the center; ↑/↓ while dragging changes the points.', 'Inner radius and corners stay editable.'] },
+  text: { what: 'Places and edits text.', how: ['Click to type; click existing text to edit it.', 'Font, size, tracking and leading are in Properties.'] },
+  rotate: { what: 'Rotates around an origin you choose.', how: ['Click to set the origin, then drag.', 'Shift snaps to 15°; hold Alt on release to rotate a copy.', 'Alt+click for an exact angle.'] },
+  reflect: { what: 'Mirrors across an axis through the origin.', how: ['Click to set the origin, then drag the axis.', 'Alt+click for exact values.'] },
+  scale: { what: 'Scales from an origin you choose.', how: ['Click to set the origin, then drag.', 'Shift scales uniformly; Alt+click for exact values.'] },
+  shear: { what: 'Skews from an origin you choose.', how: ['Click to set the origin, then drag sideways or up and down.', 'Alt+click for an exact angle.'] },
+  eraser: { what: 'Erases parts of shapes as you drag over them.', how: ['Drag over the art.', '[ and ] change the size.'] },
+  scissors: { what: 'Cuts a path at the point you click.', how: ['Click on a path; closed paths open there.'] },
+  knife: { what: 'Slices shapes in two along a line you drag.', how: ['Drag across shapes.'] },
+  builder: { what: 'Builds shapes from overlapping regions (Inkscape\'s Shape Builder).', how: ['Select overlapping shapes first.', 'Click or drag across regions to merge them; Alt removes regions.', 'Enter applies, Esc cancels.'], tip: 'Quick logos and icons from simple shapes.' },
+  radial: { what: 'Makes radial menus and radial arrays.', how: ['Drag out a wedge menu.', 'With objects selected, wraps them in a radial array.'], tip: 'Roblox radial menus.' },
+  gradient: { what: 'Draws and edits gradients on objects.', how: ['Drag across a selected object.', 'Drag the ends and stops; double-click the line to add a stop.'] },
+  eyedropper: { what: 'Copies the look of an object.', how: ['Click an object: its fill, stroke and effects go to the selection (or to new objects).'] },
+  measure: { what: 'Measures distances and angles.', how: ['Drag between two points.'] },
+  hand: { what: 'Moves the view.', how: ['Drag the canvas. Space-drag or middle-drag works with any tool.'] },
+  zoom: { what: 'Zooms the view.', how: ['Click to zoom in, Shift or Alt+click to zoom out.', 'Drag a box to zoom to it; Ctrl+wheel anywhere.'] },
+};
+
+let card: HTMLElement | null = null, owner: HTMLElement | null = null, hideT = 0, showT = 0;
+function hide() { clearTimeout(showT); hideT = window.setTimeout(() => { card?.remove(); card = null; owner = null; }, 160); }
+function show(btn: HTMLElement) {
+  clearTimeout(hideT);
+  if (owner === btn && card) return;
+  card?.remove(); owner = btn;
+  const id = btn.dataset.tool as ToolId, inf = TOOL_INFO[id];
+  const keys = (btn.dataset.keys ?? '').split(' ').filter(Boolean);
+  card = h('div', { class: 'toolcard', role: 'tooltip' },
+    h('div', { class: 'tc-head' }, h('span', { class: 'tc-ic' }, svgIcon(ICONS[btn.dataset.icon as IconName], 18)), h('b', {}, btn.dataset.name ?? id), h('span', { class: 'spacer' }),
+      h('span', { class: 'tc-keys' }, ...keys.map((k) => h('kbd', {}, k)))),
+    inf ? h('p', { class: 'tc-what' }, inf.what) : null,
+    inf?.how.length ? h('ul', { class: 'tc-how' }, ...inf.how.map((x) => { const li = h('li'); li.innerHTML = tipHtml(x); return li; })) : null,
+    inf?.tip ? h('p', { class: 'tc-tip' }, h('b', {}, 'Use it for '), inf.tip) : null,
+    btn.classList.contains('has-more') ? h('p', { class: 'tc-more' }, 'Hold or right-click for more tools in this group.') : null);
+  card.addEventListener('pointerenter', () => clearTimeout(hideT));
+  card.addEventListener('pointerleave', hide);
+  document.body.append(card);
+  const r = btn.getBoundingClientRect(), cr = card.getBoundingClientRect();
+  card.style.left = `${r.right + 8}px`;
+  card.style.top = `${Math.max(6, Math.min(window.innerHeight - cr.height - 6, r.top - 6))}px`;
+}
+/** Give a tool button its hover card instead of a plain tooltip. */
+export function attachToolCard(btn: HTMLElement) {
+  btn.addEventListener('pointerenter', () => { clearTimeout(hideT); clearTimeout(showT); showT = window.setTimeout(() => show(btn), card ? 0 : 380); });
+  btn.addEventListener('pointerleave', hide);
+  btn.addEventListener('pointerdown', () => { clearTimeout(showT); card?.remove(); card = null; owner = null; });
+}

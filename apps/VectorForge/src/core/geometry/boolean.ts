@@ -81,7 +81,10 @@ function normalizeJS(rs: RingSet, rule: FillRuleCode): MultiPolygon {
 
 function circle(c: Vec, r: number, n: number): PCRing {
   const out: PCRing = [];
-  for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2; out.push([c.x + Math.cos(a) * r, c.y + Math.sin(a) * r]); }
+  // Half a step off the axes, and a hair larger, so disc points never land exactly on the edge strips' corners
+  // (exact touching points make the sweep line fail).
+  const rr = r / Math.cos(Math.PI / n);
+  for (let i = 0; i < n; i++) { const a = ((i + 0.5) / n) * Math.PI * 2; out.push([c.x + Math.cos(a) * rr, c.y + Math.sin(a) * rr]); }
   return out;
 }
 
@@ -92,7 +95,9 @@ function offsetJS(rs: RingSet, rule: FillRuleCode, d: number): MultiPolygon {
   const r = Math.abs(d);
   const segs = Math.max(8, Math.min(48, Math.ceil(r * 1.5)));
   const pieces: Polygon[] = [];
-  for (const poly of base) for (const ring of poly) {
+  for (const poly of base) for (const raw of poly) {
+    // Without the closing duplicate point (identical discs make the sweep line fail).
+    const ring = raw.length > 1 && raw[0][0] === raw[raw.length - 1][0] && raw[0][1] === raw[raw.length - 1][1] ? raw.slice(0, -1) : raw;
     const n = ring.length;
     for (let i = 0; i < n; i++) {
       const [ax, ay] = ring[i], [bx, by] = ring[(i + 1) % n];

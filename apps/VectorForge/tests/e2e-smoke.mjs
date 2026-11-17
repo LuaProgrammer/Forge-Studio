@@ -34,7 +34,7 @@ await drag([450, 300], [650, 500]);
 await key('s'); check('S = selection tool', (await st()).tool === 'select');
 await key('a', ['Control']);
 await key('+', ['Control']);
-check('Ctrl++ = union (live)', (await st()).sel[0] === 'boolean');
+check('Ctrl++ = union (one path)', (await st()).sel[0] === 'path');
 await shot('a2-union');
 // Undo union, then pathfinder divide
 await key('z', ['Control']);
@@ -57,7 +57,7 @@ await W((id) => window.vectorforge.store.setSelection([id]), rc.id);
 await new Promise((r) => setTimeout(r, 100));
 // Rotation by hovering just outside the top-right corner and dragging (Shift = 15°)
 const fr = await W(() => { const a = window.vectorforge; const st = a.editor.tools.get('select'); const f = st.frame(); const vp = a.editor.viewport; const tr = vp.toScreen({ x: f.m[0] * (f.b.x + f.b.w) + f.m[2] * f.b.y + f.m[4], y: f.m[1] * (f.b.x + f.b.w) + f.m[3] * f.b.y + f.m[5] }); return tr; });
-await drag([fr.x + 12, fr.y - 12], [fr.x + 70, fr.y + 60], ['Shift']);
+await drag([fr.x + 18, fr.y - 18], [fr.x + 70, fr.y + 60], ['Shift']);
 const rot = await W((id) => window.vectorforge.store.get(id).transform.rotation, rc.id);
 check('Hover-corner rotation snaps to 15°', Math.abs(rot) > 1 && Math.abs(rot % 15) < 1e-6, String(rot));
 // Star tool via *

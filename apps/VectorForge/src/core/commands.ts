@@ -127,7 +127,7 @@ export function ungroup(store: Store) {
   store.commit('Ungroup');
 }
 
-export function createBoolean(store: Store, op: BooleanOp) {
+export function createBoolean(store: Store, op: BooleanOp, live = false) {
   const ids = byPaintOrder(store, topLevelSelection(store));
   // Re-op an existing boolean when it's the only selection.
   if (ids.length === 1 && store.get(ids[0])?.type === 'boolean') {
@@ -140,7 +140,9 @@ export function createBoolean(store: Store, op: BooleanOp) {
   const node = createNode({ type: 'boolean', op, name: op[0].toUpperCase() + op.slice(1), style: JSON.parse(JSON.stringify(bottom.style)) });
   node.style.fillRule = 'evenodd';
   wrapSelection(store, node, ids);
-  store.commit(`Boolean ${op}`);
+  // Inkscape: the result is one plain path right away (style of the bottom object), not a live compound shape.
+  if (!live) { bakeNode(store, node.id); store.setSelection([node.id]); }
+  store.commit(`${{ union: 'Union', subtract: 'Difference', intersect: 'Intersection', exclude: 'Exclusion' }[op]}`);
 }
 
 /** Replace a node with a path holding the given geometry (keeps id, transform, style, place). */
@@ -191,6 +193,10 @@ export function bakeNode(store: Store, id: string): boolean {
     case 'boolean': {
       const d = nodeGeometry(store, id) ?? [];
       replaceWithPath(store, id, ringsToFittedPath(d.map((s) => s.nodes.map((a) => ({ x: a.x, y: a.y })))), true);
+      return true;
+    }
+    case 'offset': {
+      replaceWithPath(store, id, clonePath(nodeGeometry(store, id) ?? []), true);
       return true;
     }
     case 'radial': {
@@ -308,11 +314,17 @@ export function selectAll(store: Store) {
   store.setSelection(ids);
 }
 
-export function addLayer(store: Store) {
-  const count = store.doc.root.filter((id) => store.get(id)?.type === 'layer').length;
-  const layer = createNode({ type: 'layer', name: `Layer ${count + 1}` });
-  const idx = store.activeLayer ? store.doc.root.indexOf(store.activeLayer) + 1 : store.doc.root.length;
-  store.insert(layer, null, idx);
+export function addLayer(store: Store, sublayer = false) {
+  const count = Object.values(store.doc.nodes).filter((n) => n.type === 'layer').length;
+  const layer = createNode({ type: 'layer', name: sublayer ? `Sublayer ${count + 1}` : `Layer ${count + 1}` });
+  const active = store.activeLayer && store.get(store.activeLayer) ? store.activeLayer : null;
+  if (sublayer && active) store.insert(layer, active);
+  else {
+    // A new layer goes above the active one, at the active one's level.
+    const parent = active ? store.get(active)!.parent : null;
+    const list = store.childrenOf(parent);
+    store.insert(layer, parent, active ? list.indexOf(active) + 1 : list.length);
+  }
   store.activeLayer = layer.id;
   store.setSelection([]);
   store.commit('Add layer');
@@ -528,5 +540,43 @@ export function breakAt(store: Store, id: string, sub: number, i: number): boole
     p.d.splice(sub, 1, { closed: false, nodes: left }, { closed: false, nodes: right });
   }
   store.changed(id);
+  return true;
+}
+
+/**
+ * Inkscape Object › Clip / Mask › Set: the topmost selected object clips (by its shape) or masks (by its brightness)
+ * the objects below it. They are grouped with it; the group keeps them editable.
+ */
+export function setClip(store: Store, kind: 'clip' | 'mask') {
+  const ids = byPaintOrder(store, topLevelSelection(store));
+  if (ids.length < 2) { store.emit('status', `Select the objects and, on top, the ${kind === 'clip' ? 'clipping path' : 'mask'}`); return false; }
+  const src = ids[ids.length - 1];
+  const g = createNode({ type: 'group', name: kind === 'clip' ? 'Clip group' : 'Mask group' }) as Extract<VNode, { type: 'group' }>;
+  g.clip = kind;
+  wrapSelection(store, g, ids);
+  // wrapSelection keeps paint order, so the clip object is the last child.
+  const kids = store.childrenOf(g.id);
+  if (kids[kids.length - 1] !== src) { kids.splice(kids.indexOf(src), 1); kids.push(src); }
+  store.setSelection([g.id]);
+  store.commit(kind === 'clip' ? 'Set clip' : 'Set mask');
+  return true;
+}
+
+/** Object › Clip / Mask › Release: the clip object becomes a normal object again and the group is undone. */
+export function releaseClip(store: Store, kind: 'clip' | 'mask') {
+  const out: string[] = [];
+  for (const id of topLevelSelection(store)) {
+    const n = store.get(id);
+    if (n?.type !== 'group' || n.clip !== kind) continue;
+    n.clip = undefined;
+    store.changed(id);
+    store.setSelection([id]);
+    const before = new Set(Object.keys(store.doc.nodes));
+    ungroup(store);
+    out.push(...store.selection.filter((x) => before.has(x)));
+  }
+  if (!out.length) { store.emit('status', `Select a ${kind === 'clip' ? 'clipped' : 'masked'} group`); return false; }
+  store.setSelection(out);
+  store.commit(kind === 'clip' ? 'Release clip' : 'Release mask');
   return true;
 }

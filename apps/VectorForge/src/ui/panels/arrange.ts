@@ -45,9 +45,23 @@ export class StrokePanel extends Panel {
   }
 }
 
-/** Transparency panel: blend mode, opacity, blur. */
+/** Transparency panel: blend mode, opacity, blur (horizontal and vertical, linked by default like Inkscape's). */
 export class TransparencyPanel extends Panel {
+  private linked = true;
   constructor(ed: Editor) { super(ed, 'transparency'); this.rebuild(); }
+  /** Blur X, a link toggle, Blur Y: linked keeps them equal; unlinked is a directional blur. */
+  blurRows(): HTMLElement[] {
+    const ed = this.ed, st = () => activeStyle(ed);
+    const cur = st();
+    if (cur.blurY !== undefined && cur.blurY !== cur.blur) this.linked = false;
+    const setX = (v: number, f: boolean) => setStyle(ed, this.linked ? { blur: Math.max(0, v), blurY: undefined } : { blur: Math.max(0, v), blurY: st().blurY ?? st().blur }, f ? 'Blur' : false);
+    const setY = (v: number, f: boolean) => setStyle(ed, this.linked ? { blur: Math.max(0, v), blurY: undefined } : { blurY: Math.max(0, v) }, f ? 'Blur' : false);
+    const link = h('button', { class: `icon-btn small blur-link${this.linked ? ' active' : ''}`, title: this.linked ? 'Blur linked — click for a directional blur (X and Y apart)' : 'Directional blur — click to link X and Y' }, svgIcon(this.linked ? ICONS.link : ICONS.unlink, 14));
+    link.onclick = () => { this.linked = !this.linked; if (this.linked) setStyle(ed, { blurY: undefined }, 'Blur'); this.rebuild(); };
+    const x = this.slider('Blur X', () => st().blur, setX, 0, 50, 0.5, 'px');
+    const y = this.slider('Blur Y', () => st().blurY ?? st().blur, setY, 0, 50, 0.5, 'px');
+    return [h('div', { class: 'blur-pair' }, h('div', { class: 'col' }, x, y), link)];
+  }
   build() {
     const ed = this.ed, st = () => activeStyle(ed);
     const blends: BlendMode[] = ['normal', 'multiply', 'screen', 'overlay', 'darken', 'lighten', 'color-dodge', 'color-burn', 'hard-light', 'soft-light', 'difference', 'exclusion', 'hue', 'saturation', 'color', 'luminosity'];
@@ -55,7 +69,7 @@ export class TransparencyPanel extends Panel {
     this.el.append(
       this.select('Blend', blends.map((b) => [b, title(b)] as [BlendMode, string]), () => st().blendMode, (v) => setStyle(ed, { blendMode: v }, 'Blend mode')),
       this.slider('Opacity', () => Math.round(st().opacity * 100), (v, f) => setStyle(ed, { opacity: v / 100 }, f ? 'Opacity' : false), 0, 100, 1, '%'),
-      this.slider('Blur', () => st().blur, (v, f) => setStyle(ed, { blur: Math.max(0, v) }, f ? 'Blur' : false), 0, 50, 0.5, 'px'),
+      ...this.blurRows(),
       this.hint('Group opacity, blur and blend modes composite the group as one, like Illustrator and Inkscape.'),
     );
   }
@@ -160,18 +174,18 @@ export class AlignPanel extends Panel {
   }
 }
 
-/** Pathfinder (Ctrl+Shift+F9): live shape modes + destructive pathfinders. */
+/** Pathfinder (Ctrl+Shift+F9): Inkscape's shape modes (one path right away) + Illustrator's pathfinders. */
 export class PathfinderPanel extends Panel {
   constructor(ed: Editor) { super(ed, 'pathfinder'); this.rebuild(); }
   build() {
     const s = this.ed.store;
     const one = s.selection.length === 1 && s.get(s.selection[0])?.type === 'boolean';
-    const mode = (op: BooleanOp, ic: IconName, t: string) => this.iconBtn(ic, `${t} (live — children stay editable)`, () => createBoolean(s, op), one && (s.get(s.selection[0]) as VNode & { op?: string }).op === op);
+    const mode = (op: BooleanOp, ic: IconName, t: string) => this.iconBtn(ic, `${t} — the result is one path, like Inkscape`, () => createBoolean(s, op), one && (s.get(s.selection[0]) as VNode & { op?: string }).op === op);
     const pf = (op: PathfinderOp, label: string, t: string) => h('button', { class: 'pf-btn', title: t, onclick: () => pathfinder(s, op) }, pfIcon(op), h('span', {}, label));
     this.el.append(
       h('div', { class: 'plabel' }, 'Shape modes'),
-      this.row(mode('union', 'union', 'Unite'), mode('subtract', 'subtract', 'Minus Front'), mode('intersect', 'intersect', 'Intersect'), mode('exclude', 'exclude', 'Exclude'),
-        h('span', { class: 'spacer' }), this.btn('Expand', () => bakeSelection(s), one ? 'primary' : '', 'Turn the live compound shape into one path')),
+      this.row(mode('union', 'union', 'Union'), mode('subtract', 'subtract', 'Difference'), mode('intersect', 'intersect', 'Intersection'), mode('exclude', 'exclude', 'Exclusion'),
+        h('span', { class: 'spacer' }), one ? this.btn('Expand', () => bakeSelection(s), 'primary', 'Turn this live compound shape (from an older file) into one path') : null),
       h('div', { class: 'plabel' }, 'Pathfinders'),
       h('div', { class: 'pf-grid' },
         pf('divide', 'Divide', 'Every overlap becomes its own piece'), pf('trim', 'Trim', 'Removes hidden parts, keeps colors'), pf('merge', 'Merge', 'Trim and unite pieces with the same fill'),

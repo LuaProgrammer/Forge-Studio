@@ -4,7 +4,8 @@ import type { GradientStop, Paint, Swatch } from '../../core/model/types';
 import { localBounds } from '../../core/geometry/compute';
 import { hexToRgb, paintPreview, rgbToHex } from '../../core/renderer/paint';
 import { DEG } from '../../core/math/matrix';
-import { h } from '../dom';
+import { h, svgIcon } from '../dom';
+import { ICONS } from '../icons';
 import { fillStrokeWidget, getPaint, Panel, setPaint, styleTargets } from '../widgets';
 
 // ───────────────────────── color maths ─────────────────────────
@@ -22,11 +23,42 @@ export function hsbToRgb(hh: number, s: number, v: number): [number, number, num
   return [(r + m) * 255, (g + m) * 255, (b + m) * 255];
 }
 
-/** Color panel (F6): HSB or RGB sliders with live gradients, hex, alpha and None. Edits the active Fill/Stroke. */
+export function rgbToHsl(r: number, g: number, b: number): [number, number, number] {
+  r /= 255; g /= 255; b /= 255;
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn;
+  const [hh] = rgbToHsb(r * 255, g * 255, b * 255);
+  const s = d === 0 ? 0 : d / (1 - Math.abs(2 * l - 1));
+  return [hh, s * 100, l * 100];
+}
+export function hslToRgb(hh: number, s: number, l: number): [number, number, number] {
+  s /= 100; l /= 100;
+  const v = l + s * Math.min(l, 1 - l), sv = v ? 2 * (1 - l / v) : 0;
+  return hsbToRgb(hh, sv * 100, v * 100);
+}
+export function rgbToCmyk(r: number, g: number, b: number): [number, number, number, number] {
+  r /= 255; g /= 255; b /= 255;
+  const k = 1 - Math.max(r, g, b);
+  if (k >= 1) return [0, 0, 0, 100];
+  return [((1 - r - k) / (1 - k)) * 100, ((1 - g - k) / (1 - k)) * 100, ((1 - b - k) / (1 - k)) * 100, k * 100];
+}
+export function cmykToRgb(c: number, m: number, y: number, k: number): [number, number, number] {
+  return [255 * (1 - c / 100) * (1 - k / 100), 255 * (1 - m / 100) * (1 - k / 100), 255 * (1 - y / 100) * (1 - k / 100)];
+}
+
+type Mode = 'hsl' | 'hsv' | 'rgb' | 'cmyk';
+const MODES: [Mode, string][] = [['hsl', 'HSL'], ['hsv', 'HSV'], ['rgb', 'RGB'], ['cmyk', 'CMYK']];
+let lastMode: Mode = 'hsv';
+let wheelOpen = true;
+
+/**
+ * Color panel (F6), like Inkscape's Fill and Stroke colors: HSL / HSV / RGB / CMYK sliders with live gradients, alpha,
+ * an RGBA hex field and a foldable color wheel. Edits the active Fill or Stroke, or the selected gradient stop.
+ */
 export class ColorPanel extends Panel {
-  private mode: 'hsb' | 'rgb' = 'hsb';
-  /** Keep hue/sat while the color is gray/black so the sliders don't jump. */
-  private hsb: [number, number, number] = [210, 70, 100];
+  private mode: Mode = lastMode;
+  /** Keep hue/saturation while the color is gray or black so the sliders don't jump. */
+  private hue = 210;
+  private sat = 70;
   private stopIndex: number | null = null;
   constructor(ed: Editor) { super(ed, 'color'); this.rebuild(); }
 
@@ -49,19 +81,21 @@ export class ColorPanel extends Panel {
   build() {
     const ed = this.ed;
     const cur = this.current();
-    if (cur) { const [hh, s, v] = rgbToHsb(...hexToRgb(cur.color)); if (s > 0.5 && v > 0.5) this.hsb[0] = hh; if (v > 0.5) this.hsb[1] = s; this.hsb[2] = v; }
-    const head = h('div', { class: 'row color-head' }, fillStrokeWidget(ed, 'small', () => this.schedule()),
-      h('div', { class: 'col' },
-        this.select('', [['hsb', 'HSB'], ['rgb', 'RGB']], () => this.mode, (v) => { this.mode = v; this.rebuild(); }, false),
-        this.row(h('button', { class: 'btn', title: 'None', onclick: () => setPaint(ed, { type: 'none' }, 'None') }, '⊘ None'),
-          h('button', { class: 'btn', title: 'Black', onclick: () => this.setColor('#000000', 1, true) }, '■'),
-          h('button', { class: 'btn light-sw', title: 'White', onclick: () => this.setColor('#ffffff', 1, true) }, '□'))));
-    this.el.append(head);
-    if (!cur) { this.el.append(this.hint(getPaint(ed).type === 'none' ? 'None — pick a color or a swatch to paint.' : 'Select a gradient stop in the Gradient panel to edit its color.')); }
     const c = cur ?? { color: '#000000', alpha: 1 };
+    const rgbNow = () => hexToRgb(this.current()?.color ?? c.color);
+    const alphaNow = () => this.current()?.alpha ?? 1;
+    const remember = () => { const [hh, s, v] = rgbToHsb(...rgbNow()); if (s > 0.5 && v > 0.5) this.hue = hh; if (v > 0.5) this.sat = s; };
+    remember();
+    const modeSel = this.select('', MODES, () => this.mode, (v) => { this.mode = lastMode = v; this.rebuild(); }, false);
+    const sw = (color: string, title: string) => { const b = h('button', { class: 'sw', title, onclick: () => this.setColor(color, 1, true) }); b.style.background = color; return b; };
+    const head = h('div', { class: 'row color-head' }, fillStrokeWidget(ed, 'small', () => this.schedule()),
+      h('div', { class: 'col' }, h('div', { class: 'row' }, modeSel,
+        h('button', { class: 'icon-btn small', title: 'None', onclick: () => setPaint(ed, { type: 'none' }, 'None') }, svgIcon(ICONS.none, 14)), sw('#000000', 'Black'), sw('#ffffff', 'White'))));
+    this.el.append(head);
+    if (!cur) this.el.append(this.hint(getPaint(ed).type === 'none' ? 'None — pick a color or a swatch to paint.' : 'Select a gradient stop in the Gradient panel to edit its color.'));
     const sliders: HTMLElement[] = [];
     const bar = (label: string, max: number, get: () => number, set: (v: number, f: boolean) => void, bg: () => string) => {
-      const row = this.slider(label, get, set, 0, max);
+      const row = this.slider(label, () => Math.round(get()), set, 0, max);
       const range = row.querySelector('input[type=range]') as HTMLInputElement;
       range.classList.add('color-range');
       const paint = () => { range.style.background = bg(); };
@@ -69,47 +103,85 @@ export class ColorPanel extends Panel {
       this.bindings.push({ el: Object.assign(document.createElement('input'), { type: 'hidden' }), get: () => { paint(); return ''; } });
       sliders.push(row);
     };
-    const rgb = () => hexToRgb(this.current()?.color ?? c.color);
-    if (this.mode === 'hsb') {
-      const apply = (f: boolean) => { const [r, g, b] = hsbToRgb(...this.hsb); this.setColor(rgbToHex(r, g, b), this.current()?.alpha ?? 1, f); };
-      const hx = (hh: number, s: number, v: number) => rgbToHex(...hsbToRgb(hh, s, v));
-      bar('H', 360, () => Math.round(this.hsb[0]), (v, f) => { this.hsb[0] = v; apply(f); }, () => `linear-gradient(90deg,${[0, 60, 120, 180, 240, 300, 360].map((d) => hx(d, this.hsb[1], this.hsb[2])).join(',')})`);
-      bar('S', 100, () => Math.round(this.hsb[1]), (v, f) => { this.hsb[1] = v; apply(f); }, () => `linear-gradient(90deg,${hx(this.hsb[0], 0, this.hsb[2])},${hx(this.hsb[0], 100, this.hsb[2])})`);
-      bar('B', 100, () => Math.round(this.hsb[2]), (v, f) => { this.hsb[2] = v; apply(f); }, () => `linear-gradient(90deg,#000,${hx(this.hsb[0], this.hsb[1], 100)})`);
+    const put = (rgb: number[], f: boolean) => this.setColor(rgbToHex(rgb[0], rgb[1], rgb[2]), alphaNow(), f);
+    const grad = (fn: (t: number) => number[], n = 7) => `linear-gradient(90deg,${[...Array(n)].map((_, i) => rgbToHex(...(fn(i / (n - 1)) as [number, number, number]))).join(',')})`;
+    if (this.mode === 'hsv') {
+      const v = () => rgbToHsb(...rgbNow())[2];
+      bar('H', 360, () => this.hue, (x, f) => { this.hue = x; put(hsbToRgb(x, this.sat, v()), f); }, () => grad((t) => hsbToRgb(t * 360, this.sat, v())));
+      bar('S', 100, () => this.sat, (x, f) => { this.sat = x; put(hsbToRgb(this.hue, x, v()), f); }, () => grad((t) => hsbToRgb(this.hue, t * 100, v()), 2));
+      bar('V', 100, v, (x, f) => put(hsbToRgb(this.hue, this.sat, x), f), () => grad((t) => hsbToRgb(this.hue, this.sat, t * 100), 2));
+    } else if (this.mode === 'hsl') {
+      const hsl = () => rgbToHsl(...rgbNow());
+      const sl = () => { const q = hsl(); return [q[2] > 0.5 && q[2] < 99.5 ? q[1] : this.sat, q[2]]; };
+      bar('H', 360, () => this.hue, (x, f) => { this.hue = x; const [s2, l] = sl(); put(hslToRgb(x, s2, l), f); }, () => { const [s2, l] = sl(); return grad((t) => hslToRgb(t * 360, s2, l)); });
+      bar('S', 100, () => sl()[0], (x, f) => { this.sat = x; put(hslToRgb(this.hue, x, sl()[1]), f); }, () => grad((t) => hslToRgb(this.hue, t * 100, sl()[1]), 2));
+      bar('L', 100, () => sl()[1], (x, f) => put(hslToRgb(this.hue, sl()[0], x), f), () => grad((t) => hslToRgb(this.hue, sl()[0], t * 100), 3));
+    } else if (this.mode === 'rgb') {
+      const ch = (i: number) => (v: number, f: boolean) => { const cc = rgbNow(); cc[i] = v; put(cc, f); };
+      const g2 = (i: number) => () => grad((t) => { const q = rgbNow(); q[i] = t * 255; return q; }, 2);
+      bar('R', 255, () => rgbNow()[0], ch(0), g2(0));
+      bar('G', 255, () => rgbNow()[1], ch(1), g2(1));
+      bar('B', 255, () => rgbNow()[2], ch(2), g2(2));
     } else {
-      const ch = (i: number) => (v: number, f: boolean) => { const cc = rgb(); cc[i] = v; this.setColor(rgbToHex(cc[0], cc[1], cc[2]), this.current()?.alpha ?? 1, f); };
-      const grad = (i: number) => () => { const a = rgb(), b = rgb(); a[i] = 0; b[i] = 255; return `linear-gradient(90deg,${rgbToHex(a[0], a[1], a[2])},${rgbToHex(b[0], b[1], b[2])})`; };
-      bar('R', 255, () => rgb()[0], ch(0), grad(0));
-      bar('G', 255, () => rgb()[1], ch(1), grad(1));
-      bar('B', 255, () => rgb()[2], ch(2), grad(2));
+      const ck = () => rgbToCmyk(...rgbNow());
+      const ch = (i: number) => (v: number, f: boolean) => { const q = ck(); q[i] = v; put(cmykToRgb(...q), f); };
+      const g2 = (i: number) => () => grad((t) => { const q = ck(); q[i] = t * 100; return cmykToRgb(...q); }, 2);
+      bar('C', 100, () => ck()[0], ch(0), g2(0));
+      bar('M', 100, () => ck()[1], ch(1), g2(1));
+      bar('Y', 100, () => ck()[2], ch(2), g2(2));
+      bar('K', 100, () => ck()[3], ch(3), g2(3));
     }
-    bar('A', 100, () => Math.round((this.current()?.alpha ?? 1) * 100), (v, f) => this.setColor(this.current()?.color ?? c.color, v / 100, f), () => `linear-gradient(90deg,transparent,${this.current()?.color ?? c.color}), repeating-conic-gradient(#888 0 25%, #bbb 0 50%) 0 0/8px 8px`);
-    const hex = h('input', { type: 'text', class: 'hex', value: c.color.toUpperCase() });
+    bar('A', 100, () => alphaNow() * 100, (v, f) => this.setColor(this.current()?.color ?? c.color, v / 100, f), () => `linear-gradient(90deg,transparent,${this.current()?.color ?? c.color}), repeating-conic-gradient(#888 0 25%, #bbb 0 50%) 0 0/8px 8px`);
+    // RGBA hex, like Inkscape (6 or 8 digits accepted).
+    const hexOf = () => { const q = this.current(); return q ? `${q.color.replace('#', '')}${Math.round(q.alpha * 255).toString(16).padStart(2, '0')}`.toLowerCase() : ''; };
+    const hex = h('input', { type: 'text', class: 'hex', value: hexOf(), title: 'RGBA — 6 or 8 hex digits' });
     hex.addEventListener('keydown', (e) => e.stopPropagation());
-    hex.addEventListener('change', () => { const v = hex.value.trim().replace(/^#?/, '#'); if (/^#[0-9a-f]{6}$/i.test(v)) this.setColor(v.toLowerCase(), this.current()?.alpha ?? 1, true); });
-    this.bindings.push({ el: hex, get: () => (this.current()?.color ?? '').toUpperCase() });
+    hex.addEventListener('change', () => {
+      const v = hex.value.trim().replace(/^#/, '');
+      if (/^[0-9a-f]{6}([0-9a-f]{2})?$/i.test(v)) this.setColor(`#${v.slice(0, 6).toLowerCase()}`, v.length === 8 ? parseInt(v.slice(6), 16) / 255 : alphaNow(), true);
+    });
+    this.bindings.push({ el: hex, get: hexOf });
     const picker = h('input', { type: 'color', value: c.color, title: 'System color picker' });
-    picker.oninput = () => this.setColor(picker.value, this.current()?.alpha ?? 1, false);
+    picker.oninput = () => this.setColor(picker.value, alphaNow(), false);
     picker.onchange = () => this.commit('Color');
     this.bindings.push({ el: picker, get: () => this.current()?.color ?? '#000000' });
-    // Spectrum strip (click to pick), like Illustrator's color ramp.
-    const ramp = h('canvas', { class: 'ramp', width: 236, height: 28 });
-    const rc = ramp.getContext('2d')!;
-    for (let x = 0; x < 236; x++) {
-      const g = rc.createLinearGradient(0, 0, 0, 28);
-      const [r, gg, b] = hsbToRgb((x / 236) * 360, 100, 100);
-      g.addColorStop(0, '#fff'); g.addColorStop(0.5, rgbToHex(r, gg, b)); g.addColorStop(1, '#000');
-      rc.fillStyle = g; rc.fillRect(x, 0, 1, 28);
-    }
-    const pickRamp = (e: PointerEvent, f: boolean) => {
-      const b = ramp.getBoundingClientRect();
-      const x = Math.max(0, Math.min(235, Math.round(((e.clientX - b.left) / b.width) * 236))), y = Math.max(0, Math.min(27, Math.round(((e.clientY - b.top) / b.height) * 28)));
-      const d = rc.getImageData(x, y, 1, 1).data;
-      this.setColor(rgbToHex(d[0], d[1], d[2]), this.current()?.alpha ?? 1, f);
+    // Color wheel (hue around, saturation outward, at the current value), foldable like Inkscape's.
+    const W = 180;
+    const wheel = h('canvas', { class: 'wheel', width: W, height: W });
+    const wc = wheel.getContext('2d')!;
+    const drawWheel = () => {
+      const v = rgbToHsb(...rgbNow())[2];
+      const img = wc.createImageData(W, W), R = W / 2;
+      for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) {
+        const dx = x - R + 0.5, dy = y - R + 0.5, d = Math.hypot(dx, dy), i = (y * W + x) * 4;
+        if (d > R) continue;
+        const [r, g, b] = hsbToRgb(((Math.atan2(dy, dx) / DEG) + 360) % 360, Math.min(100, (d / R) * 100), Math.max(v, 25));
+        img.data[i] = r; img.data[i + 1] = g; img.data[i + 2] = b; img.data[i + 3] = d > R - 1 ? (R - d) * 255 : 255;
+      }
+      wc.putImageData(img, 0, 0);
+      const [hh, s] = rgbToHsb(...rgbNow()), a = this.hue * DEG, rr = (s / 100) * R;
+      void hh;
+      wc.beginPath(); wc.arc(R + Math.cos(a) * rr, R + Math.sin(a) * rr, 5, 0, Math.PI * 2);
+      wc.lineWidth = 3; wc.strokeStyle = '#000'; wc.stroke(); wc.lineWidth = 1.5; wc.strokeStyle = '#fff'; wc.stroke();
     };
-    ramp.onpointerdown = (e) => { ramp.setPointerCapture(e.pointerId); pickRamp(e, false); ramp.onpointermove = (ev) => pickRamp(ev, false); };
-    ramp.onpointerup = (e) => { ramp.onpointermove = null; pickRamp(e, true); };
-    this.el.append(...sliders, this.row(h('span', { class: 'row-label' }, '#'), hex, picker), ramp);
+    const pickWheel = (e: PointerEvent, f: boolean) => {
+      const b = wheel.getBoundingClientRect(), R = b.width / 2;
+      const dx = e.clientX - b.left - R, dy = e.clientY - b.top - R;
+      this.hue = ((Math.atan2(dy, dx) / DEG) + 360) % 360;
+      this.sat = Math.min(100, (Math.hypot(dx, dy) / R) * 100);
+      let v = rgbToHsb(...rgbNow())[2];
+      if (v < 5) v = 100;
+      put(hsbToRgb(this.hue, this.sat, v), f);
+      drawWheel();
+    };
+    wheel.onpointerdown = (e) => { wheel.setPointerCapture(e.pointerId); pickWheel(e, false); wheel.onpointermove = (ev) => pickWheel(ev, false); };
+    wheel.onpointerup = (e) => { wheel.onpointermove = null; pickWheel(e, true); };
+    this.bindings.push({ el: Object.assign(document.createElement('input'), { type: 'hidden' }), get: () => { if (wheelOpen) drawWheel(); return ''; } });
+    const fold = h('button', { class: `fold-head${wheelOpen ? ' open' : ''}` }, svgIcon(ICONS.caret, 10), h('span', {}, 'Color Wheel'));
+    const wheelBox = h('div', { class: 'wheel-box', hidden: !wheelOpen }, wheel);
+    fold.onclick = () => { wheelOpen = !wheelOpen; fold.classList.toggle('open', wheelOpen); wheelBox.hidden = !wheelOpen; if (wheelOpen) drawWheel(); };
+    if (wheelOpen) drawWheel();
+    this.el.append(fold, wheelBox, ...sliders, this.row(h('span', { class: 'row-label' }, 'RGBA'), hex, picker));
   }
 }
 

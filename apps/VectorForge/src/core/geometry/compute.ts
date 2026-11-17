@@ -1,9 +1,10 @@
-import { DEG, identity, invert, multiply, rectUnion, rotate, transformRect, transformToMatrix, translate, type Mat, type Rect } from '../math/matrix';
+import { DEG, identity, invert, multiply, rectUnion, rotate, transformRect, transformToMatrix, translate, type Mat, type Rect, type Vec } from '../math/matrix';
 import type { Store } from '../model/store';
 import type { PathData, RadialNode, TextNode, VNode } from '../model/types';
 import { engine, type RingSet } from './boolean';
 import { anchor, arcAnchors, ellipsePath, flattenPath, pathBounds, rectPath } from './path';
 import { applyLiveCorners, starPath } from './corners';
+import { fitRing } from './fit';
 import type { CornerStyle } from '../model/types';
 
 /** Rectangle with per-corner live corners (tl, tr, br, bl) in any corner style. */
@@ -13,8 +14,22 @@ export function rectGeometry(w: number, h: number, radius: [number, number, numb
   return applyLiveCorners([{ closed: true, nodes: pts }]);
 }
 
-const geomCache = new Map<string, { rev: number; d: PathData | null }>();
-const boundsCache = new Map<string, { rev: number; r: Rect | null }>();
+const geomCache = new Map<string, { rev: string | number; d: PathData | null }>();
+const boundsCache = new Map<string, { rev: string | number; r: Rect | null }>();
+
+/**
+ * Cache key of a node's geometry: its revision, plus for a linked offset its source's revision and where both are
+ * (the offset follows its source live).
+ */
+export function geomKey(store: Store, id: string): string | number {
+  const n = store.get(id);
+  if (!n) return -1;
+  if (n.type !== 'offset' || !n.source) return n.rev;
+  const src = store.get(n.source);
+  if (!src) return `${n.rev}|gone`;
+  const f = (m: Mat) => m.map((v) => v.toFixed(4)).join(',');
+  return `${n.rev}|${src.rev}|${f(store.worldMatrix(n.source))}|${f(store.worldMatrix(id))}`;
+}
 
 export function clearGeometryCache() { geomCache.clear(); boundsCache.clear(); }
 
@@ -22,8 +37,9 @@ export function clearGeometryCache() { geomCache.clear(); boundsCache.clear(); }
 export function nodeGeometry(store: Store, id: string): PathData | null {
   const n = store.get(id);
   if (!n) return null;
+  const key = geomKey(store, id);
   const hit = geomCache.get(id);
-  if (hit && hit.rev === n.rev) return hit.d;
+  if (hit && hit.rev === key) return hit.d;
   let d: PathData | null = null;
   switch (n.type) {
     case 'path': d = applyLiveCorners(n.d); break;
@@ -32,9 +48,10 @@ export function nodeGeometry(store: Store, id: string): PathData | null {
     case 'ellipse': d = ellipsePath(n.w, n.h); break;
     case 'boolean': d = booleanGeometry(store, id); break;
     case 'radial': d = n.params.mode === 'wedge' ? wedgeGeometry(n) : null; break;
+    case 'offset': d = offsetGeometry(store, n); break;
     default: d = null;
   }
-  geomCache.set(id, { rev: n.rev, d });
+  geomCache.set(id, { rev: key, d });
   return d;
 }
 
@@ -47,11 +64,11 @@ export function regionOf(store: Store, id: string, m: Mat, tol = 0.15): RingSet 
   const local = multiply(m, transformToMatrix(n.transform));
   const rule = (n.style.fillRule === 'evenodd' ? 1 : 0) as 0 | 1;
   switch (n.type) {
-    case 'path': case 'rect': case 'star': case 'ellipse': case 'boolean': {
+    case 'path': case 'rect': case 'star': case 'ellipse': case 'boolean': case 'offset': {
       const d = nodeGeometry(store, id);
       if (!d) return [];
       const rings = flattenPath(d, tol, local).filter((r) => r.pts.length >= 3).map((r) => r.pts);
-      return engine().normalize(rings, n.type === 'boolean' ? 1 : rule);
+      return engine().normalize(rings, n.type === 'boolean' || n.type === 'offset' ? 1 : rule);
     }
     case 'image': {
       const d = rectPath(n.w, n.h);
@@ -176,14 +193,15 @@ export function textLayout(t: TextNode): { lines: string[]; width: number; heigh
 export function localBounds(store: Store, id: string): Rect | null {
   const n = store.get(id);
   if (!n) return null;
+  const key = geomKey(store, id);
   const hit = boundsCache.get(id);
-  if (hit && hit.rev === n.rev) return hit.r;
+  if (hit && hit.rev === key) return hit.r;
   let r: Rect | null = null;
   switch (n.type) {
     case 'image': r = { x: 0, y: 0, w: n.w, h: n.h }; break;
     case 'rect': case 'ellipse': r = { x: 0, y: 0, w: n.w, h: n.h }; break;
     case 'text': { const l = textLayout(n); r = { x: 0, y: 0, w: l.width, h: l.height }; break; }
-    case 'path': case 'boolean': case 'star': {
+    case 'path': case 'boolean': case 'star': case 'offset': {
       const d = nodeGeometry(store, id);
       r = d ? pathBounds(d) : null;
       if (!r && n.type === 'boolean') for (const c of n.children) r = rectUnion(r, childBounds(store, c));
@@ -195,10 +213,16 @@ export function localBounds(store: Store, id: string): Rect | null {
       break;
     }
     case 'group': case 'layer':
+      if (n.type === 'group' && n.clip && n.children.length > 1) {
+        const src = n.children[n.children.length - 1];
+        for (const c of n.children.slice(0, -1)) r = rectUnion(r, childBounds(store, c));
+        r = rectIntersect(r, childBounds(store, src));
+        break;
+      }
       for (const c of n.children) r = rectUnion(r, childBounds(store, c));
       break;
   }
-  boundsCache.set(id, { rev: n.rev, r });
+  boundsCache.set(id, { rev: key, r });
   return r;
 }
 
@@ -213,7 +237,7 @@ export function childBounds(store: Store, id: string): Rect | null {
   return lb ? transformRect(m, lb) : null;
 }
 
-const hasTightGeometry = (n: VNode) => n.type === 'path' || n.type === 'rect' || n.type === 'star' || n.type === 'ellipse' || n.type === 'boolean' || (n.type === 'radial' && n.params.mode === 'wedge');
+const hasTightGeometry = (n: VNode) => n.type === 'path' || n.type === 'offset' || n.type === 'rect' || n.type === 'star' || n.type === 'ellipse' || n.type === 'boolean' || (n.type === 'radial' && n.params.mode === 'wedge');
 
 export function worldBounds(store: Store, id: string): Rect | null {
   const n = store.get(id);
@@ -230,6 +254,10 @@ export function worldBounds(store: Store, id: string): Rect | null {
         if (b) r = rectUnion(r, transformRect(multiply(m, inst), b));
       }
       return r;
+    }
+    if (n.type === 'group' && n.clip && n.children.length > 1) {
+      for (const c of n.children.slice(0, -1)) if (store.get(c)?.visible) r = rectUnion(r, worldBounds(store, c));
+      return rectIntersect(r, worldBounds(store, n.children[n.children.length - 1]));
     }
     for (const c of n.children) if (store.get(c)?.visible) r = rectUnion(r, worldBounds(store, c));
     return r;
@@ -256,7 +284,28 @@ export function paintOverflow(s: Store, roots: string[], local = false): number 
       const join = n.style.lineJoin === 'miter' ? Math.min(n.style.miterLimit, 4) : 1;
       p = Math.max(p, (n.style.strokeWidth / 2) * join * k);
     }
-    if (n.style.blur > 0) p = Math.max(p, n.style.blur * 3 * k);
+    const bl = Math.max(n.style.blur, n.style.blurY ?? 0);
+    if (bl > 0) p = Math.max(p, bl * 3 * k);
   }
   return p ? Math.ceil(p) + 1 : 0;
+}
+
+/** Overlap of two boxes (null when either is missing or they don't overlap). */
+export function rectIntersect(a: Rect | null, b: Rect | null): Rect | null {
+  if (!a || !b) return a && !b ? a : null;
+  const x = Math.max(a.x, b.x), y = Math.max(a.y, b.y), x2 = Math.min(a.x + a.w, b.x + b.w), y2 = Math.min(a.y + a.h, b.y + b.h);
+  return x2 > x && y2 > y ? { x, y, w: x2 - x, h: y2 - y } : null;
+}
+
+/** Outline of a dynamic or linked offset: the source region grown (or shrunk) by the distance, fitted to curves. */
+function offsetGeometry(store: Store, n: Extract<VNode, { type: 'offset' }>): PathData {
+  let rings: Vec[][];
+  const src = n.source ? store.get(n.source) : null;
+  if (src) rings = regionOf(store, src.id, multiply(invert(store.worldMatrix(n.id)), store.parentWorld(src.id)), 0.1);
+  else rings = engine().normalize(flattenPath(n.d, 0.1).filter((r) => r.pts.length >= 3).map((r) => r.pts), 0);
+  // Drop collinear points first: the offset is far more robust on clean rings.
+  rings = rings.map((r) => engine().simplify(r, 0.02)).filter((r) => r.length >= 3);
+  if (!rings.length) return [];
+  const out = Math.abs(n.distance) < 1e-6 ? rings : engine().offset(rings, 1, n.distance);
+  return out.filter((r) => r.length >= 3).map((r) => fitRing(engine().simplify(r, 0.04), true, 0.3));
 }

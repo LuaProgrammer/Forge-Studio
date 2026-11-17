@@ -62,6 +62,11 @@ export class Store {
     for (let i = chain.length - 1; i >= 0; i--) if (this.doc.nodes[chain[i]]?.type === 'layer') return chain[i];
     return null;
   }
+  /** The innermost layer containing a node (sublayers count). */
+  nearestLayer(id: string): string | null {
+    for (const a of [id, ...this.ancestors(id)]) if (this.doc.nodes[a]?.type === 'layer') return a;
+    return null;
+  }
   descendants(id: string, out: string[] = []): string[] {
     for (const c of this.childrenOf(id)) { out.push(c); this.descendants(c, out); }
     return out;
@@ -194,7 +199,8 @@ export class Store {
     const uniq = [...new Set(ids)].filter((id) => this.doc.nodes[id]);
     this.selection = uniq;
     if (uniq.length) {
-      const layer = this.layerOf(uniq[uniq.length - 1]);
+      const last = uniq[uniq.length - 1];
+      const layer = this.nearestLayer(this.doc.nodes[last]?.type === 'layer' ? this.doc.nodes[last].parent ?? last : last);
       if (layer) this.activeLayer = layer;
     }
     if (emit) this.emit('selection');

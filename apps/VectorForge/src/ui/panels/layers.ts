@@ -8,7 +8,7 @@ import { ICONS } from '../icons';
 
 /** Illustrator's layer colors, by top-level layer order. */
 const LAYER_COLORS = ['#4f80ff', '#ff4f4f', '#4fd34f', '#4fa8ff', '#ff4fff', '#ffcf4f', '#ff9a4f', '#9a4fff', '#4fd3c8', '#c84f7a'];
-const TYPE_NAMES: Record<VNode['type'], string> = { layer: 'Layers', group: 'Groups', path: 'Paths', rect: 'Shapes', ellipse: 'Shapes', star: 'Shapes', image: 'Images', text: 'Text', boolean: 'Compound shapes', radial: 'Radial arrays' };
+const TYPE_NAMES: Record<VNode['type'], string> = { layer: 'Layers', group: 'Groups', path: 'Paths', rect: 'Shapes', ellipse: 'Shapes', star: 'Shapes', image: 'Images', text: 'Text', boolean: 'Compound shapes', radial: 'Radial arrays', offset: 'Offsets' };
 const THUMB = 22;
 
 /**
@@ -40,6 +40,7 @@ export class LayersPanel {
     const btn = (icon: keyof typeof ICONS, title: string, fn: () => void) => h('button', { class: 'icon-btn small', title, onclick: fn }, svgIcon(ICONS[icon], 15));
     const foot = h('footer', { class: 'ly-foot' }, this.count, h('span', { class: 'spacer' }),
       btn('locate', 'Locate Object (scroll to the selection)', () => this.locate()),
+      btn('sublayer', 'Create New Sublayer (inside the active layer)', () => addLayer(s, true)),
       btn('newLayer', 'Create New Layer', () => addLayer(s)),
       btn('trash', 'Delete Selection', () => deleteSelection(s)));
     this.el = h('div', { class: 'layers' }, h('div', { class: 'ly-top' }, this.search, filter), this.list, foot);
@@ -76,7 +77,7 @@ export class LayersPanel {
       }
     };
     walk(s.doc.root, 0);
-    const layers = s.doc.root.filter((r) => s.get(r)?.type === 'layer').length;
+    const layers = Object.values(s.doc.nodes).filter((x) => x.type === 'layer').length;
     this.count.textContent = `${layers} Layer${layers === 1 ? '' : 's'}`;
     this.list.scrollTop = scroll;
     this.queueThumbs();
@@ -100,8 +101,10 @@ export class LayersPanel {
       : h('span', { class: 'caret-spacer' });
     const thumb = h('span', { class: 'ly-thumb' });
     this.pending.push({ id: n.id, img: thumb });
+    const par = n.parent ? s.get(n.parent) : null;
+    const clipSrc = par?.type === 'group' && par.clip && par.children[par.children.length - 1] === n.id;
     const label = n.type === 'layer' || n.name ? n.name : `<${TYPE_NAMES[n.type]}>`;
-    const name = h('span', { class: 'name' }, label);
+    const name = h('span', { class: 'name' }, clipSrc ? h('i', { class: 'ly-clip', title: par!.type === 'group' && par.clip === 'mask' ? 'Mask' : 'Clipping path' }, svgIcon(ICONS.clipMask, 12)) : null, label);
     name.ondblclick = (e) => {
       e.stopPropagation();
       const input = h('input', { class: 'rename', value: n.name });

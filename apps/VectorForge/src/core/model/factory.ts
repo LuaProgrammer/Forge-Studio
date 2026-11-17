@@ -58,6 +58,7 @@ export function createNode<T extends VNode['type']>(init: Init<T>): Extract<VNod
     case 'layer': case 'group': case 'boolean': extra.children = []; extra.expanded = true; break;
     case 'radial': extra.children = []; extra.expanded = true; extra.params = defaultRadial(); break;
     case 'path': extra.d = []; break;
+    case 'offset': extra.d = []; extra.distance = 0; break;
     case 'rect': extra.w = 100; extra.h = 100; extra.radius = [0, 0, 0, 0]; break;
     case 'star': Object.assign(extra, { points: 5, outer: 50, inner: 25, star: true, corner: 0 }); break;
     case 'ellipse': extra.w = 100; extra.h = 100; break;
@@ -69,7 +70,7 @@ export function createNode<T extends VNode['type']>(init: Init<T>): Extract<VNod
 }
 
 const names: Record<string, string> = {
-  layer: 'Layer', group: 'Group', path: 'Path', rect: 'Rectangle', star: 'Star', ellipse: 'Ellipse', image: 'Image', text: 'Text', boolean: 'Boolean', radial: 'Radial Array',
+  layer: 'Layer', group: 'Group', path: 'Path', rect: 'Rectangle', star: 'Star', ellipse: 'Ellipse', image: 'Image', text: 'Text', boolean: 'Boolean', radial: 'Radial Array', offset: 'Offset',
 };
 export const defaultName = (t: string) => names[t] ?? t;
 

@@ -80,39 +80,66 @@ export function resizeCursor(angle: number): string {
   return 'nesw-resize';
 }
 
-/** Inkscape rotate-mode corner handle: a curved double arrow facing away from the center (angle = outward, radians). */
-export function rotateHandle(ctx: CanvasRenderingContext2D, p: Vec, out: number, s: number) {
-  const R = 9 * s, A = 0.72;
+// ───────────── Inkscape-style transform handles ─────────────
+// Drawn in 'difference' mode with a vivid color, so they always contrast with what is under them: on white they
+// turn blue, on dark art orange, on colors their complement (like the inverting Windows cursor, but colorful).
+export const INVERT_COLOR = '#ffa31a';
+
+function inverted(ctx: CanvasRenderingContext2D, p: Vec, angle: number, build: (q: Path2D) => void) {
+  const q = new Path2D();
+  build(q);
   ctx.save();
   ctx.translate(p.x, p.y);
-  ctx.rotate(out);
-  const path = () => { ctx.beginPath(); ctx.arc(-R + 3 * s, 0, R, -A, A); };
-  path(); ctx.lineWidth = 5 * s; ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.stroke();
-  path(); ctx.lineWidth = 2 * s; ctx.strokeStyle = COLORS.accent; ctx.stroke();
-  for (const sgn of [-1, 1]) {
-    const a = A * sgn, ex = -R + 3 * s + R * Math.cos(a), ey = R * Math.sin(a);
-    const tx = -Math.sin(a) * sgn, ty = Math.cos(a) * sgn, nx = Math.cos(a), ny = Math.sin(a);
-    ctx.beginPath();
-    ctx.moveTo(ex + tx * 5 * s, ey + ty * 5 * s);
-    ctx.lineTo(ex + nx * 4 * s, ey + ny * 4 * s);
-    ctx.lineTo(ex - nx * 4 * s, ey - ny * 4 * s);
-    ctx.closePath();
-    ctx.lineWidth = 2 * s; ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.stroke();
-    ctx.fillStyle = COLORS.accent; ctx.fill();
-  }
+  ctx.rotate(angle);
+  ctx.globalCompositeOperation = 'difference';
+  ctx.fillStyle = INVERT_COLOR;
+  ctx.fill(q, 'nonzero');
   ctx.restore();
 }
 
-/** Inkscape rotate-mode side handle: a skew double arrow along the edge (angle = edge direction, radians). */
-export function skewHandle(ctx: CanvasRenderingContext2D, p: Vec, along: number, s: number) {
-  const L = 8 * s;
-  ctx.save();
-  ctx.translate(p.x, p.y);
-  ctx.rotate(along);
-  ctx.beginPath(); ctx.moveTo(-L, 0); ctx.lineTo(L, 0);
-  ctx.lineWidth = 4.5 * s; ctx.strokeStyle = '#fff'; ctx.stroke();
-  ctx.lineWidth = 2 * s; ctx.strokeStyle = COLORS.accent; ctx.stroke();
-  ctx.fillStyle = COLORS.accent;
-  for (const sgn of [-1, 1]) { ctx.beginPath(); ctx.moveTo(sgn * (L + 4 * s), 0); ctx.lineTo(sgn * (L - 2 * s), -4.5 * s); ctx.lineTo(sgn * (L - 2 * s), 4.5 * s); ctx.closePath(); ctx.lineWidth = 2 * s; ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.stroke(); ctx.fill(); }
-  ctx.restore();
+/** A straight double arrow along `angle` (scale handles; skew handles point along the edge). */
+export function doubleArrow(ctx: CanvasRenderingContext2D, p: Vec, angle: number, s: number, len = 17) {
+  inverted(ctx, p, angle, (q) => {
+    const L = (len * s) / 2, hl = 5.5 * s, hw = 4.6 * s, sw = 1.6 * s;
+    q.moveTo(-L, 0); q.lineTo(-L + hl, -hw); q.lineTo(-L + hl, -sw); q.lineTo(L - hl, -sw); q.lineTo(L - hl, -hw);
+    q.lineTo(L, 0); q.lineTo(L - hl, hw); q.lineTo(L - hl, sw); q.lineTo(-L + hl, sw); q.lineTo(-L + hl, hw); q.closePath();
+  });
+}
+
+/** Inkscape's rotate handle: a curved double arrow around the corner (out = direction away from the center). */
+export function rotateHandle(ctx: CanvasRenderingContext2D, p: Vec, out: number, s: number) {
+  inverted(ctx, p, out, (q) => {
+    const R = 8.5 * s, w = 1.6 * s, A = 0.85, cx = -R + 1.5 * s;
+    q.arc(cx, 0, R + w, -A, A);
+    q.arc(cx, 0, R - w, A, -A, true);
+    q.closePath();
+    for (const sg of [-1, 1]) {
+      const a = A * sg, ex = cx + R * Math.cos(a), ey = R * Math.sin(a);
+      const tx = -Math.sin(a) * sg, ty = Math.cos(a) * sg, nx = Math.cos(a), ny = Math.sin(a);
+      q.moveTo(ex + tx * 5.5 * s, ey + ty * 5.5 * s);
+      q.lineTo(ex + nx * 4.2 * s - tx * 0.5 * s, ey + ny * 4.2 * s - ty * 0.5 * s);
+      q.lineTo(ex - nx * 4.2 * s - tx * 0.5 * s, ey - ny * 4.2 * s - ty * 0.5 * s);
+      q.closePath();
+    }
+  });
+}
+
+/** Inkscape's skew handle: a double arrow along the side. */
+export function skewHandle(ctx: CanvasRenderingContext2D, p: Vec, along: number, s: number) { doubleArrow(ctx, p, along, s, 14); }
+
+/** Inkscape's rotation center: a ring with four ticks and a dot, drawn inverted like the handles. */
+export function rotationCenter(ctx: CanvasRenderingContext2D, p: Vec, s: number) {
+  inverted(ctx, p, 0, (q) => {
+    const r1 = 4.6 * s, r0 = 2.8 * s, t = 1.2 * s, a = 8.5 * s;
+    q.arc(0, 0, r1, 0, Math.PI * 2); q.closePath();
+    q.moveTo(r0, 0); q.arc(0, 0, r0, 0, Math.PI * 2, true); q.closePath();
+    q.rect(-t, -a, 2 * t, a - r1 + 0.3 * s); q.rect(-t, r1 - 0.3 * s, 2 * t, a - r1 + 0.3 * s);
+    q.rect(-a, -t, a - r1 + 0.3 * s, 2 * t); q.rect(r1 - 0.3 * s, -t, a - r1 + 0.3 * s, 2 * t);
+    q.moveTo(1.2 * s, 0); q.arc(0, 0, 1.2 * s, 0, Math.PI * 2); q.closePath();
+  });
+}
+
+/** Inkscape's offset handle: a diamond, inverted like the other handles. */
+export function offsetDiamond(ctx: CanvasRenderingContext2D, p: Vec, s: number) {
+  inverted(ctx, p, Math.PI / 4, (q) => { const r = 4.5 * s; q.rect(-r, -r, 2 * r, 2 * r); });
 }

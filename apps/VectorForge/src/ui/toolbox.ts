@@ -2,7 +2,8 @@ import type { Editor, ToolId } from '../core/editor';
 import { createRadial, topLevelSelection } from '../core/commands';
 import { h, svgIcon } from './dom';
 import { ICONS, type IconName } from './icons';
-import type { Keymap } from './keymap';
+import { keysFor, type Keymap } from './keymap';
+import { attachToolCard } from './toolcards';
 import { fillStrokeWidget, getPaint, setPaint } from './widgets';
 
 export interface ToolMeta { id: ToolId; name: string; icon: IconName }
@@ -73,7 +74,6 @@ export class Toolbox {
     document.addEventListener('pointerdown', (e) => { if (this.flyout && !this.flyout.contains(e.target as Node)) this.closeFlyout(); });
   }
 
-  private label(id: ToolId) { const k = this.keys.label(`tool.${id}`); return `${TOOL_META[id].name}${k ? ` (${k})` : ''}`; }
 
   render() {
     const toggle = h('button', { class: 'tb-collapse', title: 'One or two columns' }, svgIcon(ICONS.chevrons, 12));
@@ -82,6 +82,7 @@ export class Toolbox {
     TOOL_GROUPS.forEach((g, gi) => {
       const b = h('button', { class: `tool-btn${g.length > 1 ? ' has-more' : ''}` });
       this.buttons.set(gi, b);
+      attachToolCard(b);
       this.paintButton(gi);
       let timer = 0;
       b.onpointerdown = (e) => {
@@ -108,8 +109,11 @@ export class Toolbox {
   private paintButton(gi: number) {
     const id = this.current.get(gi)!, b = this.buttons.get(gi)!;
     b.replaceChildren(svgIcon(ICONS[TOOL_META[id].icon], 20));
-    b.title = this.label(id) + (TOOL_GROUPS[gi].length > 1 ? ' — hold for more tools' : '');
+    b.removeAttribute('title');
     b.dataset.tool = id;
+    b.dataset.name = TOOL_META[id].name;
+    b.dataset.icon = TOOL_META[id].icon;
+    b.dataset.keys = keysFor(`tool.${id}`).join(' ');
     b.classList.toggle('active', this.ed.tool?.id === id);
   }
 

@@ -2,16 +2,16 @@ import { apply, invert, type Vec } from '../core/math/matrix';
 import type { Editor, PointerInfo } from '../core/editor';
 import { uid } from '../core/model/factory';
 import type { TextNode } from '../core/model/types';
-import { localBounds } from '../core/geometry/compute';
+import { localBounds, worldBounds } from '../core/geometry/compute';
 import { rgba } from '../core/renderer/paint';
 import { COLORS, fmt, label } from '../core/tools/draw';
 import { h } from './dom';
-import { onPrefs } from './prefs';
+import { onPrefs, PREFS } from './prefs';
 
 const RULER = 18;
 
 type Special =
-  | { kind: 'pan'; start: Vec; panX: number; panY: number }
+  | { kind: 'pan'; start: Vec; panX: number; panY: number; right?: boolean }
   | { kind: 'guide'; id: string; axis: 'x' | 'y'; isNew: boolean }
   | { kind: 'slice'; id: string; side: 'left' | 'right' | 'top' | 'bottom' };
 
@@ -26,6 +26,8 @@ export class CanvasView {
   private lastPointer: Vec = { x: 0, y: 0 };
   private textEditor: HTMLTextAreaElement | null = null;
   onCursor: (w: Vec) => void = () => {};
+  /** Right-click on the canvas (set by the app). */
+  onContextMenu: (pi: PointerInfo, x: number, y: number) => void = () => {};
   private initialFit = false;
   private colors = { pasteboard: '#4c4c4c', ruler: '#474747', line: '#343434', text: '#b8b8b8', tick: '#8a8a8a', light: false };
 
@@ -79,15 +81,19 @@ export class CanvasView {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
-    ctx.fillStyle = this.colors.pasteboard;
-    ctx.fillRect(0, 0, W, H);
+    const desk = PREFS.desk ?? { mode: 'theme', color: '#3c3c3c' };
+    if (desk.mode === 'checker') { this.ctx.fillStyle = this.deskChecker(); ctx.fillRect(0, 0, W, H); }
+    else { ctx.fillStyle = desk.mode === 'color' ? desk.color : this.colors.pasteboard; ctx.fillRect(0, 0, W, H); }
     const base: [number, number, number, number, number, number] = [vp.zoom * k, 0, 0, vp.zoom * k, vp.panX * k, vp.panY * k];
 
-    // Artboard
+    // Page (Inkscape): a soft glow around it, then the page itself (transparent = checks).
     const a0 = { x: vp.panX * k, y: vp.panY * k }, aw = d.width * vp.zoom * k, ah = d.height * vp.zoom * k;
-    ctx.fillStyle = 'rgba(0,0,0,.28)';
-    ctx.fillRect(a0.x + 2 * k, a0.y + 3 * k, aw, ah);
-    this.checker(a0.x, a0.y, aw, ah);
+    ctx.save();
+    ctx.shadowColor = 'rgba(255,255,255,.28)'; ctx.shadowBlur = 10 * k;
+    ctx.fillStyle = desk.mode === 'checker' ? this.deskChecker() : '#ffffff';
+    ctx.fillRect(a0.x, a0.y, aw, ah);
+    ctx.restore();
+    if (desk.mode !== 'checker') this.checker(a0.x, a0.y, aw, ah);
     if (d.background.alpha > 0) { ctx.fillStyle = rgba(d.background.color, d.background.alpha); ctx.fillRect(a0.x, a0.y, aw, ah); }
 
     // Scene
@@ -95,8 +101,8 @@ export class CanvasView {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalAlpha = 1; ctx.filter = 'none'; ctx.globalCompositeOperation = 'source-over';
 
-    // Artboard border + pixel grid
-    ctx.strokeStyle = 'rgba(0,0,0,.35)';
+    // Page border + pixel grid
+    ctx.strokeStyle = desk.mode === 'checker' ? 'rgba(235,235,235,.9)' : 'rgba(0,0,0,.35)';
     ctx.lineWidth = 1;
     ctx.strokeRect(Math.round(a0.x) + 0.5, Math.round(a0.y) + 0.5, Math.round(aw), Math.round(ah));
     if (ed.showPixelGrid && vp.zoom >= 8) this.pixelGrid();
@@ -117,10 +123,16 @@ export class CanvasView {
       ctx.strokeStyle = COLORS.hover; ctx.lineWidth = 1.5 * k;
       ed.renderer.outline(ctx, ed.hoverId, base); ctx.stroke();
     }
-    if (ed.tool?.id === 'select') for (const id of s.selection) {
+    // Inkscape: a dashed box around every selected object.
+    if (ed.tool?.id === 'select' && !ed.tool.busy?.()) for (const id of s.selection) {
       if (!s.get(id)) continue;
-      ctx.strokeStyle = 'rgba(76,141,255,.65)'; ctx.lineWidth = k;
-      ed.renderer.outline(ctx, id, base); ctx.stroke();
+      const b = worldBounds(s, id);
+      if (!b) continue;
+      const p = vp.toScreen(b), x = Math.round(p.x * k) + 0.5, y = Math.round(p.y * k) + 0.5, w = Math.round(b.w * vp.zoom * k), hh = Math.round(b.h * vp.zoom * k);
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = 'rgba(255,255,255,.85)'; ctx.setLineDash([]); ctx.strokeRect(x, y, w, hh);
+      ctx.strokeStyle = '#2a2aff'; ctx.setLineDash([4 * k, 4 * k]); ctx.strokeRect(x, y, w, hh);
+      ctx.setLineDash([]);
     }
     if (s.scope && s.get(s.scope)) {
       ctx.setLineDash([4 * k, 3 * k]); ctx.strokeStyle = 'rgba(255,181,71,.7)'; ctx.lineWidth = k;
@@ -170,6 +182,18 @@ export class CanvasView {
     ctx.stroke();
   }
 
+  private deskPattern: CanvasPattern | null = null;
+  /** Inkscape's dark checkerboard for the desk. */
+  private deskChecker(): CanvasPattern {
+    if (!this.deskPattern) {
+      const c = document.createElement('canvas'); c.width = c.height = 16;
+      const g = c.getContext('2d')!;
+      g.fillStyle = '#3d3d3d'; g.fillRect(0, 0, 16, 16);
+      g.fillStyle = '#4a4a4a'; g.fillRect(0, 0, 8, 8); g.fillRect(8, 8, 8, 8);
+      this.deskPattern = this.ctx.createPattern(c, 'repeat');
+    }
+    return this.deskPattern!;
+  }
   private checkerPattern: CanvasPattern | null = null;
   private checker(x: number, y: number, w: number, h: number) {
     if (!this.checkerPattern) {
@@ -312,7 +336,7 @@ export class CanvasView {
       this.down = true;
       const vp = ed.viewport;
       if (e.button === 1 || (e.button === 0 && this.spaceHeld) || e.button === 2) {
-        this.special = { kind: 'pan', start: pi.screen, panX: vp.panX, panY: vp.panY };
+        this.special = { kind: 'pan', start: pi.screen, panX: vp.panX, panY: vp.panY, right: e.button === 2 };
         c.style.cursor = 'grabbing';
         return;
       }
@@ -363,7 +387,12 @@ export class CanvasView {
       const pi = this.info(e);
       const sp = this.special;
       this.special = null;
-      if (sp?.kind === 'pan') { c.style.cursor = this.spaceHeld ? 'grab' : ed.tool.cursor; return; }
+      if (sp?.kind === 'pan') {
+        c.style.cursor = this.spaceHeld ? 'grab' : ed.tool.cursor;
+        // Right-click without dragging: the context menu (right-drag still pans).
+        if (sp.right && Math.hypot(pi.screen.x - sp.start.x, pi.screen.y - sp.start.y) < 4) this.onContextMenu(pi, e.clientX, e.clientY);
+        return;
+      }
       if (sp?.kind === 'guide') {
         if (pi.screen.x < RULER || pi.screen.y < RULER) ed.store.doc.guides = ed.store.doc.guides.filter((g) => g.id !== sp.id);
         ed.store.emit('change');

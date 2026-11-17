@@ -1,5 +1,6 @@
 import { h, svgIcon } from './dom';
 import { ICONS } from './icons';
+import { evalMath } from './mathfield';
 import { modal } from './dialogs';
 import { comboOf, keysFor, type Keymap } from './keymap';
 import { PREFS, setPrefs } from './prefs';
@@ -129,7 +130,7 @@ function keyboardPane(keys: Keymap, onChange: () => void): HTMLElement[] {
 function editingPane(onChange: () => void): HTMLElement[] {
   const nudge = h('input', { type: 'number', min: '0.1', step: '0.5', value: String(PREFS.nudge) });
   nudge.onkeydown = (e) => e.stopPropagation();
-  nudge.onchange = () => { setPrefs({ nudge: Math.max(0.1, +nudge.value || 2) }); onChange(); };
+  nudge.onchange = () => { setPrefs({ nudge: Math.max(0.1, (evalMath(nudge.value) ?? 0) || 2) }); onChange(); };
   return [
     h('h3', {}, 'Editing'),
     h('div', { class: 'prow' }, h('label', {}, 'Arrow keys move by'), nudge, h('span', { class: 'pv' }, 'px (Shift ×10, Alt: 1 screen pixel)')),

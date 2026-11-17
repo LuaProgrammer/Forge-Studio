@@ -7,6 +7,8 @@ import { clearGeometryCache, selectionBounds, worldBounds } from '../core/geomet
 import { engine } from '../core/geometry/boolean';
 import { loadWasmEngine } from '../core/geometry/wasm';
 import * as cmd from '../core/commands';
+import { dynamicOffset, fillBetweenPaths, linkedOffset } from '../core/extensions';
+import { traceBitmapDialog } from './tracedialog';
 import { cutPath, division, flatten, fracture, pathfinder, splitPath, strokeToPath } from '../core/pathfinder';
 import { SelectTool } from '../core/tools/select-tool';
 import { DirectTool } from '../core/tools/direct-tool';
@@ -27,6 +29,10 @@ import { AlignPanel, PathfinderPanel, StrokePanel, TransformPanel, TransparencyP
 import { cornerDialog, documentSetupDialog, newDocumentDialog, nineSlicePreview, numericTransformDialog, projectsDialog, shortcutsDialog, sizeDialog, type DocSpec } from './dialogs';
 import { preferencesDialog } from './prefs-dialog';
 import { h, toast } from './dom';
+import { evalMath, installSliderGlide } from './mathfield';
+import { installThemedSelects } from './dropdown';
+import { initTooltips } from './tooltip';
+import { contextMenu, type CtxItem } from './ctxmenu';
 import { Keymap, type Action } from './keymap';
 import { align as alignCmd } from '../core/commands';
 import { MenuBar, type MenuItem } from './menubar';
@@ -69,6 +75,9 @@ export class App {
 
   constructor(private root: HTMLElement) {
     applyTheme();
+    installSliderGlide();
+    installThemedSelects();
+    initTooltips();
     this.store = new Store();
     this.editor = new Editor(this.store);
     const ed = this.editor;
@@ -176,6 +185,7 @@ export class App {
       A('edit.pasteInPlace', 'Paste in Place', 'Edit', () => this.pasteInternal(true)),
       A('edit.pasteStyle', 'Paste Style', 'Edit', () => this.pasteStyle(), sel),
       A('edit.duplicate', 'Duplicate', 'Edit', () => cmd.duplicate(s), sel),
+      A('edit.repeatTransform', 'Duplicate and Transform', 'Edit', () => this.repeatTransform(), () => sel() && !!ed.lastTransform),
       A('edit.delete', 'Delete', 'Edit', () => cmd.deleteSelection(s), sel),
       A('select.all', 'Select All', 'Select', () => cmd.selectAll(s)),
       A('select.allLayers', 'Select All in All Layers', 'Select', () => s.setSelection(ed.selectableNodes())),
@@ -205,6 +215,11 @@ export class App {
       A('object.showAll', 'Show All', 'Object', () => { for (const n of Object.values(s.doc.nodes)) if (!n.visible && n.type !== 'layer') s.update(n.id, { visible: true }, true); s.emit('change'); s.commit('Show all'); }),
       A('object.radial', 'Radial Array', 'Object', () => cmd.createRadial(s)),
       A('object.newLayer', 'New Layer', 'Object', () => cmd.addLayer(s)),
+      A('object.newSublayer', 'New Sublayer', 'Object', () => cmd.addLayer(s, true)),
+      A('object.clipSet', 'Set Clip', 'Object', () => cmd.setClip(s, 'clip'), two),
+      A('object.clipRelease', 'Release Clip', 'Object', () => cmd.releaseClip(s, 'clip'), () => cmd.topLevelSelection(s).some((id) => (s.get(id) as { clip?: string } | undefined)?.clip === 'clip')),
+      A('object.maskSet', 'Set Mask', 'Object', () => cmd.setClip(s, 'mask'), two),
+      A('object.maskRelease', 'Release Mask', 'Object', () => cmd.releaseClip(s, 'mask'), () => cmd.topLevelSelection(s).some((id) => (s.get(id) as { clip?: string } | undefined)?.clip === 'mask')),
       al('left', 'Align Left'), al('hcenter', 'Align Horizontal Centers'), al('right', 'Align Right'),
       al('top', 'Align Top'), al('vcenter', 'Align Vertical Centers'), al('bottom', 'Align Bottom'),
       A('path.toPath', 'Object to Path', 'Path', () => cmd.bakeSelection(s), sel),
@@ -228,6 +243,10 @@ export class App {
       A('path.expandCorners', 'Expand Live Corners', 'Path', () => cmd.bakeSelection(s), sel),
       pf('divide', 'Divide'), pf('trim', 'Trim'), pf('merge', 'Merge'), pf('crop', 'Crop'), pf('minusBack', 'Minus Back'),
       A('path.pf.outline', 'Outline', 'Path', () => pathfinder(s, 'outline'), sel),
+      A('ext.dynamicOffset', 'Dynamic Offset', 'Extensions', () => dynamicOffset(s), sel),
+      A('ext.linkedOffset', 'Linked Offset', 'Extensions', () => linkedOffset(s), sel),
+      A('ext.traceBitmap', 'Trace Bitmap…', 'Extensions', () => { traceBitmapDialog(ed); }, () => cmd.topLevelSelection(s).some((id) => s.get(id)?.type === 'image')),
+      A('ext.fillBetween', 'Fill Between Paths', 'Extensions', () => fillBetweenPaths(s), two),
       A('view.zoomIn', 'Zoom In', 'View', () => this.canvas.zoomBy(1.25)),
       A('view.zoomOut', 'Zoom Out', 'View', () => this.canvas.zoomBy(0.8)),
       A('view.zoom100', 'Zoom 1:1', 'View', () => this.zoomTo(1)),
@@ -262,10 +281,12 @@ export class App {
       'path.pf.divide': 'pfDivide', 'path.pf.trim': 'pfTrim', 'path.pf.merge': 'pfMerge', 'path.pf.crop': 'pfCrop', 'path.pf.outline': 'pfOutline', 'path.pf.minusBack': 'pfMinusBack',
       'file.new': 'newDoc', 'file.open': 'folder', 'file.save': 'download', 'file.import': 'image', 'file.exportPNG': 'exportI', 'file.exportSVG': 'exportI', 'file.docProps': 'docSetup', 'file.prefs': 'settings',
       'edit.undo': 'undo', 'edit.redo': 'redo', 'edit.duplicate': 'duplicate', 'edit.delete': 'trash', 'object.group': 'group', 'object.lock': 'lock', 'object.hide': 'eyeOff',
-      'object.flipH': 'flipH', 'object.flipV': 'flipV', 'object.radial': 'radial', 'object.newLayer': 'newLayer',
+      'object.flipH': 'flipH', 'object.flipV': 'flipV', 'object.radial': 'radial', 'object.newLayer': 'newLayer', 'object.newSublayer': 'sublayer',
+      'object.clipSet': 'clipMask', 'object.maskSet': 'clipMask', 'edit.repeatTransform': 'duplicate',
       'align.left': 'alignL', 'align.hcenter': 'alignHC', 'align.right': 'alignR', 'align.top': 'alignT', 'align.vcenter': 'alignVC', 'align.bottom': 'alignB',
       'view.zoomIn': 'zoomT', 'view.outline': 'outline', 'view.guides': 'guides', 'view.snapping': 'magnet', 'view.grid': 'snapGrid', 'view.pixelSnap': 'snapPixel', 'view.pointSnap': 'snapNodes', 'view.smartGuides': 'snapSmart',
       'help.shortcuts': 'keyboard', 'file.motion': 'motion',
+      'ext.dynamicOffset': 'outset', 'ext.linkedOffset': 'link', 'ext.traceBitmap': 'image', 'ext.fillBetween': 'combine',
     };
   }
 
@@ -275,11 +296,12 @@ export class App {
     const chk = (id: string, check: () => boolean): MenuItem => ({ label: this.keys.actions.get(id)!.label, run: () => this.keys.run(id), check, key: this.keys.label(id) });
     return [
       ['File', ['file.new', 'file.open', 'file.close', null, 'file.save', 'file.saveAs', 'file.download', null, 'file.import', null, 'file.exportPNG', 'file.exportSVG', 'file.exportInkscape', 'file.motion', null, 'file.docProps', 'file.install']],
-      ['Edit', ['edit.undo', 'edit.redo', null, 'edit.cut', 'edit.copy', 'edit.paste', 'edit.pasteInPlace', 'edit.pasteStyle', 'edit.duplicate', 'edit.delete', null, 'paint.swap', 'paint.default', null, 'file.prefs']],
+      ['Edit', ['edit.undo', 'edit.redo', null, 'edit.cut', 'edit.copy', 'edit.paste', 'edit.pasteInPlace', 'edit.pasteStyle', 'edit.duplicate', 'edit.repeatTransform', 'edit.delete', null, 'paint.swap', 'paint.default', null, 'file.prefs']],
       ['Object', ['object.group', 'object.ungroup', null, { label: 'Arrange', sub: ['object.top', 'object.raise', 'object.lower', 'object.bottom'] },
         { label: 'Align', sub: ['align.left', 'align.hcenter', 'align.right', null, 'align.top', 'align.vcenter', 'align.bottom'] },
         { label: 'Transform', sub: ['object.rotCW', 'object.rotCCW', 'object.rot90CW', 'object.rot90CCW', 'object.flipH', 'object.flipV', 'object.grow', 'object.shrink'] },
-        null, 'object.lock', 'object.unlockAll', 'object.hide', 'object.showAll', null, 'object.radial', 'object.newLayer']],
+        null, { label: 'Clip', sub: ['object.clipSet', 'object.clipRelease'] }, { label: 'Mask', sub: ['object.maskSet', 'object.maskRelease'] },
+        null, 'object.lock', 'object.unlockAll', 'object.hide', 'object.showAll', null, 'object.radial', 'object.newLayer', 'object.newSublayer']],
       ['Path', ['path.toPath', 'path.strokeToPath', null, 'path.union', 'path.difference', 'path.intersection', 'path.exclusion', 'path.division', 'path.cutPath', null,
         'path.combine', 'path.breakApart', 'path.splitPath', 'path.fracture', 'path.flatten', null, 'path.inset', 'path.outset', 'path.offset', null,
         { label: 'Pathfinder', sub: ['path.pf.divide', 'path.pf.trim', 'path.pf.merge', 'path.pf.crop', 'path.pf.outline', 'path.pf.minusBack'] },
@@ -288,6 +310,7 @@ export class App {
       ['View', ['view.zoomIn', 'view.zoomOut', 'view.zoom100', 'view.zoomSelection', 'view.zoomDrawing', 'view.zoomPage', null,
         chk('view.outline', () => ed.outlineMode), chk('view.pixelGrid', () => ed.showPixelGrid), chk('view.guides', () => sn.guides), null,
         chk('view.snapping', () => sn.enabled), chk('view.smartGuides', () => sn.smart), chk('view.pointSnap', () => sn.point), chk('view.grid', () => sn.grid), chk('view.pixelSnap', () => sn.pixel)]],
+      ['Extensions', [{ label: 'Offsets', sub: ['ext.dynamicOffset', 'ext.linkedOffset'] }, null, 'ext.traceBitmap', null, { label: 'Generate from Path', sub: ['ext.fillBetween'] }]],
       ['Window', [
         { label: 'Workspace', sub: [...host().workspaces().map((n) => ({ label: n, run: () => host().switchWorkspace(n), check: () => host().current === n })), null,
           { label: 'Reset Workspace', run: () => host().resetWorkspace() }, { label: 'New Workspace…', run: () => host().newWorkspaceDialog() }, { label: 'Manage Workspaces…', run: () => host().manageDialog() }] },
@@ -318,8 +341,8 @@ export class App {
     this.toolLabel = h('span', { class: 'status-tool' });
     this.engineBadge = h('span', { class: 'badge', title: 'Geometry engine' }, 'JS');
     this.zoomInput = h('input', { class: 'zoom-input', value: '100%', title: 'Zoom' });
-    this.zoomInput.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') { const z = parseFloat(this.zoomInput.value); if (z > 0) this.zoomTo(z / 100); this.zoomInput.blur(); } };
-    const statusbar = h('div', { class: 'statusbar' }, this.zoomInput, this.toolLabel, this.status, h('div', { class: 'spacer' }), this.coords, this.engineBadge);
+    this.zoomInput.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') { const z = evalMath(this.zoomInput.value.replace('%', '')) ?? NaN; if (z > 0) this.zoomTo(z / 100); this.zoomInput.blur(); } };
+    const statusbar = h('div', { class: 'statusbar' }, this.zoomInput, this.deskButton(), this.toolLabel, this.status, h('div', { class: 'spacer' }), this.coords, this.engineBadge);
     const center = h('div', { class: 'center' }, this.docs.el, this.canvas.el);
     this.root.append(h('div', { class: 'app' },
       h('div', { class: 'menubar-row' }, brand, menubar.el, h('div', { class: 'spacer' }), this.host.switcher()),
@@ -330,8 +353,61 @@ export class App {
     this.taskbar.onHide = () => this.host.setFlag('taskBar', false);
     this.canvas.afterRender.push(() => this.taskbar.place());
     this.canvas.onCursor = (w: Vec) => { this.coords.textContent = `X: ${Math.round(w.x)} px   Y: ${Math.round(w.y)} px`; };
+    this.canvas.onContextMenu = (pi, x, y) => this.canvasMenu(pi.world, x, y);
     this.host.onLayout = (l) => this.applyLayout(l);
     this.applyLayout(this.host.layout);
+  }
+
+  /** Right-click on the canvas: what applies to the object under the pointer (selected first, like Inkscape). */
+  private canvasMenu(world: Vec, x: number, y: number) {
+    const s = this.store, ed = this.editor;
+    const hit = ed.hit(world);
+    if (hit && !s.selection.includes(hit)) s.setSelection([hit]);
+    if (!hit && s.selection.length && !(selectionBounds(s) && this.inside(world))) s.setSelection([]);
+    const ids = cmd.topLevelSelection(s), n = ids.length === 1 ? s.get(ids[0]) : null;
+    const zoom: CtxItem = { label: 'Zoom', icon: 'zoomT', sub: ['view.zoomIn', 'view.zoomOut', 'view.zoom100', 'view.zoomSelection', 'view.zoomDrawing', 'view.zoomPage'] };
+    const items: CtxItem[] = !ids.length ? [
+      'edit.undo', 'edit.redo', null, 'edit.paste', 'edit.pasteInPlace', null, 'select.all', 'select.allLayers', null, zoom,
+      { label: 'View', icon: 'outline', sub: ['view.outline', 'view.pixelGrid', 'view.guides', 'view.snapping'] }, null, 'file.docProps',
+    ] : [
+      { head: ids.length === 1 && n ? `${n.name}` : `${ids.length} objects` },
+      'edit.cut', 'edit.copy', 'edit.paste', 'edit.pasteInPlace', 'edit.pasteStyle', 'edit.duplicate', 'edit.delete', null,
+      'object.group', ...(n && (n.type === 'group' || n.type === 'boolean' || n.type === 'radial') ? ['object.ungroup', { label: `Enter group “${n.name}”`, icon: 'group' as const, run: () => { s.scope = n.id; s.setSelection([]); } }] : []), null,
+      { label: 'Arrange', icon: 'layers', sub: ['object.top', 'object.raise', 'object.lower', 'object.bottom'] },
+      { label: 'Align', icon: 'align', sub: ['align.left', 'align.hcenter', 'align.right', null, 'align.top', 'align.vcenter', 'align.bottom'] },
+      { label: 'Transform', icon: 'transform', sub: ['object.flipH', 'object.flipV', null, 'object.rotCW', 'object.rotCCW', 'object.rot90CW', 'object.rot90CCW', null, 'edit.repeatTransform'] },
+      { label: 'Path', icon: 'union', sub: ['path.union', 'path.difference', 'path.intersection', 'path.exclusion', 'path.division', 'path.cutPath', null, 'path.combine', 'path.breakApart', 'path.splitPath', 'path.fracture', 'path.flatten', null, 'path.inset', 'path.outset', 'path.simplify', 'path.reverse'] },
+      'path.toPath', 'path.strokeToPath', null,
+      { label: 'Clip', icon: 'clipMask', sub: ['object.clipSet', 'object.clipRelease'] },
+      { label: 'Mask', icon: 'clipMask', sub: ['object.maskSet', 'object.maskRelease'] }, null,
+      'object.lock', 'object.hide', { label: 'Select Same', icon: 'select', sub: ['select.sameFill', 'select.sameStroke'] }, null, zoom,
+    ];
+    contextMenu(x, y, items, this.keys, this.menuIcons());
+  }
+  private inside(w: Vec) { const b = selectionBounds(this.store); return !!b && w.x >= b.x && w.x <= b.x + b.w && w.y >= b.y && w.y <= b.y + b.h; }
+
+  /** Status bar: the canvas desk around the page (theme gray, Inkscape's checkerboard, or any color). */
+  private deskButton() {
+    const b = h('button', { class: 'desk-btn', title: 'Canvas background' });
+    const paint = () => {
+      const d = PREFS.desk ?? { mode: 'theme', color: '#3c3c3c' };
+      b.replaceChildren(h('i', { class: `desk-sw ${d.mode}`, style: { background: d.mode === 'color' ? d.color : '' } }), h('span', {}, d.mode === 'checker' ? 'Checkerboard' : d.mode === 'color' ? 'Color' : 'Theme'));
+    };
+    paint();
+    b.onclick = (e) => {
+      e.stopPropagation();
+      const d = PREFS.desk ?? { mode: 'theme' as const, color: '#3c3c3c' };
+      const set = (mode: 'theme' | 'checker' | 'color', color = d.color) => { setPrefs({ desk: { mode, color } }); paint(); this.editor.requestRender(); };
+      const col = h('input', { type: 'color', value: d.color });
+      col.oninput = () => set('color', col.value);
+      const r = b.getBoundingClientRect();
+      this.host.showMenu(r.left, r.top - 120, [
+        { label: 'Theme gray', check: d.mode === 'theme', run: () => set('theme') },
+        { label: 'Checkerboard (Inkscape)', check: d.mode === 'checker', run: () => set('checker') },
+        { label: 'Color…', check: d.mode === 'color', run: () => { set('color'); col.click(); } },
+      ]);
+    };
+    return b;
   }
 
   /** Workspace flags: control bar, task bar, tool columns. */
@@ -460,6 +536,7 @@ export class App {
         const st = e.altKey ? 1 / ed.viewport.zoom : (e.shiftKey ? 10 : 1) * ed.options.nudge;
         const dx = e.key === 'ArrowLeft' ? -st : e.key === 'ArrowRight' ? st : 0, dy = e.key === 'ArrowUp' ? -st : e.key === 'ArrowDown' ? st : 0;
         for (const id of cmd.topLevelSelection(s)) cmd.translateWorld(s, id, dx, dy);
+        ed.lastTransform = [1, 0, 0, 1, dx, dy];
         s.emit('change'); s.commit('Move');
         return;
       }
@@ -475,9 +552,21 @@ export class App {
 
   private rotateBy(deg: number) {
     const s = this.store, ids = cmd.topLevelSelection(s);
+    if (ids[0]) { const w0 = s.worldMatrix(ids[0]); queueMicrotask(() => { if (s.get(ids[0])) this.editor.lastTransform = multiply(s.worldMatrix(ids[0]), invert(w0)); }); }
     if (ids.length === 1) s.update(ids[0], { transform: { rotation: s.get(ids[0])!.transform.rotation + deg } }, true);
     else { const b = selectionBounds(s, ids)!; const R = about(rotate(deg), { x: b.x + b.w / 2, y: b.y + b.h / 2 }); for (const id of ids) s.setWorldMatrix(id, multiply(R, s.worldMatrix(id))); }
     s.emit('change'); s.commit('Rotate');
+  }
+
+  /** Inkscape Ctrl+Alt+D: duplicate the selection and apply the last transform to the copies again. */
+  private repeatTransform() {
+    const s = this.store, M = this.editor.lastTransform;
+    if (!M) return;
+    const ids = cmd.byPaintOrder(s, cmd.topLevelSelection(s)).map((id) => cmd.cloneSubtree(s, id, s.get(id)!.parent, cmd.indexInParent(s, id) + 1));
+    applyWorld(this.editor, ids, M, false);
+    for (const id of ids) cmd.normalizeScale(s, id);
+    s.setSelection(ids.filter((id) => s.get(id)));
+    s.commit('Duplicate and transform');
   }
 
   private growBy(px: number) {
@@ -680,7 +769,7 @@ export class App {
 
   private offsetPrompt() {
     const v = prompt('Offset distance in px (negative to inset)', '2');
-    const d = v ? parseFloat(v) : NaN;
+    const d = v ? evalMath(v) ?? NaN : NaN;
     if (!Number.isNaN(d) && d !== 0) cmd.offsetSelection(this.store, d);
   }
 

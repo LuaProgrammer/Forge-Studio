@@ -6,6 +6,7 @@ import { topLevelSelection, translateWorld } from '../core/commands';
 import { paintPreview } from '../core/renderer/paint';
 import { SNAP_DEFAULTS, type SnapSettings } from '../core/snapping/snapper';
 import { h, svgIcon } from './dom';
+import { evalMath } from './mathfield';
 import { ICONS, type IconName } from './icons';
 import { TOOL_META } from './toolbox';
 import { DEFAULT_SWATCHES } from './panels/color';
@@ -122,10 +123,10 @@ export class ControlBar extends Panel {
     };
     const grid = h('input', { type: 'number', min: '1', step: '1', value: String(st.gridSize), class: 'snap-num', title: 'Grid size (px)' });
     grid.onkeydown = (e) => e.stopPropagation();
-    grid.onchange = () => { st.gridSize = Math.max(1, +grid.value || 10); saveSnap(ed); ed.requestRender(); };
+    grid.onchange = () => { st.gridSize = Math.max(1, (evalMath(grid.value) ?? 0) || 10); saveSnap(ed); ed.requestRender(); };
     const tol = h('input', { type: 'number', min: '1', max: '30', step: '1', value: String(st.threshold), class: 'snap-num', title: 'Snap distance (screen px)' });
     tol.onkeydown = (e) => e.stopPropagation();
-    tol.onchange = () => { st.threshold = Math.max(1, Math.min(30, +tol.value || 6)); saveSnap(ed); };
+    tol.onchange = () => { st.threshold = Math.max(1, Math.min(30, (evalMath(tol.value) ?? 0) || 6)); saveSnap(ed); };
     const master = h('input', { type: 'checkbox' });
     master.checked = st.enabled;
     master.onchange = () => { st.enabled = master.checked; saveSnap(ed); this.rebuild(); };
@@ -186,8 +187,8 @@ export class ControlBar extends Panel {
     field.style.width = `${o.width}px`;
     const input = field.querySelector('input')!;
     const spin = h('div', { class: 'cb-spin' },
-      h('button', { title: 'Up', onclick: () => { const v = Math.min(o.max ?? 1e9, +input.value + o.step); input.value = String(v); set(v, true); } }, '▴'),
-      h('button', { title: 'Down', onclick: () => { const v = Math.max(o.min ?? -1e9, +input.value - o.step); input.value = String(v); set(v, true); } }, '▾'));
+      h('button', { title: 'Up', onclick: () => { const v = Math.min(o.max ?? 1e9, (evalMath(input.value) ?? 0) + o.step); input.value = String(v); set(v, true); } }, '▴'),
+      h('button', { title: 'Down', onclick: () => { const v = Math.max(o.min ?? -1e9, (evalMath(input.value) ?? 0) - o.step); input.value = String(v); set(v, true); } }, '▾'));
     const drop = h('button', { class: 'cb-drop cb-pop-btn', title: `${o.title} presets` }, svgIcon(ICONS.chevronDown, 9));
     drop.onclick = () => {
       if (this.pop?.dataset.for === o.title) { this.closePop(); return; }

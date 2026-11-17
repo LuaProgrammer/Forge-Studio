@@ -21,6 +21,8 @@ export interface Prefs {
   snap?: Partial<SnapSettings>;
   /** Contextual task bar: pinned items in order, rows, and where it was dragged to. */
   taskbar?: TaskbarPrefs;
+  /** Canvas desk around the page: theme gray, Inkscape's checkerboard, or a color. */
+  desk?: { mode: 'theme' | 'checker' | 'color'; color: string };
   /** Size and background of the last new document. */
   lastDoc?: { width: number; height: number; background: { color: string; alpha: number } };
   toolsTwoColumns: boolean;

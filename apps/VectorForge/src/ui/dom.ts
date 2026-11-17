@@ -1,9 +1,12 @@
+import { mathInput } from './mathfield';
 type Child = Node | string | number | null | undefined | false;
 type Attrs = Record<string, unknown> & { class?: string; style?: string | Partial<CSSStyleDeclaration> };
 
 /** Tiny hyperscript helper: h('div', {class:'x', onclick}, children...) */
 export function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Attrs = {}, ...children: (Child | Child[])[]): HTMLElementTagNameMap[K] {
   const el = document.createElement(tag);
+  // Every number field takes math (see mathfield.ts); it is set up before the field's own listeners.
+  if (tag === 'input' && attrs.type === 'number') { const { type: _t, ...rest } = attrs; attrs = rest; mathInput(el as HTMLInputElement); }
   for (const [k, v] of Object.entries(attrs)) {
     if (v === undefined || v === null || v === false) continue;
     if (k === 'style' && typeof v === 'object') Object.assign(el.style, v);

@@ -4,6 +4,7 @@ import { topLevelSelection } from '../core/commands';
 import { paintPreview } from '../core/renderer/paint';
 import { h, svgIcon } from './dom';
 import { ICONS, type IconName } from './icons';
+import { evalMath, glideDrag, isPlainNumber } from './mathfield';
 
 type Binding = { el: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement; get: () => string | number | boolean };
 export const r2 = (v: number) => Math.round(v * 100) / 100;
@@ -44,22 +45,18 @@ export abstract class Panel {
     if (o.min !== undefined) input.min = String(o.min);
     if (o.max !== undefined) input.max = String(o.max);
     const clampv = (v: number) => Math.min(o.max ?? Infinity, Math.max(o.min ?? -Infinity, v));
-    input.addEventListener('input', () => { const v = parseFloat(input.value); if (!Number.isNaN(v)) set(clampv(v), false); });
-    input.addEventListener('change', () => { const v = parseFloat(input.value); if (!Number.isNaN(v)) set(clampv(v), true); });
+    input.addEventListener('input', () => { if (!isPlainNumber(input.value)) return; const v = parseFloat(input.value); if (!Number.isNaN(v)) set(clampv(v), false); });
+    input.addEventListener('change', () => { const v = evalMath(input.value); if (v !== null) { input.value = String(r2(clampv(v))); set(clampv(v), true); } });
     input.addEventListener('keydown', (e) => {
       e.stopPropagation();
       if (e.key === 'Enter') input.blur();
-      if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); const v = clampv(r2((parseFloat(input.value) || 0) + (e.key === 'ArrowUp' ? 1 : -1) * (o.step ?? 1) * (e.shiftKey ? 10 : 1))); input.value = String(v); set(v, true); }
     });
     const lab = h('label', { class: 'scrub', title: `${o.title ?? label} — drag to change` }, o.icon ? svgIcon(ICONS[o.icon], 12) : label);
+    // Drag the label to scrub: Shift glides, Ctrl is coarse, the pointer is locked so the screen edge never stops it.
     lab.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      lab.setPointerCapture(e.pointerId);
+      if (e.button !== 0) return;
       let v = get();
-      const mv = (ev: PointerEvent) => { v = clampv(v + ev.movementX * (o.step ?? 1) * (ev.shiftKey ? 10 : 1)); set(r2(v), false); input.value = String(r2(v)); };
-      const up = () => { lab.removeEventListener('pointermove', mv); lab.removeEventListener('pointerup', up); set(r2(v), true); };
-      lab.addEventListener('pointermove', mv);
-      lab.addEventListener('pointerup', up);
+      glideDrag(lab, e, (dx) => { v = clampv(v + dx * (o.step ?? 1) * 0.5); set(r2(v), false); input.value = String(r2(v)); }, () => set(r2(v), true));
     });
     this.bindings.push({ el: input, get: () => r2(get()) });
     return h('div', { class: 'field' }, lab, input, o.suffix ? h('span', { class: 'suffix' }, o.suffix) : null);
@@ -69,7 +66,7 @@ export abstract class Panel {
     const box = h('input', { type: 'number', min: String(min), step: String(step), value: String(r2(get())) });
     range.addEventListener('input', () => { set(+range.value, false); box.value = range.value; });
     range.addEventListener('change', () => set(+range.value, true));
-    box.addEventListener('change', () => { const v = parseFloat(box.value); if (!Number.isNaN(v)) set(v, true); });
+    box.addEventListener('change', () => { const v = evalMath(box.value); if (v !== null) set(v, true); });
     box.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') box.blur(); });
     this.bindings.push({ el: range, get: () => get() }, { el: box, get: () => r2(get()) });
     return h('div', { class: 'slider-row' }, h('label', {}, label), range, h('div', { class: 'num-suffix' }, box, suffix ? h('span', {}, suffix) : null));

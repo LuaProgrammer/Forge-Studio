@@ -49,9 +49,9 @@ class Writer {
     if (s.opacity < 1) a.push(`opacity="${n6(s.opacity)}"`);
     const css: string[] = [];
     if (s.blendMode !== 'normal') css.push(`mix-blend-mode:${s.blendMode}`);
-    if (s.blur > 0) {
+    if (s.blur > 0 || (s.blurY ?? 0) > 0) {
       const id = `vfb${++this.gid}`;
-      this.defs.push(`<filter id="${id}" x="-50%" y="-50%" width="200%" height="200%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="${n6(s.blur)}"/></filter>`);
+      this.defs.push(`<filter id="${id}" x="-50%" y="-50%" width="200%" height="200%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="${s.blurY !== undefined && s.blurY !== s.blur ? `${n6(s.blur)} ${n6(s.blurY)}` : n6(s.blur)}"/></filter>`);
       a.push(`filter="url(#${id})"`);
     }
     if (css.length) a.push(`style="${css.join(';')}"`);
@@ -67,6 +67,12 @@ class Writer {
     switch (n.type) {
       case 'layer': case 'group': {
         const mode = n.type === 'layer' && this.opts.inkscape !== false ? ' inkscape:groupmode="layer"' : '';
+        if (n.type === 'group' && n.clip && n.children.length > 1) {
+          // Clip / mask: the last child goes into <clipPath>/<mask> (in the group's own space), the rest stays in the group.
+          const cid = `vf${n.clip}${++this.gid}`, src = n.children[n.children.length - 1];
+          this.defs.push(n.clip === 'clip' ? `<clipPath id="${cid}" clipPathUnits="userSpaceOnUse">${this.node(src)}</clipPath>` : `<mask id="${cid}" maskUnits="userSpaceOnUse" x="-100000" y="-100000" width="200000" height="200000">${this.node(src)}</mask>`);
+          return `<g ${common}${t} ${this.style(n.style, false)}><g ${n.clip === 'clip' ? 'clip-path' : 'mask'}="url(#${cid})">${n.children.slice(0, -1).map((c) => this.node(c)).join('')}</g></g>`;
+        }
         return `<g ${common}${mode}${t} ${this.style(n.style, false)}>${n.children.map((c) => this.node(c)).join('')}</g>`;
       }
       case 'rect': {
@@ -78,6 +84,8 @@ class Writer {
         return `<ellipse ${common}${t} cx="${n6(n.w / 2)}" cy="${n6(n.h / 2)}" rx="${n6(n.w / 2)}" ry="${n6(n.h / 2)}" ${this.style(n.style, true)}/>`;
       case 'path': case 'star':
         return `<path ${common}${t}${n.type === 'star' ? ` data-vf-star="${n.points},${n.star ? 1 : 0}"` : ''} d="${pathToSVG(nodeGeometry(this.store, id) ?? [])}" ${this.style(n.style, true)}/>`;
+      case 'offset':
+        return `<path ${common}${t} data-vf-offset="${n6(n.distance)}"${n.source ? ` data-vf-offset-source="${esc(n.source)}"` : ''} d="${pathToSVG(nodeGeometry(this.store, id) ?? [])}" ${this.style(n.style, true, true)}/>`;
       case 'boolean':
         return `<path ${common}${t} data-vf-boolean="${n.op}" d="${pathToSVG(nodeGeometry(this.store, id) ?? [])}" ${this.style(n.style, true, true)}/>`;
       case 'radial': {

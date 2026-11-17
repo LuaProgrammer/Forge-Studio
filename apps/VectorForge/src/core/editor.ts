@@ -1,4 +1,4 @@
-import type { Rect, Vec } from './math/matrix';
+import type { Mat, Rect, Vec } from './math/matrix';
 import type { Widget } from './tools/corner-widgets';
 import { Store } from './model/store';
 import { Viewport } from './viewport';
@@ -79,8 +79,10 @@ export class Editor {
   /** Multi-selection pivot (world). Reset when the selection changes. */
   selectionPivot: Vec | null = null;
   outlineMode = false;
+  /** The last transform applied to a selection, in world space (Inkscape's Duplicate and Transform repeats it). */
+  lastTransform: Mat | null = null;
   /** Style for newly drawn objects (the Fill/Stroke widget when nothing is selected). */
-  currentStyle: Style = defaultStyle({ fill: solid('#4c8dff'), stroke: none(), strokeWidth: 1 });
+  currentStyle: Style = defaultStyle({ fill: solid('#ffffff'), stroke: solid('#000000'), strokeWidth: 1 });
   /** Which of Fill/Stroke the swatches and color panels edit (Illustrator's front swatch). */
   paintTarget: 'fill' | 'stroke' = 'fill';
   options: ToolOptions = { pencilSmooth: 50, polygonSides: 6, starPoints: 5, starRatio: 0.5, roundRadius: 12, spiralTurns: 3, spiralDecay: 80, eraserSize: 12, arcConcave: false, arcClosed: false, nudge: 2 };
@@ -146,15 +148,21 @@ export class Editor {
     const s = this.store;
     const tol = 4 / this.viewport.zoom;
     const units: string[] = [];
-    const walk = (ids: string[]) => {
+    const walk = (ids: string[], clipped: boolean) => {
       for (const id of ids) {
         const n = s.get(id);
         if (!n || !n.visible || n.locked) continue;
-        if (n.type === 'layer' || n.type === 'group') walk(n.children);
+        // A clipped/masked group: only its art (not the clip object), and only inside the clip's box.
+        if (n.type === 'group' && n.clip && n.children.length > 1) {
+          const cb = worldBounds(s, n.children[n.children.length - 1]);
+          if (cb && world.x >= cb.x - tol && world.x <= cb.x + cb.w + tol && world.y >= cb.y - tol && world.y <= cb.y + cb.h + tol) walk(n.children.slice(0, -1), true);
+          continue;
+        }
+        if (n.type === 'layer' || n.type === 'group') walk(n.children, clipped);
         else units.push(id);
       }
     };
-    walk(s.doc.root);
+    walk(s.doc.root, false);
     for (let i = units.length - 1; i >= 0; i--) {
       const id = units[i];
       if (filter && !filter(id)) continue;
@@ -193,12 +201,16 @@ export class Editor {
     const out: string[] = [];
     const scopeChildren = s.scope ? s.childrenOf(s.scope) : null;
     if (scopeChildren) return scopeChildren.filter((id) => s.isVisible(id) && !s.isLocked(id));
-    for (const id of s.doc.root) {
-      const n = s.get(id) as VNode;
-      if (!n.visible || n.locked) continue;
-      if (n.type === 'layer') out.push(...n.children.filter((c) => s.get(c)?.visible && !s.get(c)?.locked));
-      else out.push(id);
-    }
+    // Layers (and sublayers) are not selectable themselves: their contents are.
+    const walk = (ids: string[]) => {
+      for (const id of ids) {
+        const n = s.get(id) as VNode;
+        if (!n || !n.visible || n.locked) continue;
+        if (n.type === 'layer') walk(n.children);
+        else out.push(id);
+      }
+    };
+    walk(s.doc.root);
     return out;
   }
 }

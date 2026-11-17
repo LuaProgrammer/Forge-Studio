@@ -36,6 +36,8 @@ export interface Style {
   opacity: number;
   blendMode: BlendMode;
   blur: number;
+  /** Vertical blur when it differs from the horizontal one (Inkscape's directional blur). */
+  blurY?: number;
 }
 
 export interface NineSlice { enabled: boolean; left: number; top: number; right: number; bottom: number }
@@ -68,7 +70,8 @@ interface Base {
 }
 
 export interface LayerNode extends Base { type: 'layer'; children: string[]; expanded?: boolean }
-export interface GroupNode extends Base { type: 'group'; children: string[]; expanded?: boolean }
+/** A group; with `clip` its last (topmost) child clips or masks the others (Inkscape's Object › Clip / Mask). */
+export interface GroupNode extends Base { type: 'group'; children: string[]; expanded?: boolean; clip?: 'clip' | 'mask' }
 export interface PathNode extends Base { type: 'path'; d: PathData }
 export interface RectNode extends Base { type: 'rect'; w: number; h: number; radius: [number, number, number, number]; cornerStyle?: CornerStyle }
 /** Live polygon / star (Illustrator live shape). Centered on the local origin. */
@@ -82,7 +85,12 @@ export interface TextNode extends Base {
 export interface BooleanNode extends Base { type: 'boolean'; op: BooleanOp; children: string[]; expanded?: boolean }
 export interface RadialNode extends Base { type: 'radial'; params: RadialParams; children: string[]; expanded?: boolean }
 
-export type VNode = LayerNode | GroupNode | PathNode | RectNode | StarNode | EllipseNode | ImageNode | TextNode | BooleanNode | RadialNode;
+/**
+ * Inkscape's Dynamic Offset (source = its own outline `d`) and Linked Offset (source = another object, `d` keeps the
+ * last known outline as a fallback): the shape grown or shrunk by `distance`, recomputed live.
+ */
+export interface OffsetNode extends Base { type: 'offset'; d: PathData; distance: number; source?: string }
+export type VNode = LayerNode | GroupNode | PathNode | RectNode | StarNode | EllipseNode | ImageNode | TextNode | BooleanNode | RadialNode | OffsetNode;
 export type NodeType = VNode['type'];
 export type ContainerNode = LayerNode | GroupNode | BooleanNode | RadialNode;
 

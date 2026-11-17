@@ -110,7 +110,7 @@ const tbar = await W(() => { const t = document.querySelector('.taskbar'); retur
 check('Task bar shows under the selection', tbar.shown && tbar.items === 11, JSON.stringify(tbar));
 await W(() => document.querySelector('.tb-item[title^="Union"]').click());
 await wait();
-check('Task bar Union', (await types())[0] === 'boolean');
+check('Task bar Union', (await types()).join() === 'path');
 await key('z', ['Control']);
 await W(() => document.querySelector('.tb-more').click());
 await W(() => [...document.querySelectorAll('.ctx-menu .menu-item')].find((b) => b.textContent === 'Two rows').click());

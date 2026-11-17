@@ -1,7 +1,7 @@
 import { multiply, transformRect, transformToMatrix, type Mat } from '../math/matrix';
 import type { Store } from '../model/store';
 import type { BlendMode, TextNode, VNode } from '../model/types';
-import { fontString, localBounds, nodeGeometry, radialInstances, textLayout } from '../geometry/compute';
+import { fontString, geomKey, localBounds, nodeGeometry, radialInstances, textLayout } from '../geometry/compute';
 import { toPath2D, tracePath } from '../geometry/path';
 import { paintStyle } from './paint';
 
@@ -23,7 +23,7 @@ export interface DrawOptions {
 
 /** Scene renderer: draws the document tree with Canvas 2D using cached Path2D objects. */
 export class Renderer {
-  private paths = new Map<string, { rev: number; p: Path2D }>();
+  private paths = new Map<string, { rev: string | number; p: Path2D }>();
   private images = new Map<string, HTMLImageElement>();
 
   constructor(private store: Store, private onAsync: () => void = () => {}) {}
@@ -48,12 +48,13 @@ export class Renderer {
   path2D(id: string): Path2D | null {
     const n = this.store.get(id);
     if (!n) return null;
+    const key = geomKey(this.store, id);
     const hit = this.paths.get(id);
-    if (hit && hit.rev === n.rev) return hit.p;
+    if (hit && hit.rev === key) return hit.p;
     const d = nodeGeometry(this.store, id);
     if (!d) return null;
     const p = toPath2D(d);
-    this.paths.set(id, { rev: n.rev, p });
+    this.paths.set(id, { rev: key, p });
     return p;
   }
 
@@ -81,7 +82,7 @@ export class Renderer {
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.globalAlpha *= st.opacity;
       ctx.globalCompositeOperation = BLEND[st.blendMode] ?? 'source-over';
-      if (st.blur > 0) ctx.filter = `blur(${st.blur * Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2]))}px)`;
+      if (st.blur > 0 || (st.blurY ?? 0) > 0) ctx.filter = blurFilter(st, Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])));
       ctx.drawImage(layer, 0, 0);
       ctx.restore();
       return;
@@ -90,7 +91,7 @@ export class Renderer {
     if (inc && !opts.outlineMode) {
       ctx.globalAlpha *= st.opacity;
       if (st.blendMode !== 'normal') ctx.globalCompositeOperation = BLEND[st.blendMode];
-      if (st.blur > 0 && n.type !== 'group' && n.type !== 'layer') ctx.filter = `blur(${st.blur * Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2]))}px)`;
+      if ((st.blur > 0 || (st.blurY ?? 0) > 0) && n.type !== 'group' && n.type !== 'layer') ctx.filter = blurFilter(st, Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])));
     }
     this.drawContents(ctx, n, m, opts, inc);
     ctx.restore();
@@ -104,6 +105,7 @@ export class Renderer {
   private drawContents(ctx: Ctx, n: VNode, m: Mat, opts: DrawOptions, inc: boolean) {
     switch (n.type) {
       case 'layer': case 'group':
+        if (n.type === 'group' && n.clip && n.children.length > 1 && !opts.outlineMode) { this.drawClipped(ctx, n, m, opts, inc); return; }
         for (const c of n.children) this.drawNode(ctx, c, m, opts, inc);
         return;
       case 'radial':
@@ -113,7 +115,7 @@ export class Renderer {
         }
         if (inc) this.drawShape(ctx, n, m, opts);
         return;
-      case 'path': case 'rect': case 'star': case 'ellipse': case 'boolean':
+      case 'path': case 'rect': case 'star': case 'ellipse': case 'boolean': case 'offset':
         if (inc) this.drawShape(ctx, n, m, opts);
         return;
       case 'image': {
@@ -134,6 +136,49 @@ export class Renderer {
         if (inc) this.drawText(ctx, n, m, opts);
         return;
     }
+  }
+
+  /** Device-space outline of a subtree (clip sources): every shape leaf, images and text by their boxes. */
+  private regionPath(id: string, m: Mat, out = new Path2D()): Path2D {
+    const n = this.store.get(id);
+    if (!n || !n.visible) return out;
+    const mm = multiply(m, transformToMatrix(n.transform));
+    const dm = new DOMMatrix([mm[0], mm[1], mm[2], mm[3], mm[4], mm[5]]);
+    if (n.type === 'group' || n.type === 'layer') { for (const c of n.children) this.regionPath(c, mm, out); return out; }
+    const p = this.path2D(id);
+    if (p) out.addPath(p, dm);
+    else { const b = localBounds(this.store, id); if (b) { const r = new Path2D(); r.rect(b.x, b.y, b.w, b.h); out.addPath(r, dm); } }
+    return out;
+  }
+
+  /** Inkscape clip / mask: the last child clips (by its outline) or masks (by its luminance) the others. */
+  private drawClipped(ctx: Ctx, n: Extract<VNode, { type: 'group' }>, m: Mat, opts: DrawOptions, inc: boolean) {
+    const src = n.children[n.children.length - 1], rest = n.children.slice(0, -1);
+    if (n.clip === 'clip') {
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clip(this.regionPath(src, m), 'nonzero');
+      for (const c of rest) this.drawNode(ctx, c, m, opts, inc);
+      ctx.restore();
+      return;
+    }
+    // Mask: draw the art and the mask on layers, turn the mask's luminance into alpha, keep the art where it's light.
+    const W = ctx.canvas.width, H = ctx.canvas.height;
+    const mk = (): [HTMLCanvasElement | OffscreenCanvas, CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D] => {
+      if (typeof document !== 'undefined') { const c = document.createElement('canvas'); c.width = W; c.height = H; return [c, c.getContext('2d')!]; }
+      const c = new OffscreenCanvas(W, H); return [c, c.getContext('2d')!];
+    };
+    const [art, actx] = mk(), [mask, mctx] = mk();
+    for (const c of rest) this.drawNode(actx as Ctx, c, m, opts, inc);
+    this.drawNode(mctx as Ctx, src, m, { ...opts, hidden: new Set([...(opts.hidden ?? []), src]) }, true);
+    actx.setTransform(1, 0, 0, 1, 0, 0);
+    actx.globalCompositeOperation = 'destination-in';
+    actx.filter = lumFilter();
+    actx.drawImage(mask as CanvasImageSource, 0, 0);
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(art as CanvasImageSource, 0, 0);
+    ctx.restore();
   }
 
   private drawShape(ctx: Ctx, n: VNode, m: Mat, opts: DrawOptions) {
@@ -205,7 +250,7 @@ export class Renderer {
     ctx.setTransform(...m);
     // isPointInPath expects device coords — we use world coords with an identity-device mapping.
     switch (n.type) {
-      case 'path': case 'rect': case 'star': case 'ellipse': case 'boolean': case 'radial': {
+      case 'path': case 'rect': case 'star': case 'ellipse': case 'boolean': case 'offset': case 'radial': {
         if (n.type === 'radial' && n.params.mode === 'clone') {
           for (const inst of radialInstances(this.store, n)) for (const c of n.children) if (this.hitSubtree(ctx, c, multiply(m, inst), world, tolerance)) return true;
           return false;
@@ -243,3 +288,33 @@ export class Renderer {
 }
 
 export const textBaseline = (n: TextNode, line: number) => n.fontSize * n.lineHeight * line + n.fontSize * (0.8 + (n.lineHeight - 1) / 2);
+
+/** Canvas filter for a style's blur; a directional (X ≠ Y) blur goes through a small SVG filter in the page. */
+export function blurFilter(st: { blur: number; blurY?: number }, k: number): string {
+  const x = st.blur * k, y = (st.blurY ?? st.blur) * k;
+  if (Math.abs(x - y) < 1e-6 || typeof document === 'undefined') return `blur(${Math.max(x, y)}px)`;
+  const id = `vfblur-${x.toFixed(2)}-${y.toFixed(2)}`.replace(/\./g, '_');
+  if (!document.getElementById(id)) {
+    let host: Element | null = document.getElementById('vf-filters');
+    if (!host) {
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.id = 'vf-filters'; svg.setAttribute('width', '0'); svg.setAttribute('height', '0');
+      svg.setAttribute('style', 'position:absolute;width:0;height:0;overflow:hidden');
+      document.body.append(svg);
+      host = svg;
+    }
+    if (host.children.length > 300) host.replaceChildren();
+    host.insertAdjacentHTML('beforeend', `<filter id="${id}" x="-50%" y="-50%" width="200%" height="200%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="${x.toFixed(3)} ${y.toFixed(3)}"/></filter>`);
+  }
+  return `url(#${id})`;
+}
+
+/** SVG filter turning luminance into alpha (for masks). */
+function lumFilter(): string {
+  if (typeof document === 'undefined') return 'none';
+  if (!document.getElementById('vf-lum2alpha')) {
+    blurFilter({ blur: 1, blurY: 2 }, 1); // makes sure the hidden <svg id="vf-filters"> exists
+    document.getElementById('vf-filters')!.insertAdjacentHTML('beforeend', '<filter id="vf-lum2alpha" color-interpolation-filters="sRGB" x="0" y="0" width="100%" height="100%"><feColorMatrix type="luminanceToAlpha"/></filter>');
+  }
+  return 'url(#vf-lum2alpha)';
+}

@@ -3,6 +3,9 @@ import { localBounds } from '../core/geometry/compute';
 import { deleteProject, listProjects, type ProjectEntry } from '../io/project';
 import { h, svgIcon } from './dom';
 import { ICONS } from './icons';
+import { evalMath } from './mathfield';
+/** A number field's value, math included. */
+const nv = (i: HTMLInputElement) => evalMath(i.value) ?? NaN;
 import { keysFor, type Keymap } from './keymap';
 import { PREFS } from './prefs';
 
@@ -104,27 +107,27 @@ function field(label: string, value: string | number, opts: Record<string, strin
 export function numericTransformDialog(kind: 'rotate' | 'reflect' | 'scale' | 'shear', run: (v: Record<string, number | string>, copy: boolean) => void) {
   const rows: HTMLElement[] = [];
   const get: Record<string, () => number | string> = {};
-  if (kind === 'rotate') { const f = field('Angle (°)', 90); rows.push(f.row); get.angle = () => +f.inp.value; }
+  if (kind === 'rotate') { const f = field('Angle (°)', 90); rows.push(f.row); get.angle = () => nv(f.inp); }
   if (kind === 'scale') {
     const u = field('Uniform (%)', 100), x = field('Horizontal (%)', 100), y = field('Vertical (%)', 100);
     const uni = h('input', { type: 'checkbox' }); uni.checked = true;
     const sync = () => { x.row.style.display = y.row.style.display = uni.checked ? 'none' : ''; u.row.style.display = uni.checked ? '' : 'none'; };
     uni.onchange = sync; sync();
     rows.push(h('label', { class: 'check' }, uni, h('span', {}, 'Uniform')), u.row, x.row, y.row);
-    get.sx = () => (uni.checked ? +u.inp.value : +x.inp.value); get.sy = () => (uni.checked ? +u.inp.value : +y.inp.value);
+    get.sx = () => (uni.checked ? nv(u.inp) : nv(x.inp)); get.sy = () => (uni.checked ? nv(u.inp) : nv(y.inp));
   }
   if (kind === 'reflect') {
     const sel = h('select', {}, h('option', { value: 'h' }, 'Horizontal axis'), h('option', { value: 'v' }, 'Vertical axis'), h('option', { value: 'a' }, 'Angle'));
     const a = field('Angle (°)', 45);
     sel.onchange = () => { a.row.style.display = sel.value === 'a' ? '' : 'none'; }; sel.onchange(new Event('change'));
     rows.push(h('div', { class: 'prow' }, h('label', {}, 'Axis'), sel), a.row);
-    get.axis = () => (sel.value === 'a' ? +a.inp.value : sel.value);
+    get.axis = () => (sel.value === 'a' ? nv(a.inp) : sel.value);
   }
   if (kind === 'shear') {
     const a = field('Shear angle (°)', 15);
     const sel = h('select', {}, h('option', { value: 'h' }, 'Horizontal'), h('option', { value: 'v' }, 'Vertical'));
     rows.push(a.row, h('div', { class: 'prow' }, h('label', {}, 'Axis'), sel));
-    get.shear = () => +a.inp.value; get.shearAxis = () => sel.value;
+    get.shear = () => nv(a.inp); get.shearAxis = () => sel.value;
   }
   const values = () => Object.fromEntries(Object.entries(get).map(([k, f]) => [k, f()]));
   const close = modal(kind[0].toUpperCase() + kind.slice(1), h('div', { class: 'form' }, ...rows,
@@ -138,14 +141,14 @@ export function cornerDialog(r: number, style: string, apply: (r: number, style:
   const sel = h('select', {}, h('option', { value: 'round' }, 'Round'), h('option', { value: 'inverted' }, 'Inverted round'), h('option', { value: 'chamfer' }, 'Chamfer'));
   sel.value = style;
   const close = modal('Corners', h('div', { class: 'form' }, h('div', { class: 'prow' }, h('label', {}, 'Corner'), sel), f.row,
-    h('div', { class: 'row end' }, h('button', { class: 'btn primary', onclick: () => { apply(Math.max(0, +f.inp.value || 0), sel.value as 'round'); close(); } }, 'OK'))));
+    h('div', { class: 'row end' }, h('button', { class: 'btn primary', onclick: () => { apply(Math.max(0, nv(f.inp) || 0), sel.value as 'round'); close(); } }, 'OK'))));
   setTimeout(() => f.inp.select(), 30);
 }
 
 /** Click (without dragging) with a shape tool: exact size. */
 export function sizeDialog(title: string, done: (w: number, h: number) => void) {
   const w = field('Width (px)', 100, { min: '0.01' }), hh = field('Height (px)', 100, { min: '0.01' });
-  const ok = () => { done(Math.max(0.01, +w.inp.value || 100), Math.max(0.01, +hh.inp.value || 100)); close(); };
+  const ok = () => { done(Math.max(0.01, nv(w.inp) || 100), Math.max(0.01, nv(hh.inp) || 100)); close(); };
   [w.inp, hh.inp].forEach((i) => i.addEventListener('keydown', (e) => { if (e.key === 'Enter') ok(); }));
   const close = modal(title, h('div', { class: 'form' }, w.row, hh.row, h('div', { class: 'row end' }, h('button', { class: 'btn primary', onclick: ok }, 'OK'))));
   setTimeout(() => w.inp.select(), 30);
@@ -175,7 +178,7 @@ function sizeRows(spec: DocSpec) {
   const w = field('Width (px)', spec.width, { min: '1' }), hh = field('Height (px)', spec.height, { min: '1' });
   const orient = h('div', { class: 'seg' });
   const paintOrient = () => {
-    const land = +w.inp.value >= +hh.inp.value;
+    const land = nv(w.inp) >= nv(hh.inp);
     orient.replaceChildren(
       h('button', { class: `icon-btn${!land ? ' active' : ''}`, title: 'Portrait', onclick: () => { if (land) swap(); } }, h('i', { class: 'orient p' })),
       h('button', { class: `icon-btn${land ? ' active' : ''}`, title: 'Landscape', onclick: () => { if (!land) swap(); } }, h('i', { class: 'orient l' })));
@@ -196,7 +199,7 @@ function sizeRows(spec: DocSpec) {
   ];
   const read = (): DocSpec => ({
     name: name.value.trim() || 'Untitled',
-    width: Math.max(1, Math.round(+w.inp.value || spec.width)), height: Math.max(1, Math.round(+hh.inp.value || spec.height)),
+    width: Math.max(1, Math.round(nv(w.inp) || spec.width)), height: Math.max(1, Math.round(nv(hh.inp) || spec.height)),
     background: bg.value === 'none' ? { color: '#ffffff', alpha: 0 } : { color: bg.value === 'white' ? '#ffffff' : col.value, alpha: 1 },
   });
   const setSize = (W: number, H: number) => { w.inp.value = String(W); hh.inp.value = String(H); paintOrient(); };

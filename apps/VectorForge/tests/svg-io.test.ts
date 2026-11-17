@@ -93,7 +93,7 @@ describe('document commands', () => {
     b.transform.x = 50; b.transform.y = 50;
     s.insert(a, layer); s.insert(b, layer);
     s.setSelection([a.id, b.id]);
-    createBoolean(s, 'subtract');
+    createBoolean(s, 'subtract', true);
     const boolId = s.selection[0];
     expect(s.get(boolId)!.type).toBe('boolean');
     const wb = worldBounds(s, boolId)!;
