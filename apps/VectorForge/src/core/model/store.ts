@@ -252,6 +252,8 @@ export class Store {
   /** Discard uncommitted changes (e.g. cancel a drag with Escape). */
   revert() { this.restore(this.baseline); }
   canUndo() { return this.past.length > 0; }
+  undoCount() { return this.past.length; }
+  redoCount() { return this.future.length; }
   canRedo() { return this.future.length > 0; }
   undo() {
     const s = this.past.pop();

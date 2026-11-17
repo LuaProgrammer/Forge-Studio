@@ -74,6 +74,19 @@ class Writer {
     const tm = matrixToSVG(m ?? transformToMatrix(n.transform));
     const t = tm ? ` transform="${tm}"` : '';
     const common = `id="${esc(n.id)}"${this.opts.inkscape !== false ? ` inkscape:label="${esc(n.name)}"` : ''}${n.visible ? '' : ' display="none"'}${n.locked && this.opts.inkscape !== false ? ' sodipodi:insensitive="true"' : ''}`;
+    // Inside / outside strokes: the fill, then the stroke twice as wide, clipped to the shape (inside) or masked off it.
+    const al = n.style.strokeAlign;
+    if (al && al !== 'center' && n.style.stroke.type !== 'none' && ['rect', 'ellipse', 'star', 'path', 'offset', 'boolean'].includes(n.type)) {
+      const g = nodeGeometry(this.store, id) ?? [];
+      if (g.length && g.every((sp) => sp.closed)) {
+        const d = pathToSVG(g), cid = `vfsa${++this.gid}`;
+        this.defs.push(al === 'inside' ? `<clipPath id="${cid}" clipPathUnits="userSpaceOnUse"><path d="${d}"/></clipPath>`
+          : `<mask id="${cid}" maskUnits="userSpaceOnUse" x="-100000" y="-100000" width="200000" height="200000"><rect x="-100000" y="-100000" width="200000" height="200000" fill="#fff"/><path d="${d}" fill="#000"/></mask>`);
+        const fillOnly = this.style({ ...n.style, stroke: { type: 'none' }, opacity: 1, markerStart: undefined, markerMid: undefined, markerEnd: undefined }, true);
+        const strokeOnly = this.style({ ...n.style, fill: { type: 'none' }, strokeWidth: n.style.strokeWidth * 2, opacity: 1, blur: 0 }, true);
+        return `<g ${common}${t}${n.style.opacity < 1 ? ` opacity="${n6(n.style.opacity)}"` : ''} data-vf-stroke="${al}"><path d="${d}" ${fillOnly}/><path d="${d}" ${strokeOnly} ${al === 'inside' ? 'clip-path' : 'mask'}="url(#${cid})"/></g>`;
+      }
+    }
     // Path effects: the result, as a plain path.
     if (n.effects?.some((e) => e.on) && (n.type === 'rect' || n.type === 'ellipse' || n.type === 'star' || n.type === 'path' || n.type === 'offset' || n.type === 'boolean')) return `<path ${common}${t} data-vf-effects="${n.effects.filter((e) => e.on).map((e) => e.kind).join(' ')}" d="${pathToSVG(nodeGeometry(this.store, id) ?? [])}" ${this.style(n.style, true)}/>`;
     switch (n.type) {

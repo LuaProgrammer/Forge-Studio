@@ -21,6 +21,9 @@ export interface Layout {
   /** Control bar: under the menu bar (default), at the bottom, or floating at controlPos. */
   controlAt?: 'top' | 'bottom' | 'float';
   controlPos?: { x: number; y: number };
+  /** Commands bar: its own movable bar, top (default), bottom or floating. */
+  commandsAt?: 'top' | 'bottom' | 'float';
+  commandsPos?: { x: number; y: number };
   strip: string[];
   open: string[];
   floats: Floating[];

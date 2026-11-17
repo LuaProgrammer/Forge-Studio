@@ -53,6 +53,7 @@ self.addEventListener('fetch', (e) => {
 
 export default defineConfig({
   base: './',
+  define: { __APP_VERSION__: JSON.stringify(process.env.npm_package_version ?? '0.2.0') },
   plugins: [serviceWorkerPlugin()],
   build: {
     target: 'es2022',

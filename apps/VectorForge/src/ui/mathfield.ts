@@ -51,6 +51,37 @@ export function mathInput(input: HTMLInputElement) {
     if (v !== null) input.value = String(Math.round(v * 1e4) / 1e4);
   };
   input.addEventListener('change', fix);
+  // Drag across the box to change the value (every number box in the app, also the task bar's): one step per pixel,
+  // Shift finer, Ctrl coarser, gliding past the screen edge. A click without dragging edits it as text.
+  input.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || document.activeElement === input || input.disabled || input.readOnly) return;
+    e.preventDefault();
+    const x0 = e.clientX, y0 = e.clientY;
+    let started = false;
+    const st = parseFloat(input.getAttribute('step') ?? '1') || 1;
+    const lo = parseFloat(input.min), hi = parseFloat(input.max);
+    let v = evalMath(input.value) ?? 0;
+    const pre = (ev: PointerEvent) => {
+      if (started || Math.abs(ev.clientX - x0) + Math.abs(ev.clientY - y0) < 3) return;
+      started = true;
+      window.removeEventListener('pointermove', pre, true);
+      window.removeEventListener('pointerup', click, true);
+      glideDrag(input, ev, (dx) => {
+        v += dx * st;
+        if (!Number.isNaN(lo)) v = Math.max(lo, v);
+        if (!Number.isNaN(hi)) v = Math.min(hi, v);
+        input.value = String(Math.round(v * 1e4) / 1e4);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      }, () => input.dispatchEvent(new Event('change', { bubbles: true })));
+    };
+    const click = () => {
+      window.removeEventListener('pointermove', pre, true);
+      window.removeEventListener('pointerup', click, true);
+      if (!started) { input.focus(); input.select(); }
+    };
+    window.addEventListener('pointermove', pre, true);
+    window.addEventListener('pointerup', click, true);
+  });
   // Mouse wheel over the focused box: one step per notch (Shift ×10, Ctrl ×0.1), like SurfacePaint.
   input.addEventListener('wheel', (e) => {
     if (document.activeElement !== input || input.disabled || input.readOnly) return;

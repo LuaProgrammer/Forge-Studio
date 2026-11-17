@@ -44,6 +44,8 @@ export interface Style {
   markerMid?: import('../geometry/markers').MarkerKind;
   markerEnd?: import('../geometry/markers').MarkerKind;
   markerScale?: number;
+  /** Where the stroke sits on a closed outline: centered (SVG), inside or outside (Illustrator). Open paths stay centered. */
+  strokeAlign?: 'center' | 'inside' | 'outside';
 }
 
 export interface NineSlice { enabled: boolean; left: number; top: number; right: number; bottom: number }

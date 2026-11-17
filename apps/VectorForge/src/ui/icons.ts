@@ -245,6 +245,10 @@ export const ICONS = {
   swap: P_('M5 4.5h9.5a4.5 4.5 0 0 1 4.5 4.5v5.5h2.5L17.8 19l-3.7-4.5h2.5V9a2.1 2.1 0 0 0-2.1-2.1H5Z') + P_(pg(2.5, 5.7, 7, 1.8, 7, 9.6), SOFT),
   none: P_(ci(12, 12, 9) + ci(12, 12, 6.8), EO) + P_(rotRect(12, 12, -45, -9, -1.1, 18, 2.2)),
   edit: P_(rotRect(12, 12, -45, -7, -2.6, 13, 5.2)) + P_(pg(3, 21, 4.2, 15.8, 8.2, 19.8), SOFT) + P_(rotRect(12, 12, -45, 7.2, -2.6, 3, 5.2), SOFT),
+  // Stroke alignment: the outline (dashed area = the shape) and the stroke centered, inside or outside it.
+  alignStrokeC: P_(rr(5, 5, 14, 14, 1), FAINT) + P_(rr(3.5, 3.5, 17, 17, 2) + rr(6.5, 6.5, 11, 11, 0.5), EO),
+  alignStrokeI: P_(rr(3, 3, 18, 18, 1.5), FAINT) + P_(rr(3, 3, 18, 18, 1.5) + rr(6.5, 6.5, 11, 11, 0.5), EO),
+  alignStrokeO: P_(rr(6.5, 6.5, 11, 11, 1), FAINT) + P_(rr(3, 3, 18, 18, 2) + rr(6.5, 6.5, 11, 11, 0.5), EO),
   capButt: P_(rr(2, 9, 12, 6, 0), SOFT) + P_(rr(14, 4, 2, 16, 1)) + P_(ci(14, 12, 1.6)),
   capRound: P_('M2 9h12a3 3 0 0 1 0 6H2Z', SOFT) + P_(rr(13.4, 4, 1.6, 16, 0.8)),
   capSquare: P_(rr(2, 9, 15, 6, 0), SOFT) + P_(rr(13.4, 4, 1.6, 16, 0.8)),

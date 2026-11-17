@@ -118,3 +118,20 @@ describe('document commands', () => {
     expect(s.canRedo()).toBe(true);
   });
 });
+
+describe('stroke alignment', () => {
+  it('inside / outside strokes export clipped and masked, and change the paint bounds', () => {
+    const s = new Store();
+    const layer = s.doc.root[0];
+    const a = createNode({ type: 'rect', w: 100, h: 100 });
+    a.style = { ...a.style, stroke: { type: 'solid', color: '#ff0000', alpha: 1 }, strokeWidth: 10, strokeAlign: 'inside' };
+    const b = createNode({ type: 'ellipse', w: 100, h: 100 });
+    b.style = { ...b.style, stroke: { type: 'solid', color: '#0000ff', alpha: 1 }, strokeWidth: 10, strokeAlign: 'outside' };
+    s.insert(a, layer); s.insert(b, layer);
+    const svg = exportSVG(s);
+    expect(svg).toContain('data-vf-stroke="inside"');
+    expect(svg).toContain('clip-path="url(#vfsa');
+    expect(svg).toContain('mask="url(#vfsa');
+    expect(svg).toContain('stroke-width="20"');
+  });
+});

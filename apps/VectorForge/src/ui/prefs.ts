@@ -50,8 +50,14 @@ export interface Prefs {
   template?: string;
   /** Align & Distribute settings, shared by every align command. */
   align?: Partial<import('../core/align').AlignSettings>;
+  /** Commands bar and tool controls sizes (Preferences › Interface). */
+  barSizes?: { commands?: number; control?: number };
+  /** Status bar items shown (right-click the status bar). */
+  statusItems?: string[];
   /** Commands bar items ('|' = separator). */
   commandBar?: string[];
+  /** Swatch bar: swatch size in px (pinned ones are twice as wide and tall). */
+  swatchSize?: number;
   /** Swatch bar: pinned swatch ids (max 4). */
   swatchPins?: string[];
   /** 9-slice window background. */
@@ -72,7 +78,7 @@ export interface Prefs {
   nudge: number;
   showCornerWidgets: boolean;
 }
-export interface TaskbarPrefs { items: string[]; rows: 1 | 2; offset: { x: number; y: number } | null; /** Phone-style layout: [column, row] per item id ('more' too). */ cells?: Record<string, [number, number]> }
+export interface TaskbarPrefs { items: string[]; rows: 1 | 2; /** Pinned in place (Pin position): its spot in the canvas. */ offset: { x: number; y: number } | null; /** Following the selection: extra distance from its usual spot under the object. */ pad?: { x: number; y: number }; /** Phone-style layout: [column, row] per item id ('more' too). */ cells?: Record<string, [number, number]> }
 
 export const PREFS_DEFAULT: Prefs = {
   theme: 'medium-dark', uiBrightness: 0, uiRadius: 2, pasteboardMatchesUI: true,

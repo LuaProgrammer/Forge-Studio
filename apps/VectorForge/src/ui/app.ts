@@ -24,6 +24,7 @@ import { busy } from './busy';
 import { connectNative, native } from './titlebar';
 import { baseName, defaultFolder, dirName, openDialog, readPath, rememberRecent, saveDialog, writeInto, writePath, type Folder } from '../io/files';
 import { SwatchBar } from './swatchbar';
+import { StatusBar } from './statusbar';
 import { CommandBar } from './commandbar';
 import { movableBar, placeBar } from './barmove';
 import { startScreen } from './startscreen';
@@ -88,8 +89,12 @@ export class App {
   private appEl!: HTMLElement;
   private toolsWrap!: HTMLElement;
   private swatchBar!: SwatchBar;
+  private statusBar!: StatusBar;
   private commandBar!: CommandBar;
   private controlWrap!: HTMLElement;
+  private commandsWrap!: HTMLElement;
+  private barsTop!: HTMLElement;
+  private barsBottom!: HTMLElement;
   private control!: ControlBar;
   readonly docs: Documents;
   taskbar!: TaskBar;
@@ -424,20 +429,26 @@ export class App {
     this.engineBadge = h('span', { class: 'badge', title: 'Geometry engine' }, 'JS');
     this.zoomInput = h('input', { class: 'zoom-input', value: '100%', title: 'Zoom' });
     this.zoomInput.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') { const z = evalMath(this.zoomInput.value.replace('%', '')) ?? NaN; if (z > 0) this.zoomTo(z / 100); this.zoomInput.blur(); } };
-    const statusbar = h('div', { class: 'statusbar' }, this.zoomInput, this.deskButton(), this.toolLabel, this.status, h('div', { class: 'spacer' }), this.coords, this.engineBadge);
+    this.statusBar = new StatusBar(ed, this.keys, { zoom: this.zoomInput, desk: this.deskButton(), tool: this.toolLabel, hint: this.status, cursor: this.coords, engine: this.engineBadge, dirty: () => this.docs.isDirty(), zoomTo: (z) => this.zoomTo(z) });
+    const statusbar = this.statusBar.el;
     const center = h('div', { class: 'center' }, this.host.top, this.docs.el, this.canvas.el, this.host.bottom);
     this.toolsWrap = movableBar('tools', this.toolbox.el, (at, pos) => { const L = this.host.layout; L.toolsAt = at as Layout['toolsAt']; L.toolsPos = pos; this.host.setFlag('toolsTwoColumns', L.toolsTwoColumns); });
     this.commandBar = new CommandBar(this.keys, this.menuIcons());
     this.commandBar.onHide = () => this.host.setFlag('commandBar', false);
-    this.controlWrap = movableBar('control', h('div', { class: 'cb-stack' }, this.commandBar.el, this.control.el), (at, pos) => { const L = this.host.layout; L.controlAt = at as Layout['controlAt']; L.controlPos = pos; this.host.setFlag('controlBar', true); });
+    this.controlWrap = movableBar('control', this.control.el, (at, pos) => { const L = this.host.layout; L.controlAt = at as Layout['controlAt']; L.controlPos = pos; this.host.setFlag('controlBar', true); });
+    this.commandsWrap = movableBar('commands', this.commandBar.el, (at, pos) => { const L = this.host.layout; L.commandsAt = at as Layout['commandsAt']; L.commandsPos = pos; this.host.setFlag('commandBar', true); });
+    this.barsTop = h('div', { class: 'bar-dock top' });
+    this.barsBottom = h('div', { class: 'bar-dock bottom' });
     this.swatchBar = new SwatchBar(ed);
     const menuRow = h('div', { class: 'menubar-row' }, brand, menubar.el, h('div', { class: 'spacer' }), this.host.switcher());
     connectNative();
     this.root.append(this.appEl = h('div', { class: 'app' },
       menuRow,
-      this.controlWrap,
+      this.barsTop,
       h('div', { class: 'main' }, this.toolsWrap, this.host.left, center, this.host.strip, this.host.right),
+      this.barsBottom,
       this.swatchBar.el, statusbar), this.host.layer);
+    window.addEventListener('vf-bar-sizes', () => this.applyBarSizes());
     this.taskbar = new TaskBar(ed, this.keys, this.canvas.el);
     this.taskbar.icons = this.menuIcons();
     this.taskbar.build();
@@ -519,10 +530,14 @@ export class App {
   private applyLayout(l: Layout) {
     this.controlWrap.hidden = !l.controlBar;
     this.swatchBar.el.hidden = l.swatchBar === false;
-    this.commandBar.el.hidden = l.commandBar === false;
     placeBar(this.toolsWrap, l.toolsAt ?? 'left', l.toolsPos);
-    placeBar(this.controlWrap, l.controlAt ?? 'top', l.controlPos);
-    this.appEl?.classList.toggle('cb-bottom', l.controlAt === 'bottom');
+    // The commands bar and the tool controls are separate bars: each docks at the top, the bottom or floats.
+    for (const [w, at, pos] of [[this.commandsWrap, l.commandsAt ?? 'top', l.commandsPos], [this.controlWrap, l.controlAt ?? 'top', l.controlPos]] as const) {
+      placeBar(w, at, pos);
+      (at === 'bottom' ? this.barsBottom : this.barsTop).append(w);
+    }
+    this.commandsWrap.hidden = l.commandBar === false;
+    this.applyBarSizes();
     this.taskbar.enabled = l.taskBar;
     this.taskbar.place();
     this.toolbox.setColumns(l.toolsTwoColumns);
@@ -651,6 +666,13 @@ export class App {
       s.emit('change'); s.commit('Document setup');
       this.docs.render();
     });
+  }
+
+  /** Preferences › Interface: how big the commands bar and the tool controls are. */
+  applyBarSizes() {
+    const z = PREFS.barSizes ?? {};
+    this.commandsWrap.style.zoom = String(Math.max(0.8, Math.min(1.6, z.commands ?? 1)));
+    this.controlWrap.style.zoom = String(Math.max(0.8, Math.min(1.6, z.control ?? 1)));
   }
 
   /** Preview Mode from the document window: Default, Pixel (pixel grid) or Outline. */

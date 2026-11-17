@@ -127,6 +127,8 @@ function interfacePane(): HTMLElement[] {
     h('h3', {}, 'Theme'), grid, edWrap,
     rowSlider('Brightness', -1, 1, 0.01, () => PREFS.uiBrightness, (v) => setPrefs({ uiBrightness: Math.abs(v) < 0.02 ? 0 : v }), (v) => (Math.abs(v) < 0.02 ? 'default' : (v > 0 ? '+' : '') + Math.round(v * 100))),
     rowSlider('Corner radius', 0, 8, 0.5, () => PREFS.uiRadius, (v) => setPrefs({ uiRadius: v }), (v) => (v === 0 ? 'square' : `${v} px`)),
+    rowSlider('Commands bar size', 0.8, 1.6, 0.05, () => PREFS.barSizes?.commands ?? 1, (v) => { setPrefs({ barSizes: { ...PREFS.barSizes, commands: v } }); window.dispatchEvent(new Event('vf-bar-sizes')); }, (v) => `${Math.round(v * 100)}%`),
+    rowSlider('Tool controls bar size', 0.8, 1.6, 0.05, () => PREFS.barSizes?.control ?? 1, (v) => { setPrefs({ barSizes: { ...PREFS.barSizes, control: v } }); window.dispatchEvent(new Event('vf-bar-sizes')); }, (v) => `${Math.round(v * 100)}%`),
     rowSlider('Interface scale', 0.8, 1.5, 0.05, () => PREFS.uiScale ?? 1, (v) => { setPrefs({ uiScale: v }); applyUIScale(); }, (v) => `${Math.round(v * 100)}%`),
     h('label', { class: 'check' }, pb, h('span', {}, 'Canvas around the artboard matches the interface brightness (Illustrator)')),
   ];

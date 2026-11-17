@@ -209,11 +209,23 @@ export class Renderer {
       ctx.lineJoin = st.lineJoin;
       ctx.miterLimit = st.miterLimit;
       ctx.setLineDash(st.dash);
-      ctx.stroke(p);
+      const align = st.strokeAlign && st.strokeAlign !== 'center' && this.closedShape(n.id) ? st.strokeAlign : null;
+      if (align) {
+        // Inside: twice as wide, clipped to the shape. Outside: twice as wide, clipped to everything but the shape.
+        ctx.save();
+        ctx.lineWidth = st.strokeWidth * 2;
+        if (align === 'inside') ctx.clip(p, n.type === 'boolean' ? 'evenodd' : st.fillRule);
+        else { const out = new Path2D(); out.rect(-1e7, -1e7, 2e7, 2e7); out.addPath(p); ctx.clip(out, 'evenodd'); }
+        ctx.stroke(p);
+        ctx.restore();
+      } else ctx.stroke(p);
       ctx.setLineDash([]);
       if (st.markerStart || st.markerMid || st.markerEnd) this.drawMarkers(ctx, n, m, stroke);
     }
   }
+
+  /** Every subpath closed (so inside / outside means something). */
+  private closedShape(id: string) { const d = nodeGeometry(this.store, id); return !!d?.length && d.every((sp) => sp.closed); }
 
   private markerCache = new Map<string, Path2D>();
   private drawMarkers(ctx: Ctx, n: VNode, m: Mat, paint: string | CanvasGradient | CanvasPattern) {

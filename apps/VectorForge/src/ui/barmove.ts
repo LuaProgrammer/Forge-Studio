@@ -4,13 +4,13 @@
 import { h, svgIcon } from './dom';
 import { ICONS } from './icons';
 
-export type BarKind = 'tools' | 'control';
+export type BarKind = 'tools' | 'control' | 'commands';
 export type BarPlace = 'left' | 'right' | 'top' | 'bottom' | 'float';
 
 /** Wrap a bar with a grip; `drop` gets where it ended up. */
 export function movableBar(kind: BarKind, bar: HTMLElement, drop: (at: BarPlace, pos: { x: number; y: number }) => void) {
-  const grip = h('div', { class: `bar-grip ${kind}`, title: kind === 'tools' ? 'Drag to move the Tools panel (left, right or floating)' : 'Drag to move the control bar (top, bottom or floating)' }, svgIcon(ICONS.grip, 10));
-  const wrap = h('div', { class: `bar-wrap ${kind}` }, grip, bar);
+  const grip = h('div', { class: `bar-grip ${kind === 'tools' ? 'tools' : 'control'}`, title: kind === 'tools' ? 'Drag to move the Tools panel (left, right or floating)' : `Drag to move the ${kind === 'commands' ? 'commands bar' : 'tool controls bar'} (top, bottom or floating)` }, svgIcon(ICONS.grip, 10));
+  const wrap = h('div', { class: `bar-wrap ${kind === 'tools' ? 'tools' : 'control'} ${kind}` }, grip, bar);
   grip.onpointerdown = (e) => {
     if (e.button !== 0) return;
     e.preventDefault();

@@ -88,7 +88,7 @@ export class TaskBar {
   build() {
     const p = prefs();
     const items = p.items.filter((id) => this.valid(id));
-    const grip = h('div', { class: 'tb-grip', title: 'Drag to move the bar' }, svgIcon(ICONS.grip, 12));
+    const grip = h('div', { class: `tb-grip${p.offset ? ' pinned' : ''}`, title: p.offset ? 'Pinned in place: drag to move it (⋯ › Pin in place to follow the selection again)' : 'Drag to set how far it sits from the selection (⋯ › Pin in place to fix it)' }, svgIcon(ICONS[p.offset ? 'pin' : 'grip'], 12));
     grip.onpointerdown = (e) => this.drag(e);
     const cells = this.layout(items);
     const pad = this.editing ? 1 : 0; // a ring of empty cells to drop into while editing
@@ -190,11 +190,12 @@ export class TaskBar {
     let x: number, y: number;
     if (p.offset) { x = p.offset.x; y = p.offset.y; }
     else {
-      const vp = ed.viewport;
+      // Illustrator: right under the selection (above it when there's no room), plus any distance you dragged it.
+      const vp = ed.viewport, pad = p.pad ?? { x: 0, y: 0 };
       const a = vp.toScreen({ x: b.x, y: b.y }), c = vp.toScreen({ x: b.x + b.w, y: b.y + b.h });
-      x = (a.x + c.x) / 2 - w / 2;
-      y = c.y + 46; // below the handles and the size label
-      if (y + hh > H - 8) y = a.y - hh - 14; // no room below: go above
+      x = (a.x + c.x) / 2 - w / 2 + pad.x;
+      y = c.y + 46 + pad.y;
+      if (y + hh > H - 8) y = a.y - hh - 14 - pad.y;
     }
     x = Math.max(6, Math.min(W - w - 6, x));
     y = Math.max(24, Math.min(H - hh - 6, y));
@@ -203,19 +204,28 @@ export class TaskBar {
     this.el.querySelectorAll<HTMLInputElement & { _sync?: () => void }>('.tb-prop input').forEach((i) => i._sync?.());
   }
 
+  /** Drag the grip: pinned, it moves the spot; following the selection, it changes the distance from the object. */
   private drag(e: PointerEvent) {
     e.preventDefault();
-    const m = /translate\(([-\d.]+)px, ([-\d.]+)px\)/.exec(this.el.style.transform);
-    const x0 = m ? +m[1] : 0, y0 = m ? +m[2] : 0, px = e.clientX, py = e.clientY;
-    let off = { x: x0, y: y0 };
+    const p0 = prefs(), px = e.clientX, py = e.clientY;
+    const off0 = p0.offset, pad0 = p0.pad ?? { x: 0, y: 0 };
     const mv = (ev: PointerEvent) => {
-      off = { x: x0 + ev.clientX - px, y: y0 + ev.clientY - py };
-      setPrefs({ taskbar: { ...prefs(), offset: off } });
+      const dx = ev.clientX - px, dy = ev.clientY - py;
+      if (off0) setPrefs({ taskbar: { ...prefs(), offset: { x: off0.x + dx, y: off0.y + dy } } });
+      else setPrefs({ taskbar: { ...prefs(), pad: { x: pad0.x + dx, y: pad0.y + dy } } });
       this.place();
     };
     const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); };
     window.addEventListener('pointermove', mv);
     window.addEventListener('pointerup', up);
+  }
+
+  /** Pin the bar where it is now, or let it follow the selection again. */
+  private pinHere(on: boolean) {
+    if (!on) { setPrefs({ taskbar: { ...prefs(), offset: null } }); this.build(); this.place(); return; }
+    const m = /translate\(([-\d.]+)px, ([-\d.]+)px\)/.exec(this.el.style.transform);
+    setPrefs({ taskbar: { ...prefs(), offset: { x: m ? +m[1] : 20, y: m ? +m[2] : 60 } } });
+    this.build(); this.place();
   }
 
   private moreMenu(anchor: HTMLElement) {
@@ -228,7 +238,8 @@ export class TaskBar {
       item('One row', () => { setPrefs({ taskbar: { ...p, rows: 1, cells: undefined } }); this.build(); this.place(); }, !p.cells && p.rows !== 2),
       item('Two rows', () => { setPrefs({ taskbar: { ...p, rows: 2, cells: undefined } }); this.build(); this.place(); }, !p.cells && p.rows === 2),
       h('div', { class: 'menu-sep' }),
-      item('Reset bar position', () => { setPrefs({ taskbar: { ...p, offset: null } }); this.place(); }),
+      item('Pin in place', () => this.pinHere(!p.offset), !!p.offset),
+      item('Reset bar position', () => { setPrefs({ taskbar: { ...p, offset: null, pad: undefined } }); this.place(); }),
       item('Reset items', () => { setPrefs({ taskbar: { ...p, items: [...TASK_DEFAULT], cells: undefined } }); this.build(); this.place(); }),
       h('div', { class: 'menu-sep' }),
       item('Hide bar', () => this.onHide()));

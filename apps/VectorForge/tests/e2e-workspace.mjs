@@ -361,12 +361,17 @@ await emptyDoc();
 await W(() => document.activeElement?.blur());
 await key('r'); await drag([400, 300], [520, 380]);
 await key('s');
-// Pin a swatch and use the bar
+// The first four swatches start big; unpin one, then pin another
+check('First four swatches are big by default', await W(() => document.querySelectorAll('.sb-pins .sb-sw.pinned').length === 4));
+await W(() => { const sw = document.querySelectorAll('.sb-pins .sb-sw')[0]; sw.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 300, clientY: 800 })); });
+await wait(100);
+await W(() => [...document.querySelectorAll('.cm .cm-item')].find((b) => b.textContent.includes('Unpin')).click());
+await wait(100);
 await W(() => { const sw = document.querySelectorAll('.sb-strip .sb-sw')[3]; sw.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 300, clientY: 800 })); });
 await wait(100);
 await W(() => [...document.querySelectorAll('.cm .cm-item, .cm button')].find((b) => b.textContent.includes('Pin')).click());
 await wait(100);
-check('Pinned swatch shows bigger, first', await W(() => document.querySelectorAll('.sb-pins .sb-sw.pinned').length === 1));
+check('Pinned swatch shows bigger, first', await W(() => document.querySelectorAll('.sb-pins .sb-sw.pinned').length === 4));
 await W(() => document.querySelector('.sb-pins .sb-sw').click());
 check('Swatch click sets the fill', await W(() => { const a = window.vectorforge; return a.store.get(a.store.selection[0]).style.fill.type === 'solid'; }));
 // Task bar with properties
@@ -422,5 +427,45 @@ await W(() => window.vectorforge.keys.run('file.docProps'));
 await wait(200);
 check('Document Setup uses the same window', await W(() => document.querySelector('.ndx .btn.primary')?.textContent === 'Apply'));
 await page.keyboard.press('Escape');
+{ // ── Batch 7: stroke alignment, number scrub, status bar, swatch size, split bars, task bar follow ──
+await emptyDoc();
+await W(() => window.vectorforge.keys.run('view.zoomPage'));
+await key('r'); await drag([300, 300], [420, 400]);
+await wait(150);
+await W(() => { const a = window.vectorforge, id = a.store.selection[0]; a.store.update(id, { style: { ...a.store.get(id).style, stroke: { type: 'solid', color: '#ff0000', alpha: 1 }, strokeWidth: 16, strokeAlign: 'outside' } }); });
+await wait(150);
+await shot('w21-stroke-outside');
+// Task bar follows under the object
+await W(() => { document.activeElement?.blur?.(); window.vectorforge.host.setFlag('taskBar', true); }); await key('s'); await wait(150);
+const fb1 = await W(() => document.querySelector('.taskbar:not([hidden])')?.getBoundingClientRect().top ?? -1);
+await drag([360, 350], [360, 450]);
+await wait(200);
+const fb2 = await W(() => document.querySelector('.taskbar:not([hidden])')?.getBoundingClientRect().top ?? -1);
+check('Task bar follows the object', fb1 > 0 && fb2 > fb1 + 40, `${fb1} → ${fb2}`);
+// Drag-scrub a number box
+const nb = await W(() => { const i = [...document.querySelectorAll('input.num')].find((x) => x.offsetParent && x.getBoundingClientRect().width > 20); if (!i) return null; i.dataset.t = '1'; const r = i.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, v: i.value }; });
+if (nb) {
+  await page.mouse.move(nb.x, nb.y); await page.mouse.down();
+  for (let i = 1; i <= 10; i++) await page.mouse.move(nb.x + i * 3, nb.y);
+  await page.mouse.up(); await wait(100);
+  const v2 = await W(() => document.querySelector('input.num[data-t="1"]').value);
+  check('Dragging a number box changes it', v2 !== nb.v, `${nb.v} → ${v2}`);
+} else check('Dragging a number box changes it', false, 'no number box');
+// Status bar zoom menu
+await page.click('.zoom-drop'); await wait(150);
+const zItems = await W(() => [...document.querySelectorAll('.cm .cm-label')].map((m) => m.textContent).join('|'));
+check('Zoom drop-down has Fit and %', /Fit/.test(zItems) && /200%/.test(zItems), JSON.stringify(zItems.slice(0, 80)));
+await page.keyboard.press('Escape');
+// Swatch size
+const sw0 = await W(() => document.querySelector('.sb-sw:not(.pinned)')?.getBoundingClientRect().width ?? 0);
+const rz = await W(() => { const r = document.querySelector('.sb-rz').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; });
+await page.mouse.move(...rz); await page.mouse.down(); await page.mouse.move(rz[0], rz[1] - 30, { steps: 5 }); await page.mouse.up(); await wait(100);
+const sw1 = await W(() => document.querySelector('.sb-sw:not(.pinned)')?.getBoundingClientRect().width ?? 0);
+const pin1 = await W(() => document.querySelector('.sb-sw.pinned')?.getBoundingClientRect().width ?? 0);
+check('Swatches resize, pinned ones twice as wide (4× area)', sw1 > sw0 && Math.abs(pin1 - sw1 * 2) < 2, `${sw0} → ${sw1}, pinned ${pin1}`);
+// Two separate top bars
+check('Commands and tool controls are separate bars', await W(() => !!document.querySelector('.bar-wrap.commands .cmdbar') && !!document.querySelector('.bar-wrap.control:not(.commands) .controlbar')));
+await shot('w22-batch7');
+}
 check('No page errors', errors.length === 0, errors.join('\n'));
 await browser.close();
