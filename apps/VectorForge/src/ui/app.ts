@@ -609,7 +609,7 @@ export class App {
     s.on('view', () => this.updateZoomField());
     s.on('selection', () => syncRangesSoon());
     for (const ev of ['selection', 'history', 'load'] as const) s.on(ev, () => this.commandBar.refresh());
-    s.on('change', () => {
+    s.onFrame('change', () => {
       syncRangesSoon();
       clearTimeout(this.autosaveTimer);
       this.autosaveTimer = window.setTimeout(() => this.autosave(), 800);

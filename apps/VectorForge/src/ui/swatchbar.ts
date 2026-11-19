@@ -14,7 +14,7 @@ export class SwatchBar {
   readonly el = h('div', { class: 'swatchbar' });
   constructor(private ed: Editor) {
     this.size();
-    ed.store.on('change', () => { if (this.sig() !== this.last) this.render(); });
+    ed.store.onFrame('change', () => { if (this.sig() !== this.last) this.render(); });
     ed.store.on('load', () => this.render());
     onPrefs(() => { this.size(); if (this.sig() !== this.last) this.render(); });
     this.render();

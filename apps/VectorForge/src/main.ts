@@ -1,8 +1,11 @@
 import './styles.css';
 import { App } from './ui/app';
+import { createNode } from './core/model/factory';
 
 const app = new App(document.getElementById('app')!);
 (window as unknown as { vectorforge: App }).vectorforge = app;
+/** Test / benchmark hooks. */
+(window as unknown as { vfDev: unknown }).vfDev = { createNode };
 // Preload lazy modules once idle so copy/export are instant later.
 const idle = (window as unknown as { requestIdleCallback?: (cb: () => void) => void }).requestIdleCallback ?? ((cb: () => void) => setTimeout(cb, 300));
 idle(() => { app.warmup(); });

@@ -17,7 +17,8 @@ type Drag =
   | { kind: 'handle'; k: Key; which: 'in' | 'out'; orig: PathData }
   | { kind: 'marquee'; start: Vec; base: Set<Key> }
   | { kind: 'corner'; w: Widget; targets: Widget[]; r: number }
-  | { kind: 'arc'; id: string; which: 'start' | 'end' };
+  | { kind: 'arc'; id: string; which: 'start' | 'end' }
+  | { kind: 'segment'; id: string; sub: number; seg: number; t: number; start: Vec; orig: PathData; moved: boolean };
 
 /**
  * Node tool (Inkscape N / F2, Illustrator Direct Selection A): edit anchors and handles, round any
@@ -26,7 +27,7 @@ type Drag =
 export class DirectTool implements Tool {
   id = 'direct' as const;
   cursor = 'default';
-  hint = 'Drag nodes/handles (handle + Shift: same direction, Ctrl: 15° steps) · Shift: add · Ctrl+click: cusp⇄smooth · Dbl-click segment: add node · Corner circles: round · Shift+C cusp · Shift+S smooth · Shift+Y symmetric · Shift+L lines · Shift+U curves · Ins add · Shift+J join · Shift+B break · Del delete';
+  hint = 'Drag nodes/handles (handle + Shift: same direction, Ctrl: 15° steps, Alt: break) · Drag a segment to bend it · Shift: add · Ctrl+click: cusp⇄smooth · Dbl-click segment: add node · Corner circles: round · Shift+C cusp · Shift+S smooth · Shift+Y symmetric · Shift+L lines · Shift+U curves · Ins add · Shift+J join · Shift+B break · Del delete';
   sel = new Set<Key>();
   private drag: Drag | null = null;
 
@@ -168,6 +169,15 @@ export class DirectTool implements Tool {
       ed.requestRender();
       return;
     }
+    // A curve segment of an edited path: drag it to bend it (Inkscape / Illustrator); a click without dragging is a click.
+    if (!e.shift && !e.ctrl) for (const id of this.targets()) {
+      const g = this.geom(id); if (!g) continue;
+      const m = s.worldMatrix(id), near = nearestOnPath(g, apply(invert(m), e.world));
+      if (near && near.t > 0.02 && near.t < 0.98 && near.dist * Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])) * ed.viewport.zoom <= 5) {
+        this.drag = { kind: 'segment', id, sub: near.sub, seg: near.seg, t: near.t, start: e.world, orig: clonePath(g), moved: false };
+        return;
+      }
+    }
     const hit = ed.hit(e.world, true);
     if (hit && !this.targets().includes(hit)) {
       s.setSelection(e.shift ? [...s.selection, hit] : [hit]);
@@ -234,6 +244,23 @@ export class DirectTool implements Tool {
       }
       return;
     }
+    if (d.kind === 'segment') {
+      if (!d.moved && Math.hypot(e.world.x - d.start.x, e.world.y - d.start.y) * ed.viewport.zoom < 3) return;
+      if (!d.moved) { this.ensurePath(d.id); this.sel.clear(); }
+      d.moved = true;
+      const node = s.get<PathNode>(d.id)!, inv = invert(s.worldMatrix(d.id));
+      const dl = applyVec(inv, { x: e.world.x - d.start.x, y: e.world.y - d.start.y });
+      const nd = clonePath(d.orig), sp = nd[d.sub];
+      const a = sp.nodes[d.seg], b = sp.nodes[(d.seg + 1) % sp.nodes.length];
+      if (!a || !b) return;
+      bendSegment(a, b, d.t, dl);
+      if (a.smooth) mirror(a, 'out');
+      if (b.smooth) mirror(b, 'in');
+      node.d = nd;
+      s.changed(d.id);
+      ed.status('Bending the segment · Esc cancels');
+      return;
+    }
     if (d.kind === 'handle') {
       const { id, s: si, i } = parseKey(d.k);
       const node = s.get<PathNode>(id)!;
@@ -248,7 +275,9 @@ export class DirectTool implements Tool {
         if (L0 > 1e-9) { const ux = hx / L0, uy = hy / L0, L = Math.max(0, (q.x - a.x) * ux + (q.y - a.y) * uy); q = { x: a.x + ux * L, y: a.y + uy * L }; }
       }
       if (d.which === 'in') { a.ix = q.x; a.iy = q.y; } else { a.ox = q.x; a.oy = q.y; }
-      if (a.smooth) mirror(a, d.which);
+      // Alt drags the handle on its own: the node becomes a cusp (Illustrator's Option-drag, Inkscape's Shift+C).
+      if (e.alt) a.smooth = false;
+      else if (a.smooth) mirror(a, d.which);
       node.d = nd;
       s.changed(id);
       return;
@@ -276,6 +305,7 @@ export class DirectTool implements Tool {
     if (!d) return;
     if (d.kind === 'anchors' && d.moved) ed.store.commit('Move nodes');
     if (d.kind === 'handle') ed.store.commit('Edit handle');
+    if (d.kind === 'segment') { if (d.moved) ed.store.commit('Bend segment'); else this.sel.clear(); }
     if (d.kind === 'arc') {
       const n = ed.store.get(d.id) as { start?: number; end?: number } | undefined;
       // Start and end on the same angle: a whole ellipse again.
@@ -430,6 +460,21 @@ export class DirectTool implements Tool {
     drawWidgets(this.ed, ctx, this.widgets(), d?.kind === 'corner' ? d.w : null);
     if (d?.kind === 'corner') drawCornerArc(this.ed, ctx, d.w, d.r);
   }
+}
+
+/**
+ * Bend the segment a→b so the point at `t` moves by `dl` (local units) and its ends stay put. Both control points move,
+ * shared out by how close `t` is to each end (a smooth hand-off: near an end, mostly that end's handle moves). A
+ * straight segment gets handles at its thirds first.
+ */
+export function bendSegment(a: Anchor, b: Anchor, t: number, dl: Vec) {
+  const straight = a.ox === a.x && a.oy === a.y && b.ix === b.x && b.iy === b.y;
+  if (straight) { a.ox = a.x + (b.x - a.x) / 3; a.oy = a.y + (b.y - a.y) / 3; b.ix = a.x + (b.x - a.x) * 2 / 3; b.iy = a.y + (b.y - a.y) * 2 / 3; }
+  // Share of the move taken by b's handle: 0 near a, 1 near b, eased in between.
+  const w = t <= 1 / 6 ? 0 : t >= 5 / 6 ? 1 : 0.5 - 0.5 * Math.cos(((t - 1 / 6) / (2 / 3)) * Math.PI);
+  const u = 1 - t, ka = (1 - w) / (3 * t * u * u), kb = w / (3 * t * t * u);
+  a.ox += dl.x * ka; a.oy += dl.y * ka;
+  b.ix += dl.x * kb; b.iy += dl.y * kb;
 }
 
 function mirror(a: Anchor, moved: 'in' | 'out') {

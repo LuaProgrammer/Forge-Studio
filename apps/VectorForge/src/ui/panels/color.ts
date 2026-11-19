@@ -31,7 +31,7 @@ export class ColorPanel extends Panel {
     // A CMYK document (New Document › Color Mode) opens the panel in CMYK.
     let seen: string | undefined;
     const cm = () => { const d = ed.store.doc, key = `${d.name}|${d.colorMode}`; if (key === seen) return; seen = key; if (d.colorMode === 'cmyk' && this.mode !== 'cmyk') { this.mode = 'cmyk'; this.rebuild(); } };
-    ed.store.on('load', cm); ed.store.on('change', cm);
+    ed.store.on('load', cm); ed.store.onFrame('change', cm);
     this.rebuild();
   }
 

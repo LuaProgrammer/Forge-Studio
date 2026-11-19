@@ -47,7 +47,7 @@ export function cloneDepth<T>(ref: string, f: () => T): T | null {
   try { return f(); } finally { cloneStack.delete(ref); }
 }
 
-export function clearGeometryCache() { geomCache.clear(); boundsCache.clear(); }
+export function clearGeometryCache() { geomCache.clear(); boundsCache.clear(); leafBoundsCache.clear(); }
 
 /** Local-space outline of a node (null for containers without own geometry, images and text). */
 export function nodeGeometry(store: Store, id: string): PathData | null {
@@ -292,6 +292,25 @@ export function worldBounds(store: Store, id: string): Rect | null {
   }
   const lb = localBounds(store, id);
   return lb ? transformRect(m, lb) : null;
+}
+
+const leafBoundsCache = new Map<string, { g: string | number; m: Mat; r: Rect | null }>();
+/**
+ * `worldBounds` of an object that isn't a group, layer or radial, kept until its geometry or its place in the world
+ * changes (key: its geometry key + the identity of its cached world matrix). The renderer culls with it and the hit index files objects by it, so a
+ * frame or a hover costs what changed, not the size of the document.
+ */
+export function leafWorldBounds(store: Store, id: string): Rect | null {
+  const n = store.get(id);
+  if (!n) return null;
+  if (n.type === 'group' || n.type === 'layer' || n.type === 'radial') return worldBounds(store, id);
+  // The world matrix is cached by the store and only replaced when it changes, so its identity is the key.
+  const m = store.worldMatrix(id), g = geomKey(store, id);
+  const hit = leafBoundsCache.get(id);
+  if (hit && hit.g === g && hit.m === m) return hit.r;
+  const r = worldBounds(store, id);
+  leafBoundsCache.set(id, { g, m, r });
+  return r;
 }
 
 export function selectionBounds(store: Store, ids = store.selection): Rect | null {

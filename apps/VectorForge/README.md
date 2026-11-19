@@ -82,7 +82,7 @@ More Inkscape habits: **right-click** the canvas for Inkscape's object menu (Cut
 | Group | Tools |
 |---|---|
 | Selection | **Selection**, all-in-one like Inkscape's: drag to move, scale from the handles (Shift keeps proportions, Ctrl scales from the center). **Click a selected object again** for rotate/skew handles (corners rotate, sides skew, Shift snaps to 15°; click again to go back). In both modes you can also rotate by hovering just outside a corner (Illustrator). Drag the pivot crosshair, which snaps to corners, centers and guides. Live Corner widgets appear on rectangles and stars. |
-| Direct selection | **Node** (drag anchors and handles, marquee select, Ctrl+click toggles cusp/smooth, double-click a segment to add a node, Inkscape node keys: `Shift+C` `S` `Y` `A` `L` `U` `J` `B`, `Ins`, `Del`; dragging a handle with Shift keeps its direction, Ctrl snaps it to 15°). On an **ellipse** it shows Inkscape's two arc diamonds: drag one with the pointer inside the ellipse for a chord (half circle), outside for a slice (pac-man); start = end makes it whole again. Properties has Start / End / Slice · Arc · Chord. · **Lasso** |
+| Direct selection | **Node** (drag anchors and handles, marquee select, Ctrl+click toggles cusp/smooth, double-click a segment to add a node, Inkscape node keys: `Shift+C` `S` `Y` `A` `L` `U` `J` `B`, `Ins`, `Del`; dragging a handle with Shift keeps its direction, Ctrl snaps it to 15°, Alt moves it alone and makes the node a cusp; **drag a segment to bend it**: the point you grab follows the pointer and the ends stay, a straight line becomes a curve). On an **ellipse** it shows Inkscape's two arc diamonds: drag one with the pointer inside the ellipse for a chord (half circle), outside for a slice (pac-man); start = end makes it whole again. Properties has Start / End / Slice · Arc · Chord. · **Lasso** |
 | Pen | **Pen** · **Add Anchor** · **Delete Anchor** · **Anchor Point** (convert) · **Curvature** (click points and the curve flows through them, Alt+click for corners) |
 | Drawing | **Pencil** (freehand with smoothness, fitted to clean Béziers, closes when the ends meet) · **Line** · **Arc** · **Spiral** |
 | Shapes | **Rectangle** · **Rounded Rectangle** · **Ellipse** · **Polygon** · **Star**. Polygon and star are *live shapes*: ↑/↓ while dragging changes the sides or points, and the count, radius, inner ratio and corners stay editable. A plain click opens an exact-size dialog. |
@@ -222,14 +222,27 @@ wasm-geometry/              Rust crate (wasm-bindgen + geo/i_overlay)
 scripts/build_icons_and_atlases.py
 ```
 
-Undo history stores serialized snapshots of the document. Image assets are kept separately and
-excluded from snapshots because they never change. Each node carries a revision number that is
-bumped up the ancestor chain when it changes, and every cache (geometry, bounds, Path2D, world
-matrix) is keyed on it.
+Each node carries a revision number that is bumped up the ancestor chain when it changes (`Store.touch`, which also
+bumps `Store.version`), and every cache (geometry, bounds, Path2D, world matrix) is keyed on it. The canvas engine
+follows VectorCraft's architecture (see `docs/engine.md`):
+
+* **Undo with structural sharing:** a state is one string per node plus one for the document's own fields. Nodes an
+  edit didn't touch are the *same* string in both states, so a step costs what changed; undo keeps the objects of
+  untouched nodes, so their caches stay warm. An idle check (and `localStorage['vf.checkHistory']=1` while testing)
+  catches edits made in place without `touch`.
+* **Viewport culling:** objects whose painted bounds (outline + stroke, markers, blur) miss the view aren't drawn.
+* **Kept scene:** the pasteboard, page, art and grids are drawn into their own canvas; a frame that changes only
+  overlays reuses it, a pan shifts it and draws only the strips that came into view.
+* **Hit index:** hit units in paint order with world bounds in a uniform grid, rebuilt per document version.
+* **Per-frame UI:** panels and bars refresh once per frame (`Store.onFrame`), not on every pointer move of a drag.
+* **World matrices and bounds** are cached by identity (parent matrix, transform object, geometry key): no strings.
 
 ### Rust / WASM geometry engine
 
 `wasm-geometry/src/lib.rs` exports `boolean_op`, `normalize`, `offset_rings`, `simplify_ring`, `alpha_bleed` and `engine_version`.
+The engine is built and loaded when present (the status bar's badge says **WASM** or **JS**); the cloud build used for
+these commits can't download the wasm32 target, so build it locally with the commands below and run `npm run build`.
+
 Booleans honour true **non-zero** and **even-odd** fill rules through `geo`'s i_overlay backend. The JS fallback approximates
 non-zero by area-sorted union/subtract. Offsetting is an exact round-join Minkowski buffer.
 

@@ -100,7 +100,7 @@ export class LayersPanel {
 
     let queued = false;
     const re = () => { if (queued) return; queued = true; requestAnimationFrame(() => { queued = false; this.render(); }); };
-    s.on('structure', re); s.on('selection', re); s.on('load', () => { this.picked.clear(); re(); }); s.on('change', re);
+    s.on('structure', re); s.on('selection', re); s.on('load', () => { this.picked.clear(); re(); }); s.onFrame('change', re);
     this.applySizes();
     onPrefs((p) => { if ('layersPanel' in p) this.applySizes(); if ('desk' in p || 'layersPanel' in p) re(); });
     this.render();
@@ -468,7 +468,7 @@ export class LayersPanel {
     const bl = selectField('Blending', BLENDS.map((m) => [m, niceBlend(m)] as [BlendMode, string]), () => cur().style.blendMode, (v) => { s.update(id, { style: { blendMode: v } }); s.commit('Blend mode'); });
     bindings.push(...op.bindings, ...bl.bindings);
     const pop = this.popover(anchor, 'ly-blend', h('div', { class: 'snap-head' }, cur().name || TYPE_NAMES[cur().type]), bl.el, op.el);
-    const stop = s.on('change', () => { if (!pop.isConnected || !s.get(id)) { stop(); return; } refreshBindings(bindings); });
+    const stop = s.onFrame('change', () => { if (!pop.isConnected || !s.get(id)) { stop(); return; } refreshBindings(bindings); });
   }
 
   /** The layer's tag color, on a color wheel. Applies to every picked layer when this one is among them. */

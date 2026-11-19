@@ -28,7 +28,7 @@ export class Documents {
     const s = ed.store;
     s.on('history', () => { if (!this.quiet && this.cur && !this.cur.dirty) { this.cur.dirty = true; this.render(); } });
     s.on('view', () => this.label());
-    s.on('change', () => this.label());
+    s.onFrame('change', () => this.label());
   }
 
   get count() { return this.tabs.length; }

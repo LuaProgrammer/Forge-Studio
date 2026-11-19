@@ -28,7 +28,7 @@ export abstract class Panel {
     const s = ed.store;
     const re = () => this.schedule();
     s.on('selection', re); s.on('structure', re); s.on('load', re); s.on('tool', re);
-    s.on('change', () => this.refresh());
+    s.onFrame('change', () => this.refresh());
   }
   schedule() { if (this.queued) return; this.queued = true; requestAnimationFrame(() => { this.queued = false; this.rebuild(); }); }
   rebuild() { this.el.replaceChildren(); this.bindings = []; this.build(); applyOrder(this.el, this.sortKey); }
@@ -177,7 +177,7 @@ export function fillStrokeWidget(ed: Editor, size: 'big' | 'small' = 'big', onPi
   stroke.ondblclick = () => pick('stroke');
   swap.onclick = () => swapFillStroke(ed);
   def.onclick = () => defaultFillStroke(ed);
-  ed.store.on('change', paint); ed.store.on('selection', paint);
+  ed.store.onFrame('change', paint); ed.store.onFrame('selection', paint);
   paint();
   return wrap;
 }

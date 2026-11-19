@@ -2,7 +2,7 @@ import { invert, multiply, transformRect, transformToMatrix, type Mat } from '..
 import type { Store } from '../model/store';
 import type { BlendMode, TextNode, VNode } from '../model/types';
 import { markerD, markerSpots } from '../geometry/markers';
-import { cloneDepth, fontString, geomKey, localBounds, nodeGeometry, radialInstances, textLayout } from '../geometry/compute';
+import { cloneDepth, fontString, geomKey, leafWorldBounds, localBounds, nodeGeometry, radialInstances, textLayout } from '../geometry/compute';
 import { toPath2D, tracePath } from '../geometry/path';
 import { paintStyle } from './paint';
 
@@ -20,6 +20,12 @@ export interface DrawOptions {
   /** Ignore `visible: false` for these ids. */
   hidden?: Set<string>;
   outlineMode?: boolean;
+  /**
+   * Viewport culling (VectorCraft's renderer culls by bounds): world-space rectangle of what can be seen. Objects whose
+   * painted bounds miss it aren't drawn. Only valid where objects draw at their own place in the world, so clones,
+   * radial copies and other re-placed drawings drop it.
+   */
+  cull?: { x: number; y: number; w: number; h: number };
 }
 
 /** Scene renderer: draws the document tree with Canvas 2D using cached Path2D objects. */
@@ -70,8 +76,18 @@ export class Renderer {
     if (!n.visible && !opts.hidden?.has(id)) return;
     const inc = included || !opts.only || opts.only.has(id);
     if (opts.only && !inc && !this.containsAny(id, opts.only)) return;
-    const m = multiply(parentM, transformToMatrix(n.transform));
     const st = n.style;
+    if (opts.cull && n.type !== 'layer' && n.type !== 'group' && n.type !== 'radial' && n.type !== 'clone' && !n.effects?.length) {
+      const b = leafWorldBounds(this.store, id);
+      if (b) {
+        // What paints outside the outline: the stroke (miters, markers) and blur, in world units.
+        const pm = this.store.worldMatrix(id), k = Math.sqrt(Math.abs(pm[0] * pm[3] - pm[1] * pm[2])) || 1;
+        const pad = k * ((st.stroke.type !== 'none' ? st.strokeWidth * Math.max(st.miterLimit || 4, 2 + (st.markerScale ?? 0) * 4) : 0) + 3 * Math.max(st.blur || 0, st.blurY ?? 0)) + 1;
+        const c = opts.cull;
+        if (b.x - pad > c.x + c.w || b.x + b.w + pad < c.x || b.y - pad > c.y + c.h || b.y + b.h + pad < c.y) return;
+      }
+    }
+    const m = multiply(parentM, transformToMatrix(n.transform));
     const needsLayer = !opts.outlineMode && (n.type === 'group' || n.type === 'layer' || (n.type === 'radial' && n.params.mode === 'clone')) && inc && (st.opacity < 1 || st.blur > 0 || st.blendMode !== 'normal');
 
     if (needsLayer && typeof OffscreenCanvas !== 'undefined') {
@@ -111,7 +127,7 @@ export class Renderer {
         return;
       case 'radial':
         if (n.params.mode === 'clone') {
-          for (const inst of radialInstances(this.store, n)) for (const c of n.children) this.drawNode(ctx, c, multiply(m, inst), opts, inc);
+          for (const inst of radialInstances(this.store, n)) for (const c of n.children) this.drawNode(ctx, c, multiply(m, inst), { ...opts, cull: undefined }, inc);
           return;
         }
         if (inc) this.drawShape(ctx, n, m, opts);
@@ -122,7 +138,7 @@ export class Renderer {
       case 'clone': {
         // The original drawn in the clone's place: its own transform is replaced by the clone's.
         const o = this.store.get(n.ref);
-        if (o) cloneDepth(n.ref, () => this.drawNode(ctx, n.ref, multiply(m, invert(transformToMatrix(o.transform))), opts, inc));
+        if (o) cloneDepth(n.ref, () => this.drawNode(ctx, n.ref, multiply(m, invert(transformToMatrix(o.transform))), { ...opts, cull: undefined }, inc));
         return;
       }
       case 'image': {

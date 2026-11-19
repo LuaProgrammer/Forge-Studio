@@ -5,10 +5,18 @@ import { normalizeLayers } from './layers';
 import { isContainer, type ContainerNode, type Style, type VDocument, type VNode } from './types';
 
 type Listener = (payload?: unknown) => void;
+/** The world's own matrix, shared so cached child matrices can compare their parent's by identity. */
+const ROOT_M: Mat = Object.freeze(identity()) as Mat;
 export type StoreEvent = 'change' | 'selection' | 'structure' | 'load' | 'tool' | 'view' | 'status' | 'history';
 
-interface Snapshot { label: string; data: string }
-export interface DocState { doc: VDocument; past: Snapshot[]; future: Snapshot[]; baseline: string; selection: string[]; activeLayer: string | null; scope: string | null }
+/**
+ * A frozen document state with structural sharing (VectorCraft keeps whole `Arc` trees; we keep one string per node):
+ * the document's own fields as one string, and each node as its own string. A node that didn't change between two
+ * states is the *same* string object in both, so an undo step costs only what the edit changed.
+ */
+export interface Frozen { meta: string; nodes: Map<string, string> }
+interface Snapshot { label: string; data: Frozen }
+export interface DocState { doc: VDocument; past: Snapshot[]; future: Snapshot[]; baseline: Frozen; selection: string[]; activeLayer: string | null; scope: string | null }
 
 /**
  * Single source of truth for the document, selection and undo history.
@@ -25,15 +33,23 @@ export class Store {
   private listeners = new Map<StoreEvent, Set<Listener>>();
   private past: Snapshot[] = [];
   private future: Snapshot[] = [];
-  private baseline: string;
-  private worldCache = new Map<string, { rev: number; chain: string; m: Mat }>();
+  private baseline: Frozen;
+  /** Per node: the object and rev its string in `baseline` was made from (the fast path: unchanged = reused). */
+  private frozenFrom = new Map<string, { n: VNode; rev: number }>();
+  /** Bumped by every tracked change (touch, insert, remove, move, undo, load): caches keyed on it stay valid while it holds. */
+  version = 0;
+  /** Listeners run once per animation frame however often their event fires (panels, bars: not the document itself). */
+  private frameListeners = new Map<StoreEvent, Set<Listener>>();
+  private frameQueued = new Set<StoreEvent>();
+  private frameTimer = 0;
+  private worldCache = new Map<string, { rev: number; tf: Transform; pm: Mat; m: Mat }>();
 
   constructor(doc?: VDocument) {
     this.doc = doc ?? createDocument();
     normalizeLayers(this.doc);
     syncRevCounter(this.doc);
     this.activeLayer = this.firstLayer();
-    this.baseline = this.serialize();
+    this.baseline = this.freeze(null);
   }
 
   // ───────────── events ─────────────
@@ -42,8 +58,33 @@ export class Store {
     this.listeners.get(evt)!.add(fn);
     return () => this.listeners.get(evt)!.delete(fn);
   }
+  /** Like `on`, but `fn` runs at most once per frame (a drag emits 'change' on every pointer move). */
+  onFrame(evt: StoreEvent, fn: Listener) {
+    if (!this.frameListeners.has(evt)) this.frameListeners.set(evt, new Set());
+    this.frameListeners.get(evt)!.add(fn);
+    return () => this.frameListeners.get(evt)!.delete(fn);
+  }
+  /**
+   * Counts 'change' events that came without a tracked edit (no `touch` since the last one): something changed in
+   * place, so views that keep pictures of the document (the canvas scene) draw again.
+   */
+  untracked = 0;
+  private changeVer = -1;
   emit(evt: StoreEvent, payload?: unknown) {
+    if (evt === 'change') { if (this.version === this.changeVer) this.untracked++; this.changeVer = this.version; }
     this.listeners.get(evt)?.forEach((fn) => fn(payload));
+    if (this.frameListeners.get(evt)?.size) {
+      this.frameQueued.add(evt);
+      if (!this.frameTimer) this.frameTimer = typeof requestAnimationFrame !== 'undefined' ? requestAnimationFrame(() => this.flushFrame()) : +setTimeout(() => this.flushFrame(), 16);
+    }
+  }
+  /** Run the per-frame listeners now (tests, or before reading what they draw). */
+  flushFrame() {
+    if (this.frameTimer) { if (typeof cancelAnimationFrame !== 'undefined') cancelAnimationFrame(this.frameTimer); else clearTimeout(this.frameTimer); }
+    this.frameTimer = 0;
+    const evts = [...this.frameQueued];
+    this.frameQueued.clear();
+    for (const e of evts) this.frameListeners.get(e)?.forEach((fn) => fn());
   }
 
   // ───────────── queries ─────────────
@@ -94,29 +135,31 @@ export class Store {
     const n = this.doc.nodes[id];
     return n ? transformToMatrix(n.transform) : identity();
   }
-  /** Matrix from a node's local space to world (document) space. Cached by rev chain. */
+  /**
+   * Matrix from a node's local space to world (document) space. Cached per node and valid while its rev, its transform
+   * object (edits replace it) and its parent's cached matrix (by identity) are the same: no strings built per call.
+   */
   worldMatrix(id: string | null): Mat {
-    if (!id) return identity();
+    if (!id || !this.doc.nodes[id]) return identity();
+    return this.wm(id);
+  }
+  private wm(id: string | null): Mat {
+    if (!id) return ROOT_M;
     const n = this.doc.nodes[id];
-    if (!n) return identity();
-    const parentM = this.worldMatrix(n.parent);
-    const chain = n.parent ? this.chainKey(n.parent) : '';
+    if (!n) return ROOT_M;
+    const pm = this.wm(n.parent);
     const hit = this.worldCache.get(id);
-    if (hit && hit.rev === n.rev && hit.chain === chain) return hit.m;
-    const m = multiply(parentM, transformToMatrix(n.transform));
-    this.worldCache.set(id, { rev: n.rev, chain, m });
+    if (hit && hit.rev === n.rev && hit.tf === n.transform && hit.pm === pm) return hit.m;
+    const m = multiply(pm, transformToMatrix(n.transform));
+    this.worldCache.set(id, { rev: n.rev, tf: n.transform, pm, m });
     return m;
   }
-  private chainKey(id: string): string {
-    let k = '';
-    let p: string | null = id;
-    while (p) { const n: VNode | undefined = this.doc.nodes[p]; if (!n) break; k += `${p}:${n.transform.x},${n.transform.y},${n.transform.rotation},${n.transform.scaleX},${n.transform.scaleY},${n.transform.pivotX},${n.transform.pivotY}|`; p = n.parent; }
-    return k;
-  }
+
   parentWorld(id: string): Mat { return this.worldMatrix(this.doc.nodes[id]?.parent ?? null); }
 
   // ───────────── mutations ─────────────
   private touch(id: string) {
+    this.version++;
     const rev = nextRev();
     let cur: string | null = id;
     while (cur) { const n: VNode | undefined = this.doc.nodes[cur]; if (!n) break; n.rev = rev; cur = n.parent; }
@@ -232,25 +275,84 @@ export class Store {
   }
 
   // ───────────── history ─────────────
+  /** The whole state as one string (saving, dirty checks, snapshots). */
   private serialize(): string {
     const { assets: _a, snapshots: _s, filePath: _f, ...rest } = this.doc;
     return JSON.stringify(rest);
   }
+  private metaString(): string {
+    const { assets: _a, snapshots: _s, filePath: _f, nodes: _n, ...rest } = this.doc;
+    return JSON.stringify(rest);
+  }
+  /**
+   * Freeze the current state, sharing every node string with `prev` that didn't change. A node whose object and rev
+   * are the ones `prev` was made from is reused without stringifying it (every tracked edit goes through `touch`,
+   * which bumps the rev); `verify` stringifies them all (an edit made in place without `touch` still gets caught).
+   */
+  private freeze(prev: Frozen | null, verify = false): Frozen {
+    const nodes = new Map<string, string>();
+    for (const [id, n] of Object.entries(this.doc.nodes)) {
+      const was = prev?.nodes.get(id), from = this.frozenFrom.get(id);
+      if (!verify && was !== undefined && from && from.n === n && from.rev === n.rev) { nodes.set(id, was); continue; }
+      const str = JSON.stringify(n);
+      nodes.set(id, was === str ? was : str);
+      this.frozenFrom.set(id, { n, rev: n.rev });
+    }
+    for (const id of this.frozenFrom.keys()) if (!nodes.has(id)) this.frozenFrom.delete(id);
+    const meta = this.metaString();
+    return { meta: prev && prev.meta === meta ? prev.meta : meta, nodes };
+  }
+  private same(a: Frozen, b: Frozen) {
+    if (a === b) return true;
+    if (a.meta !== b.meta || a.nodes.size !== b.nodes.size) return false;
+    for (const [id, v] of a.nodes) if (b.nodes.get(id) !== v) return false;
+    return true;
+  }
+  /** Debug: compare every commit's fast freeze against a full one (set localStorage `vf.checkHistory` = 1). */
+  static checkHistory = typeof localStorage !== 'undefined' && localStorage.getItem('vf.checkHistory') === '1';
+  private verifyTimer = 0;
   commit(label: string) {
-    const now = this.serialize();
-    if (now === this.baseline) return;
+    const now = this.freeze(this.baseline);
+    if (Store.checkHistory) {
+      const full = this.freeze(this.baseline, true);
+      if (!this.same(now, full)) console.error(`[history] "${label}" changed a node in place without touch()`);
+    }
+    if (this.same(now, this.baseline)) return;
     this.past.push({ label, data: this.baseline });
     if (this.past.length > 200) this.past.shift();
     this.future = [];
     this.baseline = now;
+    this.scheduleVerify();
     this.emit('status', `${label}`);
     this.emit('history');
+  }
+  /**
+   * Safety net for edits made in place without `touch`: once idle, re-freeze everything and fix the latest state if a
+   * node turns out to differ (the step before it keeps what it had). Costs one full stringify, off the hot path.
+   */
+  private scheduleVerify() {
+    clearTimeout(this.verifyTimer);
+    this.verifyTimer = +setTimeout(() => { const full = this.freeze(this.baseline, true); if (!this.same(full, this.baseline)) this.baseline = full; }, 400);
+  }
+  private thaw(f: Frozen): VDocument {
+    const meta = JSON.parse(f.meta) as Omit<VDocument, 'nodes'>;
+    // Nodes whose string is the one the current object was frozen from keep their object: caches keyed on it stay warm.
+    const nodes: Record<string, VNode> = {};
+    for (const [id, str] of f.nodes) {
+      const cur = this.doc.nodes[id], from = this.frozenFrom.get(id);
+      if (cur && from && from.n === cur && from.rev === cur.rev && this.baseline.nodes.get(id) === str) nodes[id] = cur;
+      else { nodes[id] = JSON.parse(str) as VNode; this.frozenFrom.set(id, { n: nodes[id], rev: nodes[id].rev }); }
+    }
+    for (const id of [...this.frozenFrom.keys()]) if (!f.nodes.has(id)) this.frozenFrom.delete(id);
+    return { ...(meta as VDocument), nodes };
   }
   /** Replace the document with a serialized state (a snapshot), as one undo step. Pictures and snapshots stay. */
   replaceWith(data: string, label: string) {
     const { assets, snapshots } = this.doc;
     this.doc = { ...(JSON.parse(data) as VDocument), assets, snapshots };
     normalizeLayers(this.doc);
+    this.frozenFrom.clear();
+    this.version++;
     this.worldCache.clear();
     this.selection = [];
     if (this.activeLayer && !this.doc.nodes[this.activeLayer]) this.activeLayer = this.firstLayer();
@@ -267,6 +369,16 @@ export class Store {
   undoCount() { return this.past.length; }
   redoCount() { return this.future.length; }
   canRedo() { return this.future.length > 0; }
+  /** Characters held by the history that no other state shares (shared node strings count once). */
+  historyChars() {
+    const seen = new Set<string>();
+    let n = 0;
+    for (const f of [...this.past.map((x) => x.data), ...this.future.map((x) => x.data), this.baseline]) {
+      if (!seen.has(f.meta)) { seen.add(f.meta); n += f.meta.length; }
+      for (const v of f.nodes.values()) if (!seen.has(v)) { seen.add(v); n += v.length; }
+    }
+    return n;
+  }
   undo() {
     const s = this.past.pop();
     if (!s) return;
@@ -283,10 +395,11 @@ export class Store {
     this.emit('status', `Redo ${s.label}`);
     this.emit('history');
   }
-  private restore(data: string) {
+  private restore(data: Frozen) {
     const { assets, snapshots, filePath } = this.doc;
-    this.doc = { ...(JSON.parse(data) as VDocument), assets, snapshots, filePath };
+    this.doc = { ...this.thaw(data), assets, snapshots, filePath };
     this.baseline = data;
+    this.version++;
     this.worldCache.clear();
     this.selection = this.selection.filter((id) => this.doc.nodes[id]);
     if (this.activeLayer && !this.doc.nodes[this.activeLayer]) this.activeLayer = this.firstLayer();
@@ -303,6 +416,7 @@ export class Store {
   /** Swap in another open document with its own history and selection. */
   setState(st: DocState) {
     this.doc = st.doc; this.past = st.past; this.future = st.future; this.baseline = st.baseline;
+    this.frozenFrom.clear(); this.version++;
     this.selection = st.selection; this.activeLayer = st.activeLayer; this.scope = st.scope;
     syncRevCounter(this.doc);
     this.worldCache.clear();
@@ -328,7 +442,9 @@ export class Store {
     this.scope = null;
     this.activeLayer = this.firstLayer();
     this.layerPicks.clear();
-    this.baseline = this.serialize();
+    this.frozenFrom.clear();
+    this.version++;
+    this.baseline = this.freeze(null);
     this.emit('load');
     this.emit('structure');
     this.emit('selection');

@@ -100,64 +100,147 @@ export class CanvasView {
   }
 
   // ───────────── rendering ─────────────
+  /**
+   * The scene (pasteboard, page, art, grids) is drawn into its own canvas and kept (VectorCraft redraws only what
+   * changed): a frame that changes only overlays (hover, selection, marquee, a tool's preview) reuses it whole; a pan
+   * shifts it and draws only the strips that came into view; anything else draws it again.
+   */
+  private scene: HTMLCanvasElement | null = null;
+  private sceneKey: { sig: string; ver: number; doc: unknown; panX: number; panY: number } | null = null;
+  private settleTimer = 0;
+  /** Bumped when something the scene shows changes outside the document (images or fonts finishing loading). */
+  private sceneEpoch = 0;
+  invalidateScene() { this.sceneEpoch++; this.ed.requestRender(); }
+  /** Last frame's timings (ms) and how the scene was made: 'reuse' | 'shift' | 'full'. */
+  readonly stats = { scene: 'full' as 'reuse' | 'shift' | 'full', ms: 0 };
+
   render() {
+    const t0 = performance.now();
     const { ctx, ed } = this;
     const vp = ed.viewport, k = ed.dpr, s = ed.store, d = s.doc;
     const W = this.canvas.width, H = this.canvas.height;
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.globalAlpha = 1;
-    ctx.globalCompositeOperation = 'source-over';
-    const desk = PREFS.desk ?? { mode: 'theme', color: '#3c3c3c' };
-    if (desk.mode === 'checker') { this.ctx.fillStyle = this.deskChecker(); ctx.fillRect(0, 0, W, H); }
-    else { ctx.fillStyle = desk.mode === 'color' ? desk.color : this.colors.pasteboard; ctx.fillRect(0, 0, W, H); }
     const base: [number, number, number, number, number, number] = [vp.zoom * k, 0, 0, vp.zoom * k, vp.panX * k, vp.panY * k];
-
-    // Page (Inkscape): a soft glow around it, then the page itself (transparent = checks).
-    const a0 = { x: vp.panX * k, y: vp.panY * k }, aw = d.width * vp.zoom * k, ah = d.height * vp.zoom * k;
-    ctx.save();
-    ctx.shadowColor = 'rgba(255,255,255,.28)'; ctx.shadowBlur = 10 * k;
-    ctx.fillStyle = desk.mode === 'checker' ? this.deskChecker() : '#ffffff';
-    ctx.fillRect(a0.x, a0.y, aw, ah);
-    ctx.restore();
-    paintPageBackdrop(ctx, d, a0.x, a0.y, aw, ah);
-
-    // Scene; a seamless texture is also shown tiled all around the page, faded, so its edges can be matched.
-    if (d.seamless) {
-      ctx.save();
-      for (const [tx, ty] of [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]]) {
-        ctx.setTransform(1, 0, 0, 1, 0, 0);
-        ctx.globalAlpha = 1; ctx.filter = 'none'; ctx.globalCompositeOperation = 'source-over';
-        paintPageBackdrop(ctx, d, a0.x + tx * aw, a0.y + ty * ah, aw, ah);
-        ctx.save();
-        ed.renderer.draw(ctx, [base[0], 0, 0, base[3], base[4] + tx * aw, base[5] + ty * ah], d.root, { outlineMode: ed.outlineMode });
-        ctx.restore();
-      }
-      ctx.restore();
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.globalAlpha = 1; ctx.filter = 'none'; ctx.globalCompositeOperation = 'source-over';
-      // Fade the copies (everything around the page) so the real page stands out.
-      ctx.beginPath(); ctx.rect(a0.x - aw, a0.y - ah, aw * 3, ah * 3); ctx.rect(a0.x, a0.y, aw, ah);
-      ctx.fillStyle = 'rgba(40,40,40,.42)'; ctx.fill('evenodd');
+    if (!this.scene || this.scene.width !== W || this.scene.height !== H) { this.scene = document.createElement('canvas'); this.scene.width = W; this.scene.height = H; this.sceneKey = null; }
+    const sc = this.scene, sctx = sc.getContext('2d', { alpha: false })!;
+    const desk = PREFS.desk ?? { mode: 'theme', color: '#3c3c3c' };
+    const { nodes: _n, guides: _g, assets: _a, snapshots: _s, filePath: _f, name: _nm, ...meta } = d as unknown as Record<string, unknown>;
+    const sig = JSON.stringify([vp.zoom, k, W, H, this.rot, desk, this.colors, ed.outlineMode, ed.showPixelGrid, this.sceneEpoch, ed.sceneEpoch, s.untracked, meta]);
+    const last = this.sceneKey;
+    const same = !!last && last.sig === sig && last.ver === s.version && last.doc === d;
+    const dx = last ? Math.round((vp.panX - last.panX) * k) : 0, dy = last ? Math.round((vp.panY - last.panY) * k) : 0;
+    if (same && !dx && !dy && last.panX === vp.panX && last.panY === vp.panY) this.stats.scene = 'reuse';
+    else if (same && Math.abs(dx) < W / 2 && Math.abs(dy) < H / 2) {
+      // Pan: move what is there, then draw the strips that came into view.
+      sctx.setTransform(1, 0, 0, 1, 0, 0);
+      sctx.globalCompositeOperation = 'copy';
+      sctx.drawImage(sc, dx, dy);
+      sctx.globalCompositeOperation = 'source-over';
+      const strips: [number, number, number, number][] = [];
+      if (dx > 0) strips.push([0, 0, dx, H]); else if (dx < 0) strips.push([W + dx, 0, -dx, H]);
+      if (dy > 0) strips.push([0, 0, W, dy]); else if (dy < 0) strips.push([0, H + dy, W, -dy]);
+      // The shift is whole pixels: the scene's own pan moves by exactly that much (the rest is settled soon after).
+      const panX = last.panX + dx / k, panY = last.panY + dy / k;
+      const sbase: [number, number, number, number, number, number] = [vp.zoom * k, 0, 0, vp.zoom * k, panX * k, panY * k];
+      for (const r of strips) this.drawScene(sctx, sbase, r);
+      this.sceneKey = { sig, ver: s.version, doc: d, panX, panY };
+      this.stats.scene = 'shift';
+      clearTimeout(this.settleTimer);
+      if (panX !== vp.panX || panY !== vp.panY) this.settleTimer = window.setTimeout(() => { this.sceneKey = null; ed.requestRender(); }, 140);
+    } else {
+      this.drawScene(sctx, base, null);
+      this.sceneKey = { sig, ver: s.version, doc: d, panX: vp.panX, panY: vp.panY };
+      this.stats.scene = 'full';
     }
-    ed.renderer.draw(ctx, base, d.root, { outlineMode: ed.outlineMode });
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalAlpha = 1; ctx.filter = 'none'; ctx.globalCompositeOperation = 'source-over';
+    ctx.drawImage(sc, 0, 0);
+    this.overlays(base, W, H);
+    this.stats.ms = +(performance.now() - t0).toFixed(2);
+  }
 
-    // Page border + pixel grid
-    ctx.strokeStyle = desk.mode === 'checker' ? 'rgba(235,235,235,.9)' : 'rgba(0,0,0,.35)';
-    ctx.lineWidth = 1;
-    ctx.strokeRect(Math.round(a0.x) + 0.5, Math.round(a0.y) + 0.5, Math.round(aw), Math.round(ah));
-    // Bleed (Illustrator): a red box around the page.
-    const bl = d.bleed;
-    if (bl && (bl.top || bl.right || bl.bottom || bl.left)) {
-      const z = vp.zoom * k;
-      ctx.strokeStyle = 'rgba(230,40,40,.9)';
-      ctx.strokeRect(Math.round(a0.x - bl.left * z) + 0.5, Math.round(a0.y - bl.top * z) + 0.5, Math.round(aw + (bl.left + bl.right) * z), Math.round(ah + (bl.top + bl.bottom) * z));
+  /** Pasteboard, page, art and grids into `ctx`; `clip` (device px x, y, w, h) limits it to a strip. */
+  private drawScene(ctx: CanvasRenderingContext2D, base: [number, number, number, number, number, number], clip: [number, number, number, number] | null) {
+    const { ed } = this, vp = ed.viewport, k = ed.dpr, s = ed.store, d = s.doc;
+    const W = ctx.canvas.width, H = ctx.canvas.height;
+    const keep = this.ctx;
+    this.ctx = ctx; // the grid helpers draw into this.ctx
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 1; ctx.filter = 'none'; ctx.globalCompositeOperation = 'source-over';
+    if (clip) { ctx.beginPath(); ctx.rect(...clip); ctx.clip(); }
+    // The view this scene was drawn for (a shifted scene keeps its own pan until it settles).
+    const view = { zoom: base[0] / k, panX: base[4] / k, panY: base[5] / k };
+    const savedPan = [vp.panX, vp.panY];
+    vp.panX = view.panX; vp.panY = view.panY;
+    try {
+      const desk = PREFS.desk ?? { mode: 'theme', color: '#3c3c3c' };
+      if (desk.mode === 'checker') { this.ctx.fillStyle = this.deskChecker(); ctx.fillRect(0, 0, W, H); }
+      else { ctx.fillStyle = desk.mode === 'color' ? desk.color : this.colors.pasteboard; ctx.fillRect(0, 0, W, H); }
+
+      // Page (Inkscape): a soft glow around it, then the page itself (transparent = checks).
+      const a0 = { x: vp.panX * k, y: vp.panY * k }, aw = d.width * vp.zoom * k, ah = d.height * vp.zoom * k;
+      ctx.save();
+      ctx.shadowColor = 'rgba(255,255,255,.28)'; ctx.shadowBlur = 10 * k;
+      ctx.fillStyle = desk.mode === 'checker' ? this.deskChecker() : '#ffffff';
+      ctx.fillRect(a0.x, a0.y, aw, ah);
+      ctx.restore();
+      paintPageBackdrop(ctx, d, a0.x, a0.y, aw, ah);
+
+      // Scene; a seamless texture is also shown tiled all around the page, faded, so its edges can be matched.
+      if (d.seamless) {
+        ctx.save();
+        for (const [tx, ty] of [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]]) {
+          ctx.setTransform(1, 0, 0, 1, 0, 0);
+          ctx.globalAlpha = 1; ctx.filter = 'none'; ctx.globalCompositeOperation = 'source-over';
+          paintPageBackdrop(ctx, d, a0.x + tx * aw, a0.y + ty * ah, aw, ah);
+          ctx.save();
+          ed.renderer.draw(ctx, [base[0], 0, 0, base[3], base[4] + tx * aw, base[5] + ty * ah], d.root, { outlineMode: ed.outlineMode });
+          ctx.restore();
+        }
+        ctx.restore();
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.globalAlpha = 1; ctx.filter = 'none'; ctx.globalCompositeOperation = 'source-over';
+        // Fade the copies (everything around the page) so the real page stands out.
+        ctx.beginPath(); ctx.rect(a0.x - aw, a0.y - ah, aw * 3, ah * 3); ctx.rect(a0.x, a0.y, aw, ah);
+        ctx.fillStyle = 'rgba(40,40,40,.42)'; ctx.fill('evenodd');
+      }
+      // Only what can be seen (plus a margin) is drawn; a rotated view sees a wider square around its center.
+      const vis0 = vp.visibleWorld();
+      // A strip: only what lies in it.
+      const vis = clip ? { x: (clip[0] / k - vp.panX) / vp.zoom, y: (clip[1] / k - vp.panY) / vp.zoom, w: clip[2] / k / vp.zoom, h: clip[3] / k / vp.zoom } : vis0;
+      const grow = (this.rot ? (Math.hypot(vis.w, vis.h) - Math.min(vis.w, vis.h)) / 2 : 0) + 64 / vp.zoom;
+      const cull = { x: vis.x - grow, y: vis.y - grow, w: vis.w + grow * 2, h: vis.h + grow * 2 };
+      // Zoomed out over the whole page, nearly everything shows and checking each object costs more than it saves.
+      const whole = !clip && cull.x <= 0 && cull.y <= 0 && cull.x + cull.w >= d.width && cull.y + cull.h >= d.height;
+      ed.renderer.draw(ctx, base, d.root, { outlineMode: ed.outlineMode, cull: whole ? undefined : cull });
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalAlpha = 1; ctx.filter = 'none'; ctx.globalCompositeOperation = 'source-over';
+
+      // Page border + pixel grid
+      ctx.strokeStyle = desk.mode === 'checker' ? 'rgba(235,235,235,.9)' : 'rgba(0,0,0,.35)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(Math.round(a0.x) + 0.5, Math.round(a0.y) + 0.5, Math.round(aw), Math.round(ah));
+      // Bleed (Illustrator): a red box around the page.
+      const bl = d.bleed;
+      if (bl && (bl.top || bl.right || bl.bottom || bl.left)) {
+        const z = vp.zoom * k;
+        ctx.strokeStyle = 'rgba(230,40,40,.9)';
+        ctx.strokeRect(Math.round(a0.x - bl.left * z) + 0.5, Math.round(a0.y - bl.top * z) + 0.5, Math.round(aw + (bl.left + bl.right) * z), Math.round(ah + (bl.top + bl.bottom) * z));
+      }
+      if (ed.showPixelGrid && vp.zoom >= 8) this.pixelGrid();
+      const grid = d.grid;
+      if (grid?.show && grid.spacing * vp.zoom >= 5) this.docGrid(grid);
+    } finally {
+      vp.panX = savedPan[0]; vp.panY = savedPan[1];
+      ctx.restore();
+      this.ctx = keep;
     }
-    if (ed.showPixelGrid && vp.zoom >= 8) this.pixelGrid();
-    const grid = d.grid;
-    if (grid?.show && grid.spacing * vp.zoom >= 5) this.docGrid(grid);
+  }
 
+  /** Guides, outlines, selection, tool overlays, snapping cues and rulers: drawn over the scene every frame. */
+  private overlays(base: [number, number, number, number, number, number], W: number, H: number) {
+    const { ctx, ed } = this;
+    const vp = ed.viewport, k = ed.dpr, s = ed.store, d = s.doc;
     // Guides
     if (ed.snapper.settings.guides) for (const g of d.guides) {
       ctx.strokeStyle = 'rgba(0,200,255,.75)'; ctx.lineWidth = 1;

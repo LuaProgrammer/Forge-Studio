@@ -5,7 +5,7 @@ import { Store } from './model/store';
 import { Viewport } from './viewport';
 import { Renderer } from './renderer/renderer';
 import { Snapper, type SnapDistance, type SnapLine } from './snapping/snapper';
-import { worldBounds, selectionBounds } from './geometry/compute';
+import { worldBounds, selectionBounds, leafWorldBounds } from './geometry/compute';
 import type { Style, VNode } from './model/types';
 import { defaultStyle, none, solid } from './model/factory';
 
@@ -106,6 +106,8 @@ export class Editor {
   private hitCtx: OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D;
   private renderQueued = false;
   onRender: () => void = () => {};
+  /** Bumped when the drawing changes without a document edit (an image or font finished loading): kept pictures of the scene redraw. */
+  sceneEpoch = 0;
   editText: (id: string, isNew: boolean) => void = () => {};
   /** UI hooks the tools can call (dialogs live in the UI layer). */
   hooks: {
@@ -117,7 +119,8 @@ export class Editor {
   setCursor: (c: string) => void = () => {};
 
   constructor(readonly store: Store) {
-    this.renderer = new Renderer(store, () => this.requestRender());
+    this.renderer = new Renderer(store, () => { this.sceneEpoch++; this.requestRender(); });
+    if (typeof document !== 'undefined' && document.fonts) document.fonts.addEventListener('loadingdone', () => { this.sceneEpoch++; this.requestRender(); });
     this.snapper = new Snapper(store);
     this.hitCtx = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(1, 1).getContext('2d')! : document.createElement('canvas').getContext('2d')!;
     store.on('change', () => this.requestRender());
@@ -156,31 +159,67 @@ export class Editor {
 
   status(msg: string) { this.store.emit('status', msg); }
 
-  /** Atomic hit units: leaves plus booleans/radials (whose children are not individually hittable on canvas). */
-  hitLeaf(world: Vec, filter?: (id: string) => boolean): string | null {
+  /**
+   * Hit index (VectorCraft keeps a spatial index for hit testing): every atomic hit unit (leaves plus booleans and
+   * radials) in paint order with its world bounds, filed in a uniform grid. Rebuilt only when the document's version
+   * changes, and then only the bounds of what changed are measured again (`leafWorldBounds` keeps the rest).
+   */
+  private hitIdx: { ver: number; doc: unknown; ids: string[]; boxes: Float64Array; clips: (Rect | null)[]; x0: number; y0: number; cell: number; cols: number; rows: number; grid: Map<number, number[]> } | null = null;
+  private hitIndex() {
     const s = this.store;
-    const tol = 4 / this.viewport.zoom;
-    const units: string[] = [];
-    const walk = (ids: string[], clipped: boolean) => {
-      for (const id of ids) {
+    if (this.hitIdx && this.hitIdx.ver === s.version && this.hitIdx.doc === s.doc) return this.hitIdx;
+    const ids: string[] = [], clips: (Rect | null)[] = [];
+    const walk = (list: string[], clip: Rect | null) => {
+      for (const id of list) {
         const n = s.get(id);
         if (!n || !n.visible || n.locked) continue;
         // A clipped/masked group: only its art (not the clip object), and only inside the clip's box.
         if (n.type === 'group' && n.clip && n.children.length > 1) {
           const cb = worldBounds(s, n.children[n.children.length - 1]);
-          if (cb && world.x >= cb.x - tol && world.x <= cb.x + cb.w + tol && world.y >= cb.y - tol && world.y <= cb.y + cb.h + tol) walk(n.children.slice(0, -1), true);
+          if (cb) walk(n.children.slice(0, -1), clip ? rectAnd(clip, cb) : cb);
           continue;
         }
-        if (n.type === 'layer' || n.type === 'group') walk(n.children, clipped);
-        else units.push(id);
+        if (n.type === 'layer' || n.type === 'group') walk(n.children, clip);
+        else { ids.push(id); clips.push(clip); }
       }
     };
-    walk(s.doc.root, false);
-    for (let i = units.length - 1; i >= 0; i--) {
-      const id = units[i];
+    walk(s.doc.root, null);
+    const boxes = new Float64Array(ids.length * 4).fill(NaN);
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    ids.forEach((id, i) => {
+      const b = leafWorldBounds(s, id);
+      if (!b) return;
+      boxes.set([b.x, b.y, b.x + b.w, b.y + b.h], i * 4);
+      x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.x + b.w); y1 = Math.max(y1, b.y + b.h);
+    });
+    // About 4 objects a cell on average, at most 256 × 256 cells.
+    const span = Math.max(1, x1 - x0, y1 - y0), cell = isFinite(span) ? Math.max(span / 256, Math.sqrt(((x1 - x0 || 1) * (y1 - y0 || 1)) / Math.max(1, ids.length / 4))) : 1;
+    const cols = isFinite(x0) ? Math.ceil((x1 - x0) / cell) + 1 : 1, rows = isFinite(y0) ? Math.ceil((y1 - y0) / cell) + 1 : 1;
+    const grid = new Map<number, number[]>();
+    for (let i = 0; i < ids.length; i++) {
+      if (Number.isNaN(boxes[i * 4])) continue;
+      const cx0 = Math.floor((boxes[i * 4] - x0) / cell), cy0 = Math.floor((boxes[i * 4 + 1] - y0) / cell), cx1 = Math.floor((boxes[i * 4 + 2] - x0) / cell), cy1 = Math.floor((boxes[i * 4 + 3] - y0) / cell);
+      for (let cy = cy0; cy <= cy1; cy++) for (let cx = cx0; cx <= cx1; cx++) { const k = cy * cols + cx; const l = grid.get(k); if (l) l.push(i); else grid.set(k, [i]); }
+    }
+    this.hitIdx = { ver: s.version, doc: s.doc, ids, boxes, clips, x0: isFinite(x0) ? x0 : 0, y0: isFinite(y0) ? y0 : 0, cell, cols, rows, grid };
+    return this.hitIdx;
+  }
+
+  /** Atomic hit units: leaves plus booleans/radials (whose children are not individually hittable on canvas). */
+  hitLeaf(world: Vec, filter?: (id: string) => boolean): string | null {
+    const tol = 4 / this.viewport.zoom, ix = this.hitIndex();
+    // Candidates from the cells round the point (± tolerance), topmost first.
+    const seen = new Set<number>();
+    const ax = Math.floor((world.x - tol - ix.x0) / ix.cell), bx = Math.floor((world.x + tol - ix.x0) / ix.cell);
+    const ay = Math.floor((world.y - tol - ix.y0) / ix.cell), by = Math.floor((world.y + tol - ix.y0) / ix.cell);
+    for (let cy = Math.max(0, ay); cy <= Math.min(ix.rows - 1, by); cy++) for (let cx = Math.max(0, ax); cx <= Math.min(ix.cols - 1, bx); cx++) for (const i of ix.grid.get(cy * ix.cols + cx) ?? []) seen.add(i);
+    const cands = [...seen].sort((a, b) => b - a);
+    for (const i of cands) {
+      const id = ix.ids[i], o = i * 4;
+      if (world.x < ix.boxes[o] - tol || world.x > ix.boxes[o + 2] + tol || world.y < ix.boxes[o + 1] - tol || world.y > ix.boxes[o + 3] + tol) continue;
+      const c = ix.clips[i];
+      if (c && (world.x < c.x - tol || world.x > c.x + c.w + tol || world.y < c.y - tol || world.y > c.y + c.h + tol)) continue;
       if (filter && !filter(id)) continue;
-      const b = worldBounds(s, id);
-      if (!b || world.x < b.x - tol || world.x > b.x + b.w + tol || world.y < b.y - tol || world.y > b.y + b.h + tol) continue;
       if (this.renderer.hit(this.hitCtx, id, world, tol)) return id;
     }
     return null;
@@ -227,3 +266,5 @@ export class Editor {
     return out;
   }
 }
+
+const rectAnd = (a: Rect, b: Rect): Rect => { const x = Math.max(a.x, b.x), y = Math.max(a.y, b.y); return { x, y, w: Math.max(0, Math.min(a.x + a.w, b.x + b.w) - x), h: Math.max(0, Math.min(a.y + a.h, b.y + b.h) - y) }; };
