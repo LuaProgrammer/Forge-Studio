@@ -1,4 +1,4 @@
-import type { ImagePaint, Paint, PatternPaint } from '../model/types';
+import type { GradientStop, ImagePaint, Paint, PatternPaint } from '../model/types';
 import { patternCell, patternOrigin } from '../paint/patterns';
 import { applyFx, blurPx, fxActive, pixelate, pixelBlock } from '../paint/imagefx';
 
@@ -40,17 +40,42 @@ export function paintStyle(ctx: Ctx, p: Paint, env: PaintEnv = {}): string | Can
     case 'solid': return rgba(p.color, p.alpha);
     case 'linear': {
       const g = ctx.createLinearGradient(p.x1, p.y1, p.x2, p.y2);
-      for (const s of p.stops) g.addColorStop(Math.max(0, Math.min(1, s.offset)), rgba(s.color, s.alpha));
+      for (const s of smoothStops(p.stops, deviceLength(ctx, p.x2 - p.x1, p.y2 - p.y1))) g.addColorStop(s.offset, rgba(s.color, s.alpha));
       return g;
     }
     case 'radial': {
       const g = ctx.createRadialGradient(p.fx, p.fy, 0, p.cx, p.cy, Math.max(0.0001, p.r));
-      for (const s of p.stops) g.addColorStop(Math.max(0, Math.min(1, s.offset)), rgba(s.color, s.alpha));
+      for (const s of smoothStops(p.stops, deviceLength(ctx, p.r, 0))) g.addColorStop(s.offset, rgba(s.color, s.alpha));
       return g;
     }
     case 'pattern': return patternStyle(ctx, p, env.bounds ?? { x: 0, y: 0, w: p.w, h: p.h });
     case 'image': return imageStyle(ctx, p, env.bounds ?? { x: 0, y: 0, w: 100, h: 100 }, env.assets ?? {});
   }
+}
+
+/** How long a local vector is on the screen (device pixels), for the current transform. */
+function deviceLength(ctx: Ctx, dx: number, dy: number) {
+  try { const m = ctx.getTransform(); return Math.hypot(m.a * dx + m.c * dy, m.b * dx + m.d * dy); } catch { return Math.hypot(dx, dy); }
+}
+/**
+ * Stops at the same place make a hard edge, and canvases don't smooth gradient edges: zoomed in, a turned hard edge
+ * shows stair steps. Stops that share a spot are spread over one screen pixel, which smooths the edge and is still
+ * as sharp as the screen can show.
+ */
+export function smoothStops(stops: GradientStop[], lengthPx: number): GradientStop[] {
+  const s = stops.map((x) => ({ ...x, offset: Math.max(0, Math.min(1, x.offset)) })).sort((a, b) => a.offset - b.offset);
+  if (!(lengthPx > 1)) return s;
+  const eps = 1 / lengthPx;
+  for (let i = 0; i < s.length;) {
+    let j = i; while (j + 1 < s.length && s[j + 1].offset - s[i].offset < 1e-9) j++;
+    if (j > i) {
+      const span = (j - i) * eps, start = Math.max(0, Math.min(1 - span, s[i].offset - span / 2));
+      for (let k = i; k <= j; k++) s[k].offset = start + (k - i) * eps;
+    }
+    i = j + 1;
+  }
+  for (let i = 1; i < s.length; i++) if (s[i].offset < s[i - 1].offset) s[i].offset = s[i - 1].offset;
+  return s;
 }
 
 // ───────────── pattern tiles ─────────────

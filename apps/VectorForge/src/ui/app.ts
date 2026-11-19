@@ -31,7 +31,8 @@ import { isGradient, makeSwatch, MAX_PINS } from './swatch-lib';
 import { StatusBar } from './statusbar';
 import { CommandBar } from './commandbar';
 import { movableBar, placeBar, type BarZone } from './barmove';
-import { startScreen } from './startscreen';
+import { StartPage } from './startscreen';
+import { listRecents, loadRecent, noteRecent, removeRecent, type RecentDoc } from '../io/recents';
 import { cutPath, division, flatten, fracture, pathfinder, splitPath, strokeToPath } from '../core/pathfinder';
 import { SelectTool } from '../core/tools/select-tool';
 import { DirectTool } from '../core/tools/direct-tool';
@@ -51,7 +52,7 @@ import { ColorPanel, GradientPanel } from './panels/color';
 import { SwatchesPanel } from './panels/swatches';
 import { AlignPanel, PathfinderPanel, StrokePanel, TransformPanel, TransparencyPanel } from './panels/arrange';
 import { documentDialog } from './docdialog';
-import { askText, cornerDialog, nineSlicePreview, numericTransformDialog, projectsDialog, shortcutsDialog, sizeDialog, type DocSpec } from './dialogs';
+import { askText, askYesNo, cornerDialog, nineSlicePreview, numericTransformDialog, projectsDialog, shortcutsDialog, sizeDialog, type DocSpec } from './dialogs';
 import { preferencesDialog } from './prefs-dialog';
 import type { Paint } from '../core/model/types';
 import { h, toast } from './dom';
@@ -116,6 +117,10 @@ export class App {
   private clipboard: ClipboardData | null = null;
   private installPrompt: InstallPrompt | null = null;
   private autosaveTimer = 0;
+  private home!: StartPage;
+  /** When each open document was last edited (by uid), for "Edited … ago" on the Home tab. */
+  private lastEdit = new Map<string, number>();
+  private recentTimer = 0;
   readonly bridge: MotionBridge;
   private svgCache: ((ids: string[]) => string) | null = null;
   readonly panels: Record<string, { title: string; icon: IconName; el: HTMLElement }>;
@@ -355,7 +360,7 @@ export class App {
       A('view.palette', 'Command Palette…', 'View', () => commandPalette(this.keys, this.menuIcons())),
       A('file.snapshots', 'Snapshots…', 'File', () => snapshotsDialog(ed)),
       A('file.takeSnapshot', 'Take Snapshot', 'File', () => void takeSnapshot(ed)),
-      A('help.start', 'Start Screen', 'Help', () => this.startScreen()),
+      A('help.start', 'Home', 'Help', () => this.startScreen()),
       A('paint.swap', 'Swap Fill and Stroke', 'Edit', () => swapFillStroke(ed)),
       A('paint.default', 'Default Fill and Stroke', 'Edit', () => defaultFillStroke(ed)),
     ]);
@@ -449,7 +454,16 @@ export class App {
     this.statusBar = new StatusBar(ed, this.keys, { rotation: { get: () => this.canvas.rotation, set: (v, snap) => this.canvas.setRotation(v, snap) }, focusArtboard: () => this.canvas.fitArtboard(), zoom: this.zoomNB.el, desk: this.deskButton(), tool: this.toolLabel, hint: this.status, cursor: this.coords, engine: this.engineBadge, dirty: () => this.docs.isDirty(), zoomTo: (z) => this.zoomTo(z) });
     this.canvas.onView = () => this.statusBar.refresh();
     const statusbar = this.statusBar.el;
-    const center = h('div', { class: 'center' }, this.host.top, this.docs.el, this.canvas.el, this.host.bottom);
+    this.home = new StartPage({
+      newDoc: (spec) => { this.untitledSpec(spec); },
+      newDialog: () => this.newDocument(),
+      openProject: async (name) => { try { this.openDoc(await loadProject(name)); toast(`Opened ${name}`); } catch (e) { toast(String(e), 'error'); } },
+      openFile: () => void this.openDialog(),
+      openRecent: (r) => void this.openRecent(r),
+      importSvg: async () => { const [f] = await pickFile('.svg,image/svg+xml'); if (f) await this.openFile(f); },
+      shortcuts: () => this.keys.run('help.shortcuts'),
+    });
+    const center = h('div', { class: 'center' }, this.host.top, this.docs.el, this.home.el, this.canvas.el, this.host.bottom);
     this.toolsWrap = movableBar('tools', this.toolbox.el,
       (at, pos, slot) => this.host.setTools(at === 'float' ? { toolsAt: 'float', toolsPos: pos } : { toolsAt: (slot ?? 0) <= 1 ? 'left' : 'right', toolsSlot: (slot ?? 0) as ToolsSlot }),
       (x, y) => this.toolsZone(x, y));
@@ -632,7 +646,19 @@ export class App {
       this.editor.unit = s.doc.unit ?? PREFS.unit ?? 'px';
       document.title = `${s.doc.name} — ${BRAND.name}`;
     });
-    this.docs.onSwitched = () => { this.updateZoomField(); this.autosave(); };
+    this.docs.onSwitched = () => { this.updateZoomField(); this.autosave(); if (this.docs.count && !this.docs.home) setTimeout(() => void this.noteActiveRecent(), 300); };
+    s.on('history', () => {
+      if (s.doc.uid) this.lastEdit.set(s.doc.uid, Date.now());
+      clearTimeout(this.recentTimer);
+      this.recentTimer = window.setTimeout(() => void this.noteActiveRecent(), 4000);
+    });
+    this.docs.onLeave = () => { clearTimeout(this.recentTimer); void this.noteActiveRecent(); };
+    this.docs.onHome = (shown) => {
+      document.body.classList.toggle('vf-home', shown);
+      if (shown) void this.home.show(); else this.home.hide();
+      document.title = shown ? `Home — ${BRAND.name}` : `${s.doc.name} — ${BRAND.name}`;
+      if (!shown) requestAnimationFrame(() => { window.dispatchEvent(new Event('resize')); this.editor.requestRender(); });
+    };
     this.docs.onNew = () => this.newDocument();
     this.docs.blank = () => this.blankDoc();
     window.addEventListener('beforeunload', () => { this.autosave(); });
@@ -644,14 +670,17 @@ export class App {
 
   private autosave() {
     clearTimeout(this.autosaveTimer);
-    if (!this.docs.count) return;
     saveSession({ active: this.docs.index, docs: this.docs.docs() }).catch(() => {});
   }
 
   private async boot() {
     window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); this.installPrompt = e as InstallPrompt; });
     const session = await loadSession().catch(() => null);
-    if (session) {
+    if (session && !session.docs.length) {
+      // Everything was closed last time: Home, with an empty document kept out of sight.
+      this.store.load(this.blankDoc());
+      this.docs.showHome();
+    } else if (session) {
       for (const d of session.docs) this.docs.open(d);
       this.docs.switchTo(session.active);
       this.untitled = session.docs.length + 1;
@@ -663,6 +692,7 @@ export class App {
     }
     const lq = (window as unknown as { launchQueue?: { setConsumer(cb: (p: { files: FileSystemFileHandle[] }) => void): void } }).launchQueue;
     lq?.setConsumer(async (params) => { for (const fh of params.files) await this.openFile(await fh.getFile()); });
+    import('../io/png-export').then((m) => { this.rasterize = m.rasterize; }).catch(() => {});
     const eng = await loadWasmEngine();
     this.engineBadge.textContent = eng.name === 'wasm' ? 'WASM' : 'JS';
     this.engineBadge.classList.toggle('wasm', eng.name === 'wasm');
@@ -670,6 +700,7 @@ export class App {
     this.store.emit('status', `Ready — ${PREFS.keyScheme === 'illustrator' ? 'Illustrator' : 'Inkscape'} keys · ? for the command palette`);
     if (PREFS.startScreen !== false) this.startScreen();
     this.editor.requestRender();
+    void listRecents;
   }
 
   private blankDoc(spec?: Partial<DocSpec>): VDocument {
@@ -692,16 +723,37 @@ export class App {
     return d;
   }
 
-  /** Help › Start Screen (also when the app opens, unless turned off there). */
-  startScreen() {
-    startScreen(this.appEl, {
-      newDoc: (spec) => { const d = this.blankDoc(spec); this.openDoc(d); },
-      newDialog: () => this.newDocument(),
-      openProject: async (name) => { try { this.openDoc(await loadProject(name)); toast(`Opened ${name}`); } catch (e) { toast(String(e), 'error'); } },
-      openFile: () => void this.openDialog(),
-      openRecent: async (p) => { const f = await readPath(p); if (f) await this.openPath(f, p); else toast(`Can’t open ${p}`, 'error'); },
-    });
+  /** Help › Start Screen and the Home tab (also when the app opens, unless turned off there). */
+  startScreen() { this.docs.showHome(); }
+
+  private untitledSpec(spec?: Partial<DocSpec>) { this.docs.open(this.blankDoc(spec)); }
+
+  /** Open a file from the Home tab: its tab if it's open, else its file, else the copy kept with the recents. */
+  private async openRecent(r: RecentDoc) {
+    const i = this.docs.find(r.id);
+    if (i >= 0) { this.docs.switchTo(i); return; }
+    if (r.path && native()) { const f = await readPath(r.path).catch(() => null); if (f) { await this.openPath(f, r.path); return; } }
+    const d = await loadRecent(r.id);
+    if (d) { this.docs.open(d); return; }
+    askYesNo('Recent file', `“${r.name}” can’t be found any more. Remove it from the recent files?`, 'Remove', () => void removeRecent(r.id));
   }
+
+  /** Note the active document in Recents (with a fresh thumbnail). Untouched empty documents aren't noted. */
+  private noteActiveRecent() {
+    if (!this.docs.count) return;
+    const d = this.store.doc;
+    if (!d.uid || (this.docs.activeIsPristine() && !d.filePath)) return;
+    // Drawn right now: the document may be swapped out right after (closing, switching tabs).
+    let thumb = '';
+    try {
+      const out = this.rasterize?.(this.editor, { scale: Math.min(1, 240 / Math.max(d.width, d.height)), bleed: false, background: true });
+      thumb = out ? out.canvas.toDataURL('image/png') : '';
+    } catch { /* keep the old picture */ }
+    const prev = listRecents().find((x) => x.id === d.uid);
+    return noteRecent(d, thumb, this.lastEdit.get(d.uid) ?? prev?.edited ?? Date.now());
+  }
+  /** The PNG renderer, loaded once at start (thumbnails must be drawn at once, not after a module loads). */
+  private rasterize: typeof import('../io/png-export').rasterize | null = null;
 
   /** File › New and the "+" tab: the New Document dialog, then a new tab. */
   private newDocument() {
@@ -984,7 +1036,7 @@ export class App {
   async openPath(f: File, path: string) {
     await this.openFile(f);
     rememberRecent(path);
-    if (/\.vforge$/i.test(path)) { this.store.doc.filePath = path; this.docs.render(); }
+    if (/\.vforge$/i.test(path)) { this.store.doc.filePath = path; this.docs.render(); void this.noteActiveRecent(); }
   }
 
   /** Opened documents get their own tab (an untouched empty tab is reused, like Illustrator). */
@@ -1000,6 +1052,7 @@ export class App {
       toast(`Saved ${d.filePath}`);
       saveProject(d).catch(() => {});
       this.docs.markClean();
+      void this.noteActiveRecent();
       return;
     }
     await this.saveAs();
@@ -1017,6 +1070,7 @@ export class App {
     this.docs.render();
     saveProject(d).catch(() => {});
     this.docs.markClean();
+    void this.noteActiveRecent();
     toast(`Saved ${path}`);
   }
 

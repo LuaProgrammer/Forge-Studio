@@ -15,7 +15,7 @@ page.on('console', (m) => { if (m.type() === 'error') errors.push(`console: ${m.
 await page.goto(url, { waitUntil: 'networkidle0' });
 await page.evaluate(() => localStorage.clear());
 await page.reload({ waitUntil: 'networkidle0' });
-await page.evaluate(() => document.querySelector('.start')?.remove());
+await page.evaluate(() => { const a = window.vectorforge; if (a?.docs?.home) a.docs.switchTo(a.docs.index); });
 const W = (f, ...a) => page.evaluate(f, ...a);
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const check = (name, ok, extra = '') => console.log(`${ok ? 'PASS' : 'FAIL'} ${name} ${extra}`);
@@ -32,7 +32,7 @@ await page.click(xIn); await page.keyboard.type('100/4+5'); await page.keyboard.
 check('Number box takes math', (await W((q) => document.querySelector(q).value, xIn)) === '30');
 // Ctrl+V after copying an object: the reference to the same property
 await page.keyboard.press('r'); await drag([600, 420], [700, 500]); await page.keyboard.press('s'); await wait(150);
-await W(() => { const a = window.vectorforge, id = a.store.selection[0]; a.store.update(id, { name: 'Tilted', transform: { rotation: -30 } }); a.store.commit('t'); });
+await W(() => { const a = window.vectorforge, id = a.store.selection[0]; a.store.update(id, { name: 'Tilted', transform: { rotation: 30 } }); a.store.commit('t'); });
 await W(() => document.dispatchEvent(new ClipboardEvent('copy', { clipboardData: new DataTransfer(), bubbles: true, cancelable: true })));
 await W((id) => window.vectorforge.store.setSelection([id]), first);
 await wait(300);
@@ -43,7 +43,7 @@ check('Ctrl+V of a copied object writes Name.property', (await W((q) => document
 await page.keyboard.type(' + 15'); await wait(50);
 check('The box shows what the expression is worth', (await W((q) => document.querySelector(q).closest('.nb').querySelector('.nb-eval').textContent, rot)) === '= 45°');
 await page.keyboard.press('Enter'); await wait(100);
-check('Enter applies the value', (await W(() => { const a = window.vectorforge; return a.store.get(a.store.selection[0]).transform.rotation; })) === -45);
+check('Enter applies the value', (await W(() => { const a = window.vectorforge; return a.store.get(a.store.selection[0]).transform.rotation; })) === 45);
 
 // Slider: press on the line sets the value
 const op = await W(() => { const s = [...document.querySelectorAll('.panel-body.properties .sl')].find((x) => x.textContent.startsWith('Opacity')); const r = s.querySelector('.sl-track').getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; });
@@ -130,5 +130,27 @@ const live = await W((id) => window.vectorforge.store.get(id).radius.slice(0, 2)
 await W(() => [...document.querySelectorAll('.form.cd .btn')].find((b) => b.textContent === 'Cancel').click()); await wait(100);
 const back = await W((id) => window.vectorforge.store.get(id).radius.slice(0, 2), rect);
 check('Corners: shown live, Cancel restores', live[0] === 12 && live[1] === 12 && back[0] === 0, JSON.stringify([live, back]));
+
+// ── None sits first in the color selector, right before Color ──
+await W(() => document.querySelector('.paint-row .ci-sw').click()); await wait(150);
+check('None is beside Color, on its left', await W(() => { const b = [...document.querySelectorAll('.cpop .cs-modes > button')]; return b[0].classList.contains('cs-none-btn') && b[1].dataset.mode === 'color'; }));
+await page.keyboard.press('Escape'); await wait(100);
+// ── Drag a swatch onto an object ──
+const tgt = await W(() => { const a = window.vectorforge, r = Object.values(a.store.doc.nodes).find((n) => n.type === 'rect' && n.name !== 'Panel'); a.store.setSelection([]); const m = a.store.worldMatrix(r.id); const p = a.editor.viewport.toScreen({ x: m[4] + r.w / 2, y: m[5] + r.h / 2 }); const c = document.querySelector('canvas.vf-canvas').getBoundingClientRect(); return { id: r.id, x: c.left + p.x, y: c.top + p.y }; });
+const swb = await W(() => { const b = [...document.querySelectorAll('.sb-strip .sb-sw')].find((x) => x.title.startsWith('Pure') === false && !x.classList.contains('grad') && !x.classList.contains('none')); const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, name: b.title.split('\n')[0] }; });
+await page.mouse.move(swb.x, swb.y); await page.mouse.down(); await page.mouse.move(tgt.x, tgt.y, { steps: 12 }); await page.mouse.up(); await wait(150);
+check('Dropping a swatch on an object sets its fill', await W((id) => window.vectorforge.store.get(id).style.fill.type === 'solid', tgt.id) && (await W(() => document.querySelectorAll('.sw-dragchip').length)) === 0, swb.name);
+// ── Home: closing the last tab shows it; the document is in Recents and opens again ──
+await W(() => { const a = window.vectorforge; a.store.doc.name = 'Recents test'; a.store.commit('name'); });
+await W(async () => { const a = window.vectorforge; await a.noteActiveRecent(); });
+await wait(300);
+await W(() => { const a = window.vectorforge; while (a.docs.count) { a.docs.markClean(); a.docs.close(a.docs.index, () => a.blankDoc()); } });
+await wait(400);
+check('Closing the last document goes Home', await W(() => document.body.classList.contains('vf-home') && document.querySelector('.doc-home').classList.contains('active') && !document.querySelector('.doc-tab')));
+const card = await W(() => [...document.querySelectorAll('.hm-card')].find((c) => c.textContent.includes('Recents test'))?.textContent ?? '');
+check('Recently viewed shows it with a thumbnail and when it was edited', /Edited/.test(card) && await W(() => !![...document.querySelectorAll('.hm-card')].find((c) => c.textContent.includes('Recents test'))?.querySelector('img')), card);
+await page.screenshot({ path: `${out}c2-home.png` });
+await W(() => [...document.querySelectorAll('.hm-card')].find((c) => c.textContent.includes('Recents test')).click()); await wait(600);
+check('A recent card opens the document again', await W(() => !document.body.classList.contains('vf-home') && window.vectorforge.store.doc.name === 'Recents test' && window.vectorforge.docs.count === 1));
 check('No page errors', errors.length === 0, errors.join('\n'));
 await browser.close();

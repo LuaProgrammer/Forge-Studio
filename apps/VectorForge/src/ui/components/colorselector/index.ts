@@ -36,18 +36,18 @@ export class ColorSelector {
     this.mode = o.mode && allowed.includes(o.mode) ? o.mode : modeOf(cur) ?? allowed[0];
     if (cur.type === 'solid') this.lastColor = { color: cur.color, alpha: cur.alpha };
     const bar = h('div', { class: 'cs-modes' });
+    // None first, right beside Color: the quickest way to clear a paint.
+    if (host.allowNone !== false) {
+      this.noneBtn = h('button', { class: 'cs-mode cs-none-btn', title: 'None (no paint)' }, svgIcon(ICONS.none, 15));
+      this.noneBtn.onclick = () => { const p = this.host.get(); const m = modeOf(p); if (m) this.memory[m] = p; this.host.set({ type: 'none' }, true); this.sync(); };
+      bar.append(this.noneBtn, h('span', { class: 'cs-sep' }));
+    }
     if (allowed.length > 1) for (const [m, ic, title] of MODES) {
       if (!allowed.includes(m)) continue;
       const b = h('button', { class: 'cs-mode', title, 'data-mode': m }, svgIcon(ICONS[ic], 15));
       b.onclick = () => this.switchTo(m);
       this.tabs.set(m, b);
       bar.append(b);
-    }
-    bar.append(h('span', { class: 'spacer' }));
-    if (host.allowNone !== false) {
-      this.noneBtn = h('button', { class: 'cs-mode cs-none-btn', title: 'None (no paint)' }, svgIcon(ICONS.none, 15));
-      this.noneBtn.onclick = () => { const p = this.host.get(); const m = modeOf(p); if (m) this.memory[m] = p; this.host.set({ type: 'none' }, true); this.sync(); };
-      bar.append(this.noneBtn);
     }
     this.body = h('div', { class: 'cs-body' });
     this.el = h('div', { class: `cs${o.inline ? ' inline' : ''}` }, bar, this.body);

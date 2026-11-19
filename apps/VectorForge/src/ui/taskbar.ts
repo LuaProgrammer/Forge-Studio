@@ -271,7 +271,7 @@ export class TaskBar {
         case 'prop:y': return toUnit(wb().y, unit());
         case 'prop:w': return toUnit(selectionSize(s, ids(), 'w'), unit());
         case 'prop:h': return toUnit(selectionSize(s, ids(), 'h'), unit());
-        case 'prop:rot': return deg360(-(one()?.transform.rotation ?? 0));
+        case 'prop:rot': return deg360(one()?.transform.rotation ?? 0);
         case 'prop:opacity': return Math.round((s.get(ids()[0])?.style.opacity ?? 1) * 100);
         default: return (s.get(ids()[0])?.style.strokeWidth ?? 0);
       }
@@ -281,7 +281,7 @@ export class TaskBar {
       if (!sel.length) return;
       if (id === 'prop:x' || id === 'prop:y') { const b = wb(), d = fromUnit(v, unit()) - (id === 'prop:x' ? b.x : b.y); for (const x of sel) translateWorld(s, x, id === 'prop:x' ? d : 0, id === 'prop:y' ? d : 0); s.emit('change'); s.commit('Move'); }
       else if (id === 'prop:w' || id === 'prop:h') { resizeSelection(s, sel, id === 'prop:w' ? 'w' : 'h', fromUnit(v, unit()), false); s.commit('Resize'); }
-      else if (id === 'prop:rot') { const n = one(); if (n) { s.update(n.id, { transform: { ...n.transform, rotation: -deg360(v) } }); s.commit('Rotate'); } }
+      else if (id === 'prop:rot') { const n = one(); if (n) { s.update(n.id, { transform: { ...n.transform, rotation: deg360(v) } }); s.commit('Rotate'); } }
       else if (id === 'prop:opacity') { for (const x of sel) s.update(x, { style: { ...s.get(x)!.style, opacity: Math.max(0, Math.min(100, v)) / 100 } }); s.commit('Opacity'); }
       else { for (const x of sel) s.update(x, { style: { ...s.get(x)!.style, strokeWidth: Math.max(0, v) } }); s.commit('Stroke width'); }
     };

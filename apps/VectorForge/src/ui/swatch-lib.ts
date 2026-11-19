@@ -9,8 +9,10 @@ import { PREFS, setPrefs } from './prefs';
 export const MAX_PINS = 10;
 export const NONE_ID = 'none';
 export const NONE_SWATCH: Swatch = { id: NONE_ID, name: 'None', paint: { type: 'none' } };
-/** Pinned out of the box, in this order. */
+/** Always pinned, in this order (with None before them): white and black can't be unpinned; every other swatch can. */
 export const DEFAULT_PINS = ['full-white', 'pure-black'];
+export const LOCKED_PINS = new Set([NONE_ID, ...DEFAULT_PINS]);
+export const isLockedPin = (id: string) => LOCKED_PINS.has(id);
 
 const hex = (r: number, g: number, b: number) => '#' + [r, g, b].map((v) => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, '0')).join('');
 const solid = (id: string, name: string, color: string): Swatch => ({ id, name, paint: { type: 'solid', color, alpha: 1 } });
@@ -50,10 +52,10 @@ export const isGradient = (p: Paint) => p.type === 'linear' || p.type === 'radia
 
 // ───────────── pins ─────────────
 /** The pinned ids (None is not in the list: it is always first and always pinned). */
-export const pinnedIds = (): string[] => (PREFS.swatchBarPins ?? DEFAULT_PINS).slice(0, MAX_PINS);
+export const pinnedIds = (): string[] => [...DEFAULT_PINS, ...(PREFS.swatchBarPins ?? []).filter((x) => !LOCKED_PINS.has(x))].slice(0, MAX_PINS);
 /** Pin or unpin; returns null when the bar already holds ten. None can neither be pinned nor unpinned. Pure. */
 export function withPin(pins: string[], id: string, on: boolean): string[] | null {
-  if (id === NONE_ID) return pins;
+  if (LOCKED_PINS.has(id)) return pins;
   const rest = pins.filter((x) => x !== id);
   if (!on) return rest;
   return rest.length >= MAX_PINS ? null : [...rest, id];
@@ -61,7 +63,7 @@ export function withPin(pins: string[], id: string, on: boolean): string[] | nul
 export function setPin(id: string, on: boolean): boolean {
   const next = withPin(pinnedIds(), id, on);
   if (!next) return false;
-  setPrefs({ swatchBarPins: next });
+  setPrefs({ swatchBarPins: next.filter((x) => !LOCKED_PINS.has(x)) });
   return true;
 }
 export const resetPins = () => setPrefs({ swatchBarPins: undefined });

@@ -20,6 +20,12 @@ export class Documents {
   private serial = 0;
   onNew: () => void = () => {};
   onSwitched: () => void = () => {};
+  /** The Home tab (start page) was shown or hidden. */
+  onHome: (shown: boolean) => void = () => {};
+  /** About to leave the active document (switching, closing, going Home): the app notes it in Recents. */
+  onLeave: () => void = () => {};
+  /** The start page is showing (the Home tab, always first in the strip). */
+  home = false;
   /** Ask before closing a document with unsaved changes. */
   confirmClose: (name: string, go: () => void) => void = (name, go) => askYesNo('Close document', `Close “${name}” without saving? Its changes will be lost.`, 'Close without saving', go);
 
@@ -32,6 +38,11 @@ export class Documents {
   }
 
   get count() { return this.tabs.length; }
+  /** Show the Home tab (the open documents stay in their tabs). */
+  showHome() { if (this.home) return; if (this.tabs.length) this.onLeave(); this.home = true; this.render(); this.onHome(true); }
+  private leaveHome() { if (!this.home) return; this.home = false; this.onHome(false); }
+  /** The tab holding a document with this uid, or -1. */
+  find(uid: string) { return this.tabs.findIndex((_, i) => (i === this.active ? this.ed.store.doc : this.tabs[i].state?.doc)?.uid === uid); }
   get index() { return this.active; }
   private get cur(): Tab | undefined { return this.tabs[this.active]; }
 
@@ -46,22 +57,26 @@ export class Documents {
 
   /** Open a document in a new tab and show it. */
   open(doc: VDocument, opts: { dirty?: boolean } = {}) {
-    if (this.tabs.length) this.park();
+    doc.uid ??= `doc${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+    if (this.tabs.length) { this.onLeave(); this.park(); }
     this.tabs.push({ key: ++this.serial, state: null, view: null, dirty: !!opts.dirty });
     this.active = this.tabs.length - 1;
     this.quiet = true;
     this.ed.store.load(doc);
     this.quiet = false;
+    this.leaveHome();
     this.render();
     this.onSwitched();
   }
 
   /** Replace the active tab's document (File › Open into an untouched empty tab). */
   replaceActive(doc: VDocument) {
+    doc.uid ??= `doc${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
     this.quiet = true;
     this.ed.store.load(doc);
     this.quiet = false;
     if (this.cur) { this.cur.dirty = false; this.cur.view = null; }
+    this.leaveHome();
     this.render();
     this.onSwitched();
   }
@@ -73,7 +88,9 @@ export class Documents {
   }
 
   switchTo(i: number) {
+    if (i === this.active && this.home && this.tabs[i]) { this.leaveHome(); this.render(); this.onSwitched(); return; }
     if (i === this.active || !this.tabs[i]) return;
+    if (!this.home) this.onLeave();
     this.park();
     this.active = i;
     const t = this.cur!;
@@ -82,6 +99,7 @@ export class Documents {
     this.quiet = false;
     t.state = null;
     this.restoreView(t);
+    this.leaveHome();
     this.render();
     this.onSwitched();
   }
@@ -96,7 +114,7 @@ export class Documents {
 
   next(dir = 1) { if (this.tabs.length > 1) this.switchTo((this.active + dir + this.tabs.length) % this.tabs.length); }
 
-  /** Close a tab (asks first when it has unsaved changes). Closing the last one leaves a new empty document. */
+  /** Close a tab (asks first when it has unsaved changes). Closing the last one goes back to the Home tab. */
   close(i = this.active, blank?: () => VDocument): boolean {
     const t = this.tabs[i];
     if (!t) return false;
@@ -109,11 +127,18 @@ export class Documents {
       return true;
     }
     if (this.tabs.length === 1) {
+      this.onLeave();
       this.tabs = [];
       this.active = 0;
-      if (blank) this.open(blank());
+      // Nothing open: the store keeps an empty document out of sight, and Home shows.
+      this.quiet = true;
+      if (blank) this.ed.store.load(blank());
+      this.quiet = false;
+      this.home = false;
+      this.showHome();
       return true;
     }
+    if (i === this.active) this.onLeave();
     this.tabs.splice(i, 1);
     const to = Math.min(i, this.tabs.length - 1);
     this.active = to;
@@ -149,17 +174,19 @@ export class Documents {
   }
 
   render() {
+    const homeTab = h('button', { class: `doc-home${this.home ? ' active' : ''}`, title: 'Home: recent files, new and open' }, svgIcon(ICONS.home, 14));
+    homeTab.onclick = () => this.showHome();
     const tabs = this.tabs.map((_, i) => {
       const x = h('button', { class: 'doc-x', title: 'Close (Ctrl+W)' }, svgIcon(ICONS.close, 10));
       x.onclick = (e) => { e.stopPropagation(); this.close(i, () => this.blank()); };
-      const el = h('div', { class: `doc-tab${i === this.active ? ' active' : ''}`, title: this.title(i) }, h('span', {}, this.title(i)), x);
+      const el = h('div', { class: `doc-tab${i === this.active && !this.home ? ' active' : ''}`, title: this.title(i) }, h('span', {}, this.title(i)), x);
       el.onpointerdown = (e) => { if (e.button === 0 && !(e.target as HTMLElement).closest('.doc-x')) this.switchTo(i); };
       el.onauxclick = (e) => { if (e.button === 1) { e.preventDefault(); this.close(i, () => this.blank()); } };
       return el;
     });
     const plus = h('button', { class: 'doc-new', title: 'New document (Ctrl+N)' }, svgIcon(ICONS.plus, 12));
     plus.onclick = () => this.onNew();
-    this.el.replaceChildren(...tabs, plus);
+    this.el.replaceChildren(homeTab, ...tabs, plus);
   }
 
   /** Factory for the document left behind when the last tab closes (set by the app). */

@@ -5,7 +5,7 @@ const N = +(process.argv[2] ?? 6000);
 const browser = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox', '--enable-precise-memory-info'], defaultViewport: { width: 1500, height: 900 } });
 const page = await browser.newPage();
 await page.goto('http://localhost:4173/', { waitUntil: 'networkidle0' });
-await page.evaluate(() => document.querySelector('.start')?.remove());
+await page.evaluate(() => { const a = window.vectorforge; if (a?.docs?.home) a.docs.switchTo(a.docs.index); });
 await new Promise((r) => setTimeout(r, 400));
 const out = await page.evaluate(async (N) => {
   const a = window.vectorforge, s = a.store, ed = a.editor, cv = a.canvas, mk = window.vfDev.createNode;

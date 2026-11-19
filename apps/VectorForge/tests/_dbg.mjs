@@ -6,7 +6,7 @@ page.on('pageerror', (e) => console.log('pageerror', e.message));
 await page.goto('http://localhost:4173/', { waitUntil: 'networkidle0' });
 await page.evaluate(async () => { localStorage.clear(); });
 await page.reload({ waitUntil: 'networkidle0' });
-await page.evaluate(() => document.querySelector('.start')?.remove());
+await page.evaluate(() => { const a = window.vectorforge; if (a?.docs?.home) a.docs.switchTo(a.docs.index); });
 const w = (ms) => new Promise((r) => setTimeout(r, ms));
 await w(400);
 const out = '/home/claude/vectorforge/tests/__screens__/';

@@ -15,7 +15,12 @@ async function projectsDir(): Promise<FileSystemDirectoryHandle | null> {
 
 export const opfsAvailable = () => typeof navigator !== 'undefined' && !!navigator.storage?.getDirectory;
 
-async function writeFile(dir: FileSystemDirectoryHandle, name: string, text: string) {
+export async function opfsDir(name: string): Promise<FileSystemDirectoryHandle | null> {
+  const r = await root();
+  return r ? r.getDirectoryHandle(name, { create: true }) : null;
+}
+
+export async function writeFile(dir: FileSystemDirectoryHandle, name: string, text: string) {
   const fh = await dir.getFileHandle(name, { create: true });
   const w = await fh.createWritable();
   await w.write(text);

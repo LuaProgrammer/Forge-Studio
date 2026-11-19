@@ -67,3 +67,18 @@ test('image fill placement', () => {
   expect(imagePlacement({ ...base, mode: 'crop' }, b, 100, 100, 1).m).toEqual([2, 1, 0, 0]);
   expect(imagePlacement({ ...base, mode: 'tile', scale: 50 }, b, 100, 100, 1)).toEqual({ m: [0.5, 0.5, 0, 0], repeat: true });
 });
+
+import { smoothStops } from '../src/core/renderer/paint';
+import { editedAgo } from '../src/io/recents';
+test('hard gradient stops are spread over one screen pixel', () => {
+  const s = smoothStops([{ offset: 0, color: '#fff', alpha: 1 }, { offset: 0.46, color: '#fff', alpha: 1 }, { offset: 0.46, color: '#fff', alpha: 0.5 }, { offset: 0.46, color: '#fff', alpha: 0.2 }, { offset: 1, color: '#fff', alpha: 0 }], 1000);
+  expect(s.map((x) => +x.offset.toFixed(4))).toEqual([0, 0.459, 0.46, 0.461, 1]);
+  expect(smoothStops([{ offset: 0.5, color: '#000', alpha: 1 }, { offset: 0.5, color: '#fff', alpha: 1 }], 0.5).map((x) => x.offset)).toEqual([0.5, 0.5]);
+});
+test('edited ago', () => {
+  const now = 1e12;
+  expect(editedAgo(now - 10e3, now)).toBe('Edited just now');
+  expect(editedAgo(now - 2 * 60e3, now)).toBe('Edited 2 minutes ago');
+  expect(editedAgo(now - 16 * 60e3, now)).toBe('Edited 16 minutes ago');
+  expect(editedAgo(now - 3 * 3600e3, now)).toBe('Edited 3 hours ago');
+});

@@ -62,12 +62,12 @@ export function transformBlock(p: Panel, ed: Editor): HTMLElement[] {
 
   // One object: its own rotation. Several: rotate them all by the typed angle around the reference point.
   let multiRot = 0;
-  const rotation = p.num('', () => (single ? deg360(-s.get(single.id)!.transform.rotation) : multiRot), (v, f) => {
-    if (single) { pinned(ed, ids, () => s.update(single.id, { transform: { rotation: -deg360(v) } })); done('Rotate', f); return; }
+  const rotation = p.num('', () => (single ? deg360(s.get(single.id)!.transform.rotation) : multiRot), (v, f) => {
+    if (single) { pinned(ed, ids, () => s.update(single.id, { transform: { rotation: deg360(v) } })); done('Rotate', f); return; }
     if (!f) { multiRot = v; return; }
-    applyWorld(ed, ids, numericMatrix('rotate', refWorld(ed, ids), { angle: deg360(v) }), true);
+    applyWorld(ed, ids, numericMatrix('rotate', refWorld(ed, ids), { angle: -deg360(v) }), true);
     multiRot = 0; s.commit('Rotate');
-  }, { title: single ? 'Rotation (0–360°, counter-clockwise, like Inkscape)' : 'Rotate the selection by (°) around the reference point', suffix: '°', icon: 'rotateT', prop: 'rotation', decimals: 2, presets: ROTATIONS });
+  }, { title: single ? 'Rotation (0–360°, clockwise: drag right to turn right)' : 'Rotate the selection clockwise by (°) around the reference point', suffix: '°', icon: 'rotateT', prop: 'rotation', decimals: 2, presets: ROTATIONS });
 
   const wrap = h('div', { class: 'xf' },
     grid,

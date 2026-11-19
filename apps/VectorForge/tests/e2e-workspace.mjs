@@ -13,8 +13,8 @@ page.on('pageerror', (e) => errors.push(`pageerror: ${e.stack ?? e.message}`));
 await page.goto(url, { waitUntil: 'networkidle0' });
 await page.evaluate(async () => { localStorage.clear(); const r = await navigator.storage.getDirectory(); for await (const [n] of r.entries()) await r.removeEntry(n, { recursive: true }); });
 await page.reload({ waitUntil: 'networkidle0' });
-await page.waitForSelector('.start', { timeout: 3000 }).catch(() => {});
-await page.evaluate(() => document.querySelector('.start')?.remove());
+await page.waitForSelector('.home-page', { timeout: 3000 }).catch(() => {});
+await page.evaluate(() => { const a = window.vectorforge; if (a?.docs?.home) a.docs.switchTo(a.docs.index); });
 await new Promise((r) => setTimeout(r, 500));
 const wait = (ms = 200) => new Promise((r) => setTimeout(r, ms));
 const shot = (n) => page.screenshot({ path: `${out}${n}.png` });
@@ -285,14 +285,14 @@ const ps = await W(() => [...document.querySelectorAll('.prefs-pane .prow')].fil
 check('Preferences search finds Interface scale', ps.some((t) => t.includes('Interface scale')), ps.join('|'));
 await shot('w9-prefs-search');
 await page.keyboard.press('Escape');
-// Start screen
+// Home tab (start page)
 await W(() => window.vectorforge.keys.run('help.start'));
 await wait(300);
-check('Start screen opens', !!(await page.$('.start .ss-tile')));
+check('Home tab shows the start page', await W(() => document.body.classList.contains('vf-home') && !!document.querySelector('.home-page .hm-tabs') && document.querySelector('.doc-home').classList.contains('active')));
 await shot('w10-start');
-await page.keyboard.press('Escape');
-await wait(100);
-check('Esc closes the start screen', !(await page.$('.start')));
+await W(() => { const a = window.vectorforge; a.docs.switchTo(a.docs.index); });
+await wait(150);
+check('Clicking a document tab leaves Home', await W(() => !document.body.classList.contains('vf-home')));
 
 // Docks on all four sides, moving the Tools panel and the control bar
 await W(() => window.vectorforge.host.dock('pathfinder', 'bottom'));
@@ -367,14 +367,18 @@ await key('s');
 check('None + Full White + Pure Black are pinned by default', await W(() => document.querySelectorAll('.sb-pins .sb-sw.pinned').length === 3 && document.querySelector('.sb-pins .sb-sw').classList.contains('none')));
 await W(() => { const sw = document.querySelectorAll('.sb-pins .sb-sw')[1]; sw.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 300, clientY: 800 })); });
 await wait(100);
-await W(() => [...document.querySelectorAll('.cm .cm-item')].find((b) => b.textContent.includes('Unpin')).click());
-await wait(100);
-check('Unpinning removes it from the pins', await W(() => document.querySelectorAll('.sb-pins .sb-sw.pinned').length === 2));
+check('White and black can\u2019t be unpinned', await W(() => ![...document.querySelectorAll('.cm .cm-item')].some((b) => b.textContent.includes('Unpin'))));
+await page.keyboard.press('Escape'); await page.mouse.click(5, 300); await wait(100);
 await W(() => { const sw = document.querySelectorAll('.sb-strip .sb-sw')[3]; sw.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 300, clientY: 800 })); });
 await wait(100);
 await W(() => [...document.querySelectorAll('.cm .cm-item, .cm button')].find((b) => b.textContent.includes('Pin')).click());
 await wait(100);
-check('A pinned swatch shows bigger, after None', await W(() => document.querySelectorAll('.sb-pins .sb-sw.pinned').length === 3));
+check('A pinned swatch shows bigger, after None', await W(() => document.querySelectorAll('.sb-pins .sb-sw.pinned').length === 4));
+await W(() => { const sw = document.querySelectorAll('.sb-pins .sb-sw')[3]; sw.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 300, clientY: 800 })); });
+await wait(100);
+await W(() => [...document.querySelectorAll('.cm .cm-item')].find((b) => b.textContent.includes('Unpin')).click());
+await wait(100);
+check('Any other swatch can be unpinned', await W(() => document.querySelectorAll('.sb-pins .sb-sw.pinned').length === 3));
 await W(() => document.querySelector('.sb-pins .sb-sw:not(.none)').click());
 check('Swatch click sets the fill', await W(() => { const a = window.vectorforge; return a.store.get(a.store.selection[0]).style.fill.type === 'solid'; }));
 // Task bar with properties

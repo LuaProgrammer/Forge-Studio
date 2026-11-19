@@ -1,5 +1,6 @@
 // Swatches panel, remade: the document's colors and gradients as two grids, pin markers for the swatch bar, and each
 // swatch can be applied to the fill or the stroke (click = the active one, Shift+click = the other).
+import { swatchDraggable } from '../swatchdrag';
 import type { Editor } from '../../core/editor';
 import type { Swatch } from '../../core/model/types';
 import { paintPreview } from '../../core/renderer/paint';
@@ -8,7 +9,7 @@ import { askText, askYesNo } from '../dialogs';
 import { h, svgIcon, toast } from '../dom';
 import { searchField } from '../fields';
 import { ICONS } from '../icons';
-import { isGradient, makeSwatch, MAX_PINS, NONE_ID, NONE_SWATCH, pinnedIds, resetPins, setPin, swatchList } from '../swatch-lib';
+import { isGradient, isLockedPin, makeSwatch, MAX_PINS, NONE_ID, NONE_SWATCH, pinnedIds, resetPins, setPin, swatchList } from '../swatch-lib';
 import { fillStrokeWidget, getPaint, Panel, setPaint } from '../widgets';
 import { applySwatch } from './color';
 import { onPrefs } from '../prefs';
@@ -31,6 +32,7 @@ export class SwatchesPanel extends Panel {
     const none = sw.id === NONE_ID;
     const b = h('button', { class: `sw${none ? ' none' : ''}${pinned ? ' pinned' : ''}`, title: `${sw.name}${pinned ? ' (pinned)' : ''}\nClick: active property · Shift+click: the other · right-click: more`, style: none ? {} : { background: paintPreview(sw.paint) } });
     if (pinned && !none) b.append(h('i', { class: 'sw-pin' }));
+    swatchDraggable(b, this.ed, () => sw.paint);
     b.onclick = (e) => { const t = this.ed.paintTarget; this.apply(sw, e.shiftKey ? (t === 'fill' ? 'stroke' : 'fill') : t); };
     b.oncontextmenu = (e) => {
       e.preventDefault();
@@ -38,7 +40,7 @@ export class SwatchesPanel extends Panel {
         { head: sw.name },
         { label: 'Apply to fill', icon: 'color', run: () => this.apply(sw, 'fill') },
         { label: 'Apply to stroke', icon: 'stroke', run: () => this.apply(sw, 'stroke') },
-        ...(none ? [] : [null,
+        ...(none || isLockedPin(sw.id) ? [] : [null,
           pinned ? { label: 'Unpin from swatch bar', icon: 'pin' as const, run: () => { setPin(sw.id, false); } }
             : { label: 'Pin to swatch bar', icon: 'pin' as const, run: () => { if (!setPin(sw.id, true)) toast(`The bar holds ${MAX_PINS} pinned swatches — unpin one first.`, 'error'); } },
           { label: 'Rename…', icon: 'edit' as const, run: () => askText('Rename swatch', 'Name', sw.name, (v) => this.save(this.list().map((x) => (x.id === sw.id ? { ...x, name: v } : x)), 'Rename swatch')) },

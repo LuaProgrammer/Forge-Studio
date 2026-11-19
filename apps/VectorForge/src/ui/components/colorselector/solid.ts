@@ -104,8 +104,10 @@ export class SolidPicker {
       const at = (ev: PointerEvent, f: boolean) => { const r = el.getBoundingClientRect(); fn(Math.min(1, Math.max(0, (ev.clientX - r.left) / r.width)), Math.min(1, Math.max(0, (ev.clientY - r.top) / r.height)), f); };
       at(e, false);
       el.classList.add('drag');
-      const mv = (ev: PointerEvent) => at(ev, false);
-      const up = (ev: PointerEvent) => { el.removeEventListener('pointermove', mv); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up); el.classList.remove('drag'); at(ev, true); };
+      // Pointer moves come faster than frames: apply the latest one once per frame (smooth, no backlog).
+      let last: PointerEvent | null = null, raf = 0;
+      const mv = (ev: PointerEvent) => { last = ev; if (!raf) raf = requestAnimationFrame(() => { raf = 0; if (last) at(last, false); }); };
+      const up = (ev: PointerEvent) => { cancelAnimationFrame(raf); raf = 0; last = null; el.removeEventListener('pointermove', mv); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up); el.classList.remove('drag'); at(ev, true); };
       el.addEventListener('pointermove', mv); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
     });
   }

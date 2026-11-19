@@ -1,5 +1,6 @@
 // The swatch bar at the bottom of the window. Left to right: None (always first, always pinned), the pinned swatches
 // (up to ten, the same size as the rest), a divider, then every other swatch — colors, then gradients (the Swatches panel's + New saves new ones). Click applies to the fill, Shift+click to the stroke; any swatch works for either.
+import { swatchDraggable } from './swatchdrag';
 import type { Editor } from '../core/editor';
 import type { Paint, Swatch } from '../core/model/types';
 import { paintPreview } from '../core/renderer/paint';
@@ -7,7 +8,7 @@ import { applySwatch } from './panels/color';
 import { contextMenu } from './ctxmenu';
 import { h, toast } from './dom';
 import { onPrefs, PREFS, setPrefs, SWATCH_DEFAULTS } from './prefs';
-import { isGradient, MAX_PINS, NONE_ID, NONE_SWATCH, pinnedIds, setPin, swatchList } from './swatch-lib';
+import { isGradient, isLockedPin, MAX_PINS, NONE_SWATCH, pinnedIds, setPin, swatchList } from './swatch-lib';
 import { setPaint } from './widgets';
 
 export class SwatchBar {
@@ -55,15 +56,16 @@ export class SwatchBar {
 
   private tile(sw: Swatch, pinned: boolean) {
     const none = sw.paint.type === 'none';
-    const b = h('button', { class: `sb-sw${pinned ? ' pinned' : ''}${none ? ' none' : ''}${isGradient(sw.paint) ? ' grad' : ''}`, title: `${sw.name}\nClick: fill · Shift+click: stroke · right-click: more`, style: none ? {} : { background: paintPreview(sw.paint) } });
+    const b: HTMLButtonElement = h('button', { class: `sb-sw${pinned ? ' pinned' : ''}${none ? ' none' : ''}${isGradient(sw.paint) ? ' grad' : ''}`, title: `${sw.name}\nClick: fill · Shift+click: stroke · drag onto an object (Shift: its stroke) · right-click: more`, style: none ? {} : { background: paintPreview(sw.paint) } });
     b.onclick = (e) => this.apply(sw.paint, e.shiftKey);
+    swatchDraggable(b, this.ed, () => sw.paint);
     b.oncontextmenu = (e) => {
       e.preventDefault();
       contextMenu(e.clientX, e.clientY, [
         { head: sw.name },
         { label: 'Apply to fill', icon: 'color', run: () => this.apply(sw.paint, false) },
         { label: 'Apply to stroke', icon: 'stroke', run: () => this.apply(sw.paint, true) },
-        ...(sw.id === NONE_ID ? [] : [null, pinned ? { label: 'Unpin', icon: 'pin' as const, run: () => this.pin(sw.id, false) } : { label: 'Pin to the left', icon: 'pin' as const, run: () => this.pin(sw.id, true) }]),
+        ...(isLockedPin(sw.id) ? [] : [null, pinned ? { label: 'Unpin', icon: 'pin' as const, run: () => this.pin(sw.id, false) } : { label: 'Pin to the left', icon: 'pin' as const, run: () => this.pin(sw.id, true) }]),
       ]);
     };
     return b;

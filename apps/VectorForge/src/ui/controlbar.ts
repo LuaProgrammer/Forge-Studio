@@ -101,7 +101,7 @@ export class ControlBar extends Panel {
     this.el.append(h('span', { class: 'cb-sep' }), h('div', { class: 'cb-group cb-xf' },
       this.unum('X', () => wb().x, (v, f) => move('x', v, f), { prop: 'x' }), this.unum('Y', () => wb().y, (v, f) => move('y', v, f), { prop: 'y' }),
       size('w'), link, size('h'), this.unitSelect(),
-      single ? this.num('', () => r2(deg360(-single.transform.rotation)), (v, f) => { s.update(single.id, { transform: { rotation: -deg360(v) } }); if (f) s.commit('Rotate'); }, { suffix: '°', title: 'Rotation (0–360°)', icon: 'rotateT', prop: 'rotation', width: 84 }) : null as unknown as HTMLElement));
+      single ? this.num('', () => r2(deg360(single.transform.rotation)), (v, f) => { s.update(single.id, { transform: { rotation: deg360(v) } }); if (f) s.commit('Rotate'); }, { suffix: '°', title: 'Rotation (0–360°)', icon: 'rotateT', prop: 'rotation', width: 84 }) : null as unknown as HTMLElement));
     const opts = this.toolOptions(tool);
     if (opts.length) this.el.append(h('span', { class: 'cb-sep' }), h('div', { class: 'cb-group' }, ...opts));
   }

@@ -22,6 +22,8 @@ export interface Prefs {
   /** Colors picked recently (color selector's Recent row), newest first. */
   recentColors?: string[];
   /** Color selector sizes (Preferences › Interface › Color selector): pop-up width, stop list height, crop area height. */
+  /** Home tab: list view instead of cards. */
+  homeList?: boolean;
   /** Transform reference point 0…8 (row by row from the top left), shared by Properties and the Transform panel. */
   transformRef?: number;
   colorPopWidth?: number;

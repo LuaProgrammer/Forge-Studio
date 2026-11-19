@@ -1302,3 +1302,66 @@ body.vf-picking canvas.vf-canvas { cursor: crosshair !important; }
 .form.cd { min-width: 280px; }
 .cd-styles .icon-btn { width: 30px; height: 26px; }
 .form.cd .nb { max-width: 150px; }
+.cs-sep { width: 1px; height: 16px; margin: 0 3px; background: var(--line); }
+.sw-dragchip { position: fixed; z-index: 700; width: 22px; height: 22px; border-radius: 4px; pointer-events: none; box-shadow: 0 0 0 1px rgba(0,0,0,.5), 0 4px 10px var(--shadow); }
+.sw-dragchip.stroke { background-clip: border-box; -webkit-mask: radial-gradient(transparent 0 5px, #000 5.5px); }
+.sw-dragchip.none { background: linear-gradient(to top right, transparent 45%, var(--danger) 45%, var(--danger) 55%, transparent 55%), #fff; }
+body.sw-dragging, body.sw-dragging * { cursor: copy !important; }
+
+/* ═════════════ Home tab (start page, Figma's Recents) ═════════════ */
+.home-page { display: none; }
+body.vf-home .home-page { display: flex; }
+body.vf-home .main > :not(.center), body.vf-home .center > :not(.doc-tabs):not(.home-page), body.vf-home .bar-dock,
+body.vf-home .swatchbar, body.vf-home .float-layer, body.vf-home .taskbar, body.vf-home .statusbar { display: none !important; }
+.doc-home { flex: none; width: 34px; align-self: stretch; display: grid; place-items: center; color: var(--muted); border-right: 1px solid var(--line); }
+.doc-home:hover { color: var(--text-hi); background: var(--hover); }
+.doc-home.active { color: var(--text-hi); background: var(--panel); box-shadow: inset 0 -2px 0 var(--accent); }
+.home-page { position: relative; flex: 1; min-height: 0; flex-direction: column; background: var(--win); color: var(--text); overflow: hidden; }
+.hm-head { display: flex; align-items: center; gap: 16px; padding: 12px 28px 6px 32px; }
+.hm-title { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; }
+.hm-title b { font-size: 14px; font-weight: 600; color: var(--text-hi); }
+.hm-logo { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 5px; background: var(--accent); color: #fff; font-weight: 700; font-size: 11px; letter-spacing: -.02em; }
+.hm-pills { display: flex; gap: 8px; }
+.hm-pill { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 14px 0 10px; border-radius: 15px; background: var(--panel); border: 1px solid var(--line); color: var(--text-hi); font-weight: 600; transition: background .12s, border-color .12s; }
+.hm-pill:hover { background: var(--hover); border-color: var(--line-2); }
+.hm-pill-ic { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 4px; background: var(--field-2); color: #fff; }
+.hm-pill.accent .hm-pill-ic { background: var(--accent); }
+.hm-pill.violet .hm-pill-ic { background: #8b5cf6; }
+.hm-pill.more .hm-pill-ic { background: transparent; color: var(--muted); }
+.hm-bar { display: flex; align-items: center; gap: 8px; padding: 10px 28px 10px 32px; }
+.hm-tabs { display: flex; gap: 4px; }
+.hm-tab { height: 26px; padding: 0 9px; border-radius: 5px; color: var(--muted); font-weight: 500; }
+.hm-tab:hover { color: var(--text-hi); }
+.hm-tab.on { background: var(--panel); color: var(--text-hi); font-weight: 600; }
+.hm-search { width: 180px; height: 26px !important; border-radius: 5px !important; }
+.dd.hm-dd { height: 26px; border-radius: 5px; width: 130px; }
+.dd.hm-dd .dd-in { font-weight: 600; color: var(--text-hi); }
+.hm-views { display: flex; border: 1px solid var(--line); border-radius: 5px; overflow: hidden; }
+.hm-view { width: 28px; height: 24px; display: grid; place-items: center; color: var(--muted); }
+.hm-view.on { background: var(--panel); color: var(--text-hi); }
+.hm-body { flex: 1; min-height: 0; overflow: auto; padding: 12px 28px 60px 32px; }
+.hm-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 294px)); gap: 32px; }
+.hm-card { display: flex; flex-direction: column; border-radius: 10px; border: 1px solid var(--line); background: var(--win); overflow: hidden; cursor: pointer; outline: none; transition: border-color .12s, box-shadow .12s, transform .12s; animation: hm-in .18s ease-out both; }
+.hm-card:hover, .hm-card:focus-visible { border-color: var(--line-2); box-shadow: 0 6px 18px var(--shadow); }
+.hm-card:active { transform: scale(.99); }
+@keyframes hm-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.hm-pic { height: 164px; display: grid; place-items: center; background: rgba(0, 0, 0, .28); border-bottom: 1px solid var(--line); overflow: hidden; }
+.hm-pic img { max-width: 84%; max-height: 136px; object-fit: contain; border-radius: 2px; box-shadow: 0 2px 10px rgba(0,0,0,.45); background: repeating-conic-gradient(#d8d8d8 0 25%, #fff 0 50%) 0 0 / 10px 10px; }
+.hm-page { background: repeating-conic-gradient(#d8d8d8 0 25%, #fff 0 50%) 0 0 / 10px 10px; box-shadow: 0 2px 10px rgba(0,0,0,.45); }
+.hm-ph { width: 64px; height: 64px; display: grid; place-items: center; border-radius: 12px; background: var(--panel); color: var(--muted); font-size: 20px; font-weight: 700; }
+.hm-meta { display: flex; align-items: center; gap: 12px; padding: 14px 16px 16px; min-width: 0; }
+.hm-badge { flex: none; width: 18px; height: 18px; display: grid; place-items: center; border-radius: 4px; background: var(--accent); color: #fff; font-size: 9px; font-weight: 700; }
+.hm-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.hm-text b { color: var(--text-hi); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hm-text span { color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hm-list { display: flex; flex-direction: column; gap: 2px; max-width: 980px; }
+.hm-list .hm-card { flex-direction: row; align-items: center; border-radius: 6px; border-color: transparent; animation-duration: .1s; }
+.hm-list .hm-card:hover { background: var(--panel); box-shadow: none; }
+.hm-list .hm-pic { width: 72px; height: 48px; flex: none; border: 0; border-radius: 4px; margin: 4px 0 4px 6px; }
+.hm-list .hm-ph { width: 32px; height: 32px; font-size: 12px; border-radius: 6px; }
+.hm-list .hm-meta { padding: 6px 12px; }
+.hm-list .hm-text { flex-direction: row; gap: 18px; align-items: baseline; }
+.hm-empty { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 80px 20px; color: var(--muted); }
+.hm-empty p { margin: 0; }
+.hm-help { position: absolute; right: 22px; bottom: 18px; width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--line-2); background: var(--win); color: var(--text-hi); font-size: 14px; box-shadow: 0 2px 8px var(--shadow); }
+.hm-help:hover { background: var(--hover); }

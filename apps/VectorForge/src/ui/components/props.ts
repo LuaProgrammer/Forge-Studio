@@ -19,7 +19,7 @@ export const PROPS: Record<PropKey, PropDef> = {
   y: { label: 'Y', kind: 'len', get: (s, n) => selectionBounds(s, [n.id])?.y ?? null },
   w: { label: 'Width', kind: 'len', get: (s, n) => { const b = localBounds(s, n.id); return b ? b.w * Math.abs(n.transform.scaleX) : null; } },
   h: { label: 'Height', kind: 'len', get: (s, n) => { const b = localBounds(s, n.id); return b ? b.h * Math.abs(n.transform.scaleY) : null; } },
-  rotation: { label: 'Rotation', kind: 'deg', get: (_s, n) => deg360(-n.transform.rotation) },
+  rotation: { label: 'Rotation', kind: 'deg', get: (_s, n) => deg360(n.transform.rotation) },
   opacity: { label: 'Opacity', kind: 'pct', get: (_s, n) => Math.round(n.style.opacity * 1000) / 10 },
   strokeWidth: { label: 'Stroke width', kind: 'len', get: (_s, n) => (n.style.stroke.type === 'none' ? 0 : n.style.strokeWidth) },
   radius: { label: 'Corner radius', kind: 'len', get: (_s, n) => (n.type === 'rect' ? n.radius[0] : n.type === 'star' ? n.corner : n.type === 'path' ? Math.max(0, ...n.d.flatMap((sp) => sp.nodes.map((a) => a.r ?? 0))) : null) },

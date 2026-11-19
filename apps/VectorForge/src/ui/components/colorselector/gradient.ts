@@ -91,10 +91,10 @@ export class GradientBody {
   private bounds(): Box { return this.host.bounds?.() ?? { x: 0, y: 0, w: 100, h: 100 }; }
 
   private setType(t: 'linear' | 'radial') { const g = this.g(); if (!g || g.type === t) return; this.set(fitGradient(t, g.stops, this.bounds(), g), true); }
-  private angle() { const g = this.g(); return g?.type === 'linear' ? Math.round(deg360(-Math.atan2(g.y2 - g.y1, g.x2 - g.x1) / DEG) * 10) / 10 : 0; }
+  private angle() { const g = this.g(); return g?.type === 'linear' ? Math.round(deg360(Math.atan2(g.y2 - g.y1, g.x2 - g.x1) / DEG) * 10) / 10 : 0; }
   private setAngle(v: number, f: boolean) {
     const g = this.g(); if (g?.type !== 'linear') return;
-    const b = this.bounds(), c = { x: (g.x1 + g.x2) / 2, y: (g.y1 + g.y2) / 2 }, a = -v * DEG;
+    const b = this.bounds(), c = { x: (g.x1 + g.x2) / 2, y: (g.y1 + g.y2) / 2 }, a = v * DEG;
     const len = (Math.abs(Math.cos(a)) * b.w + Math.abs(Math.sin(a)) * b.h) / 2;
     this.set({ ...g, x1: c.x - Math.cos(a) * len, y1: c.y - Math.sin(a) * len, x2: c.x + Math.cos(a) * len, y2: c.y + Math.sin(a) * len }, f);
   }
@@ -150,7 +150,9 @@ export class GradientBody {
       m.setPointerCapture(e.pointerId);
       const r = this.marks.getBoundingClientRect();
       let moved = false;
-      const mv = (ev: PointerEvent) => {
+      let raf = 0, lastEv: PointerEvent | null = null;
+      const mv = (ev: PointerEvent) => { lastEv = ev; if (!raf) raf = requestAnimationFrame(() => { raf = 0; if (lastEv) step(lastEv); }); };
+      const step = (ev: PointerEvent) => {
         const g = this.g(); if (!g) return;
         moved = true;
         const away = ev.clientY - r.bottom > 34 && g.stops.length > 2;
@@ -158,6 +160,7 @@ export class GradientBody {
         this.setStop(i, { offset: Math.min(1, Math.max(0, (ev.clientX - r.left) / r.width)) }, false);
       };
       const up = (ev: PointerEvent) => {
+        cancelAnimationFrame(raf); if (lastEv) step(lastEv);
         m.removeEventListener('pointermove', mv); m.removeEventListener('pointerup', up);
         const g = this.g(); if (!g || !moved) return;
         if (ev.clientY - r.bottom > 34 && g.stops.length > 2) this.removeStop(i); else this.host.set(g, true);
