@@ -1,3 +1,4 @@
+import { BRAND } from '../../brand';
 import type { Vec } from '../math/matrix';
 import type { BooleanOp } from '../model/types';
 import { decodeRings, encodeRings, jsEngine, OP_CODE, setEngine, type GeometryEngine } from './boolean';
@@ -36,10 +37,10 @@ export async function loadWasmEngine(): Promise<GeometryEngine> {
       },
     };
     setEngine(eng);
-    console.info(`[VectorForge] WASM geometry engine ${m.engine_version()} ready`);
+    console.info(`[${BRAND.name}] WASM geometry engine ${m.engine_version()} ready`);
     return eng;
   } catch (err) {
-    console.warn('[VectorForge] WASM engine failed to load, using JS fallback', err);
+    console.warn(`[${BRAND.name}] WASM engine failed to load, using JS fallback`, err);
     return jsEngine;
   }
 }

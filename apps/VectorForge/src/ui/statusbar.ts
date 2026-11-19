@@ -1,6 +1,7 @@
 // The status bar (Blender-style): right-click it to choose what it shows — selection, size, layer, document stats,
 // page size, unit, snapping, grid, save state, undo steps, memory, version… The zoom box has a dropdown with Fit Page,
 // Fit Drawing, Fit Selection and common percentages.
+import { BRAND } from '../brand';
 import type { Editor } from '../core/editor';
 import { selectionBounds } from '../core/geometry/compute';
 import { toUnit, UNIT_LIST, type Unit } from '../core/units';
@@ -133,7 +134,7 @@ export class StatusBar {
     if (this.live.has('saved')) set('saved', this.parts.dirty() ? '● Unsaved changes' : d.filePath ? 'Saved' : 'Not saved yet', d.filePath ?? '');
     if (this.live.has('undo')) set('undo', `Undo ${s.undoCount()} · Redo ${s.redoCount()}`);
     if (this.live.has('memory')) { const m = (performance as unknown as { memory?: { usedJSHeapSize: number } }).memory; set('memory', m ? `${Math.round(m.usedJSHeapSize / 1048576)} MB` : ''); }
-    if (this.live.has('version')) set('version', `VectorForge ${__APP_VERSION__}`);
+    if (this.live.has('version')) set('version', `${BRAND.name} ${__APP_VERSION__}`);
   }
 }
 

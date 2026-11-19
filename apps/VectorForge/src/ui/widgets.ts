@@ -142,6 +142,22 @@ export function setStyle(ed: Editor, patch: Partial<Style>, commit: string | fal
   }
 }
 
+/**
+ * Opacity is the selected objects' own (a selected group fades as a whole, so its objects don't show through each
+ * other), unlike fill and stroke, which go to the objects inside groups.
+ */
+export function getOpacity(ed: Editor): number {
+  const id = topLevelSelection(ed.store)[0];
+  return id ? ed.store.get(id)!.style.opacity : ed.currentStyle.opacity;
+}
+export function setOpacity(ed: Editor, v: number, commit: string | false) {
+  const ids = topLevelSelection(ed.store), o = Math.max(0, Math.min(1, v));
+  if (!ids.length) { ed.currentStyle = { ...ed.currentStyle, opacity: o }; ed.store.emit('change'); return; }
+  for (const id of ids) ed.store.update(id, { style: { opacity: o } }, true);
+  ed.store.emit('change');
+  if (commit) ed.store.commit(commit);
+}
+
 export function setPaint(ed: Editor, p: Paint, commit: string | false, which = ed.paintTarget) {
   setStyle(ed, { [which]: JSON.parse(JSON.stringify(p)) } as Partial<Style>, commit);
 }

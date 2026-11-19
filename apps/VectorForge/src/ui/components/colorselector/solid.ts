@@ -1,5 +1,6 @@
 // The color picker body (Color mode of the color selector, and the stop / preset color pop-ups): a saturation ×
 // value square, hue and opacity bars, the eyedropper, the color in the chosen format and the page's colors.
+import { BRAND } from '../../../brand';
 import type { Editor } from '../../../core/editor';
 import type { Paint } from '../../../core/model/types';
 import { hexToRgb, paintPreview, rgbToHex } from '../../../core/renderer/paint';
@@ -27,7 +28,7 @@ export interface SolidPickerOptions {
 /** Pick a color from anywhere on the screen (Chromium's EyeDropper); null when cancelled or unsupported. */
 export async function pickScreenColor(): Promise<string | null> {
   const ED = (window as unknown as { EyeDropper?: new () => { open(): Promise<{ sRGBHex: string }> } }).EyeDropper;
-  if (!ED) { toast('The eyedropper needs a Chromium browser (or the VectorForge app).'); return null; }
+  if (!ED) { toast(`The eyedropper needs a Chromium browser (or the ${BRAND.name} app).`); return null; }
   try { const r = await new ED().open(); const v = r.sRGBHex; if (v.startsWith('#')) return v.toLowerCase(); const m = /rgba?\(([^)]+)\)/.exec(v); if (!m) return null; const [r1, g, b] = m[1].split(/[\s,]+/).map(Number); return rgbToHex(r1, g, b); } catch { return null; }
 }
 

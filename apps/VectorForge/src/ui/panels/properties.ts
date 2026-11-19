@@ -1,18 +1,15 @@
-import { deg360 } from '../../core/units';
-import { movePivot } from '../../core/math/matrix';
 import type { Editor } from '../../core/editor';
-import type { BooleanOp, CornerStyle, ImageNode, PathNode, RadialNode, RadialParams, RectNode, StarNode, TextNode, VNode } from '../../core/model/types';
-import { localBounds, selectionBounds, worldBounds } from '../../core/geometry/compute';
-import { bakeSelection, createBoolean, flip, releaseClip, setPivotRelative, translateWorld } from '../../core/commands';
-import { cornerName, hasLiveCorners, keepCornerInDoc, rectCorner } from '../../core/geometry/corners';
+import type { BooleanOp, CornerStyle, ImageNode, RadialNode, RadialParams, RectNode, StarNode, TextNode, VNode } from '../../core/model/types';
+import { bakeSelection, createBoolean, releaseClip } from '../../core/commands';
+import { cornerName, keepCornerInDoc, rectCorner } from '../../core/geometry/corners';
 import { cornerChoices, cornerIcon, customCornerDialog } from '../cornerdialog';
 import { contextMenu } from '../ctxmenu';
 import { colorHost, editorPaintHost } from '../components/painthost';
 import { fontButton } from '../fontpicker';
-import { alignControls } from '../aligncontrols';
 import { h, svgIcon } from '../dom';
 import { ICONS, type IconName } from '../icons';
-import { activeStyle, Panel, setStyle } from '../widgets';
+import { activeStyle, getOpacity, Panel, setOpacity, setStyle } from '../widgets';
+import { transformBlock } from '../transformblock';
 
 /**
  * Properties (Illustrator's main panel): only what applies to the current selection — Transform, the shape's own
@@ -20,11 +17,6 @@ import { activeStyle, Panel, setStyle } from '../widgets';
  * it shows the document and the style for new objects.
  */
 export class PropertiesPanel extends Panel {
-  private lockAspect = false;
-  onExportPNG: (scales: number[], bleed: boolean, ids?: string[]) => void = () => {};
-  onExportSVG: (ids?: string[]) => void = () => {};
-  onSlicePreview: (id: string) => void = () => {};
-  onExportDialog: () => void = () => {};
   onOpenPanel: (id: string) => void = () => {};
   constructor(ed: Editor) { super(ed, 'properties'); this.rebuild(); }
 
@@ -34,11 +26,9 @@ export class PropertiesPanel extends Panel {
     const nodes = this.nodes;
     if (!nodes.length) { this.documentPanel(); return; }
     const n = nodes[0];
-    this.transformSection(nodes);
+    this.sub(nodes.length === 1 ? `Transform · ${n.name}` : `Transform · ${nodes.length} objects`, ...transformBlock(this, this.ed));
     if (nodes.length === 1) {
-      if (n.type === 'rect') this.rectSection(n);
       if (n.type === 'star') this.starSection(n);
-      if (n.type === 'path' && hasLiveCorners(n.d)) this.pathCornersSection(n);
       if (n.type === 'text') this.textSection(n);
       if (n.type === 'boolean') this.booleanSection(n.op);
       if (n.type === 'radial') this.radialSection(n);
@@ -47,61 +37,8 @@ export class PropertiesPanel extends Panel {
       if (n.type === 'ellipse') this.ellipseSection(n);
       if (n.type === 'group' && n.clip) this.sub(n.clip === 'clip' ? 'Clip group' : 'Mask group', this.hint(`The top object ${n.clip === 'clip' ? 'clips' : 'masks'} the others. Double-click to edit inside.`), this.row(this.btn(n.clip === 'clip' ? 'Release Clip' : 'Release Mask', () => releaseClip(this.ed.store, n.clip!))));
     }
-    this.appearanceSection();
+    this.appearanceSection(nodes.length === 1 && n.type === 'rect' ? n : null);
     if (nodes.length >= 2) this.booleanSection(null);
-    this.alignSection();
-    this.exportSection(this.ids);
-  }
-
-  // ───────────── transform ─────────────
-  private transformSection(nodes: VNode[]) {
-    const s = this.ed.store, ids = this.ids;
-    const single = nodes.length === 1 ? nodes[0] : null;
-    const wb = () => selectionBounds(s, ids) ?? { x: 0, y: 0, w: 0, h: 0 };
-    const moveTo = (axis: 'x' | 'y', v: number, final: boolean) => {
-      const b = wb(), d = v - (axis === 'x' ? b.x : b.y);
-      for (const id of ids) translateWorld(s, id, axis === 'x' ? d : 0, axis === 'y' ? d : 0);
-      s.emit('change'); if (final) this.commit('Move');
-    };
-    const size = (axis: 'w' | 'h') => {
-      if (single) { const b = localBounds(s, single.id); return b ? (axis === 'w' ? b.w * Math.abs(single.transform.scaleX) : b.h * Math.abs(single.transform.scaleY)) : 0; }
-      return axis === 'w' ? wb().w : wb().h;
-    };
-    const setSize = (axis: 'w' | 'h', v: number, final: boolean) => {
-      if (v <= 0) return;
-      const before = wb(), ratio = v / (size(axis) || 1);
-      const rx = axis === 'w' || this.lockAspect ? ratio : 1, ry = axis === 'h' || this.lockAspect ? ratio : 1;
-      for (const id of ids) {
-        const n = s.get(id)!, b0 = worldBounds(s, id);
-        if (n.type === 'rect' || n.type === 'ellipse' || n.type === 'image') s.update(id, { w: n.w * rx, h: n.h * ry, transform: { pivotX: n.transform.pivotX * rx, pivotY: n.transform.pivotY * ry } } as Partial<VNode>, true);
-        else s.update(id, { transform: { scaleX: n.transform.scaleX * rx, scaleY: n.transform.scaleY * ry } }, true);
-        const b1 = worldBounds(s, id);
-        if (b0 && b1) translateWorld(s, id, (single ? before.x : before.x + (b0.x - before.x) * rx) - b1.x, (single ? before.y : before.y + (b0.y - before.y) * ry) - b1.y);
-      }
-      s.emit('change'); if (final) this.commit('Resize');
-    };
-    const lock = h('button', { class: `icon-btn small${this.lockAspect ? ' active' : ''}`, title: 'Constrain width and height proportions' }, svgIcon(this.lockAspect ? ICONS.link : ICONS.unlink));
-    lock.onclick = () => { this.lockAspect = !this.lockAspect; lock.classList.toggle('active', this.lockAspect); lock.replaceChildren(svgIcon(this.lockAspect ? ICONS.link : ICONS.unlink)); };
-    const body: HTMLElement[] = [
-      this.row(this.unum('X', () => wb().x, (v, f) => moveTo('x', v, f), { prop: 'x' }), this.unum('Y', () => wb().y, (v, f) => moveTo('y', v, f), { prop: 'y' }), this.unitSelect()),
-      this.row(this.unum('W', () => size('w'), (v, f) => setSize('w', v, f), { min: 0.01, prop: 'w' }), this.unum('H', () => size('h'), (v, f) => setSize('h', v, f), { min: 0.01, prop: 'h' }), lock),
-    ];
-    if (single) {
-      body.push(this.row(
-        this.num('', () => deg360(-single.transform.rotation), (v, f) => { s.update(single.id, { transform: { rotation: -deg360(v) } }); if (f) this.commit('Rotate'); }, { title: 'Rotation (0–360°, counter-clockwise, like Inkscape)', suffix: '°', icon: 'rotateT', prop: 'rotation', decimals: 2 }),
-        this.iconBtn('flipH', 'Flip horizontal (H)', () => flip(s, 'x')),
-        this.iconBtn('flipV', 'Flip vertical (V)', () => flip(s, 'y')),
-      ));
-      const grid = h('div', { class: 'pivot-grid', title: 'Rotation center (pivot)' });
-      for (const v of [0, 0.5, 1]) for (const u of [0, 0.5, 1]) grid.append(h('button', { class: 'pivot-dot', title: `Pivot ${u * 100}% / ${v * 100}%`, onclick: () => { setPivotRelative(s, single.id, u, v); this.commit('Set pivot'); } }));
-      const pv = (axis: 'x' | 'y') => this.num(axis === 'x' ? 'PX' : 'PY', () => (axis === 'x' ? s.get(single.id)!.transform.pivotX : s.get(single.id)!.transform.pivotY), (v, f) => {
-        const t = s.get(single.id)!.transform;
-        s.update(single.id, { transform: movePivot(t, axis === 'x' ? v : t.pivotX, axis === 'y' ? v : t.pivotY) });
-        if (f) this.commit('Move pivot');
-      }, { title: `Pivot ${axis.toUpperCase()} (local)` });
-      body.push(h('div', { class: 'row pivot-row' }, grid, h('div', { class: 'col' }, pv('x'), pv('y'))));
-    } else body.push(this.row(this.iconBtn('flipH', 'Flip horizontal', () => flip(s, 'x')), this.iconBtn('flipV', 'Flip vertical', () => flip(s, 'y')), this.btn('More…', () => this.onOpenPanel('transform'))));
-    this.sub(single ? `Transform · ${single.name}` : `Transform · ${nodes.length} objects`, ...body);
   }
 
   /** Ellipse arc (Inkscape): start and end angles, slice / arc / chord, make whole. Also the diamonds in the Node tool. */
@@ -162,22 +99,6 @@ export class PropertiesPanel extends Panel {
     return h('div', { class: 'row corner-sts', title: 'Each corner can have its own style' }, h('span', { class: 'row-label' }, 'Corners'), btn(0), btn(1), btn(3), btn(2));
   }
 
-  private rectSection(n: RectNode) {
-    const s = this.ed.store;
-    const cur = () => s.get<RectNode>(n.id)!;
-    const setAll = (v: number, f: boolean) => { s.update(n.id, { radius: [v, v, v, v] } as Partial<VNode>); if (f) this.commit('Corner radius'); };
-    const names = ['Top left', 'Top right', 'Bottom right', 'Bottom left'];
-    const keys = ['radiusTL', 'radiusTR', 'radiusBR', 'radiusBL'] as const;
-    const one = (i: number, _l: string, rot: number) => this.num('', () => cur().radius[i], (v, f) => { const r = [...cur().radius] as RectNode['radius']; r[i] = Math.max(0, v); s.update(n.id, { radius: r } as Partial<VNode>); if (f) this.commit('Corner radius'); }, { min: 0, title: `${names[i]} corner radius`, icon: 'cornerTL', iconRotate: rot, prop: keys[i] });
-    this.sub('Rectangle · corners',
-      this.slider('All corners', () => cur().radius[0], setAll, 0, Math.round(Math.min(n.w, n.h) / 2), 1, '', { prop: 'radius' }),
-      this.row(one(0, '', 0), one(1, '', 90)), this.row(one(3, '', 270), one(2, '', 180)),
-      this.cornerStyleSelect(() => { const c = [0, 1, 2, 3].map((i) => rectCorner(cur(), i)); return c.every((x) => x === c[0]) ? c[0] : 'mixed'; }, (v) => { s.update(n.id, { cornerStyle: v, cornerStyles: undefined } as Partial<VNode>); this.commit('Corner style'); this.schedule(); }),
-      this.cornerButtons(n),
-      this.hint('Tip: drag the circles inside the corners on the canvas. Shift+drag rounds one corner.'),
-    );
-  }
-
   private starSection(n: StarNode) {
     const s = this.ed.store;
     const cur = () => s.get<StarNode>(n.id)!;
@@ -189,20 +110,6 @@ export class PropertiesPanel extends Panel {
       n.star ? this.slider('Inner %', () => Math.round((cur().inner / cur().outer) * 100), (v, f) => set({ inner: (cur().outer * Math.max(1, v)) / 100 }, f), 1, 100) : null,
       this.slider('Corners', () => cur().corner, (v, f) => set({ corner: Math.max(0, v) }, f, 'Corner radius'), 0, 200),
       this.cornerStyleSelect(() => cur().cornerStyle ?? 'round', (v) => set({ cornerStyle: v }, true, 'Corner style')),
-    );
-  }
-
-  private pathCornersSection(n: PathNode) {
-    const s = this.ed.store;
-    const radii = () => s.get<PathNode>(n.id)!.d.flatMap((sp) => sp.nodes.map((a) => a.r ?? 0)).filter((r) => r > 0);
-    this.sub('Live corners',
-      this.num('Radius', () => Math.max(0, ...radii()), (v, f) => {
-        const p = s.get<PathNode>(n.id)!;
-        p.d = p.d.map((sp) => ({ closed: sp.closed, nodes: sp.nodes.map((a) => ((a.r ?? 0) > 0 ? { ...a, r: Math.max(0.0001, v) } : a)) }));
-        s.changed(n.id); if (f) this.commit('Corner radius');
-      }, { min: 0, title: 'Radius of every rounded corner on this path' }),
-      this.row(this.btn('Expand corners', () => bakeSelection(s), '', 'Turn the rounded corners into real anchor points')),
-      this.hint('Select anchors with the Node tool (N) and drag the corner circles to round more corners.'),
     );
   }
 
@@ -276,36 +183,33 @@ export class PropertiesPanel extends Panel {
       which === 'stroke' ? this.num('', () => activeStyle(ed).strokeWidth, (v, f) => setStyle(ed, { strokeWidth: Math.max(0, v) }, f ? 'Stroke weight' : false), { min: 0, step: 0.5, suffix: 'px', title: 'Stroke weight', prop: 'strokeWidth', width: 64 }) : null);
   }
 
-  private appearanceSection() {
+  /** Fill, stroke, opacity (a group's own: it fades as a whole) and, for rectangles, the corner radii. */
+  private appearanceSection(rect: RectNode | null) {
     const ed = this.ed;
     this.sub('Appearance',
       this.paintRow('fill'),
       this.paintRow('stroke'),
-      this.slider('Opacity', () => Math.round(activeStyle(ed).opacity * 100), (v, f) => setStyle(ed, { opacity: v / 100 }, f ? 'Opacity' : false), 0, 100, 1, '%', { prop: 'opacity' }),
+      this.slider('Opacity', () => Math.round(getOpacity(ed) * 100), (v, f) => setOpacity(ed, v / 100, f ? 'Opacity' : false), 0, 100, 1, '%', { prop: 'opacity', title: 'Opacity of the selected objects (a group fades as a whole)' }),
+      ...(rect ? this.cornerRows(rect) : []),
       this.row(this.btn('Stroke…', () => this.onOpenPanel('stroke')), this.btn('Gradient…', () => this.onOpenPanel('gradient')), this.btn('Effects…', () => this.onOpenPanel('transparency'))),
+      rect ? null : this.hint('Corners of paths and shapes: select them on the canvas, double-click one for the Corners window.'),
     );
   }
 
-  /** Align & Distribute, all of Inkscape's dialog (the same settings as the menu commands and task-bar buttons). */
-  private alignSection() {
-    this.sub('Align', alignControls(this.ed));
-  }
-
-  exportSection(ids?: string[]) {
-    const scales = new Set<number>([1]);
-    let bleed = true;
-    const chips = h('div', { class: 'chips' }, ...[1, 2, 3, 4].map((sc) => {
-      const c = h('button', { class: `chip${scales.has(sc) ? ' active' : ''}` }, `${sc}x`);
-      c.onclick = () => { if (scales.has(sc) && scales.size > 1) scales.delete(sc); else scales.add(sc); c.classList.toggle('active', scales.has(sc)); };
-      return c;
-    }));
-    const bleedCb = h('input', { type: 'checkbox' }); bleedCb.checked = bleed;
-    bleedCb.onchange = () => { bleed = bleedCb.checked; };
-    this.sub(ids?.length ? 'Export selection' : 'Export artboard',
-      chips,
-      h('label', { class: 'check', title: 'Pixelfix-style edge padding — no dark halos when Roblox scales ImageLabels' }, bleedCb, h('span', {}, 'Alpha edge bleed (Roblox)')),
-      this.row(this.btn('PNG', () => this.onExportPNG([...scales].sort(), bleed, ids?.length ? ids : undefined), 'primary'), this.btn('SVG', () => this.onExportSVG(ids?.length ? ids : undefined)), this.btn('Export…', () => this.onExportDialog(), '', 'Areas, sizes, formats, batch and presets')),
-    );
+  /** Corner radius: one box for all corners and one per corner beside it, then the corner styles. */
+  private cornerRows(n: RectNode): HTMLElement[] {
+    const s = this.ed.store, cur = () => s.get<RectNode>(n.id)!;
+    const names = ['Top left', 'Top right', 'Bottom right', 'Bottom left'], rot = [0, 90, 180, 270];
+    const keys = ['radiusTL', 'radiusTR', 'radiusBR', 'radiusBL'] as const;
+    const put = (r: RectNode['radius'], f: boolean) => { s.update(n.id, { radius: r } as Partial<VNode>); if (f) this.commit('Corner radius'); };
+    const one = (i: number) => this.num('', () => cur().radius[i], (v, f) => { const r = [...cur().radius] as RectNode['radius']; r[i] = Math.max(0, v); put(r, f); }, { min: 0, title: `${names[i]} corner radius`, icon: 'cornerTL', iconRotate: rot[i], prop: keys[i] });
+    const all = this.num('', () => { const r = cur().radius; return r.every((x) => x === r[0]) ? r[0] : Math.max(...r); }, (v, f) => { const x = Math.max(0, v); put([x, x, x, x], f); }, { min: 0, title: 'Corner radius (all corners)', icon: 'roundrect', prop: 'radius' });
+    return [
+      h('div', { class: 'plabel' }, 'Corner radius'),
+      h('div', { class: 'corner-radii' }, all, h('div', { class: 'corner-four' }, one(0), one(1), one(3), one(2))),
+      this.cornerStyleSelect(() => { const c = [0, 1, 2, 3].map((i) => rectCorner(cur(), i)); return c.every((x) => x === c[0]) ? c[0] : 'mixed'; }, (v) => { s.update(n.id, { cornerStyle: v, cornerStyles: undefined } as Partial<VNode>); this.commit('Corner style'); this.schedule(); }),
+      this.cornerButtons(n),
+    ];
   }
 
   private documentPanel() {
@@ -328,7 +232,7 @@ export class PropertiesPanel extends Panel {
       this.row(h('span', { class: 'row-label' }, 'Background'), bg),
       d().guides.length ? this.row(this.btn(`Clear ${d().guides.length} guide${d().guides.length > 1 ? 's' : ''}`, () => { s.doc.guides = []; s.emit('change'); this.commit('Clear guides'); this.schedule(); })) : this.hint('Drag from the rulers to add guides.'),
     );
-    this.sub('Style for new objects', this.paintRow('fill'), this.paintRow('stroke'));
-    this.exportSection();
+    this.sub('Style for new objects', this.paintRow('fill'), this.paintRow('stroke'),
+      this.slider('Opacity', () => Math.round(getOpacity(this.ed) * 100), (v, f) => setOpacity(this.ed, v / 100, f ? 'Opacity' : false), 0, 100, 1, '%', { prop: 'opacity' }));
   }
 }

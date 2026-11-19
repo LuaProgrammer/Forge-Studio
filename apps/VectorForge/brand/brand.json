@@ -1,0 +1,16 @@
+{
+  "_about": "Everything that names or pictures the app. Change it here, then run `npm run brand` (the builds run it too). Keys starting with _ are notes.",
+  "name": "VectorForge",
+  "_name": "Window titles, the start screen, menus, the exe and HTML file names, the installed app's name.",
+  "badge": "Vf",
+  "_badge": "The two letters in the menu bar and on the start screen.",
+  "tagline": "Vector art and game UI",
+  "description": "offline vector & game-UI design tool for Roblox UI, HUD icons and radial menus.",
+  "themeColor": "#18191b",
+  "accentColor": "#2d8ceb",
+  "appId": "app.vectorforge.desktop",
+  "_appId": "The desktop app's id. Changing it makes Windows treat it as a different app (its saved settings start fresh).",
+  "logo": "logo.svg",
+  "_logo": "The app icon (SVG). `npm run brand` copies it to public/icons/favicon.svg; `npm run icons` makes the PNG sizes from it.",
+  "_kept": "Saved data keeps its own ids so old files still open: the .vforge extension, the 'vectorforge' project format and the vf.* settings keys."
+}

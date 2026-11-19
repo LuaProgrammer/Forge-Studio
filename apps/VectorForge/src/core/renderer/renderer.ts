@@ -90,7 +90,11 @@ export class Renderer {
       }
     }
     const m = multiply(parentM, transformToMatrix(n.transform));
-    const needsLayer = !opts.outlineMode && (n.type === 'group' || n.type === 'layer' || (n.type === 'radial' && n.params.mode === 'clone')) && inc && (st.opacity < 1 || st.blur > 0 || st.blendMode !== 'normal');
+    const container = n.type === 'group' || n.type === 'layer' || (n.type === 'radial' && n.params.mode === 'clone');
+    // A see-through object with both a fill and a stroke is drawn whole first and faded after, so its stroke doesn't
+    // show over its own fill (groups always are, so their objects don't show through each other).
+    const both = st.fill.type !== 'none' && st.stroke.type !== 'none' && st.strokeWidth > 0;
+    const needsLayer = !opts.outlineMode && inc && ((container && (st.opacity < 1 || st.blur > 0 || st.blendMode !== 'normal')) || (!container && both && st.opacity < 1));
 
     if (needsLayer && typeof OffscreenCanvas !== 'undefined') {
       const cw = ctx.canvas.width, ch = ctx.canvas.height;

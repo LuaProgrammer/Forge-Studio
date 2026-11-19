@@ -1,10 +1,10 @@
-import { deg360 } from '../../core/units';
 import { alignControls } from '../aligncontrols';
-import type { Rect } from '../../core/math/matrix';
+import { arrangeForm } from '../arrangedialog';
+import { Dropdown } from '../components/dropdown';
+import { refWorld, transformBlock } from '../transformblock';
 import type { Editor } from '../../core/editor';
 import type { BlendMode, BooleanOp, VNode } from '../../core/model/types';
-import { selectionBounds } from '../../core/geometry/compute';
-import { bakeSelection, createBoolean, flip, offsetSelection, translateWorld } from '../../core/commands';
+import { bakeSelection, createBoolean, offsetSelection } from '../../core/commands';
 import { pathfinder, strokeToPath, type PathfinderOp } from '../../core/pathfinder';
 import { applyWorld, numericMatrix } from '../../core/tools/edit-tools';
 import { h, svgIcon } from '../dom';
@@ -105,57 +105,32 @@ export class TransparencyPanel extends Panel {
   }
 }
 
-/** Transform panel (Shift+F8 / Ctrl+Shift+M): reference point, X/Y/W/H, rotate, shear, scale %, flip. */
+/** Transform panel (Shift+F8 / Ctrl+Shift+M): the Transform block (as in Properties), plus shear and scale by. */
 export class TransformPanel extends Panel {
-  private ref = { u: 0, v: 0 };
   constructor(ed: Editor) { super(ed, 'transform'); this.rebuild(); }
-  private b(): Rect { return selectionBounds(this.ed.store, this.ids) ?? { x: 0, y: 0, w: 0, h: 0 }; }
-  private origin() { const b = this.b(); return { x: b.x + b.w * this.ref.u, y: b.y + b.h * this.ref.v }; }
   build() {
-    const ed = this.ed, s = ed.store, ids = this.ids;
+    const ed = this.ed, ids = this.ids;
     if (!ids.length) { this.el.append(this.hint('Select objects to transform them.')); return; }
-    const grid = h('div', { class: 'pivot-grid ref', title: 'Reference point' });
-    for (const v of [0, 0.5, 1]) for (const u of [0, 0.5, 1]) {
-      const d = h('button', { class: `pivot-dot${this.ref.u === u && this.ref.v === v ? ' on' : ''}` });
-      d.onclick = () => { this.ref = { u, v }; this.rebuild(); };
-      grid.append(d);
-    }
-    const moveTo = (axis: 'x' | 'y', val: number, f: boolean) => {
-      const o = this.origin(), d = val - (axis === 'x' ? o.x : o.y);
-      for (const id of ids) translateWorld(s, id, axis === 'x' ? d : 0, axis === 'y' ? d : 0);
-      s.emit('change'); if (f) this.commit('Move');
-    };
-    const resize = (axis: 'w' | 'h', val: number, f: boolean) => {
-      const b = this.b(), cur = axis === 'w' ? b.w : b.h;
-      if (val <= 0 || cur <= 0) return;
-      const k = val / cur;
-      this.applyM(numericMatrix('scale', this.origin(), { sx: axis === 'w' ? k * 100 : 100, sy: axis === 'h' ? k * 100 : 100 }), f, 'Resize');
-    };
-    let rot = 0, shear = 0, sc = 100;
-    this.el.append(
-      h('div', { class: 'row pivot-row' }, grid, h('div', { class: 'col' },
-        this.row(this.unum('X', () => this.origin().x, (v, f) => moveTo('x', v, f)), this.unum('Y', () => this.origin().y, (v, f) => moveTo('y', v, f)), this.unitSelect()),
-        this.row(this.unum('W', () => this.b().w, (v, f) => resize('w', v, f), { min: 0.01 }), this.unum('H', () => this.b().h, (v, f) => resize('h', v, f), { min: 0.01 })))),
+    let shear = 0, sc = 100;
+    const at = () => refWorld(ed, ids);
+    this.el.append(...transformBlock(this, ed),
       this.row(
-        this.num('∠', () => rot, (v, f) => { v = deg360(v); if (f) { this.applyM(numericMatrix('rotate', this.origin(), { angle: v }), true, 'Rotate'); rot = 0; } else rot = v; }, { suffix: '°', title: 'Rotate by (° counter-clockwise) — Enter to apply' }),
-        this.num('⧄', () => shear, (v, f) => { if (f) { this.applyM(numericMatrix('shear', this.origin(), { shear: v, shearAxis: 'h' }), true, 'Shear'); shear = 0; } else shear = v; }, { suffix: '°', title: 'Shear horizontally by (°) — Enter to apply' }),
-      ),
-      this.row(this.num('%', () => sc, (v, f) => { if (f) { this.applyM(numericMatrix('scale', this.origin(), { sx: v, sy: v }), true, 'Scale'); sc = 100; } else sc = v; }, { min: 1, suffix: '%', title: 'Scale uniformly by — Enter to apply' }),
-        this.iconBtn('flipH', 'Flip horizontal', () => flip(s, 'x')), this.iconBtn('flipV', 'Flip vertical', () => flip(s, 'y'))),
-      this.hint('Rotation, shear and scale fields apply when you press Enter, around the reference point.'),
-    );
-  }
-  private applyM(M: Parameters<typeof applyWorld>[2], final: boolean, label: string) {
-    if (!final) return;
-    applyWorld(this.ed, this.ids, M, false);
-    this.commit(label);
+        this.num('', () => shear, (v, f) => { if (f) { applyWorld(ed, ids, numericMatrix('shear', at(), { shear: v, shearAxis: 'h' }), false); this.commit('Shear'); shear = 0; } else shear = v; }, { suffix: '°', title: 'Shear horizontally by (°) — Enter applies, around the reference point', icon: 'shear', prop: null }),
+        this.num('', () => sc, (v, f) => { if (f) { applyWorld(ed, ids, numericMatrix('scale', at(), { sx: v, sy: v }), false); this.commit('Scale'); sc = 100; } else sc = v; }, { min: 1, suffix: '%', title: 'Scale uniformly by — Enter applies, around the reference point', icon: 'scaleT', prop: null })));
   }
 }
 
-/** Align panel (Shift+F7 / Ctrl+Shift+A): align to selection, artboard or key object; distribute objects and spacing. */
+type AlignMode = 'align' | 'grid' | 'circular';
+let alignMode: AlignMode = 'align';
+
+/** Align and Distribute (Shift+F7 / Ctrl+Shift+A), Inkscape's: Align, Grid or Circular, picked in the dropdown. */
 export class AlignPanel extends Panel {
   constructor(ed: Editor) { super(ed, 'align'); this.rebuild(); }
-  build() { this.el.append(alignControls(this.ed)); }
+  build() {
+    const mode = new Dropdown({ options: [{ value: 'align', label: 'Align', icon: 'align' }, { value: 'grid', label: 'Grid', icon: 'grid' }, { value: 'circular', label: 'Circular', icon: 'radial' }],
+      value: alignMode, icon: alignMode === 'align' ? 'align' : alignMode === 'grid' ? 'grid' : 'radial', cls: 'al-mode', title: 'Align, arrange in a grid or on a circle', onChange: (v) => { alignMode = v as AlignMode; this.rebuild(); } });
+    this.el.append(mode.el, alignMode === 'align' ? alignControls(this.ed) : arrangeForm(this.ed, alignMode === 'grid' ? 'grid' : 'circle', 'panel'));
+  }
 }
 
 /** Pathfinder (Ctrl+Shift+F9): Inkscape's shape modes (one path right away) + Illustrator's pathfinders. */

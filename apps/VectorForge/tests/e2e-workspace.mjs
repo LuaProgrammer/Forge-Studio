@@ -395,7 +395,10 @@ await key('s');
 await W(() => window.vectorforge.keys.run('select.all'));
 await W(() => window.vectorforge.host.open('properties'));
 await wait(300);
-check('Properties has full Align & Distribute', await W(() => !!document.querySelector('.al .al-to') && document.querySelectorAll('.al .icon-btn').length >= 20));
+check('Properties no longer has Align (its own panel does)', await W(() => !document.querySelector('.panel-body.properties .al')));
+await W(() => window.vectorforge.host.open('transformalign'));
+await wait(300);
+check('Align and Distribute panel: mode dropdown and full Align', await W(() => !!document.querySelector('.dd.al-mode') && !!document.querySelector('.al .al-to') && document.querySelectorAll('.al .icon-btn').length >= 20));
 await shot('w17-align');
 // Export window and resizing a window
 await W(() => window.vectorforge.keys.run('file.export'));

@@ -71,6 +71,7 @@ export class GradientBody {
     this.marks = h('div', { class: 'cg-marks' });
     this.presetRow = h('div', { class: 'cg-presets' });
     this.list = h('div', { class: 'cg-list' });
+    this.list.style.maxHeight = `${PREFS.colorStopsHeight ?? 136}px`;
     const add = h('button', { class: 'icon-btn small', title: 'Add a stop', onclick: () => this.addStop() }, svgIcon(ICONS.plus, 14));
     this.el = h('div', { class: 'cg' },
       h('div', { class: 'cg-top' }, this.type.el, this.rot.el, inv),

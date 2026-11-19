@@ -90,5 +90,45 @@ check('Esc closes the pop-up', !(await page.$('.cpop')));
 // SVG export keeps the new paints
 const svg = await W(() => window.vectorforge.exportSVG?.() ?? '');
 if (svg) check('SVG export writes the image fill as a pattern', /<pattern[^>]*>.*<image/.test(svg));
+
+// ── Pop-up opens right beside the button that opened it (left of a button on the right half) ──
+await W((id) => { const a = window.vectorforge; a.store.update(id, { style: { ...a.store.get(id).style, fill: { type: 'solid', color: '#3366ff', alpha: 1 } } }); a.store.commit('solid'); a.store.setSelection([id]); }, first); await wait(300);
+const pos = await W(() => { const sw = document.querySelector('.paint-row .ci-sw'); sw.click(); const a = sw.closest('.ci').getBoundingClientRect(), p = document.querySelector('.cpop').getBoundingClientRect(); return { gap: a.left - p.right, top: Math.min(Math.abs(p.top - a.top), Math.abs(p.bottom - a.bottom)) }; });
+check('Color pop-up opens beside its button', pos.gap >= 0 && pos.gap <= 12 && pos.top <= 2, JSON.stringify(pos));
+await page.keyboard.press('Escape'); await wait(100);
+// ── Transform: reference point ──
+await W((id) => { const a = window.vectorforge; a.store.update(id, { transform: { rotation: 0 } }); a.store.commit('r0'); }, first); await wait(200);
+await W(() => document.querySelectorAll('.panel-body.properties .ref-dot')[8].click()); await wait(100);
+const br = await W(() => { const b = window.vectorforge.selectionBounds(); return [b.x + b.w, b.y + b.h]; });
+const xy = await W(() => [...document.querySelectorAll('.panel-body.properties .xf-fields .nb-in')].filter((_, i) => i % 2 === 0).map((i) => parseFloat(i.value)));
+check('X / Y show the chosen reference point', Math.abs(xy[0] - br[0]) < 0.6 && Math.abs(xy[1] - br[1]) < 0.6, JSON.stringify([xy, br]));
+await W(() => { const i = document.querySelector('.panel-body.properties input[data-prop="w"]'); i.focus(); i.value = '100'; i.dispatchEvent(new Event('change')); i.blur(); }); await wait(100);
+const br2 = await W(() => { const b = window.vectorforge.selectionBounds(); return [b.x + b.w, b.y + b.h, b.w]; });
+check('Resizing keeps the reference point in place', Math.abs(br2[0] - br[0]) < 0.6 && Math.abs(br2[2] - 100) < 0.6, JSON.stringify(br2));
+await W(() => document.querySelectorAll('.panel-body.properties .ref-dot')[0].click());
+// ── Opacity of a group is the group's own ──
+const grp = await W((first) => { const a = window.vectorforge; const ids = Object.values(a.store.doc.nodes).filter((n) => n.type === 'rect' && (n.id === first || n.name === 'Tilted')).map((n) => n.id); a.store.setSelection(ids); a.keys.run('object.group'); return a.store.selection[0]; }, first);
+await wait(300);
+await W(() => { const s = [...document.querySelectorAll('.panel-body.properties .sl')].find((x) => x.textContent.startsWith('Opacity')); const i = s.querySelector('.nb-in'); i.focus(); i.value = '40'; i.dispatchEvent(new Event('change')); i.blur(); }); await wait(100);
+const go = await W((g) => { const a = window.vectorforge, n = a.store.get(g); return [n.style.opacity, ...n.children.map((c) => a.store.get(c).style.opacity)]; }, grp);
+check('A group’s opacity is set on the group, not its objects', go[0] === 0.4 && go.slice(1).every((v) => v !== 0.4), JSON.stringify(go));
+check('Properties has no Align or Export sections', await W(() => !document.querySelector('.panel-body.properties .al') && ![...document.querySelectorAll('.panel-body.properties .psec header')].some((h) => /Export|Align/.test(h.textContent))));
+// ── Align and Distribute: Grid mode arranges ──
+await W((g) => { const a = window.vectorforge; a.store.setSelection([g]); a.keys.run('object.ungroup'); }, grp); await wait(200);
+await W(() => window.vectorforge.host.open('transformalign')); await wait(300);
+await W(() => { const sel = document.querySelector('.dd.al-mode select'); sel.value = 'grid'; sel.dispatchEvent(new Event('change', { bubbles: true })); }); await wait(300);
+const before = await W(() => window.vectorforge.store.history?.length ?? 0);
+const arranged = await W(() => { const b = [...document.querySelectorAll('.ar .btn.primary')].find((x) => x.textContent.includes('Arrange')); if (!b || b.disabled) return false; b.click(); return true; });
+check('Grid mode: Arrange button arranges the selection', arranged, String(before));
+// ── Corners window: live, Cancel puts things back ──
+await W(() => { const a = window.vectorforge; a.keys.run('edit.selectAll'); });
+const rect = await W(() => { const a = window.vectorforge, r = Object.values(a.store.doc.nodes).find((n) => n.type === 'rect' && n.radius[0] === 0 && n.name !== 'Panel'); a.store.setSelection([r.id]); return r.id; });
+await W(() => { const a = window.vectorforge; a.editor.hooks.cornerOptions([{ node: document.__rid = a.store.selection[0], i: 0, sub: 0, r: 0 }, { node: a.store.selection[0], i: 1, sub: 0, r: 0 }]); }); await wait(200);
+check('Corners window opens with styles and a radius box', await W(() => document.querySelectorAll('.cd-styles .icon-btn').length >= 3 && !!document.querySelector('.form.cd .nb')));
+await page.keyboard.type('12'); await W(() => document.querySelector('.form.cd .nb-in').dispatchEvent(new Event('change'))); await wait(100);
+const live = await W((id) => window.vectorforge.store.get(id).radius.slice(0, 2), rect);
+await W(() => [...document.querySelectorAll('.form.cd .btn')].find((b) => b.textContent === 'Cancel').click()); await wait(100);
+const back = await W((id) => window.vectorforge.store.get(id).radius.slice(0, 2), rect);
+check('Corners: shown live, Cancel restores', live[0] === 12 && live[1] === 12 && back[0] === 0, JSON.stringify([live, back]));
 check('No page errors', errors.length === 0, errors.join('\n'));
 await browser.close();

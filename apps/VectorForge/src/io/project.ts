@@ -1,3 +1,4 @@
+import { BRAND } from '../brand';
 import type { VDocument } from '../core/model/types';
 
 /** Project persistence in the Origin Private File System (instant, offline, no permission prompts). */
@@ -24,7 +25,7 @@ async function writeFile(dir: FileSystemDirectoryHandle, name: string, text: str
 export const serializeDoc = (doc: VDocument) => JSON.stringify(doc);
 export function parseDoc(text: string): VDocument {
   const d = JSON.parse(text) as VDocument;
-  if (d.format !== 'vectorforge' || !d.nodes || !Array.isArray(d.root)) throw new Error('Not a VectorForge project');
+  if (d.format !== 'vectorforge' || !d.nodes || !Array.isArray(d.root)) throw new Error(`Not a ${BRAND.name} project`);
   d.assets ??= {};
   d.guides ??= [];
   return d;

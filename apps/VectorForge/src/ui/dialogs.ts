@@ -1,8 +1,8 @@
+import { cornerChoices } from './cornerdialog';
 import { ColorInput } from './components/colorinput';
 import { NumberBox } from './components/numbox';
 import { Slider } from './components/slider';
 import { colorHost } from './components/painthost';
-import { allCornerStyles, cornerName } from '../core/geometry/corners';
 import type { CornerStyle } from '../core/model/types';
 import type { Editor } from '../core/editor';
 import { localBounds } from '../core/geometry/compute';
@@ -272,14 +272,25 @@ export function numericTransformDialog(kind: 'rotate' | 'reflect' | 'scale' | 's
   setTimeout(() => (rows[0].querySelector('input') as HTMLInputElement | null)?.select(), 30);
 }
 
-/** Corner options (double-click a corner widget): radius and style. */
-export function cornerDialog(r: number, style: string, apply: (r: number, style: CornerStyle) => void) {
-  const f = field('Radius (px)', Math.round(r * 100) / 100, { min: '0' });
-  const sel = h('select', {}, ...allCornerStyles().map((v) => h('option', { value: v }, cornerName(v))));
-  sel.value = style;
-  const close = modal('Corners', h('div', { class: 'form' }, h('div', { class: 'prow' }, h('label', {}, 'Corner'), sel), f.row,
-    h('div', { class: 'row end' }, h('button', { class: 'btn primary', onclick: () => { const st = sel.value as CornerStyle; apply(Math.max(0, nv(f) || 0), st); close(); } }, 'OK'))));
-  setTimeout(() => f.inp.select(), 30);
+/**
+ * Corners (Illustrator's): double-click one of the selected corners on the canvas. Every corner picked gets the same
+ * style and radius, shown live; OK keeps it, Cancel or Esc puts them back.
+ */
+export function cornerDialog(r: number, style: string, preview: (r: number, style: CornerStyle) => void, done: (ok: boolean) => void, count = 1) {
+  let radius = Math.round(r * 100) / 100, st = style as CornerStyle, ok = false;
+  const show = () => preview(Math.max(0, radius), st);
+  const styles = h('div', { class: 'seg cd-styles' });
+  const paint = () => styles.replaceChildren(...cornerChoices().map(([v, label, icon]) => h('button', { class: `icon-btn${v === st ? ' active' : ''}`, title: label, onclick: () => { st = v; paint(); show(); } }, svgIcon(ICONS[icon], 16))));
+  paint();
+  const rad = new NumberBox({ title: 'Radius', get: () => radius, set: (v) => { radius = Math.max(0, v); show(); }, min: 0, suffix: ' px', prop: 'radius', presets: [0, 2, 4, 8, 12, 16, 24, 32, 48, 64] });
+  const finish = (keep: boolean) => { ok = keep; close(); };
+  rad.input.addEventListener('keydown', (e) => { if (e.key === 'Enter') setTimeout(() => finish(true)); });
+  const close = modal(count > 1 ? `Corners · ${count}` : 'Corners', h('div', { class: 'form cd' },
+    h('div', { class: 'prow' }, h('label', {}, 'Corner'), styles),
+    h('div', { class: 'prow' }, h('label', {}, 'Radius'), rad.el),
+    h('div', { class: 'row end' }, h('button', { class: 'btn', onclick: () => finish(false) }, 'Cancel'), h('button', { class: 'btn primary', onclick: () => finish(true) }, 'OK'))),
+  { onClose: () => done(ok) });
+  setTimeout(() => rad.focus(), 30);
 }
 
 /** Click (without dragging) with a shape tool: exact size. */

@@ -1,3 +1,4 @@
+import { BRAND } from '../brand';
 import { keepCornerInDoc, rectCorner } from '../core/geometry/corners';
 import { loadCustomCorners } from './cornerdialog';
 import { about, apply, invert, matrixToTransform, multiply, rotate, scale as scaleM, type Vec } from '../core/math/matrix';
@@ -161,10 +162,6 @@ export class App {
     // Panels
     const props = new PropertiesPanel(ed);
     this.props = props;
-    props.onExportPNG = (scales, bleed, ids) => this.exportPNG(scales, bleed, ids);
-    props.onExportSVG = (ids) => this.exportSVG(ids);
-    props.onSlicePreview = (id) => nineSlicePreview(ed, id);
-    props.onExportDialog = () => exportDialog(ed);
     props.onOpenPanel = (id) => this.openPanel(id);
     const color = new ColorPanel(ed);
     const gradient = new GradientPanel(ed);
@@ -177,12 +174,14 @@ export class App {
       sec('gradient', 'Gradient', 'gradient', gradient.el), sec('stroke', 'Stroke', 'stroke', new StrokePanel(ed).el),
       sec('transparency', 'Transparency', 'transparency', new TransparencyPanel(ed).el),
     ]);
-    this.xfAlign = new CombinedPanel('transformalign', [sec('transform', 'Transform', 'transform', new TransformPanel(ed).el), sec('align', 'Align and Distribute', 'align', new AlignPanel(ed).el)]);
+    // Transform lives in Properties (and its own panel); this one is only Align and Distribute now.
+    this.xfAlign = new CombinedPanel('transformalign', [sec('align', 'Align and Distribute', 'align', new AlignPanel(ed).el)]);
     this.panels = {
       properties: { title: 'Properties', icon: 'properties', el: props.el },
       layers: { title: 'Layers', icon: 'layers', el: new LayersPanel(ed).el },
       fillstroke: { title: 'Fill and Stroke', icon: 'color', el: this.fillStroke.el },
-      transformalign: { title: 'Transform and Align', icon: 'transform', el: this.xfAlign.el },
+      transformalign: { title: 'Align and Distribute', icon: 'align', el: this.xfAlign.el },
+      transform: { title: 'Transform', icon: 'transform', el: new TransformPanel(ed).el },
       pathfinder: { title: 'Pathfinder', icon: 'pathfinder', el: new PathfinderPanel(ed).el },
       symbols: { title: 'Symbols', icon: 'symbols', el: symbols.el },
       effects: { title: 'Path Effects', icon: 'pathEffects', el: new EffectsPanel(ed).el },
@@ -206,7 +205,9 @@ export class App {
       if (!targets.length) return;
       const n = s.get(targets[0].node);
       const style = n?.type === 'rect' ? n.cornerStyle : n?.type === 'star' ? n.cornerStyle : n?.type === 'path' ? n.d[targets[0].sub]?.nodes[targets[0].i]?.cs : undefined;
-      cornerDialog(targets[0].r, (n?.type === 'rect' ? rectCorner(n, targets[0].i) : style) ?? 'round', (r, st) => { keepCornerInDoc(s, st); setCornerRadius(ed, targets, r, st); s.commit('Corners'); });
+      cornerDialog(targets[0].r, (n?.type === 'rect' ? rectCorner(n, targets[0].i) : style) ?? 'round',
+        (r, st) => { s.revert(); keepCornerInDoc(s, st); setCornerRadius(ed, targets, r, st); s.emit('change'); },
+        (ok) => { if (ok) s.commit('Corners'); else { s.revert(); ed.requestRender(); } }, targets.length);
     };
     ed.hooks.numericTransform = (kind, origin) => numericTransformDialog(kind, (v, copy) => {
       let ids = cmd.topLevelSelection(s);
@@ -417,7 +418,7 @@ export class App {
         ...([1, 2, 3] as ToolColumns[]).map((n) => ({ label: `Tools: ${COLUMN_NAMES[n]}`, run: () => host().setTools({ toolsColumns: n }), check: () => host().toolsColumns() === n })),
         { label: 'Reset Tools Panel', run: () => this.toolbox.resetLayout() }, null,
         { label: 'Theme…', run: () => preferencesDialog(this.keys, () => this.keysChanged(), 'interface') }, { label: 'Keyboard shortcuts…', run: () => preferencesDialog(this.keys, () => this.keysChanged(), 'keyboard') }]],
-      ['Help', ['view.palette', 'help.shortcuts', 'help.start', null, { label: 'About VectorForge', run: () => toast('VectorForge — Illustrator workspace, Inkscape controls, offline PWA for Roblox UI') }]],
+      ['Help', ['view.palette', 'help.shortcuts', 'help.start', null, { label: `About ${BRAND.name}`, run: () => toast(`${BRAND.name} — Illustrator workspace, Inkscape controls, offline PWA for Roblox UI`) }]],
     ];
   }
 
@@ -426,7 +427,7 @@ export class App {
     const ed = this.editor;
     this.host = new PanelHost(Object.entries(this.panels).map(([id, p]) => ({ id, ...p })));
     const menubar = new MenuBar(this.keys, this.menus(), this.menuIcons());
-    const brand = h('div', { class: 'brand', title: 'VectorForge' }, h('b', {}, 'Vf'));
+    const brand = h('div', { class: 'brand', title: BRAND.name }, h('b', {}, BRAND.badge));
     this.control = new ControlBar(ed);
     this.control.onOpenPanel = (id) => this.openPanel(id);
     this.control.onDocSetup = () => this.documentSetup();
@@ -622,14 +623,14 @@ export class App {
       syncRangesSoon();
       clearTimeout(this.autosaveTimer);
       this.autosaveTimer = window.setTimeout(() => this.autosave(), 800);
-      document.title = `${s.doc.name} — VectorForge`;
+      document.title = `${s.doc.name} — ${BRAND.name}`;
     });
     s.on('load', (p) => {
       clearGeometryCache();
       this.editor.renderer.clearCaches();
       if (!(p as { switch?: boolean } | undefined)?.switch) this.canvas.fitArtboard();
       this.editor.unit = s.doc.unit ?? PREFS.unit ?? 'px';
-      document.title = `${s.doc.name} — VectorForge`;
+      document.title = `${s.doc.name} — ${BRAND.name}`;
     });
     this.docs.onSwitched = () => { this.updateZoomField(); this.autosave(); };
     this.docs.onNew = () => this.newDocument();
@@ -973,7 +974,7 @@ export class App {
   }
 
   private async openDialog() {
-    const got = await openDialog('Open', [{ name: 'VectorForge, SVG and images', ext: ['vforge', 'svg', 'png', 'jpg', 'jpeg', 'webp'], mime: 'application/json' }], true);
+    const got = await openDialog('Open', [{ name: `${BRAND.name}, SVG and images`, ext: ['vforge', 'svg', 'png', 'jpg', 'jpeg', 'webp'], mime: 'application/json' }], true);
     if (got) { for (const g of got) await this.openPath(g.file, g.path); return; }
     projectsDialog(async (name) => { try { this.openDoc(await loadProject(name)); toast(`Opened ${name}`); } catch (e) { toast(String(e), 'error'); } },
       async () => { const [f] = await pickFile('.vforge,.svg,application/json,image/svg+xml'); if (f) await this.openFile(f); });
@@ -1006,7 +1007,7 @@ export class App {
   /** Save As: Windows' save dialog (the browser's in a browser), starting in the default folder. */
   private async saveAs(copy = false) {
     const d = this.store.doc;
-    const path = await saveDialog(copy ? 'Save a Copy' : 'Save As', `${safeName(d.name)}.vforge`, serializeDoc(d), [{ name: 'VectorForge project', ext: ['vforge'], mime: 'application/json' }]);
+    const path = await saveDialog(copy ? 'Save a Copy' : 'Save As', `${safeName(d.name)}.vforge`, serializeDoc(d), [{ name: `${BRAND.name} project`, ext: ['vforge'], mime: 'application/json' }]);
     if (!path) return;
     rememberRecent(path);
     if (copy) { toast(`Saved a copy: ${path}`); return; }

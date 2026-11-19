@@ -1,5 +1,6 @@
 // Start screen (SurfacePaint-style): covers the window under the menu bar. New from a preset (yours first), recent
 // projects with a search, open a file, and whether it shows when the app opens. Esc or any choice closes it.
+import { BRAND } from '../brand';
 import { listProjects, type ProjectEntry } from '../io/project';
 import { DOC_PRESETS, type DocSpec } from './dialogs';
 import { h, svgIcon } from './dom';
@@ -51,7 +52,7 @@ export async function startScreen(host: HTMLElement, hooks: StartHooks) {
   const groups = [...new Set(presets.map((p) => p.group))];
   const el = h('div', { class: 'start' },
     h('aside', { class: 'ss-side' },
-      h('div', { class: 'ss-brand' }, h('span', { class: 'ss-logo' }, 'Vf'), h('div', {}, h('b', {}, 'VectorForge'), h('span', {}, 'Vector UI for Roblox'))),
+      h('div', { class: 'ss-brand' }, h('span', { class: 'ss-logo' }, BRAND.badge), h('div', {}, h('b', {}, BRAND.name), h('span', {}, 'Vector UI for Roblox'))),
       h('button', { class: 'btn primary ss-big', onclick: go(hooks.newDialog) }, svgIcon(ICONS.newDoc, 14), 'New document…'),
       h('button', { class: 'btn ss-big', onclick: go(hooks.openFile) }, svgIcon(ICONS.folder, 14), 'Open file…'),
       h('span', { style: { flex: '1' } }),

@@ -5,6 +5,7 @@ import { build } from 'vite';
 import { readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import { BRAND } from './apply_brand.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const outDir = join(root, 'node_modules/.vf-single');
@@ -19,12 +20,12 @@ const css = out.filter((o) => o.type === 'asset' && o.fileName.endsWith('.css'))
 const icon = 'data:image/svg+xml,' + encodeURIComponent(readFileSync(join(root, 'public/icons/favicon.svg'), 'utf8'));
 const html = `<!doctype html>
 <html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="theme-color" content="#3e3e3e"><title>VectorForge</title><link rel="icon" href="${icon}">
+<meta name="theme-color" content="${BRAND.themeColor}"><title>${BRAND.name}</title><link rel="icon" href="${icon}">
 <style>${css}</style></head>
 <body><div id="app"></div>
 <script type="module">${js.replace(/<\/script/gi, '<\\/script')}</script>
 </body></html>
 `;
-writeFileSync(join(root, 'VectorForge.html'), html);
+writeFileSync(join(root, `${BRAND.name}.html`), html);
 rmSync(outDir, { recursive: true, force: true });
-console.log(`VectorForge.html written (${(html.length / 1024).toFixed(0)} KB)`);
+console.log(`${BRAND.name}.html written (${(html.length / 1024).toFixed(0)} KB)`);

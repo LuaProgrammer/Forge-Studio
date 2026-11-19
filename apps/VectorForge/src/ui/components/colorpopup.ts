@@ -1,10 +1,10 @@
-// The color selector pop-up: a small floating window beside whatever opened it (a color box, the fill / stroke
-// swatches). Drag its header to move it (it then reopens there), × or Esc closes it. Clicks on the canvas keep it
+// The color selector pop-up: a small floating window right beside whatever opened it (a color box, the fill / stroke
+// swatches). Drag its header to move it out of the way (not remembered), × or Esc closes it. Clicks on the canvas keep it
 // open, so gradient handles and pattern picking work while it shows. A stop's color opens a second pop-up next to
 // the first.
 import { h, svgIcon } from '../dom';
 import { ICONS } from '../icons';
-import { PREFS, setPrefs } from '../prefs';
+import { PREFS } from '../prefs';
 import { ColorSelector } from './colorselector';
 import type { PaintHost, PaintMode } from './painthost';
 
@@ -28,7 +28,8 @@ export function openColorPopup(anchor: HTMLElement, host: PaintHost, o: { mode?:
   const head = h('header', { class: 'cpop-head' }, title, h('span', { class: 'spacer' }), close);
   const win = h('div', { class: 'cpop', role: 'dialog', 'aria-label': `${host.label} color` }, head, sel.el);
   document.body.append(win);
-  place(win, anchor, level, parent);
+  win.style.width = `${PREFS.colorPopWidth ?? 252}px`;
+  place(win, anchor);
 
   // Gradient handles on the canvas while the pop-up edits an object's gradient (the tool goes back afterwards).
   let lent: string | null = null;
@@ -71,7 +72,7 @@ export function openColorPopup(anchor: HTMLElement, host: PaintHost, o: { mode?:
   close.onclick = () => closeColorPopups(level);
   anchor.classList.add('cpop-open');
   opened.push(rec);
-  dragByHead(win, head, level);
+  dragByHead(win, head);
   // Keep the whole pop-up on screen when its content grows (another mode, more stops).
   const ro = new ResizeObserver(() => { const r = win.getBoundingClientRect(); if (r.bottom > window.innerHeight - 4) win.style.top = `${Math.max(4, window.innerHeight - 4 - r.height)}px`; });
   ro.observe(win);
@@ -80,26 +81,20 @@ export function openColorPopup(anchor: HTMLElement, host: PaintHost, o: { mode?:
   return rec;
 }
 
-/** Beside the panel the anchor sits in (left of a right-hand dock, right of a left one), else under the anchor. */
-function place(win: HTMLElement, anchor: HTMLElement, level: number, parent: HTMLElement | null) {
-  const W = win.offsetWidth, H = win.offsetHeight, vw = window.innerWidth, vh = window.innerHeight;
-  let x: number, y: number;
-  const saved = PREFS.colorPopAt;
-  if (level === 0 && saved) { x = saved.x; y = saved.y; }
-  else {
-    const a = anchor.getBoundingClientRect();
-    const box = (parent ?? anchor.closest('.dock, .dock-col, .float-panel, .pop-panel, .modal, .controlbar, .statusbar') ?? anchor).getBoundingClientRect();
-    const tall = box.height > H * 0.8;
-    if (tall || parent) {
-      x = box.left + box.width / 2 > vw / 2 ? box.left - W - 8 : box.right + 8;
-      y = a.top - 40;
-    } else { x = a.left; y = a.bottom + 6; if (y + H > vh - 6) y = a.top - H - 6; }
-  }
+/**
+ * Always beside the button that opened it: a button on the right half of the window opens it to its left, one on the
+ * left half to its right; it lines up with the button's top and goes up instead when there is no room below.
+ */
+function place(win: HTMLElement, anchor: HTMLElement) {
+  const W = win.offsetWidth, H = win.offsetHeight, vw = window.innerWidth, vh = window.innerHeight, gap = 8;
+  const a = anchor.getBoundingClientRect();
+  const x = a.left + a.width / 2 > vw / 2 ? a.left - W - gap : a.right + gap;
+  const y = a.top + H <= vh - 4 ? a.top : a.bottom - H;
   win.style.left = `${Math.round(Math.max(4, Math.min(vw - W - 4, x)))}px`;
   win.style.top = `${Math.round(Math.max(4, Math.min(vh - H - 4, y)))}px`;
 }
 
-function dragByHead(win: HTMLElement, head: HTMLElement, level: number) {
+function dragByHead(win: HTMLElement, head: HTMLElement) {
   head.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 || (e.target as HTMLElement).closest('button')) return;
     e.preventDefault();
@@ -109,9 +104,8 @@ function dragByHead(win: HTMLElement, head: HTMLElement, level: number) {
       win.style.left = `${Math.max(0, Math.min(window.innerWidth - 40, ev.clientX - dx))}px`;
       win.style.top = `${Math.max(0, Math.min(window.innerHeight - 30, ev.clientY - dy))}px`;
     };
-    const up = () => { head.removeEventListener('pointermove', mv); head.removeEventListener('pointerup', up); if (level === 0) setPrefs({ colorPopAt: { x: win.offsetLeft, y: win.offsetTop } }); };
+    const up = () => { head.removeEventListener('pointermove', mv); head.removeEventListener('pointerup', up); };
     head.addEventListener('pointermove', mv); head.addEventListener('pointerup', up);
   });
-  head.addEventListener('dblclick', () => { if (level === 0) { setPrefs({ colorPopAt: null }); } });
-  head.title = 'Drag to move (it reopens there) · double-click: open beside the panel again';
+  head.title = 'Drag to move it out of the way (it opens beside its button again next time)';
 }

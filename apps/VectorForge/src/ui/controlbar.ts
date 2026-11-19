@@ -13,7 +13,7 @@ import { ICONS, type IconName } from './icons';
 import { TOOL_META } from './toolbox';
 import { TWEAK_MODES } from '../core/tools/ink-tools';
 import { PREFS, setPrefs } from './prefs';
-import { activeStyle, Panel, r2, setStyle } from './widgets';
+import { activeStyle, getOpacity, Panel, r2, setOpacity, setStyle } from './widgets';
 
 const WEIGHTS = [0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24, 32, 48, 64, 100];
 const OPACITIES = [0, 10, 20, 25, 30, 40, 50, 60, 70, 75, 80, 90, 100];
@@ -78,7 +78,7 @@ export class ControlBar extends Panel {
       h('span', { class: 'cb-word', title: 'Stroke weight' }, 'Stroke:'),
       this.combo(() => activeStyle(ed).strokeWidth, (v, f) => setStyle(ed, { strokeWidth: Math.max(0, v) }, f ? 'Stroke weight' : false), WEIGHTS, { suffix: 'px', step: 1, min: 0, title: 'Stroke weight', width: 76, prop: 'strokeWidth' }),
       h('span', { class: 'cb-word' }, 'Opacity:'),
-      this.combo(() => Math.round(activeStyle(ed).opacity * 100), (v, f) => setStyle(ed, { opacity: Math.max(0, Math.min(100, v)) / 100 }, f ? 'Opacity' : false), OPACITIES, { suffix: '%', step: 1, min: 0, max: 100, title: 'Opacity', width: 68, prop: 'opacity' }));
+      this.combo(() => Math.round(getOpacity(ed) * 100), (v, f) => setOpacity(ed, v / 100, f ? 'Opacity' : false), OPACITIES, { suffix: '%', step: 1, min: 0, max: 100, title: 'Opacity', width: 68, prop: 'opacity' }));
     if (!ids.length) {
       const opts = this.toolOptions(tool);
       if (opts.length) this.el.append(h('span', { class: 'cb-sep' }), h('div', { class: 'cb-group' }, ...opts));

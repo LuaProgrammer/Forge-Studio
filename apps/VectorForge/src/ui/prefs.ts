@@ -21,8 +21,12 @@ export interface Prefs {
   gradientPresets?: { name: string; stops: import('../core/model/types').GradientStop[] }[];
   /** Colors picked recently (color selector's Recent row), newest first. */
   recentColors?: string[];
-  /** Where the color selector pop-up was last dragged to (null: beside what opened it). */
-  colorPopAt?: { x: number; y: number } | null;
+  /** Color selector sizes (Preferences › Interface › Color selector): pop-up width, stop list height, crop area height. */
+  /** Transform reference point 0…8 (row by row from the top left), shared by Properties and the Transform panel. */
+  transformRef?: number;
+  colorPopWidth?: number;
+  colorStopsHeight?: number;
+  colorCropHeight?: number;
   /** Workspaces: the current one and every workspace's panel layout. */
   workspace?: WorkspacePrefs;
   /** Snapping options (the magnet on the control bar). */

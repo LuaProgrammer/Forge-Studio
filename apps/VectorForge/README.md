@@ -51,9 +51,17 @@ Rust engine has been built, and the status bar badge shows which one is active (
   * Drag any tab or strip icon: onto a tab strip to join that group, between groups (or onto an empty side) for a new group, onto the strip to pin it there, anywhere else to float it. Each panel's **≡** menu (or right-click a tab or icon) has *Float*, *Dock left / right / top / bottom*, *Pin to sidebar* and *Close*. Window lists every panel.
 * **Bottom bar** (status bar): 2 px padding top and bottom, 4 px left and right. First come the document controls: **zoom** (with presets), **canvas rotation** (type degrees, or wheel / drag the box to turn in **15° snaps** — Alt drags freely; **Ctrl+Shift+wheel** on the canvas turns it too, as in Inkscape; typed values land on a right angle within 2°; right-click resets; rulers hide while the view is turned), **focused artboard** (click to fit it) and the **document color channel** (RGB / CMYK, which the Color panel follows). Right-click the bar to choose what else it shows; that menu **stays open** while you toggle items and closes on a click elsewhere.
 * **Snap compass**: while you drag a panel, a compass appears in the middle of the work area — hover left / right (or top / bottom for top and bottom panels) or the center (float) and let go to snap that way. Floating panels get it too.
-* **Workspaces** (Illustrator): **Essentials** (Properties + Layers docked, the other panels on the strip) and **Essentials Classic** (Fill & Stroke and Layers docked; Properties, Transform & Align and Pathfinder on the strip). A workspace remembers the docks, the strip and which pop-outs are open, floating panels, where the Tools panel and control bar are, the task bar and the tool columns. Changes stay with the workspace until you choose *Reset*; *New Workspace…* saves your own and *Manage Workspaces…* renames or deletes them.
+* **Workspaces** (Illustrator): **Essentials** (Properties + Layers docked, the other panels on the strip) and **Essentials Classic** (Fill & Stroke and Layers docked; Properties, Align and Distribute and Pathfinder on the strip). A workspace remembers the docks, the strip and which pop-outs are open, floating panels, where the Tools panel and control bar are, the task bar and the tool columns. Changes stay with the workspace until you choose *Reset*; *New Workspace…* saves your own and *Manage Workspaces…* renames or deletes them.
 * **Icons** are filled, two-tone glyphs in the SurfacePaint style.
 * **Themes** (Edit › Preferences › Interface): Illustrator's four brightness levels (Dark, *Medium Dark* (the default), Medium Light, Light), the SurfacePaint themes (Graphite, Midnight blue, Nordic slate, Plum, Forest, Mocha, Paper, Frost), and **custom themes** you create (tint hue/strength, lightness, accent color, light or dark). A brightness slider, a corner-radius slider and the **interface scale** (80–150 %) apply on top of any theme. Preferences has a search box that looks through every page at once. The canvas around the artboard can follow the UI brightness like Illustrator's.
+
+## Branding
+
+Everything that names or pictures the app is in **`brand/`**: `brand.json` (name, the two-letter badge, tagline,
+description, colors, desktop app id) and `logo.svg`. Change them and run `npm run brand` (every build does), then
+`npm run icons` for the PNG icon sizes. Window titles, the start screen, menus, the status bar, the installed app's
+name and the built `<name>.exe` / `<name>.html` follow it. Saved data keeps its ids (`.vforge`, the `vectorforge`
+format, `vf.*` settings), so files from before a rename still open. See `brand/README.md`.
 
 ## Controls: Inkscape keys by default
 
@@ -100,8 +108,8 @@ More Inkscape habits: **right-click** the canvas for Inkscape's object menu (Cut
 Every corner of a rectangle, polygon, star **or any path** can be rounded independently and non-destructively:
 
 * Drag the small circle inside a corner. The Selection tool rounds every corner of a rectangle or star, and Shift+drag rounds just one. In the Node tool, select anchors first to round only those.
-* Double-click a widget to set an exact radius and the corner style: **Round**, **Inverted round** or **Chamfer**.
-* Rectangle radii are per corner in Properties. Paths list their live corners there too, and **Path › Expand Live Corners** bakes them into anchors.
+* **Corners window** (Illustrator's): select corners (Shift+click, or select several objects), then **double-click any of them**: the window sets all of them to one corner style (**Round**, **Inverted round**, **Chamfer** or a custom corner) and one radius, shown live on the canvas; OK keeps it, Cancel or Esc puts them back.
+* Rectangles have their radii in Properties › Appearance (all corners, and each corner beside it). Shapes with more corners are edited on the canvas and in the Corners window; **Path › Expand Live Corners** bakes them into anchors.
 * Object to Path keeps the corners as live corners on the new path, so they stay editable.
 
 ### Clones, symbols, path effects (Inkscape)
@@ -112,7 +120,7 @@ Every corner of a rectangle, polygon, star **or any path** can be rounded indepe
 * **Corner styles per corner**: a rectangle's Properties show *Corners*, one button per corner (click for its style menu), and *Style* sets all four (*Mixed* when they differ). Ctrl+click on a corner dot changes only that corner.
 * **Custom corners**: the corner icon beside *Style* (also in each corner's menu and the corner options window) opens **Custom Corners**: paste or open an SVG of one corner tile (outer corner top left): a filled corner piece, or one open line from the top edge to the left edge. A box with 9-slice guides previews it in all four corners (turn and mirror buttons). Save it by name: it then shows in every corner style menu, and each document keeps a copy of the corners it uses.
 * **Swatch bar** (bottom): **None** (white with a red slash) is always first and always pinned, then up to **10 pinned swatches** (Full White and Pure Black by default), a divider, the other colors, then the gradients. Pinned swatches are **25 % bigger** and swatches have **1 px** between them; both are in **Preferences › Interface › Swatch bar** with reset buttons. Click = fill, Shift+click = stroke; every swatch works for either. Right-click a swatch to apply, pin or unpin it.
-* **Rearrangeable sections** (Blender): drag the dots on a section header in Properties, Transform and Align, or Fill and Stroke to reorder its sections. The order is remembered per panel.
+* **Rearrangeable sections** (Blender): drag the dots on a section header in Properties or Fill and Stroke to reorder its sections. The order is remembered per panel.
 * **Stroke alignment** (Stroke section, Illustrator): *Center*, *Inside* or *Outside* for closed shapes (open paths stay centered). SVG export keeps the look with a clip path (inside) or a mask (outside).
 * **Markers** (Stroke section): arrow, triangle, dot, square, diamond or bar on the start, the middle nodes and the end of a stroke, sized by the stroke width. Exported as SVG `<marker>`s.
 * **Object › Arrange…**: the selection on a grid (rows × columns, gaps, alignment in each cell) or on a circle / ellipse (radii, start and end angles, optionally turned to follow it), shown live before you press OK.
@@ -136,15 +144,15 @@ back to smooth Béziers with sharp corners kept.
 
 ### Panels
 
-* **Properties** shows only what applies to the selection: transform with a pivot grid, rectangle corners and style, polygon/star settings, ellipse arc, live corners, character, compound shape, clip group, offset, radial array, image, appearance (fill, stroke, opacity), align, Roblox 9-slice and export. With nothing selected it shows the document and the style for new objects.
-* **Fill & Stroke** is one panel with folding sections: Color, Swatches, Gradient, Stroke and Transparency. **Transform & Align** is the other combined one.
+* **Properties** shows only what applies to the selection. **Transform** (Illustrator's): a 3 × 3 **reference point**, X / Y (where that point is), W / H with a proportion link, rotation (with preset angles under ▾) and the flips; resizing and rotating keep the reference point in place, and for one object the point sits on the object's own (turned) frame. Then the shape's own settings (polygon/star, ellipse arc, character, compound shape, clip group, offset, radial array, image) and **Appearance**: Fill, Stroke, **Opacity** and, for rectangles, **Corner radius** (one box for all corners, the four corners beside it, corner styles). Opacity belongs to what is selected: a selected **group fades as a whole**, so its objects and their strokes never show through each other (a single object's stroke doesn't show over its own fill either). With nothing selected it shows the document and the style for new objects. Align and export are not here: they are the Align and Distribute panel and File › Export (Ctrl+Shift+E).
+* **Fill & Stroke** is one panel with folding sections: Color, Swatches, Gradient, Stroke and Transparency.
 * **Color** is the color selector in place (Color, Gradient, Pattern, Image and None for the active fill or stroke; see *Components*). CMYK values are kept exactly and written to SVG as `icc-color(cmyk, …)`; imported CMYK colors come back as CMYK.
 * **Swatches** (panel, remade) start with **50 colors** ordered like a gradient (grays from Full White to Pure Black, then the hue wheel) and **10 gradients** (including Rainbow and two radial ones), in two sections with a search box, pin markers and a pin counter. Click applies to the active property, Shift+click to the other; right-click: apply to fill/stroke, pin, rename, delete. **Right-click an object › Make a swatch › Fill / Stroke / Gradient** saves that paint as a swatch and pins it. Swatches are saved in the document; the pins in your preferences.
 * **Gradient** is the color selector's gradient part in place: type, rotation, invert, presets, the stop bar and the list of stops.
 * **Stroke** has weight, caps, joins, miter limit, dashed lines with three dash/gap pairs, and Stroke to Path.
 * **Transparency** has blend mode, opacity and blur, with separate X / Y blur (linked by default) for directional blur.
-* **Transform** has a reference point, X/Y/W/H, and exact rotate, shear and scale.
-* **Align & Distribute** (Inkscape's, in Properties' Align section and in Transform & Align): relative to the last or first selected, the biggest or smallest object, the page, the drawing or the selection area, optionally moving the selection as a group; align edges and centers, plus edge-to-edge (objects just outside the anchor); distribute left / center / right / top / center / bottom and equal gaps, make gaps a set size, remove overlaps, exchange positions and randomize. The menu's Object › Align commands and any task-bar align buttons use the same settings.
+* **Transform** (its own panel, Window › Transform) is the same Transform block as Properties, plus shear and uniform scale by an amount around the reference point.
+* **Align and Distribute** (Inkscape's; its own panel, with a dropdown for **Align**, **Grid** and **Circular**). **Grid** and **Circular** arrange the selection in rows and columns or on a circle (the same settings as Object › Arrange…, applied with the Arrange button). **Align**: relative to the last or first selected, the biggest or smallest object, the page, the drawing or the selection area, optionally moving the selection as a group; align edges and centers, plus edge-to-edge (objects just outside the anchor); distribute left / center / right / top / center / bottom and equal gaps, make gaps a set size, remove overlaps, exchange positions and randomize. The menu's Object › Align commands and any task-bar align buttons use the same settings.
 * **Pathfinder** is described above.
 * **Layers** (Inkscape × Illustrator): layers live at the top level only (no sublayers; nested layers from older files open as groups). A layer row has its expand arrow on the far left, then the layer icon (in the layer's color) and the name; objects show a **thumbnail on the same background as the canvas page** (it follows the document background). Every row ends with **blending & opacity** (one menu), **lock** and **visibility**, then a tall **tag bar** in the color of the layer it belongs to. Only layers have a tag color, picked in the **color selector** (click the bar, or right-click › Tag Color…). Locking a layer locks everything in it: nothing inside can be selected, edited or toggled. **Double-click** a row, or press **F2** with the pointer over the panel, to rename. **Layers are optional**: the panel can hold none, and objects then sit at the top level. The **Delete** key deletes the layers picked in the panel (like objects on the canvas); dragging far below the last layer still drops under it. The footer shows the layer count and **New Layer** / **Delete Layer**; **drag layers or objects onto those buttons** to duplicate or delete them (Photoshop), and both are in the right-click menu. Drag rows to reorder layers or to move objects between layers and groups; Ctrl/Shift+click picks several layers. **Clip groups** and **masks** (Object › Clip / Mask) show here too. Thumbnail size, object and layer row heights and the tag bar width are in **Preferences › Interface › Layers panel**, each a slider with a reset button (and *Reset all*).
 
@@ -183,9 +191,11 @@ swapped for another kind without rewriting the panel around it:
     to move, Shift keeps the shape, rule-of-thirds while dragging, double-click for the whole picture), and
     adjustments: exposure, contrast, highlights, shadows, saturation, temperature, tint, hue shift, grayscale, sepia,
     invert, posterize, pixelate, blur and vignette. The picture is kept in the document like placed images.
-  * **None**, and the pop-up can be dragged by its title (it reopens there; double-click the title to put it back
-    beside the panel). Stop colors open a second pop-up next to the first. Esc or × closes it; clicks on the canvas
-    keep it open.
+  * **None**. The pop-up always opens **right beside the button that opened it** (to its left when the button is on the
+    right half of the window, to its right otherwise; lined up with its top, or its bottom when there's no room).
+    Drag its title to move it out of the way (not remembered). Stop colors open a second pop-up next to the first.
+    Esc or × closes it; clicks on the canvas keep it open. Its width, the stop list's height and the crop area's
+    height are in **Preferences › Interface › Color selector**.
 * Pattern and image fills render on the canvas, in PNG export and in **SVG export** (as `<pattern>`s; images with
   their adjustments applied). Each kind of fill also has its own opacity.
 
@@ -332,4 +342,6 @@ You can also drop SVG, PNG or `.vforge` files onto the canvas.
 * `tests/components.test.ts` covers math with object references, color formats, image adjustments, pattern layout and
   image fill placement; `tests/e2e-components.mjs` drives the components in the browser (math and Ctrl+V references in
   number boxes, slider clicks, the color selector's four modes, gradient handles lent to the canvas, picture upload,
-  dropdown autofill, adjustments, Esc).
+  dropdown autofill, adjustments, Esc, the pop-up opening beside its button, the Transform reference point, a group's
+  own opacity, Properties without Align / Export, Grid mode in Align and Distribute, and the Corners window's live
+  preview and Cancel).

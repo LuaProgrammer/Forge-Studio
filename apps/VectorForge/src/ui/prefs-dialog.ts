@@ -133,6 +133,18 @@ function interfacePane(): HTMLElement[] {
     h('label', { class: 'check' }, pb, h('span', {}, 'Canvas around the artboard matches the interface brightness (Illustrator)')),
     ...layersPanelPane(),
     ...swatchBarPane(),
+    ...colorSelectorPane(),
+  ];
+}
+
+/** The color selector pop-up isn't resizable by hand, so its sizes live here (they apply the next time it opens). */
+function colorSelectorPane(): HTMLElement[] {
+  const PX = { suffix: ' px' };
+  return [
+    h('h4', {}, 'Color selector'),
+    rowSlider('Pop-up width', 220, 420, 1, () => PREFS.colorPopWidth ?? 252, (v) => setPrefs({ colorPopWidth: v === 252 ? undefined : v }), PX, 252),
+    rowSlider('Gradient stop list height', 60, 400, 1, () => PREFS.colorStopsHeight ?? 136, (v) => setPrefs({ colorStopsHeight: v === 136 ? undefined : v }), PX, 136),
+    rowSlider('Image crop area height', 100, 400, 1, () => PREFS.colorCropHeight ?? 150, (v) => setPrefs({ colorCropHeight: v === 150 ? undefined : v }), PX, 150),
   ];
 }
 

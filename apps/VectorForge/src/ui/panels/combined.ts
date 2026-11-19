@@ -20,7 +20,9 @@ export class CombinedPanel {
       const body = h('div', { class: 'cmb-body', hidden: open[sec.id] === false }, sec.el);
       head.onclick = () => { const on = !!body.hidden; body.hidden = !on; head.classList.toggle('open', on); this.save(); };
       this.heads.set(sec.id, head);
-      const box = h('div', { class: 'cmb-sec', 'data-sk': sec.id }, head, body);
+      // A single section needs no fold header (Align and Distribute on its own).
+      const box = sections.length === 1 ? h('div', { class: 'cmb-sec solo', 'data-sk': sec.id }, body) : h('div', { class: 'cmb-sec', 'data-sk': sec.id }, head, body);
+      if (sections.length === 1) body.hidden = false;
       head.append(sectionGrip(box, `cmb:${key}`));
       this.el.append(box);
     }

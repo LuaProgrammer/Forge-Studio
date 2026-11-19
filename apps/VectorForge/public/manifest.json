@@ -1,7 +1,7 @@
 {
   "name": "VectorForge",
   "short_name": "VectorForge",
-  "description": "Offline vector & game-UI design tool for Roblox UI, HUD icons and radial menus.",
+  "description": "offline vector & game-UI design tool for Roblox UI, HUD icons and radial menus.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

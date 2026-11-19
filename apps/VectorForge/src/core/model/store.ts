@@ -332,7 +332,10 @@ export class Store {
    */
   private scheduleVerify() {
     clearTimeout(this.verifyTimer);
-    this.verifyTimer = +setTimeout(() => { const full = this.freeze(this.baseline, true); if (!this.same(full, this.baseline)) this.baseline = full; }, 400);
+    // Only while nothing has changed since the commit: a later tracked edit (a live preview waiting for OK / Cancel)
+    // must not become part of the committed state.
+    const v = this.version;
+    this.verifyTimer = +setTimeout(() => { if (this.version !== v) return; const full = this.freeze(this.baseline, true); if (!this.same(full, this.baseline)) this.baseline = full; }, 400);
   }
   private thaw(f: Frozen): VDocument {
     const meta = JSON.parse(f.meta) as Omit<VDocument, 'nodes'>;

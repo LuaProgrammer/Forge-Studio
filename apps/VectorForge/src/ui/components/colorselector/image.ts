@@ -9,6 +9,7 @@ import { ICONS } from '../../icons';
 import { Dropdown } from '../dropdown';
 import { NumberBox } from '../numbox';
 import { Slider } from '../slider';
+import { PREFS } from '../../prefs';
 import type { PaintHost } from '../painthost';
 
 const MODES: [ImagePaint['mode'], string][] = [['fill', 'Fill'], ['fit', 'Fit'], ['crop', 'Crop'], ['tile', 'Tile']];
@@ -52,7 +53,7 @@ export class ImageBody {
     const reset = h('button', { class: 'icon-btn small', title: 'Undo the crop (whole picture)', onclick: () => this.patch({ crop: { ...FULL } }, true) }, svgIcon(ICONS.crop, 14));
     this.cv = h('canvas', { class: 'cim-cv' });
     this.cropBox = h('div', { class: 'cim-crop' }, h('div', { class: 'cim-thirds' }), ...['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'].map((k) => h('i', { class: `cim-h cim-${k}`, 'data-h': k })));
-    this.stage = h('div', { class: 'cim-stage', title: 'Drag the frame or its handles to crop · Shift keeps the shape · double-click: whole picture' }, this.cv, this.cropBox);
+    this.stage = h('div', { class: 'cim-stage', style: { height: `${PREFS.colorCropHeight ?? 150}px` }, title: 'Drag the frame or its handles to crop · Shift keeps the shape · double-click: whole picture' }, this.cv, this.cropBox);
     this.drop = h('div', { class: 'cim-drop' }, svgIcon(ICONS.image, 28), h('p', {}, 'Drop a picture here or paste it (Ctrl+V)'), h('button', { class: 'btn small', onclick: browse }, 'Browse…'));
     const groups: Record<string, string> = { light: 'Light', color: 'Color', fun: 'Effects' };
     const fx: HTMLElement[] = [];
@@ -112,7 +113,7 @@ export class ImageBody {
   private draw() {
     const p = this.p(), src = this.src();
     const img = src ? loadedImage(src) : null;
-    const W = this.stage.clientWidth || 220, H = 150;
+    const W = this.stage.clientWidth || 220, H = PREFS.colorCropHeight ?? 150;
     const dpr = window.devicePixelRatio || 1;
     this.cv.width = Math.round(W * dpr); this.cv.height = Math.round(H * dpr);
     this.cv.style.width = `${W}px`; this.cv.style.height = `${H}px`;

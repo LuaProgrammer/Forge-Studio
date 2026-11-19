@@ -1275,3 +1275,30 @@ body.vf-picking canvas.vf-canvas { cursor: crosshair !important; }
 .pslider .sl { width: 100%; }
 .ns-col.ci { flex: none; width: 150px; }
 .xp-bgrow .ci { width: 170px; flex: none; }
+
+/* Transform block (Properties, Transform panel): reference point · X/Y · W/H · link, then rotation and flips */
+.xf { display: grid; grid-template-columns: 46px minmax(0, 1fr) 24px; align-items: center; gap: 6px; }
+.xf-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4px; }
+.xf-fields .nb { min-width: 0; }
+.xf-link { width: 24px; height: 48px; }
+.ref-grid { display: grid; grid-template-columns: repeat(3, 1fr); width: 44px; height: 44px; padding: 3px; border-radius: var(--r); background: var(--field); border: 1px solid var(--line); position: relative; }
+.ref-grid::before { content: ''; position: absolute; inset: 9px; border: 1px solid var(--line-2); pointer-events: none; }
+.ref-dot { display: grid; place-items: center; position: relative; z-index: 1; }
+.ref-dot > i { width: 6px; height: 6px; border-radius: 1px; background: var(--muted); box-shadow: 0 0 0 1px var(--field); transition: transform .1s; }
+.ref-dot:hover > i { background: var(--text-hi); transform: scale(1.2); }
+.ref-dot.on > i { width: 8px; height: 8px; background: var(--accent-hi); }
+.xf-rot { margin-top: 2px; }
+.xf-rot > .nb { flex: 1 1 auto; }
+.xf-rot > .dd.unit-sel { flex: none; width: 52px; }
+/* Corner radius: all corners, then one per corner beside it */
+.corner-radii { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 2fr); gap: 4px; align-items: start; }
+.corner-four { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+.corner-four .nb, .corner-radii > .nb { min-width: 0; }
+.plabel { color: var(--muted); font-size: 11px; margin-top: 2px; }
+/* Align and Distribute: the mode dropdown */
+.dd.al-mode { width: 100%; height: 26px; margin-bottom: 6px; }
+.dd.al-mode .dd-in { font-weight: 600; }
+/* Corners window */
+.form.cd { min-width: 280px; }
+.cd-styles .icon-btn { width: 30px; height: 26px; }
+.form.cd .nb { max-width: 150px; }
