@@ -7,9 +7,12 @@ import { ICONS } from './icons';
 export type BarKind = 'tools' | 'control' | 'commands';
 export type BarPlace = 'left' | 'right' | 'top' | 'bottom' | 'float';
 
-/** Wrap a bar with a grip; `drop` gets where it ended up. */
-export function movableBar(kind: BarKind, bar: HTMLElement, drop: (at: BarPlace, pos: { x: number; y: number }) => void) {
-  const grip = h('div', { class: `bar-grip ${kind === 'tools' ? 'tools' : 'control'}`, title: kind === 'tools' ? 'Drag to move the Tools panel (left, right or floating)' : `Drag to move the ${kind === 'commands' ? 'commands bar' : 'tool controls bar'} (top, bottom or floating)` }, svgIcon(ICONS.grip, 10));
+/** A drop spot worked out by the bar's owner: where it docks, which slot, and the box to highlight. */
+export interface BarZone { at: BarPlace; slot?: number; hint?: { left: number; top: number; width: number; height: number } }
+
+/** Wrap a bar with a grip; `drop` gets where it ended up. `zoneAt` replaces the edge zones (the Tools panel's slots). */
+export function movableBar(kind: BarKind, bar: HTMLElement, drop: (at: BarPlace, pos: { x: number; y: number }, slot?: number) => void, zoneAt?: (x: number, y: number) => BarZone) {
+  const grip = h('div', { class: `bar-grip ${kind === 'tools' ? 'tools' : 'control'}`, title: kind === 'tools' ? 'Drag to move the Tools panel: either window edge, beside a panel dock, or floating' : `Drag to move the ${kind === 'commands' ? 'commands bar' : 'tool controls bar'} (top, bottom or floating)` }, svgIcon(ICONS.grip, 10));
   const wrap = h('div', { class: `bar-wrap ${kind === 'tools' ? 'tools' : 'control'} ${kind}` }, grip, bar);
   grip.onpointerdown = (e) => {
     if (e.button !== 0) return;
@@ -27,6 +30,12 @@ export function movableBar(kind: BarKind, bar: HTMLElement, drop: (at: BarPlace,
       if (!moved) { if (Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 4) return; moved = true; document.body.append(hint); wrap.classList.add('dragging'); }
       wrap.classList.add('floating');
       wrap.style.left = `${ev.clientX - ox}px`; wrap.style.top = `${ev.clientY - oy}px`;
+      if (zoneAt) {
+        const z = zoneAt(ev.clientX, ev.clientY);
+        hint.className = `bar-drop-hint slot${z.hint ? '' : ' float'}`;
+        if (z.hint) Object.assign(hint.style, { left: `${z.hint.left}px`, top: `${z.hint.top}px`, width: `${z.hint.width}px`, height: `${z.hint.height}px` });
+        return;
+      }
       const z = zone(ev.clientX, ev.clientY);
       hint.className = `bar-drop-hint ${z}`;
     };
@@ -35,7 +44,9 @@ export function movableBar(kind: BarKind, bar: HTMLElement, drop: (at: BarPlace,
       hint.remove(); wrap.classList.remove('dragging');
       if (!moved) return;
       const x = Math.max(0, Math.min(window.innerWidth - 60, ev.clientX - ox)), y = Math.max(0, Math.min(window.innerHeight - 30, ev.clientY - oy));
-      drop(zone(ev.clientX, ev.clientY), { x: Math.round(x), y: Math.round(y) });
+      const pos = { x: Math.round(x), y: Math.round(y) };
+      if (zoneAt) { const z = zoneAt(ev.clientX, ev.clientY); drop(z.at, pos, z.slot); return; }
+      drop(zone(ev.clientX, ev.clientY), pos);
     };
     window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
   };

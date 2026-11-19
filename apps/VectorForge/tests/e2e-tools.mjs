@@ -49,7 +49,7 @@ await pick('pen'); await click(700, 300); await drag([780, 300], [800, 340]); aw
 r = await info(); check('Pen closes path', r.sel[0] === 'path' && r.first.d[0].closed);
 await page.keyboard.press('Escape');
 // Text
-await pick('text'); await click(200, 470); await page.keyboard.type('Hello HUD'); await page.keyboard.press('Escape'); await sleep(50);
+await pick('text'); await click(200, 470); await page.waitForFunction(() => document.activeElement?.tagName === 'TEXTAREA'); await page.keyboard.type('Hello HUD'); await page.keyboard.press('Escape'); await sleep(50);
 r = await info(); check('Type tool', r.sel[0] === 'text' && r.first.text === 'Hello HUD');
 // Transform tools on the rounded rect
 const rr = await W(() => { const s = window.vectorforge.store; const n = Object.values(s.doc.nodes).find((x) => x.type === 'rect'); s.setSelection([n.id]); return n.id; });

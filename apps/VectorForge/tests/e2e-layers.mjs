@@ -57,6 +57,8 @@ const layerTag = await W((id) => getComputedStyle(document.querySelector(`.layer
 check('Object rows: thumbnail + 3 switches + the layer\'s tag bar on the far right', objRows.length >= 4 && objRows.every((r) => r.thumb && r.switches === 3 && r.last === 'ly-tag' && r.tag === layerTag), JSON.stringify(objRows));
 check('Footer: count on the left, New Layer then Delete Layer on the right', await W(() => { const f = document.querySelector('.ly-foot'); return f.firstElementChild.textContent === '1 Layer' && [...f.querySelectorAll('button')].map((b) => b.title.split(' —')[0]).join() === 'New Layer,Delete Layer'; }));
 await wait(300);
+const bar = await W(() => { const r = document.querySelector('.layer-row.is-object'), b = r.querySelector('.ly-tag').getBoundingClientRect(), rr = r.getBoundingClientRect(); return { w: b.width, top: b.top - rr.top, bottom: rr.bottom - b.bottom, right: rr.right - b.right }; });
+check('Tag bar: 4 px wide, 2 px in from the top and bottom, on the far right', bar.w === 4 && Math.round(bar.top) === 3 && Math.round(bar.bottom) === 3 && bar.right < 1, JSON.stringify(bar));
 const thumbA = await W(() => document.querySelector('.layer-row.is-object .ly-thumb').style.backgroundImage);
 await W(() => { const s = window.vectorforge.store; s.doc.background = { color: '#ff0000', alpha: 1 }; s.emit('change'); });
 await wait(400);

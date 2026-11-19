@@ -28,7 +28,7 @@ import { baseName, defaultFolder, dirName, openDialog, readPath, rememberRecent,
 import { SwatchBar } from './swatchbar';
 import { StatusBar } from './statusbar';
 import { CommandBar } from './commandbar';
-import { movableBar, placeBar } from './barmove';
+import { movableBar, placeBar, type BarZone } from './barmove';
 import { startScreen } from './startscreen';
 import { cutPath, division, flatten, fracture, pathfinder, splitPath, strokeToPath } from '../core/pathfinder';
 import { SelectTool } from '../core/tools/select-tool';
@@ -61,9 +61,9 @@ import { contextMenu, type CtxItem } from './ctxmenu';
 import { Keymap, type Action } from './keymap';
 import { alignNow } from './aligncontrols';
 import { MenuBar, type MenuItem } from './menubar';
-import { Toolbox, TOOL_META } from './toolbox';
+import { Toolbox, TOOL_META, COLUMN_NAMES, type ToolColumns } from './toolbox';
 import { ControlBar, loadSnapPrefs } from './controlbar';
-import { PanelHost, type Layout } from './workspace';
+import { PanelHost, type Layout, type ToolsSlot } from './workspace';
 import { Documents } from './documents';
 import { CombinedPanel } from './panels/combined';
 import { TaskBar } from './taskbar';
@@ -405,7 +405,7 @@ export class App {
         { label: 'Contextual Task Bar', run: () => host().setFlag('taskBar', !host().layout.taskBar), check: () => host().layout.taskBar },
         { label: 'Commands Bar', run: () => host().setFlag('commandBar', host().layout.commandBar === false), check: () => host().layout.commandBar !== false },
         { label: 'Swatch Bar', run: () => host().setFlag('swatchBar', host().layout.swatchBar === false), check: () => host().layout.swatchBar !== false },
-        { label: 'Tools in Two Columns', run: () => host().setFlag('toolsTwoColumns', !host().layout.toolsTwoColumns), check: () => host().layout.toolsTwoColumns },
+        ...([1, 2, 3] as ToolColumns[]).map((n) => ({ label: `Tools: ${COLUMN_NAMES[n]}`, run: () => host().setTools({ toolsColumns: n }), check: () => host().toolsColumns() === n })),
         { label: 'Reset Tools Panel', run: () => this.toolbox.resetLayout() }, null,
         { label: 'Theme…', run: () => preferencesDialog(this.keys, () => this.keysChanged(), 'interface') }, { label: 'Keyboard shortcuts…', run: () => preferencesDialog(this.keys, () => this.keysChanged(), 'keyboard') }]],
       ['Help', ['view.palette', 'help.shortcuts', 'help.start', null, { label: 'About VectorForge', run: () => toast('VectorForge — Illustrator workspace, Inkscape controls, offline PWA for Roblox UI') }]],
@@ -424,7 +424,7 @@ export class App {
     this.control.onPrefs = () => preferencesDialog(this.keys, () => this.keysChanged());
     applyUIScale();
     this.toolbox = new Toolbox(ed, this.keys);
-    this.toolbox.onColumns = (two) => this.host.setFlag('toolsTwoColumns', two);
+    this.toolbox.onColumns = (n) => this.host.setTools({ toolsColumns: n });
     this.status = h('span', { class: 'status-text' });
     this.coords = h('span', { class: 'coords' });
     this.toolLabel = h('span', { class: 'status-tool' });
@@ -434,7 +434,9 @@ export class App {
     this.statusBar = new StatusBar(ed, this.keys, { zoom: this.zoomInput, desk: this.deskButton(), tool: this.toolLabel, hint: this.status, cursor: this.coords, engine: this.engineBadge, dirty: () => this.docs.isDirty(), zoomTo: (z) => this.zoomTo(z) });
     const statusbar = this.statusBar.el;
     const center = h('div', { class: 'center' }, this.host.top, this.docs.el, this.canvas.el, this.host.bottom);
-    this.toolsWrap = movableBar('tools', this.toolbox.el, (at, pos) => { const L = this.host.layout; L.toolsAt = at as Layout['toolsAt']; L.toolsPos = pos; this.host.setFlag('toolsTwoColumns', L.toolsTwoColumns); });
+    this.toolsWrap = movableBar('tools', this.toolbox.el,
+      (at, pos, slot) => this.host.setTools(at === 'float' ? { toolsAt: 'float', toolsPos: pos } : { toolsAt: (slot ?? 0) <= 1 ? 'left' : 'right', toolsSlot: (slot ?? 0) as ToolsSlot }),
+      (x, y) => this.toolsZone(x, y));
     this.commandBar = new CommandBar(this.keys, this.menuIcons());
     this.commandBar.onHide = () => this.host.setFlag('commandBar', false);
     this.controlWrap = movableBar('control', this.control.el, (at, pos) => { const L = this.host.layout; L.controlAt = at as Layout['controlAt']; L.controlPos = pos; this.host.setFlag('controlBar', true); });
@@ -529,11 +531,37 @@ export class App {
     return b;
   }
 
+  /**
+   * Where a dragged Tools panel would dock: the nearest gap in the main row — either window edge, between a dock and
+   * the canvas, or between the panel strip and the right dock — or floating when no gap is near.
+   */
+  private toolsZone(x: number, y: number): BarZone {
+    const main = this.appEl.querySelector('.main') as HTMLElement, m = main.getBoundingClientRect();
+    if (y < m.top - 20 || y > m.bottom + 20) return { at: 'float' };
+    const shown = (el: HTMLElement) => el.offsetWidth > 0 && getComputedStyle(el).display !== 'none';
+    const center = main.querySelector(':scope > .center') as HTMLElement;
+    const gaps: number[] = [
+      m.left,
+      shown(this.host.left) ? this.host.left.getBoundingClientRect().right : m.left,
+      center.getBoundingClientRect().right,
+      shown(this.host.strip) ? this.host.strip.getBoundingClientRect().right : center.getBoundingClientRect().right,
+      m.right,
+    ];
+    let best = -1, d = 64;
+    gaps.forEach((gx, i) => { const dd = Math.abs(x - gx); if (dd < d) { d = dd; best = i; } });
+    if (best < 0) return { at: 'float' };
+    const w = 40, gx = gaps[best];
+    return { at: best <= 1 ? 'left' : 'right', slot: best, hint: { left: Math.max(m.left, Math.min(m.right - w, gx - w / 2)), top: m.top, width: w, height: m.height } };
+  }
+
   /** Workspace flags: control bar, task bar, tool columns. */
   private applyLayout(l: Layout) {
     this.controlWrap.hidden = !l.controlBar;
     this.swatchBar.el.hidden = l.swatchBar === false;
-    placeBar(this.toolsWrap, l.toolsAt ?? 'left', l.toolsPos);
+    placeBar(this.toolsWrap, l.toolsAt === 'float' ? 'float' : 'left', l.toolsPos);
+    const slot = this.host.toolsSlot();
+    this.toolsWrap.dataset.slot = String(slot);
+    this.toolsWrap.dataset.at = l.toolsAt === 'float' ? 'float' : slot <= 1 ? 'left' : 'right';
     // The commands bar and the tool controls are separate bars: each docks at the top, the bottom or floats.
     for (const [w, at, pos] of [[this.commandsWrap, l.commandsAt ?? 'top', l.commandsPos], [this.controlWrap, l.controlAt ?? 'top', l.controlPos]] as const) {
       placeBar(w, at, pos);
@@ -543,7 +571,7 @@ export class App {
     this.applyBarSizes();
     this.taskbar.enabled = l.taskBar;
     this.taskbar.place();
-    this.toolbox.setColumns(l.toolsTwoColumns);
+    this.toolbox.setColumns(this.host.toolsColumns());
   }
 
   private updateZoomField() {

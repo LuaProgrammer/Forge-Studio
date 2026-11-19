@@ -68,6 +68,8 @@ export interface Prefs {
   sliceBg?: { mode: 'checker' | 'none' | 'color'; color: string };
   /** Tools panel arrangement: groups of tool ids, top to bottom. */
   toolLayout?: string[][];
+  /** Tools taken off the Tools panel (All Tools lists them in gray). */
+  toolHidden?: string[];
   /** Rulers shown (View › Rulers). */
   rulers?: boolean;
   /** Unit of transform fields and rulers. */
@@ -87,7 +89,7 @@ export interface Prefs {
 export interface TaskbarPrefs { items: string[]; rows: 1 | 2; /** Pinned in place (Pin position): its spot in the canvas. */ offset: { x: number; y: number } | null; /** Following the selection: extra distance from its usual spot under the object. */ pad?: { x: number; y: number }; /** Phone-style layout: [column, row] per item id ('more' too). */ cells?: Record<string, [number, number]> }
 
 export interface LayersPanelPrefs { thumb: number; objectRow: number; layerRow: number; tagWidth: number }
-export const LAYERS_PANEL_DEFAULT: LayersPanelPrefs = { thumb: 22, objectRow: 26, layerRow: 28, tagWidth: 6 };
+export const LAYERS_PANEL_DEFAULT: LayersPanelPrefs = { thumb: 22, objectRow: 26, layerRow: 28, tagWidth: 4 };
 /** The Layers panel sizes, with defaults for anything not set. */
 export const layersPanelPrefs = (): LayersPanelPrefs => ({ ...LAYERS_PANEL_DEFAULT, ...(PREFS.layersPanel ?? {}) });
 
@@ -104,8 +106,9 @@ export const PREFS: Prefs = typeof localStorage !== 'undefined' ? load() : { ...
 
 const listeners = new Set<(changed: Partial<Prefs>) => void>();
 export function onPrefs(fn: (changed: Partial<Prefs>) => void) { listeners.add(fn); return () => listeners.delete(fn); }
-export function setPrefs(p: Partial<Prefs>) {
+/** Change preferences. `quiet` stores them without telling listeners (for bookkeeping nobody else shows). */
+export function setPrefs(p: Partial<Prefs>, quiet = false) {
   Object.assign(PREFS, p);
   try { localStorage.setItem(KEY, JSON.stringify(PREFS)); } catch { /* private mode */ }
-  listeners.forEach((fn) => fn(p));
+  if (!quiet) listeners.forEach((fn) => fn(p));
 }

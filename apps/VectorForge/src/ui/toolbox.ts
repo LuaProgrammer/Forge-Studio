@@ -1,10 +1,23 @@
+// Tools panel — Illustrator's toolbar, more flexible.
+//
+//   ┌──────────┐  2 px padding on both sides, square buttons, the same gap between every column and row.
+//   │ » (cols) │  Collapsed (1 column), Expanded (2) or Extended (3): click to cycle, right-click to choose.
+//   │ ▣ ▣ ▣    │  A button can hold several tools: the one used last is shown, the others wait behind the small
+//   │ ▣ ▣◢ ▣   │  arrow in its corner. Hold the button for 0.25 s (or right-click) to open them.
+//   │──────────│
+//   │ fill/str │  Illustrator's fill & stroke: swap top right, default black & white bottom left.
+//   │   •••    │  All Tools: every tool; the ones on the panel in the theme color, the others in light gray.
+//   └──────────┘
+// Arrange by dragging: a tool between others moves it, onto another tool joins their button, onto All Tools takes it
+// off the panel; from All Tools onto the panel puts it back. The panel itself moves with its grip (workspace).
 import type { Editor, ToolId } from '../core/editor';
 import { h, svgIcon } from './dom';
 import { ICONS, type IconName } from './icons';
 import { keysFor, type Keymap } from './keymap';
 import { attachToolCard } from './toolcards';
-import { PREFS, setPrefs as PREFS_SET } from './prefs';
-import { fillStrokeWidget, getPaint, setPaint } from './widgets';
+import { PREFS, setPrefs } from './prefs';
+import { fillStrokeWidget } from './widgets';
+import { contextMenu } from './ctxmenu';
 
 export interface ToolMeta { id: ToolId; name: string; icon: IconName }
 export const TOOL_META: Record<ToolId, ToolMeta> = {
@@ -46,7 +59,7 @@ export const TOOL_META: Record<ToolId, ToolMeta> = {
   zoom: { id: 'zoom', name: 'Zoom', icon: 'zoomT' },
 };
 
-/** Tool groups (Illustrator flyouts), top to bottom. */
+/** Default buttons, top to bottom; the first tool of each is the one shown. */
 export const TOOL_GROUPS: ToolId[][] = [
   ['select'], ['direct', 'lasso'],
   ['pen', 'addAnchor', 'deleteAnchor', 'convertAnchor', 'curvature'], ['pencil', 'calligraphy'],
@@ -55,187 +68,255 @@ export const TOOL_GROUPS: ToolId[][] = [
   ['tweak', 'spray'], ['builder'], ['gradient', 'bucket'], ['eyedropper', 'measure'], ['hand', 'zoom'],
 ];
 
-/** The user's arrangement (Preferences: `toolLayout`), with unknown ids dropped and any missing tool appended. */
+/** Collapsed, Expanded, Extended. */
+export type ToolColumns = 1 | 2 | 3;
+export const COLUMN_NAMES: Record<ToolColumns, string> = { 1: 'Collapsed (1 column)', 2: 'Expanded (2 columns)', 3: 'Extended (3 columns)' };
+/** How long a button is held before its other tools open (seconds × 1000). */
+const HOLD_MS = 250;
+
+/**
+ * The user's buttons (`toolLayout`), unknown ids dropped. Tools that are neither on the panel nor taken off it
+ * (`toolHidden`) — e.g. new in this version — get their own button at the end.
+ */
 export function toolGroups(): ToolId[][] {
-  const saved = PREFS.toolLayout;
-  if (!saved?.length) return TOOL_GROUPS.map((g) => [...g]);
-  const known = new Set(TOOL_GROUPS.flat());
-  const seen = new Set<ToolId>();
-  const out = saved.map((g) => g.filter((id): id is ToolId => known.has(id as ToolId) && !seen.has(id as ToolId) && (seen.add(id as ToolId), true))).filter((g) => g.length);
-  for (const id of TOOL_GROUPS.flat()) if (!seen.has(id)) out.push([id]);
+  const known = new Set(Object.keys(TOOL_META) as ToolId[]);
+  const hidden = new Set((PREFS.toolHidden ?? []).filter((id) => known.has(id as ToolId)));
+  const saved = PREFS.toolLayout?.length ? PREFS.toolLayout : TOOL_GROUPS;
+  const seen = new Set<string>();
+  const out = saved.map((g) => g.filter((id): id is ToolId => known.has(id as ToolId) && !hidden.has(id) && !seen.has(id) && !!seen.add(id))).filter((g) => g.length);
+  for (const id of TOOL_GROUPS.flat()) if (!seen.has(id) && !hidden.has(id)) out.push([id]);
   return out;
 }
 
-/**
- * Tools panel, Illustrator-style: one tool per group visible, a small triangle marks groups with more.
- * Hold the button (or right-click) for the flyout; Alt+click cycles through the group. Fill/Stroke widget below.
- * Arrange it freely: drag a tool between others to move it, onto another tool to group them, and drag a tool out of
- * a flyout onto the panel to give it its own button. Window › Reset Tools Panel undoes it all.
- */
+type Drop = { kind: 'join'; gi: number; el: HTMLElement } | { kind: 'at'; index: number; el: HTMLElement | null; after: boolean } | { kind: 'remove' } | null;
+
 export class Toolbox {
   readonly el: HTMLDivElement;
-  private current = new Map<number, ToolId>();
-  private buttons = new Map<number, HTMLButtonElement>();
+  private grid: HTMLDivElement;
+  private colsBtn: HTMLButtonElement;
+  private groups: ToolId[][] = [];
+  private cols: ToolColumns = 1;
   private flyout: HTMLElement | null = null;
+  private drawer: HTMLElement | null = null;
 
-  /** Called when the double-arrow switches between one and two columns (the workspace remembers it). */
-  onColumns: (two: boolean) => void = () => {};
-  private two = false;
-  setColumns(two: boolean) { this.two = two; this.el.classList.toggle('two', two); }
+  /** The column choice changed (the workspace remembers it). */
+  onColumns: (cols: ToolColumns) => void = () => {};
 
   constructor(private ed: Editor, private keys: Keymap) {
-    this.el = h('div', { class: 'toolbox' });
+    this.colsBtn = h('button', { class: 'tx-cols' }, svgIcon(ICONS.chevrons, 11));
+    this.colsBtn.onclick = () => this.changeColumns((this.cols % 3 + 1) as ToolColumns);
+    this.colsBtn.oncontextmenu = (e) => { e.preventDefault(); this.columnsMenu(e.clientX, e.clientY); };
+    this.grid = h('div', { class: 'tb-grid' });
+    const more = h('button', { class: 'tx-all', title: 'All Tools — add, remove and arrange tools' }, svgIcon(ICONS.more, 16));
+    more.onclick = () => (this.drawer ? this.closeDrawer() : this.openDrawer(more));
+    this.el = h('div', { class: 'toolbox' }, this.colsBtn, this.grid, h('div', { class: 'tx-sep' }), h('div', { class: 'tx-paint' }, fillStrokeWidget(ed, 'big')), more);
+    this.el.oncontextmenu = (e) => { if (e.target === this.el || e.target === this.grid) { e.preventDefault(); this.columnsMenu(e.clientX, e.clientY); } };
+    this.setColumns(1);
     this.render();
     ed.store.on('tool', (id) => this.onTool(id as ToolId));
-    document.addEventListener('pointerdown', (e) => { if (this.flyout && !this.flyout.contains(e.target as Node)) this.closeFlyout(); });
+    document.addEventListener('pointerdown', (e) => {
+      const t = e.target as Node;
+      if (this.flyout && !this.flyout.contains(t)) this.closeFlyout();
+      if (this.drawer && !this.drawer.contains(t) && !this.el.contains(t)) this.closeDrawer();
+    }, true);
+    window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && (this.flyout || this.drawer)) { this.closeFlyout(); this.closeDrawer(); } });
   }
 
-
-  private groups: ToolId[][] = [];
-  private save() { PREFS_SET({ toolLayout: this.groups.map((g) => [...g]) }); this.render(); }
-  resetLayout() { PREFS_SET({ toolLayout: undefined }); this.render(); }
-
-  /** Drag a tool (from the panel or a flyout): between buttons = move, onto a button = join its group. */
-  private dragTool(e: PointerEvent, id: ToolId, from: HTMLElement, click: () => void) {
-    if (e.button !== 0) return false;
-    const x0 = e.clientX, y0 = e.clientY;
-    let ghost: HTMLElement | null = null, mark: HTMLElement | null = null;
-    const grid = this.el.querySelector('.tb-grid') as HTMLElement;
-    const target = (x: number, y: number): { kind: 'join'; gi: number; el: HTMLElement } | { kind: 'at'; index: number } | null => {
-      const el = document.elementFromPoint(x, y) as HTMLElement | null;
-      const btn = el?.closest('.tool-btn') as HTMLElement | null;
-      const gr = grid.getBoundingClientRect();
-      if (btn && grid.contains(btn)) {
-        const r = btn.getBoundingClientRect(), gi = +btn.dataset.gi!;
-        // The middle of a button joins its group; its top or bottom edge goes before / after it.
-        if (y > r.top + r.height * 0.28 && y < r.bottom - r.height * 0.28) return { kind: 'join', gi, el: btn };
-        return { kind: 'at', index: y < r.top + r.height / 2 ? gi : gi + 1 };
-      }
-      if (x >= gr.left - 20 && x <= gr.right + 20 && y >= gr.top - 10 && y <= gr.bottom + 30) {
-        const btns = [...grid.querySelectorAll<HTMLElement>('.tool-btn')];
-        return { kind: 'at', index: btns.filter((b) => b.getBoundingClientRect().top + b.offsetHeight / 2 < y).length };
-      }
-      return null;
-    };
-    const mv = (ev: PointerEvent) => {
-      if (!ghost) {
-        if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < 6) return;
-        ghost = h('div', { class: 'drag-ghost' }, svgIcon(ICONS[TOOL_META[id].icon], 16), TOOL_META[id].name);
-        document.body.append(ghost);
-        this.el.classList.add('arranging');
-      }
-      ghost.style.left = `${ev.clientX + 12}px`; ghost.style.top = `${ev.clientY + 8}px`;
-      mark?.classList.remove('join-hot', 'drop-before', 'drop-after');
-      const t = target(ev.clientX, ev.clientY);
-      const btns = [...grid.querySelectorAll<HTMLElement>('.tool-btn')];
-      if (t?.kind === 'join') { mark = t.el; mark.classList.add('join-hot'); }
-      else if (t?.kind === 'at') { mark = btns[t.index] ?? btns[btns.length - 1] ?? null; mark?.classList.add(btns[t.index] ? 'drop-before' : 'drop-after'); }
-    };
-    const up = (ev: PointerEvent) => {
-      window.removeEventListener('pointermove', mv, true);
-      window.removeEventListener('pointerup', up, true);
-      mark?.classList.remove('join-hot', 'drop-before', 'drop-after');
-      this.el.classList.remove('arranging');
-      if (!ghost) { click(); return; }
-      ghost.remove();
-      this.closeFlyout();
-      const t = target(ev.clientX, ev.clientY);
-      if (!t) return;
-      const src = this.groups.findIndex((g) => g.includes(id));
-      if (t.kind === 'join') {
-        if (t.gi === src) return;
-        const dest = this.groups[t.gi];
-        this.groups[src] = this.groups[src].filter((x) => x !== id);
-        dest.push(id);
-        this.current.clear();
-      } else {
-        const alone = this.groups[src].length === 1;
-        if (alone && (t.index === src || t.index === src + 1)) return;
-        this.groups[src] = this.groups[src].filter((x) => x !== id);
-        this.groups.splice(t.index, 0, [id]);
-        this.current.clear();
-      }
-      this.groups = this.groups.filter((g) => g.length);
-      this.save();
-    };
-    window.addEventListener('pointermove', mv, true);
-    window.addEventListener('pointerup', up, true);
-    void from;
-    return true;
+  // ───────────── columns ─────────────
+  get columns() { return this.cols; }
+  setColumns(n: ToolColumns) {
+    this.cols = n;
+    this.el.dataset.cols = String(n);
+    this.colsBtn.title = `${COLUMN_NAMES[n]} — click for ${COLUMN_NAMES[(n % 3 + 1) as ToolColumns].split(' (')[0].toLowerCase()}; right-click to choose`;
   }
+  private changeColumns(n: ToolColumns) { this.setColumns(n); this.onColumns(n); }
+  private columnsMenu(x: number, y: number) {
+    contextMenu(x, y, [{ head: 'Tools panel' }, ...([1, 2, 3] as ToolColumns[]).map((n) => ({ label: COLUMN_NAMES[n], check: this.cols === n, run: () => this.changeColumns(n) })), null,
+      { label: 'All Tools…', icon: 'more' as const, run: () => this.openDrawer(this.el.querySelector('.tx-all') as HTMLElement) },
+      { label: 'Reset Tools Panel', icon: 'undo' as const, run: () => this.resetLayout() }]);
+  }
+
+  // ───────────── layout ─────────────
+  private save() { setPrefs({ toolLayout: this.groups.map((g) => [...g]) }); this.render(); }
+  resetLayout() { setPrefs({ toolLayout: undefined, toolHidden: undefined }); this.render(); this.refreshDrawer(); }
+  private onPanel(id: ToolId) { return this.groups.some((g) => g.includes(id)); }
 
   render() {
     this.groups = toolGroups();
-    this.groups.forEach((g, i) => { if (!this.current.has(i) || !g.includes(this.current.get(i)!)) this.current.set(i, g.includes(this.ed.tool?.id as ToolId) ? (this.ed.tool!.id as ToolId) : g[0]); });
-    for (const k of [...this.current.keys()]) if (k >= this.groups.length) this.current.delete(k);
-    this.buttons.clear();
-    const toggle = h('button', { class: 'tb-collapse', title: 'One or two columns' }, svgIcon(ICONS.chevrons, 12));
-    toggle.onclick = () => { this.setColumns(!this.two); this.onColumns(this.two); };
-    const grid = h('div', { class: 'tb-grid' });
-    this.groups.forEach((g, gi) => {
-      const b = h('button', { class: `tool-btn${g.length > 1 ? ' has-more' : ''}` });
-      b.dataset.gi = String(gi);
-      this.buttons.set(gi, b);
-      attachToolCard(b);
-      this.paintButton(gi);
-      let timer = 0, alt = false;
-      b.onpointerdown = (e) => {
-        if (e.button !== 0) return;
-        alt = e.altKey;
-        timer = window.setTimeout(() => { timer = 0; this.openFlyout(gi, b); }, 320);
-        // Dragging moves the tool; a plain click picks it.
-        this.dragTool(e, this.current.get(gi)!, b, () => {
-          if (!timer) return;
-          clearTimeout(timer); timer = 0;
-          if (alt && g.length > 1) { const i = g.indexOf(this.current.get(gi)!); this.current.set(gi, g[(i + 1) % g.length]); }
-          this.pick(this.current.get(gi)!);
-        });
-        const cancel = () => { clearTimeout(timer); timer = 0; window.removeEventListener('pointermove', far, true); };
-        const far = (ev: PointerEvent) => { if (Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) > 6) cancel(); };
-        window.addEventListener('pointermove', far, true);
-        window.addEventListener('pointerup', () => window.removeEventListener('pointermove', far, true), { once: true, capture: true });
-      };
-      b.oncontextmenu = (e) => { e.preventDefault(); if (g.length > 1) this.openFlyout(gi, b); };
-      grid.append(b);
-    });
-    const paintBtns = h('div', { class: 'tb-paintmodes' },
-      h('button', { class: 'pm', title: 'Color', onclick: () => { const p = getPaint(this.ed); setPaint(this.ed, p.type === 'solid' ? p : { type: 'solid', color: p.type === 'none' ? '#ffffff' : p.stops[0].color, alpha: 1 }, 'Color'); } }, h('i', { class: 'pm-color' })),
-      h('button', { class: 'pm', title: 'Gradient', onclick: () => { const p = getPaint(this.ed); if (p.type !== 'linear' && p.type !== 'radial') setPaint(this.ed, { type: 'linear', x1: 0, y1: 50, x2: 100, y2: 50, stops: [{ offset: 0, color: p.type === 'solid' ? p.color : '#ffffff', alpha: 1 }, { offset: 1, color: '#000000', alpha: 1 }] }, 'Gradient'); } }, h('i', { class: 'pm-grad' })),
-      h('button', { class: 'pm', title: 'None', onclick: () => setPaint(this.ed, { type: 'none' }, 'None') }, h('i', { class: 'pm-none' })),
-    );
-    this.el.replaceChildren(toggle, grid, h('div', { class: 'tb-sep' }), fillStrokeWidget(this.ed, 'big'), paintBtns);
+    this.grid.replaceChildren(...this.groups.map((g, gi) => this.button(g, gi)));
   }
 
-  private paintButton(gi: number) {
-    const id = this.current.get(gi)!, b = this.buttons.get(gi)!;
-    b.replaceChildren(svgIcon(ICONS[TOOL_META[id].icon], 20));
-    b.removeAttribute('title');
-    b.dataset.tool = id;
-    b.dataset.name = TOOL_META[id].name;
-    b.dataset.icon = TOOL_META[id].icon;
-    b.dataset.keys = keysFor(`tool.${id}`).join(' ');
-    b.classList.toggle('active', this.ed.tool?.id === id);
+  private button(g: ToolId[], gi: number): HTMLButtonElement {
+    const id = g[0], meta = TOOL_META[id];
+    const b = h('button', { class: `tool-btn${g.length > 1 ? ' has-more' : ''}${this.ed.tool?.id && g.includes(this.ed.tool.id as ToolId) ? ' active' : ''}` },
+      svgIcon(ICONS[meta.icon], 20), g.length > 1 ? h('i', { class: 'tx-arrow' }) : null);
+    Object.assign(b.dataset, { gi: String(gi), tool: id, name: meta.name, icon: meta.icon, keys: keysFor(`tool.${id}`).join(' ') });
+    attachToolCard(b);
+    b.onpointerdown = (e) => {
+      if (e.button !== 0) return;
+      // Hold for the button's other tools; a click picks the shown one (Alt+click: the next one); a drag moves it.
+      let held = false;
+      const timer = g.length > 1 ? window.setTimeout(() => { held = true; this.openFlyout(gi, b); }, HOLD_MS) : 0;
+      this.dragTool(e, id, () => clearTimeout(timer), () => {
+        clearTimeout(timer);
+        if (held) return;
+        if (e.altKey && g.length > 1) { this.groups[gi] = [...g.slice(1), g[0]]; this.ed.setTool(this.groups[gi][0]); this.save(); return; }
+        this.pick(id);
+      });
+    };
+    b.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); if (g.length > 1) this.openFlyout(gi, b); else this.columnsMenu(e.clientX, e.clientY); };
+    return b;
   }
 
   pick(id: ToolId) { this.ed.setTool(id); }
 
+  /** The tool used last is the one its button shows (it moves to the front of its button). */
   private onTool(id: ToolId) {
     const gi = this.groups.findIndex((g) => g.includes(id));
-    if (gi >= 0) this.current.set(gi, id);
-    for (const k of this.buttons.keys()) this.paintButton(k);
+    if (gi >= 0 && this.groups[gi][0] !== id) {
+      // Only that button changes; the order is stored quietly (nothing else needs to redraw for it).
+      this.groups[gi] = [id, ...this.groups[gi].filter((x) => x !== id)];
+      setPrefs({ toolLayout: this.groups.map((g) => [...g]) }, true);
+      this.grid.querySelector(`.tool-btn[data-gi="${gi}"]`)?.replaceWith(this.button(this.groups[gi], gi));
+    }
+    for (const b of this.grid.querySelectorAll<HTMLElement>('.tool-btn')) b.classList.toggle('active', this.groups[+b.dataset.gi!]?.includes(id) ?? false);
+    this.refreshDrawer();
   }
 
+  // ───────────── drag to arrange ─────────────
+  /** Where a dragged tool would land: between buttons, onto one (join) or onto All Tools (take it off). */
+  private target(x: number, y: number): Drop {
+    const el = document.elementFromPoint(x, y) as HTMLElement | null;
+    if (el?.closest('.tx-drawer, .tx-all')) return { kind: 'remove' };
+    const btns = [...this.grid.querySelectorAll<HTMLElement>('.tool-btn')];
+    const gr = this.grid.getBoundingClientRect();
+    if (x < gr.left - 24 || x > gr.right + 24 || y < gr.top - 12 || y > gr.bottom + 24) return null;
+    const btn = el?.closest('.tool-btn') as HTMLElement | null;
+    if (btn && this.grid.contains(btn)) {
+      const r = btn.getBoundingClientRect(), gi = +btn.dataset.gi!;
+      const fx = (x - r.left) / r.width, fy = (y - r.top) / r.height;
+      if (fx > 0.25 && fx < 0.75 && fy > 0.25 && fy < 0.75) return { kind: 'join', gi, el: btn };
+      // Edges: before or after it in reading order (left/top = before).
+      const before = this.cols === 1 ? fy < 0.5 : fx < 0.5;
+      return { kind: 'at', index: before ? gi : gi + 1, el: btn, after: !before };
+    }
+    // Empty space in or around the grid: the nearest gap in reading order.
+    const index = btns.filter((b) => { const r = b.getBoundingClientRect(); return r.bottom < y || (r.top <= y && r.left + r.width / 2 < x); }).length;
+    const ref = btns[index] ?? btns[btns.length - 1] ?? null;
+    return { kind: 'at', index, el: ref, after: !btns[index] };
+  }
+
+  /** Drag a tool from the panel, a button's flyout or All Tools. `click` runs when it wasn't dragged. */
+  private dragTool(e: PointerEvent, id: ToolId, started: () => void, click: () => void, fromDrawer = false) {
+    const x0 = e.clientX, y0 = e.clientY;
+    let ghost: HTMLElement | null = null, mark: HTMLElement | null = null;
+    const unmark = () => { mark?.classList.remove('join-hot', 'drop-before', 'drop-after'); this.drawer?.classList.remove('drop-hot'); };
+    const mv = (ev: PointerEvent) => {
+      if (!ghost) {
+        if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < 6) return;
+        started();
+        ghost = h('div', { class: 'drag-ghost' }, svgIcon(ICONS[TOOL_META[id].icon], 16), TOOL_META[id].name);
+        document.body.append(ghost);
+        this.el.classList.add('arranging');
+        this.closeFlyout();
+      }
+      ghost.style.left = `${ev.clientX + 12}px`; ghost.style.top = `${ev.clientY + 8}px`;
+      unmark();
+      const t = this.target(ev.clientX, ev.clientY);
+      if (t?.kind === 'join') { mark = t.el; mark.classList.add('join-hot'); }
+      else if (t?.kind === 'at' && t.el) { mark = t.el; mark.classList.add(t.after ? 'drop-after' : 'drop-before'); }
+      else if (t?.kind === 'remove') this.drawer?.classList.add('drop-hot');
+    };
+    const up = (ev: PointerEvent) => {
+      window.removeEventListener('pointermove', mv, true);
+      window.removeEventListener('pointerup', up, true);
+      unmark();
+      this.el.classList.remove('arranging');
+      if (!ghost) { click(); return; }
+      ghost.remove();
+      const t = this.target(ev.clientX, ev.clientY);
+      if (!(fromDrawer && t?.kind === 'remove')) this.place(id, t);
+    };
+    window.addEventListener('pointermove', mv, true);
+    window.addEventListener('pointerup', up, true);
+  }
+
+  /** Put a tool where it was dropped. */
+  private place(id: ToolId, t: Drop) {
+    if (!t) return;
+    const hidden = new Set(PREFS.toolHidden ?? []);
+    const src = this.groups.findIndex((g) => g.includes(id));
+    if (t.kind === 'remove') {
+      if (src < 0) return;
+      if (this.groups.flat().length <= 1) return;
+      this.groups[src] = this.groups[src].filter((x) => x !== id);
+      hidden.add(id);
+    } else if (t.kind === 'join') {
+      if (t.gi === src) return;
+      const dest = this.groups[t.gi];
+      if (src >= 0) this.groups[src] = this.groups[src].filter((x) => x !== id);
+      dest.push(id);
+      hidden.delete(id);
+    } else {
+      if (src >= 0) {
+        if (this.groups[src].length === 1 && (t.index === src || t.index === src + 1)) return;
+        this.groups[src] = this.groups[src].filter((x) => x !== id);
+      }
+      // Removing the tool from its old button may leave that button empty: insert first, then drop empties.
+      this.groups.splice(t.index, 0, [id]);
+      hidden.delete(id);
+    }
+    this.groups = this.groups.filter((g) => g.length);
+    setPrefs({ toolHidden: hidden.size ? [...hidden] : undefined });
+    this.save();
+    this.refreshDrawer();
+  }
+
+  // ───────────── a button's other tools ─────────────
   private openFlyout(gi: number, b: HTMLElement) {
     this.closeFlyout();
-    const r = b.getBoundingClientRect();
-    const fly = h('div', { class: 'flyout', style: { left: `${r.right + 4}px`, top: `${r.top}px` } }, ...this.groups[gi].map((id) => {
+    const r = b.getBoundingClientRect(), right = r.left > window.innerWidth / 2;
+    const fly = h('div', { class: 'flyout' }, ...this.groups[gi].map((id) => {
       const k = this.keys.label(`tool.${id}`);
-      const it = h('button', { class: `fly-item${this.ed.tool?.id === id ? ' active' : ''}`, title: 'Click to use · drag onto the tools panel to give it its own button' }, svgIcon(ICONS[TOOL_META[id].icon], 16), h('span', {}, TOOL_META[id].name), k ? h('kbd', {}, k) : null);
-      it.onpointerdown = (e) => { e.stopPropagation(); this.dragTool(e, id, it, () => { this.current.set(gi, id); this.pick(id); this.paintButton(gi); this.closeFlyout(); }); };
+      const it = h('button', { class: `fly-item${this.ed.tool?.id === id ? ' active' : ''}` }, svgIcon(ICONS[TOOL_META[id].icon], 16), h('span', {}, TOOL_META[id].name), k ? h('kbd', {}, k) : null);
+      it.onpointerdown = (e) => { e.stopPropagation(); if (e.button === 0) this.dragTool(e, id, () => {}, () => { this.closeFlyout(); this.pick(id); }); };
       return it;
-    }), h('div', { class: 'fly-hint' }, 'Drag a tool onto the panel to separate it'));
+    }), h('div', { class: 'fly-hint' }, 'Drag a tool out to give it its own button'));
     document.body.append(fly);
+    const fr = fly.getBoundingClientRect();
+    fly.style.left = `${right ? r.left - fr.width - 4 : r.right + 4}px`;
+    fly.style.top = `${Math.min(r.top, window.innerHeight - fr.height - 4)}px`;
     this.flyout = fly;
   }
   private closeFlyout() { this.flyout?.remove(); this.flyout = null; }
+
+  // ───────────── All Tools ─────────────
+  private openDrawer(anchor: HTMLElement) {
+    this.closeFlyout();
+    this.closeDrawer();
+    const d = h('div', { class: 'tx-drawer' });
+    this.drawer = d;
+    this.fillDrawer();
+    document.body.append(d);
+    const r = anchor.getBoundingClientRect(), dr = d.getBoundingClientRect(), right = r.left > window.innerWidth / 2;
+    d.style.left = `${right ? r.left - dr.width - 6 : r.right + 6}px`;
+    d.style.top = `${Math.max(4, Math.min(r.top - dr.height + r.height, window.innerHeight - dr.height - 4))}px`;
+    anchor.classList.add('on');
+  }
+  private fillDrawer() {
+    const d = this.drawer;
+    if (!d) return;
+    const items = (Object.keys(TOOL_META) as ToolId[]).map((id) => {
+      const on = this.onPanel(id), m = TOOL_META[id];
+      const it = h('button', { class: `tx-tool${on ? ' on' : ''}${this.ed.tool?.id === id ? ' active' : ''}`, title: on ? `${m.name} — on the panel (drag onto All Tools to take it off)` : `${m.name} — click or drag onto the panel to add it` }, svgIcon(ICONS[m.icon], 18), h('span', {}, m.name));
+      it.dataset.tool = id;
+      it.onpointerdown = (e) => { if (e.button === 0) this.dragTool(e, id, () => {}, () => (on ? this.pick(id) : this.place(id, { kind: 'at', index: this.groups.length, el: null, after: true })), true); };
+      return it;
+    });
+    d.replaceChildren(h('div', { class: 'tx-drawer-head' }, h('span', {}, 'All Tools'), h('button', { class: 'btn small', onclick: () => this.resetLayout() }, 'Reset')),
+      h('div', { class: 'tx-drawer-grid' }, ...items),
+      h('div', { class: 'fly-hint' }, 'Highlighted tools are on the panel. Drag a tool onto the panel to add it, or from the panel onto here to take it off.'));
+  }
+  private refreshDrawer() { if (this.drawer) this.fillDrawer(); }
+  private closeDrawer() { this.drawer?.remove(); this.drawer = null; this.el.querySelector('.tx-all')?.classList.remove('on'); }
 }

@@ -95,17 +95,6 @@ svg.ic { display: block; flex: none; }
 .sw-pop { width: 252px; gap: 6px; }
 
 /* ───── tools panel ───── */
-.toolbox { flex: none; width: 46px; padding-left: 6px !important; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 2px 0 8px; background: var(--panel); border-right: 1px solid var(--line); overflow-y: auto; scrollbar-width: none; }
-.toolbox.two { width: 76px; }
-.tb-collapse { width: 100%; height: 14px; display: grid; place-items: center; color: var(--faint); border-bottom: 1px solid var(--line); margin-bottom: 4px; }
-.tb-collapse:hover { color: var(--text); }
-.tb-grid { display: grid; grid-template-columns: 32px; gap: 1px; }
-.toolbox.two .tb-grid { grid-template-columns: 32px 32px; }
-.tool-btn { position: relative; width: 32px; height: 30px; display: grid; place-items: center; border-radius: var(--r); color: var(--text); }
-.tool-btn:hover { background: var(--hover); }
-.tool-btn.active { background: var(--field); color: var(--text-hi); box-shadow: inset 0 0 0 1px var(--line); }
-.tool-btn.has-more::after { content: ''; position: absolute; right: 2px; bottom: 2px; border: 3px solid transparent; border-right-color: var(--muted); border-bottom-color: var(--muted); }
-.tb-sep { width: 26px; height: 1px; background: var(--line); margin: 6px 0; }
 .flyout { position: fixed; z-index: 90; display: flex; flex-direction: column; padding: 3px; background: var(--panel); border: 1px solid var(--line); box-shadow: 0 6px 18px var(--shadow); }
 .fly-item { display: flex; align-items: center; gap: 8px; min-width: 190px; padding: 4px 8px; border-radius: var(--r); text-align: left; }
 .fly-item span { flex: 1; }
@@ -131,8 +120,6 @@ svg.ic { display: block; flex: none; }
 .fs-default i { left: 0; top: 0; background: #fff; z-index: 1; }
 .fs-default b { right: 0; bottom: 0; background: #fff; border: 2px solid #000; }
 .fs-swap:hover, .fs-default:hover { color: var(--text-hi); }
-.tb-paintmodes { display: flex; gap: 2px; margin-top: 6px; }
-.toolbox:not(.two) .tb-paintmodes { flex-direction: column; }
 .pm { width: 18px; height: 14px; display: grid; place-items: center; }
 .pm i { width: 12px; height: 10px; border: 1px solid var(--line); }
 .pm-color { background: #fff; }
@@ -324,7 +311,7 @@ input[type=range].color-range::-webkit-slider-thumb { width: 12px; height: 12px;
 .pf-btn:hover { background: var(--hover); }
 
 /* ───── layers (Inkscape × Illustrator) ───── */
-.layers { --ly-thumb: 22px; --ly-row: 26px; --ly-layer-row: 28px; --ly-tagw: 6px; flex: 1; display: flex; flex-direction: column; min-height: 0; height: 100%; }
+.layers { --ly-thumb: 22px; --ly-row: 26px; --ly-layer-row: 28px; --ly-tagw: 4px; flex: 1; display: flex; flex-direction: column; min-height: 0; height: 100%; }
 .ly-top { display: flex; align-items: center; gap: 4px; padding: 5px 6px; border-bottom: 1px solid var(--line); flex: none; }
 .ly-search { flex: 1; height: 22px !important; }
 .layer-list { flex: 1; overflow-y: auto; outline: none; min-height: 0; }
@@ -360,7 +347,7 @@ input[type=range].color-range::-webkit-slider-thumb { width: 12px; height: 12px;
 .ly-col:disabled { cursor: default; opacity: .18 !important; }
 .layer-row.locked > .ly-col:nth-last-child(3) { color: var(--text-hi); }
 /* The tag bar: a tall strip on the far right in the color of the layer the row belongs to. */
-.ly-tag { width: var(--ly-tagw); height: calc(100% + 2px); margin: -1px 0 -1px 4px; flex: none; border-radius: 0; padding: 0; }
+.ly-tag { width: var(--ly-tagw); align-self: stretch; margin: 2px 0 2px 4px; flex: none; border-radius: 0; padding: 0; }
 button.ly-tag { cursor: pointer; }
 button.ly-tag:hover { width: calc(var(--ly-tagw) + 2px); margin-left: 2px; }
 .ly-foot { display: flex; align-items: center; gap: 2px; height: 30px; padding: 0 4px 0 8px; border-top: 1px solid var(--line); flex: none; }
@@ -461,8 +448,6 @@ button.ly-tag:hover { width: calc(var(--ly-tagw) + 2px); margin-left: 2px; }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 .toast.error { border-color: var(--danger); }
 .prow input.num, .prow input[type=text] { width: 100%; min-width: 0; }
-.toolbox:not(.two) .fs-widget.big { width: 34px; height: 34px; }
-.toolbox .fs-swap { right: -4px; top: -5px; }
 .desk-btn { display: flex; align-items: center; gap: 5px; height: 18px; padding: 0 6px; border-radius: var(--r); color: var(--muted); }
 .desk-btn:hover { background: var(--hover); color: var(--text-hi); }
 .desk-sw { width: 12px; height: 12px; border: 1px solid var(--line-2); background: var(--pasteboard); }
@@ -569,10 +554,6 @@ button.ly-tag:hover { width: calc(var(--ly-tagw) + 2px); margin-left: 2px; }
 .cb-snapdrop:hover { background: var(--hover); color: var(--text-hi); }
 .radial-dlg .row input[type=range] { flex: 1; }
 .rd-num { width: 56px !important; flex: none; }
-.toolbox.arranging .tool-btn { transition: box-shadow .08s; }
-.tool-btn.join-hot { box-shadow: inset 0 0 0 2px var(--accent); background: var(--accent-soft); }
-.tool-btn.drop-before { box-shadow: 0 -2px 0 var(--accent); }
-.tool-btn.drop-after { box-shadow: 0 2px 0 var(--accent); }
 .fly-hint { padding: 4px 10px 2px; color: var(--faint); font-size: 10.5px; border-top: 1px solid var(--line); margin-top: 3px; }
 .taskbar.editing { box-shadow: 0 0 0 1px var(--accent), 0 6px 20px var(--shadow); }
 .taskbar.editing .tb-item { cursor: grab; background: var(--field); }
@@ -682,7 +663,6 @@ body.panel-dragging .dock.top .dock-gap, body.panel-dragging .dock.bottom .dock-
 .bar-wrap { display: flex; min-width: 0; min-height: 0; }
 .bar-wrap.tools { flex-direction: column; flex: none; background: var(--panel); border-right: 1px solid var(--line); }
 .bar-wrap.tools .toolbox { border-right: 0; flex: 1; }
-.bar-wrap.tools[data-at="right"] { order: 99; border-right: 0; border-left: 1px solid var(--line); }
 .bar-wrap.control { background: var(--panel); border-bottom: 1px solid var(--line); }
 .bar-wrap.control .controlbar { flex: 1; min-width: 0; border-bottom: 0; }
 .bar-grip { display: grid; place-items: center; color: var(--faint); cursor: grab; flex: none; }
@@ -952,3 +932,65 @@ body.sec-dragging, body.sec-dragging * { cursor: grabbing !important; }
 .sec-drop { position: fixed; height: 2px; background: var(--accent); z-index: 9999; pointer-events: none; border-radius: 1px; }
 .cc { width: min(780px, 80vw); box-sizing: border-box; }
 .cc-prev, .cc-svg, .cc-name { box-sizing: border-box; min-width: 0; }
+
+/* ───── Tools panel (Illustrator, more flexible) ───── */
+/* 2 px padding on both sides; square buttons; the same gap between every column and row. */
+.toolbox { --tx-btn: 32px; --tx-gap: 2px; --tx-pad: 2px; --tx-cols: 1; flex: none; box-sizing: content-box;
+  width: calc(var(--tx-cols) * var(--tx-btn) + (var(--tx-cols) - 1) * var(--tx-gap)); padding: 0 var(--tx-pad) 6px;
+  display: flex; flex-direction: column; align-items: center; gap: var(--tx-gap); background: var(--panel); overflow-y: auto; overflow-x: hidden; scrollbar-width: none; }
+.toolbox[data-cols="2"] { --tx-cols: 2; }
+.toolbox[data-cols="3"] { --tx-cols: 3; }
+.tx-cols { width: 100%; height: 14px; flex: none; display: grid; place-items: center; color: var(--faint); border-bottom: 1px solid var(--line); margin-bottom: 2px; }
+.tx-cols:hover { color: var(--text); }
+.toolbox[data-cols="3"] .tx-cols svg { transform: scaleX(-1); }
+.tb-grid { display: grid; grid-template-columns: repeat(var(--tx-cols), var(--tx-btn)); grid-auto-rows: var(--tx-btn); gap: var(--tx-gap); }
+.tool-btn { position: relative; width: var(--tx-btn); height: var(--tx-btn); display: grid; place-items: center; border-radius: var(--r); color: var(--text); }
+.tool-btn:hover { background: var(--hover); }
+.tool-btn.active { background: var(--field); color: var(--text-hi); box-shadow: inset 0 0 0 1px var(--line-2); }
+/* The small arrow: more tools inside (hold 0.25 s). */
+.tx-arrow { position: absolute; right: 1px; bottom: 1px; width: 9px; height: 9px; pointer-events: none; }
+.tx-arrow::after { content: ''; position: absolute; right: 1px; bottom: 1px; border: 3px solid transparent; border-right-color: var(--muted); border-bottom-color: var(--muted); }
+.tool-btn:hover .tx-arrow::after, .tool-btn.active .tx-arrow::after { border-right-color: var(--text-hi); border-bottom-color: var(--text-hi); }
+.toolbox.arranging .tool-btn { transition: box-shadow .08s; }
+.tool-btn.join-hot { box-shadow: inset 0 0 0 2px var(--accent); background: var(--accent-soft); }
+.toolbox[data-cols="1"] .tool-btn.drop-before { box-shadow: 0 -2px 0 var(--accent); }
+.toolbox[data-cols="1"] .tool-btn.drop-after { box-shadow: 0 2px 0 var(--accent); }
+.toolbox:not([data-cols="1"]) .tool-btn.drop-before { box-shadow: -2px 0 0 var(--accent); }
+.toolbox:not([data-cols="1"]) .tool-btn.drop-after { box-shadow: 2px 0 0 var(--accent); }
+.tx-sep { width: 100%; height: 1px; flex: none; background: var(--line); margin: 5px 0 6px; }
+/* Fill & stroke (Illustrator 2027): fill top left, stroke bottom right, swap top right, default bottom left. */
+.tx-paint { width: var(--tx-btn); height: var(--tx-btn); flex: none; display: grid; place-items: center; }
+.toolbox .fs-widget.big { width: var(--tx-btn); height: var(--tx-btn); }
+.toolbox .fs-fill, .toolbox .fs-stroke { width: 66%; height: 66%; border-radius: 1px; }
+.toolbox .fs-fill { border: 1px solid #9a9a9a; box-shadow: 0 0 0 1px rgba(0,0,0,.35); }
+.toolbox .fs-stroke { border-width: 6px; outline: 1px solid #9a9a9a; outline-offset: 0; }
+.toolbox .fs-stroke span { inset: 0; box-shadow: inset 0 0 0 1px #9a9a9a; }
+.toolbox .fs-swap { right: -2px; top: -3px; width: 12px; height: 12px; display: grid; place-items: center; }
+.toolbox .fs-default { left: -1px; bottom: -1px; width: 10px; height: 10px; }
+.toolbox .fs-default i, .toolbox .fs-default b { width: 6px; height: 6px; }
+.tx-all { width: var(--tx-btn); height: 16px; flex: none; display: grid; place-items: center; color: var(--muted); border-radius: var(--r); margin-top: 4px; }
+.tx-all:hover, .tx-all.on { color: var(--text-hi); background: var(--hover); }
+/* All Tools: on the panel = theme color; not on it = 25 % less than white. */
+.tx-drawer { position: fixed; z-index: 92; width: 300px; max-height: 80vh; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line-2); border-radius: calc(var(--r) + 2px); box-shadow: 0 8px 26px var(--shadow); }
+.tx-drawer.drop-hot { box-shadow: 0 0 0 2px var(--accent), 0 8px 26px var(--shadow); }
+.tx-drawer-head { display: flex; align-items: center; justify-content: space-between; padding: 6px 8px; border-bottom: 1px solid var(--line); font-weight: 600; color: var(--text-hi); }
+.tx-drawer-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; padding: 4px; overflow-y: auto; }
+.tx-tool { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 6px; border-radius: var(--r); text-align: left; color: rgb(191, 191, 191); cursor: grab; }
+.tx-tool span { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 11.5px; }
+.tx-tool.on { color: var(--accent-hi); }
+.tx-tool.active { background: var(--field); }
+.tx-tool:hover { background: var(--hover); }
+.tx-drawer .fly-hint { border-top: 1px solid var(--line); margin: 0; padding: 6px 8px; }
+/* Where the docked Tools panel sits in the main row (Window › workspace keeps it): see Layout.toolsSlot. */
+.main > .dock.left { order: 10; }
+.main > .center { order: 20; }
+.main > .qstrip { order: 30; }
+.main > .dock.right { order: 40; }
+.main > .bar-wrap.tools[data-slot="0"] { order: 5; }
+.main > .bar-wrap.tools[data-slot="1"] { order: 15; border-left: 1px solid var(--line); }
+.main > .bar-wrap.tools[data-slot="2"] { order: 25; }
+.main > .bar-wrap.tools[data-slot="3"] { order: 35; }
+.main > .bar-wrap.tools[data-slot="4"] { order: 45; }
+.main > .bar-wrap.tools[data-at="right"] { border-right: 0; border-left: 1px solid var(--line); }
+.main > .bar-wrap.tools[data-slot="3"] { border-right: 1px solid var(--line); }
+.bar-drop-hint.slot { border-radius: var(--r); }

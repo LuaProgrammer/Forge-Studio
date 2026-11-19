@@ -18,6 +18,13 @@ export interface Layout {
   /** Tools panel: docked left (default) or right, or floating at toolsPos. */
   toolsAt?: 'left' | 'right' | 'float';
   toolsPos?: { x: number; y: number };
+  /**
+   * Where the docked Tools panel sits in the row: 0 window's left edge, 1 between the left dock and the canvas,
+   * 2 between the canvas and the panel strip, 3 between the strip and the right dock, 4 window's right edge.
+   */
+  toolsSlot?: ToolsSlot;
+  /** Tools panel columns: 1 collapsed, 2 expanded, 3 extended. */
+  toolsColumns?: 1 | 2 | 3;
   /** Control bar: under the menu bar (default), at the bottom, or floating at controlPos. */
   controlAt?: 'top' | 'bottom' | 'float';
   controlPos?: { x: number; y: number };
@@ -35,6 +42,7 @@ export interface Layout {
   commandBar?: boolean;
   toolsTwoColumns: boolean;
 }
+export type ToolsSlot = 0 | 1 | 2 | 3 | 4;
 export interface WorkspacePrefs { current: string; layouts: Record<string, Layout>; custom: string[] }
 
 const ESSENTIALS: Layout = {
@@ -170,6 +178,12 @@ export class PanelHost {
 
   /** Change a layout flag (control bar, task bar, tool columns) and remember it in the workspace. */
   setFlag(k: 'controlBar' | 'taskBar' | 'toolsTwoColumns' | 'swatchBar' | 'commandBar', v: boolean) { this.layout[k] = v; this.commit(); }
+  /** Tools panel place and columns. */
+  setTools(p: Partial<Pick<Layout, 'toolsAt' | 'toolsPos' | 'toolsSlot' | 'toolsColumns'>>) { Object.assign(this.layout, p); this.commit(); }
+  /** Tools panel columns (older workspaces only knew one or two). */
+  toolsColumns(): 1 | 2 | 3 { return this.layout.toolsColumns ?? (this.layout.toolsTwoColumns ? 2 : 1); }
+  /** Where the docked Tools panel sits (older workspaces: left or right edge). */
+  toolsSlot(): ToolsSlot { return this.layout.toolsSlot ?? (this.layout.toolsAt === 'right' ? 4 : 0); }
 
   // ───────────── workspaces ─────────────
   workspaces(): string[] { return [...Object.keys(BUILTIN_WORKSPACES), ...workspacePrefs().custom]; }

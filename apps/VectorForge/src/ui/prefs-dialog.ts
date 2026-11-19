@@ -141,14 +141,15 @@ function interfacePane(): HTMLElement[] {
 }
 
 function layersPanelPane(): HTMLElement[] {
-  const set = (k: keyof LayersPanelPrefs) => (v: number) => setPrefs({ layersPanel: { ...layersPanelPrefs(), [k]: v } });
+  // Only values that differ from the default are stored, so a later change of a default still reaches everyone.
+  const set = (k: keyof LayersPanelPrefs) => (v: number) => { const p: Partial<LayersPanelPrefs> = { ...(PREFS.layersPanel ?? {}) }; if (v === LAYERS_PANEL_DEFAULT[k]) delete p[k]; else p[k] = v; setPrefs({ layersPanel: Object.keys(p).length ? p : undefined }); };
   const px = (v: number) => `${v} px`;
-  const all = h('button', { class: 'btn small', onclick: () => { setPrefs({ layersPanel: { ...LAYERS_PANEL_DEFAULT } }); rows.replaceChildren(...sliders()); } }, 'Reset all');
+  const all = h('button', { class: 'btn small', onclick: () => { setPrefs({ layersPanel: undefined }); rows.replaceChildren(...sliders()); } }, 'Reset all');
   const sliders = () => [
     rowSlider('Thumbnail size', 14, 48, 1, () => layersPanelPrefs().thumb, set('thumb'), px, LAYERS_PANEL_DEFAULT.thumb),
     rowSlider('Object row height', 18, 56, 1, () => layersPanelPrefs().objectRow, set('objectRow'), px, LAYERS_PANEL_DEFAULT.objectRow),
     rowSlider('Layer row height', 18, 56, 1, () => layersPanelPrefs().layerRow, set('layerRow'), px, LAYERS_PANEL_DEFAULT.layerRow),
-    rowSlider('Tag bar width', 2, 16, 1, () => layersPanelPrefs().tagWidth, set('tagWidth'), px, LAYERS_PANEL_DEFAULT.tagWidth),
+    rowSlider('Tag bar width', 1, 16, 1, () => layersPanelPrefs().tagWidth, set('tagWidth'), px, LAYERS_PANEL_DEFAULT.tagWidth),
   ];
   const rows = h('div', { class: 'prefs-sec' }, ...sliders());
   return [h('h3', {}, 'Layers panel'), rows, h('div', { class: 'row end' }, all)];
