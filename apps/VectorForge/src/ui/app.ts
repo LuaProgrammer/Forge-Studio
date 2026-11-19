@@ -1,3 +1,6 @@
+import { HALFTONE_DEFAULT } from '../core/paint/halftone';
+import { ArtboardTool } from '../core/tools/artboard-tool';
+import { setLooks } from '../core/tools/draw';
 import { BRAND } from '../brand';
 import { keepCornerInDoc, rectCorner } from '../core/geometry/corners';
 import { loadCustomCorners } from './cornerdialog';
@@ -79,7 +82,7 @@ import { PanelHost, type BarKey, type Layout, type ToolsSlot } from './workspace
 import { Documents } from './documents';
 import { CombinedPanel } from './panels/combined';
 import { TaskBar } from './taskbar';
-import { PREFS, setPrefs } from './prefs';
+import { onPrefs, PREFS, setPrefs } from './prefs';
 import type { IconName } from './icons';
 import { applyTheme } from './theme';
 import { defaultFillStroke, swapFillStroke } from './widgets';
@@ -153,6 +156,8 @@ export class App {
     ed.options.nudge = PREFS.nudge;
     loadSnapPrefs(ed);
     Object.assign(ed.cues, PREFS.canvas ?? {});
+    setLooks(PREFS.canvas?.looks);
+    onPrefs((c) => { if (c.canvas) { setLooks(PREFS.canvas?.looks); ed.requestRender(); } });
     ed.unit = PREFS.unit ?? 'px';
     setRulersVisible(PREFS.rulers !== false);
     for (const t of [
@@ -165,7 +170,7 @@ export class App {
       new EraserTool(ed), new ScissorsTool(ed), new KnifeTool(ed),
       new ShapeBuilderTool(ed), new RadialTool(ed),
       new PaintBucketTool(ed), new TweakTool(ed), new SprayTool(ed), new CalligraphyTool(ed),
-      new GradientTool(ed), new EyedropperTool(ed), new MeasureTool(ed), new HandTool(ed), new ZoomTool(ed),
+      new GradientTool(ed), new EyedropperTool(ed), new MeasureTool(ed), new HandTool(ed), new ZoomTool(ed), new ArtboardTool(ed),
     ]) ed.register(t);
     this.canvas = new CanvasView(ed);
     this.docs = new Documents(ed);
@@ -190,7 +195,7 @@ export class App {
     this.library = new LibraryPanel(ed);
     this.panels = {
       properties: { title: 'Properties', icon: 'properties', el: props.el },
-      layers: { title: 'Layers', icon: 'layers', el: new LayersPanel(ed).el },
+      layers: { title: 'Layers', icon: 'layers', el: (() => { const lp = new LayersPanel(ed); lp.onKey = (id) => this.keys.run(id); return lp.el; })() },
       fillstroke: { title: 'Fill and Stroke', icon: 'color', el: this.fillStroke.el },
       transformalign: { title: 'Align and Distribute', icon: 'align', el: this.xfAlign.el },
       transform: { title: 'Transform', icon: 'transform', el: new TransformPanel(ed).el },
@@ -352,6 +357,11 @@ export class App {
       A('ext.traceBitmap', 'Trace Bitmap…', 'Extensions', () => { traceBitmapDialog(ed); }, () => cmd.topLevelSelection(s).some((id) => s.get(id)?.type === 'image')),
       A('ext.fillBetween', 'Fill Between Paths', 'Extensions', () => fillBetweenPaths(s), two),
       A('ext.radial', 'Radial Menu…', 'Extensions', () => radialDialog(ed)),
+      A('effect.colorHalftone', 'Color Halftone…', 'Extensions', () => {
+        // Effect › Pixelate › Color Halftone: on for the selection (Illustrator's defaults), settings in Effects.
+        for (const id of cmd.topLevelSelection(s)) { const n = s.get(id)!; s.update(id, { style: { ...n.style, halftone: { ...HALFTONE_DEFAULT, ...(n.style.halftone ?? {}), on: true } } }, true); }
+        s.emit('change'); s.commit('Color halftone'); this.openPanel('transparency');
+      }, () => cmd.topLevelSelection(s).length > 0),
       A('ext.nineSlice', '9-Slice…', 'Extensions', () => nineSlicePreview(ed, cmd.topLevelSelection(s)[0]), () => cmd.topLevelSelection(s).length === 1),
       A('view.zoomIn', 'Zoom In', 'View', () => this.canvas.zoomBy(1.25)),
       A('view.zoomOut', 'Zoom Out', 'View', () => this.canvas.zoomBy(0.8)),
@@ -382,7 +392,7 @@ export class App {
     ]);
   }
 
-  private keysChanged() { this.editor.options.nudge = PREFS.nudge; Object.assign(this.editor.cues, PREFS.canvas ?? {}); this.toolbox.render(); this.editor.requestRender(); }
+  private keysChanged() { this.editor.options.nudge = PREFS.nudge; Object.assign(this.editor.cues, PREFS.canvas ?? {}); setLooks(PREFS.canvas?.looks); this.toolbox.render(); this.editor.requestRender(); }
 
   /** Icons shown in the menus (Inkscape shows them; the Path menu leans on them). */
   private menuIcons(): Record<string, IconName> {
@@ -402,7 +412,7 @@ export class App {
       'align.left': 'alignL', 'align.hcenter': 'alignHC', 'align.right': 'alignR', 'align.top': 'alignT', 'align.vcenter': 'alignVC', 'align.bottom': 'alignB',
       'view.zoomIn': 'zoomT', 'view.outline': 'outline', 'view.guides': 'guides', 'view.snapping': 'magnet', 'view.grid': 'snapGrid', 'view.pixelSnap': 'snapPixel', 'view.pointSnap': 'snapNodes', 'view.smartGuides': 'snapSmart',
       'help.shortcuts': 'keyboard', 'file.motion': 'motion',
-      'ext.dynamicOffset': 'outset', 'ext.linkedOffset': 'link', 'ext.traceBitmap': 'image', 'ext.fillBetween': 'combine', 'ext.radial': 'radial', 'ext.nineSlice': 'slice',
+      'ext.dynamicOffset': 'outset', 'ext.linkedOffset': 'link', 'ext.traceBitmap': 'image', 'ext.fillBetween': 'combine', 'ext.radial': 'radial', 'ext.nineSlice': 'slice', 'effect.colorHalftone': 'halftone',
     };
   }
 
@@ -426,7 +436,7 @@ export class App {
       ['View', ['view.zoomIn', 'view.zoomOut', 'view.zoom100', 'view.zoomSelection', 'view.zoomDrawing', 'view.zoomPage', null,
         chk('view.outline', () => ed.outlineMode), chk('view.rulers', () => PREFS.rulers !== false), chk('view.showGrid', () => !!this.store.doc.grid?.show), chk('view.isoGrid', () => this.store.doc.grid?.type === 'iso'), chk('view.pixelGrid', () => ed.showPixelGrid), chk('view.guides', () => sn.guides), null,
         chk('view.snapping', () => sn.enabled), chk('view.smartGuides', () => sn.smart), chk('view.pointSnap', () => sn.point), chk('view.grid', () => sn.grid), chk('view.pixelSnap', () => sn.pixel)]],
-      ['Extensions', [{ label: 'Offsets', sub: ['ext.dynamicOffset', 'ext.linkedOffset'] }, null, 'ext.traceBitmap', null, { label: 'Generate from Path', sub: ['ext.fillBetween'] }, { label: 'Roblox', sub: ['ext.nineSlice', 'ext.radial'] }]],
+      ['Extensions', [{ label: 'Offsets', sub: ['ext.dynamicOffset', 'ext.linkedOffset'] }, { label: 'Pixelate', sub: ['effect.colorHalftone'] }, null, 'ext.traceBitmap', null, { label: 'Generate from Path', sub: ['ext.fillBetween'] }, { label: 'Roblox', sub: ['ext.nineSlice', 'ext.radial'] }]],
       ['Window', [
         { label: 'Workspace', sub: [...host().workspaces().map((n) => ({ label: n, run: () => host().switchWorkspace(n), check: () => host().current === n })), null,
           { label: 'Reset Workspace', run: () => host().resetWorkspace() }, { label: 'New Workspace…', run: () => host().newWorkspaceDialog() }, { label: 'Manage Workspaces…', run: () => host().manageDialog() }] },
@@ -453,6 +463,9 @@ export class App {
     this.control.onOpenPanel = (id) => this.openPanel(id);
     this.control.onDocSetup = () => this.documentSetup();
     this.control.onPrefs = () => preferencesDialog(this.keys, () => this.keysChanged());
+    this.control.keys = this.keys;
+    ed.hooks.nodeSelection = () => this.control.nodeSelectionChanged();
+    queueMicrotask(() => this.control.schedule());
     applyUIScale();
     this.toolbox = new Toolbox(ed, this.keys);
     this.toolbox.onColumns = (n) => this.host.setTools({ toolsColumns: n });
@@ -707,6 +720,7 @@ export class App {
     const s = this.store;
     s.on('tool', (id) => { this.toolLabel.textContent = TOOL_META[id as ToolId]?.name ?? ''; });
     s.on('status', (m) => { this.status.textContent = String(m ?? ''); });
+    s.on('notice', (m) => toast(String(m ?? '')));
     s.on('view', () => this.updateZoomField());
     s.on('selection', () => syncRangesSoon());
     for (const ev of ['selection', 'history', 'load'] as const) s.on(ev, () => this.commandBar.refresh());
@@ -733,6 +747,10 @@ export class App {
     this.docs.onHome = (shown) => {
       document.body.classList.toggle('vf-home', shown);
       if (shown) void this.home.show(); else this.home.hide();
+      // Every document closed: remember it at once (in the session, and in the settings for builds without app
+      // storage), so the next start is Home again and no new document turns up.
+      if (shown && !this.docs.count) { setPrefs({ allClosed: true }); this.autosave(); }
+      else if (!shown && PREFS.allClosed) setPrefs({ allClosed: false });
       document.title = shown ? `Home — ${BRAND.name}` : `${s.doc.name} — ${BRAND.name}`;
       if (!shown) requestAnimationFrame(() => { window.dispatchEvent(new Event('resize')); this.editor.requestRender(); });
     };
@@ -763,7 +781,8 @@ export class App {
       this.untitled = session.docs.length + 1;
     } else {
       const saved = await loadAutosave().catch(() => null);
-      if (saved) this.docs.open(saved);
+      if (PREFS.allClosed) { this.store.load(this.blankDoc()); this.docs.showHome(); }
+      else if (saved) this.docs.open(saved);
       else if (PREFS.template) { this.untitled = 1; this.docs.open(this.blankDoc()); }
       else { this.docs.open(createDocument('Untitled-1')); this.untitled = 2; this.seedDocument(); }
     }

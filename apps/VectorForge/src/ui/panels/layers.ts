@@ -51,6 +51,8 @@ export class LayersPanel {
   private hoverId: string | null = null;
   private drag: Drag | null = null;
   private thumbs = new Map<string, { key: string; url: string }>();
+  /** Runs an app command (set by the app). */
+  onKey: (id: string) => void = () => {};
   private pending: { id: string; el: HTMLElement }[] = [];
   private thumbQueued = false;
 
@@ -89,15 +91,37 @@ export class LayersPanel {
     this.list.addEventListener('dragleave', (e) => { if (e.target === this.list) this.list.classList.remove('end-hot', 'start-hot'); });
     this.list.addEventListener('contextmenu', (e) => { e.preventDefault(); this.menu(null, e.clientX, e.clientY); });
     this.list.addEventListener('click', (e) => { if (e.target === this.list) { this.picked.clear(); this.render(); } });
-    // F2 over the panel renames the row under the pointer (before the F2 tool shortcut gets it).
+    // SurfacePaint: with the pointer over the panel, keys work on the panel first (before the canvas shortcuts get
+    // them): F2 or Enter renames the row under the pointer, ↑ / ↓ select the row above / below (Shift adds to the
+    // selection), Page Up / Page Down raise or lower the selection one step, H shows / hides and L locks / unlocks
+    // the row under the pointer, Delete deletes the selection.
     window.addEventListener('keydown', (e) => {
-      if (e.key !== 'F2' || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || !this.hovering || !this.el.isConnected) return;
+      if (!this.hovering || !this.el.isConnected || this.renaming || e.ctrlKey || e.metaKey || e.altKey) return;
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
-      const id = this.renameTarget();
-      if (!id) return;
-      e.preventDefault(); e.stopImmediatePropagation();
-      this.rename(id);
+      const s = this.s;
+      const eat = () => { e.preventDefault(); e.stopImmediatePropagation(); };
+      if ((e.key === 'F2' || e.key === 'Enter') && !e.shiftKey) { const id = this.renameTarget(); if (id) { eat(); this.rename(id); } return; }
+      if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+        const order = Array.from(this.list.querySelectorAll<HTMLElement>('.layer-row.is-object:not(.inert)')).map((r) => r.dataset.id!);
+        if (!order.length) return;
+        eat();
+        const cur = s.selection.length ? order.indexOf(s.selection[e.key === 'ArrowUp' ? 0 : s.selection.length - 1]) : -1;
+        const next = order[Math.max(0, Math.min(order.length - 1, cur < 0 ? 0 : cur + (e.key === 'ArrowUp' ? -1 : 1)))];
+        s.setSelection(e.shiftKey ? [...new Set([...s.selection, next])] : [next]);
+        this.list.querySelector<HTMLElement>(`.layer-row[data-id="${CSS.escape(next)}"]`)?.scrollIntoView({ block: 'nearest' });
+        return;
+      }
+      if ((e.key === 'PageUp' || e.key === 'PageDown') && s.selection.length) { eat(); this.onKey(e.key === 'PageUp' ? 'object.raise' : 'object.lower'); return; }
+      const k = e.key.toLowerCase();
+      if ((k === 'h' || k === 'l') && !e.shiftKey && this.hoverId && s.get(this.hoverId)) {
+        eat();
+        const n = s.get(this.hoverId)!;
+        if (k === 'h') { s.update(n.id, { visible: !n.visible }); s.commit(n.visible ? 'Hide' : 'Show'); }
+        else { s.update(n.id, { locked: !n.locked }); s.commit(n.locked ? 'Lock' : 'Unlock'); }
+        return;
+      }
+      if ((e.key === 'Delete' || e.key === 'Backspace') && (this.picked.size || s.selection.length)) { eat(); if (this.picked.size) this.deletePicked(); else this.onKey('edit.delete'); }
     }, true);
 
     let queued = false;

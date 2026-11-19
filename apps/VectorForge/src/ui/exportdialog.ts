@@ -16,6 +16,7 @@ import { fromUnit, toUnit, UNIT_LIST, type Unit } from '../core/units';
 import { safeName } from '../io/download';
 import { baseName, canPickFolders, defaultFolder, dirName, fileExists, joinPath, pickFolder, pickSavePath, writeFilePath, writeInto, type Folder } from '../io/files';
 import { native } from './titlebar';
+import { allArtboards, artboardById, artboardOf } from '../core/artboards';
 import { askText, askYesNo, modal } from './dialogs';
 import { h, svgIcon, toast } from './dom';
 import { ICONS } from './icons';
@@ -50,7 +51,7 @@ const BUILTIN: { name: string; rows: ExportRow[]; bleed?: boolean; bgAlpha?: num
   { name: 'SVG', rows: [{ suffix: '', format: 'plainsvg', dpi: 96 }] },
 ];
 
-type Area = 'document' | 'page' | 'selection' | 'custom';
+type Area = 'document' | 'page' | 'artboard' | 'selection' | 'custom';
 let lastTab: 'single' | 'batch' = 'single';
 let lastDir: Folder | null = null;
 
@@ -65,7 +66,9 @@ export function exportDialog(ed: Editor) {
   let tab = lastTab;
   let area: Area = sel.length ? 'selection' : 'page';
   let custom: Rect = { ...(selectionBounds(s, sel) ?? { x: 0, y: 0, w: doc.width, h: doc.height }) };
-  let batchOf: 'selection' | 'layers' = sel.length ? 'selection' : 'layers';
+  let batchOf: 'selection' | 'layers' | 'artboards' = sel.length ? 'selection' : (doc.artboards?.length ? 'artboards' : 'layers');
+  // The artboard for Area › Artboard: the one most of the view is on.
+  let abId = artboardOf(doc, ed.viewport.visibleWorld()).id;
   const ticked = new Set<string>();
   let preview = true;
   let dir: Folder | null = lastDir;
@@ -74,7 +77,8 @@ export function exportDialog(ed: Editor) {
   const remember = () => setPrefs({ exportLast: { ...st } as never });
 
   const drawingBounds = () => selectionBounds(s, s.doc.root.flatMap((id) => (s.get(id)?.type === 'layer' ? (s.get(id) as { children: string[] }).children : [id]))) ?? { x: 0, y: 0, w: doc.width, h: doc.height };
-  const areaRect = (): Rect | null => area === 'page' ? { x: 0, y: 0, w: doc.width, h: doc.height } : area === 'document' ? drawingBounds() : area === 'selection' ? selectionBounds(s, sel) : custom;
+  const abRect = (): Rect => { const a = artboardById(doc, abId) ?? allArtboards(doc)[0]; return { x: a.x, y: a.y, w: a.w, h: a.h }; };
+  const areaRect = (): Rect | null => area === 'page' ? { x: 0, y: 0, w: doc.width, h: doc.height } : area === 'artboard' ? abRect() : area === 'document' ? drawingBounds() : area === 'selection' ? selectionBounds(s, sel) : custom;
   const row0 = () => st.rows[0];
 
   const body = h('div', { class: 'xp2' });
@@ -168,8 +172,15 @@ export function exportDialog(ed: Editor) {
     if (tab === 'single') {
       const r = areaRect();
       const k = row0().dpi / 96;
-      if (!single) single = joinPath(native() ? dir?.path ?? '' : '', `${safeName(sel.length === 1 && area === 'selection' ? s.get(sel[0])!.name : doc.name)}.${EXT[row0().format]}`);
-      parts.push(seg(area, [['document', 'Document'], ['page', 'Page'], ['selection', 'Selection', !sel.length], ['custom', 'Custom']], (v) => { if (v === 'custom' && r) custom = { ...r }; area = v; }));
+      if (!single) single = joinPath(native() ? dir?.path ?? '' : '', `${safeName(sel.length === 1 && area === 'selection' ? s.get(sel[0])!.name : area === 'artboard' ? (artboardById(doc, abId)?.name ?? doc.name) : doc.name)}.${EXT[row0().format]}`);
+      parts.push(seg(area, [['document', 'Document'], ['page', 'Page'], ['artboard', 'Artboard'], ['selection', 'Selection', !sel.length], ['custom', 'Custom']], (v) => { if (v === 'custom' && r) custom = { ...r }; area = v; }));
+      if (area === 'artboard') {
+        const abs = allArtboards(doc);
+        const pick = h('select', { class: 'xp-abpick' }, ...abs.map((a, i) => h('option', { value: a.id }, `${String(i + 1).padStart(2, '0')} - ${a.name}  (${Math.round(a.w)} × ${Math.round(a.h)})`)));
+        pick.value = abId;
+        pick.onchange = () => { abId = pick.value; const a = artboardById(doc, abId); if (a && !single.includes('/') && !single.includes('\\')) single = ''; draw(); };
+        parts.push(h('div', { class: 'xp-row' }, h('span', { class: 'xp-dim' }, 'Artboard'), pick));
+      }
       if (r) {
         const co = (label: string, v: number, set: (x: number) => void) => h('label', { class: 'xp-co' }, h('span', {}, label), numIn(U(v), (x) => { custom = { ...(areaRect() ?? custom) }; area = 'custom'; set(fromUnit(x, st.unit)); }, { step: 0.1 }));
         parts.push(h('div', { class: 'xp-grid' },
@@ -200,13 +211,13 @@ export function exportDialog(ed: Editor) {
       parts.push(h('div', { class: 'xp-filerow' }, name, browse, fmtSel(row0()), gear(row0())),
         h('button', { class: 'btn primary xp-go', onclick: () => void busy('Exporting', runSingle) }, 'Export'));
     } else {
-      parts.push(seg(batchOf, [['selection', 'Selection', !sel.length], ['layers', 'Layers'], ['layers', 'Pages', true]], (v) => { batchOf = v; ticked.clear(); }));
+      parts.push(seg(batchOf, [['selection', 'Selection', !sel.length], ['layers', 'Layers'], ['artboards', 'Artboards']], (v) => { batchOf = v; ticked.clear(); }));
       const items = batchItems();
       if (!ticked.size) items.forEach((x) => ticked.add(x.id));
       parts.push(h('div', { class: 'xp-items' }, ...items.map((x) => {
         const on = ticked.has(x.id);
         const card = h('button', { class: `xp-item${on ? ' on' : ''}`, title: x.name },
-          preview ? img(x.ids) : h('span', { class: 'xp-noprev' }), h('i', { class: 'xp-tick' }, on ? svgIcon(ICONS.check, 10) : null), h('span', { class: 'xp-iname' }, x.name));
+          preview ? h('span', { class: 'xp-thumbbox' }, img(x.region ? undefined : x.ids, x.region)) : h('span', { class: 'xp-noprev' }), h('i', { class: 'xp-tick' }, on ? svgIcon(ICONS.check, 10) : null), h('span', { class: 'xp-iname' }, x.name));
         card.onclick = () => { if (on) ticked.delete(x.id); else ticked.add(x.id); draw(); };
         return card;
       }), ...(items.length ? [] : [h('p', { class: 'hint' }, batchOf === 'layers' ? 'No layer has anything in it.' : 'Nothing selected.')])));
@@ -237,9 +248,10 @@ export function exportDialog(ed: Editor) {
     body.replaceChildren(...parts);
   };
 
-  const batchItems = (): { id: string; name: string; ids: string[] }[] => {
+  const batchItems = (): { id: string; name: string; ids: string[]; region?: Rect }[] => {
     if (batchOf === 'selection') return sel.map((id) => ({ id, name: s.get(id)!.name, ids: [id] }));
-    const out: { id: string; name: string; ids: string[] }[] = [];
+    if (batchOf === 'artboards') return allArtboards(doc).map((a) => ({ id: a.id, name: a.name, ids: [], region: { x: a.x, y: a.y, w: a.w, h: a.h } }));
+    const out: { id: string; name: string; ids: string[]; region?: Rect }[] = [];
     const walk = (list: string[]) => { for (const id of [...list].reverse()) { const L = s.get(id); if (L?.type !== 'layer') continue; if (L.children.length && L.visible) out.push({ id, name: L.name, ids: L.children.filter((c) => s.get(c)?.type !== 'layer') }); walk(L.children); } };
     walk(s.doc.root);
     return out.filter((x) => x.ids.length);
@@ -281,7 +293,7 @@ export function exportDialog(ed: Editor) {
     for (const it of items) for (const r of st.rows) {
       const file = `${st.prefix}${safeName(it.name)}${r.suffix}.${EXT[r.format]}`;
       if (!st.overwrite && target && await fileExists(target, file)) { skipped++; continue; }
-      const data = await render(it.ids, undefined, r);
+      const data = await render(it.region ? undefined : it.ids, it.region, r);
       if (data) { await writeInto(target, file, data, MIME[r.format]); n++; }
     }
     toast(`Exported ${n} file${n === 1 ? '' : 's'}${target ? ` to ${target.path}` : ''}${skipped ? ` · ${skipped} skipped (already there)` : ''}`);

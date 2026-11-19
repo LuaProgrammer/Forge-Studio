@@ -3,7 +3,7 @@ import type { Editor } from '../editor';
 import type { CornerStyle, PathNode, RectNode, StarNode, SubPath } from '../model/types';
 import { allCornerStyles, cornerInfo, cornerName, keepCornerInDoc, rectCorner } from '../geometry/corners';
 import { anchor } from '../geometry/path';
-import { COLORS } from './draw';
+import { COLORS, LOOKS, paintGlyph } from './draw';
 
 /**
  * Illustrator Live Corner widgets: a small circle inside every corner of the selected shape.
@@ -23,7 +23,75 @@ export interface Widget {
   scale: number;    // local → world length factor
 }
 
-const MIN_OFFSET = 16; // screen px from the corner when not rounded
+const MIN_OFFSET = 16;
+
+/**
+ * Illustrator's selected corners: click a corner widget to select it (it turns solid), click another to move the
+ * selection there, Shift+click to add or remove one. Dragging a selected widget rounds all selected corners by the
+ * same amount from where each one is now (they don't all become the same radius). With none selected, dragging any
+ * widget rounds every corner of the shape to the same radius, as before.
+ */
+export const cornerSel = new Set<string>();
+export const wkey = (w: Pick<Widget, 'node' | 'sub' | 'i'>) => `${w.node}|${w.sub}|${w.i}`;
+export interface CornerDrag { w: Widget; targets: Widget[]; r0: number[]; relative: boolean; r: number; moved: boolean; selectOnClick: boolean }
+
+/** A press on widget `cw` (all = every widget on screen): what the drag will change. */
+export function cornerPress(cw: Widget, all: Widget[], shift: boolean): CornerDrag | null {
+  const k = wkey(cw);
+  const picked = () => all.filter((w) => cornerSel.has(wkey(w)));
+  if (shift) {
+    if (cornerSel.has(k)) { cornerSel.delete(k); return null; }
+    cornerSel.add(k);
+    const t = picked();
+    return { w: cw, targets: t, r0: t.map((w) => w.r), relative: true, r: cw.r, moved: false, selectOnClick: false };
+  }
+  if (cornerSel.has(k)) { const t = picked(); return { w: cw, targets: t, r0: t.map((w) => w.r), relative: t.length > 1, r: cw.r, moved: false, selectOnClick: true }; }
+  if (cornerSel.size) { cornerSel.clear(); cornerSel.add(k); return { w: cw, targets: [cw], r0: [cw.r], relative: false, r: cw.r, moved: false, selectOnClick: false }; }
+  return { w: cw, targets: all, r0: all.map((w) => w.r), relative: false, r: cw.r, moved: false, selectOnClick: true };
+}
+
+/** Follow the pointer: the dragged corner's radius, and the others by the same change (or the same radius). */
+export function cornerDragTo(ed: Editor, d: CornerDrag, world: Vec, round: boolean) {
+  d.moved = true;
+  d.r = radiusFromPointer(d.w, world);
+  if (round) d.r = Math.round(d.r);
+  if (!d.relative) { setCornerRadius(ed, d.targets, d.r); return; }
+  const delta = d.r - d.w.r;
+  setCornerRadii(ed, d.targets, d.targets.map((w, i) => Math.max(0, Math.min(w.maxR, d.r0[i] + delta))));
+}
+
+/** Let go: a click that didn't drag selects just that corner. */
+export function cornerRelease(d: CornerDrag) {
+  if (d.moved || !d.selectOnClick) return;
+  cornerSel.clear(); cornerSel.add(wkey(d.w));
+}
+
+/** The corners a double-click or Ctrl+click works on: the selected ones, else every one. */
+export function cornerTargets(all: Widget[], cw: Widget, onlyThis: boolean) {
+  if (onlyThis) return [cw];
+  const t = all.filter((w) => cornerSel.has(wkey(w)));
+  return t.length ? t : all;
+}
+
+/** Each corner its own radius (local units), same order as `targets`. */
+export function setCornerRadii(ed: Editor, targets: Widget[], rs: number[]) {
+  const s = ed.store;
+  targets.forEach((w, i) => {
+    const n = s.get(w.node);
+    if (!n) return;
+    const r = rs[i];
+    if (n.type === 'rect') { const radius = [...n.radius] as RectNode['radius']; radius[w.i] = r; s.update(w.node, { radius } as Partial<RectNode>, true); }
+    else if (n.type === 'star') s.update(w.node, { corner: r } as Partial<StarNode>, true);
+    else if (n.type === 'path') {
+      const p = n as PathNode;
+      p.d = p.d.map((sp) => ({ closed: sp.closed, nodes: sp.nodes.map((a) => ({ ...a })) }));
+      const a = p.d[w.sub]?.nodes[w.i]; if (!a) return;
+      if (r > 0) a.r = r; else delete a.r;
+      s.changed(w.node);
+    }
+  });
+  s.emit('change');
+} // screen px from the corner when not rounded
 
 function rectAnchors(n: RectNode): SubPath {
   const pts = [anchor(0, 0), anchor(n.w, 0), anchor(n.w, n.h), anchor(0, n.h)];
@@ -153,13 +221,20 @@ export function drawWidgets(ed: Editor, ctx: CanvasRenderingContext2D, widgets: 
   const k = ed.dpr;
   for (const w of widgets) {
     const p = ed.viewport.toScreen(w.world);
+    const picked = cornerSel.has(wkey(w));
+    if (LOOKS.corner.mode !== 'default' || LOOKS.corner.outline || LOOKS.corner.shadow || LOOKS.corner.size !== 1) {
+      paintGlyph(ctx, { x: p.x * k, y: p.y * k }, 0, 'corner', k, (q, s) => { q.arc(0, 0, (picked ? 4.2 : 3.6) * s, 0, Math.PI * 2); if (!picked) { q.moveTo(1.4 * s, 0); q.arc(0, 0, 1.4 * s, 0, Math.PI * 2, true); } }, { fill: w === active || picked ? COLORS.accent : '#ffffff', stroke: COLORS.accent, strokeWidth: 1 });
+      continue;
+    }
     ctx.beginPath();
-    ctx.arc(p.x * k, p.y * k, 3.6 * k, 0, Math.PI * 2);
-    ctx.fillStyle = w === active ? COLORS.accent : '#ffffff';
+    ctx.arc(p.x * k, p.y * k, (picked ? 4.2 : 3.6) * k, 0, Math.PI * 2);
+    ctx.fillStyle = w === active || picked ? COLORS.accent : '#ffffff';
     ctx.fill();
-    ctx.strokeStyle = COLORS.accent;
+    ctx.strokeStyle = picked ? '#ffffff' : COLORS.accent;
     ctx.lineWidth = k;
     ctx.stroke();
+    // A selected corner is a solid dot (no center dot), like Illustrator's.
+    if (picked) continue;
     ctx.beginPath();
     ctx.arc(p.x * k, p.y * k, 1.4 * k, 0, Math.PI * 2);
     ctx.fillStyle = w === active ? '#ffffff' : COLORS.accent;

@@ -125,7 +125,7 @@ await key('z', ['Control']);
 await W(() => document.querySelector('.tb-more').click());
 await W(() => [...document.querySelectorAll('.ctx-menu .menu-item')].find((b) => b.textContent === 'Two rows').click());
 await wait();
-check('Task bar two rows', (await W(() => document.querySelector('.tb-items').style.gridTemplateColumns)) === 'repeat(6, 30px)');
+check('Task bar two rows', (await W(() => document.querySelector('.tb-items').style.gridTemplateColumns)) === 'repeat(14, 30px)');
 
 // ── Inkscape path operations ──
 await key('a', ['Control']);

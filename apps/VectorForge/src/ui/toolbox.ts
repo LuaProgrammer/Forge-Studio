@@ -57,6 +57,7 @@ export const TOOL_META: Record<ToolId, ToolMeta> = {
   measure: { id: 'measure', name: 'Measure', icon: 'measure' },
   hand: { id: 'hand', name: 'Hand', icon: 'hand' },
   zoom: { id: 'zoom', name: 'Zoom', icon: 'zoomT' },
+  artboard: { id: 'artboard', name: 'Artboard', icon: 'artboard' },
 };
 
 /** Default buttons, top to bottom; the first tool of each is the one shown. */
@@ -65,7 +66,7 @@ export const TOOL_GROUPS: ToolId[][] = [
   ['pen', 'addAnchor', 'deleteAnchor', 'convertAnchor', 'curvature'], ['pencil', 'calligraphy'],
   ['line', 'arc', 'spiral'], ['rect', 'roundrect', 'ellipse', 'polygon', 'star'], ['text'],
   ['rotate', 'reflect'], ['scale', 'shear'], ['eraser', 'scissors', 'knife'],
-  ['tweak', 'spray'], ['builder'], ['gradient', 'bucket'], ['eyedropper', 'measure'], ['hand', 'zoom'],
+  ['tweak', 'spray'], ['builder'], ['gradient', 'bucket'], ['eyedropper', 'measure'], ['artboard'], ['hand', 'zoom'],
 ];
 
 /** Collapsed, Expanded, Extended. */

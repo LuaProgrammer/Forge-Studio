@@ -10,6 +10,11 @@ import { resizeSelection, selectionSize } from './controlbar';
 import { translateWorld } from '../core/commands';
 import { deg360, fromUnit, toUnit, type Unit } from '../core/units';
 import { PREFS, setPrefs, type TaskbarPrefs } from './prefs';
+import { contextMenu } from './ctxmenu';
+import type { VNode } from '../core/model/types';
+import { editorPaintHost } from './components/painthost';
+import { openColorPopup } from './components/colorpopup';
+import { paintPreview } from '../core/renderer/paint';
 
 /** Everything that can be pinned on the task bar: an action id and its icon. */
 export const TASK_ITEMS: { id: string; icon: IconName; short?: string }[] = [
@@ -27,9 +32,20 @@ export const TASK_ITEMS: { id: string; icon: IconName; short?: string }[] = [
   { id: 'align.left', icon: 'alignL' }, { id: 'align.hcenter', icon: 'alignHC' }, { id: 'align.right', icon: 'alignR' },
   { id: 'align.top', icon: 'alignT' }, { id: 'align.vcenter', icon: 'alignVC' }, { id: 'align.bottom', icon: 'alignB' },
 ];
-export const TASK_DEFAULT = ['path.union', 'path.difference', 'path.intersection', 'path.exclusion', 'path.division', 'path.combine', 'path.breakApart', 'object.group', 'edit.duplicate', 'object.lock'];
+/** Property fields that are on the bar out of the box (fill, stroke, opacity and the corners live here, not up top). */
+export const TASK_PROPS = ['prop:fill', 'prop:strokeColor', 'prop:opacity', 'prop:stroke', 'prop:corners'];
+export const TASK_DEFAULT = ['path.union', 'path.difference', 'path.intersection', 'path.exclusion', 'path.division', 'path.combine', 'path.breakApart', 'object.group', 'edit.duplicate', 'object.lock', ...TASK_PROPS];
 
-const prefs = (): TaskbarPrefs => ({ items: TASK_DEFAULT, rows: 1, offset: null, ...(PREFS.taskbar ?? {}) });
+const prefs = (): TaskbarPrefs => {
+  const p: TaskbarPrefs = { items: TASK_DEFAULT, rows: 2, offset: null, ...(PREFS.taskbar ?? {}) };
+  // A bar saved before the property fields existed gets them once (the user can unpin them again).
+  if (PREFS.taskbar && !PREFS.taskbar.v2) {
+    const items = [...p.items, ...TASK_PROPS.filter((id) => !p.items.includes(id))];
+    setPrefs({ taskbar: { ...p, items, rows: 2, cells: undefined, v2: true } });
+    return { ...p, items, rows: 2, cells: undefined, v2: true };
+  }
+  return p;
+};
 
 /**
  * Contextual task bar (Illustrator / Photoshop): floats just under the selection with the commands you pinned.
@@ -56,8 +72,8 @@ export class TaskBar {
   /** Menu icons by command (set by the app), so any command can be pinned. */
   icons: Record<string, IconName> = {};
   private iconOf(id: string): IconName { return TASK_ITEMS.find((x) => x.id === id)?.icon ?? PROP_ITEMS.find((x) => x.id === id)?.icon ?? this.icons[id] ?? 'select'; }
-  /** Cells an item takes across: property fields are three wide. */
-  private span(id: string) { return id.startsWith('prop:') ? 3 : 1; }
+  /** Cells an item takes across: color swatches one, the four corner boxes eight, other property fields three. */
+  private span(id: string) { return id === 'prop:fill' || id === 'prop:strokeColor' ? 1 : id === 'prop:corners' ? 8 : id.startsWith('prop:') ? 3 : 1; }
   private valid(id: string) { return id.startsWith('prop:') ? PROP_ITEMS.some((x) => x.id === id) : this.keys.actions.has(id); }
 
   /** Editing the layout: drag icons to any cell, like a phone's home screen. */
@@ -114,6 +130,7 @@ export class TaskBar {
       const c = cells.get(b.dataset.id!)!;
       b.style.gridColumn = `${c[0] + 1 + pad} / span ${this.span(b.dataset.id!)}`; b.style.gridRow = String(c[1] + 1 + pad);
       if (this.editing) b.onpointerdown = (e) => this.moveIcon(e, b, grid, cells, pad);
+      if (b.dataset.id !== 'more') b.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); this.itemMenu(b.dataset.id!, e.clientX, e.clientY); });
       grid.append(b);
     }
     this.el.classList.toggle('editing', this.editing);
@@ -134,33 +151,47 @@ export class TaskBar {
     this.build(); this.place();
   }
 
-  /** Drag one icon to a cell; dropping on another icon swaps them. Saved as cells, so any shape works. */
+  /**
+   * Drag one item to a cell. The cells it would cover (a property field covers several) light up together, measured
+   * from the item's own left edge, not from the pointer, so a wide field lands where it is drawn. Whatever it covers
+   * swaps into its old place. Dragged out of the bar, it is taken off (the bar shows it in red first).
+   */
   private moveIcon(e: PointerEvent, b: HTMLElement, grid: HTMLElement, cells: Map<string, [number, number]>, pad: number) {
     if (e.button !== 0) return;
     e.preventDefault();
-    const id = b.dataset.id!, x0 = e.clientX, y0 = e.clientY;
+    const id = b.dataset.id!, x0 = e.clientX, y0 = e.clientY, r0 = b.getBoundingClientRect();
+    const w = this.span(id);
     b.setPointerCapture(e.pointerId);
     b.classList.add('lifted');
-    const cellAt = (x: number, y: number): [number, number] => {
+    const slots = [...grid.querySelectorAll<HTMLElement>('.tb-slot')];
+    const cols = Math.max(...slots.map((sl) => +sl.style.gridColumn)), rows = Math.max(...slots.map((sl) => +sl.style.gridRow));
+    const cellAt = (ev: PointerEvent): [number, number] => {
       const r = grid.getBoundingClientRect();
-      return [Math.floor((x - r.left) / 32) - pad, Math.floor((y - r.top) / 30) - pad];
+      const left = r0.left + ev.clientX - x0, top = r0.top + ev.clientY - y0;
+      return [Math.round((left - r.left) / 32) - pad, Math.round((top - r.top) / 30) - pad];
     };
-    let hot: HTMLElement | null = null;
+    const outside = (ev: PointerEvent) => { const r = this.el.getBoundingClientRect(); return ev.clientX < r.left - 24 || ev.clientX > r.right + 24 || ev.clientY < r.top - 24 || ev.clientY > r.bottom + 24; };
+    const fits = (cx: number, cy: number) => cx + pad >= 0 && cy + pad >= 0 && cx + pad + w <= cols && cy + pad < rows;
     b.onpointermove = (ev) => {
       b.style.transform = `translate(${ev.clientX - x0}px, ${ev.clientY - y0}px)`;
-      const [cx, cy] = cellAt(ev.clientX, ev.clientY);
-      hot?.classList.remove('hot');
-      hot = [...grid.querySelectorAll<HTMLElement>('.tb-slot')].find((sl) => +sl.style.gridColumn - 1 - pad === cx && +sl.style.gridRow - 1 - pad === cy) ?? null;
-      hot?.classList.add('hot');
+      const [cx, cy] = cellAt(ev);
+      const out = outside(ev);
+      this.el.classList.toggle('removing', out);
+      for (const sl of slots) {
+        const sx = +sl.style.gridColumn - 1 - pad, sy = +sl.style.gridRow - 1 - pad;
+        const on = !out && sy === cy && sx >= cx && sx < cx + w;
+        sl.classList.toggle('hot', on && fits(cx, cy));
+        sl.classList.toggle('bad', on && !fits(cx, cy));
+      }
     };
     b.onpointerup = (ev) => {
       b.onpointermove = b.onpointerup = null;
       b.classList.remove('lifted'); b.style.transform = '';
-      const [cx, cy] = cellAt(ev.clientX, ev.clientY);
+      this.el.classList.remove('removing');
+      if (outside(ev)) { this.removeItem(id); return; }
+      const [cx, cy] = cellAt(ev);
       const from = cells.get(id)!;
-      if (cx === from[0] && cy === from[1]) { this.build(); return; }
-      // Whatever the dropped item now covers swaps into its old place (layout() sorts out any leftover overlap).
-      const w = this.span(id);
+      if ((cx === from[0] && cy === from[1]) || !fits(cx, cy)) { this.build(); return; }
       for (const [k, c] of [...cells]) if (k !== id && c[1] === cy && c[0] < cx + w && cx < c[0] + this.span(k)) cells.set(k, [from[0], from[1]]);
       cells.set(id, [cx, cy]);
       const mx = Math.min(...[...cells.values()].map((c) => c[0])), my = Math.min(...[...cells.values()].map((c) => c[1]));
@@ -170,6 +201,25 @@ export class TaskBar {
       this.build(); this.place();
     };
   }
+
+  /** Take an item off the bar. */
+  removeItem(id: string) {
+    if (id === 'more') return;
+    const p = prefs();
+    const cells = { ...(p.cells ?? {}) };
+    delete cells[id];
+    setPrefs({ taskbar: { ...p, items: p.items.filter((x) => x !== id), cells: p.cells ? cells : undefined } });
+    this.build(); this.place();
+  }
+
+  /** Right-click an item: take it off the bar, or arrange. */
+  private itemMenu(id: string, x: number, y: number) {
+    contextMenu(x, y, [{ head: this.label(id) },
+      { label: 'Remove from the bar', icon: 'close', run: () => this.removeItem(id) },
+      { label: this.editing ? 'Done arranging' : 'Arrange icons', icon: 'grid', run: () => this.setEditing(!this.editing) },
+      { label: 'Pin items…', icon: 'pin', run: () => this.customize() }]);
+  }
+
 
   private refreshEnabled() {
     this.el.querySelectorAll<HTMLButtonElement>('.tb-item').forEach((b) => {
@@ -187,33 +237,41 @@ export class TaskBar {
     if (!show || !b) return;
     const p = prefs();
     const W = this.host.clientWidth, H = this.host.clientHeight;
+    // Following the selection: when it's entirely out of view there is nothing to follow, so the bar goes away.
+    if (!p.offset && !this.editing) {
+      const vp0 = this.ed.viewport, q = [[b.x, b.y], [b.x + b.w, b.y], [b.x + b.w, b.y + b.h], [b.x, b.y + b.h]].map(([px, py]) => vp0.toScreen({ x: px, y: py }));
+      const off = Math.max(...q.map((v) => v.x)) < 0 || Math.min(...q.map((v) => v.x)) > W || Math.max(...q.map((v) => v.y)) < 0 || Math.min(...q.map((v) => v.y)) > H;
+      if (off) { this.el.hidden = true; return; }
+    }
     const w = this.el.offsetWidth, hh = this.el.offsetHeight;
     let x: number, y: number;
     if (p.offset) { x = p.offset.x; y = p.offset.y; }
     else {
-      // Illustrator: right under the selection (above it when there's no room), plus any distance you dragged it.
-      const vp = ed.viewport, pad = p.pad ?? { x: 0, y: 0 };
-      const a = vp.toScreen({ x: b.x, y: b.y }), c = vp.toScreen({ x: b.x + b.w, y: b.y + b.h });
-      x = (a.x + c.x) / 2 - w / 2 + pad.x;
-      y = c.y + 46 + pad.y;
-      if (y + hh > H - 8) y = a.y - hh - 14 - pad.y;
+      // Illustrator: right under the selection, plus any distance you dragged it. It only stops at the edge of the
+      // canvas when the selection's bottom is out of view (it never jumps above the object).
+      const vp = ed.viewport, pad = clampPad(p.pad);
+      // The selection's corners on screen (the view may be turned), so "under it" is under its lowest point.
+      const cs = [[b.x, b.y], [b.x + b.w, b.y], [b.x + b.w, b.y + b.h], [b.x, b.y + b.h]].map(([px, py]) => vp.toScreen({ x: px, y: py }));
+      const left = Math.min(...cs.map((q) => q.x)), right = Math.max(...cs.map((q) => q.x)), bottom = Math.max(...cs.map((q) => q.y));
+      x = (left + right) / 2 - w / 2 + pad.x;
+      y = bottom + 40 + pad.y;
     }
     x = Math.max(6, Math.min(W - w - 6, x));
     y = Math.max(24, Math.min(H - hh - 6, y));
     this.el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
     this.refreshEnabled();
-    this.el.querySelectorAll<HTMLInputElement & { _sync?: () => void }>('.tb-prop input').forEach((i) => i._sync?.());
+    this.el.querySelectorAll<HTMLInputElement & { _sync?: () => void }>('.tb-prop input, .tb-prop .tb-color').forEach((i) => i._sync?.());
   }
 
   /** Drag the grip: pinned, it moves the spot; following the selection, it changes the distance from the object. */
   private drag(e: PointerEvent) {
     e.preventDefault();
     const p0 = prefs(), px = e.clientX, py = e.clientY;
-    const off0 = p0.offset, pad0 = p0.pad ?? { x: 0, y: 0 };
+    const off0 = p0.offset, pad0 = clampPad(p0.pad);
     const mv = (ev: PointerEvent) => {
       const dx = ev.clientX - px, dy = ev.clientY - py;
       if (off0) setPrefs({ taskbar: { ...prefs(), offset: { x: off0.x + dx, y: off0.y + dy } } });
-      else setPrefs({ taskbar: { ...prefs(), pad: { x: pad0.x + dx, y: pad0.y + dy } } });
+      else setPrefs({ taskbar: { ...prefs(), pad: clampPad({ x: pad0.x + dx, y: pad0.y + dy }) } });
       this.place();
     };
     const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); };
@@ -241,7 +299,7 @@ export class TaskBar {
       h('div', { class: 'menu-sep' }),
       item('Pin in place', () => this.pinHere(!p.offset), !!p.offset),
       item('Reset bar position', () => { setPrefs({ taskbar: { ...p, offset: null, pad: undefined } }); this.place(); }),
-      item('Reset items', () => { setPrefs({ taskbar: { ...p, items: [...TASK_DEFAULT], cells: undefined } }); this.build(); this.place(); }),
+      item('Reset items', () => { setPrefs({ taskbar: { ...p, items: [...TASK_DEFAULT], rows: 2, cells: undefined, v2: true } }); this.build(); this.place(); }),
       h('div', { class: 'menu-sep' }),
       item('Hide bar', () => this.onHide()));
     document.body.append(m);
@@ -258,8 +316,56 @@ export class TaskBar {
     commandChooser('Contextual Task Bar', this.keys, this.icons, prefs().items, (ids) => { setPrefs({ taskbar: { ...prefs(), items: ids } }); this.build(); this.place(); }, true);
   }
 
-  /** A live property field (X, Y, W, H, rotation, opacity, stroke width) for the selection. */
+  /** A color swatch for the selection's fill or stroke: click it for the color selector (live while you pick). */
+  private colorField(id: string): HTMLElement {
+    const which = id === 'prop:fill' ? 'fill' : 'stroke';
+    const host = editorPaintHost(this.ed, which);
+    const chip = h('i');
+    const b = h('button', { class: `ci-sw tb-color ${which}`, title: `${which === 'fill' ? 'Fill' : 'Stroke'} color — click for the color selector` }, chip);
+    const sync = () => {
+      const p = host.get();
+      chip.style.background = p.type === 'none' ? '' : paintPreview(p.type === 'solid' ? { ...p, alpha: 1 } : p);
+      chip.style.setProperty('--a', String(p.type === 'solid' ? p.alpha : 1));
+      b.classList.toggle('none', p.type === 'none');
+      b.classList.toggle('multi', p.type !== 'solid' && p.type !== 'none');
+    };
+    b.onclick = () => { if (this.editing) return; this.ed.paintTarget = which; openColorPopup(b, host); };
+    (b as HTMLElement & { _sync?: () => void })._sync = sync;
+    sync();
+    const wrap = h('div', { class: 'tb-prop tb-colorwrap', title: `${which === 'fill' ? 'Fill' : 'Stroke'} color` }, b);
+    wrap.dataset.id = id;
+    return wrap;
+  }
+
+  /** Rectangle corners: one box each (TL, TR, BR, BL), or one for all. Disabled when the selection has no corners. */
+  private cornerField(id: string): HTMLElement {
+    const s = this.ed.store;
+    const rects = () => s.selection.map((x) => s.get(x)).filter((n): n is Extract<VNode, { type: 'rect' }> => n?.type === 'rect');
+    const stars = () => s.selection.map((x) => s.get(x)).filter((n): n is Extract<VNode, { type: 'star' }> => n?.type === 'star');
+    const box = (i: number | null) => {
+      const get = () => { const r = rects()[0]; if (r) return i === null ? r.radius[0] : r.radius[i]; const st = stars()[0]; return st ? st.corner : 0; };
+      const set = (v: number, final: boolean) => {
+        for (const r of rects()) { const rad = [...r.radius] as typeof r.radius; if (i === null) rad.fill(Math.max(0, v)); else rad[i] = Math.max(0, v); s.update(r.id, { radius: rad } as Partial<VNode>, true); }
+        if (i === null) for (const st of stars()) s.update(st.id, { corner: Math.max(0, v) } as Partial<VNode>, true);
+        s.emit('change');
+        if (final) s.commit('Corners');
+      };
+      const names = ['Top left', 'Top right', 'Bottom right', 'Bottom left'];
+      const nb = new NumberBox({ icon: i === null ? 'roundrect' : 'cornerTL', iconRotate: i === null ? 0 : i * 90, title: i === null ? 'Corner radius (all corners)' : `${names[i]} corner radius`, get, set, min: 0, step: 1, live: true, prop: i === null ? 'radius' : (['radiusTL', 'radiusTR', 'radiusBR', 'radiusBL'] as const)[i], disabled: () => !rects().length && (i !== null || !stars().length) });
+      (nb.input as HTMLInputElement & { _sync?: () => void })._sync = () => nb.sync();
+      return nb.el;
+    };
+    const idx: Record<string, number | null> = { 'prop:radius': null, 'prop:rTL': 0, 'prop:rTR': 1, 'prop:rBR': 2, 'prop:rBL': 3 };
+    const wrap = id === 'prop:corners' ? h('div', { class: 'tb-prop tb-corners', title: 'Corner radius of each corner' }, box(0), box(1), box(2), box(3))
+      : h('div', { class: 'tb-prop', title: PROP_ITEMS.find((x) => x.id === id)?.label ?? '' }, box(idx[id] ?? null));
+    wrap.dataset.id = id;
+    return wrap;
+  }
+
+  /** A live property field (X, Y, W, H, rotation, opacity, stroke width, blur) for the selection. */
   private propField(id: string): HTMLElement {
+    if (id === 'prop:fill' || id === 'prop:strokeColor') return this.colorField(id);
+    if (id === 'prop:corners' || id === 'prop:radius' || /^prop:r(TL|TR|BR|BL)$/.test(id)) return this.cornerField(id);
     const s = this.ed.store, ids = () => s.selection.filter((x) => s.get(x));
     const it = PROP_ITEMS.find((x) => x.id === id)!;
     const wb = () => selectionBounds(s, ids()) ?? { x: 0, y: 0, w: 0, h: 0 };
@@ -273,21 +379,25 @@ export class TaskBar {
         case 'prop:h': return toUnit(selectionSize(s, ids(), 'h'), unit());
         case 'prop:rot': return deg360(one()?.transform.rotation ?? 0);
         case 'prop:opacity': return Math.round((s.get(ids()[0])?.style.opacity ?? 1) * 100);
+        case 'prop:blur': return s.get(ids()[0])?.style.blur ?? 0;
         default: return (s.get(ids()[0])?.style.strokeWidth ?? 0);
       }
     };
-    const set = (v: number) => {
+    // Live: every step of a drag or a typed number shows on the canvas at once; the undo step is made when it's done.
+    const set = (v: number, final: boolean) => {
       const sel = ids();
       if (!sel.length) return;
-      if (id === 'prop:x' || id === 'prop:y') { const b = wb(), d = fromUnit(v, unit()) - (id === 'prop:x' ? b.x : b.y); for (const x of sel) translateWorld(s, x, id === 'prop:x' ? d : 0, id === 'prop:y' ? d : 0); s.emit('change'); s.commit('Move'); }
-      else if (id === 'prop:w' || id === 'prop:h') { resizeSelection(s, sel, id === 'prop:w' ? 'w' : 'h', fromUnit(v, unit()), false); s.commit('Resize'); }
-      else if (id === 'prop:rot') { const n = one(); if (n) { s.update(n.id, { transform: { ...n.transform, rotation: deg360(v) } }); s.commit('Rotate'); } }
-      else if (id === 'prop:opacity') { for (const x of sel) s.update(x, { style: { ...s.get(x)!.style, opacity: Math.max(0, Math.min(100, v)) / 100 } }); s.commit('Opacity'); }
-      else { for (const x of sel) s.update(x, { style: { ...s.get(x)!.style, strokeWidth: Math.max(0, v) } }); s.commit('Stroke width'); }
+      const done = (label: string) => { if (final) s.commit(label); else s.emit('change'); };
+      if (id === 'prop:x' || id === 'prop:y') { const b = wb(), d = fromUnit(v, unit()) - (id === 'prop:x' ? b.x : b.y); for (const x of sel) translateWorld(s, x, id === 'prop:x' ? d : 0, id === 'prop:y' ? d : 0); s.emit('change'); if (final) s.commit('Move'); }
+      else if (id === 'prop:w' || id === 'prop:h') { resizeSelection(s, sel, id === 'prop:w' ? 'w' : 'h', fromUnit(v, unit()), false); done('Resize'); }
+      else if (id === 'prop:rot') { const n = one(); if (n) { s.update(n.id, { transform: { ...n.transform, rotation: deg360(v) } }); done('Rotate'); } }
+      else if (id === 'prop:opacity') { for (const x of sel) s.update(x, { style: { ...s.get(x)!.style, opacity: Math.max(0, Math.min(100, v)) / 100 } }); done('Opacity'); }
+      else if (id === 'prop:blur') { for (const x of sel) s.update(x, { style: { ...s.get(x)!.style, blur: Math.max(0, v) } }); done('Blur'); }
+      else { for (const x of sel) s.update(x, { style: { ...s.get(x)!.style, strokeWidth: Math.max(0, v) } }); done('Stroke width'); }
     };
-    const short: Record<string, string> = { 'prop:x': 'X', 'prop:y': 'Y', 'prop:w': 'W', 'prop:h': 'H', 'prop:rot': '∠', 'prop:opacity': 'α', 'prop:stroke': '≡' };
-    const props: Record<string, PropKey> = { 'prop:x': 'x', 'prop:y': 'y', 'prop:w': 'w', 'prop:h': 'h', 'prop:rot': 'rotation', 'prop:opacity': 'opacity', 'prop:stroke': 'strokeWidth' };
-    const nb = new NumberBox({ label: id === 'prop:rot' ? undefined : short[id], icon: id === 'prop:rot' ? 'rotateT' : undefined, title: it.label, get, set: (v, f) => { if (f) set(v); }, step: id === 'prop:opacity' ? 5 : 1, prop: props[id] ?? null, live: false, suffix: id === 'prop:rot' ? '°' : id === 'prop:opacity' ? '%' : '' });
+    const short: Record<string, string> = { 'prop:x': 'X', 'prop:y': 'Y', 'prop:w': 'W', 'prop:h': 'H', 'prop:rot': '∠', 'prop:opacity': 'α', 'prop:stroke': '≡', 'prop:blur': 'Blur' };
+    const props: Record<string, PropKey> = { 'prop:x': 'x', 'prop:y': 'y', 'prop:w': 'w', 'prop:h': 'h', 'prop:rot': 'rotation', 'prop:opacity': 'opacity', 'prop:stroke': 'strokeWidth', 'prop:blur': 'blur' };
+    const nb = new NumberBox({ label: id === 'prop:rot' ? undefined : short[id], icon: id === 'prop:rot' ? 'rotateT' : undefined, title: it.label, get, set: (v, f) => set(v, f), step: 1, prop: props[id] ?? null, live: true, suffix: id === 'prop:rot' ? '°' : id === 'prop:opacity' ? '%' : '' });
     const inp = nb.input;
     (inp as HTMLInputElement & { _sync?: () => void })._sync = () => nb.sync();
     const wrap = h('div', { class: 'tb-prop', title: it.label }, nb.el);
@@ -295,3 +405,6 @@ export class TaskBar {
     return wrap;
   }
 }
+
+/** How far the bar may be pulled from its spot under the selection (it still has to look attached to it). */
+function clampPad(p?: { x: number; y: number }) { return { x: Math.max(-240, Math.min(240, p?.x ?? 0)), y: Math.max(-30, Math.min(160, p?.y ?? 0)) }; }

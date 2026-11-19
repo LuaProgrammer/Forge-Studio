@@ -1,3 +1,4 @@
+import { artboardOf } from '../core/artboards';
 // The status bar (Blender-style): right-click it to choose what it shows — selection, size, layer, document stats,
 // page size, unit, snapping, grid, save state, undo steps, memory, version… The zoom box has a dropdown with Fit Page,
 // Fit Drawing, Fit Selection and common percentages.
@@ -126,7 +127,12 @@ export class StatusBar {
     }
     if (this.live.has('page')) set('page', `Page ${f(d.width)} × ${f(d.height)} ${u}${d.seamless ? ' · seamless' : ''}`);
     this.rotNB?.sync();
-    if (this.artBtn) this.artBtn.title = `Focused artboard: Artboard 1 (${f(d.width)} × ${f(d.height)} ${u}) — click to fit it in the window`;
+    if (this.artBtn) {
+      const ab = artboardOf(d, ed.viewport.visibleWorld());
+      this.artBtn.title = `Focused artboard: ${ab.name} (${f(ab.w)} × ${f(ab.h)} ${u}) — click to fit it in the window`;
+      const sp = this.artBtn.querySelector('span');
+      if (sp && sp.textContent !== ab.name) sp.textContent = ab.name;
+    }
     if (this.modeSel && this.modeSel.value !== (d.colorMode ?? 'rgb')) this.modeSel.value = d.colorMode ?? 'rgb';
     if (this.live.has('unit')) (this.live.get('unit') as HTMLSelectElement).value = u;
     if (this.live.has('snap')) this.live.get('snap')!.classList.toggle('on', ed.snapper.settings.enabled);

@@ -96,6 +96,8 @@ export interface Style {
   markerScale?: number;
   /** Where the stroke sits on a closed outline: centered (SVG), inside or outside (Illustrator). Open paths stay centered. */
   strokeAlign?: 'center' | 'inside' | 'outside';
+  /** Effect › Pixelate › Color Halftone (a raster effect drawn over the object's own pixels). */
+  halftone?: import('../paint/halftone').Halftone & { on: boolean };
 }
 
 export interface NineSlice { enabled: boolean; left: number; top: number; right: number; bottom: number }
@@ -167,6 +169,8 @@ export interface Guide { id: string; axis: 'x' | 'y'; pos: number; locked?: bool
 /** A saved state: the document (without its pictures or snapshots) as JSON, a thumbnail and when. */
 export interface Snapshot { id: string; name: string; date: number; data: string; thumb: string }
 
+export interface Artboard { id: string; name: string; x: number; y: number; w: number; h: number }
+
 export interface VDocument {
   /** Stable id of this document (the start page's recents follow it across saves and renames). */
   uid?: string;
@@ -185,6 +189,13 @@ export interface VDocument {
   guides: Guide[];
   /** Inkscape's ruler-corner lock: no guide can be moved or removed. */
   guidesLocked?: boolean;
+  /**
+   * More artboards (Illustrator) beside the page, which is always artboard 1 at (0, 0) with the document's width and
+   * height. Each has its own place and size in document units; they share the document's background.
+   */
+  artboards?: Artboard[];
+  /** The page's own name as an artboard (default “Artboard 1”). */
+  pageName?: string;
   /** Display unit of this document (Inkscape's document units). */
   unit?: import('../units').Unit;
   /** Illustrator's bleed around the page (px): drawn as a red box, kept out of the page itself. */

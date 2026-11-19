@@ -24,6 +24,13 @@ export interface Prefs {
   /** Color selector sizes (Preferences › Interface › Color selector): pop-up width, stop list height, crop area height. */
   /** How far the view can scroll and zoom out from the page center, in document units (0 = no limit). */
   canvasLimit?: number;
+  /** Every document was closed: the app starts on Home without opening one. */
+  allClosed?: boolean;
+  /** The pixel grid shows from this zoom (in %, default 4000) and can be turned off altogether. */
+  pixelGridZoom?: number;
+  pixelGrid?: boolean;
+  /** Scroll bars on the canvas (default on). */
+  scrollbars?: boolean;
   /** Libraries panel: the library shown, and list view instead of thumbnails. */
   library?: string;
   libraryList?: boolean;
@@ -100,7 +107,7 @@ export interface Prefs {
   /** Unit of transform fields and rulers. */
   unit?: import('../core/units').Unit;
   /** Canvas cues: transform handle and rotation-center sizes (1 = normal), and how selected objects are marked. */
-  canvas?: { handleSize: number; centerSize: number; cue: 'box' | 'outline' | 'both' };
+  canvas?: { handleSize: number; centerSize: number; cue: 'box' | 'outline' | 'both'; looks?: Partial<Record<import('../core/tools/draw').LookKind, Partial<import('../core/tools/draw').HandleLook>>> };
   /** Canvas desk around the page: theme gray, Inkscape's checkerboard, or a color. */
   desk?: { mode: 'theme' | 'checker' | 'color'; color: string };
   /** Size and background of the last new document. */
@@ -111,7 +118,7 @@ export interface Prefs {
   nudge: number;
   showCornerWidgets: boolean;
 }
-export interface TaskbarPrefs { items: string[]; rows: 1 | 2; /** Pinned in place (Pin position): its spot in the canvas. */ offset: { x: number; y: number } | null; /** Following the selection: extra distance from its usual spot under the object. */ pad?: { x: number; y: number }; /** Phone-style layout: [column, row] per item id ('more' too). */ cells?: Record<string, [number, number]> }
+export interface TaskbarPrefs { items: string[]; rows: 1 | 2; /** Has the property fields added in 0.3 (fill, stroke, opacity, corners). */ v2?: boolean; /** Pinned in place (Pin position): its spot in the canvas. */ offset: { x: number; y: number } | null; /** Following the selection: extra distance from its usual spot under the object. */ pad?: { x: number; y: number }; /** Phone-style layout: [column, row] per item id ('more' too). */ cells?: Record<string, [number, number]> }
 
 export interface LayersPanelPrefs { thumb: number; objectRow: number; layerRow: number; tagWidth: number }
 export const LAYERS_PANEL_DEFAULT: LayersPanelPrefs = { thumb: 22, objectRow: 26, layerRow: 28, tagWidth: 4 };

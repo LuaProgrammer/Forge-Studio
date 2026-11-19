@@ -20,7 +20,7 @@ export type ToolId =
   | 'builder' | 'radial'
   | 'bucket' | 'tweak' | 'spray' | 'calligraphy'
   | 'gradient' | 'eyedropper' | 'measure'
-  | 'hand' | 'zoom';
+  | 'hand' | 'zoom' | 'artboard';
 
 /** Options shown in the control bar for the drawing/editing tools. */
 export interface ToolOptions {
@@ -36,6 +36,10 @@ export interface ToolOptions {
   arcClosed: boolean;
   /** Inkscape: arrow-key nudge distance (px) */
   nudge: number;
+  /** Node tool: scale / rotate handles around the selected nodes (Inkscape's “Show transformation handles”). */
+  nodeHandles: boolean;
+  /** Node tool: show Bézier handles of the selected nodes. */
+  nodeShowHandles: boolean;
   bucketThreshold: number; bucketGrow: number; bucketGaps: number;
   tweakMode: import('./tools/ink-tools').TweakMode; tweakWidth: number; tweakForce: number;
   sprayMode: 'copy' | 'clone' | 'union'; sprayWidth: number; sprayAmount: number; sprayRotate: number; sprayScale: number; sprayScatter: number;
@@ -97,7 +101,7 @@ export class Editor {
   paintTarget: 'fill' | 'stroke' = 'fill';
   /** The gradient stop being edited: shared by the color selector's stop list and the gradient handles on the canvas. */
   gradStop = 0;
-  options: ToolOptions = { pencilSmooth: 50, polygonSides: 6, starPoints: 5, starRatio: 0.5, roundRadius: 12, spiralTurns: 3, spiralDecay: 80, eraserSize: 12, arcConcave: false, arcClosed: false, nudge: 2,
+  options: ToolOptions = { pencilSmooth: 50, polygonSides: 6, starPoints: 5, starRatio: 0.5, roundRadius: 12, spiralTurns: 3, spiralDecay: 80, eraserSize: 12, arcConcave: false, arcClosed: false, nudge: 2, nodeHandles: true, nodeShowHandles: true,
     bucketThreshold: 15, bucketGrow: 0, bucketGaps: 0,
     tweakMode: 'move', tweakWidth: 40, tweakForce: 30,
     sprayMode: 'copy', sprayWidth: 60, sprayAmount: 3, sprayRotate: 0, sprayScale: 0, sprayScatter: 80,
@@ -116,6 +120,8 @@ export class Editor {
     cornerOptions?: (targets: Widget[]) => void;
     numericTransform?: (kind: 'rotate' | 'reflect' | 'scale' | 'shear', origin: Vec) => void;
     toolOptionsChanged?: () => void;
+    /** The Node tool's selected nodes changed. */
+    nodeSelection?: () => void;
     askSize?: (title: string, done: (w: number, h: number) => void) => void;
     /** Objects dragged off the canvas: true when the spot takes them (the Libraries panel); the move is undone. */
     panelDrop?: (clientX: number, clientY: number) => boolean;
@@ -150,6 +156,7 @@ export class Editor {
     this.tool?.deactivate?.();
     this.tool = next;
     this.overlay = { lines: [], distances: [], marquee: null };
+    this.snapper.hint = null;
     next.activate?.();
     this.setCursor(next.cursor);
     this.store.emit('tool', id);

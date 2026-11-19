@@ -7,7 +7,7 @@ import { isContainer, type ContainerNode, type Style, type VDocument, type VNode
 type Listener = (payload?: unknown) => void;
 /** The world's own matrix, shared so cached child matrices can compare their parent's by identity. */
 const ROOT_M: Mat = Object.freeze(identity()) as Mat;
-export type StoreEvent = 'change' | 'selection' | 'structure' | 'load' | 'tool' | 'view' | 'status' | 'history';
+export type StoreEvent = 'change' | 'selection' | 'structure' | 'load' | 'tool' | 'view' | 'status' | 'history' | 'notice';
 
 /**
  * A frozen document state with structural sharing (VectorCraft keeps whole `Arc` trees; we keep one string per node):

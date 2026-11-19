@@ -80,6 +80,12 @@ export class PencilTool implements Tool {
     ctx.beginPath();
     this.pts.forEach((p, i) => { const q = this.ed.viewport.toScreen(p); i ? ctx.lineTo(q.x * k, q.y * k) : ctx.moveTo(q.x * k, q.y * k); });
     ctx.strokeStyle = COLORS.accent; ctx.lineWidth = 1.5 * k; ctx.stroke();
+    // Letting go here closes the shape: the start lights up (Inkscape).
+    const a = this.ed.viewport.toScreen(this.pts[0]), b = this.ed.viewport.toScreen(this.pts[this.pts.length - 1]);
+    const closes = this.pts.length > 8 && Math.hypot(a.x - b.x, a.y - b.y) < 12;
+    ctx.beginPath(); ctx.arc(a.x * k, a.y * k, (closes ? 6 : 3.5) * k, 0, Math.PI * 2);
+    ctx.fillStyle = closes ? '#ff4f5e' : COLORS.accent; ctx.fill();
+    if (closes) { ctx.strokeStyle = '#fff'; ctx.lineWidth = k; ctx.stroke(); }
   }
 }
 

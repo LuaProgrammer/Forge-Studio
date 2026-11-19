@@ -188,6 +188,8 @@ export function createBoolean(store: Store, op: BooleanOp, live = false) {
     return;
   }
   if (ids.length < 2) { store.emit('status', 'Select two or more shapes for a boolean operation'); return; }
+  const why = booleanBlocked(store, ids);
+  if (why) { store.emit('status', why); store.emit('notice', why); return; }
   const bottom = store.get(ids[0])!;
   const node = createNode({ type: 'boolean', op, name: op[0].toUpperCase() + op.slice(1), style: JSON.parse(JSON.stringify(bottom.style)) });
   node.style.fillRule = 'evenodd';
@@ -195,6 +197,22 @@ export function createBoolean(store: Store, op: BooleanOp, live = false) {
   // Inkscape: the result is one plain path right away (style of the bottom object), not a live compound shape.
   if (!live) { bakeNode(store, node.id); store.setSelection([node.id]); }
   store.commit(`${{ union: 'Union', subtract: 'Difference', intersect: 'Intersection', exclude: 'Exclusion' }[op]}`);
+}
+
+/**
+ * Path operations work on shapes, never on groups (no Illustrator-style compound of groups, and nothing vanishes):
+ * a group in the selection, or a shape that covers no area (text, a stroke-only open path), stops the operation with
+ * a message instead.
+ */
+export function booleanBlocked(store: Store, ids: string[]): string | null {
+  for (const id of ids) {
+    const n = store.get(id);
+    if (!n) continue;
+    if (n.type === 'group' || n.type === 'layer') return `“${n.name}” is a group: ungroup it (Ctrl+Shift+G) to use path operations on its shapes`;
+    if (n.type === 'text') return `“${n.name}” is text: convert it to a path first (Ctrl+Shift+C)`;
+    if (n.type === 'path' && n.d.every((sp) => !sp.closed) && n.style.fill.type === 'none') return `“${n.name}” is an open line without a fill: it has no area to combine (Stroke to Path makes one)`;
+  }
+  return null;
 }
 
 /** Replace a node with a path holding the given geometry (keeps id, transform, style, place). */
@@ -600,6 +618,42 @@ export function joinEndpoints(store: Store, a: [string, number, number], b: [str
   const merged: SubPath = { closed: false, nodes: [...A.nodes] };
   if (Math.hypot(last.x - first.x, last.y - first.y) < 1e-6) { last.ox = first.ox; last.oy = first.oy; merged.nodes.push(...B.nodes.slice(1)); }
   else { const mid = anchor((last.x + first.x) / 2, (last.y + first.y) / 2); mid.ix = last.ix === last.x ? mid.x : last.ix; mid.iy = last.iy === last.y ? mid.y : last.iy; merged.nodes.pop(); merged.nodes.push({ ...mid, ix: last.ix, iy: last.iy, ox: first.ox, oy: first.oy }); merged.nodes.push(...B.nodes.slice(1)); }
+  p.d = p.d.filter((_, i) => i !== a[1] && i !== b[1]);
+  p.d.push(merged);
+  store.changed(p.id);
+  return true;
+}
+
+/** Inkscape's “Join selected endnodes with a new segment”: both nodes stay, a straight segment connects them. */
+export function joinWithSegment(store: Store, a: [string, number, number], b: [string, number, number]): boolean {
+  if (a[0] !== b[0]) {
+    const pa = store.get<PathNode>(a[0]), pb = store.get<PathNode>(b[0]);
+    if (pa?.type !== 'path' || pb?.type !== 'path') return false;
+    const m = multiply(invert(store.worldMatrix(a[0])), store.worldMatrix(b[0]));
+    const off = pa.d.length;
+    pa.d = [...pa.d, ...transformPath(pb.d, m)];
+    store.remove(b[0]);
+    b = [a[0], b[1] + off, b[2]];
+  }
+  const p = store.get<PathNode>(a[0]);
+  if (p?.type !== 'path') return false;
+  const sa = p.d[a[1]], sb = p.d[b[1]];
+  if (!sa || !sb || sa.closed || sb.closed) return false;
+  const endA = a[2] === sa.nodes.length - 1, endB = b[2] === sb.nodes.length - 1;
+  if (!(endA || a[2] === 0) || !(endB || b[2] === 0)) return false;
+  const rev = (sp: SubPath): SubPath => ({ closed: false, nodes: [...sp.nodes].reverse().map((n) => ({ ...n, ix: n.ox, iy: n.oy, ox: n.ix, oy: n.iy })) });
+  if (a[1] === b[1]) {
+    if (a[2] === b[2] || sa.nodes.length < 2) return false;
+    sa.closed = true;
+    const f = sa.nodes[0], z = sa.nodes[sa.nodes.length - 1];
+    sa.nodes[0] = { ...f, ix: f.x, iy: f.y }; sa.nodes[sa.nodes.length - 1] = { ...z, ox: z.x, oy: z.y };
+    store.changed(p.id);
+    return true;
+  }
+  const A = endA ? sa : rev(sa), B = endB ? rev(sb) : sb;
+  const last = { ...A.nodes[A.nodes.length - 1] }, first = { ...B.nodes[0] };
+  last.ox = last.x; last.oy = last.y; first.ix = first.x; first.iy = first.y;
+  const merged: SubPath = { closed: false, nodes: [...A.nodes.slice(0, -1), last, first, ...B.nodes.slice(1)] };
   p.d = p.d.filter((_, i) => i !== a[1] && i !== b[1]);
   p.d.push(merged);
   store.changed(p.id);

@@ -1,22 +1,22 @@
 import { deg360 } from '../core/units';
 import type { Editor, ToolId } from '../core/editor';
-import type { StarNode, VNode } from '../core/model/types';
+import type { Paint, StarNode, Style, VNode } from '../core/model/types';
+import type { DirectTool, NodeAction } from '../core/tools/direct-tool';
+import type { ArtboardTool } from '../core/tools/artboard-tool';
+import { allArtboards, artboardById, renameArtboard, setArtboardRect } from '../core/artboards';
+import { Dropdown } from './components/dropdown';
 import type { Store } from '../core/model/store';
 import { localBounds, selectionBounds, worldBounds } from '../core/geometry/compute';
 import { topLevelSelection, translateWorld } from '../core/commands';
 import { SNAP_DEFAULTS, type SnapSettings } from '../core/snapping/snapper';
 import { h, svgIcon } from './dom';
 import { NumberBox } from './components/numbox';
-import { editorPaintHost } from './components/painthost';
-import type { PropKey } from './components/props';
 import { ICONS, type IconName } from './icons';
 import { TOOL_META } from './toolbox';
 import { TWEAK_MODES } from '../core/tools/ink-tools';
 import { PREFS, setPrefs } from './prefs';
-import { activeStyle, getOpacity, Panel, r2, setOpacity, setStyle } from './widgets';
+import { Panel, r2 } from './widgets';
 
-const WEIGHTS = [0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24, 32, 48, 64, 100];
-const OPACITIES = [0, 10, 20, 25, 30, 40, 50, 60, 70, 75, 80, 90, 100];
 
 /** Width/height of the selection as the control bar and Properties show them (local size for one object). */
 export function selectionSize(s: Store, ids: string[], axis: 'w' | 'h') {
@@ -66,44 +66,188 @@ export class ControlBar extends Panel {
     this.rebuild();
   }
 
+  /** The app's commands (set by the app), so the tool controls can run menu actions. */
+  keys: { run(id: string): void; label(id: string): string; actions: Map<string, { label: string; enabled?: () => boolean }> } | null = null;
+
+  /**
+   * Inkscape's tool controls bar: every tool shows its own actions and settings here. Fill, stroke and opacity live
+   * in the fill & stroke editor under the tools, the Properties panel and the contextual task bar, not here.
+   */
   build() {
     const ed = this.ed, s = ed.store, ids = topLevelSelection(s);
     const tool = ed.tool?.id as ToolId | undefined;
     // Snapping sits at the far right, like Inkscape's commands bar (CSS order).
     this.el.append(this.snapButton());
-    const label = ids.length === 1 ? kindName(s.get(ids[0])!) : ids.length ? `${ids.length} Objects` : 'No Selection';
+    const label = tool === 'direct' ? 'Nodes' : ids.length === 1 ? kindName(s.get(ids[0])!) : ids.length ? `${ids.length} Objects` : 'No Selection';
     this.el.append(h('span', { class: 'cb-label' }, label));
-    // Fill / stroke / weight / opacity (the selection, or the style for new objects)
-    this.el.append(this.swatch('fill'), this.swatch('stroke'),
-      h('span', { class: 'cb-word', title: 'Stroke weight' }, 'Stroke:'),
-      this.combo(() => activeStyle(ed).strokeWidth, (v, f) => setStyle(ed, { strokeWidth: Math.max(0, v) }, f ? 'Stroke weight' : false), WEIGHTS, { suffix: 'px', step: 1, min: 0, title: 'Stroke weight', width: 76, prop: 'strokeWidth' }),
-      h('span', { class: 'cb-word' }, 'Opacity:'),
-      this.combo(() => Math.round(getOpacity(ed) * 100), (v, f) => setOpacity(ed, v / 100, f ? 'Opacity' : false), OPACITIES, { suffix: '%', step: 1, min: 0, max: 100, title: 'Opacity', width: 68, prop: 'opacity' }));
-    if (!ids.length) {
-      const opts = this.toolOptions(tool);
-      if (opts.length) this.el.append(h('span', { class: 'cb-sep' }), h('div', { class: 'cb-group' }, ...opts));
+    const single = ids.length === 1 ? s.get(ids[0])! : null;
+    const groups: HTMLElement[][] = [];
+    switch (tool) {
+      case 'select': groups.push(...this.selectControls(ids, single)); break;
+      case 'direct': groups.push(...this.nodeControls()); break;
+      case 'rect': case 'roundrect': groups.push(...this.rectControls(single)); break;
+      case 'star': case 'polygon': groups.push(...this.starControls(single)); break;
+      case 'gradient': groups.push(this.gradientControls()); break;
+      case 'artboard': groups.push(...this.artboardControls()); break;
+      default: break;
+    }
+    const opts = tool === 'direct' ? [] : this.toolOptions(tool);
+    if (opts.length) groups.push(opts);
+    for (const g of groups.filter((x) => x.length)) this.el.append(h('span', { class: 'cb-sep' }), h('div', { class: 'cb-group' }, ...g));
+    if (!ids.length && tool === 'select') {
       this.el.append(h('span', { class: 'cb-sep' }),
         h('button', { class: 'btn small cb-btn', onclick: () => this.onDocSetup() }, 'Document Setup'),
         h('button', { class: 'btn small cb-btn', onclick: () => this.onPrefs() }, 'Preferences'));
-      return;
     }
-    const single = ids.length === 1 ? s.get(ids[0])! : null;
-    if (single?.type === 'rect') this.el.append(h('span', { class: 'cb-sep' }), h('div', { class: 'cb-group' }, this.num('', () => (s.get(single.id) as Extract<VNode, { type: 'rect' }>).radius[0], (v, f) => { s.update(single.id, { radius: [v, v, v, v] } as Partial<VNode>); if (f) s.commit('Corners'); }, { min: 0, title: 'Corner radius (all corners)', icon: 'roundrect', prop: 'radius', width: 70 })));
-    if (single?.type === 'star') this.el.append(h('span', { class: 'cb-sep' }), h('div', { class: 'cb-group' },
-      this.num('', () => (s.get(single.id) as StarNode).points, (v, f) => { s.update(single.id, { points: Math.max(3, Math.round(v)) } as Partial<VNode>); if (f) s.commit('Points'); }, { min: 3, title: (single as StarNode).star ? 'Points' : 'Sides', icon: (single as StarNode).star ? 'star' : 'polygon', prop: 'points', width: 60 }),
-      this.num('', () => (s.get(single.id) as StarNode).corner, (v, f) => { s.update(single.id, { corner: Math.max(0, v) } as Partial<VNode>); if (f) s.commit('Corners'); }, { min: 0, title: 'Corner radius', icon: 'roundrect', prop: 'radius', width: 70 })));
-    // Transform: X, Y, W (link) H, rotation
+  }
+
+  // ───────────── tool controls ─────────────
+  /** A square action button; `on` marks a toggle that is on. */
+  private act(icon: IconName, title: string, run: () => void, o: { on?: boolean; disabled?: boolean } = {}) {
+    const b = h('button', { class: `icon-btn cb-act${o.on ? ' active' : ''}${o.disabled ? ' disabled' : ''}`, title }, svgIcon(ICONS[icon], 16));
+    b.onclick = () => { if (!b.classList.contains('disabled')) run(); };
+    return b;
+  }
+  /** A menu command as a button (its label and shortcut in the tooltip). */
+  private cmd(id: string, icon: IconName, label?: string) {
+    const k = this.keys, a = k?.actions.get(id);
+    const key = k?.label(id);
+    return this.act(icon, `${label ?? a?.label ?? id}${key ? ` (${key})` : ''}`, () => { k?.run(id); this.schedule(); }, { disabled: !!a?.enabled && !a.enabled() });
+  }
+  private xform(ids: string[], single: VNode | null) {
+    const s = this.ed.store;
     const wb = () => selectionBounds(s, ids) ?? { x: 0, y: 0, w: 0, h: 0 };
     const move = (axis: 'x' | 'y', v: number, f: boolean) => { const b = wb(), d = v - (axis === 'x' ? b.x : b.y); for (const id of ids) translateWorld(s, id, axis === 'x' ? d : 0, axis === 'y' ? d : 0); s.emit('change'); if (f) s.commit('Move'); };
     const link = h('button', { class: `icon-btn small cb-link${this.linked ? ' active' : ''}`, title: 'Constrain width and height proportions' }, svgIcon(this.linked ? ICONS.link : ICONS.unlink, 14));
     link.onclick = () => { this.linked = !this.linked; link.classList.toggle('active', this.linked); link.replaceChildren(svgIcon(this.linked ? ICONS.link : ICONS.unlink, 14)); };
     const size = (axis: 'w' | 'h') => this.unum(axis === 'w' ? 'W' : 'H', () => selectionSize(s, ids, axis), (v, f) => { resizeSelection(s, ids, axis, v, this.linked); if (f) s.commit('Resize'); }, { min: 0.01, prop: axis });
-    this.el.append(h('span', { class: 'cb-sep' }), h('div', { class: 'cb-group cb-xf' },
-      this.unum('X', () => wb().x, (v, f) => move('x', v, f), { prop: 'x' }), this.unum('Y', () => wb().y, (v, f) => move('y', v, f), { prop: 'y' }),
+    return [this.unum('X', () => wb().x, (v, f) => move('x', v, f), { prop: 'x' }), this.unum('Y', () => wb().y, (v, f) => move('y', v, f), { prop: 'y' }),
       size('w'), link, size('h'), this.unitSelect(),
-      single ? this.num('', () => r2(deg360(single.transform.rotation)), (v, f) => { s.update(single.id, { transform: { rotation: deg360(v) } }); if (f) s.commit('Rotate'); }, { suffix: '°', title: 'Rotation (0–360°)', icon: 'rotateT', prop: 'rotation', width: 84 }) : null as unknown as HTMLElement));
-    const opts = this.toolOptions(tool);
-    if (opts.length) this.el.append(h('span', { class: 'cb-sep' }), h('div', { class: 'cb-group' }, ...opts));
+      ...(single ? [this.num('', () => r2(deg360(single.transform.rotation)), (v, f) => { s.update(single.id, { transform: { rotation: deg360(v) } }); if (f) s.commit('Rotate'); }, { suffix: '°', title: 'Rotation (0–360°)', icon: 'rotateT', prop: 'rotation', width: 84 })] : [])];
+  }
+
+  /** Selector (Inkscape's): select all / none, rotate 90°, flip, z-order, then X / Y / W / H and rotation. */
+  private selectControls(ids: string[], single: VNode | null): HTMLElement[][] {
+    const out: HTMLElement[][] = [[this.cmd('select.all', 'selectAll'), this.cmd('select.none', 'deselect')]];
+    if (!ids.length) return out;
+    out.push([this.cmd('object.rot90CCW', 'rotCCW', 'Rotate 90° counter-clockwise'), this.cmd('object.rot90CW', 'rotCW', 'Rotate 90° clockwise'), this.cmd('object.flipH', 'flipH'), this.cmd('object.flipV', 'flipV')]);
+    out.push([this.cmd('object.top', 'raiseTop', 'Raise to top'), this.cmd('object.raise', 'raise', 'Raise one step'), this.cmd('object.lower', 'lower', 'Lower one step'), this.cmd('object.bottom', 'lowerBottom', 'Lower to bottom')]);
+    out.push(this.xform(ids, single));
+    return out;
+  }
+
+  /** Node tool (Inkscape's node toolbar): insert / delete, join / break, segments, node types, X / Y, toggles. */
+  private nodeControls(): HTMLElement[][] {
+    const ed = this.ed, t = ed.tools.get('direct') as DirectTool | undefined;
+    if (!t) return [];
+    const run = (k: NodeAction) => () => { t.nodeAction(k); this.refresh(); };
+    const n = t.sel.size;
+    const o = ed.options;
+    const xy = (axis: 'x' | 'y') => this.unum(axis.toUpperCase(), () => t.nodeCenter()?.[axis] ?? 0, (v, f) => t.moveNodesTo(axis, v, f), { prop: null, title: `${axis.toUpperCase()} of the selected nodes (their middle)` });
+    const xyEls = [xy('x'), xy('y')];
+    for (const el of xyEls) el.classList.toggle('disabled', !n);
+    return [
+      [this.act('nodeInsert', 'Insert new nodes into the selected segments (Ins); old and new stay selected, so press again for more', run('insert'), { disabled: n < 2 }),
+        this.act('nodeDelete', 'Delete the selected nodes (Del)', run('delete'), { disabled: !n })],
+      [this.act('nodeJoin', 'Join selected nodes (Shift+J): two end nodes become one; neighboring nodes merge into one', run('join'), { disabled: n < 2 }),
+        this.act('nodeBreak', 'Break the path at the selected nodes (Shift+B)', run('break'), { disabled: !n })],
+      [this.act('nodeJoinSeg', 'Join the selected end nodes with a new segment (Alt+J)', run('joinSeg'), { disabled: n !== 2 }),
+        this.act('nodeDelSeg', 'Delete the segment between two selected nodes (Alt+B)', run('delSeg'), { disabled: n < 2 })],
+      [this.act('nodeCusp', 'Make the selected nodes corners (Shift+C)', run('cusp'), { disabled: !n }),
+        this.act('nodeSmooth', 'Make the selected nodes smooth (Shift+S)', run('smooth'), { disabled: !n }),
+        this.act('nodeSymmetric', 'Make the selected nodes symmetric (Shift+Y)', run('symmetric'), { disabled: !n }),
+        this.act('nodeAuto', 'Make the selected nodes auto-smooth (Shift+A)', run('auto'), { disabled: !n })],
+      [this.act('segLine', 'Make the selected segments straight lines (Shift+L)', run('line'), { disabled: n < 2 }),
+        this.act('segCurve', 'Make the selected segments curves (Shift+U)', run('curve'), { disabled: n < 2 })],
+      [this.cmd('path.toPath', 'toPath', 'Object to Path'), this.cmd('path.strokeToPath', 'strokeToPath', 'Stroke to Path')],
+      xyEls,
+      [this.act('nodeXfHandles', 'Show transform handles around the selected nodes', () => { o.nodeHandles = !o.nodeHandles; ed.requestRender(); this.schedule(); }, { on: o.nodeHandles }),
+        this.act('nodeBezier', 'Show the Bézier handles of the selected nodes', () => { o.nodeShowHandles = !o.nodeShowHandles; ed.requestRender(); this.schedule(); }, { on: o.nodeShowHandles })],
+    ];
+  }
+  /** Node selection changed: the buttons and X / Y follow it. */
+  nodeSelectionChanged() { if (this.ed.tool?.id === 'direct') this.schedule(); }
+
+  /** Rectangle tools (Inkscape's): the selected rectangle's W / H and corner radii, and Not rounded. */
+  private rectControls(single: VNode | null): HTMLElement[][] {
+    const s = this.ed.store;
+    if (single?.type !== 'rect') return [];
+    const r = () => (s.get(single.id) as Extract<VNode, { type: 'rect' }>);
+    const setR = (i: number | null, v: number, f: boolean) => { const rad = [...r().radius] as [number, number, number, number]; if (i === null) rad.fill(Math.max(0, v)); else rad[i] = Math.max(0, v); s.update(single.id, { radius: rad } as Partial<VNode>); if (f) s.commit('Corners'); };
+    const corner = (i: number, t: string) => this.num('', () => r().radius[i], (v, f) => setR(i, v, f), { min: 0, title: `${t} corner radius`, icon: 'cornerTL', iconRotate: i * 90, prop: (['radiusTL', 'radiusTR', 'radiusBR', 'radiusBL'] as const)[i], width: 62 });
+    return [
+      [this.unum('W', () => r().w * Math.abs(r().transform.scaleX), (v, f) => { resizeSelection(s, [single.id], 'w', v, false); if (f) s.commit('Resize'); }, { min: 0.01, prop: 'w' }),
+        this.unum('H', () => r().h * Math.abs(r().transform.scaleY), (v, f) => { resizeSelection(s, [single.id], 'h', v, false); if (f) s.commit('Resize'); }, { min: 0.01, prop: 'h' })],
+      [this.num('', () => r().radius[0], (v, f) => setR(null, v, f), { min: 0, title: 'Corner radius (all corners)', icon: 'roundrect', prop: 'radius', width: 70 }),
+        corner(0, 'Top left'), corner(1, 'Top right'), corner(2, 'Bottom right'), corner(3, 'Bottom left'),
+        this.act('sharpCorners', 'Not rounded: make every corner sharp', () => setR(null, 0, true))],
+    ];
+  }
+
+  /** Star and polygon tools: the selected shape's points / sides and corner rounding. */
+  private starControls(single: VNode | null): HTMLElement[][] {
+    const s = this.ed.store;
+    if (single?.type !== 'star') return [];
+    return [[
+      this.num('', () => (s.get(single.id) as StarNode).points, (v, f) => { s.update(single.id, { points: Math.max(3, Math.round(v)) } as Partial<VNode>); if (f) s.commit('Points'); }, { min: 3, max: 200, title: (single as StarNode).star ? 'Points' : 'Sides', icon: (single as StarNode).star ? 'star' : 'polygon', prop: 'points', width: 60 }),
+      this.num('', () => (s.get(single.id) as StarNode).corner, (v, f) => { s.update(single.id, { corner: Math.max(0, v) } as Partial<VNode>); if (f) s.commit('Corners'); }, { min: 0, title: 'Corner radius', icon: 'roundrect', prop: 'radius', width: 70 }),
+    ]];
+  }
+
+  /** Artboard tool: the picked artboard's name, X / Y / W / H, New, Duplicate, Delete, Move artwork, Fit. */
+  private artboardControls(): HTMLElement[][] {
+    const ed = this.ed, s = ed.store, t = ed.tools.get('artboard') as ArtboardTool | undefined;
+    if (!t) return [];
+    const ab = () => artboardById(s.doc, t.picked) ?? allArtboards(s.doc)[0];
+    const name = h('input', { type: 'text', class: 'cb-abname', value: ab().name, spellcheck: 'false', title: 'Artboard name' });
+    name.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') name.blur(); };
+    name.onchange = () => { renameArtboard(s, ab().id, name.value.trim() || ab().name); s.commit('Rename artboard'); };
+    const set = (k: 'x' | 'y' | 'w' | 'h', v: number, f: boolean) => {
+      const a = ab(), r = { x: a.x, y: a.y, w: a.w, h: a.h, [k]: k === 'w' || k === 'h' ? Math.max(1, v) : v };
+      const shift = setArtboardRect(s, a.id, r, t.moveArt && (k === 'x' || k === 'y'));
+      if (shift.x || shift.y) { ed.viewport.panX += shift.x * ed.viewport.zoom; ed.viewport.panY += shift.y * ed.viewport.zoom; }
+      ed.requestRender();
+      if (f) s.commit('Artboard');
+    };
+    const all = allArtboards(s.doc);
+    const pick = new Dropdown({ options: all.map((a, i) => ({ value: a.id, label: `${String(i + 1).padStart(2, '0')} - ${a.name}` })), value: ab().id, editable: false, cls: 'cb-abpick', title: 'Pick an artboard', onChange: (v) => { t.picked = v; const a = ab(); ed.viewport.fit(a); ed.store.emit('view'); this.schedule(); ed.requestRender(); } });
+    return [
+      [pick.el, name],
+      [this.unum('X', () => ab().x, (v, f) => set('x', v, f), { prop: null }), this.unum('Y', () => ab().y, (v, f) => set('y', v, f), { prop: null }),
+        this.unum('W', () => ab().w, (v, f) => set('w', v, f), { min: 1, prop: null }), this.unum('H', () => ab().h, (v, f) => set('h', v, f), { min: 1, prop: null }), this.unitSelect()],
+      [this.act('plus', 'New artboard (the picked one’s size, beside the others)', () => t.addNew()),
+        this.act('duplicate', 'Duplicate the artboard and its artwork (Ctrl+D)', () => t.duplicate()),
+        this.act('trash', 'Delete the artboard (Del)', () => t.remove(), { disabled: all.length < 2 }),
+        this.act('zoomPage', 'Fit the artboard in the window', () => { ed.viewport.fit(ab()); ed.store.emit('view'); ed.requestRender(); })],
+      [this.check('Move artwork', () => t.moveArt, (v) => { t.moveArt = v; }, 'Artwork on an artboard moves (and is copied) with it')],
+    ];
+  }
+
+  /** Gradient tool: make the selection's gradient linear or radial, or turn it around. */
+  private gradientControls(): HTMLElement[] {
+    const ed = this.ed, s = ed.store, which = () => ed.paintTarget;
+    const targets = () => topLevelSelection(s).filter((id) => { const p = s.get(id)?.style[which()]; return p?.type === 'linear' || p?.type === 'radial'; });
+    const kind = (() => { const id = targets()[0]; return id ? s.get(id)!.style[which()].type : null; })();
+    const convert = (to: 'linear' | 'radial') => {
+      for (const id of targets()) {
+        const n = s.get(id)!, g = n.style[which()] as Extract<Paint, { type: 'linear' | 'radial' }>, b = localBounds(s, id) ?? { x: 0, y: 0, w: 1, h: 1 };
+        const next: Paint = to === 'linear' ? { type: 'linear', x1: b.x, y1: b.y + b.h / 2, x2: b.x + b.w, y2: b.y + b.h / 2, stops: g.stops }
+          : { type: 'radial', cx: b.x + b.w / 2, cy: b.y + b.h / 2, fx: b.x + b.w / 2, fy: b.y + b.h / 2, r: Math.max(b.w, b.h) / 2, stops: g.stops };
+        s.update(id, { style: { [which()]: next } as Partial<Style> }, true);
+      }
+      s.emit('change'); s.commit('Gradient type'); this.schedule();
+    };
+    const reverse = () => {
+      for (const id of targets()) { const g = s.get(id)!.style[which()] as Extract<Paint, { type: 'linear' | 'radial' }>; s.update(id, { style: { [which()]: { ...g, stops: g.stops.map((st) => ({ ...st, offset: 1 - st.offset })).reverse() } } as Partial<Style> }, true); }
+      s.emit('change'); s.commit('Reverse gradient');
+    };
+    const none = !targets().length;
+    return [
+      this.act('gradLinear', 'Linear gradient', () => convert('linear'), { on: kind === 'linear', disabled: none }),
+      this.act('gradRadial', 'Radial gradient', () => convert('radial'), { on: kind === 'radial', disabled: none }),
+      this.act('reverse', 'Reverse the gradient’s direction', reverse, { disabled: none }),
+      h('span', { class: 'cb-hint' }, 'Drag across a shape to set a gradient · double-click the line to add a stop'),
+    ];
   }
 
   // ───────────── snapping magnet ─────────────
@@ -142,30 +286,25 @@ export class ControlBar extends Panel {
       h('div', { class: 'snap-head' }, 'Smart guides'),
       row('smart', 'snapSmart', 'Alignment guides', 'Edges and centers of other objects'),
       row('spacing', 'snapSpacing', 'Spacing guides', 'Equal gaps between neighbors, and gap labels'),
-      h('div', { class: 'snap-head' }, 'Snap to'),
-      row('point', 'snapNodes', 'Point', 'Anchor points and corners of other objects'),
+      h('div', { class: 'snap-head' }, 'Nodes'),
+      row('point', 'snapNodes', 'Cusp nodes', 'Corners and sharp nodes, of what you move and of everything else'),
+      row('smooth', 'snapSmooth', 'Smooth nodes', 'Nodes where the curve runs through smoothly'),
+      row('midpoints', 'snapMid', 'Line midpoints', 'The middle of straight segments'),
+      row('paths', 'snapPath', 'Paths', 'Anywhere along another object’s outline'),
+      row('intersections', 'snapIntersection', 'Path intersections', 'Where two outlines cross'),
+      h('div', { class: 'snap-head' }, 'Bounding boxes'),
+      row('bboxCorners', 'snapBBox', 'Corners', 'Corners of the bounding boxes'),
+      row('bboxMidpoints', 'snapBBoxMid', 'Edge midpoints', 'The middle of each side of the bounding boxes'),
+      row('centers', 'snapCenter', 'Object centers', 'The centers of the bounding boxes'),
+      h('div', { class: 'snap-head' }, 'Page & guides'),
       row('guides', 'guides', 'Ruler guides', 'Guides dragged from the rulers (also shows them)'),
-      row('artboard', 'snapArtboard', 'Artboard', 'Edges and center of the artboard'),
+      row('artboard', 'snapArtboard', 'Artboard', 'Edges, corners and center of the artboard'),
       h('div', { class: 'snap-line' }, row('grid', 'snapGrid', 'Grid', 'Snap to the document grid'), grid),
       h('div', { class: 'snap-line snap-sub' }, gtype, h('label', { class: 'check' }, gshow, h('span', {}, 'Show'))),
       row('pixel', 'snapPixel', 'Pixel', 'Whole pixels when nothing else snaps'),
       h('div', { class: 'snap-line' }, h('span', { class: 'snap-tol' }, 'Snap distance'), tol, h('span', { class: 'hint' }, 'px')),
       h('p', { class: 'hint' }, 'Hold Alt while dragging to ignore snapping.'));
     this.openPop(anchor, body);
-  }
-
-  // ───────────── swatches ─────────────
-  private swatch(which: 'fill' | 'stroke') {
-    const ed = this.ed;
-    const el = this.color(editorPaintHost(ed, which), { cls: `cb-color ${which}` });
-    el.title = `${which === 'fill' ? 'Fill' : 'Stroke'} — click the swatch for Color, Gradient, Pattern or Image; type a color in the box`;
-    el.addEventListener('pointerdown', () => { if (ed.paintTarget !== which) { ed.paintTarget = which; ed.store.emit('change'); } }, true);
-    return el;
-  }
-
-  // ───────────── number + presets ─────────────
-  private combo(get: () => number, set: (v: number, final: boolean) => void, presets: number[], o: { suffix: string; step: number; min?: number; max?: number; title: string; width: number; prop?: PropKey }) {
-    return this.num('', get, set, { suffix: o.suffix, step: o.step, min: o.min, max: o.max, title: o.title, presets, width: o.width, prop: o.prop });
   }
 
   private openPop(anchor: HTMLElement, body: HTMLElement) {
@@ -214,7 +353,6 @@ export class ControlBar extends Panel {
         this.num('Caps', () => o.calliCaps, (v) => { o.calliCaps = Math.max(0, Math.min(100, v)); }, { min: 0, max: 100, title: 'Round the ends' }),
         this.num('Mass', () => o.calliMass, (v) => { o.calliMass = Math.max(0, Math.min(100, v)); }, { min: 0, max: 100, title: 'The pen lags behind and smooths the line' }),
         this.num('Tremor', () => o.calliTremor, (v) => { o.calliTremor = Math.max(0, Math.min(100, v)); }, { min: 0, max: 100, title: 'A shaky hand' })]);
-      case 'direct': return [h('span', { class: 'cb-hint' }, 'Shift+C cusp · Shift+S smooth · Shift+L lines · Shift+U curves · Shift+J join · Shift+B break')];
       default: return [];
     }
   }

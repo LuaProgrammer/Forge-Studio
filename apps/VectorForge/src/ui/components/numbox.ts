@@ -8,9 +8,15 @@
 // Plain <input type=number> elements made anywhere with `h()` get the same behavior through `enhanceNumberInput`.
 import { h, svgIcon } from '../dom';
 import { ICONS, type IconName } from '../icons';
-import { evalMath, glideDrag, hasReference, isPlainNumber, setNumberEnhancer, type RefResolver } from '../mathfield';
+import { dragRateFor, evalMath, glideDrag, hasReference, isPlainNumber, setNumberEnhancer, type RefResolver } from '../mathfield';
 import { guessProp, isObjectPaste, pasteReference, resolveRef, type PropKey } from './props';
 import { openList, type ListItem } from './listpop';
+
+/** The ends every box showing that property keeps to, unless its caller says otherwise. */
+const PROP_CAPS: Partial<Record<PropKey, [number | undefined, number | undefined]>> = {
+  strokeWidth: [0, undefined], radius: [0, undefined], radiusTL: [0, undefined], radiusTR: [0, undefined],
+  radiusBR: [0, undefined], radiusBL: [0, undefined], fontSize: [0.1, undefined], points: [3, undefined], blur: [0, undefined], w: [0, undefined], h: [0, undefined],
+};
 
 export const fmtNum = (v: number, decimals = 2) => { const k = 10 ** decimals; const r = Math.round(v * k) / k; return Object.is(r, -0) ? '0' : String(r); };
 
@@ -68,9 +74,14 @@ export class NumberBox {
   private editing = false;
 
   constructor(o: NumberBoxOptions) {
+    const prop = o.prop === undefined ? guessProp(o.label ?? '', o.title ?? '') : o.prop;
+    // Every box has sensible ends even when its caller left them out: a percentage can't leave 0–100, lengths such as
+    // a corner radius or a stroke width can't go negative.
+    const caps = prop ? PROP_CAPS[prop] : undefined;
+    if (o.suffix?.trim() === '%' && prop === 'opacity') o = { ...o, min: o.min ?? 0, max: o.max ?? 100 };
+    else if (caps) o = { ...o, min: o.min ?? caps[0], max: o.max ?? caps[1] };
     this.o = o;
     this.resolve = refResolver(o.unitScale);
-    const prop = o.prop === undefined ? guessProp(o.label ?? '', o.title ?? '') : o.prop;
     this.input = h('input', { type: 'text', class: 'nb-in', spellcheck: 'false', inputmode: 'decimal', autocomplete: 'off', 'aria-label': o.title ?? o.label ?? 'Number' });
     this.input.dataset.prop = prop ?? '';
     this.hint = h('span', { class: 'nb-eval', hidden: true });
@@ -89,7 +100,7 @@ export class NumberBox {
       step: () => o.step ?? 1, min: () => o.min, max: () => o.max, prop: () => prop, resolve: this.resolve,
       scrub: (v, final) => { this.apply(v, final); },
       current: () => o.get(),
-      dragRate: o.dragRate, quantize: o.quantize, wheelAlways: o.wheelAlways,
+      dragRate: o.dragRate ?? dragRateFor(o.step ?? 1, o.min, o.max), quantize: o.quantize, wheelAlways: o.wheelAlways,
     });
     if (o.resetTo !== undefined) this.el.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); this.input.blur(); this.apply(o.resetTo!, true); });
     this.input.addEventListener('focus', () => {
@@ -115,8 +126,8 @@ export class NumberBox {
       lab.addEventListener('pointerdown', (e) => {
         if (e.button !== 0 || o.disabled?.()) return;
         let v = o.get();
-        const st = o.step ?? 1;
-        glideDrag(lab!, e, (dx) => { v = this.clamp(v + dx * st * 0.5); this.apply(v, false); }, () => this.apply(v, true));
+        const rate = o.dragRate ?? dragRateFor(o.step ?? 1, o.min, o.max);
+        glideDrag(lab!, e, (dx) => { v = this.clamp(v + dx * rate); this.apply(this.snapStep(v), false); }, () => this.apply(this.snapStep(v), true));
       });
       lab.addEventListener('dblclick', () => this.focus());
     }
@@ -125,6 +136,8 @@ export class NumberBox {
   }
 
   private clamp(v: number) { return Math.min(this.o.max ?? Infinity, Math.max(this.o.min ?? -Infinity, v)); }
+  /** A dragged value lands on the box's own precision (no 37.250000001). */
+  private snapStep(v: number) { const d = this.o.decimals ?? 2, k = 10 ** d; return this.clamp(Math.round(v * k) / k); }
   private strip(t: string) { const sfx = this.o.suffix; return (sfx && t.trim().endsWith(sfx) ? t.trim().slice(0, -sfx.length) : t).trim(); }
   private text() { return `${fmtNum(this.o.get(), this.o.decimals)}${this.o.suffix ?? ''}`; }
   private apply(v: number, final: boolean, show = true) {
@@ -221,7 +234,9 @@ export function enhanceNumberInput(input: HTMLInputElement, cfg?: Partial<Enhanc
       window.removeEventListener('pointerup', click, true);
       const q = (x: number, alt: boolean) => (c.quantize ? c.quantize(x, alt) : x);
       let alt = ev.altKey;
-      glideDrag(input, ev, (dx, mev) => { alt = mev.altKey; v = clamp(v + dx * (c.dragRate ?? c.step())); put(q(v, alt), false); }, () => put(q(v, alt), true));
+      const rate = c.dragRate ?? dragRateFor(c.step(), c.min(), c.max());
+      const tidy = (x: number) => clamp(Math.round(x * 1e4) / 1e4);
+      glideDrag(input, ev, (dx, mev) => { alt = mev.altKey; v = clamp(v + dx * rate); put(q(tidy(v), alt), false); }, () => put(q(tidy(v), alt), true));
     };
     const click = () => {
       window.removeEventListener('pointermove', pre, true);

@@ -59,7 +59,8 @@ export class PenTool implements Tool {
     }
     const sp = n.d[0];
     const first = ed.viewport.toScreen(apply(s.worldMatrix(n.id), sp.nodes[0]));
-    if (sp.nodes.length >= 2 && Math.hypot(first.x - e.screen.x, first.y - e.screen.y) <= 8) {
+    if (sp.nodes.length >= 2 && Math.hypot(first.x - e.screen.x, first.y - e.screen.y) <= 10) {
+      this.nearFirst = false; ed.snapper.hint = null;
       sp.closed = true;
       if (n.style.fill.type === 'none' && this.ed.currentStyle.fill.type !== 'none') n.style = { ...n.style, fill: JSON.parse(JSON.stringify(this.ed.currentStyle.fill)) };
       this.closing = true;
@@ -73,9 +74,17 @@ export class PenTool implements Tool {
     this.dragging = true;
   }
 
+  /** The pointer is on the first node: a click closes the path (it lights up, Inkscape). */
+  private nearFirst = false;
+  private firstNode(): Vec | null { const n = this.node(); if (!n || n.d[0].nodes.length < 2) return null; return apply(this.ed.store.worldMatrix(n.id), n.d[0].nodes[0]); }
+
   move(e: PointerInfo, dragging: boolean) {
     const ed = this.ed, n = this.node();
-    const w = this.constrain(ed.snapper.snapPoint(e.world, ed.viewport.zoom, e.alt || dragging).p, e);
+    let w = this.constrain(ed.snapper.snapPoint(e.world, ed.viewport.zoom, e.alt || dragging).p, e);
+    const f = this.firstNode();
+    const near = !dragging && !!f && Math.hypot(ed.viewport.toScreen(f).x - e.screen.x, ed.viewport.toScreen(f).y - e.screen.y) <= 10;
+    if (near && f) { w = f; ed.snapper.hint = { p: f, text: 'Click to close the path' }; }
+    if (near !== this.nearFirst) { this.nearFirst = near; if (!near) ed.snapper.hint = null; ed.setCursor(near ? 'pointer' : this.cursor); }
     this.hover = w;
     if (!dragging || !n || !this.dragging) { ed.requestRender(); return; }
     const sp = n.d[0];
@@ -139,8 +148,9 @@ export class PenTool implements Tool {
             ctx.beginPath(); ctx.arc(q.x, q.y, 3 * k, 0, Math.PI * 2); ctx.fillStyle = '#fff'; ctx.fill(); ctx.stroke();
           }
         }
-        ctx.fillStyle = i === 0 ? COLORS.accent : '#fff'; ctx.strokeStyle = COLORS.accent;
-        ctx.fillRect(p.x - 3.5 * k, p.y - 3.5 * k, 7 * k, 7 * k); ctx.strokeRect(p.x - 3.5 * k, p.y - 3.5 * k, 7 * k, 7 * k);
+        const big = i === 0 && this.nearFirst, r = (big ? 5.5 : 3.5) * k;
+        ctx.fillStyle = big ? '#ff4f5e' : i === 0 ? COLORS.accent : '#fff'; ctx.strokeStyle = big ? '#fff' : COLORS.accent;
+        ctx.fillRect(p.x - r, p.y - r, 2 * r, 2 * r); ctx.strokeRect(p.x - r, p.y - r, 2 * r, 2 * r);
       });
     }
   }

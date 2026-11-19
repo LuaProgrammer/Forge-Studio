@@ -28,24 +28,65 @@ function show(el: HTMLElement, text: string) {
   tip.style.left = `${x}px`; tip.style.top = `${y}px`;
   requestAnimationFrame(() => tip?.classList.add('on'));
 }
-function hide() {
+/**
+ * Every element with a title under the pointer, the hovered one and all its ancestors, has its title held aside while
+ * the pointer is there: the browser shows the nearest title up the tree, so taking only the innermost one away let
+ * the plain system box show for the box around it. A title written while it's held (a panel rebuilding its button)
+ * is caught and held too. Clicking hides our tooltip but keeps the titles held until the pointer leaves.
+ */
+const heldAll = new Map<HTMLElement, string>();
+const watch = typeof MutationObserver !== 'undefined' ? new MutationObserver((list) => {
+  for (const m of list) {
+    const el = m.target as HTMLElement;
+    const t = el.getAttribute('title');
+    if (t === null || !heldAll.has(el)) continue;
+    heldAll.set(el, t); el.removeAttribute('title');
+    if (el === cur) held = t;
+  }
+}) : null;
+function holdChain(el: HTMLElement) {
+  for (let a: HTMLElement | null = el; a; a = a.parentElement) {
+    if (heldAll.has(a)) continue;
+    const t = a.getAttribute('title');
+    if (t === null) continue;
+    heldAll.set(a, t); a.removeAttribute('title');
+    watch?.observe(a, { attributes: true, attributeFilter: ['title'] });
+  }
+}
+function releaseAll() {
+  watch?.disconnect();
+  for (const [el, t] of heldAll) if (el.getAttribute('title') === null) el.setAttribute('title', t);
+  heldAll.clear();
+}
+function hideTip() {
   clearTimeout(timer);
-  if (cur && held && !cur.getAttribute('title')) cur.setAttribute('title', held);
   if (tip && !tip.hidden) { tip.hidden = true; lastHide = performance.now(); }
+}
+function hide() {
+  hideTip();
+  releaseAll();
   cur = null; held = '';
 }
 
 export function initTooltips() {
   document.addEventListener('pointerover', (e) => {
-    const el = (e.target as Element)?.closest?.('[title]') as HTMLElement | null;
-    if (el === cur) return;
+    const target = e.target as HTMLElement;
+    const el = (target?.closest?.('[title]') ?? null) as HTMLElement | null;
+    // Still inside the element whose tooltip is up (its title is held, so closest() no longer finds it).
+    if (cur && cur.contains(target)) { if (el) holdChain(el); return; }
     hide();
-    if (!el || e.pointerType === 'touch' || el.closest('.no-tip')) return;
+    if (!el || e.pointerType === 'touch') return;
     const t = el.getAttribute('title') || '';
-    if (!t.trim()) return;
-    cur = el; held = t; el.removeAttribute('title');
+    holdChain(el);
+    if (!t.trim() || el.closest('.no-tip')) return;
+    cur = el; held = t;
     timer = window.setTimeout(() => { if (cur === el && el.isConnected) show(el, held); }, performance.now() - lastHide < 400 ? QUICK : DELAY);
   }, true);
-  document.addEventListener('pointerout', (e) => { if (cur && !cur.contains(e.relatedTarget as Node)) hide(); }, true);
-  for (const ev of ['pointerdown', 'wheel', 'keydown', 'blur']) window.addEventListener(ev, () => { const c = cur; hide(); if (c && ev === 'pointerdown') lastHide = 0; }, true);
+  document.addEventListener('pointerout', (e) => {
+    const to = e.relatedTarget as Node | null;
+    if (cur && !cur.contains(to)) hide();
+    else if (!cur && heldAll.size && ![...heldAll.keys()].some((el) => el.contains(to))) releaseAll();
+  }, true);
+  for (const ev of ['pointerdown', 'wheel', 'keydown']) window.addEventListener(ev, () => { hideTip(); if (ev === 'pointerdown') lastHide = 0; }, true);
+  window.addEventListener('blur', hide, true);
 }
