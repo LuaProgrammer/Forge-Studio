@@ -1,9 +1,9 @@
+import { paintPageBackdrop } from './page-backdrop';
 import { apply, type Vec } from '../core/math/matrix';
 import type { Editor, PointerInfo } from '../core/editor';
 import { uid } from '../core/model/factory';
 import type { DocGrid, Guide, TextNode } from '../core/model/types';
 import { localBounds, worldBounds } from '../core/geometry/compute';
-import { rgba } from '../core/renderer/paint';
 import { COLORS, fmt, label } from '../core/tools/draw';
 import { h } from './dom';
 import { onPrefs, PREFS } from './prefs';
@@ -39,7 +39,6 @@ export class CanvasView {
     const cs = getComputedStyle(document.documentElement);
     const v = (k: string, d: string) => cs.getPropertyValue(k).trim() || d;
     this.colors = { pasteboard: v('--pasteboard', '#4c4c4c'), ruler: v('--ruler', '#474747'), line: v('--line', '#343434'), text: v('--muted', '#b8b8b8'), tick: v('--faint', '#8a8a8a'), light: document.body.classList.contains('theme-light') };
-    this.checkerPattern = null;
     this.ed.requestRender();
   }
 
@@ -96,8 +95,7 @@ export class CanvasView {
     ctx.fillStyle = desk.mode === 'checker' ? this.deskChecker() : '#ffffff';
     ctx.fillRect(a0.x, a0.y, aw, ah);
     ctx.restore();
-    if (desk.mode !== 'checker') this.checker(a0.x, a0.y, aw, ah);
-    if (d.background.alpha > 0) { ctx.fillStyle = rgba(d.background.color, d.background.alpha); ctx.fillRect(a0.x, a0.y, aw, ah); }
+    paintPageBackdrop(ctx, d, a0.x, a0.y, aw, ah);
 
     // Scene; a seamless texture is also shown tiled all around the page, faded, so its edges can be matched.
     if (d.seamless) {
@@ -105,8 +103,7 @@ export class CanvasView {
       for (const [tx, ty] of [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]]) {
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         ctx.globalAlpha = 1; ctx.filter = 'none'; ctx.globalCompositeOperation = 'source-over';
-        this.checker(a0.x + tx * aw, a0.y + ty * ah, aw, ah);
-        if (d.background.alpha > 0) { ctx.fillStyle = rgba(d.background.color, d.background.alpha); ctx.fillRect(a0.x + tx * aw, a0.y + ty * ah, aw, ah); }
+        paintPageBackdrop(ctx, d, a0.x + tx * aw, a0.y + ty * ah, aw, ah);
         ctx.save();
         ed.renderer.draw(ctx, [base[0], 0, 0, base[3], base[4] + tx * aw, base[5] + ty * ah], d.root, { outlineMode: ed.outlineMode });
         ctx.restore();
@@ -248,19 +245,6 @@ export class CanvasView {
       this.deskPattern = this.ctx.createPattern(c, 'repeat');
     }
     return this.deskPattern!;
-  }
-  private checkerPattern: CanvasPattern | null = null;
-  private checker(x: number, y: number, w: number, h: number) {
-    if (!this.checkerPattern) {
-      const c = document.createElement('canvas'); c.width = c.height = 16;
-      const g = c.getContext('2d')!;
-      // Illustrator-style transparency grid: light checks on the artboard.
-      g.fillStyle = '#ffffff'; g.fillRect(0, 0, 16, 16);
-      g.fillStyle = '#e6e6e6'; g.fillRect(0, 0, 8, 8); g.fillRect(8, 8, 8, 8);
-      this.checkerPattern = this.ctx.createPattern(c, 'repeat');
-    }
-    this.ctx.fillStyle = this.checkerPattern!;
-    this.ctx.fillRect(x, y, w, h);
   }
 
   private pixelGrid() {

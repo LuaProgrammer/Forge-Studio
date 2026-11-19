@@ -9,42 +9,9 @@ import { ICONS } from '../icons';
 import { askYesNo } from '../dialogs';
 import { fillStrokeWidget, getPaint, Panel, setPaint, styleTargets } from '../widgets';
 
-// ───────────────────────── color maths ─────────────────────────
-export function rgbToHsb(r: number, g: number, b: number): [number, number, number] {
-  r /= 255; g /= 255; b /= 255;
-  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
-  let hh = 0;
-  if (d) hh = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
-  return [((hh * 60) + 360) % 360, mx ? (d / mx) * 100 : 0, mx * 100];
-}
-export function hsbToRgb(hh: number, s: number, v: number): [number, number, number] {
-  s /= 100; v /= 100;
-  const c = v * s, x = c * (1 - Math.abs(((hh / 60) % 2) - 1)), m = v - c;
-  const [r, g, b] = hh < 60 ? [c, x, 0] : hh < 120 ? [x, c, 0] : hh < 180 ? [0, c, x] : hh < 240 ? [0, x, c] : hh < 300 ? [x, 0, c] : [c, 0, x];
-  return [(r + m) * 255, (g + m) * 255, (b + m) * 255];
-}
-
-export function rgbToHsl(r: number, g: number, b: number): [number, number, number] {
-  r /= 255; g /= 255; b /= 255;
-  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn;
-  const [hh] = rgbToHsb(r * 255, g * 255, b * 255);
-  const s = d === 0 ? 0 : d / (1 - Math.abs(2 * l - 1));
-  return [hh, s * 100, l * 100];
-}
-export function hslToRgb(hh: number, s: number, l: number): [number, number, number] {
-  s /= 100; l /= 100;
-  const v = l + s * Math.min(l, 1 - l), sv = v ? 2 * (1 - l / v) : 0;
-  return hsbToRgb(hh, sv * 100, v * 100);
-}
-export function rgbToCmyk(r: number, g: number, b: number): [number, number, number, number] {
-  r /= 255; g /= 255; b /= 255;
-  const k = 1 - Math.max(r, g, b);
-  if (k >= 1) return [0, 0, 0, 100];
-  return [((1 - r - k) / (1 - k)) * 100, ((1 - g - k) / (1 - k)) * 100, ((1 - b - k) / (1 - k)) * 100, k * 100];
-}
-export function cmykToRgb(c: number, m: number, y: number, k: number): [number, number, number] {
-  return [255 * (1 - c / 100) * (1 - k / 100), 255 * (1 - m / 100) * (1 - k / 100), 255 * (1 - y / 100) * (1 - k / 100)];
-}
+export { rgbToHsb, hsbToRgb, rgbToHsl, hslToRgb, rgbToCmyk, cmykToRgb } from '../colormath';
+import { rgbToHsb, hsbToRgb, rgbToHsl, hslToRgb, rgbToCmyk, cmykToRgb } from '../colormath';
+import { ColorWheel } from '../colorwheel';
 
 type Mode = 'hsl' | 'hsv' | 'rgb' | 'cmyk';
 const MODES: [Mode, string][] = [['hsl', 'HSL'], ['hsv', 'HSV'], ['rgb', 'RGB'], ['cmyk', 'CMYK']];
@@ -155,63 +122,10 @@ export class ColorPanel extends Panel {
     picker.oninput = () => this.setColor(picker.value, alphaNow(), false);
     picker.onchange = () => this.commit('Color');
     this.bindings.push({ el: picker, get: () => this.current()?.color ?? '#000000' });
-    // Color triangle (GTK / GIMP): drag the ring for the hue, inside the triangle for saturation and value. Foldable.
-    const W = 180, R = W / 2, RIN = R - 16, TR = RIN - 4;
-    const wheel = h('canvas', { class: 'wheel', width: W, height: W });
-    const wc = wheel.getContext('2d')!;
-    // Triangle corners: the pure hue points at the hue's angle, white and black follow at +120° and +240°.
-    const corners = () => { const a = this.hue * DEG; return [0, 1, 2].map((k) => ({ x: R + Math.cos(a + (k * 2 * Math.PI) / 3) * TR, y: R + Math.sin(a + (k * 2 * Math.PI) / 3) * TR })); };
-    const bary = (x: number, y: number) => {
-      const [A, B, C] = corners();
-      const d = (B.y - C.y) * (A.x - C.x) + (C.x - B.x) * (A.y - C.y);
-      const u = ((B.y - C.y) * (x - C.x) + (C.x - B.x) * (y - C.y)) / d, v = ((C.y - A.y) * (x - C.x) + (A.x - C.x) * (y - C.y)) / d;
-      return [u, v, 1 - u - v];
-    };
-    const drawWheel = () => {
-      const img = wc.createImageData(W, W);
-      for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) {
-        const dx = x - R + 0.5, dy = y - R + 0.5, dd = Math.hypot(dx, dy), i = (y * W + x) * 4;
-        let rgb: number[] | null = null, al = 255;
-        if (dd <= R && dd >= RIN) { rgb = hsbToRgb(((Math.atan2(dy, dx) / DEG) + 360) % 360, 100, 100); al = dd > R - 1 ? (R - dd) * 255 : dd < RIN + 1 ? (dd - RIN) * 255 : 255; }
-        else {
-          const [hu, wh, bk] = bary(x + 0.5, y + 0.5);
-          if (hu >= -0.01 && wh >= -0.01 && bk >= -0.01) {
-            const v = Math.max(0, Math.min(1, hu + wh)), sv = v > 1e-6 ? Math.max(0, Math.min(1, hu / v)) : 0;
-            rgb = hsbToRgb(this.hue, sv * 100, v * 100);
-          }
-        }
-        if (!rgb) continue;
-        img.data[i] = rgb[0]; img.data[i + 1] = rgb[1]; img.data[i + 2] = rgb[2]; img.data[i + 3] = al;
-      }
-      wc.putImageData(img, 0, 0);
-      const ring = (x: number, y: number) => { wc.beginPath(); wc.arc(x, y, 5, 0, Math.PI * 2); wc.lineWidth = 3; wc.strokeStyle = '#000'; wc.stroke(); wc.lineWidth = 1.5; wc.strokeStyle = '#fff'; wc.stroke(); };
-      const a = this.hue * DEG;
-      ring(R + Math.cos(a) * (R - 8), R + Math.sin(a) * (R - 8));
-      const [, sN, vN] = rgbToHsb(...rgbNow()), s1 = (vN > 0.5 ? sN : this.sat) / 100, v1 = vN / 100;
-      const [A, B, C] = corners(), wa = s1 * v1, wb = (1 - s1) * v1, wk = 1 - v1;
-      ring(A.x * wa + B.x * wb + C.x * wk, A.y * wa + B.y * wb + C.y * wk);
-    };
-    let grab: 'ring' | 'tri' | null = null;
-    const pickWheel = (e: PointerEvent, f: boolean) => {
-      const bb = wheel.getBoundingClientRect(), k = W / bb.width;
-      const x = (e.clientX - bb.left) * k, y = (e.clientY - bb.top) * k;
-      if (!grab) grab = Math.hypot(x - R, y - R) >= RIN - 2 ? 'ring' : 'tri';
-      if (grab === 'ring') {
-        this.hue = ((Math.atan2(y - R, x - R) / DEG) + 360) % 360;
-        const [, sN, vN] = rgbToHsb(...rgbNow());
-        put(hsbToRgb(this.hue, vN > 0.5 ? sN : this.sat, Math.max(vN, 1)), f);
-      } else {
-        let [hu, wh, bk] = bary(x, y);
-        hu = Math.max(0, hu); wh = Math.max(0, wh); bk = Math.max(0, bk);
-        const t = hu + wh + bk || 1; hu /= t; wh /= t;
-        const v = hu + wh, sv = v > 1e-6 ? hu / v : this.sat / 100;
-        this.sat = sv * 100;
-        put(hsbToRgb(this.hue, sv * 100, v * 100), f);
-      }
-      drawWheel();
-    };
-    wheel.onpointerdown = (e) => { grab = null; wheel.setPointerCapture(e.pointerId); pickWheel(e, false); wheel.onpointermove = (ev) => pickWheel(ev, false); };
-    wheel.onpointerup = (e) => { wheel.onpointermove = null; pickWheel(e, true); grab = null; };
+    // Color triangle (GTK / GIMP), the shared ColorWheel component. Foldable.
+    const self = this;
+    const wheelC = new ColorWheel({ rgb: rgbNow, put: (rgb, f) => put(rgb, f), get hue() { return self.hue; }, set hue(v) { self.hue = v; }, get sat() { return self.sat; }, set sat(v) { self.sat = v; } });
+    const wheel = wheelC.el, drawWheel = () => wheelC.draw();
     this.bindings.push({ el: Object.assign(document.createElement('input'), { type: 'hidden' }), get: () => { if (wheelOpen) drawWheel(); return ''; } });
     const fold = h('button', { class: `fold-head${wheelOpen ? ' open' : ''}` }, svgIcon(ICONS.caret, 10), h('span', {}, 'Color Triangle'));
     const wheelBox = h('div', { class: 'wheel-box', hidden: !wheelOpen }, wheel);

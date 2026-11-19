@@ -1,232 +1,460 @@
+// Layers panel — a hybrid of Inkscape's Layers and Objects and Illustrator's Layers.
+//
+//   [▸][layer icon] Layer name ··········· [blend & opacity][lock][eye]▌  ← tag bar (the layer's color)
+//       [▸][thumb]  object name ·········· [blend & opacity][lock][eye]▌  ← same bar, all the way down the layer
+//   3 Layers                                              [add] [delete]
+//
+// Rules: layers only live at the top (no sublayers); only layers have a tag color, edited with a color wheel; the bar
+// on the far right of every row shows the color of the layer it belongs to. Objects show a thumbnail drawn on the
+// same background as the canvas page. A locked layer locks everything in it. Double-click a row, or press F2 with the
+// pointer over the panel, to rename. Drag rows onto the footer buttons to duplicate or delete them (Photoshop).
 import type { Editor } from '../../core/editor';
 import { multiply } from '../../core/math/matrix';
 import { isContainer, type BlendMode, type VNode } from '../../core/model/types';
+import { LAYER_COLORS } from '../../core/model/layers';
 import { worldBounds } from '../../core/geometry/compute';
-import { addLayer, deleteSelection, duplicate } from '../../core/commands';
-import { contextMenu } from '../ctxmenu';
-import { syncRanges } from '../mathfield';
+import { addLayer, byPaintOrder, cloneSubtree, deleteLayers, duplicate, duplicateLayers, indexInParent, layersIn, setLocked, topLevelSelection } from '../../core/commands';
+import { hexToRgb, rgbToHex } from '../../core/renderer/paint';
+import { contextMenu, type CtxItem } from '../ctxmenu';
 import { clear, h, svgIcon } from '../dom';
-import { ICONS } from '../icons';
+import { ICONS, type IconName } from '../icons';
+import { ColorWheel, hexHost } from '../colorwheel';
+import { hexField, inlineTextEdit, refreshBindings, searchField, selectField, sliderField, type FieldBinding } from '../fields';
+import { backdropKey, paintPageBackdrop } from '../page-backdrop';
+import { layersPanelPrefs, onPrefs } from '../prefs';
 
-/** Illustrator's layer colors, by top-level layer order. */
-const LAYER_COLORS = ['#4f80ff', '#ff4f4f', '#4fd34f', '#4fa8ff', '#ff4fff', '#ffcf4f', '#ff9a4f', '#9a4fff', '#4fd3c8', '#c84f7a'];
-const TYPE_NAMES: Record<VNode['type'], string> = { layer: 'Layers', group: 'Groups', path: 'Paths', rect: 'Shapes', ellipse: 'Shapes', star: 'Shapes', image: 'Images', text: 'Text', boolean: 'Compound shapes', radial: 'Radial arrays', offset: 'Offsets', clone: 'Clones' };
-const THUMB = 22;
-/** Color tags (SurfacePaint): name, color. */
-export const TAGS: [string, string][] = [['Red', '#e5484d'], ['Orange', '#f2994a'], ['Yellow', '#f2c94c'], ['Green', '#46a758'], ['Teal', '#12a594'], ['Blue', '#3e8ef7'], ['Violet', '#8e4ec6'], ['Pink', '#d6409f'], ['Gray', '#8b8d98']];
+const TYPE_NAMES: Record<VNode['type'], string> = { layer: 'Layer', group: 'Group', path: 'Path', rect: 'Rectangle', ellipse: 'Ellipse', star: 'Star', image: 'Image', text: 'Text', boolean: 'Compound Shape', radial: 'Radial Array', offset: 'Offset', clone: 'Clone' };
+const BLENDS: BlendMode[] = ['normal', 'darken', 'multiply', 'color-burn', 'lighten', 'screen', 'color-dodge', 'overlay', 'soft-light', 'hard-light', 'difference', 'exclusion', 'hue', 'saturation', 'color', 'luminosity'];
+const niceBlend = (m: string) => m.replace('-', ' ').replace(/^./, (c) => c.toUpperCase());
+const INDENT = 14;
+type DropMode = 'before' | 'after' | 'into';
+interface Drag { ids: string[]; layers: boolean }
 
-/**
- * Layers (Illustrator): compact rows with visibility and lock columns, the layer's color, a thumbnail of the art,
- * the name, the target circle (click to select that object; a double ring marks selected art) and the
- * selected-art square. Search and a type filter on top; Locate Object, New Layer and Delete below.
- */
 export class LayersPanel {
   readonly el: HTMLDivElement;
   private list: HTMLDivElement;
   private count: HTMLSpanElement;
   private search: HTMLInputElement;
-  private dragId: string | null = null;
+  private addBtn: HTMLButtonElement;
+  private delBtn: HTMLButtonElement;
+  /** Layers picked in the panel (layers aren't canvas selections, so the panel keeps its own pick). */
+  private picked = new Set<string>();
   private lastClicked: string | null = null;
-  private hiddenTypes = new Set<string>();
-  private thumbs = new Map<string, { rev: number; url: string }>();
-  private pending: { id: string; img: HTMLElement }[] = [];
+  /** The last click (row, time): rows are rebuilt after a click, so a double-click is told apart by hand. */
+  private lastClick: { id: string; t: number } | null = null;
+  private hovering = false;
+  /** The row being renamed: the list is not rebuilt meanwhile (that would throw the text box away). */
+  private renaming: string | null = null;
+  private hoverId: string | null = null;
+  private drag: Drag | null = null;
+  private thumbs = new Map<string, { key: string; url: string }>();
+  private pending: { id: string; el: HTMLElement }[] = [];
   private thumbQueued = false;
 
   constructor(private ed: Editor) {
     const s = ed.store;
     this.list = h('div', { class: 'layer-list', tabindex: '0' });
-    this.search = h('input', { type: 'search', class: 'ly-search', placeholder: 'Search All' });
-    this.search.onkeydown = (e) => e.stopPropagation();
-    this.search.oninput = () => this.render();
-    const filter = h('button', { class: 'icon-btn small', title: 'Show only some kinds of objects' }, svgIcon(ICONS.filter, 14));
-    filter.onclick = (e) => { e.stopPropagation(); this.filterMenu(filter); };
+    this.search = searchField('Search layers and objects', () => this.render(), 'ly-search');
     this.count = h('span', { class: 'ly-count' });
-    const btn = (icon: keyof typeof ICONS, title: string, fn: () => void) => h('button', { class: 'icon-btn small', title, onclick: fn }, svgIcon(ICONS[icon], 15));
-    const foot = h('footer', { class: 'ly-foot' }, this.count, h('span', { class: 'spacer' }),
-      btn('locate', 'Locate Object (scroll to the selection)', () => this.locate()),
-      btn('sublayer', 'Create New Sublayer (inside the active layer)', () => addLayer(s, true)),
-      btn('newLayer', 'Create New Layer', () => addLayer(s)),
-      btn('trash', 'Delete Selection', () => deleteSelection(s)));
-    this.el = h('div', { class: 'layers' }, h('div', { class: 'ly-top' }, this.search, filter), this.list, foot);
+    this.addBtn = this.footButton('newLayer', 'New Layer — drop layers or objects here to duplicate them', () => addLayer(s));
+    this.delBtn = this.footButton('trash', 'Delete Layer — drop layers or objects here to delete them', () => this.deletePicked());
+    this.dropTarget(this.addBtn, (d) => this.duplicateDrag(d));
+    this.dropTarget(this.delBtn, (d) => this.deleteDrag(d));
+    const foot = h('footer', { class: 'ly-foot' }, this.count, h('span', { class: 'spacer' }), this.addBtn, this.delBtn);
+    this.el = h('div', { class: 'layers' }, h('div', { class: 'ly-top' }, this.search), this.list, foot);
+
+    this.el.addEventListener('pointerenter', () => { this.hovering = true; });
+    this.el.addEventListener('pointerleave', () => { this.hovering = false; this.hoverId = null; });
+    this.list.addEventListener('contextmenu', (e) => { e.preventDefault(); this.menu(null, e.clientX, e.clientY); });
+    this.list.addEventListener('click', (e) => { if (e.target === this.list) { this.picked.clear(); this.render(); } });
+    // F2 over the panel renames the row under the pointer (before the F2 tool shortcut gets it).
+    window.addEventListener('keydown', (e) => {
+      if (e.key !== 'F2' || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || !this.hovering || !this.el.isConnected) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+      const id = this.renameTarget();
+      if (!id) return;
+      e.preventDefault(); e.stopImmediatePropagation();
+      this.rename(id);
+    }, true);
+
     let queued = false;
     const re = () => { if (queued) return; queued = true; requestAnimationFrame(() => { queued = false; this.render(); }); };
-    s.on('structure', re); s.on('selection', re); s.on('load', re); s.on('change', re);
+    s.on('structure', re); s.on('selection', re); s.on('load', () => { this.picked.clear(); re(); }); s.on('change', re);
+    this.applySizes();
+    onPrefs((p) => { if ('layersPanel' in p) this.applySizes(); if ('desk' in p || 'layersPanel' in p) re(); });
     this.render();
   }
 
-  private colorOf(id: string) {
-    const s = this.ed.store;
-    const layer = s.layerOf(id) ?? id;
-    const i = s.doc.root.filter((r) => s.get(r)?.type === 'layer').indexOf(layer);
-    return LAYER_COLORS[(i < 0 ? 0 : i) % LAYER_COLORS.length];
+  /** Sizes from Preferences › Interface › Layers panel. */
+  private applySizes() {
+    const p = layersPanelPrefs();
+    // Thumbnails can't be taller than their row.
+    const thumb = Math.min(p.thumb, p.objectRow - 2);
+    this.el.style.setProperty('--ly-thumb', `${thumb}px`);
+    this.el.style.setProperty('--ly-row', `${p.objectRow}px`);
+    this.el.style.setProperty('--ly-layer-row', `${p.layerRow}px`);
+    this.el.style.setProperty('--ly-tagw', `${p.tagWidth}px`);
   }
 
+  // ───────────── helpers ─────────────
+  private get s() { return this.ed.store; }
+  private layers() { return this.s.doc.root.filter((id) => this.s.get(id)?.type === 'layer'); }
+  /** A layer's tag color (layers made before tags existed fall back to the palette by position). */
+  private tagOf(layerId: string | null): string {
+    const L = layerId ? this.s.get(layerId) : undefined;
+    if (!L || L.type !== 'layer') return '';
+    return L.tag ?? LAYER_COLORS[Math.max(0, this.layers().indexOf(L.id)) % LAYER_COLORS.length];
+  }
+  /** Layers the footer and menu act on: the picked ones, else the active layer. */
+  private targetLayers(): string[] {
+    const picked = layersIn(this.s, [...this.picked]);
+    if (picked.length) return picked;
+    const a = this.s.activeLayer ? this.s.layerOf(this.s.activeLayer) : null;
+    return a ? [a] : [];
+  }
+  private renameTarget(): string | null {
+    const s = this.s;
+    if (this.hoverId && s.get(this.hoverId) && !s.inLockedLayer(this.hoverId)) return this.hoverId;
+    if (s.selection.length === 1) return s.selection[0];
+    return this.targetLayers()[0] ?? null;
+  }
+  private deletePicked() {
+    const ids = this.targetLayers();
+    if (deleteLayers(this.s, ids)) for (const id of ids) this.picked.delete(id);
+  }
+
+  // ───────────── render ─────────────
   render() {
-    const s = this.ed.store;
+    if (this.renaming) return;
+    const s = this.s;
     const scroll = this.list.scrollTop;
     clear(this.list);
     this.pending = [];
+    for (const id of [...this.picked]) if (s.get(id)?.type !== 'layer') this.picked.delete(id);
     const sel = new Set(s.selection);
     const q = this.search.value.trim().toLowerCase();
-    // With a search or type filter, show matching objects and the containers on the way to them.
-    const matches = (n: VNode) => (!q || n.name.toLowerCase().includes(q)) && (!this.hiddenTypes.size || !this.hiddenTypes.has(TYPE_NAMES[n.type]));
-    const filtering = !!q || this.hiddenTypes.size > 0;
-    const shown = (id: string): boolean => { const n = s.get(id); if (!n) return false; if (!filtering || matches(n)) return true; return isContainer(n) && n.children.some(shown); };
-    const walk = (ids: string[], depth: number) => {
+    // With a search, show the matches and the containers on the way to them.
+    const shown = (id: string): boolean => { const n = s.get(id); if (!n) return false; if (!q || n.name.toLowerCase().includes(q)) return true; return isContainer(n) && n.children.some(shown); };
+    const walk = (ids: string[], depth: number, layer: string | null) => {
       for (const id of [...ids].reverse()) {
         const n = s.get(id);
         if (!n || !shown(id)) continue;
-        this.list.append(this.row(n, depth, sel.has(id), this.hasSelectedInside(n, sel)));
-        if (isContainer(n) && (n.expanded !== false || filtering) && n.children.length) walk(n.children, depth + 1);
+        this.list.append(n.type === 'layer' ? this.layerRow(n) : this.objectRow(n, depth, layer, sel.has(id)));
+        if (isContainer(n) && n.children.length && (n.expanded !== false || !!q)) walk(n.children, depth + 1, n.type === 'layer' ? n.id : layer);
       }
     };
-    walk(s.doc.root, 0);
-    const layers = Object.values(s.doc.nodes).filter((x) => x.type === 'layer').length;
-    this.count.textContent = `${layers} Layer${layers === 1 ? '' : 's'}`;
+    walk(s.doc.root, 0, null);
+    const count = this.layers().length;
+    this.count.textContent = `${count} Layer${count === 1 ? '' : 's'}`;
+    this.delBtn.disabled = count <= 1;
     this.list.scrollTop = scroll;
     this.queueThumbs();
   }
 
-  private hasSelectedInside(n: VNode, sel: Set<string>): boolean {
-    if (!isContainer(n)) return false;
-    return n.children.some((c) => sel.has(c) || this.hasSelectedInside(this.ed.store.get(c)!, sel));
+  private caret(n: VNode): HTMLElement {
+    if (!isContainer(n) || !n.children.length) return h('span', { class: 'caret-spacer' });
+    const open = n.expanded !== false;
+    const b = h('button', { class: `caret${open ? ' open' : ''}`, title: open ? 'Collapse' : 'Expand' }, svgIcon(ICONS.caret, 10));
+    b.onclick = (e) => { e.stopPropagation(); this.s.update(n.id, { expanded: !open } as Partial<VNode>, true); this.render(); };
+    b.ondblclick = (e) => e.stopPropagation();
+    return b;
   }
 
-  private row(n: VNode, depth: number, selected: boolean, inner: boolean): HTMLElement {
-    const s = this.ed.store;
-    const container = isContainer(n);
-    const color = this.colorOf(n.id);
-    // Right side, Inkscape order: opacity & blending, lock (faint while unlocked), visibility.
-    const vis = h('button', { class: `ly-col${n.visible ? '' : ' off'}`, title: n.visible ? 'Hide' : 'Show' }, svgIcon(n.visible ? ICONS.eye : ICONS.eyeOff, 14));
-    vis.onclick = (e) => { e.stopPropagation(); s.update(n.id, { visible: !n.visible }); s.commit(n.visible ? 'Show' : 'Hide'); };
-    const lock = h('button', { class: `ly-col${n.locked ? ' on' : ' faint'}`, title: n.locked ? 'Unlock' : 'Lock' }, svgIcon(n.locked ? ICONS.lock : ICONS.unlock, 13));
-    lock.onclick = (e) => { e.stopPropagation(); s.update(n.id, { locked: !n.locked }); s.commit(n.locked ? 'Lock' : 'Unlock'); };
-    const changed = n.style.opacity < 1 || n.style.blendMode !== 'normal';
-    const blend = h('button', { class: `ly-col${changed ? ' on' : ' faint'}`, title: `Opacity ${Math.round(n.style.opacity * 100)}% · ${n.style.blendMode}` }, svgIcon(ICONS.transparency, 13));
-    blend.onclick = (e) => { e.stopPropagation(); this.blendPopover(n.id, blend); };
-    const caret = container && n.children.length
-      ? h('button', { class: `caret${n.expanded !== false ? ' open' : ''}`, onclick: (e: Event) => { e.stopPropagation(); s.update(n.id, { expanded: n.expanded === false } as Partial<VNode>, true); this.render(); } }, svgIcon(ICONS.caret, 10))
-      : h('span', { class: 'caret-spacer' });
-    const thumb = h('span', { class: 'ly-thumb' });
-    this.pending.push({ id: n.id, img: thumb });
-    const par = n.parent ? s.get(n.parent) : null;
+  private name(n: VNode): HTMLElement {
+    const s = this.s, par = n.parent ? s.get(n.parent) : null;
     const clipSrc = par?.type === 'group' && par.clip && par.children[par.children.length - 1] === n.id;
     const label = n.type === 'layer' || n.name ? n.name : `<${TYPE_NAMES[n.type]}>`;
-    const name = h('span', { class: 'name' }, clipSrc ? h('i', { class: 'ly-clip', title: par!.type === 'group' && par.clip === 'mask' ? 'Mask' : 'Clipping path' }, svgIcon(ICONS.clipMask, 12)) : null, label);
-    name.ondblclick = (e) => {
-      e.stopPropagation();
-      const input = h('input', { class: 'rename', value: n.name });
-      name.replaceWith(input);
-      input.focus(); input.select();
-      const done = (ok: boolean) => { if (ok && input.value.trim()) { s.update(n.id, { name: input.value.trim() }); s.commit('Rename'); } this.render(); };
-      input.onkeydown = (ev) => { ev.stopPropagation(); if (ev.key === 'Enter') done(true); if (ev.key === 'Escape') done(false); };
-      input.onblur = () => done(true);
-    };
-    void inner;
-    const isActiveLayer = n.type === 'layer' && s.activeLayer === n.id;
-    const tag = n.tag ?? (n.type === 'layer' ? color : '');
-    const row = h('div', {
-      class: `layer-row type-${n.type}${selected ? ' selected' : ''}${isActiveLayer ? ' active-layer' : ''}${n.visible ? '' : ' hidden'}${tag ? ' tagged' : ''}`,
-      draggable: 'true',
-    }, h('span', { class: 'ly-bar', style: { background: tag || 'transparent' } }),
-      h('span', { class: 'ly-indent', style: { width: `${depth * 14}px` } }), caret, thumb, name, blend, lock, vis);
-    row.style.setProperty('--ly', tag || color);
-    row.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); if (!s.selection.includes(n.id) && n.type !== 'layer') s.setSelection([n.id]); this.rowMenu(n, e.clientX, e.clientY); };
-    row.onclick = (e) => {
-      if (n.type === 'layer') {
-        s.activeLayer = n.id;
-        if (!e.shiftKey && !(e.ctrlKey || e.metaKey)) { s.setSelection([]); s.scope = null; this.render(); return; }
-      }
-      // Clicking a node inside a group enters that group's scope.
-      const parent = n.parent ? s.get(n.parent) : null;
-      s.scope = parent && parent.type !== 'layer' ? parent.id : null;
-      if (e.shiftKey && this.lastClicked) {
-        const order = Array.from(this.list.querySelectorAll<HTMLElement>('.layer-row')).map((r) => r.dataset.id!);
-        const a = order.indexOf(this.lastClicked), b = order.indexOf(n.id);
-        const range = order.slice(Math.min(a, b), Math.max(a, b) + 1).filter((id) => s.get(id)?.parent === n.parent);
-        s.setSelection([...new Set([...s.selection, ...range])]);
-      } else if (e.ctrlKey || e.metaKey) {
-        s.setSelection(s.selection.includes(n.id) ? s.selection.filter((x) => x !== n.id) : [...s.selection, n.id]);
-      } else s.setSelection([n.id]);
-      this.lastClicked = n.id;
-    };
-    row.dataset.id = n.id;
+    return h('span', { class: 'name', title: label }, clipSrc ? h('i', { class: 'ly-clip', title: par!.type === 'group' && par.clip === 'mask' ? 'Mask' : 'Clipping path' }, svgIcon(ICONS.clipMask, 12)) : null, label);
+  }
 
-    // Drag & drop reorder: top/bottom quarter = before/after, middle = into container.
-    row.ondragstart = (e) => { this.dragId = n.id; e.dataTransfer!.effectAllowed = 'move'; e.dataTransfer!.setData('text/plain', n.id); };
+  /** The three switches on the right (blend & opacity, lock, visibility); inert inside a locked layer. */
+  private switches(n: VNode, inert: boolean): HTMLElement[] {
+    const s = this.s;
+    const col = (sw: string, icon: IconName, cls: string, title: string, run: (b: HTMLButtonElement) => void, size = 14) => {
+      const b = h('button', { class: `ly-col ${cls}`, 'data-sw': sw, title: inert ? 'Inside a locked layer' : title, disabled: inert }, svgIcon(ICONS[icon], size));
+      b.onclick = (e) => { e.stopPropagation(); if (!inert) run(b); };
+      b.ondblclick = (e) => e.stopPropagation();
+      return b;
+    };
+    const changed = n.style.opacity < 1 || n.style.blendMode !== 'normal';
+    return [
+      col('blend', 'transparency', changed ? 'on' : 'faint', `Blending & opacity — ${niceBlend(n.style.blendMode)}, ${Math.round(n.style.opacity * 100)}%`, (b) => this.blendMenu(n.id, b), 13),
+      col('lock', n.locked ? 'lock' : 'unlock', n.locked ? 'on' : 'faint', n.locked ? 'Unlock' : 'Lock', () => setLocked(s, [n.id], !n.locked), 13),
+      col('eye', n.visible ? 'eye' : 'eyeOff', n.visible ? '' : 'off', n.visible ? 'Hide' : 'Show', () => { s.update(n.id, { visible: !n.visible }); s.commit(n.visible ? 'Show' : 'Hide'); }),
+    ];
+  }
+
+  private layerRow(n: VNode): HTMLElement {
+    const s = this.s, tag = this.tagOf(n.id);
+    const icon = h('span', { class: 'ly-icon', style: { color: tag } }, svgIcon(ICONS.layer, 16));
+    const bar = h('button', { class: 'ly-tag', title: 'Tag color — click to change', style: { background: tag } });
+    bar.onclick = (e) => { e.stopPropagation(); this.tagMenu(n.id, bar); };
+    bar.ondblclick = (e) => e.stopPropagation();
+    const active = s.activeLayer === n.id || (!!s.activeLayer && s.layerOf(s.activeLayer) === n.id);
+    const row = h('div', {
+      class: `layer-row is-layer${this.picked.has(n.id) ? ' selected' : ''}${active ? ' active-layer' : ''}${n.visible ? '' : ' hidden'}${n.locked ? ' locked' : ''}`,
+      draggable: 'true',
+    }, this.caret(n), icon, this.name(n), ...this.switches(n, false), bar);
+    row.dataset.id = n.id;
+    row.style.setProperty('--ly', tag);
+    row.onclick = (e) => { if (!this.isDouble(n.id, e)) this.clickLayer(n.id, e); };
+    this.common(row, n, false);
+    return row;
+  }
+
+  private objectRow(n: VNode, depth: number, layer: string | null, selected: boolean): HTMLElement {
+    const s = this.s, tag = this.tagOf(layer), inert = s.inLockedLayer(n.id);
+    const thumb = h('span', { class: 'ly-thumb' });
+    this.pending.push({ id: n.id, el: thumb });
+    const row = h('div', {
+      class: `layer-row is-object type-${n.type}${selected ? ' selected' : ''}${n.visible ? '' : ' hidden'}${inert ? ' inert' : ''}${n.locked ? ' locked' : ''}`,
+      draggable: inert ? 'false' : 'true',
+    }, h('span', { class: 'ly-indent', style: { width: `${Math.max(0, depth - 1) * INDENT}px` } }), this.caret(n), thumb, this.name(n), ...this.switches(n, inert),
+      h('span', { class: 'ly-tag', style: { background: tag || 'transparent' } }));
+    row.dataset.id = n.id;
+    if (tag) row.style.setProperty('--ly', tag);
+    row.onclick = (e) => { if (!inert && !this.isDouble(n.id, e)) this.clickObject(n.id, e); };
+    this.common(row, n, inert);
+    return row;
+  }
+
+  /** Hover, rename, menu and drag & drop, shared by both kinds of row. */
+  private common(row: HTMLElement, n: VNode, inert: boolean) {
+    const s = this.s;
+    row.onpointerenter = () => { this.hoverId = n.id; };
+    row.ondblclick = (e) => e.stopPropagation();
+    row.oncontextmenu = (e) => {
+      e.preventDefault(); e.stopPropagation();
+      if (n.type === 'layer') { if (!this.picked.has(n.id)) { this.picked = new Set([n.id]); s.activeLayer = n.id; this.render(); } }
+      else if (!inert && !s.selection.includes(n.id)) s.setSelection([n.id]);
+      this.menu(n, e.clientX, e.clientY);
+    };
+    row.ondragstart = (e) => {
+      if (inert) { e.preventDefault(); return; }
+      if (n.type === 'layer') {
+        if (!this.picked.has(n.id)) this.picked = new Set([n.id]);
+        this.drag = { ids: layersIn(s, [...this.picked]), layers: true };
+      } else {
+        const ids = s.selection.includes(n.id) ? topLevelSelection(s) : [n.id];
+        this.drag = { ids: ids.filter((id) => !s.inLockedLayer(id)), layers: false };
+      }
+      e.dataTransfer!.effectAllowed = 'copyMove';
+      e.dataTransfer!.setData('text/plain', this.drag.ids.join(','));
+      this.el.classList.add('dragging');
+    };
+    row.ondragend = () => { this.drag = null; this.el.classList.remove('dragging'); this.clearDropMarks(); };
     row.ondragover = (e) => {
-      if (!this.dragId || this.dragId === n.id) return;
+      const mode = this.dropMode(n, row, e);
+      this.clearDropMarks();
+      if (!mode) return;
       e.preventDefault();
-      const r = row.getBoundingClientRect();
-      const y = (e.clientY - r.top) / r.height;
-      row.classList.remove('drop-before', 'drop-after', 'drop-into');
-      row.classList.add(container && y > 0.25 && y < 0.75 ? 'drop-into' : y < 0.5 ? 'drop-before' : 'drop-after');
+      e.dataTransfer!.dropEffect = 'move';
+      row.classList.add(`drop-${mode}`);
     };
     row.ondragleave = () => row.classList.remove('drop-before', 'drop-after', 'drop-into');
     row.ondrop = (e) => {
       e.preventDefault();
-      const mode = row.classList.contains('drop-into') ? 'into' : row.classList.contains('drop-before') ? 'before' : 'after';
-      row.classList.remove('drop-before', 'drop-after', 'drop-into');
-      const drag = this.dragId;
-      this.dragId = null;
-      if (!drag || drag === n.id || s.isAncestor(drag, n.id)) return;
-      const ids = s.selection.includes(drag) ? s.selection.filter((id) => !s.isAncestor(id, n.id) && id !== n.id) : [drag];
-      if (mode === 'into' && isContainer(n)) {
-        for (const id of ids) s.move(id, n.id);
-      } else {
-        // The list is displayed top-first, i.e. reversed paint order: "before" in the list = above = higher index.
-        const parent = n.parent;
-        for (const id of ids) {
-          const sib = s.childrenOf(parent);
-          const idx = sib.indexOf(n.id);
-          s.move(id, parent, mode === 'before' ? idx + 1 : idx);
-        }
-      }
-      s.commit('Reorder layers');
+      const mode = this.dropMode(n, row, e), d = this.drag;
+      this.clearDropMarks();
+      this.drag = null;
+      if (mode && d) this.dropOn(n, mode, d);
     };
-    row.ondragend = () => { this.dragId = null; };
-    return row;
   }
 
-  /** Opacity slider and blend modes for one row (Inkscape's Layers and Objects popover). */
-  private blendPopover(id: string, anchor: HTMLElement) {
-    const s = this.ed.store, n = s.get(id)!;
-    const r = anchor.getBoundingClientRect();
-    const op = h('input', { type: 'range', min: '0', max: '100', step: '1', value: String(Math.round(n.style.opacity * 100)) });
-    const pv = h('span', { class: 'pv' }, `${Math.round(n.style.opacity * 100)}%`);
-    op.oninput = () => { s.update(id, { style: { ...s.get(id)!.style, opacity: +op.value / 100 } }); pv.textContent = `${op.value}%`; };
-    op.onchange = () => s.commit('Opacity');
-    const modes: BlendMode[][] = [['normal'], ['darken', 'multiply', 'color-burn'], ['lighten', 'screen', 'color-dodge'], ['overlay', 'soft-light', 'hard-light'], ['difference', 'exclusion'], ['hue', 'saturation', 'color', 'luminosity']];
-    const nice = (m: string) => m.replace('-', ' ').replace(/^./, (c) => c.toUpperCase());
-    const radios = modes.map((g) => h('div', { class: 'bl-group' }, ...g.map((m) => {
-      const rb = h('input', { type: 'radio', name: 'vf-blend' });
-      rb.checked = s.get(id)!.style.blendMode === m;
-      rb.onchange = () => { s.update(id, { style: { ...s.get(id)!.style, blendMode: m } }); s.commit('Blend mode'); };
-      return h('label', { class: 'check' }, rb, h('span', {}, nice(m)));
-    })));
-    const pop = h('div', { class: 'cb-pop ly-blend' }, h('div', { class: 'snap-head' }, 'Opacity'), h('div', { class: 'row' }, op, pv), h('div', { class: 'snap-head' }, 'Blend mode'), ...radios);
-    pop.style.left = `${Math.min(r.left - 120, window.innerWidth - 300)}px`; pop.style.top = `${Math.min(r.bottom + 4, window.innerHeight - 380)}px`;
-    pop.addEventListener('keydown', (e) => e.stopPropagation());
+  private clearDropMarks() { for (const r of this.el.querySelectorAll('.drop-before, .drop-after, .drop-into, .drop-hot')) r.classList.remove('drop-before', 'drop-after', 'drop-into', 'drop-hot'); }
+
+  // ───────────── clicks ─────────────
+  /** A second plain click on the same row soon after the first is a double-click: rename. */
+  private isDouble(id: string, e: MouseEvent): boolean {
+    const now = performance.now(), prev = this.lastClick;
+    const plain = !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey;
+    if (plain && prev && prev.id === id && now - prev.t < 450) { this.lastClick = null; this.rename(id); return true; }
+    this.lastClick = plain ? { id, t: now } : null;
+    return false;
+  }
+
+  private clickLayer(id: string, e: MouseEvent) {
+    const s = this.s;
+    if (e.shiftKey && this.lastClicked && s.get(this.lastClicked)?.type === 'layer') {
+      const order = [...this.layers()].reverse(), a = order.indexOf(this.lastClicked), b = order.indexOf(id);
+      for (const l of order.slice(Math.min(a, b), Math.max(a, b) + 1)) this.picked.add(l);
+    } else if (e.ctrlKey || e.metaKey) {
+      if (this.picked.has(id)) this.picked.delete(id); else this.picked.add(id);
+    } else this.picked = new Set([id]);
+    this.lastClicked = id;
+    s.activeLayer = id;
+    s.scope = null;
+    s.setSelection([]);
+    this.render();
+  }
+
+  private clickObject(id: string, e: MouseEvent) {
+    const s = this.s, n = s.get(id)!;
+    this.picked.clear();
+    // Clicking something inside a group enters that group's scope.
+    const parent = n.parent ? s.get(n.parent) : null;
+    s.scope = parent && parent.type !== 'layer' ? parent.id : null;
+    if (e.shiftKey && this.lastClicked && s.get(this.lastClicked)?.type !== 'layer') {
+      const order = Array.from(this.list.querySelectorAll<HTMLElement>('.layer-row.is-object:not(.inert)')).map((r) => r.dataset.id!);
+      const a = order.indexOf(this.lastClicked), b = order.indexOf(id);
+      const range = a < 0 ? [id] : order.slice(Math.min(a, b), Math.max(a, b) + 1).filter((x) => s.get(x)?.parent === n.parent);
+      s.setSelection([...new Set([...s.selection, ...range])]);
+    } else if (e.ctrlKey || e.metaKey) {
+      s.setSelection(s.selection.includes(id) ? s.selection.filter((x) => x !== id) : [...s.selection, id]);
+    } else s.setSelection([id]);
+    this.lastClicked = id;
+  }
+
+  // ───────────── rename ─────────────
+  rename(id: string) {
+    const s = this.s, n = s.get(id);
+    if (!n || s.inLockedLayer(id) || this.renaming) return;
+    // Make sure the row is on screen (its layer or group may be collapsed).
+    let opened = false;
+    for (const a of s.ancestors(id)) { const p = s.get(a); if (p && isContainer(p) && p.expanded === false) { s.update(a, { expanded: true } as Partial<VNode>, true); opened = true; } }
+    if (opened) this.render();
+    const row = this.list.querySelector<HTMLElement>(`.layer-row[data-id="${CSS.escape(id)}"]`);
+    const label = row?.querySelector<HTMLElement>('.name');
+    if (!row || !label) return;
+    row.scrollIntoView({ block: 'nearest' });
+    row.draggable = false;
+    this.renaming = id;
+    inlineTextEdit(label, n.name, (text) => {
+      this.renaming = null;
+      if (text && text !== n.name) { s.update(id, { name: text }); s.commit(n.type === 'layer' ? 'Rename layer' : 'Rename'); }
+      requestAnimationFrame(() => this.render());
+    });
+  }
+
+  // ───────────── drag & drop ─────────────
+  /** Where a drag may land on a row, or null where it can't. */
+  private dropMode(n: VNode, row: HTMLElement, e: DragEvent): DropMode | null {
+    const s = this.s, d = this.drag;
+    if (!d || !d.ids.length || d.ids.includes(n.id) || d.ids.some((id) => s.isAncestor(id, n.id))) return null;
+    const r = row.getBoundingClientRect(), y = (e.clientY - r.top) / r.height;
+    if (d.layers) {
+      // Layers only reorder among layers.
+      if (n.type !== 'layer') return null;
+      return y < 0.5 ? 'before' : 'after';
+    }
+    if (n.type === 'layer') return n.locked ? null : 'into';
+    if (s.inLockedLayer(n.id) || !n.parent) return null;
+    const container = n.type === 'group' && !n.locked;
+    return container && y > 0.25 && y < 0.75 ? 'into' : y < 0.5 ? 'before' : 'after';
+  }
+
+  private dropOn(n: VNode, mode: DropMode, d: Drag) {
+    const s = this.s;
+    if (mode === 'into') {
+      for (const id of byPaintOrder(s, d.ids)) s.move(id, n.id);
+      if (n.type === 'layer') s.activeLayer = n.id;
+    } else {
+      // The list shows the top of the paint order first, so "before" (above) is the next index up.
+      const ids = d.layers ? layersIn(s, d.ids) : byPaintOrder(s, d.ids);
+      for (const id of mode === 'before' ? [...ids].reverse() : ids) {
+        const idx = indexInParent(s, n.id);
+        s.move(id, n.parent, mode === 'before' ? idx + 1 : idx);
+      }
+    }
+    s.commit(d.layers ? 'Reorder layers' : 'Move in layers');
+  }
+
+  private footButton(icon: IconName, title: string, run: () => void) {
+    const b = h('button', { class: 'icon-btn small ly-foot-btn', title }, svgIcon(ICONS[icon], 16));
+    b.onclick = run;
+    return b;
+  }
+
+  /** A footer button that takes dropped rows (Photoshop): the button's action happens to them. */
+  private dropTarget(btn: HTMLElement, run: (d: Drag) => void) {
+    btn.addEventListener('dragover', (e) => { if (!this.drag?.ids.length) return; e.preventDefault(); e.dataTransfer!.dropEffect = 'copy'; btn.classList.add('drop-hot'); });
+    btn.addEventListener('dragleave', () => btn.classList.remove('drop-hot'));
+    btn.addEventListener('drop', (e) => { e.preventDefault(); btn.classList.remove('drop-hot'); const d = this.drag; this.drag = null; this.el.classList.remove('dragging'); if (d?.ids.length) run(d); });
+  }
+
+  private duplicateDrag(d: Drag) {
+    const s = this.s;
+    if (d.layers) { const out = duplicateLayers(s, d.ids); this.picked = new Set(out); this.render(); return; }
+    const out = byPaintOrder(s, d.ids).map((id) => cloneSubtree(s, id, s.get(id)!.parent, indexInParent(s, id) + 1));
+    s.setSelection(out);
+    s.commit('Duplicate');
+  }
+
+  private deleteDrag(d: Drag) {
+    const s = this.s;
+    if (d.layers) { deleteLayers(s, d.ids); for (const id of d.ids) this.picked.delete(id); return; }
+    for (const id of d.ids) s.remove(id);
+    s.setSelection([]);
+    s.commit('Delete');
+  }
+
+  // ───────────── menus & popovers ─────────────
+  /** Right-click: on a row, what applies to it; anywhere, the footer's commands. */
+  private menu(n: VNode | null, x: number, y: number) {
+    const s = this.s;
+    const items: CtxItem[] = [];
+    if (n) {
+      const isLayer = n.type === 'layer', inert = s.inLockedLayer(n.id);
+      items.push({ head: n.name || `<${TYPE_NAMES[n.type]}>` },
+        { label: 'Rename', icon: 'edit', key: 'F2', disabled: inert, run: () => this.rename(n.id) });
+      if (isLayer) items.push({ label: 'Tag Color…', icon: 'color', run: () => { const bar = this.list.querySelector<HTMLElement>(`.layer-row[data-id="${CSS.escape(n.id)}"] .ly-tag`); if (bar) this.tagMenu(n.id, bar); } });
+      items.push(
+        { label: isLayer ? 'Duplicate Layer' : 'Duplicate', icon: 'duplicate', disabled: inert, run: () => (isLayer ? duplicateLayers(s, this.targetLayers()) : duplicate(s)) },
+        { label: n.locked ? 'Unlock' : 'Lock', icon: n.locked ? 'unlock' : 'lock', disabled: inert, run: () => setLocked(s, isLayer ? this.targetLayers() : [n.id], !n.locked) },
+        { label: n.visible ? 'Hide' : 'Show', icon: n.visible ? 'eyeOff' : 'eye', disabled: inert, run: () => { for (const id of isLayer ? this.targetLayers() : [n.id]) s.update(id, { visible: !n.visible }, true); s.emit('change'); s.commit(n.visible ? 'Hide' : 'Show'); } },
+        null);
+    }
+    // The footer's buttons, in the same order.
+    items.push(
+      { label: 'New Layer', icon: 'newLayer', run: () => addLayer(s) },
+      { label: 'Delete Layer', icon: 'trash', disabled: this.layers().length <= 1, run: () => this.deletePicked() });
+    contextMenu(x, y, items);
+  }
+
+  /** Small popover under a button; closes on an outside click or Esc. */
+  private popover(anchor: HTMLElement, cls: string, ...body: HTMLElement[]): HTMLElement {
+    document.querySelector('.ly-pop')?.remove();
+    const pop = h('div', { class: `cb-pop ly-pop ${cls}` }, ...body);
     document.body.append(pop);
-    syncRanges(pop);
-    const off = (e: Event) => { if (!pop.contains(e.target as Node)) { pop.remove(); document.removeEventListener('pointerdown', off, true); } };
-    setTimeout(() => document.addEventListener('pointerdown', off, true));
+    const r = anchor.getBoundingClientRect(), pr = pop.getBoundingClientRect();
+    pop.style.left = `${Math.max(4, Math.min(r.right - pr.width, window.innerWidth - pr.width - 4))}px`;
+    pop.style.top = `${r.bottom + 4 + pr.height > window.innerHeight ? Math.max(4, r.top - pr.height - 4) : r.bottom + 4}px`;
+    const close = () => { pop.remove(); document.removeEventListener('pointerdown', off, true); window.removeEventListener('keydown', esc, true); };
+    const off = (e: Event) => { if (!pop.contains(e.target as Node) && !(e.target as HTMLElement).closest?.('.dd-list')) close(); };
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
+    pop.addEventListener('keydown', (e) => { if (e.key !== 'Escape') e.stopPropagation(); });
+    setTimeout(() => { document.addEventListener('pointerdown', off, true); window.addEventListener('keydown', esc, true); });
+    return pop;
   }
 
-  /** Right-click on a row: rename, color tag, and the usual object commands. */
-  private rowMenu(n: VNode, x: number, y: number) {
-    const s = this.ed.store;
-    const tag = (c: string | undefined) => { const ids = s.selection.includes(n.id) ? s.selection : [n.id]; for (const id of ids) s.update(id, { tag: c } as Partial<VNode>, true); s.emit('change'); s.commit('Color tag'); };
-    contextMenu(x, y, [
-      { head: n.name },
-      { label: 'Rename', icon: 'edit', run: () => (this.list.querySelector(`[data-id="${n.id}"] .name`) as HTMLElement | null)?.dispatchEvent(new MouseEvent('dblclick')) },
-      { label: 'Color tag', icon: 'color', sub: [{ label: 'None', run: () => tag(undefined), check: !n.tag }, null, ...TAGS.map(([name, c]) => ({ label: name, swatch: c, run: () => tag(c), check: n.tag === c }))] },
-      null,
-      ...(n.type === 'layer' ? [{ label: 'New sublayer', icon: 'sublayer' as const, run: () => { s.activeLayer = n.id; addLayer(s, true); } }, { label: 'Delete layer', icon: 'trash' as const, run: () => { s.remove(n.id); s.commit('Delete layer'); } }]
-        : [{ label: 'Duplicate', icon: 'duplicate' as const, run: () => duplicate(s) }, { label: 'Delete', icon: 'trash' as const, run: () => deleteSelection(s) }]),
-      { label: n.locked ? 'Unlock' : 'Lock', icon: n.locked ? 'unlock' : 'lock', run: () => { s.update(n.id, { locked: !n.locked }); s.commit('Lock'); } },
-      { label: n.visible ? 'Hide' : 'Show', icon: n.visible ? 'eyeOff' : 'eye', run: () => { s.update(n.id, { visible: !n.visible }); s.commit('Visibility'); } },
-    ]);
+  /** Blending mode and opacity in one menu. */
+  private blendMenu(id: string, anchor: HTMLElement) {
+    const s = this.s, cur = () => s.get(id)!;
+    const bindings: FieldBinding[] = [];
+    const op = sliderField('Opacity', () => Math.round(cur().style.opacity * 100), (v, f) => { s.update(id, { style: { opacity: Math.max(0, Math.min(100, v)) / 100 } }); if (f) s.commit('Opacity'); }, 0, 100, 1, '%');
+    const bl = selectField('Blending', BLENDS.map((m) => [m, niceBlend(m)] as [BlendMode, string]), () => cur().style.blendMode, (v) => { s.update(id, { style: { blendMode: v } }); s.commit('Blend mode'); });
+    bindings.push(...op.bindings, ...bl.bindings);
+    const pop = this.popover(anchor, 'ly-blend', h('div', { class: 'snap-head' }, cur().name || TYPE_NAMES[cur().type]), bl.el, op.el);
+    const stop = s.on('change', () => { if (!pop.isConnected || !s.get(id)) { stop(); return; } refreshBindings(bindings); });
+  }
+
+  /** The layer's tag color, on a color wheel. Applies to every picked layer when this one is among them. */
+  private tagMenu(id: string, anchor: HTMLElement) {
+    const s = this.s;
+    const targets = this.picked.has(id) ? layersIn(s, [...this.picked]) : [id];
+    const get = () => this.tagOf(id) || LAYER_COLORS[0];
+    const set = (hex: string, final: boolean) => {
+      for (const t of targets) s.update(t, { tag: hex }, true);
+      s.emit('change');
+      if (final) s.commit('Tag color');
+      hx.input.value = hex.replace('#', '');
+      swatch.style.background = hex;
+    };
+    const wheel = new ColorWheel(hexHost(get, set, hexToRgb as (h: string) => [number, number, number], rgbToHex), 168);
+    const swatch = h('span', { class: 'ly-tag-preview', style: { background: get() } });
+    const hx = hexField('', get, (hex) => { set(hex, true); wheel.draw(); });
+    this.popover(anchor, 'ly-tagpop', h('div', { class: 'snap-head' }, targets.length > 1 ? `Tag color · ${targets.length} layers` : 'Tag color'), h('div', { class: 'wheel-box' }, wheel.el), h('div', { class: 'row' }, swatch, hx.el));
   }
 
   // ───────────── thumbnails ─────────────
@@ -236,58 +464,39 @@ export class LayersPanel {
     requestAnimationFrame(() => { this.thumbQueued = false; this.drawThumbs(); });
   }
 
-  /** Thumbnails are drawn by the renderer into a small canvas and cached by the node's revision. */
+  /** Drawn by the renderer into a small canvas on the page's backdrop; cached by revision and backdrop. */
   private drawThumbs() {
-    const s = this.ed.store;
+    const s = this.s, bg = backdropKey(s.doc);
     const t0 = performance.now();
     while (this.pending.length) {
-      const { id, img } = this.pending.shift()!;
+      const { id, el } = this.pending.shift()!;
       const n = s.get(id);
       if (!n) continue;
+      const key = `${n.rev}|${bg}|${this.thumbSize()}`;
       let c = this.thumbs.get(id);
-      if (!c || c.rev !== n.rev) { c = { rev: n.rev, url: this.thumb(id) }; this.thumbs.set(id, c); }
-      img.style.backgroundImage = c.url ? `url(${c.url})` : '';
+      if (!c || c.key !== key) { c = { key, url: this.thumb(id) }; this.thumbs.set(id, c); }
+      el.style.backgroundImage = c.url ? `url(${c.url})` : '';
       if (performance.now() - t0 > 12 && this.pending.length) { this.queueThumbs(); return; }
     }
   }
 
+  private thumbSize() { const p = layersPanelPrefs(); return Math.min(p.thumb, p.objectRow - 2); }
+
   private thumb(id: string): string {
-    const s = this.ed.store, n = s.get(id)!;
+    const s = this.s, n = s.get(id)!;
     const k = Math.max(1, Math.round(window.devicePixelRatio || 1));
-    const size = THUMB * k;
-    const b = n.type === 'layer' ? { x: 0, y: 0, w: s.doc.width, h: s.doc.height } : worldBounds(s, id);
-    if (!b || b.w <= 0 || b.h <= 0) return '';
+    const size = this.thumbSize() * k;
     const cv = document.createElement('canvas');
     cv.width = cv.height = size;
     const ctx = cv.getContext('2d')!;
-    const pad = 2 * k, sc = (size - pad * 2) / Math.max(b.w, b.h);
-    const ox = (size - b.w * sc) / 2 - b.x * sc, oy = (size - b.h * sc) / 2 - b.y * sc;
-    const base = multiply([sc, 0, 0, sc, ox, oy], s.worldMatrix(n.parent));
-    try { this.ed.renderer.draw(ctx, base, [id], { hidden: new Set([id]) }); } catch { return ''; }
+    paintPageBackdrop(ctx, s.doc, 0, 0, size, size, 3 * k);
+    const b = worldBounds(s, id);
+    if (b && b.w > 0 && b.h > 0) {
+      const pad = 2 * k, sc = (size - pad * 2) / Math.max(b.w, b.h);
+      const ox = (size - b.w * sc) / 2 - b.x * sc, oy = (size - b.h * sc) / 2 - b.y * sc;
+      const base = multiply([sc, 0, 0, sc, ox, oy], s.worldMatrix(n.parent));
+      try { this.ed.renderer.draw(ctx, base, [id], { hidden: new Set([id]) }); } catch { /* keep the backdrop */ }
+    }
     return cv.toDataURL();
-  }
-
-  private locate() {
-    const s = this.ed.store, id = s.selection[s.selection.length - 1];
-    if (!id) return;
-    for (const a of s.ancestors(id)) { const n = s.get(a); if (n && isContainer(n) && n.expanded === false) s.update(a, { expanded: true } as Partial<VNode>, true); }
-    this.render();
-    this.list.querySelector<HTMLElement>(`[data-id="${id}"]`)?.scrollIntoView({ block: 'center' });
-  }
-
-  private filterMenu(anchor: HTMLElement) {
-    document.querySelector('.ly-filter')?.remove();
-    const kinds = [...new Set(Object.values(TYPE_NAMES))].filter((k) => k !== 'Layers');
-    const r = anchor.getBoundingClientRect();
-    const m = h('div', { class: 'ctx-menu ly-filter', style: { left: `${r.left}px`, top: `${r.bottom + 2}px` } },
-      h('div', { class: 'ctx-title' }, 'Show'),
-      ...kinds.map((k) => {
-        const b = h('button', { class: `menu-item checkable${this.hiddenTypes.has(k) ? '' : ' checked'}` }, h('span', {}, k));
-        b.onclick = (e) => { e.stopPropagation(); if (this.hiddenTypes.has(k)) this.hiddenTypes.delete(k); else this.hiddenTypes.add(k); b.classList.toggle('checked'); anchor.classList.toggle('active', this.hiddenTypes.size > 0); this.render(); };
-        return b;
-      }));
-    document.body.append(m);
-    const off = (e: Event) => { if (!m.contains(e.target as Node)) { m.remove(); document.removeEventListener('pointerdown', off, true); } };
-    setTimeout(() => document.addEventListener('pointerdown', off, true));
   }
 }

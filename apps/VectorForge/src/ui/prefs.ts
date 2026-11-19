@@ -78,11 +78,18 @@ export interface Prefs {
   desk?: { mode: 'theme' | 'checker' | 'color'; color: string };
   /** Size and background of the last new document. */
   lastDoc?: { width: number; height: number; background: { color: string; alpha: number } };
+  /** Layers panel sizes in px (Preferences › Interface › Layers panel). */
+  layersPanel?: Partial<LayersPanelPrefs>;
   toolsTwoColumns: boolean;
   nudge: number;
   showCornerWidgets: boolean;
 }
 export interface TaskbarPrefs { items: string[]; rows: 1 | 2; /** Pinned in place (Pin position): its spot in the canvas. */ offset: { x: number; y: number } | null; /** Following the selection: extra distance from its usual spot under the object. */ pad?: { x: number; y: number }; /** Phone-style layout: [column, row] per item id ('more' too). */ cells?: Record<string, [number, number]> }
+
+export interface LayersPanelPrefs { thumb: number; objectRow: number; layerRow: number; tagWidth: number }
+export const LAYERS_PANEL_DEFAULT: LayersPanelPrefs = { thumb: 22, objectRow: 26, layerRow: 28, tagWidth: 6 };
+/** The Layers panel sizes, with defaults for anything not set. */
+export const layersPanelPrefs = (): LayersPanelPrefs => ({ ...LAYERS_PANEL_DEFAULT, ...(PREFS.layersPanel ?? {}) });
 
 export const PREFS_DEFAULT: Prefs = {
   theme: 'medium-dark', uiBrightness: 0, uiRadius: 2, pasteboardMatchesUI: true,

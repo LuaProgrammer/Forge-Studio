@@ -214,7 +214,7 @@ export class Editor {
     const out: string[] = [];
     const scopeChildren = s.scope ? s.childrenOf(s.scope) : null;
     if (scopeChildren) return scopeChildren.filter((id) => s.isVisible(id) && !s.isLocked(id));
-    // Layers (and sublayers) are not selectable themselves: their contents are.
+    // Layers are not selectable themselves: their contents are.
     const walk = (ids: string[]) => {
       for (const id of ids) {
         const n = s.get(id) as VNode;

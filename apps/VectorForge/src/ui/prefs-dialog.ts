@@ -3,7 +3,7 @@ import { ICONS } from './icons';
 import { evalMath } from './mathfield';
 import { modal } from './dialogs';
 import { comboOf, keysFor, type Keymap } from './keymap';
-import { PREFS, setPrefs } from './prefs';
+import { LAYERS_PANEL_DEFAULT, PREFS, layersPanelPrefs, setPrefs, type LayersPanelPrefs } from './prefs';
 import { allThemes, themeSwatch, type Theme } from './theme';
 import { uid } from '../core/model/factory';
 import { applyUIScale } from './uiscale';
@@ -72,12 +72,17 @@ function filesPane(): HTMLElement[] {
   ];
 }
 
-function rowSlider(label: string, min: number, max: number, step: number, get: () => number, set: (v: number) => void, fmt: (v: number) => string) {
+/** A preference slider. With `def`, a reset button puts the default back (double-clicking the slider does too). */
+function rowSlider(label: string, min: number, max: number, step: number, get: () => number, set: (v: number) => void, fmt: (v: number) => string, def?: number) {
   const r = h('input', { type: 'range', min: String(min), max: String(max), step: String(step), value: String(get()) });
   const out = h('span', { class: 'pv' }, fmt(get()));
-  r.oninput = () => { set(+r.value); out.textContent = fmt(+r.value); };
-  r.ondblclick = () => { r.value = '0'; r.dispatchEvent(new Event('input')); };
-  return h('div', { class: 'prow' }, h('label', {}, label), r, out);
+  const put = (v: number) => { r.value = String(v); set(v); out.textContent = fmt(v); mark(); };
+  r.oninput = () => put(+r.value);
+  r.ondblclick = () => put(def ?? 0);
+  const reset = def === undefined ? null : h('button', { class: 'icon-btn small pf-reset', title: `Reset to default (${fmt(def)})`, onclick: () => put(def) }, svgIcon(ICONS.undo, 13));
+  const mark = () => { if (reset) reset.disabled = +r.value === def; };
+  mark();
+  return h('div', { class: `prow${reset ? ' resettable' : ''}` }, h('label', {}, label), r, out, reset);
 }
 
 function interfacePane(): HTMLElement[] {
@@ -131,7 +136,22 @@ function interfacePane(): HTMLElement[] {
     rowSlider('Tool controls bar size', 0.8, 1.6, 0.05, () => PREFS.barSizes?.control ?? 1, (v) => { setPrefs({ barSizes: { ...PREFS.barSizes, control: v } }); window.dispatchEvent(new Event('vf-bar-sizes')); }, (v) => `${Math.round(v * 100)}%`),
     rowSlider('Interface scale', 0.8, 1.5, 0.05, () => PREFS.uiScale ?? 1, (v) => { setPrefs({ uiScale: v }); applyUIScale(); }, (v) => `${Math.round(v * 100)}%`),
     h('label', { class: 'check' }, pb, h('span', {}, 'Canvas around the artboard matches the interface brightness (Illustrator)')),
+    ...layersPanelPane(),
   ];
+}
+
+function layersPanelPane(): HTMLElement[] {
+  const set = (k: keyof LayersPanelPrefs) => (v: number) => setPrefs({ layersPanel: { ...layersPanelPrefs(), [k]: v } });
+  const px = (v: number) => `${v} px`;
+  const all = h('button', { class: 'btn small', onclick: () => { setPrefs({ layersPanel: { ...LAYERS_PANEL_DEFAULT } }); rows.replaceChildren(...sliders()); } }, 'Reset all');
+  const sliders = () => [
+    rowSlider('Thumbnail size', 14, 48, 1, () => layersPanelPrefs().thumb, set('thumb'), px, LAYERS_PANEL_DEFAULT.thumb),
+    rowSlider('Object row height', 18, 56, 1, () => layersPanelPrefs().objectRow, set('objectRow'), px, LAYERS_PANEL_DEFAULT.objectRow),
+    rowSlider('Layer row height', 18, 56, 1, () => layersPanelPrefs().layerRow, set('layerRow'), px, LAYERS_PANEL_DEFAULT.layerRow),
+    rowSlider('Tag bar width', 2, 16, 1, () => layersPanelPrefs().tagWidth, set('tagWidth'), px, LAYERS_PANEL_DEFAULT.tagWidth),
+  ];
+  const rows = h('div', { class: 'prefs-sec' }, ...sliders());
+  return [h('h3', {}, 'Layers panel'), rows, h('div', { class: 'row end' }, all)];
 }
 
 function keyboardPane(keys: Keymap, onChange: () => void): HTMLElement[] {

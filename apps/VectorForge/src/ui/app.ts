@@ -289,7 +289,6 @@ export class App {
       A('object.showAll', 'Show All', 'Object', () => { for (const n of Object.values(s.doc.nodes)) if (!n.visible && n.type !== 'layer') s.update(n.id, { visible: true }, true); s.emit('change'); s.commit('Show all'); }),
       A('object.radial', 'Radial Array / Menu…', 'Object', () => radialDialog(ed)),
       A('object.newLayer', 'New Layer', 'Object', () => cmd.addLayer(s)),
-      A('object.newSublayer', 'New Sublayer', 'Object', () => cmd.addLayer(s, true)),
       A('object.clipSet', 'Set Clip', 'Object', () => cmd.setClip(s, 'clip'), two),
       A('object.clipRelease', 'Release Clip', 'Object', () => cmd.releaseClip(s, 'clip'), () => cmd.topLevelSelection(s).some((id) => (s.get(id) as { clip?: string } | undefined)?.clip === 'clip')),
       A('object.maskSet', 'Set Mask', 'Object', () => cmd.setClip(s, 'mask'), two),
@@ -367,7 +366,7 @@ export class App {
       'view.zoomSelection': 'zoomSel', 'view.zoomDrawing': 'zoomDrawing', 'view.zoomPage': 'zoomPage', 'view.zoomOut': 'zoomT',
       'panel.fillStroke': 'color', 'panel.layers': 'layers', 'panel.align': 'align', 'panel.transform': 'transform', 'panel.swatches': 'swatches', 'panel.pathfinder': 'pathfinder', 'panel.stroke': 'stroke', 'panel.gradient': 'gradient', 'panel.symbols': 'symbols', 'panel.effects': 'pathEffects', 'file.saveAs': 'download', 'file.download': 'download', 'file.close': 'close',
       'edit.undo': 'undo', 'edit.redo': 'redo', 'edit.duplicate': 'duplicate', 'edit.delete': 'trash', 'object.group': 'group', 'object.lock': 'lock', 'object.hide': 'eyeOff',
-      'object.flipH': 'flipH', 'object.flipV': 'flipV', 'object.radial': 'radial', 'object.newLayer': 'newLayer', 'object.newSublayer': 'sublayer',
+      'object.flipH': 'flipH', 'object.flipV': 'flipV', 'object.radial': 'radial', 'object.newLayer': 'newLayer',
       'object.clipSet': 'clipMask', 'object.maskSet': 'clipMask', 'edit.repeatTransform': 'duplicate',
       'align.left': 'alignL', 'align.hcenter': 'alignHC', 'align.right': 'alignR', 'align.top': 'alignT', 'align.vcenter': 'alignVC', 'align.bottom': 'alignB',
       'view.zoomIn': 'zoomT', 'view.outline': 'outline', 'view.guides': 'guides', 'view.snapping': 'magnet', 'view.grid': 'snapGrid', 'view.pixelSnap': 'snapPixel', 'view.pointSnap': 'snapNodes', 'view.smartGuides': 'snapSmart',
@@ -387,7 +386,7 @@ export class App {
         { label: 'Align', sub: ['align.left', 'align.hcenter', 'align.right', null, 'align.top', 'align.vcenter', 'align.bottom'] },
         { label: 'Transform', sub: ['object.rotCW', 'object.rotCCW', 'object.rot90CW', 'object.rot90CCW', 'object.flipH', 'object.flipV', 'object.grow', 'object.shrink'] },
         null, { label: 'Clip', sub: ['object.clipSet', 'object.clipRelease'] }, { label: 'Mask', sub: ['object.maskSet', 'object.maskRelease'] },
-        null, 'object.lock', 'object.unlockAll', 'object.hide', 'object.showAll', null, 'object.radial', 'object.newLayer', 'object.newSublayer']],
+        null, 'object.lock', 'object.unlockAll', 'object.hide', 'object.showAll', null, 'object.radial', 'object.newLayer']],
       ['Path', ['path.toPath', 'path.strokeToPath', null, 'path.union', 'path.difference', 'path.intersection', 'path.exclusion', 'path.division', 'path.cutPath', null,
         'path.combine', 'path.breakApart', 'path.splitPath', 'path.fracture', 'path.flatten', null, 'path.inset', 'path.outset', 'path.offset', null,
         { label: 'Pathfinder', sub: ['path.pf.divide', 'path.pf.trim', 'path.pf.merge', 'path.pf.crop', 'path.pf.outline', 'path.pf.minusBack'] },
@@ -471,12 +470,13 @@ export class App {
     if (!hit && s.selection.length && !(selectionBounds(s) && this.inside(world))) s.setSelection([]);
     const ids = cmd.topLevelSelection(s), n = ids.length === 1 ? s.get(ids[0]) : null;
     const zoom: CtxItem = { label: 'Zoom', icon: 'zoomT', sub: ['view.zoomIn', 'view.zoomOut', 'view.zoom100', 'view.zoomSelection', 'view.zoomDrawing', 'view.zoomPage'] };
-    // Layers (and sublayers) for Move to Layer, indented by depth.
+    // Layers for Move to Layer (layers are never nested), top layer first.
     const layers: CtxItem[] = [];
-    const walk = (list: string[], d: number) => { for (const id of [...list].reverse()) { const L = s.get(id); if (L?.type !== 'layer') continue;
-      layers.push({ label: `${'\u2003'.repeat(d)}${L.name}`, icon: 'layers', disabled: ids.every((i) => s.get(i)?.parent === id), run: () => { for (const i of cmd.byPaintOrder(s, ids)) s.move(i, id); s.activeLayer = id; s.commit('Move to layer'); } });
-      walk(L.children, d + 1); } };
-    walk(s.doc.root, 0);
+    for (const id of [...s.doc.root].reverse()) {
+      const L = s.get(id);
+      if (L?.type !== 'layer') continue;
+      layers.push({ label: L.name, icon: 'layers', swatch: L.tag, disabled: L.locked || ids.every((i) => s.get(i)?.parent === id), run: () => { for (const i of cmd.byPaintOrder(s, ids)) s.move(i, id); s.activeLayer = id; s.commit('Move to layer'); } });
+    }
     const clipped = n && n.type === 'group' && n.clip;
     const items: CtxItem[] = !ids.length ? [
       'edit.undo', 'edit.redo', null, 'edit.paste', 'edit.pasteInPlace', null, 'select.all', 'select.allLayers', null, zoom,

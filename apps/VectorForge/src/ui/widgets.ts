@@ -8,8 +8,9 @@ import { evalMath, glideDrag, isPlainNumber } from './mathfield';
 import { UNITS, UNIT_LIST, type Unit } from '../core/units';
 import { setPrefs } from './prefs';
 import { applyOrder, sectionGrip } from './sortsections';
+import { selectField, sliderField, type FieldBinding } from './fields';
 
-type Binding = { el: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement; get: () => string | number | boolean };
+type Binding = FieldBinding;
 export const r2 = (v: number) => Math.round(v * 100) / 100;
 
 /**
@@ -79,22 +80,14 @@ export abstract class Panel {
     return h('div', { class: 'field' }, lab, input, o.suffix ? h('span', { class: 'suffix' }, o.suffix) : null);
   }
   slider(label: string, get: () => number, set: (v: number, final: boolean) => void, min: number, max: number, step = 1, suffix = '') {
-    const range = h('input', { type: 'range', min: String(min), max: String(max), step: String(step), value: String(get()) });
-    const box = h('input', { type: 'number', min: String(min), step: String(step), value: String(r2(get())) });
-    range.addEventListener('input', () => { set(+range.value, false); box.value = range.value; });
-    range.addEventListener('change', () => set(+range.value, true));
-    box.addEventListener('change', () => { const v = evalMath(box.value); if (v !== null) set(v, true); });
-    box.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') box.blur(); });
-    this.bindings.push({ el: range, get: () => get() }, { el: box, get: () => r2(get()) });
-    return h('div', { class: 'slider-row' }, h('label', {}, label), range, h('div', { class: 'num-suffix' }, box, suffix ? h('span', {}, suffix) : null));
+    const f = sliderField(label, get, set, min, max, step, suffix);
+    this.bindings.push(...f.bindings);
+    return f.el;
   }
   select<T extends string>(label: string, options: [T, string][], get: () => T, set: (v: T) => void, wide = true) {
-    const sel = h('select', { title: label }, ...options.map(([v, t]) => h('option', { value: v }, t)));
-    sel.value = get();
-    sel.addEventListener('change', () => set(sel.value as T));
-    sel.addEventListener('keydown', (e) => e.stopPropagation());
-    this.bindings.push({ el: sel, get });
-    return h('div', { class: `field${wide ? ' wide' : ''}` }, label ? h('label', {}, label) : null, sel);
+    const f = selectField(label, options, get, set, wide);
+    this.bindings.push(...f.bindings);
+    return f.el;
   }
   check(label: string, get: () => boolean, set: (v: boolean) => void, title?: string) {
     const cb = h('input', { type: 'checkbox' });

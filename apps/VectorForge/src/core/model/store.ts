@@ -1,6 +1,7 @@
 import { identity, invert, matrixToTransform, multiply, transformToMatrix, type Mat, type Transform } from '../math/matrix';
 import { createDocument, nextRev, syncRevCounter } from './factory';
 import { registerCorner } from '../geometry/corners';
+import { normalizeLayers } from './layers';
 import { isContainer, type ContainerNode, type Style, type VDocument, type VNode } from './types';
 
 type Listener = (payload?: unknown) => void;
@@ -27,6 +28,7 @@ export class Store {
 
   constructor(doc?: VDocument) {
     this.doc = doc ?? createDocument();
+    normalizeLayers(this.doc);
     syncRevCounter(this.doc);
     this.activeLayer = this.doc.root.find((id) => this.doc.nodes[id]?.type === 'layer') ?? null;
     this.baseline = this.serialize();
@@ -63,7 +65,7 @@ export class Store {
     for (let i = chain.length - 1; i >= 0; i--) if (this.doc.nodes[chain[i]]?.type === 'layer') return chain[i];
     return null;
   }
-  /** The innermost layer containing a node (sublayers count). */
+  /** The layer containing a node (layers are never nested). */
   nearestLayer(id: string): string | null {
     for (const a of [id, ...this.ancestors(id)]) if (this.doc.nodes[a]?.type === 'layer') return a;
     return null;
@@ -75,6 +77,8 @@ export class Store {
   /** Effective visibility / lock (inherited from ancestors). */
   isVisible(id: string) { return [id, ...this.ancestors(id)].every((a) => this.doc.nodes[a]?.visible !== false); }
   isLocked(id: string) { return [id, ...this.ancestors(id)].some((a) => this.doc.nodes[a]?.locked); }
+  /** Inside a locked layer: nothing in it can be selected or edited until the layer is unlocked. */
+  inLockedLayer(id: string) { const L = this.layerOf(id); return !!L && L !== id && !!this.doc.nodes[L]?.locked; }
 
   /** Paint order (bottom → top) of every node. */
   orderedIds(): string[] {
@@ -211,7 +215,7 @@ export class Store {
   }
 
   setSelection(ids: string[], emit = true) {
-    const uniq = [...new Set(ids)].filter((id) => this.doc.nodes[id]);
+    const uniq = [...new Set(ids)].filter((id) => this.doc.nodes[id] && !this.inLockedLayer(id));
     this.selection = uniq;
     if (uniq.length) {
       const last = uniq[uniq.length - 1];
@@ -240,6 +244,7 @@ export class Store {
   replaceWith(data: string, label: string) {
     const { assets, snapshots } = this.doc;
     this.doc = { ...(JSON.parse(data) as VDocument), assets, snapshots };
+    normalizeLayers(this.doc);
     this.worldCache.clear();
     this.selection = [];
     if (this.activeLayer && !this.doc.nodes[this.activeLayer]) this.activeLayer = this.doc.root[0] ?? null;
@@ -306,6 +311,7 @@ export class Store {
   snapshotText() { return this.serialize(); }
 
   load(doc: VDocument) {
+    normalizeLayers(doc);
     this.doc = doc;
     syncRevCounter(doc);
     for (const [id, c] of Object.entries(doc.customCorners ?? {})) registerCorner(id, c);

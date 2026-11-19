@@ -201,7 +201,7 @@ check('Rotate handle turns the shape', Math.abs(await W(() => window.vectorforge
 await W(() => window.vectorforge.host.open('layers'));
 await wait(400);
 const ly = await W(() => ({ rows: document.querySelectorAll('.layer-row').length, thumbs: [...document.querySelectorAll('.ly-thumb')].filter((t) => t.style.backgroundImage.includes('data:image')).length, count: document.querySelector('.ly-count').textContent }));
-check('Layers rows have thumbnails', ly.rows >= 2 && ly.thumbs >= 2 && ly.count === '1 Layer', JSON.stringify(ly));
+check('Layers: object rows have thumbnails', ly.rows >= 2 && ly.thumbs === ly.rows - 1 && ly.count === '1 Layer', JSON.stringify(ly));
 await page.type('.ly-search', 'zzz');
 check('Layer search filters', (await W(() => document.querySelectorAll('.layer-row').length)) === 0);
 await shot('w3-layers');

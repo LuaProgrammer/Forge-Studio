@@ -1,3 +1,4 @@
+import { nextLayerColor } from './model/layers';
 import { apply, applyVec, invert, matrixToTransform, movePivot, multiply, transformToMatrix, translate, type Mat, type Rect } from './math/matrix';
 import { Store } from './model/store';
 import { createNode, uid } from './model/factory';
@@ -370,20 +371,56 @@ export function selectAll(store: Store) {
   store.setSelection(ids);
 }
 
-export function addLayer(store: Store, sublayer = false) {
+/** New layer above the active one (layers are never nested), with the next tag color. */
+export function addLayer(store: Store, commit = true): string {
   const count = Object.values(store.doc.nodes).filter((n) => n.type === 'layer').length;
-  const layer = createNode({ type: 'layer', name: sublayer ? `Sublayer ${count + 1}` : `Layer ${count + 1}` });
-  const active = store.activeLayer && store.get(store.activeLayer) ? store.activeLayer : null;
-  if (sublayer && active) store.insert(layer, active);
-  else {
-    // A new layer goes above the active one, at the active one's level.
-    const parent = active ? store.get(active)!.parent : null;
-    const list = store.childrenOf(parent);
-    store.insert(layer, parent, active ? list.indexOf(active) + 1 : list.length);
-  }
+  const layer = createNode({ type: 'layer', name: `Layer ${count + 1}` });
+  layer.tag = nextLayerColor(store.doc);
+  const active = store.activeLayer ? store.layerOf(store.activeLayer) : null;
+  const root = store.doc.root;
+  store.insert(layer, null, active && root.includes(active) ? root.indexOf(active) + 1 : root.length);
   store.activeLayer = layer.id;
   store.setSelection([]);
-  store.commit('Add layer');
+  if (commit) store.commit('Add layer');
+  return layer.id;
+}
+
+/** Top-level layers among some ids, in paint order (bottom first). */
+export const layersIn = (store: Store, ids: string[]) => store.doc.root.filter((id) => ids.includes(id) && store.get(id)?.type === 'layer');
+
+/** Copy layers with everything in them; each copy goes right above its original and gets " copy" on its name. */
+export function duplicateLayers(store: Store, ids: string[]): string[] {
+  const out: string[] = [];
+  for (const id of layersIn(store, ids)) {
+    const copy = cloneSubtree(store, id, null, store.doc.root.indexOf(id) + 1);
+    store.update(copy, { name: `${store.get(id)!.name} copy`, tag: nextLayerColor(store.doc) }, true);
+    out.push(copy);
+  }
+  if (!out.length) return out;
+  store.activeLayer = out[out.length - 1];
+  store.setSelection([]);
+  store.commit(out.length > 1 ? 'Duplicate layers' : 'Duplicate layer');
+  return out;
+}
+
+/** Delete layers with their contents. The last layer always stays (there has to be one to draw into). */
+export function deleteLayers(store: Store, ids: string[]): number {
+  const all = store.doc.root.filter((id) => store.get(id)?.type === 'layer');
+  let doomed = layersIn(store, ids);
+  if (doomed.length >= all.length) doomed = doomed.slice(1);
+  if (!doomed.length) { store.emit('status', 'The last layer can\'t be deleted'); return 0; }
+  for (const id of doomed) store.remove(id);
+  if (!store.activeLayer || !store.get(store.activeLayer)) store.activeLayer = store.doc.root.filter((id) => store.get(id)?.type === 'layer').pop() ?? null;
+  store.commit(doomed.length > 1 ? 'Delete layers' : 'Delete layer');
+  return doomed.length;
+}
+
+/** Lock or unlock a node; locking a layer also lets go of anything selected inside it. */
+export function setLocked(store: Store, ids: string[], locked: boolean) {
+  for (const id of ids) store.update(id, { locked }, true);
+  if (locked) store.setSelection(store.selection.filter((id) => !ids.some((l) => l === id || store.isAncestor(l, id))));
+  store.emit('change');
+  store.commit(locked ? 'Lock' : 'Unlock');
 }
 
 /** Wrap selection (or create a wedge ring) as a parametric radial array. */

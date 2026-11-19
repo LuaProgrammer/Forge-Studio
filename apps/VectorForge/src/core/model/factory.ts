@@ -1,3 +1,4 @@
+import { LAYER_COLORS } from './layers';
 import { defaultTransform } from '../math/matrix';
 import type { GradientStop, Paint, RadialParams, Style, VDocument, VNode } from './types';
 
@@ -76,6 +77,7 @@ export const defaultName = (t: string) => names[t] ?? t;
 
 export function createDocument(name = 'Untitled'): VDocument {
   const layer = createNode({ type: 'layer', name: 'Layer 1' });
+  layer.tag = LAYER_COLORS[0];
   return {
     format: 'vectorforge',
     version: 1,
