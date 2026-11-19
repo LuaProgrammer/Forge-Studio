@@ -1,4 +1,6 @@
 import { paintPageBackdrop } from './page-backdrop';
+import { allArtboards, artboardOf } from '../core/artboards';
+import { selectionBounds as selectionBoundsOf } from '../core/geometry/compute';
 import { apply, type Vec } from '../core/math/matrix';
 import type { Editor, PointerInfo } from '../core/editor';
 import { uid } from '../core/model/factory';
@@ -76,7 +78,10 @@ export class CanvasView {
 
   constructor(private ed: Editor) {
     this.canvas = h('canvas', { class: 'vf-canvas', tabindex: '0' });
-    this.el = h('div', { class: 'canvas-wrap' }, this.canvas);
+    this.hBar = h('div', { class: 'cv-sb h' }, h('i'));
+    this.vBar = h('div', { class: 'cv-sb v' }, h('i'));
+    this.el = h('div', { class: 'canvas-wrap' }, this.canvas, this.hBar, this.vBar);
+    this.bindScrollbars();
     this.el.style.overflow = 'hidden';
     this.ctx = this.canvas.getContext('2d', { alpha: false })!;
     ed.onRender = () => this.render();
@@ -88,9 +93,10 @@ export class CanvasView {
     requestAnimationFrame(() => this.refreshColors());
   }
 
+  /** Fit the focused artboard (the one most of the view is on) in the window. */
   fitArtboard() {
-    const d = this.ed.store.doc;
-    this.ed.viewport.fit({ x: 0, y: 0, w: d.width, h: d.height }, 64);
+    const vp = this.ed.viewport;
+    this.ed.viewport.fit(artboardOf(this.ed.store.doc, vp.visibleWorld()), 64);
     this.ed.requestRender();
   }
 
@@ -187,6 +193,10 @@ export class CanvasView {
     vp.panX = view.panX; vp.panY = view.panY;
     try {
       const desk = PREFS.desk ?? { mode: 'theme', color: '#3c3c3c' };
+      // The desk's checks are anchored to the view's pan: a pan copies the old picture over by whole pixels and draws
+      // only the strips that came into view, and checks anchored to the screen's corner didn't line up with the copy
+      // (seams that looked like stretched checks).
+      if (desk.mode === 'checker') this.deskChecker().setTransform(new DOMMatrix([1, 0, 0, 1, Math.round(vp.panX * k), Math.round(vp.panY * k)]));
       if (desk.mode === 'checker') { this.ctx.fillStyle = this.deskChecker(); ctx.fillRect(0, 0, W, H); }
       else { ctx.fillStyle = desk.mode === 'color' ? desk.color : this.colors.pasteboard; ctx.fillRect(0, 0, W, H); }
 
@@ -196,8 +206,11 @@ export class CanvasView {
       ctx.shadowColor = 'rgba(255,255,255,.28)'; ctx.shadowBlur = 10 * k;
       ctx.fillStyle = desk.mode === 'checker' ? this.deskChecker() : '#ffffff';
       ctx.fillRect(a0.x, a0.y, aw, ah);
+      for (const ab of d.artboards ?? []) ctx.fillRect(a0.x + ab.x * vp.zoom * k, a0.y + ab.y * vp.zoom * k, ab.w * vp.zoom * k, ab.h * vp.zoom * k);
       ctx.restore();
       paintPageBackdrop(ctx, d, a0.x, a0.y, aw, ah);
+      // More artboards (Illustrator): each with the page's backdrop.
+      for (const ab of d.artboards ?? []) paintPageBackdrop(ctx, d, a0.x + ab.x * vp.zoom * k, a0.y + ab.y * vp.zoom * k, ab.w * vp.zoom * k, ab.h * vp.zoom * k);
 
       // Scene; a seamless texture is also shown tiled all around the page, faded, so its edges can be matched.
       if (d.seamless) {
@@ -233,6 +246,7 @@ export class CanvasView {
       ctx.strokeStyle = desk.mode === 'checker' ? 'rgba(235,235,235,.9)' : 'rgba(0,0,0,.35)';
       ctx.lineWidth = 1;
       ctx.strokeRect(Math.round(a0.x) + 0.5, Math.round(a0.y) + 0.5, Math.round(aw), Math.round(ah));
+      for (const ab of d.artboards ?? []) ctx.strokeRect(Math.round(a0.x + ab.x * vp.zoom * k) + 0.5, Math.round(a0.y + ab.y * vp.zoom * k) + 0.5, Math.round(ab.w * vp.zoom * k), Math.round(ab.h * vp.zoom * k));
       // Bleed (Illustrator): a red box around the page.
       const bl = d.bleed;
       if (bl && (bl.top || bl.right || bl.bottom || bl.left)) {
@@ -266,6 +280,19 @@ export class CanvasView {
       if (g.axis === 'x') { const x = Math.round((g.pos * vp.zoom + vp.panX) * k) + 0.5; ctx.moveTo(x, 0); ctx.lineTo(x, H); }
       else { const y = Math.round((g.pos * vp.zoom + vp.panY) * k) + 0.5; ctx.moveTo(0, y); ctx.lineTo(W, y); }
       ctx.stroke();
+      ctx.restore();
+    }
+
+    // Artboard names above their top-left corners (Illustrator), when there is more than one or the Artboard tool is on.
+    if ((d.artboards?.length ?? 0) > 0 || ed.tool?.id === 'artboard') {
+      ctx.save();
+      ctx.font = `${11 * k}px Inter, system-ui, sans-serif`; ctx.textBaseline = 'bottom';
+      const picked = ed.tool?.id === 'artboard' ? (ed.tool as unknown as { picked: string }).picked : null;
+      allArtboards(d).forEach((ab, i) => {
+        const p = vp.toScreen({ x: ab.x, y: ab.y });
+        ctx.fillStyle = picked === ab.id ? '#4c8dff' : 'rgba(200,200,200,.85)';
+        ctx.fillText(`${String(i + 1).padStart(2, '0')} - ${ab.name}`, p.x * k, (p.y - 3) * k);
+      });
       ctx.restore();
     }
 
@@ -336,7 +363,91 @@ export class CanvasView {
       ctx.strokeRect(Math.round(p.x * k) + 0.5, Math.round(p.y * k) + 0.5, Math.round(m.w * vp.zoom * k), Math.round(m.h * vp.zoom * k));
     }
     this.rulers();
+    this.updateScrollbars();
     for (const fn of this.afterRender) fn();
+  }
+
+  // ───────────── scroll bars ─────────────
+  private hBar: HTMLDivElement;
+  private vBar: HTMLDivElement;
+  /**
+   * What the scroll bars span (document units): the page, the drawing and what is in view, with half a view to spare
+   * on every side, kept inside the scrolling limit.
+   */
+  private scrollExtent() {
+    const ed = this.ed, s = ed.store, d = s.doc, vp = ed.viewport, v = vp.visibleWorld();
+    let x0 = Math.min(0, v.x), y0 = Math.min(0, v.y), x1 = Math.max(d.width, v.x + v.w), y1 = Math.max(d.height, v.y + v.h);
+    for (const a of d.artboards ?? []) { x0 = Math.min(x0, a.x); y0 = Math.min(y0, a.y); x1 = Math.max(x1, a.x + a.w); y1 = Math.max(y1, a.y + a.h); }
+    const art = this.drawingBox();
+    if (art) { x0 = Math.min(x0, art.x); y0 = Math.min(y0, art.y); x1 = Math.max(x1, art.x + art.w); y1 = Math.max(y1, art.y + art.h); }
+    x0 -= v.w / 2; y0 -= v.h / 2; x1 += v.w / 2; y1 += v.h / 2;
+    const L = vp.limit;
+    if (L > 0) { x0 = Math.max(x0, vp.home.x - L - v.w / 2); y0 = Math.max(y0, vp.home.y - L - v.h / 2); x1 = Math.min(x1, vp.home.x + L + v.w / 2); y1 = Math.min(y1, vp.home.y + L + v.h / 2); }
+    return { x0, y0, x1, y1, v };
+  }
+  private drawingCache: { ver: number; box: { x: number; y: number; w: number; h: number } | null } | null = null;
+  private drawingBox() {
+    const s = this.ed.store;
+    if (this.drawingCache?.ver === s.version) return this.drawingCache.box;
+    const ids = s.doc.root.flatMap((id) => (s.get(id)?.type === 'layer' ? (s.get(id) as { children: string[] }).children : [id]));
+    let box: { x: number; y: number; w: number; h: number } | null = null;
+    try { box = ids.length ? selectionBoundsOf(s, ids) : null; } catch { box = null; }
+    this.drawingCache = { ver: s.version, box };
+    return box;
+  }
+  private updateScrollbars() {
+    const on = PREFS.scrollbars !== false && !this.rot;
+    this.hBar.hidden = this.vBar.hidden = !on;
+    if (!on) return;
+    const { x0, y0, x1, y1, v } = this.scrollExtent();
+    const put = (bar: HTMLElement, a: number, len: number, total: number) => {
+      const thumb = bar.firstElementChild as HTMLElement, horiz = bar.classList.contains('h');
+      const size = horiz ? bar.clientWidth : bar.clientHeight;
+      const t = Math.max(24, (len / total) * size), at = Math.max(0, Math.min(size - t, (a / Math.max(1e-9, total - len)) * (size - t)));
+      thumb.style[horiz ? 'width' : 'height'] = `${t}px`;
+      thumb.style[horiz ? 'left' : 'top'] = `${at}px`;
+      bar.classList.toggle('full', len >= total - 1e-6);
+    };
+    put(this.hBar, v.x - x0, v.w, x1 - x0);
+    put(this.vBar, v.y - y0, v.h, y1 - y0);
+  }
+  private bindScrollbars() {
+    for (const bar of [this.hBar, this.vBar]) {
+      const horiz = bar.classList.contains('h');
+      const thumb = bar.firstElementChild as HTMLElement;
+      bar.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0) return;
+        e.preventDefault(); e.stopPropagation();
+        const vp = this.ed.viewport, ext = this.scrollExtent();
+        const size = horiz ? bar.clientWidth : bar.clientHeight, tsize = horiz ? thumb.offsetWidth : thumb.offsetHeight;
+        const total = horiz ? ext.x1 - ext.x0 : ext.y1 - ext.y0, len = horiz ? ext.v.w : ext.v.h;
+        const perPx = (total - len) / Math.max(1, size - tsize);
+        if (e.target === bar) {
+          // A click on the track pages by most of a view toward the click.
+          const r = thumb.getBoundingClientRect(), before = horiz ? e.clientX < r.left : e.clientY < r.top;
+          const step = (before ? -1 : 1) * len * 0.9 * vp.zoom;
+          if (horiz) vp.panX -= step; else vp.panY -= step;
+          this.ed.store.emit('view'); this.ed.requestRender();
+          return;
+        }
+        bar.setPointerCapture(e.pointerId);
+        bar.classList.add('drag');
+        const p0 = horiz ? e.clientX : e.clientY, pan0 = horiz ? vp.panX : vp.panY;
+        const mv = (ev: PointerEvent) => {
+          const d = ((horiz ? ev.clientX : ev.clientY) - p0) * perPx * vp.zoom;
+          if (horiz) vp.panX = pan0 - d; else vp.panY = pan0 - d;
+          this.ed.store.emit('view'); this.ed.requestRender();
+        };
+        const up = () => { bar.classList.remove('drag'); bar.removeEventListener('pointermove', mv); bar.removeEventListener('pointerup', up); };
+        bar.addEventListener('pointermove', mv); bar.addEventListener('pointerup', up);
+      });
+      bar.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        const vp = this.ed.viewport, dlt = (e.deltaY || e.deltaX) * (e.deltaMode === 1 ? 16 : 1);
+        if (horiz) vp.panX -= dlt; else vp.panY -= dlt;
+        this.ed.requestRender();
+      }, { passive: false });
+    }
   }
   /** Called after every frame (the task bar follows the selection with it). */
   readonly afterRender: (() => void)[] = [];

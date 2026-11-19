@@ -8,7 +8,7 @@ import { clonePath, flattenPath, transformPath } from './geometry/path';
 import { fitRing } from './geometry/fit';
 import { strokeOutline } from './geometry/stroke';
 import { applyLiveCorners } from './geometry/corners';
-import { byPaintOrder, indexInParent, normalizePathOrigin, ringsToFittedPath, topLevelSelection } from './commands';
+import { booleanBlocked, byPaintOrder, indexInParent, normalizePathOrigin, ringsToFittedPath, topLevelSelection } from './commands';
 import { splitComponents } from './tools/shape-builder';
 
 /** Filled region of a node in world space. */
@@ -38,6 +38,8 @@ export type PathfinderOp = 'divide' | 'trim' | 'merge' | 'crop' | 'minusBack' | 
 export function pathfinder(s: Store, op: PathfinderOp): boolean {
   const ids = byPaintOrder(s, topLevelSelection(s)).filter((id) => { const t = s.get(id)?.type; return t !== 'text' && t !== 'image' && t !== 'layer'; });
   if (ids.length < (op === 'outline' ? 1 : 2)) { s.emit('status', 'Select two or more shapes'); return false; }
+  const why = booleanBlocked(s, topLevelSelection(s));
+  if (why) { s.emit('status', why); s.emit('notice', why); return false; }
   const e = engine();
   const top = ids[ids.length - 1];
   const parent = s.get(top)!.parent;
@@ -119,6 +121,8 @@ export function pathfinder(s: Store, op: PathfinderOp): boolean {
 export function division(s: Store) {
   const ids = byPaintOrder(s, topLevelSelection(s));
   if (ids.length < 2) return;
+  const why = booleanBlocked(s, ids);
+  if (why) { s.emit('status', why); s.emit('notice', why); return; }
   const e = engine();
   const cutterId = ids[ids.length - 1];
   const cutter = worldRegion(s, cutterId);

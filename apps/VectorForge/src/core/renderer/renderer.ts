@@ -2,7 +2,8 @@ import { invert, multiply, transformRect, transformToMatrix, type Mat } from '..
 import type { Store } from '../model/store';
 import type { BlendMode, TextNode, VNode } from '../model/types';
 import { markerD, markerSpots } from '../geometry/markers';
-import { cloneDepth, fontString, geomKey, leafWorldBounds, localBounds, nodeGeometry, radialInstances, textLayout } from '../geometry/compute';
+import { cloneDepth, fontString, geomKey, leafWorldBounds, localBounds, nodeGeometry, radialInstances, textLayout, worldBounds } from '../geometry/compute';
+import { drawHalftone } from '../paint/halftone';
 import { toPath2D, tracePath } from '../geometry/path';
 import { onPaintReady, paintOpacity, paintStyle, type PaintEnv } from './paint';
 
@@ -94,6 +95,7 @@ export class Renderer {
     // A see-through object with both a fill and a stroke is drawn whole first and faded after, so its stroke doesn't
     // show over its own fill (groups always are, so their objects don't show through each other).
     const both = st.fill.type !== 'none' && st.stroke.type !== 'none' && st.strokeWidth > 0;
+    if (st.halftone?.on && inc && !opts.outlineMode && typeof OffscreenCanvas !== 'undefined') { this.drawHalftoneNode(ctx, n, m, opts, inc); return; }
     const needsLayer = !opts.outlineMode && inc && ((container && (st.opacity < 1 || st.blur > 0 || st.blendMode !== 'normal')) || (!container && both && st.opacity < 1));
 
     if (needsLayer && typeof OffscreenCanvas !== 'undefined') {
@@ -117,6 +119,52 @@ export class Renderer {
       if ((st.blur > 0 || (st.blurY ?? 0) > 0) && n.type !== 'group' && n.type !== 'layer') ctx.filter = blurFilter(st, Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])));
     }
     this.drawContents(ctx, n, m, opts, inc);
+    ctx.restore();
+  }
+
+  /** Halftoned objects are drawn once into a picture of their own and kept until something changes. */
+  private halftones = new Map<string, { key: string; canvas: OffscreenCanvas; x: number; y: number }>();
+  private drawHalftoneNode(ctx: Ctx, n: VNode, m: Mat, opts: DrawOptions, inc: boolean) {
+    const st = n.style, ht = st.halftone!;
+    const W = this.store.worldMatrix(n.id), base = multiply(m, invert(W));
+    const wb = worldBounds(this.store, n.id);
+    if (!wb) return;
+    const k = Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])) || 1;
+    const R = Math.max(0.5, ht.radius) * k;
+    const pad = R * 2 + (st.stroke.type !== 'none' ? st.strokeWidth * k * 2 : 0) + 3 * Math.max(st.blur || 0, st.blurY ?? 0) * k + 2;
+    const dev = transformRect(base, wb);
+    const cw = ctx.canvas.width, ch = ctx.canvas.height;
+    // Only what can be on screen (plus the dots' margin): a huge object zoomed in is not drawn whole.
+    const x0 = Math.floor(Math.max(dev.x - pad, -pad * 2)), y0 = Math.floor(Math.max(dev.y - pad, -pad * 2));
+    const x1 = Math.ceil(Math.min(dev.x + dev.w + pad, cw + pad * 2)), y1 = Math.ceil(Math.min(dev.y + dev.h + pad, ch + pad * 2));
+    const w = x1 - x0, h = y1 - y0;
+    if (w <= 0 || h <= 0 || w * h > 4096 * 4096) return;
+    // The dots line up with the object, not the screen: the grid's origin follows the object's device position.
+    const clipped = dev.x - pad < -pad * 2 || dev.y - pad < -pad * 2 || dev.x + dev.w + pad > cw + pad * 2 || dev.y + dev.h + pad > ch + pad * 2;
+    const key = [this.store.version, m.slice(0, 4).map((v) => v.toFixed(5)).join(','), (m[4] - x0).toFixed(2), (m[5] - y0).toFixed(2), w, h, JSON.stringify(ht), clipped ? `${x0},${y0}` : ''].join('|');
+    // One picture per object and target (the canvas, a Layers thumbnail, an export), so they don't redraw each other's.
+    const slot = `${n.id}|${cw}x${ch}`;
+    let c = this.halftones.get(slot);
+    if (!c || c.key !== key) {
+      if (this.halftones.size > 96) this.halftones.clear();
+      const layer = new OffscreenCanvas(w, h), lctx = layer.getContext('2d')!;
+      this.drawContents(lctx as unknown as Ctx, n, multiply([1, 0, 0, 1, -x0, -y0], m), { ...opts, cull: undefined }, inc);
+      lctx.setTransform(1, 0, 0, 1, 0, 0);
+      const px = lctx.getImageData(0, 0, w, h).data;
+      const out = new OffscreenCanvas(w, h), octx = out.getContext('2d')!;
+      // The grid is centered on the picture (the object's own box unless it runs off screen), so it doesn't crawl
+      // while the view pans.
+      drawHalftone(octx, px, w, h, ht, R);
+      octx.globalCompositeOperation = 'destination-in';
+      octx.drawImage(layer, 0, 0);
+      c = { key, canvas: out, x: x0, y: y0 };
+      this.halftones.set(slot, c);
+    }
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha *= st.opacity;
+    if (st.blendMode !== 'normal') ctx.globalCompositeOperation = BLEND[st.blendMode];
+    ctx.drawImage(c.canvas, x0, y0);
     ctx.restore();
   }
 

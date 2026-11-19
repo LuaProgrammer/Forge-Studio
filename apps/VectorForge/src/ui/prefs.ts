@@ -29,6 +29,8 @@ export interface Prefs {
   /** The pixel grid shows from this zoom (in %, default 4000) and can be turned off altogether. */
   pixelGridZoom?: number;
   pixelGrid?: boolean;
+  /** Scroll bars on the canvas (default on). */
+  scrollbars?: boolean;
   /** Libraries panel: the library shown, and list view instead of thumbnails. */
   library?: string;
   libraryList?: boolean;
@@ -105,7 +107,7 @@ export interface Prefs {
   /** Unit of transform fields and rulers. */
   unit?: import('../core/units').Unit;
   /** Canvas cues: transform handle and rotation-center sizes (1 = normal), and how selected objects are marked. */
-  canvas?: { handleSize: number; centerSize: number; cue: 'box' | 'outline' | 'both' };
+  canvas?: { handleSize: number; centerSize: number; cue: 'box' | 'outline' | 'both'; looks?: Partial<Record<import('../core/tools/draw').LookKind, Partial<import('../core/tools/draw').HandleLook>>> };
   /** Canvas desk around the page: theme gray, Inkscape's checkerboard, or a color. */
   desk?: { mode: 'theme' | 'checker' | 'color'; color: string };
   /** Size and background of the last new document. */

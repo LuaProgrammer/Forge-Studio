@@ -3,6 +3,7 @@ import type { Store } from '../model/store';
 import { nodeGeometry, worldBounds } from '../geometry/compute';
 import { flattenPath } from '../geometry/path';
 import { SpatialIndex } from './spatial-index';
+import { allArtboards } from '../artboards';
 
 export interface SnapSettings {
   /** The magnet: snapping on or off as a whole. */
@@ -44,8 +45,8 @@ export const SNAP_DEFAULTS: SnapSettings = { enabled: true, smart: true, point: 
   smooth: true, midpoints: true, paths: true, intersections: true, bboxCorners: true, bboxMidpoints: false, centers: true };
 
 /** What a snap point is: shown in the label (“Cusp node to path”). */
-export type SnapKind = 'cusp' | 'smooth' | 'mid' | 'bbox' | 'bboxMid' | 'center' | 'page' | 'intersection' | 'path';
-const KIND_NAME: Record<SnapKind, string> = { cusp: 'Cusp node', smooth: 'Smooth node', mid: 'Line midpoint', bbox: 'Bounding box corner', bboxMid: 'Bounding box midpoint', center: 'Object center', page: 'Page corner', intersection: 'Path intersection', path: 'Path' };
+export type SnapKind = 'cusp' | 'smooth' | 'mid' | 'bbox' | 'bboxMid' | 'center' | 'page' | 'pageMid' | 'pageCenter' | 'intersection' | 'path';
+const KIND_NAME: Record<SnapKind, string> = { cusp: 'Cusp node', smooth: 'Smooth node', mid: 'Line midpoint', bbox: 'Bounding box corner', bboxMid: 'Bounding box midpoint', center: 'Object center', page: 'Artboard corner', pageMid: 'Artboard edge midpoint', pageCenter: 'Artboard center', intersection: 'Path intersection', path: 'Path' };
 interface SnapPt { p: Vec; kind: SnapKind }
 /** The snap that won, for the label and marker on the canvas. */
 export interface SnapHint { p: Vec; text: string }
@@ -135,10 +136,15 @@ export class Snapper {
       }
     }
     if (this.settings.artboard) {
-      const d = this.store.doc;
-      this.targets.push({ id: '__artboard', r: { x: 0, y: 0, w: d.width, h: d.height } });
-      for (const [u, v] of [[0, 0], [1, 0], [1, 1], [0, 1]]) this.points.push({ p: { x: d.width * u, y: d.height * v }, kind: 'page' });
-      this.points.push({ p: { x: d.width / 2, y: d.height / 2 }, kind: 'center' });
+      // Every artboard: its edges and middle for alignment, its corners, edge midpoints and center as points (one
+      // being moved by the Artboard tool is left out, as `__ab:<id>` in `exclude`).
+      for (const a of allArtboards(this.store.doc)) {
+        if (exclude.includes(`__ab:${a.id}`)) continue;
+        this.targets.push({ id: `__artboard:${a.id}`, r: { x: a.x, y: a.y, w: a.w, h: a.h } });
+        for (const [u, v] of [[0, 0], [1, 0], [1, 1], [0, 1]]) this.points.push({ p: { x: a.x + a.w * u, y: a.y + a.h * v }, kind: 'page' });
+        for (const [u, v] of [[0.5, 0], [1, 0.5], [0.5, 1], [0, 0.5]]) this.points.push({ p: { x: a.x + a.w * u, y: a.y + a.h * v }, kind: 'pageMid' });
+        this.points.push({ p: { x: a.x + a.w / 2, y: a.y + a.h / 2 }, kind: 'pageCenter' });
+      }
     }
   }
 
@@ -263,7 +269,7 @@ export class Snapper {
     for (let gx = cx - 1; gx <= cx + 1; gx++) for (let gy = cy - 1; gy <= cy + 1; gy++) for (const i of map.get(`${gx},${gy}`) ?? []) {
       const q = this.points[i], d = Math.hypot(q.p.x - p.x, q.p.y - p.y);
       // Nodes and crossings win a near-tie over box points.
-      const w = d + (q.kind === 'bbox' || q.kind === 'bboxMid' || q.kind === 'center' || q.kind === 'page' ? thr * 0.15 : 0);
+      const w = d + (q.kind === 'bbox' || q.kind === 'bboxMid' || q.kind === 'center' || q.kind === 'page' || q.kind === 'pageMid' || q.kind === 'pageCenter' ? thr * 0.15 : 0);
       if (d <= thr && (!best || w < best.d)) best = { q, d: w };
     }
     return best;
@@ -309,7 +315,7 @@ export class Snapper {
   private axisValues(axis: 'x' | 'y'): { v: number; t: Target | null }[] {
     const out: { v: number; t: Target | null }[] = [];
     for (const t of this.targets) {
-      if (!this.settings.smart && t.id !== '__artboard') continue;
+      if (!this.settings.smart && !t.id.startsWith('__artboard')) continue;
       const a = axis === 'x' ? t.r.x : t.r.y, len = axis === 'x' ? t.r.w : t.r.h;
       out.push({ v: a, t }, { v: a + len / 2, t }, { v: a + len, t });
     }
@@ -318,12 +324,20 @@ export class Snapper {
   }
 
   private best(values: number[], axis: 'x' | 'y', thr: number) {
-    let best: { delta: number; v: number } | null = null;
+    let best: { delta: number; v: number; t: Target | null } | null = null;
     for (const c of this.axisValues(axis)) for (const v of values) {
       const delta = c.v - v;
-      if (Math.abs(delta) <= thr && (!best || Math.abs(delta) < Math.abs(best.delta) - 1e-9)) best = { delta, v: c.v };
+      if (Math.abs(delta) <= thr && (!best || Math.abs(delta) < Math.abs(best.delta) - 1e-9)) best = { delta, v: c.v, t: c.t };
     }
     return best;
+  }
+  /** A label for an alignment snap (shown with the marker): to an artboard, an object or a guide. */
+  private alignHint(bx: { v: number; t: Target | null } | null, by: { v: number; t: Target | null } | null, at: Vec): SnapHint | null {
+    const what = (b: { t: Target | null } | null) => (!b ? null : !b.t ? 'guide' : b.t.id.startsWith('__artboard') ? 'artboard' : 'object');
+    const a = what(bx), b = what(by);
+    if (!a && !b) return null;
+    const names = [...new Set([a, b].filter(Boolean))];
+    return { p: at, text: `Aligned with ${names.length > 1 ? `${names[0]} and ${names[1]}` : names[0] === 'artboard' ? 'the artboard' : `an ${names[0]}`.replace('an guide', 'a guide')}` };
   }
 
 
@@ -356,7 +370,7 @@ export class Snapper {
     if (!this.settings.spacing) return null;
     let lo: Target | null = null, hi: Target | null = null;
     for (const t of this.targets) {
-      if (t.id === '__artboard') continue;
+      if (t.id.startsWith('__artboard')) continue;
       const overlap = axis === 'x' ? t.r.y < r.y + r.h && r.y < t.r.y + t.r.h : t.r.x < r.x + r.w && r.x < t.r.x + t.r.w;
       if (!overlap) continue;
       const tEnd = axis === 'x' ? t.r.x + t.r.w : t.r.y + t.r.h, tStart = axis === 'x' ? t.r.x : t.r.y;
@@ -407,6 +421,7 @@ export class Snapper {
     const fr = { x: r.x + res.dx, y: r.y + res.dy, w: r.w, h: r.h };
     if (bx) res.lines.push(...this.linesAt('x', bx.v, fr));
     if (by) res.lines.push(...this.linesAt('y', by.v, fr));
+    if (bx || by) res.hint = this.alignHint(bx, by, { x: bx ? bx.v : fr.x, y: by ? by.v : fr.y });
     if (this.settings.spacing) res.distances = this.distances(fr);
     return res;
   }
@@ -429,7 +444,7 @@ export class Snapper {
     const q = { x: bx ? bx.v : this.fallback(p.x), y: by ? by.v : this.fallback(p.y) };
     const pr = { x: q.x, y: q.y, w: 0, h: 0 };
     const lines = [...(bx ? this.linesAt('x', bx.v, pr) : []), ...(by ? this.linesAt('y', by.v, pr) : [])];
-    return { p: q, lines };
+    return { p: q, lines, hint: this.alignHint(bx, by, q) };
   }
 
   /** Candidate pivot snap points: corners, edge midpoints and center of a box, plus guide intersections. */
@@ -461,7 +476,7 @@ export class Snapper {
     const out: SnapDistance[] = [];
     let left: Target | null = null, right: Target | null = null, up: Target | null = null, down: Target | null = null;
     for (const t of this.targets) {
-      if (t.id === '__artboard') continue;
+      if (t.id.startsWith('__artboard')) continue;
       const oy = t.r.y < r.y + r.h && r.y < t.r.y + t.r.h;
       const ox = t.r.x < r.x + r.w && r.x < t.r.x + t.r.w;
       if (oy && t.r.x + t.r.w <= r.x && (!left || t.r.x + t.r.w > left.r.x + left.r.w)) left = t;

@@ -20,7 +20,7 @@ export type ToolId =
   | 'builder' | 'radial'
   | 'bucket' | 'tweak' | 'spray' | 'calligraphy'
   | 'gradient' | 'eyedropper' | 'measure'
-  | 'hand' | 'zoom';
+  | 'hand' | 'zoom' | 'artboard';
 
 /** Options shown in the control bar for the drawing/editing tools. */
 export interface ToolOptions {

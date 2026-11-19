@@ -3,7 +3,7 @@ import type { Editor } from '../editor';
 import type { CornerStyle, PathNode, RectNode, StarNode, SubPath } from '../model/types';
 import { allCornerStyles, cornerInfo, cornerName, keepCornerInDoc, rectCorner } from '../geometry/corners';
 import { anchor } from '../geometry/path';
-import { COLORS } from './draw';
+import { COLORS, LOOKS, paintGlyph } from './draw';
 
 /**
  * Illustrator Live Corner widgets: a small circle inside every corner of the selected shape.
@@ -222,6 +222,10 @@ export function drawWidgets(ed: Editor, ctx: CanvasRenderingContext2D, widgets: 
   for (const w of widgets) {
     const p = ed.viewport.toScreen(w.world);
     const picked = cornerSel.has(wkey(w));
+    if (LOOKS.corner.mode !== 'default' || LOOKS.corner.outline || LOOKS.corner.shadow || LOOKS.corner.size !== 1) {
+      paintGlyph(ctx, { x: p.x * k, y: p.y * k }, 0, 'corner', k, (q, s) => { q.arc(0, 0, (picked ? 4.2 : 3.6) * s, 0, Math.PI * 2); if (!picked) { q.moveTo(1.4 * s, 0); q.arc(0, 0, 1.4 * s, 0, Math.PI * 2, true); } }, { fill: w === active || picked ? COLORS.accent : '#ffffff', stroke: COLORS.accent, strokeWidth: 1 });
+      continue;
+    }
     ctx.beginPath();
     ctx.arc(p.x * k, p.y * k, (picked ? 4.2 : 3.6) * k, 0, Math.PI * 2);
     ctx.fillStyle = w === active || picked ? COLORS.accent : '#ffffff';

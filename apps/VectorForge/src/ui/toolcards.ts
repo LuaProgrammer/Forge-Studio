@@ -42,6 +42,7 @@ export const TOOL_INFO: Record<ToolId, Info> = {
   eyedropper: { what: 'Copies the look of an object.', how: ['Click an object: its fill, stroke and effects go to the selection (or to new objects).'] },
   measure: { what: 'Measures distances and angles.', how: ['Drag between two points.'] },
   hand: { what: 'Moves the view.', how: ['Drag the canvas. Space-drag or middle-drag works with any tool.'] },
+  artboard: { what: 'Makes and edits artboards (Illustrator’s Artboard tool).', how: ['Drag on empty canvas for a new artboard; click one to pick it.', 'Drag it to move it with its artwork (Alt: a copy); drag its handles to resize.', 'Delete removes it, Ctrl+D duplicates it; name and size are in the tool controls bar.'] },
   zoom: { what: 'Zooms the view.', how: ['Click to zoom in, Shift or Alt+click to zoom out.', 'Drag a box to zoom to it; Ctrl+wheel anywhere.'] },
 };
 

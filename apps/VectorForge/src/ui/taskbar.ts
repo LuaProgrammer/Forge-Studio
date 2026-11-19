@@ -10,6 +10,7 @@ import { resizeSelection, selectionSize } from './controlbar';
 import { translateWorld } from '../core/commands';
 import { deg360, fromUnit, toUnit, type Unit } from '../core/units';
 import { PREFS, setPrefs, type TaskbarPrefs } from './prefs';
+import { contextMenu } from './ctxmenu';
 import type { VNode } from '../core/model/types';
 import { editorPaintHost } from './components/painthost';
 import { openColorPopup } from './components/colorpopup';
@@ -129,6 +130,7 @@ export class TaskBar {
       const c = cells.get(b.dataset.id!)!;
       b.style.gridColumn = `${c[0] + 1 + pad} / span ${this.span(b.dataset.id!)}`; b.style.gridRow = String(c[1] + 1 + pad);
       if (this.editing) b.onpointerdown = (e) => this.moveIcon(e, b, grid, cells, pad);
+      if (b.dataset.id !== 'more') b.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); this.itemMenu(b.dataset.id!, e.clientX, e.clientY); });
       grid.append(b);
     }
     this.el.classList.toggle('editing', this.editing);
@@ -149,33 +151,47 @@ export class TaskBar {
     this.build(); this.place();
   }
 
-  /** Drag one icon to a cell; dropping on another icon swaps them. Saved as cells, so any shape works. */
+  /**
+   * Drag one item to a cell. The cells it would cover (a property field covers several) light up together, measured
+   * from the item's own left edge, not from the pointer, so a wide field lands where it is drawn. Whatever it covers
+   * swaps into its old place. Dragged out of the bar, it is taken off (the bar shows it in red first).
+   */
   private moveIcon(e: PointerEvent, b: HTMLElement, grid: HTMLElement, cells: Map<string, [number, number]>, pad: number) {
     if (e.button !== 0) return;
     e.preventDefault();
-    const id = b.dataset.id!, x0 = e.clientX, y0 = e.clientY;
+    const id = b.dataset.id!, x0 = e.clientX, y0 = e.clientY, r0 = b.getBoundingClientRect();
+    const w = this.span(id);
     b.setPointerCapture(e.pointerId);
     b.classList.add('lifted');
-    const cellAt = (x: number, y: number): [number, number] => {
+    const slots = [...grid.querySelectorAll<HTMLElement>('.tb-slot')];
+    const cols = Math.max(...slots.map((sl) => +sl.style.gridColumn)), rows = Math.max(...slots.map((sl) => +sl.style.gridRow));
+    const cellAt = (ev: PointerEvent): [number, number] => {
       const r = grid.getBoundingClientRect();
-      return [Math.floor((x - r.left) / 32) - pad, Math.floor((y - r.top) / 30) - pad];
+      const left = r0.left + ev.clientX - x0, top = r0.top + ev.clientY - y0;
+      return [Math.round((left - r.left) / 32) - pad, Math.round((top - r.top) / 30) - pad];
     };
-    let hot: HTMLElement | null = null;
+    const outside = (ev: PointerEvent) => { const r = this.el.getBoundingClientRect(); return ev.clientX < r.left - 24 || ev.clientX > r.right + 24 || ev.clientY < r.top - 24 || ev.clientY > r.bottom + 24; };
+    const fits = (cx: number, cy: number) => cx + pad >= 0 && cy + pad >= 0 && cx + pad + w <= cols && cy + pad < rows;
     b.onpointermove = (ev) => {
       b.style.transform = `translate(${ev.clientX - x0}px, ${ev.clientY - y0}px)`;
-      const [cx, cy] = cellAt(ev.clientX, ev.clientY);
-      hot?.classList.remove('hot');
-      hot = [...grid.querySelectorAll<HTMLElement>('.tb-slot')].find((sl) => +sl.style.gridColumn - 1 - pad === cx && +sl.style.gridRow - 1 - pad === cy) ?? null;
-      hot?.classList.add('hot');
+      const [cx, cy] = cellAt(ev);
+      const out = outside(ev);
+      this.el.classList.toggle('removing', out);
+      for (const sl of slots) {
+        const sx = +sl.style.gridColumn - 1 - pad, sy = +sl.style.gridRow - 1 - pad;
+        const on = !out && sy === cy && sx >= cx && sx < cx + w;
+        sl.classList.toggle('hot', on && fits(cx, cy));
+        sl.classList.toggle('bad', on && !fits(cx, cy));
+      }
     };
     b.onpointerup = (ev) => {
       b.onpointermove = b.onpointerup = null;
       b.classList.remove('lifted'); b.style.transform = '';
-      const [cx, cy] = cellAt(ev.clientX, ev.clientY);
+      this.el.classList.remove('removing');
+      if (outside(ev)) { this.removeItem(id); return; }
+      const [cx, cy] = cellAt(ev);
       const from = cells.get(id)!;
-      if (cx === from[0] && cy === from[1]) { this.build(); return; }
-      // Whatever the dropped item now covers swaps into its old place (layout() sorts out any leftover overlap).
-      const w = this.span(id);
+      if ((cx === from[0] && cy === from[1]) || !fits(cx, cy)) { this.build(); return; }
       for (const [k, c] of [...cells]) if (k !== id && c[1] === cy && c[0] < cx + w && cx < c[0] + this.span(k)) cells.set(k, [from[0], from[1]]);
       cells.set(id, [cx, cy]);
       const mx = Math.min(...[...cells.values()].map((c) => c[0])), my = Math.min(...[...cells.values()].map((c) => c[1]));
@@ -185,6 +201,25 @@ export class TaskBar {
       this.build(); this.place();
     };
   }
+
+  /** Take an item off the bar. */
+  removeItem(id: string) {
+    if (id === 'more') return;
+    const p = prefs();
+    const cells = { ...(p.cells ?? {}) };
+    delete cells[id];
+    setPrefs({ taskbar: { ...p, items: p.items.filter((x) => x !== id), cells: p.cells ? cells : undefined } });
+    this.build(); this.place();
+  }
+
+  /** Right-click an item: take it off the bar, or arrange. */
+  private itemMenu(id: string, x: number, y: number) {
+    contextMenu(x, y, [{ head: this.label(id) },
+      { label: 'Remove from the bar', icon: 'close', run: () => this.removeItem(id) },
+      { label: this.editing ? 'Done arranging' : 'Arrange icons', icon: 'grid', run: () => this.setEditing(!this.editing) },
+      { label: 'Pin items…', icon: 'pin', run: () => this.customize() }]);
+  }
+
 
   private refreshEnabled() {
     this.el.querySelectorAll<HTMLButtonElement>('.tb-item').forEach((b) => {
@@ -202,13 +237,19 @@ export class TaskBar {
     if (!show || !b) return;
     const p = prefs();
     const W = this.host.clientWidth, H = this.host.clientHeight;
+    // Following the selection: when it's entirely out of view there is nothing to follow, so the bar goes away.
+    if (!p.offset && !this.editing) {
+      const vp0 = this.ed.viewport, q = [[b.x, b.y], [b.x + b.w, b.y], [b.x + b.w, b.y + b.h], [b.x, b.y + b.h]].map(([px, py]) => vp0.toScreen({ x: px, y: py }));
+      const off = Math.max(...q.map((v) => v.x)) < 0 || Math.min(...q.map((v) => v.x)) > W || Math.max(...q.map((v) => v.y)) < 0 || Math.min(...q.map((v) => v.y)) > H;
+      if (off) { this.el.hidden = true; return; }
+    }
     const w = this.el.offsetWidth, hh = this.el.offsetHeight;
     let x: number, y: number;
     if (p.offset) { x = p.offset.x; y = p.offset.y; }
     else {
       // Illustrator: right under the selection, plus any distance you dragged it. It only stops at the edge of the
       // canvas when the selection's bottom is out of view (it never jumps above the object).
-      const vp = ed.viewport, pad = p.pad ?? { x: 0, y: 0 };
+      const vp = ed.viewport, pad = clampPad(p.pad);
       // The selection's corners on screen (the view may be turned), so "under it" is under its lowest point.
       const cs = [[b.x, b.y], [b.x + b.w, b.y], [b.x + b.w, b.y + b.h], [b.x, b.y + b.h]].map(([px, py]) => vp.toScreen({ x: px, y: py }));
       const left = Math.min(...cs.map((q) => q.x)), right = Math.max(...cs.map((q) => q.x)), bottom = Math.max(...cs.map((q) => q.y));
@@ -226,11 +267,11 @@ export class TaskBar {
   private drag(e: PointerEvent) {
     e.preventDefault();
     const p0 = prefs(), px = e.clientX, py = e.clientY;
-    const off0 = p0.offset, pad0 = p0.pad ?? { x: 0, y: 0 };
+    const off0 = p0.offset, pad0 = clampPad(p0.pad);
     const mv = (ev: PointerEvent) => {
       const dx = ev.clientX - px, dy = ev.clientY - py;
       if (off0) setPrefs({ taskbar: { ...prefs(), offset: { x: off0.x + dx, y: off0.y + dy } } });
-      else setPrefs({ taskbar: { ...prefs(), pad: { x: pad0.x + dx, y: pad0.y + dy } } });
+      else setPrefs({ taskbar: { ...prefs(), pad: clampPad({ x: pad0.x + dx, y: pad0.y + dy }) } });
       this.place();
     };
     const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); };
@@ -364,3 +405,6 @@ export class TaskBar {
     return wrap;
   }
 }
+
+/** How far the bar may be pulled from its spot under the selection (it still has to look attached to it). */
+function clampPad(p?: { x: number; y: number }) { return { x: Math.max(-240, Math.min(240, p?.x ?? 0)), y: Math.max(-30, Math.min(160, p?.y ?? 0)) }; }

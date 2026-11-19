@@ -1,4 +1,6 @@
 import { NumberBox } from './components/numbox';
+import { Dropdown } from './components/dropdown';
+import { LOOK_NAMES, type HandleLook, type LookKind, type LookMode } from '../core/tools/draw';
 import { Slider } from './components/slider';
 import { ColorInput } from './components/colorinput';
 import { colorHost } from './components/painthost';
@@ -216,6 +218,25 @@ function keyboardPane(keys: Keymap, onChange: () => void): HTMLElement[] {
   ];
 }
 
+/** One kind of handle: size, paint, outline (and its thickness) and drop shadow. */
+function lookRow(kind: LookKind, cv: () => NonNullable<typeof PREFS.canvas>, setCv: (p: Partial<NonNullable<typeof PREFS.canvas>>) => void): HTMLElement {
+  const cur = () => ({ size: 1, mode: 'default' as LookMode, outline: false, outlineWidth: 1, shadow: false, ...(cv().looks?.[kind] ?? {}) });
+  const put = (p: Partial<HandleLook>) => { setCv({ looks: { ...(cv().looks ?? {}), [kind]: { ...cur(), ...p } } }); };
+  const mode = new Dropdown({ options: [['default', 'Default'], ['inverted', 'Inverted (colorful)'], ['bwInverted', 'Inverted (black & white)'], ['black', 'Black'], ['white', 'White']].map(([value, label]) => ({ value, label })), value: cur().mode, editable: false, cls: 'look-mode', title: 'Paint', onChange: (v) => put({ mode: v as LookMode }) });
+  const outline = h('input', { type: 'checkbox', title: 'Outline' });
+  outline.checked = cur().outline;
+  const shadow = h('input', { type: 'checkbox', title: 'Drop shadow' });
+  shadow.checked = cur().shadow;
+  const width = new Slider({ label: 'Outline', min: 0.5, max: 3, step: 0.25, get: () => cur().outlineWidth, set: (v) => put({ outlineWidth: v }), suffix: ' px', decimals: 2, prop: null, compact: true, disabled: () => !cur().outline });
+  outline.onchange = () => { put({ outline: outline.checked }); width.sync(); };
+  shadow.onchange = () => put({ shadow: shadow.checked });
+  const size = new Slider({ label: 'Size', min: 0.5, max: 2.5, step: 0.05, get: () => cur().size, set: (v) => put({ size: v }), scale: 100, suffix: '%', decimals: 0, prop: null, compact: true });
+  return h('div', { class: 'look-row' },
+    h('div', { class: 'look-name' }, LOOK_NAMES[kind]),
+    h('div', { class: 'look-ctl' }, size.el, mode.el),
+    h('div', { class: 'look-ctl' }, h('label', { class: 'check' }, outline, h('span', {}, 'Outline')), width.el, h('label', { class: 'check' }, shadow, h('span', {}, 'Drop shadow'))));
+}
+
 function editingPane(onChange: () => void): HTMLElement[] {
   const nudge = new NumberBox({ title: 'Nudge distance (arrow keys)', get: () => PREFS.nudge, set: (v, f) => { if (!f) return; setPrefs({ nudge: Math.max(0.1, v || 2) }); onChange(); }, min: 0.1, step: 0.5, suffix: ' px', prop: null, live: false, width: 90 }).el;
   const limit = new NumberBox({ title: 'Scrolling limit: how far the view can scroll and zoom out from the page center (0 = no limit)', get: () => PREFS.canvasLimit ?? 30000, set: (v, f) => { if (!f) return; setPrefs({ canvasLimit: Math.max(0, Math.round(v)) }); onChange(); }, min: 0, max: 1000000, step: 1000, suffix: ' px', prop: null, live: false, width: 110 }).el;
@@ -232,10 +253,13 @@ function editingPane(onChange: () => void): HTMLElement[] {
     h('h3', {}, 'Editing'),
     h('div', { class: 'prow' }, h('label', {}, 'Arrow keys move by'), nudge, h('span', { class: 'pv' }, 'px (Shift ×10, Alt: 1 screen pixel)')),
     h('div', { class: 'prow' }, h('label', {}, 'Scrolling limit'), limit, h('span', { class: 'pv' }, 'from the page center; also the farthest zoom out (0: none)')),
-    h('div', { class: 'prow' }, h('label', {}, 'Pixel grid'), h('label', { class: 'check' }, pgOn, h('span', {}, 'Show')), h('span', { class: 'pv' }, 'from'), pgZoom, h('span', { class: 'pv' }, 'zoom')),
+    h('div', { class: 'prow' }, h('label', {}, 'Pixel grid'), h('div', { class: 'row' }, h('label', { class: 'check' }, pgOn, h('span', {}, 'Show from')), pgZoom, h('span', { class: 'pv' }, 'zoom'))),
     h('h3', {}, 'Selection'),
     h('div', { class: 'prow' }, h('label', {}, 'Selected objects show'), cue),
     rowSlider('Handle size', 0.6, 2.5, 0.1, () => cv().handleSize, (v) => setCv({ handleSize: v }), { scale: 100, suffix: '%' }),
     rowSlider('Rotation center size', 0.6, 2.5, 0.1, () => cv().centerSize, (v) => setCv({ centerSize: v }), { scale: 100, suffix: '%' }),
+    h('h3', {}, 'Handles & nodes'),
+    h('p', { class: 'hint' }, 'How each kind of handle is drawn on the canvas: its size, its paint, an outline and a shadow.'),
+    ...(Object.keys(LOOK_NAMES) as LookKind[]).map((kind) => lookRow(kind, cv, setCv)),
   ];
 }

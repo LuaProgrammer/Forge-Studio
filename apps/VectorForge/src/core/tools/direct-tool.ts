@@ -3,7 +3,7 @@ import type { Editor, PointerInfo, Tool } from '../editor';
 import type { Anchor, PathData, PathNode, SubPath } from '../model/types';
 import { autoSmooth, clonePath, nearestOnPath, retract, splitSegment } from '../geometry/path';
 import { bakeNode, breakAt, editableAnchors, joinEndpoints, joinWithSegment, makeSegments } from '../commands';
-import { COLORS, doubleArrow, offsetDiamond, resizeCursor, rotateCursor, rotateHandle, rotationCenter } from './draw';
+import { COLORS, doubleArrow, drawNode, offsetDiamond, resizeCursor, rotateCursor, rotateHandle, rotationCenter } from './draw';
 import type { Store } from '../model/store';
 import { rectFrom } from './select-tool';
 import { cornerDragTo, cornerPress, cornerRelease, cornerSel, cornerTargets, cornerWidgets, drawCornerArc, drawWidgets, hitWidget, cycleCornerStyle, type CornerDrag, type Widget } from './corner-widgets';
@@ -725,14 +725,8 @@ export class DirectTool implements Tool {
       g.forEach((sp, si) => sp.nodes.forEach((a, i) => {
         const p = D(id, a);
         const selected = this.sel.has(akey(id, si, i));
-        const r = 4 * k;
-        ctx.fillStyle = selected ? COLORS.accent : '#fff';
-        ctx.strokeStyle = COLORS.accent;
-        ctx.beginPath();
-        // Inkscape node shapes: diamond = cusp, square = smooth, circle = auto/symmetric
-        if (a.smooth) ctx.rect(p.x - r * 0.85, p.y - r * 0.85, r * 1.7, r * 1.7);
-        else { ctx.moveTo(p.x, p.y - r * 1.2); ctx.lineTo(p.x + r * 1.2, p.y); ctx.lineTo(p.x, p.y + r * 1.2); ctx.lineTo(p.x - r * 1.2, p.y); ctx.closePath(); }
-        ctx.fill(); ctx.stroke();
+        // Inkscape node shapes: diamond = cusp, square = smooth (in the look set in Preferences).
+        drawNode(ctx, p, a.smooth ? 'square' : 'diamond', selected, k);
       }));
     }
     if (!this.drag || this.drag.kind === 'nodexf') {

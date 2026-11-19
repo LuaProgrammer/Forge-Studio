@@ -188,6 +188,8 @@ export function createBoolean(store: Store, op: BooleanOp, live = false) {
     return;
   }
   if (ids.length < 2) { store.emit('status', 'Select two or more shapes for a boolean operation'); return; }
+  const why = booleanBlocked(store, ids);
+  if (why) { store.emit('status', why); store.emit('notice', why); return; }
   const bottom = store.get(ids[0])!;
   const node = createNode({ type: 'boolean', op, name: op[0].toUpperCase() + op.slice(1), style: JSON.parse(JSON.stringify(bottom.style)) });
   node.style.fillRule = 'evenodd';
@@ -195,6 +197,22 @@ export function createBoolean(store: Store, op: BooleanOp, live = false) {
   // Inkscape: the result is one plain path right away (style of the bottom object), not a live compound shape.
   if (!live) { bakeNode(store, node.id); store.setSelection([node.id]); }
   store.commit(`${{ union: 'Union', subtract: 'Difference', intersect: 'Intersection', exclude: 'Exclusion' }[op]}`);
+}
+
+/**
+ * Path operations work on shapes, never on groups (no Illustrator-style compound of groups, and nothing vanishes):
+ * a group in the selection, or a shape that covers no area (text, a stroke-only open path), stops the operation with
+ * a message instead.
+ */
+export function booleanBlocked(store: Store, ids: string[]): string | null {
+  for (const id of ids) {
+    const n = store.get(id);
+    if (!n) continue;
+    if (n.type === 'group' || n.type === 'layer') return `“${n.name}” is a group: ungroup it (Ctrl+Shift+G) to use path operations on its shapes`;
+    if (n.type === 'text') return `“${n.name}” is text: convert it to a path first (Ctrl+Shift+C)`;
+    if (n.type === 'path' && n.d.every((sp) => !sp.closed) && n.style.fill.type === 'none') return `“${n.name}” is an open line without a fill: it has no area to combine (Stroke to Path makes one)`;
+  }
+  return null;
 }
 
 /** Replace a node with a path holding the given geometry (keeps id, transform, style, place). */

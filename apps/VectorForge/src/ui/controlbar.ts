@@ -2,6 +2,9 @@ import { deg360 } from '../core/units';
 import type { Editor, ToolId } from '../core/editor';
 import type { Paint, StarNode, Style, VNode } from '../core/model/types';
 import type { DirectTool, NodeAction } from '../core/tools/direct-tool';
+import type { ArtboardTool } from '../core/tools/artboard-tool';
+import { allArtboards, artboardById, renameArtboard, setArtboardRect } from '../core/artboards';
+import { Dropdown } from './components/dropdown';
 import type { Store } from '../core/model/store';
 import { localBounds, selectionBounds, worldBounds } from '../core/geometry/compute';
 import { topLevelSelection, translateWorld } from '../core/commands';
@@ -85,6 +88,7 @@ export class ControlBar extends Panel {
       case 'rect': case 'roundrect': groups.push(...this.rectControls(single)); break;
       case 'star': case 'polygon': groups.push(...this.starControls(single)); break;
       case 'gradient': groups.push(this.gradientControls()); break;
+      case 'artboard': groups.push(...this.artboardControls()); break;
       default: break;
     }
     const opts = tool === 'direct' ? [] : this.toolOptions(tool);
@@ -188,6 +192,35 @@ export class ControlBar extends Panel {
       this.num('', () => (s.get(single.id) as StarNode).points, (v, f) => { s.update(single.id, { points: Math.max(3, Math.round(v)) } as Partial<VNode>); if (f) s.commit('Points'); }, { min: 3, max: 200, title: (single as StarNode).star ? 'Points' : 'Sides', icon: (single as StarNode).star ? 'star' : 'polygon', prop: 'points', width: 60 }),
       this.num('', () => (s.get(single.id) as StarNode).corner, (v, f) => { s.update(single.id, { corner: Math.max(0, v) } as Partial<VNode>); if (f) s.commit('Corners'); }, { min: 0, title: 'Corner radius', icon: 'roundrect', prop: 'radius', width: 70 }),
     ]];
+  }
+
+  /** Artboard tool: the picked artboard's name, X / Y / W / H, New, Duplicate, Delete, Move artwork, Fit. */
+  private artboardControls(): HTMLElement[][] {
+    const ed = this.ed, s = ed.store, t = ed.tools.get('artboard') as ArtboardTool | undefined;
+    if (!t) return [];
+    const ab = () => artboardById(s.doc, t.picked) ?? allArtboards(s.doc)[0];
+    const name = h('input', { type: 'text', class: 'cb-abname', value: ab().name, spellcheck: 'false', title: 'Artboard name' });
+    name.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') name.blur(); };
+    name.onchange = () => { renameArtboard(s, ab().id, name.value.trim() || ab().name); s.commit('Rename artboard'); };
+    const set = (k: 'x' | 'y' | 'w' | 'h', v: number, f: boolean) => {
+      const a = ab(), r = { x: a.x, y: a.y, w: a.w, h: a.h, [k]: k === 'w' || k === 'h' ? Math.max(1, v) : v };
+      const shift = setArtboardRect(s, a.id, r, t.moveArt && (k === 'x' || k === 'y'));
+      if (shift.x || shift.y) { ed.viewport.panX += shift.x * ed.viewport.zoom; ed.viewport.panY += shift.y * ed.viewport.zoom; }
+      ed.requestRender();
+      if (f) s.commit('Artboard');
+    };
+    const all = allArtboards(s.doc);
+    const pick = new Dropdown({ options: all.map((a, i) => ({ value: a.id, label: `${String(i + 1).padStart(2, '0')} - ${a.name}` })), value: ab().id, editable: false, cls: 'cb-abpick', title: 'Pick an artboard', onChange: (v) => { t.picked = v; const a = ab(); ed.viewport.fit(a); ed.store.emit('view'); this.schedule(); ed.requestRender(); } });
+    return [
+      [pick.el, name],
+      [this.unum('X', () => ab().x, (v, f) => set('x', v, f), { prop: null }), this.unum('Y', () => ab().y, (v, f) => set('y', v, f), { prop: null }),
+        this.unum('W', () => ab().w, (v, f) => set('w', v, f), { min: 1, prop: null }), this.unum('H', () => ab().h, (v, f) => set('h', v, f), { min: 1, prop: null }), this.unitSelect()],
+      [this.act('plus', 'New artboard (the picked one’s size, beside the others)', () => t.addNew()),
+        this.act('duplicate', 'Duplicate the artboard and its artwork (Ctrl+D)', () => t.duplicate()),
+        this.act('trash', 'Delete the artboard (Del)', () => t.remove(), { disabled: all.length < 2 }),
+        this.act('zoomPage', 'Fit the artboard in the window', () => { ed.viewport.fit(ab()); ed.store.emit('view'); ed.requestRender(); })],
+      [this.check('Move artwork', () => t.moveArt, (v) => { t.moveArt = v; }, 'Artwork on an artboard moves (and is copied) with it')],
+    ];
   }
 
   /** Gradient tool: make the selection's gradient linear or radial, or turn it around. */
