@@ -23,8 +23,55 @@ export type Paint =
   | { type: 'none' }
   /** `cmyk` keeps exact print values (0–100) when the color was set in CMYK; `color` is its screen preview. */
   | { type: 'solid'; color: string; alpha: number; cmyk?: [number, number, number, number] }
-  | { type: 'linear'; x1: number; y1: number; x2: number; y2: number; stops: GradientStop[] }
-  | { type: 'radial'; cx: number; cy: number; r: number; fx: number; fy: number; stops: GradientStop[] };
+  | { type: 'linear'; x1: number; y1: number; x2: number; y2: number; stops: GradientStop[]; opacity?: number }
+  | { type: 'radial'; cx: number; cy: number; r: number; fx: number; fy: number; stops: GradientStop[]; opacity?: number }
+  | PatternPaint
+  | ImagePaint;
+
+/**
+ * A tiled pattern fill. `svg` is a whole, self-contained SVG document (a preset, or a copy of objects taken from the
+ * canvas: deleting those objects later changes nothing). `w`/`h` is one tile in document units at 100 %.
+ */
+export interface PatternPaint {
+  type: 'pattern';
+  svg: string; w: number; h: number;
+  /** Shown in the color input and the selector (preset name, or the copied object's name). */
+  name: string;
+  /** Presets keep their recipe so their two colors can be changed later. */
+  preset?: { id: string; fg: string; bg: string };
+  /** Grid, or every other row (brick) / column shifted by half a tile. */
+  tile: 'grid' | 'brick' | 'column';
+  /** Percent of the tile's own size. */
+  scale: number;
+  /** Gaps between tiles, in percent of the tile size. */
+  spacingX: number; spacingY: number;
+  /** Where the first tile starts inside the object's bounds: 0…8, row by row (0 top left, 4 center, 8 bottom right). */
+  align: number;
+  opacity?: number;
+}
+
+/** Image adjustments, all 0 by default (see core/renderer/imagefx.ts for the ranges). */
+export interface ImageFx {
+  exposure: number; contrast: number; saturation: number; temperature: number; tint: number; highlights: number; shadows: number;
+  hue: number; blur: number; grayscale: number; sepia: number; posterize: number; pixelate: number; invert: number; vignette: number;
+}
+
+/** An image fill: the picture (kept in `doc.assets` like placed images), cropped, adjusted and laid into the bounds. */
+export interface ImagePaint {
+  type: 'image';
+  asset: string;
+  /** Small preview (data URL, ≤ 64 px) so swatches and the color input can show it without the document. */
+  thumb?: string;
+  name?: string;
+  /** Fill: cover the bounds · Fit: whole picture inside · Crop: the crop stretched over the bounds · Tile: repeat. */
+  mode: 'fill' | 'fit' | 'crop' | 'tile';
+  /** Crop rectangle in 0…1 of the picture. */
+  crop: { x: number; y: number; w: number; h: number };
+  fx: Partial<ImageFx>;
+  /** Tile size in percent of the picture's pixel size (Tile mode). */
+  scale: number;
+  opacity?: number;
+}
 
 export type BlendMode = 'normal' | 'multiply' | 'screen' | 'overlay' | 'darken' | 'lighten' | 'color-dodge' | 'color-burn' | 'hard-light' | 'soft-light' | 'difference' | 'exclusion' | 'hue' | 'saturation' | 'color' | 'luminosity';
 

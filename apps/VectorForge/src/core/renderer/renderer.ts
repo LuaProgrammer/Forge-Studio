@@ -4,7 +4,7 @@ import type { BlendMode, TextNode, VNode } from '../model/types';
 import { markerD, markerSpots } from '../geometry/markers';
 import { cloneDepth, fontString, geomKey, leafWorldBounds, localBounds, nodeGeometry, radialInstances, textLayout } from '../geometry/compute';
 import { toPath2D, tracePath } from '../geometry/path';
-import { paintStyle } from './paint';
+import { onPaintReady, paintOpacity, paintStyle, type PaintEnv } from './paint';
 
 type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
@@ -33,7 +33,9 @@ export class Renderer {
   private paths = new Map<string, { rev: string | number; p: Path2D }>();
   private images = new Map<string, HTMLImageElement>();
 
-  constructor(private store: Store, private onAsync: () => void = () => {}) {}
+  constructor(private store: Store, private onAsync: () => void = () => {}) { onPaintReady(() => this.onAsync()); }
+  /** Bounds and pictures a pattern / image paint needs. */
+  private env(n: VNode): PaintEnv { return { bounds: localBounds(this.store, n.id), assets: this.store.doc.assets }; }
 
   /** Forget cached paths (another document was swapped in). */
   clearCaches() { this.paths.clear(); }
@@ -215,9 +217,12 @@ export class Renderer {
       ctx.stroke(p);
       return;
     }
-    const fill = paintStyle(ctx, st.fill);
-    if (fill) { ctx.fillStyle = fill; ctx.fill(p, n.type === 'boolean' ? 'evenodd' : st.fillRule); }
-    const stroke = paintStyle(ctx, st.stroke);
+    const env = st.fill.type === 'pattern' || st.fill.type === 'image' || st.stroke.type === 'pattern' || st.stroke.type === 'image' ? this.env(n) : {};
+    const a0 = ctx.globalAlpha;
+    const fill = paintStyle(ctx, st.fill, env);
+    if (fill) { ctx.fillStyle = fill; ctx.globalAlpha = a0 * paintOpacity(st.fill); ctx.fill(p, n.type === 'boolean' ? 'evenodd' : st.fillRule); ctx.globalAlpha = a0; }
+    const stroke = paintStyle(ctx, st.stroke, env);
+    ctx.globalAlpha = a0 * paintOpacity(st.stroke);
     if (stroke && st.strokeWidth > 0) {
       ctx.strokeStyle = stroke;
       ctx.lineWidth = st.strokeWidth;
@@ -238,6 +243,7 @@ export class Renderer {
       ctx.setLineDash([]);
       if (st.markerStart || st.markerMid || st.markerEnd) this.drawMarkers(ctx, n, m, stroke);
     }
+    ctx.globalAlpha = a0;
   }
 
   /** Every subpath closed (so inside / outside means something). */
@@ -269,12 +275,15 @@ export class Renderer {
     ctx.textAlign = n.align === 'middle' ? 'center' : n.align === 'end' ? 'right' : 'left';
     if ('letterSpacing' in ctx) (ctx as unknown as { letterSpacing: string }).letterSpacing = `${n.letterSpacing}px`;
     const ax = n.align === 'middle' ? layout.width / 2 : n.align === 'end' ? layout.width : 0;
-    const fill = opts.outlineMode ? '#c9d1e0' : paintStyle(ctx, n.style.fill);
-    const stroke = opts.outlineMode ? null : paintStyle(ctx, n.style.stroke);
+    const env = this.env(n);
+    const fill = opts.outlineMode ? '#c9d1e0' : paintStyle(ctx, n.style.fill, env);
+    const stroke = opts.outlineMode ? null : paintStyle(ctx, n.style.stroke, env);
+    const a0 = ctx.globalAlpha, fa = opts.outlineMode ? 1 : paintOpacity(n.style.fill), sa = opts.outlineMode ? 1 : paintOpacity(n.style.stroke);
     layout.lines.forEach((line, i) => {
       const y = textBaseline(n, i);
-      if (fill) { ctx.fillStyle = fill; ctx.fillText(line, ax, y); }
-      if (stroke && n.style.strokeWidth > 0) { ctx.strokeStyle = stroke; ctx.lineWidth = n.style.strokeWidth; ctx.lineJoin = n.style.lineJoin; ctx.strokeText(line, ax, y); }
+      if (fill) { ctx.fillStyle = fill; ctx.globalAlpha = a0 * fa; ctx.fillText(line, ax, y); }
+      if (stroke && n.style.strokeWidth > 0) { ctx.strokeStyle = stroke; ctx.globalAlpha = a0 * sa; ctx.lineWidth = n.style.strokeWidth; ctx.lineJoin = n.style.lineJoin; ctx.strokeText(line, ax, y); }
+      ctx.globalAlpha = a0;
     });
   }
 

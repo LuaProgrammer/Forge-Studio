@@ -1,135 +1,40 @@
 import type { Editor } from '../../core/editor';
-import type { GradientStop, Paint } from '../../core/model/types';
+import type { Paint } from '../../core/model/types';
 import { localBounds } from '../../core/geometry/compute';
-import { hexToRgb, paintPreview, rgbToHex } from '../../core/renderer/paint';
-import { DEG } from '../../core/math/matrix';
-import { h, svgIcon } from '../dom';
-import { ICONS } from '../icons';
+import { h } from '../dom';
 import { fillStrokeWidget, getPaint, Panel, setPaint, styleTargets } from '../widgets';
+import { syncBinding } from '../fields';
+import { ColorSelector } from '../components/colorselector';
+import { editorPaintHost } from '../components/painthost';
+import { colorFormat, setColorFormat } from '../components/colorfmt';
 
 export { rgbToHsb, hsbToRgb, rgbToHsl, hslToRgb, rgbToCmyk, cmykToRgb } from '../colormath';
-import { rgbToHsb, hsbToRgb, rgbToHsl, hslToRgb, rgbToCmyk, cmykToRgb } from '../colormath';
-import { ColorWheel } from '../colorwheel';
-
-type Mode = 'hsl' | 'hsv' | 'rgb' | 'cmyk';
-const MODES: [Mode, string][] = [['hsl', 'HSL'], ['hsv', 'HSV'], ['rgb', 'RGB'], ['cmyk', 'CMYK']];
-let lastMode: Mode = 'hsv';
-let wheelOpen = true;
 
 /**
- * Color panel (F6), like Inkscape's Fill and Stroke colors: HSL / HSV / RGB / CMYK sliders with live gradients, alpha,
- * an RGBA hex field and a foldable color triangle. Edits the active Fill or Stroke, or the selected gradient stop.
+ * Color panel (F6): the color selector in place — Color, Gradient, Pattern or Image for the active Fill or Stroke
+ * (the widget at the top picks which). The same component as the color pop-ups, so every part behaves the same.
  */
 export class ColorPanel extends Panel {
-  private mode: Mode = lastMode;
-  /** Keep hue/saturation while the color is gray or black so the sliders don't jump. */
-  private hue = 210;
-  private sat = 70;
-  private stopIndex: number | null = null;
+  private selector: ColorSelector | null = null;
+  private which: 'fill' | 'stroke' | null = null;
   constructor(ed: Editor) {
     super(ed, 'color');
-    // A CMYK document (New Document › Color Mode) opens the panel in CMYK.
+    // A CMYK document (New Document › Color Mode) shows colors in CMYK.
     let seen: string | undefined;
-    const cm = () => { const d = ed.store.doc, key = `${d.name}|${d.colorMode}`; if (key === seen) return; seen = key; if (d.colorMode === 'cmyk' && this.mode !== 'cmyk') { this.mode = 'cmyk'; this.rebuild(); } };
+    const cm = () => { const d = ed.store.doc, key = `${d.name}|${d.colorMode}`; if (key === seen) return; seen = key; if (d.colorMode === 'cmyk' && colorFormat() !== 'cmyk') setColorFormat('cmyk'); };
     ed.store.on('load', cm); ed.store.onFrame('change', cm);
+    ed.store.onFrame('change', () => { if (this.which !== ed.paintTarget) this.rebuild(); });
     this.rebuild();
   }
-
-  /** Which color this panel edits: a solid paint, or the selected stop of a gradient. */
-  private current(): { color: string; alpha: number } | null {
-    const p = getPaint(this.ed);
-    if (p.type === 'solid') return { color: p.color, alpha: p.alpha };
-    if (p.type === 'linear' || p.type === 'radial') { const st = p.stops[Math.min(this.stopIndex ?? 0, p.stops.length - 1)]; return st ? { color: st.color, alpha: st.alpha } : null; }
-    return null;
-  }
-  setColor(color: string, alpha: number, final: boolean, cmyk?: [number, number, number, number]) {
-    const p = getPaint(this.ed);
-    if (cmyk && p.type !== 'linear' && p.type !== 'radial') { setPaint(this.ed, { type: 'solid', color, alpha, cmyk: cmyk.map((v) => Math.round(v * 10) / 10) as [number, number, number, number] }, final ? 'Color' : false); return; }
-    if (p.type === 'linear' || p.type === 'radial') {
-      const i = Math.min(this.stopIndex ?? 0, p.stops.length - 1);
-      setPaint(this.ed, { ...p, stops: p.stops.map((s, j) => (j === i ? { ...s, color, alpha } : s)) } as Paint, final ? 'Gradient stop color' : false);
-    } else setPaint(this.ed, { type: 'solid', color, alpha }, final ? 'Color' : false);
-  }
-  editStop(i: number) { this.stopIndex = i; this.rebuild(); }
-
+  /** Kept for older callers: edit a gradient stop (the selector shows the stop list). */
+  editStop(i: number) { this.ed.gradStop = i; this.selector?.sync(); }
   build() {
     const ed = this.ed;
-    const cur = this.current();
-    const c = cur ?? { color: '#000000', alpha: 1 };
-    const rgbNow = () => hexToRgb(this.current()?.color ?? c.color);
-    const alphaNow = () => this.current()?.alpha ?? 1;
-    const remember = () => { const [hh, s, v] = rgbToHsb(...rgbNow()); if (s > 0.5 && v > 0.5) this.hue = hh; if (v > 0.5) this.sat = s; };
-    remember();
-    const modeSel = this.select('', MODES, () => this.mode, (v) => { this.mode = lastMode = v; this.rebuild(); }, false);
-    const sw = (color: string, title: string) => { const b = h('button', { class: 'sw', title, onclick: () => this.setColor(color, 1, true) }); b.style.background = color; return b; };
-    const head = h('div', { class: 'row color-head' }, fillStrokeWidget(ed, 'small', () => this.schedule()),
-      h('div', { class: 'col' }, h('div', { class: 'row' }, modeSel,
-        h('button', { class: 'icon-btn small', title: 'None', onclick: () => setPaint(ed, { type: 'none' }, 'None') }, svgIcon(ICONS.none, 14)), sw('#000000', 'Black'), sw('#ffffff', 'White'))));
-    this.el.append(head);
-    if (!cur) this.el.append(this.hint(getPaint(ed).type === 'none' ? 'None — pick a color or a swatch to paint.' : 'Select a gradient stop in the Gradient panel to edit its color.'));
-    const sliders: HTMLElement[] = [];
-    const bar = (label: string, max: number, get: () => number, set: (v: number, f: boolean) => void, bg: () => string) => {
-      const row = this.slider(label, () => Math.round(get()), set, 0, max);
-      const range = row.querySelector('input[type=range]') as HTMLInputElement;
-      range.classList.add('color-range');
-      const paint = () => { range.style.background = bg(); };
-      paint();
-      this.bindings.push({ el: Object.assign(document.createElement('input'), { type: 'hidden' }), get: () => { paint(); return ''; } });
-      sliders.push(row);
-    };
-    const put = (rgb: number[], f: boolean) => this.setColor(rgbToHex(rgb[0], rgb[1], rgb[2]), alphaNow(), f);
-    const grad = (fn: (t: number) => number[], n = 7) => `linear-gradient(90deg,${[...Array(n)].map((_, i) => rgbToHex(...(fn(i / (n - 1)) as [number, number, number]))).join(',')})`;
-    if (this.mode === 'hsv') {
-      const v = () => rgbToHsb(...rgbNow())[2];
-      bar('H', 360, () => this.hue, (x, f) => { this.hue = x; put(hsbToRgb(x, this.sat, v()), f); }, () => grad((t) => hsbToRgb(t * 360, this.sat, v())));
-      bar('S', 100, () => this.sat, (x, f) => { this.sat = x; put(hsbToRgb(this.hue, x, v()), f); }, () => grad((t) => hsbToRgb(this.hue, t * 100, v()), 2));
-      bar('V', 100, v, (x, f) => put(hsbToRgb(this.hue, this.sat, x), f), () => grad((t) => hsbToRgb(this.hue, this.sat, t * 100), 2));
-    } else if (this.mode === 'hsl') {
-      const hsl = () => rgbToHsl(...rgbNow());
-      const sl = () => { const q = hsl(); return [q[2] > 0.5 && q[2] < 99.5 ? q[1] : this.sat, q[2]]; };
-      bar('H', 360, () => this.hue, (x, f) => { this.hue = x; const [s2, l] = sl(); put(hslToRgb(x, s2, l), f); }, () => { const [s2, l] = sl(); return grad((t) => hslToRgb(t * 360, s2, l)); });
-      bar('S', 100, () => sl()[0], (x, f) => { this.sat = x; put(hslToRgb(this.hue, x, sl()[1]), f); }, () => grad((t) => hslToRgb(this.hue, t * 100, sl()[1]), 2));
-      bar('L', 100, () => sl()[1], (x, f) => put(hslToRgb(this.hue, sl()[0], x), f), () => grad((t) => hslToRgb(this.hue, sl()[0], t * 100), 3));
-    } else if (this.mode === 'rgb') {
-      const ch = (i: number) => (v: number, f: boolean) => { const cc = rgbNow(); cc[i] = v; put(cc, f); };
-      const g2 = (i: number) => () => grad((t) => { const q = rgbNow(); q[i] = t * 255; return q; }, 2);
-      bar('R', 255, () => rgbNow()[0], ch(0), g2(0));
-      bar('G', 255, () => rgbNow()[1], ch(1), g2(1));
-      bar('B', 255, () => rgbNow()[2], ch(2), g2(2));
-    } else {
-      // Exact CMYK values are kept on the color (and exported), not just converted to RGB.
-      const ck = (): [number, number, number, number] => { const p = getPaint(ed); return p.type === 'solid' && p.cmyk ? [...p.cmyk] : rgbToCmyk(...rgbNow()); };
-      const ch = (i: number) => (v: number, f: boolean) => { const q = ck(); q[i] = v; const rgb = cmykToRgb(...q); this.setColor(rgbToHex(rgb[0], rgb[1], rgb[2]), alphaNow(), f, q); };
-      const g2 = (i: number) => () => grad((t) => { const q = ck(); q[i] = t * 100; return cmykToRgb(...q); }, 2);
-      bar('C', 100, () => ck()[0], ch(0), g2(0));
-      bar('M', 100, () => ck()[1], ch(1), g2(1));
-      bar('Y', 100, () => ck()[2], ch(2), g2(2));
-      bar('K', 100, () => ck()[3], ch(3), g2(3));
-    }
-    bar('A', 100, () => alphaNow() * 100, (v, f) => this.setColor(this.current()?.color ?? c.color, v / 100, f), () => `linear-gradient(90deg,transparent,${this.current()?.color ?? c.color}), repeating-conic-gradient(#888 0 25%, #bbb 0 50%) 0 0/8px 8px`);
-    // RGBA hex, like Inkscape (6 or 8 digits accepted).
-    const hexOf = () => { const q = this.current(); return q ? `${q.color.replace('#', '')}${Math.round(q.alpha * 255).toString(16).padStart(2, '0')}`.toLowerCase() : ''; };
-    const hex = h('input', { type: 'text', class: 'hex', value: hexOf(), title: 'RGBA — 6 or 8 hex digits' });
-    hex.addEventListener('keydown', (e) => e.stopPropagation());
-    hex.addEventListener('change', () => {
-      const v = hex.value.trim().replace(/^#/, '');
-      if (/^[0-9a-f]{6}([0-9a-f]{2})?$/i.test(v)) this.setColor(`#${v.slice(0, 6).toLowerCase()}`, v.length === 8 ? parseInt(v.slice(6), 16) / 255 : alphaNow(), true);
-    });
-    this.bindings.push({ el: hex, get: hexOf });
-    const picker = h('input', { type: 'color', value: c.color, title: 'System color picker' });
-    picker.oninput = () => this.setColor(picker.value, alphaNow(), false);
-    picker.onchange = () => this.commit('Color');
-    this.bindings.push({ el: picker, get: () => this.current()?.color ?? '#000000' });
-    // Color triangle (GTK / GIMP), the shared ColorWheel component. Foldable.
-    const self = this;
-    const wheelC = new ColorWheel({ rgb: rgbNow, put: (rgb, f) => put(rgb, f), get hue() { return self.hue; }, set hue(v) { self.hue = v; }, get sat() { return self.sat; }, set sat(v) { self.sat = v; } });
-    const wheel = wheelC.el, drawWheel = () => wheelC.draw();
-    this.bindings.push({ el: Object.assign(document.createElement('input'), { type: 'hidden' }), get: () => { if (wheelOpen) drawWheel(); return ''; } });
-    const fold = h('button', { class: `fold-head${wheelOpen ? ' open' : ''}` }, svgIcon(ICONS.caret, 10), h('span', {}, 'Color Triangle'));
-    const wheelBox = h('div', { class: 'wheel-box', hidden: !wheelOpen }, wheel);
-    fold.onclick = () => { wheelOpen = !wheelOpen; fold.classList.toggle('open', wheelOpen); wheelBox.hidden = !wheelOpen; if (wheelOpen) drawWheel(); };
-    if (wheelOpen) drawWheel();
-    this.el.append(fold, wheelBox, ...sliders, this.row(h('span', { class: 'row-label' }, 'RGBA'), hex, picker));
+    this.selector?.destroy();
+    this.which = ed.paintTarget;
+    this.selector = new ColorSelector(editorPaintHost(ed, ed.paintTarget), { inline: true });
+    this.el.append(this.row(fillStrokeWidget(ed, 'small', () => this.schedule()), h('span', { class: 'row-label' }, ed.paintTarget === 'fill' ? 'Fill' : 'Stroke')), this.selector.el);
+    this.bindings.push(syncBinding(this.selector));
   }
 }
 
@@ -152,104 +57,24 @@ export function applySwatch(ed: Editor, paint: Paint) {
 
 // ───────────────────────── Gradient ─────────────────────────
 
-/** Gradient panel: type, angle/radius, a stop bar with draggable stops (Illustrator-style), reverse. */
+/** Gradient panel: the color selector's gradient part in place (type, rotation, invert, presets, stops). */
 export class GradientPanel extends Panel {
   selected = 0;
   onEditStop: (i: number) => void = () => {};
+  private selector: ColorSelector | null = null;
   constructor(ed: Editor) { super(ed, 'gradient'); this.rebuild(); }
-  private grad() { const p = getPaint(this.ed); return p.type === 'linear' || p.type === 'radial' ? p : null; }
-  private set(p: Paint, f: boolean) { setPaint(this.ed, p, f ? 'Gradient' : false); }
   build() {
     const ed = this.ed;
+    this.selector?.destroy();
     const p = getPaint(ed);
-    const bounds = () => { const id = styleTargets(ed)[0]; return (id && localBounds(ed.store, id)) || { x: 0, y: 0, w: 100, h: 100 }; };
-    const make = (type: 'linear' | 'radial'): Paint => {
-      const g0 = this.grad();
-      const base = p.type === 'solid' ? p : { color: '#ffffff', alpha: 1 };
-      const stops = g0?.stops ?? [{ offset: 0, color: base.color, alpha: base.alpha }, { offset: 1, color: '#000000', alpha: 1 }];
-      const b = bounds();
-      return type === 'linear' ? { type, x1: b.x, y1: b.y + b.h / 2, x2: b.x + b.w, y2: b.y + b.h / 2, stops } : { type, cx: b.x + b.w / 2, cy: b.y + b.h / 2, fx: b.x + b.w / 2, fy: b.y + b.h / 2, r: Math.max(b.w, b.h) / 2, stops };
-    };
-    this.el.append(this.row(fillStrokeWidget(ed, 'small', () => this.schedule()),
-      this.select('Type', [['none', 'None / solid'], ['linear', 'Linear'], ['radial', 'Radial']], () => (p.type === 'linear' || p.type === 'radial' ? p.type : 'none'), (v) => {
-        if (v === 'none') { const g0 = this.grad(); this.set(g0 ? { type: 'solid', color: g0.stops[0].color, alpha: g0.stops[0].alpha } : p, true); }
-        else this.set(make(v), true);
-        this.schedule();
-      })));
-    const g0 = this.grad();
-    if (!g0) { this.el.append(this.hint('Choose Linear or Radial, or drag across an object with the Gradient tool (G).')); return; }
-    this.selected = Math.min(this.selected, g0.stops.length - 1);
-    // Stop bar
-    const bar = h('div', { class: 'grad-bar' });
-    const track = h('div', { class: 'grad-track' });
-    const stopsEl = h('div', { class: 'grad-stops' });
-    const draw = () => {
-      const gg = this.grad(); if (!gg) return;
-      track.style.background = `${paintPreview({ ...gg, type: 'linear' } as Paint)}, repeating-conic-gradient(#888 0 25%, #bbb 0 50%) 0 0/8px 8px`;
-      stopsEl.replaceChildren(...gg.stops.map((st, i) => {
-        const m = h('div', { class: `grad-stop${i === this.selected ? ' sel' : ''}`, style: { left: `${st.offset * 100}%` }, title: `${Math.round(st.offset * 100)}% — drag; drag down to remove; double-click: color` }, h('i', { style: { background: st.color } }));
-        m.onpointerdown = (e) => {
-          e.stopPropagation(); m.setPointerCapture(e.pointerId);
-          this.selected = i; this.onEditStop(i); draw();
-          const rect = stopsEl.getBoundingClientRect();
-          m.onpointermove = (ev) => {
-            const cur = this.grad(); if (!cur) return;
-            const off = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
-            const away = ev.clientY - rect.bottom > 30 && cur.stops.length > 2;
-            m.style.opacity = away ? '0.3' : '1';
-            this.set({ ...cur, stops: cur.stops.map((x, j) => (j === i ? { ...x, offset: off } : x)) } as Paint, false);
-            m.style.left = `${off * 100}%`;
-          };
-          m.onpointerup = (ev) => {
-            m.onpointermove = null;
-            const cur = this.grad(); if (!cur) return;
-            const away = ev.clientY - rect.bottom > 30 && cur.stops.length > 2;
-            if (away) { this.set({ ...cur, stops: cur.stops.filter((_, j) => j !== i) } as Paint, true); this.selected = 0; }
-            else this.commit('Move gradient stop');
-            this.schedule();
-          };
-        };
-        m.ondblclick = () => { const inp = h('input', { type: 'color', value: st.color }); inp.oninput = () => { const cur = this.grad()!; this.set({ ...cur, stops: cur.stops.map((x, j) => (j === i ? { ...x, color: inp.value } : x)) } as Paint, false); }; inp.onchange = () => this.commit('Stop color'); inp.click(); };
-        return m;
-      }));
-    };
-    track.onpointerdown = (e) => {
-      // Click on the bar adds a stop with the color at that point.
-      const cur = this.grad(); if (!cur) return;
-      const rect = track.getBoundingClientRect(), off = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-      const sorted = [...cur.stops].sort((a, b) => a.offset - b.offset);
-      const after = sorted.find((x) => x.offset >= off) ?? sorted[sorted.length - 1];
-      const stops = [...cur.stops, { ...after, offset: off }];
-      this.selected = stops.length - 1;
-      this.set({ ...cur, stops } as Paint, true);
-      this.onEditStop(this.selected);
-      this.schedule();
-    };
-    draw();
-    this.bindings.push({ el: Object.assign(document.createElement('input'), { type: 'hidden' }), get: () => { draw(); return ''; } });
-    bar.append(track, stopsEl);
-    const st = () => this.grad()?.stops[this.selected];
-    const stopColor = h('input', { type: 'color', value: st()?.color ?? '#000000' });
-    const setStop = (patch: Partial<GradientStop>, f: boolean) => { const cur = this.grad(); if (!cur) return; this.set({ ...cur, stops: cur.stops.map((x, j) => (j === this.selected ? { ...x, ...patch } : x)) } as Paint, f); };
-    stopColor.oninput = () => setStop({ color: stopColor.value }, false);
-    stopColor.onchange = () => this.commit('Stop color');
-    this.bindings.push({ el: stopColor, get: () => st()?.color ?? '#000000' });
-    this.el.append(bar,
-      this.row(h('span', { class: 'row-label' }, 'Stop'), stopColor,
-        this.num('α', () => Math.round((st()?.alpha ?? 1) * 100), (v, f) => setStop({ alpha: Math.max(0, Math.min(100, v)) / 100 }, f), { min: 0, max: 100, suffix: '%', title: 'Stop opacity' }),
-        this.num('@', () => Math.round((st()?.offset ?? 0) * 100), (v, f) => setStop({ offset: Math.max(0, Math.min(100, v)) / 100 }, f), { min: 0, max: 100, suffix: '%', title: 'Stop location' })));
-    if (g0.type === 'linear') {
-      const angle = () => { const gg = this.grad() as Extract<Paint, { type: 'linear' }>; return Math.round((-Math.atan2(gg.y2 - gg.y1, gg.x2 - gg.x1)) / DEG); };
-      this.el.append(this.slider('Angle', angle, (v, f) => {
-        const gg = this.grad() as Extract<Paint, { type: 'linear' }>;
-        const b = bounds(), c = { x: b.x + b.w / 2, y: b.y + b.h / 2 }, a = -v * DEG;
-        const len = (Math.abs(Math.cos(a)) * b.w + Math.abs(Math.sin(a)) * b.h) / 2;
-        this.set({ ...gg, x1: c.x - Math.cos(a) * len, y1: c.y - Math.sin(a) * len, x2: c.x + Math.cos(a) * len, y2: c.y + Math.sin(a) * len }, f);
-      }, -180, 180, 1, '°'));
-    } else this.el.append(this.slider('Radius', () => Math.round((this.grad() as Extract<Paint, { type: 'radial' }>).r), (v, f) => this.set({ ...(this.grad() as Extract<Paint, { type: 'radial' }>), r: Math.max(0.1, v) }, f), 1, 1000));
-    this.el.append(this.row(
-      this.btn('Reverse', () => { const cur = this.grad()!; this.set({ ...cur, stops: cur.stops.map((x) => ({ ...x, offset: 1 - x.offset })).reverse() } as Paint, true); this.schedule(); }),
-      this.btn('Fit to object', () => { const cur = this.grad()!; const m = make(cur.type); this.set({ ...m, stops: cur.stops } as Paint, true); }),
-    ), this.hint('Click the bar to add a stop · drag a stop down to remove it · Gradient tool (G) edits it on the canvas'));
+    this.el.append(this.row(fillStrokeWidget(ed, 'small', () => this.schedule()), h('span', { class: 'row-label' }, ed.paintTarget === 'fill' ? 'Fill' : 'Stroke')));
+    if (p.type !== 'linear' && p.type !== 'radial') {
+      this.el.append(this.hint('No gradient yet.'), this.row(this.btn('Make a gradient', () => { this.selector = new ColorSelector(editorPaintHost(ed, ed.paintTarget)); this.selector.switchTo('gradient'); this.selector.destroy(); this.schedule(); }, 'primary')),
+        this.hint('Or drag across an object with the Gradient tool (G).'));
+      return;
+    }
+    this.selector = new ColorSelector(editorPaintHost(ed, ed.paintTarget), { inline: true, mode: 'gradient' });
+    this.el.append(this.selector.el);
+    this.bindings.push(syncBinding(this.selector));
   }
 }

@@ -1,4 +1,5 @@
 // Extensions › Trace Bitmap… (Inkscape Shift+Alt+B): turn the selected image into vector paths, with a live preview.
+import { Slider } from './components/slider';
 import type { Editor } from '../core/editor';
 import { topLevelSelection } from '../core/commands';
 import { busy } from './busy';
@@ -46,12 +47,8 @@ export async function traceBitmapDialog(ed: Editor) {
   let timer = 0;
   const later = () => { clearTimeout(timer); timer = window.setTimeout(run, 120); };
   const row = (label: string, el: HTMLElement) => h('div', { class: 'prow' }, h('label', {}, label), el);
-  const range = (min: number, max: number, step: number, get: () => number, set: (v: number) => void, fmt = (v: number) => String(v)) => {
-    const r = h('input', { type: 'range', min: String(min), max: String(max), step: String(step), value: String(get()) });
-    const out = h('span', { class: 'pv' }, fmt(get()));
-    r.oninput = () => { set(+r.value); out.textContent = fmt(+r.value); later(); };
-    return h('div', { class: 'row' }, r, out);
-  };
+  const range = (label: string, min: number, max: number, step: number, get: () => number, set: (v: number) => void, suffix = '') =>
+    new Slider({ label, min, max, step, get, set: (v) => { set(v); later(); }, suffix, decimals: step < 1 ? 2 : 0, hardMax: max, prop: null }).el;
   const check = (label: string, get: () => boolean, set: (v: boolean) => void) => {
     const c = h('input', { type: 'checkbox' }); c.checked = get();
     c.onchange = () => { set(c.checked); later(); };
@@ -59,8 +56,8 @@ export async function traceBitmapDialog(ed: Editor) {
   };
   const mode = h('select', {}, h('option', { value: 'brightness' }, 'Brightness cutoff'), h('option', { value: 'colors' }, 'Colors (multiple scans)'), h('option', { value: 'grays' }, 'Grays (multiple scans)'));
   mode.value = o.mode;
-  const single = h('div', { class: 'form' }, row('Threshold', range(0, 1, 0.01, () => o.threshold, (v) => { o.threshold = v; }, (v) => v.toFixed(2))));
-  const multi = h('div', { class: 'form' }, row('Scans', range(2, 16, 1, () => o.scans, (v) => { o.scans = v; })),
+  const single = h('div', { class: 'form' }, range('Threshold', 0, 1, 0.01, () => o.threshold, (v) => { o.threshold = v; }));
+  const multi = h('div', { class: 'form' }, range('Scans', 2, 16, 1, () => o.scans, (v) => { o.scans = v; }),
     check('Stack scans', () => o.stack, (v) => { o.stack = v; }), check('Remove background', () => o.removeBackground, (v) => { o.removeBackground = v; }));
   const syncMode = () => { single.hidden = o.mode !== 'brightness'; multi.hidden = o.mode === 'brightness'; };
   mode.onchange = () => { o.mode = mode.value as TraceOptions['mode']; syncMode(); later(); };
@@ -69,9 +66,9 @@ export async function traceBitmapDialog(ed: Editor) {
   const close = modal('Trace Bitmap', h('div', { class: 'trace' },
     h('div', { class: 'form trace-opts' }, row('Mode', mode), single, multi,
       check('Invert', () => o.invert, (v) => { o.invert = v; }),
-      row('Speckles', range(0, 200, 1, () => o.speckles, (v) => { o.speckles = v; }, (v) => `${v} px`)),
-      row('Smooth corners', range(0, 1, 0.05, () => o.smooth, (v) => { o.smooth = v; }, (v) => v.toFixed(2))),
-      row('Optimize', range(0, 3, 0.05, () => o.optimize, (v) => { o.optimize = v; }, (v) => v.toFixed(2))),
+      range('Speckles', 0, 200, 1, () => o.speckles, (v) => { o.speckles = v; }, ' px'),
+      range('Smooth corners', 0, 1, 0.05, () => o.smooth, (v) => { o.smooth = v; }),
+      range('Optimize', 0, 3, 0.05, () => o.optimize, (v) => { o.optimize = v; }),
       h('div', { class: 'row end' }, h('button', { class: 'btn', onclick: () => close() }, 'Close'), h('button', { class: 'btn primary', onclick: apply }, 'Apply'))),
     h('div', { class: 'trace-side' }, preview, info)), { wide: true });
   run();

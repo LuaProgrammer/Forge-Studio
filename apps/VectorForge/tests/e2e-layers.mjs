@@ -145,16 +145,19 @@ await wait(150);
 // ── Blend & opacity menu ──
 await click(`${sel(objId)} button[data-sw=blend]`);
 await wait(150);
-check('Blend & opacity: one menu with a dropdown and a slider', !!(await page.$('.ly-blend select')) && !!(await page.$('.ly-blend input[type=range]')));
+check('Blend & opacity: one menu with a dropdown and a slider', !!(await page.$('.ly-blend .dd select')) && !!(await page.$('.ly-blend .sl .sl-track')));
 await shot('ly-4-blend');
 await page.keyboard.press('Escape');
 
 // ── Tag color wheel ──
 await click(`${sel(L1)} .ly-tag`);
 await wait(150);
-check('Tag color opens a color wheel', !!(await page.$('.ly-tagpop canvas.wheel')));
+check('Tag color opens the color selector', !!(await page.$('.cpop .cs-sv')));
 await shot('ly-5-tag');
-await click('.ly-tagpop input.hex'); await page.keyboard.type('12ab34'); await page.keyboard.press('Enter');
+await W(() => { const i = document.querySelector('.cpop .cs-fields .nb-in, .cpop .cs-hex'); i.focus(); });
+await W(() => { const sel = document.querySelector('.cpop .cs-fmt select'); sel.value = 'hex'; sel.dispatchEvent(new Event('change', { bubbles: true })); });
+await wait(100);
+await click('.cpop .cs-hex'); await page.keyboard.type('12ab34'); await page.keyboard.press('Enter');
 await wait(150);
 check('Hex sets the layer tag', (await W((id) => window.vectorforge.store.get(id).tag, L1)) === '#12ab34');
 const bars = await W(() => [...document.querySelectorAll('.layer-row .ly-tag')].map((b) => getComputedStyle(b).backgroundColor));
@@ -175,15 +178,15 @@ check('Nested layers load as groups, only layers keep tags, no New Sublayer comm
 // ── Preferences: sizes with reset buttons ──
 await W(() => window.vectorforge.keys.run('file.prefs'));
 await wait(300);
-const prefRows = await W(() => [...document.querySelectorAll('.prow.resettable')].map((r) => r.querySelector('label').textContent));
+const prefRows = await W(() => [...document.querySelectorAll('.prow.resettable')].map((r) => r.querySelector('.sl-t').textContent));
 check('Preferences list the Layers panel sizes with reset buttons', ['Thumbnail size', 'Object row height', 'Layer row height', 'Tag bar width'].every((l) => prefRows.includes(l)), JSON.stringify(prefRows));
-const setRange = (label, v) => W((label, v) => { const r = [...document.querySelectorAll('.prow.resettable')].find((x) => x.querySelector('label').textContent === label).querySelector('input[type=range]'); r.value = String(v); r.dispatchEvent(new Event('input')); }, label, v);
+const setRange = (label, v) => W((label, v) => { const r = [...document.querySelectorAll('.prow.resettable')].find((x) => x.querySelector('.sl-t').textContent === label).querySelector('.nb-in'); r.focus(); r.value = String(v); r.dispatchEvent(new Event('change')); r.blur(); }, label, v);
 await setRange('Object row height', 40); await setRange('Thumbnail size', 34); await setRange('Tag bar width', 12);
 await wait(300);
 const big = await W(() => { const r = document.querySelector('.layer-row.is-object'); return { row: r.getBoundingClientRect().height, thumb: r.querySelector('.ly-thumb').getBoundingClientRect().width, tag: r.querySelector('.ly-tag').getBoundingClientRect().width }; });
 check('Size preferences apply to the panel', big.row === 40 && big.thumb === 34 && big.tag === 12, JSON.stringify(big));
 await page.screenshot({ path: `${out}ly-7-prefs.png` });
-await W(() => [...document.querySelectorAll('.prow.resettable')].find((x) => x.querySelector('label').textContent === 'Object row height').querySelector('.pf-reset').click());
+await W(() => [...document.querySelectorAll('.prow.resettable')].find((x) => x.querySelector('.sl-t').textContent === 'Object row height').querySelector('.sl-reset').click());
 await wait(200);
 check('Reset button puts the default back', (await W(() => document.querySelector('.layer-row.is-object').getBoundingClientRect().height)) === 26);
 await W(() => [...document.querySelectorAll('.btn')].find((b) => b.textContent === 'Reset all').click());

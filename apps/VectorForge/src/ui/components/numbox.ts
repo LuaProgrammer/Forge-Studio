@@ -1,0 +1,264 @@
+// NumberBox: the one number input of the app — (label or icon) › number › unit, in a single rounded box.
+//  • drag the label, or across the box, to scrub (Shift fine, Ctrl coarse; the pointer glides past the screen edge)
+//  • a click without dragging types; ↑/↓ and the wheel (while focused) step; Enter applies, Esc cancels
+//  • math works (`120/3+4`), and so do references to object properties: `Rect.rotation + 15`, `[Rect 2].w / 2`
+//  • Ctrl+V after copying objects writes the reference to the matching property (Rotation gets `Rect.rotation`,
+//    X gets `Rect.x`…); edit it like any expression, Enter applies its value
+//  • optional presets behind a ▾ at the right (stroke weights, zoom levels…)
+// Plain <input type=number> elements made anywhere with `h()` get the same behavior through `enhanceNumberInput`.
+import { h, svgIcon } from '../dom';
+import { ICONS, type IconName } from '../icons';
+import { evalMath, glideDrag, hasReference, isPlainNumber, setNumberEnhancer, type RefResolver } from '../mathfield';
+import { guessProp, isObjectPaste, pasteReference, resolveRef, type PropKey } from './props';
+import { openList, type ListItem } from './listpop';
+
+export const fmtNum = (v: number, decimals = 2) => { const k = 10 ** decimals; const r = Math.round(v * k) / k; return Object.is(r, -0) ? '0' : String(r); };
+
+export interface NumberBoxOptions {
+  label?: string;
+  icon?: IconName;
+  /** Turns the icon (corner radius icons reuse one glyph). */
+  iconRotate?: number;
+  title?: string;
+  get: () => number;
+  /** `final` is false while scrubbing / typing and true when the change is done (for undo). */
+  set: (v: number, final: boolean) => void;
+  min?: number; max?: number; step?: number;
+  /** Shown after the number, inside the box (`°`, `%`, `px`). */
+  suffix?: string;
+  decimals?: number;
+  /** The object property this box shows (for Ctrl+V of copied objects); guessed from the label when left out. */
+  prop?: PropKey | null;
+  /** Document px per shown unit, for lengths (references resolve in px). */
+  unitScale?: () => number;
+  /** Values under ▾ at the right. */
+  presets?: (number | { label: string; value?: number; run?: () => void; icon?: IconName } | null)[];
+  /** Extra class on the box. */
+  cls?: string;
+  /** Fixed width in px. */
+  width?: number;
+  /** Apply plain numbers while typing (default true). */
+  live?: boolean;
+  disabled?: () => boolean;
+  /** Units per pixel when dragging (default: `step`). */
+  dragRate?: number;
+  /** Shape a dragged / wheeled value (snap the canvas rotation to 15°; Alt held = free). */
+  quantize?: (v: number, alt: boolean) => number;
+  /** Right-click puts this value back. */
+  resetTo?: number;
+  /** The wheel steps the value even when the box isn't focused (status bar boxes). */
+  wheelAlways?: boolean;
+}
+
+/** A resolver turning `Name.prop` into a number in the box's own unit. */
+export function refResolver(unitScale?: () => number): RefResolver {
+  return (name, prop) => {
+    const r = resolveRef(name, prop);
+    if (!r) return null;
+    return r.kind === 'len' && unitScale ? r.value / (unitScale() || 1) : r.value;
+  };
+}
+
+export class NumberBox {
+  readonly el: HTMLDivElement;
+  readonly input: HTMLInputElement;
+  private hint: HTMLElement;
+  private o: NumberBoxOptions;
+  private resolve: RefResolver;
+  private editing = false;
+
+  constructor(o: NumberBoxOptions) {
+    this.o = o;
+    this.resolve = refResolver(o.unitScale);
+    const prop = o.prop === undefined ? guessProp(o.label ?? '', o.title ?? '') : o.prop;
+    this.input = h('input', { type: 'text', class: 'nb-in', spellcheck: 'false', inputmode: 'decimal', autocomplete: 'off', 'aria-label': o.title ?? o.label ?? 'Number' });
+    this.input.dataset.prop = prop ?? '';
+    this.hint = h('span', { class: 'nb-eval', hidden: true });
+    let lab: HTMLElement | null = null;
+    if (o.icon || o.label) {
+      const ic = o.icon ? svgIcon(ICONS[o.icon], 13) : null;
+      if (ic && o.iconRotate) ic.style.transform = `rotate(${o.iconRotate}deg)`;
+      lab = h('label', { class: 'nb-lab', title: `${o.title ?? o.label ?? ''} — drag to change` }, ic ?? o.label!);
+    }
+    const caret = o.presets?.length ? h('button', { class: 'nb-drop', tabindex: '-1', title: `${o.title ?? o.label ?? ''} presets` }, svgIcon(ICONS.chevronDown, 9)) : null;
+    this.el = h('div', { class: `nb${o.cls ? ` ${o.cls}` : ''}${lab ? '' : ' no-lab'}`, title: o.title ?? '' }, lab, this.input, this.hint, caret);
+    if (o.width) this.el.style.width = `${o.width}px`;
+    (this.el as HTMLElement & { __nb?: NumberBox }).__nb = this;
+
+    enhanceNumberInput(this.input, {
+      step: () => o.step ?? 1, min: () => o.min, max: () => o.max, prop: () => prop, resolve: this.resolve,
+      scrub: (v, final) => { this.apply(v, final); },
+      current: () => o.get(),
+      dragRate: o.dragRate, quantize: o.quantize, wheelAlways: o.wheelAlways,
+    });
+    if (o.resetTo !== undefined) this.el.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); this.input.blur(); this.apply(o.resetTo!, true); });
+    this.input.addEventListener('focus', () => {
+      this.editing = true; this.input.value = this.text(); this.input.select();
+      const v0 = this.input.value;
+      requestAnimationFrame(() => { if (document.activeElement === this.input && this.input.value === v0) this.input.select(); });
+    });
+    this.input.addEventListener('input', () => {
+      const t = this.strip(this.input.value);
+      const isRef = hasReference(t);
+      if (isRef) { const v = evalMath(t, this.resolve); this.hint.hidden = false; this.hint.textContent = v === null ? '?' : `= ${fmtNum(v, o.decimals)}${o.suffix ?? ''}`; this.el.classList.toggle('nb-bad', v === null); }
+      else { this.hint.hidden = true; this.el.classList.remove('nb-bad'); }
+      if (o.live !== false && isPlainNumber(t)) this.apply(parseFloat(t), false, false);
+    });
+    this.input.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'Enter') { e.preventDefault(); this.commit(); this.input.blur(); }
+      if (e.key === 'Escape') { e.preventDefault(); this.editing = false; this.input.value = this.text(); this.hint.hidden = true; this.input.blur(); }
+    });
+    this.input.addEventListener('change', () => this.commit());
+    this.input.addEventListener('blur', () => { this.editing = false; this.hint.hidden = true; this.el.classList.remove('nb-bad'); this.input.value = this.text(); });
+    if (lab) {
+      lab.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0 || o.disabled?.()) return;
+        let v = o.get();
+        const st = o.step ?? 1;
+        glideDrag(lab!, e, (dx) => { v = this.clamp(v + dx * st * 0.5); this.apply(v, false); }, () => this.apply(v, true));
+      });
+      lab.addEventListener('dblclick', () => this.focus());
+    }
+    if (caret) caret.addEventListener('click', () => this.openPresets(caret));
+    this.sync();
+  }
+
+  private clamp(v: number) { return Math.min(this.o.max ?? Infinity, Math.max(this.o.min ?? -Infinity, v)); }
+  private strip(t: string) { const sfx = this.o.suffix; return (sfx && t.trim().endsWith(sfx) ? t.trim().slice(0, -sfx.length) : t).trim(); }
+  private text() { return `${fmtNum(this.o.get(), this.o.decimals)}${this.o.suffix ?? ''}`; }
+  private apply(v: number, final: boolean, show = true) {
+    if (!Number.isFinite(v)) return;
+    const c = this.clamp(v);
+    this.o.set(c, final);
+    if (show && document.activeElement !== this.input) this.input.value = this.text();
+  }
+  private commit() {
+    const v = evalMath(this.strip(this.input.value), this.resolve);
+    if (v !== null) this.apply(v, true, false);
+    this.hint.hidden = true;
+    this.el.classList.remove('nb-bad');
+    this.input.value = this.text();
+  }
+  private openPresets(_anchor: HTMLElement) {
+    const ps = this.o.presets ?? [];
+    const items: ListItem[] = [];
+    const runs = new Map<string, () => void>();
+    ps.forEach((p, i) => {
+      if (p === null) { items.push({ label: '', group: true }); return; }
+      if (typeof p === 'number') { items.push({ value: `n${i}`, label: `${fmtNum(p, this.o.decimals)}${this.o.suffix ?? ''}` }); runs.set(`n${i}`, () => this.apply(p, true)); return; }
+      items.push({ value: `n${i}`, label: p.label, icon: p.icon }); runs.set(`n${i}`, () => (p.run ? p.run() : p.value !== undefined && this.apply(p.value, true)));
+    });
+    const cur = this.o.get();
+    const sel = ps.findIndex((p) => (typeof p === 'number' ? p === cur : p?.value === cur));
+    openList(this.el, items, { selected: sel >= 0 ? `n${sel}` : null, pick: (v) => { runs.get(v)?.(); this.sync(); }, minWidth: 90 });
+  }
+
+  /** Show the current value (skipped while the box is being edited). */
+  sync() {
+    const dis = !!this.o.disabled?.();
+    this.el.classList.toggle('disabled', dis);
+    this.input.disabled = dis;
+    if (this.editing || document.activeElement === this.input) return;
+    const t = this.text();
+    if (this.input.value !== t) this.input.value = t;
+  }
+  focus() { this.input.focus(); }
+  /** Change what the box reads and writes (reuse one box for another value). */
+  rebind(get: () => number, set: (v: number, final: boolean) => void) { this.o.get = get; this.o.set = set; this.sync(); }
+}
+
+interface EnhanceCfg {
+  step: () => number; min: () => number | undefined; max: () => number | undefined;
+  prop: () => PropKey | null; resolve: RefResolver;
+  /** Scrub / wheel / arrows: by default writes the input and fires input/change events. */
+  scrub?: (v: number, final: boolean) => void;
+  current?: () => number;
+  dragRate?: number;
+  quantize?: (v: number, alt: boolean) => number;
+  wheelAlways?: boolean;
+}
+
+/**
+ * The shared behavior of every number box: drag across to scrub, wheel / arrows step, math and references on change,
+ * Ctrl+V of copied objects. Works on a bare <input> (older code builds them with `h('input', { type: 'number' })`).
+ */
+export function enhanceNumberInput(input: HTMLInputElement, cfg?: Partial<EnhanceCfg>) {
+  input.type = 'text';
+  input.inputMode = 'decimal';
+  input.classList.add('num');
+  input.spellcheck = false;
+  const num = (a: string) => { const v = parseFloat(input.getAttribute(a) ?? ''); return Number.isNaN(v) ? undefined : v; };
+  const c: EnhanceCfg = {
+    step: () => num('step') ?? 1, min: () => num('min'), max: () => num('max'),
+    prop: () => (input.dataset.prop as PropKey) || guessProp(input.closest('.field, .nb')?.querySelector('label')?.textContent ?? '', input.title || input.closest('[title]')?.getAttribute('title') || ''),
+    resolve: refResolver(),
+    ...cfg,
+  };
+  const clamp = (v: number) => { const lo = c.min(), hi = c.max(); if (lo !== undefined) v = Math.max(lo, v); if (hi !== undefined) v = Math.min(hi, v); return v; };
+  const cur = () => c.current?.() ?? evalMath(input.value, c.resolve) ?? 0;
+  const put = (v: number, final: boolean) => {
+    if (c.scrub) { c.scrub(v, final); return; }
+    input.value = fmtNum(v, 4);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    if (final) input.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  if (!cfg) {
+    // Bare inputs: the expression becomes its value before the field's own change listeners run.
+    input.addEventListener('change', () => { if (isPlainNumber(input.value)) return; const v = evalMath(input.value, c.resolve); if (v !== null) input.value = fmtNum(v, 4); });
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !isPlainNumber(input.value)) { const v = evalMath(input.value, c.resolve); if (v !== null) input.value = fmtNum(v, 4); } });
+  }
+  input.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || document.activeElement === input || input.disabled || input.readOnly) return;
+    e.preventDefault();
+    const x0 = e.clientX, y0 = e.clientY;
+    let started = false;
+    let v = cur();
+    const pre = (ev: PointerEvent) => {
+      if (started || Math.abs(ev.clientX - x0) + Math.abs(ev.clientY - y0) < 3) return;
+      started = true;
+      window.removeEventListener('pointermove', pre, true);
+      window.removeEventListener('pointerup', click, true);
+      const q = (x: number, alt: boolean) => (c.quantize ? c.quantize(x, alt) : x);
+      let alt = ev.altKey;
+      glideDrag(input, ev, (dx, mev) => { alt = mev.altKey; v = clamp(v + dx * (c.dragRate ?? c.step())); put(q(v, alt), false); }, () => put(q(v, alt), true));
+    };
+    const click = () => {
+      window.removeEventListener('pointermove', pre, true);
+      window.removeEventListener('pointerup', click, true);
+      if (!started) { input.focus(); input.select(); }
+    };
+    window.addEventListener('pointermove', pre, true);
+    window.addEventListener('pointerup', click, true);
+  });
+  input.addEventListener('wheel', (e) => {
+    if ((document.activeElement !== input && !c.wheelAlways) || input.disabled || input.readOnly) return;
+    e.preventDefault(); e.stopPropagation();
+    const k = e.shiftKey ? 10 : e.ctrlKey ? 0.1 : 1;
+    const v = clamp(cur() + (e.deltaY < 0 ? 1 : -1) * c.step() * k);
+    put(c.quantize ? c.quantize(v, e.altKey) : v, true);
+    if (c.scrub) input.value = fmtNum(v) + (input.value.match(/[^\d.\s-]+$/)?.[0] ?? '');
+  }, { passive: false });
+  input.addEventListener('keydown', (e) => {
+    if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !e.defaultPrevented && !hasReference(input.value)) {
+      e.preventDefault();
+      const v = clamp(cur() + (e.key === 'ArrowUp' ? 1 : -1) * c.step() * (e.shiftKey ? 10 : 1));
+      put(v, true);
+      if (c.scrub) { input.value = fmtNum(v) + (input.value.match(/[^\d.\s-]+$/)?.[0] ?? ''); input.select(); }
+    }
+  });
+  // Ctrl+V of copied objects: the reference to the matching property (`Rect.rotation`), ready to edit.
+  input.addEventListener('paste', (e) => {
+    const text = e.clipboardData?.getData('text/plain') ?? '';
+    if (!isObjectPaste(text)) return;
+    e.preventDefault();
+    const ref = pasteReference(c.prop());
+    if (!ref) { input.closest('.nb, .field')?.classList.add('nb-miss'); setTimeout(() => input.closest('.nb, .field')?.classList.remove('nb-miss'), 500); return; }
+    const a = input.selectionStart ?? 0, b = input.selectionEnd ?? input.value.length;
+    const all = a === 0 && b === input.value.length;
+    input.setRangeText(ref, all ? 0 : a, all ? input.value.length : b, 'end');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+}
+
+setNumberEnhancer((input) => enhanceNumberInput(input));

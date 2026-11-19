@@ -55,7 +55,11 @@ import { preferencesDialog } from './prefs-dialog';
 import type { Paint } from '../core/model/types';
 import { h, toast } from './dom';
 import { evalMath, installSliderGlide, syncRangesSoon } from './mathfield';
-import { installThemedSelects } from './dropdown';
+import { installDropdowns } from './components/dropdown';
+import { NumberBox } from './components/numbox';
+import { openColorPopup } from './components/colorpopup';
+import { colorHost } from './components/painthost';
+import { noteCopied, setLiveStore } from './components/props';
 import { initTooltips } from './tooltip';
 import { installAppShell } from './appshell';
 import { UNITS } from '../core/units';
@@ -105,7 +109,7 @@ export class App {
   taskbar!: TaskBar;
   private status!: HTMLSpanElement;
   private coords!: HTMLSpanElement;
-  private zoomInput!: HTMLInputElement;
+  private zoomNB!: NumberBox;
   private engineBadge!: HTMLSpanElement;
   private toolLabel!: HTMLSpanElement;
   private clipboard: ClipboardData | null = null;
@@ -127,11 +131,13 @@ export class App {
     applyTheme();
     loadCustomCorners();
     installSliderGlide();
-    installThemedSelects();
     initTooltips();
     this.store = new Store();
     this.editor = new Editor(this.store);
     const ed = this.editor;
+    // Every <select> becomes a Dropdown; number boxes resolve `Name.prop` in the open document.
+    installDropdowns();
+    setLiveStore(() => this.store);
     ed.options.nudge = PREFS.nudge;
     loadSnapPrefs(ed);
     Object.assign(ed.cues, PREFS.canvas ?? {});
@@ -432,9 +438,14 @@ export class App {
     this.coords = h('span', { class: 'coords' });
     this.toolLabel = h('span', { class: 'status-tool' });
     this.engineBadge = h('span', { class: 'badge', title: 'Geometry engine' }, 'JS');
-    this.zoomInput = h('input', { class: 'zoom-input', value: '100%', title: 'Zoom' });
-    this.zoomInput.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') { const z = evalMath(this.zoomInput.value.replace('%', '')) ?? NaN; if (z > 0) this.zoomTo(z / 100); this.zoomInput.blur(); } };
-    this.statusBar = new StatusBar(ed, this.keys, { rotation: { get: () => this.canvas.rotation, set: (v, snap) => this.canvas.setRotation(v, snap) }, focusArtboard: () => this.canvas.fitArtboard(), zoom: this.zoomInput, desk: this.deskButton(), tool: this.toolLabel, hint: this.status, cursor: this.coords, engine: this.engineBadge, dirty: () => this.docs.isDirty(), zoomTo: (z) => this.zoomTo(z) });
+    // The zoom box (status bar): a NumberBox with the fit commands and zoom levels under its ▾.
+    this.zoomNB = new NumberBox({
+      title: 'Zoom — type a percentage, drag sideways, or pick under ▾', get: () => Math.round(this.editor.viewport.zoom * 1000) / 10, set: (v, f) => { if (f && v > 0) this.zoomTo(v / 100); },
+      min: 1, max: 25600, suffix: '%', cls: 'zoom-box', prop: null, live: false, decimals: 1, step: 5, width: 84,
+      presets: [{ label: 'Fit page', icon: 'zoomPage', run: () => this.keys.run('view.zoomPage') }, { label: 'Fit drawing', icon: 'zoomDrawing', run: () => this.keys.run('view.zoomDrawing') },
+        { label: 'Fit selection', icon: 'zoomSel', run: () => this.keys.run('view.zoomSelection') }, null, 25, 50, 75, 100, 150, 200, 400, 800, 1600],
+    });
+    this.statusBar = new StatusBar(ed, this.keys, { rotation: { get: () => this.canvas.rotation, set: (v, snap) => this.canvas.setRotation(v, snap) }, focusArtboard: () => this.canvas.fitArtboard(), zoom: this.zoomNB.el, desk: this.deskButton(), tool: this.toolLabel, hint: this.status, cursor: this.coords, engine: this.engineBadge, dirty: () => this.docs.isDirty(), zoomTo: (z) => this.zoomTo(z) });
     this.canvas.onView = () => this.statusBar.refresh();
     const statusbar = this.statusBar.el;
     const center = h('div', { class: 'center' }, this.host.top, this.docs.el, this.canvas.el, this.host.bottom);
@@ -541,13 +552,11 @@ export class App {
       e.stopPropagation();
       const d = PREFS.desk ?? { mode: 'theme' as const, color: '#3c3c3c' };
       const set = (mode: 'theme' | 'checker' | 'color', color = d.color) => { setPrefs({ desk: { mode, color } }); paint(); this.editor.requestRender(); };
-      const col = h('input', { type: 'color', value: d.color });
-      col.oninput = () => set('color', col.value);
       const r = b.getBoundingClientRect();
       this.host.showMenu(r.left, r.top - 120, [
         { label: 'Theme gray', check: d.mode === 'theme', run: () => set('theme') },
         { label: 'Checkerboard (Inkscape)', check: d.mode === 'checker', run: () => set('checker') },
-        { label: 'Color…', check: d.mode === 'color', run: () => { set('color'); col.click(); } },
+        { label: 'Color…', check: d.mode === 'color', run: () => { set('color'); openColorPopup(b, colorHost('Desk color', () => ({ color: (PREFS.desk ?? d).color, alpha: 1 }), (c) => set('color', c))); } },
       ]);
     };
     return b;
@@ -598,7 +607,7 @@ export class App {
 
   private updateZoomField() {
     const z = Math.round(this.editor.viewport.zoom * 100);
-    if (document.activeElement !== this.zoomInput) this.zoomInput.value = `${z}%`;
+    void z; this.zoomNB.sync();
     this.docs.label();
   }
 
@@ -848,9 +857,13 @@ export class App {
       const n = JSON.parse(JSON.stringify(s.get(nid))) as VNode;
       nodes.push(n);
       if (n.type === 'image') assets[n.asset] = s.doc.assets[n.asset];
+      // Image fills keep their picture in the document's assets too.
+      for (const p of [n.style.fill, n.style.stroke]) if (p.type === 'image' && s.doc.assets[p.asset]) assets[p.asset] = s.doc.assets[p.asset];
     }
     const svg = this.svgCache?.(ids) ?? `<!-- vectorforge:${uid('clip')} -->`;
     this.clipboard = { nodes, roots: ids.map((id) => ({ id, world: s.worldMatrix(id) })), assets, svg, style: ids[0] ? JSON.parse(JSON.stringify(s.get(ids[0])!.style)) : undefined };
+    // Number boxes: Ctrl+V pastes the copied object's matching property (Rotation gets `Rect.rotation`).
+    noteCopied(s, ids, svg);
     toast(`Copied ${ids.length} object${ids.length > 1 ? 's' : ''}`);
     return svg;
   }

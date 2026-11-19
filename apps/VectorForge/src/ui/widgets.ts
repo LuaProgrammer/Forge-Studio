@@ -4,11 +4,17 @@ import { topLevelSelection } from '../core/commands';
 import { paintPreview } from '../core/renderer/paint';
 import { h, svgIcon } from './dom';
 import { ICONS, type IconName } from './icons';
-import { evalMath, glideDrag, isPlainNumber } from './mathfield';
 import { UNITS, UNIT_LIST, type Unit } from '../core/units';
 import { setPrefs } from './prefs';
 import { applyOrder, sectionGrip } from './sortsections';
-import { selectField, sliderField, type FieldBinding } from './fields';
+import { selectField, syncBinding, type FieldBinding } from './fields';
+import { NumberBox, type NumberBoxOptions } from './components/numbox';
+import { Slider } from './components/slider';
+import { Dropdown } from './components/dropdown';
+import { ColorInput } from './components/colorinput';
+import { editorPaintHost, type PaintHost } from './components/painthost';
+import { openColorPopup } from './components/colorpopup';
+import type { PropKey } from './components/props';
 
 type Binding = FieldBinding;
 export const r2 = (v: number) => Math.round(v * 100) / 100;
@@ -35,6 +41,7 @@ export abstract class Panel {
   abstract build(): void;
   refresh() {
     for (const b of this.bindings) {
+      if (b.sync) { try { b.sync(); } catch { this.schedule(); return; } continue; }
       if (document.activeElement === b.el) continue;
       let v: string | number | boolean;
       try { v = b.get(); } catch { this.schedule(); return; }
@@ -47,47 +54,39 @@ export abstract class Panel {
 
   // ───── builders ─────
   /** A length field in the current display unit (values stay px inside). */
-  unum(label: string, get: () => number, set: (v: number, final: boolean) => void, o: { min?: number; title?: string } = {}) {
-    const f = UNITS[this.ed.unit];
-    return this.num(label, () => get() / f, (v, fin) => set(v * f, fin), { ...o, step: this.ed.unit === 'px' || this.ed.unit === 'pt' ? 1 : 0.1, suffix: this.ed.unit, min: o.min !== undefined ? o.min / f : undefined });
+  unum(label: string, get: () => number, set: (v: number, final: boolean) => void, o: { min?: number; title?: string; prop?: PropKey | null; icon?: IconName } = {}) {
+    const f = () => UNITS[this.ed.unit];
+    const fine = this.ed.unit === 'px' || this.ed.unit === 'pt';
+    const nb = new NumberBox({ label: o.icon ? undefined : label, icon: o.icon, title: o.title ?? label, get: () => get() / f(), set: (v, fin) => set(v * f(), fin), step: fine ? 1 : 0.1, suffix: this.ed.unit === 'px' ? '' : this.ed.unit, min: o.min !== undefined ? o.min / f() : undefined, prop: o.prop, unitScale: f });
+    this.bindings.push(syncBinding(nb));
+    return nb.el;
   }
   /** Inkscape's unit menu: changes the unit of every length field and the rulers. */
   unitSelect() {
-    const sel = h('select', { class: 'unit-sel', title: 'Units for positions and sizes' }, ...UNIT_LIST.map((u) => h('option', { value: u }, u)));
-    sel.value = this.ed.unit;
-    sel.onchange = () => { this.ed.unit = sel.value as Unit; this.ed.store.doc.unit = this.ed.unit; setPrefs({ unit: this.ed.unit }); this.ed.store.emit('structure'); this.ed.requestRender(); };
-    return sel;
+    const dd = new Dropdown({ options: UNIT_LIST.map((u) => ({ value: u, label: u })), value: this.ed.unit, cls: 'unit-sel', title: 'Units for positions and sizes',
+      onChange: (v) => { this.ed.unit = v as Unit; this.ed.store.doc.unit = this.ed.unit; setPrefs({ unit: this.ed.unit }); this.ed.store.emit('structure'); this.ed.requestRender(); } });
+    return dd.el;
   }
-  num(label: string, get: () => number, set: (v: number, final: boolean) => void, o: { step?: number; min?: number; max?: number; suffix?: string; title?: string; icon?: IconName } = {}) {
-    const input = h('input', { type: 'number', step: String(o.step ?? 1), value: String(r2(get())), title: o.title ?? label });
-    if (o.min !== undefined) input.min = String(o.min);
-    if (o.max !== undefined) input.max = String(o.max);
-    const clampv = (v: number) => Math.min(o.max ?? Infinity, Math.max(o.min ?? -Infinity, v));
-    input.addEventListener('input', () => { if (!isPlainNumber(input.value)) return; const v = parseFloat(input.value); if (!Number.isNaN(v)) set(clampv(v), false); });
-    input.addEventListener('change', () => { const v = evalMath(input.value); if (v !== null) { input.value = String(r2(clampv(v))); set(clampv(v), true); } });
-    input.addEventListener('keydown', (e) => {
-      e.stopPropagation();
-      if (e.key === 'Enter') input.blur();
-    });
-    const lab = h('label', { class: 'scrub', title: `${o.title ?? label} — drag to change` }, o.icon ? svgIcon(ICONS[o.icon], 12) : label);
-    // Drag the label to scrub: Shift glides, Ctrl is coarse, the pointer is locked so the screen edge never stops it.
-    lab.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0) return;
-      let v = get();
-      glideDrag(lab, e, (dx) => { v = clampv(v + dx * (o.step ?? 1) * 0.5); set(r2(v), false); input.value = String(r2(v)); }, () => set(r2(v), true));
-    });
-    this.bindings.push({ el: input, get: () => r2(get()) });
-    return h('div', { class: 'field' }, lab, input, o.suffix ? h('span', { class: 'suffix' }, o.suffix) : null);
+  num(label: string, get: () => number, set: (v: number, final: boolean) => void, o: { step?: number; min?: number; max?: number; suffix?: string; title?: string; icon?: IconName; iconRotate?: number; prop?: PropKey | null; presets?: NumberBoxOptions['presets']; width?: number; decimals?: number } = {}) {
+    const nb = new NumberBox({ label: o.icon ? undefined : label || undefined, icon: o.icon, iconRotate: o.iconRotate, title: o.title ?? label, get, set, step: o.step, min: o.min, max: o.max, suffix: o.suffix, prop: o.prop, presets: o.presets, width: o.width, decimals: o.decimals });
+    this.bindings.push(syncBinding(nb));
+    return nb.el;
   }
-  slider(label: string, get: () => number, set: (v: number, final: boolean) => void, min: number, max: number, step = 1, suffix = '') {
-    const f = sliderField(label, get, set, min, max, step, suffix);
-    this.bindings.push(...f.bindings);
-    return f.el;
+  slider(label: string, get: () => number, set: (v: number, final: boolean) => void, min: number, max: number, step = 1, suffix = '', o: { title?: string; prop?: PropKey | null; compact?: boolean } = {}) {
+    const sl = new Slider({ label, get, set, min, max, step, suffix, decimals: step < 1 ? 2 : 1, title: o.title, prop: o.prop, compact: o.compact });
+    this.bindings.push(syncBinding(sl));
+    return sl.el;
   }
   select<T extends string>(label: string, options: [T, string][], get: () => T, set: (v: T) => void, wide = true) {
     const f = selectField(label, options, get, set, wide);
     this.bindings.push(...f.bindings);
     return f.el;
+  }
+  /** A color box (swatch, color, opacity) for any paint. */
+  color(host: PaintHost, o: { noOpacity?: boolean; cls?: string } = {}) {
+    const ci = new ColorInput({ host, ...o });
+    this.bindings.push(syncBinding(ci));
+    return ci.el;
   }
   check(label: string, get: () => boolean, set: (v: boolean) => void, title?: string) {
     const cb = h('input', { type: 'checkbox' });
@@ -159,20 +158,14 @@ export function fillStrokeWidget(ed: Editor, size: 'big' | 'small' = 'big', onPi
     fill.style.background = st.fill.type === 'none' ? '' : paintPreview(st.fill);
     fill.classList.toggle('none', st.fill.type === 'none');
     stroke.style.borderColor = st.stroke.type === 'solid' ? paintPreview(st.stroke) : 'transparent';
-    stroke.style.background = st.stroke.type === 'linear' || st.stroke.type === 'radial' ? paintPreview(st.stroke) : '';
+    stroke.style.background = st.stroke.type !== 'solid' && st.stroke.type !== 'none' ? paintPreview(st.stroke) : '';
     stroke.classList.toggle('none', st.stroke.type === 'none');
     wrap.classList.toggle('stroke-front', ed.paintTarget === 'stroke');
   };
   fill.onclick = () => { ed.paintTarget = 'fill'; paint(); ed.store.emit('change'); onPick?.('fill'); };
   stroke.onclick = () => { ed.paintTarget = 'stroke'; paint(); ed.store.emit('change'); onPick?.('stroke'); };
-  const pick = (which: 'fill' | 'stroke') => {
-    const inp = h('input', { type: 'color' });
-    const cur = getPaint(ed, which);
-    inp.value = cur.type === 'solid' ? cur.color : '#000000';
-    inp.oninput = () => setPaint(ed, { type: 'solid', color: inp.value, alpha: cur.type === 'solid' ? cur.alpha : 1 }, false, which);
-    inp.onchange = () => ed.store.commit(`${which === 'fill' ? 'Fill' : 'Stroke'} color`);
-    inp.click();
-  };
+  // Double-click: the color selector pop-up (Color, Gradient, Pattern, Image) for that paint.
+  const pick = (which: 'fill' | 'stroke') => openColorPopup(which === 'fill' ? fill : stroke, editorPaintHost(ed, which));
   fill.ondblclick = () => pick('fill');
   stroke.ondblclick = () => pick('stroke');
   swap.onclick = () => swapFillStroke(ed);

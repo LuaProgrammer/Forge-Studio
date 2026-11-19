@@ -6,6 +6,9 @@ import type { Paint, Style } from '../core/model/types';
 import { nodeGeometry, radialInstances, selectionBounds, textLayout } from '../core/geometry/compute';
 import { pathToSVG } from '../core/geometry/path';
 import { textBaseline } from '../core/renderer/renderer';
+import { imagePlacement, paintColor, paintOpacity, processedImage } from '../core/renderer/paint';
+import { patternCell, patternOrigin } from '../core/paint/patterns';
+import { localBounds } from '../core/geometry/compute';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const n6 = (v: number) => String(Math.round(v * 1e4) / 1e4);
@@ -24,15 +27,42 @@ class Writer {
   private gid = 0;
   constructor(private store: Store, private opts: SvgExportOptions) {}
 
+  /** The local bounds of the node being written (pattern and image fills are laid out in them). */
+  private cur: Rect | null = null;
   private paint(p: Paint, key: 'fill' | 'stroke'): string {
     if (p.type === 'none') return `${key}="none"`;
     // CMYK colors keep their print values as an ICC color after the sRGB fallback (SVG 1.1), plus device-cmyk for CSS readers.
     if (p.type === 'solid') return `${key}="${p.color}${p.cmyk ? ` icc-color(cmyk, ${p.cmyk.map((v) => n6(v / 100)).join(', ')})` : ''}"${p.alpha < 1 ? ` ${key}-opacity="${n6(p.alpha)}"` : ''}`;
     const id = `vfg${++this.gid}`;
+    const op = paintOpacity(p) < 1 ? ` ${key}-opacity="${n6(paintOpacity(p))}"` : '';
+    const b = this.cur ?? { x: 0, y: 0, w: 100, h: 100 };
+    if (p.type === 'pattern') {
+      const { tw, th, cw, ch } = patternCell(p), o = patternOrigin(p.align, b, cw, ch);
+      const vb = /viewBox="([^"]*)"/.exec(p.svg)?.[1] ?? `0 0 ${p.w} ${p.h}`;
+      const content = p.svg.replace(/^[\s\S]*?<svg\b[^>]*>/, '').replace(/<\/svg>\s*$/, '');
+      const inner = `<svg width="${n6(tw)}" height="${n6(th)}" viewBox="${vb}" preserveAspectRatio="none" overflow="visible">${content}</svg>`;
+      const at = (x: number, y: number) => `<g transform="translate(${n6(x)},${n6(y)})">${inner}</g>`;
+      const pw = p.tile === 'column' ? cw * 2 : cw, ph = p.tile === 'brick' ? ch * 2 : ch;
+      const body = at(0, 0) + (p.tile === 'brick' ? at(cw / 2, ch) + at(cw / 2 - cw, ch) : '') + (p.tile === 'column' ? at(cw, ch / 2) + at(cw, ch / 2 - ch) : '');
+      this.defs.push(`<pattern id="${id}" patternUnits="userSpaceOnUse" x="${n6(o.x)}" y="${n6(o.y)}" width="${n6(pw)}" height="${n6(ph)}" data-vf-pattern="${esc(p.name)}">${body}</pattern>`);
+      return `${key}="url(#${id})"${op}`;
+    }
+    if (p.type === 'image') {
+      const pic = processedImage(p, this.store.doc.assets);
+      const W = pic?.canvas.width ?? 100, H = pic?.canvas.height ?? 100;
+      const href = pic && 'toDataURL' in pic.canvas ? (pic.canvas as HTMLCanvasElement).toDataURL('image/png') : this.store.doc.assets[p.asset] ?? '';
+      const pl = imagePlacement(p, b, W, H, pic?.r ?? 1);
+      const [sx, sy, x, y] = pl.m;
+      const img = `<image width="${W}" height="${H}" preserveAspectRatio="none" href="${href}" xlink:href="${href}"/>`;
+      this.defs.push(pl.repeat
+        ? `<pattern id="${id}" patternUnits="userSpaceOnUse" width="${W}" height="${H}" patternTransform="matrix(${n6(sx)} 0 0 ${n6(sy)} ${n6(x)} ${n6(y)})">${img}</pattern>`
+        : `<pattern id="${id}" patternUnits="userSpaceOnUse" x="${n6(b.x)}" y="${n6(b.y)}" width="${n6(b.w)}" height="${n6(b.h)}"><g transform="matrix(${n6(sx)} 0 0 ${n6(sy)} ${n6(x - b.x)} ${n6(y - b.y)})">${img}</g></pattern>`);
+      return `${key}="url(#${id})"${op}`;
+    }
     const stops = p.stops.map((s) => `<stop offset="${n6(s.offset)}" stop-color="${s.color}"${s.alpha < 1 ? ` stop-opacity="${n6(s.alpha)}"` : ''}/>`).join('');
     if (p.type === 'linear') this.defs.push(`<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${n6(p.x1)}" y1="${n6(p.y1)}" x2="${n6(p.x2)}" y2="${n6(p.y2)}">${stops}</linearGradient>`);
     else this.defs.push(`<radialGradient id="${id}" gradientUnits="userSpaceOnUse" cx="${n6(p.cx)}" cy="${n6(p.cy)}" r="${n6(p.r)}" fx="${n6(p.fx)}" fy="${n6(p.fy)}">${stops}</radialGradient>`);
-    return `${key}="url(#${id})"`;
+    return `${key}="url(#${id})"${op}`;
   }
 
   private style(s: Style, shape: boolean, forceEvenOdd = false): string {
@@ -45,7 +75,7 @@ class Writer {
         // Markers: one <marker> per shape and color, in stroke-width units like Inkscape's.
         for (const [k, at] of [[s.markerStart, 'start'], [s.markerMid, 'mid'], [s.markerEnd, 'end']] as const) {
           if (!k) continue;
-          const col = s.stroke.type === 'solid' ? s.stroke.color : s.stroke.stops[0].color;
+          const col = paintColor(s.stroke);
           const sc = s.markerScale ?? 1, mid = `vfm-${k}-${col.slice(1)}-${String(sc).replace('.', '_')}${at === 'start' ? '-s' : ''}`;
           if (!this.defs.some((d) => d.includes(`id="${mid}"`))) this.defs.push(`<marker id="${mid}" markerUnits="strokeWidth" orient="${at === 'start' ? 'auto-start-reverse' : 'auto'}" markerWidth="${n6(8 * sc)}" markerHeight="${n6(8 * sc)}" viewBox="-4 -4 8 8" refX="0" refY="0" style="overflow:visible"><path d="${markerD(k)}" transform="scale(${n6(sc)})" fill="${col}"/></marker>`);
           a.push(`marker-${at}="url(#${mid})"`);
@@ -70,6 +100,7 @@ class Writer {
   }
 
   node(id: string, m?: Mat): string {
+    this.cur = localBounds(this.store, id);
     const n = this.store.get(id);
     if (!n) return '';
     const tm = matrixToSVG(m ?? transformToMatrix(n.transform));

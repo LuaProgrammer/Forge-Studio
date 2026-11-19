@@ -95,6 +95,8 @@ export class Editor {
   currentStyle: Style = defaultStyle({ fill: solid('#ffffff'), stroke: solid('#000000'), strokeWidth: 1 });
   /** Which of Fill/Stroke the swatches and color panels edit (Illustrator's front swatch). */
   paintTarget: 'fill' | 'stroke' = 'fill';
+  /** The gradient stop being edited: shared by the color selector's stop list and the gradient handles on the canvas. */
+  gradStop = 0;
   options: ToolOptions = { pencilSmooth: 50, polygonSides: 6, starPoints: 5, starRatio: 0.5, roundRadius: 12, spiralTurns: 3, spiralDecay: 80, eraserSize: 12, arcConcave: false, arcClosed: false, nudge: 2,
     bucketThreshold: 15, bucketGrow: 0, bucketGaps: 0,
     tweakMode: 'move', tweakWidth: 40, tweakForce: 30,

@@ -1,4 +1,5 @@
 // Object › Arrange… (Inkscape): Grid or Circle, shown live on the canvas; OK keeps it, Cancel puts things back.
+import { NumberBox } from './components/numbox';
 import type { Editor } from '../core/editor';
 import { arrangeCircle, arrangeGrid, type CircleArrange, type GridArrange } from '../core/arrange';
 import { selectionBounds } from '../core/geometry/compute';
@@ -6,7 +7,6 @@ import { topLevelSelection } from '../core/commands';
 import { modal } from './dialogs';
 import { h, svgIcon } from './dom';
 import { ICONS } from './icons';
-import { evalMath } from './mathfield';
 
 let lastGrid: GridArrange | null = null, lastCircle: Omit<CircleArrange, 'cx' | 'cy'> | null = null, lastTab: 'grid' | 'circle' = 'grid';
 
@@ -21,10 +21,8 @@ export function arrangeDialog(ed: Editor) {
   let tab = lastTab, kept = false;
   const apply = () => { s.revert(); if (tab === 'grid') arrangeGrid(s, g, false); else arrangeCircle(s, c, false); ed.requestRender(); };
   const num = (label: string, get: () => number, set: (v: number) => void, unit = '') => {
-    const i = h('input', { type: 'number', value: String(get()), class: 'ar-num' });
-    i.onkeydown = (e) => e.stopPropagation();
-    i.onchange = () => { const v = evalMath(i.value); if (v !== null) { set(v); draw(); apply(); } };
-    return h('label', { class: 'ar-f' }, h('span', {}, label), i, unit ? h('span', { class: 'pv' }, unit) : null);
+    const nb = new NumberBox({ label, get, set: (v, f) => { if (f) { set(v); draw(); apply(); } }, suffix: unit ? (unit === '°' ? '°' : ` ${unit}`) : '', cls: 'ar-num', live: false, prop: unit === '°' ? 'rotation' : null });
+    return nb.el;
   };
   const body = h('div', { class: 'ar' });
   const draw = () => {

@@ -1,6 +1,9 @@
+import { NumberBox } from './components/numbox';
+import { Slider } from './components/slider';
+import { ColorInput } from './components/colorinput';
+import { colorHost } from './components/painthost';
 import { h, svgIcon } from './dom';
 import { ICONS } from './icons';
-import { evalMath } from './mathfield';
 import { modal } from './dialogs';
 import { comboOf, keysFor, type Keymap } from './keymap';
 import { LAYERS_PANEL_DEFAULT, SWATCH_DEFAULTS, PREFS, layersPanelPrefs, setPrefs, type LayersPanelPrefs } from './prefs';
@@ -68,21 +71,14 @@ function filesPane(): HTMLElement[] {
     h('p', { class: 'hint' }, 'Save As, Open and Export start here (a document that has been saved exports next to itself). In a browser the folder is remembered until you close the page.'),
     h('div', { class: 'prow' }, h('label', {}, 'Default template'), h('span', { class: 'pf-path' }, PREFS.template ? 'Yours (File › Template)' : 'Empty document')),
     h('label', { class: 'check' }, st, h('span', {}, 'Show the Start screen when the app opens')),
-    rowSlider('Snapshots kept', 1, 12, 1, () => PREFS.snapshots ?? 6, (v) => setPrefs({ snapshots: v }), (v) => `${v} per document`),
+    rowSlider('Snapshots kept', 1, 12, 1, () => PREFS.snapshots ?? 6, (v) => setPrefs({ snapshots: v }), { suffix: ' per doc' }),
   ];
 }
 
-/** A preference slider. With `def`, a reset button puts the default back (double-clicking the slider does too). */
-function rowSlider(label: string, min: number, max: number, step: number, get: () => number, set: (v: number) => void, fmt: (v: number) => string, def?: number) {
-  const r = h('input', { type: 'range', min: String(min), max: String(max), step: String(step), value: String(get()) });
-  const out = h('span', { class: 'pv' }, fmt(get()));
-  const put = (v: number) => { r.value = String(v); set(v); out.textContent = fmt(v); mark(); };
-  r.oninput = () => put(+r.value);
-  r.ondblclick = () => put(def ?? 0);
-  const reset = def === undefined ? null : h('button', { class: 'icon-btn small pf-reset', title: `Reset to default (${fmt(def)})`, onclick: () => put(def) }, svgIcon(ICONS.undo, 13));
-  const mark = () => { if (reset) reset.disabled = +r.value === def; };
-  mark();
-  return h('div', { class: `prow${reset ? ' resettable' : ''}` }, h('label', {}, label), r, out, reset);
+/** A preference slider (the Slider component). With `def`, right-click puts the default back. */
+function rowSlider(label: string, min: number, max: number, step: number, get: () => number, set: (v: number) => void, d: { scale?: number; suffix?: string; decimals?: number } = {}, def?: number) {
+  const sl = new Slider({ label, min, max, step, get, set: (v) => set(v), def: def ?? get(), hardMax: max, scale: d.scale, suffix: d.suffix, decimals: d.decimals, prop: null, title: def !== undefined ? `${label} — right-click for the default` : label });
+  return h('div', { class: `prow pslider${def !== undefined ? ' resettable' : ''}` }, sl.el);
 }
 
 function interfacePane(): HTMLElement[] {
@@ -109,15 +105,14 @@ function interfacePane(): HTMLElement[] {
     const name = h('input', { type: 'text', value: cur.name });
     name.oninput = () => { cur.name = name.value || 'Custom'; save(); };
     name.onkeydown = (e) => e.stopPropagation();
-    const accent = h('input', { type: 'color', value: cur.accent ?? '#2d8ceb' });
-    accent.oninput = () => { cur.accent = accent.value; save(); };
+    const accent = new ColorInput({ host: colorHost('Accent', () => ({ color: cur.accent ?? '#2d8ceb', alpha: 1 }), (c) => { cur.accent = c; save(); }), noOpacity: true }).el;
     const light = h('input', { type: 'checkbox' }); light.checked = !!cur.light;
     light.onchange = () => { cur.light = light.checked; save(); };
     edWrap.replaceChildren(h('h4', {}, t ? 'Edit theme' : 'New theme'),
       h('div', { class: 'prow' }, h('label', {}, 'Name'), name),
-      rowSlider('Tint hue', 0, 360, 1, () => cur.hue ?? 0, (v) => { cur.hue = v; save(); }, (v) => `${Math.round(v)}°`),
-      rowSlider('Tint strength', 0, 0.5, 0.01, () => cur.sat ?? 0, (v) => { cur.sat = v; save(); }, (v) => `${Math.round(v * 200)}%`),
-      rowSlider('Lightness', -0.2, 0.2, 0.005, () => cur.lift ?? 0, (v) => { cur.lift = v; save(); }, (v) => (v > 0 ? '+' : '') + Math.round(v * 500)),
+      rowSlider('Tint hue', 0, 360, 1, () => cur.hue ?? 0, (v) => { cur.hue = v; save(); }, { suffix: '°' }),
+      rowSlider('Tint strength', 0, 0.5, 0.01, () => cur.sat ?? 0, (v) => { cur.sat = v; save(); }, { scale: 200, suffix: '%' }),
+      rowSlider('Lightness', -0.2, 0.2, 0.005, () => cur.lift ?? 0, (v) => { cur.lift = v; save(); }, { scale: 500 }),
       h('div', { class: 'prow' }, h('label', {}, 'Accent'), accent),
       h('label', { class: 'check' }, light, h('span', {}, 'Light theme (dark text on light panels)')),
       h('div', { class: 'row end' },
@@ -130,11 +125,11 @@ function interfacePane(): HTMLElement[] {
   pb.onchange = () => setPrefs({ pasteboardMatchesUI: pb.checked });
   return [
     h('h3', {}, 'Theme'), grid, edWrap,
-    rowSlider('Brightness', -1, 1, 0.01, () => PREFS.uiBrightness, (v) => setPrefs({ uiBrightness: Math.abs(v) < 0.02 ? 0 : v }), (v) => (Math.abs(v) < 0.02 ? 'default' : (v > 0 ? '+' : '') + Math.round(v * 100))),
-    rowSlider('Corner radius', 0, 8, 0.5, () => PREFS.uiRadius, (v) => setPrefs({ uiRadius: v }), (v) => (v === 0 ? 'square' : `${v} px`)),
-    rowSlider('Commands bar size', 0.8, 1.6, 0.05, () => PREFS.barSizes?.commands ?? 1, (v) => { setPrefs({ barSizes: { ...PREFS.barSizes, commands: v } }); window.dispatchEvent(new Event('vf-bar-sizes')); }, (v) => `${Math.round(v * 100)}%`),
-    rowSlider('Tool controls bar size', 0.8, 1.6, 0.05, () => PREFS.barSizes?.control ?? 1, (v) => { setPrefs({ barSizes: { ...PREFS.barSizes, control: v } }); window.dispatchEvent(new Event('vf-bar-sizes')); }, (v) => `${Math.round(v * 100)}%`),
-    rowSlider('Interface scale', 0.8, 1.5, 0.05, () => PREFS.uiScale ?? 1, (v) => { setPrefs({ uiScale: v }); applyUIScale(); }, (v) => `${Math.round(v * 100)}%`),
+    rowSlider('Brightness', -1, 1, 0.01, () => PREFS.uiBrightness, (v) => setPrefs({ uiBrightness: Math.abs(v) < 0.02 ? 0 : v }), { scale: 100 }, 0),
+    rowSlider('Corner radius', 0, 8, 0.5, () => PREFS.uiRadius, (v) => setPrefs({ uiRadius: v }), { suffix: ' px', decimals: 1 }),
+    rowSlider('Commands bar size', 0.8, 1.6, 0.05, () => PREFS.barSizes?.commands ?? 1, (v) => { setPrefs({ barSizes: { ...PREFS.barSizes, commands: v } }); window.dispatchEvent(new Event('vf-bar-sizes')); }, { scale: 100, suffix: '%' }),
+    rowSlider('Tool controls bar size', 0.8, 1.6, 0.05, () => PREFS.barSizes?.control ?? 1, (v) => { setPrefs({ barSizes: { ...PREFS.barSizes, control: v } }); window.dispatchEvent(new Event('vf-bar-sizes')); }, { scale: 100, suffix: '%' }),
+    rowSlider('Interface scale', 0.8, 1.5, 0.05, () => PREFS.uiScale ?? 1, (v) => { setPrefs({ uiScale: v }); applyUIScale(); }, { scale: 100, suffix: '%' }),
     h('label', { class: 'check' }, pb, h('span', {}, 'Canvas around the artboard matches the interface brightness (Illustrator)')),
     ...layersPanelPane(),
     ...swatchBarPane(),
@@ -144,13 +139,13 @@ function interfacePane(): HTMLElement[] {
 function layersPanelPane(): HTMLElement[] {
   // Only values that differ from the default are stored, so a later change of a default still reaches everyone.
   const set = (k: keyof LayersPanelPrefs) => (v: number) => { const p: Partial<LayersPanelPrefs> = { ...(PREFS.layersPanel ?? {}) }; if (v === LAYERS_PANEL_DEFAULT[k]) delete p[k]; else p[k] = v; setPrefs({ layersPanel: Object.keys(p).length ? p : undefined }); };
-  const px = (v: number) => `${v} px`;
+  const PX = { suffix: ' px' };
   const all = h('button', { class: 'btn small', onclick: () => { setPrefs({ layersPanel: undefined }); rows.replaceChildren(...sliders()); } }, 'Reset all');
   const sliders = () => [
-    rowSlider('Thumbnail size', 14, 48, 1, () => layersPanelPrefs().thumb, set('thumb'), px, LAYERS_PANEL_DEFAULT.thumb),
-    rowSlider('Object row height', 18, 56, 1, () => layersPanelPrefs().objectRow, set('objectRow'), px, LAYERS_PANEL_DEFAULT.objectRow),
-    rowSlider('Layer row height', 18, 56, 1, () => layersPanelPrefs().layerRow, set('layerRow'), px, LAYERS_PANEL_DEFAULT.layerRow),
-    rowSlider('Tag bar width', 1, 16, 1, () => layersPanelPrefs().tagWidth, set('tagWidth'), px, LAYERS_PANEL_DEFAULT.tagWidth),
+    rowSlider('Thumbnail size', 14, 48, 1, () => layersPanelPrefs().thumb, set('thumb'), PX, LAYERS_PANEL_DEFAULT.thumb),
+    rowSlider('Object row height', 18, 56, 1, () => layersPanelPrefs().objectRow, set('objectRow'), PX, LAYERS_PANEL_DEFAULT.objectRow),
+    rowSlider('Layer row height', 18, 56, 1, () => layersPanelPrefs().layerRow, set('layerRow'), PX, LAYERS_PANEL_DEFAULT.layerRow),
+    rowSlider('Tag bar width', 1, 16, 1, () => layersPanelPrefs().tagWidth, set('tagWidth'), PX, LAYERS_PANEL_DEFAULT.tagWidth),
   ];
   const rows = h('div', { class: 'prefs-sec' }, ...sliders());
   return [h('h3', {}, 'Layers panel'), rows, h('div', { class: 'row end' }, all)];
@@ -158,8 +153,8 @@ function layersPanelPane(): HTMLElement[] {
 
 function swatchBarPane(): HTMLElement[] {
   const sliders = () => [
-    rowSlider('Padding between swatches', 0, 8, 1, () => PREFS.swatchGap ?? SWATCH_DEFAULTS.gap, (v) => setPrefs({ swatchGap: v === SWATCH_DEFAULTS.gap ? undefined : v }), (v) => `${v} px`, SWATCH_DEFAULTS.gap),
-    rowSlider('Pinned swatch size', 100, 200, 5, () => PREFS.swatchPinScale ?? SWATCH_DEFAULTS.pinScale, (v) => setPrefs({ swatchPinScale: v === SWATCH_DEFAULTS.pinScale ? undefined : v }), (v) => `${v} %`, SWATCH_DEFAULTS.pinScale),
+    rowSlider('Padding between swatches', 0, 8, 1, () => PREFS.swatchGap ?? SWATCH_DEFAULTS.gap, (v) => setPrefs({ swatchGap: v === SWATCH_DEFAULTS.gap ? undefined : v }), { suffix: ' px' }, SWATCH_DEFAULTS.gap),
+    rowSlider('Pinned swatch size', 100, 200, 5, () => PREFS.swatchPinScale ?? SWATCH_DEFAULTS.pinScale, (v) => setPrefs({ swatchPinScale: v === SWATCH_DEFAULTS.pinScale ? undefined : v }), { suffix: '%' }, SWATCH_DEFAULTS.pinScale),
   ];
   const rows = h('div', { class: 'prefs-sec' }, ...sliders());
   const all = h('button', { class: 'btn small', onclick: () => { setPrefs({ swatchGap: undefined, swatchPinScale: undefined }); rows.replaceChildren(...sliders()); } }, 'Reset all');
@@ -210,9 +205,7 @@ function keyboardPane(keys: Keymap, onChange: () => void): HTMLElement[] {
 }
 
 function editingPane(onChange: () => void): HTMLElement[] {
-  const nudge = h('input', { type: 'number', min: '0.1', step: '0.5', value: String(PREFS.nudge) });
-  nudge.onkeydown = (e) => e.stopPropagation();
-  nudge.onchange = () => { setPrefs({ nudge: Math.max(0.1, (evalMath(nudge.value) ?? 0) || 2) }); onChange(); };
+  const nudge = new NumberBox({ title: 'Nudge distance (arrow keys)', get: () => PREFS.nudge, set: (v, f) => { if (!f) return; setPrefs({ nudge: Math.max(0.1, v || 2) }); onChange(); }, min: 0.1, step: 0.5, suffix: ' px', prop: null, live: false, width: 90 }).el;
   const cv = () => ({ handleSize: 1, centerSize: 1, cue: 'box' as const, ...(PREFS.canvas ?? {}) });
   const setCv = (p: Partial<NonNullable<typeof PREFS.canvas>>) => { setPrefs({ canvas: { ...cv(), ...p } }); onChange(); };
   const cue = h('select', {}, h('option', { value: 'box' }, 'Dashed box (Inkscape)'), h('option', { value: 'outline' }, 'Object outline'), h('option', { value: 'both' }, 'Both'));
@@ -223,7 +216,7 @@ function editingPane(onChange: () => void): HTMLElement[] {
     h('div', { class: 'prow' }, h('label', {}, 'Arrow keys move by'), nudge, h('span', { class: 'pv' }, 'px (Shift ×10, Alt: 1 screen pixel)')),
     h('h3', {}, 'Selection'),
     h('div', { class: 'prow' }, h('label', {}, 'Selected objects show'), cue),
-    rowSlider('Handle size', 0.6, 2.5, 0.1, () => cv().handleSize, (v) => setCv({ handleSize: v }), (v) => `${Math.round(v * 100)}%`),
-    rowSlider('Rotation center size', 0.6, 2.5, 0.1, () => cv().centerSize, (v) => setCv({ centerSize: v }), (v) => `${Math.round(v * 100)}%`),
+    rowSlider('Handle size', 0.6, 2.5, 0.1, () => cv().handleSize, (v) => setCv({ handleSize: v }), { scale: 100, suffix: '%' }),
+    rowSlider('Rotation center size', 0.6, 2.5, 0.1, () => cv().centerSize, (v) => setCv({ centerSize: v }), { scale: 100, suffix: '%' }),
   ];
 }

@@ -15,10 +15,10 @@ const W = (f, ...a) => page.evaluate(f, ...a);
 const pad = await W(() => { const c = getComputedStyle(document.querySelector('.statusbar')); return [c.paddingTop, c.paddingBottom, c.paddingLeft, c.paddingRight].join(); });
 check('Padding 2px top/bottom, 4px left/right', pad === '2px,2px,4px,4px', pad);
 const order = await W(() => [...document.querySelector('.statusbar').children].slice(0, 4).map((e) => e.className + (e.tagName === 'SELECT' ? '#sel' : '')).join('|'));
-check('First: zoom, rotation, artboard, color channel', /zoom-box\|.*sb-rot.*\|sb-art\|field/.test(order), order);
+check('First: zoom, rotation, artboard, color channel', /zoom-box.*\|.*sb-rot.*\|sb-art\|.*sb-mode/.test(order), order);
 // Rotation
 await page.click('.sb-rot', { clickCount: 3 }); await page.keyboard.type('30'); await page.keyboard.press('Enter'); await wait(200);
-const rot = await W(() => ({ t: document.querySelector('canvas.vf-canvas').style.transform, v: document.querySelector('.sb-rot').value }));
+const rot = await W(() => ({ t: document.querySelector('canvas.vf-canvas').style.transform, v: document.querySelector('.sb-rot input').value }));
 check('Rotation turns the canvas', rot.t.includes('30deg') && rot.v === '30°', JSON.stringify(rot));
 // Pointer maps back: clicking the canvas center still hits world center
 const c = await (await page.$('canvas.vf-canvas')).boundingBox();
@@ -28,12 +28,12 @@ await page.click('.sb-rot', { button: 'right' }); await wait(100);
 check('Right-click resets rotation', (await W(() => document.querySelector('canvas.vf-canvas').style.transform)) === '');
 // Snapping: wheel over the box steps 15°, Ctrl+Shift+wheel on the canvas too
 await page.hover('.sb-rot'); await page.mouse.wheel({ deltaY: -100 }); await wait(100); await page.mouse.wheel({ deltaY: -100 }); await wait(100);
-check('Wheel over the rotation box turns in 15° steps', (await W(() => document.querySelector('.sb-rot').value)) === '30°', await W(() => document.querySelector('.sb-rot').value));
+check('Wheel over the rotation box turns in 15° steps', (await W(() => document.querySelector('.sb-rot input').value)) === '30°', await W(() => document.querySelector('.sb-rot input').value));
 await W(() => document.querySelector('canvas.vf-canvas').dispatchEvent(new WheelEvent('wheel', { deltaY: 100, ctrlKey: true, shiftKey: true, clientX: 600, clientY: 400, bubbles: true, cancelable: true }))); await wait(150);
-check('Ctrl+Shift+wheel on the canvas snaps the view by 15°', (await W(() => document.querySelector('.sb-rot').value)) === '45°', await W(() => document.querySelector('.sb-rot').value));
+check('Ctrl+Shift+wheel on the canvas snaps the view by 15°', (await W(() => document.querySelector('.sb-rot input').value)) === '45°', await W(() => document.querySelector('.sb-rot input').value));
 const bx = await (await page.$('.sb-rot')).boundingBox();
 await page.mouse.move(bx.x + 20, bx.y + 8); await page.mouse.down(); await page.mouse.move(bx.x + 60, bx.y + 8, { steps: 6 }); await page.mouse.up(); await wait(100);
-const dragged = await W(() => parseFloat(document.querySelector('.sb-rot').value));
+const dragged = await W(() => parseFloat(document.querySelector('.sb-rot input').value));
 check('Dragging the box snaps to 15° steps', dragged % 15 === 0 && dragged !== 45, String(dragged));
 await page.click('.sb-rot', { button: 'right' }); await wait(100);
 // Color channel

@@ -2,11 +2,13 @@
 // along the top, big preset cards on a checkered board, and Preset Details on the right — name (save as a preset),
 // width and height with their unit beside the number, orientation, bleed, background, and Advanced Options (color
 // mode, raster resolution, preview mode, seamless texture). Document Setup is the same window with Apply.
+import { NumberBox } from './components/numbox';
+import { openColorPopup } from './components/colorpopup';
+import { colorHost } from './components/painthost';
 import { fromUnit, toUnit, UNIT_LIST, type Unit } from '../core/units';
 import { askText, modal, type DocSpec } from './dialogs';
 import { h, svgIcon } from './dom';
 import { ICONS } from './icons';
-import { evalMath } from './mathfield';
 import { PREFS, setPrefs } from './prefs';
 
 interface Preset { name: string; w: number; h: number; unit?: Unit; seamless?: boolean; template?: boolean; mine?: boolean }
@@ -102,12 +104,8 @@ export function documentDialog(mode: 'new' | 'setup', spec: DocSpecX, done: (s: 
   };
 
   /** A number with its unit written beside it, inside the box. */
-  const numBox = (get: () => number, set: (v: number) => void, u: () => string, o: { min?: number; title?: string } = {}) => {
-    const inp = h('input', { type: 'number', value: String(r3(get())), step: '1', title: o.title ?? '' });
-    inp.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') { inp.blur(); } };
-    inp.onchange = () => { const v = evalMath(inp.value); if (v !== null) set(Math.max(o.min ?? -Infinity, v)); paintSide(); };
-    return h('label', { class: 'ndx-num' }, inp, h('span', {}, u()));
-  };
+  const numBox = (get: () => number, set: (v: number) => void, u: () => string, o: { min?: number; title?: string } = {}) =>
+    new NumberBox({ get: () => r3(get()), set: (v, f) => { if (f) { set(Math.max(o.min ?? -Infinity, v)); paintSide(); } }, min: o.min, suffix: ` ${u()}`, title: o.title, cls: 'ndx-num', live: false, decimals: 3, prop: null }).el;
   const sel = <T extends string>(opts: [T, string][], get: () => T, set: (v: T) => void) => {
     const s = h('select', {}, ...opts.map(([v, l]) => h('option', { value: v }, l)));
     s.value = get();
@@ -138,10 +136,7 @@ export function documentDialog(mode: 'new' | 'setup', spec: DocSpecX, done: (s: 
     }, () => unit));
     const link = h('button', { class: `icon-btn ndx-link${linked ? ' active' : ''}`, title: 'Same bleed on all sides', onclick: () => { linked = !linked; paintSide(); } }, svgIcon(ICONS[linked ? 'link' : 'unlink'], 14));
     const bgMode: 'none' | 'white' | 'color' = st.background.alpha <= 0 ? 'none' : st.background.color.toLowerCase() === '#ffffff' ? 'white' : 'color';
-    const col = h('input', { type: 'color', value: st.background.color, class: 'ndx-col', title: 'Background color' });
-    col.oninput = () => { st.background = { color: col.value, alpha: 1 }; };
-    col.onchange = () => paintSide();
-    const swatch = h('button', { class: 'ndx-sw', title: 'Background color', onclick: () => col.click() }, h('i', { style: { background: st.background.alpha > 0 ? st.background.color : '' } }));
+    const swatch: HTMLButtonElement = h('button', { class: 'ndx-sw', title: 'Background color', onclick: () => openColorPopup(swatch, colorHost('Background', () => st.background, (color, alpha, f) => { st.background = { color, alpha: alpha || 1 }; if (f) paintSide(); else (swatch.firstElementChild as HTMLElement).style.background = color; })) }, h('i', { style: { background: st.background.alpha > 0 ? st.background.color : '' } }));
     const advHead = h('button', { class: `ndx-adv${adv ? ' open' : ''}`, onclick: () => { adv = !adv; setPrefs({ docAdvanced: adv }); paintSide(); } }, svgIcon(ICONS.caret, 9), 'Advanced Options');
     side.replaceChildren(
       h('div', { class: 'ndx-h' }, 'PRESET DETAILS'),
@@ -154,7 +149,7 @@ export function documentDialog(mode: 'new' | 'setup', spec: DocSpecX, done: (s: 
       lab('Background Contents'),
       h('div', { class: 'ndx-two ndx-bgrow' }, sel([['none', 'Transparent'], ['white', 'White'], ['color', 'Color']], () => bgMode, (v) => {
         st.background = v === 'none' ? { color: st.background.color, alpha: 0 } : v === 'white' ? { color: '#ffffff', alpha: 1 } : { color: st.background.color.toLowerCase() === '#ffffff' ? '#808080' : st.background.color, alpha: 1 };
-      }), swatch, col),
+      }), swatch),
       advHead,
       ...(adv ? [
         lab('Color Mode'), sel([['rgb', 'RGB Color'], ['cmyk', 'CMYK Color']], () => st.colorMode!, (v) => { st.colorMode = v; }),

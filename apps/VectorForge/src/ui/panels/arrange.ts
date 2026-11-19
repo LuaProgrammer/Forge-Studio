@@ -32,10 +32,11 @@ export class StrokePanel extends Panel {
       const inp = h('input', { type: 'number', min: '0', step: '1', placeholder: k ? 'gap' : 'dash', value: dash[idx] !== undefined ? String(dash[idx]) : '' });
       inp.onkeydown = (e) => e.stopPropagation();
       inp.onchange = () => {
-        const vals = Array.from(inp.parentElement!.querySelectorAll('input')).map((x) => (x as HTMLInputElement).value).map((v) => parseFloat(v)).filter((v) => !Number.isNaN(v) && v >= 0);
+        const vals = Array.from(inp.closest('.dash-grid')!.querySelectorAll('input')).map((x) => (x as HTMLInputElement).value).map((v) => parseFloat(v)).filter((v) => !Number.isNaN(v) && v >= 0);
         set({ dash: vals.length % 2 ? [...vals, ...vals] : vals }, true, 'Dashes');
       };
-      dashFields.push(inp);
+      inp.classList.add('nb-in');
+      dashFields.push(h('div', { class: 'nb no-lab', title: k ? 'Gap length' : 'Dash length' }, inp));
     }
     this.el.append(
       this.row(this.num('Weight', () => st().strokeWidth, (v, f) => set({ strokeWidth: Math.max(0, v) }, f, 'Stroke weight'), { min: 0, step: 0.5, suffix: 'px' })),

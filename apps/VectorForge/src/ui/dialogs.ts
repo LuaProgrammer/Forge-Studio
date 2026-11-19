@@ -1,3 +1,7 @@
+import { ColorInput } from './components/colorinput';
+import { NumberBox } from './components/numbox';
+import { Slider } from './components/slider';
+import { colorHost } from './components/painthost';
 import { allCornerStyles, cornerName } from '../core/geometry/corners';
 import type { CornerStyle } from '../core/model/types';
 import type { Editor } from '../core/editor';
@@ -5,10 +9,9 @@ import { localBounds } from '../core/geometry/compute';
 import { deleteProject, listProjects, type ProjectEntry } from '../io/project';
 import { h, svgIcon, toast } from './dom';
 import { ICONS } from './icons';
-import { evalMath } from './mathfield';
 import { type Unit } from '../core/units';
 /** A number field's value, math included. */
-const nv = (i: HTMLInputElement) => evalMath(i.value) ?? NaN;
+const nv = (f: { val: () => number }) => f.val();
 import { keysFor, type Keymap } from './keymap';
 import { PREFS, setPrefs } from './prefs';
 
@@ -99,7 +102,8 @@ export async function nineSlicePreview(ed: Editor, id: string) {
   srcC.style.width = `${srcC.width / SCALE}px`;
   const resC = h('canvas', { class: 'ns-res' });
   let rw = Math.round(src.width / SCALE * 1.6), rh = Math.round(src.height / SCALE * 0.7);
-  const fields: Record<string, HTMLInputElement> = {};
+  const fields: Record<string, NumberBox> = {};
+  let wIn: Slider | null = null, hIn: Slider | null = null;
   const info = h('span', { class: 'hint' });
   const toSrc = (v: number) => v * SCALE * fit;
   const lines = () => ({ x1: toSrc(sl.left + padL), x2: srcC.width - toSrc(sl.right + padR), y1: toSrc(sl.top + padT), y2: srcC.height - toSrc(sl.bottom + padB) });
@@ -132,9 +136,9 @@ export async function nineSlicePreview(ed: Editor, id: string) {
     }
     // Resize grip at the bottom right corner.
     ctx.fillStyle = '#4c8dff'; ctx.fillRect(o + W - 3 * SCALE, o + H - 3 * SCALE, 7 * SCALE, 7 * SCALE);
-    for (const k of ['left', 'top', 'right', 'bottom'] as const) if (fields[k] && document.activeElement !== fields[k]) fields[k].value = String(sl[k]);
+    for (const k of ['left', 'top', 'right', 'bottom'] as const) fields[k]?.sync();
     info.textContent = `${rw} × ${rh} px`;
-    wIn.value = String(rw); hIn.value = String(rh);
+    wIn?.sync(); hIn?.sync();
   };
   // Drag the limits on the source.
   srcC.onpointerdown = (e) => {
@@ -168,19 +172,16 @@ export async function nineSlicePreview(ed: Editor, id: string) {
     resC.onpointerup = () => { resC.onpointermove = resC.onpointerup = null; };
   };
   resC.style.cursor = 'nwse-resize';
-  const wIn = h('input', { type: 'range', min: '1', max: '1200', step: '1' }), hIn = h('input', { type: 'range', min: '1', max: '900', step: '1' });
-  wIn.oninput = () => { rw = +wIn.value; draw(); }; hIn.oninput = () => { rh = +hIn.value; draw(); };
+  wIn = new Slider({ label: 'Width', min: 1, max: 1200, hardMax: 1200, suffix: ' px', prop: 'w', get: () => rw, set: (v) => { rw = Math.round(v); draw(); } });
+  hIn = new Slider({ label: 'Height', min: 1, max: 900, hardMax: 900, suffix: ' px', prop: 'h', get: () => rh, set: (v) => { rh = Math.round(v); draw(); } });
   const inset = (k: 'left' | 'top' | 'right' | 'bottom', label: string) => {
-    const f = h('input', { type: 'number', value: String(sl[k]), class: 'ns-num' });
-    f.onkeydown = (e) => e.stopPropagation();
-    f.onchange = () => { const v = evalMath(f.value); if (v !== null) { sl[k] = v; draw(); } };
+    const f = new NumberBox({ label, title: `${label === 'L' ? 'Left' : label === 'T' ? 'Top' : label === 'R' ? 'Right' : 'Bottom'} inset (px)`, get: () => sl[k], set: (v) => { sl[k] = v; draw(); }, cls: 'ns-num', prop: null, width: 64 });
     fields[k] = f;
-    return h('label', { class: 'ns-in' }, h('span', {}, label), f);
+    return f.el;
   };
   const bgBtns = h('div', { class: 'seg' });
-  const col = h('input', { type: 'color', value: bg.color, class: 'ns-col' });
-  const paintBtns = () => bgBtns.replaceChildren(...(['checker', 'none', 'color'] as const).map((m) => h('button', { class: `btn small${bg.mode === m ? ' active' : ''}`, onclick: () => { bg = { ...bg, mode: m }; setPrefs({ sliceBg: bg }); paintBtns(); draw(); if (m === 'color') col.click(); } }, { checker: 'Checkered', none: 'None', color: 'Color' }[m])), col);
-  col.oninput = () => { bg = { mode: 'color', color: col.value }; setPrefs({ sliceBg: bg }); paintBtns(); draw(); };
+  const col = new ColorInput({ host: colorHost('Preview background', () => ({ color: bg.color, alpha: 1 }), (c) => { bg = { mode: 'color', color: c }; setPrefs({ sliceBg: bg }); paintBtns(); draw(); }), noOpacity: true, cls: 'ns-col' });
+  const paintBtns = () => { bgBtns.replaceChildren(...(['checker', 'none', 'color'] as const).map((m) => h('button', { class: `btn small${bg.mode === m ? ' active' : ''}`, onclick: () => { bg = { ...bg, mode: m }; setPrefs({ sliceBg: bg }); paintBtns(); draw(); if (m === 'color') col.open(); } }, { checker: 'Checkered', none: 'None', color: 'Color' }[m])), col.el); col.sync(); };
   paintBtns();
   draw();
   const close = modal(`9-Slice — ${n.name}`, h('div', { class: 'slice-preview' },
@@ -188,7 +189,7 @@ export async function nineSlicePreview(ed: Editor, id: string) {
       h('div', { class: 'ns-col1' }, h('div', { class: 'ns-cap' }, 'Source — drag the center limits'), srcC,
         h('div', { class: 'ns-insets' }, inset('left', 'L'), inset('top', 'T'), inset('right', 'R'), inset('bottom', 'B'))),
       h('div', { class: 'ns-col2' }, h('div', { class: 'ns-cap' }, 'Stretched — drag the corner'), h('div', { class: 'ns-resbox' }, resC))),
-    h('div', { class: 'slider-row' }, h('label', {}, 'Width'), wIn, h('label', {}, 'Height'), hIn, info),
+    h('div', { class: 'row ns-size' }, wIn!.el, hIn!.el, info),
     h('div', { class: 'row' }, h('span', { class: 'ns-cap' }, 'Background'), bgBtns, h('span', { style: { flex: '1' } }),
       h('button', { class: 'btn', title: 'Copy the Roblox ScaleType and SliceCenter for an ImageLabel', onclick: async () => {
         clampSl();
@@ -232,36 +233,38 @@ export function shortcutsDialog(keys: Keymap) {
 }
 
 function field(label: string, value: string | number, opts: Record<string, string> = {}) {
-  const inp = h('input', { type: 'number', value: String(value), step: 'any', ...opts });
-  inp.onkeydown = (e) => e.stopPropagation();
-  return { inp, row: h('div', { class: 'prow' }, h('label', {}, label), inp) };
+  let v = Number(value);
+  const nb = new NumberBox({ title: label, get: () => v, set: (x) => { v = x; }, step: opts.step && opts.step !== 'any' ? +opts.step : 1, min: opts.min !== undefined ? +opts.min : undefined, max: opts.max !== undefined ? +opts.max : undefined, suffix: label.includes('°') || /angle/i.test(label) ? '°' : '', prop: /angle|rotat/i.test(label) ? 'rotation' : null, decimals: 3 });
+  // Enter in the box applies its expression first, so the dialog's own Enter (OK) reads the new value.
+  nb.input.addEventListener('keydown', (e) => { if (e.key === 'Enter') nb.input.dispatchEvent(new Event('change')); }, true);
+  return { inp: nb.input, val: () => v, row: h('div', { class: 'prow' }, h('label', {}, label), nb.el) };
 }
 
 /** Illustrator-style numeric transform (Alt+click with Rotate/Reflect/Scale/Shear): OK or Copy. */
 export function numericTransformDialog(kind: 'rotate' | 'reflect' | 'scale' | 'shear', run: (v: Record<string, number | string>, copy: boolean) => void) {
   const rows: HTMLElement[] = [];
   const get: Record<string, () => number | string> = {};
-  if (kind === 'rotate') { const f = field('Angle (°)', 90); rows.push(f.row); get.angle = () => nv(f.inp); }
+  if (kind === 'rotate') { const f = field('Angle (°)', 90); rows.push(f.row); get.angle = () => nv(f); }
   if (kind === 'scale') {
     const u = field('Uniform (%)', 100), x = field('Horizontal (%)', 100), y = field('Vertical (%)', 100);
     const uni = h('input', { type: 'checkbox' }); uni.checked = true;
     const sync = () => { x.row.style.display = y.row.style.display = uni.checked ? 'none' : ''; u.row.style.display = uni.checked ? '' : 'none'; };
     uni.onchange = sync; sync();
     rows.push(h('label', { class: 'check' }, uni, h('span', {}, 'Uniform')), u.row, x.row, y.row);
-    get.sx = () => (uni.checked ? nv(u.inp) : nv(x.inp)); get.sy = () => (uni.checked ? nv(u.inp) : nv(y.inp));
+    get.sx = () => (uni.checked ? nv(u) : nv(x)); get.sy = () => (uni.checked ? nv(u) : nv(y));
   }
   if (kind === 'reflect') {
     const sel = h('select', {}, h('option', { value: 'h' }, 'Horizontal axis'), h('option', { value: 'v' }, 'Vertical axis'), h('option', { value: 'a' }, 'Angle'));
     const a = field('Angle (°)', 45);
     sel.onchange = () => { a.row.style.display = sel.value === 'a' ? '' : 'none'; }; sel.onchange(new Event('change'));
     rows.push(h('div', { class: 'prow' }, h('label', {}, 'Axis'), sel), a.row);
-    get.axis = () => (sel.value === 'a' ? nv(a.inp) : sel.value);
+    get.axis = () => (sel.value === 'a' ? nv(a) : sel.value);
   }
   if (kind === 'shear') {
     const a = field('Shear angle (°)', 15);
     const sel = h('select', {}, h('option', { value: 'h' }, 'Horizontal'), h('option', { value: 'v' }, 'Vertical'));
     rows.push(a.row, h('div', { class: 'prow' }, h('label', {}, 'Axis'), sel));
-    get.shear = () => nv(a.inp); get.shearAxis = () => sel.value;
+    get.shear = () => nv(a); get.shearAxis = () => sel.value;
   }
   const values = () => Object.fromEntries(Object.entries(get).map(([k, f]) => [k, f()]));
   const close = modal(kind[0].toUpperCase() + kind.slice(1), h('div', { class: 'form' }, ...rows,
@@ -275,14 +278,14 @@ export function cornerDialog(r: number, style: string, apply: (r: number, style:
   const sel = h('select', {}, ...allCornerStyles().map((v) => h('option', { value: v }, cornerName(v))));
   sel.value = style;
   const close = modal('Corners', h('div', { class: 'form' }, h('div', { class: 'prow' }, h('label', {}, 'Corner'), sel), f.row,
-    h('div', { class: 'row end' }, h('button', { class: 'btn primary', onclick: () => { const st = sel.value as CornerStyle; apply(Math.max(0, nv(f.inp) || 0), st); close(); } }, 'OK'))));
+    h('div', { class: 'row end' }, h('button', { class: 'btn primary', onclick: () => { const st = sel.value as CornerStyle; apply(Math.max(0, nv(f) || 0), st); close(); } }, 'OK'))));
   setTimeout(() => f.inp.select(), 30);
 }
 
 /** Click (without dragging) with a shape tool: exact size. */
 export function sizeDialog(title: string, done: (w: number, h: number) => void) {
   const w = field('Width (px)', 100, { min: '0.01' }), hh = field('Height (px)', 100, { min: '0.01' });
-  const ok = () => { done(Math.max(0.01, nv(w.inp) || 100), Math.max(0.01, nv(hh.inp) || 100)); close(); };
+  const ok = () => { done(Math.max(0.01, nv(w) || 100), Math.max(0.01, nv(hh) || 100)); close(); };
   [w.inp, hh.inp].forEach((i) => i.addEventListener('keydown', (e) => { if (e.key === 'Enter') ok(); }));
   const close = modal(title, h('div', { class: 'form' }, w.row, hh.row, h('div', { class: 'row end' }, h('button', { class: 'btn primary', onclick: ok }, 'OK'))));
   setTimeout(() => w.inp.select(), 30);

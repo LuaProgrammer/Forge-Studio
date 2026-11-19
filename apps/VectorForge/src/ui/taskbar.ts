@@ -1,10 +1,11 @@
+import { NumberBox } from './components/numbox';
+import type { PropKey } from './components/props';
 import type { Editor } from '../core/editor';
 import { selectionBounds } from '../core/geometry/compute';
 import { h, svgIcon } from './dom';
 import { ICONS, type IconName } from './icons';
 import type { Keymap } from './keymap';
 import { commandChooser, PROP_ITEMS } from './cmdchooser';
-import { evalMath } from './mathfield';
 import { resizeSelection, selectionSize } from './controlbar';
 import { translateWorld } from '../core/commands';
 import { deg360, fromUnit, toUnit, type Unit } from '../core/units';
@@ -285,11 +286,11 @@ export class TaskBar {
       else { for (const x of sel) s.update(x, { style: { ...s.get(x)!.style, strokeWidth: Math.max(0, v) } }); s.commit('Stroke width'); }
     };
     const short: Record<string, string> = { 'prop:x': 'X', 'prop:y': 'Y', 'prop:w': 'W', 'prop:h': 'H', 'prop:rot': '∠', 'prop:opacity': 'α', 'prop:stroke': '≡' };
-    const inp = h('input', { type: 'number', value: String(Math.round(get() * 100) / 100), step: id === 'prop:opacity' ? '5' : '1', title: it.label });
-    inp.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') inp.blur(); };
-    inp.onchange = () => { const v = evalMath(inp.value); if (v !== null) set(v); inp.value = String(Math.round(get() * 100) / 100); };
-    (inp as HTMLInputElement & { _sync?: () => void })._sync = () => { if (document.activeElement !== inp) inp.value = String(Math.round(get() * 100) / 100); };
-    const wrap = h('label', { class: 'tb-prop', title: it.label }, h('span', {}, short[id] ?? ''), inp);
+    const props: Record<string, PropKey> = { 'prop:x': 'x', 'prop:y': 'y', 'prop:w': 'w', 'prop:h': 'h', 'prop:rot': 'rotation', 'prop:opacity': 'opacity', 'prop:stroke': 'strokeWidth' };
+    const nb = new NumberBox({ label: id === 'prop:rot' ? undefined : short[id], icon: id === 'prop:rot' ? 'rotateT' : undefined, title: it.label, get, set: (v, f) => { if (f) set(v); }, step: id === 'prop:opacity' ? 5 : 1, prop: props[id] ?? null, live: false, suffix: id === 'prop:rot' ? '°' : id === 'prop:opacity' ? '%' : '' });
+    const inp = nb.input;
+    (inp as HTMLInputElement & { _sync?: () => void })._sync = () => nb.sync();
+    const wrap = h('div', { class: 'tb-prop', title: it.label }, nb.el);
     wrap.dataset.id = id;
     return wrap;
   }

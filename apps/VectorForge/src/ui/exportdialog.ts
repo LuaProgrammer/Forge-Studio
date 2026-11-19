@@ -5,6 +5,9 @@
 //  Batch Export: Selection or Layers as a grid of thumbnails you tick; one or more export rows (suffix, format,
 //    settings, DPI), Add Export, a prefix, the directory, overwrite or not. One file per item and row.
 // Everything updates as you change it; settings are remembered, and your own presets sit in the header.
+import { NumberBox } from './components/numbox';
+import { ColorInput } from './components/colorinput';
+import { colorHost } from './components/painthost';
 import type { Editor } from '../core/editor';
 import type { Rect } from '../core/math/matrix';
 import { selectionBounds } from '../core/geometry/compute';
@@ -16,7 +19,6 @@ import { native } from './titlebar';
 import { askText, askYesNo, modal } from './dialogs';
 import { h, svgIcon, toast } from './dom';
 import { ICONS } from './icons';
-import { evalMath } from './mathfield';
 import { busy } from './busy';
 import { PREFS, setPrefs } from './prefs';
 import { contextMenu, type CtxItem } from './ctxmenu';
@@ -95,11 +97,9 @@ export function exportDialog(ed: Editor) {
   };
 
   const numIn = (value: number, set: (v: number) => void, o: { title?: string; step?: number; w?: string } = {}) => {
-    const i = h('input', { type: 'number', value: String(Math.round(value * 1000) / 1000), title: o.title ?? '', class: 'xp-num', step: String(o.step ?? 1) });
-    if (o.w) i.style.width = o.w;
-    i.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') i.blur(); };
-    i.onchange = () => { const v = evalMath(i.value); if (v !== null) set(v); draw(); };
-    return i;
+    const nb = new NumberBox({ title: o.title, get: () => Math.round(value * 1000) / 1000, set: (v, f) => { if (f) { set(v); draw(); } }, step: o.step ?? 1, cls: 'xp-num', live: false, prop: null, decimals: 3 });
+    if (o.w) nb.el.style.width = o.w;
+    return nb.el;
   };
   const seg = <T extends string>(cur: T, opts: [T, string, boolean?][], set: (v: T) => void, cls = '') => h('div', { class: `xp-tabs ${cls}` }, ...opts.map(([v, label, off]) => {
     const b = h('button', { class: `xp-tab${cur === v && !off ? ' on' : ''}`, onclick: () => { set(v); draw(); } }, label);
@@ -135,12 +135,9 @@ export function exportDialog(ed: Editor) {
   const bgBtn = () => {
     const b = h('button', { class: 'xp-bg', title: 'Background color (checkered: transparent)' }, h('i', { style: { background: st.bgAlpha > 0 ? st.bg : '', opacity: String(st.bgAlpha > 0 ? Math.max(0.15, st.bgAlpha) : 1) } }));
     b.onclick = () => {
-      const col = h('input', { type: 'color', value: st.bg });
-      const op = h('input', { type: 'range', min: '0', max: '100', value: String(Math.round(st.bgAlpha * 100)) });
-      col.oninput = () => { st.bg = col.value; if (!st.bgAlpha) { st.bgAlpha = 1; op.value = '100'; } draw(); };
-      op.oninput = () => { st.bgAlpha = +op.value / 100; draw(); };
+      const col = new ColorInput({ host: colorHost('Export background', () => ({ color: st.bg, alpha: st.bgAlpha }), (c, a) => { st.bg = c; st.bgAlpha = a; draw(); }) });
       const pop = h('div', { class: 'cm xp-pop' },
-        h('div', { class: 'xp-bgrow' }, h('span', {}, 'Color'), col), h('div', { class: 'xp-bgrow' }, h('span', {}, 'Opacity'), op),
+        h('div', { class: 'xp-bgrow' }, h('span', {}, 'Color'), col.el),
         h('div', { class: 'row' }, h('button', { class: 'btn small', onclick: () => { st.bg = doc.background.color; st.bgAlpha = doc.background.alpha; pop.remove(); draw(); } }, 'Page background'), h('button', { class: 'btn small', onclick: () => { st.bgAlpha = 0; pop.remove(); draw(); } }, 'Transparent')));
       popAt(b, pop, true);
     };

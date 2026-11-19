@@ -1,19 +1,19 @@
 import { deg360 } from '../core/units';
 import type { Editor, ToolId } from '../core/editor';
-import type { Paint, StarNode, VNode } from '../core/model/types';
+import type { StarNode, VNode } from '../core/model/types';
 import type { Store } from '../core/model/store';
 import { localBounds, selectionBounds, worldBounds } from '../core/geometry/compute';
 import { topLevelSelection, translateWorld } from '../core/commands';
-import { paintPreview } from '../core/renderer/paint';
 import { SNAP_DEFAULTS, type SnapSettings } from '../core/snapping/snapper';
 import { h, svgIcon } from './dom';
-import { evalMath } from './mathfield';
+import { NumberBox } from './components/numbox';
+import { editorPaintHost } from './components/painthost';
+import type { PropKey } from './components/props';
 import { ICONS, type IconName } from './icons';
 import { TOOL_META } from './toolbox';
 import { TWEAK_MODES } from '../core/tools/ink-tools';
-import { DEFAULT_SWATCHES } from './panels/color';
 import { PREFS, setPrefs } from './prefs';
-import { activeStyle, getPaint, Panel, r2, setPaint, setStyle } from './widgets';
+import { activeStyle, Panel, r2, setStyle } from './widgets';
 
 const WEIGHTS = [0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24, 32, 48, 64, 100];
 const OPACITIES = [0, 10, 20, 25, 30, 40, 50, 60, 70, 75, 80, 90, 100];
@@ -76,9 +76,9 @@ export class ControlBar extends Panel {
     // Fill / stroke / weight / opacity (the selection, or the style for new objects)
     this.el.append(this.swatch('fill'), this.swatch('stroke'),
       h('span', { class: 'cb-word', title: 'Stroke weight' }, 'Stroke:'),
-      this.combo(() => activeStyle(ed).strokeWidth, (v, f) => setStyle(ed, { strokeWidth: Math.max(0, v) }, f ? 'Stroke weight' : false), WEIGHTS, { suffix: 'px', step: 1, min: 0, title: 'Stroke weight', width: 80 }),
+      this.combo(() => activeStyle(ed).strokeWidth, (v, f) => setStyle(ed, { strokeWidth: Math.max(0, v) }, f ? 'Stroke weight' : false), WEIGHTS, { suffix: 'px', step: 1, min: 0, title: 'Stroke weight', width: 76, prop: 'strokeWidth' }),
       h('span', { class: 'cb-word' }, 'Opacity:'),
-      this.combo(() => Math.round(activeStyle(ed).opacity * 100), (v, f) => setStyle(ed, { opacity: Math.max(0, Math.min(100, v)) / 100 }, f ? 'Opacity' : false), OPACITIES, { suffix: '%', step: 1, min: 0, max: 100, title: 'Opacity', width: 72 }));
+      this.combo(() => Math.round(activeStyle(ed).opacity * 100), (v, f) => setStyle(ed, { opacity: Math.max(0, Math.min(100, v)) / 100 }, f ? 'Opacity' : false), OPACITIES, { suffix: '%', step: 1, min: 0, max: 100, title: 'Opacity', width: 68, prop: 'opacity' }));
     if (!ids.length) {
       const opts = this.toolOptions(tool);
       if (opts.length) this.el.append(h('span', { class: 'cb-sep' }), h('div', { class: 'cb-group' }, ...opts));
@@ -88,20 +88,20 @@ export class ControlBar extends Panel {
       return;
     }
     const single = ids.length === 1 ? s.get(ids[0])! : null;
-    if (single?.type === 'rect') this.el.append(h('span', { class: 'cb-sep' }), h('div', { class: 'cb-group' }, this.num('', () => (s.get(single.id) as Extract<VNode, { type: 'rect' }>).radius[0], (v, f) => { s.update(single.id, { radius: [v, v, v, v] } as Partial<VNode>); if (f) s.commit('Corners'); }, { min: 0, title: 'Corner radius (all corners)', icon: 'roundrect' })));
+    if (single?.type === 'rect') this.el.append(h('span', { class: 'cb-sep' }), h('div', { class: 'cb-group' }, this.num('', () => (s.get(single.id) as Extract<VNode, { type: 'rect' }>).radius[0], (v, f) => { s.update(single.id, { radius: [v, v, v, v] } as Partial<VNode>); if (f) s.commit('Corners'); }, { min: 0, title: 'Corner radius (all corners)', icon: 'roundrect', prop: 'radius', width: 70 })));
     if (single?.type === 'star') this.el.append(h('span', { class: 'cb-sep' }), h('div', { class: 'cb-group' },
-      this.num('', () => (s.get(single.id) as StarNode).points, (v, f) => { s.update(single.id, { points: Math.max(3, Math.round(v)) } as Partial<VNode>); if (f) s.commit('Points'); }, { min: 3, title: (single as StarNode).star ? 'Points' : 'Sides', icon: (single as StarNode).star ? 'star' : 'polygon' }),
-      this.num('', () => (s.get(single.id) as StarNode).corner, (v, f) => { s.update(single.id, { corner: Math.max(0, v) } as Partial<VNode>); if (f) s.commit('Corners'); }, { min: 0, title: 'Corner radius', icon: 'roundrect' })));
+      this.num('', () => (s.get(single.id) as StarNode).points, (v, f) => { s.update(single.id, { points: Math.max(3, Math.round(v)) } as Partial<VNode>); if (f) s.commit('Points'); }, { min: 3, title: (single as StarNode).star ? 'Points' : 'Sides', icon: (single as StarNode).star ? 'star' : 'polygon', prop: 'points', width: 60 }),
+      this.num('', () => (s.get(single.id) as StarNode).corner, (v, f) => { s.update(single.id, { corner: Math.max(0, v) } as Partial<VNode>); if (f) s.commit('Corners'); }, { min: 0, title: 'Corner radius', icon: 'roundrect', prop: 'radius', width: 70 })));
     // Transform: X, Y, W (link) H, rotation
     const wb = () => selectionBounds(s, ids) ?? { x: 0, y: 0, w: 0, h: 0 };
     const move = (axis: 'x' | 'y', v: number, f: boolean) => { const b = wb(), d = v - (axis === 'x' ? b.x : b.y); for (const id of ids) translateWorld(s, id, axis === 'x' ? d : 0, axis === 'y' ? d : 0); s.emit('change'); if (f) s.commit('Move'); };
     const link = h('button', { class: `icon-btn small cb-link${this.linked ? ' active' : ''}`, title: 'Constrain width and height proportions' }, svgIcon(this.linked ? ICONS.link : ICONS.unlink, 14));
     link.onclick = () => { this.linked = !this.linked; link.classList.toggle('active', this.linked); link.replaceChildren(svgIcon(this.linked ? ICONS.link : ICONS.unlink, 14)); };
-    const size = (axis: 'w' | 'h') => this.unum(axis === 'w' ? 'W:' : 'H:', () => selectionSize(s, ids, axis), (v, f) => { resizeSelection(s, ids, axis, v, this.linked); if (f) s.commit('Resize'); }, { min: 0.01 });
+    const size = (axis: 'w' | 'h') => this.unum(axis === 'w' ? 'W' : 'H', () => selectionSize(s, ids, axis), (v, f) => { resizeSelection(s, ids, axis, v, this.linked); if (f) s.commit('Resize'); }, { min: 0.01, prop: axis });
     this.el.append(h('span', { class: 'cb-sep' }), h('div', { class: 'cb-group cb-xf' },
-      this.unum('X:', () => wb().x, (v, f) => move('x', v, f)), this.unum('Y:', () => wb().y, (v, f) => move('y', v, f)),
+      this.unum('X', () => wb().x, (v, f) => move('x', v, f), { prop: 'x' }), this.unum('Y', () => wb().y, (v, f) => move('y', v, f), { prop: 'y' }),
       size('w'), link, size('h'), this.unitSelect(),
-      single ? this.num('', () => r2(deg360(-single.transform.rotation)), (v, f) => { s.update(single.id, { transform: { rotation: -deg360(v) } }); if (f) s.commit('Rotate'); }, { suffix: '°', title: 'Rotation (0–360°)', icon: 'rotateT' }) : null as unknown as HTMLElement));
+      single ? this.num('', () => r2(deg360(-single.transform.rotation)), (v, f) => { s.update(single.id, { transform: { rotation: -deg360(v) } }); if (f) s.commit('Rotate'); }, { suffix: '°', title: 'Rotation (0–360°)', icon: 'rotateT', prop: 'rotation', width: 84 }) : null as unknown as HTMLElement));
     const opts = this.toolOptions(tool);
     if (opts.length) this.el.append(h('span', { class: 'cb-sep' }), h('div', { class: 'cb-group' }, ...opts));
   }
@@ -126,18 +126,14 @@ export class ControlBar extends Panel {
     };
     const doc = () => ed.store.doc;
     const dg = () => (doc().grid ??= { type: 'rect', spacing: st.gridSize || 10, show: false });
-    const grid = h('input', { type: 'number', min: '1', step: '1', value: String(dg().spacing), class: 'snap-num', title: 'Grid spacing (px)' });
-    grid.onkeydown = (e) => e.stopPropagation();
-    grid.onchange = () => { dg().spacing = Math.max(1, (evalMath(grid.value) ?? 0) || 10); ed.store.emit('change'); ed.requestRender(); };
+    const grid = new NumberBox({ title: 'Grid spacing (px)', get: () => dg().spacing, set: (v) => { dg().spacing = Math.max(1, v || 10); ed.store.emit('change'); ed.requestRender(); }, min: 1, suffix: 'px', cls: 'snap-num', prop: null, width: 70 }).el;
     const gtype = h('select', { class: 'snap-gtype', title: 'Grid type' }, h('option', { value: 'rect' }, 'Rectangular'), h('option', { value: 'iso' }, 'Isometric'));
     gtype.value = dg().type;
     gtype.onchange = () => { dg().type = gtype.value as 'rect' | 'iso'; ed.store.emit('change'); ed.requestRender(); };
     const gshow = h('input', { type: 'checkbox', title: 'Show the grid (#)' });
     gshow.checked = dg().show;
     gshow.onchange = () => { dg().show = gshow.checked; ed.store.emit('change'); ed.requestRender(); };
-    const tol = h('input', { type: 'number', min: '1', max: '30', step: '1', value: String(st.threshold), class: 'snap-num', title: 'Snap distance (screen px)' });
-    tol.onkeydown = (e) => e.stopPropagation();
-    tol.onchange = () => { st.threshold = Math.max(1, Math.min(30, (evalMath(tol.value) ?? 0) || 6)); saveSnap(ed); };
+    const tol = new NumberBox({ title: 'Snap distance (screen px)', get: () => st.threshold, set: (v) => { st.threshold = Math.max(1, Math.min(30, v || 6)); saveSnap(ed); }, min: 1, max: 30, cls: 'snap-num', prop: null, width: 54 }).el;
     const master = h('input', { type: 'checkbox' });
     master.checked = st.enabled;
     master.onchange = () => { st.enabled = master.checked; saveSnap(ed); this.rebuild(); };
@@ -160,55 +156,16 @@ export class ControlBar extends Panel {
 
   // ───────────── swatches ─────────────
   private swatch(which: 'fill' | 'stroke') {
-    const ed = this.ed, s = ed.store;
-    const b = h('button', { class: `cb-swatch ${which}`, title: `${which === 'fill' ? 'Fill' : 'Stroke'} — click: swatches · double-click: Color panel` });
-    const paint = () => { const p = getPaint(ed, which); b.style.setProperty('--sw', p.type === 'none' ? 'transparent' : paintPreview(p)); b.classList.toggle('none', p.type === 'none'); b.classList.toggle('active', ed.paintTarget === which); };
-    paint();
-    this.bindings.push({ el: Object.assign(document.createElement('input'), { type: 'hidden' }), get: () => { paint(); return ''; } });
-    const drop = h('button', { class: 'cb-drop cb-pop-btn', title: `${which === 'fill' ? 'Fill' : 'Stroke'} swatches` }, svgIcon(ICONS.chevronDown, 9));
-    const open = () => { ed.paintTarget = which; s.emit('change'); this.swatchPopover(drop, which); };
-    b.onclick = open; drop.onclick = open;
-    b.ondblclick = () => { this.closePop(); const p = getPaint(ed, which); this.onOpenPanel(p.type === 'linear' || p.type === 'radial' ? 'gradient' : 'color'); };
-    return h('div', { class: 'cb-split' }, b, drop);
-  }
-
-  private swatchPopover(anchor: HTMLElement, which: 'fill' | 'stroke') {
     const ed = this.ed;
-    const list = ed.store.doc.swatches ?? DEFAULT_SWATCHES;
-    const set = (p: Paint, label: string) => { setPaint(ed, p, label, which); };
-    const none = h('button', { class: 'sw none', title: 'None', onclick: () => set({ type: 'none' }, 'None') });
-    const grid = h('div', { class: 'swatch-grid' }, none, ...list.map((sw) => {
-      const b = h('button', { class: 'sw', title: sw.name, onclick: () => set(sw.paint, which === 'fill' ? 'Fill' : 'Stroke') });
-      b.style.background = sw.paint.type === 'none' ? '' : paintPreview(sw.paint);
-      return b;
-    }));
-    const other = h('input', { type: 'color' });
-    const cur = getPaint(ed, which);
-    other.value = cur.type === 'solid' ? cur.color : '#000000';
-    other.oninput = () => setPaint(ed, { type: 'solid', color: other.value, alpha: 1 }, false, which);
-    other.onchange = () => ed.store.commit(which === 'fill' ? 'Fill' : 'Stroke');
-    const body = h('div', { class: 'cb-pop sw-pop' }, h('div', { class: 'snap-head' }, which === 'fill' ? 'Fill' : 'Stroke'), grid,
-      h('div', { class: 'row' }, h('label', { class: 'check' }, other, h('span', {}, 'Other color…')), h('span', { class: 'spacer' }),
-        h('button', { class: 'btn small', onclick: () => { this.closePop(); this.onOpenPanel('color'); } }, 'Color panel')));
-    this.openPop(anchor, body);
+    const el = this.color(editorPaintHost(ed, which), { cls: `cb-color ${which}` });
+    el.title = `${which === 'fill' ? 'Fill' : 'Stroke'} — click the swatch for Color, Gradient, Pattern or Image; type a color in the box`;
+    el.addEventListener('pointerdown', () => { if (ed.paintTarget !== which) { ed.paintTarget = which; ed.store.emit('change'); } }, true);
+    return el;
   }
 
   // ───────────── number + presets ─────────────
-  private combo(get: () => number, set: (v: number, final: boolean) => void, presets: number[], o: { suffix: string; step: number; min?: number; max?: number; title: string; width: number }) {
-    const field = this.num('', get, set, { suffix: o.suffix, step: o.step, min: o.min, max: o.max, title: o.title });
-    field.style.width = `${o.width}px`;
-    const input = field.querySelector('input')!;
-    const spin = h('div', { class: 'cb-spin' },
-      h('button', { title: 'Up', onclick: () => { const v = Math.min(o.max ?? 1e9, (evalMath(input.value) ?? 0) + o.step); input.value = String(v); set(v, true); } }, '▴'),
-      h('button', { title: 'Down', onclick: () => { const v = Math.max(o.min ?? -1e9, (evalMath(input.value) ?? 0) - o.step); input.value = String(v); set(v, true); } }, '▾'));
-    const drop = h('button', { class: 'cb-drop cb-pop-btn', title: `${o.title} presets` }, svgIcon(ICONS.chevronDown, 9));
-    drop.onclick = () => {
-      if (this.pop?.dataset.for === o.title) { this.closePop(); return; }
-      const body = h('div', { class: 'cb-pop cb-list' }, ...presets.map((v) => h('button', { class: 'menu-item', onclick: () => { set(v, true); this.closePop(); this.refresh(); } }, h('span', {}, `${v} ${o.suffix}`))));
-      body.dataset.for = o.title;
-      this.openPop(drop, body);
-    };
-    return h('div', { class: 'cb-combo' }, spin, field, drop);
+  private combo(get: () => number, set: (v: number, final: boolean) => void, presets: number[], o: { suffix: string; step: number; min?: number; max?: number; title: string; width: number; prop?: PropKey }) {
+    return this.num('', get, set, { suffix: o.suffix, step: o.step, min: o.min, max: o.max, title: o.title, presets, width: o.width, prop: o.prop });
   }
 
   private openPop(anchor: HTMLElement, body: HTMLElement) {

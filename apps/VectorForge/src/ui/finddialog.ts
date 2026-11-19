@@ -1,5 +1,6 @@
 // Edit › Find / Replace… (Inkscape, Ctrl+F): search names, text, IDs, colors and fonts; in the whole document, the
 // current layer or the selection; Find selects every match, Replace changes them (one undo step).
+import { paintColors } from '../core/renderer/paint';
 import type { Editor } from '../core/editor';
 import type { Paint, VNode } from '../core/model/types';
 import { modal } from './dialogs';
@@ -10,7 +11,7 @@ const FIELDS: [Field, string][] = [['name', 'Name'], ['text', 'Text'], ['id', 'I
 const TYPES: [string, string][] = [['', 'Any type'], ['path', 'Paths'], ['shape', 'Shapes'], ['text', 'Text'], ['group', 'Groups'], ['image', 'Images'], ['clone', 'Clones']];
 const st = { find: '', replace: '', scope: 'all' as 'all' | 'layer' | 'selection', fields: new Set<Field>(['name', 'text']), type: '', exact: false, cased: false, hidden: false, locked: false };
 
-const colorsOf = (p: Paint): string[] => (p.type === 'solid' ? [p.color] : p.type === 'none' ? [] : p.stops.map((s) => s.color));
+const colorsOf = (p: Paint): string[] => paintColors(p);
 
 export function findDialog(ed: Editor) {
   const s = ed.store;
@@ -65,7 +66,7 @@ export function findDialog(ed: Editor) {
       if (node.type === 'text' && st.fields.has('text') && matches(node.text)) patch.text = swap(node.text);
       if (node.type === 'text' && st.fields.has('font') && matches(node.fontFamily)) patch.fontFamily = swap(node.fontFamily);
       if (st.fields.has('color') && /^#[0-9a-f]{6}$/i.test(st.replace)) {
-        const fix = (p: Paint): Paint => p.type === 'solid' ? (matches(p.color) ? { ...p, color: st.replace } : p) : p.type === 'none' ? p : { ...p, stops: p.stops.map((x) => (matches(x.color) ? { ...x, color: st.replace } : x)) };
+        const fix = (p: Paint): Paint => p.type === 'solid' ? (matches(p.color) ? { ...p, color: st.replace } : p) : p.type === 'linear' || p.type === 'radial' ? { ...p, stops: p.stops.map((x) => (matches(x.color) ? { ...x, color: st.replace } : x)) } : p;
         const style = { ...node.style, fill: fix(node.style.fill), stroke: fix(node.style.stroke) };
         if (JSON.stringify(style) !== JSON.stringify(node.style)) patch.style = style;
       }

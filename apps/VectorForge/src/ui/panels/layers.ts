@@ -14,12 +14,13 @@ import { isContainer, type BlendMode, type VNode } from '../../core/model/types'
 import { LAYER_COLORS } from '../../core/model/layers';
 import { worldBounds } from '../../core/geometry/compute';
 import { addLayer, byPaintOrder, cloneSubtree, deleteLayers, duplicate, duplicateLayers, indexInParent, layersIn, setLocked, topLevelSelection } from '../../core/commands';
-import { hexToRgb, rgbToHex } from '../../core/renderer/paint';
+import { parseColor } from '../../core/renderer/paint';
 import { contextMenu, type CtxItem } from '../ctxmenu';
 import { clear, h, svgIcon } from '../dom';
 import { ICONS, type IconName } from '../icons';
-import { ColorWheel, hexHost } from '../colorwheel';
-import { hexField, inlineTextEdit, refreshBindings, searchField, selectField, sliderField, type FieldBinding } from '../fields';
+import { openColorPopup } from '../components/colorpopup';
+import { colorHost } from '../components/painthost';
+import { inlineTextEdit, refreshBindings, searchField, selectField, sliderField, type FieldBinding } from '../fields';
 import { backdropKey, paintPageBackdrop } from '../page-backdrop';
 import { layersPanelPrefs, onPrefs } from '../prefs';
 
@@ -471,22 +472,16 @@ export class LayersPanel {
     const stop = s.onFrame('change', () => { if (!pop.isConnected || !s.get(id)) { stop(); return; } refreshBindings(bindings); });
   }
 
-  /** The layer's tag color, on a color wheel. Applies to every picked layer when this one is among them. */
+  /** The layer's tag color, in the color selector pop-up. Applies to every picked layer when this one is among them. */
   private tagMenu(id: string, anchor: HTMLElement) {
     const s = this.s;
     const targets = this.picked.has(id) ? layersIn(s, [...this.picked]) : [id];
-    const get = () => this.tagOf(id) || LAYER_COLORS[0];
-    const set = (hex: string, final: boolean) => {
+    const get = () => ({ color: parseColor(this.tagOf(id) || LAYER_COLORS[0])?.color ?? '#808080', alpha: 1 });
+    openColorPopup(anchor, colorHost(targets.length > 1 ? `Tag color · ${targets.length} layers` : 'Tag color', get, (hex, _a, final) => {
       for (const t of targets) s.update(t, { tag: hex }, true);
       s.emit('change');
       if (final) s.commit('Tag color');
-      hx.input.value = hex.replace('#', '');
-      swatch.style.background = hex;
-    };
-    const wheel = new ColorWheel(hexHost(get, set, hexToRgb as (h: string) => [number, number, number], rgbToHex), 168);
-    const swatch = h('span', { class: 'ly-tag-preview', style: { background: get() } });
-    const hx = hexField('', get, (hex) => { set(hex, true); wheel.draw(); });
-    this.popover(anchor, 'ly-tagpop', h('div', { class: 'snap-head' }, targets.length > 1 ? `Tag color · ${targets.length} layers` : 'Tag color'), h('div', { class: 'wheel-box' }, wheel.el), h('div', { class: 'row' }, swatch, hx.el));
+    }, { ed: this.ed }));
   }
 
   // ───────────── thumbnails ─────────────

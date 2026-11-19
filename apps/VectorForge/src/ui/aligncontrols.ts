@@ -1,11 +1,11 @@
 // The Align & Distribute controls (Inkscape's dialog), shared by the Align section of Properties and the Transform &
 // Align panel. Their settings (relative to, as group, gap) are app-wide, so menu commands and task-bar buttons follow
 // them too.
+import { NumberBox } from './components/numbox';
 import type { Editor } from '../core/editor';
 import { ALIGN_DEFAULTS, ALIGN_TO, alignSelection, distributeSelection, exchangePositions, randomizePositions, removeOverlaps, type AlignMode, type AlignSettings, type AlignTo, type DistMode } from '../core/align';
 import { h, svgIcon } from './dom';
 import { ICONS, type IconName } from './icons';
-import { evalMath } from './mathfield';
 import { PREFS, setPrefs } from './prefs';
 
 export const alignSettings = (): AlignSettings => ({ ...ALIGN_DEFAULTS, ...(PREFS.align ?? {}) });
@@ -24,9 +24,7 @@ export function alignControls(ed: Editor): HTMLElement {
   to.onchange = () => save({ to: to.value as AlignTo });
   const grp = h('button', { class: `icon-btn${alignSettings().asGroup ? ' active' : ''}`, title: 'Move the selection as a group' }, svgIcon(ICONS.group));
   grp.onclick = () => { const v = !alignSettings().asGroup; save({ asGroup: v }); grp.classList.toggle('active', v); };
-  const gap = h('input', { type: 'number', value: String(alignSettings().gap), class: 'al-gap', title: 'Gap for Make gaps and Remove overlaps' });
-  gap.onkeydown = (e) => e.stopPropagation();
-  gap.onchange = () => { const v = evalMath(gap.value); if (v !== null) save({ gap: v }); };
+  const gap = new NumberBox({ title: 'Gap for Make gaps and Remove overlaps', get: () => alignSettings().gap, set: (v, f) => { if (f) save({ gap: v }); }, suffix: ' px', cls: 'al-gap', prop: null, live: false }).el;
   const lab = (t: string) => h('div', { class: 'al-h' }, t);
   return h('div', { class: 'al' },
     h('div', { class: 'al-row' }, h('span', { class: 'al-l' }, 'Relative to'), to, grp),

@@ -2,64 +2,40 @@
 // one change to a field type changes it everywhere. Each builder returns its element plus live bindings
 // (`{ el, get }`) that a host refreshes when the document changes (see Panel.refresh in widgets.ts).
 import { h } from './dom';
-import { evalMath } from './mathfield';
+import { NumberBox } from './components/numbox';
+import { Slider } from './components/slider';
+import { Dropdown } from './components/dropdown';
 
-export type FieldBinding = { el: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement; get: () => string | number | boolean };
+/** A live value on screen: either an element whose value `get` rewrites, or a component with its own `sync`. */
+export type FieldBinding = { el: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement; get: () => string | number | boolean; sync?: () => void };
+/** A binding for a component (NumberBox, Slider, Dropdown, ColorInput…): refreshing calls its `sync`. */
+export const syncBinding = (c: { sync(): void }): FieldBinding => ({ el: HIDDEN, get: () => '', sync: () => c.sync() });
+const HIDDEN = typeof document !== 'undefined' ? Object.assign(document.createElement('input'), { type: 'hidden' }) : (null as unknown as HTMLInputElement);
 export interface Field { el: HTMLElement; bindings: FieldBinding[] }
-const r2 = (v: number) => Math.round(v * 100) / 100;
 
-/** A range with a number box beside it (the number box takes math). */
-export function sliderField(label: string, get: () => number, set: (v: number, final: boolean) => void, min: number, max: number, step = 1, suffix = ''): Field {
-  const range = h('input', { type: 'range', min: String(min), max: String(max), step: String(step), value: String(get()) });
-  const box = h('input', { type: 'number', min: String(min), step: String(step), value: String(r2(get())) });
-  range.addEventListener('input', () => { set(+range.value, false); box.value = range.value; });
-  range.addEventListener('change', () => set(+range.value, true));
-  box.addEventListener('change', () => { const v = evalMath(box.value); if (v !== null) { const c = Math.min(max, Math.max(min, v)); set(c, true); range.value = String(c); box.value = String(r2(c)); } });
-  box.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') box.blur(); });
-  const el = h('div', { class: 'slider-row' }, label ? h('label', {}, label) : null, range, h('div', { class: 'num-suffix' }, box, suffix ? h('span', {}, suffix) : null));
-  return { el, bindings: [{ el: range, get: () => get() }, { el: box, get: () => r2(get()) }] };
+/** A slider (name and number box on top, the line below): the Slider component. */
+export function sliderField(label: string, get: () => number, set: (v: number, final: boolean) => void, min: number, max: number, step = 1, suffix = ''): Field & { slider: Slider } {
+  const sl = new Slider({ label, get, set, min, max, step, suffix, decimals: step < 1 ? 2 : 1 });
+  return { el: sl.el, slider: sl, bindings: [syncBinding(sl)] };
 }
 
-/** A compact number box (math allowed) with a unit suffix: Enter or leaving the box applies, Esc cancels. */
-export function numberField(label: string, get: () => number, set: (v: number) => void, min: number, max: number, suffix = '', cls = ''): Field & { input: HTMLInputElement } {
-  const input = h('input', { type: 'text', class: `num-box ${cls}`.trim(), value: `${r2(get())}${suffix}`, title: label, spellcheck: 'false' });
-  input.addEventListener('focus', () => input.select());
-  input.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') input.blur(); if (e.key === 'Escape') { input.value = `${r2(get())}${suffix}`; input.blur(); } });
-  input.addEventListener('change', () => {
-    const v = evalMath(input.value.replace(suffix, '').trim());
-    if (v !== null) set(Math.min(max, Math.max(min, v)));
-    input.value = `${r2(get())}${suffix}`;
-  });
-  return { el: input, input, bindings: [{ el: input, get: () => `${r2(get())}${suffix}` }] };
+/** A number box (math, references, scrub, Ctrl+V of copied objects): the NumberBox component. */
+export function numberField(label: string, get: () => number, set: (v: number) => void, min: number, max: number, suffix = '', cls = ''): Field & { input: HTMLInputElement; box: NumberBox } {
+  const nb = new NumberBox({ title: label, get, set: (v, f) => { if (f) set(v); }, min, max, suffix, cls, live: false });
+  return { el: nb.el, input: nb.input, box: nb, bindings: [syncBinding(nb)] };
 }
 
-/** A themed dropdown (dropdown.ts draws the list). */
-export function selectField<T extends string>(label: string, options: [T, string][], get: () => T, set: (v: T) => void, wide = true): Field & { select: HTMLSelectElement } {
-  const sel = h('select', { title: label }, ...options.map(([v, t]) => h('option', { value: v }, t)));
-  sel.value = get();
-  sel.addEventListener('change', () => set(sel.value as T));
-  sel.addEventListener('keydown', (e) => e.stopPropagation());
-  const el = h('div', { class: `field${wide ? ' wide' : ''}` }, label ? h('label', {}, label) : null, sel);
-  return { el, select: sel, bindings: [{ el: sel, get }] };
-}
-
-/** A hex color box: accepts 3 or 6 digits, with or without '#'. Calls `set` with '#rrggbb'. */
-export function hexField(label: string, get: () => string, set: (hex: string) => void): Field & { input: HTMLInputElement } {
-  const input = h('input', { type: 'text', class: 'hex', value: get().replace('#', ''), title: 'Hex color — 3 or 6 digits', spellcheck: 'false' });
-  input.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') input.blur(); });
-  input.addEventListener('focus', () => input.select());
-  input.addEventListener('change', () => {
-    let v = input.value.trim().replace(/^#/, '').toLowerCase();
-    if (/^[0-9a-f]{3}$/.test(v)) v = v.split('').map((c) => c + c).join('');
-    if (/^[0-9a-f]{6}$/.test(v)) set(`#${v}`); else input.value = get().replace('#', '');
-  });
-  const el = h('div', { class: 'field hex-field' }, label ? h('label', {}, label) : null, h('span', { class: 'hex-hash' }, '#'), input);
-  return { el, input, bindings: [{ el: input, get: () => get().replace('#', '') }] };
+/** A dropdown you can type into: the Dropdown component (`select` is its hidden source of truth). */
+export function selectField<T extends string>(label: string, options: [T, string][], get: () => T, set: (v: T) => void, wide = true): Field & { select: HTMLSelectElement; dropdown: Dropdown } {
+  const dd = new Dropdown({ options: options.map(([value, l]) => ({ value, label: l })), value: get(), title: label, onChange: (v) => set(v as T) });
+  const el = h('div', { class: `field${wide ? ' wide' : ''}` }, label ? h('label', {}, label) : null, dd.el);
+  return { el, select: dd.select, dropdown: dd, bindings: [{ el: dd.select, get, sync: () => { if (dd.select.value !== get()) dd.select.value = get(); } }] };
 }
 
 /** Refresh a set of bindings (skips the focused field so typing is never interrupted). */
 export function refreshBindings(bindings: FieldBinding[]) {
   for (const b of bindings) {
+    if (b.sync) { b.sync(); continue; }
     if (document.activeElement === b.el) continue;
     const v = b.get();
     if (b.el instanceof HTMLInputElement && b.el.type === 'checkbox') b.el.checked = !!v;

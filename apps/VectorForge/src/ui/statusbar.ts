@@ -5,7 +5,8 @@ import type { Editor } from '../core/editor';
 import { selectionBounds } from '../core/geometry/compute';
 import { toUnit, UNIT_LIST, type Unit } from '../core/units';
 import { h, svgIcon } from './dom';
-import { numberField, selectField } from './fields';
+import { NumberBox } from './components/numbox';
+import { Dropdown } from './components/dropdown';
 import { ICONS } from './icons';
 import type { Keymap } from './keymap';
 import { PREFS, setPrefs } from './prefs';
@@ -21,7 +22,7 @@ const ITEMS: [StatusItem, string, 'left' | 'right'][] = [
 const DEFAULT: StatusItem[] = ['desk', 'tool', 'hint', 'selection', 'size', 'layer', 'cursor', 'engine'];
 export const statusShown = (): Set<StatusItem> => new Set((PREFS.statusItems as StatusItem[] | undefined) ?? DEFAULT);
 
-export interface StatusParts { rotation: { get: () => number; set: (deg: number, snap?: boolean) => void }; focusArtboard: () => void; zoom: HTMLInputElement; desk: HTMLElement; tool: HTMLElement; hint: HTMLElement; cursor: HTMLElement; engine: HTMLElement; dirty: () => boolean; zoomTo: (z: number) => void }
+export interface StatusParts { rotation: { get: () => number; set: (deg: number, snap?: boolean) => void }; focusArtboard: () => void; zoom: HTMLElement; desk: HTMLElement; tool: HTMLElement; hint: HTMLElement; cursor: HTMLElement; engine: HTMLElement; dirty: () => boolean; zoomTo: (z: number) => void }
 
 export class StatusBar {
   readonly el = h('div', { class: 'statusbar' });
@@ -46,50 +47,25 @@ export class StatusBar {
     contextMenu(x, y, items);
   }
 
-  /** The zoom box and its dropdown. */
-  private zoomBox() {
-    const drop = h('button', { class: 'zoom-drop', title: 'Zoom presets' }, svgIcon(ICONS.chevronDown, 9));
-    drop.onclick = () => {
-      const r = drop.getBoundingClientRect();
-      contextMenu(r.left - 60, r.top - 4, [
-        { label: 'Fit page', icon: 'zoomPage', run: () => this.keys.run('view.zoomPage') },
-        { label: 'Fit drawing', icon: 'zoomDrawing', run: () => this.keys.run('view.zoomDrawing') },
-        { label: 'Fit selection', icon: 'zoomSel', run: () => this.keys.run('view.zoomSelection') }, null,
-        ...[25, 50, 75, 100, 150, 200, 400, 800, 1600].map((z) => ({ label: `${z}%`, run: () => this.parts.zoomTo(z / 100) })),
-      ]);
-    };
-    return h('div', { class: 'zoom-box' }, this.parts.zoom, drop);
-  }
+  /** The zoom box: a NumberBox with Fit page / drawing / selection and zoom levels under its ▾ (made by the app). */
+  private zoomBox() { return this.parts.zoom; }
 
-  private rotBox?: HTMLInputElement;
+  private rotNB?: NumberBox;
   private artBtn?: HTMLButtonElement;
   private modeSel?: HTMLSelectElement;
   /** The document controls, always first: zoom, canvas rotation, focused artboard, color channel. */
   private docControls() {
     const ed = this.ed;
-    const rot = numberField('Canvas rotation (degrees) — right-click to reset', () => this.parts.rotation.get(), (v) => this.parts.rotation.set(v), -180, 180, '°', 'sb-rot');
-    rot.el.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); rot.input.blur(); this.parts.rotation.set(0); };
-    rot.el.title = 'Canvas rotation — type degrees, wheel or drag sideways to turn in 15° steps (Alt: free), right-click resets. Ctrl+Shift+wheel on the canvas turns it too.';
-    // Wheel: 15° steps. Drag sideways: snaps to 15° (hold Alt for free turning); a plain click types.
-    rot.el.addEventListener('wheel', (e) => { e.preventDefault(); rot.input.blur(); this.parts.rotation.set(this.parts.rotation.get() + (e.deltaY > 0 ? -15 : 15), true); }, { passive: false });
-    rot.el.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0 || document.activeElement === rot.input) return;
-      const x0 = e.clientX, r0 = this.parts.rotation.get();
-      let moved = false;
-      const mv = (ev: PointerEvent) => {
-        if (!moved && Math.abs(ev.clientX - x0) < 4) return;
-        if (!moved) { moved = true; rot.input.blur(); window.getSelection()?.removeAllRanges(); document.body.style.cursor = 'ew-resize'; }
-        this.parts.rotation.set(r0 + (ev.clientX - x0) * 0.75, !ev.altKey);
-      };
-      const up = () => { window.removeEventListener('pointermove', mv, true); window.removeEventListener('pointerup', up, true); document.body.style.cursor = ''; if (moved) rot.input.blur(); };
-      window.addEventListener('pointermove', mv, true); window.addEventListener('pointerup', up, true);
+    const rot = new NumberBox({
+      title: 'Canvas rotation — type degrees, wheel or drag sideways to turn in 15° steps (Alt: free), right-click resets. Ctrl+Shift+wheel on the canvas turns it too.',
+      icon: 'rotateT', get: () => this.parts.rotation.get(), set: (v, f) => this.parts.rotation.set(v, f), min: -180, max: 180, suffix: '°', cls: 'sb-rot', prop: 'rotation',
+      step: 15, dragRate: 0.75, quantize: (v, alt) => (alt ? v : Math.round(v / 15) * 15), resetTo: 0, live: false, decimals: 1, wheelAlways: true,
     });
-    this.rotBox = rot.input;
+    this.rotNB = rot;
     const art = h('button', { class: 'sb-art', title: 'Focused artboard — click to fit it in the window' }, svgIcon(ICONS.zoomPage, 12), h('span', {}, 'Artboard 1'));
     art.onclick = () => this.parts.focusArtboard();
     this.artBtn = art;
-    const mode = selectField('', [['rgb', 'RGB'], ['cmyk', 'CMYK']], () => ed.store.doc.colorMode ?? 'rgb', (v) => { ed.store.doc.colorMode = v; ed.store.commit('Color mode'); }, false);
-    mode.select.classList.add('sb-unit'); mode.select.title = 'Document color channel (RGB / CMYK)';
+    const mode = new Dropdown({ options: [{ value: 'rgb', label: 'RGB' }, { value: 'cmyk', label: 'CMYK' }], value: ed.store.doc.colorMode ?? 'rgb', cls: 'sb-unit sb-mode', title: 'Document color channel (RGB / CMYK)', onChange: (v) => { ed.store.doc.colorMode = v as 'rgb' | 'cmyk'; ed.store.commit('Color mode'); } });
     this.modeSel = mode.select;
     return [this.zoomBox(), rot.el, art, mode.el];
   }
@@ -106,10 +82,9 @@ export class StatusBar {
         case 'cursor': return p.cursor;
         case 'engine': return p.engine;
         case 'unit': {
-          const sel = h('select', { class: 'sb-unit', title: 'Document units' }, ...UNIT_LIST.map((u) => h('option', { value: u }, u)));
-          sel.value = this.ed.unit;
-          sel.onchange = () => { this.ed.unit = sel.value as Unit; this.ed.store.doc.unit = this.ed.unit; setPrefs({ unit: this.ed.unit }); this.ed.store.emit('structure'); };
-          return sel;
+          const dd = new Dropdown({ options: UNIT_LIST.map((u) => ({ value: u, label: u })), value: this.ed.unit, cls: 'sb-unit', title: 'Document units',
+            onChange: (v) => { this.ed.unit = v as Unit; this.ed.store.doc.unit = this.ed.unit; setPrefs({ unit: this.ed.unit }); this.ed.store.emit('structure'); } });
+          return dd.el;
         }
         case 'snap': case 'grid': {
           const b = h('button', { class: 'sb-tog', title: k === 'snap' ? 'Snapping (%)' : 'Grid (#)' }, svgIcon(ICONS[k === 'snap' ? 'magnet' : 'snapGrid'], 13));
@@ -149,7 +124,7 @@ export class StatusBar {
       set('stats', `Objects ${all.length - layers} · Layers ${layers} · Nodes ${nodes}`);
     }
     if (this.live.has('page')) set('page', `Page ${f(d.width)} × ${f(d.height)} ${u}${d.seamless ? ' · seamless' : ''}`);
-    if (this.rotBox && document.activeElement !== this.rotBox) this.rotBox.value = `${Math.round(this.parts.rotation.get() * 100) / 100}°`;
+    this.rotNB?.sync();
     if (this.artBtn) this.artBtn.title = `Focused artboard: Artboard 1 (${f(d.width)} × ${f(d.height)} ${u}) — click to fit it in the window`;
     if (this.modeSel && this.modeSel.value !== (d.colorMode ?? 'rgb')) this.modeSel.value = d.colorMode ?? 'rgb';
     if (this.live.has('unit')) (this.live.get('unit') as HTMLSelectElement).value = u;

@@ -38,7 +38,7 @@ await W(() => [...document.querySelectorAll('.ndx-tab')].find((c) => c.textConte
 await W(() => [...document.querySelectorAll('.ndx-card')].find((c) => c.textContent.includes('HUD')).click());
 // Portrait / landscape swaps the size
 await W(() => document.querySelector('.ndx-or[title="Portrait"]').click());
-const swapped = await W(() => [...document.querySelectorAll('.ndx-num input')].slice(0, 2).map((i) => i.value).join('x'));
+const swapped = await W(() => [...document.querySelectorAll('.ndx-num input')].slice(0, 2).map((i) => parseFloat(i.value)).join('x'));
 check('Portrait button swaps width and height', swapped === '1080x1920', swapped);
 await W(() => document.querySelector('.ndx-or[title="Landscape"]').click());
 await shot('w0-newdoc');
@@ -387,7 +387,7 @@ await shot('w15-bars');
 // Color triangle
 await W(() => window.vectorforge.host.open('fillstroke'));
 await wait(300);
-check('Color triangle replaces the wheel', await W(() => [...document.querySelectorAll('.fold-head span')].some((s) => s.textContent === 'Color Triangle')));
+check('Color panel is the color selector (Color, Gradient, Pattern, Image)', await W(() => document.querySelectorAll('.panel-body.color .cs-mode[data-mode]').length === 4 && !!document.querySelector('.panel-body.color .cs-sv')));
 await shot('w16-triangle');
 // Align section in Properties
 await key('r'); await drag([600, 300], [650, 360]);
@@ -411,8 +411,9 @@ await wait(300);
 await shot('w19-batch');
 await page.keyboard.press('Escape');
 // Wheel on a focused number field
-await W(() => { const i = document.querySelector('.al-gap'); i.focus(); i.value = '10'; i.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true, cancelable: true })); });
-check('Wheel steps a focused number field', (await W(() => document.querySelector('.al-gap').value)) === '11');
+const gap0 = await W(() => parseFloat(document.querySelector('.al-gap input').value));
+await W(() => { const i = document.querySelector('.al-gap input'); i.focus(); i.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true, cancelable: true })); });
+check('Wheel steps a focused number field', (await W(() => parseFloat(document.querySelector('.al-gap input').value))) === gap0 + 1);
 
 // Seamless texture document
 await W(() => window.vectorforge.keys.run('file.new'));
@@ -446,7 +447,7 @@ await wait(200);
 const fb2 = await W(() => document.querySelector('.taskbar:not([hidden])')?.getBoundingClientRect().top ?? -1);
 check('Task bar follows the object', fb1 > 0 && fb2 > fb1 + 40, `${fb1} → ${fb2}`);
 // Drag-scrub a number box
-const nb = await W(() => { const i = [...document.querySelectorAll('input.num')].find((x) => x.offsetParent && x.getBoundingClientRect().width > 20); if (!i) return null; i.dataset.t = '1'; const r = i.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, v: i.value }; });
+const nb = await W(() => { const i = [...document.querySelectorAll('input.num[data-prop="x"]')].find((x) => x.offsetParent && x.getBoundingClientRect().width > 20); if (!i) return null; i.dataset.t = '1'; const r = i.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, v: i.value }; });
 if (nb) {
   await page.mouse.move(nb.x, nb.y); await page.mouse.down();
   for (let i = 1; i <= 10; i++) await page.mouse.move(nb.x + i * 3, nb.y);
@@ -455,8 +456,8 @@ if (nb) {
   check('Dragging a number box changes it', v2 !== nb.v, `${nb.v} → ${v2}`);
 } else check('Dragging a number box changes it', false, 'no number box');
 // Status bar zoom menu
-await page.click('.zoom-drop'); await wait(150);
-const zItems = await W(() => [...document.querySelectorAll('.cm .cm-label')].map((m) => m.textContent).join('|'));
+await page.click('.zoom-box .nb-drop'); await wait(150);
+const zItems = await W(() => [...document.querySelectorAll('.dd-list .dd-item span')].map((m) => m.textContent).join('|'));
 check('Zoom drop-down has Fit and %', /Fit/.test(zItems) && /200%/.test(zItems), JSON.stringify(zItems.slice(0, 80)));
 await page.keyboard.press('Escape');
 // Swatch size

@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 description = "VectorForge high-precision geometry engine: path booleans, offsetting, simplification and PNG alpha edge-bleed."
 license = "MIT"
-repository = "https://github.com/LuaProgrammer/SVGForge"
+repository = "https://github.com/LuaProgrammer/VectorForge"
 
 [lib]
 crate-type = ["cdylib", "rlib"]

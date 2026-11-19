@@ -7,12 +7,12 @@ import { bakeSelection, createBoolean, flip, releaseClip, setPivotRelative, tran
 import { cornerName, hasLiveCorners, keepCornerInDoc, rectCorner } from '../../core/geometry/corners';
 import { cornerChoices, cornerIcon, customCornerDialog } from '../cornerdialog';
 import { contextMenu } from '../ctxmenu';
-import { paintPreview } from '../../core/renderer/paint';
+import { colorHost, editorPaintHost } from '../components/painthost';
 import { fontButton } from '../fontpicker';
 import { alignControls } from '../aligncontrols';
 import { h, svgIcon } from '../dom';
 import { ICONS, type IconName } from '../icons';
-import { activeStyle, getPaint, Panel, setPaint, setStyle } from '../widgets';
+import { activeStyle, Panel, setStyle } from '../widgets';
 
 /**
  * Properties (Illustrator's main panel): only what applies to the current selection — Transform, the shape's own
@@ -83,12 +83,12 @@ export class PropertiesPanel extends Panel {
     const lock = h('button', { class: `icon-btn small${this.lockAspect ? ' active' : ''}`, title: 'Constrain width and height proportions' }, svgIcon(this.lockAspect ? ICONS.link : ICONS.unlink));
     lock.onclick = () => { this.lockAspect = !this.lockAspect; lock.classList.toggle('active', this.lockAspect); lock.replaceChildren(svgIcon(this.lockAspect ? ICONS.link : ICONS.unlink)); };
     const body: HTMLElement[] = [
-      this.row(this.unum('X', () => wb().x, (v, f) => moveTo('x', v, f)), this.unum('Y', () => wb().y, (v, f) => moveTo('y', v, f)), this.unitSelect()),
-      this.row(this.unum('W', () => size('w'), (v, f) => setSize('w', v, f), { min: 0.01 }), this.unum('H', () => size('h'), (v, f) => setSize('h', v, f), { min: 0.01 }), lock),
+      this.row(this.unum('X', () => wb().x, (v, f) => moveTo('x', v, f), { prop: 'x' }), this.unum('Y', () => wb().y, (v, f) => moveTo('y', v, f), { prop: 'y' }), this.unitSelect()),
+      this.row(this.unum('W', () => size('w'), (v, f) => setSize('w', v, f), { min: 0.01, prop: 'w' }), this.unum('H', () => size('h'), (v, f) => setSize('h', v, f), { min: 0.01, prop: 'h' }), lock),
     ];
     if (single) {
       body.push(this.row(
-        this.num('∠', () => deg360(-single.transform.rotation), (v, f) => { s.update(single.id, { transform: { rotation: -deg360(v) } }); if (f) this.commit('Rotate'); }, { title: 'Rotation (0–360°, counter-clockwise, like Inkscape)', suffix: '°' }),
+        this.num('', () => deg360(-single.transform.rotation), (v, f) => { s.update(single.id, { transform: { rotation: -deg360(v) } }); if (f) this.commit('Rotate'); }, { title: 'Rotation (0–360°, counter-clockwise, like Inkscape)', suffix: '°', icon: 'rotateT', prop: 'rotation', decimals: 2 }),
         this.iconBtn('flipH', 'Flip horizontal (H)', () => flip(s, 'x')),
         this.iconBtn('flipV', 'Flip vertical (V)', () => flip(s, 'y')),
       ));
@@ -167,9 +167,10 @@ export class PropertiesPanel extends Panel {
     const cur = () => s.get<RectNode>(n.id)!;
     const setAll = (v: number, f: boolean) => { s.update(n.id, { radius: [v, v, v, v] } as Partial<VNode>); if (f) this.commit('Corner radius'); };
     const names = ['Top left', 'Top right', 'Bottom right', 'Bottom left'];
-    const one = (i: number, _l: string, rot: number) => { const f0 = this.num('', () => cur().radius[i], (v, f) => { const r = [...cur().radius] as RectNode['radius']; r[i] = Math.max(0, v); s.update(n.id, { radius: r } as Partial<VNode>); if (f) this.commit('Corner radius'); }, { min: 0, title: `${names[i]} corner radius`, icon: 'cornerTL' }); const ic = f0.querySelector('svg'); if (ic) ic.style.transform = `rotate(${rot}deg)`; return f0; };
+    const keys = ['radiusTL', 'radiusTR', 'radiusBR', 'radiusBL'] as const;
+    const one = (i: number, _l: string, rot: number) => this.num('', () => cur().radius[i], (v, f) => { const r = [...cur().radius] as RectNode['radius']; r[i] = Math.max(0, v); s.update(n.id, { radius: r } as Partial<VNode>); if (f) this.commit('Corner radius'); }, { min: 0, title: `${names[i]} corner radius`, icon: 'cornerTL', iconRotate: rot, prop: keys[i] });
     this.sub('Rectangle · corners',
-      this.slider('All', () => cur().radius[0], setAll, 0, Math.round(Math.min(n.w, n.h) / 2)),
+      this.slider('All corners', () => cur().radius[0], setAll, 0, Math.round(Math.min(n.w, n.h) / 2), 1, '', { prop: 'radius' }),
       this.row(one(0, '', 0), one(1, '', 90)), this.row(one(3, '', 270), one(2, '', 180)),
       this.cornerStyleSelect(() => { const c = [0, 1, 2, 3].map((i) => rectCorner(cur(), i)); return c.every((x) => x === c[0]) ? c[0] : 'mixed'; }, (v) => { s.update(n.id, { cornerStyle: v, cornerStyles: undefined } as Partial<VNode>); this.commit('Corner style'); this.schedule(); }),
       this.cornerButtons(n),
@@ -270,20 +271,9 @@ export class PropertiesPanel extends Panel {
   // ───────────── appearance ─────────────
   private paintRow(which: 'fill' | 'stroke') {
     const ed = this.ed;
-    const sw = h('button', { class: `swatch-btn${ed.paintTarget === which ? ' active' : ''}`, title: `${which === 'fill' ? 'Fill' : 'Stroke'}: click to edit in the Color panel` });
-    const paint = () => { const p = getPaint(ed, which); sw.style.background = p.type === 'none' ? '' : paintPreview(p); sw.classList.toggle('none', p.type === 'none'); };
-    paint();
-    this.bindings.push({ el: Object.assign(document.createElement('input'), { type: 'hidden' }), get: () => { paint(); return ''; } });
-    sw.onclick = () => { ed.paintTarget = which; ed.store.emit('change'); this.onOpenPanel(getPaint(ed, which).type === 'linear' || getPaint(ed, which).type === 'radial' ? 'gradient' : 'color'); this.schedule(); };
-    const color = h('input', { type: 'color' });
-    const cur = getPaint(ed, which);
-    color.value = cur.type === 'solid' ? cur.color : '#000000';
-    color.oninput = () => setPaint(ed, { type: 'solid', color: color.value, alpha: (() => { const c = getPaint(ed, which); return c.type === 'solid' ? c.alpha : 1; })() }, false, which);
-    color.onchange = () => ed.store.commit(which === 'fill' ? 'Fill' : 'Stroke');
-    const none = h('button', { class: 'icon-btn small', title: 'None' }, svgIcon(ICONS.none, 14));
-    none.onclick = () => setPaint(ed, { type: 'none' }, which === 'fill' ? 'No fill' : 'No stroke', which);
-    return h('div', { class: 'row paint-row' }, h('span', { class: 'row-label' }, which === 'fill' ? 'Fill' : 'Stroke'), sw, color, none,
-      which === 'stroke' ? this.num('', () => activeStyle(ed).strokeWidth, (v, f) => setStyle(ed, { strokeWidth: Math.max(0, v) }, f ? 'Stroke weight' : false), { min: 0, step: 0.5, suffix: 'px', title: 'Stroke weight' }) : null);
+    return h('div', { class: 'row paint-row' }, h('span', { class: 'row-label' }, which === 'fill' ? 'Fill' : 'Stroke'),
+      this.color(editorPaintHost(ed, which)),
+      which === 'stroke' ? this.num('', () => activeStyle(ed).strokeWidth, (v, f) => setStyle(ed, { strokeWidth: Math.max(0, v) }, f ? 'Stroke weight' : false), { min: 0, step: 0.5, suffix: 'px', title: 'Stroke weight', prop: 'strokeWidth', width: 64 }) : null);
   }
 
   private appearanceSection() {
@@ -291,7 +281,7 @@ export class PropertiesPanel extends Panel {
     this.sub('Appearance',
       this.paintRow('fill'),
       this.paintRow('stroke'),
-      this.slider('Opacity', () => Math.round(activeStyle(ed).opacity * 100), (v, f) => setStyle(ed, { opacity: v / 100 }, f ? 'Opacity' : false), 0, 100, 1, '%'),
+      this.slider('Opacity', () => Math.round(activeStyle(ed).opacity * 100), (v, f) => setStyle(ed, { opacity: v / 100 }, f ? 'Opacity' : false), 0, 100, 1, '%', { prop: 'opacity' }),
       this.row(this.btn('Stroke…', () => this.onOpenPanel('stroke')), this.btn('Gradient…', () => this.onOpenPanel('gradient')), this.btn('Effects…', () => this.onOpenPanel('transparency'))),
     );
   }
@@ -324,9 +314,7 @@ export class PropertiesPanel extends Panel {
     name.addEventListener('keydown', (e) => e.stopPropagation());
     name.addEventListener('change', () => { s.doc.name = name.value.trim() || 'Untitled'; s.emit('change'); this.commit('Rename document'); });
     this.bindings.push({ el: name, get: () => d().name });
-    const bg = h('input', { type: 'color', value: d().background.color });
-    bg.addEventListener('input', () => { s.doc.background = { ...s.doc.background, color: bg.value, alpha: s.doc.background.alpha || 1 }; s.emit('change'); });
-    bg.addEventListener('change', () => this.commit('Background'));
+    const bg = this.color(colorHost('Background', () => d().background, (color, alpha, f) => { s.doc.background = { color, alpha }; s.emit('change'); if (f) this.commit('Background'); }, { ed: this.ed }));
     const presets: [string, number, number][] = [['Icon 64', 64, 64], ['Icon 128', 128, 128], ['Icon 256', 256, 256], ['Icon 512', 512, 512], ['Atlas 1024', 1024, 1024], ['HUD 1920×1080', 1920, 1080]];
     const preset = h('select', {}, h('option', { value: '' }, 'Preset…'), ...presets.map(([n, w, hh]) => h('option', { value: `${w}x${hh}` }, n)));
     preset.addEventListener('change', () => { const [w, hh] = preset.value.split('x').map(Number); if (w) { s.doc.width = w; s.doc.height = hh; s.emit('change'); this.commit('Artboard size'); } });
@@ -337,7 +325,7 @@ export class PropertiesPanel extends Panel {
         this.num('H', () => d().height, (v, f) => { s.doc.height = Math.max(1, Math.round(v)); s.emit('change'); if (f) this.commit('Artboard size'); }, { min: 1 }),
       ),
       h('div', { class: 'field wide' }, h('label', {}, 'Size'), preset),
-      this.row(h('span', { class: 'row-label' }, 'Background'), bg, this.num('α', () => Math.round(d().background.alpha * 100), (v, f) => { s.doc.background = { ...s.doc.background, alpha: Math.max(0, Math.min(100, v)) / 100 }; s.emit('change'); if (f) this.commit('Background'); }, { min: 0, max: 100, suffix: '%', title: 'Background opacity (0 = transparent)' })),
+      this.row(h('span', { class: 'row-label' }, 'Background'), bg),
       d().guides.length ? this.row(this.btn(`Clear ${d().guides.length} guide${d().guides.length > 1 ? 's' : ''}`, () => { s.doc.guides = []; s.emit('change'); this.commit('Clear guides'); this.schedule(); })) : this.hint('Drag from the rulers to add guides.'),
     );
     this.sub('Style for new objects', this.paintRow('fill'), this.paintRow('stroke'));

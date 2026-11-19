@@ -1,4 +1,6 @@
-import type { Paint } from '../model/types';
+import type { ImagePaint, Paint, PatternPaint } from '../model/types';
+import { patternCell, patternOrigin } from '../paint/patterns';
+import { applyFx, blurPx, fxActive, pixelate, pixelBlock } from '../paint/imagefx';
 
 export function hexToRgb(hex: string): [number, number, number] {
   let h = hex.replace('#', '').trim();
@@ -14,9 +16,25 @@ export function rgba(hex: string, alpha: number) {
 }
 
 type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+type Box = { x: number; y: number; w: number; h: number };
+
+/** What a paint needs besides itself: the object's local bounds (pattern / image placement) and the document's pictures. */
+export interface PaintEnv {
+  bounds?: Box | null;
+  assets?: Record<string, string>;
+}
+
+// Pictures load asynchronously: whoever draws registers here and redraws when one is ready.
+const readyHooks = new Set<() => void>();
+/** Call `fn` whenever a pattern tile or image fill finishes loading (renderers redraw). Returns an unsubscribe. */
+export function onPaintReady(fn: () => void) { readyHooks.add(fn); return () => readyHooks.delete(fn); }
+const ready = () => readyHooks.forEach((f) => f());
+
+/** The paint's own opacity (gradients, patterns and images; solid colors keep theirs in `alpha`). */
+export const paintOpacity = (p: Paint) => (p.type === 'none' || p.type === 'solid' ? 1 : Math.max(0, Math.min(1, p.opacity ?? 1)));
 
 /** Canvas fill/stroke style for a paint, in the current (local) coordinate system. */
-export function paintStyle(ctx: Ctx, p: Paint): string | CanvasGradient | null {
+export function paintStyle(ctx: Ctx, p: Paint, env: PaintEnv = {}): string | CanvasGradient | CanvasPattern | null {
   switch (p.type) {
     case 'none': return null;
     case 'solid': return rgba(p.color, p.alpha);
@@ -30,16 +48,163 @@ export function paintStyle(ctx: Ctx, p: Paint): string | CanvasGradient | null {
       for (const s of p.stops) g.addColorStop(Math.max(0, Math.min(1, s.offset)), rgba(s.color, s.alpha));
       return g;
     }
+    case 'pattern': return patternStyle(ctx, p, env.bounds ?? { x: 0, y: 0, w: p.w, h: p.h });
+    case 'image': return imageStyle(ctx, p, env.bounds ?? { x: 0, y: 0, w: 100, h: 100 }, env.assets ?? {});
   }
 }
 
-/** Approximate CSS color for previews/swatches (first stop for gradients). */
+// ───────────── pattern tiles ─────────────
+const svgImages = new Map<string, HTMLImageElement | 'loading' | 'bad'>();
+function svgImage(svg: string): HTMLImageElement | null {
+  const got = svgImages.get(svg);
+  if (got === 'loading' || got === 'bad') return null;
+  if (got) return got;
+  if (typeof Image === 'undefined') return null;
+  svgImages.set(svg, 'loading');
+  const img = new Image();
+  img.onload = () => { svgImages.set(svg, img); ready(); };
+  img.onerror = () => svgImages.set(svg, 'bad');
+  img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  return null;
+}
+const tileCache = new Map<string, HTMLCanvasElement | OffscreenCanvas>();
+function makeCanvas(w: number, h: number): HTMLCanvasElement | OffscreenCanvas | null {
+  if (typeof OffscreenCanvas !== 'undefined') return new OffscreenCanvas(w, h);
+  if (typeof document !== 'undefined') return Object.assign(document.createElement('canvas'), { width: w, height: h });
+  return null;
+}
+/** Device pixels per local unit for the context's current transform (power of two, so tiles cache well). */
+function deviceScale(ctx: Ctx) {
+  try { const m = ctx.getTransform(); const s = Math.sqrt(Math.abs(m.a * m.d - m.b * m.c)) || 1; return 2 ** Math.round(Math.log2(s)); } catch { return 1; }
+}
+
+/** The repeating cell of a pattern drawn at `k` pixels per unit: one tile plus its gaps (two rows / columns when shifted). */
+export function patternTile(p: PatternPaint, k: number) {
+  const img = svgImage(p.svg);
+  if (!img) return null;
+  const { tw, th, cw, ch } = patternCell(p);
+  const cap = 2048 / Math.max(cw * (p.tile === 'column' ? 2 : 1), ch * (p.tile === 'brick' ? 2 : 1), 1e-6);
+  k = Math.min(k, cap);
+  const key = `${p.svg.length}|${hash(p.svg)}|${p.tile}|${tw}|${th}|${cw}|${ch}|${k}`;
+  let c = tileCache.get(key);
+  if (c) return { canvas: c, k };
+  const W = Math.max(1, Math.round(cw * k * (p.tile === 'column' ? 2 : 1))), H = Math.max(1, Math.round(ch * k * (p.tile === 'brick' ? 2 : 1)));
+  c = makeCanvas(W, H) ?? undefined;
+  if (!c) return null;
+  const x = c.getContext('2d') as Ctx | null;
+  if (!x) return null;
+  const dw = tw * k, dh = th * k, cwk = cw * k, chk = ch * k;
+  x.drawImage(img, 0, 0, dw, dh);
+  if (p.tile === 'brick') { x.drawImage(img, cwk / 2, chk, dw, dh); x.drawImage(img, cwk / 2 - cwk, chk, dw, dh); }
+  if (p.tile === 'column') { x.drawImage(img, cwk, chk / 2, dw, dh); x.drawImage(img, cwk, chk / 2 - chk, dw, dh); }
+  if (tileCache.size > 64) tileCache.clear();
+  tileCache.set(key, c);
+  return { canvas: c, k };
+}
+function patternStyle(ctx: Ctx, p: PatternPaint, b: Box) {
+  const t = patternTile(p, deviceScale(ctx) * 2);
+  if (!t) return null;
+  const pat = ctx.createPattern(t.canvas as CanvasImageSource, 'repeat');
+  if (!pat) return null;
+  const { cw, ch } = patternCell(p);
+  const o = patternOrigin(p.align, b, cw, ch);
+  if (typeof DOMMatrix !== 'undefined') pat.setTransform(new DOMMatrix([1 / t.k, 0, 0, 1 / t.k, o.x, o.y]));
+  return pat;
+}
+
+// ───────────── image fills ─────────────
+const rawImages = new Map<string, HTMLImageElement | 'loading' | 'bad'>();
+/** A loaded picture for a data URL (null while it loads). */
+export function loadedImage(src: string): HTMLImageElement | null {
+  const got = rawImages.get(src);
+  if (got === 'loading' || got === 'bad') return null;
+  if (got) return got;
+  if (typeof Image === 'undefined' || !src) return null;
+  rawImages.set(src, 'loading');
+  const img = new Image();
+  img.onload = () => { rawImages.set(src, img); ready(); };
+  img.onerror = () => rawImages.set(src, 'bad');
+  img.src = src;
+  return null;
+}
+const fxCache = new Map<string, { canvas: HTMLCanvasElement | OffscreenCanvas; r: number }>();
+/**
+ * The picture as the fill uses it: cropped, adjusted and at most 2048 px on a side. `r` = processed pixels per source
+ * pixel (Tile keeps the picture's natural size).
+ */
+export function processedImage(p: ImagePaint, assets: Record<string, string>) {
+  const src = assets[p.asset];
+  if (!src) return null;
+  const img = loadedImage(src);
+  if (!img) return null;
+  const key = `${p.asset}|${JSON.stringify(p.crop)}|${JSON.stringify(p.fx)}`;
+  const hit = fxCache.get(key);
+  if (hit) return hit;
+  const iw = img.naturalWidth, ih = img.naturalHeight;
+  const sx = p.crop.x * iw, sy = p.crop.y * ih, sw = Math.max(1, p.crop.w * iw), sh = Math.max(1, p.crop.h * ih);
+  const r = Math.min(1, 2048 / Math.max(sw, sh));
+  const W = Math.max(1, Math.round(sw * r)), H = Math.max(1, Math.round(sh * r));
+  const c = makeCanvas(W, H);
+  const x = c?.getContext('2d', { willReadFrequently: true } as CanvasRenderingContext2DSettings) as Ctx | null;
+  if (!c || !x) return null;
+  const fx = p.fx ?? {};
+  if (fx.blur) x.filter = `blur(${blurPx(fx.blur, Math.max(W, H)).toFixed(2)}px)`;
+  x.drawImage(img, sx, sy, sw, sh, 0, 0, W, H);
+  x.filter = 'none';
+  if (fxActive({ ...fx, blur: 0 })) {
+    const d = x.getImageData(0, 0, W, H);
+    if (fx.pixelate) pixelate(d.data, W, H, pixelBlock(fx.pixelate, Math.max(W, H)));
+    applyFx(d.data, W, H, fx);
+    x.putImageData(d, 0, 0);
+  }
+  if (fxCache.size > 24) fxCache.clear();
+  const out = { canvas: c, r };
+  fxCache.set(key, out);
+  return out;
+}
+/** Where the processed picture lands in the bounds: [scaleX, scaleY, x, y] for one processed pixel, and whether it repeats. */
+export function imagePlacement(p: ImagePaint, b: Box, W: number, H: number, r: number) {
+  if (p.mode === 'tile') { const s = (p.scale / 100) / r; return { m: [s, s, b.x, b.y] as const, repeat: true }; }
+  if (p.mode === 'crop') return { m: [b.w / W, b.h / H, b.x, b.y] as const, repeat: false };
+  const s = p.mode === 'fill' ? Math.max(b.w / W, b.h / H) : Math.min(b.w / W, b.h / H);
+  return { m: [s, s, b.x + (b.w - W * s) / 2, b.y + (b.h - H * s) / 2] as const, repeat: false };
+}
+function imageStyle(ctx: Ctx, p: ImagePaint, b: Box, assets: Record<string, string>) {
+  const pic = processedImage(p, assets);
+  if (!pic) return null;
+  const { width: W, height: H } = pic.canvas;
+  const pl = imagePlacement(p, b, W, H, pic.r);
+  const pat = ctx.createPattern(pic.canvas as CanvasImageSource, pl.repeat ? 'repeat' : 'no-repeat');
+  if (!pat) return null;
+  const [a, d, e, f] = pl.m;
+  if (typeof DOMMatrix !== 'undefined') pat.setTransform(new DOMMatrix([a, 0, 0, d, e, f]));
+  return pat;
+}
+
+function hash(s: string) { let x = 2166136261; for (let i = 0; i < s.length; i++) { x ^= s.charCodeAt(i); x = Math.imul(x, 16777619); } return (x >>> 0).toString(36); }
+
+/** Approximate CSS background for previews/swatches. */
 export function paintPreview(p: Paint): string {
   if (p.type === 'none') return 'transparent';
   if (p.type === 'solid') return rgba(p.color, p.alpha);
+  if (p.type === 'pattern') return `url("data:image/svg+xml;charset=utf-8,${encodeURIComponent(p.svg)}") 0 0 / ${Math.max(4, Math.min(16, p.w / 2))}px auto`;
+  if (p.type === 'image') return p.thumb ? `url("${p.thumb}") center / cover no-repeat` : '#777';
   const stops = p.stops.map((s) => `${rgba(s.color, s.alpha)} ${Math.round(s.offset * 100)}%`).join(',');
   return p.type === 'linear' ? `linear-gradient(90deg,${stops})` : `radial-gradient(circle,${stops})`;
 }
+
+/** One representative color of any paint (markers, previews): the color, the first stop, a preset's ink. */
+export function paintColor(p: Paint): string {
+  if (p.type === 'solid') return p.color;
+  if (p.type === 'linear' || p.type === 'radial') return p.stops[0]?.color ?? '#000000';
+  if (p.type === 'pattern') return p.preset?.fg ?? '#808080';
+  return '#808080';
+}
+/** The editable colors of a paint (Find / Replace): solid color, gradient stops. */
+export const paintColors = (p: Paint): string[] => (p.type === 'solid' ? [p.color] : p.type === 'linear' || p.type === 'radial' ? p.stops.map((s) => s.color) : []);
+
+/** True for paints made of several colors (anything but none / solid). */
+export const isMultiPaint = (p: Paint) => p.type !== 'none' && p.type !== 'solid';
 
 /** Parse any CSS color string (hex, rgb(), named) → hex + alpha. */
 export function parseColor(input: string): { color: string; alpha: number } | null {

@@ -15,6 +15,14 @@ export interface Prefs {
   /** Per-action overrides: action id → key combos. */
   keys: Record<string, string[]>;
   customThemes: Theme[];
+  /** How color boxes write colors (the format menu in the color selector). */
+  colorFormat?: 'hsv' | 'hex' | 'rgb' | 'cmyk' | 'hsl';
+  /** Gradients saved with + in the color selector's gradient presets. */
+  gradientPresets?: { name: string; stops: import('../core/model/types').GradientStop[] }[];
+  /** Colors picked recently (color selector's Recent row), newest first. */
+  recentColors?: string[];
+  /** Where the color selector pop-up was last dragged to (null: beside what opened it). */
+  colorPopAt?: { x: number; y: number } | null;
   /** Workspaces: the current one and every workspace's panel layout. */
   workspace?: WorkspacePrefs;
   /** Snapping options (the magnet on the control bar). */

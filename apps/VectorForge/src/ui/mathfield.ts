@@ -2,20 +2,40 @@
 // label or a slider locks the pointer, so the value keeps changing as long as the mouse moves, even at the screen edge.
 // Shift glides (one tenth of the speed), Ctrl goes ten times faster.
 
-/** Evaluate + - * / ^ % and parentheses; units after numbers (px, %, °, deg, pt) are ignored. Null when invalid. */
-export function evalMath(src: string): number | null {
-  const s = src.replace(/,/g, '.').replace(/(px|pt|deg|°)/gi, '').trim();
+/** Looks up `name.prop` (name null for a bare `prop`) while evaluating; null when unknown. */
+export type RefResolver = (name: string | null, prop: string) => number | null;
+
+/**
+ * Evaluate + - * / ^ % and parentheses; units right after numbers (px, %, °, deg, pt) are ignored. With a resolver,
+ * references to object properties work too: `Rect.rotation`, `[Rect 2].w / 2`, `"My star".points + 1`. Null when invalid.
+ */
+export function evalMath(src: string, resolve?: RefResolver): number | null {
+  const s = src.replace(/(\d|\.)\s*(px|pt|deg|°)/gi, '$1').replace(/(\d),(\d)/g, '$1.$2').trim();
   if (!s) return null;
   let i = 0;
   const peek = () => s[i];
   const ws = () => { while (s[i] === ' ') i++; };
+  const word = () => { const m = /^[A-Za-z_\u00c0-\uffff][\w\u00c0-\uffff]*/.exec(s.slice(i)); if (!m) throw 0; i += m[0].length; return m[0]; };
+  const ref = (): number => {
+    let name: string;
+    if (peek() === '[') { const e = s.indexOf(']', i); if (e < 0) throw 0; name = s.slice(i + 1, e); i = e + 1; }
+    else if (peek() === '"' || peek() === "'") { const q = peek(), e = s.indexOf(q, i + 1); if (e < 0) throw 0; name = s.slice(i + 1, e); i = e + 1; }
+    else name = word();
+    ws();
+    let prop: string | null = null;
+    if (peek() === '.') { i++; ws(); prop = word(); }
+    if (!resolve) throw 0;
+    const v = prop === null ? resolve(null, name) : resolve(name.trim(), prop);
+    if (v === null || !Number.isFinite(v)) throw 0;
+    return v;
+  };
   const num = (): number => {
     ws();
     if (peek() === '(') { i++; const v = expr(); ws(); if (s[i] !== ')') throw 0; i++; return v; }
     if (peek() === '-') { i++; return -num(); }
     if (peek() === '+') { i++; return num(); }
     const m = /^\d*\.?\d+(e[+-]?\d+)?/i.exec(s.slice(i));
-    if (!m) throw 0;
+    if (!m) return ref();
     i += m[0].length;
     return parseFloat(m[0]);
   };
@@ -25,86 +45,27 @@ export function evalMath(src: string): number | null {
     for (;;) {
       ws();
       const c = peek();
-      if (c === '*') { i++; v *= pow(); } else if (c === '/') { i++; v /= pow(); } else if (c === '%') { i++; v %= pow(); } else return v;
+      if (c === '*') { i++; v *= pow(); } else if (c === '/') { i++; v /= pow(); } else if (c === '%') { i++; ws(); if (i >= s.length || /[-+*/)]/.test(peek())) return v; v %= pow(); } else return v;
     }
   };
   const expr = (): number => { let v = term(); for (;;) { ws(); const c = peek(); if (c === '+') { i++; v += term(); } else if (c === '-') { i++; v -= term(); } else return v; } };
   try { const v = expr(); ws(); return i === s.length && Number.isFinite(v) ? v : null; } catch { return null; }
 }
 
+/** True when the text refers to an object property (so it should not be applied while typing). */
+export const hasReference = (t: string) => /[A-Za-z_\[\]"']/.test(t.replace(/(\d)\s*(px|pt|deg|e[+-]?\d)/gi, '$1'));
+
 const plain = /^\s*-?\d*\.?\d+\s*$/;
 /** True when the text is a plain number (safe to apply live while typing). */
 export const isPlainNumber = (t: string) => plain.test(t);
 
-/**
- * Turn an <input type=number> into a text field that understands math. Runs before the field's own listeners:
- * on change (Enter or leaving the field) the expression is replaced by its result; ↑/↓ step (Shift ×10).
- */
+/** Installed by components/numbox.ts: the shared number box behavior for bare inputs. */
+let enhancer: ((input: HTMLInputElement) => void) | null = null;
+export function setNumberEnhancer(fn: (input: HTMLInputElement) => void) { enhancer = fn; }
+/** Give a bare <input type=number> the app's number box behavior (math, references, scrub, wheel, Ctrl+V). */
 export function mathInput(input: HTMLInputElement) {
-  input.type = 'text';
-  input.inputMode = 'decimal';
-  input.classList.add('num');
-  input.spellcheck = false;
-  const fix = () => {
-    if (isPlainNumber(input.value)) return;
-    const v = evalMath(input.value);
-    if (v !== null) input.value = String(Math.round(v * 1e4) / 1e4);
-  };
-  input.addEventListener('change', fix);
-  // Drag across the box to change the value (every number box in the app, also the task bar's): one step per pixel,
-  // Shift finer, Ctrl coarser, gliding past the screen edge. A click without dragging edits it as text.
-  input.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0 || document.activeElement === input || input.disabled || input.readOnly) return;
-    e.preventDefault();
-    const x0 = e.clientX, y0 = e.clientY;
-    let started = false;
-    const st = parseFloat(input.getAttribute('step') ?? '1') || 1;
-    const lo = parseFloat(input.min), hi = parseFloat(input.max);
-    let v = evalMath(input.value) ?? 0;
-    const pre = (ev: PointerEvent) => {
-      if (started || Math.abs(ev.clientX - x0) + Math.abs(ev.clientY - y0) < 3) return;
-      started = true;
-      window.removeEventListener('pointermove', pre, true);
-      window.removeEventListener('pointerup', click, true);
-      glideDrag(input, ev, (dx) => {
-        v += dx * st;
-        if (!Number.isNaN(lo)) v = Math.max(lo, v);
-        if (!Number.isNaN(hi)) v = Math.min(hi, v);
-        input.value = String(Math.round(v * 1e4) / 1e4);
-        input.dispatchEvent(new Event('input', { bubbles: true }));
-      }, () => input.dispatchEvent(new Event('change', { bubbles: true })));
-    };
-    const click = () => {
-      window.removeEventListener('pointermove', pre, true);
-      window.removeEventListener('pointerup', click, true);
-      if (!started) { input.focus(); input.select(); }
-    };
-    window.addEventListener('pointermove', pre, true);
-    window.addEventListener('pointerup', click, true);
-  });
-  // Mouse wheel over the focused box: one step per notch (Shift ×10, Ctrl ×0.1), like SurfacePaint.
-  input.addEventListener('wheel', (e) => {
-    if (document.activeElement !== input || input.disabled || input.readOnly) return;
-    e.preventDefault(); e.stopPropagation();
-    const st = parseFloat(input.getAttribute('step') ?? '1') || 1, k = e.shiftKey ? 10 : e.ctrlKey ? 0.1 : 1;
-    let v = (evalMath(input.value) ?? 0) + (e.deltaY < 0 ? 1 : -1) * st * k;
-    const lo = parseFloat(input.min), hi = parseFloat(input.max);
-    if (!Number.isNaN(lo)) v = Math.max(lo, v);
-    if (!Number.isNaN(hi)) v = Math.min(hi, v);
-    input.value = String(Math.round(v * 1e4) / 1e4);
-    input.dispatchEvent(new Event('input', { bubbles: true }));
-    input.dispatchEvent(new Event('change', { bubbles: true }));
-  }, { passive: false });
-  input.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') { fix(); return; }
-    if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !e.defaultPrevented) {
-      const v = evalMath(input.value) ?? 0, st = parseFloat(input.getAttribute('step') ?? '1') || 1;
-      input.value = String(Math.round((v + (e.key === 'ArrowUp' ? st : -st) * (e.shiftKey ? 10 : 1)) * 1e4) / 1e4);
-      input.dispatchEvent(new Event('input', { bubbles: true }));
-      input.dispatchEvent(new Event('change', { bubbles: true }));
-      e.preventDefault();
-    }
-  });
+  if (enhancer) { enhancer(input); return; }
+  input.type = 'text'; input.inputMode = 'decimal'; input.classList.add('num'); input.spellcheck = false;
 }
 
 /**
@@ -113,15 +74,24 @@ export function mathInput(input: HTMLInputElement) {
  */
 export function glideDrag(el: HTMLElement, e: PointerEvent, onDelta: (dx: number, ev: PointerEvent) => void, onEnd: () => void) {
   e.preventDefault();
-  let locked = false;
-  try { const r = el.requestPointerLock?.() as unknown as Promise<void> | undefined; locked = true; r?.catch?.(() => { locked = false; }); } catch { locked = false; }
-  if (!locked) try { el.setPointerCapture(e.pointerId); } catch { /* */ }
+  // The pointer is locked only once it really moves (a plain click never locks it), and a lock that arrives after
+  // the button is already up is let go at once, so the next click always reaches what it's aimed at.
+  let over = false, asked = false;
+  try { el.setPointerCapture(e.pointerId); } catch { /* */ }
+  const lock = () => {
+    if (asked) return; asked = true;
+    try { const r = el.requestPointerLock?.() as unknown as Promise<void> | undefined; r?.catch?.(() => { /* no lock: capture still works */ }); } catch { /* */ }
+  };
+  const late = () => { if (over && document.pointerLockElement) document.exitPointerLock(); };
+  document.addEventListener('pointerlockchange', late);
   document.body.classList.add('scrubbing');
-  const mv = (ev: PointerEvent) => onDelta(ev.movementX * (ev.shiftKey ? 0.1 : ev.ctrlKey || ev.metaKey ? 10 : 1), ev);
+  const mv = (ev: PointerEvent) => { if (ev.movementX || ev.movementY) lock(); onDelta(ev.movementX * (ev.shiftKey ? 0.1 : ev.ctrlKey || ev.metaKey ? 10 : 1), ev); };
   const up = () => {
+    over = true;
     document.removeEventListener('pointermove', mv, true);
     document.removeEventListener('pointerup', up, true);
     if (document.pointerLockElement) document.exitPointerLock();
+    setTimeout(() => document.removeEventListener('pointerlockchange', late), 1000);
     document.body.classList.remove('scrubbing');
     onEnd();
   };

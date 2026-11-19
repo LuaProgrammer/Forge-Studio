@@ -50,13 +50,21 @@ export class GradientTool implements Tool {
     }
     s.emit('change');
   }
+  /** Stop squares sit on a rail beside the line (so the ones at the ends don't cover the end handles). */
+  private static RAIL = 14;
+  private stopSpot(A: Vec, B: Vec, t: number): Vec {
+    const dx = B.x - A.x, dy = B.y - A.y, L = Math.hypot(dx, dy) || 1, nx = -dy / L, ny = dx / L;
+    return { x: A.x + dx * t + nx * GradientTool.RAIL, y: A.y + dy * t + ny * GradientTool.RAIL };
+  }
   private hitHandles(screen: Vec) {
     const e = this.ends(); if (!e) return null;
     const vp = this.ed.viewport;
     const A = vp.toScreen(e.a), B = vp.toScreen(e.b);
-    for (const [i, st] of e.g.stops.entries()) {
-      const p = { x: A.x + (B.x - A.x) * st.offset, y: A.y + (B.y - A.y) * st.offset };
-      if (st.offset > 0.001 && st.offset < 0.999 && Math.hypot(p.x - screen.x, p.y - screen.y) <= 6) return { kind: 'stop' as const, i };
+    // The selected stop first (it is drawn on top), then the others.
+    const order = e.g.stops.map((_, i) => i).sort((i, j) => (i === this.ed.gradStop ? -1 : j === this.ed.gradStop ? 1 : 0));
+    for (const i of order) {
+      const p = this.stopSpot(A, B, e.g.stops[i].offset);
+      if (Math.abs(p.x - screen.x) <= 8 && Math.abs(p.y - screen.y) <= 8) return { kind: 'stop' as const, i };
     }
     if (Math.hypot(A.x - screen.x, A.y - screen.y) <= 7) return { kind: 'end' as const, which: 0 as const };
     if (Math.hypot(B.x - screen.x, B.y - screen.y) <= 7) return { kind: 'end' as const, which: 1 as const };
@@ -65,7 +73,7 @@ export class GradientTool implements Tool {
   down(e: PointerInfo) {
     if (!this.target().length) { const hit = this.ed.hit(e.world); if (hit) this.ed.store.setSelection([hit]); return; }
     const h = this.hitHandles(e.screen);
-    if (h) { this.drag = h; return; }
+    if (h) { this.drag = h; if (h.kind === 'stop' && this.ed.gradStop !== h.i) { this.ed.gradStop = h.i; this.ed.store.emit('change'); } return; }
     this.drag = { kind: 'new', a: e.world, b: e.world };
   }
   move(e: PointerInfo, dragging: boolean) {
@@ -80,14 +88,14 @@ export class GradientTool implements Tool {
     else if (d.kind === 'stop' && ends) {
       const ax = ends.b.x - ends.a.x, ay = ends.b.y - ends.a.y, L2 = ax * ax + ay * ay || 1;
       const t = Math.max(0, Math.min(1, ((p.x - ends.a.x) * ax + (p.y - ends.a.y) * ay) / L2));
-      const off = Math.abs((p.x - ends.a.x) * ay - (p.y - ends.a.y) * ax) / Math.sqrt(L2) * this.ed.viewport.zoom;
+      const off = Math.abs((p.x - ends.a.x) * ay - (p.y - ends.a.y) * ax) / Math.sqrt(L2) * this.ed.viewport.zoom - GradientTool.RAIL;
       const s = this.ed.store;
       for (const id of this.target()) {
         const g = this.grad(id); if (!g) continue;
         const stops = g.stops.map((st, j) => (j === d.i ? { ...st, offset: t } : st));
         s.update(id, { style: { [this.pk()]: { ...g, stops: off > 48 && g.stops.length > 2 ? g.stops.filter((_, j) => j !== d.i) : stops } } as Partial<Style> }, true);
       }
-      if (off > 48) this.drag = null;
+      if (off > 48) { this.drag = null; this.ed.gradStop = Math.max(0, d.i - 1); }
       s.emit('change');
     }
   }
@@ -110,16 +118,26 @@ export class GradientTool implements Tool {
     const e = this.ends(); if (!e) return;
     const k = this.ed.dpr, vp = this.ed.viewport;
     const A = vp.toScreen(e.a), B = vp.toScreen(e.b);
-    ctx.strokeStyle = '#000'; ctx.lineWidth = 3 * k; ctx.beginPath(); ctx.moveTo(A.x * k, A.y * k); ctx.lineTo(B.x * k, B.y * k); ctx.stroke();
-    ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.2 * k; ctx.stroke();
+    const line = (a: Vec, b: Vec) => { ctx.beginPath(); ctx.moveTo(a.x * k, a.y * k); ctx.lineTo(b.x * k, b.y * k); };
+    // The line: white with a soft dark edge so it reads on any color.
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = 'rgba(0,0,0,.45)'; ctx.lineWidth = 3 * k; line(A, B); ctx.stroke();
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.25 * k; line(A, B); ctx.stroke();
     if (e.g.type === 'radial') { ctx.beginPath(); ctx.arc(A.x * k, A.y * k, Math.hypot(B.x - A.x, B.y - A.y) * k, 0, Math.PI * 2); ctx.setLineDash([4 * k, 3 * k]); ctx.stroke(); ctx.setLineDash([]); }
-    for (const st of e.g.stops) {
-      const p = { x: (A.x + (B.x - A.x) * st.offset) * k, y: (A.y + (B.y - A.y) * st.offset) * k };
-      ctx.fillStyle = st.color; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5 * k;
-      ctx.beginPath(); ctx.rect(p.x - 5 * k, p.y - 5 * k, 10 * k, 10 * k); ctx.fill(); ctx.stroke();
-      ctx.strokeStyle = '#000'; ctx.lineWidth = k; ctx.strokeRect(p.x - 6 * k, p.y - 6 * k, 12 * k, 12 * k);
+    for (const p of [A, B]) { ctx.beginPath(); ctx.arc(p.x * k, p.y * k, 3.5 * k, 0, Math.PI * 2); ctx.fillStyle = '#fff'; ctx.fill(); ctx.strokeStyle = 'rgba(0,0,0,.55)'; ctx.lineWidth = k; ctx.stroke(); }
+    // Stops: squares on a rail beside the line (color over a checker), the selected one in the accent color.
+    const sel = Math.min(this.ed.gradStop, e.g.stops.length - 1);
+    const order = e.g.stops.map((_, i) => i).sort((i, j) => (i === sel ? 1 : j === sel ? -1 : 0));
+    for (const i of order) {
+      const st = e.g.stops[i], q = this.stopSpot(A, B, st.offset), on = i === sel;
+      const s = (on ? 8 : 7) * k, x = q.x * k, y = q.y * k;
+      ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.fillRect(x - s - k, y - s, 2 * s + 2 * k, 2 * s + 2 * k);
+      ctx.fillStyle = on ? COLORS.accent : '#fff'; ctx.fillRect(x - s, y - s, 2 * s, 2 * s);
+      const t = s - 2 * k;
+      const c = 3 * k;
+      for (let yy = -t, r = 0; yy < t; yy += c, r++) for (let xx = -t, cc = 0; xx < t; xx += c, cc++) { ctx.fillStyle = (r + cc) % 2 ? '#bdbdbd' : '#fff'; ctx.fillRect(x + xx, y + yy, Math.min(c, t - xx), Math.min(c, t - yy)); }
+      ctx.globalAlpha = st.alpha; ctx.fillStyle = st.color; ctx.fillRect(x - t, y - t, 2 * t, 2 * t); ctx.globalAlpha = 1;
     }
-    for (const p of [A, B]) { ctx.beginPath(); ctx.arc(p.x * k, p.y * k, 4 * k, 0, Math.PI * 2); ctx.fillStyle = COLORS.accent; ctx.fill(); ctx.strokeStyle = '#fff'; ctx.stroke(); }
   }
 }
 

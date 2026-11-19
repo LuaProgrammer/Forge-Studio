@@ -259,6 +259,13 @@ export const ICONS = {
   cornerChamTL: P_(rr(4, 4, 16, 16, 1), FAINT) + P_('M4 20V11l7-7h9v2.2h-8.1l-5.7 5.7V20Z'),
   cornerCustTL: P_(rr(4, 4, 16, 16, 1), FAINT) + P_('M4 20v-9l3.2-.6.6-3.2 3.2-.6L11.6 4H20v2.2h-6.6l-.6 3.2-3.2.6-.6 3.2-2.8.5V20Z'),
   /** The swatch bar's None: a hollow square crossed by a red line (Illustrator). */
+  // Color selector (new): paint kinds, pattern tiling and the image crop.
+  paintSolid: P_(rr(3, 3, 18, 18, 3.2), SOFT) + P_(rr(6.5, 6.5, 11, 11, 2.2)),
+  pattern: P_(rr(3, 3, 18, 18, 2.6), SOFT) + P_(rr(5.6, 5.6, 5.2, 5.2, 1.2) + rr(13.2, 5.6, 5.2, 5.2, 1.2) + rr(5.6, 13.2, 5.2, 5.2, 1.2) + rr(13.2, 13.2, 5.2, 5.2, 1.2)),
+  tileGrid: P_(rr(3, 4, 8, 7, 1.4) + rr(13, 4, 8, 7, 1.4) + rr(3, 13, 8, 7, 1.4) + rr(13, 13, 8, 7, 1.4)),
+  tileBrick: P_(rr(3, 4, 8, 7, 1.4) + rr(13, 4, 8, 7, 1.4) + rr(8, 13, 8, 7, 1.4)) + P_(rr(2, 13, 4, 7, 1.2) + rr(18, 13, 4, 7, 1.2), SOFT),
+  tileColumn: P_(rr(4, 3, 7, 8, 1.4) + rr(4, 13, 7, 8, 1.4) + rr(13, 8, 7, 8, 1.4)) + P_(rr(13, 2, 7, 4, 1.2) + rr(13, 18, 7, 4, 1.2), SOFT),
+  crop: P_('M5.5 2.5h2.6v13.4h13.4v2.6H5.5Z') + P_('M2.5 5.5h13.4a2.6 2.6 0 0 1 2.6 2.6v13.4h-2.6V8.1H2.5Z', SOFT),
   noneSwatch: P_(rr(3, 3, 18, 18, 1.5) + rr(5.4, 5.4, 13.2, 13.2, 0.5), EO) + '<path d="M3.3 19.2 19.2 3.3l1.5 1.5L4.8 20.7Z" fill="#e5484d"/>',
   rotateMode: P_('M12 3.2a8.8 8.8 0 1 1-8.8 8.8h2.2a6.6 6.6 0 1 0 6.6-6.6Z' + pg(12, 0.4, 16.2, 4.3, 12, 8.2)) + P_(rr(9, 9, 6, 6, 0.6), SOFT),
 };
