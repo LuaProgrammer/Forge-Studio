@@ -58,6 +58,12 @@ export interface Prefs {
   commandBar?: string[];
   /** Swatch bar: swatch size in px (pinned ones are twice as wide and tall). */
   swatchSize?: number;
+  /** Swatch bar: padding between swatches (px, default 1). */
+  swatchGap?: number;
+  /** Swatch bar: pinned swatch size as % of the others (default 125). */
+  swatchPinScale?: number;
+  /** All Tools window position when moved away from the Tools panel. */
+  allToolsPos?: { x: number; y: number };
   /** Saved custom corners (Custom Corners window): every corner style menu lists them. */
   customCorners?: { id: string; name: string; pts: [number, number][] }[];
   /** Order of folding sections per panel (drag their grips, like Blender). */
@@ -103,6 +109,8 @@ function load(): Prefs {
   try { return { ...PREFS_DEFAULT, ...(JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Prefs>) }; } catch { return { ...PREFS_DEFAULT }; }
 }
 export const PREFS: Prefs = typeof localStorage !== 'undefined' ? load() : { ...PREFS_DEFAULT };
+
+export const SWATCH_DEFAULTS = { gap: 1, pinScale: 125 };
 
 const listeners = new Set<(changed: Partial<Prefs>) => void>();
 export function onPrefs(fn: (changed: Partial<Prefs>) => void) { listeners.add(fn); return () => listeners.delete(fn); }

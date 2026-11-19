@@ -3,7 +3,7 @@ import { ICONS } from './icons';
 import { evalMath } from './mathfield';
 import { modal } from './dialogs';
 import { comboOf, keysFor, type Keymap } from './keymap';
-import { LAYERS_PANEL_DEFAULT, PREFS, layersPanelPrefs, setPrefs, type LayersPanelPrefs } from './prefs';
+import { LAYERS_PANEL_DEFAULT, SWATCH_DEFAULTS, PREFS, layersPanelPrefs, setPrefs, type LayersPanelPrefs } from './prefs';
 import { allThemes, themeSwatch, type Theme } from './theme';
 import { uid } from '../core/model/factory';
 import { applyUIScale } from './uiscale';
@@ -137,6 +137,7 @@ function interfacePane(): HTMLElement[] {
     rowSlider('Interface scale', 0.8, 1.5, 0.05, () => PREFS.uiScale ?? 1, (v) => { setPrefs({ uiScale: v }); applyUIScale(); }, (v) => `${Math.round(v * 100)}%`),
     h('label', { class: 'check' }, pb, h('span', {}, 'Canvas around the artboard matches the interface brightness (Illustrator)')),
     ...layersPanelPane(),
+    ...swatchBarPane(),
   ];
 }
 
@@ -153,6 +154,16 @@ function layersPanelPane(): HTMLElement[] {
   ];
   const rows = h('div', { class: 'prefs-sec' }, ...sliders());
   return [h('h3', {}, 'Layers panel'), rows, h('div', { class: 'row end' }, all)];
+}
+
+function swatchBarPane(): HTMLElement[] {
+  const sliders = () => [
+    rowSlider('Padding between swatches', 0, 8, 1, () => PREFS.swatchGap ?? SWATCH_DEFAULTS.gap, (v) => setPrefs({ swatchGap: v === SWATCH_DEFAULTS.gap ? undefined : v }), (v) => `${v} px`, SWATCH_DEFAULTS.gap),
+    rowSlider('Pinned swatch size', 100, 200, 5, () => PREFS.swatchPinScale ?? SWATCH_DEFAULTS.pinScale, (v) => setPrefs({ swatchPinScale: v === SWATCH_DEFAULTS.pinScale ? undefined : v }), (v) => `${v} %`, SWATCH_DEFAULTS.pinScale),
+  ];
+  const rows = h('div', { class: 'prefs-sec' }, ...sliders());
+  const all = h('button', { class: 'btn small', onclick: () => { setPrefs({ swatchGap: undefined, swatchPinScale: undefined }); rows.replaceChildren(...sliders()); } }, 'Reset all');
+  return [h('h3', {}, 'Swatch bar'), rows, h('div', { class: 'row end' }, all)];
 }
 
 function keyboardPane(keys: Keymap, onChange: () => void): HTMLElement[] {

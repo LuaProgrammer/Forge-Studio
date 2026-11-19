@@ -713,20 +713,20 @@ body.panel-dragging .dock.top .dock-gap, body.panel-dragging .dock.bottom .dock-
 .fx-empty { padding: 4px 0; }
 
 /* Swatch bar (Inkscape's palette) */
-.swatchbar { position: relative; display: flex; align-items: center; gap: 4px; height: calc(var(--sb, 24px) + 10px); padding: 0 6px; background: var(--win); border-top: 1px solid var(--line); }
+.swatchbar { position: relative; display: flex; align-items: center; gap: 4px; height: calc(var(--sb-pin, 30px) + 8px); padding: 0 6px; background: var(--win); border-top: 1px solid var(--line); }
 .sb-rz { position: absolute; left: 0; right: 0; top: -3px; height: 6px; cursor: row-resize; z-index: 2; }
 .swatchbar[hidden] { display: none; }
-.sb-strip { display: flex; gap: 4px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; flex: 1; min-width: 0; align-items: center; height: 100%; }
+.sb-strip { display: flex; gap: var(--sb-gap, 1px); overflow-x: auto; overflow-y: hidden; scrollbar-width: none; flex: 1; min-width: 0; align-items: center; height: 100%; }
 .sb-strip::-webkit-scrollbar { display: none; }
 .sb-sw { flex: none; width: var(--sb, 24px); height: var(--sb, 24px); border: 1px solid rgba(0, 0, 0, .45); border-radius: 3px; position: relative; overflow: hidden; }
 .sb-sw:hover { outline: 1px solid var(--text-hi); outline-offset: 0; z-index: 1; }
 /* None: a white tile crossed by a red line from the top-left corner to the bottom-right one. */
 .sb-sw.none, .sw.none { background: #fff !important; padding: 0; }
 .sb-sw.none::after, .sw.none::after { content: ''; position: absolute; inset: 0; background: linear-gradient(to top right, transparent calc(50% - 7%), #f01a1a calc(50% - 7%), #f01a1a calc(50% + 7%), transparent calc(50% + 7%)); }
-.sb-pins { display: flex; gap: 4px; }
+.sb-pins { display: flex; align-items: center; gap: var(--sb-gap, 1px); }
 /* Pinned swatches are the same size as the others; they just sit first, before the divider. */
-.sb-sw.pinned { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .2); }
-.sb-sep { width: 2px; height: var(--sb, 24px); margin: 0 2px; background: var(--line-2); flex: none; }
+.sb-sw.pinned { width: var(--sb-pin, 30px); height: var(--sb-pin, 30px); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .2); }
+.sb-sep { width: 2px; height: var(--sb-pin, 30px); margin: 0 2px; background: var(--line-2); flex: none; }
 
 /* Resizable windows */
 .modal-rz { position: absolute; right: 0; bottom: 0; width: 14px; height: 14px; cursor: nwse-resize; z-index: 2;
@@ -961,19 +961,18 @@ body.sec-dragging, body.sec-dragging * { cursor: grabbing !important; }
 /* Fill & stroke (Illustrator 2027): fill top left, stroke bottom right, swap top right, default bottom left. */
 .tx-paint { width: 100%; flex: none; }
 /* The widget fills the panel's width (minus the padding) and keeps its proportions as the panel gets wider. */
-.toolbox .fs-widget.big { width: 100%; height: auto; aspect-ratio: 1 / .78; }
-.toolbox .fs-fill, .toolbox .fs-stroke { width: 62%; height: 62%; border-radius: 1px; }
-.toolbox .fs-fill { border: 1px solid #9a9a9a; box-shadow: 0 0 0 1px rgba(0,0,0,.35); }
-.toolbox .fs-stroke { border-width: clamp(6px, 9%, 12px); outline: 1px solid #9a9a9a; outline-offset: 0; }
+/* The widget fills the panel's width; fill and stroke stay 1:1 squares that simply get bigger with it. */
+.toolbox .fs-widget.big { width: 100%; height: auto; --fs-top: 0px; }
+.toolbox .fs-widget.big::before { content: ''; display: block; padding-top: calc(100% + var(--fs-top)); }
+.toolbox .fs-fill, .toolbox .fs-stroke { width: 62%; height: auto; aspect-ratio: 1 / 1; border-radius: 1px; box-sizing: border-box; }
+.toolbox .fs-fill { left: 0; top: var(--fs-top); border: 1px solid #9a9a9a; box-shadow: 0 0 0 1px rgba(0,0,0,.35); }
+.toolbox .fs-stroke { right: 0; bottom: 0; border-width: clamp(5px, 9%, 12px); outline: 1px solid #9a9a9a; outline-offset: 0; }
 .toolbox .fs-stroke span { inset: 0; box-shadow: inset 0 0 0 1px #9a9a9a; }
 .toolbox .fs-swap { right: 1px; top: 0; width: 14px; height: 14px; display: grid; place-items: center; }
 .toolbox .fs-default { left: 1px; bottom: 0; width: 12px; height: 12px; }
 .toolbox .fs-default i, .toolbox .fs-default b { width: 7px; height: 7px; }
-/* One column is too narrow for the small buttons beside the swatches: they stay on top, as in Illustrator. */
-.toolbox[data-cols="1"] .fs-widget.big { aspect-ratio: auto; height: 48px; }
-.toolbox[data-cols="1"] .fs-fill, .toolbox[data-cols="1"] .fs-stroke { width: 20px; height: 20px; }
-.toolbox[data-cols="1"] .fs-fill { left: 0; top: 14px; }
-.toolbox[data-cols="1"] .fs-stroke { right: 0; bottom: 0; border-width: 5px; }
+/* One column is too narrow for the small buttons beside the squares: they stay on top (a 14 px row), as in Illustrator. */
+.toolbox[data-cols="1"] .fs-widget.big { --fs-top: 14px; }
 .toolbox[data-cols="1"] .fs-swap { right: 0; top: 0; }
 .toolbox[data-cols="1"] .fs-default { left: 0; top: 1px; bottom: auto; }
 .tx-all { width: var(--tx-btn); height: 16px; flex: none; display: grid; place-items: center; color: var(--muted); border-radius: var(--r); margin-top: 4px; }
@@ -1045,3 +1044,5 @@ body.sec-dragging, body.sec-dragging * { cursor: grabbing !important; }
 .sb-art { display: flex; align-items: center; gap: 4px; height: 18px; padding: 0 6px; border-radius: var(--r); background: var(--field); color: var(--text); }
 .sb-art:hover { background: var(--hover); color: var(--text-hi); }
 .statusbar .field { flex: none; }
+.tx-drawer-head { cursor: move; user-select: none; }
+.tx-drawer.dock-near { box-shadow: 0 0 0 2px var(--accent), 0 8px 26px var(--shadow); }

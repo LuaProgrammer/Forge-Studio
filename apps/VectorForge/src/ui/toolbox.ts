@@ -331,12 +331,41 @@ export class Toolbox {
     this.drawer = d;
     this.fillDrawer();
     document.body.append(d);
-    // Beside the whole panel (so it never covers it, whatever the column count), on the side with room.
-    const r = this.el.getBoundingClientRect(), dr = d.getBoundingClientRect(), right = r.left > window.innerWidth / 2;
-    d.style.left = `${Math.max(4, right ? r.left - dr.width - 6 : r.right + 6)}px`;
-    d.style.top = `${Math.max(4, Math.min(r.top, window.innerHeight - dr.height - 4))}px`;
+    this.placeDrawer();
     this.el.classList.add('editing');
     anchor.classList.add('on');
+  }
+  /** Where you left it (Preferences remember it), else beside the whole panel on the side with room. */
+  private placeDrawer() {
+    const d = this.drawer!, dr = d.getBoundingClientRect(), pos = PREFS.allToolsPos;
+    const clampX = (x: number) => Math.max(4, Math.min(window.innerWidth - dr.width - 4, x)), clampY = (y: number) => Math.max(4, Math.min(window.innerHeight - dr.height - 4, y));
+    if (pos) { d.style.left = `${clampX(pos.x)}px`; d.style.top = `${clampY(pos.y)}px`; return; }
+    const r = this.el.getBoundingClientRect(), right = r.left > window.innerWidth / 2;
+    d.style.left = `${clampX(right ? r.left - dr.width - 6 : r.right + 6)}px`;
+    d.style.top = `${clampY(r.top)}px`;
+  }
+  /** Drag the All Tools window by its title. Let go near the Tools panel and it goes back beside it (and forgets the spot). */
+  private dragDrawer(e: PointerEvent) {
+    const d = this.drawer;
+    if (!d || e.button !== 0 || (e.target as HTMLElement).closest('button')) return;
+    e.preventDefault();
+    const r0 = d.getBoundingClientRect(), x0 = e.clientX, y0 = e.clientY;
+    const near = () => {
+      const a = d.getBoundingClientRect(), b = this.el.getBoundingClientRect(), M = 40;
+      return a.left < b.right + M && a.right > b.left - M && a.top < b.bottom + M && a.bottom > b.top - M;
+    };
+    const mv = (ev: PointerEvent) => {
+      d.style.left = `${Math.max(4, Math.min(window.innerWidth - r0.width - 4, r0.left + ev.clientX - x0))}px`;
+      d.style.top = `${Math.max(4, Math.min(window.innerHeight - 30, r0.top + ev.clientY - y0))}px`;
+      d.classList.toggle('dock-near', near());
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', mv, true); window.removeEventListener('pointerup', up, true);
+      d.classList.remove('dock-near');
+      if (near()) { setPrefs({ allToolsPos: undefined }, true); this.placeDrawer(); }
+      else setPrefs({ allToolsPos: { x: Math.round(parseFloat(d.style.left)), y: Math.round(parseFloat(d.style.top)) } }, true);
+    };
+    window.addEventListener('pointermove', mv, true); window.addEventListener('pointerup', up, true);
   }
   private fillDrawer() {
     const d = this.drawer;
@@ -348,7 +377,9 @@ export class Toolbox {
       it.onpointerdown = (e) => { if (e.button === 0) this.dragTool(e, id, () => {}, () => (on ? this.pick(id) : this.place(id, { kind: 'at', index: this.groups.length, el: null, after: true })), true); };
       return it;
     });
-    d.replaceChildren(h('div', { class: 'tx-drawer-head' }, h('span', {}, 'All Tools'), h('button', { class: 'btn small', onclick: () => this.resetLayout() }, 'Reset')),
+    const head = h('div', { class: 'tx-drawer-head', title: 'Drag to move. Let go near the Tools panel to put it back beside it.' }, h('span', {}, 'All Tools'), h('button', { class: 'btn small', onclick: () => this.resetLayout() }, 'Reset'));
+    head.onpointerdown = (e) => this.dragDrawer(e);
+    d.replaceChildren(head,
       h('div', { class: 'tx-drawer-grid' }, ...items),
       h('div', { class: 'fly-hint' }, 'Highlighted tools are on the panel. Drag a tool onto the panel to add it, or from the panel onto here to take it off.'));
   }

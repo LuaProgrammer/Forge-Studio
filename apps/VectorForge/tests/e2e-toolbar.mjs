@@ -78,6 +78,11 @@ check('The button has the small arrow', !!(await page.$('.tool-btn[data-tool="el
   await dragFromTo([hx, hy], [hx, hy - 120]);
   check('Tools cannot be dragged while All Tools is closed', order0 === await W(() => [...document.querySelectorAll('.tb-grid .tool-btn')].map((b) => b.dataset.tool).join()) && before !== undefined);
 }
+for (const n of [1, 2, 3]) {
+  const sq = await W(() => { const f = document.querySelector('.toolbox .fs-fill').getBoundingClientRect(), st = document.querySelector('.toolbox .fs-stroke').getBoundingClientRect(); return [f.width, f.height, st.width, st.height].map(Math.round); });
+  check(`Fill and stroke are 1:1 squares (${n} column${n > 1 ? 's' : ''})`, sq[0] === sq[1] && sq[2] === sq[3], JSON.stringify(sq));
+  await page.click('.tx-cols'); await wait(120);
+}
 check('The fill & stroke widget fills the panel width', await W(() => { const t = document.querySelector('.toolbox'), f = document.querySelector('.toolbox .fs-widget'); const tr = t.getBoundingClientRect(), fr = f.getBoundingClientRect(); return Math.abs(fr.width - (tr.width - 4)) <= 1; }));
 // ── Fill & stroke ──
 check('Fill & stroke under a separator; in one column swap (right) and default (left) sit on top', await W(() => {
@@ -110,6 +115,20 @@ await dragFromTo(handBtn, drawerPt);
 const off = await W(() => ({ onPanel: !!document.querySelector('.tb-grid [data-tool="hand"]'), hidden: JSON.parse(localStorage.getItem('vf.prefs')).toolHidden, color: getComputedStyle(document.querySelector('.tx-tool[data-tool="hand"]')).color }));
 check('Dragging a tool onto All Tools takes it off the panel; it turns light gray (25 % less than white)', !off.onPanel && off.hidden?.includes('hand') && off.color === 'rgb(191, 191, 191)', JSON.stringify(off));
 await page.screenshot({ path: `${out}tx-4-alltools-off.png` });
+// All Tools can be moved; its spot is remembered, unless dropped near the Tools panel.
+{
+  const hd = await (await page.$('.tx-drawer-head')).boundingBox();
+  await page.mouse.move(hd.x + 30, hd.y + 10); await page.mouse.down(); await page.mouse.move(hd.x + 600, hd.y + 200, { steps: 8 }); await page.mouse.up(); await wait(100);
+  const pos = await W(() => JSON.parse(localStorage.getItem('vf.prefs')).allToolsPos);
+  check('Moving All Tools remembers where it is', !!pos && pos.x > 500, JSON.stringify(pos));
+  await page.click('.tx-all'); await wait(100); await page.click('.tx-all'); await wait(150);
+  const at = await W(() => document.querySelector('.tx-drawer').getBoundingClientRect().left);
+  check('…and reopens there', Math.abs(at - pos.x) < 2, String(at));
+  const tb = await W(() => document.querySelector('.toolbox').getBoundingClientRect().right);
+  const hd2 = await (await page.$('.tx-drawer-head')).boundingBox();
+  await page.mouse.move(hd2.x + 30, hd2.y + 10); await page.mouse.down(); await page.mouse.move(tb + 40, hd2.y + 10, { steps: 8 }); await page.mouse.up(); await wait(100);
+  check('Dropped near the Tools panel it goes back beside it and forgets the spot', !(await W(() => JSON.parse(localStorage.getItem('vf.prefs')).allToolsPos)));
+}
 // In 3 columns the All Tools drawer opens beside the whole panel, not over it.
 {
   await page.click('.tx-all'); await wait(100); // close

@@ -21,9 +21,14 @@ const W = (f, ...a) => page.evaluate(f, ...a);
 const pins = await W(() => [...document.querySelectorAll('.sb-pins .sb-sw')].map((b) => (b.classList.contains('none') ? 'none' : b.title.split('\n')[0])));
 check('Bar: None first, then Full White and Pure Black pinned', pins.join() === 'none,Full White,Pure Black', pins.join());
 const counts = await W(() => ({ strip: document.querySelectorAll('.sb-strip .sb-sw').length, grads: document.querySelectorAll('.sb-strip .sb-sw.grad').length, plus: !!document.querySelector('.sb-plus') }));
-check('Bar lists the other 48 colors and 10 gradients, and a round +', counts.strip === 58 && counts.grads === 10 && counts.plus, JSON.stringify(counts));
+check('Bar lists the other 48 colors and 10 gradients, no + button', counts.strip === 58 && counts.grads === 10 && !counts.plus, JSON.stringify(counts));
 check('Bar has a rainbow gradient', await W(() => [...document.querySelectorAll('.sb-strip .sb-sw.grad')].some((b) => b.title.startsWith('Rainbow'))));
-check('Every swatch on the bar is the same size (pinned ones too)', await W(() => new Set([...document.querySelectorAll('.swatchbar .sb-sw')].map((b) => `${Math.round(b.getBoundingClientRect().width)}x${Math.round(b.getBoundingClientRect().height)}`)).size === 1));
+const sizes = await W(() => ({ un: [...new Set([...document.querySelectorAll('.sb-strip .sb-sw')].map((b) => Math.round(b.getBoundingClientRect().width)))], pin: [...new Set([...document.querySelectorAll('.sb-pins .sb-sw')].map((b) => Math.round(b.getBoundingClientRect().width)))], gap: getComputedStyle(document.querySelector('.sb-strip')).columnGap }));
+check('Swatches one size; pinned 25 % bigger; 1 px padding by default', sizes.un.length === 1 && sizes.pin.length === 1 && Math.abs(sizes.pin[0] - sizes.un[0] * 1.25) <= 1 && sizes.gap === '1px', JSON.stringify(sizes));
+await W(() => window.vectorforge.setPrefs({ swatchGap: 4, swatchPinScale: 150 })); await wait(150);
+const sizes2 = await W(() => ({ un: document.querySelector('.sb-strip .sb-sw').getBoundingClientRect().width, pin: document.querySelector('.sb-pins .sb-sw').getBoundingClientRect().width, gap: getComputedStyle(document.querySelector('.sb-strip')).columnGap }));
+check('Both are preferences', Math.abs(sizes2.pin - sizes2.un * 1.5) <= 1 && sizes2.gap === '4px', JSON.stringify(sizes2));
+await W(() => window.vectorforge.setPrefs({ swatchGap: undefined, swatchPinScale: undefined })); await wait(100);
 check('None is a white tile with a red top-left to bottom-right line', await W(() => { const n = document.querySelector('.sb-sw.none'); return getComputedStyle(n).backgroundColor === 'rgb(255, 255, 255)' && getComputedStyle(n, '::after').backgroundImage.includes('to right top') && !n.querySelector('svg'); }));
 await page.screenshot({ path: new URL('./__screens__/sw-bar.png', import.meta.url).pathname, clip: { x: 0, y: 820, width: 1500, height: 80 } });
 
