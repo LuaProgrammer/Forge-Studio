@@ -1,5 +1,5 @@
 // The swatch bar at the bottom of the window. Left to right: None (always first, always pinned), the pinned swatches
-// (up to ten, drawn bigger), a divider, then every other swatch — colors, then gradients — and a round + that saves the
+// (up to ten, the same size as the rest), a divider, then every other swatch — colors, then gradients — and a round + that saves the
 // active paint as a new swatch. Click applies to the fill, Shift+click to the stroke; any swatch works for either.
 import type { Editor } from '../core/editor';
 import type { Paint, Swatch } from '../core/model/types';
@@ -22,13 +22,13 @@ export class SwatchBar {
     this.render();
   }
   private last = '';
-  /** The bar's size (drag its top edge): small swatches are `--sb` px, pinned ones twice that each way. */
-  private size() { this.el.style.setProperty('--sb', `${Math.max(10, Math.min(48, PREFS.swatchSize ?? 16))}px`); }
+  /** The bar's size (drag its top edge): every swatch is `--sb` px square, pinned ones included. */
+  private size() { this.el.style.setProperty('--sb', `${Math.max(10, Math.min(48, PREFS.swatchSize ?? 24))}px`); }
   private resizer() {
     const g = h('div', { class: 'sb-rz', title: 'Drag to make the swatches bigger or smaller' });
     g.onpointerdown = (e) => {
       g.setPointerCapture(e.pointerId);
-      const y0 = e.clientY, s0 = PREFS.swatchSize ?? 16;
+      const y0 = e.clientY, s0 = PREFS.swatchSize ?? 24;
       g.onpointermove = (ev) => { setPrefs({ swatchSize: Math.round(Math.max(10, Math.min(48, s0 + (y0 - ev.clientY) / 2))) }, true); this.size(); };
       g.onpointerup = () => { g.onpointermove = null; setPrefs({ swatchSize: PREFS.swatchSize }); };
     };
@@ -51,7 +51,7 @@ export class SwatchBar {
 
   private tile(sw: Swatch, pinned: boolean) {
     const none = sw.paint.type === 'none';
-    const b = h('button', { class: `sb-sw${pinned ? ' pinned' : ''}${none ? ' none' : ''}${isGradient(sw.paint) ? ' grad' : ''}`, title: `${sw.name}\nClick: fill · Shift+click: stroke · right-click: more`, style: none ? {} : { background: paintPreview(sw.paint) } }, none ? svgIcon(ICONS.noneSwatch) : null);
+    const b = h('button', { class: `sb-sw${pinned ? ' pinned' : ''}${none ? ' none' : ''}${isGradient(sw.paint) ? ' grad' : ''}`, title: `${sw.name}\nClick: fill · Shift+click: stroke · right-click: more`, style: none ? {} : { background: paintPreview(sw.paint) } });
     b.onclick = (e) => this.apply(sw.paint, e.shiftKey);
     b.oncontextmenu = (e) => {
       e.preventDefault();

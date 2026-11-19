@@ -21,7 +21,7 @@ const ITEMS: [StatusItem, string, 'left' | 'right'][] = [
 const DEFAULT: StatusItem[] = ['desk', 'tool', 'hint', 'selection', 'size', 'layer', 'cursor', 'engine'];
 export const statusShown = (): Set<StatusItem> => new Set((PREFS.statusItems as StatusItem[] | undefined) ?? DEFAULT);
 
-export interface StatusParts { rotation: { get: () => number; set: (deg: number) => void }; focusArtboard: () => void; zoom: HTMLInputElement; desk: HTMLElement; tool: HTMLElement; hint: HTMLElement; cursor: HTMLElement; engine: HTMLElement; dirty: () => boolean; zoomTo: (z: number) => void }
+export interface StatusParts { rotation: { get: () => number; set: (deg: number, snap?: boolean) => void }; focusArtboard: () => void; zoom: HTMLInputElement; desk: HTMLElement; tool: HTMLElement; hint: HTMLElement; cursor: HTMLElement; engine: HTMLElement; dirty: () => boolean; zoomTo: (z: number) => void }
 
 export class StatusBar {
   readonly el = h('div', { class: 'statusbar' });
@@ -68,7 +68,22 @@ export class StatusBar {
   private docControls() {
     const ed = this.ed;
     const rot = numberField('Canvas rotation (degrees) — right-click to reset', () => this.parts.rotation.get(), (v) => this.parts.rotation.set(v), -180, 180, '°', 'sb-rot');
-    rot.el.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); this.parts.rotation.set(0); };
+    rot.el.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); rot.input.blur(); this.parts.rotation.set(0); };
+    rot.el.title = 'Canvas rotation — type degrees, wheel or drag sideways to turn in 15° steps (Alt: free), right-click resets. Ctrl+Shift+wheel on the canvas turns it too.';
+    // Wheel: 15° steps. Drag sideways: snaps to 15° (hold Alt for free turning); a plain click types.
+    rot.el.addEventListener('wheel', (e) => { e.preventDefault(); rot.input.blur(); this.parts.rotation.set(this.parts.rotation.get() + (e.deltaY > 0 ? -15 : 15), true); }, { passive: false });
+    rot.el.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || document.activeElement === rot.input) return;
+      const x0 = e.clientX, r0 = this.parts.rotation.get();
+      let moved = false;
+      const mv = (ev: PointerEvent) => {
+        if (!moved && Math.abs(ev.clientX - x0) < 4) return;
+        if (!moved) { moved = true; rot.input.blur(); window.getSelection()?.removeAllRanges(); document.body.style.cursor = 'ew-resize'; }
+        this.parts.rotation.set(r0 + (ev.clientX - x0) * 0.75, !ev.altKey);
+      };
+      const up = () => { window.removeEventListener('pointermove', mv, true); window.removeEventListener('pointerup', up, true); document.body.style.cursor = ''; if (moved) rot.input.blur(); };
+      window.addEventListener('pointermove', mv, true); window.addEventListener('pointerup', up, true);
+    });
     this.rotBox = rot.input;
     const art = h('button', { class: 'sb-art', title: 'Focused artboard — click to fit it in the window' }, svgIcon(ICONS.zoomPage, 12), h('span', {}, 'Artboard 1'));
     art.onclick = () => this.parts.focusArtboard();

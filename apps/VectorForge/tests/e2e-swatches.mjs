@@ -23,6 +23,8 @@ check('Bar: None first, then Full White and Pure Black pinned', pins.join() === 
 const counts = await W(() => ({ strip: document.querySelectorAll('.sb-strip .sb-sw').length, grads: document.querySelectorAll('.sb-strip .sb-sw.grad').length, plus: !!document.querySelector('.sb-plus') }));
 check('Bar lists the other 48 colors and 10 gradients, and a round +', counts.strip === 58 && counts.grads === 10 && counts.plus, JSON.stringify(counts));
 check('Bar has a rainbow gradient', await W(() => [...document.querySelectorAll('.sb-strip .sb-sw.grad')].some((b) => b.title.startsWith('Rainbow'))));
+check('Every swatch on the bar is the same size (pinned ones too)', await W(() => new Set([...document.querySelectorAll('.swatchbar .sb-sw')].map((b) => `${Math.round(b.getBoundingClientRect().width)}x${Math.round(b.getBoundingClientRect().height)}`)).size === 1));
+check('None is a white tile with a red top-left to bottom-right line', await W(() => { const n = document.querySelector('.sb-sw.none'); return getComputedStyle(n).backgroundColor === 'rgb(255, 255, 255)' && getComputedStyle(n, '::after').backgroundImage.includes('to right top') && !n.querySelector('svg'); }));
 await page.screenshot({ path: new URL('./__screens__/sw-bar.png', import.meta.url).pathname, clip: { x: 0, y: 820, width: 1500, height: 80 } });
 
 // Apply: click = fill, Shift+click = stroke, from the same swatch.

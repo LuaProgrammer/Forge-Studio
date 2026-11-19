@@ -26,6 +26,16 @@ await W(() => { window.__w = null; });
 await page.mouse.move(c.x + c.width / 2, c.y + c.height / 2); await wait(100);
 await page.click('.sb-rot', { button: 'right' }); await wait(100);
 check('Right-click resets rotation', (await W(() => document.querySelector('canvas.vf-canvas').style.transform)) === '');
+// Snapping: wheel over the box steps 15°, Ctrl+Shift+wheel on the canvas too
+await page.hover('.sb-rot'); await page.mouse.wheel({ deltaY: -100 }); await wait(100); await page.mouse.wheel({ deltaY: -100 }); await wait(100);
+check('Wheel over the rotation box turns in 15° steps', (await W(() => document.querySelector('.sb-rot').value)) === '30°', await W(() => document.querySelector('.sb-rot').value));
+await W(() => document.querySelector('canvas.vf-canvas').dispatchEvent(new WheelEvent('wheel', { deltaY: 100, ctrlKey: true, shiftKey: true, clientX: 600, clientY: 400, bubbles: true, cancelable: true }))); await wait(150);
+check('Ctrl+Shift+wheel on the canvas snaps the view by 15°', (await W(() => document.querySelector('.sb-rot').value)) === '45°', await W(() => document.querySelector('.sb-rot').value));
+const bx = await (await page.$('.sb-rot')).boundingBox();
+await page.mouse.move(bx.x + 20, bx.y + 8); await page.mouse.down(); await page.mouse.move(bx.x + 60, bx.y + 8, { steps: 6 }); await page.mouse.up(); await wait(100);
+const dragged = await W(() => parseFloat(document.querySelector('.sb-rot').value));
+check('Dragging the box snaps to 15° steps', dragged % 15 === 0 && dragged !== 45, String(dragged));
+await page.click('.sb-rot', { button: 'right' }); await wait(100);
 // Color channel
 await W(() => { const s = document.querySelector('.statusbar select:not(.sb-unit-x)'); void s; });
 await W(() => { const sel = [...document.querySelectorAll('.statusbar select')].find((s) => [...s.options].some((o) => o.value === 'cmyk')); sel.value = 'cmyk'; sel.dispatchEvent(new Event('change', { bubbles: true })); });

@@ -12,6 +12,8 @@ import { UNITS } from '../core/units';
 
 /** Ruler thickness (0 while rulers are hidden: View › Rulers). */
 let RULER = 18;
+/** Canvas rotation snaps to this step (degrees). */
+export const ROT_STEP = 15;
 let rulersWanted = true, viewRotated = false;
 const syncRuler = () => { RULER = rulersWanted && !viewRotated ? 18 : 0; };
 /** Rulers hide while the view is rotated (they only make sense square to the page). */
@@ -40,8 +42,12 @@ export class CanvasView {
   /** View rotation in degrees (the canvas element is turned; pointer positions are turned back in `info`). */
   private rot = 0;
   get rotation() { return this.rot; }
-  setRotation(deg: number) {
+  setRotation(deg: number, snap = false) {
+    // `snap`: to the 15° steps. Always: within 2° of a right angle it lands on it.
+    if (snap) deg = Math.round(deg / ROT_STEP) * ROT_STEP;
+    else { const q = Math.round(deg / 90) * 90; if (Math.abs(deg - q) < 2) deg = q; }
     this.rot = ((deg % 360) + 540) % 360 - 180;
+    if (this.rot === -180) this.rot = 180;
     this.canvas.style.transform = this.rot ? `rotate(${this.rot}deg)` : '';
     this.canvas.style.transformOrigin = '50% 50%';
     viewRotated = this.rot !== 0; syncRuler();
@@ -481,6 +487,8 @@ export class CanvasView {
     c.addEventListener('wheel', (e) => {
       e.preventDefault();
       const pi = this.info(e);
+      // Inkscape: Ctrl+Shift+wheel turns the view in 15° steps.
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey) { this.setRotation(this.rot + (e.deltaY > 0 ? 1 : -1) * ROT_STEP, true); return; }
       if (e.ctrlKey || e.metaKey) {
         const factor = Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0025));
         ed.viewport.zoomAt(pi.screen, factor);

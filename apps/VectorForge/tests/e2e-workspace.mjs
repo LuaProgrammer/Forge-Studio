@@ -465,7 +465,7 @@ const rz = await W(() => { const r = document.querySelector('.sb-rz').getBoundin
 await page.mouse.move(...rz); await page.mouse.down(); await page.mouse.move(rz[0], rz[1] - 30, { steps: 5 }); await page.mouse.up(); await wait(100);
 const sw1 = await W(() => document.querySelector('.sb-sw:not(.pinned)')?.getBoundingClientRect().width ?? 0);
 const pin1 = await W(() => document.querySelector('.sb-sw.pinned')?.getBoundingClientRect().width ?? 0);
-check('Swatches resize, pinned ones twice as wide (4× area)', sw1 > sw0 && Math.abs(pin1 - sw1 * 2) < 2, `${sw0} → ${sw1}, pinned ${pin1}`);
+check('Swatches resize, pinned ones the same size as the rest', sw1 > sw0 && Math.abs(pin1 - sw1) < 1, `${sw0} → ${sw1}, pinned ${pin1}`);
 // Two separate top bars
 check('Commands and tool controls are separate bars', await W(() => !!document.querySelector('.bar-wrap.commands .cmdbar') && !!document.querySelector('.bar-wrap.control:not(.commands) .controlbar')));
 await shot('w22-batch7');

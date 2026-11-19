@@ -434,7 +434,8 @@ export class App {
     this.engineBadge = h('span', { class: 'badge', title: 'Geometry engine' }, 'JS');
     this.zoomInput = h('input', { class: 'zoom-input', value: '100%', title: 'Zoom' });
     this.zoomInput.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') { const z = evalMath(this.zoomInput.value.replace('%', '')) ?? NaN; if (z > 0) this.zoomTo(z / 100); this.zoomInput.blur(); } };
-    this.statusBar = new StatusBar(ed, this.keys, { rotation: { get: () => this.canvas.rotation, set: (v) => this.canvas.setRotation(v) }, focusArtboard: () => this.canvas.fitArtboard(), zoom: this.zoomInput, desk: this.deskButton(), tool: this.toolLabel, hint: this.status, cursor: this.coords, engine: this.engineBadge, dirty: () => this.docs.isDirty(), zoomTo: (z) => this.zoomTo(z) });
+    this.statusBar = new StatusBar(ed, this.keys, { rotation: { get: () => this.canvas.rotation, set: (v, snap) => this.canvas.setRotation(v, snap) }, focusArtboard: () => this.canvas.fitArtboard(), zoom: this.zoomInput, desk: this.deskButton(), tool: this.toolLabel, hint: this.status, cursor: this.coords, engine: this.engineBadge, dirty: () => this.docs.isDirty(), zoomTo: (z) => this.zoomTo(z) });
+    this.canvas.onView = () => this.statusBar.refresh();
     const statusbar = this.statusBar.el;
     const center = h('div', { class: 'center' }, this.host.top, this.docs.el, this.canvas.el, this.host.bottom);
     this.toolsWrap = movableBar('tools', this.toolbox.el,
