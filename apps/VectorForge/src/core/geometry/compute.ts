@@ -7,6 +7,7 @@ import { runEffects } from './effects';
 import { applyLiveCorners, rectCorner, starPath } from './corners';
 import { fitRing } from './fit';
 import type { CornerStyle } from '../model/types';
+import { textPathBounds, textPathLayout } from './textpath';
 
 /** Rectangle with per-corner live corners (tl, tr, br, bl) in any corner style. */
 export function rectGeometry(w: number, h: number, radius: [number, number, number, number], cs: CornerStyle | CornerStyle[] = 'round'): PathData {
@@ -32,6 +33,13 @@ export function geomKey(store: Store, id: string): string | number {
 function baseKey(store: Store, id: string): string | number {
   const n = store.get(id)!;
   if (n.type === 'clone') { const o = store.get(n.ref); return o ? `${n.rev}|c${geomKey(store, n.ref)}` : `${n.rev}|gone`; }
+  // Text on a path follows the path's shape and both objects' places.
+  if (n.type === 'text' && n.onPath) {
+    const p = store.get(n.onPath.ref);
+    if (!p) return `${n.rev}|gone`;
+    const f = (m: Mat) => m.map((v) => v.toFixed(4)).join(',');
+    return `${n.rev}|p${geomKey(store, n.onPath.ref)}|${f(store.worldMatrix(n.onPath.ref))}|${f(store.worldMatrix(id))}`;
+  }
   if (n.type !== 'offset' || !n.source) return n.rev;
   const src = store.get(n.source);
   if (!src) return `${n.rev}|gone`;
@@ -215,6 +223,14 @@ export function textLayout(t: TextNode): { lines: string[]; width: number; heigh
   return { lines, widths, width: Math.max(1, ...widths), height: lines.length * t.fontSize * t.lineHeight };
 }
 
+/** Width of a string in a CSS font (a rough guess when there is no canvas). */
+export function measureText(s: string, font: string, fontSize: number): number {
+  const ctx = measurer();
+  if (!ctx) return s.length * fontSize * 0.55;
+  ctx.font = font;
+  return ctx.measureText(s).width;
+}
+
 /** Bounds in the node's own local space. */
 export function localBounds(store: Store, id: string): Rect | null {
   const n = store.get(id);
@@ -228,7 +244,11 @@ export function localBounds(store: Store, id: string): Rect | null {
     case 'clone': r = cloneDepth(n.ref, () => localBounds(store, n.ref)); break;
     case 'rect': r = { x: 0, y: 0, w: n.w, h: n.h }; break;
     case 'ellipse': r = n.start !== undefined && n.end !== undefined ? pathBounds(nodeGeometry(store, id) ?? []) : { x: 0, y: 0, w: n.w, h: n.h }; break;
-    case 'text': { const l = textLayout(n); r = { x: 0, y: 0, w: l.width, h: l.height }; break; }
+    case 'text': {
+      const tp = n.onPath ? textPathLayout(store, n) : null;
+      if (tp) { r = textPathBounds(tp, n.fontSize); break; }
+      const l = textLayout(n); r = { x: 0, y: 0, w: l.width, h: l.height }; break;
+    }
     case 'path': case 'boolean': case 'star': case 'offset': {
       const d = nodeGeometry(store, id);
       r = d ? pathBounds(d) : null;

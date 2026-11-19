@@ -73,11 +73,15 @@ export class DirectTool implements Tool {
     return s.get<PathNode>(id)!;
   }
 
+  /**
+   * Corner widgets on every corner of the edited shapes (too many on screen: only the picked anchors'). A widget is
+   * picked when its anchor is: the picked ones are filled, and the Corners window and dragging act on all of them.
+   */
   private widgets(): Widget[] {
     const ids = this.targets();
     if (!ids.length) return [];
-    const only = this.sel.size ? this.sel : undefined;
-    const w = cornerWidgets(this.ed, ids, only);
+    let w = cornerWidgets(this.ed, ids);
+    if (w.length > 80 && this.sel.size) w = cornerWidgets(this.ed, ids, this.sel);
     return w.length > 80 ? [] : w;
   }
 
@@ -740,7 +744,8 @@ export class DirectTool implements Tool {
       if (b && this.xfMode === 'rotate') { const c = vp.toScreen({ x: b.x + b.w / 2, y: b.y + b.h / 2 }); rotationCenter(ctx, { x: c.x * k, y: c.y * k }, k * this.ed.cues.centerSize); }
     }
     const d = this.drag;
-    drawWidgets(this.ed, ctx, this.widgets(), d?.kind === 'corner' ? d.w : null);
+    const ws = this.widgets();
+    drawWidgets(this.ed, ctx, ws, d?.kind === 'corner' && d.moved ? d.w : null);
     if (d?.kind === 'corner') drawCornerArc(this.ed, ctx, d.w, d.r);
   }
 }

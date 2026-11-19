@@ -33,7 +33,11 @@ export function installAppShell(keys: Keymap) {
     t.focus();
     const sel = (t.selectionEnd ?? 0) > (t.selectionStart ?? 0);
     const exec = (cmd: string) => { t.focus(); document.execCommand(cmd); };
+    // A number box with a default offers it first.
+    const nb = (t.closest('.nb') as (HTMLElement & { __nb?: { defaultValue(): number | null; defaultText(): string; reset(): void } }) | null)?.__nb;
+    const reset = nb && nb.defaultValue() !== null ? [{ label: `Reset to default (${nb.defaultText()})`, icon: 'undo' as const, run: () => nb.reset() }, null] : [];
     contextMenu(e.clientX, e.clientY, [
+      ...reset,
       { label: 'Undo', icon: 'undo', key: 'Ctrl+Z', run: () => exec('undo') },
       null,
       { label: 'Cut', key: 'Ctrl+X', disabled: !sel || t.readOnly, run: () => exec('cut') },

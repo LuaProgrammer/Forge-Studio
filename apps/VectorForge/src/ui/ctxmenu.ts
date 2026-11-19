@@ -5,7 +5,7 @@ import { h, svgIcon } from './dom';
 import { ICONS, type IconName } from './icons';
 import type { Keymap } from './keymap';
 
-export type CtxItem = string | null | { head: string } | { label: string; run?: () => void; icon?: IconName; key?: string; disabled?: boolean; check?: boolean; sub?: CtxItem[]; swatch?: string; keep?: boolean };
+export type CtxItem = string | null | { head: string } | { label: string; run?: () => void; icon?: IconName; key?: string; disabled?: boolean; check?: boolean; sub?: CtxItem[]; swatch?: string; keep?: boolean; /** The pointer came onto the item (status bar: show where it is). */ hover?: () => void };
 
 let stack: HTMLElement[] = [];
 let offFns: (() => void)[] = [];
@@ -23,19 +23,19 @@ export function contextMenu(x: number, y: number, items: CtxItem[], keys?: Keyma
     for (const it of list) {
       if (it === null) { menu.append(h('div', { class: 'cm-sep' })); continue; }
       if (typeof it === 'object' && 'head' in it) { menu.append(h('div', { class: 'cm-head' }, it.head)); continue; }
-      let label: string, run: (() => void) | undefined, icon: IconName | undefined, key = '', disabled = false, check: boolean | undefined, sub: CtxItem[] | undefined, swatch: string | undefined, keep = false;
+      let label: string, run: (() => void) | undefined, icon: IconName | undefined, key = '', disabled = false, check: boolean | undefined, sub: CtxItem[] | undefined, swatch: string | undefined, keep = false, hover: (() => void) | undefined;
       if (typeof it === 'string') {
         const a = keys?.actions.get(it);
         if (!a || !keys) continue;
         label = a.label; run = () => keys.run(it); icon = icons[it]; key = keys.label(it); disabled = !!a.enabled && !a.enabled();
-      } else ({ label, run, icon, key = '', disabled = false, check, sub, swatch, keep = false } = it as Exclude<CtxItem, string | null | { head: string }>);
+      } else ({ label, run, icon, key = '', disabled = false, check, sub, swatch, keep = false, hover } = it as Exclude<CtxItem, string | null | { head: string }>);
       const row = h('button', { class: `cm-item${disabled ? ' disabled' : ''}${sub ? ' has-sub' : ''}` },
         h('i', { class: 'cm-ic' }, swatch ? h('b', { class: `cm-sw${check ? ' on' : ''}`, style: { background: swatch } }) : check ? svgIcon(ICONS.check, 13) : icon ? svgIcon(ICONS[icon], 16) : null),
         h('span', { class: 'cm-label' }, label),
         key ? h('span', { class: 'cm-key' }, ...key.split('+').flatMap((k, i) => (i ? [h('i', {}, '+'), h('kbd', {}, k)] : [h('kbd', {}, k)]))) : null,
         sub ? svgIcon(ICONS.caret, 10) : null);
       const openSub = () => { if (sub) { const r = row.getBoundingClientRect(); open(sub, r.right - 2, r.top - 4, depth + 1, r); } else for (const m of stack.splice(depth + 1)) m.remove(); };
-      row.onpointerenter = () => { rows.forEach((r) => r.classList.remove('hot')); row.classList.add('hot'); clearTimeout(subTimer); subTimer = window.setTimeout(openSub, sub ? 120 : 200); };
+      row.onpointerenter = () => { hover?.(); rows.forEach((r) => r.classList.remove('hot')); row.classList.add('hot'); clearTimeout(subTimer); subTimer = window.setTimeout(openSub, sub ? 120 : 200); };
       row.onclick = (e) => {
         e.stopPropagation(); if (disabled) return; if (sub) { openSub(); return; }
         // `keep`: toggling items leave the menu open (until a click elsewhere) and flip their own check mark.

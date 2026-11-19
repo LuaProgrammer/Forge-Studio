@@ -1,8 +1,8 @@
 import { apply, invert, type Vec } from '../math/matrix';
 import type { Editor, PointerInfo, Tool } from '../editor';
 import { createNode } from '../model/factory';
-import type { Anchor, PathNode, RadialNode, StarNode, SubPath } from '../model/types';
-import { anchor, arcAnchors } from '../geometry/path';
+import type { Anchor, PathNode, StarNode, SubPath } from '../model/types';
+import { anchor } from '../geometry/path';
 import { fitRing } from '../geometry/fit';
 import { simplifyClosedJS } from '../geometry/boolean';
 import { normalizePathOrigin } from '../commands';
@@ -106,7 +106,7 @@ function rdpOpen(pts: Vec[], tol: number): Vec[] {
 // ───────────────────────── Line / Arc / Spiral ─────────────────────────
 
 abstract class DragShape implements Tool {
-  abstract id: 'line' | 'arc' | 'spiral' | 'polygon' | 'star' | 'radial';
+  abstract id: 'line' | 'arc' | 'spiral' | 'polygon' | 'star';
   cursor = 'crosshair';
   abstract hint: string;
   protected a: Vec | null = null;
@@ -306,32 +306,6 @@ export class CurvatureTool implements Tool {
     const k = this.ed.dpr;
     this.pts.forEach((p, i) => { const q = this.ed.viewport.toScreen(p); ctx.fillStyle = i === 0 ? COLORS.accent : '#fff'; ctx.strokeStyle = COLORS.accent; ctx.beginPath(); if (this.corners[i]) ctx.rect(q.x * k - 3.5 * k, q.y * k - 3.5 * k, 7 * k, 7 * k); else ctx.arc(q.x * k, q.y * k, 3.5 * k, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); });
     void this.pathId;
-  }
-}
-
-// ───────────────────────── Radial menu ─────────────────────────
-
-/** Radial menu tool: drag from the center out to the outer radius (inner radius keeps the default ratio). */
-export class RadialTool extends DragShape {
-  id = 'radial' as const;
-  hint = 'Drag from the center to draw a radial wedge menu · with objects selected, the toolbar button wraps them in a radial array instead';
-  geometry(): SubPath[] { return []; }
-  protected override commit(a: Vec, b: Vec) {
-    const ed = this.ed, s = ed.store, R = Math.hypot(b.x - a.x, b.y - a.y);
-    const parent = s.insertionParent();
-    const o = toParent(ed, parent, a);
-    const node = createNode({ type: 'radial', name: 'Radial Menu' }) as RadialNode;
-    node.params = { ...node.params, mode: 'wedge', outerRadius: R, innerRadius: R * 0.4, gap: Math.max(2, R * 0.03) };
-    node.style = ed.newStyle();
-    node.transform = { ...node.transform, x: o.x, y: o.y };
-    s.insert(node, parent);
-    s.setSelection([node.id]);
-    s.commit('Radial menu');
-  }
-  override overlay(ctx: CanvasRenderingContext2D) {
-    if (!this.a || !this.b) return;
-    const R = Math.hypot(this.b.x - this.a.x, this.b.y - this.a.y);
-    preview(this.ed, ctx, [{ closed: true, nodes: arcAnchors(this.a.x, this.a.y, R, 0, Math.PI * 2) }, { closed: true, nodes: arcAnchors(this.a.x, this.a.y, R * 0.4, 0, Math.PI * 2) }]);
   }
 }
 

@@ -39,7 +39,7 @@ export class ImageBody {
   constructor(host: PaintHost) {
     this.host = host;
     this.mode = new Dropdown({ options: MODES.map(([v, l]) => ({ value: v, label: l })), value: this.p()?.mode ?? 'fill', cls: 'cim-mode', title: 'How the picture fills the object', onChange: (v) => this.patch({ mode: v as ImagePaint['mode'] }, true) });
-    this.scale = new NumberBox({ icon: 'scaleT', title: 'Tile size (percent of the picture)', suffix: '%', decimals: 0, min: 1, max: 5000, prop: null, get: () => this.p()?.scale ?? 100, set: (v, f) => this.patch({ scale: v }, f) });
+    this.scale = new NumberBox({ icon: 'scaleT', title: 'Tile size (percent of the picture)', suffix: '%', decimals: 0, min: 1, max: 5000, prop: null, reset: 100, get: () => this.p()?.scale ?? 100, set: (v, f) => this.patch({ scale: v }, f) });
     const browse = () => { const inp = h('input', { type: 'file', accept: 'image/*' }); inp.onchange = () => { const f = inp.files?.[0]; if (f) void this.load(f); }; inp.click(); };
     const paste = async () => {
       try {

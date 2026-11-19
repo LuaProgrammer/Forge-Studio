@@ -28,6 +28,7 @@ export function paintLabel(p: Paint): string {
     case 'radial': return 'Radial';
     case 'pattern': return p.name || 'Pattern';
     case 'image': return p.name || 'Image';
+    case 'mesh': return `Mesh ${p.rows + 1} × ${p.cols + 1}`;
   }
 }
 
@@ -46,7 +47,7 @@ export class ColorInput {
     this.chip = h('i');
     this.sw = h('button', { class: 'ci-sw', title: `${o.host.label}: click for the color selector` }, this.chip);
     this.text = h('input', { type: 'text', class: 'ci-txt', spellcheck: 'false', title: `${o.host.label} — type a color (any format) or click the swatch` });
-    if (!o.noOpacity) this.op = new NumberBox({ get: () => this.opacity(), set: (v, f) => this.setOpacity(v / 100, f), min: 0, max: 100, suffix: '%', decimals: 0, title: `${o.host.label} opacity`, prop: 'opacity', cls: 'ci-op' });
+    if (!o.noOpacity) this.op = new NumberBox({ get: () => this.opacity(), set: (v, f) => this.setOpacity(v / 100, f), min: 0, max: 100, suffix: '%', decimals: 0, title: `${o.host.label} opacity`, prop: 'opacity', cls: 'ci-op', reset: 100 });
     this.el = h('div', { class: `ci${o.cls ? ` ${o.cls}` : ''}` }, this.sw, this.text, this.op ? h('span', { class: 'ci-sep' }) : null, this.op?.el ?? null);
     (this.el as HTMLElement & { __ci?: ColorInput }).__ci = this;
     this.sw.addEventListener('click', () => this.open());

@@ -114,6 +114,12 @@ export interface Prefs {
   lastDoc?: { width: number; height: number; background: { color: string; alpha: number } };
   /** Layers panel sizes in px (Preferences › Interface › Layers panel). */
   layersPanel?: Partial<LayersPanelPrefs>;
+  /** Select › Same…: what to match, where to look and the options. */
+  selectSame?: import('./selectsame').SameSettings;
+  /** Inkscape's grab sensitivity: how close (screen px) the pointer must be to an object or path to pick it (1–30, default 8). */
+  grabSensitivity?: number;
+  /** Two clicks count as a double-click on the canvas (corner widgets) when they come within this many ms (default 250). */
+  doubleClickMs?: number;
   toolsTwoColumns: boolean;
   nudge: number;
   showCornerWidgets: boolean;
@@ -137,6 +143,10 @@ function load(): Prefs {
 export const PREFS: Prefs = typeof localStorage !== 'undefined' ? load() : { ...PREFS_DEFAULT };
 
 export const SWATCH_DEFAULTS = { gap: 1, pinScale: 125 };
+/** Canvas picking defaults (Preferences › Editing). */
+export const PICK_DEFAULTS = { grab: 8, doubleClick: 250 };
+export const grabSensitivity = () => Math.max(1, Math.min(30, PREFS.grabSensitivity ?? PICK_DEFAULTS.grab));
+export const doubleClickMs = () => Math.max(100, Math.min(500, PREFS.doubleClickMs ?? PICK_DEFAULTS.doubleClick));
 
 const listeners = new Set<(changed: Partial<Prefs>) => void>();
 export function onPrefs(fn: (changed: Partial<Prefs>) => void) { listeners.add(fn); return () => listeners.delete(fn); }

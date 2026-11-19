@@ -26,7 +26,21 @@ export type Paint =
   | { type: 'linear'; x1: number; y1: number; x2: number; y2: number; stops: GradientStop[]; opacity?: number }
   | { type: 'radial'; cx: number; cy: number; r: number; fx: number; fy: number; stops: GradientStop[]; opacity?: number }
   | PatternPaint
-  | ImagePaint;
+  | ImagePaint
+  | MeshPaint;
+
+/**
+ * A mesh gradient (Illustrator's Mesh tool): (rows + 1) × (cols + 1) points over the object's local bounds, row by row,
+ * in 0…1 of the bounds, each with a color; the colors blend smoothly between them (see core/paint/mesh.ts).
+ */
+export interface MeshPaint {
+  type: 'mesh';
+  rows: number; cols: number;
+  pts: [number, number][];
+  colors: string[];
+  alphas: number[];
+  opacity?: number;
+}
 
 /**
  * A tiled pattern fill. `svg` is a whole, self-contained SVG document (a preset, or a copy of objects taken from the
@@ -146,6 +160,23 @@ export interface ImageNode extends Base { type: 'image'; w: number; h: number; a
 export interface TextNode extends Base {
   type: 'text'; text: string; fontSize: number; fontFamily: string; fontWeight: number; fontStyle: 'normal' | 'italic';
   align: 'start' | 'middle' | 'end'; lineHeight: number; letterSpacing: number;
+  /** Path › Text Along a Path: the text runs along another object's outline (see core/geometry/textpath.ts). */
+  onPath?: TextOnPath;
+}
+/** How letters sit on the path (Illustrator's Type on a Path effects; Rainbow is the usual). */
+export type TextPathEffect = 'rainbow' | 'skew' | 'ribbon' | 'stair' | 'gravity';
+export interface TextOnPath {
+  /** The path (or shape) the text follows. */
+  ref: string;
+  /** Start and end brackets, percent of the path's length (Inkscape's startOffset is `start`). */
+  start: number; end: number;
+  /** Run the other way, on the other side (Inkscape's side="right"). */
+  flip: boolean;
+  /** Lift the text off the path (document units; negative sinks it). */
+  baseline: number;
+  /** Stretch the letter spacing so the text fills the space between the brackets. */
+  fit: boolean;
+  effect: TextPathEffect;
 }
 export interface BooleanNode extends Base { type: 'boolean'; op: BooleanOp; children: string[]; expanded?: boolean }
 export interface RadialNode extends Base { type: 'radial'; params: RadialParams; children: string[]; expanded?: boolean }
@@ -214,9 +245,27 @@ export interface VDocument {
   swatches?: Swatch[];
   /** Inkscape's symbols: masters kept outside the layer tree (parent null, not in `root`); placed as clones. */
   symbols?: { id: string; name: string; key?: string }[];
+  /** The perspective grid (Perspective Grid tool). */
+  perspective?: PerspectiveGrid;
 }
 
 export interface Swatch { id: string; name: string; paint: Paint }
+
+export type PerspectivePlane = 'left' | 'floor' | 'right';
+/** Illustrator's two-point perspective grid (Perspective Grid tool), in document units. */
+export interface PerspectiveGrid {
+  /** Shown on the canvas also when another tool is active (View › Perspective Grid). */
+  visible: boolean;
+  horizon: number;
+  /** Vanishing points' x (on the horizon). */
+  left: number; right: number;
+  /** The corner where the walls meet: its x and the ground's y. */
+  originX: number; ground: number;
+  /** The walls' height at the corner, the grid cell and how far the planes run. */
+  height: number; cell: number; extent: number;
+  /** The plane drawing goes onto. */
+  plane: PerspectivePlane;
+}
 
 export const isContainer = (n: VNode | undefined): n is ContainerNode =>
   !!n && (n.type === 'layer' || n.type === 'group' || n.type === 'boolean' || n.type === 'radial');

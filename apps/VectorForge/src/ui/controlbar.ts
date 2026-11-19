@@ -1,5 +1,5 @@
 import { deg360 } from '../core/units';
-import type { Editor, ToolId } from '../core/editor';
+import { TOOL_OPTION_DEFAULTS as D, type Editor, type ToolId } from '../core/editor';
 import type { Paint, StarNode, Style, VNode } from '../core/model/types';
 import type { DirectTool, NodeAction } from '../core/tools/direct-tool';
 import type { ArtboardTool } from '../core/tools/artboard-tool';
@@ -11,9 +11,12 @@ import { topLevelSelection, translateWorld } from '../core/commands';
 import { SNAP_DEFAULTS, type SnapSettings } from '../core/snapping/snapper';
 import { h, svgIcon } from './dom';
 import { NumberBox } from './components/numbox';
+import { colorHost } from './components/painthost';
 import { ICONS, type IconName } from './icons';
 import { TOOL_META } from './toolbox';
 import { TWEAK_MODES } from '../core/tools/ink-tools';
+import type { MeshTool } from '../core/tools/mesh-tool';
+import { defaultGrid, type PerspectiveTool } from '../core/tools/perspective';
 import { PREFS, setPrefs } from './prefs';
 import { Panel, r2 } from './widgets';
 
@@ -270,14 +273,14 @@ export class ControlBar extends Panel {
     };
     const doc = () => ed.store.doc;
     const dg = () => (doc().grid ??= { type: 'rect', spacing: st.gridSize || 10, show: false });
-    const grid = new NumberBox({ title: 'Grid spacing (px)', get: () => dg().spacing, set: (v) => { dg().spacing = Math.max(1, v || 10); ed.store.emit('change'); ed.requestRender(); }, min: 1, suffix: 'px', cls: 'snap-num', prop: null, width: 70 }).el;
+    const grid = new NumberBox({ title: 'Grid spacing (px)', get: () => dg().spacing, set: (v) => { dg().spacing = Math.max(1, v || 10); ed.store.emit('change'); ed.requestRender(); }, min: 1, suffix: 'px', cls: 'snap-num', prop: null, width: 86, reset: 10 }).el;
     const gtype = h('select', { class: 'snap-gtype', title: 'Grid type' }, h('option', { value: 'rect' }, 'Rectangular'), h('option', { value: 'iso' }, 'Isometric'));
     gtype.value = dg().type;
     gtype.onchange = () => { dg().type = gtype.value as 'rect' | 'iso'; ed.store.emit('change'); ed.requestRender(); };
     const gshow = h('input', { type: 'checkbox', title: 'Show the grid (#)' });
     gshow.checked = dg().show;
     gshow.onchange = () => { dg().show = gshow.checked; ed.store.emit('change'); ed.requestRender(); };
-    const tol = new NumberBox({ title: 'Snap distance (screen px)', get: () => st.threshold, set: (v) => { st.threshold = Math.max(1, Math.min(30, v || 6)); saveSnap(ed); }, min: 1, max: 30, cls: 'snap-num', prop: null, width: 54 }).el;
+    const tol = new NumberBox({ title: 'Snap distance (screen px)', get: () => st.threshold, set: (v) => { st.threshold = Math.max(1, Math.min(30, v || 6)); saveSnap(ed); }, min: 1, max: 30, cls: 'snap-num', prop: null, width: 70, reset: SNAP_DEFAULTS.threshold }).el;
     const master = h('input', { type: 'checkbox' });
     master.checked = st.enabled;
     master.onchange = () => { st.enabled = master.checked; saveSnap(ed); this.rebuild(); };
@@ -324,35 +327,76 @@ export class ControlBar extends Panel {
     const wrap = (els: HTMLElement[]) => (els.length && name ? [name, ...els] : els);
     switch (tool) {
       case 'pencil': return wrap([this.slider('Smoothness', () => o.pencilSmooth, (v) => { o.pencilSmooth = v; }, 0, 100, 1, '%')]);
-      case 'polygon': return wrap([this.num('Sides', () => o.polygonSides, (v) => { o.polygonSides = Math.max(3, Math.round(v)); upd(); }, { min: 3, title: 'Sides (↑/↓ while drawing)' })]);
-      case 'star': return wrap([this.num('Points', () => o.starPoints, (v) => { o.starPoints = Math.max(3, Math.round(v)); upd(); }, { min: 3 }), this.num('Inner', () => Math.round(o.starRatio * 100), (v) => { o.starRatio = Math.max(0.01, Math.min(1, v / 100)); }, { min: 1, max: 100, suffix: '%', title: 'Inner radius' })]);
-      case 'roundrect': return wrap([this.num('Radius', () => o.roundRadius, (v) => { o.roundRadius = Math.max(0, v); }, { min: 0, suffix: 'px' })]);
-      case 'spiral': return wrap([this.num('Turns', () => o.spiralTurns, (v) => { o.spiralTurns = Math.max(0.25, v); }, { min: 0.25, step: 0.25 }), this.num('Decay', () => o.spiralDecay, (v) => { o.spiralDecay = Math.max(5, Math.min(100, v)); }, { min: 5, max: 100, suffix: '%' })]);
-      case 'eraser': return wrap([this.num('Size', () => Math.round(o.eraserSize), (v) => { o.eraserSize = Math.max(1, v); }, { min: 1, suffix: 'px', title: 'Eraser size ([ / ])' })]);
+      case 'polygon': return wrap([this.num('Sides', () => o.polygonSides, (v) => { o.polygonSides = Math.max(3, Math.round(v)); upd(); }, { min: 3, title: 'Sides (↑/↓ while drawing)', reset: D.polygonSides })]);
+      case 'star': return wrap([this.num('Points', () => o.starPoints, (v) => { o.starPoints = Math.max(3, Math.round(v)); upd(); }, { min: 3, reset: D.starPoints }), this.num('Inner', () => Math.round(o.starRatio * 100), (v) => { o.starRatio = Math.max(0.01, Math.min(1, v / 100)); }, { min: 1, max: 100, suffix: '%', title: 'Inner radius', reset: D.starRatio * 100 })]);
+      case 'roundrect': return wrap([this.num('Radius', () => o.roundRadius, (v) => { o.roundRadius = Math.max(0, v); }, { min: 0, suffix: 'px', reset: D.roundRadius })]);
+      case 'spiral': return wrap([this.num('Turns', () => o.spiralTurns, (v) => { o.spiralTurns = Math.max(0.25, v); }, { min: 0.25, step: 0.25, reset: D.spiralTurns }), this.num('Decay', () => o.spiralDecay, (v) => { o.spiralDecay = Math.max(5, Math.min(100, v)); }, { min: 5, max: 100, suffix: '%', reset: D.spiralDecay })]);
+      case 'eraser': return wrap([this.num('Size', () => Math.round(o.eraserSize), (v) => { o.eraserSize = Math.max(1, v); }, { min: 1, suffix: 'px', title: 'Eraser size ([ / ])', reset: D.eraserSize })]);
       case 'arc': return wrap([this.check('Closed', () => o.arcClosed, (v) => { o.arcClosed = v; }), this.check('Concave', () => o.arcConcave, (v) => { o.arcConcave = v; })]);
       case 'bucket': return wrap([
-        this.num('Threshold', () => o.bucketThreshold, (v) => { o.bucketThreshold = Math.max(0, Math.min(100, v)); }, { min: 0, max: 100, suffix: '%', title: 'How different a color may be and still be filled' }),
+        this.num('Threshold', () => o.bucketThreshold, (v) => { o.bucketThreshold = Math.max(0, Math.min(100, v)); }, { min: 0, max: 100, suffix: '%', title: 'How different a color may be and still be filled', reset: D.bucketThreshold }),
         this.num('Grow', () => o.bucketGrow, (v) => { o.bucketGrow = v; }, { step: 0.5, suffix: 'px', title: 'Grow (or with a minus, shrink) the fill' }),
         this.select('Close gaps', [['0', 'None'], ['1', 'Small'], ['2', 'Medium'], ['4', 'Large']], () => String(o.bucketGaps), (v) => { o.bucketGaps = +v; }, false)]);
       case 'tweak': return wrap([
         this.select('Mode', TWEAK_MODES.map(([k, l]) => [k, l] as [string, string]), () => o.tweakMode, (v) => { o.tweakMode = v as typeof o.tweakMode; }, false),
-        this.num('Width', () => Math.round(o.tweakWidth), (v) => { o.tweakWidth = Math.max(4, v); }, { min: 4, suffix: 'px', title: 'Brush radius on screen ([ / ])' }),
-        this.num('Force', () => o.tweakForce, (v) => { o.tweakForce = Math.max(1, Math.min(100, v)); }, { min: 1, max: 100, suffix: '%' })]);
+        this.num('Width', () => Math.round(o.tweakWidth), (v) => { o.tweakWidth = Math.max(4, v); }, { min: 4, suffix: 'px', title: 'Brush radius on screen ([ / ])', reset: D.tweakWidth }),
+        this.num('Force', () => o.tweakForce, (v) => { o.tweakForce = Math.max(1, Math.min(100, v)); }, { min: 1, max: 100, suffix: '%', reset: D.tweakForce })]);
       case 'spray': return wrap([
         this.select('Mode', [['copy', 'Copies'], ['clone', 'Clones'], ['union', 'Single path']], () => o.sprayMode, (v) => { o.sprayMode = v as typeof o.sprayMode; }, false),
-        this.num('Width', () => Math.round(o.sprayWidth), (v) => { o.sprayWidth = Math.max(4, v); }, { min: 4, suffix: 'px', title: 'Brush radius on screen ([ / ])' }),
-        this.num('Amount', () => o.sprayAmount, (v) => { o.sprayAmount = Math.max(1, Math.round(v)); }, { min: 1, title: 'Copies per burst' }),
+        this.num('Width', () => Math.round(o.sprayWidth), (v) => { o.sprayWidth = Math.max(4, v); }, { min: 4, suffix: 'px', title: 'Brush radius on screen ([ / ])', reset: D.sprayWidth }),
+        this.num('Amount', () => o.sprayAmount, (v) => { o.sprayAmount = Math.max(1, Math.round(v)); }, { min: 1, title: 'Copies per burst', reset: D.sprayAmount }),
         this.num('Rotation', () => o.sprayRotate, (v) => { o.sprayRotate = Math.max(0, Math.min(100, v)); }, { min: 0, max: 100, suffix: '%', title: 'Random rotation' }),
         this.num('Scale', () => o.sprayScale, (v) => { o.sprayScale = Math.max(0, Math.min(100, v)); }, { min: 0, max: 100, suffix: '%', title: 'Random size variation' }),
-        this.num('Scatter', () => o.sprayScatter, (v) => { o.sprayScatter = Math.max(0, Math.min(100, v)); }, { min: 0, max: 100, suffix: '%', title: '0 % puts everything on the pointer' })]);
+        this.num('Scatter', () => o.sprayScatter, (v) => { o.sprayScatter = Math.max(0, Math.min(100, v)); }, { min: 0, max: 100, suffix: '%', title: '0 % puts everything on the pointer', reset: D.sprayScatter })]);
       case 'calligraphy': return wrap([
-        this.num('Width', () => Math.round(o.calliWidth), (v) => { o.calliWidth = Math.max(1, v); }, { min: 1, suffix: 'px', title: 'Nib width on screen ([ / ])' }),
-        this.num('Thinning', () => o.calliThinning, (v) => { o.calliThinning = Math.max(-100, Math.min(100, v)); }, { min: -100, max: 100, title: 'Fast strokes get thinner (minus: thicker)' }),
-        this.num('Angle', () => deg360(o.calliAngle), (v) => { o.calliAngle = deg360(v); }, { suffix: '°', title: 'Nib angle' }),
-        this.num('Fixation', () => o.calliFixation, (v) => { o.calliFixation = Math.max(0, Math.min(100, v)); }, { min: 0, max: 100, title: '100: the nib keeps its angle · 0: always across the stroke' }),
+        this.num('Width', () => Math.round(o.calliWidth), (v) => { o.calliWidth = Math.max(1, v); }, { min: 1, suffix: 'px', title: 'Nib width on screen ([ / ])', reset: D.calliWidth }),
+        this.num('Thinning', () => o.calliThinning, (v) => { o.calliThinning = Math.max(-100, Math.min(100, v)); }, { min: -100, max: 100, title: 'Fast strokes get thinner (minus: thicker)', reset: D.calliThinning }),
+        this.num('Angle', () => deg360(o.calliAngle), (v) => { o.calliAngle = deg360(v); }, { suffix: '°', title: 'Nib angle', reset: D.calliAngle }),
+        this.num('Fixation', () => o.calliFixation, (v) => { o.calliFixation = Math.max(0, Math.min(100, v)); }, { min: 0, max: 100, title: '100: the nib keeps its angle · 0: always across the stroke', reset: D.calliFixation }),
         this.num('Caps', () => o.calliCaps, (v) => { o.calliCaps = Math.max(0, Math.min(100, v)); }, { min: 0, max: 100, title: 'Round the ends' }),
-        this.num('Mass', () => o.calliMass, (v) => { o.calliMass = Math.max(0, Math.min(100, v)); }, { min: 0, max: 100, title: 'The pen lags behind and smooths the line' }),
+        this.num('Mass', () => o.calliMass, (v) => { o.calliMass = Math.max(0, Math.min(100, v)); }, { min: 0, max: 100, title: 'The pen lags behind and smooths the line', reset: D.calliMass }),
         this.num('Tremor', () => o.calliTremor, (v) => { o.calliTremor = Math.max(0, Math.min(100, v)); }, { min: 0, max: 100, title: 'A shaky hand' })]);
+      case 'warp': case 'twirl': case 'pucker': case 'bloat': case 'wrinkle': {
+        const t = tool, els: HTMLElement[] = [
+          this.num('W', () => Math.round(o.liqWidth), (v) => { o.liqWidth = Math.max(2, v); }, { min: 2, title: 'Brush width (document units; Alt+drag on the canvas, [ / ])', reset: D.liqWidth, width: 74 }),
+          this.num('H', () => Math.round(o.liqHeight), (v) => { o.liqHeight = Math.max(2, v); }, { min: 2, title: 'Brush height', reset: D.liqHeight, width: 74 }),
+          this.num('Angle', () => o.liqAngle, (v) => { o.liqAngle = deg360(v); }, { suffix: '°', title: 'Brush angle', width: 82 }),
+          this.num('Intensity', () => o.liqIntensity, (v) => { o.liqIntensity = Math.max(1, Math.min(100, v)); }, { min: 1, max: 100, suffix: '%', reset: D.liqIntensity, width: 108 }),
+          this.num('Detail', () => o.liqDetail, (v) => { o.liqDetail = Math.max(1, Math.min(10, Math.round(v))); }, { min: 1, max: 10, title: 'How many anchors the brush adds', reset: D.liqDetail, width: 80 }),
+        ];
+        if (t !== 'wrinkle') els.push(this.num('Simplify', () => o.liqSimplify, (v) => { o.liqSimplify = Math.max(0, Math.min(100, v)); }, { min: 0, max: 100, title: 'Remove flat anchors afterwards (0: off)', reset: D.liqSimplify, width: 96 }));
+        if (t === 'twirl') els.push(this.num('Rate', () => o.liqRate, (v) => { o.liqRate = Math.max(-180, Math.min(180, v)); }, { min: -180, max: 180, suffix: '°', title: 'How fast it turns (minus: the other way)', reset: D.liqRate, width: 86 }));
+        if (t === 'wrinkle') els.push(
+          this.num('Complexity', () => o.liqComplexity, (v) => { o.liqComplexity = Math.max(0, Math.min(15, v)); }, { min: 0, max: 15, reset: D.liqComplexity, width: 108 }),
+          this.num('Horizontal', () => o.liqHorizontal, (v) => { o.liqHorizontal = Math.max(0, Math.min(100, v)); }, { min: 0, max: 100, suffix: '%', width: 108 }),
+          this.num('Vertical', () => o.liqVertical, (v) => { o.liqVertical = Math.max(0, Math.min(100, v)); }, { min: 0, max: 100, suffix: '%', reset: D.liqVertical, width: 100 }));
+        return wrap(els);
+      }
+      case 'pathEraser': return wrap([this.num('Width', () => o.pathEraserSize, (v) => { o.pathEraserSize = Math.max(1, Math.min(100, v)); }, { min: 1, max: 100, suffix: 'px', title: 'Eraser width on screen ([ / ])', reset: D.pathEraserSize })]);
+      case 'mesh': {
+        const mt = this.ed.tools.get('mesh') as MeshTool | undefined, m = mt?.mesh();
+        if (!mt || !m) return wrap([h('span', { class: 'cb-hint' }, 'Click inside a filled object to give it a mesh gradient')]);
+        const pc = mt.pointColor();
+        return wrap([
+          this.num('Rows', () => (mt.mesh()?.rows ?? 1) + 1, (v, f) => { if (f) mt.setGrid(v - 1, mt.mesh()?.cols ?? 1); }, { min: 2, max: 33, title: 'Mesh lines across', width: 76 }),
+          this.num('Columns', () => (mt.mesh()?.cols ?? 1) + 1, (v, f) => { if (f) mt.setGrid(mt.mesh()?.rows ?? 1, v - 1); }, { min: 2, max: 33, title: 'Mesh lines down', width: 96 }),
+          pc ? h('span', { class: 'cb-word' }, `Point${mt.picked.size > 1 ? `s (${mt.picked.size})` : ''}:`) : h('span', { class: 'cb-hint' }, 'Pick points to color them'),
+          ...(pc ? [this.color(colorHost('Mesh point', () => mt.pointColor() ?? pc, (c, a, f) => mt.setPointColor(c, a, f), { ed: this.ed }), { cls: 'cb-ci' })] : []),
+          h('button', { class: 'btn small cb-btn', title: 'Back to a plain fill', onclick: () => mt.release() }, 'Remove mesh'),
+        ]);
+      }
+      case 'perspective': {
+        const pt = this.ed.tools.get('perspective') as PerspectiveTool | undefined;
+        if (!pt) return [];
+        const g = () => pt.grid();
+        const set = (patch: Partial<ReturnType<typeof g>>, f: boolean, label = 'Perspective grid') => { Object.assign(g(), patch); this.ed.store.emit('change'); this.ed.requestRender(); if (f) this.ed.store.commit(label); };
+        return wrap([
+          this.select('Plane', [['left', 'Left wall (1)'], ['floor', 'Floor (2)'], ['right', 'Right wall (3)']], () => g().plane, (v) => pt.setPlane(v as 'left'), false),
+          this.unum('Cell', () => g().cell, (v, f) => set({ cell: Math.max(1, v) }, f), { min: 1, title: 'Grid cell size' }),
+          this.check('Keep showing', () => g().visible, (v) => set({ visible: v }, true, v ? 'Show perspective grid' : 'Hide perspective grid'), 'Show the grid when other tools are active (View › Perspective Grid)'),
+          h('button', { class: 'btn small cb-btn', title: 'A fresh grid that fits the page', onclick: () => { const d = this.ed.store.doc; d.perspective = { ...defaultGrid(d.width, d.height), plane: g().plane }; this.ed.store.emit('change'); this.ed.store.commit('Reset perspective grid'); this.ed.requestRender(); } }, 'Reset grid'),
+        ]);
+      }
       default: return [];
     }
   }

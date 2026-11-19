@@ -397,7 +397,7 @@ export class TaskBar {
     };
     const short: Record<string, string> = { 'prop:x': 'X', 'prop:y': 'Y', 'prop:w': 'W', 'prop:h': 'H', 'prop:rot': '∠', 'prop:opacity': 'α', 'prop:stroke': '≡', 'prop:blur': 'Blur' };
     const props: Record<string, PropKey> = { 'prop:x': 'x', 'prop:y': 'y', 'prop:w': 'w', 'prop:h': 'h', 'prop:rot': 'rotation', 'prop:opacity': 'opacity', 'prop:stroke': 'strokeWidth', 'prop:blur': 'blur' };
-    const nb = new NumberBox({ label: id === 'prop:rot' ? undefined : short[id], icon: id === 'prop:rot' ? 'rotateT' : undefined, title: it.label, get, set: (v, f) => set(v, f), step: 1, prop: props[id] ?? null, live: true, suffix: id === 'prop:rot' ? '°' : id === 'prop:opacity' ? '%' : '' });
+    const nb = new NumberBox({ label: id === 'prop:rot' ? undefined : short[id], icon: id === 'prop:rot' ? 'rotateT' : undefined, title: it.label, get, set: (v, f) => set(v, f), step: id === 'prop:opacity' ? 5 : 1, prop: props[id] ?? null, live: true, suffix: id === 'prop:rot' ? '°' : id === 'prop:opacity' ? '%' : '', reset: id === 'prop:opacity' ? 100 : undefined });
     const inp = nb.input;
     (inp as HTMLInputElement & { _sync?: () => void })._sync = () => nb.sync();
     const wrap = h('div', { class: 'tb-prop', title: it.label }, nb.el);

@@ -65,7 +65,7 @@ export class SolidPicker {
     drop.onclick = async () => { const c = await pickScreenColor(); if (c) { this.adopt(c, true); this.put(this.o.get().alpha, true, c); } };
     this.fmt = new Dropdown({ options: COLOR_FORMATS.map(([v, l]) => ({ value: v, label: l })), value: colorFormat(), editable: false, cls: 'cs-fmt', title: 'Color format (every color box follows it)', onChange: (v) => setColorFormat(v as ColorFormat) });
     this.fields = h('div', { class: 'cs-fields' });
-    this.alphaBox = new NumberBox({ get: () => Math.round(this.o.get().alpha * 100), set: (v, f) => this.put(v / 100, f), min: 0, max: 100, suffix: '%', title: 'Opacity', cls: 'cs-a', prop: 'opacity', decimals: 0 });
+    this.alphaBox = new NumberBox({ get: () => Math.round(this.o.get().alpha * 100), set: (v, f) => this.put(v / 100, f), min: 0, max: 100, suffix: '%', title: 'Opacity', cls: 'cs-a', prop: 'opacity', decimals: 0, reset: 100 });
     this.el = h('div', { class: 'cs-solid' },
       this.sv,
       h('div', { class: 'cs-bars-row' }, drop, h('div', { class: 'cs-bars' }, this.hueBar, this.alphaBar)),

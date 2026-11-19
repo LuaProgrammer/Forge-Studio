@@ -217,6 +217,7 @@ export function cycleCornerStyle(ed: Editor, targets: Widget[]) {
   ed.status(`Corners: ${cornerName(next)} · Ctrl+click again for the next style`);
 }
 
+/** Draw the widgets; picked corners (and the one being dragged) are filled with the theme color. */
 export function drawWidgets(ed: Editor, ctx: CanvasRenderingContext2D, widgets: Widget[], active?: Widget | null) {
   const k = ed.dpr;
   for (const w of widgets) {
@@ -257,3 +258,40 @@ export function drawCornerArc(ed: Editor, ctx: CanvasRenderingContext2D, w: Widg
   ctx.setLineDash([]);
 }
 
+
+/** Key of a widget's corner: `node|sub|i` (sub −1 for rectangle and star corners). */
+export const cornerKey = (w: Widget) => `${w.node}|${w.sub}|${w.i}`;
+
+/**
+ * Clicks on corner widgets, shared by the Selection and Node tools. Corners can be picked (click one; Shift+click adds
+ * or removes; clicking a picked corner again without dragging lets go of it). A real double-click — two clicks on the
+ * same corner within the double-click speed (Preferences › Editing) and a few pixels — opens the Corners window for
+ * every corner that was picked, plus the one clicked. The browser's own click count is not used: it follows the
+ * system's (often slow) double-click time.
+ */
+export class CornerClicks {
+  private last: { key: string; t: number; x: number; y: number; before: string[] } | null = null;
+  /**
+   * The pointer went down on widget `w`. `picked` is the current set of picked corner keys. Returns `before` (the
+   * corners picked before this click sequence started) when this is the second click of a double-click, else null.
+   */
+  down(ed: Editor, w: Widget, screen: Vec, picked: Set<string>): string[] | null {
+    const key = cornerKey(w), now = performance.now(), l = this.last;
+    if (l && l.key === key && now - l.t <= ed.doubleClickMs && Math.hypot(screen.x - l.x, screen.y - l.y) <= 5) {
+      this.last = null;
+      return l.before;
+    }
+    this.last = { key, t: now, x: screen.x, y: screen.y, before: [...picked] };
+    return null;
+  }
+  /** Forget the pending first click (another gesture happened in between). */
+  reset() { this.last = null; }
+}
+
+/** A click without dragging on widget `w`: Shift adds/removes it; a plain click picks only it, or lets go of it when it was picked. */
+export function clickCorner(picked: Set<string>, w: Widget | string, shift: boolean) {
+  const k = typeof w === 'string' ? w : cornerKey(w);
+  if (shift) { if (picked.has(k)) picked.delete(k); else picked.add(k); return; }
+  if (picked.has(k)) picked.delete(k);
+  else { picked.clear(); picked.add(k); }
+}

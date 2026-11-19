@@ -11,16 +11,16 @@ import { defaultStyle, none, solid } from './model/factory';
 
 export type ToolId =
   | 'select' | 'direct' | 'lasso'
-  | 'pen' | 'addAnchor' | 'deleteAnchor' | 'convertAnchor' | 'curvature'
+  | 'pen' | 'curvature'
   | 'pencil' | 'line' | 'arc' | 'spiral'
   | 'rect' | 'roundrect' | 'ellipse' | 'polygon' | 'star'
   | 'text'
-  | 'rotate' | 'reflect' | 'scale' | 'shear'
   | 'scissors' | 'knife' | 'eraser'
-  | 'builder' | 'radial'
+  | 'builder'
   | 'bucket' | 'tweak' | 'spray' | 'calligraphy'
   | 'gradient' | 'eyedropper' | 'measure'
-  | 'hand' | 'zoom' | 'artboard';
+  | 'hand' | 'zoom' | 'artboard'
+  | 'warp' | 'twirl' | 'pucker' | 'bloat' | 'wrinkle' | 'mesh' | 'perspective' | 'pathEraser';
 
 /** Options shown in the control bar for the drawing/editing tools. */
 export interface ToolOptions {
@@ -44,7 +44,20 @@ export interface ToolOptions {
   tweakMode: import('./tools/ink-tools').TweakMode; tweakWidth: number; tweakForce: number;
   sprayMode: 'copy' | 'clone' | 'union'; sprayWidth: number; sprayAmount: number; sprayRotate: number; sprayScale: number; sprayScatter: number;
   calliWidth: number; calliThinning: number; calliAngle: number; calliFixation: number; calliCaps: number; calliMass: number; calliTremor: number;
+  /** Liquify brushes (Warp, Twirl, Pucker, Bloat, Wrinkle): size in document units, intensity/amounts in %. */
+  liqWidth: number; liqHeight: number; liqAngle: number; liqIntensity: number; liqDetail: number; liqSimplify: number; liqRate: number; liqComplexity: number; liqHorizontal: number; liqVertical: number;
+  /** Path Eraser width on screen (px). */
+  pathEraserSize: number;
 }
+
+/** Default tool settings (the control bar's reset arrows put these back). */
+export const TOOL_OPTION_DEFAULTS: ToolOptions = { pencilSmooth: 50, polygonSides: 6, starPoints: 5, starRatio: 0.5, roundRadius: 12, spiralTurns: 3, spiralDecay: 80, eraserSize: 12, arcConcave: false, arcClosed: false, nudge: 2, nodeHandles: true, nodeShowHandles: true,
+    bucketThreshold: 15, bucketGrow: 0, bucketGaps: 0,
+    tweakMode: 'move', tweakWidth: 40, tweakForce: 30,
+    sprayMode: 'copy', sprayWidth: 60, sprayAmount: 3, sprayRotate: 0, sprayScale: 0, sprayScatter: 80,
+    calliWidth: 14, calliThinning: 10, calliAngle: 30, calliFixation: 90, calliCaps: 0, calliMass: 2, calliTremor: 0,
+    liqWidth: 100, liqHeight: 100, liqAngle: 0, liqIntensity: 50, liqDetail: 2, liqSimplify: 50, liqRate: 40, liqComplexity: 1, liqHorizontal: 0, liqVertical: 100,
+    pathEraserSize: 8 };
 
 export interface PointerInfo {
   screen: Vec;
@@ -91,6 +104,10 @@ export class Editor {
   outlineMode = false;
   /** Unit shown in transform fields and rulers (Inkscape's unit menu). */
   unit: Unit = 'px';
+  /** Grab sensitivity in screen px (Preferences › Editing, Inkscape's): how far from an object or path it still picks it. */
+  grabPx = 8;
+  /** Double-click speed in ms (Preferences › Editing): two clicks closer than this are a double-click. */
+  doubleClickMs = 250;
   /** Canvas cue settings (Preferences › Editing). */
   cues = { handleSize: 1, centerSize: 1, cue: 'box' as 'box' | 'outline' | 'both' };
   /** The last transform applied to a selection, in world space (Inkscape's Duplicate and Transform repeats it). */
@@ -101,11 +118,7 @@ export class Editor {
   paintTarget: 'fill' | 'stroke' = 'fill';
   /** The gradient stop being edited: shared by the color selector's stop list and the gradient handles on the canvas. */
   gradStop = 0;
-  options: ToolOptions = { pencilSmooth: 50, polygonSides: 6, starPoints: 5, starRatio: 0.5, roundRadius: 12, spiralTurns: 3, spiralDecay: 80, eraserSize: 12, arcConcave: false, arcClosed: false, nudge: 2, nodeHandles: true, nodeShowHandles: true,
-    bucketThreshold: 15, bucketGrow: 0, bucketGaps: 0,
-    tweakMode: 'move', tweakWidth: 40, tweakForce: 30,
-    sprayMode: 'copy', sprayWidth: 60, sprayAmount: 3, sprayRotate: 0, sprayScale: 0, sprayScatter: 80,
-    calliWidth: 14, calliThinning: 10, calliAngle: 30, calliFixation: 90, calliCaps: 0, calliMass: 2, calliTremor: 0 };
+  options: ToolOptions = { ...TOOL_OPTION_DEFAULTS };
   /** Last tool used in each toolbox group (flyouts remember it). */
   previousTool: ToolId = 'select';
   showPixelGrid = true;
@@ -118,7 +131,8 @@ export class Editor {
   /** UI hooks the tools can call (dialogs live in the UI layer). */
   hooks: {
     cornerOptions?: (targets: Widget[]) => void;
-    numericTransform?: (kind: 'rotate' | 'reflect' | 'scale' | 'shear', origin: Vec) => void;
+    /** A paint is about to be set on the selection: a tool can take it instead (the Mesh tool colors its picked points). */
+    paintOverride?: (p: import('./model/types').Paint, which: 'fill' | 'stroke', commit: string | false) => boolean;
     toolOptionsChanged?: () => void;
     /** The Node tool's selected nodes changed. */
     nodeSelection?: () => void;
@@ -220,7 +234,7 @@ export class Editor {
 
   /** Atomic hit units: leaves plus booleans/radials (whose children are not individually hittable on canvas). */
   hitLeaf(world: Vec, filter?: (id: string) => boolean): string | null {
-    const tol = 4 / this.viewport.zoom, ix = this.hitIndex();
+    const tol = this.grabPx / this.viewport.zoom, ix = this.hitIndex();
     // Candidates from the cells round the point (± tolerance), topmost first.
     const seen = new Set<number>();
     const ax = Math.floor((world.x - tol - ix.x0) / ix.cell), bx = Math.floor((world.x + tol - ix.x0) / ix.cell);

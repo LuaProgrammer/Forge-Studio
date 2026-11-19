@@ -5,6 +5,7 @@ import { uid } from '../core/model/factory';
 import type { GradientStop, Paint, Swatch } from '../core/model/types';
 import { hslToRgb } from './colormath';
 import { PREFS, setPrefs } from './prefs';
+import { h } from './dom';
 
 export const MAX_PINS = 10;
 export const NONE_ID = 'none';
@@ -76,4 +77,54 @@ export function makeSwatch(ed: Editor, paint: Paint, name?: string): { swatch: S
   ed.store.doc.swatches = [...swatchList(ed), swatch];
   ed.store.commit('Make a swatch');
   return { swatch, pinned: setPin(swatch.id, true) };
+}
+
+// ───────────── removing ─────────────
+/** None, Full White and Pure Black stay: they can't be deleted (or unpinned). */
+export const canDelete = (id: string) => !LOCKED_PINS.has(id);
+/** Delete a swatch from the document (one undo step); it also leaves the bar's pins. */
+export function deleteSwatch(ed: Editor, id: string): boolean {
+  if (!canDelete(id)) return false;
+  setPin(id, false);
+  ed.store.doc.swatches = swatchList(ed).filter((x) => x.id !== id);
+  ed.store.emit('change');
+  ed.store.commit('Delete swatch');
+  return true;
+}
+
+// ───────────── the selection's paints (Inkscape marks them on the palette) ─────────────
+const near = (a: number, b: number) => Math.abs(a - b) < 0.004;
+const sameStops = (a: GradientStop[], b: GradientStop[]) => a.length === b.length && a.every((s, i) => near(s.offset, b[i].offset) && s.color.toLowerCase() === b[i].color.toLowerCase() && near(s.alpha, b[i].alpha));
+/** Is `p` the swatch's paint? Colors compare by color and opacity, gradients by kind and stops (not their placement). */
+export function paintMatches(p: Paint, sw: Paint): boolean {
+  if (p.type === 'none' || sw.type === 'none') return p.type === sw.type;
+  if (p.type === 'solid' && sw.type === 'solid') return p.color.toLowerCase() === sw.color.toLowerCase() && near(p.alpha, sw.alpha);
+  if ((p.type === 'linear' || p.type === 'radial') && p.type === sw.type) return sameStops(p.stops, (sw as typeof p).stops);
+  return false;
+}
+/** Fill and stroke of the first selected object (null when nothing is selected). */
+export function selectionPaints(ed: Editor): { fill: Paint; stroke: Paint } | null {
+  const s = ed.store, n = s.selection.map((id) => s.get(id)).find((x) => !!x);
+  return n ? { fill: n.style.fill, stroke: n.style.stroke } : null;
+}
+/**
+ * Mark a swatch element when it is the first selected object's fill (a see-through dot) and/or stroke (a see-through
+ * ring), like Inkscape's palette. The marks are drawn dark on light swatches and light on dark ones.
+ */
+export function markSwatch(el: HTMLElement, sw: Swatch, cur: { fill: Paint; stroke: Paint } | null) {
+  const fill = !!cur && paintMatches(cur.fill, sw.paint), stroke = !!cur && paintMatches(cur.stroke, sw.paint);
+  el.classList.toggle('cur-fill', fill);
+  el.classList.toggle('cur-stroke', stroke);
+  el.querySelectorAll(':scope > .sw-mark').forEach((m) => m.remove());
+  if (!fill && !stroke) return;
+  el.classList.toggle('light', isLight(sw.paint));
+  const parts: string[] = [];
+  if (fill) parts.push('Fill'); if (stroke) parts.push('Stroke');
+  el.append(h('i', { class: `sw-mark${fill ? ' f' : ''}${stroke ? ' s' : ''}`, title: `${parts.join(' and ')} of the selected object` }));
+}
+function isLight(p: Paint): boolean {
+  if (p.type === 'none') return true;
+  const cs = p.type === 'solid' ? [p.color] : 'stops' in p ? p.stops.map((s) => s.color) : ['#808080'];
+  const lum = cs.reduce((a, c) => { const v = parseInt(c.slice(1, 7).padEnd(6, '0'), 16); return a + (0.299 * (v >> 16) + 0.587 * ((v >> 8) & 255) + 0.114 * (v & 255)); }, 0) / cs.length;
+  return lum > 150;
 }

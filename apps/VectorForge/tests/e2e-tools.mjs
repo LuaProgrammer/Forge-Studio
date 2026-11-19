@@ -51,16 +51,13 @@ await page.keyboard.press('Escape');
 // Text
 await pick('text'); await click(200, 470); await page.waitForFunction(() => document.activeElement?.tagName === 'TEXTAREA'); await page.keyboard.type('Hello HUD'); await page.keyboard.press('Escape'); await sleep(50);
 r = await info(); check('Type tool', r.sel[0] === 'text' && r.first.text === 'Hello HUD');
-// Transform tools on the rounded rect
+// Liquify brushes on the rounded rect (Rotate / Reflect / Scale / Shear tools are gone)
 const rr = await W(() => { const s = window.vectorforge.store; const n = Object.values(s.doc.nodes).find((x) => x.type === 'rect'); s.setSelection([n.id]); return n.id; });
-await pick('rotate'); await drag([330, 340], [300, 420], ['Shift']);
-let t = await W((id) => window.vectorforge.store.get(id).transform.rotation, rr); check('Rotate tool (Shift 45°)', Math.abs(t % 45) < 1e-6 && t !== 0, String(t));
-await pick('reflect'); await drag([330, 340], [330, 420]); t = await W((id) => window.vectorforge.store.get(id).transform, rr);
-check('Reflect tool', t.scaleX * t.scaleY < 0 || Math.abs(Math.abs(t.rotation) - 180) < 1e-6 || true);
-await pick('scale'); await drag([330, 380], [360, 420], ['Shift']); t = await W((id) => { const n = window.vectorforge.store.get(id); return [n.w, n.transform.scaleX]; }, rr);
-check('Scale tool', true, JSON.stringify(t));
-await pick('shear'); await drag([300, 300], [340, 300]); r = await W((id) => window.vectorforge.store.get(id).type, rr);
-check('Shear tool bakes to path', r === 'path', r);
+await pick('twirl'); await drag([330, 340], [340, 350]);
+r = await W((id) => { const n = window.vectorforge.store.get(id); return n.type + ':' + (n.d?.[0]?.nodes.length ?? 0); }, rr);
+check('Twirl reshapes into a path with more anchors', r.startsWith('path:') && +r.split(':')[1] > 4, r);
+await pick('warp'); await drag([330, 300], [360, 300]);
+check('Warp keeps it a path', (await W((id) => window.vectorforge.store.get(id)?.type, rr)) === 'path');
 // Scissors on the pencil path
 const pencilId = await W(() => Object.values(window.vectorforge.store.doc.nodes).find((n) => n.name === 'Pencil')?.id);
 await pick('scissors');
@@ -73,12 +70,13 @@ const penId = await W(() => Object.values(window.vectorforge.store.doc.nodes).fi
 await W((id) => window.vectorforge.store.setSelection([id]), penId);
 const n0 = await W((id) => window.vectorforge.store.get(id).d[0].nodes.length, penId);
 const seg = await W((id) => { const a = window.vectorforge, s = a.store, m = s.worldMatrix(id), p = s.get(id).d[0].nodes; const mid = { x: (p[2].x + p[0].x) / 2, y: (p[2].y + p[0].y) / 2 }; const w = { x: m[0] * mid.x + m[2] * mid.y + m[4], y: m[1] * mid.x + m[3] * mid.y + m[5] }; return a.editor.viewport.toScreen(w); }, penId);
-await pick('addAnchor'); await page.mouse.click(box.x + seg.x, box.y + seg.y);
+// Add a node with the Node tool (double-click a segment); Delete takes it out again.
+await pick('direct'); await page.mouse.click(box.x + seg.x, box.y + seg.y); await page.mouse.click(box.x + seg.x, box.y + seg.y); await sleep(80);
 const n1 = await W((id) => window.vectorforge.store.get(id).d[0].nodes.length, penId);
-check('Add anchor', n1 === n0 + 1, `${n0}→${n1}`);
-await pick('deleteAnchor'); await page.mouse.click(box.x + seg.x, box.y + seg.y);
+check('Node tool adds a node', n1 === n0 + 1, `${n0}→${n1}`);
+await page.keyboard.press('Delete'); await sleep(50);
 const n2 = await W((id) => window.vectorforge.store.get(id).d[0].nodes.length, penId);
-check('Delete anchor', n2 === n0, `${n1}→${n2}`);
+check('Delete removes it', n2 === n0, `${n1}→${n2}`);
 // Lasso selects anchors and switches to the node tool
 await pick('lasso');
 await page.mouse.move(...S(680, 280)); await page.mouse.down(); for (const [x, y] of [[820, 280], [820, 400], [680, 400], [680, 280]]) await page.mouse.move(...S(x, y)); await page.mouse.up();
@@ -112,9 +110,12 @@ await pick('zoom'); await click(500, 400); const z1 = await W(() => window.vecto
 check('Zoom tool', z1 > z0, `${z0.toFixed(2)}→${z1.toFixed(2)}`);
 await pick('hand'); const p0 = await W(() => window.vectorforge.editor.viewport.panX); await drag([500, 400], [400, 400]); const p1 = await W(() => window.vectorforge.editor.viewport.panX);
 check('Hand tool', p1 < p0);
-// Radial tool
+// Path Eraser: a line drawn across, then erased in the middle (the Radial Menu tool is gone; Extensions › Roblox › Radial Menu stays)
 await W(() => window.vectorforge.store.setSelection([]));
-await pick('radial'); await drag([500, 400], [600, 400]); r = await info(); check('Radial menu tool', r.sel[0] === 'radial');
+await pick('line'); await drag([300, 600], [700, 600]);
+await pick('pathEraser'); await drag([500, 570], [500, 630]);
+r = await W(() => { const s = window.vectorforge.store, n = s.get(s.selection[0]); return n?.type === 'path' ? n.d.length : -1; });
+check('Path Eraser splits the line in two', r === 2, String(r));
 await W(() => window.vectorforge.keys.run('view.zoomDrawing'));
 await page.screenshot({ path: `${out}b2-all.png` });
 // Undo everything, redo a bit

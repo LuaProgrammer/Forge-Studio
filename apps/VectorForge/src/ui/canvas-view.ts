@@ -1,5 +1,5 @@
 import { paintPageBackdrop } from './page-backdrop';
-import { allArtboards, artboardOf } from '../core/artboards';
+import { allArtboards, artboardById, artboardOf } from '../core/artboards';
 import { selectionBounds as selectionBoundsOf } from '../core/geometry/compute';
 import { apply, type Vec } from '../core/math/matrix';
 import type { Editor, PointerInfo } from '../core/editor';
@@ -11,6 +11,7 @@ import { h } from './dom';
 import { onPrefs, PREFS } from './prefs';
 import { contextMenu } from './ctxmenu';
 import { UNITS } from '../core/units';
+import { drawPerspectiveGrid } from '../core/tools/perspective';
 
 /** Ruler thickness (0 while rulers are hidden: View › Rulers). */
 let RULER = 18;
@@ -93,10 +94,16 @@ export class CanvasView {
     requestAnimationFrame(() => this.refreshColors());
   }
 
+  /** Set while a document was loaded with the canvas hidden (the Home tab): fit it once the canvas has a size. */
+  private pendingFit = false;
   /** Fit the focused artboard (the one most of the view is on) in the window. */
-  fitArtboard() {
+  fitArtboard(id?: string) {
+    // The canvas is hidden behind the Home tab (or not laid out yet): fitting now would use a 0 × 0 view and zoom
+    // all the way out. Fit as soon as it shows.
+    if (this.ed.viewport.width < 50 || this.ed.viewport.height < 50 || !this.el.isConnected || this.el.getBoundingClientRect().width < 50) { this.pendingFit = true; return; }
+    this.pendingFit = false;
     const vp = this.ed.viewport;
-    this.ed.viewport.fit(artboardOf(this.ed.store.doc, vp.visibleWorld()), 64);
+    this.ed.viewport.fit((id ? artboardById(this.ed.store.doc, id) : null) ?? artboardOf(this.ed.store.doc, vp.visibleWorld()), 64);
     this.ed.requestRender();
   }
 
@@ -110,7 +117,7 @@ export class CanvasView {
     this.canvas.style.height = `${r.height}px`;
     this.ed.viewport.width = r.width;
     this.ed.viewport.height = r.height;
-    if (!this.initialFit && r.width > 50) { this.initialFit = true; this.fitArtboard(); }
+    if ((!this.initialFit || this.pendingFit) && r.width > 50) { this.initialFit = true; this.fitArtboard(); }
     this.render();
   }
 
@@ -324,6 +331,8 @@ export class CanvasView {
       ctx.stroke(); ctx.setLineDash([]);
     }
 
+    // The perspective grid stays on the canvas when it's shown (View › Perspective Grid), whatever the tool.
+    if (d.perspective?.visible && ed.tool?.id !== 'perspective') drawPerspectiveGrid(ed, ctx, d.perspective, false);
     ed.tool?.overlay?.(ctx);
 
     // Snap guides & distances
@@ -646,7 +655,7 @@ export class CanvasView {
       }
       if (e.button === 0) {
         const lc = this.lastClick;
-        const n = lc && performance.now() - lc.t < 450 && Math.hypot(lc.x - pi.screen.x, lc.y - pi.screen.y) < 6 ? lc.n + 1 : 1;
+        const n = lc && performance.now() - lc.t < this.ed.doubleClickMs && Math.hypot(lc.x - pi.screen.x, lc.y - pi.screen.y) < 6 ? lc.n + 1 : 1;
         this.press = { x: pi.screen.x, y: pi.screen.y, n };
         pi.clicks = n;
       } else this.press = null;

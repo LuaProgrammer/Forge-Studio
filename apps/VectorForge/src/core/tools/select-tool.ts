@@ -6,6 +6,7 @@ import { applyWorld } from './edit-tools';
 import { offsetHandle } from '../extensions';
 import { COLORS, doubleArrow, fmt, label, resizeCursor, rotateCursor, rotateHandle, rotationCenter, skewHandle, offsetDiamond } from './draw';
 import { cornerDragTo, cornerPress, cornerRelease, cornerSel, cornerTargets, cornerWidgets, drawCornerArc, drawWidgets, hitWidget, cycleCornerStyle, type CornerDrag, type Widget } from './corner-widgets';
+import { dragBracket, drawBrackets, hitBracket, type Bracket } from './textpath-brackets';
 
 interface Frame { m: Mat; b: Rect; single: string | null; pivot: Vec }
 
@@ -18,7 +19,8 @@ type Drag =
   | { kind: 'pivot'; frame: Frame; t0: Map<string, Transform> }
   | { kind: 'marquee'; start: Vec; base: string[]; moved?: boolean }
   | { kind: 'touch'; pts: Vec[]; base: string[]; start: Vec; ctrl: boolean; shift: boolean }
-  | ({ kind: 'corner' } & CornerDrag);
+  | ({ kind: 'corner' } & CornerDrag)
+  | { kind: 'bracket'; b: Bracket };
 
 const HANDLES: [number, number][] = [[0, 0], [0.5, 0], [1, 0], [1, 0.5], [1, 1], [0.5, 1], [0, 1], [0, 0.5]];
 
@@ -155,6 +157,9 @@ export class SelectTool implements Tool {
       this.drag = { kind: 'offset', id: oh.id, d0: (s.get(oh.id) as unknown as { distance: number }).distance, y0: apply(invert(s.worldMatrix(oh.id)), e.world).y };
       return;
     }
+    // Text on a path: its start and end brackets.
+    const br = hitBracket(ed, e.screen);
+    if (br) { this.drag = { kind: 'bracket', b: br }; return; }
     const cw = hitWidget(ed, this.widgets(), e.screen);
     if (cw) {
       const all = this.widgets();
@@ -232,7 +237,7 @@ export class SelectTool implements Tool {
   move(e: PointerInfo, dragging: boolean) {
     const ed = this.ed, s = ed.store;
     if (!dragging || !this.drag) {
-      if (hitWidget(ed, this.widgets(), e.screen)) { ed.setCursor('pointer'); return; }
+      if (hitWidget(ed, this.widgets(), e.screen) || hitBracket(ed, e.screen)) { ed.setCursor('pointer'); return; }
       const g = this.gizmoHit(e.screen);
       const f = this.frame();
       if (g?.kind === 'pivot') ed.setCursor('move');
@@ -253,6 +258,7 @@ export class SelectTool implements Tool {
     }
     const d = this.drag;
     switch (d.kind) {
+      case 'bracket': dragBracket(ed, d.b, e.world); break;
       case 'corner': {
         cornerDragTo(ed, d, e.world, ed.snapper.pixelOn && !e.alt);
         ed.status(d.relative ? `${d.targets.length} corners ${d.r - d.w.r >= 0 ? '+' : '−'}${fmt(Math.abs(d.r - d.w.r))}` : `Corner radius ${fmt(d.r)}`);
@@ -444,6 +450,7 @@ export class SelectTool implements Tool {
         ed.requestRender();
         break;
       }
+      case 'bracket': s.commit('Text brackets'); break;
       case 'corner': cornerRelease(d); if (d.moved) s.commit('Round corners'); break;
     }
     ed.requestRender();
@@ -451,6 +458,8 @@ export class SelectTool implements Tool {
 
   dblclick(e: PointerInfo) {
     const ed = this.ed, s = ed.store;
+    // Corner widgets handle their own double-click (with the app's double-click speed).
+    if (hitWidget(ed, this.widgets(), e.screen)) return;
     const leaf = ed.hitLeaf(e.world);
     if (!leaf) {
       if (s.scope) { const prev = s.scope; s.scope = s.get(prev)?.parent ?? null; if (s.scope && s.get(s.scope)?.type === 'layer') s.scope = null; s.setSelection([prev]); return; }
@@ -511,7 +520,8 @@ export class SelectTool implements Tool {
     const oh = this.offsetHandleScreen();
     if (oh) offsetDiamond(ctx, { x: oh.p.x * k, y: oh.p.y * k }, k);
     const d = this.drag;
-    drawWidgets(ed, ctx, this.widgets(), d?.kind === 'corner' ? d.w : null);
+    drawWidgets(ed, ctx, this.widgets(), d?.kind === 'corner' && d.moved ? d.w : null);
+    drawBrackets(ed, ctx, d?.kind === 'bracket' ? d.b.which : undefined);
     if (d?.kind === 'corner') drawCornerArc(ed, ctx, d.w, d.r);
     // Size label below the frame.
     const bottom = pts.reduce((a, b) => (b.y > a.y ? b : a));

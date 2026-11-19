@@ -5,6 +5,8 @@
 //  • Ctrl+V after copying objects writes the reference to the matching property (Rotation gets `Rect.rotation`,
 //    X gets `Rect.x`…); edit it like any expression, Enter applies its value
 //  • optional presets behind a ▾ at the right (stroke weights, zoom levels…)
+//  • optional default (`reset`): a reset arrow shows at the far right while the value differs from it, like the
+//    Slider's; the box's right-click menu has "Reset to …" too. Only for values whose default isn't 0.
 // Plain <input type=number> elements made anywhere with `h()` get the same behavior through `enhanceNumberInput`.
 import { h, svgIcon } from '../dom';
 import { ICONS, type IconName } from '../icons';
@@ -52,6 +54,11 @@ export interface NumberBoxOptions {
   quantize?: (v: number, alt: boolean) => number;
   /** Right-click puts this value back. */
   resetTo?: number;
+  /**
+   * The default value: a reset arrow shows at the far right of the box while the value differs from it (as on the
+   * Slider), and the box's right-click menu offers it. Meant for values whose default isn't 0.
+   */
+  reset?: number | (() => number | null);
   /** The wheel steps the value even when the box isn't focused (status bar boxes). */
   wheelAlways?: boolean;
 }
@@ -92,7 +99,12 @@ export class NumberBox {
       lab = h('label', { class: 'nb-lab', title: `${o.title ?? o.label ?? ''} — drag to change` }, ic ?? o.label!);
     }
     const caret = o.presets?.length ? h('button', { class: 'nb-drop', tabindex: '-1', title: `${o.title ?? o.label ?? ''} presets` }, svgIcon(ICONS.chevronDown, 9)) : null;
-    this.el = h('div', { class: `nb${o.cls ? ` ${o.cls}` : ''}${lab ? '' : ' no-lab'}`, title: o.title ?? '' }, lab, this.input, this.hint, caret);
+    this.resetBtn = o.reset !== undefined ? h('button', { class: 'nb-reset', tabindex: '-1', hidden: true }, svgIcon(ICONS.undo, 11)) : null;
+    if (this.resetBtn) {
+      this.resetBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); });
+      this.resetBtn.addEventListener('click', (e) => { e.stopPropagation(); this.reset(); });
+    }
+    this.el = h('div', { class: `nb${o.cls ? ` ${o.cls}` : ''}${lab ? '' : ' no-lab'}`, title: o.title ?? '' }, lab, this.input, this.hint, caret, this.resetBtn);
     if (o.width) this.el.style.width = `${o.width}px`;
     (this.el as HTMLElement & { __nb?: NumberBox }).__nb = this;
 
@@ -135,6 +147,14 @@ export class NumberBox {
     this.sync();
   }
 
+  private resetBtn: HTMLButtonElement | null;
+  /** The default value (null when the box has none). */
+  defaultValue(): number | null { const r = this.o.reset; return r === undefined ? null : typeof r === 'function' ? r() : r; }
+  /** Put the default back (one undo step). */
+  reset() { const d = this.defaultValue(); if (d === null) return; this.input.blur(); this.apply(d, true); this.sync(); }
+  /** The default as the box writes it (for the reset button's tooltip and menu). */
+  defaultText() { const d = this.defaultValue(); return d === null ? '' : `${fmtNum(d, this.o.decimals)}${this.o.suffix ?? ''}`; }
+
   private clamp(v: number) { return Math.min(this.o.max ?? Infinity, Math.max(this.o.min ?? -Infinity, v)); }
   /** A dragged value lands on the box's own precision (no 37.250000001). */
   private snapStep(v: number) { const d = this.o.decimals ?? 2, k = 10 ** d; return this.clamp(Math.round(v * k) / k); }
@@ -145,6 +165,15 @@ export class NumberBox {
     const c = this.clamp(v);
     this.o.set(c, final);
     if (show && document.activeElement !== this.input) this.input.value = this.text();
+    this.syncReset();
+  }
+  private syncReset() {
+    if (!this.resetBtn) return;
+    const d = this.defaultValue(), k = 10 ** (this.o.decimals ?? 2);
+    const same = d === null || Math.round(this.o.get() * k) === Math.round(d * k);
+    this.resetBtn.hidden = same || !!this.o.disabled?.();
+    this.el.classList.toggle('nb-changed', !same);
+    if (!same) this.resetBtn.title = `Reset to the default (${this.defaultText()})`;
   }
   private commit() {
     const v = evalMath(this.strip(this.input.value), this.resolve);
@@ -172,6 +201,7 @@ export class NumberBox {
     const dis = !!this.o.disabled?.();
     this.el.classList.toggle('disabled', dis);
     this.input.disabled = dis;
+    this.syncReset();
     if (this.editing || document.activeElement === this.input) return;
     const t = this.text();
     if (this.input.value !== t) this.input.value = t;

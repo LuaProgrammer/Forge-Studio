@@ -6,9 +6,10 @@ import type { Paint, Style } from '../core/model/types';
 import { nodeGeometry, radialInstances, selectionBounds, textLayout } from '../core/geometry/compute';
 import { pathToSVG } from '../core/geometry/path';
 import { textBaseline } from '../core/renderer/renderer';
-import { imagePlacement, paintColor, paintOpacity, processedImage } from '../core/renderer/paint';
+import { imagePlacement, meshCanvas, paintColor, paintOpacity, processedImage } from '../core/renderer/paint';
 import { patternCell, patternOrigin } from '../core/paint/patterns';
 import { localBounds } from '../core/geometry/compute';
+import { textPathLayout } from '../core/geometry/textpath';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const n6 = (v: number) => String(Math.round(v * 1e4) / 1e4);
@@ -57,6 +58,16 @@ class Writer {
       this.defs.push(pl.repeat
         ? `<pattern id="${id}" patternUnits="userSpaceOnUse" width="${W}" height="${H}" patternTransform="matrix(${n6(sx)} 0 0 ${n6(sy)} ${n6(x)} ${n6(y)})">${img}</pattern>`
         : `<pattern id="${id}" patternUnits="userSpaceOnUse" x="${n6(b.x)}" y="${n6(b.y)}" width="${n6(b.w)}" height="${n6(b.h)}"><g transform="matrix(${n6(sx)} 0 0 ${n6(sy)} ${n6(x - b.x)} ${n6(y - b.y)})">${img}</g></pattern>`);
+      return `${key}="url(#${id})"${op}`;
+    }
+    if (p.type === 'mesh') {
+      // SVG 2's meshgradient isn't drawn by browsers: the mesh goes in as a picture laid over the bounds (the mesh
+      // itself is kept in the lossless project metadata).
+      const W = Math.max(2, Math.min(1024, Math.round(b.w * 2))), H = Math.max(2, Math.min(1024, Math.round(b.h * 2)));
+      const c = meshCanvas(p, W, H);
+      if (!c || !('toDataURL' in c)) return `${key}="${paintColor(p)}"`;
+      const href = (c as HTMLCanvasElement).toDataURL('image/png');
+      this.defs.push(`<pattern id="${id}" patternUnits="userSpaceOnUse" x="${n6(b.x)}" y="${n6(b.y)}" width="${n6(b.w)}" height="${n6(b.h)}" data-vf-mesh="${p.rows}x${p.cols}"><image width="${n6(b.w)}" height="${n6(b.h)}" preserveAspectRatio="none" href="${href}" xlink:href="${href}"/></pattern>`);
       return `${key}="url(#${id})"${op}`;
     }
     const stops = p.stops.map((s) => `<stop offset="${n6(s.offset)}" stop-color="${s.color}"${s.alpha < 1 ? ` stop-opacity="${n6(s.alpha)}"` : ''}/>`).join('');
@@ -169,6 +180,25 @@ class Writer {
         return `<image ${common}${t} width="${n6(n.w)}" height="${n6(n.h)}" preserveAspectRatio="none" href="${esc(src)}"${n.smoothing ? '' : ' style="image-rendering:pixelated"'} ${this.style(n.style, false)}/>`;
       }
       case 'text': {
+        const tp = n.onPath ? textPathLayout(this.store, n) : null;
+        if (tp && n.onPath) {
+          const font = `font-family="${esc(n.fontFamily)}" font-size="${n6(n.fontSize)}" font-weight="${n.fontWeight}"${n.fontStyle === 'italic' ? ' font-style="italic"' : ''}${n.letterSpacing ? ` letter-spacing="${n6(n.letterSpacing)}"` : ''}`;
+          const op = n.onPath;
+          if (op.effect === 'rainbow') {
+            // An SVG textPath on a copy of the path in the text's own coordinates (already turned around when flipped).
+            const pid = `${n.id}-path`;
+            this.defs.push(`<path id="${esc(pid)}" d="M${tp.frame.pts.map((q) => `${n6(q.x)} ${n6(q.y)}`).join('L')}"/>`);
+            const fit = op.fit && tp.glyphs.length > 1;
+            const anchor = fit ? 'start' : n.align;
+            const off = fit || n.align === 'start' ? op.start : n.align === 'end' ? op.end : (op.start + op.end) / 2;
+            const len = fit ? ` textLength="${n6(((op.end - op.start) / 100) * tp.frame.L)}" lengthAdjust="spacing"` : '';
+            const body = esc(n.text.replace(/\s*\n\s*/g, ' '));
+            return `<text ${common}${t} xml:space="preserve" ${font}${anchor !== 'start' ? ` text-anchor="${anchor}"` : ''} ${this.style(n.style, true)}><textPath href="#${esc(pid)}" xlink:href="#${esc(pid)}" startOffset="${n6(off)}%"${len}>${op.baseline ? `<tspan dy="${n6(-op.baseline)}">${body}</tspan>` : body}</textPath></text>`;
+          }
+          // Skew, 3D Ribbon, Stair Step and Gravity have no SVG equivalent: each letter is placed on its own.
+          const glyphs = tp.glyphs.filter((g) => g.ch.trim()).map((g) => `<text transform="${matrixToSVG(g.m)}">${esc(g.ch)}</text>`).join('');
+          return `<g ${common}${t} xml:space="preserve" ${font} ${this.style(n.style, true)}>${glyphs}</g>`;
+        }
         const layout = textLayout(n);
         const ax = n.align === 'middle' ? layout.width / 2 : n.align === 'end' ? layout.width : 0;
         const spans = layout.lines.map((l, i) => `<tspan sodipodi:role="line" x="${n6(ax)}" y="${n6(textBaseline(n, i))}">${esc(l)}</tspan>`).join('');
