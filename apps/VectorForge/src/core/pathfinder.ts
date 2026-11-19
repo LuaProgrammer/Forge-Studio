@@ -6,6 +6,7 @@ import { engine, type RingSet } from './geometry/boolean';
 import { nodeGeometry, regionOf } from './geometry/compute';
 import { clonePath, flattenPath, transformPath } from './geometry/path';
 import { fitRing } from './geometry/fit';
+import { strokeOutline } from './geometry/stroke';
 import { applyLiveCorners } from './geometry/corners';
 import { byPaintOrder, indexInParent, normalizePathOrigin, ringsToFittedPath, topLevelSelection } from './commands';
 import { splitComponents } from './tools/shape-builder';
@@ -176,7 +177,12 @@ export function bufferPolyline(pts: Vec[], r: number, closed = false): RingSet {
   return engine().normalize(oriented, 0);
 }
 
-/** Inkscape Stroke to Path (Ctrl+Alt+C): the stroke becomes a filled shape. */
+/**
+ * Inkscape Stroke to Path (Ctrl+Alt+C): the stroke becomes a filled shape with the stroke's paint, its joins, caps,
+ * miter limit, dashes and alignment, outlined in the object's own coordinates (see geometry/stroke.ts). Like Inkscape
+ * 1.x, an object with both a fill and a stroke becomes a group of two paths named Fill and Stroke; with only a
+ * stroke it becomes the one path.
+ */
 export function strokeToPath(s: Store) {
   const out: string[] = [];
   for (const id of topLevelSelection(s)) {
@@ -185,15 +191,25 @@ export function strokeToPath(s: Store) {
     if (!n || !d || n.style.stroke.type === 'none' || n.style.strokeWidth <= 0) { out.push(id); continue; }
     const m = s.worldMatrix(id);
     const k = Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])) || 1;
-    let band: RingSet = [];
-    for (const ring of flattenPath(d, 0.1, m)) band = engine().boolean('union', band, 1, bufferPolyline(ring.pts, (n.style.strokeWidth / 2) * k, ring.closed), 1);
-    const index = indexInParent(s, id) + 1;
-    const nid = pathFromWorld(s, band, n.parent, index, { ...n.style, fill: n.style.stroke, stroke: { type: 'none' } }, `${n.name} stroke`);
-    if (nid) out.push(nid);
-    // Keep the fill as its own object (Inkscape keeps it too since 1.0).
-    if (n.style.fill.type !== 'none') s.update(id, { style: { stroke: { type: 'none' } } }, true);
-    else s.remove(id);
-    if (s.get(id)) out.push(id);
+    // Flatten finely for the size it is on the page: a tenth of a pixel, never coarser than a 40th of the width.
+    const tol = Math.min(0.1 / k, n.style.strokeWidth / 40);
+    const local = strokeOutline(d, n.style, tol);
+    const world = local.map((r) => r.map((p) => apply(m, p)));
+    const strokeStyle: Style = { ...n.style, fill: n.style.stroke, stroke: { type: 'none' }, dash: [], markerStart: undefined, markerMid: undefined, markerEnd: undefined };
+    const index = indexInParent(s, id);
+    if (n.style.fill.type !== 'none') {
+      // Fill and stroke in one group, the stroke on top.
+      const g = createNode({ type: 'group', name: n.name });
+      s.insert(g, n.parent, index + 1);
+      s.move(id, g.id, 0);
+      s.update(id, { name: 'Fill', style: { stroke: { type: 'none' } } }, true);
+      pathFromWorld(s, world, g.id, 1, strokeStyle, 'Stroke');
+      out.push(g.id);
+    } else {
+      const sid = pathFromWorld(s, world, n.parent, index + 1, strokeStyle, n.name);
+      if (sid) out.push(sid);
+      s.remove(id);
+    }
   }
   s.setSelection(out.filter((id) => s.get(id)));
   s.commit('Stroke to path');

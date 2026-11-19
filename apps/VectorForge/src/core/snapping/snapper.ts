@@ -225,6 +225,35 @@ export class Snapper {
     return map;
   }
 
+  /** Add snap targets after `prepare` (the Node tool adds the edited path's own nodes that aren't moving). */
+  addPoints(ps: Vec[], kind: SnapKind = 'cusp') { for (const p of ps) this.points.push({ p, kind }); this.ptGrid = null; }
+
+  /** One coordinate (a guide being dragged) onto the nearest node / snap point on that axis. */
+  snapAxis(axis: 'x' | 'y', v: number, zoom: number): number | null {
+    if (!this.settings.enabled) return null;
+    const thr = this.settings.threshold / zoom;
+    let best: number | null = null, bd = thr;
+    for (const q of this.points) { const c = axis === 'x' ? q.p.x : q.p.y, d = Math.abs(c - v); if (d <= bd) { bd = d; best = c; } }
+    return best;
+  }
+
+  /** Line a point up with another node on the same x or y (Inkscape's alignment snapping for nodes). */
+  private alignToNodes(p: Vec, thr: number): { p: Vec; lines: SnapLine[]; hint: SnapHint } | null {
+    let bx: SnapPt | null = null, by: SnapPt | null = null, dx = thr, dy = thr;
+    for (const q of this.points) {
+      if (q.kind !== 'cusp' && q.kind !== 'smooth' && q.kind !== 'mid') continue;
+      const ex = Math.abs(q.p.x - p.x), ey = Math.abs(q.p.y - p.y);
+      if (ex <= dx && ey > 1e-6) { dx = ex; bx = q; }
+      if (ey <= dy && ex > 1e-6) { dy = ey; by = q; }
+    }
+    if (!bx && !by) return null;
+    const out = { x: bx ? bx.p.x : p.x, y: by ? by.p.y : p.y };
+    const lines: SnapLine[] = [];
+    if (bx) lines.push({ axis: 'x', pos: bx.p.x, from: Math.min(bx.p.y, out.y), to: Math.max(bx.p.y, out.y) });
+    if (by) lines.push({ axis: 'y', pos: by.p.y, from: Math.min(by.p.x, out.x), to: Math.max(by.p.x, out.x) });
+    return { p: out, lines, hint: { p: out, text: bx && by ? 'Aligned with two nodes' : bx ? 'Vertically aligned with a node' : 'Horizontally aligned with a node' } };
+  }
+
   /** The closest target point to p within thr. */
   private nearestTarget(p: Vec, thr: number): { q: SnapPt; d: number } | null {
     if (!this.points.length) return null;
@@ -394,6 +423,7 @@ export class Snapper {
     if (t) return { p: t.q.p, lines: [], hint: { p: t.q.p, text: `${KIND_NAME[what]} to ${KIND_NAME[t.q.kind].toLowerCase()}` } };
     const op = this.nearestOnPaths(p, thr);
     if (op) return { p: op.p, lines: [], hint: { p: op.p, text: `${KIND_NAME[what]} to path` } };
+    if (this.settings.point || this.settings.smooth) { const al = this.alignToNodes(p, thr); if (al) return al; }
     const bx = this.best([p.x], 'x', thr), by = this.best([p.y], 'y', thr);
     if (!bx && !by && this.settings.grid && this.grid.spacing > 0) return { p: this.gridPoint(p), lines: [] };
     const q = { x: bx ? bx.v : this.fallback(p.x), y: by ? by.v : this.fallback(p.y) };

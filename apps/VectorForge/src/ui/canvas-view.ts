@@ -29,6 +29,8 @@ export class CanvasView {
   readonly canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
   private down = false;
+  /** The guide under the pointer or being dragged (highlighted). */
+  private hotGuide: string | null = null;
   /**
    * Our own double-click: the browser's `dblclick` also fires when the second press was a drag (click, then start a
    * rubber band right away), which threw the node tool back to the selector. Here only two presses that stay put,
@@ -238,7 +240,7 @@ export class CanvasView {
         ctx.strokeStyle = 'rgba(230,40,40,.9)';
         ctx.strokeRect(Math.round(a0.x - bl.left * z) + 0.5, Math.round(a0.y - bl.top * z) + 0.5, Math.round(aw + (bl.left + bl.right) * z), Math.round(ah + (bl.top + bl.bottom) * z));
       }
-      if (ed.showPixelGrid && vp.zoom >= 8) this.pixelGrid();
+      if (ed.showPixelGrid && PREFS.pixelGrid !== false && vp.zoom * 100 >= (PREFS.pixelGridZoom ?? 4000)) this.pixelGrid();
       const grid = d.grid;
       if (grid?.show && grid.spacing * vp.zoom >= 5) this.docGrid(grid);
     } finally {
@@ -254,11 +256,17 @@ export class CanvasView {
     const vp = ed.viewport, k = ed.dpr, s = ed.store, d = s.doc;
     // Guides
     if (ed.snapper.settings.guides) for (const g of d.guides) {
-      ctx.strokeStyle = 'rgba(0,200,255,.75)'; ctx.lineWidth = 1;
+      // The guide under the pointer (or being dragged) is drawn in the inverse of what's behind it, thicker, so it's
+      // plain that it can be grabbed.
+      const hot = this.hotGuide === g.id;
+      ctx.save();
+      if (hot) { ctx.globalCompositeOperation = 'difference'; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3 * k; }
+      else { ctx.strokeStyle = 'rgba(0,200,255,.75)'; ctx.lineWidth = 1; }
       ctx.beginPath();
       if (g.axis === 'x') { const x = Math.round((g.pos * vp.zoom + vp.panX) * k) + 0.5; ctx.moveTo(x, 0); ctx.lineTo(x, H); }
       else { const y = Math.round((g.pos * vp.zoom + vp.panY) * k) + 0.5; ctx.moveTo(0, y); ctx.lineTo(W, y); }
       ctx.stroke();
+      ctx.restore();
     }
 
     // Hover + selection outlines
@@ -522,6 +530,7 @@ export class CanvasView {
         ed.store.doc.guides.push(g);
         ed.snapper.settings.guides = true;
         this.special = { kind: 'guide', id: g.id, axis: g.axis, isNew: true };
+        ed.snapper.prepare([], ed.viewport.visibleWorld());
         return;
       }
       if (e.button === 0) {
@@ -532,7 +541,7 @@ export class CanvasView {
       } else this.press = null;
       if (ed.tool.id === 'select' && !e.altKey) {
         const g = this.hitGuide(pi.screen);
-        if (g && !ed.hit(pi.world)) { this.special = { kind: 'guide', id: g.id, axis: g.axis, isNew: false }; return; }
+        if (g && !ed.hit(pi.world)) { this.special = { kind: 'guide', id: g.id, axis: g.axis, isNew: false }; ed.snapper.prepare([], ed.viewport.visibleWorld()); return; }
       }
       ed.tool.down?.(pi);
     });
@@ -557,12 +566,22 @@ export class CanvasView {
         return;
       }
       if (sp?.kind === 'guide') {
+        this.hotGuide = sp.id;
         const g = ed.store.doc.guides.find((x) => x.id === sp.id);
-        if (g) { let v = sp.axis === 'x' ? pi.world.x : pi.world.y; if (ed.snapper.pixelOn && !e.altKey) v = Math.round(v); g.pos = v; ed.status(`Guide ${sp.axis === 'x' ? 'X' : 'Y'} = ${fmt(v)}`); }
+        if (g) {
+          // Guides snap to nodes and other snap points on their axis (a vertical guide to an x), then whole pixels.
+          let v = sp.axis === 'x' ? pi.world.x : pi.world.y;
+          const sn = e.altKey ? null : ed.snapper.snapAxis(sp.axis, v, ed.viewport.zoom);
+          if (sn !== null) v = sn; else if (ed.snapper.pixelOn && !e.altKey) v = Math.round(v);
+          g.pos = v; ed.status(`Guide ${sp.axis === 'x' ? 'X' : 'Y'} = ${fmt(v)}${sn !== null && sn !== undefined ? ' · snapped' : ''}`);
+        }
         ed.requestRender();
         return;
       }
-      if (!this.down && (this.hitGuide(pi.screen) && ed.tool.id === 'select')) c.style.cursor = this.hitGuide(pi.screen)!.axis === 'x' ? 'col-resize' : 'row-resize';
+      const hg = !this.down && ed.tool.id === 'select' && !ed.hit(pi.world) ? this.hitGuide(pi.screen) : null;
+      const hotId = hg?.id ?? null;
+      if (hotId !== this.hotGuide) { this.hotGuide = hotId; ed.requestRender(); }
+      if (hg) c.style.cursor = hg.axis === 'x' ? 'col-resize' : 'row-resize';
       else if (this.spaceHeld) c.style.cursor = this.down ? 'grabbing' : 'grab';
       ed.tool.move?.(pi, this.down);
       if (this.down) { ed.requestRender(); if (ed.tool.id === 'select' && ed.tool.busy?.()) ed.hooks.panelDragOver?.(e.clientX, e.clientY); }

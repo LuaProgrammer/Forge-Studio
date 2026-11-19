@@ -190,7 +190,7 @@ export class App {
     this.library = new LibraryPanel(ed);
     this.panels = {
       properties: { title: 'Properties', icon: 'properties', el: props.el },
-      layers: { title: 'Layers', icon: 'layers', el: new LayersPanel(ed).el },
+      layers: { title: 'Layers', icon: 'layers', el: (() => { const lp = new LayersPanel(ed); lp.onKey = (id) => this.keys.run(id); return lp.el; })() },
       fillstroke: { title: 'Fill and Stroke', icon: 'color', el: this.fillStroke.el },
       transformalign: { title: 'Align and Distribute', icon: 'align', el: this.xfAlign.el },
       transform: { title: 'Transform', icon: 'transform', el: new TransformPanel(ed).el },
@@ -736,6 +736,10 @@ export class App {
     this.docs.onHome = (shown) => {
       document.body.classList.toggle('vf-home', shown);
       if (shown) void this.home.show(); else this.home.hide();
+      // Every document closed: remember it at once (in the session, and in the settings for builds without app
+      // storage), so the next start is Home again and no new document turns up.
+      if (shown && !this.docs.count) { setPrefs({ allClosed: true }); this.autosave(); }
+      else if (!shown && PREFS.allClosed) setPrefs({ allClosed: false });
       document.title = shown ? `Home — ${BRAND.name}` : `${s.doc.name} — ${BRAND.name}`;
       if (!shown) requestAnimationFrame(() => { window.dispatchEvent(new Event('resize')); this.editor.requestRender(); });
     };
@@ -766,7 +770,8 @@ export class App {
       this.untitled = session.docs.length + 1;
     } else {
       const saved = await loadAutosave().catch(() => null);
-      if (saved) this.docs.open(saved);
+      if (PREFS.allClosed) { this.store.load(this.blankDoc()); this.docs.showHome(); }
+      else if (saved) this.docs.open(saved);
       else if (PREFS.template) { this.untitled = 1; this.docs.open(this.blankDoc()); }
       else { this.docs.open(createDocument('Untitled-1')); this.untitled = 2; this.seedDocument(); }
     }

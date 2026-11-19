@@ -249,17 +249,27 @@ export class DirectTool implements Tool {
       const ids = [...new Set([...this.sel].map((k) => parseKey(k).id))];
       const orig = new Map(ids.map((id) => [id, clonePath(this.geom(id) ?? [])]));
       ed.snapper.prepare(ids, ed.viewport.visibleWorld());
+      // The edited paths' own nodes that stay put are snap targets too (a node lines up with its neighbors).
+      const still: Vec[] = [];
+      for (const id of ids) { const m = s.worldMatrix(id); (this.geom(id) ?? []).forEach((sp, si) => sp.nodes.forEach((n, i) => { if (!this.sel.has(akey(id, si, i))) still.push(apply(m, n)); })); }
+      ed.snapper.addPoints(still);
       this.drag = { kind: 'anchors', start: e.world, orig, moved: false, primary: a, toggle };
       ed.requestRender();
       return;
     }
-    // A curve segment of an edited path: drag it to bend it (Inkscape / Illustrator); a click without dragging is a click.
-    if (!e.shift && !e.ctrl) for (const id of this.targets()) {
-      const g = this.geom(id); if (!g) continue;
-      const m = s.worldMatrix(id), near = nearestOnPath(g, apply(invert(m), e.world));
-      if (near && near.t > 0.02 && near.t < 0.98 && near.dist * Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])) * ed.viewport.zoom <= 5) {
-        this.drag = { kind: 'segment', id, sub: near.sub, seg: near.seg, t: near.t, start: e.world, orig: clonePath(g), moved: false };
-        return;
+    // Anywhere along a path's outline (Inkscape): drag to bend that segment. Works on the paths being edited and on any
+    // other path or shape under the pointer, which gets selected on the way. A click without dragging is a click.
+    if (!e.shift && !e.ctrl) {
+      const under = ed.hitLeaf(e.world);
+      const cands = [...this.targets(), ...(under && !this.targets().includes(under) && ['path', 'rect', 'star'].includes(s.get(under)?.type ?? '') && !s.isLocked(under) ? [under] : [])];
+      for (const id of cands) {
+        const g = this.geom(id); if (!g) continue;
+        const m = s.worldMatrix(id), near = nearestOnPath(g, apply(invert(m), e.world));
+        if (near && near.t > 0.004 && near.t < 0.996 && near.dist * Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])) * ed.viewport.zoom <= 7) {
+          if (!this.targets().includes(id)) { s.setSelection([id]); this.sel.clear(); }
+          this.drag = { kind: 'segment', id, sub: near.sub, seg: near.seg, t: near.t, start: e.world, orig: clonePath(g), moved: false };
+          return;
+        }
       }
     }
     const hit = ed.hit(e.world, true);
@@ -387,15 +397,26 @@ export class DirectTool implements Tool {
       let q = apply(invert(s.worldMatrix(id)), e.world);
       // Ctrl snaps the handle angle to 15° (Inkscape).
       if (e.ctrl) { const ang = Math.round(Math.atan2(q.y - a.y, q.x - a.x) / (Math.PI / 12)) * (Math.PI / 12); const L = Math.hypot(q.x - a.x, q.y - a.y); q = { x: a.x + Math.cos(ang) * L, y: a.y + Math.sin(ang) * L }; }
-      // Shift keeps the handle's direction and only changes its length.
+      // Shift keeps both handles pointing where they point and changes their length together: the one you drag
+      // follows the pointer along its own line, the other grows or shrinks by the same amount along its line.
+      let both = false;
       if (e.shift) {
         const hx = (d.which === 'in' ? a.ix : a.ox) - a.x, hy = (d.which === 'in' ? a.iy : a.oy) - a.y, L0 = Math.hypot(hx, hy);
-        if (L0 > 1e-9) { const ux = hx / L0, uy = hy / L0, L = Math.max(0, (q.x - a.x) * ux + (q.y - a.y) * uy); q = { x: a.x + ux * L, y: a.y + uy * L }; }
+        if (L0 > 1e-9) {
+          const ux = hx / L0, uy = hy / L0, L = Math.max(0, (q.x - a.x) * ux + (q.y - a.y) * uy);
+          q = { x: a.x + ux * L, y: a.y + uy * L };
+          const ox = (d.which === 'in' ? a.ox : a.ix) - a.x, oy = (d.which === 'in' ? a.oy : a.iy) - a.y, O0 = Math.hypot(ox, oy);
+          if (O0 > 1e-9) {
+            const O = Math.max(0, O0 + (L - L0)), px = a.x + (ox / O0) * O, py = a.y + (oy / O0) * O;
+            if (d.which === 'in') { a.ox = px; a.oy = py; } else { a.ix = px; a.iy = py; }
+            both = true;
+          }
+        }
       }
       if (d.which === 'in') { a.ix = q.x; a.iy = q.y; } else { a.ox = q.x; a.oy = q.y; }
       // Alt drags the handle on its own: the node becomes a cusp (Illustrator's Option-drag, Inkscape's Shift+C).
       if (e.alt) a.smooth = false;
-      else if (a.smooth) mirror(a, d.which);
+      else if (a.smooth && !both) mirror(a, d.which);
       node.d = nd;
       s.changed(id);
       return;

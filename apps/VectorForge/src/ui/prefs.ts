@@ -24,6 +24,11 @@ export interface Prefs {
   /** Color selector sizes (Preferences › Interface › Color selector): pop-up width, stop list height, crop area height. */
   /** How far the view can scroll and zoom out from the page center, in document units (0 = no limit). */
   canvasLimit?: number;
+  /** Every document was closed: the app starts on Home without opening one. */
+  allClosed?: boolean;
+  /** The pixel grid shows from this zoom (in %, default 4000) and can be turned off altogether. */
+  pixelGridZoom?: number;
+  pixelGrid?: boolean;
   /** Libraries panel: the library shown, and list view instead of thumbnails. */
   library?: string;
   libraryList?: boolean;

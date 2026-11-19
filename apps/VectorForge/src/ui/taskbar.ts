@@ -206,12 +206,14 @@ export class TaskBar {
     let x: number, y: number;
     if (p.offset) { x = p.offset.x; y = p.offset.y; }
     else {
-      // Illustrator: right under the selection (above it when there's no room), plus any distance you dragged it.
+      // Illustrator: right under the selection, plus any distance you dragged it. It only stops at the edge of the
+      // canvas when the selection's bottom is out of view (it never jumps above the object).
       const vp = ed.viewport, pad = p.pad ?? { x: 0, y: 0 };
-      const a = vp.toScreen({ x: b.x, y: b.y }), c = vp.toScreen({ x: b.x + b.w, y: b.y + b.h });
-      x = (a.x + c.x) / 2 - w / 2 + pad.x;
-      y = c.y + 46 + pad.y;
-      if (y + hh > H - 8) y = a.y - hh - 14 - pad.y;
+      // The selection's corners on screen (the view may be turned), so "under it" is under its lowest point.
+      const cs = [[b.x, b.y], [b.x + b.w, b.y], [b.x + b.w, b.y + b.h], [b.x, b.y + b.h]].map(([px, py]) => vp.toScreen({ x: px, y: py }));
+      const left = Math.min(...cs.map((q) => q.x)), right = Math.max(...cs.map((q) => q.x)), bottom = Math.max(...cs.map((q) => q.y));
+      x = (left + right) / 2 - w / 2 + pad.x;
+      y = bottom + 40 + pad.y;
     }
     x = Math.max(6, Math.min(W - w - 6, x));
     y = Math.max(24, Math.min(H - hh - 6, y));

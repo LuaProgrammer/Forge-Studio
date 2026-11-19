@@ -8,11 +8,16 @@ export interface PanelDef { id: string; title: string; icon: IconName; el: HTMLE
 
 interface Group { tabs: string[]; active: string; collapsed?: boolean; height?: number }
 interface Floating { tabs: string[]; active: string; x: number; y: number; w: number; h: number; collapsed?: boolean }
-interface Column { width: number; groups: Group[] }
+interface Column { width: number; groups: Group[]; /** Folded to a column of icons (Illustrator's collapsed panels). */ collapsed?: boolean }
 /** Where every panel lives: two docks, the quick-access icon strip (with its open pop-outs) and floating windows. */
 export interface Layout {
   left: Column;
   right: Column;
+  /** More columns beside the left / right dock, toward the canvas (up to 3 columns a side in all). */
+  leftCols?: Column[];
+  rightCols?: Column[];
+  /** Panels popped out of a dock column folded to icons. */
+  colOpen?: string[];
   /** Docks above and below the canvas: groups side by side; `width` is the dock's height there. */
   top?: Column;
   bottom?: Column;
@@ -81,7 +86,7 @@ export const BUILTIN_WORKSPACES: Record<string, Layout> = { Essentials: ESSENTIA
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 export type Side = 'left' | 'right' | 'top' | 'bottom';
 const SIDES: Side[] = ['left', 'right', 'top', 'bottom'];
-type Spot = { kind: 'group'; g: Group } | { kind: 'gap'; side: Side; at: number } | { kind: 'strip'; g: number; before: string | null; newGroup?: boolean } | { kind: 'float'; f: Floating } | { kind: 'loose'; x: number; y: number };
+type Spot = { kind: 'group'; g: Group } | { kind: 'gap'; side: Side; at: number; col?: number } | { kind: 'newcol'; side: 'left' | 'right'; at: number } | { kind: 'strip'; g: number; before: string | null; newGroup?: boolean } | { kind: 'float'; f: Floating } | { kind: 'loose'; x: number; y: number };
 
 /**
  * Panels, Illustrator-style: docked in tab groups on either side, iconized on the quick-access strip (click an icon to
@@ -121,7 +126,16 @@ export class PanelHost {
 
   // ───────────── queries ─────────────
   private col(side: Side): Column { return (this.layout[side] ??= { width: side === 'top' || side === 'bottom' ? 200 : 260, groups: [] }); }
-  private allGroups(): Group[] { return SIDES.flatMap((sd) => this.col(sd).groups); }
+  /** Every column of a side: the one at the window's edge first, then those toward the canvas. */
+  cols(side: Side): Column[] {
+    if (side === 'top' || side === 'bottom') return [this.col(side)];
+    const L = this.layout, k = side === 'left' ? 'leftCols' : 'rightCols';
+    return [this.col(side), ...(L[k] ??= [])];
+  }
+  private extraCols(side: 'left' | 'right') { const L = this.layout; return (L[side === 'left' ? 'leftCols' : 'rightCols'] ??= []); }
+  private allGroups(): Group[] { return SIDES.flatMap((sd) => this.cols(sd).flatMap((c) => c.groups)); }
+  /** Fold every column of a side to icons, or open them all again. */
+  setSideCollapsed(side: 'left' | 'right', on: boolean) { for (const c of this.cols(side)) c.collapsed = on; if (!on) this.layout.colOpen = []; this.commit(); }
   where(id: string): 'dock' | 'strip' | 'float' | null {
     if (this.allGroups().some((g) => g.tabs.includes(id))) return 'dock';
     if (this.layout.strip.includes(id)) return 'strip';
@@ -173,7 +187,7 @@ export class PanelHost {
     if (L.stripAt === 'float') { const r = this.strip.getBoundingClientRect(); return r.left + r.width / 2 > window.innerWidth / 2; }
     return (L.stripSlot ?? 2) >= 2;
   }
-  dock(id: string, side: Side) { this.detach(id); this.col(side).groups.push({ tabs: [id], active: id }); this.commit(); }
+  dock(id: string, side: Side) { this.detach(id); this.col(side).groups.push({ tabs: [id], active: id }); this.col(side).collapsed = false; this.commit(); }
 
   private floatAt(id: string, x: number, y: number) {
     this.detach(id);
@@ -188,11 +202,22 @@ export class PanelHost {
     for (const f of L.floats) out(f);
     L.strip = L.strip.filter((x) => x !== id);
     L.open = L.open.filter((x) => x !== id);
+    L.colOpen = (L.colOpen ?? []).filter((x) => x !== id);
   }
 
   private prune() {
     const L = this.layout;
-    for (const sd of SIDES) this.col(sd).groups = this.col(sd).groups.filter((g) => g.tabs.length);
+    for (const sd of SIDES) for (const c of this.cols(sd)) c.groups = c.groups.filter((g) => g.tabs.length);
+    // An empty extra column goes away; an empty edge column takes the next one's place.
+    for (const sd of ['left', 'right'] as const) {
+      const ex = this.extraCols(sd);
+      const keep = ex.filter((c) => c.groups.length);
+      const main = this.col(sd);
+      if (!main.groups.length && keep.length) { const n = keep.shift()!; main.groups = n.groups; main.width = n.width; main.collapsed = n.collapsed; }
+      ex.splice(0, ex.length, ...keep);
+    }
+    const inCollapsed = new Set((['left', 'right'] as const).flatMap((sd) => this.cols(sd).filter((c) => c.collapsed).flatMap((c) => c.groups.flatMap((g) => g.tabs))));
+    L.colOpen = (L.colOpen ?? []).filter((id) => inCollapsed.has(id));
     L.floats = L.floats.filter((f) => f.tabs.length);
     L.strip = PanelHost.joinGroups(this.stripGroups());
   }
@@ -311,12 +336,14 @@ export class PanelHost {
   // ───────────── rendering ─────────────
   render() {
     const L = this.layout;
-    for (const sd of SIDES) this.renderDock(sd, this[sd]);
+    for (const sd of SIDES) if (sd === 'left' || sd === 'right') this.renderSide(sd, this[sd]); else this.renderDock(sd, this[sd]);
     this.renderStrip();
     // Pop-outs (not while the strip shows every panel) and floating panels share the overlay layer.
-    const pops = (L.stripMode === 'expanded' ? [] : L.strip.filter((id) => id !== '-' && L.open.includes(id))).map((id) => {
+    const stripPops = L.stripMode === 'expanded' ? [] : L.strip.filter((id) => id !== '-' && L.open.includes(id));
+    const pops = [...stripPops, ...(L.colOpen ?? [])].map((id) => {
+      const fromCol = !stripPops.includes(id);
       const body = h('div', { class: 'dock-body' }, this.panels.get(id)!.el);
-      const head = h('header', { class: 'fp-head' }, this.tabStrip([id], id, { pop: true }), this.headBtns(id, () => { L.open = L.open.filter((x) => x !== id); this.commit(); }));
+      const head = h('header', { class: 'fp-head' }, this.tabStrip([id], id, { pop: true }), this.headBtns(id, () => { if (fromCol) L.colOpen = (L.colOpen ?? []).filter((x) => x !== id); else L.open = L.open.filter((x) => x !== id); this.commit(); }));
       const w = h('div', { class: 'pop-panel' }, head, body);
       w.dataset.panel = id;
       return w;
@@ -361,7 +388,9 @@ export class PanelHost {
     // » points the way the panels fold: toward the strip's own edge when expanded, away from it otherwise.
     arrow.classList.toggle('flip', (mode === 'expanded') !== onRight);
     arrow.onclick = () => this.setStrip(mode === 'expanded' ? { stripMode: L.stripPrev ?? 'icons' } : { stripMode: 'expanded', stripPrev: mode });
-    const groups = this.stripGroups().map((ids, gi) => {
+    // Empty groups (the last panel of the strip closed) are skipped: an empty one used to throw and leave every
+    // panel and pop-out unrendered.
+    const groups = this.stripGroups().filter((ids) => ids.length).map((ids, gi) => {
       const g = h('div', { class: 'qs-grp' });
       g.dataset.g = String(gi);
       if (mode === 'expanded') {
@@ -443,16 +472,20 @@ export class PanelHost {
 
   /** Pop-outs sit just left of the strip, each level with its icon (pushed down when they would overlap). */
   private placeFlyouts() {
-    const sr = this.strip.getBoundingClientRect();
-    let floor = 0;
+    const floors = new Map<HTMLElement, number>();
     this.layer.querySelectorAll<HTMLElement>('.pop-panel').forEach((w) => {
-      const icon = this.strip.querySelector<HTMLElement>(`[data-panel="${w.dataset.panel}"]`);
+      // Beside its icon: on the strip, or in a dock column folded to icons.
+      const icon = this.strip.querySelector<HTMLElement>(`.qs-btn[data-panel="${w.dataset.panel}"]`) ?? document.querySelector<HTMLElement>(`.dock-col.iconic .qs-btn[data-panel="${w.dataset.panel}"]`);
+      const host = (icon?.closest('.dock-col') as HTMLElement | null) ?? this.strip;
+      const sr = host.getBoundingClientRect();
+      const onRight = host === this.strip ? this.stripOnRight() : sr.left + sr.width / 2 > window.innerWidth / 2;
+      const floor = floors.get(host) ?? 0;
       const top = Math.max(floor, icon ? icon.getBoundingClientRect().top : sr.top);
-      if (this.stripOnRight()) { w.style.left = ''; w.style.right = `${window.innerWidth - sr.left + 2}px`; }
+      if (onRight) { w.style.left = ''; w.style.right = `${window.innerWidth - sr.left + 2}px`; }
       else { w.style.right = ''; w.style.left = `${sr.right + 2}px`; }
       const maxTop = Math.max(sr.top, window.innerHeight - 40 - w.offsetHeight);
       w.style.top = `${Math.min(top, maxTop)}px`;
-      floor = Math.min(top, maxTop) + w.offsetHeight + 4;
+      floors.set(host, Math.min(top, maxTop) + w.offsetHeight + 4);
     });
   }
 
@@ -481,8 +514,61 @@ export class PanelHost {
     return strip;
   }
 
-  private renderDock(side: Side, el: HTMLElement) {
-    const col = this.col(side), row = side === 'top' || side === 'bottom';
+  /**
+   * A left or right dock: up to three columns side by side (Illustrator). Each has a thin bar on top whose « folds it to
+   * a column of icons (click an icon to pop its panel out) and » opens it again; each is resized from its canvas edge.
+   * While a panel is dragged, a slot appears beside the columns to start a new one.
+   */
+  private renderSide(side: 'left' | 'right', el: HTMLElement) {
+    const cols = this.cols(side);
+    el.style.width = el.style.height = '';
+    const empty = !cols.some((c) => c.groups.length);
+    el.classList.toggle('empty', empty);
+    const colEls = cols.map((c, ci) => {
+      const ce = h('div', { class: `dock-col${c.collapsed ? ' iconic' : ''}` });
+      if (empty) { this.renderDock(side, ce, c, ci); return ce; }
+      if (c.collapsed) this.renderIconCol(side, ce, c);
+      else this.renderDock(side, ce, c, ci);
+      const fold = h('button', { class: 'dock-fold', title: c.collapsed ? 'Expand panels' : 'Collapse panels to icons' }, svgIcon(ICONS.chevrons, 10));
+      // » points the way the column will move: outward when folding, inward when opening.
+      fold.classList.toggle('flip', (side === 'right') === !c.collapsed);
+      fold.onclick = () => { c.collapsed = !c.collapsed; if (!c.collapsed) this.layout.colOpen = (this.layout.colOpen ?? []).filter((id) => !c.groups.some((g) => g.tabs.includes(id))); this.commit(); };
+      fold.oncontextmenu = (e) => { e.preventDefault(); this.showMenu(e.clientX, e.clientY, [{ label: 'Collapse all columns to icons', run: () => this.setSideCollapsed(side, true) }, { label: 'Expand all columns', run: () => this.setSideCollapsed(side, false) }]); };
+      ce.prepend(h('div', { class: 'dock-colhead' }, fold));
+      return ce;
+    });
+    // Columns toward the canvas: on the right side they come first in the row.
+    const ordered = side === 'right' ? [...colEls].reverse() : colEls;
+    const slot = (at: number) => { const g = h('div', { class: 'dock-newcol', title: 'New column' }); (g as HTMLElement & { _spot?: Spot })._spot = { kind: 'newcol', side, at }; return g; };
+    const kids: HTMLElement[] = [...ordered];
+    if (!empty && cols.length < 3) { if (side === 'right') kids.unshift(slot(cols.length)); else kids.push(slot(cols.length)); }
+    el.replaceChildren(...kids);
+  }
+
+  /** A dock column folded to icons, grouped like its tab groups. */
+  private renderIconCol(side: Side, ce: HTMLElement, c: Column) {
+    const L = this.layout;
+    const groups = c.groups.map((g) => {
+      const ge = h('div', { class: 'qs-grp' });
+      for (const id of g.tabs) {
+        const p = this.panels.get(id)!;
+        const open = (L.colOpen ?? []).includes(id);
+        const b = h('button', { class: `qs-btn${open ? ' on' : ''}`, title: p.title }, svgIcon(ICONS[p.icon], 18));
+        b.dataset.panel = id;
+        b.onpointerdown = (e) => this.dragFrom(e, id, () => { L.colOpen = open ? (L.colOpen ?? []).filter((x) => x !== id) : [...(L.colOpen ?? []), id]; this.commit(); });
+        b.oncontextmenu = (e) => { e.preventDefault(); this.panelMenu(e.clientX, e.clientY, id); };
+        ge.append(b);
+      }
+      (ge as HTMLElement & { _spot?: Spot })._spot = { kind: 'group', g };
+      return ge;
+    });
+    const body = h('div', { class: 'dock-groups qs-body' }, ...groups);
+    (body as HTMLElement & { _spot?: Spot })._spot = { kind: 'gap', side, at: c.groups.length, col: this.cols(side).indexOf(c) };
+    ce.replaceChildren(body);
+  }
+
+  private renderDock(side: Side, el: HTMLElement, col = this.col(side), colIdx = 0) {
+    const row = side === 'top' || side === 'bottom';
     const dim = row ? 'height' : 'width';
     el.style.width = el.style.height = '';
     if (col.groups.length) el.style[dim] = `${col.width}px`;
@@ -495,7 +581,7 @@ export class PanelHost {
       rz.onpointermove = (ev) => { col.width = Math.max(lo, Math.min(hi, w0 + k * ((row ? ev.clientY : ev.clientX) - p0))); el.style[dim] = `${col.width}px`; this.placeFlyouts(); };
       rz.onpointerup = () => { rz.onpointermove = null; this.commit(); };
     };
-    const gap = (at: number) => { const g = h('div', { class: 'dock-gap' }); (g as HTMLElement & { _spot?: Spot })._spot = { kind: 'gap', side, at }; return g; };
+    const gap = (at: number) => { const g = h('div', { class: 'dock-gap' }); (g as HTMLElement & { _spot?: Spot })._spot = { kind: 'gap', side, at, col: colIdx }; return g; };
     const kids: HTMLElement[] = [gap(0)];
     col.groups.forEach((g, gi) => {
       const body = h('div', { class: 'dock-body' });
@@ -526,7 +612,7 @@ export class PanelHost {
       kids.push(gap(gi + 1));
     });
     const groups = h('div', { class: 'dock-groups' }, ...kids);
-    (groups as HTMLElement & { _spot?: Spot })._spot = { kind: 'gap', side, at: col.groups.length };
+    (groups as HTMLElement & { _spot?: Spot })._spot = { kind: 'gap', side, at: col.groups.length, col: colIdx };
     el.replaceChildren(rz, groups);
   }
 
@@ -670,12 +756,13 @@ export class PanelHost {
     const up = (ev: PointerEvent) => {
       window.removeEventListener('pointermove', mv);
       window.removeEventListener('pointerup', up);
+      // Where it lands is read before the highlight goes: a highlighted slot is wider than a plain one.
+      const spot = ghost ? spotAt(ev.clientX, ev.clientY).spot : null;
       hot?.classList.remove('drop-hot');
       this.showEdge(null);
-      if (!ghost) { click(); return; }
+      if (!ghost || !spot) { click(); return; }
       ghost.remove();
       app.classList.remove('panel-dragging');
-      const spot = spotAt(ev.clientX, ev.clientY).spot;
       compass.hide();
       this.drop(id, spot);
     };
@@ -688,8 +775,19 @@ export class PanelHost {
     switch (spot.kind) {
       case 'group': if (spot.g.tabs.length === 1 && spot.g.tabs[0] === id) return; this.detach(id); spot.g.tabs.push(id); spot.g.active = id; spot.g.collapsed = false; break;
       case 'float': if (spot.f.tabs.length === 1 && spot.f.tabs[0] === id) return; this.detach(id); spot.f.tabs.push(id); spot.f.active = id; spot.f.collapsed = false; break;
+      case 'newcol': {
+        const ex = this.extraCols(spot.side);
+        if (ex.length >= 2) return;
+        const marker: Group = { tabs: [id], active: id };
+        const nc: Column = { width: 240, groups: [marker] };
+        this.detach(id);
+        marker.tabs = [id]; marker.active = id;
+        ex.push(nc);
+        break;
+      }
       case 'gap': {
-        const col = this.col(spot.side);
+        const col = this.cols(spot.side)[spot.col ?? 0] ?? this.col(spot.side);
+        col.collapsed = col.collapsed && spot.col !== undefined;
         const marker: Group = { tabs: [id], active: id };
         col.groups.splice(spot.at, 0, marker);
         this.detach(id);
@@ -757,6 +855,11 @@ export class PanelHost {
       l[side] = { width: l[side]?.width || (side === 'top' || side === 'bottom' ? 200 : 260), groups: (l[side]?.groups ?? []).map((g) => ({ ...g, tabs: g.tabs.filter(keep) })).filter((g) => g.tabs.length) };
       for (const g of l[side]!.groups) if (!g.tabs.includes(g.active)) g.active = g.tabs[0];
     }
+    for (const k of ['leftCols', 'rightCols'] as const) {
+      l[k] = (l[k] ?? []).slice(0, 2).map((c) => ({ ...c, width: c.width || 240, groups: (c.groups ?? []).map((g) => ({ ...g, tabs: g.tabs.filter(keep) })).filter((g) => g.tabs.length) })).filter((c) => c.groups.length);
+      for (const c of l[k]!) for (const g of c.groups) if (!g.tabs.includes(g.active)) g.active = g.tabs[0];
+    }
+    l.colOpen = (l.colOpen ?? []).filter((id) => seen.has(id));
     l.floats = (l.floats ?? []).map((f) => ({ ...f, tabs: f.tabs.filter(keep) })).filter((f) => f.tabs.length);
     for (const f of l.floats) if (!f.tabs.includes(f.active)) f.active = f.tabs[0];
     l.strip = PanelHost.joinGroups(this.stripGroups((l.strip ?? []).filter((id) => id === '-' || keep(id))));

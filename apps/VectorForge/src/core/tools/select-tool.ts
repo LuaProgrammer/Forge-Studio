@@ -207,12 +207,8 @@ export class SelectTool implements Tool {
       this.drag = { kind: 'move', start: e.world, r0: selectionBounds(s, moving) ?? { x: e.world.x, y: e.world.y, w: 0, h: 0 }, t0: this.snapshot(moving).t0, moved: false, clickSelect, toggle };
       return;
     }
-    // Inside the frame of a multi-selection (gaps between objects) still drags it.
-    if (f && this.insideFrame(f, e.world) && !e.shift) {
-      ed.snapper.prepare(ids, ed.viewport.visibleWorld());
-      this.drag = { kind: 'move', start: e.world, r0: selectionBounds(s, ids)!, t0: this.snapshot(ids).t0, moved: false, clickSelect: null, toggle: true };
-      return;
-    }
+    // Like Inkscape, an object is grabbed only on what is drawn (its fill or near its stroke), never on the empty inside
+    // of its box: a press there starts a rubber band.
     // Empty space: a drag is a rubber band (it replaces the selection, Shift adds to it). A single click here leaves
     // the selection and its scale / rotate handles alone; it takes a double-click on empty space to let go.
     this.drag = { kind: 'marquee', start: e.world, base: e.shift ? [...s.selection] : [] };

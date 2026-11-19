@@ -13,6 +13,7 @@ import { h, svgIcon, toast } from '../dom';
 import { searchField } from '../fields';
 import { ICONS } from '../icons';
 import { PREFS, setPrefs } from '../prefs';
+import { paintPreview } from '../../core/renderer/paint';
 
 export class LibraryPanel {
   readonly el: HTMLDivElement;
@@ -32,13 +33,15 @@ export class LibraryPanel {
     this.list = h('div', { class: 'lib-list' });
     const add = h('button', { class: 'icon-btn small', title: 'Add the selection to this library' }, svgIcon(ICONS.plus, 14));
     add.onclick = () => void this.addSelection();
+    const addStyle = h('button', { class: 'icon-btn small', title: 'Save the selection’s style (fill, stroke, width, opacity, effects) as a preset' }, svgIcon(ICONS.paintSolid, 14));
+    addStyle.onclick = () => this.addStyle();
     const place = h('button', { class: 'icon-btn small', title: 'Place the selected item (or double-click one)' }, svgIcon(ICONS.download, 14));
     place.onclick = () => { const it = this.lib().items[0]; if (it) this.place(it); };
     this.el = h('div', { class: 'panel-body lib-panel' },
       h('div', { class: 'row lib-top' }, this.picker, listBtn, gridBtn),
       searchField('Search', (q) => { this.query = q.trim().toLowerCase(); this.fill(); }, 'lib-search'),
       this.list,
-      h('div', { class: 'row lib-foot' }, h('span', { class: 'hint' }, 'Drag objects here, or items onto the canvas'), h('span', { class: 'spacer' }), add));
+      h('div', { class: 'row lib-foot' }, h('span', { class: 'hint' }, 'Drag objects here, or items onto the canvas'), h('span', { class: 'spacer' }), addStyle, add));
     void place;
     onLibraries(() => { this.drawPicker(); this.fill(); });
     void loadLibraries();
@@ -67,7 +70,20 @@ export class LibraryPanel {
 
   /** Redraw the items (grid of thumbnails, or a list with names). */
   fill() {
-    const items = this.lib().items.filter((it) => !this.query || it.name.toLowerCase().includes(this.query));
+    const all = this.lib().items.filter((it) => !this.query || it.name.toLowerCase().includes(this.query));
+    const styles = all.filter((it) => it.kind === 'style' && it.style);
+    const items = all.filter((it) => it.kind !== 'style');
+    const styleTiles = styles.map((it) => {
+      const st = it.style!;
+      const sw = h('span', { class: 'lib-style-sw' });
+      sw.style.background = st.fill.type === 'none' ? 'transparent' : paintPreview(st.fill);
+      sw.style.boxShadow = st.stroke.type === 'none' || st.strokeWidth <= 0 ? 'inset 0 0 0 1px var(--line)' : `inset 0 0 0 ${Math.min(5, Math.max(1.5, st.strokeWidth))}px ${st.stroke.type === 'solid' ? st.stroke.color : '#888'}`;
+      sw.style.opacity = String(Math.max(0.25, st.opacity));
+      const t = h('button', { class: 'lib-style', title: `${it.name}\nClick: apply to the selection · right-click: more` }, sw, asList ? h('span', { class: 'lib-name' }, it.name) : null);
+      t.onclick = () => this.applyStyle(it);
+      t.oncontextmenu = (e) => { e.preventDefault(); this.itemMenu(it, e.clientX, e.clientY); };
+      return t;
+    });
     const asList = PREFS.libraryList === true;
     const tiles = items.map((it) => {
       const t = h('button', { class: 'lib-item', title: `${it.name}\nDrag onto the canvas · double-click: place in the middle · right-click: more` },
@@ -78,7 +94,10 @@ export class LibraryPanel {
       this.dragOut(t, it);
       return t;
     });
-    this.list.replaceChildren(h('div', { class: 'lib-sec' }, `Graphics${items.length ? ` (${items.length})` : ''}`),
+    this.list.replaceChildren(
+      h('div', { class: 'lib-sec' }, `Styles${styles.length ? ` (${styles.length})` : ''}`),
+      styleTiles.length ? h('div', { class: asList ? 'lib-rows' : 'lib-styles' }, ...styleTiles) : h('p', { class: 'hint lib-empty' }, 'Select an object and press the paint button below to keep its style.'),
+      h('div', { class: 'lib-sec' }, `Graphics${items.length ? ` (${items.length})` : ''}`),
       tiles.length ? h('div', { class: asList ? 'lib-rows' : 'lib-grid' }, ...tiles)
         : h('p', { class: 'hint lib-empty' }, this.query ? 'Nothing matches.' : 'Empty. Drag objects from the canvas here, press +, or right-click objects › Save to Library.'));
   }
@@ -86,11 +105,32 @@ export class LibraryPanel {
   private itemMenu(it: LibItem, x: number, y: number) {
     const others = libraries().filter((l) => l.id !== this.current);
     contextMenu(x, y, [{ head: it.name },
-      { label: 'Place', icon: 'download', run: () => this.place(it) },
+      it.kind === 'style' ? { label: 'Apply to selection', icon: 'paintSolid', run: () => this.applyStyle(it) } : { label: 'Place', icon: 'download', run: () => this.place(it) },
       { label: 'Rename…', icon: 'edit', run: () => askText('Rename', 'Name', it.name, (n) => renameItem(this.current, it.id, n)) },
       ...(others.length ? [{ label: 'Move to', icon: 'folder' as const, sub: others.map((l) => ({ label: l.name, run: () => moveItem(this.current, it.id, l.id) })) }] : []),
       null,
       { label: 'Delete', icon: 'trash', run: () => removeItem(this.current, it.id) }]);
+  }
+
+  /** Keep the first selected object's style as a preset. */
+  addStyle() {
+    const s = this.ed.store, id = topLevelSelection(s)[0];
+    const n = id ? s.get(id) : null;
+    if (!n) { toast('Select an object first, then save its style'); return; }
+    const style = JSON.parse(JSON.stringify(n.style));
+    addItem(this.current, { name: `${n.name} style`, thumb: '', w: 0, h: 0, data: { nodes: [], roots: [] } as unknown as LibItem['data'], kind: 'style', style });
+    toast(`Style saved to ${this.lib().name}`);
+  }
+  /** Give the selection a saved style (or the style for new objects when nothing is selected). */
+  applyStyle(it: LibItem) {
+    const s = this.ed.store, ids = topLevelSelection(s);
+    const st = JSON.parse(JSON.stringify(it.style)) as NonNullable<LibItem['style']>;
+    if (!ids.length) { this.ed.currentStyle = st; s.emit('change'); toast('Style set for new objects'); return; }
+    const leaves = (id: string): string[] => { const n = s.get(id); return n && (n.type === 'group' || n.type === 'layer') ? n.children.flatMap(leaves) : [id]; };
+    for (const id of ids.flatMap(leaves)) s.update(id, { style: JSON.parse(JSON.stringify(st)) }, true);
+    s.emit('change');
+    s.commit(`Apply ${it.name}`);
+    this.ed.requestRender();
   }
 
   /** Save the selected objects as one item (with a thumbnail). */

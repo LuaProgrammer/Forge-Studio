@@ -1437,3 +1437,53 @@ body.vf-home .swatchbar, body.vf-home .float-layer, body.vf-home .taskbar, body.
 .lib-ghost { position: fixed; z-index: 400; width: 64px; height: 64px; transform: translate(-50%, -50%); pointer-events: none; opacity: .85; display: grid; place-items: center; background: var(--panel); border: 1px solid var(--accent); border-radius: var(--r); box-shadow: 0 8px 22px var(--shadow); }
 .lib-ghost img { max-width: 56px; max-height: 56px; }
 body.lib-dragging, body.lib-dragging * { cursor: copy !important; }
+
+/* Command chooser (commands bar / contextual bar: Pin items…): search and category on top, the list scrolls,
+   Cancel / OK stay at the bottom. */
+.modal > div.cmdc { display: flex; flex-direction: column; gap: 8px; width: min(520px, 90vw); height: min(560px, 76vh); padding: 12px 14px; overflow: hidden; }
+.modal.sized > div.cmdc { width: auto !important; height: auto; }
+.cmdc-top { display: flex; gap: 8px; flex: none; }
+.cmdc-find { flex: 1; height: 26px !important; }
+.cmdc-cat { width: 150px; flex: none; height: 26px; }
+.cmdc-list { flex: 1; min-height: 0; overflow-y: auto; border: 1px solid var(--line); border-radius: var(--r); background: var(--field); padding: 2px 4px 6px; }
+.cmdc-head { position: sticky; top: -2px; z-index: 1; background: var(--field); color: var(--text-hi); font-weight: 700; font-size: 13px; padding: 10px 4px 5px; border-bottom: 1px solid var(--line); margin-bottom: 3px; }
+.cmdc-row { display: grid; grid-template-columns: 16px 16px 1fr auto auto; gap: 8px; align-items: center; padding: 3px 6px; border-radius: var(--r); cursor: pointer; color: var(--text); }
+.cmdc-row:hover { background: var(--hover); }
+.cmdc-row small { color: var(--faint); font-size: 10px; }
+.cmdc-row kbd { color: var(--muted); font-size: 10.5px; }
+.cmdc-empty { padding: 20px; text-align: center; }
+.cmdc-foot { display: flex; align-items: center; gap: 8px; flex: none; }
+.cmdc-foot .btn { flex: none; min-width: 84px; height: 26px; }
+
+/* Left / right docks hold up to three columns side by side; each can fold to a column of icons. */
+.main > .dock.left, .main > .dock.right { flex-direction: row; }
+.dock-col { position: relative; display: flex; flex-direction: column; min-height: 0; flex: none; background: var(--win); }
+.dock.left .dock-col + .dock-col { border-left: 1px solid var(--line); }
+.dock.right .dock-col + .dock-col, .dock.right .dock-newcol + .dock-col { border-left: 1px solid var(--line); }
+.dock-colhead { height: 14px; flex: none; display: flex; align-items: center; justify-content: flex-end; padding: 0 3px; background: var(--win); border-bottom: 1px solid var(--line); }
+.dock.left .dock-colhead { justify-content: flex-start; }
+.dock.left .dock-col.iconic .dock-colhead, .dock.right .dock-col.iconic .dock-colhead { justify-content: center; }
+.dock-fold { width: 18px; height: 12px; display: grid; place-items: center; color: var(--muted); border-radius: 2px; }
+.dock-fold:hover { color: var(--text-hi); background: var(--hover); }
+.dock-fold.flip svg { transform: scaleX(-1); }
+.dock-col.iconic { width: 36px; }
+.dock-col.iconic .qs-body { overflow-y: auto; scrollbar-width: none; display: flex; flex-direction: column; }
+.dock-col.iconic .qs-grp { display: flex; flex-direction: column; align-items: center; padding: 4px 0; border-bottom: 1px solid var(--line); }
+.dock-col.iconic .qs-grp.drop-hot { box-shadow: inset 0 0 0 1px var(--accent); background: var(--accent-soft); }
+.dock-col.iconic .qs-btn { width: 30px; height: 30px; display: grid; place-items: center; border-radius: var(--r); color: var(--text); }
+.dock-col.iconic .qs-btn:hover, .dock-col.iconic .qs-btn.on { background: var(--hover); color: var(--text-hi); }
+.dock-newcol { display: none; flex: none; width: 0; }
+/* The new-column slot lies over the dock's inner edge while a panel is dragged, so nothing moves under the pointer. */
+body.panel-dragging .dock-newcol { display: block; position: absolute; top: 2px; bottom: 2px; width: 22px; z-index: 6; border: 1px dashed var(--line-2); border-radius: var(--r); background: color-mix(in srgb, var(--win) 80%, transparent); }
+body.panel-dragging .dock.right > .dock-newcol { left: 2px; }
+body.panel-dragging .dock.left > .dock-newcol { right: 2px; }
+body.panel-dragging .dock-newcol.drop-hot { width: 44px; background: var(--accent-soft); border-color: var(--accent); }
+.dock.empty .dock-col { width: 0; }
+body.panel-dragging .dock.empty .dock-col { width: 26px; }
+
+/* Libraries › Styles: one swatch per saved style (its fill, with its stroke as the border). */
+.lib-styles { display: grid; grid-template-columns: repeat(auto-fill, minmax(34px, 1fr)); gap: 6px; padding: 4px 8px 8px; }
+.lib-style { display: flex; align-items: center; gap: 8px; padding: 2px; border-radius: var(--r); }
+.lib-style:hover { background: var(--hover); }
+.lib-style-sw { width: 30px; height: 30px; flex: none; border-radius: 6px; background-clip: padding-box; }
+.lib-rows .lib-style { width: 100%; }

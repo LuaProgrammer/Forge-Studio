@@ -13,6 +13,9 @@ export interface LibItem {
   /** Its size in document units, for the list view. */
   w: number; h: number;
   data: NodeBundle;
+  /** A style preset (VectorCraft's): fill, stroke, width, opacity, effects; applied to the selection on click. */
+  kind?: 'graphic' | 'style';
+  style?: import('../core/model/types').Style;
 }
 export interface Library { id: string; name: string; items: LibItem[] }
 
