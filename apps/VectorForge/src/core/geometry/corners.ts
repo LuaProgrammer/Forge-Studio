@@ -9,6 +9,22 @@ import { anchor, cubicAt } from './path';
  */
 
 type Cubic = [Vec, Vec, Vec, Vec];
+
+/** Custom corner profiles by id (`custom:<id>` styles): filled from Preferences and from each opened document. */
+export const CUSTOM_CORNERS = new Map<string, { name: string; pts: [number, number][] }>();
+export function registerCorner(id: string, c: { name: string; pts: [number, number][] }) { CUSTOM_CORNERS.set(id, c); }
+export function cornerName(cs: string) { return cs.startsWith('custom:') ? CUSTOM_CORNERS.get(cs.slice(7))?.name ?? 'Custom (missing)' : ({ round: 'Round', inverted: 'Inverted round', chamfer: 'Chamfer' } as Record<string, string>)[cs] ?? cs; }
+/** A document that uses a custom corner keeps a copy of it, so the file opens the same elsewhere. */
+export function keepCornerInDoc(store: { doc: { customCorners?: Record<string, { name: string; pts: [number, number][] }> } }, cs: CornerStyle) {
+  if (!cs.startsWith('custom:')) return;
+  const id = cs.slice(7), c = CUSTOM_CORNERS.get(id);
+  if (!c || store.doc.customCorners?.[id]) return;
+  store.doc.customCorners = { ...(store.doc.customCorners ?? {}), [id]: { name: c.name, pts: c.pts } };
+}
+/** Every style Ctrl+click cycles through: the built-ins, then the custom corners. */
+export function allCornerStyles(): CornerStyle[] { return ['round', 'inverted', 'chamfer', ...[...CUSTOM_CORNERS.keys()].filter((k) => !k.startsWith('__')).map((k) => `custom:${k}` as CornerStyle)]; }
+/** The style of a rectangle's corner i (tl, tr, br, bl). */
+export function rectCorner(n: { cornerStyle?: CornerStyle; cornerStyles?: CornerStyle[] }, i: number): CornerStyle { return n.cornerStyles?.[i] ?? n.cornerStyle ?? 'round'; }
 const sub = (a: Vec, b: Vec): Vec => ({ x: a.x - b.x, y: a.y - b.y });
 const add = (a: Vec, b: Vec): Vec => ({ x: a.x + b.x, y: a.y + b.y });
 const mul = (a: Vec, s: number): Vec => ({ x: a.x * s, y: a.y * s });
@@ -149,6 +165,15 @@ function roundSubpath(sp: SubPath): SubPath {
       let t1 = norm(perp(sub(p1, center))); if (dot(t1, sub(p2, p1)) < 0) t1 = mul(t1, -1);
       let t2 = norm(perp(sub(p2, center))); if (dot(t2, sub(p1, p2)) < 0) t2 = mul(t2, -1);
       c1 = add(p1, mul(t1, k)); c2 = add(p2, mul(t2, k));
+    }
+    const prof = style.startsWith('custom:') ? CUSTOM_CORNERS.get(style.slice(7))?.pts : null;
+    if (prof && prof.length > 1) {
+      // The tile's outer corner is the original corner; u runs toward p2 (the outgoing side), v toward p1.
+      const at = (u: number, v: number) => ({ x: a.x + u * (p2.x - a.x) + v * (p1.x - a.x), y: a.y + u * (p2.y - a.y) + v * (p1.y - a.y) });
+      nodes.push({ x: p1.x, y: p1.y, ix: inSeg[2].x, iy: inSeg[2].y, ox: p1.x, oy: p1.y });
+      for (let k = prof.length - 2; k >= 1; k--) { const q = at(prof[k][0], prof[k][1]); nodes.push({ x: q.x, y: q.y, ix: q.x, iy: q.y, ox: q.x, oy: q.y }); }
+      nodes.push({ x: p2.x, y: p2.y, ix: p2.x, iy: p2.y, ox: outSeg[1].x, oy: outSeg[1].y });
+      continue;
     }
     nodes.push({ x: p1.x, y: p1.y, ix: inSeg[2].x, iy: inSeg[2].y, ox: c1.x, oy: c1.y });
     nodes.push({ x: p2.x, y: p2.y, ix: c2.x, iy: c2.y, ox: outSeg[1].x, oy: outSeg[1].y });

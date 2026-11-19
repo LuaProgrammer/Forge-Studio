@@ -11,7 +11,10 @@ export interface Anchor {
   /** Corner shape for `r`. */
   cs?: CornerStyle;
 }
-export type CornerStyle = 'round' | 'inverted' | 'chamfer';
+/** Built-in corner styles, or `custom:<id>` for a corner profile made from a pasted SVG (Custom Corners window). */
+export type CornerStyle = 'round' | 'inverted' | 'chamfer' | `custom:${string}`;
+/** A custom corner: its outline in a unit tile, from the top edge (≈1,0) to the left edge (≈0,1); the outer corner is 0,0. */
+export interface CustomCorner { name: string; pts: [number, number][] }
 export interface SubPath { closed: boolean; nodes: Anchor[] }
 export type PathData = SubPath[];
 
@@ -85,7 +88,7 @@ export interface LayerNode extends Base { type: 'layer'; children: string[]; exp
 /** A group; with `clip` its last (topmost) child clips or masks the others (Inkscape's Object › Clip / Mask). */
 export interface GroupNode extends Base { type: 'group'; children: string[]; expanded?: boolean; clip?: 'clip' | 'mask' }
 export interface PathNode extends Base { type: 'path'; d: PathData }
-export interface RectNode extends Base { type: 'rect'; w: number; h: number; radius: [number, number, number, number]; cornerStyle?: CornerStyle }
+export interface RectNode extends Base { type: 'rect'; w: number; h: number; radius: [number, number, number, number]; cornerStyle?: CornerStyle; /** Per-corner styles (tl, tr, br, bl); `cornerStyle` is the fallback. */ cornerStyles?: [CornerStyle, CornerStyle, CornerStyle, CornerStyle] }
 /** Live polygon / star (Illustrator live shape). Centered on the local origin. */
 export interface StarNode extends Base { type: 'star'; points: number; outer: number; inner: number; star: boolean; corner: number; cornerStyle?: CornerStyle }
 /** Ellipse; with `start`/`end` (degrees, clockwise from 3 o'clock) it is an arc: a slice (pie), open arc or chord. */
@@ -143,6 +146,8 @@ export interface VDocument {
   ppi?: number;
   /** Inkscape's seamless pattern: the page is shown tiled around itself, so edges can be matched. */
   seamless?: boolean;
+  /** Custom corner profiles this document uses (so it opens the same anywhere). */
+  customCorners?: Record<string, CustomCorner>;
   /** The document grid (View › Grid), drawn over the page and used by Snap to Grid. */
   grid?: DocGrid;
   assets: Record<string, string>; // assetId → data URL (immutable, excluded from history snapshots)

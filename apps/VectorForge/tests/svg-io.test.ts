@@ -135,3 +135,24 @@ describe('stroke alignment', () => {
     expect(svg).toContain('stroke-width="20"');
   });
 });
+
+describe('custom corners', () => {
+  it('turns a pasted corner piece into a profile and uses it per corner', async () => {
+    const { cornerFromSVG } = await import('../src/io/corner-svg');
+    const { registerCorner } = await import('../src/core/geometry/corners');
+    const { rectGeometry } = await import('../src/core/geometry/compute');
+    // A filled corner piece: the tile minus a quarter disc around the outer corner (an inverted round).
+    const pts = cornerFromSVG('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><path d="M50 0H100V100H0V50A50 50 0 0 0 50 0Z"/></svg>')!;
+    expect(pts).toBeTruthy();
+    expect(pts[0][0]).toBeCloseTo(1, 3); expect(pts[0][1]).toBeCloseTo(0, 3);
+    expect(pts[pts.length - 1][0]).toBeCloseTo(0, 3); expect(pts[pts.length - 1][1]).toBeCloseTo(1, 3);
+    // An open line works too.
+    const line = cornerFromSVG('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><path d="M10 0L5 5L0 10" fill="none" stroke="#000"/></svg>')!;
+    expect(line.length).toBe(2);
+    registerCorner('t1', { name: 'Test', pts });
+    const d = rectGeometry(100, 100, [20, 20, 20, 20], ['custom:t1', 'round', 'round', 'round']);
+    // The custom corner adds many anchors; the corner point itself is cut away.
+    expect(d[0].nodes.length).toBeGreaterThan(10);
+    expect(d[0].nodes.some((a) => a.x === 0 && a.y === 0)).toBe(false);
+  });
+});

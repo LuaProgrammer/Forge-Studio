@@ -6,7 +6,7 @@ import type { Paint, Swatch } from '../core/model/types';
 import { paintPreview } from '../core/renderer/paint';
 import { applySwatch, DEFAULT_SWATCHES } from './panels/color';
 import { contextMenu } from './ctxmenu';
-import { h, svgIcon, toast } from './dom';
+import { h, svgIcon } from './dom';
 import { ICONS } from './icons';
 import { PREFS, setPrefs } from './prefs';
 import { setPaint } from './widgets';
@@ -47,14 +47,15 @@ export class SwatchBar {
   }
 
   private pin(id: string, on: boolean) {
+    // Any swatch can be pinned (None too); there is no limit.
     const pins = (PREFS.swatchPins ?? this.list().slice(0, MAX_PINS).map((s) => s.id)).filter((x) => x !== id);
-    if (on && pins.length >= MAX_PINS) { toast(`${MAX_PINS} swatches are pinned already: unpin one first`); return; }
     setPrefs({ swatchPins: on ? [...pins, id] : pins });
     this.render();
   }
 
   private tile(sw: Swatch, pinned: boolean) {
-    const b = h('button', { class: `sb-sw${pinned ? ' pinned' : ''}`, title: `${sw.name}\nClick: fill · Shift+click: stroke · right-click: more`, style: { background: paintPreview(sw.paint) } });
+    const none = sw.paint.type === 'none';
+    const b = h('button', { class: `sb-sw${pinned ? ' pinned' : ''}${none ? ' none' : ''}`, title: none ? `None\nClick: no fill · Shift+click: no stroke · right-click: more` : `${sw.name}\nClick: fill · Shift+click: stroke · right-click: more`, style: none ? {} : { background: paintPreview(sw.paint) } }, none ? svgIcon(ICONS.noneSwatch) : null);
     b.onclick = (e) => this.apply(sw.paint, e.shiftKey);
     b.oncontextmenu = (e) => {
       e.preventDefault();
@@ -72,11 +73,14 @@ export class SwatchBar {
     this.last = this.sig();
     // Until you pin your own, the first four swatches are the big ones.
     const list = this.list(), pins = (PREFS.swatchPins ?? list.slice(0, MAX_PINS).map((s) => s.id)).map((id) => list.find((s) => s.id === id)).filter((s): s is Swatch => !!s);
-    const none = h('button', { class: 'sb-sw none', title: 'None\nClick: no fill · Shift+click: no stroke' }, svgIcon(ICONS.none, 12));
-    none.onclick = (e) => this.apply({ type: 'none' }, e.shiftKey);
+    // None is a swatch like the others (it can be pinned too); unpinned it sits first.
+    const NONE = { id: 'none', name: 'None', paint: { type: 'none' } } as Swatch;
+    const all = [NONE, ...list];
+    pins.splice(0, pins.length, ...(PREFS.swatchPins ?? list.slice(0, MAX_PINS).map((s) => s.id)).map((id) => all.find((s) => s.id === id)).filter((s): s is Swatch => !!s));
+    const none = pins.includes(NONE) ? null : this.tile(NONE, false);
     const strip = h('div', { class: 'sb-strip' }, ...list.filter((s) => !pins.includes(s)).map((s) => this.tile(s, false)));
     // The wheel scrolls the strip sideways.
     strip.addEventListener('wheel', (e) => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) { strip.scrollLeft += e.deltaY; e.preventDefault(); } }, { passive: false });
-    this.el.replaceChildren(this.resizer(), none, ...(pins.length ? [h('div', { class: 'sb-pins' }, ...pins.map((s) => this.tile(s, true))), h('i', { class: 'sb-sep' })] : []), strip);
+    this.el.replaceChildren(this.resizer(), ...(none ? [none] : []), ...(pins.length ? [h('div', { class: 'sb-pins' }, ...pins.map((s) => this.tile(s, true))), h('i', { class: 'sb-sep' })] : []), strip);
   }
 }

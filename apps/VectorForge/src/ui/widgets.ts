@@ -7,6 +7,7 @@ import { ICONS, type IconName } from './icons';
 import { evalMath, glideDrag, isPlainNumber } from './mathfield';
 import { UNITS, UNIT_LIST, type Unit } from '../core/units';
 import { setPrefs } from './prefs';
+import { applyOrder, sectionGrip } from './sortsections';
 
 type Binding = { el: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement; get: () => string | number | boolean };
 export const r2 = (v: number) => Math.round(v * 100) / 100;
@@ -19,7 +20,9 @@ export abstract class Panel {
   readonly el: HTMLDivElement;
   protected bindings: Binding[] = [];
   private queued = false;
+  private sortKey: string;
   constructor(protected ed: Editor, cls: string) {
+    this.sortKey = cls;
     this.el = h('div', { class: `panel-body ${cls}` });
     const s = ed.store;
     const re = () => this.schedule();
@@ -27,7 +30,7 @@ export abstract class Panel {
     s.on('change', () => this.refresh());
   }
   schedule() { if (this.queued) return; this.queued = true; requestAnimationFrame(() => { this.queued = false; this.rebuild(); }); }
-  rebuild() { this.el.replaceChildren(); this.bindings = []; this.build(); }
+  rebuild() { this.el.replaceChildren(); this.bindings = []; this.build(); applyOrder(this.el, this.sortKey); }
   abstract build(): void;
   refresh() {
     for (const b of this.bindings) {
@@ -106,7 +109,9 @@ export abstract class Panel {
   btn(text: string, onclick: () => void, cls = '', title?: string) { return h('button', { class: `btn ${cls}`, onclick, title }, text); }
   row(...els: (HTMLElement | null | false)[]) { return h('div', { class: 'row' }, ...els); }
   sub(title: string, ...body: (HTMLElement | null | false)[]) {
-    const sec = h('section', { class: 'psec' }, h('header', {}, title), ...body);
+    // Sections can be dragged into another order by the grip on their header (Blender).
+    const sec = h('section', { class: 'psec', 'data-sk': title.split(' · ')[0] }, h('header', {}, h('span', {}, title)), ...body);
+    sec.firstElementChild!.append(sectionGrip(sec, this.sortKey));
     this.el.append(sec);
     return sec;
   }

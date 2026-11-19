@@ -1,6 +1,7 @@
 import { h, svgIcon } from '../dom';
 import { ICONS, type IconName } from '../icons';
 import { PREFS, setPrefs } from '../prefs';
+import { applyOrder, sectionGrip } from '../sortsections';
 
 export interface Section { id: string; title: string; icon: IconName; el: HTMLElement }
 
@@ -19,8 +20,11 @@ export class CombinedPanel {
       const body = h('div', { class: 'cmb-body', hidden: open[sec.id] === false }, sec.el);
       head.onclick = () => { const on = !!body.hidden; body.hidden = !on; head.classList.toggle('open', on); this.save(); };
       this.heads.set(sec.id, head);
-      this.el.append(head, body);
+      const box = h('div', { class: 'cmb-sec', 'data-sk': sec.id }, head, body);
+      head.append(sectionGrip(box, `cmb:${key}`));
+      this.el.append(box);
     }
+    applyOrder(this.el, `cmb:${key}`);
   }
   private save() {
     const f = { ...(PREFS.folds ?? {}) };

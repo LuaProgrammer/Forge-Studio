@@ -4,7 +4,7 @@ import { createNode, uid } from './model/factory';
 import { isContainer, type BooleanOp, type ContainerNode, type PathData, type PathNode, type SubPath, type VNode } from './model/types';
 import { localBounds, nodeGeometry, radialInstances, selectionBounds, worldBounds } from './geometry/compute';
 import { anchor, clonePath, flattenPath, pathBounds, transformPath, translatePath } from './geometry/path';
-import { applyLiveCorners, hasLiveCorners, starPath } from './geometry/corners';
+import { applyLiveCorners, hasLiveCorners, rectCorner, starPath } from './geometry/corners';
 import { engine } from './geometry/boolean';
 import { fitRing } from './geometry/fit';
 
@@ -226,7 +226,7 @@ export function bakeNode(store: Store, id: string): boolean {
     case 'rect': {
       // Keep corner radii as editable live corners on the new path.
       const pts = [anchor(0, 0), anchor(n.w, 0), anchor(n.w, n.h), anchor(0, n.h)];
-      pts.forEach((p, i) => { if (n.radius[i] > 0) { p.r = n.radius[i]; p.cs = n.cornerStyle ?? 'round'; } });
+      pts.forEach((p, i) => { if (n.radius[i] > 0) { p.r = n.radius[i]; p.cs = rectCorner(n, i); } });
       replaceWithPath(store, id, [{ closed: true, nodes: pts }]);
       return true;
     }
@@ -526,7 +526,7 @@ export function editableAnchors(store: Store, id: string): PathData | null {
   if (n.type === 'path') return n.d;
   if (n.type === 'rect') {
     const pts = [anchor(0, 0), anchor(n.w, 0), anchor(n.w, n.h), anchor(0, n.h)];
-    pts.forEach((p, i) => { if (n.radius[i] > 0) { p.r = n.radius[i]; p.cs = n.cornerStyle ?? 'round'; } });
+    pts.forEach((p, i) => { if (n.radius[i] > 0) { p.r = n.radius[i]; p.cs = rectCorner(n, i); } });
     return [{ closed: true, nodes: pts }];
   }
   if (n.type === 'star') {

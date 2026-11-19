@@ -1,3 +1,5 @@
+import { allCornerStyles, cornerName } from '../core/geometry/corners';
+import type { CornerStyle } from '../core/model/types';
 import type { Editor } from '../core/editor';
 import { localBounds } from '../core/geometry/compute';
 import { deleteProject, listProjects, type ProjectEntry } from '../io/project';
@@ -268,12 +270,12 @@ export function numericTransformDialog(kind: 'rotate' | 'reflect' | 'scale' | 's
 }
 
 /** Corner options (double-click a corner widget): radius and style. */
-export function cornerDialog(r: number, style: string, apply: (r: number, style: 'round' | 'inverted' | 'chamfer') => void) {
+export function cornerDialog(r: number, style: string, apply: (r: number, style: CornerStyle) => void) {
   const f = field('Radius (px)', Math.round(r * 100) / 100, { min: '0' });
-  const sel = h('select', {}, h('option', { value: 'round' }, 'Round'), h('option', { value: 'inverted' }, 'Inverted round'), h('option', { value: 'chamfer' }, 'Chamfer'));
+  const sel = h('select', {}, ...allCornerStyles().map((v) => h('option', { value: v }, cornerName(v))));
   sel.value = style;
   const close = modal('Corners', h('div', { class: 'form' }, h('div', { class: 'prow' }, h('label', {}, 'Corner'), sel), f.row,
-    h('div', { class: 'row end' }, h('button', { class: 'btn primary', onclick: () => { apply(Math.max(0, nv(f.inp) || 0), sel.value as 'round'); close(); } }, 'OK'))));
+    h('div', { class: 'row end' }, h('button', { class: 'btn primary', onclick: () => { const st = sel.value as CornerStyle; apply(Math.max(0, nv(f.inp) || 0), st); close(); } }, 'OK'))));
   setTimeout(() => f.inp.select(), 30);
 }
 

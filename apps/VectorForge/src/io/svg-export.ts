@@ -1,3 +1,4 @@
+import { rectCorner } from '../core/geometry/corners';
 import { markerD } from '../core/geometry/markers';
 import { invert, matrixToSVG, multiply, transformToMatrix, translate, type Mat, type Rect } from '../core/math/matrix';
 import type { Store } from '../core/model/store';
@@ -102,7 +103,7 @@ class Writer {
       }
       case 'rect': {
         const [a, b, c, d] = n.radius;
-        if (a === b && b === c && c === d && (!a || (n.cornerStyle ?? 'round') === 'round')) return `<rect ${common}${t} width="${n6(n.w)}" height="${n6(n.h)}"${a ? ` rx="${n6(a)}"` : ''} ${this.style(n.style, true)}/>`;
+        if (a === b && b === c && c === d && (!a || [0, 1, 2, 3].every((i) => rectCorner(n, i) === 'round'))) return `<rect ${common}${t} width="${n6(n.w)}" height="${n6(n.h)}"${a ? ` rx="${n6(a)}"` : ''} ${this.style(n.style, true)}/>`;
         return `<path ${common}${t} d="${pathToSVG(nodeGeometry(this.store, id)!)}" ${this.style(n.style, true)}/>`;
       }
       case 'ellipse':

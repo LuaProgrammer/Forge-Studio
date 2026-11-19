@@ -4,14 +4,14 @@ import type { PathData, RadialNode, TextNode, VNode } from '../model/types';
 import { engine, type RingSet } from './boolean';
 import { anchor, arcAnchors, ellipseArcPath, ellipsePath, flattenPath, pathBounds, rectPath, transformPath } from './path';
 import { runEffects } from './effects';
-import { applyLiveCorners, starPath } from './corners';
+import { applyLiveCorners, rectCorner, starPath } from './corners';
 import { fitRing } from './fit';
 import type { CornerStyle } from '../model/types';
 
 /** Rectangle with per-corner live corners (tl, tr, br, bl) in any corner style. */
-export function rectGeometry(w: number, h: number, radius: [number, number, number, number], cs: CornerStyle = 'round'): PathData {
+export function rectGeometry(w: number, h: number, radius: [number, number, number, number], cs: CornerStyle | CornerStyle[] = 'round'): PathData {
   const pts = [anchor(0, 0), anchor(w, 0), anchor(w, h), anchor(0, h)];
-  pts.forEach((p, i) => { if (radius[i] > 0) { p.r = radius[i]; p.cs = cs; } });
+  pts.forEach((p, i) => { if (radius[i] > 0) { p.r = radius[i]; p.cs = Array.isArray(cs) ? cs[i] : cs; } });
   return applyLiveCorners([{ closed: true, nodes: pts }]);
 }
 
@@ -59,7 +59,7 @@ export function nodeGeometry(store: Store, id: string): PathData | null {
   let d: PathData | null = null;
   switch (n.type) {
     case 'path': d = applyLiveCorners(n.d); break;
-    case 'rect': d = rectGeometry(n.w, n.h, n.radius, n.cornerStyle); break;
+    case 'rect': d = rectGeometry(n.w, n.h, n.radius, [0, 1, 2, 3].map((i) => rectCorner(n, i))); break;
     case 'star': d = starPath(n.points, n.outer, n.inner, n.star, n.corner, n.cornerStyle); break;
     case 'ellipse': d = n.start !== undefined && n.end !== undefined ? ellipseArcPath(n.w, n.h, n.start, n.end, n.arc ?? 'slice') : ellipsePath(n.w, n.h); break;
     case 'boolean': d = booleanGeometry(store, id); break;

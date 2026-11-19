@@ -256,6 +256,11 @@ export const ICONS = {
   joinRound: P_('M4 20V11a7 7 0 0 1 7-7h9v6H11a1 1 0 0 0-1 1v9Z', SOFT) + P_('M4 20V11a7 7 0 0 1 7-7h9v1.8h-9A5.2 5.2 0 0 0 5.8 11v9Z'),
   joinBevel: P_('M4 20V8l4-4h12v6H10v10Z', SOFT) + P_('M4 20V8l4-4h12v1.8H8.7L5.8 8.7V20Z'),
   cornerTL: P_(rr(4, 4, 16, 16, 1), FAINT) + P_('M4 20V11a7 7 0 0 1 7-7h9v2.2h-9A4.8 4.8 0 0 0 6.2 11v9Z'),
+  cornerInvTL: P_(rr(4, 4, 16, 16, 1), FAINT) + P_('M4 20V11a7 7 0 0 0 7-7h9v2.2h-6.8a9.2 9.2 0 0 1-7 7V20Z'),
+  cornerChamTL: P_(rr(4, 4, 16, 16, 1), FAINT) + P_('M4 20V11l7-7h9v2.2h-8.1l-5.7 5.7V20Z'),
+  cornerCustTL: P_(rr(4, 4, 16, 16, 1), FAINT) + P_('M4 20v-9l3.2-.6.6-3.2 3.2-.6L11.6 4H20v2.2h-6.6l-.6 3.2-3.2.6-.6 3.2-2.8.5V20Z'),
+  /** The swatch bar's None: a hollow square crossed by a red line (Illustrator). */
+  noneSwatch: P_(rr(3, 3, 18, 18, 1.5) + rr(5.4, 5.4, 13.2, 13.2, 0.5), EO) + '<path d="M3.3 19.2 19.2 3.3l1.5 1.5L4.8 20.7Z" fill="#e5484d"/>',
   rotateMode: P_('M12 3.2a8.8 8.8 0 1 1-8.8 8.8h2.2a6.6 6.6 0 1 0 6.6-6.6Z' + pg(12, 0.4, 16.2, 4.3, 12, 8.2)) + P_(rr(9, 9, 6, 6, 0.6), SOFT),
 };
 

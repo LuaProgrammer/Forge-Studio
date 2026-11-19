@@ -1,7 +1,7 @@
 import { apply, applyVec, type Vec } from '../math/matrix';
 import type { Editor } from '../editor';
 import type { CornerStyle, PathNode, RectNode, StarNode, SubPath } from '../model/types';
-import { cornerInfo } from '../geometry/corners';
+import { allCornerStyles, cornerInfo, cornerName, keepCornerInDoc, rectCorner } from '../geometry/corners';
 import { anchor } from '../geometry/path';
 import { COLORS } from './draw';
 
@@ -104,8 +104,9 @@ export function setCornerRadius(ed: Editor, targets: Widget[], r: number, style?
     if (!n) continue;
     if (n.type === 'rect') {
       const radius = [...n.radius] as RectNode['radius'];
-      for (const w of list) radius[w.i] = r;
-      s.update(id, { radius, ...(style ? { cornerStyle: style } : {}) } as Partial<RectNode>, true);
+      const cs = [0, 1, 2, 3].map((i) => rectCorner(n, i)) as NonNullable<RectNode['cornerStyles']>;
+      for (const w of list) { radius[w.i] = r; if (style) cs[w.i] = style; }
+      s.update(id, { radius, ...(style ? { cornerStyles: cs } : {}) } as Partial<RectNode>, true);
     } else if (n.type === 'star') {
       s.update(id, { corner: r, ...(style ? { cornerStyle: style } : {}) } as Partial<StarNode>, true);
     } else if (n.type === 'path') {
@@ -118,18 +119,24 @@ export function setCornerRadius(ed: Editor, targets: Widget[], r: number, style?
   s.emit('change');
 }
 
-const STYLES: CornerStyle[] = ['round', 'inverted', 'chamfer'];
-const STYLE_NAME: Record<CornerStyle, string> = { round: 'Round', inverted: 'Inverted round', chamfer: 'Chamfer' };
+
 /** Ctrl+click a corner widget (Illustrator): the next corner style — round → inverted → chamfer — on those corners. */
 export function cycleCornerStyle(ed: Editor, targets: Widget[]) {
   const s = ed.store, first = targets[0], n = s.get(first.node);
   if (!n) return;
-  const cur: CornerStyle = (n.type === 'path' ? (n as PathNode).d[first.sub]?.nodes[first.i]?.cs : (n as RectNode | StarNode).cornerStyle) ?? 'round';
+  const cur: CornerStyle = (n.type === 'path' ? (n as PathNode).d[first.sub]?.nodes[first.i]?.cs : n.type === 'rect' ? rectCorner(n, first.i) : (n as StarNode).cornerStyle) ?? 'round';
+  const STYLES = allCornerStyles();
   const next = STYLES[(STYLES.indexOf(cur) + 1) % STYLES.length];
+  keepCornerInDoc(s, next);
   for (const id of new Set(targets.map((w) => w.node))) {
     const m = s.get(id);
     if (!m) continue;
-    if (m.type === 'rect' || m.type === 'star') s.update(id, { cornerStyle: next } as Partial<RectNode>, true);
+    if (m.type === 'rect') {
+      // Each corner has its own style: only the clicked corners change.
+      const cs = [0, 1, 2, 3].map((i) => rectCorner(m, i)) as NonNullable<RectNode['cornerStyles']>;
+      for (const w of targets) if (w.node === id) cs[w.i] = next;
+      s.update(id, { cornerStyles: cs } as Partial<RectNode>, true);
+    } else if (m.type === 'star') s.update(id, { cornerStyle: next } as Partial<StarNode>, true);
     else if (m.type === 'path') {
       const p = m as PathNode;
       p.d = p.d.map((sp) => ({ closed: sp.closed, nodes: sp.nodes.map((a) => ({ ...a })) }));
@@ -139,7 +146,7 @@ export function cycleCornerStyle(ed: Editor, targets: Widget[]) {
   }
   s.emit('change');
   s.commit('Corner style');
-  ed.status(`Corners: ${STYLE_NAME[next]} · Ctrl+click again for the next style`);
+  ed.status(`Corners: ${cornerName(next)} · Ctrl+click again for the next style`);
 }
 
 export function drawWidgets(ed: Editor, ctx: CanvasRenderingContext2D, widgets: Widget[], active?: Widget | null) {

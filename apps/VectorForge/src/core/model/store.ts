@@ -1,5 +1,6 @@
 import { identity, invert, matrixToTransform, multiply, transformToMatrix, type Mat, type Transform } from '../math/matrix';
 import { createDocument, nextRev, syncRevCounter } from './factory';
+import { registerCorner } from '../geometry/corners';
 import { isContainer, type ContainerNode, type Style, type VDocument, type VNode } from './types';
 
 type Listener = (payload?: unknown) => void;
@@ -307,6 +308,7 @@ export class Store {
   load(doc: VDocument) {
     this.doc = doc;
     syncRevCounter(doc);
+    for (const [id, c] of Object.entries(doc.customCorners ?? {})) registerCorner(id, c);
     this.worldCache.clear();
     this.past = [];
     this.future = [];

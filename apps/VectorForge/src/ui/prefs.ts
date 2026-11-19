@@ -58,6 +58,10 @@ export interface Prefs {
   commandBar?: string[];
   /** Swatch bar: swatch size in px (pinned ones are twice as wide and tall). */
   swatchSize?: number;
+  /** Saved custom corners (Custom Corners window): every corner style menu lists them. */
+  customCorners?: { id: string; name: string; pts: [number, number][] }[];
+  /** Order of folding sections per panel (drag their grips, like Blender). */
+  sectionOrder?: Record<string, string[]>;
   /** Swatch bar: pinned swatch ids (max 4). */
   swatchPins?: string[];
   /** 9-slice window background. */

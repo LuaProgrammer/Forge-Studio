@@ -467,5 +467,37 @@ check('Swatches resize, pinned ones twice as wide (4× area)', sw1 > sw0 && Math
 check('Commands and tool controls are separate bars', await W(() => !!document.querySelector('.bar-wrap.commands .cmdbar') && !!document.querySelector('.bar-wrap.control:not(.commands) .controlbar')));
 await shot('w22-batch7');
 }
+{ // ── Batch 8: per-corner styles, custom corners, None swatch pin, section reordering ──
+await emptyDoc();
+await W(() => window.vectorforge.keys.run('view.zoomPage'));
+await key('r'); await drag([200, 220], [420, 400]);
+await W(() => { document.activeElement?.blur?.(); }); await key('s'); await wait(200);
+await W(() => { const a = window.vectorforge, id = a.store.selection[0]; a.store.update(id, { radius: [30, 30, 30, 30] }); a.store.commit('r'); });
+await wait(200);
+// Per-corner style menu: top right → Chamfer
+await W(() => document.querySelectorAll('.corner-sts .icon-btn')[1].click()); await wait(100);
+await W(() => [...document.querySelectorAll('.cm .cm-item')].find((b) => b.textContent.includes('Chamfer')).click()); await wait(150);
+check('One corner gets its own style', await W(() => { const a = window.vectorforge, n = a.store.get(a.store.selection[0]); return n.cornerStyles?.[1] === 'chamfer' && n.cornerStyles?.[0] === 'round'; }));
+// Custom corner window
+await W(() => document.querySelector('.psec .field .icon-btn.small[title^="Custom corners"]').click()); await wait(200);
+await W(() => { const t = document.querySelector('.cc-svg'); t.value = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><path d="M100 0V100H0V70L20 70L20 40L40 40L40 20L70 20L70 0Z"/></svg>'; t.dispatchEvent(new Event('input', { bubbles: true })); });
+await wait(200);
+await shot('w23-custom-corner-window');
+await W(() => [...document.querySelectorAll('.cc .btn')].find((b) => b.textContent === 'Save and apply').click()); await wait(250);
+check('Save and apply sets a custom corner, kept in the document', await W(() => { const a = window.vectorforge, n = a.store.get(a.store.selection[0]); const cs = n.cornerStyles ?? [n.cornerStyle]; const c = n.cornerStyle ?? cs[0]; return String(c).startsWith('custom:') && !!a.store.doc.customCorners?.[String(c).slice(7)]; }));
+await shot('w24-custom-corner');
+// None swatch pinned
+await W(() => { document.querySelector('.sb-sw.none').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 30, clientY: 800 })); }); await wait(100);
+await W(() => [...document.querySelectorAll('.cm .cm-item')].find((b) => b.textContent.includes('Pin')).click()); await wait(150);
+check('None swatch can be pinned', await W(() => !!document.querySelector('.sb-pins .sb-sw.none.pinned')));
+// Reorder sections in Properties: drag the last section's grip to the top
+const g = await W(() => { const secs = [...document.querySelectorAll('.props .psec, .panel-body .psec')].filter((x) => x.offsetParent); const last = secs[secs.length - 1], first = secs[secs.length - 2]; last.scrollIntoView({ block: 'end' }); const r = last.querySelector('.sec-grip').getBoundingClientRect(), f = first.getBoundingClientRect(); return { x: r.x + 6, y: r.y + 6, ty: f.top + 4, all: secs.map((x) => x.dataset.sk).join('|'), name: last.dataset.sk, first: first.dataset.sk }; });
+await page.mouse.move(g.x, g.y); await page.mouse.down(); await page.mouse.move(g.x, g.ty, { steps: 8 }); await page.mouse.up(); await wait(150);
+check('Sections can be dragged into another order', await W((n) => { const secs = [...document.querySelectorAll('.panel-body .psec')].filter((x) => x.offsetParent); return secs[secs.length - 2].dataset.sk === n; }, g.name), `${g.name} above ${g.first}`);
+await W(() => window.vectorforge.store.setSelection([])); await wait(100);
+await W((id) => { const a = window.vectorforge; a.store.setSelection([Object.values(a.store.doc.nodes).find((n) => n.type === 'rect').id]); }); await wait(250);
+check('Section order is remembered', await W((n) => { const secs = [...document.querySelectorAll('.panel-body .psec')].filter((x) => x.offsetParent); return secs[secs.length - 2].dataset.sk === n; }, g.name));
+await shot('w25-sections');
+}
 check('No page errors', errors.length === 0, errors.join('\n'));
 await browser.close();

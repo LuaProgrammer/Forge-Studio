@@ -4,7 +4,9 @@ import type { Editor } from '../../core/editor';
 import type { BooleanOp, CornerStyle, ImageNode, PathNode, RadialNode, RadialParams, RectNode, StarNode, TextNode, VNode } from '../../core/model/types';
 import { localBounds, selectionBounds, worldBounds } from '../../core/geometry/compute';
 import { bakeSelection, createBoolean, flip, releaseClip, setPivotRelative, translateWorld } from '../../core/commands';
-import { hasLiveCorners } from '../../core/geometry/corners';
+import { cornerName, hasLiveCorners, keepCornerInDoc, rectCorner } from '../../core/geometry/corners';
+import { cornerChoices, cornerIcon, customCornerDialog } from '../cornerdialog';
+import { contextMenu } from '../ctxmenu';
 import { paintPreview } from '../../core/renderer/paint';
 import { fontButton } from '../fontpicker';
 import { alignControls } from '../aligncontrols';
@@ -125,8 +127,39 @@ export class PropertiesPanel extends Panel {
   }
 
   // ───────────── shape settings ─────────────
-  private cornerStyleSelect(get: () => CornerStyle, set: (v: CornerStyle) => void) {
-    return this.select<CornerStyle>('Style', [['round', 'Round'], ['inverted', 'Inverted round'], ['chamfer', 'Chamfer']], get, set);
+  /** Corner style for every corner (custom corners included), with the Custom Corners window beside it. */
+  private cornerStyleSelect(get: () => CornerStyle | 'mixed', set: (v: CornerStyle) => void) {
+    const opts = cornerChoices().map(([v, t]) => [v, t] as [string, string]);
+    if (get() === 'mixed') opts.unshift(['mixed', 'Mixed']);
+    const pick = (v: CornerStyle) => { keepCornerInDoc(this.ed.store, v); set(v); };
+    const f = this.select<string>('Style', opts, get, (v) => { if (v !== 'mixed') pick(v as CornerStyle); });
+    f.append(h('button', { class: 'icon-btn small', title: 'Custom corners… (paste an SVG as a corner)', onclick: () => customCornerDialog((v) => { pick(v); this.schedule(); }) }, svgIcon(ICONS.cornerCustTL, 14)));
+    return f;
+  }
+
+  /** One button per rectangle corner: shows its style, click for the style menu. */
+  private cornerButtons(n: RectNode) {
+    const s = this.ed.store, cur = () => s.get<RectNode>(n.id)!;
+    const names = ['Top left', 'Top right', 'Bottom right', 'Bottom left'], rot = [0, 90, 180, 270];
+    const set = (i: number, v: CornerStyle) => {
+      keepCornerInDoc(s, v);
+      const cs = [0, 1, 2, 3].map((k) => rectCorner(cur(), k)) as NonNullable<RectNode['cornerStyles']>;
+      cs[i] = v;
+      s.update(n.id, { cornerStyles: cs } as Partial<VNode>); this.commit('Corner style'); this.schedule();
+    };
+    const btn = (i: number) => {
+      const st = rectCorner(cur(), i);
+      const ic = svgIcon(ICONS[cornerIcon(st)], 15);
+      ic.style.transform = `rotate(${rot[i]}deg)`;
+      const b = h('button', { class: 'icon-btn corner-st', title: `${names[i]} corner: ${cornerName(st)} — click to change` }, ic);
+      b.onclick = () => {
+        const r = b.getBoundingClientRect();
+        contextMenu(r.left, r.bottom + 2, [{ head: `${names[i]} corner` }, ...cornerChoices().map(([v, t, icon]) => ({ label: t, icon, check: v === rectCorner(cur(), i), run: () => set(i, v) })), null,
+          { label: 'Custom corners…', icon: 'cornerCustTL' as const, run: () => customCornerDialog((v) => set(i, v)) }]);
+      };
+      return b;
+    };
+    return h('div', { class: 'row corner-sts', title: 'Each corner can have its own style' }, h('span', { class: 'row-label' }, 'Corners'), btn(0), btn(1), btn(3), btn(2));
   }
 
   private rectSection(n: RectNode) {
@@ -138,7 +171,8 @@ export class PropertiesPanel extends Panel {
     this.sub('Rectangle · corners',
       this.slider('All', () => cur().radius[0], setAll, 0, Math.round(Math.min(n.w, n.h) / 2)),
       this.row(one(0, '', 0), one(1, '', 90)), this.row(one(3, '', 270), one(2, '', 180)),
-      this.cornerStyleSelect(() => cur().cornerStyle ?? 'round', (v) => { s.update(n.id, { cornerStyle: v } as Partial<VNode>); this.commit('Corner style'); }),
+      this.cornerStyleSelect(() => { const c = [0, 1, 2, 3].map((i) => rectCorner(cur(), i)); return c.every((x) => x === c[0]) ? c[0] : 'mixed'; }, (v) => { s.update(n.id, { cornerStyle: v, cornerStyles: undefined } as Partial<VNode>); this.commit('Corner style'); this.schedule(); }),
+      this.cornerButtons(n),
       this.hint('Tip: drag the circles inside the corners on the canvas. Shift+drag rounds one corner.'),
     );
   }

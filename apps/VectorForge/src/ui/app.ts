@@ -1,3 +1,5 @@
+import { keepCornerInDoc, rectCorner } from '../core/geometry/corners';
+import { loadCustomCorners } from './cornerdialog';
 import { about, apply, invert, matrixToTransform, multiply, rotate, scale as scaleM, type Vec } from '../core/math/matrix';
 import { Editor, type ToolId } from '../core/editor';
 import { Store } from '../core/model/store';
@@ -120,6 +122,7 @@ export class App {
 
   constructor(private root: HTMLElement) {
     applyTheme();
+    loadCustomCorners();
     installSliderGlide();
     installThemedSelects();
     initTooltips();
@@ -194,7 +197,7 @@ export class App {
       if (!targets.length) return;
       const n = s.get(targets[0].node);
       const style = n?.type === 'rect' ? n.cornerStyle : n?.type === 'star' ? n.cornerStyle : n?.type === 'path' ? n.d[targets[0].sub]?.nodes[targets[0].i]?.cs : undefined;
-      cornerDialog(targets[0].r, style ?? 'round', (r, st) => { setCornerRadius(ed, targets, r, st); s.commit('Corners'); });
+      cornerDialog(targets[0].r, (n?.type === 'rect' ? rectCorner(n, targets[0].i) : style) ?? 'round', (r, st) => { keepCornerInDoc(s, st); setCornerRadius(ed, targets, r, st); s.commit('Corners'); });
     };
     ed.hooks.numericTransform = (kind, origin) => numericTransformDialog(kind, (v, copy) => {
       let ids = cmd.topLevelSelection(s);
