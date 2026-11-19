@@ -453,6 +453,9 @@ export class App {
     this.control.onOpenPanel = (id) => this.openPanel(id);
     this.control.onDocSetup = () => this.documentSetup();
     this.control.onPrefs = () => preferencesDialog(this.keys, () => this.keysChanged());
+    this.control.keys = this.keys;
+    ed.hooks.nodeSelection = () => this.control.nodeSelectionChanged();
+    queueMicrotask(() => this.control.schedule());
     applyUIScale();
     this.toolbox = new Toolbox(ed, this.keys);
     this.toolbox.onColumns = (n) => this.host.setTools({ toolsColumns: n });

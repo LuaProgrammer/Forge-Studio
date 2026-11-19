@@ -111,7 +111,7 @@ export interface Prefs {
   nudge: number;
   showCornerWidgets: boolean;
 }
-export interface TaskbarPrefs { items: string[]; rows: 1 | 2; /** Pinned in place (Pin position): its spot in the canvas. */ offset: { x: number; y: number } | null; /** Following the selection: extra distance from its usual spot under the object. */ pad?: { x: number; y: number }; /** Phone-style layout: [column, row] per item id ('more' too). */ cells?: Record<string, [number, number]> }
+export interface TaskbarPrefs { items: string[]; rows: 1 | 2; /** Has the property fields added in 0.3 (fill, stroke, opacity, corners). */ v2?: boolean; /** Pinned in place (Pin position): its spot in the canvas. */ offset: { x: number; y: number } | null; /** Following the selection: extra distance from its usual spot under the object. */ pad?: { x: number; y: number }; /** Phone-style layout: [column, row] per item id ('more' too). */ cells?: Record<string, [number, number]> }
 
 export interface LayersPanelPrefs { thumb: number; objectRow: number; layerRow: number; tagWidth: number }
 export const LAYERS_PANEL_DEFAULT: LayersPanelPrefs = { thumb: 22, objectRow: 26, layerRow: 28, tagWidth: 4 };

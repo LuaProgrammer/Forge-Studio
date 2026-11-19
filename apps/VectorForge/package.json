@@ -14,7 +14,7 @@
     "wasm": "wasm-pack build wasm-geometry --target web --release --out-dir pkg",
     "wasm:test": "cargo test --manifest-path wasm-geometry/Cargo.toml",
     "icons": "python3 scripts/build_icons_and_atlases.py pwa-icons --out public/icons",
-    "smoke": "node tests/e2e-smoke.mjs && node tests/e2e-tools.mjs && node tests/e2e-workspace.mjs && node tests/e2e-layers.mjs && node tests/e2e-toolbar.mjs && node tests/e2e-compass.mjs && node tests/e2e-swatches.mjs && node tests/e2e-statusbar.mjs && node tests/e2e-canvas.mjs && node tests/e2e-components.mjs && node tests/e2e-library.mjs",
+    "smoke": "node tests/e2e-smoke.mjs && node tests/e2e-tools.mjs && node tests/e2e-workspace.mjs && node tests/e2e-layers.mjs && node tests/e2e-toolbar.mjs && node tests/e2e-compass.mjs && node tests/e2e-swatches.mjs && node tests/e2e-statusbar.mjs && node tests/e2e-canvas.mjs && node tests/e2e-components.mjs && node tests/e2e-library.mjs && node tests/e2e-part1.mjs",
     "build:single": "node scripts/build_single.mjs",
     "exe": "node scripts/build_exe.mjs",
     "all": "npm run wasm && npm run build && npm run build:single && npm run exe"

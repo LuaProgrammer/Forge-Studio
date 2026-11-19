@@ -5,7 +5,7 @@ import { normalizeScale, topLevelSelection, translateWorld } from '../commands';
 import { applyWorld } from './edit-tools';
 import { offsetHandle } from '../extensions';
 import { COLORS, doubleArrow, fmt, label, resizeCursor, rotateCursor, rotateHandle, rotationCenter, skewHandle, offsetDiamond } from './draw';
-import { cornerWidgets, drawCornerArc, drawWidgets, hitWidget, cycleCornerStyle, radiusFromPointer, setCornerRadius, type Widget } from './corner-widgets';
+import { cornerDragTo, cornerPress, cornerRelease, cornerSel, cornerTargets, cornerWidgets, drawCornerArc, drawWidgets, hitWidget, cycleCornerStyle, type CornerDrag, type Widget } from './corner-widgets';
 
 interface Frame { m: Mat; b: Rect; single: string | null; pivot: Vec }
 
@@ -16,9 +16,9 @@ type Drag =
   | { kind: 'scale'; frame: Frame; u: number; v: number; w0: Map<string, Mat>; t0: Map<string, Transform>; baked?: boolean }
   | { kind: 'rotate'; frame: Frame; a0: number; w0: Map<string, Mat>; t0: Map<string, Transform> }
   | { kind: 'pivot'; frame: Frame; t0: Map<string, Transform> }
-  | { kind: 'marquee'; start: Vec; base: string[] }
+  | { kind: 'marquee'; start: Vec; base: string[]; moved?: boolean }
   | { kind: 'touch'; pts: Vec[]; base: string[]; start: Vec; ctrl: boolean; shift: boolean }
-  | { kind: 'corner'; w: Widget; targets: Widget[]; r: number };
+  | ({ kind: 'corner' } & CornerDrag);
 
 const HANDLES: [number, number][] = [[0, 0], [0.5, 0], [1, 0], [1, 0.5], [1, 1], [0.5, 1], [0, 1], [0, 0.5]];
 
@@ -37,7 +37,7 @@ export class SelectTool implements Tool {
   private selKey = '';
 
   constructor(private ed: Editor) {
-    ed.store.on('selection', () => { const k = ed.store.selection.join(','); if (k !== this.selKey) { this.selKey = k; this.mode = 'scale'; } });
+    ed.store.on('selection', () => { const k = ed.store.selection.join(','); if (k !== this.selKey) { this.selKey = k; this.mode = 'scale'; cornerSel.clear(); } });
   }
 
   busy() { return !!this.drag; }
@@ -158,10 +158,11 @@ export class SelectTool implements Tool {
     const cw = hitWidget(ed, this.widgets(), e.screen);
     if (cw) {
       const all = this.widgets();
-      if (e.ctrl) { cycleCornerStyle(ed, e.shift ? [cw] : all); return; }
-      if (e.clicks >= 2) { ed.hooks.cornerOptions?.(e.shift ? [cw] : all); return; }
-      // Shift: only this corner (Illustrator rounds all corners of the shape by default).
-      this.drag = { kind: 'corner', w: cw, targets: e.shift ? [cw] : all, r: cw.r };
+      if (e.ctrl) { cycleCornerStyle(ed, cornerTargets(all, cw, false)); return; }
+      if (e.clicks >= 2) { ed.hooks.cornerOptions?.(cornerTargets(all, cw, false)); return; }
+      const cd = cornerPress(cw, all, e.shift);
+      if (cd) this.drag = { kind: 'corner', ...cd };
+      ed.requestRender();
       return;
     }
     // Inkscape: Alt+drag draws a touch-selection line (everything it crosses is selected; no box);
@@ -212,7 +213,8 @@ export class SelectTool implements Tool {
       this.drag = { kind: 'move', start: e.world, r0: selectionBounds(s, ids)!, t0: this.snapshot(ids).t0, moved: false, clickSelect: null, toggle: true };
       return;
     }
-    if (!e.shift) s.setSelection([]);
+    // Empty space: a drag is a rubber band (it replaces the selection, Shift adds to it). A single click here leaves
+    // the selection and its scale / rotate handles alone; it takes a double-click on empty space to let go.
     this.drag = { kind: 'marquee', start: e.world, base: e.shift ? [...s.selection] : [] };
   }
 
@@ -256,10 +258,8 @@ export class SelectTool implements Tool {
     const d = this.drag;
     switch (d.kind) {
       case 'corner': {
-        d.r = radiusFromPointer(d.w, e.world);
-        if (ed.snapper.pixelOn && !e.alt) d.r = Math.round(d.r);
-        setCornerRadius(ed, d.targets, d.r);
-        ed.status(`Corner radius ${fmt(d.r)}`);
+        cornerDragTo(ed, d, e.world, ed.snapper.pixelOn && !e.alt);
+        ed.status(d.relative ? `${d.targets.length} corners ${d.r - d.w.r >= 0 ? '+' : '−'}${fmt(Math.abs(d.r - d.w.r))}` : `Corner radius ${fmt(d.r)}`);
         break;
       }
       case 'move': {
@@ -345,6 +345,8 @@ export class SelectTool implements Tool {
         break;
       }
       case 'marquee': {
+        if (!d.moved && Math.hypot(e.world.x - d.start.x, e.world.y - d.start.y) * ed.viewport.zoom < 3) break;
+        d.moved = true;
         const r = rectFrom(d.start, e.world);
         ed.overlay.marquee = r;
         // Inkscape: only objects completely inside the box.
@@ -446,7 +448,7 @@ export class SelectTool implements Tool {
         ed.requestRender();
         break;
       }
-      case 'corner': s.commit('Round corners'); break;
+      case 'corner': cornerRelease(d); if (d.moved) s.commit('Round corners'); break;
     }
     ed.requestRender();
   }
@@ -454,7 +456,12 @@ export class SelectTool implements Tool {
   dblclick(e: PointerInfo) {
     const ed = this.ed, s = ed.store;
     const leaf = ed.hitLeaf(e.world);
-    if (!leaf) { if (s.scope) { const prev = s.scope; s.scope = s.get(prev)?.parent ?? null; if (s.scope && s.get(s.scope)?.type === 'layer') s.scope = null; s.setSelection([prev]); } return; }
+    if (!leaf) {
+      if (s.scope) { const prev = s.scope; s.scope = s.get(prev)?.parent ?? null; if (s.scope && s.get(s.scope)?.type === 'layer') s.scope = null; s.setSelection([prev]); return; }
+      // Double-click on empty space: let go of the selection (scale or rotate handles alike).
+      if (!e.shift && s.selection.length) { this.mode = 'scale'; s.setSelection([]); }
+      return;
+    }
     const cur = ed.selectable(leaf);
     const n = s.get(cur)!;
     if (n.type === 'group' || n.type === 'boolean' || n.type === 'radial') {
@@ -471,6 +478,7 @@ export class SelectTool implements Tool {
     if (e.key === 'Escape') {
       const s = this.ed.store;
       if (this.drag) { s.revert(); this.drag = null; this.ed.overlay = { lines: [], distances: [], marquee: null }; return true; }
+      if (cornerSel.size) { cornerSel.clear(); this.ed.requestRender(); return true; }
       if (s.scope) { const prev = s.scope; s.scope = null; s.setSelection([prev]); return true; }
       if (s.selection.length) { s.setSelection([]); return true; }
     }

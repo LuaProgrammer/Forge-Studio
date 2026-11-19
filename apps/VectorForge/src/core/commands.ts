@@ -606,6 +606,42 @@ export function joinEndpoints(store: Store, a: [string, number, number], b: [str
   return true;
 }
 
+/** Inkscape's “Join selected endnodes with a new segment”: both nodes stay, a straight segment connects them. */
+export function joinWithSegment(store: Store, a: [string, number, number], b: [string, number, number]): boolean {
+  if (a[0] !== b[0]) {
+    const pa = store.get<PathNode>(a[0]), pb = store.get<PathNode>(b[0]);
+    if (pa?.type !== 'path' || pb?.type !== 'path') return false;
+    const m = multiply(invert(store.worldMatrix(a[0])), store.worldMatrix(b[0]));
+    const off = pa.d.length;
+    pa.d = [...pa.d, ...transformPath(pb.d, m)];
+    store.remove(b[0]);
+    b = [a[0], b[1] + off, b[2]];
+  }
+  const p = store.get<PathNode>(a[0]);
+  if (p?.type !== 'path') return false;
+  const sa = p.d[a[1]], sb = p.d[b[1]];
+  if (!sa || !sb || sa.closed || sb.closed) return false;
+  const endA = a[2] === sa.nodes.length - 1, endB = b[2] === sb.nodes.length - 1;
+  if (!(endA || a[2] === 0) || !(endB || b[2] === 0)) return false;
+  const rev = (sp: SubPath): SubPath => ({ closed: false, nodes: [...sp.nodes].reverse().map((n) => ({ ...n, ix: n.ox, iy: n.oy, ox: n.ix, oy: n.iy })) });
+  if (a[1] === b[1]) {
+    if (a[2] === b[2] || sa.nodes.length < 2) return false;
+    sa.closed = true;
+    const f = sa.nodes[0], z = sa.nodes[sa.nodes.length - 1];
+    sa.nodes[0] = { ...f, ix: f.x, iy: f.y }; sa.nodes[sa.nodes.length - 1] = { ...z, ox: z.x, oy: z.y };
+    store.changed(p.id);
+    return true;
+  }
+  const A = endA ? sa : rev(sa), B = endB ? rev(sb) : sb;
+  const last = { ...A.nodes[A.nodes.length - 1] }, first = { ...B.nodes[0] };
+  last.ox = last.x; last.oy = last.y; first.ix = first.x; first.iy = first.y;
+  const merged: SubPath = { closed: false, nodes: [...A.nodes.slice(0, -1), last, first, ...B.nodes.slice(1)] };
+  p.d = p.d.filter((_, i) => i !== a[1] && i !== b[1]);
+  p.d.push(merged);
+  store.changed(p.id);
+  return true;
+}
+
 function mergeEnds(sp: SubPath) {
   const a = sp.nodes[0], z = sp.nodes[sp.nodes.length - 1];
   if (Math.hypot(a.x - z.x, a.y - z.y) < 1e-6) { a.ix = z.ix; a.iy = z.iy; sp.nodes.pop(); }

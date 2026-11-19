@@ -29,6 +29,13 @@ export class CanvasView {
   readonly canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
   private down = false;
+  /**
+   * Our own double-click: the browser's `dblclick` also fires when the second press was a drag (click, then start a
+   * rubber band right away), which threw the node tool back to the selector. Here only two presses that stay put,
+   * close in time and place, count.
+   */
+  private press: { x: number; y: number; n: number } | null = null;
+  private lastClick: { x: number; y: number; t: number; n: number } | null = null;
   private special: Special | null = null;
   private spaceHeld = false;
   private lastPointer: Vec = { x: 0, y: 0 };
@@ -292,6 +299,15 @@ export class CanvasView {
       else { const y = Math.round((l.pos * vp.zoom + vp.panY) * k) + 0.5; ctx.moveTo((l.from * vp.zoom + vp.panX) * k, y); ctx.lineTo((l.to * vp.zoom + vp.panX) * k, y); }
       ctx.stroke();
     }
+    // Inkscape's snap indicator: a small square on the spot and what snapped to what.
+    const sh = ed.snapper.hint;
+    if (sh) {
+      const p = vp.toScreen(sh.p), x = p.x * k, y = p.y * k, r = 5 * k;
+      ctx.lineWidth = 1.5 * k; ctx.strokeStyle = 'rgba(0,0,0,.55)'; ctx.strokeRect(x - r - k, y - r - k, 2 * r + 2 * k, 2 * r + 2 * k);
+      ctx.strokeStyle = COLORS.snap; ctx.strokeRect(x - r, y - r, 2 * r, 2 * r);
+      ctx.font = `600 ${10.5 * k}px Inter, system-ui, sans-serif`;
+      label(ctx, sh.text, { x: x + 14 * k + ctx.measureText(sh.text).width / 2, y: y + 18 * k }, k);
+    }
     for (const dd of ed.overlay.distances) {
       const p1 = vp.toScreen({ x: dd.x1, y: dd.y1 }), p2 = vp.toScreen({ x: dd.x2, y: dd.y2 });
       ctx.strokeStyle = COLORS.snap; ctx.lineWidth = k;
@@ -472,6 +488,7 @@ export class CanvasView {
     const c = this.canvas, ed = this.ed;
     c.addEventListener('contextmenu', (e) => e.preventDefault());
     c.addEventListener('pointerdown', (e) => {
+      this.press = null;
       c.focus();
       this.commitText();
       const pi = this.info(e);
@@ -507,6 +524,12 @@ export class CanvasView {
         this.special = { kind: 'guide', id: g.id, axis: g.axis, isNew: true };
         return;
       }
+      if (e.button === 0) {
+        const lc = this.lastClick;
+        const n = lc && performance.now() - lc.t < 450 && Math.hypot(lc.x - pi.screen.x, lc.y - pi.screen.y) < 6 ? lc.n + 1 : 1;
+        this.press = { x: pi.screen.x, y: pi.screen.y, n };
+        pi.clicks = n;
+      } else this.press = null;
       if (ed.tool.id === 'select' && !e.altKey) {
         const g = this.hitGuide(pi.screen);
         if (g && !ed.hit(pi.world)) { this.special = { kind: 'guide', id: g.id, axis: g.axis, isNew: false }; return; }
@@ -568,11 +591,18 @@ export class CanvasView {
       // Dragged off the canvas onto a panel that takes objects (Libraries): the move is undone, the panel keeps a copy.
       if (ed.tool.id === 'select' && ed.tool.busy?.() && ed.hooks.panelDrop?.(e.clientX, e.clientY)) ed.store.revert();
       ed.hooks.panelDragOver?.(-1, -1);
+      const pr = this.press;
+      this.press = null;
+      if (ed.snapper.hint) { ed.snapper.hint = null; ed.requestRender(); }
+      const still = !!pr && Math.hypot(pi.screen.x - pr.x, pi.screen.y - pr.y) < 4;
+      if (pr) pi.clicks = pr.n;
       ed.tool.up?.(pi);
+      if (!still || !pr) { this.lastClick = null; return; }
+      this.lastClick = { x: pr.x, y: pr.y, t: performance.now(), n: pr.n };
+      if (pr.n === 2) ed.tool.dblclick?.(pi);
     };
     c.addEventListener('pointerup', end);
     c.addEventListener('pointercancel', end);
-    c.addEventListener('dblclick', (e) => ed.tool.dblclick?.(this.info(e)));
     c.addEventListener('pointerleave', () => { if (ed.hoverId) { ed.hoverId = null; ed.requestRender(); } });
     c.addEventListener('wheel', (e) => {
       e.preventDefault();

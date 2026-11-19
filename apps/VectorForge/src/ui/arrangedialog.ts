@@ -30,7 +30,7 @@ const remember = (g: GridArrange, c: CircleArrange) => { lastGrid = { cols: g.co
  */
 export function arrangeForm(ed: Editor, tab: Tab, where: 'panel' | 'dialog', onChange: () => void = () => {}, state = settings(ed)) {
   const s = ed.store, { g, c, n } = state;
-  const body = h('div', { class: 'ar' });
+  const body = h('div', { class: where === 'panel' ? 'ar in-panel' : 'ar' });
   const changed = () => { remember(g, c); draw(); onChange(); };
   const num = (label: string, get: () => number, set: (v: number) => void, unit = '') =>
     new NumberBox({ label, get, set: (v, f) => { if (f) { set(v); changed(); } }, suffix: unit ? (unit === '°' ? '°' : ` ${unit}`) : '', cls: 'ar-num', live: false, prop: unit === '°' ? 'rotation' : null }).el;
@@ -53,7 +53,7 @@ export function arrangeForm(ed: Editor, tab: Tab, where: 'panel' | 'dialog', onC
     const go = where === 'panel' ? h('div', { class: 'row' }, h('button', {
       class: 'btn primary', disabled: n < 2, title: n < 2 ? 'Select two or more objects' : '',
       onclick: () => { if (tab === 'grid') arrangeGrid(s, g, false); else arrangeCircle(s, c, false); s.commit(tab === 'grid' ? 'Arrange in grid' : 'Arrange on circle'); ed.requestRender(); },
-    }, svgIcon(ICONS[tab === 'grid' ? 'grid' : 'radial'], 14), ' Arrange')) : null;
+    }, svgIcon(ICONS[tab === 'grid' ? 'grid' : 'radial'], 14), h('span', {}, 'Arrange'))) : null;
     body.replaceChildren(...rows, ...(go ? [go] : []), ...(where === 'panel' && n < 2 ? [h('p', { class: 'hint' }, 'Select two or more objects to arrange them.')] : []));
   };
   draw();

@@ -55,6 +55,11 @@ svg.ic { display: block; flex: none; }
 .cb-group .field { flex: none; width: 78px; }
 .cb-xf .field { width: 92px; }
 .cb-group .slider-row { width: 240px; grid-template-columns: 74px 1fr 56px; }
+.cb-act { width: 26px; height: 24px; }
+.panel-body.controlbar .cb-group > .nb:not([style*="width"]) { width: 92px; flex: none; }
+.cb-act.disabled { opacity: .35; }
+.cb-act.disabled:hover { background: transparent; }
+.nb.disabled { opacity: .5; }
 .cb-sep { width: 1px; height: 20px; background: var(--line); flex: none; margin: 0 2px; }
 .cb-word { color: var(--muted); text-decoration: underline dotted var(--faint); text-underline-offset: 3px; }
 .cb-split { display: flex; align-items: center; flex: none; }
@@ -79,7 +84,7 @@ svg.ic { display: block; flex: none; }
 .cb-pop { position: fixed; z-index: 95; min-width: 180px; padding: 6px; background: var(--panel); border: 1px solid var(--line); box-shadow: 0 8px 22px var(--shadow); display: flex; flex-direction: column; gap: 2px; }
 .cb-list { padding: 3px 0; max-height: 60vh; overflow: auto; min-width: 110px; }
 .cb-list .menu-item { padding: 3px 12px; }
-.snap-pop { width: 238px; }
+.snap-pop { width: 238px; max-height: calc(100vh - 120px); overflow-y: auto; }
 .snap-row { display: flex; align-items: center; gap: 7px; padding: 3px 4px; border-radius: var(--r); color: var(--text); }
 .snap-row:hover { background: var(--glow); }
 .snap-row input { margin: 0; accent-color: var(--accent); }
@@ -140,6 +145,9 @@ svg.ic { display: block; flex: none; }
 .doc-new:hover { background: var(--hover); color: var(--text-hi); }
 .canvas-wrap { position: relative; flex: 1; min-height: 0; overflow: hidden; background: var(--pasteboard, #4c4c4c); }
 .canvas-wrap.drop::after { content: 'Drop SVG, PNG or .vforge'; position: absolute; inset: 12px; display: grid; place-items: center; border: 2px dashed var(--accent); background: var(--accent-soft); color: var(--text-hi); font-size: 14px; pointer-events: none; }
+/* Buttons never show the browser's own focus box; keyboard focus gets a ring in the theme color instead. */
+button:focus { outline: none; }
+button:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
 .vf-canvas { display: block; outline: none; touch-action: none; }
 .text-editor { position: absolute; z-index: 5; padding: 0; margin: 0; border: 1px solid var(--accent); background: rgba(255,255,255,.92); color: #111; outline: none; resize: none; overflow: hidden; white-space: pre; }
 
@@ -679,6 +687,12 @@ body.panel-dragging .dock.top .dock-gap, body.panel-dragging .dock.bottom .dock-
 .bar-drop-hint.bottom { left: 0; right: 0; bottom: 22px; height: 34px; }
 .bar-drop-hint.float { display: none; }
 .ar { display: flex; flex-direction: column; gap: 8px; width: 330px; }
+/* Inside a panel the form follows the panel's width instead of a fixed one, so nothing is cut off. */
+.ar.in-panel { width: auto; min-width: 0; }
+.ar.in-panel .ar-row { gap: 6px; min-width: 0; }
+.ar.in-panel .ar-row > * { min-width: 0; }
+.ar .row > .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 26px; min-width: 0; }
+.ar .row > .btn svg { flex: none; }
 .ar-row { display: flex; align-items: center; gap: 10px; }
 .ar-f { display: flex; align-items: center; gap: 6px; flex: 1; }
 .ar-f > span:first-child, .ar-l { color: var(--muted); font-size: 11px; min-width: 52px; }
@@ -836,7 +850,10 @@ body.panel-dragging .dock.top .dock-gap, body.panel-dragging .dock.bottom .dock-
 .modal.sized .xp-preview img { max-height: 100%; }
 /* New Document / Document Setup (Illustrator's layout) */
 .ndx { display: grid; grid-template-columns: minmax(0, 1fr) var(--ndx-side, 280px); gap: 0; padding: 0; overflow: hidden; min-height: 0; }
-.modal > div.ndx.dialog { --ndx-side: 264px; width: min(900px, 94vw); height: min(560px, 86vh); padding: 0; overflow: hidden; }
+.modal > div.ndx.dialog { --ndx-side: 264px; width: auto; height: auto; flex: 1; min-height: 0; padding: 0; overflow: hidden; }
+/* The window itself carries the size, so its title bar, body and resize corner always line up. */
+.modal.wide:has(> .ndx.dialog) { width: min(900px, 94vw); height: min(580px, 86vh); max-height: 86vh; }
+.modal.sized:has(> .ndx.dialog) { max-height: none; }
 .ndx.page { --ndx-side: 320px; flex: 1; width: 100%; height: 100%; }
 .ndx-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .ndx-tabs { display: flex; gap: 2px; padding: 0 14px; border-bottom: 1px solid var(--line); flex: none; overflow-x: auto; scrollbar-width: none; }
@@ -1277,6 +1294,11 @@ body.vf-picking canvas.vf-canvas { cursor: crosshair !important; }
 .ndx-num.nb { height: 30px; }
 .ndx-num.nb .nb-in { height: 28px; font-size: 13px; }
 .tb-prop { padding: 0; background: none; }
+.tb-colorwrap { justify-content: center; }
+.tb-color.ci-sw { width: 24px; height: 22px; flex: none; }
+.tb-color.stroke > i { mask: linear-gradient(#000, #000) exclude, linear-gradient(#000, #000) content-box; -webkit-mask: linear-gradient(#000, #000) xor, linear-gradient(#000, #000) content-box; padding: 5px; }
+.tb-corners { gap: 2px; }
+.tb-corners .nb { flex: 1 1 0; min-width: 0; }
 .tb-prop .nb { height: 24px; }
 .ns-size { gap: 12px; }
 .ns-size .sl { flex: 1; }

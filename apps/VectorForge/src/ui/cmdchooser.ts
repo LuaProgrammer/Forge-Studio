@@ -12,6 +12,11 @@ export const PROP_ITEMS: PropItem[] = [
   { id: 'prop:w', label: 'Width', icon: 'transform' }, { id: 'prop:h', label: 'Height', icon: 'transform' },
   { id: 'prop:rot', label: 'Rotation', icon: 'rotateT' }, { id: 'prop:opacity', label: 'Opacity', icon: 'transparency' },
   { id: 'prop:stroke', label: 'Stroke width', icon: 'stroke' },
+  { id: 'prop:fill', label: 'Fill color', icon: 'paintSolid' }, { id: 'prop:strokeColor', label: 'Stroke color', icon: 'stroke' },
+  { id: 'prop:radius', label: 'Corner radius (all corners)', icon: 'roundrect' }, { id: 'prop:corners', label: 'Each corner (four radius boxes)', icon: 'cornerTL' },
+  { id: 'prop:rTL', label: 'Top left corner', icon: 'cornerTL' }, { id: 'prop:rTR', label: 'Top right corner', icon: 'cornerTL' },
+  { id: 'prop:rBR', label: 'Bottom right corner', icon: 'cornerTL' }, { id: 'prop:rBL', label: 'Bottom left corner', icon: 'cornerTL' },
+  { id: 'prop:blur', label: 'Blur', icon: 'transparency' },
 ];
 
 export function commandChooser(title: string, keys: Keymap, icons: Record<string, IconName>, current: string[], save: (ids: string[]) => void, withProps = false) {

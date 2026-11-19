@@ -72,6 +72,18 @@ export function mathInput(input: HTMLInputElement) {
  * Glide drag: calls onDelta(dx) with the raw horizontal motion scaled by the modifiers, with the pointer locked
  * so motion never stops at the edge of the screen. onEnd runs on release.
  */
+const SPIKE = 120, MAX_STEP = 40;
+
+/**
+ * How much one pixel of drag changes a number. A box with both ends known crosses its whole range in about
+ * 400 px (opacity 0–100 % moves a quarter of a percent per pixel), never faster than `step` per pixel; an open-ended
+ * box moves half a step per pixel. Shift is ten times finer and Ctrl ten times coarser (see glideDrag).
+ */
+export function dragRateFor(step: number, min?: number, max?: number) {
+  if (min !== undefined && max !== undefined && Number.isFinite(min) && Number.isFinite(max) && max > min) return Math.min(step, (max - min) / 400);
+  return step * 0.5;
+}
+
 export function glideDrag(el: HTMLElement, e: PointerEvent, onDelta: (dx: number, ev: PointerEvent) => void, onEnd: () => void) {
   e.preventDefault();
   // The pointer is locked only once it really moves (a plain click never locks it), and a lock that arrives after
@@ -85,7 +97,16 @@ export function glideDrag(el: HTMLElement, e: PointerEvent, onDelta: (dx: number
   const late = () => { if (over && document.pointerLockElement) document.exitPointerLock(); };
   document.addEventListener('pointerlockchange', late);
   document.body.classList.add('scrubbing');
-  const mv = (ev: PointerEvent) => { if (ev.movementX || ev.movementY) lock(); onDelta(ev.movementX * (ev.shiftKey ? 0.1 : ev.ctrlKey || ev.metaKey ? 10 : 1), ev); };
+  // Chrome sometimes reports a huge jump in movementX the moment the pointer lock engages (and now and then while it
+  // is held), which used to send a value thousands of units away in one event. A real hand move between two events is
+  // never more than a few dozen pixels, so anything bigger is dropped.
+  const mv = (ev: PointerEvent) => {
+    if (ev.movementX || ev.movementY) lock();
+    let dx = ev.movementX;
+    if (!Number.isFinite(dx) || Math.abs(dx) > SPIKE) return;
+    dx = Math.max(-MAX_STEP, Math.min(MAX_STEP, dx));
+    onDelta(dx * (ev.shiftKey ? 0.1 : ev.ctrlKey || ev.metaKey ? 10 : 1), ev);
+  };
   const up = () => {
     over = true;
     document.removeEventListener('pointermove', mv, true);

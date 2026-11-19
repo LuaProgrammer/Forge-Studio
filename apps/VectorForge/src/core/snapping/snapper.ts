@@ -1,6 +1,7 @@
 import { apply, type Rect, type Vec } from '../math/matrix';
 import type { Store } from '../model/store';
 import { nodeGeometry, worldBounds } from '../geometry/compute';
+import { flattenPath } from '../geometry/path';
 import { SpatialIndex } from './spatial-index';
 
 export interface SnapSettings {
@@ -23,11 +24,34 @@ export interface SnapSettings {
   pixel: boolean;
   /** Screen pixels. */
   threshold: number;
+  // Inkscape's snap options. Each is both something that snaps (on the object you move) and something it snaps to.
+  /** Smooth nodes (cusp nodes and corners are `point`). */
+  smooth: boolean;
+  /** Midpoints of straight segments. */
+  midpoints: boolean;
+  /** Anywhere along other objects' outlines. */
+  paths: boolean;
+  /** Where two outlines cross. */
+  intersections: boolean;
+  /** Bounding box corners. */
+  bboxCorners: boolean;
+  /** Bounding box edge midpoints. */
+  bboxMidpoints: boolean;
+  /** Object centers (bounding box centers). */
+  centers: boolean;
 }
-export const SNAP_DEFAULTS: SnapSettings = { enabled: true, smart: true, point: true, spacing: true, guides: true, artboard: true, grid: false, gridSize: 10, pixel: true, threshold: 6 };
+export const SNAP_DEFAULTS: SnapSettings = { enabled: true, smart: true, point: true, spacing: true, guides: true, artboard: true, grid: false, gridSize: 10, pixel: true, threshold: 6,
+  smooth: true, midpoints: true, paths: true, intersections: true, bboxCorners: true, bboxMidpoints: false, centers: true };
+
+/** What a snap point is: shown in the label (“Cusp node to path”). */
+export type SnapKind = 'cusp' | 'smooth' | 'mid' | 'bbox' | 'bboxMid' | 'center' | 'page' | 'intersection' | 'path';
+const KIND_NAME: Record<SnapKind, string> = { cusp: 'Cusp node', smooth: 'Smooth node', mid: 'Line midpoint', bbox: 'Bounding box corner', bboxMid: 'Bounding box midpoint', center: 'Object center', page: 'Page corner', intersection: 'Path intersection', path: 'Path' };
+interface SnapPt { p: Vec; kind: SnapKind }
+/** The snap that won, for the label and marker on the canvas. */
+export interface SnapHint { p: Vec; text: string }
 export interface SnapLine { axis: 'x' | 'y'; pos: number; from: number; to: number }
 export interface SnapDistance { x1: number; y1: number; x2: number; y2: number; value: number }
-export interface SnapResult { dx: number; dy: number; lines: SnapLine[]; distances: SnapDistance[] }
+export interface SnapResult { dx: number; dy: number; lines: SnapLine[]; distances: SnapDistance[]; hint?: SnapHint | null }
 
 interface Target { id: string; r: Rect }
 
@@ -37,9 +61,19 @@ interface Target { id: string; r: Rect }
  */
 export class Snapper {
   settings: SnapSettings = { ...SNAP_DEFAULTS };
+  /** The last snap that landed (drawn as a marker and label on the canvas until the pointer is let go). */
+  hint: SnapHint | null = null;
   private index = new SpatialIndex<string>(256);
   private targets: Target[] = [];
-  private points: Vec[] = [];
+  private points: SnapPt[] = [];
+  /** Other objects' outlines as straight pieces (x1, y1, x2, y2), for snapping onto a path. */
+  private segs: number[] = [];
+  /** Points of the objects being moved (world, as they were at `prepare`) and their box then. */
+  private sources: SnapPt[] = [];
+  private srcBox: Rect | null = null;
+  /** Buckets of target points and segments by cell, rebuilt when the cell size changes (it follows the zoom). */
+  private ptGrid: { cell: number; map: Map<string, number[]> } | null = null;
+  private segGrid: { cell: number; map: Map<string, number[]> } | null = null;
 
   constructor(private store: Store) {}
 
@@ -63,24 +97,184 @@ export class Snapper {
     }
     const pad = Math.max(view.w, view.h);
     this.targets = [...this.index.query({ x: view.x - pad, y: view.y - pad, w: view.w + pad * 2, h: view.h + pad * 2 })].map(([id, r]) => ({ id, r }));
-    // Anchor points of leaf shapes in view (Snap to Point).
-    this.points = [];
-    if (this.settings.point) {
-      for (const t of this.targets) {
-        const n = s.get(t.id);
-        if (!n || n.type === 'group' || n.type === 'layer' || n.type === 'text') continue;
-        const m = s.worldMatrix(t.id);
-        if (n.type === 'image') { const b = { x: 0, y: 0, w: n.w, h: n.h }; for (const [u, v] of [[0, 0], [1, 0], [1, 1], [0, 1]]) this.points.push(apply(m, { x: b.w * u, y: b.h * v })); continue; }
+    // Snap points of every shape in view: nodes, segment midpoints, box corners, midpoints and centers; their outlines
+    // as segments; and where outlines cross.
+    this.points = []; this.segs = []; this.sources = []; this.srcBox = null; this.ptGrid = this.segGrid = null;
+    const st = this.settings, tol = Math.max(view.w, view.h) / 1500 || 0.2;
+    const segOwner: number[] = [];
+    this.targets.forEach((t, ti) => {
+      const n = s.get(t.id);
+      if (!n || n.type === 'layer' || this.points.length > 8000) return;
+      if (n.type !== 'group') this.collect(t.id, this.points, true);
+      if (n.type === 'group' || n.type === 'text' || n.type === 'image') return;
+      if ((st.paths || st.intersections) && this.segs.length < 240000) {
         const geo = nodeGeometry(s, t.id);
-        if (!geo) continue;
-        for (const sp of geo) for (const a of sp.nodes) this.points.push(apply(m, a));
-        if (this.points.length > 6000) break;
+        if (!geo) return;
+        for (const ring of flattenPath(geo, tol, s.worldMatrix(t.id))) {
+          const pts = ring.pts;
+          for (let i = 0; i + 1 < pts.length; i++) { this.segs.push(pts[i].x, pts[i].y, pts[i + 1].x, pts[i + 1].y); segOwner.push(ti); }
+          if (ring.closed && pts.length > 2) { const a = pts[pts.length - 1], b = pts[0]; this.segs.push(a.x, a.y, b.x, b.y); segOwner.push(ti); }
+        }
+      }
+    });
+    if (st.intersections) this.findIntersections(segOwner);
+    // What moves: its own nodes and box points snap (Inkscape's snap sources).
+    if (exclude.length) {
+      const top = exclude.filter((id) => !exclude.some((o) => o !== id && s.isAncestor(id, o)));
+      let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity;
+      for (const id of top) {
+        const b = worldBounds(s, id); if (!b) continue;
+        bx0 = Math.min(bx0, b.x); by0 = Math.min(by0, b.y); bx1 = Math.max(bx1, b.x + b.w); by1 = Math.max(by1, b.y + b.h);
+      }
+      if (Number.isFinite(bx0)) {
+        this.srcBox = { x: bx0, y: by0, w: bx1 - bx0, h: by1 - by0 };
+        const leaves = top.flatMap((id) => (s.get(id)?.type === 'group' ? s.descendants(id).filter((d) => s.get(d)?.type !== 'group') : [id]));
+        for (const id of leaves) { this.collect(id, this.sources, false); if (this.sources.length > 400) break; }
+        // The box of the whole moving set counts too (corners, midpoints, center).
+        this.boxPoints(this.srcBox, this.sources);
       }
     }
     if (this.settings.artboard) {
       const d = this.store.doc;
       this.targets.push({ id: '__artboard', r: { x: 0, y: 0, w: d.width, h: d.height } });
+      for (const [u, v] of [[0, 0], [1, 0], [1, 1], [0, 1]]) this.points.push({ p: { x: d.width * u, y: d.height * v }, kind: 'page' });
+      this.points.push({ p: { x: d.width / 2, y: d.height / 2 }, kind: 'center' });
     }
+  }
+
+  /** The snap points of one object (nodes, midpoints, and its box points), in world space. */
+  private collect(id: string, out: SnapPt[], asTarget: boolean) {
+    const s = this.store, st = this.settings, n = s.get(id);
+    if (!n || n.type === 'layer') return;
+    const m = s.worldMatrix(id);
+    if (n.type === 'image' || n.type === 'text') { const b = worldBounds(s, id); if (b) this.boxPoints(b, out, true); return; }
+    const geo = n.type === 'group' ? null : nodeGeometry(s, id);
+    if (geo && (st.point || st.smooth || st.midpoints)) {
+      let count = 0;
+      for (const sp of geo) {
+        const N = sp.nodes.length;
+        for (let i = 0; i < N; i++) {
+          const a = sp.nodes[i];
+          const hi = a.ix !== a.x || a.iy !== a.y, ho = a.ox !== a.x || a.oy !== a.y;
+          const smooth = !!a.smooth || (hi && ho && Math.abs((a.ix - a.x) * (a.oy - a.y) - (a.iy - a.y) * (a.ox - a.x)) < 1e-6 * (1 + Math.hypot(a.ix - a.x, a.iy - a.y) * Math.hypot(a.ox - a.x, a.oy - a.y)));
+          if (smooth ? st.smooth : st.point) out.push({ p: apply(m, a), kind: smooth ? 'smooth' : 'cusp' });
+          if (st.midpoints && (sp.closed || i < N - 1) && N > 1) {
+            const b = sp.nodes[(i + 1) % N];
+            const straight = a.ox === a.x && a.oy === a.y && b.ix === b.x && b.iy === b.y;
+            if (straight) out.push({ p: apply(m, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }), kind: 'mid' });
+          }
+          if (++count > (asTarget ? 2000 : 300)) return;
+        }
+      }
+    }
+    const b = worldBounds(s, id);
+    if (b) this.boxPoints(b, out);
+  }
+  private boxPoints(b: Rect, out: SnapPt[], force = false) {
+    const st = this.settings;
+    if (st.bboxCorners || force) for (const [u, v] of [[0, 0], [1, 0], [1, 1], [0, 1]]) out.push({ p: { x: b.x + b.w * u, y: b.y + b.h * v }, kind: 'bbox' });
+    if (st.bboxMidpoints || force) for (const [u, v] of [[0.5, 0], [1, 0.5], [0.5, 1], [0, 0.5]]) out.push({ p: { x: b.x + b.w * u, y: b.y + b.h * v }, kind: 'bboxMid' });
+    if (st.centers || force) out.push({ p: { x: b.x + b.w / 2, y: b.y + b.h / 2 }, kind: 'center' });
+  }
+
+  /** Crossings between outlines of different objects (a bucket grid keeps it near linear). */
+  private findIntersections(owner: number[]) {
+    const S = this.segs, n = S.length / 4;
+    if (n < 2) return;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (let i = 0; i < S.length; i += 2) { x0 = Math.min(x0, S[i]); x1 = Math.max(x1, S[i]); y0 = Math.min(y0, S[i + 1]); y1 = Math.max(y1, S[i + 1]); }
+    const cell = Math.max(x1 - x0, y1 - y0) / 64 || 1;
+    const grid = new Map<string, number[]>();
+    for (let i = 0; i < n; i++) {
+      const ax = Math.floor(Math.min(S[i * 4], S[i * 4 + 2]) / cell), bx = Math.floor(Math.max(S[i * 4], S[i * 4 + 2]) / cell);
+      const ay = Math.floor(Math.min(S[i * 4 + 1], S[i * 4 + 3]) / cell), by = Math.floor(Math.max(S[i * 4 + 1], S[i * 4 + 3]) / cell);
+      if ((bx - ax + 1) * (by - ay + 1) > 256) continue;
+      for (let gx = ax; gx <= bx; gx++) for (let gy = ay; gy <= by; gy++) { const k = `${gx},${gy}`; let l = grid.get(k); if (!l) grid.set(k, (l = [])); l.push(i); }
+    }
+    const seen = new Set<number>();
+    for (const list of grid.values()) {
+      if (list.length > 600) continue;
+      for (let a = 0; a < list.length; a++) for (let b = a + 1; b < list.length; b++) {
+        const i = list[a], j = list[b];
+        if (owner[i] === owner[j]) continue;
+        const key = i < j ? i * n + j : j * n + i;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const p = segX(S, i, j);
+        if (p) { this.points.push({ p, kind: 'intersection' }); if (this.points.length > 12000) return; }
+      }
+    }
+  }
+
+  private bucket(kind: 'pt' | 'seg', cell: number) {
+    const cur = kind === 'pt' ? this.ptGrid : this.segGrid;
+    if (cur && cur.cell === cell) return cur.map;
+    const map = new Map<string, number[]>();
+    const add = (k: string, i: number) => { let l = map.get(k); if (!l) map.set(k, (l = [])); l.push(i); };
+    if (kind === 'pt') this.points.forEach((q, i) => add(`${Math.floor(q.p.x / cell)},${Math.floor(q.p.y / cell)}`, i));
+    else {
+      const S = this.segs;
+      for (let i = 0; i < S.length / 4; i++) {
+        const ax = Math.floor(Math.min(S[i * 4], S[i * 4 + 2]) / cell), bx = Math.floor(Math.max(S[i * 4], S[i * 4 + 2]) / cell);
+        const ay = Math.floor(Math.min(S[i * 4 + 1], S[i * 4 + 3]) / cell), by = Math.floor(Math.max(S[i * 4 + 1], S[i * 4 + 3]) / cell);
+        if ((bx - ax + 1) * (by - ay + 1) > 1024) { add('*', i); continue; }
+        for (let gx = ax; gx <= bx; gx++) for (let gy = ay; gy <= by; gy++) add(`${gx},${gy}`, i);
+      }
+    }
+    if (kind === 'pt') this.ptGrid = { cell, map }; else this.segGrid = { cell, map };
+    return map;
+  }
+
+  /** The closest target point to p within thr. */
+  private nearestTarget(p: Vec, thr: number): { q: SnapPt; d: number } | null {
+    if (!this.points.length) return null;
+    const cell = Math.max(thr, 1e-6), map = this.bucket('pt', cell);
+    const cx = Math.floor(p.x / cell), cy = Math.floor(p.y / cell);
+    let best: { q: SnapPt; d: number } | null = null;
+    for (let gx = cx - 1; gx <= cx + 1; gx++) for (let gy = cy - 1; gy <= cy + 1; gy++) for (const i of map.get(`${gx},${gy}`) ?? []) {
+      const q = this.points[i], d = Math.hypot(q.p.x - p.x, q.p.y - p.y);
+      // Nodes and crossings win a near-tie over box points.
+      const w = d + (q.kind === 'bbox' || q.kind === 'bboxMid' || q.kind === 'center' || q.kind === 'page' ? thr * 0.15 : 0);
+      if (d <= thr && (!best || w < best.d)) best = { q, d: w };
+    }
+    return best;
+  }
+  /** The closest spot on another object's outline within thr. */
+  private nearestOnPaths(p: Vec, thr: number): { p: Vec; d: number } | null {
+    if (!this.settings.paths || !this.segs.length) return null;
+    const cell = Math.max(thr, 1e-6) * 2, map = this.bucket('seg', cell);
+    const cx = Math.floor(p.x / cell), cy = Math.floor(p.y / cell), S = this.segs;
+    let best: { p: Vec; d: number } | null = null;
+    const test = (i: number) => {
+      const ax = S[i * 4], ay = S[i * 4 + 1], bx = S[i * 4 + 2], by = S[i * 4 + 3];
+      const dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy;
+      const t = L2 ? Math.max(0, Math.min(1, ((p.x - ax) * dx + (p.y - ay) * dy) / L2)) : 0;
+      const q = { x: ax + dx * t, y: ay + dy * t }, d = Math.hypot(q.x - p.x, q.y - p.y);
+      if (d <= thr && (!best || d < best.d)) best = { p: q, d };
+    };
+    for (let gx = cx - 1; gx <= cx + 1; gx++) for (let gy = cy - 1; gy <= cy + 1; gy++) for (const i of map.get(`${gx},${gy}`) ?? []) test(i);
+    for (const i of map.get('*') ?? []) test(i);
+    return best;
+  }
+
+  /** Inkscape-style: every snap source (shifted by dx, dy) against the targets; the closest pair wins. */
+  private snapSources(src: SnapPt[], dx: number, dy: number, thr: number): { dx: number; dy: number; hint: SnapHint } | null {
+    if (!src.length) return null;
+    let best: { dx: number; dy: number; d: number; hint: SnapHint } | null = null;
+    for (const sp of src) {
+      const p = { x: sp.p.x + dx, y: sp.p.y + dy };
+      const t = this.nearestTarget(p, thr);
+      if (t && (!best || t.d < best.d)) best = { dx: t.q.p.x - p.x, dy: t.q.p.y - p.y, d: t.d, hint: { p: t.q.p, text: `${KIND_NAME[sp.kind]} to ${KIND_NAME[t.q.kind].toLowerCase()}` } };
+    }
+    if (best) return best;
+    // Nothing to land on: a node may still land on another object's outline.
+    for (const sp of src) {
+      if (sp.kind !== 'cusp' && sp.kind !== 'smooth' && sp.kind !== 'mid' && sp.kind !== 'bbox') continue;
+      const p = { x: sp.p.x + dx, y: sp.p.y + dy };
+      const t = this.nearestOnPaths(p, thr);
+      if (t && (!best || t.d < best.d)) best = { dx: t.p.x - p.x, dy: t.p.y - p.y, d: t.d, hint: { p: t.p, text: `${KIND_NAME[sp.kind]} to path` } };
+    }
+    return best;
   }
 
   private axisValues(axis: 'x' | 'y'): { v: number; t: Target | null }[] {
@@ -103,13 +297,6 @@ export class Snapper {
     return best;
   }
 
-  /** Nearest anchor to any of the given points (2D, within thr). */
-  private nearestPoint(ps: Vec[], thr: number): { from: Vec; to: Vec } | null {
-    if (!this.settings.point) return null;
-    let best: { from: Vec; to: Vec } | null = null, bd = thr;
-    for (const q of this.points) for (const p of ps) { const d = Math.hypot(q.x - p.x, q.y - p.y); if (d <= bd) { bd = d; best = { from: p, to: q }; } }
-    return best;
-  }
 
   /** The document grid (rectangular or isometric). */
   private get grid() { return this.store.doc.grid ?? { type: 'rect' as const, spacing: this.settings.gridSize, show: false }; }
@@ -155,15 +342,25 @@ export class Snapper {
   }
 
   snapRect(r: Rect, zoom: number, bypass = false): SnapResult {
+    const res = this.snapRectInner(r, zoom, bypass);
+    this.hint = res.hint ?? null;
+    return res;
+  }
+  private snapRectInner(r: Rect, zoom: number, bypass: boolean): SnapResult {
     const res: SnapResult = { dx: 0, dy: 0, lines: [], distances: [] };
     if (bypass || !this.settings.enabled) return res;
     const thr = this.settings.threshold / zoom;
     const refs = [0, 0.5, 1].flatMap((u) => [0, 0.5, 1].map((v) => ({ x: r.x + r.w * u, y: r.y + r.h * v })));
-    const pt = this.nearestPoint(refs, thr);
-    if (pt) {
-      res.dx = pt.to.x - pt.from.x; res.dy = pt.to.y - pt.from.y;
+    // The moving objects' own nodes and box points against everything else's (Inkscape). A box of another size than
+    // the one prepared (not a plain move) snaps with its corners, midpoints and center.
+    const sb = this.srcBox;
+    const same = !!sb && Math.abs(sb.w - r.w) < 1e-6 && Math.abs(sb.h - r.h) < 1e-6;
+    const src: SnapPt[] = same ? this.sources : [];
+    if (!same) this.boxPoints(r, src, true);
+    const sn = this.snapSources(src, same ? r.x - sb!.x : 0, same ? r.y - sb!.y : 0, thr);
+    if (sn) {
+      res.dx = sn.dx; res.dy = sn.dy; res.hint = sn.hint;
       const fr = { x: r.x + res.dx, y: r.y + res.dy, w: r.w, h: r.h };
-      res.lines.push({ axis: 'x', pos: pt.to.x, from: Math.min(fr.y, pt.to.y), to: Math.max(fr.y + fr.h, pt.to.y) }, { axis: 'y', pos: pt.to.y, from: Math.min(fr.x, pt.to.x), to: Math.max(fr.x + fr.w, pt.to.x) });
       if (this.settings.spacing) res.distances = this.distances(fr);
       return res;
     }
@@ -185,11 +382,18 @@ export class Snapper {
     return res;
   }
 
-  snapPoint(p: Vec, zoom: number, bypass = false): { p: Vec; lines: SnapLine[] } {
+  snapPoint(p: Vec, zoom: number, bypass = false, what: SnapKind = 'cusp'): { p: Vec; lines: SnapLine[]; hint?: SnapHint | null } {
+    const r = this.snapPointInner(p, zoom, bypass, what);
+    this.hint = r.hint ?? null;
+    return r;
+  }
+  private snapPointInner(p: Vec, zoom: number, bypass: boolean, what: SnapKind): { p: Vec; lines: SnapLine[]; hint?: SnapHint | null } {
     if (bypass || !this.settings.enabled) return { p, lines: [] };
     const thr = this.settings.threshold / zoom;
-    const pt = this.nearestPoint([p], thr);
-    if (pt) return { p: pt.to, lines: [{ axis: 'x', pos: pt.to.x, from: pt.to.y - 8 / zoom, to: pt.to.y + 8 / zoom }, { axis: 'y', pos: pt.to.y, from: pt.to.x - 8 / zoom, to: pt.to.x + 8 / zoom }] };
+    const t = this.nearestTarget(p, thr);
+    if (t) return { p: t.q.p, lines: [], hint: { p: t.q.p, text: `${KIND_NAME[what]} to ${KIND_NAME[t.q.kind].toLowerCase()}` } };
+    const op = this.nearestOnPaths(p, thr);
+    if (op) return { p: op.p, lines: [], hint: { p: op.p, text: `${KIND_NAME[what]} to path` } };
     const bx = this.best([p.x], 'x', thr), by = this.best([p.y], 'y', thr);
     if (!bx && !by && this.settings.grid && this.grid.spacing > 0) return { p: this.gridPoint(p), lines: [] };
     const q = { x: bx ? bx.v : this.fallback(p.x), y: by ? by.v : this.fallback(p.y) };
@@ -243,4 +447,16 @@ export class Snapper {
     if (down) out.push({ x1: midX(down), y1: r.y + r.h, x2: midX(down), y2: down.r.y, value: down.r.y - (r.y + r.h) });
     return out.filter((d) => d.value > 0.01 && d.value < 2000);
   }
+}
+
+/** Where segments i and j of a flat list (x1, y1, x2, y2…) cross, if they do. */
+function segX(S: number[], i: number, j: number): Vec | null {
+  const ax = S[i * 4], ay = S[i * 4 + 1], bx = S[i * 4 + 2], by = S[i * 4 + 3];
+  const cx = S[j * 4], cy = S[j * 4 + 1], dx = S[j * 4 + 2], dy = S[j * 4 + 3];
+  const rx = bx - ax, ry = by - ay, sx = dx - cx, sy = dy - cy;
+  const den = rx * sy - ry * sx;
+  if (Math.abs(den) < 1e-12) return null;
+  const t = ((cx - ax) * sy - (cy - ay) * sx) / den, u = ((cx - ax) * ry - (cy - ay) * rx) / den;
+  if (t < 0 || t > 1 || u < 0 || u > 1) return null;
+  return { x: ax + rx * t, y: ay + ry * t };
 }

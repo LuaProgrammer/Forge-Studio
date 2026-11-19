@@ -99,12 +99,27 @@ export class GradientTool implements Tool {
       s.emit('change');
     }
   }
-  up() { if (this.drag) { this.drag = null; this.ed.store.commit('Gradient'); } }
+  up(e: PointerInfo) {
+    const d = this.drag;
+    if (!d) return;
+    this.drag = null;
+    // A plain click (no drag) on another object picks it, like Inkscape's gradient tool; on empty space it does nothing.
+    if (d.kind === 'new' && Math.hypot(d.b.x - d.a.x, d.b.y - d.a.y) * this.ed.viewport.zoom <= 3) {
+      const hit = this.ed.hit(e.world);
+      if (hit && !this.target().includes(hit)) this.ed.store.setSelection([hit]);
+      return;
+    }
+    this.ed.store.commit('Gradient');
+  }
   dblclick(e: PointerInfo) {
-    const ends = this.ends(); if (!ends) return;
+    const ends = this.ends();
+    // Double-click away from the gradient line and from any object: done editing, back to the Selection tool.
+    const leave = () => { if (!this.ed.hit(e.world)) this.ed.setTool('select'); };
+    if (!ends) { leave(); return; }
     const ax = ends.b.x - ends.a.x, ay = ends.b.y - ends.a.y, L2 = ax * ax + ay * ay || 1;
     const t = ((e.world.x - ends.a.x) * ax + (e.world.y - ends.a.y) * ay) / L2;
-    if (t <= 0 || t >= 1) return;
+    const off = Math.abs((e.world.x - ends.a.x) * ay - (e.world.y - ends.a.y) * ax) / Math.sqrt(L2) * this.ed.viewport.zoom;
+    if (t <= 0 || t >= 1 || off > 8) { leave(); return; }
     const s = this.ed.store;
     for (const id of this.target()) {
       const g = this.grad(id); if (!g) continue;
