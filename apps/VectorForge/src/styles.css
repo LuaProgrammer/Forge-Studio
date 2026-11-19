@@ -138,7 +138,7 @@ svg.ic { display: block; flex: none; }
 .doc-x:hover { background: var(--hover); color: var(--text-hi); }
 .doc-new { flex: none; width: 24px; height: 22px; margin: 0 0 2px 4px; display: grid; place-items: center; border-radius: var(--r); color: var(--muted); }
 .doc-new:hover { background: var(--hover); color: var(--text-hi); }
-.canvas-wrap { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+.canvas-wrap { position: relative; flex: 1; min-height: 0; overflow: hidden; background: var(--pasteboard, #4c4c4c); }
 .canvas-wrap.drop::after { content: 'Drop SVG, PNG or .vforge'; position: absolute; inset: 12px; display: grid; place-items: center; border: 2px dashed var(--accent); background: var(--accent-soft); color: var(--text-hi); font-size: 14px; pointer-events: none; }
 .vf-canvas { display: block; outline: none; touch-action: none; }
 .text-editor { position: absolute; z-index: 5; padding: 0; margin: 0; border: 1px solid var(--accent); background: rgba(255,255,255,.92); color: #111; outline: none; resize: none; overflow: hidden; white-space: pre; }
@@ -386,7 +386,7 @@ button.ly-tag:hover { width: calc(var(--ly-tagw) + 2px); margin-left: 2px; }
 .orient.l { width: 13px; height: 9px; }
 
 /* ───── status bar ───── */
-.statusbar { overflow: hidden; display: flex; align-items: center; gap: 12px; padding: 0 8px; background: var(--win); border-top: 1px solid var(--line); color: var(--muted); font-size: 11px; }
+.statusbar { overflow: hidden; display: flex; align-items: center; gap: 12px; padding: 2px 4px; background: var(--win); border-top: 1px solid var(--line); color: var(--muted); font-size: 11px; }
 .zoom-input { width: 62px; height: 18px !important; padding: 0 4px !important; font-size: 11px; font-variant-numeric: tabular-nums; }
 .status-tool { color: var(--text); min-width: 90px; white-space: nowrap; }
 .status-text { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -657,7 +657,7 @@ body.panel-dragging .dock.top .dock-gap, body.panel-dragging .dock.bottom .dock-
 .bar-dock { display: flex; flex-direction: column; min-width: 0; }
 .bar-dock.bottom .bar-wrap.control { border-bottom: 0; border-top: 1px solid var(--line); }
 .app > .main { grid-row: 3; }
-.app { grid-template-rows: 26px auto minmax(0, 1fr) auto auto 22px; }
+.app { grid-template-rows: 26px auto minmax(0, 1fr) auto auto auto; }
 .app > .swatchbar { grid-row: 5; }
 .app > .statusbar { grid-row: 6; }
 .bar-wrap { display: flex; min-width: 0; min-height: 0; }
@@ -1039,3 +1039,9 @@ body.sec-dragging, body.sec-dragging * { cursor: grabbing !important; }
 .sw-pin { position: absolute; right: 1px; top: 1px; width: 5px; height: 5px; border-radius: 50%; background: var(--accent-hi); box-shadow: 0 0 0 1px rgba(0,0,0,.6); }
 .sw-foot { display: flex; align-items: center; gap: 6px; margin-top: 8px; color: var(--muted); font-size: 11px; }
 .sw-foot .spacer { flex: 1; }
+
+/* status bar: document controls */
+.num-box { width: 52px; height: 18px; text-align: right; }
+.sb-art { display: flex; align-items: center; gap: 4px; height: 18px; padding: 0 6px; border-radius: var(--r); background: var(--field); color: var(--text); }
+.sb-art:hover { background: var(--hover); color: var(--text-hi); }
+.statusbar .field { flex: none; }

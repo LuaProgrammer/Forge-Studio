@@ -12,7 +12,10 @@ import { UNITS } from '../core/units';
 
 /** Ruler thickness (0 while rulers are hidden: View › Rulers). */
 let RULER = 18;
-export function setRulersVisible(on: boolean) { RULER = on ? 18 : 0; }
+let rulersWanted = true, viewRotated = false;
+const syncRuler = () => { RULER = rulersWanted && !viewRotated ? 18 : 0; };
+/** Rulers hide while the view is rotated (they only make sense square to the page). */
+export function setRulersVisible(on: boolean) { rulersWanted = on; syncRuler(); }
 
 type Special =
   | { kind: 'pan'; start: Vec; panX: number; panY: number; right?: boolean }
@@ -34,6 +37,20 @@ export class CanvasView {
   private initialFit = false;
   private colors = { pasteboard: '#4c4c4c', ruler: '#474747', line: '#343434', text: '#b8b8b8', tick: '#8a8a8a', light: false };
 
+  /** View rotation in degrees (the canvas element is turned; pointer positions are turned back in `info`). */
+  private rot = 0;
+  get rotation() { return this.rot; }
+  setRotation(deg: number) {
+    this.rot = ((deg % 360) + 540) % 360 - 180;
+    this.canvas.style.transform = this.rot ? `rotate(${this.rot}deg)` : '';
+    this.canvas.style.transformOrigin = '50% 50%';
+    viewRotated = this.rot !== 0; syncRuler();
+    this.ed.requestRender();
+    this.onView();
+  }
+  /** Zoom, rotation or fit changed (the status bar listens). */
+  onView: () => void = () => {};
+
   /** Read the theme's colors (CSS variables) for the canvas chrome. */
   refreshColors() {
     const cs = getComputedStyle(document.documentElement);
@@ -45,6 +62,7 @@ export class CanvasView {
   constructor(private ed: Editor) {
     this.canvas = h('canvas', { class: 'vf-canvas', tabindex: '0' });
     this.el = h('div', { class: 'canvas-wrap' }, this.canvas);
+    this.el.style.overflow = 'hidden';
     this.ctx = this.canvas.getContext('2d', { alpha: false })!;
     ed.onRender = () => this.render();
     ed.editText = (id, isNew) => this.openTextEditor(id, isNew);
@@ -322,7 +340,13 @@ export class CanvasView {
   // ───────────── input ─────────────
   private info(e: PointerEvent | MouseEvent): PointerInfo {
     const r = this.canvas.getBoundingClientRect();
-    const screen = { x: e.clientX - r.left, y: e.clientY - r.top };
+    let screen = { x: e.clientX - r.left, y: e.clientY - r.top };
+    if (this.rot) {
+      // The element is turned about its center: undo that turn so tools see the unrotated canvas.
+      const a = -this.rot * Math.PI / 180, cx = this.canvas.clientWidth / 2, cy = this.canvas.clientHeight / 2;
+      const dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
+      screen = { x: cx + dx * Math.cos(a) - dy * Math.sin(a), y: cy + dx * Math.sin(a) + dy * Math.cos(a) };
+    }
     return { screen, world: this.ed.viewport.toWorld(screen), shift: e.shiftKey, alt: e.altKey, ctrl: e.ctrlKey || e.metaKey, button: e.button, clicks: e.detail, native: e };
   }
 

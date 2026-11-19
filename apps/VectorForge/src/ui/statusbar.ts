@@ -5,6 +5,7 @@ import type { Editor } from '../core/editor';
 import { selectionBounds } from '../core/geometry/compute';
 import { toUnit, UNIT_LIST, type Unit } from '../core/units';
 import { h, svgIcon } from './dom';
+import { numberField, selectField } from './fields';
 import { ICONS } from './icons';
 import type { Keymap } from './keymap';
 import { PREFS, setPrefs } from './prefs';
@@ -20,7 +21,7 @@ const ITEMS: [StatusItem, string, 'left' | 'right'][] = [
 const DEFAULT: StatusItem[] = ['desk', 'tool', 'hint', 'selection', 'size', 'layer', 'cursor', 'engine'];
 export const statusShown = (): Set<StatusItem> => new Set((PREFS.statusItems as StatusItem[] | undefined) ?? DEFAULT);
 
-export interface StatusParts { zoom: HTMLInputElement; desk: HTMLElement; tool: HTMLElement; hint: HTMLElement; cursor: HTMLElement; engine: HTMLElement; dirty: () => boolean; zoomTo: (z: number) => void }
+export interface StatusParts { rotation: { get: () => number; set: (deg: number) => void }; focusArtboard: () => void; zoom: HTMLInputElement; desk: HTMLElement; tool: HTMLElement; hint: HTMLElement; cursor: HTMLElement; engine: HTMLElement; dirty: () => boolean; zoomTo: (z: number) => void }
 
 export class StatusBar {
   readonly el = h('div', { class: 'statusbar' });
@@ -36,7 +37,7 @@ export class StatusBar {
 
   private menu(x: number, y: number) {
     const on = statusShown();
-    const items: CtxItem[] = [{ head: 'Show in the status bar' }, ...ITEMS.map(([k, l]) => ({ label: l, check: on.has(k), run: () => {
+    const items: CtxItem[] = [{ head: 'Show in the status bar' }, ...ITEMS.map(([k, l]) => ({ label: l, check: on.has(k), keep: true, run: () => {
       const cur = statusShown();
       if (cur.has(k)) cur.delete(k); else cur.add(k);
       setPrefs({ statusItems: ITEMS.map((i) => i[0]).filter((i) => cur.has(i)) });
@@ -58,6 +59,24 @@ export class StatusBar {
       ]);
     };
     return h('div', { class: 'zoom-box' }, this.parts.zoom, drop);
+  }
+
+  private rotBox?: HTMLInputElement;
+  private artBtn?: HTMLButtonElement;
+  private modeSel?: HTMLSelectElement;
+  /** The document controls, always first: zoom, canvas rotation, focused artboard, color channel. */
+  private docControls() {
+    const ed = this.ed;
+    const rot = numberField('Canvas rotation (degrees) — right-click to reset', () => this.parts.rotation.get(), (v) => this.parts.rotation.set(v), -180, 180, '°', 'sb-rot');
+    rot.el.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); this.parts.rotation.set(0); };
+    this.rotBox = rot.input;
+    const art = h('button', { class: 'sb-art', title: 'Focused artboard — click to fit it in the window' }, svgIcon(ICONS.zoomPage, 12), h('span', {}, 'Artboard 1'));
+    art.onclick = () => this.parts.focusArtboard();
+    this.artBtn = art;
+    const mode = selectField('', [['rgb', 'RGB'], ['cmyk', 'CMYK']], () => ed.store.doc.colorMode ?? 'rgb', (v) => { ed.store.doc.colorMode = v; ed.store.commit('Color mode'); }, false);
+    mode.select.classList.add('sb-unit'); mode.select.title = 'Document color channel (RGB / CMYK)';
+    this.modeSel = mode.select;
+    return [this.zoomBox(), rot.el, art, mode.el];
   }
 
   build() {
@@ -93,7 +112,7 @@ export class StatusBar {
       this.live.set(k, el);
       (side === 'left' ? left : right).push(el);
     }
-    this.el.replaceChildren(this.zoomBox(), ...left, h('div', { class: 'spacer' }), ...right.flatMap((e, i) => (i ? [h('i', { class: 'st-sep' }), e] : [e])));
+    this.el.replaceChildren(...this.docControls(), h('i', { class: 'st-sep' }), ...left, h('div', { class: 'spacer' }), ...right.flatMap((e, i) => (i ? [h('i', { class: 'st-sep' }), e] : [e])));
     this.refresh();
   }
 
@@ -115,6 +134,9 @@ export class StatusBar {
       set('stats', `Objects ${all.length - layers} · Layers ${layers} · Nodes ${nodes}`);
     }
     if (this.live.has('page')) set('page', `Page ${f(d.width)} × ${f(d.height)} ${u}${d.seamless ? ' · seamless' : ''}`);
+    if (this.rotBox && document.activeElement !== this.rotBox) this.rotBox.value = `${Math.round(this.parts.rotation.get() * 100) / 100}°`;
+    if (this.artBtn) this.artBtn.title = `Focused artboard: Artboard 1 (${f(d.width)} × ${f(d.height)} ${u}) — click to fit it in the window`;
+    if (this.modeSel && this.modeSel.value !== (d.colorMode ?? 'rgb')) this.modeSel.value = d.colorMode ?? 'rgb';
     if (this.live.has('unit')) (this.live.get('unit') as HTMLSelectElement).value = u;
     if (this.live.has('snap')) this.live.get('snap')!.classList.toggle('on', ed.snapper.settings.enabled);
     if (this.live.has('grid')) this.live.get('grid')!.classList.toggle('on', !!d.grid?.show);

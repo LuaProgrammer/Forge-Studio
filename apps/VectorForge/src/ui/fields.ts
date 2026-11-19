@@ -20,6 +20,19 @@ export function sliderField(label: string, get: () => number, set: (v: number, f
   return { el, bindings: [{ el: range, get: () => get() }, { el: box, get: () => r2(get()) }] };
 }
 
+/** A compact number box (math allowed) with a unit suffix: Enter or leaving the box applies, Esc cancels. */
+export function numberField(label: string, get: () => number, set: (v: number) => void, min: number, max: number, suffix = '', cls = ''): Field & { input: HTMLInputElement } {
+  const input = h('input', { type: 'text', class: `num-box ${cls}`.trim(), value: `${r2(get())}${suffix}`, title: label, spellcheck: 'false' });
+  input.addEventListener('focus', () => input.select());
+  input.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') input.blur(); if (e.key === 'Escape') { input.value = `${r2(get())}${suffix}`; input.blur(); } });
+  input.addEventListener('change', () => {
+    const v = evalMath(input.value.replace(suffix, '').trim());
+    if (v !== null) set(Math.min(max, Math.max(min, v)));
+    input.value = `${r2(get())}${suffix}`;
+  });
+  return { el: input, input, bindings: [{ el: input, get: () => `${r2(get())}${suffix}` }] };
+}
+
 /** A themed dropdown (dropdown.ts draws the list). */
 export function selectField<T extends string>(label: string, options: [T, string][], get: () => T, set: (v: T) => void, wide = true): Field & { select: HTMLSelectElement } {
   const sel = h('select', { title: label }, ...options.map(([v, t]) => h('option', { value: v }, t)));
