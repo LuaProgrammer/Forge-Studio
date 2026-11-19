@@ -10,6 +10,10 @@ import { askText, modal, type DocSpec } from './dialogs';
 import { h, svgIcon } from './dom';
 import { ICONS } from './icons';
 import { PREFS, setPrefs } from './prefs';
+import { Dropdown } from './components/dropdown';
+import { contextMenu } from './ctxmenu';
+import { searchField } from './fields';
+import { editedAgo, type RecentDoc } from '../io/recents';
 
 interface Preset { name: string; w: number; h: number; unit?: Unit; seamless?: boolean; template?: boolean; mine?: boolean }
 type Cat = 'recent' | 'saved' | 'roblox' | 'mobile' | 'web' | 'print' | 'textures';
@@ -44,37 +48,57 @@ export interface DocSpecX extends DocSpec {
   preview?: 'default' | 'pixel' | 'outline';
 }
 
-export function documentDialog(mode: 'new' | 'setup', spec: DocSpecX, done: (s: DocSpecX) => void) {
+/** What the full-page variant (the Home tab) adds: recent files with thumbnails, saved projects, opening files. */
+export interface FilesHooks {
+  recent: () => RecentDoc[];
+  openRecent: (r: RecentDoc) => void;
+  removeRecent: (r: RecentDoc) => void;
+  projects: () => Promise<{ name: string; modified: number; size: number }[]>;
+  openProject: (name: string) => void;
+  openFile: () => void;
+}
+
+/**
+ * The New Document view (Illustrator's): category tabs, preset cards, and Preset Details on the right. One component
+ * in two sizes: `page` fills the Home tab (its Recent tab shows recent files with thumbnails, plus saved projects and
+ * a search), `dialog` is the compact window for Ctrl+N / + / Document Setup.
+ */
+export function newDocView(mode: 'new' | 'setup', spec: DocSpecX, o: { variant: 'page' | 'dialog'; done: (s: DocSpecX) => void; close?: () => void; files?: FilesHooks }) {
+  const page = o.variant === 'page' && !!o.files;
   const st: DocSpecX = { bleed: { top: 0, right: 0, bottom: 0, left: 0 }, colorMode: 'rgb', ppi: 96, seamless: false, preview: 'default', ...spec, unit: spec.unit ?? 'px' };
   let unit: Unit = st.unit!;
   let useTemplate = mode === 'new' && !!PREFS.template && spec.template !== false;
-  let cat: Cat = mode === 'new' && (PREFS.recentDocs?.length || PREFS.template) ? 'recent' : 'roblox';
+  type Tab = Cat | 'files' | 'projects';
+  const tabsOf: [Tab, string][] = page ? [['files', 'Recent'], ['projects', 'Projects'], ...CATS.filter(([k]) => k !== 'recent').map(([k, l]) => [k, l] as [Tab, string])] : CATS;
+  let cat: Tab = page ? 'files' : mode === 'new' && (PREFS.recentDocs?.length || PREFS.template) ? 'recent' : 'roblox';
   let pickedKey = useTemplate ? 'template' : '';
   let linked = true;
   let adv = PREFS.docAdvanced ?? false;
+  let query = '';
 
-  const recent = (): Preset[] => [
+  const recentSizes = (): Preset[] => [
     ...(mode === 'new' && PREFS.template ? [templatePreset()] : []),
     ...(PREFS.recentDocs ?? []).map((r) => ({ name: r.name, w: r.w, h: r.h, unit: r.unit as Unit, seamless: r.seamless })),
   ];
   const saved = (): Preset[] => (PREFS.docPresets ?? []).map((p) => ({ name: p.name, w: p.w, h: p.h, unit: p.unit, seamless: p.seamless, mine: true }));
-  const list = (): Preset[] => (cat === 'recent' ? recent() : cat === 'saved' ? saved() : BUILTIN[cat]);
+  const presets = (): Preset[] => (cat === 'recent' ? recentSizes() : cat === 'saved' ? saved() : BUILTIN[cat as Exclude<Cat, 'recent' | 'saved'>] ?? []);
 
   const tabs = h('div', { class: 'ndx-tabs' });
   const grid = h('div', { class: 'ndx-grid' });
   const side = h('div', { class: 'ndx-side' });
   const r3 = (v: number) => Math.round(v * 1000) / 1000;
   const fmt = (p: Preset) => { const u = p.unit ?? 'px'; return `${r3(toUnit(p.w, u))} × ${r3(toUnit(p.h, u))} ${u}`; };
+  const big = page ? 1.25 : 0.82;
 
   /** A page-shaped icon in proportion, big enough to read (Illustrator's preset art). */
   const art = (p: Preset) => {
-    const k = Math.min(110 / p.w, 74 / p.h), w = Math.max(14, p.w * k), hh = Math.max(14, p.h * k);
-    if (p.template) return h('span', { class: 'ndx-art' }, h('span', { class: 'ndx-page tpl', style: { width: '74px', height: '74px' } }, svgIcon(ICONS.docSetup, 30)));
+    const k = Math.min(110 * big / p.w, 74 * big / p.h), w = Math.max(14, p.w * k), hh = Math.max(14, p.h * k);
+    if (p.template) return h('span', { class: 'ndx-art' }, h('span', { class: 'ndx-page tpl', style: { width: `${74 * big}px`, height: `${74 * big}px` } }, svgIcon(ICONS.docSetup, 30)));
     return h('span', { class: 'ndx-art' }, h('span', { class: `ndx-page${p.seamless ? ' seam' : ''}`, style: { width: `${w}px`, height: `${hh}px` } }, h('i', {})));
   };
 
-  const paintTabs = () => tabs.replaceChildren(...CATS.map(([k, l]) => h('button', { class: `ndx-tab${cat === k ? ' on' : ''}`, onclick: () => { cat = k; paintTabs(); paintGrid(); } },
-    k === 'recent' ? svgIcon(ICONS.undo, 13) : null, l)));
+  const paintTabs = () => tabs.replaceChildren(...tabsOf.map(([k, l]) => h('button', { class: `ndx-tab${cat === k ? ' on' : ''}`, onclick: () => { cat = k; paintTabs(); paintGrid(); } },
+    k === 'recent' || k === 'files' ? svgIcon(ICONS.undo, 13) : null, l)));
 
   const pick = (p: Preset, key: string) => {
     pickedKey = key;
@@ -84,34 +108,55 @@ export function documentDialog(mode: 'new' | 'setup', spec: DocSpecX, done: (s: 
     paintGrid(); paintSide();
   };
 
-  const paintGrid = () => {
-    const ps = list();
-    const head = h('div', { class: 'ndx-head' }, h('span', {}, `${CATS.find((c) => c[0] === cat)![1].toUpperCase()} (${ps.length})`),
-      cat === 'saved' ? h('span', { class: 'hint' }, 'Save one with the icon beside the name') : null);
-    grid.replaceChildren(head, ps.length ? h('div', { class: 'ndx-cards' }, ...ps.map((p, i) => {
-      const key = p.template ? 'template' : `${cat}:${i}`;
-      const card = h('button', { class: `ndx-card${pickedKey === key ? ' on' : ''}`, title: p.template ? 'File › Template › Save as Default Template' : fmt(p) },
-        art(p), h('b', {}, p.template ? 'Default template' : p.name), h('small', {}, fmt(p)));
-      card.onclick = () => pick(p, key);
-      card.ondblclick = () => { pick(p, key); ok(); };
-      if (p.mine) {
-        const del = h('span', { class: 'ndx-del', title: 'Delete this preset' }, svgIcon(ICONS.close, 9));
-        del.onclick = (e) => { e.stopPropagation(); setPrefs({ docPresets: (PREFS.docPresets ?? []).filter((x) => x.name !== p.name) }); paintGrid(); };
-        card.append(del);
-      }
-      return card;
-    })) : h('p', { class: 'hint ndx-empty' }, cat === 'saved' ? 'No saved presets yet.' : 'Nothing here yet: documents you make show up here.'));
+  const header = (label: string, n: number, extra?: HTMLElement | null) => h('div', { class: 'ndx-head' }, h('span', {}, `${label} (${n})`), extra ?? null);
+  const match = (name: string) => !query || name.toLowerCase().includes(query);
+
+  const paintGrid = async () => {
+    if (cat === 'files' && o.files) {
+      const list = o.files.recent().filter((r) => match(r.name));
+      grid.replaceChildren(header('YOUR RECENT FILES', list.length), list.length ? h('div', { class: 'ndx-cards files' }, ...list.map((r) => {
+        const card = h('button', { class: 'ndx-card file', title: r.path ? `${r.name}\n${r.path}` : r.name },
+          h('span', { class: 'ndx-art thumb' }, r.thumb ? h('img', { src: r.thumb, alt: '', draggable: 'false' }) : h('span', { class: 'ndx-page' })),
+          h('b', {}, r.name), h('small', {}, editedAgo(r.edited)));
+        card.onclick = () => o.files!.openRecent(r);
+        card.oncontextmenu = (e) => { e.preventDefault(); contextMenu(e.clientX, e.clientY, [{ head: r.name }, { label: 'Open', icon: 'folder', run: () => o.files!.openRecent(r) }, ...(r.path ? [{ label: r.path, disabled: true }] : []), null, { label: 'Remove from recent files', icon: 'close', run: () => { o.files!.removeRecent(r); setTimeout(paintGrid, 50); } }]); };
+        return card;
+      })) : h('p', { class: 'hint ndx-empty' }, query ? 'No file matches.' : 'Files you open or make show up here. Pick a size from the tabs to start one.'));
+      return;
+    }
+    if (cat === 'projects' && o.files) {
+      grid.replaceChildren(header('PROJECTS', 0), h('p', { class: 'hint ndx-empty' }, 'Loading…'));
+      const list = (await o.files.projects().catch(() => [])).filter((p) => match(p.name));
+      if (cat !== 'projects') return;
+      grid.replaceChildren(header('PROJECTS', list.length), list.length ? h('div', { class: 'ndx-cards' }, ...list.map((p) => {
+        const card = h('button', { class: 'ndx-card', title: p.name }, h('span', { class: 'ndx-art' }, h('span', { class: 'ndx-proj' }, svgIcon(ICONS.docSetup, 30))), h('b', {}, p.name), h('small', {}, `${editedAgo(p.modified)} · ${(p.size / 1024).toFixed(0)} KB`));
+        card.onclick = () => o.files!.openProject(p.name);
+        return card;
+      })) : h('p', { class: 'hint ndx-empty' }, 'Projects saved in the app (Ctrl+S) show up here.'));
+      return;
+    }
+    const ps = presets().filter((p) => match(p.name));
+    grid.replaceChildren(header(`${tabsOf.find((c) => c[0] === cat)?.[1].toUpperCase() ?? ''}`, ps.length, cat === 'saved' ? h('span', { class: 'hint' }, 'Save one with the icon beside the name') : null),
+      ps.length ? h('div', { class: 'ndx-cards' }, ...ps.map((p, i) => {
+        const key = p.template ? 'template' : `${cat}:${i}`;
+        const card = h('button', { class: `ndx-card${pickedKey === key ? ' on' : ''}`, title: p.template ? 'File › Template › Save as Default Template' : fmt(p) },
+          art(p), h('b', {}, p.template ? 'Default template' : p.name), h('small', {}, fmt(p)));
+        card.onclick = () => pick(p, key);
+        card.ondblclick = () => { pick(p, key); ok(); };
+        if (p.mine) {
+          const del = h('span', { class: 'ndx-del', title: 'Delete this preset' }, svgIcon(ICONS.close, 9));
+          del.onclick = (e) => { e.stopPropagation(); setPrefs({ docPresets: (PREFS.docPresets ?? []).filter((x) => x.name !== p.name) }); void paintGrid(); };
+          card.append(del);
+        }
+        return card;
+      })) : h('p', { class: 'hint ndx-empty' }, cat === 'saved' ? 'No saved presets yet.' : 'Nothing here yet: documents you make show up here.'));
   };
 
   /** A number with its unit written beside it, inside the box. */
-  const numBox = (get: () => number, set: (v: number) => void, u: () => string, o: { min?: number; title?: string } = {}) =>
-    new NumberBox({ get: () => r3(get()), set: (v, f) => { if (f) { set(Math.max(o.min ?? -Infinity, v)); paintSide(); } }, min: o.min, suffix: ` ${u()}`, title: o.title, cls: 'ndx-num', live: false, decimals: 3, prop: null }).el;
-  const sel = <T extends string>(opts: [T, string][], get: () => T, set: (v: T) => void) => {
-    const s = h('select', {}, ...opts.map(([v, l]) => h('option', { value: v }, l)));
-    s.value = get();
-    s.onchange = () => { set(s.value as T); paintSide(); };
-    return s;
-  };
+  const numBox = (get: () => number, set: (v: number) => void, u: () => string, o2: { min?: number; title?: string } = {}) =>
+    new NumberBox({ get: () => r3(get()), set: (v, f) => { if (f) { set(Math.max(o2.min ?? -Infinity, v)); paintSide(); } }, min: o2.min, suffix: ` ${u()}`, title: o2.title, cls: 'ndx-num', live: false, decimals: 3, prop: null }).el;
+  const sel = <T extends string>(opts: [T, string][], get: () => T, set: (v: T) => void) =>
+    new Dropdown({ options: opts.map(([value, label]) => ({ value, label })), value: get(), editable: false, cls: 'ndx-dd', onChange: (v) => { set(v as T); paintSide(); } }).el;
   const lab = (t: string) => h('div', { class: 'ndx-lab' }, t);
 
   const paintSide = () => {
@@ -121,10 +166,10 @@ export function documentDialog(mode: 'new' | 'setup', spec: DocSpecX, done: (s: 
     const savePreset = h('button', { class: 'icon-btn', title: 'Save these settings as a preset (Saved tab)' }, svgIcon(ICONS.download, 16));
     savePreset.onclick = () => askText('Save preset', 'Preset name', `${r3(toUnit(st.width, unit))} × ${r3(toUnit(st.height, unit))} ${unit}`, (n) => {
       setPrefs({ docPresets: [...(PREFS.docPresets ?? []).filter((x) => x.name !== n), { name: n, w: st.width, h: st.height, unit, seamless: st.seamless }] });
-      cat = 'saved'; paintTabs(); paintGrid();
+      cat = 'saved'; paintTabs(); void paintGrid();
     });
     const land = st.width >= st.height;
-    const swap = () => { const t = st.width; st.width = st.height; st.height = t; pickedKey = ''; paintGrid(); paintSide(); };
+    const swap = () => { const t = st.width; st.width = st.height; st.height = t; pickedKey = ''; void paintGrid(); paintSide(); };
     const orient = h('div', { class: 'ndx-orient' },
       h('button', { class: `ndx-or${!land ? ' on' : ''}`, title: 'Portrait', onclick: () => { if (land && st.width !== st.height) swap(); } }, h('i', { class: 'p' })),
       h('button', { class: `ndx-or${land && st.width !== st.height ? ' on' : ''}`, title: 'Landscape', onclick: () => { if (!land) swap(); } }, h('i', { class: 'l' })));
@@ -138,7 +183,7 @@ export function documentDialog(mode: 'new' | 'setup', spec: DocSpecX, done: (s: 
     const bgMode: 'none' | 'white' | 'color' = st.background.alpha <= 0 ? 'none' : st.background.color.toLowerCase() === '#ffffff' ? 'white' : 'color';
     const swatch: HTMLButtonElement = h('button', { class: 'ndx-sw', title: 'Background color', onclick: () => openColorPopup(swatch, colorHost('Background', () => st.background, (color, alpha, f) => { st.background = { color, alpha: alpha || 1 }; if (f) paintSide(); else (swatch.firstElementChild as HTMLElement).style.background = color; })) }, h('i', { style: { background: st.background.alpha > 0 ? st.background.color : '' } }));
     const advHead = h('button', { class: `ndx-adv${adv ? ' open' : ''}`, onclick: () => { adv = !adv; setPrefs({ docAdvanced: adv }); paintSide(); } }, svgIcon(ICONS.caret, 9), 'Advanced Options');
-    side.replaceChildren(
+    const details = h('div', { class: 'ndx-details' },
       h('div', { class: 'ndx-h' }, 'PRESET DETAILS'),
       h('div', { class: 'ndx-namerow' }, name, savePreset),
       lab('Width'), h('div', { class: 'ndx-two' }, numBox(() => toUnit(st.width, unit), (v) => { st.width = Math.max(1, fromUnit(v, unit)); pickedKey = ''; }, () => unit, { min: 0.001 }), unitSel),
@@ -147,7 +192,7 @@ export function documentDialog(mode: 'new' | 'setup', spec: DocSpecX, done: (s: 
       lab('Bleed'),
       h('div', { class: 'ndx-bleed' }, bleedBox('top', 'Top'), bleedBox('bottom', 'Bottom'), link, bleedBox('left', 'Left'), bleedBox('right', 'Right')),
       lab('Background Contents'),
-      h('div', { class: 'ndx-two ndx-bgrow' }, sel([['none', 'Transparent'], ['white', 'White'], ['color', 'Color']], () => bgMode, (v) => {
+      h('div', { class: 'ndx-bgrow' }, sel([['none', 'Transparent'], ['white', 'White'], ['color', 'Color']], () => bgMode, (v) => {
         st.background = v === 'none' ? { color: st.background.color, alpha: 0 } : v === 'white' ? { color: '#ffffff', alpha: 1 } : { color: st.background.color.toLowerCase() === '#ffffff' ? '#808080' : st.background.color, alpha: 1 };
       }), swatch),
       advHead,
@@ -156,21 +201,34 @@ export function documentDialog(mode: 'new' | 'setup', spec: DocSpecX, done: (s: 
         lab('Raster Effects'), sel([['96', 'Screen (96 ppi)'], ['150', 'Medium (150 ppi)'], ['300', 'High (300 ppi)']], () => String(st.ppi) as '96', (v) => { st.ppi = +v; }),
         lab('Preview Mode'), sel([['default', 'Default'], ['pixel', 'Pixel'], ['outline', 'Outline']], () => st.preview!, (v) => { st.preview = v; }),
         h('label', { class: 'check ndx-seam', title: 'Inkscape’s seamless pattern: the page is shown tiled around itself' }, (() => { const c = h('input', { type: 'checkbox' }); c.checked = !!st.seamless; c.onchange = () => { st.seamless = c.checked; }; return c; })(), h('span', {}, 'Seamless texture (show the page tiled)')),
-      ] : []),
-      h('span', { class: 'ndx-fill' }),
-      h('div', { class: 'ndx-btns' }, h('button', { class: 'btn primary', onclick: ok }, mode === 'new' ? 'Create' : 'Apply'), h('button', { class: 'btn', onclick: () => close() }, 'Close')));
+      ] : []));
+    // The buttons stay put at the bottom; only the details scroll when they don't fit.
+    const btns = h('div', { class: 'ndx-btns' }, h('button', { class: 'btn primary', onclick: ok }, mode === 'new' ? 'Create' : 'Apply'),
+      page ? h('button', { class: 'btn', onclick: () => o.files!.openFile() }, 'Open…') : h('button', { class: 'btn', onclick: () => o.close?.() }, 'Close'));
+    side.replaceChildren(details, btns);
   };
 
   const ok = () => {
     const out: DocSpecX = { ...st, name: st.name.trim() || 'Untitled', unit, template: useTemplate, width: Math.round(st.width * 100) / 100, height: Math.round(st.height * 100) / 100 };
     if (mode === 'new' && !out.template) setPrefs({ recentDocs: [{ name: `${r3(toUnit(out.width, unit))} × ${r3(toUnit(out.height, unit))}`, w: out.width, h: out.height, unit, seamless: out.seamless }, ...(PREFS.recentDocs ?? []).filter((r) => !(r.w === out.width && r.h === out.height && r.unit === unit))].slice(0, 10) });
-    close();
-    done(out);
+    o.close?.();
+    o.done(out);
   };
 
-  paintTabs(); paintGrid(); paintSide();
-  const body = h('div', { class: 'ndx' }, h('div', { class: 'ndx-main' }, tabs, grid), side);
-  const close = modal(mode === 'new' ? 'New Document' : 'Document Setup', body, { wide: true });
+  paintTabs(); void paintGrid(); paintSide();
+  const main = h('div', { class: 'ndx-main' }, tabs, grid);
+  if (page) {
+    const find = searchField('Search recent files and presets', (q) => { query = q.trim().toLowerCase(); void paintGrid(); }, 'ndx-find');
+    main.append(h('div', { class: 'ndx-foot' }, svgIcon(ICONS.search, 15), find, h('button', { class: 'btn ndx-open', onclick: () => o.files!.openFile() }, svgIcon(ICONS.folder, 14), 'Open file…')));
+  }
+  const el = h('div', { class: `ndx ${o.variant}` }, main, side);
+  return { el, refresh: () => { void paintGrid(); }, setName: (n: string) => { st.name = n; paintSide(); } };
+}
+
+export function documentDialog(mode: 'new' | 'setup', spec: DocSpecX, done: (s: DocSpecX) => void) {
+  let close: () => void = () => {};
+  const v = newDocView(mode, spec, { variant: 'dialog', done, close: () => close() });
+  close = modal(mode === 'new' ? 'New Document' : 'Document Setup', v.el, { wide: true });
 }
 
 function templatePreset(): Preset {

@@ -118,6 +118,10 @@ export class CanvasView {
     const t0 = performance.now();
     const { ctx, ed } = this;
     const vp = ed.viewport, k = ed.dpr, s = ed.store, d = s.doc;
+    // The scrolling limit (Preferences › Editing) is kept around the page's center.
+    vp.limit = PREFS.canvasLimit ?? 30000;
+    vp.home = { x: d.width / 2, y: d.height / 2 };
+    vp.clamp();
     const W = this.canvas.width, H = this.canvas.height;
     const base: [number, number, number, number, number, number] = [vp.zoom * k, 0, 0, vp.zoom * k, vp.panX * k, vp.panY * k];
     if (!this.scene || this.scene.width !== W || this.scene.height !== H) { this.scene = document.createElement('canvas'); this.scene.width = W; this.scene.height = H; this.sceneKey = null; }
@@ -538,7 +542,7 @@ export class CanvasView {
       if (!this.down && (this.hitGuide(pi.screen) && ed.tool.id === 'select')) c.style.cursor = this.hitGuide(pi.screen)!.axis === 'x' ? 'col-resize' : 'row-resize';
       else if (this.spaceHeld) c.style.cursor = this.down ? 'grabbing' : 'grab';
       ed.tool.move?.(pi, this.down);
-      if (this.down) ed.requestRender();
+      if (this.down) { ed.requestRender(); if (ed.tool.id === 'select' && ed.tool.busy?.()) ed.hooks.panelDragOver?.(e.clientX, e.clientY); }
     });
     const end = (e: PointerEvent) => {
       if (!this.down) return;
@@ -561,6 +565,9 @@ export class CanvasView {
         ed.requestRender();
         return;
       }
+      // Dragged off the canvas onto a panel that takes objects (Libraries): the move is undone, the panel keeps a copy.
+      if (ed.tool.id === 'select' && ed.tool.busy?.() && ed.hooks.panelDrop?.(e.clientX, e.clientY)) ed.store.revert();
+      ed.hooks.panelDragOver?.(-1, -1);
       ed.tool.up?.(pi);
     };
     c.addEventListener('pointerup', end);

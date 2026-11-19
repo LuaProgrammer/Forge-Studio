@@ -117,6 +117,10 @@ export class Editor {
     numericTransform?: (kind: 'rotate' | 'reflect' | 'scale' | 'shear', origin: Vec) => void;
     toolOptionsChanged?: () => void;
     askSize?: (title: string, done: (w: number, h: number) => void) => void;
+    /** Objects dragged off the canvas: true when the spot takes them (the Libraries panel); the move is undone. */
+    panelDrop?: (clientX: number, clientY: number) => boolean;
+    /** Objects being dragged: a panel under the pointer can light up. */
+    panelDragOver?: (clientX: number, clientY: number) => void;
   } = {};
   setCursor: (c: string) => void = () => {};
 

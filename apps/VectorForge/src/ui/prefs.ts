@@ -22,6 +22,11 @@ export interface Prefs {
   /** Colors picked recently (color selector's Recent row), newest first. */
   recentColors?: string[];
   /** Color selector sizes (Preferences › Interface › Color selector): pop-up width, stop list height, crop area height. */
+  /** How far the view can scroll and zoom out from the page center, in document units (0 = no limit). */
+  canvasLimit?: number;
+  /** Libraries panel: the library shown, and list view instead of thumbnails. */
+  library?: string;
+  libraryList?: boolean;
   /** Home tab: list view instead of cards. */
   homeList?: boolean;
   /** Transform reference point 0…8 (row by row from the top left), shared by Properties and the Transform panel. */

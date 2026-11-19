@@ -23,6 +23,7 @@ import { colorHost } from '../components/painthost';
 import { inlineTextEdit, refreshBindings, searchField, selectField, sliderField, type FieldBinding } from '../fields';
 import { backdropKey, paintPageBackdrop } from '../page-backdrop';
 import { layersPanelPrefs, onPrefs } from '../prefs';
+import { goTo } from '../goto';
 
 const TYPE_NAMES: Record<VNode['type'], string> = { layer: 'Layer', group: 'Group', path: 'Path', rect: 'Rectangle', ellipse: 'Ellipse', star: 'Star', image: 'Image', text: 'Text', boolean: 'Compound Shape', radial: 'Radial Array', offset: 'Offset', clone: 'Clone' };
 const BLENDS: BlendMode[] = ['normal', 'darken', 'multiply', 'color-burn', 'lighten', 'screen', 'color-dodge', 'overlay', 'soft-light', 'hard-light', 'difference', 'exclusion', 'hue', 'saturation', 'color', 'luminosity'];
@@ -430,6 +431,7 @@ export class LayersPanel {
     if (n) {
       const isLayer = n.type === 'layer', inert = s.inLockedLayer(n.id);
       items.push({ head: n.name || `<${TYPE_NAMES[n.type]}>` },
+        { label: 'Go to', icon: 'locate', run: () => goTo(this.ed, [n.id]) },
         { label: 'Rename', icon: 'edit', key: 'F2', disabled: inert, run: () => this.rename(n.id) });
       if (isLayer) items.push({ label: 'Tag Color…', icon: 'color', run: () => { const bar = this.list.querySelector<HTMLElement>(`.layer-row[data-id="${CSS.escape(n.id)}"] .ly-tag`); if (bar) this.tagMenu(n.id, bar); } });
       items.push(

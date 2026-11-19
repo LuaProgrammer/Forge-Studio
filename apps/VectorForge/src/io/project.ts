@@ -89,6 +89,7 @@ export async function loadSession(): Promise<SessionFile | null> {
     const f = await (await r.getFileHandle(SESSION)).getFile();
     const s = JSON.parse(await f.text()) as SessionFile;
     const docs = (s.docs ?? []).map((d) => parseDoc(JSON.stringify(d)));
-    return docs.length ? { active: Math.min(Math.max(0, s.active | 0), docs.length - 1), docs } : null;
+    // An empty session is a real answer (everything was closed): the app opens on Home, not the last autosave.
+    return { active: docs.length ? Math.min(Math.max(0, s.active | 0), docs.length - 1) : 0, docs };
   } catch { return null; }
 }

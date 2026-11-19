@@ -215,6 +215,7 @@ export const ICONS = {
   tweak: P_(ci(12, 12, 9.5), FAINT) + P_(ci(12, 12, 5.8), SOFT) + P_('M12 9.2a2.8 2.8 0 1 1 0 5.6 2.8 2.8 0 0 1 0-5.6Z'),
   // Path effects (a wavy line with a sparkle), symbols, markers (an arrowhead), arrange (a grid), find
   pathEffects: P_('M2 15.5c3-6 6-6 8 0s5 6 8 0', SK(2.4)) + P_('M18 2.5l1.2 2.8 2.8 1.2-2.8 1.2-1.2 2.8-1.2-2.8-2.8-1.2 2.8-1.2Z', SOFT),
+  library: P_(rr(3, 4, 4, 14.5, 1)) + P_(rr(8.2, 2.5, 4, 16, 1), SOFT) + P_(rotRect(17.2, 10.5, 14, -2.1, -7.6, 4.2, 15.2)) + P_(rr(2, 19.6, 20, 2.4, 1.1), SOFT),
   symbols: P_(rr(2.5, 2.5, 8.5, 8.5, 1.6)) + P_(ci(17.3, 6.8, 4.3), SOFT) + P_(pg(6.8, 13, 11.3, 21.3, 2.3, 21.3), SOFT) + P_(starPg(17.3, 17.3, 5, 4.6, 2)),
   markers: P_(rr(2, 10.8, 13, 2.4, 1.2), SOFT) + P_('M12.5 5.5 22 12l-9.5 6.5Z'),
   arrange: P_(rr(2.5, 2.5, 8, 8, 1.6) + rr(13.5, 13.5, 8, 8, 1.6)) + P_(rr(13.5, 2.5, 8, 8, 1.6) + rr(2.5, 13.5, 8, 8, 1.6), SOFT),

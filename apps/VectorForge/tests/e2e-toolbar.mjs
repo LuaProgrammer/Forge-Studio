@@ -157,8 +157,8 @@ const slotAfterDrag = async (x) => { await dragFromTo([grip.x + grip.width / 2, 
 const gap = await W(() => ({ strip: document.querySelector('.qstrip').getBoundingClientRect().right, center: document.querySelector('.main > .center').getBoundingClientRect().right }));
 let r = await slotAfterDrag(gap.strip);
 check('Docks between the panel strip and the right dock', r.slot === '3' && !r.float, JSON.stringify(r));
-const order = await W(() => [...document.querySelector('.main').children].filter((c) => c.offsetWidth).sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left).map((c) => c.className.split(' ').slice(0, 2).join('.')));
-check('…and sits there in the row', order.indexOf('bar-wrap.tools') === order.indexOf('qstrip') + 1, order.join(' | '));
+const order = await W(() => [...document.querySelector('.main').children].filter((c) => c.offsetWidth).sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left).map((c) => (c.classList.contains('strip') ? 'strip' : c.className.split(' ').slice(0, 2).join('.'))));
+check('…and sits there in the row', order.indexOf('bar-wrap.tools') === order.indexOf('strip') + 1, order.join(' | '));
 await page.screenshot({ path: `${out}tx-5-docked-between.png` });
 const g2 = await (await page.$('.bar-grip.tools')).boundingBox();
 await dragFromTo([g2.x + g2.width / 2, g2.y + 4], [gap.center - 2, 400], 16);

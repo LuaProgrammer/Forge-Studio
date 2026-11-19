@@ -32,8 +32,22 @@ export interface Layout {
   /** Commands bar: its own movable bar, top (default), bottom or floating. */
   commandsAt?: 'top' | 'bottom' | 'float';
   commandsPos?: { x: number; y: number };
+  /** The panel strip's icons; '-' separates groups. */
   strip: string[];
   open: string[];
+  /** Panel strip: where it sits in the row (same slots as the Tools panel; default 2) or floating at stripPos. */
+  stripSlot?: ToolsSlot;
+  stripAt?: 'dock' | 'float';
+  stripPos?: { x: number; y: number };
+  /** Icons only, icons with names (stripW wide), or every panel shown in stacked groups (stripXW wide). */
+  stripMode?: 'icons' | 'names' | 'expanded';
+  stripPrev?: 'icons' | 'names';
+  stripW?: number;
+  stripXW?: number;
+  /** Top and bottom bars (commands, tool controls, swatches): where the swatch bar is, and their order. */
+  swatchAt?: 'top' | 'bottom' | 'float';
+  swatchPos?: { x: number; y: number };
+  barsOrder?: BarKey[];
   floats: Floating[];
   controlBar: boolean;
   taskBar: boolean;
@@ -44,12 +58,13 @@ export interface Layout {
   toolsTwoColumns: boolean;
 }
 export type ToolsSlot = 0 | 1 | 2 | 3 | 4;
+export type BarKey = 'commands' | 'control' | 'swatch';
 export interface WorkspacePrefs { current: string; layouts: Record<string, Layout>; custom: string[] }
 
 const ESSENTIALS: Layout = {
   left: { width: 240, groups: [] },
   right: { width: 272, groups: [{ tabs: ['properties', 'layers'], active: 'properties' }] },
-  strip: ['fillstroke', 'transformalign', 'pathfinder'],
+  strip: ['fillstroke', '-', 'transformalign', 'pathfinder', '-', 'library'],
   open: [], floats: [], controlBar: true, taskBar: true, toolsTwoColumns: false,
 };
 const CLASSIC: Layout = {
@@ -58,7 +73,7 @@ const CLASSIC: Layout = {
     { tabs: ['fillstroke'], active: 'fillstroke', height: 55 },
     { tabs: ['layers'], active: 'layers', height: 45 },
   ] },
-  strip: ['properties', 'transformalign', 'pathfinder'],
+  strip: ['properties', '-', 'transformalign', 'pathfinder', '-', 'library'],
   open: [], floats: [], controlBar: true, taskBar: true, toolsTwoColumns: false,
 };
 export const BUILTIN_WORKSPACES: Record<string, Layout> = { Essentials: ESSENTIALS, 'Essentials Classic': CLASSIC };
@@ -66,7 +81,7 @@ export const BUILTIN_WORKSPACES: Record<string, Layout> = { Essentials: ESSENTIA
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 export type Side = 'left' | 'right' | 'top' | 'bottom';
 const SIDES: Side[] = ['left', 'right', 'top', 'bottom'];
-type Spot = { kind: 'group'; g: Group } | { kind: 'gap'; side: Side; at: number } | { kind: 'strip'; at: number } | { kind: 'float'; f: Floating } | { kind: 'loose'; x: number; y: number };
+type Spot = { kind: 'group'; g: Group } | { kind: 'gap'; side: Side; at: number } | { kind: 'strip'; g: number; before: string | null; newGroup?: boolean } | { kind: 'float'; f: Floating } | { kind: 'loose'; x: number; y: number };
 
 /**
  * Panels, Illustrator-style: docked in tab groups on either side, iconized on the quick-access strip (click an icon to
@@ -145,6 +160,19 @@ export class PanelHost {
   }
   float(id: string) { const r = this.panels.get(id)!.el.getBoundingClientRect(); this.floatAt(id, Math.max(60, r.left - 20 || 300), Math.max(80, r.top - 20 || 120)); this.commit(); }
   pinToStrip(id: string, at = this.layout.strip.length) { this.detach(id); this.layout.strip.splice(Math.min(at, this.layout.strip.length), 0, id); this.layout.open = this.layout.open.filter((x) => x !== id); this.commit(); }
+  /** A whole tab group goes onto the strip as its own group. */
+  pinGroupToStrip(ids: string[]) { for (const id of ids) this.detach(id); this.layout.strip.push('-', ...ids); this.commit(); }
+  /** The strip's groups (split at the '-' separators). */
+  stripGroups(strip = this.layout.strip): string[][] { const out: string[][] = [[]]; for (const id of strip) if (id === '-') out.push([]); else out[out.length - 1].push(id); return out; }
+  private static joinGroups(gs: string[][]) { return gs.filter((g) => g.length).flatMap((g, i) => (i ? ['-', ...g] : g)); }
+  /** Strip placement, mode and widths. */
+  setStrip(p: Partial<Pick<Layout, 'stripSlot' | 'stripAt' | 'stripPos' | 'stripMode' | 'stripPrev' | 'stripW' | 'stripXW'>>) { Object.assign(this.layout, p); this.commit(); }
+  /** Is the strip to the right of the canvas (its pop-outs and resize edge face left)? */
+  stripOnRight() {
+    const L = this.layout;
+    if (L.stripAt === 'float') { const r = this.strip.getBoundingClientRect(); return r.left + r.width / 2 > window.innerWidth / 2; }
+    return (L.stripSlot ?? 2) >= 2;
+  }
   dock(id: string, side: Side) { this.detach(id); this.col(side).groups.push({ tabs: [id], active: id }); this.commit(); }
 
   private floatAt(id: string, x: number, y: number) {
@@ -166,6 +194,7 @@ export class PanelHost {
     const L = this.layout;
     for (const sd of SIDES) this.col(sd).groups = this.col(sd).groups.filter((g) => g.tabs.length);
     L.floats = L.floats.filter((f) => f.tabs.length);
+    L.strip = PanelHost.joinGroups(this.stripGroups());
   }
 
   private commit() {
@@ -283,18 +312,9 @@ export class PanelHost {
   render() {
     const L = this.layout;
     for (const sd of SIDES) this.renderDock(sd, this[sd]);
-    // Strip
-    this.strip.replaceChildren(...L.strip.map((id) => {
-      const p = this.panels.get(id)!;
-      const b = h('button', { class: `qs-btn${L.open.includes(id) ? ' on' : ''}`, title: p.title }, svgIcon(ICONS[p.icon], 18));
-      b.dataset.panel = id;
-      b.onpointerdown = (e) => this.dragFrom(e, id, () => { if (L.open.includes(id)) L.open = L.open.filter((x) => x !== id); else L.open.push(id); this.commit(); });
-      b.oncontextmenu = (e) => { e.preventDefault(); this.panelMenu(e.clientX, e.clientY, id); };
-      return b;
-    }));
-    this.strip.hidden = !L.strip.length;
-    // Pop-outs and floating panels share the overlay layer.
-    const pops = L.strip.filter((id) => L.open.includes(id)).map((id) => {
+    this.renderStrip();
+    // Pop-outs (not while the strip shows every panel) and floating panels share the overlay layer.
+    const pops = (L.stripMode === 'expanded' ? [] : L.strip.filter((id) => id !== '-' && L.open.includes(id))).map((id) => {
       const body = h('div', { class: 'dock-body' }, this.panels.get(id)!.el);
       const head = h('header', { class: 'fp-head' }, this.tabStrip([id], id, { pop: true }), this.headBtns(id, () => { L.open = L.open.filter((x) => x !== id); this.commit(); }));
       const w = h('div', { class: 'pop-panel' }, head, body);
@@ -327,6 +347,100 @@ export class PanelHost {
     for (const fn of this.onLayoutListeners) fn();
   }
 
+  /**
+   * The panel strip (Illustrator's collapsed panels): a column of icon buttons in groups, optionally with names
+   * (drag its inner edge wider), or every panel shown in stacked tab groups (the arrow at its top).
+   */
+  private renderStrip() {
+    const L = this.layout, mode = L.stripMode ?? 'icons', onRight = this.stripOnRight();
+    const st = this.strip;
+    st.dataset.mode = mode;
+    st.classList.toggle('on-left', !onRight);
+    st.style.width = mode === 'icons' ? '' : `${mode === 'names' ? L.stripW ?? 136 : L.stripXW ?? 272}px`;
+    const arrow = h('button', { class: 'qs-arrow', title: mode === 'expanded' ? 'Collapse panels to icons' : 'Expand panels' }, svgIcon(ICONS.chevrons, 11));
+    // » points the way the panels fold: toward the strip's own edge when expanded, away from it otherwise.
+    arrow.classList.toggle('flip', (mode === 'expanded') !== onRight);
+    arrow.onclick = () => this.setStrip(mode === 'expanded' ? { stripMode: L.stripPrev ?? 'icons' } : { stripMode: 'expanded', stripPrev: mode });
+    const groups = this.stripGroups().map((ids, gi) => {
+      const g = h('div', { class: 'qs-grp' });
+      g.dataset.g = String(gi);
+      if (mode === 'expanded') {
+        const active = ids.find((id) => L.open.includes(id)) ?? ids[0];
+        const tabs = h('div', { class: 'dock-tabs' }, ...ids.map((id) => {
+          const t = h('button', { class: `dock-tab${id === active ? ' active' : ''}` }, this.panels.get(id)!.title);
+          t.dataset.panel = id;
+          t.onpointerdown = (e) => this.dragFrom(e, id, () => { L.open = [...L.open.filter((x) => !ids.includes(x)), id]; this.commit(); });
+          t.oncontextmenu = (e) => { e.preventDefault(); this.panelMenu(e.clientX, e.clientY, id); };
+          return t;
+        }));
+        const head = h('header', {}, tabs, this.headBtns(active, () => { for (const id of ids) this.detach(id); this.commit(); }));
+        g.append(head, h('div', { class: 'dock-body' }, this.panels.get(active)!.el));
+        return g;
+      }
+      for (const id of ids) {
+        const p = this.panels.get(id)!;
+        const b = h('button', { class: `qs-btn${L.open.includes(id) ? ' on' : ''}`, title: p.title }, svgIcon(ICONS[p.icon], 18), mode === 'names' ? h('span', { class: 'qs-name' }, p.title) : null);
+        b.dataset.panel = id;
+        b.onpointerdown = (e) => this.dragFrom(e, id, () => { if (L.open.includes(id)) L.open = L.open.filter((x) => x !== id); else L.open.push(id); this.commit(); });
+        b.oncontextmenu = (e) => { e.preventDefault(); this.panelMenu(e.clientX, e.clientY, id); };
+        g.append(b);
+      }
+      return g;
+    });
+    // The inner edge (facing the canvas): drag it wider for names, narrower for icons only.
+    const rz = h('div', { class: 'qs-rz', title: mode === 'expanded' ? 'Drag to resize' : 'Drag wider to show the panel names' });
+    rz.onpointerdown = (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault(); rz.setPointerCapture(e.pointerId);
+      const x0 = e.clientX, w0 = st.offsetWidth, k = onRight ? -1 : 1;
+      let m = mode, w = w0;
+      rz.onpointermove = (ev) => {
+        w = w0 + k * (ev.clientX - x0);
+        if (mode === 'expanded') { w = Math.max(200, Math.min(560, w)); st.style.width = `${w}px`; }
+        else {
+          m = w < 72 ? 'icons' : 'names';
+          w = Math.max(96, Math.min(260, w));
+          if (m !== st.dataset.mode) { st.dataset.mode = m; st.querySelectorAll('.qs-btn').forEach((b) => { b.querySelector('.qs-name')?.remove(); if (m === 'names') b.append(h('span', { class: 'qs-name' }, b.getAttribute('title') ?? '')); }); }
+          st.style.width = m === 'icons' ? '' : `${w}px`;
+        }
+        this.placeFlyouts();
+      };
+      rz.onpointerup = () => {
+        rz.onpointermove = null;
+        if (mode === 'expanded') this.setStrip({ stripXW: Math.round(w) });
+        else this.setStrip(m === 'icons' ? { stripMode: 'icons' } : { stripMode: 'names', stripW: Math.round(w) });
+      };
+    };
+    st.replaceChildren(h('div', { class: 'qs-head' }, arrow), h('div', { class: 'qs-body' }, ...groups), rz);
+    const empty = !L.strip.length;
+    st.hidden = empty;
+    const wrap = st.closest<HTMLElement>('.bar-wrap');
+    if (wrap) wrap.hidden = empty;
+  }
+
+  /** Where a panel dragged over the strip lands: into a group (before an icon) or as a new group between them. */
+  private stripSpot(y: number): Spot {
+    const gs = [...this.strip.querySelectorAll<HTMLElement>('.qs-grp')];
+    const expanded = this.layout.stripMode === 'expanded';
+    for (let gi = 0; gi < gs.length; gi++) {
+      const r = gs[gi].getBoundingClientRect();
+      if (y < r.top || y > r.bottom) continue;
+      if (expanded) {
+        const head = gs[gi].querySelector('header')!.getBoundingClientRect();
+        if (y <= head.bottom) return { kind: 'strip', g: gi, before: null };
+        return { kind: 'strip', g: y < r.top + (r.height / 2) ? gi : gi + 1, before: null, newGroup: true };
+      }
+      const btns = [...gs[gi].querySelectorAll<HTMLElement>('.qs-btn')];
+      // The thin margins above the first and below the last icon start a new group there.
+      if (btns.length && y < btns[0].getBoundingClientRect().top) return { kind: 'strip', g: gi, before: null, newGroup: true };
+      if (btns.length && y > btns[btns.length - 1].getBoundingClientRect().bottom) return { kind: 'strip', g: gi + 1, before: null, newGroup: true };
+      const next = btns.find((b) => { const br = b.getBoundingClientRect(); return br.top + br.height / 2 > y; });
+      return { kind: 'strip', g: gi, before: next?.dataset.panel ?? null };
+    }
+    // Below the last group (or an empty strip): a new group at the end.
+    return { kind: 'strip', g: gs.length, before: null, newGroup: true };
+  }
+
   /** Pop-outs sit just left of the strip, each level with its icon (pushed down when they would overlap). */
   private placeFlyouts() {
     const sr = this.strip.getBoundingClientRect();
@@ -334,7 +448,8 @@ export class PanelHost {
     this.layer.querySelectorAll<HTMLElement>('.pop-panel').forEach((w) => {
       const icon = this.strip.querySelector<HTMLElement>(`[data-panel="${w.dataset.panel}"]`);
       const top = Math.max(floor, icon ? icon.getBoundingClientRect().top : sr.top);
-      w.style.right = `${window.innerWidth - sr.left + 2}px`;
+      if (this.stripOnRight()) { w.style.left = ''; w.style.right = `${window.innerWidth - sr.left + 2}px`; }
+      else { w.style.right = ''; w.style.left = `${sr.right + 2}px`; }
       const maxTop = Math.max(sr.top, window.innerHeight - 40 - w.offsetHeight);
       w.style.top = `${Math.min(top, maxTop)}px`;
       floor = Math.min(top, maxTop) + w.offsetHeight + 4;
@@ -530,11 +645,7 @@ export class PanelHost {
       const viaCompass = compassSpot(compass.hover(x, y));
       if (viaCompass) return { spot: viaCompass, el: null };
       let el = document.elementFromPoint(x, y) as HTMLElement | null;
-      if (el?.closest('.qstrip')) {
-        const btns = [...this.strip.querySelectorAll<HTMLElement>('.qs-btn')];
-        const at = btns.filter((b) => b.getBoundingClientRect().top + b.offsetHeight / 2 < y).length;
-        return { spot: { kind: 'strip', at }, el: this.strip };
-      }
+      if (el?.closest('.qstrip')) return { spot: this.stripSpot(y), el: this.strip };
       while (el && !(el as HTMLElement & { _spot?: Spot })._spot) el = el.parentElement;
       if (el) return { spot: (el as HTMLElement & { _spot: Spot })._spot, el };
       // Anywhere near an edge of the work area docks there (at the end of that dock).
@@ -586,9 +697,18 @@ export class PanelHost {
         break;
       }
       case 'strip': {
-        const before = L.strip.slice(0, spot.at).filter((x) => x !== id).length;
+        // Work on the groups with the panel taken out (empty groups stay as placeholders so the index holds).
+        const gs = this.stripGroups().map((g) => g.filter((x) => x !== id));
+        if (spot.newGroup) gs.splice(spot.g, 0, [id]);
+        else {
+          const g = gs[Math.min(spot.g, gs.length - 1)] ?? (gs[0] = []);
+          const i = spot.before ? g.indexOf(spot.before) : -1;
+          g.splice(i < 0 ? g.length : i, 0, id);
+        }
+        const wasOpen = L.open.includes(id);
         this.detach(id);
-        L.strip.splice(before, 0, id);
+        L.strip = PanelHost.joinGroups(gs);
+        if (wasOpen) L.open.push(id);
         break;
       }
       case 'loose': {
@@ -610,7 +730,7 @@ export class PanelHost {
       { label: 'Float', disabled: w === 'float', run: () => this.float(id) },
       ...SIDES.map((sd) => ({ label: `Dock ${sd}`, disabled: !!this.col(sd).groups.find((q) => q.tabs.length === 1 && q.tabs[0] === id), run: () => this.dock(id, sd) })),
       { label: 'Pin to sidebar', disabled: w === 'strip', run: () => this.pinToStrip(id) },
-      ...(g && g.tabs.length > 1 ? [{ label: 'Pin tab group to sidebar', run: () => { for (const t of [...g.tabs]) this.pinToStrip(t); } }] : []),
+      ...(g && g.tabs.length > 1 ? [{ label: 'Pin tab group to sidebar', run: () => this.pinGroupToStrip([...g.tabs]) }] : []),
       null,
       { label: `Close ${this.panels.get(id)!.title}`, run: () => this.close(id) },
     ]);
@@ -639,7 +759,7 @@ export class PanelHost {
     }
     l.floats = (l.floats ?? []).map((f) => ({ ...f, tabs: f.tabs.filter(keep) })).filter((f) => f.tabs.length);
     for (const f of l.floats) if (!f.tabs.includes(f.active)) f.active = f.tabs[0];
-    l.strip = (l.strip ?? []).filter(keep);
+    l.strip = PanelHost.joinGroups(this.stripGroups((l.strip ?? []).filter((id) => id === '-' || keep(id))));
     l.open = (l.open ?? []).filter((id) => l.strip.includes(id));
     return l;
   }

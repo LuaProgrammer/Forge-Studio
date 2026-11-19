@@ -4,7 +4,7 @@
 import { h, svgIcon } from './dom';
 import { ICONS } from './icons';
 
-export type BarKind = 'tools' | 'control' | 'commands';
+export type BarKind = 'tools' | 'control' | 'commands' | 'swatch' | 'strip';
 export type BarPlace = 'left' | 'right' | 'top' | 'bottom' | 'float';
 
 /** A drop spot worked out by the bar's owner: where it docks, which slot, and the box to highlight. */
@@ -12,8 +12,10 @@ export interface BarZone { at: BarPlace; slot?: number; hint?: { left: number; t
 
 /** Wrap a bar with a grip; `drop` gets where it ended up. `zoneAt` replaces the edge zones (the Tools panel's slots). */
 export function movableBar(kind: BarKind, bar: HTMLElement, drop: (at: BarPlace, pos: { x: number; y: number }, slot?: number) => void, zoneAt?: (x: number, y: number) => BarZone) {
-  const grip = h('div', { class: `bar-grip ${kind === 'tools' ? 'tools' : 'control'}`, title: kind === 'tools' ? 'Drag to move the Tools panel: either window edge, beside a panel dock, or floating' : `Drag to move the ${kind === 'commands' ? 'commands bar' : 'tool controls bar'} (top, bottom or floating)` }, svgIcon(ICONS.grip, 10));
-  const wrap = h('div', { class: `bar-wrap ${kind === 'tools' ? 'tools' : 'control'} ${kind}` }, grip, bar);
+  const tall = kind === 'tools' || kind === 'strip';
+  const what = { tools: 'the Tools panel', strip: 'the panel strip', commands: 'the commands bar', control: 'the tool controls bar', swatch: 'the swatch bar' }[kind];
+  const grip = h('div', { class: `bar-grip ${tall ? 'tools' : 'control'}`, title: tall ? `Drag to move ${what}: either window edge, beside a panel dock, or floating` : `Drag to move ${what}: above or below the canvas, in any order with the other bars, or floating` }, svgIcon(ICONS.grip, 10));
+  const wrap = h('div', { class: `bar-wrap ${tall ? 'tools' : 'control'} ${kind}` }, grip, bar);
   grip.onpointerdown = (e) => {
     if (e.button !== 0) return;
     e.preventDefault();
@@ -23,7 +25,7 @@ export function movableBar(kind: BarKind, bar: HTMLElement, drop: (at: BarPlace,
     const zone = (x: number, y: number): BarPlace => {
       // Generous zones: anywhere in the outer fifth of the window (at least 120 px) docks the bar.
       const zx = Math.max(120, window.innerWidth * 0.2), zy = Math.max(110, window.innerHeight * 0.18);
-      if (kind === 'tools') return x < zx ? 'left' : x > window.innerWidth - zx ? 'right' : 'float';
+      if (tall) return x < zx ? 'left' : x > window.innerWidth - zx ? 'right' : 'float';
       return y < zy ? 'top' : y > window.innerHeight - zy ? 'bottom' : 'float';
     };
     const mv = (ev: PointerEvent) => {

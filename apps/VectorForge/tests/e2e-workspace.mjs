@@ -33,17 +33,17 @@ const toScreen = (x, y) => W((x, y) => { const p = window.vectorforge.editor.vie
 check('One tab at start', (await W(() => document.querySelectorAll('.doc-tab').length)) === 1);
 await page.click('.doc-new');
 await wait();
-check('+ opens New Document', !!(await page.$('.ndx')));
-await W(() => [...document.querySelectorAll('.ndx-tab')].find((c) => c.textContent === 'Roblox').click());
-await W(() => [...document.querySelectorAll('.ndx-card')].find((c) => c.textContent.includes('HUD')).click());
+check('+ opens New Document', !!(await page.$('.modal .ndx')));
+await W(() => [...document.querySelectorAll('.modal .ndx-tab')].find((c) => c.textContent === 'Roblox').click());
+await W(() => [...document.querySelectorAll('.modal .ndx-card')].find((c) => c.textContent.includes('HUD')).click());
 // Portrait / landscape swaps the size
-await W(() => document.querySelector('.ndx-or[title="Portrait"]').click());
-const swapped = await W(() => [...document.querySelectorAll('.ndx-num input')].slice(0, 2).map((i) => parseFloat(i.value)).join('x'));
+await W(() => document.querySelector('.modal .ndx-or[title="Portrait"]').click());
+const swapped = await W(() => [...document.querySelectorAll('.modal .ndx-num input')].slice(0, 2).map((i) => parseFloat(i.value)).join('x'));
 check('Portrait button swaps width and height', swapped === '1080x1920', swapped);
-await W(() => document.querySelector('.ndx-or[title="Landscape"]').click());
+await W(() => document.querySelector('.modal .ndx-or[title="Landscape"]').click());
 await shot('w0-newdoc');
 // Seamless texture preset sets the flag; checked later via the store
-await page.click('.ndx .btn.primary');
+await page.click('.modal .ndx .btn.primary');
 await wait();
 const t2 = await W(() => ({ tabs: document.querySelectorAll('.doc-tab').length, w: window.vectorforge.store.doc.width, h: window.vectorforge.store.doc.height }));
 check('New tab with the preset size', t2.tabs === 2 && t2.w === 1920 && t2.h === 1080, JSON.stringify(t2));
@@ -288,7 +288,7 @@ await page.keyboard.press('Escape');
 // Home tab (start page)
 await W(() => window.vectorforge.keys.run('help.start'));
 await wait(300);
-check('Home tab shows the start page', await W(() => document.body.classList.contains('vf-home') && !!document.querySelector('.home-page .hm-tabs') && document.querySelector('.doc-home').classList.contains('active')));
+check('Home tab shows the start page', await W(() => document.body.classList.contains('vf-home') && !!document.querySelector('.home-page .ndx.page .ndx-tabs') && document.querySelector('.doc-home').classList.contains('active')));
 await shot('w10-start');
 await W(() => { const a = window.vectorforge; a.docs.switchTo(a.docs.index); });
 await wait(150);
@@ -309,11 +309,11 @@ await page.mouse.move(cg.x + 4, cg.y + cg.height / 2); await page.mouse.down();
 for (let i = 1; i <= 12; i++) await page.mouse.move(cg.x + 4 + 300 * i / 12, cg.y + (400 - cg.y) * i / 12);
 await page.mouse.up();
 await wait(150);
-check('Control bar floats', (await W(() => document.querySelector('.bar-wrap.control').classList.contains('floating'))));
+check('Control bar floats', (await W(() => document.querySelector('.bar-wrap.commands').classList.contains('floating'))));
 await shot('w11-docks');
 await W(() => window.vectorforge.host.resetWorkspace());
 await wait(150);
-check('Reset puts the bars back', (await W(() => document.querySelector('.bar-wrap.tools').dataset.at + document.querySelector('.bar-wrap.control').dataset.at)) === 'lefttop');
+check('Reset puts the bars back', (await W(() => document.querySelector('.bar-wrap.tools').dataset.at + document.querySelector('.bar-wrap.commands').dataset.at)) === 'lefttop');
 
 // ── Clones, symbols, path effects, markers, arrange, find ──
 await emptyDoc();
@@ -425,9 +425,9 @@ check('Wheel steps a focused number field', (await W(() => parseFloat(document.q
 // Seamless texture document
 await W(() => window.vectorforge.keys.run('file.new'));
 await wait(200);
-await W(() => [...document.querySelectorAll('.ndx-tab')].find((c) => c.textContent === 'Textures').click());
-await W(() => [...document.querySelectorAll('.ndx-card')].find((c) => c.textContent.includes('Seamless 256')).click());
-await W(() => document.querySelector('.ndx .btn.primary').click());
+await W(() => [...document.querySelectorAll('.modal .ndx-tab')].find((c) => c.textContent === 'Textures').click());
+await W(() => [...document.querySelectorAll('.modal .ndx-card')].find((c) => c.textContent.includes('Seamless 256')).click());
+await W(() => document.querySelector('.modal .ndx .btn.primary').click());
 await wait(200);
 check('Textures preset makes a seamless document', await W(() => { const d = window.vectorforge.store.doc; return d.seamless === true && d.width === 256; }));
 await key('e'); await drag([300, 300], [380, 380]);
@@ -436,7 +436,7 @@ await wait(150);
 await shot('w20-seamless');
 await W(() => window.vectorforge.keys.run('file.docProps'));
 await wait(200);
-check('Document Setup uses the same window', await W(() => document.querySelector('.ndx .btn.primary')?.textContent === 'Apply'));
+check('Document Setup uses the same window', await W(() => document.querySelector('.modal .ndx .btn.primary')?.textContent === 'Apply'));
 await page.keyboard.press('Escape');
 { // ── Batch 7: stroke alignment, number scrub, status bar, swatch size, split bars, task bar follow ──
 await emptyDoc();

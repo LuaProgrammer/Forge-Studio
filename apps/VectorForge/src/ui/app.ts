@@ -1,11 +1,11 @@
 import { BRAND } from '../brand';
 import { keepCornerInDoc, rectCorner } from '../core/geometry/corners';
 import { loadCustomCorners } from './cornerdialog';
-import { about, apply, invert, matrixToTransform, multiply, rotate, scale as scaleM, type Vec } from '../core/math/matrix';
+import { about, apply, invert, multiply, rotate, scale as scaleM, type Vec } from '../core/math/matrix';
 import { Editor, type ToolId } from '../core/editor';
 import { Store } from '../core/model/store';
 import { createDocument, createNode, uid } from '../core/model/factory';
-import { isContainer, type Style, type VDocument, type VNode } from '../core/model/types';
+import { type Style, type VDocument, type VNode } from '../core/model/types';
 import { clearGeometryCache, selectionBounds, worldBounds } from '../core/geometry/compute';
 import { engine } from '../core/geometry/boolean';
 import { loadWasmEngine } from '../core/geometry/wasm';
@@ -30,7 +30,7 @@ import { SwatchBar } from './swatchbar';
 import { isGradient, makeSwatch, MAX_PINS } from './swatch-lib';
 import { StatusBar } from './statusbar';
 import { CommandBar } from './commandbar';
-import { movableBar, placeBar, type BarZone } from './barmove';
+import { movableBar, placeBar, type BarPlace, type BarZone } from './barmove';
 import { StartPage } from './startscreen';
 import { listRecents, loadRecent, noteRecent, removeRecent, type RecentDoc } from '../io/recents';
 import { cutPath, division, flatten, fracture, pathfinder, splitPath, strokeToPath } from '../core/pathfinder';
@@ -51,7 +51,7 @@ import { LayersPanel } from './panels/layers';
 import { ColorPanel, GradientPanel } from './panels/color';
 import { SwatchesPanel } from './panels/swatches';
 import { AlignPanel, PathfinderPanel, StrokePanel, TransformPanel, TransparencyPanel } from './panels/arrange';
-import { documentDialog } from './docdialog';
+import { documentDialog, type DocSpecX } from './docdialog';
 import { askText, askYesNo, cornerDialog, nineSlicePreview, numericTransformDialog, projectsDialog, shortcutsDialog, sizeDialog, type DocSpec } from './dialogs';
 import { preferencesDialog } from './prefs-dialog';
 import type { Paint } from '../core/model/types';
@@ -62,6 +62,9 @@ import { NumberBox } from './components/numbox';
 import { openColorPopup } from './components/colorpopup';
 import { colorHost } from './components/painthost';
 import { noteCopied, setLiveStore } from './components/props';
+import { placeNodes } from '../core/placement';
+import { goTo } from './goto';
+import { LibraryPanel, overLibrary } from './panels/library';
 import { initTooltips } from './tooltip';
 import { installAppShell } from './appshell';
 import { UNITS } from '../core/units';
@@ -72,7 +75,7 @@ import { alignNow } from './aligncontrols';
 import { MenuBar, type MenuItem } from './menubar';
 import { Toolbox, TOOL_META, COLUMN_NAMES, type ToolColumns } from './toolbox';
 import { ControlBar, loadSnapPrefs } from './controlbar';
-import { PanelHost, type Layout, type ToolsSlot } from './workspace';
+import { PanelHost, type BarKey, type Layout, type ToolsSlot } from './workspace';
 import { Documents } from './documents';
 import { CombinedPanel } from './panels/combined';
 import { TaskBar } from './taskbar';
@@ -103,6 +106,8 @@ export class App {
   private statusBar!: StatusBar;
   private commandBar!: CommandBar;
   private controlWrap!: HTMLElement;
+  private swatchWrap!: HTMLElement;
+  private stripWrap!: HTMLElement;
   private commandsWrap!: HTMLElement;
   private barsTop!: HTMLElement;
   private barsBottom!: HTMLElement;
@@ -127,6 +132,7 @@ export class App {
   private untitled = 1;
   private fillStroke!: CombinedPanel;
   private xfAlign!: CombinedPanel;
+  private library!: LibraryPanel;
   /** Open a panel by id; sections of the combined panels (color, stroke, align…) open their panel there. */
   openPanel(id: string) {
     for (const [pid, c] of [['fillstroke', this.fillStroke], ['transformalign', this.xfAlign]] as const) if (c.has(id)) { this.host.open(pid); c.focus(id); return; }
@@ -181,6 +187,7 @@ export class App {
     ]);
     // Transform lives in Properties (and its own panel); this one is only Align and Distribute now.
     this.xfAlign = new CombinedPanel('transformalign', [sec('align', 'Align and Distribute', 'align', new AlignPanel(ed).el)]);
+    this.library = new LibraryPanel(ed);
     this.panels = {
       properties: { title: 'Properties', icon: 'properties', el: props.el },
       layers: { title: 'Layers', icon: 'layers', el: new LayersPanel(ed).el },
@@ -190,6 +197,7 @@ export class App {
       pathfinder: { title: 'Pathfinder', icon: 'pathfinder', el: new PathfinderPanel(ed).el },
       symbols: { title: 'Symbols', icon: 'symbols', el: symbols.el },
       effects: { title: 'Path Effects', icon: 'pathEffects', el: new EffectsPanel(ed).el },
+      library: { title: 'Libraries', icon: 'library', el: this.library.el },
     };
     this.registerActions();
     this.layout();
@@ -206,6 +214,13 @@ export class App {
   private hooks() {
     const ed = this.editor, s = this.store;
     ed.hooks.askSize = (title, done) => sizeDialog(title, done);
+    // Objects dragged from the canvas onto the Libraries panel are saved there (the move itself is undone).
+    ed.hooks.panelDrop = (x, y) => { if (!overLibrary(x, y)) return false; void this.library.addSelection(); return true; };
+    ed.hooks.panelDragOver = (x, y) => {
+      const over = x >= 0 ? overLibrary(x, y) : null;
+      document.querySelectorAll('.lib-panel.drop').forEach((e) => e !== over && e.classList.remove('drop'));
+      over?.classList.add('drop');
+    };
     ed.hooks.cornerOptions = (targets) => {
       if (!targets.length) return;
       const n = s.get(targets[0].node);
@@ -268,6 +283,7 @@ export class App {
       A('edit.pasteInPlace', 'Paste in Place', 'Edit', () => this.pasteInternal(true)),
       A('edit.pasteStyle', 'Paste Style', 'Edit', () => this.pasteStyle(), sel),
       A('edit.duplicate', 'Duplicate', 'Edit', () => cmd.duplicate(s), sel),
+      A('object.saveToLibrary', 'Save to Library', 'Object', () => { this.host.open('library'); void this.library.addSelection(); }, sel),
       A('edit.clone', 'Create Clone', 'Edit', () => cmd.cloneSelection(s), sel),
       A('edit.find', 'Find / Replace…', 'Edit', () => findDialog(ed)),
       A('object.toSymbol', 'Objects to Symbol', 'Object', () => { if (objectsToSymbol(s)) s.commit('Objects to symbol'); }, sel),
@@ -380,7 +396,7 @@ export class App {
       'edit.copy': 'copy', 'edit.cut': 'cut', 'edit.paste': 'paste', 'edit.pasteInPlace': 'paste', 'object.ungroup': 'ungroup',
       'view.zoomSelection': 'zoomSel', 'view.zoomDrawing': 'zoomDrawing', 'view.zoomPage': 'zoomPage', 'view.zoomOut': 'zoomT',
       'panel.fillStroke': 'color', 'panel.layers': 'layers', 'panel.align': 'align', 'panel.transform': 'transform', 'panel.swatches': 'swatches', 'panel.pathfinder': 'pathfinder', 'panel.stroke': 'stroke', 'panel.gradient': 'gradient', 'panel.symbols': 'symbols', 'panel.effects': 'pathEffects', 'file.saveAs': 'download', 'file.download': 'download', 'file.close': 'close',
-      'edit.undo': 'undo', 'edit.redo': 'redo', 'edit.duplicate': 'duplicate', 'edit.delete': 'trash', 'object.group': 'group', 'object.lock': 'lock', 'object.hide': 'eyeOff',
+      'edit.undo': 'undo', 'edit.redo': 'redo', 'edit.duplicate': 'duplicate', 'object.saveToLibrary': 'library', 'edit.delete': 'trash', 'object.group': 'group', 'object.lock': 'lock', 'object.hide': 'eyeOff',
       'object.flipH': 'flipH', 'object.flipV': 'flipV', 'object.radial': 'radial', 'object.newLayer': 'newLayer',
       'object.clipSet': 'clipMask', 'object.maskSet': 'clipMask', 'edit.repeatTransform': 'duplicate',
       'align.left': 'alignL', 'align.hcenter': 'alignHC', 'align.right': 'alignR', 'align.top': 'alignT', 'align.vcenter': 'alignVC', 'align.bottom': 'alignB',
@@ -455,13 +471,12 @@ export class App {
     this.canvas.onView = () => this.statusBar.refresh();
     const statusbar = this.statusBar.el;
     this.home = new StartPage({
-      newDoc: (spec) => { this.untitledSpec(spec); },
-      newDialog: () => this.newDocument(),
+      nextName: () => `Untitled-${this.untitled}`,
+      lastDoc: () => PREFS.lastDoc ?? {},
+      create: (spec) => this.createDocument(spec),
       openProject: async (name) => { try { this.openDoc(await loadProject(name)); toast(`Opened ${name}`); } catch (e) { toast(String(e), 'error'); } },
       openFile: () => void this.openDialog(),
       openRecent: (r) => void this.openRecent(r),
-      importSvg: async () => { const [f] = await pickFile('.svg,image/svg+xml'); if (f) await this.openFile(f); },
-      shortcuts: () => this.keys.run('help.shortcuts'),
     });
     const center = h('div', { class: 'center' }, this.host.top, this.docs.el, this.home.el, this.canvas.el, this.host.bottom);
     this.toolsWrap = movableBar('tools', this.toolbox.el,
@@ -469,19 +484,23 @@ export class App {
       (x, y) => this.toolsZone(x, y));
     this.commandBar = new CommandBar(this.keys, this.menuIcons());
     this.commandBar.onHide = () => this.host.setFlag('commandBar', false);
-    this.controlWrap = movableBar('control', this.control.el, (at, pos) => { const L = this.host.layout; L.controlAt = at as Layout['controlAt']; L.controlPos = pos; this.host.setFlag('controlBar', true); });
-    this.commandsWrap = movableBar('commands', this.commandBar.el, (at, pos) => { const L = this.host.layout; L.commandsAt = at as Layout['commandsAt']; L.commandsPos = pos; this.host.setFlag('commandBar', true); });
+    this.controlWrap = movableBar('control', this.control.el, (at, pos, slot) => this.dropBar('control', at, pos, slot), (x, y) => this.barZone('control', x, y));
+    this.commandsWrap = movableBar('commands', this.commandBar.el, (at, pos, slot) => this.dropBar('commands', at, pos, slot), (x, y) => this.barZone('commands', x, y));
     this.barsTop = h('div', { class: 'bar-dock top' });
     this.barsBottom = h('div', { class: 'bar-dock bottom' });
     this.swatchBar = new SwatchBar(ed);
+    this.swatchWrap = movableBar('swatch', this.swatchBar.el, (at, pos, slot) => this.dropBar('swatch', at, pos, slot), (x, y) => this.barZone('swatch', x, y));
+    this.stripWrap = movableBar('strip', this.host.strip,
+      (at, pos, slot) => this.host.setStrip(at === 'float' ? { stripAt: 'float', stripPos: pos } : { stripAt: 'dock', stripSlot: (slot ?? 2) as ToolsSlot }),
+      (x, y) => this.stripZone(x, y));
     const menuRow = h('div', { class: 'menubar-row' }, brand, menubar.el, h('div', { class: 'spacer' }), this.host.switcher());
     connectNative();
     this.root.append(this.appEl = h('div', { class: 'app' },
       menuRow,
       this.barsTop,
-      h('div', { class: 'main' }, this.toolsWrap, this.host.left, center, this.host.strip, this.host.right),
+      h('div', { class: 'main' }, this.toolsWrap, this.host.left, center, this.stripWrap, this.host.right),
       this.barsBottom,
-      this.swatchBar.el, statusbar), this.host.layer);
+      statusbar), this.host.layer);
     window.addEventListener('vf-bar-sizes', () => this.applyBarSizes());
     this.taskbar = new TaskBar(ed, this.keys, this.canvas.el);
     this.taskbar.icons = this.menuIcons();
@@ -534,11 +553,12 @@ export class App {
     ] : [
       // Inkscape's object menu, in its order; the extras (Arrange, Align, Transform, Path) follow.
       { head: ids.length === 1 && n ? `${n.name}` : `${ids.length} objects` },
+      { label: 'Go to', icon: 'locate', run: () => goTo(ed, ids) }, null,
       'edit.cut', 'edit.copy', 'edit.paste', 'edit.duplicate', n?.type === 'clone' ? { label: 'Clone', icon: 'duplicate', sub: ['edit.unlinkClone', 'edit.selectOriginal', 'edit.clone'] } : 'edit.clone', 'edit.delete', null,
       { label: 'Layers and Objects…', icon: 'layers', run: () => this.openPanel('layers') },
       { label: 'Object Properties…', icon: 'properties', run: () => this.openPanel('properties') },
       { label: 'Fill and Stroke…', icon: 'color', run: () => this.openPanel('color') },
-      this.makeSwatchMenu(n ? n.id : ids[0]), null,
+      this.makeSwatchMenu(n ? n.id : ids[0]), 'object.saveToLibrary', null,
       { label: 'Select Same', icon: 'select', sub: ['select.sameFill', 'select.sameStroke'] },
       { label: 'Move to Layer', icon: 'layers', sub: layers.length ? layers : [{ label: 'No layers', disabled: true }] }, null,
       'object.group', ...(n && (n.type === 'group' || n.type === 'boolean' || n.type === 'radial') ? ['object.ungroup', { label: `Enter group “${n.name}”`, icon: 'group' as const, run: () => { s.scope = n.id; s.setSelection([]); } }] : []), null,
@@ -590,7 +610,7 @@ export class App {
       m.left,
       shown(this.host.left) ? this.host.left.getBoundingClientRect().right : m.left,
       center.getBoundingClientRect().right,
-      shown(this.host.strip) ? this.host.strip.getBoundingClientRect().right : center.getBoundingClientRect().right,
+      shown(this.stripWrap) && this.host.layout.stripAt !== 'float' ? this.stripWrap.getBoundingClientRect().right : center.getBoundingClientRect().right,
       m.right,
     ];
     let best = -1, d = 64;
@@ -600,17 +620,74 @@ export class App {
     return { at: best <= 1 ? 'left' : 'right', slot: best, hint: { left: Math.max(m.left, Math.min(m.right - w, gx - w / 2)), top: m.top, width: w, height: m.height } };
   }
 
+  /** Where a dragged panel strip would dock: either window edge, beside the left dock, or between the canvas and the right dock. */
+  private stripZone(x: number, y: number): BarZone {
+    const main = this.appEl.querySelector('.main') as HTMLElement, m = main.getBoundingClientRect();
+    if (y < m.top - 20 || y > m.bottom + 20) return { at: 'float' };
+    const shown = (el: HTMLElement) => el.offsetWidth > 0 && getComputedStyle(el).display !== 'none';
+    const center = (main.querySelector(':scope > .center') as HTMLElement).getBoundingClientRect();
+    const gaps: [number, ToolsSlot][] = [[m.left, 0], [shown(this.host.left) ? this.host.left.getBoundingClientRect().right : m.left, 1], [center.right, 2], [m.right, 4]];
+    let best: [number, ToolsSlot] | null = null, d = 64;
+    for (const g of gaps) { const dd = Math.abs(x - g[0]); if (dd < d) { d = dd; best = g; } }
+    if (!best) return { at: 'float' };
+    const w = 40;
+    return { at: best[1] <= 1 ? 'left' : 'right', slot: best[1], hint: { left: Math.max(m.left, Math.min(m.right - w, best[0] - w / 2)), top: m.top, width: w, height: m.height } };
+  }
+
+  /** The top and bottom bars, in their order. */
+  private barOrder(): BarKey[] { const o = (this.host.layout.barsOrder ?? []).filter((k) => ['commands', 'control', 'swatch'].includes(k)); for (const k of ['commands', 'control', 'swatch'] as BarKey[]) if (!o.includes(k)) o.push(k); return o; }
+  private barAt(k: BarKey, l = this.host.layout) { return k === 'commands' ? l.commandsAt ?? 'top' : k === 'control' ? l.controlAt ?? 'top' : l.swatchAt ?? 'bottom'; }
+  private barWrap(k: BarKey) { return k === 'commands' ? this.commandsWrap : k === 'control' ? this.controlWrap : this.swatchWrap; }
+
+  /** A bar dragged near the top or bottom of the work area: which dock, and its place among the bars there. */
+  private barZone(kind: BarKey, x: number, y: number): BarZone {
+    void x;
+    const m = (this.appEl.querySelector('.main') as HTMLElement).getBoundingClientRect(), app = this.appEl.getBoundingClientRect();
+    const at = y < m.top + 70 ? 'top' : y > m.bottom - 70 ? 'bottom' : null;
+    if (!at) return { at: 'float' };
+    const dock = at === 'top' ? this.barsTop : this.barsBottom;
+    const wraps = [...dock.children].filter((w): w is HTMLElement => w !== this.barWrap(kind) && !(w as HTMLElement).hidden && !w.classList.contains('floating')) as HTMLElement[];
+    const slot = wraps.filter((w) => { const r = w.getBoundingClientRect(); return r.top + r.height / 2 < y; }).length;
+    const line = wraps.length ? (slot < wraps.length ? wraps[slot].getBoundingClientRect().top : wraps[wraps.length - 1].getBoundingClientRect().bottom) : at === 'top' ? m.top : m.bottom;
+    return { at, slot, hint: { left: app.left, top: line - 3, width: app.width, height: 6 } };
+  }
+
+  /** Put a top/bottom bar where it was dropped (slot = its place among the bars docked there). */
+  private dropBar(kind: BarKey, at: BarPlace, pos: { x: number; y: number }, slot?: number) {
+    const L = this.host.layout;
+    const where = (at === 'left' || at === 'right' ? 'float' : at) as 'top' | 'bottom' | 'float';
+    const order = this.barOrder().filter((k) => k !== kind);
+    if (where !== 'float') {
+      const same = order.filter((k) => this.barAt(k) === where && !this.barWrap(k).hidden);
+      const before = same[slot ?? same.length];
+      const i = before ? order.indexOf(before) : same.length ? order.indexOf(same[same.length - 1]) + 1 : order.length;
+      order.splice(i, 0, kind);
+    } else order.push(kind);
+    L.barsOrder = order;
+    if (kind === 'commands') { L.commandsAt = where; L.commandsPos = pos; this.host.setFlag('commandBar', true); }
+    else if (kind === 'control') { L.controlAt = where; L.controlPos = pos; this.host.setFlag('controlBar', true); }
+    else { L.swatchAt = where; L.swatchPos = pos; this.host.setFlag('swatchBar', true); }
+  }
+
   /** Workspace flags: control bar, task bar, tool columns. */
   private applyLayout(l: Layout) {
     this.controlWrap.hidden = !l.controlBar;
-    this.swatchBar.el.hidden = l.swatchBar === false;
+    this.swatchWrap.hidden = l.swatchBar === false;
+    placeBar(this.stripWrap, l.stripAt === 'float' ? 'float' : 'left', l.stripPos);
+    this.stripWrap.dataset.slot = String(l.stripSlot ?? 2);
+    this.stripWrap.dataset.at = l.stripAt === 'float' ? 'float' : (l.stripSlot ?? 2) <= 1 ? 'left' : 'right';
+    this.stripWrap.hidden = !l.strip.length;
     placeBar(this.toolsWrap, l.toolsAt === 'float' ? 'float' : 'left', l.toolsPos);
     const slot = this.host.toolsSlot();
     this.toolsWrap.dataset.slot = String(slot);
     this.toolsWrap.dataset.at = l.toolsAt === 'float' ? 'float' : slot <= 1 ? 'left' : 'right';
     // The commands bar and the tool controls are separate bars: each docks at the top, the bottom or floats.
-    for (const [w, at, pos] of [[this.commandsWrap, l.commandsAt ?? 'top', l.commandsPos], [this.controlWrap, l.controlAt ?? 'top', l.controlPos]] as const) {
-      placeBar(w, at, pos);
+    // The commands bar, the tool controls and the swatch bar each dock at the top or the bottom (in the workspace's
+    // order) or float.
+    const posOf = { commands: l.commandsPos, control: l.controlPos, swatch: l.swatchPos };
+    for (const k of this.barOrder()) {
+      const w = this.barWrap(k), at = this.barAt(k, l);
+      placeBar(w, at, posOf[k]);
       (at === 'bottom' ? this.barsBottom : this.barsTop).append(w);
     }
     this.commandsWrap.hidden = l.commandBar === false;
@@ -726,7 +803,6 @@ export class App {
   /** Help › Start Screen and the Home tab (also when the app opens, unless turned off there). */
   startScreen() { this.docs.showHome(); }
 
-  private untitledSpec(spec?: Partial<DocSpec>) { this.docs.open(this.blankDoc(spec)); }
 
   /** Open a file from the Home tab: its tab if it's open, else its file, else the copy kept with the recents. */
   private async openRecent(r: RecentDoc) {
@@ -758,18 +834,21 @@ export class App {
   /** File › New and the "+" tab: the New Document dialog, then a new tab. */
   private newDocument() {
     const last = PREFS.lastDoc ?? { width: 512, height: 512, background: { color: '#ffffff', alpha: 0 } };
-    documentDialog('new', { name: `Untitled-${this.untitled}`, ...last }, (spec) => {
-      setPrefs({ lastDoc: { width: spec.width, height: spec.height, background: spec.background } });
-      if (spec.name === `Untitled-${this.untitled}`) this.untitled++;
-      const d = this.blankDoc(spec);
-      if (!spec.template) {
-        d.unit = spec.unit; d.bleed = spec.bleed; d.colorMode = spec.colorMode; d.ppi = spec.ppi; d.seamless = spec.seamless || undefined;
-      }
-      this.docs.open(d);
-      if (spec.unit) this.editor.unit = spec.unit;
-      this.applyPreviewMode(spec.preview);
-    });
+    documentDialog('new', { name: `Untitled-${this.untitled}`, ...last }, (spec) => this.createDocument(spec));
   }
+  /** A new document from the New Document view (the dialog or the Home tab). */
+  private createDocument(spec: DocSpecX) {
+    setPrefs({ lastDoc: { width: spec.width, height: spec.height, background: spec.background } });
+    if (spec.name === `Untitled-${this.untitled}`) this.untitled++;
+    const d = this.blankDoc(spec);
+    if (!spec.template) {
+      d.unit = spec.unit; d.bleed = spec.bleed; d.colorMode = spec.colorMode; d.ppi = spec.ppi; d.seamless = spec.seamless || undefined;
+    }
+    this.docs.open(d);
+    if (spec.unit) this.editor.unit = spec.unit;
+    this.applyPreviewMode(spec.preview);
+  }
+
 
   private documentSetup() {
     const s = this.store, d = s.doc;
@@ -925,33 +1004,10 @@ export class App {
   private pasteInternal(inPlace: boolean) {
     const c = this.clipboard, s = this.store;
     if (!c) return;
-    Object.assign(s.doc.assets, c.assets);
-    const map = new Map(c.nodes.map((n) => [n.id, uid()]));
-    const parent = s.insertionParent();
-    const pinv = invert(s.worldMatrix(parent));
-    const created: string[] = [];
-    for (const src of c.nodes) {
-      const n = JSON.parse(JSON.stringify(src)) as VNode;
-      n.id = map.get(src.id)!;
-      if (isContainer(n)) n.children = n.children.map((ch) => map.get(ch)!);
-      const root = c.roots.find((r) => r.id === src.id);
-      if (root) {
-        n.parent = parent;
-        n.transform = matrixToTransform(multiply(pinv, root.world as [number, number, number, number, number, number]), n.transform.pivotX, n.transform.pivotY);
-        s.doc.nodes[n.id] = n;
-        s.childrenOf(parent).push(n.id);
-        created.push(n.id);
-      } else { n.parent = map.get(src.parent!) ?? null; s.doc.nodes[n.id] = n; }
-    }
-    for (const id of created) s.changed(id);
-    s.emit('structure');
-    if (!inPlace) {
-      // Center the pasted objects on the mouse pointer (Inkscape) or the view center.
-      const b = selectionBounds(s, created);
-      const p = this.canvas.pointer, vp = this.editor.viewport;
-      const target = p.x || p.y ? vp.toWorld(p) : vp.toWorld({ x: vp.width / 2, y: vp.height / 2 });
-      if (b) for (const id of created) cmd.translateWorld(s, id, Math.round(target.x - (b.x + b.w / 2)), Math.round(target.y - (b.y + b.h / 2)));
-    }
+    // Centered on the mouse pointer (Inkscape) or the view center; in place keeps where they were.
+    const p = this.canvas.pointer, vp = this.editor.viewport;
+    const target = inPlace ? undefined : p.x || p.y ? vp.toWorld(p) : vp.toWorld({ x: vp.width / 2, y: vp.height / 2 });
+    const created = placeNodes(s, c, target);
     s.setSelection(created);
     s.commit(inPlace ? 'Paste in place' : 'Paste');
   }
