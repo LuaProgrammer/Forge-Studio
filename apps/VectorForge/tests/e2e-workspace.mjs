@@ -367,7 +367,7 @@ await key('s');
 check('None + Full White + Pure Black are pinned by default', await W(() => document.querySelectorAll('.sb-pins .sb-sw.pinned').length === 3 && document.querySelector('.sb-pins .sb-sw').classList.contains('none')));
 await W(() => { const sw = document.querySelectorAll('.sb-pins .sb-sw')[1]; sw.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 300, clientY: 800 })); });
 await wait(100);
-check('White and black can\u2019t be unpinned', await W(() => ![...document.querySelectorAll('.cm .cm-item')].some((b) => b.textContent.includes('Unpin'))));
+check('White and black can\u2019t be unpinned (Unpin shows greyed out)', await W(() => [...document.querySelectorAll('.cm .cm-item')].some((b) => b.textContent.includes('Unpin') && b.classList.contains('disabled')) && ![...document.querySelectorAll('.cm .cm-item:not(.disabled)')].some((b) => b.textContent.includes('Unpin'))));
 await page.keyboard.press('Escape'); await page.mouse.click(5, 300); await wait(100);
 await W(() => { const sw = document.querySelectorAll('.sb-strip .sb-sw')[3]; sw.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 300, clientY: 800 })); });
 await wait(100);
@@ -499,7 +499,7 @@ check('Save and apply sets a custom corner, kept in the document', await W(() =>
 await shot('w24-custom-corner');
 // None is always pinned, first, and can't be unpinned
 await W(() => { document.querySelector('.sb-sw.none').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 30, clientY: 800 })); }); await wait(100);
-check('None swatch is always pinned and has no Unpin', await W(() => !!document.querySelector('.sb-pins .sb-sw.none.pinned') && ![...document.querySelectorAll('.cm .cm-item')].some((b) => /pin/i.test(b.textContent))));
+check('None swatch is always pinned; its Unpin is greyed out', await W(() => !!document.querySelector('.sb-pins .sb-sw.none.pinned') && ![...document.querySelectorAll('.cm .cm-item:not(.disabled)')].some((b) => /pin/i.test(b.textContent))));
 await page.keyboard.press('Escape');
 // Reorder sections in Properties: drag the last section's grip to the top
 const g = await W(() => { const secs = [...document.querySelectorAll('.props .psec, .panel-body .psec')].filter((x) => x.offsetParent); const last = secs[secs.length - 1], first = secs[secs.length - 2]; last.scrollIntoView({ block: 'end' }); const r = last.querySelector('.sec-grip').getBoundingClientRect(), f = first.getBoundingClientRect(); return { x: r.x + 6, y: r.y + 6, ty: f.top + 4, all: secs.map((x) => x.dataset.sk).join('|'), name: last.dataset.sk, first: first.dataset.sk }; });

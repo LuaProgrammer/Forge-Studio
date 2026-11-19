@@ -6,7 +6,7 @@ import { h, svgIcon } from './dom';
 import { ICONS } from './icons';
 import { modal } from './dialogs';
 import { comboOf, keysFor, type Keymap } from './keymap';
-import { LAYERS_PANEL_DEFAULT, SWATCH_DEFAULTS, PREFS, layersPanelPrefs, setPrefs, type LayersPanelPrefs } from './prefs';
+import { LAYERS_PANEL_DEFAULT, SWATCH_DEFAULTS, PICK_DEFAULTS, grabSensitivity, doubleClickMs, PREFS, layersPanelPrefs, setPrefs, type LayersPanelPrefs } from './prefs';
 import { allThemes, themeSwatch, type Theme } from './theme';
 import { uid } from '../core/model/factory';
 import { applyUIScale } from './uiscale';
@@ -217,8 +217,8 @@ function keyboardPane(keys: Keymap, onChange: () => void): HTMLElement[] {
 }
 
 function editingPane(onChange: () => void): HTMLElement[] {
-  const nudge = new NumberBox({ title: 'Nudge distance (arrow keys)', get: () => PREFS.nudge, set: (v, f) => { if (!f) return; setPrefs({ nudge: Math.max(0.1, v || 2) }); onChange(); }, min: 0.1, step: 0.5, suffix: ' px', prop: null, live: false, width: 90 }).el;
-  const limit = new NumberBox({ title: 'Scrolling limit: how far the view can scroll and zoom out from the page center (0 = no limit)', get: () => PREFS.canvasLimit ?? 30000, set: (v, f) => { if (!f) return; setPrefs({ canvasLimit: Math.max(0, Math.round(v)) }); onChange(); }, min: 0, max: 1000000, step: 1000, suffix: ' px', prop: null, live: false, width: 110 }).el;
+  const nudge = new NumberBox({ title: 'Nudge distance (arrow keys)', get: () => PREFS.nudge, set: (v, f) => { if (!f) return; setPrefs({ nudge: Math.max(0.1, v || 2) }); onChange(); }, min: 0.1, step: 0.5, suffix: ' px', prop: null, live: false, width: 110, reset: 2 }).el;
+  const limit = new NumberBox({ title: 'Scrolling limit: how far the view can scroll and zoom out from the page center (0 = no limit)', get: () => PREFS.canvasLimit ?? 30000, set: (v, f) => { if (!f) return; setPrefs({ canvasLimit: Math.max(0, Math.round(v)) }); onChange(); }, min: 0, max: 1000000, step: 1000, suffix: ' px', prop: null, live: false, width: 130, reset: 30000 }).el;
   const cv = () => ({ handleSize: 1, centerSize: 1, cue: 'box' as const, ...(PREFS.canvas ?? {}) });
   const setCv = (p: Partial<NonNullable<typeof PREFS.canvas>>) => { setPrefs({ canvas: { ...cv(), ...p } }); onChange(); };
   const cue = h('select', {}, h('option', { value: 'box' }, 'Dashed box (Inkscape)'), h('option', { value: 'outline' }, 'Object outline'), h('option', { value: 'both' }, 'Both'));
@@ -229,6 +229,10 @@ function editingPane(onChange: () => void): HTMLElement[] {
     h('div', { class: 'prow' }, h('label', {}, 'Arrow keys move by'), nudge, h('span', { class: 'pv' }, 'px (Shift ×10, Alt: 1 screen pixel)')),
     h('div', { class: 'prow' }, h('label', {}, 'Scrolling limit'), limit, h('span', { class: 'pv' }, 'from the page center; also the farthest zoom out (0: none)')),
     h('h3', {}, 'Selection'),
+    rowSlider('Grab sensitivity', 1, 30, 1, () => grabSensitivity(), (v) => { setPrefs({ grabSensitivity: v === PICK_DEFAULTS.grab ? undefined : v }); onChange(); }, { suffix: ' px' }, PICK_DEFAULTS.grab),
+    h('div', { class: 'hint pf-hint' }, 'How close the pointer has to be to an object or a path to pick it (Inkscape’s grab sensitivity).'),
+    rowSlider('Double-click speed', 100, 500, 10, () => doubleClickMs(), (v) => { setPrefs({ doubleClickMs: v === PICK_DEFAULTS.doubleClick ? undefined : v }); onChange(); }, { suffix: ' ms' }, PICK_DEFAULTS.doubleClick),
+    h('div', { class: 'hint pf-hint' }, 'The longest gap between two clicks that still counts as a double-click on the canvas (corner widgets open the Corners window).'),
     h('div', { class: 'prow' }, h('label', {}, 'Selected objects show'), cue),
     rowSlider('Handle size', 0.6, 2.5, 0.1, () => cv().handleSize, (v) => setCv({ handleSize: v }), { scale: 100, suffix: '%' }),
     rowSlider('Rotation center size', 0.6, 2.5, 0.1, () => cv().centerSize, (v) => setCv({ centerSize: v }), { scale: 100, suffix: '%' }),

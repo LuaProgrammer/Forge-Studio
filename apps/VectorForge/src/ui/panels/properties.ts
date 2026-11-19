@@ -1,6 +1,7 @@
 import type { Editor } from '../../core/editor';
 import type { BooleanOp, CornerStyle, ImageNode, RadialNode, RadialParams, RectNode, StarNode, TextNode, VNode } from '../../core/model/types';
 import { bakeSelection, createBoolean, releaseClip } from '../../core/commands';
+import { TEXT_DEFAULTS } from '../../core/model/factory';
 import { cornerName, keepCornerInDoc, rectCorner } from '../../core/geometry/corners';
 import { cornerChoices, cornerIcon, customCornerDialog } from '../cornerdialog';
 import { contextMenu } from '../ctxmenu';
@@ -8,7 +9,7 @@ import { colorHost, editorPaintHost } from '../components/painthost';
 import { fontButton } from '../fontpicker';
 import { h, svgIcon } from '../dom';
 import { ICONS, type IconName } from '../icons';
-import { activeStyle, getOpacity, Panel, setOpacity, setStyle } from '../widgets';
+import { activeStyle, getOpacity, Panel, setOpacity, setStyle, strokeAlignSeg } from '../widgets';
 import { transformBlock } from '../transformblock';
 
 /**
@@ -127,9 +128,9 @@ export class PropertiesPanel extends Panel {
     this.sub('Character',
       ta,
       h('div', { class: 'field wide' }, h('label', {}, 'Font'), fam),
-      this.row(this.num('Size', () => get().fontSize, (v, f) => set({ fontSize: Math.max(1, v) }, f), { min: 1, suffix: 'px' }),
+      this.row(this.num('Size', () => get().fontSize, (v, f) => set({ fontSize: Math.max(1, v) }, f), { min: 1, suffix: 'px', reset: TEXT_DEFAULTS.fontSize }),
         this.select('', [['300', 'Light'], ['400', 'Regular'], ['500', 'Medium'], ['600', 'Semibold'], ['700', 'Bold'], ['800', 'Extra Bold'], ['900', 'Black']], () => String(get().fontWeight) as '400', (v) => set({ fontWeight: +v }, true), false)),
-      this.row(this.num('↕', () => get().lineHeight, (v, f) => set({ lineHeight: v }, f), { step: 0.05, title: 'Line height' }), this.num('↔', () => get().letterSpacing, (v, f) => set({ letterSpacing: v }, f), { step: 0.5, title: 'Tracking' })),
+      this.row(this.num('↕', () => get().lineHeight, (v, f) => set({ lineHeight: v }, f), { step: 0.05, title: 'Line height', reset: TEXT_DEFAULTS.lineHeight }), this.num('↔', () => get().letterSpacing, (v, f) => set({ letterSpacing: v }, f), { step: 0.5, title: 'Tracking' })),
       this.row(
         ...(['start', 'middle', 'end'] as const).map((a) => this.iconBtn(a === 'start' ? 'alignL' : a === 'middle' ? 'alignHC' : 'alignR', `Align ${a}`, () => { set({ align: a }, true); this.schedule(); }, n.align === a)),
         this.check('Italic', () => get().fontStyle === 'italic', (v) => set({ fontStyle: v ? 'italic' : 'normal' }, true)),
@@ -189,6 +190,7 @@ export class PropertiesPanel extends Panel {
     this.sub('Appearance',
       this.paintRow('fill'),
       this.paintRow('stroke'),
+      this.row(h('span', { class: 'row-label' }, 'Align'), strokeAlignSeg(ed)),
       this.slider('Opacity', () => Math.round(getOpacity(ed) * 100), (v, f) => setOpacity(ed, v / 100, f ? 'Opacity' : false), 0, 100, 1, '%', { prop: 'opacity', title: 'Opacity of the selected objects (a group fades as a whole)' }),
       ...(rect ? this.cornerRows(rect) : []),
       this.row(this.btn('Stroke…', () => this.onOpenPanel('stroke')), this.btn('Gradient…', () => this.onOpenPanel('gradient')), this.btn('Effects…', () => this.onOpenPanel('transparency'))),

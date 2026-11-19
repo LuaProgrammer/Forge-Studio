@@ -10,6 +10,8 @@ export function uid(prefix = 'n'): string {
 
 let revCounter = 1;
 export const nextRev = () => ++revCounter;
+/** A new text object's character settings (Properties › Character resets to these). */
+export const TEXT_DEFAULTS = { fontSize: 32, fontFamily: 'Inter, system-ui, sans-serif', fontWeight: 600, fontStyle: 'normal' as const, align: 'start' as const, lineHeight: 1.2, letterSpacing: 0 };
 export function syncRevCounter(doc: VDocument) {
   for (const n of Object.values(doc.nodes)) if (n.rev >= revCounter) revCounter = n.rev + 1;
 }
@@ -64,7 +66,7 @@ export function createNode<T extends VNode['type']>(init: Init<T>): Extract<VNod
     case 'star': Object.assign(extra, { points: 5, outer: 50, inner: 25, star: true, corner: 0 }); break;
     case 'ellipse': extra.w = 100; extra.h = 100; break;
     case 'image': extra.w = 100; extra.h = 100; extra.asset = ''; extra.smoothing = true; break;
-    case 'text': Object.assign(extra, { text: 'Text', fontSize: 32, fontFamily: 'Inter, system-ui, sans-serif', fontWeight: 600, fontStyle: 'normal', align: 'start', lineHeight: 1.2, letterSpacing: 0 }); break;
+    case 'text': Object.assign(extra, { text: 'Text', ...TEXT_DEFAULTS }); break;
   }
   if (init.type === 'boolean') (extra as { op: string }).op = 'union';
   return { ...base, ...extra, ...init } as unknown as Extract<VNode, { type: T }>;

@@ -67,8 +67,8 @@ export abstract class Panel {
       onChange: (v) => { this.ed.unit = v as Unit; this.ed.store.doc.unit = this.ed.unit; setPrefs({ unit: this.ed.unit }); this.ed.store.emit('structure'); this.ed.requestRender(); } });
     return dd.el;
   }
-  num(label: string, get: () => number, set: (v: number, final: boolean) => void, o: { step?: number; min?: number; max?: number; suffix?: string; title?: string; icon?: IconName; iconRotate?: number; prop?: PropKey | null; presets?: NumberBoxOptions['presets']; width?: number; decimals?: number } = {}) {
-    const nb = new NumberBox({ label: o.icon ? undefined : label || undefined, icon: o.icon, iconRotate: o.iconRotate, title: o.title ?? label, get, set, step: o.step, min: o.min, max: o.max, suffix: o.suffix, prop: o.prop, presets: o.presets, width: o.width, decimals: o.decimals });
+  num(label: string, get: () => number, set: (v: number, final: boolean) => void, o: { step?: number; min?: number; max?: number; suffix?: string; title?: string; icon?: IconName; iconRotate?: number; prop?: PropKey | null; presets?: NumberBoxOptions['presets']; width?: number; decimals?: number; reset?: NumberBoxOptions['reset'] } = {}) {
+    const nb = new NumberBox({ label: o.icon ? undefined : label || undefined, icon: o.icon, iconRotate: o.iconRotate, title: o.title ?? label, get, set, step: o.step, min: o.min, max: o.max, suffix: o.suffix, prop: o.prop, presets: o.presets, width: o.width, decimals: o.decimals, reset: o.reset });
     this.bindings.push(syncBinding(nb));
     return nb.el;
   }
@@ -159,6 +159,7 @@ export function setOpacity(ed: Editor, v: number, commit: string | false) {
 }
 
 export function setPaint(ed: Editor, p: Paint, commit: string | false, which = ed.paintTarget) {
+  if (ed.hooks.paintOverride?.(p, which, commit)) return;
   setStyle(ed, { [which]: JSON.parse(JSON.stringify(p)) } as Partial<Style>, commit);
 }
 
@@ -197,4 +198,24 @@ export function swapFillStroke(ed: Editor) {
 }
 export function defaultFillStroke(ed: Editor) {
   setStyle(ed, { fill: { type: 'solid', color: '#ffffff', alpha: 1 }, stroke: { type: 'solid', color: '#000000', alpha: 1 }, strokeWidth: 1 }, 'Default fill and stroke');
+}
+
+/**
+ * Stroke alignment (Illustrator): Center, Inside or Outside, as three small icon buttons. One component used by
+ * Properties, the control bar and the Stroke panel. Open paths always stay centered.
+ */
+export function strokeAlignSeg(ed: Editor, after?: () => void): HTMLElement {
+  const opts: ['center' | 'inside' | 'outside', IconName, string][] = [
+    ['center', 'alignStrokeC', 'Align stroke to center'], ['inside', 'alignStrokeI', 'Align stroke to inside (closed shapes)'], ['outside', 'alignStrokeO', 'Align stroke to outside (closed shapes)']];
+  const box = h('div', { class: 'seg stroke-align', title: 'Stroke alignment' });
+  const paint = () => {
+    const cur = activeStyle(ed).strokeAlign ?? 'center';
+    box.replaceChildren(...opts.map(([v, ic, title]) => {
+      const b = h('button', { class: `icon-btn${cur === v ? ' active' : ''}`, title }, svgIcon(ICONS[ic], 14));
+      b.onclick = () => { setStyle(ed, { strokeAlign: v }, 'Stroke alignment'); paint(); after?.(); };
+      return b;
+    }));
+  };
+  paint();
+  return box;
 }

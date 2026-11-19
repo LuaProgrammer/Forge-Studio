@@ -9,6 +9,7 @@ import { h } from './dom';
 import { onPrefs, PREFS } from './prefs';
 import { contextMenu } from './ctxmenu';
 import { UNITS } from '../core/units';
+import { drawPerspectiveGrid } from '../core/tools/perspective';
 
 /** Ruler thickness (0 while rulers are hidden: View › Rulers). */
 let RULER = 18;
@@ -79,7 +80,13 @@ export class CanvasView {
     requestAnimationFrame(() => this.refreshColors());
   }
 
+  /** Set while a document was loaded with the canvas hidden (the Home tab): fit it once the canvas has a size. */
+  private pendingFit = false;
   fitArtboard() {
+    // The canvas is hidden behind the Home tab (or not laid out yet): fitting now would use a 0 × 0 view and zoom
+    // all the way out. Fit as soon as it shows.
+    if (this.ed.viewport.width < 50 || this.ed.viewport.height < 50 || !this.el.isConnected || this.el.getBoundingClientRect().width < 50) { this.pendingFit = true; return; }
+    this.pendingFit = false;
     const d = this.ed.store.doc;
     this.ed.viewport.fit({ x: 0, y: 0, w: d.width, h: d.height }, 64);
     this.ed.requestRender();
@@ -95,7 +102,7 @@ export class CanvasView {
     this.canvas.style.height = `${r.height}px`;
     this.ed.viewport.width = r.width;
     this.ed.viewport.height = r.height;
-    if (!this.initialFit && r.width > 50) { this.initialFit = true; this.fitArtboard(); }
+    if ((!this.initialFit || this.pendingFit) && r.width > 50) { this.initialFit = true; this.fitArtboard(); }
     this.render();
   }
 
@@ -282,6 +289,8 @@ export class CanvasView {
       ctx.stroke(); ctx.setLineDash([]);
     }
 
+    // The perspective grid stays on the canvas when it's shown (View › Perspective Grid), whatever the tool.
+    if (d.perspective?.visible && ed.tool?.id !== 'perspective') drawPerspectiveGrid(ed, ctx, d.perspective, false);
     ed.tool?.overlay?.(ctx);
 
     // Snap guides & distances

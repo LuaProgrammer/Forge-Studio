@@ -101,10 +101,7 @@ check('Default resets to white fill, black stroke', (await W(() => { const s = w
 await page.click('.tx-all');
 await wait(150);
 const colors = await W(() => ({ on: getComputedStyle(document.querySelector('.tx-tool.on')).color, off: [...document.querySelectorAll('.tx-tool:not(.on)')].map((t) => getComputedStyle(t).color), accent: getComputedStyle(document.documentElement).getPropertyValue('--accent-hi').trim(), n: document.querySelectorAll('.tx-tool').length }));
-check('All Tools lists every tool; tools on the panel in the theme color, the Radial Menu tool (not on it by default) in light gray', colors.n === 36 && colors.off.length === 1 && colors.off[0] === 'rgb(191, 191, 191)' && colors.on === await W(() => { const d = document.createElement('i'); d.style.color = 'var(--accent-hi)'; document.body.append(d); const c = getComputedStyle(d).color; d.remove(); return c; }), JSON.stringify(colors));
-await page.click('.tx-tool[data-tool="radial"]');
-await wait(150);
-check('Clicking a gray tool adds it to the panel', !!(await page.$('.tb-grid .tool-btn[data-tool="radial"]')) && (await W(() => document.querySelector('.tx-tool[data-tool="radial"]').classList.contains('on'))));
+check('All Tools lists every tool, all on the panel by default in the theme color', colors.n === 36 && colors.off.length === 0 && colors.on === await W(() => { const d = document.createElement('i'); d.style.color = 'var(--accent-hi)'; document.body.append(d); const c = getComputedStyle(d).color; d.remove(); return c; }), JSON.stringify(colors));
 await page.screenshot({ path: `${out}tx-3-alltools.png` });
 // Take Hand off: drag its button onto All Tools.
 await W(() => window.vectorforge.editor.setTool('select'));
@@ -115,6 +112,8 @@ await dragFromTo(handBtn, drawerPt);
 const off = await W(() => ({ onPanel: !!document.querySelector('.tb-grid [data-tool="hand"]'), hidden: JSON.parse(localStorage.getItem('vf.prefs')).toolHidden, color: getComputedStyle(document.querySelector('.tx-tool[data-tool="hand"]')).color }));
 check('Dragging a tool onto All Tools takes it off the panel; it turns light gray (25 % less than white)', !off.onPanel && off.hidden?.includes('hand') && off.color === 'rgb(191, 191, 191)', JSON.stringify(off));
 await page.screenshot({ path: `${out}tx-4-alltools-off.png` });
+await page.click('.tx-tool[data-tool="hand"]'); await wait(150);
+check('Clicking a gray tool adds it back to the panel', !!(await page.$('.tb-grid .tool-btn[data-tool="hand"]')) && (await W(() => document.querySelector('.tx-tool[data-tool="hand"]').classList.contains('on'))));
 // All Tools can be moved; its spot is remembered, unless dropped near the Tools panel.
 {
   const hd = await (await page.$('.tx-drawer-head')).boundingBox();

@@ -75,10 +75,10 @@ export class PatternBody {
     this.bg = new ColorInput({ host: recolor('bg'), noOpacity: true, cls: 'cp-col' });
     this.colors = h('div', { class: 'cp-colors' }, this.fg.el, this.bg.el);
     this.tiles = TILES.map(([t, ic, title]) => h('button', { class: 'cp-tile', title, onclick: () => this.patch({ tile: t }, true) }, svgIcon(ICONS[ic], 15)));
-    const num = (o: { label?: string; icon?: IconName; title: string; get: (p: PatternPaint) => number; key: keyof PatternPaint; min: number; max?: number }) =>
-      new NumberBox({ label: o.label, icon: o.icon, title: o.title, suffix: '%', decimals: 1, min: o.min, max: o.max, prop: null, get: () => { const p = this.p(); return p ? o.get(p) : 0; }, set: (v, f) => this.patch({ [o.key]: v } as Partial<PatternPaint>, f) });
+    const num = (o: { label?: string; icon?: IconName; title: string; get: (p: PatternPaint) => number; key: keyof PatternPaint; min: number; max?: number; reset?: number }) =>
+      new NumberBox({ label: o.label, icon: o.icon, title: o.title, suffix: '%', decimals: 1, min: o.min, max: o.max, prop: null, reset: o.reset, get: () => { const p = this.p(); return p ? o.get(p) : 0; }, set: (v, f) => this.patch({ [o.key]: v } as Partial<PatternPaint>, f) });
     this.nums = [
-      num({ icon: 'scaleT', title: 'Scale (percent of the tile)', key: 'scale', get: (p) => p.scale, min: 1, max: 5000 }),
+      num({ icon: 'scaleT', title: 'Scale (percent of the tile)', key: 'scale', get: (p) => p.scale, min: 1, max: 5000, reset: 100 }),
       num({ label: 'X', title: 'Horizontal spacing (percent of the tile width)', key: 'spacingX', get: (p) => p.spacingX, min: -90, max: 1000 }),
       num({ label: 'Y', title: 'Vertical spacing (percent of the tile height)', key: 'spacingY', get: (p) => p.spacingY, min: -90, max: 1000 }),
     ];

@@ -37,6 +37,36 @@ const gear = (cx = 12, cy = 12, R = 9.6, r = 7.2, hole = 3.2) => {
   }
   return P_(d + 'Z' + ci(cx, cy, hole), EO);
 };
+/**
+ * A polyline as a filled band (fill-style icons have no outlines): one quad per segment and a dot at every point, all
+ * in one path so they merge (nonzero). `pts` is x, y, x, y…
+ */
+function band(pts: number[], w: number) {
+  const r = w / 2; let d = '';
+  for (let i = 0; i + 3 < pts.length; i += 2) {
+    const [x0, y0, x1, y1] = pts.slice(i, i + 4), L = Math.hypot(x1 - x0, y1 - y0) || 1, nx = (-(y1 - y0) / L) * r, ny = ((x1 - x0) / L) * r;
+    // Every piece turns the same way as `ci`'s circles (counterclockwise on screen), so overlaps never cancel out.
+    const q = [x0 + nx, y0 + ny, x1 + nx, y1 + ny, x1 - nx, y1 - ny, x0 - nx, y0 - ny];
+    let area = 0; for (let k = 0; k < 8; k += 2) area += q[k] * q[(k + 3) % 8] - q[(k + 2) % 8] * q[k + 1];
+    d += area > 0 ? pg(q[6], q[7], q[4], q[5], q[2], q[3], q[0], q[1]) : pg(...q);
+  }
+  for (let i = 0; i + 1 < pts.length; i += 2) d += ci(pts[i], pts[i + 1], r);
+  return d;
+}
+/** Points along a cubic Bézier, for `band`. */
+function cubicPts(x0: number, y0: number, x1: number, y1: number, x2: number, y2: number, x3: number, y3: number, n = 10) {
+  const out: number[] = [];
+  for (let i = 0; i <= n; i++) { const t = i / n, u = 1 - t; out.push(u * u * u * x0 + 3 * u * u * t * x1 + 3 * u * t * t * x2 + t * t * t * x3, u * u * u * y0 + 3 * u * u * t * y1 + 3 * u * t * t * y2 + t * t * t * y3); }
+  return out;
+}
+/** An Archimedean spiral from the center out, for `band`. */
+function spiralPts(cx: number, cy: number, r0: number, r1: number, turns: number, n = 40) {
+  const out: number[] = [];
+  for (let i = 0; i <= n; i++) { const t = i / n, a = t * turns * Math.PI * 2, r = r0 + (r1 - r0) * t; out.push(cx + r * Math.cos(a), cy + r * Math.sin(a)); }
+  return out;
+}
+const zigzag = (y: number) => { const p: number[] = []; for (let i = 0; i <= 8; i++) p.push(3.2 + i * 2.2, y + (i % 2 ? -1.1 : 1.1)); return p; };
+
 /** Small square node marker. */
 const node = (x: number, y: number, s = 4.2) => rr(x - s / 2, y - s / 2, s, s, 0.8);
 
@@ -212,6 +242,20 @@ export const ICONS = {
   bucket: P_('M3.2 10.5 10.5 3.2l8.8 8.8-7.3 7.3a2 2 0 0 1-2.8 0l-6-6a2 2 0 0 1 0-2.8Z', SOFT) + P_('M3.6 11.8h15.2l-6.8 6.8a2 2 0 0 1-2.8 0Z') + P_('M20.6 14.5c1.2 1.8 2 3 2 4a2 2 0 0 1-4 0c0-1 .8-2.2 2-4Z'),
   calligraphy: P_('M14.4 2.6l7 7-8.6 8.6-7-7Z', SOFT) + P_('M5.1 12.6l6.3 6.3-6.7 2.5a1.2 1.2 0 0 1-1.6-1.6Z') + P_('M15.2 1.8a1.5 1.5 0 0 1 2.1 0l4.9 4.9a1.5 1.5 0 0 1 0 2.1l-.8.8-7-7Z'),
   spray: P_(rr(5, 9, 9, 13, 2)) + P_(rr(7.5, 5.5, 4, 3.5, 0.8), SOFT) + P_(ci(17.5, 5, 1.2) + ci(20.5, 3, 1) + ci(20.5, 7.5, 1.1) + ci(17.8, 9.5, .9) + ci(21.6, 10.8, .8), SOFT),
+  // Text along a path: the path (soft) and letters standing on it, turning with it.
+  textPath: P_('M2.2 20.5C5 11 12 6.5 21.8 6.8l-.1 2C13 8.6 7.4 12.5 4.2 21Z', SOFT) + P_(rotRect(5.6, 13.8, -62, -2.2, -6, 4.4, 5.2) + rotRect(10.6, 8.6, -35, -2.2, -6, 4.4, 5.2) + rotRect(17, 6, -8, -2.2, -6, 4.4, 5.2)),
+  // Mesh gradient: a soft patch with curved mesh lines and two mesh points.
+  mesh: P_(rr(2.5, 2.5, 19, 19, 3), SOFT) + P_(band(cubicPts(2.8, 10.2, 8.4, 7.8, 15, 11.8, 21.2, 9.8), 1.3) + band(cubicPts(9.4, 2.8, 7.4, 8.6, 11.4, 15.2, 9.4, 21.2), 1.3) + band(cubicPts(2.8, 15.6, 8.8, 13.6, 15, 16.8, 21.2, 15), 1.3) + band(cubicPts(15.2, 2.8, 16.8, 8.8, 13.4, 15, 15.2, 21.2), 1.3) + ci(9.3, 9.9, 2) + ci(15.3, 10.6, 2)),
+  // Perspective grid: two walls going back to their vanishing points, the near one solid.
+  perspective: P_(pg(11.5, 7, 2, 4, 2, 20, 11.5, 17), SOFT) + P_(pg(12.5, 7, 22, 3, 22, 21, 12.5, 17) + pg(14.6, 8.9, 19.8, 6.9, 19.8, 9.6, 14.6, 10.8) + pg(14.6, 13.2, 19.8, 14.4, 19.8, 17.1, 14.6, 15.1), EO) + P_(rr(1, 11.3, 22, 1.4, 0.7), FAINT),
+  // Liquify tools: the shape being reshaped (soft) and the brush (solid).
+  warp: P_('M2.5 15.5c3-4 5.5-1 8.5-3.5s5.5-6 10.5-4v9.5c-4.5 3-8 0-11 1.8S5 21 2.5 20Z', SOFT) + P_(ci(14.5, 8, 5) + ci(14.5, 8, 3.3), EO) + P_('M5 4.5h5.5l-1.6-1.6 1.1-1.1 3.5 3.5-3.5 3.5-1.1-1.1 1.6-1.6H5Z'),
+  twirl: P_(ci(12, 12, 9.8), FAINT) + P_(band(spiralPts(12, 12, 0.6, 8.6, 2.1), 2)),
+  pucker: P_(rr(4, 4, 16, 16, 1), FAINT) + P_('M3.5 3.5Q12 9.5 20.5 3.5 14.5 12 20.5 20.5 12 14.5 3.5 20.5 9.5 12 3.5 3.5Z'),
+  bloat: P_('M3.5 3.5Q12-.5 20.5 3.5 24.5 12 20.5 20.5 12 24.5 3.5 20.5-.5 12 3.5 3.5Z', SOFT) + P_(rr(6.5, 6.5, 11, 11, 1.2)),
+  wrinkle: P_(rr(2.5, 4, 19, 16, 2.5), FAINT) + P_(band(zigzag(7.8), 1.6) + band(zigzag(12.4), 1.6) + band(zigzag(17), 1.6)),
+  // Path Eraser: a path with a piece taken out, and the eraser tip over the gap.
+  pathEraser: P_(band(cubicPts(2.5, 19.5, 4, 19.2, 5.6, 18, 6.9, 15.9, 4), 1.8) + band(cubicPts(15.6, 9.3, 17, 6.7, 18.6, 3.9, 21.6, 3, 4), 1.8)) + P_('M11.2 6.8a1.4 1.4 0 0 1 2 0l3.9 3.9a1.4 1.4 0 0 1 0 2l-5.8 5.8-5.9-5.9Z') + P_('M4.8 13.2l5.9 5.9-1.1 1.1H6.9L3.7 17a1.4 1.4 0 0 1 0-2Z', SOFT),
   tweak: P_(ci(12, 12, 9.5), FAINT) + P_(ci(12, 12, 5.8), SOFT) + P_('M12 9.2a2.8 2.8 0 1 1 0 5.6 2.8 2.8 0 0 1 0-5.6Z'),
   // Path effects (a wavy line with a sparkle), symbols, markers (an arrowhead), arrange (a grid), find
   pathEffects: P_('M2 15.5c3-6 6-6 8 0s5 6 8 0', SK(2.4)) + P_('M18 2.5l1.2 2.8 2.8 1.2-2.8 1.2-1.2 2.8-1.2-2.8-2.8-1.2 2.8-1.2Z', SOFT),

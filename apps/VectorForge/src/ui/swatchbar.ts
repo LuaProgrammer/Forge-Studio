@@ -8,7 +8,7 @@ import { applySwatch } from './panels/color';
 import { contextMenu } from './ctxmenu';
 import { h, toast } from './dom';
 import { onPrefs, PREFS, setPrefs, SWATCH_DEFAULTS } from './prefs';
-import { isGradient, isLockedPin, MAX_PINS, NONE_SWATCH, pinnedIds, setPin, swatchList } from './swatch-lib';
+import { canDelete, deleteSwatch, isGradient, isLockedPin, markSwatch, MAX_PINS, NONE_SWATCH, pinnedIds, selectionPaints, setPin, swatchList } from './swatch-lib';
 import { setPaint } from './widgets';
 
 export class SwatchBar {
@@ -17,6 +17,8 @@ export class SwatchBar {
     this.size();
     ed.store.onFrame('change', () => { if (this.sig() !== this.last) this.render(); });
     ed.store.on('load', () => this.render());
+    ed.store.on('selection', () => this.mark());
+    ed.store.onFrame('change', () => this.mark());
     onPrefs(() => { this.size(); if (this.sig() !== this.last) this.render(); });
     this.render();
   }
@@ -61,14 +63,26 @@ export class SwatchBar {
     swatchDraggable(b, this.ed, () => sw.paint);
     b.oncontextmenu = (e) => {
       e.preventDefault();
+      // Swatches that always stay pinned (None, Full White, Pure Black) still list Unpin and Delete, greyed out, so it's
+      // clear why they can't go.
+      const locked = isLockedPin(sw.id);
       contextMenu(e.clientX, e.clientY, [
         { head: sw.name },
         { label: 'Apply to fill', icon: 'color', run: () => this.apply(sw.paint, false) },
         { label: 'Apply to stroke', icon: 'stroke', run: () => this.apply(sw.paint, true) },
-        ...(isLockedPin(sw.id) ? [] : [null, pinned ? { label: 'Unpin', icon: 'pin' as const, run: () => this.pin(sw.id, false) } : { label: 'Pin to the left', icon: 'pin' as const, run: () => this.pin(sw.id, true) }]),
+        null,
+        pinned ? { label: locked ? 'Unpin (always pinned)' : 'Unpin', icon: 'pin' as const, disabled: locked, run: () => this.pin(sw.id, false) } : { label: 'Pin to the left', icon: 'pin' as const, run: () => this.pin(sw.id, true) },
+        { label: canDelete(sw.id) ? 'Remove swatch' : 'Remove swatch (built in)', icon: 'trash' as const, disabled: !canDelete(sw.id), run: () => { if (deleteSwatch(this.ed, sw.id)) { this.render(); toast(`Removed “${sw.name}” — Ctrl+Z brings it back`); } } },
       ]);
     };
+    b.dataset.sw = sw.id;
     return b;
+  }
+
+  /** Mark the first selected object's fill and stroke among the swatches. */
+  private mark() {
+    const cur = selectionPaints(this.ed), byId = new Map([NONE_SWATCH, ...swatchList(this.ed)].map((s) => [s.id, s]));
+    this.el.querySelectorAll<HTMLElement>('.sb-sw').forEach((el) => { const sw = byId.get(el.dataset.sw ?? ''); if (sw) markSwatch(el, sw, cur); });
   }
 
   render() {
@@ -80,5 +94,6 @@ export class SwatchBar {
     // The wheel scrolls the strip sideways.
     strip.addEventListener('wheel', (e) => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) { strip.scrollLeft += e.deltaY; e.preventDefault(); } }, { passive: false });
     this.el.replaceChildren(this.resizer(), h('div', { class: 'sb-pins' }, this.tile(NONE_SWATCH, true), ...pins.map((s) => this.tile(s, true))), h('i', { class: 'sb-sep' }), strip);
+    this.mark();
   }
 }

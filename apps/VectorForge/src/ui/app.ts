@@ -18,6 +18,8 @@ import { CalligraphyTool, PaintBucketTool, SprayTool, TweakTool } from '../core/
 import { commandPalette } from './palette';
 import { findDialog } from './finddialog';
 import { SymbolsPanel } from './panels/symbols';
+import { TextPathPanel } from './panels/textpath';
+import { putOnPath, removeFromPath, textAndPath, textsOnPath } from '../core/textonpath';
 import { EffectsPanel } from './panels/effects';
 import { objectsToSymbol } from '../core/symbols';
 import { arrangeDialog } from './arrangedialog';
@@ -38,8 +40,13 @@ import { SelectTool } from '../core/tools/select-tool';
 import { DirectTool } from '../core/tools/direct-tool';
 import { PenTool, ShapeTool, TextTool } from '../core/tools/create-tools';
 import { ShapeBuilderTool } from '../core/tools/shape-builder';
-import { ArcTool, CurvatureTool, LineTool, PencilTool, PolyStarTool, RadialTool, SpiralTool } from '../core/tools/draw-tools';
-import { AddAnchorTool, applyWorld, ConvertAnchorTool, DeleteAnchorTool, EraserTool, KnifeTool, LassoTool, numericMatrix, ScissorsTool, TransformTool } from '../core/tools/edit-tools';
+import { ArcTool, CurvatureTool, LineTool, PencilTool, PolyStarTool, SpiralTool } from '../core/tools/draw-tools';
+import { applyWorld, EraserTool, KnifeTool, LassoTool, ScissorsTool } from '../core/tools/edit-tools';
+import { LiquifyTool, type LiquifyKind } from '../core/tools/liquify';
+import { MeshTool } from '../core/tools/mesh-tool';
+import { PathEraserTool } from '../core/tools/path-eraser';
+import { defaultGrid, PerspectiveTool } from '../core/tools/perspective';
+const LIQUIFY_KINDS: LiquifyKind[] = ['warp', 'twirl', 'pucker', 'bloat', 'wrinkle'];
 import { EyedropperTool, GradientTool, HandTool, MeasureTool, ZoomTool } from '../core/tools/util-tools';
 import { setCornerRadius } from '../core/tools/corner-widgets';
 import { loadAutosave, loadProject, loadSession, parseDoc, saveProject, saveSession, serializeDoc } from '../io/project';
@@ -52,12 +59,14 @@ import { ColorPanel, GradientPanel } from './panels/color';
 import { SwatchesPanel } from './panels/swatches';
 import { AlignPanel, PathfinderPanel, StrokePanel, TransformPanel, TransparencyPanel } from './panels/arrange';
 import { documentDialog, type DocSpecX } from './docdialog';
-import { askText, askYesNo, cornerDialog, nineSlicePreview, numericTransformDialog, projectsDialog, shortcutsDialog, sizeDialog, type DocSpec } from './dialogs';
+import { askText, askYesNo, cornerDialog, nineSlicePreview, projectsDialog, shortcutsDialog, sizeDialog, type DocSpec } from './dialogs';
 import { preferencesDialog } from './prefs-dialog';
 import type { Paint } from '../core/model/types';
 import { h, toast } from './dom';
 import { evalMath, installSliderGlide, syncRangesSoon } from './mathfield';
 import { installDropdowns } from './components/dropdown';
+import { DropButton } from './components/dropbutton';
+import { selectSame, selectSameDialog } from './selectsame';
 import { NumberBox } from './components/numbox';
 import { openColorPopup } from './components/colorpopup';
 import { colorHost } from './components/painthost';
@@ -79,7 +88,7 @@ import { PanelHost, type BarKey, type Layout, type ToolsSlot } from './workspace
 import { Documents } from './documents';
 import { CombinedPanel } from './panels/combined';
 import { TaskBar } from './taskbar';
-import { PREFS, setPrefs } from './prefs';
+import { PREFS, setPrefs, grabSensitivity, doubleClickMs } from './prefs';
 import type { IconName } from './icons';
 import { applyTheme } from './theme';
 import { defaultFillStroke, swapFillStroke } from './widgets';
@@ -153,19 +162,21 @@ export class App {
     ed.options.nudge = PREFS.nudge;
     loadSnapPrefs(ed);
     Object.assign(ed.cues, PREFS.canvas ?? {});
+    ed.grabPx = grabSensitivity(); ed.doubleClickMs = doubleClickMs();
     ed.unit = PREFS.unit ?? 'px';
     setRulersVisible(PREFS.rulers !== false);
     for (const t of [
       new SelectTool(ed), new DirectTool(ed), new LassoTool(ed),
-      new PenTool(ed), new AddAnchorTool(ed), new DeleteAnchorTool(ed), new ConvertAnchorTool(ed), new CurvatureTool(ed),
+      new PenTool(ed), new CurvatureTool(ed),
       new PencilTool(ed), new LineTool(ed), new ArcTool(ed), new SpiralTool(ed),
       new ShapeTool(ed, 'rect'), new ShapeTool(ed, 'roundrect'), new ShapeTool(ed, 'ellipse'), new PolyStarTool(ed, 'polygon'), new PolyStarTool(ed, 'star'),
       new TextTool(ed),
-      new TransformTool(ed, 'rotate'), new TransformTool(ed, 'reflect'), new TransformTool(ed, 'scale'), new TransformTool(ed, 'shear'),
       new EraserTool(ed), new ScissorsTool(ed), new KnifeTool(ed),
-      new ShapeBuilderTool(ed), new RadialTool(ed),
+      new ShapeBuilderTool(ed),
       new PaintBucketTool(ed), new TweakTool(ed), new SprayTool(ed), new CalligraphyTool(ed),
       new GradientTool(ed), new EyedropperTool(ed), new MeasureTool(ed), new HandTool(ed), new ZoomTool(ed),
+      new MeshTool(ed), new PerspectiveTool(ed), new PathEraserTool(ed),
+      ...LIQUIFY_KINDS.map((k) => new LiquifyTool(ed, k)),
     ]) ed.register(t);
     this.canvas = new CanvasView(ed);
     this.docs = new Documents(ed);
@@ -198,6 +209,7 @@ export class App {
       symbols: { title: 'Symbols', icon: 'symbols', el: symbols.el },
       effects: { title: 'Path Effects', icon: 'pathEffects', el: new EffectsPanel(ed).el },
       library: { title: 'Libraries', icon: 'library', el: this.library.el },
+      textpath: { title: 'Text on Path', icon: 'textPath', el: new TextPathPanel(ed).el },
     };
     this.registerActions();
     this.layout();
@@ -229,14 +241,6 @@ export class App {
         (r, st) => { s.revert(); keepCornerInDoc(s, st); setCornerRadius(ed, targets, r, st); s.emit('change'); },
         (ok) => { if (ok) s.commit('Corners'); else { s.revert(); ed.requestRender(); } }, targets.length);
     };
-    ed.hooks.numericTransform = (kind, origin) => numericTransformDialog(kind, (v, copy) => {
-      let ids = cmd.topLevelSelection(s);
-      if (!ids.length) return;
-      if (copy) ids = ids.map((id) => cmd.cloneSubtree(s, id, s.get(id)!.parent, cmd.indexInParent(s, id) + 1));
-      applyWorld(ed, ids, numericMatrix(kind, origin, v as never), kind === 'rotate' || kind === 'reflect' || (kind === 'scale' && v.sx === v.sy));
-      s.setSelection(ids);
-      s.commit(kind[0].toUpperCase() + kind.slice(1) + (copy ? ' copy' : ''));
-    });
   }
 
   // ───────────── actions ─────────────
@@ -298,8 +302,12 @@ export class App {
       A('select.invert', 'Invert Selection', 'Select', () => { const cur = new Set(s.selection); s.setSelection(ed.selectableNodes().filter((id) => !cur.has(id))); }),
       A('select.next', 'Select Next Object', 'Select', () => this.cycle(1)),
       A('select.prev', 'Select Previous Object', 'Select', () => this.cycle(-1)),
-      A('select.sameFill', 'Same Fill Color', 'Select', () => this.selectSame('fill'), sel),
-      A('select.sameStroke', 'Same Stroke Color', 'Select', () => this.selectSame('stroke'), sel),
+      A('select.sameDialog', 'Select Same…', 'Select', () => selectSameDialog(ed), sel),
+      A('select.sameFillStroke', 'Same Fill and Stroke', 'Select', () => selectSame(ed, ['fill', 'stroke']), sel),
+      A('select.sameFill', 'Same Fill Color', 'Select', () => selectSame(ed, ['fill']), sel),
+      A('select.sameStroke', 'Same Stroke Color', 'Select', () => selectSame(ed, ['stroke']), sel),
+      A('select.sameStrokeStyle', 'Same Stroke Style', 'Select', () => selectSame(ed, ['strokeStyle']), sel),
+      A('select.sameType', 'Same Object Type', 'Select', () => selectSame(ed, ['type']), sel),
       A('object.group', 'Group', 'Object', () => cmd.group(s), sel),
       A('object.ungroup', 'Ungroup', 'Object', () => cmd.ungroup(s), sel),
       A('object.raise', 'Raise / Bring Forward', 'Object', () => cmd.zOrder(s, 'raise'), sel),
@@ -345,6 +353,10 @@ export class App {
       A('path.simplify', 'Simplify', 'Path', () => cmd.simplifyPaths(s), sel),
       A('path.reverse', 'Reverse', 'Path', () => cmd.reversePaths(s), sel),
       A('path.expandCorners', 'Expand Live Corners', 'Path', () => cmd.bakeSelection(s), sel),
+      // Greyed out until exactly one text and one path (or shape) are selected.
+      A('path.textOnPath', 'Text Along a Path', 'Path', () => { if (putOnPath(s)) this.openPanel('textpath'); }, () => !!textAndPath(s)),
+      A('path.removeFromPath', 'Remove Text from Path', 'Path', () => removeFromPath(s), () => textsOnPath(s).length > 0),
+      A('panel.textPath', 'Text on Path panel', 'Window', () => this.openPanel('textpath')),
       pf('divide', 'Divide'), pf('trim', 'Trim'), pf('merge', 'Merge'), pf('crop', 'Crop'), pf('minusBack', 'Minus Back'),
       A('path.pf.outline', 'Outline', 'Path', () => pathfinder(s, 'outline'), sel),
       A('ext.dynamicOffset', 'Dynamic Offset', 'Extensions', () => dynamicOffset(s), sel),
@@ -361,6 +373,7 @@ export class App {
       A('view.zoomPage', 'Zoom Page / Fit Artboard', 'View', () => this.canvas.fitArtboard()),
       A('view.outline', 'Outline View', 'View', () => { ed.outlineMode = !ed.outlineMode; ed.requestRender(); this.docs.label(); }),
       A('view.pixelGrid', 'Pixel Grid', 'View', () => { ed.showPixelGrid = !ed.showPixelGrid; ed.requestRender(); }),
+      A('view.perspective', 'Perspective Grid', 'View', () => { const d = s.doc; d.perspective = { ...(d.perspective ?? defaultGrid(d.width, d.height)), visible: !d.perspective?.visible }; s.emit('change'); s.commit(d.perspective.visible ? 'Show perspective grid' : 'Hide perspective grid'); ed.requestRender(); }),
       A('view.showGrid', 'Grid', 'View', () => { const d = s.doc; d.grid = { type: 'rect', spacing: 10, ...(d.grid ?? {}), show: !(d.grid?.show) }; s.emit('change'); ed.requestRender(); }),
       A('view.isoGrid', 'Isometric Grid', 'View', () => { const d = s.doc; const iso = d.grid?.type !== 'iso'; d.grid = { spacing: 10, ...(d.grid ?? {}), type: iso ? 'iso' : 'rect', show: true }; s.emit('change'); ed.requestRender(); }),
       A('view.rulers', 'Rulers', 'View', () => { setPrefs({ rulers: PREFS.rulers === false }); setRulersVisible(PREFS.rulers !== false); ed.requestRender(); }),
@@ -382,7 +395,7 @@ export class App {
     ]);
   }
 
-  private keysChanged() { this.editor.options.nudge = PREFS.nudge; Object.assign(this.editor.cues, PREFS.canvas ?? {}); this.toolbox.render(); this.editor.requestRender(); }
+  private keysChanged() { this.editor.options.nudge = PREFS.nudge; Object.assign(this.editor.cues, PREFS.canvas ?? {}); this.editor.grabPx = grabSensitivity(); this.editor.doubleClickMs = doubleClickMs(); this.toolbox.render(); this.editor.requestRender(); }
 
   /** Icons shown in the menus (Inkscape shows them; the Path menu leans on them). */
   private menuIcons(): Record<string, IconName> {
@@ -395,7 +408,7 @@ export class App {
       'file.new': 'newDoc', 'file.open': 'folder', 'file.save': 'download', 'file.import': 'image', 'file.export': 'exportI', 'view.palette': 'search', 'edit.find': 'find', 'object.arrange': 'arrange', 'object.toSymbol': 'symbols', 'edit.clone': 'clone', 'edit.unlinkClone': 'unlink', 'edit.selectOriginal': 'select', 'file.snapshots': 'duplicate', 'file.takeSnapshot': 'duplicate', 'help.start': 'home', 'file.exportPNG': 'exportI', 'file.exportSVG': 'exportI', 'file.docProps': 'docSetup', 'file.prefs': 'settings',
       'edit.copy': 'copy', 'edit.cut': 'cut', 'edit.paste': 'paste', 'edit.pasteInPlace': 'paste', 'object.ungroup': 'ungroup',
       'view.zoomSelection': 'zoomSel', 'view.zoomDrawing': 'zoomDrawing', 'view.zoomPage': 'zoomPage', 'view.zoomOut': 'zoomT',
-      'panel.fillStroke': 'color', 'panel.layers': 'layers', 'panel.align': 'align', 'panel.transform': 'transform', 'panel.swatches': 'swatches', 'panel.pathfinder': 'pathfinder', 'panel.stroke': 'stroke', 'panel.gradient': 'gradient', 'panel.symbols': 'symbols', 'panel.effects': 'pathEffects', 'file.saveAs': 'download', 'file.download': 'download', 'file.close': 'close',
+      'panel.fillStroke': 'color', 'panel.layers': 'layers', 'panel.align': 'align', 'panel.transform': 'transform', 'panel.swatches': 'swatches', 'panel.pathfinder': 'pathfinder', 'panel.stroke': 'stroke', 'panel.gradient': 'gradient', 'panel.symbols': 'symbols', 'panel.effects': 'pathEffects', 'path.textOnPath': 'textPath', 'path.removeFromPath': 'textPath', 'panel.textPath': 'textPath', 'select.sameDialog': 'select', 'view.perspective': 'perspective', 'file.saveAs': 'download', 'file.download': 'download', 'file.close': 'close',
       'edit.undo': 'undo', 'edit.redo': 'redo', 'edit.duplicate': 'duplicate', 'object.saveToLibrary': 'library', 'edit.delete': 'trash', 'object.group': 'group', 'object.lock': 'lock', 'object.hide': 'eyeOff',
       'object.flipH': 'flipH', 'object.flipV': 'flipV', 'object.radial': 'radial', 'object.newLayer': 'newLayer',
       'object.clipSet': 'clipMask', 'object.maskSet': 'clipMask', 'edit.repeatTransform': 'duplicate',
@@ -421,10 +434,10 @@ export class App {
       ['Path', ['path.toPath', 'path.strokeToPath', null, 'path.union', 'path.difference', 'path.intersection', 'path.exclusion', 'path.division', 'path.cutPath', null,
         'path.combine', 'path.breakApart', 'path.splitPath', 'path.fracture', 'path.flatten', null, 'path.inset', 'path.outset', 'path.offset', null,
         { label: 'Pathfinder', sub: ['path.pf.divide', 'path.pf.trim', 'path.pf.merge', 'path.pf.crop', 'path.pf.outline', 'path.pf.minusBack'] },
-        'path.simplify', 'path.reverse', 'path.expandCorners', null, 'tool.builder']],
-      ['Select', ['select.all', 'select.allLayers', 'select.none', 'select.invert', null, 'select.next', 'select.prev', null, { label: 'Same', sub: ['select.sameFill', 'select.sameStroke'] }]],
+        'path.simplify', 'path.reverse', 'path.expandCorners', null, 'path.textOnPath', 'path.removeFromPath', null, 'tool.builder']],
+      ['Select', ['select.all', 'select.allLayers', 'select.none', 'select.invert', null, 'select.next', 'select.prev', null, { label: 'Same', sub: ['select.sameDialog', null, 'select.sameFillStroke', 'select.sameFill', 'select.sameStroke', 'select.sameStrokeStyle', 'select.sameType'] }]],
       ['View', ['view.zoomIn', 'view.zoomOut', 'view.zoom100', 'view.zoomSelection', 'view.zoomDrawing', 'view.zoomPage', null,
-        chk('view.outline', () => ed.outlineMode), chk('view.rulers', () => PREFS.rulers !== false), chk('view.showGrid', () => !!this.store.doc.grid?.show), chk('view.isoGrid', () => this.store.doc.grid?.type === 'iso'), chk('view.pixelGrid', () => ed.showPixelGrid), chk('view.guides', () => sn.guides), null,
+        chk('view.outline', () => ed.outlineMode), chk('view.rulers', () => PREFS.rulers !== false), chk('view.showGrid', () => !!this.store.doc.grid?.show), chk('view.isoGrid', () => this.store.doc.grid?.type === 'iso'), chk('view.pixelGrid', () => ed.showPixelGrid), chk('view.guides', () => sn.guides), chk('view.perspective', () => !!this.store.doc.perspective?.visible), null,
         chk('view.snapping', () => sn.enabled), chk('view.smartGuides', () => sn.smart), chk('view.pointSnap', () => sn.point), chk('view.grid', () => sn.grid), chk('view.pixelSnap', () => sn.pixel)]],
       ['Extensions', [{ label: 'Offsets', sub: ['ext.dynamicOffset', 'ext.linkedOffset'] }, null, 'ext.traceBitmap', null, { label: 'Generate from Path', sub: ['ext.fillBetween'] }, { label: 'Roblox', sub: ['ext.nineSlice', 'ext.radial'] }]],
       ['Window', [
@@ -467,7 +480,7 @@ export class App {
       presets: [{ label: 'Fit page', icon: 'zoomPage', run: () => this.keys.run('view.zoomPage') }, { label: 'Fit drawing', icon: 'zoomDrawing', run: () => this.keys.run('view.zoomDrawing') },
         { label: 'Fit selection', icon: 'zoomSel', run: () => this.keys.run('view.zoomSelection') }, null, 25, 50, 75, 100, 150, 200, 400, 800, 1600],
     });
-    this.statusBar = new StatusBar(ed, this.keys, { rotation: { get: () => this.canvas.rotation, set: (v, snap) => this.canvas.setRotation(v, snap) }, focusArtboard: () => this.canvas.fitArtboard(), zoom: this.zoomNB.el, desk: this.deskButton(), tool: this.toolLabel, hint: this.status, cursor: this.coords, engine: this.engineBadge, dirty: () => this.docs.isDirty(), zoomTo: (z) => this.zoomTo(z) });
+    this.statusBar = new StatusBar(ed, this.keys, { rotation: { get: () => this.canvas.rotation, set: (v, snap) => this.canvas.setRotation(v, snap) }, artboards: () => [{ id: 'page', name: 'Artboard 1', x: 0, y: 0, w: this.store.doc.width, h: this.store.doc.height }], focusArtboard: () => this.canvas.fitArtboard(), zoom: this.zoomNB.el, desk: this.deskButton(), tool: this.toolLabel, hint: this.status, cursor: this.coords, engine: this.engineBadge, dirty: () => this.docs.isDirty(), zoomTo: (z) => this.zoomTo(z) });
     this.canvas.onView = () => this.statusBar.refresh();
     const statusbar = this.statusBar.el;
     this.home = new StartPage({
@@ -559,7 +572,7 @@ export class App {
       { label: 'Object Properties…', icon: 'properties', run: () => this.openPanel('properties') },
       { label: 'Fill and Stroke…', icon: 'color', run: () => this.openPanel('color') },
       this.makeSwatchMenu(n ? n.id : ids[0]), 'object.saveToLibrary', null,
-      { label: 'Select Same', icon: 'select', sub: ['select.sameFill', 'select.sameStroke'] },
+      { label: 'Select Same', icon: 'select', sub: ['select.sameDialog', null, 'select.sameFillStroke', 'select.sameFill', 'select.sameStroke', 'select.sameStrokeStyle', 'select.sameType'] },
       { label: 'Move to Layer', icon: 'layers', sub: layers.length ? layers : [{ label: 'No layers', disabled: true }] }, null,
       'object.group', ...(n && (n.type === 'group' || n.type === 'boolean' || n.type === 'radial') ? ['object.ungroup', { label: `Enter group “${n.name}”`, icon: 'group' as const, run: () => { s.scope = n.id; s.setSelection([]); } }] : []), null,
       clipped === 'clip' ? 'object.clipRelease' : 'object.clipSet',
@@ -577,24 +590,27 @@ export class App {
 
   /** Status bar: the canvas desk around the page (theme gray, Inkscape's checkerboard, or any color). */
   private deskButton() {
-    const b = h('button', { class: 'desk-btn', title: 'Canvas background' });
-    const paint = () => {
-      const d = PREFS.desk ?? { mode: 'theme', color: '#3c3c3c' };
-      b.replaceChildren(h('i', { class: `desk-sw ${d.mode}`, style: { background: d.mode === 'color' ? d.color : '' } }), h('span', {}, d.mode === 'checker' ? 'Checkerboard' : d.mode === 'color' ? 'Color' : 'Theme'));
-    };
-    paint();
-    b.onclick = (e) => {
-      e.stopPropagation();
-      const d = PREFS.desk ?? { mode: 'theme' as const, color: '#3c3c3c' };
-      const set = (mode: 'theme' | 'checker' | 'color', color = d.color) => { setPrefs({ desk: { mode, color } }); paint(); this.editor.requestRender(); };
-      const r = b.getBoundingClientRect();
-      this.host.showMenu(r.left, r.top - 120, [
-        { label: 'Theme gray', check: d.mode === 'theme', run: () => set('theme') },
-        { label: 'Checkerboard (Inkscape)', check: d.mode === 'checker', run: () => set('checker') },
-        { label: 'Color…', check: d.mode === 'color', run: () => { set('color'); openColorPopup(b, colorHost('Desk color', () => ({ color: (PREFS.desk ?? d).color, alpha: 1 }), (c) => set('color', c))); } },
-      ]);
-    };
-    return b;
+    type Desk = NonNullable<typeof PREFS.desk>;
+    const cur = (): Desk => PREFS.desk ?? { mode: 'theme', color: '#3c3c3c' };
+    const set = (mode: Desk['mode'], color = cur().color) => { setPrefs({ desk: { mode, color } }); dd.sync(); this.editor.requestRender(); };
+    const names: Record<Desk['mode'], string> = { theme: 'Theme', checker: 'Checkerboard', color: 'Color' };
+    // The same kind of list as the focused artboard: pick the desk around the page.
+    const dd = new DropButton({
+      cls: 'desk-btn', minWidth: 190, title: 'Canvas background — the desk around the page',
+      icon: () => h('i', { class: `desk-sw ${cur().mode}`, style: { background: cur().mode === 'color' ? cur().color : '' } }),
+      label: () => names[cur().mode],
+      value: () => cur().mode,
+      items: () => [{ label: 'Canvas background', group: true },
+        { value: 'theme', label: 'Theme gray', swatch: 'var(--pasteboard)' },
+        { value: 'checker', label: 'Checkerboard (Inkscape)', swatch: 'repeating-conic-gradient(#3d3d3d 0 25%, #4a4a4a 0 50%) 0 0 / 6px 6px' },
+        { value: 'color', label: 'Color…', swatch: cur().color }],
+      pick: (v) => {
+        if (v !== 'color') { set(v as Desk['mode']); return; }
+        set('color');
+        openColorPopup(dd.el, colorHost('Desk color', () => ({ color: cur().color, alpha: 1 }), (c) => set('color', c)));
+      },
+    });
+    return dd.el;
   }
 
   /**
@@ -954,13 +970,6 @@ export class App {
     if (!list.length) return;
     const cur = s.selection.length ? list.indexOf(s.selection[s.selection.length - 1]) : -1;
     s.setSelection([list[(cur + dir + list.length) % list.length]]);
-  }
-
-  private selectSame(key: 'fill' | 'stroke') {
-    const s = this.store, ref = s.get(cmd.topLevelSelection(s)[0])?.style[key];
-    if (!ref) return;
-    const k = JSON.stringify(ref);
-    s.setSelection(Object.values(s.doc.nodes).filter((n) => n.type !== 'layer' && n.type !== 'group' && JSON.stringify(n.style[key]) === k && s.isVisible(n.id) && !s.isLocked(n.id)).map((n) => n.id));
   }
 
   // ───────────── clipboard ─────────────

@@ -9,14 +9,14 @@ import { askText, askYesNo } from '../dialogs';
 import { h, svgIcon, toast } from '../dom';
 import { searchField } from '../fields';
 import { ICONS } from '../icons';
-import { isGradient, isLockedPin, makeSwatch, MAX_PINS, NONE_ID, NONE_SWATCH, pinnedIds, resetPins, setPin, swatchList } from '../swatch-lib';
+import { canDelete, deleteSwatch, isGradient, isLockedPin, makeSwatch, markSwatch, MAX_PINS, NONE_ID, NONE_SWATCH, pinnedIds, resetPins, selectionPaints, setPin, swatchList } from '../swatch-lib';
 import { fillStrokeWidget, getPaint, Panel, setPaint } from '../widgets';
 import { applySwatch } from './color';
 import { onPrefs } from '../prefs';
 
 export class SwatchesPanel extends Panel {
   private query = '';
-  constructor(ed: Editor) { super(ed, 'swatches'); this.rebuild(); onPrefs(() => this.schedule()); }
+  constructor(ed: Editor) { super(ed, 'swatches'); this.rebuild(); onPrefs(() => this.schedule()); ed.store.on('selection', () => this.schedule()); }
   private save(list: Swatch[], label: string) { this.ed.store.doc.swatches = list; this.ed.store.emit('change'); this.commit(label); this.rebuild(); }
 
   /** Apply to the active property (Fill or Stroke), or to the other one when `other`. */
@@ -32,6 +32,7 @@ export class SwatchesPanel extends Panel {
     const none = sw.id === NONE_ID;
     const b = h('button', { class: `sw${none ? ' none' : ''}${pinned ? ' pinned' : ''}`, title: `${sw.name}${pinned ? ' (pinned)' : ''}\nClick: active property · Shift+click: the other · right-click: more`, style: none ? {} : { background: paintPreview(sw.paint) } });
     if (pinned && !none) b.append(h('i', { class: 'sw-pin' }));
+    markSwatch(b, sw, selectionPaints(this.ed));
     swatchDraggable(b, this.ed, () => sw.paint);
     b.onclick = (e) => { const t = this.ed.paintTarget; this.apply(sw, e.shiftKey ? (t === 'fill' ? 'stroke' : 'fill') : t); };
     b.oncontextmenu = (e) => {
@@ -40,11 +41,11 @@ export class SwatchesPanel extends Panel {
         { head: sw.name },
         { label: 'Apply to fill', icon: 'color', run: () => this.apply(sw, 'fill') },
         { label: 'Apply to stroke', icon: 'stroke', run: () => this.apply(sw, 'stroke') },
-        ...(none || isLockedPin(sw.id) ? [] : [null,
-          pinned ? { label: 'Unpin from swatch bar', icon: 'pin' as const, run: () => { setPin(sw.id, false); } }
-            : { label: 'Pin to swatch bar', icon: 'pin' as const, run: () => { if (!setPin(sw.id, true)) toast(`The bar holds ${MAX_PINS} pinned swatches — unpin one first.`, 'error'); } },
-          { label: 'Rename…', icon: 'edit' as const, run: () => askText('Rename swatch', 'Name', sw.name, (v) => this.save(this.list().map((x) => (x.id === sw.id ? { ...x, name: v } : x)), 'Rename swatch')) },
-          { label: 'Delete', icon: 'trash' as const, run: () => askYesNo('Delete swatch', `Delete swatch “${sw.name}”?`, 'Delete', () => { setPin(sw.id, false); this.save(this.list().filter((x) => x.id !== sw.id), 'Delete swatch'); }) }]),
+        null,
+        pinned ? { label: isLockedPin(sw.id) ? 'Unpin (always pinned)' : 'Unpin from swatch bar', icon: 'pin' as const, disabled: isLockedPin(sw.id), run: () => { setPin(sw.id, false); } }
+          : { label: 'Pin to swatch bar', icon: 'pin' as const, run: () => { if (!setPin(sw.id, true)) toast(`The bar holds ${MAX_PINS} pinned swatches — unpin one first.`, 'error'); } },
+        { label: 'Rename…', icon: 'edit' as const, disabled: none, run: () => askText('Rename swatch', 'Name', sw.name, (v) => this.save(this.list().map((x) => (x.id === sw.id ? { ...x, name: v } : x)), 'Rename swatch')) },
+        { label: canDelete(sw.id) ? 'Delete' : 'Delete (built in)', icon: 'trash' as const, disabled: !canDelete(sw.id), run: () => askYesNo('Delete swatch', `Delete swatch “${sw.name}”?`, 'Delete', () => { deleteSwatch(this.ed, sw.id); this.rebuild(); }) },
       ]);
     };
     return b;

@@ -1,4 +1,5 @@
-import type { GradientStop, ImagePaint, Paint, PatternPaint } from '../model/types';
+import type { GradientStop, ImagePaint, MeshPaint, Paint, PatternPaint } from '../model/types';
+import { meshPreview, rasterMesh } from '../paint/mesh';
 import { patternCell, patternOrigin } from '../paint/patterns';
 import { applyFx, blurPx, fxActive, pixelate, pixelBlock } from '../paint/imagefx';
 
@@ -50,7 +51,35 @@ export function paintStyle(ctx: Ctx, p: Paint, env: PaintEnv = {}): string | Can
     }
     case 'pattern': return patternStyle(ctx, p, env.bounds ?? { x: 0, y: 0, w: p.w, h: p.h });
     case 'image': return imageStyle(ctx, p, env.bounds ?? { x: 0, y: 0, w: 100, h: 100 }, env.assets ?? {});
+    case 'mesh': return meshStyle(ctx, p, env.bounds ?? { x: 0, y: 0, w: 100, h: 100 });
   }
+}
+
+// ───────────── mesh gradients ─────────────
+const meshCache = new Map<string, HTMLCanvasElement | OffscreenCanvas>();
+/** The mesh drawn into a picture of W × H pixels (cached: a mesh only changes when it is edited). */
+export function meshCanvas(p: MeshPaint, W: number, H: number): HTMLCanvasElement | OffscreenCanvas | null {
+  const key = `${W}x${H}|${p.rows}|${p.cols}|${p.pts.join(';')}|${p.colors.join()}|${p.alphas.join()}`;
+  const hit = meshCache.get(key);
+  if (hit) return hit;
+  const c = makeCanvas(W, H);
+  const x = c?.getContext('2d') as Ctx | null;
+  if (!c || !x || typeof ImageData === 'undefined') return null;
+  x.putImageData(new ImageData(rasterMesh(p, W, H) as Uint8ClampedArray<ArrayBuffer>, W, H), 0, 0);
+  if (meshCache.size > 32) meshCache.clear();
+  meshCache.set(key, c);
+  return c;
+}
+function meshStyle(ctx: Ctx, p: MeshPaint, b: Box) {
+  // Resolution: about one pixel per device pixel, at most 512 on a side (the colors are smooth, so it's plenty).
+  const k = Math.min(deviceScale(ctx), 4);
+  const W = Math.max(2, Math.min(512, Math.round(b.w * k))), H = Math.max(2, Math.min(512, Math.round(b.h * k)));
+  const c = meshCanvas(p, W, H);
+  if (!c) return null;
+  const pat = ctx.createPattern(c as CanvasImageSource, 'no-repeat');
+  if (!pat) return null;
+  if (typeof DOMMatrix !== 'undefined') pat.setTransform(new DOMMatrix([b.w / W, 0, 0, b.h / H, b.x, b.y]));
+  return pat;
 }
 
 /** How long a local vector is on the screen (device pixels), for the current transform. */
@@ -214,6 +243,7 @@ export function paintPreview(p: Paint): string {
   if (p.type === 'solid') return rgba(p.color, p.alpha);
   if (p.type === 'pattern') return `url("data:image/svg+xml;charset=utf-8,${encodeURIComponent(p.svg)}") 0 0 / ${Math.max(4, Math.min(16, p.w / 2))}px auto`;
   if (p.type === 'image') return p.thumb ? `url("${p.thumb}") center / cover no-repeat` : '#777';
+  if (p.type === 'mesh') return meshPreview(p);
   const stops = p.stops.map((s) => `${rgba(s.color, s.alpha)} ${Math.round(s.offset * 100)}%`).join(',');
   return p.type === 'linear' ? `linear-gradient(90deg,${stops})` : `radial-gradient(circle,${stops})`;
 }
@@ -223,10 +253,11 @@ export function paintColor(p: Paint): string {
   if (p.type === 'solid') return p.color;
   if (p.type === 'linear' || p.type === 'radial') return p.stops[0]?.color ?? '#000000';
   if (p.type === 'pattern') return p.preset?.fg ?? '#808080';
+  if (p.type === 'mesh') return p.colors[0] ?? '#808080';
   return '#808080';
 }
 /** The editable colors of a paint (Find / Replace): solid color, gradient stops. */
-export const paintColors = (p: Paint): string[] => (p.type === 'solid' ? [p.color] : p.type === 'linear' || p.type === 'radial' ? p.stops.map((s) => s.color) : []);
+export const paintColors = (p: Paint): string[] => (p.type === 'solid' ? [p.color] : p.type === 'linear' || p.type === 'radial' ? p.stops.map((s) => s.color) : p.type === 'mesh' ? [...p.colors] : []);
 
 /** True for paints made of several colors (anything but none / solid). */
 export const isMultiPaint = (p: Paint) => p.type !== 'none' && p.type !== 'solid';

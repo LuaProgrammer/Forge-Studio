@@ -240,50 +240,20 @@ function field(label: string, value: string | number, opts: Record<string, strin
   return { inp: nb.input, val: () => v, row: h('div', { class: 'prow' }, h('label', {}, label), nb.el) };
 }
 
-/** Illustrator-style numeric transform (Alt+click with Rotate/Reflect/Scale/Shear): OK or Copy. */
-export function numericTransformDialog(kind: 'rotate' | 'reflect' | 'scale' | 'shear', run: (v: Record<string, number | string>, copy: boolean) => void) {
-  const rows: HTMLElement[] = [];
-  const get: Record<string, () => number | string> = {};
-  if (kind === 'rotate') { const f = field('Angle (°)', 90); rows.push(f.row); get.angle = () => nv(f); }
-  if (kind === 'scale') {
-    const u = field('Uniform (%)', 100), x = field('Horizontal (%)', 100), y = field('Vertical (%)', 100);
-    const uni = h('input', { type: 'checkbox' }); uni.checked = true;
-    const sync = () => { x.row.style.display = y.row.style.display = uni.checked ? 'none' : ''; u.row.style.display = uni.checked ? '' : 'none'; };
-    uni.onchange = sync; sync();
-    rows.push(h('label', { class: 'check' }, uni, h('span', {}, 'Uniform')), u.row, x.row, y.row);
-    get.sx = () => (uni.checked ? nv(u) : nv(x)); get.sy = () => (uni.checked ? nv(u) : nv(y));
-  }
-  if (kind === 'reflect') {
-    const sel = h('select', {}, h('option', { value: 'h' }, 'Horizontal axis'), h('option', { value: 'v' }, 'Vertical axis'), h('option', { value: 'a' }, 'Angle'));
-    const a = field('Angle (°)', 45);
-    sel.onchange = () => { a.row.style.display = sel.value === 'a' ? '' : 'none'; }; sel.onchange(new Event('change'));
-    rows.push(h('div', { class: 'prow' }, h('label', {}, 'Axis'), sel), a.row);
-    get.axis = () => (sel.value === 'a' ? nv(a) : sel.value);
-  }
-  if (kind === 'shear') {
-    const a = field('Shear angle (°)', 15);
-    const sel = h('select', {}, h('option', { value: 'h' }, 'Horizontal'), h('option', { value: 'v' }, 'Vertical'));
-    rows.push(a.row, h('div', { class: 'prow' }, h('label', {}, 'Axis'), sel));
-    get.shear = () => nv(a); get.shearAxis = () => sel.value;
-  }
-  const values = () => Object.fromEntries(Object.entries(get).map(([k, f]) => [k, f()]));
-  const close = modal(kind[0].toUpperCase() + kind.slice(1), h('div', { class: 'form' }, ...rows,
-    h('div', { class: 'row end' }, h('button', { class: 'btn', onclick: () => { run(values(), true); close(); } }, 'Copy'), h('button', { class: 'btn primary', onclick: () => { run(values(), false); close(); } }, 'OK'))));
-  setTimeout(() => (rows[0].querySelector('input') as HTMLInputElement | null)?.select(), 30);
-}
-
 /**
  * Corners (Illustrator's): double-click one of the selected corners on the canvas. Every corner picked gets the same
  * style and radius, shown live; OK keeps it, Cancel or Esc puts them back.
  */
+/** The radius last chosen in the Corners window (its Radius box resets to it). */
+let lastCornerRadius: number | null = null;
 export function cornerDialog(r: number, style: string, preview: (r: number, style: CornerStyle) => void, done: (ok: boolean) => void, count = 1) {
   let radius = Math.round(r * 100) / 100, st = style as CornerStyle, ok = false;
   const show = () => preview(Math.max(0, radius), st);
   const styles = h('div', { class: 'seg cd-styles' });
   const paint = () => styles.replaceChildren(...cornerChoices().map(([v, label, icon]) => h('button', { class: `icon-btn${v === st ? ' active' : ''}`, title: label, onclick: () => { st = v; paint(); show(); } }, svgIcon(ICONS[icon], 16))));
   paint();
-  const rad = new NumberBox({ title: 'Radius', get: () => radius, set: (v) => { radius = Math.max(0, v); show(); }, min: 0, suffix: ' px', prop: 'radius', presets: [0, 2, 4, 8, 12, 16, 24, 32, 48, 64] });
-  const finish = (keep: boolean) => { ok = keep; close(); };
+  const rad = new NumberBox({ title: 'Radius', get: () => radius, set: (v) => { radius = Math.max(0, v); show(); }, min: 0, suffix: ' px', prop: 'radius', presets: [0, 2, 4, 8, 12, 16, 24, 32, 48, 64], reset: () => lastCornerRadius });
+  const finish = (keep: boolean) => { ok = keep; if (keep) lastCornerRadius = Math.max(0, radius); close(); };
   rad.input.addEventListener('keydown', (e) => { if (e.key === 'Enter') setTimeout(() => finish(true)); });
   const close = modal(count > 1 ? `Corners · ${count}` : 'Corners', h('div', { class: 'form cd' },
     h('div', { class: 'prow' }, h('label', {}, 'Corner'), styles),

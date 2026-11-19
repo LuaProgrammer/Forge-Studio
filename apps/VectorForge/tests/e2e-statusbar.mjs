@@ -15,7 +15,7 @@ const W = (f, ...a) => page.evaluate(f, ...a);
 const pad = await W(() => { const c = getComputedStyle(document.querySelector('.statusbar')); return [c.paddingTop, c.paddingBottom, c.paddingLeft, c.paddingRight].join(); });
 check('Padding 2px top/bottom, 4px left/right', pad === '2px,2px,4px,4px', pad);
 const order = await W(() => [...document.querySelector('.statusbar').children].slice(0, 4).map((e) => e.className + (e.tagName === 'SELECT' ? '#sel' : '')).join('|'));
-check('First: zoom, rotation, artboard, color channel', /zoom-box.*\|.*sb-rot.*\|sb-art\|.*sb-mode/.test(order), order);
+check('First: zoom, rotation, artboard, color channel', /zoom-box.*\|.*sb-rot.*\|.*sb-art\|.*sb-mode/.test(order), order);
 // Rotation
 await page.click('.sb-rot', { clickCount: 3 }); await page.keyboard.type('30'); await page.keyboard.press('Enter'); await wait(200);
 const rot = await W(() => ({ t: document.querySelector('canvas.vf-canvas').style.transform, v: document.querySelector('.sb-rot input').value }));
@@ -44,7 +44,8 @@ check('Color channel sets the document mode', (await W(() => window.vectorforge.
 // Artboard
 await W(() => { window.vectorforge.editor.viewport.zoom = 5; });
 await page.click('.sb-art'); await wait(150);
-check('Artboard button fits the page', (await W(() => window.vectorforge.editor.viewport.zoom)) < 5);
+await W(() => [...document.querySelectorAll('.dd-list .dd-item')].find((e) => e.textContent.includes('Artboard 1')).click()); await wait(100);
+check('Artboard list fits the picked artboard', (await W(() => window.vectorforge.editor.viewport.zoom)) < 5);
 // Menu stays open
 await page.click('.statusbar', { button: 'right', offset: { x: 700, y: 8 } }); await wait(150);
 const before = await W(() => document.querySelectorAll('.cm .cm-item.checked, .cm .cm-item .cm-ic svg').length);

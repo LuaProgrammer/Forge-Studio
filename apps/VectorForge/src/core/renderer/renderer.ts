@@ -3,6 +3,7 @@ import type { Store } from '../model/store';
 import type { BlendMode, TextNode, VNode } from '../model/types';
 import { markerD, markerSpots } from '../geometry/markers';
 import { cloneDepth, fontString, geomKey, leafWorldBounds, localBounds, nodeGeometry, radialInstances, textLayout } from '../geometry/compute';
+import { textPathLayout } from '../geometry/textpath';
 import { toPath2D, tracePath } from '../geometry/path';
 import { onPaintReady, paintOpacity, paintStyle, type PaintEnv } from './paint';
 
@@ -221,7 +222,8 @@ export class Renderer {
       ctx.stroke(p);
       return;
     }
-    const env = st.fill.type === 'pattern' || st.fill.type === 'image' || st.stroke.type === 'pattern' || st.stroke.type === 'image' ? this.env(n) : {};
+    const placed = (t: string) => t === 'pattern' || t === 'image' || t === 'mesh';
+    const env = placed(st.fill.type) || placed(st.stroke.type) ? this.env(n) : {};
     const a0 = ctx.globalAlpha;
     const fill = paintStyle(ctx, st.fill, env);
     if (fill) { ctx.fillStyle = fill; ctx.globalAlpha = a0 * paintOpacity(st.fill); ctx.fill(p, n.type === 'boolean' ? 'evenodd' : st.fillRule); ctx.globalAlpha = a0; }
@@ -273,6 +275,8 @@ export class Renderer {
 
   private drawText(ctx: Ctx, n: TextNode, m: Mat, opts: DrawOptions) {
     ctx.setTransform(...m);
+    const tp = n.onPath ? textPathLayout(this.store, n) : null;
+    if (tp) { this.drawTextOnPath(ctx, n, m, opts, tp); return; }
     const layout = textLayout(n);
     ctx.font = fontString(n);
     ctx.textBaseline = 'alphabetic';
@@ -289,6 +293,26 @@ export class Renderer {
       if (stroke && n.style.strokeWidth > 0) { ctx.strokeStyle = stroke; ctx.globalAlpha = a0 * sa; ctx.lineWidth = n.style.strokeWidth; ctx.lineJoin = n.style.lineJoin; ctx.strokeText(line, ax, y); }
       ctx.globalAlpha = a0;
     });
+  }
+
+  /** Text along a path: each letter with its own matrix (see core/geometry/textpath.ts). */
+  private drawTextOnPath(ctx: Ctx, n: TextNode, m: Mat, opts: DrawOptions, tp: NonNullable<ReturnType<typeof textPathLayout>>) {
+    ctx.font = fontString(n);
+    ctx.textBaseline = 'alphabetic';
+    ctx.textAlign = 'left';
+    if ('letterSpacing' in ctx) (ctx as unknown as { letterSpacing: string }).letterSpacing = '0px';
+    const env = this.env(n);
+    const fill = opts.outlineMode ? '#c9d1e0' : paintStyle(ctx, n.style.fill, env);
+    const stroke = opts.outlineMode ? null : paintStyle(ctx, n.style.stroke, env);
+    const a0 = ctx.globalAlpha, fa = opts.outlineMode ? 1 : paintOpacity(n.style.fill), sa = opts.outlineMode ? 1 : paintOpacity(n.style.stroke);
+    for (const g of tp.glyphs) {
+      if (!g.ch.trim()) continue;
+      ctx.setTransform(...multiply(m, g.m));
+      if (fill) { ctx.fillStyle = fill; ctx.globalAlpha = a0 * fa; ctx.fillText(g.ch, 0, 0); }
+      if (stroke && n.style.strokeWidth > 0) { ctx.strokeStyle = stroke; ctx.globalAlpha = a0 * sa; ctx.lineWidth = n.style.strokeWidth; ctx.lineJoin = n.style.lineJoin; ctx.strokeText(g.ch, 0, 0); }
+    }
+    ctx.globalAlpha = a0;
+    ctx.setTransform(...m);
   }
 
   /** Outline of a node in device space (for hover/selection highlights). */
@@ -326,7 +350,8 @@ export class Renderer {
         if (!p) return false;
         const hasFill = n.style.fill.type !== 'none';
         if (hasFill && ctx.isPointInPath(p, world.x, world.y, n.type === 'boolean' ? 'evenodd' : n.style.fillRule)) return true;
-        ctx.lineWidth = Math.max(n.style.stroke.type !== 'none' ? n.style.strokeWidth : 0, (tolerance * 2) / Math.sqrt(det));
+        // The grab sensitivity reaches past the painted stroke (or the outline when there's none), like Inkscape.
+        ctx.lineWidth = (n.style.stroke.type !== 'none' ? n.style.strokeWidth : 0) + (tolerance * 2) / Math.sqrt(det);
         return ctx.isPointInStroke(p, world.x, world.y);
       }
       case 'clone': {

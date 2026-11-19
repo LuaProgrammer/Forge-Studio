@@ -6,17 +6,17 @@ import { bakeNode, breakAt, editableAnchors, joinEndpoints, makeSegments } from 
 import { COLORS, offsetDiamond } from './draw';
 import type { Store } from '../model/store';
 import { rectFrom } from './select-tool';
-import { cornerWidgets, drawCornerArc, drawWidgets, hitWidget, cycleCornerStyle, radiusFromPointer, setCornerRadius, type Widget } from './corner-widgets';
+import { clickCorner, cornerKey, CornerClicks, cornerWidgets, drawCornerArc, drawWidgets, hitWidget, cycleCornerStyle, radiusFromPointer, setCornerRadius, type Widget } from './corner-widgets';
 
 type Key = string; // `${nodeId}|${sub}|${index}`
 export const akey = (id: string, s: number, i: number) => `${id}|${s}|${i}`;
 export const parseKey = (k: Key) => { const [id, s, i] = k.split('|'); return { id, s: +s, i: +i }; };
 
 type Drag =
-  | { kind: 'anchors'; start: Vec; orig: Map<string, PathData>; moved: boolean; primary: Key }
+  | { kind: 'anchors'; start: Vec; orig: Map<string, PathData>; moved: boolean; primary: Key; /** Clicked an anchor that was already picked: a click without dragging lets go of it. */ release: boolean }
   | { kind: 'handle'; k: Key; which: 'in' | 'out'; orig: PathData }
   | { kind: 'marquee'; start: Vec; base: Set<Key> }
-  | { kind: 'corner'; w: Widget; targets: Widget[]; r: number }
+  | { kind: 'corner'; w: Widget; targets: Widget[]; r: number; start: Vec; moved: boolean; shift: boolean }
   | { kind: 'arc'; id: string; which: 'start' | 'end' }
   | { kind: 'segment'; id: string; sub: number; seg: number; t: number; start: Vec; orig: PathData; moved: boolean };
 
@@ -66,13 +66,20 @@ export class DirectTool implements Tool {
     return s.get<PathNode>(id)!;
   }
 
+  /**
+   * Corner widgets on every corner of the edited shapes (too many on screen: only the picked anchors'). A widget is
+   * picked when its anchor is: the picked ones are filled, and the Corners window and dragging act on all of them.
+   */
   private widgets(): Widget[] {
     const ids = this.targets();
     if (!ids.length) return [];
-    const only = this.sel.size ? this.sel : undefined;
-    const w = cornerWidgets(this.ed, ids, only);
+    let w = cornerWidgets(this.ed, ids);
+    if (w.length > 80 && this.sel.size) w = cornerWidgets(this.ed, ids, this.sel);
     return w.length > 80 ? [] : w;
   }
+  /** The anchor a widget sits on (rectangles and stars number their corners like their path). */
+  private anchorOf(w: Widget): Key { return akey(w.node, Math.max(0, w.sub), w.i); }
+  private cornerClicks = new CornerClicks();
 
   private hitAnchor(screen: Vec): Key | null {
     for (const id of this.targets()) {
@@ -138,12 +145,22 @@ export class DirectTool implements Tool {
     if (arc) { this.drag = { kind: 'arc', ...arc }; return; }
     const cw = hitWidget(ed, this.widgets(), e.screen);
     if (cw) {
-      const all = this.widgets();
-      if (e.ctrl) { cycleCornerStyle(ed, this.sel.size ? all : [cw]); return; }
-      if (e.clicks >= 2) { ed.hooks.cornerOptions?.(this.sel.size ? all : [cw]); return; }
-      this.drag = { kind: 'corner', w: cw, targets: this.sel.size ? all : [cw], r: cw.r };
+      const all = this.widgets(), picked = all.filter((w) => this.sel.has(this.anchorOf(w)));
+      const isPicked = this.sel.has(this.anchorOf(cw));
+      if (e.ctrl) { cycleCornerStyle(ed, isPicked ? picked : [cw]); return; }
+      // A real double-click (Preferences › Editing): the Corners window for every picked corner plus this one.
+      const before = this.cornerClicks.down(ed, cw, e.screen, this.sel);
+      if (before) {
+        const keys = new Set(before.length ? [...before, this.anchorOf(cw)] : []);
+        this.sel = keys;
+        ed.requestRender();
+        ed.hooks.cornerOptions?.(keys.size ? all.filter((w) => keys.has(this.anchorOf(w))) : all);
+        return;
+      }
+      this.drag = { kind: 'corner', w: cw, targets: isPicked ? picked : [cw], r: cw.r, start: e.screen, moved: false, shift: e.shift };
       return;
     }
+    this.cornerClicks.reset();
     const h = this.hitHandle(e.screen);
     if (h) {
       const { id } = parseKey(h.k);
@@ -160,12 +177,13 @@ export class DirectTool implements Tool {
         else this.editSelected('Toggle node type', (d, list) => { for (const q of list) { const n = d[q.s].nodes[q.i]; if (n.smooth || n.ix !== n.x || n.ox !== n.x) retract(n); else autoSmooth(d[q.s], q.i); } });
         return;
       }
+      const release = !e.shift && this.sel.has(a);
       if (e.shift) { if (this.sel.has(a)) this.sel.delete(a); else this.sel.add(a); }
       else if (!this.sel.has(a)) { this.sel.clear(); this.sel.add(a); }
       const ids = [...new Set([...this.sel].map((k) => parseKey(k).id))];
       const orig = new Map(ids.map((id) => [id, clonePath(this.geom(id) ?? [])]));
       ed.snapper.prepare(ids, ed.viewport.visibleWorld());
-      this.drag = { kind: 'anchors', start: e.world, orig, moved: false, primary: a };
+      this.drag = { kind: 'anchors', start: e.world, orig, moved: false, primary: a, release };
       ed.requestRender();
       return;
     }
@@ -212,6 +230,8 @@ export class DirectTool implements Tool {
       return;
     }
     if (d.kind === 'corner') {
+      if (!d.moved && Math.hypot(e.screen.x - d.start.x, e.screen.y - d.start.y) < 3) return;
+      d.moved = true;
       d.r = radiusFromPointer(d.w, e.world);
       if (ed.snapper.pixelOn && !e.alt) d.r = Math.round(d.r);
       setCornerRadius(ed, d.targets, d.r);
@@ -304,6 +324,8 @@ export class DirectTool implements Tool {
     ed.overlay = { lines: [], distances: [], marquee: null };
     if (!d) return;
     if (d.kind === 'anchors' && d.moved) ed.store.commit('Move nodes');
+    // Clicking a picked node again without dragging lets go of it.
+    if (d.kind === 'anchors' && !d.moved && d.release) this.sel.delete(d.primary);
     if (d.kind === 'handle') ed.store.commit('Edit handle');
     if (d.kind === 'segment') { if (d.moved) ed.store.commit('Bend segment'); else this.sel.clear(); }
     if (d.kind === 'arc') {
@@ -312,7 +334,7 @@ export class DirectTool implements Tool {
       if (n && n.start !== undefined && n.end !== undefined && Math.abs(n.start - n.end) < 0.01) ed.store.update(d.id, { start: undefined, end: undefined } as never);
       ed.store.commit('Arc');
     }
-    if (d.kind === 'corner') ed.store.commit('Round corners');
+    if (d.kind === 'corner') { if (d.moved) ed.store.commit('Round corners'); else clickCorner(this.sel, this.anchorOf(d.w), d.shift); }
     ed.requestRender();
   }
 
@@ -457,7 +479,8 @@ export class DirectTool implements Tool {
       }));
     }
     const d = this.drag;
-    drawWidgets(this.ed, ctx, this.widgets(), d?.kind === 'corner' ? d.w : null);
+    const ws = this.widgets();
+    drawWidgets(this.ed, ctx, ws, d?.kind === 'corner' && d.moved ? d.w : null, new Set(ws.filter((w) => this.sel.has(this.anchorOf(w))).map(cornerKey)));
     if (d?.kind === 'corner') drawCornerArc(this.ed, ctx, d.w, d.r);
   }
 }

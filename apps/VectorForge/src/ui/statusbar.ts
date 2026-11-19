@@ -8,6 +8,7 @@ import { toUnit, UNIT_LIST, type Unit } from '../core/units';
 import { h, svgIcon } from './dom';
 import { NumberBox } from './components/numbox';
 import { Dropdown } from './components/dropdown';
+import { DropButton } from './components/dropbutton';
 import { ICONS } from './icons';
 import type { Keymap } from './keymap';
 import { PREFS, setPrefs } from './prefs';
@@ -23,7 +24,8 @@ const ITEMS: [StatusItem, string, 'left' | 'right'][] = [
 const DEFAULT: StatusItem[] = ['desk', 'tool', 'hint', 'selection', 'size', 'layer', 'cursor', 'engine'];
 export const statusShown = (): Set<StatusItem> => new Set((PREFS.statusItems as StatusItem[] | undefined) ?? DEFAULT);
 
-export interface StatusParts { rotation: { get: () => number; set: (deg: number, snap?: boolean) => void }; focusArtboard: () => void; zoom: HTMLElement; desk: HTMLElement; tool: HTMLElement; hint: HTMLElement; cursor: HTMLElement; engine: HTMLElement; dirty: () => boolean; zoomTo: (z: number) => void }
+export interface Artboard { id: string; name: string; x: number; y: number; w: number; h: number }
+export interface StatusParts { rotation: { get: () => number; set: (deg: number, snap?: boolean) => void }; artboards: () => Artboard[]; focusArtboard: (id: string) => void; zoom: HTMLElement; desk: HTMLElement; tool: HTMLElement; hint: HTMLElement; cursor: HTMLElement; engine: HTMLElement; dirty: () => boolean; zoomTo: (z: number) => void }
 
 export class StatusBar {
   readonly el = h('div', { class: 'statusbar' });
@@ -39,7 +41,7 @@ export class StatusBar {
 
   private menu(x: number, y: number) {
     const on = statusShown();
-    const items: CtxItem[] = [{ head: 'Show in the status bar' }, ...ITEMS.map(([k, l]) => ({ label: l, check: on.has(k), keep: true, run: () => {
+    const items: CtxItem[] = [{ head: 'Show in the status bar' }, ...ITEMS.map(([k, l]) => ({ label: l, check: on.has(k), keep: true, hover: () => this.blink(k), run: () => {
       const cur = statusShown();
       if (cur.has(k)) cur.delete(k); else cur.add(k);
       setPrefs({ statusItems: ITEMS.map((i) => i[0]).filter((i) => cur.has(i)) });
@@ -48,11 +50,23 @@ export class StatusBar {
     contextMenu(x, y, items);
   }
 
+  /** Point at an item in the bar: one blink in the theme color that fades slowly (hovering it in the bar's menu). */
+  blink(k: StatusItem) {
+    const el = this.live.get(k);
+    if (!el || !el.isConnected) return;
+    el.classList.remove('sb-blink');
+    void el.offsetWidth; // restart the animation
+    el.classList.add('sb-blink');
+    el.addEventListener('animationend', () => el.classList.remove('sb-blink'), { once: true });
+  }
+
   /** The zoom box: a NumberBox with Fit page / drawing / selection and zoom levels under its ▾ (made by the app). */
   private zoomBox() { return this.parts.zoom; }
 
   private rotNB?: NumberBox;
-  private artBtn?: HTMLButtonElement;
+  private artBtn?: DropButton;
+  /** The artboard last focused from the list. */
+  private focused: string | null = null;
   private modeSel?: HTMLSelectElement;
   /** The document controls, always first: zoom, canvas rotation, focused artboard, color channel. */
   private docControls() {
@@ -63,12 +77,18 @@ export class StatusBar {
       step: 15, dragRate: 0.75, quantize: (v, alt) => (alt ? v : Math.round(v / 15) * 15), resetTo: 0, live: false, decimals: 1, wheelAlways: true,
     });
     this.rotNB = rot;
-    const art = h('button', { class: 'sb-art', title: 'Focused artboard — click to fit it in the window' }, svgIcon(ICONS.zoomPage, 12), h('span', {}, 'Artboard 1'));
-    art.onclick = () => this.parts.focusArtboard();
+    // Focused artboard: a list of every artboard in the document; picking one fits it in the window.
+    const f = (v: number) => { const u = ed.unit, x = toUnit(v, u); return `${u === 'px' ? Math.round(x * 10) / 10 : Math.round(x * 100) / 100}`; };
+    const art = new DropButton({
+      cls: 'sb-art', icon: 'zoomPage', minWidth: 200, title: 'Focused artboard — pick one to fit it in the window',
+      items: () => [{ label: 'Artboards', group: true }, ...this.parts.artboards().map((a) => ({ value: a.id, label: a.name, note: `${f(a.w)} × ${f(a.h)} ${ed.unit}` }))],
+      value: () => this.focused, label: () => this.parts.artboards().find((a) => a.id === this.focused)?.name ?? this.parts.artboards()[0]?.name ?? 'Artboard',
+      pick: (id) => { this.focused = id; this.parts.focusArtboard(id); },
+    });
     this.artBtn = art;
     const mode = new Dropdown({ options: [{ value: 'rgb', label: 'RGB' }, { value: 'cmyk', label: 'CMYK' }], value: ed.store.doc.colorMode ?? 'rgb', cls: 'sb-unit sb-mode', title: 'Document color channel (RGB / CMYK)', onChange: (v) => { ed.store.doc.colorMode = v as 'rgb' | 'cmyk'; ed.store.commit('Color mode'); } });
     this.modeSel = mode.select;
-    return [this.zoomBox(), rot.el, art, mode.el];
+    return [this.zoomBox(), rot.el, art.el, mode.el];
   }
 
   build() {
@@ -126,7 +146,13 @@ export class StatusBar {
     }
     if (this.live.has('page')) set('page', `Page ${f(d.width)} × ${f(d.height)} ${u}${d.seamless ? ' · seamless' : ''}`);
     this.rotNB?.sync();
-    if (this.artBtn) this.artBtn.title = `Focused artboard: Artboard 1 (${f(d.width)} × ${f(d.height)} ${u}) — click to fit it in the window`;
+    if (this.artBtn) {
+      const boards = this.parts.artboards();
+      if (!boards.some((a) => a.id === this.focused)) this.focused = boards[0]?.id ?? null;
+      const a = boards.find((x) => x.id === this.focused);
+      this.artBtn.el.title = a ? `Focused artboard: ${a.name} (${f(a.w)} × ${f(a.h)} ${u}) — pick an artboard to fit it in the window` : 'Artboards';
+      this.artBtn.sync();
+    }
     if (this.modeSel && this.modeSel.value !== (d.colorMode ?? 'rgb')) this.modeSel.value = d.colorMode ?? 'rgb';
     if (this.live.has('unit')) (this.live.get('unit') as HTMLSelectElement).value = u;
     if (this.live.has('snap')) this.live.get('snap')!.classList.toggle('on', ed.snapper.settings.enabled);

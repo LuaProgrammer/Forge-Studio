@@ -5,7 +5,8 @@ import { normalizeScale, topLevelSelection, translateWorld } from '../commands';
 import { applyWorld } from './edit-tools';
 import { offsetHandle } from '../extensions';
 import { COLORS, doubleArrow, fmt, label, resizeCursor, rotateCursor, rotateHandle, rotationCenter, skewHandle, offsetDiamond } from './draw';
-import { cornerWidgets, drawCornerArc, drawWidgets, hitWidget, cycleCornerStyle, radiusFromPointer, setCornerRadius, type Widget } from './corner-widgets';
+import { dragBracket, drawBrackets, hitBracket, type Bracket } from './textpath-brackets';
+import { clickCorner, cornerKey, CornerClicks, cornerWidgets, drawCornerArc, drawWidgets, hitWidget, cycleCornerStyle, radiusFromPointer, setCornerRadius, type Widget } from './corner-widgets';
 
 interface Frame { m: Mat; b: Rect; single: string | null; pivot: Vec }
 
@@ -18,7 +19,8 @@ type Drag =
   | { kind: 'pivot'; frame: Frame; t0: Map<string, Transform> }
   | { kind: 'marquee'; start: Vec; base: string[] }
   | { kind: 'touch'; pts: Vec[]; base: string[]; start: Vec; ctrl: boolean; shift: boolean }
-  | { kind: 'corner'; w: Widget; targets: Widget[]; r: number };
+  | { kind: 'corner'; w: Widget; targets: Widget[]; r: number; start: Vec; moved: boolean; shift: boolean }
+  | { kind: 'bracket'; b: Bracket };
 
 const HANDLES: [number, number][] = [[0, 0], [0.5, 0], [1, 0], [1, 0.5], [1, 1], [0.5, 1], [0, 1], [0, 0.5]];
 
@@ -34,10 +36,13 @@ export class SelectTool implements Tool {
   private drag: Drag | null = null;
   /** Inkscape's handle mode: scale handles, or rotate (corners) and skew (sides) handles. */
   mode: 'scale' | 'rotate' = 'scale';
+  /** Picked corners (`cornerKey`): drawn filled; dragging one rounds them all, the Corners window sets them all. */
+  picked = new Set<string>();
+  private cornerClicks = new CornerClicks();
   private selKey = '';
 
   constructor(private ed: Editor) {
-    ed.store.on('selection', () => { const k = ed.store.selection.join(','); if (k !== this.selKey) { this.selKey = k; this.mode = 'scale'; } });
+    ed.store.on('selection', () => { const k = ed.store.selection.join(','); if (k !== this.selKey) { this.selKey = k; this.mode = 'scale'; this.picked.clear(); this.cornerClicks.reset(); } });
   }
 
   busy() { return !!this.drag; }
@@ -155,15 +160,28 @@ export class SelectTool implements Tool {
       this.drag = { kind: 'offset', id: oh.id, d0: (s.get(oh.id) as unknown as { distance: number }).distance, y0: apply(invert(s.worldMatrix(oh.id)), e.world).y };
       return;
     }
+    // Text on a path: its start and end brackets.
+    const br = hitBracket(ed, e.screen);
+    if (br) { this.drag = { kind: 'bracket', b: br }; return; }
     const cw = hitWidget(ed, this.widgets(), e.screen);
     if (cw) {
-      const all = this.widgets();
-      if (e.ctrl) { cycleCornerStyle(ed, e.shift ? [cw] : all); return; }
-      if (e.clicks >= 2) { ed.hooks.cornerOptions?.(e.shift ? [cw] : all); return; }
-      // Shift: only this corner (Illustrator rounds all corners of the shape by default).
-      this.drag = { kind: 'corner', w: cw, targets: e.shift ? [cw] : all, r: cw.r };
+      const all = this.widgets(), picked = all.filter((w) => this.picked.has(cornerKey(w)));
+      const isPicked = this.picked.has(cornerKey(cw));
+      if (e.ctrl) { cycleCornerStyle(ed, isPicked ? picked : e.shift ? [cw] : picked.length ? [cw] : all); return; }
+      // A real double-click: the Corners window for the corners picked before it (plus this one), or all of them.
+      const before = this.cornerClicks.down(ed, cw, e.screen, this.picked);
+      if (before) {
+        const keys = new Set(before.length ? [...before, cornerKey(cw)] : []);
+        this.picked = keys;
+        ed.requestRender();
+        ed.hooks.cornerOptions?.(keys.size ? all.filter((w) => keys.has(cornerKey(w))) : all);
+        return;
+      }
+      // Dragging a picked corner rounds every picked corner; with none picked, all corners (Illustrator), Shift: only this one.
+      this.drag = { kind: 'corner', w: cw, targets: isPicked ? picked : e.shift || picked.length ? [cw] : all, r: cw.r, start: e.screen, moved: false, shift: e.shift };
       return;
     }
+    this.cornerClicks.reset();
     // Inkscape: Alt+drag draws a touch-selection line (everything it crosses is selected; no box);
     // Alt+click (no drag) selects the object below the one already selected at this point.
     if (e.alt) {
@@ -234,7 +252,7 @@ export class SelectTool implements Tool {
   move(e: PointerInfo, dragging: boolean) {
     const ed = this.ed, s = ed.store;
     if (!dragging || !this.drag) {
-      if (hitWidget(ed, this.widgets(), e.screen)) { ed.setCursor('pointer'); return; }
+      if (hitWidget(ed, this.widgets(), e.screen) || hitBracket(ed, e.screen)) { ed.setCursor('pointer'); return; }
       const g = this.gizmoHit(e.screen);
       const f = this.frame();
       if (g?.kind === 'pivot') ed.setCursor('move');
@@ -255,7 +273,10 @@ export class SelectTool implements Tool {
     }
     const d = this.drag;
     switch (d.kind) {
+      case 'bracket': dragBracket(ed, d.b, e.world); break;
       case 'corner': {
+        if (!d.moved && Math.hypot(e.screen.x - d.start.x, e.screen.y - d.start.y) < 3) return;
+        d.moved = true;
         d.r = radiusFromPointer(d.w, e.world);
         if (ed.snapper.pixelOn && !e.alt) d.r = Math.round(d.r);
         setCornerRadius(ed, d.targets, d.r);
@@ -446,13 +467,19 @@ export class SelectTool implements Tool {
         ed.requestRender();
         break;
       }
-      case 'corner': s.commit('Round corners'); break;
+      case 'bracket': s.commit('Text brackets'); break;
+      case 'corner':
+        if (d.moved) s.commit('Round corners');
+        else clickCorner(this.picked, d.w, d.shift);
+        break;
     }
     ed.requestRender();
   }
 
   dblclick(e: PointerInfo) {
     const ed = this.ed, s = ed.store;
+    // Corner widgets handle their own double-click (with the app's double-click speed).
+    if (hitWidget(ed, this.widgets(), e.screen)) return;
     const leaf = ed.hitLeaf(e.world);
     if (!leaf) { if (s.scope) { const prev = s.scope; s.scope = s.get(prev)?.parent ?? null; if (s.scope && s.get(s.scope)?.type === 'layer') s.scope = null; s.setSelection([prev]); } return; }
     const cur = ed.selectable(leaf);
@@ -471,6 +498,7 @@ export class SelectTool implements Tool {
     if (e.key === 'Escape') {
       const s = this.ed.store;
       if (this.drag) { s.revert(); this.drag = null; this.ed.overlay = { lines: [], distances: [], marquee: null }; return true; }
+      if (this.picked.size) { this.picked.clear(); this.ed.requestRender(); return true; }
       if (s.scope) { const prev = s.scope; s.scope = null; s.setSelection([prev]); return true; }
       if (s.selection.length) { s.setSelection([]); return true; }
     }
@@ -507,7 +535,8 @@ export class SelectTool implements Tool {
     const oh = this.offsetHandleScreen();
     if (oh) offsetDiamond(ctx, { x: oh.p.x * k, y: oh.p.y * k }, k);
     const d = this.drag;
-    drawWidgets(ed, ctx, this.widgets(), d?.kind === 'corner' ? d.w : null);
+    drawWidgets(ed, ctx, this.widgets(), d?.kind === 'corner' && d.moved ? d.w : null, this.picked);
+    drawBrackets(ed, ctx, d?.kind === 'bracket' ? d.b.which : undefined);
     if (d?.kind === 'corner') drawCornerArc(ed, ctx, d.w, d.r);
     // Size label below the frame.
     const bottom = pts.reduce((a, b) => (b.y > a.y ? b : a));

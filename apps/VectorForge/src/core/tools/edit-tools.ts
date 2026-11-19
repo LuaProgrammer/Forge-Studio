@@ -1,128 +1,19 @@
-import { about, apply, invert, multiply, rotate, scale, type Mat, type Transform, type Vec } from '../math/matrix';
+import { about, apply, invert, multiply, rotate, scale, type Mat, type Vec } from '../math/matrix';
 import type { Editor, PointerInfo, Tool } from '../editor';
 import type { PathNode } from '../model/types';
-import { selectionBounds, nodeGeometry } from '../geometry/compute';
-import { autoSmooth, clonePath, nearestOnPath, retract, splitSegment } from '../geometry/path';
-import { bakeNode, breakAt, cloneSubtree, editableAnchors, indexInParent, normalizeScale, topLevelSelection } from '../commands';
+import { nodeGeometry } from '../geometry/compute';
+import { nearestOnPath, splitSegment } from '../geometry/path';
+import { bakeNode, breakAt, editableAnchors, topLevelSelection } from '../commands';
 import { bufferPolyline, cutRegionFrom, transformDestructive } from '../pathfinder';
-import { COLORS, fmt, rotationCenter as drawPivot } from './draw';
+import { COLORS } from './draw';
 import type { DirectTool } from './direct-tool';
 import { akey } from './direct-tool';
 import { pointInRings } from './shape-builder';
 
-// ───────────────────────── Rotate / Reflect / Scale / Shear ─────────────────────────
+// ───────────────────────── exact transforms (Object › Transform, the Transform panel) ─────────────────────────
 
 type TKind = 'rotate' | 'reflect' | 'scale' | 'shear';
 
-/**
- * Illustrator's transform tools: click to set the origin, drag anywhere to transform around it.
- * Alt+click opens the exact-value dialog; holding Alt while releasing a drag transforms a copy.
- * Shift constrains (45° / uniform). Shear and non-uniform scale of rotated objects bake into paths.
- */
-export class TransformTool implements Tool {
-  cursor = 'crosshair';
-  hint: string;
-  private origin: Vec | null = null;
-  private drag: { start: Vec; w0: Map<string, Mat>; t0: Map<string, Transform>; M: Mat; live: boolean; baked?: boolean } | null = null;
-  constructor(private ed: Editor, public id: TKind) {
-    const what = { rotate: 'rotate', reflect: 'reflect across an axis through the origin', scale: 'scale', shear: 'shear' }[id];
-    this.hint = `Click: set the origin · Drag: ${what} · Shift: constrain · Alt+click: exact values · Alt on release: transform a copy`;
-  }
-  activate() { this.origin = null; }
-  busy() { return !!this.drag; }
-  private defaultOrigin(): Vec | null {
-    const s = this.ed.store, ids = topLevelSelection(s);
-    if (ids.length === 1) { const n = s.get(ids[0])!; return apply(s.worldMatrix(ids[0]), { x: n.transform.pivotX, y: n.transform.pivotY }); }
-    const b = selectionBounds(s, ids);
-    return this.ed.selectionPivot ?? (b ? { x: b.x + b.w / 2, y: b.y + b.h / 2 } : null);
-  }
-  get o() { return this.origin ?? this.defaultOrigin(); }
-  down(e: PointerInfo) {
-    const s = this.ed.store, ids = topLevelSelection(s);
-    if (!ids.length) { const hit = this.ed.hit(e.world); if (hit) s.setSelection([hit]); return; }
-    if (e.alt && e.clicks >= 1 && !this.drag) { this.origin = e.world; this.ed.hooks.numericTransform?.(this.id, e.world); return; }
-    this.drag = { start: e.world, w0: new Map(ids.map((id) => [id, s.worldMatrix(id)])), t0: new Map(ids.map((id) => [id, { ...s.get(id)!.transform }])), M: [1, 0, 0, 1, 0, 0], live: true };
-  }
-  private matrix(start: Vec, cur: Vec, shift: boolean): { M: Mat; live: boolean; text: string } {
-    const o = this.o!;
-    switch (this.id) {
-      case 'rotate': {
-        let a = (Math.atan2(cur.y - o.y, cur.x - o.x) - Math.atan2(start.y - o.y, start.x - o.x)) * 180 / Math.PI;
-        if (shift) a = Math.round(a / 45) * 45;
-        return { M: about(rotate(a), o), live: true, text: `${fmt(-a)}°` };
-      }
-      case 'reflect': {
-        let a = Math.atan2(cur.y - o.y, cur.x - o.x);
-        if (shift) a = Math.round(a / (Math.PI / 4)) * (Math.PI / 4);
-        const c = Math.cos(2 * a), sn = Math.sin(2 * a);
-        return { M: about([c, sn, sn, -c, 0, 0], o), live: true, text: `axis ${fmt((-a * 180) / Math.PI)}°` };
-      }
-      case 'scale': {
-        const sx0 = start.x - o.x, sy0 = start.y - o.y;
-        let fx = Math.abs(sx0) > 1e-6 ? (cur.x - o.x) / sx0 : 1, fy = Math.abs(sy0) > 1e-6 ? (cur.y - o.y) / sy0 : 1;
-        if (shift) { const f = Math.abs(fx) > Math.abs(fy) ? fx : fy; fx = fy = f; }
-        const uniform = Math.abs(fx - fy) < 1e-9;
-        const anyRot = [...this.drag!.t0.values()].some((t) => Math.abs(t.rotation % 90) > 1e-6);
-        return { M: about(scale(fx, fy), o), live: uniform || !anyRot, text: `${fmt(fx * 100)}% × ${fmt(fy * 100)}%` };
-      }
-      case 'shear': {
-        const dx = cur.x - start.x, dy = cur.y - start.y;
-        const horiz = Math.abs(dx) >= Math.abs(dy);
-        const den = horiz ? start.y - o.y : start.x - o.x;
-        let k = Math.abs(den) > 1e-6 ? (horiz ? dx : dy) / den : 0;
-        if (shift) k = Math.tan(Math.round(Math.atan(k) / (Math.PI / 12)) * (Math.PI / 12));
-        const M: Mat = horiz ? [1, 0, k, 1, 0, 0] : [1, k, 0, 1, 0, 0];
-        return { M: about(M, o), live: false, text: `${horiz ? 'horizontal' : 'vertical'} ${fmt((Math.atan(k) * 180) / Math.PI)}°` };
-      }
-    }
-  }
-  move(e: PointerInfo, dragging: boolean) {
-    if (!dragging || !this.drag) { this.ed.requestRender(); return; }
-    const s = this.ed.store;
-    const { M, live, text } = this.matrix(this.drag.start, e.world, e.shift);
-    this.drag.M = M; this.drag.live = live;
-    // Always live (Inkscape): skew and uneven scales of rotated objects are applied for real on every move, from the
-    // state the gesture started in.
-    if (live && !this.drag.baked) for (const [id, w] of this.drag.w0) { s.update(id, { transform: this.drag.t0.get(id)! }, true); s.setWorldMatrix(id, multiply(M, w)); }
-    else { s.revert(); this.drag.baked = true; applyWorld(this.ed, [...this.drag.w0.keys()], M, false); }
-    s.emit('change');
-    this.ed.status(text);
-  }
-  up(e: PointerInfo) {
-    const d = this.drag; this.drag = null;
-    if (!d) return;
-    const s = this.ed.store;
-    if (Math.hypot(e.world.x - d.start.x, e.world.y - d.start.y) * this.ed.viewport.zoom < 3) {
-      if (d.baked) s.revert();
-      else for (const [id, t] of d.t0) s.update(id, { transform: t }, true);
-      this.origin = e.world; this.ed.requestRender(); return;
-    }
-    if (d.baked) s.revert();
-    else for (const [id, t] of d.t0) s.update(id, { transform: t }, true);
-    let ids = [...d.w0.keys()];
-    if (e.alt) ids = ids.map((id) => cloneSubtree(s, id, s.get(id)!.parent, indexInParent(s, id) + 1));
-    applyWorld(this.ed, ids, d.M, d.live);
-    this.ed.lastTransform = d.M;
-    for (const id of ids) normalizeScale(s, id);
-    s.setSelection(ids);
-    s.commit(this.id[0].toUpperCase() + this.id.slice(1) + (e.alt ? ' copy' : ''));
-  }
-  key(e: KeyboardEvent) { if (e.key === 'Escape' && this.drag) { const s = this.ed.store; if (this.drag.baked) s.revert(); else for (const [id, t] of this.drag.t0) s.update(id, { transform: t }, true); this.drag = null; s.emit('change'); return true; } return false; }
-  overlay(ctx: CanvasRenderingContext2D) {
-    const o = this.o, k = this.ed.dpr, vp = this.ed.viewport;
-    if (!o) return;
-    const q = vp.toScreen(o);
-    drawPivot(ctx, { x: q.x * k, y: q.y * k }, k);
-    const d = this.drag;
-    if (d && this.id === 'reflect') {
-      const a = Math.atan2(d.M[1], d.M[0]) / 2;
-      ctx.setLineDash([5 * k, 4 * k]); ctx.strokeStyle = COLORS.snap;
-      ctx.beginPath(); ctx.moveTo((q.x - Math.cos(a) * 2000) * k, (q.y - Math.sin(a) * 2000) * k); ctx.lineTo((q.x + Math.cos(a) * 2000) * k, (q.y + Math.sin(a) * 2000) * k); ctx.stroke(); ctx.setLineDash([]);
-    }
-  }
-}
-
-/** Apply a world matrix: skew-free transforms stay live; others bake into paths. */
 export function applyWorld(ed: Editor, ids: string[], M: Mat, liveOk: boolean) {
   const s = ed.store;
   const skewFree = Math.abs(M[0] * M[2] + M[1] * M[3]) < 1e-9 && Math.abs(Math.hypot(M[0], M[1]) - Math.hypot(M[2], M[3])) < 1e-9;
@@ -189,53 +80,6 @@ function drawAnchors(ed: Editor, ctx: CanvasRenderingContext2D) {
     ed.renderer.outline(ctx, id, [ed.viewport.zoom * k, 0, 0, ed.viewport.zoom * k, ed.viewport.panX * k, ed.viewport.panY * k]); ctx.stroke();
     for (const sp of g) for (const a of sp.nodes) { const p = ed.viewport.toScreen(apply(m, a)); ctx.fillStyle = '#fff'; ctx.fillRect(p.x * k - 3 * k, p.y * k - 3 * k, 6 * k, 6 * k); ctx.strokeRect(p.x * k - 3 * k, p.y * k - 3 * k, 6 * k, 6 * k); }
   }
-}
-
-export class AddAnchorTool implements Tool {
-  id = 'addAnchor' as const; cursor = 'copy'; hint = 'Click a path segment to add an anchor point';
-  constructor(private ed: Editor) {}
-  down(e: PointerInfo) {
-    const hit = pathAt(this.ed, e); if (!hit) return;
-    const p = ensurePath(this.ed, hit.id), nd = clonePath(p.d);
-    splitSegment(nd[hit.sub], hit.seg, hit.t);
-    p.d = nd; this.ed.store.changed(hit.id); this.ed.store.setSelection([hit.id]); this.ed.store.commit('Add anchor');
-  }
-  overlay(ctx: CanvasRenderingContext2D) { drawAnchors(this.ed, ctx); }
-}
-
-export class DeleteAnchorTool implements Tool {
-  id = 'deleteAnchor' as const; cursor = 'not-allowed'; hint = 'Click an anchor point to remove it (the path stays joined)';
-  constructor(private ed: Editor) {}
-  down(e: PointerInfo) {
-    const a = anchorAt(this.ed, e); if (!a) return;
-    const p = ensurePath(this.ed, a.id), nd = clonePath(p.d);
-    nd[a.sub].nodes.splice(a.i, 1);
-    p.d = nd.filter((sp) => sp.nodes.length >= 2);
-    if (!p.d.length) this.ed.store.remove(a.id); else this.ed.store.changed(a.id);
-    this.ed.store.commit('Delete anchor');
-  }
-  overlay(ctx: CanvasRenderingContext2D) { drawAnchors(this.ed, ctx); }
-}
-
-/** Anchor Point tool (Illustrator Shift+C): click = corner, drag from an anchor = pull symmetric handles. */
-export class ConvertAnchorTool implements Tool {
-  id = 'convertAnchor' as const; cursor = 'default'; hint = 'Click an anchor: make it a corner · Drag from an anchor: pull out smooth handles';
-  private drag: { id: string; sub: number; i: number; moved: boolean } | null = null;
-  constructor(private ed: Editor) {}
-  down(e: PointerInfo) { const a = anchorAt(this.ed, e); if (a) { ensurePath(this.ed, a.id); this.drag = { ...a, moved: false }; } }
-  move(e: PointerInfo, dragging: boolean) {
-    const d = this.drag; if (!dragging || !d) return;
-    const p = this.ed.store.get<PathNode>(d.id)!, a = p.d[d.sub].nodes[d.i];
-    const q = apply(invert(this.ed.store.worldMatrix(d.id)), e.world);
-    a.ox = q.x; a.oy = q.y; a.ix = 2 * a.x - q.x; a.iy = 2 * a.y - q.y; a.smooth = true; d.moved = true;
-    this.ed.store.changed(d.id);
-  }
-  up() {
-    const d = this.drag; this.drag = null; if (!d) return;
-    if (!d.moved) { const p = this.ed.store.get<PathNode>(d.id)!; const sp = p.d[d.sub]; const a = sp.nodes[d.i]; if (a.smooth || a.ix !== a.x || a.ox !== a.x) retract(a); else autoSmooth(sp, d.i); this.ed.store.changed(d.id); }
-    this.ed.store.commit('Convert anchor');
-  }
-  overlay(ctx: CanvasRenderingContext2D) { drawAnchors(this.ed, ctx); }
 }
 
 /** Lasso: draw around anchor points to select them, then edit with the Node tool. */
