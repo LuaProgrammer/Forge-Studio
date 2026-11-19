@@ -2,6 +2,7 @@ import { h, svgIcon } from './dom';
 import { ICONS, type IconName } from './icons';
 import { modal } from './dialogs';
 import { PREFS, setPrefs } from './prefs';
+import { Compass, compassDirs, type CompassDir } from './compass';
 
 export interface PanelDef { id: string; title: string; icon: IconName; el: HTMLElement }
 
@@ -459,13 +460,25 @@ export class PanelHost {
       }
     };
     let dockTo: Side | null = null;
+    // Single floating panels get the snap compass too: hover an option and let go to dock there.
+    const compass = new Compass();
+    const sideOf: Record<string, Side> = { l: 'left', r: 'right', t: 'top', b: 'bottom' };
+    if (group.size === 1) compass.show(document.querySelector('.main')!.getBoundingClientRect(), ['l', 'r']);
+    const mv0 = mv;
+    const mv2 = (ev: PointerEvent) => {
+      mv0(ev);
+      const d = compass.hover(ev.clientX, ev.clientY);
+      if (d && sideOf[d]) { dockTo = sideOf[d]; this.showEdge(dockTo); }
+    };
+    window.removeEventListener('pointermove', mv);
     const up = () => {
-      window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointermove', mv2); window.removeEventListener('pointerup', up);
+      compass.hide();
       this.showEdge(null);
       if (dockTo) { L.floats = L.floats.filter((q) => q !== f); this.col(dockTo).groups.push({ tabs: [...f.tabs], active: f.active }); }
       this.commit();
     };
-    window.addEventListener('pointermove', mv);
+    window.addEventListener('pointermove', mv2);
     window.addEventListener('pointerup', up);
     void box;
   }
@@ -505,7 +518,17 @@ export class PanelHost {
     const x0 = e.clientX, y0 = e.clientY;
     let ghost: HTMLElement | null = null, hot: HTMLElement | null = null;
     const app = document.body;
+    const compass = new Compass();
+    const from = SIDES.find((sd) => this.col(sd).groups.some((g) => g.tabs.includes(id))) ?? null;
+    const compassSpot = (d: CompassDir | null): Spot | null => {
+      if (!d) return null;
+      if (d === 'c') return { kind: 'loose', x: window.innerWidth / 2 - 130, y: window.innerHeight / 2 - 170 };
+      const side: Side = d === 'l' ? 'left' : d === 'r' ? 'right' : d === 't' ? 'top' : 'bottom';
+      return { kind: 'gap', side, at: this.col(side).groups.length };
+    };
     const spotAt = (x: number, y: number): { spot: Spot; el: HTMLElement | null } => {
+      const viaCompass = compassSpot(compass.hover(x, y));
+      if (viaCompass) return { spot: viaCompass, el: null };
       let el = document.elementFromPoint(x, y) as HTMLElement | null;
       if (el?.closest('.qstrip')) {
         const btns = [...this.strip.querySelectorAll<HTMLElement>('.qs-btn')];
@@ -526,6 +549,7 @@ export class PanelHost {
         document.body.append(ghost);
         app.classList.add('panel-dragging');
         this.closeMenu();
+        compass.show(document.querySelector('.main')!.getBoundingClientRect(), compassDirs(from));
       }
       ghost.style.left = `${ev.clientX + 10}px`; ghost.style.top = `${ev.clientY + 8}px`;
       const { el, spot } = spotAt(ev.clientX, ev.clientY);
@@ -540,7 +564,9 @@ export class PanelHost {
       if (!ghost) { click(); return; }
       ghost.remove();
       app.classList.remove('panel-dragging');
-      this.drop(id, spotAt(ev.clientX, ev.clientY).spot);
+      const spot = spotAt(ev.clientX, ev.clientY).spot;
+      compass.hide();
+      this.drop(id, spot);
     };
     window.addEventListener('pointermove', mv);
     window.addEventListener('pointerup', up);

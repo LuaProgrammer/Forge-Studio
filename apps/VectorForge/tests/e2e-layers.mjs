@@ -93,7 +93,7 @@ check('Dragging layers reorders them (Layer 1 above Layer 2)', (await W(() => wi
 await click(`${sel(L2)} .name`);
 await click('.ly-foot button[title^="Delete Layer"]');
 await wait(200);
-check('Delete Layer deletes the picked layer; the last one can\'t be deleted', (await W(() => window.vectorforge.store.doc.root.length)) === 1 && (await W(() => document.querySelector('.ly-foot button[title^="Delete Layer"]').disabled)));
+check('Delete Layer deletes the picked layer', (await W(() => window.vectorforge.store.doc.root.length)) === 1 && !(await W(() => document.querySelector('.ly-foot button[title^="Delete Layer"]').disabled)));
 
 // ── Context menu ──
 await click(`${sel(L1)} .name`, { button: 'right' });
@@ -191,6 +191,35 @@ await wait(200);
 check('Reset all', (await W(() => document.querySelector('.layer-row.is-object .ly-thumb').getBoundingClientRect().width)) === 22);
 await page.keyboard.press('Escape');
 
+// ── Layers are optional; the Delete key deletes layers; dropping far below the stack lands under the last layer ──
+await click('.ly-foot button[title^="New Layer"]');
+const rootNow = await W(() => window.vectorforge.store.doc.root.slice());
+check('Two layers again', rootNow.length === 2);
+const emptyDrop = await W((id) => {
+  const a = document.querySelector(`.layer-row[data-id="${id}"]`), list = document.querySelector('.layer-list'), dt = new DataTransfer();
+  const r = list.getBoundingClientRect(), opt = { bubbles: true, cancelable: true, dataTransfer: dt, clientX: r.left + 20, clientY: r.bottom - 3 };
+  a.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: dt }));
+  list.dispatchEvent(new DragEvent('dragover', opt));
+  list.dispatchEvent(new DragEvent('drop', opt));
+  a.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer: dt }));
+  return window.vectorforge.store.doc.root.slice();
+}, rootNow[1]);
+await wait(150);
+check('Dropping in the empty space far below the last layer snaps it to the bottom', emptyDrop[0] === rootNow[1] && emptyDrop.length === 2, JSON.stringify(emptyDrop));
+await W(() => document.activeElement?.blur());
+await click(`.layer-row.is-layer .name`);
+await page.keyboard.press('Delete');
+await wait(200);
+check('The Delete key deletes the picked layer', (await W(() => window.vectorforge.store.doc.root.length)) === 1);
+await click(`.layer-row.is-layer .name`);
+await page.keyboard.press('Delete');
+await wait(200);
+check('…even the last one: the panel can hold no layers', (await W(() => window.vectorforge.store.doc.root.filter((id) => window.vectorforge.store.get(id).type === 'layer').length)) === 0);
+await page.keyboard.press('r'); await drag([700, 300], [780, 360]);
+await wait(250);
+const loose = await W(() => { const s = window.vectorforge.store; const id = s.selection[0]; return { id: !!id, parent: id ? s.get(id).parent : 'x', inRoot: s.doc.root.includes(id) }; });
+check('Objects can be created without any layer (they sit at the top level)', loose.id && loose.inRoot && !loose.parent, JSON.stringify(loose));
+check('…and show in the panel, with the layer count at 0', (await W(() => document.querySelector('.ly-count').textContent)) === '0 Layers' && (await W(() => document.querySelectorAll('.layer-row.is-object').length)) >= 1);
 await shot('ly-6-final', panel);
 check('No page errors', errors.length === 0, errors.join('\n'));
 await browser.close();

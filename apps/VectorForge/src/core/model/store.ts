@@ -18,6 +18,8 @@ export class Store {
   doc: VDocument;
   selection: string[] = [];
   activeLayer: string | null = null;
+  /** Layers picked in the Layers panel (UI state, not part of undo): the Delete key and the panel's buttons act on them. */
+  layerPicks = new Set<string>();
   /** Container the user has "entered" (double-click into a group). Clicks select its direct children. */
   scope: string | null = null;
   private listeners = new Map<StoreEvent, Set<Listener>>();
@@ -30,7 +32,7 @@ export class Store {
     this.doc = doc ?? createDocument();
     normalizeLayers(this.doc);
     syncRevCounter(this.doc);
-    this.activeLayer = this.doc.root.find((id) => this.doc.nodes[id]?.type === 'layer') ?? null;
+    this.activeLayer = this.firstLayer();
     this.baseline = this.serialize();
   }
 
@@ -175,11 +177,14 @@ export class Store {
     for (const d of this.descendants(id)) delete this.doc.nodes[d];
     delete this.doc.nodes[id];
     this.selection = this.selection.filter((s) => this.doc.nodes[s]);
-    if (this.activeLayer && !this.doc.nodes[this.activeLayer]) this.activeLayer = this.doc.root.find((r) => this.doc.nodes[r]?.type === 'layer') ?? null;
+    if (this.activeLayer && !this.doc.nodes[this.activeLayer]) this.activeLayer = this.firstLayer();
+    for (const id of [...this.layerPicks]) if (!this.doc.nodes[id]) this.layerPicks.delete(id);
     if (this.scope && !this.doc.nodes[this.scope]) this.scope = null;
     this.emit('structure');
     this.emit('change');
   }
+  /** The first layer, or null when the document has none (layers are optional). */
+  firstLayer(): string | null { return this.doc.root.find((id) => this.doc.nodes[id]?.type === 'layer') ?? null; }
 
   /** Re-parent keeping the node's world-space appearance. */
   move(id: string, parent: string | null, index?: number, keepWorld = true) {
@@ -219,8 +224,9 @@ export class Store {
     this.selection = uniq;
     if (uniq.length) {
       const last = uniq[uniq.length - 1];
-      const layer = this.nearestLayer(this.doc.nodes[last]?.type === 'layer' ? this.doc.nodes[last].parent ?? last : last);
-      if (layer) this.activeLayer = layer;
+      // Selecting objects lets go of picked layers; an object outside any layer makes "no layer" the active spot.
+      this.layerPicks.clear();
+      this.activeLayer = this.nearestLayer(last);
     }
     if (emit) this.emit('selection');
   }
@@ -247,7 +253,7 @@ export class Store {
     normalizeLayers(this.doc);
     this.worldCache.clear();
     this.selection = [];
-    if (this.activeLayer && !this.doc.nodes[this.activeLayer]) this.activeLayer = this.doc.root[0] ?? null;
+    if (this.activeLayer && !this.doc.nodes[this.activeLayer]) this.activeLayer = this.firstLayer();
     this.scope = null;
     this.emit('structure');
     this.emit('change');
@@ -283,7 +289,7 @@ export class Store {
     this.baseline = data;
     this.worldCache.clear();
     this.selection = this.selection.filter((id) => this.doc.nodes[id]);
-    if (this.activeLayer && !this.doc.nodes[this.activeLayer]) this.activeLayer = this.doc.root[0] ?? null;
+    if (this.activeLayer && !this.doc.nodes[this.activeLayer]) this.activeLayer = this.firstLayer();
     if (this.scope && !this.doc.nodes[this.scope]) this.scope = null;
     this.emit('structure');
     this.emit('selection');
@@ -320,7 +326,8 @@ export class Store {
     this.future = [];
     this.selection = [];
     this.scope = null;
-    this.activeLayer = doc.root.find((id) => doc.nodes[id]?.type === 'layer') ?? null;
+    this.activeLayer = this.firstLayer();
+    this.layerPicks.clear();
     this.baseline = this.serialize();
     this.emit('load');
     this.emit('structure');
@@ -328,12 +335,11 @@ export class Store {
     this.emit('change');
   }
 
-  /** Ensure there is a layer to draw into and return the parent for new objects. */
+  /** Where new objects go: the entered group, the active layer, or the document itself (null) — layers are optional. */
   insertionParent(): string | null {
     if (this.scope && this.doc.nodes[this.scope]) return this.scope;
     if (this.activeLayer && this.doc.nodes[this.activeLayer]) return this.activeLayer;
-    const first = this.doc.root.find((id) => this.doc.nodes[id]?.type === 'layer');
-    return first ?? null;
+    return null;
   }
 }
 

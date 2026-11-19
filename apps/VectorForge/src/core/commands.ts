@@ -136,7 +136,8 @@ Store.beforeRemove = (store, id) => {
 
 export function deleteSelection(store: Store) {
   const ids = topLevelSelection(store);
-  if (!ids.length) return;
+  // Nothing selected on the canvas: Delete removes the layers picked in the Layers panel.
+  if (!ids.length) { const layers = layersIn(store, [...store.layerPicks]); if (layers.length) deleteLayers(store, layers); return; }
   for (const id of ids) store.remove(id);
   store.setSelection([]);
   store.commit('Delete');
@@ -367,7 +368,7 @@ export function setPivotRelative(store: Store, id: string, rx: number, ry: numbe
 
 export function selectAll(store: Store) {
   const scope = store.scope ?? store.activeLayer;
-  const ids = (scope ? store.childrenOf(scope) : store.doc.root).filter((id) => store.isVisible(id) && !store.isLocked(id));
+  const ids = (scope ? store.childrenOf(scope) : store.doc.root).filter((id) => store.get(id)?.type !== 'layer' && store.isVisible(id) && !store.isLocked(id));
   store.setSelection(ids);
 }
 
@@ -403,14 +404,12 @@ export function duplicateLayers(store: Store, ids: string[]): string[] {
   return out;
 }
 
-/** Delete layers with their contents. The last layer always stays (there has to be one to draw into). */
+/** Delete layers with their contents. Layers are optional: a document can end up with none. */
 export function deleteLayers(store: Store, ids: string[]): number {
-  const all = store.doc.root.filter((id) => store.get(id)?.type === 'layer');
-  let doomed = layersIn(store, ids);
-  if (doomed.length >= all.length) doomed = doomed.slice(1);
-  if (!doomed.length) { store.emit('status', 'The last layer can\'t be deleted'); return 0; }
-  for (const id of doomed) store.remove(id);
-  if (!store.activeLayer || !store.get(store.activeLayer)) store.activeLayer = store.doc.root.filter((id) => store.get(id)?.type === 'layer').pop() ?? null;
+  const doomed = layersIn(store, ids);
+  if (!doomed.length) return 0;
+  for (const id of doomed) { store.remove(id); store.layerPicks.delete(id); }
+  if (!store.activeLayer || !store.get(store.activeLayer)) store.activeLayer = store.firstLayer();
   store.commit(doomed.length > 1 ? 'Delete layers' : 'Delete layer');
   return doomed.length;
 }

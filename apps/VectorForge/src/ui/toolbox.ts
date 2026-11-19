@@ -107,7 +107,7 @@ export class Toolbox {
     this.colsBtn.onclick = () => this.changeColumns((this.cols % 3 + 1) as ToolColumns);
     this.colsBtn.oncontextmenu = (e) => { e.preventDefault(); this.columnsMenu(e.clientX, e.clientY); };
     this.grid = h('div', { class: 'tb-grid' });
-    const more = h('button', { class: 'tx-all', title: 'All Tools — add, remove and arrange tools' }, svgIcon(ICONS.more, 16));
+    const more = h('button', { class: 'tx-all', title: 'All Tools — open to add, remove and arrange tools' }, svgIcon(ICONS.more, 16));
     more.onclick = () => (this.drawer ? this.closeDrawer() : this.openDrawer(more));
     this.el = h('div', { class: 'toolbox' }, this.colsBtn, this.grid, h('div', { class: 'tx-sep' }), h('div', { class: 'tx-paint' }, fillStrokeWidget(ed, 'big')), more);
     this.el.oncontextmenu = (e) => { if (e.target === this.el || e.target === this.grid) { e.preventDefault(); this.columnsMenu(e.clientX, e.clientY); } };
@@ -154,14 +154,15 @@ export class Toolbox {
     attachToolCard(b);
     b.onpointerdown = (e) => {
       if (e.button !== 0) return;
-      // Hold for the button's other tools; a click picks the shown one (Alt+click: the next one); a drag moves it.
-      let held = false;
-      const timer = g.length > 1 ? window.setTimeout(() => { held = true; this.openFlyout(gi, b); }, HOLD_MS) : 0;
-      this.dragTool(e, id, () => clearTimeout(timer), () => {
-        clearTimeout(timer);
-        if (held) return;
-        if (e.altKey && g.length > 1) { this.groups[gi] = [...g.slice(1), g[0]]; this.ed.setTool(this.groups[gi][0]); this.save(); return; }
-        this.pick(id);
+      // Tools can only be rearranged while All Tools is open; otherwise the button just selects.
+      if (this.drawer) {
+        this.dragTool(e, id, () => {}, () => { if (e.altKey && g.length > 1) { this.groups[gi] = [...g.slice(1), g[0]]; this.ed.setTool(this.groups[gi][0]); this.save(); } else this.pick(id); });
+        return;
+      }
+      if (g.length < 2) { this.release(e, () => this.pick(id)); return; }
+      // Hold 0.25 s for the other tools, then slide onto one and let go (Illustrator): nothing is dragged.
+      this.release(e, () => { if (e.altKey) { this.groups[gi] = [...g.slice(1), g[0]]; this.ed.setTool(this.groups[gi][0]); this.save(); } else this.pick(id); }, {
+        holdMs: HOLD_MS, open: () => this.openFlyout(gi, b),
       });
     };
     b.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); if (g.length > 1) this.openFlyout(gi, b); else this.columnsMenu(e.clientX, e.clientY); };
@@ -169,6 +170,32 @@ export class Toolbox {
   }
 
   pick(id: ToolId) { this.ed.setTool(id); }
+
+  /**
+   * A press that selects: a plain click runs `click`. With `hold`, keeping the button down opens the flyout and the
+   * pointer can slide onto a tool in it — letting go over one selects it (over nothing, it stays open to pick from).
+   */
+  private release(_e: PointerEvent, click: () => void, hold?: { holdMs: number; open: () => void }) {
+    let opened = false, hot: HTMLElement | null = null;
+    const timer = hold ? window.setTimeout(() => { opened = true; hold.open(); }, hold.holdMs) : 0;
+    const over = (x: number, y: number) => (document.elementFromPoint(x, y) as HTMLElement | null)?.closest<HTMLElement>('.fly-item') ?? null;
+    const mv = (ev: PointerEvent) => {
+      if (!opened) return;
+      const it = over(ev.clientX, ev.clientY);
+      if (it !== hot) { hot?.classList.remove('hot'); hot = it; hot?.classList.add('hot'); }
+    };
+    const up = (ev: PointerEvent) => {
+      clearTimeout(timer);
+      window.removeEventListener('pointermove', mv, true);
+      window.removeEventListener('pointerup', up, true);
+      if (!opened) { click(); return; }
+      const it = over(ev.clientX, ev.clientY) ?? hot;
+      hot?.classList.remove('hot');
+      if (it?.dataset.tool) { this.closeFlyout(); this.pick(it.dataset.tool as ToolId); }
+    };
+    window.addEventListener('pointermove', mv, true);
+    window.addEventListener('pointerup', up, true);
+  }
 
   /** The tool used last is the one its button shows (it moves to the front of its button). */
   private onTool(id: ToolId) {
@@ -279,9 +306,15 @@ export class Toolbox {
     const fly = h('div', { class: 'flyout' }, ...this.groups[gi].map((id) => {
       const k = this.keys.label(`tool.${id}`);
       const it = h('button', { class: `fly-item${this.ed.tool?.id === id ? ' active' : ''}` }, svgIcon(ICONS[TOOL_META[id].icon], 16), h('span', {}, TOOL_META[id].name), k ? h('kbd', {}, k) : null);
-      it.onpointerdown = (e) => { e.stopPropagation(); if (e.button === 0) this.dragTool(e, id, () => {}, () => { this.closeFlyout(); this.pick(id); }); };
+      it.dataset.tool = id;
+      it.onpointerdown = (e) => {
+        e.stopPropagation();
+        if (e.button !== 0) return;
+        if (this.drawer) this.dragTool(e, id, () => {}, () => { this.closeFlyout(); this.pick(id); });
+        else this.release(e, () => { this.closeFlyout(); this.pick(id); });
+      };
       return it;
-    }), h('div', { class: 'fly-hint' }, 'Drag a tool out to give it its own button'));
+    }), h('div', { class: 'fly-hint' }, this.drawer ? 'Drag a tool out to give it its own button' : 'Slide onto a tool and let go to pick it'));
     document.body.append(fly);
     const fr = fly.getBoundingClientRect();
     fly.style.left = `${right ? r.left - fr.width - 4 : r.right + 4}px`;
@@ -298,9 +331,11 @@ export class Toolbox {
     this.drawer = d;
     this.fillDrawer();
     document.body.append(d);
-    const r = anchor.getBoundingClientRect(), dr = d.getBoundingClientRect(), right = r.left > window.innerWidth / 2;
-    d.style.left = `${right ? r.left - dr.width - 6 : r.right + 6}px`;
-    d.style.top = `${Math.max(4, Math.min(r.top - dr.height + r.height, window.innerHeight - dr.height - 4))}px`;
+    // Beside the whole panel (so it never covers it, whatever the column count), on the side with room.
+    const r = this.el.getBoundingClientRect(), dr = d.getBoundingClientRect(), right = r.left > window.innerWidth / 2;
+    d.style.left = `${Math.max(4, right ? r.left - dr.width - 6 : r.right + 6)}px`;
+    d.style.top = `${Math.max(4, Math.min(r.top, window.innerHeight - dr.height - 4))}px`;
+    this.el.classList.add('editing');
     anchor.classList.add('on');
   }
   private fillDrawer() {
@@ -318,5 +353,5 @@ export class Toolbox {
       h('div', { class: 'fly-hint' }, 'Highlighted tools are on the panel. Drag a tool onto the panel to add it, or from the panel onto here to take it off.'));
   }
   private refreshDrawer() { if (this.drawer) this.fillDrawer(); }
-  private closeDrawer() { this.drawer?.remove(); this.drawer = null; this.el.querySelector('.tx-all')?.classList.remove('on'); }
+  private closeDrawer() { this.drawer?.remove(); this.drawer = null; this.el.classList.remove('editing'); this.el.querySelector('.tx-all')?.classList.remove('on'); }
 }

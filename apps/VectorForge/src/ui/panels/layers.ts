@@ -37,8 +37,9 @@ export class LayersPanel {
   private search: HTMLInputElement;
   private addBtn: HTMLButtonElement;
   private delBtn: HTMLButtonElement;
-  /** Layers picked in the panel (layers aren't canvas selections, so the panel keeps its own pick). */
-  private picked = new Set<string>();
+  /** Layers picked in the panel (layers aren't canvas selections); kept in the store so the Delete key can act on them. */
+  private get picked() { return this.s.layerPicks; }
+  private set picked(v: Set<string>) { this.s.layerPicks.clear(); for (const id of v) this.s.layerPicks.add(id); }
   private lastClicked: string | null = null;
   /** The last click (row, time): rows are rebuilt after a click, so a double-click is told apart by hand. */
   private lastClick: { id: string; t: number } | null = null;
@@ -65,6 +66,25 @@ export class LayersPanel {
 
     this.el.addEventListener('pointerenter', () => { this.hovering = true; });
     this.el.addEventListener('pointerleave', () => { this.hovering = false; this.hoverId = null; });
+    // Dragging below the last row — however far — still lands under it (and above the first row, over the search box).
+    const ends = (where: 'bottom' | 'top') => (e: DragEvent) => {
+      if (!this.drag?.ids.length) return;
+      if ((e.target as HTMLElement).closest('.layer-row')) return;
+      e.preventDefault(); e.dataTransfer!.dropEffect = 'move';
+      this.clearDropMarks();
+      this.list.classList.add(where === 'bottom' ? 'end-hot' : 'start-hot');
+    };
+    const endDrop = (where: 'bottom' | 'top') => (e: DragEvent) => {
+      if ((e.target as HTMLElement).closest('.layer-row')) return;
+      e.preventDefault();
+      const d = this.drag; this.drag = null; this.el.classList.remove('dragging'); this.clearDropMarks();
+      if (d) this.dropAtEnd(where, d);
+    };
+    this.list.addEventListener('dragover', ends('bottom'));
+    this.list.addEventListener('drop', endDrop('bottom'));
+    this.el.querySelector('.ly-top')!.addEventListener('dragover', ends('top') as EventListener);
+    this.el.querySelector('.ly-top')!.addEventListener('drop', endDrop('top') as EventListener);
+    this.list.addEventListener('dragleave', (e) => { if (e.target === this.list) this.list.classList.remove('end-hot', 'start-hot'); });
     this.list.addEventListener('contextmenu', (e) => { e.preventDefault(); this.menu(null, e.clientX, e.clientY); });
     this.list.addEventListener('click', (e) => { if (e.target === this.list) { this.picked.clear(); this.render(); } });
     // F2 over the panel renames the row under the pointer (before the F2 tool shortcut gets it).
@@ -147,7 +167,7 @@ export class LayersPanel {
     walk(s.doc.root, 0, null);
     const count = this.layers().length;
     this.count.textContent = `${count} Layer${count === 1 ? '' : 's'}`;
-    this.delBtn.disabled = count <= 1;
+    this.delBtn.disabled = count === 0;
     this.list.scrollTop = scroll;
     this.queueThumbs();
   }
@@ -210,7 +230,7 @@ export class LayersPanel {
     const row = h('div', {
       class: `layer-row is-object type-${n.type}${selected ? ' selected' : ''}${n.visible ? '' : ' hidden'}${inert ? ' inert' : ''}${n.locked ? ' locked' : ''}`,
       draggable: inert ? 'false' : 'true',
-    }, h('span', { class: 'ly-indent', style: { width: `${Math.max(0, depth - 1) * INDENT}px` } }), this.caret(n), thumb, this.name(n), ...this.switches(n, inert),
+    }, h('span', { class: 'ly-indent', style: { width: `${depth * INDENT}px` } }), this.caret(n), thumb, this.name(n), ...this.switches(n, inert),
       h('span', { class: 'ly-tag', style: { background: tag || 'transparent' } }));
     row.dataset.id = n.id;
     if (tag) row.style.setProperty('--ly', tag);
@@ -262,7 +282,7 @@ export class LayersPanel {
     };
   }
 
-  private clearDropMarks() { for (const r of this.el.querySelectorAll('.drop-before, .drop-after, .drop-into, .drop-hot')) r.classList.remove('drop-before', 'drop-after', 'drop-into', 'drop-hot'); }
+  private clearDropMarks() { this.list.classList.remove('end-hot', 'start-hot'); for (const r of this.el.querySelectorAll('.drop-before, .drop-after, .drop-into, .drop-hot')) r.classList.remove('drop-before', 'drop-after', 'drop-into', 'drop-hot'); }
 
   // ───────────── clicks ─────────────
   /** A second plain click on the same row soon after the first is a double-click: rename. */
@@ -339,7 +359,7 @@ export class LayersPanel {
       return y < 0.5 ? 'before' : 'after';
     }
     if (n.type === 'layer') return n.locked ? null : 'into';
-    if (s.inLockedLayer(n.id) || !n.parent) return null;
+    if (s.inLockedLayer(n.id)) return null;
     const container = n.type === 'group' && !n.locked;
     return container && y > 0.25 && y < 0.75 ? 'into' : y < 0.5 ? 'before' : 'after';
   }
@@ -358,6 +378,18 @@ export class LayersPanel {
       }
     }
     s.commit(d.layers ? 'Reorder layers' : 'Move in layers');
+  }
+
+  /** Dropped in the empty space under the last row (bottom) or over the search box (top): to the very end of the stack. */
+  private dropAtEnd(where: 'bottom' | 'top', d: Drag) {
+    const s = this.s;
+    const ids = d.layers ? layersIn(s, d.ids) : byPaintOrder(s, d.ids);
+    if (!ids.length) return;
+    // The list shows the top of the paint order first: its bottom is index 0.
+    const at = where === 'bottom' ? 0 : s.doc.root.length;
+    for (const id of where === 'bottom' ? [...ids].reverse() : ids) s.move(id, null, at);
+    if (!d.layers) s.activeLayer = null;
+    s.commit(d.layers ? 'Reorder layers' : 'Move out of layers');
   }
 
   private footButton(icon: IconName, title: string, run: () => void) {
@@ -408,7 +440,7 @@ export class LayersPanel {
     // The footer's buttons, in the same order.
     items.push(
       { label: 'New Layer', icon: 'newLayer', run: () => addLayer(s) },
-      { label: 'Delete Layer', icon: 'trash', disabled: this.layers().length <= 1, run: () => this.deletePicked() });
+      { label: 'Delete Layer', icon: 'trash', disabled: this.layers().length === 0, run: () => this.deletePicked() });
     contextMenu(x, y, items);
   }
 

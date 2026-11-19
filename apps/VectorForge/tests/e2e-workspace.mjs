@@ -230,6 +230,7 @@ const cm = await W(() => [...document.querySelectorAll('.cm .cm-item, .cm button
 check('Context menu has Inkscape items', ['Layers and Objects', 'Object Properties', 'Fill and Stroke', 'Move to Layer', 'Hide Selected Objects', 'Lock Selected Objects'].every((t) => cm.some((x) => x.includes(t))), cm.join('|'));
 await page.keyboard.press('Escape');
 // Toolbox: drag Line onto the tools panel (out of its group) via the layout prefs API
+await page.click('.tx-all'); await wait(150); // tools can only be rearranged with All Tools open
 const before = await W(() => document.querySelectorAll('.tb-grid .tool-btn').length);
 const tb2 = await W(() => { const b = [...document.querySelectorAll('.tb-grid .tool-btn')]; const r1 = b[0].getBoundingClientRect(), r2 = b[2].getBoundingClientRect(); return { a: [r1.x + r1.width / 2, r1.y + r1.height / 2], b: [r2.x + r2.width / 2, r2.y + r2.height / 2] }; });
 await page.mouse.move(...tb2.a); await page.mouse.down();
@@ -237,6 +238,7 @@ for (let i = 1; i <= 10; i++) await page.mouse.move(tb2.a[0] + (tb2.b[0] - tb2.a
 await page.mouse.up();
 await wait(150);
 check('Drop a tool onto another groups them', (await W(() => document.querySelectorAll('.tb-grid .tool-btn').length)) === before - 1);
+await page.click('.tx-all'); await wait(100);
 await W(() => window.vectorforge.toolbox.resetLayout());
 check('Reset tools panel', (await W(() => document.querySelectorAll('.tb-grid .tool-btn').length)) === before);
 // Export window
@@ -361,18 +363,19 @@ await emptyDoc();
 await W(() => document.activeElement?.blur());
 await key('r'); await drag([400, 300], [520, 380]);
 await key('s');
-// The first four swatches start big; unpin one, then pin another
-check('First four swatches are big by default', await W(() => document.querySelectorAll('.sb-pins .sb-sw.pinned').length === 4));
-await W(() => { const sw = document.querySelectorAll('.sb-pins .sb-sw')[0]; sw.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 300, clientY: 800 })); });
+// None is always first and pinned; Full White and Pure Black start pinned. Unpin one, then pin another.
+check('None + Full White + Pure Black are pinned by default', await W(() => document.querySelectorAll('.sb-pins .sb-sw.pinned').length === 3 && document.querySelector('.sb-pins .sb-sw').classList.contains('none')));
+await W(() => { const sw = document.querySelectorAll('.sb-pins .sb-sw')[1]; sw.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 300, clientY: 800 })); });
 await wait(100);
 await W(() => [...document.querySelectorAll('.cm .cm-item')].find((b) => b.textContent.includes('Unpin')).click());
 await wait(100);
+check('Unpinning removes it from the pins', await W(() => document.querySelectorAll('.sb-pins .sb-sw.pinned').length === 2));
 await W(() => { const sw = document.querySelectorAll('.sb-strip .sb-sw')[3]; sw.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 300, clientY: 800 })); });
 await wait(100);
 await W(() => [...document.querySelectorAll('.cm .cm-item, .cm button')].find((b) => b.textContent.includes('Pin')).click());
 await wait(100);
-check('Pinned swatch shows bigger, first', await W(() => document.querySelectorAll('.sb-pins .sb-sw.pinned').length === 4));
-await W(() => document.querySelector('.sb-pins .sb-sw').click());
+check('A pinned swatch shows bigger, after None', await W(() => document.querySelectorAll('.sb-pins .sb-sw.pinned').length === 3));
+await W(() => document.querySelector('.sb-pins .sb-sw:not(.none)').click());
 check('Swatch click sets the fill', await W(() => { const a = window.vectorforge; return a.store.get(a.store.selection[0]).style.fill.type === 'solid'; }));
 // Task bar with properties
 await W(() => { const a = window.vectorforge; const cur = a.prefs().taskbar ?? {}; a.setPrefs({ taskbar: { ...cur, items: ['prop:x', 'prop:w', 'path.union', 'file.export'] } }); a.taskbar.build(); a.taskbar.place(); });
@@ -486,10 +489,10 @@ await shot('w23-custom-corner-window');
 await W(() => [...document.querySelectorAll('.cc .btn')].find((b) => b.textContent === 'Save and apply').click()); await wait(250);
 check('Save and apply sets a custom corner, kept in the document', await W(() => { const a = window.vectorforge, n = a.store.get(a.store.selection[0]); const cs = n.cornerStyles ?? [n.cornerStyle]; const c = n.cornerStyle ?? cs[0]; return String(c).startsWith('custom:') && !!a.store.doc.customCorners?.[String(c).slice(7)]; }));
 await shot('w24-custom-corner');
-// None swatch pinned
+// None is always pinned, first, and can't be unpinned
 await W(() => { document.querySelector('.sb-sw.none').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 30, clientY: 800 })); }); await wait(100);
-await W(() => [...document.querySelectorAll('.cm .cm-item')].find((b) => b.textContent.includes('Pin')).click()); await wait(150);
-check('None swatch can be pinned', await W(() => !!document.querySelector('.sb-pins .sb-sw.none.pinned')));
+check('None swatch is always pinned and has no Unpin', await W(() => !!document.querySelector('.sb-pins .sb-sw.none.pinned') && ![...document.querySelectorAll('.cm .cm-item')].some((b) => /pin/i.test(b.textContent))));
+await page.keyboard.press('Escape');
 // Reorder sections in Properties: drag the last section's grip to the top
 const g = await W(() => { const secs = [...document.querySelectorAll('.props .psec, .panel-body .psec')].filter((x) => x.offsetParent); const last = secs[secs.length - 1], first = secs[secs.length - 2]; last.scrollIntoView({ block: 'end' }); const r = last.querySelector('.sec-grip').getBoundingClientRect(), f = first.getBoundingClientRect(); return { x: r.x + 6, y: r.y + 6, ty: f.top + 4, all: secs.map((x) => x.dataset.sk).join('|'), name: last.dataset.sk, first: first.dataset.sk }; });
 await page.mouse.move(g.x, g.y); await page.mouse.down(); await page.mouse.move(g.x, g.ty, { steps: 8 }); await page.mouse.up(); await wait(150);

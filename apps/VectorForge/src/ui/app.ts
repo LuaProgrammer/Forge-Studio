@@ -26,6 +26,7 @@ import { busy } from './busy';
 import { connectNative, native } from './titlebar';
 import { baseName, defaultFolder, dirName, openDialog, readPath, rememberRecent, saveDialog, writeInto, writePath, type Folder } from '../io/files';
 import { SwatchBar } from './swatchbar';
+import { isGradient, makeSwatch, MAX_PINS } from './swatch-lib';
 import { StatusBar } from './statusbar';
 import { CommandBar } from './commandbar';
 import { movableBar, placeBar, type BarZone } from './barmove';
@@ -45,11 +46,13 @@ import { pickFile, readAsDataURL, safeName } from '../io/download';
 import { CanvasView, isTyping } from './canvas-view';
 import { PropertiesPanel } from './panels/properties';
 import { LayersPanel } from './panels/layers';
-import { ColorPanel, GradientPanel, SwatchesPanel } from './panels/color';
+import { ColorPanel, GradientPanel } from './panels/color';
+import { SwatchesPanel } from './panels/swatches';
 import { AlignPanel, PathfinderPanel, StrokePanel, TransformPanel, TransparencyPanel } from './panels/arrange';
 import { documentDialog } from './docdialog';
 import { askText, cornerDialog, nineSlicePreview, numericTransformDialog, projectsDialog, shortcutsDialog, sizeDialog, type DocSpec } from './dialogs';
 import { preferencesDialog } from './prefs-dialog';
+import type { Paint } from '../core/model/types';
 import { h, toast } from './dom';
 import { evalMath, installSliderGlide, syncRangesSoon } from './mathfield';
 import { installThemedSelects } from './dropdown';
@@ -260,7 +263,7 @@ export class App {
       A('edit.unlinkClone', 'Unlink Clone', 'Edit', () => cmd.unlinkSelection(s), () => s.selection.some((id) => s.get(id)?.type === 'clone')),
       A('edit.selectOriginal', 'Select Original', 'Edit', () => cmd.selectOriginal(s), () => s.selection.some((id) => s.get(id)?.type === 'clone')),
       A('edit.repeatTransform', 'Duplicate and Transform', 'Edit', () => this.repeatTransform(), () => sel() && !!ed.lastTransform),
-      A('edit.delete', 'Delete', 'Edit', () => cmd.deleteSelection(s), sel),
+      A('edit.delete', 'Delete', 'Edit', () => cmd.deleteSelection(s), () => sel() || s.layerPicks.size > 0),
       A('select.all', 'Select All', 'Select', () => cmd.selectAll(s)),
       A('select.allLayers', 'Select All in All Layers', 'Select', () => s.setSelection(ed.selectableNodes())),
       A('select.none', 'Deselect', 'Select', () => s.setSelection([])),
@@ -464,6 +467,23 @@ export class App {
     this.applyLayout(this.host.layout);
   }
 
+  /** "Make a swatch": pin the object's fill, stroke or gradient (whichever of them is one) into the swatch bar. */
+  private makeSwatchMenu(id: string): CtxItem {
+    const ed = this.editor, st = this.store.get(id)?.style;
+    const fill = st?.fill, stroke = st?.stroke;
+    const grad = fill && isGradient(fill) ? fill : stroke && isGradient(stroke) ? stroke : null;
+    const make = (p: Paint | undefined, what: string) => () => {
+      if (!p || p.type === 'none') return;
+      const r = makeSwatch(ed, p);
+      toast(r.pinned ? `${what} saved as a swatch and pinned to the swatch bar` : `${what} saved as a swatch (the bar already holds ${MAX_PINS} pinned)`);
+    };
+    return { label: 'Make a swatch', icon: 'swatches', sub: [
+      { label: 'Fill', icon: 'color', disabled: !fill || fill.type === 'none', run: make(fill, 'Fill') },
+      { label: 'Stroke', icon: 'stroke', disabled: !stroke || stroke.type === 'none', run: make(stroke, 'Stroke') },
+      { label: grad ? (grad.type === 'linear' ? 'Gradient (linear)' : 'Gradient (radial)') : 'Gradient', icon: 'gradient', disabled: !grad, run: make(grad ?? undefined, 'Gradient') },
+    ] };
+  }
+
   /** Right-click on the canvas: what applies to the object under the pointer (selected first, like Inkscape). */
   private canvasMenu(world: Vec, x: number, y: number) {
     const s = this.store, ed = this.editor;
@@ -490,7 +510,8 @@ export class App {
       'edit.cut', 'edit.copy', 'edit.paste', 'edit.duplicate', n?.type === 'clone' ? { label: 'Clone', icon: 'duplicate', sub: ['edit.unlinkClone', 'edit.selectOriginal', 'edit.clone'] } : 'edit.clone', 'edit.delete', null,
       { label: 'Layers and Objects…', icon: 'layers', run: () => this.openPanel('layers') },
       { label: 'Object Properties…', icon: 'properties', run: () => this.openPanel('properties') },
-      { label: 'Fill and Stroke…', icon: 'color', run: () => this.openPanel('color') }, null,
+      { label: 'Fill and Stroke…', icon: 'color', run: () => this.openPanel('color') },
+      this.makeSwatchMenu(n ? n.id : ids[0]), null,
       { label: 'Select Same', icon: 'select', sub: ['select.sameFill', 'select.sameStroke'] },
       { label: 'Move to Layer', icon: 'layers', sub: layers.length ? layers : [{ label: 'No layers', disabled: true }] }, null,
       'object.group', ...(n && (n.type === 'group' || n.type === 'boolean' || n.type === 'radial') ? ['object.ungroup', { label: `Enter group “${n.name}”`, icon: 'group' as const, run: () => { s.scope = n.id; s.setSelection([]); } }] : []), null,

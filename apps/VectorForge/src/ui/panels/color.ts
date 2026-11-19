@@ -1,12 +1,10 @@
 import type { Editor } from '../../core/editor';
-import { uid } from '../../core/model/factory';
-import type { GradientStop, Paint, Swatch } from '../../core/model/types';
+import type { GradientStop, Paint } from '../../core/model/types';
 import { localBounds } from '../../core/geometry/compute';
 import { hexToRgb, paintPreview, rgbToHex } from '../../core/renderer/paint';
 import { DEG } from '../../core/math/matrix';
 import { h, svgIcon } from '../dom';
 import { ICONS } from '../icons';
-import { askYesNo } from '../dialogs';
 import { fillStrokeWidget, getPaint, Panel, setPaint, styleTargets } from '../widgets';
 
 export { rgbToHsb, hsbToRgb, rgbToHsl, hslToRgb, rgbToCmyk, cmykToRgb } from '../colormath';
@@ -137,40 +135,7 @@ export class ColorPanel extends Panel {
 
 // ───────────────────────── Swatches ─────────────────────────
 
-const g = (id: string, name: string, stops: GradientStop[]): Swatch => ({ id, name, paint: { type: 'linear', x1: 0, y1: 0, x2: 100, y2: 0, stops } });
-export const DEFAULT_SWATCHES: Swatch[] = [
-  ...['#ffffff', '#e6e6e6', '#b3b3b3', '#808080', '#4d4d4d', '#262626', '#000000'].map((c, i) => ({ id: `d${i}`, name: c, paint: { type: 'solid', color: c, alpha: 1 } as Paint })),
-  ...['#ff3b30', '#ff9500', '#ffcc00', '#34c759', '#00c7be', '#30b0ff', '#4c8dff', '#5856d6', '#af52de', '#ff2d55', '#a2845e'].map((c, i) => ({ id: `c${i}`, name: c, paint: { type: 'solid', color: c, alpha: 1 } as Paint })),
-  // Roblox UI palette
-  ...[['#00a2ff', 'Roblox blue'], ['#02b757', 'Roblox green'], ['#e2231a', 'Roblox red'], ['#f5cd30', 'Gold'], ['#232527', 'UI dark'], ['#393b3d', 'UI panel'], ['#bdbebe', 'UI light']].map(([c, n], i) => ({ id: `r${i}`, name: n, paint: { type: 'solid', color: c, alpha: 1 } as Paint })),
-  g('g0', 'White → black', [{ offset: 0, color: '#ffffff', alpha: 1 }, { offset: 1, color: '#000000', alpha: 1 }]),
-  g('g1', 'Fade', [{ offset: 0, color: '#ffffff', alpha: 1 }, { offset: 1, color: '#ffffff', alpha: 0 }]),
-  g('g2', 'Sunset', [{ offset: 0, color: '#ff9500', alpha: 1 }, { offset: 1, color: '#ff2d55', alpha: 1 }]),
-  g('g3', 'Ocean', [{ offset: 0, color: '#00c7be', alpha: 1 }, { offset: 1, color: '#4c8dff', alpha: 1 }]),
-  g('g4', 'Gold bevel', [{ offset: 0, color: '#fff2b0', alpha: 1 }, { offset: 0.5, color: '#f5cd30', alpha: 1 }, { offset: 1, color: '#a8740a', alpha: 1 }]),
-];
-
-/** Swatches: click to paint the active Fill/Stroke; + saves the current paint; right-click removes. Stored in the document. */
-export class SwatchesPanel extends Panel {
-  constructor(ed: Editor) { super(ed, 'swatches'); this.rebuild(); }
-  private list(): Swatch[] { return this.ed.store.doc.swatches ?? DEFAULT_SWATCHES; }
-  private save(list: Swatch[], label: string) { this.ed.store.doc.swatches = list; this.ed.store.emit('change'); this.commit(label); this.rebuild(); }
-  build() {
-    const ed = this.ed;
-    const grid = h('div', { class: 'swatch-grid' });
-    grid.append(h('button', { class: 'sw none', title: 'None', onclick: () => setPaint(ed, { type: 'none' }, 'None') }));
-    for (const sw of this.list()) {
-      const b = h('button', { class: 'sw', title: sw.name, style: { background: paintPreview(sw.paint) } });
-      b.onclick = () => applySwatch(ed, sw.paint);
-      b.oncontextmenu = (e) => { e.preventDefault(); askYesNo('Delete swatch', `Delete swatch “${sw.name}”?`, 'Delete', () => this.save(this.list().filter((x) => x.id !== sw.id), 'Delete swatch')); };
-      grid.append(b);
-    }
-    this.el.append(h('div', { class: 'row' }, fillStrokeWidget(ed, 'small'), h('span', { class: 'spacer' }),
-      this.btn('+ New', () => { const p = getPaint(ed); if (p.type === 'none') return; this.save([...this.list(), { id: uid('s'), name: p.type === 'solid' ? p.color : `${p.type} gradient`, paint: JSON.parse(JSON.stringify(p)) }], 'New swatch'); }, '', 'Add the active fill/stroke as a swatch'),
-      this.btn('Reset', () => askYesNo('Reset swatches', 'Restore the default swatches?', 'Reset', () => { delete ed.store.doc.swatches; ed.store.emit('change'); this.commit('Reset swatches'); this.rebuild(); }))),
-      grid, this.hint('Click: apply to the active Fill/Stroke · Right-click: delete'));
-  }
-}
+export { DEFAULT_SWATCHES } from '../swatch-lib';
 
 /** Gradient swatches are fitted to each object's bounds when applied. */
 export function applySwatch(ed: Editor, paint: Paint) {

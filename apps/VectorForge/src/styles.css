@@ -722,7 +722,7 @@ body.panel-dragging .dock.top .dock-gap, body.panel-dragging .dock.bottom .dock-
 .sb-strip::-webkit-scrollbar { display: none; }
 .sb-sw { flex: none; width: var(--sb, 16px); height: var(--sb, 16px); border: 1px solid rgba(0, 0, 0, .35); border-radius: 2px; }
 .sb-sw:hover { outline: 1px solid var(--text-hi); outline-offset: 0; z-index: 1; }
-.sb-sw.none { display: grid; place-items: center; background: var(--field); color: var(--text-hi); padding: 0; }
+.sb-sw.none { display: grid; place-items: center; background: #fff; color: #e5251b; padding: 0; }
 .sb-sw.none svg { width: 86%; height: 86%; }
 .sb-pins { display: flex; gap: 3px; }
 .sb-sw.pinned { width: calc(var(--sb, 16px) * 2); height: calc(var(--sb, 16px) * 2); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .25); }
@@ -959,15 +959,23 @@ body.sec-dragging, body.sec-dragging * { cursor: grabbing !important; }
 .toolbox:not([data-cols="1"]) .tool-btn.drop-after { box-shadow: 2px 0 0 var(--accent); }
 .tx-sep { width: 100%; height: 1px; flex: none; background: var(--line); margin: 5px 0 6px; }
 /* Fill & stroke (Illustrator 2027): fill top left, stroke bottom right, swap top right, default bottom left. */
-.tx-paint { width: var(--tx-btn); height: var(--tx-btn); flex: none; display: grid; place-items: center; }
-.toolbox .fs-widget.big { width: var(--tx-btn); height: var(--tx-btn); }
-.toolbox .fs-fill, .toolbox .fs-stroke { width: 66%; height: 66%; border-radius: 1px; }
+.tx-paint { width: 100%; flex: none; }
+/* The widget fills the panel's width (minus the padding) and keeps its proportions as the panel gets wider. */
+.toolbox .fs-widget.big { width: 100%; height: auto; aspect-ratio: 1 / .78; }
+.toolbox .fs-fill, .toolbox .fs-stroke { width: 62%; height: 62%; border-radius: 1px; }
 .toolbox .fs-fill { border: 1px solid #9a9a9a; box-shadow: 0 0 0 1px rgba(0,0,0,.35); }
-.toolbox .fs-stroke { border-width: 6px; outline: 1px solid #9a9a9a; outline-offset: 0; }
+.toolbox .fs-stroke { border-width: clamp(6px, 9%, 12px); outline: 1px solid #9a9a9a; outline-offset: 0; }
 .toolbox .fs-stroke span { inset: 0; box-shadow: inset 0 0 0 1px #9a9a9a; }
-.toolbox .fs-swap { right: -2px; top: -3px; width: 12px; height: 12px; display: grid; place-items: center; }
-.toolbox .fs-default { left: -1px; bottom: -1px; width: 10px; height: 10px; }
-.toolbox .fs-default i, .toolbox .fs-default b { width: 6px; height: 6px; }
+.toolbox .fs-swap { right: 1px; top: 0; width: 14px; height: 14px; display: grid; place-items: center; }
+.toolbox .fs-default { left: 1px; bottom: 0; width: 12px; height: 12px; }
+.toolbox .fs-default i, .toolbox .fs-default b { width: 7px; height: 7px; }
+/* One column is too narrow for the small buttons beside the swatches: they stay on top, as in Illustrator. */
+.toolbox[data-cols="1"] .fs-widget.big { aspect-ratio: auto; height: 48px; }
+.toolbox[data-cols="1"] .fs-fill, .toolbox[data-cols="1"] .fs-stroke { width: 20px; height: 20px; }
+.toolbox[data-cols="1"] .fs-fill { left: 0; top: 14px; }
+.toolbox[data-cols="1"] .fs-stroke { right: 0; bottom: 0; border-width: 5px; }
+.toolbox[data-cols="1"] .fs-swap { right: 0; top: 0; }
+.toolbox[data-cols="1"] .fs-default { left: 0; top: 1px; bottom: auto; }
 .tx-all { width: var(--tx-btn); height: 16px; flex: none; display: grid; place-items: center; color: var(--muted); border-radius: var(--r); margin-top: 4px; }
 .tx-all:hover, .tx-all.on { color: var(--text-hi); background: var(--hover); }
 /* All Tools: on the panel = theme color; not on it = 25 % less than white. */
@@ -994,3 +1002,40 @@ body.sec-dragging, body.sec-dragging * { cursor: grabbing !important; }
 .main > .bar-wrap.tools[data-at="right"] { border-right: 0; border-left: 1px solid var(--line); }
 .main > .bar-wrap.tools[data-slot="3"] { border-right: 1px solid var(--line); }
 .bar-drop-hint.slot { border-radius: var(--r); }
+
+/* layers: dropping past either end of the stack */
+.layers .layer-list.end-hot { box-shadow: inset 0 -2px 0 var(--accent); }
+.layers .layer-list.start-hot { box-shadow: inset 0 2px 0 var(--accent); }
+.fly-item.hot { background: var(--accent-soft); color: var(--text-hi); }
+.toolbox.editing .tool-btn { cursor: grab; }
+
+/* ───── snap compass (panel dragging) ───── */
+.dcompass { position: fixed; z-index: 1150; width: 0; height: 0; pointer-events: none; }
+.dc-b { position: absolute; width: 34px; height: 34px; margin: -17px 0 0 -17px; border-radius: 5px; background: rgba(28, 28, 28, .94); border: 1px solid var(--line-2); box-shadow: 0 3px 10px rgba(0,0,0,.5); display: grid; place-items: center; }
+.dc-b[data-dir="l"] { transform: translateX(-40px); } .dc-b[data-dir="r"] { transform: translateX(40px); }
+.dc-b[data-dir="t"] { transform: translateY(-40px); } .dc-b[data-dir="b"] { transform: translateY(40px); }
+.dc-b.on { background: var(--accent); border-color: var(--accent-hi); }
+/* Fill-style, dual-tone: a soft window with the part it takes solid. */
+.dc-pane { width: 20px; height: 20px; border-radius: 3px; position: relative; display: block; background: rgba(207,207,207,.28); overflow: hidden; }
+.dc-pane::after { content: ''; position: absolute; background: #cfcfcf; }
+.dc-pane.c::after { inset: 4px; border-radius: 1px; }
+.dc-pane.t::after { left: 0; right: 0; top: 0; height: 45%; }
+.dc-pane.b::after { left: 0; right: 0; bottom: 0; height: 45%; }
+.dc-pane.l::after { top: 0; bottom: 0; left: 0; width: 45%; }
+.dc-pane.r::after { top: 0; bottom: 0; right: 0; width: 45%; }
+.dc-b.on .dc-pane { background: rgba(255,255,255,.35); } .dc-b.on .dc-pane::after { background: #fff; }
+
+/* swatch bar: the round + and the thin divider between colors and gradients */
+.sb-plus { flex: none; width: calc(var(--sb, 16px) * 1.4); height: calc(var(--sb, 16px) * 1.4); margin-left: 4px; border-radius: 50%; display: grid; place-items: center; background: var(--field); color: var(--text-hi); box-shadow: inset 0 0 0 1px var(--line-2); }
+.sb-plus:hover { background: var(--accent); color: #fff; }
+.sb-sep.thin { height: var(--sb, 16px); margin: 0 3px; }
+.sb-sw.pinned.none { border-color: rgba(0, 0, 0, .5); }
+
+/* swatches panel (remade) */
+.sw-section { display: flex; flex-direction: column; gap: 3px; margin-top: 6px; }
+.sw-head { font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.sw.pinned { box-shadow: inset 0 0 0 1px rgba(255,255,255,.35); }
+.sw { position: relative; }
+.sw-pin { position: absolute; right: 1px; top: 1px; width: 5px; height: 5px; border-radius: 50%; background: var(--accent-hi); box-shadow: 0 0 0 1px rgba(0,0,0,.6); }
+.sw-foot { display: flex; align-items: center; gap: 6px; margin-top: 8px; color: var(--muted); font-size: 11px; }
+.sw-foot .spacer { flex: 1; }

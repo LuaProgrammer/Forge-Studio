@@ -60,12 +60,31 @@ await wait(100);
 check('…also when the tool is chosen another way (shortcut)', !!(await page.$('.tool-btn[data-tool="ellipse"].active')));
 check('The button has the small arrow', !!(await page.$('.tool-btn[data-tool="ellipse"] .tx-arrow')));
 
+// Hold, slide onto a sub-tool and let go: that tool is chosen, nothing is dragged or rearranged.
+{
+  const [bx, by] = await center('.tool-btn[data-tool="ellipse"]');
+  const before = await W(() => localStorage.getItem('vf.prefs'));
+  await page.mouse.move(bx, by); await page.mouse.down(); await wait(400);
+  const poly = await W(() => { const b = [...document.querySelectorAll('.flyout .fly-item')].find((x) => x.textContent.includes('Polygon')).getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2]; });
+  for (let i = 1; i <= 8; i++) await page.mouse.move(bx + (poly[0] - bx) * i / 8, by + (poly[1] - by) * i / 8);
+  const hot = await W(() => document.querySelector('.fly-item.hot')?.textContent ?? '');
+  check('Sliding over the flyout highlights the hovered tool and shows no drag ghost', hot.includes('Polygon') && !(await page.$('.drag-ghost')));
+  await page.mouse.up(); await wait(150);
+  check('Letting go over a sub-tool selects it', (await W(() => window.vectorforge.editor.tool.id)) === 'polygon' && !(await page.$('.flyout')));
+  check('…and the panel was not rearranged', !!(await page.$('.tool-btn[data-tool="polygon"]')));
+  // Without All Tools open, a button can't be dragged.
+  const [hx, hy] = await center('.tool-btn[data-tool="hand"]');
+  const order0 = await W(() => [...document.querySelectorAll('.tb-grid .tool-btn')].map((b) => b.dataset.tool).join());
+  await dragFromTo([hx, hy], [hx, hy - 120]);
+  check('Tools cannot be dragged while All Tools is closed', order0 === await W(() => [...document.querySelectorAll('.tb-grid .tool-btn')].map((b) => b.dataset.tool).join()) && before !== undefined);
+}
+check('The fill & stroke widget fills the panel width', await W(() => { const t = document.querySelector('.toolbox'), f = document.querySelector('.toolbox .fs-widget'); const tr = t.getBoundingClientRect(), fr = f.getBoundingClientRect(); return Math.abs(fr.width - (tr.width - 4)) <= 1; }));
 // ── Fill & stroke ──
-check('Fill & stroke under a separator, swap top right, default bottom left', await W(() => {
+check('Fill & stroke under a separator; in one column swap (right) and default (left) sit on top', await W(() => {
   const sep = document.querySelector('.toolbox .tx-sep'), fs = document.querySelector('.toolbox .fs-widget');
   if (!sep || !fs || !(sep.compareDocumentPosition(fs) & Node.DOCUMENT_POSITION_FOLLOWING)) return false;
   const r = fs.getBoundingClientRect(), sw = fs.querySelector('.fs-swap').getBoundingClientRect(), df = fs.querySelector('.fs-default').getBoundingClientRect();
-  return sw.left > r.left + r.width / 2 && sw.bottom < r.top + r.height / 2 && df.right < r.left + r.width / 2 && df.top > r.top + r.height / 2;
+  return sw.left > r.left + r.width / 2 && sw.bottom < r.top + r.height / 2 && df.right < r.left + r.width / 2 && df.bottom < r.top + r.height / 2;
 }));
 await W(() => window.vectorforge.editor.currentStyle = { ...window.vectorforge.editor.currentStyle, fill: { type: 'solid', color: '#ff0000', alpha: 1 }, stroke: { type: 'solid', color: '#00ff00', alpha: 1 } });
 await page.click('.toolbox .fs-swap');
@@ -91,6 +110,17 @@ await dragFromTo(handBtn, drawerPt);
 const off = await W(() => ({ onPanel: !!document.querySelector('.tb-grid [data-tool="hand"]'), hidden: JSON.parse(localStorage.getItem('vf.prefs')).toolHidden, color: getComputedStyle(document.querySelector('.tx-tool[data-tool="hand"]')).color }));
 check('Dragging a tool onto All Tools takes it off the panel; it turns light gray (25 % less than white)', !off.onPanel && off.hidden?.includes('hand') && off.color === 'rgb(191, 191, 191)', JSON.stringify(off));
 await page.screenshot({ path: `${out}tx-4-alltools-off.png` });
+// In 3 columns the All Tools drawer opens beside the whole panel, not over it.
+{
+  await page.click('.tx-all'); await wait(100); // close
+  await page.click('.tx-cols'); await page.click('.tx-cols'); await wait(150); // 1 → 2 → 3
+  await page.click('.tx-all'); await wait(150);
+  const g = await W(() => { const t = document.querySelector('.toolbox').getBoundingClientRect(), d = document.querySelector('.tx-drawer').getBoundingClientRect(); return { cols: document.querySelector('.toolbox').dataset.cols, clear: d.left >= t.right - 0.5 || d.right <= t.left + 0.5 }; });
+  check('With 3 columns the 3-dot menu opens beside the panel', g.cols === '3' && g.clear, JSON.stringify(g));
+  await page.click('.tx-cols'); await wait(150); // back to 1
+  if (!(await page.$('.tx-drawer'))) await page.click('.tx-all');
+  await wait(150);
+}
 // Put it back by dragging it onto the panel, onto the Selection button (joins it).
 const handItem = await center('.tx-tool[data-tool="hand"]');
 const selBtn = await center('.tool-btn[data-tool="select"]');

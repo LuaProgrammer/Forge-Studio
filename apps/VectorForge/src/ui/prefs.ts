@@ -62,8 +62,8 @@ export interface Prefs {
   customCorners?: { id: string; name: string; pts: [number, number][] }[];
   /** Order of folding sections per panel (drag their grips, like Blender). */
   sectionOrder?: Record<string, string[]>;
-  /** Swatch bar: pinned swatch ids (max 4). */
-  swatchPins?: string[];
+  /** Swatch bar: pinned swatch ids, in order (max 10; None is always first and always pinned). */
+  swatchBarPins?: string[];
   /** 9-slice window background. */
   sliceBg?: { mode: 'checker' | 'none' | 'color'; color: string };
   /** Tools panel arrangement: groups of tool ids, top to bottom. */

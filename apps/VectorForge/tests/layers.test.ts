@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest';
 import { Store } from '../src/core/model/store';
-import { addLayer, deleteLayers, duplicateLayers, setLocked } from '../src/core/commands';
+import { addLayer, deleteLayers, deleteSelection, duplicateLayers, setLocked } from '../src/core/commands';
 import { createNode } from '../src/core/model/factory';
 import { LAYER_COLORS, normalizeLayers } from '../src/core/model/layers';
 
@@ -31,12 +31,22 @@ describe('layers', () => {
     expect((s.get(copy) as { children: string[] }).children.length).toBe(1);
   });
 
-  it('deletes layers but never the last one', () => {
+  it('deletes layers, even the last one (layers are optional)', () => {
     const { s, L } = withArt();
     const L2 = addLayer(s);
-    expect(deleteLayers(s, [L, L2])).toBe(1);
-    expect(s.doc.root.length).toBe(1);
-    expect(deleteLayers(s, s.doc.root)).toBe(0);
+    expect(deleteLayers(s, [L, L2])).toBe(2);
+    expect(s.doc.root.length).toBe(0);
+    expect(s.activeLayer).toBeNull();
+    expect(s.insertionParent()).toBeNull();
+  });
+
+  it('the Delete key removes layers picked in the panel', () => {
+    const { s, L } = withArt();
+    const L2 = addLayer(s);
+    s.setSelection([]);
+    s.layerPicks.add(L2);
+    deleteSelection(s);
+    expect(s.doc.root).toEqual([L]);
   });
 
   it('nothing inside a locked layer can be selected', () => {

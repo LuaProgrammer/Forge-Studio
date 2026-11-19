@@ -1,0 +1,40 @@
+// The snap compass shown while a panel is dragged: hover an option and let go to dock that way (SurfacePaint's idea).
+// Left and right panels only offer left / right, top and bottom panels only top / bottom; the center floats the panel.
+import { h } from './dom';
+
+export type CompassDir = 'l' | 'r' | 't' | 'b' | 'c';
+const TITLES: Record<CompassDir, string> = { l: 'Dock left', r: 'Dock right', t: 'Dock top', b: 'Dock bottom', c: 'Float' };
+
+export class Compass {
+  private el: HTMLElement | null = null;
+  /** Spacing between the buttons' centers and the button size (px). */
+  static readonly STEP = 40;
+  static readonly SIZE = 34;
+
+  /** Show the compass centered on `rect` (the work area). */
+  show(rect: { left: number; top: number; width: number; height: number }, dirs: CompassDir[]) {
+    this.hide();
+    const el = h('div', { class: 'dcompass' }, ...dirs.map((d) => h('div', { class: 'dc-b', 'data-dir': d, title: TITLES[d] }, h('i', { class: `dc-pane ${d}` }))));
+    el.style.left = `${rect.left + rect.width / 2}px`;
+    el.style.top = `${rect.top + rect.height / 2}px`;
+    document.body.append(el);
+    this.el = el;
+  }
+  hide() { this.el?.remove(); this.el = null; }
+
+  /** Which option the pointer is over (and highlight it). */
+  hover(x: number, y: number): CompassDir | null {
+    let hit: CompassDir | null = null;
+    for (const b of this.el?.querySelectorAll<HTMLElement>('.dc-b') ?? []) {
+      const r = b.getBoundingClientRect(), on = x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+      b.classList.toggle('on', on);
+      if (on) hit = b.dataset.dir as CompassDir;
+    }
+    return hit;
+  }
+}
+
+/** The options for a panel: the sides its orientation allows, plus the center (float). */
+export function compassDirs(from: 'left' | 'right' | 'top' | 'bottom' | null): CompassDir[] {
+  return from === 'top' || from === 'bottom' ? ['t', 'c', 'b'] : ['l', 'c', 'r'];
+}
