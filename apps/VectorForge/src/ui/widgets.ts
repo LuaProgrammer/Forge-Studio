@@ -77,8 +77,10 @@ export abstract class Panel {
     this.bindings.push(syncBinding(sl));
     return sl.el;
   }
-  select<T extends string>(label: string, options: [T, string][], get: () => T, set: (v: T) => void, wide = true) {
+  /** `width` (px) overrides the field's default width (e.g. the control bar's compact 78 px). */
+  select<T extends string>(label: string, options: [T, string][], get: () => T, set: (v: T) => void, wide = true, width?: number) {
     const f = selectField(label, options, get, set, wide);
+    if (width) f.el.style.width = `${width}px`;
     this.bindings.push(...f.bindings);
     return f.el;
   }

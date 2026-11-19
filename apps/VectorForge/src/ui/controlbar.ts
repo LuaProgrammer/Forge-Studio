@@ -16,7 +16,7 @@ import { ICONS, type IconName } from './icons';
 import { TOOL_META } from './toolbox';
 import { TWEAK_MODES } from '../core/tools/ink-tools';
 import type { MeshTool } from '../core/tools/mesh-tool';
-import { defaultGrid, type PerspectiveTool } from '../core/tools/perspective';
+import { WARP_STYLES, type EnvelopeWarpTool, type WarpStyle } from '../core/tools/envelope-warp';
 import { PREFS, setPrefs } from './prefs';
 import { Panel, r2 } from './widgets';
 
@@ -385,16 +385,18 @@ export class ControlBar extends Panel {
           h('button', { class: 'btn small cb-btn', title: 'Back to a plain fill', onclick: () => mt.release() }, 'Remove mesh'),
         ]);
       }
-      case 'perspective': {
-        const pt = this.ed.tools.get('perspective') as PerspectiveTool | undefined;
-        if (!pt) return [];
-        const g = () => pt.grid();
-        const set = (patch: Partial<ReturnType<typeof g>>, f: boolean, label = 'Perspective grid') => { Object.assign(g(), patch); this.ed.store.emit('change'); this.ed.requestRender(); if (f) this.ed.store.commit(label); };
+      case 'envelope': {
+        const wt = this.ed.tools.get('envelope') as EnvelopeWarpTool | undefined;
+        if (!wt) return [];
+        if (!wt.grid) return wrap([h('span', { class: 'cb-hint' }, 'Select objects to warp')]);
+        const curved = () => wt.style !== 'custom';
         return wrap([
-          this.select('Plane', [['left', 'Left wall (1)'], ['floor', 'Floor (2)'], ['right', 'Right wall (3)']], () => g().plane, (v) => pt.setPlane(v as 'left'), false),
-          this.unum('Cell', () => g().cell, (v, f) => set({ cell: Math.max(1, v) }, f), { min: 1, title: 'Grid cell size' }),
-          this.check('Keep showing', () => g().visible, (v) => set({ visible: v }, true, v ? 'Show perspective grid' : 'Hide perspective grid'), 'Show the grid when other tools are active (View › Perspective Grid)'),
-          h('button', { class: 'btn small cb-btn', title: 'A fresh grid that fits the page', onclick: () => { const d = this.ed.store.doc; d.perspective = { ...defaultGrid(d.width, d.height), plane: g().plane }; this.ed.store.emit('change'); this.ed.store.commit('Reset perspective grid'); this.ed.requestRender(); } }, 'Reset grid'),
+          this.select('Style', WARP_STYLES, () => wt.style, (v) => wt.setStyle(v as WarpStyle), false, 150),
+          this.num('Bend', () => wt.bend, (v) => wt.setStyle(curved() ? wt.style : 'arc', Math.max(-100, Math.min(100, v))), { min: -100, max: 100, suffix: '%', title: 'How far the style bends (negative bends the other way)', reset: 50, width: 96 }),
+          this.select('Direction', [['h', 'Horizontal'], ['v', 'Vertical']], () => (wt.vertical ? 'v' : 'h'), (v) => wt.setStyle(curved() ? wt.style : 'arc', wt.bend, v === 'v'), false, 165),
+          h('button', { class: 'btn small cb-btn', title: 'Back to a flat grid', onclick: () => wt.reset() }, 'Reset'),
+          h('button', { class: 'btn small cb-btn', title: 'Apply the warp (Enter)', disabled: !wt.pending(), onclick: () => wt.applyWarp() }, 'Apply'),
+          h('button', { class: 'btn small cb-btn', title: 'Throw the warp away (Esc)', disabled: !wt.pending(), onclick: () => wt.cancel() }, 'Cancel'),
         ]);
       }
       default: return [];

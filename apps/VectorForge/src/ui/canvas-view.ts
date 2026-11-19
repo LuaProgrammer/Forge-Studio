@@ -11,7 +11,6 @@ import { h } from './dom';
 import { onPrefs, PREFS } from './prefs';
 import { contextMenu } from './ctxmenu';
 import { UNITS } from '../core/units';
-import { drawPerspectiveGrid } from '../core/tools/perspective';
 
 /** Ruler thickness (0 while rulers are hidden: View › Rulers). */
 let RULER = 18;
@@ -331,8 +330,6 @@ export class CanvasView {
       ctx.stroke(); ctx.setLineDash([]);
     }
 
-    // The perspective grid stays on the canvas when it's shown (View › Perspective Grid), whatever the tool.
-    if (d.perspective?.visible && ed.tool?.id !== 'perspective') drawPerspectiveGrid(ed, ctx, d.perspective, false);
     ed.tool?.overlay?.(ctx);
 
     // Snap guides & distances

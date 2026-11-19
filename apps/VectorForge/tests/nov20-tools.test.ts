@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// New tools and features: liquify brushes, path eraser, mesh gradients, the perspective grid, text along a path,
+// New tools and features: liquify brushes, path eraser, mesh gradients, the envelope warp, text along a path,
 // Select Same, corner clicks, swatch matching and the keymap.
 import { describe, expect, it } from 'vitest';
 import { Store } from '../src/core/model/store';
@@ -8,7 +8,7 @@ import type { MeshPaint, PathData, TextNode } from '../src/core/model/types';
 import { dabsAlong, liquifyPath, type LiquifyParams } from '../src/core/tools/liquify';
 import { erasePath, subCubic } from '../src/core/tools/path-eraser';
 import { addMeshLines, createMesh, invBilinear, locate, meshColorAt, moveMeshPoint, rasterMesh, removeMeshLines } from '../src/core/paint/mesh';
-import { defaultGrid, homography, invert3, planeMap } from '../src/core/tools/perspective';
+import { flatGrid, patchInverse, patchPoint, styleGrid, warpPathData } from '../src/core/tools/envelope-warp';
 import { textPathLayout } from '../src/core/geometry/textpath';
 import { putOnPath, removeFromPath, textAndPath } from '../src/core/textonpath';
 import { sameAs } from '../src/ui/selectsame';
@@ -111,23 +111,35 @@ describe('mesh gradients', () => {
   });
 });
 
-describe('perspective grid', () => {
-  it('homographies map their four points and invert', () => {
-    const src = [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }, { x: 0, y: 1 }], dst = [{ x: 10, y: 10 }, { x: 50, y: 20 }, { x: 60, y: 70 }, { x: 5, y: 40 }];
-    const H = homography(src, dst), Hi = invert3(H);
-    const map = (m: number[], x: number, y: number) => { const w = m[6] * x + m[7] * y + m[8]; return { x: (m[0] * x + m[1] * y + m[2]) / w, y: (m[3] * x + m[4] * y + m[5]) / w }; };
-    expect(map(H, 1, 1).x).toBeCloseTo(60); expect(map(H, 1, 1).y).toBeCloseTo(70);
-    const q = map(Hi, 50, 20); expect(q.x).toBeCloseTo(1); expect(q.y).toBeCloseTo(0);
+describe('envelope warp', () => {
+  const box = { x: 10, y: 20, w: 200, h: 100 };
+  it('a flat grid maps the box onto itself', () => {
+    const g = flatGrid(box);
+    const p = patchPoint(g, 0.25, 0.6);
+    expect(p.x).toBeCloseTo(60); expect(p.y).toBeCloseTo(80);
+    const d = warpPathData(line(10, 20, 210, 120), box, g);
+    const last = d[0].nodes[d[0].nodes.length - 1];
+    expect(last.x).toBeCloseTo(210); expect(last.y).toBeCloseTo(120);
   });
-  it('the walls start at the corner and shrink toward their vanishing points', () => {
-    const g = defaultGrid(1000, 1000), L = planeMap(g, 'left'), R = planeMap(g, 'right');
-    const c = L.to(0, 0);
-    expect(c.x).toBeCloseTo(g.originX); expect(c.y).toBeCloseTo(g.ground);
-    expect(L.to(0, g.height).y).toBeCloseTo(g.ground - g.height);
-    expect(L.to(400, 0).x).toBeLessThan(g.originX); expect(R.to(400, 0).x).toBeGreaterThan(g.originX);
-    // Farther away, the same height looks smaller.
-    expect(R.to(800, 100).y - R.to(800, 0).y).toBeGreaterThan(-100);
-    const back = R.from(R.to(123, 45)); expect(back.x).toBeCloseTo(123, 3); expect(back.y).toBeCloseTo(45, 3);
+  it('arc bends the middle up and keeps the corners', () => {
+    const g = styleGrid(box, 'arc', 50);
+    expect(patchPoint(g, 0, 0).y).toBeCloseTo(20); expect(patchPoint(g, 1, 1).y).toBeCloseTo(120);
+    expect(patchPoint(g, 0.5, 0).y).toBeLessThan(20);
+    // A straight line across the top becomes a curve that rises in the middle.
+    const d = warpPathData(line(10, 20, 210, 20), box, g);
+    expect(d[0].nodes.length).toBeGreaterThan(2);
+    expect(Math.min(...d[0].nodes.map((a) => a.y))).toBeLessThan(20);
+  });
+  it('vertical styles bend sideways instead', () => {
+    const g = styleGrid(box, 'arc', 50, true);
+    expect(patchPoint(g, 0, 0.5).x).toBeLessThan(10);
+    expect(patchPoint(g, 0.5, 0).y).toBeCloseTo(20);
+  });
+  it('finds the patch coordinates of a page point', () => {
+    const g = styleGrid(box, 'bulge', 40), uv = { x: 0.3, y: 0.7 }, p = patchPoint(g, uv.x, uv.y);
+    const q = patchInverse(g, box, p)!;
+    expect(q.x).toBeCloseTo(0.3, 3); expect(q.y).toBeCloseTo(0.7, 3);
+    expect(patchInverse(g, box, { x: -500, y: -500 })).toBeNull();
   });
 });
 

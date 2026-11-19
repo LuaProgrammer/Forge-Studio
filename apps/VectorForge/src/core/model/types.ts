@@ -245,27 +245,9 @@ export interface VDocument {
   swatches?: Swatch[];
   /** Inkscape's symbols: masters kept outside the layer tree (parent null, not in `root`); placed as clones. */
   symbols?: { id: string; name: string; key?: string }[];
-  /** The perspective grid (Perspective Grid tool). */
-  perspective?: PerspectiveGrid;
 }
 
 export interface Swatch { id: string; name: string; paint: Paint }
-
-export type PerspectivePlane = 'left' | 'floor' | 'right';
-/** Illustrator's two-point perspective grid (Perspective Grid tool), in document units. */
-export interface PerspectiveGrid {
-  /** Shown on the canvas also when another tool is active (View › Perspective Grid). */
-  visible: boolean;
-  horizon: number;
-  /** Vanishing points' x (on the horizon). */
-  left: number; right: number;
-  /** The corner where the walls meet: its x and the ground's y. */
-  originX: number; ground: number;
-  /** The walls' height at the corner, the grid cell and how far the planes run. */
-  height: number; cell: number; extent: number;
-  /** The plane drawing goes onto. */
-  plane: PerspectivePlane;
-}
 
 export const isContainer = (n: VNode | undefined): n is ContainerNode =>
   !!n && (n.type === 'layer' || n.type === 'group' || n.type === 'boolean' || n.type === 'radial');

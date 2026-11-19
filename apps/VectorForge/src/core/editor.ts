@@ -20,7 +20,7 @@ export type ToolId =
   | 'bucket' | 'tweak' | 'spray' | 'calligraphy'
   | 'gradient' | 'eyedropper' | 'measure'
   | 'hand' | 'zoom' | 'artboard'
-  | 'warp' | 'twirl' | 'pucker' | 'bloat' | 'wrinkle' | 'mesh' | 'perspective' | 'pathEraser';
+  | 'warp' | 'twirl' | 'pucker' | 'bloat' | 'wrinkle' | 'mesh' | 'envelope' | 'pathEraser';
 
 /** Options shown in the control bar for the drawing/editing tools. */
 export interface ToolOptions {

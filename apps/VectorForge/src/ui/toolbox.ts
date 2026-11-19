@@ -49,7 +49,7 @@ export const TOOL_META: Record<ToolId, ToolMeta> = {
   measure: { id: 'measure', name: 'Measure', icon: 'measure' },
   hand: { id: 'hand', name: 'Hand', icon: 'hand' },
   mesh: { id: 'mesh', name: 'Mesh', icon: 'mesh' },
-  perspective: { id: 'perspective', name: 'Perspective Grid', icon: 'perspective' },
+  envelope: { id: 'envelope', name: 'Envelope Warp', icon: 'envelope' },
   warp: { id: 'warp', name: 'Warp', icon: 'warp' },
   twirl: { id: 'twirl', name: 'Twirl', icon: 'twirl' },
   pucker: { id: 'pucker', name: 'Pucker', icon: 'pucker' },
@@ -65,7 +65,7 @@ export const TOOL_GROUPS: ToolId[][] = [
   ['select'], ['direct', 'lasso'],
   ['pen', 'curvature'], ['pencil', 'calligraphy'],
   ['line', 'arc', 'spiral'], ['rect', 'roundrect', 'ellipse', 'polygon', 'star'], ['text'],
-  ['eraser', 'pathEraser', 'scissors', 'knife'], ['warp', 'twirl', 'pucker', 'bloat', 'wrinkle'], ['perspective'],
+  ['eraser', 'pathEraser', 'scissors', 'knife'], ['warp', 'twirl', 'pucker', 'bloat', 'wrinkle'], ['envelope'],
   ['tweak', 'spray'], ['builder'], ['gradient', 'mesh', 'bucket'], ['eyedropper', 'measure'], ['artboard'], ['hand', 'zoom'],
 ];
 

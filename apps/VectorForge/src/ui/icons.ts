@@ -251,8 +251,8 @@ export const ICONS = {
   textPath: P_('M2.2 20.5C5 11 12 6.5 21.8 6.8l-.1 2C13 8.6 7.4 12.5 4.2 21Z', SOFT) + P_(rotRect(5.6, 13.8, -62, -2.2, -6, 4.4, 5.2) + rotRect(10.6, 8.6, -35, -2.2, -6, 4.4, 5.2) + rotRect(17, 6, -8, -2.2, -6, 4.4, 5.2)),
   // Mesh gradient: a soft patch with curved mesh lines and two mesh points.
   mesh: P_(rr(2.5, 2.5, 19, 19, 3), SOFT) + P_(band(cubicPts(2.8, 10.2, 8.4, 7.8, 15, 11.8, 21.2, 9.8), 1.3) + band(cubicPts(9.4, 2.8, 7.4, 8.6, 11.4, 15.2, 9.4, 21.2), 1.3) + band(cubicPts(2.8, 15.6, 8.8, 13.6, 15, 16.8, 21.2, 15), 1.3) + band(cubicPts(15.2, 2.8, 16.8, 8.8, 13.4, 15, 15.2, 21.2), 1.3) + ci(9.3, 9.9, 2) + ci(15.3, 10.6, 2)),
-  // Perspective grid: two walls going back to their vanishing points, the near one solid.
-  perspective: P_(pg(11.5, 7, 2, 4, 2, 20, 11.5, 17), SOFT) + P_(pg(12.5, 7, 22, 3, 22, 21, 12.5, 17) + pg(14.6, 8.9, 19.8, 6.9, 19.8, 9.6, 14.6, 10.8) + pg(14.6, 13.2, 19.8, 14.4, 19.8, 17.1, 14.6, 15.1), EO) + P_(rr(1, 11.3, 22, 1.4, 0.7), FAINT),
+  // Envelope warp: a sheet bent like a flag (soft) with its warped top and bottom edges and the four corner points.
+  envelope: P_('M3 7C8 2 16 12 21 7V17C16 22 8 12 3 17Z', SOFT) + P_(band(cubicPts(3, 7, 8, 2, 16, 12, 21, 7), 1.4) + band(cubicPts(3, 17, 8, 12, 16, 22, 21, 17), 1.4) + ci(3, 7, 2) + ci(21, 7, 2) + ci(3, 17, 2) + ci(21, 17, 2)),
   // Liquify tools: the shape being reshaped (soft) and the brush (solid).
   warp: P_('M2.5 15.5c3-4 5.5-1 8.5-3.5s5.5-6 10.5-4v9.5c-4.5 3-8 0-11 1.8S5 21 2.5 20Z', SOFT) + P_(ci(14.5, 8, 5) + ci(14.5, 8, 3.3), EO) + P_('M5 4.5h5.5l-1.6-1.6 1.1-1.1 3.5 3.5-3.5 3.5-1.1-1.1 1.6-1.6H5Z'),
   twirl: P_(ci(12, 12, 9.8), FAINT) + P_(band(spiralPts(12, 12, 0.6, 8.6, 2.1), 2)),

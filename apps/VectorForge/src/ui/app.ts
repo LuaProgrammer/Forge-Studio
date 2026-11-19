@@ -49,7 +49,7 @@ import { applyWorld, EraserTool, KnifeTool, LassoTool, ScissorsTool } from '../c
 import { LiquifyTool, type LiquifyKind } from '../core/tools/liquify';
 import { MeshTool } from '../core/tools/mesh-tool';
 import { PathEraserTool } from '../core/tools/path-eraser';
-import { defaultGrid, PerspectiveTool } from '../core/tools/perspective';
+import { EnvelopeWarpTool } from '../core/tools/envelope-warp';
 const LIQUIFY_KINDS: LiquifyKind[] = ['warp', 'twirl', 'pucker', 'bloat', 'wrinkle'];
 import { EyedropperTool, GradientTool, HandTool, MeasureTool, ZoomTool } from '../core/tools/util-tools';
 import { setCornerRadius } from '../core/tools/corner-widgets';
@@ -181,7 +181,7 @@ export class App {
       new ShapeBuilderTool(ed),
       new PaintBucketTool(ed), new TweakTool(ed), new SprayTool(ed), new CalligraphyTool(ed),
       new GradientTool(ed), new EyedropperTool(ed), new MeasureTool(ed), new HandTool(ed), new ZoomTool(ed), new ArtboardTool(ed),
-      new MeshTool(ed), new PerspectiveTool(ed), new PathEraserTool(ed),
+      new MeshTool(ed), new EnvelopeWarpTool(ed), new PathEraserTool(ed),
       ...LIQUIFY_KINDS.map((k) => new LiquifyTool(ed, k)),
     ]) ed.register(t);
     this.canvas = new CanvasView(ed);
@@ -384,7 +384,6 @@ export class App {
       A('view.zoomPage', 'Zoom Page / Fit Artboard', 'View', () => this.canvas.fitArtboard()),
       A('view.outline', 'Outline View', 'View', () => { ed.outlineMode = !ed.outlineMode; ed.requestRender(); this.docs.label(); }),
       A('view.pixelGrid', 'Pixel Grid', 'View', () => { ed.showPixelGrid = !ed.showPixelGrid; ed.requestRender(); }),
-      A('view.perspective', 'Perspective Grid', 'View', () => { const d = s.doc; d.perspective = { ...(d.perspective ?? defaultGrid(d.width, d.height)), visible: !d.perspective?.visible }; s.emit('change'); s.commit(d.perspective.visible ? 'Show perspective grid' : 'Hide perspective grid'); ed.requestRender(); }),
       A('view.showGrid', 'Grid', 'View', () => { const d = s.doc; d.grid = { type: 'rect', spacing: 10, ...(d.grid ?? {}), show: !(d.grid?.show) }; s.emit('change'); ed.requestRender(); }),
       A('view.isoGrid', 'Isometric Grid', 'View', () => { const d = s.doc; const iso = d.grid?.type !== 'iso'; d.grid = { spacing: 10, ...(d.grid ?? {}), type: iso ? 'iso' : 'rect', show: true }; s.emit('change'); ed.requestRender(); }),
       A('view.rulers', 'Rulers', 'View', () => { setPrefs({ rulers: PREFS.rulers === false }); setRulersVisible(PREFS.rulers !== false); ed.requestRender(); }),
@@ -419,7 +418,7 @@ export class App {
       'file.new': 'newDoc', 'file.open': 'folder', 'file.save': 'download', 'file.import': 'image', 'file.export': 'exportI', 'view.palette': 'search', 'edit.find': 'find', 'object.arrange': 'arrange', 'object.toSymbol': 'symbols', 'edit.clone': 'clone', 'edit.unlinkClone': 'unlink', 'edit.selectOriginal': 'select', 'file.snapshots': 'duplicate', 'file.takeSnapshot': 'duplicate', 'help.start': 'home', 'file.exportPNG': 'exportI', 'file.exportSVG': 'exportI', 'file.docProps': 'docSetup', 'file.prefs': 'settings',
       'edit.copy': 'copy', 'edit.cut': 'cut', 'edit.paste': 'paste', 'edit.pasteInPlace': 'paste', 'object.ungroup': 'ungroup',
       'view.zoomSelection': 'zoomSel', 'view.zoomDrawing': 'zoomDrawing', 'view.zoomPage': 'zoomPage', 'view.zoomOut': 'zoomT',
-      'panel.fillStroke': 'color', 'panel.layers': 'layers', 'panel.align': 'align', 'panel.transform': 'transform', 'panel.swatches': 'swatches', 'panel.pathfinder': 'pathfinder', 'panel.stroke': 'stroke', 'panel.gradient': 'gradient', 'panel.symbols': 'symbols', 'panel.effects': 'pathEffects', 'path.textOnPath': 'textPath', 'path.removeFromPath': 'textPath', 'panel.textPath': 'textPath', 'select.sameDialog': 'select', 'view.perspective': 'perspective', 'file.saveAs': 'download', 'file.download': 'download', 'file.close': 'close',
+      'panel.fillStroke': 'color', 'panel.layers': 'layers', 'panel.align': 'align', 'panel.transform': 'transform', 'panel.swatches': 'swatches', 'panel.pathfinder': 'pathfinder', 'panel.stroke': 'stroke', 'panel.gradient': 'gradient', 'panel.symbols': 'symbols', 'panel.effects': 'pathEffects', 'path.textOnPath': 'textPath', 'path.removeFromPath': 'textPath', 'panel.textPath': 'textPath', 'select.sameDialog': 'select', 'file.saveAs': 'download', 'file.download': 'download', 'file.close': 'close',
       'edit.undo': 'undo', 'edit.redo': 'redo', 'edit.duplicate': 'duplicate', 'object.saveToLibrary': 'library', 'edit.delete': 'trash', 'object.group': 'group', 'object.lock': 'lock', 'object.hide': 'eyeOff',
       'object.flipH': 'flipH', 'object.flipV': 'flipV', 'object.radial': 'radial', 'object.newLayer': 'newLayer',
       'object.clipSet': 'clipMask', 'object.maskSet': 'clipMask', 'edit.repeatTransform': 'duplicate',
@@ -448,7 +447,7 @@ export class App {
         'path.simplify', 'path.reverse', 'path.expandCorners', null, 'path.textOnPath', 'path.removeFromPath', null, 'tool.builder']],
       ['Select', ['select.all', 'select.allLayers', 'select.none', 'select.invert', null, 'select.next', 'select.prev', null, { label: 'Same', sub: ['select.sameDialog', null, 'select.sameFillStroke', 'select.sameFill', 'select.sameStroke', 'select.sameStrokeStyle', 'select.sameType'] }]],
       ['View', ['view.zoomIn', 'view.zoomOut', 'view.zoom100', 'view.zoomSelection', 'view.zoomDrawing', 'view.zoomPage', null,
-        chk('view.outline', () => ed.outlineMode), chk('view.rulers', () => PREFS.rulers !== false), chk('view.showGrid', () => !!this.store.doc.grid?.show), chk('view.isoGrid', () => this.store.doc.grid?.type === 'iso'), chk('view.pixelGrid', () => ed.showPixelGrid), chk('view.guides', () => sn.guides), chk('view.perspective', () => !!this.store.doc.perspective?.visible), null,
+        chk('view.outline', () => ed.outlineMode), chk('view.rulers', () => PREFS.rulers !== false), chk('view.showGrid', () => !!this.store.doc.grid?.show), chk('view.isoGrid', () => this.store.doc.grid?.type === 'iso'), chk('view.pixelGrid', () => ed.showPixelGrid), chk('view.guides', () => sn.guides), null,
         chk('view.snapping', () => sn.enabled), chk('view.smartGuides', () => sn.smart), chk('view.pointSnap', () => sn.point), chk('view.grid', () => sn.grid), chk('view.pixelSnap', () => sn.pixel)]],
       ['Extensions', [{ label: 'Offsets', sub: ['ext.dynamicOffset', 'ext.linkedOffset'] }, { label: 'Pixelate', sub: ['effect.colorHalftone'] }, null, 'ext.traceBitmap', null, { label: 'Generate from Path', sub: ['ext.fillBetween'] }, { label: 'Roblox', sub: ['ext.nineSlice', 'ext.radial'] }]],
       ['Window', [
