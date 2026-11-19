@@ -259,7 +259,7 @@ export class EnvelopeWarpTool implements Tool {
     if (!this.grid) return null;
     // Corners first, then edge handles, then inner points.
     const order = [0, 3, 12, 15, 1, 2, 4, 7, 8, 11, 13, 14, 5, 6, 9, 10];
-    for (const k of order) { const q = this.ed.viewport.toScreen(this.grid[k]); if (Math.hypot(q.x - screen.x, q.y - screen.y) <= 7) return k; }
+    for (const k of order) { const q = this.ed.viewport.toScreen(this.grid[k]); if (Math.hypot(q.x - screen.x, q.y - screen.y) <= 7 * this.ed.cues.handleSize) return k; }
     return null;
   }
 
@@ -316,7 +316,7 @@ export class EnvelopeWarpTool implements Tool {
 
   overlay(ctx: CanvasRenderingContext2D) {
     const g = this.grid; if (!g) return;
-    const ed = this.ed, k = ed.dpr, S = (p: Vec) => { const q = ed.viewport.toScreen(p); return [q.x * k, q.y * k] as const; };
+    const ed = this.ed, k = ed.dpr, hs = ed.cues.handleSize, S = (p: Vec) => { const q = ed.viewport.toScreen(p); return [q.x * k, q.y * k] as const; };
     ctx.save();
     // The patch's lines at thirds.
     ctx.strokeStyle = COLORS.accent; ctx.lineWidth = k; ctx.globalAlpha = 0.85;
@@ -334,7 +334,7 @@ export class EnvelopeWarpTool implements Tool {
     for (let i = 0; i < 16; i++) {
       const [x, y] = S(g[i]), hot = i === this.hot || (this.drag?.kind === 'point' && this.drag.k === i);
       ctx.beginPath();
-      if (isCorner(i)) { const r = 4 * k; ctx.rect(x - r, y - r, r * 2, r * 2); } else ctx.arc(x, y, (isInner(i) ? 3 : 3.5) * k, 0, Math.PI * 2);
+      if (isCorner(i)) { const r = 4 * k * hs; ctx.rect(x - r, y - r, r * 2, r * 2); } else ctx.arc(x, y, (isInner(i) ? 3 : 3.5) * k * hs, 0, Math.PI * 2);
       ctx.fillStyle = hot ? COLORS.accent : isInner(i) ? 'rgba(255,255,255,.7)' : '#ffffff';
       ctx.fill(); ctx.strokeStyle = COLORS.accent; ctx.lineWidth = k; ctx.stroke();
     }
