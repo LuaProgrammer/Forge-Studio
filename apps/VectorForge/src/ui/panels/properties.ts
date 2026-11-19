@@ -6,7 +6,8 @@ import { cornerName, keepCornerInDoc, rectCorner } from '../../core/geometry/cor
 import { cornerChoices, cornerIcon, customCornerDialog } from '../cornerdialog';
 import { contextMenu } from '../ctxmenu';
 import { colorHost, editorPaintHost } from '../components/painthost';
-import { fontButton } from '../fontpicker';
+import { fontField } from '../fontpicker';
+import { RichText } from '../components/richtext';
 import { h, svgIcon } from '../dom';
 import { ICONS, type IconName } from '../icons';
 import { activeStyle, getOpacity, Panel, setOpacity, setStyle, strokeAlignSeg } from '../widgets';
@@ -118,23 +119,35 @@ export class PropertiesPanel extends Panel {
     const s = this.ed.store;
     const get = () => s.get<TextNode>(n.id)!;
     const set = (p: Partial<TextNode>, f: boolean) => { s.update(n.id, p as Partial<VNode>); if (f) this.commit('Text'); };
-    const ta = h('textarea', { class: 'text-content', rows: 2 });
-    ta.value = n.text;
-    ta.addEventListener('input', () => set({ text: ta.value }, false));
-    ta.addEventListener('change', () => set({ text: ta.value }, true));
-    ta.addEventListener('keydown', (e) => e.stopPropagation());
-    this.bindings.push({ el: ta, get: () => get().text });
-    const fam = fontButton(() => get().fontFamily, (f) => set({ fontFamily: `"${f}", sans-serif` }, true));
+    // Rich text box (SurfacePaint's): select letters to give them their own color, bold, italic or underline.
+    const rich = new RichText({
+      cls: 'text-content',
+      get: () => ({ text: get().text, runs: get().runs }),
+      set: (v, f) => set({ text: v.text, runs: v.runs }, f),
+      base: () => ({ bold: get().fontWeight >= 600, italic: get().fontStyle === 'italic' }),
+      setWhole: (k, v) => set(k === 'bold' ? { fontWeight: v ? Math.max(700, get().fontWeight) : 400 } : { fontStyle: v ? 'italic' : 'normal' }, false),
+      placeholder: 'Type here',
+    });
+    this.bindings.push({ el: rich.el as unknown as HTMLInputElement, get: () => '', sync: () => { if (document.activeElement !== rich.el) rich.refresh(); } });
+    // The color box colors the selected letters; with none selected it is the whole text's fill.
+    const fillColor = () => { const f = get().style.fill; return f.type === 'solid' ? { color: f.color, alpha: f.alpha } : { color: '#000000', alpha: 1 }; };
+    const colorEl = this.color(colorHost('Text color', () => { const c = rich.colorNow(); return c ? { color: c, alpha: 1 } : fillColor(); }, (c, a, f) => {
+      if (rich.applyColor(c, f)) return;
+      set({ style: { ...get().style, fill: { type: 'solid', color: c, alpha: a } } } as Partial<TextNode>, false);
+      rich.clearColors();
+      if (f) this.commit('Text color');
+    }, { ed: this.ed }), { noOpacity: false, cls: 'rt-color' });
+    rich.onSel(() => this.refresh());
+    const fam = fontField(() => get().fontFamily, (f) => set({ fontFamily: `"${f}", sans-serif` }, true));
+    this.bindings.push({ el: fam.dropdown.select, get: () => '', sync: fam.sync });
     this.sub('Character',
-      ta,
-      h('div', { class: 'field wide' }, h('label', {}, 'Font'), fam),
+      rich.el,
+      h('div', { class: 'row rt-tools' }, ...rich.tools, colorEl, h('span', { class: 'rt-sep' }),
+        ...(['start', 'middle', 'end'] as const).map((a) => this.iconBtn(a === 'start' ? 'alignL' : a === 'middle' ? 'alignHC' : 'alignR', `Align ${a}`, () => { set({ align: a }, true); this.schedule(); }, n.align === a))),
+      h('div', { class: 'field wide' }, h('label', {}, 'Font'), fam.el),
       this.row(this.num('Size', () => get().fontSize, (v, f) => set({ fontSize: Math.max(1, v) }, f), { min: 1, suffix: 'px', reset: TEXT_DEFAULTS.fontSize }),
-        this.select('', [['300', 'Light'], ['400', 'Regular'], ['500', 'Medium'], ['600', 'Semibold'], ['700', 'Bold'], ['800', 'Extra Bold'], ['900', 'Black']], () => String(get().fontWeight) as '400', (v) => set({ fontWeight: +v }, true), false)),
+        this.select('', [['100', 'Thin'], ['200', 'Extra Light'], ['300', 'Light'], ['400', 'Regular'], ['500', 'Medium'], ['600', 'Semibold'], ['700', 'Bold'], ['800', 'Extra Bold'], ['900', 'Black']], () => String(get().fontWeight) as '400', (v) => { set({ fontWeight: +v }, true); rich.refresh(); }, false)),
       this.row(this.num('↕', () => get().lineHeight, (v, f) => set({ lineHeight: v }, f), { step: 0.05, title: 'Line height', reset: TEXT_DEFAULTS.lineHeight }), this.num('↔', () => get().letterSpacing, (v, f) => set({ letterSpacing: v }, f), { step: 0.5, title: 'Tracking' })),
-      this.row(
-        ...(['start', 'middle', 'end'] as const).map((a) => this.iconBtn(a === 'start' ? 'alignL' : a === 'middle' ? 'alignHC' : 'alignR', `Align ${a}`, () => { set({ align: a }, true); this.schedule(); }, n.align === a)),
-        this.check('Italic', () => get().fontStyle === 'italic', (v) => set({ fontStyle: v ? 'italic' : 'normal' }, true)),
-      ),
     );
   }
 

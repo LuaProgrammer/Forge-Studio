@@ -2,7 +2,8 @@ import { invert, multiply, transformRect, transformToMatrix, type Mat } from '..
 import type { Store } from '../model/store';
 import type { BlendMode, TextNode, VNode } from '../model/types';
 import { markerD, markerSpots } from '../geometry/markers';
-import { cloneDepth, fontString, geomKey, leafWorldBounds, localBounds, nodeGeometry, radialInstances, textLayout, worldBounds } from '../geometry/compute';
+import { cloneDepth, fontString, geomKey, leafWorldBounds, localBounds, nodeGeometry, pieceWidth, radialInstances, textLayout, worldBounds } from '../geometry/compute';
+import { hasRuns, pieceFont, styledLines } from '../geometry/richtext';
 import { textPathLayout } from '../geometry/textpath';
 import { drawHalftone } from '../paint/halftone';
 import { toPath2D, tracePath } from '../geometry/path';
@@ -335,6 +336,24 @@ export class Renderer {
     const fill = opts.outlineMode ? '#c9d1e0' : paintStyle(ctx, n.style.fill, env);
     const stroke = opts.outlineMode ? null : paintStyle(ctx, n.style.stroke, env);
     const a0 = ctx.globalAlpha, fa = opts.outlineMode ? 1 : paintOpacity(n.style.fill), sa = opts.outlineMode ? 1 : paintOpacity(n.style.stroke);
+    if (hasRuns(n)) {
+      // Rich text: piece by piece from the line's left end; a piece's color replaces the fill, underlines after.
+      ctx.textAlign = 'left';
+      styledLines(n).forEach((pieces, i) => {
+        const y = textBaseline(n, i), w = layout.widths[i];
+        let x = n.align === 'middle' ? ax - w / 2 : n.align === 'end' ? ax - w : 0;
+        for (const p of pieces) {
+          ctx.font = pieceFont(n, p.cs);
+          const pw = pieceWidth(n, p), pf = opts.outlineMode ? fill : p.cs.color ?? fill;
+          if (pf) { ctx.fillStyle = pf; ctx.globalAlpha = a0 * (p.cs.color && !opts.outlineMode ? 1 : fa); ctx.fillText(p.text, x, y); }
+          if (stroke && n.style.strokeWidth > 0) { ctx.strokeStyle = stroke; ctx.globalAlpha = a0 * sa; ctx.lineWidth = n.style.strokeWidth; ctx.lineJoin = n.style.lineJoin; ctx.strokeText(p.text, x, y); }
+          if (p.cs.under && pf) { ctx.fillStyle = pf; ctx.globalAlpha = a0 * (p.cs.color ? 1 : fa); ctx.fillRect(x, y + n.fontSize * 0.1, pw - n.letterSpacing, Math.max(0.5, n.fontSize * 0.06)); }
+          ctx.globalAlpha = a0;
+          x += pw;
+        }
+      });
+      return;
+    }
     layout.lines.forEach((line, i) => {
       const y = textBaseline(n, i);
       if (fill) { ctx.fillStyle = fill; ctx.globalAlpha = a0 * fa; ctx.fillText(line, ax, y); }

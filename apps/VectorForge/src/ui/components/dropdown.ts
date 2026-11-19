@@ -8,7 +8,7 @@ import { h, svgIcon } from '../dom';
 import { ICONS, type IconName } from '../icons';
 import { openList, currentList, type ListItem, type ListPop } from './listpop';
 
-export interface DropOption { value: string; label: string; icon?: IconName; note?: string; disabled?: boolean; group?: string }
+export interface DropOption { value: string; label: string; icon?: IconName; note?: string; disabled?: boolean; group?: string; /** CSS font family the list draws this option in (the box stays in the UI font). */ font?: string }
 
 export interface DropdownOptions {
   options?: DropOption[];
@@ -24,6 +24,9 @@ export interface DropdownOptions {
   editable?: boolean;
   /** Wrap an existing <select> instead of making one. */
   adopt?: HTMLSelectElement;
+  /** Class and minimum width of the open list (e.g. a taller list for fonts). */
+  listCls?: string;
+  listWidth?: number;
 }
 
 const NS = '__dd';
@@ -35,9 +38,12 @@ export class Dropdown {
   readonly input: HTMLInputElement;
   private pop: ListPop | null = null;
   private typed = false;
+  private listCls?: string;
+  private listWidth?: number;
 
   constructor(o: DropdownOptions = {}) {
     const sel = o.adopt ?? h('select', { title: o.title ?? '' });
+    this.listCls = o.listCls; this.listWidth = o.listWidth;
     this.select = sel;
     if (!o.adopt && o.options) this.setOptions(o.options);
     if (o.value !== undefined) sel.value = o.value;
@@ -81,12 +87,12 @@ export class Dropdown {
     }
     return out;
   }
-  private item(op: HTMLOptionElement): ListItem { return { value: op.value, label: op.textContent ?? '', disabled: op.disabled, icon: (op.dataset.icon as IconName) || undefined, note: op.dataset.note }; }
+  private item(op: HTMLOptionElement): ListItem { return { value: op.value, label: op.textContent ?? '', disabled: op.disabled, icon: (op.dataset.icon as IconName) || undefined, note: op.dataset.note, font: op.dataset.font }; }
   private labelOf(v: string) { return Array.from(this.select.options).find((x) => x.value === v)?.textContent ?? ''; }
 
   private open(filtered: boolean) {
     this.close();
-    this.pop = openList(this.el, this.items(), { selected: this.select.value, keys: false, pick: (v) => { this.typed = false; this.choose(v); this.input.select(); }, onClose: () => { this.pop = null; this.el.classList.remove('open'); } });
+    this.pop = openList(this.el, this.items(), { selected: this.select.value, keys: false, cls: this.listCls, minWidth: this.listWidth, pick: (v) => { this.typed = false; this.choose(v); this.input.select(); }, onClose: () => { this.pop = null; this.el.classList.remove('open'); } });
     this.el.classList.add('open');
     if (filtered) this.pop.filter(this.typedText());
   }
@@ -165,6 +171,7 @@ export class Dropdown {
       if (op.disabled) o.disabled = true;
       if (op.icon) o.dataset.icon = op.icon;
       if (op.note) o.dataset.note = op.note;
+      if (op.font) o.dataset.font = op.font;
       if (op.group) { let g = groups.get(op.group); if (!g) { g = h('optgroup', { label: op.group }); groups.set(op.group, g); els.push(g); } g.append(o); }
       else els.push(o);
     }

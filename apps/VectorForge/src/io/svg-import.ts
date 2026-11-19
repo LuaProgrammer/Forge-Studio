@@ -5,6 +5,7 @@ import type { BlendMode, GradientStop, LayerNode, Paint, PathData, Style, TextNo
 import { parsePathData } from '../core/geometry/svgpath';
 import { anchor, ellipsePath, pathBounds, rectPath, transformPath } from '../core/geometry/path';
 import { textLayout } from '../core/geometry/compute';
+import { runsOrNone, type CharStyle } from '../core/geometry/richtext';
 import { parseColor } from '../core/renderer/paint';
 import { centerPivot } from '../core/commands';
 
@@ -55,7 +56,7 @@ export function parseLength(v: string | null | undefined, ref = 100): number | n
 
 type StyleMap = Record<string, string>;
 const INHERITED = ['fill', 'fill-opacity', 'fill-rule', 'stroke', 'stroke-opacity', 'stroke-width', 'stroke-linecap', 'stroke-linejoin', 'stroke-miterlimit', 'stroke-dasharray', 'font-size', 'font-family', 'font-weight', 'font-style', 'text-anchor', 'letter-spacing', 'line-height', 'color', 'visibility', 'image-rendering'];
-const PROPS = [...INHERITED, 'opacity', 'display', 'mix-blend-mode', 'filter', 'stop-color', 'stop-opacity'];
+const PROPS = [...INHERITED, 'opacity', 'display', 'mix-blend-mode', 'filter', 'stop-color', 'stop-opacity', 'text-decoration'];
 
 function parseStyleAttr(s: string | null): StyleMap {
   const out: StyleMap = {};
@@ -372,7 +373,18 @@ function convertEl(el: Element, ctx: Ctx, parentStyle: StyleMap, isRootLevel: bo
       let x = parseLength(el.getAttribute('x')?.split(/[\s,]+/)[0]) ?? 0;
       let y = parseLength(el.getAttribute('y')?.split(/[\s,]+/)[0]) ?? 0;
       const tspans = Array.from(el.children).filter((c) => c.localName === 'tspan');
+      // Styled pieces inside the lines (our own export, Inkscape's) become rich text runs.
+      const raw: { fill?: string; weight?: string; italic?: string; under?: boolean }[] = [];
+      const walk = (nd: Node, inh: (typeof raw)[number]) => {
+        if (nd.nodeType === 3) { for (const _ of nd.nodeValue ?? '') raw.push(inh); return; }
+        if (!(nd instanceof Element)) return;
+        const o = nd.localName === 'tspan' ? ownStyle(nd, ctx) : {};
+        const deco = o['text-decoration'] ?? o['text-decoration-line'];
+        const next = { ...inh, ...(o['fill'] ? { fill: o['fill'] } : {}), ...(o['font-weight'] ? { weight: o['font-weight'] } : {}), ...(o['font-style'] ? { italic: o['font-style'] } : {}), ...(deco ? { under: /underline/.test(deco) } : {}) };
+        nd.childNodes.forEach((c) => walk(c, next));
+      };
       if (tspans.length && tspans.some((t) => (t.getAttributeNS(SODI, 'role') ?? t.getAttribute('sodipodi:role')) === 'line')) {
+        tspans.forEach((t, i) => { if (i) raw.push({}); t.childNodes.forEach((c) => walk(c, {})); });
         for (const t of tspans) lines.push(t.textContent ?? '');
         const t0 = tspans[0];
         if (el.getAttribute('x') == null && t0.getAttribute('x')) x = parseLength(t0.getAttribute('x')) ?? 0;
@@ -394,6 +406,18 @@ function convertEl(el: Element, ctx: Ctx, parentStyle: StyleMap, isRootLevel: bo
         letterSpacing: parseLength(st['letter-spacing']) ?? 0,
         style: styleFrom(st, ctx, null, { x: 0, y: 0 }),
       }) as TextNode;
+      if (raw.some((r) => r.fill || r.weight || r.italic || r.under) && raw.length === node.text.length) {
+        const baseBold = node.fontWeight >= 600, w = (v: string) => (v === 'bold' || v === 'bolder' ? 700 : v === 'normal' || v === 'lighter' ? 400 : parseInt(v) || 400);
+        node.runs = runsOrNone(raw.map((r): CharStyle => {
+          const c: CharStyle = {};
+          const col = r.fill ? parseColor(r.fill) : null;
+          if (col) c.color = col.color;
+          if (r.weight && (w(r.weight) >= 600) !== baseBold) c.bold = w(r.weight) >= 600;
+          if (r.italic && (r.italic !== 'normal') !== (node.fontStyle === 'italic')) c.italic = r.italic !== 'normal';
+          if (r.under) c.under = true;
+          return c;
+        }));
+      }
       // Our text box origin is its top-left; SVG x/y is the anchor on the first baseline.
       const tmpWidth = Math.max(...node.text.split('\n').map((l) => l.length)) * fontSize * 0.55;
       const ax = node.align === 'middle' ? tmpWidth / 2 : node.align === 'end' ? tmpWidth : 0;

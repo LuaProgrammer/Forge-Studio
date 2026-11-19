@@ -251,7 +251,20 @@ select { appearance: none; height: 22px; border: 1px solid var(--line); border-r
 input[type=text], input[type=search], textarea { background: var(--field); border: 1px solid var(--line); border-radius: var(--r); padding: 2px 6px; outline: none; min-width: 0; height: 22px; }
 textarea { height: auto; }
 input[type=text]:focus, input[type=search]:focus, textarea:focus, select:focus { border-color: var(--accent); }
-textarea.text-content { width: 100%; resize: vertical; min-height: 40px; }
+/* Rich text box (components/richtext.ts): the Character section and the box on the canvas. */
+.rt-edit { min-height: 44px; max-height: 160px; overflow: auto; white-space: pre-wrap; word-break: break-word; padding: 4px 6px; background: var(--field); border: 1px solid var(--line); border-radius: var(--r); line-height: 1.35; outline: none; cursor: text; color: var(--text); }
+.rt-edit:focus { border-color: var(--accent); }
+.rt-edit:empty::before { content: attr(data-placeholder); color: var(--faint); pointer-events: none; }
+.rt-edit ::selection { background: rgba(76,141,255,.45); }
+.rt-edit.text-content { width: 100%; resize: vertical; }
+.rt-edit.text-editor { min-height: 0; max-height: none; overflow: visible; white-space: pre; word-break: normal; padding: 0; width: max-content; min-width: 40px; background: rgba(255,255,255,.92); border-color: var(--accent); border-radius: 0; line-height: normal; }
+.rt-tools { display: flex; align-items: center; gap: 2px; }
+.rt-tools .rt-sep { width: 4px; }
+.rt-tools .rt-color { flex: 1 1 110px; min-width: 0; }
+/* Font field: each face shows only in the open list, never in the box. */
+.font-list { max-width: 340px; }
+.font-list .dd-font { font-size: 14px; overflow: hidden; text-overflow: ellipsis; }
+.font-list .dd-note { color: var(--warn, #e0a040); }
 input[type=color] { flex: none; width: 24px; height: 22px; padding: 0; border: 1px solid var(--line); border-radius: var(--r); background: none; }
 input[type=color]::-webkit-color-swatch-wrapper { padding: 2px; }
 input[type=color]::-webkit-color-swatch { border: 0; }
@@ -809,17 +822,6 @@ body.panel-dragging .dock.top .dock-gap, body.panel-dragging .dock.bottom .dock-
 .pf-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
 .ss-path { text-align: left !important; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Font picker */
-.fp-btn { flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; height: 22px; padding: 0 6px; background: var(--field); border: 1px solid var(--line); border-radius: var(--r); color: var(--text); }
-.fp-name { flex: 1; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
-.fp-pop { position: fixed; z-index: 120; width: 290px; display: flex; flex-direction: column; gap: 4px; padding: 6px; }
-.fp-top { display: flex; gap: 4px; }
-.fp-find { flex: 1; }
-.fp-list { max-height: 330px; overflow: auto; display: flex; flex-direction: column; }
-.fp-it { display: flex; align-items: center; gap: 6px; padding: 4px 6px; border-radius: var(--r); text-align: left; color: var(--text); }
-.fp-it span { flex: 1; min-width: 0; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.fp-it small { color: var(--faint); font-size: 10px; }
-.fp-it:hover { background: var(--hover); }
-.fp-it.on { background: var(--accent-soft); }
 .cc { display: flex; flex-direction: column; gap: 6px; width: 420px; min-height: 0; }
 .cc-list { flex: 1; min-height: 200px; max-height: 52vh; overflow: auto; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--r); background: var(--field); padding: 4px; }
 .modal.sized .cc-list { max-height: none; }

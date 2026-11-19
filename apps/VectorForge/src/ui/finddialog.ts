@@ -1,5 +1,6 @@
 // Edit › Find / Replace… (Inkscape, Ctrl+F): search names, text, IDs, colors and fonts; in the whole document, the
 // current layer or the selection; Find selects every match, Replace changes them (one undo step).
+import { remapRuns } from '../core/geometry/richtext';
 import { paintColors } from '../core/renderer/paint';
 import type { Editor } from '../core/editor';
 import type { Paint, VNode } from '../core/model/types';
@@ -63,7 +64,7 @@ export function findDialog(ed: Editor) {
       const node = s.get(id)!;
       const patch: Record<string, unknown> = {};
       if (st.fields.has('name') && matches(node.name)) patch.name = swap(node.name);
-      if (node.type === 'text' && st.fields.has('text') && matches(node.text)) patch.text = swap(node.text);
+      if (node.type === 'text' && st.fields.has('text') && matches(node.text)) { patch.text = swap(node.text); patch.runs = remapRuns(node.text, patch.text as string, node.runs); }
       if (node.type === 'text' && st.fields.has('font') && matches(node.fontFamily)) patch.fontFamily = swap(node.fontFamily);
       if (st.fields.has('color') && /^#[0-9a-f]{6}$/i.test(st.replace)) {
         const fix = (p: Paint): Paint => p.type === 'solid' ? (matches(p.color) ? { ...p, color: st.replace } : p) : p.type === 'linear' || p.type === 'radial' ? { ...p, stops: p.stops.map((x) => (matches(x.color) ? { ...x, color: st.replace } : x)) } : p;

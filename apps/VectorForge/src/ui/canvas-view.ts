@@ -8,6 +8,7 @@ import type { DocGrid, Guide, TextNode } from '../core/model/types';
 import { localBounds, worldBounds } from '../core/geometry/compute';
 import { COLORS, fmt, label } from '../core/tools/draw';
 import { h } from './dom';
+import { RichText } from './components/richtext';
 import { onPrefs, PREFS } from './prefs';
 import { contextMenu } from './ctxmenu';
 import { UNITS } from '../core/units';
@@ -43,7 +44,7 @@ export class CanvasView {
   private special: Special | null = null;
   private spaceHeld = false;
   private lastPointer: Vec = { x: 0, y: 0 };
-  private textEditor: HTMLTextAreaElement | null = null;
+  private textEditor: HTMLElement | null = null;
   onCursor: (w: Vec) => void = () => {};
   /** Right-click on the canvas (set by the app). */
   onContextMenu: (pi: PointerInfo, x: number, y: number) => void = () => {};
@@ -780,24 +781,33 @@ export class CanvasView {
     const m = s.worldMatrix(id), vp = this.ed.viewport;
     const p = vp.toScreen(apply(m, { x: 0, y: 0 }));
     const sc = Math.hypot(m[0], m[1]) * vp.zoom;
-    const ta = h('textarea', { class: 'text-editor', spellcheck: false });
-    ta.value = n.text;
+    // The same rich text box as the Character section (Ctrl+B / I / U on the selected letters), in the text's own font.
+    const fill = n.style.fill;
+    const rich = new RichText({
+      cls: 'text-editor',
+      get: () => { const t = s.get<TextNode>(id); return { text: t?.text ?? '', runs: t?.runs }; },
+      set: (v) => s.update(id, { text: v.text, runs: v.runs } as Partial<TextNode>),
+      base: () => { const t = s.get<TextNode>(id)!; return { bold: t.fontWeight >= 600, weight: t.fontWeight, italic: t.fontStyle === 'italic', color: fill.type === 'solid' ? fill.color : '#111111' }; },
+      setWhole: (k, v) => { const t = s.get<TextNode>(id)!; s.update(id, (k === 'bold' ? { fontWeight: v ? Math.max(700, t.fontWeight) : 400 } : { fontStyle: v ? 'italic' : 'normal' }) as Partial<TextNode>); },
+      onKey: (e) => {
+        if (e.key === 'Escape' || (e.key === 'Enter' && (e.ctrlKey || e.metaKey))) { e.preventDefault(); this.commitText(); this.canvas.focus(); return true; }
+        return false;
+      },
+      onBlur: () => this.commitText(),
+    });
+    const ta = rich.el;
+    // The box shows the text in its own colors: light text gets a dark box behind it.
+    const hex = fill.type === 'solid' ? fill.color.replace('#', '') : '111111', lum = (0.299 * parseInt(hex.slice(0, 2), 16) + 0.587 * parseInt(hex.slice(2, 4), 16) + 0.114 * parseInt(hex.slice(4, 6), 16)) / 255;
+    ta.style.background = lum > 0.6 ? 'rgba(28,30,36,.92)' : 'rgba(255,255,255,.92)';
     Object.assign(ta.style, {
-      left: `${p.x}px`, top: `${p.y}px`, font: `${n.fontStyle} ${n.fontWeight} ${n.fontSize * sc}px ${n.fontFamily}`,
-      lineHeight: String(n.lineHeight), transform: `rotate(${n.transform.rotation}deg)`, transformOrigin: '0 0',
+      left: `${p.x}px`, top: `${p.y}px`, fontFamily: n.fontFamily, fontSize: `${n.fontSize * sc}px`,
+      lineHeight: String(n.lineHeight), letterSpacing: `${n.letterSpacing * sc}px`, transform: `rotate(${n.transform.rotation}deg)`, transformOrigin: '0 0',
       textAlign: n.align === 'middle' ? 'center' : n.align === 'end' ? 'right' : 'left',
     });
-    const fit = () => { ta.style.width = '0px'; ta.style.height = '0px'; ta.style.width = `${Math.max(40, ta.scrollWidth + 8)}px`; ta.style.height = `${ta.scrollHeight}px`; };
-    ta.addEventListener('input', () => { s.update(id, { text: ta.value } as Partial<TextNode>); fit(); });
-    ta.addEventListener('keydown', (e) => {
-      e.stopPropagation();
-      if (e.key === 'Escape' || (e.key === 'Enter' && (e.ctrlKey || e.metaKey))) { e.preventDefault(); this.commitText(); this.canvas.focus(); }
-    });
-    ta.addEventListener('blur', () => this.commitText());
     this.el.append(ta);
     this.textEditor = ta;
     this.editing = { id, isNew };
-    requestAnimationFrame(() => { fit(); ta.focus(); ta.select(); });
+    requestAnimationFrame(() => rich.focus(true));
   }
 
   commitText() {

@@ -8,6 +8,7 @@ import { applyLiveCorners, rectCorner, starPath } from './corners';
 import { fitRing } from './fit';
 import type { CornerStyle } from '../model/types';
 import { textPathBounds, textPathLayout } from './textpath';
+import { hasRuns, pieceFont, styledLines, type TextPiece } from './richtext';
 
 /** Rectangle with per-corner live corners (tl, tr, br, bl) in any corner style. */
 export function rectGeometry(w: number, h: number, radius: [number, number, number, number], cs: CornerStyle | CornerStyle[] = 'round'): PathData {
@@ -212,9 +213,21 @@ function measurer() {
   return measureCtx;
 }
 export const fontString = (t: TextNode) => `${t.fontStyle} ${t.fontWeight} ${t.fontSize}px ${t.fontFamily}`;
+/** Width of one styled piece (with the letter spacing after each of its letters). */
+export function pieceWidth(t: TextNode, p: TextPiece): number {
+  const ctx = measurer();
+  if (!ctx) return p.text.length * (t.fontSize * 0.55 + t.letterSpacing);
+  ctx.font = pieceFont(t, p.cs);
+  return ctx.measureText(p.text).width + p.text.length * t.letterSpacing;
+}
 export function textLayout(t: TextNode): { lines: string[]; width: number; height: number; widths: number[] } {
   const lines = t.text.split('\n');
   const ctx = measurer();
+  // Rich text: each line is the sum of its pieces (bold letters are wider), less the spacing after the last letter.
+  if (hasRuns(t)) {
+    const widths = styledLines(t).map((ps) => { const n = ps.reduce((a, p) => a + p.text.length, 0); return ps.reduce((a, p) => a + pieceWidth(t, p), 0) - (n ? t.letterSpacing : 0); });
+    return { lines, widths, width: Math.max(1, ...widths), height: lines.length * t.fontSize * t.lineHeight };
+  }
   const widths = lines.map((l) => {
     if (!ctx) return l.length * t.fontSize * 0.55;
     ctx.font = fontString(t);

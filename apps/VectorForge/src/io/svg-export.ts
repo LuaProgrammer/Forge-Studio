@@ -1,3 +1,4 @@
+import { hasRuns, pieceWeight, styledLines } from '../core/geometry/richtext';
 import { rectCorner } from '../core/geometry/corners';
 import { markerD } from '../core/geometry/markers';
 import { invert, matrixToSVG, multiply, transformToMatrix, translate, type Mat, type Rect } from '../core/math/matrix';
@@ -201,7 +202,15 @@ class Writer {
         }
         const layout = textLayout(n);
         const ax = n.align === 'middle' ? layout.width / 2 : n.align === 'end' ? layout.width : 0;
-        const spans = layout.lines.map((l, i) => `<tspan sodipodi:role="line" x="${n6(ax)}" y="${n6(textBaseline(n, i))}">${esc(l)}</tspan>`).join('');
+        // Rich text: each styled piece is a tspan of its own inside its line.
+        const lineBody = (l: string, i: number) => {
+          if (!hasRuns(n)) return esc(l);
+          return styledLines(n)[i].map((p) => {
+            const a = [p.cs.color ? `fill="${esc(p.cs.color)}"` : '', p.cs.bold !== undefined ? `font-weight="${pieceWeight(n, p.cs)}"` : '', p.cs.italic !== undefined ? `font-style="${p.cs.italic ? 'italic' : 'normal'}"` : '', p.cs.under ? 'text-decoration="underline"' : ''].filter(Boolean).join(' ');
+            return a ? `<tspan ${a}>${esc(p.text)}</tspan>` : esc(p.text);
+          }).join('');
+        };
+        const spans = layout.lines.map((l, i) => `<tspan sodipodi:role="line" x="${n6(ax)}" y="${n6(textBaseline(n, i))}">${lineBody(l, i)}</tspan>`).join('');
         const font = `font-family="${esc(n.fontFamily)}" font-size="${n6(n.fontSize)}" font-weight="${n.fontWeight}"${n.fontStyle === 'italic' ? ' font-style="italic"' : ''}${n.align !== 'start' ? ` text-anchor="${n.align}"` : ''}${n.letterSpacing ? ` letter-spacing="${n6(n.letterSpacing)}"` : ''}`;
         return `<text ${common}${t} xml:space="preserve" ${font} ${this.style(n.style, true)}>${spans}</text>`;
       }

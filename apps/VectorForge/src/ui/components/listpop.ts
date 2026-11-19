@@ -16,6 +16,8 @@ export interface ListItem {
   group?: boolean;
   /** A small color preview (any CSS background) before the label. */
   swatch?: string;
+  /** Draw the label in this CSS font family (font lists preview each face here, never in the box itself). */
+  font?: string;
 }
 
 export interface ListPop {
@@ -44,7 +46,7 @@ export function openList(anchor: HTMLElement, items: ListItem[], o: { selected?:
     const b = h('button', { class: `dd-item${it.value === o.selected ? ' on' : ''}${it.disabled ? ' disabled' : ''}`, tabindex: '-1' },
       h('i', { class: 'dd-check' }, it.value === o.selected ? svgIcon(ICONS.check, 12) : it.icon ? svgIcon(ICONS[it.icon], 14) : null),
       it.swatch ? h('b', { class: 'dd-sw', style: { background: it.swatch } }) : null,
-      h('span', {}, it.label), it.note ? h('em', { class: 'dd-note' }, it.note) : null);
+      h('span', it.font ? { class: 'dd-font', style: { fontFamily: it.font } } : {}, it.label), it.note ? h('em', { class: 'dd-note' }, it.note) : null);
     b.addEventListener('pointerdown', (e) => e.preventDefault());
     b.onpointerenter = () => { hotV = it.value!; mark(); };
     b.onclick = () => { if (it.disabled) return; pop.close(); o.pick(it.value!); };

@@ -162,7 +162,11 @@ export interface TextNode extends Base {
   align: 'start' | 'middle' | 'end'; lineHeight: number; letterSpacing: number;
   /** Path › Text Along a Path: the text runs along another object's outline (see core/geometry/textpath.ts). */
   onPath?: TextOnPath;
+  /** Rich text: letters with a style of their own (character offsets into `text`, end exclusive). */
+  runs?: TextRun[];
 }
+/** A stretch of letters with its own color, bold, italic or underline (unset = the text's own). */
+export interface TextRun { s: number; e: number; color?: string; bold?: boolean; italic?: boolean; under?: boolean }
 /** How letters sit on the path (Illustrator's Type on a Path effects; Rainbow is the usual). */
 export type TextPathEffect = 'rainbow' | 'skew' | 'ribbon' | 'stair' | 'gravity';
 export interface TextOnPath {
