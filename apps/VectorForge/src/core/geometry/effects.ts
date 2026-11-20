@@ -5,8 +5,10 @@ import type { PathData, SubPath, Anchor } from '../model/types';
 import type { Vec } from '../math/matrix';
 import { flattenPath, pathBounds } from './path';
 import { fitRing } from './fit';
+import { flatGrid, warpPath } from './envelope';
+import type { Mat } from '../math/matrix';
 
-export type EffectKind = 'powerstroke' | 'taper' | 'pattern' | 'bend' | 'roughen';
+export type EffectKind = 'powerstroke' | 'taper' | 'pattern' | 'bend' | 'roughen' | 'envelope';
 export interface PathEffect {
   id: string;
   kind: EffectKind;
@@ -21,6 +23,9 @@ export interface PathEffect {
   amount?: number; vertical?: boolean;
   /** roughen: displacement and segment length (px), seed. */
   amp?: number; seg?: number; seed?: number;
+  /** envelope (live Envelope Warp): `D` takes the node's own points to the patch's u, v; `grid` is the 4 × 4 patch
+   *  in the node's own coordinates. Made and edited by the Envelope Warp tool. */
+  env?: { D: number[]; grid: Vec[] };
   /** Set when adding a stroke effect moved the stroke color to the fill; undone on removal. */
   swapped?: boolean;
 }
@@ -31,7 +36,10 @@ export const EFFECTS: [EffectKind, string, string][] = [
   ['pattern', 'Pattern Along Path', 'Draws another object along this path'],
   ['bend', 'Bend', 'Curves the shape like an arc'],
   ['roughen', 'Roughen', 'Makes the outline rough and hand-drawn'],
+  ['envelope', 'Envelope Warp', 'Bends the object through a 4 × 4 mesh (edit it with the Envelope Warp tool)'],
 ];
+/** Effects the Add menu offers (an envelope is made with its tool). */
+export const ADDABLE = EFFECTS.filter((e) => e[0] !== 'envelope');
 
 export function defaultEffect(kind: EffectKind, id: string, strokeWidth: number): PathEffect {
   const w = Math.max(6, strokeWidth * 3);
@@ -41,6 +49,7 @@ export function defaultEffect(kind: EffectKind, id: string, strokeWidth: number)
     case 'pattern': return { id, kind, on: true, scale: 1, spacing: 0, repeat: false, normal: 0 };
     case 'bend': return { id, kind, on: true, amount: 40, vertical: false };
     case 'roughen': return { id, kind, on: true, amp: 3, seg: 6, seed: 1 };
+    case 'envelope': return { id, kind, on: true, env: { D: [1, 0, 0, 1, 0, 0], grid: flatGrid({ x: 0, y: 0, w: 1, h: 1 }) } };
   }
 }
 
@@ -93,6 +102,7 @@ function rng(seed: number) { let s = (seed * 2654435761) >>> 0 || 1; return () =
 export function runEffect(d: PathData, e: PathEffect, pattern?: PathData | null): PathData {
   if (!e.on || !d.length) return d;
   switch (e.kind) {
+    case 'envelope': return e.env ? warpPath(d, e.env.D as Mat, e.env.grid) : d;
     case 'powerstroke': {
       const W = e.width ?? 6, a = e.w0 ?? 0.3, b = e.w1 ?? 1, c = e.w2 ?? 0.3;
       // A smooth curve through the three widths.

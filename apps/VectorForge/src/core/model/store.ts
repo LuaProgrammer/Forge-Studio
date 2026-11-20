@@ -315,12 +315,12 @@ export class Store {
    * Runs at the start of every commit, before the state is taken (Symmetry adds its mirrored copies of what was just
    * drawn here, so they are part of the same undo step). `isNew(id)`: the node didn't exist at the last commit.
    */
-  beforeCommit: ((label: string, isNew: (id: string) => boolean) => void) | null = null;
+  readonly beforeCommit: ((label: string, isNew: (id: string) => boolean) => void)[] = [];
   private inBeforeCommit = false;
   commit(label: string) {
-    if (this.beforeCommit && !this.inBeforeCommit) {
+    if (this.beforeCommit.length && !this.inBeforeCommit) {
       this.inBeforeCommit = true;
-      try { this.beforeCommit(label, (id) => !this.baseline.nodes.has(id)); } finally { this.inBeforeCommit = false; }
+      try { for (const f of this.beforeCommit) f(label, (id) => !this.baseline.nodes.has(id)); } finally { this.inBeforeCommit = false; }
     }
     const now = this.freeze(this.baseline);
     if (Store.checkHistory) {

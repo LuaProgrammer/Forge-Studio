@@ -17,7 +17,7 @@ export const INKSCAPE: Scheme = {
   'edit.undo': ['Ctrl+Z'], 'edit.redo': ['Ctrl+Shift+Z', 'Ctrl+Y'], 'edit.duplicate': ['Ctrl+D'], 'edit.delete': ['Delete', 'Backspace'],
   'edit.pasteInPlace': ['Ctrl+Alt+V'], 'edit.pasteStyle': ['Ctrl+Shift+V'],
   'select.all': ['Ctrl+A'], 'select.allLayers': ['Ctrl+Alt+A'], 'select.invert': ['!'], 'select.next': ['Tab'], 'select.prev': ['Shift+Tab'], 'select.sameDialog': [],
-  'object.group': ['Ctrl+G'], 'object.blendMake': ['Ctrl+Alt+B'], 'object.blendRelease': ['Ctrl+Alt+Shift+B'], 'object.ungroup': ['Ctrl+Shift+G', 'Ctrl+U'], 'object.raise': ['PageUp'], 'object.lower': ['PageDown'], 'object.top': ['Home'], 'object.bottom': ['End'],
+  'edit.recolor': [], 'object.group': ['Ctrl+G'], 'object.blendMake': ['Ctrl+Alt+B'], 'object.blendRelease': ['Ctrl+Alt+Shift+B'], 'object.ungroup': ['Ctrl+Shift+G', 'Ctrl+U'], 'object.raise': ['PageUp'], 'object.lower': ['PageDown'], 'object.top': ['Home'], 'object.bottom': ['End'],
   'object.flipH': ['H'], 'object.flipV': ['V'], 'object.rotCCW': ['['], 'object.rotCW': [']'], 'object.rot90CCW': ['Ctrl+['], 'object.rot90CW': ['Ctrl+]'],
   'object.grow': ['>', '.'], 'object.shrink': ['<', ','], 'object.lock': [], 'object.hide': [], 'object.radial': [],
   'path.toPath': ['Ctrl+Shift+C'], 'path.strokeToPath': ['Ctrl+Alt+C'], 'path.union': ['Ctrl++', 'Ctrl+='], 'path.difference': ['Ctrl+-'], 'path.intersection': ['Ctrl+*'],

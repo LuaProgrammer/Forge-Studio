@@ -4,7 +4,7 @@ import { markerD } from '../core/geometry/markers';
 import { invert, matrixToSVG, multiply, transformToMatrix, translate, type Mat, type Rect } from '../core/math/matrix';
 import type { Store } from '../core/model/store';
 import type { Paint, Style } from '../core/model/types';
-import { nodeGeometry, radialInstances, selectionBounds, textLayout } from '../core/geometry/compute';
+import { nodeGeometry, radialInstances, selectionBounds, textHasEffects, textLayout } from '../core/geometry/compute';
 import { pathToSVG } from '../core/geometry/path';
 import { textBaseline } from '../core/renderer/renderer';
 import { imagePlacement, meshCanvas, paintColor, paintOpacity, processedImage } from '../core/renderer/paint';
@@ -195,6 +195,8 @@ class Writer {
         return `<image ${common}${t} width="${n6(n.w)}" height="${n6(n.h)}" preserveAspectRatio="none" href="${esc(src)}"${n.smoothing ? '' : ' style="image-rendering:pixelated"'} ${this.style(n.style, false)}/>`;
       }
       case 'text': {
+        // Warped text (live effects) leaves as its outlines; the words stay in the title for searching.
+        if (textHasEffects(n)) return `<path ${common}${t} aria-label="${esc(n.text)}" d="${pathToSVG(nodeGeometry(this.store, id) ?? [])}" ${this.style(n.style, true)}/>`;
         const tp = n.onPath ? textPathLayout(this.store, n) : null;
         if (tp && n.onPath) {
           const font = `font-family="${esc(n.fontFamily)}" font-size="${n6(n.fontSize)}" font-weight="${n.fontWeight}"${n.fontStyle === 'italic' ? ' font-style="italic"' : ''}${n.letterSpacing ? ` letter-spacing="${n6(n.letterSpacing)}"` : ''}`;

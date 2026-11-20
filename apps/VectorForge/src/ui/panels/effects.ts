@@ -2,7 +2,7 @@
 // + adds one; each has an eye, up / down, delete and its settings. Apply bakes them (Object to Path).
 import type { Editor } from '../../core/editor';
 import type { VNode } from '../../core/model/types';
-import { defaultEffect, EFFECTS, type EffectKind, type PathEffect } from '../../core/geometry/effects';
+import { ADDABLE, defaultEffect, EFFECTS, type EffectKind, type PathEffect } from '../../core/geometry/effects';
 import { bakeNode } from '../../core/commands';
 import { uid } from '../../core/model/factory';
 import { contextMenu } from '../ctxmenu';
@@ -10,7 +10,7 @@ import { h, svgIcon } from '../dom';
 import { ICONS } from '../icons';
 import { Panel } from '../widgets';
 
-const CAN = new Set(['path', 'rect', 'ellipse', 'star', 'offset', 'boolean']);
+const CAN = new Set(['path', 'rect', 'ellipse', 'star', 'offset', 'boolean', 'text']);
 
 export class EffectsPanel extends Panel {
   constructor(ed: Editor) { super(ed, 'effects'); this.rebuild(); }
@@ -57,7 +57,7 @@ export class EffectsPanel extends Panel {
     const list = n.effects ?? [];
     const upd = (e: PathEffect, p: Partial<PathEffect>, f: boolean) => { const cur = (this.node()?.effects ?? []).map((x) => (x.id === e.id ? { ...x, ...p } : x)); this.set(cur, f ? 'Path effect' : false); };
     const add = h('button', { class: 'btn small primary fx-add', title: 'Add a path effect' }, svgIcon(ICONS.plus, 11), 'Add effect');
-    add.onclick = () => { const r = add.getBoundingClientRect(); contextMenu(r.left, r.bottom + 2, EFFECTS.map(([k, l]) => ({ label: l, icon: 'pathEffects' as const, run: () => this.add(k) }))); };
+    add.onclick = () => { const r = add.getBoundingClientRect(); contextMenu(r.left, r.bottom + 2, ADDABLE.map(([k, l]) => ({ label: l, icon: 'pathEffects' as const, run: () => this.add(k) }))); };
     const cards = list.map((e, i) => {
       const name = EFFECTS.find((x) => x[0] === e.kind)![1];
       const btn = (icon: keyof typeof ICONS, title: string, fn: () => void, off = false) => { const b = h('button', { class: 'icon-btn small', title, onclick: fn }, svgIcon(ICONS[icon], 12)); b.disabled = off; return b; };
@@ -71,6 +71,7 @@ export class EffectsPanel extends Panel {
         this.row(num('Start', 'start', { min: 0, max: 50, k: 100, suffix: '%' }), num('End', 'end', { min: 0, max: 50, k: 100, suffix: '%' })));
       if (e.kind === 'roughen') rows.push(this.row(num('Amount', 'amp', { min: 0, suffix: 'px' }), num('Detail', 'seg', { min: 1, suffix: 'px' }), num('Seed', 'seed', { min: 1, step: 1 })));
       if (e.kind === 'bend') rows.push(this.row(num('Amount', 'amount', { min: -100, max: 100, suffix: '%' }), this.check('Vertical', () => !!e.vertical, (v) => upd(e, { vertical: v }, true))));
+      if (e.kind === 'envelope') rows.push(this.row(this.btn('Edit mesh', () => this.ed.setTool('envelope'), '', 'Reshape the mesh with the Envelope Warp tool')));
       if (e.kind === 'pattern') {
         const cands = this.candidates(n);
         rows.push(this.select('Pattern', [['', 'Pick an object…'], ...cands.map((c) => [c.id, c.name] as [string, string])], () => e.source ?? '', (v) => upd(e, { source: v || undefined }, true)),

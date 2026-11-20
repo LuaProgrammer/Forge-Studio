@@ -1574,3 +1574,17 @@ body.panel-dragging .dock.empty .dock-col { width: 26px; }
 /* Halftone panel. */
 .ht-top { display: flex; align-items: center; justify-content: space-between; }
 .ht-state { color: var(--muted); font-size: 11px; }
+/* Sprite Sheet dialog. */
+.ss { display: flex; flex-direction: column; gap: 8px; min-width: 480px; }
+.ss-form { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; }
+.ss-stage { display: flex; align-items: center; justify-content: center; min-height: 160px; background: repeating-conic-gradient(#3a3a3a 0 25%, #444 0 50%) 0 0/12px 12px; border-radius: var(--r); padding: 8px; }
+.ss-preview { max-width: 100%; image-rendering: auto; }
+.ss-info { color: var(--muted); font-size: 11px; }
+/* Recolor Artwork. */
+.rc { display: flex; flex-direction: column; gap: 6px; min-width: 380px; }
+.rc-hue .sl-track, .rc-hue .sl-line { background: linear-gradient(90deg, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00) !important; }
+.rc-list { max-height: 200px; margin: 0; padding: 0; }
+.rc-row { display: flex; align-items: center; gap: 6px; }
+.rc-sw { width: 22px; height: 22px; border-radius: 4px; border: 1px solid var(--line); flex: none; }
+.rc-arrow { color: var(--muted); }
+.rc-row .rc-ci { flex: 1; min-width: 0; }

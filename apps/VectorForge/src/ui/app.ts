@@ -1,3 +1,5 @@
+import { recolorDialog } from './recolor';
+import { spriteSheetDialog } from './spritesheet';
 import { HalftonePanel } from './panels/halftone';
 import { launchFiles, registerFileTypes, watchOpenRequests } from '../io/nativehelper';
 import { ArtboardTool } from '../core/tools/artboard-tool';
@@ -52,6 +54,7 @@ import { WidthTool } from '../core/tools/width-tool';
 import { BlendTool } from '../core/tools/blend-tool';
 import { SymmetryTool } from '../core/tools/symmetry-tool';
 import { installSymmetry } from '../core/symmetry';
+import { installAutoLayout } from '../core/autolayout';
 import { expandBlend, isBlend, makeBlend, releaseBlend } from '../core/blend';
 import { MeshTool } from '../core/tools/mesh-tool';
 import { PathEraserTool } from '../core/tools/path-eraser';
@@ -190,6 +193,7 @@ export class App {
       new LiquifyTool(ed), new WidthTool(ed), new BlendTool(ed), new SymmetryTool(ed),
     ]) ed.register(t);
     installSymmetry(ed);
+    installAutoLayout(this.store ?? ed.store);
     this.canvas = new CanvasView(ed);
     this.docs = new Documents(ed);
     this.hooks();
@@ -322,6 +326,7 @@ export class App {
       A('select.sameStroke', 'Same Stroke Color', 'Select', () => selectSame(ed, ['stroke']), sel),
       A('select.sameStrokeStyle', 'Same Stroke Style', 'Select', () => selectSame(ed, ['strokeStyle']), sel),
       A('select.sameType', 'Same Object Type', 'Select', () => selectSame(ed, ['type']), sel),
+      A('edit.recolor', 'Recolor Artwork…', 'Edit', () => recolorDialog(ed), sel),
       A('object.group', 'Group', 'Object', () => cmd.group(s), sel),
       // Object › Blend (Illustrator's): make from two objects, release, expand.
       A('object.blendMake', 'Make Blend', 'Object', () => { const bt = ed.tools.get('blend') as BlendTool | undefined; if (makeBlend(s, bt?.steps ?? 5)) s.commit('Blend'); }, () => cmd.topLevelSelection(s).length === 2),
@@ -384,6 +389,7 @@ export class App {
       A('ext.radial', 'Radial Menu…', 'Extensions', () => radialDialog(ed)),
       // Effect › Pixelate › Color Halftone: its own panel, with live preview.
       A('effect.colorHalftone', 'Color Halftone…', 'Extensions', () => this.openPanel('halftone')),
+      A('ext.spriteSheet', 'Sprite Sheet…', 'Extensions', () => spriteSheetDialog(ed)),
       A('ext.nineSlice', '9-Slice…', 'Extensions', () => nineSlicePreview(ed, cmd.topLevelSelection(s)[0]), () => cmd.topLevelSelection(s).length === 1),
       A('view.zoomIn', 'Zoom In', 'View', () => this.canvas.zoomBy(1.25)),
       A('view.zoomOut', 'Zoom Out', 'View', () => this.canvas.zoomBy(0.8)),
@@ -434,7 +440,7 @@ export class App {
       'align.left': 'alignL', 'align.hcenter': 'alignHC', 'align.right': 'alignR', 'align.top': 'alignT', 'align.vcenter': 'alignVC', 'align.bottom': 'alignB',
       'view.zoomIn': 'zoomT', 'view.outline': 'outline', 'view.guides': 'guides', 'view.snapping': 'magnet', 'view.grid': 'snapGrid', 'view.pixelSnap': 'snapPixel', 'view.pointSnap': 'snapNodes', 'view.smartGuides': 'snapSmart',
       'help.shortcuts': 'keyboard', 'file.motion': 'motion',
-      'ext.dynamicOffset': 'outset', 'ext.linkedOffset': 'link', 'ext.traceBitmap': 'image', 'ext.fillBetween': 'combine', 'ext.radial': 'radial', 'ext.nineSlice': 'slice', 'effect.colorHalftone': 'halftone',
+      'ext.dynamicOffset': 'outset', 'ext.linkedOffset': 'link', 'ext.traceBitmap': 'image', 'ext.fillBetween': 'combine', 'ext.radial': 'radial', 'ext.nineSlice': 'slice', 'ext.spriteSheet': 'tileGrid', 'effect.colorHalftone': 'halftone',
     };
   }
 
@@ -444,7 +450,7 @@ export class App {
     const chk = (id: string, check: () => boolean): MenuItem => ({ label: this.keys.actions.get(id)!.label, run: () => this.keys.run(id), check, key: this.keys.label(id) });
     return [
       ['File', ['file.new', 'file.open', 'file.close', null, 'file.save', 'file.saveAs', 'file.download', { label: 'Template', sub: ['file.saveTemplate', 'file.clearTemplate'] }, null, 'file.import', null, 'file.export', 'file.exportPNG', 'file.exportSVG', 'file.exportInkscape', 'file.motion', null, { label: 'Snapshots', sub: ['file.takeSnapshot', 'file.snapshots'] }, null, 'file.docProps', 'file.install', 'file.svgApp']],
-      ['Edit', ['edit.undo', 'edit.redo', null, 'edit.cut', 'edit.copy', 'edit.paste', 'edit.pasteInPlace', 'edit.pasteStyle', 'edit.duplicate', { label: 'Clone', sub: ['edit.clone', 'edit.unlinkClone', 'edit.selectOriginal'] }, 'edit.repeatTransform', 'edit.delete', null, 'edit.find', null, 'paint.swap', 'paint.default', null, 'file.prefs']],
+      ['Edit', ['edit.undo', 'edit.redo', null, 'edit.cut', 'edit.copy', 'edit.paste', 'edit.pasteInPlace', 'edit.pasteStyle', 'edit.duplicate', { label: 'Clone', sub: ['edit.clone', 'edit.unlinkClone', 'edit.selectOriginal'] }, 'edit.repeatTransform', 'edit.delete', null, { label: 'Edit Colors', sub: ['edit.recolor'] }, 'edit.find', null, 'paint.swap', 'paint.default', null, 'file.prefs']],
       ['Object', ['object.group', 'object.ungroup', null, { label: 'Blend', sub: ['object.blendMake', 'object.blendRelease', 'object.blendExpand'] }, { label: 'Order', sub: ['object.top', 'object.raise', 'object.lower', 'object.bottom'] }, 'object.arrange', 'object.toSymbol',
         { label: 'Align', sub: ['align.left', 'align.hcenter', 'align.right', null, 'align.top', 'align.vcenter', 'align.bottom'] },
         { label: 'Transform', sub: ['object.rotCW', 'object.rotCCW', 'object.rot90CW', 'object.rot90CCW', 'object.flipH', 'object.flipV', 'object.grow', 'object.shrink'] },
@@ -458,7 +464,7 @@ export class App {
       ['View', ['view.zoomIn', 'view.zoomOut', 'view.zoom100', 'view.zoomSelection', 'view.zoomDrawing', 'view.zoomPage', null,
         chk('view.outline', () => ed.outlineMode), chk('view.rulers', () => PREFS.rulers !== false), chk('view.showGrid', () => !!this.store.doc.grid?.show), chk('view.isoGrid', () => this.store.doc.grid?.type === 'iso'), chk('view.pixelGrid', () => ed.showPixelGrid), chk('view.guides', () => sn.guides), null,
         chk('view.snapping', () => sn.enabled), chk('view.smartGuides', () => sn.smart), chk('view.pointSnap', () => sn.point), chk('view.grid', () => sn.grid), chk('view.pixelSnap', () => sn.pixel)]],
-      ['Extensions', [{ label: 'Offsets', sub: ['ext.dynamicOffset', 'ext.linkedOffset'] }, { label: 'Pixelate', sub: ['effect.colorHalftone'] }, null, 'ext.traceBitmap', null, { label: 'Generate from Path', sub: ['ext.fillBetween'] }, { label: 'Roblox', sub: ['ext.nineSlice', 'ext.radial'] }]],
+      ['Extensions', [{ label: 'Offsets', sub: ['ext.dynamicOffset', 'ext.linkedOffset'] }, { label: 'Pixelate', sub: ['effect.colorHalftone'] }, null, 'ext.traceBitmap', null, { label: 'Generate from Path', sub: ['ext.fillBetween'] }, { label: 'Roblox', sub: ['ext.nineSlice', 'ext.spriteSheet', 'ext.radial'] }]],
       ['Window', [
         { label: 'Workspace', sub: [...host().workspaces().map((n) => ({ label: n, run: () => host().switchWorkspace(n), check: () => host().current === n })), null,
           { label: 'Reset Workspace', run: () => host().resetWorkspace() }, { label: 'New Workspace…', run: () => host().newWorkspaceDialog() }, { label: 'Manage Workspaces…', run: () => host().manageDialog() }] },

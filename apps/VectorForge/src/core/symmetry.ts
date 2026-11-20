@@ -75,7 +75,7 @@ export function symmetryLines(sym: Symmetry, c: Vec, len: number): [Vec, Vec][] 
  */
 export function installSymmetry(ed: Editor) {
   const s = ed.store;
-  s.beforeCommit = (_label, isNew) => {
+  s.beforeCommit.push((_label, isNew) => {
     // Copies follow their originals.
     for (const n of Object.values(s.doc.nodes)) {
       if (n.type !== 'clone' || !n.mirror) continue;
@@ -97,5 +97,5 @@ export function installSymmetry(ed: Editor) {
         s.setWorldMatrix(c.id, multiply(M, s.worldMatrix(o.id)));
       }
     }
-  };
+  });
 }

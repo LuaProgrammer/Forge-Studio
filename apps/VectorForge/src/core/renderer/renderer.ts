@@ -2,7 +2,7 @@ import { invert, multiply, transformRect, transformToMatrix, type Mat } from '..
 import type { Store } from '../model/store';
 import type { BlendMode, TextNode, VNode, WidthPoint } from '../model/types';
 import { markerD, markerSpots } from '../geometry/markers';
-import { cloneDepth, fontString, geomKey, leafWorldBounds, localBounds, nodeGeometry, pieceWidth, radialInstances, textLayout, worldBounds } from '../geometry/compute';
+import { cloneDepth, fontString, geomKey, textBaseline, textHasEffects, leafWorldBounds, localBounds, nodeGeometry, pieceWidth, radialInstances, textLayout, worldBounds } from '../geometry/compute';
 import { hasRuns, pieceFont, styledLines } from '../geometry/richtext';
 import { textPathLayout } from '../geometry/textpath';
 import { drawHalftone, hardMask } from '../paint/halftone';
@@ -217,7 +217,7 @@ export class Renderer {
         return;
       }
       case 'text':
-        if (inc) this.drawText(ctx, n, m, opts);
+        if (inc) { if (textHasEffects(n)) this.drawShape(ctx, n, m, opts); else this.drawText(ctx, n, m, opts); }
         return;
     }
   }
@@ -485,7 +485,7 @@ export class Renderer {
   }
 }
 
-export const textBaseline = (n: TextNode, line: number) => n.fontSize * n.lineHeight * line + n.fontSize * (0.8 + (n.lineHeight - 1) / 2);
+export { textBaseline };
 
 /** Canvas filter for a style's blur; a directional (X ≠ Y) blur goes through a small SVG filter in the page. */
 export function blurFilter(st: { blur: number; blurY?: number }, k: number): string {

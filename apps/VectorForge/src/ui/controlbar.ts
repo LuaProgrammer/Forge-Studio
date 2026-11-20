@@ -454,8 +454,8 @@ export class ControlBar extends Panel {
           this.num('Bend', () => wt.bend, (v) => wt.setStyle(curved() ? wt.style : 'arc', Math.max(-100, Math.min(100, v))), { min: -100, max: 100, suffix: '%', title: 'How far the style bends (negative bends the other way)', reset: 50, width: 96 }),
           this.select('Direction', [['h', 'Horizontal'], ['v', 'Vertical']], () => (wt.vertical ? 'v' : 'h'), (v) => wt.setStyle(curved() ? wt.style : 'arc', wt.bend, v === 'v'), false, 165),
           h('button', { class: 'btn small cb-btn', title: 'Back to a flat grid', onclick: () => wt.reset() }, 'Reset'),
-          h('button', { class: 'btn small cb-btn', title: 'Apply the warp (Enter)', disabled: !wt.pending(), onclick: () => wt.applyWarp() }, 'Apply'),
-          h('button', { class: 'btn small cb-btn', title: 'Throw the warp away (Esc)', disabled: !wt.pending(), onclick: () => wt.cancel() }, 'Cancel'),
+          h('button', { class: 'btn small cb-btn', title: 'Remove the warp (the objects go back to their own shape)', disabled: !wt.warped(), onclick: () => wt.release() }, 'Release'),
+          h('button', { class: 'btn small cb-btn', title: 'Bake the warp into paths (text becomes outlines)', disabled: !wt.warped(), onclick: () => wt.expand() }, 'Expand'),
         ]);
       }
       default: return [];

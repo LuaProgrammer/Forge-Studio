@@ -1,5 +1,5 @@
 import type { Editor } from '../../core/editor';
-import type { BooleanOp, CornerStyle, ImageNode, RadialNode, RadialParams, RectNode, StarNode, TextNode, VNode } from '../../core/model/types';
+import type { BooleanOp, CornerStyle, ImageNode, RadialNode, RadialParams, RectNode, StarNode, TextNode, VNode, GroupNode, AutoLayout } from '../../core/model/types';
 import { bakeSelection, createBoolean, releaseClip } from '../../core/commands';
 import { TEXT_DEFAULTS } from '../../core/model/factory';
 import { cornerName, keepCornerInDoc, rectCorner } from '../../core/geometry/corners';
@@ -9,6 +9,8 @@ import { colorHost, editorPaintHost } from '../components/painthost';
 import { fontField } from '../fontpicker';
 import { RichText } from '../components/richtext';
 import { PairBox } from '../components/pairbox';
+import { expandBlend, rebuildBlend, releaseBlend } from '../../core/blend';
+import { applyLayout, LAYOUT_DEFAULT, layoutLua } from '../../core/autolayout';
 import { h, svgIcon } from '../dom';
 import { ICONS, type IconName } from '../icons';
 import { activeStyle, getOpacity, Panel, setOpacity, setStyle } from '../widgets';
@@ -40,8 +42,46 @@ export class PropertiesPanel extends Panel {
       if (n.type === 'ellipse') this.ellipseSection(n);
       if (n.type === 'group' && n.clip) this.sub(n.clip === 'clip' ? 'Clip group' : 'Mask group', this.hint(`The top object ${n.clip === 'clip' ? 'clips' : 'masks'} the others. Double-click to edit inside.`), this.row(this.btn(n.clip === 'clip' ? 'Release Clip' : 'Release Mask', () => releaseClip(this.ed.store, n.clip!))));
     }
+    if (nodes.length === 1 && n.type === 'group' && !n.clip) {
+      if (n.blend) this.blendSection(n);
+      else this.layoutSection(n);
+    }
     this.appearanceSection(nodes.length === 1 && n.type === 'rect' ? n : null);
     if (nodes.length >= 2) this.booleanSection(null);
+  }
+
+  /** A blend group: its steps (rebuilt at once), Update, Release, Expand. */
+  private blendSection(n: GroupNode) {
+    const s = this.ed.store, cur = () => s.get(n.id) as GroupNode;
+    this.sub('Blend',
+      this.row(this.num('Steps', () => cur().blend?.steps ?? 5, (v, f) => { const b = cur().blend; if (!b) return; s.update(n.id, { blend: { ...b, steps: Math.max(1, Math.min(256, Math.round(v))) } } as Partial<VNode>); rebuildBlend(s, n.id); s.emit('change'); if (f) this.commit('Blend steps'); }, { min: 1, max: 256, step: 1, decimals: 0, title: 'Shapes between the two ends' })),
+      this.row(this.btn('Update', () => { rebuildBlend(s, n.id); s.emit('change'); this.commit('Update blend'); }, '', 'Rebuild the steps from the ends (after editing them)'),
+        this.btn('Release', () => { releaseBlend(s, n.id); this.commit('Release blend'); }, '', 'Keep only the two ends'),
+        this.btn('Expand', () => { expandBlend(s, n.id); this.commit('Expand blend'); this.schedule(); }, '', 'Make the steps ordinary paths')));
+  }
+
+  /** Auto layout (a group): row / column, gap, padding, alignment; Copy Roblox Lua. */
+  private layoutSection(n: GroupNode) {
+    const s = this.ed.store, cur = () => (s.get(n.id) as GroupNode).layout;
+    const put = (p: Partial<AutoLayout> | null, f: boolean, label = 'Auto layout') => {
+      s.update(n.id, { layout: p === null ? undefined : { ...(cur() ?? LAYOUT_DEFAULT), ...p } } as Partial<VNode>);
+      applyLayout(s, n.id); s.emit('change'); this.ed.requestRender();
+      if (f) this.commit(label);
+    };
+    if (!cur()) {
+      this.sub('Auto layout', this.row(this.btn('Add auto layout', () => { put({}, true); this.schedule(); }, 'primary', 'Keep the children stacked in a row or column, with a gap and padding')),
+        this.hint('Stacks the children in a row or a column, in their Layers order, and keeps them that way.'));
+      return;
+    }
+    const L = () => cur() ?? LAYOUT_DEFAULT;
+    this.sub('Auto layout',
+      this.row(this.select('Direction', [['row', 'Row (left to right)'], ['column', 'Column (top to bottom)']], () => L().dir, (v) => put({ dir: v }, true), false),
+        this.select('', [['start', 'Start'], ['center', 'Center'], ['end', 'End']], () => L().align, (v) => put({ align: v }, true), false)),
+      this.row(this.num('Gap', () => L().gap, (v, f) => put({ gap: v }, f), { suffix: 'px', title: 'Space between the children' }),
+        this.num('Padding', () => L().pad[0], (v, f) => put({ pad: [v, v, v, v] }, f), { min: 0, suffix: 'px', title: 'Space inside the frame (all sides)' })),
+      this.row(this.btn('Copy Roblox Lua', () => { void navigator.clipboard?.writeText(layoutLua(s, n.id)).then(() => this.ed.status('Copied: a Frame with UIListLayout and UIPadding')); }, '', 'A Frame with UIListLayout + UIPadding and an ImageLabel per child'),
+        this.btn('Remove', () => { put(null, true, 'Remove auto layout'); this.schedule(); }, '', 'Stop laying the children out (they stay where they are)')),
+      this.hint('Reorder the children in Layers; the layout follows at once.'));
   }
 
   /** Ellipse arc (Inkscape): start and end angles, slice / arc / chord, make whole. Also the diamonds in the Node tool. */

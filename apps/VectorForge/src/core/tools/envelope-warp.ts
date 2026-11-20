@@ -1,143 +1,29 @@
 // Envelope Warp (Photoshop's Edit › Transform › Warp, Illustrator's Envelope Distort › Make with Warp): a 4 × 4 grid of
 // control points (one bicubic Bézier patch) laid over the selection. Bend it and the artwork follows.
 //
-// The tool: select objects, then drag the grid's corners (their two handles come along; Alt moves a corner alone), its
-// edge handles or inner points, or drag anywhere inside the grid to pull the surface there. The control bar has the
-// classic warp styles (Arc, Bulge, Flag, Wave…) with a Bend amount and a direction. Enter applies, Esc cancels;
-// switching tool or selecting other objects applies too.
+// The warp is live and re-editable: each object gets an `envelope` path effect (Path Effects panel) holding the grid
+// in its own coordinates, so the original stays untouched underneath. Select a warped object with this tool and its
+// grid comes back; Release removes the warp, Expand bakes it into paths. Text is warped as its outlines and stays
+// editable text.
 //
-// The artwork changes live but nothing is committed until the warp is applied, so Esc (or Ctrl+Z) simply reverts the
-// document to how it was. Straight segments become curves and long segments are split first, so the outline follows
-// the patch; handles are mapped through the patch's Jacobian at their anchor, so smooth points stay smooth.
+// The tool: drag the grid's corners (their two handles come along; Alt moves a corner alone), its edge handles or
+// inner points, or drag anywhere inside the grid to pull the surface there. The control bar has the classic warp
+// styles (Arc, Bulge, Flag, Wave…) with a Bend amount and a direction. Every drag or style change is one undo step.
 import type { Editor, PointerInfo, Tool } from '../editor';
-import type { Anchor, PathData, SubPath, VNode } from '../model/types';
-import { apply, invert, type Mat, type Rect, type Vec } from '../math/matrix';
-import { bakeNode, normalizePathOrigin, topLevelSelection } from '../commands';
-import { nodeGeometry, selectionBounds } from '../geometry/compute';
-import { isLine, splitSegment } from '../geometry/path';
+import type { VNode } from '../model/types';
+import { apply, invert, multiply, type Mat, type Rect, type Vec } from '../math/matrix';
+import { bakeNode, topLevelSelection } from '../commands';
+import { selectionBounds } from '../geometry/compute';
+import type { PathEffect } from '../geometry/effects';
 import { COLORS } from './draw';
+import { uid } from '../model/factory';
+import { B, boxToUnit, flatGrid, patchInverse, patchPoint, styleGrid, type WarpGrid, type WarpStyle } from '../geometry/envelope';
+export { flatGrid, patchInverse, patchJacobian, patchPoint, styleGrid, warpPathData, WARP_STYLES, type WarpGrid, type WarpStyle } from '../geometry/envelope';
 
-export type WarpStyle = 'custom' | 'arc' | 'arcLower' | 'arcUpper' | 'bulge' | 'flag' | 'wave' | 'rise' | 'squeeze' | 'inflate';
-export const WARP_STYLES: [WarpStyle, string][] = [
-  ['custom', 'Custom'], ['arc', 'Arc'], ['arcLower', 'Arc Lower'], ['arcUpper', 'Arc Upper'], ['bulge', 'Bulge'],
-  ['flag', 'Flag'], ['wave', 'Wave'], ['rise', 'Rise'], ['squeeze', 'Squeeze'], ['inflate', 'Inflate'],
-];
-
-/** 16 control points, row major: index j·4 + i, i across (u), j down (v). */
-export type WarpGrid = Vec[];
-
-// ───────────────────────── the patch ─────────────────────────
-
-const B = (i: number, t: number) => { const s = 1 - t; return i === 0 ? s * s * s : i === 1 ? 3 * s * s * t : i === 2 ? 3 * s * t * t : t * t * t; };
-/** Derivative of the cubic Bernstein basis. */
-const dB = (i: number, t: number) => { const s = 1 - t; return i === 0 ? -3 * s * s : i === 1 ? 3 * s * s - 6 * s * t : i === 2 ? 6 * s * t - 3 * t * t : 3 * t * t; };
-
-/** The patch at (u, v) in 0…1. */
-export function patchPoint(g: WarpGrid, u: number, v: number): Vec {
-  let x = 0, y = 0;
-  for (let j = 0; j < 4; j++) { const bv = B(j, v); for (let i = 0; i < 4; i++) { const w = B(i, u) * bv, p = g[j * 4 + i]; x += w * p.x; y += w * p.y; } }
-  return { x, y };
-}
-/** ∂P/∂u and ∂P/∂v at (u, v). */
-export function patchJacobian(g: WarpGrid, u: number, v: number): { du: Vec; dv: Vec } {
-  const du = { x: 0, y: 0 }, dv = { x: 0, y: 0 };
-  for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) {
-    const p = g[j * 4 + i], a = dB(i, u) * B(j, v), b = B(i, u) * dB(j, v);
-    du.x += a * p.x; du.y += a * p.y; dv.x += b * p.x; dv.y += b * p.y;
-  }
-  return { du, dv };
-}
-/** (u, v) of a page point on the patch (Newton's method from the box guess); null when it's off the patch. */
-export function patchInverse(g: WarpGrid, box: Rect, p: Vec): Vec | null {
-  let u = (p.x - box.x) / (box.w || 1), v = (p.y - box.y) / (box.h || 1);
-  for (let k = 0; k < 24; k++) {
-    const q = patchPoint(g, u, v), { du, dv } = patchJacobian(g, u, v);
-    const ex = q.x - p.x, ey = q.y - p.y, det = du.x * dv.y - du.y * dv.x;
-    if (Math.abs(det) < 1e-12) return null;
-    u -= (ex * dv.y - ey * dv.x) / det; v -= (du.x * ey - du.y * ex) / det;
-    if (!Number.isFinite(u) || !Number.isFinite(v)) return null;
-    if (Math.hypot(ex, ey) < 1e-6) break;
-  }
-  const e = 1e-4;
-  return u >= -e && u <= 1 + e && v >= -e && v <= 1 + e && Math.hypot(patchPoint(g, u, v).x - p.x, patchPoint(g, u, v).y - p.y) < 0.5 ? { x: u, y: v } : null;
-}
-
-/** The unwarped grid over `box`. */
-export function flatGrid(box: Rect): WarpGrid {
-  const g: WarpGrid = [];
-  for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) g.push({ x: box.x + (box.w * i) / 3, y: box.y + (box.h * j) / 3 });
-  return g;
-}
-
-/**
- * A warp style as control-point offsets, in fractions of the box (horizontal direction). `k` is the bend, −1…1;
- * positive bends up (or out).
- */
-function styleOffset(style: WarpStyle, k: number, i: number, j: number): [number, number] {
-  const inner = i === 1 || i === 2, mid = j === 1 || j === 2;
-  switch (style) {
-    case 'arc': return [0, inner ? -k : 0];
-    case 'arcLower': return [0, inner ? k * (j / 3) : 0];
-    case 'arcUpper': return [0, inner ? -k * (1 - j / 3) : 0];
-    case 'bulge': return [0, inner ? -k * (1 - (2 * j) / 3) : 0];
-    case 'flag': return [0, i === 1 ? -k * 0.8 : i === 2 ? k * 0.8 : 0];
-    case 'wave': return [0, (i === 1 ? -k * 0.8 : i === 2 ? k * 0.8 : 0) * (1 - (2 * j) / 3)];
-    case 'rise': return [0, -k * 0.6 * [0, 0, 1 / 3, 1][i]];
-    case 'squeeze': return [mid ? (i === 0 ? k * 0.4 : i === 3 ? -k * 0.4 : 0) : 0, inner ? (j === 0 ? -k * 0.4 : j === 3 ? k * 0.4 : 0) : 0];
-    case 'inflate': return [mid ? (i === 0 ? -k * 0.5 : i === 3 ? k * 0.5 : 0) : 0, inner ? (j === 0 ? -k * 0.5 : j === 3 ? k * 0.5 : 0) : 0];
-    default: return [0, 0];
-  }
-}
-/** The grid for a warp style over `box`. `bend` in % (−100…100); vertical bends along the height instead. */
-export function styleGrid(box: Rect, style: WarpStyle, bend: number, vertical = false): WarpGrid {
-  const g = flatGrid(box), k = Math.max(-1, Math.min(1, bend / 100));
-  for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) {
-    // Vertical: the same style on the transposed grid (offsets swap axes; "up" becomes "left").
-    const [du, dv] = vertical ? (([a, b]) => [b, a])(styleOffset(style, k, j, i)) : styleOffset(style, k, i, j);
-    const p = g[j * 4 + i]; p.x += du * box.w; p.y += dv * box.h;
-  }
-  return g;
-}
-
-// ───────────────────────── mapping paths ─────────────────────────
-
-/** Map path data (page coordinates) through the patch over `box`. */
-export function warpPathData(d: PathData, box: Rect, g: WarpGrid): PathData {
-  const bw = box.w || 1, bh = box.h || 1, U = (p: Vec) => ({ x: (p.x - box.x) / bw, y: (p.y - box.y) / bh });
-  return d.map((sp): SubPath => {
-    const c: SubPath = { closed: sp.closed, nodes: sp.nodes.map((a) => ({ ...a })) };
-    const n = c.nodes.length, segs = c.closed ? n : n - 1;
-    // Straight segments become curves (handles at thirds) so they can bend.
-    for (let i = 0; i < segs; i++) {
-      const a = c.nodes[i], b = c.nodes[(i + 1) % n];
-      if (isLine(a, { x: a.ox, y: a.oy }, { x: b.ix, y: b.iy }, b)) {
-        a.ox = a.x + (b.x - a.x) / 3; a.oy = a.y + (b.y - a.y) / 3; b.ix = b.x - (b.x - a.x) / 3; b.iy = b.y - (b.y - a.y) / 3;
-      }
-    }
-    // Long segments (relative to the box) are split so the outline follows the patch.
-    for (let i = segs - 1; i >= 0; i--) {
-      const a = c.nodes[i], b = c.nodes[(i + 1) % c.nodes.length];
-      const us = [a, { x: a.ox, y: a.oy }, { x: b.ix, y: b.iy }, b].map(U);
-      const span = Math.max(Math.max(...us.map((q) => q.x)) - Math.min(...us.map((q) => q.x)), Math.max(...us.map((q) => q.y)) - Math.min(...us.map((q) => q.y)));
-      const pieces = Math.max(1, Math.min(8, Math.ceil(span * 4)));
-      for (let s = pieces; s >= 2; s--) splitSegment(c, i, (s - 1) / s);
-    }
-    return {
-      closed: c.closed,
-      nodes: c.nodes.map((a): Anchor => {
-        const q = U(a), p = patchPoint(g, q.x, q.y), J = patchJacobian(g, q.x, q.y);
-        const h = (hx: number, hy: number): Vec => { const ux = (hx - a.x) / bw, uy = (hy - a.y) / bh; return { x: p.x + J.du.x * ux + J.dv.x * uy, y: p.y + J.du.y * ux + J.dv.y * uy }; };
-        const i = h(a.ix, a.iy), o = h(a.ox, a.oy);
-        return { ...a, x: p.x, y: p.y, ix: i.x, iy: i.y, ox: o.x, oy: o.y };
-      }),
-    };
-  });
-}
-
-const mapPath = (m: Mat, d: PathData): PathData => d.map((sp) => ({
-  closed: sp.closed,
-  nodes: sp.nodes.map((a) => { const p = apply(m, a), i = apply(m, { x: a.ix, y: a.iy }), o = apply(m, { x: a.ox, y: a.oy }); return { ...a, x: p.x, y: p.y, ix: i.x, iy: i.y, ox: o.x, oy: o.y }; }),
-}));
+/** Objects an envelope can sit on (as a path effect). */
+const WARPABLE = new Set(['path', 'rect', 'ellipse', 'star', 'boolean', 'offset', 'text']);
+const UNIT: Rect = { x: 0, y: 0, w: 1, h: 1 };
+const envOf = (n: VNode | null | undefined) => n?.effects?.find((e) => e.kind === 'envelope');
 
 // ───────────────────────── the tool ─────────────────────────
 
@@ -149,111 +35,132 @@ const isInner = (k: number) => k === 5 || k === 6 || k === 9 || k === 10;
 export class EnvelopeWarpTool implements Tool {
   id = 'envelope' as const;
   cursor = 'crosshair';
-  hint = 'Drag the grid’s corners, handles or inner points, or drag inside the grid to bend the surface · Alt: move a corner alone · Enter: apply · Esc: cancel';
-  style: WarpStyle = 'arc';
+  hint = 'Drag the grid’s corners, handles or inner points, or drag inside the grid to bend the surface · Alt: move a corner alone · the warp stays live: Release removes it, Expand makes paths';
+  style: WarpStyle = 'custom';
   bend = 50;
   vertical = false;
-  /** The objects being warped, the box the grid started from and the grid. */
+  /** The selected objects, the warpable leaves under them, and the grid's frame (unit square → page). */
   private ids: string[] = [];
-  private box: Rect | null = null;
+  private leaves: string[] = [];
+  private frame: Mat | null = null;
   grid: WarpGrid | null = null;
-  /** Leaves and their page geometry before warping (filled in on the first change). */
-  private leaves: { id: string; world: PathData; inv: Mat }[] | null = null;
   private drag: { kind: 'point'; k: number; start: Vec; g0: WarpGrid; alone: boolean } | { kind: 'surface'; uv: Vec; start: Vec; g0: WarpGrid } | null = null;
   private hot: number | null = null;
-  private applying = false;
+  private writing = false;
 
   constructor(private ed: Editor) {
-    ed.store.on('selection', () => {
-      if (ed.tool !== this || this.applying || this.drag) return;
-      const now = topLevelSelection(ed.store);
-      if (now.join() === this.ids.join()) return;
-      this.applyWarp();
-      this.load();
-    });
+    const reload = () => { if (ed.tool === this && !this.writing && !this.drag) this.load(); };
+    ed.store.on('selection', reload);
+    // Undo / redo or edits elsewhere (Path Effects panel) bring the grid back in line with the document.
+    ed.store.on('history', reload);
   }
 
-  /** A warp is pending (the document shows it but it isn't committed). Blocks the editor's own Undo. */
-  pending() { return !!this.leaves; }
-  busy() { return !!this.drag || this.pending(); }
+  /** Nothing is ever pending: each change is committed. Kept for the control bar and Undo routing. */
+  pending() { return false; }
+  busy() { return !!this.drag; }
+  /** The selection has a live envelope (Release / Expand). */
+  warped() { return this.leaves.some((id) => !!envOf(this.ed.store.get(id))); }
 
   activate() { this.load(); }
-  deactivate() { this.applyWarp(); this.ids = []; this.box = null; this.grid = null; }
+  deactivate() { if (this.drag) { this.drag = null; this.ed.store.commit('Envelope warp'); } this.ids = []; this.leaves = []; this.frame = null; this.grid = null; }
 
-  /** Lay a fresh grid over the selection (the current style is not applied until the user picks or edits it). */
+  /** The grid of the selection: an existing envelope's, else a flat one over the selection's box. */
   private load() {
     const s = this.ed.store;
     this.ids = topLevelSelection(s).filter((id) => !s.isLocked(id));
-    const b = this.ids.length ? selectionBounds(s, this.ids) : null;
-    // A flat line still gets a grid that can bend it.
-    this.box = b ? { x: b.x, y: b.y, w: Math.max(b.w, 1), h: Math.max(b.h, 1) } : null;
-    this.grid = this.box ? flatGrid(this.box) : null;
-    this.leaves = null;
-    this.ed.hooks.toolOptionsChanged?.();
-    this.ed.requestRender();
-  }
-
-  /** Bake the leaves into paths and remember their geometry (done once, when the first change is made). */
-  private begin(): boolean {
-    if (this.leaves) return true;
-    const s = this.ed.store;
-    if (!this.ids.length) return false;
-    const out: { id: string; world: PathData; inv: Mat }[] = [];
+    const leaves: string[] = [];
     let skipped = 0;
     const walk = (id: string) => {
       const n = s.get(id); if (!n || s.isLocked(id)) return;
       if (n.type === 'group' || n.type === 'layer') { n.children.forEach(walk); return; }
-      if (n.type === 'text' || n.type === 'image' || n.type === 'clone') { skipped++; return; }
-      if (n.type !== 'path') bakeNode(s, id);
-      const geo = nodeGeometry(s, id); if (!geo) return;
-      const m = s.worldMatrix(id);
-      out.push({ id, world: mapPath(m, geo), inv: invert(m) });
+      if (!WARPABLE.has(n.type) || (n.type === 'text' && n.onPath)) { skipped++; return; }
+      leaves.push(id);
     };
     this.ids.forEach(walk);
-    this.leaves = out;
-    if (skipped) this.ed.status(`${skipped} text, image or clone object${skipped > 1 ? 's' : ''} can't be warped (convert to paths first)`);
-    return true;
+    this.leaves = leaves;
+    this.grid = null; this.frame = null;
+    const first = leaves.find((id) => envOf(s.get(id)));
+    if (first) {
+      // Reopen: the envelope's grid and frame, back in page coordinates.
+      const e = envOf(s.get(first))!.env!, W = s.worldMatrix(first);
+      this.frame = multiply(W, invert(e.D as Mat));
+      this.grid = e.grid.map((p) => apply(W, p));
+      this.style = 'custom';
+    } else if (leaves.length) {
+      const b = selectionBounds(s, this.ids);
+      if (b) {
+        // A flat line still gets a grid that can bend it. The box is measured without any live warp.
+        const box = { x: b.x, y: b.y, w: Math.max(b.w, 1), h: Math.max(b.h, 1) };
+        this.frame = invert(boxToUnit(box));
+        this.grid = flatGrid(box);
+      }
+    }
+    if (skipped && this.ids.length) this.ed.status(`${skipped} image, clone or text-on-path object${skipped > 1 ? 's' : ''} can't be warped`);
+    this.ed.hooks.toolOptionsChanged?.();
+    this.ed.requestRender();
   }
 
-  /** Put the warped artwork into the document (not committed). */
-  private preview() {
-    if (!this.begin() || !this.grid || !this.box) return;
-    const s = this.ed.store;
-    for (const L of this.leaves!) s.update(L.id, { d: mapPath(L.inv, warpPathData(L.world, this.box, this.grid)) } as Partial<VNode>, true);
+  /** A box around the frame (the guess for finding a point on the patch). */
+  private box(): Rect {
+    const f = this.frame!, c = [apply(f, { x: 0, y: 0 }), apply(f, { x: 1, y: 0 }), apply(f, { x: 0, y: 1 }), apply(f, { x: 1, y: 1 })];
+    const xs = c.map((p) => p.x), ys = c.map((p) => p.y), x = Math.min(...xs), y = Math.min(...ys);
+    return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
+  }
+
+  /** Write the grid into every leaf's envelope effect (adding one where missing). `label` commits. */
+  private write(label?: string) {
+    if (!this.grid || !this.frame) return;
+    const s = this.ed.store, toUnit = invert(this.frame);
+    this.writing = true;
+    for (const id of this.leaves) {
+      const n = s.get(id); if (!n) continue;
+      const W = s.worldMatrix(id), Wi = invert(W);
+      const env = { D: [...multiply(toUnit, W)], grid: this.grid.map((p) => apply(Wi, p)) };
+      const list = n.effects ?? [], has = list.some((e) => e.kind === 'envelope');
+      const effects: PathEffect[] = has ? list.map((e) => (e.kind === 'envelope' ? { ...e, on: true, env } : e)) : [...list, { id: uid('fx'), kind: 'envelope', on: true, env }];
+      s.update(id, { effects } as Partial<VNode>, !label);
+    }
     s.emit('change');
+    if (label) s.commit(label);
+    this.writing = false;
     this.ed.requestRender();
   }
 
   /** Pick a style (control bar): the grid becomes that style. */
   setStyle(style: WarpStyle, bend = this.bend, vertical = this.vertical) {
     this.style = style; this.bend = bend; this.vertical = vertical;
-    if (!this.box) { this.ed.hooks.toolOptionsChanged?.(); return; }
-    if (style !== 'custom') { this.grid = styleGrid(this.box, style, bend, vertical); this.preview(); }
+    if (!this.frame) { this.ed.hooks.toolOptionsChanged?.(); return; }
+    if (style !== 'custom') { this.grid = styleGrid(UNIT, style, bend, vertical).map((p) => apply(this.frame!, p)); this.write('Envelope warp'); }
     this.ed.hooks.toolOptionsChanged?.();
   }
 
-  /** Commit the warp. */
-  applyWarp() {
-    if (!this.leaves) return;
+  /** Back to a flat grid (the envelope stays, doing nothing, until released). */
+  reset() { if (this.frame) { this.grid = flatGrid(UNIT).map((p) => apply(this.frame!, p)); this.style = 'custom'; this.write('Reset envelope'); this.ed.hooks.toolOptionsChanged?.(); } }
+
+  /** Remove the envelope from the selection (the artwork goes back to its own shape). */
+  release() {
     const s = this.ed.store;
-    this.applying = true;
-    for (const L of this.leaves) normalizePathOrigin(s, L.id);
-    this.leaves = null;
-    s.emit('change');
-    s.commit('Envelope warp');
-    this.applying = false;
-    if (this.box) this.load();
+    this.writing = true;
+    for (const id of this.leaves) { const n = s.get(id); if (envOf(n)) s.update(id, { effects: n!.effects!.filter((e) => e.kind !== 'envelope') } as Partial<VNode>, true); }
+    s.emit('change'); s.commit('Release envelope');
+    this.writing = false;
+    this.load();
   }
-  /** Throw the warp away: the document goes back to the last committed state. */
-  cancel() {
-    if (this.leaves) { this.applying = true; this.ed.store.revert(); this.ed.store.emit('change'); this.applying = false; }
-    this.leaves = null;
-    if (this.box) this.grid = flatGrid(this.box);
-    this.ed.hooks.toolOptionsChanged?.();
-    this.ed.requestRender();
+
+  /** Bake the warp (and any other effects) into plain paths. Text becomes outlines. */
+  expand() {
+    const s = this.ed.store;
+    this.writing = true;
+    let n = 0;
+    for (const id of this.leaves) if (envOf(s.get(id)) && bakeNode(s, id)) n++;
+    if (n) s.commit('Expand envelope');
+    this.writing = false;
+    this.load();
   }
-  /** Back to a flat grid (keeps the warp pending so Apply/Cancel still work). */
-  reset() { if (this.box) { this.grid = flatGrid(this.box); this.style = 'custom'; if (this.leaves) this.preview(); this.ed.hooks.toolOptionsChanged?.(); this.ed.requestRender(); } }
+
+  /** Kept for callers of the old pending model: commits are immediate now. */
+  applyWarp() {}
+  cancel() {}
 
   private hitPoint(screen: Vec): number | null {
     if (!this.grid) return null;
@@ -263,22 +170,17 @@ export class EnvelopeWarpTool implements Tool {
     return null;
   }
 
-  key(e: KeyboardEvent) {
-    if (e.key === 'Enter' && this.pending()) { this.applyWarp(); this.ed.status('Warp applied'); return true; }
-    if (e.key === 'Escape' && this.pending()) { this.cancel(); this.ed.status('Warp cancelled'); return true; }
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && this.pending()) { this.cancel(); this.ed.status('Warp cancelled'); return true; }
-    return false;
-  }
+  key() { return false; }
 
   down(e: PointerInfo) {
     if (e.button !== 0) return;
     const k = this.hitPoint(e.screen);
     if (k !== null && this.grid) { this.drag = { kind: 'point', k, start: e.world, g0: this.grid.map((p) => ({ ...p })), alone: e.alt }; return; }
-    if (this.grid && this.box) {
-      const uv = patchInverse(this.grid, this.box, e.world);
+    if (this.grid && this.frame) {
+      const uv = patchInverse(this.grid, this.box(), e.world);
       if (uv) { this.drag = { kind: 'surface', uv, start: e.world, g0: this.grid.map((p) => ({ ...p })) }; return; }
     }
-    // Off the grid: pick another object (the pending warp is applied by the selection change).
+    // Off the grid: pick another object (its own envelope, if it has one, comes up).
     const hit = this.ed.hit(e.world);
     this.ed.store.setSelection(hit ? [hit] : []);
   }
@@ -288,7 +190,7 @@ export class EnvelopeWarpTool implements Tool {
     if (!dragging || !d || !this.grid) {
       const k = this.hitPoint(e.screen);
       if (k !== this.hot) { this.hot = k; this.ed.requestRender(); }
-      this.ed.setCursor(k !== null ? 'pointer' : this.grid && this.box && patchInverse(this.grid, this.box, e.world) ? 'move' : 'crosshair');
+      this.ed.setCursor(k !== null ? 'pointer' : this.grid && this.frame && patchInverse(this.grid, this.box(), e.world) ? 'move' : 'crosshair');
       return;
     }
     const dx = e.world.x - d.start.x, dy = e.world.y - d.start.y;
@@ -303,13 +205,15 @@ export class EnvelopeWarpTool implements Tool {
       for (let k = 0; k < 16; k++) { g[k].x += (dx * w[k]) / ss; g[k].y += (dy * w[k]) / ss; }
     }
     this.grid = g;
-    this.preview();
+    this.write();
   }
 
   up() {
     if (!this.drag) return;
+    const moved = this.drag;
     this.drag = null;
-    if (this.style !== 'custom') { this.style = 'custom'; }
+    if (moved) this.write('Envelope warp');
+    this.style = 'custom';
     this.ed.hooks.toolOptionsChanged?.();
     this.ed.requestRender();
   }

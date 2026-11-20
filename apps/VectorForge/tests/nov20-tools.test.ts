@@ -10,6 +10,7 @@ import { erasePath, subCubic } from '../src/core/tools/path-eraser';
 import { addMeshLines, createMesh, invBilinear, locate, meshColorAt, moveMeshPoint, rasterMesh, removeMeshLines } from '../src/core/paint/mesh';
 import { flatGrid, patchInverse, patchPoint, styleGrid, warpPathData } from '../src/core/tools/envelope-warp';
 import { textPathLayout } from '../src/core/geometry/textpath';
+import { nodeGeometry } from '../src/core/geometry/compute';
 import { putOnPath, removeFromPath, textAndPath } from '../src/core/textonpath';
 import { sameAs } from '../src/ui/selectsame';
 import { CornerClicks, clickCorner, type Widget } from '../src/core/tools/corner-widgets';
@@ -140,6 +141,21 @@ describe('envelope warp', () => {
     const q = patchInverse(g, box, p)!;
     expect(q.x).toBeCloseTo(0.3, 3); expect(q.y).toBeCloseTo(0.7, 3);
     expect(patchInverse(g, box, { x: -500, y: -500 })).toBeNull();
+  });
+  it('lives on as a path effect: the original outline stays, the geometry is warped', () => {
+    const s = new Store();
+    const r = createNode({ type: 'rect', w: 200, h: 100 });
+    r.transform.x = 10; r.transform.y = 20;
+    s.insert(r, s.insertionParent());
+    // The grid in the rectangle's own coordinates, D taking them to u, v.
+    const own = { x: 0, y: 0, w: 200, h: 100 };
+    s.update(r.id, { effects: [{ id: 'e', kind: 'envelope', on: true, env: { D: [1 / 200, 0, 0, 1 / 100, 0, 0], grid: styleGrid(own, 'arc', 50) } }] } as never);
+    const d = nodeGeometry(s, r.id)!;
+    expect(Math.min(...d[0].nodes.map((a) => a.y))).toBeLessThan(0);
+    expect((s.get(r.id) as { w: number }).w).toBe(200);
+    // Turned off: the plain rectangle again.
+    s.update(r.id, { effects: [{ id: 'e', kind: 'envelope', on: false, env: { D: [1 / 200, 0, 0, 1 / 100, 0, 0], grid: styleGrid(own, 'arc', 50) } }] } as never);
+    expect(Math.min(...nodeGeometry(s, r.id)![0].nodes.map((a) => a.y))).toBeCloseTo(0);
   });
 });
 

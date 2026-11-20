@@ -1,3 +1,4 @@
+import { textOutlines } from './textoutline';
 import { DEG, identity, invert, multiply, rectUnion, rotate, transformRect, transformToMatrix, translate, type Mat, type Rect, type Vec } from '../math/matrix';
 import type { Store } from '../model/store';
 import type { PathData, RadialNode, TextNode, VNode } from '../model/types';
@@ -74,6 +75,8 @@ export function nodeGeometry(store: Store, id: string): PathData | null {
     case 'boolean': d = booleanGeometry(store, id); break;
     case 'radial': d = n.params.mode === 'wedge' ? wedgeGeometry(n) : null; break;
     case 'offset': d = offsetGeometry(store, n); break;
+    // Text runs through effects as outlines (an envelope warp on text, Bend…); otherwise it's drawn as text.
+    case 'text': d = textHasEffects(n) ? textOutlines(n) : null; break;
     default: d = null;
   }
   if (d && n.effects?.some((e) => e.on)) d = runEffects(d, n.effects, (src) => {
@@ -213,6 +216,12 @@ function measurer() {
   return measureCtx;
 }
 export const fontString = (t: TextNode) => `${t.fontStyle} ${t.fontWeight} ${t.fontSize}px ${t.fontFamily}`;
+/** Text with live effects is drawn, measured and exported as its (warped) outlines. */
+export const textHasEffects = (n: VNode) => n.type === 'text' && !n.onPath && !!n.effects?.some((e) => e.on);
+
+/** The baseline of a text's line (its own coordinates). */
+export const textBaseline = (n: TextNode, line: number) => n.fontSize * n.lineHeight * line + n.fontSize * (0.8 + (n.lineHeight - 1) / 2);
+
 /** Width of one styled piece (with the letter spacing after each of its letters). */
 export function pieceWidth(t: TextNode, p: TextPiece): number {
   const ctx = measurer();
@@ -258,6 +267,7 @@ export function localBounds(store: Store, id: string): Rect | null {
     case 'rect': r = { x: 0, y: 0, w: n.w, h: n.h }; break;
     case 'ellipse': r = n.start !== undefined && n.end !== undefined ? pathBounds(nodeGeometry(store, id) ?? []) : { x: 0, y: 0, w: n.w, h: n.h }; break;
     case 'text': {
+      if (textHasEffects(n)) { r = pathBounds(nodeGeometry(store, id) ?? []); break; }
       const tp = n.onPath ? textPathLayout(store, n) : null;
       if (tp) { r = textPathBounds(tp, n.fontSize); break; }
       const l = textLayout(n); r = { x: 0, y: 0, w: l.width, h: l.height }; break;
