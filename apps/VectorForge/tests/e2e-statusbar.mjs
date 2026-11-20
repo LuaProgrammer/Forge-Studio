@@ -12,8 +12,10 @@ await wait(300);
 let fail = 0;
 const check = (n, ok, d = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} ${n} ${ok ? '' : d}`); if (!ok) fail++; };
 const W = (f, ...a) => page.evaluate(f, ...a);
-const pad = await W(() => { const c = getComputedStyle(document.querySelector('.statusbar')); return [c.paddingTop, c.paddingBottom, c.paddingLeft, c.paddingRight].join(); });
-check('Padding 2px top/bottom, 4px left/right', pad === '2px,2px,4px,4px', pad);
+const pad = await W(() => { const e = document.querySelector('.statusbar'), c = getComputedStyle(e); return [e.getBoundingClientRect().height, c.paddingLeft, c.paddingRight].join(); });
+check('25 px tall (Preferences › Status bar height), 4px left/right', pad === '25,4px,4px', pad);
+const tall = await W(async () => { const { setPrefs } = window.vectorforge.__prefs ?? {}; document.documentElement.style.setProperty('--sb-h', '32px'); await new Promise((r) => requestAnimationFrame(r)); const hgt = document.querySelector('.statusbar').getBoundingClientRect().height; document.documentElement.style.setProperty('--sb-h', '25px'); void setPrefs; return hgt; });
+check('Its height follows the setting', tall === 32, String(tall));
 const order = await W(() => [...document.querySelector('.statusbar').children].slice(0, 4).map((e) => e.className + (e.tagName === 'SELECT' ? '#sel' : '')).join('|'));
 check('First: zoom, rotation, artboard, color channel', /zoom-box.*\|.*sb-rot.*\|.*sb-art\|.*sb-mode/.test(order), order);
 // Rotation
@@ -43,7 +45,7 @@ await wait(150);
 check('Color channel sets the document mode', (await W(() => window.vectorforge.store.doc.colorMode)) === 'cmyk');
 // Artboard
 await W(() => { window.vectorforge.editor.viewport.zoom = 5; });
-await page.click('.sb-art'); await wait(150);
+await page.click('.sb-art .dd-arrow'); await wait(150);
 await W(() => [...document.querySelectorAll('.dd-list .dd-item')].find((e) => e.textContent.includes('Artboard 1')).click()); await wait(100);
 check('Artboard list fits the picked artboard', (await W(() => window.vectorforge.editor.viewport.zoom)) < 5);
 // Menu stays open

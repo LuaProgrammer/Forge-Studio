@@ -22,9 +22,35 @@ export class PenTool implements Tool {
   private dragging = false;
   private closing = false;
   private hover: Vec | null = null;
+  /** The path last drawn, and whether an Undo stepped back into it (so Redo picks the drawing up again). */
+  private lastId: string | null = null;
+  private resumable = false;
 
   constructor(private ed: Editor) {}
   busy() { return this.dragging; }
+
+  /** Every node is its own undo step (Illustrator): Undo while drawing takes the last node away and drawing goes on;
+   *  Redo puts it back. Undoing the first node removes the path. */
+  undo() {
+    if (!this.pathId) return false;
+    const s = this.ed.store;
+    s.undo();
+    const n = this.node();
+    if (!n || n.type !== 'path' || n.d[0]?.closed) this.pathId = null;
+    this.resumable = true;
+    this.ed.requestRender();
+    return true;
+  }
+  redo() {
+    if (!this.pathId && !this.resumable) return false;
+    const s = this.ed.store;
+    s.redo();
+    const n = this.lastId ? s.get<PathNode>(this.lastId) : null;
+    this.pathId = n && n.type === 'path' && !n.d[0]?.closed ? n.id : null;
+    if (this.pathId) s.setSelection([this.pathId]);
+    this.ed.requestRender();
+    return true;
+  }
 
   private node() { return this.pathId ? this.ed.store.get<PathNode>(this.pathId) ?? null : null; }
 
@@ -53,7 +79,8 @@ export class PenTool implements Tool {
       const node = createNode({ type: 'path', d: [{ closed: false, nodes: [anchor(p.x, p.y)] }], style: ed.newStyle(true) });
       s.insert(node, parent);
       s.setSelection([node.id]);
-      this.pathId = node.id;
+      this.pathId = this.lastId = node.id;
+      this.resumable = true;
       this.dragging = true;
       return;
     }
@@ -97,13 +124,17 @@ export class PenTool implements Tool {
   }
 
   up() {
+    if (!this.dragging) return;
     this.dragging = false;
-    if (this.closing) { this.closing = false; this.finish(); }
+    if (this.closing) { this.closing = false; this.finish(); return; }
+    // The node (with the handles its drag gave it) is one undo step.
+    if (this.node()) this.ed.store.commit('Pen node');
   }
 
   finish() {
     const s = this.ed.store, n = this.node();
     this.pathId = null;
+    this.resumable = false;
     if (!n) return;
     if (n.d[0].nodes.length < 2) { s.remove(n.id); s.commit('Pen'); return; }
     normalizePathOrigin(s, n.id);
@@ -119,7 +150,8 @@ export class PenTool implements Tool {
     if ((e.key === 'Backspace' || e.key === 'Delete') && this.node()) {
       const n = this.node()!;
       n.d[0].nodes.pop();
-      if (!n.d[0].nodes.length) { this.ed.store.remove(n.id); this.pathId = null; } else this.ed.store.changed(n.id);
+      if (!n.d[0].nodes.length) { this.ed.store.remove(n.id); this.pathId = null; this.resumable = false; } else this.ed.store.changed(n.id);
+      this.ed.store.commit('Delete pen node');
       return true;
     }
     return false;

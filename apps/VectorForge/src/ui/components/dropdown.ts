@@ -27,6 +27,8 @@ export interface DropdownOptions {
   /** Class and minimum width of the open list (e.g. a taller list for fonts). */
   listCls?: string;
   listWidth?: number;
+  /** Fire `onChange` even when the picked value is the current one (a list of places to go, like the status bar's artboards). */
+  repick?: boolean;
 }
 
 const NS = '__dd';
@@ -40,10 +42,12 @@ export class Dropdown {
   private typed = false;
   private listCls?: string;
   private listWidth?: number;
+  private repick = false;
+  private onRepick?: (v: string) => void;
 
   constructor(o: DropdownOptions = {}) {
     const sel = o.adopt ?? h('select', { title: o.title ?? '' });
-    this.listCls = o.listCls; this.listWidth = o.listWidth;
+    this.listCls = o.listCls; this.listWidth = o.listWidth; this.repick = !!o.repick; this.onRepick = o.onChange;
     this.select = sel;
     if (!o.adopt && o.options) this.setOptions(o.options);
     if (o.value !== undefined) sel.value = o.value;
@@ -153,6 +157,7 @@ export class Dropdown {
   }
   /** Pick a value as if the person did (fires the select's input/change). */
   choose(v: string) {
+    if (v === this.select.value && this.repick) this.onRepick?.(v);
     if (v !== this.select.value) {
       this.select.value = v;
       this.select.dispatchEvent(new Event('input', { bubbles: true }));

@@ -154,6 +154,14 @@ describe('snapping', () => {
     expect(r.lines.some((l) => l.axis === 'x' && l.pos === 200)).toBe(true);
     expect(r.distances.some((d) => Math.abs(d.value - 30) < 0.5)).toBe(true);
   });
+  it('snaps points to the symmetry center and mirror lines (extra targets)', () => {
+    const sn = setup();
+    sn.extra = () => ({ points: [{ x: 600, y: 600 }], lines: [[{ x: 500, y: -1000 }, { x: 500, y: 3000 }]], name: 'Symmetry' });
+    expect(sn.snapPoint({ x: 602, y: 603 }, 1).p).toEqual({ x: 600, y: 600 });
+    const q = sn.snapPoint({ x: 503.5, y: 900.3 }, 1);
+    expect(q.p.x).toBeCloseTo(500); expect(q.p.y).toBeCloseTo(900.3);
+    expect(q.hint?.text).toMatch(/symmetry line/);
+  });
   it('falls back to the integer pixel grid, Alt bypasses', () => {
     const sn = setup();
     const r = sn.snapRect({ x: 600.4, y: 700.7, w: 10, h: 10 }, 1);

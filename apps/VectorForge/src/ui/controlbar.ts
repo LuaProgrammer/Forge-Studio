@@ -422,7 +422,7 @@ export class ControlBar extends Panel {
         const st = this.ed.tools.get('symmetry') as SymmetryTool | undefined, sym = this.ed.symmetry;
         const redraw = () => { this.ed.requestRender(); this.ed.hooks.toolOptionsChanged?.(); };
         return wrap([
-          this.select('Symmetry', [['off', 'Off'], ['vertical', 'Mirror left–right'], ['horizontal', 'Mirror top–bottom'], ['both', 'Mirror both ways'], ['radial', 'Radial']], () => sym.mode, (v) => { sym.mode = v as SymmetryMode; redraw(); }, false, 160),
+          this.select('Mode', [['off', 'Off'], ['vertical', 'Mirror left–right'], ['horizontal', 'Mirror top–bottom'], ['both', 'Mirror both ways'], ['radial', 'Radial']], () => sym.mode, (v) => { sym.mode = v as SymmetryMode; redraw(); }, false, 172),
           sym.mode === 'radial' ? this.num('Copies', () => sym.count, (v) => { sym.count = Math.max(2, Math.min(64, Math.round(v))); redraw(); }, { min: 2, max: 64, step: 1, decimals: 0, width: 88 }) : null,
           sym.mode === 'radial' ? this.check('Kaleidoscope', () => sym.kaleido, (v) => { sym.kaleido = v; redraw(); }, 'Each wedge mirrored too') : null,
           sym.mode !== 'off' ? this.num('Angle', () => sym.angle, (v) => { sym.angle = v; redraw(); }, { suffix: '°', min: -360, max: 360, title: 'The mirror line\'s turn', width: 82 }) : null,

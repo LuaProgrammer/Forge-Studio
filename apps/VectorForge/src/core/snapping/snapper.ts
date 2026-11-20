@@ -76,7 +76,23 @@ export class Snapper {
   private ptGrid: { cell: number; map: Map<string, number[]> } | null = null;
   private segGrid: { cell: number; map: Map<string, number[]> } | null = null;
 
+  /** More targets from outside the document: the symmetry center and mirror lines (set by symmetry.ts). */
+  extra: (() => { points: Vec[]; lines: [Vec, Vec][]; name: string } | null) | null = null;
+
   constructor(private store: Store) {}
+
+  /** The nearest extra target (a point first, then a line) within `thr`. */
+  private nearestExtra(p: Vec, thr: number): { p: Vec; text: string } | null {
+    const x = this.extra?.(); if (!x) return null;
+    for (const q of x.points) if (Math.hypot(q.x - p.x, q.y - p.y) <= thr) return { p: q, text: `${x.name} center` };
+    let best: { p: Vec; d: number } | null = null;
+    for (const [a, b] of x.lines) {
+      const dx = b.x - a.x, dy = b.y - a.y, L = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / L));
+      const q = { x: a.x + dx * t, y: a.y + dy * t }, d = Math.hypot(q.x - p.x, q.y - p.y);
+      if (d <= thr && (!best || d < best.d)) best = { p: q, d };
+    }
+    return best ? { p: best.p, text: `${x.name} line` } : null;
+  }
 
   /** Whole-pixel rounding is on (and snapping is on at all). */
   get pixelOn() { return this.settings.enabled && this.settings.pixel; }
@@ -438,6 +454,8 @@ export class Snapper {
     if (t) return { p: t.q.p, lines: [], hint: { p: t.q.p, text: `${KIND_NAME[what]} to ${KIND_NAME[t.q.kind].toLowerCase()}` } };
     const op = this.nearestOnPaths(p, thr);
     if (op) return { p: op.p, lines: [], hint: { p: op.p, text: `${KIND_NAME[what]} to path` } };
+    const xt = this.nearestExtra(p, thr);
+    if (xt) return { p: xt.p, lines: [], hint: { p: xt.p, text: `${KIND_NAME[what]} to ${xt.text.toLowerCase()}` } };
     if (this.settings.point || this.settings.smooth) { const al = this.alignToNodes(p, thr); if (al) return al; }
     const bx = this.best([p.x], 'x', thr), by = this.best([p.y], 'y', thr);
     if (!bx && !by && this.settings.grid && this.grid.spacing > 0) return { p: this.gridPoint(p), lines: [] };

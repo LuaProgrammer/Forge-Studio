@@ -11,7 +11,7 @@ import { comboOf, keysFor, type Keymap } from './keymap';
 import { LAYERS_PANEL_DEFAULT, SWATCH_DEFAULTS, PICK_DEFAULTS, grabSensitivity, doubleClickMs, PREFS, layersPanelPrefs, setPrefs, type LayersPanelPrefs } from './prefs';
 import { allThemes, themeSwatch, type Theme } from './theme';
 import { uid } from '../core/model/factory';
-import { applyUIScale } from './uiscale';
+import { applyStatusHeight, applyUIScale, STATUS_HEIGHT } from './uiscale';
 import { pickFolder } from '../io/files';
 
 /** Edit › Preferences (Ctrl+Shift+P in the Inkscape keys, Ctrl+K in Illustrator's). */
@@ -131,6 +131,7 @@ function interfacePane(): HTMLElement[] {
     rowSlider('Corner radius', 0, 8, 0.5, () => PREFS.uiRadius, (v) => setPrefs({ uiRadius: v }), { suffix: ' px', decimals: 1 }),
     rowSlider('Commands bar size', 0.8, 1.6, 0.05, () => PREFS.barSizes?.commands ?? 1, (v) => { setPrefs({ barSizes: { ...PREFS.barSizes, commands: v } }); window.dispatchEvent(new Event('vf-bar-sizes')); }, { scale: 100, suffix: '%' }),
     rowSlider('Tool controls bar size', 0.8, 1.6, 0.05, () => PREFS.barSizes?.control ?? 1, (v) => { setPrefs({ barSizes: { ...PREFS.barSizes, control: v } }); window.dispatchEvent(new Event('vf-bar-sizes')); }, { scale: 100, suffix: '%' }),
+    rowSlider('Status bar height', 18, 40, 1, () => PREFS.statusHeight ?? STATUS_HEIGHT, (v) => { setPrefs({ statusHeight: v }); applyStatusHeight(); }, { suffix: ' px', decimals: 0 }, STATUS_HEIGHT),
     rowSlider('Interface scale', 0.8, 1.5, 0.05, () => PREFS.uiScale ?? 1, (v) => { setPrefs({ uiScale: v }); applyUIScale(); }, { scale: 100, suffix: '%' }),
     h('label', { class: 'check' }, pb, h('span', {}, 'Canvas around the artboard matches the interface brightness (Illustrator)')),
     ...layersPanelPane(),

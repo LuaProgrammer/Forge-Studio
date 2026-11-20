@@ -73,8 +73,33 @@ export function symmetryLines(sym: Symmetry, c: Vec, len: number): [Vec, Vec][] 
  * Hook into the store's commits: new objects drawn with a drawing tool while symmetry is on get their copies; every
  * copy follows its original's position (its mirror matrix re-applied).
  */
+/** While the mirror line itself is dragged, it isn't a snap target. */
+export const symState = { dragging: false };
+
+/** The mirror line's turn handle: on the first line, this many screen px from the center (the "up" end). */
+export const TURN_PX = 72;
+export function symmetryTurnHandle(ed: Editor): Vec {
+  const c = symmetryCenter(ed), a = ((ed.symmetry.mode === 'horizontal' ? ed.symmetry.angle + 90 : ed.symmetry.angle) * Math.PI) / 180, r = TURN_PX / ed.viewport.zoom;
+  // Radial lines run from the center the other way.
+  const k = ed.symmetry.mode === 'radial' ? -1 : 1;
+  return { x: c.x + k * Math.sin(a) * r, y: c.y - k * Math.cos(a) * r };
+}
+/** The mirror angle that puts the turn handle at `p` (the inverse of `symmetryTurnHandle`). */
+export function symmetryAngleAt(ed: Editor, p: Vec): number {
+  const c = symmetryCenter(ed), k = ed.symmetry.mode === 'radial' ? -1 : 1;
+  let a = (Math.atan2(k * (p.x - c.x), -k * (p.y - c.y)) * 180) / Math.PI;
+  if (ed.symmetry.mode === 'horizontal') a -= 90;
+  return ((a + 540) % 360) - 180;
+}
+
 export function installSymmetry(ed: Editor) {
   const s = ed.store;
+  // Drawing snaps to the symmetry center and the mirror lines.
+  ed.snapper.extra = () => {
+    if (ed.symmetry.mode === 'off' || symState.dragging) return null;
+    const c = symmetryCenter(ed), len = Math.max(s.doc.width, s.doc.height) * 4 + 4000 / Math.max(0.01, ed.viewport.zoom);
+    return { points: [c], lines: symmetryLines(ed.symmetry, c, len), name: 'Symmetry' };
+  };
   s.beforeCommit.push((_label, isNew) => {
     // Copies follow their originals.
     for (const n of Object.values(s.doc.nodes)) {

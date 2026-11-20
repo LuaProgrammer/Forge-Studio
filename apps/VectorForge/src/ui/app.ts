@@ -1,4 +1,6 @@
 import { recolorDialog } from './recolor';
+import { iconBoxesDialog } from './iconboxes';
+import { customMenu, extensionsManager, installUserExtensions } from './userext';
 import { spriteSheetDialog } from './spritesheet';
 import { HalftonePanel } from './panels/halftone';
 import { launchFiles, registerFileTypes, watchOpenRequests } from '../io/nativehelper';
@@ -31,7 +33,7 @@ import { EffectsPanel } from './panels/effects';
 import { objectsToSymbol } from '../core/symbols';
 import { arrangeDialog } from './arrangedialog';
 import { snapshotsDialog, takeSnapshot } from './snapshots';
-import { applyUIScale } from './uiscale';
+import { applyStatusHeight, applyUIScale } from './uiscale';
 import { busy } from './busy';
 import { connectNative, native } from './titlebar';
 import { baseName, defaultFolder, dirName, openDialog, readPath, rememberRecent, saveDialog, writeInto, writePath, type Folder } from '../io/files';
@@ -229,6 +231,7 @@ export class App {
       halftone: { title: 'Halftone', icon: 'halftone', el: new HalftonePanel(ed).el },
     };
     this.registerActions();
+    installUserExtensions(ed, this.keys);
     this.layout();
     ed.setTool('select');
     this.bridge = new MotionBridge(this.store);
@@ -297,8 +300,8 @@ export class App {
       A('file.svgApp', 'Open SVG Files with VectorForge…', 'File', () => void this.makeSvgApp()),
       A('window.nextDoc', 'Next Document', 'Window', () => this.docs.next(1)),
       A('window.prevDoc', 'Previous Document', 'Window', () => this.docs.next(-1)),
-      A('edit.undo', 'Undo', 'Edit', () => { if (!ed.tool.busy?.()) s.undo(); }),
-      A('edit.redo', 'Redo', 'Edit', () => s.redo()),
+      A('edit.undo', 'Undo', 'Edit', () => { if (ed.tool.busy?.() || ed.tool.undo?.()) return; s.undo(); }),
+      A('edit.redo', 'Redo', 'Edit', () => { if (ed.tool.busy?.() || ed.tool.redo?.()) return; s.redo(); }),
       A('edit.cut', 'Cut', 'Edit', () => { this.copy(); cmd.deleteSelection(s); }, sel),
       A('edit.copy', 'Copy', 'Edit', () => this.copy(), sel),
       A('edit.paste', 'Paste', 'Edit', () => this.pasteInternal(false)),
@@ -390,6 +393,8 @@ export class App {
       // Effect › Pixelate › Color Halftone: its own panel, with live preview.
       A('effect.colorHalftone', 'Color Halftone…', 'Extensions', () => this.openPanel('halftone')),
       A('ext.spriteSheet', 'Sprite Sheet…', 'Extensions', () => spriteSheetDialog(ed)),
+      A('ext.iconBoxes', 'Icon Boxes…', 'Extensions', () => iconBoxesDialog(ed, () => spriteSheetDialog(ed)), sel),
+      A('ext.manage', 'Manage Extensions…', 'Extensions', () => extensionsManager(ed)),
       A('ext.nineSlice', '9-Slice…', 'Extensions', () => nineSlicePreview(ed, cmd.topLevelSelection(s)[0]), () => cmd.topLevelSelection(s).length === 1),
       A('view.zoomIn', 'Zoom In', 'View', () => this.canvas.zoomBy(1.25)),
       A('view.zoomOut', 'Zoom Out', 'View', () => this.canvas.zoomBy(0.8)),
@@ -440,7 +445,7 @@ export class App {
       'align.left': 'alignL', 'align.hcenter': 'alignHC', 'align.right': 'alignR', 'align.top': 'alignT', 'align.vcenter': 'alignVC', 'align.bottom': 'alignB',
       'view.zoomIn': 'zoomT', 'view.outline': 'outline', 'view.guides': 'guides', 'view.snapping': 'magnet', 'view.grid': 'snapGrid', 'view.pixelSnap': 'snapPixel', 'view.pointSnap': 'snapNodes', 'view.smartGuides': 'snapSmart',
       'help.shortcuts': 'keyboard', 'file.motion': 'motion',
-      'ext.dynamicOffset': 'outset', 'ext.linkedOffset': 'link', 'ext.traceBitmap': 'image', 'ext.fillBetween': 'combine', 'ext.radial': 'radial', 'ext.nineSlice': 'slice', 'ext.spriteSheet': 'tileGrid', 'effect.colorHalftone': 'halftone',
+      'ext.dynamicOffset': 'outset', 'ext.linkedOffset': 'link', 'ext.traceBitmap': 'image', 'ext.fillBetween': 'combine', 'ext.radial': 'radial', 'ext.nineSlice': 'slice', 'ext.spriteSheet': 'tileGrid', 'ext.iconBoxes': 'iconBox', 'ext.manage': 'extensions', 'effect.colorHalftone': 'halftone',
     };
   }
 
@@ -464,7 +469,7 @@ export class App {
       ['View', ['view.zoomIn', 'view.zoomOut', 'view.zoom100', 'view.zoomSelection', 'view.zoomDrawing', 'view.zoomPage', null,
         chk('view.outline', () => ed.outlineMode), chk('view.rulers', () => PREFS.rulers !== false), chk('view.showGrid', () => !!this.store.doc.grid?.show), chk('view.isoGrid', () => this.store.doc.grid?.type === 'iso'), chk('view.pixelGrid', () => ed.showPixelGrid), chk('view.guides', () => sn.guides), null,
         chk('view.snapping', () => sn.enabled), chk('view.smartGuides', () => sn.smart), chk('view.pointSnap', () => sn.point), chk('view.grid', () => sn.grid), chk('view.pixelSnap', () => sn.pixel)]],
-      ['Extensions', [{ label: 'Offsets', sub: ['ext.dynamicOffset', 'ext.linkedOffset'] }, { label: 'Pixelate', sub: ['effect.colorHalftone'] }, null, 'ext.traceBitmap', null, { label: 'Generate from Path', sub: ['ext.fillBetween'] }, { label: 'Roblox', sub: ['ext.nineSlice', 'ext.spriteSheet', 'ext.radial'] }]],
+      ['Extensions', [{ label: 'Offsets', sub: ['ext.dynamicOffset', 'ext.linkedOffset'] }, { label: 'Pixelate', sub: ['effect.colorHalftone'] }, null, 'ext.traceBitmap', null, { label: 'Generate from Path', sub: ['ext.fillBetween'] }, { label: 'Roblox', sub: ['ext.iconBoxes', 'ext.nineSlice', 'ext.spriteSheet', 'ext.radial'] }, null, { label: 'Custom', get sub() { return customMenu(); } }]],
       ['Window', [
         { label: 'Workspace', sub: [...host().workspaces().map((n) => ({ label: n, run: () => host().switchWorkspace(n), check: () => host().current === n })), null,
           { label: 'Reset Workspace', run: () => host().resetWorkspace() }, { label: 'New Workspace…', run: () => host().newWorkspaceDialog() }, { label: 'Manage Workspaces…', run: () => host().manageDialog() }] },
@@ -495,6 +500,7 @@ export class App {
     ed.hooks.nodeSelection = () => this.control.nodeSelectionChanged();
     queueMicrotask(() => this.control.schedule());
     applyUIScale();
+    applyStatusHeight();
     this.toolbox = new Toolbox(ed, this.keys);
     this.toolbox.onColumns = (n) => this.host.setTools({ toolsColumns: n });
     this.status = h('span', { class: 'status-text' });
@@ -960,6 +966,8 @@ export class App {
     const s = this.store, ed = this.editor;
     window.addEventListener('keydown', (e) => {
       if (isTyping(e) || document.querySelector('.modal-back')) return;
+      // Delete over a guide or the mirror line (or right after clicking one) removes it, before the tool or the selection.
+      if ((e.key === 'Delete' || e.key === 'Backspace') && !e.ctrlKey && !e.metaKey && !e.altKey && this.canvas.deleteHot()) { e.preventDefault(); return; }
       if (ed.tool.key?.(e)) { e.preventDefault(); return; }
       // Clipboard keys go through the browser's copy/cut/paste events.
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && ['c', 'x', 'v'].includes(e.key.toLowerCase())) return;

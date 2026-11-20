@@ -70,6 +70,8 @@ export interface Prefs {
   snapshots?: number;
   /** Interface scale (0.8…1.5), SurfacePaint-style. */
   uiScale?: number;
+  /** Status bar height in px (18…40; default 25). */
+  statusHeight?: number;
   /** Command palette: most recently run commands first. */
   paletteRecent?: string[];
   /** Show the Start screen when the app opens. */

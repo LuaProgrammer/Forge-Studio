@@ -34,3 +34,11 @@ export function applyUIScale() {
   document.documentElement.style.zoom = z === 1 ? '' : String(z);
   requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
 }
+
+/** The status bar's height (Preferences › Interface), as the `--sb-h` variable its CSS reads. */
+export const STATUS_HEIGHT = 25;
+export function applyStatusHeight() {
+  const v = Math.max(18, Math.min(40, Math.round(PREFS.statusHeight ?? STATUS_HEIGHT)));
+  document.documentElement.style.setProperty('--sb-h', `${v}px`);
+  requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
+}

@@ -9,7 +9,7 @@ import { localBounds, worldBounds } from '../core/geometry/compute';
 import { COLORS, fmt, label } from '../core/tools/draw';
 import { h } from './dom';
 import { RichText } from './components/richtext';
-import { symmetryCenter, symmetryLines } from '../core/symmetry';
+import { symState, symmetryAngleAt, symmetryCenter, symmetryLines, symmetryTurnHandle } from '../core/symmetry';
 import { onPrefs, PREFS } from './prefs';
 import { contextMenu } from './ctxmenu';
 import { UNITS } from '../core/units';
@@ -25,7 +25,12 @@ export function setRulersVisible(on: boolean) { rulersWanted = on; syncRuler(); 
 
 type Special =
   | { kind: 'pan'; start: Vec; panX: number; panY: number; right?: boolean }
-  | { kind: 'guide'; id: string; axis: 'x' | 'y'; isNew: boolean };
+  | { kind: 'guide'; id: string; axis: 'x' | 'y'; isNew: boolean }
+  | { kind: 'sym'; part: SymPart; start: Vec; c0: Vec; moved: boolean };
+/** Parts of the symmetry overlay that can be grabbed. */
+type SymPart = 'center' | 'line' | 'turn';
+/** Tools that can grab guides and the mirror line (drawing tools draw over them instead). */
+const GRAB_TOOLS = new Set(['select', 'symmetry']);
 
 /** The infinite canvas: rendering loop, rulers/guides, pointer routing to tools, text editing overlay. */
 export class CanvasView {
@@ -35,6 +40,10 @@ export class CanvasView {
   private down = false;
   /** The guide under the pointer or being dragged (highlighted). */
   private hotGuide: string | null = null;
+  /** The guide clicked last (Delete removes it), and the mirror line's hovered / picked part. */
+  private selGuide: string | null = null;
+  private hotSym: SymPart | null = null;
+  private selSym = false;
   /**
    * Our own double-click: the browser's `dblclick` also fires when the second press was a drag (click, then start a
    * rubber band right away), which threw the node tool back to the selector. Here only two presses that stay put,
@@ -280,7 +289,7 @@ export class CanvasView {
     if (ed.snapper.settings.guides) for (const g of d.guides) {
       // The guide under the pointer (or being dragged) is drawn in the inverse of what's behind it, thicker, so it's
       // plain that it can be grabbed.
-      const hot = this.hotGuide === g.id;
+      const hot = this.hotGuide === g.id || this.selGuide === g.id;
       ctx.save();
       if (hot) { ctx.globalCompositeOperation = 'difference'; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3 * k; }
       else { ctx.strokeStyle = 'rgba(0,200,255,.75)'; ctx.lineWidth = 1; }
@@ -338,13 +347,20 @@ export class CanvasView {
       const c = symmetryCenter(ed), len = Math.max(ed.store.doc.width, ed.store.doc.height) * 4 + 4000 / Math.max(0.01, vp.zoom);
       ctx.save();
       ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.strokeStyle = 'rgba(255, 92, 168, .85)'; ctx.lineWidth = k; ctx.setLineDash([6 * k, 4 * k]);
+      const hot = this.hotSym === 'line' || this.selSym || this.special?.kind === 'sym';
+      ctx.strokeStyle = hot ? 'rgba(255, 92, 168, 1)' : 'rgba(255, 92, 168, .85)'; ctx.lineWidth = (hot ? 2 : 1) * k; ctx.setLineDash([6 * k, 4 * k]);
       ctx.beginPath();
       for (const [a, b] of symmetryLines(ed.symmetry, c, len)) { const A = vp.toScreen(a), B = vp.toScreen(b); ctx.moveTo(A.x * k, A.y * k); ctx.lineTo(B.x * k, B.y * k); }
       ctx.stroke();
       ctx.setLineDash([]);
       const C = vp.toScreen(c);
-      ctx.fillStyle = '#ff5ca8'; ctx.beginPath(); ctx.arc(C.x * k, C.y * k, 4 * k, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#ff5ca8'; ctx.beginPath(); ctx.arc(C.x * k, C.y * k, (this.hotSym === 'center' ? 6 : 4) * k, 0, Math.PI * 2); ctx.fill();
+      // The turn handle (a ring on the line), where the line can be grabbed.
+      if (GRAB_TOOLS.has(ed.tool?.id ?? '')) {
+        const T = vp.toScreen(symmetryTurnHandle(ed));
+        ctx.strokeStyle = '#ff5ca8'; ctx.lineWidth = 1.5 * k; ctx.fillStyle = this.hotSym === 'turn' ? '#ff5ca8' : '#ffffff';
+        ctx.beginPath(); ctx.arc(T.x * k, T.y * k, 4.5 * k, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      }
       ctx.restore();
     }
 
@@ -648,6 +664,48 @@ export class CanvasView {
     return null;
   }
 
+  /** The part of the symmetry overlay under a screen point. */
+  private symHit(p: Vec): SymPart | null {
+    const ed = this.ed;
+    if (ed.symmetry.mode === 'off') return null;
+    const vp = ed.viewport, C = vp.toScreen(symmetryCenter(ed)), T = vp.toScreen(symmetryTurnHandle(ed));
+    if (Math.hypot(T.x - p.x, T.y - p.y) <= 7) return 'turn';
+    if (Math.hypot(C.x - p.x, C.y - p.y) <= 7) return 'center';
+    const len = Math.max(ed.store.doc.width, ed.store.doc.height) * 4 + 4000 / Math.max(0.01, vp.zoom);
+    for (const [a, b] of symmetryLines(ed.symmetry, symmetryCenter(ed), len)) {
+      const A = vp.toScreen(a), B = vp.toScreen(b), dx = B.x - A.x, dy = B.y - A.y, L = dx * dx + dy * dy || 1;
+      const t = Math.max(0, Math.min(1, ((p.x - A.x) * dx + (p.y - A.y) * dy) / L));
+      if (Math.hypot(A.x + dx * t - p.x, A.y + dy * t - p.y) <= 4) return 'line';
+    }
+    return null;
+  }
+
+  /**
+   * Delete / Backspace over a guide or the mirror line (or after clicking one): it goes away. True when it did.
+   * Works with any tool, since only the pointer's spot counts.
+   */
+  deleteHot(): boolean {
+    const ed = this.ed, d = ed.store.doc, p = this.lastPointer;
+    if (this.down) return false;
+    const g = this.hitGuide(p) ?? (this.selGuide ? d.guides.find((q) => q.id === this.selGuide) ?? null : null);
+    if (g) {
+      d.guides = d.guides.filter((q) => q.id !== g.id);
+      this.selGuide = this.hotGuide = null;
+      ed.store.emit('change'); ed.store.commit('Remove guide');
+      ed.requestRender();
+      return true;
+    }
+    if (this.symHit(p) || this.selSym) {
+      ed.symmetry.mode = 'off';
+      this.selSym = false; this.hotSym = null;
+      ed.status('Symmetry off');
+      ed.hooks.toolOptionsChanged?.();
+      ed.requestRender();
+      return true;
+    }
+    return false;
+  }
+
   /** Right-click menu of a guide. */
   private guideMenu(g: Guide, x: number, y: number) {
     const s = this.ed.store, d = s.doc;
@@ -709,9 +767,22 @@ export class CanvasView {
         this.press = { x: pi.screen.x, y: pi.screen.y, n };
         pi.clicks = n;
       } else this.press = null;
+      const hadPick = !!this.selGuide || this.selSym;
+      this.selGuide = null; this.selSym = false;
+      if (hadPick) ed.requestRender();
+      if (e.button === 0 && GRAB_TOOLS.has(ed.tool.id) && !e.altKey) {
+        // The mirror line: drag the center or the line to move it, the ring to turn it.
+        const part = this.symHit(pi.screen);
+        if (part && (ed.tool.id === 'symmetry' || part !== 'line' || !ed.hit(pi.world))) {
+          this.special = { kind: 'sym', part, start: pi.world, c0: symmetryCenter(ed), moved: false };
+          this.selSym = true; symState.dragging = true;
+          ed.snapper.prepare([], ed.viewport.visibleWorld());
+          return;
+        }
+      }
       if (ed.tool.id === 'select' && !e.altKey) {
         const g = this.hitGuide(pi.screen);
-        if (g && !ed.hit(pi.world)) { this.special = { kind: 'guide', id: g.id, axis: g.axis, isNew: false }; ed.snapper.prepare([], ed.viewport.visibleWorld()); return; }
+        if (g && !ed.hit(pi.world)) { this.selGuide = g.id; this.special = { kind: 'guide', id: g.id, axis: g.axis, isNew: false }; ed.snapper.prepare([], ed.viewport.visibleWorld()); return; }
       }
       ed.tool.down?.(pi);
     });
@@ -748,6 +819,33 @@ export class CanvasView {
         ed.requestRender();
         return;
       }
+      if (sp?.kind === 'sym') {
+        const sym = ed.symmetry;
+        if (!sp.moved && Math.hypot(pi.world.x - sp.start.x, pi.world.y - sp.start.y) * ed.viewport.zoom < 3) return;
+        sp.moved = true;
+        if (sp.part === 'turn') {
+          let a = symmetryAngleAt(ed, pi.world);
+          if (e.shiftKey) a = Math.round(a / 15) * 15;
+          sym.angle = Math.round(a * 10) / 10;
+          ed.status(`Mirror line ${sym.angle}° · Shift: 15° steps`);
+        } else if (sp.part === 'center') {
+          const c = { x: sp.c0.x + pi.world.x - sp.start.x, y: sp.c0.y + pi.world.y - sp.start.y };
+          const q = ed.snapper.snapPoint(c, ed.viewport.zoom, e.altKey);
+          sym.center = q.p; ed.overlay.lines = q.lines;
+          ed.status(`Symmetry center ${fmt(q.p.x)}, ${fmt(q.p.y)}${q.hint ? ' · ' + q.hint.text : ''}`);
+        } else {
+          // The grabbed spot of the line follows the pointer and snaps; the line moves with it.
+          const q = ed.snapper.snapPoint(pi.world, ed.viewport.zoom, e.altKey);
+          sym.center = { x: sp.c0.x + q.p.x - sp.start.x, y: sp.c0.y + q.p.y - sp.start.y }; ed.overlay.lines = q.lines;
+          ed.status(`Mirror line moved${q.hint ? ' · ' + q.hint.text : ''}`);
+        }
+        ed.hooks.toolOptionsChanged?.();
+        ed.requestRender();
+        return;
+      }
+      const hs = !this.down && GRAB_TOOLS.has(ed.tool.id) ? this.symHit(pi.screen) : null;
+      if (hs !== this.hotSym) { this.hotSym = hs; if (!hs) c.style.cursor = ed.tool.cursor; ed.requestRender(); }
+      if (hs) { c.style.cursor = hs === 'turn' ? 'grab' : 'move'; ed.tool.move?.(pi, this.down); return; }
       const hg = !this.down && ed.tool.id === 'select' && !ed.hit(pi.world) ? this.hitGuide(pi.screen) : null;
       const hotId = hg?.id ?? null;
       if (hotId !== this.hotGuide) { this.hotGuide = hotId; ed.requestRender(); }
@@ -767,6 +865,16 @@ export class CanvasView {
         c.style.cursor = this.spaceHeld ? 'grab' : ed.tool.cursor;
         // Right-click without dragging: the context menu (right-drag still pans).
         if (sp.right && Math.hypot(pi.screen.x - sp.start.x, pi.screen.y - sp.start.y) < 4) this.onContextMenu(pi, e.clientX, e.clientY);
+        return;
+      }
+      if (sp?.kind === 'sym') {
+        symState.dragging = false;
+        ed.overlay.lines = []; ed.snapper.hint = null;
+        // Dropped on a ruler or off the canvas: symmetry goes off (like a guide).
+        const out = sp.part !== 'turn' && (pi.screen.x < RULER || pi.screen.y < RULER || pi.screen.x > c.clientWidth || pi.screen.y > c.clientHeight);
+        if (out) { ed.symmetry.mode = 'off'; this.selSym = false; ed.status('Symmetry off'); }
+        ed.hooks.toolOptionsChanged?.();
+        ed.requestRender();
         return;
       }
       if (sp?.kind === 'guide') {

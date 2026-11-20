@@ -9,7 +9,6 @@ import { toUnit, UNIT_LIST, type Unit } from '../core/units';
 import { h, svgIcon } from './dom';
 import { NumberBox } from './components/numbox';
 import { Dropdown } from './components/dropdown';
-import { DropButton } from './components/dropbutton';
 import { ICONS } from './icons';
 import type { Keymap } from './keymap';
 import { PREFS, setPrefs } from './prefs';
@@ -65,9 +64,9 @@ export class StatusBar {
   private zoomBox() { return this.parts.zoom; }
 
   private rotNB?: NumberBox;
-  private artBtn?: DropButton;
-  /** The artboard last focused from the list. */
-  private focused: string | null = null;
+  private artBtn?: Dropdown;
+  private artOpts: (unit: string) => void = () => {};
+  private artSig = '';
   private modeSel?: HTMLSelectElement;
   /** The document controls, always first: zoom, canvas rotation, focused artboard, color channel. */
   private docControls() {
@@ -80,13 +79,12 @@ export class StatusBar {
     this.rotNB = rot;
     // Focused artboard: a list of every artboard in the document; picking one fits it in the window.
     const f = (v: number) => { const u = ed.unit, x = toUnit(v, u); return `${u === 'px' ? Math.round(x * 10) / 10 : Math.round(x * 100) / 100}`; };
-    const art = new DropButton({
-      cls: 'sb-art', icon: 'zoomPage', minWidth: 200, title: 'Focused artboard — pick one to fit it in the window',
-      items: () => [{ label: 'Artboards', group: true }, ...this.parts.artboards().map((a) => ({ value: a.id, label: a.name, note: `${f(a.w)} × ${f(a.h)} ${ed.unit}` }))],
-      value: () => this.focused, label: () => this.parts.artboards().find((a) => a.id === this.focused)?.name ?? this.parts.artboards()[0]?.name ?? 'Artboard',
-      pick: (id) => { this.focused = id; this.parts.focusArtboard(id); },
-    });
+    // The same typeable Dropdown as everywhere else: type a name to jump to it.
+    const art = new Dropdown({ cls: 'sb-art', icon: 'zoomPage', title: 'Focused artboard — pick one to fit it in the window', listWidth: 220, repick: true,
+      onChange: (id) => this.parts.focusArtboard(id) });
     this.artBtn = art;
+    this.artOpts = (u) => art.setOptions(this.parts.artboards().map((a) => ({ value: a.id, label: a.name, note: `${f(a.w)} × ${f(a.h)} ${u}` })));
+    this.artOpts(ed.unit);
     const mode = new Dropdown({ options: [{ value: 'rgb', label: 'RGB' }, { value: 'cmyk', label: 'CMYK' }], value: ed.store.doc.colorMode ?? 'rgb', cls: 'sb-unit sb-mode', title: 'Document color channel (RGB / CMYK)', onChange: (v) => { ed.store.doc.colorMode = v as 'rgb' | 'cmyk'; ed.store.commit('Color mode'); } });
     this.modeSel = mode.select;
     return [this.zoomBox(), rot.el, art.el, mode.el];
@@ -149,7 +147,10 @@ export class StatusBar {
     this.rotNB?.sync();
     if (this.artBtn) {
       const ab = artboardOf(d, ed.viewport.visibleWorld());
-      this.focused = ab.id;
+      // Rebuild the list only when the artboards (or the unit) change.
+      const sig = u + JSON.stringify(this.parts.artboards().map((a) => [a.id, a.name, a.w, a.h]));
+      if (sig !== this.artSig) { this.artSig = sig; this.artOpts(u); }
+      if (document.activeElement !== this.artBtn.input) this.artBtn.value = ab.id;
       this.artBtn.el.title = `Focused artboard: ${ab.name} (${f(ab.w)} × ${f(ab.h)} ${u}) — pick an artboard to fit it in the window`;
       this.artBtn.sync();
     }

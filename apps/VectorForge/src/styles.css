@@ -1288,6 +1288,7 @@ body.vf-picking canvas.vf-canvas { cursor: crosshair !important; }
 
 /* Components in the bars: fixed widths, compact heights */
 .panel-body.controlbar .nb, .panel-body.controlbar .dd { flex: none; }
+.panel-body.controlbar .field .dd { flex: 1 1 0; min-width: 0; }
 .cb-xf .nb { width: 92px; }
 .panel-body.controlbar .ci.cb-color { flex: none; width: 168px; }
 .panel-body.controlbar .ci.cb-color.stroke .ci-sw > i { inset: 0; -webkit-mask: radial-gradient(transparent 0 3px, #000 3.5px); mask: linear-gradient(#000, #000) exclude, linear-gradient(#000, #000) content-box; padding: 4px; }
@@ -1299,6 +1300,11 @@ body.vf-picking canvas.vf-canvas { cursor: crosshair !important; }
 .statusbar .nb.zoom-box { width: 84px; }
 .statusbar .dd.sb-unit { width: 64px; padding: 0 !important; }
 .statusbar .sb-art { white-space: nowrap; flex: none; }
+.statusbar .dd.sb-art { width: 150px; }
+/* Height from Preferences › Interface (--sb-h); the controls grow with it. */
+.app > .statusbar { height: var(--sb-h, 25px); box-sizing: border-box; padding-top: 0; padding-bottom: 0; }
+.app > .statusbar .nb, .app > .statusbar .dd { height: calc(var(--sb-h, 25px) - 5px); }
+.app > .statusbar .nb .nb-in { height: calc(var(--sb-h, 25px) - 7px); }
 .snap-line .nb { flex: none; height: 20px; }
 .paint-row .ci { min-width: 0; }
 .paint-row .nb { flex: none; }
@@ -1588,3 +1594,22 @@ body.panel-dragging .dock.empty .dock-col { width: 26px; }
 .rc-sw { width: 22px; height: 22px; border-radius: 4px; border: 1px solid var(--line); flex: none; }
 .rc-arrow { color: var(--muted); }
 .rc-row .rc-ci { flex: 1; min-width: 0; }
+
+/* Icon Boxes (Extensions › Roblox) */
+.ib { display: flex; flex-direction: column; gap: 6px; min-width: 360px; }
+.ib .row > .nb { flex: 1 1 0; }
+.ib .row > .ci, .ib .row > .colorinput { flex: 1; }
+.ib-lab { width: 54px; color: var(--muted); font-size: 11px; }
+
+/* Manage Extensions (custom extensions) */
+.ux { display: flex; flex-direction: column; gap: 8px; min-width: 560px; }
+.ux-list { display: flex; flex-direction: column; gap: 4px; max-height: 320px; overflow-y: auto; }
+.ux-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--r); background: var(--field); }
+.ux-row.err { border-color: #c4434a; }
+.ux-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ux-sub { color: var(--faint); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ux-row.err .ux-sub { color: #ff8a8f; }
+.ux-ed { display: flex; flex-direction: column; gap: 8px; min-width: 640px; height: 100%; }
+.ux-code { flex: 1; min-height: 380px; resize: none; padding: 8px 10px; font: 12px/1.5 ui-monospace, Consolas, monospace; color: var(--text); background: var(--field); border: 1px solid var(--line); border-radius: var(--r); outline: none; tab-size: 2; white-space: pre; }
+.ux-code:focus { border-color: var(--accent); }
+.ux .btn, .ux-ed .btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; white-space: nowrap; }

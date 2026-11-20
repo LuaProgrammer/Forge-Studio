@@ -85,6 +85,9 @@ export interface Tool {
   overlay?(ctx: CanvasRenderingContext2D): void;
   /** True while a gesture is in progress (blocks undo, etc.). */
   busy?(): boolean;
+  /** The tool handles Undo / Redo itself right now (true = handled), e.g. the Pen stepping back one node. */
+  undo?(): boolean;
+  redo?(): boolean;
 }
 
 export interface Overlay { lines: SnapLine[]; distances: SnapDistance[]; marquee: Rect | null; touch?: Vec[] | null }

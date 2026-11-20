@@ -29,7 +29,7 @@ export function adjustColor(hex: string, a: Adjust): string {
 }
 
 /** Every color a paint uses, through `f`. */
-function mapPaint(p: Paint, f: (c: string) => string): Paint {
+export function mapPaint(p: Paint, f: (c: string) => string): Paint {
   switch (p.type) {
     case 'solid': return { ...p, color: f(p.color), cmyk: undefined };
     case 'linear': case 'radial': return { ...p, stops: p.stops.map((s) => ({ ...s, color: f(s.color) })) } as Paint;
