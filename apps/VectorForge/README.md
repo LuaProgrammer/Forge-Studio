@@ -400,6 +400,9 @@ in-between colors blended evenly from the first to the last).
   overwriting each other, ticking items keeps the list's scroll, and a batch shows its progress with **Cancel**. The single
   file name is remembered per document.
 * **Windows resize like Windows windows**: every floating panel and window resizes from any edge or corner (no grip).
+* **Windows remember their size**: a window you resize opens at that size next time (kept by its name, so *Icon Boxes*
+  is one window whatever it's showing). Its ≡ menu has **Remember size** (on by default; off: it opens at its own size
+  every time) and **Default size** (back to its own size now).
 * **Export always asks where**: pressing Export in the Export window (and File › Export PNG) always opens the save or folder
   window, starting in the folder already chosen, so the place can be changed every time.
 * **Notifications** (SurfacePaint's, in a card of their own over the canvas's bottom-right corner): a strip down the left

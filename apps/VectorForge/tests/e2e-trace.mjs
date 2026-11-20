@@ -102,6 +102,29 @@ const hts = await W(() => [...document.querySelectorAll('.ib > .field')].map((f)
 check('Icon Boxes dropdowns keep their height', hts.length >= 2 && hts.every((x) => x <= 26), JSON.stringify(hts));
 await page.screenshot({ path: `${out}t2-iconboxes.png` });
 
+// Windows keep the size they were resized to (≡ › Remember size, on by default); off: their own size every time.
+await page.keyboard.press('Escape'); await wait(200);
+await W(() => document.querySelectorAll('.float-panel .dock-menu[title="Close"]').forEach((b) => b.click())); await wait(200);
+const xpSize = () => W(() => { const r = document.querySelector('.float-panel:has(.xp2)')?.getBoundingClientRect(); return r ? [Math.round(r.width), Math.round(r.height)] : null; });
+await W(() => window.vectorforge.keys.run('file.export')); await wait(500);
+const s0 = await xpSize();
+const se2 = await (await page.$('.float-panel:has(.xp2) > .fp-se')).boundingBox();
+await page.mouse.move(se2.x + 5, se2.y + 5); await page.mouse.down(); await page.mouse.move(se2.x + 85, se2.y + 45, { steps: 5 }); await page.mouse.up();
+const s1 = await xpSize();
+await W(() => document.querySelector('.float-panel:has(.xp2) .dock-menu[title="Close"]').click()); await wait(200);
+await W(() => window.vectorforge.keys.run('file.export')); await wait(500);
+const s2 = await xpSize();
+check('a resized window reopens at that size', s2[0] === s1[0] && s2[1] === s1[1] && s1[0] > s0[0], JSON.stringify({ s0, s1, s2 }));
+await W(() => document.querySelector('.float-panel:has(.xp2) .dock-menu[title="Panel menu"]').click()); await wait(150);
+const items = await W(() => [...document.querySelectorAll('.ctx-menu .menu-item')].map((b) => ({ t: b.textContent, on: b.classList.contains('checked') })));
+check('≡ menu has Remember size (on)', items.some((i) => i.t === 'Remember size' && i.on), JSON.stringify(items));
+await W(() => [...document.querySelectorAll('.ctx-menu .menu-item')].find((b) => b.textContent === 'Remember size').click()); await wait(150);
+await W(() => document.querySelector('.float-panel:has(.xp2) .dock-menu[title="Close"]').click()); await wait(200);
+await W(() => window.vectorforge.keys.run('file.export')); await wait(500);
+const s3 = await xpSize();
+check('Remember size off: its own size again', s3[0] === s0[0] && s3[1] === s0[1], JSON.stringify({ s0, s3 }));
+await W(() => document.querySelector('.float-panel:has(.xp2) .dock-menu[title="Close"]').click()); await wait(200);
+
 check('no errors', !errors.length, errors.join('\n'));
 await browser.close();
 process.exit(fails ? 1 : 0);

@@ -74,6 +74,9 @@ export interface Prefs {
    */
   notifyMin?: number;
   notifyMax?: number;
+  /** Windows' sizes as last resized (by window name), and the windows that don't remember theirs (≡ › Remember size). */
+  winSizes?: Record<string, { w: number; h: number }>;
+  winSizeOff?: string[];
   /** Interface scale (0.8…1.5), SurfacePaint-style. */
   uiScale?: number;
   /** Status bar height in px (18…40; default 25). */

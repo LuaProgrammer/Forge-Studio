@@ -67,7 +67,8 @@ export function modal(title: string, body: HTMLElement, opts: { wide?: boolean; 
   const esc = (e: KeyboardEvent) => { if (e.key === 'Escape' && el.contains(document.activeElement)) { e.stopPropagation(); close(); } };
   const finish = () => { if (closed) return; closed = true; if (pv) PREVIEWS.delete(pv); window.removeEventListener('keydown', esc, true); opts.onClose?.(); };
   const close = () => { if (closed) return; host.removeWindow(id); finish(); };
-  host.addWindow({ id, title, icon: opts.icon ?? 'menu', el }, finish, { w, h: hh });
+  // Its size is remembered by its name (the title before “ — ”: “Icon Boxes (Roblox) — 3 objects” is one window).
+  host.addWindow({ id, title, icon: opts.icon ?? 'menu', el, key: title.split(' — ')[0].trim() }, finish, { w, h: hh });
   window.addEventListener('keydown', esc, true);
   return close;
 }

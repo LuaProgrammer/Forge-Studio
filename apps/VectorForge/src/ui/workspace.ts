@@ -4,7 +4,10 @@ import { modal } from './dialogs';
 import { PREFS, setPrefs } from './prefs';
 import { Compass, compassDirs, type CompassDir } from './compass';
 
-export interface PanelDef { id: string; title: string; icon: IconName; el: HTMLElement }
+/** Does this window remember the size it was resized to? (On unless turned off in its ≡ menu.) */
+const rememberSize = (key: string) => !(PREFS.winSizeOff ?? []).includes(key);
+
+export interface PanelDef { id: string; title: string; icon: IconName; el: HTMLElement; /** Windows: the name their size is remembered by. */ key?: string }
 
 interface Group { tabs: string[]; active: string; collapsed?: boolean; height?: number }
 interface Floating { tabs: string[]; active: string; x: number; y: number; w: number; h: number; collapsed?: boolean }
@@ -201,8 +204,14 @@ export class PanelHost {
     this.panels.set(def.id, def);
     this.transient.set(def.id, onClose);
     const L = this.layout, n = this.transient.size - 1;
-    const w = Math.round(Math.min(window.innerWidth - 40, Math.max(260, size?.w ?? 420)));
-    const hh = Math.round(Math.min(window.innerHeight - 80, Math.max(120, size?.h ?? 340)));
+    // A window opens at the size it was last resized to (its ≡ menu › Remember size, on by default), else its own.
+    const key = def.key ?? def.title;
+    const dflt = { w: size?.w ?? 420, h: size?.h ?? 340 };
+    this.winInfo.set(def.id, { key, def: dflt });
+    const saved = rememberSize(key) ? PREFS.winSizes?.[key] : undefined;
+    const want = saved ?? dflt;
+    const w = Math.round(Math.min(window.innerWidth - 40, Math.max(260, want.w)));
+    const hh = Math.round(Math.min(window.innerHeight - 80, Math.max(120, want.h)));
     this.detach(def.id);
     L.floats.push({ tabs: [def.id], active: def.id, x: Math.round((window.innerWidth - w) / 2 + n * 24), y: Math.round(Math.max(60, (window.innerHeight - hh) / 2.4) + n * 24), w, h: hh });
     this.commit();
@@ -211,12 +220,21 @@ export class PanelHost {
   removeWindow(id: string) {
     if (!this.transient.has(id)) return;
     this.transient.delete(id);
+    this.winInfo.delete(id);
     this.detach(id);
     this.panels.get(id)?.el.remove();
     this.panels.delete(id);
     this.commit();
   }
   isWindow(id: string) { return this.transient.has(id); }
+  /** Each open window's remembered-size name and its own default size. */
+  private winInfo = new Map<string, { key: string; def: { w: number; h: number } }>();
+  /** A floating window was resized: keep its size (when its Remember size is on). */
+  private noteWindowSize(f: Floating) {
+    const info = this.winInfo.get(f.active);
+    if (!info || f.tabs.length !== 1 || !rememberSize(info.key)) return;
+    setPrefs({ winSizes: { ...(PREFS.winSizes ?? {}), [info.key]: { w: Math.round(f.w), h: Math.round(f.h) } } });
+  }
   /** Close a whole group (its ×): window panels close properly (their close callbacks run). */
   private closeAll(ids: string[]) {
     const wins = ids.filter((id) => this.transient.has(id));
@@ -417,7 +435,7 @@ export class PanelHost {
             if (dir.includes('n')) { f.h = Math.max(MH, r0.h - dy); f.y = Math.max(0, r0.y + r0.h - f.h); f.h = r0.y + r0.h - f.y; }
             Object.assign(box.style, { left: `${f.x}px`, top: `${f.y}px`, width: `${f.w}px`, ...(f.collapsed ? {} : { height: `${f.h}px` }) });
           };
-          rz.onpointerup = () => { rz.onpointermove = null; this.commit(); };
+          rz.onpointerup = () => { rz.onpointermove = null; this.noteWindowSize(f); this.commit(); };
         };
         box.append(rz);
       }
@@ -883,9 +901,37 @@ export class PanelHost {
       ...SIDES.map((sd) => ({ label: `Dock ${sd}`, disabled: !!this.col(sd).groups.find((q) => q.tabs.length === 1 && q.tabs[0] === id), run: () => this.dock(id, sd) })),
       { label: 'Pin to sidebar', disabled: w === 'strip', run: () => this.pinToStrip(id) },
       ...(g && g.tabs.length > 1 ? [{ label: 'Pin tab group to sidebar', run: () => this.pinGroupToStrip([...g.tabs]) }] : []),
+      ...this.sizeItems(id),
       null,
       { label: `Close ${this.panels.get(id)!.title}`, run: () => this.close(id) },
     ]);
+  }
+
+  /**
+   * A window's size items: Remember size (on: it opens at the size you last gave it; off: at its own size every
+   * time) and Default size (back to its own size now).
+   */
+  private sizeItems(id: string) {
+    const info = this.winInfo.get(id);
+    if (!info) return [];
+    const on = rememberSize(info.key);
+    const fit = () => {
+      const f = this.layout.floats.find((x) => x.tabs.includes(id));
+      if (!f) return;
+      f.w = Math.round(Math.min(window.innerWidth - 40, Math.max(260, info.def.w)));
+      f.h = Math.round(Math.min(window.innerHeight - 80, Math.max(120, info.def.h)));
+      this.commit();
+    };
+    return [null, {
+      label: 'Remember size', check: on, run: () => {
+        const off = new Set(PREFS.winSizeOff ?? []);
+        if (on) off.add(info.key); else off.delete(info.key);
+        const sizes = { ...(PREFS.winSizes ?? {}) };
+        if (on) delete sizes[info.key];
+        else { const f = this.layout.floats.find((x) => x.tabs.includes(id)); if (f && f.tabs.length === 1) sizes[info.key] = { w: Math.round(f.w), h: Math.round(f.h) }; }
+        setPrefs({ winSizeOff: off.size ? [...off] : undefined, winSizes: Object.keys(sizes).length ? sizes : undefined });
+      },
+    }, { label: 'Default size', run: () => { const sizes = { ...(PREFS.winSizes ?? {}) }; delete sizes[info.key]; setPrefs({ winSizes: Object.keys(sizes).length ? sizes : undefined }); fit(); } }];
   }
 
   showMenu(x: number, y: number, items: ({ label: string; run: () => void; check?: boolean; disabled?: boolean } | null)[]) {
