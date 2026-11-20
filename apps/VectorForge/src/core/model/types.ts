@@ -110,6 +110,8 @@ export interface Style {
   markerScale?: number;
   /** Where the stroke sits on a closed outline: centered (SVG), inside or outside (Illustrator). Open paths stay centered. */
   strokeAlign?: 'center' | 'inside' | 'outside';
+  /** Stroke order (SVG paint-order, Inkscape's Fill and Stroke › Stroke style › Order): 'stroke' draws the stroke under the fill. */
+  paintOrder?: 'normal' | 'stroke';
   /** Effect › Pixelate › Color Halftone (a raster effect drawn over the object's own pixels). */
   halftone?: import('../paint/halftone').Halftone & { on: boolean };
 }

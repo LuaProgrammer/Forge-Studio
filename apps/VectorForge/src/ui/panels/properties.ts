@@ -8,9 +8,10 @@ import { contextMenu } from '../ctxmenu';
 import { colorHost, editorPaintHost } from '../components/painthost';
 import { fontField } from '../fontpicker';
 import { RichText } from '../components/richtext';
+import { PairBox } from '../components/pairbox';
 import { h, svgIcon } from '../dom';
 import { ICONS, type IconName } from '../icons';
-import { activeStyle, getOpacity, Panel, setOpacity, setStyle, strokeAlignSeg } from '../widgets';
+import { activeStyle, getOpacity, Panel, setOpacity, setStyle } from '../widgets';
 import { transformBlock } from '../transformblock';
 
 /**
@@ -203,12 +204,29 @@ export class PropertiesPanel extends Panel {
     this.sub('Appearance',
       this.paintRow('fill'),
       this.paintRow('stroke'),
-      this.row(h('span', { class: 'row-label' }, 'Align'), strokeAlignSeg(ed)),
+      // Inkscape's stroke settings as dropdowns: where the stroke sits on the outline, and whether it's above or under
+      // the fill.
+      this.row(this.select('Stroke display', [['center', 'Center'], ['inside', 'Inside'], ['outside', 'Outside']], () => activeStyle(ed).strokeAlign ?? 'center', (v) => setStyle(ed, { strokeAlign: v }, 'Stroke display'), false)),
+      this.row(this.select('Stroke order', [['normal', 'Above the fill'], ['stroke', 'Under the fill']], () => activeStyle(ed).paintOrder ?? 'normal', (v) => setStyle(ed, { paintOrder: v === 'stroke' ? 'stroke' : undefined }, 'Stroke order'), false)),
+      this.blurPair(),
       this.slider('Opacity', () => Math.round(getOpacity(ed) * 100), (v, f) => setOpacity(ed, v / 100, f ? 'Opacity' : false), 0, 100, 1, '%', { prop: 'opacity', title: 'Opacity of the selected objects (a group fades as a whole)' }),
       ...(rect ? this.cornerRows(rect) : []),
-      this.row(this.btn('Stroke…', () => this.onOpenPanel('stroke')), this.btn('Gradient…', () => this.onOpenPanel('gradient')), this.btn('Effects…', () => this.onOpenPanel('transparency'))),
       rect ? null : this.hint('Corners of paths and shapes: select them on the canvas, double-click one for the Corners window.'),
     );
+  }
+
+  /** Blur as an X / Y pair (Inkscape's directional blur), linked by default: one value blurs both ways. */
+  private blurPair(): HTMLElement {
+    const ed = this.ed, st = () => activeStyle(ed);
+    const pb = new PairBox({
+      labels: ['Blur X', 'Y'], title: 'Blur', min: 0, step: 0.5, suffix: 'px', cls: 'blur-pairbox',
+      get: [() => st().blur, () => st().blurY ?? st().blur],
+      linked: () => st().blurY === undefined,
+      setLinked: (v) => setStyle(ed, v ? { blurY: undefined } : { blurY: st().blur }, 'Blur'),
+      set: (a, b, f) => setStyle(ed, st().blurY === undefined ? { blur: Math.max(0, a) } : { blur: Math.max(0, a), blurY: Math.max(0, b) }, f ? 'Blur' : false),
+    });
+    this.bindings.push({ el: pb.a.input, get: () => '', sync: () => pb.sync() });
+    return h('div', { class: 'row' }, pb.el);
   }
 
   /** Corner radius: one box for all corners and one per corner beside it, then the corner styles. */

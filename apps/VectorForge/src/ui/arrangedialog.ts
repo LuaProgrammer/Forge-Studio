@@ -32,8 +32,14 @@ export function arrangeForm(ed: Editor, tab: Tab, where: 'panel' | 'dialog', onC
   const s = ed.store, { g, c, n } = state;
   const body = h('div', { class: where === 'panel' ? 'ar in-panel' : 'ar' });
   const changed = () => { remember(g, c); draw(); onChange(); };
-  const num = (label: string, get: () => number, set: (v: number) => void, unit = '') =>
-    new NumberBox({ label, get, set: (v, f) => { if (f) { set(v); changed(); } }, suffix: unit ? (unit === '°' ? '°' : ` ${unit}`) : '', cls: 'ar-num', live: false, prop: unit === '°' ? 'rotation' : null }).el;
+  // The shared number box, live: dragging or typing shows the value (and previews it in the dialog) at once; the form is
+  // only redrawn when the change is done (redrawing mid-drag would replace the box being dragged). Angles run
+  // −360…360° so a whole turn (0 → 360) can be typed or dragged.
+  const num = (label: string, get: () => number, set: (v: number) => void, unit = '') => {
+    const deg = unit === '°';
+    return new NumberBox({ label, get, set: (v, f) => { set(v); if (f) changed(); else { remember(g, c); onChange(); } }, suffix: unit ? (deg ? '°' : ` ${unit}`) : '', cls: 'ar-num', prop: deg ? 'rotation' : null,
+      ...(deg ? { min: -360, max: 360, step: 1 } : {}) }).el;
+  };
   const draw = () => {
     const align = (axis: 'alignX' | 'alignY') => h('div', { class: 'seg' }, ...([0, 0.5, 1] as const).map((v) => h('button', { class: `icon-btn small${g[axis] === v ? ' active' : ''}`, title: axis === 'alignX' ? ['Left', 'Center', 'Right'][v * 2] : ['Top', 'Middle', 'Bottom'][v * 2], onclick: () => { g[axis] = v; changed(); } },
       svgIcon(ICONS[axis === 'alignX' ? (['alignL', 'alignHC', 'alignR'] as const)[v * 2] : (['alignT', 'alignVC', 'alignB'] as const)[v * 2]], 14))));

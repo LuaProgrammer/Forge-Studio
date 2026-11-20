@@ -158,34 +158,81 @@ export class GradientTool implements Tool {
 
 const STYLE_KEYS: (keyof Style)[] = ['fill', 'stroke', 'strokeWidth', 'lineCap', 'lineJoin', 'miterLimit', 'dash', 'fillRule', 'opacity', 'blendMode', 'blur'];
 
-/** Eyedropper (Inkscape D / F7, Illustrator I): click an object to copy its look to the selection, or to the style for new objects. */
+/**
+ * Eyedropper (Inkscape D / F7, Illustrator I), working like the eyedropper in every color selector:
+ *  • click: the color you see under the pointer becomes the selection's fill (Shift: its stroke) — or the color for
+ *    new objects when nothing is selected;
+ *  • Ctrl+click an object: copy its whole look (fill, stroke, width, dashes, effects) instead;
+ *  • the control bar's "Pick from screen" takes the color from anywhere on any monitor (the shared screen picker).
+ */
 export class EyedropperTool implements Tool {
   id = 'eyedropper' as const;
-  cursor = 'copy';
-  hint = 'Click an object: copy its fill, stroke and effects to the selection (or to new objects if nothing is selected) · Shift+click: only the color into the active Fill/Stroke';
+  cursor = 'crosshair';
+  hint = 'Click: the color under the pointer to the fill (Shift: stroke) · Ctrl+click an object: copy its whole look · Pick from screen (control bar): any color on any monitor';
+  /** What a plain click takes: the color (Inkscape) or the whole look (Illustrator). */
+  mode: 'color' | 'look' = 'color';
+  /** The last picked color (shown in the control bar). */
+  last: string | null = null;
   constructor(private ed: Editor) {}
-  down(e: PointerInfo) {
+
+  /** The document's color at a page point as drawn (no selection marks), over the page color. */
+  sample(world: Vec): string {
+    const ed = this.ed, z = ed.viewport.zoom * ed.dpr;
+    const c = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(1, 1) : Object.assign(document.createElement('canvas'), { width: 1, height: 1 });
+    const ctx = c.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D;
+    const bg = ed.store.doc.background;
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, 1, 1);
+    if (bg.alpha > 0) { ctx.globalAlpha = bg.alpha; ctx.fillStyle = bg.color; ctx.fillRect(0, 0, 1, 1); ctx.globalAlpha = 1; }
+    ed.renderer.draw(ctx, [z, 0, 0, z, -world.x * z, -world.y * z]);
+    const d = ctx.getImageData(0, 0, 1, 1).data;
+    return '#' + [d[0], d[1], d[2]].map((v) => v.toString(16).padStart(2, '0')).join('');
+  }
+
+  /** Put a picked color where the eyedropper sends it: the selection's fill or stroke, else the style for new objects. */
+  applyColor(color: string, to: 'fill' | 'stroke' = this.ed.paintTarget) {
     const s = this.ed.store, ed = this.ed;
-    const leaf = ed.hitLeaf(e.world);
-    if (!leaf) return;
-    const src = s.get(leaf)!.style;
-    const targets = topLevelSelection(s).filter((id) => id !== leaf);
-    const pick = (): Partial<Style> => {
-      if (e.shift) { const p = src.fill.type !== 'none' ? src.fill : src.stroke; return { [ed.paintTarget]: JSON.parse(JSON.stringify(p)) } as Partial<Style>; }
-      const out: Partial<Style> = {};
-      for (const k of STYLE_KEYS) (out as Record<string, unknown>)[k] = JSON.parse(JSON.stringify(src[k]));
-      return out;
-    };
+    this.last = color;
+    const paint: Paint = { type: 'solid', color, alpha: 1 };
+    const targets = topLevelSelection(s);
     if (targets.length) {
       const leaves = (id: string): string[] => { const n = s.get(id) as VNode; return n.type === 'group' || n.type === 'layer' ? n.children.flatMap(leaves) : [id]; };
-      for (const id of targets.flatMap(leaves)) s.update(id, { style: pick() }, true);
+      for (const id of targets.flatMap(leaves)) {
+        const n = s.get(id)!;
+        // Keep the old opacity of that paint, and give a stroke a width when it had none.
+        const old = n.style[to];
+        const p = old.type === 'solid' ? { ...paint, alpha: old.alpha } : paint;
+        s.update(id, { style: { ...n.style, [to]: p, ...(to === 'stroke' && !n.style.strokeWidth ? { strokeWidth: 1 } : {}) } }, true);
+      }
       s.emit('change');
-      s.commit('Eyedropper');
+      s.commit(to === 'fill' ? 'Eyedropper fill' : 'Eyedropper stroke');
     } else {
-      ed.currentStyle = { ...ed.currentStyle, ...pick() };
-      ed.hooks.toolOptionsChanged?.();
-      ed.status('Picked the style for new objects');
+      ed.currentStyle = { ...ed.currentStyle, [to]: paint };
+      ed.status(`Picked ${color.slice(1).toUpperCase()} for new objects' ${to}`);
     }
+    ed.hooks.toolOptionsChanged?.();
+  }
+
+  private copyLook(leaf: string) {
+    const s = this.ed.store, ed = this.ed;
+    const src = s.get(leaf)!.style;
+    const targets = topLevelSelection(s).filter((id) => id !== leaf);
+    const look = (): Partial<Style> => { const out: Partial<Style> = {}; for (const k of STYLE_KEYS) (out as Record<string, unknown>)[k] = JSON.parse(JSON.stringify(src[k])); return out; };
+    if (targets.length) {
+      const leaves = (id: string): string[] => { const n = s.get(id) as VNode; return n.type === 'group' || n.type === 'layer' ? n.children.flatMap(leaves) : [id]; };
+      for (const id of targets.flatMap(leaves)) s.update(id, { style: look() }, true);
+      s.emit('change');
+      s.commit('Eyedropper look');
+    } else {
+      ed.currentStyle = { ...ed.currentStyle, ...look() };
+      ed.hooks.toolOptionsChanged?.();
+      ed.status('Picked the look for new objects');
+    }
+  }
+
+  down(e: PointerInfo) {
+    if (e.button !== 0) return;
+    if (e.ctrl || this.mode === 'look') { const leaf = this.ed.hitLeaf(e.world); if (leaf) this.copyLook(leaf); return; }
+    this.applyColor(this.sample(e.world), e.shift ? 'stroke' : 'fill');
   }
 }
 

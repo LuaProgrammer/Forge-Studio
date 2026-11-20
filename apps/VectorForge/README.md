@@ -104,7 +104,7 @@ More Inkscape habits: **right-click** the canvas for Inkscape's object menu (Cut
 | Cutting | **Eraser** (`[` `]` change its size) · **Path Eraser** (drag along selected paths to take parts of them away; what is left stays exact curves) · **Scissors** (cut a path at a point) · **Knife** (slice shapes in two) |
 | Builders | **Shape Builder** (drag across regions to merge them, Alt to delete) |
 | Inkscape | **Tweak** (`W`; brush over the selection to move, attract/repel, scale, rotate, push, shrink/grow, roughen, paint or jitter colors; Shift reverses) · **Spray** (`A`; sprays copies, clones or one merged path of the selection, with rotation/scale variation and scatter) · **Calligraphy** (`C`, with Pencil; a nib with width, thinning, angle, fixation, caps, mass and tremor, leaving a filled shape) · **Paint Bucket** (`U`, with Gradient; click inside an area enclosed by shapes to fill it, with threshold, grow/shrink and close gaps; the fill goes behind the outlines). Settings for all four are in the control bar; `[` `]` change the brush width. |
-| Paint | **Gradient** (drag across objects; drag ends and stops on the canvas; double-click the line to add a stop) · **Mesh** (Illustrator's mesh gradient: click inside a filled object for a mesh point, inside a mesh for a new row and column; drag points; picked points take their color from the control bar, any swatch or the Color panel; Alt+click or Delete removes a line; rows and columns in the control bar) · **Eyedropper** (copy a look onto the selection, or onto the style for new objects) · **Measure** |
+| Paint | **Gradient** (drag across objects; drag ends and stops on the canvas; double-click the line to add a stop) · **Mesh** (Illustrator's mesh gradient: click inside a filled object for a mesh point, inside a mesh for a new row and column; drag points; picked points take their color from the control bar, any swatch or the Color panel; Alt+click or Delete removes a line; rows and columns in the control bar) · **Eyedropper** (click: the color under the pointer becomes the selection's fill, Shift: stroke, nothing selected: the color for new objects; Ctrl+click an object: copy its whole look; **Pick from screen** in the control bar: any color on any monitor, other apps too) · **Measure** |
 | Navigate | **Hand** · **Zoom** (click, Shift/Alt+click to zoom out, drag a box) |
 
 ### Live Corners (Illustrator)
@@ -125,7 +125,9 @@ Every corner of a rectangle, polygon, star **or any path** can be rounded indepe
 * **Custom corners**: the corner icon beside *Style* (also in each corner's menu and the corner options window) opens **Custom Corners**: paste or open an SVG of one corner tile (outer corner top left): a filled corner piece, or one open line from the top edge to the left edge. A box with 9-slice guides previews it in all four corners (turn and mirror buttons). Save it by name: it then shows in every corner style menu, and each document keeps a copy of the corners it uses.
 * **Swatch bar** (bottom): **None** (white with a red slash) is always first and always pinned, then up to **10 pinned swatches** (Full White and Pure Black by default), a divider, the other colors, then the gradients. Pinned swatches are **25 % bigger** and swatches have **1 px** between them; both are in **Preferences › Interface › Swatch bar** with reset buttons. Click = fill, Shift+click = stroke; every swatch works for either. Right-click a swatch to apply, pin or unpin it.
 * **Rearrangeable sections** (Blender): drag the dots on a section header in Properties or Fill and Stroke to reorder its sections. The order is remembered per panel.
-* **Stroke alignment** (Illustrator; in Properties › Appearance under the stroke, in the control bar beside the stroke weight and in the Stroke panel): *Center*, *Inside* or *Outside* for closed shapes (open paths stay centered). SVG export keeps the look with a clip path (inside) or a mask (outside).
+* **Stroke display** (stroke alignment; a dropdown in Properties › Appearance under the stroke, also in the control bar beside the stroke weight and in the Stroke panel): *Center*, *Inside* or *Outside* for closed shapes (open paths stay centered). SVG export keeps the look with a clip path (inside) or a mask (outside).
+* **Stroke order** (Inkscape's *Order* in Fill and Stroke; Properties › Appearance): the stroke *Above the fill* (normal) or *Under the fill* (half of it hidden behind the fill: outlined lettering that keeps its shape). SVG `paint-order="stroke"`, both ways.
+* **Blur X / Y** in Properties › Appearance: two linked boxes (one value blurs both ways); unlink them for Inkscape's **directional blur**.
 * **Markers** (Stroke section): arrow, triangle, dot, square, diamond or bar on the start, the middle nodes and the end of a stroke, sized by the stroke width. Exported as SVG `<marker>`s.
 * **Select › Same…** (Inkscape's Select Same as one window; also in the canvas menu's *Select Same*): select every object that matches the first selected one by any mix of **fill color, stroke color, stroke style, object type, opacity, blend mode and font**, looking **in the current group, in all groups, in the current layer, in the layers of the selection, in the whole document, in what the view shows, or among top-level objects only**, optionally including hidden and locked objects and adding to the selection. It counts the matches as you change it. The quick items (Same Fill and Stroke, Fill Color, Stroke Color, Stroke Style, Object Type) are still in the menu.
 * **Path › Text Along a Path** (Inkscape's Put on Path, greyed out until exactly one text object and one path or shape are selected): the text runs along the path and follows it live. The **Text on Path** panel (it opens then; Window lists it) sets how the letters sit on the path, as Illustrator does: **Rainbow**, **Skew**, **3D Ribbon**, **Stair Step** or **Gravity**; the **start and end brackets** (also draggable on the canvas with the Selection tool), alignment between them, a **baseline offset**, **flip** to the other side and **fit to the path** (letter spacing stretched to fill the space between the brackets). Text that doesn't fit is hidden and the panel says so. *Remove from Path* (Path menu or the panel) makes it straight again where it began. SVG export writes a `<textPath>` for Rainbow, and placed letters for the other effects.
@@ -160,11 +162,14 @@ on the canvas), the status bar shows the artboard you're looking at, and **Expor
 
 ### Effects
 
-**Extensions › Pixelate › Color Halftone** (Illustrator's *Effect › Pixelate › Color Halftone*): the object is drawn as
-dots, one screen per ink, each turned to its own angle (108°, 162°, 90°, 45° by default) and each dot as large as its ink
-is strong underneath. Inks are CMYK (printed, on white, with medium black generation), RGB (light, on black) or Mono;
-dots are round, square or lines; the largest dot is set in px and scales with the object. Settings are in Effects
-(the Transparency section).
+**Extensions › Pixelate › Color Halftone…** (Illustrator's *Effect › Pixelate › Color Halftone*) opens the **Halftone
+panel** (dockable like the others): the object is drawn as dots, one screen per ink, each turned to its own angle and
+each dot as large as its ink is strong underneath. **Mono** (black dots, the default), CMYK (printed, with medium black
+generation; 108°, 162°, 90°, 45°) or RGB (light); round, square or line dots; the largest dot in px (scales with the
+object); **Paper** on or off (off: only the dots, on transparency). **Only the color sets the dots**: a half-transparent
+part keeps the whole effect, and the dots are clipped to the object's shape with a hard edge. **Live preview** (on by
+default, like Inkscape's) shows every change on the selection at once; off, change the settings and press **Apply**.
+**Remove** takes the effect off.
 
 **Stroke to Path** works the way Inkscape's does (`Inkscape::outline` in its source, rebuilt from how it behaves): the
 dash pattern is applied first, the outline is made in the object's own coordinates with the stroke's **joins** (miter,
@@ -222,26 +227,33 @@ swapped for another kind without rewriting the panel around it:
   Press the line to jump there and drag on; drag the name to scrub; double-click the name to type; right-click (or the
   reset arrow that appears) goes back to the default. Typing past the end moves the end there for the session.
 * **ColorInput** (`colorinput.ts`): *swatch › color › | › opacity %*. The swatch opens the color selector; a solid
-  color can be typed straight into the box in any format. Gradients, patterns and images show their name.
+  color shows as its **hex without “#”** (`FF8800`) and can be typed straight into the box in any format. Gradients,
+  patterns and images show their name.
 * **Color selector** (`colorselector/`, in a pop-up from any color box, or in place in the Color and Gradient panels):
-  * **Color**: saturation × brightness square, hue and opacity bars, the **eyedropper** (anywhere on the screen), the
+  * **Color**: saturation × brightness square, hue and opacity bars, the **eyedropper** (the shared screen picker:
+    anywhere on any monitor, other apps too; see *Screen picker* below), the
     color in the chosen **format — HSV (default), HEX, RGB, CMYK or HSL** (one setting for every color box in the
     app; any format can be typed anywhere), and a row of colors: *On this page*, *Swatches* or *Recent*.
   * **None** sits first, right beside Color.
   * **Gradient**: linear / radial, **rotation** (a number box: Ctrl+V a copied object's rotation works here too),
-    **invert**, **presets** (built-in, + saves yours, right-click removes), the stop bar (click to add, drag to move,
+    **invert**, SurfacePaint's tools — **Pick** (a gradient off the screen: drag a line over any colors, on any monitor
+    and in other apps, or click points along a path and double-click / Enter; it becomes at most the number of stops
+    beside it, placed where the colors change most), **Even** (stops spaced out evenly), **Desaturate**, **Invert
+    colors** and **Simplify** (drops stops the gradient can do without) —, **presets** (built-in, + saves yours,
+    right-click removes), the stop bar (click to add, drag to move,
     drag down to remove; stops at the same spot make a hard edge that stays smooth when zoomed in, even turned) and the **list of stops** (location, color box, remove; it scrolls when long). While the
     pop-up edits an object's gradient, its **handles show on the canvas** (line, end points and the stops as squares
     beside it); the selected stop is shared between the canvas and the list.
   * **Pattern**: a preview of the object, 12 **presets** (in two colors you can change, background optional), or
-    **any object or group from the canvas** (click the target, then the object: a copy is kept, so changing or
+    **Selection to Pattern** (the first selected object or group becomes the tile: a copy is kept, so changing or
     deleting the original changes nothing). Tile type (grid, brick rows, shifted columns), scale, spacing X / Y and
     where the tiles start (3 × 3 alignment).
   * **Image**: **Browse**, **drag & drop** onto the pop-up, or **paste** (Ctrl+V or the paste button). **Fill / Fit /
     Crop / Tile** (Tile has a size), **crop right in the pop-up** with Photoshop-style handles (8 handles, drag inside
     to move, Shift keeps the shape, rule-of-thirds while dragging, double-click for the whole picture), and
     adjustments: exposure, contrast, highlights, shadows, saturation, temperature, tint, hue shift, grayscale, sepia,
-    invert, posterize, pixelate, blur and vignette. The picture is kept in the document like placed images.
+    invert, posterize, pixelate, blur and vignette, in a **scrolling frame** like the gradient's stops (the reset arrow
+    is on its heading). The picture is kept in the document like placed images.
   * The pop-up always opens **right beside the button that opened it** (to its left when the button is on the
     right half of the window, to its right otherwise; lined up with its top, or its bottom when there's no room).
     Drag its title to move it out of the way (not remembered). Stop colors open a second pop-up next to the first.
@@ -249,6 +261,22 @@ swapped for another kind without rewriting the panel around it:
     height are in **Preferences › Interface › Color selector**.
 * Pattern and image fills render on the canvas, in PNG export and in **SVG export** (as `<pattern>`s; images with
   their adjustments applied). Each kind of fill also has its own opacity.
+
+### Screen picker and the desktop app
+
+* **One screen picker** (`components/screenpicker.ts`) for every eyedropper: the color selectors, the gradient editor's
+  **Pick** and the Eyedropper tool. In **VectorForge.exe** it runs the Rust helper `vf-native.exe` (`native/`): every
+  monitor is captured, then covered with that still picture, so a color can come from anywhere (other apps, other
+  monitors, the desktop, any DPI) and **nothing underneath sees a hover or a click**. A magnifier with the pixel's hex
+  follows the pointer; arrow keys move one pixel, Enter or a click picks, Esc / right-click cancels. Gradients: drag a
+  line, or click points along a path and double-click / Enter (Backspace removes the last point). In a Chromium
+  browser the browser's EyeDropper does the same (gradients: one color at a time, Esc ends).
+* **Opening SVG files from Windows**: the exe opens the files it is started with (Explorer's *Open with*, a
+  double-click). **File › Open SVG Files with VectorForge…** (also asked once on the first start) registers
+  VectorForge for `.svg`, `.svgz` and `.vforge` (per user, no admin) and opens Windows' *Default apps* page on
+  VectorForge, where you confirm it as the default for `.svg` (Windows lets only you do that). A file double-clicked
+  while VectorForge is open goes to the running app (a new tab) instead of starting a second copy.
+* The helper is copied to `%APPDATA%\VectorForge` the first time it's needed (the exe carries it).
 
 ### Snapping
 

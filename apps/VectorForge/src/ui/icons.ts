@@ -178,6 +178,9 @@ export const ICONS = {
   bold: P_('M6 3h6.5a4 4 0 0 1 0 8H6Zm0 8h7.5a5 5 0 0 1 0 10H6ZM9.6 6.2h2.6a1.4 1.4 0 0 1 0 2.8H9.6Zm0 8h3.4a1.8 1.8 0 0 1 0 3.6H9.6Z', EO) + P_('M9.6 6.2h2.6a1.4 1.4 0 0 1 0 2.8H9.6Zm0 8h3.4a1.8 1.8 0 0 1 0 3.6H9.6Z', SOFT),
   italic: P_(pg(11.2, 5.6, 14.8, 5.6, 12.8, 18.4, 9.2, 18.4)) + P_(rr(9, 3, 10, 2.6, 1.3) + rr(5, 18.4, 10, 2.6, 1.3), SOFT),
   underline: P_(band([7, 3.2, 7, 11.5], 2.8) + band(cubicPts(7, 11.5, 7, 17.2, 17, 17.2, 17, 11.5), 2.8) + band([17, 11.5, 17, 3.2], 2.8)) + P_(rr(4, 19.4, 16, 2.4, 1.2), SOFT),
+  // Gradient tools: a drop half drained of color (desaturate); a disc half swapped to its opposite (invert colors).
+  desaturate: P_('M12 2.5C8 7.5 5 11 5 14.5a7 7 0 0 0 14 0C19 11 16 7.5 12 2.5Z', SOFT) + P_('M12 2.5C8 7.5 5 11 5 14.5a7 7 0 0 0 7 7Z'),
+  invertColors: P_(ci(12, 12, 9), SOFT) + P_('M12 3a9 9 0 0 1 0 18Z'),
   alignL: P_(rr(3, 2.5, 2.2, 19, 1.1)) + P_(rr(7, 5, 14, 5, 1)) + P_(rr(7, 14, 9, 5, 1), SOFT),
   alignHC: P_(rr(4, 5, 16, 5, 1)) + P_(rr(6.5, 14, 11, 5, 1), SOFT) + P_(rr(10.9, 2.5, 2.2, 19, 1.1), ' opacity=".75"'),
   alignR: P_(rr(18.8, 2.5, 2.2, 19, 1.1)) + P_(rr(3, 5, 14, 5, 1)) + P_(rr(8, 14, 9, 5, 1), SOFT),

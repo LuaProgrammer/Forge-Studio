@@ -10,6 +10,7 @@ import type { Store } from '../model/store';
 import type { TextNode, TextOnPath, TextPathEffect } from '../model/types';
 import { flattenPath, pathBounds } from './path';
 import { fontString, measureText, nodeGeometry } from './compute';
+import { charStyles, pieceFont, sameStyle, type CharStyle } from './richtext';
 
 export const TEXT_PATH_EFFECTS: [TextPathEffect, string, string][] = [
   ['rainbow', 'Rainbow', 'Letters turn with the path (the usual)'],
@@ -66,7 +67,8 @@ export function nearestArc(f: PathFrame, q: Vec): number {
   return at;
 }
 
-export interface PlacedGlyph { ch: string; m: Mat; adv: number }
+/** One placed letter; `cs` is its own rich text style (core/geometry/richtext.ts) and `i` its index in `text`. */
+export interface PlacedGlyph { ch: string; m: Mat; adv: number; i: number; cs: CharStyle }
 export interface TextPathLayout { glyphs: PlacedGlyph[]; overflow: boolean; frame: PathFrame; startS: number; endS: number }
 
 /** Lay the text along its path: one matrix per letter (glyph space: baseline at y 0, the letter from x 0 to its advance). */
@@ -75,13 +77,27 @@ export function textPathLayout(store: Store, t: TextNode): TextPathLayout | null
   if (!op) return null;
   const f = pathFrame(store, t, op);
   if (!f) return null;
-  const text = t.text.replace(/\s*\n\s*/g, ' ');
-  const chars = [...text];
-  const font = fontString(t);
-  // Advances with the font's kerning: differences of the widths of growing prefixes.
+  // Line breaks (with the spaces around them) become one space; each letter keeps its index for its rich text style.
+  const src = t.text, styles = charStyles(src, t.runs), chars: string[] = [], idx: number[] = [];
+  for (let i = 0; i < src.length; i++) {
+    if (/\s/.test(src[i])) {
+      let j = i; while (j < src.length && /\s/.test(src[j])) j++;
+      if (src.slice(i, j).includes('\n')) { chars.push(' '); idx.push(i); i = j - 1; continue; }
+    }
+    chars.push(src[i]); idx.push(i);
+  }
+  const plain = fontString(t);
+  // Advances with the font's kerning: differences of the widths of growing prefixes (started again where the style,
+  // and so maybe the font, changes).
   const advs: number[] = [];
   let prev = 0, acc = '';
-  for (const ch of chars) { acc += ch; const w = measureText(acc, font, t.fontSize); advs.push(w - prev + t.letterSpacing); prev = w; }
+  chars.forEach((ch, k) => {
+    const cs = styles[idx[k]] ?? {};
+    if (k && !sameStyle(cs, styles[idx[k - 1]] ?? {})) { acc = ''; prev = 0; }
+    acc += ch;
+    const w = measureText(acc, cs.bold !== undefined || cs.italic !== undefined ? pieceFont(t, cs) : plain, t.fontSize);
+    advs.push(w - prev + t.letterSpacing); prev = w;
+  });
   const total = advs.reduce((a, b) => a + b, 0) - (chars.length ? t.letterSpacing : 0);
   const s0 = (Math.max(0, Math.min(100, op.start)) / 100) * f.L, s1 = (Math.max(0, Math.min(100, op.end)) / 100) * f.L;
   const startS = Math.min(s0, s1), endS = Math.max(s0, s1), room = endS - startS;
@@ -90,8 +106,8 @@ export function textPathLayout(store: Store, t: TextNode): TextPathLayout | null
   else from = t.align === 'middle' ? (startS + endS) / 2 - total / 2 : t.align === 'end' ? endS - total : startS;
   const glyphs: PlacedGlyph[] = [];
   let x = from, overflow = false;
-  chars.forEach((ch, i) => {
-    const adv = advs[i];
+  chars.forEach((ch, k) => {
+    const adv = advs[k];
     const mid = x + adv / 2;
     x += adv + extra;
     if (mid < startS - 1e-6 || mid > endS + 1e-6 || (!f.closed && (mid < 0 || mid > f.L))) { if (ch.trim()) overflow = true; return; }
@@ -113,7 +129,7 @@ export function textPathLayout(store: Store, t: TextNode): TextPathLayout | null
     }
     // The letter's own origin is its left edge: shift it back by half its advance along its x axis.
     m = [m[0], m[1], m[2], m[3], m[4] - m[0] * adv / 2, m[5] - m[1] * adv / 2];
-    glyphs.push({ ch, m, adv });
+    glyphs.push({ ch, m, adv, i: idx[k], cs: styles[idx[k]] ?? {} });
   });
   return { glyphs, overflow, frame: f, startS, endS };
 }

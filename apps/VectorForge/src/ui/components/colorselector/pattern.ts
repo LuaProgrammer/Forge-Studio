@@ -55,8 +55,14 @@ export class PatternBody {
     this.host = host;
     this.prev = h('canvas', { class: 'cp-prev', width: 440, height: 240 });
     this.name = h('span', { class: 'cp-name' });
-    const pick = h('button', { class: 'icon-btn small', title: 'Use an object or group from the canvas (a copy is kept)' }, svgIcon(ICONS.target, 15));
-    pick.onclick = () => { const ed = host.ed; if (!ed) return; pickOnCanvas(ed, (id) => void this.fromObject(ed, id)); };
+    // The first selected object (or group) becomes the pattern's tile (a copy is kept).
+    const pick = h('button', { class: 'btn small cp-selpat', title: 'Use the first selected object or group as the pattern (a copy is kept)' }, 'Selection to Pattern');
+    pick.onclick = () => {
+      const ed = host.ed; if (!ed) return;
+      const id = ed.store.selection[0];
+      if (!id) { toast('Select an object or group first'); return; }
+      void this.fromObject(ed, id);
+    };
     pick.hidden = !host.ed;
     this.presetBtns = PATTERN_PRESETS.map((pr) => {
       const b = h('button', { class: 'cp-preset', title: pr.name });
@@ -86,7 +92,8 @@ export class PatternBody {
     const row = (label: string, ...els: HTMLElement[]) => h('div', { class: 'cs-prow' }, h('span', { class: 'cs-plab' }, label), h('div', { class: 'cs-pval' }, ...els));
     this.el = h('div', { class: 'cp' },
       this.prev,
-      h('div', { class: 'cp-src' }, svgIcon(ICONS.pattern, 13), this.name, pick),
+      h('div', { class: 'cp-src' }, svgIcon(ICONS.pattern, 13), this.name),
+      h('div', { class: 'row' }, pick),
       this.presetBox,
       this.colors,
       row('Tile type', h('div', { class: 'cp-tiles' }, ...this.tiles)),

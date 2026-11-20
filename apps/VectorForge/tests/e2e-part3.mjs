@@ -119,6 +119,9 @@ await page.keyboard.press('Escape'); await wait();
 // ── Color Halftone
 await W(() => { const s = window.vectorforge.store; s.setSelection([Object.values(s.doc.nodes).find((n) => n.type === 'rect' && s.get(n.parent).type === 'layer').id]); window.vectorforge.keys.run('effect.colorHalftone'); });
 await wait(600);
+// The menu opens the Halftone panel; Apply puts it on.
+await W(() => [...document.querySelectorAll('.panel-body.halftone button')].find((b) => /Apply/.test(b.textContent))?.click());
+await wait(600);
 check('Color Halftone turns on and draws', await W(() => { const a = window.vectorforge, n = a.store.get(a.store.selection[0]); return !!n.style.halftone?.on && a.editor.renderer.halftones.size > 0; }));
 check('Its settings show in Effects', await W(() => [...document.querySelectorAll('.panel-body')].some((p) => /Max\. radius/.test(p.textContent ?? ''))));
 

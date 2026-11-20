@@ -55,7 +55,7 @@ export function parseLength(v: string | null | undefined, ref = 100): number | n
 }
 
 type StyleMap = Record<string, string>;
-const INHERITED = ['fill', 'fill-opacity', 'fill-rule', 'stroke', 'stroke-opacity', 'stroke-width', 'stroke-linecap', 'stroke-linejoin', 'stroke-miterlimit', 'stroke-dasharray', 'font-size', 'font-family', 'font-weight', 'font-style', 'text-anchor', 'letter-spacing', 'line-height', 'color', 'visibility', 'image-rendering'];
+const INHERITED = ['fill', 'fill-opacity', 'fill-rule', 'stroke', 'stroke-opacity', 'stroke-width', 'stroke-linecap', 'stroke-linejoin', 'stroke-miterlimit', 'paint-order', 'stroke-dasharray', 'font-size', 'font-family', 'font-weight', 'font-style', 'text-anchor', 'letter-spacing', 'line-height', 'color', 'visibility', 'image-rendering'];
 const PROPS = [...INHERITED, 'opacity', 'display', 'mix-blend-mode', 'filter', 'stop-color', 'stop-opacity', 'text-decoration'];
 
 function parseStyleAttr(s: string | null): StyleMap {
@@ -223,6 +223,8 @@ function styleFrom(st: StyleMap, ctx: Ctx, bbox: Rect | null, offset: Vec): Styl
     blendMode: blend,
     blur,
     ...(blurY !== undefined ? { blurY } : {}),
+    // paint-order: "stroke" (or "stroke fill …") puts the stroke under the fill.
+    ...(/^\s*stroke/.test(st['paint-order'] ?? '') ? { paintOrder: 'stroke' as const } : {}),
   });
 }
 

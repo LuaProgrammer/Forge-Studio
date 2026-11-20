@@ -1,4 +1,5 @@
-import { HALFTONE_DEFAULT } from '../core/paint/halftone';
+import { HalftonePanel } from './panels/halftone';
+import { launchFiles, registerFileTypes, watchOpenRequests } from '../io/nativehelper';
 import { ArtboardTool } from '../core/tools/artboard-tool';
 import { setLooks } from '../core/tools/draw';
 import { BRAND } from '../brand';
@@ -216,6 +217,7 @@ export class App {
       effects: { title: 'Path Effects', icon: 'pathEffects', el: new EffectsPanel(ed).el },
       library: { title: 'Libraries', icon: 'library', el: this.library.el },
       textpath: { title: 'Text on Path', icon: 'textPath', el: new TextPathPanel(ed).el },
+      halftone: { title: 'Halftone', icon: 'halftone', el: new HalftonePanel(ed).el },
     };
     this.registerActions();
     this.layout();
@@ -283,6 +285,7 @@ export class App {
       A('file.prefs', 'Preferences…', 'Edit', () => preferencesDialog(this.keys, () => this.keysChanged())),
       A('file.motion', 'Copy for Motion (JSON)', 'File', () => this.copyMotion()),
       A('file.install', 'Install app…', 'File', () => this.install()),
+      A('file.svgApp', 'Open SVG Files with VectorForge…', 'File', () => void this.makeSvgApp()),
       A('window.nextDoc', 'Next Document', 'Window', () => this.docs.next(1)),
       A('window.prevDoc', 'Previous Document', 'Window', () => this.docs.next(-1)),
       A('edit.undo', 'Undo', 'Edit', () => { if (!ed.tool.busy?.()) s.undo(); }),
@@ -370,11 +373,8 @@ export class App {
       A('ext.traceBitmap', 'Trace Bitmap…', 'Extensions', () => { traceBitmapDialog(ed); }, () => cmd.topLevelSelection(s).some((id) => s.get(id)?.type === 'image')),
       A('ext.fillBetween', 'Fill Between Paths', 'Extensions', () => fillBetweenPaths(s), two),
       A('ext.radial', 'Radial Menu…', 'Extensions', () => radialDialog(ed)),
-      A('effect.colorHalftone', 'Color Halftone…', 'Extensions', () => {
-        // Effect › Pixelate › Color Halftone: on for the selection (Illustrator's defaults), settings in Effects.
-        for (const id of cmd.topLevelSelection(s)) { const n = s.get(id)!; s.update(id, { style: { ...n.style, halftone: { ...HALFTONE_DEFAULT, ...(n.style.halftone ?? {}), on: true } } }, true); }
-        s.emit('change'); s.commit('Color halftone'); this.openPanel('transparency');
-      }, () => cmd.topLevelSelection(s).length > 0),
+      // Effect › Pixelate › Color Halftone: its own panel, with live preview.
+      A('effect.colorHalftone', 'Color Halftone…', 'Extensions', () => this.openPanel('halftone')),
       A('ext.nineSlice', '9-Slice…', 'Extensions', () => nineSlicePreview(ed, cmd.topLevelSelection(s)[0]), () => cmd.topLevelSelection(s).length === 1),
       A('view.zoomIn', 'Zoom In', 'View', () => this.canvas.zoomBy(1.25)),
       A('view.zoomOut', 'Zoom Out', 'View', () => this.canvas.zoomBy(0.8)),
@@ -434,7 +434,7 @@ export class App {
     const checkPanel = (id: string): MenuItem => ({ label: this.panels[id].title, run: () => host().toggle(id), check: () => host().isOpen(id) });
     const chk = (id: string, check: () => boolean): MenuItem => ({ label: this.keys.actions.get(id)!.label, run: () => this.keys.run(id), check, key: this.keys.label(id) });
     return [
-      ['File', ['file.new', 'file.open', 'file.close', null, 'file.save', 'file.saveAs', 'file.download', { label: 'Template', sub: ['file.saveTemplate', 'file.clearTemplate'] }, null, 'file.import', null, 'file.export', 'file.exportPNG', 'file.exportSVG', 'file.exportInkscape', 'file.motion', null, { label: 'Snapshots', sub: ['file.takeSnapshot', 'file.snapshots'] }, null, 'file.docProps', 'file.install']],
+      ['File', ['file.new', 'file.open', 'file.close', null, 'file.save', 'file.saveAs', 'file.download', { label: 'Template', sub: ['file.saveTemplate', 'file.clearTemplate'] }, null, 'file.import', null, 'file.export', 'file.exportPNG', 'file.exportSVG', 'file.exportInkscape', 'file.motion', null, { label: 'Snapshots', sub: ['file.takeSnapshot', 'file.snapshots'] }, null, 'file.docProps', 'file.install', 'file.svgApp']],
       ['Edit', ['edit.undo', 'edit.redo', null, 'edit.cut', 'edit.copy', 'edit.paste', 'edit.pasteInPlace', 'edit.pasteStyle', 'edit.duplicate', { label: 'Clone', sub: ['edit.clone', 'edit.unlinkClone', 'edit.selectOriginal'] }, 'edit.repeatTransform', 'edit.delete', null, 'edit.find', null, 'paint.swap', 'paint.default', null, 'file.prefs']],
       ['Object', ['object.group', 'object.ungroup', null, { label: 'Order', sub: ['object.top', 'object.raise', 'object.lower', 'object.bottom'] }, 'object.arrange', 'object.toSymbol',
         { label: 'Align', sub: ['align.left', 'align.hcenter', 'align.right', null, 'align.top', 'align.vcenter', 'align.bottom'] },
@@ -802,6 +802,13 @@ export class App {
       else if (PREFS.template) { this.untitled = 1; this.docs.open(this.blankDoc()); }
       else { this.docs.open(createDocument('Untitled-1')); this.untitled = 2; this.seedDocument(); }
     }
+    // The exe: files it was started with (Explorer's Open with / double-click), and files sent to it while it runs.
+    if (native()) {
+      const openNative = async (path: string) => { const f = await readPath(path).catch(() => null); if (f) await this.openPath(f, path); else toast(`Couldn’t open ${path}`, 'error'); };
+      for (const p of launchFiles()) await openNative(p);
+      void watchOpenRequests(openNative);
+      if (!PREFS.svgAppAsked) { setPrefs({ svgAppAsked: true }); askYesNo('SVG files', 'Open SVG files with VectorForge? Windows then lets you make it the default app for .svg (you can also do this later from File › Open SVG Files with VectorForge…).', 'Yes', () => void this.makeSvgApp()); }
+    }
     const lq = (window as unknown as { launchQueue?: { setConsumer(cb: (p: { files: FileSystemFileHandle[] }) => void): void } }).launchQueue;
     lq?.setConsumer(async (params) => { for (const fh of params.files) await this.openFile(await fh.getFile()); });
     import('../io/png-export').then((m) => { this.rasterize = m.rasterize; }).catch(() => {});
@@ -840,6 +847,13 @@ export class App {
 
 
   /** Open a file from the Home tab: its tab if it's open, else its file, else the copy kept with the recents. */
+  /** File › Open SVG Files with VectorForge: register the file types, then Windows' Default apps page to confirm. */
+  private async makeSvgApp() {
+    if (!native()) { toast('In the browser, install the app (File › Install app…): it then offers to open SVG files.'); return; }
+    const ok = await registerFileTypes();
+    toast(ok ? 'VectorForge is now offered for SVG files. In the Settings page that opened, set it as the default for .svg (or right-click an SVG › Open with › VectorForge › Always).' : 'Couldn’t register VectorForge for SVG files.', ok ? 'info' : 'error');
+  }
+
   private async openRecent(r: RecentDoc) {
     const i = this.docs.find(r.id);
     if (i >= 0) { this.docs.switchTo(i); return; }

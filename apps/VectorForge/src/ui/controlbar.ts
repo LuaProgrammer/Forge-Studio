@@ -16,6 +16,8 @@ import { ICONS, type IconName } from './icons';
 import { TOOL_META } from './toolbox';
 import { TWEAK_MODES } from '../core/tools/ink-tools';
 import type { MeshTool } from '../core/tools/mesh-tool';
+import type { EyedropperTool } from '../core/tools/util-tools';
+import { pickScreenColor } from './components/screenpicker';
 import { WARP_STYLES, type EnvelopeWarpTool, type WarpStyle } from '../core/tools/envelope-warp';
 import { PREFS, setPrefs } from './prefs';
 import { Panel, r2 } from './widgets';
@@ -383,6 +385,20 @@ export class ControlBar extends Panel {
           pc ? h('span', { class: 'cb-word' }, `Point${mt.picked.size > 1 ? `s (${mt.picked.size})` : ''}:`) : h('span', { class: 'cb-hint' }, 'Pick points to color them'),
           ...(pc ? [this.color(colorHost('Mesh point', () => mt.pointColor() ?? pc, (c, a, f) => mt.setPointColor(c, a, f), { ed: this.ed }), { cls: 'cb-ci' })] : []),
           h('button', { class: 'btn small cb-btn', title: 'Back to a plain fill', onclick: () => mt.release() }, 'Remove mesh'),
+        ]);
+      }
+      case 'eyedropper': {
+        const et = this.ed.tools.get('eyedropper') as EyedropperTool | undefined;
+        if (!et) return [];
+        const sw = h('span', { class: 'cb-swatch', title: et.last ? `Last picked: ${et.last.slice(1).toUpperCase()}` : 'Nothing picked yet' });
+        if (et.last) sw.style.background = et.last;
+        const pick = (to: 'fill' | 'stroke') => async () => { const c = await pickScreenColor(); if (c) et.applyColor(c, to); };
+        return wrap([
+          this.select('Click takes', [['color', 'The color'], ['look', 'The whole look']], () => et.mode, (v) => { et.mode = v as 'color' | 'look'; this.ed.hooks.toolOptionsChanged?.(); }, false, 140),
+          h('button', { class: 'btn small primary cb-btn', title: 'Pick a color from anywhere on the screen (any monitor, other apps too) for the fill · Esc cancels', onclick: pick('fill') }, svgIcon(ICONS.eyedropper, 14), h('span', {}, 'Pick from screen')),
+          h('button', { class: 'btn small cb-btn', title: 'Pick a color from anywhere on the screen for the stroke', onclick: pick('stroke') }, 'Stroke'),
+          sw,
+          h('span', { class: 'cb-hint' }, 'Click: fill · Shift: stroke · Ctrl: whole look'),
         ]);
       }
       case 'envelope': {

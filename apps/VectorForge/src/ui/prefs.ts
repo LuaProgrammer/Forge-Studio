@@ -40,6 +40,12 @@ export interface Prefs {
   transformRef?: number;
   colorPopWidth?: number;
   colorStopsHeight?: number;
+  /** Gradient editor › Pick from screen: the most stops a picked gradient gets. */
+  gradPickStops?: number;
+  /** The exe asked once whether to open SVG files with VectorForge. */
+  svgAppAsked?: boolean;
+  /** Halftone panel: show changes on the selection at once. */
+  halftoneLive?: boolean;
   colorCropHeight?: number;
   /** Workspaces: the current one and every workspace's panel layout. */
   workspace?: WorkspacePrefs;

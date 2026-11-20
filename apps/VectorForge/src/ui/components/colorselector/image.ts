@@ -65,13 +65,17 @@ export class ImageBody {
         fx.push(sl.el);
       }
     }
-    const resetFx = h('button', { class: 'btn small', onclick: () => this.patch({ fx: {} }, true) }, 'Reset adjustments');
+    const resetFx = h('button', { class: 'icon-btn small', title: 'Reset adjustments', onclick: () => this.patch({ fx: {} }, true) }, svgIcon(ICONS.undo, 13));
+    // The adjustments scroll in a frame, like the gradient's stops list, so the pop-up stays short.
+    const fxList = h('div', { class: 'cim-fx cg-list' }, ...fx);
+    fxList.style.maxHeight = `${PREFS.colorStopsHeight ?? 136}px`;
     this.el = h('div', { class: 'cim' },
       this.drop,
       h('div', { class: 'cim-body' },
         h('div', { class: 'cim-top' }, this.mode.el, this.scale.el, h('span', { class: 'spacer' }), reset, pasteBtn, replace),
         this.stage,
-        h('div', { class: 'cim-fx' }, ...fx, h('div', { class: 'row' }, resetFx))));
+        h('div', { class: 'cs-head' }, h('span', {}, 'Adjustments'), resetFx),
+        fxList));
     // Drop or paste a picture anywhere on the pop-up.
     this.el.addEventListener('dragover', (e) => { if (e.dataTransfer?.types.includes('Files')) { e.preventDefault(); this.el.classList.add('dropping'); } });
     this.el.addEventListener('dragleave', () => this.el.classList.remove('dropping'));

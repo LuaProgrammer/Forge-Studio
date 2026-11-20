@@ -5,7 +5,7 @@ import { markerD, markerSpots } from '../geometry/markers';
 import { cloneDepth, fontString, geomKey, leafWorldBounds, localBounds, nodeGeometry, pieceWidth, radialInstances, textLayout, worldBounds } from '../geometry/compute';
 import { hasRuns, pieceFont, styledLines } from '../geometry/richtext';
 import { textPathLayout } from '../geometry/textpath';
-import { drawHalftone } from '../paint/halftone';
+import { drawHalftone, hardMask } from '../paint/halftone';
 import { toPath2D, tracePath } from '../geometry/path';
 import { onPaintReady, paintOpacity, paintStyle, type PaintEnv } from './paint';
 
@@ -157,6 +157,10 @@ export class Renderer {
       // The grid is centered on the picture (the object's own box unless it runs off screen), so it doesn't crawl
       // while the view pans.
       drawHalftone(octx, px, w, h, ht, R);
+      // Clip to the object's shape with a hard edge (half-transparent parts keep the whole effect).
+      const mask = new ImageData(new Uint8ClampedArray(px), w, h);
+      hardMask(mask.data);
+      lctx.putImageData(mask, 0, 0);
       octx.globalCompositeOperation = 'destination-in';
       octx.drawImage(layer, 0, 0);
       c = { key, canvas: out, x: x0, y: y0 };
@@ -275,7 +279,10 @@ export class Renderer {
     const env = placed(st.fill.type) || placed(st.stroke.type) ? this.env(n) : {};
     const a0 = ctx.globalAlpha;
     const fill = paintStyle(ctx, st.fill, env);
-    if (fill) { ctx.fillStyle = fill; ctx.globalAlpha = a0 * paintOpacity(st.fill); ctx.fill(p, n.type === 'boolean' ? 'evenodd' : st.fillRule); ctx.globalAlpha = a0; }
+    const doFill = () => { if (fill) { ctx.fillStyle = fill; ctx.globalAlpha = a0 * paintOpacity(st.fill); ctx.fill(p, n.type === 'boolean' ? 'evenodd' : st.fillRule); ctx.globalAlpha = a0; } };
+    // Stroke order: normally the fill, then the stroke on top; 'stroke' puts the stroke underneath.
+    const under = st.paintOrder === 'stroke';
+    if (!under) doFill();
     const stroke = paintStyle(ctx, st.stroke, env);
     ctx.globalAlpha = a0 * paintOpacity(st.stroke);
     if (stroke && st.strokeWidth > 0) {
@@ -299,6 +306,7 @@ export class Renderer {
       if (st.markerStart || st.markerMid || st.markerEnd) this.drawMarkers(ctx, n, m, stroke);
     }
     ctx.globalAlpha = a0;
+    if (under) doFill();
   }
 
   /** Every subpath closed (so inside / outside means something). */
@@ -372,10 +380,16 @@ export class Renderer {
     const fill = opts.outlineMode ? '#c9d1e0' : paintStyle(ctx, n.style.fill, env);
     const stroke = opts.outlineMode ? null : paintStyle(ctx, n.style.stroke, env);
     const a0 = ctx.globalAlpha, fa = opts.outlineMode ? 1 : paintOpacity(n.style.fill), sa = opts.outlineMode ? 1 : paintOpacity(n.style.stroke);
+    const plain = fontString(n);
     for (const g of tp.glyphs) {
-      if (!g.ch.trim()) continue;
       ctx.setTransform(...multiply(m, g.m));
-      if (fill) { ctx.fillStyle = fill; ctx.globalAlpha = a0 * fa; ctx.fillText(g.ch, 0, 0); }
+      // Rich text: the letter's own weight / slant, its color in place of the fill, its underline (spaces too).
+      const own = g.cs.bold !== undefined || g.cs.italic !== undefined;
+      ctx.font = own ? pieceFont(n, g.cs) : plain;
+      const pf = opts.outlineMode ? fill : g.cs.color ?? fill, pa = g.cs.color && !opts.outlineMode ? 1 : fa;
+      if (g.cs.under && pf) { ctx.fillStyle = pf; ctx.globalAlpha = a0 * pa; ctx.fillRect(0, n.fontSize * 0.1, g.adv, Math.max(0.5, n.fontSize * 0.06)); }
+      if (!g.ch.trim()) continue;
+      if (pf) { ctx.fillStyle = pf; ctx.globalAlpha = a0 * pa; ctx.fillText(g.ch, 0, 0); }
       if (stroke && n.style.strokeWidth > 0) { ctx.strokeStyle = stroke; ctx.globalAlpha = a0 * sa; ctx.lineWidth = n.style.strokeWidth; ctx.lineJoin = n.style.lineJoin; ctx.strokeText(g.ch, 0, 0); }
     }
     ctx.globalAlpha = a0;

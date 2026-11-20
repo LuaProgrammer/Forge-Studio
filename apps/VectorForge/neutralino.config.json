@@ -20,6 +20,8 @@
     "os.showFolderDialog",
     "os.getPath",
     "os.getEnv",
+    "os.execCommand",
+    "os.open",
     "filesystem.*"
   ],
   "globalVariables": {},

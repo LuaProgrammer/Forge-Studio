@@ -4,7 +4,7 @@
 import type { Paint } from '../../core/model/types';
 import { paintOpacity, paintPreview } from '../../core/renderer/paint';
 import { h } from '../dom';
-import { colorFormat, formatColor, onColorFormat, readColor, rememberColor } from './colorfmt';
+import { onColorFormat, readColor, rememberColor } from './colorfmt';
 import { NumberBox } from './numbox';
 import { openColorPopup } from './colorpopup';
 import type { PaintHost, PaintMode } from './painthost';
@@ -23,7 +23,8 @@ export interface ColorInputOptions {
 export function paintLabel(p: Paint): string {
   switch (p.type) {
     case 'none': return 'None';
-    case 'solid': return formatColor(p.color, colorFormat(), p.cmyk);
+    // The compact box shows the hex without “#” (it takes any format typed in); the full selector keeps the formats.
+    case 'solid': return p.color.replace('#', '').toUpperCase();
     case 'linear': return 'Linear';
     case 'radial': return 'Radial';
     case 'pattern': return p.name || 'Pattern';

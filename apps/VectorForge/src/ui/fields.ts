@@ -21,7 +21,7 @@ export function sliderField(label: string, get: () => number, set: (v: number, f
 
 /** A number box (math, references, scrub, Ctrl+V of copied objects): the NumberBox component. */
 export function numberField(label: string, get: () => number, set: (v: number) => void, min: number, max: number, suffix = '', cls = ''): Field & { input: HTMLInputElement; box: NumberBox } {
-  const nb = new NumberBox({ title: label, get, set: (v, f) => { if (f) set(v); }, min, max, suffix, cls, live: false });
+  const nb = new NumberBox({ title: label, get, set: (v) => set(v), min, max, suffix, cls });
   return { el: nb.el, input: nb.input, box: nb, bindings: [syncBinding(nb)] };
 }
 

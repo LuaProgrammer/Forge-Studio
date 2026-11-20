@@ -4,7 +4,9 @@
 //    replacement), default angles 108°, 162°, 90°, 45° (Illustrator's channel 1–4 defaults);
 //  • RGB: red, green and blue light dots added on black;
 //  • Mono: one channel of black dots from the lightness, on white.
-// Transparent parts stay transparent: the result is masked by the object's own coverage, and dots fade with it.
+// Only the color sets a dot's size: a half-transparent part gets the same dots as an opaque one (transparency does
+// not fade the effect away). Where the object has nothing at all there are no dots, and the result is clipped to the
+// object's shape (hard-edged). The paper (white, or black for RGB) can be left out for dots only.
 // Pure: works on RGBA pixels and draws into any 2D context, so it can be tested and cached.
 
 export type HalftoneMode = 'cmyk' | 'rgb' | 'mono';
@@ -16,8 +18,12 @@ export interface Halftone {
   angles: number[];
   /** Dot shape (round like Illustrator; square or line screens for other looks). */
   shape?: 'round' | 'square' | 'line';
+  /** Draw the paper under the dots (white; black for RGB). Off: the dots alone on transparency. Default on. */
+  paper?: boolean;
 }
-export const HALFTONE_DEFAULT: Halftone = { radius: 8, mode: 'cmyk', angles: [108, 162, 90, 45], shape: 'round' };
+export const HALFTONE_DEFAULT: Halftone = { radius: 8, mode: 'mono', angles: [45], shape: 'round', paper: true };
+/** Each mode's screen angles by default (Illustrator's channel 1–4 for CMYK). */
+export const HALFTONE_ANGLES: Record<HalftoneMode, number[]> = { cmyk: [108, 162, 90, 45], rgb: [108, 162, 90], mono: [45] };
 
 type Ctx2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
@@ -47,14 +53,15 @@ export function drawHalftone(out: Ctx2D, src: Uint8ClampedArray, w: number, h: n
       const i = at(cx + ox, cy + oy), al = src[i + 3] / 255;
       r += src[i] * al; g += src[i + 1] * al; b += src[i + 2] * al; a += al;
     }
-    return a > 0 ? { r: r / a, g: g / a, b: b / a, a: a / 5 } : { r: 0, g: 0, b: 0, a: 0 };
+    return a > 0 ? { r: r / a, g: g / a, b: b / a, a: 1 } : { r: 0, g: 0, b: 0, a: 0 };
   };
   out.save();
   out.setTransform(1, 0, 0, 1, 0, 0);
   out.globalCompositeOperation = 'source-over';
-  out.fillStyle = mode === 'rgb' ? '#000000' : '#ffffff';
-  out.fillRect(0, 0, w, h);
-  out.globalCompositeOperation = mode === 'rgb' ? 'lighter' : 'multiply';
+  if (ht.paper !== false) { out.fillStyle = mode === 'rgb' ? '#000000' : '#ffffff'; out.fillRect(0, 0, w, h); }
+  else out.clearRect(0, 0, w, h);
+  // On paper the inks mix (multiply / add light); without paper they just overlap.
+  out.globalCompositeOperation = ht.paper === false ? 'source-over' : mode === 'rgb' ? 'lighter' : 'multiply';
   const diag = Math.hypot(w, h);
   chans.forEach((color, ci) => {
     const ang = ((ht.angles[ci] ?? 45) * Math.PI) / 180, co = Math.cos(ang), si = Math.sin(ang);
@@ -68,7 +75,8 @@ export function drawHalftone(out: Ctx2D, src: Uint8ClampedArray, w: number, h: n
       if (cx < -cell || cy < -cell || cx > w + cell || cy > h + cell) continue;
       const p = sample(cx, cy);
       if (p.a <= 0.01) continue;
-      const ink = inks(p.r, p.g, p.b, mode)[ci] * p.a;
+      // The color alone sets the ink (not how transparent it is).
+      const ink = inks(p.r, p.g, p.b, mode)[ci];
       if (ink <= 0.004) continue;
       // The dot covers as much of its cell as the ink asks for (area, not radius); past about 78 % the round dots
       // touch and grow on until the cell is covered at 100 %.
@@ -82,3 +90,6 @@ export function drawHalftone(out: Ctx2D, src: Uint8ClampedArray, w: number, h: n
   });
   out.restore();
 }
+
+/** The object's coverage as a hard-edged mask (anything at all → fully on), in place on RGBA pixels. */
+export function hardMask(px: Uint8ClampedArray) { for (let i = 3; i < px.length; i += 4) px[i] = px[i] > 4 ? 255 : 0; }

@@ -1,4 +1,4 @@
-import { hasRuns, pieceWeight, styledLines } from '../core/geometry/richtext';
+import { hasRuns, pieceWeight, sameStyle, styledLines, type CharStyle } from '../core/geometry/richtext';
 import { rectCorner } from '../core/geometry/corners';
 import { markerD } from '../core/geometry/markers';
 import { invert, matrixToSVG, multiply, transformToMatrix, translate, type Mat, type Rect } from '../core/math/matrix';
@@ -96,6 +96,7 @@ class Writer {
         if (s.lineJoin !== 'miter') a.push(`stroke-linejoin="${s.lineJoin}"`);
         if (s.miterLimit !== 4) a.push(`stroke-miterlimit="${n6(s.miterLimit)}"`);
         if (s.dash.length) a.push(`stroke-dasharray="${s.dash.map(n6).join(' ')}"`);
+        if (s.paintOrder === 'stroke') a.push('paint-order="stroke"');
       }
       if (forceEvenOdd || s.fillRule === 'evenodd') a.push('fill-rule="evenodd"');
     }
@@ -193,11 +194,20 @@ class Writer {
             const anchor = fit ? 'start' : n.align;
             const off = fit || n.align === 'start' ? op.start : n.align === 'end' ? op.end : (op.start + op.end) / 2;
             const len = fit ? ` textLength="${n6(((op.end - op.start) / 100) * tp.frame.L)}" lengthAdjust="spacing"` : '';
-            const body = esc(n.text.replace(/\s*\n\s*/g, ' '));
+            // Rich text: one tspan per stretch of letters sharing a style.
+            const runAttrs = (cs: CharStyle) => [cs.color ? `fill="${esc(cs.color)}"` : '', cs.bold !== undefined ? `font-weight="${pieceWeight(n, cs)}"` : '', cs.italic !== undefined ? `font-style="${cs.italic ? 'italic' : 'normal'}"` : '', cs.under ? 'text-decoration="underline"' : ''].filter(Boolean).join(' ');
+            let body = '';
+            for (let k = 0; k < tp.glyphs.length;) {
+              let j = k + 1;
+              while (j < tp.glyphs.length && sameStyle(tp.glyphs[j].cs, tp.glyphs[k].cs)) j++;
+              const a = runAttrs(tp.glyphs[k].cs), txt = esc(tp.glyphs.slice(k, j).map((g) => g.ch).join(''));
+              body += a ? `<tspan ${a}>${txt}</tspan>` : txt;
+              k = j;
+            }
             return `<text ${common}${t} xml:space="preserve" ${font}${anchor !== 'start' ? ` text-anchor="${anchor}"` : ''} ${this.style(n.style, true)}><textPath href="#${esc(pid)}" xlink:href="#${esc(pid)}" startOffset="${n6(off)}%"${len}>${op.baseline ? `<tspan dy="${n6(-op.baseline)}">${body}</tspan>` : body}</textPath></text>`;
           }
           // Skew, 3D Ribbon, Stair Step and Gravity have no SVG equivalent: each letter is placed on its own.
-          const glyphs = tp.glyphs.filter((g) => g.ch.trim()).map((g) => `<text transform="${matrixToSVG(g.m)}">${esc(g.ch)}</text>`).join('');
+          const glyphs = tp.glyphs.filter((g) => g.ch.trim()).map((g) => { const a = [g.cs.color ? `fill="${esc(g.cs.color)}"` : '', g.cs.bold !== undefined ? `font-weight="${pieceWeight(n, g.cs)}"` : '', g.cs.italic !== undefined ? `font-style="${g.cs.italic ? 'italic' : 'normal'}"` : '', g.cs.under ? 'text-decoration="underline"' : ''].filter(Boolean).join(' '); return `<text transform="${matrixToSVG(g.m)}"${a ? ` ${a}` : ''}>${esc(g.ch)}</text>`; }).join('');
           return `<g ${common}${t} xml:space="preserve" ${font} ${this.style(n.style, true)}>${glyphs}</g>`;
         }
         const layout = textLayout(n);

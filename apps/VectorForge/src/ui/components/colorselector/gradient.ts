@@ -5,7 +5,9 @@ import type { GradientStop, Paint } from '../../../core/model/types';
 import { hexToRgb, paintPreview, rgbToHex } from '../../../core/renderer/paint';
 import { deg360 } from '../../../core/units';
 import { h, svgIcon, toast } from '../../dom';
-import { ICONS } from '../../icons';
+import { ICONS, type IconName } from '../../icons';
+import { desaturateStops, evenStops, invertStops, MAX_STOPS, reverseStops, simplifyStops } from '../../../core/paint/gradops';
+import { pickScreenGradient } from '../screenpicker';
 import { PREFS, setPrefs } from '../../prefs';
 import { contextMenu } from '../../ctxmenu';
 import { ColorInput } from '../colorinput';
@@ -73,9 +75,30 @@ export class GradientBody {
     this.list = h('div', { class: 'cg-list' });
     this.list.style.maxHeight = `${PREFS.colorStopsHeight ?? 136}px`;
     const add = h('button', { class: 'icon-btn small', title: 'Add a stop', onclick: () => this.addStop() }, svgIcon(ICONS.plus, 14));
+    // SurfacePaint's gradient tools: grab a gradient off the screen, then tidy it.
+    const tool = (ic: IconName, title: string, f: (s: GradientStop[]) => GradientStop[]) => h('button', { class: 'icon-btn small', title, onclick: () => { const g = this.g(); if (g) this.set({ ...g, stops: f(g.stops) } as Grad, true); } }, svgIcon(ICONS[ic], 14));
+    const precision = new NumberBox({ title: 'Stops: how many the picked gradient gets at most (fewer when the colors allow)', get: () => PREFS.gradPickStops ?? 8, set: (v) => setPrefs({ gradPickStops: Math.max(2, Math.min(MAX_STOPS, Math.round(v))) }), min: 2, max: MAX_STOPS, step: 1, decimals: 0, cls: 'cg-prec', prop: null });
+    const pick = h('button', { class: 'btn small primary cg-pick', title: 'Pick gradient: drag a line over any colors on the screen (any monitor, other apps too), or click points along a path and double-click / Enter. Esc or right-click cancels.' }, svgIcon(ICONS.eyedropper, 14), h('span', {}, 'Pick'));
+    pick.onclick = async () => {
+      pick.classList.add('on');
+      try {
+        const stops = await pickScreenGradient(PREFS.gradPickStops ?? 8);
+        if (!stops?.length) return;
+        const g = this.g();
+        if (g) { this.sel = 0; this.set({ ...g, stops } as Grad, true); }
+        else this.host.set(fitGradient('linear', stops, this.bounds()), true);
+        toast(`Picked a gradient of ${stops.length} stops`);
+      } finally { pick.classList.remove('on'); }
+    };
+    const tools = h('div', { class: 'cg-tools' }, pick, precision.el, h('span', { class: 'spacer' }),
+      tool('distH', 'Even: space the stops out evenly', evenStops),
+      tool('desaturate', 'Desaturate: every stop to its gray', desaturateStops),
+      tool('invertColors', 'Invert colors: every stop to its opposite color', invertStops),
+      tool('simplify', 'Simplify: drop the stops the gradient can do without', (st) => simplifyStops(st)));
     this.el = h('div', { class: 'cg' },
       h('div', { class: 'cg-top' }, this.type.el, this.rot.el, inv),
       h('div', { class: 'cg-strip' }, this.marks, this.bar),
+      tools,
       this.presetRow,
       h('div', { class: 'cs-head' }, h('span', {}, 'Stops'), add),
       this.list);
@@ -98,7 +121,7 @@ export class GradientBody {
     const len = (Math.abs(Math.cos(a)) * b.w + Math.abs(Math.sin(a)) * b.h) / 2;
     this.set({ ...g, x1: c.x - Math.cos(a) * len, y1: c.y - Math.sin(a) * len, x2: c.x + Math.cos(a) * len, y2: c.y + Math.sin(a) * len }, f);
   }
-  private invert() { const g = this.g(); if (!g) return; this.set({ ...g, stops: g.stops.map((s) => ({ ...s, offset: 1 - s.offset })).reverse() } as Grad, true); this.sel = g.stops.length - 1 - this.sel; }
+  private invert() { const g = this.g(); if (!g) return; this.set({ ...g, stops: reverseStops(g.stops) } as Grad, true); this.sel = g.stops.length - 1 - this.sel; }
   private addStop(at?: number) {
     const g = this.g(); if (!g) return;
     let t = at;

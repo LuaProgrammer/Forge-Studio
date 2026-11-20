@@ -1,4 +1,3 @@
-import { HALFTONE_DEFAULT } from '../../core/paint/halftone';
 import { alignControls } from '../aligncontrols';
 import { arrangeForm } from '../arrangedialog';
 import { Dropdown } from '../components/dropdown';
@@ -93,29 +92,6 @@ export class TransparencyPanel extends Panel {
     const y = this.slider('Blur Y', () => st().blurY ?? st().blur, setY, 0, 50, 0.5, 'px');
     return [h('div', { class: 'blur-pair' }, h('div', { class: 'col' }, x, y), link)];
   }
-  /** Effect › Pixelate › Color Halftone: on / off, the largest dot, the inks, the dot shape and each screen angle. */
-  halftoneRows(): HTMLElement[] {
-    const ed = this.ed, ht = () => activeStyle(ed).halftone;
-    const cur = () => ({ ...HALFTONE_DEFAULT, on: false, ...(ht() ?? {}) });
-    const put = (p: Partial<NonNullable<ReturnType<typeof ht>>>, f: boolean) => setStyle(ed, { halftone: { ...cur(), ...p } }, f ? 'Color halftone' : false);
-    const on = h('input', { type: 'checkbox' });
-    on.checked = !!ht()?.on;
-    on.onchange = () => { put({ on: on.checked }, true); this.rebuild(); };
-    const rows: HTMLElement[] = [h('div', { class: 'plabel fx-head' }, 'Pixelate'), h('label', { class: 'check' }, on, h('span', {}, 'Color Halftone'))];
-    if (!ht()?.on) return rows;
-    const c = cur();
-    const names = c.mode === 'cmyk' ? ['Cyan', 'Magenta', 'Yellow', 'Black'] : c.mode === 'rgb' ? ['Red', 'Green', 'Blue'] : ['Dots'];
-    const defs = c.mode === 'cmyk' ? [108, 162, 90, 45] : c.mode === 'rgb' ? [108, 162, 90] : [45];
-    rows.push(
-      this.slider('Max. radius', () => cur().radius, (v, f) => put({ radius: Math.max(1, v) }, f), 1, 64, 0.5, 'px'),
-      this.select('Inks', [['cmyk', 'CMYK (print, on white)'], ['rgb', 'RGB (light, on black)'], ['mono', 'Mono (black dots)']], () => cur().mode, (v) => { put({ mode: v, angles: v === 'cmyk' ? [108, 162, 90, 45] : v === 'rgb' ? [108, 162, 90] : [45] }, true); this.rebuild(); }),
-      this.select('Dot', [['round', 'Round'], ['square', 'Square'], ['line', 'Line']], () => cur().shape ?? 'round', (v) => put({ shape: v }, true)),
-      h('div', { class: 'ht-angles' }, ...names.map((nm, i) => this.num(nm, () => cur().angles[i] ?? defs[i], (v, f) => { const a = [...cur().angles]; a[i] = ((v % 360) + 360) % 360; put({ angles: a }, f); }, { suffix: '°', title: `${nm} screen angle`, prop: null }))),
-      this.row(this.btn('Default angles', () => put({ angles: defs }, true))),
-    );
-    return rows;
-  }
-
   build() {
     const ed = this.ed, st = () => activeStyle(ed);
     const blends: BlendMode[] = ['normal', 'multiply', 'screen', 'overlay', 'darken', 'lighten', 'color-dodge', 'color-burn', 'hard-light', 'soft-light', 'difference', 'exclusion', 'hue', 'saturation', 'color', 'luminosity'];
@@ -124,7 +100,6 @@ export class TransparencyPanel extends Panel {
       this.select('Blend', blends.map((b) => [b, title(b)] as [BlendMode, string]), () => st().blendMode, (v) => setStyle(ed, { blendMode: v }, 'Blend mode')),
       this.slider('Opacity', () => Math.round(st().opacity * 100), (v, f) => setStyle(ed, { opacity: v / 100 }, f ? 'Opacity' : false), 0, 100, 1, '%'),
       ...this.blurRows(),
-      ...this.halftoneRows(),
       this.hint('Group opacity, blur and blend modes composite the group as one, like Illustrator and Inkscape.'),
     );
   }

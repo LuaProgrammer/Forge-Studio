@@ -92,8 +92,8 @@ r = await W((id) => window.vectorforge.store.get(id).style.fill.type, polyId); c
 const textId = await W(() => Object.values(window.vectorforge.store.doc.nodes).find((n) => n.type === 'text').id);
 await W((id) => window.vectorforge.store.setSelection([id]), textId);
 const pp = await W((id) => { const a = window.vectorforge; const b = a.store.get(id); const m = a.store.worldMatrix(id); return a.editor.viewport.toScreen({ x: m[4], y: m[5] }); }, polyId);
-await pick('eyedropper'); await page.mouse.click(box.x + pp.x, box.y + pp.y);
-r = await W((id) => window.vectorforge.store.get(id).style.fill.type, textId); check('Eyedropper copies style', r === 'linear', r);
+await pick('eyedropper'); await page.keyboard.down('Control'); await page.mouse.click(box.x + pp.x, box.y + pp.y); await page.keyboard.up('Control');
+r = await W((id) => window.vectorforge.store.get(id).style.fill.type, textId); check('Eyedropper (Ctrl+click) copies the whole look', r === 'linear', r);
 // Shape builder: two overlapping rects
 await W(() => window.vectorforge.store.setSelection([]));
 await pick('rect'); await drag([900, 200], [1000, 300]); const ra = (await info()).first.id;

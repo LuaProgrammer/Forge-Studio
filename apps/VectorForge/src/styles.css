@@ -1557,3 +1557,20 @@ body.panel-dragging .dock.empty .dock-col { width: 26px; }
 /* Text on Path panel */
 .tp-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-hi); }
 .tp-over { color: var(--danger); }
+
+/* Gradient editor: pick from screen + tidy-up tools (SurfacePaint's). */
+.cg-tools { display: flex; align-items: center; gap: 2px; margin: 6px 0 2px; min-width: 0; }
+.cg-tools .icon-btn.small { width: 22px; flex: none; }
+.cg-tools .spacer { flex: 1; }
+.cg-tools .cg-pick { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.cg-tools .cg-pick.on { opacity: .6; pointer-events: none; }
+.cg-tools .cg-prec { width: 40px; flex: none; }
+/* Eyedropper control bar: the last picked color. */
+.cb-swatch { width: 18px; height: 18px; border-radius: 4px; border: 1px solid var(--line); background: repeating-conic-gradient(#888 0 25%, #bbb 0 50%) 0 0/6px 6px; flex: none; }
+/* Linked pair of number boxes (components/pairbox.ts): Blur X / Y in Appearance. */
+.pairbox { display: flex; align-items: center; gap: 2px; flex: 1; min-width: 0; }
+.pairbox > .nb { flex: 1; min-width: 0; }
+.pairbox .pb-link { flex: none; width: 22px; }
+/* Halftone panel. */
+.ht-top { display: flex; align-items: center; justify-content: space-between; }
+.ht-state { color: var(--muted); font-size: 11px; }

@@ -157,7 +157,8 @@ export class RichText {
   // ───── styles ─────
   /** Set one property on the selected letters (or, with none, on the whole text). */
   private style<K extends keyof CharStyle>(k: K, v: CharStyle[K], final = true) {
-    if (document.activeElement === this.el) this.readSel();
+    const hadFocus = document.activeElement === this.el;
+    if (hadFocus) this.readSel();
     const r = this.sel, val = this.o.get();
     const cs = charStyles(val.text, val.runs);
     if (!r) {
@@ -168,7 +169,10 @@ export class RichText {
     this.dirty = false;
     this.o.set({ text: val.text, runs: runsOrNone(cs) }, final);
     this.render();
-    if (r && final) { this.el.focus(); this.setSel(r[0], r[1]); this.sel = r; }
+    // Back into the box only when it had the focus (B / I / U, the keys). A color typed elsewhere keeps its own focus:
+    // the Enter that confirmed it would otherwise land in the box and replace the selected letters.
+    if (r && hadFocus) { this.el.focus(); this.setSel(r[0], r[1]); }
+    this.sel = r;
     this.sync();
   }
   /** Is the flag on for every selected letter (or the whole text)? */
