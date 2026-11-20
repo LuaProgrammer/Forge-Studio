@@ -98,25 +98,28 @@ function floatingWindow(title: string, body: HTMLElement, opts: { wide?: boolean
     head.addEventListener('pointermove', mv);
     head.addEventListener('pointerup', up);
   });
-  // Every window can be resized from its corner (or edges); it keeps that size while open.
-  const rz = h('div', { class: 'modal-rz', title: 'Drag to resize' });
-  rz.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0) return;
-    e.preventDefault(); e.stopPropagation();
-    rz.setPointerCapture(e.pointerId);
-    const r = box.getBoundingClientRect(), x0 = e.clientX, y0 = e.clientY;
-    box.classList.add('sized');
-    box.style.maxHeight = 'none';
-    const mv = (ev: PointerEvent) => {
-      // The box is centered, so it grows both ways: double the pointer travel keeps the corner under the pointer.
-      box.style.width = `${Math.max(260, Math.min(window.innerWidth - 16, r.width + (ev.clientX - x0) * 2))}px`;
-      box.style.height = `${Math.max(140, Math.min(window.innerHeight - 16, r.height + (ev.clientY - y0) * 2))}px`;
-    };
-    const up = () => { rz.removeEventListener('pointermove', mv); rz.removeEventListener('pointerup', up); };
-    rz.addEventListener('pointermove', mv);
-    rz.addEventListener('pointerup', up);
-  });
-  box.append(rz);
+  // Every window can be resized from any edge or corner (like a Windows window); it keeps that size while open.
+  for (const dir of ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw']) {
+    const rz = h('div', { class: `fp-edge fp-${dir}` });
+    rz.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault(); e.stopPropagation();
+      rz.setPointerCapture(e.pointerId);
+      const r = box.getBoundingClientRect(), x0 = e.clientX, y0 = e.clientY;
+      box.classList.add('sized');
+      box.style.maxHeight = 'none';
+      const mv = (ev: PointerEvent) => {
+        // The box is centered, so it grows both ways: double the pointer travel keeps the edge under the pointer.
+        const dx = (ev.clientX - x0) * 2 * (dir.includes('w') ? -1 : 1), dy = (ev.clientY - y0) * 2 * (dir.includes('n') ? -1 : 1);
+        if (dir.includes('e') || dir.includes('w')) box.style.width = `${Math.max(260, Math.min(window.innerWidth - 16, r.width + dx))}px`;
+        if (dir.includes('n') || dir.includes('s')) box.style.height = `${Math.max(140, Math.min(window.innerHeight - 16, r.height + dy))}px`;
+      };
+      const up = () => { rz.removeEventListener('pointermove', mv); rz.removeEventListener('pointerup', up); };
+      rz.addEventListener('pointermove', mv);
+      rz.addEventListener('pointerup', up);
+    });
+    box.append(rz);
+  }
   document.body.append(back);
   window.addEventListener('keydown', esc, true);
   return close;

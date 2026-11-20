@@ -63,9 +63,9 @@ export const ANGLE_STEPS = [5, 7.5, 15, 22.5, 30, 45, 90];
 
 /** What a snap point is: shown in the label (“Cusp node to path”). */
 export type SnapKind = 'cusp' | 'smooth' | 'mid' | 'bbox' | 'bboxMid' | 'center' | 'page' | 'pageMid' | 'pageCenter' | 'intersection' | 'path'
-  | 'measure' | 'measureMid' | 'handle' | 'gradient' | 'stop' | 'point';
+  | 'measure' | 'measureMid' | 'guideX' | 'handle' | 'gradient' | 'stop' | 'point';
 const KIND_NAME: Record<SnapKind, string> = { cusp: 'Cusp node', smooth: 'Smooth node', mid: 'Line midpoint', bbox: 'Bounding box corner', bboxMid: 'Bounding box midpoint', center: 'Object center', page: 'Artboard corner', pageMid: 'Artboard edge midpoint', pageCenter: 'Artboard center', intersection: 'Path intersection', path: 'Path',
-  measure: 'Measurement end', measureMid: 'Measurement midpoint', handle: 'Handle', gradient: 'Gradient end', stop: 'Gradient stop', point: 'Point' };
+  measure: 'Measurement end', measureMid: 'Measurement midpoint', guideX: 'Measurement crossing', handle: 'Handle', gradient: 'Gradient end', stop: 'Gradient stop', point: 'Point' };
 /** The name of a snap kind ("Gradient end"), for labels made outside the snapper. */
 export const snapKindName = (k: SnapKind) => KIND_NAME[k];
 interface SnapPt { p: Vec; kind: SnapKind }
@@ -131,8 +131,21 @@ export class Snapper {
   /** Whole-pixel rounding is on (and snapping is on at all). */
   get pixelOn() { return this.settings.enabled && this.settings.pixel; }
 
+  private prepared: { ver: number; view: Rect; exclude: string } | null = null;
+  /**
+   * Prepare again only when the document changed, other things were left out, or the view moved past what was
+   * gathered (hover snapping between drags, e.g. the Pen before its first click).
+   */
+  fresh(view: Rect, exclude: string[] = []) {
+    const p = this.prepared, key = exclude.join(',');
+    const inside = p && view.x >= p.view.x && view.y >= p.view.y && view.x + view.w <= p.view.x + p.view.w && view.y + view.h <= p.view.y + p.view.h && view.w > p.view.w / 6;
+    if (p && p.ver === this.store.version && p.exclude === key && inside) return;
+    this.prepare(exclude, view);
+  }
   /** Collect snap targets in (or near) the visible region, excluding moving nodes. */
   prepare(exclude: string[], view: Rect) {
+    const padV = Math.max(view.w, view.h) / 2;
+    this.prepared = { ver: this.store.version, view: { x: view.x - padV, y: view.y - padV, w: view.w + padV * 2, h: view.h + padV * 2 }, exclude: exclude.join(',') };
     const ex = new Set(exclude);
     for (const id of exclude) for (const d of this.store.descendants(id)) ex.add(d);
     this.index.clear();
@@ -185,15 +198,7 @@ export class Snapper {
         this.boxPoints(this.srcBox, this.sources);
       }
     }
-    if (this.settings.measures) {
-      // Kept measurements (the Measure tool's): both ends, the middle and the line itself. One being dragged is left
-      // out (as `__ms:<id>` in `exclude`).
-      for (const m of this.store.doc.measures ?? []) {
-        if (m.hidden || exclude.includes(`__ms:${m.id}`)) continue;
-        this.points.push({ p: { ...m.a }, kind: 'measure' }, { p: { ...m.b }, kind: 'measure' }, { p: { x: (m.a.x + m.b.x) / 2, y: (m.a.y + m.b.y) / 2 }, kind: 'measureMid' });
-        if (this.settings.paths) this.segs.push(m.a.x, m.a.y, m.b.x, m.b.y);
-      }
-    }
+    if (this.settings.measures) this.measureTargets(exclude, view);
     if (this.settings.artboard) {
       // Every artboard: its edges and middle for alignment, its corners, edge midpoints and center as points (one
       // being moved by the Artboard tool is left out, as `__ab:<id>` in `exclude`).
@@ -203,6 +208,48 @@ export class Snapper {
         for (const [u, v] of [[0, 0], [1, 0], [1, 1], [0, 1]]) this.points.push({ p: { x: a.x + a.w * u, y: a.y + a.h * v }, kind: 'page' });
         for (const [u, v] of [[0.5, 0], [1, 0.5], [0.5, 1], [0, 0.5]]) this.points.push({ p: { x: a.x + a.w * u, y: a.y + a.h * v }, kind: 'pageMid' });
         this.points.push({ p: { x: a.x + a.w / 2, y: a.y + a.h / 2 }, kind: 'pageCenter' });
+      }
+    }
+  }
+
+  /**
+   * Kept measurements as targets: their ends and middles, their lines (a measurement made a guide line runs across the
+   * whole view), and where they cross each other, the ruler guides and the art's outlines, so a shape can be traced
+   * over measured lines (a triangle from a measurement and its Δx / Δy legs). One being dragged (`__ms:<id>` in
+   * `exclude`) is left out.
+   */
+  private measureTargets(exclude: string[], view: Rect) {
+    const st = this.settings;
+    const pad = Math.max(view.w, view.h);
+    const vb = { x: view.x - pad, y: view.y - pad, w: view.w + pad * 2, h: view.h + pad * 2 };
+    const lines: [Vec, Vec][] = [];
+    for (const m of this.store.doc.measures ?? []) {
+      if (m.hidden || exclude.includes(`__ms:${m.id}`)) continue;
+      this.points.push({ p: { ...m.a }, kind: 'measure' }, { p: { ...m.b }, kind: 'measure' }, { p: { x: (m.a.x + m.b.x) / 2, y: (m.a.y + m.b.y) / 2 }, kind: 'measureMid' });
+      const ln = m.guide ? clipLine(m.a, m.b, vb) : [m.a, m.b] as [Vec, Vec];
+      if (ln) lines.push(ln);
+    }
+    if (!lines.length) return;
+    const S = this.segs, nObj = S.length / 4;
+    if (st.paths || st.perpendicular) for (const [a, b] of lines) S.push(a.x, a.y, b.x, b.y);
+    if (!st.intersections) return;
+    const L: number[] = lines.flatMap(([a, b]) => [a.x, a.y, b.x, b.y]);
+    const add = (p: Vec | null) => { if (p) this.points.push({ p, kind: 'guideX' }); };
+    // Measurement × measurement.
+    for (let i = 0; i < lines.length; i++) for (let j = i + 1; j < lines.length; j++) add(segX(L, i, j));
+    // Measurement × ruler guide.
+    if (st.guides) for (const g of this.store.doc.guides) {
+      const G = g.axis === 'x' ? [g.pos, vb.y, g.pos, vb.y + vb.h] : [vb.x, g.pos, vb.x + vb.w, g.pos];
+      for (let i = 0; i < lines.length; i++) add(segX([...L.slice(i * 4, i * 4 + 4), ...G], 0, 1));
+    }
+    // Measurement × the art's outlines (only while that stays cheap).
+    if (lines.length * nObj < 3e6) for (let i = 0; i < lines.length; i++) {
+      const ax = Math.min(L[i * 4], L[i * 4 + 2]), bx = Math.max(L[i * 4], L[i * 4 + 2]), ay = Math.min(L[i * 4 + 1], L[i * 4 + 3]), by = Math.max(L[i * 4 + 1], L[i * 4 + 3]);
+      const one = L.slice(i * 4, i * 4 + 4);
+      for (let j = 0; j < nObj; j++) {
+        if (Math.max(S[j * 4], S[j * 4 + 2]) < ax || Math.min(S[j * 4], S[j * 4 + 2]) > bx || Math.max(S[j * 4 + 1], S[j * 4 + 3]) < ay || Math.min(S[j * 4 + 1], S[j * 4 + 3]) > by) continue;
+        add(segX([...one, S[j * 4], S[j * 4 + 1], S[j * 4 + 2], S[j * 4 + 3]], 0, 1));
+        if (this.points.length > 14000) return;
       }
     }
   }
@@ -674,6 +721,17 @@ export class Snapper {
     return out.filter((d) => d.value > 0.01 && d.value < 2000);
   }
 }
+
+/** The part of the infinite line through a and b inside box r (null when it misses the box). */
+function clipLine(a: Vec, b: Vec, r: Rect): [Vec, Vec] | null {
+  const dx = b.x - a.x, dy = b.y - a.y;
+  if (Math.abs(dx) < 1e-12 && Math.abs(dy) < 1e-12) return null;
+  let t0 = -Infinity, t1 = Infinity;
+  const clip = (p: number, q: number) => { if (Math.abs(p) < 1e-12) return q >= 0; const t = q / p; if (p < 0) t0 = Math.max(t0, t); else t1 = Math.min(t1, t); return true; };
+  if (!clip(-dx, a.x - r.x) || !clip(dx, r.x + r.w - a.x) || !clip(-dy, a.y - r.y) || !clip(dy, r.y + r.h - a.y) || t0 > t1) return null;
+  return [{ x: a.x + dx * t0, y: a.y + dy * t0 }, { x: a.x + dx * t1, y: a.y + dy * t1 }];
+}
+export const clipLineToRect = clipLine;
 
 /** Where segments i and j of a flat list (x1, y1, x2, y2…) cross, if they do. */
 function segX(S: number[], i: number, j: number): Vec | null {

@@ -24,7 +24,7 @@ import { inlineTextEdit, refreshBindings, searchField, selectField, sliderField,
 import { backdropKey, paintPageBackdrop } from '../page-backdrop';
 import { layersPanelPrefs, onPrefs } from '../prefs';
 import { goTo } from '../goto';
-import { clearMeasures, lenText, measureMenu, measureState, removeMeasure } from '../../core/measures';
+import { clearMeasures, lenText, measureMenu, measureState, removeMeasure, setMeasureGuides } from '../../core/measures';
 import type { Measure } from '../../core/model/types';
 import { askText } from '../dialogs';
 
@@ -237,6 +237,7 @@ export class LayersPanel {
         h('span', { class: 'ly-indent', style: { width: `${INDENT}px` } }), h('span', { class: 'caret-spacer' }),
         h('span', { class: 'ly-thumb ly-measure-ic' }, svgIcon(ICONS.measureLine, 16)),
         h('span', { class: 'name' }, m.name, h('i', { class: 'ly-measure-len' }, lenText(ed, len))),
+        btn('guides', m.guide ? 'on' : 'faint', m.guide ? 'A guide line: click to make it a plain measurement' : 'Make it a guide line (runs across the canvas, snaps along and where it crosses)', () => setMeasureGuides(ed, [m.id], !m.guide)),
         btn('trash', 'faint', 'Delete this measurement', () => removeMeasure(ed, m.id)),
         btn(m.locked ? 'lock' : 'unlock', m.locked ? 'on' : 'faint', m.locked ? 'Unlock' : 'Lock (can’t be dragged)', () => { m.locked = !m.locked; done(m.locked ? 'Lock measurement' : 'Unlock measurement'); }),
         btn(m.hidden ? 'eyeOff' : 'eye', m.hidden ? 'off' : '', m.hidden ? 'Show' : 'Hide', () => { m.hidden = !m.hidden; done(m.hidden ? 'Hide measurement' : 'Show measurement'); }, 14),

@@ -401,14 +401,26 @@ export class PanelHost {
       box.onpointerdown = () => { if (L.floats[L.floats.length - 1] !== f) { L.floats = [...L.floats.filter((x) => x !== f), f]; box.parentElement?.append(box); } };
       head.ondblclick = (e) => { if (!(e.target as HTMLElement).closest('button')) { f.collapsed = !f.collapsed; this.commit(); } };
       head.onpointerdown = (e) => { if ((e.target as HTMLElement).closest('button')) return; this.moveFloat(e, f, box); };
-      const rz = h('div', { class: 'fp-resize', title: 'Resize' });
-      rz.onpointerdown = (e) => {
-        e.stopPropagation(); rz.setPointerCapture(e.pointerId);
-        const x0 = e.clientX, y0 = e.clientY, w0 = f.w, h0 = f.h;
-        rz.onpointermove = (ev) => { f.w = Math.max(200, w0 + ev.clientX - x0); f.h = Math.max(120, h0 + ev.clientY - y0); box.style.width = `${f.w}px`; box.style.height = `${f.h}px`; };
-        rz.onpointerup = () => { rz.onpointermove = null; this.commit(); };
-      };
-      if (!f.collapsed) box.append(rz);
+      // Resized like a Windows window: from any edge or corner (no grip). A collapsed panel only gets wider.
+      for (const dir of f.collapsed ? ['e', 'w'] : ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw']) {
+        const rz = h('div', { class: `fp-edge fp-${dir}` });
+        rz.onpointerdown = (e) => {
+          if (e.button !== 0) return;
+          e.preventDefault(); e.stopPropagation(); rz.setPointerCapture(e.pointerId);
+          const x0 = e.clientX, y0 = e.clientY, r0 = { x: f.x, y: f.y, w: f.w, h: f.h };
+          const MW = 200, MH = 120;
+          rz.onpointermove = (ev) => {
+            const dx = ev.clientX - x0, dy = ev.clientY - y0;
+            if (dir.includes('e')) f.w = Math.max(MW, r0.w + dx);
+            if (dir.includes('s')) f.h = Math.max(MH, r0.h + dy);
+            if (dir.includes('w')) { f.w = Math.max(MW, r0.w - dx); f.x = r0.x + r0.w - f.w; }
+            if (dir.includes('n')) { f.h = Math.max(MH, r0.h - dy); f.y = Math.max(0, r0.y + r0.h - f.h); f.h = r0.y + r0.h - f.y; }
+            Object.assign(box.style, { left: `${f.x}px`, top: `${f.y}px`, width: `${f.w}px`, ...(f.collapsed ? {} : { height: `${f.h}px` }) });
+          };
+          rz.onpointerup = () => { rz.onpointermove = null; this.commit(); };
+        };
+        box.append(rz);
+      }
       return box;
     });
     this.layer.replaceChildren(...pops, ...floats);

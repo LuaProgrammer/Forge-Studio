@@ -411,10 +411,15 @@ await W(() => window.vectorforge.keys.run('file.export'));
 await wait(300);
 check('Export has Single File / Batch Export', await W(() => document.querySelector('.xp2')?.textContent.includes('Single File')));
 await shot('w18-export');
-// Windows are panels: the Export panel resizes from its corner like any floating panel.
-const rz = await (await page.$('.float-panel:has(.xp2) .fp-resize')).boundingBox();
+// Windows are panels: the Export panel resizes from any edge or corner like a Windows window.
+const rz = await (await page.$('.float-panel:has(.xp2) > .fp-se')).boundingBox();
 const mw0 = await W(() => document.querySelector('.float-panel:has(.xp2)').getBoundingClientRect().width);
 await page.mouse.move(rz.x + 5, rz.y + 5); await page.mouse.down(); await page.mouse.move(rz.x + 105, rz.y + 65, { steps: 5 }); await page.mouse.up();
+check('No resize grip left', !(await page.$('.fp-resize')));
+const lw = await (await page.$('.float-panel:has(.xp2) > .fp-w')).boundingBox();
+const mw1 = await W(() => document.querySelector('.float-panel:has(.xp2)').getBoundingClientRect().width);
+await page.mouse.move(lw.x + 3, lw.y + 40); await page.mouse.down(); await page.mouse.move(lw.x - 57, lw.y + 40, { steps: 5 }); await page.mouse.up();
+check('Windows resize from the left edge', (await W(() => document.querySelector('.float-panel:has(.xp2)').getBoundingClientRect().width)) > mw1 + 50);
 check('Windows resize from the corner', (await W(() => document.querySelector('.float-panel:has(.xp2)').getBoundingClientRect().width)) > mw0 + 90);
 await W(() => document.querySelectorAll('.xp-main .xp-tab')[1].click());
 await wait(300);

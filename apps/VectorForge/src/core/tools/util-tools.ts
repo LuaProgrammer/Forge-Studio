@@ -458,7 +458,7 @@ export class MeasureTool implements Tool {
     ed.overlay.lines = [];
     const long = Math.hypot(this.b.x - this.a.x, this.b.y - this.a.y) * ed.viewport.zoom > 3;
     if (!long) { this.a = this.b = null; ed.requestRender(); return; }
-    if (ed.options.measureKeep) { addMeasure(ed, this.a, this.b); this.a = this.b = null; this.prev = null; }
+    if (ed.options.measureKeep) { addMeasure(ed, this.a, this.b, this.keepOpts()); this.a = this.b = null; this.prev = null; }
     ed.requestRender();
   }
   key(e: KeyboardEvent) {
@@ -470,11 +470,12 @@ export class MeasureTool implements Tool {
       this.ed.requestRender(); return true;
     }
     // Enter keeps the measurement on screen as a measurement layer (when Keep is off).
-    if (e.key === 'Enter' && this.a && this.b && !this.ed.options.measureKeep) { addMeasure(this.ed, this.a, this.b); this.a = this.b = null; this.ed.requestRender(); return true; }
+    if (e.key === 'Enter' && this.a && this.b && !this.ed.options.measureKeep) { addMeasure(this.ed, this.a, this.b, this.keepOpts()); this.a = this.b = null; this.ed.requestRender(); return true; }
     return false;
   }
   /** Keep the measurement shown (Keep off) as a measurement layer. */
-  keepCurrent() { if (this.a && this.b) { addMeasure(this.ed, this.a, this.b); this.a = this.b = null; this.ed.requestRender(); } }
+  private keepOpts() { return { legs: this.ed.options.measureLegs, guide: this.ed.options.measureGuides }; }
+  keepCurrent() { if (this.a && this.b) { addMeasure(this.ed, this.a, this.b, this.keepOpts()); this.a = this.b = null; this.ed.requestRender(); } }
   overlay(ctx: CanvasRenderingContext2D) {
     const ed = this.ed, k = ed.dpr;
     if (this.a && this.b && (this.a.x !== this.b.x || this.a.y !== this.b.y)) drawDimension(ctx, ed, this.a, this.b, { live: true, segments: ed.options.measureSegments });

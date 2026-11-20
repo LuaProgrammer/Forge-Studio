@@ -109,6 +109,8 @@ export class PenTool implements Tool {
 
   move(e: PointerInfo, dragging: boolean) {
     const ed = this.ed, n = this.node();
+    // Hovering before the first click snaps to what is there now (measurements and guide lines included).
+    if (!n && !dragging) ed.snapper.fresh(ed.viewport.visibleWorld());
     let w = this.constrain(ed.snapper.snapDrag(e.world, ed.viewport.zoom, { bypass: e.alt || dragging, what: 'point', from: e.shift || e.ctrl ? null : this.lastWorld() }).p, e);
     const f = this.firstNode();
     const near = !dragging && !!f && Math.hypot(ed.viewport.toScreen(f).x - e.screen.x, ed.viewport.toScreen(f).y - e.screen.y) <= 10;

@@ -15,6 +15,7 @@ import { cubicAt, flattenPath, forEachSegment, isLine, polygonArea } from './geo
 import { toUnit, type Unit } from './units';
 import { COLORS, label } from './tools/draw';
 import { uid } from './model/factory';
+import { clipLineToRect } from './snapping/snapper';
 
 export const MEASURE_COLOR = '#ff8a1f';
 /** Shared picking state: which kept measurement is picked (Delete removes it) and which one the pointer is over. */
@@ -37,16 +38,35 @@ const trim = (v: number, d: number) => String(Math.round(v * 10 ** d) / 10 ** d)
 /** Counter-clockwise from the x axis, 0…360 (page y points down). */
 export const angleOf = (a: Vec, b: Vec) => { let d = (-Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI; if (d < 0) d += 360; return Math.round(d * 100) / 100; };
 
-export function addMeasure(ed: Editor, a: Vec, b: Vec): Measure {
+/**
+ * Keep a measurement. With `legs`, its Δx and Δy legs are kept too (a right triangle of three lines); with `guide`,
+ * each runs on as a guide line. One undo step.
+ */
+export function addMeasure(ed: Editor, a: Vec, b: Vec, o: { legs?: boolean; guide?: boolean } = {}): Measure {
   const d = ed.store.doc;
   d.measures ??= [];
-  const n = d.measures.length + 1;
-  const m: Measure = { id: uid('ms'), name: `Measurement ${n}`, a: { ...a }, b: { ...b } };
+  const n = nextNumber(d.measures);
+  const g = o.guide ? { guide: true } : {};
+  const m: Measure = { id: uid('ms'), name: `Measurement ${n}`, a: { ...a }, b: { ...b }, ...g };
   d.measures.push(m);
+  if (o.legs) {
+    const c = { x: b.x, y: a.y };
+    if (Math.abs(b.x - a.x) > 1e-6 && Math.abs(b.y - a.y) > 1e-6) {
+      d.measures.push({ id: uid('ms'), name: `Measurement ${n} · Δx`, a: { ...a }, b: { ...c }, ...g });
+      d.measures.push({ id: uid('ms'), name: `Measurement ${n} · Δy`, a: { ...c }, b: { ...b }, ...g });
+    }
+  }
   measureState.sel = m.id;
   ed.store.emit('change');
-  ed.store.commit('Add measurement');
+  ed.store.commit(o.legs ? 'Add measurement and legs' : 'Add measurement');
   return m;
+}
+const nextNumber = (list: Measure[]) => 1 + list.reduce((k, m) => Math.max(k, Number(/^Measurement (\d+)/.exec(m.name)?.[1] ?? 0)), 0);
+/** Turn measurements into guide lines (or back), one undo step. */
+export function setMeasureGuides(ed: Editor, ids: string[] | null, on: boolean) {
+  for (const m of measuresOf(ed)) if (!ids || ids.includes(m.id)) m.guide = on || undefined;
+  ed.store.emit('change'); ed.store.commit(on ? 'Measurements as guides' : 'Measurements not guides');
+  ed.requestRender();
 }
 export function removeMeasure(ed: Editor, id: string) {
   const d = ed.store.doc;
@@ -160,6 +180,19 @@ export function drawDimension(ctx: CanvasRenderingContext2D, ed: Editor, a: Vec,
 
 /** Every kept measurement (called by the canvas every frame). */
 export function drawMeasures(ctx: CanvasRenderingContext2D, ed: Editor) {
+  // Guide lines first, faint and dashed across the whole view, under every dimension.
+  const vw = ed.viewport.visibleWorld(), k = ed.dpr;
+  for (const m of measuresOf(ed)) {
+    if (m.hidden || !m.guide) continue;
+    const ln = clipLineToRect(m.a, m.b, vw);
+    if (!ln) continue;
+    const A = ed.viewport.toScreen(ln[0]), B = ed.viewport.toScreen(ln[1]);
+    ctx.save();
+    ctx.strokeStyle = m.color ?? MEASURE_COLOR; ctx.globalAlpha = measureState.hot === m.id || measureState.sel === m.id ? 0.95 : 0.6;
+    ctx.lineWidth = k; ctx.setLineDash([7 * k, 4 * k]);
+    ctx.beginPath(); ctx.moveTo(A.x * k, A.y * k); ctx.lineTo(B.x * k, B.y * k); ctx.stroke();
+    ctx.restore();
+  }
   for (const m of measuresOf(ed)) {
     if (m.hidden) continue;
     drawDimension(ctx, ed, m.a, m.b, { color: m.color, hot: measureState.hot === m.id, picked: measureState.sel === m.id, segments: measureState.sel === m.id || measureState.hot === m.id, name: measureState.sel === m.id ? m.name : undefined });
@@ -270,6 +303,7 @@ export function measureMenu(ed: Editor, m: Measure, rename: (m: Measure) => void
     { label: 'Rename…', icon: 'edit', run: () => rename(m) },
     { label: m.locked ? 'Unlock' : 'Lock', icon: m.locked ? 'unlock' : 'lock', run: () => { m.locked = !m.locked; done(m.locked ? 'Lock measurement' : 'Unlock measurement'); } },
     { label: m.hidden ? 'Show' : 'Hide', icon: m.hidden ? 'eye' : 'eyeOff', run: () => { m.hidden = !m.hidden; done(m.hidden ? 'Hide measurement' : 'Show measurement'); } },
+    { label: m.guide ? 'Stop being a guide line' : 'Make it a guide line', icon: 'guides', check: !!m.guide, run: () => setMeasureGuides(ed, [m.id], !m.guide) },
     { label: 'Swap ends', icon: 'reverse', run: () => { const a = m.a; m.a = m.b; m.b = a; done('Swap measurement ends'); } },
     { label: 'Make a guide line…', icon: 'guides', sub: [
       { label: 'Vertical guide at the start', run: () => { s.doc.guides.push({ id: uid('g'), axis: 'x', pos: m.a.x }); done('Add guide'); } },
@@ -281,5 +315,6 @@ export function measureMenu(ed: Editor, m: Measure, rename: (m: Measure) => void
     null,
     { label: 'Delete measurement', icon: 'trash', run: () => removeMeasure(ed, m.id) },
     { label: 'Delete all measurements', icon: 'trash', run: () => clearMeasures(ed) },
+    { label: 'Make every measurement a guide line', icon: 'guides', run: () => setMeasureGuides(ed, null, true) },
   ];
 }

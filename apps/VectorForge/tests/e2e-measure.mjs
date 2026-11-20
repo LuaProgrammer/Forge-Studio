@@ -68,6 +68,24 @@ const hot = await C(250, 100); await page.mouse.move(...hot);
 await page.keyboard.press('Delete');
 check('Delete removes it', (await W(() => window.vectorforge.store.doc.measures?.length ?? 0)) === 0);
 
+// Keep Δx/Δy legs + As guides: three guide lines; where guide lines cross (even past their ends) snaps.
+await W(() => { const o = window.vectorforge.editor.options; o.measureLegs = true; o.measureGuides = true; });
+await drag([500, 300], [600, 400]);
+const tri = await W(() => window.vectorforge.store.doc.measures.map((m) => ({ n: m.name, a: m.a, b: m.b, g: m.guide })));
+check('legs kept: a triangle of three guide lines', tri.length === 3 && tri.every((m) => m.g) && tri.some((m) => m.n.endsWith('Δx')) && tri.some((m) => m.n.endsWith('Δy')), JSON.stringify(tri));
+await drag([500, 500], [700, 450]);
+const cross = await W(() => {
+  const ed = window.vectorforge.editor, m = window.vectorforge.store.doc.measures[3];
+  const y = m.a.y + (m.b.y - m.a.y) * (600 - m.a.x) / (m.b.x - m.a.x);
+  ed.snapper.fresh(ed.viewport.visibleWorld());
+  return { want: y, got: ed.snapper.snapPoint({ x: 602, y: y + 2 }, 1) };
+});
+check('crossing of two guide lines (past their ends) snaps', Math.abs(cross.got.p.x - 600) < 0.01 && Math.abs(cross.got.p.y - cross.want) < 0.01 && /crossing/.test(cross.got.hint?.text), JSON.stringify(cross));
+const along = await W(() => { const ed = window.vectorforge.editor; return ed.snapper.snapPoint({ x: 600 + 2, y: 900 }, 1).p; });
+check('anywhere along a guide line snaps', Math.abs(along.x - 600) < 0.01, JSON.stringify(along));
+await page.screenshot({ path: `${out}m1b-guides.png` });
+await W(() => { const a = window.vectorforge; a.store.doc.measures = []; a.store.emit('change'); a.store.commit('clear'); const o = a.editor.options; o.measureLegs = false; o.measureGuides = false; });
+
 // Gradient: drag across the rectangle; the start snaps to its left middle, the end to the right middle.
 await W(() => { const a = window.vectorforge, id = Object.values(a.store.doc.nodes).find((n) => n.type === 'rect').id; a.store.setSelection([id]); a.editor.setTool('gradient'); });
 await drag([103, 152], [297, 148]);
@@ -95,6 +113,18 @@ await page.screenshot({ path: `${out}m3-notify.png` });
 await page.click('.vf-note .vf-note-b:not(.vf-note-pin)');
 await new Promise((r) => setTimeout(r, 300));
 check('closed', (await page.$$('.vf-note')).length === 0);
+
+// Export: padding defaults to 0 and X / Y are linked by the lock.
+await W(() => { const a = window.vectorforge; a.editor.setTool('select'); a.keys.run('file.export'); });
+await new Promise((r) => setTimeout(r, 400));
+const pads = await W(() => [...document.querySelectorAll('.xp-pad input')].map((i) => i.value));
+check('padding 0 by default', pads.length === 2 && pads.every((v) => parseFloat(v) === 0), JSON.stringify(pads));
+await W(() => { const i = document.querySelector('.xp-pad input'); i.focus(); i.value = '8'; i.dispatchEvent(new Event('change')); i.blur(); });
+await new Promise((r) => setTimeout(r, 200));
+check('linked padding: Y follows X', JSON.stringify(await W(() => [...document.querySelectorAll('.xp-pad input')].map((i) => parseFloat(i.value)))) === '[8,8]');
+check('export area shown on the canvas', (await W(() => window.vectorforge.editor.exportArea?.length)) === 1);
+await W(() => { const i = document.querySelector('.xp-pad input'); i.focus(); i.value = '0'; i.dispatchEvent(new Event('change')); i.blur(); });
+await page.keyboard.press('Escape');
 
 check('no errors', !errors.length, errors.join('\n'));
 await browser.close();

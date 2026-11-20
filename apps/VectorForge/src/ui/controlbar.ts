@@ -17,7 +17,7 @@ import { TOOL_META } from './toolbox';
 import { TWEAK_MODES } from '../core/tools/ink-tools';
 import type { MeshTool } from '../core/tools/mesh-tool';
 import { gradientStopAction, type EyedropperTool, type GradStopAction, type MeasureTool } from '../core/tools/util-tools';
-import { clearMeasures } from '../core/measures';
+import { clearMeasures, setMeasureGuides } from '../core/measures';
 import type { WidthTool } from '../core/tools/width-tool';
 import type { BlendTool } from '../core/tools/blend-tool';
 import type { SymmetryTool } from '../core/tools/symmetry-tool';
@@ -466,6 +466,9 @@ export class ControlBar extends Panel {
         return wrap([
           this.check('Keep', () => o.measureKeep, (v) => { o.measureKeep = v; upd(); }, 'Keep every measurement as a measurement layer (Layers › Measurements): drag it, delete it, snap to it. Off: Enter keeps the one shown'),
           this.check('Inspect paths', () => o.measureInspect, (v) => { o.measureInspect = v; upd(); }, 'Hover a path to read it: open or closed, nodes, segment and path length, area'),
+          this.check('Keep Δx/Δy legs', () => o.measureLegs, (v) => { o.measureLegs = v; upd(); }, 'Also keep the horizontal and vertical legs: three lines, a right triangle, all snappable'),
+          this.check('As guides', () => o.measureGuides, (v) => { o.measureGuides = v; upd(); }, 'New measurements are guide lines: they run across the canvas, and drawing snaps anywhere along them and where they cross (trace a shape over them)'),
+          this.act('guides', 'Make every measurement a guide line (again: turn them back)', () => { const all = (this.ed.store.doc.measures ?? []).every((m) => m.guide); setMeasureGuides(this.ed, null, !all); upd(); }, { disabled: !n }),
           this.check('Crossings', () => o.measureSegments, (v) => { o.measureSegments = v; this.ed.requestRender(); }, 'Mark where the measurement crosses outlines and label each piece (Inkscape)'),
           this.act('measureLine', 'Keep the measurement shown (Enter)', () => mt.keepCurrent(), { disabled: o.measureKeep }),
           this.act('trash', `Delete all ${n} measurement${n === 1 ? '' : 's'}`, () => { clearMeasures(this.ed); upd(); }, { disabled: !n }),

@@ -223,7 +223,11 @@ export interface Guide { id: string; axis: 'x' | 'y'; pos: number; locked?: bool
  * to `b` in page coordinates, drawn over the art with its length. It is never printed or exported, but it can be
  * dragged, locked, hidden, deleted, and things snap to it.
  */
-export interface Measure { id: string; name: string; a: { x: number; y: number }; b: { x: number; y: number }; locked?: boolean; hidden?: boolean; color?: string }
+export interface Measure {
+  id: string; name: string; a: { x: number; y: number }; b: { x: number; y: number }; locked?: boolean; hidden?: boolean; color?: string;
+  /** A guide line: it runs on past both ends across the canvas, and things snap anywhere along it and where it crosses. */
+  guide?: boolean;
+}
 
 /** A saved state: the document (without its pictures or snapshots) as JSON, a thumbnail and when. */
 export interface Snapshot { id: string; name: string; date: number; data: string; thumb: string }

@@ -214,7 +214,16 @@ body.panel-dragging .qstrip[hidden], body.panel-dragging .bar-wrap.strip[hidden]
 .float-panel.collapsed .dock-body { display: none; }
 .pop-panel { width: 262px; max-height: 70vh; }
 .pop-panel .dock-body { max-height: calc(70vh - 26px); }
-.fp-resize { position: absolute; right: 0; bottom: 0; width: 12px; height: 12px; cursor: nwse-resize; background: linear-gradient(135deg, transparent 50%, var(--line-2) 50%, var(--line-2) 60%, transparent 60%, transparent 72%, var(--line-2) 72%, var(--line-2) 82%, transparent 82%); }
+/* Window edges (no grip): every floating panel and window resizes from any edge or corner, like a Windows window. */
+.fp-edge { position: absolute; z-index: 5; }
+.fp-n, .fp-s { left: 6px; right: 6px; height: 6px; cursor: ns-resize; } .fp-n { top: -3px; } .fp-s { bottom: -3px; }
+.fp-e, .fp-w { top: 6px; bottom: 6px; width: 6px; cursor: ew-resize; } .fp-e { right: -3px; } .fp-w { left: -3px; }
+.fp-ne, .fp-nw, .fp-se, .fp-sw { width: 10px; height: 10px; }
+.fp-ne { top: -3px; right: -3px; cursor: nesw-resize; } .fp-sw { bottom: -3px; left: -3px; cursor: nesw-resize; }
+.fp-nw { top: -3px; left: -3px; cursor: nwse-resize; } .fp-se { bottom: -3px; right: -3px; cursor: nwse-resize; }
+.modal > div.fp-edge { padding: 0; overflow: visible; width: auto; }
+.modal > div.fp-n, .modal > div.fp-s { height: 6px; } .modal > div.fp-e, .modal > div.fp-w { width: 6px; }
+.modal > div.fp-ne, .modal > div.fp-nw, .modal > div.fp-se, .modal > div.fp-sw { width: 10px; height: 10px; }
 .drag-ghost { position: fixed; z-index: 300; display: flex; align-items: center; gap: 6px; padding: 3px 9px; background: var(--panel-2); border: 1px solid var(--accent); color: var(--text-hi); box-shadow: 0 6px 18px var(--shadow); pointer-events: none; border-radius: var(--r); }
 .ctx-menu { position: fixed; z-index: 120; min-width: 190px; padding: 4px 0; background: var(--panel); border: 1px solid var(--line); box-shadow: 0 8px 22px var(--shadow); display: flex; flex-direction: column; }
 .ctx-menu .menu-item { padding: 4px 14px 4px 24px; }
@@ -797,12 +806,9 @@ body.panel-dragging .dock.top .dock-gap, body.panel-dragging .dock.bottom .dock-
 .sb-sep { width: 2px; height: var(--sb-pin, 30px); margin: 0 2px; background: var(--line-2); flex: none; }
 
 /* Resizable windows */
-.modal-rz { position: absolute; right: 0; bottom: 0; width: 14px; height: 14px; cursor: nwse-resize; z-index: 2;
-  background: linear-gradient(135deg, transparent 50%, var(--line-2) 50%, var(--line-2) 58%, transparent 58%, transparent 70%, var(--line-2) 70%, var(--line-2) 78%, transparent 78%); }
 .modal.sized { min-width: 0; }
-.modal.sized > div:not(.modal-rz) { width: auto !important; flex: 1; min-height: 0; }
+.modal.sized > div:not(.fp-edge) { width: auto !important; flex: 1; min-height: 0; }
 .modal-panel > div { width: auto !important; }
-.modal > div.modal-rz { padding: 0; overflow: visible; }
 
 /* Export (Inkscape layout) */
 .xp2 { display: flex; flex-direction: column; gap: 8px; width: 460px; }
@@ -839,6 +845,13 @@ body.panel-dragging .dock.top .dock-gap, body.panel-dragging .dock.bottom .dock-
 .xp-file { min-width: 0; }
 .xp-gear { width: 26px; height: 24px; }
 .xp-go { height: 30px; flex: none; }
+.xp-pad { display: flex; align-items: center; gap: 6px; margin: 2px 0; }
+.xp-pad .xp-ax { color: var(--muted); font-size: 11px; }
+.xp-pad .xp-lock.active { color: var(--accent); }
+.xp-progrow { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; align-items: center; padding: 6px; border: 1px solid var(--line); border-radius: var(--r); background: var(--field); }
+.xp-progrow > span { grid-column: 1 / -1; font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.xp-prog { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.xp-prog > i { display: block; height: 100%; background: var(--accent); transition: width .15s; }
 .xp-items { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 6px; padding: 6px; min-height: 120px; max-height: 260px; overflow: auto; align-content: start; background: var(--field); border: 1px solid var(--line); border-radius: var(--r); }
 .xp-item { position: relative; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 4px; border: 1px solid transparent; border-radius: var(--r); color: var(--text); }
 .xp-item img, .xp-noprev { width: 70px; height: 56px; object-fit: contain; background: repeating-conic-gradient(var(--panel) 0 25%, var(--win) 0 50%) 0 0 / 10px 10px; }
@@ -1430,7 +1443,6 @@ body.vf-home .swatchbar, body.vf-home .float-layer, body.vf-home .taskbar, body.
 .ndx-open { flex: none; height: 30px; border-radius: 15px; padding: 0 14px; display: flex; align-items: center; gap: 6px; }
 /* Resizing the New Document window: the view follows the window (no fixed size, nothing spills out). */
 .modal-panel > div.ndx.dialog { width: auto !important; height: auto !important; }
-.ndx.dialog ~ .modal-rz, .modal:has(> .ndx.dialog) > .modal-rz { right: 2px; bottom: 2px; }
 .modal:has(> .ndx.dialog) .ndx-btns { padding-right: 22px; }
 .modal-panel > div.ndx.dialog { height: 100% !important; }
 

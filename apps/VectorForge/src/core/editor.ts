@@ -54,6 +54,10 @@ export interface ToolOptions {
   measureInspect: boolean;
   /** Measure tool: the pieces between the outlines a measurement crosses get their own lengths (Inkscape). */
   measureSegments: boolean;
+  /** Measure tool: also keep the Δx and Δy legs (three lines, a right triangle). */
+  measureLegs: boolean;
+  /** Measure tool: kept measurements are guide lines (run across the canvas, snap anywhere along and where they cross). */
+  measureGuides: boolean;
 }
 
 /** Default tool settings (the control bar's reset arrows put these back). */
@@ -63,7 +67,7 @@ export const TOOL_OPTION_DEFAULTS: ToolOptions = { pencilSmooth: 50, polygonSide
     sprayMode: 'copy', sprayWidth: 60, sprayAmount: 3, sprayRotate: 0, sprayScale: 0, sprayScatter: 80,
     calliWidth: 14, calliThinning: 10, calliAngle: 30, calliFixation: 90, calliCaps: 0, calliMass: 2, calliTremor: 0,
     liqWidth: 100, liqHeight: 100, liqAngle: 0, liqIntensity: 50, liqDetail: 2, liqSimplify: 50, liqRate: 40, liqComplexity: 1, liqHorizontal: 0, liqVertical: 100,
-    pathEraserSize: 8, measureKeep: true, measureInspect: true, measureSegments: true };
+    pathEraserSize: 8, measureKeep: true, measureInspect: true, measureSegments: true, measureLegs: false, measureGuides: false };
 
 export interface PointerInfo {
   screen: Vec;
@@ -107,6 +111,8 @@ export class Editor {
   tool!: Tool;
   hoverId: string | null = null;
   overlay: Overlay = { lines: [], distances: [], marquee: null };
+  /** What the Export window will write, shown as dashed boxes on the canvas while it is open. */
+  exportArea: Rect[] | null = null;
   dpr = 1;
   /** Multi-selection pivot (world). Reset when the selection changes. */
   selectionPivot: Vec | null = null;

@@ -344,6 +344,17 @@ export class CanvasView {
       ctx.stroke(); ctx.setLineDash([]);
     }
 
+    // The Export window's area (Inkscape's “show export area”): dashed boxes, dimmed outside when it is one box.
+    if (ed.exportArea?.length) {
+      ctx.save();
+      ctx.lineWidth = k; ctx.setLineDash([6 * k, 4 * k]);
+      for (const r of ed.exportArea) {
+        const p = vp.toScreen(r), x = Math.round(p.x * k) + 0.5, y = Math.round(p.y * k) + 0.5, w = Math.round(r.w * vp.zoom * k), hh = Math.round(r.h * vp.zoom * k);
+        ctx.strokeStyle = 'rgba(0,0,0,.6)'; ctx.lineDashOffset = 0; ctx.strokeRect(x, y, w, hh);
+        ctx.strokeStyle = '#3ddc97'; ctx.lineDashOffset = 5 * k; ctx.strokeRect(x, y, w, hh);
+      }
+      ctx.restore();
+    }
     // Kept measurements (above the art, below the tool's own handles).
     if (ed.store.doc.measures?.length) drawMeasures(ctx, ed);
     ed.tool?.overlay?.(ctx);

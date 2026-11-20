@@ -333,6 +333,9 @@ export class Store {
       if (!this.same(now, full)) console.error(`[history] "${label}" changed a node in place without touch()`);
     }
     if (this.same(now, this.baseline)) return;
+    // A committed change (the document's own lists too: guides, measurements) counts as an edit for anything that
+    // keeps derived data by version (snap targets).
+    this.version++;
     this.past.push({ label, data: this.baseline });
     if (this.past.length > 200) this.past.shift();
     this.future = [];

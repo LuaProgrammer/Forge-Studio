@@ -35,7 +35,7 @@ Rust engine has been built, and the status bar badge shows which one is active (
 * **Swatch bar** (Inkscape's palette; at the bottom by default, movable like the other bars): click a color for the fill, Shift+click for the stroke, right-click to pin, unpin or **remove** it (Ctrl+Z brings it back). None, Full White and Pure Black are always pinned first and can't be removed: their *Unpin* and *Remove* show greyed out, so it's clear why; **any other swatch can be pinned, unpinned and removed**. Like Inkscape's palette, the swatch that is the **first selected object's fill gets a see-through dot**, and its **stroke a see-through ring** (both, when it is both), also in the Swatches panel. **Drag a swatch onto an object** to give it that fill (Shift: its stroke), from the bar or the Swatches panel; the object lights up under the pointer. Drag the bar's top edge to resize every swatch. The wheel scrolls it. Window › Swatch Bar.
 * **Status bar** (Blender-style): right-click it to choose what shows: the document info, active tool and hint, selection count, selection size, current layer, object/node counts, page, unit (a dropdown), snapping and grid toggles, saved state, undo steps, cursor position, memory, the geometry engine and the version. The **zoom box** is a number box with a ▾ for *Fit page*, *Fit drawing*, *Fit selection* and 25–1600 %.
 * **New Document presets** show each size as a transparent, checkered page in its own proportions.
-* **Every window can be resized** from its bottom-right corner, and moved by its header.
+* **Every window can be resized** from any edge or corner, like a Windows window (no resize grip), and moved by its header.
 * **One set of input components everywhere** (`src/ui/components/`): every panel, the control bar, the task bar, the status bar and every dialog build their inputs from the same five pieces, so changing one changes it across the app (see *Components* below).
 * **Number boxes**: *(label or icon) › number › unit* in one box. **Drag the label or across the box** to change it (Shift fine, Ctrl coarse; a box with both ends known crosses its whole range in about 400 px, so opacity moves a quarter of a percent per pixel; every box keeps to its ends, and a percentage can't leave 0–100 % nor a radius or stroke width go below 0; the sudden jumps Chrome sometimes reports while the pointer is locked are ignored; the pointer glides past the screen edge); a click without dragging types into it. ↑/↓ and the mouse wheel (while focused) step it (Shift ×10, Ctrl ×0.1). Boxes take **math** (`120/3+4`) and **references to object properties**: `Rect.rotation + 15`, `[Rect 2].w / 2`, `"My star".points`, with the result shown at the right as you type. **Copy an object and press Ctrl+V in a box**: the box gets the reference to the same property of the copied object (Rotation gets `Rect.rotation`, X gets `Rect.x`, a corner gets `Rect.radiusTL`…), ready to edit; Enter applies its value. The value is the one the object had when you copied it, even if it moved or was deleted since. Angles are always 0–360° and **rotation goes clockwise**: dragging a rotation box to the right turns the object to the right, the same way the canvas handles do. Boxes whose default isn't 0 (opacity, miter limit, marker size, font size and line height, star points, the tools' settings like Thinning, grid spacing, snap distance, pattern and picture scale, the Corners window's radius = the last one used…) get a **reset arrow at their far right** while the value differs from the default, like the sliders; their right-click menu has *Reset to default* too.
 * **Command palette** (`?`): type any command, ↑ ↓, Enter. Recently used ones come first.
@@ -349,6 +349,12 @@ crossings. Both ends snap (the end with construction guides through the start); 
 Esc during a drag brings back the measurement before. Hover a path to **inspect** it (VectorCraft's Measure & Inspect):
 open or closed, node count, path length, the length of the segment under the pointer (lit up) and the area it encloses.
 
+**Keep Δx/Δy legs** also keeps the horizontal and vertical legs (three lines: a right triangle) and **As guides** makes kept
+measurements **guide lines**: they run on across the canvas (dashed), and every tool snaps anywhere along them and **where
+they cross** each other, the ruler guides and the art's outlines (past their ends too), so a shape can be measured and then
+traced over with the Pen or Line tools. The guide-line button in the tool controls, each row in Layers and the right-click
+menu turn measurements into guide lines and back.
+
 Every finished measurement is **kept as a measurement layer** (tool controls › *Keep*; with Keep off, Enter keeps the one
 shown). They are listed in **Layers › Measurements** (length, lock, hide, delete, double-click to rename, right-click for
 Zoom to it, Swap ends, guides at its ends, Copy length), drawn over the art and never printed or exported. Drag an end or
@@ -367,6 +373,14 @@ in-between colors blended evenly from the first to the last).
 
 * **9-slice**: Extensions › Roblox › *9-Slice…* opens one window: drag the four center limits on the source, see it stretched (drag the corner or the sliders), choose a checkered, plain or colored background, OK. *Copy SliceCenter* gives the Roblox values (stroke padding included).
 * **Export…** (`Ctrl+Shift+E`), laid out like Inkscape 1.4's: **Single File** (Document / Page / Selection / Custom area with x0 y0 x1 y1 in any unit, image size in px or DPI, Export Selected Only, background color, live preview, file name with a folder button, format and its settings) and **Batch Export** (Selection or Layers as ticked thumbnails, export rows of suffix / format / settings / DPI with Add Export, prefix, directory, overwrite). Presets (Roblox, Roblox UI 1× 2× 3×, Web, Photo, Print, SVG and your own) are under ⋯. PNG has **alpha edge-bleed** (Pixelfix-style), so Roblox `ImageLabel`s never show dark halos.
+* **Export padding**: objects (Selection and Document areas, batch items, File › Export PNG) are cut to what they paint, so
+  no empty border comes along; **Padding** X / Y (linked by the lock between them, 0 by default) adds room on purpose.
+  Page, Artboard and Custom areas stay exactly their size (plus the padding).
+* **Export window, more of Inkscape's**: it follows the canvas selection while open, **Show area on canvas** draws what will
+  be written as dashed boxes, batch items with the same name get numbered (*Rectangle*, *Rectangle 2*…) instead of
+  overwriting each other, ticking items keeps the list's scroll, and a batch shows its progress with **Cancel**. The single
+  file name is remembered per document.
+* **Windows resize like Windows windows**: every floating panel and window resizes from any edge or corner (no grip).
 * **Export always asks where**: pressing Export in the Export window (and File › Export PNG) always opens the save or folder
   window, starting in the folder already chosen, so the place can be changed every time.
 * **Notifications** (SurfacePaint's, in a card of their own over the canvas's bottom-right corner): a strip down the left
