@@ -6,7 +6,6 @@ import type { Editor } from '../core/editor';
 import type { Paint, VNode } from '../core/model/types';
 import { topLevelSelection } from '../core/commands';
 import { worldBounds } from '../core/geometry/compute';
-import { modal } from './dialogs';
 import { h, toast } from './dom';
 import { Dropdown } from './components/dropdown';
 import { PREFS, setPrefs } from './prefs';
@@ -101,12 +100,18 @@ export function selectSame(ed: Editor, keys?: SameKey[]) {
   return ids.length;
 }
 
-export function selectSameDialog(ed: Editor) {
-  if (!topLevelSelection(ed.store).length) { toast('Select an object first: the others are matched against it.'); return; }
+/** Select Same as a panel (Window › Select Same): dock it anywhere; it follows the selection and stays open. */
+export function selectSamePanel(ed: Editor): HTMLElement {
   const st = settings();
   const save = () => { setPrefs({ selectSame: { ...st } }); count(); };
   const out = h('span', { class: 'hint ss-count' });
-  const count = () => { const n = findSame(ed, st).length; out.textContent = st.keys.length ? `${n} object${n === 1 ? '' : 's'} match` : 'Tick at least one thing to match'; };
+  const count = () => {
+    // Only while the panel is on screen (it can be docked away or folded).
+    if (!body.isConnected || !body.offsetParent) return;
+    if (!topLevelSelection(ed.store).length) { out.textContent = 'Select an object: the others are matched against it'; return; }
+    const n = findSame(ed, st).length;
+    out.textContent = st.keys.length ? `${n} object${n === 1 ? '' : 's'} match` : 'Tick at least one thing to match';
+  };
   const check = (label: string, title: string, get: () => boolean, set: (v: boolean) => void) => {
     const cb = h('input', { type: 'checkbox' }); cb.checked = get();
     cb.onchange = () => { set(cb.checked); save(); };
@@ -114,18 +119,17 @@ export function selectSameDialog(ed: Editor) {
   };
   const keys = h('div', { class: 'ss-keys' }, ...SAME_KEYS.map(([k, l, t]) => check(l, t, () => st.keys.includes(k), (v) => { st.keys = v ? [...st.keys, k] : st.keys.filter((x) => x !== k); })));
   const scope = new Dropdown({ options: SAME_SCOPES.map(([value, label]) => ({ value, label })), value: st.scope, editable: false, cls: 'ss-scope', title: 'Where to look', onChange: (v) => { st.scope = v as SameScope; save(); } });
-  const run = () => { const n = selectSame(ed, undefined); if (!n) toast('Nothing matches'); count(); };
-  const body = h('div', { class: 'form ss' },
+  const run = () => { if (!topLevelSelection(ed.store).length) { toast('Select an object first: the others are matched against it.'); return; } const n = selectSame(ed, undefined); if (!n) toast('Nothing matches'); count(); };
+  const body = h('div', { class: 'panel-body form ss ss-panel' },
     h('div', { class: 'ss-h' }, 'Match the first selected object by'), keys,
     h('div', { class: 'prow' }, h('label', {}, 'Look in'), scope.el),
     h('div', { class: 'ss-opts' },
       check('Include hidden objects', 'Hidden objects can be selected too', () => st.hidden, (v) => { st.hidden = v; }),
       check('Include locked objects', 'Locked objects can be selected too', () => st.locked, (v) => { st.locked = v; }),
       check('Add to the selection', 'Keep what is selected now and add the matches', () => st.add, (v) => { st.add = v; })),
-    h('div', { class: 'row end' }, out, h('span', { class: 'spacer' }), h('button', { class: 'btn', onclick: () => close() }, 'Close'), h('button', { class: 'btn primary', onclick: run }, 'Select')));
-  const close = modal('Select Same', body);
-  const off = ed.store.on('selection', () => count());
-  const obs = new MutationObserver(() => { if (!body.isConnected) { off(); obs.disconnect(); } });
-  obs.observe(document.body, { childList: true });
-  count();
+    h('div', { class: 'row end' }, out, h('span', { class: 'spacer' }), h('button', { class: 'btn primary', onclick: run }, 'Select')));
+  ed.store.on('selection', count);
+  ed.store.onFrame('change', count);
+  new IntersectionObserver(() => count()).observe(body);
+  return body;
 }

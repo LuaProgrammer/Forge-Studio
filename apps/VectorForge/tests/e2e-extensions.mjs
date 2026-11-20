@@ -38,5 +38,12 @@ console.log(`${cmds.length === 1 && after === 'ellipse,group' ? 'PASS' : 'FAIL'}
 await page.evaluate(() => window.vectorforge.keys.run('ext.manage'));
 await sleep(300);
 await page.screenshot({ path: '/tmp/ux2.png' });
+const bg = await page.evaluate(() => getComputedStyle(document.querySelector('.modal-back')).backgroundColor);
+console.log(`${bg === 'rgba(0, 0, 0, 0)' ? 'PASS' : 'FAIL'} Windows don't darken the app ${bg}`);
+await page.keyboard.press('Escape');
+for (const id of ['select.sameDialog', 'edit.find', 'file.snapshots']) await page.evaluate((i) => window.vectorforge.keys.run(i), id);
+await sleep(300);
+const open = await page.evaluate(() => ['selectsame', 'find', 'snapshots'].every((id) => window.vectorforge.host.isOpen(id)) && !document.querySelector('.modal-back'));
+console.log(`${open ? 'PASS' : 'FAIL'} Select Same, Find / Replace and Snapshots open as dockable panels`);
 console.log(`${errors.length ? 'FAIL' : 'PASS'} No page errors`, errors.join('\n'));
 await browser.close();

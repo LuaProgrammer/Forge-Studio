@@ -4,7 +4,6 @@ import { remapRuns } from '../core/geometry/richtext';
 import { paintColors } from '../core/renderer/paint';
 import type { Editor } from '../core/editor';
 import type { Paint, VNode } from '../core/model/types';
-import { modal } from './dialogs';
 import { h, toast } from './dom';
 
 type Field = 'name' | 'text' | 'id' | 'color' | 'font';
@@ -14,7 +13,8 @@ const st = { find: '', replace: '', scope: 'all' as 'all' | 'layer' | 'selection
 
 const colorsOf = (p: Paint): string[] => paintColors(p);
 
-export function findDialog(ed: Editor) {
+/** Find / Replace as a panel (Edit › Find / Replace, Ctrl+F): dock it anywhere. `focus()` puts the cursor in Find. */
+export function findPanel(ed: Editor): { el: HTMLElement; focus: () => void } {
   const s = ed.store;
   const norm = (v: string) => (st.cased ? v : v.toLowerCase());
   const matches = (v: string | undefined) => { if (!v || !st.find) return false; const a = norm(v), q = norm(st.find); return st.exact ? a === q : a.includes(q); };
@@ -33,7 +33,8 @@ export function findDialog(ed: Editor) {
   };
   const found = () => [...new Set(pool())].filter((id) => { const n = s.get(id); return !!n && hit(n); });
   const count = h('span', { class: 'hint' });
-  const refresh = () => { const n = st.find ? found().length : 0; count.textContent = st.find ? `${n} match${n === 1 ? '' : 'es'}` : ''; };
+  const refresh = () => {
+    if (!body.isConnected || !body.offsetParent) return; const n = st.find ? found().length : 0; count.textContent = st.find ? `${n} match${n === 1 ? '' : 'es'}` : ''; };
   const text = (k: 'find' | 'replace', ph: string) => {
     const i = h('input', { type: 'text', value: st[k], placeholder: ph, spellcheck: 'false' });
     i.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') doFind(); };
@@ -78,14 +79,15 @@ export function findDialog(ed: Editor) {
     refresh();
   };
   const find = text('find', 'Find…');
-  const body = h('div', { class: 'fd form' },
+  const body: HTMLElement = h('div', { class: 'panel-body fd form fd-panel' },
     find, text('replace', 'Replace with… (colors: #rrggbb)'),
     h('div', { class: 'fd-row' }, h('span', { class: 'fd-l' }, 'Search'), scope),
     h('div', { class: 'fd-row' }, h('span', { class: 'fd-l' }, 'Look in'), h('div', { class: 'fd-checks' }, ...FIELDS.map(([k, l]) => check(l, () => st.fields.has(k), (v) => { if (v) st.fields.add(k); else st.fields.delete(k); })))),
     h('div', { class: 'fd-row' }, h('span', { class: 'fd-l' }, 'Type'), type),
     h('div', { class: 'fd-checks' }, check('Exact match', () => st.exact, (v) => { st.exact = v; }), check('Match case', () => st.cased, (v) => { st.cased = v; }), check('Include hidden', () => st.hidden, (v) => { st.hidden = v; }), check('Include locked', () => st.locked, (v) => { st.locked = v; })),
     h('div', { class: 'row' }, count, h('span', { style: { flex: '1' } }), h('button', { class: 'btn', onclick: doReplace }, 'Replace all'), h('button', { class: 'btn primary', onclick: doFind }, 'Find')));
-  modal('Find / Replace', body);
-  refresh();
-  find.focus(); find.select();
+  s.onFrame('change', refresh);
+  s.on('selection', refresh);
+  new IntersectionObserver(() => refresh()).observe(body);
+  return { el: body, focus: () => { find.focus(); find.select(); } };
 }

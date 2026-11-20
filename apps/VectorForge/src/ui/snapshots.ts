@@ -28,9 +28,10 @@ export async function takeSnapshot(ed: Editor, name?: string) {
   else await go();
 }
 
-export function snapshotsDialog(ed: Editor) {
+/** Snapshots as a panel (File › Snapshots…): dock it anywhere; it follows the open document. */
+export function snapshotsPanel(ed: Editor): HTMLElement {
   const s = ed.store;
-  const body = h('div', { class: 'snaps' });
+  const body = h('div', { class: 'panel-body snaps snaps-panel' });
   const draw = () => {
     const list = s.doc.snapshots ?? [];
     body.replaceChildren(
@@ -40,14 +41,16 @@ export function snapshotsDialog(ed: Editor) {
         h('img', { src: sn.thumb, alt: '' }),
         h('div', { class: 'snap-info' }, h('b', {}, sn.name), h('span', {}, new Date(sn.date).toLocaleString())),
         h('div', { class: 'snap-btns' },
-          h('button', { class: 'btn small primary', title: 'Go back to this state (Ctrl+Z undoes it)', onclick: () => { s.replaceWith(sn.data, `Restore “${sn.name}”`); toast(`Restored “${sn.name}”`); close(); } }, 'Restore'),
+          h('button', { class: 'btn small primary', title: 'Go back to this state (Ctrl+Z undoes it)', onclick: () => { s.replaceWith(sn.data, `Restore “${sn.name}”`); toast(`Restored “${sn.name}”`); } }, 'Restore'),
           h('button', { class: 'btn small', title: 'Wipe between this snapshot and now', onclick: () => void compare(ed, sn.thumb, sn.name) }, 'Compare'),
           h('button', { class: 'icon-btn small', title: 'Rename', onclick: () => askText('Rename snapshot', 'Name', sn.name, (v) => { if (v) { sn.name = v; s.emit('history'); draw(); } }) }, svgIcon(ICONS.edit, 12)),
           h('button', { class: 'icon-btn small', title: 'Delete', onclick: () => askYesNo('Delete snapshot', `Delete “${sn.name}”?`, 'Delete', () => { s.doc.snapshots = list.filter((x) => x !== sn); s.emit('history'); draw(); }) }, svgIcon(ICONS.trash, 12)))))) :
         h('p', { class: 'hint' }, 'No snapshots yet. Take one before trying something big; Restore brings it back.'));
   };
   draw();
-  const close = modal('Snapshots', body);
+  // Another document, a snapshot taken by the shortcut, a rename elsewhere: draw again.
+  s.on('history', draw); s.on('load', draw);
+  return body;
 }
 
 /** Wipe between a snapshot's picture and the document now. */

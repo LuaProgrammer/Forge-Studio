@@ -25,14 +25,14 @@ import { radialDialog } from './radialdialog';
 import { exportDialog } from './exportdialog';
 import { CalligraphyTool, PaintBucketTool, SprayTool, TweakTool } from '../core/tools/ink-tools';
 import { commandPalette } from './palette';
-import { findDialog } from './finddialog';
+import { findPanel } from './finddialog';
 import { SymbolsPanel } from './panels/symbols';
 import { TextPathPanel } from './panels/textpath';
 import { putOnPath, removeFromPath, textAndPath, textsOnPath } from '../core/textonpath';
 import { EffectsPanel } from './panels/effects';
 import { objectsToSymbol } from '../core/symbols';
 import { arrangeDialog } from './arrangedialog';
-import { snapshotsDialog, takeSnapshot } from './snapshots';
+import { snapshotsPanel, takeSnapshot } from './snapshots';
 import { applyStatusHeight, applyUIScale } from './uiscale';
 import { busy } from './busy';
 import { connectNative, native } from './titlebar';
@@ -80,7 +80,7 @@ import { h, toast } from './dom';
 import { evalMath, installSliderGlide, syncRangesSoon } from './mathfield';
 import { installDropdowns } from './components/dropdown';
 import { DropButton } from './components/dropbutton';
-import { selectSame, selectSameDialog } from './selectsame';
+import { selectSame, selectSamePanel } from './selectsame';
 import { NumberBox } from './components/numbox';
 import { openColorPopup } from './components/colorpopup';
 import { colorHost } from './components/painthost';
@@ -156,6 +156,7 @@ export class App {
   private fillStroke!: CombinedPanel;
   private xfAlign!: CombinedPanel;
   private library!: LibraryPanel;
+  private find!: { el: HTMLElement; focus: () => void };
   /** Open a panel by id; sections of the combined panels (color, stroke, align…) open their panel there. */
   openPanel(id: string) {
     for (const [pid, c] of [['fillstroke', this.fillStroke], ['transformalign', this.xfAlign]] as const) if (c.has(id)) { this.host.open(pid); c.focus(id); return; }
@@ -217,6 +218,7 @@ export class App {
     // Transform lives in Properties (and its own panel); this one is only Align and Distribute now.
     this.xfAlign = new CombinedPanel('transformalign', [sec('align', 'Align and Distribute', 'align', new AlignPanel(ed).el)]);
     this.library = new LibraryPanel(ed);
+    this.find = findPanel(ed);
     this.panels = {
       properties: { title: 'Properties', icon: 'properties', el: props.el },
       layers: { title: 'Layers', icon: 'layers', el: (() => { const lp = new LayersPanel(ed); lp.onKey = (id) => this.keys.run(id); return lp.el; })() },
@@ -229,6 +231,9 @@ export class App {
       library: { title: 'Libraries', icon: 'library', el: this.library.el },
       textpath: { title: 'Text on Path', icon: 'textPath', el: new TextPathPanel(ed).el },
       halftone: { title: 'Halftone', icon: 'halftone', el: new HalftonePanel(ed).el },
+      find: { title: 'Find / Replace', icon: 'find', el: this.find.el },
+      selectsame: { title: 'Select Same', icon: 'select', el: selectSamePanel(ed) },
+      snapshots: { title: 'Snapshots', icon: 'duplicate', el: snapshotsPanel(ed) },
     };
     this.registerActions();
     installUserExtensions(ed, this.keys);
@@ -310,7 +315,7 @@ export class App {
       A('edit.duplicate', 'Duplicate', 'Edit', () => cmd.duplicate(s), sel),
       A('object.saveToLibrary', 'Save to Library', 'Object', () => { this.host.open('library'); void this.library.addSelection(); }, sel),
       A('edit.clone', 'Create Clone', 'Edit', () => cmd.cloneSelection(s), sel),
-      A('edit.find', 'Find / Replace…', 'Edit', () => findDialog(ed)),
+      A('edit.find', 'Find / Replace…', 'Edit', () => { this.openPanel('find'); setTimeout(() => this.find.focus(), 60); }),
       A('object.toSymbol', 'Objects to Symbol', 'Object', () => { if (objectsToSymbol(s)) s.commit('Objects to symbol'); }, sel),
       A('object.arrange', 'Arrange…', 'Object', () => arrangeDialog(ed), () => cmd.topLevelSelection(s).length > 1),
       A('edit.unlinkClone', 'Unlink Clone', 'Edit', () => cmd.unlinkSelection(s), () => s.selection.some((id) => s.get(id)?.type === 'clone')),
@@ -323,7 +328,7 @@ export class App {
       A('select.invert', 'Invert Selection', 'Select', () => { const cur = new Set(s.selection); s.setSelection(ed.selectableNodes().filter((id) => !cur.has(id))); }),
       A('select.next', 'Select Next Object', 'Select', () => this.cycle(1)),
       A('select.prev', 'Select Previous Object', 'Select', () => this.cycle(-1)),
-      A('select.sameDialog', 'Select Same…', 'Select', () => selectSameDialog(ed), sel),
+      A('select.sameDialog', 'Select Same…', 'Select', () => this.openPanel('selectsame')),
       A('select.sameFillStroke', 'Same Fill and Stroke', 'Select', () => selectSame(ed, ['fill', 'stroke']), sel),
       A('select.sameFill', 'Same Fill Color', 'Select', () => selectSame(ed, ['fill']), sel),
       A('select.sameStroke', 'Same Stroke Color', 'Select', () => selectSame(ed, ['stroke']), sel),
@@ -417,7 +422,7 @@ export class App {
         .map(([k, id]) => A(`panel.${k}`, `${{ color: 'Fill and Stroke', layers: 'Layers', align: 'Align and Distribute', transform: 'Transform', swatches: 'Swatches', pathfinder: 'Pathfinder', stroke: 'Stroke', gradient: 'Gradient', symbols: 'Symbols', effects: 'Path Effects' }[id]} panel`, 'Window', () => this.openPanel(id))),
       A('help.shortcuts', 'Keyboard Shortcuts', 'Help', () => shortcutsDialog(this.keys)),
       A('view.palette', 'Command Palette…', 'View', () => commandPalette(this.keys, this.menuIcons())),
-      A('file.snapshots', 'Snapshots…', 'File', () => snapshotsDialog(ed)),
+      A('file.snapshots', 'Snapshots…', 'File', () => this.openPanel('snapshots')),
       A('file.takeSnapshot', 'Take Snapshot', 'File', () => void takeSnapshot(ed)),
       A('help.start', 'Home', 'Help', () => this.startScreen()),
       A('paint.swap', 'Swap Fill and Stroke', 'Edit', () => swapFillStroke(ed)),
