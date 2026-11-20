@@ -400,6 +400,9 @@ in-between colors blended evenly from the first to the last).
   overwriting each other, ticking items keeps the list's scroll, and a batch shows its progress with **Cancel**. The single
   file name is remembered per document.
 * **Windows resize like Windows windows**: every floating panel and window resizes from any edge or corner (no grip).
+* **Where duplicates go** (Preferences › Editing › *Duplicates go*): **To the top** (the default: above everything in
+  the same layer or group) or **Right above the selection** (each copy just above its original). Duplicate (Ctrl+D),
+  Duplicate and Transform and dropping rows on the Layers panel's New Layer button follow it.
 * **Windows remember their size**: a window you resize opens at that size next time (kept by its name, so *Icon Boxes*
   is one window whatever it's showing). Its ≡ menu has **Remember size** (on by default; off: it opens at its own size
   every time) and **Default size** (back to its own size now).

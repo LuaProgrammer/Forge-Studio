@@ -179,6 +179,7 @@ export class App {
     setLiveStore(() => this.store);
     ed.options.nudge = PREFS.nudge;
     loadSnapPrefs(ed);
+    cmd.duplicateSettings.place = PREFS.duplicatePlace ?? 'top';
     Object.assign(ed.cues, PREFS.canvas ?? {});
     setLooks(PREFS.canvas?.looks);
     onPrefs((c) => { if (c.canvas) { setLooks(PREFS.canvas?.looks); ed.requestRender(); } });
@@ -1016,7 +1017,7 @@ export class App {
   private repeatTransform() {
     const s = this.store, M = this.editor.lastTransform;
     if (!M) return;
-    const ids = cmd.byPaintOrder(s, cmd.topLevelSelection(s)).map((id) => cmd.cloneSubtree(s, id, s.get(id)!.parent, cmd.indexInParent(s, id) + 1));
+    const ids = cmd.duplicateIds(s, cmd.topLevelSelection(s));
     applyWorld(this.editor, ids, M, false);
     for (const id of ids) cmd.normalizeScale(s, id);
     s.setSelection(ids.filter((id) => s.get(id)));

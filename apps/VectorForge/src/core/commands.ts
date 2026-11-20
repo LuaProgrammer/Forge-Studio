@@ -76,10 +76,25 @@ export function cloneSubtree(store: Store, id: string, parent: string | null, in
   return rootNode.id;
 }
 
+/**
+ * Where duplicates go (Preferences › Editing › Duplicates go): 'top' = the top of their own layer or group (above
+ * everything there, the default), 'above' = right above each original. Set by the app from the preferences.
+ */
+export const duplicateSettings = { place: 'top' as 'top' | 'above' };
+
+/** Copy objects (in paint order, so they keep their order among themselves) where duplicates go. Returns the copies. */
+export function duplicateIds(store: Store, ids: string[]): string[] {
+  return byPaintOrder(store, ids).map((id) => {
+    const parent = store.get(id)!.parent;
+    const at = duplicateSettings.place === 'above' ? indexInParent(store, id) + 1 : store.childrenOf(parent).length;
+    return cloneSubtree(store, id, parent, at);
+  });
+}
+
 export function duplicate(store: Store) {
-  const ids = byPaintOrder(store, topLevelSelection(store));
+  const ids = topLevelSelection(store);
   if (!ids.length) return;
-  const out = ids.map((id) => cloneSubtree(store, id, store.get(id)!.parent, indexInParent(store, id) + 1));
+  const out = duplicateIds(store, ids);
   store.setSelection(out);
   store.commit('Duplicate');
 }

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest';
 import { Store } from '../src/core/model/store';
-import { addLayer, deleteLayers, deleteSelection, duplicateLayers, setLocked } from '../src/core/commands';
+import { addLayer, deleteLayers, deleteSelection, duplicate, duplicateLayers, duplicateSettings, setLocked } from '../src/core/commands';
 import { createNode } from '../src/core/model/factory';
 import { LAYER_COLORS, normalizeLayers } from '../src/core/model/layers';
 
@@ -73,5 +73,29 @@ describe('layers', () => {
     expect(doc.nodes.sub.tag).toBeUndefined();
     expect(doc.nodes[r].tag).toBeUndefined();
     expect(doc.nodes[L].tag).toBeTruthy();
+  });
+});
+
+describe('duplicate placement (Preferences › Editing › Duplicates go)', () => {
+  const setup = () => {
+    const s = new Store();
+    const L = s.doc.root[0];
+    const [a, b, c] = ['A', 'B', 'C'].map((name) => { const n = createNode({ type: 'rect', w: 10, h: 10, name }); s.insert(n, L); return n.id; });
+    return { s, L, a, b, c };
+  };
+  it('by default goes to the top of its layer, above everything', () => {
+    const { s, L, a, c } = setup();
+    duplicateSettings.place = 'top';
+    s.setSelection([a]); duplicate(s);
+    const kids = s.childrenOf(L);
+    expect(kids[kids.length - 1]).toBe(s.selection[0]);
+    expect(kids[kids.length - 2]).toBe(c);
+  });
+  it('right above the selection when asked', () => {
+    const { s, L, a } = setup();
+    duplicateSettings.place = 'above';
+    s.setSelection([a]); duplicate(s);
+    expect(s.childrenOf(L).indexOf(s.selection[0])).toBe(s.childrenOf(L).indexOf(a) + 1);
+    duplicateSettings.place = 'top';
   });
 });

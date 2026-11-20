@@ -14,6 +14,7 @@ import { allThemes, themeSwatch, type Theme } from './theme';
 import { uid } from '../core/model/factory';
 import { applyStatusHeight, applyUIScale, STATUS_HEIGHT } from './uiscale';
 import { pickFolder } from '../io/files';
+import { duplicateSettings } from '../core/commands';
 
 /** Edit › Preferences (Ctrl+Shift+P in the Inkscape keys, Ctrl+K in Illustrator's). */
 type Tab = 'interface' | 'keyboard' | 'editing' | 'files';
@@ -274,6 +275,8 @@ function editingPane(onChange: () => void): HTMLElement[] {
     h('div', { class: 'prow' }, h('label', {}, 'Arrow keys move by'), nudge, h('span', { class: 'pv' }, 'px (Shift ×10, Alt: 1 screen pixel)')),
     h('div', { class: 'prow' }, h('label', {}, 'Scrolling limit'), limit, h('span', { class: 'pv' }, 'from the page center; also the farthest zoom out (0: none)')),
     h('div', { class: 'prow' }, h('label', {}, 'Pixel grid'), h('div', { class: 'row' }, h('label', { class: 'check' }, pgOn, h('span', {}, 'Show from')), pgZoom, h('span', { class: 'pv' }, 'zoom'))),
+    h('div', { class: 'prow' }, h('label', {}, 'Duplicates go'), new Dropdown({ options: [{ value: 'top', label: 'To the top (above everything)' }, { value: 'above', label: 'Right above the selection' }], value: PREFS.duplicatePlace ?? 'top', editable: false, cls: 'pf-dup', title: 'Where Duplicate (Ctrl+D), Duplicate and Transform and dragging onto New Layer put the copies', onChange: (v) => { setPrefs({ duplicatePlace: v === 'top' ? undefined : v as 'above' }); duplicateSettings.place = v as 'top' | 'above'; onChange(); } }).el),
+    h('div', { class: 'hint pf-hint' }, 'To the top: above everything in the same layer or group. Right above: each copy just above its original.'),
     h('h3', {}, 'Selection'),
     rowSlider('Grab sensitivity', 1, 30, 1, () => grabSensitivity(), (v) => { setPrefs({ grabSensitivity: v === PICK_DEFAULTS.grab ? undefined : v }); onChange(); }, { suffix: ' px' }, PICK_DEFAULTS.grab),
     h('div', { class: 'hint pf-hint' }, 'How close the pointer has to be to an object or a path to pick it (Inkscape’s grab sensitivity).'),

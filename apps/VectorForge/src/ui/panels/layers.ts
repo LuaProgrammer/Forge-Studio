@@ -13,7 +13,7 @@ import { multiply } from '../../core/math/matrix';
 import { isContainer, type BlendMode, type VNode } from '../../core/model/types';
 import { LAYER_COLORS } from '../../core/model/layers';
 import { worldBounds } from '../../core/geometry/compute';
-import { addLayer, byPaintOrder, cloneSubtree, deleteLayers, duplicate, duplicateLayers, indexInParent, layersIn, setLocked, topLevelSelection } from '../../core/commands';
+import { addLayer, byPaintOrder, deleteLayers, duplicate, duplicateIds, duplicateLayers, indexInParent, layersIn, setLocked, topLevelSelection } from '../../core/commands';
 import { parseColor } from '../../core/renderer/paint';
 import { contextMenu, type CtxItem } from '../ctxmenu';
 import { clear, h, svgIcon } from '../dom';
@@ -487,7 +487,7 @@ export class LayersPanel {
   private duplicateDrag(d: Drag) {
     const s = this.s;
     if (d.layers) { const out = duplicateLayers(s, d.ids); this.picked = new Set(out); this.render(); return; }
-    const out = byPaintOrder(s, d.ids).map((id) => cloneSubtree(s, id, s.get(id)!.parent, indexInParent(s, id) + 1));
+    const out = duplicateIds(s, d.ids);
     s.setSelection(out);
     s.commit('Duplicate');
   }

@@ -77,6 +77,8 @@ export interface Prefs {
   /** Windows' sizes as last resized (by window name), and the windows that don't remember theirs (≡ › Remember size). */
   winSizes?: Record<string, { w: number; h: number }>;
   winSizeOff?: string[];
+  /** Where Duplicate puts the copies: the top of their layer or group (default) or right above the originals. */
+  duplicatePlace?: 'top' | 'above';
   /** Interface scale (0.8…1.5), SurfacePaint-style. */
   uiScale?: number;
   /** Status bar height in px (18…40; default 25). */
