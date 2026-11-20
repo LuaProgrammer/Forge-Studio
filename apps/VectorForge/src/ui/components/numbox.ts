@@ -114,6 +114,12 @@ export class NumberBox {
       current: () => o.get(),
       dragRate: o.dragRate ?? dragRateFor(o.step ?? 1, o.min, o.max), quantize: o.quantize, wheelAlways: o.wheelAlways,
     });
+    // While focused, the wheel over any part of the box (label, unit, arrows) steps it like over the number itself.
+    this.el.addEventListener('wheel', (e) => {
+      if (document.activeElement !== this.input || e.target === this.input) return;
+      e.preventDefault(); e.stopPropagation();
+      this.input.dispatchEvent(new WheelEvent('wheel', { deltaY: e.deltaY, deltaX: e.deltaX, deltaMode: e.deltaMode, shiftKey: e.shiftKey, ctrlKey: e.ctrlKey, altKey: e.altKey, cancelable: true }));
+    }, { passive: false });
     if (o.resetTo !== undefined) this.el.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); this.input.blur(); this.apply(o.resetTo!, true); });
     this.input.addEventListener('focus', () => {
       this.editing = true; this.input.value = this.text(); this.input.select();

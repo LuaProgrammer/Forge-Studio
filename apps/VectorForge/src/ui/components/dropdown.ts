@@ -78,7 +78,15 @@ export class Dropdown {
     this.input.addEventListener('input', (e) => this.onType((e as InputEvent).inputType ?? ''));
     this.input.addEventListener('keydown', (e) => this.onKey(e));
     this.input.addEventListener('blur', () => { if (this.typed) this.acceptTyped(); this.close(); this.sync(); });
-    this.input.addEventListener('wheel', (e) => { if (document.activeElement !== this.input || this.pop) return; e.preventDefault(); this.stepValue(e.deltaY > 0 ? 1 : -1); }, { passive: false });
+    // While focused, the wheel anywhere over the box (its text, arrow or label) is the box's: it steps the option, or
+    // the highlight in the open list (as ↑ / ↓ do). The scrolling panel around it never takes it.
+    this.el.addEventListener('wheel', (e) => {
+      if (document.activeElement !== this.input || sel.disabled) return;
+      e.preventDefault(); e.stopPropagation();
+      const dir = e.deltaY > 0 ? 1 : -1;
+      if (this.pop) { const it = this.pop.step(dir); if (it && !this.input.readOnly) { this.input.value = it.label; this.input.select(); } }
+      else this.stepValue(dir);
+    }, { passive: false });
     this.sync();
   }
 

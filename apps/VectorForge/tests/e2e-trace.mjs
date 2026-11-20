@@ -49,6 +49,16 @@ for (const m of ['edges', 'quantize', 'steps', 'colors', 'grays', 'centerline', 
   await wait(400);
 }
 check('modes switch without errors', !errors.length, errors.join('\n'));
+// A focused dropdown inside a scrolling frame takes the wheel; the frame doesn't scroll.
+await W(() => { const f = document.querySelector('.trace-opts'); f.style.maxHeight = '120px'; f.scrollTop = 0; });
+const dd = await page.$('.trace-opts .field .dd-in');
+const ddb = await dd.boundingBox();
+await dd.focus();
+const before = await W(() => ({ v: [...document.querySelectorAll('.trace-opts .field')].find((f) => f.textContent.startsWith('Mode')).querySelector('select').value, st: document.querySelector('.trace-opts').scrollTop }));
+for (const x of [ddb.x + 20, ddb.x + ddb.width - 6]) { await page.mouse.move(x, ddb.y + ddb.height / 2); await page.mouse.wheel({ deltaY: 100 }); await wait(150); }
+const after = await W(() => ({ st: document.querySelector('.trace-opts').scrollTop, focused: document.activeElement?.classList.contains('dd-in') }));
+check('focused dropdown keeps the wheel (frame stays put)', after.st === before.st && after.focused, JSON.stringify({ before, after }));
+await W(() => { const f = document.querySelector('.trace-opts'); f.style.maxHeight = ''; document.activeElement?.blur(); });
 await page.screenshot({ path: `${out}t1-trace.png` });
 // Apply to both images.
 await W((ids) => window.vectorforge.store.setSelection(ids), ids);

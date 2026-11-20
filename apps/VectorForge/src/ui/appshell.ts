@@ -23,6 +23,34 @@ export function installAppShell(keys: Keymap) {
     if (e.key === 'Backspace' && !isText(e.target)) e.preventDefault();
   });
   window.addEventListener('wheel', (e) => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
+  // A focused text box (a number box, a dropdown's text, any field) owns the wheel while the pointer is over it: the
+  // panel or window around it doesn't scroll. The box's own wheel handling (stepping a value or an option) still runs.
+  let lastWheel = 0;
+  window.addEventListener('wheel', (e) => {
+    let f = document.activeElement as HTMLElement | null;
+    // Panels often rebuild when a value changes, which drops the focus mid-gesture: while the wheel keeps turning,
+    // the box now under the pointer (the same field, rebuilt) takes it over, so the panel still doesn't scroll.
+    if ((!f || f === document.body) && performance.now() - lastWheel < 800) {
+      const inp = (e.target as Element | null)?.closest?.('.dd, .nb')?.querySelector('input.dd-in, input.nb-in') as HTMLInputElement | null;
+      if (inp && !inp.disabled) { inp.focus({ preventScroll: true }); f = inp; }
+    }
+    if (!f || !(f instanceof HTMLInputElement || f instanceof HTMLTextAreaElement || f instanceof HTMLSelectElement) || f.disabled) return;
+    if (f instanceof HTMLInputElement && ['checkbox', 'radio', 'range', 'button', 'submit', 'color', 'file'].includes(f.type)) return;
+    const t = e.target as Node | null;
+    const owner = f.closest('.nb, .dd, .field, .ci, .colorinput') ?? f;
+    if (!t || !owner.contains(t)) return;
+    if (f instanceof HTMLTextAreaElement && f.scrollHeight > f.clientHeight) f.scrollTop += e.deltaY;
+    e.preventDefault();
+    lastWheel = performance.now();
+    // If the step rebuilt the panel, give the focus back to the box now under the pointer (the same field).
+    const { clientX: x, clientY: y } = e;
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      const a = document.activeElement;
+      if (a && a !== document.body) return;
+      const inp = document.elementFromPoint(x, y)?.closest('.dd, .nb')?.querySelector('input.dd-in, input.nb-in') as HTMLInputElement | null;
+      if (inp && !inp.disabled) inp.focus({ preventScroll: true });
+    }));
+  }, { passive: false, capture: true });
   document.addEventListener('dragstart', (e) => { const t = e.target as HTMLElement; if (t instanceof HTMLImageElement || t instanceof HTMLAnchorElement || (t instanceof HTMLElement && t.tagName === 'svg')) e.preventDefault(); });
   document.addEventListener('mousedown', (e) => { if (e.button === 1) e.preventDefault(); });
   document.addEventListener('contextmenu', (e) => {

@@ -383,6 +383,10 @@ in-between colors blended evenly from the first to the last).
 
 * **9-slice**: Extensions › Roblox › *9-Slice…* opens one window: drag the four center limits on the source, see it stretched (drag the corner or the sliders), choose a checkered, plain or colored background, OK. *Copy SliceCenter* gives the Roblox values (stroke padding included).
 * **Export…** (`Ctrl+Shift+E`), laid out like Inkscape 1.4's: **Single File** (Document / Page / Selection / Custom area with x0 y0 x1 y1 in any unit, image size in px or DPI, Export Selected Only, background color, live preview, file name with a folder button, format and its settings) and **Batch Export** (Selection or Layers as ticked thumbnails, export rows of suffix / format / settings / DPI with Add Export, prefix, directory, overwrite). Presets (Roblox, Roblox UI 1× 2× 3×, Web, Photo, Print, SVG and your own) are under ⋯. PNG has **alpha edge-bleed** (Pixelfix-style), so Roblox `ImageLabel`s never show dark halos.
+* **A focused box owns the wheel**: while a number box, a dropdown's text or any text field is focused, the wheel over
+  it (its label, unit and arrow too) steps that box (a dropdown steps its option, or the highlight in its open list)
+  and the panel or window around it doesn't scroll. When a step rebuilds the panel, the same field under the pointer
+  keeps the focus and the wheel.
 * **Number boxes follow a drag live everywhere**: a box shows the value being dragged, wheeled or typed even where the
   setting only takes it at the end, and Export's padding, New Document's sizes, Preferences' numbers, the Sprite
   Sheet's numbers and the stroke dashes now apply while you drag. Dropdowns and boxes stacked in a window keep their
