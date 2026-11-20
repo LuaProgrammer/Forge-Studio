@@ -106,6 +106,8 @@ export class PanelHost {
   onLayout: (l: Layout) => void = () => {};
   private menuEl: HTMLElement | null = null;
   private floatEls = new Map<Floating, HTMLElement>();
+  /** Window panels (what used to be dialogs): made on the fly, gone when closed. Their close callbacks. */
+  private transient = new Map<string, () => void>();
 
   constructor(defs: PanelDef[]) {
     for (const d of defs) this.panels.set(d.id, d);
@@ -167,6 +169,7 @@ export class PanelHost {
   toggle(id: string) { if (this.isOpen(id)) this.close(id); else this.open(id); }
   /** Close: a pop-out folds back into its icon; any other panel goes away (Window menu brings it back). */
   close(id: string) {
+    if (this.transient.has(id)) { const done = this.transient.get(id)!; this.removeWindow(id); done(); return; }
     const L = this.layout;
     if (L.strip.includes(id) && L.open.includes(id)) L.open = L.open.filter((x) => x !== id);
     else this.detach(id);
@@ -188,6 +191,44 @@ export class PanelHost {
     return (L.stripSlot ?? 2) >= 2;
   }
   dock(id: string, side: Side) { this.detach(id); this.col(side).groups.push({ tabs: [id], active: id }); this.col(side).collapsed = false; this.commit(); }
+
+  /**
+   * A window as a panel (every dialog is one): it opens floating near the middle, sized to what it holds, and can be
+   * docked, grouped or folded like any panel. Closing it (its ×, or the code) runs `onClose` once; it isn't kept in
+   * saved workspaces.
+   */
+  addWindow(def: PanelDef, onClose: () => void, size?: { w: number; h: number }) {
+    this.panels.set(def.id, def);
+    this.transient.set(def.id, onClose);
+    const L = this.layout, n = this.transient.size - 1;
+    const w = Math.round(Math.min(window.innerWidth - 40, Math.max(260, size?.w ?? 420)));
+    const hh = Math.round(Math.min(window.innerHeight - 80, Math.max(120, size?.h ?? 340)));
+    this.detach(def.id);
+    L.floats.push({ tabs: [def.id], active: def.id, x: Math.round((window.innerWidth - w) / 2 + n * 24), y: Math.round(Math.max(60, (window.innerHeight - hh) / 2.4) + n * 24), w, h: hh });
+    this.commit();
+  }
+  /** Take a window panel away (without running its close callback). */
+  removeWindow(id: string) {
+    if (!this.transient.has(id)) return;
+    this.transient.delete(id);
+    this.detach(id);
+    this.panels.get(id)?.el.remove();
+    this.panels.delete(id);
+    this.commit();
+  }
+  isWindow(id: string) { return this.transient.has(id); }
+  /** Close a whole group (its ×): window panels close properly (their close callbacks run). */
+  private closeAll(ids: string[]) {
+    const wins = ids.filter((id) => this.transient.has(id));
+    for (const id of ids) if (!this.transient.has(id)) this.detach(id);
+    this.commit();
+    for (const id of wins) this.close(id);
+  }
+  /** Open windows stay open (floating) across a workspace switch or reset. */
+  private keepWindows() {
+    let n = 0;
+    for (const id of this.transient.keys()) if (!this.where(id)) { this.layout.floats.push({ tabs: [id], active: id, x: 200 + n * 24, y: 120 + n * 24, w: 420, h: 360 }); n++; }
+  }
 
   private floatAt(id: string, x: number, y: number) {
     this.detach(id);
@@ -225,7 +266,7 @@ export class PanelHost {
   private commit() {
     this.prune();
     const ws = workspacePrefs();
-    ws.layouts[ws.current] = clone(this.layout);
+    ws.layouts[ws.current] = this.sanitizeSaved(clone(this.layout));
     setPrefs({ workspace: { ...ws, v: LAYOUT_VERSION } as WorkspacePrefs });
     this.render();
     this.onLayout(this.layout);
@@ -248,6 +289,7 @@ export class PanelHost {
     ws.current = name;
     setPrefs({ workspace: { ...ws, v: LAYOUT_VERSION } as WorkspacePrefs });
     this.layout = this.sanitize(ws.layouts[name] ?? BUILTIN_WORKSPACES[name] ?? ESSENTIALS);
+    this.keepWindows();
     this.render();
     this.onLayout(this.layout);
   }
@@ -258,7 +300,7 @@ export class PanelHost {
     if (!base) return;
     ws.layouts[name] = clone(base);
     setPrefs({ workspace: { ...ws, v: LAYOUT_VERSION } as WorkspacePrefs });
-    if (name === this.current) { this.layout = this.sanitize(base); this.render(); this.onLayout(this.layout); }
+    if (name === this.current) { this.layout = this.sanitize(base); this.keepWindows(); this.render(); this.onLayout(this.layout); }
   }
   saveAs(name: string) {
     const ws = workspacePrefs();
@@ -353,7 +395,7 @@ export class PanelHost {
       const body = h('div', { class: 'dock-body' });
       if (!f.collapsed) body.append(this.panels.get(f.active)!.el);
       const tabs = this.tabStrip(f.tabs, f.active, { float: f });
-      const head = h('header', { class: 'fp-head' }, tabs, this.headBtns(f.active, () => { for (const id of [...f.tabs]) this.detach(id); this.commit(); }));
+      const head = h('header', { class: 'fp-head' }, tabs, this.headBtns(f.active, () => { this.closeAll([...f.tabs]); }));
       const box = h('div', { class: `float-panel${f.collapsed ? ' collapsed' : ''}`, style: { left: `${f.x}px`, top: `${f.y}px`, width: `${f.w}px`, height: f.collapsed ? 'auto' : `${f.h}px` } }, head, body);
       this.floatEls.set(f, box);
       box.onpointerdown = () => { if (L.floats[L.floats.length - 1] !== f) { L.floats = [...L.floats.filter((x) => x !== f), f]; box.parentElement?.append(box); } };
@@ -402,7 +444,7 @@ export class PanelHost {
           t.oncontextmenu = (e) => { e.preventDefault(); this.panelMenu(e.clientX, e.clientY, id); };
           return t;
         }));
-        const head = h('header', {}, tabs, this.headBtns(active, () => { for (const id of ids) this.detach(id); this.commit(); }));
+        const head = h('header', {}, tabs, this.headBtns(active, () => { this.closeAll([...ids]); }));
         g.append(head, h('div', { class: 'dock-body' }, this.panels.get(active)!.el));
         return g;
       }
@@ -586,7 +628,7 @@ export class PanelHost {
     col.groups.forEach((g, gi) => {
       const body = h('div', { class: 'dock-body' });
       if (!g.collapsed && g.active) body.append(this.panels.get(g.active)!.el);
-      const head = h('header', {}, this.tabStrip(g.tabs, g.active, { group: g }), this.headBtns(g.active, () => { for (const id of [...g.tabs]) this.detach(id); this.commit(); }));
+      const head = h('header', {}, this.tabStrip(g.tabs, g.active, { group: g }), this.headBtns(g.active, () => { this.closeAll([...g.tabs]); }));
       head.ondblclick = (e) => { if (!(e.target as HTMLElement).closest('.dock-tab, button')) { g.collapsed = !g.collapsed; this.commit(); } };
       const grp = h('section', { class: `dock-group${g.collapsed ? ' collapsed' : ''}` }, head, body);
       if (!g.collapsed) grp.style.flex = `${g.height ?? 25} 1 0`;
@@ -845,6 +887,16 @@ export class PanelHost {
     this.menuEl = m;
   }
   closeMenu() { this.menuEl?.remove(); this.menuEl = null; }
+
+  /** A layout to save: window panels left out. */
+  private sanitizeSaved(l: Layout): Layout {
+    if (!this.transient.size) return l;
+    const t = this.transient, keep = (o: { tabs: string[]; active: string }) => { o.tabs = o.tabs.filter((id) => !t.has(id)); if (t.has(o.active)) o.active = o.tabs[0] ?? ''; };
+    for (const sd of SIDES) for (const c of [l[sd], ...(sd === 'left' ? l.leftCols ?? [] : sd === 'right' ? l.rightCols ?? [] : [])]) if (c) { c.groups.forEach(keep); c.groups = c.groups.filter((g) => g.tabs.length); }
+    l.floats.forEach(keep); l.floats = l.floats.filter((f) => f.tabs.length);
+    l.strip = l.strip.filter((id) => !t.has(id)); l.open = l.open.filter((id) => !t.has(id));
+    return l;
+  }
 
   private sanitize(src: Layout): Layout {
     const l = clone({ ...ESSENTIALS, ...src });

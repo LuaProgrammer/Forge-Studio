@@ -37,5 +37,6 @@ export function radialDialog(ed: Editor) {
     h('label', { class: 'check' }, auto, h('span', {}, 'Turn copies to face outward')),
     h('p', { class: 'hint' }, 'Edit it later in Properties; Object to Path makes the wedges plain paths.'),
     h('div', { class: 'row end' }, h('button', { class: 'btn', onclick: () => close() }, 'Cancel'), h('button', { class: 'btn primary', onclick: ok }, 'OK'))),
-    { onClose: () => { if (!kept) { s.revert(); s.undo(); } } });
+    // Working elsewhere keeps the menu as it is (one step); OK keeps later changes too.
+    { onClose: () => { if (!kept) { s.revert(); s.undo(); } else s.revert(); }, preview: { pause: () => { kept = true; s.commit('Radial menu'); }, resume: () => {} } });
 }

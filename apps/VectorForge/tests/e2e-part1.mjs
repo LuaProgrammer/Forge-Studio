@@ -24,12 +24,12 @@ const rect = (sel) => W((sel) => { const e = document.querySelector(sel); if (!e
 
 // ── New Document fits its window (title bar, body and resize corner line up)
 await key('n', ['Control']); await wait(300);
-const modal = await rect('.modal:has(> .ndx.dialog)'), body = await rect('.ndx.dialog'), head = await rect('.modal:has(> .ndx.dialog) > header');
+const modal = await rect('.float-panel:has(.ndx.dialog)'), body = await rect('.ndx.dialog'), head = await rect('.float-panel:has(.ndx.dialog) > header');
 check('New Document body inside its window', body && modal && Math.abs(body.r - modal.r) < 2 && body.b <= modal.b + 1, JSON.stringify({ modal, body }));
 check('New Document title bar as wide as the body', head && Math.abs(head.w - body.w) < 3);
-const btn = await rect('.ndx-btns .btn:last-child'), rz = await rect('.modal:has(> .ndx.dialog) > .modal-rz');
+const btn = await rect('.ndx-btns .btn:last-child'), rz = await rect('.float-panel:has(.ndx.dialog) > .fp-resize');
 check('Close button clear of the resize corner', btn && rz && (btn.r <= rz.x || btn.b <= rz.y));
-await key('Escape'); await wait(200);
+await W(() => [...document.querySelectorAll('.ndx-btns .btn')].find((b) => b.textContent === 'Close')?.click()); await wait(200);
 
 // ── Align and Distribute › Circular stays inside the panel
 await W(() => window.vectorforge.host.open('transformalign')); await wait(300);

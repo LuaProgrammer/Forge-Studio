@@ -19,6 +19,8 @@ await page.evaluate(() => { const a = window.vectorforge; if (a?.docs?.home) a.d
 const wait = (ms = 200) => new Promise((r) => setTimeout(r, ms));
 await wait(400);
 const W = (fn, ...args) => page.evaluate(fn, ...args);
+// Windows are panels now: Esc only closes one that has the focus, so close any left open with their ×.
+const closeWins = () => page.evaluate(() => document.querySelectorAll('.float-panel:has(.modal-panel) .head-btns .dock-menu:last-child').forEach((b) => b.click()));
 let fails = 0;
 const check = (name, ok, extra = '') => { if (!ok) fails++; console.log(`${ok ? 'PASS' : 'FAIL'} ${name} ${extra}`); };
 const shot = (n, el) => (el ? el.screenshot({ path: `${out}${n}.png` }) : page.screenshot({ path: `${out}${n}.png` }));
@@ -101,12 +103,12 @@ await wait(150);
 const menu = await W(() => [...document.querySelectorAll('.cm .cm-label')].map((x) => x.textContent));
 check('Right-click menu has the footer commands (New Layer, Delete Layer) and Tag Color', menu.includes('New Layer') && menu.includes('Delete Layer') && menu.includes('Tag Color…') && menu.includes('Rename'), JSON.stringify(menu));
 await shot('ly-2-menu');
-await page.keyboard.press('Escape');
+await page.keyboard.press('Escape'); await closeWins();
 const objId = await W(() => document.querySelector('.layer-row.is-object').dataset.id);
 await click(`${sel(objId)} .name`, { button: 'right' });
 await wait(150);
 check('Objects get no Tag Color', !(await W(() => [...document.querySelectorAll('.cm .cm-label')].some((x) => x.textContent.startsWith('Tag')))));
-await page.keyboard.press('Escape');
+await page.keyboard.press('Escape'); await closeWins();
 
 // ── Rename ──
 await click(`${sel(L1)} .name`, { count: 2 });
@@ -147,7 +149,7 @@ await click(`${sel(objId)} button[data-sw=blend]`);
 await wait(150);
 check('Blend & opacity: one menu with a dropdown and a slider', !!(await page.$('.ly-blend .dd select')) && !!(await page.$('.ly-blend .sl .sl-track')));
 await shot('ly-4-blend');
-await page.keyboard.press('Escape');
+await page.keyboard.press('Escape'); await closeWins();
 
 // ── Tag color wheel ──
 await click(`${sel(L1)} .ly-tag`);
@@ -192,7 +194,7 @@ check('Reset button puts the default back', (await W(() => document.querySelecto
 await W(() => [...document.querySelectorAll('.btn')].find((b) => b.textContent === 'Reset all').click());
 await wait(200);
 check('Reset all', (await W(() => document.querySelector('.layer-row.is-object .ly-thumb').getBoundingClientRect().width)) === 22);
-await page.keyboard.press('Escape');
+await page.keyboard.press('Escape'); await closeWins();
 
 // ── Layers are optional; the Delete key deletes layers; dropping far below the stack lands under the last layer ──
 await click('.ly-foot button[title^="New Layer"]');

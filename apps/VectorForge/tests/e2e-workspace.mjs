@@ -19,6 +19,8 @@ await new Promise((r) => setTimeout(r, 500));
 const wait = (ms = 200) => new Promise((r) => setTimeout(r, ms));
 const shot = (n) => page.screenshot({ path: `${out}${n}.png` });
 const W = (fn, ...args) => page.evaluate(fn, ...args);
+// Windows are panels now: Esc only closes one that has the focus, so close any left open with their ×.
+const closeWins = () => page.evaluate(() => document.querySelectorAll('.float-panel:has(.modal-panel) .head-btns .dock-menu:last-child').forEach((b) => b.click()));
 const check = (name, ok, extra = '') => console.log(`${ok ? 'PASS' : 'FAIL'} ${name} ${extra}`);
 const box = await (await page.$('canvas.vf-canvas')).boundingBox();
 const S = (x, y) => [box.x + x, box.y + y];
@@ -33,17 +35,17 @@ const toScreen = (x, y) => W((x, y) => { const p = window.vectorforge.editor.vie
 check('One tab at start', (await W(() => document.querySelectorAll('.doc-tab').length)) === 1);
 await page.click('.doc-new');
 await wait();
-check('+ opens New Document', !!(await page.$('.modal .ndx')));
-await W(() => [...document.querySelectorAll('.modal .ndx-tab')].find((c) => c.textContent === 'Roblox').click());
-await W(() => [...document.querySelectorAll('.modal .ndx-card')].find((c) => c.textContent.includes('HUD')).click());
+check('+ opens New Document', !!(await page.$('.modal-panel .ndx')));
+await W(() => [...document.querySelectorAll('.modal-panel .ndx-tab')].find((c) => c.textContent === 'Roblox').click());
+await W(() => [...document.querySelectorAll('.modal-panel .ndx-card')].find((c) => c.textContent.includes('HUD')).click());
 // Portrait / landscape swaps the size
-await W(() => document.querySelector('.modal .ndx-or[title="Portrait"]').click());
-const swapped = await W(() => [...document.querySelectorAll('.modal .ndx-num input')].slice(0, 2).map((i) => parseFloat(i.value)).join('x'));
+await W(() => document.querySelector('.modal-panel .ndx-or[title="Portrait"]').click());
+const swapped = await W(() => [...document.querySelectorAll('.modal-panel .ndx-num input')].slice(0, 2).map((i) => parseFloat(i.value)).join('x'));
 check('Portrait button swaps width and height', swapped === '1080x1920', swapped);
-await W(() => document.querySelector('.modal .ndx-or[title="Landscape"]').click());
+await W(() => document.querySelector('.modal-panel .ndx-or[title="Landscape"]').click());
 await shot('w0-newdoc');
 // Seamless texture preset sets the flag; checked later via the store
-await page.click('.modal .ndx .btn.primary');
+await page.click('.modal-panel .ndx .btn.primary');
 await wait();
 const t2 = await W(() => ({ tabs: document.querySelectorAll('.doc-tab').length, w: window.vectorforge.store.doc.width, h: window.vectorforge.store.doc.height }));
 check('New tab with the preset size', t2.tabs === 2 && t2.w === 1920 && t2.h === 1080, JSON.stringify(t2));
@@ -166,14 +168,14 @@ await W(() => window.vectorforge.keys.run('view.snapping'));
 await W(() => document.querySelector('.cb-snapdrop').click());
 await wait();
 check('Snapping options popover', (await W(() => document.querySelectorAll('.snap-pop .snap-row').length)) >= 8);
-await page.keyboard.press('Escape');
+await page.keyboard.press('Escape'); await closeWins();
 await page.mouse.click(...S(700, 700));
 
 // ── Selection tool: click again for rotate / skew handles ──
 await emptyDoc();
 await key('r'); await drag([300, 300], [460, 400]);
 await key('s');
-await page.keyboard.press('Escape');
+await page.keyboard.press('Escape'); await closeWins();
 const c = await toScreen(...(await W(() => { const a = window.vectorforge, n = Object.values(a.store.doc.nodes).find((x) => x.type === 'rect'); return [n.transform.x + n.w / 2, n.transform.y + n.h / 2]; })));
 await page.mouse.click(box.x + c[0] + 20, box.y + c[1] + 15);
 await wait(700);
@@ -228,7 +230,7 @@ await page.mouse.click(box.x + inPt[0], box.y + inPt[1], { button: 'right' });
 await wait(200);
 const cm = await W(() => [...document.querySelectorAll('.cm .cm-item, .cm button')].map((b) => b.textContent));
 check('Context menu has Inkscape items', ['Layers and Objects', 'Object Properties', 'Fill and Stroke', 'Move to Layer', 'Hide Selected Objects', 'Lock Selected Objects'].every((t) => cm.some((x) => x.includes(t))), cm.join('|'));
-await page.keyboard.press('Escape');
+await page.keyboard.press('Escape'); await closeWins();
 // Toolbox: drag Line onto the tools panel (out of its group) via the layout prefs API
 await page.click('.tx-all'); await wait(150); // tools can only be rearranged with All Tools open
 const before = await W(() => document.querySelectorAll('.tb-grid .tool-btn').length);
@@ -244,16 +246,16 @@ check('Reset tools panel', (await W(() => document.querySelectorAll('.tb-grid .t
 // Export window
 await W(() => window.vectorforge.keys.run('file.export'));
 await wait(200);
-check('Export window opens', !!(await page.$('.modal .xp2')) && (await W(() => document.querySelector('.modal .xp2').textContent)).includes('Batch Export'));
+check('Export window opens', !!(await page.$('.modal-panel .xp2')) && (await W(() => document.querySelector('.modal-panel .xp2').textContent)).includes('Batch Export'));
 await shot('w5-export');
-await page.keyboard.press('Escape');
+await page.keyboard.press('Escape'); await closeWins();
 // 9-slice window
 await W(() => { const a = window.vectorforge; a.keys.run('select.all'); });
 await W((id) => { const a = window.vectorforge; a.store.setSelection([id]); a.keys.run('ext.nineSlice'); }, ell.id);
 await wait(400);
-check('9-slice window opens', !!(await page.$('.modal .ns-src')));
+check('9-slice window opens', !!(await page.$('.modal-panel .ns-src')));
 await shot('w6-nineslice');
-await page.keyboard.press('Escape');
+await page.keyboard.press('Escape'); await closeWins();
 
 // Command palette
 await W(() => document.activeElement?.blur());
@@ -265,7 +267,7 @@ await wait(100);
 const pal = await W(() => document.querySelector('.pal-row.on .pal-l')?.textContent);
 check('Palette finds Flip Horizontal', /flip horizontal/i.test(pal ?? ''), pal);
 await shot('w7-palette');
-await page.keyboard.press('Escape');
+await page.keyboard.press('Escape'); await closeWins();
 // Snapshots: take, change, restore, undo
 await W(() => window.vectorforge.keys.run('file.takeSnapshot'));
 await wait(300);
@@ -284,7 +286,7 @@ await wait(100);
 const ps = await W(() => [...document.querySelectorAll('.prefs-pane .prow')].filter((r) => !r.hidden).map((r) => r.textContent));
 check('Preferences search finds Interface scale', ps.some((t) => t.includes('Interface scale')), ps.join('|'));
 await shot('w9-prefs-search');
-await page.keyboard.press('Escape');
+await page.keyboard.press('Escape'); await closeWins();
 // Home tab (start page)
 await W(() => window.vectorforge.keys.run('help.start'));
 await wait(300);
@@ -343,16 +345,16 @@ await shot('w13-effects');
 // Arrange and Find
 await W(() => { const a = window.vectorforge; a.keys.run('select.all'); a.keys.run('object.arrange'); });
 await wait(200);
-check('Arrange window opens', !!(await page.$('.modal .ar')));
+check('Arrange window opens', !!(await page.$('.modal-panel .ar')));
 await shot('w14-arrange');
-await page.keyboard.press('Escape');
+await page.keyboard.press('Escape'); await closeWins();
 await W(() => window.vectorforge.keys.run('edit.find'));
 await wait(150);
 await page.keyboard.type('Star');
 await page.keyboard.press('Enter');
 await wait(100);
 check('Find selects matches by name', (await W(() => window.vectorforge.store.selection.length)) >= 1);
-await page.keyboard.press('Escape');
+await page.keyboard.press('Escape'); await closeWins();
 
 // ── Batch 5: commands bar, swatch bar, task-bar properties, export, triangle, align, resize, fonts ──
 await W(() => window.vectorforge.host.resetWorkspace());
@@ -368,7 +370,7 @@ check('None + Full White + Pure Black are pinned by default', await W(() => docu
 await W(() => { const sw = document.querySelectorAll('.sb-pins .sb-sw')[1]; sw.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 300, clientY: 800 })); });
 await wait(100);
 check('White and black can\u2019t be unpinned (Unpin shows greyed out)', await W(() => [...document.querySelectorAll('.cm .cm-item')].some((b) => b.textContent.includes('Unpin') && b.classList.contains('disabled')) && ![...document.querySelectorAll('.cm .cm-item:not(.disabled)')].some((b) => b.textContent.includes('Unpin'))));
-await page.keyboard.press('Escape'); await page.mouse.click(5, 300); await wait(100);
+await page.keyboard.press('Escape'); await closeWins(); await page.mouse.click(5, 300); await wait(100);
 await W(() => { const sw = document.querySelectorAll('.sb-strip .sb-sw')[3]; sw.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 300, clientY: 800 })); });
 await wait(100);
 await W(() => [...document.querySelectorAll('.cm .cm-item, .cm button')].find((b) => b.textContent.includes('Pin')).click());
@@ -409,14 +411,15 @@ await W(() => window.vectorforge.keys.run('file.export'));
 await wait(300);
 check('Export has Single File / Batch Export', await W(() => document.querySelector('.xp2')?.textContent.includes('Single File')));
 await shot('w18-export');
-const rz = await (await page.$('.modal .modal-rz')).boundingBox();
-const mw0 = await W(() => document.querySelector('.modal').getBoundingClientRect().width);
+// Windows are panels: the Export panel resizes from its corner like any floating panel.
+const rz = await (await page.$('.float-panel:has(.xp2) .fp-resize')).boundingBox();
+const mw0 = await W(() => document.querySelector('.float-panel:has(.xp2)').getBoundingClientRect().width);
 await page.mouse.move(rz.x + 5, rz.y + 5); await page.mouse.down(); await page.mouse.move(rz.x + 105, rz.y + 65, { steps: 5 }); await page.mouse.up();
-check('Windows resize from the corner', (await W(() => document.querySelector('.modal').getBoundingClientRect().width)) > before + 100);
+check('Windows resize from the corner', (await W(() => document.querySelector('.float-panel:has(.xp2)').getBoundingClientRect().width)) > mw0 + 90);
 await W(() => document.querySelectorAll('.xp-main .xp-tab')[1].click());
 await wait(300);
 await shot('w19-batch');
-await page.keyboard.press('Escape');
+await page.keyboard.press('Escape'); await closeWins();
 // Wheel on a focused number field
 const gap0 = await W(() => parseFloat(document.querySelector('.al-gap input').value));
 await W(() => { const i = document.querySelector('.al-gap input'); i.focus(); i.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true, cancelable: true })); });
@@ -425,9 +428,9 @@ check('Wheel steps a focused number field', (await W(() => parseFloat(document.q
 // Seamless texture document
 await W(() => window.vectorforge.keys.run('file.new'));
 await wait(200);
-await W(() => [...document.querySelectorAll('.modal .ndx-tab')].find((c) => c.textContent === 'Textures').click());
-await W(() => [...document.querySelectorAll('.modal .ndx-card')].find((c) => c.textContent.includes('Seamless 256')).click());
-await W(() => document.querySelector('.modal .ndx .btn.primary').click());
+await W(() => [...document.querySelectorAll('.modal-panel .ndx-tab')].find((c) => c.textContent === 'Textures').click());
+await W(() => [...document.querySelectorAll('.modal-panel .ndx-card')].find((c) => c.textContent.includes('Seamless 256')).click());
+await W(() => document.querySelector('.modal-panel .ndx .btn.primary').click());
 await wait(200);
 check('Textures preset makes a seamless document', await W(() => { const d = window.vectorforge.store.doc; return d.seamless === true && d.width === 256; }));
 await key('e'); await drag([300, 300], [380, 380]);
@@ -436,8 +439,8 @@ await wait(150);
 await shot('w20-seamless');
 await W(() => window.vectorforge.keys.run('file.docProps'));
 await wait(200);
-check('Document Setup uses the same window', await W(() => document.querySelector('.modal .ndx .btn.primary')?.textContent === 'Apply'));
-await page.keyboard.press('Escape');
+check('Document Setup uses the same window', await W(() => document.querySelector('.modal-panel .ndx .btn.primary')?.textContent === 'Apply'));
+await page.keyboard.press('Escape'); await closeWins();
 { // ── Batch 7: stroke alignment, number scrub, status bar, swatch size, split bars, task bar follow ──
 await emptyDoc();
 await W(() => window.vectorforge.keys.run('view.zoomPage'));
@@ -466,7 +469,7 @@ if (nb) {
 await page.click('.zoom-box .nb-drop'); await wait(150);
 const zItems = await W(() => [...document.querySelectorAll('.dd-list .dd-item span')].map((m) => m.textContent).join('|'));
 check('Zoom drop-down has Fit and %', /Fit/.test(zItems) && /200%/.test(zItems), JSON.stringify(zItems.slice(0, 80)));
-await page.keyboard.press('Escape');
+await page.keyboard.press('Escape'); await closeWins();
 // Swatch size
 const sw0 = await W(() => document.querySelector('.sb-sw:not(.pinned)')?.getBoundingClientRect().width ?? 0);
 const rz = await W(() => { const r = document.querySelector('.sb-rz').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; });
@@ -500,7 +503,7 @@ await shot('w24-custom-corner');
 // None is always pinned, first, and can't be unpinned
 await W(() => { document.querySelector('.sb-sw.none').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 30, clientY: 800 })); }); await wait(100);
 check('None swatch is always pinned; its Unpin is greyed out', await W(() => !!document.querySelector('.sb-pins .sb-sw.none.pinned') && ![...document.querySelectorAll('.cm .cm-item:not(.disabled)')].some((b) => /pin/i.test(b.textContent))));
-await page.keyboard.press('Escape');
+await page.keyboard.press('Escape'); await closeWins();
 // Reorder sections in Properties: drag the last section's grip to the top
 const g = await W(() => { const secs = [...document.querySelectorAll('.props .psec, .panel-body .psec')].filter((x) => x.offsetParent); const last = secs[secs.length - 1], first = secs[secs.length - 2]; last.scrollIntoView({ block: 'end' }); const r = last.querySelector('.sec-grip').getBoundingClientRect(), f = first.getBoundingClientRect(); return { x: r.x + 6, y: r.y + 6, ty: f.top + 4, all: secs.map((x) => x.dataset.sk).join('|'), name: last.dataset.sk, first: first.dataset.sk }; });
 await page.mouse.move(g.x, g.y); await page.mouse.down(); await page.mouse.move(g.x, g.ty, { steps: 8 }); await page.mouse.up(); await wait(150);

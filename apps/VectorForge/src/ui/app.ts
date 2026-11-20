@@ -1,6 +1,6 @@
 import { recolorDialog } from './recolor';
 import { iconBoxesDialog } from './iconboxes';
-import { customMenu, extensionsManager, installUserExtensions } from './userext';
+import { customMenu, extApi, extensionsManager, installUserExtensions } from './userext';
 import { spriteSheetDialog } from './spritesheet';
 import { HalftonePanel } from './panels/halftone';
 import { launchFiles, registerFileTypes, watchOpenRequests } from '../io/nativehelper';
@@ -73,7 +73,7 @@ import { ColorPanel, GradientPanel } from './panels/color';
 import { SwatchesPanel } from './panels/swatches';
 import { AlignPanel, PathfinderPanel, StrokePanel, TransformPanel, TransparencyPanel } from './panels/arrange';
 import { documentDialog, type DocSpecX } from './docdialog';
-import { askText, askYesNo, cornerDialog, nineSlicePreview, projectsDialog, shortcutsDialog, sizeDialog, type DocSpec } from './dialogs';
+import { askText, askYesNo, cornerDialog, nineSlicePreview, projectsDialog, shortcutsDialog, sizeDialog, type DocSpec, pausePreviews, windowHost } from './dialogs';
 import { preferencesDialog } from './prefs-dialog';
 import type { Paint } from '../core/model/types';
 import { h, toast } from './dom';
@@ -157,6 +157,8 @@ export class App {
   private xfAlign!: CombinedPanel;
   private library!: LibraryPanel;
   private find!: { el: HTMLElement; focus: () => void };
+  /** The extension API (`vf`), for the console and tests. */
+  get ext() { return extApi(this.editor, this.keys); }
   /** Open a panel by id; sections of the combined panels (color, stroke, align…) open their panel there. */
   openPanel(id: string) {
     for (const [pid, c] of [['fillstroke', this.fillStroke], ['transformalign', this.xfAlign]] as const) if (c.has(id)) { this.host.open(pid); c.focus(id); return; }
@@ -264,7 +266,7 @@ export class App {
       const style = n?.type === 'rect' ? n.cornerStyle : n?.type === 'star' ? n.cornerStyle : n?.type === 'path' ? n.d[targets[0].sub]?.nodes[targets[0].i]?.cs : undefined;
       cornerDialog(targets[0].r, (n?.type === 'rect' ? rectCorner(n, targets[0].i) : style) ?? 'round',
         (r, st) => { s.revert(); keepCornerInDoc(s, st); setCornerRadius(ed, targets, r, st); s.emit('change'); },
-        (ok) => { if (ok) s.commit('Corners'); else { s.revert(); ed.requestRender(); } }, targets.length);
+        (ok) => { if (ok) s.commit('Corners'); else { s.revert(); ed.requestRender(); } }, targets.length, () => { s.revert(); ed.requestRender(); });
     };
   }
 
@@ -495,6 +497,7 @@ export class App {
   private layout() {
     const ed = this.editor;
     this.host = new PanelHost(Object.entries(this.panels).map(([id, p]) => ({ id, ...p })));
+    windowHost.host = this.host;
     const menubar = new MenuBar(this.keys, this.menus(), this.menuIcons());
     const brand = h('div', { class: 'brand', title: BRAND.name }, h('b', {}, BRAND.badge));
     this.control = new ControlBar(ed);
@@ -970,7 +973,9 @@ export class App {
   private bindKeys() {
     const s = this.store, ed = this.editor;
     window.addEventListener('keydown', (e) => {
-      if (isTyping(e) || document.querySelector('.modal-back')) return;
+      if (isTyping(e) || document.querySelector('.modal-back')) return; // (only a start-up window has one now)
+      // A shortcut is work elsewhere: a window's live preview comes off first (it never mixes into other edits).
+      if (e.key !== 'Shift' && e.key !== 'Control' && e.key !== 'Alt' && e.key !== 'Meta') pausePreviews(e.target);
       // Delete over a guide or the mirror line (or right after clicking one) removes it, before the tool or the selection.
       if ((e.key === 'Delete' || e.key === 'Backspace') && !e.ctrlKey && !e.metaKey && !e.altKey && this.canvas.deleteHot()) { e.preventDefault(); return; }
       if (ed.tool.key?.(e)) { e.preventDefault(); return; }

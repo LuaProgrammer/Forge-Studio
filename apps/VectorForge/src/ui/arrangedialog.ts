@@ -79,6 +79,6 @@ export function arrangeDialog(ed: Editor) {
       h('button', { class: 'btn primary', onclick: () => { kept = true; remember(state.g, state.c); s.commit(tab === 'grid' ? 'Arrange in grid' : 'Arrange on circle'); close(); } }, 'OK')));
   };
   draw();
-  const close = modal(`Arrange — ${n} objects`, body, { onClose: () => { if (!kept) { s.revert(); ed.requestRender(); } } });
+  const close = modal(`Arrange — ${n} objects`, body, { onClose: () => { if (!kept) { s.revert(); ed.requestRender(); } }, preview: { pause: () => { s.revert(); ed.requestRender(); }, resume: () => apply() } });
   apply();
 }

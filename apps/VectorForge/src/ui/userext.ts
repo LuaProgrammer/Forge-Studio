@@ -23,6 +23,7 @@ import { renderRaster } from '../io/png-export';
 import { encodePNG } from '../io/png-encode';
 import { download, pickFile, safeName } from '../io/download';
 import { modal } from './dialogs';
+import { contextMenu } from './ctxmenu';
 import { NumberBox } from './components/numbox';
 import { Dropdown } from './components/dropdown';
 import { ColorInput } from './components/colorinput';
@@ -31,6 +32,10 @@ import { h, svgIcon, toast } from './dom';
 import { ICONS } from './icons';
 import type { Keymap } from './keymap';
 import PROMPT from '../../docs/EXTENSIONS.md?raw';
+import OBJECT_WRAPPER from '../../docs/examples/object-wrapper.vfext.js?raw';
+
+/** Examples that come with the app (Manage Extensions › Add example). */
+export const EXAMPLES: { name: string; code: string }[] = [{ name: 'Object Wrapper & Whiten (from Inkscape)', code: OBJECT_WRAPPER }];
 
 export const EXT_API_VERSION = 1;
 export const EXTENSION_PROMPT: string = PROMPT;
@@ -200,6 +205,8 @@ function makeApi(ed: Editor, keys: Keymap, extId: string) {
   return vf;
 }
 export type VF = ReturnType<typeof makeApi>;
+/** The same `vf` object extensions get (tests and the console use it as `window.vectorforge.ext`). */
+export const extApi = (ed: Editor, keys: Keymap) => makeApi(ed, keys, 'console');
 
 async function runSafe(name: string, f: () => void | Promise<void>) {
   try { await f(); }
@@ -241,7 +248,7 @@ function extDialog(ed: Editor, o: { title: string; fields: ExtField[]; okLabel?:
     h('div', { class: 'row' }, h('span', { class: 'spacer' }),
       h('button', { class: 'btn', onclick: () => close() }, 'Cancel'),
       h('button', { class: 'btn primary', onclick: async () => { s.revert(); await runSafe(o.title, () => o.run({ ...values })); kept = true; s.emit('change'); s.commit(o.title); ed.requestRender(); close(); } }, o.okLabel ?? 'OK')));
-  const close = modal(o.title, body, { onClose: () => { if (!kept) { s.revert(); ed.requestRender(); } } });
+  const close = modal(o.title, body, { onClose: () => { if (!kept) { s.revert(); ed.requestRender(); } }, preview: o.live ? { pause: () => { s.revert(); ed.requestRender(); }, resume: preview } : undefined });
   preview();
 }
 
@@ -371,6 +378,10 @@ export function extensionsManager(ed: Editor) {
     h('div', { class: 'row' },
       h('button', { class: 'btn', onclick: () => codeEditor('New extension', SAMPLE, (t) => { addExtension(t); draw(); }) }, 'New…'),
       h('button', { class: 'btn', onclick: async () => { const files = await pickFile('.js,.txt,text/javascript', true); for (const f of files) { const t = await f.text(); addExtension(t, extName(t) === 'Extension' ? f.name.replace(/(\.vfext)?\.js$/i, '') : extName(t)); } draw(); } }, 'Import file…'),
+      h('button', { class: 'btn', title: 'Add an example extension that comes with the app', onclick: (e: MouseEvent) => {
+        const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+        contextMenu(r.left, r.bottom + 2, [...EXAMPLES.map((x) => ({ label: x.name, run: () => { addExtension(x.code); draw(); } })), ...(SAMPLE ? [{ label: 'Row of Squares (the New… sample)', run: () => { addExtension(SAMPLE); draw(); } }] : [])]);
+      } }, 'Add example'),
       h('button', { class: 'btn', title: 'Paste an extension’s code from the clipboard', onclick: async () => { const t = await navigator.clipboard?.readText().catch(() => ''); if (t?.includes('vf.register')) { addExtension(t); draw(); } else toast('The clipboard has no extension code (it should call vf.register)'); } }, 'Paste'),
       h('span', { class: 'spacer' }),
       h('button', { class: 'btn', title: 'See the build instructions for AI assistants', onclick: () => codeEditor('Extension build instructions (for AI assistants)', EXTENSION_PROMPT, null) }, 'View AI prompt'),

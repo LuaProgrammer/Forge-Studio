@@ -419,19 +419,25 @@ button.ly-tag:hover { width: calc(var(--ly-tagw) + 2px); margin-left: 2px; }
 .badge.wasm { background: rgba(255,121,0,.2); color: #ff9a3c; }
 
 /* ───── modal, prefs, toast ───── */
-.modal-back { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; background: transparent; }
+.modal-back { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; background: transparent; pointer-events: none; }
+.modal-back > .modal { pointer-events: auto; }
 .modal > header { cursor: move; user-select: none; }
 .modal { position: relative; width: auto; min-width: min(420px, 92vw); max-width: 96vw; max-height: 86vh; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); box-shadow: 0 16px 50px var(--shadow); }
 .modal.wide { width: min(820px, 94vw); }
 .modal > header { display: flex; align-items: center; justify-content: space-between; padding: 6px 6px 6px 12px; background: var(--head); border-bottom: 1px solid var(--line); font-weight: 600; color: var(--text-hi); }
 .modal > div { padding: 12px 14px 14px; overflow: auto; }
+/* Windows are panels (.modal-panel in a float or a dock; .modal-probe measures one before it opens). */
+:is(.modal-panel, .modal-probe) > div { padding: 12px 14px 14px; overflow: auto; }
+.modal-panel { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.modal-panel > div { flex: 1; min-height: 0; width: auto; min-width: 0; }
+.modal-probe { position: fixed; left: -20000px; top: 0; visibility: hidden; pointer-events: none; display: flex; flex-direction: column; }
 .form { display: flex; flex-direction: column; gap: 8px; }
 .prow { display: grid; grid-template-columns: 130px 1fr auto; align-items: center; gap: 8px; }
 .prow > label { color: var(--muted); }
 .prow.resettable { grid-template-columns: 130px 1fr auto auto; }
 .pf-reset:disabled { opacity: .3; }
 .pv { color: var(--muted); font-variant-numeric: tabular-nums; min-width: 60px; }
-.modal > div.prefs { display: grid; grid-template-columns: 150px 1fr; gap: 0; min-height: 420px; padding: 0; }
+:is(.modal-panel, .modal-probe) > div.prefs { display: grid; grid-template-columns: 150px 1fr; gap: 0; min-height: 420px; padding: 0; }
 .prefs-nav { display: flex; flex-direction: column; padding: 8px 0; background: var(--head); border-right: 1px solid var(--line); }
 .prefs-nav button { padding: 7px 14px; text-align: left; color: var(--muted); }
 .prefs-nav button:hover { color: var(--text); background: var(--glow); }
@@ -765,6 +771,7 @@ body.panel-dragging .dock.top .dock-gap, body.panel-dragging .dock.bottom .dock-
   background: linear-gradient(135deg, transparent 50%, var(--line-2) 50%, var(--line-2) 58%, transparent 58%, transparent 70%, var(--line-2) 70%, var(--line-2) 78%, transparent 78%); }
 .modal.sized { min-width: 0; }
 .modal.sized > div:not(.modal-rz) { width: auto !important; flex: 1; min-height: 0; }
+.modal-panel > div { width: auto !important; }
 .modal > div.modal-rz { padding: 0; overflow: visible; }
 
 /* Export (Inkscape layout) */
@@ -824,7 +831,7 @@ body.panel-dragging .dock.top .dock-gap, body.panel-dragging .dock.bottom .dock-
 /* Font picker */
 .cc { display: flex; flex-direction: column; gap: 6px; width: 420px; min-height: 0; }
 .cc-list { flex: 1; min-height: 200px; max-height: 52vh; overflow: auto; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--r); background: var(--field); padding: 4px; }
-.modal.sized .cc-list { max-height: none; }
+.modal-panel .cc-list { max-height: none; }
 .cc-cat { color: var(--muted); font-size: 10.5px; text-transform: uppercase; letter-spacing: .05em; padding: 6px 4px 2px; }
 .cc-row { display: grid; grid-template-columns: 16px 16px 1fr auto auto; gap: 8px; align-items: center; padding: 3px 4px; border-radius: var(--r); cursor: pointer; }
 .cc-row:hover { background: var(--hover); }
@@ -856,12 +863,12 @@ body.panel-dragging .dock.top .dock-gap, body.panel-dragging .dock.bottom .dock-
 .al-grid { display: grid; grid-template-columns: repeat(5, 28px); gap: 2px; }
 .al-gap { width: 64px; }
 .xp2 > .xp-tabs { flex: none; }
-.modal.sized .xp-items { flex: 1; max-height: none; }
-.modal.sized .xp-preview { flex: 1; max-height: none; }
-.modal.sized .xp-preview img { max-height: 100%; }
+.modal-panel .xp-items { flex: 1; max-height: none; }
+.modal-panel .xp-preview { flex: 1; max-height: none; }
+.modal-panel .xp-preview img { max-height: 100%; }
 /* New Document / Document Setup (Illustrator's layout) */
 .ndx { display: grid; grid-template-columns: minmax(0, 1fr) var(--ndx-side, 280px); gap: 0; padding: 0; overflow: hidden; min-height: 0; }
-.modal > div.ndx.dialog { --ndx-side: 264px; width: auto; height: auto; flex: 1; min-height: 0; padding: 0; overflow: hidden; }
+:is(.modal-panel, .modal-probe) > div.ndx.dialog { --ndx-side: 264px; width: auto; height: auto; flex: 1; min-height: 0; padding: 0; overflow: hidden; }
 /* The window itself carries the size, so its title bar, body and resize corner always line up. */
 .modal.wide:has(> .ndx.dialog) { width: min(900px, 94vw); height: min(580px, 86vh); max-height: 86vh; }
 .modal.sized:has(> .ndx.dialog) { max-height: none; }
@@ -1392,9 +1399,10 @@ body.vf-home .swatchbar, body.vf-home .float-layer, body.vf-home .taskbar, body.
 .ndx-foot .ndx-find { flex: 1; height: 32px !important; background: transparent !important; border: 0 !important; font-size: 13px; }
 .ndx-open { flex: none; height: 30px; border-radius: 15px; padding: 0 14px; display: flex; align-items: center; gap: 6px; }
 /* Resizing the New Document window: the view follows the window (no fixed size, nothing spills out). */
-.modal.sized > div.ndx.dialog { width: auto !important; height: auto !important; }
+.modal-panel > div.ndx.dialog { width: auto !important; height: auto !important; }
 .ndx.dialog ~ .modal-rz, .modal:has(> .ndx.dialog) > .modal-rz { right: 2px; bottom: 2px; }
 .modal:has(> .ndx.dialog) .ndx-btns { padding-right: 22px; }
+.modal-panel > div.ndx.dialog { height: 100% !important; }
 
 /* Panel strip (Illustrator's collapsed panels): a movable bar; icons, icons with names, or every panel expanded */
 .bar-wrap.strip { background: var(--win); border-left: 1px solid var(--line); min-height: 0; }
@@ -1457,8 +1465,8 @@ body.lib-dragging, body.lib-dragging * { cursor: copy !important; }
 
 /* Command chooser (commands bar / contextual bar: Pin items…): search and category on top, the list scrolls,
    Cancel / OK stay at the bottom. */
-.modal > div.cmdc { display: flex; flex-direction: column; gap: 8px; width: min(520px, 90vw); height: min(560px, 76vh); padding: 12px 14px; overflow: hidden; }
-.modal.sized > div.cmdc { width: auto !important; height: auto; }
+:is(.modal-panel, .modal-probe) > div.cmdc { display: flex; flex-direction: column; gap: 8px; width: min(520px, 90vw); height: min(560px, 76vh); padding: 12px 14px; overflow: hidden; }
+.modal-panel > div.cmdc { width: auto !important; height: auto; }
 .cmdc-top { display: flex; gap: 8px; flex: none; }
 .cmdc-find { flex: 1; height: 26px !important; }
 .cmdc-cat { width: 150px; flex: none; height: 26px; }

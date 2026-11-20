@@ -8,20 +8,78 @@ import type { Editor } from '../core/editor';
 import { localBounds } from '../core/geometry/compute';
 import { deleteProject, listProjects, type ProjectEntry } from '../io/project';
 import { h, svgIcon, toast } from './dom';
-import { ICONS } from './icons';
+import { ICONS, type IconName } from './icons';
+import type { PanelHost } from './workspace';
 import { type Unit } from '../core/units';
 /** A number field's value, math included. */
 const nv = (f: { val: () => number }) => f.val();
 import { keysFor, type Keymap } from './keymap';
 import { PREFS, setPrefs } from './prefs';
 
-export function modal(title: string, body: HTMLElement, opts: { wide?: boolean; onClose?: () => void; resizable?: boolean } = {}) {
+/**
+ * Live previews in windows. A window that shows uncommitted changes on the artwork (Recolor, Icon Boxes, Arrange…)
+ * passes `preview: { pause, resume }`. Since windows are panels and the rest of the app stays usable, the preview is
+ * taken off (`pause`: revert) as soon as you work elsewhere — a press in the app outside the window, or a shortcut —
+ * so it never mixes into other edits, and comes back (`resume`) when you go back to the window.
+ */
+interface Preview { el: HTMLElement; pause: () => void; resume: () => void; paused: boolean }
+const PREVIEWS = new Set<Preview>();
+export function pausePreviews(except?: EventTarget | null) {
+  for (const p of PREVIEWS) if (!p.paused && !(except instanceof Node && p.el.contains(except))) { p.paused = true; p.pause(); }
+}
+document.addEventListener('pointerdown', (e) => {
+  const t = e.target as Element | null;
+  for (const p of PREVIEWS) {
+    // The window's own frame (its header, tabs, resize corner) counts as the window.
+    const frame = t?.closest?.('.float-panel, .dock-group');
+    if (p.el.contains(t) || (frame && frame.contains(p.el))) { if (p.paused) { p.paused = false; p.resume(); } }
+    // Pop-ups (color picker, lists, menus) live outside the app and count as neither.
+    else if (!p.paused && t?.closest?.('.app')) { p.paused = true; p.pause(); }
+  }
+}, true);
+document.addEventListener('focusin', (e) => { for (const p of PREVIEWS) if (p.paused && p.el.contains(e.target as Node)) { p.paused = false; p.resume(); } }, true);
+
+/** Where windows open as panels (set by the app once its panels exist). */
+export const windowHost: { host: PanelHost | null } = { host: null };
+let winN = 0;
+
+/**
+ * A window. Every window is a panel: it opens floating, sized to what it holds, with the panel header (title, menu,
+ * ×), and docks, groups and folds like any panel. It never closes by clicking elsewhere; × (or Esc while it has the
+ * focus) closes it, and `onClose` runs once. Returns `close`.
+ */
+export function modal(title: string, body: HTMLElement, opts: { wide?: boolean; onClose?: () => void; resizable?: boolean; icon?: IconName; preview?: { pause: () => void; resume: () => void } } = {}) {
+  const host = windowHost.host;
+  if (!host) return floatingWindow(title, body, opts);
+  const id = `win:${++winN}`;
+  // Measure it as a window would be (its own widths), then open the panel at that size.
+  const probe = h('div', { class: `modal-probe${opts.wide ? ' wide' : ''}` }, body);
+  document.body.append(probe);
+  let w = Math.min(opts.wide ? 900 : 680, Math.max(420, probe.getBoundingClientRect().width + 2));
+  probe.style.width = `${w}px`;
+  let hh = probe.getBoundingClientRect().height + 34;
+  if (opts.wide && hh < 360) { w = Math.max(w, 820); hh = 580; }
+  probe.remove();
+  const el = h('div', { class: `modal-panel${opts.wide ? ' wide' : ''}` }, body);
+  let closed = false;
+  const pv: Preview | null = opts.preview ? { el, ...opts.preview, paused: false } : null;
+  if (pv) PREVIEWS.add(pv);
+  const esc = (e: KeyboardEvent) => { if (e.key === 'Escape' && el.contains(document.activeElement)) { e.stopPropagation(); close(); } };
+  const finish = () => { if (closed) return; closed = true; if (pv) PREVIEWS.delete(pv); window.removeEventListener('keydown', esc, true); opts.onClose?.(); };
+  const close = () => { if (closed) return; host.removeWindow(id); finish(); };
+  host.addWindow({ id, title, icon: opts.icon ?? 'menu', el }, finish, { w, h: hh });
+  window.addEventListener('keydown', esc, true);
+  return close;
+}
+
+/** Before the panels exist (start-up): a plain floating window, no backdrop. */
+function floatingWindow(title: string, body: HTMLElement, opts: { wide?: boolean; onClose?: () => void }) {
   const close = () => { back.remove(); window.removeEventListener('keydown', esc, true); opts.onClose?.(); };
   const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
   const box = h('div', { class: `modal${opts.wide ? ' wide' : ''}` },
     h('header', {}, h('span', {}, title), h('button', { class: 'icon-btn small close', title: 'Close', onclick: close }, svgIcon(ICONS.close, 11))),
     body);
-  const back = h('div', { class: 'modal-back', onpointerdown: (e: Event) => { if (e.target === back) close(); } }, box);
+  const back = h('div', { class: 'modal-back' }, box);
   // Drag the window by its title bar (it stays inside the screen).
   const head = box.querySelector('header') as HTMLElement;
   let ox = 0, oy = 0;
@@ -246,7 +304,7 @@ function field(label: string, value: string | number, opts: Record<string, strin
  */
 /** The radius last chosen in the Corners window (its Radius box resets to it). */
 let lastCornerRadius: number | null = null;
-export function cornerDialog(r: number, style: string, preview: (r: number, style: CornerStyle) => void, done: (ok: boolean) => void, count = 1) {
+export function cornerDialog(r: number, style: string, preview: (r: number, style: CornerStyle) => void, done: (ok: boolean) => void, count = 1, unpreview?: () => void) {
   let radius = Math.round(r * 100) / 100, st = style as CornerStyle, ok = false;
   const show = () => preview(Math.max(0, radius), st);
   const styles = h('div', { class: 'seg cd-styles' });
@@ -259,7 +317,7 @@ export function cornerDialog(r: number, style: string, preview: (r: number, styl
     h('div', { class: 'prow' }, h('label', {}, 'Corner'), styles),
     h('div', { class: 'prow' }, h('label', {}, 'Radius'), rad.el),
     h('div', { class: 'row end' }, h('button', { class: 'btn', onclick: () => finish(false) }, 'Cancel'), h('button', { class: 'btn primary', onclick: () => finish(true) }, 'OK'))),
-  { onClose: () => done(ok) });
+  { onClose: () => done(ok), preview: unpreview ? { pause: unpreview, resume: show } : undefined });
   setTimeout(() => rad.focus(), 30);
 }
 

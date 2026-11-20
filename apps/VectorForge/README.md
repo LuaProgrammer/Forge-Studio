@@ -148,6 +148,10 @@ any built-in command, Undo (`vf.commit` makes one step) and **dialogs built from
 preview. Its commands appear under Extensions › Custom (in submenus by `menu`) and in the command palette, where they
 can get shortcuts. They're kept in the app's settings, so they load every time it starts.
 
+**Add example** installs one that comes with the app: *Object Wrapper & Whiten*, a line-by-line port of that Inkscape
+extension ([docs/examples/object-wrapper.vfext.js](docs/examples/object-wrapper.vfext.js)) — a centered square size box
+of a set size, color and opacity behind each object, grouped, and the optional white-if-single-fill-or-stroke rule.
+
 **Copy AI prompt** copies the build instructions ([docs/EXTENSIONS.md](docs/EXTENSIONS.md): how extensions work, the
 whole `vf` API, the object model, rules and a complete example) — paste it into Gemini, ChatGPT, Claude or another
 assistant, describe the extension you want, and paste the code it gives back with **Paste**. The example in that file
@@ -164,7 +168,7 @@ is run by the tests, so it stays working.
 * **Trace Bitmap…** (`Alt+Shift+B`): brightness, colors or grays, with a live preview.
 * **Generate from Path › Fill Between Paths**.
 * **Roblox › Radial Menu…**: build a wedge menu (or a radial array of the selection) with a live result, then OK.
-* **Roblox › Icon Boxes…** (Roblox icon prep): puts each selected object (or the whole selection as one) on its own **box** of a set size (W × H), scaled to fit inside it with **padding** and centered, groups it with its box (*Icon: name*), and can turn the artwork **grayscale** or **all white** (pictures too) so it can be tinted in Roblox with ImageColor3. The box's **color, opacity** (0 leaves no box) and **corner radius** are yours. Several icons are laid out **4 across** (Across and Gap change it) from where the selection was. Live preview; *Apply + Sprite Sheet…* goes straight on to packing them.
+* **Roblox › Icon Boxes…** (Roblox icon prep; also does what the Inkscape *Object Wrapper & Whiten* extension does): groups each selected object (or the whole selection as one) with a **Size Box** behind it. **Fit each box to its object** (on by default) makes every box the object's current size plus the **padding** (0 by default) on every side, the artwork untouched; turned off, every box gets one **W × H** and the artwork is centered on it (and scaled to fit if you tick that). The artwork can keep its colors, go **white where it has only a fill or only a stroke** (the Inkscape rule: both or neither are left alone), go **all white** (pictures too, to tint in Roblox with ImageColor3) or **grayscale**. The box is **red (FF0000) at 0 % opacity** by default (an invisible size box), with its color, opacity and corner radius yours. Several icons are laid out on a grid (**4 across**, Gap), or stay where they are. Live preview; *Apply + Sprite Sheet…* goes straight on to packing them.
 * **Roblox › Sprite Sheet…**: packs the selected objects (or every top-level object) into one PNG atlas (Rust skyline packing, tallest first) with padding, scale and a maximum size, and writes a Lua module of each sprite's `ImageRectOffset` / `ImageRectSize` beside it.
 
 ### Pathfinder and boolean operations
@@ -220,10 +224,13 @@ deletes. **Libraries** keep **styles** too (the paint button saves the selection
 
 ### Panels
 
-Windows never darken the app behind them. Anything you keep open while working (Select Same, Find / Replace,
-Snapshots, Halftone, and every panel in the Window menu) is a panel: it opens floating and docks, groups and folds like
-the rest. Only one-off settings with OK / Cancel (Preferences, Export, New Document, Recolor, Icon Boxes…) stay
-windows.
+**Every window is a panel.** Preferences, Export, New Document, Recolor, Icon Boxes, Trace Bitmap, Arrange, the Corners
+window, extension dialogs, even small questions: each opens floating with the panel header (title, ☰ menu, ×), sized
+to what it holds, and docks, groups, folds and resizes like any other panel. Nothing darkens the app and nothing closes
+because you clicked elsewhere: × closes a window (or its own Cancel / OK, or Esc while it has the focus). Windows with a
+**live preview** (Recolor, Icon Boxes, Arrange, Corners, extension dialogs) take the preview off while you work
+anywhere else in the app (a click or a shortcut) and put it back when you return to the window, so an unfinished
+preview never ends up inside another edit. Window panels aren't saved in workspaces.
 
 * **Properties** shows only what applies to the selection. **Transform** (Illustrator's): a 3 × 3 **reference point**, X / Y (where that point is), W / H with a proportion link, rotation (with preset angles under ▾) and the flips; resizing and rotating keep the reference point in place, and for one object the point sits on the object's own (turned) frame. Then the shape's own settings (polygon/star, ellipse arc, character, compound shape, clip group, offset, radial array, image) and **Appearance**: Fill, Stroke, **Opacity** and, for rectangles, **Corner radius** (one box for all corners, the four corners beside it, corner styles). Opacity belongs to what is selected: a selected **group fades as a whole**, so its objects and their strokes never show through each other (a single object's stroke doesn't show over its own fill either). With nothing selected it shows the document and the style for new objects. Align and export are not here: they are the Align and Distribute panel and File › Export (Ctrl+Shift+E).
 * **Libraries** (Illustrator's Libraries / VectorCraft's presets): objects and groups you keep and reuse **in any project**. Save the selection with **+**, right-click an object › **Save to Library**, or **drag objects from the canvas onto the panel** (they stay where they were; the panel keeps a copy with everything inside them and the pictures they use). **Drag an item onto the canvas** to place it under the pointer, or double-click it to place it in the middle of the view. Several libraries (the dropdown; *New library…*, right-click it to rename or delete), search, thumbnails or a list with sizes; right-click an item to place, rename, move it to another library or delete it. Libraries are kept in the app's own storage, outside any document.
@@ -473,7 +480,7 @@ You can also drop SVG, PNG or `.vforge` files onto the canvas.
   Preferences search, the Start screen, docks on all sides and moving the Tools panel and control bar.
 * `tests/extensions.test.ts` covers math in fields, offsets, Fill Between Paths, clip groups, Trace Bitmap and CMYK; `tests/inkscape-more.test.ts` covers clones, symbols, Arrange and path effects.
 * `tests/e2e-tools.mjs` also runs Calligraphy, Paint Bucket, Spray and Tweak once.
-* `tests/e2e-penguides.mjs` covers the Pen's per-node Undo / Redo, moving and turning the mirror line, and Delete on the mirror line and on guides; `tests/e2e-extensions.mjs` loads the complete example from docs/EXTENSIONS.md as a custom extension, finds it in Extensions › Custom and runs its dialog; `tests/e2e-envelope.mjs` covers the live envelope warp on shapes and text.
+* `tests/e2e-penguides.mjs` covers the Pen's per-node Undo / Redo, moving and turning the mirror line, and Delete on the mirror line and on guides; `tests/e2e-extensions.mjs` loads the complete example from docs/EXTENSIONS.md as a custom extension, finds it in Extensions › Custom and runs its dialog; `tests/e2e-envelope.mjs` covers the live envelope warp on shapes and text; `tests/e2e-iconboxes.mjs` covers Icon Boxes' fitted boxes and defaults, a live preview coming off while you work elsewhere, and the Object Wrapper & Whiten example.
 * `tests/e2e-part3.mjs` covers the contextual bar (hidden off screen, arranging, removing items), canvas scroll bars, handle looks, path operations refusing groups, artboards (tool, duplicate, delete, snapping label, export) and Color Halftone; `tests/halftone.test.ts` checks the halftone's inks.
 * `tests/e2e-part2.mjs` covers emptying the panel strip, the command chooser, dock columns side by side and folded to icons, the task bar under the selection, grabbing objects only by what is drawn, bending unselected paths in the Node tool, Shift on Bézier handles, Stroke to Path and starting on Home after closing everything; `tests/stroke.test.ts` checks the stroke outline's caps, joins, miter limit, alignment and dashes by area.
 * `tests/e2e-part1.mjs` covers the New Document and Align panel fit, number box caps / drag rate / spike filtering, tooltips, leaving modes with a double-click on empty space, node transform handles and node commands, selected live corners, object-to-object snapping, the per-tool controls bar and the contextual bar's property fields.

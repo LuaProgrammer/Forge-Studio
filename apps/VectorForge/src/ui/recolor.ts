@@ -114,5 +114,5 @@ export function recolorDialog(ed: Editor) {
       h('button', { class: 'btn', onclick: () => { adj.hue = adj.sat = adj.light = 0; adj.colorize = false; own.clear(); [hue, sat, light, tint].forEach((x) => x.sync()); hue.el.hidden = false; tint.el.hidden = true; changed(); } }, 'Reset'),
       h('button', { class: 'btn', onclick: () => close() }, 'Cancel'),
       h('button', { class: 'btn primary', onclick: () => { apply(); kept = true; s.commit('Recolor artwork'); close(); } }, 'Apply')));
-  const close = modal(`Recolor Artwork — ${leaves.length} object${leaves.length > 1 ? 's' : ''}`, body, { onClose: () => { if (!kept) { s.revert(); ed.requestRender(); } } });
+  const close = modal(`Recolor Artwork — ${leaves.length} object${leaves.length > 1 ? 's' : ''}`, body, { onClose: () => { if (!kept) { s.revert(); ed.requestRender(); } }, preview: { pause: () => { s.revert(); ed.requestRender(); }, resume: () => { if (live) apply(); } } });
 }
