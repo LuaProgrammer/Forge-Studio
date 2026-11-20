@@ -36,7 +36,8 @@ import { snapshotsPanel, takeSnapshot } from './snapshots';
 import { applyStatusHeight, applyUIScale } from './uiscale';
 import { busy } from './busy';
 import { connectNative, native } from './titlebar';
-import { baseName, defaultFolder, dirName, openDialog, readPath, rememberRecent, saveDialog, writeInto, writePath, type Folder } from '../io/files';
+import { baseName, canPickFolders, defaultFolder, dirName, openDialog, pickFolder, readPath, rememberRecent, saveDialog, writeInto, writePath, type Folder } from '../io/files';
+import { notifySaved } from './notify';
 import { SwatchBar } from './swatchbar';
 import { isGradient, makeSwatch, MAX_PINS } from './swatch-lib';
 import { StatusBar } from './statusbar';
@@ -1180,7 +1181,7 @@ export class App {
   private async save() {
     const d = this.store.doc;
     if (d.filePath && /\.vforge$/i.test(d.filePath) && await writePath(d.filePath, serializeDoc(d))) {
-      toast(`Saved ${d.filePath}`);
+      notifySaved(`Saved ${baseName(d.filePath)}`, native() ? d.filePath : null);
       saveProject(d).catch(() => {});
       this.docs.markClean();
       void this.noteActiveRecent();
@@ -1194,7 +1195,7 @@ export class App {
     const path = await saveDialog(copy ? 'Save a Copy' : 'Save As', `${safeName(d.name)}.vforge`, serializeDoc(d), [{ name: `${BRAND.name} project`, ext: ['vforge'], mime: 'application/json' }]);
     if (!path) return;
     rememberRecent(path);
-    if (copy) { toast(`Saved a copy: ${path}`); return; }
+    if (copy) { notifySaved(`Saved a copy: ${baseName(path)}`, native() ? path : null); return; }
     d.filePath = path;
     d.name = baseName(path).replace(/\.vforge$/i, '');
     this.store.emit('change');
@@ -1202,22 +1203,24 @@ export class App {
     saveProject(d).catch(() => {});
     this.docs.markClean();
     void this.noteActiveRecent();
-    toast(`Saved ${path}`);
+    notifySaved(`Saved ${baseName(path)}`, native() ? path : null);
   }
 
   private async exportPNG(scales: number[], bleed: boolean, ids?: string[]) {
     const { exportPNG } = await import('../io/png-export');
     const name = ids?.length === 1 ? this.store.get(ids[0])!.name : this.store.doc.name;
-    const dir = await this.exportFolder();
-    try { await busy('Exporting', () => exportPNG(this.editor, { ids, scales, bleed, name, write: (f, b) => writeInto(dir, f, b, 'image/png') })); toast(`Exported PNG ${scales.map((x) => `${x}x`).join(', ')}${bleed ? ' with edge bleed' : ''} (${engine().name})`); }
+    // The folder window always comes up, opened in the export folder, so the place can still be changed.
+    let dir = await this.exportFolder();
+    if (canPickFolders()) { const f = await pickFolder('Export PNG to this folder', dir?.path); if (!f) return; dir = f; }
+    try { await busy('Exporting', () => exportPNG(this.editor, { ids, scales, bleed, name, write: (f, b) => writeInto(dir, f, b, 'image/png') })); notifySaved(`Exported PNG ${scales.map((x) => `${x}x`).join(', ')}${bleed ? ' with edge bleed' : ''} (${engine().name})`, native() && dir?.path ? dir.path : null, { folder: true }); }
     catch (e) { toast(`Export failed: ${(e as Error).message}`, 'error'); }
   }
 
   private async exportSVG(ids?: string[], embed = false) {
     const { exportSVG } = await import('../io/svg-export');
     const name = ids?.length === 1 ? this.store.get(ids[0])!.name : this.store.doc.name;
-    const path = await saveDialog(embed ? 'Save as Inkscape SVG' : 'Export SVG', `${safeName(name)}.svg`, exportSVG(this.store, { ids, embedProject: embed }), [{ name: 'SVG', ext: ['svg'], mime: 'image/svg+xml' }]);
-    if (path) { rememberRecent(path); toast(`Saved ${path}`); }
+    const path = await saveDialog(embed ? 'Save as Inkscape SVG' : 'Export SVG', `${safeName(name)}.svg`, exportSVG(this.store, { ids, embedProject: embed }), [{ name: 'SVG', ext: ['svg'], mime: 'image/svg+xml' }], (await this.exportFolder())?.path);
+    if (path) { rememberRecent(path); notifySaved(`Exported ${baseName(path)}`, native() ? path : null); }
   }
   /** Where exports go: the document's folder, else the default folder. */
   async exportFolder(): Promise<Folder | null> {

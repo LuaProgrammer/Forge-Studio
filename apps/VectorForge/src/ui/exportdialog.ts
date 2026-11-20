@@ -21,6 +21,7 @@ import { askText, askYesNo, modal } from './dialogs';
 import { h, svgIcon, toast } from './dom';
 import { ICONS } from './icons';
 import { busy } from './busy';
+import { notifySaved } from './notify';
 import { PREFS, setPrefs } from './prefs';
 import { contextMenu, type CtxItem } from './ctxmenu';
 
@@ -275,20 +276,29 @@ export function exportDialog(ed: Editor) {
     let path = single.trim();
     if (!path) return;
     if (!/\.[a-z0-9]+$/i.test(path)) path += `.${EXT[r.format]}`;
-    if (native() && !/[\\/]/.test(path)) path = joinPath((await defaultFolder())?.path ?? '', path);
+    if (native() && !/[\\/]/.test(path)) path = joinPath(dir?.path ?? (await defaultFolder())?.path ?? '', path);
+    // The save window always comes up, opened in the folder already chosen, so the place can still be changed.
+    const f = r.format;
+    const picked = await pickSavePath('Export As', baseName(path), [{ name: f.toUpperCase(), ext: [EXT[f]], mime: MIME[f] }], native() ? dirName(path) || dir?.path : undefined);
+    if (!picked) return;
+    path = picked;
+    single = path;
+    if (native() && /[\\/]/.test(path)) dir = lastDir = { path: dirName(path) };
     const data = await render(st.selectedOnly && sel.length ? sel : undefined, rect, r);
     if (!data) return;
-    const go = async () => { const where = await writeFilePath(path, data, MIME[r.format]); toast(`Exported ${where}`); close(); };
-    if (native() && await fileExists({ path: dirName(path) }, baseName(path))) askYesNo('Export', `${baseName(path)} exists. Replace it?`, 'Replace', () => void go());
-    else await go();
+    // Windows' save window has already asked about replacing a file that is there.
+    const where = await writeFilePath(path, data, MIME[r.format]);
+    notifySaved(`Exported ${baseName(where)}`, native() ? where : null);
+    close();
   };
 
   const runBatch = async () => {
     remember();
     const items = batchItems().filter((x) => ticked.has(x.id));
     if (!items.length) { toast('Tick something to export'); return; }
+    // The folder window always comes up, opened in the folder already chosen, so the place can still be changed.
     let target = dir;
-    if (!target && canPickFolders()) { target = await pickFolder('Export to this folder'); if (!target) return; dir = lastDir = target; }
+    if (canPickFolders()) { target = await pickFolder('Export to this folder', dir?.path); if (!target) return; dir = lastDir = target; }
     let n = 0, skipped = 0;
     for (const it of items) for (const r of st.rows) {
       const file = `${st.prefix}${safeName(it.name)}${r.suffix}.${EXT[r.format]}`;
@@ -296,7 +306,7 @@ export function exportDialog(ed: Editor) {
       const data = await render(it.region ? undefined : it.ids, it.region, r);
       if (data) { await writeInto(target, file, data, MIME[r.format]); n++; }
     }
-    toast(`Exported ${n} file${n === 1 ? '' : 's'}${target ? ` to ${target.path}` : ''}${skipped ? ` · ${skipped} skipped (already there)` : ''}`);
+    notifySaved(`Exported ${n} file${n === 1 ? '' : 's'}${target ? ` to ${target.path}` : ''}${skipped ? ` · ${skipped} skipped (already there)` : ''}`, native() && target?.path ? target.path : null, { folder: true });
   };
 
   void (async () => { if (!dir && native()) { dir = await defaultFolder(); single = ''; draw(); } })();

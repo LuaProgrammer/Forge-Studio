@@ -8,7 +8,8 @@ import { h, svgIcon } from './dom';
 import { ICONS } from './icons';
 import { modal } from './dialogs';
 import { comboOf, keysFor, type Keymap } from './keymap';
-import { LAYERS_PANEL_DEFAULT, SWATCH_DEFAULTS, PICK_DEFAULTS, grabSensitivity, doubleClickMs, PREFS, layersPanelPrefs, setPrefs, type LayersPanelPrefs } from './prefs';
+import { LAYERS_PANEL_DEFAULT, NOTIFY_DEFAULTS, SWATCH_DEFAULTS, PICK_DEFAULTS, grabSensitivity, doubleClickMs, notifyRange, PREFS, layersPanelPrefs, setPrefs, type LayersPanelPrefs } from './prefs';
+import { notify } from './notify';
 import { allThemes, themeSwatch, type Theme } from './theme';
 import { uid } from '../core/model/factory';
 import { applyStatusHeight, applyUIScale, STATUS_HEIGHT } from './uiscale';
@@ -136,6 +137,7 @@ function interfacePane(): HTMLElement[] {
     h('label', { class: 'check' }, pb, h('span', {}, 'Canvas around the artboard matches the interface brightness (Illustrator)')),
     ...layersPanelPane(),
     ...swatchBarPane(),
+    ...notificationsPane(),
     ...colorSelectorPane(),
   ];
 }
@@ -149,6 +151,23 @@ function colorSelectorPane(): HTMLElement[] {
     rowSlider('Gradient stop list height', 60, 400, 1, () => PREFS.colorStopsHeight ?? 136, (v) => setPrefs({ colorStopsHeight: v === 136 ? undefined : v }), PX, 136),
     rowSlider('Image crop area height', 100, 400, 1, () => PREFS.colorCropHeight ?? 150, (v) => setPrefs({ colorCropHeight: v === 150 ? undefined : v }), PX, 150),
   ];
+}
+
+/**
+ * Notifications: their shortest and longest time. Each new notification's own time (from its length, or what it
+ * asks for) is kept between the two, so short ones aren't gone before they're read and long ones don't linger.
+ */
+function notificationsPane(): HTMLElement[] {
+  const S = { suffix: ' s', decimals: 0 };
+  const sliders = (): HTMLElement[] => [
+    rowSlider('Shortest time', 1, 60, 1, () => notifyRange()[0], (v) => { const max = PREFS.notifyMax ?? NOTIFY_DEFAULTS.max; setPrefs({ notifyMin: v === NOTIFY_DEFAULTS.min ? undefined : v, ...(v > max ? { notifyMax: v } : {}) }); }, S, NOTIFY_DEFAULTS.min),
+    rowSlider('Longest time', 1, 120, 1, () => notifyRange()[1], (v) => { const min = PREFS.notifyMin ?? NOTIFY_DEFAULTS.min; setPrefs({ notifyMax: v === NOTIFY_DEFAULTS.max ? undefined : v, ...(v < min ? { notifyMin: v } : {}) }); }, S, NOTIFY_DEFAULTS.max),
+  ];
+  const rows = h('div', { class: 'prefs-sec' }, ...sliders());
+  const test = h('button', { class: 'btn small', title: 'Show a notification with the times set here' }, 'Try it');
+  test.onclick = () => { const [lo, hi] = notifyRange(); notify(`A notification stays between ${lo} and ${hi} seconds. Rest the pointer on it to pause, pin it to keep it.`, 'info', { actions: [{ label: 'Got it', icon: 'check', run: () => {} }] }); };
+  const all = h('button', { class: 'btn small', onclick: () => { setPrefs({ notifyMin: undefined, notifyMax: undefined }); rows.replaceChildren(...sliders()); } }, 'Reset all');
+  return [h('h3', {}, 'Notifications'), h('p', { class: 'hint' }, 'How long a notification (exports, saves, messages) stays before it fades. Each one gets a time from its length, kept between these two.'), rows, h('div', { class: 'row end' }, test, all)];
 }
 
 function layersPanelPane(): HTMLElement[] {

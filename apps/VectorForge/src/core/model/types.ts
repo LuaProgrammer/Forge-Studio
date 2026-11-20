@@ -218,6 +218,13 @@ export interface DocGrid { type: 'rect' | 'iso'; spacing: number; show: boolean;
 
 export interface Guide { id: string; axis: 'x' | 'y'; pos: number; locked?: boolean }
 
+/**
+ * A kept measurement (the Measure tool's, listed in the Layers panel under Measurements): a dimension line from `a`
+ * to `b` in page coordinates, drawn over the art with its length. It is never printed or exported, but it can be
+ * dragged, locked, hidden, deleted, and things snap to it.
+ */
+export interface Measure { id: string; name: string; a: { x: number; y: number }; b: { x: number; y: number }; locked?: boolean; hidden?: boolean; color?: string }
+
 /** A saved state: the document (without its pictures or snapshots) as JSON, a thumbnail and when. */
 export interface Snapshot { id: string; name: string; date: number; data: string; thumb: string }
 
@@ -239,6 +246,8 @@ export interface VDocument {
   nodes: Record<string, VNode>;
   root: string[];
   guides: Guide[];
+  /** Kept measurements (Measure tool), drawn over the art and never exported. */
+  measures?: Measure[];
   /** Inkscape's ruler-corner lock: no guide can be moved or removed. */
   guidesLocked?: boolean;
   /**

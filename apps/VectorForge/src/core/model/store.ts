@@ -158,6 +158,11 @@ export class Store {
   parentWorld(id: string): Mat { return this.worldMatrix(this.doc.nodes[id]?.parent ?? null); }
 
   // ───────────── mutations ─────────────
+  /**
+   * The document's own settings (guides, measurements…) were edited in place during a drag: counts as an edit, so
+   * the idle check after the last commit doesn't fold the half-done drag into that commit.
+   */
+  metaChanged() { this.version++; }
   private touch(id: string) {
     this.version++;
     const rev = nextRev();

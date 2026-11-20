@@ -326,10 +326,55 @@ corner to line midpoint*…) shows what snapped to what. Then come **Alignment g
 **Spacing guides** (snaps to the middle between two neighbors and labels the gaps), **Ruler guides**, **Artboard**, **Grid**
 (with its size; the grid shows while it's on), **Pixel** (whole pixels when nothing else snaps) and the snap distance. The grid can be **rectangular or isometric**, shown or not. Hold Alt while dragging to ignore it.
 
+**Handles & dragged points** (VectorCraft's Smart Guides, in the same options): every on-canvas handle snaps like a node:
+the Gradient tool's ends, stops and line, mesh points, Bézier handles, envelope points, measurement ends, and the points the
+drawing tools place. A dragged point first lands on the handle's own neighbors (the gradient's object center and box
+midpoints, the other mesh or envelope points), then on nodes, crossings and box points, then:
+
+* **Construction guides**: rays at a fixed angle step (5° to 90°, 15° by default) through the point the drag leaves from (a
+  gradient's other end, a Bézier handle's node, a measurement's start, the Pen's last node, a rectangle's first corner). The
+  point slides along a ray to where it meets an object's edge, center or a ruler guide, or where two rays cross; the ray is
+  drawn dashed.
+* **Perpendicular & tangent**: a segment from its start lands square onto a path, or just grazing a curve.
+* **Gradient stops** snap along the line to the other stops, 0 / 25 / 50 / 75 / 100 % and halfway between two stops.
+* **Measurements**: the ends, middles and lines of kept measurements are targets.
+* **Handles** turns handle snapping off as a whole (drawing still snaps). Alt (Ctrl on envelope points, where Alt moves a
+  corner alone) ignores snapping for one drag.
+
+### Measure (M)
+
+Drag between two points: length, angle (counter-clockwise from the x axis) and Δx / Δy in the **document's unit**, the
+angle as an arc, and, like Inkscape, a dot where the line crosses an outline with the **length of every piece** between
+crossings. Both ends snap (the end with construction guides through the start); Shift keeps 15° steps, Alt skips snapping,
+Esc during a drag brings back the measurement before. Hover a path to **inspect** it (VectorCraft's Measure & Inspect):
+open or closed, node count, path length, the length of the segment under the pointer (lit up) and the area it encloses.
+
+Every finished measurement is **kept as a measurement layer** (tool controls › *Keep*; with Keep off, Enter keeps the one
+shown). They are listed in **Layers › Measurements** (length, lock, hide, delete, double-click to rename, right-click for
+Zoom to it, Swap ends, guides at its ends, Copy length), drawn over the art and never printed or exported. Drag an end or
+the line with the Measure or Selection tool (it snaps; Shift: 15° / straight), Delete removes the picked one, dropping one
+on a ruler removes it, and everything else snaps to them. Undo covers all of it.
+
+### Gradient tool (G)
+
+Drag across the selection to set a gradient; drag its ends, its **line (moves the whole gradient)** or its stops. Ends and
+the line snap (see above), stops snap along the line; Shift keeps 45°. Delete removes the picked stop, ← / → nudge it 1 %
+(Shift: 10 %). The tool controls have Halftone Maker's stop actions: **Add** (in the widest gap), **Remove**, **Move left /
+right** (the picked color swaps places with its neighbor), **Reverse**, **Distribute** (even spacing) and **Harmonize** (the
+in-between colors blended evenly from the first to the last).
+
 ## Roblox & Motion pipeline
 
 * **9-slice**: Extensions › Roblox › *9-Slice…* opens one window: drag the four center limits on the source, see it stretched (drag the corner or the sliders), choose a checkered, plain or colored background, OK. *Copy SliceCenter* gives the Roblox values (stroke padding included).
 * **Export…** (`Ctrl+Shift+E`), laid out like Inkscape 1.4's: **Single File** (Document / Page / Selection / Custom area with x0 y0 x1 y1 in any unit, image size in px or DPI, Export Selected Only, background color, live preview, file name with a folder button, format and its settings) and **Batch Export** (Selection or Layers as ticked thumbnails, export rows of suffix / format / settings / DPI with Add Export, prefix, directory, overwrite). Presets (Roblox, Roblox UI 1× 2× 3×, Web, Photo, Print, SVG and your own) are under ⋯. PNG has **alpha edge-bleed** (Pixelfix-style), so Roblox `ImageLabel`s never show dark halos.
+* **Export always asks where**: pressing Export in the Export window (and File › Export PNG) always opens the save or folder
+  window, starting in the folder already chosen, so the place can be changed every time.
+* **Notifications** (SurfacePaint's, in a card of their own over the canvas's bottom-right corner): a strip down the left
+  edge drains with the time left, resting the pointer pauses it (*Paused*), the pin keeps it (*Pinned*, pin again to let it
+  go), × closes it, the same message again counts up (×2, ×3) instead of piling up, and at most four show. Exports and saves
+  carry **Open folder** (the file shown selected in Explorer, or the folder a batch went to) and **Copy path** in the exe.
+  Preferences › Interface › Notifications sets the **shortest and longest time**: every notification's own time (from its
+  length, a little longer with buttons or for errors, or what it asks for) is kept between the two. *Try it* shows one.
 * **Real files**: Save, Save As, Save a Copy, Open and Export use Windows' own file and folder dialogs in `VectorForge.exe` (in Chromium browsers, the browser's pickers) instead of downloads. Ctrl+S writes back to the file. Preferences › Files sets the **default folder**; recent files show on the Start screen.
 * **Default template** (Inkscape 1.4): File › Template › *Save as Default Template* — new empty documents start from it (it's the first choice in New Document).
 * **Fonts**: the Font field is the same typeable dropdown as every other one (type to filter and autofill, ↑/↓, Enter). Its list shows each installed font in its own face; the box stays in the interface font. Fonts are read from the Windows font folders in the exe (Local Font Access in Chromium); the list's last entry reads them again, and a font the document uses but this computer lacks shows as *missing*.
@@ -480,6 +525,10 @@ You can also drop SVG, PNG or `.vforge` files onto the canvas.
   Preferences search, the Start screen, docks on all sides and moving the Tools panel and control bar.
 * `tests/extensions.test.ts` covers math in fields, offsets, Fill Between Paths, clip groups, Trace Bitmap and CMYK; `tests/inkscape-more.test.ts` covers clones, symbols, Arrange and path effects.
 * `tests/e2e-tools.mjs` also runs Calligraphy, Paint Bucket, Spray and Tweak once.
+* `tests/snap-measure.test.ts` covers construction guides (and sliding to an edge), perpendicular snapping, handle snapping
+  on/off, gradient stop values, measurements as snap targets and the notification time limits; `tests/e2e-measure.mjs`
+  keeps a measurement, finds it in Layers, drags and snaps its end, undoes, deletes it, snaps a gradient's ends and a stop
+  to 50 %, and pins, counts and closes a notification.
 * `tests/e2e-penguides.mjs` covers the Pen's per-node Undo / Redo, moving and turning the mirror line, and Delete on the mirror line and on guides; `tests/e2e-extensions.mjs` loads the complete example from docs/EXTENSIONS.md as a custom extension, finds it in Extensions › Custom and runs its dialog; `tests/e2e-envelope.mjs` covers the live envelope warp on shapes and text; `tests/e2e-iconboxes.mjs` covers Icon Boxes' fitted boxes and defaults, a live preview coming off while you work elsewhere, and the Object Wrapper & Whiten example.
 * `tests/e2e-part3.mjs` covers the contextual bar (hidden off screen, arranging, removing items), canvas scroll bars, handle looks, path operations refusing groups, artboards (tool, duplicate, delete, snapping label, export) and Color Halftone; `tests/halftone.test.ts` checks the halftone's inks.
 * `tests/e2e-part2.mjs` covers emptying the panel strip, the command chooser, dock columns side by side and folded to icons, the task bar under the selection, grabbing objects only by what is drawn, bending unselected paths in the Node tool, Shift on Bézier handles, Stroke to Path and starting on Home after closing everything; `tests/stroke.test.ts` checks the stroke outline's caps, joins, miter limit, alignment and dashes by area.

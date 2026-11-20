@@ -118,7 +118,8 @@ abstract class DragShape implements Tool {
   move(e: PointerInfo, dragging: boolean) {
     if (!dragging || !this.a) return;
     this.mods = { shift: e.shift, ctrl: e.ctrl, alt: e.alt };
-    const sp = this.ed.snapper.snapPoint(e.world, this.ed.viewport.zoom, e.alt);
+    // The end snaps as a segment from the start: construction guides through it, square onto a path (VectorCraft).
+    const sp = this.ed.snapper.snapDrag(e.world, this.ed.viewport.zoom, { bypass: e.alt, what: 'point', from: this.a });
     this.b = sp.p; this.ed.overlay.lines = sp.lines;
     this.ed.requestRender();
   }

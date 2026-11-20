@@ -68,6 +68,12 @@ export interface Prefs {
   prefsTab?: string;
   /** Snapshots kept per document (File › Snapshots). */
   snapshots?: number;
+  /**
+   * Notifications (exports, saves, messages): how long one stays, in seconds. Every new notification's time (from its
+   * length, or what it asks for) is kept between the two.
+   */
+  notifyMin?: number;
+  notifyMax?: number;
   /** Interface scale (0.8…1.5), SurfacePaint-style. */
   uiScale?: number;
   /** Status bar height in px (18…40; default 25). */
@@ -151,6 +157,12 @@ function load(): Prefs {
 export const PREFS: Prefs = typeof localStorage !== 'undefined' ? load() : { ...PREFS_DEFAULT };
 
 export const SWATCH_DEFAULTS = { gap: 1, pinScale: 125 };
+/** Notification times in seconds (Preferences › Interface › Notifications). */
+export const NOTIFY_DEFAULTS = { min: 4, max: 14 };
+export const notifyRange = (): [number, number] => {
+  const a = Math.max(1, Math.min(120, PREFS.notifyMin ?? NOTIFY_DEFAULTS.min)), b = Math.max(1, Math.min(300, PREFS.notifyMax ?? NOTIFY_DEFAULTS.max));
+  return [Math.min(a, b), Math.max(a, b)];
+};
 /** Canvas picking defaults (Preferences › Editing). */
 export const PICK_DEFAULTS = { grab: 8, doubleClick: 250 };
 export const grabSensitivity = () => Math.max(1, Math.min(30, PREFS.grabSensitivity ?? PICK_DEFAULTS.grab));

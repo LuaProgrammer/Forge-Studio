@@ -79,11 +79,11 @@ export async function writeInto(dir: Folder | null, name: string, data: Blob | s
 }
 
 /** Save As: Windows' save dialog (or the browser's), starting in the default folder. Returns the chosen path. */
-export async function saveDialog(title: string, name: string, data: Blob | string, filters: { name: string; ext: string[]; mime: string }[]): Promise<string | null> {
+export async function saveDialog(title: string, name: string, data: Blob | string, filters: { name: string; ext: string[]; mime: string }[], startIn?: string): Promise<string | null> {
   const blob = typeof data === 'string' ? new Blob([data], { type: filters[0]?.mime ?? 'application/octet-stream' }) : data;
   const n = native();
   if (n) {
-    const start = (await defaultFolder())?.path;
+    const start = startIn ?? (await defaultFolder())?.path;
     let p = await n.os.showSaveDialog(title, { defaultPath: start ? joinPath(start, name) : name, filters: filters.map((f) => ({ name: f.name, extensions: f.ext })) }).catch(() => '');
     if (!p) return null;
     if (!/\.[a-z0-9]+$/i.test(baseName(p)) && filters[0]) p += `.${filters[0].ext[0]}`;
@@ -167,4 +167,15 @@ export async function readPath(path: string): Promise<File | null> {
 /** Recent files (paths), newest first. */
 export function rememberRecent(path: string) {
   setPrefs({ recentFiles: [path, ...(PREFS.recentFiles ?? []).filter((p) => p !== path)].slice(0, 15) });
+}
+
+/** Can the app open a folder in Explorer (the exe only; a browser can't show the user's folders). */
+export const canReveal = () => !!native();
+/** Show a file selected in its folder (Explorer), or open a folder. False when it can't (in a browser). */
+export async function revealPath(path: string, isFolder = false): Promise<boolean> {
+  const n = native();
+  if (!n || !path) return false;
+  const p = path.replace(/\//g, '\\').replace(/"/g, '');
+  try { await n.os.execCommand(isFolder ? `explorer.exe "${p}"` : `explorer.exe /select,"${p}"`, { background: true }); return true; }
+  catch { try { await n.os.open(isFolder ? p : dirName(p)); return true; } catch { return false; } }
 }

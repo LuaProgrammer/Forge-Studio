@@ -175,7 +175,7 @@ export class EnvelopeWarpTool implements Tool {
   down(e: PointerInfo) {
     if (e.button !== 0) return;
     const k = this.hitPoint(e.screen);
-    if (k !== null && this.grid) { this.drag = { kind: 'point', k, start: e.world, g0: this.grid.map((p) => ({ ...p })), alone: e.alt }; return; }
+    if (k !== null && this.grid) { this.drag = { kind: 'point', k, start: e.world, g0: this.grid.map((p) => ({ ...p })), alone: e.alt }; this.ed.snapper.prepare(this.ed.store.selection, this.ed.viewport.visibleWorld()); return; }
     if (this.grid && this.frame) {
       const uv = patchInverse(this.grid, this.box(), e.world);
       if (uv) { this.drag = { kind: 'surface', uv, start: e.world, g0: this.grid.map((p) => ({ ...p })) }; return; }
@@ -193,7 +193,15 @@ export class EnvelopeWarpTool implements Tool {
       this.ed.setCursor(k !== null ? 'pointer' : this.grid && this.frame && patchInverse(this.grid, this.box(), e.world) ? 'move' : 'crosshair');
       return;
     }
-    const dx = e.world.x - d.start.x, dy = e.world.y - d.start.y;
+    let dx = e.world.x - d.start.x, dy = e.world.y - d.start.y;
+    if (d.kind === 'point') {
+      // The grabbed point snaps (to the art around, guides, the envelope's other points); Ctrl: no snapping (Alt
+      // already moves a corner without its handles).
+      const p0 = d.g0[d.k];
+      const others = d.g0.map((p) => ({ p, text: 'Envelope point' })).filter((_, j) => j !== d.k);
+      const sp = this.ed.snapper.snapDrag({ x: p0.x + dx, y: p0.y + dy }, this.ed.viewport.zoom, { bypass: e.ctrl, what: 'handle', handle: true, extra: others });
+      dx = sp.p.x - p0.x; dy = sp.p.y - p0.y; this.ed.overlay.lines = sp.lines;
+    }
     const g = d.g0.map((p) => ({ ...p }));
     if (d.kind === 'point') {
       const moved = [d.k, ...(isCorner(d.k) && !d.alone ? CORNER_HANDLES[d.k] : [])];
@@ -209,6 +217,7 @@ export class EnvelopeWarpTool implements Tool {
   }
 
   up() {
+    this.ed.overlay.lines = []; this.ed.snapper.hint = null;
     if (!this.drag) return;
     const moved = this.drag;
     this.drag = null;

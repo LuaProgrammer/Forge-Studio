@@ -235,6 +235,8 @@ export class DirectTool implements Tool {
       const { id } = parseKey(h.k);
       const p = this.ensurePath(id);
       this.drag = { kind: 'handle', k: h.k, which: h.which, orig: clonePath(p.d) };
+      // Bézier handles snap too (nodes, paths, guides, construction guides through their node).
+      ed.snapper.prepare([], ed.viewport.visibleWorld());
       return;
     }
     const a = this.hitAnchor(e.screen);
@@ -398,7 +400,13 @@ export class DirectTool implements Tool {
       const node = s.get<PathNode>(id)!;
       const nd = clonePath(d.orig);
       const a = nd[si].nodes[i];
-      let q = apply(invert(s.worldMatrix(id)), e.world);
+      // The handle snaps as a point leaving its node (unless Ctrl or Shift hold it to an angle or a line).
+      let wq = e.world;
+      if (!e.ctrl && !e.shift) {
+        const sp = ed.snapper.snapDrag(e.world, ed.viewport.zoom, { bypass: e.alt, what: 'handle', handle: true, from: apply(s.worldMatrix(id), d.orig[si].nodes[i]) });
+        wq = sp.p; ed.overlay.lines = sp.lines;
+      } else ed.snapper.hint = null;
+      let q = apply(invert(s.worldMatrix(id)), wq);
       // Ctrl snaps the handle angle to 15° (Inkscape).
       if (e.ctrl) { const ang = Math.round(Math.atan2(q.y - a.y, q.x - a.x) / (Math.PI / 12)) * (Math.PI / 12); const L = Math.hypot(q.x - a.x, q.y - a.y); q = { x: a.x + Math.cos(ang) * L, y: a.y + Math.sin(ang) * L }; }
       // Shift keeps both handles pointing where they point and changes their length together: the one you drag

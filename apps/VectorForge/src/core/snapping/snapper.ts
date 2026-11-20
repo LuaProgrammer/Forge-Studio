@@ -40,16 +40,50 @@ export interface SnapSettings {
   bboxMidpoints: boolean;
   /** Object centers (bounding box centers). */
   centers: boolean;
+  // VectorCraft's Smart Guides for dragged points (handles, gradient ends, measurement ends, drawn points).
+  /** Construction guides: a dragged point lands on rays at fixed angles through the point it leaves from. */
+  angles: boolean;
+  /** The angle step of the construction guides, degrees. */
+  angleStep: number;
+  /** Perpendicular and tangent contact: a segment from its start lands square to a path, or grazing a curve. */
+  perpendicular: boolean;
+  /** Measurement lines (the Measure tool's kept measurements): their ends, midpoints and lines are targets. */
+  measures: boolean;
+  /** On-canvas handles (gradient ends and stops, mesh points, Bézier handles, corner widgets…) snap at all. */
+  handles: boolean;
+  /** Gradient stops snap to the other stops, the quarters of the line and the middle between two stops. */
+  stops: boolean;
 }
 export const SNAP_DEFAULTS: SnapSettings = { enabled: true, smart: true, point: true, spacing: true, guides: true, artboard: true, grid: false, gridSize: 10, pixel: true, threshold: 6,
-  smooth: true, midpoints: true, paths: true, intersections: true, bboxCorners: true, bboxMidpoints: false, centers: true };
+  smooth: true, midpoints: true, paths: true, intersections: true, bboxCorners: true, bboxMidpoints: false, centers: true,
+  angles: true, angleStep: 15, perpendicular: true, measures: true, handles: true, stops: true };
+
+/** The angle steps the construction guides can use (Preferences and the snapping popover list these). */
+export const ANGLE_STEPS = [5, 7.5, 15, 22.5, 30, 45, 90];
 
 /** What a snap point is: shown in the label (“Cusp node to path”). */
-export type SnapKind = 'cusp' | 'smooth' | 'mid' | 'bbox' | 'bboxMid' | 'center' | 'page' | 'pageMid' | 'pageCenter' | 'intersection' | 'path';
-const KIND_NAME: Record<SnapKind, string> = { cusp: 'Cusp node', smooth: 'Smooth node', mid: 'Line midpoint', bbox: 'Bounding box corner', bboxMid: 'Bounding box midpoint', center: 'Object center', page: 'Artboard corner', pageMid: 'Artboard edge midpoint', pageCenter: 'Artboard center', intersection: 'Path intersection', path: 'Path' };
+export type SnapKind = 'cusp' | 'smooth' | 'mid' | 'bbox' | 'bboxMid' | 'center' | 'page' | 'pageMid' | 'pageCenter' | 'intersection' | 'path'
+  | 'measure' | 'measureMid' | 'handle' | 'gradient' | 'stop' | 'point';
+const KIND_NAME: Record<SnapKind, string> = { cusp: 'Cusp node', smooth: 'Smooth node', mid: 'Line midpoint', bbox: 'Bounding box corner', bboxMid: 'Bounding box midpoint', center: 'Object center', page: 'Artboard corner', pageMid: 'Artboard edge midpoint', pageCenter: 'Artboard center', intersection: 'Path intersection', path: 'Path',
+  measure: 'Measurement end', measureMid: 'Measurement midpoint', handle: 'Handle', gradient: 'Gradient end', stop: 'Gradient stop', point: 'Point' };
+/** The name of a snap kind ("Gradient end"), for labels made outside the snapper. */
+export const snapKindName = (k: SnapKind) => KIND_NAME[k];
 interface SnapPt { p: Vec; kind: SnapKind }
-/** The snap that won, for the label and marker on the canvas. */
-export interface SnapHint { p: Vec; text: string }
+/** The snap that won, for the label and marker on the canvas; `rays` are construction guides drawn with it. */
+export interface SnapHint { p: Vec; text: string; rays?: [Vec, Vec][] }
+/** What a dragged point snaps with ({@link Snapper.snapDrag}). */
+export interface DragSnapOpts {
+  /** Alt held: no snapping at all. */
+  bypass?: boolean;
+  /** What is being dragged, for the label ("Gradient end to path"). */
+  what?: SnapKind;
+  /** The point(s) the dragged point leaves from: construction guides run through them, and a perpendicular from them. */
+  from?: Vec | Vec[] | null;
+  /** More points to land on, nearest first (a gradient's own other handles, the object's center…). */
+  extra?: { p: Vec; text: string }[];
+  /** A handle (not a drawn point): Snap › Handles turns it off. */
+  handle?: boolean;
+}
 export interface SnapLine { axis: 'x' | 'y'; pos: number; from: number; to: number }
 export interface SnapDistance { x1: number; y1: number; x2: number; y2: number; value: number }
 export interface SnapResult { dx: number; dy: number; lines: SnapLine[]; distances: SnapDistance[]; hint?: SnapHint | null }
@@ -149,6 +183,15 @@ export class Snapper {
         for (const id of leaves) { this.collect(id, this.sources, false); if (this.sources.length > 400) break; }
         // The box of the whole moving set counts too (corners, midpoints, center).
         this.boxPoints(this.srcBox, this.sources);
+      }
+    }
+    if (this.settings.measures) {
+      // Kept measurements (the Measure tool's): both ends, the middle and the line itself. One being dragged is left
+      // out (as `__ms:<id>` in `exclude`).
+      for (const m of this.store.doc.measures ?? []) {
+        if (m.hidden || exclude.includes(`__ms:${m.id}`)) continue;
+        this.points.push({ p: { ...m.a }, kind: 'measure' }, { p: { ...m.b }, kind: 'measure' }, { p: { x: (m.a.x + m.b.x) / 2, y: (m.a.y + m.b.y) / 2 }, kind: 'measureMid' });
+        if (this.settings.paths) this.segs.push(m.a.x, m.a.y, m.b.x, m.b.y);
       }
     }
     if (this.settings.artboard) {
@@ -463,6 +506,126 @@ export class Snapper {
     const pr = { x: q.x, y: q.y, w: 0, h: 0 };
     const lines = [...(bx ? this.linesAt('x', bx.v, pr) : []), ...(by ? this.linesAt('y', by.v, pr) : [])];
     return { p: q, lines, hint: this.alignHint(bx, by, q) };
+  }
+
+  /**
+   * Snap a dragged point (a handle, a gradient end, a measurement end, a mesh point…), VectorCraft's Smart Guides on
+   * top of Inkscape's snapping: first the caller's own points (`extra`), then nodes, crossings and box points, then
+   * the construction guides through the point it leaves from (sliding along a ray to where it meets an alignment
+   * line), a perpendicular or tangent from there onto a path, then outlines, alignment, the grid and whole pixels.
+   */
+  snapDrag(p: Vec, zoom: number, o: DragSnapOpts = {}): { p: Vec; lines: SnapLine[]; hint?: SnapHint | null } {
+    const r = this.snapDragInner(p, zoom, o);
+    this.hint = r.hint ?? null;
+    return r;
+  }
+  private snapDragInner(p: Vec, zoom: number, o: DragSnapOpts): { p: Vec; lines: SnapLine[]; hint?: SnapHint | null } {
+    const st = this.settings;
+    if (o.bypass || !st.enabled || (o.handle && !st.handles)) return { p, lines: [] };
+    const thr = st.threshold / zoom, what = KIND_NAME[o.what ?? 'handle'];
+    const froms = (o.from ? (Array.isArray(o.from) ? o.from : [o.from]) : []).filter((f) => Number.isFinite(f.x) && Number.isFinite(f.y));
+    // 1. The caller's own points (a gradient's center, its other end…).
+    let bx: { p: Vec; text: string; d: number } | null = null;
+    for (const e of o.extra ?? []) { const d = Math.hypot(e.p.x - p.x, e.p.y - p.y); if (d <= thr && (!bx || d < bx.d)) bx = { ...e, d }; }
+    if (bx) return { p: bx.p, lines: [], hint: { p: bx.p, text: `${what} to ${bx.text.toLowerCase()}` } };
+    // 2. Nodes, crossings, box and artboard points, measurement ends.
+    const t = this.nearestTarget(p, thr);
+    if (t) return { p: t.q.p, lines: [], hint: { p: t.q.p, text: `${what} to ${KIND_NAME[t.q.kind].toLowerCase()}` } };
+    // 3. Perpendicular / tangent contact from where the segment starts.
+    if (st.perpendicular && froms.length) { const c = this.contact(p, froms[0], thr); if (c) return { p: c.p, lines: [], hint: { p: c.p, text: `${what} ${c.text}`, rays: [[froms[0], c.p]] } }; }
+    // 4. Construction guides: rays through each `from` at every angle step.
+    if (st.angles && froms.length && st.angleStep > 0) {
+      const ray = this.onRay(p, froms, thr);
+      if (ray) return ray;
+    }
+    // 5. Everything else: outlines, symmetry lines, node alignment, smart guides, the grid, whole pixels.
+    const r = this.snapPointInner(p, zoom, false, 'point');
+    if (r.hint) r.hint = { ...r.hint, text: r.hint.text.replace(/^Point/, what) };
+    return r;
+  }
+
+  /** The nearest construction ray within `thr`; slid along to an alignment line or another ray when one is near. */
+  private onRay(p: Vec, froms: Vec[], thr: number): { p: Vec; lines: SnapLine[]; hint: SnapHint } | null {
+    const step = (this.settings.angleStep * Math.PI) / 180;
+    let best: { q: Vec; f: Vec; ang: number; d: number } | null = null;
+    for (const f of froms) {
+      const L = Math.hypot(p.x - f.x, p.y - f.y);
+      if (L <= thr) continue; // every ray meets at its start
+      const ang = Math.round(Math.atan2(p.y - f.y, p.x - f.x) / step) * step;
+      const ux = Math.cos(ang), uy = Math.sin(ang), along = (p.x - f.x) * ux + (p.y - f.y) * uy;
+      if (along <= 0) continue;
+      const q = { x: f.x + ux * along, y: f.y + uy * along }, d = Math.hypot(q.x - p.x, q.y - p.y);
+      if (d <= thr && (!best || d < best.d)) best = { q, f, ang, d };
+    }
+    if (!best) return null;
+    const { f, ang } = best;
+    const ux = Math.cos(ang), uy = Math.sin(ang);
+    let q = best.q, extra = '';
+    const lines: SnapLine[] = [];
+    const rays: [Vec, Vec][] = [[f, q]];
+    // Two rays (from two starts) crossing near the pointer: their crossing.
+    for (const g of froms) {
+      if (g === f) continue;
+      const a2 = Math.round(Math.atan2(p.y - g.y, p.x - g.x) / ((this.settings.angleStep * Math.PI) / 180)) * ((this.settings.angleStep * Math.PI) / 180);
+      const vx = Math.cos(a2), vy = Math.sin(a2), den = ux * vy - uy * vx;
+      if (Math.abs(den) < 1e-9) continue;
+      const tt = ((g.x - f.x) * vy - (g.y - f.y) * vx) / den, c = { x: f.x + ux * tt, y: f.y + uy * tt };
+      if (tt > 0 && Math.hypot(c.x - p.x, c.y - p.y) <= thr * 1.5) { q = c; rays.push([g, c]); extra = ' where two guides cross'; break; }
+    }
+    // Slide along the ray to an alignment line (an object's edge or center, a guide) near the pointer.
+    if (!extra) {
+      const ax = Math.abs(ux) > 1e-6 ? this.best([q.x], 'x', thr) : null, ay = Math.abs(uy) > 1e-6 ? this.best([q.y], 'y', thr) : null;
+      const pick = ax && (!ay || Math.abs(ax.delta) <= Math.abs(ay.delta)) ? { axis: 'x' as const, b: ax } : ay ? { axis: 'y' as const, b: ay } : null;
+      if (pick) {
+        const tt = pick.axis === 'x' ? (pick.b.v - f.x) / ux : (pick.b.v - f.y) / uy;
+        if (tt > 0) { q = { x: f.x + ux * tt, y: f.y + uy * tt }; lines.push(...this.linesAt(pick.axis, pick.b.v, { x: q.x, y: q.y, w: 0, h: 0 })); extra = ` and ${pick.b.t ? (pick.b.t.id.startsWith('__artboard') ? 'the artboard' : 'an object') : 'a guide'}`; }
+      }
+    }
+    let deg = ((-ang * 180) / Math.PI) % 360; if (deg < 0) deg += 360;
+    return { p: q, lines, hint: { p: q, text: `${Math.round(deg * 10) / 10}° guide${extra}`, rays } };
+  }
+
+  /** A segment from `f` meeting an outline near `p` square on (perpendicular), or just grazing a curve (tangent). */
+  private contact(p: Vec, f: Vec, thr: number): { p: Vec; text: string } | null {
+    if (!this.segs.length) return null;
+    const cell = Math.max(thr, 1e-6) * 2, map = this.bucket('seg', cell), S = this.segs;
+    const cx = Math.floor(p.x / cell), cy = Math.floor(p.y / cell);
+    let best: { p: Vec; d: number; text: string } | null = null;
+    const seen = new Set<number>();
+    const test = (i: number) => {
+      if (seen.has(i)) return; seen.add(i);
+      const ax = S[i * 4], ay = S[i * 4 + 1], bx = S[i * 4 + 2], by = S[i * 4 + 3];
+      const dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy;
+      if (L2 < 1e-12) return;
+      // Perpendicular foot of f on this piece's line, when it lies on the piece.
+      const t = ((f.x - ax) * dx + (f.y - ay) * dy) / L2;
+      if (t >= 0 && t <= 1) {
+        const q = { x: ax + dx * t, y: ay + dy * t }, d = Math.hypot(q.x - p.x, q.y - p.y);
+        if (d <= thr && Math.hypot(q.x - f.x, q.y - f.y) > thr && (!best || d < best.d)) best = { p: q, d, text: 'perpendicular to a path' };
+      }
+      // Tangent: the line from f runs along the outline at a joint where the outline turns past it.
+      const j = i + 1;
+      if (j < S.length / 4 && S[j * 4] === bx && S[j * 4 + 1] === by) {
+        const ex = S[j * 4 + 2] - bx, ey = S[j * 4 + 3] - by;
+        const turn = Math.abs(dx * ey - dy * ex) / (Math.sqrt(L2) * Math.hypot(ex, ey) || 1);
+        if (turn > 0.35) return; // a corner, not a curve
+        const c1 = (bx - f.x) * dy - (by - f.y) * dx, c2 = (bx - f.x) * ey - (by - f.y) * ex;
+        if (c1 * c2 < 0) {
+          const q = { x: bx, y: by }, d = Math.hypot(q.x - p.x, q.y - p.y);
+          if (d <= thr && (!best || d < best.d)) best = { p: q, d, text: 'tangent to a curve' };
+        }
+      }
+    };
+    for (let gx = cx - 1; gx <= cx + 1; gx++) for (let gy = cy - 1; gy <= cy + 1; gy++) for (const i of map.get(`${gx},${gy}`) ?? []) test(i);
+    const b = best as { p: Vec; d: number; text: string } | null;
+    return b ? { p: b.p, text: b.text } : null;
+  }
+
+  /** Snap one value along a line (a gradient stop, a width point) to the nearest candidate within `thr` (same units). */
+  static snapValue(v: number, cands: { v: number; text: string }[], thr: number): { v: number; text: string } | null {
+    let best: { v: number; text: string; d: number } | null = null;
+    for (const c of cands) { const d = Math.abs(c.v - v); if (d <= thr && (!best || d < best.d)) best = { ...c, d }; }
+    return best ? { v: best.v, text: best.text } : null;
   }
 
   /** Candidate pivot snap points: corners, edge midpoints and center of a box, plus guide intersections. */

@@ -48,6 +48,12 @@ export interface ToolOptions {
   liqWidth: number; liqHeight: number; liqAngle: number; liqIntensity: number; liqDetail: number; liqSimplify: number; liqRate: number; liqComplexity: number; liqHorizontal: number; liqVertical: number;
   /** Path Eraser width on screen (px). */
   pathEraserSize: number;
+  /** Measure tool: every finished measurement is kept as a measurement (Layers › Measurements). */
+  measureKeep: boolean;
+  /** Measure tool: hovering a path reads it (Measure & Inspect). */
+  measureInspect: boolean;
+  /** Measure tool: the pieces between the outlines a measurement crosses get their own lengths (Inkscape). */
+  measureSegments: boolean;
 }
 
 /** Default tool settings (the control bar's reset arrows put these back). */
@@ -57,7 +63,7 @@ export const TOOL_OPTION_DEFAULTS: ToolOptions = { pencilSmooth: 50, polygonSide
     sprayMode: 'copy', sprayWidth: 60, sprayAmount: 3, sprayRotate: 0, sprayScale: 0, sprayScatter: 80,
     calliWidth: 14, calliThinning: 10, calliAngle: 30, calliFixation: 90, calliCaps: 0, calliMass: 2, calliTremor: 0,
     liqWidth: 100, liqHeight: 100, liqAngle: 0, liqIntensity: 50, liqDetail: 2, liqSimplify: 50, liqRate: 40, liqComplexity: 1, liqHorizontal: 0, liqVertical: 100,
-    pathEraserSize: 8 };
+    pathEraserSize: 8, measureKeep: true, measureInspect: true, measureSegments: true };
 
 export interface PointerInfo {
   screen: Vec;

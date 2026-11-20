@@ -13,6 +13,8 @@ import { symState, symmetryAngleAt, symmetryCenter, symmetryLines, symmetryTurnH
 import { onPrefs, PREFS } from './prefs';
 import { contextMenu } from './ctxmenu';
 import { UNITS } from '../core/units';
+import { beginMeasureDrag, drawMeasures, endMeasureDrag, hitMeasure, measureMenu, measureState, measuresOf, moveMeasureDrag, removeMeasure, type MeasureDrag } from '../core/measures';
+import { askText } from './dialogs';
 
 /** Ruler thickness (0 while rulers are hidden: View › Rulers). */
 let RULER = 18;
@@ -26,7 +28,8 @@ export function setRulersVisible(on: boolean) { rulersWanted = on; syncRuler(); 
 type Special =
   | { kind: 'pan'; start: Vec; panX: number; panY: number; right?: boolean }
   | { kind: 'guide'; id: string; axis: 'x' | 'y'; isNew: boolean }
-  | { kind: 'sym'; part: SymPart; start: Vec; c0: Vec; moved: boolean };
+  | { kind: 'sym'; part: SymPart; start: Vec; c0: Vec; moved: boolean }
+  | { kind: 'measure'; drag: MeasureDrag };
 /** Parts of the symmetry overlay that can be grabbed. */
 type SymPart = 'center' | 'line' | 'turn';
 /** Tools that can grab guides and the mirror line (drawing tools draw over them instead). */
@@ -341,6 +344,8 @@ export class CanvasView {
       ctx.stroke(); ctx.setLineDash([]);
     }
 
+    // Kept measurements (above the art, below the tool's own handles).
+    if (ed.store.doc.measures?.length) drawMeasures(ctx, ed);
     ed.tool?.overlay?.(ctx);
     // Symmetry drawing: its lines (and center) stay on the canvas while it is on, whatever the tool.
     if (ed.symmetry.mode !== 'off') {
@@ -374,6 +379,17 @@ export class CanvasView {
     }
     // Inkscape's snap indicator: a small square on the spot and what snapped to what.
     const sh = ed.snapper.hint;
+    if (sh?.rays?.length) {
+      // Construction guides (VectorCraft's Smart Guides): the ray from the point the drag leaves from, run on past it.
+      ctx.save();
+      ctx.strokeStyle = COLORS.snap; ctx.lineWidth = k; ctx.setLineDash([5 * k, 4 * k]);
+      ctx.beginPath();
+      for (const [a, b] of sh.rays) {
+        const A = vp.toScreen(a), B = vp.toScreen(b), dx = B.x - A.x, dy = B.y - A.y, L = Math.hypot(dx, dy) || 1, ext = Math.max(W, H) / k;
+        ctx.moveTo(A.x * k, A.y * k); ctx.lineTo((B.x + (dx / L) * ext) * k, (B.y + (dy / L) * ext) * k);
+      }
+      ctx.stroke(); ctx.restore();
+    }
     if (sh) {
       const p = vp.toScreen(sh.p), x = p.x * k, y = p.y * k, r = 5 * k;
       ctx.lineWidth = 1.5 * k; ctx.strokeStyle = 'rgba(0,0,0,.55)'; ctx.strokeRect(x - r - k, y - r - k, 2 * r + 2 * k, 2 * r + 2 * k);
@@ -687,6 +703,10 @@ export class CanvasView {
   deleteHot(): boolean {
     const ed = this.ed, d = ed.store.doc, p = this.lastPointer;
     if (this.down) return false;
+    // A kept measurement under the pointer or picked: deleted (the Measure tool also deletes the picked one).
+    const hm = GRAB_TOOLS.has(ed.tool.id) || ed.tool.id === 'measure' ? hitMeasure(ed, p) : null;
+    const pickedM = measureState.sel ? measuresOf(ed).find((m) => m.id === measureState.sel) : null;
+    if (hm || (pickedM && (!ed.store.selection.length || ed.tool.id === 'measure'))) { removeMeasure(ed, (hm?.m ?? pickedM)!.id); return true; }
     const g = this.hitGuide(p) ?? (this.selGuide ? d.guides.find((q) => q.id === this.selGuide) ?? null : null);
     if (g) {
       d.guides = d.guides.filter((q) => q.id !== g.id);
@@ -740,6 +760,15 @@ export class CanvasView {
         ed.requestRender();
         return;
       }
+      // Right-click on a kept measurement: its menu.
+      if (e.button === 2) {
+        const hm = hitMeasure(ed, pi.screen);
+        if (hm) {
+          this.down = false; measureState.sel = hm.m.id; ed.requestRender();
+          contextMenu(e.clientX, e.clientY, measureMenu(ed, hm.m, (m) => askText('Rename measurement', 'Name', m.name, (v) => { if (v) { m.name = v; ed.store.emit('change'); ed.store.commit('Rename measurement'); ed.requestRender(); } })));
+          return;
+        }
+      }
       // Right-click on a guide: its menu.
       if (e.button === 2 && ed.snapper.settings.guides) {
         const vp2 = ed.viewport;
@@ -780,6 +809,12 @@ export class CanvasView {
           return;
         }
       }
+      if (e.button === 0 && GRAB_TOOLS.has(ed.tool.id) && !e.altKey) {
+        // A kept measurement: its ends always, its line where no object is under the pointer.
+        const hm = hitMeasure(ed, pi.screen);
+        if (hm && (hm.part !== 'line' || !ed.hit(pi.world))) { this.special = { kind: 'measure', drag: beginMeasureDrag(ed, hm.m, hm.part, pi.world) }; ed.requestRender(); return; }
+        if (measureState.sel) { measureState.sel = null; ed.store.emit('selection'); ed.requestRender(); }
+      }
       if (ed.tool.id === 'select' && !e.altKey) {
         const g = this.hitGuide(pi.screen);
         if (g && !ed.hit(pi.world)) { this.selGuide = g.id; this.special = { kind: 'guide', id: g.id, axis: g.axis, isNew: false }; ed.snapper.prepare([], ed.viewport.visibleWorld()); return; }
@@ -814,11 +849,12 @@ export class CanvasView {
           let v = sp.axis === 'x' ? pi.world.x : pi.world.y;
           const sn = e.altKey ? null : ed.snapper.snapAxis(sp.axis, v, ed.viewport.zoom);
           if (sn !== null) v = sn; else if (ed.snapper.pixelOn && !e.altKey) v = Math.round(v);
-          g.pos = v; ed.status(`Guide ${sp.axis === 'x' ? 'X' : 'Y'} = ${fmt(v)}${sn !== null && sn !== undefined ? ' · snapped' : ''}`);
+          g.pos = v; ed.store.metaChanged(); ed.status(`Guide ${sp.axis === 'x' ? 'X' : 'Y'} = ${fmt(v)}${sn !== null && sn !== undefined ? ' · snapped' : ''}`);
         }
         ed.requestRender();
         return;
       }
+      if (sp?.kind === 'measure') { moveMeasureDrag(ed, sp.drag, pi.world, e.altKey, e.shiftKey); return; }
       if (sp?.kind === 'sym') {
         const sym = ed.symmetry;
         if (!sp.moved && Math.hypot(pi.world.x - sp.start.x, pi.world.y - sp.start.y) * ed.viewport.zoom < 3) return;
@@ -846,6 +882,13 @@ export class CanvasView {
       const hs = !this.down && GRAB_TOOLS.has(ed.tool.id) ? this.symHit(pi.screen) : null;
       if (hs !== this.hotSym) { this.hotSym = hs; if (!hs) c.style.cursor = ed.tool.cursor; ed.requestRender(); }
       if (hs) { c.style.cursor = hs === 'turn' ? 'grab' : 'move'; ed.tool.move?.(pi, this.down); return; }
+      // The kept measurement under the pointer lights up (the Measure tool tracks its own).
+      if (!this.down && ed.tool.id !== 'measure') {
+        const hm = GRAB_TOOLS.has(ed.tool.id) ? hitMeasure(ed, pi.screen) : null;
+        const hid = hm && (hm.part !== 'line' || !ed.hit(pi.world)) ? hm.m.id : null;
+        if (hid !== measureState.hot) { measureState.hot = hid; ed.requestRender(); }
+        if (hid) { c.style.cursor = hm!.part === 'line' ? 'move' : 'crosshair'; ed.tool.move?.(pi, this.down); return; }
+      }
       const hg = !this.down && ed.tool.id === 'select' && !ed.hit(pi.world) ? this.hitGuide(pi.screen) : null;
       const hotId = hg?.id ?? null;
       if (hotId !== this.hotGuide) { this.hotGuide = hotId; ed.requestRender(); }
@@ -865,6 +908,13 @@ export class CanvasView {
         c.style.cursor = this.spaceHeld ? 'grab' : ed.tool.cursor;
         // Right-click without dragging: the context menu (right-drag still pans).
         if (sp.right && Math.hypot(pi.screen.x - sp.start.x, pi.screen.y - sp.start.y) < 4) this.onContextMenu(pi, e.clientX, e.clientY);
+        return;
+      }
+      if (sp?.kind === 'measure') {
+        // Dropped on a ruler or off the canvas: the measurement goes away (like a guide).
+        const out = pi.screen.x < RULER || pi.screen.y < RULER || pi.screen.x > c.clientWidth || pi.screen.y > c.clientHeight;
+        if (out && sp.drag.moved) { ed.store.revert(); removeMeasure(ed, sp.drag.id); ed.overlay.lines = []; ed.snapper.hint = null; return; }
+        endMeasureDrag(ed, sp.drag);
         return;
       }
       if (sp?.kind === 'sym') {

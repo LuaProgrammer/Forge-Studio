@@ -21,7 +21,7 @@ export class MeshTool implements Tool {
   /** The object whose mesh is being edited, and the picked points. */
   target: string | null = null;
   picked = new Set<number>();
-  private drag: { start: Vec; orig: MeshPaint; moved: boolean; release: number | null } | null = null;
+  private drag: { start: Vec; orig: MeshPaint; moved: boolean; release: number | null; k: number } | null = null;
 
   constructor(private ed: Editor) {
     // Swatches and the color boxes color the picked points while this tool is on.
@@ -41,8 +41,8 @@ export class MeshTool implements Tool {
   mesh(): MeshPaint | null { const n = this.target ? this.ed.store.get(this.target) : null; return n?.style.fill.type === 'mesh' ? n.style.fill : null; }
   private box() { return (this.target && localBounds(this.ed.store, this.target)) || { x: 0, y: 0, w: 1, h: 1 }; }
   /** World position of mesh point k. */
-  private world(k: number): Vec {
-    const m = this.mesh()!, b = this.box(), p = m.pts[k];
+  private world(k: number, mesh?: MeshPaint): Vec {
+    const m = mesh ?? this.mesh()!, b = this.box(), p = m.pts[k];
     return apply(this.ed.store.worldMatrix(this.target!), { x: b.x + p[0] * b.w, y: b.y + p[1] * b.h });
   }
   /** World point → 0…1 of the target's bounds. */
@@ -104,7 +104,8 @@ export class MeshTool implements Tool {
       if (e.shift) { if (this.picked.has(k)) this.picked.delete(k); else this.picked.add(k); }
       else if (!this.picked.has(k)) { this.picked.clear(); this.picked.add(k); }
       else release = k;
-      this.drag = { start: e.world, orig: cloneMesh(this.mesh()!), moved: false, release };
+      this.drag = { start: e.world, orig: cloneMesh(this.mesh()!), moved: false, release, k };
+      ed.snapper.prepare([], ed.viewport.visibleWorld());
       ed.hooks.toolOptionsChanged?.(); ed.requestRender();
       return;
     }
@@ -130,13 +131,19 @@ export class MeshTool implements Tool {
     const z = ed.viewport.zoom;
     if (!d.moved && Math.hypot(e.world.x - d.start.x, e.world.y - d.start.y) * z < 3) return;
     d.moved = true;
-    const a = this.unit(this.target!, d.start), b = this.unit(this.target!, e.world);
+    // The grabbed point snaps (to the art, guides, the other mesh points) and the others move with it.
+    const k0 = d.k, w0 = this.world(k0, d.orig);
+    const others = d.orig.pts.map((_, j) => j).filter((j) => !this.picked.has(j)).map((j) => ({ p: this.world(j, d.orig), text: 'Mesh point' }));
+    const sp = ed.snapper.snapDrag({ x: w0.x + e.world.x - d.start.x, y: w0.y + e.world.y - d.start.y }, z, { bypass: e.alt, what: 'handle', handle: true, extra: others });
+    ed.overlay.lines = sp.lines;
+    const a = this.unit(this.target!, w0), b = this.unit(this.target!, sp.p);
     const out = cloneMesh(d.orig);
     for (const k of this.picked) { const p = d.orig.pts[k]; moveMeshPoint(out, k, p[0] + b.x - a.x, p[1] + b.y - a.y); }
     this.put(out, false);
   }
   up() {
     const d = this.drag; this.drag = null;
+    this.ed.overlay.lines = []; this.ed.snapper.hint = null;
     if (!d) return;
     if (d.moved) this.ed.store.commit('Move mesh points');
     else if (d.release !== null) { this.picked.delete(d.release); this.ed.hooks.toolOptionsChanged?.(); }

@@ -24,6 +24,9 @@ import { inlineTextEdit, refreshBindings, searchField, selectField, sliderField,
 import { backdropKey, paintPageBackdrop } from '../page-backdrop';
 import { layersPanelPrefs, onPrefs } from '../prefs';
 import { goTo } from '../goto';
+import { clearMeasures, lenText, measureMenu, measureState, removeMeasure } from '../../core/measures';
+import type { Measure } from '../../core/model/types';
+import { askText } from '../dialogs';
 
 const TYPE_NAMES: Record<VNode['type'], string> = { layer: 'Layer', group: 'Group', path: 'Path', rect: 'Rectangle', ellipse: 'Ellipse', star: 'Star', image: 'Image', text: 'Text', boolean: 'Compound Shape', radial: 'Radial Array', offset: 'Offset', clone: 'Clone' };
 const BLENDS: BlendMode[] = ['normal', 'darken', 'multiply', 'color-burn', 'lighten', 'screen', 'color-dodge', 'overlay', 'soft-light', 'hard-light', 'difference', 'exclusion', 'hue', 'saturation', 'color', 'luminosity'];
@@ -191,11 +194,60 @@ export class LayersPanel {
       }
     };
     walk(s.doc.root, 0, null);
+    this.measureRows(q);
     const count = this.layers().length;
     this.count.textContent = `${count} Layer${count === 1 ? '' : 's'}`;
     this.delBtn.disabled = count === 0;
     this.list.scrollTop = scroll;
     this.queueThumbs();
+  }
+
+  /** Measurements open in the panel (their own section, folded with its caret). */
+  private measuresOpen = true;
+  /**
+   * The kept measurements (Measure tool) as a section of their own under the layers: each with its length, lock, eye
+   * and delete. Click picks it on the canvas (Delete removes it), double-click renames, right-click for its menu.
+   */
+  private measureRows(q: string) {
+    const ed = this.ed, s = this.s, list = (s.doc.measures ?? []).filter((m) => !q || m.name.toLowerCase().includes(q));
+    if (!list.length) return;
+    const done = (lbl: string) => { s.emit('change'); s.commit(lbl); ed.requestRender(); this.render(); };
+    const rename = (m: Measure) => askText('Rename measurement', 'Name', m.name, (v) => { if (v) { m.name = v; done('Rename measurement'); } });
+    const btn = (icon: IconName, cls: string, title: string, run: () => void, size = 13) => {
+      const b = h('button', { class: `ly-col ${cls}`, title }, svgIcon(ICONS[icon], size));
+      b.onclick = (e) => { e.stopPropagation(); run(); };
+      b.ondblclick = (e) => e.stopPropagation();
+      return b;
+    };
+    const allHidden = list.every((m) => m.hidden);
+    const caret = h('button', { class: `caret${this.measuresOpen ? ' open' : ''}`, title: this.measuresOpen ? 'Collapse' : 'Expand' }, svgIcon(ICONS.caret, 10));
+    caret.onclick = (e) => { e.stopPropagation(); this.measuresOpen = !this.measuresOpen; this.render(); };
+    const head = h('div', { class: 'layer-row is-layer ly-measures-head', title: 'Measurements: kept by the Measure tool (M). Never printed or exported.' },
+      caret, h('span', { class: 'ly-icon ly-measure-ic' }, svgIcon(ICONS.measureLine, 16)), h('span', { class: 'name' }, `Measurements (${list.length})`),
+      btn('trash', 'faint', 'Delete all measurements', () => clearMeasures(ed)),
+      btn(allHidden ? 'eyeOff' : 'eye', allHidden ? 'off' : '', allHidden ? 'Show all measurements' : 'Hide all measurements', () => { for (const m of list) m.hidden = !allHidden; done(allHidden ? 'Show measurements' : 'Hide measurements'); }, 14),
+      h('span', { class: 'ly-tag', style: { background: 'var(--measure, #ff8a1f)' } }));
+    head.oncontextmenu = (e) => { e.preventDefault(); contextMenu(e.clientX, e.clientY, [{ head: 'Measurements' }, { label: 'Delete all measurements', icon: 'trash', run: () => clearMeasures(ed) }]); };
+    this.list.append(head);
+    if (!this.measuresOpen) return;
+    for (const m of [...list].reverse()) {
+      const picked = measureState.sel === m.id;
+      const len = Math.hypot(m.b.x - m.a.x, m.b.y - m.a.y);
+      const row = h('div', { class: `layer-row is-object ly-measure${picked ? ' selected' : ''}${m.hidden ? ' hidden' : ''}${m.locked ? ' locked' : ''}`, title: `${m.name}: ${lenText(ed, len)} · double-click to rename` },
+        h('span', { class: 'ly-indent', style: { width: `${INDENT}px` } }), h('span', { class: 'caret-spacer' }),
+        h('span', { class: 'ly-thumb ly-measure-ic' }, svgIcon(ICONS.measureLine, 16)),
+        h('span', { class: 'name' }, m.name, h('i', { class: 'ly-measure-len' }, lenText(ed, len))),
+        btn('trash', 'faint', 'Delete this measurement', () => removeMeasure(ed, m.id)),
+        btn(m.locked ? 'lock' : 'unlock', m.locked ? 'on' : 'faint', m.locked ? 'Unlock' : 'Lock (can’t be dragged)', () => { m.locked = !m.locked; done(m.locked ? 'Lock measurement' : 'Unlock measurement'); }),
+        btn(m.hidden ? 'eyeOff' : 'eye', m.hidden ? 'off' : '', m.hidden ? 'Show' : 'Hide', () => { m.hidden = !m.hidden; done(m.hidden ? 'Hide measurement' : 'Show measurement'); }, 14),
+        h('span', { class: 'ly-tag', style: { background: 'var(--measure, #ff8a1f)' } }));
+      row.onpointerenter = () => { measureState.hot = m.id; ed.requestRender(); };
+      row.onpointerleave = () => { if (measureState.hot === m.id) { measureState.hot = null; ed.requestRender(); } };
+      row.onclick = () => { measureState.sel = picked ? null : m.id; if (s.selection.length) s.setSelection([]); ed.requestRender(); this.render(); };
+      row.ondblclick = (e) => { e.stopPropagation(); rename(m); };
+      row.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); measureState.sel = m.id; ed.requestRender(); this.render(); contextMenu(e.clientX, e.clientY, [...measureMenu(ed, m, rename), null, { label: 'Zoom to it', icon: 'zoomSel', run: () => { const r = { x: Math.min(m.a.x, m.b.x), y: Math.min(m.a.y, m.b.y), w: Math.abs(m.b.x - m.a.x) || 1, h: Math.abs(m.b.y - m.a.y) || 1 }; ed.viewport.fit(r, 60); s.emit('view'); ed.requestRender(); } }]); };
+      this.list.append(row);
+    }
   }
 
   private caret(n: VNode): HTMLElement {

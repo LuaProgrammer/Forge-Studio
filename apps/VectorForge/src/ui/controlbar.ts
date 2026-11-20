@@ -8,7 +8,7 @@ import { Dropdown } from './components/dropdown';
 import type { Store } from '../core/model/store';
 import { localBounds, selectionBounds, worldBounds } from '../core/geometry/compute';
 import { topLevelSelection, translateWorld } from '../core/commands';
-import { SNAP_DEFAULTS, type SnapSettings } from '../core/snapping/snapper';
+import { ANGLE_STEPS, SNAP_DEFAULTS, type SnapSettings } from '../core/snapping/snapper';
 import { h, svgIcon } from './dom';
 import { NumberBox } from './components/numbox';
 import { colorHost } from './components/painthost';
@@ -16,7 +16,8 @@ import { ICONS, type IconName } from './icons';
 import { TOOL_META } from './toolbox';
 import { TWEAK_MODES } from '../core/tools/ink-tools';
 import type { MeshTool } from '../core/tools/mesh-tool';
-import type { EyedropperTool } from '../core/tools/util-tools';
+import { gradientStopAction, type EyedropperTool, type GradStopAction, type MeasureTool } from '../core/tools/util-tools';
+import { clearMeasures } from '../core/measures';
 import type { WidthTool } from '../core/tools/width-tool';
 import type { BlendTool } from '../core/tools/blend-tool';
 import type { SymmetryTool } from '../core/tools/symmetry-tool';
@@ -249,16 +250,21 @@ export class ControlBar extends Panel {
       }
       s.emit('change'); s.commit('Gradient type'); this.schedule();
     };
-    const reverse = () => {
-      for (const id of targets()) { const g = s.get(id)!.style[which()] as Extract<Paint, { type: 'linear' | 'radial' }>; s.update(id, { style: { [which()]: { ...g, stops: g.stops.map((st) => ({ ...st, offset: 1 - st.offset })).reverse() } } as Partial<Style> }, true); }
-      s.emit('change'); s.commit('Reverse gradient');
-    };
     const none = !targets().length;
+    const n = (() => { const id = targets()[0]; const g = id ? s.get(id)!.style[which()] : null; return g && (g.type === 'linear' || g.type === 'radial') ? g.stops.length : 0; })();
+    const run = (a: GradStopAction) => () => { gradientStopAction(ed, a); this.schedule(); };
     return [
       this.act('gradLinear', 'Linear gradient', () => convert('linear'), { on: kind === 'linear', disabled: none }),
       this.act('gradRadial', 'Radial gradient', () => convert('radial'), { on: kind === 'radial', disabled: none }),
-      this.act('reverse', 'Reverse the gradient’s direction', reverse, { disabled: none }),
-      h('span', { class: 'cb-hint' }, 'Drag across a shape to set a gradient · double-click the line to add a stop'),
+      h('span', { class: 'cb-sep' }),
+      this.act('plus', 'Add a stop in the widest gap', run('add'), { disabled: none }),
+      this.act('minus', 'Remove the picked stop (Del)', run('remove'), { disabled: none || n <= 2 }),
+      this.act('stopLeft', 'Move the picked stop’s color one place left', run('left'), { disabled: none }),
+      this.act('stopRight', 'Move the picked stop’s color one place right', run('right'), { disabled: none }),
+      this.act('reverse', 'Reverse the gradient’s direction', run('reverse'), { disabled: none }),
+      this.act('distH', 'Distribute: spread the stops evenly along the line', run('distribute'), { disabled: none || n < 3 }),
+      this.act('harmonize', 'Harmonize: blend the in-between stops’ colors evenly from the first to the last', run('harmonize'), { disabled: none || n < 3 }),
+      h('span', { class: 'cb-hint' }, 'Drag across a shape to set a gradient · drag the line to move it · everything snaps (Alt: free)'),
     ];
   }
 
@@ -290,6 +296,9 @@ export class ControlBar extends Panel {
     gshow.checked = dg().show;
     gshow.onchange = () => { dg().show = gshow.checked; ed.store.emit('change'); ed.requestRender(); };
     const tol = new NumberBox({ title: 'Snap distance (screen px)', get: () => st.threshold, set: (v) => { st.threshold = Math.max(1, Math.min(30, v || 6)); saveSnap(ed); }, min: 1, max: 30, cls: 'snap-num', prop: null, width: 70, reset: SNAP_DEFAULTS.threshold }).el;
+    const angle = h('select', { class: 'snap-gtype', title: 'Angle between construction guides' }, ...ANGLE_STEPS.map((a) => h('option', { value: String(a) }, `${a}°`)));
+    angle.value = String(st.angleStep);
+    angle.onchange = () => { st.angleStep = Number(angle.value) || 15; saveSnap(ed); };
     const master = h('input', { type: 'checkbox' });
     master.checked = st.enabled;
     master.onchange = () => { st.enabled = master.checked; saveSnap(ed); this.rebuild(); };
@@ -314,6 +323,12 @@ export class ControlBar extends Panel {
       h('div', { class: 'snap-line' }, row('grid', 'snapGrid', 'Grid', 'Snap to the document grid'), grid),
       h('div', { class: 'snap-line snap-sub' }, gtype, h('label', { class: 'check' }, gshow, h('span', {}, 'Show'))),
       row('pixel', 'snapPixel', 'Pixel', 'Whole pixels when nothing else snaps'),
+      h('div', { class: 'snap-head' }, 'Handles & dragged points'),
+      row('handles', 'snapHandles', 'Handles', 'Gradient ends, mesh points, Bézier handles, warp points and other on-canvas handles snap like nodes'),
+      h('div', { class: 'snap-line' }, row('angles', 'snapAngle', 'Construction guides', 'A dragged point lands on rays at fixed angles through the point it leaves from (VectorCraft’s Smart Guides), and slides along them to edges and guides'), angle),
+      row('perpendicular', 'snapPerp', 'Perpendicular & tangent', 'A line from its start lands square to a path, or just grazing a curve'),
+      row('stops', 'snapStops', 'Gradient stops', 'Stops snap to the other stops, the quarters of the line and halfway between two stops'),
+      row('measures', 'snapMeasure', 'Measurements', 'Ends, middles and lines of kept measurements'),
       h('div', { class: 'snap-line' }, h('span', { class: 'snap-tol' }, 'Snap distance'), tol, h('span', { class: 'hint' }, 'px')),
       h('p', { class: 'hint' }, 'Hold Alt while dragging to ignore snapping.'));
     this.openPop(anchor, body);
@@ -442,6 +457,19 @@ export class ControlBar extends Panel {
           h('button', { class: 'btn small cb-btn', title: 'Pick a color from anywhere on the screen for the stroke', onclick: pick('stroke') }, 'Stroke'),
           sw,
           h('span', { class: 'cb-hint' }, 'Click: fill · Shift: stroke · Ctrl: whole look'),
+        ]);
+      }
+      case 'measure': {
+        const mt = this.ed.tools.get('measure') as MeasureTool | undefined;
+        if (!mt) return [];
+        const n = this.ed.store.doc.measures?.length ?? 0;
+        return wrap([
+          this.check('Keep', () => o.measureKeep, (v) => { o.measureKeep = v; upd(); }, 'Keep every measurement as a measurement layer (Layers › Measurements): drag it, delete it, snap to it. Off: Enter keeps the one shown'),
+          this.check('Inspect paths', () => o.measureInspect, (v) => { o.measureInspect = v; upd(); }, 'Hover a path to read it: open or closed, nodes, segment and path length, area'),
+          this.check('Crossings', () => o.measureSegments, (v) => { o.measureSegments = v; this.ed.requestRender(); }, 'Mark where the measurement crosses outlines and label each piece (Inkscape)'),
+          this.act('measureLine', 'Keep the measurement shown (Enter)', () => mt.keepCurrent(), { disabled: o.measureKeep }),
+          this.act('trash', `Delete all ${n} measurement${n === 1 ? '' : 's'}`, () => { clearMeasures(this.ed); upd(); }, { disabled: !n }),
+          h('span', { class: 'cb-hint' }, 'Snaps to nodes, edges, guides and construction guides · Shift: 15° · Alt: free'),
         ]);
       }
       case 'envelope': {

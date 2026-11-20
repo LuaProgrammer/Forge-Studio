@@ -226,6 +226,24 @@ export const ICONS = {
   snapPixel: [0, 1, 2, 3].flatMap((r) => [0, 1, 2, 3].map((c) => P_(rr(3 + c * 4.6, 3 + r * 4.6, 3.8, 3.8, 0.4), (r === 1 && c === 1) || (r === 2 && c === 2) || (r === 1 && c === 2) ? '' : FAINT))).join(''),
   snapArtboard: P_(rr(4, 4, 16, 16, 0.8), FAINT) + P_('M2.5 2.5h7v2.2H4.7v4.8H2.5ZM21.5 21.5h-7v-2.2h4.8v-4.8h2.2Z'),
   snapCenter: P_(rr(4, 4, 16, 16, 1.4), SOFT) + P_(plusD(12, 12, 9, 2.2)),
+  // Construction guides: rays fanning out of a point at fixed angles, one of them carrying a snapped node.
+  snapAngle: P_(rotRect(4, 19, 0, 0, -0.8, 17, 1.6) + rotRect(4, 19, -45, 0, -0.8, 17, 1.6) + rotRect(4, 19, -90, 0, -0.8, 15, 1.6), SOFT) + P_(ci(4, 19, 2.6) + node(14.6, 8.4, 5)),
+  // Perpendicular contact: a line standing square on another, its right-angle mark solid.
+  snapPerp: P_(rr(2.5, 18, 19, 2, 1), SOFT) + P_(rr(11, 3, 2, 16, 1) + 'M13 13.5h4.5V18H16v-3H13Z') + P_(ci(12, 4, 2.4)),
+  // Handles: a node with its two Bézier handles.
+  snapHandles: P_(rr(3, 11.2, 18, 1.6, 0.8), SOFT) + P_(node(12, 12, 5.4) + ci(4, 12, 2.4) + ci(20, 12, 2.4)),
+  // Gradient stops: a gradient bar with stop chips under it.
+  snapStops: P_(rr(2.5, 4, 19, 7, 1.4), SOFT) + P_(pg(5, 13, 8, 17, 2, 17) + pg(12, 13, 15, 17, 9, 17) + pg(19, 13, 22, 17, 16, 17) + rr(2, 17, 6, 4, 0.6) + rr(9, 17, 6, 4, 0.6) + rr(16, 17, 6, 4, 0.6)),
+  // Gradient stop actions: the picked stop (solid) moving one place along the bar (soft).
+  stopLeft: P_(rr(2.5, 4, 19, 6, 1.2), SOFT) + P_(pg(16, 13, 19, 17, 13, 17) + rr(13, 17, 6, 4, 0.6), SOFT) + P_(pg(3, 15.5, 8, 12, 8, 19) + rr(8, 14.6, 4.5, 1.8, 0.9)),
+  stopRight: P_(rr(2.5, 4, 19, 6, 1.2), SOFT) + P_(pg(8, 13, 11, 17, 5, 17) + rr(5, 17, 6, 4, 0.6), SOFT) + P_(pg(21, 15.5, 16, 12, 16, 19) + rr(11.5, 14.6, 4.5, 1.8, 0.9)),
+  // Harmonize: three stops evened out into one smooth ramp.
+  harmonize: P_(rr(2.5, 4, 19, 7, 1.4), SOFT) + P_('M3 19.5c3-5 6-6 9-6s6 1 9-6', SK(2.2)) + P_(ci(3.5, 19, 2.2) + ci(12, 13.6, 2.2) + ci(20.5, 7.6, 2.2)),
+  // A kept measurement (dimension line with end ticks), for the Layers panel and the tool.
+  measureLine: P_(rr(3.5, 11.1, 17, 1.8, 0.9), SOFT) + P_(rr(2.5, 6, 2, 12, 1) + rr(19.5, 6, 2, 12, 1) + pg(5, 12, 8.5, 9, 8.5, 15) + pg(19, 12, 15.5, 9, 15.5, 15)),
+  // Notifications.
+  bell: P_('M12 2.5a6.5 6.5 0 0 0-6.5 6.5v4.4L3.5 17h17l-2-3.6V9A6.5 6.5 0 0 0 12 2.5Z', SOFT) + P_('M9.2 18.5h5.6a2.8 2.8 0 0 1-5.6 0Z' + ci(12, 2.6, 1.4)),
+  folderOpen: P_('M2.5 6a1.8 1.8 0 0 1 1.8-1.8h5.5l2.1 2.6h7.8a1.8 1.8 0 0 1 1.8 1.8v1.6H2.5Z', SOFT) + P_('M2.5 18.4 5 10.6a1.6 1.6 0 0 1 1.5-1.1h15a1 1 0 0 1 1 1.3l-2.6 8a1.6 1.6 0 0 1-1.5 1.1H3.6a1.1 1.1 0 0 1-1.1-1.5Z'),
 
   // ───── interface ─────
   eye: P_('M12 4.5c-6.2 0-10.5 7.5-10.5 7.5S5.8 19.5 12 19.5 22.5 12 22.5 12 18.2 4.5 12 4.5Z' + ci(12, 12, 4.4), EO) + P_(ci(12, 12, 2.3)),

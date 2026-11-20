@@ -359,6 +359,9 @@ input[type=range].color-range::-webkit-slider-thumb { width: 12px; height: 12px;
 .caret.open svg { transform: rotate(90deg); }
 .ly-icon { width: 20px; height: 20px; flex: none; display: grid; place-items: center; margin: 0 5px 0 1px; }
 .ly-thumb { width: var(--ly-thumb); height: var(--ly-thumb); flex: none; margin: 0 6px 0 2px; border: 1px solid var(--line); border-radius: 2px; background: center / contain no-repeat; }
+.ly-measure-ic { color: var(--measure, #ff8a1f); display: inline-flex; align-items: center; justify-content: center; }
+.layer-row.ly-measure .ly-thumb { background: none; box-shadow: none; }
+.ly-measure-len { font-style: normal; margin-left: 6px; font-size: 11px; color: var(--muted); }
 .layer-row .name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .layer-row .rename { flex: 1; min-width: 0; height: 20px; margin-right: 4px; }
 .ly-col { width: 22px; height: 100%; flex: none; display: grid; place-items: center; color: var(--muted); }
@@ -477,6 +480,33 @@ button.ly-tag:hover { width: calc(var(--ly-tagw) + 2px); margin-left: 2px; }
 .toast { position: fixed; left: 50%; bottom: 36px; z-index: 200; transform: translate(-50%, 10px); padding: 7px 12px; border-radius: 3px; background: var(--panel-2); color: var(--text-hi); border: 1px solid var(--line); box-shadow: 0 8px 24px var(--shadow); opacity: 0; pointer-events: none; transition: opacity .15s, transform .15s; max-width: 80vw; white-space: pre-wrap; }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 .toast.error { border-color: var(--danger); }
+/* Timed notifications (ui/notify.ts): cards bottom right; the left strip drains with the time left. */
+.vf-notes { position: fixed; right: 14px; bottom: calc(var(--sb-h, 25px) + 12px); z-index: 960; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; pointer-events: none; max-width: min(420px, calc(100vw - 28px)); }
+.vf-note { --nc: var(--accent); position: relative; display: grid; grid-template-columns: 6px 22px minmax(0, 1fr) auto auto; align-items: start; gap: 0 8px; min-width: 240px; padding: 9px 6px 9px 0; background: var(--panel-2); color: var(--text-hi); border: 1px solid var(--line); border-radius: calc(var(--r, 3px) + 3px); box-shadow: 0 10px 28px var(--shadow); pointer-events: auto; overflow: hidden; transition: opacity .2s, transform .2s; animation: vf-note-in .2s ease-out; }
+.vf-note.ok { --nc: var(--ok); } .vf-note.error { --nc: var(--danger); }
+.vf-note.out { opacity: 0; transform: translateX(16px); }
+@keyframes vf-note-in { from { opacity: 0; transform: translateX(16px); } }
+.vf-note-rail { grid-row: 1 / span 2; align-self: stretch; margin: -9px 0; position: relative; background: color-mix(in srgb, var(--nc) 18%, transparent); }
+.vf-note-time { position: absolute; inset: 0; background: var(--nc); transform-origin: bottom; }
+.vf-note.hold .vf-note-time { background: repeating-linear-gradient(180deg, var(--nc) 0 5px, transparent 5px 8px); opacity: .7; }
+.vf-note.pinned .vf-note-time { transform: scaleY(1) !important; opacity: .45; }
+.vf-note-ic { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%; background: color-mix(in srgb, var(--nc) 22%, transparent); color: var(--nc); }
+.vf-note-body { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding-top: 2px; line-height: 1.35; }
+.vf-note-title { font-weight: 600; }
+.vf-note-msg { white-space: pre-wrap; overflow-wrap: anywhere; }
+.vf-note-acts { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
+.vf-note-act { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border: 1px solid var(--line); border-radius: var(--r, 3px); background: var(--field); color: var(--text-hi); font: inherit; font-size: 11px; cursor: pointer; }
+.vf-note-act:hover { border-color: var(--nc); background: color-mix(in srgb, var(--nc) 20%, var(--field)); }
+.vf-note-n { align-self: center; font-size: 11px; font-weight: 700; color: var(--nc); background: var(--glow); border-radius: 9px; padding: 0 6px; line-height: 17px; }
+.vf-note-n.bump { animation: vf-note-bump .3s; }
+@keyframes vf-note-bump { 40% { transform: scale(1.35); } }
+.vf-note-btns { display: flex; gap: 1px; }
+.vf-note-b { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: var(--r, 3px); background: none; color: var(--muted); opacity: .5; cursor: pointer; }
+.vf-note:hover .vf-note-b { opacity: 1; } .vf-note-b:hover { background: var(--glow); color: var(--text-hi); }
+.vf-note.pinned .vf-note-pin { opacity: 1; color: var(--nc); }
+.vf-note.hold, .vf-note.pinned { padding-bottom: 16px; }
+.vf-note.hold::after { content: 'Paused'; position: absolute; right: 10px; bottom: 3px; font-size: 9px; letter-spacing: .04em; text-transform: uppercase; color: var(--nc); opacity: .85; }
+.vf-note.pinned::after { content: 'Pinned'; position: absolute; right: 10px; bottom: 3px; font-size: 9px; letter-spacing: .04em; text-transform: uppercase; color: var(--nc); opacity: .85; }
 .prow input.num, .prow input[type=text] { width: 100%; min-width: 0; }
 .desk-btn { display: flex; align-items: center; gap: 5px; height: 18px; padding: 0 6px; border-radius: var(--r); color: var(--muted); }
 .desk-btn:hover { background: var(--hover); color: var(--text-hi); }

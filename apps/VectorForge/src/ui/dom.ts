@@ -1,4 +1,5 @@
 import { mathInput } from './mathfield';
+import { notify } from './notify';
 type Child = Node | string | number | null | undefined | false;
 type Attrs = Record<string, unknown> & { class?: string; style?: string | Partial<CSSStyleDeclaration> };
 
@@ -27,12 +28,10 @@ export function svgIcon(path: string, size = 16): SVGSVGElement {
 
 export function clear(el: Element) { while (el.firstChild) el.firstChild.remove(); }
 
-let toastTimer = 0;
-export function toast(msg: string, kind: 'info' | 'error' = 'info') {
-  let el = document.getElementById('vf-toast');
-  if (!el) { el = h('div', { id: 'vf-toast', class: 'toast' }); document.body.append(el); }
-  el.textContent = msg;
-  el.className = `toast show ${kind}`;
-  clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => el!.classList.remove('show'), 2600);
+/**
+ * A timed notification (see notify.ts): pin, close, pause on hover, counts repeats, optional buttons such as
+ * Open folder. Its time is kept between Preferences › Interface › Notifications' shortest and longest.
+ */
+export function toast(msg: string, kind: 'info' | 'error' | 'ok' = 'info', o?: import('./notify').NotifyOpts) {
+  notify(msg, kind, o);
 }

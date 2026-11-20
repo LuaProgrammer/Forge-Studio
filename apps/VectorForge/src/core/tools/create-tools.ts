@@ -67,9 +67,11 @@ export class PenTool implements Tool {
     return { x: a.x + Math.cos(ang) * len, y: a.y + Math.sin(ang) * len };
   }
 
+  /** The node the next one leaves from (world), for the construction guides. */
+  private lastWorld(): Vec | null { const n = this.node(); if (!n) return null; const sp = n.d[0]; return apply(this.ed.store.worldMatrix(n.id), sp.nodes[sp.nodes.length - 1]); }
   down(e: PointerInfo) {
     const ed = this.ed, s = ed.store;
-    let w = this.constrain(ed.snapper.snapPoint(e.world, ed.viewport.zoom, e.alt).p, e);
+    let w = this.constrain(ed.snapper.snapDrag(e.world, ed.viewport.zoom, { bypass: e.alt, what: 'point', from: e.shift || e.ctrl ? null : this.lastWorld() }).p, e);
     const n = this.node();
     if (!n) {
       ed.snapper.prepare([], ed.viewport.visibleWorld());
@@ -107,7 +109,7 @@ export class PenTool implements Tool {
 
   move(e: PointerInfo, dragging: boolean) {
     const ed = this.ed, n = this.node();
-    let w = this.constrain(ed.snapper.snapPoint(e.world, ed.viewport.zoom, e.alt || dragging).p, e);
+    let w = this.constrain(ed.snapper.snapDrag(e.world, ed.viewport.zoom, { bypass: e.alt || dragging, what: 'point', from: e.shift || e.ctrl ? null : this.lastWorld() }).p, e);
     const f = this.firstNode();
     const near = !dragging && !!f && Math.hypot(ed.viewport.toScreen(f).x - e.screen.x, ed.viewport.toScreen(f).y - e.screen.y) <= 10;
     if (near && f) { w = f; ed.snapper.hint = { p: f, text: 'Click to close the path' }; }
@@ -219,7 +221,7 @@ export class ShapeTool implements Tool {
   move(e: PointerInfo, dragging: boolean) {
     const ed = this.ed, s = ed.store;
     if (!dragging || !this.start) return;
-    const sp = ed.snapper.snapPoint(e.world, ed.viewport.zoom, e.alt);
+    const sp = ed.snapper.snapDrag(e.world, ed.viewport.zoom, { bypass: e.alt, what: 'point', from: this.start });
     ed.overlay.lines = sp.lines;
     let p = sp.p;
     const a = this.start;
