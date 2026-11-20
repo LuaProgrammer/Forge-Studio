@@ -363,7 +363,8 @@ export function paintOverflow(s: Store, roots: string[], local = false): number 
     if (n.style.stroke.type !== 'none' && n.style.strokeWidth > 0) {
       const join = n.style.lineJoin === 'miter' ? Math.min(n.style.miterLimit, 4) : 1;
       const al = n.style.strokeAlign === 'outside' ? 2 : n.style.strokeAlign === 'inside' ? 0 : 1;
-      p = Math.max(p, (n.style.strokeWidth / 2) * al * join * k);
+      const wmax = n.style.widthProfile?.length ? Math.max(1, ...n.style.widthProfile.map((q) => q.w)) : 1;
+      p = Math.max(p, (n.style.strokeWidth / 2) * al * join * wmax * k);
       if (n.style.markerStart || n.style.markerMid || n.style.markerEnd) p = Math.max(p, n.style.strokeWidth * (n.style.markerScale ?? 1) * 3.2 * k);
     }
     const bl = Math.max(n.style.blur, n.style.blurY ?? 0);

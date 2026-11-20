@@ -17,6 +17,13 @@ import { TOOL_META } from './toolbox';
 import { TWEAK_MODES } from '../core/tools/ink-tools';
 import type { MeshTool } from '../core/tools/mesh-tool';
 import type { EyedropperTool } from '../core/tools/util-tools';
+import type { WidthTool } from '../core/tools/width-tool';
+import type { BlendTool } from '../core/tools/blend-tool';
+import type { SymmetryTool } from '../core/tools/symmetry-tool';
+import type { SymmetryMode } from '../core/symmetry';
+import { WIDTH_PRESETS } from '../core/geometry/width';
+import { expandBlend, makeBlend, rebuildBlend, releaseBlend } from '../core/blend';
+import { LIQUIFY_NAMES, type LiquifyKind, type LiquifyTool } from '../core/tools/liquify';
 import { pickScreenColor } from './components/screenpicker';
 import { WARP_STYLES, type EnvelopeWarpTool, type WarpStyle } from '../core/tools/envelope-warp';
 import { PREFS, setPrefs } from './prefs';
@@ -358,8 +365,11 @@ export class ControlBar extends Panel {
         this.num('Caps', () => o.calliCaps, (v) => { o.calliCaps = Math.max(0, Math.min(100, v)); }, { min: 0, max: 100, title: 'Round the ends' }),
         this.num('Mass', () => o.calliMass, (v) => { o.calliMass = Math.max(0, Math.min(100, v)); }, { min: 0, max: 100, title: 'The pen lags behind and smooths the line', reset: D.calliMass }),
         this.num('Tremor', () => o.calliTremor, (v) => { o.calliTremor = Math.max(0, Math.min(100, v)); }, { min: 0, max: 100, title: 'A shaky hand' })]);
-      case 'warp': case 'twirl': case 'pucker': case 'bloat': case 'wrinkle': {
-        const t = tool, els: HTMLElement[] = [
+      case 'liquify': {
+        const lt = this.ed.tools.get('liquify') as LiquifyTool | undefined;
+        if (!lt) return [];
+        const t = lt.kind, els: HTMLElement[] = [
+          this.select('Mode', (Object.keys(LIQUIFY_NAMES) as LiquifyKind[]).map((k) => [k, LIQUIFY_NAMES[k]] as [LiquifyKind, string]), () => lt.kind, (v) => { lt.kind = v as LiquifyKind; this.ed.hooks.toolOptionsChanged?.(); this.ed.status(lt.hint); }, false, 112),
           this.num('W', () => Math.round(o.liqWidth), (v) => { o.liqWidth = Math.max(2, v); }, { min: 2, title: 'Brush width (document units; Alt+drag on the canvas, [ / ])', reset: D.liqWidth, width: 74 }),
           this.num('H', () => Math.round(o.liqHeight), (v) => { o.liqHeight = Math.max(2, v); }, { min: 2, title: 'Brush height', reset: D.liqHeight, width: 74 }),
           this.num('Angle', () => o.liqAngle, (v) => { o.liqAngle = deg360(v); }, { suffix: '°', title: 'Brush angle', width: 82 }),
@@ -386,6 +396,39 @@ export class ControlBar extends Panel {
           ...(pc ? [this.color(colorHost('Mesh point', () => mt.pointColor() ?? pc, (c, a, f) => mt.setPointColor(c, a, f), { ed: this.ed }), { cls: 'cb-ci' })] : []),
           h('button', { class: 'btn small cb-btn', title: 'Back to a plain fill', onclick: () => mt.release() }, 'Remove mesh'),
         ]);
+      }
+      case 'width': {
+        const wt = this.ed.tools.get('width') as WidthTool | undefined;
+        if (!wt) return [];
+        return wrap([
+          this.select('Profile', Object.entries(WIDTH_PRESETS).map(([k, v]) => [k, v.label] as [string, string]), () => '', (v) => wt.applyPreset(v), false, 150),
+          h('span', { class: 'cb-hint' }, 'Drag on a stroke to add a width point · drag its handles · Alt: slide · Delete: remove'),
+        ]);
+      }
+      case 'blend': {
+        const bt = this.ed.tools.get('blend') as BlendTool | undefined;
+        if (!bt) return [];
+        const g = bt.selectedBlend(), s = this.ed.store;
+        return wrap([
+          this.num('Steps', () => g?.blend?.steps ?? bt.steps, (v, f) => { bt.setSteps(v); if (f) bt.commitSteps(); }, { min: 1, max: 256, step: 1, decimals: 0, title: 'Shapes between the two ends', width: 84 }),
+          g ? h('button', { class: 'btn small cb-btn', title: 'Rebuild the steps from the ends (after editing them)', onclick: () => { rebuildBlend(s, g.id); s.emit('change'); s.commit('Update blend'); } }, 'Update') : null,
+          g ? h('button', { class: 'btn small cb-btn', title: 'Keep only the two ends', onclick: () => { releaseBlend(s, g.id); s.commit('Release blend'); } }, 'Release') : null,
+          g ? h('button', { class: 'btn small cb-btn', title: 'Make the steps ordinary paths (no longer a blend)', onclick: () => { expandBlend(s, g.id); s.commit('Expand blend'); this.ed.hooks.toolOptionsChanged?.(); } }, 'Expand') : null,
+          s.selection.length === 2 && !g ? h('button', { class: 'btn small primary cb-btn', title: 'Blend the two selected objects', onclick: () => { if (makeBlend(s, bt.steps)) s.commit('Blend'); this.ed.hooks.toolOptionsChanged?.(); } }, 'Blend selection') : null,
+          h('span', { class: 'cb-hint' }, bt.first ? 'Now click the second object' : 'Click one object, then another'),
+        ].filter((x): x is HTMLElement => !!x));
+      }
+      case 'symmetry': {
+        const st = this.ed.tools.get('symmetry') as SymmetryTool | undefined, sym = this.ed.symmetry;
+        const redraw = () => { this.ed.requestRender(); this.ed.hooks.toolOptionsChanged?.(); };
+        return wrap([
+          this.select('Symmetry', [['off', 'Off'], ['vertical', 'Mirror left–right'], ['horizontal', 'Mirror top–bottom'], ['both', 'Mirror both ways'], ['radial', 'Radial']], () => sym.mode, (v) => { sym.mode = v as SymmetryMode; redraw(); }, false, 160),
+          sym.mode === 'radial' ? this.num('Copies', () => sym.count, (v) => { sym.count = Math.max(2, Math.min(64, Math.round(v))); redraw(); }, { min: 2, max: 64, step: 1, decimals: 0, width: 88 }) : null,
+          sym.mode === 'radial' ? this.check('Kaleidoscope', () => sym.kaleido, (v) => { sym.kaleido = v; redraw(); }, 'Each wedge mirrored too') : null,
+          sym.mode !== 'off' ? this.num('Angle', () => sym.angle, (v) => { sym.angle = v; redraw(); }, { suffix: '°', min: -360, max: 360, title: 'The mirror line\'s turn', width: 82 }) : null,
+          sym.mode !== 'off' ? h('button', { class: 'btn small cb-btn', title: 'Put the center back in the middle of the page', onclick: () => st?.center() }, 'Page center') : null,
+          h('span', { class: 'cb-hint' }, sym.mode === 'off' ? 'Pick a symmetry, then draw with any drawing tool' : 'Click: the center · drag: turn the line · then draw'),
+        ].filter((x): x is HTMLElement => !!x));
       }
       case 'eyedropper': {
         const et = this.ed.tools.get('eyedropper') as EyedropperTool | undefined;

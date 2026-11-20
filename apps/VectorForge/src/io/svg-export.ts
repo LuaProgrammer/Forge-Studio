@@ -11,6 +11,7 @@ import { imagePlacement, meshCanvas, paintColor, paintOpacity, processedImage } 
 import { patternCell, patternOrigin } from '../core/paint/patterns';
 import { localBounds } from '../core/geometry/compute';
 import { textPathLayout } from '../core/geometry/textpath';
+import { widthOutline } from '../core/geometry/width';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const n6 = (v: number) => String(Math.round(v * 1e4) / 1e4);
@@ -131,6 +132,18 @@ class Writer {
         const strokeOnly = this.style({ ...n.style, fill: { type: 'none' }, strokeWidth: n.style.strokeWidth * 2, opacity: 1, blur: 0 }, true);
         return `<g ${common}${t}${n.style.opacity < 1 ? ` opacity="${n6(n.style.opacity)}"` : ''} data-vf-stroke="${al}"><path d="${d}" ${fillOnly}/><path d="${d}" ${strokeOnly} ${al === 'inside' ? 'clip-path' : 'mask'}="url(#${cid})"/></g>`;
       }
+    }
+    // Variable width (Width tool): the fill, then the stroke's outline filled with the stroke's paint (SVG has no
+    // variable-width strokes); the profile rides along for VectorForge.
+    if (n.style.widthProfile?.length && n.style.stroke.type !== 'none' && n.style.strokeWidth > 0 && ['rect', 'ellipse', 'star', 'path', 'offset', 'boolean'].includes(n.type)) {
+      const g = nodeGeometry(this.store, id) ?? [];
+      const out = widthOutline(g, n.style.strokeWidth, n.style.widthProfile, 0.1);
+      const od = out.map((r) => `M${r.map((q) => `${n6(q.x)} ${n6(q.y)}`).join('L')}Z`).join('');
+      const fillOnly = this.style({ ...n.style, stroke: { type: 'none' }, opacity: 1 }, true);
+      const band = this.style({ ...n.style, fill: n.style.stroke, stroke: { type: 'none' }, opacity: 1, blur: 0 }, true, true);
+      const parts = [`<path d="${pathToSVG(g)}" ${fillOnly}/>`, `<path d="${od}" ${band}/>`];
+      if (n.style.paintOrder === 'stroke') parts.reverse();
+      return `<g ${common}${t}${n.style.opacity < 1 ? ` opacity="${n6(n.style.opacity)}"` : ''} data-vf-width="${esc(JSON.stringify(n.style.widthProfile))}">${parts.join('')}</g>`;
     }
     // Path effects: the result, as a plain path.
     if (n.effects?.some((e) => e.on) && (n.type === 'rect' || n.type === 'ellipse' || n.type === 'star' || n.type === 'path' || n.type === 'offset' || n.type === 'boolean')) return `<path ${common}${t} data-vf-effects="${n.effects.filter((e) => e.on).map((e) => e.kind).join(' ')}" d="${pathToSVG(nodeGeometry(this.store, id) ?? [])}" ${this.style(n.style, true)}/>`;

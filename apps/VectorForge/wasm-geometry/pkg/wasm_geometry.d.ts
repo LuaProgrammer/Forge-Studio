@@ -19,6 +19,34 @@ export function boolean_op(op: number, a: Float64Array | number[], a_rule: numbe
 export function engine_version(): string;
 
 /**
+ * Points `[x, y, …]` → anchors `[n, x, y, ix, iy, ox, oy, smooth, …]`.
+ */
+export function fit_ring(pts: Float64Array | number[], closed: boolean, error: number, corner_deg: number): Float64Array;
+
+/**
+ * Color Halftone dots from RGBA pixels: `mode` 0 CMYK / 1 RGB / 2 mono; `angles` per channel in degrees; `radius`
+ * the largest dot (px). Output `[channel, cx, cy, ink, …]` (ink 0…1); the app draws them in its dot shape.
+ * Only the color sets the ink (a half-transparent pixel counts fully); no color at all, no dot.
+ */
+export function halftone_dots(rgba: Uint8Array | number[], w: number, h: number, mode: number, radius: number, angles: Float64Array | number[]): Float32Array;
+
+/**
+ * The coverage as a hard-edged mask, in place: any alpha → fully on.
+ */
+export function hard_mask(rgba: Uint8Array): void;
+
+/**
+ * Trace Bitmap: the "on" pixels (mask value 1) outlined along pixel edges as closed rings (holes the other way).
+ */
+export function mask_rings(mask: Uint8Array | number[], w: number, h: number): Float64Array;
+
+/**
+ * Mesh gradient pixels: `pts` `[x, y, …]` in 0…1 of the box ((rows+1) × (cols+1) points, row by row), `colors`
+ * `[r, g, b, a, …]` (0…255, a 0…1) per point. W × H RGBA.
+ */
+export function mesh_raster(pts: Float64Array | number[], colors: Float64Array | number[], rows: number, cols: number, w: number, h: number): Uint8Array;
+
+/**
  * Resolve a ring soup under a fill rule into clean exteriors + holes.
  */
 export function normalize(a: Float64Array | number[], rule: number): Float64Array;
@@ -26,9 +54,34 @@ export function normalize(a: Float64Array | number[], rule: number): Float64Arra
 export function offset_rings(a: Float64Array | number[], rule: number, distance: number, segments: number): Float64Array;
 
 /**
+ * Sprite sheet packing: sizes `[w, h, …]`, a sheet at most `max_w` wide, `pad` around each. Skyline bottom-left,
+ * tallest first. Output `[sheet_w, sheet_h, x, y, …]` (positions in the input order).
+ */
+export function pack_rects(sizes: Float64Array | number[], max_w: number, pad: number): Float64Array;
+
+/**
+ * Every region the shapes make where they overlap: input `[count, ringset, ringset, …]` (each in the ring-set
+ * format, bottom shape first); output `[count, top, ringset, …]` — one connected piece per entry, `top` = the topmost
+ * shape covering it. Slivers under `min_area` are dropped.
+ */
+export function planar_regions(buf: Float64Array | number[], min_area: number): Float64Array;
+
+/**
  * Simplify a closed ring (flat `[x, y, …]`). Splits at the vertex farthest from vertex 0.
  */
 export function simplify_ring(ring: Float64Array | number[], tolerance: number): Float64Array;
+
+/**
+ * The area a stroke of `width` paints along polylines: `join` 0 miter / 1 round / 2 bevel (miter past
+ * `miter_limit`, measured like SVG, becomes bevel), `cap` 0 butt / 1 round / 2 square. A non-zero-cleaned ring set.
+ */
+export function stroke_polylines(buf: Float64Array | number[], width: number, join: number, cap: number, miter_limit: number): Float64Array;
+
+/**
+ * A variable-width stroke (the Width tool): polyline `[x, y, …]` with a half width per point. Each segment is a
+ * trapezoid, each inner point a round join of its own width; all unioned (non-zero).
+ */
+export function width_outline(pts: Float64Array | number[], closed: boolean, half: Float64Array | number[]): Float64Array;
 
 export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
 
@@ -37,9 +90,18 @@ export interface InitOutput {
     readonly alpha_bleed: (a: number, b: number, c: any, d: number, e: number) => void;
     readonly boolean_op: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number];
     readonly engine_version: () => [number, number];
+    readonly fit_ring: (a: number, b: number, c: number, d: number, e: number) => [number, number];
+    readonly halftone_dots: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number];
+    readonly hard_mask: (a: number, b: number, c: any) => void;
+    readonly mask_rings: (a: number, b: number, c: number, d: number) => [number, number];
+    readonly mesh_raster: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number];
     readonly normalize: (a: number, b: number, c: number) => [number, number];
     readonly offset_rings: (a: number, b: number, c: number, d: number, e: number) => [number, number];
+    readonly pack_rects: (a: number, b: number, c: number, d: number) => [number, number];
+    readonly planar_regions: (a: number, b: number, c: number) => [number, number];
     readonly simplify_ring: (a: number, b: number, c: number) => [number, number];
+    readonly stroke_polylines: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
+    readonly width_outline: (a: number, b: number, c: number, d: number, e: number) => [number, number];
     readonly __wbindgen_externrefs: WebAssembly.Table;
     readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __wbindgen_free: (a: number, b: number, c: number) => void;

@@ -100,6 +100,9 @@ export const TRACE_DEFAULTS: TraceOptions = { mode: 'brightness', threshold: 0.4
 
 /** Outlines of the "on" pixels of a mask as closed rings along pixel edges (holes run the other way). */
 export function maskRings(mask: Uint8Array, w: number, h: number): Vec[][] {
+  // The Rust engine's `mask_rings` walks the same edges (much faster on big pictures).
+  const e = engine();
+  if (e.maskRings) return e.maskRings(mask, w, h);
   const on = (x: number, y: number) => x >= 0 && y >= 0 && x < w && y < h && mask[y * w + x] === 1;
   // Directed boundary edges with the inside on the right; key = start vertex.
   const next = new Map<number, number[]>();

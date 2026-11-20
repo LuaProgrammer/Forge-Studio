@@ -57,6 +57,20 @@ export class ShapeBuilderTool implements Tool {
     this.stroke = 0;
     if (ids.length < 1) { this.ed.status('Shape Builder: select overlapping shapes first'); return; }
     const e = engine();
+    // The Rust engine finds every region in one go (wasm-geometry `planar_regions`).
+    if (e.planarRegions) {
+      const shapes: RingSet[] = [];
+      for (const id of ids) {
+        const S = regionOf(s, id, s.parentWorld(id));
+        if (!S.length) continue;
+        this.sources.push({ id, style: JSON.parse(JSON.stringify(s.get(id)!.style)) });
+        shapes.push(S);
+      }
+      this.frags = e.planarRegions(shapes, 0.05).map((f) => ({ rings: f.rings, top: f.top, state: 0 }));
+      this.ed.status(`Shape Builder: ${this.frags.length} regions · click/drag to merge · Alt to remove · Enter to apply`);
+      this.ed.requestRender();
+      return;
+    }
     let all: RingSet = [];
     ids.forEach((id, si) => {
       const S = regionOf(s, id, s.parentWorld(id));

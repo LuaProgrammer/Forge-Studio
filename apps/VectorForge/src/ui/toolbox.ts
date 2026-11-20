@@ -50,11 +50,10 @@ export const TOOL_META: Record<ToolId, ToolMeta> = {
   hand: { id: 'hand', name: 'Hand', icon: 'hand' },
   mesh: { id: 'mesh', name: 'Mesh', icon: 'mesh' },
   envelope: { id: 'envelope', name: 'Envelope Warp', icon: 'envelope' },
-  warp: { id: 'warp', name: 'Warp', icon: 'warp' },
-  twirl: { id: 'twirl', name: 'Twirl', icon: 'twirl' },
-  pucker: { id: 'pucker', name: 'Pucker', icon: 'pucker' },
-  bloat: { id: 'bloat', name: 'Bloat', icon: 'bloat' },
-  wrinkle: { id: 'wrinkle', name: 'Wrinkle', icon: 'wrinkle' },
+  liquify: { id: 'liquify', name: 'Liquify', icon: 'warp' },
+  width: { id: 'width', name: 'Width', icon: 'width' },
+  blend: { id: 'blend', name: 'Blend', icon: 'blend' },
+  symmetry: { id: 'symmetry', name: 'Symmetry', icon: 'symmetry' },
   pathEraser: { id: 'pathEraser', name: 'Path Eraser', icon: 'pathEraser' },
   zoom: { id: 'zoom', name: 'Zoom', icon: 'zoomT' },
   artboard: { id: 'artboard', name: 'Artboard', icon: 'artboard' },
@@ -65,8 +64,8 @@ export const TOOL_GROUPS: ToolId[][] = [
   ['select'], ['direct', 'lasso'],
   ['pen', 'curvature'], ['pencil', 'calligraphy'],
   ['line', 'arc', 'spiral'], ['rect', 'roundrect', 'ellipse', 'polygon', 'star'], ['text'],
-  ['eraser', 'pathEraser', 'scissors', 'knife'], ['warp', 'twirl', 'pucker', 'bloat', 'wrinkle'], ['envelope'],
-  ['tweak', 'spray'], ['builder'], ['gradient', 'mesh', 'bucket'], ['eyedropper', 'measure'], ['artboard'], ['hand', 'zoom'],
+  ['eraser', 'pathEraser', 'scissors', 'knife'], ['width'], ['liquify', 'envelope'],
+  ['tweak', 'spray'], ['builder'], ['blend', 'symmetry'], ['gradient', 'mesh', 'bucket'], ['eyedropper', 'measure'], ['artboard'], ['hand', 'zoom'],
 ];
 
 /** Collapsed, Expanded, Extended. */

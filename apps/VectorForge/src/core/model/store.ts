@@ -311,7 +311,17 @@ export class Store {
   /** Debug: compare every commit's fast freeze against a full one (set localStorage `vf.checkHistory` = 1). */
   static checkHistory = typeof localStorage !== 'undefined' && localStorage.getItem('vf.checkHistory') === '1';
   private verifyTimer = 0;
+  /**
+   * Runs at the start of every commit, before the state is taken (Symmetry adds its mirrored copies of what was just
+   * drawn here, so they are part of the same undo step). `isNew(id)`: the node didn't exist at the last commit.
+   */
+  beforeCommit: ((label: string, isNew: (id: string) => boolean) => void) | null = null;
+  private inBeforeCommit = false;
   commit(label: string) {
+    if (this.beforeCommit && !this.inBeforeCommit) {
+      this.inBeforeCommit = true;
+      try { this.beforeCommit(label, (id) => !this.baseline.nodes.has(id)); } finally { this.inBeforeCommit = false; }
+    }
     const now = this.freeze(this.baseline);
     if (Store.checkHistory) {
       const full = this.freeze(this.baseline, true);

@@ -93,19 +93,22 @@ More Inkscape habits: **right-click** the canvas for Inkscape's object menu (Cut
 
 | Group | Tools |
 |---|---|
-| Selection | **Selection**, all-in-one like Inkscape's: drag to move, scale from the handles (Shift keeps proportions, Ctrl scales from the center). **Click a selected object again** for rotate/skew handles (corners rotate, sides skew, Shift snaps to 15°; click again to go back). A single click on empty space keeps the selection and its handles; **double-click empty space to let go** (Esc too), and drag on empty space for a rubber band. In both modes you can also rotate by hovering just outside a corner (Illustrator). Drag the pivot crosshair, which snaps to corners, centers and guides. Live Corner widgets appear on rectangles and stars. |
+| Selection | **Selection**, all-in-one like Inkscape's: drag to move, scale from the handles (Shift keeps proportions, Ctrl scales from the center). **Click a selected object** — alone or one of several — for rotate/skew handles and the **whole selection stays** (corners rotate, sides skew; click again to go back), like Inkscape. **Skewing**: only the dragged side moves (the opposite side stays put); **Shift** skews both sides together around the middle; **Ctrl** snaps to 15°. A **single click on empty space lets go** of the selection (Esc too); drag on empty space for a rubber band. In both modes you can also rotate by hovering just outside a corner (Illustrator). Drag the pivot crosshair, which snaps to corners, centers and guides. Live Corner widgets appear on rectangles and stars. |
 | Direct selection | **Node** (drag anchors and handles, marquee select, Ctrl+click toggles cusp/smooth, double-click a segment to add a node, Inkscape node keys: `Shift+C` `S` `Y` `A` `L` `U` `J` `B`, `Ins`, `Del`; dragging a handle with Shift keeps its direction, Ctrl snaps it to 15°, Alt moves it alone and makes the node a cusp; **drag a segment to bend it**: the point you grab follows the pointer and the ends stay, a straight line becomes a curve). With **two or more nodes selected, Inkscape's transform handles** go around them: drag a side or corner to scale the nodes (inward pulls them toward each other, past the other side mirrors them; Shift scales from the middle, Ctrl keeps proportions), click a selected node to switch to rotate handles (Ctrl: 15° steps). A single click on empty space only lets go of the nodes, so you can click and rubber-band again right away; **double-click empty space to go back to the Selection tool** with the path still selected. The Gradient tool works the same way. On an **ellipse** it shows Inkscape's two arc diamonds: drag one with the pointer inside the ellipse for a chord (half circle), outside for a slice (pac-man); start = end makes it whole again. Properties has Start / End / Slice · Arc · Chord. · **Lasso** |
 | Pen | **Pen** · **Curvature** (click points and the curve flows through them, Alt+click for corners). Nodes are added, removed and converted with the Node tool. |
 | Drawing | **Pencil** (freehand with smoothness, fitted to clean Béziers, closes when the ends meet) · **Line** · **Arc** · **Spiral** |
 | Shapes | **Rectangle** · **Rounded Rectangle** · **Ellipse** · **Polygon** · **Star**. Polygon and star are *live shapes*: ↑/↓ while dragging changes the sides or points, and the count, radius, inner ratio and corners stay editable. A plain click opens an exact-size dialog. |
 | Type | **Type**: click to type, multi-line, with font, weight, size, tracking, leading and alignment in Properties. |
-| Liquify | **Warp** (push outlines along with the brush) · **Twirl** (twist them; a minus rate turns the other way) · **Pucker** (pull in) · **Bloat** (push out) · **Wrinkle** (random small waves, horizontal and/or vertical). Brush over objects: the selection, or anything under the brush when nothing is selected. Twirl, Pucker and Bloat keep working while you hold still. Brush width, height, angle, intensity, detail and simplify are in the control bar; **Alt+drag** sizes the brush, `[` `]` too. Ported from VectorCraft's liquify kernel. |
+| Liquify | **One Liquify tool** (`Shift+R` in Illustrator keys) with its **mode** in the control bar: **Warp** (push outlines along with the brush) · **Twirl** (twist them; a minus rate turns the other way) · **Pucker** (pull in) · **Bloat** (push out) · **Wrinkle** (random small waves, horizontal and/or vertical). Brush over objects: the selection, or anything under the brush when nothing is selected. Twirl, Pucker and Bloat keep working while you hold still. Brush width, height, angle, intensity, detail and simplify are in the control bar; **Alt+drag** sizes the brush, `[` `]` too. Ported from VectorCraft's liquify kernel. |
 | Envelope Warp | **Envelope Warp** (Photoshop's Warp / Illustrator's Envelope › Make with Warp): select objects and a 4 × 4 warp grid covers them. Drag its corners (handles follow; Alt moves a corner alone), edge handles or inner points, or **drag anywhere inside the grid** to pull the surface. The control bar has warp **styles** (Arc, Arc Lower/Upper, Bulge, Flag, Wave, Rise, Squeeze, Inflate) with **Bend** and **Horizontal/Vertical**, plus Reset / Apply / Cancel. The artwork updates live; **Enter** applies, **Esc** (or Ctrl+Z) cancels; switching tool or selection applies. Text, images and clones need converting to paths first. |
 | Cutting | **Eraser** (`[` `]` change its size) · **Path Eraser** (drag along selected paths to take parts of them away; what is left stays exact curves) · **Scissors** (cut a path at a point) · **Knife** (slice shapes in two) |
-| Builders | **Shape Builder** (drag across regions to merge them, Alt to delete) |
+| Width | **Width** (Illustrator's `Shift+W`): drag on a stroke to add a width point and pull its width out (or in); drag a point's handles to change it, **Alt+drag** its middle to slide it along, click + Delete removes it. Profiles in the control bar: **Uniform, Taper both ends, Taper start, Taper end, Bulge, Pinch, Brush**. The widths ease smoothly between points and are kept on the style (copy / paste, eyedropper); SVG export writes the outline as a filled path. |
+| Builders | **Shape Builder** (drag across regions to merge them, Alt to delete) · **Blend** (Illustrator's `W`; click one object, then another: the shapes in between appear — outline, color, gradient, stroke width and opacity each a step of the way; same-structure shapes move node by node so curves stay curves, others are walked at even steps and fitted back to curves). With a blend selected, the control bar sets its **Steps** (rebuilt at once), **Update**s it after editing its ends, **Release**s it (only the ends stay) or **Expand**s it (plain paths). Also **Object › Blend › Make / Release / Expand** (`Ctrl+Alt+B`). · **Symmetry**: pick *Mirror left–right*, *top–bottom*, *both ways* or *Radial* (copies count, **Kaleidoscope**) in the control bar, click for the center and drag to turn the line; then draw with any drawing tool and the copies appear. They are **clones** of what you draw, so editing it changes them too, and they follow it when it moves; the dashed symmetry lines stay on the canvas while symmetry is on. |
 | Inkscape | **Tweak** (`W`; brush over the selection to move, attract/repel, scale, rotate, push, shrink/grow, roughen, paint or jitter colors; Shift reverses) · **Spray** (`A`; sprays copies, clones or one merged path of the selection, with rotation/scale variation and scatter) · **Calligraphy** (`C`, with Pencil; a nib with width, thinning, angle, fixation, caps, mass and tremor, leaving a filled shape) · **Paint Bucket** (`U`, with Gradient; click inside an area enclosed by shapes to fill it, with threshold, grow/shrink and close gaps; the fill goes behind the outlines). Settings for all four are in the control bar; `[` `]` change the brush width. |
 | Paint | **Gradient** (drag across objects; drag ends and stops on the canvas; double-click the line to add a stop) · **Mesh** (Illustrator's mesh gradient: click inside a filled object for a mesh point, inside a mesh for a new row and column; drag points; picked points take their color from the control bar, any swatch or the Color panel; Alt+click or Delete removes a line; rows and columns in the control bar) · **Eyedropper** (click: the color under the pointer becomes the selection's fill, Shift: stroke, nothing selected: the color for new objects; Ctrl+click an object: copy its whole look; **Pick from screen** in the control bar: any color on any monitor, other apps too) · **Measure** |
 | Navigate | **Hand** · **Zoom** (click, Shift/Alt+click to zoom out, drag a box) |
+
+**Auto-pan** (like SurfacePaint's graph editor): drag an object, a rubber band, a node or a new shape toward the canvas's edges (or a little past them) and the view glides that way, faster the closer you get; the drag goes on under the pointer.
 
 ### Live Corners (Illustrator)
 
@@ -379,22 +382,38 @@ follows VectorCraft's architecture (see `docs/engine.md`):
 * **Per-frame UI:** panels and bars refresh once per frame (`Store.onFrame`), not on every pointer move of a drag.
 * **World matrices and bounds** are cached by identity (parent matrix, transform object, geometry key): no strings.
 
-### Rust / WASM geometry engine
+### Rust: the geometry / pixel engine and the desktop helper
 
-`wasm-geometry/src/lib.rs` exports `boolean_op`, `normalize`, `offset_rings`, `simplify_ring`, `alpha_bleed` and `engine_version`.
-The compiled engine is committed in `wasm-geometry/pkg` and bundled by every build (`npm run build`, `build:single`,
-`exe`), so the status bar's badge says **WASM**; **JS** means the package is missing. Don't run `npm run wasm` where the
-wasm32 target can't be installed: it would replace the committed package. Rebuild it locally with:
+**`wasm-geometry/`** (Rust → WebAssembly) is the app's engine; every function has a JS fallback, used only when the
+module can't load. The compiled package is committed in `wasm-geometry/pkg` and bundled by every build, so the status
+bar's badge says **WASM** (**JS** means it's missing).
 
-Booleans honour true **non-zero** and **even-odd** fill rules through `geo`'s i_overlay backend. The JS fallback approximates
-non-zero by area-sorted union/subtract. Offsetting is an exact round-join Minkowski buffer.
+| Function | Does | Used by |
+|---|---|---|
+| `boolean_op`, `normalize` | booleans with real non-zero / even-odd (`geo` / i_overlay) | Pathfinder, booleans, every region op |
+| `offset_rings` | exact round-join Minkowski offset | Inset / Outset, dynamic and linked offsets |
+| `simplify_ring` | Ramer–Douglas–Peucker | cleanup before fitting |
+| `fit_ring` | points → Bézier anchors (Schneider, corners kept; same algorithm as `fit.ts`) | pencil, calligraphy, booleans, offsets, trace, blends |
+| `stroke_polylines` | stroke area with joins, caps and miter limit (i_overlay's stroker), unioned | Stroke to Path, Outline, inside / outside strokes |
+| `width_outline` | variable-width stroke outline | Width tool (drawing, SVG export) |
+| `planar_regions` | every overlap region of a set of shapes, in one pass | Shape Builder |
+| `mesh_raster` | mesh gradient pixels (Catmull-Rom across the grid) | mesh fills |
+| `halftone_dots`, `hard_mask` | halftone dot positions and inks; hard-edged coverage | Color Halftone |
+| `mask_rings` | pixel-edge outlines of a mask | Trace Bitmap |
+| `pack_rects` | skyline packing, tallest first | Sprite Sheet export |
+| `alpha_bleed` | Pixelfix-style edge bleed | PNG export for Roblox |
 
-```
-rustup target add wasm32-unknown-unknown
-cargo install wasm-pack
-npm run wasm          # → wasm-geometry/pkg, picked up automatically by the next dev/build
-npm run wasm:test     # native unit tests for the crate
-```
+`tests/wasm-engine.test.ts` loads the real module and checks it against the JS fallbacks (same curves, same pixels).
+
+**`native/`** (Rust → `public/native/vf-native.exe`, Windows) is the desktop helper: the screen color / gradient
+picker over every monitor, SVG file registration and handing double-clicked files to the running app (see *Screen
+picker and the desktop app*).
+
+Build both with `npm run wasm` / `npm run native` (`scripts/build_rust.mjs`; `npm run wasm:test` runs the crate's
+unit tests). It uses the rustup targets (`wasm32-unknown-unknown`, `x86_64-pc-windows-gnu` with MinGW) when they are
+installed; where they can't be downloaded it builds the standard library from `rust-src` with
+`RUSTC_BOOTSTRAP=1 -Zbuild-std` (the rust-lang/rust `library/` folder of the same version works as `rust-src`).
+`wasm-bindgen-cli` must match the version in `Cargo.lock`; `wasm-opt` is used when present.
 
 ## Python asset pipeline
 

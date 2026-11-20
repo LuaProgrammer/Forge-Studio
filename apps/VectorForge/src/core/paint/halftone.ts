@@ -25,6 +25,8 @@ export const HALFTONE_DEFAULT: Halftone = { radius: 8, mode: 'mono', angles: [45
 /** Each mode's screen angles by default (Illustrator's channel 1–4 for CMYK). */
 export const HALFTONE_ANGLES: Record<HalftoneMode, number[]> = { cmyk: [108, 162, 90, 45], rgb: [108, 162, 90], mono: [45] };
 
+import { engine } from '../geometry/boolean';
+
 type Ctx2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
 /** Ink of one channel (0–1) at an RGBA pixel, unpremultiplied colors. */
@@ -55,6 +57,32 @@ export function drawHalftone(out: Ctx2D, src: Uint8ClampedArray, w: number, h: n
     }
     return a > 0 ? { r: r / a, g: g / a, b: b / a, a: 1 } : { r: 0, g: 0, b: 0, a: 0 };
   };
+  // Where the dots go and how much ink each gets: the Rust engine's `halftone_dots` when loaded, else the same here.
+  const e = engine();
+  let dots: ArrayLike<number>;
+  const modeCode = mode === 'cmyk' ? 0 : mode === 'rgb' ? 1 : 2;
+  if (e.halftoneDots) dots = e.halftoneDots(src instanceof Uint8Array ? src : new Uint8Array(src.buffer, src.byteOffset, src.byteLength), w, h, modeCode, R, new Float64Array(chans.map((_, i) => ht.angles[i] ?? 45)));
+  else {
+    const out2: number[] = [];
+    const diag = Math.hypot(w, h);
+    chans.forEach((_, ci) => {
+      const ang = ((ht.angles[ci] ?? 45) * Math.PI) / 180, co = Math.cos(ang), si = Math.sin(ang);
+      // Walk the turned grid over the whole picture (its diagonal covers every corner).
+      const n = Math.ceil(diag / cell) + 1;
+      for (let gy = -n; gy <= n; gy++) for (let gx = -n; gx <= n; gx++) {
+        const u = gx * cell, v = gy * cell;
+        const cx = w / 2 + u * co - v * si, cy = h / 2 + u * si + v * co;
+        if (cx < -cell || cy < -cell || cx > w + cell || cy > h + cell) continue;
+        const p = sample(cx, cy);
+        if (p.a <= 0.01) continue;
+        // The color alone sets the ink (not how transparent it is).
+        const ink = inks(p.r, p.g, p.b, mode)[ci];
+        if (ink <= 0.004) continue;
+        out2.push(ci, cx, cy, ink);
+      }
+    });
+    dots = out2;
+  }
   out.save();
   out.setTransform(1, 0, 0, 1, 0, 0);
   out.globalCompositeOperation = 'source-over';
@@ -62,27 +90,18 @@ export function drawHalftone(out: Ctx2D, src: Uint8ClampedArray, w: number, h: n
   else out.clearRect(0, 0, w, h);
   // On paper the inks mix (multiply / add light); without paper they just overlap.
   out.globalCompositeOperation = ht.paper === false ? 'source-over' : mode === 'rgb' ? 'lighter' : 'multiply';
-  const diag = Math.hypot(w, h);
   chans.forEach((color, ci) => {
     const ang = ((ht.angles[ci] ?? 45) * Math.PI) / 180, co = Math.cos(ang), si = Math.sin(ang);
     out.fillStyle = color;
     out.beginPath();
-    // Walk the turned grid over the whole picture (its diagonal covers every corner).
-    const n = Math.ceil(diag / cell) + 1;
-    for (let gy = -n; gy <= n; gy++) for (let gx = -n; gx <= n; gx++) {
-      const u = gx * cell, v = gy * cell;
-      const cx = w / 2 + u * co - v * si, cy = h / 2 + u * si + v * co;
-      if (cx < -cell || cy < -cell || cx > w + cell || cy > h + cell) continue;
-      const p = sample(cx, cy);
-      if (p.a <= 0.01) continue;
-      // The color alone sets the ink (not how transparent it is).
-      const ink = inks(p.r, p.g, p.b, mode)[ci];
-      if (ink <= 0.004) continue;
+    for (let k = 0; k < dots.length; k += 4) {
+      if (dots[k] !== ci) continue;
+      const cx = dots[k + 1], cy = dots[k + 2], ink = dots[k + 3];
       // The dot covers as much of its cell as the ink asks for (area, not radius); past about 78 % the round dots
       // touch and grow on until the cell is covered at 100 %.
       const ink1 = Math.min(1, ink), full = Math.PI / 4;
       const rr = ink1 <= full ? 2 * R * Math.sqrt(ink1 / Math.PI) : R * (1 + (Math.SQRT2 - 1) * ((ink1 - full) / (1 - full)));
-      if (ht.shape === 'square') { out.moveTo(cx + rr * Math.cos(ang + Math.PI / 4), cy + rr * Math.sin(ang + Math.PI / 4)); for (let k = 1; k < 4; k++) out.lineTo(cx + rr * Math.cos(ang + Math.PI / 4 + (k * Math.PI) / 2), cy + rr * Math.sin(ang + Math.PI / 4 + (k * Math.PI) / 2)); out.closePath(); }
+      if (ht.shape === 'square') { out.moveTo(cx + rr * Math.cos(ang + Math.PI / 4), cy + rr * Math.sin(ang + Math.PI / 4)); for (let q = 1; q < 4; q++) out.lineTo(cx + rr * Math.cos(ang + Math.PI / 4 + (q * Math.PI) / 2), cy + rr * Math.sin(ang + Math.PI / 4 + (q * Math.PI) / 2)); out.closePath(); }
       else if (ht.shape === 'line') { const t = Math.min(cell, cell * ink) / 2; out.moveTo(cx - R * co + t * si, cy - R * si - t * co); out.lineTo(cx + R * co + t * si, cy + R * si - t * co); out.lineTo(cx + R * co - t * si, cy + R * si + t * co); out.lineTo(cx - R * co - t * si, cy - R * si + t * co); out.closePath(); }
       else { out.moveTo(cx + rr, cy); out.arc(cx, cy, rr, 0, Math.PI * 2); }
     }
@@ -92,4 +111,8 @@ export function drawHalftone(out: Ctx2D, src: Uint8ClampedArray, w: number, h: n
 }
 
 /** The object's coverage as a hard-edged mask (anything at all → fully on), in place on RGBA pixels. */
-export function hardMask(px: Uint8ClampedArray) { for (let i = 3; i < px.length; i += 4) px[i] = px[i] > 4 ? 255 : 0; }
+export function hardMask(px: Uint8ClampedArray) {
+  const e = engine();
+  if (e.hardMask) { e.hardMask(new Uint8Array(px.buffer, px.byteOffset, px.byteLength)); return; }
+  for (let i = 3; i < px.length; i += 4) px[i] = px[i] > 4 ? 255 : 0;
+}

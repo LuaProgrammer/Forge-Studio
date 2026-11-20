@@ -101,7 +101,7 @@ check('Default resets to white fill, black stroke', (await W(() => { const s = w
 await page.click('.tx-all');
 await wait(150);
 const colors = await W(() => ({ on: getComputedStyle(document.querySelector('.tx-tool.on')).color, off: [...document.querySelectorAll('.tx-tool:not(.on)')].map((t) => getComputedStyle(t).color), accent: getComputedStyle(document.documentElement).getPropertyValue('--accent-hi').trim(), n: document.querySelectorAll('.tx-tool').length }));
-check('All Tools lists every tool, all on the panel by default in the theme color', colors.n === 37 && colors.off.length === 0 && colors.on === await W(() => { const d = document.createElement('i'); d.style.color = 'var(--accent-hi)'; document.body.append(d); const c = getComputedStyle(d).color; d.remove(); return c; }), JSON.stringify(colors));
+check('All Tools lists every tool, all on the panel by default in the theme color', colors.n === 36 && colors.off.length === 0 && colors.on === await W(() => { const d = document.createElement('i'); d.style.color = 'var(--accent-hi)'; document.body.append(d); const c = getComputedStyle(d).color; d.remove(); return c; }), JSON.stringify(colors));
 await page.screenshot({ path: `${out}tx-3-alltools.png` });
 // Take Hand off: drag its button onto All Tools.
 await W(() => window.vectorforge.editor.setTool('select'));

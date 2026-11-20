@@ -15,6 +15,8 @@ use geo::algorithm::bool_ops::{unary_union, BooleanOps, FillRule, OpType};
 use geo::{Coord, LineString, MultiPolygon, Polygon};
 use wasm_bindgen::prelude::*;
 
+pub mod extra;
+
 pub const RULE_NONZERO: u8 = 0;
 pub const RULE_EVENODD: u8 = 1;
 

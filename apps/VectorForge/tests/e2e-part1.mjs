@@ -129,11 +129,9 @@ const radii = await W(() => { const a = window.vectorforge; return a.store.get(a
 check('Selected corners move together, each from its own radius', radii[0] > 10 && radii[1] > 30 && radii[1] - radii[0] === 20 && radii[2] === 0, JSON.stringify(radii));
 await key('Escape'); await wait(100);
 
-// ── Selection tool: a single click on empty space keeps the selection, a double-click lets go
+// ── Selection tool (Inkscape): a single click on empty space lets go of the selection
 await click(800, 520); await wait(500);
-check('Single click on empty space keeps the selection', (await st()).sel === 1);
-await page.mouse.click(...S(800, 520), { count: 2 }); await wait(200);
-check('Double-click on empty space deselects', (await st()).sel === 0);
+check('Single click on empty space deselects (Inkscape)', (await st()).sel === 0);
 
 // ── Node tool: click then rubber band does not leave the tool; double-click on empty space does
 await click(...sc(200, 175)); await wait(100);

@@ -144,13 +144,28 @@ export function strokeOutline(d: PathData, style: Pick<Style, 'strokeWidth' | 'l
   const align = allClosed ? style.strokeAlign ?? 'center' : 'center';
   const w = style.strokeWidth * (align === 'center' ? 1 : 2);
   if (w <= 0) return [];
-  const pieces: Ring[] = [];
+  const runs: { pts: Vec[]; closed: boolean }[] = [];
   for (const ring of flattenPath(geo, tol)) {
-    const runs = style.dash?.length && style.dash.some((v) => v > 0) ? dashPolyline(ring.pts, ring.closed, style.dash).map((r) => ({ pts: r, closed: false })) : [{ pts: ring.pts, closed: ring.closed }];
-    for (const r of runs) pieces.push(...strokePieces(r.pts, r.closed, w / 2, style.lineJoin ?? 'miter', style.lineCap ?? 'butt', style.miterLimit || 4));
+    if (style.dash?.length && style.dash.some((v) => v > 0)) runs.push(...dashPolyline(ring.pts, ring.closed, style.dash).map((r) => ({ pts: r, closed: false })));
+    else runs.push({ pts: ring.pts, closed: ring.closed });
   }
-  if (!pieces.length) return [];
-  let band = engine().normalize(pieces, 0);
+  if (!runs.length) return [];
+  const eng = engine();
+  let band: RingSet;
+  if (eng.strokePolylines) {
+    // The Rust engine strokes all the runs at once (i_overlay's stroker: joins, caps, miter limit) and unions them.
+    const len = 1 + runs.reduce((a, r) => a + 2 + r.pts.length * 2, 0), buf = new Float64Array(len);
+    buf[0] = runs.length;
+    let o = 1;
+    for (const r of runs) { buf[o++] = r.pts.length; buf[o++] = r.closed ? 1 : 0; for (const p of r.pts) { buf[o++] = p.x; buf[o++] = p.y; } }
+    const J = { miter: 0, round: 1, bevel: 2 } as const, C = { butt: 0, round: 1, square: 2 } as const;
+    band = eng.strokePolylines(buf, w, J[style.lineJoin ?? 'miter'] ?? 0, C[style.lineCap ?? 'butt'] ?? 0, style.miterLimit || 4);
+  } else {
+    const pieces: Ring[] = [];
+    for (const r of runs) pieces.push(...strokePieces(r.pts, r.closed, w / 2, style.lineJoin ?? 'miter', style.lineCap ?? 'butt', style.miterLimit || 4));
+    if (!pieces.length) return [];
+    band = eng.normalize(pieces, 0);
+  }
   if (align !== 'center') {
     const fill = flattenPath(geo, tol).map((r) => r.pts);
     band = engine().boolean(align === 'inside' ? 'intersect' : 'subtract', band, 0, fill, style.fillRule === 'evenodd' ? 1 : 0);

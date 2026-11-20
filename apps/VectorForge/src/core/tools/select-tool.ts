@@ -32,7 +32,7 @@ const HANDLES: [number, number][] = [[0, 0], [0.5, 0], [1, 0], [1, 0.5], [1, 1],
 export class SelectTool implements Tool {
   id = 'select' as const;
   cursor = 'default';
-  hint = 'Click: select · click again: rotate/skew handles · Shift: add · Alt+click: select below · Ctrl+click: inside group · Just outside corners: rotate (Shift 15°) · Drag ◎: pivot';
+  hint = 'Click: select · click a selected object: rotate/skew handles (the selection stays) · click empty space: deselect · Shift: add · Alt+click: select below · Ctrl+click: inside group · Skew: Shift both sides, Ctrl 15° · Drag ◎: pivot';
   private drag: Drag | null = null;
   /** Inkscape's handle mode: scale handles, or rotate (corners) and skew (sides) handles. */
   mode: 'scale' | 'rotate' = 'scale';
@@ -200,13 +200,13 @@ export class SelectTool implements Tool {
     const hit = ed.hit(e.world, e.ctrl);
     if (hit) {
       let clickSelect: string | null = null;
-      // Clicking an object that is already the whole selection toggles the handle mode (Inkscape).
-      const toggle = !e.shift && s.selection.length > 0 && topLevelSelection(s).length === 1 && topLevelSelection(s)[0] === hit;
+      // Inkscape: clicking an object that is already selected (alone or with others) switches between the scale and
+      // the rotate / skew handles and keeps the whole selection.
+      const toggle = !e.shift && s.selection.includes(hit);
       if (e.shift) {
         if (s.selection.includes(hit)) clickSelect = hit; // toggle off on click (if no drag)
         else s.setSelection([...s.selection, hit]);
       } else if (!s.selection.includes(hit)) s.setSelection([hit]);
-      else if (s.selection.length > 1) clickSelect = hit;
       const moving = topLevelSelection(s);
       ed.snapper.prepare(moving, ed.viewport.visibleWorld());
       this.drag = { kind: 'move', start: e.world, r0: selectionBounds(s, moving) ?? { x: e.world.x, y: e.world.y, w: 0, h: 0 }, t0: this.snapshot(moving).t0, moved: false, clickSelect, toggle };
@@ -214,8 +214,8 @@ export class SelectTool implements Tool {
     }
     // Like Inkscape, an object is grabbed only on what is drawn (its fill or near its stroke), never on the empty inside
     // of its box: a press there starts a rubber band.
-    // Empty space: a drag is a rubber band (it replaces the selection, Shift adds to it). A single click here leaves
-    // the selection and its scale / rotate handles alone; it takes a double-click on empty space to let go.
+    // Empty space: a drag is a rubber band (it replaces the selection, Shift adds to it); a single click (no drag)
+    // lets go of the selection, like Inkscape.
     this.drag = { kind: 'marquee', start: e.world, base: e.shift ? [...s.selection] : [] };
   }
 
@@ -289,10 +289,12 @@ export class SelectTool implements Tool {
       case 'skew': {
         const f = d.frame, q = apply(invert(f.m), e.world);
         const horiz = d.u === 0.5;
-        const anchor = horiz ? f.b.y + f.b.h * (1 - d.v) : f.b.x + f.b.w * (1 - d.u);
+        // Plain: the opposite side stays put and only this side moves. Shift: both sides move (the skew is around the
+        // middle). Ctrl: 15° steps.
+        const anchor = e.shift ? (horiz ? f.b.y + f.b.h / 2 : f.b.x + f.b.w / 2) : horiz ? f.b.y + f.b.h * (1 - d.v) : f.b.x + f.b.w * (1 - d.u);
         const arm = horiz ? f.b.y + f.b.h * d.v - anchor : f.b.x + f.b.w * d.u - anchor;
         let k = Math.abs(arm) > 1e-9 ? (horiz ? q.x - d.q0.x : q.y - d.q0.y) / arm : 0;
-        if (e.shift) k = Math.tan(Math.round(Math.atan(k) / (15 * DEG)) * 15 * DEG);
+        if (e.ctrl) k = Math.tan(Math.round(Math.atan(k) / (15 * DEG)) * 15 * DEG);
         const L: Mat = horiz ? [1, 0, k, 1, -k * anchor, 0] : [1, k, 0, 1, 0, -k * anchor];
         d.M = multiply(f.m, multiply(L, invert(f.m)));
         // Live, like Inkscape: re-apply the skew to the original objects on every move.
@@ -439,7 +441,9 @@ export class SelectTool implements Tool {
         break;
       case 'rotate': s.commit('Rotate'); break;
       case 'pivot': s.commit('Move pivot'); break;
-      case 'marquee': break;
+      case 'marquee':
+        if (!d.moved && !_e.shift && s.selection.length) { this.mode = 'scale'; s.setSelection([]); }
+        break;
       case 'touch': {
         ed.overlay.touch = null;
         if (d.pts.length < 3 && Math.hypot(_e.screen.x - d.start.x, _e.screen.y - d.start.y) < 4) {

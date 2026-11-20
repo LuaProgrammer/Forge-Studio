@@ -66,6 +66,121 @@ export function engine_version() {
 }
 
 /**
+ * Points `[x, y, …]` → anchors `[n, x, y, ix, iy, ox, oy, smooth, …]`.
+ * @param {Float64Array | number[]} pts
+ * @param {boolean} closed
+ * @param {number} error
+ * @param {number} corner_deg
+ * @returns {Float64Array}
+ */
+export function fit_ring(pts, closed, error, corner_deg) {
+    const val2 = +closed;
+    const val3 = +error;
+    const val4 = +corner_deg;
+    const ptr0 = passArrayF64ToWasm0(pts, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.fit_ring(ptr0, len0, val2, val3, val4);
+    var v5 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+    return v5;
+}
+
+/**
+ * Color Halftone dots from RGBA pixels: `mode` 0 CMYK / 1 RGB / 2 mono; `angles` per channel in degrees; `radius`
+ * the largest dot (px). Output `[channel, cx, cy, ink, …]` (ink 0…1); the app draws them in its dot shape.
+ * Only the color sets the ink (a half-transparent pixel counts fully); no color at all, no dot.
+ * @param {Uint8Array | number[]} rgba
+ * @param {number} w
+ * @param {number} h
+ * @param {number} mode
+ * @param {number} radius
+ * @param {Float64Array | number[]} angles
+ * @returns {Float32Array}
+ */
+export function halftone_dots(rgba, w, h, mode, radius, angles) {
+    const val3 = +w;
+    const val4 = +h;
+    const val5 = +mode;
+    const val6 = +radius;
+    let ptr0, len0, ptr1, len1;
+    try {
+        ptr0 = passArray8ToWasm0(rgba, wasm.__wbindgen_malloc);
+        len0 = WASM_VECTOR_LEN;
+        ptr1 = passArrayF64ToWasm0(angles, wasm.__wbindgen_malloc);
+        len1 = WASM_VECTOR_LEN;
+    } catch (e) {
+        if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 8, 8); }
+        if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
+        throw e;
+    }
+    const ret = wasm.halftone_dots(ptr0, len0, val3, val4, val5, val6, ptr1, len1);
+    var v7 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+    return v7;
+}
+
+/**
+ * The coverage as a hard-edged mask, in place: any alpha → fully on.
+ * @param {Uint8Array} rgba
+ */
+export function hard_mask(rgba) {
+    var ptr0 = passArray8ToWasm0(rgba, wasm.__wbindgen_malloc);
+    var len0 = WASM_VECTOR_LEN;
+    wasm.hard_mask(ptr0, len0, rgba);
+}
+
+/**
+ * Trace Bitmap: the "on" pixels (mask value 1) outlined along pixel edges as closed rings (holes the other way).
+ * @param {Uint8Array | number[]} mask
+ * @param {number} w
+ * @param {number} h
+ * @returns {Float64Array}
+ */
+export function mask_rings(mask, w, h) {
+    const val2 = +w;
+    const val3 = +h;
+    const ptr0 = passArray8ToWasm0(mask, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.mask_rings(ptr0, len0, val2, val3);
+    var v4 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+    return v4;
+}
+
+/**
+ * Mesh gradient pixels: `pts` `[x, y, …]` in 0…1 of the box ((rows+1) × (cols+1) points, row by row), `colors`
+ * `[r, g, b, a, …]` (0…255, a 0…1) per point. W × H RGBA.
+ * @param {Float64Array | number[]} pts
+ * @param {Float64Array | number[]} colors
+ * @param {number} rows
+ * @param {number} cols
+ * @param {number} w
+ * @param {number} h
+ * @returns {Uint8Array}
+ */
+export function mesh_raster(pts, colors, rows, cols, w, h) {
+    const val3 = +rows;
+    const val4 = +cols;
+    const val5 = +w;
+    const val6 = +h;
+    let ptr0, len0, ptr1, len1;
+    try {
+        ptr0 = passArrayF64ToWasm0(pts, wasm.__wbindgen_malloc);
+        len0 = WASM_VECTOR_LEN;
+        ptr1 = passArrayF64ToWasm0(colors, wasm.__wbindgen_malloc);
+        len1 = WASM_VECTOR_LEN;
+    } catch (e) {
+        if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 8, 8); }
+        if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 8, 8); }
+        throw e;
+    }
+    const ret = wasm.mesh_raster(ptr0, len0, ptr1, len1, val3, val4, val5, val6);
+    var v7 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+    return v7;
+}
+
+/**
  * Resolve a ring soup under a fill rule into clean exteriors + holes.
  * @param {Float64Array | number[]} a
  * @param {number} rule
@@ -101,6 +216,43 @@ export function offset_rings(a, rule, distance, segments) {
 }
 
 /**
+ * Sprite sheet packing: sizes `[w, h, …]`, a sheet at most `max_w` wide, `pad` around each. Skyline bottom-left,
+ * tallest first. Output `[sheet_w, sheet_h, x, y, …]` (positions in the input order).
+ * @param {Float64Array | number[]} sizes
+ * @param {number} max_w
+ * @param {number} pad
+ * @returns {Float64Array}
+ */
+export function pack_rects(sizes, max_w, pad) {
+    const val2 = +max_w;
+    const val3 = +pad;
+    const ptr0 = passArrayF64ToWasm0(sizes, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.pack_rects(ptr0, len0, val2, val3);
+    var v4 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+    return v4;
+}
+
+/**
+ * Every region the shapes make where they overlap: input `[count, ringset, ringset, …]` (each in the ring-set
+ * format, bottom shape first); output `[count, top, ringset, …]` — one connected piece per entry, `top` = the topmost
+ * shape covering it. Slivers under `min_area` are dropped.
+ * @param {Float64Array | number[]} buf
+ * @param {number} min_area
+ * @returns {Float64Array}
+ */
+export function planar_regions(buf, min_area) {
+    const val2 = +min_area;
+    const ptr0 = passArrayF64ToWasm0(buf, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.planar_regions(ptr0, len0, val2);
+    var v3 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+    return v3;
+}
+
+/**
  * Simplify a closed ring (flat `[x, y, …]`). Splits at the vertex farthest from vertex 0.
  * @param {Float64Array | number[]} ring
  * @param {number} tolerance
@@ -114,6 +266,56 @@ export function simplify_ring(ring, tolerance) {
     var v3 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
     wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
     return v3;
+}
+
+/**
+ * The area a stroke of `width` paints along polylines: `join` 0 miter / 1 round / 2 bevel (miter past
+ * `miter_limit`, measured like SVG, becomes bevel), `cap` 0 butt / 1 round / 2 square. A non-zero-cleaned ring set.
+ * @param {Float64Array | number[]} buf
+ * @param {number} width
+ * @param {number} join
+ * @param {number} cap
+ * @param {number} miter_limit
+ * @returns {Float64Array}
+ */
+export function stroke_polylines(buf, width, join, cap, miter_limit) {
+    const val2 = +width;
+    const val3 = +join;
+    const val4 = +cap;
+    const val5 = +miter_limit;
+    const ptr0 = passArrayF64ToWasm0(buf, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.stroke_polylines(ptr0, len0, val2, val3, val4, val5);
+    var v6 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+    return v6;
+}
+
+/**
+ * A variable-width stroke (the Width tool): polyline `[x, y, …]` with a half width per point. Each segment is a
+ * trapezoid, each inner point a round join of its own width; all unioned (non-zero).
+ * @param {Float64Array | number[]} pts
+ * @param {boolean} closed
+ * @param {Float64Array | number[]} half
+ * @returns {Float64Array}
+ */
+export function width_outline(pts, closed, half) {
+    const val3 = +closed;
+    let ptr0, len0, ptr1, len1;
+    try {
+        ptr0 = passArrayF64ToWasm0(pts, wasm.__wbindgen_malloc);
+        len0 = WASM_VECTOR_LEN;
+        ptr1 = passArrayF64ToWasm0(half, wasm.__wbindgen_malloc);
+        len1 = WASM_VECTOR_LEN;
+    } catch (e) {
+        if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 8, 8); }
+        if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 8, 8); }
+        throw e;
+    }
+    const ret = wasm.width_outline(ptr0, len0, val3, ptr1, len1);
+    var v4 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+    return v4;
 }
 function __wbg_get_imports() {
     const import0 = {
@@ -136,6 +338,11 @@ function __wbg_get_imports() {
     };
 }
 
+function getArrayF32FromWasm0(ptr, len) {
+    ptr = ptr >>> 0;
+    return getFloat32ArrayMemory0().subarray(ptr / 4, ptr / 4 + len);
+}
+
 function getArrayF64FromWasm0(ptr, len) {
     ptr = ptr >>> 0;
     return getFloat64ArrayMemory0().subarray(ptr / 8, ptr / 8 + len);
@@ -144,6 +351,14 @@ function getArrayF64FromWasm0(ptr, len) {
 function getArrayU8FromWasm0(ptr, len) {
     ptr = ptr >>> 0;
     return getUint8ArrayMemory0().subarray(ptr / 1, ptr / 1 + len);
+}
+
+let cachedFloat32ArrayMemory0 = null;
+function getFloat32ArrayMemory0() {
+    if (cachedFloat32ArrayMemory0 === null || cachedFloat32ArrayMemory0.byteLength === 0) {
+        cachedFloat32ArrayMemory0 = new Float32Array(wasm.memory.buffer);
+    }
+    return cachedFloat32ArrayMemory0;
 }
 
 let cachedFloat64ArrayMemory0 = null;
@@ -202,6 +417,7 @@ function __wbg_finalize_init(instance, module) {
     wasmInstance = instance;
     wasm = instance.exports;
     wasmModule = module;
+    cachedFloat32ArrayMemory0 = null;
     cachedFloat64ArrayMemory0 = null;
     cachedUint8ArrayMemory0 = null;
     wasm.__wbindgen_start();

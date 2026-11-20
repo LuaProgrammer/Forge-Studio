@@ -53,10 +53,10 @@ await pick('text'); await click(200, 470); await page.waitForFunction(() => docu
 r = await info(); check('Type tool', r.sel[0] === 'text' && r.first.text === 'Hello HUD');
 // Liquify brushes on the rounded rect (Rotate / Reflect / Scale / Shear tools are gone)
 const rr = await W(() => { const s = window.vectorforge.store; const n = Object.values(s.doc.nodes).find((x) => x.type === 'rect'); s.setSelection([n.id]); return n.id; });
-await pick('twirl'); await drag([330, 340], [340, 350]);
+await pick('liquify'); await W(() => { window.vectorforge.editor.tools.get('liquify').kind = 'twirl'; }); await drag([330, 340], [340, 350]);
 r = await W((id) => { const n = window.vectorforge.store.get(id); return n.type + ':' + (n.d?.[0]?.nodes.length ?? 0); }, rr);
 check('Twirl reshapes into a path with more anchors', r.startsWith('path:') && +r.split(':')[1] > 4, r);
-await pick('warp'); await drag([330, 300], [360, 300]);
+await pick('liquify'); await W(() => { window.vectorforge.editor.tools.get('liquify').kind = 'warp'; }); await drag([330, 300], [360, 300]);
 check('Warp keeps it a path', (await W((id) => window.vectorforge.store.get(id)?.type, rr)) === 'path');
 // Scissors on the pencil path
 const pencilId = await W(() => Object.values(window.vectorforge.store.doc.nodes).find((n) => n.name === 'Pencil')?.id);

@@ -191,10 +191,17 @@ export const simplifyTolerance = (p: LiquifyParams) => (p.kind === 'wrinkle' || 
 const mapAnchor = (m: Mat, a: Anchor): Anchor => { const p = apply(m, a), i = apply(m, { x: a.ix, y: a.iy }), o = apply(m, { x: a.ox, y: a.oy }); return { ...a, x: p.x, y: p.y, ix: i.x, iy: i.y, ox: o.x, oy: o.y }; };
 const mapPath = (m: Mat, d: PathData): PathData => d.map((sp) => ({ closed: sp.closed, nodes: sp.nodes.map((a) => mapAnchor(m, a)) }));
 
-/** The brush tools. One class, five kinds; options live in the editor (the control bar edits them). */
+/**
+ * The Liquify tool (Illustrator's liquify brushes as one tool): its mode — Warp, Twirl, Pucker, Bloat or Wrinkle — is
+ * picked in the control bar; options live in the editor (the control bar edits them).
+ */
 export class LiquifyTool implements Tool {
+  readonly id = 'liquify' as const;
   cursor = 'crosshair';
-  hint: string;
+  get hint() {
+    const extra = holds(this.kind) ? ' · hold still to keep going' : '';
+    return `${LIQUIFY_NAMES[this.kind]}: drag over objects to ${({ warp: 'push them along', twirl: 'twirl them', pucker: 'pull them in', bloat: 'push them out', wrinkle: 'wrinkle them' })[this.kind]}${extra} · the selection, or anything under the brush · Alt+drag: brush size · [ ]: size`;
+  }
   private at: Vec | null = null;
   private last: Vec | null = null;
   private carry = 0;
@@ -203,14 +210,11 @@ export class LiquifyTool implements Tool {
   private timer = 0;
   private salt = 0;
   private prevDab: Vec | null = null;
-  constructor(private ed: Editor, public id: LiquifyKind) {
-    const extra = holds(id) ? ' · hold still to keep going' : '';
-    this.hint = `Drag over objects to ${({ warp: 'push them along', twirl: 'twirl them', pucker: 'pull them in', bloat: 'push them out', wrinkle: 'wrinkle them' })[id]}${extra} · the selection, or anything under the brush · Alt+drag: brush size · [ / ] size`;
-  }
+  constructor(private ed: Editor, public kind: LiquifyKind = 'warp') {}
   busy() { return !!this.last; }
   params(): LiquifyParams {
     const o = this.ed.options;
-    return { kind: this.id, width: o.liqWidth, height: o.liqHeight, angle: o.liqAngle, intensity: o.liqIntensity / 100, detail: o.liqDetail, simplify: o.liqSimplify, rate: o.liqRate, complexity: o.liqComplexity, horizontal: o.liqHorizontal / 100, vertical: o.liqVertical / 100 };
+    return { kind: this.kind, width: o.liqWidth, height: o.liqHeight, angle: o.liqAngle, intensity: o.liqIntensity / 100, detail: o.liqDetail, simplify: o.liqSimplify, rate: o.liqRate, complexity: o.liqComplexity, horizontal: o.liqHorizontal / 100, vertical: o.liqVertical / 100 };
   }
   key(e: KeyboardEvent) {
     if (e.key === '[' || e.key === ']') {
@@ -226,7 +230,7 @@ export class LiquifyTool implements Tool {
     if (e.alt) { this.altSize = { start: e.screen, w: this.ed.options.liqWidth, h: this.ed.options.liqHeight }; return; }
     this.last = e.world; this.carry = 0; this.dabNo = 0; this.touched.clear(); this.salt = (Math.random() * 0x7fffffff) | 0; this.prevDab = null;
     this.stroke([e.world]);
-    if (holds(this.id)) this.timer = window.setInterval(() => { if (this.last) this.stroke([this.last]); }, 70);
+    if (holds(this.kind)) this.timer = window.setInterval(() => { if (this.last) this.stroke([this.last]); }, 70);
   }
   move(e: PointerInfo, dragging: boolean) {
     this.at = e.world;
@@ -259,7 +263,7 @@ export class LiquifyTool implements Tool {
       d.forEach((sp) => simplifyFlat(sp, tol / k));
       s.update(id, { d } as Partial<VNode>, true);
     }
-    if (this.touched.size) s.commit(LIQUIFY_NAMES[this.id]);
+    if (this.touched.size) s.commit(LIQUIFY_NAMES[this.kind]);
     this.touched.clear();
   }
   deactivate() { clearInterval(this.timer); this.at = null; }

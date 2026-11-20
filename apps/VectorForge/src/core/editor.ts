@@ -20,7 +20,7 @@ export type ToolId =
   | 'bucket' | 'tweak' | 'spray' | 'calligraphy'
   | 'gradient' | 'eyedropper' | 'measure'
   | 'hand' | 'zoom' | 'artboard'
-  | 'warp' | 'twirl' | 'pucker' | 'bloat' | 'wrinkle' | 'mesh' | 'envelope' | 'pathEraser';
+  | 'mesh' | 'envelope' | 'pathEraser' | 'width' | 'blend' | 'symmetry' | 'liquify';
 
 /** Options shown in the control bar for the drawing/editing tools. */
 export interface ToolOptions {
@@ -116,6 +116,8 @@ export class Editor {
   currentStyle: Style = defaultStyle({ fill: solid('#ffffff'), stroke: solid('#000000'), strokeWidth: 1 });
   /** Which of Fill/Stroke the swatches and color panels edit (Illustrator's front swatch). */
   paintTarget: 'fill' | 'stroke' = 'fill';
+  /** Symmetry drawing (the Symmetry tool): mirror line or radial copies of everything drawn. */
+  symmetry: import('./symmetry').Symmetry = { mode: 'off', center: null, angle: 0, count: 6, kaleido: false };
   /** The gradient stop being edited: shared by the color selector's stop list and the gradient handles on the canvas. */
   gradStop = 0;
   options: ToolOptions = { ...TOOL_OPTION_DEFAULTS };

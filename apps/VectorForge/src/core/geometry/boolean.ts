@@ -16,6 +16,23 @@ export interface GeometryEngine {
   offset(a: RingSet, rule: FillRuleCode, distance: number): RingSet;
   simplify(ring: Vec[], tolerance: number): Vec[];
   alphaBleed(rgba: Uint8ClampedArray | Uint8Array, width: number, height: number): void;
+  // The rest is Rust-only (WASM); every caller keeps a JS fallback for when the engine isn't loaded.
+  /** Points → Bézier anchors (Schneider fit, corners kept): `[n, x, y, ix, iy, ox, oy, smooth, …]`. */
+  fit?(pts: Float64Array, closed: boolean, error: number, cornerDeg: number): Float64Array;
+  /** Stroke area of polylines `[count, n, closed, x, y, …]` (join 0 miter / 1 round / 2 bevel, cap 0 butt / 1 round / 2 square). */
+  strokePolylines?(buf: Float64Array, width: number, join: number, cap: number, miterLimit: number): RingSet;
+  /** Variable-width stroke outline: points and half widths. */
+  widthOutline?(pts: Float64Array, closed: boolean, half: Float64Array): RingSet;
+  /** Shape Builder regions of ring sets (bottom first): connected pieces with the topmost shape over them. */
+  planarRegions?(shapes: RingSet[], minArea: number): { rings: RingSet; top: number }[];
+  meshRaster?(pts: Float64Array, colors: Float64Array, rows: number, cols: number, w: number, h: number): Uint8Array;
+  /** Halftone dots `[channel, cx, cy, ink, …]`. */
+  halftoneDots?(rgba: Uint8Array, w: number, h: number, mode: number, radius: number, angles: Float64Array): Float32Array;
+  hardMask?(rgba: Uint8Array): void;
+  /** Trace Bitmap's pixel-edge outlines of a mask. */
+  maskRings?(mask: Uint8Array, w: number, h: number): RingSet;
+  /** Sprite packing: `[sheetW, sheetH, x, y, …]`. */
+  packRects?(sizes: Float64Array, maxW: number, pad: number): Float64Array;
 }
 
 // ───────────── flat encoding shared with Rust ─────────────

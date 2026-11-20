@@ -47,11 +47,15 @@ import { PenTool, ShapeTool, TextTool } from '../core/tools/create-tools';
 import { ShapeBuilderTool } from '../core/tools/shape-builder';
 import { ArcTool, CurvatureTool, LineTool, PencilTool, PolyStarTool, SpiralTool } from '../core/tools/draw-tools';
 import { applyWorld, EraserTool, KnifeTool, LassoTool, ScissorsTool } from '../core/tools/edit-tools';
-import { LiquifyTool, type LiquifyKind } from '../core/tools/liquify';
+import { LiquifyTool } from '../core/tools/liquify';
+import { WidthTool } from '../core/tools/width-tool';
+import { BlendTool } from '../core/tools/blend-tool';
+import { SymmetryTool } from '../core/tools/symmetry-tool';
+import { installSymmetry } from '../core/symmetry';
+import { expandBlend, isBlend, makeBlend, releaseBlend } from '../core/blend';
 import { MeshTool } from '../core/tools/mesh-tool';
 import { PathEraserTool } from '../core/tools/path-eraser';
 import { EnvelopeWarpTool } from '../core/tools/envelope-warp';
-const LIQUIFY_KINDS: LiquifyKind[] = ['warp', 'twirl', 'pucker', 'bloat', 'wrinkle'];
 import { EyedropperTool, GradientTool, HandTool, MeasureTool, ZoomTool } from '../core/tools/util-tools';
 import { setCornerRadius } from '../core/tools/corner-widgets';
 import { loadAutosave, loadProject, loadSession, parseDoc, saveProject, saveSession, serializeDoc } from '../io/project';
@@ -183,8 +187,9 @@ export class App {
       new PaintBucketTool(ed), new TweakTool(ed), new SprayTool(ed), new CalligraphyTool(ed),
       new GradientTool(ed), new EyedropperTool(ed), new MeasureTool(ed), new HandTool(ed), new ZoomTool(ed), new ArtboardTool(ed),
       new MeshTool(ed), new EnvelopeWarpTool(ed), new PathEraserTool(ed),
-      ...LIQUIFY_KINDS.map((k) => new LiquifyTool(ed, k)),
+      new LiquifyTool(ed), new WidthTool(ed), new BlendTool(ed), new SymmetryTool(ed),
     ]) ed.register(t);
+    installSymmetry(ed);
     this.canvas = new CanvasView(ed);
     this.docs = new Documents(ed);
     this.hooks();
@@ -318,6 +323,10 @@ export class App {
       A('select.sameStrokeStyle', 'Same Stroke Style', 'Select', () => selectSame(ed, ['strokeStyle']), sel),
       A('select.sameType', 'Same Object Type', 'Select', () => selectSame(ed, ['type']), sel),
       A('object.group', 'Group', 'Object', () => cmd.group(s), sel),
+      // Object › Blend (Illustrator's): make from two objects, release, expand.
+      A('object.blendMake', 'Make Blend', 'Object', () => { const bt = ed.tools.get('blend') as BlendTool | undefined; if (makeBlend(s, bt?.steps ?? 5)) s.commit('Blend'); }, () => cmd.topLevelSelection(s).length === 2),
+      A('object.blendRelease', 'Release Blend', 'Object', () => { const g = cmd.topLevelSelection(s).find((id) => isBlend(s, id)); if (g) { releaseBlend(s, g); s.commit('Release blend'); } }, () => cmd.topLevelSelection(s).some((id) => isBlend(s, id))),
+      A('object.blendExpand', 'Expand Blend', 'Object', () => { const g = cmd.topLevelSelection(s).find((id) => isBlend(s, id)); if (g) { expandBlend(s, g); s.commit('Expand blend'); } }, () => cmd.topLevelSelection(s).some((id) => isBlend(s, id))),
       A('object.ungroup', 'Ungroup', 'Object', () => cmd.ungroup(s), sel),
       A('object.raise', 'Raise / Bring Forward', 'Object', () => cmd.zOrder(s, 'raise'), sel),
       A('object.lower', 'Lower / Send Backward', 'Object', () => cmd.zOrder(s, 'lower'), sel),
@@ -436,7 +445,7 @@ export class App {
     return [
       ['File', ['file.new', 'file.open', 'file.close', null, 'file.save', 'file.saveAs', 'file.download', { label: 'Template', sub: ['file.saveTemplate', 'file.clearTemplate'] }, null, 'file.import', null, 'file.export', 'file.exportPNG', 'file.exportSVG', 'file.exportInkscape', 'file.motion', null, { label: 'Snapshots', sub: ['file.takeSnapshot', 'file.snapshots'] }, null, 'file.docProps', 'file.install', 'file.svgApp']],
       ['Edit', ['edit.undo', 'edit.redo', null, 'edit.cut', 'edit.copy', 'edit.paste', 'edit.pasteInPlace', 'edit.pasteStyle', 'edit.duplicate', { label: 'Clone', sub: ['edit.clone', 'edit.unlinkClone', 'edit.selectOriginal'] }, 'edit.repeatTransform', 'edit.delete', null, 'edit.find', null, 'paint.swap', 'paint.default', null, 'file.prefs']],
-      ['Object', ['object.group', 'object.ungroup', null, { label: 'Order', sub: ['object.top', 'object.raise', 'object.lower', 'object.bottom'] }, 'object.arrange', 'object.toSymbol',
+      ['Object', ['object.group', 'object.ungroup', null, { label: 'Blend', sub: ['object.blendMake', 'object.blendRelease', 'object.blendExpand'] }, { label: 'Order', sub: ['object.top', 'object.raise', 'object.lower', 'object.bottom'] }, 'object.arrange', 'object.toSymbol',
         { label: 'Align', sub: ['align.left', 'align.hcenter', 'align.right', null, 'align.top', 'align.vcenter', 'align.bottom'] },
         { label: 'Transform', sub: ['object.rotCW', 'object.rotCCW', 'object.rot90CW', 'object.rot90CCW', 'object.flipH', 'object.flipV', 'object.grow', 'object.shrink'] },
         null, { label: 'Clip', sub: ['object.clipSet', 'object.clipRelease'] }, { label: 'Mask', sub: ['object.maskSet', 'object.maskRelease'] },

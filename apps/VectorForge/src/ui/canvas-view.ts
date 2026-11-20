@@ -9,6 +9,7 @@ import { localBounds, worldBounds } from '../core/geometry/compute';
 import { COLORS, fmt, label } from '../core/tools/draw';
 import { h } from './dom';
 import { RichText } from './components/richtext';
+import { symmetryCenter, symmetryLines } from '../core/symmetry';
 import { onPrefs, PREFS } from './prefs';
 import { contextMenu } from './ctxmenu';
 import { UNITS } from '../core/units';
@@ -332,6 +333,20 @@ export class CanvasView {
     }
 
     ed.tool?.overlay?.(ctx);
+    // Symmetry drawing: its lines (and center) stay on the canvas while it is on, whatever the tool.
+    if (ed.symmetry.mode !== 'off') {
+      const c = symmetryCenter(ed), len = Math.max(ed.store.doc.width, ed.store.doc.height) * 4 + 4000 / Math.max(0.01, vp.zoom);
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.strokeStyle = 'rgba(255, 92, 168, .85)'; ctx.lineWidth = k; ctx.setLineDash([6 * k, 4 * k]);
+      ctx.beginPath();
+      for (const [a, b] of symmetryLines(ed.symmetry, c, len)) { const A = vp.toScreen(a), B = vp.toScreen(b); ctx.moveTo(A.x * k, A.y * k); ctx.lineTo(B.x * k, B.y * k); }
+      ctx.stroke();
+      ctx.setLineDash([]);
+      const C = vp.toScreen(c);
+      ctx.fillStyle = '#ff5ca8'; ctx.beginPath(); ctx.arc(C.x * k, C.y * k, 4 * k, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
 
     // Snap guides & distances
     for (const l of ed.overlay.lines) {
@@ -585,6 +600,43 @@ export class CanvasView {
     return { screen, world: this.ed.viewport.toWorld(screen), shift: e.shiftKey, alt: e.altKey, ctrl: e.ctrlKey || e.metaKey, button: e.button, clicks: e.detail, native: e };
   }
 
+  /** The last pointer event of a left-button drag (auto-pan replays it as the view moves). */
+  private dragEvt: PointerEvent | null = null;
+  private panning = false;
+  /**
+   * Auto-pan (like SurfacePaint's graph editor): while dragging an object, a box, a node or a new shape near the
+   * canvas's edges (or a little past them), the view glides that way, faster the closer the pointer is to the edge
+   * and beyond, and the drag goes on under the pointer. Not for the hand / zoom tools, nor far outside the canvas (a
+   * drop onto a panel).
+   */
+  private startAutoPan() {
+    if (this.panning || this.ed.tool.id === 'hand' || this.ed.tool.id === 'zoom') return;
+    this.panning = true;
+    const ed = this.ed, c = this.canvas, EDGE = 28, OUT = 80;
+    const step = () => {
+      const e = this.dragEvt, pr = this.press;
+      if (!this.down || !e || this.special) { this.panning = false; this.dragEvt = null; return; }
+      const pi = this.info(e), w = c.clientWidth, h = c.clientHeight, p = pi.screen;
+      const moved = !pr || Math.hypot(p.x - pr.x, p.y - pr.y) > 6;
+      const far = p.x < -OUT || p.y < -OUT || p.x > w + OUT || p.y > h + OUT;
+      const lo = RULER + EDGE;
+      const depth = (v: number, a: number, b: number) => (v < a ? v - a : v > b ? v - b : 0);
+      const dx = depth(p.x, lo, w - EDGE), dy = depth(p.y, lo, h - EDGE);
+      if (moved && !far && (dx || dy)) {
+        const sp = (d: number) => Math.sign(d) * Math.min(28, 2 + Math.abs(d) * 0.35);
+        ed.viewport.panX -= dx ? sp(dx) : 0;
+        ed.viewport.panY -= dy ? sp(dy) : 0;
+        // The same screen point is a new page point now: let the tool follow.
+        const again = this.info(e);
+        this.onCursor(again.world);
+        ed.tool.move?.(again, true);
+        ed.requestRender();
+      }
+      requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }
+
   private hitGuide(p: Vec) {
     const vp = this.ed.viewport;
     if (!this.ed.snapper.settings.guides) return null;
@@ -703,6 +755,7 @@ export class CanvasView {
       else if (this.spaceHeld) c.style.cursor = this.down ? 'grabbing' : 'grab';
       ed.tool.move?.(pi, this.down);
       if (this.down) { ed.requestRender(); if (ed.tool.id === 'select' && ed.tool.busy?.()) ed.hooks.panelDragOver?.(e.clientX, e.clientY); }
+      if (this.down && e.buttons & 1) { this.dragEvt = e; this.startAutoPan(); }
     });
     const end = (e: PointerEvent) => {
       if (!this.down) return;

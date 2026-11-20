@@ -5,6 +5,7 @@
 // slide along their edge, so the mesh always covers the whole object.
 import type { MeshPaint } from '../model/types';
 import { hexToRgb, rgbToHex } from '../renderer/paint';
+import { engine } from '../geometry/boolean';
 
 /** Index of grid point (row r, column c). */
 export const mi = (m: Pick<MeshPaint, 'cols'>, r: number, c: number) => r * (m.cols + 1) + c;
@@ -87,6 +88,13 @@ export function meshColorAt(m: MeshPaint, x: number, y: number): { color: string
 
 /** Rasterize the mesh into W × H RGBA pixels covering the bounds. */
 export function rasterMesh(m: MeshPaint, W: number, H: number): Uint8ClampedArray {
+  // The Rust engine (wasm-geometry `mesh_raster`) does the same, pixel for pixel.
+  const e = engine();
+  if (e.meshRaster) {
+    const n = (m.rows + 1) * (m.cols + 1), pts = new Float64Array(n * 2), cols = new Float64Array(n * 4), tab = colorTable(m);
+    for (let i = 0; i < n; i++) { pts[i * 2] = m.pts[i][0]; pts[i * 2 + 1] = m.pts[i][1]; cols.set(tab[i], i * 4); }
+    return new Uint8ClampedArray(e.meshRaster(pts, cols, m.rows, m.cols, W, H).buffer);
+  }
   const px = new Uint8ClampedArray(W * H * 4), tab = colorTable(m), o = [0, 0, 0, 0];
   for (let r = 0; r < m.rows; r++) for (let c = 0; c < m.cols; c++) {
     const P = (rr: number, cc: number) => { const q = m.pts[mi(m, rr, cc)]; return { x: q[0] * W, y: q[1] * H }; };

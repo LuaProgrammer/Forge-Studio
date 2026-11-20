@@ -1,11 +1,12 @@
 import { invert, multiply, transformRect, transformToMatrix, type Mat } from '../math/matrix';
 import type { Store } from '../model/store';
-import type { BlendMode, TextNode, VNode } from '../model/types';
+import type { BlendMode, TextNode, VNode, WidthPoint } from '../model/types';
 import { markerD, markerSpots } from '../geometry/markers';
 import { cloneDepth, fontString, geomKey, leafWorldBounds, localBounds, nodeGeometry, pieceWidth, radialInstances, textLayout, worldBounds } from '../geometry/compute';
 import { hasRuns, pieceFont, styledLines } from '../geometry/richtext';
 import { textPathLayout } from '../geometry/textpath';
 import { drawHalftone, hardMask } from '../paint/halftone';
+import { widthOutline } from '../geometry/width';
 import { toPath2D, tracePath } from '../geometry/path';
 import { onPaintReady, paintOpacity, paintStyle, type PaintEnv } from './paint';
 
@@ -285,7 +286,12 @@ export class Renderer {
     if (!under) doFill();
     const stroke = paintStyle(ctx, st.stroke, env);
     ctx.globalAlpha = a0 * paintOpacity(st.stroke);
-    if (stroke && st.strokeWidth > 0) {
+    if (stroke && st.strokeWidth > 0 && st.widthProfile?.length) {
+      // Variable width (the Width tool): the stroke's outline, filled with its paint.
+      const k = Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])) || 1;
+      ctx.fillStyle = stroke;
+      ctx.fill(this.widthPath(n.id, st.strokeWidth, st.widthProfile, Math.max(0.02, 0.25 / k)), 'evenodd');
+    } else if (stroke && st.strokeWidth > 0) {
       ctx.strokeStyle = stroke;
       ctx.lineWidth = st.strokeWidth;
       ctx.lineCap = st.lineCap;
@@ -307,6 +313,20 @@ export class Renderer {
     }
     ctx.globalAlpha = a0;
     if (under) doFill();
+  }
+
+  /** Variable-width outlines, by geometry, width and profile (and flattening detail). */
+  private widthCache = new Map<string, { key: string; p: Path2D }>();
+  private widthPath(id: string, sw: number, profile: WidthPoint[], tol: number): Path2D {
+    const key = `${geomKey(this.store, id)}|${sw}|${JSON.stringify(profile)}|${tol.toPrecision(2)}`;
+    const hit = this.widthCache.get(id);
+    if (hit && hit.key === key) return hit.p;
+    const d = nodeGeometry(this.store, id) ?? [];
+    const p = new Path2D();
+    for (const r of widthOutline(d, sw, profile, tol)) { if (r.length < 3) continue; p.moveTo(r[0].x, r[0].y); for (let i = 1; i < r.length; i++) p.lineTo(r[i].x, r[i].y); p.closePath(); }
+    if (this.widthCache.size > 256) this.widthCache.clear();
+    this.widthCache.set(id, { key, p });
+    return p;
   }
 
   /** Every subpath closed (so inside / outside means something). */

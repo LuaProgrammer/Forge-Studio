@@ -1,7 +1,7 @@
 import { BRAND } from '../../brand';
 import type { Vec } from '../math/matrix';
 import type { BooleanOp } from '../model/types';
-import { decodeRings, encodeRings, jsEngine, OP_CODE, setEngine, type GeometryEngine } from './boolean';
+import { decodeRings, encodeRings, jsEngine, OP_CODE, setEngine, type GeometryEngine, type RingSet } from './boolean';
 
 interface WasmExports {
   default: (input?: unknown) => Promise<unknown>;
@@ -11,6 +11,15 @@ interface WasmExports {
   simplify_ring(ring: Float64Array, tolerance: number): Float64Array;
   alpha_bleed(rgba: Uint8Array, width: number, height: number): void;
   engine_version(): string;
+  fit_ring(pts: Float64Array, closed: boolean, error: number, cornerDeg: number): Float64Array;
+  stroke_polylines(buf: Float64Array, width: number, join: number, cap: number, miterLimit: number): Float64Array;
+  width_outline(pts: Float64Array, closed: boolean, half: Float64Array): Float64Array;
+  planar_regions(buf: Float64Array, minArea: number): Float64Array;
+  mesh_raster(pts: Float64Array, colors: Float64Array, rows: number, cols: number, w: number, h: number): Uint8Array;
+  halftone_dots(rgba: Uint8Array, w: number, h: number, mode: number, radius: number, angles: Float64Array): Float32Array;
+  hard_mask(rgba: Uint8Array): void;
+  mask_rings(mask: Uint8Array, w: number, h: number): Float64Array;
+  pack_rects(sizes: Float64Array, maxW: number, pad: number): Float64Array;
 }
 
 // Resolved at build time: empty when `npm run wasm` has not been run, so the app falls back to JS.
@@ -35,6 +44,31 @@ export async function loadWasmEngine(): Promise<GeometryEngine> {
         const view = rgba instanceof Uint8Array ? rgba : new Uint8Array(rgba.buffer, rgba.byteOffset, rgba.byteLength);
         m.alpha_bleed(view, w, h);
       },
+      fit: (pts, closed, error, deg) => m.fit_ring(pts, closed, error, deg),
+      strokePolylines: (buf, width, join, cap, ml) => decodeRings(m.stroke_polylines(buf, width, join, cap, ml)),
+      widthOutline: (pts, closed, half) => decodeRings(m.width_outline(pts, closed, half)),
+      planarRegions: (shapes, minArea) => {
+        const parts = shapes.map((r) => encodeRings(r));
+        const buf = new Float64Array(1 + parts.reduce((a, p) => a + p.length, 0));
+        buf[0] = shapes.length;
+        let o = 1;
+        for (const p of parts) { buf.set(p, o); o += p.length; }
+        const out = m.planar_regions(buf, minArea), res: { rings: RingSet; top: number }[] = [];
+        let i = 1;
+        for (let k = 0; k < out[0]; k++) {
+          const top = out[i++], rc = out[i];
+          let j = i + 1;
+          for (let r = 0; r < rc; r++) j += 1 + out[j] * 2;
+          res.push({ top, rings: decodeRings(out.subarray(i, j)) });
+          i = j;
+        }
+        return res;
+      },
+      meshRaster: (pts, colors, rows, cols, w, h) => m.mesh_raster(pts, colors, rows, cols, w, h),
+      halftoneDots: (rgba, w, h, mode, radius, angles) => m.halftone_dots(rgba, w, h, mode, radius, angles),
+      hardMask: (rgba) => m.hard_mask(rgba),
+      maskRings: (mask, w, h) => decodeRings(m.mask_rings(mask, w, h)),
+      packRects: (sizes, maxW, pad) => m.pack_rects(sizes, maxW, pad),
     };
     setEngine(eng);
     console.info(`[${BRAND.name}] WASM geometry engine ${m.engine_version()} ready`);

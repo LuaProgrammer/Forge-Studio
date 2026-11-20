@@ -18,6 +18,8 @@ export interface CustomCorner { name: string; pts: [number, number][] }
 export interface SubPath { closed: boolean; nodes: Anchor[] }
 export type PathData = SubPath[];
 
+/** One width point of a variable-width stroke: where along the path (0…1) and how wide there (× the stroke width). */
+export interface WidthPoint { t: number; w: number }
 export interface GradientStop { offset: number; color: string; alpha: number }
 export type Paint =
   | { type: 'none' }
@@ -112,6 +114,8 @@ export interface Style {
   strokeAlign?: 'center' | 'inside' | 'outside';
   /** Stroke order (SVG paint-order, Inkscape's Fill and Stroke › Stroke style › Order): 'stroke' draws the stroke under the fill. */
   paintOrder?: 'normal' | 'stroke';
+  /** Variable width (the Width tool, Illustrator's): points along the path (t 0…1 of its length) with the stroke's width there as a multiple of `strokeWidth`. */
+  widthProfile?: WidthPoint[];
   /** Effect › Pixelate › Color Halftone (a raster effect drawn over the object's own pixels). */
   halftone?: import('../paint/halftone').Halftone & { on: boolean };
 }
@@ -147,11 +151,21 @@ interface Base {
   tag?: string;
   /** Path Effects, applied in order to the node's outline (paths and shapes). */
   effects?: import('../geometry/effects').PathEffect[];
+  /** Made by a blend's steps (rebuilt from its ends), or a Symmetry copy of another object. */
+  generated?: 'blend';
 }
 
 export interface LayerNode extends Base { type: 'layer'; children: string[]; expanded?: boolean }
 /** A group; with `clip` its last (topmost) child clips or masks the others (Inkscape's Object › Clip / Mask). */
-export interface GroupNode extends Base { type: 'group'; children: string[]; expanded?: boolean; clip?: 'clip' | 'mask' }
+export interface GroupNode extends Base {
+  type: 'group'; children: string[]; expanded?: boolean; clip?: 'clip' | 'mask';
+  /** A blend (Illustrator's Object › Blend): `a` and `b` are its two ends, the children between them are made from them. */
+  blend?: { steps: number; a: string; b: string };
+  /** Auto layout (Figma's): the children stacked in a row or column with a gap and padding, kept that way. */
+  layout?: AutoLayout;
+}
+/** Auto layout of a group: direction, gap between children, padding inside the frame, cross-axis alignment. */
+export interface AutoLayout { dir: 'row' | 'column'; gap: number; pad: [number, number, number, number]; align: 'start' | 'center' | 'end'; wrap?: number }
 export interface PathNode extends Base { type: 'path'; d: PathData }
 export interface RectNode extends Base { type: 'rect'; w: number; h: number; radius: [number, number, number, number]; cornerStyle?: CornerStyle; /** Per-corner styles (tl, tr, br, bl); `cornerStyle` is the fallback. */ cornerStyles?: [CornerStyle, CornerStyle, CornerStyle, CornerStyle] }
 /** Live polygon / star (Illustrator live shape). Centered on the local origin. */
@@ -193,7 +207,8 @@ export interface RadialNode extends Base { type: 'radial'; params: RadialParams;
  */
 export interface OffsetNode extends Base { type: 'offset'; d: PathData; distance: number; source?: string }
 /** Inkscape's clone (Alt+D): draws its original (`ref`) in its own place; the original's shape and style follow live. */
-export interface CloneNode extends Base { type: 'clone'; ref: string }
+/** A clone; `mirror` (a page-space matrix) marks a Symmetry copy: it stays that transform of its original. */
+export interface CloneNode extends Base { type: 'clone'; ref: string; mirror?: [number, number, number, number, number, number] }
 export type VNode = LayerNode | GroupNode | PathNode | RectNode | StarNode | EllipseNode | ImageNode | TextNode | BooleanNode | RadialNode | OffsetNode | CloneNode;
 export type NodeType = VNode['type'];
 export type ContainerNode = LayerNode | GroupNode | BooleanNode | RadialNode;

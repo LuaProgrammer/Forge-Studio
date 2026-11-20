@@ -261,6 +261,12 @@ export const ICONS = {
   // Envelope warp: a sheet bent like a flag (soft) with its warped top and bottom edges and the four corner points.
   envelope: P_('M3 7C8 2 16 12 21 7V17C16 22 8 12 3 17Z', SOFT) + P_(band(cubicPts(3, 7, 8, 2, 16, 12, 21, 7), 1.4) + band(cubicPts(3, 17, 8, 12, 16, 22, 21, 17), 1.4) + ci(3, 7, 2) + ci(21, 7, 2) + ci(3, 17, 2) + ci(21, 17, 2)),
   // Liquify tools: the shape being reshaped (soft) and the brush (solid).
+  // Width tool: a stroke that swells in the middle and tapers to its ends, with its width handle across it.
+  width: P_('M2.5 16C6 6.5 18 6.5 21.5 16 18 11 6 11 2.5 16Z') + P_(rr(11.3, 3, 1.4, 11, 0.7) + pg(12, 1.6, 14, 3.6, 12, 5.6, 10, 3.6) + pg(12, 11.4, 14, 13.4, 12, 15.4, 10, 13.4), SOFT),
+  // Blend: a circle turning into a rounded square, the in-between steps in the softer tone.
+  blend: P_(ci(5, 12, 3.6) + rr(15.5, 7.5, 7, 9, 2)) + P_(ci(9, 12, 3.7) + rr(11, 8.2, 7.4, 7.6, 3), SOFT),
+  // Symmetry: one half drawn, its mirror image across the line.
+  symmetry: P_('M10.8 3.5C6.5 3.5 3 7.2 3 11.6S6.5 20.5 10.8 20.5Z' + rr(11.4, 1.5, 1.2, 21, 0.6)) + P_('M13.2 3.5c4.3 0 7.8 3.7 7.8 8.1s-3.5 8.9-7.8 8.9Z', SOFT),
   warp: P_('M2.5 15.5c3-4 5.5-1 8.5-3.5s5.5-6 10.5-4v9.5c-4.5 3-8 0-11 1.8S5 21 2.5 20Z', SOFT) + P_(ci(14.5, 8, 5) + ci(14.5, 8, 3.3), EO) + P_('M5 4.5h5.5l-1.6-1.6 1.1-1.1 3.5 3.5-3.5 3.5-1.1-1.1 1.6-1.6H5Z'),
   twirl: P_(ci(12, 12, 9.8), FAINT) + P_(band(spiralPts(12, 12, 0.6, 8.6, 2.1), 2)),
   pucker: P_(rr(4, 4, 16, 16, 1), FAINT) + P_('M3.5 3.5Q12 9.5 20.5 3.5 14.5 12 20.5 20.5 12 14.5 3.5 20.5 9.5 12 3.5 3.5Z'),

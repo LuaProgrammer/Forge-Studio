@@ -1,6 +1,7 @@
 import type { Vec } from '../math/matrix';
 import type { Anchor, SubPath } from '../model/types';
 import { anchor } from './path';
+import { engine } from './boolean';
 
 /**
  * Converts flattened polygons (e.g. boolean results) back into clean, editable Bézier
@@ -8,6 +9,22 @@ import { anchor } from './path';
  * curved runs are fitted with cubic Béziers (Schneider's algorithm).
  */
 export function fitRing(input: Vec[], closed: boolean, error = 0.5, cornerDeg = 40): SubPath {
+  // The Rust engine does the same fit (wasm-geometry/src/extra.rs `fit_ring`), much faster on long runs.
+  const e = engine();
+  if (e.fit && input.length > 2) {
+    const buf = new Float64Array(input.length * 2);
+    input.forEach((p, i) => { buf[i * 2] = p.x; buf[i * 2 + 1] = p.y; });
+    const o = e.fit(buf, closed, error, cornerDeg), nodes: Anchor[] = [];
+    for (let k = 0, i = 1; k < o[0]; k++, i += 7) {
+      nodes.push({ x: o[i], y: o[i + 1], ix: o[i + 2], iy: o[i + 3], ox: o[i + 4], oy: o[i + 5], smooth: !!o[i + 6] });
+    }
+    return { closed, nodes };
+  }
+  return fitRingJS(input, closed, error, cornerDeg);
+}
+
+/** The JS fit (the fallback; the Rust engine's is the same algorithm). */
+export function fitRingJS(input: Vec[], closed: boolean, error = 0.5, cornerDeg = 40): SubPath {
   const pts = dedupe(input, closed);
   if (pts.length < 3) return { closed, nodes: pts.map((p) => anchor(p.x, p.y)) };
   const n = pts.length;
