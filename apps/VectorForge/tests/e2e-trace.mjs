@@ -49,6 +49,19 @@ for (const m of ['edges', 'quantize', 'steps', 'colors', 'grays', 'centerline', 
   await wait(400);
 }
 check('modes switch without errors', !errors.length, errors.join('\n'));
+// Picking a preset shows its name and its settings; changing a setting afterwards shows Custom. The options aren't
+// rebuilt (the same elements stay).
+const presetSel = () => W(() => { const f = [...document.querySelectorAll('.trace-opts .field')].find((x) => x.textContent.startsWith('Preset')); return { text: f.querySelector('.dd-in').value, mode: [...document.querySelectorAll('.trace-opts .field')].find((x) => x.textContent.startsWith('Mode')).querySelector('.dd-in').value }; });
+await W(() => { window.__optsEl = document.querySelector('.trace-opts .field'); const f = [...document.querySelectorAll('.trace-opts .field')].find((x) => x.textContent.startsWith('Preset')); const sel = f.querySelector('select'); sel.value = [...sel.options].find((o) => o.textContent === 'Pixel Art').value; sel.dispatchEvent(new Event('change', { bubbles: true })); });
+await wait(300);
+const p1 = await presetSel();
+check('preset shows its name and its mode', p1.text === 'Pixel Art' && p1.mode === 'Pixel art', JSON.stringify(p1));
+check('options are kept, not rebuilt', await W(() => window.__optsEl === document.querySelector('.trace-opts .field') && window.__optsEl.isConnected));
+await W(() => { const cb = [...document.querySelectorAll('.trace-opts label.check')].find((l) => l.textContent === 'Curves').querySelector('input'); cb.checked = !cb.checked; cb.dispatchEvent(new Event('change')); });
+await wait(200);
+check('a changed setting shows Custom', (await presetSel()).text === 'Custom');
+await W(() => { const f = [...document.querySelectorAll('.trace-opts .field')].find((x) => x.textContent.startsWith('Mode')); const sel = f.querySelector('select'); sel.value = 'brightness'; sel.dispatchEvent(new Event('change', { bubbles: true })); });
+await wait(300);
 // A focused dropdown inside a scrolling frame takes the wheel; the frame doesn't scroll.
 await W(() => { const f = document.querySelector('.trace-opts'); f.style.maxHeight = '120px'; f.scrollTop = 0; });
 const dd = await page.$('.trace-opts .field .dd-in');
@@ -57,7 +70,7 @@ await dd.focus();
 const before = await W(() => ({ v: [...document.querySelectorAll('.trace-opts .field')].find((f) => f.textContent.startsWith('Mode')).querySelector('select').value, st: document.querySelector('.trace-opts').scrollTop }));
 for (const x of [ddb.x + 20, ddb.x + ddb.width - 6]) { await page.mouse.move(x, ddb.y + ddb.height / 2); await page.mouse.wheel({ deltaY: 100 }); await wait(150); }
 const after = await W(() => ({ st: document.querySelector('.trace-opts').scrollTop, focused: document.activeElement?.classList.contains('dd-in') }));
-check('focused dropdown keeps the wheel (frame stays put)', after.st === before.st && after.focused, JSON.stringify({ before, after }));
+check('focused dropdown keeps the wheel (frame stays put) and its focus', after.st === before.st && after.focused, JSON.stringify({ before, after }));
 await W(() => { const f = document.querySelector('.trace-opts'); f.style.maxHeight = ''; document.activeElement?.blur(); });
 await page.screenshot({ path: `${out}t1-trace.png` });
 // Apply to both images.

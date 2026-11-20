@@ -145,57 +145,71 @@ export async function traceBitmapDialog(ed: Editor) {
     clearTimeout(timer);
     timer = window.setTimeout(() => { if (resample) void load(); else run(); }, 120);
   };
-  const range = (label: string, min: number, max: number, step: number, get: () => number, set: (v: number) => void, suffix = '', resample = false, title = '') => {
-    const sl = new Slider({ label, min, max, step, get, set: (v) => { set(v); later(resample); }, suffix, decimals: step < 1 ? 2 : 0, hardMax: max, prop: null });
-    if (title) sl.el.title = title;
-    return sl.el;
-  };
-  const check = (label: string, get: () => boolean, set: (v: boolean) => void, title = '') => {
-    const c = h('input', { type: 'checkbox' }); c.checked = get();
-    c.onchange = () => { set(c.checked); later(); };
-    return h('label', { class: 'check', title }, c, h('span', {}, label));
-  };
   const opts = h('div', { class: 'form trace-opts' });
-  const build = () => {
-    const m = o.mode;
-    const scans = m === 'steps' || m === 'colors' || m === 'grays';
-    const ignore = new ColorInput({ host: colorHost('Background color to leave out', () => ({ color: o.ignoreColor ?? '#ffffff', alpha: 1 }), (c) => { o.ignoreColor = c; later(); }), noOpacity: true });
-    const preset = selectField('Preset', [['', 'Custom'], ...TRACE_PRESETS.map((p, i) => [String(i), p.name] as [string, string])], () => '', (v) => {
-      if (v === '') return;
-      Object.assign(o, TRACE_DEFAULTS, TRACE_PRESETS[Number(v)].o);
-      build(); later(true);
-    });
-    const mode = selectField('Mode', MODES, () => o.mode, (v) => { o.mode = v; build(); later(true); });
-    opts.replaceChildren(
-      preset.el, mode.el,
-      ...(m === 'brightness' || m === 'centerline' ? [range('Threshold', 0, 1, 0.01, () => o.threshold, (v) => { o.threshold = v; }, '', false, 'Pixels darker than this are traced')] : []),
-      ...(m === 'edges' ? [range('Edge strength', 0.01, 1, 0.01, () => o.edge ?? 0.25, (v) => { o.edge = v; }, '', false, 'How sharp a change in brightness counts as an edge')] : []),
-      ...(m === 'quantize' || scans ? [range(m === 'colors' || m === 'quantize' ? 'Colors' : 'Scans', 2, m === 'colors' ? 64 : 32, 1, () => o.scans, (v) => { o.scans = v; })] : []),
-      ...(scans ? [check('Stack scans', () => o.stack, (v) => { o.stack = v; }, 'Each scan covers the ones above it: no gaps between colors (off: shapes side by side)')] : []),
-      ...(m === 'centerline' ? [range('Max line width', 1, 60, 1, () => o.maxStroke ?? 12, (v) => { o.maxStroke = v; }, ' px', false, 'Wider shapes are traced as filled outlines, thinner ones as center lines')] : []),
-      ...(m === 'pixel' ? [check('Curves', () => !!o.pixelCurves, (v) => { o.pixelCurves = v; }, 'Round the pixel staircase into curves (off: every pixel corner stays)')] : []),
-      ...(scans || m === 'pixel' ? [
-        check('Remove background', () => o.removeBackground, (v) => { o.removeBackground = v; build(); }, m === 'pixel' ? 'Leave out the color in the corners' : 'Leave out the lightest color, or the one picked below'),
-        ...(o.removeBackground && scans ? [
-          h('div', { class: 'row trace-ignore' }, check('Pick the color', () => !!o.ignoreColor, (v) => { o.ignoreColor = v ? (o.ignoreColor ?? '#ffffff') : null; build(); }), o.ignoreColor ? ignore.el : h('span', { class: 'hint' }, 'the lightest')),
-          check('Only where it reaches the edges', () => !!o.edgeBackground, (v) => { o.edgeBackground = v; }, 'The same color enclosed by others is still traced'),
-        ] : []),
-      ] : []),
-      h('div', { class: 'plabel' }, 'Clean up'),
-      check('Invert', () => o.invert, (v) => { o.invert = v; }),
-      range('Blur first', 0, 8, 0.5, () => o.blur ?? 0, (v) => { o.blur = v; }, ' px', false, 'Soften the picture before tracing: smoother outlines from noisy pictures and photos'),
-      range('Speckles', 0, 200, 1, () => o.speckles, (v) => { o.speckles = v; }, ' px', false, 'Spots smaller than this are left out'),
-      ...(m === 'pixel' && !o.pixelCurves ? [] : [
-        range('Smooth corners', 0, 1, 0.05, () => o.smooth, (v) => { o.smooth = v; }),
-        range('Optimize', 0, 3, 0.05, () => o.optimize, (v) => { o.optimize = v; }, '', false, 'How closely the curves follow the pixels (higher: fewer nodes)'),
-        check('Snap curves to lines', () => !!o.snapLines, (v) => { o.snapLines = v; }, 'Nearly straight curves become lines, nearly level or upright lines exactly so'),
-      ]),
-      range('Detail', 100, 3000, 50, () => o.resolution ?? 900, (v) => { o.resolution = v; }, ' px', true, 'The largest side of the picture as it is traced: more is finer and slower'),
-      h('div', { class: 'plabel' }, 'Result'),
-      check('Replace the original', () => replace, (v) => { replace = v; }, 'Delete the traced image (or art) when applying'),
-    );
+  // The options are built once; picking a preset or a mode only shows, hides and refreshes them (the box you are
+  // in keeps its focus, the list keeps its scroll). Each control: its element, when it shows, how it refreshes.
+  const ctrls: { el: HTMLElement; show: () => boolean; sync: () => void }[] = [];
+  const add = (el: HTMLElement, show: () => boolean = () => true, sync: () => void = () => {}) => { ctrls.push({ el, show, sync }); return el; };
+  /** The preset whose settings are the current ones ('' = Custom). */
+  const matchPreset = () => {
+    const keys = Object.keys(TRACE_DEFAULTS) as (keyof TraceOptions)[];
+    const i = TRACE_PRESETS.findIndex((p) => keys.every((k) => JSON.stringify(({ ...TRACE_DEFAULTS, ...p.o } as TraceOptions)[k] ?? null) === JSON.stringify(o[k] ?? null)));
+    return i < 0 ? '' : String(i);
   };
-  build();
+  const changed = (resample = false) => { refresh(); later(resample); };
+  const range = (label: string, min: number, max: number, step: number, get: () => number, set: (v: number) => void, show?: () => boolean, suffix = '', resample = false, title = '') => {
+    const sl = new Slider({ label, min, max, step, get, set: (v, f) => { set(v); if (f) refresh(); later(resample); }, suffix, decimals: step < 1 ? 2 : 0, hardMax: max, prop: null });
+    if (title) sl.el.title = title;
+    return add(sl.el, show, () => sl.sync());
+  };
+  const check = (label: string, get: () => boolean, set: (v: boolean) => void, show?: () => boolean, title = '') => {
+    const c = h('input', { type: 'checkbox' }); c.checked = get();
+    c.onchange = () => { set(c.checked); changed(); };
+    return add(h('label', { class: 'check', title }, c, h('span', {}, label)), show, () => { c.checked = get(); });
+  };
+  const head = (t: string, show?: () => boolean) => add(h('div', { class: 'plabel' }, t), show);
+  const M = (...ms: TraceOptions['mode'][]) => () => ms.includes(o.mode);
+  const scans = M('steps', 'colors', 'grays');
+  const curves = () => !(o.mode === 'pixel' && !o.pixelCurves);
+
+  const preset = selectField('Preset', [['', 'Custom'], ...TRACE_PRESETS.map((p, i) => [String(i), p.name] as [string, string])], matchPreset, (v) => {
+    if (v === '') return;
+    Object.assign(o, TRACE_DEFAULTS, TRACE_PRESETS[Number(v)].o);
+    changed(true);
+  });
+  add(preset.el, undefined, () => preset.bindings.forEach((b) => b.sync?.()));
+  const mode = selectField('Mode', MODES, () => o.mode, (v) => { o.mode = v; changed(true); });
+  add(mode.el, undefined, () => mode.bindings.forEach((b) => b.sync?.()));
+  range('Threshold', 0, 1, 0.01, () => o.threshold, (v) => { o.threshold = v; }, M('brightness', 'centerline'), '', false, 'Pixels darker than this are traced');
+  range('Edge strength', 0.01, 1, 0.01, () => o.edge ?? 0.25, (v) => { o.edge = v; }, M('edges'), '', false, 'How sharp a change in brightness counts as an edge');
+  range('Colors', 2, 64, 1, () => o.scans, (v) => { o.scans = v; }, M('colors', 'quantize'));
+  range('Scans', 2, 32, 1, () => o.scans, (v) => { o.scans = v; }, M('steps', 'grays'));
+  check('Stack scans', () => o.stack, (v) => { o.stack = v; }, scans, 'Each scan covers the ones above it: no gaps between colors (off: shapes side by side)');
+  range('Max line width', 1, 60, 1, () => o.maxStroke ?? 12, (v) => { o.maxStroke = v; }, M('centerline'), ' px', false, 'Wider shapes are traced as filled outlines, thinner ones as center lines');
+  check('Curves', () => !!o.pixelCurves, (v) => { o.pixelCurves = v; }, M('pixel'), 'Round the pixel staircase into curves (off: every pixel corner stays)');
+  check('Remove background', () => o.removeBackground, (v) => { o.removeBackground = v; }, () => scans() || o.mode === 'pixel', 'Leave out the lightest color (or the one picked), or for pixel art the color in the corners');
+  const bgOn = () => scans() && o.removeBackground;
+  const ignore = new ColorInput({ host: colorHost('Background color to leave out', () => ({ color: o.ignoreColor ?? '#ffffff', alpha: 1 }), (c) => { o.ignoreColor = c; changed(); }), noOpacity: true });
+  const pickBox = h('input', { type: 'checkbox' });
+  pickBox.onchange = () => { o.ignoreColor = pickBox.checked ? (o.ignoreColor ?? '#ffffff') : null; changed(); };
+  const lightest = h('span', { class: 'hint' }, 'the lightest');
+  add(h('div', { class: 'row trace-ignore' }, h('label', { class: 'check' }, pickBox, h('span', {}, 'Pick the color')), ignore.el, lightest), bgOn,
+    () => { pickBox.checked = !!o.ignoreColor; ignore.el.hidden = !o.ignoreColor; lightest.hidden = !!o.ignoreColor; ignore.sync(); });
+  check('Only where it reaches the edges', () => !!o.edgeBackground, (v) => { o.edgeBackground = v; }, bgOn, 'The same color enclosed by others is still traced');
+  head('Clean up');
+  check('Invert', () => o.invert, (v) => { o.invert = v; });
+  range('Blur first', 0, 8, 0.5, () => o.blur ?? 0, (v) => { o.blur = v; }, undefined, ' px', false, 'Soften the picture before tracing: smoother outlines from noisy pictures and photos');
+  range('Speckles', 0, 200, 1, () => o.speckles, (v) => { o.speckles = v; }, undefined, ' px', false, 'Spots smaller than this are left out');
+  range('Smooth corners', 0, 1, 0.05, () => o.smooth, (v) => { o.smooth = v; }, curves);
+  range('Optimize', 0, 3, 0.05, () => o.optimize, (v) => { o.optimize = v; }, curves, '', false, 'How closely the curves follow the pixels (higher: fewer nodes)');
+  check('Snap curves to lines', () => !!o.snapLines, (v) => { o.snapLines = v; }, curves, 'Nearly straight curves become lines, nearly level or upright lines exactly so');
+  range('Detail', 100, 3000, 50, () => o.resolution ?? 900, (v) => { o.resolution = v; }, undefined, ' px', true, 'The largest side of the picture as it is traced: more is finer and slower');
+  head('Result');
+  check('Replace the original', () => replace, (v) => { replace = v; }, undefined, 'Delete the traced image (or art) when applying');
+  opts.replaceChildren(...ctrls.map((c) => c.el));
+  /** Show what the mode uses and put every control's value in step with the settings (a preset changes many). */
+  function refresh() { for (const c of ctrls) { c.el.hidden = !c.show(); c.sync(); } }
+  refresh();
 
   const seg = h('div', { class: 'xp-tabs trace-view' }, ...(['result', 'over', 'original'] as const).map((v) => {
     const b = h('button', { class: `xp-tab${view === v ? ' on' : ''}` }, v === 'result' ? 'Result' : v === 'over' ? 'Over original' : 'Original');
@@ -224,7 +238,7 @@ export async function traceBitmapDialog(ed: Editor) {
   });
   applyBtn.onclick = apply;
   const reset = h('button', { class: 'btn', title: 'Back to the default settings' }, 'Reset');
-  reset.onclick = () => { Object.assign(o, TRACE_DEFAULTS); build(); later(true); };
+  reset.onclick = () => { Object.assign(o, TRACE_DEFAULTS); changed(true); };
 
   const off = s.on('selection', () => { void follow(); });
   const close = modal('Trace Bitmap', h('div', { class: 'trace' },

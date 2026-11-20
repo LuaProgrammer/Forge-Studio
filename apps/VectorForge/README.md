@@ -175,7 +175,8 @@ is run by the tests, so it stays working.
   first, Speckles, Smooth corners, Optimize, **Snap curves to lines**, Detail (the traced resolution). **Remove
   background**: the lightest color or one you pick, everywhere or **only where it reaches the edges**. The preview
   shows the result, the result over the original, or the original; live or with Update. *Replace the original*
-  deletes what was traced.
+  deletes what was traced. The Preset box names the preset the settings match (Custom once one is changed); the options are built once and
+  only shown, hidden and refreshed as the preset or mode changes, so the box in use keeps its focus.
 * **Generate from Path › Fill Between Paths**.
 * **Roblox › Radial Menu…**: build a wedge menu (or a radial array of the selection) with a live result, then OK.
 * **Roblox › Icon Boxes…** (Roblox icon prep; also does what the Inkscape *Object Wrapper & Whiten* extension does): groups each selected object (or the whole selection as one) with a **Size Box** behind it. **Fit each box to its object** (on by default) makes every box the object's current size plus the **padding** (0 by default) on every side, the artwork untouched; turned off, every box gets one **W × H** and the artwork is centered on it (and scaled to fit if you tick that). The artwork can keep its colors, go **white where it has only a fill or only a stroke** (the Inkscape rule: both or neither are left alone), go **all white** (pictures too, to tint in Roblox with ImageColor3) or **grayscale**. The box is **red (FF0000) at 0 % opacity** by default (an invisible size box), with its color, opacity and corner radius yours. Several icons are laid out on a grid (**4 across**, Gap), or stay where they are. Live preview; *Apply + Sprite Sheet…* goes straight on to packing them.
