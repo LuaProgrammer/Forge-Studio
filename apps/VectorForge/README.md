@@ -165,7 +165,17 @@ is run by the tests, so it stays working.
 ### Extensions (Inkscape's menu)
 
 * **Offsets › Dynamic Offset** (`Ctrl+J`) and **Linked Offset** (`Ctrl+Alt+J`): a live offset with a diamond handle on the canvas; the linked one follows its source.
-* **Trace Bitmap…** (`Alt+Shift+B`): brightness, colors or grays, with a live preview.
+* **Trace Bitmap…** (`Alt+Shift+B`, Inkscape's with VectorCraft's Image Trace extras): it traces the **current selection
+  and follows it** while open: every selected image, and any other art as the picture it draws (‹ › previews each;
+  Apply traces them all in one undo step). **Presets** (Black and White Logo, Sketched Art, Silhouettes, Line Art,
+  Technical Drawing, Outline, Edges, 3 / 6 / 16 Colors, Low / High Fidelity Photo, Shades of Gray, Brightness Steps,
+  Pixel Art). **Modes**: Brightness cutoff, Edge detection, Color quantization; Brightness steps, Colors and Grays as
+  scans (stacked or side by side); **Center lines** (thin lines become stroked open paths as wide as the lines, wider
+  areas filled outlines); **Pixel art** (every pixel corner kept, or rounded with Curves). Clean-up: Invert, Blur
+  first, Speckles, Smooth corners, Optimize, **Snap curves to lines**, Detail (the traced resolution). **Remove
+  background**: the lightest color or one you pick, everywhere or **only where it reaches the edges**. The preview
+  shows the result, the result over the original, or the original; live or with Update. *Replace the original*
+  deletes what was traced.
 * **Generate from Path › Fill Between Paths**.
 * **Roblox › Radial Menu…**: build a wedge menu (or a radial array of the selection) with a live result, then OK.
 * **Roblox › Icon Boxes…** (Roblox icon prep; also does what the Inkscape *Object Wrapper & Whiten* extension does): groups each selected object (or the whole selection as one) with a **Size Box** behind it. **Fit each box to its object** (on by default) makes every box the object's current size plus the **padding** (0 by default) on every side, the artwork untouched; turned off, every box gets one **W × H** and the artwork is centered on it (and scaled to fit if you tick that). The artwork can keep its colors, go **white where it has only a fill or only a stroke** (the Inkscape rule: both or neither are left alone), go **all white** (pictures too, to tint in Roblox with ImageColor3) or **grayscale**. The box is **red (FF0000) at 0 % opacity** by default (an invisible size box), with its color, opacity and corner radius yours. Several icons are laid out on a grid (**4 across**, Gap), or stay where they are. Live preview; *Apply + Sprite Sheet…* goes straight on to packing them.
@@ -373,6 +383,10 @@ in-between colors blended evenly from the first to the last).
 
 * **9-slice**: Extensions › Roblox › *9-Slice…* opens one window: drag the four center limits on the source, see it stretched (drag the corner or the sliders), choose a checkered, plain or colored background, OK. *Copy SliceCenter* gives the Roblox values (stroke padding included).
 * **Export…** (`Ctrl+Shift+E`), laid out like Inkscape 1.4's: **Single File** (Document / Page / Selection / Custom area with x0 y0 x1 y1 in any unit, image size in px or DPI, Export Selected Only, background color, live preview, file name with a folder button, format and its settings) and **Batch Export** (Selection or Layers as ticked thumbnails, export rows of suffix / format / settings / DPI with Add Export, prefix, directory, overwrite). Presets (Roblox, Roblox UI 1× 2× 3×, Web, Photo, Print, SVG and your own) are under ⋯. PNG has **alpha edge-bleed** (Pixelfix-style), so Roblox `ImageLabel`s never show dark halos.
+* **Number boxes follow a drag live everywhere**: a box shows the value being dragged, wheeled or typed even where the
+  setting only takes it at the end, and Export's padding, New Document's sizes, Preferences' numbers, the Sprite
+  Sheet's numbers and the stroke dashes now apply while you drag. Dropdowns and boxes stacked in a window keep their
+  height when the window is made taller.
 * **Export padding**: objects (Selection and Document areas, batch items, File › Export PNG) are cut to what they paint, so
   no empty border comes along; **Padding** X / Y (linked by the lock between them, 0 by default) adds room on purpose.
   Page, Artboard and Custom areas stay exactly their size (plus the padding).
@@ -539,6 +553,9 @@ You can also drop SVG, PNG or `.vforge` files onto the canvas.
   Preferences search, the Start screen, docks on all sides and moving the Tools panel and control bar.
 * `tests/extensions.test.ts` covers math in fields, offsets, Fill Between Paths, clip groups, Trace Bitmap and CMYK; `tests/inkscape-more.test.ts` covers clones, symbols, Arrange and path effects.
 * `tests/e2e-tools.mjs` also runs Calligraphy, Paint Bucket, Spray and Tweak once.
+* `tests/trace.test.ts` covers Trace Bitmap's center lines, pixel art, edge detection, edge-only background removal,
+  snapping curves to lines and every preset; `tests/e2e-trace.mjs` traces the selection as it changes (images and other
+  art), every mode, applying to two images, a number box following a drag live and Icon Boxes' dropdown heights.
 * `tests/snap-measure.test.ts` covers construction guides (and sliding to an edge), perpendicular snapping, handle snapping
   on/off, gradient stop values, measurements as snap targets and the notification time limits; `tests/e2e-measure.mjs`
   keeps a measurement, finds it in Layers, drags and snaps its end, undoes, deletes it, snaps a gradient's ends and a stop

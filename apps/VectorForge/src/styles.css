@@ -444,6 +444,9 @@ button.ly-tag:hover { width: calc(var(--ly-tagw) + 2px); margin-left: 2px; }
 .modal-panel > div { flex: 1; min-height: 0; width: auto; min-width: 0; }
 .modal-probe { position: fixed; left: -20000px; top: 0; visibility: hidden; pointer-events: none; display: flex; flex-direction: column; }
 .form { display: flex; flex-direction: column; gap: 8px; }
+/* Fields grow along a row; stacked in a column (a form, a window's body) they keep their own height, so a window
+   made taller doesn't stretch its dropdowns and boxes. */
+:is(.form, .ib, .modal-panel > div, .dock-body > div) > :is(.field, .nb, .dd) { flex: 0 0 auto; }
 .prow { display: grid; grid-template-columns: 130px 1fr auto; align-items: center; gap: 8px; }
 .prow > label { color: var(--muted); }
 .prow.resettable { grid-template-columns: 130px 1fr auto auto; }
@@ -591,7 +594,14 @@ button.ly-tag:hover { width: calc(var(--ly-tagw) + 2px); margin-left: 2px; }
 .wheel { width: 180px; height: 180px; cursor: crosshair; touch-action: none; }
 .color-head .sw { width: 20px; height: 20px; }
 .ly-clip { display: inline-grid; vertical-align: -2px; margin-right: 4px; color: var(--accent-hi); }
-.trace { display: grid; grid-template-columns: 1fr 330px; gap: 16px; }
+.trace { display: grid; grid-template-columns: minmax(260px, 1fr) 356px; gap: 16px; min-height: 0; }
+.trace-left { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+.trace-left .trace-opts { flex: 1; min-height: 0; overflow: auto; padding-right: 4px; }
+.trace-btns { flex: none; }
+.trace-src { justify-content: center; gap: 6px; min-height: 22px; }
+.trace-which { font-size: 11px; color: var(--muted); max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trace-live { justify-content: space-between; width: 340px; }
+.trace-ignore { gap: 8px; } .trace-ignore > .ci, .trace-ignore > .colorinput { flex: 1; }
 .trace-opts .prow { grid-template-columns: 110px 1fr; }
 .trace-opts .row input[type=range] { flex: 1; }
 .trace-side { display: flex; flex-direction: column; gap: 6px; align-items: center; }

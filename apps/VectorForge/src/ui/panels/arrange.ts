@@ -31,10 +31,13 @@ export class StrokePanel extends Panel {
       const idx = i * 2 + k;
       const inp = h('input', { type: 'number', min: '0', step: '1', placeholder: k ? 'gap' : 'dash', value: dash[idx] !== undefined ? String(dash[idx]) : '' });
       inp.onkeydown = (e) => e.stopPropagation();
-      inp.onchange = () => {
+      // Live while dragging or typing; one undo step when it's done.
+      const upd = (fin: boolean) => {
         const vals = Array.from(inp.closest('.dash-grid')!.querySelectorAll('input')).map((x) => (x as HTMLInputElement).value).map((v) => parseFloat(v)).filter((v) => !Number.isNaN(v) && v >= 0);
-        set({ dash: vals.length % 2 ? [...vals, ...vals] : vals }, true, 'Dashes');
+        set({ dash: vals.length % 2 ? [...vals, ...vals] : vals }, fin, 'Dashes');
       };
+      inp.oninput = () => upd(false);
+      inp.onchange = () => upd(true);
       inp.classList.add('nb-in');
       dashFields.push(h('div', { class: 'nb no-lab', title: k ? 'Gap length' : 'Dash length' }, inp));
     }

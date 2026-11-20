@@ -154,7 +154,7 @@ export function newDocView(mode: 'new' | 'setup', spec: DocSpecX, o: { variant: 
 
   /** A number with its unit written beside it, inside the box. */
   const numBox = (get: () => number, set: (v: number) => void, u: () => string, o2: { min?: number; title?: string } = {}) =>
-    new NumberBox({ get: () => r3(get()), set: (v, f) => { if (f) { set(Math.max(o2.min ?? -Infinity, v)); paintSide(); } }, min: o2.min, suffix: ` ${u()}`, title: o2.title, cls: 'ndx-num', live: false, decimals: 3, prop: null }).el;
+    new NumberBox({ get: () => r3(get()), set: (v, f) => { set(Math.max(o2.min ?? -Infinity, v)); if (f) paintSide(); }, min: o2.min, suffix: ` ${u()}`, title: o2.title, cls: 'ndx-num', live: false, decimals: 3, prop: null }).el;
   const sel = <T extends string>(opts: [T, string][], get: () => T, set: (v: T) => void) =>
     new Dropdown({ options: opts.map(([value, label]) => ({ value, label })), value: get(), editable: false, cls: 'ndx-dd', onChange: (v) => { set(v as T); paintSide(); } }).el;
   const lab = (t: string) => h('div', { class: 'ndx-lab' }, t);

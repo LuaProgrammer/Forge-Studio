@@ -258,12 +258,12 @@ function lookRow(kind: LookKind, cv: () => NonNullable<typeof PREFS.canvas>, set
 }
 
 function editingPane(onChange: () => void): HTMLElement[] {
-  const nudge = new NumberBox({ title: 'Nudge distance (arrow keys)', get: () => PREFS.nudge, set: (v, f) => { if (!f) return; setPrefs({ nudge: Math.max(0.1, v || 2) }); onChange(); }, min: 0.1, step: 0.5, suffix: ' px', prop: null, live: false, width: 110, reset: 2 }).el;
-  const limit = new NumberBox({ title: 'Scrolling limit: how far the view can scroll and zoom out from the page center (0 = no limit)', get: () => PREFS.canvasLimit ?? 30000, set: (v, f) => { if (!f) return; setPrefs({ canvasLimit: Math.max(0, Math.round(v)) }); onChange(); }, min: 0, max: 1000000, step: 1000, suffix: ' px', prop: null, live: false, width: 130, reset: 30000 }).el;
+  const nudge = new NumberBox({ title: 'Nudge distance (arrow keys)', get: () => PREFS.nudge, set: (v) => { setPrefs({ nudge: Math.max(0.1, v || 2) }); onChange(); }, min: 0.1, step: 0.5, suffix: ' px', prop: null, live: false, width: 110, reset: 2 }).el;
+  const limit = new NumberBox({ title: 'Scrolling limit: how far the view can scroll and zoom out from the page center (0 = no limit)', get: () => PREFS.canvasLimit ?? 30000, set: (v) => { setPrefs({ canvasLimit: Math.max(0, Math.round(v)) }); onChange(); }, min: 0, max: 1000000, step: 1000, suffix: ' px', prop: null, live: false, width: 130, reset: 30000 }).el;
   const pgOn = h('input', { type: 'checkbox' });
   pgOn.checked = PREFS.pixelGrid !== false;
   pgOn.onchange = () => { setPrefs({ pixelGrid: pgOn.checked }); onChange(); };
-  const pgZoom = new NumberBox({ title: 'The pixel grid shows from this zoom', get: () => PREFS.pixelGridZoom ?? 4000, set: (v, f) => { if (!f) return; setPrefs({ pixelGridZoom: Math.max(100, Math.round(v)) }); onChange(); }, min: 100, max: 100000, step: 100, suffix: ' %', prop: null, live: false, width: 100 }).el;
+  const pgZoom = new NumberBox({ title: 'The pixel grid shows from this zoom', get: () => PREFS.pixelGridZoom ?? 4000, set: (v) => { setPrefs({ pixelGridZoom: Math.max(100, Math.round(v)) }); onChange(); }, min: 100, max: 100000, step: 100, suffix: ' %', prop: null, live: false, width: 100 }).el;
   const cv = () => ({ handleSize: 1, centerSize: 1, cue: 'box' as const, ...(PREFS.canvas ?? {}) });
   const setCv = (p: Partial<NonNullable<typeof PREFS.canvas>>) => { setPrefs({ canvas: { ...cv(), ...p } }); onChange(); };
   const cue = h('select', {}, h('option', { value: 'box' }, 'Dashed box (Inkscape)'), h('option', { value: 'outline' }, 'Object outline'), h('option', { value: 'both' }, 'Both'));

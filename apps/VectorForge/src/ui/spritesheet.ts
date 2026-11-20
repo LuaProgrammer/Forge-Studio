@@ -119,8 +119,11 @@ return Sheet
   };
 
   // The shared number box and dropdown, labels inside (like every panel).
+  // Live while dragging (the sheet is rebuilt at most every 120 ms), and once more when let go.
+  let liveT = 0;
+  const liveBuild = () => { if (liveT) return; liveT = window.setTimeout(() => { liveT = 0; build(); }, 120); };
   const num = (label: string, get: () => number, set: (v: number) => void, min: number, max: number, suffix: string) =>
-    new NumberBox({ label, get, set: (v, f) => { set(v); if (f) build(); }, min, max, suffix, prop: null, cls: 'ss-num' }).el;
+    new NumberBox({ label, get, set: (v, f) => { set(v); if (f) { clearTimeout(liveT); liveT = 0; build(); } else liveBuild(); }, min, max, suffix, prop: null, cls: 'ss-num' }).el;
   const fields = [
     selectField('Sprites', [['selection', 'Selected objects'], ['artboards', 'Artboards']], () => st.source, (v) => { st.source = v; build(); }).el,
     num('Scale', () => st.scale, (v) => { st.scale = Math.max(0.1, Math.min(16, v)); }, 0.1, 16, '×'),

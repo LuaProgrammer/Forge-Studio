@@ -130,10 +130,10 @@ export class NumberBox {
     this.input.addEventListener('keydown', (e) => {
       e.stopPropagation();
       if (e.key === 'Enter') { e.preventDefault(); this.commit(); this.input.blur(); }
-      if (e.key === 'Escape') { e.preventDefault(); this.editing = false; this.input.value = this.text(); this.hint.hidden = true; this.input.blur(); }
+      if (e.key === 'Escape') { e.preventDefault(); this.editing = false; this.pending = null; this.input.value = this.text(); this.hint.hidden = true; this.input.blur(); }
     });
     this.input.addEventListener('change', () => this.commit());
-    this.input.addEventListener('blur', () => { this.editing = false; this.hint.hidden = true; this.el.classList.remove('nb-bad'); this.input.value = this.text(); });
+    this.input.addEventListener('blur', () => { this.editing = false; this.pending = null; this.hint.hidden = true; this.el.classList.remove('nb-bad'); this.input.value = this.text(); });
     if (lab) {
       lab.addEventListener('pointerdown', (e) => {
         if (e.button !== 0 || o.disabled?.()) return;
@@ -159,10 +159,16 @@ export class NumberBox {
   /** A dragged value lands on the box's own precision (no 37.250000001). */
   private snapStep(v: number) { const d = this.o.decimals ?? 2, k = 10 ** d; return this.clamp(Math.round(v * k) / k); }
   private strip(t: string) { const sfx = this.o.suffix; return (sfx && t.trim().endsWith(sfx) ? t.trim().slice(0, -sfx.length) : t).trim(); }
-  private text() { return `${fmtNum(this.o.get(), this.o.decimals)}${this.o.suffix ?? ''}`; }
+  /**
+   * The value of a drag, wheel or typing still under way. The box shows it even when its setter only takes values at
+   * the end (or stores them rounded), so every box follows the pointer live instead of jumping on release.
+   */
+  private pending: number | null = null;
+  private text() { return `${fmtNum(this.pending ?? this.o.get(), this.o.decimals)}${this.o.suffix ?? ''}`; }
   private apply(v: number, final: boolean, show = true) {
     if (!Number.isFinite(v)) return;
     const c = this.clamp(v);
+    this.pending = final ? null : c;
     this.o.set(c, final);
     if (show && document.activeElement !== this.input) this.input.value = this.text();
     this.syncReset();

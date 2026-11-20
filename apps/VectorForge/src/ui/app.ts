@@ -395,7 +395,7 @@ export class App {
       A('path.pf.outline', 'Outline', 'Path', () => pathfinder(s, 'outline'), sel),
       A('ext.dynamicOffset', 'Dynamic Offset', 'Extensions', () => dynamicOffset(s), sel),
       A('ext.linkedOffset', 'Linked Offset', 'Extensions', () => linkedOffset(s), sel),
-      A('ext.traceBitmap', 'Trace Bitmap…', 'Extensions', () => { traceBitmapDialog(ed); }, () => cmd.topLevelSelection(s).some((id) => s.get(id)?.type === 'image')),
+      A('ext.traceBitmap', 'Trace Bitmap…', 'Extensions', () => { traceBitmapDialog(ed); }),
       A('ext.fillBetween', 'Fill Between Paths', 'Extensions', () => fillBetweenPaths(s), two),
       A('ext.radial', 'Radial Menu…', 'Extensions', () => radialDialog(ed)),
       // Effect › Pixelate › Color Halftone: its own panel, with live preview.

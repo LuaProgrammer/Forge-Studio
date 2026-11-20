@@ -3,7 +3,7 @@
 import { apply, invert, type Vec } from './math/matrix';
 import type { Store } from './model/store';
 import { createNode } from './model/factory';
-import type { PathData, Style, VNode } from './model/types';
+import type { Style, VNode } from './model/types';
 import { nodeGeometry } from './geometry/compute';
 import { clonePath, flattenPath } from './geometry/path';
 import { fitRing } from './geometry/fit';
@@ -79,123 +79,36 @@ export function fillBetweenPaths(store: Store, style?: Style) {
 
 // ───────────── Trace Bitmap ─────────────
 
-export interface TraceOptions {
-  mode: 'brightness' | 'colors' | 'grays';
-  /** Brightness cutoff 0…1 (brightness mode). */
-  threshold: number;
-  /** Number of scans (colors / grays modes). */
-  scans: number;
-  invert: boolean;
-  /** Ignore spots smaller than this many pixels. */
-  speckles: number;
-  /** Corner smoothing 0…1 (higher = rounder). */
-  smooth: number;
-  /** Curve-fit tolerance in pixels. */
-  optimize: number;
-  /** Stack scans (each covers the ones above it, no gaps) — colors/grays modes. */
-  stack: boolean;
-  removeBackground: boolean;
-}
-export const TRACE_DEFAULTS: TraceOptions = { mode: 'brightness', threshold: 0.45, scans: 8, invert: false, speckles: 2, smooth: 0.5, optimize: 0.6, stack: true, removeBackground: true };
-
+export { traceImage, traceMask, snapToLines, TRACE_DEFAULTS, TRACE_PRESETS, type TraceLayer, type TraceOptions, type TraceMode } from './trace';
+import type { TraceLayer } from './trace';
 export { maskRings } from './geometry/maskrings';
-import { maskRings } from './geometry/maskrings';
 
-const ringArea = (r: Vec[]) => { let a = 0; for (let i = 0, j = r.length - 1; i < r.length; j = i++) a += (r[j].x + r[i].x) * (r[j].y - r[i].y); return a / 2; };
-
-/** Straight runs of the pixel staircase → corner points, then smooth Béziers (like potrace, simpler). */
-function smoothRing(r: Vec[], o: TraceOptions): PathData[number] | null {
-  // Keep only the corners of the staircase.
-  const pts: Vec[] = [];
-  for (let i = 0; i < r.length; i++) {
-    const a = r[(i - 1 + r.length) % r.length], b = r[i], c = r[(i + 1) % r.length];
-    if ((b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x) !== 0) pts.push(b);
-  }
-  if (pts.length < 3) return null;
-  // Midpoints of the staircase edges trace the shape without the jaggies; corners come back where turns are sharp.
-  // Long straight runs keep their ends (a rectangle stays a rectangle, not a diamond of midpoints).
-  const mids: Vec[] = [];
-  pts.forEach((p, i) => {
-    const q = pts[(i + 1) % pts.length];
-    if (Math.hypot(q.x - p.x, q.y - p.y) > 2.5) mids.push(p, q);
-    else mids.push({ x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 });
-  });
-  const uniq = mids.filter((p, i) => { const q = mids[(i + 1) % mids.length]; return Math.hypot(q.x - p.x, q.y - p.y) > 1e-9; });
-  const simple = engine().simplify(uniq, 0.35 + o.optimize * 0.6);
-  if (simple.length < 3) return null;
-  return fitRing(simple, true, 0.25 + o.optimize, 25 + o.smooth * 90);
-}
-
-/** Trace one mask to path data in pixel space. */
-export function traceMask(mask: Uint8Array, w: number, h: number, o: TraceOptions): PathData {
-  const rings = maskRings(mask, w, h).filter((r) => Math.abs(ringArea(r)) > o.speckles);
-  return rings.map((r) => smoothRing(r, o)).filter((x): x is PathData[number] => !!x);
-}
-
-export interface TraceLayer { color: string; d: PathData }
-
-/** Trace RGBA pixels into one or more filled layers (bottom → top). */
-export function traceImage(px: Uint8ClampedArray, w: number, h: number, o: TraceOptions): TraceLayer[] {
-  const lum = new Float32Array(w * h), alpha = new Float32Array(w * h);
-  for (let i = 0; i < w * h; i++) { const a = px[i * 4 + 3] / 255; alpha[i] = a; lum[i] = ((0.2126 * px[i * 4] + 0.7152 * px[i * 4 + 1] + 0.0722 * px[i * 4 + 2]) / 255) * a + (1 - a); }
-  const hex = (r: number, g: number, b: number) => `#${[r, g, b].map((v) => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, '0')).join('')}`;
-  if (o.mode === 'brightness') {
-    const m = new Uint8Array(w * h);
-    for (let i = 0; i < w * h; i++) m[i] = (lum[i] < o.threshold) !== o.invert ? 1 : 0;
-    return [{ color: o.invert ? '#ffffff' : '#000000', d: traceMask(m, w, h, o) }];
-  }
-  const n = Math.max(2, Math.min(32, Math.round(o.scans)));
-  // Palette: evenly spaced grays, or k-means colors.
-  let centers: number[][];
-  if (o.mode === 'grays') centers = [...Array(n)].map((_, i) => { const v = (i / (n - 1)) * 255; return [v, v, v]; });
-  else {
-    const sample: number[][] = [];
-    const step = Math.max(1, Math.floor((w * h) / 20000));
-    for (let i = 0; i < w * h; i += step) if (alpha[i] > 0.5) sample.push([px[i * 4], px[i * 4 + 1], px[i * 4 + 2]]);
-    if (!sample.length) return [];
-    sample.sort((a, b) => a[0] + a[1] + a[2] - (b[0] + b[1] + b[2]));
-    centers = [...Array(n)].map((_, i) => [...sample[Math.min(sample.length - 1, Math.floor(((i + 0.5) / n) * sample.length))]]);
-    for (let it = 0; it < 8; it++) {
-      const acc = centers.map(() => [0, 0, 0, 0]);
-      for (const p of sample) { let bi = 0, bd = Infinity; centers.forEach((c, k) => { const d = (c[0] - p[0]) ** 2 + (c[1] - p[1]) ** 2 + (c[2] - p[2]) ** 2; if (d < bd) { bd = d; bi = k; } }); const a = acc[bi]; a[0] += p[0]; a[1] += p[1]; a[2] += p[2]; a[3]++; }
-      centers = centers.map((c, k) => (acc[k][3] ? [acc[k][0] / acc[k][3], acc[k][1] / acc[k][3], acc[k][2] / acc[k][3]] : c));
-    }
-  }
-  // Order: lightest at the bottom, so stacked scans cover from light to dark.
-  centers.sort((a, b) => b[0] + b[1] + b[2] - (a[0] + a[1] + a[2]));
-  const label = new Int16Array(w * h).fill(-1);
-  for (let i = 0; i < w * h; i++) {
-    if (alpha[i] < 0.5) continue;
-    const p = o.mode === 'grays' ? [lum[i] * 255, lum[i] * 255, lum[i] * 255] : [px[i * 4], px[i * 4 + 1], px[i * 4 + 2]];
-    let bi = 0, bd = Infinity;
-    centers.forEach((c, k) => { const d = (c[0] - p[0]) ** 2 + (c[1] - p[1]) ** 2 + (c[2] - p[2]) ** 2; if (d < bd) { bd = d; bi = k; } });
-    label[i] = bi;
-  }
-  const out: TraceLayer[] = [];
-  centers.forEach((c, k) => {
-    if (o.removeBackground && k === 0) return; // the lightest scan is usually the background
-    const m = new Uint8Array(w * h);
-    for (let i = 0; i < w * h; i++) m[i] = label[i] >= 0 && (o.stack ? label[i] >= k : label[i] === k) ? 1 : 0;
-    const d = traceMask(m, w, h, o);
-    if (d.length) out.push({ color: hex(c[0], c[1], c[2]), d });
-  });
-  return out;
-}
-
-/** Put traced layers next to an image: paths in the image's space (pixel → image size), grouped. */
-export function placeTrace(store: Store, imageId: string, layers: TraceLayer[], pxW: number, pxH: number) {
-  const img = store.get(imageId) as Extract<VNode, { type: 'image' }>;
-  const sx = img.w / pxW, sy = img.h / pxH;
-  const g = createNode({ type: 'group', name: `Trace of ${img.name}`, transform: { ...img.transform } });
-  store.insert(g, img.parent, indexInParent(store, imageId) + 1);
+/**
+ * Put traced layers next to an image: paths in the image's space (pixel → image size), grouped. Center-line layers
+ * become stroked open paths. `replace` removes the image (one undo step with the trace). Returns the group.
+ */
+export function placeTrace(store: Store, imageId: string, layers: TraceLayer[], pxW: number, pxH: number, o: { replace?: boolean; commit?: boolean; box?: { x: number; y: number; w: number; h: number } } = {}) {
+  const img = store.get(imageId)!;
+  // An image: its own space. Anything else (traced from its picture): the box it was drawn from, in its parent.
+  const box = o.box ?? (img.type === 'image' ? { x: 0, y: 0, w: img.w, h: img.h } : { x: 0, y: 0, w: pxW, h: pxH });
+  const sx = box.w / pxW, sy = box.h / pxH;
+  const g = createNode({ type: 'group', name: `Trace of ${img.name}`, transform: o.box ? { ...createNode({ type: 'group' }).transform } : { ...img.transform } });
+  // A box in page space goes into the object's layer (layers aren't transformed), right above its top-level item.
+  if (o.box) {
+    const layer = store.layerOf(imageId);
+    let top = imageId; while (store.get(top)?.parent && store.get(top)!.parent !== layer) top = store.get(top)!.parent!;
+    store.insert(g, layer, indexInParent(store, top) + 1);
+  } else store.insert(g, img.parent, indexInParent(store, imageId) + 1);
   for (const l of layers) {
-    const d = l.d.map((sp) => ({ closed: sp.closed, nodes: sp.nodes.map((a) => ({ ...a, x: a.x * sx, y: a.y * sy, ix: a.ix * sx, iy: a.iy * sy, ox: a.ox * sx, oy: a.oy * sy })) }));
-    const p = createNode({ type: 'path', name: l.color, d });
-    p.style = { ...p.style, fill: { type: 'solid', color: l.color, alpha: 1 }, stroke: { type: 'none' }, fillRule: 'evenodd' };
+    const d = l.d.map((sp) => ({ closed: sp.closed, nodes: sp.nodes.map((a) => ({ ...a, x: box.x + a.x * sx, y: box.y + a.y * sy, ix: box.x + a.ix * sx, iy: box.y + a.iy * sy, ox: box.x + a.ox * sx, oy: box.y + a.oy * sy })) }));
+    const p = createNode({ type: 'path', name: l.stroke ? `${l.color} lines` : l.color, d });
+    p.style = l.stroke
+      ? { ...p.style, fill: { type: 'none' }, stroke: { type: 'solid', color: l.color, alpha: 1 }, strokeWidth: (l.stroke * (sx + sy)) / 2, lineCap: 'round', lineJoin: 'round' }
+      : { ...p.style, fill: { type: 'solid', color: l.color, alpha: 1 }, stroke: { type: 'none' }, fillRule: 'evenodd' };
     store.insert(p, g.id);
   }
-  store.setSelection([g.id]);
-  store.commit('Trace bitmap');
+  if (o.replace) store.remove(imageId);
+  if (o.commit !== false) { store.setSelection([g.id]); store.commit('Trace bitmap'); }
   return g.id;
 }
 

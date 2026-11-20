@@ -123,8 +123,11 @@ export function exportDialog(ed: Editor) {
     return i;
   };
 
-  const numIn = (value: number, set: (v: number) => void, o: { title?: string; step?: number; w?: string } = {}) => {
-    const nb = new NumberBox({ title: o.title, get: () => Math.round(value * 1000) / 1000, set: (v, f) => { if (f) { set(v); draw(); } }, step: o.step ?? 1, cls: 'xp-num', live: false, prop: null, decimals: 3 });
+  const numIn = (value: number | (() => number), set: (v: number) => void, o: { title?: string; step?: number; w?: string } = {}) => {
+    // Live: the value, the other boxes, the preview and the area on the canvas follow a drag; the window is rebuilt
+    // when it's let go (rebuilding mid-drag would drop the box being dragged).
+    let cur = typeof value === 'function' ? value() : value;
+    const nb = new NumberBox({ title: o.title, get: () => Math.round((typeof value === 'function' ? value() : cur) * 1000) / 1000, set: (v, f) => { cur = v; set(v); if (f) draw(); else liveRefresh(); }, step: o.step ?? 1, cls: 'xp-num', live: false, prop: null, decimals: 3 });
     if (o.w) nb.el.style.width = o.w;
     return nb.el;
   };
@@ -175,7 +178,7 @@ export function exportDialog(ed: Editor) {
     const lock = h('button', { class: `icon-btn small xp-lock${st.padLinked ? ' active' : ''}`, title: st.padLinked ? 'Linked: X and Y move together (click to unlink)' : 'Click to link X and Y' }, svgIcon(st.padLinked ? ICONS.link : ICONS.unlink, 13));
     lock.onclick = () => { st.padLinked = !st.padLinked; if (st.padLinked) st.padY = st.padX; draw(); };
     const U = (v: number) => toUnit(v, st.unit);
-    const box = (axis: 'x' | 'y') => numIn(U(axis === 'x' ? st.padX : st.padY), (v) => {
+    const box = (axis: 'x' | 'y') => numIn(() => U(axis === 'x' ? st.padX : st.padY), (v) => {
       const px = Math.max(0, fromUnit(v, st.unit));
       if (st.padLinked) st.padX = st.padY = px; else if (axis === 'x') st.padX = px; else st.padY = px;
     }, { title: `Padding ${axis.toUpperCase()}: empty room on the ${axis === 'x' ? 'left and right' : 'top and bottom'} (${st.unit})`, step: 1, w: '74px' });
@@ -296,6 +299,19 @@ export function exportDialog(ed: Editor) {
     if (it) it.scrollTop = keepScroll;
     if (body.parentElement) body.parentElement.scrollTop = keepBody;
     showArea();
+  };
+  let liveT = 0;
+  const liveRefresh = () => {
+    if (liveT) return;
+    liveT = requestAnimationFrame(() => {
+      liveT = 0;
+      remember();
+      for (const el of body.querySelectorAll('.nb')) (el as HTMLElement & { __nb?: { sync(): void } }).__nb?.sync();
+      const pv = body.querySelector('.xp-preview');
+      const r = tab === 'single' ? areaRect() : null;
+      if (pv && r) pv.replaceChildren(img(st.selectedOnly && sel.length ? sel : undefined, r));
+      showArea();
+    });
   };
   /** Batch progress (Inkscape's): what is being written, how far along, and Cancel. */
   const progressRow = () => {
