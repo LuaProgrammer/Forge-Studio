@@ -573,8 +573,13 @@ export class LayersPanel {
   private queueThumbs() {
     if (this.thumbQueued) return;
     this.thumbQueued = true;
-    requestAnimationFrame(() => { this.thumbQueued = false; this.drawThumbs(); });
+    // While something is being dragged or scrubbed the document changes every frame: redraw thumbnails a few times a
+    // second at most (they're tiny, and each is a full render of its object), and once more when it settles.
+    const wait = Math.max(0, this.lastThumbs + 150 - performance.now());
+    const go = () => requestAnimationFrame(() => { this.thumbQueued = false; this.lastThumbs = performance.now(); this.drawThumbs(); });
+    if (wait > 0) setTimeout(go, wait); else go();
   }
+  private lastThumbs = -1e9;
 
   /** Drawn by the renderer into a small canvas on the page's backdrop; cached by revision and backdrop. */
   private drawThumbs() {

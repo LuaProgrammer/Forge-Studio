@@ -41,7 +41,7 @@ import { baseName, canPickFolders, defaultFolder, dirName, openDialog, pickFolde
 import { notifySaved } from './notify';
 import { SwatchBar } from './swatchbar';
 import { isGradient, makeSwatch, MAX_PINS } from './swatch-lib';
-import { StatusBar } from './statusbar';
+import { StatusBar, versionText } from './statusbar';
 import { CommandBar } from './commandbar';
 import { movableBar, placeBar, type BarPlace, type BarZone } from './barmove';
 import { StartPage } from './startscreen';
@@ -524,7 +524,7 @@ export class App {
         ...([1, 2, 3] as ToolColumns[]).map((n) => ({ label: `Tools: ${COLUMN_NAMES[n]}`, run: () => host().setTools({ toolsColumns: n }), check: () => host().toolsColumns() === n })),
         { label: 'Reset Tools Panel', run: () => this.toolbox.resetLayout() }, null,
         { label: 'Theme…', run: () => preferencesDialog(this.keys, () => this.keysChanged(), 'interface') }, { label: 'Keyboard shortcuts…', run: () => preferencesDialog(this.keys, () => this.keysChanged(), 'keyboard') }]],
-      ['Help', ['view.palette', 'help.shortcuts', 'help.start', null, { label: `About ${BRAND.name}`, run: () => toast(`${BRAND.name} — Illustrator workspace, Inkscape controls, offline PWA for Roblox UI`) }]],
+      ['Help', ['view.palette', 'help.shortcuts', 'help.start', null, { label: `About ${BRAND.name}`, run: () => toast(`${BRAND.name} ${versionText()} — Illustrator workspace, Inkscape controls, offline PWA for Roblox UI`) }]],
     ];
   }
 

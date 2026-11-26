@@ -161,8 +161,15 @@ export class StatusBar {
     if (this.live.has('saved')) set('saved', this.parts.dirty() ? '● Unsaved changes' : d.filePath ? 'Saved' : 'Not saved yet', d.filePath ?? '');
     if (this.live.has('undo')) set('undo', `Undo ${s.undoCount()} · Redo ${s.redoCount()}`);
     if (this.live.has('memory')) { const m = (performance as unknown as { memory?: { usedJSHeapSize: number } }).memory; set('memory', m ? `${Math.round(m.usedJSHeapSize / 1048576)} MB` : ''); }
-    if (this.live.has('version')) set('version', `${BRAND.name} ${__APP_VERSION__}`);
+    if (this.live.has('version')) set('version', `${BRAND.name} ${__APP_VERSION__}`, `${BRAND.name} ${versionText()}`);
   }
 }
 
 declare const __APP_VERSION__: string;
+declare const __APP_BUILT__: string;
+/** "0.3.0 · built 26 Nov 18:30" (the build date tells two builds of one version apart). */
+export function versionText() {
+  const d = new Date(__APP_BUILT__);
+  const when = isNaN(+d) ? '' : d.toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  return `${__APP_VERSION__}${when ? ` · built ${when}` : ''}`;
+}

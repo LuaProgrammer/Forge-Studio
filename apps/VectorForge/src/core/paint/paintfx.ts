@@ -3,7 +3,7 @@
 // (Offset Path, Transform, Roughen, Bend) change the outline that paint is drawn on; Gaussian Blur softens that paint.
 import type { PathData } from '../model/types';
 import type { Vec } from '../math/matrix';
-import { flattenPath, pathBounds } from '../geometry/path';
+import { anchor, flattenPath, pathBounds } from '../geometry/path';
 import { densify, fitRing } from '../geometry/fit';
 import { engine } from '../geometry/boolean';
 import { runEffect } from '../geometry/effects';
@@ -106,8 +106,42 @@ export function fxReach(list?: PaintFx[], size = 0): number {
 
 const ringsOf = (d: PathData): Vec[][] => flattenPath(d, 0.1).filter((r) => r.closed && r.pts.length >= 3).map((r) => r.pts);
 
-/** The outline a paint is drawn on: the object's own (`d`, its own coordinates) run through the paint's effects. */
-export function fxGeometry(d: PathData, list: PaintFx[] | undefined, evenOdd = false): PathData {
+/** A cheap fingerprint of a path's numbers (the memo below is keyed on what the shape is, not which object holds it:
+ * a stroke width or color change makes a new object revision but leaves the outline, and its effects, as they were). */
+export function pathHash(d: PathData): string {
+  let h1 = 2166136261, h2 = 5381, n = 0;
+  const mix = (v: number) => { const q = Math.round(v * 4096) | 0; h1 = Math.imul(h1 ^ q, 16777619); h2 = (Math.imul(h2, 33) + q) | 0; };
+  for (const sp of d) {
+    mix(sp.closed ? 1 : 2);
+    for (const a of sp.nodes) { mix(a.x); mix(a.y); mix(a.ix); mix(a.iy); mix(a.ox); mix(a.oy); n++; }
+  }
+  return `${n}:${(h1 >>> 0).toString(36)}${(h2 >>> 0).toString(36)}`;
+}
+const fxMemo = new Map<string, PathData>();
+const FX_MEMO_MAX = 96;
+
+export interface FxGeometryOptions {
+  /** Fit Bézier curves to computed outlines (Offset): fewer, editable nodes for export and Expand. Off for drawing on
+   * screen, where the exact polygon is both faster and truer. Default true. */
+  fit?: boolean;
+}
+
+/** The outline a paint is drawn on: the object's own (`d`, its own coordinates) run through the paint's effects.
+ * Results are remembered by the shape's content and the effect settings, so repeated draws (canvas, thumbnails,
+ * live edits of anything but the shape) cost nothing. */
+export function fxGeometry(d: PathData, list: PaintFx[] | undefined, evenOdd = false, opts: FxGeometryOptions = {}): PathData {
+  const active = (list ?? []).filter((f) => f.on);
+  if (!active.length || !d.length) return d;
+  const key = `${pathHash(d)}|${evenOdd ? 1 : 0}|${opts.fit === false ? 0 : 1}|${JSON.stringify(active, (k, v) => (k === 'id' ? undefined : v))}`;
+  const hit = fxMemo.get(key);
+  if (hit) { fxMemo.delete(key); fxMemo.set(key, hit); return hit; }
+  const out = fxGeometryNow(d, active, evenOdd, opts.fit !== false);
+  fxMemo.set(key, out);
+  if (fxMemo.size > FX_MEMO_MAX) fxMemo.delete(fxMemo.keys().next().value!);
+  return out;
+}
+
+function fxGeometryNow(d: PathData, list: PaintFx[], evenOdd: boolean, fit: boolean): PathData {
   let out = d;
   for (const f of list ?? []) {
     if (!f.on || !out.length) continue;
@@ -121,7 +155,9 @@ export function fxGeometry(d: PathData, list: PaintFx[] | undefined, evenOdd = f
         // Fit curves to the result with points kept along its straight edges (without them the fit bows the sides
         // out and the paint looks swollen), and a tight error so straight stays straight.
         const step = Math.max(1, Math.min(6, Math.abs(dist)));
-        out = rings.filter((r) => r.length >= 3).map((r) => fitRing(densify(engine().simplify(r, 0.02), true, step), true, 0.08, 35));
+        out = fit
+          ? rings.filter((r) => r.length >= 3).map((r) => fitRing(densify(engine().simplify(r, 0.02), true, step), true, 0.08, 35))
+          : rings.filter((r) => r.length >= 3).map((r) => ({ closed: true, nodes: engine().simplify(r, 0.02).map((p) => anchor(p.x, p.y)) }));
         break;
       }
       case 'transform': {

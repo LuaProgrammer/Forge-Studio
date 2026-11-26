@@ -367,7 +367,7 @@ export class Renderer {
     if (hit && hit.key === key) return hit.p;
     const d = nodeGeometry(this.store, id);
     if (!d) return null;
-    const p = toPath2D(fxGeometry(d, fx, evenOdd));
+    const p = toPath2D(fxGeometry(d, fx, evenOdd, { fit: false }));
     if (this.fxCache.size > 512) this.fxCache.clear();
     this.fxCache.set(ck, { key, p });
     return p;

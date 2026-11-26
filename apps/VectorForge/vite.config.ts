@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { defineConfig, type Plugin } from 'vite';
 
 /**
@@ -53,7 +54,11 @@ self.addEventListener('fetch', (e) => {
 
 export default defineConfig({
   base: './',
-  define: { __APP_VERSION__: JSON.stringify(process.env.npm_package_version ?? '0.2.0') },
+  define: {
+    __APP_VERSION__: JSON.stringify(JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version),
+    // When this copy was built (local time), shown next to the version: tells two builds of one version apart.
+    __APP_BUILT__: JSON.stringify(new Date().toISOString()),
+  },
   plugins: [serviceWorkerPlugin()],
   build: {
     target: 'es2022',

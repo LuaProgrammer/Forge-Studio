@@ -11,7 +11,7 @@
 //! Rings are closed implicitly (the last point is not repeated). Output ring sets are
 //! normalized (exteriors + holes) and are meant to be filled with the even-odd rule.
 
-use geo::algorithm::bool_ops::{unary_union, BooleanOps, FillRule, OpType};
+use geo::algorithm::bool_ops::{BooleanOps, FillRule, OpType};
 use geo::{Coord, LineString, MultiPolygon, Polygon};
 use wasm_bindgen::prelude::*;
 
@@ -146,6 +146,7 @@ pub fn normalize(a: &[f64], rule: u8) -> Vec<f64> {
 
 // ───────────────────────── offset ─────────────────────────
 
+#[cfg(test)]
 fn disc(c: Coord<f64>, r: f64, segments: u32) -> Polygon<f64> {
     let n = segments.max(6);
     let pts: Vec<Coord<f64>> = (0..n)
@@ -158,46 +159,115 @@ fn disc(c: Coord<f64>, r: f64, segments: u32) -> Polygon<f64> {
 }
 
 /// Outset (`distance > 0`) or inset (`distance < 0`) by an exact round-join buffer:
-/// result = shape ± ⋃(edge rectangles ∪ vertex discs).
+/// result = shape ± band, where the band covers every point within `|distance|` of the outline on the side that
+/// grows (outset) or shrinks (inset). The band is made of one-sided edge strips plus round-join wedges only at the
+/// corners that open towards that side (elsewhere the strips already cover it), resolved in one nonzero sweep. That
+/// is the same shape as unioning a disc at every vertex, at a fraction of the work: curves flattened into hundreds of
+/// short edges turn by tiny angles, so their wedges are a point or two instead of a full disc each.
 pub fn offset_multipolygon(base: &MultiPolygon<f64>, distance: f64, segments: u32) -> MultiPolygon<f64> {
     if distance == 0.0 || base.0.is_empty() {
         return base.clone();
     }
     let r = distance.abs();
-    let mut pieces: Vec<Polygon<f64>> = Vec::new();
-    for ring in multipolygon_to_rings(base) {
-        let n = ring.len();
-        for i in 0..n {
-            let a = ring[i];
-            let b = ring[(i + 1) % n];
-            let (dx, dy) = (b.x - a.x, b.y - a.y);
-            let len = (dx * dx + dy * dy).sqrt();
-            if len < 1e-12 {
+    let grow = if distance > 0.0 { 1.0 } else { -1.0 };
+    let step = std::f64::consts::TAU / segments.max(6) as f64;
+    let mut pieces: Vec<Vec<Coord<f64>>> = Vec::new();
+    let mut push = |mut ring: Vec<Coord<f64>>| {
+        if ring.len() < 3 {
+            return;
+        }
+        if signed_area(&ring) < 0.0 {
+            ring.reverse();
+        }
+        pieces.push(ring);
+    };
+    for poly in &base.0 {
+        let rings = std::iter::once((poly.exterior(), false)).chain(poly.interiors().iter().map(|h| (h, true)));
+        for (ls, hole) in rings {
+            let ring = dedupe_ring(&open_ring(ls));
+            let n = ring.len();
+            if n < 3 {
                 continue;
             }
-            let (nx, ny) = (-dy / len * r, dx / len * r);
-            // Wound the same way as the discs (unary_union requires consistent winding).
-            pieces.push(Polygon::new(
-                LineString::from(vec![
-                    Coord { x: a.x - nx, y: a.y - ny },
-                    Coord { x: b.x - nx, y: b.y - ny },
-                    Coord { x: b.x + nx, y: b.y + ny },
-                    Coord { x: a.x + nx, y: a.y + ny },
-                ]),
-                vec![],
-            ));
-            pieces.push(disc(a, r, segments));
+            // σ turns an edge's right-hand normal into the one pointing out of the filled region.
+            let ccw = signed_area(&ring) > 0.0;
+            let sigma = if ccw != hole { 1.0 } else { -1.0 };
+            // The side the band grows on, per edge: unit normal times r.
+            let nrm: Vec<(f64, f64)> = (0..n)
+                .map(|i| {
+                    let (a, b) = (ring[i], ring[(i + 1) % n]);
+                    let (dx, dy) = (b.x - a.x, b.y - a.y);
+                    let len = (dx * dx + dy * dy).sqrt().max(1e-12);
+                    (dy / len * r * sigma * grow, -dx / len * r * sigma * grow)
+                })
+                .collect();
+            for i in 0..n {
+                let (a, b) = (ring[i], ring[(i + 1) % n]);
+                let (nx, ny) = nrm[i];
+                push(vec![a, b, Coord { x: b.x + nx, y: b.y + ny }, Coord { x: a.x + nx, y: a.y + ny }]);
+                // The join at b, between this edge's normal and the next one's, when the outline turns away from
+                // the band side there (a corner the strips leave open).
+                let (mx, my) = nrm[(i + 1) % n];
+                let a0 = ny.atan2(nx);
+                let mut sweep = my.atan2(mx) - a0;
+                while sweep > std::f64::consts::PI {
+                    sweep -= std::f64::consts::TAU;
+                }
+                while sweep < -std::f64::consts::PI {
+                    sweep += std::f64::consts::TAU;
+                }
+                let (ex, ey) = (b.x - a.x, b.y - a.y);
+                // Opening towards the band: the next normal turns the same way the edge direction→normal does.
+                let opens = sweep * (ex * ny - ey * nx) < 0.0;
+                if !opens || sweep.abs() < 1e-9 {
+                    continue;
+                }
+                let k = (sweep.abs() / step).ceil().max(1.0) as usize;
+                let mut wedge = Vec::with_capacity(k + 2);
+                wedge.push(b);
+                for j in 0..=k {
+                    let t = a0 + sweep * j as f64 / k as f64;
+                    wedge.push(Coord { x: b.x + t.cos() * r, y: b.y + t.sin() * r });
+                }
+                push(wedge);
+            }
         }
     }
     if pieces.is_empty() {
         return base.clone();
     }
-    let band = unary_union(pieces.iter());
+    let band = normalize_rings(&pieces, RULE_NONZERO);
     if distance > 0.0 {
         base.union(&band)
     } else {
         base.difference(&band)
     }
+}
+
+fn signed_area(r: &[Coord<f64>]) -> f64 {
+    let n = r.len();
+    let mut s = 0.0;
+    for i in 0..n {
+        let (a, b) = (r[i], r[(i + 1) % n]);
+        s += a.x * b.y - b.x * a.y;
+    }
+    s / 2.0
+}
+
+fn dedupe_ring(r: &[Coord<f64>]) -> Vec<Coord<f64>> {
+    let mut out: Vec<Coord<f64>> = Vec::with_capacity(r.len());
+    for &p in r {
+        if out.last().map_or(true, |q: &Coord<f64>| (p.x - q.x).abs() + (p.y - q.y).abs() > 1e-9) {
+            out.push(p);
+        }
+    }
+    while out.len() > 1 && {
+        let (f, l) = (out[0], out[out.len() - 1]);
+        (f.x - l.x).abs() + (f.y - l.y).abs() <= 1e-9
+    } {
+        out.pop();
+    }
+    out
 }
 
 #[wasm_bindgen]
@@ -399,6 +469,46 @@ mod tests {
         let rings = vec![square(0.0, 0.0, 10.0), square(2.0, 2.0, 6.0)];
         assert!((normalize_rings(&rings, RULE_NONZERO).unsigned_area() - 100.0).abs() < 1e-6);
         assert!((normalize_rings(&rings, RULE_EVENODD).unsigned_area() - 64.0).abs() < 1e-6);
+    }
+
+    /// The plain definition (a disc at every vertex, a two-sided strip on every edge), to check the fast band against.
+    fn offset_reference(base: &MultiPolygon<f64>, distance: f64, segments: u32) -> MultiPolygon<f64> {
+        let r = distance.abs();
+        let mut pieces: Vec<Polygon<f64>> = Vec::new();
+        for ring in multipolygon_to_rings(base) {
+            let n = ring.len();
+            for i in 0..n {
+                let (a, b) = (ring[i], ring[(i + 1) % n]);
+                let (dx, dy) = (b.x - a.x, b.y - a.y);
+                let len = (dx * dx + dy * dy).sqrt();
+                let (nx, ny) = (-dy / len * r, dx / len * r);
+                let mut q = vec![Coord { x: a.x - nx, y: a.y - ny }, Coord { x: b.x - nx, y: b.y - ny }, Coord { x: b.x + nx, y: b.y + ny }, Coord { x: a.x + nx, y: a.y + ny }];
+                if signed_area(&q) < 0.0 { q.reverse(); }
+                pieces.push(Polygon::new(LineString::from(q), vec![]));
+                pieces.push(disc(a, r, segments));
+            }
+        }
+        let band = geo::algorithm::bool_ops::unary_union(pieces.iter());
+        if distance > 0.0 { base.union(&band) } else { base.difference(&band) }
+    }
+
+    #[test]
+    fn offset_matches_reference() {
+        use geo::Area;
+        let l = vec![Coord { x: 0.0, y: 0.0 }, Coord { x: 30.0, y: 0.0 }, Coord { x: 30.0, y: 10.0 }, Coord { x: 10.0, y: 10.0 }, Coord { x: 10.0, y: 30.0 }, Coord { x: 0.0, y: 30.0 }];
+        let mut hole = vec![Coord { x: 3.0, y: 3.0 }, Coord { x: 7.0, y: 3.0 }, Coord { x: 7.0, y: 7.0 }, Coord { x: 3.0, y: 7.0 }];
+        hole.reverse();
+        let wavy: Vec<Coord<f64>> = (0..300).map(|i| { let t = i as f64 / 300.0 * std::f64::consts::TAU; let rr = 20.0 + 4.0 * (5.0 * t).sin(); Coord { x: rr * t.cos(), y: rr * t.sin() } }).collect();
+        let mut cw = l.clone();
+        cw.reverse();
+        for (rings, rule) in [(vec![l.clone()], RULE_NONZERO), (vec![cw], RULE_NONZERO), (vec![l.clone(), hole], RULE_EVENODD), (vec![wavy], RULE_NONZERO)] {
+            let base = normalize_rings(&rings, rule);
+            for d in [0.8, 2.5, 6.0, -0.8, -1.5, -3.0] {
+                let fast = offset_multipolygon(&base, d, 48).unsigned_area();
+                let slow = offset_reference(&base, d, 48).unsigned_area();
+                assert!((fast - slow).abs() < 2e-4 * slow.max(1.0), "d {d}: fast {fast} slow {slow}");
+            }
+        }
     }
 
     #[test]
