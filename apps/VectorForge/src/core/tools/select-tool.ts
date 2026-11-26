@@ -401,8 +401,10 @@ export class SelectTool implements Tool {
       s.setSelection([...d.w0.keys()].filter((id) => s.get(id)));
       d.baked = true;
     } else {
-      if (d.baked) { s.revert(); d.baked = false; }
-      for (const [id, w] of d.w0) { s.update(id, { transform: d.t0.get(id)! }, true); s.setWorldMatrix(id, multiply(S, w)); }
+      // From the state the drag started in, every move: rectangles, ellipses and pictures take the new size as their
+      // width and height right away (as they will when let go), so their stroke keeps its width while dragging too.
+      s.revert(); d.baked = false;
+      for (const [id, w] of d.w0) { s.update(id, { transform: d.t0.get(id)! }, true); s.setWorldMatrix(id, multiply(S, w)); normalizeScale(s, id); }
     }
     s.emit('change');
     const nb = { w: Math.abs(f.b.w * fx), h: Math.abs(f.b.h * fy) };

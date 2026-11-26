@@ -40,6 +40,8 @@ export interface ToolOptions {
   nodeHandles: boolean;
   /** Node tool: show Bézier handles of the selected nodes. */
   nodeShowHandles: boolean;
+  /** Node tool: a rubber band around nodes picks their corner handles too (so their corners round together). */
+  marqueeCorners?: boolean;
   bucketThreshold: number; bucketGrow: number; bucketGaps: number;
   tweakMode: import('./tools/ink-tools').TweakMode; tweakWidth: number; tweakForce: number;
   sprayMode: 'copy' | 'clone' | 'union'; sprayWidth: number; sprayAmount: number; sprayRotate: number; sprayScale: number; sprayScatter: number;
@@ -122,6 +124,8 @@ export class Editor {
   overlay: Overlay = { lines: [], distances: [], marquee: null };
   /** What the Export window will write, shown as dashed boxes on the canvas while it is open. */
   exportArea: Rect[] | null = null;
+  /** The Export window that shows `exportArea`: drawn only while it is open and on screen. */
+  exportAreaOwner: HTMLElement | null = null;
   dpr = 1;
   /** Multi-selection pivot (world). Reset when the selection changes. */
   selectionPivot: Vec | null = null;
@@ -325,6 +329,53 @@ export class Editor {
     }
     if (j < 0 || j >= stack.length) return { id: stack[i] ?? cur, i, n: stack.length, edge: true };
     return { id: stack[j], i: j, n: stack.length, edge: false };
+  }
+  /**
+   * The rows of one level of the Layers panel, top row first: the children of `group`, or (null) everything that
+   * sits straight in a layer, every layer in order (a group is one row). Hidden and locked ones are left out.
+   */
+  levelRows(group: string | null): string[] {
+    const s = this.store, out: string[] = [];
+    const ok = (id: string) => s.isVisible(id) && !s.isLocked(id);
+    if (group) { for (const id of [...s.childrenOf(group)].reverse()) if (ok(id)) out.push(id); return out; }
+    const walk = (ids: string[]) => {
+      for (const id of [...ids].reverse()) {
+        const n = s.get(id);
+        if (!n) continue;
+        if (n.type === 'layer') { if (n.visible && !n.locked) walk(n.children); }
+        else if (ok(id)) out.push(id);
+      }
+    };
+    walk(s.doc.root);
+    return out;
+  }
+  /**
+   * Alt+wheel by the Layers panel (the default): from the selected row to the one below (dir 1) or above (−1) at the
+   * same level, a group being one row. Past the last row inside a group it steps out of the group (to the next row
+   * beside it, or the group itself when there is none); `enter` goes into a selected group instead.
+   */
+  stepRows(dir: 1 | -1, enter = false): { id: string; i: number; n: number; edge: boolean } | null {
+    const s = this.store, cur = s.selection[s.selection.length - 1];
+    if (enter && cur && ['group', 'boolean'].includes(s.get(cur)?.type ?? '')) {
+      const inner = this.levelRows(cur);
+      if (inner.length) { const i = dir > 0 ? 0 : inner.length - 1; return { id: inner[i], i, n: inner.length, edge: false }; }
+    }
+    let level = cur ? this.levelOf(cur) : null;
+    let rows = this.levelRows(level);
+    const i = cur ? rows.indexOf(cur) : -1;
+    if (i < 0) { rows = this.levelRows(level); if (!rows.length) rows = this.levelRows(null); if (!rows.length) return null; const k = dir > 0 ? 0 : rows.length - 1; return { id: rows[k], i: k, n: rows.length, edge: false }; }
+    let j = i + dir;
+    while ((j < 0 || j >= rows.length) && level) {
+      const g = level;
+      level = this.levelOf(g);
+      rows = this.levelRows(level);
+      const gi = rows.indexOf(g);
+      if (gi < 0) break;
+      j = gi + dir;
+      if (j < 0 || j >= rows.length) return { id: g, i: gi, n: rows.length, edge: false };
+    }
+    if (j < 0 || j >= rows.length) return { id: cur, i, n: rows.length, edge: true };
+    return { id: rows[j], i: j, n: rows.length, edge: false };
   }
   /** Briefly highlighted object (Alt+wheel's pick), drawn by the canvas until `until` (ms). */
   flash: { id: string; until: number } | null = null;

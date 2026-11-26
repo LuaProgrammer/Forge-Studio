@@ -271,7 +271,9 @@ export class PropertiesPanel extends Panel {
       // Its own effects (VectorCraft's Appearance): ▸ shows them as sub-rows, fx adds one.
       const fx = this.fxList(which, i), okey = `${which}:${i}`, open = this.fxOpen.has(okey);
       const tw = h('button', { class: `icon-btn small pl-tw${open ? ' open' : ''}${fx.length ? ' has' : ''}`, title: fx.length ? `${fx.length} effect${fx.length > 1 ? 's' : ''} on this ${which}: ${open ? 'hide' : 'show'} them` : `No effects on this ${which}` }, svgIcon(ICONS.caret, 9), fx.length ? h('small', {}, String(fx.length)) : null);
-      tw.disabled = !fx.length;
+      // A stroke always has its settings under ▸ (width, display, caps, corners, order, blur); a fill its effects.
+      tw.disabled = which === 'fill' && !fx.length;
+      if (which === 'stroke') tw.title = `${open ? 'Hide' : 'Show'} this stroke’s settings${fx.length ? ` and its ${fx.length} effect${fx.length > 1 ? 's' : ''}` : ''}`;
       tw.onclick = () => { if (open) this.fxOpen.delete(okey); else this.fxOpen.add(okey); this.schedule(); };
       const addFx = h('button', { class: 'icon-btn small pl-fx', title: `Add an effect to this ${which} only (Offset Path, Transform, Roughen, Bend, Gaussian Blur)` }, h('i', {}, 'fx'));
       addFx.onclick = () => { const r = addFx.getBoundingClientRect(); contextMenu(r.left, r.bottom + 2, [{ head: `Effect on this ${which}` }, ...PAINT_FX.map(([k, label, tip]) => ({ label, hover: () => this.ed.status(tip), run: () => { this.editFx(which, i, (l) => [...l, defaultPaintFx(k, `fx${Date.now().toString(36)}`)], `Add ${label}`); this.fxOpen.add(okey); this.schedule(); } }))]); };
@@ -279,16 +281,81 @@ export class PropertiesPanel extends Panel {
       row.dataset.k = String(i + 1);
       grip.onpointerdown = (e) => this.dragPaint(e, row, list, which);
       list.append(row);
+      if (open && which === 'stroke') list.append(this.strokeSettings(i));
       if (open) for (const f of fx) list.append(this.fxRow(which, i, f));
     }
     // Six paint rows show (plus the effects opened under them); more scroll.
     const openFx = order.filter((i) => this.fxOpen.has(`${which}:${i}`)).reduce((a, i) => a + this.fxList(which, i).reduce((b, f) => b + (f.kind === 'transform' || f.kind === 'roughen' ? 56 : 30), 0), 0);
-    list.style.maxHeight = `${6 * 28 + openFx}px`;
-    return h('div', { class: 'pl' }, head, list);
+    const openSet = which === 'stroke' ? order.filter((i) => this.fxOpen.has(`stroke:${i}`)).length * 96 : 0;
+    list.style.maxHeight = `${6 * 28 + openFx + openSet}px`;
+    // Strokes: the main stroke's caps and corners right under the list (they're used all the time).
+    // (When the main stroke's ▸ is open its settings show there already.)
+    return h('div', { class: 'pl' }, head, list, which === 'stroke' && !this.fxOpen.has('stroke:-1') ? this.capJoinRow(-1) : null);
+  }
+
+  /** One stroke's setting (−1: the main stroke = the object's own settings). */
+  private strokeGet<K extends 'width' | 'align' | 'cap' | 'join' | 'miter' | 'under'>(i: number, k: K): NonNullable<StrokePaint[K]> {
+    const st = activeStyle(this.ed), x = i >= 0 ? (st.strokes ?? [])[i] : undefined;
+    const base = { width: st.strokeWidth, align: st.strokeAlign ?? 'center', cap: st.lineCap, join: st.lineJoin, miter: st.miterLimit, under: st.paintOrder === 'stroke' };
+    return ((x?.[k] ?? base[k]) as NonNullable<StrokePaint[K]>);
+  }
+  private strokeSet(i: number, patch: Partial<Pick<StrokePaint, 'width' | 'align' | 'cap' | 'join' | 'miter' | 'under'>>, label: string | false) {
+    if (i < 0) {
+      const st: Partial<Style> = {};
+      if (patch.width !== undefined) st.strokeWidth = patch.width;
+      if (patch.align !== undefined) st.strokeAlign = patch.align;
+      if (patch.cap !== undefined) st.lineCap = patch.cap;
+      if (patch.join !== undefined) st.lineJoin = patch.join;
+      if (patch.miter !== undefined) st.miterLimit = patch.miter;
+      if (patch.under !== undefined) st.paintOrder = patch.under ? 'stroke' : undefined;
+      setStyle(this.ed, st, label);
+      return;
+    }
+    this.editPaints('stroke', (l) => { if (l[i]) l[i] = { ...l[i], ...patch }; return l; }, label);
+  }
+  /** Caps and corners as icon buttons, in one row (with the miter limit when corners are mitered). */
+  private capJoinRow(i: number): HTMLElement {
+    const { cap, join, limit } = this.capJoinParts(i);
+    return h('div', { class: 'row pl-capjoin' }, h('span', { class: 'pl-lab' }, 'Cap'), cap, h('span', { class: 'pl-lab' }, 'Corner'), join, limit);
+  }
+  private capJoinParts(i: number): { cap: HTMLElement; join: HTMLElement; limit: HTMLElement | null } {
+    const seg = <T extends string>(opts: [T, IconName, string][], get: () => T, set: (v: T) => void) => h('div', { class: 'seg pl-seg' }, ...opts.map(([v, ic, t]) => {
+      const b = h('button', { class: `icon-btn small${get() === v ? ' active' : ''}`, title: t }, svgIcon(ICONS[ic], 14));
+      b.onclick = () => { set(v); this.schedule(); };
+      return b;
+    }));
+    const cap = seg<CanvasLineCap>([['butt', 'capButt', 'Butt cap'], ['round', 'capRound', 'Round cap'], ['square', 'capSquare', 'Projecting cap']], () => this.strokeGet(i, 'cap'), (v) => this.strokeSet(i, { cap: v }, 'Cap'));
+    const join = seg<CanvasLineJoin>([['miter', 'joinMiter', 'Miter corner'], ['round', 'joinRound', 'Round corner'], ['bevel', 'joinBevel', 'Bevel corner']], () => this.strokeGet(i, 'join'), (v) => this.strokeSet(i, { join: v }, 'Corner'));
+    const limit = this.strokeGet(i, 'join') === 'miter' ? this.num('', () => this.strokeGet(i, 'miter'), (v, f) => this.strokeSet(i, { miter: Math.max(1, v) }, f ? 'Miter limit' : false), { min: 1, step: 0.5, title: 'Miter limit: how long a sharp corner may get before it is cut off', reset: 4, width: 52 }) : null;
+    return { cap, join, limit };
+  }
+  /** Under a stroke's ▸: its own width, display, caps and corners, order and blur. */
+  private strokeSettings(i: number): HTMLElement {
+    const ed = this.ed;
+    const width = this.num('', () => this.strokeGet(i, 'width'), (v, f) => this.strokeSet(i, { width: Math.max(0, v) }, f ? 'Stroke width' : false), { min: 0, step: 0.5, suffix: 'px', title: 'This stroke’s width', width: 84 });
+    const display = this.select('', [['center', 'Center'], ['inside', 'Inside'], ['outside', 'Outside']], () => this.strokeGet(i, 'align'), (v) => this.strokeSet(i, { align: v }, 'Stroke display'), false);
+    const order = this.select('', [['above', 'Above the fill'], ['under', 'Under the fill']], () => (this.strokeGet(i, 'under') ? 'under' : 'above'), (v) => this.strokeSet(i, { under: v === 'under' }, 'Stroke order'), false);
+    // Blur: this stroke's own Gaussian Blur effect (made, changed or taken away here).
+    const blurNow = () => this.fxList('stroke', i).find((f) => f.kind === 'blur')?.radius ?? 0;
+    const blur = this.num('', blurNow, (v, f) => this.editFx('stroke', i, (l) => {
+      const r = Math.max(0, v), k = l.findIndex((x) => x.kind === 'blur');
+      if (r <= 0) return l.filter((x) => x.kind !== 'blur');
+      if (k >= 0) { l[k] = { ...l[k], radius: r, on: true }; return l; }
+      return [...l, { ...defaultPaintFx('blur', `fx${Date.now().toString(36)}`), radius: r }];
+    }, f ? 'Stroke blur' : false), { min: 0, step: 0.5, suffix: 'px', title: 'Blur this stroke only', width: 84, reset: 0 });
+    void ed;
+    const cj = this.capJoinParts(i);
+    const wide = (el: HTMLElement) => { el.classList.add('pl-wide'); return el; };
+    return h('div', { class: 'pl-sset' },
+      h('div', { class: 'pl-sgrid' }, h('span', { class: 'pl-lab' }, 'Width'), width, h('span', { class: 'pl-lab' }, 'Blur'), blur,
+        h('span', { class: 'pl-lab' }, 'Display'), wide(display),
+        h('span', { class: 'pl-lab', title: 'Above or under the fill' }, 'Order'), wide(order),
+        h('span', { class: 'pl-lab' }, 'Cap'), cj.cap, h('span', { class: 'pl-lab' }, 'Corner'), cj.join,
+        ...(cj.limit ? [h('span', { class: 'pl-lab', title: 'Miter limit' }, 'Limit'), cj.limit] : [])));
   }
 
   /** Which paint rows have their effects open (kept while the panel rebuilds). */
-  private fxOpen = new Set<string>();
+  private fxOpen = new Set<string>(['stroke:-1']);
   /** The effects of paint `i` (−1: the main one) of the first target. */
   private fxList(which: 'fill' | 'stroke', i: number): PaintFx[] {
     const st = activeStyle(this.ed);
@@ -384,14 +451,6 @@ export class PropertiesPanel extends Panel {
     this.sub('Appearance',
       this.paintRow('fill'),
       this.paintRow('stroke'),
-      // Inkscape's stroke settings as dropdowns: where the stroke sits on the outline, and whether it's above or under
-      // the fill.
-      this.row(this.select('Stroke display', [['center', 'Center'], ['inside', 'Inside'], ['outside', 'Outside']], () => activeStyle(ed).strokeAlign ?? 'center', (v) => setStyle(ed, { strokeAlign: v }, 'Stroke display'), false)),
-      // The stroke's ends and corners (the Stroke panel's buttons, as dropdowns here).
-      this.row(this.select('Cap', [['butt', 'Butt'], ['round', 'Round'], ['square', 'Projecting']], () => activeStyle(ed).lineCap, (v) => setStyle(ed, { lineCap: v as CanvasLineCap }, 'Cap'), false)),
-      this.row(this.select('Corner', [['miter', 'Miter'], ['round', 'Round'], ['bevel', 'Bevel']], () => activeStyle(ed).lineJoin, (v) => { setStyle(ed, { lineJoin: v as CanvasLineJoin }, 'Join'); this.schedule(); }, false),
-        activeStyle(ed).lineJoin === 'miter' ? this.num('Limit', () => activeStyle(ed).miterLimit, (v, f) => setStyle(ed, { miterLimit: Math.max(1, v) }, f ? 'Miter limit' : false), { min: 1, step: 0.5, title: 'Miter limit: how long a sharp corner may get before it is cut off', reset: 4, width: 76 }) : null),
-      this.row(this.select('Stroke order', [['normal', 'Above the fill'], ['stroke', 'Under the fill']], () => activeStyle(ed).paintOrder ?? 'normal', (v) => setStyle(ed, { paintOrder: v === 'stroke' ? 'stroke' : undefined }, 'Stroke order'), false)),
       this.blurPair(),
       this.slider('Opacity', () => Math.round(getOpacity(ed) * 100), (v, f) => setOpacity(ed, v / 100, f ? 'Opacity' : false), 0, 100, 1, '%', { prop: 'opacity', title: 'Opacity of the selected objects (a group fades as a whole)' }),
       ...(rect ? this.cornerRows(rect) : []),

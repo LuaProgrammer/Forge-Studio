@@ -651,7 +651,39 @@ export class PanelHost {
     // Too many tabs for the width: the strip scrolls sideways (wheel, or dragging a panel near its ends), and the
     // active tab is kept in view.
     strip.addEventListener('wheel', (e) => { if (strip.scrollWidth <= strip.clientWidth) return; e.preventDefault(); strip.scrollLeft += (e.deltaY || e.deltaX); }, { passive: false });
-    requestAnimationFrame(() => { if (strip.scrollWidth > strip.clientWidth) strip.querySelector<HTMLElement>('.dock-tab.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); });
+    // ‹ › at the ends while the tabs overflow: back and forward a tab's width at a time (held: they keep going).
+    const nav = (dir: -1 | 1) => {
+      const b = h('button', { class: `dock-tabs-nav ${dir < 0 ? 'prev' : 'next'}`, title: dir < 0 ? 'Earlier tabs' : 'More tabs', tabindex: '-1' }, svgIcon(ICONS.caret, 9));
+      b.onpointerdown = (e) => {
+        e.preventDefault(); e.stopPropagation();
+        const go = () => strip.scrollBy({ left: dir * 90, behavior: 'smooth' });
+        go();
+        let t = window.setTimeout(function again() { go(); t = window.setTimeout(again, 160); }, 380);
+        const stop = () => { clearTimeout(t); window.removeEventListener('pointerup', stop); };
+        window.addEventListener('pointerup', stop);
+      };
+      return b;
+    };
+    const prev = nav(-1), next = nav(1);
+    const ends = () => {
+      const over = strip.scrollWidth > strip.clientWidth + 1;
+      strip.classList.toggle('overflow', over);
+      prev.classList.toggle('off', !over || strip.scrollLeft <= 1);
+      next.classList.toggle('off', !over || strip.scrollLeft >= strip.scrollWidth - strip.clientWidth - 1);
+    };
+    strip.addEventListener('scroll', ends, { passive: true });
+    if (typeof ResizeObserver !== 'undefined') new ResizeObserver(ends).observe(strip);
+    // Keep the active tab in view, clear of the ‹ › arrows that sit over the strip's ends.
+    requestAnimationFrame(() => {
+      ends();
+      const tab = strip.querySelector<HTMLElement>('.dock-tab.active');
+      if (!tab || strip.scrollWidth <= strip.clientWidth) return;
+      const sr = strip.getBoundingClientRect(), tr = tab.getBoundingClientRect(), pad = 20;
+      const left = tr.left - sr.left + strip.scrollLeft, right = left + tr.width;
+      if (right > strip.scrollLeft + strip.clientWidth - pad) strip.scrollLeft = right - strip.clientWidth + pad;
+      else if (left < strip.scrollLeft + pad) strip.scrollLeft = Math.max(0, left - pad);
+      ends();
+    });
     if (ctx.group) (strip as HTMLElement & { _spot?: Spot })._spot = { kind: 'group', g: ctx.group };
     if (ctx.float) (strip as HTMLElement & { _spot?: Spot })._spot = { kind: 'float', f: ctx.float };
     for (const id of tabs) {
@@ -664,6 +696,7 @@ export class PanelHost {
       t.oncontextmenu = (e) => { e.preventDefault(); this.panelMenu(e.clientX, e.clientY, id); };
       strip.append(t);
     }
+    strip.prepend(prev); strip.append(next);
     return strip;
   }
 

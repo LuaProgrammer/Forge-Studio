@@ -48,7 +48,7 @@ const EXT: Record<ExportFormat, string> = { png: 'png', jpg: 'jpg', webp: 'webp'
 const MIME: Record<ExportFormat, string> = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp', svg: 'image/svg+xml', plainsvg: 'image/svg+xml', pdf: 'application/pdf', svgz: 'image/svg+xml', bmp: 'image/bmp', tiff: 'image/tiff', ico: 'image/x-icon' };
 /** Formats made of pixels (they have an image size and DPI). */
 const raster = (f: ExportFormat) => f === 'png' || f === 'jpg' || f === 'webp' || f === 'bmp' || f === 'tiff' || f === 'ico';
-const DEF: ExportSettings = { rows: [{ suffix: '', format: 'png', dpi: 96 }], bg: '#ffffff', bgAlpha: 0, bleed: true, quality: 92, unit: 'px', overwrite: true, prefix: '', selectedOnly: false, padX: 0, padY: 0, padLinked: true, showArea: true };
+const DEF: ExportSettings = { rows: [{ suffix: '', format: 'png', dpi: 96 }], bg: '#ffffff', bgAlpha: 0, bleed: true, quality: 92, unit: 'px', overwrite: true, prefix: '', selectedOnly: false, padX: 0, padY: 0, padLinked: true, showArea: false };
 const BUILTIN: { name: string; rows: ExportRow[]; bleed?: boolean; bgAlpha?: number }[] = [
   { name: 'Roblox (PNG, edge bleed)', rows: [{ suffix: '', format: 'png', dpi: 96 }], bleed: true },
   { name: 'Roblox UI 1× 2× 3×', rows: [{ suffix: '', format: 'png', dpi: 96 }, { suffix: '@2x', format: 'png', dpi: 192 }, { suffix: '@3x', format: 'png', dpi: 288 }], bleed: true },
@@ -73,6 +73,9 @@ export function exportDialog(ed: Editor) {
   const saved = PREFS.exportLast as Partial<ExportSettings> | undefined;
   const st: ExportSettings = { ...DEF, unit: (doc.unit as Unit) ?? 'px', bg: doc.background.color, bgAlpha: doc.background.alpha, ...(saved ?? {}) };
   if (!st.rows?.length) st.rows = [{ suffix: '', format: saved?.format ?? 'png', dpi: saved?.dpi ?? 96 }];
+  // The area outline used to be on by default: settings saved back then start with it off (tick it to see it).
+  if (!(saved as { areaV2?: boolean } | undefined)?.areaV2) st.showArea = false;
+  (st as { areaV2?: boolean }).areaV2 = true;
   // The document's raster resolution (New Document › Raster Effects) is the starting DPI.
   if (doc.ppi && !saved) st.rows[0].dpi = doc.ppi;
   // The selection follows the canvas while the window is open (Inkscape's).
@@ -450,5 +453,6 @@ export function exportDialog(ed: Editor) {
     });
   });
   const offChange = s.onFrame('change', () => { if (st.showArea) showArea(); });
-  const close = modal('Export', body, { resizable: true, onClose: () => { offSel(); offChange(); ed.exportArea = null; ed.requestRender(); } });
+  ed.exportAreaOwner = body;
+  const close = modal('Export', body, { resizable: true, onClose: () => { offSel(); offChange(); ed.exportArea = null; ed.exportAreaOwner = null; ed.requestRender(); } });
 }

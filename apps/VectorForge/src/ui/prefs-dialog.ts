@@ -258,6 +258,7 @@ function keyboardPane(keys: Keymap, onChange: () => void): HTMLElement[] {
     pick('Constrain key', 'Held while dragging: rotate in 15° steps, resize keeping proportions, move along one axis, draw squares and circles. The other key scales or draws from the center.',
       [['ctrl', 'Ctrl (Inkscape, default)'], ['shift', 'Shift (Illustrator)']], () => PREFS.constrainKey ?? 'ctrl', (v) => setPrefs({ constrainKey: v })),
     pick('Skew', 'What dragging a skew handle does', [['side', 'Skew the dragged side (default)'], ['both', 'Skew both sides (around the middle)']], () => PREFS.skewMode ?? 'side', (v) => setPrefs({ skewMode: v })),
+    pick('Alt+wheel selects', 'Alt+wheel over the canvas: the next object up or down', [['layers', 'The row above / below in the Layers panel (default)'], ['pointer', 'Only objects under the pointer']], () => PREFS.altWheel ?? 'layers', (v) => setPrefs({ altWheel: v })),
     pick('Skew switch key', 'Held while skewing: does the other of the two', [['shift', 'Shift'], ['ctrl', 'Ctrl']], () => PREFS.skewKey ?? 'shift', (v) => setPrefs({ skewKey: v })),
   ];
   return [
@@ -317,6 +318,7 @@ function editingPane(onChange: () => void): HTMLElement[] {
     rowSlider('Handle size', 0.6, 2.5, 0.1, () => cv().handleSize, (v) => setCv({ handleSize: v }), { scale: 100, suffix: '%' }),
     rowSlider('Rotation center size', 0.6, 2.5, 0.1, () => cv().centerSize, (v) => setCv({ centerSize: v }), { scale: 100, suffix: '%' }),
     h('h3', {}, 'Handles & nodes'),
+    (() => { const c = h('input', { type: 'checkbox' }); c.checked = PREFS.marqueeCorners !== false; c.onchange = () => { setPrefs({ marqueeCorners: c.checked }); onChange(); }; return h('label', { class: 'check', title: 'With the Node tool, dragging a box around nodes also picks their corner handles: drag any of those handles to round just those corners, without clicking each one.' }, c, h('span', {}, 'Box-selecting nodes picks their corner handles too')); })(),
     h('p', { class: 'hint' }, 'How each kind of handle is drawn on the canvas: its size, its paint, an outline and a shadow.'),
     ...(Object.keys(LOOK_NAMES) as LookKind[]).map((kind) => lookRow(kind, cv, setCv)),
   ];

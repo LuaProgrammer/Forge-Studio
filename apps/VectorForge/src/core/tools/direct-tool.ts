@@ -6,7 +6,7 @@ import { bakeNode, breakAt, editableAnchors, joinEndpoints, joinWithSegment, mak
 import { COLORS, doubleArrow, drawNode, offsetDiamond, resizeCursor, rotateCursor, rotateHandle, rotationCenter } from './draw';
 import type { Store } from '../model/store';
 import { rectFrom } from './select-tool';
-import { cornerDragTo, cornerPress, cornerRelease, cornerSel, cornerTargets, cornerWidgets, drawCornerArc, drawWidgets, hitWidget, cycleCornerStyle, type CornerDrag, type Widget } from './corner-widgets';
+import { cornerDragTo, cornerPress, cornerRelease, cornerSel, cornerTargets, cornerWidgets, drawCornerArc, drawWidgets, hitWidget, cycleCornerStyle, wkey, type CornerDrag, type Widget } from './corner-widgets';
 
 type Key = string; // `${nodeId}|${sub}|${index}`
 export const akey = (id: string, s: number, i: number) => `${id}|${s}|${i}`;
@@ -446,6 +446,12 @@ export class DirectTool implements Tool {
           const w = apply(m, a);
           if (w.x >= r.x && w.x <= r.x + r.w && w.y >= r.y && w.y <= r.y + r.h) this.sel.add(akey(id, si, i));
         }));
+      }
+      // The corner handles of the boxed nodes are picked with them (Preferences › Editing), so dragging any of them
+      // rounds just those corners.
+      if (ed.options.marqueeCorners !== false) {
+        cornerSel.clear();
+        for (const k of this.sel) { const { id, s: si, i } = parseKey(k); const n = s.get(id); cornerSel.add(wkey({ node: id, sub: n?.type === 'path' ? si : -1, i })); }
       }
       ed.requestRender();
     }

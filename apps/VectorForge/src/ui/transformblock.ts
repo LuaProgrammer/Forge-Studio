@@ -4,7 +4,7 @@
 // The reference point is a point of the object's own frame (its box turned with it) for one object, or of the
 // selection's bounds for several. X / Y are where that point is; resizing and rotating keep it where it is.
 import type { Editor } from '../core/editor';
-import { apply, type Vec } from '../core/math/matrix';
+import { apply, movePivot, type Vec } from '../core/math/matrix';
 import { localBounds, selectionBounds } from '../core/geometry/compute';
 import { flip, topLevelSelection, translateWorld } from '../core/commands';
 import { applyWorld, numericMatrix } from '../core/tools/edit-tools';
@@ -48,8 +48,25 @@ export function transformBlock(p: Panel, ed: Editor): HTMLElement[] {
 
   const grid = h('div', { class: 'ref-grid', title: 'Reference point: X / Y show it; resizing and rotating keep it in place' });
   const paintGrid = () => grid.querySelectorAll('button').forEach((b, i) => b.classList.toggle('on', i === (PREFS.transformRef ?? 0)));
-  NAMES.forEach((n, i) => grid.append(h('button', { class: 'ref-dot', title: n, onclick: () => { setPrefs({ transformRef: i }); paintGrid(); p.refresh(); } }, h('i'))));
+  // A dot is the reference point (X / Y, resize, rotate) and puts the rotation center ◎ there too.
+  NAMES.forEach((n, i) => grid.append(h('button', { class: 'ref-dot', title: `${n}: reference point and rotation center`, onclick: () => { setPrefs({ transformRef: i }); paintGrid(); pivotTo((i % 3) / 2, Math.floor(i / 3) / 2); p.refresh(); } }, h('i'))));
   paintGrid();
+  /** Move the rotation center to a point of the box (fractions u, v): one object's own pivot, or the selection's. */
+  const pivotTo = (u: number, v: number) => {
+    if (!ids.length) return;
+    if (ids.length === 1) {
+      const n = s.get(ids[0]), b = localBounds(s, ids[0]);
+      if (!n || !b) return;
+      s.update(n.id, { transform: movePivot(n.transform, b.x + b.w * u, b.y + b.h * v) });
+      s.emit('change'); s.commit('Move rotation center');
+    } else {
+      const b = selectionBounds(s, ids);
+      if (b) ed.selectionPivot = { x: b.x + b.w * u, y: b.y + b.h * v };
+    }
+    ed.requestRender();
+  };
+  const reset = h('button', { class: 'xf-reset', title: 'Put the rotation center back in the middle (and the reference point too)' }, 'Reset');
+  reset.onclick = () => { setPrefs({ transformRef: 4 }); paintGrid(); pivotTo(0.5, 0.5); p.refresh(); };
 
   const move = (axis: 'x' | 'y', v: number, f: boolean) => {
     const r = refWorld(ed, ids), d = v - (axis === 'x' ? r.x : r.y);
@@ -70,7 +87,7 @@ export function transformBlock(p: Panel, ed: Editor): HTMLElement[] {
   }, { title: single ? 'Rotation (0–360°, clockwise: drag right to turn right)' : 'Rotate the selection clockwise by (°) around the reference point', suffix: '°', icon: 'rotateT', prop: 'rotation', decimals: 2, presets: ROTATIONS });
 
   const wrap = h('div', { class: 'xf' },
-    grid,
+    h('div', { class: 'xf-ref' }, grid, reset),
     h('div', { class: 'xf-fields' },
       p.unum('X', () => refWorld(ed, ids).x, (v, f) => move('x', v, f), { prop: 'x' }),
       p.unum('W', () => selectionSize(s, ids, 'w'), (v, f) => size('w', v, f), { min: 0.01, prop: 'w' }),

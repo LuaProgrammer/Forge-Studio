@@ -1,7 +1,7 @@
 import { invert, multiply, transformRect, transformToMatrix, type Mat } from '../math/matrix';
 import type { Store } from '../model/store';
 import type { BlendMode, TextNode, VNode, WidthPoint } from '../model/types';
-import { hasFill, hasStroke } from '../model/types';
+import { hasFill, hasStroke, widestStroke } from '../model/types';
 import { markerD, markerSpots } from '../geometry/markers';
 import { cloneDepth, fontString, geomKey, textBaseline, textHasEffects, leafWorldBounds, localBounds, nodeGeometry, pieceWidth, radialInstances, textLayout, worldBounds } from '../geometry/compute';
 import { hasRuns, pieceFont, styledLines } from '../geometry/richtext';
@@ -95,7 +95,7 @@ export class Renderer {
       if (b) {
         // What paints outside the outline: the stroke (miters, markers) and blur, in world units.
         const pm = this.store.worldMatrix(id), k = Math.sqrt(Math.abs(pm[0] * pm[3] - pm[1] * pm[2])) || 1;
-        const pad = k * ((hasStroke(st) ? st.strokeWidth * Math.max(st.miterLimit || 4, 2 + (st.markerScale ?? 0) * 4) : 0) + 3 * Math.max(st.blur || 0, st.blurY ?? 0)) + 1;
+        const pad = k * ((hasStroke(st) ? widestStroke(st) * Math.max(st.miterLimit || 4, 2 + (st.markerScale ?? 0) * 4) : 0) + 3 * Math.max(st.blur || 0, st.blurY ?? 0)) + 1;
         const c = opts.cull;
         if (b.x - pad > c.x + c.w || b.x + b.w + pad < c.x || b.y - pad > c.y + c.h || b.y + b.h + pad < c.y) return;
       }
@@ -141,7 +141,7 @@ export class Renderer {
     if (!wb) return;
     const k = Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])) || 1;
     const R = Math.max(0.5, ht.radius) * k;
-    const pad = R * 2 + (hasStroke(st) ? st.strokeWidth * k * 2 : 0) + 3 * Math.max(st.blur || 0, st.blurY ?? 0) * k + 2;
+    const pad = R * 2 + (hasStroke(st) ? widestStroke(st) * k * 2 : 0) + 3 * Math.max(st.blur || 0, st.blurY ?? 0) * k + 2;
     const dev = transformRect(base, wb);
     const cw = ctx.canvas.width, ch = ctx.canvas.height;
     // Only what can be on screen (plus the dots' margin): a huge object zoomed in is not drawn whole.
@@ -303,32 +303,31 @@ export class Renderer {
       }
       ctx.globalAlpha = a0;
     };
-    // Stroke order: normally the fill, then the stroke on top; 'stroke' puts the stroke underneath.
-    const under = st.paintOrder === 'stroke';
-    if (!under) doFill();
-    // Every stroke paint in turn (the main one, then Figma-style extra strokes), each over the last.
-    strokesL.forEach((L, si) => {
-      const sp = L.paint, p = pathOf(L.fx);
+    // Every stroke in turn (the main one, then the extra ones), each with its own width, display, caps, corners and
+    // order: strokes set under the fill are drawn first, the fill, then the rest on top.
+    const drawStroke = (L: (typeof strokesL)[number], si: number) => {
+      const sp = L.paint, p = pathOf(L.fx), W = L.width ?? st.strokeWidth;
       const stroke = paintStyle(ctx, sp, env);
       ctx.globalAlpha = a0 * paintOpacity(sp);
       const bl = stroke ? blurOn(L.fx) : false;
-      if (stroke && st.strokeWidth > 0 && st.widthProfile?.length) {
+      if (stroke && W > 0 && st.widthProfile?.length) {
         // Variable width (the Width tool): the stroke's outline, filled with its paint.
         const k = Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])) || 1;
         ctx.fillStyle = stroke;
-        ctx.fill(this.widthPath(n.id, st.strokeWidth, st.widthProfile, Math.max(0.02, 0.25 / k)), 'evenodd');
-      } else if (stroke && st.strokeWidth > 0) {
+        ctx.fill(this.widthPath(n.id, W, st.widthProfile, Math.max(0.02, 0.25 / k)), 'evenodd');
+      } else if (stroke && W > 0) {
         ctx.strokeStyle = stroke;
-        ctx.lineWidth = st.strokeWidth;
-        ctx.lineCap = st.lineCap;
-        ctx.lineJoin = st.lineJoin;
-        ctx.miterLimit = st.miterLimit;
+        ctx.lineWidth = W;
+        ctx.lineCap = L.cap ?? st.lineCap;
+        ctx.lineJoin = L.join ?? st.lineJoin;
+        ctx.miterLimit = L.miter ?? st.miterLimit;
         ctx.setLineDash(st.dash);
-        const align = st.strokeAlign && st.strokeAlign !== 'center' && this.closedShape(n.id) ? st.strokeAlign : null;
+        const al = L.align ?? st.strokeAlign;
+        const align = al && al !== 'center' && this.closedShape(n.id) ? al : null;
         if (align) {
           // Inside: twice as wide, clipped to the shape. Outside: twice as wide, clipped to everything but the shape.
           ctx.save();
-          ctx.lineWidth = st.strokeWidth * 2;
+          ctx.lineWidth = W * 2;
           if (align === 'inside') ctx.clip(p, n.type === 'boolean' ? 'evenodd' : st.fillRule);
           else { const out = new Path2D(); out.rect(-1e7, -1e7, 2e7, 2e7); out.addPath(p); ctx.clip(out, 'evenodd'); }
           ctx.stroke(p);
@@ -339,9 +338,12 @@ export class Renderer {
         if (si === strokesL.length - 1 && (st.markerStart || st.markerMid || st.markerEnd)) this.drawMarkers(ctx, n, m, stroke);
       }
       if (bl) ctx.filter = 'none';
-    });
+      ctx.globalAlpha = a0;
+    };
+    strokesL.forEach((L, si) => { if (L.under) drawStroke(L, si); });
+    doFill();
+    strokesL.forEach((L, si) => { if (!L.under) drawStroke(L, si); });
     ctx.globalAlpha = a0;
-    if (under) doFill();
   }
 
   /** Outlines of paints with effects, by node geometry and effect settings. */
@@ -519,7 +521,7 @@ export class Renderer {
         const anyFill = area || hasFill(n.style);
         if (anyFill && ctx.isPointInPath(p, world.x, world.y, n.type === 'boolean' ? 'evenodd' : n.style.fillRule)) return true;
         // The grab sensitivity reaches past the painted stroke (or the outline when there's none), like Inkscape.
-        ctx.lineWidth = (hasStroke(n.style) ? n.style.strokeWidth : 0) + (tolerance * 2) / Math.sqrt(det);
+        ctx.lineWidth = (hasStroke(n.style) ? widestStroke(n.style) : 0) + (tolerance * 2) / Math.sqrt(det);
         return ctx.isPointInStroke(p, world.x, world.y);
       }
       case 'clone': {

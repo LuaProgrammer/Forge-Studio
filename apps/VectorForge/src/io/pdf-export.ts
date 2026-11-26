@@ -205,27 +205,29 @@ async function drawNode(c: Ctx, id: string, parent: Mat = [1, 0, 0, 1, 0, 0]) {
       paintFill(c, P, dd, L.paint, evenOdd, both ? 1 : ca, both ? undefined : bm, node);
     }
   };
-  const strokes = () => {
-    if (st.strokeWidth <= 0) return;
+  const strokes = (underFill: boolean) => {
     for (const L of strokeLayers(st)) {
-      if (L.paint.type !== 'solid') continue;
+      if (L.paint.type !== 'solid' || !!L.under !== underFill) continue;
+      const W = L.width ?? st.strokeWidth;
+      if (W <= 0) continue;
       const dd = fxChangesGeometry(L.fx) ? fxGeometry(g, L.fx, evenOdd) : g;
       const a = (both ? 1 : ca) * paintOpacity(L.paint), [r, gg, b] = hex2(L.paint.color);
       if (st.widthProfile?.length) {
-        const rings = widthOutline(dd, st.strokeWidth, st.widthProfile, 0.1);
+        const rings = widthOutline(dd, W, st.widthProfile, 0.1);
         P.ops.push(`/${P.gstate(a, a, both ? undefined : bm)} gs`, `${n(r)} ${n(gg)} ${n(b)} rg`, rings.map((q) => `${q.map((v, i) => `${n(v.x)} ${n(v.y)} ${i ? 'l' : 'm'}`).join(' ')} h`).join(' ') + ' f*');
         continue;
       }
-      const cap = st.lineCap === 'round' ? 1 : st.lineCap === 'square' ? 2 : 0, join = st.lineJoin === 'round' ? 1 : st.lineJoin === 'bevel' ? 2 : 0;
+      const lc = L.cap ?? st.lineCap, lj = L.join ?? st.lineJoin, al = L.align ?? st.strokeAlign;
+      const cap = lc === 'round' ? 1 : lc === 'square' ? 2 : 0, join = lj === 'round' ? 1 : lj === 'bevel' ? 2 : 0;
       const closed = dd.every((sp) => sp.closed);
-      const align = st.strokeAlign && st.strokeAlign !== 'center' && closed ? st.strokeAlign : null;
-      P.ops.push('q', `/${P.gstate(a, a, both ? undefined : bm)} gs`, `${n(r)} ${n(gg)} ${n(b)} RG`, `${n(align ? st.strokeWidth * 2 : st.strokeWidth)} w ${cap} J ${join} j ${n(st.miterLimit)} M`, `[${st.dash.map(n).join(' ')}] 0 d`);
+      const align = al && al !== 'center' && closed ? al : null;
+      P.ops.push('q', `/${P.gstate(a, a, both ? undefined : bm)} gs`, `${n(r)} ${n(gg)} ${n(b)} RG`, `${n(align ? W * 2 : W)} w ${cap} J ${join} j ${n(L.miter ?? st.miterLimit)} M`, `[${st.dash.map(n).join(' ')}] 0 d`);
       if (align === 'inside') P.ops.push(`${pathOps(dd)} ${evenOdd ? 'W*' : 'W'} n`);
-      else if (align === 'outside') { const b2 = localBounds(c.s, node.id) ?? { x: 0, y: 0, w: 0, h: 0 }, M = Math.max(b2.w, b2.h) + st.strokeWidth * 4 + 10; P.ops.push(`${n(b2.x - M)} ${n(b2.y - M)} ${n(b2.w + M * 2)} ${n(b2.h + M * 2)} re ${pathOps(dd)} W* n`); }
+      else if (align === 'outside') { const b2 = localBounds(c.s, node.id) ?? { x: 0, y: 0, w: 0, h: 0 }, M = Math.max(b2.w, b2.h) + W * 4 + 10; P.ops.push(`${n(b2.x - M)} ${n(b2.y - M)} ${n(b2.w + M * 2)} ${n(b2.h + M * 2)} re ${pathOps(dd)} W* n`); }
       P.ops.push(`${pathOps(dd)} S`, 'Q');
     }
   };
-  if (st.paintOrder === 'stroke') { strokes(); fills(); } else { fills(); strokes(); }
+  strokes(true); fills(); strokes(false);
   if (both) { c.pg = outerPg; await formFrom(c, P, ca, bm, true); }
   outerPg.ops.push('Q');
 }

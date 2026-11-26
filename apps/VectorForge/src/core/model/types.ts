@@ -92,7 +92,15 @@ export interface ImagePaint {
 export type BlendMode = 'normal' | 'multiply' | 'screen' | 'overlay' | 'darken' | 'lighten' | 'color-dodge' | 'color-burn' | 'hard-light' | 'soft-light' | 'difference' | 'exclusion' | 'hue' | 'saturation' | 'color' | 'luminosity';
 
 /** One more stroke paint (Figma's multiple strokes): drawn over the main stroke, with the same weight and settings. */
-export interface StrokePaint { paint: Paint; hidden?: boolean; /** Its own effects (Appearance: Offset Path, Transform…). */ fx?: import('../paint/paintfx').PaintFx[] }
+export interface StrokePaint {
+  paint: Paint; hidden?: boolean;
+  /** Its own effects (Appearance: Offset Path, Transform…). */
+  fx?: import('../paint/paintfx').PaintFx[];
+  /** An extra stroke's own settings (unset: the object's stroke settings). */
+  width?: number; align?: 'center' | 'inside' | 'outside'; cap?: CanvasLineCap; join?: CanvasLineJoin; miter?: number;
+  /** Drawn under the fill (Stroke order). */
+  under?: boolean;
+}
 /** One more fill (Figma's multiple fills): drawn over the main fill, in the same shape. */
 export type FillPaint = StrokePaint;
 
@@ -137,6 +145,8 @@ export interface Style {
 
 /** Does the style paint any fill (its main one or a visible extra one)? */
 export const hasFill = (st: Style) => st.fill.type !== 'none' || !!st.fills?.some((x) => !x.hidden && x.paint.type !== 'none');
+/** The widest stroke width (an extra stroke may have its own), for bounds and hit testing. */
+export const widestStroke = (st: Style) => Math.max(st.strokeWidth, ...(st.strokes ?? []).filter((x) => !x.hidden && x.paint.type !== 'none').map((x) => (x.width ?? st.strokeWidth) * (x.align === 'outside' ? 2 : 1)));
 /** Does the style paint any stroke (its main one or a visible extra one)? */
 export const hasStroke = (st: Style) => st.stroke.type !== 'none' || !!st.strokes?.some((x) => !x.hidden && x.paint.type !== 'none');
 

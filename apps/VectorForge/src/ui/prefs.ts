@@ -94,6 +94,10 @@ export interface Prefs {
   /** Skew: 'side' (default) moves only the dragged side, 'both' skews around the middle; `skewKey` held does the other. */
   skewMode?: 'side' | 'both';
   skewKey?: 'shift' | 'ctrl';
+  /** Alt+wheel: step through the Layers panel's rows (default) or only through what is under the pointer. */
+  altWheel?: 'layers' | 'pointer';
+  /** Node tool: dragging a box around nodes picks their corner handles too (default on). */
+  marqueeCorners?: boolean;
   /** Where the Home page's New Document panel was moved and how big it was made. */
   homePanel?: { x: number; y: number; w: number; h: number };
   /** History panel: the current step's background (SurfacePaint's blue by default). */

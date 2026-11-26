@@ -92,8 +92,9 @@ export class CanvasView {
 
   constructor(private ed: Editor) {
     this.canvas = h('canvas', { class: 'vf-canvas', tabindex: '0' });
-    this.hBar = h('div', { class: 'cv-sb h' }, h('i'));
-    this.vBar = h('div', { class: 'cv-sb v' }, h('i'));
+    const bar = (k: 'h' | 'v') => h('div', { class: `cv-sb ${k}` }, h('button', { class: 'sb-dec', tabindex: '-1' }), h('div', { class: 'sb-track' }, h('i')), h('button', { class: 'sb-inc', tabindex: '-1' }));
+    this.hBar = bar('h');
+    this.vBar = bar('v');
     this.el = h('div', { class: 'canvas-wrap' }, this.canvas, this.hBar, this.vBar);
     this.bindScrollbars();
     this.el.style.overflow = 'hidden';
@@ -350,7 +351,9 @@ export class CanvasView {
     }
 
     // The Export window's area (Inkscape's “show export area”): dashed boxes, dimmed outside when it is one box.
-    if (ed.exportArea?.length) {
+    // (Only while the Export window is open and showing: a closed or hidden window leaves nothing behind.)
+    const xpOwner = ed.exportAreaOwner;
+    if (ed.exportArea?.length && xpOwner?.isConnected && xpOwner.getClientRects().length > 0) {
       ctx.save();
       ctx.lineWidth = k; ctx.setLineDash([6 * k, 4 * k]);
       for (const r of ed.exportArea) {
@@ -471,8 +474,8 @@ export class CanvasView {
     if (!on) return;
     const { x0, y0, x1, y1, v } = this.scrollExtent();
     const put = (bar: HTMLElement, a: number, len: number, total: number) => {
-      const thumb = bar.firstElementChild as HTMLElement, horiz = bar.classList.contains('h');
-      const size = horiz ? bar.clientWidth : bar.clientHeight;
+      const track = bar.querySelector<HTMLElement>('.sb-track')!, thumb = track.firstElementChild as HTMLElement, horiz = bar.classList.contains('h');
+      const size = horiz ? track.clientWidth : track.clientHeight;
       const t = Math.max(24, (len / total) * size), at = Math.max(0, Math.min(size - t, (a / Math.max(1e-9, total - len)) * (size - t)));
       thumb.style[horiz ? 'width' : 'height'] = `${t}px`;
       thumb.style[horiz ? 'left' : 'top'] = `${at}px`;
@@ -484,15 +487,28 @@ export class CanvasView {
   private bindScrollbars() {
     for (const bar of [this.hBar, this.vBar]) {
       const horiz = bar.classList.contains('h');
-      const thumb = bar.firstElementChild as HTMLElement;
-      bar.addEventListener('pointerdown', (e) => {
+      const track = bar.querySelector<HTMLElement>('.sb-track')!, thumb = track.firstElementChild as HTMLElement;
+      // The arrows step the view (held: they keep stepping).
+      for (const [cls, dir] of [['.sb-dec', -1], ['.sb-inc', 1]] as const) {
+        const b = bar.querySelector<HTMLElement>(cls)!;
+        b.addEventListener('pointerdown', (e) => {
+          if (e.button !== 0) return;
+          e.preventDefault(); e.stopPropagation();
+          const step = () => { const vp = this.ed.viewport; if (horiz) vp.panX -= dir * 40; else vp.panY -= dir * 40; this.ed.store.emit('view'); this.ed.requestRender(); };
+          step();
+          let t = window.setTimeout(function again() { step(); t = window.setTimeout(again, 40); }, 350);
+          const stop = () => { clearTimeout(t); window.removeEventListener('pointerup', stop); };
+          window.addEventListener('pointerup', stop);
+        });
+      }
+      track.addEventListener('pointerdown', (e) => {
         if (e.button !== 0) return;
         e.preventDefault(); e.stopPropagation();
         const vp = this.ed.viewport, ext = this.scrollExtent();
-        const size = horiz ? bar.clientWidth : bar.clientHeight, tsize = horiz ? thumb.offsetWidth : thumb.offsetHeight;
+        const size = horiz ? track.clientWidth : track.clientHeight, tsize = horiz ? thumb.offsetWidth : thumb.offsetHeight;
         const total = horiz ? ext.x1 - ext.x0 : ext.y1 - ext.y0, len = horiz ? ext.v.w : ext.v.h;
         const perPx = (total - len) / Math.max(1, size - tsize);
-        if (e.target === bar) {
+        if (e.target === track) {
           // A click on the track pages by most of a view toward the click.
           const r = thumb.getBoundingClientRect(), before = horiz ? e.clientX < r.left : e.clientY < r.top;
           const step = (before ? -1 : 1) * len * 0.9 * vp.zoom;
@@ -500,7 +516,7 @@ export class CanvasView {
           this.ed.store.emit('view'); this.ed.requestRender();
           return;
         }
-        bar.setPointerCapture(e.pointerId);
+        track.setPointerCapture(e.pointerId);
         bar.classList.add('drag');
         const p0 = horiz ? e.clientX : e.clientY, pan0 = horiz ? vp.panX : vp.panY;
         const mv = (ev: PointerEvent) => {
@@ -508,8 +524,8 @@ export class CanvasView {
           if (horiz) vp.panX = pan0 - d; else vp.panY = pan0 - d;
           this.ed.store.emit('view'); this.ed.requestRender();
         };
-        const up = () => { bar.classList.remove('drag'); bar.removeEventListener('pointermove', mv); bar.removeEventListener('pointerup', up); };
-        bar.addEventListener('pointermove', mv); bar.addEventListener('pointerup', up);
+        const up = () => { bar.classList.remove('drag'); track.removeEventListener('pointermove', mv); track.removeEventListener('pointerup', up); };
+        track.addEventListener('pointermove', mv); track.addEventListener('pointerup', up);
       });
       bar.addEventListener('wheel', (e) => {
         e.preventDefault();
@@ -1016,8 +1032,10 @@ export class CanvasView {
     const dir = this.underAcc > 0 ? 1 : -1;
     this.underAcc = 0; this.underAt = now;
     const ed = this.ed, s = ed.store;
-    const step = ed.stepUnder(world, dir, deep);
-    if (!step) { this.badge(screen, 'Nothing under the pointer'); return; }
+    // By the Layers panel's rows (default), or only what is under the pointer (Preferences › Keyboard).
+    const byPointer = PREFS.altWheel === 'pointer';
+    const step = byPointer ? ed.stepUnder(world, dir, deep) : ed.stepRows(dir, deep);
+    if (!step) { this.badge(screen, byPointer ? 'Nothing under the pointer' : 'Nothing to select'); return; }
     const { id, i, n: count, edge } = step, n = s.get(id)!;
     if (s.selection.length !== 1 || s.selection[0] !== id) s.setSelection([id]);
     // Inside a group: enter it (its children are what's picked); at the top level: no group is entered.
@@ -1028,7 +1046,7 @@ export class CanvasView {
     setTimeout(() => ed.requestRender(), 720);
     const where = level ? ` · in ${s.get(level)?.name ?? 'group'}` : '';
     this.badge(screen, `${i + 1} of ${count} · ${n.name}${where}${edge ? (dir > 0 ? ' · bottom' : ' · top') : ''}`);
-    ed.status(`Alt+wheel: ${n.name} (${i + 1} of ${count} under the pointer${where}, top first). Shift+Alt+wheel on a group goes into it.`);
+    ed.status(`Alt+wheel: ${n.name} (${i + 1} of ${count}${byPointer ? ' under the pointer' : ''}${where}, top first). Shift+Alt+wheel on a group goes into it.`);
   }
   private badge(screen: Vec, text: string) {
     const b = (this.underBadge ??= h('div', { class: 'under-badge' }));

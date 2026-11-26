@@ -122,13 +122,15 @@ class Writer {
     const n = this.store.get(id);
     const shapeLike = n && !['layer', 'group', 'clone', 'image'].includes(n.type) && !(n.type === 'radial' && n.params.mode === 'clone');
     const vis = (l?: StrokePaint[]) => (l ?? []).filter((x) => !x.hidden && x.paint.type !== 'none');
-    const exF = shapeLike ? vis(n.style.fills) : [], exS = shapeLike && n.style.strokeWidth > 0 ? vis(n.style.strokes) : [];
+    const exF = shapeLike ? vis(n.style.fills) : [], exS = shapeLike ? vis(n.style.strokes).filter((x) => (x.width ?? n.style.strokeWidth) > 0) : [];
     const anyFx = shapeLike && !!(n.style.fillFx?.some((f) => f.on) || n.style.strokeFx?.some((f) => f.on) || [...exF, ...exS].some((x) => x.fx?.some((f) => f.on)));
     if (!n || (!exF.length && !exS.length && !anyFx)) return this.nodeInner(id, m);
     const st = n.style, idAttr = `id="${esc(n.id)}"`;
     // The node's own style is swapped while each copy is written (synchronously, and always put back).
     const as = (style: Style) => { n.style = style; try { return this.nodeInner(id, m).replace(idAttr, ''); } finally { n.style = st; } };
-    const strokeOnly = (p: Paint, markers: boolean) => as({ ...st, fill: { type: 'none' }, fills: undefined, stroke: p, strokes: undefined, opacity: 1, paintOrder: undefined, ...(markers ? {} : { markerStart: undefined, markerMid: undefined, markerEnd: undefined }) });
+    // An extra stroke's own settings (width, display, caps, corners) over the object's.
+    const own = (x?: StrokePaint): Partial<Style> => (x ? { strokeWidth: x.width ?? st.strokeWidth, strokeAlign: x.align ?? st.strokeAlign, lineCap: x.cap ?? st.lineCap, lineJoin: x.join ?? st.lineJoin, miterLimit: x.miter ?? st.miterLimit } : {});
+    const strokeOnly = (p: Paint, markers: boolean, x?: StrokePaint) => as({ ...st, ...own(x), fill: { type: 'none' }, fills: undefined, stroke: p, strokes: undefined, opacity: 1, paintOrder: undefined, ...(markers ? {} : { markerStart: undefined, markerMid: undefined, markerEnd: undefined }) });
     // A paint with its own effects (Appearance): its own path on the effect's outline, with its own blur.
     const geo = nodeGeometry(this.store, id) ?? [];
     const tm = matrixToSVG(m ?? transformToMatrix(n.transform)), tAttr = tm ? ` transform="${tm}"` : '';
@@ -145,15 +147,17 @@ class Writer {
     if (anyFx) {
       // Every fill as its own path, then every stroke (each with its effects).
       const fillSt = (p: Paint): Style => ({ ...st, fill: p, fills: undefined, stroke: { type: 'none' }, strokes: undefined, markerStart: undefined, markerMid: undefined, markerEnd: undefined, fillFx: undefined, strokeFx: undefined });
-      const strokeSt = (p: Paint, markers: boolean): Style => ({ ...st, fill: { type: 'none' }, fills: undefined, stroke: p, strokes: undefined, paintOrder: undefined, fillFx: undefined, strokeFx: undefined, ...(markers ? {} : { markerStart: undefined, markerMid: undefined, markerEnd: undefined }) });
+      const strokeSt = (p: Paint, markers: boolean, x?: StrokePaint): Style => ({ ...st, ...own(x), fill: { type: 'none' }, fills: undefined, stroke: p, strokes: undefined, paintOrder: undefined, fillFx: undefined, strokeFx: undefined, ...(markers ? {} : { markerStart: undefined, markerMid: undefined, markerEnd: undefined }) });
       const fills = [{ paint: st.fill, fx: st.fillFx }, ...exF].filter((x) => x.paint.type !== 'none').map((x) => withFx(fillSt(x.paint), x.fx, () => as(fillSt(x.paint))));
-      const strokes = st.strokeWidth > 0 ? [{ paint: st.stroke, fx: st.strokeFx, main: true }, ...exS.map((x) => ({ ...x, main: false }))].filter((x) => x.paint.type !== 'none').map((x) => withFx(strokeSt(x.paint, x.main), x.fx, () => as(strokeSt(x.paint, x.main)))) : [];
-      parts = st.paintOrder === 'stroke' ? [...strokes, ...fills] : [...fills, ...strokes];
+      const list = [...(st.strokeWidth > 0 ? [{ paint: st.stroke, fx: st.strokeFx, main: true, x: undefined as StrokePaint | undefined, under: st.paintOrder === 'stroke' }] : []), ...exS.map((x) => ({ paint: x.paint, fx: x.fx, main: false, x, under: x.under ?? st.paintOrder === 'stroke' }))].filter((x) => x.paint.type !== 'none');
+      const draw = (x: (typeof list)[number]) => withFx(strokeSt(x.paint, x.main, x.x), x.fx, () => as(strokeSt(x.paint, x.main, x.x)));
+      parts = [...list.filter((x) => x.under).map(draw), ...fills, ...list.filter((x) => !x.under).map(draw)];
     } else if (!exF.length) {
       // Extra strokes only: the object with its main stroke, then a stroke-only copy per extra stroke.
       const base = as({ ...st, strokes: undefined, opacity: 1 });
-      const copies = exS.map((x) => strokeOnly(x.paint, false));
-      parts = st.paintOrder === 'stroke' ? [...copies, base] : [base, ...copies];
+      // Strokes set under the fill go below the object, the others above it.
+      const under = exS.filter((x) => x.under ?? st.paintOrder === 'stroke'), over = exS.filter((x) => !(x.under ?? st.paintOrder === 'stroke'));
+      parts = [...under.map((x) => strokeOnly(x.paint, false, x)), base, ...over.map((x) => strokeOnly(x.paint, false, x))];
     } else {
       // Extra fills: every fill as a fill-only copy, then every stroke as a stroke-only copy.
       const fillOnly = (p: Paint) => as({ ...st, fill: p, fills: undefined, stroke: { type: 'none' }, strokes: undefined, opacity: 1, markerStart: undefined, markerMid: undefined, markerEnd: undefined });

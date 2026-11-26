@@ -2,7 +2,7 @@ import { textOutlines } from './textoutline';
 import { DEG, identity, invert, multiply, rectUnion, rotate, transformRect, transformToMatrix, translate, type Mat, type Rect, type Vec } from '../math/matrix';
 import type { Store } from '../model/store';
 import type { PathData, RadialNode, TextNode, VNode } from '../model/types';
-import { hasStroke } from '../model/types';
+import { hasStroke, widestStroke } from '../model/types';
 import { fxReach } from '../paint/paintfx';
 import { engine, type RingSet } from './boolean';
 import { anchor, arcAnchors, ellipseArcPath, ellipsePath, flattenPath, pathBounds, rectPath, transformPath } from './path';
@@ -377,11 +377,12 @@ export function paintOverflow(s: Store, roots: string[], local = false): number 
     if (!n || !n.visible) continue;
     const m = local ? multiply(invert(s.worldMatrix(root)), s.worldMatrix(id)) : s.worldMatrix(id);
     const k = Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])) || 1;
-    if (hasStroke(n.style) && n.style.strokeWidth > 0) {
-      const join = n.style.lineJoin === 'miter' ? Math.min(n.style.miterLimit, 4) : 1;
-      const al = n.style.strokeAlign === 'outside' ? 2 : n.style.strokeAlign === 'inside' ? 0 : 1;
+    const sw = widestStroke(n.style);
+    if (hasStroke(n.style) && sw > 0) {
+      const join = n.style.lineJoin === 'miter' || n.style.strokes?.some((x) => x.join === 'miter') ? Math.min(Math.max(n.style.miterLimit, ...(n.style.strokes ?? []).map((x) => x.miter ?? 0)), 4) : 1;
+      const al = n.style.strokeAlign === 'outside' || n.style.strokes?.some((x) => x.align === 'outside') ? 2 : n.style.strokeAlign === 'inside' && !n.style.strokes?.length ? 0 : 1;
       const wmax = n.style.widthProfile?.length ? Math.max(1, ...n.style.widthProfile.map((q) => q.w)) : 1;
-      p = Math.max(p, (n.style.strokeWidth / 2) * al * join * wmax * k);
+      p = Math.max(p, (sw / 2) * al * join * wmax * k);
       if (n.style.markerStart || n.style.markerMid || n.style.markerEnd) p = Math.max(p, n.style.strokeWidth * (n.style.markerScale ?? 1) * 3.2 * k);
     }
     const bl = Math.max(n.style.blur, n.style.blurY ?? 0);

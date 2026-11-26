@@ -180,6 +180,7 @@ export class App {
     installDropdowns();
     setLiveStore(() => this.store);
     ed.options.nudge = PREFS.nudge;
+    ed.options.marqueeCorners = PREFS.marqueeCorners !== false;
     loadSnapPrefs(ed);
     cmd.duplicateSettings.place = PREFS.duplicatePlace ?? 'top';
     Object.assign(ed.cues, PREFS.canvas ?? {});
@@ -454,7 +455,7 @@ export class App {
     ]);
   }
 
-  private keysChanged() { this.editor.options.nudge = PREFS.nudge; Object.assign(this.editor.cues, PREFS.canvas ?? {}); setLooks(PREFS.canvas?.looks); this.editor.grabPx = grabSensitivity(); this.editor.doubleClickMs = doubleClickMs(); this.toolbox.render(); this.editor.requestRender(); }
+  private keysChanged() { this.editor.options.nudge = PREFS.nudge; this.editor.options.marqueeCorners = PREFS.marqueeCorners !== false; Object.assign(this.editor.cues, PREFS.canvas ?? {}); setLooks(PREFS.canvas?.looks); this.editor.grabPx = grabSensitivity(); this.editor.doubleClickMs = doubleClickMs(); this.toolbox.render(); this.editor.requestRender(); }
 
   /** Icons shown in the menus (Inkscape shows them; the Path menu leans on them). */
   private menuIcons(): Record<string, IconName> {

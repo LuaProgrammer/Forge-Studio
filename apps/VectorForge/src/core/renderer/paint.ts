@@ -308,11 +308,19 @@ export function fillPaints(st: Style): Paint[] {
 }
 
 /** A fill or stroke as drawn: its paint and its own effects. */
-export interface PaintLayer { paint: Paint; fx?: import('../paint/paintfx').PaintFx[] }
+export interface PaintLayer {
+  paint: Paint; fx?: import('../paint/paintfx').PaintFx[];
+  /** A stroke's settings: its own, or the object's. */
+  width?: number; align?: 'center' | 'inside' | 'outside'; cap?: CanvasLineCap; join?: CanvasLineJoin; miter?: number; under?: boolean; main?: boolean;
+}
 /** Every fill, bottom to top (main first), with its effects; hidden ones and None are left out (the main one stays). */
 export function fillLayers(st: Style): PaintLayer[] {
   return [{ paint: st.fill, fx: st.fillFx }, ...(st.fills ?? []).filter((x) => !x.hidden && x.paint.type !== 'none').map((x) => ({ paint: x.paint, fx: x.fx }))];
 }
+/** Every stroke, bottom to top, each with its settings filled in (an extra stroke's own, else the object's). */
 export function strokeLayers(st: Style): PaintLayer[] {
-  return [{ paint: st.stroke, fx: st.strokeFx }, ...(st.strokes ?? []).filter((x) => !x.hidden && x.paint.type !== 'none').map((x) => ({ paint: x.paint, fx: x.fx }))];
+  const base = { width: st.strokeWidth, align: st.strokeAlign ?? 'center', cap: st.lineCap, join: st.lineJoin, miter: st.miterLimit };
+  return [{ paint: st.stroke, fx: st.strokeFx, ...base, under: st.paintOrder === 'stroke', main: true },
+    ...(st.strokes ?? []).filter((x) => !x.hidden && x.paint.type !== 'none').map((x) => ({ paint: x.paint, fx: x.fx, width: x.width ?? base.width, align: x.align ?? base.align, cap: x.cap ?? base.cap, join: x.join ?? base.join, miter: x.miter ?? base.miter, under: x.under ?? st.paintOrder === 'stroke' }))];
 }
+
