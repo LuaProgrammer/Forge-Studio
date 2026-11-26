@@ -239,7 +239,9 @@ export class PropertiesPanel extends Panel {
   /**
    * Fills or strokes (Figma's): a list of paints, the top row drawn on top and the bottom row the object's main
    * fill / stroke. + adds one on top; each row has a drag grip (drag to reorder, onto the bottom to make it the main
-   * one), its paint, an eye and remove. Up to six rows show, then the list scrolls. Strokes share one weight.
+   * one; Alt+drag drops a copy), its paint (swatch and opacity; the hex shows when the panel is wide enough), a
+   * stroke's own width, fx, an eye and remove. Right-click the grip for Duplicate / Remove. Up to six rows show,
+   * then the list scrolls.
    */
   private paintRow(which: 'fill' | 'stroke') {
     const ed = this.ed, key = which === 'fill' ? 'fills' : 'strokes', title = which === 'fill' ? 'Fill' : 'Stroke';
@@ -254,15 +256,14 @@ export class PropertiesPanel extends Panel {
       ed.store.commit(`Add ${which}`);
       this.schedule();
     };
-    const weight = which === 'stroke' ? this.num('', () => activeStyle(ed).strokeWidth, (v, f) => setStyle(ed, { strokeWidth: Math.max(0, v) }, f ? 'Stroke weight' : false), { min: 0, step: 0.5, suffix: 'px', title: 'Stroke weight (every stroke)', prop: 'strokeWidth', width: 64 }) : null;
-    const head = h('div', { class: 'row pl-head' }, h('span', { class: 'plabel' }, which === 'fill' ? 'Fills' : 'Strokes'), h('span', { class: 'spacer' }), weight, add);
+    const head = h('div', { class: 'row pl-head' }, h('span', { class: 'plabel' }, which === 'fill' ? 'Fills' : 'Strokes'), h('span', { class: 'spacer' }), add);
     // Rows, top first: extras from the last one down, then the main paint (index -1).
     const order = [...extras().map((_, i) => i).reverse(), -1];
     const list = h('div', { class: 'pl-list' });
     for (const i of order) {
       const sp = i >= 0 ? extras()[i] : null;
       const host: PaintHost = i < 0 ? editorPaintHost(ed, which) : { ...editorPaintHost(ed, which), label: `${title} ${i + 2}`, get: () => ((activeStyle(ed)[key] ?? []) as StrokePaint[])[i]?.paint ?? { type: 'none' }, set: (p, f) => this.editPaints(which, (l) => { if (l[i]) l[i] = { ...l[i], paint: p }; return l; }, f ? title : false) };
-      const grip = h('span', { class: 'pl-grip', title: 'Drag to reorder (onto the bottom row: make it the main one)' }, svgIcon(ICONS.grip, 10));
+      const grip = h('span', { class: 'pl-grip', title: 'Drag to reorder (onto the bottom row: make it the main one); Alt+drag to drop a copy; right-click for more' }, svgIcon(ICONS.grip, 10));
       const eye = h('button', { class: 'icon-btn small', title: i < 0 ? `The main ${which} is always drawn (set it to None to hide it)` : sp?.hidden ? 'Show' : 'Hide' }, svgIcon(ICONS[sp?.hidden ? 'eyeOff' : 'eye'], 12));
       eye.disabled = i < 0;
       eye.onclick = () => { this.editPaints(which, (l) => { if (l[i]) l[i] = { ...l[i], hidden: !l[i].hidden || undefined }; return l; }, sp?.hidden ? `Show ${which}` : `Hide ${which}`); this.schedule(); };
@@ -277,17 +278,25 @@ export class PropertiesPanel extends Panel {
       tw.onclick = () => { if (open) this.fxOpen.delete(okey); else this.fxOpen.add(okey); this.schedule(); };
       const addFx = h('button', { class: 'icon-btn small pl-fx', title: `Add an effect to this ${which} only (Offset Path, Transform, Roughen, Bend, Gaussian Blur)` }, h('i', {}, 'fx'));
       addFx.onclick = () => { const r = addFx.getBoundingClientRect(); contextMenu(r.left, r.bottom + 2, [{ head: `Effect on this ${which}` }, ...PAINT_FX.map(([k, label, tip]) => ({ label, hover: () => this.ed.status(tip), run: () => { this.editFx(which, i, (l) => [...l, defaultPaintFx(k, `fx${Date.now().toString(36)}`)], `Add ${label}`); this.fxOpen.add(okey); this.schedule(); } }))]); };
-      const row = h('div', { class: `row paint-row pl-row${sp?.hidden ? ' off' : ''}${i < 0 ? ' main' : ''}` }, grip, tw, this.color(host), addFx, eye, rm);
+      // A stroke's own width sits between its color and fx (the main stroke's is the object's stroke weight).
+      const width = which === 'stroke' ? this.num('', () => this.strokeGet(i, 'width'), (v, f) => this.strokeSet(i, { width: Math.max(0, v) }, f ? 'Stroke width' : false), { icon: 'stroke', min: 0, step: 0.5, suffix: 'px', title: i < 0 ? 'Stroke weight (the main stroke)' : 'This stroke’s width', prop: i < 0 ? 'strokeWidth' : null }) : null;
+      width?.classList.add('pl-w');
+      const row = h('div', { class: `row paint-row pl-row${sp?.hidden ? ' off' : ''}${i < 0 ? ' main' : ''}` }, grip, tw, this.color(host, { cls: 'pl-ci' }), width ?? h('span', { class: 'pl-gap' }), addFx, eye, rm);
       row.dataset.k = String(i + 1);
       grip.onpointerdown = (e) => this.dragPaint(e, row, list, which);
+      grip.oncontextmenu = (e) => {
+        e.preventDefault(); e.stopPropagation();
+        contextMenu(e.clientX, e.clientY, [
+          { label: `Duplicate ${which}`, icon: 'duplicate', key: 'Alt+drag', run: () => this.duplicatePaint(which, i, null) },
+          { label: `Remove ${which}`, icon: 'minus', run: () => rm.click() },
+        ]);
+      };
       list.append(row);
       if (open && which === 'stroke') list.append(this.strokeSettings(i));
       if (open) for (const f of fx) list.append(this.fxRow(which, i, f));
     }
-    // Six paint rows show (plus the effects opened under them); more scroll.
-    const openFx = order.filter((i) => this.fxOpen.has(`${which}:${i}`)).reduce((a, i) => a + this.fxList(which, i).reduce((b, f) => b + (f.kind === 'transform' || f.kind === 'roughen' ? 56 : 30), 0), 0);
-    const openSet = which === 'stroke' ? order.filter((i) => this.fxOpen.has(`stroke:${i}`)).length * 96 : 0;
-    list.style.maxHeight = `${6 * 28 + openFx + openSet}px`;
+    // Six paint rows show (with whatever is open under them); more scroll. Measured once laid out (before paint).
+    if (order.length > 6) requestAnimationFrame(() => { const r7 = list.querySelectorAll<HTMLElement>(':scope > .pl-row')[6]; if (r7?.offsetTop) list.style.maxHeight = `${r7.offsetTop - 2}px`; });
     // Strokes: the main stroke's caps and corners right under the list (they're used all the time).
     // (When the main stroke's ▸ is open its settings show there already.)
     return h('div', { class: 'pl' }, head, list, which === 'stroke' && !this.fxOpen.has('stroke:-1') ? this.capJoinRow(-1) : null);
@@ -329,10 +338,9 @@ export class PropertiesPanel extends Panel {
     const limit = this.strokeGet(i, 'join') === 'miter' ? this.num('', () => this.strokeGet(i, 'miter'), (v, f) => this.strokeSet(i, { miter: Math.max(1, v) }, f ? 'Miter limit' : false), { min: 1, step: 0.5, title: 'Miter limit: how long a sharp corner may get before it is cut off', reset: 4, width: 52 }) : null;
     return { cap, join, limit };
   }
-  /** Under a stroke's ▸: its own width, display, caps and corners, order and blur. */
+  /** Under a stroke's ▸: its own display, order, caps and corners, blur (its width is on its row). */
   private strokeSettings(i: number): HTMLElement {
     const ed = this.ed;
-    const width = this.num('', () => this.strokeGet(i, 'width'), (v, f) => this.strokeSet(i, { width: Math.max(0, v) }, f ? 'Stroke width' : false), { min: 0, step: 0.5, suffix: 'px', title: 'This stroke’s width', width: 84 });
     const display = this.select('', [['center', 'Center'], ['inside', 'Inside'], ['outside', 'Outside']], () => this.strokeGet(i, 'align'), (v) => this.strokeSet(i, { align: v }, 'Stroke display'), false);
     const order = this.select('', [['above', 'Above the fill'], ['under', 'Under the fill']], () => (this.strokeGet(i, 'under') ? 'under' : 'above'), (v) => this.strokeSet(i, { under: v === 'under' }, 'Stroke order'), false);
     // Blur: this stroke's own Gaussian Blur effect (made, changed or taken away here).
@@ -347,10 +355,11 @@ export class PropertiesPanel extends Panel {
     const cj = this.capJoinParts(i);
     const wide = (el: HTMLElement) => { el.classList.add('pl-wide'); return el; };
     return h('div', { class: 'pl-sset' },
-      h('div', { class: 'pl-sgrid' }, h('span', { class: 'pl-lab' }, 'Width'), width, h('span', { class: 'pl-lab' }, 'Blur'), blur,
+      h('div', { class: 'pl-sgrid' },
         h('span', { class: 'pl-lab' }, 'Display'), wide(display),
         h('span', { class: 'pl-lab', title: 'Above or under the fill' }, 'Order'), wide(order),
         h('span', { class: 'pl-lab' }, 'Cap'), cj.cap, h('span', { class: 'pl-lab' }, 'Corner'), cj.join,
+        h('span', { class: 'pl-lab' }, 'Blur'), blur,
         ...(cj.limit ? [h('span', { class: 'pl-lab', title: 'Miter limit' }, 'Limit'), cj.limit] : [])));
   }
 
@@ -397,12 +406,47 @@ export class PropertiesPanel extends Panel {
     const key = which === 'fill' ? 'fills' : 'strokes';
     const fxKey = which === 'fill' ? 'fillFx' : 'strokeFx';
     this.editStyles((st) => {
-      // Each paint keeps its own effects wherever it goes (the main one's are kept beside the style's main paint).
-      const stack = fn([{ paint: st[which], fx: st[fxKey] }, ...(JSON.parse(JSON.stringify(st[key] ?? [])) as StrokePaint[])]);
+      // Each paint keeps its own effects wherever it goes (the main one's are kept beside the style's main paint), and
+      // a stroke its own width, display, caps, corners and order: the main stroke's are the style's own fields.
+      const base: StrokePaint = which === 'stroke' ? { paint: st.stroke, width: st.strokeWidth, align: st.strokeAlign ?? 'center', cap: st.lineCap, join: st.lineJoin, miter: st.miterLimit, under: st.paintOrder === 'stroke' } : { paint: st.fill };
+      const main0: StrokePaint = { ...base, fx: st[fxKey] };
+      const stack = fn([main0, ...(JSON.parse(JSON.stringify(st[key] ?? [])) as StrokePaint[])]);
       const main = stack[0] ?? { paint: { type: 'none' as const } };
-      const rest = stack.slice(1);
-      return { [which]: JSON.parse(JSON.stringify(main.paint)), [fxKey]: main.fx?.length ? JSON.parse(JSON.stringify(main.fx)) : undefined, [key]: rest.length ? rest : undefined } as Partial<Style>;
+      let rest = stack.slice(1);
+      const out: Partial<Style> = { [which]: JSON.parse(JSON.stringify(main.paint)), [fxKey]: main.fx?.length ? JSON.parse(JSON.stringify(main.fx)) : undefined } as Partial<Style>;
+      if (which === 'stroke') {
+        const KS = ['width', 'align', 'cap', 'join', 'miter', 'under'] as const;
+        if (main !== main0) {
+          // A new main stroke: its settings become the style's; the others keep what they showed (the old main's
+          // settings were what they inherited).
+          const own = (k: typeof KS[number]) => (main[k] ?? base[k]) as never;
+          Object.assign(out, { strokeWidth: own('width'), strokeAlign: own('align') === 'center' ? undefined : own('align'), lineCap: own('cap'), lineJoin: own('join'), miterLimit: own('miter'), paintOrder: own('under') ? 'stroke' : undefined });
+          rest = rest.map((x) => { const y = { ...x }; for (const k of KS) if (y[k] === undefined) (y as Record<string, unknown>)[k] = base[k]; return y; });
+        }
+        // An extra stroke that was the main one carries its settings explicitly; trim the ones equal to the new base.
+        const nb = { width: out.strokeWidth ?? base.width, align: (out.strokeAlign ?? (main !== main0 ? 'center' : base.align)), cap: out.lineCap ?? base.cap, join: out.lineJoin ?? base.join, miter: out.miterLimit ?? base.miter, under: main !== main0 ? out.paintOrder === 'stroke' : base.under } as StrokePaint;
+        rest = rest.map((x) => { const y = { ...x }; for (const k of KS) if (y[k] !== undefined && y[k] === nb[k]) delete y[k]; delete (y as { main?: unknown }).main; return y; });
+      }
+      (out as Record<string, unknown>)[key] = rest.length ? rest : undefined;
+      return out;
     }, label);
+  }
+  /**
+   * Duplicate paint `i` (−1: the main one): the copy goes right above it, or at row gap `gap` (rows top first: 0 = above
+   * the top row … n = under the bottom row, where it becomes the main paint).
+   */
+  private duplicatePaint(which: 'fill' | 'stroke', i: number, gap: number | null) {
+    const a = i + 1; // stack index (bottom first)
+    this.reorderPaints(which, (stack) => {
+      const n = stack.length, copy = JSON.parse(JSON.stringify(stack[a])) as StrokePaint;
+      if (a === 0) delete copy.hidden;
+      // The main stroke's settings come from the style: a copy of it keeps them explicitly.
+      const at = gap === null ? a + 1 : n - gap;
+      stack.splice(at, 0, copy);
+      if (at === 0) delete stack[0].hidden;
+      return stack;
+    }, `Duplicate ${which}`);
+    this.schedule();
   }
   private editStyles(patch: (st: Style) => Partial<Style>, label: string | false) {
     const ed = this.ed, ids = styleTargets(ed);
@@ -411,31 +455,46 @@ export class PropertiesPanel extends Panel {
     ed.store.emit('change');
     if (label) ed.store.commit(label);
   }
-  /** Drag a paint row by its grip: a line shows where it lands; let go to move it there. */
+  /**
+   * Drag a paint row by its grip: a line shows where it lands; let go to move it there. With Alt held (at any time
+   * during the drag) a copy drops there instead and the original stays; Alt+click puts a copy right above it.
+   */
   private dragPaint(e: PointerEvent, row: HTMLElement, list: HTMLElement, which: 'fill' | 'stroke') {
     if (e.button !== 0) return;
     e.preventDefault();
-    const rows = [...list.querySelectorAll<HTMLElement>('.pl-row')];
-    if (rows.length < 2) return;
-    const from = rows.indexOf(row);
+    const rows = [...list.querySelectorAll<HTMLElement>(':scope > .pl-row')];
+    const from = rows.indexOf(row), i = Number(row.dataset.k) - 1;
+    let copy = e.altKey, gap = -1, moved = false;
+    const x0 = e.clientX, y0 = e.clientY;
+    if (rows.length < 2 && !copy) return;
     const line = h('div', { class: 'pl-drop' });
     list.append(line);
-    row.classList.add('lifted');
-    let to = from;
+    line.style.display = 'none';
+    const look = () => { row.classList.toggle('lifted', !copy); row.classList.toggle('copying', copy); document.body.classList.toggle('pl-copy-cursor', copy); };
+    look();
     const mv = (ev: PointerEvent) => {
+      if (ev.altKey !== copy) { copy = ev.altKey; look(); }
+      if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 3) return;
+      moved = true;
       // The gap nearest the pointer (0 = above the first row … n = below the last).
-      let gap = rows.length;
+      gap = rows.length;
       for (let k = 0; k < rows.length; k++) { const r = rows[k].getBoundingClientRect(); if (ev.clientY < r.top + r.height / 2) { gap = k; break; } }
-      to = gap > from ? gap - 1 : gap;
       const ref = gap < rows.length ? rows[gap] : rows[rows.length - 1];
       const lr = list.getBoundingClientRect(), rr = ref.getBoundingClientRect();
+      line.style.display = '';
       line.style.top = `${(gap < rows.length ? rr.top : rr.bottom) - lr.top + list.scrollTop - 1}px`;
       // Near the list's edges it scrolls.
       if (ev.clientY < lr.top + 12) list.scrollTop -= 8; else if (ev.clientY > lr.bottom - 12) list.scrollTop += 8;
     };
-    const up = () => {
+    const key = (ev: KeyboardEvent) => { if (ev.key === 'Alt' && ev.altKey !== copy) { copy = ev.altKey; look(); } };
+    const up = (ev: PointerEvent) => {
       window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up);
-      line.remove(); row.classList.remove('lifted');
+      window.removeEventListener('keydown', key, true); window.removeEventListener('keyup', key, true);
+      copy = ev.altKey;
+      line.remove(); row.classList.remove('lifted', 'copying'); document.body.classList.remove('pl-copy-cursor');
+      if (copy) { this.duplicatePaint(which, i, moved && gap >= 0 ? gap : null); return; }
+      if (!moved || gap < 0) return;
+      const to = gap > from ? gap - 1 : gap;
       if (to === from) return;
       // Rows are top first; the stack is bottom first.
       const n = rows.length, a = n - 1 - from, b = n - 1 - to;
@@ -443,6 +502,7 @@ export class PropertiesPanel extends Panel {
       this.schedule();
     };
     window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
+    window.addEventListener('keydown', key, true); window.addEventListener('keyup', key, true);
   }
 
   /** Fill, stroke, opacity (a group's own: it fades as a whole) and, for rectangles, the corner radii. */

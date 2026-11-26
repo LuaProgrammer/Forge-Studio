@@ -89,7 +89,7 @@ export const BUILTIN_WORKSPACES: Record<string, Layout> = { Essentials: ESSENTIA
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 export type Side = 'left' | 'right' | 'top' | 'bottom';
 const SIDES: Side[] = ['left', 'right', 'top', 'bottom'];
-type Spot = { kind: 'group'; g: Group } | { kind: 'gap'; side: Side; at: number; col?: number } | { kind: 'newcol'; side: 'left' | 'right'; at: number } | { kind: 'strip'; g: number; before: string | null; newGroup?: boolean } | { kind: 'float'; f: Floating } | { kind: 'loose'; x: number; y: number };
+type Spot = { kind: 'group'; g: Group } | { kind: 'gap'; side: Side; at: number; col?: number } | { kind: 'newcol'; side: 'left' | 'right'; at: number } | { kind: 'edgecol'; side: 'left' | 'right' } | { kind: 'strip'; g: number; before: string | null; newGroup?: boolean } | { kind: 'float'; f: Floating } | { kind: 'loose'; x: number; y: number };
 
 /**
  * Panels, Illustrator-style: docked in tab groups on either side, iconized on the quick-access strip (click an icon to
@@ -886,11 +886,29 @@ export class PanelHost {
     }
     return null;
   }
+  /**
+   * The window's very left or right edge (the outer 16 px), where a dropped panel starts a new column of icons, if that
+   * side has room for another column.
+   */
+  private farEdge(x: number, y: number): 'left' | 'right' | null {
+    const main = document.querySelector('.main')?.getBoundingClientRect();
+    if (!main || y < main.top || y > main.bottom) return null;
+    const side = x < main.left + 16 ? 'left' : x > main.right - 16 ? 'right' : null;
+    if (!side) return null;
+    return this.cols(side).filter((c) => c.groups.length).length < 3 ? side : null;
+  }
   private edgeHint: HTMLElement | null = null;
   /** The highlight showing where a panel will dock. */
-  private showEdge(side: Side | null) {
-    if (!side) { this.edgeHint?.remove(); this.edgeHint = null; return; }
+  private showEdge(side: Side | null, edgeCol: 'left' | 'right' | null = null) {
+    if (!side && !edgeCol) { this.edgeHint?.remove(); this.edgeHint = null; return; }
     const main = document.querySelector('.main')!.getBoundingClientRect(), center = document.querySelector('.center')!.getBoundingClientRect();
+    if (edgeCol) {
+      // A new column of icons at the window's edge: a slim highlight where it will be.
+      this.edgeHint ??= document.body.appendChild(h('div', { class: 'dock-edge-hint' }));
+      Object.assign(this.edgeHint.style, { left: `${edgeCol === 'left' ? main.left : main.right - 36}px`, top: `${main.top}px`, width: '36px', height: `${main.height}px` });
+      return;
+    }
+    if (!side) return;
     const dock = this[side].getBoundingClientRect(), has = !this[side].classList.contains('empty');
     const r = side === 'left' ? { l: has ? dock.left : main.left, t: main.top, w: has ? dock.width : 220, h: main.height }
       : side === 'right' ? { l: has ? dock.left : main.right - 220, t: main.top, w: has ? dock.width : 220, h: main.height }
@@ -918,6 +936,9 @@ export class PanelHost {
     const spotAt = (x: number, y: number): { spot: Spot; el: HTMLElement | null } => {
       const viaCompass = compassSpot(compass.hover(x, y));
       if (viaCompass) return { spot: viaCompass, el: null };
+      // Right at the window's left or right edge: a new column of icons there (up to three columns a side).
+      const far = this.farEdge(x, y);
+      if (far) return { spot: { kind: 'edgecol', side: far }, el: null };
       let el = document.elementFromPoint(x, y) as HTMLElement | null;
       if (el?.closest('.qstrip')) return { spot: this.stripSpot(y), el: this.strip };
       while (el && !(el as HTMLElement & { _spot?: Spot })._spot) el = el.parentElement;
@@ -939,7 +960,7 @@ export class PanelHost {
     };
     const say = (spot: Spot) => {
       const name = (g: { tabs: string[] }) => this.panels.get(g.tabs[0])?.title ?? 'panel';
-      return spot.kind === 'group' ? `Group with ${name(spot.g)}` : spot.kind === 'float' ? `Group with ${name(spot.f)}` : spot.kind === 'gap' ? `Dock ${spot.side}` : spot.kind === 'newcol' ? 'New column' : spot.kind === 'strip' ? 'Pin to the panel strip' : 'Float here';
+      return spot.kind === 'group' ? `Group with ${name(spot.g)}` : spot.kind === 'float' ? `Group with ${name(spot.f)}` : spot.kind === 'gap' ? `Dock ${spot.side}` : spot.kind === 'newcol' ? 'New column' : spot.kind === 'edgecol' ? 'New icon column' : spot.kind === 'strip' ? 'Pin to the panel strip' : 'Float here';
     };
     const mv = (ev: PointerEvent) => {
       if (!ghost) {
@@ -958,7 +979,7 @@ export class PanelHost {
       const { el, spot } = spotAt(ev.clientX, ev.clientY);
       if (el !== hot) { hot?.classList.remove('drop-hot'); el?.classList.add('drop-hot'); hot = el; }
       if (what) what.textContent = say(spot);
-      this.showEdge(!el && spot.kind === 'gap' ? spot.side : null);
+      this.showEdge(!el && spot.kind === 'gap' ? spot.side : null, spot.kind === 'edgecol' ? spot.side : null);
       // Over a tab strip that scrolls: near its ends it scrolls that way.
       const strip = (document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null)?.closest<HTMLElement>('.dock-tabs');
       if (strip && strip.scrollWidth > strip.clientWidth) { const r = strip.getBoundingClientRect(); if (ev.clientX < r.left + 24) strip.scrollLeft -= 12; else if (ev.clientX > r.right - 24) strip.scrollLeft += 12; }
@@ -995,6 +1016,15 @@ export class PanelHost {
         this.detach(id);
         marker.tabs = [id]; marker.active = id;
         ex.push(nc);
+        break;
+      }
+      case 'edgecol': {
+        // The new column goes at the window's edge, folded to icons; the columns there move one place in.
+        this.detach(id);
+        const L2 = this.layout, side = spot.side, old = this.col(side), ex = this.extraCols(side);
+        old.groups = old.groups.filter((g) => g.tabs.length);
+        if (old.groups.length) { if (ex.filter((c) => c.groups.length).length >= 2) { this.dock(id, side); return; } ex.unshift(old); }
+        L2[side] = { width: 240, groups: [{ tabs: [id], active: id }], collapsed: true };
         break;
       }
       case 'gap': {

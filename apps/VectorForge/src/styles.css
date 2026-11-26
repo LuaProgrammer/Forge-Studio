@@ -1742,7 +1742,22 @@ body.lib-dragging .cpat-zone { border-color: var(--accent); }
 .pl { display: flex; flex-direction: column; gap: 2px; margin-top: 4px; }
 .pl-head { gap: 6px; align-items: center; }
 .pl-head .plabel { margin: 0; }
-.pl-list { position: relative; display: flex; flex-direction: column; gap: 2px; overflow-y: auto; overscroll-behavior: contain; }
+.pl-list { position: relative; display: flex; flex-direction: column; gap: 2px; overflow-y: auto; }
+/* A paint row: [grip][▸][swatch · hex | opacity][stroke width][fx][eye][−]. The hex shows only when the panel is wide
+   enough; otherwise the color box is just the swatch with its opacity, and the width (or a gap) takes the room. */
+.pl { container-type: inline-size; }
+.pl-row .ci.pl-ci { flex: 1 1 0; min-width: 0; }
+.pl-row .nb.pl-w { flex: none; width: 84px; }
+.pl-row .pl-gap { flex: none; width: 84px; }
+@container (max-width: 330px) {
+  .pl-row .ci.pl-ci { flex: none; }
+  .pl-row .ci.pl-ci .ci-txt { display: none; }
+  .pl-row .ci.pl-ci .ci-sw { margin-right: 4px; }
+  .pl-row .nb.pl-w { flex: 1 1 0; width: auto; min-width: 58px; }
+  .pl-row .pl-gap { display: block; flex: 1; }
+}
+.pl-row.copying { outline: 1px dashed var(--accent); outline-offset: -1px; }
+body.pl-copy-cursor, body.pl-copy-cursor * { cursor: copy !important; }
 .pl-row { gap: 4px; min-height: 26px; flex: none; }
 .pl-row.main .pl-grip::after { content: ''; }
 .pl-row.off .ci { opacity: .45; }
