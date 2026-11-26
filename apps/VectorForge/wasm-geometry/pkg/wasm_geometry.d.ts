@@ -16,6 +16,11 @@ export function alpha_bleed(rgba: Uint8Array, width: number, height: number): vo
  */
 export function boolean_op(op: number, a: Float64Array | number[], a_rule: number, b: Float64Array | number[], b_rule: number): Float64Array;
 
+/**
+ * The areas the shapes (`[count, ringset, …]`) enclose, gaps up to `gap` closed, each a piece bigger than `min_area`.
+ */
+export function enclosed_regions(buf: Float64Array | number[], gap: number, segments: number, min_area: number): Float64Array;
+
 export function engine_version(): string;
 
 /**
@@ -72,6 +77,11 @@ export function planar_regions(buf: Float64Array | number[], min_area: number): 
 export function simplify_ring(ring: Float64Array | number[], tolerance: number): Float64Array;
 
 /**
+ * A ring soup (even-odd) as its connected pieces.
+ */
+export function split_components(buf: Float64Array | number[]): Float64Array;
+
+/**
  * The area a stroke of `width` paints along polylines: `join` 0 miter / 1 round / 2 bevel (miter past
  * `miter_limit`, measured like SVG, becomes bevel), `cap` 0 butt / 1 round / 2 square. A non-zero-cleaned ring set.
  */
@@ -89,6 +99,7 @@ export interface InitOutput {
     readonly memory: WebAssembly.Memory;
     readonly alpha_bleed: (a: number, b: number, c: any, d: number, e: number) => void;
     readonly boolean_op: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number];
+    readonly enclosed_regions: (a: number, b: number, c: number, d: number, e: number) => [number, number];
     readonly engine_version: () => [number, number];
     readonly fit_ring: (a: number, b: number, c: number, d: number, e: number) => [number, number];
     readonly halftone_dots: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number];
@@ -100,6 +111,7 @@ export interface InitOutput {
     readonly pack_rects: (a: number, b: number, c: number, d: number) => [number, number];
     readonly planar_regions: (a: number, b: number, c: number) => [number, number];
     readonly simplify_ring: (a: number, b: number, c: number) => [number, number];
+    readonly split_components: (a: number, b: number) => [number, number];
     readonly stroke_polylines: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
     readonly width_outline: (a: number, b: number, c: number, d: number, e: number) => [number, number];
     readonly __wbindgen_externrefs: WebAssembly.Table;

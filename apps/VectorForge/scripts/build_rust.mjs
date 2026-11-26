@@ -22,7 +22,10 @@ if (what === 'wasm') {
   const t = 'wasm32-unknown-unknown';
   cargo('wasm-geometry/Cargo.toml', t);
   sh(`wasm-bindgen --target web --out-dir wasm-geometry/pkg wasm-geometry/target/${t}/release/wasm_geometry.wasm`);
-  try { sh('wasm-opt -O3 wasm-geometry/pkg/wasm_geometry_bg.wasm -o wasm-geometry/pkg/wasm_geometry_bg.wasm'); } catch { console.log('(wasm-opt not found: skipped)'); }
+  // wasm-opt from binaryen (installed, or the npm package when it isn't), with the features rustc emits.
+  const feats = '--enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals --enable-reference-types --enable-multivalue';
+  const opt = `-O3 ${feats} wasm-geometry/pkg/wasm_geometry_bg.wasm -o wasm-geometry/pkg/wasm_geometry_bg.wasm`;
+  try { sh(`wasm-opt ${opt}`); } catch { try { sh(`npx --yes -p binaryen wasm-opt ${opt}`); } catch { console.log('(wasm-opt not found: skipped)'); } }
 } else if (what === 'native') {
   const t = 'x86_64-pc-windows-gnu';
   cargo('native/Cargo.toml', t);

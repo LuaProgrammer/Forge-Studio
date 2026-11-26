@@ -620,6 +620,8 @@ bar's badge says **WASM** (**JS** means it's missing).
 | `stroke_polylines` | stroke area with joins, caps and miter limit (i_overlay's stroker), unioned | Stroke to Path, Outline, inside / outside strokes |
 | `width_outline` | variable-width stroke outline | Width tool (drawing, SVG export) |
 | `planar_regions` | every overlap region of a set of shapes, in one pass | Shape Builder |
+| `split_components` | a ring soup as its connected pieces (each outline with its holes) | Shape Builder |
+| `enclosed_regions` | the areas shapes enclose, gaps closed first (grow by half the gap, shrink back) | Shape Builder (Gaps) |
 | `mesh_raster` | mesh gradient pixels (Catmull-Rom across the grid) | mesh fills |
 | `halftone_dots`, `hard_mask` | halftone dot positions and inks; hard-edged coverage | Color Halftone |
 | `mask_rings` | pixel-edge outlines of a mask | Trace Bitmap |

@@ -16,6 +16,7 @@ use geo::{Coord, LineString, MultiPolygon, Polygon};
 use wasm_bindgen::prelude::*;
 
 pub mod extra;
+pub mod builder;
 
 pub const RULE_NONZERO: u8 = 0;
 pub const RULE_EVENODD: u8 = 1;

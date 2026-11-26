@@ -300,20 +300,25 @@ export class ShapeBuilderTool implements Tool {
         all = e.boolean('union', all, 1, S, 1);
         frags = next;
       });
-      frags = frags.flatMap((f) => splitComponents(f.rings).map((rings) => ({ ...f, rings })));
+      frags = frags.flatMap((f) => (e.splitComponents ?? splitComponents)(f.rings).map((rings) => ({ ...f, rings })));
     }
     frags = frags.filter((f) => Math.abs(f.rings.reduce((a, r) => a + polygonArea(r), 0)) > 0.05);
     // The areas the shapes enclose (Illustrator's regions between paths), with small gaps closed first.
-    let union: RingSet = [];
-    for (const S of shapes) union = e.boolean('union', union, 1, S, 1);
     const g = Math.max(0, this.opts.gap);
-    const closed = g > 0 ? e.offset(e.offset(union, 1, g / 2), 1, -g / 2) : union;
-    for (const comp of splitComponents(closed)) for (const hole of comp.slice(1)) {
-      let rings = e.normalize([hole], 1);
-      if (g > 0) rings = e.boolean('subtract', rings, 1, union, 1);
-      for (const part of splitComponents(rings)) {
-        if (Math.abs(part.reduce((a, r) => a + polygonArea(r), 0)) <= Math.max(0.5, g)) continue;
-        frags.push({ rings: part, top: this.nearestSource(part) });
+    if (e.enclosedRegions) {
+      // The Rust engine does it in one go (wasm-geometry `enclosed_regions`).
+      for (const part of e.enclosedRegions(shapes, g, Math.max(0.5, g))) frags.push({ rings: part, top: this.nearestSource(part) });
+    } else {
+      let union: RingSet = [];
+      for (const S of shapes) union = e.boolean('union', union, 1, S, 1);
+      const closed = g > 0 ? e.offset(e.offset(union, 1, g / 2), 1, -g / 2) : union;
+      for (const comp of splitComponents(closed)) for (const hole of comp.slice(1)) {
+        let rings = e.normalize([hole], 1);
+        if (g > 0) rings = e.boolean('subtract', rings, 1, union, 1);
+        for (const part of splitComponents(rings)) {
+          if (Math.abs(part.reduce((a, r) => a + polygonArea(r), 0)) <= Math.max(0.5, g)) continue;
+          frags.push({ rings: part, top: this.nearestSource(part) });
+        }
       }
     }
     // Pictures come first for the look (Inkscape): a piece over a picture is a piece of that picture.

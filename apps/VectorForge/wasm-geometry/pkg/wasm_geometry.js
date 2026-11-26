@@ -50,6 +50,26 @@ export function boolean_op(op, a, a_rule, b, b_rule) {
 }
 
 /**
+ * The areas the shapes (`[count, ringset, …]`) enclose, gaps up to `gap` closed, each a piece bigger than `min_area`.
+ * @param {Float64Array | number[]} buf
+ * @param {number} gap
+ * @param {number} segments
+ * @param {number} min_area
+ * @returns {Float64Array}
+ */
+export function enclosed_regions(buf, gap, segments, min_area) {
+    const val2 = +gap;
+    const val3 = +segments;
+    const val4 = +min_area;
+    const ptr0 = passArrayF64ToWasm0(buf, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.enclosed_regions(ptr0, len0, val2, val3, val4);
+    var v5 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+    return v5;
+}
+
+/**
  * @returns {string}
  */
 export function engine_version() {
@@ -266,6 +286,20 @@ export function simplify_ring(ring, tolerance) {
     var v3 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
     wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
     return v3;
+}
+
+/**
+ * A ring soup (even-odd) as its connected pieces.
+ * @param {Float64Array | number[]} buf
+ * @returns {Float64Array}
+ */
+export function split_components(buf) {
+    const ptr0 = passArrayF64ToWasm0(buf, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.split_components(ptr0, len0);
+    var v2 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+    return v2;
 }
 
 /**

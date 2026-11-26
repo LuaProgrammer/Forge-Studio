@@ -15,6 +15,8 @@ interface WasmExports {
   stroke_polylines(buf: Float64Array, width: number, join: number, cap: number, miterLimit: number): Float64Array;
   width_outline(pts: Float64Array, closed: boolean, half: Float64Array): Float64Array;
   planar_regions(buf: Float64Array, minArea: number): Float64Array;
+  split_components?(buf: Float64Array): Float64Array;
+  enclosed_regions?(buf: Float64Array, gap: number, segments: number, minArea: number): Float64Array;
   mesh_raster(pts: Float64Array, colors: Float64Array, rows: number, cols: number, w: number, h: number): Uint8Array;
   halftone_dots(rgba: Uint8Array, w: number, h: number, mode: number, radius: number, angles: Float64Array): Float32Array;
   hard_mask(rgba: Uint8Array): void;
@@ -24,6 +26,27 @@ interface WasmExports {
 
 // Resolved at build time: empty when `npm run wasm` has not been run, so the app falls back to JS.
 const candidates = import.meta.glob('../../../wasm-geometry/pkg/wasm_geometry.js');
+
+function writeSets(sets: RingSet[]): Float64Array {
+  const parts = sets.map((r) => encodeRings(r));
+  const buf = new Float64Array(1 + parts.reduce((a, p) => a + p.length, 0));
+  buf[0] = sets.length;
+  let o = 1;
+  for (const p of parts) { buf.set(p, o); o += p.length; }
+  return buf;
+}
+function readSets(buf: Float64Array): RingSet[] {
+  const out: RingSet[] = [];
+  let i = 1;
+  for (let k = 0; k < (buf[0] ?? 0); k++) {
+    const rc = buf[i], start = i;
+    let j = i + 1;
+    for (let r = 0; r < rc; r++) j += 1 + buf[j] * 2;
+    out.push(decodeRings(buf.subarray(start, j)));
+    i = j;
+  }
+  return out;
+}
 
 /** Lazily load the Rust/WASM geometry engine; keeps the JS engine if the crate isn't built. */
 export async function loadWasmEngine(): Promise<GeometryEngine> {
@@ -47,6 +70,9 @@ export async function loadWasmEngine(): Promise<GeometryEngine> {
       fit: (pts, closed, error, deg) => m.fit_ring(pts, closed, error, deg),
       strokePolylines: (buf, width, join, cap, ml) => decodeRings(m.stroke_polylines(buf, width, join, cap, ml)),
       widthOutline: (pts, closed, half) => decodeRings(m.width_outline(pts, closed, half)),
+      // Lists of ring sets: `[count, ringset, …]` both ways.
+      splitComponents: m.split_components ? (rings) => readSets(m.split_components!(encodeRings(rings))) : undefined,
+      enclosedRegions: m.enclosed_regions ? (shapes, gap, minArea) => readSets(m.enclosed_regions!(writeSets(shapes), gap, Math.max(8, Math.min(72, Math.ceil(Math.PI / Math.acos(Math.max(-1, 1 - 0.05 / Math.max(1e-6, gap / 2 || 1))))) ), minArea)) : undefined,
       planarRegions: (shapes, minArea) => {
         const parts = shapes.map((r) => encodeRings(r));
         const buf = new Float64Array(1 + parts.reduce((a, p) => a + p.length, 0));

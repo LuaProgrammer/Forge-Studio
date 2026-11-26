@@ -25,6 +25,10 @@ export interface GeometryEngine {
   widthOutline?(pts: Float64Array, closed: boolean, half: Float64Array): RingSet;
   /** Shape Builder regions of ring sets (bottom first): connected pieces with the topmost shape over them. */
   planarRegions?(shapes: RingSet[], minArea: number): { rings: RingSet; top: number }[];
+  /** A ring soup (even-odd) as its connected pieces, each an outline with its holes. */
+  splitComponents?(rings: RingSet): RingSet[];
+  /** The areas the shapes enclose, gaps up to `gap` closed first, each a piece bigger than `minArea`. */
+  enclosedRegions?(shapes: RingSet[], gap: number, minArea: number): RingSet[];
   meshRaster?(pts: Float64Array, colors: Float64Array, rows: number, cols: number, w: number, h: number): Uint8Array;
   /** Halftone dots `[channel, cx, cy, ink, …]`. */
   halftoneDots?(rgba: Uint8Array, w: number, h: number, mode: number, radius: number, angles: Float64Array): Float32Array;
