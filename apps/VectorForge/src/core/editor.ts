@@ -30,7 +30,9 @@ export interface ToolOptions {
   starRatio: number;      // inner/outer
   roundRadius: number;
   spiralTurns: number;
-  spiralDecay: number;    // 0..100 (%)
+  /** Inkscape's spiral: divergence (1 = even) and inner radius (0…0.9). */
+  spiralDivergence: number;
+  spiralInner: number;
   eraserSize: number;
   arcConcave: boolean;
   arcClosed: boolean;
@@ -66,7 +68,7 @@ export interface ToolOptions {
 }
 
 /** Default tool settings (the control bar's reset arrows put these back). */
-export const TOOL_OPTION_DEFAULTS: ToolOptions = { pencilSmooth: 50, polygonSides: 6, starPoints: 5, starRatio: 0.5, roundRadius: 12, spiralTurns: 3, spiralDecay: 80, eraserSize: 12, arcConcave: false, arcClosed: false, nudge: 2, nodeHandles: true, nodeShowHandles: true,
+export const TOOL_OPTION_DEFAULTS: ToolOptions = { pencilSmooth: 50, polygonSides: 6, starPoints: 5, starRatio: 0.5, roundRadius: 12, spiralTurns: 3, spiralDivergence: 1, spiralInner: 0, eraserSize: 12, arcConcave: false, arcClosed: false, nudge: 2, nodeHandles: true, nodeShowHandles: true,
     bucketThreshold: 15, bucketGrow: 0, bucketGaps: 0,
     tweakMode: 'move', tweakWidth: 40, tweakForce: 30,
     sprayMode: 'copy', sprayWidth: 60, sprayAmount: 3, sprayRotate: 0, sprayScale: 0, sprayScatter: 80,
@@ -153,6 +155,8 @@ export class Editor {
   patternEdit: import('./tools/pattern-tool').PatternEditTarget | null = null;
   /** The gradient stop being edited: shared by the color selector's stop list and the gradient handles on the canvas. */
   gradStop = 0;
+  /** Stacked gradients: the layer being edited (0: the base). */
+  gradLayer = 0;
   options: ToolOptions = { ...TOOL_OPTION_DEFAULTS };
   /** Last tool used in each toolbox group (flyouts remember it). */
   previousTool: ToolId = 'select';

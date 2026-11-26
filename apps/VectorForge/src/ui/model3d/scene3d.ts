@@ -7,12 +7,15 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js';
 import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js';
 import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
 
 export const MODEL_EXT = ['glb', 'gltf', 'obj', 'fbx'];
 
 export interface View3D {
   /** Model orientation, degrees (turntable yaw, then pitch, then roll). */
   yaw: number; pitch: number; roll: number;
+  /** Where the model sits (moved with the handles), in model-sized units. */
+  px: number; py: number; pz: number;
   /** Field of view in degrees (perspective); orthographic ignores it. */
   fov: number;
   /** Size of the model in the view, percent (100: it fills the view). */
@@ -28,7 +31,7 @@ export interface View3D {
   toonSteps: number;
 }
 export const VIEW_DEFAULT: View3D = {
-  yaw: 25, pitch: -12, roll: 0, fov: 28, scale: 80, projection: 'perspective',
+  yaw: 25, pitch: -12, roll: 0, px: 0, py: 0, pz: 0, fov: 28, scale: 80, projection: 'perspective',
   lightYaw: -35, lightPitch: 45, light: 2.4, ambient: 0.6, lightColor: '#ffffff',
   shadows: true, ground: true, shadowSoftness: 4, shadowOpacity: 0.35,
   material: 'original', color: '#d8d8d8', flat: false, toonSteps: 3,
@@ -188,6 +191,8 @@ export class Scene3D {
   update(aspect = this.width / this.height) {
     const v = this.view, d2r = Math.PI / 180;
     this.turntable.rotation.set(-v.pitch * d2r, v.yaw * d2r, v.roll * d2r, 'YXZ');
+    this.turntable.position.set(v.px ?? 0, v.py ?? 0, v.pz ?? 0);
+    if (this.tc) this.tc.camera = this.camera;
     this.turntable.updateMatrixWorld(true);
     const k = Math.max(0.05, v.scale / 100);
     // Perspective: back off until the unit sphere fills the smaller side, then by the scale.
@@ -227,7 +232,8 @@ export class Scene3D {
    */
   snapshot(w: number, h: number, o: { ground?: boolean } = {}): { px: Uint8ClampedArray<ArrayBuffer>; w: number; h: number } {
     const rt = new THREE.WebGLRenderTarget(w, h, { samples: 4, colorSpace: THREE.SRGBColorSpace });
-    const groundWas = this.floor.visible;
+    const groundWas = this.floor.visible, helper = this.tc?.getHelper(), helperWas = helper?.visible ?? false;
+    if (helper) helper.visible = false;
     if (o.ground === false) this.floor.visible = false;
     this.update(w / h);
     this.renderer.setRenderTarget(rt);
@@ -239,6 +245,7 @@ export class Scene3D {
     this.renderer.setRenderTarget(null);
     rt.dispose();
     this.floor.visible = groundWas;
+    if (helper) helper.visible = helperWas;
     this.update();
     // Flip rows (GL reads bottom-up) and unpremultiply.
     const px = new Uint8ClampedArray(w * h * 4);
@@ -257,6 +264,50 @@ export class Scene3D {
     return { px, w, h };
   }
 
+  // ───── handles on the model (three.js TransformControls) ─────
+  tc: TransformControls | null = null;
+  private scale0 = 80;
+  /** Show the move / turn / scale handles (or hide them with 'off'). `changed` gets the new view while dragging. */
+  setGizmo(mode: 'off' | 'rotate' | 'translate' | 'scale', changed: (v: Partial<View3D>, final: boolean) => void, redraw: () => void) {
+    if (mode === 'off') { if (this.tc) { this.tc.detach(); this.tc.getHelper().visible = false; this.tc.enabled = false; } return; }
+    if (!this.tc) {
+      const tc = new TransformControls(this.camera, this.canvas);
+      tc.setSize(0.85);
+      this.scene.add(tc.getHelper());
+      tc.addEventListener('change', () => redraw());
+      tc.addEventListener('mouseDown', () => { this.scale0 = this.view.scale; });
+      tc.addEventListener('mouseUp', () => this.gizmoDone?.());
+      tc.addEventListener('objectChange', () => {
+        const t = this.turntable, r2d = 180 / Math.PI;
+        if (tc.mode === 'rotate') {
+          const e = new THREE.Euler().setFromQuaternion(t.quaternion, 'YXZ');
+          const r = (v: number) => Math.round(v * 10) / 10;
+          this.gizmoChanged?.({ yaw: r(e.y * r2d), pitch: r(-e.x * r2d), roll: r(e.z * r2d) }, false);
+        } else if (tc.mode === 'translate') {
+          const r = (v: number) => Math.round(v * 1000) / 1000;
+          this.gizmoChanged?.({ px: r(t.position.x), py: r(t.position.y), pz: r(t.position.z) }, false);
+        } else {
+          const f = (t.scale.x + t.scale.y + t.scale.z) / 3;
+          t.scale.set(1, 1, 1);
+          this.gizmoChanged?.({ scale: Math.round(Math.max(5, Math.min(400, this.scale0 * f))) }, false);
+        }
+      });
+      this.tc = tc;
+    }
+    this.gizmoChanged = changed;
+    this.tc.enabled = true;
+    this.tc.getHelper().visible = true;
+    this.tc.setMode(mode);
+    // Turning goes around the model's own axes; moving and scaling along the view's.
+    this.tc.setSpace(mode === 'rotate' ? 'local' : 'world');
+    this.tc.attach(this.turntable);
+  }
+  private gizmoChanged: ((v: Partial<View3D>, final: boolean) => void) | null = null;
+  /** Called when a handle drag ends. */
+  gizmoDone: (() => void) | null = null;
+  /** True while the pointer is on (or dragging) a handle: the view's own drag leaves it alone. */
+  gizmoBusy() { return !!this.tc?.enabled && (this.tc.dragging || this.tc.axis !== null); }
+
   /** The meshes and their own (or current) materials, for the vector projection. */
   meshes(): { mesh: THREE.Mesh; materials: THREE.Material[] }[] {
     const out: { mesh: THREE.Mesh; materials: THREE.Material[] }[] = [];
@@ -267,6 +318,7 @@ export class Scene3D {
   lighting() { return { dir: this.sun.position.clone().normalize(), color: this.sun.color.clone(), light: this.view.light, ambient: this.view.ambient }; }
 
   dispose() {
+    this.tc?.dispose();
     if (this.model) this.disposeModel(this.model);
     this.toonRamp?.dispose();
     this.renderer.dispose();

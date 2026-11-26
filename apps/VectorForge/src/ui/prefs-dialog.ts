@@ -1,3 +1,4 @@
+import { displayKey } from './keyname';
 import { NumberBox } from './components/numbox';
 import { Dropdown } from './components/dropdown';
 import { LOOK_NAMES, type HandleLook, type LookKind, type LookMode } from '../core/tools/draw';
@@ -224,7 +225,7 @@ function keyboardPane(keys: Keymap, onChange: () => void): HTMLElement[] {
     for (const a of keys.actions.values()) {
       const ks = keysFor(a.id);
       if (q && !a.label.toLowerCase().includes(q) && !ks.some((k) => k.toLowerCase().includes(q))) continue;
-      const cell = h('div', { class: 'key-cell' }, ...ks.map((k) => h('kbd', {}, k)));
+      const cell = h('div', { class: 'key-cell' }, ...ks.map((k) => h('kbd', {}, displayKey(k))));
       const rec = h('button', { class: 'btn small', title: 'Press a new shortcut' }, ks.length ? 'Change' : 'Set');
       rec.onclick = () => {
         rec.textContent = 'Press keys…'; rec.classList.add('primary');

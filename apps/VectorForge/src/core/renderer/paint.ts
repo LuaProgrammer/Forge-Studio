@@ -1,5 +1,6 @@
 import type { GradientStop, ImagePaint, MeshPaint, Paint, PatternPaint, Style } from '../model/types';
 import { meshPreview, rasterMesh } from '../paint/mesh';
+import { gradxBox, gradxCanvas, gradxColors, gradxCss, isGradX, type LinearPaint } from '../paint/gradx';
 import { patternCell, patternPlacement } from '../paint/patterns';
 import { applyFx, blurPx, fxActive, pixelate, pixelBlock } from '../paint/imagefx';
 
@@ -40,6 +41,7 @@ export function paintStyle(ctx: Ctx, p: Paint, env: PaintEnv = {}): string | Can
     case 'none': return null;
     case 'solid': return rgba(p.color, p.alpha);
     case 'linear': {
+      if (isGradX(p)) return gradxStyle(ctx, p, env.bounds ?? { x: 0, y: 0, w: 100, h: 100 });
       const g = ctx.createLinearGradient(p.x1, p.y1, p.x2, p.y2);
       for (const s of smoothStops(p.stops, deviceLength(ctx, p.x2 - p.x1, p.y2 - p.y1))) g.addColorStop(s.offset, rgba(s.color, s.alpha));
       return g;
@@ -79,6 +81,18 @@ function meshStyle(ctx: Ctx, p: MeshPaint, b: Box) {
   const pat = ctx.createPattern(c as CanvasImageSource, 'no-repeat');
   if (!pat) return null;
   if (typeof DOMMatrix !== 'undefined') pat.setTransform(new DOMMatrix([b.w / W, 0, 0, b.h / H, b.x, b.y]));
+  return pat;
+}
+
+function gradxStyle(ctx: Ctx, p: LinearPaint, b: Box) {
+  // About one pixel per device pixel, at most 640 on a side (grain wants detail, the rest is smooth).
+  const box = gradxBox(b), k = Math.min(deviceScale(ctx), 4), cap = p.kind === 'grainy' || p.kind === 'hardstop' ? 900 : 640;
+  const W = Math.max(2, Math.min(cap, Math.round(box.w * k))), H = Math.max(2, Math.min(cap, Math.round(box.h * k)));
+  const c = gradxCanvas(p, box, W, H);
+  if (!c) return null;
+  const pat = ctx.createPattern(c as CanvasImageSource, 'no-repeat');
+  if (!pat) return null;
+  if (typeof DOMMatrix !== 'undefined') pat.setTransform(new DOMMatrix([box.w / W, 0, 0, box.h / H, box.x, box.y]));
   return pat;
 }
 
@@ -243,6 +257,7 @@ export function paintPreview(p: Paint): string {
   if (p.type === 'pattern') return `url("data:image/svg+xml;charset=utf-8,${encodeURIComponent(p.svg)}") 0 0 / ${Math.max(4, Math.min(16, p.w / 2))}px auto`;
   if (p.type === 'image') return p.thumb ? `url("${p.thumb}") center / cover no-repeat` : '#777';
   if (p.type === 'mesh') return meshPreview(p);
+  if (isGradX(p)) return gradxCss(p);
   const stops = p.stops.map((s) => `${rgba(s.color, s.alpha)} ${Math.round(s.offset * 100)}%`).join(',');
   return p.type === 'linear' ? `linear-gradient(90deg,${stops})` : `radial-gradient(circle,${stops})`;
 }
@@ -250,13 +265,14 @@ export function paintPreview(p: Paint): string {
 /** One representative color of any paint (markers, previews): the color, the first stop, a preset's ink. */
 export function paintColor(p: Paint): string {
   if (p.type === 'solid') return p.color;
+  if (p.type === 'linear' && p.pts?.length && isGradX(p)) return p.pts[0].color;
   if (p.type === 'linear' || p.type === 'radial') return p.stops[0]?.color ?? '#000000';
   if (p.type === 'pattern') return p.preset?.fg ?? '#808080';
   if (p.type === 'mesh') return p.colors[0] ?? '#808080';
   return '#808080';
 }
 /** The editable colors of a paint (Find / Replace): solid color, gradient stops. */
-export const paintColors = (p: Paint): string[] => (p.type === 'solid' ? [p.color] : p.type === 'linear' || p.type === 'radial' ? p.stops.map((s) => s.color) : p.type === 'mesh' ? [...p.colors] : []);
+export const paintColors = (p: Paint): string[] => (p.type === 'solid' ? [p.color] : isGradX(p) ? gradxColors(p) : p.type === 'linear' || p.type === 'radial' ? p.stops.map((s) => s.color) : p.type === 'mesh' ? [...p.colors] : []);
 
 /** True for paints made of several colors (anything but none / solid). */
 export const isMultiPaint = (p: Paint) => p.type !== 'none' && p.type !== 'solid';

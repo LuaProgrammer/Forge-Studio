@@ -25,7 +25,13 @@ export type Paint =
   | { type: 'none' }
   /** `cmyk` keeps exact print values (0–100) when the color was set in CMYK; `color` is its screen preview. */
   | { type: 'solid'; color: string; alpha: number; cmyk?: [number, number, number, number] }
-  | { type: 'linear'; x1: number; y1: number; x2: number; y2: number; stops: GradientStop[]; opacity?: number }
+  | {
+    type: 'linear'; x1: number; y1: number; x2: number; y2: number; stops: GradientStop[]; opacity?: number;
+    /** More kinds, drawn by core/paint/gradx.ts (unset or 'linear': a plain linear gradient), and their settings. */
+    kind?: import('../paint/gradx').GradKind;
+    pts?: import('../paint/gradx').GradPoint[]; layers?: import('../paint/gradx').GradLayer[];
+    grain?: number; mid?: number; sharp?: number; ratio?: number; spread?: number; seed?: number; mirror?: boolean;
+  }
   | { type: 'radial'; cx: number; cy: number; r: number; fx: number; fy: number; stops: GradientStop[]; opacity?: number }
   | PatternPaint
   | ImagePaint
@@ -202,7 +208,7 @@ export interface GroupNode extends Base {
 }
 /** Auto layout of a group: direction, gap between children, padding inside the frame, cross-axis alignment. */
 export interface AutoLayout { dir: 'row' | 'column'; gap: number; pad: [number, number, number, number]; align: 'start' | 'center' | 'end'; wrap?: number }
-export interface PathNode extends Base { type: 'path'; d: PathData }
+export interface PathNode extends Base { type: 'path'; d: PathData; /** Inkscape's spiral recipe (core/geometry/spiral.ts): editable with its handles while `sig` matches `d`. */ spiral?: import('../geometry/spiral').LiveSpiral }
 export interface RectNode extends Base { type: 'rect'; w: number; h: number; radius: [number, number, number, number]; cornerStyle?: CornerStyle; /** Per-corner styles (tl, tr, br, bl); `cornerStyle` is the fallback. */ cornerStyles?: [CornerStyle, CornerStyle, CornerStyle, CornerStyle] }
 /** Live polygon / star (Illustrator live shape). Centered on the local origin. */
 export interface StarNode extends Base { type: 'star'; points: number; outer: number; inner: number; star: boolean; corner: number; cornerStyle?: CornerStyle }

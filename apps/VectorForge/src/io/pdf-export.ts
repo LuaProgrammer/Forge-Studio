@@ -4,6 +4,7 @@
 // outline effects, clip groups, group opacity as transparency groups, pictures as images — and text as outlines.
 // What PDF can't draw the same way (pattern and mesh paints, blurs, masks, halftones, gradient strokes, styled or
 // path text) goes in as a picture of that object alone at high resolution, so the page always looks like the canvas.
+import { isGradX } from '../core/paint/gradx';
 import type { Editor } from '../core/editor';
 import type { Store } from '../core/model/store';
 import type { PathData, Paint, VNode, Style, TextNode } from '../core/model/types';
@@ -143,7 +144,7 @@ function pathOps(dd: PathData): string {
 
 /** What PDF can't draw like the canvas: the object goes in as a picture. */
 function needsPicture(n0: VNode, st: Style): boolean {
-  const flat = (p: Paint) => p.type === 'none' || p.type === 'solid' || p.type === 'linear' || p.type === 'radial';
+  const flat = (p: Paint) => p.type === 'none' || p.type === 'solid' || (p.type === 'linear' && !isGradX(p)) || p.type === 'radial';
   const layersF = fillLayers(st), layersS = strokeLayers(st);
   if (st.blur > 0 || (st.blurY ?? 0) > 0 || st.halftone?.on) return true;
   if ([...layersF, ...layersS].some((L) => !flat(L.paint) || fxBlur(L.fx) > 0)) return true;

@@ -1992,3 +1992,30 @@ body.theme-light .ce-bi { color: #a16207; } body.theme-light .ce-br { color: #37
 .m3-status { flex: none; margin: 0; }
 .m3-status b { color: var(--text); font-weight: 600; }
 .m3 .xf-buttons .btn { display: inline-flex; align-items: center; gap: 5px; flex: none; white-space: nowrap; }
+/* 3D Import: the handles bar and the View Selector (SurfacePaint's axis gizmo) */
+.m3-vbar { position: absolute; left: 8px; top: 8px; display: flex; gap: 2px; padding: 2px; background: rgba(30, 30, 30, .82); border: 1px solid var(--line); border-radius: 4px; z-index: 3; }
+.m3-vbar .m3-vb { width: 26px; height: 24px; }
+.m3-vbar .m3-vb.active { background: var(--accent-soft); color: var(--accent-hi); }
+.m3-axes { position: absolute; right: 8px; top: 8px; z-index: 3; }
+.axisgizmo { width: 96px; height: 96px; cursor: pointer; touch-action: none; user-select: none; }
+.axisgizmo .ag-bg { fill: rgba(255, 255, 255, 0); transition: fill .12s; }
+.axisgizmo .ag-bg.on, .axisgizmo:hover .ag-bg { fill: rgba(255, 255, 255, .07); }
+.axisgizmo .ag-ball.hot circle { stroke: #fff; stroke-width: 2; }
+.axisgizmo .ag-lab { font: 700 10px/1 var(--font); fill: #111; pointer-events: none; }
+.axisgizmo .ag-lab.neg { fill: #fff; }
+.m3-split { display: inline-flex; }
+.m3-split > .btn:first-child { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.m3 .xf-buttons .m3-more { width: 22px; padding: 0; justify-content: center; border-top-left-radius: 0; border-bottom-left-radius: 0; margin-left: 1px; }
+/* Color pop-up pin */
+.cpop-pin.active { color: var(--accent-hi); background: var(--accent-soft); }
+/* Gradient kinds in the fill editor */
+.cg-opts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 6px 0 2px; }
+.cg-opts .nb { width: 112px; flex: none; }
+.cg-opts .check { margin: 0; }
+.cg-opts .cg-note { flex-basis: 100%; margin: 2px 0 0; }
+.cg-lab { color: var(--muted); font-size: 11px; }
+.cg-ltab { min-width: 26px; padding: 0 6px; }
+.cg-ltab.on { background: var(--accent); color: #fff; border-color: transparent; }
+.cg-row.pt { grid-template-columns: 58px minmax(0, 1fr) 20px; }
+.cg-n { color: var(--muted); text-align: center; font-variant-numeric: tabular-nums; }
+.cg[data-kind] .cg-type { flex: 1; min-width: 0; }

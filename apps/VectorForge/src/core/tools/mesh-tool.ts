@@ -26,7 +26,9 @@ export class MeshTool implements Tool {
   constructor(private ed: Editor) {
     // Swatches and the color boxes color the picked points while this tool is on.
     ed.hooks.paintOverride = (p, which, commit) => {
-      if (ed.tool !== this || which !== 'fill' || !this.picked.size || p.type !== 'solid' || !this.mesh()) return false;
+      // The Gradient tool edits meshes now (and colors the points of point gradients).
+      if (ed.tool?.id === 'gradient' && (ed.tool as unknown as { paintOverride?: typeof ed.hooks.paintOverride }).paintOverride?.(p, which, commit)) return true;
+      if ((ed.tool !== this && ed.tool?.id !== 'gradient') || which !== 'fill' || !this.picked.size || p.type !== 'solid' || !this.mesh()) return false;
       this.setPointColor(p.color, p.alpha, commit !== false);
       return true;
     };
@@ -50,7 +52,7 @@ export class MeshTool implements Tool {
     const b = localBounds(this.ed.store, id) ?? { x: 0, y: 0, w: 1, h: 1 }, q = apply(invert(this.ed.store.worldMatrix(id)), w);
     return { x: (q.x - b.x) / (b.w || 1), y: (q.y - b.y) / (b.h || 1) };
   }
-  private hitPoint(screen: Vec): number | null {
+  hitPoint(screen: Vec): number | null {
     const m = this.mesh(); if (!m) return null;
     for (let k = m.pts.length - 1; k >= 0; k--) { const p = this.ed.viewport.toScreen(this.world(k)); if (Math.hypot(p.x - screen.x, p.y - screen.y) <= 6) return k; }
     return null;

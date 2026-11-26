@@ -1,3 +1,4 @@
+import { beginTextWidth, drawTextWidth, hitTextWidth, moveTextWidth, pointText, textWidthState, type TextWidthDrag } from '../core/tools/textwidth';
 import { paintPageBackdrop } from './page-backdrop';
 import { allArtboards, artboardById, artboardOf } from '../core/artboards';
 import { selectionBounds as selectionBoundsOf } from '../core/geometry/compute';
@@ -29,7 +30,8 @@ type Special =
   | { kind: 'pan'; start: Vec; panX: number; panY: number; right?: boolean }
   | { kind: 'guide'; id: string; axis: 'x' | 'y'; isNew: boolean }
   | { kind: 'sym'; part: SymPart; start: Vec; c0: Vec; moved: boolean }
-  | { kind: 'measure'; drag: MeasureDrag };
+  | { kind: 'measure'; drag: MeasureDrag }
+  | { kind: 'textw'; drag: TextWidthDrag; editing: boolean };
 /** Parts of the symmetry overlay that can be grabbed. */
 type SymPart = 'center' | 'line' | 'turn';
 /** Tools that can grab guides and the mirror line (drawing tools draw over them instead). */
@@ -366,6 +368,7 @@ export class CanvasView {
     // Kept measurements (above the art, below the tool's own handles).
     if (ed.store.doc.measures?.length) drawMeasures(ctx, ed);
     ed.tool?.overlay?.(ctx);
+    drawTextWidth(ctx, ed, this.special?.kind === 'textw' || this.hotTextW);
     // Symmetry drawing: its lines (and center) stay on the canvas while it is on, whatever the tool.
     if (ed.symmetry.mode !== 'off') {
       const c = symmetryCenter(ed), len = Math.max(ed.store.doc.width, ed.store.doc.height) * 4 + 4000 / Math.max(0.01, vp.zoom);
@@ -781,6 +784,16 @@ export class CanvasView {
     const c = this.canvas, ed = this.ed;
     c.addEventListener('contextmenu', (e) => e.preventDefault());
     c.addEventListener('pointerdown', (e) => {
+      // The text width handle (Type and Selection tools): before anything else, so text being typed stays open.
+      if (e.button === 0) {
+        const tw = hitTextWidth(ed, this.info(e).screen);
+        if (tw) {
+          e.preventDefault();
+          if (e.altKey) { if (tw.n.boxWidth) pointText(ed, tw.id); this.syncEditorWidth(); ed.requestRender(); return; }
+          const drag = beginTextWidth(ed, tw.id);
+          if (drag) { c.setPointerCapture(e.pointerId); this.down = true; this.press = null; this.special = { kind: 'textw', drag, editing: !!this.editing }; return; }
+        }
+      }
       this.press = null;
       c.focus();
       this.commitText();
@@ -894,6 +907,7 @@ export class CanvasView {
         return;
       }
       if (sp?.kind === 'measure') { moveMeasureDrag(ed, sp.drag, pi.world, e.altKey, e.shiftKey); return; }
+      if (sp?.kind === 'textw') { const w = moveTextWidth(ed, sp.drag, pi.world, e.shiftKey); this.syncEditorWidth(); ed.status(`Text box ${fmt(w)} px wide · Shift: steps of 10 · Alt+click the handle: point text`); ed.requestRender(); return; }
       if (sp?.kind === 'sym') {
         const sym = ed.symmetry;
         if (!sp.moved && Math.hypot(pi.world.x - sp.start.x, pi.world.y - sp.start.y) * ed.viewport.zoom < 3) return;
@@ -918,6 +932,9 @@ export class CanvasView {
         ed.requestRender();
         return;
       }
+      const htw = !this.down && !!hitTextWidth(ed, pi.screen);
+      if (htw !== this.hotTextW) { this.hotTextW = htw; ed.requestRender(); }
+      if (htw) { c.style.cursor = 'ew-resize'; return; }
       const hs = !this.down && GRAB_TOOLS.has(ed.tool.id) ? this.symHit(pi.screen) : null;
       if (hs !== this.hotSym) { this.hotSym = hs; if (!hs) c.style.cursor = ed.tool.cursor; ed.requestRender(); }
       if (hs) { c.style.cursor = hs === 'turn' ? 'grab' : 'move'; ed.tool.move?.(pi, this.down); return; }
@@ -949,6 +966,7 @@ export class CanvasView {
         if (sp.right && Math.hypot(pi.screen.x - sp.start.x, pi.screen.y - sp.start.y) < 4) this.onContextMenu(pi, e.clientX, e.clientY);
         return;
       }
+      if (sp?.kind === 'textw') { ed.store.commit('Text width'); if (sp.editing) (this.textEditor as HTMLElement | null)?.focus(); ed.requestRender(); return; }
       if (sp?.kind === 'measure') {
         // Dropped on a ruler or off the canvas: the measurement goes away (like a guide).
         const out = pi.screen.x < RULER || pi.screen.y < RULER || pi.screen.x > c.clientWidth || pi.screen.y > c.clientHeight;
@@ -1069,6 +1087,16 @@ export class CanvasView {
 
   // ───────────── text editing overlay ─────────────
   private editing: { id: string; isNew: boolean } | null = null;
+  private hotTextW = false;
+  /** The open text editor wraps at the text's (new) box width. */
+  private syncEditorWidth() {
+    const ta = this.textEditor, e = this.editing;
+    if (!ta || !e) return;
+    const n = this.ed.store.get<TextNode>(e.id); if (!n) return;
+    const sc = this.ed.viewport.zoom;
+    if (n.boxWidth && n.boxWidth > 0) Object.assign(ta.style, { width: `${n.boxWidth * sc}px`, whiteSpace: 'pre-wrap', overflowWrap: 'normal' });
+    else Object.assign(ta.style, { width: '', whiteSpace: '', overflowWrap: '' });
+  }
 
   openTextEditor(id: string, isNew: boolean) {
     this.commitText();
@@ -1107,13 +1135,14 @@ export class CanvasView {
     this.el.append(ta);
     this.textEditor = ta;
     this.editing = { id, isNew };
+    textWidthState.editing = id;
     requestAnimationFrame(() => rich.focus(true));
   }
 
   commitText() {
     const ta = this.textEditor, ed = this.editing;
     if (!ta || !ed) return;
-    this.textEditor = null; this.editing = null;
+    this.textEditor = null; this.editing = null; textWidthState.editing = null;
     ta.remove();
     const s = this.ed.store;
     const n = s.get<TextNode>(ed.id);

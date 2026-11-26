@@ -1,3 +1,4 @@
+import { gradxBox, gradxCanvas, gradxPixels, isGradX } from '../core/paint/gradx';
 import { hasRuns, pieceWeight, sameStyle, styledLines, type CharStyle } from '../core/geometry/richtext';
 import { rectCorner } from '../core/geometry/corners';
 import { markerD } from '../core/geometry/markers';
@@ -72,6 +73,15 @@ class Writer {
       if (!c || !('toDataURL' in c)) return `${key}="${paintColor(p)}"`;
       const href = (c as HTMLCanvasElement).toDataURL('image/png');
       this.defs.push(`<pattern id="${id}" patternUnits="userSpaceOnUse" x="${n6(b.x)}" y="${n6(b.y)}" width="${n6(b.w)}" height="${n6(b.h)}" data-vf-mesh="${p.rows}x${p.cols}"><image width="${n6(b.w)}" height="${n6(b.h)}" preserveAspectRatio="none" href="${href}" xlink:href="${href}"/></pattern>`);
+      return `${key}="url(#${id})"${op}`;
+    }
+    if (isGradX(p)) {
+      // Kinds SVG can't say: a picture laid over the bounds (the gradient itself stays in the project metadata).
+      const box = gradxBox(b), W = Math.max(2, Math.min(1024, Math.round(box.w * 2))), H = Math.max(2, Math.min(1024, Math.round(box.h * 2)));
+      const c = gradxCanvas(p, box, W, H);
+      const href = c && 'toDataURL' in c ? (c as HTMLCanvasElement).toDataURL('image/png') : c && 'convertToBlob' in c ? canvasToDataUrl(c as OffscreenCanvas, W, H) : null;
+      if (!href) return `${key}="${paintColor(p)}"`;
+      this.defs.push(`<pattern id="${id}" patternUnits="userSpaceOnUse" x="${n6(box.x)}" y="${n6(box.y)}" width="${n6(box.w)}" height="${n6(box.h)}" data-vf-gradient="${p.kind}"><image width="${n6(box.w)}" height="${n6(box.h)}" preserveAspectRatio="none" href="${href}" xlink:href="${href}"/></pattern>`);
       return `${key}="url(#${id})"${op}`;
     }
     const stops = p.stops.map((s) => `<stop offset="${n6(s.offset)}" stop-color="${s.color}"${s.alpha < 1 ? ` stop-opacity="${n6(s.alpha)}"` : ''}/>`).join('');
@@ -333,3 +343,12 @@ export function nodeToSVGFragment(store: Store, id: string): string {
   return exportSVG(store, { ids: [id], inkscape: false });
 }
 
+
+/** An OffscreenCanvas as a PNG data URL (synchronously: drawn again into a page canvas). */
+function canvasToDataUrl(c: OffscreenCanvas, W: number, H: number): string | null {
+  if (typeof document === 'undefined') return null;
+  const d = document.createElement('canvas'); d.width = W; d.height = H;
+  d.getContext('2d')?.drawImage(c, 0, 0);
+  return d.toDataURL('image/png');
+}
+void gradxPixels;

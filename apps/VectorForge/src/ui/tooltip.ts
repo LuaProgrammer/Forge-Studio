@@ -1,19 +1,23 @@
 // Themed tooltips for every `title` in the app (SurfacePaint): shown after a short rest, key combinations as
-// keycaps, the first line in bold when the text has an " — " lead. The browser's own tooltip never shows (the title
+// keycaps (as the keys to press: "Shift+5", not "%"), the first line in bold when the text has an " — " lead. The browser's own tooltip never shows (the title
 // is held aside while the mouse is on the element and put back when it leaves, so code that reads titles still finds
 // them). Moving from one tooltip to the next shows the next at once.
 import { h } from './dom';
+import { displayKey } from './keyname';
 
 const DELAY = 420, QUICK = 90;
 let tip: HTMLElement | null = null, cur: HTMLElement | null = null, held = '', timer = 0, lastHide = 0;
 const KEY = /\b((?:Ctrl|Shift|Alt)(?:\s*\+\s*(?:Ctrl|Shift|Alt))*\s*\+\s*(?:[A-Z0-9]|F\d{1,2}|Tab|Enter|Esc|Delete|Space|[[\]()+\-*/^%#!|\\<>.,']|drag|click|wheel)|F\d{1,2}(?![\w]))/g;
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
 
+/** Keycaps for a combination ("Shift+5": two caps), words such as "drag" as plain words. */
+const caps = (combo: string) => combo.split(/\+(?=.)/).map((k) => (/^[a-z]/.test(k) && k.length > 2 ? `<span class="tip-w">${k}</span>` : `<kbd>${esc(k)}</kbd>`)).join('<span class="tip-plus">+</span>');
+
 /** Tooltip text as HTML: key combinations become keycaps, single keys in parentheses too: "(R)". */
 export function tipHtml(text: string) {
   return esc(text)
-    .replace(KEY, (m) => m.split(/\s*\+\s*(?=\S)/).map((k) => (/^[a-z]/.test(k) && k.length > 2 ? `<span class="tip-w">${k}</span>` : `<kbd>${k}</kbd>`)).join('<span class="tip-plus">+</span>'))
-    .replace(/\(([A-Z0-9*\\%|#[\]<>.,']|F\d{1,2}|Del|Ins)\)/g, '<kbd>$1</kbd>');
+    .replace(KEY, (m) => caps(displayKey(m.replace(/\s*\+\s*/g, '+').replace(/&lt;/g, '<').replace(/&gt;/g, '>'))))
+    .replace(/\(([A-Z0-9*\\%|#[\]<>.,']|&lt;|&gt;|F\d{1,2}|Del|Ins)\)/g, (_m, k: string) => caps(displayKey(k.replace('&lt;', '<').replace('&gt;', '>'))));
 }
 
 function show(el: HTMLElement, text: string) {

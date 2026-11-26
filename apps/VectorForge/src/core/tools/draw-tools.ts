@@ -3,6 +3,7 @@ import type { Editor, PointerInfo, Tool } from '../editor';
 import { createNode } from '../model/factory';
 import type { Anchor, PathNode, StarNode, SubPath } from '../model/types';
 import { anchor } from '../geometry/path';
+import { liveSpiral, pathSig, spiralNode, spiralPath, spiralPoint, type LiveSpiral, type SpiralParams } from '../geometry/spiral';
 import { fitRing } from '../geometry/fit';
 import { simplifyClosedJS } from '../geometry/boolean';
 import { normalizePathOrigin } from '../commands';
@@ -174,24 +175,140 @@ export class ArcTool extends DragShape {
   protected override open() { return !this.ed.options.arcClosed; }
 }
 
-/** Spiral (Inkscape I / F9): drag from the center; turns and decay in the control bar. */
+/**
+ * Spiral (Inkscape I / F9), with Inkscape's spiral editing: the spiral keeps its recipe (turns, divergence, inner
+ * radius), and the selected spiral shows two handles.
+ *  • Drag from the center to draw one (Ctrl: the end snaps to 15°).
+ *  • Outer handle: drag around to roll / unroll it (more or fewer turns, the radius follows the pointer);
+ *    Shift+drag: turn and scale it as a whole; Alt+drag: scale only; Ctrl: 15° steps.
+ *  • Inner handle: drag to roll it up from the middle (inner radius); Alt+drag up / down: divergence;
+ *    Shift+click: divergence back to 1; Alt+click: inner radius back to 0.
+ * Editing its nodes by hand makes it an ordinary path (Inkscape does the same).
+ */
 export class SpiralTool extends DragShape {
   id = 'spiral' as const;
-  hint = 'Drag from the center · Ctrl: snap rotation 15° · turns and decay in the control bar';
-  geometry(a: Vec, b: Vec): SubPath[] {
-    const R = Math.hypot(b.x - a.x, b.y - a.y);
-    let rot = Math.atan2(b.y - a.y, b.x - a.x);
-    if (this.mods.ctrl) rot = Math.round(rot / (Math.PI / 12)) * (Math.PI / 12);
-    const turns = Math.max(0.25, this.ed.options.spiralTurns), decay = Math.max(0.05, this.ed.options.spiralDecay / 100);
-    const segsPerTurn = 8, total = Math.ceil(turns * segsPerTurn);
-    const pts: Vec[] = [];
-    for (let i = 0; i <= total; i++) {
-      const t = i / total;                          // 0 outer → 1 inner
-      const ang = rot + t * turns * Math.PI * 2;
-      const r = R * Math.pow(1 - t * decay, 1.6);
-      pts.push({ x: a.x + Math.cos(ang) * r, y: a.y + Math.sin(ang) * r });
+  hint = 'Drag from the center · drag the outer handle to roll / unroll (Shift: turn + scale, Alt: scale) · inner handle: inner radius (Alt+drag: divergence)';
+  private edit: { id: string; which: 'outer' | 'inner'; p0: LiveSpiral; start: Vec; theta: number; moved: boolean; mods: { shift: boolean; alt: boolean } } | null = null;
+  private hot: { id: string; which: 'outer' | 'inner' } | null = null;
+  private params(a: Vec, b: Vec): SpiralParams {
+    const o = this.ed.options;
+    let ang = Math.atan2(b.y - a.y, b.x - a.x);
+    if (this.mods.ctrl) ang = Math.round(ang / (Math.PI / 12)) * (Math.PI / 12);
+    const revo = Math.max(0.05, o.spiralTurns);
+    return { cx: a.x, cy: a.y, rad: Math.hypot(b.x - a.x, b.y - a.y), revo, exp: Math.max(0.01, o.spiralDivergence ?? 1), t0: Math.max(0, Math.min(0.9, o.spiralInner ?? 0)), arg: ang - 2 * Math.PI * revo };
+  }
+  geometry(a: Vec, b: Vec): SubPath[] { return spiralPath(this.params(a, b)); }
+  protected override commit(a: Vec, b: Vec) {
+    const ed = this.ed, s = ed.store, parent = s.insertionParent();
+    const pa = toParent(ed, parent, a), pb = toParent(ed, parent, b);
+    const sp = this.params(pa, pb);
+    const node = createNode({ type: 'path', name: 'Spiral', d: spiralPath(sp), style: ed.newStyle(true) });
+    s.insert(node, parent);
+    normalizePathOrigin(s, node.id);
+    // The recipe in the path's own space (the origin moved: the center moves with it).
+    const back = invert(s.worldMatrix(node.id)), pw = s.worldMatrix(parent);
+    const c = apply(back, apply(pw, { x: sp.cx, y: sp.cy }));
+    const n = s.get<PathNode>(node.id)!;
+    s.update(node.id, { spiral: { ...sp, cx: c.x, cy: c.y, sig: pathSig(n.d) } } as Partial<PathNode>, true);
+    s.setSelection([node.id]);
+    s.commit('Spiral');
+  }
+  /** The selected live spirals. */
+  spirals(): string[] { const s = this.ed.store; return s.selection.filter((id) => !!liveSpiral(s.get(id))); }
+  private handles(id: string) {
+    const s = this.ed.store, sp = liveSpiral(s.get(id))!, m = s.worldMatrix(id);
+    return { outer: apply(m, spiralPoint(sp, 1)), inner: apply(m, spiralPoint(sp, sp.t0)), center: apply(m, { x: sp.cx, y: sp.cy }) };
+  }
+  private hitHandle(screen: Vec): { id: string; which: 'outer' | 'inner' } | null {
+    const vp = this.ed.viewport;
+    for (const id of this.spirals()) {
+      const hh = this.handles(id);
+      for (const which of ['inner', 'outer'] as const) { const p = vp.toScreen(hh[which]); if (Math.hypot(p.x - screen.x, p.y - screen.y) <= 7) return { id, which }; }
     }
-    return [catmullRom(pts, false)];
+    return null;
+  }
+  /** Change the selected spirals' recipe (control bar), one undo step when `final`. */
+  setParams(patch: Partial<SpiralParams>, final: boolean) {
+    const s = this.ed.store, ids = this.spirals();
+    for (const id of ids) this.write(id, { ...liveSpiral(s.get(id))!, ...patch });
+    if (ids.length) { s.emit('change'); if (final) s.commit('Spiral settings'); }
+    return ids.length;
+  }
+  private write(id: string, p: SpiralParams) {
+    const r = spiralNode({ ...p, revo: Math.max(0.01, p.revo), exp: Math.max(0.01, Math.min(1000, p.exp)), t0: Math.max(0, Math.min(0.9, p.t0)), rad: Math.max(1e-3, p.rad) });
+    this.ed.store.update(id, r as Partial<PathNode>, true);
+  }
+  override down(e: PointerInfo) {
+    const hit = this.hitHandle(e.screen);
+    if (hit) {
+      const sp = liveSpiral(this.ed.store.get(hit.id))!;
+      this.edit = { ...hit, p0: { ...sp }, start: e.world, theta: 2 * Math.PI * sp.revo + sp.arg, moved: false, mods: { shift: e.shift, alt: e.alt } };
+      return;
+    }
+    super.down(e);
+  }
+  override move(e: PointerInfo, dragging: boolean) {
+    const ed = this.ed, d = this.edit;
+    if (!dragging || !d) {
+      if (!dragging) { const h = this.hitHandle(e.screen); if (JSON.stringify(h) !== JSON.stringify(this.hot)) { this.hot = h; ed.requestRender(); } ed.setCursor(h ? 'pointer' : 'crosshair'); }
+      super.move(e, dragging); return;
+    }
+    if (!d.moved && Math.hypot(e.world.x - d.start.x, e.world.y - d.start.y) * ed.viewport.zoom < 2) return;
+    d.moved = true;
+    const s = ed.store, q = apply(invert(s.worldMatrix(d.id)), e.world), p = { ...d.p0 };
+    const dx = q.x - p.cx, dy = q.y - p.cy, dist = Math.hypot(dx, dy);
+    let ang = Math.atan2(dy, dx);
+    if (e.ctrl) ang = Math.round(ang / (Math.PI / 12)) * (Math.PI / 12);
+    if (d.which === 'outer') {
+      if (e.shift) { p.rad = dist; p.arg = ang - 2 * Math.PI * p.revo; }
+      else if (e.alt) p.rad = dist;
+      else {
+        // Roll / unroll: follow the pointer around (unwrapped), the end stays under it.
+        const cur = 2 * Math.PI * (this.lastRevo ?? p.revo) + p.arg;
+        let da = ang - cur; da -= Math.round(da / (2 * Math.PI)) * 2 * Math.PI;
+        p.revo = Math.max(0.05, (cur + da - p.arg) / (2 * Math.PI));
+        p.rad = dist;
+        this.lastRevo = p.revo;
+      }
+    } else if (e.alt) {
+      // Divergence by moving up / down.
+      p.exp = Math.max(0.01, Math.min(1000, d.p0.exp * Math.pow(2, -(e.world.y - d.start.y) * ed.viewport.zoom / 60)));
+    } else {
+      p.t0 = Math.max(0, Math.min(0.9, Math.pow(Math.min(1, dist / (p.rad || 1)), 1 / p.exp)));
+    }
+    this.write(d.id, p);
+    s.emit('change');
+    ed.status(`Spiral: ${fmt(p.revo)} turns · divergence ${fmt(p.exp)} · inner radius ${fmt(p.t0)} · radius ${fmt(p.rad)} px`);
+    ed.hooks.toolOptionsChanged?.();
+  }
+  private lastRevo: number | null = null;
+  override up() {
+    const d = this.edit;
+    if (!d) { super.up(); return; }
+    this.edit = null; this.lastRevo = null;
+    const s = this.ed.store;
+    if (d.moved) { s.commit('Edit spiral'); return; }
+    // Clicks on the inner handle reset (Inkscape): Shift → divergence 1, Alt → inner radius 0.
+    if (d.which === 'inner' && (d.mods.shift || d.mods.alt)) {
+      this.write(d.id, { ...d.p0, ...(d.mods.shift ? { exp: 1 } : { t0: 0 }) });
+      s.emit('change'); s.commit(d.mods.shift ? 'Reset spiral divergence' : 'Reset spiral inner radius');
+      this.ed.hooks.toolOptionsChanged?.();
+    }
+  }
+  override overlay(ctx: CanvasRenderingContext2D) {
+    super.overlay(ctx);
+    const ed = this.ed, k = ed.dpr, vp = ed.viewport;
+    for (const id of this.spirals()) {
+      const hh = this.handles(id);
+      for (const which of ['outer', 'inner'] as const) {
+        const p = vp.toScreen(hh[which]), on = this.hot?.id === id && this.hot.which === which || this.edit?.id === id && this.edit.which === which;
+        const r = (on ? 5.5 : 4.5) * k;
+        // Inkscape draws them as diamonds: the outer one filled, the inner one hollow.
+        ctx.beginPath(); ctx.moveTo(p.x * k, p.y * k - r); ctx.lineTo(p.x * k + r, p.y * k); ctx.lineTo(p.x * k, p.y * k + r); ctx.lineTo(p.x * k - r, p.y * k); ctx.closePath();
+        ctx.fillStyle = which === 'outer' || on ? COLORS.accent : '#ffffff'; ctx.fill();
+        ctx.lineWidth = k; ctx.strokeStyle = which === 'outer' ? '#ffffff' : COLORS.accent; ctx.stroke();
+      }
+    }
   }
 }
 

@@ -1,10 +1,11 @@
 // The color selector pop-up: a small floating window right beside whatever opened it (a color box, the fill / stroke
-// swatches). Drag its header to move it out of the way (not remembered), × or Esc closes it. Clicks on the canvas keep it
-// open, so gradient handles and pattern picking work while it shows. A stop's color opens a second pop-up next to
-// the first.
+// swatches). Drag its header to move it out of the way (not remembered), × or Esc closes it. A click anywhere else
+// closes it — on the canvas too, unless it lands on an object or on a handle of the tool (gradient handles keep
+// working while it shows). The pin beside × keeps it open through canvas clicks (the old way). A stop's color opens a
+// second pop-up next to the first.
 import { h, svgIcon } from '../dom';
 import { ICONS } from '../icons';
-import { PREFS } from '../prefs';
+import { PREFS, setPrefs } from '../prefs';
 import { ColorSelector } from './colorselector';
 import type { PaintHost, PaintMode } from './painthost';
 
@@ -25,7 +26,9 @@ export function openColorPopup(anchor: HTMLElement, host: PaintHost, o: { mode?:
   const sel = new ColorSelector(host, { mode: o.mode });
   const title = h('span', { class: 'cpop-title' }, host.label);
   const close = h('button', { class: 'icon-btn small', title: 'Close (Esc)' }, svgIcon(ICONS.close, 13));
-  const head = h('header', { class: 'cpop-head' }, title, h('span', { class: 'spacer' }), close);
+  const pin = h('button', { class: `icon-btn small cpop-pin${PREFS.colorPopPin ? ' active' : ''}`, title: 'Keep open: clicks on the canvas (empty space too) leave this window open' }, svgIcon(ICONS.pin, 13));
+  pin.onclick = () => { setPrefs({ colorPopPin: !PREFS.colorPopPin }); document.querySelectorAll('.cpop-pin').forEach((b) => b.classList.toggle('active', !!PREFS.colorPopPin)); };
+  const head = h('header', { class: 'cpop-head' }, title, h('span', { class: 'spacer' }), pin, close);
   const win = h('div', { class: 'cpop', role: 'dialog', 'aria-label': `${host.label} color` }, head, sel.el);
   document.body.append(win);
   win.style.width = `${PREFS.colorPopWidth ?? 252}px`;
@@ -44,7 +47,9 @@ export function openColorPopup(anchor: HTMLElement, host: PaintHost, o: { mode?:
 
   const outside = (e: PointerEvent) => {
     const t = e.target as HTMLElement;
-    if (t.closest('.cpop, .dd-list, .ctx-menu, .menu-pop, canvas.vf-canvas, .tooltip') || anchor.contains(t)) return;
+    if (t.closest('.cpop, .dd-list, .ctx-menu, .menu-pop, .tooltip') || anchor.contains(t)) return;
+    const cv = t.closest('canvas.vf-canvas') as HTMLCanvasElement | null;
+    if (cv && (PREFS.colorPopPin || onSomething(cv, e))) return;
     closeColorPopups(level);
   };
   const keys = (e: KeyboardEvent) => {
@@ -52,6 +57,13 @@ export function openColorPopup(anchor: HTMLElement, host: PaintHost, o: { mode?:
     const typing = (e.target as HTMLElement)?.closest?.('input, textarea');
     if (typing && win.contains(typing)) return;
     e.preventDefault(); e.stopPropagation(); closeColorPopups(level);
+  };
+  /** On the canvas: over an object, or over a handle of the current tool (a gradient's ends, stops, points). */
+  const onSomething = (cv: HTMLCanvasElement, e: PointerEvent) => {
+    if (!ed || e.button !== 0) return true;
+    const r = cv.getBoundingClientRect(), screen = { x: e.clientX - r.left, y: e.clientY - r.top };
+    const tool = ed.tool as { hitsHandle?: (p: { x: number; y: number }) => boolean };
+    return !!tool.hitsHandle?.(screen) || !!ed.hit(ed.viewport.toWorld(screen));
   };
   document.addEventListener('pointerdown', outside, true);
   window.addEventListener('keydown', keys, true);

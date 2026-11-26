@@ -29,12 +29,13 @@ export interface PaintHost {
 }
 
 export const modeOf = (p: Paint): PaintMode | null =>
-  p.type === 'solid' ? 'color' : p.type === 'linear' || p.type === 'radial' ? 'gradient' : p.type === 'pattern' ? 'pattern' : p.type === 'image' ? 'image' : null;
+  p.type === 'solid' ? 'color' : p.type === 'linear' || p.type === 'radial' || p.type === 'mesh' ? 'gradient' : p.type === 'pattern' ? 'pattern' : p.type === 'image' ? 'image' : null;
 
 /** Move a gradient made for bounds `a` into bounds `b` (same relative placement). */
 function refit(p: Paint, a: Box, b: Box): Paint {
   const X = (x: number) => b.x + ((x - a.x) / (a.w || 1)) * b.w, Y = (y: number) => b.y + ((y - a.y) / (a.h || 1)) * b.h;
-  if (p.type === 'linear') return { ...p, x1: X(p.x1), y1: Y(p.y1), x2: X(p.x2), y2: Y(p.y2) };
+  const sc = Math.max(b.w / (a.w || 1), b.h / (a.h || 1));
+  if (p.type === 'linear') return { ...p, x1: X(p.x1), y1: Y(p.y1), x2: X(p.x2), y2: Y(p.y2), ...(p.pts ? { pts: p.pts.map((q) => ({ ...q, x: X(q.x), y: Y(q.y), ...(q.r !== undefined ? { r: q.r * sc } : {}) })) } : {}), ...(p.layers ? { layers: p.layers.map((L) => ({ ...L, x1: X(L.x1), y1: Y(L.y1), x2: X(L.x2), y2: Y(L.y2) })) } : {}) };
   if (p.type === 'radial') return { ...p, cx: X(p.cx), cy: Y(p.cy), fx: X(p.fx), fy: Y(p.fy), r: p.r * Math.max(b.w / (a.w || 1), b.h / (a.h || 1)) };
   return p;
 }

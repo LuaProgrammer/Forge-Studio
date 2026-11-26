@@ -4,6 +4,7 @@
 //  • The artwork's colors are listed (most used first): change any of them on its own.
 // Fills, strokes, gradient stops, mesh points, pattern preset colors and rich-text letter colors all follow.
 // Live preview (on by default) shows the result on the canvas; Apply keeps it (one undo step), Cancel puts it back.
+import { gradxColors, gradxMap, isGradX } from '../core/paint/gradx';
 import type { Editor } from '../core/editor';
 import { topLevelSelection } from '../core/commands';
 import type { Paint, Style, TextNode, VNode } from '../core/model/types';
@@ -32,7 +33,8 @@ export function adjustColor(hex: string, a: Adjust): string {
 export function mapPaint(p: Paint, f: (c: string) => string): Paint {
   switch (p.type) {
     case 'solid': return { ...p, color: f(p.color), cmyk: undefined };
-    case 'linear': case 'radial': return { ...p, stops: p.stops.map((s) => ({ ...s, color: f(s.color) })) } as Paint;
+    case 'linear': if (isGradX(p)) return gradxMap(p, f); return { ...p, stops: p.stops.map((s) => ({ ...s, color: f(s.color) })) };
+    case 'radial': return { ...p, stops: p.stops.map((s) => ({ ...s, color: f(s.color) })) };
     case 'mesh': return { ...p, colors: p.colors.map(f) };
     case 'pattern': return p.preset ? { ...p, preset: { ...p.preset, fg: f(p.preset.fg), bg: f(p.preset.bg) } } : p;
     default: return p;
@@ -41,6 +43,7 @@ export function mapPaint(p: Paint, f: (c: string) => string): Paint {
 function paintColors(p: Paint, out: Map<string, number>) {
   const add = (c: string) => { const k = c.toLowerCase(); out.set(k, (out.get(k) ?? 0) + 1); };
   if (p.type === 'solid') add(p.color);
+  else if (isGradX(p)) gradxColors(p).forEach(add);
   else if (p.type === 'linear' || p.type === 'radial') p.stops.forEach((s) => add(s.color));
   else if (p.type === 'mesh') p.colors.forEach(add);
   else if (p.type === 'pattern' && p.preset) { add(p.preset.fg); add(p.preset.bg); }

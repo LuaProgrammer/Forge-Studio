@@ -54,7 +54,7 @@ export function vectorize(scene: Scene3D, W: number, H: number, o: VectorOptions
     meshNo++;
     const g = mesh.geometry, P = g.attributes.position, C = g.attributes.color as THREE.BufferAttribute | undefined;
     const idx = g.index, count = idx ? idx.count : P.count;
-    if (count / 3 > LIMIT) throw new Error(`This model has ${Math.round(count / 3).toLocaleString()} triangles in one part: use "Trace the render" for big models.`);
+    if (count / 3 > LIMIT) throw new Error(`This model has ${Math.round(count / 3).toLocaleString()} triangles in one part: that is too many to turn into shapes one by one.`);
     const M = mesh.matrixWorld, flip = M.determinant() < 0;
     const groups = g.groups.length ? g.groups : [{ start: 0, count, materialIndex: 0 }];
     const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
@@ -91,7 +91,7 @@ export function vectorize(scene: Scene3D, W: number, H: number, o: VectorOptions
     if (wires.length > LIMIT * 3) throw new Error('Too many edges for an X-ray drawing.');
     return [{ rings: wires, fill: null, stroke: o.edgeColor, strokeWidth: o.edgeWidth, depth: 0, open: true }];
   }
-  if (tris.length > LIMIT) throw new Error(`${tris.length.toLocaleString()} visible faces is a lot of shapes: use "Trace the render" for big models.`);
+  if (tris.length > LIMIT) throw new Error(`${tris.length.toLocaleString()} visible faces is a lot of shapes: that is too many to turn into shapes one by one.`);
 
   // Merge neighbours: same part and material, close normals, same color.
   const parent = tris.map((_, i) => i);

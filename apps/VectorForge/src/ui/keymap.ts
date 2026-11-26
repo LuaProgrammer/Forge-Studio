@@ -1,6 +1,7 @@
 // Keyboard: every command is an action with key combos per scheme. Inkscape's keys are the default (the control
 // scheme people know from Inkscape); Illustrator's are one click away in Preferences › Keyboard, and any action can
 // be rebound there (overrides are stored per action in PREFS.keys).
+import { displayKey } from './keyname';
 import { PREFS, setPrefs } from './prefs';
 
 export interface Action { id: string; label: string; cat: string; run: () => void; enabled?: () => boolean; /** A toggle: is it on (its button shows pressed). */ checked?: () => boolean }
@@ -13,7 +14,7 @@ export const INKSCAPE: Scheme = {
   'tool.gradient': ['G', 'Ctrl+F1'], 'tool.eyedropper': ['D', 'F7'], 'tool.measure': ['M'], 'tool.builder': ['X'], 'tool.eraser': ['Shift+E'],
   'tool.lasso': [], 'tool.artboard': ['Shift+O'], 'tool.line': ['\\'], 'tool.bucket': ['U', 'Shift+F7'], 'tool.tweak': ['W', 'Shift+F2'], 'tool.spray': ['A', 'Shift+F3'], 'tool.calligraphy': ['C', 'Ctrl+F6'], 'tool.hand': [], 'tool.scissors': [], 'tool.knife': [], 
   'tool.curvature': [], 'tool.polygon': [], 'tool.roundrect': [], 'tool.arc': [], 
-  'tool.mesh': ['Ctrl+F2'], 'tool.envelope': [], 'tool.pathEraser': [], 'tool.liquify': [], 'tool.width': [], 'tool.blend': [], 'tool.symmetry': [],
+  'tool.envelope': [], 'tool.pathEraser': [], 'tool.liquify': [], 'tool.width': [], 'tool.blend': [], 'tool.symmetry': [],
   'edit.undo': ['Ctrl+Z'], 'edit.redo': ['Ctrl+Shift+Z', 'Ctrl+Y'], 'edit.duplicate': ['Ctrl+D'], 'edit.delete': ['Delete', 'Backspace'],
   'edit.pasteInPlace': ['Ctrl+Alt+V'], 'edit.pasteStyle': ['Ctrl+Shift+V'],
   'select.all': ['Ctrl+A'], 'select.allLayers': ['Ctrl+Alt+A'], 'select.invert': ['!'], 'select.next': ['Tab'], 'select.prev': ['Shift+Tab'], 'select.sameDialog': [],
@@ -47,7 +48,7 @@ export const ILLUSTRATOR: Scheme = {
   'path.toPath': ['Ctrl+Shift+O'], 'path.combine': ['Ctrl+8'], 'path.breakApart': ['Ctrl+Alt+*'], 'path.expandCorners': [],
   'view.zoomIn': ['Ctrl++', 'Ctrl+='], 'view.zoomOut': ['Ctrl+-'], 'view.zoom100': ['Ctrl+1'], 'view.zoomPage': ['Ctrl+0'], 'view.zoomDrawing': ['Ctrl+Alt+0'],
   'view.outline': ['Ctrl+Y'], 'view.pixelGrid': ["Ctrl+'"], 'view.guides': ['Ctrl+;'],
-  'tool.mesh': ['U'], 'tool.envelope': [], 'tool.liquify': ['Shift+R'], 'tool.width': ['Shift+W'], 'tool.blend': ['W'], 'tool.symmetry': [],
+  'tool.envelope': [], 'tool.liquify': ['Shift+R'], 'tool.width': ['Shift+W'], 'tool.blend': ['W'], 'tool.symmetry': [],
   'file.new': ['Ctrl+N'], 'file.open': ['Ctrl+O'], 'file.save': ['Ctrl+S'], 'file.saveAs': ['Ctrl+Shift+S'], 'file.download': ['Ctrl+Alt+S'], 'file.import': ['Ctrl+Shift+P'],
   'file.export': ['Ctrl+Alt+E'], 'file.exportPNG': ['Ctrl+Alt+Shift+W'], 'file.exportSVG': ['Ctrl+Alt+Shift+S'], 'file.docProps': ['Ctrl+Alt+P'], 'file.prefs': ['Ctrl+K'], 'file.motion': ['Ctrl+Alt+Shift+C'],
   'panel.layers': ['F7'], 'panel.align': ['Shift+F7'], 'panel.transform': ['Shift+F8'], 'panel.pathfinder': ['Ctrl+Shift+F9'], 'panel.stroke': ['Ctrl+F10'],
@@ -104,7 +105,8 @@ export class Keymap {
     return true;
   }
   run(id: string) { const a = this.actions.get(id); if (a && (!a.enabled || a.enabled())) a.run(); }
-  label(id: string) { return keysFor(id)[0] ?? ''; }
+  /** The first key of an action, as keys to press ("Shift+5", not "%"). */
+  label(id: string) { return displayKey(keysFor(id)[0] ?? ''); }
   setKeys(id: string, combos: string[]) {
     const keys = { ...PREFS.keys, [id]: combos };
     // A combo belongs to one action: take it away from others.

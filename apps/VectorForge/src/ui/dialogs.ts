@@ -1,3 +1,4 @@
+import { displayKey } from './keyname';
 import { cornerChoices } from './cornerdialog';
 import { ColorInput } from './components/colorinput';
 import { NumberBox } from './components/numbox';
@@ -298,7 +299,7 @@ export function shortcutsDialog(keys: Keymap) {
     const ks = keysFor(a.id);
     if (!ks.length) continue;
     if (!groups.has(a.cat)) groups.set(a.cat, []);
-    groups.get(a.cat)!.push(h('div', { class: 'shortcut' }, h('span', {}, a.label), h('span', {}, ...ks.map((k) => h('kbd', {}, k)))));
+    groups.get(a.cat)!.push(h('div', { class: 'shortcut' }, h('span', {}, a.label), h('span', {}, ...ks.map((k) => h('kbd', {}, displayKey(k))))));
   }
   const extra: [string, string][] = [
     ['Space-drag / middle-drag', 'Pan'], ['Ctrl+wheel', 'Zoom'], ['Arrows (Shift ×10, Alt 1 screen px)', 'Move'], ['Alt+click', 'Select below'], ['Ctrl+click', 'Select inside a group'],

@@ -1,8 +1,12 @@
+import { GRADIENT_KINDS, isPointKind, kindOf, type GradKind } from '../core/paint/gradx';
+import { convertGradient } from '../core/paint/gradconvert';
 import { deg360 } from '../core/units';
 import { TOOL_OPTION_DEFAULTS as D, type Editor, type ToolId } from '../core/editor';
 import type { Paint, StarNode, Style, VNode } from '../core/model/types';
 import type { DirectTool, NodeAction } from '../core/tools/direct-tool';
 import type { ArtboardTool } from '../core/tools/artboard-tool';
+import type { SpiralTool } from '../core/tools/draw-tools';
+import { liveSpiral } from '../core/geometry/spiral';
 import { allArtboards, artboardById, renameArtboard, setArtboardRect } from '../core/artboards';
 import { Dropdown } from './components/dropdown';
 import type { Store } from '../core/model/store';
@@ -239,23 +243,48 @@ export class ControlBar extends Panel {
   /** Gradient tool: make the selection's gradient linear or radial, or turn it around. */
   private gradientControls(): HTMLElement[] {
     const ed = this.ed, s = ed.store, which = () => ed.paintTarget;
-    const targets = () => topLevelSelection(s).filter((id) => { const p = s.get(id)?.style[which()]; return p?.type === 'linear' || p?.type === 'radial'; });
-    const kind = (() => { const id = targets()[0]; return id ? s.get(id)!.style[which()].type : null; })();
-    const convert = (to: 'linear' | 'radial') => {
+    const isGrad = (p?: Paint) => p?.type === 'linear' || p?.type === 'radial' || (p?.type === 'mesh' && which() === 'fill');
+    const targets = () => topLevelSelection(s).filter((id) => isGrad(s.get(id)?.style[which()]));
+    const first = (() => { const id = targets()[0]; return id ? s.get(id)!.style[which()] : null; })();
+    const kind = first ? kindOf(first) : null;
+    const convert = (to: string) => {
       for (const id of targets()) {
-        const n = s.get(id)!, g = n.style[which()] as Extract<Paint, { type: 'linear' | 'radial' }>, b = localBounds(s, id) ?? { x: 0, y: 0, w: 1, h: 1 };
-        const next: Paint = to === 'linear' ? { type: 'linear', x1: b.x, y1: b.y + b.h / 2, x2: b.x + b.w, y2: b.y + b.h / 2, stops: g.stops }
-          : { type: 'radial', cx: b.x + b.w / 2, cy: b.y + b.h / 2, fx: b.x + b.w / 2, fy: b.y + b.h / 2, r: Math.max(b.w, b.h) / 2, stops: g.stops };
-        s.update(id, { style: { [which()]: next } as Partial<Style> }, true);
+        const n = s.get(id)!, b = localBounds(s, id) ?? { x: 0, y: 0, w: 1, h: 1 };
+        if (to === 'mesh' && which() !== 'fill') continue;
+        s.update(id, { style: { [which()]: convertGradient(n.style[which()], to as GradKind | 'radial' | 'mesh', b) } as Partial<Style> }, true);
       }
+      ed.gradStop = 0; ed.gradLayer = 0;
       s.emit('change'); s.commit('Gradient type'); this.schedule();
     };
     const none = !targets().length;
+    const typeSel = this.select('Type', GRADIENT_KINDS.filter((k) => k.id !== 'mesh' || which() === 'fill').map((k) => [k.id, k.name] as [string, string]), () => kind ?? 'linear', (v) => convert(v), false, 128);
+    if (none) typeSel.classList.add('disabled');
+    if (first?.type === 'mesh') {
+      // The mesh's own controls (the Mesh tool's, which this tool took over).
+      const mt = ed.tools.get('mesh') as MeshTool | undefined, m = mt?.mesh();
+      const pc = mt?.pointColor();
+      return [typeSel,
+        ...(mt && m ? [
+          this.num('Rows', () => (mt.mesh()?.rows ?? 1) + 1, (v, f) => { if (f) mt.setGrid(v - 1, mt.mesh()?.cols ?? 1); }, { min: 2, max: 33, title: 'Mesh lines across', width: 76 }),
+          this.num('Columns', () => (mt.mesh()?.cols ?? 1) + 1, (v, f) => { if (f) mt.setGrid(mt.mesh()?.rows ?? 1, v - 1); }, { min: 2, max: 33, title: 'Mesh lines down', width: 96 }),
+          pc ? h('span', { class: 'cb-word' }, `Point${mt.picked.size > 1 ? `s (${mt.picked.size})` : ''}:`) : h('span', { class: 'cb-hint' }, 'Pick points to color them'),
+          ...(pc ? [this.color(colorHost('Mesh point', () => mt.pointColor() ?? pc, (c, a, f) => mt.setPointColor(c, a, f), { ed }), { cls: 'cb-ci' })] : []),
+          h('button', { class: 'btn small cb-btn', title: 'Back to a plain fill', onclick: () => mt.release() }, 'Remove mesh'),
+          h('span', { class: 'cb-hint' }, 'Click inside: new row and column · drag points · Alt+click / Del: remove a line'),
+        ] : [])];
+    }
+    if (first && isPointKind(first)) {
+      const pts = first.pts ?? [], i = Math.min(ed.gradStop, pts.length - 1), q = pts[i];
+      const setPt = (c: string, a: number, f: boolean) => { for (const id of targets()) { const g = s.get(id)!.style[which()]; if (g.type === 'linear' && g.pts?.[i]) { s.update(id, { style: { [which()]: { ...g, pts: g.pts.map((x, j) => (j === i ? { ...x, color: c, alpha: a } : x)) } } as Partial<Style> }, true); } } s.emit('change'); if (f) s.commit('Color point'); };
+      return [typeSel,
+        ...(q ? [h('span', { class: 'cb-word' }, `Point ${i + 1}:`), this.color(colorHost('Color point', () => { const g = targets()[0] ? s.get(targets()[0])!.style[which()] : null; return g?.type === 'linear' && g.pts?.[i] ? g.pts[i] : q; }, setPt, { ed }), { cls: 'cb-ci' })] : []),
+        h('span', { class: 'cb-hint' }, 'Drag points · double-click inside: add a point · drag the ring: reach · Del: remove · swatches color the picked point'),
+      ];
+    }
     const n = (() => { const id = targets()[0]; const g = id ? s.get(id)!.style[which()] : null; return g && (g.type === 'linear' || g.type === 'radial') ? g.stops.length : 0; })();
     const run = (a: GradStopAction) => () => { gradientStopAction(ed, a); this.schedule(); };
     return [
-      this.act('gradLinear', 'Linear gradient', () => convert('linear'), { on: kind === 'linear', disabled: none }),
-      this.act('gradRadial', 'Radial gradient', () => convert('radial'), { on: kind === 'radial', disabled: none }),
+      typeSel,
       h('span', { class: 'cb-sep' }),
       this.act('plus', 'Add a stop in the widest gap', run('add'), { disabled: none }),
       this.act('minus', 'Remove the picked stop (Del)', run('remove'), { disabled: none || n <= 2 }),
@@ -264,9 +293,10 @@ export class ControlBar extends Panel {
       this.act('reverse', 'Reverse the gradient’s direction', run('reverse'), { disabled: none }),
       this.act('distH', 'Distribute: spread the stops evenly along the line', run('distribute'), { disabled: none || n < 3 }),
       this.act('harmonize', 'Harmonize: blend the in-between stops’ colors evenly from the first to the last', run('harmonize'), { disabled: none || n < 3 }),
-      h('span', { class: 'cb-hint' }, 'Drag across a shape to set a gradient · drag the line to move it · everything snaps (Alt: free)'),
+      h('span', { class: 'cb-hint' }, kind === 'diamond' ? 'Drag the side handle for its width · the ends set center and size' : kind === 'stacked' ? 'Grab another layer’s dashed line to edit that layer' : 'Drag across a shape to set a gradient · drag the line to move it · everything snaps (Alt: free)'),
     ];
   }
+
 
   // ───────────── snapping magnet ─────────────
   private snapButton() {
@@ -355,7 +385,23 @@ export class ControlBar extends Panel {
       case 'polygon': return wrap([this.num('Sides', () => o.polygonSides, (v) => { o.polygonSides = Math.max(3, Math.round(v)); upd(); }, { min: 3, title: 'Sides (↑/↓ while drawing)', reset: D.polygonSides })]);
       case 'star': return wrap([this.num('Points', () => o.starPoints, (v) => { o.starPoints = Math.max(3, Math.round(v)); upd(); }, { min: 3, reset: D.starPoints }), this.num('Inner', () => Math.round(o.starRatio * 100), (v) => { o.starRatio = Math.max(0.01, Math.min(1, v / 100)); }, { min: 1, max: 100, suffix: '%', title: 'Inner radius', reset: D.starRatio * 100 })]);
       case 'roundrect': return wrap([this.num('Radius', () => o.roundRadius, (v) => { o.roundRadius = Math.max(0, v); }, { min: 0, suffix: 'px', reset: D.roundRadius })]);
-      case 'spiral': return wrap([this.num('Turns', () => o.spiralTurns, (v) => { o.spiralTurns = Math.max(0.25, v); }, { min: 0.25, step: 0.25, reset: D.spiralTurns }), this.num('Decay', () => o.spiralDecay, (v) => { o.spiralDecay = Math.max(5, Math.min(100, v)); }, { min: 5, max: 100, suffix: '%', reset: D.spiralDecay })]);
+      case 'spiral': {
+        // Inkscape's spiral settings: for new spirals, and live on the selected ones.
+        const st = this.ed.tools.get('spiral') as SpiralTool | undefined, ss = this.ed.store;
+        const sel = () => { const id = st?.spirals()[0]; return id ? liveSpiral(ss.get(id)) : null; };
+        const field = (key: 'revo' | 'exp' | 't0', opt: 'spiralTurns' | 'spiralDivergence' | 'spiralInner') => ({
+          get: () => (sel()?.[key] ?? o[opt]),
+          set: (v: number, f: boolean) => { o[opt] = v; st?.setParams({ [key]: v }, f); },
+        });
+        const turns = field('revo', 'spiralTurns'), div = field('exp', 'spiralDivergence'), inner = field('t0', 'spiralInner');
+        return wrap([
+          this.num('Turns', () => Math.round(turns.get() * 1000) / 1000, (v, f) => turns.set(Math.max(0.05, Math.min(1024, v)), f), { min: 0.05, max: 1024, step: 0.25, reset: D.spiralTurns, title: 'Number of revolutions', width: 92 }),
+          this.num('Divergence', () => Math.round(div.get() * 1000) / 1000, (v, f) => div.set(Math.max(0.01, Math.min(1000, v)), f), { min: 0.01, max: 1000, step: 0.1, reset: D.spiralDivergence, title: 'How much denser or sparser the outer turns are (1 = even)', width: 118 }),
+          this.num('Inner radius', () => Math.round(inner.get() * 1000) / 1000, (v, f) => inner.set(Math.max(0, Math.min(0.9, v)), f), { min: 0, max: 0.9, step: 0.05, reset: D.spiralInner, title: 'Radius of the innermost turn (relative to the spiral size)', width: 124 }),
+          h('button', { class: 'btn small cb-btn', title: 'Back to the default settings', onclick: () => { turns.set(D.spiralTurns, false); div.set(D.spiralDivergence, false); inner.set(D.spiralInner, true); this.schedule(); } }, 'Defaults'),
+          h('span', { class: 'cb-hint' }, sel() ? 'Outer handle: roll / unroll (Shift: turn + scale) · inner handle: inner radius (Alt: divergence)' : 'Drag from the center'),
+        ]);
+      }
       case 'eraser': return wrap([this.num('Size', () => Math.round(o.eraserSize), (v) => { o.eraserSize = Math.max(1, v); }, { min: 1, suffix: 'px', title: 'Eraser size ([ / ])', reset: D.eraserSize })]);
       case 'arc': return wrap([this.check('Closed', () => o.arcClosed, (v) => { o.arcClosed = v; }), this.check('Concave', () => o.arcConcave, (v) => { o.arcConcave = v; })]);
       case 'bucket': return wrap([

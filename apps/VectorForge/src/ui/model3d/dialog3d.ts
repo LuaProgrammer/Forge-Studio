@@ -16,6 +16,10 @@ import { h, svgIcon, toast } from '../dom';
 import { ICONS } from '../icons';
 import { MODEL_EXT, parseModel, sampleModel, Scene3D, VIEW_DEFAULT, type View3D } from './scene3d';
 import { vectorize, type VectorStyle } from './vectorize3d';
+import { viewSelector } from './viewselector';
+import { askConfirm } from '../userext';
+import { contextMenu } from '../ctxmenu';
+import * as THREE from 'three';
 
 const PREF_KEY = 'vf.model3d';
 type V = Record<string, unknown>;
@@ -37,7 +41,8 @@ export function import3dDialog(ed: Editor, files?: File[]) {
   const out = (): OutSettings => { const o = {} as Record<string, unknown>; for (const k of Object.keys(OUT_DEFAULT)) o[k] = values[k]; return o as unknown as OutSettings; };
   scene.set(view());
   let frame = 0;
-  const draw = () => { if (frame) return; frame = requestAnimationFrame(() => { frame = 0; scene.render(); }); };
+  const draw = () => { if (frame) return; frame = requestAnimationFrame(() => { frame = 0; scene.render(); axes?.draw(); }); };
+  let axes: ReturnType<typeof viewSelector> | null = null;
   const save = () => { try { localStorage.setItem(PREF_KEY, JSON.stringify(values)); } catch { /* private mode */ } };
   const info = h('div', { class: 'm3-info' });
   const empty = h('div', { class: 'm3-empty' }, svgIcon(ICONS.model3d, 40), h('b', {}, 'Drop a 3D model here'), h('span', {}, 'OBJ, FBX, glTF or GLB — with its textures or .mtl alongside'));
@@ -113,8 +118,42 @@ export function import3dDialog(ed: Editor, files?: File[]) {
 
   // ── the view: drag to turn, Alt+drag the light, wheel to zoom ──
   const wrap = h('div', { class: 'm3-view' }, canvas, empty, info);
+  // The model's handles (move / turn / scale), switched on from the little bar in the view.
+  let gizmo: 'off' | 'rotate' | 'translate' | 'scale' = (saved.gizmo as typeof gizmo) ?? 'off';
+  const vbtn = (icon: keyof typeof ICONS, title: string, on: () => boolean, run: () => void) => {
+    const b = h('button', { class: 'icon-btn m3-vb', title }, svgIcon(ICONS[icon], 15));
+    b.onclick = (e) => { e.stopPropagation(); run(); syncBar(); };
+    return { b, on };
+  };
+  const setGizmo = (m: typeof gizmo) => {
+    gizmo = m; values.gizmo = m; save();
+    scene.setGizmo(m, (v, final) => { Object.assign(values, v); scene.set(view()); top.ui.refresh(); side.ui.refresh(); draw(); if (final) save(); }, draw);
+    draw();
+  };
+  scene.gizmoDone = () => save();
+  const vbs = [
+    vbtn('gizmo3d', 'Handles on the model (move, turn, scale)', () => gizmo !== 'off', () => setGizmo(gizmo === 'off' ? 'rotate' : 'off')),
+    vbtn('rotateT', 'Turn with the handles (the rings)', () => gizmo === 'rotate', () => setGizmo('rotate')),
+    vbtn('move4', 'Move with the handles (the arrows)', () => gizmo === 'translate', () => setGizmo('translate')),
+    vbtn('scaleT', 'Scale with the handles', () => gizmo === 'scale', () => setGizmo('scale')),
+    vbtn('home', 'Put the model back in the middle', () => false, () => { values.px = values.py = values.pz = 0; changed('px', true); }),
+  ];
+  const vbar = h('div', { class: 'm3-vbar' }, ...vbs.map((x) => x.b));
+  const syncBar = () => vbs.forEach((x, i) => { x.b.classList.toggle('active', x.on()); if (i > 0 && i < 4) x.b.hidden = gizmo === 'off'; });
+  syncBar();
+  wrap.append(vbar);
+  axes = viewSelector({
+    quat: () => scene.turntable.quaternion.clone(),
+    current: () => ({ yaw: Number(values.yaw), pitch: Number(values.pitch), roll: Number(values.roll) }),
+    turnTo: (v, final) => { Object.assign(values, v); changed('yaw', final); },
+    orbit: (dx, dy, final) => { if (dx || dy) { values.yaw = Math.round((((Number(values.yaw) + dx * 0.6 + 180) % 360 + 360) % 360 - 180) * 10) / 10; values.pitch = Math.round(Math.max(-90, Math.min(90, Number(values.pitch) + dy * 0.6)) * 10) / 10; } changed('yaw', final); },
+    reset: () => { values.yaw = VIEW_DEFAULT.yaw; values.pitch = VIEW_DEFAULT.pitch; values.roll = 0; changed('yaw', true); },
+  });
+  wrap.append(axes.el);
+  void THREE;
+  if (gizmo !== 'off') setGizmo(gizmo);
   wrap.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || scene.gizmoBusy() || (e.target as HTMLElement).closest('.m3-vbar, .m3-axes')) return;
     wrap.setPointerCapture(e.pointerId);
     let x = e.clientX, y = e.clientY;
     const move = (ev: PointerEvent) => {
@@ -215,7 +254,18 @@ export function import3dDialog(ed: Editor, files?: File[]) {
           s.insert(p, g.id); n++;
         }
       }
-    } catch (e) { s.revert(); ed.requestRender(); toast((e as Error).message, 'error'); return; }
+    } catch (e) {
+      s.revert(); ed.requestRender();
+      const msg = (e as Error).message;
+      if (/triangles|faces|edges/.test(msg)) {
+        // Too many shapes for the face-by-face kinds: offer the trace, which works at any size.
+        void askConfirm(`${msg}\n\nTrace the render instead? It outlines the picture in flat colors (shading and the ground shadow kept), whatever the size of the model. You can also pick it under Output › To vector as, or from the ▾ beside Place as vector.`, { title: 'Big model', okLabel: 'Trace the render' }).then((yes) => {
+          if (!yes) return;
+          values.out = 'trace'; side.ui.refresh(); save(); placeVector();
+        });
+      } else toast(msg, 'error');
+      return;
+    }
     if (!n) { s.revert(); toast('Nothing visible to place'); return; }
     s.setSelection([g.id]);
     s.emit('structure'); s.emit('change'); s.commit('Place 3D as vector');
@@ -223,6 +273,13 @@ export function import3dDialog(ed: Editor, files?: File[]) {
     toast(`Placed ${modelName} as ${n.toLocaleString()} vector shape${n === 1 ? '' : 's'}`);
   };
 
+  // The ▾ beside Place as vector: pick how it becomes vectors, then place it.
+  const OUT_NAMES: [OutSettings['out'], string][] = [['shaded', 'Shaded polygons'], ['shaded-edges', 'Shaded polygons with edges'], ['hidden-line', 'Hidden-line drawing'], ['xray', 'X-ray wireframe'], ['silhouette', 'Silhouette'], ['trace', 'Trace the render (any size, keeps shadows)']];
+  const outMenu = h('button', { class: 'btn primary m3-more', title: 'Place as vector: how (the same as Output › To vector as)' }, svgIcon(ICONS.chevronDown, 11));
+  outMenu.onclick = () => {
+    const r = outMenu.getBoundingClientRect();
+    contextMenu(r.left, r.top - 4, OUT_NAMES.map(([v, label]) => ({ label, check: values.out === v, run: () => { values.out = v; side.ui.refresh(); save(); placeVector(); } })));
+  };
   const btn = (label: string, fn: () => void, cls = '', icon?: keyof typeof ICONS, title?: string) => h('button', { class: `btn ${cls}`, onclick: fn, title: title ?? '' }, icon ? svgIcon(ICONS[icon], 12) : null, label);
   const body = h('div', { class: 'm3' },
     h('div', { class: 'm3-top' }, top.el),
@@ -234,7 +291,7 @@ export function import3dDialog(ed: Editor, files?: File[]) {
       h('span', { class: 'spacer' }),
       btn('Close', () => close()),
       btn('Place as picture', placePicture, '', 'image', 'Render it (with shadows) and place it as a picture'),
-      btn('Place as vector', placeVector, 'primary', 'path', 'Turn it into vector shapes (see Output)')));
+      h('span', { class: 'm3-split' }, btn('Place as vector', placeVector, 'primary', 'path', 'Turn it into vector shapes (see Output)'), outMenu)));
   const close = modal('Import 3D Model', body, { wide: true, resizable: true, icon: 'model3d', onClose: () => { ro.disconnect(); if (frame) cancelAnimationFrame(frame); scene.dispose(); } });
   if (files?.length) void load(files);
 }

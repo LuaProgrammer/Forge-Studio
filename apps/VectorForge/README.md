@@ -72,6 +72,9 @@ format, `vf.*` settings), so files from before a rename still open. See `brand/R
 
 ## Controls: Inkscape keys by default
 
+Shortcuts show as the keys to press everywhere (menus, tooltips, the shortcut list, Preferences): a shortcut that types a
+symbol reads **Shift+5**, not `%` (US layout).
+
 | Tools | Keys | | Commands | Keys |
 |---|---|---|---|---|
 | Selection | `S` `F1` | | Group / Ungroup | `Ctrl+G` / `Ctrl+U` `Ctrl+Shift+G` |
@@ -100,16 +103,16 @@ More Inkscape habits: **right-click** the canvas for Inkscape's object menu (Cut
 | Selection | **Selection**, all-in-one like Inkscape's: drag to move, scale from the handles (Shift keeps proportions, Ctrl scales from the center). **Click a selected object** — alone or one of several — for rotate/skew handles and the **whole selection stays** (corners rotate, sides skew; click again to go back), like Inkscape. **Skewing**: only the dragged side moves (the opposite side stays put); **Shift** skews both sides together around the middle; **Ctrl** snaps to 15°. A **single click on empty space lets go** of the selection (Esc too); drag on empty space for a rubber band. In both modes you can also rotate by hovering just outside a corner (Illustrator). Drag the pivot crosshair, which snaps to corners, centers and guides. Live Corner widgets appear on rectangles and stars. |
 | Direct selection | **Node** (drag anchors and handles, marquee select, Ctrl+click toggles cusp/smooth, double-click a segment to add a node, Inkscape node keys: `Shift+C` `S` `Y` `A` `L` `U` `J` `B`, `Ins`, `Del`; dragging a handle with Shift keeps its direction, Ctrl snaps it to 15°, Alt moves it alone and makes the node a cusp; **drag a segment to bend it**: the point you grab follows the pointer and the ends stay, a straight line becomes a curve). With **two or more nodes selected, Inkscape's transform handles** go around them: drag a side or corner to scale the nodes (inward pulls them toward each other, past the other side mirrors them; Shift scales from the middle, Ctrl keeps proportions), click a selected node to switch to rotate handles (Ctrl: 15° steps). A single click on empty space only lets go of the nodes, so you can click and rubber-band again right away; **double-click empty space to go back to the Selection tool** with the path still selected. The Gradient tool works the same way. On an **ellipse** it shows Inkscape's two arc diamonds: drag one with the pointer inside the ellipse for a chord (half circle), outside for a slice (pac-man); start = end makes it whole again. Properties has Start / End / Slice · Arc · Chord. · **Lasso** |
 | Pen | **Pen** · **Curvature** (click points and the curve flows through them, Alt+click for corners). Nodes are added, removed and converted with the Node tool. While drawing with the Pen, **every node is its own undo step** (Illustrator): Ctrl+Z takes the last node away and you keep drawing; Redo puts it back. |
-| Drawing | **Pencil** (freehand with smoothness, fitted to clean Béziers, closes when the ends meet) · **Line** · **Arc** · **Spiral** |
+| Drawing | **Pencil** (freehand with smoothness, fitted to clean Béziers, closes when the ends meet) · **Line** · **Arc** · **Spiral** (Inkscape's: a spiral keeps its recipe — **Turns**, **Divergence** (1 = even; higher: tighter in the middle) and **Inner radius** in the control bar, live on the selected spirals — and shows two diamonds: drag the **outer** one around to roll / unroll it (Shift: turn and scale it whole, Alt: scale only, Ctrl: 15°), the **inner** one for the inner radius (Alt+drag up / down: divergence; Shift+click: divergence back to 1, Alt+click: inner radius back to 0). Editing its nodes by hand makes it a plain path, as in Inkscape) |
 | Shapes | **Rectangle** · **Rounded Rectangle** · **Ellipse** · **Polygon** · **Star**. Polygon and star are *live shapes*: ↑/↓ while dragging changes the sides or points, and the count, radius, inner ratio and corners stay editable. A plain click opens an exact-size dialog. |
-| Type | **Type**: click to type, multi-line, with font, weight, size, tracking, leading and alignment in Properties. |
+| Type | **Type**: click to type, multi-line, with font, weight, size, tracking, leading and alignment in Properties. The selected text (and any text being typed) has a **width handle** on its right edge: drag it sideways to make the lines longer or shorter — the text becomes a box and its words flow onto more or fewer lines (the left edge stays; Shift: steps of 10 px); **Alt+click** it for point text again. |
 | Liquify | **One Liquify tool** (`Shift+R` in Illustrator keys) with its **mode** in the control bar: **Warp** (push outlines along with the brush) · **Twirl** (twist them; a minus rate turns the other way) · **Pucker** (pull in) · **Bloat** (push out) · **Wrinkle** (random small waves, horizontal and/or vertical). Brush over objects: the selection, or anything under the brush when nothing is selected. Twirl, Pucker and Bloat keep working while you hold still. Brush width, height, angle, intensity, detail and simplify are in the control bar; **Alt+drag** sizes the brush, `[` `]` too. Ported from VectorCraft's liquify kernel. |
 | Envelope Warp | **Envelope Warp** (Photoshop's Warp / Illustrator's Envelope › Make with Warp): select objects and a 4 × 4 warp grid covers them. Drag its corners (handles follow; Alt moves a corner alone), edge handles or inner points, or **drag anywhere inside the grid** to pull the surface. The control bar has warp **styles** (Arc, Arc Lower/Upper, Bulge, Flag, Wave, Rise, Squeeze, Inflate) with **Bend** and **Horizontal/Vertical**, plus **Reset**, **Release** and **Expand**. The warp is **live and re-editable**: it's an *Envelope Warp* path effect on each object (listed in Path Effects, where it can be hidden or removed), so the original shape stays underneath; select a warped object with the tool and its grid comes back. Each drag or style change is one undo step. **Text** can be warped and stays editable text (it's drawn and exported as its warped outlines; per-letter colors don't show while warped). *Release* removes the warp, *Expand* bakes it into paths. Images and clones can't be warped. |
 | Cutting | **Eraser** (`[` `]` change its size) · **Path Eraser** (drag along selected paths to take parts of them away; what is left stays exact curves) · **Scissors** (cut a path at a point) · **Knife** (slice shapes in two) |
 | Width | **Width** (Illustrator's `Shift+W`): drag on a stroke to add a width point and pull its width out (or in); drag a point's handles to change it, **Alt+drag** its middle to slide it along, click + Delete removes it. Profiles in the control bar: **Uniform, Taper both ends, Taper start, Taper end, Bulge, Pinch, Brush**. The widths ease smoothly between points and are kept on the style (copy / paste, eyedropper); SVG export writes the outline as a filled path. |
 | Builders | **Shape Builder** (drag across regions to merge them, Alt to delete) · **Blend** (Illustrator's `W`; click one object, then another: the shapes in between appear — outline, color, gradient, stroke width and opacity each a step of the way; same-structure shapes move node by node so curves stay curves, others are walked at even steps and fitted back to curves). With a blend selected, the control bar sets its **Steps** (rebuilt at once), **Update**s it after editing its ends, **Release**s it (only the ends stay) or **Expand**s it (plain paths). Also **Object › Blend › Make / Release / Expand** (`Ctrl+Alt+B`). · **Symmetry**: pick *Mirror left–right*, *top–bottom*, *both ways* or *Radial* (copies count, **Kaleidoscope**) in the control bar, click for the center and drag to turn the line; then draw with any drawing tool and the copies appear. With the Symmetry or Selection tool, **drag the dashed line** to move it, the **center dot** to move the center, or the **ring** on the line to turn it (Shift: 15°); all three **snap** like any point, and drawing **snaps to the mirror line and its center**. Press **Delete** with the pointer over the line (or right after clicking it), or drop it on a ruler, to turn symmetry off. They are **clones** of what you draw, so editing it changes them too, and they follow it when it moves; the dashed symmetry lines stay on the canvas while symmetry is on. |
 | Inkscape | **Tweak** (`W`; brush over the selection to move, attract/repel, scale, rotate, push, shrink/grow, roughen, paint or jitter colors; Shift reverses) · **Spray** (`A`; sprays copies, clones or one merged path of the selection, with rotation/scale variation and scatter) · **Calligraphy** (`C`, with Pencil; a nib with width, thinning, angle, fixation, caps, mass and tremor, leaving a filled shape) · **Paint Bucket** (`U`, with Gradient; click inside an area enclosed by shapes to fill it, with threshold, grow/shrink and close gaps; the fill goes behind the outlines). Settings for all four are in the control bar; `[` `]` change the brush width. |
-| Paint | **Gradient** (drag across objects; drag ends and stops on the canvas; double-click the line to add a stop) · **Mesh** (Illustrator's mesh gradient: click inside a filled object for a mesh point, inside a mesh for a new row and column; drag points; picked points take their color from the control bar, any swatch or the Color panel; Alt+click or Delete removes a line; rows and columns in the control bar) · **Eyedropper** (click: the color under the pointer becomes the selection's fill, Shift: stroke, nothing selected: the color for new objects; Ctrl+click an object: copy its whole look; **Pick from screen** in the control bar: any color on any monitor, other apps too) · **Measure** |
+| Paint | **Gradient** (drag across objects; drag ends and stops on the canvas; double-click the line to add a stop; handles for every gradient kind, mesh included — see *Gradient tool* below; the separate Mesh tool is gone) · **Eyedropper** (click: the color under the pointer becomes the selection's fill, Shift: stroke, nothing selected: the color for new objects; Ctrl+click an object: copy its whole look; **Pick from screen** in the control bar: any color on any monitor, other apps too) · **Measure** |
 | Navigate | **Hand** · **Zoom** (click, Shift/Alt+click to zoom out, drag a box) |
 
 **Auto-pan** (like SurfacePaint's graph editor): drag an object, a rubber band, a node or a new shape toward the canvas's edges (or a little past them) and the view glides that way, faster the closer you get; the drag goes on under the pointer.
@@ -193,6 +196,12 @@ is run by the tests, so it stays working.
   flat tones), shaded polygons **with edges**, a **hidden-line** drawing, an **X-ray wireframe**, a **silhouette**, or a
   **trace of the render** (keeps the soft shading and the ground shadow). *Size on the page* sets the longer side.
   The scene uses three.js and the same loaders as SurfacePaint; it loads only when the window opens.
+  The little bar in the view's corner switches on **handles on the model**: turn (rings, around the model's own
+  axes), move (arrows) or scale it right in the view; the house button puts it back in the middle. The **View
+  Selector** in the other corner (SurfacePaint's axis gizmo) shows the model's X, Y and Z: click a ball to look along
+  that axis (again: from the other side), drag it to turn, double-click its middle for the starting view.
+  A model too big to turn into shapes face by face offers **Trace the render** right away; the **▾** beside *Place
+  as vector* picks any of the vector styles and places it in one go.
 * **Text › Lorem Ipsum…**: placeholder words, sentences or paragraphs — the classic text, Cicero's original passage, or
   short / long words; start with "Lorem ipsum dolor sit amet…", words per sentence, sentences per paragraph, case, no
   periods (for labels), and a *Variation* number (the same number, the same text; Shuffle for another). It goes into
@@ -319,7 +328,8 @@ swapped for another kind without rewriting the panel around it:
     color in the chosen **format — HSV (default), HEX, RGB, CMYK or HSL** (one setting for every color box in the
     app; any format can be typed anywhere), and a row of colors: *On this page*, *Swatches* or *Recent*.
   * **None** sits first, right beside Color.
-  * **Gradient**: linear / radial, **rotation** (a number box: Ctrl+V a copied object's rotation works here too),
+  * **Gradient**: every kind (see *Gradient tool*) with its own settings under the type (point kinds list their
+    color points with their reach instead of stops; stacked has a layer row), **rotation** (a number box: Ctrl+V a copied object's rotation works here too),
     **invert**, SurfacePaint's tools — **Pick** (a gradient off the screen: drag a line over any colors, on any monitor
     and in other apps, or click points along a path and double-click / Enter; it becomes at most the number of stops
     beside it, placed where the colors change most), **Even** (stops spaced out evenly), **Desaturate**, **Invert
@@ -347,7 +357,9 @@ swapped for another kind without rewriting the panel around it:
   * The pop-up always opens **right beside the button that opened it** (to its left when the button is on the
     right half of the window, to its right otherwise; lined up with its top, or its bottom when there's no room).
     Drag its title to move it out of the way (not remembered). Stop colors open a second pop-up next to the first.
-    Esc or × closes it; clicks on the canvas keep it open. Its width, the stop list's height and the crop area's
+    Esc or × closes it, and so does a click anywhere else — on the canvas too, unless it lands on an object or on a
+    handle of the tool (so gradient handles stay usable). The **pin** beside × keeps it open through every canvas
+    click. Its width, the stop list's height and the crop area's
     height are in **Preferences › Interface › Color selector**.
 * Pattern and image fills render on the canvas, in PNG export and in **SVG export** (as `<pattern>`s; images with
   their adjustments applied). Each kind of fill also has its own opacity.
@@ -421,6 +433,25 @@ the line snap (see above), stops snap along the line; Shift keeps 45°. Delete r
 (Shift: 10 %). The tool controls have Halftone Maker's stop actions: **Add** (in the widest gap), **Remove**, **Move left /
 right** (the picked color swaps places with its neighbor), **Reverse**, **Distribute** (even spacing) and **Harmonize** (the
 in-between colors blended evenly from the first to the last).
+
+**Gradient kinds.** The control bar's *Type* (and the fill pop-up's) offers **linear, radial, conic, reflected, diamond,
+mesh, freeform, aurora, diffusion, repeating, stacked, hard-stop, duotone and grainy**; switching keeps the colors
+(stops become color points and back; a new mesh takes the colors under its points). Each has its handles here:
+* **Line kinds** (linear, reflected, repeating, hard-stop, duotone, grainy): the line and its stops. Reflected shows the
+  mirrored half, repeating the next period, dashed. **Conic** turns around the start (a dashed circle shows its reach);
+  **diamond** draws its outline and has a **side handle** for its width.
+* **Stacked**: every layer's line shows; the edited one has its stops, the others are dashed — grab one of their ends
+  to edit that layer.
+* **Freeform, diffusion, aurora**: **color points**. Drag them (they snap to each other and the object's box),
+  **double-click inside** to add one in the color already there, **drag the ring** of the picked point for its reach
+  (diffusion, aurora), **Delete** removes it, and any swatch, the Color panel or the control bar's color box colors it.
+* **Mesh** (Illustrator's mesh gradient, formerly the Mesh tool): drag points, click inside for a new row and column,
+  Alt+click or Delete removes a line, rows and columns and the picked points' color in the control bar.
+
+Freeform blends by distance so every point's color is exact on it (*Falloff*), diffusion melts soft glows of each
+point's reach, aurora waves glowing curtains over its *Sky* color (*Waves*, *Shuffle*), repeating can *Mirror*,
+duotone has *Middle* and *Sharpness*, grainy *Grain*, diamond *Shape*, stacked *Layers* (add, remove, opacity each).
+The kinds SVG can't express export as a picture inside a `<pattern>` (tagged `data-vf-gradient`); PDF rasterizes them.
 
 ## Roblox & Motion pipeline
 

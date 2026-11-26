@@ -29,7 +29,7 @@ export function numberField(label: string, get: () => number, set: (v: number) =
 export function selectField<T extends string>(label: string, options: [T, string][], get: () => T, set: (v: T) => void, wide = true): Field & { select: HTMLSelectElement; dropdown: Dropdown } {
   const dd = new Dropdown({ options: options.map(([value, l]) => ({ value, label: l })), value: get(), title: label, onChange: (v) => set(v as T) });
   const el = h('div', { class: `field${wide ? ' wide' : ''}` }, label ? h('label', {}, label) : null, dd.el);
-  return { el, select: dd.select, dropdown: dd, bindings: [{ el: dd.select, get, sync: () => { if (dd.select.value !== get()) dd.select.value = get(); } }] };
+  return { el, select: dd.select, dropdown: dd, bindings: [{ el: dd.select, get, sync: () => { if (dd.select.value !== get()) dd.value = get(); } }] };
 }
 
 /** Refresh a set of bindings (skips the focused field so typing is never interrupted). */

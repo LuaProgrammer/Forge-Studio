@@ -102,7 +102,7 @@ import { contextMenu, type CtxItem } from './ctxmenu';
 import { Keymap, type Action } from './keymap';
 import { alignNow } from './aligncontrols';
 import { MenuBar, type MenuItem } from './menubar';
-import { Toolbox, TOOL_META, COLUMN_NAMES, type ToolColumns } from './toolbox';
+import { Toolbox, TOOL_META, RETIRED_TOOLS, COLUMN_NAMES, type ToolColumns } from './toolbox';
 import { ControlBar, loadSnapPrefs } from './controlbar';
 import { PanelHost, type BarKey, type Layout, type ToolsSlot } from './workspace';
 import { Documents } from './documents';
@@ -295,7 +295,7 @@ export class App {
     const sel = () => cmd.topLevelSelection(s).length > 0;
     const two = () => cmd.topLevelSelection(s).length > 1;
     const A = (id: string, label: string, cat: string, run: () => void, enabled?: () => boolean): Action => ({ id, label, cat, run, enabled });
-    const tools = (Object.keys(TOOL_META) as ToolId[]).map((id) => A(`tool.${id}`, `${TOOL_META[id].name} tool`, 'Tools', () => this.toolbox.pick(id)));
+    const tools = (Object.keys(TOOL_META) as ToolId[]).filter((id) => !RETIRED_TOOLS.has(id)).map((id) => A(`tool.${id}`, `${TOOL_META[id].name} tool`, 'Tools', () => this.toolbox.pick(id)));
     const pf = (op: Parameters<typeof pathfinder>[1], label: string) => A(`path.pf.${op}`, label, 'Path', () => pathfinder(s, op), two);
     const al = (m: cmd.AlignMode, label: string) => A(`align.${m}`, label, 'Object', () => alignNow(ed, m), sel);
     const snap = ed.snapper.settings;

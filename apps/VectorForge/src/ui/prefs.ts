@@ -48,6 +48,8 @@ export interface Prefs {
   svgAppAsked?: boolean;
   /** Halftone panel: show changes on the selection at once. */
   halftoneLive?: boolean;
+  /** Color pop-up: stay open through clicks on the canvas. */
+  colorPopPin?: boolean;
   /** CMYK Checker: the profile, the pointer readout and one decimal. */
   cmykProfile?: 'fogra39' | 'naive';
   cmykTip?: boolean;

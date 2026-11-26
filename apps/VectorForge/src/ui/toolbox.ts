@@ -10,6 +10,7 @@
 //   └──────────┘
 // Arrange by dragging: a tool between others moves it, onto another tool joins their button, onto All Tools takes it
 // off the panel; from All Tools onto the panel puts it back. The panel itself moves with its grip (workspace).
+import { displayKey } from './keyname';
 import type { Editor, ToolId } from '../core/editor';
 import { h, svgIcon } from './dom';
 import { ICONS, type IconName } from './icons';
@@ -66,7 +67,7 @@ export const TOOL_GROUPS: ToolId[][] = [
   ['pen', 'curvature'], ['pencil', 'calligraphy'],
   ['line', 'arc', 'spiral'], ['rect', 'roundrect', 'ellipse', 'polygon', 'star'], ['text'],
   ['eraser', 'pathEraser', 'scissors', 'knife'], ['width'], ['liquify', 'envelope'],
-  ['tweak', 'spray'], ['builder'], ['blend', 'symmetry'], ['gradient', 'mesh', 'bucket'], ['eyedropper', 'measure'], ['artboard'], ['hand', 'zoom'],
+  ['tweak', 'spray'], ['builder'], ['blend', 'symmetry'], ['gradient', 'bucket'], ['eyedropper', 'measure'], ['artboard'], ['hand', 'zoom'],
 ];
 
 /** Collapsed, Expanded, Extended. */
@@ -79,8 +80,10 @@ const HOLD_MS = 250;
  * The user's buttons (`toolLayout`), unknown ids dropped. Tools that are neither on the panel nor taken off it
  * (`toolHidden`) — e.g. new in this version — get their own button at the end.
  */
+/** Tools that no longer get a button (their work moved elsewhere): the Mesh tool's is in the Gradient tool. */
+export const RETIRED_TOOLS = new Set<ToolId>(['mesh']);
 export function toolGroups(): ToolId[][] {
-  const known = new Set(Object.keys(TOOL_META) as ToolId[]);
+  const known = new Set((Object.keys(TOOL_META) as ToolId[]).filter((id) => !RETIRED_TOOLS.has(id)));
   const hidden = new Set((PREFS.toolHidden ?? []).filter((id) => known.has(id as ToolId)));
   const saved = PREFS.toolLayout?.length ? PREFS.toolLayout : TOOL_GROUPS;
   const seen = new Set<string>();
@@ -151,7 +154,7 @@ export class Toolbox {
     const id = g[0], meta = TOOL_META[id];
     const b = h('button', { class: `tool-btn${g.length > 1 ? ' has-more' : ''}${this.ed.tool?.id && g.includes(this.ed.tool.id as ToolId) ? ' active' : ''}` },
       svgIcon(ICONS[meta.icon], 20), g.length > 1 ? h('i', { class: 'tx-arrow' }) : null);
-    Object.assign(b.dataset, { gi: String(gi), tool: id, name: meta.name, icon: meta.icon, keys: keysFor(`tool.${id}`).join(' ') });
+    Object.assign(b.dataset, { gi: String(gi), tool: id, name: meta.name, icon: meta.icon, keys: keysFor(`tool.${id}`).map(displayKey).join(' ') });
     attachToolCard(b);
     b.onpointerdown = (e) => {
       if (e.button !== 0) return;

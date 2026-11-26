@@ -7,6 +7,7 @@ import { cloneDepth, fontString, geomKey, textBaseline, textHasEffects, leafWorl
 import { hasRuns, pieceFont, styledLines } from '../geometry/richtext';
 import { textPathLayout } from '../geometry/textpath';
 import { drawHalftone, hardMask } from '../paint/halftone';
+import { isGradX } from '../paint/gradx';
 import { widthOutline } from '../geometry/width';
 import { toPath2D, tracePath } from '../geometry/path';
 import { fillLayers, fillPaints, onPaintReady, paintOpacity, paintStyle, strokeLayers, strokePaints, type PaintEnv } from './paint';
@@ -283,9 +284,9 @@ export class Renderer {
       ctx.stroke(p);
       return;
     }
-    const placed = (t: string) => t === 'pattern' || t === 'image' || t === 'mesh';
+    const placed = (q: import('../model/types').Paint) => q.type === 'pattern' || q.type === 'image' || q.type === 'mesh' || isGradX(q);
     const strokesL = strokeLayers(st), fillsL = fillLayers(st);
-    const env = fillsL.some((q) => placed(q.paint.type)) || strokesL.some((q) => placed(q.paint.type)) ? this.env(n) : {};
+    const env = fillsL.some((q) => placed(q.paint)) || strokesL.some((q) => placed(q.paint)) ? this.env(n) : {};
     const a0 = ctx.globalAlpha;
     const rule = n.type === 'boolean' ? 'evenodd' : st.fillRule;
     // A paint's own effects (Appearance): its own outline, and its own blur (in device pixels).

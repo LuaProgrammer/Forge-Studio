@@ -19,6 +19,11 @@ import { PREFS, setPrefs } from '../prefs';
 import { activeStyle, Panel } from '../widgets';
 
 type Draft = Halftone;
+/** The look whose settings the draft has (all of them), or '' (Custom) once any of them is changed. */
+function lookOf(d: Draft): string {
+  const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+  return HALFTONE_PRESETS.find((p) => Object.entries(p.ht).every(([k, v]) => same((d as unknown as Record<string, unknown>)[k], v) || (v === 0 && (d as unknown as Record<string, unknown>)[k] === undefined) || (v === false && (d as unknown as Record<string, unknown>)[k] === undefined)))?.id ?? '';
+}
 const CHANNELS: Record<HalftoneMode, string[]> = { cmyk: ['Cyan', 'Magenta', 'Yellow', 'Black'], rgb: ['Red', 'Green', 'Blue'], mono: ['Dots'], color: ['Dots'] };
 const SHAPES: [HalftoneShape, string][] = [['round', 'Round'], ['square', 'Square'], ['diamond', 'Diamond'], ['ellipse', 'Ellipse'], ['line', 'Line'], ['cross', 'Cross'], ['triangle', 'Triangle'], ['hexagon', 'Hexagon'], ['ring', 'Ring'], ['star', 'Star']];
 
@@ -127,7 +132,7 @@ export class HalftonePanel extends Panel {
     const mode = d().mode;
     this.el.append(
       h('div', { class: 'row ht-top' }, live, h('span', { class: 'ht-state' }, on ? 'On' : 'Off')),
-      this.select('Look', [['', 'Choose a look…'], ...HALFTONE_PRESETS.map((p) => [p.id, p.name] as [string, string])], () => '', (v) => { const p = HALFTONE_PRESETS.find((x) => x.id === v); if (p) this.change({ ...p.ht }, true, true); }),
+      this.select('Look', [['', 'Custom'], ...HALFTONE_PRESETS.map((p) => [p.id, p.name] as [string, string])], () => lookOf(d()), (v) => { const p = HALFTONE_PRESETS.find((x) => x.id === v); if (p) this.change({ ...p.ht }, true, true); }),
     );
     this.sub('Inks',
       this.select('Inks', [['mono', 'Mono (one ink)'], ['color', 'Color dots (pop art)'], ['cmyk', 'CMYK (print)'], ['rgb', 'RGB (light)']], () => mode, (v) => this.change({ mode: v, angles: HALFTONE_ANGLES[v] }, true, true)),
