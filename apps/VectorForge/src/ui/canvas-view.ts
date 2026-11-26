@@ -5,7 +5,7 @@ import { apply, type Vec } from '../core/math/matrix';
 import type { Editor, PointerInfo } from '../core/editor';
 import { uid } from '../core/model/factory';
 import type { DocGrid, Guide, TextNode } from '../core/model/types';
-import { localBounds, worldBounds } from '../core/geometry/compute';
+import { localBounds, textBaseline, worldBounds } from '../core/geometry/compute';
 import { COLORS, fmt, label } from '../core/tools/draw';
 import { h } from './dom';
 import { RichText } from './components/richtext';
@@ -323,7 +323,7 @@ export class CanvasView {
     }
     // Alt+wheel's pick: a bold outline for a moment.
     if (ed.flash && performance.now() < ed.flash.until && s.get(ed.flash.id)) {
-      ctx.save(); ctx.strokeStyle = COLORS.hover; ctx.lineWidth = 3 * k; ctx.globalAlpha = 0.9;
+      ctx.save(); ctx.strokeStyle = PREFS.pickHighlight ?? COLORS.hover; ctx.lineWidth = 3 * k; ctx.globalAlpha = 0.9;
       ed.renderer.outline(ctx, ed.flash.id, base); ctx.stroke(); ctx.restore();
     } else if (ed.flash) ed.flash = null;
     // Inkscape: a dashed box around every selected object.
@@ -1010,24 +1010,27 @@ export class CanvasView {
     if (now - this.underAt < 90) return;
     const dir = this.underAcc > 0 ? 1 : -1;
     this.underAcc = 0; this.underAt = now;
-    const ed = this.ed, s = ed.store, stack = ed.hitStack(world, deep);
-    if (!stack.length) { this.badge(screen, 'Nothing under the pointer'); return; }
-    const cur = s.selection.length ? stack.indexOf(s.selection[s.selection.length - 1]) : -1;
-    const i = cur < 0 ? 0 : Math.max(0, Math.min(stack.length - 1, cur + dir));
-    const id = stack[i], n = s.get(id)!;
-    if (cur !== i || s.selection.length !== 1) s.setSelection([id]);
+    const ed = this.ed, s = ed.store;
+    const step = ed.stepUnder(world, dir, deep);
+    if (!step) { this.badge(screen, 'Nothing under the pointer'); return; }
+    const { id, i, n: count, edge } = step, n = s.get(id)!;
+    if (s.selection.length !== 1 || s.selection[0] !== id) s.setSelection([id]);
+    // Inside a group: enter it (its children are what's picked); at the top level: no group is entered.
+    const level = ed.levelOf(id);
+    if (s.scope !== level) { s.scope = level; s.emit('selection'); }
     ed.flash = { id, until: now + 700 };
     ed.requestRender();
     setTimeout(() => ed.requestRender(), 720);
-    const edge = cur === i && cur >= 0 ? (dir > 0 ? ' · bottom' : ' · top') : '';
-    this.badge(screen, `${i + 1} of ${stack.length} · ${n.name}${edge}`);
-    ed.status(`Alt+wheel: ${n.name} (${i + 1} of ${stack.length} under the pointer, top first)`);
+    const where = level ? ` · in ${s.get(level)?.name ?? 'group'}` : '';
+    this.badge(screen, `${i + 1} of ${count} · ${n.name}${where}${edge ? (dir > 0 ? ' · bottom' : ' · top') : ''}`);
+    ed.status(`Alt+wheel: ${n.name} (${i + 1} of ${count} under the pointer${where}, top first). Shift+Alt+wheel on a group goes into it.`);
   }
   private badge(screen: Vec, text: string) {
     const b = (this.underBadge ??= h('div', { class: 'under-badge' }));
     if (!b.isConnected) this.el.append(b);
     b.textContent = text;
     Object.assign(b.style, { left: `${screen.x + 16}px`, top: `${screen.y + 14}px` });
+    b.style.setProperty('--pick-hl', PREFS.pickHighlight ?? COLORS.hover);
     b.classList.add('on');
     clearTimeout(this.underTimer);
     this.underTimer = +setTimeout(() => b.classList.remove('on'), 1100);
@@ -1064,12 +1067,14 @@ export class CanvasView {
       onBlur: () => this.commitText(),
     });
     const ta = rich.el;
-    // The box shows the text in its own colors: light text gets a dark box behind it.
-    const hex = fill.type === 'solid' ? fill.color.replace('#', '') : '111111', lum = (0.299 * parseInt(hex.slice(0, 2), 16) + 0.587 * parseInt(hex.slice(2, 4), 16) + 0.114 * parseInt(hex.slice(4, 6), 16)) / 255;
-    ta.style.background = lum > 0.6 ? 'rgba(28,30,36,.92)' : 'rgba(255,255,255,.92)';
+    // Edited in place: the box is see-through and its letters invisible, so what shows is the text itself, drawn
+    // on the canvas as you type (its real font, fill, stroke and effects); the box only adds the caret and the
+    // selected letters' highlight.
+    ta.classList.add('ghost');
     Object.assign(ta.style, {
+      fontWeight: String(n.fontWeight), fontStyle: n.fontStyle,
       left: `${p.x}px`, top: `${p.y}px`, fontFamily: n.fontFamily, fontSize: `${n.fontSize * sc}px`,
-      lineHeight: String(n.lineHeight), letterSpacing: `${n.letterSpacing * sc}px`, transform: `rotate(${n.transform.rotation}deg)`, transformOrigin: '0 0',
+      lineHeight: String(n.lineHeight), letterSpacing: `${n.letterSpacing * sc}px`, transform: `rotate(${n.transform.rotation}deg) translateY(${baselineShift(n) * sc}px)`, transformOrigin: '0 0',
       textAlign: n.align === 'middle' ? 'center' : n.align === 'end' ? 'right' : 'left',
     });
     // A text box wraps at its width while you type, as it will on the canvas.
@@ -1097,6 +1102,20 @@ export class CanvasView {
   }
 
   get pointer() { return this.lastPointer; }
+}
+
+/**
+ * How far to move the in-place text box so its lines sit on the canvas text's baselines: the browser puts the
+ * baseline at half-leading + the font's ascent, the canvas at textBaseline (document units).
+ */
+function baselineShift(n: TextNode): number {
+  const c = document.createElement('canvas').getContext('2d');
+  if (!c) return 0;
+  c.font = `${n.fontStyle} ${n.fontWeight} ${n.fontSize}px ${n.fontFamily}`;
+  const m = c.measureText('Hg'), asc = m.fontBoundingBoxAscent, desc = m.fontBoundingBoxDescent;
+  if (!(asc > 0)) return 0;
+  const css = (n.lineHeight * n.fontSize - (asc + desc)) / 2 + asc;
+  return textBaseline(n, 0) - css;
 }
 
 export const isTyping = (e: Event) => {

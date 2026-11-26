@@ -1,3 +1,4 @@
+import { installScrollPad } from './scrollpad';
 // Make the app feel like a desktop program, not a web page (SurfacePaint does the same): no browser shortcuts
 // (print, find, reload, zoom, bookmarks…), no browser context menu (text fields get our own), no page zoom with
 // Ctrl+wheel, no image/link dragging, no middle-click autoscroll.
@@ -9,6 +10,7 @@ const isText = (t: EventTarget | null): t is HTMLInputElement | HTMLTextAreaElem
   (t instanceof HTMLInputElement && !['checkbox', 'radio', 'range', 'color', 'button', 'file'].includes(t.type)) || t instanceof HTMLTextAreaElement || (t instanceof HTMLElement && t.isContentEditable);
 
 export function installAppShell(keys: Keymap) {
+  installScrollPad();
   // Runs after the app's own key handling (bubble phase on window), so our commands still see every key.
   window.addEventListener('keydown', (e) => {
     const k = e.key.toLowerCase();

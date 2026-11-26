@@ -19,6 +19,28 @@ interface Snapshot { label: string; data: Frozen }
 export interface DocState { doc: VDocument; past: Snapshot[]; future: Snapshot[]; baseline: Frozen; selection: string[]; activeLayer: string | null; scope: string | null }
 
 /**
+ * An open document's whole state (document, undo history, selection) as one string, for tabs that aren't in front.
+ * Undo steps share most of their node strings, so each distinct string is kept once and the steps refer to it by
+ * number; `doc` is the document's own JSON (handed straight to the session autosave).
+ */
+export interface PackedState { doc: string; rest: string }
+type PackedFrozen = [number, [string, number][]];
+export function packState(st: DocState): PackedState {
+  const table: string[] = [], index = new Map<string, number>();
+  const ref = (str: string) => { let i = index.get(str); if (i === undefined) { i = table.length; table.push(str); index.set(str, i); } return i; };
+  const fz = (f: Frozen): PackedFrozen => [ref(f.meta), [...f.nodes].map(([id, v]) => [id, ref(v)])];
+  const snaps = (l: Snapshot[]) => l.map((x) => [x.label, fz(x.data)] as const);
+  const rest = JSON.stringify({ t: table, p: snaps(st.past), f: snaps(st.future), b: fz(st.baseline), s: st.selection, a: st.activeLayer, c: st.scope });
+  return { doc: JSON.stringify(st.doc), rest };
+}
+export function unpackState(p: PackedState): DocState {
+  const r = JSON.parse(p.rest) as { t: string[]; p: [string, PackedFrozen][]; f: [string, PackedFrozen][]; b: PackedFrozen; s: string[]; a: string | null; c: string | null };
+  const fz = ([m, ns]: PackedFrozen): Frozen => ({ meta: r.t[m], nodes: new Map(ns.map(([id, i]) => [id, r.t[i]])) });
+  const snaps = (l: [string, PackedFrozen][]): Snapshot[] => l.map(([label, f]) => ({ label, data: fz(f) }));
+  return { doc: JSON.parse(p.doc) as VDocument, past: snaps(r.p), future: snaps(r.f), baseline: fz(r.b), selection: r.s, activeLayer: r.a, scope: r.c };
+}
+
+/**
  * Single source of truth for the document, selection and undo history.
  * History stores serialized snapshots (assets excluded — they are immutable).
  */

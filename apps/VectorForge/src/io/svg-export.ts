@@ -3,7 +3,7 @@ import { rectCorner } from '../core/geometry/corners';
 import { markerD } from '../core/geometry/markers';
 import { invert, matrixToSVG, multiply, transformToMatrix, translate, type Mat, type Rect } from '../core/math/matrix';
 import type { Store } from '../core/model/store';
-import type { Paint, Style } from '../core/model/types';
+import type { Paint, StrokePaint, Style } from '../core/model/types';
 import { nodeGeometry, radialInstances, selectionBounds, textHasEffects, textLayout } from '../core/geometry/compute';
 import { pathToSVG } from '../core/geometry/path';
 import { textBaseline } from '../core/renderer/renderer';
@@ -119,17 +119,28 @@ class Writer {
    */
   node(id: string, m?: Mat): string {
     const n = this.store.get(id);
-    const extra = n && !['layer', 'group', 'clone', 'image'].includes(n.type) && !(n.type === 'radial' && n.params.mode === 'clone')
-      ? (n.style.strokes ?? []).filter((x) => !x.hidden && x.paint.type !== 'none') : [];
-    if (!n || !extra.length || n.style.strokeWidth <= 0) return this.nodeInner(id, m);
+    const shapeLike = n && !['layer', 'group', 'clone', 'image'].includes(n.type) && !(n.type === 'radial' && n.params.mode === 'clone');
+    const vis = (l?: StrokePaint[]) => (l ?? []).filter((x) => !x.hidden && x.paint.type !== 'none');
+    const exF = shapeLike ? vis(n.style.fills) : [], exS = shapeLike && n.style.strokeWidth > 0 ? vis(n.style.strokes) : [];
+    if (!n || (!exF.length && !exS.length)) return this.nodeInner(id, m);
     const st = n.style, idAttr = `id="${esc(n.id)}"`;
     // The node's own style is swapped while each copy is written (synchronously, and always put back).
     const as = (style: Style) => { n.style = style; try { return this.nodeInner(id, m).replace(idAttr, ''); } finally { n.style = st; } };
-    const base = as({ ...st, strokes: undefined, opacity: 1 });
-    const copies = extra.map((x) => as({ ...st, fill: { type: 'none' }, stroke: x.paint, strokes: undefined, opacity: 1, paintOrder: undefined, markerStart: undefined, markerMid: undefined, markerEnd: undefined }));
-    // Under the fill: the extra strokes go under it too.
-    const parts = st.paintOrder === 'stroke' ? [...copies, base] : [base, ...copies];
-    return `<g ${idAttr}${this.opts.inkscape !== false ? ` inkscape:label="${esc(n.name)}"` : ''}${st.opacity < 1 ? ` opacity="${n6(st.opacity)}"` : ''} data-vf-strokes="${extra.length + 1}">${parts.join('')}</g>`;
+    const strokeOnly = (p: Paint, markers: boolean) => as({ ...st, fill: { type: 'none' }, fills: undefined, stroke: p, strokes: undefined, opacity: 1, paintOrder: undefined, ...(markers ? {} : { markerStart: undefined, markerMid: undefined, markerEnd: undefined }) });
+    let parts: string[];
+    if (!exF.length) {
+      // Extra strokes only: the object with its main stroke, then a stroke-only copy per extra stroke.
+      const base = as({ ...st, strokes: undefined, opacity: 1 });
+      const copies = exS.map((x) => strokeOnly(x.paint, false));
+      parts = st.paintOrder === 'stroke' ? [...copies, base] : [base, ...copies];
+    } else {
+      // Extra fills: every fill as a fill-only copy, then every stroke as a stroke-only copy.
+      const fillOnly = (p: Paint) => as({ ...st, fill: p, fills: undefined, stroke: { type: 'none' }, strokes: undefined, opacity: 1, markerStart: undefined, markerMid: undefined, markerEnd: undefined });
+      const fills = [fillOnly(st.fill), ...exF.map((x) => fillOnly(x.paint))];
+      const strokes = [...(st.stroke.type !== 'none' && st.strokeWidth > 0 ? [strokeOnly(st.stroke, true)] : []), ...exS.map((x) => strokeOnly(x.paint, false))];
+      parts = st.paintOrder === 'stroke' ? [...strokes, ...fills] : [...fills, ...strokes];
+    }
+    return `<g ${idAttr}${this.opts.inkscape !== false ? ` inkscape:label="${esc(n.name)}"` : ''}${st.opacity < 1 ? ` opacity="${n6(st.opacity)}"` : ''} data-vf-paints="${exF.length + 1},${exS.length + 1}">${parts.join('')}</g>`;
   }
 
   private nodeInner(id: string, m?: Mat): string {

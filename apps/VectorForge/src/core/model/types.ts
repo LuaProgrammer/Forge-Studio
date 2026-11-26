@@ -93,9 +93,13 @@ export type BlendMode = 'normal' | 'multiply' | 'screen' | 'overlay' | 'darken' 
 
 /** One more stroke paint (Figma's multiple strokes): drawn over the main stroke, with the same weight and settings. */
 export interface StrokePaint { paint: Paint; hidden?: boolean }
+/** One more fill (Figma's multiple fills): drawn over the main fill, in the same shape. */
+export type FillPaint = StrokePaint;
 
 export interface Style {
   fill: Paint;
+  /** More fills (Figma's): painted in order over `fill`; hidden ones are kept but not drawn. */
+  fills?: FillPaint[];
   stroke: Paint;
   /**
    * More strokes (Figma's): painted in order over `stroke`, each with its own paint, sharing the stroke's weight,
@@ -128,6 +132,8 @@ export interface Style {
   halftone?: import('../paint/halftone').Halftone & { on: boolean };
 }
 
+/** Does the style paint any fill (its main one or a visible extra one)? */
+export const hasFill = (st: Style) => st.fill.type !== 'none' || !!st.fills?.some((x) => !x.hidden && x.paint.type !== 'none');
 /** Does the style paint any stroke (its main one or a visible extra one)? */
 export const hasStroke = (st: Style) => st.stroke.type !== 'none' || !!st.strokes?.some((x) => !x.hidden && x.paint.type !== 'none');
 

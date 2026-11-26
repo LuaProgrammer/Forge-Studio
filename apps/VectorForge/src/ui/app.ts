@@ -65,7 +65,7 @@ import { PathEraserTool } from '../core/tools/path-eraser';
 import { EnvelopeWarpTool } from '../core/tools/envelope-warp';
 import { EyedropperTool, GradientTool, HandTool, MeasureTool, ZoomTool } from '../core/tools/util-tools';
 import { setCornerRadius } from '../core/tools/corner-widgets';
-import { loadAutosave, loadProject, loadSession, parseDoc, saveProject, saveSession, serializeDoc } from '../io/project';
+import { loadAutosave, loadProject, loadSession, parseDoc, saveProject, saveSessionText, serializeDoc } from '../io/project';
 import { MotionBridge, copyMotionJSON } from '../io/motion-bridge';
 import { pickFile, readAsDataURL, safeName } from '../io/download';
 import { CanvasView, isTyping } from './canvas-view';
@@ -78,7 +78,7 @@ import { documentDialog, type DocSpecX } from './docdialog';
 import { askText, askYesNo, cornerDialog, nineSlicePreview, projectsDialog, shortcutsDialog, sizeDialog, type DocSpec, pausePreviews, windowHost } from './dialogs';
 import { preferencesDialog } from './prefs-dialog';
 import type { Paint } from '../core/model/types';
-import { h, toast } from './dom';
+import { h, svgIcon, toast } from './dom';
 import { evalMath, installSliderGlide, syncRangesSoon } from './mathfield';
 import { installDropdowns } from './components/dropdown';
 import { DropButton } from './components/dropbutton';
@@ -106,7 +106,7 @@ import { Documents } from './documents';
 import { CombinedPanel } from './panels/combined';
 import { TaskBar } from './taskbar';
 import { onPrefs, PREFS, setPrefs, grabSensitivity, doubleClickMs } from './prefs';
-import type { IconName } from './icons';
+import { ICONS, type IconName } from './icons';
 import { applyTheme } from './theme';
 import { defaultFillStroke, swapFillStroke } from './widgets';
 
@@ -511,7 +511,9 @@ export class App {
     this.host = new PanelHost(Object.entries(this.panels).map(([id, p]) => ({ id, ...p })));
     windowHost.host = this.host;
     const menubar = new MenuBar(this.keys, this.menus(), this.menuIcons());
-    const brand = h('div', { class: 'brand', title: BRAND.name }, h('b', {}, BRAND.badge));
+    // Home (the start page) sits at the very start of the menu bar, before File.
+    const homeBtn = h('button', { class: 'mb-home', title: 'Home: new document, open, recent files' }, svgIcon(ICONS.home, 14));
+    homeBtn.onclick = () => this.docs.showHome();
     this.control = new ControlBar(ed);
     this.control.onOpenPanel = (id) => this.openPanel(id);
     this.control.onDocSetup = () => this.documentSetup();
@@ -560,7 +562,7 @@ export class App {
     this.stripWrap = movableBar('strip', this.host.strip,
       (at, pos, slot) => this.host.setStrip(at === 'float' ? { stripAt: 'float', stripPos: pos } : { stripAt: 'dock', stripSlot: (slot ?? 2) as ToolsSlot }),
       (x, y) => this.stripZone(x, y));
-    const menuRow = h('div', { class: 'menubar-row' }, brand, menubar.el, h('div', { class: 'spacer' }), this.host.switcher());
+    const menuRow = h('div', { class: 'menubar-row' }, homeBtn, menubar.el, h('div', { class: 'spacer' }), this.host.switcher());
     connectNative();
     this.root.append(this.appEl = h('div', { class: 'app' },
       menuRow,
@@ -802,6 +804,7 @@ export class App {
     });
     this.docs.onLeave = () => { clearTimeout(this.recentTimer); void this.noteActiveRecent(); };
     this.docs.onHome = (shown) => {
+      document.querySelector('.mb-home')?.classList.toggle('active', shown);
       document.body.classList.toggle('vf-home', shown);
       if (shown) void this.home.show(); else this.home.hide();
       // Every document closed: remember it at once (in the session, and in the settings for builds without app
@@ -822,7 +825,8 @@ export class App {
 
   private autosave() {
     clearTimeout(this.autosaveTimer);
-    saveSession({ active: this.docs.index, docs: this.docs.docs() }).catch(() => {});
+    // Unloaded tabs hand over their document text as it is (no unpacking).
+    saveSessionText(this.docs.index, this.docs.docsJSON()).catch(() => {});
   }
 
   private async boot() {
@@ -1135,7 +1139,18 @@ export class App {
         else { const { svgToDocument } = await import('../io/svg-import'); this.openDoc(svgToDocument(text, f.name.replace(/\.svg$/i, ''))); }
         return;
       }
-      if (f.type.startsWith('image/')) { await this.addImage(f, at); return; }
+      if (f.type.startsWith('image/') || /\.(png|jpe?g|webp|gif|bmp|avif)$/i.test(f.name)) {
+        // Opened (not placed) with no document in front: the picture becomes a document of its own size.
+        if (!insert && (this.docs.home || !this.docs.count)) {
+          const bmp = await createImageBitmap(f);
+          const w = bmp.width, hh = bmp.height;
+          bmp.close();
+          this.createDocument({ name: f.name.replace(/\.[a-z0-9]+$/i, ''), width: w, height: hh, background: { color: '#ffffff', alpha: 0 } } as DocSpecX);
+          await this.addImage(f, { x: w / 2, y: hh / 2 });
+          return;
+        }
+        await this.addImage(f, at); return;
+      }
       toast(`Unsupported file: ${f.name}`, 'error');
     } catch (err) { console.error(err); toast(`Could not open ${f.name}: ${(err as Error).message}`, 'error'); }
   }
@@ -1169,10 +1184,10 @@ export class App {
   }
 
   private async openDialog() {
-    const got = await openDialog('Open', [{ name: `${BRAND.name}, SVG and images`, ext: ['vforge', 'svg', 'png', 'jpg', 'jpeg', 'webp'], mime: 'application/json' }], true);
+    const got = await openDialog('Open', [{ name: `${BRAND.name}, SVG and images`, ext: ['vforge', 'svg', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'avif'], mime: 'application/json' }], true);
     if (got) { for (const g of got) await this.openPath(g.file, g.path); return; }
     projectsDialog(async (name) => { try { this.openDoc(await loadProject(name)); toast(`Opened ${name}`); } catch (e) { toast(String(e), 'error'); } },
-      async () => { const [f] = await pickFile('.vforge,.svg,application/json,image/svg+xml'); if (f) await this.openFile(f); });
+      async () => { const [f] = await pickFile('.vforge,.svg,application/json,image/svg+xml,image/*'); if (f) await this.openFile(f); });
   }
 
   /** Open a file that has a path: a .vforge remembers it for Save. */

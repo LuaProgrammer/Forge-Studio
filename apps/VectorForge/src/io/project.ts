@@ -82,6 +82,11 @@ export async function saveSession(s: SessionFile) {
   const r = await root();
   if (r) await writeFile(r, SESSION, JSON.stringify(s));
 }
+/** The same, from each document's JSON text (tabs keep unloaded documents as text already). */
+export async function saveSessionText(active: number, docs: string[]) {
+  const r = await root();
+  if (r) await writeFile(r, SESSION, `{"active":${active},"docs":[${docs.join(',')}]}`);
+}
 export async function loadSession(): Promise<SessionFile | null> {
   const r = await root();
   if (!r) return null;

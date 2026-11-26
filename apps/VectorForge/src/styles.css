@@ -27,8 +27,9 @@ kbd { font: 11px/1 var(--font); color: var(--faint); }
 /* ───── menu bar ───── */
 .menubar-row { display: flex; align-items: center; background: var(--win); border-bottom: 1px solid var(--line); }
 svg.ic { display: block; flex: none; }
-.brand { width: 40px; display: grid; place-items: center; }
-.brand b { font-size: 12px; font-weight: 700; padding: 1px 4px; border-radius: 3px; background: var(--accent); color: #fff; letter-spacing: -.02em; }
+.mb-home { flex: none; width: 30px; align-self: stretch; display: grid; place-items: center; color: var(--muted); border-radius: var(--r); }
+.mb-home:hover { color: var(--text-hi); background: var(--hover); }
+.mb-home.active { color: var(--text-hi); background: var(--accent-soft); }
 .menubar { display: flex; align-items: center; height: 100%; }
 .menu { position: relative; height: 100%; }
 .menu-btn { height: 100%; padding: 0 9px; color: var(--text); }
@@ -546,7 +547,8 @@ button.ly-tag:hover { width: calc(var(--ly-tagw) + 2px); margin-left: 2px; }
 ::-webkit-scrollbar-button:single-button:horizontal:decrement { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8'%3E%3Cpath d='M1.5 4 6.5 .5v7Z' fill='%23a0a0a0'/%3E%3C/svg%3E"); }
 ::-webkit-scrollbar-button:single-button:horizontal:increment { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8'%3E%3Cpath d='M6.5 4 1.5 .5v7Z' fill='%23a0a0a0'/%3E%3C/svg%3E"); }
 /* Every panel scrolls 30px past its last row. */
-.dock-body::after, .layer-list::after, .prefs-pane::after, .nd-presets::after { content: ''; display: block; height: 30px; flex: none; }
+/* 30 px of room under the last item, only while the panel scrolls (scrollpad.ts sets .pad-end). */
+:is(.dock-body, .layer-list, .prefs-pane, .nd-presets).pad-end::after { content: ''; display: block; height: 30px; flex: none; }
 
 /* ───── themed dropdown lists ───── */
 .dd-list { position: fixed; z-index: 400; display: flex; flex-direction: column; padding: 3px 0; overflow-y: auto; background: var(--panel); border: 1px solid var(--line-2); box-shadow: 0 8px 22px var(--shadow); }
@@ -952,9 +954,9 @@ body.panel-dragging .dock.top .dock-gap, body.panel-dragging .dock.bottom .dock-
 .ndx-page.seam { border: 1px dashed var(--accent); outline: 3px solid color-mix(in srgb, var(--accent) 25%, transparent); }
 .ndx-page.seam i { display: none; }
 .ndx-page.tpl { border-color: var(--accent); color: var(--accent); background: var(--field); }
-.ndx-del { position: absolute; top: 6px; right: 6px; width: 18px; height: 18px; display: grid; place-items: center; border-radius: 50%; background: var(--win); color: var(--muted); opacity: 0; }
-.ndx-card:hover .ndx-del { opacity: 1; }
-.ndx-del:hover { color: var(--danger); }
+.ndx-more { position: absolute; top: 6px; right: 6px; width: 22px; height: 22px; display: grid; place-items: center; border-radius: var(--r); background: var(--win); color: var(--muted); opacity: .0; }
+.ndx-card:hover .ndx-more, .ndx-more:focus { opacity: 1; }
+.ndx-more:hover { color: var(--text-hi); background: var(--hover); }
 .ndx-empty { padding: 30px 0; text-align: center; }
 .ndx-side { display: flex; flex-direction: column; border-left: 1px solid var(--line); background: var(--panel); min-height: 0; overflow: hidden; }
 .ndx-details { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding: 16px 16px 10px; }
@@ -1720,14 +1722,22 @@ body.lib-dragging .cpat-zone { border-color: var(--accent); }
 .xp-lim { margin: 4px 0 0; font-size: 11px; }
 .xp-warn { margin: 4px 0 0; font-size: 11px; color: var(--danger); }
 
-/* Multiple strokes (Figma's): the main Stroke row, then a row per extra stroke. */
-.stk-list { display: flex; flex-direction: column; gap: 4px; }
-.stk-list .stk-add { flex: none; }
-.stk-extra .row-label { color: var(--muted); }
-.stk-extra.off .ci, .stk-extra.off .row-label { opacity: .45; }
+/* Fills and Strokes (Figma's): a header with + (and the stroke weight), then the paints, top one first; the
+   bottom row is the main paint. Six rows show, more scroll. Rows reorder by their grip. */
+.pl { display: flex; flex-direction: column; gap: 2px; margin-top: 4px; }
+.pl-head { gap: 6px; align-items: center; }
+.pl-head .plabel { margin: 0; }
+.pl-list { position: relative; display: flex; flex-direction: column; gap: 2px; overflow-y: auto; overscroll-behavior: contain; }
+.pl-row { gap: 4px; min-height: 26px; flex: none; }
+.pl-row.main .pl-grip::after { content: ''; }
+.pl-row.off .ci { opacity: .45; }
+.pl-row.lifted { opacity: .5; }
+.pl-grip { flex: none; width: 12px; align-self: stretch; display: grid; place-items: center; color: var(--muted); cursor: grab; }
+.pl-grip:hover { color: var(--text-hi); }
+.pl-drop { position: absolute; left: 0; right: 0; height: 2px; background: var(--accent); pointer-events: none; z-index: 2; }
 
 /* Alt+wheel (select under): which object of the stack under the pointer was picked. */
-.under-badge { position: absolute; z-index: 6; padding: 3px 8px; border-radius: var(--r); background: color-mix(in srgb, var(--win) 85%, #000); color: var(--text-hi); border: 1px solid var(--accent); font-size: 11px; white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity .15s; }
+.under-badge { position: absolute; z-index: 6; padding: 3px 8px; border-radius: var(--r); background: color-mix(in srgb, var(--win) 85%, #000); color: var(--text-hi); border: 1px solid var(--pick-hl, #4c8dff); font-size: 11px; white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity .15s; }
 .under-badge.on { opacity: 1; }
 
 /* History panel (SurfacePaint's): numbered undo steps, the current one highlighted, later ones greyed. */
@@ -1736,10 +1746,31 @@ body.lib-dragging .cpat-zone { border-color: var(--accent); }
 .hist { display: flex; flex-direction: column; padding: 4px; gap: 1px; }
 .hist-it { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 6px; border: 0; background: none; color: var(--text); text-align: left; padding: 3px 6px; border-radius: var(--r); font-size: 12px; cursor: pointer; }
 .hist-it:hover { background: var(--hover); }
-.hist-it.cur { background: var(--accent-soft); color: var(--text-hi); box-shadow: inset 2px 0 0 var(--accent); }
+.hist-it.cur { background: var(--hist-cur, #284a73); color: #fff; }
 .hist-it.future { color: var(--muted); opacity: .6; }
 .hist-n { color: var(--muted); font-variant-numeric: tabular-nums; text-align: right; }
 .hist-l { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hist-foot { position: sticky; bottom: 0; display: flex; align-items: center; gap: 8px; padding: 6px 8px; margin-top: auto; background: var(--panel); border-top: 1px solid var(--line); font-size: 11px; }
 .hist-foot .btn { flex: none; display: inline-flex; align-items: center; gap: 4px; }
 .hist-panel::after { display: none; }
+
+/* Custom Pattern… in the color selector: one line, icon and label side by side. */
+.cp .cp-custom { display: inline-flex; align-items: center; justify-content: center; gap: 5px; white-space: nowrap; flex: 1; min-width: 0; }
+.cp .cp-custom svg { flex: none; }
+
+/* Editing text on the canvas in place: the box is invisible, the canvas shows the text; only caret and selection. */
+.rt-edit.text-editor.ghost { background: transparent !important; border-color: transparent; outline: 1px dashed color-mix(in srgb, var(--accent) 70%, transparent); outline-offset: 2px; caret-color: var(--accent); }
+.rt-edit.text-editor.ghost, .rt-edit.text-editor.ghost * { color: transparent !important; text-decoration-color: transparent !important; }
+.rt-edit.text-editor.ghost ::selection { background: color-mix(in srgb, var(--accent) 40%, transparent); color: transparent; }
+
+/* Home: an empty space with the New Document panel in the middle; closed, just New File and Open. */
+.home-stage { flex: 1; width: 100%; height: 100%; display: grid; place-items: center; padding: 24px; box-sizing: border-box; overflow: auto; }
+.home-panel { width: min(900px, 100%); height: min(580px, 100%); min-height: 360px; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line-2); border-radius: calc(var(--r) + 2px); box-shadow: 0 14px 40px var(--shadow); overflow: hidden; }
+.home-panel > .fp-head { cursor: default; }
+.home-panel-body { flex: 1; min-height: 0; display: flex; }
+.home-panel-body > .ndx.dialog { --ndx-side: 264px; flex: 1; min-height: 0; width: 100%; }
+.home-btns { display: flex; gap: 12px; }
+.home-btn { display: inline-flex; align-items: center; gap: 8px; padding: 10px 22px; font-size: 13px; }
+
+/* A tab unloaded from memory: dimmed until it's clicked (loads again). */
+.doc-tab.unloaded > span { opacity: .55; font-style: italic; }

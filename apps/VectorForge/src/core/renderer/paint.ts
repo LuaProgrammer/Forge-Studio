@@ -299,3 +299,10 @@ export function strokePaints(st: Style): Paint[] {
   for (const x of st.strokes ?? []) if (!x.hidden && x.paint.type !== 'none') out.push(x.paint);
   return out;
 }
+
+/** Every fill paint of a style, bottom to top: the main fill, then the visible extra fills (Figma's). */
+export function fillPaints(st: Style): Paint[] {
+  const out: Paint[] = [st.fill];
+  for (const x of st.fills ?? []) if (!x.hidden && x.paint.type !== 'none') out.push(x.paint);
+  return out;
+}

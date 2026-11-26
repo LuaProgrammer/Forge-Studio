@@ -6,6 +6,7 @@ import { askYesNo } from './dialogs';
 import { contextMenu } from './ctxmenu';
 import { h, svgIcon, toast } from './dom';
 import { ICONS } from './icons';
+import { onPrefs, PREFS } from './prefs';
 
 export function historyPanel(ed: Editor, run: (cmd: 'edit.undo' | 'edit.redo') => void): HTMLElement {
   const s = ed.store;
@@ -15,6 +16,10 @@ export function historyPanel(ed: Editor, run: (cmd: 'edit.undo' | 'edit.redo') =
     if (!n) return;
     askYesNo('Clear history?', `Forget all ${n} undo step${n === 1 ? '' : 's'}? Your work stays as it is now, but you won't be able to undo past this point. It also frees the memory the steps hold.`, 'Clear history', () => { s.clearHistory(); toast('History cleared'); });
   };
+  // The current step's color (Preferences › Interface › Highlights; SurfacePaint's blue by default).
+  const tint = () => root.style.setProperty('--hist-cur', PREFS.historyHighlight ?? '#284a73');
+  onPrefs((c) => { if ('historyHighlight' in c) tint(); });
+  tint();
   const draw = () => {
     const { labels, index } = s.historyList();
     const list = h('div', { class: 'hist', role: 'list' });

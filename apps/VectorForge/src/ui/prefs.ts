@@ -87,6 +87,12 @@ export interface Prefs {
   paletteRecent?: string[];
   /** Show the Start screen when the app opens. */
   startScreen?: boolean;
+  /** Only the document in front stays loaded; the other tabs are packed away until clicked (default on). */
+  unloadTabs?: boolean;
+  /** History panel: the current step's background (SurfacePaint's blue by default). */
+  historyHighlight?: string;
+  /** Alt+wheel: the outline the picked object flashes in. */
+  pickHighlight?: string;
   /** Default folder for saving and exporting (a path in the exe). */
   defaultFolder?: string;
   /** Recently saved / opened files (paths). */

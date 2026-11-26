@@ -235,59 +235,105 @@ export class PropertiesPanel extends Panel {
   }
 
   // ───────────── appearance ─────────────
+  /**
+   * Fills or strokes (Figma's): a list of paints, the top row drawn on top and the bottom row the object's main
+   * fill / stroke. + adds one on top; each row has a drag grip (drag to reorder, onto the bottom to make it the main
+   * one), its paint, an eye and remove. Up to six rows show, then the list scrolls. Strokes share one weight.
+   */
   private paintRow(which: 'fill' | 'stroke') {
-    const ed = this.ed;
-    const main = h('div', { class: 'row paint-row' }, h('span', { class: 'row-label' }, which === 'fill' ? 'Fill' : 'Stroke'),
-      this.color(editorPaintHost(ed, which)),
-      which === 'stroke' ? this.num('', () => activeStyle(ed).strokeWidth, (v, f) => setStyle(ed, { strokeWidth: Math.max(0, v) }, f ? 'Stroke weight' : false), { min: 0, step: 0.5, suffix: 'px', title: 'Stroke weight', prop: 'strokeWidth', width: 64 }) : null,
-      which === 'stroke' ? h('button', { class: 'icon-btn small stk-add', title: 'Add a stroke (Figma’s multiple strokes): drawn over this one, same weight and settings', onclick: () => this.addStroke() }, svgIcon(ICONS.plus, 12)) : null);
-    return which === 'stroke' ? h('div', { class: 'stk-list' }, main, ...this.extraStrokeRows()) : main;
+    const ed = this.ed, key = which === 'fill' ? 'fills' : 'strokes', title = which === 'fill' ? 'Fill' : 'Stroke';
+    const extras = () => (activeStyle(ed)[key] ?? []) as StrokePaint[];
+    const n0 = extras().length;
+    // Paints added or removed elsewhere (undo, another object): rebuild the rows.
+    this.bindings.push({ el: document.createElement('input'), get: () => '', sync: () => { if (extras().length !== n0) throw new Error('rebuild'); } });
+    const add = h('button', { class: 'icon-btn small', title: `Add a ${which} on top (Figma’s multiple ${which}s)` }, svgIcon(ICONS.plus, 12));
+    add.onclick = () => {
+      this.editPaints(which, (l) => [...l, { paint: { type: 'solid', color: which === 'fill' ? '#d9d9d9' : '#000000', alpha: 1 } }], false);
+      if (which === 'stroke' && activeStyle(ed).strokeWidth <= 0) setStyle(ed, { strokeWidth: 1 }, false);
+      ed.store.commit(`Add ${which}`);
+      this.schedule();
+    };
+    const weight = which === 'stroke' ? this.num('', () => activeStyle(ed).strokeWidth, (v, f) => setStyle(ed, { strokeWidth: Math.max(0, v) }, f ? 'Stroke weight' : false), { min: 0, step: 0.5, suffix: 'px', title: 'Stroke weight (every stroke)', prop: 'strokeWidth', width: 64 }) : null;
+    const head = h('div', { class: 'row pl-head' }, h('span', { class: 'plabel' }, which === 'fill' ? 'Fills' : 'Strokes'), h('span', { class: 'spacer' }), weight, add);
+    // Rows, top first: extras from the last one down, then the main paint (index -1).
+    const order = [...extras().map((_, i) => i).reverse(), -1];
+    const list = h('div', { class: 'pl-list' });
+    for (const i of order) {
+      const sp = i >= 0 ? extras()[i] : null;
+      const host: PaintHost = i < 0 ? editorPaintHost(ed, which) : { ...editorPaintHost(ed, which), label: `${title} ${i + 2}`, get: () => ((activeStyle(ed)[key] ?? []) as StrokePaint[])[i]?.paint ?? { type: 'none' }, set: (p, f) => this.editPaints(which, (l) => { if (l[i]) l[i] = { ...l[i], paint: p }; return l; }, f ? title : false) };
+      const grip = h('span', { class: 'pl-grip', title: 'Drag to reorder (onto the bottom row: make it the main one)' }, svgIcon(ICONS.grip, 10));
+      const eye = h('button', { class: 'icon-btn small', title: i < 0 ? `The main ${which} is always drawn (set it to None to hide it)` : sp?.hidden ? 'Show' : 'Hide' }, svgIcon(ICONS[sp?.hidden ? 'eyeOff' : 'eye'], 12));
+      eye.disabled = i < 0;
+      eye.onclick = () => { this.editPaints(which, (l) => { if (l[i]) l[i] = { ...l[i], hidden: !l[i].hidden || undefined }; return l; }, sp?.hidden ? `Show ${which}` : `Hide ${which}`); this.schedule(); };
+      const rm = h('button', { class: 'icon-btn small', title: i < 0 && !n0 ? `No ${which} (None)` : 'Remove' }, svgIcon(ICONS.minus, 12));
+      rm.onclick = () => { this.reorderPaints(which, (l) => l.filter((x) => x !== l[i + 1]), `Remove ${which}`); this.schedule(); };
+      const row = h('div', { class: `row paint-row pl-row${sp?.hidden ? ' off' : ''}${i < 0 ? ' main' : ''}` }, grip, this.color(host), eye, rm);
+      row.dataset.k = String(i + 1);
+      grip.onpointerdown = (e) => this.dragPaint(e, row, list, which);
+      list.append(row);
+    }
+    // Six rows show; more scroll.
+    list.style.maxHeight = `${6 * 28}px`;
+    return h('div', { class: 'pl' }, head, list);
   }
 
-  // ───────────── multiple strokes (Figma's) ─────────────
-  /** Change the extra strokes of every selected object (or of the style for new objects). */
-  private editStrokes(fn: (list: StrokePaint[], st: Style) => StrokePaint[], label: string | false) {
+  /** Change the extra fills / strokes of every selected object (or of the style for new objects). */
+  private editPaints(which: 'fill' | 'stroke', fn: (list: StrokePaint[], st: Style) => StrokePaint[], label: string | false) {
+    const key = which === 'fill' ? 'fills' : 'strokes';
+    this.editStyles((st) => { const out = fn(JSON.parse(JSON.stringify(st[key] ?? [])) as StrokePaint[], st); return { [key]: out.length ? out : undefined } as Partial<Style>; }, label);
+  }
+  /**
+   * Edit the whole paint stack of each target, main paint included: `fn` gets [main, ...extras] (bottom to top) and
+   * returns it changed; the bottom entry becomes the main paint (shown even if it was hidden).
+   */
+  private reorderPaints(which: 'fill' | 'stroke', fn: (stack: StrokePaint[]) => StrokePaint[], label: string) {
+    const key = which === 'fill' ? 'fills' : 'strokes';
+    this.editStyles((st) => {
+      const stack = fn([{ paint: st[which] }, ...(JSON.parse(JSON.stringify(st[key] ?? [])) as StrokePaint[])]);
+      const main = stack[0]?.paint ?? { type: 'none' as const };
+      const rest = stack.slice(1);
+      return { [which]: JSON.parse(JSON.stringify(main)), [key]: rest.length ? rest : undefined } as Partial<Style>;
+    }, label);
+  }
+  private editStyles(patch: (st: Style) => Partial<Style>, label: string | false) {
     const ed = this.ed, ids = styleTargets(ed);
-    const run = (st: Style) => { const out = fn(JSON.parse(JSON.stringify(st.strokes ?? [])) as StrokePaint[], st); return out.length ? out : undefined; };
-    if (!ids.length) { ed.currentStyle = { ...ed.currentStyle, strokes: run(ed.currentStyle) }; ed.store.emit('change'); ed.hooks.toolOptionsChanged?.(); return; }
-    for (const id of ids) ed.store.update(id, { style: { strokes: run(ed.store.get(id)!.style) } } as Partial<VNode>, true);
+    if (!ids.length) { ed.currentStyle = { ...ed.currentStyle, ...patch(ed.currentStyle) }; ed.store.emit('change'); ed.hooks.toolOptionsChanged?.(); return; }
+    for (const id of ids) ed.store.update(id, { style: patch(ed.store.get(id)!.style) } as Partial<VNode>, true);
     ed.store.emit('change');
     if (label) ed.store.commit(label);
   }
-  private addStroke() {
-    const ed = this.ed;
-    this.editStrokes((l) => [...l, { paint: { type: 'solid', color: '#000000', alpha: 1 } }], false);
-    // A stroke needs a weight to show.
-    if (activeStyle(ed).strokeWidth <= 0) setStyle(ed, { strokeWidth: 1 }, false);
-    ed.store.commit('Add stroke');
-    this.schedule();
-  }
-  /** One row per extra stroke: its paint, show / hide and remove; right-click to reorder or duplicate. */
-  private extraStrokeRows(): HTMLElement[] {
-    const ed = this.ed, list = () => activeStyle(ed).strokes ?? [];
-    const n0 = list().length;
-    // Strokes added or removed elsewhere (undo, another object selected): rebuild the rows.
-    this.bindings.push({ el: document.createElement('input'), get: () => '', sync: () => { if (list().length !== n0) throw new Error('rebuild'); } });
-    return list().map((sp, i) => {
-      const base = editorPaintHost(ed, 'stroke');
-      const host: PaintHost = { ...base, label: `Stroke ${i + 2}`, get: () => list()[i]?.paint ?? { type: 'none' }, set: (p, f) => this.editStrokes((l) => { if (l[i]) l[i] = { ...l[i], paint: p }; return l; }, f ? 'Stroke' : false) };
-      const eye = h('button', { class: 'icon-btn small', title: sp.hidden ? 'Show this stroke' : 'Hide this stroke' }, svgIcon(ICONS[sp.hidden ? 'eyeOff' : 'eye'], 12));
-      eye.onclick = () => { this.editStrokes((l) => { if (l[i]) l[i] = { ...l[i], hidden: !l[i].hidden || undefined }; return l; }, sp.hidden ? 'Show stroke' : 'Hide stroke'); this.schedule(); };
-      const rm = h('button', { class: 'icon-btn small', title: 'Remove this stroke' }, svgIcon(ICONS.minus, 12));
-      rm.onclick = () => { this.editStrokes((l) => l.filter((_, j) => j !== i), 'Remove stroke'); this.schedule(); };
-      const row = h('div', { class: `row paint-row stk-extra${sp.hidden ? ' off' : ''}` }, h('span', { class: 'row-label', title: 'Drawn over the strokes above it' }, `Stroke ${i + 2}`), this.color(host), eye, rm);
-      const move = (d: number) => { this.editStrokes((l) => { const j = i + d; if (j < 0 || j >= l.length) return l; [l[i], l[j]] = [l[j], l[i]]; return l; }, 'Reorder strokes'); this.schedule(); };
-      row.oncontextmenu = (e) => {
-        if ((e.target as HTMLElement).closest('input')) return;
-        e.preventDefault();
-        contextMenu(e.clientX, e.clientY, [{ head: `Stroke ${i + 2}` },
-          { label: 'Move up (under)', disabled: i === 0, run: () => move(-1) }, { label: 'Move down (over)', disabled: i === n0 - 1, run: () => move(1) },
-          { label: 'Duplicate', icon: 'duplicate', run: () => { this.editStrokes((l) => [...l.slice(0, i + 1), JSON.parse(JSON.stringify(l[i])) as StrokePaint, ...l.slice(i + 1)], 'Duplicate stroke'); this.schedule(); } },
-          { label: 'Make it the main stroke', run: () => { const st = activeStyle(ed), main = st.stroke; setStyle(ed, { stroke: JSON.parse(JSON.stringify(sp.paint)) }, false); this.editStrokes((l) => { l[i] = { paint: main }; return l; }, 'Swap strokes'); this.schedule(); } },
-          null, { label: 'Remove', icon: 'trash', run: () => rm.click() }]);
-      };
-      return row;
-    });
+  /** Drag a paint row by its grip: a line shows where it lands; let go to move it there. */
+  private dragPaint(e: PointerEvent, row: HTMLElement, list: HTMLElement, which: 'fill' | 'stroke') {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const rows = [...list.querySelectorAll<HTMLElement>('.pl-row')];
+    if (rows.length < 2) return;
+    const from = rows.indexOf(row);
+    const line = h('div', { class: 'pl-drop' });
+    list.append(line);
+    row.classList.add('lifted');
+    let to = from;
+    const mv = (ev: PointerEvent) => {
+      // The gap nearest the pointer (0 = above the first row … n = below the last).
+      let gap = rows.length;
+      for (let k = 0; k < rows.length; k++) { const r = rows[k].getBoundingClientRect(); if (ev.clientY < r.top + r.height / 2) { gap = k; break; } }
+      to = gap > from ? gap - 1 : gap;
+      const ref = gap < rows.length ? rows[gap] : rows[rows.length - 1];
+      const lr = list.getBoundingClientRect(), rr = ref.getBoundingClientRect();
+      line.style.top = `${(gap < rows.length ? rr.top : rr.bottom) - lr.top + list.scrollTop - 1}px`;
+      // Near the list's edges it scrolls.
+      if (ev.clientY < lr.top + 12) list.scrollTop -= 8; else if (ev.clientY > lr.bottom - 12) list.scrollTop += 8;
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up);
+      line.remove(); row.classList.remove('lifted');
+      if (to === from) return;
+      // Rows are top first; the stack is bottom first.
+      const n = rows.length, a = n - 1 - from, b = n - 1 - to;
+      this.reorderPaints(which, (st) => { const [x] = st.splice(a, 1); st.splice(b, 0, x); if (st[0]) delete st[0].hidden; return st; }, `Reorder ${which}s`);
+      this.schedule();
+    };
+    window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
   }
 
   /** Fill, stroke, opacity (a group's own: it fades as a whole) and, for rectangles, the corner radii. */

@@ -1,7 +1,7 @@
 import { invert, multiply, transformRect, transformToMatrix, type Mat } from '../math/matrix';
 import type { Store } from '../model/store';
 import type { BlendMode, TextNode, VNode, WidthPoint } from '../model/types';
-import { hasStroke } from '../model/types';
+import { hasFill, hasStroke } from '../model/types';
 import { markerD, markerSpots } from '../geometry/markers';
 import { cloneDepth, fontString, geomKey, textBaseline, textHasEffects, leafWorldBounds, localBounds, nodeGeometry, pieceWidth, radialInstances, textLayout, worldBounds } from '../geometry/compute';
 import { hasRuns, pieceFont, styledLines } from '../geometry/richtext';
@@ -9,7 +9,7 @@ import { textPathLayout } from '../geometry/textpath';
 import { drawHalftone, hardMask } from '../paint/halftone';
 import { widthOutline } from '../geometry/width';
 import { toPath2D, tracePath } from '../geometry/path';
-import { onPaintReady, paintOpacity, paintStyle, strokePaints, type PaintEnv } from './paint';
+import { fillPaints, onPaintReady, paintOpacity, paintStyle, strokePaints, type PaintEnv } from './paint';
 
 type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
@@ -44,6 +44,11 @@ export class Renderer {
 
   /** Forget cached paths (another document was swapped in). */
   clearCaches() { this.paths.clear(); }
+  /** Another document came to the front: let go of what was cached for the one before (paths, pictures). */
+  forgetOthers(assets: Record<string, string>) {
+    this.paths.clear(); this.widthCache.clear();
+    for (const id of [...this.images.keys()]) if (!(id in assets)) this.images.delete(id);
+  }
 
   image(assetId: string): HTMLImageElement | null {
     let img = this.images.get(assetId);
@@ -98,7 +103,7 @@ export class Renderer {
     const container = n.type === 'group' || n.type === 'layer' || (n.type === 'radial' && n.params.mode === 'clone');
     // A see-through object with both a fill and a stroke is drawn whole first and faded after, so its stroke doesn't
     // show over its own fill (groups always are, so their objects don't show through each other).
-    const both = st.fill.type !== 'none' && hasStroke(st) && st.strokeWidth > 0;
+    const both = hasFill(st) && hasStroke(st) && st.strokeWidth > 0;
     if (st.halftone?.on && inc && !opts.outlineMode && typeof OffscreenCanvas !== 'undefined') { this.drawHalftoneNode(ctx, n, m, opts, inc); return; }
     const needsLayer = !opts.outlineMode && inc && ((container && (st.opacity < 1 || st.blur > 0 || st.blendMode !== 'normal')) || (!container && both && st.opacity < 1));
 
@@ -278,11 +283,17 @@ export class Renderer {
       return;
     }
     const placed = (t: string) => t === 'pattern' || t === 'image' || t === 'mesh';
-    const paints = strokePaints(st);
-    const env = placed(st.fill.type) || paints.some((q) => placed(q.type)) ? this.env(n) : {};
+    const paints = strokePaints(st), fills = fillPaints(st);
+    const env = fills.some((q) => placed(q.type)) || paints.some((q) => placed(q.type)) ? this.env(n) : {};
     const a0 = ctx.globalAlpha;
-    const fill = paintStyle(ctx, st.fill, env);
-    const doFill = () => { if (fill) { ctx.fillStyle = fill; ctx.globalAlpha = a0 * paintOpacity(st.fill); ctx.fill(p, n.type === 'boolean' ? 'evenodd' : st.fillRule); ctx.globalAlpha = a0; } };
+    // Every fill paint in turn (the main one, then Figma-style extra fills), each over the last.
+    const doFill = () => {
+      for (const fp of fills) {
+        const fill = paintStyle(ctx, fp, env);
+        if (fill) { ctx.fillStyle = fill; ctx.globalAlpha = a0 * paintOpacity(fp); ctx.fill(p, n.type === 'boolean' ? 'evenodd' : st.fillRule); }
+      }
+      ctx.globalAlpha = a0;
+    };
     // Stroke order: normally the fill, then the stroke on top; 'stroke' puts the stroke underneath.
     const under = st.paintOrder === 'stroke';
     if (!under) doFill();
@@ -370,6 +381,8 @@ export class Renderer {
     const fill = opts.outlineMode ? '#c9d1e0' : paintStyle(ctx, n.style.fill, env);
     const stroke = opts.outlineMode ? null : paintStyle(ctx, n.style.stroke, env);
     const a0 = ctx.globalAlpha, fa = opts.outlineMode ? 1 : paintOpacity(n.style.fill), sa = opts.outlineMode ? 1 : paintOpacity(n.style.stroke);
+    // Figma-style extra fills: drawn over each line's own fill.
+    const moreFills = opts.outlineMode ? [] : fillPaints(n.style).slice(1).map((fp) => ({ s: paintStyle(ctx, fp, env), a: paintOpacity(fp) })).filter((x): x is { s: string | CanvasGradient | CanvasPattern; a: number } => !!x.s);
     if (hasRuns(n)) {
       // Rich text: piece by piece from the line's left end; a piece's color replaces the fill, underlines after.
       ctx.textAlign = 'left';
@@ -380,6 +393,7 @@ export class Renderer {
           ctx.font = pieceFont(n, p.cs);
           const pw = pieceWidth(n, p), pf = opts.outlineMode ? fill : p.cs.color ?? fill;
           if (pf) { ctx.fillStyle = pf; ctx.globalAlpha = a0 * (p.cs.color && !opts.outlineMode ? 1 : fa); ctx.fillText(p.text, x, y); }
+          for (const xf of moreFills) { ctx.fillStyle = xf.s; ctx.globalAlpha = a0 * xf.a; ctx.fillText(p.text, x, y); }
           if (stroke && n.style.strokeWidth > 0) { ctx.strokeStyle = stroke; ctx.globalAlpha = a0 * sa; ctx.lineWidth = n.style.strokeWidth; ctx.lineJoin = n.style.lineJoin; ctx.strokeText(p.text, x, y); }
           if (p.cs.under && pf) { ctx.fillStyle = pf; ctx.globalAlpha = a0 * (p.cs.color ? 1 : fa); ctx.fillRect(x, y + n.fontSize * 0.1, pw - n.letterSpacing, Math.max(0.5, n.fontSize * 0.06)); }
           ctx.globalAlpha = a0;
@@ -395,6 +409,7 @@ export class Renderer {
     layout.lines.forEach((line, i) => {
       const y = textBaseline(n, i);
       if (fill) { ctx.fillStyle = fill; ctx.globalAlpha = a0 * fa; ctx.fillText(line, ax, y); }
+      for (const xf of moreFills) { ctx.fillStyle = xf.s; ctx.globalAlpha = a0 * xf.a; ctx.fillText(line, ax, y); }
       if (stroke && n.style.strokeWidth > 0) { ctx.strokeStyle = stroke; ctx.globalAlpha = a0 * sa; ctx.lineWidth = n.style.strokeWidth; ctx.lineJoin = n.style.lineJoin; ctx.strokeText(line, ax, y); }
       ctx.globalAlpha = a0;
     });
@@ -474,8 +489,8 @@ export class Renderer {
         }
         const p = this.path2D(id);
         if (!p) return false;
-        const hasFill = n.style.fill.type !== 'none';
-        if (hasFill && ctx.isPointInPath(p, world.x, world.y, n.type === 'boolean' ? 'evenodd' : n.style.fillRule)) return true;
+        const anyFill = hasFill(n.style);
+        if (anyFill && ctx.isPointInPath(p, world.x, world.y, n.type === 'boolean' ? 'evenodd' : n.style.fillRule)) return true;
         // The grab sensitivity reaches past the painted stroke (or the outline when there's none), like Inkscape.
         ctx.lineWidth = (hasStroke(n.style) ? n.style.strokeWidth : 0) + (tolerance * 2) / Math.sqrt(det);
         return ctx.isPointInStroke(p, world.x, world.y);

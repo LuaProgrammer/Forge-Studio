@@ -265,6 +265,57 @@ export class Editor {
     }
     return out;
   }
+  /** The group an object sits in (null: it sits straight in a layer, the top level). */
+  levelOf(id: string): string | null {
+    const p = this.store.get(id)?.parent;
+    return p && this.store.get(p)?.type !== 'layer' ? p : null;
+  }
+  /**
+   * The objects under a point at one level, topmost first: the direct children of `group` (null: the top level,
+   * where a group counts as a whole and layers are see-through). Hidden and locked ones are left out.
+   */
+  levelStack(world: Vec, group: string | null): string[] {
+    const s = this.store, out: string[] = [];
+    for (const leaf of this.hitLeaves(world)) {
+      const chain = [leaf, ...s.ancestors(leaf)];
+      let id: string | undefined;
+      if (group) id = chain.find((c) => s.get(c)?.parent === group);
+      else for (let i = chain.length - 1; i >= 0; i--) if (s.get(chain[i])?.type !== 'layer') { id = chain[i]; break; }
+      if (id && !out.includes(id) && s.isVisible(id) && !s.isLocked(id)) out.push(id);
+    }
+    return out;
+  }
+  /**
+   * Alt+wheel's step (Inkscape's select under, by levels): from the selected object to the one below (dir 1) or
+   * above (-1) it at the pointer, among its own siblings, so a group is picked as a whole. Past the last one inside a
+   * group it leaves the group (the next object outside it, or the group itself when there is none); `enter` goes
+   * into a selected group instead. Returns the pick, its position and how many share its level.
+   */
+  stepUnder(world: Vec, dir: 1 | -1, enter = false): { id: string; i: number; n: number; edge: boolean } | null {
+    const s = this.store, cur = s.selection[s.selection.length - 1];
+    if (enter && cur && ['group', 'boolean'].includes(s.get(cur)?.type ?? '')) {
+      const inner = this.levelStack(world, cur);
+      if (inner.length) { const i = dir > 0 ? 0 : inner.length - 1; return { id: inner[i], i, n: inner.length, edge: false }; }
+    }
+    let level = cur ? this.levelOf(cur) : null;
+    let stack = this.levelStack(world, level);
+    let i = cur ? stack.indexOf(cur) : -1;
+    // Nothing selected here: start at the top of the top level.
+    if (i < 0) { stack = this.levelStack(world, null); return stack.length ? { id: stack[0], i: 0, n: stack.length, edge: false } : null; }
+    let j = i + dir;
+    // Past the end inside a group: leave it (to its own level), as many levels as it takes.
+    while ((j < 0 || j >= stack.length) && level) {
+      const g = level;
+      level = this.levelOf(g);
+      stack = this.levelStack(world, level);
+      const gi = stack.indexOf(g);
+      if (gi < 0) break;
+      j = gi + dir;
+      if (j < 0 || j >= stack.length) return { id: g, i: gi, n: stack.length, edge: false };
+    }
+    if (j < 0 || j >= stack.length) return { id: stack[i] ?? cur, i, n: stack.length, edge: true };
+    return { id: stack[j], i: j, n: stack.length, edge: false };
+  }
   /** Briefly highlighted object (Alt+wheel's pick), drawn by the canvas until `until` (ms). */
   flash: { id: string; until: number } | null = null;
   private hitLeaves(world: Vec, filter?: (id: string) => boolean, first = false): string[] {

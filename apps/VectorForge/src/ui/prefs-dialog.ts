@@ -75,6 +75,7 @@ function filesPane(): HTMLElement[] {
     h('p', { class: 'hint' }, 'Save As, Open and Export start here (a document that has been saved exports next to itself). In a browser the folder is remembered until you close the page.'),
     h('div', { class: 'prow' }, h('label', {}, 'Default template'), h('span', { class: 'pf-path' }, PREFS.template ? 'Yours (File › Template)' : 'Empty document')),
     h('label', { class: 'check' }, st, h('span', {}, 'Show the Start screen when the app opens')),
+    (() => { const c = h('input', { type: 'checkbox' }); c.checked = PREFS.unloadTabs !== false; c.onchange = () => setPrefs({ unloadTabs: c.checked }); return h('label', { class: 'check', title: 'Tabs behind the one you work on are packed into memory-light text and load again (instantly) when you click them. Right-click a tab to unload or reload it by hand.' }, c, h('span', {}, 'Keep only the document in front loaded (unload the other tabs)')); })(),
     rowSlider('Snapshots kept', 1, 12, 1, () => PREFS.snapshots ?? 6, (v) => setPrefs({ snapshots: v }), { suffix: ' per doc' }),
   ];
 }
@@ -136,6 +137,7 @@ function interfacePane(): HTMLElement[] {
     rowSlider('Status bar height', 18, 40, 1, () => PREFS.statusHeight ?? STATUS_HEIGHT, (v) => { setPrefs({ statusHeight: v }); applyStatusHeight(); }, { suffix: ' px', decimals: 0 }, STATUS_HEIGHT),
     rowSlider('Interface scale', 0.8, 1.5, 0.05, () => PREFS.uiScale ?? 1, (v) => { setPrefs({ uiScale: v }); applyUIScale(); }, { scale: 100, suffix: '%' }),
     h('label', { class: 'check' }, pb, h('span', {}, 'Canvas around the artboard matches the interface brightness (Illustrator)')),
+    ...highlightPane(),
     ...layersPanelPane(),
     ...swatchBarPane(),
     ...notificationsPane(),
@@ -169,6 +171,19 @@ function notificationsPane(): HTMLElement[] {
   test.onclick = () => { const [lo, hi] = notifyRange(); notify(`A notification stays between ${lo} and ${hi} seconds. Rest the pointer on it to pause, pin it to keep it.`, 'info', { actions: [{ label: 'Got it', icon: 'check', run: () => {} }] }); };
   const all = h('button', { class: 'btn small', onclick: () => { setPrefs({ notifyMin: undefined, notifyMax: undefined }); rows.replaceChildren(...sliders()); } }, 'Reset all');
   return [h('h3', {}, 'Notifications'), h('p', { class: 'hint' }, 'How long a notification (exports, saves, messages) stays before it fades. Each one gets a time from its length, kept between these two.'), rows, h('div', { class: 'row end' }, test, all)];
+}
+
+/** Highlight colors: History's current step and the object Alt+wheel picks (each with a reset). */
+export const HIGHLIGHT_DEFAULTS = { history: '#284a73', pick: '#4c8dff' };
+function highlightPane(): HTMLElement[] {
+  const row = (label: string, title: string, get: () => string | undefined, def: string, set: (v: string | undefined) => void) => {
+    const ci = new ColorInput({ host: colorHost(label, () => ({ color: get() ?? def, alpha: 1 }), (c) => set(c.toLowerCase() === def ? undefined : c)), noOpacity: true });
+    const reset = h('button', { class: 'btn small', title: 'Back to the default color', onclick: () => { set(undefined); ci.sync(); } }, 'Reset');
+    return h('div', { class: 'prow', title }, h('label', {}, label), ci.el, reset);
+  };
+  return [h('h3', {}, 'Highlights'),
+    row('History step', 'The current step in the History panel', () => PREFS.historyHighlight, HIGHLIGHT_DEFAULTS.history, (v) => setPrefs({ historyHighlight: v })),
+    row('Alt+wheel pick', 'The outline an object flashes in when Alt+wheel selects it', () => PREFS.pickHighlight, HIGHLIGHT_DEFAULTS.pick, (v) => setPrefs({ pickHighlight: v }))];
 }
 
 function layersPanelPane(): HTMLElement[] {

@@ -6,7 +6,7 @@ import { NumberBox } from './components/numbox';
 import { openColorPopup } from './components/colorpopup';
 import { colorHost } from './components/painthost';
 import { fromUnit, toUnit, UNIT_LIST, type Unit } from '../core/units';
-import { askText, modal, type DocSpec } from './dialogs';
+import { askText, askYesNo, modal, type DocSpec } from './dialogs';
 import { h, svgIcon } from './dom';
 import { ICONS } from './icons';
 import { PREFS, setPrefs } from './prefs';
@@ -144,9 +144,16 @@ export function newDocView(mode: 'new' | 'setup', spec: DocSpecX, o: { variant: 
         card.onclick = () => pick(p, key);
         card.ondblclick = () => { pick(p, key); ok(); };
         if (p.mine) {
-          const del = h('span', { class: 'ndx-del', title: 'Delete this preset' }, svgIcon(ICONS.close, 9));
-          del.onclick = (e) => { e.stopPropagation(); setPrefs({ docPresets: (PREFS.docPresets ?? []).filter((x) => x.name !== p.name) }); void paintGrid(); };
-          card.append(del);
+          // Saved presets: a ⋯ More menu (also on right-click) with Open, Edit and Delete (which asks first).
+          const menu = (x: number, y: number) => contextMenu(x, y, [{ head: p.name },
+            { label: 'Open', icon: 'newDoc', run: () => { pick(p, key); ok(); } },
+            { label: 'Edit…', icon: 'edit', run: () => editPreset(p, () => { void paintGrid(); }) },
+            null,
+            { label: 'Delete…', icon: 'trash', run: () => askYesNo('Delete preset', `Delete the saved preset “${p.name}”?`, 'Delete', () => { setPrefs({ docPresets: (PREFS.docPresets ?? []).filter((x) => x.name !== p.name) }); void paintGrid(); }) }]);
+          const more = h('span', { class: 'ndx-more', title: 'More', role: 'button' }, svgIcon(ICONS.more, 12));
+          more.onclick = (e) => { e.stopPropagation(); const r = more.getBoundingClientRect(); menu(r.left, r.bottom + 2); };
+          card.oncontextmenu = (e) => { e.preventDefault(); menu(e.clientX, e.clientY); };
+          card.append(more);
         }
         return card;
       })) : h('p', { class: 'hint ndx-empty' }, cat === 'saved' ? 'No saved presets yet.' : 'Nothing here yet: documents you make show up here.'));
@@ -229,6 +236,29 @@ export function documentDialog(mode: 'new' | 'setup', spec: DocSpecX, done: (s: 
   let close: () => void = () => {};
   const v = newDocView(mode, spec, { variant: 'dialog', done, close: () => close() });
   close = modal(mode === 'new' ? 'New Document' : 'Document Setup', v.el, { wide: true });
+}
+
+/** Edit a saved preset: its name, size (in its own unit) and seamless flag. */
+function editPreset(p: Preset, done: () => void) {
+  const u: Unit = p.unit ?? 'px';
+  const st = { name: p.name, w: toUnit(p.w, u), h: toUnit(p.h, u), unit: u, seamless: !!p.seamless };
+  const name = h('input', { type: 'text', value: st.name });
+  name.onkeydown = (e) => e.stopPropagation();
+  const num = (get: () => number, set: (v: number) => void, label: string) => new NumberBox({ label, get, set: (v) => set(Math.max(0.001, v)), min: 0.001, decimals: 3, prop: null, cls: 'ndx-num' }).el;
+  const unitSel = new Dropdown({ options: UNIT_LIST.map((x) => ({ value: x, label: x })), value: st.unit, editable: false, onChange: (v) => { st.unit = v as Unit; } }).el;
+  const seam = h('input', { type: 'checkbox' }); seam.checked = st.seamless;
+  const save = () => {
+    const n = name.value.trim() || p.name;
+    const list = PREFS.docPresets ?? [];
+    if (n !== p.name && list.some((x) => x.name === n)) { name.focus(); name.select(); return; }
+    setPrefs({ docPresets: list.map((x) => (x.name === p.name ? { name: n, w: fromUnit(st.w, st.unit), h: fromUnit(st.h, st.unit), unit: st.unit, seamless: seam.checked || undefined } : x)) });
+    close(); done();
+  };
+  const close = modal('Edit preset', h('div', { class: 'form' },
+    h('div', { class: 'prow' }, h('label', {}, 'Name'), name),
+    h('div', { class: 'row' }, num(() => st.w, (v) => { st.w = v; }, 'W'), num(() => st.h, (v) => { st.h = v; }, 'H'), unitSel),
+    h('label', { class: 'check' }, seam, h('span', {}, 'Seamless texture')),
+    h('div', { class: 'row end' }, h('button', { class: 'btn', onclick: () => close() }, 'Cancel'), h('button', { class: 'btn primary', onclick: save }, 'Save'))));
 }
 
 function templatePreset(): Preset {
