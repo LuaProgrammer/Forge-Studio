@@ -394,6 +394,8 @@ export const ICONS = {
   // Move: four arrows out of a soft square.
   move4: P_(rr(8.5, 8.5, 7, 7, 1.4), SOFT) + P_(pg(12, 1.5, 15.6, 5.6, 8.4, 5.6) + pg(12, 22.5, 8.4, 18.4, 15.6, 18.4) + pg(1.5, 12, 5.6, 8.4, 5.6, 15.6) + pg(22.5, 12, 18.4, 15.6, 18.4, 8.4) + rr(11.1, 5, 1.8, 14, 0.9) + rr(5, 11.1, 14, 1.8, 0.9)),
   // 3D model: a cube with a solid top face and soft sides.
+  // Hue Changer: the hue ring (soft) with a turned segment (solid) and an arrow head showing the turn.
+  hueShift: P_(ci(12, 12, 10) + ci(12, 12, 6.2), SOFT + EO) + P_('M12 2a10 10 0 0 1 10 10h-3.8A6.2 6.2 0 0 0 12 5.8Z') + P_(pg(19.2, 13.4, 23.4, 13.4, 21.3, 17.2)) + P_(ci(12, 12, 2.6)),
   model3d: P_(pg(12, 2.5, 20.5, 7, 12, 11.5, 3.5, 7)) + P_(pg(3.5, 8.8, 11.2, 13.1, 11.2, 21.5, 3.5, 17.2) + pg(12.8, 13.1, 20.5, 8.8, 20.5, 17.2, 12.8, 21.5), SOFT),
   halftone: [[0, 0, 3.4], [1, 0, 2.6], [2, 0, 1.8], [0, 1, 2.6], [1, 1, 1.9], [2, 1, 1.2], [0, 2, 1.8], [1, 2, 1.2], [2, 2, 0.7]].map(([i, j, r]) => P_(ci(5 + i * 7, 5 + j * 7, r), i + j > 2 ? SOFT : '')).join(''),
   rotateMode: P_('M12 3.2a8.8 8.8 0 1 1-8.8 8.8h2.2a6.6 6.6 0 1 0 6.6-6.6Z' + pg(12, 0.4, 16.2, 4.3, 12, 8.2)) + P_(rr(9, 9, 6, 6, 0.6), SOFT),

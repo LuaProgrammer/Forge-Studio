@@ -17,8 +17,8 @@ import { createNode, uid } from '../core/model/factory';
 import type { GroupNode, Style, TextNode, VNode } from '../core/model/types';
 import { invert, matrixToTransform, multiply, type Mat, type Rect } from '../core/math/matrix';
 import { hexToRgb, rgbToHex } from '../core/renderer/paint';
-import { hslToRgb, rgbToHsl } from './colormath';
-import { mapPaint } from './recolor';
+import { hexToHsv, hslToRgb, hsvToHex, rgbToHsl, shiftHsv } from './colormath';
+import { mapPaint, paintColors } from './recolor';
 import { renderRaster } from '../io/png-export';
 import { encodePNG } from '../io/png-encode';
 import { download, pickFile, safeName } from '../io/download';
@@ -31,9 +31,21 @@ import { buildForm, type ExtField, type FormController } from './extui';
 import type { Keymap } from './keymap';
 import PROMPT from '../../docs/EXTENSIONS.md?raw';
 import OBJECT_WRAPPER from '../../docs/examples/object-wrapper.vfext.js?raw';
+import HUE_CHANGER from '../../docs/examples/hue-changer.vfext.js?raw';
 
 /** Examples that come with the app (Manage Extensions › Add example). */
-export const EXAMPLES: { name: string; code: string }[] = [{ name: 'Object Wrapper & Whiten (from Inkscape)', code: OBJECT_WRAPPER }];
+export const EXAMPLES: { name: string; code: string }[] = [
+  { name: 'Object Wrapper & Whiten (from Inkscape)', code: OBJECT_WRAPPER },
+  { name: 'Hue Changer (the built-in one, as an editable copy)', code: HUE_CHANGER },
+];
+
+/**
+ * Extensions that ship with the app but are written with the public `vf` API, so they double as proof that the AI
+ * prompt is enough to build them. `ids` maps each registered command to the app's own command id (menus use those).
+ */
+const BUILTIN: { code: string; ids: Record<string, string> }[] = [
+  { code: HUE_CHANGER, ids: { 'hue-changer': 'ext.hueChanger' } },
+];
 
 export const EXT_API_VERSION = 1;
 export const EXTENSION_PROMPT: string = PROMPT;
@@ -59,7 +71,7 @@ export function extName(code: string): string {
 
 // ───────────── the API ─────────────
 
-function makeApi(ed: Editor, keys: Keymap, extId: string) {
+function makeApi(ed: Editor, keys: Keymap, extId: string, builtin?: Record<string, string>) {
   const s = ed.store;
   const copy = <T>(v: T): T => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
   const need = (id: string) => { const n = s.get(id); if (!n) throw new Error(`No object with id "${id}"`); return n; };
@@ -70,27 +82,40 @@ function makeApi(ed: Editor, keys: Keymap, extId: string) {
     // New world = M·W; local = P⁻¹·M·W, keeping the pivot where it was in the object's own space.
     s.update(id, { transform: matrixToTransform(multiply(invert(P), multiply(M, W)), n.transform.pivotX, n.transform.pivotY) }, true);
   };
-  const mapColors = (id: string, f: (hex: string) => string) => {
-    const walk = (nid: string) => {
-      const n = s.get(nid) as VNode | undefined;
-      if (!n) return;
-      if ('children' in n) (n.children as string[]).forEach(walk);
-      if (n.type === 'image') return;
-      const style: Style = { ...n.style, fill: mapPaint(n.style.fill, f), stroke: mapPaint(n.style.stroke, f) };
-      const patch: Partial<VNode> = { style };
-      if (n.type === 'text' && n.runs?.length) (patch as Partial<TextNode>).runs = n.runs.map((r) => (r.color ? { ...r, color: f(r.color) } : r));
-      s.update(nid, patch, true);
-    };
+  /** Which paints a color helper touches (default: fills, strokes and text letter colors). */
+  type Which = { fill?: boolean; stroke?: boolean };
+  /** Every object at and inside `id` that has paints (images have none). */
+  const leaves = (id: string, f: (n: VNode) => void) => {
+    const walk = (nid: string) => { const n = s.get(nid) as VNode | undefined; if (!n) return; if ('children' in n) (n.children as string[]).forEach(walk); if (n.type !== 'image') f(n); };
     walk(id);
+  };
+  const mapColors = (id: string, f: (hex: string) => string, w: Which = {}) => {
+    const fill = w.fill !== false, stroke = w.stroke !== false;
+    leaves(id, (n) => {
+      const style: Style = { ...n.style, fill: fill ? mapPaint(n.style.fill, f) : n.style.fill, stroke: stroke ? mapPaint(n.style.stroke, f) : n.style.stroke };
+      if (stroke && n.style.strokes?.length) style.strokes = n.style.strokes.map((x) => ({ ...x, paint: mapPaint(x.paint, f) }));
+      const patch: Partial<VNode> = { style };
+      if (fill && n.type === 'text' && n.runs?.length) (patch as Partial<TextNode>).runs = n.runs.map((r) => (r.color ? { ...r, color: f(r.color) } : r));
+      s.update(n.id, patch, true);
+    });
+  };
+  const listColors = (ids: string | string[], w: Which = {}) => {
+    const out = new Map<string, number>(), fill = w.fill !== false, stroke = w.stroke !== false;
+    for (const id of Array.isArray(ids) ? ids : [ids]) leaves(id, (n) => {
+      if (fill) { paintColors(n.style.fill, out); if (n.type === 'text') n.runs?.forEach((r) => { if (r.color) out.set(r.color.toLowerCase(), (out.get(r.color.toLowerCase()) ?? 0) + 1); }); }
+      if (stroke) { paintColors(n.style.stroke, out); n.style.strokes?.forEach((x) => { if (!x.hidden) paintColors(x.paint, out); }); }
+    });
+    return [...out].sort((a, b) => b[1] - a[1]).map(([color, count]) => ({ color: color.slice(0, 7), count }));
   };
   const vf = {
     version: EXT_API_VERSION,
     /** Add a command (Extensions › Custom › menu › name). */
     register(c: { id: string; name: string; menu?: string; description?: string; needsSelection?: boolean; run: () => void | Promise<void> }) {
       if (!c || typeof c.run !== 'function' || !c.name) throw new Error('vf.register needs at least { id, name, run }');
-      const id = `ext.user.${extId}.${String(c.id || c.name).replace(/[^\w-]+/g, '-')}`;
+      const id = builtin?.[c.id] ?? `ext.user.${extId}.${String(c.id || c.name).replace(/[^\w-]+/g, '-')}`;
       EXT.commands = EXT.commands.filter((x) => x.id !== id);
-      EXT.commands.push({ id, name: c.name, menu: c.menu, description: c.description, needsSelection: c.needsSelection, ext: extId, run: c.run });
+      // Built-in extensions (written with this same API) get the app's own command ids and menus.
+      if (!builtin) EXT.commands.push({ id, name: c.name, menu: c.menu, description: c.description, needsSelection: c.needsSelection, ext: extId, run: c.run });
       keys.register({ id, label: c.name, cat: 'Extensions', run: () => { void runSafe(c.name, c.run); }, enabled: c.needsSelection ? () => s.selection.length > 0 : undefined });
     },
     // ── document and selection
@@ -167,7 +192,13 @@ function makeApi(ed: Editor, keys: Keymap, extId: string) {
     // ── colors
     colors: {
       /** Every color of an object (and what's inside it) through `fn(hex) → hex`: fills, strokes, gradients, letters. */
-      map: (id: string, fn: (hex: string) => string) => { mapColors(id, fn); s.emit('change'); },
+      map: (id: string, fn: (hex: string) => string, which?: { fill?: boolean; stroke?: boolean }) => { mapColors(id, (c) => { const o = fn(c); return typeof o === 'string' && /^#[0-9a-f]{3,8}$/i.test(o) ? o : c; }, which); s.emit('change'); },
+      /** The colors used at and inside some objects, most used first: `[{ color, count }]`. */
+      list: (ids: string | string[], which?: { fill?: boolean; stroke?: boolean }) => listColors(ids, which),
+      hsv: (hex: string) => hexToHsv(hex),
+      fromHsv: (hh: number, ss: number, vv: number) => hsvToHex(hh, ss, vv),
+      /** Turn the hue (degrees) and move saturation / value / lightness (relative −100…100) of one color. */
+      shift: (hex: string, d: { h?: number; s?: number; v?: number; l?: number }, colorize = false) => shiftHsv(hex, d ?? {}, !!colorize),
       gray: (hex: string) => { const [r, g, b] = hexToRgb(hex), y = Math.round(0.2126 * r + 0.7152 * g + 0.0722 * b); return rgbToHex(y, y, y); },
       hsl: (hex: string) => { const [r, g, b] = hexToRgb(hex); const [hh, ss, ll] = rgbToHsl(r, g, b); return { h: hh, s: ss, l: ll }; },
       fromHsl: (hh: number, ss: number, ll: number) => rgbToHex(...hslToRgb(hh, ss, ll)),
@@ -321,6 +352,9 @@ function load(x: StoredExtension) {
 
 export function installUserExtensions(ed: Editor, keys: Keymap) {
   ctx = { ed, keys };
+  for (const b of BUILTIN) {
+    try { new Function('vf', `"use strict";\n${b.code}`)(makeApi(ed, keys, 'builtin', b.ids)); } catch (e) { console.error('Built-in extension', e); }
+  }
   EXT.list = loadList();
   for (const x of EXT.list) load(x);
 }

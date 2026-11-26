@@ -17,12 +17,13 @@ import { DropButton } from './components/dropbutton';
 import { CodeEditor, type CodeLang } from './components/codeeditor';
 import { fontField } from './fontpicker';
 import { glideDrag } from './mathfield';
+import { channelRange, channelTrack, hexToHsv, hsvToHex, shiftHsv, type ColorChannel } from './colormath';
 
 export type ExtFieldType =
   | 'number' | 'slider' | 'angle' | 'pair' | 'point' | 'size'
   | 'text' | 'textarea' | 'code'
   | 'select' | 'segmented' | 'radio' | 'list'
-  | 'color' | 'paint' | 'gradient'
+  | 'color' | 'paint' | 'gradient' | 'colorslider' | 'hsv' | 'swatches'
   | 'check' | 'toggle' | 'font' | 'icon'
   | 'button' | 'preview' | 'progress'
   | 'row' | 'group' | 'tabs' | 'heading' | 'note' | 'separator';
@@ -45,6 +46,14 @@ export interface ExtField {
   labels?: [string, string]; linked?: boolean;
   /** color: keep the opacity too (the value is then `{ color, alpha }`). */
   alpha?: boolean;
+  /**
+   * colorslider: which channel ('hue', 'saturation', 'value', 'lightness', 'red', 'green', 'blue', 'alpha'), the color
+   * its track is drawn from (`base`: a hex or `(values) => hex`), and `relative` (a shift: hue −180…180°, the others
+   * −100…100 %, as in vf.colors.shift) or absolute. hsv: three such sliders (H, S, V); its value is `{ h, s, v }`.
+   */
+  channel?: ColorChannel; base?: string | ((values: Values) => string); relative?: boolean;
+  /** swatches: the chips (`(values) => hex[]` is asked again after every change); `pick` makes a click choose one. */
+  colors?: string[] | ((values: Values) => string[]); pick?: boolean; chip?: number;
   /** text / textarea / code. */
   placeholder?: string; rows?: number; language?: CodeLang;
   /** An icon (from vf.ui.icons()) beside the label, or on a button. */
@@ -98,6 +107,9 @@ export function defaultValue(f: ExtField): unknown {
     case 'size': return { w: 100, h: 100 };
     case 'check': case 'toggle': return false;
     case 'color': return f.alpha ? { color: '#ffffff', alpha: 1 } : '#ffffff';
+    case 'colorslider': return f.relative ? 0 : f.channel === 'hue' ? 0 : 100;
+    case 'hsv': return { h: 0, s: 0, v: 0 };
+    case 'swatches': return f.pick ? '' : null;
     case 'paint': case 'gradient': return f.type === 'gradient'
       ? { type: 'linear', x1: 0, y1: 0, x2: 100, y2: 0, stops: [{ offset: 0, color: '#ffffff', alpha: 1 }, { offset: 1, color: '#000000', alpha: 1 }] }
       : { type: 'solid', color: '#ffffff', alpha: 1 };
@@ -232,6 +244,49 @@ export function buildForm(ed: Editor, fields: ExtField[], values: Values, change
         const read = () => { const v = values[k] as string | { color: string; alpha: number }; return typeof v === 'string' ? { color: v, alpha: 1 } : { color: v?.color ?? '#ffffff', alpha: v?.alpha ?? 1 }; };
         const ci = new ColorInput({ host: colorHost(f.label ?? 'Color', read, (c, a, fin) => put(f, f.alpha ? { color: c, alpha: a } : c, fin), { ed }), noOpacity: !f.alpha });
         el = labeled(f, ci.el); sync = () => ci.sync(); break;
+      }
+      case 'colorslider': case 'hsv': {
+        // Color sliders: the line shows the colors each point gives (the app's color-slider look).
+        const base = () => { try { const b = typeof f.base === 'function' ? f.base(values) : f.base; return /^#[0-9a-f]{3,8}$/i.test(String(b)) ? String(b) : '#ff0000'; } catch { return '#ff0000'; } };
+        const rel = f.type === 'hsv' ? f.relative !== false : !!f.relative;
+        const mk = (label: string, ch: ColorChannel, get: () => number, set: (v: number, fin: boolean) => void, from = base) => {
+          const [lo, hi] = channelRange(ch, rel);
+          const min = f.type === 'colorslider' && f.min !== undefined ? f.min : lo, max = f.type === 'colorslider' && f.max !== undefined ? f.max : hi;
+          return new Slider({ label, title: f.title, get, set, min, max, step: f.step ?? 1, hardMax: max, suffix: ch === 'hue' ? '°' : ch === 'red' || ch === 'green' || ch === 'blue' ? '' : '%', decimals: f.decimals, def: rel ? 0 : undefined, prop: null, track: () => channelTrack(from(), ch, rel, min, max) });
+        };
+        if (f.type === 'colorslider') {
+          const sl = mk(f.label ?? '', f.channel ?? 'hue', num, (v, fin) => put(f, v, fin));
+          el = sl.el; sync = () => sl.sync(); break;
+        }
+        const read = () => { const v = values[k] as { h?: number; s?: number; v?: number } | undefined; return { h: Number(v?.h) || 0, s: Number(v?.s) || 0, v: Number(v?.v) || 0 }; };
+        // Each line shows the color as the sliders above it already made it (saturation after the hue turn, …).
+        const sls = ([['Hue', 'hue', 'h'], ['Saturation', 'saturation', 's'], ['Brightness', 'value', 'v']] as const).map(([lab, ch, key], i) =>
+          mk(lab, ch, () => read()[key], (x, fin) => put(f, { ...read(), [key]: x }, fin), () => {
+            const c = read();
+            if (!i) return base();
+            if (rel) return shiftHsv(base(), i === 1 ? { h: c.h } : { h: c.h, s: c.s });
+            const o = hexToHsv(base()); return hsvToHex(c.h, i === 1 ? o.s : c.s, o.v);
+          }));
+        el = h('div', { class: 'xf-hsv' }, f.label ? h('label', { class: 'xf-label' }, iconOf(f.icon), f.label) : null, ...sls.map((x) => x.el));
+        sync = () => sls.forEach((x) => x.sync()); break;
+      }
+      case 'swatches': {
+        // A row of color chips (a live readout, or a picker with `pick`).
+        const box = h('div', { class: 'xf-swatches' });
+        const list = () => { try { return (typeof f.colors === 'function' ? f.colors(values) : f.colors ?? []).filter((c) => typeof c === 'string'); } catch { return []; } };
+        let last = '';
+        sync = () => {
+          const l = list(), key = `${l.join(',')}|${String(values[k] ?? '')}`;
+          if (key === last) return; last = key;
+          box.replaceChildren(...(l.length ? l.map((c) => {
+            const b = h('button', { class: `xf-chip${f.pick && String(values[k]).toLowerCase() === c.toLowerCase() ? ' active' : ''}`, type: 'button', title: c });
+            b.style.background = c;
+            if (f.chip) { b.style.width = b.style.height = `${f.chip}px`; }
+            if (f.pick) b.onclick = () => put(f, c); else b.tabIndex = -1;
+            return b;
+          }) : [h('span', { class: 'hint' }, 'No colors')]));
+        };
+        el = labeled(f, box); break;
       }
       case 'paint': case 'gradient': {
         // Any paint (or a gradient): the app's full color selector (Color, Gradient, Pattern, Image).

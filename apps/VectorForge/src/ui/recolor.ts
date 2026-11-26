@@ -40,7 +40,7 @@ export function mapPaint(p: Paint, f: (c: string) => string): Paint {
     default: return p;
   }
 }
-function paintColors(p: Paint, out: Map<string, number>) {
+export function paintColors(p: Paint, out: Map<string, number>) {
   const add = (c: string) => { const k = c.toLowerCase(); out.set(k, (out.get(k) ?? 0) + 1); };
   if (p.type === 'solid') add(p.color);
   else if (isGradX(p)) gradxColors(p).forEach(add);

@@ -91,8 +91,16 @@ Geometry (page coordinates)
 - `vf.applyMatrix(id, [a, b, c, d, e, f])` — any page-space affine transform on top of the object's placement
 
 Colors
-- `vf.colors.map(id, hex => newHex)` — every color in the object and everything inside it (fills, strokes, gradient
-  stops, text letter colors)
+- `vf.colors.map(id, hex => newHex, { fill, stroke })` — every color in the object and everything inside it (fills,
+  strokes and extra strokes, gradient stops, mesh and pattern colors, text letter colors). The third argument is
+  optional: `{ fill: false }` leaves fills alone, `{ stroke: false }` strokes. Return the color unchanged to skip it.
+- `vf.colors.list(idOrIds, { fill, stroke })` → `[{ color: '#rrggbb', count }]`, the colors used there, most used
+  first (good for swatch pickers and before / after readouts)
+- `vf.colors.hsv(hex)` → `{ h: 0…360, s: 0…100, v: 0…100 }`, `vf.colors.fromHsv(h, s, v)`
+- `vf.colors.shift(hex, { h, s, v, l }, colorize = false)` — turns the hue by `h` degrees (wraps) and moves
+  saturation, value (brightness) and lightness by **relative** steps −100…100: +50 goes half the way to 100, −50
+  halves it, so dark and light colors keep their difference (a darker red turned +120° is a darker green). With
+  `colorize: true`, `h` is the new hue itself. This is the same math the `colorslider` / `hsv` fields' tracks show.
 - `vf.colors.gray(hex)`, `vf.colors.hsl(hex)` → `{ h: 0…360, s: 0…100, l: 0…100 }`,
   `vf.colors.fromHsl(h, s, l)`, `vf.colors.rgb(hex)` → `{ r, g, b }` (0…255), `vf.colors.fromRgb(r, g, b)`
 
@@ -154,6 +162,9 @@ Common options on any field: `title` (tooltip), `icon`, `width` (px), `visible: 
 | `color` | `'#rrggbb'` | `alpha: true` makes the value `{ color, alpha }` and shows opacity |
 | `paint` | a paint object | the app's full color selector: solid, gradients, patterns (value like `style.fill`) |
 | `gradient` | a gradient paint | the gradient editor only |
+| `colorslider` | number | `channel`: `'hue'`, `'saturation'`, `'value'`, `'lightness'`, `'red'`, `'green'`, `'blue'`, `'alpha'`; `base` (a hex or `(values) => hex`); `relative` — the app's color slider: its line is painted with the colors each point gives `base`. Absolute: hue 0…360°, the others 0…100 % (RGB 0…255). `relative: true`: a shift as in `vf.colors.shift` (hue −180…180°, the others −100…100 %), starting at 0 |
+| `hsv` | `{ h, s, v }` | three color sliders (Hue, Saturation, Brightness) in one field; relative shifts by default (`relative: false` for absolute values); `base` as above |
+| `swatches` | hex or — | `colors`: a list of hex colors or `(values) => [...]` (asked again after every change) shown as chips; with `pick: true` a click picks one (the value is that hex), otherwise a read-only readout (e.g. before / after); `chip` size in px |
 | `check` / `toggle` | boolean | a checkbox / a switch |
 | `font` | family name | the font picker (system fonts) |
 | `icon` | icon name | a picker of the app's icons |
@@ -213,9 +224,28 @@ vf.ui.dialog({
 5. One command = one undo step (`vf.commit` once at the end, or let `vf.ui.dialog` do it).
 6. Throwing an error is fine: the user sees its message and nothing is committed.
 7. Keep it to one file, no external libraries, and comment the non-obvious parts.
-8. Make it feel built-in: sensible defaults, `min` / `max` on numbers, units in `suffix`, related settings in rows,
+8. For anything about color, use the color fields: `colorslider` / `hsv` for hue, saturation and brightness (their
+   lines show the result live), `swatches` to show or pick the selection's colors (`vf.colors.list`), and
+   `vf.colors.shift` to apply exactly what the sliders show. Never draw your own color bars in a `preview`.
+9. Make it feel built-in: sensible defaults, `min` / `max` on numbers, units in `suffix`, related settings in rows,
    tabs or groups, `visible` for options that only apply sometimes, a `preview` or `live: true` when it helps, icons
    on tabs and buttons. Several commands in one file are fine (put them in the same `menu`).
+
+## Color example (sliders and swatches)
+
+```js
+// @name Quick Tint
+vf.register({ id: 'tint', name: 'Quick Tint…', menu: 'Color', needsSelection: true, run() {
+  const ids = vf.selection();
+  if (!ids.length) { vf.toast('Select something first'); return; }
+  const used = vf.colors.list(ids).map((c) => c.color);
+  vf.ui.dialog({ title: 'Quick Tint', live: true, fields: [
+    { key: 'key', label: 'Preview color', type: 'swatches', pick: true, value: used[0], colors: used },
+    { key: 'shift', label: 'Shift', type: 'hsv', base: (v) => v.key },          // { h, s, v }, relative
+    { key: 'after', label: 'After', type: 'swatches', colors: (v) => used.map((c) => vf.colors.shift(c, v.shift)) },
+  ], run(v) { for (const id of ids) vf.colors.map(id, (c) => vf.colors.shift(c, v.shift)); } });
+} });
+```
 
 ## A complete example
 
