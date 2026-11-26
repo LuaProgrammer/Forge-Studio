@@ -83,7 +83,7 @@ import { evalMath, installSliderGlide, syncRangesSoon } from './mathfield';
 import { installDropdowns } from './components/dropdown';
 import { DropButton } from './components/dropbutton';
 import { selectSame, selectSamePanel } from './selectsame';
-import { NumberBox } from './components/numbox';
+import { NumberBox, installNumberInputs } from './components/numbox';
 import { openColorPopup } from './components/colorpopup';
 import { colorHost } from './components/painthost';
 import { noteCopied, setLiveStore } from './components/props';
@@ -178,6 +178,7 @@ export class App {
     const ed = this.editor;
     // Every <select> becomes a Dropdown; number boxes resolve `Name.prop` in the open document.
     installDropdowns();
+    installNumberInputs();
     setLiveStore(() => this.store);
     ed.options.nudge = PREFS.nudge;
     ed.options.marqueeCorners = PREFS.marqueeCorners !== false;

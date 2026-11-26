@@ -12,7 +12,7 @@ lines on how to use it. Don't explain these instructions back to them.
   when loaded and again each time the app starts.
 - The code runs in strict mode and gets **one global object, `vf`** (API version `vf.version === 1`). Use only `vf`
   and standard browser JavaScript (Math, Array, JSON, Promise, async/await, Blob). Don't touch `document`, `window`,
-  the DOM, `localStorage` or the network: build user interfaces with `vf.ui.dialog` only.
+  the DOM, `localStorage` or the network: build user interfaces with `vf.ui` (dialogs, panels, menus — below).
 - The file **registers commands** with `vf.register(...)`; each appears in the menu **Extensions › Custom** (inside a
   submenu if it has `menu`), and in the command palette (Ctrl+Shift+P), where users can give it a keyboard shortcut.
 - Start the file with a header comment: `// @name Your Extension Name`, then a line or two describing it.
@@ -103,20 +103,100 @@ History and app
   `'edit.duplicate'`; `vf.commands()` lists them all as `{ id, label }`. Built-in commands commit on their own.
 - `await vf.png(ids, scale = 1)` → a PNG `Blob` of those objects; `vf.download(blobOrText, 'file-name.png')` saves it
 
-Dialogs — the only way to ask the user for values
+## User interface: `vf.ui` (the app's own components)
+
+Extensions build their whole interface from **field lists**; VectorForge turns them into its own components (the same
+number boxes, sliders, color pickers, dropdowns and code editor as its panels), so they look native and behave like
+the rest of the app: drag a number to scrub it, wheel / arrow keys step it, math like `120/3` works. **Never build UI
+with the DOM.** Aim high: group settings into tabs and collapsible groups, put related inputs in rows, show a live
+preview, hide options that don't apply with `visible`, add helper buttons. A good extension feels like a built-in tool.
+
+### Windows
+- `vf.ui.dialog({ title, fields, run(v), live?, okLabel?, cancelLabel?, wide?, icon?, buttons?, onChange? })` — a
+  dialog with OK / Cancel. `run(values)` makes the changes; with `live: true` it is also called on every change as a
+  preview (reverted between runs), and OK commits it as one undo step — so **don't call `vf.commit` / `vf.revert`
+  inside `run`**. `buttons: [{ label, icon, run(values, ui) }]` adds buttons left of Cancel. Returns a form controller.
+- `vf.ui.panel({ title, fields, onChange(values, key, final, ui), onClose?, wide?, icon? })` — a tool window that
+  stays open (dockable like the app's panels). Each change calls `onChange`; whatever it changed on the canvas becomes
+  one undo step when `final` is true (the end of a drag, a click). Great for live tools ("Grid Generator", "Palette").
+- `await vf.ui.confirm(message, { title, okLabel, cancelLabel, danger })` → `true` / `false`
+- `await vf.ui.prompt(title, label, value)` → the text, or `null` when cancelled
+- `await vf.ui.alert(message, title)`
+- `await vf.ui.menu([{ id, label, icon, checked, disabled }, null /* separator */, …])` → picked `id` or `null`
+  (opens at the pointer)
+- `vf.ui.icons()` → the names of the app's icons, for any `icon` property (e.g. `'star'`, `'grid'`, `'roundrect'`)
+
+### The form controller (`ui`)
+Returned by `dialog` / `panel` and passed to `onChange`, `onClick` and buttons: `ui.values` (the live values object),
+`ui.get(key)`, `ui.set(key, value)` (updates the input too), `ui.setOptions(key, options)` (new choices for a
+select / segmented / radio / list), `ui.refresh()`, `ui.close()`.
+
+### Field types
+Every input field has `type`, `key` (where its value goes) and usually `label` and `value` (the starting value).
+Common options on any field: `title` (tooltip), `icon`, `width` (px), `visible: (v) => bool`, `enabled: (v) => bool`
+(asked again after each change), `onChange: (value, values, ui) => {}`.
+
+| type | value | extra options |
+|---|---|---|
+| `number` | number | `min`, `max`, `step`, `suffix` (`'px'`, `'%'`, `'°'`), `decimals` |
+| `slider` | number | `min`, `max`, `step`, `suffix` — a slider with a number box |
+| `angle` | degrees | a dial plus a number box (Ctrl snaps to 15°) |
+| `pair` | `[a, b]` | `labels: ['A', 'B']`, `linked` (a link button keeps them equal), `min`, `max`, `step`, `suffix` |
+| `point` | `{ x, y }` | like `pair` (labels X / Y) |
+| `size` | `{ w, h }` | like `pair` (labels W / H) |
+| `text` | string | `placeholder` |
+| `textarea` | string | `rows`, `placeholder` |
+| `code` | string | `language`: `'js'`, `'luau'`, `'python'`, `'json'`, `'css'`, `'html'`, `'svg'`, `'markdown'`; `height` — a code editor with line numbers and colors |
+| `select` | string | `options` — a dropdown |
+| `segmented` | string | `options` — a row of toggle buttons (use `{ value, label, icon }` options for icon buttons) |
+| `radio` | string | `options` — a vertical list with dots |
+| `list` | string[] | `options` — checkboxes, several can be picked |
+| `color` | `'#rrggbb'` | `alpha: true` makes the value `{ color, alpha }` and shows opacity |
+| `paint` | a paint object | the app's full color selector: solid, gradients, patterns (value like `style.fill`) |
+| `gradient` | a gradient paint | the gradient editor only |
+| `check` / `toggle` | boolean | a checkbox / a switch |
+| `font` | family name | the font picker (system fonts) |
+| `icon` | icon name | a picker of the app's icons |
+| `button` | — | `label`, `icon`, `style: 'primary' | 'danger'`, `onClick(values, ui)` (may be async) |
+| `preview` | — | `height`, `draw(ctx, values, width, height)` — a canvas redrawn after every change |
+| `progress` | 0…1 | a progress bar (set it with `ui.set`) |
+| `row` | — | `fields: [...]` side by side |
+| `group` | — | `label`, `icon`, `collapsed`, `fields: [...]` — a collapsible section |
+| `tabs` | — | `tabs: [{ label, icon, fields: [...] }]` |
+| `heading` / `note` | — | `text` — a section title / a line of help |
+| `separator` | — | a line |
+
+Options for `select`, `segmented`, `radio`, `list`: `['value', 'Label']` pairs, plain strings, or
+`{ value, label, icon, title }`.
+
 ```js
 vf.ui.dialog({
   title: 'Icon Grid',          // also the undo label
-  okLabel: 'Make',             // optional, default 'OK'
-  live: true,                  // re-run `run` on every change as a preview (it's reverted between runs)
+  okLabel: 'Make',
+  live: true,                  // re-run `run` on every change as a preview (reverted between runs)
+  wide: true,
   fields: [
-    { key: 'size',  label: 'Size',  type: 'number', value: 64, min: 1, max: 1024, step: 1, suffix: 'px' },
-    { key: 'name',  label: 'Name',  type: 'text',   value: 'Icon' },
-    { key: 'mode',  label: 'Mode',  type: 'select', value: 'gray', options: [['keep', 'Keep colors'], ['gray', 'Grayscale']] },
-    { key: 'color', label: 'Color', type: 'color',  value: '#ffffff' },
-    { key: 'round', label: 'Rounded corners', type: 'check', value: true },
+    { type: 'tabs', tabs: [
+      { label: 'Layout', icon: 'grid', fields: [
+        { type: 'row', fields: [
+          { key: 'cols', label: 'Columns', type: 'number', value: 4, min: 1, max: 32 },
+          { key: 'rows', label: 'Rows', type: 'number', value: 3, min: 1, max: 32 },
+        ] },
+        { key: 'size', label: 'Cell size', type: 'size', value: { w: 64, h: 64 }, linked: true, min: 1, suffix: 'px' },
+        { key: 'gap', label: 'Gap', type: 'slider', value: 8, min: 0, max: 64, suffix: 'px' },
+        { key: 'shape', label: 'Shape', type: 'segmented', value: 'rect',
+          options: [{ value: 'rect', label: 'Square', icon: 'rect' }, { value: 'ellipse', label: 'Circle', icon: 'ellipse' }] },
+        { key: 'radius', label: 'Corner radius', type: 'number', value: 8, min: 0, suffix: 'px', visible: (v) => v.shape === 'rect' },
+      ] },
+      { label: 'Style', icon: 'swatches', fields: [
+        { key: 'fill', label: 'Fill', type: 'paint', value: { type: 'solid', color: '#4c8dff', alpha: 1 } },
+        { key: 'outline', label: 'Outline', type: 'toggle', value: false },
+        { key: 'stroke', label: 'Outline color', type: 'color', value: '#ffffff', alpha: true, visible: (v) => v.outline },
+      ] },
+    ] },
+    { type: 'preview', height: 120, draw(ctx, v, w, h) { /* sketch the grid with ctx */ } },
   ],
-  run(v) {                     // v.size, v.name, v.mode, v.color, v.round
+  run(v) {                     // v.cols, v.rows, v.size.w, v.gap, v.shape, v.fill …
     // make the changes here; don't call vf.commit / vf.revert inside
   },
 });
@@ -133,6 +213,9 @@ vf.ui.dialog({
 5. One command = one undo step (`vf.commit` once at the end, or let `vf.ui.dialog` do it).
 6. Throwing an error is fine: the user sees its message and nothing is committed.
 7. Keep it to one file, no external libraries, and comment the non-obvious parts.
+8. Make it feel built-in: sensible defaults, `min` / `max` on numbers, units in `suffix`, related settings in rows,
+   tabs or groups, `visible` for options that only apply sometimes, a `preview` or `live: true` when it helps, icons
+   on tabs and buttons. Several commands in one file are fine (put them in the same `menu`).
 
 ## A complete example
 

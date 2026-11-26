@@ -24,12 +24,10 @@ import { encodePNG } from '../io/png-encode';
 import { download, pickFile, safeName } from '../io/download';
 import { modal } from './dialogs';
 import { contextMenu } from './ctxmenu';
-import { NumberBox } from './components/numbox';
-import { Dropdown } from './components/dropdown';
-import { ColorInput } from './components/colorinput';
-import { colorHost } from './components/painthost';
+import { CodeEditor, type CodeLang } from './components/codeeditor';
 import { h, svgIcon, toast } from './dom';
-import { ICONS } from './icons';
+import { ICONS, type IconName } from './icons';
+import { buildForm, type ExtField, type FormController } from './extui';
 import type { Keymap } from './keymap';
 import PROMPT from '../../docs/EXTENSIONS.md?raw';
 import OBJECT_WRAPPER from '../../docs/examples/object-wrapper.vfext.js?raw';
@@ -44,14 +42,7 @@ export const EXTENSION_PROMPT: string = PROMPT;
 export interface StoredExtension { id: string; name: string; code: string; enabled: boolean }
 /** A command an extension registered. */
 export interface ExtCommand { id: string; name: string; menu?: string; description?: string; needsSelection?: boolean; run: () => void | Promise<void>; ext: string }
-/** One field of `vf.ui.dialog`. */
-export interface ExtField {
-  key: string; label: string;
-  type: 'number' | 'text' | 'select' | 'color' | 'check';
-  value?: unknown; min?: number; max?: number; step?: number; suffix?: string;
-  options?: ([string, string] | string)[];
-  title?: string;
-}
+export type { ExtField } from './extui';
 
 const KEY = 'vf.extensions';
 export const EXT = { list: [] as StoredExtension[], commands: [] as ExtCommand[], errors: new Map<string, string>() };
@@ -196,10 +187,32 @@ function makeApi(ed: Editor, keys: Keymap, extId: string) {
     download: (data: Blob | string, name: string) => download(data, safeName(name)),
     ui: {
       /**
-       * A dialog of fields (the app's own inputs). `run(values)` is called on OK — and, with `live: true`, on every
-       * change for a preview (changes are reverted before each call and committed on OK as one undo step).
+       * A dialog of fields (the app's own inputs: see docs/EXTENSIONS.md for every field type). `run(values)` is called
+       * on OK — and, with `live: true`, on every change for a preview (changes are reverted before each call and
+       * committed on OK as one undo step). Returns the form's controller (get / set values, close).
        */
-      dialog: (o: { title: string; fields: ExtField[]; okLabel?: string; live?: boolean; run: (v: Record<string, unknown>) => void | Promise<void> }) => extDialog(ed, o),
+      dialog: (o: DialogSpec) => extDialog(ed, o),
+      /**
+       * A tool window (dockable like the app's panels) that stays open: every change calls `onChange(values, key)`,
+       * and what it changed on the canvas becomes one undo step when the change is done (the end of a drag).
+       */
+      panel: (o: PanelSpec) => extPanel(ed, o),
+      /** Ask yes / no. */
+      confirm: (message: string, o: { title?: string; okLabel?: string; cancelLabel?: string; danger?: boolean } = {}) => askConfirm(message, o),
+      /** Ask for a line of text (null when cancelled). */
+      prompt: (title: string, label = '', value = '') => askPrompt(ed, title, label, value),
+      /** Show a message with an OK button. */
+      alert: (message: string, title = 'Extension') => askConfirm(message, { title, okLabel: 'OK', cancelLabel: '' }).then(() => undefined),
+      /** A context menu at the pointer: resolves with the picked item's `id` (null when dismissed). */
+      menu: (items: ({ id: string; label: string; icon?: string; checked?: boolean; disabled?: boolean } | null)[]) => new Promise<string | null>((resolve) => {
+        let done = false;
+        const fin = (v: string | null) => { if (!done) { done = true; resolve(v); } };
+        contextMenu(lastPointer.x, lastPointer.y, items.map((x) => (x ? { label: x.label, icon: (x.icon && x.icon in ICONS ? x.icon : undefined) as IconName | undefined, check: x.checked, disabled: x.disabled, run: () => fin(x.id) } : null)));
+        setTimeout(() => { const off = () => { setTimeout(() => fin(null), 0); window.removeEventListener('pointerdown', off, true); }; window.addEventListener('pointerdown', off, true); }, 0);
+      }),
+      /** The names of the app's icons (for `icon` on fields, options, buttons and menu items). */
+      icons: () => Object.keys(ICONS),
+      toast: (msg: string) => toast(String(msg)),
     },
   };
   return vf;
@@ -213,43 +226,74 @@ async function runSafe(name: string, f: () => void | Promise<void>) {
   catch (e) { toast(`${name}: ${(e as Error).message ?? e}`, 'error'); console.error(e); }
 }
 
+interface DialogSpec {
+  title: string; fields: ExtField[]; okLabel?: string; cancelLabel?: string; live?: boolean; wide?: boolean; icon?: string;
+  /** Extra buttons left of Cancel: `run(values, ui)`. */
+  buttons?: { label: string; icon?: string; run: (v: Record<string, unknown>, ui: FormController) => void | Promise<void> }[];
+  /** Any change (after `live`'s preview). */
+  onChange?: (v: Record<string, unknown>, key: string, ui: FormController) => void;
+  run: (v: Record<string, unknown>) => void | Promise<void>;
+}
+interface PanelSpec {
+  title: string; fields: ExtField[]; icon?: string; wide?: boolean;
+  onChange?: (v: Record<string, unknown>, key: string, final: boolean, ui: FormController) => void | Promise<void>;
+  /** Called once when the window closes. */
+  onClose?: (v: Record<string, unknown>) => void;
+}
+
+/** Where the pointer last was (menus open there). */
+const lastPointer = { x: 200, y: 200 };
+if (typeof window !== 'undefined') window.addEventListener('pointerdown', (e) => { lastPointer.x = e.clientX; lastPointer.y = e.clientY; }, true);
+
 /** `vf.ui.dialog`: the fields as the app's components, OK / Cancel, optional live preview. */
-function extDialog(ed: Editor, o: { title: string; fields: ExtField[]; okLabel?: string; live?: boolean; run: (v: Record<string, unknown>) => void | Promise<void> }) {
+function extDialog(ed: Editor, o: DialogSpec): FormController {
   const s = ed.store, values: Record<string, unknown> = {};
   let kept = false;
   const preview = () => { if (!o.live) return; s.revert(); void runSafe(o.title, () => o.run({ ...values })); ed.requestRender(); };
-  const rows = o.fields.map((f) => {
-    values[f.key] = f.value ?? (f.type === 'number' ? 0 : f.type === 'check' ? false : f.type === 'color' ? '#ffffff' : f.type === 'select' ? (Array.isArray(f.options?.[0]) ? f.options![0][0] : f.options?.[0]) : '');
-    switch (f.type) {
-      case 'number':
-        return new NumberBox({ label: f.label, title: f.title ?? f.label, get: () => Number(values[f.key]), set: (v, fin) => { values[f.key] = v; if (fin || o.live) preview(); }, min: f.min, max: f.max, step: f.step ?? 1, suffix: f.suffix, prop: null }).el;
-      case 'select': {
-        const opts = (f.options ?? []).map((x) => (Array.isArray(x) ? { value: x[0], label: x[1] } : { value: x, label: x }));
-        const dd = new Dropdown({ options: opts, value: String(values[f.key]), title: f.title ?? f.label, onChange: (v) => { values[f.key] = v; preview(); } });
-        return h('div', { class: 'field wide' }, h('label', {}, f.label), dd.el);
-      }
-      case 'color': {
-        const ci = new ColorInput({ host: colorHost(f.label, () => ({ color: String(values[f.key]), alpha: 1 }), (c) => { values[f.key] = c; preview(); }, { ed }), noOpacity: true });
-        return h('div', { class: 'row' }, h('span', { class: 'ib-lab' }, f.label), ci.el);
-      }
-      case 'check': {
-        const i = h('input', { type: 'checkbox' }); i.checked = !!values[f.key];
-        i.onchange = () => { values[f.key] = i.checked; preview(); };
-        return h('label', { class: 'check', title: f.title ?? '' }, i, h('span', {}, f.label));
-      }
-      default: {
-        const i = h('input', { type: 'text', value: String(values[f.key] ?? ''), spellcheck: 'false' });
-        i.oninput = () => { values[f.key] = i.value; preview(); };
-        return h('div', { class: 'field wide' }, h('label', {}, f.label), i);
-      }
-    }
-  });
-  const body = h('div', { class: 'ib form' }, ...rows,
-    h('div', { class: 'row' }, h('span', { class: 'spacer' }),
-      h('button', { class: 'btn', onclick: () => close() }, 'Cancel'),
+  const form = buildForm(ed, o.fields ?? [], values, (key) => { preview(); try { o.onChange?.(values, key, form.ui); } catch (e) { console.error(e); } }, () => close());
+  const body = h('div', { class: `ib form xf-dialog${o.wide ? ' wide' : ''}` }, form.el,
+    h('div', { class: 'row xf-buttons' },
+      ...(o.buttons ?? []).map((b) => h('button', { class: 'btn', type: 'button', onclick: async () => { await runSafe(o.title, () => b.run(values, form.ui)); form.ui.refresh(); } }, b.icon && b.icon in ICONS ? svgIcon(ICONS[b.icon as IconName], 12) : null, b.label)),
+      h('span', { class: 'spacer' }),
+      o.cancelLabel === '' ? null : h('button', { class: 'btn', onclick: () => close() }, o.cancelLabel ?? 'Cancel'),
       h('button', { class: 'btn primary', onclick: async () => { s.revert(); await runSafe(o.title, () => o.run({ ...values })); kept = true; s.emit('change'); s.commit(o.title); ed.requestRender(); close(); } }, o.okLabel ?? 'OK')));
-  const close = modal(o.title, body, { onClose: () => { if (!kept) { s.revert(); ed.requestRender(); } }, preview: o.live ? { pause: () => { s.revert(); ed.requestRender(); }, resume: preview } : undefined });
+  const close = modal(o.title, body, { wide: o.wide, icon: (o.icon && o.icon in ICONS ? o.icon : undefined) as IconName | undefined, onClose: () => { if (!kept) { s.revert(); ed.requestRender(); } }, preview: o.live ? { pause: () => { s.revert(); ed.requestRender(); }, resume: preview } : undefined });
   preview();
+  return form.ui;
+}
+
+/** `vf.ui.panel`: a window that stays open; each finished change is one undo step. */
+function extPanel(ed: Editor, o: PanelSpec): FormController {
+  const s = ed.store, values: Record<string, unknown> = {};
+  const form = buildForm(ed, o.fields ?? [], values, (key, final) => {
+    void runSafe(o.title, async () => { await o.onChange?.(values, key, final, form.ui); if (final) s.commit(o.title); else s.emit('change'); ed.requestRender(); });
+  }, () => close());
+  const close = modal(o.title, h('div', { class: `ib form xf-panel${o.wide ? ' wide' : ''}` }, form.el), { wide: o.wide, multi: true, resizable: true, icon: (o.icon && o.icon in ICONS ? o.icon : undefined) as IconName | undefined, onClose: () => { s.commit(o.title); o.onClose?.(values); } });
+  return form.ui;
+}
+
+function askConfirm(message: string, o: { title?: string; okLabel?: string; cancelLabel?: string; danger?: boolean }): Promise<boolean> {
+  return new Promise((resolve) => {
+    let answer = false;
+    const body = h('div', { class: 'ib form' }, h('p', { class: 'xf-message' }, message),
+      h('div', { class: 'row' }, h('span', { class: 'spacer' }),
+        o.cancelLabel === '' ? null : h('button', { class: 'btn', onclick: () => close() }, o.cancelLabel ?? 'Cancel'),
+        h('button', { class: `btn ${o.danger ? 'danger' : 'primary'}`, onclick: () => { answer = true; close(); } }, o.okLabel ?? 'OK')));
+    const close = modal(o.title ?? 'Extension', body, { multi: true, onClose: () => resolve(answer) });
+  });
+}
+
+function askPrompt(ed: Editor, title: string, label: string, value: string): Promise<string | null> {
+  return new Promise((resolve) => {
+    let answer: string | null = null;
+    const values: Record<string, unknown> = { v: value };
+    const form = buildForm(ed, [{ type: 'text', key: 'v', label, value }], values, () => {}, () => close());
+    const ok = () => { answer = String(values.v ?? ''); close(); };
+    form.el.addEventListener('keydown', (e) => { if (e.key === 'Enter') ok(); });
+    const body = h('div', { class: 'ib form' }, form.el, h('div', { class: 'row' }, h('span', { class: 'spacer' }), h('button', { class: 'btn', onclick: () => close() }, 'Cancel'), h('button', { class: 'btn primary', onclick: ok }, 'OK')));
+    const close = modal(title, body, { multi: true, onClose: () => resolve(answer) });
+    setTimeout(() => form.el.querySelector('input')?.focus(), 30);
+  });
 }
 
 // ───────────── loading ─────────────
@@ -333,24 +377,18 @@ vf.register({
 });
 `;
 
-/** A code editor window (monospace, Tab inserts spaces). */
-function codeEditor(title: string, text: string, onSave: ((t: string) => void) | null) {
-  const ta = h('textarea', { class: 'ux-code', spellcheck: 'false', wrap: 'off' }) as HTMLTextAreaElement;
-  ta.value = text;
-  ta.readOnly = !onSave;
-  ta.addEventListener('keydown', (e) => {
-    e.stopPropagation();
-    if (e.key === 'Tab' && onSave) { e.preventDefault(); const a = ta.selectionStart; ta.setRangeText('  ', a, ta.selectionEnd, 'end'); }
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's' && onSave) { e.preventDefault(); onSave(ta.value); close(); }
-  });
-  const body = h('div', { class: 'ux-ed' }, ta,
+/** A code editor window: the shared CodeEditor (line numbers, colors, Format), Save with Ctrl+S. */
+function codeEditor(title: string, text: string, onSave: ((t: string) => void) | null, lang: CodeLang = 'js') {
+  const ed = new CodeEditor({ value: text, lang, readOnly: !onSave, toolbar: true, minHeight: 380, cls: 'ux-code', onSave: onSave ? (t) => { onSave(t); close(); } : undefined });
+  const body = h('div', { class: 'ux-ed' }, ed.el,
     h('div', { class: 'row' },
-      h('button', { class: 'btn', onclick: () => { void navigator.clipboard?.writeText(ta.value).then(() => toast('Copied')); } }, svgIcon(ICONS.copy, 12), 'Copy'),
+      h('button', { class: 'btn', onclick: () => { void navigator.clipboard?.writeText(ed.value).then(() => toast('Copied')); } }, svgIcon(ICONS.copy, 12), 'Copy'),
+      h('span', { class: 'hint' }, onSave ? 'Tab indents · Ctrl+/ comments · Ctrl+D duplicates · Alt+↑↓ moves lines · Ctrl+Shift+F formats' : ''),
       h('span', { class: 'spacer' }),
       h('button', { class: 'btn', onclick: () => close() }, onSave ? 'Cancel' : 'Close'),
-      onSave ? h('button', { class: 'btn primary', title: 'Save and reload the extension (Ctrl+S)', onclick: () => { onSave(ta.value); close(); } }, 'Save') : null));
+      onSave ? h('button', { class: 'btn primary', title: 'Save and reload the extension (Ctrl+S)', onclick: () => { onSave(ed.value); close(); } }, 'Save') : null));
   const close = modal(title, body, { wide: true, resizable: true });
-  setTimeout(() => ta.focus(), 0);
+  setTimeout(() => ed.focus(), 0);
 }
 
 export function extensionsManager(ed: Editor) {
@@ -384,7 +422,7 @@ export function extensionsManager(ed: Editor) {
       } }, 'Add example'),
       h('button', { class: 'btn', title: 'Paste an extension’s code from the clipboard', onclick: async () => { const t = await navigator.clipboard?.readText().catch(() => ''); if (t?.includes('vf.register')) { addExtension(t); draw(); } else toast('The clipboard has no extension code (it should call vf.register)'); } }, 'Paste'),
       h('span', { class: 'spacer' }),
-      h('button', { class: 'btn', title: 'See the build instructions for AI assistants', onclick: () => codeEditor('Extension build instructions (for AI assistants)', EXTENSION_PROMPT, null) }, 'View AI prompt'),
+      h('button', { class: 'btn', title: 'See the build instructions for AI assistants', onclick: () => codeEditor('Extension build instructions (for AI assistants)', EXTENSION_PROMPT, null, 'markdown') }, 'View AI prompt'),
       h('button', { class: 'btn primary', title: 'Copy the build instructions, then paste them into Gemini, ChatGPT, Claude… with what you want the extension to do', onclick: () => { void navigator.clipboard?.writeText(EXTENSION_PROMPT).then(() => toast('AI prompt copied — paste it into your assistant, then describe the extension you want')); } }, svgIcon(ICONS.copy, 12), 'Copy AI prompt')));
   modal('Manage Extensions', body, { wide: true });
 }

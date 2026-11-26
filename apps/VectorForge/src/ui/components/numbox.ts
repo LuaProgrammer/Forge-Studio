@@ -319,3 +319,20 @@ export function enhanceNumberInput(input: HTMLInputElement, cfg?: Partial<Enhanc
 }
 
 setNumberEnhancer((input) => enhanceNumberInput(input));
+
+/**
+ * Every <input type=number> that shows up anywhere (made by an extension, a pasted page, code that didn't use `h()`)
+ * gets the number box behavior too: drag to scrub, wheel and ↑/↓ to step, math. The browser's own spinner number
+ * fields ignore all of that, which is why such boxes felt dead.
+ */
+export function installNumberInputs() {
+  const fix = (i: HTMLInputElement) => { if (i.type === 'number' && !i.dataset.vfNum) { i.dataset.vfNum = '1'; enhanceNumberInput(i); } };
+  const run = (root: ParentNode) => root.querySelectorAll?.('input[type="number"]').forEach((x) => fix(x as HTMLInputElement));
+  run(document);
+  new MutationObserver((muts) => {
+    for (const m of muts) for (const n of Array.from(m.addedNodes)) {
+      if (n instanceof HTMLInputElement) fix(n);
+      else if (n instanceof HTMLElement && n.firstElementChild) run(n);
+    }
+  }).observe(document.body, { childList: true, subtree: true });
+}

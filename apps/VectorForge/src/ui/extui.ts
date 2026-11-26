@@ -1,0 +1,311 @@
+// The extension UI kit: every input component of the app, laid out from a plain list of fields, for `vf.ui.dialog`,
+// `vf.ui.panel` and friends (see docs/EXTENSIONS.md). Extensions never touch the DOM: they describe fields, and this
+// builds them from the same modular components the app's own panels use (NumberBox, Slider, PairBox, Dropdown,
+// ColorInput and the color selector, the font picker, CodeEditor…), so they look and behave like the rest of the app —
+// drag to scrub, wheel and arrow keys, math in number boxes, live previews.
+import type { Editor } from '../core/editor';
+import type { Paint } from '../core/model/types';
+import { h, svgIcon } from './dom';
+import { ICONS, type IconName } from './icons';
+import { NumberBox } from './components/numbox';
+import { Slider } from './components/slider';
+import { PairBox } from './components/pairbox';
+import { Dropdown } from './components/dropdown';
+import { ColorInput } from './components/colorinput';
+import { colorHost, type PaintHost } from './components/painthost';
+import { DropButton } from './components/dropbutton';
+import { CodeEditor, type CodeLang } from './components/codeeditor';
+import { fontField } from './fontpicker';
+import { glideDrag } from './mathfield';
+
+export type ExtFieldType =
+  | 'number' | 'slider' | 'angle' | 'pair' | 'point' | 'size'
+  | 'text' | 'textarea' | 'code'
+  | 'select' | 'segmented' | 'radio' | 'list'
+  | 'color' | 'paint' | 'gradient'
+  | 'check' | 'toggle' | 'font' | 'icon'
+  | 'button' | 'preview' | 'progress'
+  | 'row' | 'group' | 'tabs' | 'heading' | 'note' | 'separator';
+
+type Values = Record<string, unknown>;
+type Option = [string, string] | string | { value: string; label?: string; icon?: string; title?: string };
+
+/** One field of a form (the dialog's or a panel's). Only `type` is always needed; inputs need `key`. */
+export interface ExtField {
+  type: ExtFieldType;
+  key?: string;
+  label?: string;
+  value?: unknown;
+  title?: string;
+  /** Numbers: ends, step, unit. */
+  min?: number; max?: number; step?: number; suffix?: string; decimals?: number;
+  /** select / segmented / radio / list choices: `[value, label]`, a plain string, or `{ value, label, icon }`. */
+  options?: Option[];
+  /** pair / point / size: the two labels (default X / Y or W / H) and whether they start linked. */
+  labels?: [string, string]; linked?: boolean;
+  /** color: keep the opacity too (the value is then `{ color, alpha }`). */
+  alpha?: boolean;
+  /** text / textarea / code. */
+  placeholder?: string; rows?: number; language?: CodeLang;
+  /** An icon (from vf.ui.icons()) beside the label, or on a button. */
+  icon?: string;
+  /** row / group / tabs: what's inside. */
+  fields?: ExtField[];
+  tabs?: { label: string; icon?: string; fields: ExtField[] }[];
+  /** group: starts folded. */
+  collapsed?: boolean;
+  /** heading / note: the text. */
+  text?: string;
+  /** button: run on click; style 'primary' for the main one. */
+  onClick?: (values: Values, ui: FormController) => void | Promise<void>;
+  style?: 'primary' | 'default' | 'danger';
+  /** preview: draw on a canvas (CSS px, already scaled for the screen) every time a value changes. */
+  draw?: (ctx: CanvasRenderingContext2D, values: Values, width: number, height: number) => void;
+  height?: number;
+  /** Width in px (inputs in a row share the space otherwise). */
+  width?: number;
+  /** Show / enable it only when this says so (asked again after every change). */
+  visible?: (values: Values) => boolean;
+  enabled?: (values: Values) => boolean;
+  /** Called when this field changes (after the values are updated). */
+  onChange?: (value: unknown, values: Values, ui: FormController) => void;
+}
+
+/** What an extension gets back from a form: read and write the values, refresh, close. */
+export interface FormController {
+  readonly values: Values;
+  get(key: string): unknown;
+  /** Set a value (and update its input). */
+  set(key: string, value: unknown): void;
+  /** Change a select / segmented / radio / list field's choices. */
+  setOptions(key: string, options: Option[]): void;
+  /** Re-check visible / enabled and redraw previews. */
+  refresh(): void;
+  close(): void;
+}
+
+const iconOf = (n?: string) => (n && n in ICONS ? svgIcon(ICONS[n as IconName], 13) : null);
+const optList = (o: Option[] = []) => o.map((x) => (Array.isArray(x) ? { value: x[0], label: x[1] } : typeof x === 'string' ? { value: x, label: x } : { value: x.value, label: x.label ?? x.value, icon: x.icon, title: x.title }));
+
+/** The starting value of a field. */
+export function defaultValue(f: ExtField): unknown {
+  if (f.value !== undefined) return JSON.parse(JSON.stringify(f.value));
+  switch (f.type) {
+    case 'number': case 'slider': case 'angle': return f.min !== undefined && f.min > 0 ? f.min : 0;
+    case 'pair': return [0, 0];
+    case 'point': return { x: 0, y: 0 };
+    case 'size': return { w: 100, h: 100 };
+    case 'check': case 'toggle': return false;
+    case 'color': return f.alpha ? { color: '#ffffff', alpha: 1 } : '#ffffff';
+    case 'paint': case 'gradient': return f.type === 'gradient'
+      ? { type: 'linear', x1: 0, y1: 0, x2: 100, y2: 0, stops: [{ offset: 0, color: '#ffffff', alpha: 1 }, { offset: 1, color: '#000000', alpha: 1 }] }
+      : { type: 'solid', color: '#ffffff', alpha: 1 };
+    case 'select': case 'segmented': case 'radio': return optList(f.options)[0]?.value ?? '';
+    case 'list': return [];
+    case 'font': return 'Inter';
+    case 'icon': return 'star';
+    case 'progress': return 0;
+    default: return '';
+  }
+}
+
+interface Built { el: HTMLElement; sync?: () => void; f: ExtField }
+
+/**
+ * Lay out `fields`, reading and writing `values`. `changed(key, final)` runs after every change (final: the change is
+ * done, e.g. the end of a drag) — dialogs preview there, panels commit.
+ */
+export function buildForm(ed: Editor, fields: ExtField[], values: Values, changed: (key: string, final: boolean) => void, close: () => void): { el: HTMLElement; ui: FormController } {
+  const built: Built[] = [];
+  const opts = new Map<string, Option[]>();
+  const rebuilders = new Map<string, () => void>();
+  const ui: FormController = {
+    values,
+    get: (k) => values[k],
+    set: (k, v) => { values[k] = v; refresh(); },
+    setOptions: (k, o) => { opts.set(k, o); rebuilders.get(k)?.(); refresh(); },
+    refresh: () => refresh(),
+    close,
+  };
+  const put = (f: ExtField, v: unknown, final = true) => {
+    if (!f.key) return;
+    values[f.key] = v;
+    try { f.onChange?.(v, values, ui); } catch (e) { console.error(e); }
+    changed(f.key, final);
+    refresh();
+  };
+  const refresh = () => {
+    for (const b of built) {
+      try { b.el.hidden = b.f.visible ? !b.f.visible(values) : false; } catch { /* a broken test keeps it shown */ }
+      try { const off = b.f.enabled ? !b.f.enabled(values) : false; b.el.classList.toggle('xf-off', off); b.el.toggleAttribute('inert', off); } catch { /* ignore */ }
+      b.sync?.();
+    }
+  };
+  const labeled = (f: ExtField, input: HTMLElement, wide = true) =>
+    h('div', { class: `xf-field${wide ? ' wide' : ''}`, title: f.title ?? '' }, f.label ? h('label', { class: 'xf-label' }, iconOf(f.icon), f.label) : null, input);
+
+  const one = (f: ExtField): HTMLElement => {
+    const k = f.key ?? '';
+    if (f.key && !(f.key in values)) values[f.key] = defaultValue(f);
+    const num = () => Number(values[k]) || 0;
+    let el: HTMLElement, sync: (() => void) | undefined;
+    switch (f.type) {
+      case 'number': {
+        const nb = new NumberBox({ label: f.label, icon: f.icon as IconName | undefined, title: f.title ?? f.label, get: num, set: (v, fin) => put(f, v, fin), min: f.min, max: f.max, step: f.step ?? 1, suffix: f.suffix, decimals: f.decimals, prop: null, width: f.width });
+        el = nb.el; sync = () => nb.sync(); break;
+      }
+      case 'slider': {
+        const sl = new Slider({ label: f.label ?? '', title: f.title, get: num, set: (v, fin) => put(f, v, fin), min: f.min ?? 0, max: f.max ?? 100, step: f.step ?? 1, suffix: f.suffix, decimals: f.decimals, def: f.value as number | undefined, prop: null });
+        el = sl.el; sync = () => sl.sync(); break;
+      }
+      case 'angle': {
+        // A dial and a number box: drag around the dial (Ctrl: 15° steps), or scrub / type the number.
+        const dial = h('div', { class: 'xf-dial', title: 'Drag around to turn (Ctrl: 15° steps)' }, h('i', { class: 'xf-dial-hand' }));
+        const hand = dial.firstElementChild as HTMLElement;
+        const nb = new NumberBox({ title: f.title ?? f.label, get: num, set: (v, fin) => put(f, v, fin), min: f.min, max: f.max, step: f.step ?? 1, suffix: '°', decimals: f.decimals ?? 1, prop: null, width: 72 });
+        dial.addEventListener('pointerdown', (e) => {
+          const r = dial.getBoundingClientRect(), c = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+          const at = (x: number, y: number, snap: boolean) => { let a = (Math.atan2(y - c.y, x - c.x) * 180) / Math.PI; if (snap) a = Math.round(a / 15) * 15; return Math.round(((a % 360) + 360) % 360 * 10) / 10; };
+          let px = e.clientX, py = e.clientY;
+          put(f, at(px, py, e.ctrlKey), false);
+          glideDrag(dial, e, (dx, ev) => { px = ev.clientX; py = ev.clientY; void dx; put(f, at(px, py, ev.ctrlKey), false); }, () => put(f, num(), true));
+        });
+        sync = () => { nb.sync(); hand.style.transform = `rotate(${num()}deg)`; };
+        el = labeled(f, h('div', { class: 'xf-angle' }, dial, nb.el)); break;
+      }
+      case 'pair': case 'point': case 'size': {
+        const [ka, kb] = f.type === 'size' ? ['w', 'h'] : ['x', 'y'];
+        const labs = f.labels ?? (f.type === 'size' ? ['W', 'H'] : ['X', 'Y']);
+        const read = (): [number, number] => { const v = values[k] as unknown; return Array.isArray(v) ? [Number(v[0]) || 0, Number(v[1]) || 0] : v && typeof v === 'object' ? [Number((v as Record<string, number>)[ka]) || 0, Number((v as Record<string, number>)[kb]) || 0] : [0, 0]; };
+        const write = (a: number, b: number) => (f.type === 'pair' ? [a, b] : { [ka]: a, [kb]: b });
+        let link = !!f.linked;
+        const pb = new PairBox({ labels: labs, get: [() => read()[0], () => read()[1]], set: (a, b, fin) => put(f, write(a, b), fin), linked: () => link, setLinked: (v) => { link = v; }, min: f.min, max: f.max, step: f.step, suffix: f.suffix, decimals: f.decimals, title: f.title ?? f.label });
+        el = labeled(f, pb.el); sync = () => pb.sync(); break;
+      }
+      case 'text': {
+        const i = h('input', { type: 'text', value: String(values[k] ?? ''), placeholder: f.placeholder ?? '', spellcheck: 'false' }) as HTMLInputElement;
+        i.oninput = () => put(f, i.value, false); i.onchange = () => put(f, i.value, true);
+        i.addEventListener('keydown', (e) => e.stopPropagation());
+        el = labeled(f, i); sync = () => { if (document.activeElement !== i) i.value = String(values[k] ?? ''); }; break;
+      }
+      case 'textarea': {
+        const t = h('textarea', { class: 'xf-textarea', rows: String(f.rows ?? 4), placeholder: f.placeholder ?? '', spellcheck: 'false' }) as HTMLTextAreaElement;
+        t.value = String(values[k] ?? '');
+        t.oninput = () => put(f, t.value, false); t.onchange = () => put(f, t.value, true);
+        t.addEventListener('keydown', (e) => e.stopPropagation());
+        el = labeled(f, t); sync = () => { if (document.activeElement !== t) t.value = String(values[k] ?? ''); }; break;
+      }
+      case 'code': {
+        const ce = new CodeEditor({ value: String(values[k] ?? ''), lang: f.language ?? 'js', placeholder: f.placeholder, minHeight: f.height ?? (f.rows ? f.rows * 18 + 16 : 160), onChange: (t) => put(f, t, false), toolbar: true });
+        ce.textarea.addEventListener('change', () => put(f, ce.value, true));
+        el = labeled(f, ce.el); sync = () => { if (document.activeElement !== ce.textarea && ce.value !== String(values[k] ?? '')) ce.value = String(values[k] ?? ''); }; break;
+      }
+      case 'select': {
+        const dd = new Dropdown({ options: optList(opts.get(k) ?? f.options).map((o) => ({ value: o.value, label: o.label, icon: o.icon as IconName | undefined })), value: String(values[k]), title: f.title ?? f.label, width: f.width, onChange: (v) => put(f, v) });
+        rebuilders.set(k, () => dd.setOptions(optList(opts.get(k) ?? f.options).map((o) => ({ value: o.value, label: o.label, icon: o.icon as IconName | undefined }))));
+        el = labeled(f, dd.el); sync = () => { if (dd.value !== String(values[k])) dd.value = String(values[k]); }; break;
+      }
+      case 'segmented': case 'radio': {
+        const box = h('div', { class: f.type === 'segmented' ? 'seg xf-seg' : 'xf-radio' });
+        const draw = () => box.replaceChildren(...optList(opts.get(k) ?? f.options).map((o) => {
+          const b = h('button', { class: `${f.type === 'segmented' ? (o.icon && o.label === o.value ? 'icon-btn small' : 'btn small') : 'xf-radio-item'}`, title: o.title ?? o.label, type: 'button' },
+            f.type === 'radio' ? h('i', { class: 'xf-dot' }) : null, iconOf(o.icon), f.type === 'segmented' && o.icon && o.label === o.value ? null : h('span', {}, o.label));
+          b.dataset.v = o.value; b.onclick = () => put(f, o.value);
+          return b;
+        }));
+        draw(); rebuilders.set(k, draw);
+        el = labeled(f, box); sync = () => box.querySelectorAll<HTMLElement>('button').forEach((b) => b.classList.toggle('active', b.dataset.v === String(values[k]))); break;
+      }
+      case 'list': {
+        // Several choices (checkboxes); the value is the array of picked values.
+        const box = h('div', { class: 'xf-list' });
+        const draw = () => box.replaceChildren(...optList(opts.get(k) ?? f.options).map((o) => {
+          const i = h('input', { type: 'checkbox' }) as HTMLInputElement; i.dataset.v = o.value;
+          i.onchange = () => { const cur = new Set((values[k] as string[]) ?? []); if (i.checked) cur.add(o.value); else cur.delete(o.value); put(f, [...cur]); };
+          return h('label', { class: 'check', title: o.title ?? '' }, i, iconOf(o.icon), h('span', {}, o.label));
+        }));
+        draw(); rebuilders.set(k, draw);
+        el = labeled(f, box); sync = () => box.querySelectorAll<HTMLInputElement>('input').forEach((i) => { i.checked = ((values[k] as string[]) ?? []).includes(i.dataset.v!); }); break;
+      }
+      case 'color': {
+        const read = () => { const v = values[k] as string | { color: string; alpha: number }; return typeof v === 'string' ? { color: v, alpha: 1 } : { color: v?.color ?? '#ffffff', alpha: v?.alpha ?? 1 }; };
+        const ci = new ColorInput({ host: colorHost(f.label ?? 'Color', read, (c, a, fin) => put(f, f.alpha ? { color: c, alpha: a } : c, fin), { ed }), noOpacity: !f.alpha });
+        el = labeled(f, ci.el); sync = () => ci.sync(); break;
+      }
+      case 'paint': case 'gradient': {
+        // Any paint (or a gradient): the app's full color selector (Color, Gradient, Pattern, Image).
+        const host: PaintHost = { label: f.label ?? 'Paint', ed, modes: f.type === 'gradient' ? ['gradient'] : ['color', 'gradient', 'pattern', 'image'], allowNone: f.type === 'paint',
+          get: () => (values[k] as Paint) ?? { type: 'none' }, set: (p, fin) => put(f, JSON.parse(JSON.stringify(p)), fin), bounds: () => ({ x: 0, y: 0, w: 100, h: 100 }) };
+        const ci = new ColorInput({ host });
+        el = labeled(f, ci.el); sync = () => ci.sync(); break;
+      }
+      case 'check': case 'toggle': {
+        const i = h('input', { type: 'checkbox', class: f.type === 'toggle' ? 'xf-switch' : '' }) as HTMLInputElement;
+        i.onchange = () => put(f, i.checked);
+        el = h('label', { class: `check xf${f.type === 'toggle' ? ' xf-toggle' : ''}`, title: f.title ?? '' }, i, iconOf(f.icon), h('span', {}, f.label ?? ''));
+        sync = () => { i.checked = !!values[k]; }; break;
+      }
+      case 'font': {
+        const ff = fontField(() => String(values[k] ?? ''), (v) => put(f, v), { title: f.title ?? f.label, width: f.width });
+        el = labeled(f, ff.el); sync = () => ff.sync(); break;
+      }
+      case 'icon': {
+        const names = Object.keys(ICONS) as IconName[];
+        const db = new DropButton({ items: () => names.map((n) => ({ value: n, label: n, icon: n })), value: () => String(values[k]), pick: (v) => put(f, v), label: () => String(values[k]),
+          icon: () => h('span', { class: 'xf-ic' }, svgIcon(ICONS[(values[k] as IconName) in ICONS ? (values[k] as IconName) : 'star'], 14)), title: f.title ?? 'Pick an icon', minWidth: 200 });
+        el = labeled(f, db.el); sync = () => db.sync(); break;
+      }
+      case 'button': {
+        const b = h('button', { class: `btn xf-btn${f.style === 'primary' ? ' primary' : f.style === 'danger' ? ' danger' : ''}`, title: f.title ?? '', type: 'button' }, iconOf(f.icon), f.label ?? 'Button');
+        b.onclick = async () => { try { await f.onClick?.(values, ui); } catch (e) { console.error(e); } refresh(); };
+        el = b; break;
+      }
+      case 'preview': {
+        const cv = h('canvas', { class: 'xf-preview' }) as HTMLCanvasElement;
+        cv.style.height = `${f.height ?? 160}px`;
+        const draw = () => {
+          const r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1, w = Math.max(1, r.width || cv.clientWidth || 300), hh = f.height ?? 160;
+          cv.width = Math.round(w * dpr); cv.height = Math.round(hh * dpr);
+          const g = cv.getContext('2d'); if (!g) return;
+          g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, hh);
+          try { f.draw?.(g, values, w, hh); } catch (e) { console.error(e); }
+        };
+        requestAnimationFrame(draw);
+        el = labeled(f, cv); sync = draw; break;
+      }
+      case 'progress': {
+        const bar = h('div', { class: 'xf-progress' }, h('i'));
+        el = labeled(f, bar); sync = () => { (bar.firstElementChild as HTMLElement).style.width = `${Math.max(0, Math.min(1, num())) * 100}%`; }; break;
+      }
+      case 'row': {
+        el = h('div', { class: 'row xf-row' }, ...(f.fields ?? []).map(one)); break;
+      }
+      case 'group': {
+        const body = h('div', { class: 'xf-group-body' }, ...(f.fields ?? []).map(one));
+        const head = h('button', { class: 'xf-group-head', type: 'button' }, svgIcon(ICONS.chevronDown, 11), iconOf(f.icon), h('span', {}, f.label ?? ''));
+        const g = h('div', { class: `xf-group${f.collapsed ? ' folded' : ''}` }, head, body);
+        head.onclick = () => g.classList.toggle('folded');
+        el = g; break;
+      }
+      case 'tabs': {
+        const tabs = f.tabs ?? [];
+        const bodies = tabs.map((t) => h('div', { class: 'xf-tab-body' }, ...t.fields.map(one)));
+        const heads = tabs.map((t, i) => h('button', { class: 'xf-tab', type: 'button', onclick: () => pick(i) }, iconOf(t.icon), t.label));
+        const pick = (i: number) => { heads.forEach((x, j) => x.classList.toggle('active', i === j)); bodies.forEach((x, j) => { x.hidden = i !== j; }); };
+        pick(0);
+        el = h('div', { class: 'xf-tabs' }, h('div', { class: 'xf-tab-row' }, ...heads), ...bodies); break;
+      }
+      case 'heading': el = h('div', { class: 'plabel xf-heading' }, iconOf(f.icon), f.text ?? f.label ?? ''); break;
+      case 'note': el = h('p', { class: 'hint xf-note' }, f.text ?? f.label ?? ''); break;
+      case 'separator': el = h('hr', { class: 'xf-sep' }); break;
+      default: el = h('div', { class: 'hint' }, `Unknown field type "${(f as ExtField).type}"`);
+    }
+    if (f.width && f.type !== 'number') el.style.width = `${f.width}px`;
+    built.push({ el, sync, f });
+    return el;
+  };
+
+  const el = h('div', { class: 'xf-form' }, ...fields.map(one));
+  refresh();
+  return { el, ui };
+}

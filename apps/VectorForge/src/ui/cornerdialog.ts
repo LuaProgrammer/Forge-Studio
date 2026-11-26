@@ -1,5 +1,6 @@
 // Custom Corners window: paste (or open) an SVG of one corner tile, see it on a 9-sliced box, save it by name.
 // Saved corners are listed in every corner style menu; a document keeps a copy of the ones it uses.
+import { CodeEditor } from './components/codeeditor';
 import { h, svgIcon, toast } from './dom';
 import { ICONS, type IconName } from './icons';
 import { modal } from './dialogs';
@@ -59,7 +60,10 @@ function preview(cv: HTMLCanvasElement, pts: [number, number][] | null) {
 /** Open the window; `apply` gets the saved style when the person chooses Save and apply. */
 export function customCornerDialog(apply?: (cs: CornerStyle) => void) {
   let text = '', rot = 0, mirror = false, pts: [number, number][] | null = null;
-  const area = h('textarea', { class: 'cc-svg', spellcheck: false, placeholder: '<svg viewBox="0 0 100 100">…</svg>\n\nOne corner tile, outer corner at the top left: a filled corner piece, or one open line from the top edge to the left edge.' }) as HTMLTextAreaElement;
+  // The shared code editor (SVG colors, line numbers); `area` is its text box.
+  const code = new CodeEditor({ lang: 'svg', cls: 'cc-svg', minHeight: 200, placeholder: '<svg viewBox="0 0 100 100">…</svg>\n\nOne corner tile, outer corner at the top left: a filled corner piece, or one open line from the top edge to the left edge.' });
+  const area = code.textarea;
+  const setText = (t: string) => { code.value = t; };
   const name = h('input', { class: 'cc-name', value: `Corner ${(PREFS.customCorners?.length ?? 0) + 1}`, placeholder: 'Name' }) as HTMLInputElement;
   const cv = h('canvas', { class: 'cc-prev' }) as HTMLCanvasElement;
   const status = h('div', { class: 'hint cc-status' });
@@ -69,13 +73,12 @@ export function customCornerDialog(apply?: (cs: CornerStyle) => void) {
     preview(cv, pts);
   };
   area.addEventListener('input', () => { text = area.value; update(); });
-  area.addEventListener('keydown', (e) => e.stopPropagation());
   name.addEventListener('keydown', (e) => e.stopPropagation());
   const tb = (icon: IconName, title: string, fn: () => void) => h('button', { class: 'icon-btn', title, onclick: fn }, svgIcon(ICONS[icon]));
-  const paste = async () => { try { area.value = text = await navigator.clipboard.readText(); update(); } catch { toast('Paste with Ctrl+V into the box'); area.focus(); } };
+  const paste = async () => { try { setText(text = await navigator.clipboard.readText()); update(); } catch { toast('Paste with Ctrl+V into the box'); area.focus(); } };
   const openFile = () => {
     const inp = h('input', { type: 'file', accept: '.svg,image/svg+xml' }) as HTMLInputElement;
-    inp.onchange = async () => { const f = inp.files?.[0]; if (f) { area.value = text = await f.text(); if (name.value.startsWith('Corner ')) name.value = f.name.replace(/\.svg$/i, ''); update(); } };
+    inp.onchange = async () => { const f = inp.files?.[0]; if (f) { setText(text = await f.text()); if (name.value.startsWith('Corner ')) name.value = f.name.replace(/\.svg$/i, ''); update(); } };
     inp.click();
   };
   const list = h('div', { class: 'cc-list' });
@@ -98,7 +101,7 @@ export function customCornerDialog(apply?: (cs: CornerStyle) => void) {
     h('div', { class: 'cc-left' },
       h('div', { class: 'cc-bar' }, tb('paste', 'Paste from the clipboard', paste), tb('folder', 'Open an SVG file…', openFile), h('span', { class: 'spacer' }),
         tb('rotateT', 'Turn the tile 90°', () => { rot = (rot + 1) % 4; update(); }), tb('flipH', 'Mirror across the diagonal', () => { mirror = !mirror; update(); })),
-      area, status),
+      code.el, status),
     h('div', { class: 'cc-right' }, cv, h('div', { class: 'cc-row' }, name),
       h('div', { class: 'cc-row' }, h('button', { class: 'btn', onclick: () => save(false) }, 'Save'), apply ? h('button', { class: 'btn primary', onclick: () => save(true) }, 'Save and apply') : null),
       h('div', { class: 'cc-head' }, 'Saved corners'), list));
