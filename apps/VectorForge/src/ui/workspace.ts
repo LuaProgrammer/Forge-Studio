@@ -226,9 +226,10 @@ export class PanelHost {
    * docked, grouped or folded like any panel. Closing it (its ×, or the code) runs `onClose` once; it isn't kept in
    * saved workspaces.
    */
-  addWindow(def: PanelDef, onClose: () => void, size?: { w: number; h: number }) {
+  addWindow(def: PanelDef, onClose: () => void, size?: { w: number; h: number }, o: { dock?: boolean } = {}) {
     this.panels.set(def.id, def);
     this.transient.set(def.id, onClose);
+    if (o.dock === false) this.noDock.add(def.id);
     const L = this.layout, n = this.transient.size - 1;
     // A window opens at the size it was last resized to (its ≡ menu › Remember size, on by default), else its own.
     const key = def.key ?? def.title;
@@ -246,6 +247,7 @@ export class PanelHost {
   removeWindow(id: string) {
     if (!this.transient.has(id)) return;
     this.transient.delete(id);
+    this.noDock.delete(id);
     this.winInfo.delete(id);
     this.detach(id);
     this.panels.get(id)?.el.remove();
@@ -253,6 +255,9 @@ export class PanelHost {
     this.commit();
   }
   isWindow(id: string) { return this.transient.has(id); }
+  /** Windows that only float (New Document, questions): moved and resized, never docked, grouped or pinned. */
+  private noDock = new Set<string>();
+  canDock(id: string) { return !this.noDock.has(id); }
   /** Each open window's remembered-size name and its own default size. */
   private winInfo = new Map<string, { key: string; def: { w: number; h: number } }>();
   /** A floating window was resized: keep its size (when its Remember size is on). */
@@ -442,7 +447,12 @@ export class PanelHost {
       if (!f.collapsed) body.append(this.panels.get(f.active)!.el);
       const tabs = this.tabStrip(f.tabs, f.active, { float: f });
       const head = h('header', { class: 'fp-head' }, tabs, this.headBtns(f.active, () => { this.closeAll([...f.tabs]); }));
-      const box = h('div', { class: `float-panel${f.collapsed ? ' collapsed' : ''}`, style: { left: `${f.x}px`, top: `${f.y}px`, width: `${f.w}px`, height: f.collapsed ? 'auto' : `${f.h}px` } }, head, body);
+      const solo = f.tabs.some((id) => !this.canDock(id));
+      const box = h('div', { class: `float-panel${f.collapsed ? ' collapsed' : ''}${solo ? ' solo' : ''}`, style: { left: `${f.x}px`, top: `${f.y}px`, width: `${f.w}px`, height: f.collapsed ? 'auto' : `${f.h}px` } }, head, body);
+      if (solo) {
+        delete (tabs as HTMLElement & { _spot?: Spot })._spot;
+        tabs.querySelectorAll<HTMLElement>('.dock-tab').forEach((t) => { t.onpointerdown = (e) => { if (e.button === 0) this.moveFloat(e, f, box); }; t.oncontextmenu = (e) => { e.preventDefault(); this.panelMenu(e.clientX, e.clientY, f.active); }; });
+      }
       this.floatEls.set(f, box);
       box.onpointerdown = () => { if (L.floats[L.floats.length - 1] !== f) { L.floats = [...L.floats.filter((x) => x !== f), f]; box.parentElement?.append(box); } };
       head.ondblclick = (e) => { if (!(e.target as HTMLElement).closest('button')) { f.collapsed = !f.collapsed; this.commit(); } };
@@ -638,6 +648,10 @@ export class PanelHost {
 
   private tabStrip(tabs: string[], active: string, ctx: { group?: Group; float?: Floating; pop?: boolean }) {
     const strip = h('div', { class: 'dock-tabs' });
+    // Too many tabs for the width: the strip scrolls sideways (wheel, or dragging a panel near its ends), and the
+    // active tab is kept in view.
+    strip.addEventListener('wheel', (e) => { if (strip.scrollWidth <= strip.clientWidth) return; e.preventDefault(); strip.scrollLeft += (e.deltaY || e.deltaX); }, { passive: false });
+    requestAnimationFrame(() => { if (strip.scrollWidth > strip.clientWidth) strip.querySelector<HTMLElement>('.dock-tab.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); });
     if (ctx.group) (strip as HTMLElement & { _spot?: Spot })._spot = { kind: 'group', g: ctx.group };
     if (ctx.float) (strip as HTMLElement & { _spot?: Spot })._spot = { kind: 'float', f: ctx.float };
     for (const id of tabs) {
@@ -788,7 +802,7 @@ export class PanelHost {
       let nx = start.get(f)!.x + ev.clientX - x0, ny = start.get(f)!.y + ev.clientY - y0;
       if (!ev.shiftKey) { nx += snap1(nx, [gb.x, gb.r], xs); ny += snap1(ny, [gb.y, gb.b], ys); }
       // Pointer at an edge of the work area (and Shift not held): it will dock there on release.
-      dockTo = !ev.shiftKey && group.size === 1 ? this.edgeAt(ev.clientX, ev.clientY, 28) : null;
+      dockTo = !ev.shiftKey && group.size === 1 && dockable ? this.edgeAt(ev.clientX, ev.clientY, 28) : null;
       this.showEdge(dockTo);
       nx = Math.max(-gb.r + 60, Math.min(window.innerWidth - 60 - gb.x, nx));
       ny = Math.max(-gb.y, Math.min(window.innerHeight - 30 - gb.y, ny));
@@ -800,10 +814,12 @@ export class PanelHost {
       }
     };
     let dockTo: Side | null = null;
-    // Single floating panels get the snap compass too: hover an option and let go to dock there.
+    // Single floating panels get the snap compass too: hover an option and let go to dock there (not windows that
+    // only float).
     const compass = new Compass();
     const sideOf: Record<string, Side> = { l: 'left', r: 'right', t: 'top', b: 'bottom' };
-    if (group.size === 1) compass.show(document.querySelector('.main')!.getBoundingClientRect(), ['l', 'r']);
+    const dockable = f.tabs.every((id) => this.canDock(id));
+    if (group.size === 1 && dockable) compass.show(document.querySelector('.main')!.getBoundingClientRect(), ['l', 'r']);
     const mv0 = mv;
     const mv2 = (ev: PointerEvent) => {
       mv0(ev);
@@ -878,19 +894,41 @@ export class PanelHost {
       if (side) return { spot: { kind: 'gap', side, at: this.col(side).groups.length }, el: null };
       return { spot: { kind: 'loose', x: x - 30, y: y - 12 }, el: null };
     };
+    // The ghost: a small card that glides after the pointer and says what letting go will do.
+    let gx = x0, gy = y0, tx = x0, ty = y0, raf = 0, what: HTMLElement | null = null;
+    const src = (e.currentTarget as HTMLElement | null) ?? null;
+    const glide = () => {
+      raf = 0;
+      if (!ghost) return;
+      gx += (tx - gx) * 0.35; gy += (ty - gy) * 0.35;
+      ghost.style.transform = `translate(${Math.round(gx + 14)}px, ${Math.round(gy + 10)}px)`;
+      if (Math.abs(tx - gx) > 0.5 || Math.abs(ty - gy) > 0.5) raf = requestAnimationFrame(glide);
+    };
+    const say = (spot: Spot) => {
+      const name = (g: { tabs: string[] }) => this.panels.get(g.tabs[0])?.title ?? 'panel';
+      return spot.kind === 'group' ? `Group with ${name(spot.g)}` : spot.kind === 'float' ? `Group with ${name(spot.f)}` : spot.kind === 'gap' ? `Dock ${spot.side}` : spot.kind === 'newcol' ? 'New column' : spot.kind === 'strip' ? 'Pin to the panel strip' : 'Float here';
+    };
     const mv = (ev: PointerEvent) => {
       if (!ghost) {
         if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < 5) return;
-        ghost = h('div', { class: 'drag-ghost' }, svgIcon(ICONS[this.panels.get(id)!.icon], 14), this.panels.get(id)!.title);
+        what = h('small', {}, '');
+        ghost = h('div', { class: 'drag-ghost' }, h('span', { class: 'dg-ic' }, svgIcon(ICONS[this.panels.get(id)!.icon], 16)), h('span', { class: 'dg-t' }, h('b', {}, this.panels.get(id)!.title), what));
+        ghost.style.left = '0px'; ghost.style.top = '0px';
         document.body.append(ghost);
+        src?.classList.add('dragging-src');
         app.classList.add('panel-dragging');
         this.closeMenu();
         compass.show(document.querySelector('.main')!.getBoundingClientRect(), compassDirs(from));
       }
-      ghost.style.left = `${ev.clientX + 10}px`; ghost.style.top = `${ev.clientY + 8}px`;
+      tx = ev.clientX; ty = ev.clientY;
+      if (!raf) raf = requestAnimationFrame(glide);
       const { el, spot } = spotAt(ev.clientX, ev.clientY);
       if (el !== hot) { hot?.classList.remove('drop-hot'); el?.classList.add('drop-hot'); hot = el; }
+      if (what) what.textContent = say(spot);
       this.showEdge(!el && spot.kind === 'gap' ? spot.side : null);
+      // Over a tab strip that scrolls: near its ends it scrolls that way.
+      const strip = (document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null)?.closest<HTMLElement>('.dock-tabs');
+      if (strip && strip.scrollWidth > strip.clientWidth) { const r = strip.getBoundingClientRect(); if (ev.clientX < r.left + 24) strip.scrollLeft -= 12; else if (ev.clientX > r.right - 24) strip.scrollLeft += 12; }
     };
     const up = (ev: PointerEvent) => {
       window.removeEventListener('pointermove', mv);
@@ -899,6 +937,8 @@ export class PanelHost {
       const spot = ghost ? spotAt(ev.clientX, ev.clientY).spot : null;
       hot?.classList.remove('drop-hot');
       this.showEdge(null);
+      cancelAnimationFrame(raf);
+      src?.classList.remove('dragging-src');
       if (!ghost || !spot) { click(); return; }
       ghost.remove();
       app.classList.remove('panel-dragging');
@@ -961,6 +1001,7 @@ export class PanelHost {
 
   // ───────────── menus ─────────────
   panelMenu(x: number, y: number, id: string) {
+    if (!this.canDock(id)) { this.showMenu(x, y, [...this.sizeItems(id).slice(1), null, { label: `Close ${this.panels.get(id)!.title}`, run: () => this.close(id) }]); return; }
     const w = this.where(id);
     const g = this.allGroups().find((q) => q.tabs.includes(id));
     this.showMenu(x, y, [

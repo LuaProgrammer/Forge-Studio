@@ -78,6 +78,15 @@ export interface PointerInfo {
   button: number;
   clicks: number;
   native: PointerEvent | MouseEvent;
+  /**
+   * The constrain key (Preferences › Keyboard; Ctrl by default, Inkscape's): 15° angle steps, proportional resize,
+   * moving along one axis, square shapes.
+   */
+  constrain?: boolean;
+  /** The other key of the two (Shift by default): scale or draw from the center, and the like. */
+  alt2?: boolean;
+  /** Skew both sides (around the middle) rather than only the dragged side (Preferences › Keyboard › Skew). */
+  skewBoth?: boolean;
 }
 
 export interface Tool {
@@ -276,7 +285,8 @@ export class Editor {
    */
   levelStack(world: Vec, group: string | null): string[] {
     const s = this.store, out: string[] = [];
-    for (const leaf of this.hitLeaves(world)) {
+    // An unfilled shape counts as under the pointer anywhere inside its outline (not just on its stroke).
+    for (const leaf of this.hitLeaves(world, undefined, false, true)) {
       const chain = [leaf, ...s.ancestors(leaf)];
       let id: string | undefined;
       if (group) id = chain.find((c) => s.get(c)?.parent === group);
@@ -318,7 +328,7 @@ export class Editor {
   }
   /** Briefly highlighted object (Alt+wheel's pick), drawn by the canvas until `until` (ms). */
   flash: { id: string; until: number } | null = null;
-  private hitLeaves(world: Vec, filter?: (id: string) => boolean, first = false): string[] {
+  private hitLeaves(world: Vec, filter?: (id: string) => boolean, first = false, area = false): string[] {
     const found: string[] = [];
     const tol = this.grabPx / this.viewport.zoom, ix = this.hitIndex();
     // Candidates from the cells round the point (± tolerance), topmost first.
@@ -333,7 +343,7 @@ export class Editor {
       const c = ix.clips[i];
       if (c && (world.x < c.x - tol || world.x > c.x + c.w + tol || world.y < c.y - tol || world.y > c.y + c.h + tol)) continue;
       if (filter && !filter(id)) continue;
-      if (this.renderer.hit(this.hitCtx, id, world, tol)) { found.push(id); if (first) break; }
+      if (this.renderer.hit(this.hitCtx, id, world, tol, area)) { found.push(id); if (first) break; }
     }
     return found;
   }

@@ -164,7 +164,7 @@ await wait(150);
 check('Hex sets the layer tag', (await W((id) => window.vectorforge.store.get(id).tag, L1)) === '#12ab34');
 const bars = await W(() => [...document.querySelectorAll('.layer-row .ly-tag')].map((b) => getComputedStyle(b).backgroundColor));
 check('Every row of the layer follows the tag', bars.every((b) => b === 'rgb(18, 171, 52)'), JSON.stringify(bars));
-await page.mouse.click(5, 5);
+await page.mouse.click(700, 13); // an empty spot of the menu bar (the Home button sits at its left end)
 
 // ── No sublayers ──
 const norm = await W(() => {

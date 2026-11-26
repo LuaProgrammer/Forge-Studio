@@ -89,6 +89,13 @@ export interface Prefs {
   startScreen?: boolean;
   /** Only the document in front stays loaded; the other tabs are packed away until clicked (default on). */
   unloadTabs?: boolean;
+  /** The key that constrains (15° steps, proportions, one axis): Ctrl (default, Inkscape) or Shift (Illustrator). */
+  constrainKey?: 'ctrl' | 'shift';
+  /** Skew: 'side' (default) moves only the dragged side, 'both' skews around the middle; `skewKey` held does the other. */
+  skewMode?: 'side' | 'both';
+  skewKey?: 'shift' | 'ctrl';
+  /** Where the Home page's New Document panel was moved and how big it was made. */
+  homePanel?: { x: number; y: number; w: number; h: number };
   /** History panel: the current step's background (SurfacePaint's blue by default). */
   historyHighlight?: string;
   /** Alt+wheel: the outline the picked object flashes in. */

@@ -328,6 +328,7 @@ export class ControlBar extends Panel {
       h('div', { class: 'snap-line' }, row('angles', 'snapAngle', 'Construction guides', 'A dragged point lands on rays at fixed angles through the point it leaves from (VectorCraft’s Smart Guides), and slides along them to edges and guides'), angle),
       row('perpendicular', 'snapPerp', 'Perpendicular & tangent', 'A line from its start lands square to a path, or just grazing a curve'),
       row('stops', 'snapStops', 'Gradient stops', 'Stops snap to the other stops, the quarters of the line and halfway between two stops'),
+      row('pivot', 'rotateT', 'Rotation center', 'The ◎ rotation center snaps to the box’s corners, edge midpoints and center and to the objects’ nodes, and glides along their outlines and the box’s edges'),
       row('measures', 'snapMeasure', 'Measurements', 'Ends, middles and lines of kept measurements'),
       h('div', { class: 'snap-line' }, h('span', { class: 'snap-tol' }, 'Snap distance'), tol, h('span', { class: 'hint' }, 'px')),
       h('p', { class: 'hint' }, 'Hold Alt while dragging to ignore snapping.'));

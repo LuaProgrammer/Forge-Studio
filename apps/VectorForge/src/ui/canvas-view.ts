@@ -645,7 +645,12 @@ export class CanvasView {
       const dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
       screen = { x: cx + dx * Math.cos(a) - dy * Math.sin(a), y: cy + dx * Math.sin(a) + dy * Math.cos(a) };
     }
-    return { screen, world: this.ed.viewport.toWorld(screen), shift: e.shiftKey, alt: e.altKey, ctrl: e.ctrlKey || e.metaKey, button: e.button, clicks: e.detail, native: e };
+    const ctrl = e.ctrlKey || e.metaKey, shift = e.shiftKey;
+    const cKey = PREFS.constrainKey ?? 'ctrl', sKey = PREFS.skewKey ?? 'shift';
+    const constrain = cKey === 'ctrl' ? ctrl : shift, alt2 = cKey === 'ctrl' ? shift : ctrl;
+    const skewHeld = sKey === 'ctrl' ? ctrl : shift;
+    const skewBoth = (PREFS.skewMode ?? 'side') === 'both' ? !skewHeld : skewHeld;
+    return { screen, world: this.ed.viewport.toWorld(screen), shift, alt: e.altKey, ctrl, button: e.button, clicks: e.detail, native: e, constrain, alt2, skewBoth };
   }
 
   /** The last pointer event of a left-button drag (auto-pan replays it as the view moves). */

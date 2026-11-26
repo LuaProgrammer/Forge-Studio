@@ -290,7 +290,7 @@ await page.keyboard.press('Escape'); await closeWins();
 // Home tab (start page)
 await W(() => window.vectorforge.keys.run('help.start'));
 await wait(300);
-check('Home tab shows the start page', await W(() => document.body.classList.contains('vf-home') && !!document.querySelector('.home-page .ndx.page .ndx-tabs') && document.querySelector('.doc-home').classList.contains('active')));
+check('Home shows the start page (New Document panel, Home button lit)', await W(() => document.body.classList.contains('vf-home') && !!document.querySelector('.home-page .home-panel .ndx-tabs') && document.querySelector('.mb-home').classList.contains('active')));
 await shot('w10-start');
 await W(() => { const a = window.vectorforge; a.docs.switchTo(a.docs.index); });
 await wait(150);

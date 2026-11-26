@@ -4,6 +4,7 @@ import { bakeSelection, createBoolean, releaseClip } from '../../core/commands';
 import { TEXT_DEFAULTS } from '../../core/model/factory';
 import { cornerName, keepCornerInDoc, rectCorner } from '../../core/geometry/corners';
 import { textLayout } from '../../core/geometry/compute';
+import { defaultPaintFx, PAINT_FX, paintFxName, type PaintFx } from '../../core/paint/paintfx';
 import { cornerChoices, cornerIcon, customCornerDialog } from '../cornerdialog';
 import { contextMenu } from '../ctxmenu';
 import { colorHost, editorPaintHost, type PaintHost } from '../components/painthost';
@@ -267,14 +268,53 @@ export class PropertiesPanel extends Panel {
       eye.onclick = () => { this.editPaints(which, (l) => { if (l[i]) l[i] = { ...l[i], hidden: !l[i].hidden || undefined }; return l; }, sp?.hidden ? `Show ${which}` : `Hide ${which}`); this.schedule(); };
       const rm = h('button', { class: 'icon-btn small', title: i < 0 && !n0 ? `No ${which} (None)` : 'Remove' }, svgIcon(ICONS.minus, 12));
       rm.onclick = () => { this.reorderPaints(which, (l) => l.filter((x) => x !== l[i + 1]), `Remove ${which}`); this.schedule(); };
-      const row = h('div', { class: `row paint-row pl-row${sp?.hidden ? ' off' : ''}${i < 0 ? ' main' : ''}` }, grip, this.color(host), eye, rm);
+      // Its own effects (VectorCraft's Appearance): ▸ shows them as sub-rows, fx adds one.
+      const fx = this.fxList(which, i), okey = `${which}:${i}`, open = this.fxOpen.has(okey);
+      const tw = h('button', { class: `icon-btn small pl-tw${open ? ' open' : ''}${fx.length ? ' has' : ''}`, title: fx.length ? `${fx.length} effect${fx.length > 1 ? 's' : ''} on this ${which}: ${open ? 'hide' : 'show'} them` : `No effects on this ${which}` }, svgIcon(ICONS.caret, 9), fx.length ? h('small', {}, String(fx.length)) : null);
+      tw.disabled = !fx.length;
+      tw.onclick = () => { if (open) this.fxOpen.delete(okey); else this.fxOpen.add(okey); this.schedule(); };
+      const addFx = h('button', { class: 'icon-btn small pl-fx', title: `Add an effect to this ${which} only (Offset Path, Transform, Roughen, Bend, Gaussian Blur)` }, h('i', {}, 'fx'));
+      addFx.onclick = () => { const r = addFx.getBoundingClientRect(); contextMenu(r.left, r.bottom + 2, [{ head: `Effect on this ${which}` }, ...PAINT_FX.map(([k, label, tip]) => ({ label, hover: () => this.ed.status(tip), run: () => { this.editFx(which, i, (l) => [...l, defaultPaintFx(k, `fx${Date.now().toString(36)}`)], `Add ${label}`); this.fxOpen.add(okey); this.schedule(); } }))]); };
+      const row = h('div', { class: `row paint-row pl-row${sp?.hidden ? ' off' : ''}${i < 0 ? ' main' : ''}` }, grip, tw, this.color(host), addFx, eye, rm);
       row.dataset.k = String(i + 1);
       grip.onpointerdown = (e) => this.dragPaint(e, row, list, which);
       list.append(row);
+      if (open) for (const f of fx) list.append(this.fxRow(which, i, f));
     }
-    // Six rows show; more scroll.
-    list.style.maxHeight = `${6 * 28}px`;
+    // Six paint rows show (plus the effects opened under them); more scroll.
+    const openFx = order.filter((i) => this.fxOpen.has(`${which}:${i}`)).reduce((a, i) => a + this.fxList(which, i).reduce((b, f) => b + (f.kind === 'transform' || f.kind === 'roughen' ? 56 : 30), 0), 0);
+    list.style.maxHeight = `${6 * 28 + openFx}px`;
     return h('div', { class: 'pl' }, head, list);
+  }
+
+  /** Which paint rows have their effects open (kept while the panel rebuilds). */
+  private fxOpen = new Set<string>();
+  /** The effects of paint `i` (−1: the main one) of the first target. */
+  private fxList(which: 'fill' | 'stroke', i: number): PaintFx[] {
+    const st = activeStyle(this.ed);
+    return (i < 0 ? st[which === 'fill' ? 'fillFx' : 'strokeFx'] : ((st[which === 'fill' ? 'fills' : 'strokes'] ?? []) as StrokePaint[])[i]?.fx) ?? [];
+  }
+  /** Change the effects of paint `i` (−1: the main one) on every target. */
+  private editFx(which: 'fill' | 'stroke', i: number, fn: (l: PaintFx[]) => PaintFx[], label: string | false) {
+    if (i < 0) { const k = which === 'fill' ? 'fillFx' : 'strokeFx'; this.editStyles((st) => { const out = fn(JSON.parse(JSON.stringify(st[k] ?? [])) as PaintFx[]); return { [k]: out.length ? out : undefined } as Partial<Style>; }, label); return; }
+    this.editPaints(which, (l) => { if (l[i]) { const out = fn(l[i].fx ?? []); l[i] = { ...l[i], fx: out.length ? out : undefined }; } return l; }, label);
+  }
+  /** One effect under its paint: its name, its settings, on / off and remove. */
+  private fxRow(which: 'fill' | 'stroke', i: number, f: PaintFx): HTMLElement {
+    const cur = () => this.fxList(which, i).find((x) => x.id === f.id) ?? f;
+    const put = (patch: Partial<PaintFx>, fin: boolean) => this.editFx(which, i, (l) => l.map((x) => (x.id === f.id ? { ...x, ...patch } : x)), fin ? paintFxName(f.kind) : false);
+    const num = (label: string, k: keyof PaintFx, o: { min?: number; max?: number; step?: number; suffix?: string; title: string; def: number }) =>
+      this.num(label, () => (cur()[k] as number | undefined) ?? o.def, (v, fin) => put({ [k]: o.min !== undefined ? Math.max(o.min, o.max !== undefined ? Math.min(o.max, v) : v) : v } as Partial<PaintFx>, fin), { min: o.min, max: o.max, step: o.step ?? 1, suffix: o.suffix ?? '', title: o.title, width: 74, reset: o.def });
+    const fields: (HTMLElement | null)[] = f.kind === 'offset' ? [num('', 'distance', { suffix: 'px', title: 'Offset: how far out (negative: in)', def: 6 })]
+      : f.kind === 'transform' ? [num('X', 'dx', { suffix: 'px', title: 'Move across', def: 0 }), num('Y', 'dy', { suffix: 'px', title: 'Move down', def: 0 }), num('', 'scale', { min: 1, suffix: '%', title: 'Scale', def: 100 }), num('', 'rotate', { suffix: '°', title: 'Rotate', def: 0 })]
+      : f.kind === 'roughen' ? [num('', 'amp', { min: 0, suffix: 'px', step: 0.5, title: 'How far the outline wanders', def: 3 }), num('', 'seg', { min: 1, suffix: 'px', title: 'Segment length', def: 6 }), num('#', 'seed', { min: 0, title: 'Seed', def: 1 })]
+      : f.kind === 'bend' ? [num('', 'amount', { min: -100, max: 100, suffix: '%', title: 'Bend', def: 30 }), h('button', { class: `icon-btn small${f.vertical ? ' active' : ''}`, title: 'Bend up and down instead of sideways', onclick: () => { put({ vertical: !cur().vertical }, true); this.schedule(); } }, svgIcon(ICONS.flipV, 12))]
+      : [num('', 'radius', { min: 0, step: 0.5, suffix: 'px', title: 'Blur radius', def: 4 })];
+    const eye = h('button', { class: 'icon-btn small', title: f.on ? 'Turn this effect off' : 'Turn this effect on' }, svgIcon(ICONS[f.on ? 'eye' : 'eyeOff'], 12));
+    eye.onclick = () => { put({ on: !cur().on }, true); this.schedule(); };
+    const rm = h('button', { class: 'icon-btn small', title: 'Remove this effect' }, svgIcon(ICONS.minus, 12));
+    rm.onclick = () => { this.editFx(which, i, (l) => l.filter((x) => x.id !== f.id), `Remove ${paintFxName(f.kind)}`); this.schedule(); };
+    return h('div', { class: `pl-fxrow${f.on ? '' : ' off'}` }, h('span', { class: 'pl-fxname', title: PAINT_FX.find((x) => x[0] === f.kind)?.[2] ?? '' }, paintFxName(f.kind)), h('div', { class: 'pl-fxfields' }, ...fields), eye, rm);
   }
 
   /** Change the extra fills / strokes of every selected object (or of the style for new objects). */
@@ -288,11 +328,13 @@ export class PropertiesPanel extends Panel {
    */
   private reorderPaints(which: 'fill' | 'stroke', fn: (stack: StrokePaint[]) => StrokePaint[], label: string) {
     const key = which === 'fill' ? 'fills' : 'strokes';
+    const fxKey = which === 'fill' ? 'fillFx' : 'strokeFx';
     this.editStyles((st) => {
-      const stack = fn([{ paint: st[which] }, ...(JSON.parse(JSON.stringify(st[key] ?? [])) as StrokePaint[])]);
-      const main = stack[0]?.paint ?? { type: 'none' as const };
+      // Each paint keeps its own effects wherever it goes (the main one's are kept beside the style's main paint).
+      const stack = fn([{ paint: st[which], fx: st[fxKey] }, ...(JSON.parse(JSON.stringify(st[key] ?? [])) as StrokePaint[])]);
+      const main = stack[0] ?? { paint: { type: 'none' as const } };
       const rest = stack.slice(1);
-      return { [which]: JSON.parse(JSON.stringify(main)), [key]: rest.length ? rest : undefined } as Partial<Style>;
+      return { [which]: JSON.parse(JSON.stringify(main.paint)), [fxKey]: main.fx?.length ? JSON.parse(JSON.stringify(main.fx)) : undefined, [key]: rest.length ? rest : undefined } as Partial<Style>;
     }, label);
   }
   private editStyles(patch: (st: Style) => Partial<Style>, label: string | false) {
@@ -345,6 +387,10 @@ export class PropertiesPanel extends Panel {
       // Inkscape's stroke settings as dropdowns: where the stroke sits on the outline, and whether it's above or under
       // the fill.
       this.row(this.select('Stroke display', [['center', 'Center'], ['inside', 'Inside'], ['outside', 'Outside']], () => activeStyle(ed).strokeAlign ?? 'center', (v) => setStyle(ed, { strokeAlign: v }, 'Stroke display'), false)),
+      // The stroke's ends and corners (the Stroke panel's buttons, as dropdowns here).
+      this.row(this.select('Cap', [['butt', 'Butt'], ['round', 'Round'], ['square', 'Projecting']], () => activeStyle(ed).lineCap, (v) => setStyle(ed, { lineCap: v as CanvasLineCap }, 'Cap'), false)),
+      this.row(this.select('Corner', [['miter', 'Miter'], ['round', 'Round'], ['bevel', 'Bevel']], () => activeStyle(ed).lineJoin, (v) => { setStyle(ed, { lineJoin: v as CanvasLineJoin }, 'Join'); this.schedule(); }, false),
+        activeStyle(ed).lineJoin === 'miter' ? this.num('Limit', () => activeStyle(ed).miterLimit, (v, f) => setStyle(ed, { miterLimit: Math.max(1, v) }, f ? 'Miter limit' : false), { min: 1, step: 0.5, title: 'Miter limit: how long a sharp corner may get before it is cut off', reset: 4, width: 76 }) : null),
       this.row(this.select('Stroke order', [['normal', 'Above the fill'], ['stroke', 'Under the fill']], () => activeStyle(ed).paintOrder ?? 'normal', (v) => setStyle(ed, { paintOrder: v === 'stroke' ? 'stroke' : undefined }, 'Stroke order'), false)),
       this.blurPair(),
       this.slider('Opacity', () => Math.round(getOpacity(ed) * 100), (v, f) => setOpacity(ed, v / 100, f ? 'Opacity' : false), 0, 100, 1, '%', { prop: 'opacity', title: 'Opacity of the selected objects (a group fades as a whole)' }),

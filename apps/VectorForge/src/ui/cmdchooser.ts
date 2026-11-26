@@ -20,6 +20,8 @@ export const PROP_ITEMS: PropItem[] = [
   { id: 'prop:rTL', label: 'Top left corner', icon: 'cornerTL' }, { id: 'prop:rTR', label: 'Top right corner', icon: 'cornerTL' },
   { id: 'prop:rBR', label: 'Bottom right corner', icon: 'cornerTL' }, { id: 'prop:rBL', label: 'Bottom left corner', icon: 'cornerTL' },
   { id: 'prop:blur', label: 'Blur', icon: 'transparency' },
+  { id: 'prop:miter', label: 'Miter limit', icon: 'joinMiter' },
+  { id: 'prop:fontSize', label: 'Font size (text)', icon: 'text' }, { id: 'prop:lineHeight', label: 'Line height (text)', icon: 'text' }, { id: 'prop:tracking', label: 'Tracking (text)', icon: 'text' },
 ];
 
 /** Every command has an icon: the menu's own, the tool's, or one that fits its kind. */

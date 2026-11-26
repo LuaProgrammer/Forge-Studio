@@ -50,7 +50,7 @@ const OPEN_WINDOWS = new Map<string, { id: string; close: () => void }>();
  * ×), and docks, groups and folds like any panel. It never closes by clicking elsewhere; × (or Esc while it has the
  * focus) closes it, and `onClose` runs once. Returns `close`.
  */
-export function modal(title: string, body: HTMLElement, opts: { wide?: boolean; onClose?: () => void; resizable?: boolean; icon?: IconName; preview?: { pause: () => void; resume: () => void }; /** Allow several of this window at once. */ multi?: boolean } = {}) {
+export function modal(title: string, body: HTMLElement, opts: { wide?: boolean; onClose?: () => void; resizable?: boolean; icon?: IconName; preview?: { pause: () => void; resume: () => void }; /** Allow several of this window at once. */ multi?: boolean; /** false: it only floats (moved and resized, never docked). */ dock?: boolean } = {}) {
   const host = windowHost.host;
   if (!host) return floatingWindow(title, body, opts);
   // A window opens once: asking for it again (same name) makes the open one blink and come forward.
@@ -75,7 +75,7 @@ export function modal(title: string, body: HTMLElement, opts: { wide?: boolean; 
   const close = () => { if (closed) return; host.removeWindow(id); finish(); };
   if (!opts.multi) OPEN_WINDOWS.set(name, { id, close });
   // Its size is remembered by its name (the title before “ — ”: “Icon Boxes (Roblox) — 3 objects” is one window).
-  host.addWindow({ id, title, icon: opts.icon ?? 'menu', el, key: name }, finish, { w, h: hh });
+  host.addWindow({ id, title, icon: opts.icon ?? 'menu', el, key: name }, finish, { w, h: hh }, { dock: opts.dock });
   window.addEventListener('keydown', esc, true);
   return close;
 }
@@ -373,12 +373,12 @@ export function askText(title: string, label: string, value: string, done: (v: s
   const ok = () => { const v = inp.value.trim(); if (!v) return; close(); done(v); };
   inp.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') ok(); };
   const close = modal(title, h('div', { class: 'form' }, h('div', { class: 'prow' }, h('label', {}, label), inp),
-    h('div', { class: 'row end' }, h('button', { class: 'btn', onclick: () => close() }, 'Cancel'), h('button', { class: 'btn primary', onclick: ok }, 'OK'))));
+    h('div', { class: 'row end ask-btns' }, h('button', { class: 'btn pill', onclick: () => close() }, 'Cancel'), h('button', { class: 'btn primary pill', onclick: ok }, 'OK'))), { dock: false });
   setTimeout(() => inp.select(), 30);
 }
 
 /** A small themed yes/no question (instead of the browser's confirm). */
 export function askYesNo(title: string, text: string, yes: string, done: () => void) {
   const close = modal(title, h('div', { class: 'form' }, h('p', {}, text),
-    h('div', { class: 'row end' }, h('button', { class: 'btn', onclick: () => close() }, 'Cancel'), h('button', { class: 'btn primary', onclick: () => { close(); done(); } }, yes))));
+    h('div', { class: 'row end ask-btns' }, h('button', { class: 'btn pill', onclick: () => close() }, 'Cancel'), h('button', { class: 'btn primary pill', onclick: () => { close(); done(); } }, yes))), { dock: false });
 }

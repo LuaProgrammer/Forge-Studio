@@ -146,11 +146,12 @@ await W(async () => { const a = window.vectorforge; await a.noteActiveRecent(); 
 await wait(300);
 await W(() => { const a = window.vectorforge; while (a.docs.count) { a.docs.markClean(); a.docs.close(a.docs.index, () => a.blankDoc()); } });
 await wait(400);
-check('Closing the last document goes Home', await W(() => document.body.classList.contains('vf-home') && document.querySelector('.doc-home').classList.contains('active') && !document.querySelector('.doc-tab')));
-const card = await W(() => [...document.querySelectorAll('.ndx-card.file')].find((c) => c.textContent.includes('Recents test'))?.textContent ?? '');
-check('Recently viewed shows it with a thumbnail and when it was edited', /Edited/.test(card) && await W(() => !![...document.querySelectorAll('.ndx-card.file')].find((c) => c.textContent.includes('Recents test'))?.querySelector('img')), card);
+check('Closing the last document goes Home', await W(() => document.body.classList.contains('vf-home') && document.querySelector('.mb-home').classList.contains('active') && !document.querySelector('.doc-tab')));
+// Home is the New Document panel now; recent files are kept (File › Open Recent) but not listed on Home.
+check('Home shows the New Document panel', await W(() => !!document.querySelector('.home-panel .ndx')));
 await page.screenshot({ path: `${out}c2-home.png` });
-await W(() => [...document.querySelectorAll('.ndx-card.file')].find((c) => c.textContent.includes('Recents test')).click()); await wait(600);
-check('A recent card opens the document again', await W(() => !document.body.classList.contains('vf-home') && window.vectorforge.store.doc.name === 'Recents test' && window.vectorforge.docs.count === 1));
+// File › Open Recent brings it back.
+await W(() => { const a = window.vectorforge; const items = a.menus().find((m) => m[0] === 'File')[1]; const rec = items.find((x) => x && x.label === 'Open Recent'); rec.sub.find((x) => x && x.label === 'Recents test').run(); }); await wait(600);
+check('File › Open Recent opens the document again', await W(() => !document.body.classList.contains('vf-home') && window.vectorforge.store.doc.name === 'Recents test' && window.vectorforge.docs.count === 1));
 check('No page errors', errors.length === 0, errors.join('\n'));
 await browser.close();

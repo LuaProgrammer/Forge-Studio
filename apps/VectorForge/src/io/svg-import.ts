@@ -545,6 +545,9 @@ export function importSVGInto(store: Store, text: string, name = 'Imported SVG')
     doc.nodes[rid] = g;
   }
   for (const n of Object.values(doc.nodes)) { store.doc.nodes[n.id] = n; created.push(n.id); }
+  // An import comes in folded in the Layers panel: its group and every group inside it closed.
+  group.expanded = false;
+  for (const id of created) { const n = store.doc.nodes[id]; if (n && 'children' in n) (n as { expanded?: boolean }).expanded = false; }
   group.children = [...doc.root];
   store.changed(group.id);
   finalizeImported(store, created.reverse());

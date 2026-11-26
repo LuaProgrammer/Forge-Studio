@@ -4,6 +4,7 @@ import { markerD } from '../core/geometry/markers';
 import { invert, matrixToSVG, multiply, transformToMatrix, translate, type Mat, type Rect } from '../core/math/matrix';
 import type { Store } from '../core/model/store';
 import type { Paint, StrokePaint, Style } from '../core/model/types';
+import { fxBlur, fxChangesGeometry, fxGeometry, type PaintFx } from '../core/paint/paintfx';
 import { nodeGeometry, radialInstances, selectionBounds, textHasEffects, textLayout } from '../core/geometry/compute';
 import { pathToSVG } from '../core/geometry/path';
 import { textBaseline } from '../core/renderer/renderer';
@@ -122,13 +123,33 @@ class Writer {
     const shapeLike = n && !['layer', 'group', 'clone', 'image'].includes(n.type) && !(n.type === 'radial' && n.params.mode === 'clone');
     const vis = (l?: StrokePaint[]) => (l ?? []).filter((x) => !x.hidden && x.paint.type !== 'none');
     const exF = shapeLike ? vis(n.style.fills) : [], exS = shapeLike && n.style.strokeWidth > 0 ? vis(n.style.strokes) : [];
-    if (!n || (!exF.length && !exS.length)) return this.nodeInner(id, m);
+    const anyFx = shapeLike && !!(n.style.fillFx?.some((f) => f.on) || n.style.strokeFx?.some((f) => f.on) || [...exF, ...exS].some((x) => x.fx?.some((f) => f.on)));
+    if (!n || (!exF.length && !exS.length && !anyFx)) return this.nodeInner(id, m);
     const st = n.style, idAttr = `id="${esc(n.id)}"`;
     // The node's own style is swapped while each copy is written (synchronously, and always put back).
     const as = (style: Style) => { n.style = style; try { return this.nodeInner(id, m).replace(idAttr, ''); } finally { n.style = st; } };
     const strokeOnly = (p: Paint, markers: boolean) => as({ ...st, fill: { type: 'none' }, fills: undefined, stroke: p, strokes: undefined, opacity: 1, paintOrder: undefined, ...(markers ? {} : { markerStart: undefined, markerMid: undefined, markerEnd: undefined }) });
+    // A paint with its own effects (Appearance): its own path on the effect's outline, with its own blur.
+    const geo = nodeGeometry(this.store, id) ?? [];
+    const tm = matrixToSVG(m ?? transformToMatrix(n.transform)), tAttr = tm ? ` transform="${tm}"` : '';
+    const withFx = (style: Style, fx: PaintFx[] | undefined, plain: () => string) => {
+      if (!fx?.some((f) => f.on)) return plain();
+      this.cur = localBounds(this.store, id);
+      const d = fxChangesGeometry(fx) ? fxGeometry(geo, fx, st.fillRule === 'evenodd' || n.type === 'boolean') : geo;
+      const bl = fxBlur(fx);
+      let filt = '';
+      if (bl > 0) { const fid = `vfb${++this.gid}`; this.defs.push(`<filter id="${fid}" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="${n6(bl)}"/></filter>`); filt = ` filter="url(#${fid})"`; }
+      return `<path${tAttr} d="${pathToSVG(d)}" ${this.style({ ...style, opacity: 1, blur: 0, blurY: undefined }, true)}${filt}/>`;
+    };
     let parts: string[];
-    if (!exF.length) {
+    if (anyFx) {
+      // Every fill as its own path, then every stroke (each with its effects).
+      const fillSt = (p: Paint): Style => ({ ...st, fill: p, fills: undefined, stroke: { type: 'none' }, strokes: undefined, markerStart: undefined, markerMid: undefined, markerEnd: undefined, fillFx: undefined, strokeFx: undefined });
+      const strokeSt = (p: Paint, markers: boolean): Style => ({ ...st, fill: { type: 'none' }, fills: undefined, stroke: p, strokes: undefined, paintOrder: undefined, fillFx: undefined, strokeFx: undefined, ...(markers ? {} : { markerStart: undefined, markerMid: undefined, markerEnd: undefined }) });
+      const fills = [{ paint: st.fill, fx: st.fillFx }, ...exF].filter((x) => x.paint.type !== 'none').map((x) => withFx(fillSt(x.paint), x.fx, () => as(fillSt(x.paint))));
+      const strokes = st.strokeWidth > 0 ? [{ paint: st.stroke, fx: st.strokeFx, main: true }, ...exS.map((x) => ({ ...x, main: false }))].filter((x) => x.paint.type !== 'none').map((x) => withFx(strokeSt(x.paint, x.main), x.fx, () => as(strokeSt(x.paint, x.main)))) : [];
+      parts = st.paintOrder === 'stroke' ? [...strokes, ...fills] : [...fills, ...strokes];
+    } else if (!exF.length) {
       // Extra strokes only: the object with its main stroke, then a stroke-only copy per extra stroke.
       const base = as({ ...st, strokes: undefined, opacity: 1 });
       const copies = exS.map((x) => strokeOnly(x.paint, false));

@@ -246,10 +246,26 @@ function keyboardPane(keys: Keymap, onChange: () => void): HTMLElement[] {
   };
   search.oninput = render;
   render();
+  // Modifier keys: which key constrains, and how skew behaves (with the key that switches it).
+  const pick = <T extends string>(label: string, title: string, opts: [T, string][], get: () => T, set: (v: T) => void) => {
+    const el = h('select', { title }, ...opts.map(([v, l]) => h('option', { value: v }, l)));
+    el.value = get();
+    el.onchange = () => set(el.value as T);
+    return h('div', { class: 'prow', title }, h('label', {}, label), el);
+  };
+  const mods = [
+    h('h4', {}, 'Modifier keys'),
+    pick('Constrain key', 'Held while dragging: rotate in 15° steps, resize keeping proportions, move along one axis, draw squares and circles. The other key scales or draws from the center.',
+      [['ctrl', 'Ctrl (Inkscape, default)'], ['shift', 'Shift (Illustrator)']], () => PREFS.constrainKey ?? 'ctrl', (v) => setPrefs({ constrainKey: v })),
+    pick('Skew', 'What dragging a skew handle does', [['side', 'Skew the dragged side (default)'], ['both', 'Skew both sides (around the middle)']], () => PREFS.skewMode ?? 'side', (v) => setPrefs({ skewMode: v })),
+    pick('Skew switch key', 'Held while skewing: does the other of the two', [['shift', 'Shift'], ['ctrl', 'Ctrl']], () => PREFS.skewKey ?? 'shift', (v) => setPrefs({ skewKey: v })),
+  ];
   return [
     h('h3', {}, 'Keyboard shortcuts'),
     h('div', { class: 'prow' }, h('label', {}, 'Key scheme'), scheme, h('button', { class: 'btn', onclick: () => { keys.resetKeys(); render(); onChange(); } }, 'Reset changes')),
-    h('p', { class: 'hint' }, 'Inkscape’s keys are the default. Click Change and press a combination to rebind; Backspace clears; Esc cancels.'),
+    ...mods,
+    h('h4', {}, 'Shortcuts'),
+    h('p', { class: 'hint' }, 'Inkscape’s keys are the default. Click Change and press a key or a combination to rebind (single keys too: tools, arrow nudges); Backspace clears; Esc cancels.'),
     search, list,
   ];
 }

@@ -235,7 +235,7 @@ export function newDocView(mode: 'new' | 'setup', spec: DocSpecX, o: { variant: 
 export function documentDialog(mode: 'new' | 'setup', spec: DocSpecX, done: (s: DocSpecX) => void) {
   let close: () => void = () => {};
   const v = newDocView(mode, spec, { variant: 'dialog', done, close: () => close() });
-  close = modal(mode === 'new' ? 'New Document' : 'Document Setup', v.el, { wide: true });
+  close = modal(mode === 'new' ? 'New Document' : 'Document Setup', v.el, { wide: true, dock: false });
 }
 
 /** Edit a saved preset: its name, size (in its own unit) and seamless flag. */
@@ -258,7 +258,7 @@ function editPreset(p: Preset, done: () => void) {
     h('div', { class: 'prow' }, h('label', {}, 'Name'), name),
     h('div', { class: 'row' }, num(() => st.w, (v) => { st.w = v; }, 'W'), num(() => st.h, (v) => { st.h = v; }, 'H'), unitSel),
     h('label', { class: 'check' }, seam, h('span', {}, 'Seamless texture')),
-    h('div', { class: 'row end' }, h('button', { class: 'btn', onclick: () => close() }, 'Cancel'), h('button', { class: 'btn primary', onclick: save }, 'Save'))));
+    h('div', { class: 'row end ask-btns' }, h('button', { class: 'btn pill', onclick: () => close() }, 'Cancel'), h('button', { class: 'btn primary pill', onclick: save }, 'Save'))), { dock: false });
 }
 
 function templatePreset(): Preset {

@@ -44,6 +44,8 @@ export function placeNodes(s: Store, b: NodeBundle, center?: { x: number; y: num
       created.push(n.id);
     } else { n.parent = map.get(src.parent!) ?? null; s.doc.nodes[n.id] = n; }
   }
+  // Placed objects come in folded in the Layers panel (their groups closed), however they were saved.
+  for (const src of b.nodes) { const n = s.doc.nodes[map.get(src.id)!]; if (n && isContainer(n) && n.type !== 'layer') (n as { expanded?: boolean }).expanded = false; }
   for (const id of created) s.changed(id);
   s.emit('structure');
   if (center) {

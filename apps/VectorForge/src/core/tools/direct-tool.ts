@@ -311,7 +311,7 @@ export class DirectTool implements Tool {
       const q = apply(invert(s.worldMatrix(d.id)), e.world);
       const ux = (q.x - n.w / 2) / (n.w / 2 || 1), uy = (q.y - n.h / 2) / (n.h / 2 || 1);
       let ang = (Math.atan2(uy, ux) * 180) / Math.PI;
-      if (e.ctrl) ang = Math.round(ang / 15) * 15;
+      if (e.constrain) ang = Math.round(ang / 15) * 15;
       ang = ((ang % 360) + 360) % 360;
       const inside = ux * ux + uy * uy < 1;
       const start = n.start ?? 0, end = n.end ?? 0;
@@ -323,7 +323,7 @@ export class DirectTool implements Tool {
       const b = d.box, c = { x: b.x + b.w / 2, y: b.y + b.h / 2 };
       if (d.h.rotate) {
         let ang = Math.atan2(e.world.y - c.y, e.world.x - c.x) - d.a0;
-        if (e.ctrl) ang = Math.round(ang / (Math.PI / 12)) * (Math.PI / 12);
+        if (e.constrain) ang = Math.round(ang / (Math.PI / 12)) * (Math.PI / 12);
         const co = Math.cos(ang), si = Math.sin(ang);
         this.mapSelected(d.orig, (p) => ({ x: c.x + (p.x - c.x) * co - (p.y - c.y) * si, y: c.y + (p.x - c.x) * si + (p.y - c.y) * co }));
         let deg = ((ang * 180) / Math.PI) % 360; if (deg < 0) deg += 360;
@@ -333,13 +333,13 @@ export class DirectTool implements Tool {
       const { u, v } = d.h;
       // Scale from the opposite side (Shift: from the middle); Ctrl keeps the proportions. Dragging past the other
       // side mirrors the nodes, and dragging inward pulls them toward each other.
-      const ox = e.shift ? c.x : b.x + b.w * (1 - u), oy = e.shift ? c.y : b.y + b.h * (1 - v);
+      const ox = e.alt2 ? c.x : b.x + b.w * (1 - u), oy = e.alt2 ? c.y : b.y + b.h * (1 - v);
       const hx = b.x + b.w * u, hy = b.y + b.h * v;
       // The handle sits a little outside the box: the box edge follows the pointer's travel, not the pointer itself.
       const px = hx + e.world.x - d.start.x, py = hy + e.world.y - d.start.y;
       let sx = u === 0.5 || Math.abs(hx - ox) < 1e-9 ? 1 : (px - ox) / (hx - ox);
       let sy = v === 0.5 || Math.abs(hy - oy) < 1e-9 ? 1 : (py - oy) / (hy - oy);
-      if (e.ctrl) {
+      if (e.constrain) {
         if (u === 0.5) sx = sy; else if (v === 0.5) sy = sx;
         else { const m = Math.max(Math.abs(sx), Math.abs(sy)); sx = Math.sign(sx || 1) * m; sy = Math.sign(sy || 1) * m; }
       }
@@ -357,7 +357,7 @@ export class DirectTool implements Tool {
       if (!d.moved && Math.hypot(dx, dy) * ed.viewport.zoom < 2) return;
       if (!d.moved) for (const id of d.orig.keys()) this.ensurePath(id);
       d.moved = true;
-      if (e.ctrl) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }
+      if (e.constrain) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }
       const pk = parseKey(d.primary);
       const pa = d.orig.get(pk.id)![pk.s].nodes[pk.i];
       const pw = apply(s.worldMatrix(pk.id), pa);
@@ -408,7 +408,7 @@ export class DirectTool implements Tool {
       } else ed.snapper.hint = null;
       let q = apply(invert(s.worldMatrix(id)), wq);
       // Ctrl snaps the handle angle to 15° (Inkscape).
-      if (e.ctrl) { const ang = Math.round(Math.atan2(q.y - a.y, q.x - a.x) / (Math.PI / 12)) * (Math.PI / 12); const L = Math.hypot(q.x - a.x, q.y - a.y); q = { x: a.x + Math.cos(ang) * L, y: a.y + Math.sin(ang) * L }; }
+      if (e.constrain) { const ang = Math.round(Math.atan2(q.y - a.y, q.x - a.x) / (Math.PI / 12)) * (Math.PI / 12); const L = Math.hypot(q.x - a.x, q.y - a.y); q = { x: a.x + Math.cos(ang) * L, y: a.y + Math.sin(ang) * L }; }
       // Shift keeps both handles pointing where they point and changes their length together: the one you drag
       // follows the pointer along its own line, the other grows or shrinks by the same amount along its line.
       let both = false;

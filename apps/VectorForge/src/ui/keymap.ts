@@ -57,6 +57,12 @@ export const ILLUSTRATOR: Scheme = {
   'edit.repeatTransform': ['Ctrl+D'],
 };
 
+// Arrow-key nudges are ordinary shortcuts too (so they can be rebound): the nudge distance, ×10, one screen pixel.
+const NUDGES: Scheme = {};
+for (const [d, k] of [['Left', 'ArrowLeft'], ['Right', 'ArrowRight'], ['Up', 'ArrowUp'], ['Down', 'ArrowDown']] as const) {
+  NUDGES[`edit.nudge${d}`] = [k]; NUDGES[`edit.nudge${d}10`] = [`Shift+${k}`]; NUDGES[`edit.nudge${d}Px`] = [`Alt+${k}`];
+}
+for (const sc of [INKSCAPE, ILLUSTRATOR]) for (const [id, k] of Object.entries(NUDGES)) sc[id] ??= k;
 export const SCHEMES = { inkscape: INKSCAPE, illustrator: ILLUSTRATOR };
 
 /** Combo string for a keyboard event, e.g. "Ctrl+Shift+K", "Ctrl++", "F2", "Shift+Tab". */

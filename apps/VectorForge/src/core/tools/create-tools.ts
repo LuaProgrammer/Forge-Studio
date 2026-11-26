@@ -229,9 +229,9 @@ export class ShapeTool implements Tool {
     const a = this.start;
     let w = p.x - a.x, h = p.y - a.y;
     // Inkscape: Ctrl = square/circle, Shift = from the center.
-    if (e.ctrl) { const m = Math.max(Math.abs(w), Math.abs(h)); w = m * Math.sign(w || 1); h = m * Math.sign(h || 1); p = { x: a.x + w, y: a.y + h }; }
+    if (e.constrain) { const m = Math.max(Math.abs(w), Math.abs(h)); w = m * Math.sign(w || 1); h = m * Math.sign(h || 1); p = { x: a.x + w, y: a.y + h }; }
     let x0 = Math.min(a.x, p.x), y0 = Math.min(a.y, p.y), W = Math.abs(w), H = Math.abs(h);
-    if (e.shift) { x0 = a.x - W; y0 = a.y - H; W *= 2; H *= 2; }
+    if (e.alt2) { x0 = a.x - W; y0 = a.y - H; W *= 2; H *= 2; }
     if (W * ed.viewport.zoom < 2 && H * ed.viewport.zoom < 2 && !this.nodeId) return;
     const parent = s.insertionParent();
     const o = toParent(ed, parent, { x: x0, y: y0 });

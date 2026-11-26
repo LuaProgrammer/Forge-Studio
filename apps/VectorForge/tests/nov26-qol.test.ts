@@ -90,3 +90,22 @@ test('multiple fills: SVG writes every fill, then the strokes', () => {
   const i1 = svg.indexOf('#111111'), i2 = svg.indexOf('#222222'), i3 = svg.indexOf('stroke="#333333"');
   expect(i1).toBeGreaterThan(0); expect(i2).toBeGreaterThan(i1); expect(i3).toBeGreaterThan(i2);
 });
+
+import { fxGeometry, fxReach } from '../src/core/paint/paintfx';
+import { encodeBMP, encodeTIFF } from '../src/io/formats';
+test('paint effects: transform moves the paint outline, reach grows', () => {
+  const sq = [{ closed: true, nodes: [[0, 0], [10, 0], [10, 10], [0, 10]].map(([x, y]) => ({ x, y, ix: x, iy: y, ox: x, oy: y })) }];
+  const moved = fxGeometry(sq, [{ id: 'a', kind: 'transform', on: true, dx: 5, dy: -2, scale: 100, rotate: 0 }]);
+  expect(moved[0].nodes[0]).toMatchObject({ x: 5, y: -2 });
+  expect(fxGeometry(sq, [{ id: 'a', kind: 'transform', on: false, dx: 5 }])[0].nodes[0].x).toBe(0);
+  expect(fxReach([{ id: 'o', kind: 'offset', on: true, distance: 8 }, { id: 'b', kind: 'blur', on: true, radius: 2 }])).toBe(14);
+});
+test('BMP and TIFF headers', async () => {
+  const px = new Uint8ClampedArray([255, 0, 0, 255, 0, 255, 0, 128]);
+  const bmp = new Uint8Array(await encodeBMP(px, 2, 1).arrayBuffer());
+  expect(String.fromCharCode(bmp[0], bmp[1])).toBe('BM');
+  expect(bmp[122 + 2]).toBe(255); // first pixel's red in BGRA
+  const tif = new Uint8Array(await encodeTIFF(px, 2, 1).arrayBuffer());
+  expect(String.fromCharCode(tif[0], tif[1])).toBe('II');
+  expect(tif[8 + 7]).toBe(128);
+});

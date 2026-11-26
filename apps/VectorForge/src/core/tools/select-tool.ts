@@ -32,7 +32,7 @@ const HANDLES: [number, number][] = [[0, 0], [0.5, 0], [1, 0], [1, 0.5], [1, 1],
 export class SelectTool implements Tool {
   id = 'select' as const;
   cursor = 'default';
-  hint = 'Click: select · click a selected object: rotate/skew handles (the selection stays) · click empty space: deselect · Shift: add · Alt+click: select below · Ctrl+click: inside group · Skew: Shift both sides, Ctrl 15° · Drag ◎: pivot';
+  hint = 'Click: select · click a selected object: rotate/skew handles (the selection stays) · click empty space: deselect · Shift: add · Alt+click: select below · Ctrl+click: inside group · constrain key (Ctrl; Preferences › Keyboard): 15° steps, proportions, one axis · Drag ◎: pivot';
   private drag: Drag | null = null;
   /** Inkscape's handle mode: scale handles, or rotate (corners) and skew (sides) handles. */
   mode: 'scale' | 'rotate' = 'scale';
@@ -197,7 +197,10 @@ export class SelectTool implements Tool {
       this.drag = { kind: 'rotate', frame: f, a0: Math.atan2(e.world.y - f.pivot.y, e.world.x - f.pivot.x), ...snap };
       return;
     }
-    const hit = ed.hit(e.world, e.ctrl);
+    // Ctrl+click picks inside groups; but Ctrl+drag on something already selected moves it (constrained when Ctrl
+    // is the constrain key) instead of picking the object inside it.
+    const plain = ed.hit(e.world, false);
+    const hit = e.ctrl && !(plain && s.selection.includes(plain)) ? ed.hit(e.world, true) : plain;
     if (hit) {
       let clickSelect: string | null = null;
       // Inkscape: clicking an object that is already selected (alone or with others) switches between the scale and
@@ -268,10 +271,10 @@ export class SelectTool implements Tool {
         let dx = e.world.x - d.start.x, dy = e.world.y - d.start.y;
         if (!d.moved && Math.hypot(dx, dy) * ed.viewport.zoom < 3) return;
         d.moved = true;
-        if (e.shift) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }
+        if (e.constrain) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }
         const snap = ed.snapper.snapRect({ ...d.r0, x: d.r0.x + dx, y: d.r0.y + dy }, ed.viewport.zoom, e.alt);
-        if (!e.shift || dx) dx += snap.dx;
-        if (!e.shift || dy) dy += snap.dy;
+        if (!e.constrain || dx) dx += snap.dx;
+        if (!e.constrain || dy) dy += snap.dy;
         for (const [id, t] of d.t0) { s.update(id, { transform: t }, true); translateWorld(s, id, dx, dy); }
         ed.overlay.lines = snap.lines; ed.overlay.distances = snap.distances;
         s.emit('change');
@@ -289,12 +292,12 @@ export class SelectTool implements Tool {
       case 'skew': {
         const f = d.frame, q = apply(invert(f.m), e.world);
         const horiz = d.u === 0.5;
-        // Plain: the opposite side stays put and only this side moves. Shift: both sides move (the skew is around the
-        // middle). Ctrl: 15° steps.
-        const anchor = e.shift ? (horiz ? f.b.y + f.b.h / 2 : f.b.x + f.b.w / 2) : horiz ? f.b.y + f.b.h * (1 - d.v) : f.b.x + f.b.w * (1 - d.u);
+        // The dragged side only, or both sides around the middle (Preferences › Keyboard › Skew, and its key held);
+        // the constrain key: 15° steps.
+        const anchor = e.skewBoth ? (horiz ? f.b.y + f.b.h / 2 : f.b.x + f.b.w / 2) : horiz ? f.b.y + f.b.h * (1 - d.v) : f.b.x + f.b.w * (1 - d.u);
         const arm = horiz ? f.b.y + f.b.h * d.v - anchor : f.b.x + f.b.w * d.u - anchor;
         let k = Math.abs(arm) > 1e-9 ? (horiz ? q.x - d.q0.x : q.y - d.q0.y) / arm : 0;
-        if (e.ctrl) k = Math.tan(Math.round(Math.atan(k) / (15 * DEG)) * 15 * DEG);
+        if (e.constrain) k = Math.tan(Math.round(Math.atan(k) / (15 * DEG)) * 15 * DEG);
         const L: Mat = horiz ? [1, 0, k, 1, -k * anchor, 0] : [1, k, 0, 1, 0, -k * anchor];
         d.M = multiply(f.m, multiply(L, invert(f.m)));
         // Live, like Inkscape: re-apply the skew to the original objects on every move.
@@ -310,11 +313,11 @@ export class SelectTool implements Tool {
         if (f.single) {
           const t = d.t0.get(f.single)!;
           let rot = t.rotation + delta;
-          if (e.shift) rot = Math.round(rot / 15) * 15;
+          if (e.constrain) rot = Math.round(rot / 15) * 15;
           s.update(f.single, { transform: { ...t, rotation: normAngle(rot) } });
           ed.status(`Rotation ${fmt(normAngle(rot))}°`);
         } else {
-          if (e.shift) delta = Math.round(delta / 15) * 15;
+          if (e.constrain) delta = Math.round(delta / 15) * 15;
           const R = about(rotate(delta), f.pivot);
           for (const [id, w] of d.w0) { s.update(id, { transform: d.t0.get(id)! }, true); s.setWorldMatrix(id, multiply(R, w)); }
           s.emit('change');
@@ -326,8 +329,12 @@ export class SelectTool implements Tool {
         const f = d.frame;
         const pts: Vec[] = [];
         for (const u of [0, 0.5, 1]) for (const v of [0, 0.5, 1]) pts.push(this.framePoint(f, u, v));
-        // Pivot snaps to the frame's corners/edge-midpoints/center, then guides & pixel grid.
-        const p = ed.snapper.snapToPoints(e.world, pts, ed.viewport.zoom);
+        // The rotation center snaps to the box's points and the objects' own nodes, glides along their outlines and
+        // the box's edges, then to everything else (Snapping › Rotation center; Alt: free).
+        const box = [this.framePoint(f, 0, 0), this.framePoint(f, 1, 0), this.framePoint(f, 1, 1), this.framePoint(f, 0, 1)];
+        const sp = ed.snapper.snapPivot(e.world, box, pts, f.single ? [f.single] : topLevelSelection(s), ed.viewport.zoom, e.alt);
+        const p = sp.p;
+        ed.status(sp.text ? `${sp.text} · Alt: free` : 'Rotation center · Alt: free');
         if (f.single) {
           const q = apply(invert(s.worldMatrix(f.single)), p);
           s.update(f.single, { transform: movePivot(s.get(f.single)!.transform, q.x, q.y) });
@@ -366,7 +373,7 @@ export class SelectTool implements Tool {
 
   private doScale(d: Extract<Drag, { kind: 'scale' }>, e: PointerInfo) {
     const ed = this.ed, s = ed.store, f = d.frame;
-    const fromCenter = e.ctrl;
+    const fromCenter = !!e.alt2;
     const au = fromCenter ? 0.5 : 1 - d.u, av = fromCenter ? 0.5 : 1 - d.v;
     const A = { x: f.b.x + f.b.w * au, y: f.b.y + f.b.h * av };
     const H = { x: f.b.x + f.b.w * d.u, y: f.b.y + f.b.h * d.v };
@@ -377,7 +384,7 @@ export class SelectTool implements Tool {
     const q = apply(invert(f.m), pw);
     let fx = d.u === 0.5 ? 1 : (q.x - A.x) / (H.x - A.x || 1e-9);
     let fy = d.v === 0.5 ? 1 : (q.y - A.y) / (H.y - A.y || 1e-9);
-    if (e.shift) {
+    if (e.constrain) {
       if (d.u === 0.5) fx = Math.abs(fy) * Math.sign(fx || 1);
       else if (d.v === 0.5) fy = Math.abs(fx) * Math.sign(fy || 1);
       else { const m = Math.max(Math.abs(fx), Math.abs(fy)); fx = m * Math.sign(fx || 1); fy = m * Math.sign(fy || 1); }

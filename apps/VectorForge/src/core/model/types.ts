@@ -92,7 +92,7 @@ export interface ImagePaint {
 export type BlendMode = 'normal' | 'multiply' | 'screen' | 'overlay' | 'darken' | 'lighten' | 'color-dodge' | 'color-burn' | 'hard-light' | 'soft-light' | 'difference' | 'exclusion' | 'hue' | 'saturation' | 'color' | 'luminosity';
 
 /** One more stroke paint (Figma's multiple strokes): drawn over the main stroke, with the same weight and settings. */
-export interface StrokePaint { paint: Paint; hidden?: boolean }
+export interface StrokePaint { paint: Paint; hidden?: boolean; /** Its own effects (Appearance: Offset Path, Transform…). */ fx?: import('../paint/paintfx').PaintFx[] }
 /** One more fill (Figma's multiple fills): drawn over the main fill, in the same shape. */
 export type FillPaint = StrokePaint;
 
@@ -100,6 +100,9 @@ export interface Style {
   fill: Paint;
   /** More fills (Figma's): painted in order over `fill`; hidden ones are kept but not drawn. */
   fills?: FillPaint[];
+  /** The main fill's and the main stroke's own effects (Appearance). */
+  fillFx?: import('../paint/paintfx').PaintFx[];
+  strokeFx?: import('../paint/paintfx').PaintFx[];
   stroke: Paint;
   /**
    * More strokes (Figma's): painted in order over `stroke`, each with its own paint, sharing the stroke's weight,

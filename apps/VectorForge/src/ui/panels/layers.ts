@@ -254,8 +254,14 @@ export class LayersPanel {
   private caret(n: VNode): HTMLElement {
     if (!isContainer(n) || !n.children.length) return h('span', { class: 'caret-spacer' });
     const open = n.expanded !== false;
-    const b = h('button', { class: `caret${open ? ' open' : ''}`, title: open ? 'Collapse' : 'Expand' }, svgIcon(ICONS.caret, 10));
-    b.onclick = (e) => { e.stopPropagation(); this.s.update(n.id, { expanded: !open } as Partial<VNode>, true); this.render(); };
+    const b = h('button', { class: `caret${open ? ' open' : ''}`, title: open ? 'Collapse (Shift: everything inside too)' : 'Expand (Shift: everything inside too)' }, svgIcon(ICONS.caret, 10));
+    b.onclick = (e) => {
+      e.stopPropagation();
+      // Shift+click (Roblox Studio): this one and every layer and group inside it, all the way down.
+      const ids = e.shiftKey ? [n.id, ...this.s.descendants(n.id).filter((d) => { const c = this.s.get(d); return !!c && isContainer(c) && c.children.length > 0; })] : [n.id];
+      for (const id of ids) this.s.update(id, { expanded: !open } as Partial<VNode>, true);
+      this.render();
+    };
     b.ondblclick = (e) => e.stopPropagation();
     return b;
   }

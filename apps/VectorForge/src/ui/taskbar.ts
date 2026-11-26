@@ -31,6 +31,17 @@ export const TASK_ITEMS: { id: string; icon: IconName; short?: string }[] = [
   { id: 'ext.radial', icon: 'radial' }, { id: 'tool.builder', icon: 'builder' },
   { id: 'align.left', icon: 'alignL' }, { id: 'align.hcenter', icon: 'alignHC' }, { id: 'align.right', icon: 'alignR' },
   { id: 'align.top', icon: 'alignT' }, { id: 'align.vcenter', icon: 'alignVC' }, { id: 'align.bottom', icon: 'alignB' },
+  // VectorCraft's contextual bar and more: edit, offset, recolor, clip / mask, clipboard, order, symbols, export.
+  { id: 'tool.direct', icon: 'direct', short: 'Edit Path' }, { id: 'path.offset', icon: 'outset', short: 'Offset Path' }, { id: 'path.expandCorners', icon: 'sharpCorners' },
+  { id: 'ext.dynamicOffset', icon: 'outset', short: 'Dynamic offset' }, { id: 'edit.recolor', icon: 'swatches', short: 'Recolor' },
+  { id: 'object.clipSet', icon: 'clipMask', short: 'Clip' }, { id: 'object.clipRelease', icon: 'clipMask', short: 'Release clip' }, { id: 'object.maskSet', icon: 'clipMask', short: 'Mask' },
+  { id: 'edit.copy', icon: 'copy' }, { id: 'edit.cut', icon: 'cut' }, { id: 'edit.paste', icon: 'paste' }, { id: 'edit.pasteStyle', icon: 'paste', short: 'Paste style' },
+  { id: 'edit.clone', icon: 'clone' }, { id: 'object.raise', icon: 'raise' }, { id: 'object.lower', icon: 'lower' },
+  { id: 'object.rot90CCW', icon: 'rotCCW' }, { id: 'object.rotCW', icon: 'rotCW' }, { id: 'object.rotCCW', icon: 'rotCCW' },
+  { id: 'object.toSymbol', icon: 'symbols' }, { id: 'object.saveToLibrary', icon: 'library', short: 'To library' }, { id: 'object.arrange', icon: 'arrange' },
+  { id: 'select.sameFill', icon: 'swatches', short: 'Same fill' }, { id: 'select.sameType', icon: 'select', short: 'Same type' },
+  { id: 'view.zoomSelection', icon: 'zoomSel' }, { id: 'file.exportPNG', icon: 'exportI', short: 'Export PNG' }, { id: 'file.exportSVG', icon: 'exportI', short: 'Export SVG' },
+  { id: 'ext.iconBoxes', icon: 'iconBox' }, { id: 'path.textOnPath', icon: 'textPath' }, { id: 'object.blendMake', icon: 'blend' },
 ];
 /** Property fields that are on the bar out of the box (fill, stroke, opacity and the corners live here, not up top). */
 export const TASK_PROPS = ['prop:fill', 'prop:strokeColor', 'prop:opacity', 'prop:stroke', 'prop:corners'];
@@ -370,6 +381,7 @@ export class TaskBar {
     const it = PROP_ITEMS.find((x) => x.id === id)!;
     const wb = () => selectionBounds(s, ids()) ?? { x: 0, y: 0, w: 0, h: 0 };
     const one = () => (ids().length === 1 ? s.get(ids()[0])! : null);
+    const texts = () => ids().map((x) => s.get(x)!).filter((n): n is Extract<VNode, { type: 'text' }> => n.type === 'text');
     const unit = () => (this.ed.unit ?? 'px') as Unit;
     const get = (): number => {
       switch (id) {
@@ -380,6 +392,11 @@ export class TaskBar {
         case 'prop:rot': return deg360(one()?.transform.rotation ?? 0);
         case 'prop:opacity': return Math.round((s.get(ids()[0])?.style.opacity ?? 1) * 100);
         case 'prop:blur': return s.get(ids()[0])?.style.blur ?? 0;
+        case 'prop:miter': return s.get(ids()[0])?.style.miterLimit ?? 4;
+        case 'prop:fontSize': case 'prop:lineHeight': case 'prop:tracking': {
+          const t = texts()[0];
+          return !t ? 0 : id === 'prop:fontSize' ? t.fontSize : id === 'prop:lineHeight' ? t.lineHeight : t.letterSpacing;
+        }
         default: return (s.get(ids()[0])?.style.strokeWidth ?? 0);
       }
     };
@@ -393,11 +410,18 @@ export class TaskBar {
       else if (id === 'prop:rot') { const n = one(); if (n) { s.update(n.id, { transform: { ...n.transform, rotation: deg360(v) } }); done('Rotate'); } }
       else if (id === 'prop:opacity') { for (const x of sel) s.update(x, { style: { ...s.get(x)!.style, opacity: Math.max(0, Math.min(100, v)) / 100 } }); done('Opacity'); }
       else if (id === 'prop:blur') { for (const x of sel) s.update(x, { style: { ...s.get(x)!.style, blur: Math.max(0, v) } }); done('Blur'); }
+      else if (id === 'prop:miter') { for (const x of sel) s.update(x, { style: { ...s.get(x)!.style, miterLimit: Math.max(1, v) } }); done('Miter limit'); }
+      else if (id === 'prop:fontSize' || id === 'prop:lineHeight' || id === 'prop:tracking') {
+        const k = id === 'prop:fontSize' ? 'fontSize' : id === 'prop:lineHeight' ? 'lineHeight' : 'letterSpacing';
+        const val = k === 'fontSize' ? Math.max(1, v) : k === 'lineHeight' ? Math.max(0.1, v) : v;
+        for (const t of texts()) s.update(t.id, { [k]: val } as Partial<VNode>);
+        done(k === 'fontSize' ? 'Font size' : k === 'lineHeight' ? 'Line height' : 'Tracking');
+      }
       else { for (const x of sel) s.update(x, { style: { ...s.get(x)!.style, strokeWidth: Math.max(0, v) } }); done('Stroke width'); }
     };
-    const short: Record<string, string> = { 'prop:x': 'X', 'prop:y': 'Y', 'prop:w': 'W', 'prop:h': 'H', 'prop:rot': '∠', 'prop:opacity': 'α', 'prop:stroke': '≡', 'prop:blur': 'Blur' };
+    const short: Record<string, string> = { 'prop:x': 'X', 'prop:y': 'Y', 'prop:w': 'W', 'prop:h': 'H', 'prop:rot': '∠', 'prop:opacity': 'α', 'prop:stroke': '≡', 'prop:blur': 'Blur', 'prop:miter': 'Miter', 'prop:fontSize': 'Size', 'prop:lineHeight': '↕', 'prop:tracking': '↔' };
     const props: Record<string, PropKey> = { 'prop:x': 'x', 'prop:y': 'y', 'prop:w': 'w', 'prop:h': 'h', 'prop:rot': 'rotation', 'prop:opacity': 'opacity', 'prop:stroke': 'strokeWidth', 'prop:blur': 'blur' };
-    const nb = new NumberBox({ label: id === 'prop:rot' ? undefined : short[id], icon: id === 'prop:rot' ? 'rotateT' : undefined, title: it.label, get, set: (v, f) => set(v, f), step: id === 'prop:opacity' ? 5 : 1, prop: props[id] ?? null, live: true, suffix: id === 'prop:rot' ? '°' : id === 'prop:opacity' ? '%' : '', reset: id === 'prop:opacity' ? 100 : undefined });
+    const nb = new NumberBox({ label: id === 'prop:rot' ? undefined : short[id], icon: id === 'prop:rot' ? 'rotateT' : undefined, title: it.label, get, set: (v, f) => set(v, f), step: id === 'prop:opacity' ? 5 : id === 'prop:lineHeight' ? 0.05 : 1, prop: props[id] ?? null, live: true, suffix: id === 'prop:rot' ? '°' : id === 'prop:opacity' ? '%' : id === 'prop:fontSize' ? 'px' : '', reset: id === 'prop:opacity' ? 100 : undefined });
     const inp = nb.input;
     (inp as HTMLInputElement & { _sync?: () => void })._sync = () => nb.sync();
     const wrap = h('div', { class: 'tb-prop', title: it.label }, nb.el);

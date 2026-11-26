@@ -303,6 +303,7 @@ export class App {
       A('file.export', 'Export…', 'File', () => exportDialog(ed)),
       A('file.exportPNG', 'Quick Export PNG (1×, 2×, 4×)', 'File', () => this.exportPNG([1, 2, 4], true, sel() ? cmd.topLevelSelection(s) : undefined)),
       A('file.exportSVG', 'Export SVG', 'File', () => this.exportSVG(sel() ? cmd.topLevelSelection(s) : undefined)),
+      A('file.exportPDF', 'Export PDF…', 'File', () => void this.exportPDF(sel() ? cmd.topLevelSelection(s) : undefined)),
       A('file.exportInkscape', 'Save as Inkscape SVG (lossless)', 'File', () => this.exportSVG(undefined, true)),
       A('file.download', 'Save a Copy…', 'File', () => void this.saveAs(true)),
       A('file.saveTemplate', 'Save as Default Template', 'File', () => {
@@ -402,6 +403,15 @@ export class App {
       A('path.removeFromPath', 'Remove Text from Path', 'Path', () => removeFromPath(s), () => textsOnPath(s).length > 0),
       A('panel.textPath', 'Text on Path panel', 'Window', () => this.openPanel('textpath')),
       A('panel.history', 'History panel', 'Window', () => this.openPanel('history')),
+      // Inkscape: arrows move by the nudge distance, Shift ×10, Alt one screen pixel (each rebindable).
+      ...(['Left', 'Right', 'Up', 'Down'] as const).flatMap((d) => (['', '10', 'Px'] as const).map((m) => A(`edit.nudge${d}${m}`, `Nudge ${d.toLowerCase()}${m === '10' ? ' ×10' : m === 'Px' ? ' one screen pixel' : ''}`, 'Edit', () => {
+        const st = m === 'Px' ? 1 / ed.viewport.zoom : (m === '10' ? 10 : 1) * ed.options.nudge;
+        const dx = d === 'Left' ? -st : d === 'Right' ? st : 0, dy = d === 'Up' ? -st : d === 'Down' ? st : 0;
+        for (const id of cmd.topLevelSelection(s)) cmd.translateWorld(s, id, dx, dy);
+        ed.lastTransform = [1, 0, 0, 1, dx, dy];
+        s.emit('change'); s.commit('Move');
+      }, sel))),
+      A('view.seamless', 'Seamless Texture (show the page tiled)', 'View', () => { const d = this.store.doc; d.seamless = d.seamless ? undefined : true; s.emit('change'); s.commit(d.seamless ? 'Seamless on' : 'Seamless off'); ed.requestRender(); this.statusBar.refresh(); }),
       pf('divide', 'Divide'), pf('trim', 'Trim'), pf('merge', 'Merge'), pf('crop', 'Crop'), pf('minusBack', 'Minus Back'),
       A('path.pf.outline', 'Outline', 'Path', () => pathfinder(s, 'outline'), sel),
       A('ext.dynamicOffset', 'Dynamic Offset', 'Extensions', () => dynamicOffset(s), sel),
@@ -454,7 +464,7 @@ export class App {
       'path.splitPath': 'splitPath', 'path.fracture': 'fracture', 'path.flatten': 'flatten', 'path.inset': 'inset', 'path.outset': 'outset', 'path.offset': 'outset',
       'path.simplify': 'simplify', 'path.reverse': 'reverse', 'path.expandCorners': 'roundrect', 'tool.builder': 'builder',
       'path.pf.divide': 'pfDivide', 'path.pf.trim': 'pfTrim', 'path.pf.merge': 'pfMerge', 'path.pf.crop': 'pfCrop', 'path.pf.outline': 'pfOutline', 'path.pf.minusBack': 'pfMinusBack',
-      'file.new': 'newDoc', 'file.open': 'folder', 'file.save': 'download', 'file.import': 'image', 'file.export': 'exportI', 'view.palette': 'search', 'edit.find': 'find', 'object.arrange': 'arrange', 'object.toSymbol': 'symbols', 'edit.clone': 'clone', 'edit.unlinkClone': 'unlink', 'edit.selectOriginal': 'select', 'file.snapshots': 'duplicate', 'file.takeSnapshot': 'duplicate', 'help.start': 'home', 'file.exportPNG': 'exportI', 'file.exportSVG': 'exportI', 'file.docProps': 'docSetup', 'file.prefs': 'settings',
+      'file.new': 'newDoc', 'file.open': 'folder', 'file.save': 'download', 'file.import': 'image', 'file.export': 'exportI', 'view.palette': 'search', 'edit.find': 'find', 'object.arrange': 'arrange', 'object.toSymbol': 'symbols', 'edit.clone': 'clone', 'edit.unlinkClone': 'unlink', 'edit.selectOriginal': 'select', 'file.snapshots': 'duplicate', 'file.takeSnapshot': 'duplicate', 'help.start': 'home', 'file.exportPNG': 'exportI', 'file.exportSVG': 'exportI', 'file.exportPDF': 'exportI', 'file.docProps': 'docSetup', 'file.prefs': 'settings',
       'edit.copy': 'copy', 'edit.cut': 'cut', 'edit.paste': 'paste', 'edit.pasteInPlace': 'paste', 'object.ungroup': 'ungroup',
       'view.zoomSelection': 'zoomSel', 'view.zoomDrawing': 'zoomDrawing', 'view.zoomPage': 'zoomPage', 'view.zoomOut': 'zoomT',
       'panel.fillStroke': 'color', 'panel.layers': 'layers', 'panel.align': 'align', 'panel.transform': 'transform', 'panel.swatches': 'swatches', 'panel.pathfinder': 'pathfinder', 'panel.stroke': 'stroke', 'panel.gradient': 'gradient', 'panel.symbols': 'symbols', 'panel.effects': 'pathEffects', 'path.textOnPath': 'textPath', 'path.removeFromPath': 'textPath', 'panel.textPath': 'textPath', 'panel.history': 'history', 'select.sameDialog': 'select', 'file.saveAs': 'download', 'file.download': 'download', 'file.close': 'close',
@@ -471,9 +481,15 @@ export class App {
   private menus(): [string, MenuItem[]][] {
     const ed = this.editor, sn = ed.snapper.settings, host = () => this.host;
     const checkPanel = (id: string): MenuItem => ({ label: this.panels[id].title, run: () => host().toggle(id), check: () => host().isOpen(id) });
+    // File › Open Recent: the files you opened or made (newest first), and a way to clear the list.
+    const recentMenu = (): MenuItem[] => {
+      const list = listRecents().slice(0, 15);
+      if (!list.length) return [{ label: '(No recent files)', run: () => {} }];
+      return [...list.map((r) => ({ label: r.name, run: () => void this.openRecent(r) })), null, { label: 'Clear Recent Files', run: () => { for (const r of listRecents()) void removeRecent(r.id); } }];
+    };
     const chk = (id: string, check: () => boolean): MenuItem => ({ label: this.keys.actions.get(id)!.label, run: () => this.keys.run(id), check, key: this.keys.label(id) });
     return [
-      ['File', ['file.new', 'file.open', 'file.close', null, 'file.save', 'file.saveAs', 'file.download', { label: 'Template', sub: ['file.saveTemplate', 'file.clearTemplate'] }, null, 'file.import', null, 'file.export', 'file.exportPNG', 'file.exportSVG', 'file.exportInkscape', 'file.motion', null, { label: 'Snapshots', sub: ['file.takeSnapshot', 'file.snapshots'] }, null, 'file.docProps', 'file.install', 'file.svgApp']],
+      ['File', ['file.new', 'file.open', { label: 'Open Recent', get sub() { return recentMenu(); } }, 'file.close', null, 'file.save', 'file.saveAs', 'file.download', { label: 'Template', sub: ['file.saveTemplate', 'file.clearTemplate'] }, null, 'file.import', null, 'file.export', 'file.exportPNG', 'file.exportSVG', 'file.exportPDF', 'file.exportInkscape', 'file.motion', null, { label: 'Snapshots', sub: ['file.takeSnapshot', 'file.snapshots'] }, null, 'file.docProps', 'file.install', 'file.svgApp']],
       ['Edit', ['edit.undo', 'edit.redo', 'panel.history', null, 'edit.cut', 'edit.copy', 'edit.paste', 'edit.pasteInPlace', 'edit.pasteStyle', 'edit.duplicate', { label: 'Clone', sub: ['edit.clone', 'edit.unlinkClone', 'edit.selectOriginal'] }, 'edit.repeatTransform', 'edit.delete', null, { label: 'Edit Colors', sub: ['edit.recolor'] }, 'edit.find', null, 'paint.swap', 'paint.default', null, 'file.prefs']],
       ['Object', ['object.group', 'object.ungroup', null, { label: 'Blend', sub: ['object.blendMake', 'object.blendRelease', 'object.blendExpand'] }, { label: 'Order', sub: ['object.top', 'object.raise', 'object.lower', 'object.bottom'] }, 'object.arrange', 'object.toSymbol',
         { label: 'Align', sub: ['align.left', 'align.hcenter', 'align.right', null, 'align.top', 'align.vcenter', 'align.bottom'] },
@@ -486,7 +502,7 @@ export class App {
         'path.simplify', 'path.reverse', 'path.expandCorners', null, 'path.textOnPath', 'path.removeFromPath', null, 'tool.builder']],
       ['Select', ['select.all', 'select.allLayers', 'select.none', 'select.invert', null, 'select.next', 'select.prev', null, { label: 'Same', sub: ['select.sameDialog', null, 'select.sameFillStroke', 'select.sameFill', 'select.sameStroke', 'select.sameStrokeStyle', 'select.sameType'] }]],
       ['View', ['view.zoomIn', 'view.zoomOut', 'view.zoom100', 'view.zoomSelection', 'view.zoomDrawing', 'view.zoomPage', null,
-        chk('view.outline', () => ed.outlineMode), chk('view.rulers', () => PREFS.rulers !== false), chk('view.showGrid', () => !!this.store.doc.grid?.show), chk('view.isoGrid', () => this.store.doc.grid?.type === 'iso'), chk('view.pixelGrid', () => ed.showPixelGrid), chk('view.guides', () => sn.guides), null,
+        chk('view.outline', () => ed.outlineMode), chk('view.seamless', () => !!this.store.doc.seamless), chk('view.rulers', () => PREFS.rulers !== false), chk('view.showGrid', () => !!this.store.doc.grid?.show), chk('view.isoGrid', () => this.store.doc.grid?.type === 'iso'), chk('view.pixelGrid', () => ed.showPixelGrid), chk('view.guides', () => sn.guides), null,
         chk('view.snapping', () => sn.enabled), chk('view.smartGuides', () => sn.smart), chk('view.pointSnap', () => sn.point), chk('view.grid', () => sn.grid), chk('view.pixelSnap', () => sn.pixel)]],
       ['Extensions', [{ label: 'Offsets', sub: ['ext.dynamicOffset', 'ext.linkedOffset'] }, { label: 'Pixelate', sub: ['effect.colorHalftone'] }, null, 'ext.traceBitmap', null, { label: 'Generate from Path', sub: ['ext.fillBetween'] }, { label: 'Roblox', sub: ['ext.iconBoxes', 'ext.nineSlice', 'ext.spriteSheet', 'ext.radial'] }, null, { label: 'Custom', get sub() { return customMenu(); } }]],
       ['Window', [
@@ -514,6 +530,7 @@ export class App {
     // Home (the start page) sits at the very start of the menu bar, before File.
     const homeBtn = h('button', { class: 'mb-home', title: 'Home: new document, open, recent files' }, svgIcon(ICONS.home, 14));
     homeBtn.onclick = () => this.docs.showHome();
+    homeBtn.oncontextmenu = (e) => { e.preventDefault(); this.docs.stripMenu(e.clientX, e.clientY); };
     this.control = new ControlBar(ed);
     this.control.onOpenPanel = (id) => this.openPanel(id);
     this.control.onDocSetup = () => this.documentSetup();
@@ -815,6 +832,8 @@ export class App {
       if (!shown) requestAnimationFrame(() => { window.dispatchEvent(new Event('resize')); this.editor.requestRender(); });
     };
     this.docs.onNew = () => this.newDocument();
+    this.docs.onOpen = () => void this.openDialog();
+    this.docs.recent = () => listRecents().map((r) => ({ label: r.name, run: () => void this.openRecent(r) }));
     this.docs.blank = () => this.blankDoc();
     window.addEventListener('beforeunload', () => { this.autosave(); });
     // Canvas zoom/pan changes come from many places: poll cheaply each frame for the zoom field.
@@ -936,8 +955,10 @@ export class App {
     if (spec.name === `Untitled-${this.untitled}`) this.untitled++;
     const d = this.blankDoc(spec);
     if (!spec.template) {
-      d.unit = spec.unit; d.bleed = spec.bleed; d.colorMode = spec.colorMode; d.ppi = spec.ppi; d.seamless = spec.seamless || undefined;
+      d.unit = spec.unit; d.bleed = spec.bleed; d.colorMode = spec.colorMode; d.ppi = spec.ppi;
     }
+    // Seamless is the window's choice even when the document starts from the default template.
+    d.seamless = spec.seamless || undefined;
     this.docs.open(d);
     if (spec.unit) this.editor.unit = spec.unit;
     this.applyPreviewMode(spec.preview);
@@ -999,16 +1020,6 @@ export class App {
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && ['c', 'x', 'v'].includes(e.key.toLowerCase())) return;
       if (e.key === 'Escape') { e.preventDefault(); if (s.scope) { const prev = s.scope; s.scope = null; s.setSelection([prev]); } else s.setSelection([]); return; }
       if (this.keys.handle(e)) { e.preventDefault(); return; }
-      if (e.key.startsWith('Arrow') && s.selection.length && !e.ctrlKey && !e.metaKey) {
-        e.preventDefault();
-        // Inkscape: arrows move by the nudge distance, Shift ×10, Alt one screen pixel.
-        const st = e.altKey ? 1 / ed.viewport.zoom : (e.shiftKey ? 10 : 1) * ed.options.nudge;
-        const dx = e.key === 'ArrowLeft' ? -st : e.key === 'ArrowRight' ? st : 0, dy = e.key === 'ArrowUp' ? -st : e.key === 'ArrowDown' ? st : 0;
-        for (const id of cmd.topLevelSelection(s)) cmd.translateWorld(s, id, dx, dy);
-        ed.lastTransform = [1, 0, 0, 1, dx, dy];
-        s.emit('change'); s.commit('Move');
-        return;
-      }
       if ((e.ctrlKey || e.metaKey) && e.key.startsWith('Arrow')) {
         e.preventDefault();
         const d = 40;
@@ -1246,6 +1257,14 @@ export class App {
     const { exportSVG } = await import('../io/svg-export');
     const name = ids?.length === 1 ? this.store.get(ids[0])!.name : this.store.doc.name;
     const path = await saveDialog(embed ? 'Save as Inkscape SVG' : 'Export SVG', `${safeName(name)}.svg`, exportSVG(this.store, { ids, embedProject: embed }), [{ name: 'SVG', ext: ['svg'], mime: 'image/svg+xml' }], (await this.exportFolder())?.path);
+    if (path) { rememberRecent(path); notifySaved(`Exported ${baseName(path)}`, native() ? path : null); }
+  }
+  /** File › Export PDF: one page per artboard (the selection alone when objects are selected). */
+  private async exportPDF(ids?: string[]) {
+    const { exportPDF } = await import('../io/pdf-export');
+    const name = ids?.length === 1 ? this.store.get(ids[0])!.name : this.store.doc.name;
+    const blob = await busy('Exporting PDF', () => exportPDF(this.editor, ids?.length ? { ids, area: selectionBounds(this.store, ids) ?? undefined, artboards: false } : {}));
+    const path = await saveDialog('Export PDF', `${safeName(name)}.pdf`, blob, [{ name: 'PDF', ext: ['pdf'], mime: 'application/pdf' }], (await this.exportFolder())?.path);
     if (path) { rememberRecent(path); notifySaved(`Exported ${baseName(path)}`, native() ? path : null); }
   }
   /** Where exports go: the document's folder, else the default folder. */

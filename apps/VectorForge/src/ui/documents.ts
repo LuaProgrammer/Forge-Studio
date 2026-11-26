@@ -247,9 +247,34 @@ export class Documents {
       el.onauxclick = (e) => { if (e.button === 1) { e.preventDefault(); this.close(i, () => this.blank()); } };
       return el;
     });
-    const plus = h('button', { class: 'doc-new', title: 'New document (Ctrl+N)' }, svgIcon(ICONS.plus, 12));
+    const plus = h('button', { class: 'doc-new', title: 'New document (Ctrl+N) · right-click for more' }, svgIcon(ICONS.plus, 12));
     plus.onclick = () => this.onNew();
+    plus.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); this.stripMenu(e.clientX, e.clientY); };
+    // The empty part of the strip has the same menu.
+    this.el.oncontextmenu = (e) => { if (e.target === this.el) { e.preventDefault(); this.stripMenu(e.clientX, e.clientY); } };
     this.el.replaceChildren(...tabs, plus);
+  }
+
+  /** Open a file (set by the app). */
+  onOpen: () => void = () => {};
+  /** Recent files to reopen (set by the app). */
+  recent: () => { label: string; run: () => void }[] = () => [];
+  /** The tab strip's menu (the + button, the empty strip): new, open, and every tab at once. */
+  stripMenu(x: number, y: number) {
+    const n = this.tabs.length;
+    contextMenu(x, y, [
+      { label: 'New Document…', icon: 'newDoc', key: 'Ctrl+N', run: () => this.onNew() },
+      { label: 'Open…', icon: 'folder', key: 'Ctrl+O', run: () => this.onOpen() },
+      { label: 'Open Recent', icon: 'undo', disabled: !this.recent().length, sub: this.recent().slice(0, 12).map((r) => ({ label: r.label, run: r.run })) },
+      { label: 'Home', icon: 'home', run: () => this.showHome() },
+      null,
+      { label: 'Next Document', disabled: n < 2, run: () => this.next(1) },
+      { label: 'Previous Document', disabled: n < 2, run: () => this.next(-1) },
+      { label: 'Go to', icon: 'docSetup', disabled: !n, sub: this.tabs.map((t, i) => ({ label: this.live(i) ? this.ed.store.doc.name : t.meta.name, check: i === this.active && !this.home, run: () => this.switchTo(i) })) },
+      null,
+      { label: 'Unload Background Tabs', icon: 'download', disabled: !this.tabs.some((t, i) => !this.live(i) && !t.packed), run: () => { this.tabs.forEach((t, i) => { if (!this.live(i) && !t.packed) this.unload(i); }); } },
+      { label: 'Close All', icon: 'close', disabled: !n, run: () => { for (const t of [...this.tabs].reverse()) this.close(this.tabs.indexOf(t), () => this.blank()); } },
+    ]);
   }
 
   /** Factory for the document left behind when the last tab closes (set by the app). */

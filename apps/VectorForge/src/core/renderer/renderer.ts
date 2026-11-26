@@ -9,7 +9,8 @@ import { textPathLayout } from '../geometry/textpath';
 import { drawHalftone, hardMask } from '../paint/halftone';
 import { widthOutline } from '../geometry/width';
 import { toPath2D, tracePath } from '../geometry/path';
-import { fillPaints, onPaintReady, paintOpacity, paintStyle, strokePaints, type PaintEnv } from './paint';
+import { fillLayers, fillPaints, onPaintReady, paintOpacity, paintStyle, strokeLayers, strokePaints, type PaintEnv } from './paint';
+import { fxBlur, fxChangesGeometry, fxGeometry, type PaintFx } from '../paint/paintfx';
 
 type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
@@ -283,14 +284,22 @@ export class Renderer {
       return;
     }
     const placed = (t: string) => t === 'pattern' || t === 'image' || t === 'mesh';
-    const paints = strokePaints(st), fills = fillPaints(st);
-    const env = fills.some((q) => placed(q.type)) || paints.some((q) => placed(q.type)) ? this.env(n) : {};
+    const strokesL = strokeLayers(st), fillsL = fillLayers(st);
+    const env = fillsL.some((q) => placed(q.paint.type)) || strokesL.some((q) => placed(q.paint.type)) ? this.env(n) : {};
     const a0 = ctx.globalAlpha;
+    const rule = n.type === 'boolean' ? 'evenodd' : st.fillRule;
+    // A paint's own effects (Appearance): its own outline, and its own blur (in device pixels).
+    const kDev = Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])) || 1;
+    const pathOf = (fx?: PaintFx[]) => (fxChangesGeometry(fx) ? this.fxPath(n.id, fx!, rule === 'evenodd') ?? p : p);
+    const blurOn = (fx?: PaintFx[]) => { const b = fxBlur(fx); if (b > 0) ctx.filter = `blur(${b * kDev}px)`; return b > 0; };
     // Every fill paint in turn (the main one, then Figma-style extra fills), each over the last.
     const doFill = () => {
-      for (const fp of fills) {
-        const fill = paintStyle(ctx, fp, env);
-        if (fill) { ctx.fillStyle = fill; ctx.globalAlpha = a0 * paintOpacity(fp); ctx.fill(p, n.type === 'boolean' ? 'evenodd' : st.fillRule); }
+      for (const L of fillsL) {
+        const fill = paintStyle(ctx, L.paint, env);
+        if (!fill) continue;
+        const bl = blurOn(L.fx);
+        ctx.fillStyle = fill; ctx.globalAlpha = a0 * paintOpacity(L.paint); ctx.fill(pathOf(L.fx), rule);
+        if (bl) ctx.filter = 'none';
       }
       ctx.globalAlpha = a0;
     };
@@ -298,9 +307,11 @@ export class Renderer {
     const under = st.paintOrder === 'stroke';
     if (!under) doFill();
     // Every stroke paint in turn (the main one, then Figma-style extra strokes), each over the last.
-    paints.forEach((sp, si) => {
+    strokesL.forEach((L, si) => {
+      const sp = L.paint, p = pathOf(L.fx);
       const stroke = paintStyle(ctx, sp, env);
       ctx.globalAlpha = a0 * paintOpacity(sp);
+      const bl = stroke ? blurOn(L.fx) : false;
       if (stroke && st.strokeWidth > 0 && st.widthProfile?.length) {
         // Variable width (the Width tool): the stroke's outline, filled with its paint.
         const k = Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])) || 1;
@@ -325,11 +336,26 @@ export class Renderer {
         } else ctx.stroke(p);
         ctx.setLineDash([]);
         // Markers once, in the topmost stroke's paint.
-        if (si === paints.length - 1 && (st.markerStart || st.markerMid || st.markerEnd)) this.drawMarkers(ctx, n, m, stroke);
+        if (si === strokesL.length - 1 && (st.markerStart || st.markerMid || st.markerEnd)) this.drawMarkers(ctx, n, m, stroke);
       }
+      if (bl) ctx.filter = 'none';
     });
     ctx.globalAlpha = a0;
     if (under) doFill();
+  }
+
+  /** Outlines of paints with effects, by node geometry and effect settings. */
+  private fxCache = new Map<string, { key: string; p: Path2D }>();
+  private fxPath(id: string, fx: PaintFx[], evenOdd: boolean): Path2D | null {
+    const fxKey = JSON.stringify(fx), key = `${geomKey(this.store, id)}|${fxKey}|${evenOdd}`, ck = `${id}|${fxKey}`;
+    const hit = this.fxCache.get(ck);
+    if (hit && hit.key === key) return hit.p;
+    const d = nodeGeometry(this.store, id);
+    if (!d) return null;
+    const p = toPath2D(fxGeometry(d, fx, evenOdd));
+    if (this.fxCache.size > 512) this.fxCache.clear();
+    this.fxCache.set(ck, { key, p });
+    return p;
   }
 
   /** Variable-width outlines, by geometry, width and profile (and flattening detail). */
@@ -474,7 +500,8 @@ export class Renderer {
   }
 
   /** Precise hit test of a single node at a world point. */
-  hit(ctx: Ctx, id: string, world: { x: number; y: number }, tolerance: number): boolean {
+  /** `area`: count the inside of an unfilled shape too (Alt+wheel's stack: what is under the pointer). */
+  hit(ctx: Ctx, id: string, world: { x: number; y: number }, tolerance: number, area = false): boolean {
     const n = this.store.get(id);
     if (!n) return false;
     const m = this.store.worldMatrix(id);
@@ -489,7 +516,7 @@ export class Renderer {
         }
         const p = this.path2D(id);
         if (!p) return false;
-        const anyFill = hasFill(n.style);
+        const anyFill = area || hasFill(n.style);
         if (anyFill && ctx.isPointInPath(p, world.x, world.y, n.type === 'boolean' ? 'evenodd' : n.style.fillRule)) return true;
         // The grab sensitivity reaches past the painted stroke (or the outline when there's none), like Inkscape.
         ctx.lineWidth = (hasStroke(n.style) ? n.style.strokeWidth : 0) + (tolerance * 2) / Math.sqrt(det);

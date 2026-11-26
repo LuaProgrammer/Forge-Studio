@@ -53,10 +53,15 @@ export interface SnapSettings {
   handles: boolean;
   /** Gradient stops snap to the other stops, the quarters of the line and the middle between two stops. */
   stops: boolean;
+  /**
+   * The rotation center (◎): it snaps to the selection box's corners, edge midpoints and center, the selected objects'
+   * own nodes, and glides along their outlines and the box's edges.
+   */
+  pivot: boolean;
 }
 export const SNAP_DEFAULTS: SnapSettings = { enabled: true, smart: true, point: true, spacing: true, guides: true, artboard: true, grid: false, gridSize: 10, pixel: true, threshold: 6,
   smooth: true, midpoints: true, paths: true, intersections: true, bboxCorners: true, bboxMidpoints: false, centers: true,
-  angles: true, angleStep: 15, perpendicular: true, measures: true, handles: true, stops: true };
+  angles: true, angleStep: 15, perpendicular: true, measures: true, handles: true, stops: true, pivot: true };
 
 /** The angle steps the construction guides can use (Preferences and the snapping popover list these). */
 export const ANGLE_STEPS = [5, 7.5, 15, 22.5, 30, 45, 90];
@@ -676,6 +681,37 @@ export class Snapper {
   }
 
   /** Candidate pivot snap points: corners, edge midpoints and center of a box, plus guide intersections. */
+  /**
+   * Snap the rotation center: to the box's nine points and the selected objects' nodes first, then along their
+   * outlines, then along the box's edges, then to everything else (snapPoint). `box` is the selection box's corners
+   * in order (world); `own` the selected objects.
+   */
+  snapPivot(p: Vec, box: Vec[], pts: Vec[], own: string[], zoom: number, bypass = false): { p: Vec; text: string | null } {
+    if (bypass || !this.settings.enabled) return { p, text: null };
+    if (!this.settings.pivot) return { p: this.snapPoint(p, zoom).p, text: null };
+    const thr = (this.settings.threshold * 1.5) / zoom;
+    const near = (cands: Vec[], text: string) => { let best: Vec | null = null, bd = thr; for (const q of cands) { const d = Math.hypot(q.x - p.x, q.y - p.y); if (d <= bd) { bd = d; best = q; } } return best ? { p: best, text } : null; };
+    const onSegs = (rings: Vec[][], closed: boolean, text: string) => {
+      let best: Vec | null = null, bd = thr;
+      for (const r of rings) for (let i = 0; i < r.length - (closed ? 0 : 1); i++) {
+        const a = r[i], c = r[(i + 1) % r.length], dx = c.x - a.x, dy = c.y - a.y, L2 = dx * dx + dy * dy;
+        const t = L2 ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / L2)) : 0;
+        const q = { x: a.x + dx * t, y: a.y + dy * t }, d = Math.hypot(q.x - p.x, q.y - p.y);
+        if (d <= bd) { bd = d; best = q; }
+      }
+      return best ? { p: best, text } : null;
+    };
+    const nodes: Vec[] = [], rings: Vec[][] = [];
+    for (const id of own) {
+      const d = nodeGeometry(this.store, id);
+      if (!d) continue;
+      const m = this.store.worldMatrix(id);
+      for (const sp of d) for (const n of sp.nodes) nodes.push(apply(m, n));
+      for (const r of flattenPath(d, 0.5 / zoom, m)) rings.push(r.closed ? r.pts : [...r.pts, ...[...r.pts].reverse()]);
+    }
+    return near(pts, 'Center to box point') ?? near(nodes, 'Center to node') ?? onSegs(rings, true, 'Center on path') ?? onSegs([box], true, 'Center on box edge') ?? { p: this.snapPoint(p, zoom).p, text: null };
+  }
+
   snapToPoints(p: Vec, pts: Vec[], zoom: number): Vec {
     if (!this.settings.enabled) return p;
     const thr = (this.settings.threshold * 1.5) / zoom;

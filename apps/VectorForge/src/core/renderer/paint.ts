@@ -306,3 +306,13 @@ export function fillPaints(st: Style): Paint[] {
   for (const x of st.fills ?? []) if (!x.hidden && x.paint.type !== 'none') out.push(x.paint);
   return out;
 }
+
+/** A fill or stroke as drawn: its paint and its own effects. */
+export interface PaintLayer { paint: Paint; fx?: import('../paint/paintfx').PaintFx[] }
+/** Every fill, bottom to top (main first), with its effects; hidden ones and None are left out (the main one stays). */
+export function fillLayers(st: Style): PaintLayer[] {
+  return [{ paint: st.fill, fx: st.fillFx }, ...(st.fills ?? []).filter((x) => !x.hidden && x.paint.type !== 'none').map((x) => ({ paint: x.paint, fx: x.fx }))];
+}
+export function strokeLayers(st: Style): PaintLayer[] {
+  return [{ paint: st.stroke, fx: st.strokeFx }, ...(st.strokes ?? []).filter((x) => !x.hidden && x.paint.type !== 'none').map((x) => ({ paint: x.paint, fx: x.fx }))];
+}

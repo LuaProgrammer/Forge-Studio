@@ -26,7 +26,7 @@ import { notifySaved } from './notify';
 import { PREFS, setPrefs } from './prefs';
 import { contextMenu, type CtxItem } from './ctxmenu';
 
-export type ExportFormat = 'png' | 'jpg' | 'webp' | 'svg' | 'plainsvg';
+export type ExportFormat = 'png' | 'jpg' | 'webp' | 'svg' | 'plainsvg' | 'pdf' | 'svgz' | 'bmp' | 'tiff' | 'ico';
 export interface ExportRow { suffix: string; format: ExportFormat; dpi: number }
 export interface ExportSettings {
   rows: ExportRow[];
@@ -43,10 +43,11 @@ export interface ExportSettings {
   /** Older saved settings (single row). */
   format?: ExportFormat; dpi?: number; scales?: number[];
 }
-const FORMATS: [ExportFormat, string][] = [['png', 'PNG (*.png)'], ['jpg', 'JPG (*.jpg)'], ['webp', 'WebP (*.webp)'], ['svg', 'Inkscape SVG (*.svg)'], ['plainsvg', 'Plain SVG (*.svg)']];
-const EXT: Record<ExportFormat, string> = { png: 'png', jpg: 'jpg', webp: 'webp', svg: 'svg', plainsvg: 'svg' };
-const MIME: Record<ExportFormat, string> = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp', svg: 'image/svg+xml', plainsvg: 'image/svg+xml' };
-const raster = (f: ExportFormat) => f === 'png' || f === 'jpg' || f === 'webp';
+const FORMATS: [ExportFormat, string][] = [['png', 'PNG (*.png)'], ['jpg', 'JPG (*.jpg)'], ['webp', 'WebP (*.webp)'], ['bmp', 'BMP (*.bmp)'], ['tiff', 'TIFF (*.tif)'], ['ico', 'Windows icon (*.ico)'], ['pdf', 'PDF (*.pdf)'], ['svg', 'Inkscape SVG (*.svg)'], ['plainsvg', 'Plain SVG (*.svg)'], ['svgz', 'Compressed SVG (*.svgz)']];
+const EXT: Record<ExportFormat, string> = { png: 'png', jpg: 'jpg', webp: 'webp', svg: 'svg', plainsvg: 'svg', pdf: 'pdf', svgz: 'svgz', bmp: 'bmp', tiff: 'tif', ico: 'ico' };
+const MIME: Record<ExportFormat, string> = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp', svg: 'image/svg+xml', plainsvg: 'image/svg+xml', pdf: 'application/pdf', svgz: 'image/svg+xml', bmp: 'image/bmp', tiff: 'image/tiff', ico: 'image/x-icon' };
+/** Formats made of pixels (they have an image size and DPI). */
+const raster = (f: ExportFormat) => f === 'png' || f === 'jpg' || f === 'webp' || f === 'bmp' || f === 'tiff' || f === 'ico';
 const DEF: ExportSettings = { rows: [{ suffix: '', format: 'png', dpi: 96 }], bg: '#ffffff', bgAlpha: 0, bleed: true, quality: 92, unit: 'px', overwrite: true, prefix: '', selectedOnly: false, padX: 0, padY: 0, padLinked: true, showArea: true };
 const BUILTIN: { name: string; rows: ExportRow[]; bleed?: boolean; bgAlpha?: number }[] = [
   { name: 'Roblox (PNG, edge bleed)', rows: [{ suffix: '', format: 'png', dpi: 96 }], bleed: true },
@@ -158,7 +159,7 @@ export function exportDialog(ed: Editor) {
       const pop = h('div', { class: 'cm xp-pop' });
       if (r.format === 'png') pop.append(check('Alpha edge bleed (Roblox: no dark halos)', () => st.bleed, (v) => { st.bleed = v; }));
       else if (r.format === 'jpg' || r.format === 'webp') pop.append(h('label', { class: 'xp-q' }, h('span', {}, 'Quality'), numIn(st.quality, (v) => { st.quality = Math.max(1, Math.min(100, v)); }, { w: '60px' }), h('span', {}, '%')));
-      else pop.append(h('p', { class: 'hint' }, r.format === 'svg' ? 'Inkscape SVG keeps everything editable when reopened in VectorForge.' : 'Plain SVG: no editor data.'));
+      else pop.append(h('p', { class: 'hint' }, r.format === 'svg' ? 'Inkscape SVG keeps everything editable when reopened in VectorForge.' : r.format === 'pdf' ? 'PDF: one page per artboard (or the area). Shapes, gradients and text (as outlines) stay vector; what PDF can’t draw the same way (patterns, blurs, masks) goes in as a sharp picture.' : r.format === 'svgz' ? 'Compressed SVG: plain SVG, gzipped.' : r.format === 'ico' ? 'Windows icon: the picture fitted into 16, 24, 32, 48, 64, 128 and 256 px squares.' : r.format === 'bmp' || r.format === 'tiff' ? 'Uncompressed, with transparency.' : 'Plain SVG: no editor data.'));
       popAt(b, pop);
     };
     return b;
@@ -346,7 +347,32 @@ export function exportDialog(ed: Editor) {
   };
 
   const render = async (ids: string[] | undefined, region: Rect | undefined, r: ExportRow): Promise<Blob | string | null> => {
-    if (!raster(r.format)) { const { exportSVG } = await import('../io/svg-export'); return exportSVG(s, { ids: ids ?? (tab === 'single' && area === 'selection' ? sel : undefined), embedProject: r.format === 'svg' }); }
+    const only = ids ?? (tab === 'single' && area === 'selection' ? sel : undefined);
+    if (r.format === 'pdf') {
+      const { exportPDF } = await import('../io/pdf-export');
+      try { return await busy('Exporting PDF…', () => exportPDF(ed, { ids: only, area: tab === 'batch' || area !== 'document' ? region : undefined, artboards: tab === 'single' && area === 'document' ? undefined : false })); } catch (e) { toast(`Export failed: ${(e as Error).message}`); return null; }
+    }
+    if (!raster(r.format)) {
+      const { exportSVG } = await import('../io/svg-export');
+      const svg = exportSVG(s, { ids: only, embedProject: r.format === 'svg' });
+      if (r.format !== 'svgz') return svg;
+      const { encodeSVGZ } = await import('../io/formats');
+      return encodeSVGZ(svg);
+    }
+    if (r.format === 'bmp' || r.format === 'tiff' || r.format === 'ico') {
+      const { renderRaster } = await import('../io/png-export');
+      const f = await import('../io/formats');
+      try {
+        return await busy(`Exporting ${r.format.toUpperCase()}…`, async () => {
+          const bg = st.bgAlpha > 0 ? { color: st.bg, alpha: st.bgAlpha } : undefined;
+          // An icon is made from a sharp rendering (fitted down to its sizes); the others at the export size.
+          const scale = r.format === 'ico' ? Math.max(1, 256 / Math.max(region?.w ?? 256, region?.h ?? 256)) * 2 : r.dpi / 96;
+          const out = renderRaster(ed, { ids, region, scale, bleed: false, bgColor: bg, ...shape(ids, region) });
+          if (!out) return null;
+          return r.format === 'bmp' ? f.encodeBMP(out.pixels, out.width, out.height) : r.format === 'tiff' ? f.encodeTIFF(out.pixels, out.width, out.height, Math.round(r.dpi)) : f.encodeICO(out.canvas);
+        });
+      } catch (e) { toast(`Export failed: ${(e as Error).message}`); return null; }
+    }
     const { renderRasterBlob } = await import('../io/png-export');
     const bgColor = st.bgAlpha > 0 ? { color: st.bg, alpha: st.bgAlpha } : r.format === 'jpg' ? { color: '#ffffff', alpha: 1 } : undefined;
     // Up to 32 768 px a side and 268 megapixels (large pictures are drawn and compressed in strips).

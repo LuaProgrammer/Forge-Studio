@@ -3,6 +3,7 @@ import { DEG, identity, invert, multiply, rectUnion, rotate, transformRect, tran
 import type { Store } from '../model/store';
 import type { PathData, RadialNode, TextNode, VNode } from '../model/types';
 import { hasStroke } from '../model/types';
+import { fxReach } from '../paint/paintfx';
 import { engine, type RingSet } from './boolean';
 import { anchor, arcAnchors, ellipseArcPath, ellipsePath, flattenPath, pathBounds, rectPath, transformPath } from './path';
 import { runEffects } from './effects';
@@ -385,6 +386,12 @@ export function paintOverflow(s: Store, roots: string[], local = false): number 
     }
     const bl = Math.max(n.style.blur, n.style.blurY ?? 0);
     if (bl > 0) p = Math.max(p, bl * 3 * k);
+    // Fills' and strokes' own effects (Appearance): offsets, moves and blurs reach past the outline.
+    const st = n.style, lists = [st.fillFx, st.strokeFx, ...(st.fills ?? []).map((f) => f.fx), ...(st.strokes ?? []).map((f) => f.fx)].filter((l) => l?.length);
+    if (lists.length) {
+      const b = localBounds(s, id), size = b ? Math.max(b.w, b.h) : 0;
+      for (const l of lists) p = Math.max(p, (fxReach(l, size) + st.strokeWidth) * k);
+    }
   }
   return p ? Math.ceil(p) + 1 : 0;
 }

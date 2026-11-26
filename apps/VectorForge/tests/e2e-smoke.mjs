@@ -57,9 +57,9 @@ await shot('a4-node');
 await key('Escape'); await key('s');
 await W((id) => window.vectorforge.store.setSelection([id]), rc.id);
 await new Promise((r) => setTimeout(r, 100));
-// Rotation by hovering just outside the top-right corner and dragging (Shift = 15°)
+// Rotation by hovering just outside the top-right corner and dragging (Ctrl, the constrain key = 15°)
 const fr = await W(() => { const a = window.vectorforge; const st = a.editor.tools.get('select'); const f = st.frame(); const vp = a.editor.viewport; const tr = vp.toScreen({ x: f.m[0] * (f.b.x + f.b.w) + f.m[2] * f.b.y + f.m[4], y: f.m[1] * (f.b.x + f.b.w) + f.m[3] * f.b.y + f.m[5] }); return tr; });
-await drag([fr.x + 18, fr.y - 18], [fr.x + 70, fr.y + 60], ['Shift']);
+await drag([fr.x + 18, fr.y - 18], [fr.x + 70, fr.y + 60], ['Control']);
 const rot = await W((id) => window.vectorforge.store.get(id).transform.rotation, rc.id);
 check('Hover-corner rotation snaps to 15°', Math.abs(rot) > 1 && Math.abs(rot % 15) < 1e-6, String(rot));
 // Star tool via *
@@ -85,7 +85,7 @@ await shapes.click({ button: 'right' });
 await new Promise((r) => setTimeout(r, 150));
 check('Tool flyout opens', !!(await page.$('.flyout')));
 await shot('a6-flyout');
-await page.keyboard.press('Escape'); await page.mouse.click(5, 5);
+await page.keyboard.press('Escape'); await page.mouse.click(700, 13); // an empty spot of the menu bar (the Home button sits at its left end)
 // Theme: Light + Illustrator keys through prefs
 await W(() => { window.vectorforge.keys.run('file.prefs'); });
 await new Promise((r) => setTimeout(r, 200));
