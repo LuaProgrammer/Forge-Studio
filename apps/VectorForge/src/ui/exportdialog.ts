@@ -14,6 +14,7 @@ import { selectionBounds } from '../core/geometry/compute';
 import { topLevelSelection } from '../core/commands';
 import { fromUnit, toUnit, UNIT_LIST, type Unit } from '../core/units';
 import { safeName } from '../io/download';
+import { RASTER_MAX_PIXELS, RASTER_MAX_SIDE, rasterLimit } from '../io/rasterlimits';
 import { baseName, canPickFolders, defaultFolder, dirName, fileExists, joinPath, pickFolder, pickSavePath, writeFilePath, writeInto, type Folder } from '../io/files';
 import { native } from './titlebar';
 import { allArtboards, artboardById, artboardOf } from '../core/artboards';
@@ -233,7 +234,9 @@ export function exportDialog(ed: Editor) {
           h('label', { class: 'xp-co' }, h('span', {}, 'Width'), numIn(pw, (v) => { if (r) row0().dpi = Math.max(1, (v / r.w) * 96); })),
           h('label', { class: 'xp-co' }, h('span', {}, 'Height'), numIn(ph, (v) => { if (r) row0().dpi = Math.max(1, (v / r.h) * 96); })),
           h('span', { class: 'xp-dim' }, 'px'),
-          h('label', { class: 'xp-co' }, h('span', {}, 'DPI'), numIn(row0().dpi, (v) => { row0().dpi = Math.max(1, v); }, { step: 0.01 })), h('span', {}), h('span', {}))));
+          h('label', { class: 'xp-co' }, h('span', {}, 'DPI'), numIn(row0().dpi, (v) => { row0().dpi = Math.max(1, v); }, { step: 0.01 })), h('span', {}), h('span', {})),
+        // The export limits (VectorCraft's): said here, before exporting.
+        (() => { const pad = (v: number) => Math.round(v * k) * 2, why = rasterLimit(pw + pad(st.padX), ph + pad(st.padY)); return why ? h('p', { class: 'xp-warn' }, `${why}. Lower the DPI or the area.`) : h('p', { class: 'hint xp-lim' }, `Up to ${RASTER_MAX_SIDE.toLocaleString()} px a side, ${Math.round(RASTER_MAX_PIXELS / 1e6)} megapixels`); })()));
       parts.push(h('div', { class: 'xp-opts' },
         h('div', { class: 'xp-col' }, sel.length ? check('Export Selected Only', () => st.selectedOnly, (v) => { st.selectedOnly = v; }) : h('span', {}), check('Preview', () => preview, (v) => { preview = v; }), check('Show area on canvas', () => st.showArea, (v) => { st.showArea = v; })),
         h('div', { class: 'xp-bgwrap' }, h('span', {}, 'Background Color'), bgBtn())), padRow());
@@ -344,13 +347,12 @@ export function exportDialog(ed: Editor) {
 
   const render = async (ids: string[] | undefined, region: Rect | undefined, r: ExportRow): Promise<Blob | string | null> => {
     if (!raster(r.format)) { const { exportSVG } = await import('../io/svg-export'); return exportSVG(s, { ids: ids ?? (tab === 'single' && area === 'selection' ? sel : undefined), embedProject: r.format === 'svg' }); }
-    const { renderRaster } = await import('../io/png-export');
-    const { encodePNG } = await import('../io/png-encode');
+    const { renderRasterBlob } = await import('../io/png-export');
     const bgColor = st.bgAlpha > 0 ? { color: st.bg, alpha: st.bgAlpha } : r.format === 'jpg' ? { color: '#ffffff', alpha: 1 } : undefined;
-    const out = renderRaster(ed, { ids, region, scale: r.dpi / 96, bleed: r.format === 'png' && st.bleed && !bgColor, bgColor, ...shape(ids, region) });
-    if (!out) return null;
-    if (r.format === 'png' && st.bleed && !bgColor) return encodePNG(out.pixels, out.width, out.height);
-    return new Promise<Blob | null>((res) => out.canvas.toBlob(res, MIME[r.format], st.quality / 100));
+    // Up to 32 768 px a side and 268 megapixels (large pictures are drawn and compressed in strips).
+    try {
+      return await busy(`Exporting ${r.format.toUpperCase()}…`, () => renderRasterBlob(ed, { ids, region, scale: r.dpi / 96, bleed: r.format === 'png' && st.bleed && !bgColor, bgColor, ...shape(ids, region) }, MIME[r.format], st.quality / 100));
+    } catch (e) { toast(`Export failed: ${(e as Error).message}`); return null; }
   };
 
   const runSingle = async () => {

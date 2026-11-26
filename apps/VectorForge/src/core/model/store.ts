@@ -386,6 +386,25 @@ export class Store {
   stateText() { return this.serialize(); }
   /** Discard uncommitted changes (e.g. cancel a drag with Escape). */
   revert() { this.restore(this.baseline); }
+  /** The undo steps' names, oldest first, and how many of them are done (the rest can be redone). */
+  historyList(): { labels: string[]; index: number } {
+    return { labels: [...this.past.map((x) => x.label), ...[...this.future].reverse().map((x) => x.label)], index: this.past.length };
+  }
+  /** Undo or redo until `index` steps are done (0: the document as it was opened). One history event at the end. */
+  historyTo(index: number) {
+    const total = this.past.length + this.future.length;
+    index = Math.max(0, Math.min(total, Math.round(index)));
+    if (index === this.past.length) return;
+    // Walk the stacks like repeated undo / redo, then load the state once (restore compares with the old baseline).
+    let at = this.baseline;
+    while (this.past.length > index) { const st = this.past.pop()!; this.future.push({ label: st.label, data: at }); at = st.data; }
+    while (this.past.length < index) { const st = this.future.pop()!; this.past.push({ label: st.label, data: at }); at = st.data; }
+    this.restore(at);
+    this.emit('status', `History: step ${index} of ${total}`);
+    this.emit('history');
+  }
+  /** Forget every undo step (the document stays as it is). */
+  clearHistory() { this.past = []; this.future = []; this.emit('history'); }
   canUndo() { return this.past.length > 0; }
   undoCount() { return this.past.length; }
   redoCount() { return this.future.length; }

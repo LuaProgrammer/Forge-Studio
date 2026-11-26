@@ -1715,3 +1715,31 @@ body.lib-dragging .cpat-zone { border-color: var(--accent); }
 .cpat-preview.empty { background: repeating-conic-gradient(var(--win) 0 25%, var(--panel) 0 50%) 0 0 / 12px 12px; }
 .cpat .row .btn { display: inline-flex; align-items: center; gap: 5px; }
 .cpat .row .btn svg { flex: none; }
+
+/* Export window: the size limit, and the warning past it. */
+.xp-lim { margin: 4px 0 0; font-size: 11px; }
+.xp-warn { margin: 4px 0 0; font-size: 11px; color: var(--danger); }
+
+/* Multiple strokes (Figma's): the main Stroke row, then a row per extra stroke. */
+.stk-list { display: flex; flex-direction: column; gap: 4px; }
+.stk-list .stk-add { flex: none; }
+.stk-extra .row-label { color: var(--muted); }
+.stk-extra.off .ci, .stk-extra.off .row-label { opacity: .45; }
+
+/* Alt+wheel (select under): which object of the stack under the pointer was picked. */
+.under-badge { position: absolute; z-index: 6; padding: 3px 8px; border-radius: var(--r); background: color-mix(in srgb, var(--win) 85%, #000); color: var(--text-hi); border: 1px solid var(--accent); font-size: 11px; white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity .15s; }
+.under-badge.on { opacity: 1; }
+
+/* History panel (SurfacePaint's): numbered undo steps, the current one highlighted, later ones greyed. */
+.hist-panel { padding: 0 !important; height: 100%; }
+.hist-wrap { display: flex; flex-direction: column; min-height: 100%; }
+.hist { display: flex; flex-direction: column; padding: 4px; gap: 1px; }
+.hist-it { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 6px; border: 0; background: none; color: var(--text); text-align: left; padding: 3px 6px; border-radius: var(--r); font-size: 12px; cursor: pointer; }
+.hist-it:hover { background: var(--hover); }
+.hist-it.cur { background: var(--accent-soft); color: var(--text-hi); box-shadow: inset 2px 0 0 var(--accent); }
+.hist-it.future { color: var(--muted); opacity: .6; }
+.hist-n { color: var(--muted); font-variant-numeric: tabular-nums; text-align: right; }
+.hist-l { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hist-foot { position: sticky; bottom: 0; display: flex; align-items: center; gap: 8px; padding: 6px 8px; margin-top: auto; background: var(--panel); border-top: 1px solid var(--line); font-size: 11px; }
+.hist-foot .btn { flex: none; display: inline-flex; align-items: center; gap: 4px; }
+.hist-panel::after { display: none; }

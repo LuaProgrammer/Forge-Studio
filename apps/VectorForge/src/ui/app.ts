@@ -33,6 +33,7 @@ import { EffectsPanel } from './panels/effects';
 import { objectsToSymbol } from '../core/symbols';
 import { arrangeDialog } from './arrangedialog';
 import { snapshotsPanel, takeSnapshot } from './snapshots';
+import { historyPanel } from './history';
 import { applyStatusHeight, applyUIScale } from './uiscale';
 import { busy } from './busy';
 import { connectNative, native } from './titlebar';
@@ -239,6 +240,7 @@ export class App {
       find: { title: 'Find / Replace', icon: 'find', el: this.find.el },
       selectsame: { title: 'Select Same', icon: 'select', el: selectSamePanel(ed) },
       snapshots: { title: 'Snapshots', icon: 'duplicate', el: snapshotsPanel(ed) },
+      history: { title: 'History', icon: 'history', el: historyPanel(ed, (c) => this.keys.run(c)) },
     };
     this.registerActions();
     installUserExtensions(ed, this.keys);
@@ -399,6 +401,7 @@ export class App {
       A('path.textOnPath', 'Text Along a Path', 'Path', () => { if (putOnPath(s)) this.openPanel('textpath'); }, () => !!textAndPath(s)),
       A('path.removeFromPath', 'Remove Text from Path', 'Path', () => removeFromPath(s), () => textsOnPath(s).length > 0),
       A('panel.textPath', 'Text on Path panel', 'Window', () => this.openPanel('textpath')),
+      A('panel.history', 'History panel', 'Window', () => this.openPanel('history')),
       pf('divide', 'Divide'), pf('trim', 'Trim'), pf('merge', 'Merge'), pf('crop', 'Crop'), pf('minusBack', 'Minus Back'),
       A('path.pf.outline', 'Outline', 'Path', () => pathfinder(s, 'outline'), sel),
       A('ext.dynamicOffset', 'Dynamic Offset', 'Extensions', () => dynamicOffset(s), sel),
@@ -454,7 +457,7 @@ export class App {
       'file.new': 'newDoc', 'file.open': 'folder', 'file.save': 'download', 'file.import': 'image', 'file.export': 'exportI', 'view.palette': 'search', 'edit.find': 'find', 'object.arrange': 'arrange', 'object.toSymbol': 'symbols', 'edit.clone': 'clone', 'edit.unlinkClone': 'unlink', 'edit.selectOriginal': 'select', 'file.snapshots': 'duplicate', 'file.takeSnapshot': 'duplicate', 'help.start': 'home', 'file.exportPNG': 'exportI', 'file.exportSVG': 'exportI', 'file.docProps': 'docSetup', 'file.prefs': 'settings',
       'edit.copy': 'copy', 'edit.cut': 'cut', 'edit.paste': 'paste', 'edit.pasteInPlace': 'paste', 'object.ungroup': 'ungroup',
       'view.zoomSelection': 'zoomSel', 'view.zoomDrawing': 'zoomDrawing', 'view.zoomPage': 'zoomPage', 'view.zoomOut': 'zoomT',
-      'panel.fillStroke': 'color', 'panel.layers': 'layers', 'panel.align': 'align', 'panel.transform': 'transform', 'panel.swatches': 'swatches', 'panel.pathfinder': 'pathfinder', 'panel.stroke': 'stroke', 'panel.gradient': 'gradient', 'panel.symbols': 'symbols', 'panel.effects': 'pathEffects', 'path.textOnPath': 'textPath', 'path.removeFromPath': 'textPath', 'panel.textPath': 'textPath', 'select.sameDialog': 'select', 'file.saveAs': 'download', 'file.download': 'download', 'file.close': 'close',
+      'panel.fillStroke': 'color', 'panel.layers': 'layers', 'panel.align': 'align', 'panel.transform': 'transform', 'panel.swatches': 'swatches', 'panel.pathfinder': 'pathfinder', 'panel.stroke': 'stroke', 'panel.gradient': 'gradient', 'panel.symbols': 'symbols', 'panel.effects': 'pathEffects', 'path.textOnPath': 'textPath', 'path.removeFromPath': 'textPath', 'panel.textPath': 'textPath', 'panel.history': 'history', 'select.sameDialog': 'select', 'file.saveAs': 'download', 'file.download': 'download', 'file.close': 'close',
       'edit.undo': 'undo', 'edit.redo': 'redo', 'edit.duplicate': 'duplicate', 'object.saveToLibrary': 'library', 'edit.delete': 'trash', 'object.group': 'group', 'object.lock': 'lock', 'object.hide': 'eyeOff',
       'object.flipH': 'flipH', 'object.flipV': 'flipV', 'object.radial': 'radial', 'object.newLayer': 'newLayer',
       'object.clipSet': 'clipMask', 'object.maskSet': 'clipMask', 'edit.repeatTransform': 'duplicate',
@@ -471,7 +474,7 @@ export class App {
     const chk = (id: string, check: () => boolean): MenuItem => ({ label: this.keys.actions.get(id)!.label, run: () => this.keys.run(id), check, key: this.keys.label(id) });
     return [
       ['File', ['file.new', 'file.open', 'file.close', null, 'file.save', 'file.saveAs', 'file.download', { label: 'Template', sub: ['file.saveTemplate', 'file.clearTemplate'] }, null, 'file.import', null, 'file.export', 'file.exportPNG', 'file.exportSVG', 'file.exportInkscape', 'file.motion', null, { label: 'Snapshots', sub: ['file.takeSnapshot', 'file.snapshots'] }, null, 'file.docProps', 'file.install', 'file.svgApp']],
-      ['Edit', ['edit.undo', 'edit.redo', null, 'edit.cut', 'edit.copy', 'edit.paste', 'edit.pasteInPlace', 'edit.pasteStyle', 'edit.duplicate', { label: 'Clone', sub: ['edit.clone', 'edit.unlinkClone', 'edit.selectOriginal'] }, 'edit.repeatTransform', 'edit.delete', null, { label: 'Edit Colors', sub: ['edit.recolor'] }, 'edit.find', null, 'paint.swap', 'paint.default', null, 'file.prefs']],
+      ['Edit', ['edit.undo', 'edit.redo', 'panel.history', null, 'edit.cut', 'edit.copy', 'edit.paste', 'edit.pasteInPlace', 'edit.pasteStyle', 'edit.duplicate', { label: 'Clone', sub: ['edit.clone', 'edit.unlinkClone', 'edit.selectOriginal'] }, 'edit.repeatTransform', 'edit.delete', null, { label: 'Edit Colors', sub: ['edit.recolor'] }, 'edit.find', null, 'paint.swap', 'paint.default', null, 'file.prefs']],
       ['Object', ['object.group', 'object.ungroup', null, { label: 'Blend', sub: ['object.blendMake', 'object.blendRelease', 'object.blendExpand'] }, { label: 'Order', sub: ['object.top', 'object.raise', 'object.lower', 'object.bottom'] }, 'object.arrange', 'object.toSymbol',
         { label: 'Align', sub: ['align.left', 'align.hcenter', 'align.right', null, 'align.top', 'align.vcenter', 'align.bottom'] },
         { label: 'Transform', sub: ['object.rotCW', 'object.rotCCW', 'object.rot90CW', 'object.rot90CCW', 'object.flipH', 'object.flipV', 'object.grow', 'object.shrink'] },

@@ -113,7 +113,26 @@ class Writer {
     return a.join(' ');
   }
 
+  /**
+   * An object with extra strokes (Figma's): SVG gives an element one stroke, so it goes out as a group: the object with
+   * its main stroke, then a stroke-only copy for each extra stroke, in order.
+   */
   node(id: string, m?: Mat): string {
+    const n = this.store.get(id);
+    const extra = n && !['layer', 'group', 'clone', 'image'].includes(n.type) && !(n.type === 'radial' && n.params.mode === 'clone')
+      ? (n.style.strokes ?? []).filter((x) => !x.hidden && x.paint.type !== 'none') : [];
+    if (!n || !extra.length || n.style.strokeWidth <= 0) return this.nodeInner(id, m);
+    const st = n.style, idAttr = `id="${esc(n.id)}"`;
+    // The node's own style is swapped while each copy is written (synchronously, and always put back).
+    const as = (style: Style) => { n.style = style; try { return this.nodeInner(id, m).replace(idAttr, ''); } finally { n.style = st; } };
+    const base = as({ ...st, strokes: undefined, opacity: 1 });
+    const copies = extra.map((x) => as({ ...st, fill: { type: 'none' }, stroke: x.paint, strokes: undefined, opacity: 1, paintOrder: undefined, markerStart: undefined, markerMid: undefined, markerEnd: undefined }));
+    // Under the fill: the extra strokes go under it too.
+    const parts = st.paintOrder === 'stroke' ? [...copies, base] : [base, ...copies];
+    return `<g ${idAttr}${this.opts.inkscape !== false ? ` inkscape:label="${esc(n.name)}"` : ''}${st.opacity < 1 ? ` opacity="${n6(st.opacity)}"` : ''} data-vf-strokes="${extra.length + 1}">${parts.join('')}</g>`;
+  }
+
+  private nodeInner(id: string, m?: Mat): string {
     this.cur = localBounds(this.store, id);
     const n = this.store.get(id);
     if (!n) return '';

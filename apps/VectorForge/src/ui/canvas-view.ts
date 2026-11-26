@@ -321,6 +321,11 @@ export class CanvasView {
       ctx.strokeStyle = COLORS.hover; ctx.lineWidth = 1.5 * k;
       ed.renderer.outline(ctx, ed.hoverId, base); ctx.stroke();
     }
+    // Alt+wheel's pick: a bold outline for a moment.
+    if (ed.flash && performance.now() < ed.flash.until && s.get(ed.flash.id)) {
+      ctx.save(); ctx.strokeStyle = COLORS.hover; ctx.lineWidth = 3 * k; ctx.globalAlpha = 0.9;
+      ed.renderer.outline(ctx, ed.flash.id, base); ctx.stroke(); ctx.restore();
+    } else if (ed.flash) ed.flash = null;
     // Inkscape: a dashed box around every selected object.
     const cue = ed.cues.cue;
     if (ed.tool?.id === 'select' && !ed.tool.busy?.() && cue !== 'box') for (const id of s.selection) {
@@ -966,6 +971,8 @@ export class CanvasView {
     c.addEventListener('wheel', (e) => {
       e.preventDefault();
       const pi = this.info(e);
+      // Inkscape: Alt+wheel selects the object below (wheel down) or above (wheel up) the selected one, at the pointer.
+      if (e.altKey && !e.ctrlKey && !e.metaKey) { this.selectUnder(pi.world, pi.screen, e.deltaY || e.deltaX, e.shiftKey); return; }
       // Inkscape: Ctrl+Shift+wheel turns the view in 15° steps.
       if ((e.ctrlKey || e.metaKey) && e.shiftKey) { this.setRotation(this.rot + (e.deltaY > 0 ? 1 : -1) * ROT_STEP, true); return; }
       if (e.ctrlKey || e.metaKey) {
@@ -985,6 +992,45 @@ export class CanvasView {
     window.addEventListener('keyup', (e) => {
       if (e.code === 'Space') { this.spaceHeld = false; c.style.cursor = ed.tool.cursor; }
     });
+  }
+
+  private underAcc = 0;
+  private underAt = 0;
+  private underBadge: HTMLElement | null = null;
+  private underTimer = 0;
+  /**
+   * Alt+wheel: step through the objects stacked under the pointer (one step per notch; a trackpad's small deltas add
+   * up). The picked object flashes and a badge by the pointer says which of how many it is. Shift: inside groups.
+   */
+  private selectUnder(world: Vec, screen: Vec, delta: number, deep: boolean) {
+    const now = performance.now();
+    if (now - this.underAt > 400) this.underAcc = 0;
+    this.underAcc += delta;
+    if (Math.abs(this.underAcc) < 40 && Math.abs(delta) < 40) return;
+    if (now - this.underAt < 90) return;
+    const dir = this.underAcc > 0 ? 1 : -1;
+    this.underAcc = 0; this.underAt = now;
+    const ed = this.ed, s = ed.store, stack = ed.hitStack(world, deep);
+    if (!stack.length) { this.badge(screen, 'Nothing under the pointer'); return; }
+    const cur = s.selection.length ? stack.indexOf(s.selection[s.selection.length - 1]) : -1;
+    const i = cur < 0 ? 0 : Math.max(0, Math.min(stack.length - 1, cur + dir));
+    const id = stack[i], n = s.get(id)!;
+    if (cur !== i || s.selection.length !== 1) s.setSelection([id]);
+    ed.flash = { id, until: now + 700 };
+    ed.requestRender();
+    setTimeout(() => ed.requestRender(), 720);
+    const edge = cur === i && cur >= 0 ? (dir > 0 ? ' · bottom' : ' · top') : '';
+    this.badge(screen, `${i + 1} of ${stack.length} · ${n.name}${edge}`);
+    ed.status(`Alt+wheel: ${n.name} (${i + 1} of ${stack.length} under the pointer, top first)`);
+  }
+  private badge(screen: Vec, text: string) {
+    const b = (this.underBadge ??= h('div', { class: 'under-badge' }));
+    if (!b.isConnected) this.el.append(b);
+    b.textContent = text;
+    Object.assign(b.style, { left: `${screen.x + 16}px`, top: `${screen.y + 14}px` });
+    b.classList.add('on');
+    clearTimeout(this.underTimer);
+    this.underTimer = +setTimeout(() => b.classList.remove('on'), 1100);
   }
 
   zoomBy(factor: number) {
@@ -1026,6 +1072,8 @@ export class CanvasView {
       lineHeight: String(n.lineHeight), letterSpacing: `${n.letterSpacing * sc}px`, transform: `rotate(${n.transform.rotation}deg)`, transformOrigin: '0 0',
       textAlign: n.align === 'middle' ? 'center' : n.align === 'end' ? 'right' : 'left',
     });
+    // A text box wraps at its width while you type, as it will on the canvas.
+    if (n.boxWidth && n.boxWidth > 0) Object.assign(ta.style, { width: `${n.boxWidth * sc}px`, whiteSpace: 'pre-wrap', overflowWrap: 'normal' });
     this.el.append(ta);
     this.textEditor = ta;
     this.editing = { id, isNew };

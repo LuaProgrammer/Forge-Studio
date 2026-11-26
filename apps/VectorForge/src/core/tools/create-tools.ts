@@ -282,26 +282,74 @@ export class ShapeTool implements Tool {
 
 // ───────────────────────── Text ─────────────────────────
 
-/** T — click to place text (or click existing text to edit). */
+/** What a new text says before you type (selected, so typing replaces it). */
+export const SAMPLE_TEXT = 'Sample Text';
+
+/**
+ * T — click to place text (point text: lines break where you press Enter), drag to draw a text box (Inkscape's
+ * flowed text: lines also wrap at the box's width). Click existing text to edit it. New text starts as “Sample
+ * Text”, selected, so typing replaces it.
+ */
 export class TextTool implements Tool {
   id = 'text' as const;
   cursor = 'text';
-  hint = 'Click to add text · Click existing text to edit · Esc to finish';
+  hint = 'Click to add text · Drag to draw a text box (lines wrap) · Click existing text to edit · Enter: new line · Esc to finish';
+  private start: { world: Vec; screen: Vec; snapped: Vec } | null = null;
+  private box: { a: Vec; b: Vec } | null = null;
   constructor(private ed: Editor) {}
+
+  busy() { return !!this.start; }
 
   down(e: PointerInfo) {
     const ed = this.ed, s = ed.store;
     const hit = ed.hitLeaf(e.world, (id) => s.get(id)?.type === 'text');
     if (hit) { s.setSelection([hit]); ed.editText(hit, false); return; }
+    this.start = { world: e.world, screen: e.screen, snapped: ed.snapper.snapPoint(e.world, ed.viewport.zoom, e.alt).p };
+    this.box = null;
+  }
+
+  move(e: PointerInfo, dragging: boolean) {
+    if (!this.start || !dragging) return;
+    const far = Math.hypot(e.screen.x - this.start.screen.x, e.screen.y - this.start.screen.y) > 6;
+    this.box = far ? { a: this.start.snapped, b: this.ed.snapper.snapPoint(e.world, this.ed.viewport.zoom, e.alt).p } : null;
+    this.ed.requestRender();
+  }
+
+  up() {
+    const st = this.start, box = this.box;
+    this.start = null; this.box = null;
+    if (!st) return;
+    const ed = this.ed, s = ed.store;
     const parent = s.insertionParent();
-    const p = toParent(ed, parent, ed.snapper.snapPoint(e.world, ed.viewport.zoom, e.alt).p);
-    const node = createNode({ type: 'text', text: '' });
+    const node = createNode({ type: 'text', text: SAMPLE_TEXT });
     node.style = ed.newStyle();
     if (node.style.fill.type === 'none') node.style.fill = solid('#000000');
-    node.transform = { ...node.transform, x: p.x, y: p.y - node.fontSize * 0.8 };
+    if (box) {
+      // A text box: its top-left corner and width in the parent's space.
+      const a = toParent(ed, parent, { x: Math.min(box.a.x, box.b.x), y: Math.min(box.a.y, box.b.y) });
+      const b = toParent(ed, parent, { x: Math.max(box.a.x, box.b.x), y: Math.max(box.a.y, box.b.y) });
+      node.boxWidth = Math.max(node.fontSize, b.x - a.x);
+      node.transform = { ...node.transform, x: a.x, y: a.y };
+    } else {
+      const p = toParent(ed, parent, st.snapped);
+      node.transform = { ...node.transform, x: p.x, y: p.y - node.fontSize * 0.8 };
+    }
     s.insert(node, parent);
     s.setSelection([node.id]);
+    ed.requestRender();
     ed.editText(node.id, true);
+  }
+
+  overlay(ctx: CanvasRenderingContext2D) {
+    if (!this.box) return;
+    const ed = this.ed, k = ed.dpr;
+    const a = ed.viewport.toScreen(this.box.a), b = ed.viewport.toScreen(this.box.b);
+    const x = Math.min(a.x, b.x) * k, y = Math.min(a.y, b.y) * k, w = Math.abs(b.x - a.x) * k, hh = Math.abs(b.y - a.y) * k;
+    ctx.save();
+    ctx.strokeStyle = COLORS.accent; ctx.lineWidth = k; ctx.setLineDash([4 * k, 3 * k]);
+    ctx.strokeRect(x + 0.5, y + 0.5, w, hh);
+    ctx.restore();
+    label(ctx, `${fmt(Math.abs(this.box.b.x - this.box.a.x))} wide`, { x: x + w / 2, y: y + hh + 16 * k }, k, COLORS.accent);
   }
 }
 

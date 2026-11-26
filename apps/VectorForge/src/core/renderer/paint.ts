@@ -1,4 +1,4 @@
-import type { GradientStop, ImagePaint, MeshPaint, Paint, PatternPaint } from '../model/types';
+import type { GradientStop, ImagePaint, MeshPaint, Paint, PatternPaint, Style } from '../model/types';
 import { meshPreview, rasterMesh } from '../paint/mesh';
 import { patternCell, patternOrigin } from '../paint/patterns';
 import { applyFx, blurPx, fxActive, pixelate, pixelBlock } from '../paint/imagefx';
@@ -292,3 +292,10 @@ const NAMED: Record<string, string> = {
   black: '#000000', white: '#ffffff', red: '#ff0000', green: '#008000', blue: '#0000ff', yellow: '#ffff00', cyan: '#00ffff', magenta: '#ff00ff',
   gray: '#808080', grey: '#808080', orange: '#ffa500', purple: '#800080', lime: '#00ff00', navy: '#000080', silver: '#c0c0c0', maroon: '#800000', teal: '#008080', olive: '#808000',
 };
+
+/** Every stroke paint of a style, bottom to top: the main stroke, then the visible extra strokes (Figma's). */
+export function strokePaints(st: Style): Paint[] {
+  const out: Paint[] = [st.stroke];
+  for (const x of st.strokes ?? []) if (!x.hidden && x.paint.type !== 'none') out.push(x.paint);
+  return out;
+}

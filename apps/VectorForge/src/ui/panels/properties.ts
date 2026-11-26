@@ -1,11 +1,12 @@
 import type { Editor } from '../../core/editor';
-import type { BooleanOp, CornerStyle, ImageNode, RadialNode, RadialParams, RectNode, StarNode, TextNode, VNode, GroupNode, AutoLayout } from '../../core/model/types';
+import type { BooleanOp, CornerStyle, ImageNode, RadialNode, RadialParams, RectNode, StarNode, StrokePaint, Style, TextNode, VNode, GroupNode, AutoLayout } from '../../core/model/types';
 import { bakeSelection, createBoolean, releaseClip } from '../../core/commands';
 import { TEXT_DEFAULTS } from '../../core/model/factory';
 import { cornerName, keepCornerInDoc, rectCorner } from '../../core/geometry/corners';
+import { textLayout } from '../../core/geometry/compute';
 import { cornerChoices, cornerIcon, customCornerDialog } from '../cornerdialog';
 import { contextMenu } from '../ctxmenu';
-import { colorHost, editorPaintHost } from '../components/painthost';
+import { colorHost, editorPaintHost, type PaintHost } from '../components/painthost';
 import { fontField } from '../fontpicker';
 import { RichText } from '../components/richtext';
 import { PairBox } from '../components/pairbox';
@@ -13,7 +14,7 @@ import { expandBlend, rebuildBlend, releaseBlend } from '../../core/blend';
 import { applyLayout, LAYOUT_DEFAULT, layoutLua } from '../../core/autolayout';
 import { h, svgIcon } from '../dom';
 import { ICONS, type IconName } from '../icons';
-import { activeStyle, getOpacity, Panel, setOpacity, setStyle } from '../widgets';
+import { activeStyle, getOpacity, Panel, setOpacity, setStyle, styleTargets } from '../widgets';
 import { transformBlock } from '../transformblock';
 
 /**
@@ -189,6 +190,9 @@ export class PropertiesPanel extends Panel {
       this.row(this.num('Size', () => get().fontSize, (v, f) => set({ fontSize: Math.max(1, v) }, f), { min: 1, suffix: 'px', reset: TEXT_DEFAULTS.fontSize }),
         this.select('', [['100', 'Thin'], ['200', 'Extra Light'], ['300', 'Light'], ['400', 'Regular'], ['500', 'Medium'], ['600', 'Semibold'], ['700', 'Bold'], ['800', 'Extra Bold'], ['900', 'Black']], () => String(get().fontWeight) as '400', (v) => { set({ fontWeight: +v }, true); rich.refresh(); }, false)),
       this.row(this.num('↕', () => get().lineHeight, (v, f) => set({ lineHeight: v }, f), { step: 0.05, title: 'Line height', reset: TEXT_DEFAULTS.lineHeight }), this.num('↔', () => get().letterSpacing, (v, f) => set({ letterSpacing: v }, f), { step: 0.5, title: 'Tracking' })),
+      // Text box: lines wrap at this width (0 = point text, lines break only where Enter was pressed).
+      this.row(this.num('Wrap', () => get().boxWidth ?? 0, (v, f) => set({ boxWidth: v > 0 ? v : undefined }, f), { min: 0, suffix: 'px', reset: 0, title: 'Text box width: lines wrap at it. 0 = point text (lines break only where you press Enter). Drag with the Type tool to draw a box.' }),
+        get().boxWidth ? this.btn('Point text', () => { set({ boxWidth: undefined }, true); this.schedule(); }, '', 'Stop wrapping: lines break only where you press Enter') : this.btn('Text box', () => { const t = get(); set({ boxWidth: Math.max(t.fontSize, Math.round(textLayout(t).width)) }, true); this.schedule(); }, '', 'Wrap lines at the current width (then set Wrap to change it)')),
     );
   }
 
@@ -233,9 +237,57 @@ export class PropertiesPanel extends Panel {
   // ───────────── appearance ─────────────
   private paintRow(which: 'fill' | 'stroke') {
     const ed = this.ed;
-    return h('div', { class: 'row paint-row' }, h('span', { class: 'row-label' }, which === 'fill' ? 'Fill' : 'Stroke'),
+    const main = h('div', { class: 'row paint-row' }, h('span', { class: 'row-label' }, which === 'fill' ? 'Fill' : 'Stroke'),
       this.color(editorPaintHost(ed, which)),
-      which === 'stroke' ? this.num('', () => activeStyle(ed).strokeWidth, (v, f) => setStyle(ed, { strokeWidth: Math.max(0, v) }, f ? 'Stroke weight' : false), { min: 0, step: 0.5, suffix: 'px', title: 'Stroke weight', prop: 'strokeWidth', width: 64 }) : null);
+      which === 'stroke' ? this.num('', () => activeStyle(ed).strokeWidth, (v, f) => setStyle(ed, { strokeWidth: Math.max(0, v) }, f ? 'Stroke weight' : false), { min: 0, step: 0.5, suffix: 'px', title: 'Stroke weight', prop: 'strokeWidth', width: 64 }) : null,
+      which === 'stroke' ? h('button', { class: 'icon-btn small stk-add', title: 'Add a stroke (Figma’s multiple strokes): drawn over this one, same weight and settings', onclick: () => this.addStroke() }, svgIcon(ICONS.plus, 12)) : null);
+    return which === 'stroke' ? h('div', { class: 'stk-list' }, main, ...this.extraStrokeRows()) : main;
+  }
+
+  // ───────────── multiple strokes (Figma's) ─────────────
+  /** Change the extra strokes of every selected object (or of the style for new objects). */
+  private editStrokes(fn: (list: StrokePaint[], st: Style) => StrokePaint[], label: string | false) {
+    const ed = this.ed, ids = styleTargets(ed);
+    const run = (st: Style) => { const out = fn(JSON.parse(JSON.stringify(st.strokes ?? [])) as StrokePaint[], st); return out.length ? out : undefined; };
+    if (!ids.length) { ed.currentStyle = { ...ed.currentStyle, strokes: run(ed.currentStyle) }; ed.store.emit('change'); ed.hooks.toolOptionsChanged?.(); return; }
+    for (const id of ids) ed.store.update(id, { style: { strokes: run(ed.store.get(id)!.style) } } as Partial<VNode>, true);
+    ed.store.emit('change');
+    if (label) ed.store.commit(label);
+  }
+  private addStroke() {
+    const ed = this.ed;
+    this.editStrokes((l) => [...l, { paint: { type: 'solid', color: '#000000', alpha: 1 } }], false);
+    // A stroke needs a weight to show.
+    if (activeStyle(ed).strokeWidth <= 0) setStyle(ed, { strokeWidth: 1 }, false);
+    ed.store.commit('Add stroke');
+    this.schedule();
+  }
+  /** One row per extra stroke: its paint, show / hide and remove; right-click to reorder or duplicate. */
+  private extraStrokeRows(): HTMLElement[] {
+    const ed = this.ed, list = () => activeStyle(ed).strokes ?? [];
+    const n0 = list().length;
+    // Strokes added or removed elsewhere (undo, another object selected): rebuild the rows.
+    this.bindings.push({ el: document.createElement('input'), get: () => '', sync: () => { if (list().length !== n0) throw new Error('rebuild'); } });
+    return list().map((sp, i) => {
+      const base = editorPaintHost(ed, 'stroke');
+      const host: PaintHost = { ...base, label: `Stroke ${i + 2}`, get: () => list()[i]?.paint ?? { type: 'none' }, set: (p, f) => this.editStrokes((l) => { if (l[i]) l[i] = { ...l[i], paint: p }; return l; }, f ? 'Stroke' : false) };
+      const eye = h('button', { class: 'icon-btn small', title: sp.hidden ? 'Show this stroke' : 'Hide this stroke' }, svgIcon(ICONS[sp.hidden ? 'eyeOff' : 'eye'], 12));
+      eye.onclick = () => { this.editStrokes((l) => { if (l[i]) l[i] = { ...l[i], hidden: !l[i].hidden || undefined }; return l; }, sp.hidden ? 'Show stroke' : 'Hide stroke'); this.schedule(); };
+      const rm = h('button', { class: 'icon-btn small', title: 'Remove this stroke' }, svgIcon(ICONS.minus, 12));
+      rm.onclick = () => { this.editStrokes((l) => l.filter((_, j) => j !== i), 'Remove stroke'); this.schedule(); };
+      const row = h('div', { class: `row paint-row stk-extra${sp.hidden ? ' off' : ''}` }, h('span', { class: 'row-label', title: 'Drawn over the strokes above it' }, `Stroke ${i + 2}`), this.color(host), eye, rm);
+      const move = (d: number) => { this.editStrokes((l) => { const j = i + d; if (j < 0 || j >= l.length) return l; [l[i], l[j]] = [l[j], l[i]]; return l; }, 'Reorder strokes'); this.schedule(); };
+      row.oncontextmenu = (e) => {
+        if ((e.target as HTMLElement).closest('input')) return;
+        e.preventDefault();
+        contextMenu(e.clientX, e.clientY, [{ head: `Stroke ${i + 2}` },
+          { label: 'Move up (under)', disabled: i === 0, run: () => move(-1) }, { label: 'Move down (over)', disabled: i === n0 - 1, run: () => move(1) },
+          { label: 'Duplicate', icon: 'duplicate', run: () => { this.editStrokes((l) => [...l.slice(0, i + 1), JSON.parse(JSON.stringify(l[i])) as StrokePaint, ...l.slice(i + 1)], 'Duplicate stroke'); this.schedule(); } },
+          { label: 'Make it the main stroke', run: () => { const st = activeStyle(ed), main = st.stroke; setStyle(ed, { stroke: JSON.parse(JSON.stringify(sp.paint)) }, false); this.editStrokes((l) => { l[i] = { paint: main }; return l; }, 'Swap strokes'); this.schedule(); } },
+          null, { label: 'Remove', icon: 'trash', run: () => rm.click() }]);
+      };
+      return row;
+    });
   }
 
   /** Fill, stroke, opacity (a group's own: it fades as a whole) and, for rectangles, the corner radii. */

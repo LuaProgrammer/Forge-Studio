@@ -40,12 +40,67 @@ export const hasRuns = (t: TextNode) => !!t.runs?.length;
 /** A piece of one line that shares one style. */
 export interface TextPiece { text: string; cs: CharStyle }
 
+// ───────────── text boxes: wrapping ─────────────
+let wrapCtx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null | undefined;
+const wrapMeasurer = () => {
+  if (wrapCtx === undefined) {
+    wrapCtx = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(1, 1).getContext('2d')
+      : typeof document !== 'undefined' ? document.createElement('canvas').getContext('2d') : null;
+  }
+  return wrapCtx;
+};
+const wrapCache = new WeakMap<TextNode, { key: string; text: string }>();
+/**
+ * The text as it is laid out: for a text box (`boxWidth`), the spaces where a line wraps become line breaks. Only
+ * spaces are swapped, one character for one, so character offsets (rich text runs) stay valid. A word longer than
+ * the box keeps its own line.
+ */
+export function shownText(t: TextNode): string {
+  const W = t.boxWidth;
+  if (!(W && W > 0) || t.onPath) return t.text;
+  const key = JSON.stringify([t.text, t.runs, W, t.fontFamily, t.fontSize, t.fontWeight, t.fontStyle, t.letterSpacing]);
+  const hit = wrapCache.get(t);
+  if (hit && hit.key === key) return hit.text;
+  const ctx = wrapMeasurer(), cs = charStyles(t.text, t.runs);
+  // Width of text[a, b), piece by piece (styles change the font), with the letter spacing after each letter.
+  const width = (a: number, b: number) => {
+    let w = 0;
+    for (let i = a; i < b;) {
+      let j = i + 1;
+      while (j < b && sameStyle(cs[j], cs[i])) j++;
+      const piece = t.text.slice(i, j);
+      if (ctx) { ctx.font = pieceFont(t, cs[i]); w += ctx.measureText(piece).width; } else w += piece.length * t.fontSize * 0.55;
+      w += piece.length * t.letterSpacing;
+      i = j;
+    }
+    return w - (b > a ? t.letterSpacing : 0);
+  };
+  const out = t.text.split('');
+  let lineStart = 0, lastSpace = -1;
+  for (let i = 0; i <= t.text.length; i++) {
+    const ch = t.text[i];
+    if (i === t.text.length || ch === '\n') { lineStart = i + 1; lastSpace = -1; continue; }
+    if (ch === ' ') { lastSpace = i; continue; }
+    // At the end of each word: if it runs past the box, wrap at the space before it (if the line has one).
+    const next = t.text[i + 1];
+    if (next !== undefined && next !== ' ' && next !== '\n') continue;
+    if (lastSpace >= lineStart && width(lineStart, i + 1) > W) {
+      out[lastSpace] = '\n';
+      lineStart = lastSpace + 1; lastSpace = -1;
+    }
+  }
+  const text = out.join('');
+  wrapCache.set(t, { key, text });
+  return text;
+}
+
 /** The text's lines, each cut into pieces of one style. */
 export function styledLines(t: TextNode): TextPiece[][] {
+  const text = shownText(t);
   const cs = charStyles(t.text, t.runs), out: TextPiece[][] = [[]];
   let cur: TextPiece | null = null;
-  for (let i = 0; i < t.text.length; i++) {
-    const ch = t.text[i];
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
     if (ch === '\n') { out.push([]); cur = null; continue; }
     if (cur && sameStyle(cur.cs, cs[i])) cur.text += ch;
     else { cur = { text: ch, cs: cs[i] }; out[out.length - 1].push(cur); }

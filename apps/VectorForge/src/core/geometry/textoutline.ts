@@ -12,7 +12,7 @@ import type { Vec } from '../math/matrix';
 const cache = new Map<string, PathData>();
 
 export function textOutlines(t: TextNode): PathData {
-  const key = JSON.stringify([t.text, t.runs, t.fontFamily, t.fontSize, t.fontWeight, t.fontStyle, t.letterSpacing, t.lineHeight, t.align]);
+  const key = JSON.stringify([t.text, t.runs, t.fontFamily, t.fontSize, t.fontWeight, t.fontStyle, t.letterSpacing, t.lineHeight, t.align, t.boxWidth]);
   const hit = cache.get(key);
   if (hit) return hit;
   const L = textLayout(t), pad = t.fontSize * 0.5;

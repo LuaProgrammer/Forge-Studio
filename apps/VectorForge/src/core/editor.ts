@@ -251,6 +251,24 @@ export class Editor {
 
   /** Atomic hit units: leaves plus booleans/radials (whose children are not individually hittable on canvas). */
   hitLeaf(world: Vec, filter?: (id: string) => boolean): string | null {
+    return this.hitLeaves(world, filter, true)[0] ?? null;
+  }
+  /**
+   * Every object under a point, topmost first, as it would be selected (groups as wholes unless `deep`). Hidden and
+   * locked objects are left out. Alt+wheel steps through this stack (Inkscape's select under).
+   */
+  hitStack(world: Vec, deep = false): string[] {
+    const out: string[] = [];
+    for (const leaf of this.hitLeaves(world)) {
+      const id = this.selectable(leaf, deep);
+      if (!out.includes(id) && this.store.isVisible(id) && !this.store.isLocked(id)) out.push(id);
+    }
+    return out;
+  }
+  /** Briefly highlighted object (Alt+wheel's pick), drawn by the canvas until `until` (ms). */
+  flash: { id: string; until: number } | null = null;
+  private hitLeaves(world: Vec, filter?: (id: string) => boolean, first = false): string[] {
+    const found: string[] = [];
     const tol = this.grabPx / this.viewport.zoom, ix = this.hitIndex();
     // Candidates from the cells round the point (± tolerance), topmost first.
     const seen = new Set<number>();
@@ -264,9 +282,9 @@ export class Editor {
       const c = ix.clips[i];
       if (c && (world.x < c.x - tol || world.x > c.x + c.w + tol || world.y < c.y - tol || world.y > c.y + c.h + tol)) continue;
       if (filter && !filter(id)) continue;
-      if (this.renderer.hit(this.hitCtx, id, world, tol)) return id;
+      if (this.renderer.hit(this.hitCtx, id, world, tol)) { found.push(id); if (first) break; }
     }
-    return null;
+    return found;
   }
 
   /** Map a hit leaf to the node that should be selected given the current group scope. */

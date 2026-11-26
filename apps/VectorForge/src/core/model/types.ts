@@ -91,9 +91,17 @@ export interface ImagePaint {
 
 export type BlendMode = 'normal' | 'multiply' | 'screen' | 'overlay' | 'darken' | 'lighten' | 'color-dodge' | 'color-burn' | 'hard-light' | 'soft-light' | 'difference' | 'exclusion' | 'hue' | 'saturation' | 'color' | 'luminosity';
 
+/** One more stroke paint (Figma's multiple strokes): drawn over the main stroke, with the same weight and settings. */
+export interface StrokePaint { paint: Paint; hidden?: boolean }
+
 export interface Style {
   fill: Paint;
   stroke: Paint;
+  /**
+   * More strokes (Figma's): painted in order over `stroke`, each with its own paint, sharing the stroke's weight,
+   * alignment, dashes, caps and joins. Hidden ones are kept but not drawn.
+   */
+  strokes?: StrokePaint[];
   strokeWidth: number;
   lineCap: CanvasLineCap;
   lineJoin: CanvasLineJoin;
@@ -119,6 +127,9 @@ export interface Style {
   /** Effect › Pixelate › Color Halftone (a raster effect drawn over the object's own pixels). */
   halftone?: import('../paint/halftone').Halftone & { on: boolean };
 }
+
+/** Does the style paint any stroke (its main one or a visible extra one)? */
+export const hasStroke = (st: Style) => st.stroke.type !== 'none' || !!st.strokes?.some((x) => !x.hidden && x.paint.type !== 'none');
 
 export interface NineSlice { enabled: boolean; left: number; top: number; right: number; bottom: number }
 
@@ -180,6 +191,11 @@ export interface TextNode extends Base {
   onPath?: TextOnPath;
   /** Rich text: letters with a style of their own (character offsets into `text`, end exclusive). */
   runs?: TextRun[];
+  /**
+   * A text box (Inkscape's flowed text, Illustrator's area type): lines wrap at this width (document units, in the
+   * text's own space). Unset: point text, lines break only where Enter was pressed.
+   */
+  boxWidth?: number;
 }
 /** A stretch of letters with its own color, bold, italic or underline (unset = the text's own). */
 export interface TextRun { s: number; e: number; color?: string; bold?: boolean; italic?: boolean; under?: boolean }

@@ -2,6 +2,7 @@ import { textOutlines } from './textoutline';
 import { DEG, identity, invert, multiply, rectUnion, rotate, transformRect, transformToMatrix, translate, type Mat, type Rect, type Vec } from '../math/matrix';
 import type { Store } from '../model/store';
 import type { PathData, RadialNode, TextNode, VNode } from '../model/types';
+import { hasStroke } from '../model/types';
 import { engine, type RingSet } from './boolean';
 import { anchor, arcAnchors, ellipseArcPath, ellipsePath, flattenPath, pathBounds, rectPath, transformPath } from './path';
 import { runEffects } from './effects';
@@ -9,7 +10,7 @@ import { applyLiveCorners, rectCorner, starPath } from './corners';
 import { fitRing } from './fit';
 import type { CornerStyle } from '../model/types';
 import { textPathBounds, textPathLayout } from './textpath';
-import { hasRuns, pieceFont, styledLines, type TextPiece } from './richtext';
+import { hasRuns, pieceFont, shownText, styledLines, type TextPiece } from './richtext';
 
 /** Rectangle with per-corner live corners (tl, tr, br, bl) in any corner style. */
 export function rectGeometry(w: number, h: number, radius: [number, number, number, number], cs: CornerStyle | CornerStyle[] = 'round'): PathData {
@@ -230,7 +231,12 @@ export function pieceWidth(t: TextNode, p: TextPiece): number {
   return ctx.measureText(p.text).width + p.text.length * t.letterSpacing;
 }
 export function textLayout(t: TextNode): { lines: string[]; width: number; height: number; widths: number[] } {
-  const lines = t.text.split('\n');
+  const l = textLayoutRaw(t);
+  // A text box is as wide as the box (its lines are aligned inside it).
+  return t.boxWidth && t.boxWidth > 0 && !t.onPath ? { ...l, width: t.boxWidth } : l;
+}
+function textLayoutRaw(t: TextNode): { lines: string[]; width: number; height: number; widths: number[] } {
+  const lines = shownText(t).split('\n');
   const ctx = measurer();
   // Rich text: each line is the sum of its pieces (bold letters are wider), less the spacing after the last letter.
   if (hasRuns(t)) {
@@ -370,7 +376,7 @@ export function paintOverflow(s: Store, roots: string[], local = false): number 
     if (!n || !n.visible) continue;
     const m = local ? multiply(invert(s.worldMatrix(root)), s.worldMatrix(id)) : s.worldMatrix(id);
     const k = Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])) || 1;
-    if (n.style.stroke.type !== 'none' && n.style.strokeWidth > 0) {
+    if (hasStroke(n.style) && n.style.strokeWidth > 0) {
       const join = n.style.lineJoin === 'miter' ? Math.min(n.style.miterLimit, 4) : 1;
       const al = n.style.strokeAlign === 'outside' ? 2 : n.style.strokeAlign === 'inside' ? 0 : 1;
       const wmax = n.style.widthProfile?.length ? Math.max(1, ...n.style.widthProfile.map((q) => q.w)) : 1;
