@@ -49,11 +49,17 @@ function changeColor(hex, v, extra = 0) {
   if (v.excluded.includes(key)) return hex;
   if (v.overrides[key]) return v.overrides[key];
   const c = vf.colors.hsv(hex);
-  if (v.keepGrays && isGray(c)) return hex;
+  // Grays have no hue to turn: Shift and Match leave them (when asked to); Set hue tints them (Photoshop's Colorize).
+  if (v.keepGrays && isGray(c) && v.mode !== 'set') return hex;
   const w = weight(c, v);
   if (w <= 0) return hex;
   let out;
-  if (v.mode === 'set') {
+  if (v.mode === 'set' && isGray(c)) {
+    if (!v.tint) return hex;
+    // The new hue at the tint's saturation, the gray's own lightness kept: light grays turn light, dark ones dark.
+    out = vf.colors.fromHsl(v.hue, v.tint * w, vf.colors.hsl(hex).l);
+    if (v.val) out = vf.colors.shift(out, { v: v.val * w });
+  } else if (v.mode === 'set') {
     // Turn towards the new hue (all the way where the range is whole), each color keeping its own shading.
     out = vf.colors.shift(hex, { h: (turn(c.h, v.hue) + extra) * w, s: v.sat * w, v: v.val * w });
   } else if (v.mode === 'match') {
@@ -89,6 +95,8 @@ vf.register({
     };
     if (!lists.both.length) { vf.toast('The selection has no colors to change'); return; }
     const key = lists.both.find((c) => !isGray(vf.colors.hsv(c))) ?? lists.both[0];
+    // Gray art (a clay 3D render, a sketch) has no hue to shift: it starts in Set hue, which tints grays.
+    const allGray = lists.both.every((c) => isGray(vf.colors.hsv(c)));
     const which = (v) => ({ fill: v.fill, stroke: v.stroke });
     const colorsIn = (v) => (v.fill && v.stroke ? lists.both : v.fill ? lists.fill : v.stroke ? lists.stroke : []);
     const box = vf.bounds(ids);
@@ -102,11 +110,12 @@ vf.register({
       fields: [
         { type: 'tabs', tabs: [
           { label: 'Adjust', icon: 'color', fields: [
-            { key: 'mode', type: 'segmented', value: 'shift', options: [
+            { key: 'mode', type: 'segmented', value: allGray ? 'set' : 'shift', options: [
               { value: 'shift', label: 'Shift', title: 'Turn the hue and move saturation / brightness of every color' },
               { value: 'set', label: 'Set hue', title: 'One hue for everything, each color keeping its own shading' },
               { value: 'match', label: 'Match a color', title: 'Pick a color of the art and the color it should become' },
             ] },
+            { type: 'note', visible: (v) => allGray && v.mode !== 'set', text: 'This artwork is all grays, which have no hue to turn: use Set hue to tint it.' },
             { key: 'key', label: 'Key color (the sliders show what happens to it)', type: 'swatches', value: key, pick: true, colors: () => lists.both },
             { key: 'shift', label: 'Shift every color', type: 'hsv', relative: true, value: { h: 0, s: 0, v: 0 }, base: (v) => v.key, visible: (v) => v.mode === 'shift' },
             { key: 'hue', label: 'Hue', type: 'colorslider', channel: 'hue', value: 120, base: (v) => v.key, visible: (v) => v.mode === 'set' },
@@ -114,6 +123,8 @@ vf.register({
               base: (v) => vf.colors.shift(v.key, { h: v.hue }, true), visible: (v) => v.mode === 'set' },
             { key: 'val', label: 'Brightness', type: 'colorslider', channel: 'value', relative: true, value: 0,
               base: (v) => vf.colors.shift(v.key, { h: v.hue }, true), visible: (v) => v.mode === 'set' },
+            { key: 'tint', label: 'Grays, white and black get this saturation', type: 'colorslider', channel: 'saturation', value: 60,
+              base: (v) => vf.colors.fromHsv(v.hue, 100, 100), visible: (v) => v.mode === 'set', title: 'Gray parts have no hue of their own: they are tinted this strongly (0 leaves them gray), keeping their lightness' },
             { key: 'target', label: 'Becomes', type: 'color', value: vf.colors.shift(key, { h: 120 }), visible: (v) => v.mode === 'match' },
             { type: 'note', visible: (v) => v.mode === 'match', text: 'The key color turns into this color; every other color moves by the same hue, saturation and brightness step.' },
             { type: 'row', fields: [
@@ -134,8 +145,8 @@ vf.register({
             { key: 'bright', label: 'Brightness range (shadows … highlights)', type: 'pair', labels: ['From', 'To'], value: [0, 100], min: 0, max: 100, suffix: '%',
               title: 'Only colors this bright change: e.g. 0–40 for the shadows, 60–100 for the highlights' },
             { key: 'brightSoft', label: 'Brightness soft edge', type: 'slider', value: 10, min: 0, max: 50, suffix: '%' },
-            { key: 'keepGrays', label: 'Keep grays, black and white', type: 'check', value: true, title: 'Colors without a hue stay as they are' },
-            { type: 'note', text: (v) => { const all = colorsIn(v), n = all.filter((c) => { const h = vf.colors.hsv(c); return weight(h, v) > 0 && !(v.keepGrays && isGray(h)); }).length; return `${n} of ${all.length} colors take part.`; } },
+            { key: 'keepGrays', label: 'Keep grays, black and white (Shift and Match)', type: 'check', value: true, title: 'Colors without a hue stay as they are; Set hue tints them instead (Adjust tab)' },
+            { type: 'note', text: (v) => { const all = colorsIn(v), n = all.filter((c) => { const h = vf.colors.hsv(c); return weight(h, v) > 0 && !(v.keepGrays && isGray(h) && v.mode !== 'set'); }).length; return `${n} of ${all.length} colors take part.`; } },
           ] },
           { label: 'Colors', icon: 'swatches', fields: [
             { key: 'pick', label: 'The selection’s colors (click one)', type: 'swatches', pick: true, value: key, colors: () => lists.both },

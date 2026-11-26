@@ -70,5 +70,18 @@ const hs = []; for (const [col] of v) hs.push(await hue(col));
 check(v.length === 4 && hs.sort((a, b) => a - b).join() === '0,60,120,180', 'variations: the original and three copies, 60° apart', { v, hs });
 await page.evaluate(() => window.vectorforge.keys.run('view.zoomDrawing')); await sleep(200);
 await page.screenshot({ path: '/tmp/e2e/hue2-variations.png' });
+// 5 ─ gray art (a clay render): Set hue tints it, keeping light and dark
+await page.evaluate(() => {
+  const a = window.vectorforge, s = a.store, vf = a.ext;
+  for (const L of s.childrenOf(null)) for (const c of [...s.childrenOf(L)]) s.remove(c);
+  const ids = ['#e2e2e2', '#9d9d9d', '#5a5a5a'].map((c, i) => vf.create('rect', { w: 40, h: 40, x: 40 + i * 50, y: 40, style: { fill: { type: 'solid', color: c, alpha: 1 }, stroke: { type: 'none' } } }));
+  const g = vf.group(ids, 'Model'); vf.commit('seed'); vf.select([g]); window.ids = ids;
+});
+await page.evaluate(() => window.vectorforge.keys.run('ext.hueChanger')); await sleep(300);
+const mode = await page.evaluate(() => window.__vfLastDialog.get('mode'));
+await click('Apply'); await sleep(200);
+c = await colors();
+const hsvs = await page.evaluate((c) => c.map((x) => window.vectorforge.ext.colors.hsl(x)), c);
+check(mode === 'set' && hsvs.every((x) => Math.round(x.h) === 120 && x.s > 20) && hsvs[0].l > hsvs[1].l && hsvs[1].l > hsvs[2].l, 'gray art starts in Set hue and turns green, light and dark kept', { mode, c });
 console.log(fails ? `${fails} FAILED` : 'all passed', errors.length ? errors : '');
 await browser.close();
