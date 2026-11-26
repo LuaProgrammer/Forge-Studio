@@ -29,14 +29,22 @@ const OUT_DEFAULT: OutSettings = { out: 'shaded', size: 512, quality: 2048, step
 
 const isModel = (f: File) => MODEL_EXT.includes(f.name.split('.').pop()!.toLowerCase());
 
+/**
+ * The 3D view outlives its window: closing the dialog keeps the model (and the WebGL view holding it) for the rest of
+ * the session, so reopening Import 3D Model shows it again. Only restarting the app lets it go.
+ */
+let kept: { canvas: HTMLCanvasElement; scene: Scene3D; name: string } | null = null;
+
 export function import3dDialog(ed: Editor, files?: File[]) {
   let saved: V = {};
   try { saved = JSON.parse(localStorage.getItem(PREF_KEY) ?? '{}') as V; } catch { /* first time */ }
   const values: V = { ...VIEW_DEFAULT, ...OUT_DEFAULT, ...saved };
-  const canvas = h('canvas', { class: 'm3-canvas' }) as HTMLCanvasElement;
+  const canvas = kept?.canvas ?? h('canvas', { class: 'm3-canvas' }) as HTMLCanvasElement;
   let scene: Scene3D;
-  try { scene = new Scene3D(canvas); }
+  try { scene = kept?.scene ?? new Scene3D(canvas); }
   catch (e) { toast(`3D needs WebGL, which isn't available here: ${(e as Error).message}`, 'error'); return; }
+  const session = kept ?? { canvas, scene, name: 'Model' };
+  kept = session;
   const view = (): View3D => { const o = {} as Record<string, unknown>; for (const k of Object.keys(VIEW_DEFAULT)) o[k] = values[k]; return o as unknown as View3D; };
   const out = (): OutSettings => { const o = {} as Record<string, unknown>; for (const k of Object.keys(OUT_DEFAULT)) o[k] = values[k]; return o as unknown as OutSettings; };
   scene.set(view());
@@ -47,7 +55,7 @@ export function import3dDialog(ed: Editor, files?: File[]) {
   const info = h('div', { class: 'm3-info' });
   const empty = h('div', { class: 'm3-empty' }, svgIcon(ICONS.model3d, 40), h('b', {}, 'Drop a 3D model here'), h('span', {}, 'OBJ, FBX, glTF or GLB — with its textures or .mtl alongside'));
   let modelName = 'Model';
-  const showModel = (name: string) => { modelName = name; empty.hidden = true; info.textContent = `${name} · ${scene.triangles().toLocaleString()} triangles`; draw(); };
+  const showModel = (name: string) => { modelName = name; session.name = name; empty.hidden = true; info.textContent = `${name} · ${scene.triangles().toLocaleString()} triangles`; draw(); };
 
   const load = async (list: File[]) => {
     const main = list.find(isModel);
@@ -292,8 +300,9 @@ export function import3dDialog(ed: Editor, files?: File[]) {
       btn('Close', () => close()),
       btn('Place as picture', placePicture, '', 'image', 'Render it (with shadows) and place it as a picture'),
       h('span', { class: 'm3-split' }, btn('Place as vector', placeVector, 'primary', 'path', 'Turn it into vector shapes (see Output)'), outMenu)));
-  const close = modal('Import 3D Model', body, { wide: true, resizable: true, icon: 'model3d', onClose: () => { ro.disconnect(); if (frame) cancelAnimationFrame(frame); scene.dispose(); } });
+  const close = modal('Import 3D Model', body, { wide: true, resizable: true, icon: 'model3d', onClose: () => { ro.disconnect(); if (frame) cancelAnimationFrame(frame); } });
   if (files?.length) void load(files);
+  else if (scene.hasModel) showModel(session.name);
 }
 
 /** The box of pixels that aren't fully transparent. */
