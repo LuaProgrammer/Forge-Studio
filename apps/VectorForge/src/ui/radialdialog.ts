@@ -27,9 +27,15 @@ function toValues(sp: RadialMenuSpec): V {
     iconList: Array.from({ length: Math.max(sp.count, 24) }, (_, i) => sp.slices[i]?.icon ?? DEFAULT_ICONS[i % DEFAULT_ICONS.length]),
     iconSlice: 1, iconPick: sp.slices[0]?.icon ?? DEFAULT_ICONS[0],
     isolate: sp.isolate, isolateContents: sp.isolateContents,
+    highlight: sp.highlight ?? 0, highlightFill: sp.highlightFill ?? { type: 'solid', color: '#4c8dff', alpha: 0.95 },
+    highlightStroke: sp.highlightStroke?.type === 'solid' ? { color: sp.highlightStroke.color, alpha: sp.highlightStroke.alpha ?? 1 } : { color: '#ffffff', alpha: 0 }, highlightLift: sp.highlightLift ?? 8,
   };
   for (let k = 0; k < RINGS; k++) {
     const r = sp.rings[k], d = r ?? defaultSubRing({ side: k % 2 ? 'inner' : 'outer', count: k ? 8 : 12, thickness: k % 2 ? 30 : 46 });
+    const cnt = d.kind === 'aligned' ? sp.count : d.count;
+    Object.assign(v, { [`r${k}contents`]: !!d.contents, [`r${k}icons`]: d.icons !== false, [`r${k}labels`]: d.labels !== false,
+      [`r${k}labelText`]: Array.from({ length: cnt }, (_, i) => d.labelList?.[i] ?? `Sub ${i + 1}`).join('\n'),
+      [`r${k}iconList`]: Array.from({ length: 64 }, (_, i) => d.iconList?.[i] ?? DEFAULT_ICONS[(i + 3) % DEFAULT_ICONS.length]), [`r${k}iconSlice`]: 1, [`r${k}iconPick`]: d.iconList?.[0] ?? DEFAULT_ICONS[3] });
     Object.assign(v, { [`r${k}on`]: !!r, [`r${k}kind`]: d.kind, [`r${k}side`]: d.side, [`r${k}size`]: { w: d.thickness, h: d.distance }, [`r${k}count`]: d.count, [`r${k}start`]: d.startAngle, [`r${k}sweep`]: d.sweep, [`r${k}slice`]: d.slice + 1 });
   }
   return v;
@@ -45,7 +51,8 @@ function toSpec(v: V): RadialMenuSpec {
   for (let k = 0; k < RINGS; k++) {
     if (!v[`r${k}on`]) continue;
     const sz = v[`r${k}size`] as { w: number; h: number };
-    rings.push({ kind: v[`r${k}kind`] as SubRing['kind'], side: v[`r${k}side`] as SubRing['side'], thickness: Math.max(1, sz.w), distance: Math.max(0, sz.h), count: Math.max(1, Math.round(Number(v[`r${k}count`]))), startAngle: Number(v[`r${k}start`]), sweep: Number(v[`r${k}sweep`]), slice: Math.max(0, Math.round(Number(v[`r${k}slice`])) - 1) });
+    rings.push({ contents: !!v[`r${k}contents`], icons: !!v[`r${k}icons`], labels: !!v[`r${k}labels`], labelList: String(v[`r${k}labelText`] ?? '').split('\n'), iconList: [...((v[`r${k}iconList`] as string[]) ?? [])],
+      kind: v[`r${k}kind`] as SubRing['kind'], side: v[`r${k}side`] as SubRing['side'], thickness: Math.max(1, sz.w), distance: Math.max(0, sz.h), count: Math.max(1, Math.round(Number(v[`r${k}count`]))), startAngle: Number(v[`r${k}start`]), sweep: Number(v[`r${k}sweep`]), slice: Math.max(0, Math.round(Number(v[`r${k}slice`])) - 1) });
   }
   return defaultRadialMenu({
     count: n, startAngle: Number(v.startAngle), sweep: Number(v.sweep), inner: Math.max(0, Math.min(radii.w, radii.h - 1)), outer: Math.max(radii.h, 2), gap: Number(v.gap),
@@ -55,6 +62,8 @@ function toSpec(v: V): RadialMenuSpec {
     badgeSize: Number(v.badgeSize), badgeFill: String(v.badgeFill), badgeColor: String(v.badgeColor),
     slices: Array.from({ length: n }, (_, i) => ({ label: labels[i] ?? `Item ${i + 1}`, badge: badges[i] ?? String(i + 1), icon: icons[i] ?? DEFAULT_ICONS[i % DEFAULT_ICONS.length] })),
     rings, isolate: !!v.isolate, isolateContents: !!v.isolateContents,
+    highlight: Math.max(0, Math.round(Number(v.highlight) || 0)), highlightFill: v.highlightFill as RadialMenuSpec['fill'], highlightLift: Number(v.highlightLift) || 0,
+    highlightStroke: (v.highlightStroke as { alpha: number }).alpha > 0 ? { type: 'solid', color: (v.highlightStroke as { color: string }).color, alpha: (v.highlightStroke as { alpha: number }).alpha } : { type: 'none' },
   });
 }
 
@@ -81,6 +90,17 @@ export function radialDialog(ed: Editor, editId?: string) {
       { type: 'number', key: `r${k}count`, label: 'Count', min: 1, max: 64, enabled: on(`r${k}on`), visible: (v) => v[`r${k}kind`] !== 'aligned' },
       { type: 'number', key: `r${k}slice`, label: 'Under slice', min: 1, max: 64, enabled: on(`r${k}on`), visible: (v) => v[`r${k}kind`] === 'flyout' },
     ] },
+    { type: 'toggle', key: `r${k}contents`, label: 'Icons and labels in its slices', enabled: on(`r${k}on`) },
+    { type: 'row', visible: on(`r${k}contents`), fields: [
+      { type: 'check', key: `r${k}icons`, label: 'Icons', enabled: on(`r${k}on`) },
+      { type: 'check', key: `r${k}labels`, label: 'Labels', enabled: on(`r${k}on`) },
+    ] },
+    { type: 'row', visible: (v) => !!v[`r${k}contents`] && !!v[`r${k}icons`], fields: [
+      { type: 'number', key: `r${k}iconSlice`, label: 'Slice', min: 1, max: 64, onChange: (x, v, ui) => ui.set(`r${k}iconPick`, (v[`r${k}iconList`] as string[])[Math.max(0, Math.round(Number(x)) - 1)] ?? 'star') },
+      { type: 'icon', key: `r${k}iconPick`, label: 'Icon', onChange: (x, v) => { const l = [...(v[`r${k}iconList`] as string[])]; l[Math.max(0, Math.round(Number(v[`r${k}iconSlice`])) - 1)] = String(x); v[`r${k}iconList`] = l; } },
+    ] },
+    { type: 'textarea', key: `r${k}labelText`, label: 'Labels (a line each)', rows: 3, visible: (v) => !!v[`r${k}contents`] && !!v[`r${k}labels`] },
+    { type: 'note', key: `r${k}iconList`, visible: () => false },
     { type: 'row', visible: (v) => v[`r${k}kind`] === 'own', fields: [
       { type: 'number', key: `r${k}start`, label: 'Start', min: -360, max: 360, suffix: '°', enabled: on(`r${k}on`) },
       { type: 'number', key: `r${k}sweep`, label: 'Sweep', min: 1, max: 360, suffix: '°', enabled: on(`r${k}on`) },
@@ -101,6 +121,14 @@ export function radialDialog(ed: Editor, editId?: string) {
         { type: 'row', fields: [
           { type: 'color', key: 'stroke', label: 'Stroke', alpha: true },
           { type: 'number', key: 'strokeWidth', label: 'Width', min: 0, max: 40, step: 0.5, suffix: 'px' },
+        ] },
+        { type: 'group', label: 'Highlighted slice (hover / selected mockup)', icon: 'target', collapsed: true, fields: [
+          { type: 'row', fields: [
+            { type: 'number', key: 'highlight', label: 'Slice', min: 0, max: 64, title: '0: none' },
+            { type: 'number', key: 'highlightLift', label: 'Moves out', min: 0, max: 80, suffix: 'px' },
+          ] },
+          { type: 'paint', key: 'highlightFill', label: 'Fill', enabled: (v) => Number(v.highlight) > 0 },
+          { type: 'color', key: 'highlightStroke', label: 'Stroke', alpha: true, enabled: (v) => Number(v.highlight) > 0 },
         ] },
       ] },
       { label: 'Contents', icon: 'text', fields: [

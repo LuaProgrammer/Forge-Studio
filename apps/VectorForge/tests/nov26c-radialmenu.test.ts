@@ -61,3 +61,28 @@ describe('radial menu generator', () => {
     expect(iconParts('<path d="M0 0h4v4Z" opacity=".45"/><path d="M1 1" fill="none" stroke="currentColor" stroke-width="2"/>')).toEqual([{ d: 'M0 0h4v4Z', opacity: 0.45, evenodd: false, stroke: undefined }, { d: 'M1 1', opacity: 1, evenodd: false, stroke: 2 }]);
   });
 });
+
+describe('radial menu: in-place rebuild, sub ring contents, highlight', () => {
+  it('keeps the pieces (and their ids) when a setting changes, and only adds or removes what differs', () => {
+    const s = new Store();
+    const id = createRadialMenu(s, defaultRadialMenu({ count: 4 }), 0, 0);
+    const before = new Set(Object.keys(s.doc.nodes));
+    updateRadialMenu(s, id, { gap: 10 });
+    expect(new Set(Object.keys(s.doc.nodes))).toEqual(before);
+    updateRadialMenu(s, id, { count: 5 });
+    const after = Object.keys(s.doc.nodes);
+    expect([...before].filter((x) => !after.includes(x)).length).toBe(0);
+    expect(after.filter((x) => !before.has(x)).length).toBeGreaterThan(0);
+  });
+  it('sub rings can hold icons and labels; a highlighted slice gets its own fill and moves out', () => {
+    const s = new Store();
+    const id = createRadialMenu(s, defaultRadialMenu({ count: 4, highlight: 2, highlightLift: 10, rings: [defaultSubRing({ kind: 'aligned', contents: true, labelList: ['A', 'B', 'C', 'D'] })] }), 0, 0);
+    const n = names(s, id);
+    expect(n.filter((x) => /^Ring 1 · Slice \d contents$/.test(x)).length).toBe(4);
+    const labels = Object.values(s.doc.nodes).filter((x) => x.type === 'text' && ['A', 'B', 'C', 'D'].includes((x as { text: string }).text));
+    expect(labels.length).toBe(4);
+    const hl = Object.values(s.doc.nodes).find((x) => x.name === 'Slice 2')!;
+    expect((hl.style.fill as { color: string }).color).toBe('#4c8dff');
+    expect(Math.hypot(hl.transform.x, hl.transform.y)).toBeCloseTo(10);
+  });
+});

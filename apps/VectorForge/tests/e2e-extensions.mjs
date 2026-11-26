@@ -25,7 +25,7 @@ await sleep(200);
 console.log('custom menu', await page.evaluate(() => { const c = [...document.querySelectorAll('.menu.open .menu-item.has-sub')].find((e) => e.textContent.startsWith('Custom')); return c?.textContent; }));
 await page.keyboard.press('Escape'); await page.mouse.click(700, 500);
 // select the starter panel (seed doc has a rect)
-await page.evaluate(() => { const s = window.vectorforge.store; const r = Object.values(s.doc.nodes).find((n) => n.type === 'rect'); s.setSelection([r.id]); });
+await page.evaluate(() => { const s = window.vectorforge.store; let r = Object.values(s.doc.nodes).find((n) => n.type === 'rect'); if (!r) { const vf = window.vectorforge.ext; const id = vf.create('rect', { w: 100, h: 100, x: 50, y: 50 }); vf.commit('seed'); r = s.get(id); } s.setSelection([r.id]); });
 await page.evaluate((id) => window.vectorforge.keys.run(id), cmds[0]);
 await sleep(300);
 console.log('dialog', await page.evaluate(() => document.querySelector('.float-panel:has(.modal-panel) .fp-head')?.textContent));

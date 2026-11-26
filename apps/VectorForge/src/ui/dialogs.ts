@@ -27,7 +27,7 @@ import { PREFS, setPrefs } from './prefs';
  * something else was done since, the result stays as it is: the window starts over from there (`rebase`), or closes
  * when it can't. Without a document to commit to, the preview is taken off (`pause`) as before.
  */
-interface Preview { el: HTMLElement; label: string; pause: () => void; resume: () => void; rebase?: () => void; close?: () => void; paused: boolean; kept: unknown }
+interface Preview { el: HTMLElement; label: string; pause: () => void; resume: () => void; rebase?: () => void; flush?: () => void; close?: () => void; paused: boolean; kept: unknown }
 const PREVIEWS = new Set<Preview>();
 /** The open document's store (set by the app): kept previews are committed there. */
 export const previewStore: { get: (() => Store) | null } = { get: null };
@@ -35,6 +35,7 @@ function leave(p: Preview) {
   p.paused = true;
   const s = previewStore.get?.();
   if (!s) { p.pause(); return; }
+  p.flush?.();
   const before = s.undoCount();
   s.emit('change');
   s.commit(p.label);
@@ -76,7 +77,7 @@ const OPEN_WINDOWS = new Map<string, { id: string; close: () => void }>();
  * ×), and docks, groups and folds like any panel. It never closes by clicking elsewhere; × (or Esc while it has the
  * focus) closes it, and `onClose` runs once. Returns `close`.
  */
-export function modal(title: string, body: HTMLElement, opts: { wide?: boolean; onClose?: () => void; resizable?: boolean; icon?: IconName; preview?: { pause: () => void; resume: () => void; /** The kept result was followed by other edits: start the window over from the artwork as it is. */ rebase?: () => void }; /** Allow several of this window at once. */ multi?: boolean; /** false: it only floats (moved and resized, never docked). */ dock?: boolean } = {}) {
+export function modal(title: string, body: HTMLElement, opts: { wide?: boolean; onClose?: () => void; resizable?: boolean; icon?: IconName; preview?: { pause: () => void; resume: () => void; /** The kept result was followed by other edits: start the window over from the artwork as it is. */ rebase?: () => void; /** Run a preview that is waiting for the next frame now. */ flush?: () => void }; /** Allow several of this window at once. */ multi?: boolean; /** false: it only floats (moved and resized, never docked). */ dock?: boolean } = {}) {
   const host = windowHost.host;
   if (!host) return floatingWindow(title, body, opts);
   // A window opens once: asking for it again (same name) makes the open one blink and come forward.

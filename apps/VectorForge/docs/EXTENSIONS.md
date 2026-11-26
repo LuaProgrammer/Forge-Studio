@@ -91,6 +91,23 @@ Geometry (page coordinates)
   `{ x, y, w, h }`, `pad` px in from its edges
 - `vf.applyMatrix(id, [a, b, c, d, e, f])` — any page-space affine transform on top of the object's placement
 
+Shape operations (page space; each makes a new path, not committed, and returns its id — or null when nothing is left)
+- `vf.path.boolean(op, ids, { keep, stroke, name })` — `'union'`, `'subtract'` (the bottom object minus the others),
+  `'intersect'`, `'exclude'` of everything the objects paint (text too). The new path goes above the topmost with the
+  bottom one's look; `keep: false` removes the inputs; `stroke: true` counts strokes as area.
+- `vf.path.offset(idOrIds, distance, { stroke, above, style, name })` — the outline of everything the objects paint
+  (fills, strokes, text, pictures' boxes), grown by `distance` px with round corners (negative shrinks). It goes just
+  below the lowest object (`above: true`: above the topmost); `style` is merged into its look (default: white fill,
+  no stroke). Sticker outlines, badges, halos.
+- `vf.path.sweep(idOrIds, dx, dy, { stroke, above, style, name })` — what the objects cover while sliding (dx, dy):
+  long shadows and the sides of extrusions (default: black fill, below).
+
+Data on objects
+- `vf.data(id, key)` → what an extension kept on the object under that key (a plain copy), or `undefined`
+- `vf.setData(id, key, value)` — keep JSON-safe data on an object (`undefined` removes it). It is saved with the
+  document, undone with it, and copied with the object: use it to make an effect re-editable (remember the settings
+  and the original colors, and offer to change or remove the effect next time the command runs).
+
 Colors
 - `vf.colors.map(id, hex => newHex, { fill, stroke })` — every color in the object and everything inside it (fills,
   strokes and extra strokes, gradient stops, mesh and pattern colors, text letter colors). The third argument is

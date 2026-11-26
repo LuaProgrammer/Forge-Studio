@@ -10,6 +10,8 @@
 //   Spread     The same change for everything, or each selected object turned a step further (a rainbow); or make
 //              variations: copies beside the original, each turned another step (item rarities, team colors…).
 // A hue map shows where every hue goes (top: before, bottom: after); before / after swatches show the art's colors.
+// It is a live effect: the settings and the original colors are kept on the artwork (vf.setData), so running Hue
+// Changer on it again edits the same effect (or turns it off) instead of recoloring the result.
 // It ships with VectorForge (Extensions › Color › Hue Changer…) and uses only the public `vf` API from the AI prompt.
 
 const RANGES = { reds: 0, yellows: 60, greens: 120, cyans: 180, blues: 240, magentas: 300 };
@@ -23,6 +25,22 @@ function stepBetween(from, to) {
   return from <= 0 ? 0 : (to / from - 1) * 100;
 }
 const isGray = (c) => c.s < 4 || c.v < 4;
+const KEY = 'hueChanger';
+/** An object's colors as they are kept and put back: fill, stroke, extra strokes, text letter colors. */
+const lookOf = (id) => { const n = vf.node(id); return { fill: n.style.fill, stroke: n.style.stroke, strokes: n.style.strokes ?? null, runs: n.type === 'text' ? n.runs ?? null : null }; };
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+function putLook(id, l) {
+  const patch = { style: { fill: l.fill, stroke: l.stroke, strokes: l.strokes ?? undefined } };
+  if (l.runs) patch.runs = l.runs;
+  vf.update(id, patch);
+}
+/** Every object at and inside the given ones that has its own colors (not groups or layers). */
+function leavesOf(ids) {
+  const out = [];
+  const walk = (id) => { const n = vf.node(id); if (!n) return; const kids = vf.children(id); if (kids.length) kids.forEach(walk); if (n.type !== 'group' && n.type !== 'layer') out.push(id); };
+  ids.forEach(walk);
+  return out;
+}
 
 /** How much a color takes part (0…1): its hue in the range (soft edge) and its brightness in the brightness range. */
 function weight(c, v) {
@@ -87,7 +105,14 @@ vf.register({
   run() {
     const ids = vf.order(vf.selection());
     if (!ids.length) { vf.toast('Select the artwork to recolor first'); return; }
-    // The colors as they are now (read once: the live preview changes the canvas while the dialog is open).
+    // An effect already on the artwork: its settings, and each object's colors from before it (unless the object was
+    // recolored by hand since — then its colors now are the starting point).
+    const saved = ids.map((id) => vf.data(id, KEY)).find(Boolean)?.settings ?? null;
+    const leaves = leavesOf(ids);
+    const original = new Map(leaves.map((id) => { const d = vf.data(id, KEY), now = lookOf(id); return [id, d && same(now, d.after) ? d.before : now]; }));
+    const restore = () => { for (const [id, l] of original) if (!same(lookOf(id), l)) putLook(id, l); };
+    // The colors to work from (read once, from the originals: the live preview changes the canvas meanwhile).
+    restore();
     const lists = {
       both: vf.colors.list(ids).map((c) => c.color),
       fill: vf.colors.list(ids, { stroke: false }).map((c) => c.color),
@@ -100,14 +125,25 @@ vf.register({
     const which = (v) => ({ fill: v.fill, stroke: v.stroke });
     const colorsIn = (v) => (v.fill && v.stroke ? lists.both : v.fill ? lists.fill : v.stroke ? lists.stroke : []);
     const box = vf.bounds(ids);
+    vf.revert(); // the originals were only put back to read their colors
+    // Settings to keep on the artwork (everything but the read-outs).
+    const settingsOf = (v) => { const o = { ...v }; delete o.before; delete o.after; return o; };
+    /** Start each field at the effect's saved value. */
+    const seed = (list) => { for (const f of list) { if (saved && f.key && f.key in saved) f.value = saved[f.key]; if (f.fields) seed(f.fields); if (f.tabs) f.tabs.forEach((t) => seed(t.fields)); } return list; };
 
     vf.ui.dialog({
       title: 'Hue Changer',
       icon: 'swatches',
       okLabel: 'Apply',
       live: true,
+      // run always starts from the original colors, so it can run again on its own result.
+      absolute: true,
       wide: true,
-      fields: [
+      fields: seed([
+        { type: 'row', visible: () => !!saved, fields: [
+          { key: 'on', label: 'Effect on', type: 'toggle', value: true, title: 'Off puts the original colors back and removes the effect' },
+          { type: 'note', text: (v) => (v.on ? 'Editing the Hue Changer effect already on this artwork: the original colors are kept, so nothing is recolored twice.' : 'The original colors come back and the effect is removed.') },
+        ] },
         { type: 'tabs', tabs: [
           { label: 'Adjust', icon: 'color', fields: [
             { key: 'mode', type: 'segmented', value: allGray ? 'set' : 'shift', options: [
@@ -195,7 +231,7 @@ vf.register({
         } },
         { key: 'before', label: 'Before', type: 'swatches', colors: (v) => colorsIn(v) },
         { key: 'after', label: 'After', type: 'swatches', colors: (v) => colorsIn(v).map((c) => changeColor(c, v)) },
-      ],
+      ]),
       buttons: [
         { label: 'Reset', icon: 'undo', run(v, ui) {
           ui.set('shift', { h: 0, s: 0, v: 0 }); ui.set('hue', vf.colors.hsv(v.key).h); ui.set('sat', 0); ui.set('val', 0); ui.set('target', v.key);
@@ -203,6 +239,12 @@ vf.register({
         } },
       ],
       run(v) {
+        // Always from the original colors (an effect already on the art is changed, not stacked).
+        restore();
+        if (v.on === false) {
+          for (const id of [...ids, ...leaves]) vf.setData(id, KEY, undefined);
+          return;
+        }
         if (v.variations) {
           // Copies beside the original, each turned one more step; the original stays as it is.
           for (let k = 1; k <= v.count; k++) {
@@ -211,10 +253,15 @@ vf.register({
             const g = copies.length > 1 ? vf.group(copies, `Variation ${k}`) : copies[0];
             vf.translate(g, dx, dy);
             copies.forEach((c) => vf.colors.map(c, (hex) => changeColor(hex, v, k * v.step), which(v)));
+            // Copies are plain recolors (no effect to edit on them).
+            for (const c of [...copies, ...leavesOf(copies)]) vf.setData(c, KEY, undefined);
           }
           return;
         }
         ids.forEach((id, i) => vf.colors.map(id, (c) => changeColor(c, v, v.spread === 'rainbow' ? i * v.step : 0), which(v)));
+        // Keep the effect on the artwork: the settings on the selected objects, before / after on each colored one.
+        for (const id of leaves) vf.setData(id, KEY, { before: original.get(id), after: lookOf(id) });
+        for (const id of ids) vf.setData(id, KEY, { ...(vf.data(id, KEY) ?? {}), settings: settingsOf(v) });
       },
     });
   },

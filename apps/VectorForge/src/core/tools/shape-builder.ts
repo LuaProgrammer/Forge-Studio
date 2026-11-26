@@ -34,7 +34,10 @@ export function pointInRings(p: Vec, rings: RingSet): boolean {
 
 /** Split a normalized ring set into connected components (each exterior with its holes). */
 export function splitComponents(rings: RingSet): RingSet[] {
-  const depth = rings.map((r, i) => rings.reduce((d, o, j) => (j !== i && pointInRings(r[0], [o]) ? d + 1 : d), 0));
+  // How deep each ring sits (how many others hold its first point); a box check first skips most of the tests.
+  const boxes = rings.map((r) => boxOf([r]));
+  const inside = (p: Vec, j: number) => { const b = boxes[j]; return p.x >= b.x0 && p.x <= b.x1 && p.y >= b.y0 && p.y <= b.y1 && pointInRings(p, [rings[j]]); };
+  const depth = rings.map((r, i) => rings.reduce((d, _o, j) => (j !== i && inside(r[0], j) ? d + 1 : d), 0));
   const exteriors = rings.map((_, i) => i).filter((i) => depth[i] % 2 === 0);
   const comps = exteriors.map((i) => [rings[i]]);
   rings.forEach((r, i) => {
@@ -42,7 +45,7 @@ export function splitComponents(rings: RingSet): RingSet[] {
     // Hole → smallest exterior containing it at depth-1.
     let best = -1, area = Infinity;
     exteriors.forEach((e, k) => {
-      if (depth[e] === depth[i] - 1 && pointInRings(r[0], [rings[e]])) { const a = Math.abs(polygonArea(rings[e])); if (a < area) { area = a; best = k; } }
+      if (depth[e] === depth[i] - 1 && inside(r[0], e)) { const a = Math.abs(polygonArea(rings[e])); if (a < area) { area = a; best = k; } }
     });
     if (best >= 0) comps[best].push(r);
   });
@@ -70,11 +73,11 @@ export function interiorPoint(rings: RingSet): Vec | null {
 
 // ───────────── hit tests ─────────────
 interface Box { x0: number; y0: number; x1: number; y1: number }
-const boxOf = (rings: RingSet): Box => {
+function boxOf(rings: RingSet): Box {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const r of rings) for (const p of r) { if (p.x < x0) x0 = p.x; if (p.y < y0) y0 = p.y; if (p.x > x1) x1 = p.x; if (p.y > y1) y1 = p.y; }
   return { x0, y0, x1, y1 };
-};
+}
 const cross = (a: Vec, b: Vec, c: Vec) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
 function segmentsCross(a: Vec, b: Vec, c: Vec, d: Vec) {
   const d1 = cross(c, d, a), d2 = cross(c, d, b), d3 = cross(a, b, c), d4 = cross(a, b, d);
@@ -173,6 +176,9 @@ export class ShapeBuilderTool implements Tool {
   private applying = false;
   private cancelled = false;
   private swatchIndex = -1;
+  /** Device-space outlines of the pieces for the current view (see overlay). */
+  private paths = new WeakMap<RingSet, Path2D>();
+  private pathKey = '';
   /** Alt is down (the pointer's highlight turns red for removing). */
   private altHeld = false;
   private onKeys = (e: KeyboardEvent) => { if (e.altKey !== this.altHeld) { this.altHeld = e.altKey; this.ed.requestRender(); } };
@@ -333,6 +339,9 @@ export class ShapeBuilderTool implements Tool {
     if (!p) return -1;
     let best = -1, bd = Infinity;
     this.sources.forEach((src, i) => {
+      // Sources whose box is already farther than the best edge can't be nearer.
+      const b = boxOf(src.region), bx = Math.max(b.x0 - p.x, 0, p.x - b.x1), by = Math.max(b.y0 - p.y, 0, p.y - b.y1);
+      if (Math.hypot(bx, by) > bd) return;
       for (const r of src.region) for (let k = 0, j = r.length - 1; k < r.length; j = k++) {
         const a = r[j], b = r[k], dx = b.x - a.x, dy = b.y - a.y, L = dx * dx + dy * dy;
         const t = L ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / L)) : 0;
@@ -558,8 +567,14 @@ export class ShapeBuilderTool implements Tool {
     const ed = this.ed, k = ed.dpr, vp = ed.viewport, s = ed.store;
     if (!this.pieces.length) return;
     const dev: Mat = [vp.zoom * k, 0, 0, vp.zoom * k, vp.panX * k, vp.panY * k];
+    // Each piece's outline is built once per view (zoom and pan) and reused frame after frame while hovering.
+    const vkey = dev.join();
+    if (vkey !== this.pathKey) { this.pathKey = vkey; this.paths = new WeakMap(); }
     const path = (rings: RingSet) => {
+      const hit = this.paths.get(rings);
+      if (hit) return hit;
       const p = new Path2D();
+      this.paths.set(rings, p);
       for (const r of rings) r.forEach((q, j) => { const x = q.x * dev[0] + dev[4], y = q.y * dev[3] + dev[5]; if (j) p.lineTo(x, y); else p.moveTo(x, y); });
       p.closePath();
       return p;

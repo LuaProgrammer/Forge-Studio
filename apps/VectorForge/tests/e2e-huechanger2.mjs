@@ -47,7 +47,7 @@ await click('Cancel'); await sleep(200);
 c = await colors();
 check(c[0] === '#cc2020', 'Cancel still takes it all back', c);
 
-// 3 ─ kept, then other work: the result stays and the window starts over (no double shift)
+// 3 ─ kept, then other work: the result stays, the window goes on with its values (no double shift)
 await seed();
 await page.evaluate(() => window.vectorforge.keys.run('ext.hueChanger')); await sleep(300);
 await set('shift', { h: 120, s: 0, v: 0 }); await sleep(100);
@@ -56,7 +56,7 @@ await page.evaluate(() => { const vf = window.vectorforge.ext; vf.translate(wind
 await page.evaluate(() => document.querySelector('.xf-dialog .xf-tab').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))); await sleep(200);
 c = await colors();
 const sh = await page.evaluate(() => window.__vfLastDialog.get('shift').h);
-check(await hue(c[0]) === 120 && sh === 0, 'kept under other edits: the result stays, the values start over', { c, sh });
+check(await hue(c[0]) === 120 && sh === 120, 'kept under other edits: the result stays and the window goes on (a live effect runs from the original colors)', { c, sh });
 await click('Cancel'); await sleep(200);
 
 // 4 ─ variations: copies beside the original, each a step further
@@ -83,5 +83,20 @@ await click('Apply'); await sleep(200);
 c = await colors();
 const hsvs = await page.evaluate((c) => c.map((x) => window.vectorforge.ext.colors.hsl(x)), c);
 check(mode === 'set' && hsvs.every((x) => Math.round(x.h) === 120 && x.s > 20) && hsvs[0].l > hsvs[1].l && hsvs[1].l > hsvs[2].l, 'gray art starts in Set hue and turns green, light and dark kept', { mode, c });
+// 6 ─ a live effect: run it again on the result and it edits the same effect (from the original colors), or turns off
+await seed();
+await page.evaluate(() => window.vectorforge.store.setSelection([window.ids[0]]));
+await page.evaluate(() => window.vectorforge.keys.run('ext.hueChanger')); await sleep(300);
+await set('shift', { h: 120, s: 0, v: 0 }); await sleep(100); await click('Apply'); await sleep(200);
+await page.evaluate(() => window.vectorforge.keys.run('ext.hueChanger')); await sleep(300);
+const again = await page.evaluate(() => window.__vfLastDialog.get('shift').h);
+await set('shift', { h: 60, s: 0, v: 0 }); await sleep(100); await click('Apply'); await sleep(200);
+c = await colors();
+const h60 = await hue(c[0]);
+await page.evaluate(() => window.vectorforge.keys.run('ext.hueChanger')); await sleep(300);
+await set('on', false); await sleep(100); await click('Apply'); await sleep(200);
+c = await colors();
+const data = await page.evaluate(() => window.vectorforge.ext.data(window.ids[0], 'hueChanger'));
+check(again === 120 && h60 === 60 && c[0] === '#cc2020' && data === undefined, 'live effect: reopening edits it (60° from the original, not 180°), Effect off restores the colors', { again, h60, c, data });
 console.log(fails ? `${fails} FAILED` : 'all passed', errors.length ? errors : '');
 await browser.close();

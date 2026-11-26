@@ -189,6 +189,8 @@ interface Base {
   rev: number;
   slice?: NineSlice;
   exportScales?: number[];
+  /** Data extensions keep on the object (vf.data / vf.setData), by key: saved with the document, copied with the object. */
+  data?: Record<string, unknown>;
   /** Color tag (Layers panel), any CSS color. */
   tag?: string;
   /** Path Effects, applied in order to the node's outline (paths and shapes). */

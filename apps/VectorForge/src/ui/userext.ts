@@ -14,6 +14,8 @@ import { selectionBounds } from '../core/geometry/compute';
 import { parsePathData } from '../core/geometry/svgpath';
 import { pathToSVG } from '../core/geometry/path';
 import { createNode, uid } from '../core/model/factory';
+import { artRegion, pathFromRegion, sweepRegion } from '../core/geometry/artregion';
+import { engine, type RingSet } from '../core/geometry/boolean';
 import type { GroupNode, Style, TextNode, VNode } from '../core/model/types';
 import { invert, matrixToTransform, multiply, type Mat, type Rect } from '../core/math/matrix';
 import { hexToRgb, rgbToHex } from '../core/renderer/paint';
@@ -155,6 +157,14 @@ function makeApi(ed: Editor, keys: Keymap, extId: string, builtin?: Record<strin
       s.emit('structure'); s.emit('change');
       return node.id;
     },
+    /** Data kept on an object under a key (a plain copy), or undefined. */
+    data: (id: string, key: string) => copy(need(id).data?.[key]),
+    /** Keep JSON-safe data on an object under a key (undefined removes it): saved with the document, undone with it. */
+    setData: (id: string, key: string, value: unknown) => {
+      const n = need(id), d = { ...(n.data ?? {}) };
+      if (value === undefined) delete d[key]; else d[key] = copy(value);
+      s.update(id, { data: Object.keys(d).length ? d : undefined } as Partial<VNode>, true);
+    },
     /** A copy of an object (and everything inside it), just above it in the same place; returns the copy's id. */
     duplicate: (id: string) => { const n = need(id); const c = cloneSubtree(s, id, n.parent, indexInParent(s, id) + 1); s.emit('structure'); s.emit('change'); return c; },
     remove: (id: string) => { if (s.get(id)) { s.remove(id); s.emit('structure'); s.emit('change'); } },
@@ -190,7 +200,59 @@ function makeApi(ed: Editor, keys: Keymap, extId: string, builtin?: Record<strin
       applyMatrix(id, [k, 0, 0, k, box.x + box.w / 2 - (b.x + b.w / 2) * k, box.y + box.h / 2 - (b.y + b.h / 2) * k]); s.emit('change');
     },
     applyMatrix: (id: string, m: number[]) => { applyMatrix(id, m as Mat); s.emit('change'); },
-    path: { parse: (d: string) => parsePathData(d), toSVG: (d: unknown) => pathToSVG(d as never) },
+    path: {
+      parse: (d: string) => parsePathData(d),
+      toSVG: (d: unknown) => pathToSVG(d as never),
+      /**
+       * Boolean of objects (page space, everything they paint): 'union', 'subtract' (the bottom one minus the rest),
+       * 'intersect', 'exclude'. A new path above the topmost, with the bottom one's look; `keep: false` removes the
+       * inputs. Returns its id, or null when nothing is left.
+       */
+      boolean: (op: string, ids: string[], o: { keep?: boolean; stroke?: boolean; name?: string } = {}) => {
+        const l = byPaintOrder(s, ids.filter((id) => s.get(id)));
+        if (!l.length) throw new Error('vf.path.boolean needs objects');
+        if (!['union', 'subtract', 'intersect', 'exclude'].includes(op)) throw new Error(`Unknown boolean "${op}"`);
+        const e = engine(), regs = l.map((id) => artRegion(s, id, { stroke: o.stroke === true }));
+        let acc = regs[0];
+        if (op === 'subtract') { let cut: RingSet = []; for (const r of regs.slice(1)) cut = e.boolean('union', cut, 1, r, 1); acc = e.boolean('subtract', acc, 1, cut, 1); }
+        else for (const r of regs.slice(1)) acc = e.boolean(op as 'union', acc, 1, r, 1);
+        const top = s.get(l[l.length - 1])!, base = s.get(l[0])!;
+        const id = pathFromRegion(s, acc, top.parent, indexInParent(s, top.id) + 1, base.style, o.name ?? 'Path');
+        if (o.keep === false) for (const x of l) if (s.get(x)) s.remove(x);
+        s.emit('structure'); s.emit('change');
+        return id;
+      },
+      /**
+       * A new path: the outline of everything the objects paint (strokes and text too; `stroke: false` leaves strokes
+       * out), grown (or with a negative distance shrunk) by `distance` px with round corners. It goes just below the
+       * lowest of them (`above: true`: above the topmost), with `style` merged into its look. Returns its id or null.
+       */
+      offset: (ids: string | string[], distance: number, o: { stroke?: boolean; above?: boolean; style?: Partial<Style>; name?: string } = {}) => {
+        const l = byPaintOrder(s, (Array.isArray(ids) ? ids : [ids]).filter((id) => s.get(id)));
+        if (!l.length) throw new Error('vf.path.offset needs objects');
+        const R = artRegion(s, l, { stroke: o.stroke });
+        const grown = distance ? engine().offset(R, 1, distance) : R;
+        const at = s.get(o.above ? l[l.length - 1] : l[0])!;
+        const st = { ...createNode({ type: 'path' }).style, fill: { type: 'solid', color: '#ffffff', alpha: 1 }, stroke: { type: 'none' }, ...(o.style ?? {}) } as Style;
+        const id = pathFromRegion(s, grown, at.parent, indexInParent(s, at.id) + (o.above ? 1 : 0), st, o.name ?? 'Offset');
+        s.emit('structure'); s.emit('change');
+        return id;
+      },
+      /**
+       * A new path: what the objects cover while sliding (dx, dy) page px — a long shadow or the side of an extrusion.
+       * Below the lowest of them by default; options as for offset. Returns its id or null.
+       */
+      sweep: (ids: string | string[], dx: number, dy: number, o: { stroke?: boolean; above?: boolean; style?: Partial<Style>; name?: string } = {}) => {
+        const l = byPaintOrder(s, (Array.isArray(ids) ? ids : [ids]).filter((id) => s.get(id)));
+        if (!l.length) throw new Error('vf.path.sweep needs objects');
+        const R = sweepRegion(artRegion(s, l, { stroke: o.stroke }), dx, dy);
+        const at = s.get(o.above ? l[l.length - 1] : l[0])!;
+        const st = { ...createNode({ type: 'path' }).style, fill: { type: 'solid', color: '#000000', alpha: 1 }, stroke: { type: 'none' }, ...(o.style ?? {}) } as Style;
+        const id = pathFromRegion(s, R, at.parent, indexInParent(s, at.id) + (o.above ? 1 : 0), st, o.name ?? 'Sweep');
+        s.emit('structure'); s.emit('change');
+        return id;
+      },
+    },
     // ── colors
     colors: {
       /** Every color of an object (and what's inside it) through `fn(hex) → hex`: fills, strokes, gradients, letters. */
@@ -290,7 +352,12 @@ if (typeof window !== 'undefined') window.addEventListener('pointerdown', (e) =>
 export function extDialog(ed: Editor, o: DialogSpec): FormController {
   const s = ed.store, values: Record<string, unknown> = {};
   let kept = false;
-  const preview = () => { if (!o.live) return; s.revert(); void runSafe(o.title, () => o.run({ ...values })); ed.requestRender(); };
+  // At most one preview per frame (a slider drag sends a change per pixel); `flush` runs a waiting one at once.
+  let raf = 0;
+  const previewNow = () => { if (raf) { cancelAnimationFrame(raf); raf = 0; } if (!o.live) return; s.revert(); void runSafe(o.title, () => o.run({ ...values })); ed.requestRender(); };
+  const preview = () => { if (!o.live || raf) return; raf = requestAnimationFrame(() => { raf = 0; previewNow(); }); };
+  const flush = () => { if (raf) previewNow(); };
+  const drop = () => { if (raf) { cancelAnimationFrame(raf); raf = 0; } };
   const form = buildForm(ed, o.fields ?? [], values, (key) => { preview(); try { o.onChange?.(values, key, form.ui); } catch (e) { console.error(e); } }, () => close());
   // The newest dialog's controller, for the end-to-end tests.
   (globalThis as { __vfLastDialog?: FormController }).__vfLastDialog = form.ui;
@@ -299,11 +366,11 @@ export function extDialog(ed: Editor, o: DialogSpec): FormController {
       ...(o.buttons ?? []).map((b) => h('button', { class: 'btn', type: 'button', onclick: async () => { await runSafe(o.title, () => b.run(values, form.ui)); form.ui.refresh(); } }, b.icon && b.icon in ICONS ? svgIcon(ICONS[b.icon as IconName], 12) : null, b.label)),
       h('span', { class: 'spacer' }),
       o.cancelLabel === '' ? null : h('button', { class: 'btn', onclick: () => close() }, o.cancelLabel ?? 'Cancel'),
-      h('button', { class: 'btn primary', onclick: async () => { s.revert(); await runSafe(o.title, () => o.run({ ...values })); kept = true; s.emit('change'); s.commit(o.title); ed.requestRender(); try { o.onOk?.({ ...values }); } catch (e) { console.error(e); } close(); } }, o.okLabel ?? 'OK')));
+      h('button', { class: 'btn primary', onclick: async () => { drop(); s.revert(); await runSafe(o.title, () => o.run({ ...values })); kept = true; s.emit('change'); s.commit(o.title); ed.requestRender(); try { o.onOk?.({ ...values }); } catch (e) { console.error(e); } close(); } }, o.okLabel ?? 'OK')));
   // Kept after working elsewhere and buried under other edits: the values go back to where they started.
   const initial = JSON.parse(JSON.stringify(values)) as Record<string, unknown>;
-  const rebase = () => { if (o.absolute) { preview(); return; } for (const k of Object.keys(values)) delete values[k]; Object.assign(values, JSON.parse(JSON.stringify(initial))); form.ui.refresh(); preview(); };
-  const close = modal(o.title, body, { wide: o.wide, icon: (o.icon && o.icon in ICONS ? o.icon : undefined) as IconName | undefined, onClose: () => { if (!kept) { s.revert(); ed.requestRender(); } }, preview: o.live ? { pause: () => { s.revert(); ed.requestRender(); }, resume: preview, rebase } : undefined });
+  const rebase = () => { if (o.absolute) { previewNow(); return; } for (const k of Object.keys(values)) delete values[k]; Object.assign(values, JSON.parse(JSON.stringify(initial))); form.ui.refresh(); previewNow(); };
+  const close = modal(o.title, body, { wide: o.wide, icon: (o.icon && o.icon in ICONS ? o.icon : undefined) as IconName | undefined, onClose: () => { drop(); if (!kept) { s.revert(); ed.requestRender(); } }, preview: o.live ? { pause: () => { drop(); s.revert(); ed.requestRender(); }, resume: previewNow, rebase, flush } : undefined });
   preview();
   return form.ui;
 }
