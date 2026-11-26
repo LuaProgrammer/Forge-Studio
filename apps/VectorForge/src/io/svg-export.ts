@@ -4,7 +4,7 @@ import { markerD } from '../core/geometry/markers';
 import { invert, matrixToSVG, multiply, transformToMatrix, translate, type Mat, type Rect } from '../core/math/matrix';
 import type { Store } from '../core/model/store';
 import type { Paint, StrokePaint, Style } from '../core/model/types';
-import { fxBlur, fxChangesGeometry, fxGeometry, type PaintFx } from '../core/paint/paintfx';
+import { fxBlur, fxChangesGeometry, fxGeometry, fxShadow, type PaintFx } from '../core/paint/paintfx';
 import { nodeGeometry, radialInstances, selectionBounds, textHasEffects, textLayout } from '../core/geometry/compute';
 import { pathToSVG } from '../core/geometry/path';
 import { textBaseline } from '../core/renderer/renderer';
@@ -140,7 +140,15 @@ class Writer {
       const d = fxChangesGeometry(fx) ? fxGeometry(geo, fx, st.fillRule === 'evenodd' || n.type === 'boolean') : geo;
       const bl = fxBlur(fx);
       let filt = '';
-      if (bl > 0) { const fid = `vfb${++this.gid}`; this.defs.push(`<filter id="${fid}" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="${n6(bl)}"/></filter>`); filt = ` filter="url(#${fid})"`; }
+      const sh = fxShadow(fx);
+      if (bl > 0 || sh) {
+        // Blur, then the drop shadow / outer glow (VectorCraft's) under the paint.
+        const fid = `vfb${++this.gid}`;
+        const blurPart = bl > 0 ? `<feGaussianBlur in="SourceGraphic" stdDeviation="${n6(bl)}" result="b"/>` : '';
+        const shPart = sh ? `<feDropShadow in="${bl > 0 ? 'b' : 'SourceGraphic'}" dx="${n6(sh.dx)}" dy="${n6(sh.dy)}" stdDeviation="${n6(sh.blur / 2)}" flood-color="${sh.color}" flood-opacity="${n6(sh.alpha)}"/>` : '';
+        this.defs.push(`<filter id="${fid}" x="-50%" y="-50%" width="200%" height="200%">${blurPart}${shPart}</filter>`);
+        filt = ` filter="url(#${fid})"`;
+      }
       return `<path${tAttr} d="${pathToSVG(d)}" ${this.style({ ...style, opacity: 1, blur: 0, blurY: undefined }, true)}${filt}/>`;
     };
     let parts: string[];

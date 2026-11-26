@@ -38,7 +38,7 @@ export async function loadWasmEngine(): Promise<GeometryEngine> {
       name: 'wasm',
       boolean: (op: BooleanOp, a, ar, b, br) => decodeRings(m.boolean_op(OP_CODE[op], encodeRings(a), ar, encodeRings(b), br)),
       normalize: (a, r) => decodeRings(m.normalize(encodeRings(a), r)),
-      offset: (a, r, d) => decodeRings(m.offset_rings(encodeRings(a), r, d, Math.max(8, Math.min(48, Math.ceil(Math.abs(d) * 1.5))))),
+      offset: (a, r, d) => decodeRings(m.offset_rings(encodeRings(a), r, d, Math.max(8, Math.min(72, Math.ceil(Math.PI / Math.acos(Math.max(-1, 1 - 0.05 / Math.max(1e-6, Math.abs(d))))))))),
       simplify: (ring, tol) => unflat(m.simplify_ring(flat(ring), tol)),
       alphaBleed: (rgba, w, h) => {
         const view = rgba instanceof Uint8Array ? rgba : new Uint8Array(rgba.buffer, rgba.byteOffset, rgba.byteLength);

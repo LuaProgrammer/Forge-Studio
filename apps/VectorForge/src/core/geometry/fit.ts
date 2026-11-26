@@ -9,6 +9,10 @@ import { engine } from './boolean';
  * curved runs are fitted with cubic Béziers (Schneider's algorithm).
  */
 export function fitRing(input: Vec[], closed: boolean, error = 0.5, cornerDeg = 40): SubPath {
+  // A closed ring with no corners is fit as one run from point 0 round to itself, and its two seam handles are then
+  // lined up: if point 0 sits where the outline turns, that turns long handles and bows whole sides out. Starting
+  // at the straightest point keeps the seam where lining up changes nothing.
+  if (closed && input.length > 3) input = startStraight(input);
   // The Rust engine does the same fit (wasm-geometry/src/extra.rs `fit_ring`), much faster on long runs.
   const e = engine();
   if (e.fit && input.length > 2) {
@@ -25,6 +29,7 @@ export function fitRing(input: Vec[], closed: boolean, error = 0.5, cornerDeg = 
 
 /** The JS fit (the fallback; the Rust engine's is the same algorithm). */
 export function fitRingJS(input: Vec[], closed: boolean, error = 0.5, cornerDeg = 40): SubPath {
+  if (closed && input.length > 3) input = startStraight(input);
   const pts = dedupe(input, closed);
   if (pts.length < 3) return { closed, nodes: pts.map((p) => anchor(p.x, p.y)) };
   const n = pts.length;
@@ -189,4 +194,38 @@ function reparam(pts: Vec[], first: number, _last: number, u: number[], b: Vec[]
     const num = dot(sub(q, p), q1), den = dot(q1, q1) + dot(sub(q, p), q2);
     return Math.abs(den) < 1e-12 ? t : Math.min(1, Math.max(0, t - num / den));
   });
+}
+
+/**
+ * Extra points along long straight edges, so a curve fit can't bow them out: the fit only checks its error at the
+ * points it's given, and a long edge between two far-apart points is otherwise free to bulge.
+ */
+export function densify(pts: Vec[], closed: boolean, maxLen: number): Vec[] {
+  if (pts.length < 2 || !(maxLen > 0)) return pts;
+  const out: Vec[] = [];
+  const n = pts.length, last = closed ? n : n - 1;
+  for (let i = 0; i < last; i++) {
+    const a = pts[i], b = pts[(i + 1) % n];
+    out.push(a);
+    const L = Math.hypot(b.x - a.x, b.y - a.y), k = Math.min(400, Math.floor(L / maxLen));
+    for (let j = 1; j <= k; j++) { const t = j / (k + 1); out.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t }); }
+  }
+  if (!closed) out.push(pts[n - 1]);
+  return out;
+}
+
+/** The ring started at its straightest point (the one where it turns least). */
+function startStraight(pts: Vec[]): Vec[] {
+  const n = pts.length;
+  let best = 0, bestTurn = Infinity;
+  for (let i = 0; i < n; i++) {
+    const a = pts[(i - 1 + n) % n], b = pts[i], c = pts[(i + 1) % n];
+    const ux = b.x - a.x, uy = b.y - a.y, vx = c.x - b.x, vy = c.y - b.y, lu = Math.hypot(ux, uy), lv = Math.hypot(vx, vy);
+    if (lu < 1e-6 || lv < 1e-6) continue;
+    const turn = Math.abs(Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy));
+    // Ties (a straight run): prefer the longer neighbors.
+    const score = turn - Math.min(lu, lv) * 1e-9;
+    if (score < bestTurn) { bestTurn = score; best = i; }
+  }
+  return best ? [...pts.slice(best), ...pts.slice(0, best)] : pts;
 }

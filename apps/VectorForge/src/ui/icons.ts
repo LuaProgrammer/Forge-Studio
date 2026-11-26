@@ -166,6 +166,9 @@ export const ICONS = {
   color: P_('M12 2.6c5.4 0 9.6 3.8 9.6 8.4 0 3-2.3 4.6-4.6 4.6h-1.6c-1 0-1.6.9-1.2 1.8l.4.8c.6 1.4-.4 3.2-2.4 3.2C6.8 21.4 2.4 17.2 2.4 12 2.4 6.8 6.7 2.6 12 2.6Z', SOFT) + P_(ci(7.4, 11.4, 1.7) + ci(9.9, 7, 1.7) + ci(14.8, 6.7, 1.7) + ci(17.9, 10.4, 1.7)),
   swatches: [0, 1, 2].flatMap((r) => [0, 1, 2].map((c) => P_(rr(3 + c * 6.3, 3 + r * 6.3, 5.4, 5.4, 1), (r + c) % 2 ? SOFT : ''))).join(''),
   gradient: P_(rr(3, 3, 18, 18, 2.4) + rr(4.8, 4.8, 14.4, 14.4, 1.2), EO) + P_('M6.3 6.3h4.6v11.4H6.3ZM12.3 6.3h2.6v11.4h-2.6ZM16.2 6.3h1.3v11.4h-1.3Z'),
+  // Inkscape's transform toggles: a small shape grows into a big one, its stroke (or its corners) growing with it.
+  scaleStroke: P_(rr(2.5, 13, 8.5, 8.5, 1) + rr(3.7, 14.2, 6.1, 6.1, 0.4), EO + SOFT) + P_(rr(8, 2.5, 13.5, 13.5, 1.6) + rr(11.4, 5.9, 6.7, 6.7, 0.5), EO) + P_('M5.5 9.5 9.2 5.8', SK(1.6, SOFT)),
+  scaleCorners: P_(rr(2.5, 13, 8.5, 8.5, 2.2) + rr(4, 14.5, 5.5, 5.5, 1), EO + SOFT) + P_(rr(8, 2.5, 13.5, 13.5, 5.4) + rr(10.2, 4.7, 9.1, 9.1, 3.4), EO) + P_('M5.5 9.5 9.2 5.8', SK(1.6, SOFT)),
   stroke: P_(rr(3, 4.5, 18, 1.6, 0.8) + rr(3, 9, 18, 3, 1.5) + rr(3, 15, 18, 5, 2.5)),
   transparency: P_(ci(15, 12, 7), SOFT) + P_(ci(9, 12, 7)),
   transform: P_(rr(5, 5, 14, 14, 0.5), SOFT) + P_(node(5, 5, 5) + node(19, 5, 5) + node(19, 19, 5) + node(5, 19, 5) + ci(12, 12, 2)),

@@ -110,7 +110,8 @@ function offsetJS(rs: RingSet, rule: FillRuleCode, d: number): MultiPolygon {
   const base = normalizeJS(rs, rule);
   if (!d || !base.length) return base;
   const r = Math.abs(d);
-  const segs = Math.max(8, Math.min(48, Math.ceil(r * 1.5)));
+  // Enough sides that the round corners stay within ~0.05 px of a true circle (fewer read as bumps and swelling).
+  const segs = Math.max(8, Math.min(72, Math.ceil(Math.PI / Math.acos(Math.max(-1, 1 - 0.05 / r)))));
   const pieces: Polygon[] = [];
   for (const poly of base) for (const raw of poly) {
     // Without the closing duplicate point (identical discs make the sweep line fail).

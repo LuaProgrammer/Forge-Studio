@@ -1,4 +1,5 @@
 import { apply, invert, type Vec } from '../math/matrix';
+import { dragArcKnot, drawArcKnots, hitArcKnot, pressArcKnot, releaseArcKnot, type ArcDrag, type ArcKnot } from './arc-knots';
 import type { Editor, PointerInfo, Tool } from '../editor';
 import { createNode, solid } from '../model/factory';
 import type { PathNode, VNode } from '../model/types';
@@ -212,9 +213,16 @@ export class ShapeTool implements Tool {
     if (this.id === 'roundrect' && node.type === 'rect') { const r = this.ed.options.roundRadius; node.radius = [r, r, r, r]; }
     return node;
   }
-  busy() { return !!this.start; }
+  busy() { return !!this.start || !!this.knot; }
+  /** Ellipse tool: the selected ellipses' knots (Inkscape's: start / end, radii, center). */
+  private knot: ArcDrag | null = null;
+  private hover: { id: string; which: ArcKnot } | null = null;
 
   down(e: PointerInfo) {
+    if (this.kind === 'ellipse') {
+      const hit = hitArcKnot(this.ed, e.screen);
+      if (hit) { this.knot = pressArcKnot(this.ed, hit, e); this.ed.requestRender(); return; }
+    }
     this.ed.snapper.prepare([], this.ed.viewport.visibleWorld());
     this.start = this.ed.snapper.snapPoint(e.world, this.ed.viewport.zoom, e.alt).p;
     this.nodeId = null;
@@ -222,6 +230,13 @@ export class ShapeTool implements Tool {
 
   move(e: PointerInfo, dragging: boolean) {
     const ed = this.ed, s = ed.store;
+    if (this.knot) { if (dragging) { dragArcKnot(ed, this.knot, e); ed.requestRender(); } return; }
+    if (!dragging && this.kind === 'ellipse') {
+      const h = hitArcKnot(ed, e.screen);
+      if ((h?.id ?? '') + (h?.which ?? '') !== (this.hover?.id ?? '') + (this.hover?.which ?? '')) { this.hover = h; ed.requestRender(); }
+      this.cursor = h ? 'pointer' : 'crosshair'; ed.setCursor(this.cursor);
+      if (h) ed.status(h.which === 'start' || h.which === 'end' ? 'Drag to make an arc: inside the ellipse an open arc, outside a slice · Ctrl: 15° steps · Alt: keep the gap · Shift+click: whole' : h.which === 'center' ? 'Drag to move the ellipse' : 'Drag to change the radius · Ctrl: circle');
+    }
     if (!dragging || !this.start) return;
     const sp = ed.snapper.snapDrag(e.world, ed.viewport.zoom, { bypass: e.alt, what: 'point', from: this.start });
     ed.overlay.lines = sp.lines;
@@ -249,6 +264,7 @@ export class ShapeTool implements Tool {
   up(e: PointerInfo) {
     const ed = this.ed, s = ed.store;
     ed.overlay.lines = [];
+    if (this.knot) { releaseArcKnot(ed, this.knot); this.knot = null; ed.requestRender(); return; }
     if (this.start && !this.nodeId) {
       // Plain click (Illustrator): ask for the size, placed at the click point.
       const at = { x: Math.round(e.world.x), y: Math.round(e.world.y) };
@@ -271,6 +287,7 @@ export class ShapeTool implements Tool {
   }
 
   overlay(ctx: CanvasRenderingContext2D) {
+    if (this.kind === 'ellipse') drawArcKnots(this.ed, ctx, this.hover, this.knot);
     if (!this.nodeId) return;
     const ed = this.ed, k = ed.dpr;
     const n = ed.store.get(this.nodeId);

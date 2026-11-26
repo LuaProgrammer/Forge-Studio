@@ -4,11 +4,14 @@
 import type { PathData } from '../model/types';
 import type { Vec } from '../math/matrix';
 import { flattenPath, pathBounds } from '../geometry/path';
-import { fitRing } from '../geometry/fit';
+import { densify, fitRing } from '../geometry/fit';
 import { engine } from '../geometry/boolean';
 import { runEffect } from '../geometry/effects';
+import { puckerBloat, roundCorners, tweak, twist, warp, zigZag, type WarpStyle } from './fxshapes';
 
-export type PaintFxKind = 'offset' | 'transform' | 'roughen' | 'bend' | 'blur';
+export type PaintFxKind = 'offset' | 'transform' | 'roughen' | 'bend' | 'blur'
+  // Ported from VectorCraft:
+  | 'pucker' | 'zigzag' | 'twist' | 'tweak' | 'roundCorners' | 'warp' | 'shadow' | 'glow';
 export interface PaintFx {
   id: string;
   kind: PaintFxKind;
@@ -21,8 +24,16 @@ export interface PaintFx {
   amp?: number; seg?: number; seed?: number;
   /** Bend: −100…100, and which way. */
   amount?: number; vertical?: boolean;
-  /** Gaussian Blur: radius, px. */
+  /** Gaussian Blur: radius, px. Round Corners: radius, px. Drop Shadow / Outer Glow: blur, px. */
   radius?: number;
+  /** Zig Zag: size (px) and ridges per segment; smooth: waves instead of points. */
+  size?: number; ridges?: number; smooth?: boolean;
+  /** Tweak: horizontal / vertical shake (% of the size); Twist: angle (°). */
+  h?: number; v?: number; angle?: number;
+  /** Warp: style, horizontal / vertical distortion (%); `amount` is the bend, `vertical` the orientation. */
+  style?: WarpStyle; dh?: number; dv?: number;
+  /** Drop Shadow / Outer Glow: color and opacity (0…1); the shadow's offset is dx, dy. */
+  color?: string; alpha?: number;
 }
 
 export const PAINT_FX: [PaintFxKind, string, string][] = [
@@ -31,7 +42,17 @@ export const PAINT_FX: [PaintFxKind, string, string][] = [
   ['roughen', 'Roughen', 'Makes this paint’s outline rough and hand-drawn'],
   ['bend', 'Bend', 'Curves this paint’s outline like an arc'],
   ['blur', 'Gaussian Blur', 'Softens this paint only'],
+  ['pucker', 'Pucker & Bloat', 'Pulls the points in and pushes the curves out (or the other way)'],
+  ['zigzag', 'Zig Zag', 'Turns the outline into zig zags or waves'],
+  ['twist', 'Twist', 'Swirls the outline around its middle'],
+  ['tweak', 'Tweak', 'Shakes every point a little, at random'],
+  ['roundCorners', 'Round Corners', 'Rounds every sharp corner of this paint’s outline'],
+  ['warp', 'Warp', 'Arc, Arch, Bulge, Flag, Wave, Fish, Rise, Fisheye, Inflate, Squeeze, Twist…'],
+  ['shadow', 'Drop Shadow', 'A soft shadow under this paint'],
+  ['glow', 'Outer Glow', 'A soft glow around this paint'],
 ];
+/** Effects that only change how a paint is drawn (not its outline). */
+const PIXEL_FX = new Set<PaintFxKind>(['blur', 'shadow', 'glow']);
 export const paintFxName = (k: PaintFxKind) => PAINT_FX.find((x) => x[0] === k)?.[1] ?? k;
 
 export function defaultPaintFx(kind: PaintFxKind, id: string): PaintFx {
@@ -41,11 +62,25 @@ export function defaultPaintFx(kind: PaintFxKind, id: string): PaintFx {
     case 'roughen': return { id, kind, on: true, amp: 3, seg: 6, seed: 1 };
     case 'bend': return { id, kind, on: true, amount: 30, vertical: false };
     case 'blur': return { id, kind, on: true, radius: 4 };
+    case 'pucker': return { id, kind, on: true, amount: 30 };
+    case 'zigzag': return { id, kind, on: true, size: 6, ridges: 4, smooth: false };
+    case 'twist': return { id, kind, on: true, angle: 45 };
+    case 'tweak': return { id, kind, on: true, h: 5, v: 5, seed: 1 };
+    case 'roundCorners': return { id, kind, on: true, radius: 10 };
+    case 'warp': return { id, kind, on: true, style: 'arc', amount: 50, dh: 0, dv: 0, vertical: false };
+    case 'shadow': return { id, kind, on: true, dx: 6, dy: 6, radius: 6, color: '#000000', alpha: 0.5 };
+    case 'glow': return { id, kind, on: true, radius: 10, color: '#ffd84a', alpha: 0.8 };
   }
 }
 
 /** Does this list change the outline (not just blur)? */
-export const fxChangesGeometry = (list?: PaintFx[]) => !!list?.some((f) => f.on && f.kind !== 'blur');
+export const fxChangesGeometry = (list?: PaintFx[]) => !!list?.some((f) => f.on && !PIXEL_FX.has(f.kind));
+/** The (last) drop shadow or outer glow of the list, as a canvas / SVG shadow. */
+export function fxShadow(list?: PaintFx[]): { dx: number; dy: number; blur: number; color: string; alpha: number } | null {
+  let out: ReturnType<typeof fxShadow> = null;
+  for (const f of list ?? []) if (f.on && (f.kind === 'shadow' || f.kind === 'glow')) out = { dx: f.kind === 'shadow' ? f.dx ?? 0 : 0, dy: f.kind === 'shadow' ? f.dy ?? 0 : 0, blur: Math.max(0, f.radius ?? 0), color: f.color ?? '#000000', alpha: Math.max(0, Math.min(1, f.alpha ?? 1)) };
+  return out;
+}
 /** The total blur of the list (px). */
 export const fxBlur = (list?: PaintFx[]) => (list ?? []).reduce((s, f) => s + (f.on && f.kind === 'blur' ? Math.max(0, f.radius ?? 0) : 0), 0);
 /** How far past the object's outline a paint with these effects may reach (for bounds and exports). */
@@ -58,6 +93,13 @@ export function fxReach(list?: PaintFx[], size = 0): number {
     else if (f.kind === 'roughen') r += Math.abs(f.amp ?? 0) * 1.5;
     else if (f.kind === 'bend') r += size * Math.abs(f.amount ?? 0) / 200;
     else if (f.kind === 'blur') r += Math.max(0, f.radius ?? 0) * 3;
+    else if (f.kind === 'pucker') r += size * Math.abs(f.amount ?? 0) / 150;
+    else if (f.kind === 'zigzag') r += Math.abs(f.size ?? 0);
+    else if (f.kind === 'twist') r += size * 0.21;
+    else if (f.kind === 'tweak') r += size * Math.max(Math.abs(f.h ?? 0), Math.abs(f.v ?? 0)) / 100;
+    else if (f.kind === 'warp') r += size * (Math.abs(f.amount ?? 0) + Math.abs(f.dh ?? 0) + Math.abs(f.dv ?? 0)) / 100;
+    else if (f.kind === 'shadow') r += Math.hypot(f.dx ?? 0, f.dy ?? 0) + Math.max(0, f.radius ?? 0) * 2;
+    else if (f.kind === 'glow') r += Math.max(0, f.radius ?? 0) * 2;
   }
   return r;
 }
@@ -76,7 +118,10 @@ export function fxGeometry(d: PathData, list: PaintFx[] | undefined, evenOdd = f
         let rings = engine().normalize(ringsOf(out), evenOdd ? 1 : 0).map((r) => engine().simplify(r, 0.02)).filter((r) => r.length >= 3);
         if (!rings.length) break;
         rings = engine().offset(rings, 1, dist);
-        out = rings.filter((r) => r.length >= 3).map((r) => fitRing(engine().simplify(r, 0.04), true, 0.3));
+        // Fit curves to the result with points kept along its straight edges (without them the fit bows the sides
+        // out and the paint looks swollen), and a tight error so straight stays straight.
+        const step = Math.max(1, Math.min(6, Math.abs(dist)));
+        out = rings.filter((r) => r.length >= 3).map((r) => fitRing(densify(engine().simplify(r, 0.02), true, step), true, 0.08, 35));
         break;
       }
       case 'transform': {
@@ -90,7 +135,17 @@ export function fxGeometry(d: PathData, list: PaintFx[] | undefined, evenOdd = f
       }
       case 'roughen': out = runEffect(out, { id: f.id, kind: 'roughen', on: true, amp: f.amp, seg: f.seg, seed: f.seed }); break;
       case 'bend': out = runEffect(out, { id: f.id, kind: 'bend', on: true, amount: f.amount, vertical: f.vertical }); break;
-      case 'blur': break;
+      case 'blur': case 'shadow': case 'glow': break;
+      default: {
+        const b = pathBounds(out);
+        if (!b) break;
+        if (f.kind === 'pucker') out = puckerBloat(out, b, f.amount ?? 0);
+        else if (f.kind === 'zigzag') out = zigZag(out, f.size ?? 0, f.ridges ?? 4, !!f.smooth);
+        else if (f.kind === 'twist') out = twist(out, b, f.angle ?? 0);
+        else if (f.kind === 'tweak') out = tweak(out, b, { h: f.h ?? 0, v: f.v ?? 0, relative: true, anchors: true, handles: true, seed: f.seed ?? 1 });
+        else if (f.kind === 'roundCorners') out = roundCorners(out, f.radius ?? 0);
+        else if (f.kind === 'warp') out = warp(out, b, f.style ?? 'arc', f.amount ?? 0, f.dh ?? 0, f.dv ?? 0, !!f.vertical);
+      }
     }
   }
   return out;

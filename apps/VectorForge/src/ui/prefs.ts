@@ -118,6 +118,10 @@ export interface Prefs {
   statusItems?: string[];
   /** Commands bar items ('|' = separator). */
   commandBar?: string[];
+  /** Inkscape's Commands bar toggles: scaling also scales stroke widths / rounded corners. */
+  scaleStroke?: boolean; scaleCorners?: boolean;
+  /** The two toggles were added to a customized Commands bar. */
+  cmdScaleToggles?: boolean;
   /** Swatch bar: swatch size in px (pinned ones are twice as wide and tall). */
   swatchSize?: number;
   /** Swatch bar: padding between swatches (px, default 1). */

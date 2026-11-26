@@ -10,12 +10,18 @@ import { contextMenu } from './ctxmenu';
 
 export const COMMANDS_DEFAULT = ['file.new', 'file.open', 'file.save', 'file.import', 'file.export', '|', 'edit.undo', 'edit.redo', '|', 'edit.copy', 'edit.cut', 'edit.paste', '|',
   'view.zoomSelection', 'view.zoomDrawing', 'view.zoomPage', '|', 'edit.duplicate', 'edit.clone', 'edit.unlinkClone', '|', 'object.group', 'object.ungroup', '|',
-  'panel.fillStroke', 'panel.layers', 'panel.symbols', 'panel.effects', 'edit.find', '|', 'file.docProps', 'file.prefs'];
+  'panel.fillStroke', 'panel.layers', 'panel.symbols', 'panel.effects', 'edit.find', '|', 'transform.scaleCorners', 'transform.scaleStroke', '|', 'file.docProps', 'file.prefs'];
 
 export class CommandBar {
   readonly el = h('div', { class: 'cmdbar' });
   onHide: () => void = () => {};
   constructor(private keys: Keymap, private icons: Record<string, IconName>) {
+    // A customized bar from before the transform toggles gets them once, before Document Properties.
+    const saved = PREFS.commandBar;
+    if (saved && !PREFS.cmdScaleToggles && !saved.includes('transform.scaleStroke')) {
+      const at = saved.indexOf('file.docProps'), add = ['|', 'transform.scaleCorners', 'transform.scaleStroke'];
+      setPrefs({ commandBar: at >= 0 ? [...saved.slice(0, at), ...add.slice(1), '|', ...saved.slice(at)] : [...saved, ...add], cmdScaleToggles: true });
+    }
     this.el.oncontextmenu = (e) => { if (e.target === this.el) { e.preventDefault(); this.menu(e.clientX, e.clientY); } };
     this.render();
   }
@@ -57,7 +63,7 @@ export class CommandBar {
       el.onpointermove = el.onpointerup = null;
       el.classList.remove('lifted', 'away'); el.style.transform = '';
       const ids = this.items();
-      if (!moving) { if (ids[i] !== '|') this.keys.run(ids[i]); return; }
+      if (!moving) { if (ids[i] !== '|') { this.keys.run(ids[i]); this.refresh(); } return; }
       const r = this.el.getBoundingClientRect();
       if (ev.clientY < r.top - 40 || ev.clientY > r.bottom + 40) { this.save(ids.filter((_, k) => k !== i)); return; }
       let to = slot(ev.clientX);
@@ -74,6 +80,7 @@ export class CommandBar {
       if (id === '|') { const sep = h('i', { class: 'cmd-sep' }); sep.onpointerdown = (e) => this.drag(e, i, sep); sep.oncontextmenu = (e) => { e.preventDefault(); this.menu(e.clientX, e.clientY, i); }; return sep; }
       const a = this.keys.actions.get(id)!, k = this.keys.label(id);
       const b = h('button', { class: 'cmd-btn', title: `${a.label.replace(/…$/, '')}${k ? ` (${k})` : ''}` }, svgIcon(ICONS[this.icons[id] ?? 'select'], 16));
+      if (a.checked) b.classList.add('toggle');
       b.onpointerdown = (e) => this.drag(e, i, b);
       b.oncontextmenu = (e) => { e.preventDefault(); this.menu(e.clientX, e.clientY, i); };
       (b as HTMLElement & { _act?: typeof a })._act = a;
@@ -83,6 +90,10 @@ export class CommandBar {
   }
   /** Grey out what can't run right now. */
   refresh() {
-    this.el.querySelectorAll<HTMLElement & { _act?: { enabled?: () => boolean } }>('.cmd-btn').forEach((b) => b.classList.toggle('disabled', !!b._act?.enabled && !b._act.enabled()));
+    this.el.querySelectorAll<HTMLElement & { _act?: { enabled?: () => boolean; checked?: () => boolean } }>('.cmd-btn').forEach((b) => {
+      b.classList.toggle('disabled', !!b._act?.enabled && !b._act.enabled());
+      // Toggles (Scale stroke width, Scale rounded corners…) show pressed while on.
+      if (b._act?.checked) { const on = b._act.checked(); b.classList.toggle('active', on); b.setAttribute('aria-pressed', String(on)); }
+    });
   }
 }

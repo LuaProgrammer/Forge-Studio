@@ -4,7 +4,7 @@
 import type { PathData, SubPath, Anchor } from '../model/types';
 import type { Vec } from '../math/matrix';
 import { flattenPath, pathBounds } from './path';
-import { fitRing } from './fit';
+import { densify, fitRing } from './fit';
 import { flatGrid, warpPath } from './envelope';
 import type { Mat } from '../math/matrix';
 
@@ -136,7 +136,8 @@ export function runEffect(d: PathData, e: PathEffect, pattern?: PathData | null)
         const px = rr * Math.sin(a), py = R - rr * Math.cos(a);
         return v ? { x: cx - py, y: cy + px } : { x: cx + px, y: cy + py - 0 };
       };
-      return flattenPath(d, 0.15).map((r) => poly(r.pts.map((p) => map(p.x, p.y)), r.closed, 0.2));
+      const step = Math.max(1, span / 120);
+      return flattenPath(d, 0.15).map((r) => poly(densify(r.pts, r.closed, step).map((p) => map(p.x, p.y)), r.closed, 0.2));
     }
     case 'pattern': {
       if (!pattern?.length) return d;
@@ -150,7 +151,7 @@ export function runEffect(d: PathData, e: PathEffect, pattern?: PathData | null)
         for (let c = 0; c < copies; c++) {
           const s0 = c * (unit + gap);
           for (const r of rings) {
-            const pts = r.pts.map((p) => {
+            const pts = densify(r.pts, r.closed, Math.max(0.5, pb.w / 80)).map((p) => {
               const q = at(t, s0 + ((p.x - pb.x) / pb.w) * unit), off = (p.y - (pb.y + pb.h / 2)) * sc + (e.normal ?? 0);
               return { x: q.p.x - q.ty * off, y: q.p.y + q.tx * off };
             });

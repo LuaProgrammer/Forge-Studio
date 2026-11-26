@@ -1,7 +1,7 @@
 import { about, apply, DEG, invert, movePivot, multiply, normAngle, rotate, scale, translate, type Mat, type Rect, type Transform, type Vec } from '../math/matrix';
 import type { Editor, PointerInfo, Tool } from '../editor';
 import { selectionBounds, worldBounds } from '../geometry/compute';
-import { normalizeScale, topLevelSelection, translateWorld } from '../commands';
+import { applyScaleRules, normalizeScale, topLevelSelection, translateWorld } from '../commands';
 import { applyWorld } from './edit-tools';
 import { offsetHandle } from '../extensions';
 import { COLORS, doubleArrow, fmt, label, resizeCursor, rotateCursor, rotateHandle, rotationCenter, skewHandle, offsetDiamond } from './draw';
@@ -400,11 +400,14 @@ export class SelectTool implements Tool {
       applyWorld(ed, [...d.w0.keys()], S, false);
       s.setSelection([...d.w0.keys()].filter((id) => s.get(id)));
       d.baked = true;
+      applyScaleRules(s, [...d.w0.keys()], Math.sqrt(Math.abs(fx * fy)), { stroke: ed.options.scaleStroke, corners: ed.options.scaleCorners }, true);
     } else {
       // From the state the drag started in, every move: rectangles, ellipses and pictures take the new size as their
       // width and height right away (as they will when let go), so their stroke keeps its width while dragging too.
       s.revert(); d.baked = false;
       for (const [id, w] of d.w0) { s.update(id, { transform: d.t0.get(id)! }, true); s.setWorldMatrix(id, multiply(S, w)); normalizeScale(s, id); }
+      // Stroke widths and rounded corners follow the Commands bar's two toggles (Inkscape's).
+      applyScaleRules(s, [...d.w0.keys()], Math.sqrt(Math.abs(fx * fy)), { stroke: ed.options.scaleStroke, corners: ed.options.scaleCorners });
     }
     s.emit('change');
     const nb = { w: Math.abs(f.b.w * fx), h: Math.abs(f.b.h * fy) };

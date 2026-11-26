@@ -181,6 +181,8 @@ export class App {
     setLiveStore(() => this.store);
     ed.options.nudge = PREFS.nudge;
     ed.options.marqueeCorners = PREFS.marqueeCorners !== false;
+    ed.options.scaleStroke = PREFS.scaleStroke !== false;
+    ed.options.scaleCorners = !!PREFS.scaleCorners;
     loadSnapPrefs(ed);
     cmd.duplicateSettings.place = PREFS.duplicatePlace ?? 'top';
     Object.assign(ed.cues, PREFS.canvas ?? {});
@@ -331,6 +333,9 @@ export class App {
       A('object.saveToLibrary', 'Save to Library', 'Object', () => { this.host.open('library'); void this.library.addSelection(); }, sel),
       A('edit.clone', 'Create Clone', 'Edit', () => cmd.cloneSelection(s), sel),
       A('edit.find', 'Find / Replace…', 'Edit', () => { this.openPanel('find'); setTimeout(() => this.find.focus(), 60); }),
+      // Inkscape's Commands bar toggles (Preferences › Behavior › Transforms): what scaling does to strokes and corners.
+      { ...A('transform.scaleCorners', 'Scale rounded corners', 'Object', () => { ed.options.scaleCorners = !ed.options.scaleCorners; setPrefs({ scaleCorners: ed.options.scaleCorners }); toast(`Scale rounded corners ${ed.options.scaleCorners ? 'on' : 'off'}`); this.commandBar.refresh(); }), checked: () => ed.options.scaleCorners },
+      { ...A('transform.scaleStroke', 'Scale stroke width', 'Object', () => { ed.options.scaleStroke = !ed.options.scaleStroke; setPrefs({ scaleStroke: ed.options.scaleStroke }); toast(`Scale stroke width ${ed.options.scaleStroke ? 'on' : 'off'}`); this.commandBar.refresh(); }), checked: () => ed.options.scaleStroke },
       A('object.toSymbol', 'Objects to Symbol', 'Object', () => { if (objectsToSymbol(s)) s.commit('Objects to symbol'); }, sel),
       A('object.arrange', 'Arrange…', 'Object', () => arrangeDialog(ed), () => cmd.topLevelSelection(s).length > 1),
       A('edit.unlinkClone', 'Unlink Clone', 'Edit', () => cmd.unlinkSelection(s), () => s.selection.some((id) => s.get(id)?.type === 'clone')),
@@ -465,7 +470,7 @@ export class App {
       'path.splitPath': 'splitPath', 'path.fracture': 'fracture', 'path.flatten': 'flatten', 'path.inset': 'inset', 'path.outset': 'outset', 'path.offset': 'outset',
       'path.simplify': 'simplify', 'path.reverse': 'reverse', 'path.expandCorners': 'roundrect', 'tool.builder': 'builder',
       'path.pf.divide': 'pfDivide', 'path.pf.trim': 'pfTrim', 'path.pf.merge': 'pfMerge', 'path.pf.crop': 'pfCrop', 'path.pf.outline': 'pfOutline', 'path.pf.minusBack': 'pfMinusBack',
-      'file.new': 'newDoc', 'file.open': 'folder', 'file.save': 'download', 'file.import': 'image', 'file.export': 'exportI', 'view.palette': 'search', 'edit.find': 'find', 'object.arrange': 'arrange', 'object.toSymbol': 'symbols', 'edit.clone': 'clone', 'edit.unlinkClone': 'unlink', 'edit.selectOriginal': 'select', 'file.snapshots': 'duplicate', 'file.takeSnapshot': 'duplicate', 'help.start': 'home', 'file.exportPNG': 'exportI', 'file.exportSVG': 'exportI', 'file.exportPDF': 'exportI', 'file.docProps': 'docSetup', 'file.prefs': 'settings',
+      'file.new': 'newDoc', 'file.open': 'folder', 'file.save': 'download', 'file.import': 'image', 'file.export': 'exportI', 'view.palette': 'search', 'edit.find': 'find', 'transform.scaleCorners': 'scaleCorners', 'transform.scaleStroke': 'scaleStroke', 'object.arrange': 'arrange', 'object.toSymbol': 'symbols', 'edit.clone': 'clone', 'edit.unlinkClone': 'unlink', 'edit.selectOriginal': 'select', 'file.snapshots': 'duplicate', 'file.takeSnapshot': 'duplicate', 'help.start': 'home', 'file.exportPNG': 'exportI', 'file.exportSVG': 'exportI', 'file.exportPDF': 'exportI', 'file.docProps': 'docSetup', 'file.prefs': 'settings',
       'edit.copy': 'copy', 'edit.cut': 'cut', 'edit.paste': 'paste', 'edit.pasteInPlace': 'paste', 'object.ungroup': 'ungroup',
       'view.zoomSelection': 'zoomSel', 'view.zoomDrawing': 'zoomDrawing', 'view.zoomPage': 'zoomPage', 'view.zoomOut': 'zoomT',
       'panel.fillStroke': 'color', 'panel.layers': 'layers', 'panel.align': 'align', 'panel.transform': 'transform', 'panel.swatches': 'swatches', 'panel.pathfinder': 'pathfinder', 'panel.stroke': 'stroke', 'panel.gradient': 'gradient', 'panel.symbols': 'symbols', 'panel.effects': 'pathEffects', 'path.textOnPath': 'textPath', 'path.removeFromPath': 'textPath', 'panel.textPath': 'textPath', 'panel.history': 'history', 'select.sameDialog': 'select', 'file.saveAs': 'download', 'file.download': 'download', 'file.close': 'close',

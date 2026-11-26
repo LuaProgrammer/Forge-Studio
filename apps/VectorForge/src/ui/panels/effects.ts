@@ -81,7 +81,7 @@ export class EffectsPanel extends Panel {
       return h('div', { class: `fx-card${e.on ? '' : ' off'}` },
         h('div', { class: 'fx-head' },
           h('button', { class: 'icon-btn small', title: e.on ? 'Turn off' : 'Turn on', onclick: () => upd(e, { on: !e.on }, true) }, svgIcon(ICONS[e.on ? 'eye' : 'eyeOff'], 13)),
-          h('b', {}, name), h('span', { style: { flex: '1' } }),
+          h('i', { class: 'fx-badge', title: 'A path effect' }, 'fx'), h('b', {}, name), h('span', { style: { flex: '1' } }),
           btn('chevronDown', 'Move up', () => move(-1), i === 0), btn('chevronDown', 'Move down', () => move(1), i === list.length - 1), btn('trash', 'Remove', () => this.remove(e))),
         ...rows.filter((x): x is HTMLElement => !!x));
     });

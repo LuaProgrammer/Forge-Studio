@@ -10,7 +10,7 @@ import { drawHalftone, hardMask } from '../paint/halftone';
 import { widthOutline } from '../geometry/width';
 import { toPath2D, tracePath } from '../geometry/path';
 import { fillLayers, fillPaints, onPaintReady, paintOpacity, paintStyle, strokeLayers, strokePaints, type PaintEnv } from './paint';
-import { fxBlur, fxChangesGeometry, fxGeometry, type PaintFx } from '../paint/paintfx';
+import { fxBlur, fxChangesGeometry, fxGeometry, fxShadow, type PaintFx } from '../paint/paintfx';
 
 type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
@@ -291,7 +291,20 @@ export class Renderer {
     // A paint's own effects (Appearance): its own outline, and its own blur (in device pixels).
     const kDev = Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])) || 1;
     const pathOf = (fx?: PaintFx[]) => (fxChangesGeometry(fx) ? this.fxPath(n.id, fx!, rule === 'evenodd') ?? p : p);
-    const blurOn = (fx?: PaintFx[]) => { const b = fxBlur(fx); if (b > 0) ctx.filter = `blur(${b * kDev}px)`; return b > 0; };
+    // Its blur, and its drop shadow or outer glow (Appearance, from VectorCraft): a canvas shadow, its offset turned
+    // and scaled with the object.
+    const blurOn = (fx?: PaintFx[]) => {
+      const b = fxBlur(fx), sh = fxShadow(fx);
+      if (b > 0) ctx.filter = `blur(${b * kDev}px)`;
+      if (sh) {
+        const c = sh.color.replace('#', ''), full = c.length === 3 ? c.split('').map((x) => x + x).join('') : c.slice(0, 6), v = parseInt(full, 16) || 0;
+        ctx.shadowColor = `rgba(${(v >> 16) & 255},${(v >> 8) & 255},${v & 255},${sh.alpha})`;
+        ctx.shadowBlur = sh.blur * kDev;
+        ctx.shadowOffsetX = m[0] * sh.dx + m[2] * sh.dy; ctx.shadowOffsetY = m[1] * sh.dx + m[3] * sh.dy;
+      }
+      return b > 0 || !!sh;
+    };
+    const pixOff = () => { ctx.filter = 'none'; ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.shadowOffsetX = 0; ctx.shadowOffsetY = 0; };
     // Every fill paint in turn (the main one, then Figma-style extra fills), each over the last.
     const doFill = () => {
       for (const L of fillsL) {
@@ -299,7 +312,7 @@ export class Renderer {
         if (!fill) continue;
         const bl = blurOn(L.fx);
         ctx.fillStyle = fill; ctx.globalAlpha = a0 * paintOpacity(L.paint); ctx.fill(pathOf(L.fx), rule);
-        if (bl) ctx.filter = 'none';
+        if (bl) pixOff();
       }
       ctx.globalAlpha = a0;
     };
@@ -337,7 +350,7 @@ export class Renderer {
         // Markers once, in the topmost stroke's paint.
         if (si === strokesL.length - 1 && (st.markerStart || st.markerMid || st.markerEnd)) this.drawMarkers(ctx, n, m, stroke);
       }
-      if (bl) ctx.filter = 'none';
+      if (bl) pixOff();
       ctx.globalAlpha = a0;
     };
     strokesL.forEach((L, si) => { if (L.under) drawStroke(L, si); });

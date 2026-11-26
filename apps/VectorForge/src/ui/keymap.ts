@@ -3,7 +3,7 @@
 // be rebound there (overrides are stored per action in PREFS.keys).
 import { PREFS, setPrefs } from './prefs';
 
-export interface Action { id: string; label: string; cat: string; run: () => void; enabled?: () => boolean }
+export interface Action { id: string; label: string; cat: string; run: () => void; enabled?: () => boolean; /** A toggle: is it on (its button shows pressed). */ checked?: () => boolean }
 
 type Scheme = Record<string, string[]>;
 

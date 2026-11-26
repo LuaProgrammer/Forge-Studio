@@ -3,8 +3,8 @@ import type { Editor, PointerInfo, Tool } from '../editor';
 import type { Anchor, PathData, PathNode, SubPath } from '../model/types';
 import { autoSmooth, clonePath, nearestOnPath, retract, splitSegment } from '../geometry/path';
 import { bakeNode, breakAt, editableAnchors, joinEndpoints, joinWithSegment, makeSegments } from '../commands';
-import { COLORS, doubleArrow, drawNode, offsetDiamond, resizeCursor, rotateCursor, rotateHandle, rotationCenter } from './draw';
-import type { Store } from '../model/store';
+import { COLORS, doubleArrow, drawNode, resizeCursor, rotateCursor, rotateHandle, rotationCenter } from './draw';
+import { dragArcKnot, drawArcKnots, hitArcKnot, knotEllipses, pressArcKnot, releaseArcKnot, type ArcDrag } from './arc-knots';
 import { rectFrom } from './select-tool';
 import { cornerDragTo, cornerPress, cornerRelease, cornerSel, cornerTargets, cornerWidgets, drawCornerArc, drawWidgets, hitWidget, cycleCornerStyle, wkey, type CornerDrag, type Widget } from './corner-widgets';
 
@@ -17,7 +17,7 @@ type Drag =
   | { kind: 'handle'; k: Key; which: 'in' | 'out'; orig: PathData }
   | { kind: 'marquee'; start: Vec; base: Set<Key>; hadNodes: boolean; empty: boolean; moved?: boolean }
   | ({ kind: 'corner' } & CornerDrag)
-  | { kind: 'arc'; id: string; which: 'start' | 'end' }
+  | ({ kind: 'arc' } & ArcDrag)
   | { kind: 'segment'; id: string; sub: number; seg: number; t: number; start: Vec; orig: PathData; moved: boolean }
   | { kind: 'nodexf'; h: NodeHandle; box: Box; orig: Map<string, PathData>; a0: number; start: Vec };
 
@@ -48,20 +48,9 @@ export class DirectTool implements Tool {
     return s.selection.filter((id) => { const t = s.get(id)?.type; return t === 'path' || t === 'rect' || t === 'star'; });
   }
 
-  /** Ellipses keep their shape handles in the node tool, like Inkscape: the arc start and end. */
-  private ellipses(): string[] { const s = this.ed.store; return s.selection.filter((id) => s.get(id)?.type === 'ellipse'); }
-  private arcPoint(id: string, which: 'start' | 'end'): Vec {
-    const n = this.ed.store.get(id) as Extract<ReturnType<Store['get']>, { type: 'ellipse' }>;
-    const a = (((which === 'start' ? n.start : n.end) ?? 0) * Math.PI) / 180;
-    return { x: n.w / 2 + (n.w / 2) * Math.cos(a), y: n.h / 2 + (n.h / 2) * Math.sin(a) };
-  }
-  private hitArc(screen: Vec): { id: string; which: 'start' | 'end' } | null {
-    for (const id of this.ellipses()) for (const which of ['start', 'end'] as const) {
-      const p = this.toScreen(id, this.arcPoint(id, which));
-      if (Math.hypot(p.x - screen.x, p.y - screen.y) <= 7) return { id, which };
-    }
-    return null;
-  }
+  /** Ellipses keep their shape knots in the node tool, like Inkscape (start, end, radii, center: see arc-knots.ts). */
+  private ellipses(): string[] { return knotEllipses(this.ed); }
+  private hitArc(screen: Vec) { return hitArcKnot(this.ed, screen); }
 
   private geom(id: string): PathData | null { return editableAnchors(this.ed.store, id); }
   private toScreen(id: string, p: Vec): Vec { return this.ed.viewport.toScreen(apply(this.ed.store.worldMatrix(id), p)); }
@@ -207,7 +196,7 @@ export class DirectTool implements Tool {
   down(e: PointerInfo) {
     const ed = this.ed, s = ed.store;
     const arc = this.hitArc(e.screen);
-    if (arc) { this.drag = { kind: 'arc', ...arc }; return; }
+    if (arc) { const d = pressArcKnot(ed, arc, e); if (d) this.drag = { kind: 'arc', ...d }; ed.requestRender(); return; }
     const cw = hitWidget(ed, this.widgets(), e.screen);
     if (cw) {
       const all = this.widgets();
@@ -305,20 +294,7 @@ export class DirectTool implements Tool {
       if (hov !== ed.hoverId) { ed.hoverId = hov; ed.requestRender(); }
       return;
     }
-    if (d.kind === 'arc') {
-      // Inkscape: drag the arc ends; with the pointer inside the ellipse it's a chord, outside a slice (pie).
-      const n = s.get(d.id) as Extract<ReturnType<Store['get']>, { type: 'ellipse' }>;
-      const q = apply(invert(s.worldMatrix(d.id)), e.world);
-      const ux = (q.x - n.w / 2) / (n.w / 2 || 1), uy = (q.y - n.h / 2) / (n.h / 2 || 1);
-      let ang = (Math.atan2(uy, ux) * 180) / Math.PI;
-      if (e.constrain) ang = Math.round(ang / 15) * 15;
-      ang = ((ang % 360) + 360) % 360;
-      const inside = ux * ux + uy * uy < 1;
-      const start = n.start ?? 0, end = n.end ?? 0;
-      s.update(d.id, { start: d.which === 'start' ? ang : start, end: d.which === 'end' ? ang : end, arc: inside ? 'chord' : 'slice' } as never);
-      ed.status(`${d.which === 'start' ? 'Start' : 'End'} ${Math.round(ang * 10) / 10}° · ${inside ? 'chord (pointer inside)' : 'slice (pointer outside)'} · Ctrl: 15° steps`);
-      return;
-    }
+    if (d.kind === 'arc') { dragArcKnot(ed, d, e); return; }
     if (d.kind === 'nodexf') {
       const b = d.box, c = { x: b.x + b.w / 2, y: b.y + b.h / 2 };
       if (d.h.rotate) {
@@ -467,12 +443,7 @@ export class DirectTool implements Tool {
     if (d.kind === 'nodexf') ed.store.commit(d.h.rotate ? 'Rotate nodes' : 'Scale nodes');
     if (d.kind === 'handle') ed.store.commit('Edit handle');
     if (d.kind === 'segment') { if (d.moved) ed.store.commit('Bend segment'); else this.sel.clear(); }
-    if (d.kind === 'arc') {
-      const n = ed.store.get(d.id) as { start?: number; end?: number } | undefined;
-      // Start and end on the same angle: a whole ellipse again.
-      if (n && n.start !== undefined && n.end !== undefined && Math.abs(n.start - n.end) < 0.01) ed.store.update(d.id, { start: undefined, end: undefined } as never);
-      ed.store.commit('Arc');
-    }
+    if (d.kind === 'arc') releaseArcKnot(ed, d);
     if (d.kind === 'corner') { cornerRelease(d); if (d.moved) ed.store.commit('Round corners'); }
     ed.requestRender();
   }
@@ -722,8 +693,8 @@ export class DirectTool implements Tool {
     for (const id of this.ellipses()) {
       ctx.strokeStyle = COLORS.accent; ctx.lineWidth = k;
       this.ed.renderer.outline(ctx, id, [vp.zoom * k, 0, 0, vp.zoom * k, vp.panX * k, vp.panY * k]); ctx.stroke();
-      for (const which of ['start', 'end'] as const) offsetDiamond(ctx, D(id, this.arcPoint(id, which)), k * this.ed.cues.handleSize);
     }
+    drawArcKnots(this.ed, ctx, null, this.drag?.kind === 'arc' ? this.drag : null);
     for (const id of this.targets()) {
       ctx.strokeStyle = COLORS.accent; ctx.lineWidth = k;
       this.ed.renderer.outline(ctx, id, [vp.zoom * k, 0, 0, vp.zoom * k, vp.panX * k, vp.panY * k]);
