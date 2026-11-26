@@ -78,7 +78,8 @@ Changing things (all page-space, all undoable after `vf.commit`)
 - `vf.create(type, props, parentId?, index?)` → new id. `props` are the type's fields plus `name`, `style` (merged
   into the default style), and `x`, `y` for its position. Without a parent it goes into the current layer.
   Example: `vf.create('rect', { w: 100, h: 50, x: 20, y: 20, style: { fill: { type: 'solid', color: '#ff0055', alpha: 1 } } })`
-- `vf.update(id, patch)`; `vf.remove(id)`; `vf.move(id, parentId, index?)`
+- `vf.update(id, patch)`; `vf.remove(id)`; `vf.move(id, parentId, index?)`; `vf.duplicate(id)` → the copy's id (a copy of
+  the object and everything inside it, just above it, in the same place — move it with `vf.translate`)
 - `vf.group(ids, name?)` → the new group's id (keeps their stacking order)
 
 Geometry (page coordinates)
@@ -123,7 +124,7 @@ preview, hide options that don't apply with `visible`, add helper buttons. A goo
 - `vf.ui.dialog({ title, fields, run(v), live?, okLabel?, cancelLabel?, wide?, icon?, buttons?, onChange? })` — a
   dialog with OK / Cancel. `run(values)` makes the changes; with `live: true` it is also called on every change as a
   preview (reverted between runs), and OK commits it as one undo step — so **don't call `vf.commit` / `vf.revert`
-  inside `run`**. `buttons: [{ label, icon, run(values, ui) }]` adds buttons left of Cancel. `onOk(values)` runs once after OK has kept the result (not on previews) — e.g. to copy text to the clipboard. Returns a form controller.
+  inside `run`**. `buttons: [{ label, icon, run(values, ui) }]` adds buttons left of Cancel. When the user clicks elsewhere in the app while a live dialog is open, the preview is **kept** as an undo step and stays on the artwork; coming back to the dialog turns it into a preview again. If other edits followed in between, the kept result stays and the dialog's values go back to their starting ones (so relative changes like "shift hue by 30°" don't apply twice) — pass `absolute: true` when `run` sets things rather than shifting them, to keep the values instead. `onOk(values)` runs once after OK has kept the result (not on previews) — e.g. to copy text to the clipboard. Returns a form controller.
 - `vf.ui.panel({ title, fields, onChange(values, key, final, ui), onClose?, wide?, icon? })` — a tool window that
   stays open (dockable like the app's panels). Each change calls `onChange`; whatever it changed on the canvas becomes
   one undo step when `final` is true (the end of a drag, a click). Great for live tools ("Grid Generator", "Palette").
@@ -136,7 +137,7 @@ preview, hide options that don't apply with `visible`, add helper buttons. A goo
 
 ### The form controller (`ui`)
 Returned by `dialog` / `panel` and passed to `onChange`, `onClick` and buttons: `ui.values` (the live values object),
-`ui.get(key)`, `ui.set(key, value)` (updates the input too), `ui.setOptions(key, options)` (new choices for a
+`ui.get(key)`, `ui.set(key, value)` (updates the input too, and counts as a change: a live dialog previews it, a panel's `onChange` hears it), `ui.setOptions(key, options)` (new choices for a
 select / segmented / radio / list), `ui.refresh()`, `ui.close()`.
 
 ### Field types
@@ -226,7 +227,8 @@ vf.ui.dialog({
 7. Keep it to one file, no external libraries, and comment the non-obvious parts.
 8. For anything about color, use the color fields: `colorslider` / `hsv` for hue, saturation and brightness (their
    lines show the result live), `swatches` to show or pick the selection's colors (`vf.colors.list`), and
-   `vf.colors.shift` to apply exactly what the sliders show. Never draw your own color bars in a `preview`.
+   `vf.colors.shift` to apply exactly what the sliders show. Don't draw your own sliders in a `preview` (a preview is
+   for pictures of the result, like a before / after hue map).
 9. Make it feel built-in: sensible defaults, `min` / `max` on numbers, units in `suffix`, related settings in rows,
    tabs or groups, `visible` for options that only apply sometimes, a `preview` or `live: true` when it helps, icons
    on tabs and buttons. Several commands in one file are fine (put them in the same `menu`).

@@ -9,7 +9,7 @@
 // makes one undo step; `vf.revert` drops changes not yet committed). Dialogs are built from the app's own input
 // components (number boxes, dropdowns, color boxes), with a live preview.
 import type { Editor } from '../core/editor';
-import { byPaintOrder, topLevelSelection } from '../core/commands';
+import { byPaintOrder, cloneSubtree, indexInParent, topLevelSelection } from '../core/commands';
 import { selectionBounds } from '../core/geometry/compute';
 import { parsePathData } from '../core/geometry/svgpath';
 import { pathToSVG } from '../core/geometry/path';
@@ -155,6 +155,8 @@ function makeApi(ed: Editor, keys: Keymap, extId: string, builtin?: Record<strin
       s.emit('structure'); s.emit('change');
       return node.id;
     },
+    /** A copy of an object (and everything inside it), just above it in the same place; returns the copy's id. */
+    duplicate: (id: string) => { const n = need(id); const c = cloneSubtree(s, id, n.parent, indexInParent(s, id) + 1); s.emit('structure'); s.emit('change'); return c; },
     remove: (id: string) => { if (s.get(id)) { s.remove(id); s.emit('structure'); s.emit('change'); } },
     move: (id: string, parent: string | null, index?: number) => { need(id); s.move(id, parent, index); s.emit('structure'); s.emit('change'); },
     group: (ids: string[], name = 'Group') => {
@@ -266,6 +268,12 @@ export interface DialogSpec {
   run: (v: Record<string, unknown>) => void | Promise<void>;
   /** After OK has kept the result (once, not on previews). */
   onOk?: (v: Record<string, unknown>) => void;
+  /**
+   * `run` sets things rather than shifting them, so running it again on its own result changes nothing more. When a
+   * live preview was kept (you worked elsewhere) and other edits followed, the window then goes on from its values
+   * instead of starting over from the first ones.
+   */
+  absolute?: boolean;
 }
 interface PanelSpec {
   title: string; fields: ExtField[]; icon?: string; wide?: boolean;
@@ -284,13 +292,18 @@ export function extDialog(ed: Editor, o: DialogSpec): FormController {
   let kept = false;
   const preview = () => { if (!o.live) return; s.revert(); void runSafe(o.title, () => o.run({ ...values })); ed.requestRender(); };
   const form = buildForm(ed, o.fields ?? [], values, (key) => { preview(); try { o.onChange?.(values, key, form.ui); } catch (e) { console.error(e); } }, () => close());
+  // The newest dialog's controller, for the end-to-end tests.
+  (globalThis as { __vfLastDialog?: FormController }).__vfLastDialog = form.ui;
   const body = h('div', { class: `ib form xf-dialog${o.wide ? ' wide' : ''}` }, form.el,
     h('div', { class: 'row xf-buttons' },
       ...(o.buttons ?? []).map((b) => h('button', { class: 'btn', type: 'button', onclick: async () => { await runSafe(o.title, () => b.run(values, form.ui)); form.ui.refresh(); } }, b.icon && b.icon in ICONS ? svgIcon(ICONS[b.icon as IconName], 12) : null, b.label)),
       h('span', { class: 'spacer' }),
       o.cancelLabel === '' ? null : h('button', { class: 'btn', onclick: () => close() }, o.cancelLabel ?? 'Cancel'),
       h('button', { class: 'btn primary', onclick: async () => { s.revert(); await runSafe(o.title, () => o.run({ ...values })); kept = true; s.emit('change'); s.commit(o.title); ed.requestRender(); try { o.onOk?.({ ...values }); } catch (e) { console.error(e); } close(); } }, o.okLabel ?? 'OK')));
-  const close = modal(o.title, body, { wide: o.wide, icon: (o.icon && o.icon in ICONS ? o.icon : undefined) as IconName | undefined, onClose: () => { if (!kept) { s.revert(); ed.requestRender(); } }, preview: o.live ? { pause: () => { s.revert(); ed.requestRender(); }, resume: preview } : undefined });
+  // Kept after working elsewhere and buried under other edits: the values go back to where they started.
+  const initial = JSON.parse(JSON.stringify(values)) as Record<string, unknown>;
+  const rebase = () => { if (o.absolute) { preview(); return; } for (const k of Object.keys(values)) delete values[k]; Object.assign(values, JSON.parse(JSON.stringify(initial))); form.ui.refresh(); preview(); };
+  const close = modal(o.title, body, { wide: o.wide, icon: (o.icon && o.icon in ICONS ? o.icon : undefined) as IconName | undefined, onClose: () => { if (!kept) { s.revert(); ed.requestRender(); } }, preview: o.live ? { pause: () => { s.revert(); ed.requestRender(); }, resume: preview, rebase } : undefined });
   preview();
   return form.ui;
 }

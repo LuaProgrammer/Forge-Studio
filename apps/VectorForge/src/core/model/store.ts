@@ -441,6 +441,15 @@ export class Store {
     }
     return n;
   }
+  /** The committed state as it is now (changes on every commit, undo and redo): tells whether a step is still the last. */
+  get head(): unknown { return this.baseline; }
+  /** Take back the last step without offering it to Redo (a kept live preview going back to being a preview). */
+  uncommit() {
+    const s = this.past.pop();
+    if (!s) return;
+    this.restore(s.data);
+    this.emit('history');
+  }
   undo() {
     const s = this.past.pop();
     if (!s) return;

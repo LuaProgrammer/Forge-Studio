@@ -6,6 +6,7 @@ import { Slider } from './components/slider';
 import { colorHost } from './components/painthost';
 import type { CornerStyle } from '../core/model/types';
 import type { Editor } from '../core/editor';
+import type { Store } from '../core/model/store';
 import { localBounds } from '../core/geometry/compute';
 import { deleteProject, listProjects, type ProjectEntry } from '../io/project';
 import { h, svgIcon, toast } from './dom';
@@ -18,27 +19,51 @@ import { keysFor, type Keymap } from './keymap';
 import { PREFS, setPrefs } from './prefs';
 
 /**
- * Live previews in windows. A window that shows uncommitted changes on the artwork (Recolor, Icon Boxes, Arrange…)
- * passes `preview: { pause, resume }`. Since windows are panels and the rest of the app stays usable, the preview is
- * taken off (`pause`: revert) as soon as you work elsewhere — a press in the app outside the window, or a shortcut —
- * so it never mixes into other edits, and comes back (`resume`) when you go back to the window.
+ * Live previews in windows. A window that shows uncommitted changes on the artwork (Recolor, Icon Boxes, extension
+ * dialogs…) passes `preview: { pause, resume }`. Windows are panels and the rest of the app stays usable, so when you
+ * work elsewhere — a press in the app outside the window, or a shortcut — the preview is **kept**: it becomes an undo
+ * step of its own (named after the window), so it stays on the artwork and never mixes into the next edit. Going back
+ * to the window turns it into a preview again (the step is taken back quietly) while it is still the last step. If
+ * something else was done since, the result stays as it is: the window starts over from there (`rebase`), or closes
+ * when it can't. Without a document to commit to, the preview is taken off (`pause`) as before.
  */
-interface Preview { el: HTMLElement; pause: () => void; resume: () => void; paused: boolean }
+interface Preview { el: HTMLElement; label: string; pause: () => void; resume: () => void; rebase?: () => void; close?: () => void; paused: boolean; kept: unknown }
 const PREVIEWS = new Set<Preview>();
+/** The open document's store (set by the app): kept previews are committed there. */
+export const previewStore: { get: (() => Store) | null } = { get: null };
+function leave(p: Preview) {
+  p.paused = true;
+  const s = previewStore.get?.();
+  if (!s) { p.pause(); return; }
+  const before = s.undoCount();
+  s.emit('change');
+  s.commit(p.label);
+  p.kept = s.undoCount() > before ? s.head : null;
+}
+function back(p: Preview) {
+  p.paused = false;
+  const s = previewStore.get?.();
+  if (!p.kept || !s) { p.resume(); return; }
+  const mine = s.head === p.kept;
+  p.kept = null;
+  if (mine) { s.uncommit(); p.resume(); return; }
+  if (p.rebase) { p.rebase(); toast(`${p.label}: the result was kept — the window starts again from the artwork as it is now`); }
+  else { toast(`${p.label}: the result was kept`); p.close?.(); }
+}
 export function pausePreviews(except?: EventTarget | null) {
-  for (const p of PREVIEWS) if (!p.paused && !(except instanceof Node && p.el.contains(except))) { p.paused = true; p.pause(); }
+  for (const p of PREVIEWS) if (!p.paused && !(except instanceof Node && p.el.contains(except))) leave(p);
 }
 document.addEventListener('pointerdown', (e) => {
   const t = e.target as Element | null;
-  for (const p of PREVIEWS) {
+  for (const p of [...PREVIEWS]) {
     // The window's own frame (its header, tabs, resize corner) counts as the window.
     const frame = t?.closest?.('.float-panel, .dock-group');
-    if (p.el.contains(t) || (frame && frame.contains(p.el))) { if (p.paused) { p.paused = false; p.resume(); } }
+    if (p.el.contains(t) || (frame && frame.contains(p.el))) { if (p.paused) back(p); }
     // Pop-ups (color picker, lists, menus) live outside the app and count as neither.
-    else if (!p.paused && t?.closest?.('.app')) { p.paused = true; p.pause(); }
+    else if (!p.paused && t?.closest?.('.app')) leave(p);
   }
 }, true);
-document.addEventListener('focusin', (e) => { for (const p of PREVIEWS) if (p.paused && p.el.contains(e.target as Node)) { p.paused = false; p.resume(); } }, true);
+document.addEventListener('focusin', (e) => { for (const p of [...PREVIEWS]) if (p.paused && p.el.contains(e.target as Node)) back(p); }, true);
 
 /** Where windows open as panels (set by the app once its panels exist). */
 export const windowHost: { host: PanelHost | null } = { host: null };
@@ -51,7 +76,7 @@ const OPEN_WINDOWS = new Map<string, { id: string; close: () => void }>();
  * ×), and docks, groups and folds like any panel. It never closes by clicking elsewhere; × (or Esc while it has the
  * focus) closes it, and `onClose` runs once. Returns `close`.
  */
-export function modal(title: string, body: HTMLElement, opts: { wide?: boolean; onClose?: () => void; resizable?: boolean; icon?: IconName; preview?: { pause: () => void; resume: () => void }; /** Allow several of this window at once. */ multi?: boolean; /** false: it only floats (moved and resized, never docked). */ dock?: boolean } = {}) {
+export function modal(title: string, body: HTMLElement, opts: { wide?: boolean; onClose?: () => void; resizable?: boolean; icon?: IconName; preview?: { pause: () => void; resume: () => void; /** The kept result was followed by other edits: start the window over from the artwork as it is. */ rebase?: () => void }; /** Allow several of this window at once. */ multi?: boolean; /** false: it only floats (moved and resized, never docked). */ dock?: boolean } = {}) {
   const host = windowHost.host;
   if (!host) return floatingWindow(title, body, opts);
   // A window opens once: asking for it again (same name) makes the open one blink and come forward.
@@ -69,11 +94,12 @@ export function modal(title: string, body: HTMLElement, opts: { wide?: boolean; 
   probe.remove();
   const el = h('div', { class: `modal-panel${opts.wide ? ' wide' : ''}` }, body);
   let closed = false;
-  const pv: Preview | null = opts.preview ? { el, ...opts.preview, paused: false } : null;
+  const pv: Preview | null = opts.preview ? { el, label: name, ...opts.preview, paused: false, kept: null } : null;
   if (pv) PREVIEWS.add(pv);
   const esc = (e: KeyboardEvent) => { if (e.key === 'Escape' && el.contains(document.activeElement)) { e.stopPropagation(); close(); } };
   const finish = () => { if (closed) return; closed = true; if (OPEN_WINDOWS.get(name)?.id === id) OPEN_WINDOWS.delete(name); if (pv) PREVIEWS.delete(pv); window.removeEventListener('keydown', esc, true); opts.onClose?.(); };
   const close = () => { if (closed) return; host.removeWindow(id); finish(); };
+  if (pv) pv.close = close;
   if (!opts.multi) OPEN_WINDOWS.set(name, { id, close });
   // Its size is remembered by its name (the title before “ — ”: “Icon Boxes (Roblox) — 3 objects” is one window).
   host.addWindow({ id, title, icon: opts.icon ?? 'menu', el, key: name }, finish, { w, h: hh }, { dock: opts.dock });

@@ -132,10 +132,18 @@ export function buildForm(ed: Editor, fields: ExtField[], values: Values, change
   const built: Built[] = [];
   const opts = new Map<string, Option[]>();
   const rebuilders = new Map<string, () => void>();
+  let queued = false, pendingKey: string | null = null;
   const ui: FormController = {
     values,
     get: (k) => values[k],
-    set: (k, v) => { values[k] = v; refresh(); },
+    // Setting a value counts as a change (a live dialog previews it, a panel hears it), once per batch of sets and only
+    // when something really changed, so an onChange that sets values can't loop.
+    set: (k, v) => {
+      if (JSON.stringify(values[k]) === JSON.stringify(v)) return;
+      values[k] = v; refresh();
+      pendingKey = k;
+      if (!queued) { queued = true; queueMicrotask(() => { queued = false; if (pendingKey !== null) { const key = pendingKey; pendingKey = null; changed(key, true); refresh(); } }); }
+    },
     setOptions: (k, o) => { opts.set(k, o); rebuilders.get(k)?.(); refresh(); },
     refresh: () => refresh(),
     close,

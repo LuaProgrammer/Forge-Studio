@@ -78,7 +78,7 @@ import { ColorPanel, GradientPanel } from './panels/color';
 import { SwatchesPanel } from './panels/swatches';
 import { AlignPanel, PathfinderPanel, StrokePanel, TransformPanel, TransparencyPanel } from './panels/arrange';
 import { documentDialog, provideFiles, type DocSpecX, type FilesHooks } from './docdialog';
-import { askText, askYesNo, cornerDialog, nineSlicePreview, projectsDialog, shortcutsDialog, sizeDialog, type DocSpec, pausePreviews, windowHost } from './dialogs';
+import { askText, askYesNo, cornerDialog, nineSlicePreview, projectsDialog, shortcutsDialog, sizeDialog, type DocSpec, pausePreviews, previewStore, windowHost } from './dialogs';
 import { preferencesDialog } from './prefs-dialog';
 import type { Paint } from '../core/model/types';
 import { h, svgIcon, toast } from './dom';
@@ -540,6 +540,7 @@ export class App {
     const ed = this.editor;
     this.host = new PanelHost(Object.entries(this.panels).map(([id, p]) => ({ id, ...p })));
     windowHost.host = this.host;
+    previewStore.get = () => this.store;
     const menubar = new MenuBar(this.keys, this.menus(), this.menuIcons());
     // Home (the start page) sits at the very start of the menu bar, before File.
     const homeBtn = h('button', { class: 'mb-home', title: 'Home: new document, open, recent files' }, svgIcon(ICONS.home, 14));

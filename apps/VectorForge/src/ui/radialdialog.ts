@@ -163,11 +163,14 @@ export function radialDialog(ed: Editor, editId?: string) {
     icon: 'radial',
     okLabel: editing ? 'OK' : 'Make',
     live: true,
+    absolute: true,
     wide: true,
     fields,
     run: (v) => {
       const sp = toSpec(v);
+      // A menu already kept (made, then the window was left and other work followed) is changed in place.
       if (editing) updateRadialMenu(s, editing, sp);
+      else if (id && isRadialMenu(s.get(id))) updateRadialMenu(s, id, sp);
       else { id = createRadialMenu(s, sp, cx, cy); s.setSelection([id]); }
     },
     onOk: (v) => { const sp = toSpec(v); setPrefs({ radialMenu: { ...sp, slices: [], isolate: false } }); if (id && s.get(id)) s.setSelection([id]); },
