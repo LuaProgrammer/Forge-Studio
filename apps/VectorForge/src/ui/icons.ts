@@ -396,6 +396,10 @@ export const ICONS = {
   // 3D model: a cube with a solid top face and soft sides.
   // Hue Changer: the hue ring (soft) with a turned segment (solid) and an arrow head showing the turn.
   hueShift: P_(ci(12, 12, 10) + ci(12, 12, 6.2), SOFT + EO) + P_('M12 2a10 10 0 0 1 10 10h-3.8A6.2 6.2 0 0 0 12 5.8Z') + P_(pg(19.2, 13.4, 23.4, 13.4, 21.3, 17.2)) + P_(ci(12, 12, 2.6)),
+  // Sticker Outline: a star (solid) inside two stacked outlines (soft rings).
+  sticker: P_(rr(1.5, 1.5, 21, 21, 7) + rr(4.5, 4.5, 15, 15, 5), SOFT + EO) + P_(starPg(12, 12.4, 5, 6.2, 2.8)),
+  // Long Shadow: a solid square and its long shadow running off down-right (soft).
+  longShadow: P_(pg(5, 13, 13, 5, 22, 14, 22, 22, 14, 22), SOFT) + P_(rr(3, 3, 10, 10, 2)),
   model3d: P_(pg(12, 2.5, 20.5, 7, 12, 11.5, 3.5, 7)) + P_(pg(3.5, 8.8, 11.2, 13.1, 11.2, 21.5, 3.5, 17.2) + pg(12.8, 13.1, 20.5, 8.8, 20.5, 17.2, 12.8, 21.5), SOFT),
   halftone: [[0, 0, 3.4], [1, 0, 2.6], [2, 0, 1.8], [0, 1, 2.6], [1, 1, 1.9], [2, 1, 1.2], [0, 2, 1.8], [1, 2, 1.2], [2, 2, 0.7]].map(([i, j, r]) => P_(ci(5 + i * 7, 5 + j * 7, r), i + j > 2 ? SOFT : '')).join(''),
   rotateMode: P_('M12 3.2a8.8 8.8 0 1 1-8.8 8.8h2.2a6.6 6.6 0 1 0 6.6-6.6Z' + pg(12, 0.4, 16.2, 4.3, 12, 8.2)) + P_(rr(9, 9, 6, 6, 0.6), SOFT),

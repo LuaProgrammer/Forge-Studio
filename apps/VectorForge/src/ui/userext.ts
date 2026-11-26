@@ -34,11 +34,15 @@ import type { Keymap } from './keymap';
 import PROMPT from '../../docs/EXTENSIONS.md?raw';
 import OBJECT_WRAPPER from '../../docs/examples/object-wrapper.vfext.js?raw';
 import HUE_CHANGER from '../../docs/examples/hue-changer.vfext.js?raw';
+import STICKER from '../../docs/examples/sticker-outline.vfext.js?raw';
+import LONG_SHADOW from '../../docs/examples/long-shadow.vfext.js?raw';
 
 /** Examples that come with the app (Manage Extensions › Add example). */
 export const EXAMPLES: { name: string; code: string }[] = [
   { name: 'Object Wrapper & Whiten (from Inkscape)', code: OBJECT_WRAPPER },
   { name: 'Hue Changer (the built-in one, as an editable copy)', code: HUE_CHANGER },
+  { name: 'Sticker Outline (the built-in one, as an editable copy)', code: STICKER },
+  { name: 'Long Shadow / Extrude (the built-in one, as an editable copy)', code: LONG_SHADOW },
 ];
 
 /**
@@ -47,6 +51,8 @@ export const EXAMPLES: { name: string; code: string }[] = [
  */
 const BUILTIN: { code: string; ids: Record<string, string> }[] = [
   { code: HUE_CHANGER, ids: { 'hue-changer': 'ext.hueChanger' } },
+  { code: STICKER, ids: { 'sticker-outline': 'ext.stickerOutline' } },
+  { code: LONG_SHADOW, ids: { 'long-shadow': 'ext.longShadow' } },
 ];
 
 export const EXT_API_VERSION = 1;
