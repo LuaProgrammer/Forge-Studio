@@ -1,3 +1,5 @@
+import { expandRadialMenu, radialMenuOf, updateRadialMenu } from '../../core/radialmenu';
+import { radialDialog } from '../radialdialog';
 import type { Editor } from '../../core/editor';
 import type { BooleanOp, CornerStyle, ImageNode, RadialNode, RadialParams, RectNode, StarNode, StrokePaint, Style, TextNode, VNode, GroupNode, AutoLayout } from '../../core/model/types';
 import { bakeSelection, createBoolean, releaseClip } from '../../core/commands';
@@ -45,12 +47,29 @@ export class PropertiesPanel extends Panel {
       if (n.type === 'ellipse') this.ellipseSection(n);
       if (n.type === 'group' && n.clip) this.sub(n.clip === 'clip' ? 'Clip group' : 'Mask group', this.hint(`The top object ${n.clip === 'clip' ? 'clips' : 'masks'} the others. Double-click to edit inside.`), this.row(this.btn(n.clip === 'clip' ? 'Release Clip' : 'Release Mask', () => releaseClip(this.ed.store, n.clip!))));
     }
+    const menu = nodes.length === 1 ? radialMenuOf(this.ed.store, n.id) : null;
+    if (menu) this.radialMenuSection(menu);
     if (nodes.length === 1 && n.type === 'group' && !n.clip) {
-      if (n.blend) this.blendSection(n);
+      if (n.radialMenu) { /* the Radial menu section above */ }
+      else if (n.blend) this.blendSection(n);
       else this.layoutSection(n);
     }
     this.appearanceSection(nodes.length === 1 && n.type === 'rect' ? n : null);
     if (nodes.length >= 2) this.booleanSection(null);
+  }
+
+  /** A live radial menu (or something in one): edit its recipe, isolate the first slice, expand it. */
+  private radialMenuSection(id: string) {
+    const s = this.ed.store, spec = () => (s.get(id) as GroupNode).radialMenu!;
+    const sp = spec();
+    this.sub('Radial menu',
+      this.hint(`${sp.count} slices${sp.rings.length ? ` · ${sp.rings.length} sub ring${sp.rings.length > 1 ? 's' : ''}` : ''} · live: its pieces are rebuilt from the recipe (Expand keeps them as plain objects).`),
+      this.check('Isolate slice (Roblox)', () => !!spec().isolate, (v) => { updateRadialMenu(s, id, { isolate: v }); s.emit('change'); this.commit(v ? 'Isolate slice' : 'Show all slices'); this.schedule(); }, 'Only the first slice, in a square the size of the whole menu'),
+      this.row(
+        this.btn('Edit…', () => radialDialog(this.ed, id), 'primary', 'Change slices, corners, contents and sub rings'),
+        this.btn('Select menu', () => s.setSelection([id]), '', 'Select the whole menu'),
+        this.btn('Expand', () => { expandRadialMenu(s, id); s.setSelection([id]); this.commit('Expand radial menu'); }, '', 'Keep the pieces as ordinary paths, text and groups')),
+    );
   }
 
   /** A blend group: its steps (rebuilt at once), Update, Release, Expand. */

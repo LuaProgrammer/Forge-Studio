@@ -382,7 +382,7 @@ export class App {
       A('object.unlockAll', 'Unlock All', 'Object', () => { for (const n of Object.values(s.doc.nodes)) if (n.locked && n.type !== 'layer') s.update(n.id, { locked: false }, true); s.emit('change'); s.commit('Unlock all'); }),
       A('object.hide', 'Hide', 'Object', () => { for (const id of s.selection) s.update(id, { visible: false }, true); s.setSelection([]); s.emit('change'); s.commit('Hide'); }, sel),
       A('object.showAll', 'Show All', 'Object', () => { for (const n of Object.values(s.doc.nodes)) if (!n.visible && n.type !== 'layer') s.update(n.id, { visible: true }, true); s.emit('change'); s.commit('Show all'); }),
-      A('object.radial', 'Radial Array / Menu…', 'Object', () => radialDialog(ed)),
+      A('object.radial', 'Radial Array / Menu…', 'Object', () => { if (cmd.topLevelSelection(s).length) cmd.createRadial(s); else radialDialog(ed); }),
       A('object.newLayer', 'New Layer', 'Object', () => cmd.addLayer(s)),
       A('object.clipSet', 'Set Clip', 'Object', () => cmd.setClip(s, 'clip'), two),
       A('object.clipRelease', 'Release Clip', 'Object', () => cmd.releaseClip(s, 'clip'), () => cmd.topLevelSelection(s).some((id) => (s.get(id) as { clip?: string } | undefined)?.clip === 'clip')),

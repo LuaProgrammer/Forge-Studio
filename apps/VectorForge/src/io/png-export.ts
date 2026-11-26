@@ -40,7 +40,9 @@ export function rasterize(ed: Editor, o: RasterOptions): { canvas: HTMLCanvasEle
 export function renderRaster(ed: Editor, o: RasterOptions): { canvas: HTMLCanvasElement; pixels: Uint8ClampedArray; width: number; height: number; origin: Rect } | null {
   const s = ed.store;
   // Objects without an area are cut to what they paint, unless asked otherwise.
-  o = { ...o, trim: o.trim ?? (!o.region && !o.localNode && !!o.ids?.length) };
+  // An isolated radial menu slice keeps its whole square (the menu's center in the middle), so it is never trimmed.
+  const framed = !!o.ids?.some((id) => { const n = s.get(id); return n?.type === 'group' && !!n.radialMenu?.isolate; });
+  o = { ...o, trim: framed ? false : o.trim ?? (!o.region && !o.localNode && !!o.ids?.length) };
   let r: Rect | null = o.localNode ? localBounds(s, o.localNode) : o.region ?? (o.ids?.length ? selectionBounds(s, o.ids) : { x: 0, y: 0, w: s.doc.width, h: s.doc.height });
   if (!r || r.w <= 0 || r.h <= 0) return null;
   // Strokes and blur extend past geometric bounds — pad so exports never clip them.
@@ -117,7 +119,9 @@ interface Plan { r: Rect; W: number; H: number; base: Mat; only?: string[] }
 /** The area, size and matrix an export draws with (before trimming and padding). */
 function plan(ed: Editor, o: RasterOptions): Plan | null {
   const s = ed.store;
-  o = { ...o, trim: o.trim ?? (!o.region && !o.localNode && !!o.ids?.length) };
+  // An isolated radial menu slice keeps its whole square (the menu's center in the middle), so it is never trimmed.
+  const framed = !!o.ids?.some((id) => { const n = s.get(id); return n?.type === 'group' && !!n.radialMenu?.isolate; });
+  o = { ...o, trim: framed ? false : o.trim ?? (!o.region && !o.localNode && !!o.ids?.length) };
   let r: Rect | null = o.localNode ? localBounds(s, o.localNode) : o.region ?? (o.ids?.length ? selectionBounds(s, o.ids) : { x: 0, y: 0, w: s.doc.width, h: s.doc.height });
   if (!r || r.w <= 0 || r.h <= 0) return null;
   const roots = o.localNode ? [o.localNode] : o.padFor ?? o.ids ?? [];
@@ -163,7 +167,7 @@ export async function renderRasterBlob(ed: Editor, o: RasterOptions, mime: strin
   }
   // Trim: find what is painted, strip by strip.
   let box = { x: 0, y: 0, w: p.W, h: p.H };
-  const trim = o.trim ?? (!o.region && !o.localNode && !!o.ids?.length);
+  const trim = !o.ids?.some((id) => { const n = ed.store.get(id); return n?.type === 'group' && !!n.radialMenu?.isolate; }) && (o.trim ?? (!o.region && !o.localNode && !!o.ids?.length));
   const rows = Math.max(1, Math.floor(STRIP_PIXELS / p.W));
   if (trim) {
     let x0 = p.W, y0 = p.H, x1 = -1, y1 = -1;

@@ -194,7 +194,7 @@ interface Base {
   /** Path Effects, applied in order to the node's outline (paths and shapes). */
   effects?: import('../geometry/effects').PathEffect[];
   /** Made by a blend's steps (rebuilt from its ends), or a Symmetry copy of another object. */
-  generated?: 'blend';
+  generated?: 'blend' | 'radial';
 }
 
 export interface LayerNode extends Base { type: 'layer'; children: string[]; expanded?: boolean }
@@ -203,6 +203,8 @@ export interface GroupNode extends Base {
   type: 'group'; children: string[]; expanded?: boolean; clip?: 'clip' | 'mask';
   /** A blend (Illustrator's Object › Blend): `a` and `b` are its two ends, the children between them are made from them. */
   blend?: { steps: number; a: string; b: string };
+  /** A live radial menu (Extensions › Roblox › Radial Menu…): its children are rebuilt from this recipe. */
+  radialMenu?: import('../radialmenu').RadialMenuSpec;
   /** Auto layout (Figma's): the children stacked in a row or column with a gap and padding, kept that way. */
   layout?: AutoLayout;
 }

@@ -152,12 +152,14 @@ exported as a `.js` file or removed (errors show on its row; removing asks first
 and gets one object, `vf`, for everything: the selection and objects (as plain copies), creating, changing, grouping
 and moving them, page-space geometry helpers (`bounds`, `fit`, `scale`, `rotate`…), color mapping, PNG export, running
 any built-in command, Undo (`vf.commit` makes one step) and **dialogs built from the app's own input boxes** with a live
-preview. Its commands appear under Extensions › Custom (in submenus by `menu`) and in the command palette, where they
+preview — including the app's **color sliders** (`colorslider` / `hsv` fields: hue, saturation, brightness, lightness, RGB and
+alpha lines painted with the colors they give, absolute or as relative shifts) and **swatch chips** (`swatches`), with
+`vf.colors.list / hsv / shift` to read and change colors exactly as the sliders show. Its commands appear under Extensions › Custom (in submenus by `menu`) and in the command palette, where they
 can get shortcuts. They're kept in the app's settings, so they load every time it starts.
 
 **Add example** installs one that comes with the app: *Object Wrapper & Whiten*, a line-by-line port of that Inkscape
 extension ([docs/examples/object-wrapper.vfext.js](docs/examples/object-wrapper.vfext.js)) — a centered square size box
-of a set size, color and opacity behind each object, grouped, and the optional white-if-single-fill-or-stroke rule.
+of a set size, color and opacity behind each object, grouped, and the optional white-if-single-fill-or-stroke rule. Or *Hue Changer*: an editable copy of the built-in Extensions › Color › Hue Changer…, which is itself written with this API.
 
 **Copy AI prompt** copies the build instructions ([docs/EXTENSIONS.md](docs/EXTENSIONS.md): how extensions work, the
 whole `vf` API, the object model, rules and a complete example) — paste it into Gemini, ChatGPT, Claude or another
@@ -202,6 +204,7 @@ is run by the tests, so it stays working.
   that axis (again: from the other side), drag it to turn, double-click its middle for the starting view.
   A model too big to turn into shapes face by face offers **Trace the render** right away; the **▾** beside *Place
   as vector* picks any of the vector styles and places it in one go.
+  Closing the window **keeps the model** for the rest of the session: open Import 3D Model again and it is still there (only restarting the app clears it).
 * **Text › Lorem Ipsum…**: placeholder words, sentences or paragraphs — the classic text, Cicero's original passage, or
   short / long words; start with "Lorem ipsum dolor sit amet…", words per sentence, sentences per paragraph, case, no
   periods (for labels), and a *Variation* number (the same number, the same text; Shuffle for another). It goes into
@@ -214,7 +217,8 @@ is run by the tests, so it stays working.
   default) — sampled with Little CMS into a 33³ grid and blended tetrahedrally, within about 0.1 % ink of the color
   engine on average. Optional readout next to the pointer, one decimal, or the plain device formula for comparison.
   (`scripts/build_cmyk_lut.py` regenerates the grid from any CMYK profile.)
-* **Roblox › Radial Menu…**: build a wedge menu (or a radial array of the selection) with a live result, then OK.
+* **Roblox › Radial Menu…** (the Radial Menu Generator; also *Object › Radial Array / Menu…* with nothing selected — with a selection that makes a radial array of it): a **live** radial menu, rebuilt from its recipe whenever a setting changes, with a live result while the window is open (*Make* keeps it as one undo step). *Ring*: slices (all the same width), start angle and sweep, inner and outer radius, gap, **corners** — outer and inner, the same on every slice (link them to change both; they are live corners, so they stay editable after Expand), fill and stroke. *Contents*: an **icon**, a **label** and a **keybind badge** in each slice, each optional and all on by default; **Upright** by default, or *Follow slice* / *Readable* (turned with the slice, never upside down); where they sit between the edges; per-slice icons (pick a slice, pick its icon), labels and badge texts (a line each). *Sub rings*: up to three, **inside or outside**, each with its **own count** and angles, **aligned** to the main slices, or a **fly-out** under one main slice; thickness and distance. *Roblox*: **Isolate slice** leaves only the first slice in a square the size of the whole menu with its center in the middle (export it as is — it is never trimmed): in Roblox copy the ImageLabel and set `Rotation = 360 / count × i`. Selecting the menu (or anything in it) shows **Radial menu** in Properties: *Isolate slice*, **Edit…** (the same window, live), *Select menu* and **Expand** (keep the pieces as plain paths, text and groups).
+* **Color › Hue Changer…**: changes the hue, saturation and brightness of every color in the selection, **each color on its own**, so the shading stays: a darker red piece becomes a darker green one. *Shift* (hue wheel ±180°, saturation and brightness as relative steps), *Match a color* (click one of the art's colors and pick what it becomes; the others move by the same amounts) or *Colorize* (one hue, each color keeping its own shading); fills and/or strokes, grays left alone if you like, before / after swatches, live. It is written with the public extension API ([docs/examples/hue-changer.vfext.js](docs/examples/hue-changer.vfext.js)), so an assistant given the AI prompt can build the same thing; *Add example* installs an editable copy.
 * **Roblox › Icon Boxes…** (Roblox icon prep; also does what the Inkscape *Object Wrapper & Whiten* extension does): groups each selected object (or the whole selection as one) with a **Size Box** behind it. **Fit each box to its object** (on by default) makes every box the object's current size plus the **padding** (0 by default) on every side, the artwork untouched; turned off, every box gets one **W × H** and the artwork is centered on it (and scaled to fit if you tick that). The artwork can keep its colors, go **white where it has only a fill or only a stroke** (the Inkscape rule: both or neither are left alone), go **all white** (pictures too, to tint in Roblox with ImageColor3) or **grayscale**. The box is **red (FF0000) at 0 % opacity** by default (an invisible size box), with its color, opacity and corner radius yours. Several icons are laid out on a grid (**4 across**, Gap), or stay where they are. Live preview; *Apply + Sprite Sheet…* goes straight on to packing them.
 * **Roblox › Sprite Sheet…**: packs the selected objects (or every top-level object) into one PNG atlas (Rust skyline packing, tallest first) with padding, scale and a maximum size, and writes a Lua module of each sprite's `ImageRectOffset` / `ImageRectSize` beside it.
 
