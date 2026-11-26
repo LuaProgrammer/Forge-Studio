@@ -238,7 +238,17 @@ is run by the tests, so it stays working.
 Inkscape's whole Path menu: **Division**, **Cut Path** (the top path cuts the outlines below into open pieces), **Combine/Break Apart**,
 **Split Path** (separate parts keep their holes), **Fracture** (every overlap becomes a piece), **Flatten** (hidden parts removed),
 **Stroke to Path**, **Inset/Outset/Offset**, **Simplify** and **Reverse**. Results are fitted
-back to smooth Béziers with sharp corners kept.
+back to smooth Béziers with sharp corners kept. The Inkscape ones are also buttons in the **Pathfinder** panel
+(*Inkscape* section) and in Properties (*Shape modes* with two or more objects, *Path operations* — Break Apart,
+Split Path, Stroke to Path — with one).
+
+**Stroke to Path** makes every stroke a shape **exactly as it is drawn**: the main stroke and the extra ones, each
+with its own width, display (inside / outside), caps, corners, dashes and variable width, on the outline its own
+effects make (Offset Path, Transform, Roughen, Warp…); blur and shadow stay on as effects, and fills whose effects
+change their outline are baked too. So a stroke offset inwards can be made a path and cut out of the object under it.
+
+Objects made by extensions and generators (extension dialogs, Sticker Outline, the 3D importer, Trace Bitmap, Icon
+Boxes, Stroke to Path and Shape Builder groups) get their **rotation center in their middle**.
 
 ### Artboards
 

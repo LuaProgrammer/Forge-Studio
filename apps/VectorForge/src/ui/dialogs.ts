@@ -1,3 +1,4 @@
+import { centerNewPivots } from '../core/commands';
 import { displayKey } from './keyname';
 import { cornerChoices } from './cornerdialog';
 import { ColorInput } from './components/colorinput';
@@ -37,6 +38,7 @@ function leave(p: Preview) {
   if (!s) { p.pause(); return; }
   p.flush?.();
   const before = s.undoCount();
+  centerNewPivots(s, s.newSinceCommit());
   s.emit('change');
   s.commit(p.label);
   p.kept = s.undoCount() > before ? s.head : null;

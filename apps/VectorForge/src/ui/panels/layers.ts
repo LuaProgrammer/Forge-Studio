@@ -127,9 +127,12 @@ export class LayersPanel {
       if ((e.key === 'Delete' || e.key === 'Backspace') && (this.picked.size || s.selection.length)) { eat(); if (this.picked.size) this.deletePicked(); else this.onKey('edit.delete'); }
     }, true);
 
-    let queued = false;
-    const re = () => { if (queued) return; queued = true; requestAnimationFrame(() => { queued = false; this.render(); }); };
-    s.on('structure', re); s.on('selection', re); s.on('load', () => { this.picked.clear(); re(); }); s.onFrame('change', re);
+    // Structure, selection and loading rebuild the rows; a plain change (an edit, every frame of a drag) only redraws
+    // the thumbnails of the objects that changed — unless something a row shows (name, eye, lock…) changed too.
+    let queued = false, full = false;
+    const run = () => { if (queued) return; queued = true; requestAnimationFrame(() => { queued = false; const f = full; full = false; if (f || this.rowsChanged()) this.render(); else this.refreshThumbs(); }); };
+    const re = () => { full = true; run(); };
+    s.on('structure', re); s.on('selection', re); s.on('load', () => { this.picked.clear(); re(); }); s.onFrame('change', run);
     this.applySizes();
     onPrefs((p) => { if ('layersPanel' in p) this.applySizes(); if ('desk' in p || 'layersPanel' in p) re(); });
     this.render();
@@ -174,12 +177,37 @@ export class LayersPanel {
   }
 
   // ───────────── render ─────────────
+  /** Each shown row's thumbnail element, and what the rows showed at the last render (see rowsChanged). */
+  private thumbEls = new Map<string, HTMLElement>();
+  private rowSig = '';
+  /** What the rows show (names, eyes, locks, folding, tags, the order) — not the artwork, which only the thumbnails show. */
+  private signature() {
+    const s = this.s;
+    let out = '';
+    const walk = (ids: string[]) => { for (const id of ids) { const n = s.get(id); if (!n) continue; out += `${id}:${n.name}|${n.visible ? 1 : 0}${n.locked ? 1 : 0}|${'expanded' in n ? n.expanded : ''}|${n.tag ?? ''}|${n.style.opacity}|${n.style.blendMode};`; if (isContainer(n) && n.expanded !== false) walk(n.children); } };
+    walk(s.doc.root);
+    return out;
+  }
+  private rowsChanged() { return this.signature() !== this.rowSig; }
+  /** Redraw only the thumbnails whose object changed since they were drawn. */
+  private refreshThumbs() {
+    const s = this.s, bg = backdropKey(s.doc), size = this.thumbSize();
+    for (const [id, el] of this.thumbEls) {
+      const n = s.get(id);
+      if (!n) continue;
+      if (this.thumbs.get(id)?.key !== `${n.rev}|${bg}|${size}`) this.pending.push({ id, el });
+    }
+    if (this.pending.length) this.queueThumbs();
+  }
+
   render() {
     if (this.renaming) return;
     const s = this.s;
     const scroll = this.list.scrollTop;
     clear(this.list);
     this.pending = [];
+    this.thumbEls.clear();
+    this.rowSig = this.signature();
     for (const id of [...this.picked]) if (s.get(id)?.type !== 'layer') this.picked.delete(id);
     const sel = new Set(s.selection);
     const q = this.search.value.trim().toLowerCase();
@@ -312,6 +340,10 @@ export class LayersPanel {
     const s = this.s, tag = this.tagOf(layer), inert = s.inLockedLayer(n.id);
     const thumb = h('span', { class: 'ly-thumb' });
     this.pending.push({ id: n.id, el: thumb });
+    this.thumbEls.set(n.id, thumb);
+    // A thumbnail drawn before shows at once (no flash while the queue gets to it).
+    const had = this.thumbs.get(n.id);
+    if (had?.url) thumb.style.backgroundImage = `url(${had.url})`;
     const row = h('div', {
       class: `layer-row is-object type-${n.type}${selected ? ' selected' : ''}${n.visible ? '' : ' hidden'}${inert ? ' inert' : ''}${n.locked ? ' locked' : ''}`,
       draggable: inert ? 'false' : 'true',
@@ -592,7 +624,8 @@ export class LayersPanel {
       const key = `${n.rev}|${bg}|${this.thumbSize()}`;
       let c = this.thumbs.get(id);
       if (!c || c.key !== key) { c = { key, url: this.thumb(id) }; this.thumbs.set(id, c); }
-      el.style.backgroundImage = c.url ? `url(${c.url})` : '';
+      const bgi = c.url ? `url(${c.url})` : '';
+      if (el.style.backgroundImage !== bgi) el.style.backgroundImage = bgi;
       if (performance.now() - t0 > 12 && this.pending.length) { this.queueThumbs(); return; }
     }
   }

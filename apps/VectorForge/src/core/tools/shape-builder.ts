@@ -20,7 +20,7 @@ import { nodeGeometry, regionOf } from '../geometry/compute';
 import { flattenPath, polygonArea } from '../geometry/path';
 import { strokeOutline } from '../geometry/stroke';
 import { textOutlines } from '../geometry/textoutline';
-import { byPaintOrder, indexInParent, normalizePathOrigin, ringsToFittedPath, topLevelSelection } from '../commands';
+import { byPaintOrder, centerPivot, indexInParent, normalizePathOrigin, ringsToFittedPath, topLevelSelection } from '../commands';
 import { COLORS } from './draw';
 
 export function pointInRings(p: Vec, rings: RingSet): boolean {
@@ -558,6 +558,7 @@ export class ShapeBuilderTool implements Tool {
       const g = createNode({ type: 'group', name: 'Built shape' });
       s.insert(g, parent, s.childrenOf(parent).indexOf(created[0]));
       for (const id of created) s.move(id, g.id);
+      centerPivot(s, g.id);
       result = [g.id];
     }
     s.emit('structure');

@@ -9,7 +9,7 @@
 // makes one undo step; `vf.revert` drops changes not yet committed). Dialogs are built from the app's own input
 // components (number boxes, dropdowns, color boxes), with a live preview.
 import type { Editor } from '../core/editor';
-import { byPaintOrder, cloneSubtree, indexInParent, topLevelSelection } from '../core/commands';
+import { byPaintOrder, centerNewPivots, centerPivot, cloneSubtree, indexInParent, topLevelSelection } from '../core/commands';
 import { selectionBounds } from '../core/geometry/compute';
 import { parsePathData } from '../core/geometry/svgpath';
 import { pathToSVG } from '../core/geometry/path';
@@ -160,6 +160,7 @@ function makeApi(ed: Editor, keys: Keymap, extId: string, builtin?: Record<strin
         const q = invert(s.parentWorld(node.id)), x = Number(props.x ?? 0), y = Number(props.y ?? 0);
         s.update(node.id, { transform: { ...node.transform, x: q[0] * x + q[2] * y + q[4], y: q[1] * x + q[3] * y + q[5] } }, true);
       }
+      centerPivot(s, node.id);
       s.emit('structure'); s.emit('change');
       return node.id;
     },
@@ -182,6 +183,8 @@ function makeApi(ed: Editor, keys: Keymap, extId: string, builtin?: Record<strin
       const g = createNode({ type: 'group', name }) as GroupNode;
       s.insert(g, top.parent, s.childrenOf(top.parent).indexOf(top.id) + 1);
       for (const id of l) s.move(id, g.id);
+      // Its rotation center in its middle (not wherever its origin happens to be).
+      centerPivot(s, g.id);
       s.emit('structure'); s.emit('change');
       return g.id;
     },
@@ -276,7 +279,7 @@ function makeApi(ed: Editor, keys: Keymap, extId: string, builtin?: Record<strin
       fromRgb: (r: number, g: number, b: number) => rgbToHex(r, g, b),
     },
     // ── history
-    commit: (label = 'Extension') => { s.emit('change'); s.commit(label); ed.requestRender(); },
+    commit: (label = 'Extension') => { centerNewPivots(s, s.newSinceCommit()); s.emit('change'); s.commit(label); ed.requestRender(); },
     revert: () => { s.revert(); ed.requestRender(); },
     // ── app
     toast: (msg: string) => toast(String(msg)),
@@ -372,7 +375,7 @@ export function extDialog(ed: Editor, o: DialogSpec): FormController {
       ...(o.buttons ?? []).map((b) => h('button', { class: 'btn', type: 'button', onclick: async () => { await runSafe(o.title, () => b.run(values, form.ui)); form.ui.refresh(); } }, b.icon && b.icon in ICONS ? svgIcon(ICONS[b.icon as IconName], 12) : null, b.label)),
       h('span', { class: 'spacer' }),
       o.cancelLabel === '' ? null : h('button', { class: 'btn', onclick: () => close() }, o.cancelLabel ?? 'Cancel'),
-      h('button', { class: 'btn primary', onclick: async () => { drop(); s.revert(); await runSafe(o.title, () => o.run({ ...values })); kept = true; s.emit('change'); s.commit(o.title); ed.requestRender(); try { o.onOk?.({ ...values }); } catch (e) { console.error(e); } close(); } }, o.okLabel ?? 'OK')));
+      h('button', { class: 'btn primary', onclick: async () => { drop(); s.revert(); await runSafe(o.title, () => o.run({ ...values })); kept = true; centerNewPivots(s, s.newSinceCommit()); s.emit('change'); s.commit(o.title); ed.requestRender(); try { o.onOk?.({ ...values }); } catch (e) { console.error(e); } close(); } }, o.okLabel ?? 'OK')));
   // Kept after working elsewhere and buried under other edits: the values go back to where they started.
   const initial = JSON.parse(JSON.stringify(values)) as Record<string, unknown>;
   const rebase = () => { if (o.absolute) { previewNow(); return; } for (const k of Object.keys(values)) delete values[k]; Object.assign(values, JSON.parse(JSON.stringify(initial))); form.ui.refresh(); previewNow(); };
@@ -385,7 +388,7 @@ export function extDialog(ed: Editor, o: DialogSpec): FormController {
 function extPanel(ed: Editor, o: PanelSpec): FormController {
   const s = ed.store, values: Record<string, unknown> = {};
   const form = buildForm(ed, o.fields ?? [], values, (key, final) => {
-    void runSafe(o.title, async () => { await o.onChange?.(values, key, final, form.ui); if (final) s.commit(o.title); else s.emit('change'); ed.requestRender(); });
+    void runSafe(o.title, async () => { await o.onChange?.(values, key, final, form.ui); if (final) { centerNewPivots(s, s.newSinceCommit()); s.commit(o.title); } else s.emit('change'); ed.requestRender(); });
   }, () => close());
   const close = modal(o.title, h('div', { class: `ib form xf-panel${o.wide ? ' wide' : ''}` }, form.el), { wide: o.wide, multi: true, resizable: true, icon: (o.icon && o.icon in ICONS ? o.icon : undefined) as IconName | undefined, onClose: () => { s.commit(o.title); o.onClose?.(values); } });
   return form.ui;

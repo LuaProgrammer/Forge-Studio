@@ -7,8 +7,11 @@ import { nodeGeometry, regionOf } from './geometry/compute';
 import { clonePath, flattenPath, transformPath } from './geometry/path';
 import { fitRing } from './geometry/fit';
 import { strokeOutline } from './geometry/stroke';
+import { widthOutline } from './geometry/width';
+import { fillLayers, strokeLayers } from './renderer/paint';
+import { fxChangesGeometry, fxGeometry, type PaintFx } from './paint/paintfx';
 import { applyLiveCorners } from './geometry/corners';
-import { booleanBlocked, byPaintOrder, indexInParent, normalizePathOrigin, ringsToFittedPath, topLevelSelection } from './commands';
+import { booleanBlocked, byPaintOrder, centerPivot, indexInParent, normalizePathOrigin, ringsToFittedPath, topLevelSelection } from './commands';
 import { splitComponents } from './tools/shape-builder';
 
 /** Filled region of a node in world space. */
@@ -182,37 +185,70 @@ export function bufferPolyline(pts: Vec[], r: number, closed = false): RingSet {
 }
 
 /**
- * Inkscape Stroke to Path (Ctrl+Alt+C): the stroke becomes a filled shape with the stroke's paint, its joins, caps,
- * miter limit, dashes and alignment, outlined in the object's own coordinates (see geometry/stroke.ts). Like Inkscape
- * 1.x, an object with both a fill and a stroke becomes a group of two paths named Fill and Stroke; with only a
- * stroke it becomes the one path.
+ * Inkscape Stroke to Path (Ctrl+Alt+C), with everything the stroke is drawn with: each stroke (the main one and the
+ * extra ones) becomes a filled shape with its paint, its own width, display (inside / outside), caps, corners, miter
+ * limit, dashes and variable width — on the outline its own effects make (Offset Path, Transform, Roughen, Warp…), as
+ * the canvas draws it. Its blur and shadow stay on as effects. The fill stays a fill; fills whose effects change
+ * their outline are baked the same way. Like Inkscape 1.x, an object with a fill and a stroke becomes a group (Fill
+ * below, Stroke above, strokes set under the fill below it); with only a stroke it becomes the one path.
+ * So a stroke offset inwards, made a path, can be cut out of the object under it.
  */
 export function strokeToPath(s: Store) {
   const out: string[] = [];
+  const pixelOnly = (fx?: PaintFx[]) => fx?.filter((f) => f.on && (f.kind === 'blur' || f.kind === 'shadow' || f.kind === 'glow'));
   for (const id of topLevelSelection(s)) {
     const n = s.get(id);
-    const d = n && nodeGeometry(s, id);
-    if (!n || !d || n.style.stroke.type === 'none' || n.style.strokeWidth <= 0) { out.push(id); continue; }
-    const m = s.worldMatrix(id);
+    const d0 = n && nodeGeometry(s, id);
+    const strokes = n ? strokeLayers(n.style).filter((L) => L.paint.type !== 'none' && (L.width ?? 0) > 0) : [];
+    if (!n || !d0 || !strokes.length) { out.push(id); continue; }
+    const st = n.style, m = s.worldMatrix(id), evenOdd = n.type === 'boolean' || st.fillRule === 'evenodd';
     const k = Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])) || 1;
-    // Flatten finely for the size it is on the page: a tenth of a pixel, never coarser than a 40th of the width.
-    const tol = Math.min(0.1 / k, n.style.strokeWidth / 40);
-    const local = strokeOutline(d, n.style, tol);
-    const world = local.map((r) => r.map((p) => apply(m, p)));
-    const strokeStyle: Style = { ...n.style, fill: n.style.stroke, stroke: { type: 'none' }, dash: [], markerStart: undefined, markerMid: undefined, markerEnd: undefined };
+    const geom = (fx?: PaintFx[]) => (fxChangesGeometry(fx) ? fxGeometry(d0, fx, evenOdd, { fit: false }) : d0);
     const index = indexInParent(s, id);
-    if (n.style.fill.type !== 'none') {
-      // Fill and stroke in one group, the stroke on top.
+    const base: Style = { ...st, stroke: { type: 'none' }, strokes: undefined, strokeFx: undefined, dash: [], widthProfile: undefined, markerStart: undefined, markerMid: undefined, markerEnd: undefined };
+    // Each stroke as drawn, in page space.
+    const strokeParts = strokes.map((L, i) => {
+      const W = L.width ?? st.strokeWidth;
+      // Flatten finely for the size it is on the page: a tenth of a pixel, never coarser than a 40th of the width.
+      const tol = Math.min(0.1 / k, W / 40);
+      const d = geom(L.fx);
+      const local = st.widthProfile?.length ? widthOutline(d, W, st.widthProfile, tol)
+        : strokeOutline(d, { ...st, strokeWidth: W, lineCap: L.cap ?? st.lineCap, lineJoin: L.join ?? st.lineJoin, miterLimit: L.miter ?? st.miterLimit, strokeAlign: L.align ?? st.strokeAlign }, tol);
+      const world = local.map((r) => r.map((p) => apply(m, p)));
+      const style: Style = { ...base, fill: L.paint, fills: undefined, fillFx: pixelOnly(L.fx) };
+      return { world, style, under: !!L.under, name: strokes.length > 1 ? `Stroke ${i + 1}` : 'Stroke' };
+    });
+    const fills = fillLayers(st).filter((L) => L.paint.type !== 'none');
+    if (fills.length) {
+      // Fill and strokes in one group, in the order they were drawn.
       const g = createNode({ type: 'group', name: n.name });
       s.insert(g, n.parent, index + 1);
-      s.move(id, g.id, 0);
-      s.update(id, { name: 'Fill', style: { stroke: { type: 'none' } } }, true);
-      pathFromWorld(s, world, g.id, 1, strokeStyle, 'Stroke');
+      for (const sp of strokeParts.filter((x) => x.under)) pathFromWorld(s, sp.world, g.id, s.childrenOf(g.id).length, sp.style, sp.name);
+      if (fills.some((L) => fxChangesGeometry(L.fx))) {
+        // Fills with outline effects: each baked into its own path.
+        fills.forEach((L, i) => {
+          const rings = flattenPath(geom(L.fx), Math.min(0.1 / k, 0.25), m).filter((r) => r.pts.length >= 3).map((r) => r.pts);
+          pathFromWorld(s, engine().normalize(rings, evenOdd ? 1 : 0), g.id, s.childrenOf(g.id).length, { ...base, fill: L.paint, fills: undefined, fillFx: pixelOnly(L.fx) }, fills.length > 1 ? `Fill ${i + 1}` : 'Fill');
+        });
+        s.remove(id);
+      } else {
+        s.move(id, g.id, s.childrenOf(g.id).length);
+        s.update(id, { name: 'Fill', style: { stroke: { type: 'none' }, strokes: undefined, strokeFx: undefined, widthProfile: undefined, markerStart: undefined, markerMid: undefined, markerEnd: undefined } }, true);
+      }
+      for (const sp of strokeParts.filter((x) => !x.under)) pathFromWorld(s, sp.world, g.id, s.childrenOf(g.id).length, sp.style, sp.name);
+      centerPivot(s, g.id);
       out.push(g.id);
     } else {
-      const sid = pathFromWorld(s, world, n.parent, index + 1, strokeStyle, n.name);
-      if (sid) out.push(sid);
+      let at = index + 1;
+      const made = strokeParts.map((sp) => pathFromWorld(s, sp.world, n.parent, at++, sp.style, strokeParts.length > 1 ? sp.name : n.name)).filter((x): x is string => !!x);
       s.remove(id);
+      if (made.length > 1) {
+        const g = createNode({ type: 'group', name: n.name });
+        s.insert(g, n.parent, s.childrenOf(n.parent).indexOf(made[0]));
+        for (const x of made) s.move(x, g.id);
+        centerPivot(s, g.id);
+        out.push(g.id);
+      } else out.push(...made);
     }
   }
   s.setSelection(out.filter((id) => s.get(id)));

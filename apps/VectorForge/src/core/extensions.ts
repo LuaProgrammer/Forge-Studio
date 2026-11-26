@@ -8,7 +8,7 @@ import { nodeGeometry } from './geometry/compute';
 import { clonePath, flattenPath } from './geometry/path';
 import { fitRing } from './geometry/fit';
 import { engine } from './geometry/boolean';
-import { byPaintOrder, indexInParent, normalizePathOrigin, topLevelSelection } from './commands';
+import { byPaintOrder, indexInParent, normalizePathOrigin, topLevelSelection, centerNewPivots } from './commands';
 
 const shapeTypes = new Set(['path', 'rect', 'star', 'ellipse', 'boolean', 'offset', 'radial']);
 
@@ -73,6 +73,7 @@ export function fillBetweenPaths(store: Store, style?: Style) {
   store.insert(node, parent, indexInParent(store, a));
   normalizePathOrigin(store, node.id);
   store.setSelection([node.id]);
+  centerNewPivots(store, store.newSinceCommit());
   store.commit('Fill between paths');
   return true;
 }
@@ -108,6 +109,7 @@ export function placeTrace(store: Store, imageId: string, layers: TraceLayer[], 
     store.insert(p, g.id);
   }
   if (o.replace) store.remove(imageId);
+  centerNewPivots(store, store.newSinceCommit());
   if (o.commit !== false) { store.setSelection([g.id]); store.commit('Trace bitmap'); }
   return g.id;
 }

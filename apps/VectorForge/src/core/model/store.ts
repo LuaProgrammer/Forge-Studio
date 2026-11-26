@@ -406,6 +406,8 @@ export class Store {
   }
   /** Text of the document as undo stores it (no pictures, no snapshots). */
   stateText() { return this.serialize(); }
+  /** Objects made since the last commit (not in the committed state yet). */
+  newSinceCommit(): string[] { return Object.keys(this.doc.nodes).filter((id) => !this.baseline.nodes.has(id)); }
   /** Discard uncommitted changes (e.g. cancel a drag with Escape). */
   revert() { this.restore(this.baseline); }
   /** The undo steps' names, oldest first, and how many of them are done (the rest can be redone). */

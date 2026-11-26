@@ -44,6 +44,19 @@ export function centerPivot(store: Store, id: string) {
   store.update(id, { transform: movePivot(n.transform, b.x + b.w / 2, b.y + b.h / 2) }, true);
 }
 
+/**
+ * Give objects that were just made (by an extension, the 3D importer, Trace Bitmap…) their rotation center in their
+ * middle when they have none of their own (still at their origin, 0,0) — groups and shapes alike. Radial menus keep
+ * theirs: their origin is the menu's center.
+ */
+export function centerNewPivots(store: Store, ids: string[]) {
+  for (const id of ids) {
+    const n = store.get(id);
+    if (!n || n.type === 'layer' || (n.type === 'group' && n.radialMenu) || n.generated === 'radial') continue;
+    if (n.transform.pivotX === 0 && n.transform.pivotY === 0) centerPivot(store, id);
+  }
+}
+
 /** Shift a path's geometry so its bounds start at (0,0), compensating in the transform. */
 export function normalizePathOrigin(store: Store, id: string) {
   const n = store.get<PathNode>(id);

@@ -4,8 +4,8 @@ import { Dropdown } from '../components/dropdown';
 import { refWorld, transformBlock } from '../transformblock';
 import type { Editor } from '../../core/editor';
 import type { BlendMode, BooleanOp, VNode } from '../../core/model/types';
-import { bakeSelection, createBoolean, offsetSelection } from '../../core/commands';
-import { pathfinder, strokeToPath, type PathfinderOp } from '../../core/pathfinder';
+import { bakeSelection, breakApart, combine, createBoolean, offsetSelection } from '../../core/commands';
+import { cutPath, division, flatten, fracture, pathfinder, splitPath, strokeToPath, type PathfinderOp } from '../../core/pathfinder';
 import { applyWorld, numericMatrix } from '../../core/tools/edit-tools';
 import { h, svgIcon } from '../dom';
 import { ICONS, type IconName } from '../icons';
@@ -153,11 +153,25 @@ export class PathfinderPanel extends Panel {
       h('div', { class: 'pf-grid' },
         pf('divide', 'Divide', 'Every overlap becomes its own piece'), pf('trim', 'Trim', 'Removes hidden parts, keeps colors'), pf('merge', 'Merge', 'Trim and unite pieces with the same fill'),
         pf('crop', 'Crop', 'The top shape crops the others'), pf('outline', 'Outline', 'Each shape becomes its outline'), pf('minusBack', 'Minus Back', 'Shapes behind are cut from the top shape')),
+      h('div', { class: 'plabel' }, 'Inkscape'),
+      h('div', { class: 'pf-grid' }, ...INKSCAPE_OPS.map(([ic, label, t, run]) => h('button', { class: 'pf-btn', title: t, onclick: () => run(s) }, svgIcon(ICONS[ic], 20), h('span', {}, label)))),
       h('div', { class: 'plabel' }, 'Offset'),
       this.row(this.btn('Inset 1px', () => offsetSelection(s, -1)), this.btn('Outset 1px', () => offsetSelection(s, 1))),
     );
   }
 }
+
+/** Inkscape's Path menu operations that cut, join and split (Pathfinder panel and Properties' Shape modes). */
+export const INKSCAPE_OPS: [IconName, string, string, (s: Editor['store']) => unknown][] = [
+  ['division', 'Division', 'The top path cuts the ones under it into pieces (Ctrl+/)', division],
+  ['cutPath', 'Cut Path', 'The top path cuts the outlines under it, leaving open pieces (Ctrl+Alt+/)', cutPath],
+  ['combine', 'Combine', 'The selected paths become one path (Ctrl+K)', combine],
+  ['breakApart', 'Break Apart', 'Each separate part of a path becomes its own path (Shift+Ctrl+K)', breakApart],
+  ['splitPath', 'Split Path', 'Each part becomes its own path, holes staying with their outline', splitPath],
+  ['fracture', 'Fracture', 'Every overlap becomes its own piece, whole objects kept (Shift+Alt+F)', fracture],
+  ['flatten', 'Flatten', 'Removes what is hidden under the objects above (Shift+F)', flatten],
+  ['strokeToPath', 'Stroke to Path', 'Strokes become filled shapes, with their display, effects and extra strokes (Ctrl+Alt+C)', strokeToPath],
+];
 
 function pfIcon(op: PathfinderOp) {
   const m: Record<PathfinderOp, IconName> = { divide: 'pfDivide', trim: 'pfTrim', merge: 'pfMerge', crop: 'pfCrop', outline: 'pfOutline', minusBack: 'pfMinusBack' };

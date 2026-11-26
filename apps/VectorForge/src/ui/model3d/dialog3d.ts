@@ -4,6 +4,7 @@
 // and sliders are the shared components (scrub, wheel, math), and it docks like any panel.
 //  • Drag the view: turn the model (Shift: roll). Alt+drag: move the light. Wheel: zoom. Double-click: reset the turn.
 //  • Drop model files on the view (with their textures or .mtl alongside) or use Open model….
+import { centerNewPivots } from '../../core/commands';
 import type { Editor } from '../../core/editor';
 import { createNode, uid } from '../../core/model/factory';
 import type { PathData, SubPath } from '../../core/model/types';
@@ -212,7 +213,7 @@ export function import3dDialog(ed: Editor, files?: File[]) {
     node.transform = { ...node.transform, x: q[0] * x + q[2] * y + q[4], y: q[1] * x + q[3] * y + q[5], pivotX: node.w / 2, pivotY: node.h / 2 };
     s.insert(node, parent);
     s.setSelection([node.id]);
-    s.emit('structure'); s.commit('Place 3D render');
+    centerNewPivots(s, s.newSinceCommit()); s.emit('structure'); s.commit('Place 3D render');
     ed.requestRender();
     toast(`Placed ${modelName} as a ${box.w} × ${box.h} picture`);
   };
@@ -276,7 +277,7 @@ export function import3dDialog(ed: Editor, files?: File[]) {
     }
     if (!n) { s.revert(); toast('Nothing visible to place'); return; }
     s.setSelection([g.id]);
-    s.emit('structure'); s.emit('change'); s.commit('Place 3D as vector');
+    centerNewPivots(s, s.newSinceCommit()); s.emit('structure'); s.emit('change'); s.commit('Place 3D as vector');
     ed.requestRender();
     toast(`Placed ${modelName} as ${n.toLocaleString()} vector shape${n === 1 ? '' : 's'}`);
   };

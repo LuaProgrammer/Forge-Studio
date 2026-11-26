@@ -36,6 +36,8 @@ await page.evaluate(() => window.vectorforge.keys.run('ext.stickerOutline')); aw
 await click('Make'); await sleep(300);
 r = await page.evaluate(() => { const s = window.vectorforge.store, g = Object.values(s.doc.nodes).find((n) => n.name === 'Sticker'); return g ? g.children.map((c) => s.get(c).name) : null; });
 check(r && r.join() === 'Sticker shadow,Sticker outline 2,Sticker outline 1,Star', 'Sticker Outline: shadow, black, white, artwork — biggest behind', r);
+const piv = await page.evaluate(() => { const s = window.vectorforge.store, g = Object.values(s.doc.nodes).find((n) => n.name === 'Sticker'), b = window.vectorforge.ext.bounds(g.id); return { px: g.transform.x + g.transform.pivotX, py: g.transform.y + g.transform.pivotY, cx: b.x + b.w / 2, cy: b.y + b.h / 2 }; });
+check(Math.abs(piv.px - piv.cx) < 3 && Math.abs(piv.py - piv.cy) < 3, 'the sticker group turns around its middle', piv);
 await page.evaluate(() => window.vectorforge.keys.run('view.zoomDrawing')); await sleep(200);
 await page.screenshot({ path: '/tmp/e2e/sticker.png' });
 

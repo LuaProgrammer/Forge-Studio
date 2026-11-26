@@ -1,5 +1,6 @@
 import { expandRadialMenu, radialMenuOf, updateRadialMenu } from '../../core/radialmenu';
 import { radialDialog } from '../radialdialog';
+import { INKSCAPE_OPS } from './arrange';
 import type { Editor } from '../../core/editor';
 import type { BooleanOp, CornerStyle, ImageNode, RadialNode, RadialParams, RectNode, StarNode, StrokePaint, Style, TextNode, VNode, GroupNode, AutoLayout } from '../../core/model/types';
 import { bakeSelection, createBoolean, releaseClip } from '../../core/commands';
@@ -56,6 +57,11 @@ export class PropertiesPanel extends Panel {
     }
     this.appearanceSection(nodes.length === 1 && n.type === 'rect' ? n : null);
     if (nodes.length >= 2) this.booleanSection(null);
+    else if (['path', 'rect', 'ellipse', 'star', 'boolean', 'offset', 'group', 'text'].includes(n.type)) {
+      // One object: the operations that work on one (Break Apart, Split Path, Stroke to Path).
+      const one = INKSCAPE_OPS.filter(([ic]) => ic === 'breakApart' || ic === 'splitPath' || ic === 'strokeToPath');
+      this.sub('Path operations', this.row(...one.map(([ic, label, t, run]) => this.iconBtn(ic, `${label} — ${t}`, () => run(this.ed.store)))));
+    }
   }
 
   /** A live radial menu (or something in one): edit its recipe, isolate the first slice, expand it. */
@@ -223,6 +229,8 @@ export class PropertiesPanel extends Panel {
     this.sub(current ? 'Compound shape (live)' : 'Shape modes',
       this.row(...ops.map(([op, ic, label]) => this.iconBtn(ic, `${label} — the result is one path, like Inkscape`, () => createBoolean(s, op), current === op)),
         this.btn(current ? 'Expand' : 'Pathfinder…', () => (current ? bakeSelection(s) : this.onOpenPanel('pathfinder')), current ? 'primary' : '')),
+      // Inkscape's cut / join / split operations, one click away.
+      this.row(...INKSCAPE_OPS.map(([ic, label, t, run]) => this.iconBtn(ic, `${label} — ${t}`, () => run(s)))),
     );
   }
 

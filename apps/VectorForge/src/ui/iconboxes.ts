@@ -8,7 +8,7 @@
 //
 // Shown live on the canvas; Apply keeps it (one undo step), Cancel puts everything back.
 import type { Editor } from '../core/editor';
-import { byPaintOrder, topLevelSelection } from '../core/commands';
+import { byPaintOrder, topLevelSelection, centerNewPivots } from '../core/commands';
 import { selectionBounds } from '../core/geometry/compute';
 import { createNode, uid } from '../core/model/factory';
 import type { GroupNode, Style, TextNode, VNode } from '../core/model/types';
@@ -204,7 +204,7 @@ export function iconBoxesDialog(ed: Editor, then?: (ids: string[]) => void) {
       h('button', { class: 'btn', onclick: () => close() }, 'Cancel'),
       h('button', { class: 'btn', title: 'Apply, then pack the icons into a sprite sheet', onclick: () => { done(); then?.(s.selection.slice()); } }, 'Apply + Sprite Sheet…'),
       h('button', { class: 'btn primary', onclick: () => done() }, 'Apply')));
-  const done = () => { apply(); kept = true; s.commit('Icon boxes'); close(); };
+  const done = () => { apply(); kept = true; centerNewPivots(s, s.newSinceCommit()); s.commit('Icon boxes'); close(); };
   const close = modal(`Icon Boxes (Roblox) — ${ids.length} object${ids.length > 1 ? 's' : ''}`, body, { onClose: () => { if (!kept) { s.revert(); s.setSelection(ids); ed.requestRender(); } }, preview: { pause: () => { s.revert(); ed.requestRender(); }, resume: () => { if (live) apply(); } } });
   sync();
   apply();
