@@ -52,6 +52,10 @@ export interface DocSpecX extends DocSpec {
 export interface FilesHooks {
   recent: () => RecentDoc[];
   openRecent: (r: RecentDoc) => void;
+  /** The view lives in the Home page (it stays put when a document opens, no window to close). */
+  inPage?: boolean;
+  /** Is this recent document open in a tab right now (maybe behind others)? */
+  isOpen?: (r: RecentDoc) => boolean;
   removeRecent: (r: RecentDoc) => void;
   projects: () => Promise<{ name: string; modified: number; size: number }[]>;
   openProject: (name: string) => void;
@@ -63,14 +67,20 @@ export interface FilesHooks {
  * in two sizes: `page` fills the Home tab (its Recent tab shows recent files with thumbnails, plus saved projects and
  * a search), `dialog` is the compact window for Ctrl+N / + / Document Setup.
  */
+/** The app's recent files / projects, for the Recent tab of every New Document view (set once by the app). */
+let appFiles: FilesHooks | undefined;
+export function provideFiles(f: FilesHooks) { appFiles = f; }
+
 export function newDocView(mode: 'new' | 'setup', spec: DocSpecX, o: { variant: 'page' | 'dialog'; done: (s: DocSpecX) => void; close?: () => void; files?: FilesHooks }) {
+  if (!o.files && mode === 'new') o = { ...o, files: appFiles };
   const page = o.variant === 'page' && !!o.files;
+  const recentFiles = () => (mode === 'new' && !page ? o.files?.recent() ?? [] : []);
   const st: DocSpecX = { bleed: { top: 0, right: 0, bottom: 0, left: 0 }, colorMode: 'rgb', ppi: 96, seamless: false, preview: 'default', ...spec, unit: spec.unit ?? 'px' };
   let unit: Unit = st.unit!;
   let useTemplate = mode === 'new' && !!PREFS.template && spec.template !== false;
   type Tab = Cat | 'files' | 'projects';
   const tabsOf: [Tab, string][] = page ? [['files', 'Recent'], ['projects', 'Projects'], ...CATS.filter(([k]) => k !== 'recent').map(([k, l]) => [k, l] as [Tab, string])] : CATS;
-  let cat: Tab = page ? 'files' : mode === 'new' && (PREFS.recentDocs?.length || PREFS.template) ? 'recent' : 'roblox';
+  let cat: Tab = page ? 'files' : mode === 'new' && (PREFS.recentDocs?.length || PREFS.template || recentFiles().length) ? 'recent' : 'roblox';
   let pickedKey = useTemplate ? 'template' : '';
   let linked = true;
   let adv = PREFS.docAdvanced ?? false;
@@ -108,20 +118,26 @@ export function newDocView(mode: 'new' | 'setup', spec: DocSpecX, o: { variant: 
     paintGrid(); paintSide();
   };
 
+  /** Recent documents as thumbnail cards; one that's open in a tab (maybe behind the others) says so, and clicking
+   * it brings that tab to the front (blinking) instead of opening a second copy. */
+  const fileCards = (list: RecentDoc[]) => h('div', { class: 'ndx-cards files' }, ...list.map((r) => {
+    const open = !!o.files!.isOpen?.(r);
+    const go = () => { if (o.variant === 'dialog' && o.close && mode === 'new' && !o.files!.inPage) o.close(); o.files!.openRecent(r); };
+    const card = h('button', { class: `ndx-card file${open ? ' is-open' : ''}`, title: `${r.path ? `${r.name}\n${r.path}` : r.name}${open ? '\nAlready open: click to go to its tab' : ''}` },
+      h('span', { class: 'ndx-art thumb' }, r.thumb ? h('img', { src: r.thumb, alt: '', draggable: 'false' }) : h('span', { class: 'ndx-page' }), open ? h('i', { class: 'ndx-open' }, 'Open') : null),
+      h('b', {}, r.name), h('small', {}, editedAgo(r.edited)));
+    card.onclick = go;
+    card.oncontextmenu = (e) => { e.preventDefault(); contextMenu(e.clientX, e.clientY, [{ head: r.name }, { label: open ? 'Go to its tab' : 'Open', icon: 'folder', run: go }, ...(r.path ? [{ label: r.path, disabled: true }] : []), null, { label: 'Remove from recent files', icon: 'close', run: () => { o.files!.removeRecent(r); setTimeout(() => void paintGrid(), 50); } }]); };
+    return card;
+  }));
+
   const header = (label: string, n: number, extra?: HTMLElement | null) => h('div', { class: 'ndx-head' }, h('span', {}, `${label} (${n})`), extra ?? null);
   const match = (name: string) => !query || name.toLowerCase().includes(query);
 
   const paintGrid = async () => {
     if (cat === 'files' && o.files) {
       const list = o.files.recent().filter((r) => match(r.name));
-      grid.replaceChildren(header('YOUR RECENT FILES', list.length), list.length ? h('div', { class: 'ndx-cards files' }, ...list.map((r) => {
-        const card = h('button', { class: 'ndx-card file', title: r.path ? `${r.name}\n${r.path}` : r.name },
-          h('span', { class: 'ndx-art thumb' }, r.thumb ? h('img', { src: r.thumb, alt: '', draggable: 'false' }) : h('span', { class: 'ndx-page' })),
-          h('b', {}, r.name), h('small', {}, editedAgo(r.edited)));
-        card.onclick = () => o.files!.openRecent(r);
-        card.oncontextmenu = (e) => { e.preventDefault(); contextMenu(e.clientX, e.clientY, [{ head: r.name }, { label: 'Open', icon: 'folder', run: () => o.files!.openRecent(r) }, ...(r.path ? [{ label: r.path, disabled: true }] : []), null, { label: 'Remove from recent files', icon: 'close', run: () => { o.files!.removeRecent(r); setTimeout(paintGrid, 50); } }]); };
-        return card;
-      })) : h('p', { class: 'hint ndx-empty' }, query ? 'No file matches.' : 'Files you open or make show up here. Pick a size from the tabs to start one.'));
+      grid.replaceChildren(header('YOUR RECENT FILES', list.length), list.length ? fileCards(list) : h('p', { class: 'hint ndx-empty' }, query ? 'No file matches.' : 'Files you open or make show up here. Pick a size from the tabs to start one.'));
       return;
     }
     if (cat === 'projects' && o.files) {
@@ -136,7 +152,8 @@ export function newDocView(mode: 'new' | 'setup', spec: DocSpecX, o: { variant: 
       return;
     }
     const ps = presets().filter((p) => match(p.name));
-    grid.replaceChildren(header(`${tabsOf.find((c) => c[0] === cat)?.[1].toUpperCase() ?? ''}`, ps.length, cat === 'saved' ? h('span', { class: 'hint' }, 'Save one with the icon beside the name') : null),
+    const files = cat === 'recent' ? recentFiles().filter((r) => match(r.name)).slice(0, 12) : [];
+    grid.replaceChildren(...(files.length ? [header('RECENT FILES', files.length), fileCards(files)] : []), header(cat === 'recent' && files.length ? 'RECENT SIZES' : `${tabsOf.find((c) => c[0] === cat)?.[1].toUpperCase() ?? ''}`, ps.length, cat === 'saved' ? h('span', { class: 'hint' }, 'Save one with the icon beside the name') : null),
       ps.length ? h('div', { class: 'ndx-cards' }, ...ps.map((p, i) => {
         const key = p.template ? 'template' : `${cat}:${i}`;
         const card = h('button', { class: `ndx-card${pickedKey === key ? ' on' : ''}`, title: p.template ? 'File › Template › Save as Default Template' : fmt(p) },

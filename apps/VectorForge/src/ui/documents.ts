@@ -13,7 +13,7 @@ interface View { zoom: number; panX: number; panY: number }
  * into a string (`packed`) with just its name and uid kept (`meta`) — SurfacePaint's way: only the document you work
  * on is loaded, the others cost a string each and load again when you click them.
  */
-interface Tab { key: number; state: DocState | null; packed: PackedState | null; meta: { name: string; uid?: string }; view: View | null; dirty: boolean }
+interface Tab { key: number; state: DocState | null; packed: PackedState | null; meta: { name: string; uid?: string; path?: string }; view: View | null; dirty: boolean }
 /** Unload the tabs that aren't in front (Preferences › Files; on unless turned off). */
 const unloadBehind = () => PREFS.unloadTabs !== false;
 
@@ -52,6 +52,29 @@ export class Documents {
   private leaveHome() { if (!this.home) return; this.home = false; this.onHome(false); }
   /** The tab holding a document with this uid, or -1. */
   find(uid: string) { return this.tabs.findIndex((t, i) => (this.live(i) ? this.ed.store.doc.uid : t.meta.uid) === uid); }
+  /** The tab already holding this document: the same uid, or the same file on disk (opened twice), or -1. */
+  findOpen(o: { uid?: string; path?: string }) {
+    const norm = (p?: string) => p?.replace(/\\/g, '/').toLowerCase();
+    const path = norm(o.path);
+    return this.tabs.findIndex((t, i) => {
+      const m = this.live(i) ? { uid: this.ed.store.doc.uid, path: this.ed.store.doc.filePath } : t.meta;
+      return (!!o.uid && m.uid === o.uid) || (!!path && norm(m.path) === path);
+    });
+  }
+  /** Bring an already open document to the front and blink its tab ("it was open all along"). */
+  reveal(i: number) {
+    if (!this.tabs[i]) return;
+    this.switchTo(i);
+    requestAnimationFrame(() => {
+      const el = this.el.querySelectorAll<HTMLElement>('.doc-tab')[i];
+      if (!el) return;
+      el.classList.remove('blink');
+      void el.offsetWidth;
+      el.classList.add('blink');
+      el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      setTimeout(() => el.classList.remove('blink'), 1700);
+    });
+  }
   /** Is tab i the one in the store right now? */
   private live(i: number) { const t = this.tabs[i]; return i === this.active && !!t && !t.packed && !t.state; }
   get index() { return this.active; }
@@ -63,7 +86,7 @@ export class Documents {
     if (!t || t.packed) return;
     const vp = this.ed.viewport;
     const st = this.ed.store.getState();
-    t.meta = { name: st.doc.name, uid: st.doc.uid };
+    t.meta = { name: st.doc.name, uid: st.doc.uid, path: st.doc.filePath };
     t.view = { zoom: vp.zoom, panX: vp.panX, panY: vp.panY };
     if (pack) { t.packed = packState(st); t.state = null; } else t.state = st;
   }
@@ -117,7 +140,7 @@ export class Documents {
   open(doc: VDocument, opts: { dirty?: boolean } = {}) {
     doc.uid ??= `doc${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
     if (this.tabs.length && this.live(this.active)) { this.onLeave(); this.park(); }
-    this.tabs.push({ key: ++this.serial, state: null, packed: null, meta: { name: doc.name, uid: doc.uid }, view: null, dirty: !!opts.dirty });
+    this.tabs.push({ key: ++this.serial, state: null, packed: null, meta: { name: doc.name, uid: doc.uid, path: doc.filePath }, view: null, dirty: !!opts.dirty });
     this.active = this.tabs.length - 1;
     this.quiet = true;
     this.ed.store.load(doc);
@@ -133,7 +156,7 @@ export class Documents {
     this.quiet = true;
     this.ed.store.load(doc);
     this.quiet = false;
-    if (this.cur) { this.cur.dirty = false; this.cur.view = null; this.cur.meta = { name: doc.name, uid: doc.uid }; }
+    if (this.cur) { this.cur.dirty = false; this.cur.view = null; this.cur.meta = { name: doc.name, uid: doc.uid, path: doc.filePath }; }
     this.leaveHome();
     this.render();
     this.onSwitched();

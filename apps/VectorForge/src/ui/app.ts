@@ -65,7 +65,7 @@ import { PathEraserTool } from '../core/tools/path-eraser';
 import { EnvelopeWarpTool } from '../core/tools/envelope-warp';
 import { EyedropperTool, GradientTool, HandTool, MeasureTool, ZoomTool } from '../core/tools/util-tools';
 import { setCornerRadius } from '../core/tools/corner-widgets';
-import { loadAutosave, loadProject, loadSession, parseDoc, saveProject, saveSessionText, serializeDoc } from '../io/project';
+import { listProjects, loadAutosave, loadProject, loadSession, parseDoc, saveProject, saveSessionText, serializeDoc } from '../io/project';
 import { MotionBridge, copyMotionJSON } from '../io/motion-bridge';
 import { pickFile, readAsDataURL, safeName } from '../io/download';
 import { CanvasView, isTyping } from './canvas-view';
@@ -74,7 +74,7 @@ import { LayersPanel } from './panels/layers';
 import { ColorPanel, GradientPanel } from './panels/color';
 import { SwatchesPanel } from './panels/swatches';
 import { AlignPanel, PathfinderPanel, StrokePanel, TransformPanel, TransparencyPanel } from './panels/arrange';
-import { documentDialog, type DocSpecX } from './docdialog';
+import { documentDialog, provideFiles, type DocSpecX, type FilesHooks } from './docdialog';
 import { askText, askYesNo, cornerDialog, nineSlicePreview, projectsDialog, shortcutsDialog, sizeDialog, type DocSpec, pausePreviews, windowHost } from './dialogs';
 import { preferencesDialog } from './prefs-dialog';
 import type { Paint } from '../core/model/types';
@@ -563,7 +563,18 @@ export class App {
     this.statusBar = new StatusBar(ed, this.keys, { rotation: { get: () => this.canvas.rotation, set: (v, snap) => this.canvas.setRotation(v, snap) }, artboards: () => allArtboards(this.store.doc), focusArtboard: (id) => this.canvas.fitArtboard(id), zoom: this.zoomNB.el, desk: this.deskButton(), tool: this.toolLabel, hint: this.status, cursor: this.coords, engine: this.engineBadge, dirty: () => this.docs.isDirty(), zoomTo: (z) => this.zoomTo(z) });
     this.canvas.onView = () => this.statusBar.refresh();
     const statusbar = this.statusBar.el;
+    const files: FilesHooks = {
+      recent: () => listRecents(),
+      openRecent: (r) => void this.openRecent(r),
+      removeRecent: (r) => void removeRecent(r.id),
+      isOpen: (r) => this.docs.findOpen({ uid: r.id, path: r.path }) >= 0,
+      projects: () => listProjects(),
+      openProject: async (name) => { try { this.openDoc(await loadProject(name)); toast(`Opened ${name}`); } catch (e) { toast(String(e), 'error'); } },
+      openFile: () => void this.openDialog(),
+    };
+    provideFiles(files);
     this.home = new StartPage({
+      files: { ...files, inPage: true },
       nextName: () => `Untitled-${this.untitled}`,
       lastDoc: () => PREFS.lastDoc ?? {},
       create: (spec) => this.createDocument(spec),
@@ -926,8 +937,8 @@ export class App {
   }
 
   private async openRecent(r: RecentDoc) {
-    const i = this.docs.find(r.id);
-    if (i >= 0) { this.docs.switchTo(i); return; }
+    const i = this.docs.findOpen({ uid: r.id, path: r.path });
+    if (i >= 0) { this.docs.reveal(i); return; }
     if (r.path && native()) { const f = await readPath(r.path).catch(() => null); if (f) { await this.openPath(f, r.path); return; } }
     const d = await loadRecent(r.id);
     if (d) { this.docs.open(d); return; }
@@ -1210,6 +1221,9 @@ export class App {
 
   /** Open a file that has a path: a .vforge remembers it for Save. */
   async openPath(f: File, path: string) {
+    // Already open (a tab that's just behind the others): go to it instead of opening a second copy.
+    const open = /\.vforge$/i.test(path) ? this.docs.findOpen({ path }) : -1;
+    if (open >= 0) { this.docs.reveal(open); toast(`${baseName(path)} is already open`); return; }
     await this.openFile(f);
     rememberRecent(path);
     if (/\.vforge$/i.test(path)) { this.store.doc.filePath = path; this.docs.render(); void this.noteActiveRecent(); }

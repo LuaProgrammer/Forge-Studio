@@ -3,7 +3,7 @@
 // (opens the panel again) and Open (documents, SVG files and pictures). Shown at start (unless turned off), when the
 // last document closes, and from the Home button at the start of the menu bar.
 import type { RecentDoc } from '../io/recents';
-import { newDocView, type DocSpecX } from './docdialog';
+import { newDocView, type DocSpecX, type FilesHooks } from './docdialog';
 import { h, svgIcon } from './dom';
 import { ICONS } from './icons';
 import { PREFS, setPrefs } from './prefs';
@@ -16,6 +16,8 @@ export interface StartHooks {
   openFile: () => void;
   openRecent: (r: RecentDoc) => void;
   lastDoc: () => Partial<DocSpecX>;
+  /** Recent files and projects (the Recent tab). */
+  files?: FilesHooks;
 }
 
 export class StartPage {
@@ -37,6 +39,7 @@ export class StartPage {
     const last = this.hooks.lastDoc();
     this.view = newDocView('new', { name: this.hooks.nextName(), width: 512, height: 512, background: { color: '#ffffff', alpha: 0 }, ...last } as DocSpecX, {
       variant: 'dialog',
+      files: this.hooks.files,
       done: (spec) => this.hooks.create(spec),
       close: () => { this.closed = true; this.draw(); },
     });

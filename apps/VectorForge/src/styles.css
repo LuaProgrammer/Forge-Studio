@@ -1942,3 +1942,13 @@ body.theme-light .ce-bi { color: #a16207; } body.theme-light .ce-br { color: #37
 .xf-toggle .xf-switch:checked::after { transform: translateX(12px); background: #fff; }
 .btn.danger { background: #c0392b; border-color: #c0392b; color: #fff; }
 .xf-angle .nb { flex: 0 0 96px; }
+
+/* Recent files that are already open in a tab: a tag on the thumbnail; their tab blinks when you go to it. */
+.ndx-card.file { position: relative; }
+.ndx-open { position: absolute; top: 6px; right: 6px; padding: 1px 7px; border-radius: 9px; font: 600 10px/16px var(--font, inherit); font-style: normal; letter-spacing: .02em; color: #fff; background: var(--accent); box-shadow: 0 1px 3px rgba(0,0,0,.4); }
+.ndx-card.is-open { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 60%, transparent); }
+@keyframes doc-tab-blink {
+  0%, 50%, 100% { background: var(--head); box-shadow: none; }
+  25%, 75% { background: color-mix(in srgb, var(--accent) 45%, var(--head)); box-shadow: inset 0 0 0 1px var(--accent); color: var(--text-hi); }
+}
+.doc-tab.blink { animation: doc-tab-blink .8s ease-in-out 2; }
