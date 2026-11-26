@@ -63,6 +63,12 @@ export class PatternBody {
       num({ label: 'X', title: 'Horizontal spacing (percent of the tile width)', key: 'spacingX', get: (p) => p.spacingX, min: -90, max: 1000 }),
       num({ label: 'Y', title: 'Vertical spacing (percent of the tile height)', key: 'spacingY', get: (p) => p.spacingY, min: -90, max: 1000 }),
     ];
+    // Rotation (the on-canvas circle handle, as a number) and the on-canvas editor itself.
+    this.turn = new NumberBox({ icon: 'rotateT', title: 'Rotation of the tiles (degrees)', suffix: '°', decimals: 1, min: -180, max: 180, prop: null, reset: 0,
+      get: () => this.p()?.rotation ?? 0, set: (v, f) => this.patch({ rotation: v }, f) });
+    this.editBtn = h('button', { class: 'btn small cp-edit', title: 'Edit the pattern on the canvas: move, size, rotate and space the tiles with handles (Esc when done)' }, svgIcon(ICONS.pattern, 13), 'Edit on canvas');
+    this.editBtn.onclick = () => this.toggleCanvas();
+    this.editBtn.hidden = !host.ed;
     this.dots = [...Array(9)].map((_, i) => h('button', { class: 'cp-dot', title: ['Top left', 'Top', 'Top right', 'Left', 'Center', 'Right', 'Bottom left', 'Bottom', 'Bottom right'][i], onclick: () => this.patch({ align: i }, true) }, h('i')));
     const row = (label: string, ...els: HTMLElement[]) => h('div', { class: 'cs-prow' }, h('span', { class: 'cs-plab' }, label), h('div', { class: 'cs-pval' }, ...els));
     this.el = h('div', { class: 'cp' },
@@ -72,14 +78,41 @@ export class PatternBody {
       this.presetBox,
       this.colors,
       row('Tile type', h('div', { class: 'cp-tiles' }, ...this.tiles)),
+      h('div', { class: 'row' }, this.editBtn),
       row('Scale', this.nums[0].el),
+      row('Rotation', this.turn.el),
       row('Spacing', this.nums[1].el, this.nums[2].el),
       row('Alignment', h('div', { class: 'cp-align' }, ...this.dots)));
     this.offReady = onPaintReady(() => this.drawPreview());
     this.sync();
   }
   private alive = true;
-  destroy() { this.alive = false; this.offReady(); this.fg.destroy(); this.bg.destroy(); }
+  private turn: NumberBox;
+  private editBtn: HTMLButtonElement;
+  private editing: import('../../../core/tools/pattern-tool').PatternEditTarget | null = null;
+  destroy() { this.alive = false; this.offReady(); this.fg.destroy(); this.bg.destroy(); this.stopCanvas(); }
+
+  /** Lend the canvas the pattern handles for this paint (the tool in use comes back afterwards). */
+  private toggleCanvas() {
+    const ed = this.host.ed; if (!ed) return;
+    if (this.editing && ed.tool?.id === 'pattern') { this.stopCanvas(); return; }
+    const id = this.host.targetId?.() ?? ed.store.selection.find((x) => { const t = ed.store.get(x)?.type; return t && t !== 'layer' && t !== 'group'; });
+    if (!id || !this.p()) return;
+    this.editing = { id, get: () => this.host.get(), set: (p, f) => this.set(p, f), label: this.host.label };
+    ed.patternEdit = this.editing;
+    if (ed.tool?.id !== 'pattern') ed.setTool('pattern'); else ed.requestRender();
+    this.syncEditBtn();
+    const off = ed.store.on('tool', () => { if (ed.tool?.id !== 'pattern') { off(); if (ed.patternEdit === this.editing) ed.patternEdit = null; this.editing = null; this.syncEditBtn(); } });
+  }
+  private stopCanvas() {
+    const ed = this.host.ed;
+    if (!ed || !this.editing) return;
+    const mine = ed.patternEdit === this.editing;
+    this.editing = null;
+    if (mine) { ed.patternEdit = null; if (ed.tool?.id === 'pattern') ed.setTool(ed.previousTool === 'pattern' ? 'select' : ed.previousTool); }
+    if (this.alive) this.syncEditBtn();
+  }
+  private syncEditBtn() { this.editBtn.classList.toggle('on', !!this.editing); this.editBtn.lastChild!.textContent = this.editing ? 'Done editing' : 'Edit on canvas'; }
 
   private p(): PatternPaint | null { const p = this.host.get(); return p.type === 'pattern' ? p : null; }
   private set(p: Paint, f: boolean) { this.host.set(p, f); this.sync(); }
@@ -110,6 +143,7 @@ export class PatternBody {
     if (p.preset) { this.fg.sync(); this.bg.sync(); }
     this.tiles.forEach((b, i) => b.classList.toggle('on', p.tile === TILES[i][0]));
     this.nums.forEach((n) => n.sync());
+    this.turn.sync();
     this.dots.forEach((d, i) => d.classList.toggle('on', p.align === i));
     this.drawPreview();
   }

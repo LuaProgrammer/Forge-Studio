@@ -1,6 +1,6 @@
 import type { GradientStop, ImagePaint, MeshPaint, Paint, PatternPaint, Style } from '../model/types';
 import { meshPreview, rasterMesh } from '../paint/mesh';
-import { patternCell, patternOrigin } from '../paint/patterns';
+import { patternCell, patternPlacement } from '../paint/patterns';
 import { applyFx, blurPx, fxActive, pixelate, pixelBlock } from '../paint/imagefx';
 
 export function hexToRgb(hex: string): [number, number, number] {
@@ -160,9 +160,8 @@ function patternStyle(ctx: Ctx, p: PatternPaint, b: Box) {
   if (!t) return null;
   const pat = ctx.createPattern(t.canvas as CanvasImageSource, 'repeat');
   if (!pat) return null;
-  const { cw, ch } = patternCell(p);
-  const o = patternOrigin(p.align, b, cw, ch);
-  if (typeof DOMMatrix !== 'undefined') pat.setTransform(new DOMMatrix([1 / t.k, 0, 0, 1 / t.k, o.x, o.y]));
+  const o = patternPlacement(p, b), c = Math.cos(o.angle) / t.k, s = Math.sin(o.angle) / t.k;
+  if (typeof DOMMatrix !== 'undefined') pat.setTransform(new DOMMatrix([c, s, -s, c, o.x, o.y]));
   return pat;
 }
 

@@ -9,7 +9,7 @@ import { nodeGeometry, radialInstances, selectionBounds, textHasEffects, textLay
 import { pathToSVG } from '../core/geometry/path';
 import { textBaseline } from '../core/renderer/renderer';
 import { imagePlacement, meshCanvas, paintColor, paintOpacity, processedImage } from '../core/renderer/paint';
-import { patternCell, patternOrigin } from '../core/paint/patterns';
+import { patternCell, patternPlacement } from '../core/paint/patterns';
 import { localBounds } from '../core/geometry/compute';
 import { textPathLayout } from '../core/geometry/textpath';
 import { widthOutline } from '../core/geometry/width';
@@ -41,14 +41,15 @@ class Writer {
     const op = paintOpacity(p) < 1 ? ` ${key}-opacity="${n6(paintOpacity(p))}"` : '';
     const b = this.cur ?? { x: 0, y: 0, w: 100, h: 100 };
     if (p.type === 'pattern') {
-      const { tw, th, cw, ch } = patternCell(p), o = patternOrigin(p.align, b, cw, ch);
+      const { tw, th, cw, ch } = patternCell(p), o = patternPlacement(p, b);
+      const turn = o.angle ? ` patternTransform="rotate(${n6((o.angle * 180) / Math.PI)} ${n6(o.x)} ${n6(o.y)})"` : '';
       const vb = /viewBox="([^"]*)"/.exec(p.svg)?.[1] ?? `0 0 ${p.w} ${p.h}`;
       const content = p.svg.replace(/^[\s\S]*?<svg\b[^>]*>/, '').replace(/<\/svg>\s*$/, '');
       const inner = `<svg width="${n6(tw)}" height="${n6(th)}" viewBox="${vb}" preserveAspectRatio="none" overflow="visible">${content}</svg>`;
       const at = (x: number, y: number) => `<g transform="translate(${n6(x)},${n6(y)})">${inner}</g>`;
       const pw = p.tile === 'column' ? cw * 2 : cw, ph = p.tile === 'brick' ? ch * 2 : ch;
       const body = at(0, 0) + (p.tile === 'brick' ? at(cw / 2, ch) + at(cw / 2 - cw, ch) : '') + (p.tile === 'column' ? at(cw, ch / 2) + at(cw, ch / 2 - ch) : '');
-      this.defs.push(`<pattern id="${id}" patternUnits="userSpaceOnUse" x="${n6(o.x)}" y="${n6(o.y)}" width="${n6(pw)}" height="${n6(ph)}" data-vf-pattern="${esc(p.name)}">${body}</pattern>`);
+      this.defs.push(`<pattern id="${id}" patternUnits="userSpaceOnUse" x="${n6(o.x)}" y="${n6(o.y)}" width="${n6(pw)}" height="${n6(ph)}"${turn} data-vf-pattern="${esc(p.name)}">${body}</pattern>`);
       return `${key}="url(#${id})"${op}`;
     }
     if (p.type === 'image') {

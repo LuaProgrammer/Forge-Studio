@@ -1952,3 +1952,5 @@ body.theme-light .ce-bi { color: #a16207; } body.theme-light .ce-br { color: #37
   25%, 75% { background: color-mix(in srgb, var(--accent) 45%, var(--head)); box-shadow: inset 0 0 0 1px var(--accent); color: var(--text-hi); }
 }
 .doc-tab.blink { animation: doc-tab-blink .8s ease-in-out 2; }
+.cp-edit { display: inline-flex; align-items: center; gap: 6px; }
+.cp-edit.on { background: color-mix(in srgb, var(--accent) 28%, var(--field)); border-color: var(--accent); color: var(--text-hi); }

@@ -1,5 +1,5 @@
 // Appearance effects: Offset Path stays true to the outline (no swelling), and every effect (VectorCraft's too) runs.
-import { test, expect } from 'vitest';
+import { describe, it, test, expect } from 'vitest';
 import { fxGeometry, PAINT_FX, defaultPaintFx } from '../src/core/paint/paintfx';
 import { flattenPath } from '../src/core/geometry/path';
 test('offset not swollen', () => {
@@ -31,4 +31,15 @@ test('all fx run', () => {
     expect(Number.isFinite(b.w)).toBe(true);
   }
   for (const [st] of WARP_STYLES) { const b = pathBounds(fxGeometry(d, [{ ...defaultPaintFx('warp', 'w'), style: st }]))!; expect(Number.isFinite(b.w)).toBe(true); }
+});
+
+describe('pattern placement', () => {
+  it('adds the offset and rotation to where align puts the tiles, and stretches height with scaleY', async () => {
+    const { patternCell, patternPlacement } = await import('../src/core/paint/patterns');
+    const p = { type: 'pattern', svg: '', w: 20, h: 10, name: 't', tile: 'grid', scale: 200, scaleY: 50, spacingX: 0, spacingY: 0, align: 0, dx: 5, dy: -3, rotation: 90 } as const;
+    const c = patternCell(p as never);
+    expect([c.tw, c.th]).toEqual([40, 5]);
+    const pl = patternPlacement(p as never, { x: 10, y: 20, w: 100, h: 100 });
+    expect(pl.x).toBe(15); expect(pl.y).toBe(17); expect(pl.angle).toBeCloseTo(Math.PI / 2);
+  });
 });

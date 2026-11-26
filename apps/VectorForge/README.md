@@ -4,6 +4,10 @@ An offline-first PWA for designing **2D vector art and game UI**: Roblox UI, HUD
 It has **Inkscape's controls**, **Illustrator's tools and workspace** (gray panels, tool flyouts, control bar, docked
 panel groups, Live Corners, Pathfinder) and **SurfacePaint-style themes**.
 
+**Which version am I on?** The status bar shows the version (hover it for the build date and time; Help › About too). Every
+change that's pushed bumps it (`node scripts/bump.mjs`) and rebuilds `VectorForge.exe` and `VectorForge.html`, so after a pull
+the number tells you at a glance that you're on the new build.
+
 **Just want to use it?** Double-click **`VectorForge.exe`** (Windows 10/11). It's the whole app in a native window, about 3 MB, built on
 the same Microsoft WebView2 engine as SurfacePaint's exe, so there's nothing to install. Inside, the PWA is served on `http://127.0.0.1:37421`,
 which gives it a real origin, so the service worker, offline mode, OPFS autosave and settings all work and persist between runs.
@@ -297,7 +301,11 @@ swapped for another kind without rewriting the panel around it:
     panel, or pick them (**Pick on Canvas**, **From Library**); lay them out in a row or a column with a gap, preview,
     then **Apply Pattern**. Copies are kept, so changing or deleting the originals changes nothing, and the selection
     is never used (the object being filled can't become its own pattern). Tile type (grid, brick rows, shifted columns), scale, spacing X / Y and
-    where the tiles start (3 × 3 alignment).
+    where the tiles start (3 × 3 alignment), and rotation. **Edit on canvas** (Inkscape's pattern handles) outlines the first tile and
+    the cells around it on the object, with handles that follow the pointer in any direction: the four-arrow square (or inside
+    the tile) moves the tiles, the corner square sizes them (width and height at once; Ctrl keeps proportions), the circle turns
+    them around the first tile's corner (Ctrl: 15°) and the diamond sets the spacing across and down. Alt+click a handle resets
+    it, Esc / Enter or **Done editing** goes back to the tool you had. Each drag is one undo step.
   * **Image**: **Browse**, **drag & drop** onto the pop-up, or **paste** (Ctrl+V or the paste button). **Fill / Fit /
     Crop / Tile** (Tile has a size), **crop right in the pop-up** with Photoshop-style handles (8 handles, drag inside
     to move, Shift keeps the shape, rule-of-thirds while dragging, double-click for the whole picture), and
@@ -441,6 +449,9 @@ in-between colors blended evenly from the first to the last).
 * **Exports**: PNG, JPG, WebP, **BMP**, **TIFF**, **ICO** (16–256 px), **PDF** (one page per artboard; shapes, gradients and text as vector outlines, pictures embedded, what PDF can't draw the same way as a sharp picture; File › Export PDF), Inkscape SVG, plain SVG and **SVGZ**.
 * **Layers**: Shift+click an arrow to open or close everything inside it; imported, pasted and library objects come in folded. **File › Open Recent** (and the tab strip's right-click menu) reopens recent files.
 * **Snapshots** (File › Snapshots, `Ctrl+Alt+S`; a dockable panel that follows the open document): save the current state with a thumbnail, restore it (one undo step), rename, delete, or compare one with now (drag the wipe). They're saved in the document (Preferences › Files sets how many).
+* **Recent files in New Document**: the Recent tab lists the documents you worked on (thumbnails, when last edited) above the
+  recent sizes. One that's already open in a tab, maybe behind the others, carries an **Open** tag; clicking it (or opening the
+  same file again) goes to that tab and blinks it instead of opening a second copy.
 * **New Document / Document Setup** (Illustrator's window): tabs for Recent, Saved, Roblox, Mobile, Web, Print and Textures; big preset cards on a checkered board; Preset Details on the right with the name (the icon beside it saves a preset), width and height with their unit written in the box and a unit dropdown, portrait / landscape, **bleed** (all four sides, linked or not; drawn as a red box around the page), background (transparent, white or a color) and Advanced Options: color mode (CMYK opens the Color panel in CMYK), raster resolution (the starting DPI for exports), preview mode (default, pixel, outline) and **seamless texture**. The **Textures** presets are Inkscape's seamless patterns: the page is shown tiled all around itself so the edges can be matched. Document Setup is the same window with Apply.
 * **Motion bridge**: `BroadcastChannel("creative-suite-sync")` sends live updates (`vectorforge/update`, `/selection`, `/hello`) and answers `request-sync`. **File › Copy for Motion** (`Ctrl+Alt+Shift+C`) copies JSON with the layer tree, transforms, world anchor points, SVG `d` strings and anchor arrays.
 * **Persistence**: autosave to the Origin Private File System (OPFS), named projects (`Ctrl+S` / `Ctrl+O`), `.vforge` files and OS file handlers. The app works fully offline once installed.

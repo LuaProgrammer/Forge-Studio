@@ -20,7 +20,7 @@ export type ToolId =
   | 'bucket' | 'tweak' | 'spray' | 'calligraphy'
   | 'gradient' | 'eyedropper' | 'measure'
   | 'hand' | 'zoom' | 'artboard'
-  | 'mesh' | 'envelope' | 'pathEraser' | 'width' | 'blend' | 'symmetry' | 'liquify';
+  | 'mesh' | 'envelope' | 'pathEraser' | 'width' | 'blend' | 'symmetry' | 'liquify' | 'pattern';
 
 /** Options shown in the control bar for the drawing/editing tools. */
 export interface ToolOptions {
@@ -149,6 +149,8 @@ export class Editor {
   paintTarget: 'fill' | 'stroke' = 'fill';
   /** Symmetry drawing (the Symmetry tool): mirror line or radial copies of everything drawn. */
   symmetry: import('./symmetry').Symmetry = { mode: 'off', center: null, angle: 0, count: 6, kaleido: false };
+  /** The pattern the Pattern handles edit (set by a fill / stroke pop-up's "Edit on canvas"). */
+  patternEdit: import('./tools/pattern-tool').PatternEditTarget | null = null;
   /** The gradient stop being edited: shared by the color selector's stop list and the gradient handles on the canvas. */
   gradStop = 0;
   options: ToolOptions = { ...TOOL_OPTION_DEFAULTS };

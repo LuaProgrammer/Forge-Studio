@@ -48,8 +48,16 @@ export function patternOrigin(align: number, b: { x: number; y: number; w: numbe
   return { x, y };
 }
 
+/** Where the tiles start (the first tile's top-left corner, `align` plus the offset) and how far they're turned
+ * (radians), in the object's own units: the pattern's frame is origin + rotate(angle) · (x, y). */
+export function patternPlacement(p: PatternPaint, b: { x: number; y: number; w: number; h: number }) {
+  const { cw, ch } = patternCell(p);
+  const o = patternOrigin(p.align, b, cw, ch);
+  return { x: o.x + (p.dx ?? 0), y: o.y + (p.dy ?? 0), angle: ((p.rotation ?? 0) * Math.PI) / 180 };
+}
+
 /** One cell's size (tile plus gaps) in document units. */
 export function patternCell(p: PatternPaint) {
-  const k = p.scale / 100, w = p.w * k, h = p.h * k;
+  const w = (p.w * p.scale) / 100, h = (p.h * (p.scaleY ?? p.scale)) / 100;
   return { tw: w, th: h, cw: w * (1 + p.spacingX / 100), ch: h * (1 + p.spacingY / 100) };
 }

@@ -64,6 +64,12 @@ export interface PatternPaint {
   /** Where the first tile starts inside the object's bounds: 0…8, row by row (0 top left, 4 center, 8 bottom right). */
   align: number;
   opacity?: number;
+  /** Height scale in percent, when it differs from `scale` (stretched tiles; the on-canvas pattern editor's corner). */
+  scaleY?: number;
+  /** The tiles moved from where `align` puts them, in the object's own units. */
+  dx?: number; dy?: number;
+  /** Tiles turned around the first tile's corner, in degrees. */
+  rotation?: number;
 }
 
 /** Image adjustments, all 0 by default (see core/renderer/imagefx.ts for the ranges). */

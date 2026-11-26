@@ -1,3 +1,4 @@
+import { PatternTool } from '../core/tools/pattern-tool';
 import { recolorDialog } from './recolor';
 import { iconBoxesDialog } from './iconboxes';
 import { customMenu, extApi, extensionsManager, installUserExtensions } from './userext';
@@ -201,7 +202,7 @@ export class App {
       new EraserTool(ed), new ScissorsTool(ed), new KnifeTool(ed),
       new ShapeBuilderTool(ed),
       new PaintBucketTool(ed), new TweakTool(ed), new SprayTool(ed), new CalligraphyTool(ed),
-      new GradientTool(ed), new EyedropperTool(ed), new MeasureTool(ed), new HandTool(ed), new ZoomTool(ed), new ArtboardTool(ed),
+      new GradientTool(ed), new PatternTool(ed), new EyedropperTool(ed), new MeasureTool(ed), new HandTool(ed), new ZoomTool(ed), new ArtboardTool(ed),
       new MeshTool(ed), new EnvelopeWarpTool(ed), new PathEraserTool(ed),
       new LiquifyTool(ed), new WidthTool(ed), new BlendTool(ed), new SymmetryTool(ed),
     ]) ed.register(t);

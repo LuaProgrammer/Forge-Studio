@@ -45,6 +45,7 @@ export const TOOL_META: Record<ToolId, ToolMeta> = {
   spray: { id: 'spray', name: 'Spray', icon: 'spray' },
   calligraphy: { id: 'calligraphy', name: 'Calligraphy', icon: 'calligraphy' },
   gradient: { id: 'gradient', name: 'Gradient', icon: 'gradientT' },
+  pattern: { id: 'pattern', name: 'Pattern (on canvas)', icon: 'pattern' },
   eyedropper: { id: 'eyedropper', name: 'Eyedropper', icon: 'eyedropper' },
   measure: { id: 'measure', name: 'Measure', icon: 'measure' },
   hand: { id: 'hand', name: 'Hand', icon: 'hand' },

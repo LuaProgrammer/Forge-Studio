@@ -18,6 +18,8 @@ export interface PaintHost {
   modes?: PaintMode[];
   /** Whether "none" is offered (default true). */
   allowNone?: boolean;
+  /** The object whose paint this is (the first one, for several): where on-canvas handles go. */
+  targetId?(): string | undefined;
   /** Local bounds a new gradient / pattern / image is laid into. */
   bounds?(): Box;
   /** Redraw when the paint changes elsewhere (undo, the canvas); returns an unsubscribe. */
@@ -45,6 +47,7 @@ export function editorPaintHost(ed: Editor, which: 'fill' | 'stroke'): PaintHost
     ed,
     get: () => getPaint(ed, which),
     bounds: () => box(styleTargets(ed)[0]),
+    targetId: () => styleTargets(ed)[0],
     set(p, final) {
       const ids = styleTargets(ed);
       if ((p.type === 'linear' || p.type === 'radial') && ids.length > 1) {
