@@ -17,6 +17,8 @@ export interface Prefs {
   customThemes: Theme[];
   /** How color boxes write colors (the format menu in the color selector). */
   colorFormat?: 'hsv' | 'hex' | 'rgb' | 'cmyk' | 'hsl';
+  /** The color picker's shape (picked with the format in the picker's format menu). */
+  colorPicker?: 'square' | 'triangle' | 'ring' | 'wheel' | 'sliders';
   /** Gradients saved with + in the color selector's gradient presets. */
   gradientPresets?: { name: string; stops: import('../core/model/types').GradientStop[] }[];
   /** Colors picked recently (color selector's Recent row), newest first. */

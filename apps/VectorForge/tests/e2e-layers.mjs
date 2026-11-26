@@ -157,7 +157,7 @@ await wait(150);
 check('Tag color opens the color selector', !!(await page.$('.cpop .cs-sv')));
 await shot('ly-5-tag');
 await W(() => { const i = document.querySelector('.cpop .cs-fields .nb-in, .cpop .cs-hex'); i.focus(); });
-await W(() => { const sel = document.querySelector('.cpop .cs-fmt select'); sel.value = 'hex'; sel.dispatchEvent(new Event('change', { bubbles: true })); });
+await W(() => { const sel = document.querySelector('.cpop .cs-fmt select'); sel.value = 'square:hex'; sel.dispatchEvent(new Event('change', { bubbles: true })); });
 await wait(100);
 await click('.cpop .cs-hex'); await page.keyboard.type('12ab34'); await page.keyboard.press('Enter');
 await wait(150);

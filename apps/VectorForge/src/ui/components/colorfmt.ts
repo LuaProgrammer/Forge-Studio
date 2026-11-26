@@ -3,12 +3,24 @@
 import { hexToRgb, parseColor, rgbToHex } from '../../core/renderer/paint';
 import { cmykToRgb, hslToRgb, hsbToRgb, rgbToCmyk, rgbToHsb, rgbToHsl } from '../colormath';
 import { PREFS, setPrefs } from '../prefs';
+import type { PickerShape } from './colorselector/shapes';
 
 export type ColorFormat = 'hsv' | 'hex' | 'rgb' | 'cmyk' | 'hsl';
 export const COLOR_FORMATS: [ColorFormat, string][] = [['hsv', 'HSV'], ['hex', 'HEX'], ['rgb', 'RGB'], ['cmyk', 'CMYK'], ['hsl', 'HSL']];
 export const colorFormat = (): ColorFormat => PREFS.colorFormat ?? 'hsv';
 const fmtListeners = new Set<() => void>();
 export function setColorFormat(f: ColorFormat) { setPrefs({ colorFormat: f }); fmtListeners.forEach((fn) => fn()); }
+/** The picker's shape (square, triangle, ring, wheel, sliders); picked together with the format in the picker's menu. */
+export const pickerShape = (): PickerShape => PREFS.colorPicker ?? 'square';
+export function setPicker(shape: PickerShape, f: ColorFormat) { setPrefs({ colorPicker: shape }); setColorFormat(f); }
+/** The picker menu: groups are shapes, entries the format its boxes show (value `shape:format`). */
+export const PICKER_MENU: { shape: PickerShape; label: string; formats: ColorFormat[] }[] = [
+  { shape: 'square', label: 'Square', formats: ['hsv', 'hsl', 'hex', 'rgb', 'cmyk'] },
+  { shape: 'triangle', label: 'Triangle', formats: ['hsv', 'hex', 'rgb'] },
+  { shape: 'ring', label: 'Ring', formats: ['hsv', 'hsl', 'hex', 'rgb'] },
+  { shape: 'wheel', label: 'Wheel', formats: ['hsv', 'hsl', 'hex', 'rgb'] },
+  { shape: 'sliders', label: 'Sliders', formats: ['hsv', 'hsl', 'rgb', 'cmyk'] },
+];
 /** Redraw when the format changes anywhere (every color box follows one setting). */
 export function onColorFormat(fn: () => void) { fmtListeners.add(fn); return () => fmtListeners.delete(fn); }
 
