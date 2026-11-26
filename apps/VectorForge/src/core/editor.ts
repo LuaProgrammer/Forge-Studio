@@ -126,6 +126,10 @@ export class Editor {
   readonly tools = new Map<ToolId, Tool>();
   tool!: Tool;
   hoverId: string | null = null;
+  /** Objects the canvas leaves out for now (the Shape Builder draws them as its pieces). */
+  sceneSkip: Set<string> | null = null;
+  /** How strong the rest of the canvas shows (the Shape Builder fades it), 0…1. */
+  sceneOpacity = 1;
   overlay: Overlay = { lines: [], distances: [], marquee: null };
   /** What the Export window will write, shown as dashed boxes on the canvas while it is open. */
   exportArea: Rect[] | null = null;

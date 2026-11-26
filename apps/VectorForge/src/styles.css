@@ -2027,3 +2027,5 @@ body.theme-light .ce-bi { color: #a16207; } body.theme-light .ce-br { color: #37
 .xf-chip.active { outline: 2px solid var(--accent); outline-offset: 1px; }
 .xf-swatches button.xf-chip:not([tabindex="-1"]) { cursor: pointer; }
 .xf-buttons .btn { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.controlbar .cb-btn { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.controlbar .cb-btn[disabled] { opacity: .45; pointer-events: none; }

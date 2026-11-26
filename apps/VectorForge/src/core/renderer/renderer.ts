@@ -27,6 +27,8 @@ export interface DrawOptions {
   /** Ignore `visible: false` for these ids. */
   hidden?: Set<string>;
   outlineMode?: boolean;
+  /** Leave these out (and what's inside them). */
+  skip?: Set<string>;
   /**
    * Viewport culling (VectorCraft's renderer culls by bounds): world-space rectangle of what can be seen. Objects whose
    * painted bounds miss it aren't drawn. Only valid where objects draw at their own place in the world, so clones,
@@ -88,6 +90,7 @@ export class Renderer {
     const n = this.store.get(id);
     if (!n) return;
     if (!n.visible && !opts.hidden?.has(id)) return;
+    if (opts.skip?.has(id)) return;
     const inc = included || !opts.only || opts.only.has(id);
     if (opts.only && !inc && !this.containsAny(id, opts.only)) return;
     const st = n.style;

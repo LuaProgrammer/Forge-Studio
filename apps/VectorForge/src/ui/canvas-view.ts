@@ -166,7 +166,7 @@ export class CanvasView {
     const sc = this.scene, sctx = sc.getContext('2d', { alpha: false })!;
     const desk = PREFS.desk ?? { mode: 'theme', color: '#3c3c3c' };
     const { nodes: _n, guides: _g, assets: _a, snapshots: _s, filePath: _f, name: _nm, ...meta } = d as unknown as Record<string, unknown>;
-    const sig = JSON.stringify([vp.zoom, k, W, H, this.rot, desk, this.colors, ed.outlineMode, ed.showPixelGrid, this.sceneEpoch, ed.sceneEpoch, s.untracked, meta]);
+    const sig = JSON.stringify([vp.zoom, k, W, H, this.rot, desk, this.colors, ed.outlineMode, ed.showPixelGrid, this.sceneEpoch, ed.sceneEpoch, s.untracked, meta, ed.sceneSkip ? [...ed.sceneSkip].join() : '', ed.sceneOpacity]);
     const last = this.sceneKey;
     const same = !!last && last.sig === sig && last.ver === s.version && last.doc === d;
     const dx = last ? Math.round((vp.panX - last.panX) * k) : 0, dy = last ? Math.round((vp.panY - last.panY) * k) : 0;
@@ -261,9 +261,19 @@ export class CanvasView {
       const cull = { x: vis.x - grow, y: vis.y - grow, w: vis.w + grow * 2, h: vis.h + grow * 2 };
       // Zoomed out over the whole page, nearly everything shows and checking each object costs more than it saves.
       const whole = !clip && cull.x <= 0 && cull.y <= 0 && cull.x + cull.w >= d.width && cull.y + cull.h >= d.height;
-      ed.renderer.draw(ctx, base, d.root, { outlineMode: ed.outlineMode, cull: whole ? undefined : cull });
+      ed.renderer.draw(ctx, base, d.root, { outlineMode: ed.outlineMode, cull: whole ? undefined : cull, skip: ed.sceneSkip ?? undefined });
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.globalAlpha = 1; ctx.filter = 'none'; ctx.globalCompositeOperation = 'source-over';
+      // The Shape Builder fades the rest of the canvas (Inkscape): the page laid over it again, see-through.
+      if (ed.sceneOpacity < 1) {
+        ctx.save();
+        ctx.globalAlpha = 1 - ed.sceneOpacity;
+        ctx.fillStyle = desk.mode === 'checker' ? this.deskChecker() : '#ffffff';
+        ctx.fillRect(a0.x, a0.y, aw, ah);
+        for (const ab of d.artboards ?? []) ctx.fillRect(a0.x + ab.x * vp.zoom * k, a0.y + ab.y * vp.zoom * k, ab.w * vp.zoom * k, ab.h * vp.zoom * k);
+        paintPageBackdrop(ctx, d, a0.x, a0.y, aw, ah);
+        ctx.restore();
+      }
 
       // Page border + pixel grid
       ctx.strokeStyle = desk.mode === 'checker' ? 'rgba(235,235,235,.9)' : 'rgba(0,0,0,.35)';

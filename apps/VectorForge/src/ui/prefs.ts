@@ -59,6 +59,8 @@ export interface Prefs {
   workspace?: WorkspacePrefs;
   /** Snapping options (the magnet on the control bar). */
   snap?: Partial<SnapSettings>;
+  /** Shape Builder options (its control bar). */
+  builder?: Partial<import('../core/tools/shape-builder').BuilderOptions>;
   /** Contextual task bar: pinned items in order, rows, and where it was dragged to. */
   taskbar?: TaskbarPrefs;
   /** My presets in the New Document dialog (sizes in px, shown in their unit). */

@@ -24,6 +24,7 @@ import { gradientStopAction, type EyedropperTool, type GradStopAction, type Meas
 import { clearMeasures, setMeasureGuides } from '../core/measures';
 import type { WidthTool } from '../core/tools/width-tool';
 import type { BlendTool } from '../core/tools/blend-tool';
+import { BUILDER_DEFAULTS, type BuilderOptions, type ShapeBuilderTool } from '../core/tools/shape-builder';
 import type { SymmetryTool } from '../core/tools/symmetry-tool';
 import type { SymmetryMode } from '../core/symmetry';
 import { WIDTH_PRESETS } from '../core/geometry/width';
@@ -79,6 +80,8 @@ export class ControlBar extends Panel {
   constructor(ed: Editor) {
     super(ed, 'controlbar');
     ed.hooks.toolOptionsChanged = () => this.schedule();
+    const sb = ed.tools.get('builder') as ShapeBuilderTool | undefined;
+    if (sb) { Object.assign(sb.opts, PREFS.builder ?? {}); sb.onChange = () => this.schedule(); }
     document.addEventListener('pointerdown', (e) => { if (this.pop && !this.pop.contains(e.target as Node) && !(e.target as HTMLElement).closest('.cb-pop-btn')) this.closePop(); }, true);
     this.rebuild();
   }
@@ -466,6 +469,39 @@ export class ControlBar extends Panel {
           this.select('Profile', Object.entries(WIDTH_PRESETS).map(([k, v]) => [k, v.label] as [string, string]), () => '', (v) => wt.applyPreset(v), false, 150),
           h('span', { class: 'cb-hint' }, 'Drag on a stroke to add a width point · drag its handles · Alt: slide · Delete: remove'),
         ]);
+      }
+      case 'builder': {
+        // Inkscape's Shape Builder bar (mode, ✓ / ✗) with VectorCraft's options.
+        const bt = this.ed.tools.get('builder') as ShapeBuilderTool | undefined;
+        if (!bt) return [];
+        const o = bt.opts;
+        const save = () => setPrefs({ builder: { ...o } });
+        const set = <K extends keyof BuilderOptions>(k: K, v: BuilderOptions[K], rebuild = false) => {
+          o[k] = v; save();
+          if (k === 'canvasOpacity' && bt.active) this.ed.sceneOpacity = (v as number) / 100;
+          if (rebuild && bt.active && !bt.rebuild()) this.ed.status('Shape Builder: this applies to the next build (apply or cancel this one first)');
+          this.ed.requestRender(); this.schedule();
+        };
+        const els: (HTMLElement | null)[] = [
+          h('div', { class: 'seg cb-seg', title: 'What a drag does (Alt does the other)' },
+            this.act('union', 'Merge: drag across pieces to join them (Alt: remove)', () => set('mode', 'add'), { on: o.mode === 'add' }),
+            this.act('trash', 'Remove: drag across pieces to delete them (Alt: merge)', () => set('mode', 'remove'), { on: o.mode === 'remove' })),
+          this.act('undo', 'Step back in this build (Ctrl+Z)', () => bt.undo(), { disabled: !bt.active }),
+          this.act('redo', 'Step forward again (Ctrl+Shift+Z)', () => bt.redo(), { disabled: !bt.active }),
+          h('button', { class: 'btn small primary cb-btn', title: 'Make the shapes (Enter, or switch to another tool)', disabled: !bt.active, onclick: () => bt.apply() }, svgIcon(ICONS.check, 12), 'Apply'),
+          h('button', { class: 'btn small cb-btn', title: 'Throw this build away (Esc)', disabled: !bt.active, onclick: () => bt.cancel() }, svgIcon(ICONS.close, 12), 'Cancel'),
+          h('span', { class: 'cb-sep' }),
+          this.num('Canvas', () => o.canvasOpacity, (v) => set('canvasOpacity', Math.max(0, Math.min(100, Math.round(v)))), { min: 0, max: 100, suffix: '%', title: 'How strong the rest of the canvas shows while building', width: 92, reset: BUILDER_DEFAULTS.canvasOpacity }),
+          this.num('Gaps', () => o.gap, (v, f) => { if (f) set('gap', Math.max(0, Math.min(200, v)), true); }, { min: 0, max: 200, suffix: 'px', title: 'Close gaps up to this size, so the areas the shapes almost enclose become pieces (0: only closed areas)', width: 86, reset: 0 }),
+          this.select('Fill', [['artwork', 'From artwork'], ['swatches', 'Current fill']], () => o.fillFrom, (v) => set('fillFrom', v), false, 132),
+          o.fillFrom === 'swatches' ? this.check('Chips', () => o.cursorSwatches, (v) => set('cursorSwatches', v), 'Show the current fill and its neighbours by the pointer (← / → pick another swatch)') : null,
+          this.check('Straight line', () => o.straight, (v) => set('straight', v), 'A drag touches what the straight line from its start crosses'),
+          this.check('Outlines', () => o.outlines, (v) => set('outlines', v, true), 'Lines (strokes without a fill) and text take part as outlines'),
+          this.check('Keep originals', () => o.keepOriginals, (v) => set('keepOriginals', v), 'Leave the selected objects as they are; the built shapes go on top'),
+          this.check('Group', () => o.group, (v) => set('group', v), 'Put the built shapes into one group'),
+          h('span', { class: 'cb-hint' }, bt.active ? 'Alt removes · Shift+drag: box · Del: piece' : 'Select overlapping objects first'),
+        ];
+        return wrap(els.filter((x): x is HTMLElement => !!x));
       }
       case 'blend': {
         const bt = this.ed.tools.get('blend') as BlendTool | undefined;
