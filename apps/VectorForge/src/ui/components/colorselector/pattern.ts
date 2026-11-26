@@ -1,39 +1,15 @@
-// Pattern mode of the color selector: a live preview of the object, the source (a preset, or objects picked off the
-// canvas — kept as a copy, so deleting them later changes nothing), preset colors, tile type, scale, spacing and
+// Pattern mode of the color selector: a live preview of the object, the source (a preset, or a Custom Pattern made
+// from objects — kept as a copy, so deleting them later changes nothing), preset colors, tile type, scale, spacing and
 // where the tiles start.
-import type { Editor } from '../../../core/editor';
 import type { Paint, PatternPaint } from '../../../core/model/types';
 import { onPaintReady, paintPreview, paintStyle } from '../../../core/renderer/paint';
-import { PATTERN_PRESETS, presetPattern, svgPattern } from '../../../core/paint/patterns';
-import { h, svgIcon, toast } from '../../dom';
+import { PATTERN_PRESETS, presetPattern } from '../../../core/paint/patterns';
+import { h, svgIcon } from '../../dom';
+import { openCustomPattern } from '../custompattern';
 import { ICONS, type IconName } from '../../icons';
 import { ColorInput } from '../colorinput';
 import { NumberBox } from '../numbox';
 import type { Box, PaintHost } from '../painthost';
-
-/** Let the person click an object on the canvas (the selection stays as it is). Esc cancels. */
-export function pickOnCanvas(ed: Editor, done: (id: string) => void) {
-  const canvas = document.querySelector<HTMLCanvasElement>('canvas.vf-canvas');
-  if (!canvas) return;
-  document.body.classList.add('vf-picking');
-  const stop = () => { document.body.classList.remove('vf-picking'); window.removeEventListener('pointerdown', down, true); window.removeEventListener('keydown', key, true); };
-  const down = (e: PointerEvent) => {
-    if (e.target !== canvas) { if (!(e.target as HTMLElement).closest('.cpop')) stop(); return; }
-    e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
-    const r = canvas.getBoundingClientRect();
-    const w = ed.viewport.toWorld({ x: e.clientX - r.left, y: e.clientY - r.top });
-    let id = ed.hit(w);
-    stop();
-    if (!id) { toast('Nothing there — click an object or a group'); return; }
-    const s = ed.store;
-    for (let p = s.get(id)?.parent; p && s.get(p)?.type !== 'layer'; p = s.get(p)?.parent) id = p;
-    done(id);
-  };
-  const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); stop(); } };
-  window.addEventListener('pointerdown', down, true);
-  window.addEventListener('keydown', key, true);
-  toast('Click an object or a group on the canvas to use it as the pattern (Esc cancels)');
-}
 
 const TILES: [PatternPaint['tile'], IconName, string][] = [['grid', 'tileGrid', 'Grid'], ['brick', 'tileBrick', 'Brick: every other row shifted'], ['column', 'tileColumn', 'Columns: every other column shifted']];
 
@@ -55,13 +31,12 @@ export class PatternBody {
     this.host = host;
     this.prev = h('canvas', { class: 'cp-prev', width: 440, height: 240 });
     this.name = h('span', { class: 'cp-name' });
-    // The first selected object (or group) becomes the pattern's tile (a copy is kept).
-    const pick = h('button', { class: 'btn small cp-selpat', title: 'Use the first selected object or group as the pattern (a copy is kept)' }, 'Selection to Pattern');
+    // Custom Pattern: a window that builds the tile from objects dragged in or picked from the canvas or a library
+    // (copies). The selection itself is never used, so the object being painted can't become its own pattern.
+    const pick = h('button', { class: 'btn small cp-custom', title: 'Make a pattern from objects: drag them in, or pick them from the canvas or a library' }, svgIcon(ICONS.pattern, 13), 'Custom Pattern…');
     pick.onclick = () => {
       const ed = host.ed; if (!ed) return;
-      const id = ed.store.selection[0];
-      if (!id) { toast('Select an object or group first'); return; }
-      void this.fromObject(ed, id);
+      openCustomPattern({ ed, base: () => this.p() ?? undefined, apply: (p) => { host.set(p, true); if (this.alive) this.sync(); } });
     };
     pick.hidden = !host.ed;
     this.presetBtns = PATTERN_PRESETS.map((pr) => {
@@ -103,20 +78,12 @@ export class PatternBody {
     this.offReady = onPaintReady(() => this.drawPreview());
     this.sync();
   }
-  destroy() { this.offReady(); this.fg.destroy(); this.bg.destroy(); }
+  private alive = true;
+  destroy() { this.alive = false; this.offReady(); this.fg.destroy(); this.bg.destroy(); }
 
   private p(): PatternPaint | null { const p = this.host.get(); return p.type === 'pattern' ? p : null; }
   private set(p: Paint, f: boolean) { this.host.set(p, f); this.sync(); }
   private patch(x: Partial<PatternPaint>, f: boolean) { const p = this.p(); if (p) this.set({ ...p, ...x }, f); }
-  private async fromObject(ed: Editor, id: string) {
-    const { exportSVG } = await import('../../../io/svg-export');
-    const svg = exportSVG(ed.store, { ids: [id], inkscape: false });
-    const p = svgPattern(svg, ed.store.get(id)?.name ?? 'Pattern', this.p() ?? undefined);
-    if (!p) { toast('That object has no size to make a pattern from'); return; }
-    this.set(p, true);
-    toast(`“${p.name}” is now the pattern (a copy: the original can be changed or deleted)`);
-  }
-
   private bounds(): Box { return this.host.bounds?.() ?? { x: 0, y: 0, w: 200, h: 110 }; }
   /** The object's bounds filled with the pattern, as it will look. */
   private drawPreview() {

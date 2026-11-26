@@ -212,7 +212,14 @@ body.panel-dragging .qstrip[hidden], body.panel-dragging .bar-wrap.strip[hidden]
 .float-panel, .pop-panel { position: absolute; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line-2); box-shadow: 0 10px 28px var(--shadow); min-height: 0; }
 .float-panel .fp-head { cursor: move; }
 .float-panel.collapsed .dock-body { display: none; }
-.pop-panel { width: 262px; max-height: 70vh; }
+.pop-panel { width: 262px; max-height: 70vh; overflow: hidden; }
+/* Every panel keeps its UI in its own space: sticky section headers and the like stay inside their own panel. */
+.dock-group, .pop-panel, .float-panel, .qs-grp { isolation: isolate; }
+/* A panel asked for while it is already open blinks instead of opening again. */
+@keyframes vf-blink { 0%, 50%, 100% { box-shadow: inset 0 0 0 0 transparent; } 25%, 75% { box-shadow: inset 0 0 0 2px var(--accent), 0 0 0 2px var(--accent-soft); } }
+.vf-blink { animation: vf-blink .7s ease-in-out; }
+.float-panel.vf-blink, .pop-panel.vf-blink { animation-name: vf-blink-float; }
+@keyframes vf-blink-float { 0%, 50%, 100% { outline: 2px solid transparent; } 25%, 75% { outline: 2px solid var(--accent); } }
 .pop-panel .dock-body { max-height: calc(70vh - 26px); }
 /* Window edges (no grip): every floating panel and window resizes from any edge or corner, like a Windows window. */
 .fp-edge { position: absolute; z-index: 5; }
@@ -1692,3 +1699,19 @@ body.panel-dragging .dock.empty .dock-col { width: 26px; }
 .snaps-panel .snap-btns { grid-column: 1 / -1; flex-wrap: wrap; }
 .snaps-panel > .row { flex-wrap: wrap; gap: 6px; }
 .snaps-panel .btn, .fd-panel .btn, .ss-panel .btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; white-space: nowrap; }
+
+/* Custom Pattern window: a drop zone of source chips, layout, preview. */
+.cpat { display: flex; flex-direction: column; gap: 8px; padding: 10px; min-width: 340px; }
+.cpat-zone { min-height: 92px; max-height: 220px; overflow-y: auto; border: 1px dashed var(--line-2); border-radius: calc(var(--r) + 2px); background: var(--win); padding: 6px; transition: border-color .1s, background .1s; }
+.cpat-zone.drop { border-color: var(--accent); background: var(--accent-soft); }
+body.lib-dragging .cpat-zone { border-color: var(--accent); }
+.cpat-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.cpat-empty { flex: 1; min-height: 78px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: var(--muted); text-align: center; font-size: 12px; padding: 0 12px; }
+.cpat-chip { display: flex; align-items: center; gap: 6px; max-width: 100%; padding: 3px 3px 3px 4px; background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--r); }
+.cpat-thumb { width: 28px; height: 28px; flex: none; border-radius: var(--r); background: var(--win) center / contain no-repeat; box-shadow: inset 0 0 0 1px var(--line); }
+.cpat-name { max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cpat-prev-wrap { display: flex; flex-direction: column; gap: 4px; }
+.cpat-preview { height: 120px; border: 1px solid var(--line); border-radius: var(--r); background-color: var(--win); }
+.cpat-preview.empty { background: repeating-conic-gradient(var(--win) 0 25%, var(--panel) 0 50%) 0 0 / 12px 12px; }
+.cpat .row .btn { display: inline-flex; align-items: center; gap: 5px; }
+.cpat .row .btn svg { flex: none; }

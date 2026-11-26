@@ -293,8 +293,10 @@ swapped for another kind without rewriting the panel around it:
     pop-up edits an object's gradient, its **handles show on the canvas** (line, end points and the stops as squares
     beside it); the selected stop is shared between the canvas and the list.
   * **Pattern**: a preview of the object, 12 **presets** (in two colors you can change, background optional), or
-    **Selection to Pattern** (the first selected object or group becomes the tile: a copy is kept, so changing or
-    deleting the original changes nothing). Tile type (grid, brick rows, shifted columns), scale, spacing X / Y and
+    **Custom Pattern…**, a window that builds the tile from objects: drag them in from the canvas or the Libraries
+    panel, or pick them (**Pick on Canvas**, **From Library**); lay them out in a row or a column with a gap, preview,
+    then **Apply Pattern**. Copies are kept, so changing or deleting the originals changes nothing, and the selection
+    is never used (the object being filled can't become its own pattern). Tile type (grid, brick rows, shifted columns), scale, spacing X / Y and
     where the tiles start (3 × 3 alignment).
   * **Image**: **Browse**, **drag & drop** onto the pop-up, or **paste** (Ctrl+V or the paste button). **Fill / Fit /
     Crop / Tile** (Tile has a size), **crop right in the pop-up** with Photoshop-style handles (8 handles, drag inside

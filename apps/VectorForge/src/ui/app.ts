@@ -89,6 +89,7 @@ import { noteCopied, setLiveStore } from './components/props';
 import { placeNodes } from '../core/placement';
 import { goTo } from './goto';
 import { LibraryPanel, overLibrary } from './panels/library';
+import { hoverObjectZone, objectZoneAt } from './objdrop';
 import { initTooltips } from './tooltip';
 import { installAppShell } from './appshell';
 import { UNITS } from '../core/units';
@@ -256,8 +257,14 @@ export class App {
     const ed = this.editor, s = this.store;
     ed.hooks.askSize = (title, done) => sizeDialog(title, done);
     // Objects dragged from the canvas onto the Libraries panel are saved there (the move itself is undone).
-    ed.hooks.panelDrop = (x, y) => { if (!overLibrary(x, y)) return false; void this.library.addSelection(); return true; };
+    // …and onto any other object drop zone (the Custom Pattern window) they are handed over as a copy.
+    ed.hooks.panelDrop = (x, y) => {
+      const zone = objectZoneAt(x, y);
+      if (zone?.zone.objects) { zone.zone.objects(cmd.topLevelSelection(s)); zone.el.classList.remove('drop'); return true; }
+      if (!overLibrary(x, y)) return false; void this.library.addSelection(); return true;
+    };
     ed.hooks.panelDragOver = (x, y) => {
+      hoverObjectZone(x, y, 'objects');
       const over = x >= 0 ? overLibrary(x, y) : null;
       document.querySelectorAll('.lib-panel.drop').forEach((e) => e !== over && e.classList.remove('drop'));
       over?.classList.add('drop');

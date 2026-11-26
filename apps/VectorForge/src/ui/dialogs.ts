@@ -42,15 +42,21 @@ document.addEventListener('focusin', (e) => { for (const p of PREVIEWS) if (p.pa
 /** Where windows open as panels (set by the app once its panels exist). */
 export const windowHost: { host: PanelHost | null } = { host: null };
 let winN = 0;
+/** Open windows by name (the title before “ — ”), so each opens only once. */
+const OPEN_WINDOWS = new Map<string, { id: string; close: () => void }>();
 
 /**
  * A window. Every window is a panel: it opens floating, sized to what it holds, with the panel header (title, menu,
  * ×), and docks, groups and folds like any panel. It never closes by clicking elsewhere; × (or Esc while it has the
  * focus) closes it, and `onClose` runs once. Returns `close`.
  */
-export function modal(title: string, body: HTMLElement, opts: { wide?: boolean; onClose?: () => void; resizable?: boolean; icon?: IconName; preview?: { pause: () => void; resume: () => void } } = {}) {
+export function modal(title: string, body: HTMLElement, opts: { wide?: boolean; onClose?: () => void; resizable?: boolean; icon?: IconName; preview?: { pause: () => void; resume: () => void }; /** Allow several of this window at once. */ multi?: boolean } = {}) {
   const host = windowHost.host;
   if (!host) return floatingWindow(title, body, opts);
+  // A window opens once: asking for it again (same name) makes the open one blink and come forward.
+  const name = title.split(' — ')[0].trim();
+  const open = opts.multi ? undefined : OPEN_WINDOWS.get(name);
+  if (open && host.isWindow(open.id)) { const shown = host.isShown(open.id); host.open(open.id); if (!shown) host.blink(open.id); return open.close; }
   const id = `win:${++winN}`;
   // Measure it as a window would be (its own widths), then open the panel at that size.
   const probe = h('div', { class: `modal-probe${opts.wide ? ' wide' : ''}` }, body);
@@ -65,12 +71,21 @@ export function modal(title: string, body: HTMLElement, opts: { wide?: boolean; 
   const pv: Preview | null = opts.preview ? { el, ...opts.preview, paused: false } : null;
   if (pv) PREVIEWS.add(pv);
   const esc = (e: KeyboardEvent) => { if (e.key === 'Escape' && el.contains(document.activeElement)) { e.stopPropagation(); close(); } };
-  const finish = () => { if (closed) return; closed = true; if (pv) PREVIEWS.delete(pv); window.removeEventListener('keydown', esc, true); opts.onClose?.(); };
+  const finish = () => { if (closed) return; closed = true; if (OPEN_WINDOWS.get(name)?.id === id) OPEN_WINDOWS.delete(name); if (pv) PREVIEWS.delete(pv); window.removeEventListener('keydown', esc, true); opts.onClose?.(); };
   const close = () => { if (closed) return; host.removeWindow(id); finish(); };
+  if (!opts.multi) OPEN_WINDOWS.set(name, { id, close });
   // Its size is remembered by its name (the title before “ — ”: “Icon Boxes (Roblox) — 3 objects” is one window).
-  host.addWindow({ id, title, icon: opts.icon ?? 'menu', el, key: title.split(' — ')[0].trim() }, finish, { w, h: hh });
+  host.addWindow({ id, title, icon: opts.icon ?? 'menu', el, key: name }, finish, { w, h: hh });
   window.addEventListener('keydown', esc, true);
   return close;
+}
+
+/** If the window of this name is open, bring it forward and blink it (true); else false. */
+export function focusWindow(title: string) {
+  const host = windowHost.host, open = OPEN_WINDOWS.get(title.split(' — ')[0].trim());
+  if (!host || !open || !host.isWindow(open.id)) return false;
+  const shown = host.isShown(open.id); host.open(open.id); if (!shown) host.blink(open.id);
+  return true;
 }
 
 /** Before the panels exist (start-up): a plain floating window, no backdrop. */

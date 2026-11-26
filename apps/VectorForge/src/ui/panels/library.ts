@@ -14,6 +14,7 @@ import { searchField } from '../fields';
 import { ICONS } from '../icons';
 import { PREFS, setPrefs } from '../prefs';
 import { paintPreview } from '../../core/renderer/paint';
+import { hoverObjectZone, objectZoneAt } from '../objdrop';
 
 export class LibraryPanel {
   readonly el: HTMLDivElement;
@@ -171,12 +172,17 @@ export class LibraryPanel {
           document.body.append(ghost); document.body.classList.add('lib-dragging');
         }
         ghost.style.left = `${ev.clientX}px`; ghost.style.top = `${ev.clientY}px`;
+        hoverObjectZone(ev.clientX, ev.clientY, 'libItem');
       };
       const up = (ev: PointerEvent) => {
         window.removeEventListener('pointermove', mv, true); window.removeEventListener('pointerup', up, true);
         if (!ghost) return;
         ghost.remove(); document.body.classList.remove('lib-dragging');
         el.addEventListener('click', (c) => { c.stopImmediatePropagation(); }, { capture: true, once: true });
+        hoverObjectZone(-1, -1, 'libItem');
+        // Onto a drop zone (the Custom Pattern window): it takes the item.
+        const zone = objectZoneAt(ev.clientX, ev.clientY);
+        if (zone?.zone.libItem) { zone.zone.libItem(it); return; }
         const c = document.querySelector<HTMLCanvasElement>('canvas.vf-canvas');
         const r = c?.getBoundingClientRect();
         if (!c || !r || ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom || !document.elementFromPoint(ev.clientX, ev.clientY)?.closest('canvas.vf-canvas')) return;

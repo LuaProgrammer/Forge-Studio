@@ -155,12 +155,21 @@ export class PanelHost {
   }
 
   // ───────────── commands ─────────────
-  /** Bring a panel forward wherever it lives; a closed panel opens floating. */
+  /**
+   * Bring a panel forward wherever it lives; a closed panel opens floating. A panel is only ever open once: asking
+   * for one that is already showing makes it blink instead.
+   */
   open(id: string) {
     if (!this.panels.has(id)) return;
     const L = this.layout;
+    const wasShown = this.isShown(id);
     const g = this.allGroups().find((x) => x.tabs.includes(id));
-    if (g) { g.active = id; g.collapsed = false; }
+    if (g) {
+      g.active = id; g.collapsed = false;
+      // In a column folded to icons: pop it out beside its icon.
+      const c = (['left', 'right'] as const).flatMap((sd) => this.cols(sd)).find((x) => x.groups.includes(g));
+      if (c?.collapsed && !(L.colOpen ?? []).includes(id)) L.colOpen = [...(L.colOpen ?? []), id];
+    }
     else if (L.strip.includes(id)) { if (!L.open.includes(id)) L.open.push(id); }
     else {
       const f = L.floats.find((x) => x.tabs.includes(id));
@@ -168,6 +177,23 @@ export class PanelHost {
       else this.floatAt(id, window.innerWidth - L.right.width - 330 - L.floats.length * 24, 110 + L.floats.length * 24);
     }
     this.commit();
+    if (wasShown) this.blink(id);
+  }
+  /** Is the panel's content on screen right now? */
+  isShown(id: string) { const el = this.panels.get(id)?.el; return !!el?.isConnected && el.getClientRects().length > 0; }
+  /** Flash a panel's frame (and its icon) to show where it already is. */
+  blink(id: string) {
+    const el = this.panels.get(id)?.el;
+    const frame = el?.closest<HTMLElement>('.dock-group, .pop-panel, .float-panel, .qs-grp');
+    const icons = [...document.querySelectorAll<HTMLElement>(`.qs-btn[data-panel="${CSS.escape(id)}"]`)];
+    for (const t of [frame, ...icons]) {
+      if (!t) continue;
+      t.classList.remove('vf-blink');
+      void t.offsetWidth; // restart the animation
+      t.classList.add('vf-blink');
+      t.addEventListener('animationend', () => t.classList.remove('vf-blink'), { once: true });
+    }
+    if (frame?.classList.contains('float-panel')) frame.parentElement?.append(frame);
   }
   toggle(id: string) { if (this.isOpen(id)) this.close(id); else this.open(id); }
   /** Close: a pop-out folds back into its icon; any other panel goes away (Window menu brings it back). */
@@ -370,6 +396,8 @@ export class PanelHost {
     return b;
   }
   private onLayoutListeners: (() => void)[] = [];
+  private popWatch: ResizeObserver | null | undefined;
+  private popQueued = false;
 
   newWorkspaceDialog() {
     const inp = h('input', { type: 'text', value: `${this.current} copy` });
@@ -442,6 +470,10 @@ export class PanelHost {
       return box;
     });
     this.layer.replaceChildren(...pops, ...floats);
+    // A pop-out whose content grows or shrinks (a section opened or folded) makes room for the others again.
+    this.popWatch ??= typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => { if (!this.popQueued) { this.popQueued = true; requestAnimationFrame(() => { this.popQueued = false; this.placeFlyouts(); }); } }) : null;
+    this.popWatch?.disconnect();
+    for (const p of pops) { const c = this.panels.get(p.dataset.panel ?? '')?.el; if (c) this.popWatch?.observe(c); }
     requestAnimationFrame(() => this.placeFlyouts());
     for (const fn of this.onLayoutListeners) fn();
   }
@@ -542,23 +574,58 @@ export class PanelHost {
     return { kind: 'strip', g: gs.length, before: null, newGroup: true };
   }
 
-  /** Pop-outs sit just left of the strip, each level with its icon (pushed down when they would overlap). */
+  /**
+   * Pop-outs sit beside the strip (or a column folded to icons), each level with its icon. Pop-outs of one host never
+   * overlap: they stack downward, and when they don't all fit the tallest ones are made shorter (their content
+   * scrolls) so each keeps its own space.
+   */
   private placeFlyouts() {
-    const floors = new Map<HTMLElement, number>();
+    const GAP = 4;
+    const byHost = new Map<HTMLElement, { w: HTMLElement; icon: HTMLElement | null }[]>();
     this.layer.querySelectorAll<HTMLElement>('.pop-panel').forEach((w) => {
       // Beside its icon: on the strip, or in a dock column folded to icons.
-      const icon = this.strip.querySelector<HTMLElement>(`.qs-btn[data-panel="${w.dataset.panel}"]`) ?? document.querySelector<HTMLElement>(`.dock-col.iconic .qs-btn[data-panel="${w.dataset.panel}"]`);
+      const sel = `.qs-btn[data-panel="${CSS.escape(w.dataset.panel ?? '')}"]`;
+      const icon = this.strip.querySelector<HTMLElement>(sel) ?? document.querySelector<HTMLElement>(`.dock-col.iconic ${sel}`);
       const host = (icon?.closest('.dock-col') as HTMLElement | null) ?? this.strip;
+      if (!byHost.has(host)) byHost.set(host, []);
+      byHost.get(host)!.push({ w, icon });
+    });
+    for (const [host, list] of byHost) {
       const sr = host.getBoundingClientRect();
       const onRight = host === this.strip ? this.stripOnRight() : sr.left + sr.width / 2 > window.innerWidth / 2;
-      const floor = floors.get(host) ?? 0;
-      const top = Math.max(floor, icon ? icon.getBoundingClientRect().top : sr.top);
-      if (onRight) { w.style.left = ''; w.style.right = `${window.innerWidth - sr.left + 2}px`; }
-      else { w.style.right = ''; w.style.left = `${sr.right + 2}px`; }
-      const maxTop = Math.max(sr.top, window.innerHeight - 40 - w.offsetHeight);
-      w.style.top = `${Math.min(top, maxTop)}px`;
-      floors.set(host, Math.min(top, maxTop) + w.offsetHeight + 4);
-    });
+      const want = list.map(({ icon }) => (icon ? icon.getBoundingClientRect().top : sr.top));
+      const order = list.map((_, i) => i).sort((a, b) => want[a] - want[b]);
+      const mainB = document.querySelector('.main')?.getBoundingClientRect().bottom ?? window.innerHeight - 40;
+      const areaTop = Math.max(0, sr.top), areaBottom = Math.max(areaTop + 120, Math.min(window.innerHeight - 8, mainB) - 2);
+      // Natural heights (CSS cap only), then share the room: short pop-outs keep their height, tall ones split the rest.
+      for (const { w } of list) w.style.maxHeight = '';
+      const nat = list.map(({ w }) => w.offsetHeight);
+      const room = areaBottom - areaTop - GAP * (list.length - 1);
+      let cap = Infinity;
+      if (nat.reduce((s, v) => s + v, 0) > room) {
+        const sorted = [...nat].sort((a, b) => a - b);
+        let left = room;
+        for (let i = 0; i < sorted.length; i++) {
+          const share = left / (sorted.length - i);
+          if (sorted[i] <= share) { left -= sorted[i]; continue; }
+          cap = Math.max(60, Math.floor(share));
+          break;
+        }
+      }
+      const hts = nat.map((v) => Math.min(v, cap));
+      list.forEach(({ w }, i) => { if (cap !== Infinity) w.style.maxHeight = `${hts[i]}px`; });
+      // Top-down: level with the icon, below the one above; then bottom-up: inside the window.
+      const tops: number[] = [];
+      let floor = areaTop;
+      for (const i of order) { tops[i] = Math.max(floor, want[i]); floor = tops[i] + hts[i] + GAP; }
+      let limit = areaBottom;
+      for (const i of [...order].reverse()) { tops[i] = Math.max(areaTop, Math.min(tops[i], limit - hts[i])); limit = tops[i] - GAP; }
+      list.forEach(({ w }, i) => {
+        if (onRight) { w.style.left = ''; w.style.right = `${window.innerWidth - sr.left + 2}px`; }
+        else { w.style.right = ''; w.style.left = `${sr.right + 2}px`; }
+        w.style.top = `${tops[i]}px`;
+      });
+    }
   }
 
   private headBtns(id: string, close: () => void) {
