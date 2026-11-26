@@ -48,6 +48,10 @@ export interface Prefs {
   svgAppAsked?: boolean;
   /** Halftone panel: show changes on the selection at once. */
   halftoneLive?: boolean;
+  /** CMYK Checker: the profile, the pointer readout and one decimal. */
+  cmykProfile?: 'fogra39' | 'naive';
+  cmykTip?: boolean;
+  cmykDecimals?: boolean;
   colorCropHeight?: number;
   /** Workspaces: the current one and every workspace's panel layout. */
   workspace?: WorkspacePrefs;

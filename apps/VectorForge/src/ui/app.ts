@@ -23,6 +23,8 @@ import * as cmd from '../core/commands';
 import { dynamicOffset, fillBetweenPaths, linkedOffset } from '../core/extensions';
 import { traceBitmapDialog } from './tracedialog';
 import { radialDialog } from './radialdialog';
+import { CmykPanel } from './panels/cmyk';
+import { loremDialog } from './loremdialog';
 import { exportDialog } from './exportdialog';
 import { CalligraphyTool, PaintBucketTool, SprayTool, TweakTool } from '../core/tools/ink-tools';
 import { commandPalette } from './palette';
@@ -242,6 +244,7 @@ export class App {
       library: { title: 'Libraries', icon: 'library', el: this.library.el },
       textpath: { title: 'Text on Path', icon: 'textPath', el: new TextPathPanel(ed).el },
       halftone: { title: 'Halftone', icon: 'halftone', el: new HalftonePanel(ed).el },
+      cmyk: { title: 'CMYK Checker', icon: 'cmyk', el: new CmykPanel(ed).el },
       find: { title: 'Find / Replace', icon: 'find', el: this.find.el },
       selectsame: { title: 'Select Same', icon: 'select', el: selectSamePanel(ed) },
       snapshots: { title: 'Snapshots', icon: 'duplicate', el: snapshotsPanel(ed) },
@@ -431,6 +434,9 @@ export class App {
       A('effect.colorHalftone', 'Color Halftone…', 'Extensions', () => this.openPanel('halftone')),
       A('ext.spriteSheet', 'Sprite Sheet…', 'Extensions', () => spriteSheetDialog(ed)),
       A('ext.iconBoxes', 'Icon Boxes…', 'Extensions', () => iconBoxesDialog(ed, () => spriteSheetDialog(ed)), sel),
+      A('ext.import3d', 'Import 3D Model…', 'Extensions', () => { void import('./model3d/dialog3d').then((m) => m.import3dDialog(ed)); }),
+      A('ext.lorem', 'Lorem Ipsum…', 'Extensions', () => loremDialog(ed)),
+      A('ext.cmyk', 'CMYK Checker…', 'Extensions', () => this.openPanel('cmyk')),
       A('ext.manage', 'Manage Extensions…', 'Extensions', () => extensionsManager(ed)),
       A('ext.nineSlice', '9-Slice…', 'Extensions', () => nineSlicePreview(ed, cmd.topLevelSelection(s)[0]), () => cmd.topLevelSelection(s).length === 1),
       A('view.zoomIn', 'Zoom In', 'View', () => this.canvas.zoomBy(1.25)),
@@ -482,7 +488,7 @@ export class App {
       'align.left': 'alignL', 'align.hcenter': 'alignHC', 'align.right': 'alignR', 'align.top': 'alignT', 'align.vcenter': 'alignVC', 'align.bottom': 'alignB',
       'view.zoomIn': 'zoomT', 'view.outline': 'outline', 'view.guides': 'guides', 'view.snapping': 'magnet', 'view.grid': 'snapGrid', 'view.pixelSnap': 'snapPixel', 'view.pointSnap': 'snapNodes', 'view.smartGuides': 'snapSmart',
       'help.shortcuts': 'keyboard', 'file.motion': 'motion',
-      'ext.dynamicOffset': 'outset', 'ext.linkedOffset': 'link', 'ext.traceBitmap': 'image', 'ext.fillBetween': 'combine', 'ext.radial': 'radial', 'ext.nineSlice': 'slice', 'ext.spriteSheet': 'tileGrid', 'ext.iconBoxes': 'iconBox', 'ext.manage': 'extensions', 'effect.colorHalftone': 'halftone',
+      'ext.dynamicOffset': 'outset', 'ext.linkedOffset': 'link', 'ext.traceBitmap': 'image', 'ext.fillBetween': 'combine', 'ext.radial': 'radial', 'ext.nineSlice': 'slice', 'ext.spriteSheet': 'tileGrid', 'ext.iconBoxes': 'iconBox', 'ext.manage': 'extensions', 'effect.colorHalftone': 'halftone', 'ext.lorem': 'lorem', 'ext.cmyk': 'cmyk', 'ext.import3d': 'model3d',
     };
   }
 
@@ -512,7 +518,7 @@ export class App {
       ['View', ['view.zoomIn', 'view.zoomOut', 'view.zoom100', 'view.zoomSelection', 'view.zoomDrawing', 'view.zoomPage', null,
         chk('view.outline', () => ed.outlineMode), chk('view.seamless', () => !!this.store.doc.seamless), chk('view.rulers', () => PREFS.rulers !== false), chk('view.showGrid', () => !!this.store.doc.grid?.show), chk('view.isoGrid', () => this.store.doc.grid?.type === 'iso'), chk('view.pixelGrid', () => ed.showPixelGrid), chk('view.guides', () => sn.guides), null,
         chk('view.snapping', () => sn.enabled), chk('view.smartGuides', () => sn.smart), chk('view.pointSnap', () => sn.point), chk('view.grid', () => sn.grid), chk('view.pixelSnap', () => sn.pixel)]],
-      ['Extensions', [{ label: 'Offsets', sub: ['ext.dynamicOffset', 'ext.linkedOffset'] }, { label: 'Pixelate', sub: ['effect.colorHalftone'] }, null, 'ext.traceBitmap', null, { label: 'Generate from Path', sub: ['ext.fillBetween'] }, { label: 'Roblox', sub: ['ext.iconBoxes', 'ext.nineSlice', 'ext.spriteSheet', 'ext.radial'] }, null, { label: 'Custom', get sub() { return customMenu(); } }]],
+      ['Extensions', [{ label: 'Offsets', sub: ['ext.dynamicOffset', 'ext.linkedOffset'] }, { label: 'Pixelate', sub: ['effect.colorHalftone'] }, null, 'ext.traceBitmap', null, { label: 'Generate from Path', sub: ['ext.fillBetween'] }, { label: '3D', sub: ['ext.import3d'] }, { label: 'Text', sub: ['ext.lorem'] }, { label: 'Color', sub: ['ext.cmyk'] }, { label: 'Roblox', sub: ['ext.iconBoxes', 'ext.nineSlice', 'ext.spriteSheet', 'ext.radial'] }, null, { label: 'Custom', get sub() { return customMenu(); } }]],
       ['Window', [
         { label: 'Workspace', sub: [...host().workspaces().map((n) => ({ label: n, run: () => host().switchWorkspace(n), check: () => host().current === n })), null,
           { label: 'Reset Workspace', run: () => host().resetWorkspace() }, { label: 'New Workspace…', run: () => host().newWorkspaceDialog() }, { label: 'Manage Workspaces…', run: () => host().manageDialog() }] },
@@ -1155,7 +1161,10 @@ export class App {
       c.classList.remove('drop');
       const r = this.canvas.canvas.getBoundingClientRect();
       const at = this.editor.viewport.toWorld({ x: e.clientX - r.left, y: e.clientY - r.top });
-      for (const f of Array.from(e.dataTransfer?.files ?? [])) await this.openFile(f, true, at);
+      const dropped = Array.from(e.dataTransfer?.files ?? []);
+      // A 3D model (with its textures alongside) opens the 3D Import window.
+      if (dropped.some((f) => /\.(obj|fbx|glb|gltf)$/i.test(f.name))) { void import('./model3d/dialog3d').then((m) => m.import3dDialog(this.editor, dropped)); return; }
+      for (const f of dropped) await this.openFile(f, true, at);
     });
   }
 

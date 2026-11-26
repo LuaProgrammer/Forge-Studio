@@ -385,6 +385,12 @@ export const ICONS = {
   gradLinear: P_(rr(3, 3, 18, 18, 2), FAINT) + [0, 1, 2, 3, 4].map((i) => P_(rr(4.5 + i * 3, 4.5, 3, 15, 0.4), ` opacity="${(0.2 + i * 0.2).toFixed(1)}"`)).join(''),
   gradRadial: P_(ci(12, 12, 9.5), FAINT) + P_(ci(12, 12, 7) + ci(12, 12, 4.6), EO + SOFT) + P_(ci(12, 12, 2.6)),
   artboard: P_(rr(5.5, 5.5, 13, 13, 0.8), SOFT) + P_('M5.5 1.5h2.2v20h-2.2ZM16.3 1.5h2.2v20h-2.2ZM1.5 5.5v2.2h20v-2.2ZM1.5 16.3v2.2h20v-2.2Z'),
+  // Placeholder text: a paragraph of soft lines under a bold first line.
+  lorem: P_(rr(3, 4, 18, 3.2, 1.6)) + P_(rr(3, 9.5, 18, 2.4, 1.2) + rr(3, 14, 15, 2.4, 1.2) + rr(3, 18.5, 10, 2.4, 1.2), SOFT),
+  // CMYK readout: three overlapping ink dots (soft) and the solid key dot.
+  cmyk: P_(ci(8.6, 8.6, 5) + ci(15.4, 8.6, 5), SOFT) + P_(ci(12, 14.6, 5), SOFT) + P_(ci(12, 11.2, 2.6)),
+  // 3D model: a cube with a solid top face and soft sides.
+  model3d: P_(pg(12, 2.5, 20.5, 7, 12, 11.5, 3.5, 7)) + P_(pg(3.5, 8.8, 11.2, 13.1, 11.2, 21.5, 3.5, 17.2) + pg(12.8, 13.1, 20.5, 8.8, 20.5, 17.2, 12.8, 21.5), SOFT),
   halftone: [[0, 0, 3.4], [1, 0, 2.6], [2, 0, 1.8], [0, 1, 2.6], [1, 1, 1.9], [2, 1, 1.2], [0, 2, 1.8], [1, 2, 1.2], [2, 2, 0.7]].map(([i, j, r]) => P_(ci(5 + i * 7, 5 + j * 7, r), i + j > 2 ? SOFT : '')).join(''),
   rotateMode: P_('M12 3.2a8.8 8.8 0 1 1-8.8 8.8h2.2a6.6 6.6 0 1 0 6.6-6.6Z' + pg(12, 0.4, 16.2, 4.3, 12, 8.2)) + P_(rr(9, 9, 6, 6, 0.6), SOFT),
 };

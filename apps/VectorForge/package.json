@@ -21,10 +21,12 @@
     "native": "node scripts/build_rust.mjs native"
   },
   "dependencies": {
-    "polygon-clipping": "^0.15.7"
+    "polygon-clipping": "^0.15.7",
+    "three": "^0.187.0"
   },
   "devDependencies": {
     "@neutralinojs/neu": "^11.8.0",
+    "@types/three": "^0.187.0",
     "happy-dom": "^21.0.4",
     "puppeteer-core": "^25.17.0",
     "typescript": "^7.0.2",

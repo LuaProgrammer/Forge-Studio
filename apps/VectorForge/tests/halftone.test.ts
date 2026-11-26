@@ -51,3 +51,40 @@ describe('Color Halftone', () => {
     expect(b.dots['#000000']).toBe(a.dots['#000000']);
   });
 });
+
+import { halftoneDots, halftonePaths, toneInk, HALFTONE_PRESETS } from '../src/core/paint/halftone';
+describe('Halftone, more', () => {
+  const gray = solid(60, 60, 128, 128, 128);
+  it('every dot shape draws one outline per dot', () => {
+    for (const shape of ['round', 'square', 'diamond', 'ellipse', 'line', 'cross', 'triangle', 'hexagon', 'star'] as const) {
+      const { ctx, dots } = fakeCtx();
+      drawHalftone(ctx, gray, 60, 60, { ...HALFTONE_DEFAULT, shape, contrast: 1 }, 4);
+      expect(dots['#000000']).toBe(halftoneDots(gray, 60, 60, { ...HALFTONE_DEFAULT, shape, contrast: 1 }, 4).length);
+    }
+  });
+  it('tone: invert, smallest dot, contrast', () => {
+    expect(toneInk(0.2, { ...HALFTONE_DEFAULT, invert: true })).toBeCloseTo(0.8);
+    expect(toneInk(0.05, { ...HALFTONE_DEFAULT, minDot: 10 })).toBe(0);
+    expect(toneInk(0.7, { ...HALFTONE_DEFAULT, contrast: 50 })).toBeGreaterThan(0.7);
+    expect(toneInk(0.5, { ...HALFTONE_DEFAULT, gain: 20 })).toBeGreaterThan(0.5);
+  });
+  it('mono ink color and color dots', () => {
+    const a = fakeCtx(); drawHalftone(a.ctx, gray, 60, 60, { ...HALFTONE_DEFAULT, inkColor: '#ff0066' }, 4);
+    expect(Object.keys(a.dots)).toEqual(['#ff0066']);
+    const b = fakeCtx(); drawHalftone(b.ctx, solid(60, 60, 200, 40, 40), 60, 60, { ...HALFTONE_DEFAULT, mode: 'color' }, 4);
+    expect(Object.keys(b.dots)).toEqual(['#c82828']);
+  });
+  it('stochastic screens give more dots where it is darker; jitter is seeded', () => {
+    const fm = { ...HALFTONE_DEFAULT, screen: 'fm' as const };
+    expect(halftoneDots(solid(60, 60, 40, 40, 40), 60, 60, fm, 4).length).toBeGreaterThan(halftoneDots(solid(60, 60, 220, 220, 220), 60, 60, fm, 4).length * 2);
+    const j = { ...HALFTONE_DEFAULT, jitter: 50, seed: 3 };
+    expect(halftoneDots(gray, 60, 60, j, 4)).toEqual(halftoneDots(gray, 60, 60, j, 4));
+  });
+  it('expands to closed vector outlines per ink, and the presets are valid', () => {
+    const p = halftonePaths(gray, 60, 60, { ...HALFTONE_DEFAULT, mode: 'cmyk', angles: [108, 162, 90, 45], contrast: 1 }, 4);
+    expect(p.map((x) => x.color)).toEqual(['#00ffff', '#ff00ff', '#ffff00', '#000000']);
+    expect(p[3].subs[0].nodes).toHaveLength(4); // a Bézier circle
+    expect(p[3].subs.every((s) => s.closed)).toBe(true);
+    for (const pr of HALFTONE_PRESETS) expect(halftoneDots(gray, 40, 40, { ...HALFTONE_DEFAULT, ...pr.ht }, 4).length).toBeGreaterThan(0);
+  });
+});

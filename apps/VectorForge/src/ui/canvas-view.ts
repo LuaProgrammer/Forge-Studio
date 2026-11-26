@@ -858,10 +858,12 @@ export class CanvasView {
       }
       ed.tool.down?.(pi);
     });
+    c.addEventListener('pointerleave', () => { for (const w of ed.cursorWatchers) w(null); });
     c.addEventListener('pointermove', (e) => {
       const pi = this.info(e);
       this.lastPointer = pi.screen;
       this.onCursor(pi.world);
+      for (const w of ed.cursorWatchers) w({ world: pi.world, clientX: e.clientX, clientY: e.clientY });
       const sp = this.special;
       // Right button pressed while dragging an object (a chorded press arrives as a move): drop it where it is and
       // open the context menu for it, like Inkscape.

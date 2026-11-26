@@ -226,13 +226,15 @@ async function runSafe(name: string, f: () => void | Promise<void>) {
   catch (e) { toast(`${name}: ${(e as Error).message ?? e}`, 'error'); console.error(e); }
 }
 
-interface DialogSpec {
+export interface DialogSpec {
   title: string; fields: ExtField[]; okLabel?: string; cancelLabel?: string; live?: boolean; wide?: boolean; icon?: string;
   /** Extra buttons left of Cancel: `run(values, ui)`. */
   buttons?: { label: string; icon?: string; run: (v: Record<string, unknown>, ui: FormController) => void | Promise<void> }[];
   /** Any change (after `live`'s preview). */
   onChange?: (v: Record<string, unknown>, key: string, ui: FormController) => void;
   run: (v: Record<string, unknown>) => void | Promise<void>;
+  /** After OK has kept the result (once, not on previews). */
+  onOk?: (v: Record<string, unknown>) => void;
 }
 interface PanelSpec {
   title: string; fields: ExtField[]; icon?: string; wide?: boolean;
@@ -245,8 +247,8 @@ interface PanelSpec {
 const lastPointer = { x: 200, y: 200 };
 if (typeof window !== 'undefined') window.addEventListener('pointerdown', (e) => { lastPointer.x = e.clientX; lastPointer.y = e.clientY; }, true);
 
-/** `vf.ui.dialog`: the fields as the app's components, OK / Cancel, optional live preview. */
-function extDialog(ed: Editor, o: DialogSpec): FormController {
+/** `vf.ui.dialog`: the fields as the app's components, OK / Cancel, optional live preview. Built-in extensions use it too. */
+export function extDialog(ed: Editor, o: DialogSpec): FormController {
   const s = ed.store, values: Record<string, unknown> = {};
   let kept = false;
   const preview = () => { if (!o.live) return; s.revert(); void runSafe(o.title, () => o.run({ ...values })); ed.requestRender(); };
@@ -256,7 +258,7 @@ function extDialog(ed: Editor, o: DialogSpec): FormController {
       ...(o.buttons ?? []).map((b) => h('button', { class: 'btn', type: 'button', onclick: async () => { await runSafe(o.title, () => b.run(values, form.ui)); form.ui.refresh(); } }, b.icon && b.icon in ICONS ? svgIcon(ICONS[b.icon as IconName], 12) : null, b.label)),
       h('span', { class: 'spacer' }),
       o.cancelLabel === '' ? null : h('button', { class: 'btn', onclick: () => close() }, o.cancelLabel ?? 'Cancel'),
-      h('button', { class: 'btn primary', onclick: async () => { s.revert(); await runSafe(o.title, () => o.run({ ...values })); kept = true; s.emit('change'); s.commit(o.title); ed.requestRender(); close(); } }, o.okLabel ?? 'OK')));
+      h('button', { class: 'btn primary', onclick: async () => { s.revert(); await runSafe(o.title, () => o.run({ ...values })); kept = true; s.emit('change'); s.commit(o.title); ed.requestRender(); try { o.onOk?.({ ...values }); } catch (e) { console.error(e); } close(); } }, o.okLabel ?? 'OK')));
   const close = modal(o.title, body, { wide: o.wide, icon: (o.icon && o.icon in ICONS ? o.icon : undefined) as IconName | undefined, onClose: () => { if (!kept) { s.revert(); ed.requestRender(); } }, preview: o.live ? { pause: () => { s.revert(); ed.requestRender(); }, resume: preview } : undefined });
   preview();
   return form.ui;
@@ -272,7 +274,7 @@ function extPanel(ed: Editor, o: PanelSpec): FormController {
   return form.ui;
 }
 
-function askConfirm(message: string, o: { title?: string; okLabel?: string; cancelLabel?: string; danger?: boolean }): Promise<boolean> {
+export function askConfirm(message: string, o: { title?: string; okLabel?: string; cancelLabel?: string; danger?: boolean }): Promise<boolean> {
   return new Promise((resolve) => {
     let answer = false;
     const body = h('div', { class: 'ib form' }, h('p', { class: 'xf-message' }, message),
@@ -406,7 +408,7 @@ export function extensionsManager(ed: Editor) {
           h('span', { class: 'ux-sub' }, err ? `Error: ${err}` : x.enabled ? (cmds.length ? cmds.map((c) => c.name).join(' · ') : 'No commands registered') : 'Off')),
         btn('edit', 'Edit the code', () => codeEditor(`Edit — ${x.name}`, x.code, (t) => { updateExtension(x.id, { code: t, name: extName(t) }); draw(); })),
         btn('download', 'Export as a .js file', () => download(x.code, `${safeName(x.name)}.vfext.js`, 'text/javascript')),
-        btn('trash', 'Remove', () => { removeExtension(x.id); draw(); }));
+        btn('trash', 'Remove', () => { void askConfirm(`Remove “${x.name}”? Its code is deleted from VectorForge and its commands leave the Extensions menu. This can't be undone — export it first if you may want it back.`, { title: 'Remove extension', okLabel: 'Remove', danger: true }).then((yes) => { if (yes) { removeExtension(x.id); draw(); } }); }));
     }) : [h('p', { class: 'hint' }, 'No custom extensions yet. Write one (New…), import a .js file, or copy the AI prompt and ask an assistant to write one for you.')]));
   };
   draw();

@@ -177,6 +177,8 @@ export class Editor {
     /** Objects being dragged: a panel under the pointer can light up. */
     panelDragOver?: (clientX: number, clientY: number) => void;
   } = {};
+  /** Called as the pointer moves over the canvas (page point and screen point), with null when it leaves. */
+  readonly cursorWatchers = new Set<(at: { world: { x: number; y: number }; clientX: number; clientY: number } | null) => void>();
   setCursor: (c: string) => void = () => {};
 
   constructor(readonly store: Store) {

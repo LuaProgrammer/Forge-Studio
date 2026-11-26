@@ -54,8 +54,8 @@ export interface ExtField {
   tabs?: { label: string; icon?: string; fields: ExtField[] }[];
   /** group: starts folded. */
   collapsed?: boolean;
-  /** heading / note: the text. */
-  text?: string;
+  /** heading / note: the text (a function: asked again after every change, for live readouts). */
+  text?: string | ((values: Values) => string);
   /** button: run on click; style 'primary' for the main one. */
   onClick?: (values: Values, ui: FormController) => void | Promise<void>;
   style?: 'primary' | 'default' | 'danger';
@@ -84,6 +84,7 @@ export interface FormController {
   close(): void;
 }
 
+const safeText = (fn: (v: Values) => string, v: Values) => { try { return String(fn(v)); } catch { return ''; } };
 const iconOf = (n?: string) => (n && n in ICONS ? svgIcon(ICONS[n as IconName], 13) : null);
 const optList = (o: Option[] = []) => o.map((x) => (Array.isArray(x) ? { value: x[0], label: x[1] } : typeof x === 'string' ? { value: x, label: x } : { value: x.value, label: x.label ?? x.value, icon: x.icon, title: x.title }));
 
@@ -295,8 +296,8 @@ export function buildForm(ed: Editor, fields: ExtField[], values: Values, change
         pick(0);
         el = h('div', { class: 'xf-tabs' }, h('div', { class: 'xf-tab-row' }, ...heads), ...bodies); break;
       }
-      case 'heading': el = h('div', { class: 'plabel xf-heading' }, iconOf(f.icon), f.text ?? f.label ?? ''); break;
-      case 'note': el = h('p', { class: 'hint xf-note' }, f.text ?? f.label ?? ''); break;
+      case 'heading': { const t = h('span', {}); el = h('div', { class: 'plabel xf-heading' }, iconOf(f.icon), t); sync = () => { t.textContent = typeof f.text === 'function' ? safeText(f.text, values) : f.text ?? f.label ?? ''; }; break; }
+      case 'note': { const p = h('p', { class: 'hint xf-note' }); el = p; sync = () => { p.textContent = typeof f.text === 'function' ? safeText(f.text, values) : f.text ?? f.label ?? ''; }; break; }
       case 'separator': el = h('hr', { class: 'xf-sep' }); break;
       default: el = h('div', { class: 'hint' }, `Unknown field type "${(f as ExtField).type}"`);
     }

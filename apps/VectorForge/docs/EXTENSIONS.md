@@ -115,7 +115,7 @@ preview, hide options that don't apply with `visible`, add helper buttons. A goo
 - `vf.ui.dialog({ title, fields, run(v), live?, okLabel?, cancelLabel?, wide?, icon?, buttons?, onChange? })` — a
   dialog with OK / Cancel. `run(values)` makes the changes; with `live: true` it is also called on every change as a
   preview (reverted between runs), and OK commits it as one undo step — so **don't call `vf.commit` / `vf.revert`
-  inside `run`**. `buttons: [{ label, icon, run(values, ui) }]` adds buttons left of Cancel. Returns a form controller.
+  inside `run`**. `buttons: [{ label, icon, run(values, ui) }]` adds buttons left of Cancel. `onOk(values)` runs once after OK has kept the result (not on previews) — e.g. to copy text to the clipboard. Returns a form controller.
 - `vf.ui.panel({ title, fields, onChange(values, key, final, ui), onClose?, wide?, icon? })` — a tool window that
   stays open (dockable like the app's panels). Each change calls `onChange`; whatever it changed on the canvas becomes
   one undo step when `final` is true (the end of a drag, a click). Great for live tools ("Grid Generator", "Palette").
@@ -163,7 +163,7 @@ Common options on any field: `title` (tooltip), `icon`, `width` (px), `visible: 
 | `row` | — | `fields: [...]` side by side |
 | `group` | — | `label`, `icon`, `collapsed`, `fields: [...]` — a collapsible section |
 | `tabs` | — | `tabs: [{ label, icon, fields: [...] }]` |
-| `heading` / `note` | — | `text` — a section title / a line of help |
+| `heading` / `note` | — | `text` — a section title / a line of help; `text` can be a function `(values) => string`, asked again after every change (a live readout such as a word count) |
 | `separator` | — | a line |
 
 Options for `select`, `segmented`, `radio`, `list`: `['value', 'Label']` pairs, plain strings, or

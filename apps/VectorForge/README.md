@@ -145,7 +145,7 @@ Every corner of a rectangle, polygon, star **or any path** can be rounded indepe
 
 **Extensions › Custom › Manage Extensions…**: add your own commands as small JavaScript files. **New…** opens a code
 editor with a working sample, **Import file…** and **Paste** add one you have, and each can be turned off, edited,
-exported as a `.js` file or removed (errors show on its row). An extension calls `vf.register({ id, name, menu, run })`
+exported as a `.js` file or removed (errors show on its row; removing asks first, since it can't be undone). An extension calls `vf.register({ id, name, menu, run })`
 and gets one object, `vf`, for everything: the selection and objects (as plain copies), creating, changing, grouping
 and moving them, page-space geometry helpers (`bounds`, `fit`, `scale`, `rotate`…), color mapping, PNG export, running
 any built-in command, Undo (`vf.commit` makes one step) and **dialogs built from the app's own input boxes** with a live
@@ -182,6 +182,29 @@ is run by the tests, so it stays working.
   deletes what was traced. The Preset box names the preset the settings match (Custom once one is changed); the options are built once and
   only shown, hidden and refreshed as the preset or mode changes, so the box in use keeps its focus.
 * **Generate from Path › Fill Between Paths**.
+* **3D › Import 3D Model…**: open an **OBJ, FBX, glTF or GLB** model (Open model…, or drop it — with its textures or
+  `.mtl` alongside — on the canvas or the window), turn it and light it, then place it with one click. The strip on top
+  has **Yaw, Pitch, Roll, FOV, Scale** and Perspective / Orthographic; drag the view to turn the model (Shift: roll),
+  **Alt+drag to move the light**, wheel to zoom, double-click to reset. *Light*: the sun's direction, strength and color,
+  a fill light, **soft shadows** and a shadow-catching ground (softness, opacity). *Look*: the model's own materials,
+  clay (one color) or toon (2–8 flat tones), flat shading. **Place as picture** renders it (Low / Medium / High: 1024,
+  2048, 4096 px, with or without the ground shadow), cropped to what's drawn. **Place as vector** (Inkscape's 3D
+  Polyhedron, grown up): **shaded polygons** (lit like the view; faces in one plane merged into one shape; optional
+  flat tones), shaded polygons **with edges**, a **hidden-line** drawing, an **X-ray wireframe**, a **silhouette**, or a
+  **trace of the render** (keeps the soft shading and the ground shadow). *Size on the page* sets the longer side.
+  The scene uses three.js and the same loaders as SurfacePaint; it loads only when the window opens.
+* **Text › Lorem Ipsum…**: placeholder words, sentences or paragraphs — the classic text, Cicero's original passage, or
+  short / long words; start with "Lorem ipsum dolor sit amet…", words per sentence, sentences per paragraph, case, no
+  periods (for labels), and a *Variation* number (the same number, the same text; Shuffle for another). It goes into
+  the selected text objects (each gets its own variation), a new text box in the middle of the view, or the clipboard.
+  Live on the canvas while the settings change.
+* **Color › CMYK Checker…** (Acrobat's Output Preview): a dockable panel that reads the **cyan, magenta, yellow and
+  black ink** of whatever is under the pointer, plus the **total ink** (red past the press's 330 % limit) and a note for
+  rich black or black-only. The page is read as drawn (opacity, blends, effects, over the page color) and converted
+  through the **Coated FOGRA39** ICC profile (ISO 12647-2, relative colorimetric with black point compensation, Adobe's
+  default) — sampled with Little CMS into a 33³ grid and blended tetrahedrally, within about 0.1 % ink of the color
+  engine on average. Optional readout next to the pointer, one decimal, or the plain device formula for comparison.
+  (`scripts/build_cmyk_lut.py` regenerates the grid from any CMYK profile.)
 * **Roblox › Radial Menu…**: build a wedge menu (or a radial array of the selection) with a live result, then OK.
 * **Roblox › Icon Boxes…** (Roblox icon prep; also does what the Inkscape *Object Wrapper & Whiten* extension does): groups each selected object (or the whole selection as one) with a **Size Box** behind it. **Fit each box to its object** (on by default) makes every box the object's current size plus the **padding** (0 by default) on every side, the artwork untouched; turned off, every box gets one **W × H** and the artwork is centered on it (and scaled to fit if you tick that). The artwork can keep its colors, go **white where it has only a fill or only a stroke** (the Inkscape rule: both or neither are left alone), go **all white** (pictures too, to tint in Roblox with ImageColor3) or **grayscale**. The box is **red (FF0000) at 0 % opacity** by default (an invisible size box), with its color, opacity and corner radius yours. Several icons are laid out on a grid (**4 across**, Gap), or stay where they are. Live preview; *Apply + Sprite Sheet…* goes straight on to packing them.
 * **Roblox › Sprite Sheet…**: packs the selected objects (or every top-level object) into one PNG atlas (Rust skyline packing, tallest first) with padding, scale and a maximum size, and writes a Lua module of each sprite's `ImageRectOffset` / `ImageRectSize` beside it.
@@ -215,6 +238,15 @@ object); **Paper** on or off (off: only the dots, on transparency). **Only the c
 part keeps the whole effect, and the dots are clipped to the object's shape with a hard edge. **Live preview** (on by
 default, like Inkscape's) shows every change on the selection at once; off, change the settings and press **Apply**.
 **Remove** takes the effect off.
+
+The panel has grown into a small halftone studio. **Looks** (Newspaper, Comic / pop art, Four-color print, Risograph,
+Screen print lines, Mezzotint, Engraving crosses, LED screen) set everything at once. *Inks*: Mono with **any ink and
+paper color**, **Color dots** (pop art: each dot the color under it), CMYK or RGB. *Dots*: **round, square, diamond,
+ellipse (aspect), line, cross, triangle, hexagon, ring or star**, the largest radius, **spacing**, and a rotation on top
+of the screen angle. *Tone*: brightness, contrast, gamma, **dot gain**, **smallest dot** (clean highlights), invert.
+*Screen*: a grid (AM) or **stochastic** (FM, scattered same-size dots), **jitter** (seeded, so it stays put), the
+per-ink angles. **Expand to paths** turns the dots into real vector shapes — one compound path per ink (or per color),
+the paper as a shape under them, all clipped by the object's outline — with the original hidden underneath.
 
 **Stroke to Path** works the way Inkscape's does (`Inkscape::outline` in its source, rebuilt from how it behaves): the
 dash pattern is applied first, the outline is made in the object's own coordinates with the stroke's **joins** (miter,
