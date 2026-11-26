@@ -9,8 +9,11 @@ import { BRAND } from './apply_brand.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const outDir = join(root, 'node_modules/.vf-single');
+const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
 const res = await build({
   root, logLevel: 'warn', configFile: false, base: './',
+  // The same version and build time the status bar shows in the exe (vite.config.ts isn't read here).
+  define: { __APP_VERSION__: JSON.stringify(pkg.version), __APP_BUILT__: JSON.stringify(new Date().toISOString()) },
   build: { outDir, emptyOutDir: true, write: false, target: 'es2022', assetsInlineLimit: 1e9, cssCodeSplit: false, modulePreload: false,
     rollupOptions: { output: { codeSplitting: false } } },
 });
