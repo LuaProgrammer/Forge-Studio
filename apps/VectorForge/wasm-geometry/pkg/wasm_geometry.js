@@ -326,6 +326,62 @@ export function stroke_polylines(buf, width, join, cap, miter_limit) {
 }
 
 /**
+ * Trace an RGBA picture into colored layers (layer format, bottom first).
+ * `params`: `[mode, threshold, edge, scans, invert, speckle, cornerDeg, smooth, stack, removeBg, edgeBg, ignoreR, ignoreG, ignoreB, blur]`
+ * with mode 0 alpha, 1 brightness, 2 edges, 3 colors, 4 brightness steps, 5 grays; ignore = -1 for the lightest.
+ * @param {Uint8Array | number[]} rgba
+ * @param {number} w
+ * @param {number} h
+ * @param {Float64Array | number[]} params
+ * @returns {Float64Array}
+ */
+export function trace_bitmap(rgba, w, h, params) {
+    const val3 = +w;
+    const val4 = +h;
+    let ptr0, len0, ptr1, len1;
+    try {
+        ptr0 = passArray8ToWasm0(rgba, wasm.__wbindgen_malloc);
+        len0 = WASM_VECTOR_LEN;
+        ptr1 = passArrayF64ToWasm0(params, wasm.__wbindgen_malloc);
+        len1 = WASM_VECTOR_LEN;
+    } catch (e) {
+        if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 8, 8); }
+        if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
+        throw e;
+    }
+    const ret = wasm.trace_bitmap(ptr0, len0, val3, val4, ptr1, len1);
+    var v5 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+    return v5;
+}
+
+/**
+ * Fitted outlines of `field > iso` (sub-path format). `field` is sampled at pixel centers.
+ * @param {Float32Array | number[]} field
+ * @param {number} w
+ * @param {number} h
+ * @param {number} iso
+ * @param {number} corner_deg
+ * @param {number} smooth
+ * @param {number} speckle
+ * @returns {Float64Array}
+ */
+export function trace_field(field, w, h, iso, corner_deg, smooth, speckle) {
+    const val2 = +w;
+    const val3 = +h;
+    const val4 = +iso;
+    const val5 = +corner_deg;
+    const val6 = +smooth;
+    const val7 = +speckle;
+    const ptr0 = passArrayF32ToWasm0(field, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.trace_field(ptr0, len0, val2, val3, val4, val5, val6, val7);
+    var v8 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+    return v8;
+}
+
+/**
  * A variable-width stroke (the Width tool): polyline `[x, y, …]` with a half width per point. Each segment is a
  * trapezoid, each inner point a round join of its own width; all unioned (non-zero).
  * @param {Float64Array | number[]} pts
@@ -419,6 +475,13 @@ function getUint8ArrayMemory0() {
 function passArray8ToWasm0(arg, malloc) {
     const ptr = malloc(arg.length * 1, 1) >>> 0;
     getUint8ArrayMemory0().set(arg, ptr / 1);
+    WASM_VECTOR_LEN = arg.length;
+    return ptr;
+}
+
+function passArrayF32ToWasm0(arg, malloc) {
+    const ptr = malloc(arg.length * 4, 4) >>> 0;
+    getFloat32ArrayMemory0().set(arg, ptr / 4);
     WASM_VECTOR_LEN = arg.length;
     return ptr;
 }

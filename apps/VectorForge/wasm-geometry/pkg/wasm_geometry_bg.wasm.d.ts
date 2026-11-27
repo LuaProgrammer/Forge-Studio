@@ -17,6 +17,8 @@ export const planar_regions: (a: number, b: number, c: number) => [number, numbe
 export const simplify_ring: (a: number, b: number, c: number) => [number, number];
 export const split_components: (a: number, b: number) => [number, number];
 export const stroke_polylines: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
+export const trace_bitmap: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
+export const trace_field: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number];
 export const width_outline: (a: number, b: number, c: number, d: number, e: number) => [number, number];
 export const __wbindgen_externrefs: WebAssembly.Table;
 export const __wbindgen_malloc: (a: number, b: number) => number;

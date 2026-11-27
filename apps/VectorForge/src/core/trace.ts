@@ -1,4 +1,9 @@
-// Trace Bitmap: pixels → vector paths. Inkscape's modes (Brightness cutoff, Edge detection, Color quantization,
+// Trace Bitmap: pixels → vector paths. The Rust engine (wasm-geometry/src/trace.rs) does the tracing when it is
+// loaded: sub-pixel outlines (marching squares on the alpha / darkness / color coverage), corners found and kept
+// sharp, Schneider cubic Béziers with few nodes, color layers stacked so neighbours never leave gaps or double
+// edges, and every layer filled with the color sampled from the picture (white artwork stays #ffffff). The JS code
+// below is the fallback, and still does center lines, pixel art and color quantization itself.
+// Inkscape's modes (Brightness cutoff, Edge detection, Color quantization,
 // Brightness steps / Colors / Grays as multiple scans, Pixel art) and VectorCraft's Image Trace extras (centerline
 // strokes, ignore a color, remove only the background that touches the edges, snap curves to lines, presets).
 // The dialog that reads an image's pixels is ui/tracedialog.ts.
@@ -10,7 +15,7 @@ import { anchor } from './geometry/path';
 import { maskRings } from './geometry/maskrings';
 
 export type TraceMode =
-  | 'brightness' | 'edges' | 'quantize' // one scan (Inkscape's single scan)
+  | 'alpha' | 'brightness' | 'edges' | 'quantize' // one scan (Inkscape's single scan; alpha: by transparency)
   | 'steps' | 'colors' | 'grays'        // several scans
   | 'centerline'                        // lines as stroked center lines (VectorCraft's Strokes)
   | 'pixel';                            // pixel art: every pixel's edges kept (Inkscape's Pixel art)
@@ -24,8 +29,10 @@ export interface TraceOptions {
   invert: boolean;
   /** Ignore spots smaller than this many pixels. */
   speckles: number;
-  /** Corner smoothing 0…1 (higher = rounder). */
+  /** Curve smoothness 0…1: how loosely the curves follow the pixels (higher = smoother, fewer nodes). */
   smooth: number;
+  /** Corner threshold (degrees): a bend sharper than this stays a corner; lower = more corners. */
+  corners?: number;
   /** Curve-fit tolerance in pixels. */
   optimize: number;
   /** Stack scans (each covers the ones above it, no gaps) — multiple scans. */
@@ -52,11 +59,14 @@ export interface TraceOptions {
 export const TRACE_DEFAULTS: TraceOptions = {
   mode: 'brightness', threshold: 0.45, scans: 8, invert: false, speckles: 2, smooth: 0.5, optimize: 0.6, stack: true, removeBackground: true,
   edge: 0.25, blur: 0, ignoreColor: null, edgeBackground: false, snapLines: false, maxStroke: 12, pixelCurves: false, resolution: 900,
+  corners: 60,
 };
 
 /** Built-in presets (VectorCraft's / Illustrator's names), applied over the defaults. */
 export const TRACE_PRESETS: { name: string; o: Partial<TraceOptions> }[] = [
   { name: 'Default', o: {} },
+  { name: 'Transparent Icon (alpha)', o: { mode: 'alpha', threshold: 0.5, speckles: 4, smooth: 0.5, corners: 60 } },
+  { name: 'Logo (colors)', o: { mode: 'colors', scans: 8, stack: true, speckles: 8, smooth: 0.5, corners: 60, removeBackground: false } },
   { name: 'Black and White Logo', o: { mode: 'brightness', threshold: 0.5, speckles: 5, smooth: 0.3, optimize: 0.4, snapLines: true } },
   { name: 'Sketched Art', o: { mode: 'brightness', threshold: 0.59, speckles: 20, smooth: 0.5, optimize: 0.6 } },
   { name: 'Silhouettes', o: { mode: 'brightness', threshold: 0.78, speckles: 90, smooth: 0.6, optimize: 1 } },
@@ -64,9 +74,9 @@ export const TRACE_PRESETS: { name: string; o: Partial<TraceOptions> }[] = [
   { name: 'Technical Drawing', o: { mode: 'brightness', threshold: 0.5, speckles: 1, smooth: 0, optimize: 0.3, snapLines: true } },
   { name: 'Outline (center lines)', o: { mode: 'centerline', threshold: 0.5, speckles: 10, optimize: 0.8, maxStroke: 12 } },
   { name: 'Edges', o: { mode: 'edges', edge: 0.25, speckles: 8, blur: 1 } },
-  { name: '3 Colors', o: { mode: 'colors', scans: 3, stack: false, speckles: 15, removeBackground: false } },
-  { name: '6 Colors', o: { mode: 'colors', scans: 6, stack: false, speckles: 8, removeBackground: false } },
-  { name: '16 Colors', o: { mode: 'colors', scans: 16, stack: false, speckles: 8, removeBackground: false } },
+  { name: '3 Colors', o: { mode: 'colors', scans: 3, stack: true, speckles: 15, removeBackground: false } },
+  { name: '6 Colors', o: { mode: 'colors', scans: 6, stack: true, speckles: 8, removeBackground: false } },
+  { name: '16 Colors', o: { mode: 'colors', scans: 16, stack: true, speckles: 8, removeBackground: false } },
   { name: 'Low Fidelity Photo', o: { mode: 'colors', scans: 12, stack: true, speckles: 10, blur: 1.5, removeBackground: false, optimize: 1.2 } },
   { name: 'High Fidelity Photo', o: { mode: 'colors', scans: 32, stack: true, speckles: 3, blur: 0.5, removeBackground: false, optimize: 0.5, resolution: 1400 } },
   { name: 'Shades of Gray', o: { mode: 'grays', scans: 8, stack: true, speckles: 15 } },
@@ -99,7 +109,7 @@ function smoothRing(r: Vec[], o: TraceOptions): SubPath | null {
   const uniq = mids.filter((p, i) => { const q = mids[(i + 1) % mids.length]; return Math.hypot(q.x - p.x, q.y - p.y) > 1e-9; });
   const simple = engine().simplify(uniq, 0.35 + o.optimize * 0.6);
   if (simple.length < 3) return null;
-  return fitRing(simple, true, 0.25 + o.optimize, 25 + o.smooth * 90);
+  return fitRing(simple, true, 0.25 + o.optimize * (0.5 + o.smooth), o.corners ?? 60);
 }
 
 /** The staircase as it is: only its corners (pixel art keeps every pixel edge). */
@@ -114,6 +124,11 @@ function stairRing(r: Vec[]): SubPath | null {
 
 /** Trace one mask to path data in pixel space. */
 export function traceMask(mask: Uint8Array, w: number, h: number, o: TraceOptions, stairs = false): PathData {
+  const e = engine();
+  if (!stairs && e.traceField) {
+    const d = e.traceField(Float32Array.from(mask), w, h, 0.5, o.corners ?? 60, o.smooth, o.speckles);
+    return o.snapLines ? snapToLines(d) : d;
+  }
   const rings = maskRings(mask, w, h).filter((r) => Math.abs(ringArea(r)) > o.speckles);
   const d = rings.map((r) => (stairs ? stairRing(r) : smoothRing(r, o))).filter((x): x is SubPath => !!x);
   return o.snapLines ? snapToLines(d) : d;
@@ -145,11 +160,15 @@ export function snapToLines(d: PathData, tol = 0.6): PathData {
   });
 }
 
-/** Box blur (3 passes ≈ Gaussian) of RGBA in place-ish: returns a new buffer. */
+/**
+ * Box blur (3 passes ≈ Gaussian) of RGBA: returns a new buffer. Blurs premultiplied color, so the (0, 0, 0)
+ * of transparent pixels never bleeds a dark fringe into the edges of light artwork.
+ */
 function blurRGBA(px: Uint8ClampedArray, w: number, h: number, radius: number): Uint8ClampedArray {
   const r = Math.max(0, Math.round(radius));
   if (!r) return px;
-  let a = new Float32Array(px), b = new Float32Array(px.length);
+  let a = new Float32Array(px.length), b = new Float32Array(px.length);
+  for (let i = 0; i < px.length; i += 4) { const al = px[i + 3] / 255; a[i] = px[i] * al; a[i + 1] = px[i + 1] * al; a[i + 2] = px[i + 2] * al; a[i + 3] = px[i + 3]; }
   const pass = (src: Float32Array, dst: Float32Array, horiz: boolean) => {
     const n = horiz ? w : h, m = horiz ? h : w;
     for (let j = 0; j < m; j++) for (let c = 0; c < 4; c++) {
@@ -163,22 +182,71 @@ function blurRGBA(px: Uint8ClampedArray, w: number, h: number, radius: number): 
     }
   };
   for (let k = 0; k < 3; k++) { pass(a, b, true); pass(b, a, false); }
-  return new Uint8ClampedArray(a);
+  const out = new Uint8ClampedArray(px.length);
+  for (let i = 0; i < px.length; i += 4) { const al = a[i + 3] / 255, k = al > 1e-6 ? 1 / al : 0; out[i] = a[i] * k; out[i + 1] = a[i + 1] * k; out[i + 2] = a[i + 2] * k; out[i + 3] = a[i + 3]; }
+  return out;
 }
+
+/** Does the picture have transparent parts (more than a sliver of pixels under half alpha)? */
+export function hasTransparency(px: Uint8ClampedArray | Uint8Array): boolean {
+  let n = 0;
+  const total = px.length / 4;
+  for (let i = 3; i < px.length; i += 4) if (px[i] < 128 && ++n > total * 0.01) return true;
+  return false;
+}
+
+/** Mean color of the mask's pixels (the ones away from its edge when there are any): what the traced shape is painted. */
+export function sampledColor(px: Uint8ClampedArray, m: Uint8Array, w: number, h: number): string {
+  const core = [0, 0, 0, 0], all = [0, 0, 0, 0];
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x;
+    if (!m[i]) continue;
+    const a = px[i * 4 + 3] / 255;
+    if (!a) continue;
+    const inner = x > 0 && y > 0 && x < w - 1 && y < h - 1 && m[i - 1] && m[i + 1] && m[i - w] && m[i + w] && px[i * 4 + 3] >= 250;
+    for (const t of inner ? [core, all] : [all]) { t[0] += px[i * 4] * a; t[1] += px[i * 4 + 1] * a; t[2] += px[i * 4 + 2] * a; t[3] += a; }
+  }
+  const t = core[3] ? core : all;
+  return t[3] ? hex(t[0] / t[3], t[1] / t[3], t[2] / t[3]) : '#000000';
+}
+
+/** Modes the Rust engine traces, by its code. */
+const ENGINE_MODE: Partial<Record<TraceMode, number>> = { alpha: 0, brightness: 1, edges: 2, colors: 3, steps: 4, grays: 5 };
 
 /** Trace RGBA pixels into one or more layers (bottom → top). */
 export function traceImage(px0: Uint8ClampedArray, w: number, h: number, o0: TraceOptions): TraceLayer[] {
   const o: TraceOptions = { ...TRACE_DEFAULTS, ...o0 };
+  const e = engine(), code = ENGINE_MODE[o.mode];
+  if (e.traceBitmap && code !== undefined && w > 0 && h > 0) {
+    const ic = o.ignoreColor ? parseHex(o.ignoreColor) : null;
+    const params = new Float64Array([code, o.threshold, o.edge ?? 0.25, o.scans, o.invert ? 1 : 0, o.speckles, o.corners ?? 60, o.smooth,
+      o.stack ? 1 : 0, o.removeBackground ? 1 : 0, o.edgeBackground ? 1 : 0, ic ? ic[0] : -1, ic ? ic[1] : -1, ic ? ic[2] : -1, o.blur ?? 0]);
+    const rgba = new Uint8Array(px0.buffer, px0.byteOffset, px0.byteLength);
+    return e.traceBitmap(rgba, w, h, params)
+      .map((l) => ({ color: hex(l.color[0], l.color[1], l.color[2]), d: o.snapLines ? snapToLines(l.d) : l.d }))
+      .filter((l) => l.d.length);
+  }
   const px = o.blur ? blurRGBA(px0, w, h, o.blur) : px0;
   const N = w * h;
   const lum = new Float32Array(N), alpha = new Float32Array(N);
   for (let i = 0; i < N; i++) { const a = px[i * 4 + 3] / 255; alpha[i] = a; lum[i] = ((0.2126 * px[i * 4] + 0.7152 * px[i * 4 + 1] + 0.0722 * px[i * 4 + 2]) / 255) * a + (1 - a); }
-  const ink = o.invert ? '#ffffff' : '#000000';
+  // Transparent pixels are composited onto white (never read as black); every shape gets its sampled color.
+  const ink = (m: Uint8Array) => sampledColor(px, m, w, h);
+  const one = (m: Uint8Array): TraceLayer[] => { const d = traceMask(m, w, h, o); return d.length ? [{ color: ink(m), d }] : []; };
 
+  if (o.mode === 'alpha') {
+    const m = new Uint8Array(N);
+    for (let i = 0; i < N; i++) m[i] = (alpha[i] > o.threshold) !== o.invert ? 1 : 0;
+    if (!o.invert) return one(m);
+    const d = traceMask(m, w, h, o), all = new Uint8Array(N);
+    for (let i = 0; i < N; i++) all[i] = alpha[i] > 0.5 ? 1 : 0;
+    return d.length ? [{ color: ink(all), d }] : [];
+  }
   if (o.mode === 'brightness') {
     const m = new Uint8Array(N);
-    for (let i = 0; i < N; i++) m[i] = (lum[i] < o.threshold) !== o.invert ? 1 : 0;
-    return [{ color: ink, d: traceMask(m, w, h, o) }];
+    // Inverted: the light parts of the picture, not its transparent surroundings.
+    for (let i = 0; i < N; i++) m[i] = (o.invert ? lum[i] >= o.threshold && alpha[i] >= 0.5 : lum[i] < o.threshold) ? 1 : 0;
+    return one(m);
   }
   if (o.mode === 'edges') {
     // Sobel on the brightness; edges stronger than the cutoff become thin filled outlines (Inkscape's Edge detection).
@@ -189,9 +257,9 @@ export function traceImage(px0: Uint8ClampedArray, w: number, h: number, o0: Tra
       const gy = L(-1, 1) + 2 * L(0, 1) + L(1, 1) - L(-1, -1) - 2 * L(0, -1) - L(1, -1);
       m[y * w + x] = (Math.hypot(gx, gy) > thr) !== o.invert ? 1 : 0;
     }
-    return [{ color: ink, d: traceMask(m, w, h, o) }];
+    return one(m);
   }
-  if (o.mode === 'centerline') return centerline(lum, w, h, o);
+  if (o.mode === 'centerline') return centerline(lum, w, h, o, px);
   if (o.mode === 'pixel') return pixelArt(px, alpha, w, h, o);
 
   // Palettes: evenly spaced grays / brightness steps, or k-means colors (quantize too).
@@ -217,7 +285,7 @@ export function traceImage(px0: Uint8ClampedArray, w: number, h: number, o0: Tra
     // Inkscape's Color quantization: every other color (by brightness) is ink, so neighboring areas tell apart.
     const m = new Uint8Array(N);
     for (let i = 0; i < N; i++) m[i] = label[i] >= 0 && ((label[i] % 2 === 1) !== o.invert) ? 1 : 0;
-    return [{ color: ink, d: traceMask(m, w, h, o) }];
+    return one(m);
   }
   // The background: the scan nearest the Ignore color, or the lightest; only where it reaches the edges, if asked.
   let bg = -1;
@@ -320,9 +388,10 @@ function pixelArt(px: Uint8ClampedArray, alpha: Float32Array, w: number, h: numb
  * or junction to junction, simplified and fitted as open curves, stroked as wide as the lines were on average.
  * Areas wider than Max stroke width are traced as filled outlines underneath.
  */
-function centerline(lum: Float32Array, w: number, h: number, o: TraceOptions): TraceLayer[] {
+function centerline(lum: Float32Array, w: number, h: number, o: TraceOptions, px: Uint8ClampedArray): TraceLayer[] {
   const N = w * h, ink = new Uint8Array(N);
-  for (let i = 0; i < N; i++) ink[i] = (lum[i] < o.threshold) !== o.invert ? 1 : 0;
+  for (let i = 0; i < N; i++) ink[i] = (o.invert ? lum[i] >= o.threshold && px[i * 4 + 3] >= 128 : lum[i] < o.threshold) ? 1 : 0;
+  const color = sampledColor(px, ink, w, h);
   // Distance to the nearest paper pixel (two-pass chamfer): twice it is the line's width there.
   const dist = new Float32Array(N);
   for (let i = 0; i < N; i++) dist[i] = ink[i] ? 1e9 : 0;
@@ -399,7 +468,6 @@ function centerline(lum: Float32Array, w: number, h: number, o: TraceOptions): T
     wAll += l.width * len; wN += len;
   }
   const out: TraceLayer[] = [];
-  const color = o.invert ? '#ffffff' : '#000000';
   if (anyWide) { const d = traceMask(wide, w, h, o); if (d.length) out.push({ color, d }); }
   if (subs.length) out.push({ color, d: o.snapLines ? snapToLines(subs) : subs, stroke: Math.max(0.5, Math.round((wN ? wAll / wN : 1) * 10) / 10) });
   return out;

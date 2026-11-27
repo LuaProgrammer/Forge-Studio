@@ -88,6 +88,18 @@ export function split_components(buf: Float64Array | number[]): Float64Array;
 export function stroke_polylines(buf: Float64Array | number[], width: number, join: number, cap: number, miter_limit: number): Float64Array;
 
 /**
+ * Trace an RGBA picture into colored layers (layer format, bottom first).
+ * `params`: `[mode, threshold, edge, scans, invert, speckle, cornerDeg, smooth, stack, removeBg, edgeBg, ignoreR, ignoreG, ignoreB, blur]`
+ * with mode 0 alpha, 1 brightness, 2 edges, 3 colors, 4 brightness steps, 5 grays; ignore = -1 for the lightest.
+ */
+export function trace_bitmap(rgba: Uint8Array | number[], w: number, h: number, params: Float64Array | number[]): Float64Array;
+
+/**
+ * Fitted outlines of `field > iso` (sub-path format). `field` is sampled at pixel centers.
+ */
+export function trace_field(field: Float32Array | number[], w: number, h: number, iso: number, corner_deg: number, smooth: number, speckle: number): Float64Array;
+
+/**
  * A variable-width stroke (the Width tool): polyline `[x, y, …]` with a half width per point. Each segment is a
  * trapezoid, each inner point a round join of its own width; all unioned (non-zero).
  */
@@ -113,6 +125,8 @@ export interface InitOutput {
     readonly simplify_ring: (a: number, b: number, c: number) => [number, number];
     readonly split_components: (a: number, b: number) => [number, number];
     readonly stroke_polylines: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
+    readonly trace_bitmap: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
+    readonly trace_field: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number];
     readonly width_outline: (a: number, b: number, c: number, d: number, e: number) => [number, number];
     readonly __wbindgen_externrefs: WebAssembly.Table;
     readonly __wbindgen_malloc: (a: number, b: number) => number;

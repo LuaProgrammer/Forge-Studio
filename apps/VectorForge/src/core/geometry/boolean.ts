@@ -35,6 +35,13 @@ export interface GeometryEngine {
   hardMask?(rgba: Uint8Array): void;
   /** Trace Bitmap's pixel-edge outlines of a mask. */
   maskRings?(mask: Uint8Array, w: number, h: number): RingSet;
+  /**
+   * Trace Bitmap (wasm-geometry/src/trace.rs): RGBA → colored layers of fitted Bézier outlines, bottom first.
+   * `params`: `[mode, threshold, edge, scans, invert, speckle, cornerDeg, smooth, stack, removeBg, edgeBg, ignoreR, ignoreG, ignoreB, blur]`.
+   */
+  traceBitmap?(rgba: Uint8Array, w: number, h: number, params: Float64Array): { color: [number, number, number]; d: import('../model/types').PathData }[];
+  /** Fitted outlines of `field > iso` (sampled at pixel centers): sub-pixel contours, corners, Schneider curves. */
+  traceField?(field: Float32Array, w: number, h: number, iso: number, cornerDeg: number, smooth: number, speckle: number): import('../model/types').PathData;
   /** Sprite packing: `[sheetW, sheetH, x, y, …]`. */
   packRects?(sizes: Float64Array, maxW: number, pad: number): Float64Array;
 }

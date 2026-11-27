@@ -35,3 +35,28 @@ rasterizes natively (Skia, often on the GPU), so a WASM rasterizer would have to
 geometry: VectorForge's `wasm-geometry` crate (booleans with real non-zero rules, offsetting, simplification) is wired in
 and picked up automatically once built (`npm run wasm`, see README). Good next candidates for it: stroke outlining,
 path flattening for hit tests on very dense paths, and Shape Builder regions.
+
+### Trace Bitmap (`wasm-geometry/src/trace.rs`)
+
+Path › Trace Bitmap runs in Rust (`trace_bitmap`, `trace_field`); `src/core/trace.ts` keeps a JS fallback and the
+modes the engine doesn't cover (color quantization picks masks in JS and fits them with `trace_field`, center lines,
+pixel art).
+
+1. **Field.** Alpha channel (white artwork on transparency traces by its coverage, filled #ffffff), darkness with
+   transparency composited onto white (Brightness), Sobel strength (Edges), or per color layer the coverage read from
+   the anti-aliased border pixels (Colors). Blur works on premultiplied color, so transparent pixels never bleed black.
+2. **Sub-pixel contours.** Marching squares; saddles resolved by the cell center.
+3. **Corners.** Turning angle at a 2 px scale above the Corner threshold (local maxima), moved to where the straight runs
+   on either side meet, so squares come out square instead of chamfered.
+4. **Curves.** Real straight edges become lines; the rest is a greedy Schneider fit (each curve reaches as far as it
+   stays within the tolerance from Curve smoothness, at most ~115° of turn) with shared tangents at the joins and
+   tangent-continuous joins to lines. A simple icon is tens of nodes.
+5. **Colors.** k-means palette from the flat pixels; border pixels only take a color found next to them; thin halo
+   colors (resampling, JPEG ringing) and specks merge into neighbours. Stacked layers reach under the colors above
+   that touch them, so a border is drawn once over solid paint: no gaps, no double edges. Cut-out layers are the
+   difference of two nested outlines, so neighbours share exactly the same curve.
+
+Every layer is filled with the color sampled from the picture (mean of its interior pixels).
+`node tests/e2e-trace-alpha.mjs` checks white and black icons on transparency and a three-color picture in the dialog.
+We looked at `vtracer`/`visioncortex`: it builds for WASM, but it traces the binary pixel staircase, while this pipeline
+places outlines between pixels using the anti-aliasing. That makes curves more accurate with fewer nodes.

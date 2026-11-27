@@ -1,6 +1,6 @@
 import { BRAND } from '../../brand';
 import type { Vec } from '../math/matrix';
-import type { BooleanOp } from '../model/types';
+import type { Anchor, BooleanOp, PathData } from '../model/types';
 import { decodeRings, encodeRings, jsEngine, OP_CODE, setEngine, type GeometryEngine, type RingSet } from './boolean';
 
 interface WasmExports {
@@ -22,6 +22,40 @@ interface WasmExports {
   hard_mask(rgba: Uint8Array): void;
   mask_rings(mask: Uint8Array, w: number, h: number): Float64Array;
   pack_rects(sizes: Float64Array, maxW: number, pad: number): Float64Array;
+  trace_bitmap?(rgba: Uint8Array, w: number, h: number, params: Float64Array): Float64Array;
+  trace_field?(field: Float32Array, w: number, h: number, iso: number, cornerDeg: number, smooth: number, speckle: number): Float64Array;
+}
+
+/** Trace sub-paths `[count, (closed, n, (x, y, ix, iy, ox, oy) × n) × count]` from index `i`. */
+export function readTraceSubs(buf: ArrayLike<number>, i: number): [PathData, number] {
+  const d: PathData = [];
+  const count = buf[i++] ?? 0;
+  for (let k = 0; k < count; k++) {
+    const closed = buf[i++] === 1, n = buf[i++];
+    const nodes: Anchor[] = [];
+    for (let j = 0; j < n; j++, i += 6) {
+      const a: Anchor = { x: buf[i], y: buf[i + 1], ix: buf[i + 2], iy: buf[i + 3], ox: buf[i + 4], oy: buf[i + 5] };
+      // Smooth where both handles are out and in line (the fitter joins curves that way).
+      const ux = a.x - a.ix, uy = a.y - a.iy, vx = a.ox - a.x, vy = a.oy - a.y;
+      const lu = Math.hypot(ux, uy), lv = Math.hypot(vx, vy);
+      if (lu > 1e-6 && lv > 1e-6 && (ux * vx + uy * vy) / (lu * lv) > 0.999) a.smooth = true;
+      nodes.push(a);
+    }
+    d.push({ closed, nodes });
+  }
+  return [d, i];
+}
+/** Trace layers `[count, (r, g, b, sub-paths) × count]`. */
+export function readTraceLayers(buf: ArrayLike<number>): { color: [number, number, number]; d: PathData }[] {
+  const out: { color: [number, number, number]; d: PathData }[] = [];
+  let i = 1;
+  for (let k = 0; k < (buf[0] ?? 0); k++) {
+    const color: [number, number, number] = [buf[i], buf[i + 1], buf[i + 2]];
+    const [d, j] = readTraceSubs(buf, i + 3);
+    out.push({ color, d });
+    i = j;
+  }
+  return out;
 }
 
 // Resolved at build time: empty when `npm run wasm` has not been run, so the app falls back to JS.
@@ -95,6 +129,8 @@ export async function loadWasmEngine(): Promise<GeometryEngine> {
       hardMask: (rgba) => m.hard_mask(rgba),
       maskRings: (mask, w, h) => decodeRings(m.mask_rings(mask, w, h)),
       packRects: (sizes, maxW, pad) => m.pack_rects(sizes, maxW, pad),
+      traceBitmap: m.trace_bitmap ? (rgba, w, h, params) => readTraceLayers(m.trace_bitmap!(rgba, w, h, params)) : undefined,
+      traceField: m.trace_field ? (field, w, h, iso, deg, smooth, speckle) => readTraceSubs(m.trace_field!(field, w, h, iso, deg, smooth, speckle), 0)[0] : undefined,
     };
     setEngine(eng);
     console.info(`[${BRAND.name}] WASM geometry engine ${m.engine_version()} ready`);

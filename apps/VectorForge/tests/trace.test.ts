@@ -51,3 +51,76 @@ describe('trace modes', () => {
     for (const p of TRACE_PRESETS) expect(() => traceImage(px, 40, 40, { ...TRACE_DEFAULTS, ...p.o })).not.toThrow();
   });
 });
+
+// The Rust tracer (wasm-geometry/src/trace.rs) through the app's engine loader: transparency, sampled colors,
+// few nodes, stacked colors without gaps.
+import { readFileSync } from 'node:fs';
+import * as wasm from '../wasm-geometry/pkg/wasm_geometry.js';
+import { readTraceLayers, readTraceSubs } from '../src/core/geometry/wasm';
+import { engine, jsEngine, setEngine, type GeometryEngine } from '../src/core/geometry/boolean';
+import { beforeAll } from 'vitest';
+import { hasTransparency } from '../src/core/trace';
+
+describe('Rust tracer', () => {
+  let rust: GeometryEngine;
+  beforeAll(async () => {
+    await wasm.default({ module_or_path: readFileSync(new URL('../wasm-geometry/pkg/wasm_geometry_bg.wasm', import.meta.url)) });
+    rust = { ...jsEngine, name: 'wasm',
+      traceBitmap: (p, w, h, pr) => readTraceLayers(wasm.trace_bitmap(p, w, h, pr)),
+      traceField: (f, w, h, iso, c, s, sp) => readTraceSubs(wasm.trace_field(f, w, h, iso, c, s, sp), 0)[0] };
+  });
+  const run = <T>(f: () => T) => { const was = engine(); setEngine(rust); try { return f(); } finally { setEngine(was); } };
+  // An anti-aliased (4× supersampled) icon: rounded square with a round hole, plus a disc.
+  const icon = (rgb: [number, number, number]) => canvas(120, 80, (x, y) => {
+    let c = 0;
+    for (let sy = 0; sy < 4; sy++) for (let sx = 0; sx < 4; sx++) {
+      const px = x + (sx + 0.5) / 4, py = y + (sy + 0.5) / 4;
+      const qx = Math.max(Math.abs(px - 40) - 18, 0), qy = Math.max(Math.abs(py - 40) - 18, 0);
+      const inSq = Math.hypot(qx, qy) < 12 && Math.hypot(px - 40, py - 40) > 12;
+      if (inSq || Math.hypot(px - 95, py - 40) < 16) c++;
+    }
+    return [...rgb, Math.round((c / 16) * 255)] as [number, number, number, number];
+  });
+  const nodes = (ls: { d: { nodes: unknown[] }[] }[]) => ls.reduce((a, l) => a + l.d.reduce((b, s) => b + s.nodes.length, 0), 0);
+
+  it('white artwork on transparency traces by alpha, filled white, with few nodes', () => {
+    const px = icon([255, 255, 255]);
+    expect(hasTransparency(px)).toBe(true);
+    const ls = run(() => traceImage(px, 120, 80, { ...TRACE_DEFAULTS, mode: 'alpha' }));
+    expect(ls.length).toBe(1);
+    expect(ls[0].color).toBe('#ffffff');
+    expect(ls[0].d.length).toBe(3); // outline, hole, disc
+    const n = nodes(ls);
+    expect(n).toBeGreaterThanOrEqual(12); expect(n).toBeLessThanOrEqual(24);
+    // Never black: brightness on white-on-transparent finds nothing instead of tracing the transparency.
+    expect(run(() => traceImage(px, 120, 80, { ...TRACE_DEFAULTS, mode: 'brightness' }))).toEqual([]);
+  });
+  it('black artwork traces the same shape, filled black', () => {
+    const px = icon([0, 0, 0]);
+    for (const mode of ['alpha', 'brightness'] as const) {
+      const ls = run(() => traceImage(px, 120, 80, { ...TRACE_DEFAULTS, mode }));
+      expect(ls.length).toBe(1); expect(ls[0].color).toBe('#000000'); expect(ls[0].d.length).toBe(3);
+    }
+  });
+  it('the disc is a handful of smooth curves close to the true circle', () => {
+    const ls = run(() => traceImage(icon([255, 255, 255]), 120, 80, { ...TRACE_DEFAULTS, mode: 'alpha' }));
+    const disc = ls[0].d.find((s) => s.nodes.every((a) => a.x > 70))!;
+    expect(disc.nodes.length).toBeGreaterThanOrEqual(3); expect(disc.nodes.length).toBeLessThanOrEqual(6);
+    for (const a of disc.nodes) { expect(Math.abs(Math.hypot(a.x - 95, a.y - 40) - 16)).toBeLessThan(0.5); expect(a.smooth).toBe(true); }
+  });
+  it('colors keep their sampled values and stack: the lower layer reaches under the upper one', () => {
+    const px = canvas(60, 40, (x, y) => (x < 4 || x >= 56 || y < 4 || y >= 36 ? W : x < 30 ? [220, 30, 30] : [30, 30, 220]));
+    const ls = run(() => traceImage(px, 60, 40, { ...TRACE_DEFAULTS, mode: 'colors', scans: 4, stack: true, removeBackground: true }));
+    expect(ls.map((l) => l.color)).toEqual(expect.arrayContaining(['#dc1e1e', '#1e1edc']));
+    const xs = ls[0].d[0].nodes.map((a) => a.x);
+    expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(50); // the bottom color spans both halves
+  });
+  it('blurring transparent white artwork keeps it white (premultiplied)', () => {
+    const ls = run(() => traceImage(icon([255, 255, 255]), 120, 80, { ...TRACE_DEFAULTS, mode: 'alpha', blur: 2 }));
+    expect(ls[0].color).toBe('#ffffff');
+  });
+  it('the JS fallback handles alpha and samples colors too', () => {
+    const ls = traceImage(icon([255, 255, 255]), 120, 80, { ...TRACE_DEFAULTS, mode: 'alpha', blur: 1 });
+    expect(ls.length).toBe(1); expect(ls[0].color).toBe('#ffffff');
+  });
+});

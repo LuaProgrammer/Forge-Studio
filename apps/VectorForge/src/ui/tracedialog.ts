@@ -3,8 +3,11 @@
 //  • It traces the current selection and follows it while open: every selected image, and anything else as the
 //    picture it draws (so a group of art can be retraced too). The preview shows one of them (‹ › for the others).
 //  • Presets (Black and White Logo, Line Art, Outline, 3 / 6 / 16 Colors, Photos, Shades of Gray, Pixel Art…).
-//  • Modes: Brightness cutoff, Edge detection, Color quantization (one scan); Brightness steps, Colors, Grays
-//    (several scans, stacked or side by side); Center lines (strokes, VectorCraft's); Pixel art.
+//  • Single scan: Alpha channel (transparent icons, white ones too), Brightness cutoff (transparency composited
+//    onto white), Edge detection, Color quantization, Center lines (strokes, VectorCraft's). Multiple scans: Colors
+//    (k-means palette, stacked so neighbours share their edges without gaps), Brightness steps, Grays. Pixel art.
+//    Every shape is filled with the color sampled from the picture. A picture with transparency opens on Alpha.
+//  • Curves (Rust engine): Corner threshold, Curve smoothness, Speckle filter; the node count shows under the preview.
 //  • Clean-up: blur first, speckles, smooth corners, optimize, snap curves to lines; leave out the background (the
 //    lightest color or one you pick, everywhere or only where it reaches the edges); detail (resolution).
 //  • Preview: result, over the original, or the original; live or with Update. Apply can replace the original.
@@ -15,6 +18,8 @@ import type { Editor } from '../core/editor';
 import { topLevelSelection } from '../core/commands';
 import { busy } from './busy';
 import { placeTrace, traceImage, TRACE_DEFAULTS, TRACE_PRESETS, type TraceLayer, type TraceOptions } from '../core/extensions';
+import { hasTransparency } from '../core/trace';
+import { engine } from '../core/geometry/boolean';
 import { toPath2D } from '../core/geometry/path';
 import { modal } from './dialogs';
 import { h, svgIcon, toast } from './dom';
@@ -29,11 +34,14 @@ let lastReplace = false;
 
 /** The full-size picture of one selected object (an image's own pixels, else what it draws), cached per object. */
 interface Source { id: string; name: string; full: HTMLCanvasElement; box?: Rect }
-const MODES: [TraceOptions['mode'], string][] = [
-  ['brightness', 'Brightness cutoff'], ['edges', 'Edge detection'], ['quantize', 'Color quantization'],
-  ['steps', 'Brightness steps (scans)'], ['colors', 'Colors (scans)'], ['grays', 'Grays (scans)'],
-  ['centerline', 'Center lines (strokes)'], ['pixel', 'Pixel art'],
-];
+type Scan = 'single' | 'multiple' | 'pixel';
+/** The modes on each tab (Inkscape's Single scan / Multiple scans / Pixel art). */
+const MODES: Record<Scan, [TraceOptions['mode'], string][]> = {
+  single: [['alpha', 'Alpha channel'], ['brightness', 'Brightness cutoff'], ['edges', 'Edge detection'], ['quantize', 'Color quantization'], ['centerline', 'Center lines (strokes)']],
+  multiple: [['colors', 'Colors'], ['steps', 'Brightness steps'], ['grays', 'Grays']],
+  pixel: [['pixel', 'Pixel art']],
+};
+const scanOf = (m: TraceOptions['mode']): Scan => (Object.keys(MODES) as Scan[]).find((k) => MODES[k].some(([v]) => v === m)) ?? 'single';
 
 export async function traceBitmapDialog(ed: Editor) {
   const s = ed.store;
@@ -45,6 +53,7 @@ export async function traceBitmapDialog(ed: Editor) {
   let result: TraceLayer[] = [];
   let W = 1, H = 1, px: Uint8ClampedArray = new Uint8ClampedArray(4);
   let small: HTMLCanvasElement | null = null;
+  let modeTouched = false, autoFor = '', autoNote = '';
 
   const sourceOf = (id: string): Promise<Source | null> => {
     let p = cache.get(id);
@@ -89,7 +98,14 @@ export async function traceBitmapDialog(ed: Editor) {
     preview.width = pw * k; preview.height = ph * k; preview.style.width = `${pw}px`; preview.style.height = `${ph}px`;
     const p = preview.getContext('2d')!;
     p.setTransform(1, 0, 0, 1, 0, 0);
-    p.fillStyle = '#fff'; p.fillRect(0, 0, preview.width, preview.height);
+    // A transparency checkerboard, dark when the trace is all light colors (white artwork stays visible).
+    const lumOf = (c: string) => { const v = parseInt(c.slice(1), 16); return (0.2126 * ((v >> 16) & 255) + 0.7152 * ((v >> 8) & 255) + 0.0722 * (v & 255)) / 255; };
+    const dark = result.length > 0 && result.every((l) => lumOf(l.color) > 0.8);
+    const sq = 8 * k;
+    p.fillStyle = dark ? '#3c3c3c' : '#ffffff'; p.fillRect(0, 0, preview.width, preview.height);
+    p.fillStyle = dark ? '#4a4a4a' : '#e8e8e8';
+    for (let y = 0; y < preview.height; y += sq) for (let x = (y / sq) % 2 ? sq : 0; x < preview.width; x += sq * 2) p.fillRect(x, y, sq, sq);
+    preview.dataset.bg = dark ? 'dark' : 'light';
     if (small && view !== 'result') { p.globalAlpha = view === 'over' ? 0.35 : 1; p.drawImage(small, 0, 0, preview.width, preview.height); p.globalAlpha = 1; }
     if (view === 'original') return;
     p.setTransform((pw * k) / W, 0, 0, (ph * k) / H, 0, 0);
@@ -104,7 +120,7 @@ export async function traceBitmapDialog(ed: Editor) {
     result = traceImage(px, W, H, o);
     const paths = result.reduce((a, l) => a + l.d.length, 0);
     const nodes = result.reduce((a, l) => a + l.d.reduce((b, sp) => b + sp.nodes.length, 0), 0);
-    info.textContent = `${result.length} layer${result.length === 1 ? '' : 's'}, ${paths} paths, ${nodes} nodes · ${W} × ${H} px · ${Math.round(performance.now() - t0)} ms`;
+    info.textContent = `${result.length} layer${result.length === 1 ? '' : 's'}, ${paths} paths, ${nodes} nodes · ${W} × ${H} px · ${Math.round(performance.now() - t0)} ms${autoNote ? ` · ${autoNote}` : ''}`;
     draw();
   };
   /** The previewed source at the traced resolution. */
@@ -125,6 +141,16 @@ export async function traceBitmapDialog(ed: Editor) {
     if (!src) { small = null; W = H = 1; run(); return; }
     const sm = sample(src);
     small = sm.c; W = sm.w; H = sm.h; px = sm.px;
+    // A picture with transparency is traced by its alpha channel (white icons on transparency would otherwise
+    // vanish into the white they are composited on); an opaque one by brightness. Once per picture, until the
+    // mode is picked by hand.
+    autoNote = '';
+    if (!modeTouched && autoFor !== src.id) {
+      autoFor = src.id;
+      const t = hasTransparency(px);
+      if (t && o.mode === 'brightness') { o.mode = 'alpha'; autoNote = 'Transparent picture: tracing its alpha channel'; refresh(); }
+      else if (!t && o.mode === 'alpha') { o.mode = 'brightness'; autoNote = 'No transparency: tracing by brightness'; refresh(); }
+    }
     run();
   };
   /** The selection changed (or the dialog opened): what will be traced. */
@@ -175,12 +201,26 @@ export async function traceBitmapDialog(ed: Editor) {
   const preset = selectField('Preset', [['', 'Custom'], ...TRACE_PRESETS.map((p, i) => [String(i), p.name] as [string, string])], matchPreset, (v) => {
     if (v === '') return;
     Object.assign(o, TRACE_DEFAULTS, TRACE_PRESETS[Number(v)].o);
+    if (TRACE_PRESETS[Number(v)].o.mode) modeTouched = true;
     changed(true);
   });
   add(preset.el, undefined, () => preset.bindings.forEach((b) => b.sync?.()));
-  const mode = selectField('Mode', MODES, () => o.mode, (v) => { o.mode = v; changed(true); });
-  add(mode.el, undefined, () => mode.bindings.forEach((b) => b.sync?.()));
-  range('Threshold', 0, 1, 0.01, () => o.threshold, (v) => { o.threshold = v; }, M('brightness', 'centerline'), '', false, 'Pixels darker than this are traced');
+  // Scan tabs, then the modes of the current tab.
+  const firstOf = (k: Scan): TraceOptions['mode'] => (k === 'single' ? (hasTransparency(px) ? 'alpha' : 'brightness') : MODES[k][0][0]);
+  const tabBtns = (Object.keys(MODES) as Scan[]).map((k) => {
+    const b = h('button', { class: 'xp-tab', title: k === 'single' ? 'One traced shape' : k === 'multiple' ? 'One shape per color or brightness level' : 'Every pixel edge kept' },
+      k === 'single' ? 'Single scan' : k === 'multiple' ? 'Multiple scans' : 'Pixel art');
+    b.onclick = () => { if (scanOf(o.mode) === k) return; modeTouched = true; o.mode = firstOf(k); changed(true); };
+    return { k, b };
+  });
+  add(h('div', { class: 'xp-tabs trace-scan' }, ...tabBtns.map((t) => t.b)), undefined, () => tabBtns.forEach((t) => t.b.classList.toggle('on', scanOf(o.mode) === t.k)));
+  // One select per tab (the same field component), so each lists only its own modes.
+  for (const k of ['single', 'multiple'] as Scan[]) {
+    const mode = selectField('Mode', MODES[k], () => o.mode, (v) => { modeTouched = true; o.mode = v; changed(true); });
+    add(mode.el, () => scanOf(o.mode) === k, () => mode.bindings.forEach((b) => b.sync?.()));
+  }
+  range('Alpha cutoff', 0.01, 0.99, 0.01, () => o.threshold, (v) => { o.threshold = v; }, M('alpha'), '', false, 'Pixels more opaque than this are traced (the outline follows the anti-aliasing in between)');
+  range('Threshold', 0, 1, 0.01, () => o.threshold, (v) => { o.threshold = v; }, M('brightness', 'centerline'), '', false, 'Pixels darker than this are traced (transparent pixels count as white)');
   range('Edge strength', 0.01, 1, 0.01, () => o.edge ?? 0.25, (v) => { o.edge = v; }, M('edges'), '', false, 'How sharp a change in brightness counts as an edge');
   range('Colors', 2, 64, 1, () => o.scans, (v) => { o.scans = v; }, M('colors', 'quantize'));
   range('Scans', 2, 32, 1, () => o.scans, (v) => { o.scans = v; }, M('steps', 'grays'));
@@ -197,11 +237,13 @@ export async function traceBitmapDialog(ed: Editor) {
     () => { pickBox.checked = !!o.ignoreColor; ignore.el.hidden = !o.ignoreColor; lightest.hidden = !!o.ignoreColor; ignore.sync(); });
   check('Only where it reaches the edges', () => !!o.edgeBackground, (v) => { o.edgeBackground = v; }, bgOn, 'The same color enclosed by others is still traced');
   head('Clean up');
-  check('Invert', () => o.invert, (v) => { o.invert = v; });
+  check('Invert', () => o.invert, (v) => { o.invert = v; }, () => !scans() && o.mode !== 'pixel', 'Trace the other side: the light (or transparent) parts');
   range('Blur first', 0, 8, 0.5, () => o.blur ?? 0, (v) => { o.blur = v; }, undefined, ' px', false, 'Soften the picture before tracing: smoother outlines from noisy pictures and photos');
-  range('Speckles', 0, 200, 1, () => o.speckles, (v) => { o.speckles = v; }, undefined, ' px', false, 'Spots smaller than this are left out');
-  range('Smooth corners', 0, 1, 0.05, () => o.smooth, (v) => { o.smooth = v; }, curves);
-  range('Optimize', 0, 3, 0.05, () => o.optimize, (v) => { o.optimize = v; }, curves, '', false, 'How closely the curves follow the pixels (higher: fewer nodes)');
+  range('Speckle filter', 0, 200, 1, () => o.speckles, (v) => { o.speckles = v; }, undefined, ' px²', false, 'Spots smaller than this area are left out (with colors: merged into their surroundings)');
+  range('Corner threshold', 0, 180, 1, () => o.corners ?? 60, (v) => { o.corners = v; }, curves, '°', false, 'A bend sharper than this stays a sharp corner; lower: more corners, higher: rounder');
+  range('Curve smoothness', 0, 1, 0.05, () => o.smooth, (v) => { o.smooth = v; }, curves, '', false, 'Spline precision: low follows the pixels closely, high gives smoother curves with fewer nodes');
+  // The JS fitting's tolerance: center lines (and everything when the Rust engine isn't loaded).
+  range('Optimize', 0, 3, 0.05, () => o.optimize, (v) => { o.optimize = v; }, () => curves() && (o.mode === 'centerline' || !engine().traceBitmap), '', false, 'How closely the curves follow the pixels (higher: fewer nodes)');
   check('Snap curves to lines', () => !!o.snapLines, (v) => { o.snapLines = v; }, curves, 'Nearly straight curves become lines, nearly level or upright lines exactly so');
   range('Detail', 100, 3000, 50, () => o.resolution ?? 900, (v) => { o.resolution = v; }, undefined, ' px', true, 'The largest side of the picture as it is traced: more is finer and slower');
   head('Result');
@@ -238,7 +280,7 @@ export async function traceBitmapDialog(ed: Editor) {
   });
   applyBtn.onclick = apply;
   const reset = h('button', { class: 'btn', title: 'Back to the default settings' }, 'Reset');
-  reset.onclick = () => { Object.assign(o, TRACE_DEFAULTS); changed(true); };
+  reset.onclick = () => { Object.assign(o, TRACE_DEFAULTS); modeTouched = false; autoFor = ''; changed(true); };
 
   const off = s.on('selection', () => { void follow(); });
   const close = modal('Trace Bitmap', h('div', { class: 'trace' },

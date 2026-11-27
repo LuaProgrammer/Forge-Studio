@@ -185,8 +185,14 @@ is run by the tests, so it stays working.
   and follows it** while open: every selected image, and any other art as the picture it draws (‹ › previews each;
   Apply traces them all in one undo step). **Presets** (Black and White Logo, Sketched Art, Silhouettes, Line Art,
   Technical Drawing, Outline, Edges, 3 / 6 / 16 Colors, Low / High Fidelity Photo, Shades of Gray, Brightness Steps,
-  Pixel Art). **Modes**: Brightness cutoff, Edge detection, Color quantization; Brightness steps, Colors and Grays as
-  scans (stacked or side by side); **Center lines** (thin lines become stroked open paths as wide as the lines, wider
+  Pixel Art, Transparent Icon, Logo). **Single scan**: **Alpha channel** (icons on transparency, white ones too;
+  a picture with transparency opens on it), Brightness cutoff (transparent pixels count as white, never black), Edge
+  detection, Color quantization; **Multiple scans**: Colors, Brightness steps and Grays (stacked so neighbouring
+  colors share their edges with no gaps, or cut out side by side). Each shape is filled with the **color sampled
+  from the picture** (white artwork comes out #ffffff). The Rust tracer places outlines between pixels using the
+  anti-aliasing, keeps sharp corners, uses lines for straight edges and fits few smooth cubic Béziers elsewhere
+  (tens of nodes for a simple icon). **Corner threshold**, **Curve smoothness** and **Speckle filter** tune it.
+  **Center lines** (thin lines become stroked open paths as wide as the lines, wider
   areas filled outlines); **Pixel art** (every pixel corner kept, or rounded with Curves). Clean-up: Invert, Blur
   first, Speckles, Smooth corners, Optimize, **Snap curves to lines**, Detail (the traced resolution). **Remove
   background**: the lightest color or one you pick, everywhere or **only where it reaches the edges**. The preview
@@ -638,7 +644,8 @@ bar's badge says **WASM** (**JS** means it's missing).
 | `enclosed_regions` | the areas shapes enclose, gaps closed first (grow by half the gap, shrink back) | Shape Builder (Gaps) |
 | `mesh_raster` | mesh gradient pixels (Catmull-Rom across the grid) | mesh fills |
 | `halftone_dots`, `hard_mask` | halftone dot positions and inks; hard-edged coverage | Color Halftone |
-| `mask_rings` | pixel-edge outlines of a mask | Trace Bitmap |
+| `mask_rings` | pixel-edge outlines of a mask | Trace Bitmap (JS fallback, pixel art) |
+| `trace_bitmap`, `trace_field` | sub-pixel contours → corners → lines and Schneider Béziers; stacked color layers | Trace Bitmap |
 | `pack_rects` | skyline packing, tallest first | Sprite Sheet export |
 | `alpha_bleed` | Pixelfix-style edge bleed | PNG export for Roblox |
 
