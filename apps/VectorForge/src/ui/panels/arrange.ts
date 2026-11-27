@@ -137,7 +137,8 @@ export class AlignPanel extends Panel {
   }
 }
 
-/** Pathfinder (Ctrl+Shift+F9): Inkscape's shape modes (one path right away) + Illustrator's pathfinders. */
+/** Pathfinder (Ctrl+Shift+F9): Inkscape's shape modes (one path right away), then Illustrator's pathfinders and the
+ *  Path menu's cut / join / split / convert operations in one grid. */
 export class PathfinderPanel extends Panel {
   constructor(ed: Editor) { super(ed, 'pathfinder'); this.rebuild(); }
   build() {
@@ -152,9 +153,8 @@ export class PathfinderPanel extends Panel {
       h('div', { class: 'plabel' }, 'Pathfinders'),
       h('div', { class: 'pf-grid' },
         pf('divide', 'Divide', 'Every overlap becomes its own piece'), pf('trim', 'Trim', 'Removes hidden parts, keeps colors'), pf('merge', 'Merge', 'Trim and unite pieces with the same fill'),
-        pf('crop', 'Crop', 'The top shape crops the others'), pf('outline', 'Outline', 'Each shape becomes its outline'), pf('minusBack', 'Minus Back', 'Shapes behind are cut from the top shape')),
-      h('div', { class: 'plabel' }, 'Inkscape'),
-      h('div', { class: 'pf-grid' }, ...INKSCAPE_OPS.map(([ic, label, t, run]) => h('button', { class: 'pf-btn', title: t, onclick: () => run(s) }, svgIcon(ICONS[ic], 20), h('span', {}, label)))),
+        pf('crop', 'Crop', 'The top shape crops the others'), pf('outline', 'Outline', 'Each shape becomes its outline'), pf('minusBack', 'Minus Back', 'Shapes behind are cut from the top shape'),
+        ...INKSCAPE_OPS.map(([ic, label, t, run]) => h('button', { class: 'pf-btn', title: t, onclick: () => run(s) }, svgIcon(ICONS[ic], 20), h('span', {}, label)))),
       h('div', { class: 'plabel' }, 'Offset'),
       this.row(this.btn('Inset 1px', () => offsetSelection(s, -1)), this.btn('Outset 1px', () => offsetSelection(s, 1))),
     );
@@ -170,6 +170,7 @@ export const INKSCAPE_OPS: [IconName, string, string, (s: Editor['store']) => un
   ['splitPath', 'Split Path', 'Each part becomes its own path, holes staying with their outline', splitPath],
   ['fracture', 'Fracture', 'Every overlap becomes its own piece, whole objects kept (Shift+Alt+F)', fracture],
   ['flatten', 'Flatten', 'Removes what is hidden under the objects above (Shift+F)', flatten],
+  ['toPath', 'Object to Path', 'Shapes, stars and live effects become plain editable paths (Shift+Ctrl+C)', bakeSelection],
   ['strokeToPath', 'Stroke to Path', 'Strokes become filled shapes, with their display, effects and extra strokes (Ctrl+Alt+C)', strokeToPath],
 ];
 

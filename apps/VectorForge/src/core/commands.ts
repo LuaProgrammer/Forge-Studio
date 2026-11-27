@@ -4,7 +4,8 @@ import { Store } from './model/store';
 import { createNode, uid } from './model/factory';
 import { isContainer, type BooleanOp, type ContainerNode, type PathData, type PathNode, type Style, type SubPath, type VNode } from './model/types';
 import { localBounds, nodeGeometry, radialInstances, selectionBounds, worldBounds } from './geometry/compute';
-import { anchor, clonePath, flattenPath, pathBounds, transformPath, translatePath } from './geometry/path';
+import { anchor, clonePath, flattenPath, pathBounds, polygonArea, transformPath, translatePath } from './geometry/path';
+import { offsetPathStructural } from './geometry/pathoffset';
 import { applyLiveCorners, hasLiveCorners, rectCorner, starPath } from './geometry/corners';
 import { engine } from './geometry/boolean';
 import { fitRing } from './geometry/fit';
@@ -498,9 +499,17 @@ export function offsetSelection(store: Store, distance: number) {
     if (!n || !(n.type === 'path' || n.type === 'rect' || n.type === 'star' || n.type === 'ellipse' || n.type === 'boolean' || n.type === 'radial')) continue;
     const d = nodeGeometry(store, id);
     if (!d) continue;
+    // The distance is on screen / in the document: undo the object's own scale.
+    const t = n.transform, k = Math.sqrt(Math.abs(t.scaleX * t.scaleY)) || 1, dist = distance / k;
     const rings = flattenPath(d, 0.1).filter((r) => r.closed && r.pts.length >= 3).map((r) => r.pts);
-    const out = engine().offset(rings, n.style.fillRule === 'evenodd' || n.type === 'boolean' ? 1 : 0, distance);
-    replaceWithPath(store, id, ringsToFittedPath(out), true);
+    const evenodd = n.style.fillRule === 'evenodd' || n.type === 'boolean';
+    const out = engine().offset(rings, evenodd ? 1 : 0, dist);
+    // Keep the path's own nodes (lines stay lines, corners stay corners) when the offset can; the polygon offset,
+    // re-fitted to curves, only when it can't (loops, crossings): fitting tiny rounded corners as one smooth run
+    // is what turned a 1px Outset of a rectangle into a blob.
+    const polyArea = out.reduce((a, r) => a + Math.abs(polygonArea(r)), 0);
+    const kept = offsetPathStructural(d.map((sp) => ({ closed: sp.closed, nodes: sp.nodes.map(({ r: _r, cs: _c, ...a }) => a) })), dist, polyArea);
+    replaceWithPath(store, id, kept ?? ringsToFittedPath(out), kept ? evenodd : true);
   }
   store.commit(distance > 0 ? 'Outset' : 'Inset');
 }

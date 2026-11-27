@@ -10,6 +10,7 @@ import { localBounds, worldBounds } from '../geometry/compute';
 import { isPointKind } from '../paint/gradx';
 import { colorAtPoint } from '../paint/gradconvert';
 import type { MeshTool } from './mesh-tool';
+import { slotPaint, slotPatch } from '../paint/paintslot';
 
 type Grad = Extract<Paint, { type: 'linear' | 'radial' }>;
 type Line = { x1: number; y1: number; x2: number; y2: number };
@@ -33,23 +34,99 @@ type Line = { x1: number; y1: number; x2: number; y2: number };
 export class GradientTool implements Tool {
   id = 'gradient' as const;
   cursor = 'crosshair';
-  hint = 'Drag across the selection to set the gradient · drag ends/stops to edit · double-click the line: add stop · drag a stop away: remove · Shift: 45°';
+  hint = 'Drag across the selection to set the gradient (Ctrl: 15° steps) · drag ends/stops to edit · Shift+drag: pick several handles, Shift+click: add one · double-click the line: add stop · drag a stop away: remove';
   private drag: { kind: 'new'; a: Vec; b: Vec } | { kind: 'end'; which: 0 | 1 } | { kind: 'stop'; i: number } | { kind: 'body'; start: Vec; a0: Vec; b0: Vec }
-    | { kind: 'ratio' } | { kind: 'point'; i: number; start: Vec; p0: Vec; moved: boolean } | { kind: 'reach'; i: number } | { kind: 'mesh' } | null = null;
+    | { kind: 'ratio' } | { kind: 'point'; i: number; start: Vec; p0: Vec; moved: boolean } | { kind: 'reach'; i: number } | { kind: 'mesh' }
+    | { kind: 'marquee'; start: Vec; moved: boolean }
+    | { kind: 'multi'; start: Vec; grab: string; grab0: Vec; base: Map<string, Paint>; moved: boolean } | null = null;
+  /**
+   * Picked handles (Inkscape's: Shift+drag a rubber band round them, Shift+click to add or drop one): 'a' / 'b' the
+   * ends, `s<i>` stops, `p<i>` color points. Dragging one of them moves them all; the arrow keys and Delete act on them.
+   */
+  picked = new Set<string>();
+  private pickSig = '';
   constructor(private ed: Editor) {}
   busy() { return !!this.drag; }
+  /** Another object, paint or stacked layer: let go of the picked handles. */
+  private syncPicked() {
+    const sig = `${this.target()[0] ?? ''}|${this.pk()}|${this.ed.paintIndex}|${this.ed.gradLayer}`;
+    if (sig !== this.pickSig) { this.pickSig = sig; this.picked.clear(); }
+  }
+  private keyOf(h: { kind: string; which?: 0 | 1; i?: number }): string | null {
+    return h.kind === 'end' ? (h.which ? 'b' : 'a') : h.kind === 'stop' ? `s${h.i}` : h.kind === 'point' ? `p${h.i}` : null;
+  }
+  /** World position of a handle (stops: on the line itself). */
+  private handleWorld(key: string): Vec | null {
+    const pp = this.points();
+    if (pp) { const q = pp.pts.find((x) => `p${x.i}` === key); return q ? q.p : null; }
+    const e = this.ends(); if (!e) return null;
+    if (key === 'a') return e.a;
+    if (key === 'b') return e.b;
+    const st = this.stopsOf(e.g)[Number(key.slice(1))];
+    return st ? { x: e.a.x + (e.b.x - e.a.x) * st.offset, y: e.a.y + (e.b.y - e.a.y) * st.offset } : null;
+  }
+  /** Every handle key of the first target's gradient. */
+  private allKeys(): string[] {
+    const pp = this.points();
+    if (pp) return pp.pts.map((x) => `p${x.i}`);
+    const e = this.ends(); if (!e) return [];
+    return ['a', 'b', ...this.stopsOf(e.g).map((_, i) => `s${i}`)];
+  }
+  private localEnds(g: Grad): [Vec, Vec] {
+    const L = this.lineOf(g);
+    if (L) return [{ x: L.x1, y: L.y1 }, { x: L.x2, y: L.y2 }];
+    const r = g as Extract<Grad, { type: 'radial' }>;
+    return [{ x: r.cx, y: r.cy }, { x: r.cx + r.r, y: r.cy }];
+  }
+  private withLine(g: Grad, a: Vec, b: Vec): Grad {
+    if (g.type === 'radial') return { ...g, cx: a.x, cy: a.y, fx: a.x, fy: a.y, r: Math.hypot(b.x - a.x, b.y - a.y) };
+    const line = { x1: a.x, y1: a.y, x2: b.x, y2: b.y }, k = this.layer(g);
+    return k ? { ...g, layers: g.layers!.map((L, i) => (i === k - 1 ? { ...L, ...line } : L)) } : { ...g, ...line };
+  }
+  /** Move the picked handles of every target by a world offset, from their state in `base`. */
+  private movePicked(base: Map<string, Paint>, dx: number, dy: number) {
+    const s = this.ed.store, e0 = this.ends();
+    // Stops slide along the line by the offset's share of it (the first target's line, as drawn).
+    let dt = 0;
+    if (e0) {
+      const ax = e0.b.x - e0.a.x, ay = e0.b.y - e0.a.y, L2 = ax * ax + ay * ay || 1;
+      dt = (dx * ax + dy * ay) / L2;
+    }
+    for (const id of this.target()) {
+      const g0 = base.get(id);
+      if (!g0 || (g0.type !== 'linear' && g0.type !== 'radial')) continue;
+      const m = s.worldMatrix(id), inv = invert(m);
+      const mv = (p: Vec) => { const w = apply(m, p); return apply(inv, { x: w.x + dx, y: w.y + dy }); };
+      if (this.pointy(g0)) {
+        this.put(id, { ...g0, pts: (g0.pts ?? []).map((q, i) => (this.picked.has(`p${i}`) ? { ...q, ...mv(q) } : q)) });
+        continue;
+      }
+      const [a, b] = this.localEnds(g0);
+      let g = this.withLine(g0, this.picked.has('a') ? mv(a) : a, this.picked.has('b') ? mv(b) : b);
+      // Both ends moving carry the stops along; otherwise picked stops slide.
+      if (!(this.picked.has('a') && this.picked.has('b'))) {
+        const st0 = this.stopsOf(g0);
+        if (st0.some((_, i) => this.picked.has(`s${i}`))) g = this.withStops(g, st0.map((x, i) => (this.picked.has(`s${i}`) ? { ...x, offset: Math.max(0, Math.min(1, x.offset + dt)) } : x)));
+      }
+      this.put(id, g);
+    }
+  }
 
   private target() {
     const s = this.ed.store, ids = topLevelSelection(s).filter((id) => { const t = s.get(id)?.type; return t !== 'group' && t !== 'layer' && t !== 'image'; });
     return ids;
   }
   private pk(): 'fill' | 'stroke' { return this.ed.paintTarget; }
-  private grad(id: string): Grad | null { const p = this.ed.store.get(id)?.style[this.pk()]; return p && (p.type === 'linear' || p.type === 'radial') ? p : null; }
+  /** The paint being edited on `id`: the picked fill / stroke row (Appearance), else the main one. */
+  private paintOf(id: string): Paint | null { const st = this.ed.store.get(id)?.style; return st ? slotPaint(st, this.pk(), this.ed.paintIndex) : null; }
+  /** The style patch that puts `g` in that paint. */
+  private patch(id: string, g: Paint): Partial<Style> { return slotPatch(this.ed.store.get(id)!.style, this.pk(), this.ed.paintIndex, g); }
+  private grad(id: string): Grad | null { const p = this.paintOf(id); return p && (p.type === 'linear' || p.type === 'radial') ? p : null; }
   /** The mesh tool does the mesh gradients (fills only). */
   private meshTool() { return this.ed.tools.get('mesh') as MeshTool | undefined; }
   private meshMode(): boolean {
     const id = this.target()[0];
-    if (!id || this.pk() !== 'fill' || this.ed.store.get(id)?.style.fill.type !== 'mesh') return false;
+    if (!id || this.pk() !== 'fill' || this.ed.paintIndex >= 0 || this.ed.store.get(id)?.style.fill.type !== 'mesh') return false;
     const mt = this.meshTool(); if (!mt) return false;
     if (mt.target !== id) { mt.target = id; mt.picked.clear(); }
     return true;
@@ -83,7 +160,7 @@ export class GradientTool implements Tool {
       const n = s.get(id)!;
       const inv = invert(s.worldMatrix(id));
       const la = apply(inv, a), lb = apply(inv, b);
-      const cur = n.style[this.pk()];
+      const cur = this.paintOf(id) ?? n.style[this.pk()];
       let g: Paint;
       if (cur.type === 'radial') g = { ...cur, cx: la.x, cy: la.y, fx: la.x, fy: la.y, r: Math.hypot(lb.x - la.x, lb.y - la.y) };
       else if (cur.type === 'linear' && !isPointKind(cur)) {
@@ -94,11 +171,11 @@ export class GradientTool implements Tool {
         const stops = [{ offset: 0, color: cur.type === 'solid' ? cur.color : '#ffffff', alpha: cur.type === 'solid' ? cur.alpha : 1 }, { offset: 1, color: '#000000', alpha: 1 }];
         g = { type: 'linear', x1: la.x, y1: la.y, x2: lb.x, y2: lb.y, stops };
       }
-      s.update(id, { style: { [this.pk()]: g } as Partial<Style> }, true);
+      s.update(id, { style: this.patch(id, g) }, true);
     }
     s.emit('change');
   }
-  private put(id: string, g: Paint) { this.ed.store.update(id, { style: { [this.pk()]: g } as Partial<Style> }, true); this.ed.store.emit('change'); }
+  private put(id: string, g: Paint) { this.ed.store.update(id, { style: this.patch(id, g) }, true); this.ed.store.emit('change'); }
   /** Stop squares sit on a rail beside the line (so the ones at the ends don't cover the end handles). */
   private static RAIL = 14;
   private stopSpot(A: Vec, B: Vec, t: number): Vec {
@@ -187,7 +264,7 @@ export class GradientTool implements Tool {
   /** Snap a dragged gradient end `p` (leaving from `from`); Shift keeps 45° steps from it. */
   private snapEnd(e: PointerInfo, p: Vec, from: Vec | null): Vec {
     const ed = this.ed;
-    if (e.shift && from) {
+    if ((e.shift || e.constrain) && from) {
       // On its 45° step: a snap is projected back onto the step.
       const sp = ed.snapper.snapDrag(p, ed.viewport.zoom, { bypass: e.alt, what: 'gradient', handle: true, extra: this.extras() });
       const dx = p.x - from.x, dy = p.y - from.y, L = Math.hypot(dx, dy) || 1, ux = dx / L, uy = dy / L;
@@ -205,12 +282,37 @@ export class GradientTool implements Tool {
     if (this.meshMode()) {
       const mt = this.meshTool()!, hitP = (mt as unknown as { hitPoint(p: Vec): number | null }).hitPoint(e.screen);
       const hit = this.ed.hit(e.world, true);
+      // Shift+drag: the mesh tool's rubber band round several points.
+      if (hitP === null && e.shift) { this.drag = { kind: 'mesh' }; mt.down(e); return; }
       // Another object: pick it (the Mesh tool would give it a mesh).
       if (hitP === null && hit && hit !== mt.target) { this.ed.store.setSelection([hit]); return; }
       if (hitP === null && !hit) { mt.picked.clear(); this.ed.requestRender(); this.ed.hooks.toolOptionsChanged?.(); return; }
       this.drag = { kind: 'mesh' }; mt.down(e); return;
     }
     const h = this.hitHandles(e.screen);
+    this.syncPicked();
+    const key = h ? this.keyOf(h) : null;
+    if (key) {
+      const idx = key[0] === 's' || key[0] === 'p' ? Number(key.slice(1)) : -1;
+      if (idx >= 0 && this.ed.gradStop !== idx) { this.ed.gradStop = idx; this.ed.store.emit('change'); this.ed.hooks.toolOptionsChanged?.(); }
+      if (e.shift) {
+        // Shift+click: add the handle to the picked ones, or drop it.
+        if (this.picked.has(key)) this.picked.delete(key); else this.picked.add(key);
+        this.ed.requestRender(); return;
+      }
+      if (this.picked.has(key) && this.picked.size > 1) {
+        // One of several picked handles: they all move together.
+        const base = new Map<string, Paint>();
+        for (const id of this.target()) { const p = this.paintOf(id); if (p) base.set(id, JSON.parse(JSON.stringify(p))); }
+        this.drag = { kind: 'multi', start: e.world, grab: key, grab0: this.handleWorld(key) ?? e.world, base, moved: false };
+        return;
+      }
+      this.picked = new Set([key]);
+    } else if (e.shift && !h) {
+      // Shift+drag away from the handles: a rubber band picks the handles inside it.
+      this.drag = { kind: 'marquee', start: e.world, moved: false };
+      return;
+    }
     if (h?.kind === 'point') {
       const pp = this.points()!;
       if (this.ed.gradStop !== h.i) { this.ed.gradStop = h.i; this.ed.store.emit('change'); this.ed.hooks.toolOptionsChanged?.(); }
@@ -220,6 +322,7 @@ export class GradientTool implements Tool {
     if (h?.kind === 'reach') { this.drag = { kind: 'reach', i: h.i }; return; }
     if (this.points()) {
       // Point gradients: a click on another object picks it; elsewhere nothing (double-click adds a point).
+      if (!h) { this.picked.clear(); this.ed.requestRender(); }
       const hit = this.ed.hit(e.world);
       if (hit && !this.target().includes(hit)) this.ed.store.setSelection([hit]);
       return;
@@ -231,6 +334,7 @@ export class GradientTool implements Tool {
     if (h?.kind === 'body') { const en = this.ends()!; this.drag = { kind: 'body', start: e.world, a0: en.a, b0: en.b }; return; }
     if (h?.kind === 'ratio') { this.drag = { kind: 'ratio' }; return; }
     if (h) { this.drag = h; if (h.kind === 'stop' && this.ed.gradStop !== h.i) { this.ed.gradStop = h.i; this.ed.store.emit('change'); } return; }
+    this.picked.clear();
     const a = this.snapEnd(e, e.world, null);
     this.drag = { kind: 'new', a, b: a };
   }
@@ -240,6 +344,28 @@ export class GradientTool implements Tool {
     if (!dragging || !d) { const hh = this.hitHandles(e.screen); this.ed.setCursor(hh ? (hh.kind === 'body' ? 'move' : 'pointer') : 'crosshair'); return; }
     const ends = this.ends();
     const ed = this.ed;
+    if (d.kind === 'marquee') {
+      if (!d.moved && Math.hypot(e.world.x - d.start.x, e.world.y - d.start.y) * ed.viewport.zoom < 3) return;
+      d.moved = true;
+      ed.overlay.marquee = rectFrom(d.start, e.world);
+      ed.requestRender();
+      return;
+    }
+    if (d.kind === 'multi') {
+      if (!d.moved && Math.hypot(e.world.x - d.start.x, e.world.y - d.start.y) * ed.viewport.zoom < 2) return;
+      d.moved = true;
+      let dx = e.world.x - d.start.x, dy = e.world.y - d.start.y;
+      if (e.shift || e.constrain) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }
+      // The grabbed handle snaps (ends and color points; stops slide along the line); the others keep their distance.
+      if (d.grab[0] !== 's') {
+        const sp = ed.snapper.snapDrag({ x: d.grab0.x + dx, y: d.grab0.y + dy }, ed.viewport.zoom, { bypass: e.alt, what: 'handle', handle: true, extra: this.extras() });
+        ed.overlay.lines = sp.lines;
+        dx = sp.p.x - d.grab0.x; dy = sp.p.y - d.grab0.y;
+      }
+      this.movePicked(d.base, dx, dy);
+      ed.status(`${this.picked.size} handles · Δ ${Math.round(dx * 10) / 10}, ${Math.round(dy * 10) / 10} px · Shift: one axis · Alt: no snapping`);
+      return;
+    }
     if (d.kind === 'point' || d.kind === 'reach') {
       const pp = this.points(); if (!pp) return;
       const inv = invert(ed.store.worldMatrix(pp.id)), pts = [...(pp.g.pts ?? [])];
@@ -313,7 +439,7 @@ export class GradientTool implements Tool {
         const g = this.grad(id); if (!g) continue;
         const cur = this.stopsOf(g);
         const stops = cur.map((st2, j) => (j === d.i ? { ...st2, offset: t } : st2));
-        s.update(id, { style: { [this.pk()]: this.withStops(g, off > 48 && cur.length > 2 ? cur.filter((_, j) => j !== d.i) : stops) } as Partial<Style> }, true);
+        s.update(id, { style: this.patch(id, this.withStops(g, off > 48 && cur.length > 2 ? cur.filter((_, j) => j !== d.i) : stops)) }, true);
       }
       if (off > 48) { this.drag = null; ed.gradStop = Math.max(0, d.i - 1); ed.snapper.hint = null; }
       ed.status(`Stop at ${Math.round(t * 1000) / 10} %${ed.snapper.hint ? ' · ' + ed.snapper.hint.text : ''} · Alt: no snapping · drag off the line: remove`);
@@ -323,6 +449,33 @@ export class GradientTool implements Tool {
   /** Delete removes the picked stop or point (never below two stops / one point), the arrow keys nudge a stop 1 % (Shift: 10 %). */
   key(e: KeyboardEvent) {
     if (this.meshMode()) return this.meshTool()!.key(e);
+    this.syncPicked();
+    if (e.key === 'Escape' && this.picked.size > 1) { this.picked.clear(); this.ed.requestRender(); return true; }
+    if (this.picked.size > 1) {
+      // Several picked handles: the arrows move them all (1 px, Shift: 10 px), Delete removes the picked stops / points.
+      const s = this.ed.store, arrows: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+      const a = arrows[e.key];
+      if (a) {
+        const k = e.shiftKey ? 10 : 1;
+        const base = new Map<string, Paint>();
+        for (const id of this.target()) { const p = this.paintOf(id); if (p) base.set(id, p); }
+        this.movePicked(base, a[0] * k, a[1] * k);
+        s.commit('Nudge gradient handles');
+        return true;
+      }
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        const kill = (pre: string) => (_: unknown, i: number) => !this.picked.has(`${pre}${i}`);
+        for (const id of this.target()) {
+          const g = this.grad(id); if (!g) continue;
+          if (this.pointy(g)) { const left = (g.pts ?? []).filter(kill('p')); if (left.length) this.put(id, { ...g, pts: left }); continue; }
+          const left = this.stopsOf(g).filter(kill('s'));
+          if (left.length >= 2) this.put(id, this.withStops(g, left));
+        }
+        this.picked.clear(); this.ed.gradStop = 0;
+        s.commit('Remove gradient stops'); this.ed.hooks.toolOptionsChanged?.();
+        return true;
+      }
+    }
     const pp = this.points();
     if (pp) {
       if ((e.key === 'Delete' || e.key === 'Backspace') && pp.pts.length > 1) {
@@ -345,7 +498,7 @@ export class GradientTool implements Tool {
       for (const id of this.target()) {
         const g = this.grad(id); if (!g) continue;
         const st = this.stopsOf(g); if (!st[i]) continue;
-        s.update(id, { style: { [this.pk()]: this.withStops(g, st.map((x, j) => (j === i ? { ...x, offset: Math.max(0, Math.min(1, x.offset + step)) } : x))) } as Partial<Style> }, true);
+        s.update(id, { style: this.patch(id, this.withStops(g, st.map((x, j) => (j === i ? { ...x, offset: Math.max(0, Math.min(1, x.offset + step)) } : x)))) }, true);
       }
       s.emit('change'); s.commit('Nudge gradient stop');
       return true;
@@ -358,6 +511,30 @@ export class GradientTool implements Tool {
     if (d?.kind === 'mesh' || (!d && this.meshMode())) { this.drag = null; this.meshTool()!.up(); return; }
     if (!d) return;
     this.drag = null;
+    if (d.kind === 'marquee') {
+      this.ed.overlay.marquee = null;
+      if (!d.moved) {
+        // A Shift+click on nothing: pick another object there, like a plain click.
+        const hit = this.ed.hit(e.world);
+        if (hit && !this.target().includes(hit)) this.ed.store.setSelection([hit]);
+        this.ed.requestRender(); return;
+      }
+      const r = rectFrom(d.start, e.world);
+      for (const k of this.allKeys()) {
+        const p = this.handleWorld(k);
+        if (p && p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h) this.picked.add(k);
+      }
+      const first = [...this.picked].find((k) => k[0] === 's' || k[0] === 'p');
+      if (first) this.ed.gradStop = Number(first.slice(1));
+      this.ed.status(this.picked.size ? `${this.picked.size} handle${this.picked.size > 1 ? 's' : ''} picked · drag one to move them all · arrows nudge · Del removes stops / points` : 'No handles in the box');
+      this.ed.store.emit('change'); this.ed.hooks.toolOptionsChanged?.(); this.ed.requestRender();
+      return;
+    }
+    if (d.kind === 'multi') {
+      if (d.moved) this.ed.store.commit('Move gradient handles');
+      else { this.picked = new Set([d.grab]); this.ed.requestRender(); }
+      return;
+    }
     if (d.kind === 'point') { if (d.moved) this.ed.store.commit('Move color point'); return; }
     if (d.kind === 'reach') { this.ed.store.commit('Color point reach'); return; }
     if (d.kind === 'ratio') { this.ed.store.commit('Diamond shape'); return; }
@@ -399,12 +576,13 @@ export class GradientTool implements Tool {
       const st = this.stopsOf(g);
       const sorted = [...st].sort((x, y) => x.offset - y.offset);
       const after = sorted.find((x) => x.offset >= t) ?? sorted[sorted.length - 1];
-      s.update(id, { style: { [this.pk()]: this.withStops(g, [...st, { ...after, offset: t }].sort((x, y) => x.offset - y.offset)) } as Partial<Style> }, true);
+      s.update(id, { style: this.patch(id, this.withStops(g, [...st, { ...after, offset: t }].sort((x, y) => x.offset - y.offset))) }, true);
     }
     s.emit('change'); s.commit('Add gradient stop');
   }
   overlay(ctx: CanvasRenderingContext2D) {
     if (this.meshMode()) { this.meshTool()!.overlay(ctx); return; }
+    this.syncPicked();
     const k = this.ed.dpr, vp = this.ed.viewport;
     const line = (a: Vec, b: Vec) => { ctx.beginPath(); ctx.moveTo(a.x * k, a.y * k); ctx.lineTo(b.x * k, b.y * k); };
     const dot = (p: Vec, r: number, fill: string, stroke = 'rgba(0,0,0,.55)') => { ctx.beginPath(); ctx.arc(p.x * k, p.y * k, r * k, 0, Math.PI * 2); ctx.fillStyle = fill; ctx.fill(); ctx.strokeStyle = stroke; ctx.lineWidth = k; ctx.stroke(); };
@@ -421,7 +599,8 @@ export class GradientTool implements Tool {
           ctx.strokeStyle = '#fff'; ctx.lineWidth = k; ctx.stroke(); ctx.restore();
           dot({ x: P.x + R, y: P.y }, 4, '#fff');
         }
-        const g = pp.g.pts![q.i];
+        const g = pp.g.pts![q.i], pk = this.picked.size > 1 && this.picked.has(`p${q.i}`);
+        if (pk && !on) dot(P, 9.5, 'transparent', COLORS.accent);
         dot(P, on ? 8 : 6.5, on ? COLORS.accent : '#ffffff');
         ctx.globalAlpha = g.alpha; dot(P, on ? 5.5 : 4.5, g.color, 'transparent'); ctx.globalAlpha = 1;
       }
@@ -458,14 +637,15 @@ export class GradientTool implements Tool {
       const r = 4.5 * k; ctx.beginPath(); ctx.moveTo(S.x * k, S.y * k - r); ctx.lineTo(S.x * k + r, S.y * k); ctx.lineTo(S.x * k, S.y * k + r); ctx.lineTo(S.x * k - r, S.y * k); ctx.closePath();
       ctx.fillStyle = '#fff'; ctx.fill(); ctx.strokeStyle = COLORS.accent; ctx.stroke();
     }
-    for (const p of [A, B]) dot(p, 3.5, '#fff');
+    for (const [p, key] of [[A, 'a'], [B, 'b']] as const) dot(p, this.picked.has(key) ? 4.5 : 3.5, this.picked.has(key) && this.picked.size > 1 ? COLORS.accent : '#fff', this.picked.has(key) && this.picked.size > 1 ? '#fff' : 'rgba(0,0,0,.55)');
     // Stops: squares on a rail beside the line (color over a checker), the selected one in the accent color.
     const stops = this.stopsOf(e.g);
     const sel = Math.min(this.ed.gradStop, stops.length - 1);
     const order = stops.map((_, i) => i).sort((i, j) => (i === sel ? 1 : j === sel ? -1 : 0));
     for (const i of order) {
-      const st = stops[i], q = this.stopSpot(A, B, st.offset), on = i === sel;
+      const st = stops[i], q = this.stopSpot(A, B, st.offset), on = i === sel, pk = this.picked.size > 1 && this.picked.has(`s${i}`);
       const s = (on ? 8 : 7) * k, x = q.x * k, y = q.y * k;
+      if (pk) { ctx.fillStyle = COLORS.accent; ctx.fillRect(x - s - 3 * k, y - s - 3 * k, 2 * s + 6 * k, 2 * s + 6 * k); }
       ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.fillRect(x - s - k, y - s, 2 * s + 2 * k, 2 * s + 2 * k);
       ctx.fillStyle = on ? COLORS.accent : '#fff'; ctx.fillRect(x - s, y - s, 2 * s, 2 * s);
       const t = s - 2 * k;
@@ -484,13 +664,13 @@ export type GradStopAction = 'add' | 'remove' | 'left' | 'right' | 'distribute' 
  * ends, like a smooth ramp). They act on the selection's gradients in the active paint (fill or stroke).
  */
 export function gradientStopAction(ed: Editor, act: GradStopAction) {
-  const s = ed.store, pk = ed.paintTarget;
-  const ids = topLevelSelection(s).filter((id) => { const p = s.get(id)?.style[pk]; return p?.type === 'linear' || p?.type === 'radial'; });
+  const s = ed.store, pk = ed.paintTarget, pi = ed.paintIndex;
+  const ids = topLevelSelection(s).filter((id) => { const st = s.get(id)?.style, p = st && slotPaint(st, pk, pi); return p?.type === 'linear' || p?.type === 'radial'; });
   if (!ids.length) return;
   const sel = ed.gradStop;
   let nextSel = sel;
   for (const id of ids) {
-    const g = s.get(id)!.style[pk] as Grad;
+    const g = slotPaint(s.get(id)!.style, pk, pi) as Grad;
     const order = g.stops.map((st, i) => ({ st, i })).sort((x, y) => x.st.offset - y.st.offset);
     const pos = Math.max(0, order.findIndex((o) => o.i === Math.min(sel, g.stops.length - 1)));
     let stops = g.stops.map((x) => ({ ...x }));
@@ -521,7 +701,7 @@ export function gradientStopAction(ed: Editor, act: GradStopAction) {
       const a = order[0].st, b = order[order.length - 1].st, span = b.offset - a.offset || 1;
       stops = order.map((o) => { const t = (o.st.offset - a.offset) / span; return { ...o.st, color: mixHex(a.color, b.color, t), alpha: a.alpha + (b.alpha - a.alpha) * t }; });
     }
-    s.update(id, { style: { [pk]: { ...g, stops } } as Partial<Style> }, true);
+    s.update(id, { style: slotPatch(s.get(id)!.style, pk, pi, { ...g, stops }) }, true);
   }
   ed.gradStop = nextSel;
   s.emit('change');

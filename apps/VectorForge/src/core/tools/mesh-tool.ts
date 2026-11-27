@@ -2,7 +2,7 @@
 //
 // Click inside a filled object: it gets a mesh with a point where you clicked (its fill color everywhere). Click inside
 // a mesh: a new row and column run through that spot. Drag points to bend the color flow (Shift: add to the picked
-// points). Picked points take a color from the control bar, any swatch or the Color panel. Alt+click a point (or
+// points; Shift+drag: a rubber band round several). Picked points take a color from the control bar, any swatch or the Color panel. Alt+click a point (or
 // Delete) removes its row and column; Esc lets go of the points.
 import type { Editor, PointerInfo, Tool } from '../editor';
 import type { MeshPaint, Paint, VNode } from '../model/types';
@@ -11,17 +11,20 @@ import { localBounds } from '../geometry/compute';
 import { paintColor } from '../renderer/paint';
 import { addMeshLines, cloneMesh, createMesh, meshColorAt, mi, moveMeshPoint, removeMeshLines } from '../paint/mesh';
 import { COLORS } from './draw';
+import { rectFrom } from './select-tool';
 
 const fillable = (n: VNode | undefined) => !!n && (n.type === 'path' || n.type === 'rect' || n.type === 'ellipse' || n.type === 'star' || n.type === 'boolean' || n.type === 'offset');
 
 export class MeshTool implements Tool {
   id = 'mesh' as const;
   cursor = 'crosshair';
-  hint = 'Click a filled object: mesh point · click inside a mesh: new row and column · drag points · Shift: pick more · Alt+click / Del: remove a line · color: control bar or swatches';
+  hint = 'Click a filled object: mesh point · click inside a mesh: new row and column · drag points · Shift: pick more, Shift+drag: rubber band · Alt+click / Del: remove a line · color: control bar or swatches';
   /** The object whose mesh is being edited, and the picked points. */
   target: string | null = null;
   picked = new Set<number>();
   private drag: { start: Vec; orig: MeshPaint; moved: boolean; release: number | null; k: number } | null = null;
+  /** Shift+drag away from the points: a rubber band that picks the points inside it (a click without moving still adds lines). */
+  private band: { e0: PointerInfo; end: Vec; moved: boolean } | null = null;
 
   constructor(private ed: Editor) {
     // Swatches and the color boxes color the picked points while this tool is on.
@@ -34,7 +37,7 @@ export class MeshTool implements Tool {
     };
     ed.store.on('selection', () => { const s = ed.store; if (this.target && !s.selection.includes(this.target)) { this.target = null; this.picked.clear(); } });
   }
-  busy() { return !!this.drag; }
+  busy() { return !!this.drag || !!this.band; }
   activate() {
     const s = this.ed.store, id = s.selection.find((x) => s.get(x)?.style.fill.type === 'mesh');
     this.target = id ?? null; this.picked.clear();
@@ -98,7 +101,7 @@ export class MeshTool implements Tool {
 
   down(e: PointerInfo) {
     if (e.button !== 0) return;
-    const ed = this.ed, s = ed.store;
+    const ed = this.ed;
     const k = this.hitPoint(e.screen);
     if (k !== null) {
       if (e.alt) { const out = removeMeshLines(this.mesh()!, k); if (out) { this.picked.clear(); this.put(out, 'Delete mesh line'); } return; }
@@ -112,6 +115,13 @@ export class MeshTool implements Tool {
       return;
     }
     if (e.alt) return;
+    if (e.shift && this.mesh()) { this.band = { e0: e, end: e.world, moved: false }; return; }
+    this.clickAt(e);
+  }
+
+  /** A click away from the points: a new row and column there (or a new mesh on another filled object). */
+  private clickAt(e: PointerInfo) {
+    const ed = this.ed, s = ed.store;
     const hit = ed.hit(e.world, true);
     const n = hit ? s.get(hit) : undefined;
     if (!hit || !fillable(n) || s.isLocked(hit)) { this.picked.clear(); ed.requestRender(); ed.hooks.toolOptionsChanged?.(); return; }
@@ -128,7 +138,15 @@ export class MeshTool implements Tool {
   }
 
   move(e: PointerInfo, dragging: boolean) {
-    const ed = this.ed, d = this.drag;
+    const ed = this.ed, d = this.drag, band = this.band;
+    if (band && dragging) {
+      band.end = e.world;
+      if (!band.moved && Math.hypot(e.world.x - band.e0.world.x, e.world.y - band.e0.world.y) * ed.viewport.zoom < 3) return;
+      band.moved = true;
+      ed.overlay.marquee = rectFrom(band.e0.world, e.world);
+      ed.requestRender();
+      return;
+    }
     if (!dragging || !d) { ed.setCursor(this.hitPoint(e.screen) !== null ? 'pointer' : 'crosshair'); return; }
     const z = ed.viewport.zoom;
     if (!d.moved && Math.hypot(e.world.x - d.start.x, e.world.y - d.start.y) * z < 3) return;
@@ -146,6 +164,16 @@ export class MeshTool implements Tool {
   up() {
     const d = this.drag; this.drag = null;
     this.ed.overlay.lines = []; this.ed.snapper.hint = null;
+    const band = this.band; this.band = null;
+    if (band) {
+      this.ed.overlay.marquee = null;
+      if (!band.moved) { this.clickAt(band.e0); return; }
+      const m = this.mesh(), r = rectFrom(band.e0.world, band.end);
+      if (m) m.pts.forEach((_, k) => { const p = this.world(k); if (p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h) this.picked.add(k); });
+      this.ed.status(`${this.picked.size} mesh point${this.picked.size === 1 ? '' : 's'} picked · drag one to move them all · Del removes their lines`);
+      this.ed.hooks.toolOptionsChanged?.(); this.ed.requestRender();
+      return;
+    }
     if (!d) return;
     if (d.moved) this.ed.store.commit('Move mesh points');
     else if (d.release !== null) { this.picked.delete(d.release); this.ed.hooks.toolOptionsChanged?.(); }

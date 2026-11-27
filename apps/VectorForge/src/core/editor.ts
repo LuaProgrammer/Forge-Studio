@@ -153,6 +153,11 @@ export class Editor {
   currentStyle: Style = defaultStyle({ fill: solid('#ffffff'), stroke: solid('#000000'), strokeWidth: 1 });
   /** Which of Fill/Stroke the swatches and color panels edit (Illustrator's front swatch). */
   paintTarget: 'fill' | 'stroke' = 'fill';
+  /**
+   * Which of the fills / strokes the gradient tool edits: −1 the main one, 0, 1… the extra ones over it (picked by
+   * clicking its row in Appearance). Back to the main one when the selection or the Fill / Stroke widget changes.
+   */
+  paintIndex = -1;
   /** Symmetry drawing (the Symmetry tool): mirror line or radial copies of everything drawn. */
   symmetry: import('./symmetry').Symmetry = { mode: 'off', center: null, angle: 0, count: 6, kaleido: false };
   /** The pattern the Pattern handles edit (set by a fill / stroke pop-up's "Edit on canvas"). */
@@ -195,7 +200,13 @@ export class Editor {
     this.snapper = new Snapper(store);
     this.hitCtx = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(1, 1).getContext('2d')! : document.createElement('canvas').getContext('2d')!;
     store.on('change', () => this.requestRender());
-    store.on('selection', () => { this.selectionPivot = null; this.requestRender(); });
+    let selKey = '';
+    store.on('selection', () => {
+      this.selectionPivot = null; this.requestRender();
+      // Another selection: the gradient tool goes back to the main fill / stroke.
+      const k = store.selection.join(',');
+      if (k !== selKey) { selKey = k; this.paintIndex = -1; }
+    });
   }
 
   register(tool: Tool) { this.tools.set(tool.id, tool); }

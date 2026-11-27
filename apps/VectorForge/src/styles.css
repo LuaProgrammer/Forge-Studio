@@ -1766,6 +1766,8 @@ body.lib-dragging .cpat-zone { border-color: var(--accent); }
   .pl-row .pl-gap { display: block; flex: 1; }
 }
 .pl-row.copying { outline: 1px dashed var(--accent); outline-offset: -1px; }
+/* The fill / stroke row the gradient tool and the Color panel edit (click a row to pick it). */
+.pl-row.picked { box-shadow: inset 2px 0 0 var(--accent); background: var(--accent-soft); border-radius: 3px; }
 body.pl-copy-cursor, body.pl-copy-cursor * { cursor: copy !important; }
 .pl-row { gap: 4px; min-height: 26px; flex: none; }
 .pl-row.main .pl-grip::after { content: ''; }

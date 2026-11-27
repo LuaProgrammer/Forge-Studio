@@ -3,7 +3,8 @@
 import type { Editor } from '../../core/editor';
 import type { Paint, VNode } from '../../core/model/types';
 import { localBounds } from '../../core/geometry/compute';
-import { getPaint, setPaint, styleTargets } from '../widgets';
+import { activeStyle, getPaint, setPaint, styleTargets } from '../widgets';
+import { hasSlot, slotName, slotPaint, slotPatch } from '../../core/paint/paintslot';
 
 export type PaintMode = 'color' | 'gradient' | 'pattern' | 'image';
 export type Box = { x: number; y: number; w: number; h: number };
@@ -40,17 +41,31 @@ function refit(p: Paint, a: Box, b: Box): Paint {
   return p;
 }
 
-/** The editor's fill or stroke (the selection's, or the style for new objects). Gradients follow each object's bounds. */
-export function editorPaintHost(ed: Editor, which: 'fill' | 'stroke'): PaintHost {
+/**
+ * The editor's fill or stroke (the selection's, or the style for new objects). Gradients follow each object's bounds.
+ * `index` picks one of the extra fills / strokes (Appearance's rows; −1, the default, the main one).
+ */
+export function editorPaintHost(ed: Editor, which: 'fill' | 'stroke', index = -1): PaintHost {
   const box = (id?: string): Box => (id && localBounds(ed.store, id)) || { x: 0, y: 0, w: 100, h: 100 };
+  const extra = () => index >= 0 && hasSlot(activeStyle(ed), which, index);
   return {
-    label: which === 'fill' ? 'Fill' : 'Stroke',
+    label: slotName(which, index),
     ed,
-    get: () => getPaint(ed, which),
+    get: () => (extra() ? slotPaint(activeStyle(ed), which, index) : getPaint(ed, which)),
     bounds: () => box(styleTargets(ed)[0]),
     targetId: () => styleTargets(ed)[0],
     set(p, final) {
       const ids = styleTargets(ed);
+      if (extra()) {
+        const b0 = box(ids[0]);
+        for (const id of ids) {
+          const st = ed.store.get(id)!.style;
+          if (hasSlot(st, which, index)) ed.store.update(id, { style: slotPatch(st, which, index, JSON.parse(JSON.stringify(ids.length > 1 ? refit(p, b0, box(id)) : p))) } as Partial<VNode>, true);
+        }
+        ed.store.emit('change');
+        if (final) ed.store.commit(slotName(which, index));
+        return;
+      }
       if ((p.type === 'linear' || p.type === 'radial') && ids.length > 1) {
         const b0 = box(ids[0]);
         for (const id of ids) ed.store.update(id, { style: { [which]: JSON.parse(JSON.stringify(refit(p, b0, box(id)))) } } as Partial<VNode>, true);

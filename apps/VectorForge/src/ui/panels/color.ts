@@ -2,7 +2,7 @@ import type { Editor } from '../../core/editor';
 import type { Paint } from '../../core/model/types';
 import { localBounds } from '../../core/geometry/compute';
 import { h } from '../dom';
-import { fillStrokeWidget, getPaint, Panel, setPaint, styleTargets } from '../widgets';
+import { fillStrokeWidget, Panel, setPaint, styleTargets } from '../widgets';
 import { syncBinding } from '../fields';
 import { ColorSelector } from '../components/colorselector';
 import { editorPaintHost } from '../components/painthost';
@@ -16,14 +16,14 @@ export { rgbToHsb, hsbToRgb, rgbToHsl, hslToRgb, rgbToCmyk, cmykToRgb } from '..
  */
 export class ColorPanel extends Panel {
   private selector: ColorSelector | null = null;
-  private which: 'fill' | 'stroke' | null = null;
+  private which: string | null = null;
   constructor(ed: Editor) {
     super(ed, 'color');
     // A CMYK document (New Document › Color Mode) shows colors in CMYK.
     let seen: string | undefined;
     const cm = () => { const d = ed.store.doc, key = `${d.name}|${d.colorMode}`; if (key === seen) return; seen = key; if (d.colorMode === 'cmyk' && colorFormat() !== 'cmyk') setColorFormat('cmyk'); };
     ed.store.on('load', cm); ed.store.onFrame('change', cm);
-    ed.store.onFrame('change', () => { if (this.which !== ed.paintTarget) this.rebuild(); });
+    ed.store.onFrame('change', () => { if (this.which !== `${ed.paintTarget}${ed.paintIndex}`) this.rebuild(); });
     this.rebuild();
   }
   /** Kept for older callers: edit a gradient stop (the selector shows the stop list). */
@@ -31,9 +31,10 @@ export class ColorPanel extends Panel {
   build() {
     const ed = this.ed;
     this.selector?.destroy();
-    this.which = ed.paintTarget;
-    this.selector = new ColorSelector(editorPaintHost(ed, ed.paintTarget), { inline: true });
-    this.el.append(this.row(fillStrokeWidget(ed, 'small', () => this.schedule()), h('span', { class: 'row-label' }, ed.paintTarget === 'fill' ? 'Fill' : 'Stroke')), this.selector.el);
+    this.which = `${ed.paintTarget}${ed.paintIndex}`;
+    const host = editorPaintHost(ed, ed.paintTarget, ed.paintIndex);
+    this.selector = new ColorSelector(host, { inline: true });
+    this.el.append(this.row(fillStrokeWidget(ed, 'small', () => this.schedule()), h('span', { class: 'row-label' }, host.label)), this.selector.el);
     this.bindings.push(syncBinding(this.selector));
   }
 }
@@ -62,18 +63,23 @@ export class GradientPanel extends Panel {
   selected = 0;
   onEditStop: (i: number) => void = () => {};
   private selector: ColorSelector | null = null;
-  constructor(ed: Editor) { super(ed, 'gradient'); this.rebuild(); }
+  private which = '';
+  constructor(ed: Editor) {
+    super(ed, 'gradient'); this.rebuild();
+    ed.store.onFrame('change', () => { if (this.which !== `${ed.paintTarget}${ed.paintIndex}`) this.rebuild(); });
+  }
   build() {
     const ed = this.ed;
     this.selector?.destroy();
-    const p = getPaint(ed);
-    this.el.append(this.row(fillStrokeWidget(ed, 'small', () => this.schedule()), h('span', { class: 'row-label' }, ed.paintTarget === 'fill' ? 'Fill' : 'Stroke')));
+    this.which = `${ed.paintTarget}${ed.paintIndex}`;
+    const host = editorPaintHost(ed, ed.paintTarget, ed.paintIndex), p = host.get();
+    this.el.append(this.row(fillStrokeWidget(ed, 'small', () => this.schedule()), h('span', { class: 'row-label' }, host.label)));
     if (p.type !== 'linear' && p.type !== 'radial') {
-      this.el.append(this.hint('No gradient yet.'), this.row(this.btn('Make a gradient', () => { this.selector = new ColorSelector(editorPaintHost(ed, ed.paintTarget)); this.selector.switchTo('gradient'); this.selector.destroy(); this.schedule(); }, 'primary')),
+      this.el.append(this.hint('No gradient yet.'), this.row(this.btn('Make a gradient', () => { this.selector = new ColorSelector(editorPaintHost(ed, ed.paintTarget, ed.paintIndex)); this.selector.switchTo('gradient'); this.selector.destroy(); this.schedule(); }, 'primary')),
         this.hint('Or drag across an object with the Gradient tool (G).'));
       return;
     }
-    this.selector = new ColorSelector(editorPaintHost(ed, ed.paintTarget), { inline: true, mode: 'gradient' });
+    this.selector = new ColorSelector(editorPaintHost(ed, ed.paintTarget, ed.paintIndex), { inline: true, mode: 'gradient' });
     this.el.append(this.selector.el);
     this.bindings.push(syncBinding(this.selector));
   }

@@ -1,8 +1,9 @@
 import { GRADIENT_KINDS, isPointKind, kindOf, type GradKind } from '../core/paint/gradx';
 import { convertGradient } from '../core/paint/gradconvert';
+import { slotName, slotPaint, slotPatch } from '../core/paint/paintslot';
 import { deg360 } from '../core/units';
 import { TOOL_OPTION_DEFAULTS as D, type Editor, type ToolId } from '../core/editor';
-import type { Paint, StarNode, Style, VNode } from '../core/model/types';
+import type { Paint, StarNode, VNode } from '../core/model/types';
 import type { DirectTool, NodeAction } from '../core/tools/direct-tool';
 import type { ArtboardTool } from '../core/tools/artboard-tool';
 import type { SpiralTool } from '../core/tools/draw-tools';
@@ -246,21 +247,24 @@ export class ControlBar extends Panel {
   /** Gradient tool: make the selection's gradient linear or radial, or turn it around. */
   private gradientControls(): HTMLElement[] {
     const ed = this.ed, s = ed.store, which = () => ed.paintTarget;
+    // The picked fill / stroke row (Appearance), else the main one.
+    const pOf = (id: string): Paint | undefined => { const st = s.get(id)?.style; return st ? slotPaint(st, which(), ed.paintIndex) : undefined; };
+    const put = (id: string, p: Paint) => s.update(id, { style: slotPatch(s.get(id)!.style, which(), ed.paintIndex, p) }, true);
     const isGrad = (p?: Paint) => p?.type === 'linear' || p?.type === 'radial' || (p?.type === 'mesh' && which() === 'fill');
-    const targets = () => topLevelSelection(s).filter((id) => isGrad(s.get(id)?.style[which()]));
-    const first = (() => { const id = targets()[0]; return id ? s.get(id)!.style[which()] : null; })();
+    const targets = () => topLevelSelection(s).filter((id) => isGrad(pOf(id)));
+    const first = (() => { const id = targets()[0]; return id ? pOf(id)! : null; })();
     const kind = first ? kindOf(first) : null;
     const convert = (to: string) => {
       for (const id of targets()) {
         const n = s.get(id)!, b = localBounds(s, id) ?? { x: 0, y: 0, w: 1, h: 1 };
-        if (to === 'mesh' && which() !== 'fill') continue;
-        s.update(id, { style: { [which()]: convertGradient(n.style[which()], to as GradKind | 'radial' | 'mesh', b) } as Partial<Style> }, true);
+        if (to === 'mesh' && (which() !== 'fill' || ed.paintIndex >= 0)) continue;
+        put(id, convertGradient(pOf(id) ?? n.style[which()], to as GradKind | 'radial' | 'mesh', b));
       }
       ed.gradStop = 0; ed.gradLayer = 0;
       s.emit('change'); s.commit('Gradient type'); this.schedule();
     };
     const none = !targets().length;
-    const typeSel = this.select('Type', GRADIENT_KINDS.filter((k) => k.id !== 'mesh' || which() === 'fill').map((k) => [k.id, k.name] as [string, string]), () => kind ?? 'linear', (v) => convert(v), false, 128);
+    const typeSel = this.select('Type', GRADIENT_KINDS.filter((k) => k.id !== 'mesh' || (which() === 'fill' && ed.paintIndex < 0)).map((k) => [k.id, k.name] as [string, string]), () => kind ?? 'linear', (v) => convert(v), false, 128);
     if (none) typeSel.classList.add('disabled');
     if (first?.type === 'mesh') {
       // The mesh's own controls (the Mesh tool's, which this tool took over).
@@ -278,15 +282,16 @@ export class ControlBar extends Panel {
     }
     if (first && isPointKind(first)) {
       const pts = first.pts ?? [], i = Math.min(ed.gradStop, pts.length - 1), q = pts[i];
-      const setPt = (c: string, a: number, f: boolean) => { for (const id of targets()) { const g = s.get(id)!.style[which()]; if (g.type === 'linear' && g.pts?.[i]) { s.update(id, { style: { [which()]: { ...g, pts: g.pts.map((x, j) => (j === i ? { ...x, color: c, alpha: a } : x)) } } as Partial<Style> }, true); } } s.emit('change'); if (f) s.commit('Color point'); };
+      const setPt = (c: string, a: number, f: boolean) => { for (const id of targets()) { const g = pOf(id); if (g?.type === 'linear' && g.pts?.[i]) put(id, { ...g, pts: g.pts.map((x, j) => (j === i ? { ...x, color: c, alpha: a } : x)) }); } s.emit('change'); if (f) s.commit('Color point'); };
       return [typeSel,
-        ...(q ? [h('span', { class: 'cb-word' }, `Point ${i + 1}:`), this.color(colorHost('Color point', () => { const g = targets()[0] ? s.get(targets()[0])!.style[which()] : null; return g?.type === 'linear' && g.pts?.[i] ? g.pts[i] : q; }, setPt, { ed }), { cls: 'cb-ci' })] : []),
+        ...(q ? [h('span', { class: 'cb-word' }, `Point ${i + 1}:`), this.color(colorHost('Color point', () => { const g = targets()[0] ? pOf(targets()[0]) : null; return g?.type === 'linear' && g.pts?.[i] ? g.pts[i] : q; }, setPt, { ed }), { cls: 'cb-ci' })] : []),
         h('span', { class: 'cb-hint' }, 'Drag points · double-click inside: add a point · drag the ring: reach · Del: remove · swatches color the picked point'),
       ];
     }
-    const n = (() => { const id = targets()[0]; const g = id ? s.get(id)!.style[which()] : null; return g && (g.type === 'linear' || g.type === 'radial') ? g.stops.length : 0; })();
+    const n = (() => { const id = targets()[0]; const g = id ? pOf(id) : null; return g && (g.type === 'linear' || g.type === 'radial') ? g.stops.length : 0; })();
     const run = (a: GradStopAction) => () => { gradientStopAction(ed, a); this.schedule(); };
     return [
+      h('span', { class: 'cb-word', title: 'The paint the gradient tool edits: click a row under Appearance (Properties) to pick another fill or stroke' }, `${slotName(which(), ed.paintIndex)}:`),
       typeSel,
       h('span', { class: 'cb-sep' }),
       this.act('plus', 'Add a stop in the widest gap', run('add'), { disabled: none }),

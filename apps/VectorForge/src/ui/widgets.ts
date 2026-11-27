@@ -181,8 +181,8 @@ export function fillStrokeWidget(ed: Editor, size: 'big' | 'small' = 'big', onPi
     stroke.classList.toggle('none', st.stroke.type === 'none');
     wrap.classList.toggle('stroke-front', ed.paintTarget === 'stroke');
   };
-  fill.onclick = () => { ed.paintTarget = 'fill'; paint(); ed.store.emit('change'); onPick?.('fill'); };
-  stroke.onclick = () => { ed.paintTarget = 'stroke'; paint(); ed.store.emit('change'); onPick?.('stroke'); };
+  fill.onclick = () => { ed.paintTarget = 'fill'; ed.paintIndex = -1; paint(); ed.store.emit('change'); onPick?.('fill'); };
+  stroke.onclick = () => { ed.paintTarget = 'stroke'; ed.paintIndex = -1; paint(); ed.store.emit('change'); onPick?.('stroke'); };
   // Double-click: the color selector pop-up (Color, Gradient, Pattern, Image) for that paint.
   const pick = (which: 'fill' | 'stroke') => openColorPopup(which === 'fill' ? fill : stroke, editorPaintHost(ed, which));
   fill.ondblclick = () => pick('fill');

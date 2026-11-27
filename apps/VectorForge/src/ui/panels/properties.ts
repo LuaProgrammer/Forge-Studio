@@ -9,6 +9,7 @@ import { cornerName, keepCornerInDoc, rectCorner } from '../../core/geometry/cor
 import { textLayout } from '../../core/geometry/compute';
 import { defaultPaintFx, PAINT_FX, paintFxName, type PaintFx } from '../../core/paint/paintfx';
 import { WARP_STYLES, type WarpStyle } from '../../core/paint/fxshapes';
+import { slotName } from '../../core/paint/paintslot';
 import { cornerChoices, cornerIcon, customCornerDialog } from '../cornerdialog';
 import { contextMenu } from '../ctxmenu';
 import { colorHost, editorPaintHost, type PaintHost } from '../components/painthost';
@@ -275,6 +276,8 @@ export class PropertiesPanel extends Panel {
     const ed = this.ed, key = which === 'fill' ? 'fills' : 'strokes', title = which === 'fill' ? 'Fill' : 'Stroke';
     const extras = () => (activeStyle(ed)[key] ?? []) as StrokePaint[];
     const n0 = extras().length;
+    // The picked row went away (removed, undone): back to the main one.
+    if (ed.paintTarget === which && ed.paintIndex >= n0) ed.paintIndex = -1;
     // Paints added or removed elsewhere (undo, another object): rebuild the rows.
     this.bindings.push({ el: document.createElement('input'), get: () => '', sync: () => { if (extras().length !== n0) throw new Error('rebuild'); } });
     const add = h('button', { class: 'icon-btn small', title: `Add a ${which} on top (Figma’s multiple ${which}s)` }, svgIcon(ICONS.plus, 12));
@@ -312,6 +315,17 @@ export class PropertiesPanel extends Panel {
       width?.classList.add('pl-w');
       const row = h('div', { class: `row paint-row pl-row${sp?.hidden ? ' off' : ''}${i < 0 ? ' main' : ''}` }, grip, tw, this.color(host, { cls: 'pl-ci' }), width ?? h('span', { class: 'pl-gap' }), addFx, eye, rm);
       row.dataset.k = String(i + 1);
+      row.dataset.which = which;
+      // Picked row: the one the gradient tool, the Gradient and Color panels edit (any click in the row picks it).
+      if (ed.paintTarget === which && ed.paintIndex === i) row.classList.add('picked');
+      row.addEventListener('pointerdown', () => {
+        if (ed.paintTarget === which && ed.paintIndex === i) return;
+        ed.paintTarget = which; ed.paintIndex = i;
+        this.el.querySelectorAll('.pl-row.picked').forEach((x) => x.classList.remove('picked'));
+        row.classList.add('picked');
+        ed.status(`The gradient tool now edits ${slotName(which, i)}`);
+        ed.store.emit('change'); ed.hooks.toolOptionsChanged?.(); ed.requestRender();
+      }, true);
       grip.onpointerdown = (e) => this.dragPaint(e, row, list, which);
       grip.oncontextmenu = (e) => {
         e.preventDefault(); e.stopPropagation();
@@ -449,6 +463,8 @@ export class PropertiesPanel extends Panel {
    * returns it changed; the bottom entry becomes the main paint (shown even if it was hidden).
    */
   private reorderPaints(which: 'fill' | 'stroke', fn: (stack: StrokePaint[]) => StrokePaint[], label: string) {
+    // The rows move: the gradient tool goes back to the main paint.
+    if (this.ed.paintTarget === which) this.ed.paintIndex = -1;
     const key = which === 'fill' ? 'fills' : 'strokes';
     const fxKey = which === 'fill' ? 'fillFx' : 'strokeFx';
     this.editStyles((st) => {
