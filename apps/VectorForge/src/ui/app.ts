@@ -15,7 +15,8 @@ import { about, apply, invert, multiply, rotate, scale as scaleM, type Vec } fro
 import { Editor, type ToolId } from '../core/editor';
 import { Store } from '../core/model/store';
 import { createDocument, createNode, uid } from '../core/model/factory';
-import { type Style, type VDocument, type VNode } from '../core/model/types';
+import { type Style, type TextNode, type VDocument, type VNode } from '../core/model/types';
+import type { PathEffect } from '../core/geometry/effects';
 import { clearGeometryCache, selectionBounds, worldBounds } from '../core/geometry/compute';
 import { engine } from '../core/geometry/boolean';
 import { loadWasmEngine } from '../core/geometry/wasm';
@@ -113,7 +114,17 @@ import { ICONS, type IconName } from './icons';
 import { applyTheme } from './theme';
 import { defaultFillStroke, swapFillStroke } from './widgets';
 
-interface ClipboardData { nodes: VNode[]; roots: { id: string; world: number[] }[]; assets: Record<string, string>; svg: string; style?: Style }
+interface ClipboardData {
+  nodes: VNode[]; roots: { id: string; world: number[] }[]; assets: Record<string, string>; svg: string;
+  /** Paste Style: the first copied object's whole appearance, its path effects and (text) its font. */
+  style?: Style; effects?: PathEffect[]; font?: Pick<TextNode, 'fontFamily' | 'fontWeight' | 'fontStyle' | 'fontSize' | 'lineHeight' | 'letterSpacing'>;
+}
+/** Select › Same, in the menu bar and the canvas menu: the window, the usual pairs, then one thing at a time. */
+const SAME_MENU: (string | null)[] = [
+  'select.sameDialog', null, 'select.sameStyle', 'select.sameFillStroke', 'select.sameFill', 'select.sameStroke', 'select.sameStrokeStyle', 'select.sameStrokeWidth',
+  'select.sameOpacity', 'select.sameBlend', null, 'select.sameType', 'select.sameSize', 'select.sameCorners', 'select.sameEffects', 'select.sameFont', null,
+  'select.sameTag', 'select.sameOriginal',
+];
 interface InstallPrompt extends Event { prompt(): Promise<void> }
 
 /** Application shell: Illustrator-style layout, Inkscape-style keys, SurfacePaint-style themes. */
@@ -334,6 +345,8 @@ export class App {
       A('edit.paste', 'Paste', 'Edit', () => this.pasteInternal(false)),
       A('edit.pasteInPlace', 'Paste in Place', 'Edit', () => this.pasteInternal(true)),
       A('edit.pasteStyle', 'Paste Style', 'Edit', () => this.pasteStyle(), sel),
+      A('edit.pasteEffects', 'Paste Path Effects', 'Edit', () => this.pasteStyle('effects'), sel),
+      A('object.goTo', 'Go to Selection', 'Object', () => { const ids = cmd.topLevelSelection(s); if (ids.length) goTo(ed, ids); }, sel),
       A('edit.duplicate', 'Duplicate', 'Edit', () => cmd.duplicate(s), sel),
       A('object.saveToLibrary', 'Save to Library', 'Object', () => { this.host.open('library'); void this.library.addSelection(); }, sel),
       A('edit.clone', 'Create Clone', 'Edit', () => cmd.cloneSelection(s), sel),
@@ -359,6 +372,16 @@ export class App {
       A('select.sameStroke', 'Same Stroke Color', 'Select', () => selectSame(ed, ['stroke']), sel),
       A('select.sameStrokeStyle', 'Same Stroke Style', 'Select', () => selectSame(ed, ['strokeStyle']), sel),
       A('select.sameType', 'Same Object Type', 'Select', () => selectSame(ed, ['type']), sel),
+      A('select.sameStyle', 'Same Style', 'Select', () => selectSame(ed, ['style']), sel),
+      A('select.sameStrokeWidth', 'Same Stroke Width', 'Select', () => selectSame(ed, ['strokeWidth']), sel),
+      A('select.sameOpacity', 'Same Opacity', 'Select', () => selectSame(ed, ['opacity']), sel),
+      A('select.sameBlend', 'Same Blend Mode', 'Select', () => selectSame(ed, ['blend']), sel),
+      A('select.sameSize', 'Same Size', 'Select', () => selectSame(ed, ['size']), sel),
+      A('select.sameCorners', 'Same Corner Radius', 'Select', () => selectSame(ed, ['corners']), sel),
+      A('select.sameEffects', 'Same Path Effects', 'Select', () => selectSame(ed, ['effects']), sel),
+      A('select.sameFont', 'Same Font', 'Select', () => selectSame(ed, ['font']), sel),
+      A('select.sameTag', 'Same Color Tag', 'Select', () => selectSame(ed, ['tag']), sel),
+      A('select.sameOriginal', 'Same Original (Clones)', 'Select', () => selectSame(ed, ['original']), sel),
       A('edit.recolor', 'Recolor Artwork…', 'Edit', () => recolorDialog(ed), sel),
       A('object.group', 'Group', 'Object', () => cmd.group(s), sel),
       // Object › Blend (Illustrator's): make from two objects, release, expand.
@@ -479,7 +502,7 @@ export class App {
       'path.simplify': 'simplify', 'path.reverse': 'reverse', 'path.expandCorners': 'roundrect', 'tool.builder': 'builder',
       'path.pf.divide': 'pfDivide', 'path.pf.trim': 'pfTrim', 'path.pf.merge': 'pfMerge', 'path.pf.crop': 'pfCrop', 'path.pf.outline': 'pfOutline', 'path.pf.minusBack': 'pfMinusBack',
       'file.new': 'newDoc', 'file.open': 'folder', 'file.save': 'download', 'file.import': 'image', 'file.export': 'exportI', 'view.palette': 'search', 'edit.find': 'find', 'transform.scaleCorners': 'scaleCorners', 'transform.scaleStroke': 'scaleStroke', 'object.arrange': 'arrange', 'object.toSymbol': 'symbols', 'edit.clone': 'clone', 'edit.unlinkClone': 'unlink', 'edit.selectOriginal': 'select', 'file.snapshots': 'duplicate', 'file.takeSnapshot': 'duplicate', 'help.start': 'home', 'file.exportPNG': 'exportI', 'file.exportSVG': 'exportI', 'file.exportPDF': 'exportI', 'file.docProps': 'docSetup', 'file.prefs': 'settings',
-      'edit.copy': 'copy', 'edit.cut': 'cut', 'edit.paste': 'paste', 'edit.pasteInPlace': 'paste', 'object.ungroup': 'ungroup',
+      'edit.copy': 'copy', 'edit.cut': 'cut', 'edit.paste': 'paste', 'edit.pasteInPlace': 'paste', 'edit.pasteStyle': 'pasteStyle', 'edit.pasteEffects': 'pasteEffects', 'object.goTo': 'locate', 'object.ungroup': 'ungroup',
       'view.zoomSelection': 'zoomSel', 'view.zoomDrawing': 'zoomDrawing', 'view.zoomPage': 'zoomPage', 'view.zoomOut': 'zoomT',
       'panel.fillStroke': 'color', 'panel.layers': 'layers', 'panel.align': 'align', 'panel.transform': 'transform', 'panel.swatches': 'swatches', 'panel.pathfinder': 'pathfinder', 'panel.stroke': 'stroke', 'panel.gradient': 'gradient', 'panel.symbols': 'symbols', 'panel.effects': 'pathEffects', 'path.textOnPath': 'textPath', 'path.removeFromPath': 'textPath', 'panel.textPath': 'textPath', 'panel.history': 'history', 'select.sameDialog': 'select', 'file.saveAs': 'download', 'file.download': 'download', 'file.close': 'close',
       'edit.undo': 'undo', 'edit.redo': 'redo', 'edit.duplicate': 'duplicate', 'object.saveToLibrary': 'library', 'edit.delete': 'trash', 'object.group': 'group', 'object.lock': 'lock', 'object.hide': 'eyeOff',
@@ -504,7 +527,7 @@ export class App {
     const chk = (id: string, check: () => boolean): MenuItem => ({ label: this.keys.actions.get(id)!.label, run: () => this.keys.run(id), check, key: this.keys.label(id) });
     return [
       ['File', ['file.new', 'file.open', { label: 'Open Recent', get sub() { return recentMenu(); } }, 'file.close', null, 'file.save', 'file.saveAs', 'file.download', { label: 'Template', sub: ['file.saveTemplate', 'file.clearTemplate'] }, null, 'file.import', null, 'file.export', 'file.exportPNG', 'file.exportSVG', 'file.exportPDF', 'file.exportInkscape', 'file.motion', null, { label: 'Snapshots', sub: ['file.takeSnapshot', 'file.snapshots'] }, null, 'file.docProps', 'file.install', 'file.svgApp']],
-      ['Edit', ['edit.undo', 'edit.redo', 'panel.history', null, 'edit.cut', 'edit.copy', 'edit.paste', 'edit.pasteInPlace', 'edit.pasteStyle', 'edit.duplicate', { label: 'Clone', sub: ['edit.clone', 'edit.unlinkClone', 'edit.selectOriginal'] }, 'edit.repeatTransform', 'edit.delete', null, { label: 'Edit Colors', sub: ['edit.recolor'] }, 'edit.find', null, 'paint.swap', 'paint.default', null, 'file.prefs']],
+      ['Edit', ['edit.undo', 'edit.redo', 'panel.history', null, 'edit.cut', 'edit.copy', 'edit.paste', 'edit.pasteInPlace', 'edit.pasteStyle', 'edit.pasteEffects', 'edit.duplicate', { label: 'Clone', sub: ['edit.clone', 'edit.unlinkClone', 'edit.selectOriginal'] }, 'edit.repeatTransform', 'edit.delete', null, { label: 'Edit Colors', sub: ['edit.recolor'] }, 'edit.find', null, 'paint.swap', 'paint.default', null, 'file.prefs']],
       ['Object', ['object.group', 'object.ungroup', null, { label: 'Blend', sub: ['object.blendMake', 'object.blendRelease', 'object.blendExpand'] }, { label: 'Order', sub: ['object.top', 'object.raise', 'object.lower', 'object.bottom'] }, 'object.arrange', 'object.toSymbol',
         { label: 'Align', sub: ['align.left', 'align.hcenter', 'align.right', null, 'align.top', 'align.vcenter', 'align.bottom'] },
         { label: 'Transform', sub: ['object.rotCW', 'object.rotCCW', 'object.rot90CW', 'object.rot90CCW', 'object.flipH', 'object.flipV', 'object.grow', 'object.shrink'] },
@@ -514,8 +537,8 @@ export class App {
         'path.combine', 'path.breakApart', 'path.splitPath', 'path.fracture', 'path.flatten', null, 'path.inset', 'path.outset', 'path.offset', null,
         { label: 'Pathfinder', sub: ['path.pf.divide', 'path.pf.trim', 'path.pf.merge', 'path.pf.crop', 'path.pf.outline', 'path.pf.minusBack'] },
         'path.simplify', 'path.reverse', 'path.expandCorners', null, 'path.textOnPath', 'path.removeFromPath', null, 'tool.builder']],
-      ['Select', ['select.all', 'select.allLayers', 'select.none', 'select.invert', null, 'select.next', 'select.prev', null, { label: 'Same', sub: ['select.sameDialog', null, 'select.sameFillStroke', 'select.sameFill', 'select.sameStroke', 'select.sameStrokeStyle', 'select.sameType'] }]],
-      ['View', ['view.zoomIn', 'view.zoomOut', 'view.zoom100', 'view.zoomSelection', 'view.zoomDrawing', 'view.zoomPage', null,
+      ['Select', ['select.all', 'select.allLayers', 'select.none', 'select.invert', null, 'select.next', 'select.prev', null, { label: 'Same', sub: SAME_MENU }]],
+      ['View', ['view.zoomIn', 'view.zoomOut', 'view.zoom100', 'view.zoomSelection', 'object.goTo', 'view.zoomDrawing', 'view.zoomPage', null,
         chk('view.outline', () => ed.outlineMode), chk('view.seamless', () => !!this.store.doc.seamless), chk('view.rulers', () => PREFS.rulers !== false), chk('view.showGrid', () => !!this.store.doc.grid?.show), chk('view.isoGrid', () => this.store.doc.grid?.type === 'iso'), chk('view.pixelGrid', () => ed.showPixelGrid), chk('view.guides', () => sn.guides), null,
         chk('view.snapping', () => sn.enabled), chk('view.smartGuides', () => sn.smart), chk('view.pointSnap', () => sn.point), chk('view.grid', () => sn.grid), chk('view.pixelSnap', () => sn.pixel)]],
       ['Extensions', [{ label: 'Offsets', sub: ['ext.dynamicOffset', 'ext.linkedOffset'] }, { label: 'Pixelate', sub: ['effect.colorHalftone'] }, null, 'ext.traceBitmap', null, { label: 'Generate from Path', sub: ['ext.fillBetween'] }, { label: '3D', sub: ['ext.import3d'] }, { label: 'Text', sub: ['ext.lorem'] }, { label: 'Color', sub: ['ext.hueChanger', 'ext.cmyk'] }, { label: 'Stylize', sub: ['ext.stickerOutline', 'ext.longShadow'] }, { label: 'Roblox', sub: ['ext.iconBoxes', 'ext.nineSlice', 'ext.spriteSheet', 'ext.radial'] }, null, { label: 'Custom', get sub() { return customMenu(); } }]],
@@ -658,30 +681,40 @@ export class App {
       layers.push({ label: L.name, icon: 'layers', swatch: L.tag, disabled: L.locked || ids.every((i) => s.get(i)?.parent === id), run: () => { for (const i of cmd.byPaintOrder(s, ids)) s.move(i, id); s.activeLayer = id; s.commit('Move to layer'); } });
     }
     const clipped = n && n.type === 'group' && n.clip;
+    // The panels that edit what's under the pointer (Inkscape keeps these as loose items; here they're one submenu).
+    const panels: CtxItem = { label: 'Panels', icon: 'properties', sub: [
+      { label: 'Layers and Objects…', icon: 'layers', run: () => this.openPanel('layers') },
+      ...(ids.length ? [
+        { label: 'Object Properties…', icon: 'properties' as const, run: () => this.openPanel('properties') },
+        { label: 'Fill and Stroke…', icon: 'color' as const, run: () => this.openPanel('color') },
+        'panel.effects',
+      ] : []),
+      'file.docProps',
+    ] };
     const items: CtxItem[] = !ids.length ? [
       'edit.undo', 'edit.redo', null, 'edit.paste', 'edit.pasteInPlace', null, 'select.all', 'select.allLayers', null, zoom,
       { label: 'View', icon: 'outline', sub: ['view.outline', 'view.pixelGrid', 'view.showGrid', 'view.rulers', 'view.guides', 'view.snapping'] }, null,
-      { label: 'Layers and Objects…', icon: 'layers', run: () => this.openPanel('layers') }, 'file.docProps',
+      panels,
     ] : [
-      // Inkscape's object menu, in its order; the extras (Arrange, Align, Transform, Path) follow.
+      // Grouped like the menu bar: the clipboard, then selecting, structure, visibility, the arrange family, and the
+      // panels and saving at the end; every list of related commands is a submenu (Order, Select Same, Panels…).
       { head: ids.length === 1 && n ? `${n.name}` : `${ids.length} objects` },
-      { label: 'Go to', icon: 'locate', run: () => goTo(ed, ids) }, null,
-      'edit.cut', 'edit.copy', 'edit.paste', 'edit.duplicate', n?.type === 'clone' ? { label: 'Clone', icon: 'duplicate', sub: ['edit.unlinkClone', 'edit.selectOriginal', 'edit.clone'] } : 'edit.clone', 'edit.delete', null,
-      { label: 'Layers and Objects…', icon: 'layers', run: () => this.openPanel('layers') },
-      { label: 'Object Properties…', icon: 'properties', run: () => this.openPanel('properties') },
-      { label: 'Fill and Stroke…', icon: 'color', run: () => this.openPanel('color') },
-      this.makeSwatchMenu(n ? n.id : ids[0]), 'object.saveToLibrary', null,
-      { label: 'Select Same', icon: 'select', sub: ['select.sameDialog', null, 'select.sameFillStroke', 'select.sameFill', 'select.sameStroke', 'select.sameStrokeStyle', 'select.sameType'] },
+      'object.goTo', null,
+      'edit.cut', 'edit.copy', 'edit.paste', 'edit.pasteStyle',
+      { label: 'Paste Special', icon: 'paste', sub: ['edit.pasteInPlace', 'edit.pasteEffects'] },
+      'edit.duplicate', n?.type === 'clone' ? { label: 'Clone', icon: 'duplicate', sub: ['edit.unlinkClone', 'edit.selectOriginal', 'edit.clone'] } : 'edit.clone', 'edit.delete', null,
+      { label: 'Select Same', icon: 'select', sub: SAME_MENU },
       { label: 'Move to Layer', icon: 'layers', sub: layers.length ? layers : [{ label: 'No layers', disabled: true }] }, null,
-      'object.group', ...(n && (n.type === 'group' || n.type === 'boolean' || n.type === 'radial') ? ['object.ungroup', { label: `Enter group “${n.name}”`, icon: 'group' as const, run: () => { s.scope = n.id; s.setSelection([]); } }] : []), null,
-      clipped === 'clip' ? 'object.clipRelease' : 'object.clipSet',
-      clipped === 'mask' ? 'object.maskRelease' : 'object.maskSet', null,
+      'object.group', ...(n && (n.type === 'group' || n.type === 'boolean' || n.type === 'radial') ? ['object.ungroup', { label: `Enter group “${n.name}”`, icon: 'group' as const, run: () => { s.scope = n.id; s.setSelection([]); } }] : []),
+      { label: 'Clip and Mask', icon: 'clipMask', sub: [clipped === 'clip' ? 'object.clipRelease' : 'object.clipSet', clipped === 'mask' ? 'object.maskRelease' : 'object.maskSet'] }, null,
       { label: 'Hide Selected Objects', icon: 'eyeOff', run: () => this.keys.run('object.hide') },
       { label: 'Lock Selected Objects', icon: 'lock', run: () => this.keys.run('object.lock') }, null,
       { label: 'Order', icon: 'layers', sub: ['object.top', 'object.raise', 'object.lower', 'object.bottom'] }, ...(ids.length > 1 ? ['object.arrange'] : []),
       { label: 'Align', icon: 'align', sub: ['align.left', 'align.hcenter', 'align.right', null, 'align.top', 'align.vcenter', 'align.bottom'] },
       { label: 'Transform', icon: 'transform', sub: ['object.flipH', 'object.flipV', null, 'object.rotCW', 'object.rotCCW', 'object.rot90CW', 'object.rot90CCW', null, 'edit.repeatTransform'] },
-      { label: 'Path', icon: 'union', sub: ['path.toPath', 'path.strokeToPath', null, 'path.union', 'path.difference', 'path.intersection', 'path.exclusion', 'path.division', 'path.cutPath', null, 'path.combine', 'path.breakApart', 'path.splitPath', 'path.fracture', 'path.flatten', null, 'path.inset', 'path.outset', 'path.simplify', 'path.reverse'] },
+      { label: 'Path', icon: 'union', sub: ['path.toPath', 'path.strokeToPath', null, 'path.union', 'path.difference', 'path.intersection', 'path.exclusion', 'path.division', 'path.cutPath', null, 'path.combine', 'path.breakApart', 'path.splitPath', 'path.fracture', 'path.flatten', null, 'path.inset', 'path.outset', 'path.simplify', 'path.reverse'] }, null,
+      { label: 'Save As', icon: 'library', sub: [this.makeSwatchMenu(n ? n.id : ids[0]), 'object.saveToLibrary', 'object.toSymbol'] },
+      panels,
     ];
     contextMenu(x, y, items, this.keys, this.menuIcons());
   }
@@ -1117,11 +1150,18 @@ export class App {
       const n = JSON.parse(JSON.stringify(s.get(nid))) as VNode;
       nodes.push(n);
       if (n.type === 'image') assets[n.asset] = s.doc.assets[n.asset];
-      // Image fills keep their picture in the document's assets too.
-      for (const p of [n.style.fill, n.style.stroke]) if (p.type === 'image' && s.doc.assets[p.asset]) assets[p.asset] = s.doc.assets[p.asset];
+      // Image fills (main and extra fills and strokes) keep their picture in the document's assets too.
+      this.styleAssets(n.style, assets);
     }
     const svg = this.svgCache?.(ids) ?? `<!-- vectorforge:${uid('clip')} -->`;
-    this.clipboard = { nodes, roots: ids.map((id) => ({ id, world: s.worldMatrix(id) })), assets, svg, style: ids[0] ? JSON.parse(JSON.stringify(s.get(ids[0])!.style)) : undefined };
+    const first = ids[0] ? s.get(ids[0]) : undefined, clone = <T>(v: T): T => JSON.parse(JSON.stringify(v));
+    this.clipboard = {
+      nodes, roots: ids.map((id) => ({ id, world: s.worldMatrix(id) })), assets, svg,
+      style: first ? clone(first.style) : undefined,
+      // Envelope warps are made from the source's own points: they mean nothing on another shape.
+      effects: first?.effects?.filter((e) => e.kind !== 'envelope').map(clone),
+      font: first?.type === 'text' ? { fontFamily: first.fontFamily, fontWeight: first.fontWeight, fontStyle: first.fontStyle, fontSize: first.fontSize, lineHeight: first.lineHeight, letterSpacing: first.letterSpacing } : undefined,
+    };
     // Number boxes: Ctrl+V pastes the copied object's matching property (Rotation gets `Rect.rotation`).
     noteCopied(s, ids, svg);
     toast(`Copied ${ids.length} object${ids.length > 1 ? 's' : ''}`);
@@ -1140,11 +1180,42 @@ export class App {
     s.commit(inPlace ? 'Paste in place' : 'Paste');
   }
 
-  private pasteStyle() {
-    const st = this.clipboard?.style;
-    if (!st) return;
-    for (const id of cmd.topLevelSelection(this.store)) this.store.update(id, { style: JSON.parse(JSON.stringify(st)) }, true);
-    this.store.emit('change'); this.store.commit('Paste style');
+  /** Pictures used by a style's paints (main, extra fills, extra strokes), from this document's assets. */
+  private styleAssets(st: Style, into: Record<string, string>) {
+    const paints = [st.fill, st.stroke, ...(st.fills ?? []).map((f) => f.paint), ...(st.strokes ?? []).map((f) => f.paint)];
+    for (const p of paints) if (p.type === 'image' && this.store.doc.assets[p.asset]) into[p.asset] = this.store.doc.assets[p.asset];
+  }
+
+  /**
+   * Paste Style (Ctrl+Shift+V): the copied object's whole appearance replaces the selection's: every fill and stroke
+   * with their effects, opacity, blend mode, blur, markers, halftone, plus its path effects (when it has any) and, from
+   * text onto text, its font. Size, shape and corners stay. Paste Path Effects (Ctrl+7) pastes only the path effects.
+   */
+  private pasteStyle(only: 'all' | 'effects' = 'all') {
+    const c = this.clipboard, s = this.store;
+    if (!c?.style) return;
+    const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v));
+    // Pictures in image fills come along (pasting into another document).
+    for (const [k, v] of Object.entries(c.assets)) if (!s.doc.assets[k]) s.doc.assets[k] = v;
+    const ids = cmd.topLevelSelection(s);
+    for (const id of ids) {
+      const n = s.get(id);
+      if (!n) continue;
+      if (only === 'all') {
+        // Replaced, not merged: nothing of the old appearance (an extra fill, a halftone…) is left behind.
+        n.style = clone(c.style);
+        if (c.font && n.type === 'text') Object.assign(n, clone(c.font));
+      }
+      if (c.effects?.length || only === 'effects') {
+        // The target keeps its own envelope warp; the rest of its path effects are replaced.
+        const keep = (n.effects ?? []).filter((e) => e.kind === 'envelope');
+        const fx = [...(c.effects ?? []).map((e) => ({ ...clone(e), id: uid('fx') })), ...keep];
+        n.effects = fx.length ? fx : undefined;
+      }
+      s.update(id, {}, true);
+    }
+    s.emit('change'); s.commit(only === 'all' ? 'Paste style' : 'Paste path effects');
+    toast(only === 'all' ? `Style pasted on ${ids.length} object${ids.length === 1 ? '' : 's'}` : 'Path effects pasted');
   }
 
   private async copyMotion() {

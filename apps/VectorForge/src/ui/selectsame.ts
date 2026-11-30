@@ -1,9 +1,11 @@
 // Select › Same… (Inkscape's Select Same, as one window): select every object that matches the first selected one
-// in the ways ticked (fill, stroke, stroke style, object type, opacity, blend mode, font), searching where the
+// in the ways ticked (fill, stroke, stroke style, object type, opacity, blend mode, font, the whole style, size, corners,
+// path effects, color tag, clone original), searching where the
 // "Look in" list says (the current group, all groups, the current layer, the layers of the selection, the whole
 // document, what's in view, or top-level objects only). The count updates as you change it; Select picks them.
 import type { Editor } from '../core/editor';
 import type { Paint, VNode } from '../core/model/types';
+import type { Store } from '../core/model/store';
 import { topLevelSelection } from '../core/commands';
 import { worldBounds } from '../core/geometry/compute';
 import { h, toast } from './dom';
@@ -11,7 +13,8 @@ import { Dropdown } from './components/dropdown';
 import { PREFS, setPrefs } from './prefs';
 import { paintMatches } from './swatch-lib';
 
-export type SameKey = 'fill' | 'stroke' | 'strokeStyle' | 'type' | 'opacity' | 'blend' | 'font';
+export type SameKey = 'fill' | 'stroke' | 'strokeStyle' | 'type' | 'opacity' | 'blend' | 'font'
+  | 'style' | 'strokeWidth' | 'size' | 'corners' | 'effects' | 'tag' | 'original';
 export type SameScope = 'group' | 'groups' | 'layer' | 'selLayers' | 'document' | 'view' | 'top';
 export interface SameSettings { keys: SameKey[]; scope: SameScope; hidden: boolean; locked: boolean; add: boolean }
 const DEFAULTS: SameSettings = { keys: ['fill'], scope: 'document', hidden: false, locked: false, add: false };
@@ -24,6 +27,13 @@ export const SAME_KEYS: [SameKey, string, string][] = [
   ['opacity', 'Opacity', 'The same opacity'],
   ['blend', 'Blend mode', 'The same blend mode'],
   ['font', 'Font', 'Text in the same font, weight and size'],
+  ['style', 'Whole style', 'The same appearance: every fill and stroke with their effects, opacity, blend mode and blur (what Paste Style pastes)'],
+  ['strokeWidth', 'Stroke width', 'The same stroke width, whatever its color'],
+  ['size', 'Size', 'The same width and height on the canvas'],
+  ['corners', 'Corner radius', 'The same corner radii (rectangles, polygons, stars and live path corners)'],
+  ['effects', 'Path effects', 'The same path effects, in the same order'],
+  ['tag', 'Color tag', 'The same color tag in the Layers panel'],
+  ['original', 'Clone original', 'The same original and every clone of it'],
 ];
 export const SAME_SCOPES: [SameScope, string][] = [
   ['group', 'In the current group'], ['groups', 'In all groups'], ['layer', 'In the current layer'], ['selLayers', 'In the layers of the selection'],
@@ -34,8 +44,20 @@ const typeKey = (n: VNode) => (n.type === 'star' ? (n.star ? 'star' : 'polygon')
 const samePaint = (a: Paint, b: Paint) => (a.type === 'pattern' || a.type === 'image' || a.type === 'mesh' ? JSON.stringify(a) === JSON.stringify(b) : paintMatches(a, b));
 const near = (a: number, b: number) => Math.abs(a - b) < 1e-6;
 
-/** Does `n` match the reference `r` in every way in `keys`? */
-export function sameAs(n: VNode, r: VNode, keys: SameKey[]): boolean {
+/** The corner radii of an object, as one comparable key (null: it has no live corners). */
+function cornerKey(n: VNode): string | null {
+  if (n.type === 'rect') return `${n.radius.join()}|${n.cornerStyles?.join() ?? n.cornerStyle ?? 'round'}`;
+  if (n.type === 'star') return `${n.corner}|${n.cornerStyle ?? 'round'}`;
+  if (n.type === 'path') { const r = n.d.flatMap((sp) => sp.nodes.map((a) => a.r ?? 0)); return r.some((v) => v > 0) ? r.join() : null; }
+  return null;
+}
+/** Path effects without their ids (two objects with the same effects have different ids). */
+const effectsKey = (n: VNode) => JSON.stringify((n.effects ?? []).map(({ id: _id, ...e }) => e));
+/** A clone's original (an original is its own). */
+const originalOf = (n: VNode) => (n.type === 'clone' ? n.ref : n.id);
+
+/** Does `n` match the reference `r` in every way in `keys`? `s` measures sizes on the canvas. */
+export function sameAs(n: VNode, r: VNode, keys: SameKey[], s?: Store): boolean {
   for (const k of keys) {
     switch (k) {
       case 'fill': if (!samePaint(n.style.fill, r.style.fill)) return false; break;
@@ -49,6 +71,18 @@ export function sameAs(n: VNode, r: VNode, keys: SameKey[]): boolean {
       case 'opacity': if (!near(n.style.opacity, r.style.opacity)) return false; break;
       case 'blend': if (n.style.blendMode !== r.style.blendMode) return false; break;
       case 'font': if (n.type !== 'text' || r.type !== 'text' || n.fontFamily !== r.fontFamily || n.fontWeight !== r.fontWeight || !near(n.fontSize, r.fontSize)) return false; break;
+      case 'style': if (JSON.stringify(n.style) !== JSON.stringify(r.style)) return false; break;
+      case 'strokeWidth': if (n.style.stroke.type === 'none' || r.style.stroke.type === 'none' || !near(n.style.strokeWidth, r.style.strokeWidth)) return false; break;
+      case 'size': {
+        if (!s) return false;
+        const a = worldBounds(s, n.id), b = worldBounds(s, r.id);
+        if (!a || !b || Math.abs(a.w - b.w) > 0.01 || Math.abs(a.h - b.h) > 0.01) return false;
+        break;
+      }
+      case 'corners': { const a = cornerKey(n); if (a === null || a !== cornerKey(r)) return false; break; }
+      case 'effects': if (!r.effects?.length || effectsKey(n) !== effectsKey(r)) return false; break;
+      case 'tag': if (!r.tag || n.tag !== r.tag) return false; break;
+      case 'original': if (originalOf(n) !== originalOf(r)) return false; break;
     }
   }
   return true;
@@ -84,7 +118,7 @@ export function findSame(ed: Editor, st: SameSettings): string[] {
     const n = s.get(id)!;
     if (!st.hidden && !s.isVisible(id)) return false;
     if (!st.locked && s.isLocked(id)) return false;
-    return id === ref || sameAs(n, r, st.keys);
+    return id === ref || sameAs(n, r, st.keys, s);
   });
 }
 

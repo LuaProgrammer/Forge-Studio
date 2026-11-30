@@ -211,6 +211,26 @@ describe('Select Same', () => {
     b.style = { ...b.style, strokeWidth: 9 };
     expect(sameAs(b, a, ['strokeStyle'])).toBe(false);
   });
+  it('matches the whole style, corners, path effects, color tags and clone originals', () => {
+    const a = createNode({ type: 'rect', w: 10, h: 10 }), b = createNode({ type: 'rect', w: 20, h: 20 });
+    expect(sameAs(b, a, ['style'])).toBe(true);
+    b.style = { ...b.style, fills: [{ paint: { type: 'solid', color: '#ff0000', alpha: 0.48 } }] };
+    expect(sameAs(b, a, ['style'])).toBe(false);
+    expect(sameAs(b, a, ['fill'])).toBe(true);
+    (a as { radius: number[] }).radius = [4, 4, 4, 4]; (b as { radius: number[] }).radius = [4, 4, 4, 4];
+    expect(sameAs(b, a, ['corners'])).toBe(true);
+    (b as { radius: number[] }).radius = [4, 4, 4, 2];
+    expect(sameAs(b, a, ['corners'])).toBe(false);
+    a.effects = [{ id: 'e1', kind: 'bend', on: true, amount: 30 }];
+    b.effects = [{ id: 'e2', kind: 'bend', on: true, amount: 30 }];
+    expect(sameAs(b, a, ['effects'])).toBe(true);
+    expect(sameAs(b, a, ['tag'])).toBe(false);
+    a.tag = b.tag = '#ff0';
+    expect(sameAs(b, a, ['tag'])).toBe(true);
+    const k = createNode({ type: 'clone', ref: a.id } as never);
+    expect(sameAs(k, a, ['original'])).toBe(true);
+    expect(sameAs(b, a, ['original'])).toBe(false);
+  });
 });
 
 describe('corner clicks', () => {

@@ -265,6 +265,10 @@ export const ICONS = {
   copy: P_(rr(3, 3, 12, 14, 2), SOFT) + P_(rr(9, 7, 12, 14, 2)),
   cut: P_(ci(6.5, 17.5, 3.6) + ci(17.5, 17.5, 3.6), EO + SOFT) + P_('M6 3.5l1.9-.8L13.4 14l-1.9 1.4ZM18 3.5l-1.9-.8L10.6 14l1.9 1.4Z') + P_(ci(6.5, 17.5, 3.6) + ci(6.5, 17.5, 1.8) + ci(17.5, 17.5, 3.6) + ci(17.5, 17.5, 1.8), EO),
   paste: P_(rr(4, 4, 16, 18, 2), SOFT) + P_(rr(8, 2, 8, 5, 1.5)) + P_(rr(8, 11, 8, 2, 1) + rr(8, 15, 6, 2, 1)),
+  /** Paste Style: the clipboard with a paint drop on it (the appearance, not the object). */
+  pasteStyle: P_(rr(4, 4, 16, 18, 2), SOFT) + P_(rr(8, 2, 8, 5, 1.5)) + P_('M12 9.2c2.3 2.8 3.6 4.8 3.6 6.5a3.6 3.6 0 0 1-7.2 0c0-1.7 1.3-3.7 3.6-6.5Z'),
+  /** Paste Path Effects: the clipboard with a wave (the path effect) on it. */
+  pasteEffects: P_(rr(4, 4, 16, 18, 2), SOFT) + P_(rr(8, 2, 8, 5, 1.5)) + P_('M7 15c1.7-3.4 3.3-3.4 5 0s3.3 3.4 5 0', SK(2.2)),
   zoomSel: P_(ci(10, 10, 7.5) + ci(10, 10, 5.3), EO + SOFT) + P_('M15.2 16.8l1.6-1.6 5.6 5.6a1.1 1.1 0 0 1-1.6 1.6Z') + P_(rr(7, 7, 6, 6, 1)),
   zoomPage: P_(ci(10, 10, 7.5) + ci(10, 10, 5.3), EO + SOFT) + P_('M15.2 16.8l1.6-1.6 5.6 5.6a1.1 1.1 0 0 1-1.6 1.6Z') + P_(rr(7.5, 6.5, 5, 7, 0.6) + rr(8.6, 7.6, 2.8, 4.8, 0.3), EO),
   zoomDrawing: P_(ci(10, 10, 7.5) + ci(10, 10, 5.3), EO + SOFT) + P_('M15.2 16.8l1.6-1.6 5.6 5.6a1.1 1.1 0 0 1-1.6 1.6Z') + P_(ci(8.5, 11, 2) + pg(11, 6.5, 13.5, 11, 8.5, 11)),

@@ -229,7 +229,7 @@ const inPt = await W((id) => { const a = window.vectorforge, n = a.store.get(id)
 await page.mouse.click(box.x + inPt[0], box.y + inPt[1], { button: 'right' });
 await wait(200);
 const cm = await W(() => [...document.querySelectorAll('.cm .cm-item, .cm button')].map((b) => b.textContent));
-check('Context menu has Inkscape items', ['Layers and Objects', 'Object Properties', 'Fill and Stroke', 'Move to Layer', 'Hide Selected Objects', 'Lock Selected Objects'].every((t) => cm.some((x) => x.includes(t))), cm.join('|'));
+check('Context menu has Inkscape items', ['Go to', 'Paste Style', 'Paste Special', 'Select Same', 'Panels', 'Move to Layer', 'Hide Selected Objects', 'Lock Selected Objects'].every((t) => cm.some((x) => x.includes(t))), cm.join('|'));
 await page.keyboard.press('Escape'); await closeWins();
 // Toolbox: drag Line onto the tools panel (out of its group) via the layout prefs API
 await page.click('.tx-all'); await wait(150); // tools can only be rearranged with All Tools open
