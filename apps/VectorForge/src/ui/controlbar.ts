@@ -514,7 +514,7 @@ export class ControlBar extends Panel {
           this.check('Outlines', () => o.outlines, (v) => set('outlines', v, true), 'Lines (strokes without a fill) and text take part as outlines'),
           this.check('Keep originals', () => o.keepOriginals, (v) => set('keepOriginals', v), 'Leave the selected objects as they are; the built shapes go on top'),
           this.check('Group', () => o.group, (v) => set('group', v), 'Put the built shapes into one group'),
-          h('span', { class: 'cb-hint' }, bt.active ? 'Alt removes · Shift+drag: box · Del: piece' : 'Select overlapping objects first'),
+          h('span', { class: 'cb-hint' }, bt.active ? 'Shift: remove instead · Del: piece' : 'Select overlapping objects first'),
         ];
         return wrap(els.filter((x): x is HTMLElement => !!x));
       }

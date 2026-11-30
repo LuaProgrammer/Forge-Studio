@@ -265,17 +265,16 @@ export class CanvasView {
       const cull = { x: vis.x - grow, y: vis.y - grow, w: vis.w + grow * 2, h: vis.h + grow * 2 };
       // Zoomed out over the whole page, nearly everything shows and checking each object costs more than it saves.
       const whole = !clip && cull.x <= 0 && cull.y <= 0 && cull.x + cull.w >= d.width && cull.y + cull.h >= d.height;
-      ed.renderer.draw(ctx, base, d.root, { outlineMode: ed.outlineMode, cull: whole ? undefined : cull, skip: ed.sceneSkip ?? undefined });
+      // The Shape Builder fades the rest of the canvas (Inkscape): everything it isn't building with is drawn into its
+      // own layer and laid down see-through, on and off the page alike.
+      const fade = ed.sceneOpacity < 1 ? this.fadeLayer(ctx.canvas.width, ctx.canvas.height) : null;
+      ed.renderer.draw(fade ?? ctx, base, d.root, { outlineMode: ed.outlineMode, cull: whole ? undefined : cull, skip: ed.sceneSkip ?? undefined });
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.globalAlpha = 1; ctx.filter = 'none'; ctx.globalCompositeOperation = 'source-over';
-      // The Shape Builder fades the rest of the canvas (Inkscape): the page laid over it again, see-through.
-      if (ed.sceneOpacity < 1) {
+      if (fade) {
         ctx.save();
-        ctx.globalAlpha = 1 - ed.sceneOpacity;
-        ctx.fillStyle = desk.mode === 'checker' ? this.deskChecker() : '#ffffff';
-        ctx.fillRect(a0.x, a0.y, aw, ah);
-        for (const ab of d.artboards ?? []) ctx.fillRect(a0.x + ab.x * vp.zoom * k, a0.y + ab.y * vp.zoom * k, ab.w * vp.zoom * k, ab.h * vp.zoom * k);
-        paintPageBackdrop(ctx, d, a0.x, a0.y, aw, ah);
+        ctx.globalAlpha = Math.max(0, ed.sceneOpacity);
+        ctx.drawImage(fade.canvas, 0, 0);
         ctx.restore();
       }
 
@@ -585,6 +584,17 @@ export class CanvasView {
 
   private deskPattern: CanvasPattern | null = null;
   /** Inkscape's dark checkerboard for the desk. */
+  private fadeCanvas: HTMLCanvasElement | null = null;
+  /** A cleared scratch layer the size of the canvas (the Shape Builder's faded scene is drawn into it). */
+  private fadeLayer(w: number, h: number): CanvasRenderingContext2D {
+    const c = (this.fadeCanvas ??= document.createElement('canvas'));
+    if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+    const x = c.getContext('2d')!;
+    x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = 1; x.filter = 'none'; x.globalCompositeOperation = 'source-over';
+    x.clearRect(0, 0, w, h);
+    return x;
+  }
+
   private deskChecker(): CanvasPattern {
     if (!this.deskPattern) {
       const c = document.createElement('canvas'); c.width = c.height = 16;

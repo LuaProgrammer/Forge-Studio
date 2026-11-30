@@ -4,8 +4,10 @@
 // hidden and the rest of the canvas fades while you build. Then:
 //   • drag (or click) across pieces to merge them — the new shape takes the look of the piece the drag started on, or
 //     the current fill with "Fill from swatches" (← / → step through the document's swatches, shown by the pointer);
-//   • Alt (or the Remove mode button) deletes the pieces it touches; click a removed piece to bring it back;
-//   • Shift+drag draws a marquee; "Straight line" makes a drag touch what the line from its start crosses;
+//   • Shift (or the Remove mode button) switches between merging and removing the pieces a drag touches; click a
+//     removed piece to bring it back; "Straight line" makes a drag touch what the line from its start crosses;
+//   • unchanged pieces show grayed out and see-through with dashed outlines (Inkscape); the pieces a drag picks turn
+//     blue (red when removing); merged ones show as they will come out;
 //   • Delete removes the piece under the pointer; Ctrl+Z / Ctrl+Shift+Z step back and forth inside the build;
 //   • Enter, the ✓ button or switching to another tool applies; Esc cancels (a drag first, then the build).
 // Pictures take part too: pieces over a picture come out as clip groups holding a copy of the picture (Inkscape), so a
@@ -103,7 +105,7 @@ export function rectTouches(q: Box, rings: RingSet, bx: Box): boolean {
 
 // ───────────── options ─────────────
 export interface BuilderOptions {
-  /** Inkscape's mode button: what a plain drag does (Alt does the other). */
+  /** Inkscape's mode button: what a plain drag does (Shift does the other). */
   mode: 'add' | 'remove';
   /** Keep the selected objects (Inkscape's "Replace" off): the built shapes go on top. */
   keepOriginals: boolean;
@@ -152,6 +154,14 @@ export interface Piece {
 }
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
+/** A piece not built on yet: its color turned gray (by its lightness) and see-through, like Inkscape shows them. */
+const grayCss = (p: Paint | undefined): string => {
+  const m = /rgba\((\d+),(\d+),(\d+),([\d.]+)\)/.exec(paintCss(p ?? { type: 'solid', color: '#9a9a9a', alpha: 1 }));
+  const l = m ? Math.round(0.3 * +m[1] + 0.59 * +m[2] + 0.11 * +m[3]) : 154;
+  // Kept in a middle band so the pieces read on a light page and on a dark desk.
+  const g = Math.round(110 + (l / 255) * 100);
+  return `rgba(${g},${g},${g},.5)`;
+};
 const paintCss = (p: Paint | undefined): string => {
   if (!p || p.type === 'none') return 'rgba(0,0,0,0)';
   const hex = (c: string, a = 1) => { const h = c.replace('#', ''); const v = parseInt(h.slice(0, 6), 16); return `rgba(${(v >> 16) & 255},${(v >> 8) & 255},${v & 255},${a})`; };
@@ -164,7 +174,7 @@ const paintCss = (p: Paint | undefined): string => {
 export class ShapeBuilderTool implements Tool {
   id = 'builder' as const;
   cursor = 'crosshair';
-  hint = 'Shape Builder: drag across pieces to merge · Alt removes · Shift+drag: marquee · Enter or ✓ applies · Esc cancels';
+  hint = 'Shape Builder: drag across pieces to merge · Shift: remove instead · Enter or ✓ applies · Esc cancels';
   readonly opts: BuilderOptions = { ...BUILDER_DEFAULTS };
   sources: Source[] = [];
   pieces: Piece[] = [];
@@ -173,16 +183,16 @@ export class ShapeBuilderTool implements Tool {
   private hover = -1;
   private pointer: Vec | null = null;
   /** The gesture in progress. */
-  private task: { remove: boolean; start: Vec; at: Vec; startPiece: number; touched: Set<number>; marquee: boolean; straight: boolean; last: Vec; moved: boolean } | null = null;
+  private task: { remove: boolean; start: Vec; at: Vec; startPiece: number; touched: Set<number>; straight: boolean; last: Vec; moved: boolean } | null = null;
   private applying = false;
   private cancelled = false;
   private swatchIndex = -1;
   /** Device-space outlines of the pieces for the current view (see overlay). */
   private paths = new WeakMap<RingSet, Path2D>();
   private pathKey = '';
-  /** Alt is down (the pointer's highlight turns red for removing). */
-  private altHeld = false;
-  private onKeys = (e: KeyboardEvent) => { if (e.altKey !== this.altHeld) { this.altHeld = e.altKey; this.ed.requestRender(); } };
+  /** Shift is down (merging and removing swap; the pointer's highlight turns red for removing). */
+  private shiftHeld = false;
+  private onKeys = (e: KeyboardEvent) => { if (e.shiftKey !== this.shiftHeld) { this.shiftHeld = e.shiftKey; this.ed.requestRender(); } };
   /** Called when the build starts / ends / changes (the control bar shows the buttons). */
   onChange: (() => void) | null = null;
 
@@ -335,7 +345,7 @@ export class ShapeBuilderTool implements Tool {
     // The originals are drawn as pieces now; the rest of the canvas fades.
     ed.sceneSkip = new Set(sources.map((x) => x.owner).concat(sources.map((x) => x.id)));
     ed.sceneOpacity = Math.max(0, Math.min(100, this.opts.canvasOpacity)) / 100;
-    ed.status(`Shape Builder: ${this.pieces.length} pieces · drag to merge · Alt removes · Shift+drag: marquee · Enter applies · Esc cancels`);
+    ed.status(`Shape Builder: ${this.pieces.length} pieces · drag to merge · Shift: remove instead · Enter applies · Esc cancels`);
     ed.requestRender();
   }
 
@@ -366,28 +376,25 @@ export class ShapeBuilderTool implements Tool {
     }
     return -1;
   }
-  private removing(alt: boolean) { return (this.opts.mode === 'remove') !== alt; }
+  private removing(shift: boolean) { return (this.opts.mode === 'remove') !== shift; }
 
   down(e: PointerInfo) {
     if (!this.pieces.length || e.button !== 0) return;
     const start = this.pieceAt(e.world);
-    this.task = { remove: this.removing(e.alt), start: e.world, at: e.world, last: e.world, startPiece: start, touched: new Set(start >= 0 ? [start] : []), marquee: e.shift, straight: this.opts.straight && !e.shift, moved: false };
+    this.task = { remove: this.removing(e.shift), start: e.world, at: e.world, last: e.world, startPiece: start, touched: new Set(start >= 0 ? [start] : []), straight: this.opts.straight, moved: false };
     this.ed.requestRender();
   }
 
   move(e: PointerInfo, dragging: boolean) {
     this.pointer = e.world;
-    this.altHeld = e.alt;
+    this.shiftHeld = e.shift;
     const i = this.pieceAt(e.world);
     if (i !== this.hover) this.hover = i;
     const t = this.task;
     if (t && dragging) {
       t.at = e.world;
       if (Math.hypot(e.screen.x - this.ed.viewport.toScreen(t.start).x, e.screen.y - this.ed.viewport.toScreen(t.start).y) > 3) t.moved = true;
-      if (t.marquee) {
-        const q = { x0: Math.min(t.start.x, t.at.x), y0: Math.min(t.start.y, t.at.y), x1: Math.max(t.start.x, t.at.x), y1: Math.max(t.start.y, t.at.y) };
-        t.touched = new Set(this.pieces.map((pc, k) => (rectTouches(q, pc.rings, pc.box) ? k : -1)).filter((k) => k >= 0));
-      } else if (t.straight) {
+      if (t.straight) {
         t.touched = new Set(this.pieces.map((pc, k) => (segmentTouches(t.start, t.at, pc.rings, pc.box) ? k : -1)).filter((k) => k >= 0));
       } else {
         // Along the pointer's path (fast moves don't skip pieces).
@@ -487,7 +494,7 @@ export class ShapeBuilderTool implements Tool {
     if (e.key === 'Escape') { if (this.task) { this.task = null; this.ed.requestRender(); } else this.cancel(); return true; }
     if ((e.key === 'Delete' || e.key === 'Backspace') && this.active) { this.removeHovered(); return true; }
     if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && this.opts.fillFrom === 'swatches' && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) { this.stepSwatch(e.key === 'ArrowRight' ? 1 : -1); return true; }
-    if (e.key === 'Alt' || e.key === 'Shift') { this.ed.requestRender(); return false; }
+    if (e.key === 'Shift') { this.ed.requestRender(); return false; }
     return false;
   }
 
@@ -591,38 +598,38 @@ export class ShapeBuilderTool implements Tool {
       const src = this.sources[i]; if (!src) return;
       try { ed.renderer.draw(ctx, multiply(dev, s.parentWorld(src.id)), [src.id], { hidden: new Set([src.id]) }); } catch { /* keep going */ }
     };
-    const t = this.task, removingNow = t ? t.remove : this.removing(this.altHeld);
-    // The pieces, as they will come out.
+    const t = this.task, removingNow = t ? t.remove : this.removing(this.shiftHeld);
+    const touched = t ? t.touched : new Set(this.hover >= 0 ? [this.hover] : []);
+    // Pieces not built on yet show grayed out and see-through (Inkscape); merged ones as they will come out.
     this.pieces.forEach((pc) => {
       if (pc.removed) return;
-      const p = path(pc.rings);
+      const p = path(pc.rings), src = this.sources[pc.src];
+      if (!pc.merged && !pc.fill) {
+        ctx.fillStyle = grayCss(src && src.kind !== 'image' ? src.style.fill : undefined);
+        ctx.fill(p, 'evenodd');
+        return;
+      }
       ctx.save();
       ctx.clip(p, 'evenodd');
-      const src = this.sources[pc.src];
       if (pc.img >= 0 && !pc.fill) drawSource(pc.img);
-      else if (!pc.merged && !pc.fill && src && src.kind !== 'image' && pointInRings(interiorPoint(pc.rings) ?? { x: NaN, y: NaN }, src.region)) drawSource(pc.src);
       else { ctx.fillStyle = paintCss(pc.fill ?? (src && src.kind !== 'image' ? src.style.fill : ed.currentStyle.fill)); ctx.fill(p, 'evenodd'); }
       ctx.restore();
     });
-    // Edges, removed pieces and what the gesture (or the pointer) would touch.
-    const touched = t ? t.touched : new Set(this.hover >= 0 ? [this.hover] : []);
+    // Picked pieces turn blue (red when removing); the one under the pointer lighter; dashed outlines on every piece.
     this.pieces.forEach((pc, i) => {
-      const p = path(pc.rings), hot = touched.has(i);
-      if (hot) { ctx.fillStyle = removingNow ? 'rgba(255,79,94,.42)' : 'rgba(76,141,255,.38)'; ctx.fill(p, 'evenodd'); }
+      const p = path(pc.rings), picked = !!t && touched.has(i), hot = !t && touched.has(i);
+      if (picked) { ctx.fillStyle = removingNow ? 'rgba(255,79,94,.7)' : 'rgba(45,140,235,.72)'; ctx.fill(p, 'evenodd'); }
+      else if (hot) { ctx.fillStyle = removingNow ? 'rgba(255,79,94,.35)' : 'rgba(45,140,235,.35)'; ctx.fill(p, 'evenodd'); }
       else if (pc.removed) { ctx.fillStyle = 'rgba(255,79,94,.08)'; ctx.fill(p, 'evenodd'); }
-      ctx.setLineDash(pc.removed ? [2 * k, 3 * k] : pc.merged ? [] : [3 * k, 3 * k]);
-      ctx.strokeStyle = pc.removed ? 'rgba(255,79,94,.55)' : hot ? (removingNow ? COLORS.snap : COLORS.accent) : 'rgba(76,141,255,.75)';
-      ctx.lineWidth = (hot ? 1.5 : 1) * k;
+      const color = pc.removed ? 'rgba(255,79,94,.6)' : picked || hot ? (removingNow ? COLORS.snap : '#2d8ceb') : 'rgba(235,235,235,.9)';
+      // A dark line under the dashes keeps them readable on light and dark art alike.
+      ctx.setLineDash([]); ctx.strokeStyle = 'rgba(0,0,0,.45)'; ctx.lineWidth = (picked || hot ? 2.5 : 2) * k; ctx.stroke(p);
+      ctx.setLineDash(pc.merged && !pc.removed ? [6 * k, 3 * k] : [4 * k, 3 * k]);
+      ctx.strokeStyle = color; ctx.lineWidth = (picked || hot ? 1.5 : 1) * k;
       ctx.stroke(p);
     });
     ctx.setLineDash([]);
-    if (t?.marquee) {
-      const a = vp.toScreen(t.start), b = vp.toScreen(t.at);
-      ctx.fillStyle = t.remove ? 'rgba(255,79,94,.08)' : 'rgba(76,141,255,.08)';
-      ctx.strokeStyle = t.remove ? COLORS.snap : COLORS.accent; ctx.lineWidth = k;
-      ctx.fillRect(Math.min(a.x, b.x) * k, Math.min(a.y, b.y) * k, Math.abs(b.x - a.x) * k, Math.abs(b.y - a.y) * k);
-      ctx.strokeRect(Math.min(a.x, b.x) * k, Math.min(a.y, b.y) * k, Math.abs(b.x - a.x) * k, Math.abs(b.y - a.y) * k);
-    } else if (t?.straight) {
+    if (t?.straight) {
       const a = vp.toScreen(t.start), b = vp.toScreen(t.at);
       ctx.strokeStyle = t.remove ? COLORS.snap : COLORS.accent; ctx.lineWidth = 1.5 * k;
       ctx.beginPath(); ctx.moveTo(a.x * k, a.y * k); ctx.lineTo(b.x * k, b.y * k); ctx.stroke();
