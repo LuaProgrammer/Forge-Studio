@@ -322,7 +322,11 @@ nodes) a size, a paint (default, inverted in color, inverted black & white, blac
 drop shadow. The pixel grid
 shows from 4000 % (Preferences › Editing changes the zoom or turns it off). With the pointer over **Layers**, F2 or Enter
 renames, ↑ / ↓ move the selection, Page Up / Down raise or lower, H hides and L locks the row under the pointer, Delete
-deletes. **Libraries** keep **styles** too (the paint button saves the selection's style; click one to apply it).
+deletes. **A locked layer can't be touched at all**: its objects can't be selected, edited, moved out or erased, nothing
+can be dragged or moved into it, and the drawing tools refuse to draw while it is the active layer (the pointer shows
+a no-entry cursor and a notice says to unlock it or pick another layer; the Type tool still edits text in other layers).
+Anything added another way while it is active (a paste, an import, a placed symbol or Library item) goes into the
+topmost unlocked layer instead, with a notice (a new layer when every layer is locked). **Libraries** keep **styles** too (the paint button saves the selection's style; click one to apply it).
 
 ### Panels
 

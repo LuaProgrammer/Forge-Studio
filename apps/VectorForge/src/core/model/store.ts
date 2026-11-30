@@ -1,5 +1,5 @@
 import { identity, invert, matrixToTransform, multiply, transformToMatrix, type Mat, type Transform } from '../math/matrix';
-import { createDocument, nextRev, syncRevCounter } from './factory';
+import { createDocument, createNode, nextRev, syncRevCounter } from './factory';
 import { registerCorner } from '../geometry/corners';
 import { normalizeLayers } from './layers';
 import { isContainer, type ContainerNode, type Style, type VDocument, type VNode } from './types';
@@ -260,6 +260,8 @@ export class Store {
   move(id: string, parent: string | null, index?: number, keepWorld = true) {
     const n = this.doc.nodes[id];
     if (!n || (parent && (parent === id || this.isAncestor(id, parent)))) return;
+    // Nothing is moved into a locked layer (or out of one: what is in it can't be touched).
+    if (parent && parent !== n.parent && (this.isLocked(parent) || this.inLockedLayer(id))) return;
     const world = this.worldMatrix(id);
     const oldParent = n.parent;
     const oldList = oldParent ? (this.doc.nodes[oldParent] as ContainerNode).children : this.doc.root;
@@ -524,11 +526,49 @@ export class Store {
     this.emit('change');
   }
 
-  /** Where new objects go: the entered group, the active layer, or the document itself (null) — layers are optional. */
-  insertionParent(): string | null {
+  /** Where new objects would go if nothing were locked: the entered group, the active layer, or the document. */
+  private wantedParent(): string | null {
     if (this.scope && this.doc.nodes[this.scope]) return this.scope;
     if (this.activeLayer && this.doc.nodes[this.activeLayer]) return this.activeLayer;
     return null;
+  }
+  /**
+   * The layer (or group) new objects would go in is locked: its name, else null. Drawing tools refuse to draw then
+   * (Inkscape: “the current layer is locked”).
+   */
+  targetLocked(): string | null {
+    const p = this.wantedParent();
+    if (!p || !this.isLocked(p)) return null;
+    const L = [p, ...this.ancestors(p)].find((a) => this.doc.nodes[a]?.locked);
+    return this.doc.nodes[L ?? p]?.name ?? 'The layer';
+  }
+  private lockNoticeAt = 0;
+  /**
+   * Where new objects go: the entered group, the active layer, or the document itself (null) — layers are optional.
+   * Never into a locked layer: anything added while the active layer is locked (a paste, an import, a placed symbol…)
+   * goes into the topmost unlocked layer instead, made active, with a notice; when every layer is locked, a new layer.
+   */
+  insertionParent(): string | null {
+    const p = this.wantedParent();
+    if (!p || !this.isLocked(p)) return p;
+    const locked = this.targetLocked()!;
+    let L = [...this.doc.root].reverse().find((id) => { const n = this.doc.nodes[id]; return n?.type === 'layer' && !n.locked; }) ?? null;
+    if (!L) {
+      const count = Object.values(this.doc.nodes).filter((n) => n.type === 'layer').length;
+      const layer = createNode({ type: 'layer', name: `Layer ${count + 1}` });
+      this.insert(layer, null, this.doc.root.length);
+      L = layer.id;
+    }
+    this.scope = null;
+    this.activeLayer = L;
+    const now = Date.now();
+    if (now - this.lockNoticeAt > 1500) {
+      this.lockNoticeAt = now;
+      const msg = `“${locked}” is locked: added to “${this.doc.nodes[L]?.name}” instead`;
+      this.emit('status', msg); this.emit('notice', msg);
+    }
+    this.emit('structure');
+    return L;
   }
 }
 

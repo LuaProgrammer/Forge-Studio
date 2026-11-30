@@ -22,6 +22,9 @@ export type ToolId =
   | 'hand' | 'zoom' | 'artboard'
   | 'mesh' | 'envelope' | 'pathEraser' | 'width' | 'blend' | 'symmetry' | 'liquify' | 'pattern';
 
+/** Tools that add new objects to the active layer (they refuse to draw while it is locked). */
+export const DRAWING_TOOLS = new Set<ToolId>(['pen', 'curvature', 'pencil', 'line', 'arc', 'spiral', 'rect', 'roundrect', 'ellipse', 'polygon', 'star', 'shapes', 'text', 'calligraphy', 'bucket']);
+
 /** Options shown in the control bar for the drawing/editing tools. */
 export interface ToolOptions {
   pencilSmooth: number;   // 0..100
@@ -451,6 +454,18 @@ export class Editor {
   selectionBounds(): Rect | null { return selectionBounds(this.store); }
 
   /** Nodes selectable at the current scope (for marquee). */
+  /**
+   * A press with the current tool would add an object to a locked layer: the message to show, else null. Drawing
+   * tools don't draw there at all (the Type tool still edits existing text in other layers).
+   */
+  lockedDrawing(world?: Vec): string | null {
+    if (!this.tool || !DRAWING_TOOLS.has(this.tool.id)) return null;
+    const name = this.store.targetLocked();
+    if (!name) return null;
+    if (this.tool.id === 'text' && world && this.hitLeaf(world, (id) => this.store.get(id)?.type === 'text')) return null;
+    return `“${name}” is locked: unlock it (or pick another layer) to draw on it`;
+  }
+
   selectableNodes(): string[] {
     const s = this.store;
     const out: string[] = [];

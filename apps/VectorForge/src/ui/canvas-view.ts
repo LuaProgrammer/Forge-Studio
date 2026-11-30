@@ -43,6 +43,10 @@ export class CanvasView {
   readonly canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
   private down = false;
+  /** A press refused (a drawing tool over a locked layer): the drag and release are ignored too. */
+  private blockedPress = false;
+  /** The pointer last showed the locked-layer cursor. */
+  private wasLocked = false;
   /** The guide under the pointer or being dragged (highlighted). */
   private hotGuide: string | null = null;
   /** The guide clicked last (Delete removes it), and the mirror line's hovered / picked part. */
@@ -879,6 +883,9 @@ export class CanvasView {
         const g = this.hitGuide(pi.screen);
         if (g && !ed.hit(pi.world)) { this.selGuide = g.id; this.special = { kind: 'guide', id: g.id, axis: g.axis, isNew: false }; ed.snapper.prepare([], ed.viewport.visibleWorld()); return; }
       }
+      // A drawing tool over a locked layer: nothing is drawn (the press is held until it is let go).
+      const lockedMsg = e.button === 0 ? ed.lockedDrawing(pi.world) : null;
+      if (lockedMsg) { this.blockedPress = true; ed.status(lockedMsg); ed.store.emit('notice', lockedMsg); return; }
       ed.tool.down?.(pi);
     });
     c.addEventListener('pointerleave', () => { for (const w of ed.cursorWatchers) w(null); });
@@ -960,6 +967,18 @@ export class CanvasView {
       if (hotId !== this.hotGuide) { this.hotGuide = hotId; ed.requestRender(); }
       if (hg) c.style.cursor = hg.axis === 'x' ? 'col-resize' : 'row-resize';
       else if (this.spaceHeld) c.style.cursor = this.down ? 'grabbing' : 'grab';
+      if (this.blockedPress) return;
+      if (!this.down) {
+        const lockedMsg = ed.lockedDrawing(pi.world);
+        if (lockedMsg) {
+          c.style.cursor = 'not-allowed';
+          if (ed.snapper.hint || ed.overlay.lines.length) { ed.snapper.hint = null; ed.overlay.lines = []; ed.requestRender(); }
+          ed.status(lockedMsg);
+          this.wasLocked = true;
+          return;
+        }
+        if (this.wasLocked) { this.wasLocked = false; c.style.cursor = ed.tool.cursor; ed.status(ed.tool.hint ?? ''); }
+      }
       ed.tool.move?.(pi, this.down);
       if (this.down) { ed.requestRender(); if (ed.tool.id === 'select' && ed.tool.busy?.()) ed.hooks.panelDragOver?.(e.clientX, e.clientY); }
       if (this.down && e.buttons & 1) { this.dragEvt = e; this.startAutoPan(); }
@@ -967,6 +986,7 @@ export class CanvasView {
     const end = (e: PointerEvent) => {
       if (!this.down) return;
       this.down = false;
+      if (this.blockedPress) { this.blockedPress = false; return; }
       const pi = this.info(e);
       const sp = this.special;
       this.special = null;
