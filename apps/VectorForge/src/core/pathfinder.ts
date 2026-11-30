@@ -4,6 +4,7 @@ import { createNode } from './model/factory';
 import type { PathData, PathNode, Style, VNode } from './model/types';
 import { engine, type RingSet } from './geometry/boolean';
 import { nodeGeometry, regionOf } from './geometry/compute';
+import { worldCurves, type CurveSource } from './geometry/curve-keep';
 import { clonePath, flattenPath, transformPath } from './geometry/path';
 import { fitRing } from './geometry/fit';
 import { strokeOutline } from './geometry/stroke';
@@ -17,12 +18,15 @@ import { splitComponents } from './tools/shape-builder';
 /** Filled region of a node in world space. */
 export const worldRegion = (s: Store, id: string): RingSet => regionOf(s, id, s.parentWorld(id));
 
-/** Create a fitted path from world-space rings at a given place in the tree. */
-export function pathFromWorld(s: Store, rings: RingSet, parent: string | null, index: number, style: Style, name = 'Path'): string | null {
+/**
+ * Create a path from world-space rings at a given place in the tree. With `src` (the operands' world curves) the
+ * pieces keep the operands' own curves; without it curves are fitted to the rings.
+ */
+export function pathFromWorld(s: Store, rings: RingSet, parent: string | null, index: number, style: Style, name = 'Path', src?: CurveSource | null): string | null {
   if (!rings.length) return null;
   const toLocal = invert(s.worldMatrix(parent));
-  const local = rings.map((r) => r.map((p) => apply(toLocal, p)));
-  const node = createNode({ type: 'path', name, d: ringsToFittedPath(local), style: JSON.parse(JSON.stringify(style)) });
+  const d = src ? transformPath(ringsToFittedPath(rings, src), toLocal) : ringsToFittedPath(rings.map((r) => r.map((p) => apply(toLocal, p))));
+  const node = createNode({ type: 'path', name, d, style: JSON.parse(JSON.stringify(style)) });
   node.style.fillRule = 'evenodd';
   s.insert(node, parent, index);
   normalizePathOrigin(s, node.id);
@@ -50,9 +54,11 @@ export function pathfinder(s: Store, op: PathfinderOp): boolean {
   const regions = ids.map((id) => worldRegion(s, id));
   const styles = ids.map((id) => s.get(id)!.style);
   const out: string[] = [];
+  // Outline makes new edges (a band round each shape); the other operations only cut the shapes' own curves.
+  const src = op === 'outline' ? null : worldCurves(s, ids);
   const emit = (rings: RingSet, style: Style, split = true) => {
     const parts = split ? splitComponents(rings) : [rings];
-    for (const p of parts) if (area(p) > 0.01) { const id = pathFromWorld(s, p, parent, index++, style); if (id) out.push(id); }
+    for (const p of parts) if (area(p) > 0.01) { const id = pathFromWorld(s, p, parent, index++, style, 'Path', src); if (id) out.push(id); }
   };
   const noStroke = (st: Style): Style => ({ ...st, stroke: { type: 'none' } });
 
@@ -129,13 +135,13 @@ export function division(s: Store) {
   const e = engine();
   const cutterId = ids[ids.length - 1];
   const cutter = worldRegion(s, cutterId);
-  const out: string[] = [];
+  const out: string[] = [], src = worldCurves(s, ids);
   for (const id of ids.slice(0, -1)) {
     const n = s.get(id)!;
     const R = worldRegion(s, id);
     let index = indexInParent(s, id) + 1;
     for (const part of [e.boolean('intersect', R, 1, cutter, 1), e.boolean('subtract', R, 1, cutter, 1)])
-      for (const comp of splitComponents(part)) { const nid = pathFromWorld(s, comp, n.parent, index++, n.style); if (nid) out.push(nid); }
+      for (const comp of splitComponents(part)) { const nid = pathFromWorld(s, comp, n.parent, index++, n.style, 'Path', src); if (nid) out.push(nid); }
     s.remove(id);
   }
   s.remove(cutterId);
@@ -154,9 +160,10 @@ export function cutRegionFrom(s: Store, ids: string[], region: RingSet, label: s
     const hit = e.boolean('intersect', R, 1, region, 1);
     if (!hit.length) { out.push(id); continue; }
     let index = indexInParent(s, id) + 1;
+    const src = worldCurves(s, [id]);
     for (const comp of splitComponents(e.boolean('subtract', R, 1, region, 1))) {
       if (area(comp) < 0.05) continue;
-      const nid = pathFromWorld(s, comp, n.parent, index++, n.style, n.name);
+      const nid = pathFromWorld(s, comp, n.parent, index++, n.style, n.name, src);
       if (nid) out.push(nid);
     }
     s.remove(id);
@@ -299,7 +306,8 @@ export function splitPath(s: Store) {
     const parts = splitComponents(worldRegion(s, id)).filter((p) => area(p) > 0.01);
     if (parts.length < 2) { out.push(id); continue; }
     let index = indexInParent(s, id) + 1;
-    for (const p of parts) { const nid = pathFromWorld(s, p, n.parent, index++, n.style, n.name); if (nid) out.push(nid); }
+    const src = worldCurves(s, [id]);
+    for (const p of parts) { const nid = pathFromWorld(s, p, n.parent, index++, n.style, n.name, src); if (nid) out.push(nid); }
     s.remove(id);
   }
   s.setSelection(out.filter((id) => s.get(id)));

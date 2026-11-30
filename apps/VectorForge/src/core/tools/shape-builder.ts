@@ -17,7 +17,8 @@ import { createNode, uid } from '../model/factory';
 import type { ImageNode, Paint, Style, TextNode, VNode } from '../model/types';
 import { engine, type RingSet } from '../geometry/boolean';
 import { nodeGeometry, regionOf } from '../geometry/compute';
-import { flattenPath, polygonArea } from '../geometry/path';
+import { flattenPath, polygonArea, transformPath } from '../geometry/path';
+import { worldCurves } from '../geometry/curve-keep';
 import { strokeOutline } from '../geometry/stroke';
 import { textOutlines } from '../geometry/textoutline';
 import { byPaintOrder, centerPivot, indexInParent, normalizePathOrigin, ringsToFittedPath, topLevelSelection } from '../commands';
@@ -512,10 +513,11 @@ export class ShapeBuilderTool implements Tool {
     let index = s.get(topSrc) ? indexInParent(s, topSrc) + 1 : s.childrenOf(parent).length;
     const P = s.worldMatrix(parent), toLocal = invert(P);
     const created: string[] = [];
+    // The pieces keep the source shapes' own curves.
+    const curves = worldCurves(s, this.sources.map((x) => x.id).filter((id) => s.get(id)));
     for (const pc of this.pieces) {
       if (pc.removed) continue;
-      const local = pc.rings.map((r) => r.map((p) => apply(toLocal, p)));
-      const d = ringsToFittedPath(local);
+      const d = transformPath(ringsToFittedPath(pc.rings, curves), toLocal);
       if (!d.length) continue;
       const src = this.sources[pc.src];
       if (pc.img >= 0 && !pc.fill) {

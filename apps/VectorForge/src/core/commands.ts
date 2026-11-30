@@ -1,9 +1,10 @@
 import { nextLayerColor } from './model/layers';
-import { apply, applyVec, invert, matrixToTransform, movePivot, multiply, transformToMatrix, translate, type Mat, type Rect } from './math/matrix';
+import { apply, applyVec, identity, invert, matrixToTransform, movePivot, multiply, transformToMatrix, translate, type Mat, type Rect } from './math/matrix';
 import { Store } from './model/store';
 import { createNode, uid } from './model/factory';
 import { isContainer, type BooleanOp, type ContainerNode, type PathData, type PathNode, type Style, type SubPath, type VNode } from './model/types';
-import { localBounds, nodeGeometry, radialInstances, selectionBounds, worldBounds } from './geometry/compute';
+import { leafCurves, localBounds, nodeGeometry, radialInstances, selectionBounds, worldBounds } from './geometry/compute';
+import { CurveSource, rebuildRing } from './geometry/curve-keep';
 import { anchor, clonePath, flattenPath, pathBounds, polygonArea, transformPath, translatePath } from './geometry/path';
 import { offsetPathStructural } from './geometry/pathoffset';
 import { applyLiveCorners, hasLiveCorners, rectCorner, starPath } from './geometry/corners';
@@ -259,8 +260,12 @@ function replaceWithPath(store: Store, id: string, d: PathData, evenodd = false)
 }
 
 /** Polygon rings → clean editable Béziers. */
-export function ringsToFittedPath(rings: { x: number; y: number }[][]): PathData {
-  return rings.filter((r) => r.length >= 3).map((r) => fitRing(engine().simplify(r, 0.04), true, 0.35));
+/**
+ * A boolean result back as a path. With the source curves (in the rings' space) every piece keeps its original
+ * Bézier, cut where the shapes cross; without them (or for rings that don't come from them) curves are fitted.
+ */
+export function ringsToFittedPath(rings: { x: number; y: number }[][], src?: CurveSource | null): PathData {
+  return rings.filter((r) => r.length >= 3).map((r) => (src && rebuildRing(r, src)) || fitRing(engine().simplify(r, 0.04), true, 0.35));
 }
 
 export function bakeNode(store: Store, id: string): boolean {
@@ -296,7 +301,8 @@ export function bakeNode(store: Store, id: string): boolean {
     }
     case 'boolean': {
       const d = nodeGeometry(store, id) ?? [];
-      replaceWithPath(store, id, ringsToFittedPath(d.map((s) => s.nodes.map((a) => ({ x: a.x, y: a.y })))), true);
+      const src = new CurveSource(n.children.flatMap((c) => leafCurves(store, c, identity())));
+      replaceWithPath(store, id, ringsToFittedPath(d.map((s) => s.nodes.map((a) => ({ x: a.x, y: a.y }))), src), true);
       return true;
     }
     case 'offset': {
@@ -396,8 +402,17 @@ export function distribute(store: Store, axis: 'x' | 'y') {
   store.commit('Distribute');
 }
 
+/**
+ * Flip the selection (H / V). One object flips in place; several flip together as one, across the middle of the
+ * whole selection, so they swap sides as well as mirroring (Inkscape).
+ */
 export function flip(store: Store, axis: 'x' | 'y') {
-  for (const id of topLevelSelection(store)) {
+  const ids = topLevelSelection(store), b = ids.length > 1 ? selectionBounds(store, ids) : null;
+  if (b) {
+    const c = { x: b.x + b.w / 2, y: b.y + b.h / 2 };
+    const M = multiply(translate(c.x, c.y), multiply(axis === 'x' ? [-1, 0, 0, 1, 0, 0] : [1, 0, 0, -1, 0, 0], translate(-c.x, -c.y)));
+    for (const id of ids) store.setWorldMatrix(id, multiply(M, store.worldMatrix(id)));
+  } else for (const id of ids) {
     const n = store.get(id)!;
     store.update(id, { transform: axis === 'x' ? { scaleX: -n.transform.scaleX } : { scaleY: -n.transform.scaleY } }, true);
   }

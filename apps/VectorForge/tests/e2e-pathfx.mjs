@@ -28,7 +28,7 @@ const emptyDoc = () => W(() => { const a = window.vectorforge; const L = Object.
 const node = () => W(() => { const a = window.vectorforge, n = a.store.get(a.store.selection[0]); return n && { fx: (n.effects ?? []).map((e) => e.kind), fill: n.style.fill.type, stroke: n.style.stroke.type, pts: n.effects?.find((e) => e.kind === 'powerstroke')?.points?.length ?? 0 }; });
 const addFx = async (label) => {
   await W(() => document.querySelector('.fx-add').click()); await wait(100);
-  await W((l) => [...document.querySelectorAll('.cm .cm-item, .cm button')].find((b) => b.textContent.trim().startsWith(l)).click(), label); await wait(250);
+  await W((l) => [...document.querySelectorAll('.gal-it')].find((b) => b.querySelector('.gal-n').textContent === l).click(), label); await wait(250);
 };
 const toScreen = (x, y) => W((x, y) => { const p = window.vectorforge.editor.viewport.toScreen({ x, y }); return [p.x, p.y]; }, x, y);
 
@@ -38,8 +38,29 @@ await W(() => window.vectorforge.host.open('effects')); await wait(300);
 const line = async () => { await emptyDoc(); await W(() => window.vectorforge.editor.setTool('line')); await page.keyboard.press('\\'); await drag([380, 420], [820, 440]); await wait(150); };
 const rect = async () => { await emptyDoc(); await page.keyboard.press('r'); await drag([420, 300], [760, 520]); await wait(150); };
 await line(); await page.keyboard.press('v'); await wait(200);
-const menu = await W(async () => { document.querySelector('.fx-add')?.click(); await new Promise((r) => setTimeout(r, 100)); const l = [...document.querySelectorAll('.cm .cm-item, .cm button')].map((b) => b.textContent.trim()); document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); return l; });
-await page.keyboard.press('Escape'); await wait(100);
+await W(() => document.querySelector('.fx-add').click()); await wait(400);
+const menu = await W(() => [...document.querySelectorAll('.gal-it .gal-n')].map((b) => b.textContent));
+const pics = await W(() => [...document.querySelectorAll('.gal-pic')].filter((p) => p.querySelector('svg path')).length);
+check('Add effect opens the gallery with a picture for every effect', menu.length === 11 && pics === 11, `${menu.length} items, ${pics} pictures`);
+check('Gallery has categories', (await W(() => [...document.querySelectorAll('.gal-tab')].map((t) => t.firstChild.textContent).join())) === 'All,Strokes,Shape,Fill & pattern');
+await shot('pfx-gallery');
+// Search narrows it; the list view shows descriptions; the size slider grows the tiles; both are remembered.
+await page.type('.gal-q', 'chain'); await wait(150);
+check('Search finds Drape by what it does', (await W(() => [...document.querySelectorAll('.gal-it .gal-n')].map((b) => b.textContent).join())) === 'Drape');
+await W(() => { const q = document.querySelector('.gal-q'); q.value = ''; q.dispatchEvent(new Event('input')); });
+await W(() => [...document.querySelectorAll('.gal-views .icon-btn')][1].click()); await wait(200);
+check('List view shows descriptions', (await W(() => document.querySelector('.gal-grid').classList.contains('list') && document.querySelectorAll('.gal-d').length === 11)));
+await shot('pfx-gallery-list');
+await W(() => [...document.querySelectorAll('.gal-views .icon-btn')][0].click()); await wait(100);
+const w0 = await W(() => document.querySelector('.gal-it').offsetWidth);
+await W(() => { const b = document.querySelector('.gal-size input'); b.value = '140'; b.dispatchEvent(new Event('input', { bubbles: true })); b.dispatchEvent(new Event('change', { bubbles: true })); b.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); b.blur(); });
+await wait(200);
+const w1 = await W(() => document.querySelector('.gal-it').offsetWidth);
+check('Size slider makes the tiles bigger', w1 > w0 * 1.3, `${w0} → ${w1}`);
+await shot('pfx-gallery-big');
+await page.keyboard.press('Escape'); await wait(150);
+check('Esc closes the gallery', !(await page.$('.gal-pop')));
+check('View and size are remembered', (await W(() => JSON.stringify(JSON.parse(localStorage.getItem(Object.keys(localStorage).find((k) => localStorage.getItem(k).includes('galleries'))) ?? '{}').galleries?.pathEffects))).includes('140'));
 for (const n of ['Power Stroke', 'Dashed Stroke', 'Hatches', 'Sketch', 'Drape', 'Ink Pool', 'Braid']) check(`Add menu has ${n}`, menu.some((l) => l.startsWith(n)));
 
 for (const [label, make, want] of [['Dashed Stroke', line, { stroke: 'solid' }], ['Sketch', line, { stroke: 'solid' }], ['Drape', line, { stroke: 'solid' }], ['Ink Pool', line, { fill: 'solid', stroke: 'none' }], ['Braid', line, { fill: 'solid', stroke: 'none' }], ['Hatches', rect, { fill: 'solid', stroke: 'none' }]]) {

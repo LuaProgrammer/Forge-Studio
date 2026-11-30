@@ -38,6 +38,8 @@ export interface Prefs {
   libraryList?: boolean;
   /** Home tab: list view instead of cards. */
   homeList?: boolean;
+  /** Galleries (Path Effects' Add effect…): list view instead of pictures, and the picture size, per gallery. */
+  galleries?: Record<string, { list?: boolean; size?: number }>;
   /** Transform reference point 0…8 (row by row from the top left), shared by Properties and the Transform panel. */
   transformRef?: number;
   colorPopWidth?: number;

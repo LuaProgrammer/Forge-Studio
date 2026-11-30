@@ -145,6 +145,35 @@ export function regionOf(store: Store, id: string, m: Mat, tol = 0.15): RingSet 
   }
 }
 
+/** The outlines (real curves, not flattened) of a subtree's shapes in the space `m`: what a path operation's result
+ *  is rebuilt from, so it keeps the shapes' own curves. */
+export function leafCurves(store: Store, id: string, m: Mat): PathData[] {
+  const n = store.get(id);
+  if (!n || !n.visible) return [];
+  const local = multiply(m, transformToMatrix(n.transform));
+  switch (n.type) {
+    case 'path': case 'rect': case 'star': case 'ellipse': case 'offset': case 'boolean': {
+      const d = nodeGeometry(store, id);
+      // A live boolean's own outline is a polygon: its operands' curves are the real ones.
+      const kids = n.type === 'boolean' ? n.children.flatMap((c) => leafCurves(store, c, local)) : [];
+      return d ? [transformPath(d, local), ...kids] : kids;
+    }
+    case 'image': return [transformPath(rectPath(n.w, n.h), local)];
+    case 'radial': {
+      if (n.params.mode === 'wedge') return [transformPath(wedgeGeometry(n), local)];
+      const out: PathData[] = [];
+      for (const inst of radialInstances(store, n)) for (const c of n.children) out.push(...leafCurves(store, c, multiply(local, inst)));
+      return out;
+    }
+    case 'group': case 'layer': return n.children.flatMap((c) => leafCurves(store, c, local));
+    case 'clone': {
+      const o = store.get(n.ref);
+      return o ? cloneDepth(n.ref, () => leafCurves(store, n.ref, multiply(local, invert(transformToMatrix(o.transform))))) ?? [] : [];
+    }
+    default: return [];
+  }
+}
+
 function booleanGeometry(store: Store, id: string): PathData | null {
   const n = store.get(id);
   if (!n || n.type !== 'boolean' || !n.children.length) return null;

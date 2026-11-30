@@ -5,7 +5,8 @@ import type { VNode } from '../../core/model/types';
 import { ADDABLE, defaultEffect, EFFECTS, FILL_TO_STROKE, psPoints, STROKE_TO_FILL, withPoints, type Cap, type EffectKind, type Interp, type PathEffect } from '../../core/geometry/effects';
 import { bakeNode } from '../../core/commands';
 import { uid } from '../../core/model/factory';
-import { contextMenu } from '../ctxmenu';
+import { openGallery } from '../components/gallery';
+import { EFFECT_GROUPS, effectGroup, effectThumb, ownEffect } from '../fxthumbs';
 import { h, svgIcon } from '../dom';
 import { ICONS } from '../icons';
 import { Panel } from '../widgets';
@@ -117,7 +118,11 @@ export class EffectsPanel extends Panel {
     const cur = (e: PathEffect) => this.node()?.effects?.find((x) => x.id === e.id) ?? e;
     const upd = (e: PathEffect, p: Partial<PathEffect>, f: boolean) => { const cur = (this.node()?.effects ?? []).map((x) => (x.id === e.id ? { ...x, ...p } : x)); this.set(cur, f ? 'Path effect' : false); };
     const add = h('button', { class: 'btn small primary fx-add', title: 'Add a path effect' }, svgIcon(ICONS.plus, 11), 'Add effect');
-    add.onclick = () => { const r = add.getBoundingClientRect(); contextMenu(r.left, r.bottom + 2, ADDABLE.map(([k, l]) => ({ label: l, icon: 'pathEffects' as const, run: () => this.add(k) }))); };
+    add.onclick = () => openGallery(add, {
+      title: 'Add path effect', key: 'pathEffects', groups: EFFECT_GROUPS,
+      items: ADDABLE.map(([k, name, desc]) => ({ id: k, name, desc: ownEffect(k) ? `${desc} (VectorForge)` : desc, group: effectGroup(k), thumb: () => effectThumb(k), tag: ownEffect(k) ? 'VF' : undefined })),
+      onPick: (k) => this.add(k as EffectKind),
+    });
     const cards = list.map((e, i) => {
       const name = EFFECTS.find((x) => x[0] === e.kind)![1];
       const btn = (icon: keyof typeof ICONS, title: string, fn: () => void, off = false) => { const b = h('button', { class: 'icon-btn small', title, onclick: fn }, svgIcon(ICONS[icon], 12)); b.disabled = off; return b; };
