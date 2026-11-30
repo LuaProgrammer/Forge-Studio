@@ -6,6 +6,7 @@ import type { PathNode, VNode } from '../model/types';
 import { anchor } from '../geometry/path';
 import { normalizePathOrigin } from '../commands';
 import { COLORS, fmt, label } from './draw';
+import { clearHoverSnap, hoverSnap } from './hover-snap';
 
 /** Convert a world point to the local space of the insertion parent. */
 function toParent(ed: Editor, parent: string | null, p: Vec): Vec {
@@ -236,7 +237,9 @@ export class ShapeTool implements Tool {
       if ((h?.id ?? '') + (h?.which ?? '') !== (this.hover?.id ?? '') + (this.hover?.which ?? '')) { this.hover = h; ed.requestRender(); }
       this.cursor = h ? 'pointer' : 'crosshair'; ed.setCursor(this.cursor);
       if (h) ed.status(h.which === 'start' || h.which === 'end' ? 'Drag to make an arc: inside the ellipse an open arc, outside a slice · Ctrl: 15° steps · Alt: keep the gap · Shift+click: whole' : h.which === 'center' ? 'Drag to move the ellipse' : 'Drag to change the radius · Ctrl: circle');
+      if (h) { clearHoverSnap(ed); return; }
     }
+    if (!dragging) { hoverSnap(ed, e); return; }
     if (!dragging || !this.start) return;
     const sp = ed.snapper.snapDrag(e.world, ed.viewport.zoom, { bypass: e.alt, what: 'point', from: this.start });
     ed.overlay.lines = sp.lines;
@@ -326,6 +329,7 @@ export class TextTool implements Tool {
   }
 
   move(e: PointerInfo, dragging: boolean) {
+    if (!dragging && !this.start) hoverSnap(this.ed, e);
     if (!this.start || !dragging) return;
     const far = Math.hypot(e.screen.x - this.start.screen.x, e.screen.y - this.start.screen.y) > 6;
     this.box = far ? { a: this.start.snapped, b: this.ed.snapper.snapPoint(e.world, this.ed.viewport.zoom, e.alt).p } : null;

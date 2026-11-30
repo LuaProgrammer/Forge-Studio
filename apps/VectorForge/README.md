@@ -117,6 +117,17 @@ More Inkscape habits: **right-click** the canvas for Inkscape's object menu (Cut
 
 **Auto-pan** (like SurfacePaint's graph editor): drag an object, a rubber band, a node or a new shape toward the canvas's edges (or a little past them) and the view glides that way, faster the closer you get; the drag goes on under the pointer.
 
+### Shapes tool
+
+The **Shapes** tool (with Rectangle, Ellipse, Polygon and Star) draws live basic shapes: **Triangle** (top point anywhere
+along the top), **Trapezoid**, **Parallelogram**, **Arrow** (shaft, head, both ends, tail notch), **Cross** (thickness, a
+Latin cross), **Heart** (dip, point), **Ring** (thickness, sweep, start: donuts, arc bands, pies), **Crescent**
+(thickness, cut size), **Gear** (teeth, depth, tooth width, hole), **Speech Bubble** (corners, tail position, width,
+length, tip) and **Cloud** (puffs, puffiness, variety). Pick the shape in the control bar (a gallery with pictures, search,
+tiles or a list); drag a box (Ctrl: equal sides, Shift: from the center), or click to type a size. The settings stay
+editable in the control bar and in Properties (*Shape*), and the corners have **Live Corners**. Resizing rebuilds the
+shape at its new size, so heads, teeth and corner radii keep their size; editing its nodes makes it a plain path.
+
 ### Live Corners (Illustrator)
 
 Every corner of a rectangle, polygon, star **or any path** can be rounded independently and non-destructively:
@@ -417,10 +428,15 @@ swapped for another kind without rewriting the panel around it:
 
 ### Snapping
 
+**Drawing tools snap before you press** (Inkscape): with the Pen, Curvature, Rectangle, Ellipse, Polygon, Star, Line,
+Arc, Spiral, Shapes or Type tool simply open, the snap marker follows the pointer and shows where a click would land, so
+a shape can start exactly on a node, a path, a center or the artboard.
+
 The magnet at the right end of the tool controls bar turns snapping on or off (`%`); the large ▸ beside it opens the options.
 Snapping works **object to object, like Inkscape's**: the nodes and box points of what you move (or the node you drag, or the
 point you draw) snap onto other objects' **cusp nodes**, **smooth nodes**, **line midpoints**, **paths** (anywhere along an
-outline), **path intersections**, **bounding box corners**, **edge midpoints** and **object centers**, and the artboard's corners
+outline), **path intersections**, **bounding box corners**, **edge midpoints**, **object centers** and **shape & rotation centers**
+(the true center of ellipses, stars, polygons, spirals, rings and gears, and each object's ◎), and the artboard's corners
 and center; each kind can be turned off. The closest pair wins, and a marker with a label (*Cusp node to path*, *Bounding box
 corner to line midpoint*…) shows what snapped to what. Then come **Alignment guides** (edges and centers of other objects),
 **Spacing guides** (snaps to the middle between two neighbors and labels the gaps), **Ruler guides**, **Artboard**, **Grid**

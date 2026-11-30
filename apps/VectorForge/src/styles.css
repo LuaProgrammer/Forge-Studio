@@ -2066,3 +2066,8 @@ body.theme-light .ce-bi { color: #a16207; } body.theme-light .ce-br { color: #37
 .gal-foot { display: flex; align-items: center; gap: 10px; padding: 4px 8px; border-top: 1px solid var(--line); }
 .gal-views { display: flex; gap: 1px; }
 .gal-size { flex: 1; max-width: 220px; margin-left: auto; }
+
+/* Shapes tool: the shape picker button (opens the shape gallery) */
+.shp-pick { display: inline-flex; align-items: center; gap: 6px; padding-left: 4px; }
+.shp-pic { display: inline-flex; width: 18px; height: 18px; color: var(--text-hi); }
+.shp-pic svg { width: 100%; height: 100%; }

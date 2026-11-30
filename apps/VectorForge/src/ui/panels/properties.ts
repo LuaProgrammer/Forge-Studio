@@ -1,3 +1,5 @@
+import { liveShape, SHAPES } from '../../core/geometry/shapes';
+import { shapeFields, shapePicker } from '../shapefields';
 import { expandRadialMenu, radialMenuOf, updateRadialMenu } from '../../core/radialmenu';
 import { radialDialog } from '../radialdialog';
 import { INKSCAPE_OPS } from './arrange';
@@ -41,6 +43,7 @@ export class PropertiesPanel extends Panel {
     this.sub(nodes.length === 1 ? `Transform · ${n.name}` : `Transform · ${nodes.length} objects`, ...transformBlock(this, this.ed));
     if (nodes.length === 1) {
       if (n.type === 'star') this.starSection(n);
+      if (liveShape(n)) this.shapeSection(n.id);
       if (n.type === 'text') this.textSection(n);
       if (n.type === 'boolean') this.booleanSection(n.op);
       if (n.type === 'radial') this.radialSection(n);
@@ -169,6 +172,15 @@ export class PropertiesPanel extends Panel {
       return b;
     };
     return h('div', { class: 'row corner-sts', title: 'Each corner can have its own style' }, h('span', { class: 'row-label' }, 'Corners'), btn(0), btn(1), btn(3), btn(2));
+  }
+
+  /** A live basic shape (Shapes tool): which shape, and its settings. */
+  private shapeSection(id: string) {
+    const ed = this.ed, ids = () => [id];
+    this.sub(`Shape · ${SHAPES[liveShape(ed.store.get(id))!.kind].name}`,
+      this.row(shapePicker(ed, ids, () => this.schedule())),
+      ...shapeFields(this, ed, ids, false),
+      this.hint('Resizing rebuilds the shape at its new size. Editing its nodes makes it a plain path.'));
   }
 
   private starSection(n: StarNode) {

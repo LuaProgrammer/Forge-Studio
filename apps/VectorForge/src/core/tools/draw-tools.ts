@@ -8,6 +8,7 @@ import { fitRing } from '../geometry/fit';
 import { simplifyClosedJS } from '../geometry/boolean';
 import { normalizePathOrigin } from '../commands';
 import { COLORS, fmt, label } from './draw';
+import { hoverSnap } from './hover-snap';
 
 const toParent = (ed: Editor, parent: string | null, p: Vec) => apply(invert(ed.store.worldMatrix(parent)), p);
 const snapAngle = (a: Vec, b: Vec, step = Math.PI / 4): Vec => {
@@ -117,6 +118,7 @@ abstract class DragShape implements Tool {
   busy() { return !!this.a; }
   down(e: PointerInfo) { this.ed.snapper.prepare([], this.ed.viewport.visibleWorld()); this.a = this.ed.snapper.snapPoint(e.world, this.ed.viewport.zoom, e.alt).p; this.b = this.a; }
   move(e: PointerInfo, dragging: boolean) {
+    if (!dragging && !this.a) { hoverSnap(this.ed, e); return; }
     if (!dragging || !this.a) return;
     this.mods = { shift: e.shift, ctrl: e.ctrl, alt: e.alt };
     // The end snaps as a segment from the start: construction guides through it, square onto a path (VectorCraft).
@@ -403,7 +405,7 @@ export class CurvatureTool implements Tool {
     this.ed.requestRender();
   }
   dblclick() { if (this.corners.length) this.corners[this.corners.length - 1] = true; }
-  move(e: PointerInfo) { this.hover = e.world; this.ed.requestRender(); }
+  move(e: PointerInfo) { this.hover = hoverSnap(this.ed, e); }
   finish(closed = false) {
     const pts = this.pts, corners = this.corners;
     this.pts = []; this.corners = []; this.pathId = null;

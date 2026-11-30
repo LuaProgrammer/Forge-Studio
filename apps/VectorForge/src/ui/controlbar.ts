@@ -1,3 +1,5 @@
+import { shapeFields, shapePicker } from './shapefields';
+import { selectedShapes } from '../core/tools/shapes-tool';
 import { GRADIENT_KINDS, isPointKind, kindOf, type GradKind } from '../core/paint/gradx';
 import { convertGradient } from '../core/paint/gradconvert';
 import { slotName, slotPaint, slotPatch } from '../core/paint/paintslot';
@@ -108,6 +110,7 @@ export class ControlBar extends Panel {
       case 'direct': groups.push(...this.nodeControls()); break;
       case 'rect': case 'roundrect': groups.push(...this.rectControls(single)); break;
       case 'star': case 'polygon': groups.push(...this.starControls(single)); break;
+      case 'shapes': groups.push(this.shapeControls()); break;
       case 'gradient': groups.push(this.gradientControls()); break;
       case 'artboard': groups.push(...this.artboardControls()); break;
       default: break;
@@ -203,6 +206,12 @@ export class ControlBar extends Panel {
         corner(0, 'Top left'), corner(1, 'Top right'), corner(2, 'Bottom right'), corner(3, 'Bottom left'),
         this.act('sharpCorners', 'Not rounded: make every corner sharp', () => setR(null, 0, true))],
     ];
+  }
+
+  /** Shapes tool: the shape picker and its settings (of the selected live shapes, else of the next one drawn). */
+  private shapeControls(): HTMLElement[] {
+    const ed = this.ed, ids = () => selectedShapes(ed);
+    return [shapePicker(ed, ids, () => this.schedule()), ...shapeFields(this, ed, ids, true)];
   }
 
   /** Star and polygon tools: the selected shape's points / sides and corner rounding. */
@@ -355,6 +364,7 @@ export class ControlBar extends Panel {
       row('bboxCorners', 'snapBBox', 'Corners', 'Corners of the bounding boxes'),
       row('bboxMidpoints', 'snapBBoxMid', 'Edge midpoints', 'The middle of each side of the bounding boxes'),
       row('centers', 'snapCenter', 'Object centers', 'The centers of the bounding boxes'),
+      row('shapeCenters', 'snapShapeCenter', 'Shape & rotation centers', 'The true center of ellipses, stars, polygons, spirals, rings and gears, and each object’s rotation center (◎)'),
       h('div', { class: 'snap-head' }, 'Page & guides'),
       row('guides', 'guides', 'Ruler guides', 'Guides dragged from the rulers (also shows them)'),
       row('artboard', 'snapArtboard', 'Artboard', 'Edges, corners and center of the artboard'),

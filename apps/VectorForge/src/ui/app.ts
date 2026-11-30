@@ -1,3 +1,4 @@
+import { ShapesTool } from '../core/tools/shapes-tool';
 import { PatternTool } from '../core/tools/pattern-tool';
 import { recolorDialog } from './recolor';
 import { iconBoxesDialog } from './iconboxes';
@@ -210,7 +211,7 @@ export class App {
       new SelectTool(ed), new DirectTool(ed), new LassoTool(ed),
       new PenTool(ed), new CurvatureTool(ed),
       new PencilTool(ed), new LineTool(ed), new ArcTool(ed), new SpiralTool(ed),
-      new ShapeTool(ed, 'rect'), new ShapeTool(ed, 'roundrect'), new ShapeTool(ed, 'ellipse'), new PolyStarTool(ed, 'polygon'), new PolyStarTool(ed, 'star'),
+      new ShapeTool(ed, 'rect'), new ShapeTool(ed, 'roundrect'), new ShapeTool(ed, 'ellipse'), new PolyStarTool(ed, 'polygon'), new PolyStarTool(ed, 'star'), new ShapesTool(ed),
       new TextTool(ed),
       new EraserTool(ed), new ScissorsTool(ed), new KnifeTool(ed),
       new ShapeBuilderTool(ed),

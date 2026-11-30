@@ -4,6 +4,8 @@ import { nodeGeometry, worldBounds } from '../geometry/compute';
 import { flattenPath } from '../geometry/path';
 import { SpatialIndex } from './spatial-index';
 import { allArtboards } from '../artboards';
+import { liveSpiral } from '../geometry/spiral';
+import { liveShape } from '../geometry/shapes';
 
 export interface SnapSettings {
   /** The magnet: snapping on or off as a whole. */
@@ -40,6 +42,9 @@ export interface SnapSettings {
   bboxMidpoints: boolean;
   /** Object centers (bounding box centers). */
   centers: boolean;
+  /** Shape centers and rotation centers: the true center of ellipses, stars, polygons, spirals and the Shapes tool's
+   *  shapes (not their box's), and each object's rotation center (◎). */
+  shapeCenters?: boolean;
   // VectorCraft's Smart Guides for dragged points (handles, gradient ends, measurement ends, drawn points).
   /** Construction guides: a dragged point lands on rays at fixed angles through the point it leaves from. */
   angles: boolean;
@@ -60,7 +65,7 @@ export interface SnapSettings {
   pivot: boolean;
 }
 export const SNAP_DEFAULTS: SnapSettings = { enabled: true, smart: true, point: true, spacing: true, guides: true, artboard: true, grid: false, gridSize: 10, pixel: true, threshold: 6,
-  smooth: true, midpoints: true, paths: true, intersections: true, bboxCorners: true, bboxMidpoints: false, centers: true,
+  smooth: true, midpoints: true, paths: true, intersections: true, bboxCorners: true, bboxMidpoints: false, centers: true, shapeCenters: true,
   angles: true, angleStep: 15, perpendicular: true, measures: true, handles: true, stops: true, pivot: true };
 
 /** The angle steps the construction guides can use (Preferences and the snapping popover list these). */
@@ -68,9 +73,9 @@ export const ANGLE_STEPS = [5, 7.5, 15, 22.5, 30, 45, 90];
 
 /** What a snap point is: shown in the label (“Cusp node to path”). */
 export type SnapKind = 'cusp' | 'smooth' | 'mid' | 'bbox' | 'bboxMid' | 'center' | 'page' | 'pageMid' | 'pageCenter' | 'intersection' | 'path'
-  | 'measure' | 'measureMid' | 'guideX' | 'handle' | 'gradient' | 'stop' | 'point';
+  | 'measure' | 'measureMid' | 'guideX' | 'handle' | 'gradient' | 'stop' | 'point' | 'shapeCenter' | 'pivot';
 const KIND_NAME: Record<SnapKind, string> = { cusp: 'Cusp node', smooth: 'Smooth node', mid: 'Line midpoint', bbox: 'Bounding box corner', bboxMid: 'Bounding box midpoint', center: 'Object center', page: 'Artboard corner', pageMid: 'Artboard edge midpoint', pageCenter: 'Artboard center', intersection: 'Path intersection', path: 'Path',
-  measure: 'Measurement end', measureMid: 'Measurement midpoint', guideX: 'Measurement crossing', handle: 'Handle', gradient: 'Gradient end', stop: 'Gradient stop', point: 'Point' };
+  measure: 'Measurement end', measureMid: 'Measurement midpoint', guideX: 'Measurement crossing', handle: 'Handle', gradient: 'Gradient end', stop: 'Gradient stop', point: 'Point', shapeCenter: 'Shape center', pivot: 'Rotation center' };
 /** The name of a snap kind ("Gradient end"), for labels made outside the snapper. */
 export const snapKindName = (k: SnapKind) => KIND_NAME[k];
 interface SnapPt { p: Vec; kind: SnapKind }
@@ -286,6 +291,25 @@ export class Snapper {
     }
     const b = worldBounds(s, id);
     if (b) this.boxPoints(b, out);
+    if (st.shapeCenters !== false && asTarget) this.centerPoints(id, out);
+  }
+  /** The shape's own center (an ellipse's, a star's, a spiral's, a live shape's) and its rotation center. */
+  private centerPoints(id: string, out: SnapPt[]) {
+    const s = this.store, n = s.get(id);
+    if (!n) return;
+    const m = s.worldMatrix(id);
+    let c: Vec | null = null;
+    if (n.type === 'star') c = { x: 0, y: 0 };
+    else if (n.type === 'ellipse' || n.type === 'rect') c = { x: n.w / 2, y: n.h / 2 };
+    else if (n.type === 'path') {
+      const sp = liveSpiral(n), ls = liveShape(n);
+      if (sp) c = { x: sp.cx, y: sp.cy };
+      else if (ls) c = ls.kind === 'ring' || ls.kind === 'gear' ? { x: ls.w / 2, y: ls.h / 2 } : null;
+    }
+    if (c) out.push({ p: apply(m, c), kind: 'shapeCenter' });
+    // The rotation center (◎) sits at x + pivot in the parent's space.
+    const t = n.transform;
+    out.push({ p: apply(s.parentWorld(id), { x: t.x + t.pivotX, y: t.y + t.pivotY }), kind: 'pivot' });
   }
   private boxPoints(b: Rect, out: SnapPt[], force = false) {
     const st = this.settings;

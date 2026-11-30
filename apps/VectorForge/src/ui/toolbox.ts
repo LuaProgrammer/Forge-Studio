@@ -36,6 +36,7 @@ export const TOOL_META: Record<ToolId, ToolMeta> = {
   ellipse: { id: 'ellipse', name: 'Ellipse', icon: 'ellipse' },
   polygon: { id: 'polygon', name: 'Polygon', icon: 'polygon' },
   star: { id: 'star', name: 'Star', icon: 'star' },
+  shapes: { id: 'shapes', name: 'Shapes', icon: 'shapes' },
   text: { id: 'text', name: 'Type', icon: 'text' },
   eraser: { id: 'eraser', name: 'Eraser', icon: 'eraser' },
   scissors: { id: 'scissors', name: 'Scissors', icon: 'scissors' },
@@ -65,7 +66,7 @@ export const TOOL_META: Record<ToolId, ToolMeta> = {
 export const TOOL_GROUPS: ToolId[][] = [
   ['select'], ['direct', 'lasso'],
   ['pen', 'curvature'], ['pencil', 'calligraphy'],
-  ['line', 'arc', 'spiral'], ['rect', 'roundrect', 'ellipse', 'polygon', 'star'], ['text'],
+  ['line', 'arc', 'spiral'], ['rect', 'roundrect', 'ellipse', 'polygon', 'star', 'shapes'], ['text'],
   ['eraser', 'pathEraser', 'scissors', 'knife'], ['width'], ['liquify', 'envelope'],
   ['tweak', 'spray'], ['builder'], ['blend', 'symmetry'], ['gradient', 'bucket'], ['eyedropper', 'measure'], ['artboard'], ['hand', 'zoom'],
 ];

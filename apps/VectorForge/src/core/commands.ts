@@ -5,6 +5,7 @@ import { createNode, uid } from './model/factory';
 import { isContainer, type BooleanOp, type ContainerNode, type PathData, type PathNode, type Style, type SubPath, type VNode } from './model/types';
 import { leafCurves, localBounds, nodeGeometry, radialInstances, selectionBounds, worldBounds } from './geometry/compute';
 import { CurveSource, rebuildRing } from './geometry/curve-keep';
+import { liveShape, shapeNode } from './geometry/shapes';
 import { anchor, clonePath, flattenPath, pathBounds, polygonArea, transformPath, translatePath } from './geometry/path';
 import { offsetPathStructural } from './geometry/pathoffset';
 import { applyLiveCorners, hasLiveCorners, rectCorner, starPath } from './geometry/corners';
@@ -569,6 +570,17 @@ export function breakApart(store: Store) {
 /** Fold non-unit scale of rect/ellipse/image into their width/height (crisp UI sizes, unscaled corner radii). */
 export function normalizeScale(store: Store, id: string) {
   const n = store.get(id);
+  // A live shape is rebuilt at its new size (arrow heads, teeth and corners keep their proportions).
+  const ls = liveShape(n);
+  if (ls && n) {
+    const t = n.transform, ax = Math.abs(t.scaleX), ay = Math.abs(t.scaleY);
+    if ((Math.abs(ax - 1) < 1e-9 && Math.abs(ay - 1) < 1e-9) || ax < 1e-9 || ay < 1e-9) return;
+    store.update(id, {
+      ...shapeNode(ls.kind, ls.w * ax, ls.h * ay, ls.p),
+      transform: { x: t.x + t.pivotX - ax * t.pivotX, y: t.y + t.pivotY - ay * t.pivotY, pivotX: t.pivotX * ax, pivotY: t.pivotY * ay, scaleX: Math.sign(t.scaleX), scaleY: Math.sign(t.scaleY) },
+    } as Partial<VNode>, true);
+    return;
+  }
   if (!n || !(n.type === 'rect' || n.type === 'ellipse' || n.type === 'image')) return;
   const t = n.transform;
   const ax = Math.abs(t.scaleX), ay = Math.abs(t.scaleY);
@@ -596,7 +608,7 @@ export function applyScaleRules(store: Store, ids: string[], k: number, o: { str
   const visit = (id: string, top: boolean) => {
     const n = store.get(id);
     if (!n) return;
-    const baked = bakedAll || (top && (n.type === 'rect' || n.type === 'ellipse' || n.type === 'image'));
+    const baked = bakedAll || (top && (n.type === 'rect' || n.type === 'ellipse' || n.type === 'image' || !!liveShape(n)));
     // What the object's own scale already does to its stroke and corners.
     const seen = baked ? 1 : k;
     const sf = (o.stroke ? k : 1) / seen, cf = (o.corners ? k : 1) / seen;
@@ -610,6 +622,7 @@ export function applyScaleRules(store: Store, ids: string[], k: number, o: { str
     if (Math.abs(cf - 1) > 1e-9) {
       if (n.type === 'rect') store.update(id, { radius: n.radius.map((r) => r * cf) } as Partial<VNode>, true);
       else if (n.type === 'star' && n.corner) store.update(id, { corner: n.corner * cf } as Partial<VNode>, true);
+      else { const ls = liveShape(n); if (ls?.p.round) store.update(id, shapeNode(ls.kind, ls.w, ls.h, { ...ls.p, round: ls.p.round * cf }) as Partial<VNode>, true); }
     }
     for (const c of store.childrenOf(id)) visit(c, false);
   };

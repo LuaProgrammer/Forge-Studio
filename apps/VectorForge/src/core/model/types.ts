@@ -212,7 +212,9 @@ export interface GroupNode extends Base {
 }
 /** Auto layout of a group: direction, gap between children, padding inside the frame, cross-axis alignment. */
 export interface AutoLayout { dir: 'row' | 'column'; gap: number; pad: [number, number, number, number]; align: 'start' | 'center' | 'end'; wrap?: number }
-export interface PathNode extends Base { type: 'path'; d: PathData; /** Inkscape's spiral recipe (core/geometry/spiral.ts): editable with its handles while `sig` matches `d`. */ spiral?: import('../geometry/spiral').LiveSpiral }
+export interface PathNode extends Base { type: 'path'; d: PathData; /** Inkscape's spiral recipe (core/geometry/spiral.ts): editable with its handles while `sig` matches `d`. */ spiral?: import('../geometry/spiral').LiveSpiral;
+  /** A live basic shape's recipe (core/geometry/shapes.ts): its settings stay editable while `sig` matches `d`. */
+  shape?: import('../geometry/shapes').LiveShape }
 export interface RectNode extends Base { type: 'rect'; w: number; h: number; radius: [number, number, number, number]; cornerStyle?: CornerStyle; /** Per-corner styles (tl, tr, br, bl); `cornerStyle` is the fallback. */ cornerStyles?: [CornerStyle, CornerStyle, CornerStyle, CornerStyle] }
 /** Live polygon / star (Illustrator live shape). Centered on the local origin. */
 export interface StarNode extends Base { type: 'star'; points: number; outer: number; inner: number; star: boolean; corner: number; cornerStyle?: CornerStyle }

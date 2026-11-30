@@ -21,6 +21,7 @@ export const TOOL_INFO: Record<ToolId, Info> = {
   ellipse: { what: 'Draws ellipses and circles.', how: ['Drag a box; Ctrl makes a circle, Shift draws from the center.', 'Click for an exact size.'] },
   polygon: { what: 'Draws live polygons.', how: ['Drag from the center; ↑/↓ while dragging changes the sides.', 'Sides and corners stay editable in Properties.'] },
   star: { what: 'Draws live stars.', how: ['Drag from the center; ↑/↓ while dragging changes the points.', 'Inner radius and corners stay editable.'] },
+  shapes: { what: 'Draws live basic shapes: triangle, trapezoid, parallelogram, arrow, cross, heart, ring, crescent, gear, speech bubble and cloud.', how: ['Pick the shape in the control bar, then drag a box; Ctrl: equal sides, Shift: from the center.', 'Its settings (arrow head, teeth, tail, corners…) stay editable in the control bar and Properties.'], tip: 'Resizing rebuilds the shape, so heads, teeth and corners keep their size. Editing its nodes makes it a plain path.' },
   text: { what: 'Places and edits text.', how: ['Click to type; click existing text to edit it.', 'Font, size, tracking and leading are in Properties.'] },
   eraser: { what: 'Erases parts of shapes as you drag over them.', how: ['Drag over the art.', '[ and ] change the size.'] },
   scissors: { what: 'Cuts a path at the point you click.', how: ['Click on a path; closed paths open there.'] },
