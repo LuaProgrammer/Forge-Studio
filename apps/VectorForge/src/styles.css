@@ -814,6 +814,8 @@ body.panel-dragging .dock.top .dock-gap, body.panel-dragging .dock.bottom .dock-
 .fx-card { display: flex; flex-direction: column; gap: 6px; padding: 6px; background: var(--field); border: 1px solid var(--line); border-radius: var(--r); }
 .fx-card.off > :not(.fx-head) { opacity: .45; }
 .fx-head { display: flex; align-items: center; gap: 4px; }
+.fx-knot { gap: 4px; }
+.fx-knot-n { flex: none; width: 14px; text-align: center; font-size: 10px; color: var(--muted); }
 .fx-up svg { transform: rotate(180deg); }
 .fx-empty { padding: 4px 0; }
 

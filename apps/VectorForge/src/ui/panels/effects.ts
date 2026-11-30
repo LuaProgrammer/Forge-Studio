@@ -2,7 +2,7 @@
 // + adds one; each has an eye, up / down, delete and its settings. Apply bakes them (Object to Path).
 import type { Editor } from '../../core/editor';
 import type { VNode } from '../../core/model/types';
-import { ADDABLE, defaultEffect, EFFECTS, type EffectKind, type PathEffect } from '../../core/geometry/effects';
+import { ADDABLE, defaultEffect, EFFECTS, FILL_TO_STROKE, psPoints, STROKE_TO_FILL, withPoints, type Cap, type EffectKind, type Interp, type PathEffect } from '../../core/geometry/effects';
 import { bakeNode } from '../../core/commands';
 import { uid } from '../../core/model/factory';
 import { contextMenu } from '../ctxmenu';
@@ -13,7 +13,13 @@ import { Panel } from '../widgets';
 const CAN = new Set(['path', 'rect', 'ellipse', 'star', 'offset', 'boolean', 'text']);
 
 export class EffectsPanel extends Panel {
+  /** The effects and width-point counts the cards were built for: a change elsewhere (the Width tool adding a point,
+   *  undo) rebuilds them. */
+  private built = '';
   constructor(ed: Editor) { super(ed, 'effects'); this.rebuild(); }
+
+  private shape() { const n = this.node(); return n ? (n.effects ?? []).map((e) => `${e.id}:${e.kind === 'powerstroke' ? psPoints(e).length : ''}`).join(',') : ''; }
+  override refresh() { if (this.shape() !== this.built) { this.schedule(); return; } super.refresh(); }
 
   private node(): VNode | null {
     const s = this.ed.store;
@@ -28,22 +34,36 @@ export class EffectsPanel extends Panel {
     if (label) { s.commit(label); this.schedule(); }
   }
 
-  /** Stroke effects turn the stroke into a fill (Inkscape does the same); removing the last one turns it back. */
+  /**
+   * Stroke effects turn the stroke into a fill (Inkscape does the same); Hatches does too when the shape has no fill;
+   * line effects (dashes, sketch) on a shape with no stroke turn its fill into the stroke. Removing it turns it back.
+   */
   private add(kind: EffectKind) {
     const n = this.node()!;
     const e = defaultEffect(kind, uid('fx'), n.style.strokeWidth);
     let extra: Partial<VNode> = {};
-    if ((kind === 'powerstroke' || kind === 'taper') && n.style.stroke.type !== 'none' && !(n.effects ?? []).some((x) => x.swapped)) {
-      e.swapped = true;
-      e.width = Math.max(6, n.style.strokeWidth * 3);
+    const fx = n.effects ?? [], hasStroke = n.style.stroke.type !== 'none', hasFill = n.style.fill.type !== 'none';
+    const toFill = STROKE_TO_FILL.has(kind) || (kind === 'hatches' && !hasFill);
+    if (kind === 'hatches' && hasFill && hasStroke && !fx.some((x) => x.swapped || x.fillSwapped || x.restore)) {
+      // Hatches are drawn in the stroke's color; the shape's own fill comes back when the effect is removed.
+      e.restore = { fill: n.style.fill, stroke: n.style.stroke };
       extra = { style: { ...n.style, fill: n.style.stroke, stroke: { type: 'none' } } };
+    } else if (toFill && hasStroke && !fx.some((x) => x.swapped || x.fillSwapped || x.restore)) {
+      e.swapped = true;
+      if (e.width !== undefined) e.width = Math.max(6, n.style.strokeWidth * 3);
+      extra = { style: { ...n.style, fill: n.style.stroke, stroke: { type: 'none' } } };
+    } else if (FILL_TO_STROKE.has(kind) && !hasStroke && hasFill && !fx.some((x) => x.swapped || x.fillSwapped || x.restore)) {
+      e.fillSwapped = true;
+      extra = { style: { ...n.style, stroke: n.style.fill, fill: { type: 'none' }, strokeWidth: n.style.strokeWidth > 0 ? n.style.strokeWidth : 1 } };
     }
     if (kind === 'pattern') e.source = this.candidates(n)[0]?.id;
     this.set([...(n.effects ?? []), e], `Add ${EFFECTS.find((x) => x[0] === kind)![1]}`, extra);
   }
   private remove(e: PathEffect) {
     const n = this.node()!;
-    const extra: Partial<VNode> = e.swapped ? { style: { ...n.style, stroke: n.style.fill, fill: { type: 'none' } } } : {};
+    const extra: Partial<VNode> = e.restore ? { style: { ...n.style, fill: e.restore.fill, stroke: e.restore.stroke } }
+      : e.swapped ? { style: { ...n.style, stroke: n.style.fill, fill: { type: 'none' } } }
+      : e.fillSwapped ? { style: { ...n.style, fill: n.style.stroke, stroke: { type: 'none' } } } : {};
     this.set((n.effects ?? []).filter((x) => x !== e), 'Remove path effect', extra);
   }
   private candidates(n: VNode) {
@@ -51,10 +71,50 @@ export class EffectsPanel extends Panel {
     return Object.values(s.doc.nodes).filter((x) => x.id !== n.id && CAN.has(x.type) && x.parent !== null);
   }
 
+  /** Power Stroke: width, smoothing, caps, and its width points (dragged on canvas with the Width tool). */
+  private powerStroke(e: PathEffect, cur: (e: PathEffect) => PathEffect, upd: (e: PathEffect, p: Partial<PathEffect>, f: boolean) => void,
+    num: (label: string, k: keyof PathEffect, o?: { min?: number; max?: number; step?: number; suffix?: string; k?: number }) => HTMLElement): HTMLElement[] {
+    const caps: [Cap, string][] = [['zero', 'Zero width'], ['butt', 'Butt'], ['round', 'Round'], ['square', 'Square'], ['peak', 'Peak']];
+    const interps: [Interp, string][] = [['smooth', 'Smooth (Catmull-Rom)'], ['ease', 'Ease'], ['linear', 'Linear']];
+    const pts = () => [...psPoints(cur(e))].sort((a, b) => a.t - b.t);
+    const setPts = (p: { t: number; w: number }[], f: boolean) => upd(e, { ...withPoints(cur(e)), points: p, id: e.id }, f);
+    const rows: HTMLElement[] = [
+      this.row(num('Width', 'width', { min: 0, suffix: 'px' }), num('Smooth', 'smooth', { min: 0, max: 100, k: 100, suffix: '%' })),
+      this.select<Interp>('Widths ease', interps, () => (cur(e).points ? cur(e).interp ?? 'smooth' : 'ease'), (v) => upd(e, { ...withPoints(cur(e)), interp: v }, true)),
+      this.row(this.select<Cap>('Start', caps, () => (cur(e).points ? cur(e).capStart ?? 'zero' : 'butt'), (v) => upd(e, { ...withPoints(cur(e)), capStart: v }, true), false),
+        this.select<Cap>('End', caps, () => (cur(e).points ? cur(e).capEnd ?? 'zero' : 'butt'), (v) => upd(e, { ...withPoints(cur(e)), capEnd: v }, true), false)),
+    ];
+    const list = pts();
+    list.forEach((_p, i) => {
+      const field = (label: string, k: 't' | 'w', max: number) => this.num(label, () => Math.round((pts()[i]?.[k] ?? 0) * 1000) / 10, (v, f) => {
+        const next = pts();
+        if (!next[i]) return;
+        next[i] = { ...next[i], [k]: Math.max(0, Math.min(max, v)) / 100 };
+        setPts(next, f);
+      }, { min: 0, max, suffix: '%', width: 56 });
+      const del = h('button', { class: 'icon-btn small', title: 'Remove this width point', onclick: () => { const next = pts(); next.splice(i, 1); setPts(next, true); } }, svgIcon(ICONS.trash, 12));
+      rows.push(h('div', { class: 'row fx-knot' }, h('span', { class: 'fx-knot-n' }, String(i + 1)), field('At', 't', 100), field('Width', 'w', 4000), del));
+    });
+    const addPt = this.btn('Add point', () => {
+      // In the middle of the widest gap, at the width there.
+      const p = pts(), edges = [0, ...p.map((x) => x.t), 1];
+      let best = 0;
+      for (let i = 1; i < edges.length; i++) if (edges[i] - edges[i - 1] > edges[best + 1] - edges[best]) best = i - 1;
+      const t = (edges[best] + edges[best + 1]) / 2, near = p.length ? p.reduce((a, b) => (Math.abs(b.t - t) < Math.abs(a.t - t) ? b : a)).w : 1;
+      setPts([...p, { t, w: near }].sort((a, b) => a.t - b.t), true);
+    }, 'small', 'A new width point in the longest stretch without one');
+    const onCanvas = this.btn('Edit on canvas', () => this.ed.setTool('width'), 'small', 'Drag the width points on the path with the Width tool (Shift+W)');
+    rows.push(this.row(addPt, onCanvas));
+    return rows;
+  }
+
   build() {
+    this.built = this.shape();
     const n = this.node();
     if (!n) { this.el.append(h('p', { class: 'hint fx-empty' }, 'Select one path or shape to add effects to it.')); return; }
     const list = n.effects ?? [];
+    /** The effect as it is now (the cards are built once; fields read the live values). */
+    const cur = (e: PathEffect) => this.node()?.effects?.find((x) => x.id === e.id) ?? e;
     const upd = (e: PathEffect, p: Partial<PathEffect>, f: boolean) => { const cur = (this.node()?.effects ?? []).map((x) => (x.id === e.id ? { ...x, ...p } : x)); this.set(cur, f ? 'Path effect' : false); };
     const add = h('button', { class: 'btn small primary fx-add', title: 'Add a path effect' }, svgIcon(ICONS.plus, 11), 'Add effect');
     add.onclick = () => { const r = add.getBoundingClientRect(); contextMenu(r.left, r.bottom + 2, ADDABLE.map(([k, l]) => ({ label: l, icon: 'pathEffects' as const, run: () => this.add(k) }))); };
@@ -63,14 +123,38 @@ export class EffectsPanel extends Panel {
       const btn = (icon: keyof typeof ICONS, title: string, fn: () => void, off = false) => { const b = h('button', { class: 'icon-btn small', title, onclick: fn }, svgIcon(ICONS[icon], 12)); b.disabled = off; return b; };
       const move = (d: number) => { const l = [...list]; const [x] = l.splice(i, 1); l.splice(i + d, 0, x); this.set(l, 'Reorder path effects'); };
       const num = (label: string, k: keyof PathEffect, o: { min?: number; max?: number; step?: number; suffix?: string; k?: number } = {}) =>
-        this.num(label, () => ((e[k] as number) ?? 0) * (o.k ?? 1), (v, f) => upd(e, { [k]: Math.max(o.min ?? -Infinity, Math.min(o.max ?? Infinity, v)) / (o.k ?? 1) } as Partial<PathEffect>, f), { min: o.min, max: o.max, step: o.step, suffix: o.suffix });
+        this.num(label, () => ((cur(e)[k] as number) ?? 0) * (o.k ?? 1), (v, f) => upd(e, { [k]: Math.max(o.min ?? -Infinity, Math.min(o.max ?? Infinity, v)) / (o.k ?? 1) } as Partial<PathEffect>, f), { min: o.min, max: o.max, step: o.step, suffix: o.suffix });
       const rows: (HTMLElement | null)[] = [];
-      if (e.kind === 'powerstroke') rows.push(this.row(num('Width', 'width', { min: 0, suffix: 'px' }), num('Smooth', 'smooth', { min: 0, max: 100, k: 100, suffix: '%' })),
-        this.row(num('Start', 'w0', { min: 0, max: 400, k: 100, suffix: '%' }), num('Middle', 'w1', { min: 0, max: 400, k: 100, suffix: '%' }), num('End', 'w2', { min: 0, max: 400, k: 100, suffix: '%' })));
+      const chk = (label: string, k: keyof PathEffect, title?: string) => this.check(label, () => !!cur(e)[k], (v) => upd(e, { [k]: v } as Partial<PathEffect>, true), title);
+      if (e.kind === 'powerstroke') rows.push(...this.powerStroke(e, cur, upd, num));
       if (e.kind === 'taper') rows.push(this.row(num('Width', 'width', { min: 0, suffix: 'px' }), num('Smooth', 'smooth', { min: 0, max: 100, k: 100, suffix: '%' })),
         this.row(num('Start', 'start', { min: 0, max: 50, k: 100, suffix: '%' }), num('End', 'end', { min: 0, max: 50, k: 100, suffix: '%' })));
       if (e.kind === 'roughen') rows.push(this.row(num('Amount', 'amp', { min: 0, suffix: 'px' }), num('Detail', 'seg', { min: 1, suffix: 'px' }), num('Seed', 'seed', { min: 1, step: 1 })));
       if (e.kind === 'bend') rows.push(this.row(num('Amount', 'amount', { min: -100, max: 100, suffix: '%' }), this.check('Vertical', () => !!e.vertical, (v) => upd(e, { vertical: v }, true))));
+      if (e.kind === 'dashed') rows.push(this.row(num('Dashes', 'count', { min: 1, max: 200, step: 1 }), num('Hole', 'hole', { min: -99, max: 99, k: 100, suffix: '%' })),
+        this.row(chk('Per segment', 'perSegment', 'Dashes fit each segment between two nodes (else the whole subpath)'), chk('Half ends', 'halfEnds', 'Each run starts and ends with half a dash, so corners get a whole one')),
+        this.row(chk('Equalize', 'equalize', 'Every segment gets dashes about as long as the shortest segment\'s')));
+      if (e.kind === 'hatches') rows.push(this.row(num('Angle', 'angle', { suffix: '°' }), num('Spacing', 'spacing', { min: 0.5, suffix: 'px' })),
+        this.row(num('Random', 'random', { min: 0, max: 95, suffix: '%' }), num('Growth', 'growth', { min: -50, max: 50, suffix: '%' })),
+        this.row(num('Thick ↓', 'front', { min: 0, suffix: 'px' }), num('Thick ↑', 'back', { min: 0, suffix: 'px' })),
+        this.row(num('Turns', 'turn', { min: 0, suffix: 'px' }), num('Bend', 'amount', { suffix: 'px' })),
+        this.row(num('Rough turns', 'turnRandom', { min: 0, max: 100, k: 100, suffix: '%' }), num('Seed', 'seed', { min: 1, step: 1 })));
+      if (e.kind === 'sketch') rows.push(this.row(num('Strokes', 'strokes', { min: 1, max: 20, step: 1 }), num('Seed', 'seed', { min: 1, step: 1 })),
+        this.row(num('Length', 'length', { min: 5, suffix: 'px' }), num('Vary', 'lengthRandom', { min: 0, max: 95, k: 100, suffix: '%' })),
+        this.row(num('Overlap', 'overlap', { min: 0, max: 90, k: 100, suffix: '%' }), num('Offset', 'offset', { min: 0, suffix: 'px' })),
+        this.row(num('Tremble', 'tremble', { min: 0, suffix: 'px' }), num('Detail', 'detail', { min: 0.01, max: 25, step: 0.1 })),
+        this.row(num('Lines', 'lines', { min: 0, max: 200, step: 1 }), num('Line length', 'lineLength', { min: 0, suffix: 'px' })));
+      if (e.kind === 'drape') rows.push(this.row(num('Slack', 'slack', { min: 0, max: 500, suffix: '%' }), num('Gravity', 'gravity', { suffix: '°' })),
+        this.row(num('Stiffness', 'stiffness', { min: 0, max: 100, k: 100, suffix: '%' }), chk('Ends only', 'endsOnly', 'Hang the whole path from its two ends instead of from every node')));
+      if (e.kind === 'inkpool') rows.push(this.row(num('Width', 'width', { min: 0, suffix: 'px' }), num('Smooth', 'smooth', { min: 0, max: 100, k: 100, suffix: '%' })),
+        this.row(num('Straight', 'thin', { min: 0, max: 400, k: 100, suffix: '%' }), num('Bends', 'pool', { min: 0, max: 800, k: 100, suffix: '%' })),
+        this.row(num('Reach', 'reach', { min: 0, suffix: 'px' }), num('Spread', 'spread', { min: 0.5, suffix: 'px' })),
+        this.row(num('Nib', 'nib', { min: 0, max: 100, k: 100, suffix: '%' }), num('Nib angle', 'nibAngle', { suffix: '°' })),
+        this.row(num('Ends', 'ends', { min: 0, max: 50, suffix: '%' })));
+      if (e.kind === 'braid') rows.push(this.row(num('Strands', 'strands', { min: 2, max: 8, step: 1 }), this.select<'plait' | 'twist'>('Weave', [['plait', 'Plait'], ['twist', 'Twist']], () => (cur(e).plait ?? true ? 'plait' : 'twist'), (v) => upd(e, { plait: v === 'plait' }, true), false)),
+        this.row(num('Width', 'braidWidth', { min: 0, suffix: 'px' }), num('Strand', 'strand', { min: 0.1, suffix: 'px' })),
+        this.row(num('Twist', 'twist', { min: 4, suffix: 'px' }), num('Gap', 'gap', { min: 0, suffix: 'px' })),
+        this.row(num('Smooth', 'smooth', { min: 0, max: 100, k: 100, suffix: '%' })));
       if (e.kind === 'envelope') rows.push(this.row(this.btn('Edit mesh', () => this.ed.setTool('envelope'), '', 'Reshape the mesh with the Envelope Warp tool')));
       if (e.kind === 'pattern') {
         const cands = this.candidates(n);

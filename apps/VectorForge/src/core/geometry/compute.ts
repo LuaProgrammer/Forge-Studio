@@ -68,27 +68,43 @@ export function nodeGeometry(store: Store, id: string): PathData | null {
   const key = geomKey(store, id);
   const hit = geomCache.get(id);
   if (hit && hit.rev === key) return hit.d;
-  let d: PathData | null = null;
+  let d = ownGeometry(store, n);
+  if (d && n.effects?.some((e) => e.on)) d = runEffects(d, n.effects, effectSource(store, id));
+  geomCache.set(id, { rev: key, d });
+  return d;
+}
+
+/** A node's outline before its path effects. */
+function ownGeometry(store: Store, n: VNode): PathData | null {
   switch (n.type) {
-    case 'path': d = applyLiveCorners(n.d); break;
-    case 'rect': d = rectGeometry(n.w, n.h, n.radius, [0, 1, 2, 3].map((i) => rectCorner(n, i))); break;
-    case 'star': d = starPath(n.points, n.outer, n.inner, n.star, n.corner, n.cornerStyle); break;
-    case 'ellipse': d = n.start !== undefined && n.end !== undefined ? ellipseArcPath(n.w, n.h, n.start, n.end, n.arc ?? 'slice') : ellipsePath(n.w, n.h); break;
-    case 'boolean': d = booleanGeometry(store, id); break;
-    case 'radial': d = n.params.mode === 'wedge' ? wedgeGeometry(n) : null; break;
-    case 'offset': d = offsetGeometry(store, n); break;
+    case 'path': return applyLiveCorners(n.d);
+    case 'rect': return rectGeometry(n.w, n.h, n.radius, [0, 1, 2, 3].map((i) => rectCorner(n, i)));
+    case 'star': return starPath(n.points, n.outer, n.inner, n.star, n.corner, n.cornerStyle);
+    case 'ellipse': return n.start !== undefined && n.end !== undefined ? ellipseArcPath(n.w, n.h, n.start, n.end, n.arc ?? 'slice') : ellipsePath(n.w, n.h);
+    case 'boolean': return booleanGeometry(store, n.id);
+    case 'radial': return n.params.mode === 'wedge' ? wedgeGeometry(n) : null;
+    case 'offset': return offsetGeometry(store, n);
     // Text runs through effects as outlines (an envelope warp on text, Bend…); otherwise it's drawn as text.
-    case 'text': d = textHasEffects(n) ? textOutlines(n) : null; break;
-    default: d = null;
+    case 'text': return textHasEffects(n) ? textOutlines(n) : null;
+    default: return null;
   }
-  if (d && n.effects?.some((e) => e.on)) d = runEffects(d, n.effects, (src) => {
+}
+/** The outline Pattern Along Path draws along: another object's, in this node's space. */
+function effectSource(store: Store, id: string) {
+  return (src: string) => {
     const o = store.get(src);
     if (!o || src === id) return null;
     const g = cloneDepth(src, () => nodeGeometry(store, src));
     return g ? transformPath(g, [...transformToMatrix({ ...o.transform, x: 0, y: 0 })] as Mat) : null;
-  });
-  geomCache.set(id, { rev: key, d });
-  return d;
+  };
+}
+/** The outline one of a node's path effects receives: its own outline run through the effects above that one. */
+export function effectInput(store: Store, id: string, fxId: string): PathData | null {
+  const n = store.get(id);
+  if (!n) return null;
+  const d = ownGeometry(store, n), i = n.effects?.findIndex((e) => e.id === fxId) ?? -1;
+  if (!d || i < 0) return d;
+  return runEffects(d, n.effects!.slice(0, i), effectSource(store, id));
 }
 
 // ───────────── booleans ─────────────

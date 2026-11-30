@@ -96,7 +96,7 @@ describe('path effects', () => {
     const a = area(nodeGeometry(s, p.id));
     expect(a).toBeGreaterThan(200 * 10 * 0.6);
     expect(a).toBeLessThan(200 * 10);
-    s.update(p.id, { effects: [{ ...defaultEffect('powerstroke', 'b', 2), width: 10, w0: 1, w1: 1, w2: 1 }] } as never);
+    s.update(p.id, { effects: [{ ...defaultEffect('powerstroke', 'b', 2), points: undefined, width: 10, w0: 1, w1: 1, w2: 1 }] } as never);
     expect(area(nodeGeometry(s, p.id))).toBeCloseTo(2000, -2);
   });
   it('pattern along path stretches another shape along it; Apply bakes it', () => {

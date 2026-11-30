@@ -3,10 +3,13 @@
 //  • drag a width point's handle: change its width; Alt+drag its middle: slide it along the path;
 //  • click a point to pick it, Delete removes it; the control bar has ready-made profiles (taper, bulge, brush…).
 // The widths are stored on the style (`widthProfile`), so they travel with copy / paste and the eyedropper.
+// On an object with a Power Stroke path effect the tool edits that effect's width points instead (Inkscape's
+// Power Stroke knots), on the path the effect receives.
 import type { Editor, PointerInfo, Tool } from '../editor';
 import { apply, invert, type Vec } from '../math/matrix';
 import type { Style, VNode, WidthPoint } from '../model/types';
-import { nodeGeometry } from '../geometry/compute';
+import { effectInput, nodeGeometry } from '../geometry/compute';
+import { psPoints, withPoints, type PathEffect } from '../geometry/effects';
 import { nearestT, pointAtT, widthAt, WIDTH_PRESETS } from '../geometry/width';
 import { topLevelSelection } from '../commands';
 import { COLORS } from './draw';
@@ -16,7 +19,7 @@ const SHAPES = new Set(['path', 'rect', 'ellipse', 'star', 'offset', 'boolean'])
 export class WidthTool implements Tool {
   id = 'width' as const;
   cursor = 'crosshair';
-  hint = 'Drag on a stroke: a width point (away from the path widens) · drag a handle: its width · Alt+drag a point: slide it · Delete: remove the picked point';
+  hint = 'Drag on a stroke: a width point (away from the path widens) · drag a handle: its width · Alt+drag a point: slide it · Delete: remove the picked point · on a Power Stroke: its width points';
   /** The object whose widths show. */
   target: string | null = null;
   /** The picked width point (index into the sorted profile). */
@@ -28,12 +31,22 @@ export class WidthTool implements Tool {
   deactivate() { this.drag = null; this.picked = -1; }
 
   private ok(id: string) { const n = this.ed.store.get(id); return !!n && SHAPES.has(n.type); }
-  private profile(id: string): WidthPoint[] { return [...(this.ed.store.get(id)?.style.widthProfile ?? [])].sort((a, b) => a.t - b.t); }
+  /** The object's Power Stroke, when it has one that's on: the tool edits its width points. */
+  private fx(id: string): PathEffect | null { return this.ed.store.get(id)?.effects?.find((e) => e.kind === 'powerstroke' && e.on) ?? null; }
+  private profile(id: string): WidthPoint[] {
+    const e = this.fx(id);
+    return (e ? psPoints(e).map((p) => ({ ...p })) : [...(this.ed.store.get(id)?.style.widthProfile ?? [])]).sort((a, b) => a.t - b.t);
+  }
+  /** What a width of 1 is: the power stroke's width, or the stroke width. */
+  private unit(id: string) { const e = this.fx(id); return e ? e.width ?? 6 : this.ed.store.get(id)!.style.strokeWidth; }
+  /** The centre line the widths sit on. */
+  private geom(id: string) { const e = this.fx(id); return (e ? effectInput(this.ed.store, id, e.id) : nodeGeometry(this.ed.store, id)) ?? []; }
   private tol(id: string) { const m = this.ed.store.worldMatrix(id), k = Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])) || 1; return Math.max(0.02, 0.4 / (k * this.ed.viewport.zoom)); }
   private local(id: string, world: Vec) { return apply(invert(this.ed.store.worldMatrix(id)), world); }
   private setProfile(id: string, p: WidthPoint[] | undefined, commit?: string) {
-    const s = this.ed.store, n = s.get(id) as VNode;
-    s.update(id, { style: { ...n.style, widthProfile: p?.length ? p : undefined } as Style }, true);
+    const s = this.ed.store, n = s.get(id) as VNode, e = this.fx(id);
+    if (e) s.update(id, { effects: n.effects!.map((x) => (x.id === e.id ? { ...withPoints(x), points: p ?? [] } : x)) } as Partial<VNode>, true);
+    else s.update(id, { style: { ...n.style, widthProfile: p?.length ? p : undefined } as Style }, true);
     s.emit('change');
     if (commit) s.commit(commit);
     this.ed.requestRender();
@@ -51,7 +64,7 @@ export class WidthTool implements Tool {
 
   /** Each width point's middle and its two handles, in screen space. */
   private handles(id: string) {
-    const s = this.ed.store, d = nodeGeometry(s, id) ?? [], W = s.worldMatrix(id), sw = s.get(id)!.style.strokeWidth, vp = this.ed.viewport;
+    const s = this.ed.store, d = this.geom(id), W = s.worldMatrix(id), sw = this.unit(id), vp = this.ed.viewport;
     return this.profile(id).map((p) => {
       const at = pointAtT(d, p.t, this.tol(id));
       if (!at) return null;
@@ -79,17 +92,18 @@ export class WidthTool implements Tool {
     const id = leaf && this.ok(leaf) ? leaf : this.target && s.get(this.target) ? this.target : null;
     if (!id) { this.target = null; this.picked = -1; this.ed.requestRender(); return; }
     const n = s.get(id)!;
-    if (n.style.stroke.type === 'none' || n.style.strokeWidth <= 0) { this.ed.status('Give the object a stroke first: the Width tool changes its width along the path'); this.target = id; return; }
-    const d = nodeGeometry(s, id) ?? [];
+    const fx = this.fx(id);
+    if (!fx && (n.style.stroke.type === 'none' || n.style.strokeWidth <= 0)) { this.ed.status('Give the object a stroke first: the Width tool changes its width along the path'); this.target = id; return; }
+    const d = this.geom(id);
     const near = nearestT(d, this.local(id, e.world), this.tol(id));
     const W = s.worldMatrix(id), k = Math.sqrt(Math.abs(W[0] * W[3] - W[1] * W[2])) || 1;
-    const reach = Math.max(8, (n.style.strokeWidth / 2) * Math.max(1, ...this.profile(id).map((p) => p.w)) * k * this.ed.viewport.zoom + 4);
+    const reach = Math.max(8, (this.unit(id) / 2) * Math.max(1, ...this.profile(id).map((p) => p.w)) * k * this.ed.viewport.zoom + 4);
     if (!near || near.dist * k * this.ed.viewport.zoom > reach) { this.target = leaf && this.ok(leaf) ? leaf : null; this.picked = -1; this.ed.requestRender(); return; }
     this.target = id;
     const prof = this.profile(id);
     const p = { t: near.t, w: widthAt(prof, near.t) };
     // A profile that was uniform gets its ends pinned at 1, so the new point only changes the stroke around it.
-    const next = prof.length ? [...prof, p] : [{ t: 0, w: 1 }, p, { t: 1, w: 1 }];
+    const next = prof.length || fx ? [...prof, p] : [{ t: 0, w: 1 }, p, { t: 1, w: 1 }];
     next.sort((a, b) => a.t - b.t);
     this.setProfile(id, next);
     this.picked = next.indexOf(p);
@@ -103,9 +117,9 @@ export class WidthTool implements Tool {
       this.ed.setCursor(leaf && this.ok(leaf) ? 'crosshair' : 'default');
       return;
     }
-    const d = nodeGeometry(s, id) ?? [], prof = this.profile(id), p = prof[dr.i];
+    const d = this.geom(id), prof = this.profile(id), p = prof[dr.i];
     if (!p) return;
-    const q = this.local(id, e.world), sw = s.get(id)!.style.strokeWidth;
+    const q = this.local(id, e.world), sw = this.unit(id);
     if (dr.kind === 'slide') {
       const near = nearestT(d, q, this.tol(id));
       if (near) p.t = Math.max(0, Math.min(1, near.t));
@@ -132,7 +146,7 @@ export class WidthTool implements Tool {
       const prof = this.profile(this.target);
       prof.splice(this.picked, 1);
       // Only the pinned ends left at full width: back to a plain stroke.
-      const plain = prof.every((p) => Math.abs(p.w - 1) < 1e-6);
+      const plain = !this.fx(this.target) && prof.every((p) => Math.abs(p.w - 1) < 1e-6);
       this.setProfile(this.target, plain ? undefined : prof, 'Remove width point');
       this.picked = -1;
       return true;
