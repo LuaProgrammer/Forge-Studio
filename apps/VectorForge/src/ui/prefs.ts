@@ -114,6 +114,8 @@ export interface Prefs {
   marqueeCorners?: boolean;
   /** Inkscape's bounding box: 'visual' (default: round what's painted, stroke included) or 'geometric' (the outline). */
   bbox?: 'visual' | 'geometric';
+  /** Status bar: the document controls switched off (zoom, rotation, artboard, color mode). */
+  statusDocOff?: string[];
   /** Where the Home page's New Document panel was moved and how big it was made. */
   homePanel?: { x: number; y: number; w: number; h: number };
   /** History panel: the current step's background (SurfacePaint's blue by default). */

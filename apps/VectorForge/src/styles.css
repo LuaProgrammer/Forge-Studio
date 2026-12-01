@@ -1876,6 +1876,13 @@ body.vf-home .doc-new { display: none; }
 .pl-lab { font-size: 11px; color: var(--muted); white-space: nowrap; }
 .pl-capjoin { gap: 4px; align-items: center; flex-wrap: wrap; }
 .pl > .pl-capjoin { margin-top: 2px; }
+.wp { display: flex; flex-direction: column; gap: 3px; margin-top: 4px; }
+.wp-head { gap: 4px; align-items: center; }
+.wp-title { cursor: pointer; display: inline-flex; align-items: center; gap: 5px; }
+.wp-count { min-width: 16px; padding: 0 4px; border-radius: 8px; background: var(--accent-soft); color: var(--text-hi); text-align: center; font-size: 10px; }
+.wp-row { gap: 4px; align-items: center; padding-left: 20px; }
+.wp-n { width: 14px; color: var(--muted); font-size: 10px; text-align: right; }
+.wp-empty { padding-left: 20px; }
 .pl-seg { display: inline-flex; gap: 1px; padding: 1px; border-radius: var(--r); background: var(--field); border: 1px solid var(--line); }
 .pl-seg .icon-btn.small { width: 24px; height: 22px; }
 

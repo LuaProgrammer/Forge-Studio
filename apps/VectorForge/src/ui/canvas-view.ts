@@ -164,6 +164,8 @@ export class CanvasView {
     vp.limit = PREFS.canvasLimit ?? 30000;
     vp.home = { x: d.width / 2, y: d.height / 2 };
     vp.clamp();
+    // The text being typed follows the view (zoom, scroll).
+    if (this.textEditor && this.editing) this.placeEditor();
     const W = this.canvas.width, H = this.canvas.height;
     const base: [number, number, number, number, number, number] = [vp.zoom * k, 0, 0, vp.zoom * k, vp.panX * k, vp.panY * k];
     if (!this.scene || this.scene.width !== W || this.scene.height !== H) { this.scene = document.createElement('canvas'); this.scene.width = W; this.scene.height = H; this.sceneKey = null; }
@@ -1138,6 +1140,26 @@ export class CanvasView {
     else Object.assign(ta.style, { width: '', whiteSpace: '', overflowWrap: '' });
   }
 
+  /** Where the in-place text box sits for the current view: on the text, at its size on screen. */
+  private placedAt = '';
+  private placeEditor() {
+    const ta = this.textEditor, e = this.editing;
+    if (!ta || !e) return;
+    const s = this.ed.store, n = s.get<TextNode>(e.id);
+    if (!n) return;
+    const m = s.worldMatrix(e.id), vp = this.ed.viewport;
+    const key = `${vp.zoom}|${vp.panX}|${vp.panY}|${m.join()}|${n.fontSize}|${n.letterSpacing}|${n.boxWidth ?? ''}|${n.transform.rotation}`;
+    if (key === this.placedAt) return;
+    this.placedAt = key;
+    const p = vp.toScreen(apply(m, { x: 0, y: 0 }));
+    const sc = Math.hypot(m[0], m[1]) * vp.zoom;
+    Object.assign(ta.style, {
+      left: `${p.x}px`, top: `${p.y}px`, fontSize: `${n.fontSize * sc}px`, letterSpacing: `${n.letterSpacing * sc}px`,
+      transform: `rotate(${n.transform.rotation}deg) translateY(${baselineShift(n) * sc}px)`,
+    });
+    if (n.boxWidth && n.boxWidth > 0) ta.style.width = `${n.boxWidth * sc}px`;
+  }
+
   openTextEditor(id: string, isNew: boolean) {
     this.commitText();
     const s = this.ed.store, n = s.get<TextNode>(id);
@@ -1175,6 +1197,8 @@ export class CanvasView {
     this.el.append(ta);
     this.textEditor = ta;
     this.editing = { id, isNew };
+    this.placedAt = '';
+    this.placeEditor();
     textWidthState.editing = id;
     requestAnimationFrame(() => rich.focus(true));
   }

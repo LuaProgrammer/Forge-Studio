@@ -2,12 +2,14 @@
 //
 // The selected objects are cut into every region where they overlap (and the areas they enclose); the originals are
 // hidden and the rest of the canvas fades while you build. Then:
-//   • drag (or click) across pieces to merge them — the new shape takes the look of the piece the drag started on, or
-//     the current fill with "Fill from swatches" (← / → step through the document's swatches, shown by the pointer);
-//   • Shift (or the Remove mode button) switches between merging and removing the pieces a drag touches; click a
-//     removed piece to bring it back; "Straight line" makes a drag touch what the line from its start crosses;
-//   • unchanged pieces show grayed out and see-through with dashed outlines (Inkscape); the pieces a drag picks turn
-//     blue (red when removing); merged ones show as they will come out;
+//   • drag (or click) across pieces to include them: they merge into one piece and show blue; applying fills the
+//     included pieces with the current fill (← / → step it through the document's swatches, "Chips" shows them by
+//     the pointer);
+//   • Shift (or the Remove mode button) switches between including and removing the pieces a drag touches; removed
+//     pieces disappear (Ctrl+Z brings them back); "Straight line" makes a drag touch what the line from its start
+//     crosses;
+//   • untouched pieces show grayed out and see-through with dashed outlines (Inkscape) and keep their own look; the
+//     pieces a drag picks turn blue (red when removing);
 //   • Delete removes the piece under the pointer; Ctrl+Z / Ctrl+Shift+Z step back and forth inside the build;
 //   • Enter, the ✓ button or switching to another tool applies; Esc cancels (a drag first, then the build).
 // Pictures take part too: pieces over a picture come out as clip groups holding a copy of the picture (Inkscape), so a
@@ -115,16 +117,14 @@ export interface BuilderOptions {
   straight: boolean;
   /** Close gaps up to this many px when finding the areas the shapes enclose (0: only fully closed areas). */
   gap: number;
-  /** Merged shapes take the look of the piece where the drag starts, or the current fill (swatches). */
-  fillFrom: 'artwork' | 'swatches';
-  /** With swatches: the current fill and its neighbours show as chips above the pointer. */
+  /** The current fill and its neighbours show as chips above the pointer (← / → step through the swatches). */
   cursorSwatches: boolean;
   /** Strokes without a fill and text join the build as outlines. */
   outlines: boolean;
   /** Put the built shapes into one group. */
   group: boolean;
 }
-export const BUILDER_DEFAULTS: BuilderOptions = { mode: 'add', keepOriginals: false, canvasOpacity: 50, straight: false, gap: 0, fillFrom: 'artwork', cursorSwatches: true, outlines: true, group: false };
+export const BUILDER_DEFAULTS: BuilderOptions = { mode: 'add', keepOriginals: false, canvasOpacity: 50, straight: false, gap: 0, cursorSwatches: false, outlines: true, group: false };
 
 // ───────────── the build ─────────────
 /** Something taking part: where it is (page space) and how its pieces look. */
@@ -219,6 +219,7 @@ export class ShapeBuilderTool implements Tool {
   private reset() {
     this.sources = []; this.pieces = []; this.undoStack = []; this.redoStack = []; this.hover = -1; this.task = null;
     this.ed.sceneSkip = null; this.ed.sceneOpacity = 1;
+    this.ed.store.emit('change');
     this.ed.requestRender();
   }
 
@@ -345,7 +346,9 @@ export class ShapeBuilderTool implements Tool {
     // The originals are drawn as pieces now; the rest of the canvas fades.
     ed.sceneSkip = new Set(sources.map((x) => x.owner).concat(sources.map((x) => x.id)));
     ed.sceneOpacity = Math.max(0, Math.min(100, this.opts.canvasOpacity)) / 100;
-    ed.status(`Shape Builder: ${this.pieces.length} pieces · drag to merge · Shift: remove instead · Enter applies · Esc cancels`);
+    ed.status(`Shape Builder: ${this.pieces.length} pieces · drag to include · Shift: remove instead · the fill box is what the included pieces become · Enter applies · Esc cancels`);
+    // The fill and stroke boxes now show the current style (what included pieces become), not the objects.
+    ed.store.emit('change');
     ed.requestRender();
   }
 
@@ -372,7 +375,7 @@ export class ShapeBuilderTool implements Tool {
   pieceAt(p: Vec) {
     for (let i = this.pieces.length - 1; i >= 0; i--) {
       const pc = this.pieces[i], b = pc.box;
-      if (p.x >= b.x0 && p.x <= b.x1 && p.y >= b.y0 && p.y <= b.y1 && pointInRings(p, pc.rings)) return i;
+      if (!pc.removed && p.x >= b.x0 && p.x <= b.x1 && p.y >= b.y0 && p.y <= b.y1 && pointInRings(p, pc.rings)) return i;
     }
     return -1;
   }
@@ -395,10 +398,10 @@ export class ShapeBuilderTool implements Tool {
       t.at = e.world;
       if (Math.hypot(e.screen.x - this.ed.viewport.toScreen(t.start).x, e.screen.y - this.ed.viewport.toScreen(t.start).y) > 3) t.moved = true;
       if (t.straight) {
-        t.touched = new Set(this.pieces.map((pc, k) => (segmentTouches(t.start, t.at, pc.rings, pc.box) ? k : -1)).filter((k) => k >= 0));
+        t.touched = new Set(this.pieces.map((pc, k) => (!pc.removed && segmentTouches(t.start, t.at, pc.rings, pc.box) ? k : -1)).filter((k) => k >= 0));
       } else {
         // Along the pointer's path (fast moves don't skip pieces).
-        this.pieces.forEach((pc, k) => { if (!t.touched.has(k) && segmentTouches(t.last, t.at, pc.rings, pc.box)) t.touched.add(k); });
+        this.pieces.forEach((pc, k) => { if (!pc.removed && !t.touched.has(k) && segmentTouches(t.last, t.at, pc.rings, pc.box)) t.touched.add(k); });
         t.last = t.at;
       }
     }
@@ -427,7 +430,7 @@ export class ShapeBuilderTool implements Tool {
       for (const p of list) rings = e.boolean('union', rings, 1, p.rings, 1);
       const look = t.startPiece >= 0 && touched.includes(t.startPiece) ? next[t.startPiece] : list[list.length - 1];
       const img = look.img >= 0 ? look.img : list.find((p) => p.img >= 0)?.img ?? -1;
-      const merged: Piece = { rings, box: boxOf(rings), src: look.src, img, merged: true, removed: false, fill: this.opts.fillFrom === 'swatches' ? clone(this.ed.currentStyle.fill) : look.fill };
+      const merged: Piece = { rings, box: boxOf(rings), src: look.src, img, merged: true, removed: false };
       const set = new Set(touched);
       const keep = next.filter((_, k) => !set.has(k));
       // The merged piece takes the place of the highest one it covers (so it hits first).
@@ -464,12 +467,12 @@ export class ShapeBuilderTool implements Tool {
   }
   busy() { return !!this.task; }
 
-  /** Delete (or restore) the piece under the pointer. */
+  /** Delete the piece under the pointer. */
   private removeHovered() {
     if (this.hover < 0) return;
     this.snapshot();
     const next = this.pieces.slice();
-    next[this.hover] = { ...next[this.hover], removed: !next[this.hover].removed };
+    next[this.hover] = { ...next[this.hover], removed: true };
     this.pieces = next;
     this.afterChange();
   }
@@ -493,7 +496,7 @@ export class ShapeBuilderTool implements Tool {
     if (e.key === 'Enter') { if (this.task) { this.up(); } else this.apply(); return true; }
     if (e.key === 'Escape') { if (this.task) { this.task = null; this.ed.requestRender(); } else this.cancel(); return true; }
     if ((e.key === 'Delete' || e.key === 'Backspace') && this.active) { this.removeHovered(); return true; }
-    if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && this.opts.fillFrom === 'swatches' && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) { this.stepSwatch(e.key === 'ArrowRight' ? 1 : -1); return true; }
+    if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) { this.stepSwatch(e.key === 'ArrowRight' ? 1 : -1); return true; }
     if (e.key === 'Shift') { this.ed.requestRender(); return false; }
     return false;
   }
@@ -527,7 +530,7 @@ export class ShapeBuilderTool implements Tool {
       const d = transformPath(ringsToFittedPath(pc.rings, curves), toLocal);
       if (!d.length) continue;
       const src = this.sources[pc.src];
-      if (pc.img >= 0 && !pc.fill) {
+      if (pc.img >= 0 && !pc.merged) {
         // A piece of a picture: a clip group with a copy of the picture, clipped to the piece (Inkscape).
         const img = s.get(this.sources[pc.img].id) as ImageNode | undefined;
         if (img) {
@@ -544,7 +547,8 @@ export class ShapeBuilderTool implements Tool {
         }
       }
       const style: Style = src && src.kind !== 'image' ? clone(src.style) : clone(ed.currentStyle);
-      if (pc.fill) style.fill = clone(pc.fill);
+      // Included pieces come out in the current fill; untouched ones keep their own.
+      if (pc.merged) style.fill = clone(ed.currentStyle.fill);
       style.fillRule = 'evenodd';
       const node = createNode({ type: 'path', name: 'Shape', d, style });
       s.insert(node, parent, index++);
@@ -600,31 +604,24 @@ export class ShapeBuilderTool implements Tool {
     };
     const t = this.task, removingNow = t ? t.remove : this.removing(this.shiftHeld);
     const touched = t ? t.touched : new Set(this.hover >= 0 ? [this.hover] : []);
-    // Pieces not built on yet show grayed out and see-through (Inkscape); merged ones as they will come out.
+    // Untouched pieces show grayed out and see-through (Inkscape); included ones blue; removed ones not at all.
+    void drawSource;
     this.pieces.forEach((pc) => {
       if (pc.removed) return;
       const p = path(pc.rings), src = this.sources[pc.src];
-      if (!pc.merged && !pc.fill) {
-        ctx.fillStyle = grayCss(src && src.kind !== 'image' ? src.style.fill : undefined);
-        ctx.fill(p, 'evenodd');
-        return;
-      }
-      ctx.save();
-      ctx.clip(p, 'evenodd');
-      if (pc.img >= 0 && !pc.fill) drawSource(pc.img);
-      else { ctx.fillStyle = paintCss(pc.fill ?? (src && src.kind !== 'image' ? src.style.fill : ed.currentStyle.fill)); ctx.fill(p, 'evenodd'); }
-      ctx.restore();
+      ctx.fillStyle = pc.merged ? 'rgba(45,140,235,.55)' : grayCss(src && src.kind !== 'image' ? src.style.fill : undefined);
+      ctx.fill(p, 'evenodd');
     });
     // Picked pieces turn blue (red when removing); the one under the pointer lighter; dashed outlines on every piece.
     this.pieces.forEach((pc, i) => {
+      if (pc.removed) return;
       const p = path(pc.rings), picked = !!t && touched.has(i), hot = !t && touched.has(i);
       if (picked) { ctx.fillStyle = removingNow ? 'rgba(255,79,94,.7)' : 'rgba(45,140,235,.72)'; ctx.fill(p, 'evenodd'); }
       else if (hot) { ctx.fillStyle = removingNow ? 'rgba(255,79,94,.35)' : 'rgba(45,140,235,.35)'; ctx.fill(p, 'evenodd'); }
-      else if (pc.removed) { ctx.fillStyle = 'rgba(255,79,94,.08)'; ctx.fill(p, 'evenodd'); }
-      const color = pc.removed ? 'rgba(255,79,94,.6)' : picked || hot ? (removingNow ? COLORS.snap : '#2d8ceb') : 'rgba(235,235,235,.9)';
+      const color = pc.merged && !picked && !hot ? '#2d8ceb' : picked || hot ? (removingNow ? COLORS.snap : '#2d8ceb') : 'rgba(235,235,235,.9)';
       // A dark line under the dashes keeps them readable on light and dark art alike.
       ctx.setLineDash([]); ctx.strokeStyle = 'rgba(0,0,0,.45)'; ctx.lineWidth = (picked || hot ? 2.5 : 2) * k; ctx.stroke(p);
-      ctx.setLineDash(pc.merged && !pc.removed ? [6 * k, 3 * k] : [4 * k, 3 * k]);
+      ctx.setLineDash(pc.merged ? [6 * k, 3 * k] : [4 * k, 3 * k]);
       ctx.strokeStyle = color; ctx.lineWidth = (picked || hot ? 1.5 : 1) * k;
       ctx.stroke(p);
     });
@@ -635,7 +632,7 @@ export class ShapeBuilderTool implements Tool {
       ctx.beginPath(); ctx.moveTo(a.x * k, a.y * k); ctx.lineTo(b.x * k, b.y * k); ctx.stroke();
     }
     // The current fill and its neighbours by the pointer (Fill from swatches).
-    if (this.opts.fillFrom === 'swatches' && this.opts.cursorSwatches && this.pointer && !t) {
+    if (this.opts.cursorSwatches && this.pointer && !t) {
       const list = (s.doc.swatches ?? []).filter((w) => w.paint.type === 'solid');
       const cur = ed.currentStyle.fill;
       let i = list.findIndex((w) => cur.type === 'solid' && w.paint.type === 'solid' && w.paint.color.toLowerCase() === cur.color.toLowerCase());

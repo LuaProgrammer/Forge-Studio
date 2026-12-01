@@ -15,7 +15,7 @@ import { addWidthPoint, dragWidthPoint, drawWidthHandles, hasWidth, removeWidthP
 export class WidthTool implements Tool {
   id = 'width' as const;
   cursor = 'crosshair';
-  hint = 'Drag on a stroke: a width point (away from the path widens) · drag a handle: its width · Alt+drag a point: slide it · Delete: remove the picked point · on a Power Stroke: its width points';
+  hint = 'Drag on a stroke: a width point (away from the path widens) · drag a handle: its width · Alt+drag a point: slide it · Delete or double-click: remove a point · on a Power Stroke: its width points';
   /** The object whose widths show. */
   target: string | null = null;
   /** The picked width point (index into the sorted profile). */
@@ -50,6 +50,7 @@ export class WidthTool implements Tool {
         const h = hs[i]; if (!h) continue;
         const d = (q: Vec) => Math.hypot(q.x - e.screen.x, q.y - e.screen.y);
         if (d(h.mid) <= 7 && e.alt) { this.picked = i; this.drag = { kind: 'slide', i }; ed.requestRender(); return; }
+        if ((d(h.a) <= 7 || d(h.b) <= 7 || d(h.mid) <= 7) && e.clicks >= 2) { removeWidthPoint(ed, this.target, i); this.picked = -1; return; }
         if (d(h.a) <= 7 || d(h.b) <= 7 || d(h.mid) <= 7) { this.picked = i; this.drag = { kind: 'width', i }; ed.requestRender(); return; }
       }
     }

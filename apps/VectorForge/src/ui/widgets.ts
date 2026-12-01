@@ -117,6 +117,9 @@ export abstract class Panel {
 /** Leaf objects whose style a paint edit applies to (groups pass it to their children, like Illustrator). */
 export function styleTargets(ed: Editor): string[] {
   const s = ed.store;
+  // While the Shape Builder builds, the fill and stroke boxes are the style the built shapes get (the current one),
+  // not the objects being cut up.
+  if (ed.tool?.id === 'builder' && (ed.tool as unknown as { active?: boolean }).active) return [];
   const out: string[] = [];
   const walk = (id: string) => { const n = s.get(id); if (!n) return; if ((n.type === 'group' || n.type === 'layer') && n.children.length) n.children.forEach(walk); else out.push(id); };
   topLevelSelection(s).forEach(walk);

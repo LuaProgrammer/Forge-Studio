@@ -4,7 +4,8 @@ import { expandRadialMenu, radialMenuOf, updateRadialMenu } from '../../core/rad
 import { radialDialog } from '../radialdialog';
 import { INKSCAPE_OPS } from './arrange';
 import type { Editor } from '../../core/editor';
-import type { BooleanOp, CornerStyle, ImageNode, RadialNode, RadialParams, RectNode, StarNode, StrokePaint, Style, TextNode, VNode, GroupNode, AutoLayout } from '../../core/model/types';
+import type { BooleanOp, CornerStyle, ImageNode, RadialNode, RadialParams, RectNode, StarNode, StrokePaint, Style, TextNode, VNode, GroupNode, AutoLayout, WidthPoint } from '../../core/model/types';
+import { widthAt, WIDTH_PRESETS } from '../../core/geometry/width';
 import { bakeSelection, createBoolean, releaseClip } from '../../core/commands';
 import { TEXT_DEFAULTS } from '../../core/model/factory';
 import { cornerName, keepCornerInDoc, rectCorner } from '../../core/geometry/corners';
@@ -354,7 +355,55 @@ export class PropertiesPanel extends Panel {
     if (order.length > 6) requestAnimationFrame(() => { const r7 = list.querySelectorAll<HTMLElement>(':scope > .pl-row')[6]; if (r7?.offsetTop) list.style.maxHeight = `${r7.offsetTop - 2}px`; });
     // Strokes: the main stroke's caps and corners right under the list (they're used all the time).
     // (When the main stroke's ▸ is open its settings show there already.)
-    return h('div', { class: 'pl' }, head, list, which === 'stroke' && !this.fxOpen.has('stroke:-1') ? this.capJoinRow(-1) : null);
+    return h('div', { class: 'pl' }, head, list, which === 'stroke' && !this.fxOpen.has('stroke:-1') ? this.capJoinRow(-1) : null, which === 'stroke' ? this.weightPoints() : null);
+  }
+
+  /** Whether the Weight points list is open (kept while the panel rebuilds). */
+  private wpOpen = false;
+  /**
+   * Weight points: the stroke's variable width (what the Width tool and the Node tool's edge drag make), one row a
+   * point: where along the path (%), its width (px) and a button to remove it. A ready-made profile, + to add a point
+   * in the widest gap, and Clear to go back to a plain stroke.
+   */
+  private weightPoints(): HTMLElement | null {
+    const ed = this.ed, st = activeStyle(ed);
+    if (st.stroke.type === 'none' || !(st.strokeWidth > 0)) return null;
+    const sw = st.strokeWidth, prof = [...(st.widthProfile ?? [])].sort((a, b) => a.t - b.t);
+    const put = (p: WidthPoint[] | undefined, label: string | false) => {
+      const plain = !p?.length || p.every((q) => Math.abs(q.w - 1) < 1e-6);
+      this.editStyles(() => ({ widthProfile: plain ? undefined : [...p!].sort((a, b) => a.t - b.t) }), label);
+      if (label) this.schedule();
+    };
+    const add = h('button', { class: 'icon-btn small', title: 'Add a weight point (in the longest stretch without one)' }, svgIcon(ICONS.plus, 12));
+    add.onclick = () => {
+      if (!prof.length) { put([{ t: 0, w: 1 }, { t: 0.5, w: 1.5 }, { t: 1, w: 1 }], 'Add weight point'); this.wpOpen = true; return; }
+      const ts = [0, ...prof.map((q) => q.t), 1];
+      let best = 0;
+      for (let i = 1; i < ts.length; i++) if (ts[i] - ts[i - 1] > ts[best + 1] - ts[best]) best = i - 1;
+      const t = (ts[best] + ts[best + 1]) / 2;
+      put([...prof, { t, w: widthAt(prof, t) }], 'Add weight point');
+      this.wpOpen = true;
+    };
+    const clear = h('button', { class: 'icon-btn small', title: 'Remove every weight point (a plain stroke)' }, svgIcon(ICONS.trash, 12));
+    clear.disabled = !prof.length;
+    clear.onclick = () => put(undefined, 'Clear weight points');
+    const preset = h('button', { class: 'icon-btn small', title: 'Ready-made width profiles (taper, bulge, brush…)' }, svgIcon(ICONS.width, 13));
+    preset.onclick = () => { const r = preset.getBoundingClientRect(); contextMenu(r.left, r.bottom + 2, [{ head: 'Width profile' }, ...Object.values(WIDTH_PRESETS).map((v) => ({ label: v.label, run: () => { put(v.points.map((q) => ({ ...q })), `Width profile: ${v.label}`); this.wpOpen = true; } }))]); };
+    const tw = h('button', { class: `icon-btn small pl-tw${this.wpOpen ? ' open' : ''}${prof.length ? ' has' : ''}`, title: `${this.wpOpen ? 'Hide' : 'Show'} the weight points` }, svgIcon(ICONS.caret, 9));
+    const toggle = () => { this.wpOpen = !this.wpOpen; this.schedule(); };
+    tw.onclick = toggle;
+    const label = h('span', { class: 'pl-lab wp-title', title: 'The stroke’s width along the path: drag a stroke’s edge with the Node tool or use the Width tool (Shift+W)' }, 'Weight points', prof.length ? h('small', { class: 'wp-count' }, String(prof.length)) : null);
+    label.onclick = toggle;
+    const head = h('div', { class: 'row wp-head' }, tw, label, h('span', { class: 'spacer' }), preset, add, clear);
+    const rows = !this.wpOpen ? [] : prof.length ? prof.map((q, i) => {
+      const set = (patch: Partial<WidthPoint>, f: boolean) => put(prof.map((x, k) => (k === i ? { ...x, ...patch } : x)), f ? 'Weight point' : false);
+      const at = this.num('', () => Math.round(q.t * 1000) / 10, (v, f) => set({ t: Math.max(0, Math.min(100, v)) / 100 }, f), { min: 0, max: 100, step: 1, suffix: '%', title: 'Where along the path (0% the start, 100% the end)', width: 70, prop: null });
+      const wd = this.num('', () => Math.round(q.w * sw * 100) / 100, (v, f) => set({ w: Math.max(0, v) / sw }, f), { icon: 'stroke', min: 0, step: 0.5, suffix: 'px', title: `Width here (the stroke is ${Math.round(sw * 100) / 100} px; right-click: back to it)`, width: 96, prop: null, reset: sw });
+      const rm = h('button', { class: 'icon-btn small', title: 'Remove this weight point' }, svgIcon(ICONS.minus, 12));
+      rm.onclick = () => put(prof.filter((_, k) => k !== i), 'Remove weight point');
+      return h('div', { class: 'row wp-row' }, h('span', { class: 'wp-n' }, String(i + 1)), at, wd, h('span', { class: 'spacer' }), rm);
+    }) : [h('div', { class: 'hint wp-empty' }, 'No weight points: + adds one, or drag a wide stroke’s edge with the Node tool.')];
+    return h('div', { class: 'wp' }, head, ...rows);
   }
 
   /** One stroke's setting (−1: the main stroke = the object's own settings). */

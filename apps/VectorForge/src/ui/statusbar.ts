@@ -14,15 +14,21 @@ import type { Keymap } from './keymap';
 import { PREFS, setPrefs } from './prefs';
 import { contextMenu, type CtxItem } from './ctxmenu';
 
-export type StatusItem = 'desk' | 'tool' | 'hint' | 'selection' | 'size' | 'layer' | 'stats' | 'page' | 'unit' | 'snap' | 'grid' | 'saved' | 'undo' | 'cursor' | 'memory' | 'engine' | 'version';
-const ITEMS: [StatusItem, string, 'left' | 'right'][] = [
+export type StatusItem = 'zoom' | 'rotation' | 'artboard' | 'colormode' | 'desk' | 'tool' | 'hint' | 'selection' | 'size' | 'layer' | 'stats' | 'page' | 'unit' | 'snap' | 'grid' | 'saved' | 'undo' | 'cursor' | 'memory' | 'engine' | 'version';
+const ITEMS: [StatusItem, string, 'doc' | 'left' | 'right'][] = [
+  ['zoom', 'Zoom', 'doc'], ['rotation', 'Canvas rotation', 'doc'], ['artboard', 'Focused artboard', 'doc'], ['colormode', 'Color mode (RGB / CMYK)', 'doc'],
   ['desk', 'Canvas background', 'left'], ['tool', 'Active tool', 'left'], ['hint', 'Tool hints and messages', 'left'],
   ['selection', 'Selection', 'right'], ['size', 'Selection size', 'right'], ['layer', 'Current layer', 'right'], ['stats', 'Document statistics', 'right'],
   ['page', 'Page size', 'right'], ['unit', 'Units', 'right'], ['snap', 'Snapping', 'right'], ['grid', 'Grid', 'right'], ['saved', 'Save state', 'right'],
   ['undo', 'Undo steps', 'right'], ['cursor', 'Cursor position', 'right'], ['memory', 'Memory', 'right'], ['engine', 'Geometry engine', 'right'], ['version', 'Version', 'right'],
 ];
 const DEFAULT: StatusItem[] = ['desk', 'tool', 'hint', 'selection', 'size', 'layer', 'cursor', 'engine'];
-export const statusShown = (): Set<StatusItem> => new Set((PREFS.statusItems as StatusItem[] | undefined) ?? DEFAULT);
+/** The document controls are on unless switched off (kept apart, so lists saved before they could be hidden keep them). */
+const DOC_ITEMS: StatusItem[] = ['zoom', 'rotation', 'artboard', 'colormode'];
+export const statusShown = (): Set<StatusItem> => {
+  const off = new Set((PREFS.statusDocOff ?? []) as StatusItem[]);
+  return new Set([...DOC_ITEMS.filter((k) => !off.has(k)), ...((PREFS.statusItems as StatusItem[] | undefined) ?? DEFAULT).filter((k) => !DOC_ITEMS.includes(k))]);
+};
 
 export interface Artboard { id: string; name: string; x: number; y: number; w: number; h: number }
 export interface StatusParts { rotation: { get: () => number; set: (deg: number, snap?: boolean) => void }; artboards: () => Artboard[]; focusArtboard: (id: string) => void; zoom: HTMLElement; desk: HTMLElement; tool: HTMLElement; hint: HTMLElement; cursor: HTMLElement; engine: HTMLElement; dirty: () => boolean; zoomTo: (z: number) => void }
@@ -44,9 +50,13 @@ export class StatusBar {
     const items: CtxItem[] = [{ head: 'Show in the status bar' }, ...ITEMS.map(([k, l]) => ({ label: l, check: on.has(k), keep: true, hover: () => this.blink(k), run: () => {
       const cur = statusShown();
       if (cur.has(k)) cur.delete(k); else cur.add(k);
-      setPrefs({ statusItems: ITEMS.map((i) => i[0]).filter((i) => cur.has(i)) });
+      setPrefs({ statusItems: ITEMS.map((i) => i[0]).filter((i) => !DOC_ITEMS.includes(i) && cur.has(i)), statusDocOff: DOC_ITEMS.filter((i) => !cur.has(i)) });
       this.build();
-    } })), null, { label: 'Reset', run: () => { setPrefs({ statusItems: undefined }); this.build(); } }];
+    } })), null,
+    { label: 'Show All', run: () => { setPrefs({ statusItems: ITEMS.map((i) => i[0]).filter((i) => !DOC_ITEMS.includes(i)), statusDocOff: undefined }); this.build(); } },
+    { label: 'Reset', run: () => { setPrefs({ statusItems: undefined, statusDocOff: undefined }); this.build(); } }];
+    // A line between the document controls and the rest.
+    items.splice(1 + DOC_ITEMS.length, 0, null);
     contextMenu(x, y, items);
   }
 
@@ -87,7 +97,12 @@ export class StatusBar {
     this.artOpts(ed.unit);
     const mode = new Dropdown({ options: [{ value: 'rgb', label: 'RGB' }, { value: 'cmyk', label: 'CMYK' }], value: ed.store.doc.colorMode ?? 'rgb', cls: 'sb-unit sb-mode', title: 'Document color channel (RGB / CMYK)', onChange: (v) => { ed.store.doc.colorMode = v as 'rgb' | 'cmyk'; ed.store.commit('Color mode'); } });
     this.modeSel = mode.select;
-    return [this.zoomBox(), rot.el, art.el, mode.el];
+    const on = statusShown(), out: HTMLElement[] = [];
+    for (const [k, el] of [['zoom', this.zoomBox()], ['rotation', rot.el], ['artboard', art.el], ['colormode', mode.el]] as const) if (on.has(k)) { this.live.set(k, el); out.push(el); }
+    if (!on.has('rotation')) this.rotNB = undefined;
+    if (!on.has('artboard')) this.artBtn = undefined;
+    if (!on.has('colormode')) this.modeSel = undefined;
+    return out;
   }
 
   build() {
@@ -116,13 +131,14 @@ export class StatusBar {
     };
     const left: HTMLElement[] = [], right: HTMLElement[] = [];
     for (const [k, , side] of ITEMS) {
-      if (!on.has(k)) continue;
+      if (!on.has(k) || side === 'doc') continue;
       const el = mk(k);
       if (!el) continue;
       this.live.set(k, el);
       (side === 'left' ? left : right).push(el);
     }
-    this.el.replaceChildren(...this.docControls(), h('i', { class: 'st-sep' }), ...left, h('div', { class: 'spacer' }), ...right.flatMap((e, i) => (i ? [h('i', { class: 'st-sep' }), e] : [e])));
+    const doc = this.docControls();
+    this.el.replaceChildren(...doc, ...(doc.length ? [h('i', { class: 'st-sep' })] : []), ...left, h('div', { class: 'spacer' }), ...right.flatMap((e, i) => (i ? [h('i', { class: 'st-sep' }), e] : [e])));
     this.refresh();
   }
 

@@ -40,9 +40,10 @@ await page.evaluate(() => window.vectorforge.keys.run('edit.redo'));
 const r2 = await page.evaluate(() => T.tool().pieces.length);
 check(r === 3 && r2 === 2, 'undo / redo inside the build', [r, r2]);
 await page.screenshot({ path: '/tmp/e2e/builder1.png' });
+const cur = await page.evaluate(() => window.vectorforge.editor.currentStyle.fill.color);
 await page.evaluate(() => T.key('Enter'));
 r = await page.evaluate(() => ({ tool: window.vectorforge.editor.tool.id, cols: T.paths().map((p) => p.style.fill.color).sort(), rects: Object.values(window.vectorforge.store.doc.nodes).filter((n) => n.type === 'rect').length }));
-check(r.tool === 'select' && r.cols.join() === '#0000ff,#ff0000' && r.rects === 0, 'Enter applies: merged piece takes the color where the drag started', r);
+check(r.tool === 'select' && r.cols.includes('#0000ff') && r.cols.includes(cur) && r.cols.length === 2 && r.rects === 0, 'Enter applies: the included (merged) piece takes the current fill, the untouched one keeps its own', { ...r, cur });
 
 // 2 ─ remove with Shift, switching tools applies
 await page.evaluate(() => { T.clear(); const a = T.rect(0, 0, 100, 100, '#ff0000'), b = T.rect(50, 0, 100, 100, '#0000ff'); window.vectorforge.ext.commit('seed'); window.vectorforge.store.setSelection([a, b]); window.vectorforge.editor.setTool('builder'); T.drag([[75, 50]], { shift: true }); window.vectorforge.editor.setTool('direct'); });

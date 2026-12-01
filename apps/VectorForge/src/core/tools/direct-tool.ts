@@ -37,9 +37,11 @@ const NODE_HANDLES: [number, number][] = [[0, 0], [0.5, 0], [1, 0], [1, 0.5], [1
 export class DirectTool implements Tool {
   id = 'direct' as const;
   cursor = 'default';
-  hint = 'Drag nodes/handles (handle + Shift: same direction, Ctrl: 15° steps, Alt: break) · Drag a segment to bend it · Shift: add · Ctrl+click: cusp⇄smooth · Dbl-click segment: add node · Drag the edge of a wide stroke: its width there (Ctrl+Alt+click a width point: remove) · Corner circles: round · Shift+C cusp · Shift+S smooth · Shift+Y symmetric · Shift+L lines · Shift+U curves · Ins add · Shift+J join · Shift+B break · Del delete';
+  hint = 'Drag nodes/handles (handle + Shift: same direction, Ctrl: 15° steps, Alt: break) · Drag a segment to bend it · Shift: add · Ctrl+click: cusp⇄smooth · Dbl-click segment: add node · Drag the edge of a wide stroke: its width there (click a width point + Delete, or double-click it: remove) · Corner circles: round · Shift+C cusp · Shift+S smooth · Shift+Y symmetric · Shift+L lines · Shift+U curves · Ins add · Shift+J join · Shift+B break · Del delete';
   sel = new Set<Key>();
   private drag: Drag | null = null;
+  /** The width point picked last (its handle clicked or dragged): Delete removes it. */
+  wPick: { id: string; i: number } | null = null;
 
   constructor(private ed: Editor) { ed.store.on('selection', () => cornerSel.clear()); }
 
@@ -278,9 +280,11 @@ export class DirectTool implements Tool {
     }
     // A width point's side handle, or the edge of a wide stroke: its width there (the Width tool, without changing tools).
     const wt = this.widthAt(e);
+    this.wPick = null;
     if (wt) {
       if (!this.targets().includes(wt.id)) { s.setSelection([wt.id]); this.sel.clear(); }
-      if (wt.i >= 0 && e.ctrl && e.alt) { removeWidthPoint(ed, wt.id, wt.i); return; }
+      // Ctrl+Alt+click or a double-click on a width point removes it.
+      if (wt.i >= 0 && ((e.ctrl && e.alt) || e.clicks >= 2)) { removeWidthPoint(ed, wt.id, wt.i); ed.requestRender(); return; }
       this.drag = { kind: 'width', id: wt.id, i: wt.i, t: wt.t, start: e.world };
       ed.requestRender();
       return;
@@ -487,7 +491,7 @@ export class DirectTool implements Tool {
     if (d.kind === 'anchors' && !d.moved && d.toggle) { this.xfMode = this.xfMode === 'scale' ? 'rotate' : 'scale'; ed.status(this.xfMode === 'rotate' ? 'Rotate handles around the selected nodes · click a selected node again for scale handles' : 'Scale handles around the selected nodes'); }
     if (d.kind === 'nodexf') ed.store.commit(d.h.rotate ? 'Rotate nodes' : 'Scale nodes');
     if (d.kind === 'handle') ed.store.commit('Edit handle');
-    if (d.kind === 'width' && d.i >= 0) ed.store.commit('Width');
+    if (d.kind === 'width' && d.i >= 0) { ed.store.commit('Width'); this.wPick = { id: d.id, i: d.i }; ed.status('Width point picked · Delete removes it · double-click a point to remove it'); }
     if (d.kind === 'segment') { if (d.moved) ed.store.commit('Bend segment'); else this.sel.clear(); }
     if (d.kind === 'arc') releaseArcKnot(ed, d);
     if (d.kind === 'corner') { cornerRelease(d); if (d.moved) ed.store.commit('Round corners'); }
@@ -533,9 +537,11 @@ export class DirectTool implements Tool {
   key(e: KeyboardEvent): boolean {
     const s = this.ed.store;
     const K = e.key.toLowerCase();
+    if ((e.key === 'Delete' || e.key === 'Backspace') && this.wPick && s.get(this.wPick.id)) { removeWidthPoint(this.ed, this.wPick.id, this.wPick.i); this.wPick = null; this.ed.requestRender(); return true; }
     if ((e.key === 'Delete' || e.key === 'Backspace') && this.sel.size) { this.deleteSelected(); return true; }
     if (e.key === 'Escape') {
       if (this.drag) { s.revert(); this.drag = null; return true; }
+      if (this.wPick) { this.wPick = null; this.ed.requestRender(); return true; }
       if (cornerSel.size) { cornerSel.clear(); this.ed.requestRender(); return true; }
       if (this.sel.size) { this.sel.clear(); this.ed.requestRender(); return true; }
       return false;
@@ -774,7 +780,7 @@ export class DirectTool implements Tool {
       const b = this.nodeBox();
       if (b && this.xfMode === 'rotate') { const c = vp.toScreen({ x: b.x + b.w / 2, y: b.y + b.h / 2 }); rotationCenter(ctx, { x: c.x * k, y: c.y * k }, k * this.ed.cues.centerSize); }
     }
-    for (const id of this.targets()) if (widthProfile(this.ed, id).length) drawWidthHandles(this.ed, ctx, id, this.drag?.kind === 'width' && this.drag.id === id ? this.drag.i : -1, false);
+    for (const id of this.targets()) if (widthProfile(this.ed, id).length) drawWidthHandles(this.ed, ctx, id, this.drag?.kind === 'width' && this.drag.id === id ? this.drag.i : this.wPick?.id === id ? this.wPick.i : -1, false);
     const d = this.drag;
     const ws = this.widgets();
     drawWidgets(this.ed, ctx, ws, d?.kind === 'corner' && d.moved ? d.w : null);
