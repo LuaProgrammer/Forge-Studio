@@ -535,11 +535,7 @@ export class Renderer {
         }
         const p = this.path2D(id);
         if (!p) return false;
-        const anyFill = area || hasFill(n.style);
-        if (anyFill && ctx.isPointInPath(p, world.x, world.y, n.type === 'boolean' ? 'evenodd' : n.style.fillRule)) return true;
-        // The grab sensitivity reaches past the painted stroke (or the outline when there's none), like Inkscape.
-        ctx.lineWidth = (hasStroke(n.style) ? widestStroke(n.style) : 0) + (tolerance * 2) / Math.sqrt(det);
-        return ctx.isPointInStroke(p, world.x, world.y);
+        return this.hitShape(ctx, n, p, world, tolerance / Math.sqrt(det), area);
       }
       case 'clone': {
         const o = this.store.get(n.ref);
@@ -555,6 +551,42 @@ export class Renderer {
     }
   }
 
+  /**
+   * A shape is under the pointer when the pointer is on what it paints, or within the grab sensitivity of it (Inkscape):
+   * its fill, its outline, and every stroke as drawn (its width, inside / outside alignment, miter tips, variable
+   * width). `t`: the grab sensitivity in the shape's own units. The context's transform is the shape's.
+   */
+  private hitShape(ctx: Ctx, n: VNode, p: Path2D, world: { x: number; y: number }, t: number, area: boolean): boolean {
+    const st = n.style, x = world.x, y = world.y, rule = n.type === 'boolean' ? 'evenodd' : st.fillRule;
+    let inside: boolean | undefined;
+    const isIn = () => (inside ??= ctx.isPointInPath(p, x, y, rule));
+    if ((area || hasFill(st)) && isIn()) return true;
+    // Near the outline itself (a path with no paint can still be picked by its outline).
+    ctx.lineWidth = 2 * t; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    if (ctx.isPointInStroke(p, x, y)) return true;
+    if (!hasStroke(st)) return false;
+    let closed: boolean | undefined;
+    for (const L of strokeLayers(st)) {
+      const W = L.width ?? st.strokeWidth;
+      if (L.paint.type === 'none' || !(W > 0)) continue;
+      if (st.widthProfile?.length) {
+        // Variable width: the outline the stroke paints, and the grab sensitivity round it.
+        const wp = this.widthPath(n.id, W, st.widthProfile, Math.max(0.02, t / 8));
+        if (ctx.isPointInPath(wp, x, y, 'evenodd')) return true;
+        ctx.lineWidth = 2 * t; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+        if (ctx.isPointInStroke(wp, x, y)) return true;
+        continue;
+      }
+      const al = L.align && L.align !== 'center' && (closed ??= this.closedShape(n.id)) ? L.align : null;
+      ctx.lineWidth = (al ? W * 2 : W) + 2 * t;
+      ctx.lineCap = L.cap ?? st.lineCap; ctx.lineJoin = L.join ?? st.lineJoin; ctx.miterLimit = L.miter ?? st.miterLimit;
+      if (!ctx.isPointInStroke(p, x, y)) continue;
+      // Inside / outside: only the half of the doubled stroke that's painted (the outline's own band is done above).
+      if (!al || (al === 'inside') === isIn()) return true;
+    }
+    return false;
+  }
+
   private hitSubtree(ctx: Ctx, id: string, m: Mat, world: { x: number; y: number }, tol: number): boolean {
     const n = this.store.get(id);
     if (!n || !n.visible) return false;
@@ -563,7 +595,7 @@ export class Renderer {
     if (n.type === 'clone') { const o = this.store.get(n.ref); return !!o && !!cloneDepth(n.ref, () => this.hitSubtree(ctx, n.ref, multiply(mm, invert(transformToMatrix(o.transform))), world, tol)); }
     ctx.setTransform(...mm);
     const p = this.path2D(id);
-    if (p) return ctx.isPointInPath(p, world.x, world.y) || ctx.isPointInStroke(p, world.x, world.y);
+    if (p) return this.hitShape(ctx, n, p, world, tol / (Math.sqrt(Math.abs(mm[0] * mm[3] - mm[1] * mm[2])) || 1), false);
     const b = localBounds(this.store, id);
     if (!b) return false;
     ctx.beginPath(); ctx.rect(b.x, b.y, b.w, b.h);

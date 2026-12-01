@@ -5,7 +5,7 @@ import { Store } from './model/store';
 import { Viewport } from './viewport';
 import { Renderer } from './renderer/renderer';
 import { Snapper, type SnapDistance, type SnapLine } from './snapping/snapper';
-import { worldBounds, selectionBounds, leafWorldBounds } from './geometry/compute';
+import { worldBounds, selectionBounds, leafWorldBounds, paintOverflow } from './geometry/compute';
 import type { Style, VNode } from './model/types';
 import { defaultStyle, none, solid } from './model/factory';
 
@@ -254,6 +254,17 @@ export class Editor {
    * changes, and then only the bounds of what changed are measured again (`leafWorldBounds` keeps the rest).
    */
   private hitIdx: { ver: number; doc: unknown; ids: string[]; boxes: Float64Array; clips: (Rect | null)[]; x0: number; y0: number; cell: number; cols: number; rows: number; grid: Map<number, number[]> } | null = null;
+  /** How far an object paints past its outline (world units), kept until its style or place changes. */
+  private reachCache = new Map<string, { st: unknown; m: unknown; g: unknown; r: number }>();
+  private reach(id: string): number {
+    const s = this.store, n = s.get(id)!, m = s.worldMatrix(id), g = n.type === 'radial' ? s.version : n.rev;
+    const c = this.reachCache.get(id);
+    if (c && c.st === n.style && c.m === m && c.g === g) return c.r;
+    const r = paintOverflow(s, [id]);
+    if (this.reachCache.size > 50000) this.reachCache.clear();
+    this.reachCache.set(id, { st: n.style, m, g, r });
+    return r;
+  }
   private hitIndex() {
     const s = this.store;
     if (this.hitIdx && this.hitIdx.ver === s.version && this.hitIdx.doc === s.doc) return this.hitIdx;
@@ -276,8 +287,10 @@ export class Editor {
     const boxes = new Float64Array(ids.length * 4).fill(NaN);
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     ids.forEach((id, i) => {
-      const b = leafWorldBounds(s, id);
-      if (!b) return;
+      const b0 = leafWorldBounds(s, id);
+      if (!b0) return;
+      // Filed by what it paints: a thick stroke reaches past the outline, and is picked there too.
+      const r = this.reach(id), b = r ? { x: b0.x - r, y: b0.y - r, w: b0.w + 2 * r, h: b0.h + 2 * r } : b0;
       boxes.set([b.x, b.y, b.x + b.w, b.y + b.h], i * 4);
       x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.x + b.w); y1 = Math.max(y1, b.y + b.h);
     });

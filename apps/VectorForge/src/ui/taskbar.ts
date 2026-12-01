@@ -1,7 +1,7 @@
 import { NumberBox } from './components/numbox';
 import type { PropKey } from './components/props';
 import type { Editor } from '../core/editor';
-import { selectionBounds } from '../core/geometry/compute';
+import { paintOverflow, selectionBounds } from '../core/geometry/compute';
 import { h, svgIcon } from './dom';
 import { ICONS, type IconName } from './icons';
 import type { Keymap } from './keymap';
@@ -242,7 +242,10 @@ export class TaskBar {
   /** Called after every canvas render: follow the selection, hide while dragging. */
   place() {
     const ed = this.ed, s = ed.store;
-    const b = selectionBounds(s);
+    const b0 = selectionBounds(s);
+    // By what it paints: a thick stroke reaches past the outline, and the bar stays clear of it (its edges are grabbed).
+    const r = b0 && s.selection.length <= 200 ? paintOverflow(s, s.selection) : 0;
+    const b = b0 && r ? { x: b0.x - r, y: b0.y - r, w: b0.w + 2 * r, h: b0.h + 2 * r } : b0;
     const show = this.enabled && !!b && s.selection.length > 0 && (ed.tool?.id === 'select' || ed.tool?.id === 'direct') && !ed.tool.busy?.();
     this.el.hidden = !show;
     if (!show || !b) return;
