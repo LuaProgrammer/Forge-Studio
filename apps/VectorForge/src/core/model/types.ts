@@ -61,6 +61,8 @@ export interface PatternPaint {
   name: string;
   /** Presets keep their recipe so their two colors can be changed later. */
   preset?: { id: string; fg: string; bg: string };
+  /** Made from the document's own pattern with this id (Object › Pattern › Objects to Pattern): updated with it. */
+  ref?: string;
   /** Grid, or every other row (brick) / column shifted by half a tile. */
   tile: 'grid' | 'brick' | 'column';
   /** Percent of the tile's own size. */
@@ -287,6 +289,9 @@ export interface Snapshot { id: string; name: string; date: number; data: string
 
 export interface Artboard { id: string; name: string; x: number; y: number; w: number; h: number }
 
+/** A pattern made from objects: its tile as SVG, and a copy of the objects (Pattern to Objects puts them back). */
+export interface DocPattern { id: string; name: string; svg: string; w: number; h: number; src?: import('../placement').NodeBundle }
+
 export interface VDocument {
   /** Stable id of this document (the start page's recents follow it across saves and renames). */
   uid?: string;
@@ -303,6 +308,8 @@ export interface VDocument {
   nodes: Record<string, VNode>;
   root: string[];
   guides: Guide[];
+  /** The document's own patterns (Object › Pattern › Objects to Pattern), listed with the presets. */
+  patterns?: DocPattern[];
   /** Kept measurements (Measure tool), drawn over the art and never exported. */
   measures?: Measure[];
   /** Inkscape's ruler-corner lock: no guide can be moved or removed. */

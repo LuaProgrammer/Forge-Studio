@@ -63,7 +63,23 @@ export function cornerDragTo(ed: Editor, d: CornerDrag, world: Vec, round: boole
 /** Let go: a click that didn't drag selects just that corner. */
 export function cornerRelease(d: CornerDrag) {
   if (d.moved || !d.selectOnClick) return;
+  // Kept for a moment: the click may be the first of a double-click, which works on all the picked corners.
+  collapsed = { keys: [...cornerSel], k: wkey(d.w), t: Date.now() };
   cornerSel.clear(); cornerSel.add(wkey(d.w));
+}
+let collapsed: { keys: string[]; k: string; t: number } | null = null;
+
+/**
+ * A double-click on corner `cw`: the corners it opens the Corners window for. Its first click narrowed several
+ * picked corners down to this one; they are all picked again and edited together. Otherwise the picked corners if
+ * this is one of them, else `fallback` (this corner alone, or every one).
+ */
+export function cornerDoubleClick(cw: Widget, all: Widget[], fallback: Widget[]): Widget[] {
+  const k = wkey(cw);
+  if (collapsed && collapsed.k === k && Date.now() - collapsed.t < 1500) { cornerSel.clear(); for (const x of collapsed.keys) cornerSel.add(x); }
+  collapsed = null;
+  const picked = all.filter((w) => cornerSel.has(wkey(w)));
+  return picked.length > 1 && cornerSel.has(k) ? picked : fallback;
 }
 
 /** The corners a double-click or Ctrl+click works on: the selected ones, else every one. */

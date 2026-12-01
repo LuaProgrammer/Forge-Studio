@@ -6,7 +6,7 @@ import { apply, type Vec } from '../core/math/matrix';
 import type { Editor, PointerInfo } from '../core/editor';
 import { uid } from '../core/model/factory';
 import type { DocGrid, Guide, TextNode } from '../core/model/types';
-import { localBounds, textBaseline, worldBounds } from '../core/geometry/compute';
+import { localBounds, textBaseline } from '../core/geometry/compute';
 import { COLORS, fmt, label } from '../core/tools/draw';
 import { h } from './dom';
 import { RichText } from './components/richtext';
@@ -351,7 +351,7 @@ export class CanvasView {
     }
     if (ed.tool?.id === 'select' && !ed.tool.busy?.() && cue !== 'outline') for (const id of s.selection) {
       if (!s.get(id)) continue;
-      const b = worldBounds(s, id);
+      const b = ed.boxOf(id);
       if (!b) continue;
       const p = vp.toScreen(b), x = Math.round(p.x * k) + 0.5, y = Math.round(p.y * k) + 0.5, w = Math.round(b.w * vp.zoom * k), hh = Math.round(b.h * vp.zoom * k);
       ctx.lineWidth = 1;

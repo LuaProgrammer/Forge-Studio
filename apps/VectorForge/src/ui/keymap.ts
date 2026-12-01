@@ -31,7 +31,7 @@ export const INKSCAPE: Scheme = {
   'file.new': ['Ctrl+N'], 'file.open': ['Ctrl+O'], 'file.save': ['Ctrl+S'], 'file.saveAs': ['Ctrl+Shift+S'], 'file.download': ['Ctrl+Alt+Shift+S'], 'file.import': ['Ctrl+I'],
   'file.export': ['Ctrl+Shift+E'], 'file.exportPNG': [], 'file.exportSVG': [], 'file.docProps': ['Ctrl+Shift+D'], 'file.prefs': ['Ctrl+Shift+P'], 'file.motion': ['Ctrl+Alt+Shift+C'],
   'panel.fillStroke': ['Ctrl+Shift+F'], 'panel.layers': ['Ctrl+Shift+L'], 'panel.align': ['Ctrl+Shift+A'], 'panel.transform': ['Ctrl+Shift+M'], 'panel.swatches': ['Ctrl+Shift+W'],
-  'panel.pathfinder': [], 'panel.stroke': [], 'panel.gradient': [], 'help.shortcuts': [], 'view.palette': ['?'], 'file.snapshots': ['Ctrl+Alt+S'], 'file.takeSnapshot': [], 'edit.clone': ['Alt+D'], 'edit.find': ['Ctrl+F'], 'object.arrange': [], 'object.toSymbol': ['Ctrl+Alt+Shift+M'], 'panel.symbols': ['Ctrl+Shift+Y'], 'panel.effects': ['Ctrl+&'], 'edit.unlinkClone': ['Alt+Shift+D'], 'edit.selectOriginal': ['Shift+D'],
+  'panel.pathfinder': [], 'panel.stroke': [], 'panel.gradient': [], 'help.shortcuts': [], 'view.palette': ['?'], 'file.snapshots': ['Ctrl+Alt+S'], 'file.takeSnapshot': [], 'edit.clone': ['Alt+D'], 'edit.find': ['Ctrl+F'], 'object.arrange': [], 'object.toSymbol': ['Ctrl+Alt+Shift+M'], 'object.toPattern': ['Alt+I'], 'object.patternToObjects': ['Alt+Shift+I'], 'panel.symbols': ['Ctrl+Shift+Y'], 'panel.effects': ['Ctrl+&'], 'edit.unlinkClone': ['Alt+Shift+D'], 'edit.selectOriginal': ['Shift+D'],
   'paint.swap': [], 'paint.default': [],
 };
 

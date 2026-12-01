@@ -315,6 +315,8 @@ function editingPane(onChange: () => void): HTMLElement[] {
     h('div', { class: 'hint pf-hint' }, 'How close the pointer has to be to an object or a path to pick it (Inkscape’s grab sensitivity).'),
     rowSlider('Double-click speed', 100, 500, 10, () => doubleClickMs(), (v) => { setPrefs({ doubleClickMs: v === PICK_DEFAULTS.doubleClick ? undefined : v }); onChange(); }, { suffix: ' ms' }, PICK_DEFAULTS.doubleClick),
     h('div', { class: 'hint pf-hint' }, 'The longest gap between two clicks that still counts as a double-click on the canvas (corner widgets open the Corners window).'),
+    h('div', { class: 'prow' }, h('label', {}, 'Bounding box'), new Dropdown({ options: [{ value: 'visual', label: 'Visual (stroke included)' }, { value: 'geometric', label: 'Geometric (the path only)' }], value: PREFS.bbox ?? 'visual', editable: false, cls: 'pf-bbox', title: 'What the selection box goes round (Inkscape’s bounding box preference)', onChange: (v) => { setPrefs({ bbox: v === 'visual' ? undefined : 'geometric' }); onChange(); } }).el),
+    h('div', { class: 'hint pf-hint' }, 'Visual: the selection box and its handles go round what is painted, the stroke included, like Inkscape. Geometric: round the path itself.'),
     h('div', { class: 'prow' }, h('label', {}, 'Selected objects show'), cue),
     rowSlider('Handle size', 0.6, 2.5, 0.1, () => cv().handleSize, (v) => setCv({ handleSize: v }), { scale: 100, suffix: '%' }),
     rowSlider('Rotation center size', 0.6, 2.5, 0.1, () => cv().centerSize, (v) => setCv({ centerSize: v }), { scale: 100, suffix: '%' }),

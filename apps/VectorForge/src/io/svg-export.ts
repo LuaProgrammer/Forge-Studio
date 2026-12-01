@@ -21,6 +21,8 @@ const n6 = (v: number) => String(Math.round(v * 1e4) / 1e4);
 export interface SvgExportOptions {
   /** Export only these nodes (cropped to their bounds). Default: whole document cropped to the artboard. */
   ids?: string[];
+  /** With `ids`: the area to export, exactly (else their bounds, out to whole pixels). */
+  bounds?: Rect;
   /** Embed the VectorForge project JSON for lossless re-import. */
   embedProject?: boolean;
   /** Include Inkscape layer/lock metadata (default true). */
@@ -323,8 +325,9 @@ export function exportSVG(store: Store, opts: SvgExportOptions = {}): string {
   let view: Rect = { x: 0, y: 0, w: d.width, h: d.height };
   let body = '';
   if (opts.ids?.length) {
-    const b = selectionBounds(store, opts.ids);
-    if (b) view = { x: Math.floor(b.x), y: Math.floor(b.y), w: Math.ceil(b.x + b.w) - Math.floor(b.x), h: Math.ceil(b.y + b.h) - Math.floor(b.y) };
+    const b = opts.bounds ?? selectionBounds(store, opts.ids);
+    if (opts.bounds) view = { ...opts.bounds };
+    else if (b) view = { x: Math.floor(b.x), y: Math.floor(b.y), w: Math.ceil(b.x + b.w) - Math.floor(b.x), h: Math.ceil(b.y + b.h) - Math.floor(b.y) };
     body = opts.ids.map((id) => w.node(id, store.worldMatrix(id))).join('');
     body = `<g transform="${matrixToSVG(translate(-view.x, -view.y)) || 'translate(0,0)'}">${body}</g>`;
     view = { ...view, x: 0, y: 0 };

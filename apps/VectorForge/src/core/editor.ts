@@ -6,6 +6,7 @@ import { Viewport } from './viewport';
 import { Renderer } from './renderer/renderer';
 import { Snapper, type SnapDistance, type SnapLine } from './snapping/snapper';
 import { worldBounds, selectionBounds, leafWorldBounds, paintOverflow } from './geometry/compute';
+import { visualSelectionBounds, visualWorldBounds } from './geometry/visualbounds';
 import type { Style, VNode } from './model/types';
 import { defaultStyle, none, solid } from './model/factory';
 
@@ -464,7 +465,15 @@ export class Editor {
     return leaf ? this.selectable(leaf, deep) : null;
   }
 
-  selectionBounds(): Rect | null { return selectionBounds(this.store); }
+  selectionBounds(): Rect | null { return this.boxOfAll(this.store.selection); }
+  /**
+   * Inkscape's bounding box preference: the visual box (round what an object paints, its stroke included; the
+   * default) or the geometric box (round its outline). The selection box, its handles, the dashed boxes, rubber-band
+   * selection and snapping a moved selection use it.
+   */
+  visualBBox = true;
+  boxOf(id: string): Rect | null { return this.visualBBox ? visualWorldBounds(this.store, id) : worldBounds(this.store, id); }
+  boxOfAll(ids: string[]): Rect | null { return this.visualBBox ? visualSelectionBounds(this.store, ids) : selectionBounds(this.store, ids); }
 
   /** Nodes selectable at the current scope (for marquee). */
   /**

@@ -5,10 +5,11 @@ import { applyScaleRules, normalizeScale, topLevelSelection, translateWorld } fr
 import { applyWorld } from './edit-tools';
 import { offsetHandle } from '../extensions';
 import { COLORS, doubleArrow, fmt, label, resizeCursor, rotateCursor, rotateHandle, rotationCenter, skewHandle, offsetDiamond } from './draw';
-import { cornerDragTo, cornerPress, cornerRelease, cornerSel, cornerTargets, cornerWidgets, drawCornerArc, drawWidgets, hitWidget, cycleCornerStyle, type CornerDrag, type Widget } from './corner-widgets';
+import { cornerDoubleClick, cornerDragTo, cornerPress, cornerRelease, cornerSel, cornerTargets, cornerWidgets, drawCornerArc, drawWidgets, hitWidget, cycleCornerStyle, type CornerDrag, type Widget } from './corner-widgets';
 import { dragBracket, drawBrackets, hitBracket, type Bracket } from './textpath-brackets';
 
-interface Frame { m: Mat; b: Rect; single: string | null; pivot: Vec }
+/** `b`: the box the handles sit on (visual or geometric, Preferences); `g`: the geometric box (for scaling right). */
+interface Frame { m: Mat; b: Rect; g: Rect; single: string | null; pivot: Vec }
 
 type Drag =
   | { kind: 'move'; start: Vec; r0: Rect; t0: Map<string, Transform>; moved: boolean; clickSelect: string | null; toggle?: boolean }
@@ -51,15 +52,15 @@ export class SelectTool implements Tool {
     // Inkscape: the box is always upright (the visual bounding box), whatever the object's rotation.
     if (ids.length === 1) {
       const id = ids[0];
-      const b = worldBounds(s, id);
-      if (!b) return null;
+      const g = worldBounds(s, id), b = this.ed.boxOf(id) ?? g;
+      if (!b || !g) return null;
       const n = s.get(id)!;
-      return { m: [1, 0, 0, 1, 0, 0], b, single: id, pivot: apply(s.worldMatrix(id), { x: n.transform.pivotX, y: n.transform.pivotY }) };
+      return { m: [1, 0, 0, 1, 0, 0], b, g, single: id, pivot: apply(s.worldMatrix(id), { x: n.transform.pivotX, y: n.transform.pivotY }) };
     }
-    const b = selectionBounds(s, ids);
-    if (!b) return null;
+    const g = selectionBounds(s, ids), b = this.ed.boxOfAll(ids) ?? g;
+    if (!b || !g) return null;
     const pivot = this.ed.selectionPivot ?? { x: b.x + b.w / 2, y: b.y + b.h / 2 };
-    return { m: [1, 0, 0, 1, 0, 0], b, single: null, pivot };
+    return { m: [1, 0, 0, 1, 0, 0], b, g, single: null, pivot };
   }
 
   private framePoint(f: Frame, u: number, v: number): Vec {
@@ -164,7 +165,7 @@ export class SelectTool implements Tool {
     if (cw) {
       const all = this.widgets();
       if (e.ctrl) { cycleCornerStyle(ed, cornerTargets(all, cw, false)); return; }
-      if (e.clicks >= 2) { ed.hooks.cornerOptions?.(cornerTargets(all, cw, false)); return; }
+      if (e.clicks >= 2) { ed.hooks.cornerOptions?.(cornerDoubleClick(cw, all, cornerTargets(all, cw, false))); ed.requestRender(); return; }
       const cd = cornerPress(cw, all, e.shift);
       if (cd) this.drag = { kind: 'corner', ...cd };
       ed.requestRender();
@@ -212,7 +213,7 @@ export class SelectTool implements Tool {
       } else if (!s.selection.includes(hit)) s.setSelection([hit]);
       const moving = topLevelSelection(s);
       ed.snapper.prepare(moving, ed.viewport.visibleWorld());
-      this.drag = { kind: 'move', start: e.world, r0: selectionBounds(s, moving) ?? { x: e.world.x, y: e.world.y, w: 0, h: 0 }, t0: this.snapshot(moving).t0, moved: false, clickSelect, toggle };
+      this.drag = { kind: 'move', start: e.world, r0: ed.boxOfAll(moving) ?? { x: e.world.x, y: e.world.y, w: 0, h: 0 }, t0: this.snapshot(moving).t0, moved: false, clickSelect, toggle };
       return;
     }
     // Like Inkscape, an object is grabbed only on what is drawn (its fill or near its stroke), never on the empty inside
@@ -362,7 +363,7 @@ export class SelectTool implements Tool {
         ed.overlay.marquee = r;
         // Inkscape: only objects completely inside the box.
         const inside = ed.selectableNodes().filter((id) => {
-          const b = selectionBounds(s, [id]);
+          const b = ed.boxOfAll([id]);
           return b && b.x >= r.x && b.x + b.w <= r.x + r.w && b.y >= r.y && b.y + b.h <= r.y + r.h;
         });
         s.setSelection([...new Set([...d.base, ...inside])]);
@@ -391,7 +392,28 @@ export class SelectTool implements Tool {
     }
     const clamp = (v: number) => (Math.abs(v) < 1e-4 ? 1e-4 * (Math.sign(v) || 1) : v);
     fx = clamp(fx); fy = clamp(fy);
-    const S = multiply(translate(A.x, A.y), multiply(scale(fx, fy), translate(-A.x, -A.y)));
+    const vis = { w: Math.abs(f.b.w * fx), h: Math.abs(f.b.h * fy) };
+    let S = multiply(translate(A.x, A.y), multiply(scale(fx, fy), translate(-A.x, -A.y)));
+    // A visual box (stroke included): the stroke doesn't stretch with the box, so the outline is scaled so that what's
+    // painted fills the new box (Inkscape does the same). With stroke scaling on, the stroke's share grows with it.
+    const G = f.g;
+    if (G.x - f.b.x > 1e-9 || G.y - f.b.y > 1e-9 || f.b.x + f.b.w - G.x - G.w > 1e-9 || f.b.y + f.b.h - G.y - G.h > 1e-9) {
+      const axis = (v0: number, vw: number, g0: number, gw: number, a: number, k: number, ps: number) => {
+        if (k === 1) return { k: 1, o: 0 };
+        const t0 = a + (v0 - a) * k, t1 = a + (v0 + vw - a) * k, lo = Math.min(t0, t1), hi = Math.max(t0, t1);
+        const padLo = g0 - v0, padHi = v0 + vw - g0 - gw, pl = (k > 0 ? padLo : padHi) * ps, ph = (k > 0 ? padHi : padLo) * ps;
+        if (gw < 1e-9) return { k, o: (lo + pl + hi - ph) / 2 - g0 * k };
+        const gk = (Math.sign(k) * Math.max(1e-4 * gw, hi - ph - (lo + pl))) / gw;
+        return { k: gk, o: (k > 0 ? lo + pl : hi - ph) - g0 * gk };
+      };
+      let ps = 1, X = { k: fx, o: 0 }, Y = { k: fy, o: 0 };
+      for (let it = 0; it < (ed.options.scaleStroke ? 4 : 1); it++) {
+        X = axis(f.b.x, f.b.w, G.x, G.w, A.x, fx, ps); Y = axis(f.b.y, f.b.h, G.y, G.h, A.y, fy, ps);
+        if (ed.options.scaleStroke) ps = Math.sqrt(Math.abs(X.k * Y.k));
+      }
+      S = [X.k, 0, 0, Y.k, X.o, Y.o];
+      fx = X.k; fy = Y.k;
+    }
     // Scaling a turned object unevenly along the page axes skews it: like Inkscape, apply it for real (as a path).
     const uneven = Math.abs(Math.abs(fx) - Math.abs(fy)) > 1e-6;
     const turned = [...d.w0.values()].some((w) => Math.abs(w[1]) > 1e-9 || Math.abs(w[2]) > 1e-9);
@@ -410,8 +432,7 @@ export class SelectTool implements Tool {
       applyScaleRules(s, [...d.w0.keys()], Math.sqrt(Math.abs(fx * fy)), { stroke: ed.options.scaleStroke, corners: ed.options.scaleCorners });
     }
     s.emit('change');
-    const nb = { w: Math.abs(f.b.w * fx), h: Math.abs(f.b.h * fy) };
-    ed.status(`${fmt(nb.w)} × ${fmt(nb.h)}`);
+    ed.status(`${fmt(vis.w)} × ${fmt(vis.h)}`);
   }
 
   up(_e: PointerInfo) {
@@ -423,7 +444,7 @@ export class SelectTool implements Tool {
       const w0 = d.kind === 'move' ? null : this.ref?.w0;
       queueMicrotask(() => {
         if (!id || !s.get(id)) return;
-        if (d.kind === 'move') { if (d.moved) { const b = selectionBounds(s, [...d.t0.keys()]); if (b) ed.lastTransform = [1, 0, 0, 1, b.x - d.r0.x, b.y - d.r0.y]; } }
+        if (d.kind === 'move') { if (d.moved) { const b = ed.boxOfAll([...d.t0.keys()]); if (b) ed.lastTransform = [1, 0, 0, 1, b.x - d.r0.x, b.y - d.r0.y]; } }
         else if (w0) ed.lastTransform = multiply(s.worldMatrix(id), invert(w0));
       });
     }
@@ -542,10 +563,11 @@ export class SelectTool implements Tool {
     // Size label below the frame.
     const bottom = pts.reduce((a, b) => (b.y > a.y ? b : a));
     const cx = pts.reduce((s, p) => s + p.x, 0) / 4;
+    // The size as the W / H boxes show it (the object's own, without its stroke).
     const sb = selectionBounds(ed.store, topLevelSelection(ed.store));
     if (sb && !this.drag) {
       const n = f.single ? ed.store.get(f.single) : null;
-      const w = n ? Math.abs(f.b.w * n.transform.scaleX) : sb.w, h = n ? Math.abs(f.b.h * n.transform.scaleY) : sb.h;
+      const w = n ? Math.abs(f.g.w * n.transform.scaleX) : sb.w, h = n ? Math.abs(f.g.h * n.transform.scaleY) : sb.h;
       label(ctx, `${fmt(w)} × ${fmt(h)}`, { x: cx, y: bottom.y + 26 * k }, k, COLORS.accent);
     }
   }

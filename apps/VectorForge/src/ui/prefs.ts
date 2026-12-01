@@ -112,6 +112,8 @@ export interface Prefs {
   altWheel?: 'layers' | 'pointer';
   /** Node tool: dragging a box around nodes picks their corner handles too (default on). */
   marqueeCorners?: boolean;
+  /** Inkscape's bounding box: 'visual' (default: round what's painted, stroke included) or 'geometric' (the outline). */
+  bbox?: 'visual' | 'geometric';
   /** Where the Home page's New Document panel was moved and how big it was made. */
   homePanel?: { x: number; y: number; w: number; h: number };
   /** History panel: the current step's background (SurfacePaint's blue by default). */

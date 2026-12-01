@@ -1336,6 +1336,11 @@ body.sec-dragging, body.sec-dragging * { cursor: grabbing !important; }
 .cp-preset { aspect-ratio: 1; border-radius: var(--r); box-shadow: inset 0 0 0 1px rgba(0,0,0,.4); }
 .cp-preset:hover { box-shadow: inset 0 0 0 1px rgba(0,0,0,.4), 0 0 0 1px var(--text-hi); }
 .cp-preset.on { box-shadow: 0 0 0 2px var(--accent); }
+.cp-docpats { margin-top: 4px; padding-top: 6px; border-top: 1px solid var(--line); }
+.cp-docpat { position: relative; }
+.cp-docpat .cp-more { position: absolute; top: 1px; right: 1px; width: 15px; height: 15px; display: none; align-items: center; justify-content: center; border-radius: 3px; background: var(--panel); color: var(--text-hi); box-shadow: 0 1px 3px rgba(0,0,0,.5); cursor: pointer; }
+.cp-docpat:hover .cp-more, .cp-docpat:focus-within .cp-more { display: inline-flex; }
+.cp-docpat .cp-more:hover { background: var(--accent); color: #fff; }
 .cp-colors { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
 .cp-tiles { display: flex; gap: 2px; }
 .cp-tile { width: 30px; height: 22px; display: grid; place-items: center; border-radius: var(--r); background: var(--field); color: var(--muted); border: 1px solid var(--line); }
@@ -1798,8 +1803,6 @@ body.pl-copy-cursor, body.pl-copy-cursor * { cursor: copy !important; }
 .hist-panel::after { display: none; }
 
 /* Custom Pattern… in the color selector: one line, icon and label side by side. */
-.cp .cp-custom { display: inline-flex; align-items: center; justify-content: center; gap: 5px; white-space: nowrap; flex: 1; min-width: 0; }
-.cp .cp-custom svg { flex: none; }
 
 /* Editing text on the canvas in place: the box is invisible, the canvas shows the text; only caret and selection. */
 .rt-edit.text-editor.ghost { background: transparent !important; border-color: transparent; outline: 1px dashed color-mix(in srgb, var(--accent) 70%, transparent); outline-offset: 2px; caret-color: var(--accent); }

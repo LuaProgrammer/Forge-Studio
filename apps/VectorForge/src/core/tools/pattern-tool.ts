@@ -6,6 +6,7 @@
 //   ○ turn    (circle, on the tile's top edge, beyond it) — rotate around the origin; Ctrl snaps to 15°
 //   ◇ spacing (diamond, cell corner) — the gaps between tiles, across and down at once
 // Alt+click a handle resets what it controls. Esc or Enter goes back to the previous tool. Every drag is one undo step.
+// It stays on until then (or another tool is picked): clicks elsewhere, and the pop-up closing, don't end it.
 import { apply, invert, type Mat, type Vec } from '../math/matrix';
 import type { Editor, PointerInfo, Tool } from '../editor';
 import type { Paint, PatternPaint } from '../model/types';
@@ -34,6 +35,8 @@ export class PatternTool implements Tool {
   private hover: Knot | null = null;
   constructor(private ed: Editor) {}
   busy() { return !!this.drag; }
+  /** A press here works the pattern (the color pop-up stays open for it). */
+  hitsHandle(screen: Vec) { return !!this.hit(screen); }
 
   private target(): PatternEditTarget | null { return this.ed.patternEdit; }
   /** The pattern's frame in world space, or null when the target has no pattern (any more). */

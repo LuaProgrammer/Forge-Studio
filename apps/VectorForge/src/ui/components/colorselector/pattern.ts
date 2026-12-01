@@ -1,11 +1,14 @@
-// Pattern mode of the color selector: a live preview of the object, the source (a preset, or a Custom Pattern made
-// from objects — kept as a copy, so deleting them later changes nothing), preset colors, tile type, scale, spacing and
-// where the tiles start.
+// Pattern mode of the color selector: a live preview of the object, the source (a preset, or one of the document's
+// own patterns made with Object › Pattern › Objects to Pattern), preset colors, tile type, scale, spacing and where the
+// tiles start. The document's patterns follow the presets; each has a ⋯ menu (update from the selection, rename,
+// delete) on hover.
 import type { Paint, PatternPaint } from '../../../core/model/types';
 import { onPaintReady, paintPreview, paintStyle } from '../../../core/renderer/paint';
 import { PATTERN_PRESETS, presetPattern } from '../../../core/paint/patterns';
-import { h, svgIcon } from '../../dom';
-import { openCustomPattern } from '../custompattern';
+import { h, svgIcon, toast } from '../../dom';
+import { contextMenu } from '../../ctxmenu';
+import { askText } from '../../dialogs';
+import { deletePattern, docPatternPaint, docPatterns, renamePattern, updatePatternFromSelection } from '../../docpatterns';
 import { ICONS, type IconName } from '../../icons';
 import { ColorInput } from '../colorinput';
 import { NumberBox } from '../numbox';
@@ -31,20 +34,13 @@ export class PatternBody {
     this.host = host;
     this.prev = h('canvas', { class: 'cp-prev', width: 440, height: 240 });
     this.name = h('span', { class: 'cp-name' });
-    // Custom Pattern: a window that builds the tile from objects dragged in or picked from the canvas or a library
-    // (copies). The selection itself is never used, so the object being painted can't become its own pattern.
-    const pick = h('button', { class: 'btn small cp-custom', title: 'Make a pattern from objects: drag them in, or pick them from the canvas or a library' }, svgIcon(ICONS.pattern, 13), 'Custom Pattern…');
-    pick.onclick = () => {
-      const ed = host.ed; if (!ed) return;
-      openCustomPattern({ ed, base: () => this.p() ?? undefined, apply: (p) => { host.set(p, true); if (this.alive) this.sync(); } });
-    };
-    pick.hidden = !host.ed;
     this.presetBtns = PATTERN_PRESETS.map((pr) => {
       const b = h('button', { class: 'cp-preset', title: pr.name });
       b.style.background = paintPreview(presetPattern(pr.id, '#d9d9d9', '#3a3a3a'));
       b.onclick = () => { const p = this.p(); this.set(presetPattern(pr.id, p?.preset?.fg ?? '#d9d9d9', p?.preset?.bg ?? 'none', p ?? undefined), true); };
       return b;
     });
+    this.docBox = h('div', { class: 'cp-presets cp-docpats', title: 'This document’s patterns (Object › Pattern › Objects to Pattern)' });
     this.presetBox = h('div', { class: 'cp-presets' }, ...this.presetBtns);
     // The preset's two colors; the background may be none (see-through).
     const recolor = (k: 'fg' | 'bg'): PaintHost => ({
@@ -74,8 +70,8 @@ export class PatternBody {
     this.el = h('div', { class: 'cp' },
       this.prev,
       h('div', { class: 'cp-src' }, svgIcon(ICONS.pattern, 13), this.name),
-      h('div', { class: 'row' }, pick),
       this.presetBox,
+      this.docBox,
       this.colors,
       row('Tile type', h('div', { class: 'cp-tiles' }, ...this.tiles)),
       h('div', { class: 'row' }, this.editBtn),
@@ -84,13 +80,50 @@ export class PatternBody {
       row('Spacing', this.nums[1].el, this.nums[2].el),
       row('Alignment', h('div', { class: 'cp-align' }, ...this.dots)));
     this.offReady = onPaintReady(() => this.drawPreview());
+    // Opened again while the canvas still edits this pattern: the button ends it.
+    const ed = host.ed;
+    if (ed?.patternEdit && ed.tool?.id === 'pattern' && ed.patternEdit.id === host.targetId?.()) {
+      this.editing = ed.patternEdit;
+      const off = ed.store.on('tool', () => { if (ed.tool?.id !== 'pattern') { off(); this.editing = null; if (this.alive) this.syncEditBtn(); } });
+      this.syncEditBtn();
+    }
     this.sync();
   }
   private alive = true;
+  private docBox: HTMLElement;
+  private docKey = '';
+  /** The document's patterns as buttons, each with its ⋯ menu. */
+  private syncDoc(p: PatternPaint) {
+    const ed = this.host.ed, list = ed ? docPatterns(ed.store) : [];
+    const key = list.map((e) => `${e.id}:${e.name}:${e.svg.length}:${e.w}`).join('|') + `#${p.ref ?? ''}`;
+    this.docBox.hidden = !list.length;
+    if (key === this.docKey) return;
+    this.docKey = key;
+    this.docBox.replaceChildren(...list.map((e) => {
+      const b = h('button', { class: `cp-preset cp-docpat${p.ref === e.id ? ' on' : ''}`, title: e.name });
+      b.style.background = paintPreview(docPatternPaint(e));
+      b.onclick = () => { const cur = this.p(); this.set(docPatternPaint(e, cur ?? undefined), true); };
+      const more = h('span', { class: 'cp-more', title: 'More', role: 'button' }, svgIcon(ICONS.more, 12));
+      more.onclick = (ev) => {
+        ev.stopPropagation();
+        const r = more.getBoundingClientRect();
+        contextMenu(r.left, r.bottom + 2, [
+          { head: e.name },
+          { label: 'Update from Selection', icon: 'pattern', disabled: !ed?.store.selection.length, run: () => { if (ed && !updatePatternFromSelection(ed, e.id)) toast('Select the objects to make the pattern from (not something painted with it)'); this.sync(); } },
+          { label: 'Rename…', icon: 'edit', run: () => askText('Rename pattern', 'Name', e.name, (v) => { if (ed && v) { renamePattern(ed.store, e.id, v); this.sync(); } }) },
+          null,
+          { label: 'Delete', icon: 'trash', run: () => { if (ed) { deletePattern(ed.store, e.id); toast(`“${e.name}” is off the list (what’s painted with it keeps its copy)`); this.sync(); } } },
+        ]);
+      };
+      b.append(more);
+      return b;
+    }));
+  }
   private turn: NumberBox;
   private editBtn: HTMLButtonElement;
   private editing: import('../../../core/tools/pattern-tool').PatternEditTarget | null = null;
-  destroy() { this.alive = false; this.offReady(); this.fg.destroy(); this.bg.destroy(); this.stopCanvas(); }
+  // Closing the pop-up leaves the on-canvas editing on (Esc, Enter or another tool ends it).
+  destroy() { this.alive = false; this.offReady(); this.fg.destroy(); this.bg.destroy(); }
 
   /** Lend the canvas the pattern handles for this paint (the tool in use comes back afterwards). */
   private toggleCanvas() {
@@ -98,11 +131,12 @@ export class PatternBody {
     if (this.editing && ed.tool?.id === 'pattern') { this.stopCanvas(); return; }
     const id = this.host.targetId?.() ?? ed.store.selection.find((x) => { const t = ed.store.get(x)?.type; return t && t !== 'layer' && t !== 'group'; });
     if (!id || !this.p()) return;
-    this.editing = { id, get: () => this.host.get(), set: (p, f) => this.set(p, f), label: this.host.label };
+    const host = this.host;
+    this.editing = { id, get: () => host.get(), set: (p, f) => { host.set(p, f); if (this.alive) this.sync(); }, label: host.label };
     ed.patternEdit = this.editing;
     if (ed.tool?.id !== 'pattern') ed.setTool('pattern'); else ed.requestRender();
     this.syncEditBtn();
-    const off = ed.store.on('tool', () => { if (ed.tool?.id !== 'pattern') { off(); if (ed.patternEdit === this.editing) ed.patternEdit = null; this.editing = null; this.syncEditBtn(); } });
+    const off = ed.store.on('tool', () => { if (ed.tool?.id !== 'pattern') { off(); if (ed.patternEdit === this.editing) ed.patternEdit = null; this.editing = null; if (this.alive) this.syncEditBtn(); } });
   }
   private stopCanvas() {
     const ed = this.host.ed;
@@ -139,6 +173,7 @@ export class PatternBody {
     if (!p) return;
     this.name.textContent = p.name;
     this.presetBtns.forEach((b, i) => b.classList.toggle('on', p.preset?.id === PATTERN_PRESETS[i].id));
+    this.syncDoc(p);
     this.colors.hidden = !p.preset;
     if (p.preset) { this.fg.sync(); this.bg.sync(); }
     this.tiles.forEach((b, i) => b.classList.toggle('on', p.tile === TILES[i][0]));

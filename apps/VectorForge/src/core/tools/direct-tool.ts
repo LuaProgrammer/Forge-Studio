@@ -7,7 +7,7 @@ import { COLORS, doubleArrow, drawNode, resizeCursor, rotateCursor, rotateHandle
 import { dragArcKnot, drawArcKnots, hitArcKnot, knotEllipses, pressArcKnot, releaseArcKnot, type ArcDrag } from './arc-knots';
 import { rectFrom } from './select-tool';
 import { addWidthPoint, dragWidthPoint, drawWidthHandles, hitWidthHandle, removeWidthPoint, strokeEdgeAt, widthProfile } from './width-edit';
-import { cornerDragTo, cornerPress, cornerRelease, cornerSel, cornerTargets, cornerWidgets, drawCornerArc, drawWidgets, hitWidget, cycleCornerStyle, wkey, type CornerDrag, type Widget } from './corner-widgets';
+import { cornerDoubleClick, cornerDragTo, cornerPress, cornerRelease, cornerSel, cornerTargets, cornerWidgets, drawCornerArc, drawWidgets, hitWidget, cycleCornerStyle, wkey, type CornerDrag, type Widget } from './corner-widgets';
 
 type Key = string; // `${nodeId}|${sub}|${index}`
 export const akey = (id: string, s: number, i: number) => `${id}|${s}|${i}`;
@@ -227,7 +227,7 @@ export class DirectTool implements Tool {
       // Without selected nodes or corners a widget works on its own corner; with nodes selected, on all of theirs.
       const scope = this.sel.size ? all : [cw];
       if (e.ctrl) { cycleCornerStyle(ed, cornerTargets(scope, cw, false)); return; }
-      if (e.clicks >= 2) { ed.hooks.cornerOptions?.(cornerTargets(scope, cw, false)); return; }
+      if (e.clicks >= 2) { const onNodes = all.filter((w) => this.sel.has(akey(w.node, Math.max(0, w.sub), w.i))); ed.hooks.cornerOptions?.(cornerDoubleClick(cw, all, onNodes.length > 1 && onNodes.includes(cw) ? onNodes : cornerTargets(scope, cw, false))); ed.requestRender(); return; }
       const cd = cornerPress(cw, cornerSel.size || e.shift ? all : scope, e.shift);
       if (cd) this.drag = { kind: 'corner', ...cd };
       ed.requestRender();
