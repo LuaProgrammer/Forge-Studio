@@ -1,7 +1,7 @@
 {
   "name": "vectorforge",
   "private": true,
-  "version": "0.7.12",
+  "version": "0.7.13",
   "description": "Offline-first PWA vector & game-UI design tool for Roblox UI, HUD icons and radial menus.",
   "type": "module",
   "scripts": {

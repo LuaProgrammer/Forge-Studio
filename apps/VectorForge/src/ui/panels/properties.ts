@@ -367,8 +367,16 @@ export class PropertiesPanel extends Panel {
    */
   private weightPoints(): HTMLElement | null {
     const ed = this.ed, st = activeStyle(ed);
-    if (st.stroke.type === 'none' || !(st.strokeWidth > 0)) return null;
+    // Changed elsewhere (the canvas, undo): the values follow live; points added or removed, or the stroke switched
+    // on or off, build the list again.
+    const shape = () => { const x = activeStyle(ed); return x.stroke.type === 'none' || !(x.strokeWidth > 0) ? 'off' : String(x.widthProfile?.length ?? 0); };
+    const built = shape();
+    this.bindings.push({ el: document.createElement('input'), get: () => '', sync: () => { if (shape() !== built) this.schedule(); } });
+    if (built === 'off') return null;
     const sw = st.strokeWidth, prof = [...(st.widthProfile ?? [])].sort((a, b) => a.t - b.t);
+    /** The points as they are now (sorted), for the rows' values. */
+    const live = () => [...(activeStyle(ed).widthProfile ?? [])].sort((a, b) => a.t - b.t);
+    const liveW = () => activeStyle(ed).strokeWidth;
     const put = (p: WidthPoint[] | undefined, label: string | false) => {
       const plain = !p?.length || p.every((q) => Math.abs(q.w - 1) < 1e-6);
       this.editStyles(() => ({ widthProfile: plain ? undefined : [...p!].sort((a, b) => a.t - b.t) }), label);
@@ -376,6 +384,7 @@ export class PropertiesPanel extends Panel {
     };
     const add = h('button', { class: 'icon-btn small', title: 'Add a weight point (in the longest stretch without one)' }, svgIcon(ICONS.plus, 12));
     add.onclick = () => {
+      const prof = live();
       if (!prof.length) { put([{ t: 0, w: 1 }, { t: 0.5, w: 1.5 }, { t: 1, w: 1 }], 'Add weight point'); this.wpOpen = true; return; }
       const ts = [0, ...prof.map((q) => q.t), 1];
       let best = 0;
@@ -395,12 +404,12 @@ export class PropertiesPanel extends Panel {
     const label = h('span', { class: 'pl-lab wp-title', title: 'The stroke’s width along the path: drag a stroke’s edge with the Node tool or use the Width tool (Shift+W)' }, 'Weight points', prof.length ? h('small', { class: 'wp-count' }, String(prof.length)) : null);
     label.onclick = toggle;
     const head = h('div', { class: 'row wp-head' }, tw, label, h('span', { class: 'spacer' }), preset, add, clear);
-    const rows = !this.wpOpen ? [] : prof.length ? prof.map((q, i) => {
-      const set = (patch: Partial<WidthPoint>, f: boolean) => put(prof.map((x, k) => (k === i ? { ...x, ...patch } : x)), f ? 'Weight point' : false);
-      const at = this.num('', () => Math.round(q.t * 1000) / 10, (v, f) => set({ t: Math.max(0, Math.min(100, v)) / 100 }, f), { min: 0, max: 100, step: 1, suffix: '%', title: 'Where along the path (0% the start, 100% the end)', width: 70, prop: null });
-      const wd = this.num('', () => Math.round(q.w * sw * 100) / 100, (v, f) => set({ w: Math.max(0, v) / sw }, f), { icon: 'stroke', min: 0, step: 0.5, suffix: 'px', title: `Width here (the stroke is ${Math.round(sw * 100) / 100} px; right-click: back to it)`, width: 96, prop: null, reset: sw });
+    const rows = !this.wpOpen ? [] : prof.length ? prof.map((_q, i) => {
+      const set = (patch: Partial<WidthPoint>, f: boolean) => put(live().map((x, k) => (k === i ? { ...x, ...patch } : x)), f ? 'Weight point' : false);
+      const at = this.num('', () => Math.round((live()[i]?.t ?? 0) * 1000) / 10, (v, f) => set({ t: Math.max(0, Math.min(100, v)) / 100 }, f), { min: 0, max: 100, step: 1, suffix: '%', title: 'Where along the path (0% the start, 100% the end)', width: 70, prop: null });
+      const wd = this.num('', () => Math.round((live()[i]?.w ?? 1) * liveW() * 100) / 100, (v, f) => set({ w: Math.max(0, v) / liveW() }, f), { icon: 'stroke', min: 0, step: 0.5, suffix: 'px', title: `Width here (the stroke is ${Math.round(sw * 100) / 100} px; right-click: back to it)`, width: 96, prop: null, reset: sw });
       const rm = h('button', { class: 'icon-btn small', title: 'Remove this weight point' }, svgIcon(ICONS.minus, 12));
-      rm.onclick = () => put(prof.filter((_, k) => k !== i), 'Remove weight point');
+      rm.onclick = () => put(live().filter((_, k) => k !== i), 'Remove weight point');
       return h('div', { class: 'row wp-row' }, h('span', { class: 'wp-n' }, String(i + 1)), at, wd, h('span', { class: 'spacer' }), rm);
     }) : [h('div', { class: 'hint wp-empty' }, 'No weight points: + adds one, or drag a wide stroke’s edge with the Node tool.')];
     return h('div', { class: 'wp' }, head, ...rows);

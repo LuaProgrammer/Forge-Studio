@@ -48,6 +48,13 @@ await W(() => { const row = document.querySelectorAll('.wp-row')[1], ins = row.q
 await page.keyboard.type('25'); await page.keyboard.press('Enter'); await wait(250);
 p = await path();
 check('Position typed in %', Math.abs(p.style.widthProfile[1].t - 0.25) < 1e-6, JSON.stringify(p.style.widthProfile));
+// Changed on the canvas (the Width tool, the Node tool, undo): the open list follows without collapsing it.
+await W(() => { const a = window.vectorforge, s = a.store, id = s.selection[0], st = s.get(id).style; s.update(id, { style: { ...st, widthProfile: st.widthProfile.map((q, k) => (k === 1 ? { ...q, w: 3 } : q)) } }); s.commit('canvas'); }); await wait(300);
+check('A width changed on the canvas shows in the open list', (await W(() => document.querySelectorAll('.wp-row')[1].querySelectorAll('input')[1].value)).startsWith('90'), await W(() => document.querySelectorAll('.wp-row')[1].querySelectorAll('input')[1].value));
+await W(() => { const a = window.vectorforge, s = a.store, id = s.selection[0], st = s.get(id).style; s.update(id, { style: { ...st, widthProfile: [...st.widthProfile, { t: 0.8, w: 2 }] } }); s.commit('canvas add'); }); await wait(300);
+check('A point added on the canvas adds a row', (await W(() => document.querySelectorAll('.wp-row').length)) === 4);
+await W(() => window.vectorforge.store.undo()); await wait(300);
+check('Undo takes the row away again', (await W(() => document.querySelectorAll('.wp-row').length)) === 3);
 await W(() => document.querySelectorAll('.wp-row')[0].querySelector('.icon-btn').click()); await wait(250);
 p = await path();
 check('The row’s − removes that point', p.style.widthProfile?.length === 2);
