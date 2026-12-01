@@ -1,5 +1,5 @@
 import { nextLayerColor } from './model/layers';
-import { apply, applyVec, identity, invert, matrixToTransform, movePivot, multiply, transformToMatrix, translate, type Mat, type Rect } from './math/matrix';
+import { apply, applyVec, identity, invert, matrixToTransform, movePivot, multiply, normAngle, transformToMatrix, translate, type Mat, type Rect } from './math/matrix';
 import { Store } from './model/store';
 import { createNode, uid } from './model/factory';
 import { isContainer, type BooleanOp, type ContainerNode, type PathData, type PathNode, type Style, type SubPath, type VNode } from './model/types';
@@ -407,15 +407,29 @@ export function distribute(store: Store, axis: 'x' | 'y') {
  * Flip the selection (H / V). One object flips in place; several flip together as one, across the middle of the
  * whole selection, so they swap sides as well as mirroring (Inkscape).
  */
+/**
+ * Flip horizontally / vertically across the page's axes (Inkscape), whatever each object's own rotation: a turned
+ * object mirrors left-right on H, not along its own turned axis. Each object stays put (one object) or moves to its
+ * mirrored place in the selection's box (several). In the object's own terms a page mirror is its scale on that axis
+ * negated and its rotation reversed, so a plain object keeps rotation 0 (no 180° turn with the other axis flipped).
+ */
 export function flip(store: Store, axis: 'x' | 'y') {
-  const ids = topLevelSelection(store), b = ids.length > 1 ? selectionBounds(store, ids) : null;
-  if (b) {
-    const c = { x: b.x + b.w / 2, y: b.y + b.h / 2 };
-    const M = multiply(translate(c.x, c.y), multiply(axis === 'x' ? [-1, 0, 0, 1, 0, 0] : [1, 0, 0, -1, 0, 0], translate(-c.x, -c.y)));
-    for (const id of ids) store.setWorldMatrix(id, multiply(M, store.worldMatrix(id)));
-  } else for (const id of ids) {
-    const n = store.get(id)!;
-    store.update(id, { transform: axis === 'x' ? { scaleX: -n.transform.scaleX } : { scaleY: -n.transform.scaleY } }, true);
+  const ids = topLevelSelection(store), all = selectionBounds(store, ids);
+  if (!all) return;
+  const c = { x: all.x + all.w / 2, y: all.y + all.h / 2 };
+  const F: Mat = axis === 'x' ? [-1, 0, 0, 1, 2 * c.x, 0] : [1, 0, 0, -1, 0, 2 * c.y];
+  for (const id of ids) {
+    const n = store.get(id)!, P = store.parentWorld(id), b = worldBounds(store, id);
+    if (Math.abs(P[1]) > 1e-9 || Math.abs(P[2]) > 1e-9 || !b) {
+      // Inside a turned group: mirror the world matrix itself.
+      store.setWorldMatrix(id, multiply(F, store.worldMatrix(id)));
+      continue;
+    }
+    const before = apply(F, { x: b.x + b.w / 2, y: b.y + b.h / 2 });
+    const t = n.transform;
+    store.update(id, { transform: { rotation: normAngle(-t.rotation), ...(axis === 'x' ? { scaleX: -t.scaleX } : { scaleY: -t.scaleY }) } }, true);
+    const a = worldBounds(store, id);
+    if (a) translateWorld(store, id, before.x - (a.x + a.w / 2), before.y - (a.y + a.h / 2));
   }
   store.emit('change');
   store.commit(axis === 'x' ? 'Flip horizontal' : 'Flip vertical');

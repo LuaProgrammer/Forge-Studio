@@ -1,6 +1,6 @@
 {
   "applicationId": "app.vectorforge.desktop",
-  "version": "0.7.11",
+  "version": "0.7.12",
   "defaultMode": "window",
   "port": 37421,
   "documentRoot": "/dist/",
