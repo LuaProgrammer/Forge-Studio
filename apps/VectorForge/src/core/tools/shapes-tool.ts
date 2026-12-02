@@ -88,6 +88,7 @@ export class ShapesTool implements Tool {
     } else {
       s.update(this.nodeId, { ...shapeNode(kind, W, H, ed.options.shapeParams[kind] ?? {}), transform: { x: o.x, y: o.y, pivotX: W / 2, pivotY: H / 2 } } as Partial<VNode>);
     }
+    ed.fitFresh(this.nodeId!);
   }
 
   up(e: PointerInfo) {

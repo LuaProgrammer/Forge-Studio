@@ -7,6 +7,7 @@ import { addMeasure, angleOf, beginMeasureDrag, constrainAngle, drawDimension, e
 import { Snapper } from '../snapping/snapper';
 import { rectFrom } from './select-tool';
 import { localBounds, worldBounds } from '../geometry/compute';
+import { DEFAULT_FIT_BOX } from '../paint/refit';
 import { isPointKind } from '../paint/gradx';
 import { colorAtPoint } from '../paint/gradconvert';
 import type { MeshTool } from './mesh-tool';
@@ -784,6 +785,9 @@ export class EyedropperTool implements Tool {
       s.commit('Eyedropper look');
     } else {
       ed.currentStyle = { ...ed.currentStyle, ...look() };
+      // Its gradients are laid in the picked object's own box.
+      const box = localBounds(s, leaf) ?? DEFAULT_FIT_BOX;
+      ed.currentBoxes = { fill: box, stroke: box };
       ed.hooks.toolOptionsChanged?.();
       ed.status('Picked the look for new objects');
     }

@@ -5,7 +5,8 @@ import { Store } from './model/store';
 import { Viewport } from './viewport';
 import { Renderer } from './renderer/renderer';
 import { Snapper, type SnapDistance, type SnapLine } from './snapping/snapper';
-import { worldBounds, selectionBounds, leafWorldBounds, paintOverflow } from './geometry/compute';
+import { worldBounds, selectionBounds, leafWorldBounds, paintOverflow, localBounds } from './geometry/compute';
+import { DEFAULT_FIT_BOX, hasGradient, refitStyle, type FitBoxes } from './paint/refit';
 import { visualSelectionBounds, visualWorldBounds } from './geometry/visualbounds';
 import type { Style, VNode } from './model/types';
 import { defaultStyle, none, solid } from './model/factory';
@@ -118,6 +119,8 @@ export interface Tool {
   overlay?(ctx: CanvasRenderingContext2D): void;
   /** True while a gesture is in progress (blocks undo, etc.). */
   busy?(): boolean;
+  /** The object a multi-step drawing tool (the Pen) is still adding to: its gradients keep following it. */
+  building?(): string | null;
   /** The tool handles Undo / Redo itself right now (true = handled), e.g. the Pen stepping back one node. */
   undo?(): boolean;
   redo?(): boolean;
@@ -158,6 +161,8 @@ export class Editor {
   lastTransform: Mat | null = null;
   /** Style for newly drawn objects (the Fill/Stroke widget when nothing is selected). */
   currentStyle: Style = defaultStyle({ fill: solid('#ffffff'), stroke: solid('#000000'), strokeWidth: 1 });
+  /** The boxes the gradients of `currentStyle` are laid in (a gradient picked with nothing selected: the usual 100 × 100). */
+  currentBoxes: FitBoxes = { fill: DEFAULT_FIT_BOX, stroke: DEFAULT_FIT_BOX };
   /** Which of Fill/Stroke the swatches and color panels edit (Illustrator's front swatch). */
   paintTarget: 'fill' | 'stroke' = 'fill';
   /**
@@ -207,6 +212,16 @@ export class Editor {
     this.snapper = new Snapper(store);
     this.hitCtx = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(1, 1).getContext('2d')! : document.createElement('canvas').getContext('2d')!;
     store.on('change', () => this.requestRender());
+    // A new object's gradients are laid across its bounds when it is done (and as it is drawn, see fitFresh).
+    store.beforeCommit.push(() => {
+      const keep = this.tool?.building?.() ?? null;
+      for (const n of Object.values(store.doc.nodes)) {
+        if (!n.style?.fitBox) continue;
+        this.fitFresh(n.id);
+        // Done: the gradients are the object's own from now on (a Pen path keeps following until it is finished).
+        if (n.id !== keep && store.get(n.id)?.style.fitBox) store.update(n.id, { style: { fitBox: undefined } }, true);
+      }
+    });
     let selKey = '';
     store.on('selection', () => {
       this.selectionPivot = null; this.requestRender();
@@ -221,9 +236,25 @@ export class Editor {
   /** A copy of the current style for a new object (closed shapes get a fill, open paths a stroke). */
   newStyle(open = false): Style {
     const st: Style = JSON.parse(JSON.stringify(this.currentStyle));
+    // Gradients follow the new object: fitted to its bounds as it is drawn and when it is done (installFreshFit).
+    if (hasGradient(st)) st.fitBox = { fill: { ...(this.currentBoxes.fill ?? DEFAULT_FIT_BOX) }, stroke: { ...(this.currentBoxes.stroke ?? DEFAULT_FIT_BOX) } };
     if (open && st.stroke.type === 'none') { st.stroke = st.fill.type !== 'none' ? st.fill : solid('#000000'); st.strokeWidth = Math.max(1, st.strokeWidth); st.fill = none(); }
     if (open) st.fill = none();
     return st;
+  }
+
+  /**
+   * A new object made with a gradient (see `Style.fitBox`): lay it across the object's bounds as they are now.
+   * Safe to call as the object is drawn (each call starts from where the last one left it). Returns whether it moved.
+   */
+  fitFresh(id: string): boolean {
+    const s = this.store, n = s.get(id);
+    if (!n?.style.fitBox) return false;
+    const b = localBounds(s, id);
+    if (!b || !(b.w > 0 || b.h > 0)) return false;
+    const st = refitStyle(n.style, n.style.fitBox, b);
+    s.update(id, { style: { ...st, fitBox: { fill: b, stroke: b } } }, true);
+    return true;
   }
 
   setTool(id: ToolId) {

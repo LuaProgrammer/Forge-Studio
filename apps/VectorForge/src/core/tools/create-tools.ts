@@ -30,6 +30,7 @@ export class PenTool implements Tool {
 
   constructor(private ed: Editor) {}
   busy() { return this.dragging; }
+  building() { return this.pathId; }
 
   /** Every node is its own undo step (Illustrator): Undo while drawing takes the last node away and drawing goes on;
    *  Redo puts it back. Undoing the first node removes the path. */
@@ -262,6 +263,7 @@ export class ShapeTool implements Tool {
     } else {
       s.update(this.nodeId, { w: W, h: H, transform: { x: o.x, y: o.y, pivotX: W / 2, pivotY: H / 2 } } as Partial<VNode>);
     }
+    ed.fitFresh(this.nodeId);
   }
 
   up(e: PointerInfo) {

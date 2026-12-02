@@ -23,7 +23,8 @@ import type { Editor, PointerInfo, Tool } from '../editor';
 import { createNode, uid } from '../model/factory';
 import type { ImageNode, Paint, Style, TextNode, VNode } from '../model/types';
 import { engine, type RingSet } from '../geometry/boolean';
-import { nodeGeometry, regionOf } from '../geometry/compute';
+import { localBounds, nodeGeometry, regionOf } from '../geometry/compute';
+import { DEFAULT_FIT_BOX } from '../paint/refit';
 import { flattenPath, polygonArea, transformPath } from '../geometry/path';
 import { worldCurves } from '../geometry/curve-keep';
 import { strokeOutline } from '../geometry/stroke';
@@ -571,8 +572,12 @@ export class ShapeBuilderTool implements Tool {
       const d = pathOf(rings);
       if (!d.length) continue;
       const style: Style = src && src.kind !== 'image' ? clone(src.style) : clone(ed.currentStyle);
+      // Gradients are laid in the box they came from (the source shape's, or the current style's); the new piece
+      // fits them to its own bounds when it is done (Editor.fitFresh), so none stays at the old size.
+      const srcBox = src && src.kind !== 'image' ? localBounds(s, src.id) ?? DEFAULT_FIT_BOX : null;
+      style.fitBox = srcBox ? { fill: srcBox, stroke: srcBox } : { ...(ed.currentBoxes ?? {}) };
       // Included pieces come out in the current fill; untouched ones (when kept) keep their own.
-      if (pc.merged) style.fill = clone(ed.currentStyle.fill);
+      if (pc.merged) { style.fill = clone(ed.currentStyle.fill); style.fitBox = { ...style.fitBox, fill: ed.currentBoxes?.fill ?? DEFAULT_FIT_BOX }; }
       style.fillRule = 'evenodd';
       const node = createNode({ type: 'path', name: 'Shape', d, style });
       s.insert(node, parent, index++);

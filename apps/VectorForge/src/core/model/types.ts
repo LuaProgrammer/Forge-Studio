@@ -155,6 +155,11 @@ export interface Style {
   widthProfile?: WidthPoint[];
   /** Effect › Pixelate › Color Halftone (a raster effect drawn over the object's own pixels). */
   halftone?: import('../paint/halftone').Halftone & { on: boolean };
+  /**
+   * Only on a style handed to a new object (the Rectangle tool, Shape Builder…): the boxes its gradients were laid
+   * in. When the object is done (or as it is drawn) its gradients are fitted to its own bounds and this is removed.
+   */
+  fitBox?: import('../paint/refit').FitBoxes;
 }
 
 /** Does the style paint any fill (its main one or a visible extra one)? */

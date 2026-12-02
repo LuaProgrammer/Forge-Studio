@@ -1,6 +1,7 @@
 import type { Editor } from '../core/editor';
 import type { Paint, Style } from '../core/model/types';
 import { topLevelSelection } from '../core/commands';
+import { DEFAULT_FIT_BOX } from '../core/paint/refit';
 import { paintPreview } from '../core/renderer/paint';
 import { h, svgIcon } from './dom';
 import { ICONS, type IconName } from './icons';
@@ -142,6 +143,8 @@ export function setStyle(ed: Editor, patch: Partial<Style>, commit: string | fal
     if (commit) ed.store.commit(commit);
   } else {
     ed.currentStyle = { ...ed.currentStyle, ...patch };
+    // A gradient set for new objects is laid in the pop-up's usual box (nothing is selected to take its size from).
+    ed.currentBoxes = { ...ed.currentBoxes, ...('fill' in patch || 'fills' in patch ? { fill: DEFAULT_FIT_BOX } : {}), ...('stroke' in patch || 'strokes' in patch ? { stroke: DEFAULT_FIT_BOX } : {}) };
     ed.store.emit('change');
     ed.hooks.toolOptionsChanged?.();
   }

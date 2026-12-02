@@ -10,6 +10,7 @@ import { bakeSelection, createBoolean, releaseClip } from '../../core/commands';
 import { TEXT_DEFAULTS } from '../../core/model/factory';
 import { cornerName, keepCornerInDoc, rectCorner } from '../../core/geometry/corners';
 import { textLayout } from '../../core/geometry/compute';
+import { DEFAULT_FIT_BOX } from '../../core/paint/refit';
 import { defaultPaintFx, PAINT_FX, paintFxName, type PaintFx } from '../../core/paint/paintfx';
 import { WARP_STYLES, type WarpStyle } from '../../core/paint/fxshapes';
 import { slotName } from '../../core/paint/paintslot';
@@ -583,7 +584,7 @@ export class PropertiesPanel extends Panel {
   }
   private editStyles(patch: (st: Style) => Partial<Style>, label: string | false) {
     const ed = this.ed, ids = styleTargets(ed);
-    if (!ids.length) { ed.currentStyle = { ...ed.currentStyle, ...patch(ed.currentStyle) }; ed.store.emit('change'); ed.hooks.toolOptionsChanged?.(); return; }
+    if (!ids.length) { const p = patch(ed.currentStyle); ed.currentStyle = { ...ed.currentStyle, ...p }; ed.currentBoxes = { ...ed.currentBoxes, ...('fill' in p || 'fills' in p ? { fill: DEFAULT_FIT_BOX } : {}), ...('stroke' in p || 'strokes' in p ? { stroke: DEFAULT_FIT_BOX } : {}) }; ed.store.emit('change'); ed.hooks.toolOptionsChanged?.(); return; }
     for (const id of ids) ed.store.update(id, { style: patch(ed.store.get(id)!.style) } as Partial<VNode>, true);
     ed.store.emit('change');
     if (label) ed.store.commit(label);
