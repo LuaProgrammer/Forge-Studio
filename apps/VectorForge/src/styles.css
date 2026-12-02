@@ -2088,3 +2088,20 @@ body.theme-light .ce-bi { color: #a16207; } body.theme-light .ce-br { color: #37
 .shp-pick { display: inline-flex; align-items: center; gap: 6px; padding-left: 4px; }
 .shp-pic { display: inline-flex; width: 18px; height: 18px; color: var(--text-hi); }
 .shp-pic svg { width: 100%; height: 100%; }
+
+/* 3D and Materials panel: the 3D type row and the Object / Materials / Lighting tabs (Illustrator's layout). */
+.s3-head { padding: 8px 10px 0; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; }
+.s3-title { color: var(--muted); font-size: 11px; }
+.s3-types { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.s3-type { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 6px 2px 4px; border-radius: var(--r); color: var(--muted); font-size: 10.5px; }
+.s3-type:hover { background: var(--field); color: var(--text-hi); }
+.s3-type.on { background: var(--field); color: var(--text-hi); box-shadow: inset 0 0 0 1px var(--accent); }
+.s3-type.idle { opacity: .55; }
+.s3-tabs { display: flex; gap: 14px; }
+.s3-tab { padding: 4px 0 6px; color: var(--muted); border-bottom: 2px solid transparent; font-size: 11.5px; }
+.s3-tab:hover { color: var(--text-hi); }
+.s3-tab.on { color: var(--text-hi); border-bottom-color: var(--text-hi); }
+.s3-lights { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.s3-light { width: 26px; height: 26px; display: grid; place-items: center; border-radius: var(--r); background: var(--field); }
+.s3-light.on { box-shadow: inset 0 0 0 1px var(--accent); }
+.s3-lcolor { flex: 1; }

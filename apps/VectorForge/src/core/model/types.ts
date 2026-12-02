@@ -203,7 +203,7 @@ interface Base {
   /** Path Effects, applied in order to the node's outline (paths and shapes). */
   effects?: import('../geometry/effects').PathEffect[];
   /** Made by a blend's steps (rebuilt from its ends), or a Symmetry copy of another object. */
-  generated?: 'blend' | 'radial';
+  generated?: 'blend' | 'radial' | 'solid3d';
 }
 
 export interface LayerNode extends Base { type: 'layer'; children: string[]; expanded?: boolean }
@@ -216,6 +216,8 @@ export interface GroupNode extends Base {
   radialMenu?: import('../radialmenu').RadialMenuSpec;
   /** Auto layout (Figma's): the children stacked in a row or column with a gap and padding, kept that way. */
   layout?: AutoLayout;
+  /** A live 3D solid (Effect › 3D and Materials): its children are the shaded faces, rebuilt from this recipe. */
+  solid3d?: import('../solid3d').Solid3DState;
 }
 /** Auto layout of a group: direction, gap between children, padding inside the frame, cross-axis alignment. */
 export interface AutoLayout { dir: 'row' | 'column'; gap: number; pad: [number, number, number, number]; align: 'start' | 'center' | 'end'; wrap?: number }

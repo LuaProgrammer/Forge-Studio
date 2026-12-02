@@ -35,6 +35,9 @@ import { SymbolsPanel } from './panels/symbols';
 import { TextPathPanel } from './panels/textpath';
 import { putOnPath, removeFromPath, textAndPath, textsOnPath } from '../core/textonpath';
 import { EffectsPanel } from './panels/effects';
+import { Solid3DPanel } from './panels/solid3d';
+import { makeSolid3D, releaseSolid3D, removeSolid3D, selectedSolids, updateSolid3D } from '../core/solid3d';
+import type { Solid3DKind } from '../core/geometry/solid3d';
 import { objectsToSymbol } from '../core/symbols';
 import { arrangeDialog } from './arrangedialog';
 import { snapshotsPanel, takeSnapshot } from './snapshots';
@@ -179,6 +182,28 @@ export class App {
   /** The extension API (`vf`), for the console and tests. */
   get ext() { return extApi(this.editor, this.keys); }
   /** Open a panel by id; sections of the combined panels (color, stroke, align…) open their panel there. */
+  /**
+   * Effect › 3D and Materials › Extrude & Bevel / Revolve / Inflate / Rotate: the selected shapes become live 3D
+   * objects of that type (an object already 3D changes type), and the 3D and Materials panel opens for its settings.
+   */
+  private apply3D(kind: Solid3DKind) {
+    const s = this.store, made: string[] = [];
+    const solids = selectedSolids(s);
+    if (solids.length) {
+      for (const id of solids) { const err = updateSolid3D(s, id, (p) => { p.kind = kind; }); if (err) { toast(err); return; } made.push(id); }
+    } else {
+      for (const id of cmd.topLevelSelection(s)) {
+        const r = makeSolid3D(s, id, kind);
+        if ('error' in r) { toast(r.error); continue; }
+        made.push(r.id);
+      }
+    }
+    if (!made.length) { toast('Select a shape or text to give it a 3D effect'); return; }
+    s.setSelection(made);
+    s.commit(`3D ${kind === 'plane' ? 'rotate' : kind}`);
+    this.openPanel('solid3d');
+  }
+
   openPanel(id: string) {
     for (const [pid, c] of [['fillstroke', this.fillStroke], ['transformalign', this.xfAlign]] as const) if (c.has(id)) { this.host.open(pid); c.focus(id); return; }
     this.host.open(id);
@@ -255,6 +280,7 @@ export class App {
       pathfinder: { title: 'Pathfinder', icon: 'pathfinder', el: new PathfinderPanel(ed).el },
       symbols: { title: 'Symbols', icon: 'symbols', el: symbols.el },
       effects: { title: 'Path Effects', icon: 'pathEffects', el: new EffectsPanel(ed).el },
+      solid3d: { title: '3D and Materials', icon: 'solid3d', el: new Solid3DPanel(ed).el },
       library: { title: 'Libraries', icon: 'library', el: this.library.el },
       textpath: { title: 'Text on Path', icon: 'textPath', el: new TextPathPanel(ed).el },
       halftone: { title: 'Halftone', icon: 'halftone', el: new HalftonePanel(ed).el },
@@ -460,6 +486,13 @@ export class App {
       A('ext.radial', 'Radial Menu…', 'Extensions', () => radialDialog(ed)),
       // Effect › Pixelate › Color Halftone: its own panel, with live preview.
       A('effect.colorHalftone', 'Color Halftone…', 'Extensions', () => this.openPanel('halftone')),
+      A('effect.extrude', 'Extrude & Bevel…', 'Effect', () => this.apply3D('extrude'), sel),
+      A('effect.revolve', 'Revolve…', 'Effect', () => this.apply3D('revolve'), sel),
+      A('effect.inflate', 'Inflate…', 'Effect', () => this.apply3D('inflate'), sel),
+      A('effect.rotate3d', 'Rotate…', 'Effect', () => this.apply3D('plane'), sel),
+      A('effect.materials', 'Materials…', 'Effect', () => this.openPanel('solid3d'), () => selectedSolids(this.store).length > 0),
+      A('effect.release3d', 'Release 3D', 'Effect', () => { for (const id of selectedSolids(this.store)) releaseSolid3D(this.store, id); this.store.commit('Release 3D'); }, () => selectedSolids(this.store).length > 0),
+      A('effect.remove3d', 'Remove 3D', 'Effect', () => { const back = selectedSolids(this.store).map((id) => removeSolid3D(this.store, id)).filter((x): x is string => !!x); if (back.length) { this.store.setSelection(back); this.store.commit('Remove 3D'); } }, () => selectedSolids(this.store).length > 0),
       A('ext.spriteSheet', 'Sprite Sheet…', 'Extensions', () => spriteSheetDialog(ed)),
       A('ext.iconBoxes', 'Icon Boxes…', 'Extensions', () => iconBoxesDialog(ed, () => spriteSheetDialog(ed)), sel),
       A('ext.import3d', 'Import 3D Model…', 'Extensions', () => { void import('./model3d/dialog3d').then((m) => m.import3dDialog(ed)); }),
@@ -516,7 +549,7 @@ export class App {
       'align.left': 'alignL', 'align.hcenter': 'alignHC', 'align.right': 'alignR', 'align.top': 'alignT', 'align.vcenter': 'alignVC', 'align.bottom': 'alignB',
       'view.zoomIn': 'zoomT', 'view.outline': 'outline', 'view.guides': 'guides', 'view.snapping': 'magnet', 'view.grid': 'snapGrid', 'view.pixelSnap': 'snapPixel', 'view.pointSnap': 'snapNodes', 'view.smartGuides': 'snapSmart',
       'help.shortcuts': 'keyboard', 'file.motion': 'motion',
-      'ext.dynamicOffset': 'outset', 'ext.linkedOffset': 'link', 'ext.traceBitmap': 'image', 'ext.fillBetween': 'combine', 'ext.radial': 'radial', 'ext.nineSlice': 'slice', 'ext.spriteSheet': 'tileGrid', 'ext.iconBoxes': 'iconBox', 'ext.manage': 'extensions', 'effect.colorHalftone': 'halftone', 'ext.lorem': 'lorem', 'ext.cmyk': 'cmyk', 'ext.import3d': 'model3d', 'ext.hueChanger': 'hueShift', 'ext.stickerOutline': 'sticker', 'ext.longShadow': 'longShadow',
+      'ext.dynamicOffset': 'outset', 'ext.linkedOffset': 'link', 'ext.traceBitmap': 'image', 'ext.fillBetween': 'combine', 'ext.radial': 'radial', 'ext.nineSlice': 'slice', 'ext.spriteSheet': 'tileGrid', 'ext.iconBoxes': 'iconBox', 'ext.manage': 'extensions', 'effect.colorHalftone': 'halftone', 'effect.extrude': 'solidExtrude', 'effect.revolve': 'solidRevolve', 'effect.inflate': 'solidInflate', 'effect.rotate3d': 'solidPlane', 'effect.materials': 'solidMaterials', 'panel.solid3d': 'solid3d', 'ext.lorem': 'lorem', 'ext.cmyk': 'cmyk', 'ext.import3d': 'model3d', 'ext.hueChanger': 'hueShift', 'ext.stickerOutline': 'sticker', 'ext.longShadow': 'longShadow',
     };
   }
 
@@ -543,6 +576,7 @@ export class App {
         { label: 'Pathfinder', sub: ['path.pf.divide', 'path.pf.trim', 'path.pf.merge', 'path.pf.crop', 'path.pf.outline', 'path.pf.minusBack'] },
         'path.simplify', 'path.reverse', 'path.expandCorners', null, 'path.textOnPath', 'path.removeFromPath', null, 'tool.builder']],
       ['Select', ['select.all', 'select.allLayers', 'select.none', 'select.invert', null, 'select.next', 'select.prev', null, { label: 'Same', sub: SAME_MENU }]],
+      ['Effect', [{ label: '3D and Materials', sub: ['effect.extrude', 'effect.revolve', 'effect.inflate', 'effect.rotate3d', null, 'effect.materials'] }, null, 'effect.release3d', 'effect.remove3d']],
       ['View', ['view.zoomIn', 'view.zoomOut', 'view.zoom100', 'view.zoomSelection', 'object.goTo', 'view.zoomDrawing', 'view.zoomPage', null,
         chk('view.outline', () => ed.outlineMode), chk('view.seamless', () => !!this.store.doc.seamless), chk('view.rulers', () => PREFS.rulers !== false), chk('view.showGrid', () => !!this.store.doc.grid?.show), chk('view.isoGrid', () => this.store.doc.grid?.type === 'iso'), chk('view.pixelGrid', () => ed.showPixelGrid), chk('view.guides', () => sn.guides), null,
         chk('view.snapping', () => sn.enabled), chk('view.smartGuides', () => sn.smart), chk('view.pointSnap', () => sn.point), chk('view.grid', () => sn.grid), chk('view.pixelSnap', () => sn.pixel)]],
