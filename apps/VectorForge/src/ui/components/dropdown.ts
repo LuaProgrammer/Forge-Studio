@@ -8,7 +8,7 @@ import { h, svgIcon } from '../dom';
 import { ICONS, type IconName } from '../icons';
 import { openList, currentList, type ListItem, type ListPop } from './listpop';
 
-export interface DropOption { value: string; label: string; icon?: IconName; note?: string; disabled?: boolean; group?: string; /** CSS font family the list draws this option in (the box stays in the UI font). */ font?: string }
+export interface DropOption { value: string; label: string; icon?: IconName; note?: string; disabled?: boolean; group?: string; /** CSS font family the list draws this option in (the box stays in the UI font). */ font?: string; /** A small color preview (any CSS background) before the label. */ swatch?: string }
 
 export interface DropdownOptions {
   options?: DropOption[];
@@ -99,7 +99,7 @@ export class Dropdown {
     }
     return out;
   }
-  private item(op: HTMLOptionElement): ListItem { return { value: op.value, label: op.textContent ?? '', disabled: op.disabled, icon: (op.dataset.icon as IconName) || undefined, note: op.dataset.note, font: op.dataset.font }; }
+  private item(op: HTMLOptionElement): ListItem { return { value: op.value, label: op.textContent ?? '', disabled: op.disabled, icon: (op.dataset.icon as IconName) || undefined, note: op.dataset.note, font: op.dataset.font, swatch: op.dataset.swatch }; }
   private labelOf(v: string) { return Array.from(this.select.options).find((x) => x.value === v)?.textContent ?? ''; }
 
   private open(filtered: boolean) {
@@ -185,6 +185,7 @@ export class Dropdown {
       if (op.icon) o.dataset.icon = op.icon;
       if (op.note) o.dataset.note = op.note;
       if (op.font) o.dataset.font = op.font;
+      if (op.swatch) o.dataset.swatch = op.swatch;
       if (op.group) { let g = groups.get(op.group); if (!g) { g = h('optgroup', { label: op.group }); groups.set(op.group, g); els.push(g); } g.append(o); }
       else els.push(o);
     }
@@ -200,6 +201,11 @@ export class Dropdown {
     if (this.typed && document.activeElement === this.input) return;
     const t = this.labelOf(this.select.value);
     if (this.input.value !== t) this.input.value = t;
+    // An option with a color preview shows it in the box too.
+    const sw = this.select.selectedOptions[0]?.dataset.swatch;
+    let chip = this.el.querySelector<HTMLElement>(':scope > .dd-chip');
+    if (sw && !chip) { chip = h('b', { class: 'dd-sw dd-chip' }); this.el.prepend(chip); }
+    if (chip) { chip.hidden = !sw; if (sw) chip.style.background = sw; }
     this.input.title = this.select.title || t;
   }
   /** `select.value = …` / `selectedIndex = …` from other code redraw the box too. */

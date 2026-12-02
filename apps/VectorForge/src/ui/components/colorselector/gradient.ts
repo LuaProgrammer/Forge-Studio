@@ -19,6 +19,8 @@ import { ColorInput } from '../colorinput';
 import { Dropdown } from '../dropdown';
 import { NumberBox } from '../numbox';
 import { colorHost, type Box, type PaintHost } from '../painthost';
+import { documentGradients, gradientInBox, gradientKey, type DocGradient } from '../../../core/paint/docgradients';
+import { localBounds } from '../../../core/geometry/compute';
 
 type Grad = Extract<Paint, { type: 'linear' | 'radial' }>;
 const DEG = Math.PI / 180;
@@ -75,12 +77,19 @@ export class GradientBody {
   private opts: HTMLElement; private optsKey = '';
   private optSync: (() => void)[] = [];
   private type: Dropdown; private rot: NumberBox; private inv: HTMLElement;
+  /** Inkscape's gradient list: every gradient the document uses, to pick one for this fill. */
+  private docDd: Dropdown; private docRow: HTMLElement; private docList = new Map<string, DocGradient>();
   private rows: { key: string; off: NumberBox | null; rad: NumberBox | null; col: ColorInput; el: HTMLElement }[] = [];
   private rowsKey = '';
 
   constructor(host: PaintHost) {
     this.host = host;
     this.type = new Dropdown({ options: GRADIENT_KINDS.map((k) => ({ value: k.id, label: k.name, note: k.hint })), value: this.kind() ?? 'linear', editable: false, cls: 'cg-type', title: 'Gradient type', onChange: (v) => this.setType(v as GradKind | 'radial' | 'mesh') });
+    this.docDd = new Dropdown({ options: [], value: '', editable: false, icon: 'gradient', cls: 'cg-doc-dd', listCls: 'cg-doc-list', title: 'Gradients used in this document: pick one to use it here', onChange: (v) => this.pickDoc(v) });
+    this.docRow = h('div', { class: 'cg-doc' }, this.docDd.el);
+    // The list is read from the document as it opens (not on every change: dragging a stop would rescan it each frame).
+    this.docDd.el.addEventListener('pointerdown', () => this.refreshDoc(), true);
+    this.docDd.input.addEventListener('focus', () => this.refreshDoc());
     this.rot = new NumberBox({ icon: 'rotateT', title: 'Gradient rotation', suffix: '°', prop: 'rotation', step: 1, decimals: 1, cls: 'cg-rot', get: () => this.angle(), set: (v, f) => this.setAngle(v, f), disabled: () => !TURNS.has(this.kind() ?? '') });
     this.inv = h('button', { class: 'icon-btn', title: 'Invert (reverse the stops)', onclick: () => this.invert() }, svgIcon(ICONS.swap, 15));
     this.bar = h('div', { class: 'cg-bar', title: 'Click to add a stop' });
@@ -114,6 +123,7 @@ export class GradientBody {
     this.headText = h('span', {}, 'Stops');
     this.head = h('div', { class: 'cs-head' }, this.headText, add);
     this.el = h('div', { class: 'cg' },
+      this.docRow,
       h('div', { class: 'cg-top' }, this.type.el, this.rot.el, this.inv),
       this.opts,
       this.strip,
@@ -123,7 +133,35 @@ export class GradientBody {
       this.list);
     this.bar.addEventListener('pointerdown', (e) => { if (e.button !== 0) return; const r = this.bar.getBoundingClientRect(); this.addStop(Math.min(1, Math.max(0, (e.clientX - r.left) / r.width))); });
     this.fillPresets();
+    this.refreshDoc();
     this.sync();
+  }
+
+  /** Read the document's gradients into the list (the one this paint is, if any, shown as picked). */
+  private refreshDoc() {
+    const ed = this.host.ed;
+    this.docRow.hidden = !ed;
+    if (!ed) return;
+    const all = documentGradients(ed.store.doc, (id) => localBounds(ed.store, id));
+    this.docList = new Map(all.map((g, i) => [`g${i}`, g]));
+    const opts = all.length
+      ? [{ value: '', label: `Gradients in document (${all.length})`, disabled: true }, ...all.map((g, i) => ({ value: `g${i}`, label: g.from && g.uses === 1 ? `Gradient ${i + 1} · ${g.from}` : `Gradient ${i + 1}`, note: g.uses > 1 ? `×${g.uses}` : undefined, swatch: paintPreview(g.paint) }))]
+      : [{ value: '', label: 'No gradients in this document yet', disabled: true }];
+    this.docDd.setOptions(opts);
+    this.syncDoc();
+  }
+  private syncDoc() {
+    const p = this.paint(), key = p ? gradientKey(p) : '';
+    const hit = key ? [...this.docList].find(([, g]) => g.key === key) : undefined;
+    this.docDd.value = hit ? hit[0] : '';
+  }
+  /** Use a gradient of the document here, laid across this object. */
+  private pickDoc(id: string) {
+    const g = this.docList.get(id); if (!g) return;
+    this.sel = 0; this.layer = 0;
+    const opacity = this.paint()?.opacity;
+    const p = gradientInBox(g, this.bounds());
+    this.set(opacity !== undefined && !('opacity' in p && p.opacity !== undefined) ? ({ ...p, opacity } as Paint) : p, true);
   }
 
   private paint(): AnyGrad | null { const p = this.host.get(); return p.type === 'linear' || p.type === 'radial' || p.type === 'mesh' ? p : null; }
@@ -362,6 +400,7 @@ export class GradientBody {
     if (!p) return;
     const kind = kindOf(p) ?? 'linear', pointy = POINTY(p), mesh = p.type === 'mesh';
     this.type.value = kind;
+    this.syncDoc();
     this.rot.sync();
     this.rot.el.hidden = !TURNS.has(kind);
     this.inv.hidden = mesh;

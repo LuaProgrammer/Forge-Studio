@@ -1304,6 +1304,9 @@ body.sec-dragging, body.sec-dragging * { cursor: grabbing !important; }
 
 /* Gradient */
 .cg { display: flex; flex-direction: column; gap: 8px; }
+.cg-doc { display: flex; }
+.cg-doc-dd { flex: 1; min-width: 0; }
+.cg-doc-list { max-height: 260px; }
 .cg-top { display: flex; align-items: center; gap: 4px; }
 .cg-type { width: 92px; flex: none; }
 .cg-rot { flex: 1; }
