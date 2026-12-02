@@ -14,7 +14,7 @@ import { allArtboards, artboardById, renameArtboard, setArtboardRect } from '../
 import { Dropdown } from './components/dropdown';
 import type { Store } from '../core/model/store';
 import { localBounds, selectionBounds, worldBounds } from '../core/geometry/compute';
-import { topLevelSelection, translateWorld } from '../core/commands';
+import { keepGradientFit, topLevelSelection, translateWorld } from '../core/commands';
 import { ANGLE_STEPS, SNAP_DEFAULTS, type SnapSettings } from '../core/snapping/snapper';
 import { h, svgIcon } from './dom';
 import { NumberBox } from './components/numbox';
@@ -56,7 +56,7 @@ export function resizeSelection(s: Store, ids: string[], axis: 'w' | 'h', v: num
   const single = ids.length === 1;
   for (const id of ids) {
     const n = s.get(id)!, b0 = worldBounds(s, id);
-    if (n.type === 'rect' || n.type === 'ellipse' || n.type === 'image') s.update(id, { w: n.w * rx, h: n.h * ry, transform: { pivotX: n.transform.pivotX * rx, pivotY: n.transform.pivotY * ry } } as Partial<VNode>, true);
+    if (n.type === 'rect' || n.type === 'ellipse' || n.type === 'image') keepGradientFit(s, id, () => s.update(id, { w: n.w * rx, h: n.h * ry, transform: { pivotX: n.transform.pivotX * rx, pivotY: n.transform.pivotY * ry } } as Partial<VNode>, true));
     else s.update(id, { transform: { scaleX: n.transform.scaleX * rx, scaleY: n.transform.scaleY * ry } }, true);
     const b1 = worldBounds(s, id);
     if (b0 && b1) translateWorld(s, id, (single ? before.x : before.x + (b0.x - before.x) * rx) - b1.x, (single ? before.y : before.y + (b0.y - before.y) * ry) - b1.y);

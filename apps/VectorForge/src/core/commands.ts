@@ -10,6 +10,7 @@ import { anchor, clonePath, flattenPath, pathBounds, polygonArea, transformPath,
 import { offsetPathStructural } from './geometry/pathoffset';
 import { applyLiveCorners, hasLiveCorners, rectCorner, starPath } from './geometry/corners';
 import { engine } from './geometry/boolean';
+import { hasGradient, refitStyle } from './paint/refit';
 import { fitRing } from './geometry/fit';
 
 /** Commands operate on the store and commit one undo step each. */
@@ -581,8 +582,24 @@ export function breakApart(store: Store) {
 }
 
 
+/**
+ * Run a change that resizes an object's own geometry (its width/height, not a transform), then lay its gradients across
+ * the new local bounds so they stretch with it (a gradient's points are in the object's local space).
+ */
+export function keepGradientFit(store: Store, id: string, resize: () => void) {
+  const b0 = localBounds(store, id);
+  resize();
+  const n = store.get(id), b1 = localBounds(store, id);
+  if (!n || !b0 || !b1 || !hasGradient(n.style)) return;
+  const st = refitStyle(n.style, { fill: b0, stroke: b0 }, b1);
+  if (st !== n.style) store.update(id, { style: st }, true);
+}
+
 /** Fold non-unit scale of rect/ellipse/image into their width/height (crisp UI sizes, unscaled corner radii). */
 export function normalizeScale(store: Store, id: string) {
+  keepGradientFit(store, id, () => foldScale(store, id));
+}
+function foldScale(store: Store, id: string) {
   const n = store.get(id);
   // A live shape is rebuilt at its new size (arrow heads, teeth and corners keep their proportions).
   const ls = liveShape(n);
