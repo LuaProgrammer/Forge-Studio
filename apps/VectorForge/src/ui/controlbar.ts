@@ -35,7 +35,7 @@ import { expandBlend, makeBlend, rebuildBlend, releaseBlend } from '../core/blen
 import { LIQUIFY_NAMES, type LiquifyKind, type LiquifyTool } from '../core/tools/liquify';
 import { pickScreenColor } from './components/screenpicker';
 import { WARP_STYLES, type EnvelopeWarpTool, type WarpStyle } from '../core/tools/envelope-warp';
-import { PREFS, setPrefs } from './prefs';
+import { PREFS, onPrefs, setPrefs } from './prefs';
 import { Panel, r2 } from './widgets';
 
 
@@ -84,7 +84,11 @@ export class ControlBar extends Panel {
     super(ed, 'controlbar');
     ed.hooks.toolOptionsChanged = () => this.schedule();
     const sb = ed.tools.get('builder') as ShapeBuilderTool | undefined;
-    if (sb) { Object.assign(sb.opts, PREFS.builder ?? {}); sb.onChange = () => this.schedule(); }
+    if (sb) {
+      Object.assign(sb.opts, PREFS.builder ?? {}); sb.onChange = () => this.schedule();
+      // Preferences › Editing › Shape Builder changes the same stored options.
+      onPrefs((c) => { if (c.builder) { Object.assign(sb.opts, c.builder); this.schedule(); } });
+    }
     document.addEventListener('pointerdown', (e) => { if (this.pop && !this.pop.contains(e.target as Node) && !(e.target as HTMLElement).closest('.cb-pop-btn')) this.closePop(); }, true);
     this.rebuild();
   }
@@ -512,6 +516,7 @@ export class ControlBar extends Panel {
           this.check('Straight line', () => o.straight, (v) => set('straight', v), 'A drag touches what the straight line from its start crosses'),
           this.check('Outlines', () => o.outlines, (v) => set('outlines', v, true), 'Lines (strokes without a fill) and text take part as outlines'),
           this.check('Keep originals', () => o.keepOriginals, (v) => set('keepOriginals', v), 'Leave the selected objects as they are; the built shapes go on top'),
+          this.check('Keep untouched', () => o.keepUntouched, (v) => set('keepUntouched', v), 'Also build the pieces you never touched (off, like Inkscape: only the blue pieces are built). Also in Preferences › Editing'),
           this.check('Group', () => o.group, (v) => set('group', v), 'Put the built shapes into one group'),
           h('span', { class: 'cb-hint' }, bt.active ? 'Shift: remove instead · Del: piece' : 'Select overlapping objects first'),
         ];

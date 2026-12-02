@@ -8,8 +8,9 @@
 //   • Shift (or the Remove mode button) switches between including and removing the pieces a drag touches; removed
 //     pieces disappear (Ctrl+Z brings them back); "Straight line" makes a drag touch what the line from its start
 //     crosses;
-//   • untouched pieces show grayed out and see-through with dashed outlines (Inkscape) and keep their own look; the
-//     pieces a drag picks turn blue (red when removing);
+//   • untouched pieces show grayed out and see-through with dashed outlines (Inkscape); the pieces a drag picks turn
+//     blue (red when removing). Applying builds only the blue (included) pieces and leaves the untouched ones out, like
+//     Inkscape; the "Keep untouched pieces" preference builds them too, each with its own look;
 //   • Delete removes the piece under the pointer; Ctrl+Z / Ctrl+Shift+Z step back and forth inside the build;
 //   • Enter, the ✓ button or switching to another tool applies; Esc cancels (a drag first, then the build).
 // Pictures take part too: pieces over a picture come out as clip groups holding a copy of the picture (Inkscape), so a
@@ -111,6 +112,12 @@ export interface BuilderOptions {
   mode: 'add' | 'remove';
   /** Keep the selected objects (Inkscape's "Replace" off): the built shapes go on top. */
   keepOriginals: boolean;
+  /**
+   * Keep the pieces you never touched when applying (default off). Off (Inkscape): once at least one piece has been
+   * included, only the included pieces become shapes and the untouched ones are left out. A build that only removed
+   * pieces keeps the rest either way (there would be nothing left otherwise).
+   */
+  keepUntouched: boolean;
   /** How strong the rest of the canvas shows while building, 0…100 % (Inkscape fades it to 50 %). */
   canvasOpacity: number;
   /** A drag touches what the straight line from its start crosses (VectorCraft's Selection Straight Line). */
@@ -124,7 +131,7 @@ export interface BuilderOptions {
   /** Put the built shapes into one group. */
   group: boolean;
 }
-export const BUILDER_DEFAULTS: BuilderOptions = { mode: 'add', keepOriginals: false, canvasOpacity: 50, straight: false, gap: 0, cursorSwatches: false, outlines: true, group: false };
+export const BUILDER_DEFAULTS: BuilderOptions = { mode: 'add', keepOriginals: false, keepUntouched: false, canvasOpacity: 50, straight: false, gap: 0, cursorSwatches: false, outlines: true, group: false };
 
 // ───────────── the build ─────────────
 /** Something taking part: where it is (page space) and how its pieces look. */
@@ -523,10 +530,15 @@ export class ShapeBuilderTool implements Tool {
     let index = s.get(topSrc) ? indexInParent(s, topSrc) + 1 : s.childrenOf(parent).length;
     const P = s.worldMatrix(parent), toLocal = invert(P);
     const created: string[] = [];
+    // Inkscape: once something was included, only the included pieces are built; the untouched ones are left out
+    // (the "Keep untouched pieces" preference brings them along).
+    const leaveOut = !this.opts.keepUntouched && this.pieces.some((p) => p.merged && !p.removed);
+    let leftOut = 0;
     // The pieces keep the source shapes' own curves.
     const curves = worldCurves(s, this.sources.map((x) => x.id).filter((id) => s.get(id)));
     for (const pc of this.pieces) {
       if (pc.removed) continue;
+      if (leaveOut && !pc.merged) { leftOut++; continue; }
       const d = transformPath(ringsToFittedPath(pc.rings, curves), toLocal);
       if (!d.length) continue;
       const src = this.sources[pc.src];
@@ -547,7 +559,7 @@ export class ShapeBuilderTool implements Tool {
         }
       }
       const style: Style = src && src.kind !== 'image' ? clone(src.style) : clone(ed.currentStyle);
-      // Included pieces come out in the current fill; untouched ones keep their own.
+      // Included pieces come out in the current fill; untouched ones (when kept) keep their own.
       if (pc.merged) style.fill = clone(ed.currentStyle.fill);
       style.fillRule = 'evenodd';
       const node = createNode({ type: 'path', name: 'Shape', d, style });
@@ -579,6 +591,7 @@ export class ShapeBuilderTool implements Tool {
     s.commit('Shape Builder');
     this.undoStack = [];
     this.reset();
+    if (leftOut) ed.status(`Shape Builder: ${created.length} shape${created.length === 1 ? '' : 's'} built · ${leftOut} untouched piece${leftOut === 1 ? '' : 's'} left out (Preferences › Editing › Shape Builder keeps them)`);
   }
 
   // ───── drawing ─────
