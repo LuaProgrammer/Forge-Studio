@@ -9,7 +9,7 @@
 //     pieces disappear (Ctrl+Z brings them back); "Straight line" makes a drag touch what the line from its start
 //     crosses;
 //   • untouched pieces show grayed out and see-through with dashed outlines (Inkscape), except pieces over a picture:
-//     they show the picture itself, opaque and cut to the piece. The pieces a drag picks turn blue (red when removing).
+//     they show the picture itself, 50 % see-through and cut to the piece. The pieces a drag picks turn blue (red when removing).
 //     Applying builds only the blue (included) pieces and leaves the untouched ones out, like Inkscape; the "Keep
 //     untouched pieces" preference builds them too, each with its own look. Pieces over a picture (included or not)
 //     come out as clipped copies of it;
@@ -162,6 +162,8 @@ export interface Piece {
   fill?: Paint;
 }
 
+/** How strong a picture shows inside its pieces while building: see-through like the gray pieces and the faded canvas (Inkscape: 50 %). */
+const PICTURE_PIECE_ALPHA = 0.5;
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 /** A piece not built on yet: its color turned gray (by its lightness) and see-through, like Inkscape shows them. */
 const grayCss = (p: Paint | undefined): string => {
@@ -628,13 +630,13 @@ export class ShapeBuilderTool implements Tool {
     const t = this.task, removingNow = t ? t.remove : this.removing(this.shiftHeld);
     const touched = t ? t.touched : new Set(this.hover >= 0 ? [this.hover] : []);
     // Untouched pieces show grayed out and see-through (Inkscape); included ones blue; removed ones not at all.
-    // Pieces over a picture show the picture itself, opaque and cut to the piece (not a gray box), so it is easy to see
+    // Pieces over a picture show the picture itself, 50 % see-through and cut to the piece (not a gray box), so it is easy to see
     // what each piece clips; an included one gets a light blue wash on top.
     this.pieces.forEach((pc) => {
       if (pc.removed) return;
       const p = path(pc.rings), src = this.sources[pc.src];
       if (pc.img >= 0) {
-        ctx.save(); ctx.clip(p, 'evenodd'); drawSource(pc.img); ctx.restore();
+        ctx.save(); ctx.clip(p, 'evenodd'); ctx.globalAlpha = PICTURE_PIECE_ALPHA; drawSource(pc.img); ctx.restore();
         if (pc.merged) { ctx.fillStyle = 'rgba(45,140,235,.22)'; ctx.fill(p, 'evenodd'); }
         return;
       }
