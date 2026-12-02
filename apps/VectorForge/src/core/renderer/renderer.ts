@@ -68,6 +68,13 @@ export class Renderer {
     return img.complete && img.naturalWidth ? img : null;
   }
 
+  /** The pictures loaded for drawing: how many, and what they take once decoded (width × height × 4 bytes each). */
+  imageStats() {
+    let bytes = 0, count = 0;
+    for (const im of this.images.values()) if (im.complete && im.naturalWidth) { bytes += im.naturalWidth * im.naturalHeight * 4; count++; }
+    return { bytes, count };
+  }
+
   path2D(id: string): Path2D | null {
     const n = this.store.get(id);
     if (!n) return null;

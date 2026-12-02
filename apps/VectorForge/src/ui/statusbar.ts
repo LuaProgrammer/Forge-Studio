@@ -9,6 +9,7 @@ import { toUnit, UNIT_LIST, type Unit } from '../core/units';
 import { h, svgIcon } from './dom';
 import { NumberBox } from './components/numbox';
 import { Dropdown } from './components/dropdown';
+import { memoryOf } from './memory';
 import { ICONS } from './icons';
 import type { Keymap } from './keymap';
 import { PREFS, setPrefs } from './prefs';
@@ -20,7 +21,7 @@ const ITEMS: [StatusItem, string, 'doc' | 'left' | 'right'][] = [
   ['desk', 'Canvas background', 'left'], ['tool', 'Active tool', 'left'], ['hint', 'Tool hints and messages', 'left'],
   ['selection', 'Selection', 'right'], ['size', 'Selection size', 'right'], ['layer', 'Current layer', 'right'], ['stats', 'Document statistics', 'right'],
   ['page', 'Page size', 'right'], ['unit', 'Units', 'right'], ['snap', 'Snapping', 'right'], ['grid', 'Grid', 'right'], ['saved', 'Save state', 'right'],
-  ['undo', 'Undo steps', 'right'], ['cursor', 'Cursor position', 'right'], ['memory', 'Memory', 'right'], ['engine', 'Geometry engine', 'right'], ['version', 'Version', 'right'],
+  ['undo', 'Undo steps', 'right'], ['cursor', 'Cursor position', 'right'], ['memory', 'Memory (RAM and canvas)', 'right'], ['engine', 'Geometry engine', 'right'], ['version', 'Version', 'right'],
 ];
 const DEFAULT: StatusItem[] = ['desk', 'tool', 'hint', 'selection', 'size', 'layer', 'cursor', 'engine'];
 /** The document controls are on unless switched off (kept apart, so lists saved before they could be hidden keep them). */
@@ -176,7 +177,7 @@ export class StatusBar {
     if (this.live.has('grid')) this.live.get('grid')!.classList.toggle('on', !!d.grid?.show);
     if (this.live.has('saved')) set('saved', this.parts.dirty() ? '● Unsaved changes' : d.filePath ? 'Saved' : 'Not saved yet', d.filePath ?? '');
     if (this.live.has('undo')) set('undo', `Undo ${s.undoCount()} · Redo ${s.redoCount()}`);
-    if (this.live.has('memory')) { const m = (performance as unknown as { memory?: { usedJSHeapSize: number } }).memory; set('memory', m ? `${Math.round(m.usedJSHeapSize / 1048576)} MB` : ''); }
+    if (this.live.has('memory')) { const m = memoryOf(ed); set('memory', m.text, m.title); }
     if (this.live.has('version')) set('version', `${BRAND.name} ${__APP_VERSION__}`, `${BRAND.name} ${versionText()}`);
   }
 }

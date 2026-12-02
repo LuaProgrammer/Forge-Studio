@@ -8,10 +8,11 @@
 //   • Shift (or the Remove mode button) switches between including and removing the pieces a drag touches; removed
 //     pieces disappear (Ctrl+Z brings them back); "Straight line" makes a drag touch what the line from its start
 //     crosses;
-//   • untouched pieces show grayed out and see-through with dashed outlines (Inkscape); the pieces a drag picks turn
-//     blue (red when removing). Applying builds only the blue (included) pieces and leaves the untouched ones out, like
-//     Inkscape; the "Keep untouched pieces" preference builds them too, each with its own look. Pieces over a picture
-//     (included or not) come out as clipped copies of it;
+//   • untouched pieces show grayed out and see-through with dashed outlines (Inkscape), except pieces over a picture:
+//     they show the picture itself, opaque and cut to the piece. The pieces a drag picks turn blue (red when removing).
+//     Applying builds only the blue (included) pieces and leaves the untouched ones out, like Inkscape; the "Keep
+//     untouched pieces" preference builds them too, each with its own look. Pieces over a picture (included or not)
+//     come out as clipped copies of it;
 //   • Delete removes the piece under the pointer; Ctrl+Z / Ctrl+Shift+Z step back and forth inside the build;
 //   • Enter, the ✓ button or switching to another tool applies; Esc cancels (a drag first, then the build).
 // Pictures take part too: pieces over a picture come out as clip groups holding a copy of the picture (Inkscape), so a
@@ -627,10 +628,16 @@ export class ShapeBuilderTool implements Tool {
     const t = this.task, removingNow = t ? t.remove : this.removing(this.shiftHeld);
     const touched = t ? t.touched : new Set(this.hover >= 0 ? [this.hover] : []);
     // Untouched pieces show grayed out and see-through (Inkscape); included ones blue; removed ones not at all.
-    void drawSource;
+    // Pieces over a picture show the picture itself, opaque and cut to the piece (not a gray box), so it is easy to see
+    // what each piece clips; an included one gets a light blue wash on top.
     this.pieces.forEach((pc) => {
       if (pc.removed) return;
       const p = path(pc.rings), src = this.sources[pc.src];
+      if (pc.img >= 0) {
+        ctx.save(); ctx.clip(p, 'evenodd'); drawSource(pc.img); ctx.restore();
+        if (pc.merged) { ctx.fillStyle = 'rgba(45,140,235,.22)'; ctx.fill(p, 'evenodd'); }
+        return;
+      }
       ctx.fillStyle = pc.merged ? 'rgba(45,140,235,.55)' : grayCss(src && src.kind !== 'image' ? src.style.fill : undefined);
       ctx.fill(p, 'evenodd');
     });
@@ -638,8 +645,10 @@ export class ShapeBuilderTool implements Tool {
     this.pieces.forEach((pc, i) => {
       if (pc.removed) return;
       const p = path(pc.rings), picked = !!t && touched.has(i), hot = !t && touched.has(i);
-      if (picked) { ctx.fillStyle = removingNow ? 'rgba(255,79,94,.7)' : 'rgba(45,140,235,.72)'; ctx.fill(p, 'evenodd'); }
-      else if (hot) { ctx.fillStyle = removingNow ? 'rgba(255,79,94,.35)' : 'rgba(45,140,235,.35)'; ctx.fill(p, 'evenodd'); }
+      // Over a picture the highlight is lighter, so the picture stays readable.
+      const soft = pc.img >= 0 ? 0.55 : 1;
+      if (picked) { ctx.globalAlpha = soft; ctx.fillStyle = removingNow ? 'rgba(255,79,94,.7)' : 'rgba(45,140,235,.72)'; ctx.fill(p, 'evenodd'); ctx.globalAlpha = 1; }
+      else if (hot) { ctx.globalAlpha = soft; ctx.fillStyle = removingNow ? 'rgba(255,79,94,.35)' : 'rgba(45,140,235,.35)'; ctx.fill(p, 'evenodd'); ctx.globalAlpha = 1; }
       const color = pc.merged && !picked && !hot ? '#2d8ceb' : picked || hot ? (removingNow ? COLORS.snap : '#2d8ceb') : 'rgba(235,235,235,.9)';
       // A dark line under the dashes keeps them readable on light and dark art alike.
       ctx.setLineDash([]); ctx.strokeStyle = 'rgba(0,0,0,.45)'; ctx.lineWidth = (picked || hot ? 2.5 : 2) * k; ctx.stroke(p);

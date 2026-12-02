@@ -1,6 +1,6 @@
 import { beginTextWidth, drawTextWidth, hitTextWidth, moveTextWidth, pointText, textWidthState, type TextWidthDrag } from '../core/tools/textwidth';
 import { paintPageBackdrop } from './page-backdrop';
-import { allArtboards, artboardById, artboardOf } from '../core/artboards';
+import { allArtboards, artboardById, artboardOf, PAGE } from '../core/artboards';
 import { selectionBounds as selectionBoundsOf } from '../core/geometry/compute';
 import { apply, type Vec } from '../core/math/matrix';
 import type { Editor, PointerInfo } from '../core/editor';
@@ -8,7 +8,8 @@ import { uid } from '../core/model/factory';
 import type { DocGrid, Guide, TextNode } from '../core/model/types';
 import { localBounds, textBaseline } from '../core/geometry/compute';
 import { COLORS, fmt, label } from '../core/tools/draw';
-import { h } from './dom';
+import { h, svgIcon } from './dom';
+import { ICONS } from './icons';
 import { RichText } from './components/richtext';
 import { symState, symmetryAngleAt, symmetryCenter, symmetryLines, symmetryTurnHandle } from '../core/symmetry';
 import { onPrefs, PREFS } from './prefs';
@@ -101,7 +102,9 @@ export class CanvasView {
     const bar = (k: 'h' | 'v') => h('div', { class: `cv-sb ${k}` }, h('button', { class: 'sb-dec', tabindex: '-1' }), h('div', { class: 'sb-track' }, h('i')), h('button', { class: 'sb-inc', tabindex: '-1' }));
     this.hBar = bar('h');
     this.vBar = bar('v');
-    this.el = h('div', { class: 'canvas-wrap' }, this.canvas, this.hBar, this.vBar);
+    // Where the two scroll bars meet: a button that fits the main artboard (the first one) in the window.
+    this.corner = h('button', { class: 'cv-corner', tabindex: '-1', title: 'Focus the main artboard', onclick: () => this.fitArtboard(PAGE) }, svgIcon(ICONS.focusArtboard, 10));
+    this.el = h('div', { class: 'canvas-wrap' }, this.canvas, this.hBar, this.vBar, this.corner);
     this.bindScrollbars();
     this.el.style.overflow = 'hidden';
     this.ctx = this.canvas.getContext('2d', { alpha: false })!;
@@ -461,6 +464,7 @@ export class CanvasView {
   // ───────────── scroll bars ─────────────
   private hBar: HTMLDivElement;
   private vBar: HTMLDivElement;
+  private corner: HTMLElement;
   /**
    * What the scroll bars span (document units): the page, the drawing and what is in view, with half a view to spare
    * on every side, kept inside the scrolling limit.
@@ -488,7 +492,7 @@ export class CanvasView {
   }
   private updateScrollbars() {
     const on = PREFS.scrollbars !== false && !this.rot;
-    this.hBar.hidden = this.vBar.hidden = !on;
+    this.hBar.hidden = this.vBar.hidden = this.corner.hidden = !on;
     if (!on) return;
     const { x0, y0, x1, y1, v } = this.scrollExtent();
     const put = (bar: HTMLElement, a: number, len: number, total: number) => {

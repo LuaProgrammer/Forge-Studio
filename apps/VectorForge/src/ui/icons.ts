@@ -391,6 +391,8 @@ export const ICONS = {
   gradLinear: P_(rr(3, 3, 18, 18, 2), FAINT) + [0, 1, 2, 3, 4].map((i) => P_(rr(4.5 + i * 3, 4.5, 3, 15, 0.4), ` opacity="${(0.2 + i * 0.2).toFixed(1)}"`)).join(''),
   gradRadial: P_(ci(12, 12, 9.5), FAINT) + P_(ci(12, 12, 7) + ci(12, 12, 4.6), EO + SOFT) + P_(ci(12, 12, 2.6)),
   artboard: P_(rr(5.5, 5.5, 13, 13, 0.8), SOFT) + P_('M5.5 1.5h2.2v20h-2.2ZM16.3 1.5h2.2v20h-2.2ZM1.5 5.5v2.2h20v-2.2ZM1.5 16.3v2.2h20v-2.2Z'),
+  // Focus the main artboard: a soft artboard inside four solid corner brackets (the view snapping onto it).
+  focusArtboard: P_(rr(7, 6, 10, 12, 1), SOFT) + P_('M2 2h7v2.4H4.4V9H2ZM22 2h-7v2.4h4.6V9H22ZM2 22h7v-2.4H4.4V15H2ZM22 22h-7v-2.4h4.6V15H22Z'),
   // Placeholder text: a paragraph of soft lines under a bold first line.
   lorem: P_(rr(3, 4, 18, 3.2, 1.6)) + P_(rr(3, 9.5, 18, 2.4, 1.2) + rr(3, 14, 15, 2.4, 1.2) + rr(3, 18.5, 10, 2.4, 1.2), SOFT),
   // CMYK readout: three overlapping ink dots (soft) and the solid key dot.

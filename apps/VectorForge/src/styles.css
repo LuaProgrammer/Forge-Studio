@@ -1604,6 +1604,10 @@ body.panel-dragging .dock.empty .dock-col { width: 26px; }
 .cv-sb { position: absolute; z-index: 4; display: flex; background: var(--win); }
 .cv-sb.h { left: 18px; right: 14px; bottom: 0; height: 14px; flex-direction: row; }
 .cv-sb.v { top: 18px; bottom: 14px; right: 0; width: 14px; flex-direction: column; }
+/* The square where the two scroll bars meet: Focus the main artboard. */
+.cv-corner { position: absolute; z-index: 4; right: 0; bottom: 0; width: 14px; height: 14px; padding: 0; border: 0; border-radius: 0; display: flex; align-items: center; justify-content: center; background: var(--win); color: var(--muted, #a0a0a0); cursor: pointer; }
+.cv-corner:hover { background: var(--hover); color: var(--text, #e6e6e6); }
+.cv-corner[hidden] { display: none; }
 /* The canvas scrollbars look like every other scrollbar in the app: arrows at the ends, a rectangular thumb. */
 .cv-sb > button { flex: none; width: 14px; height: 14px; padding: 0; border: 0; border-radius: 0; background: var(--win) no-repeat center / 8px 8px; }
 .cv-sb > button:hover { background-color: var(--hover); }
