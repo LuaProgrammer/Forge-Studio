@@ -10,7 +10,8 @@
 //     crosses;
 //   • untouched pieces show grayed out and see-through with dashed outlines (Inkscape); the pieces a drag picks turn
 //     blue (red when removing). Applying builds only the blue (included) pieces and leaves the untouched ones out, like
-//     Inkscape; the "Keep untouched pieces" preference builds them too, each with its own look;
+//     Inkscape; the "Keep untouched pieces" preference builds them too, each with its own look. Pieces over a picture
+//     (included or not) come out as clipped copies of it;
 //   • Delete removes the piece under the pointer; Ctrl+Z / Ctrl+Shift+Z step back and forth inside the build;
 //   • Enter, the ✓ button or switching to another tool applies; Esc cancels (a drag first, then the build).
 // Pictures take part too: pieces over a picture come out as clip groups holding a copy of the picture (Inkscape), so a
@@ -539,13 +540,17 @@ export class ShapeBuilderTool implements Tool {
     for (const pc of this.pieces) {
       if (pc.removed) continue;
       if (leaveOut && !pc.merged) { leftOut++; continue; }
-      const d = transformPath(ringsToFittedPath(pc.rings, curves), toLocal);
-      if (!d.length) continue;
+      const pathOf = (r: RingSet) => transformPath(ringsToFittedPath(r, curves), toLocal);
       const src = this.sources[pc.src];
-      if (pc.img >= 0 && !pc.merged) {
-        // A piece of a picture: a clip group with a copy of the picture, clipped to the piece (Inkscape).
+      let rings = pc.rings;
+      if (pc.img >= 0) {
+        // A piece over a picture, merged or not: a clip group with a copy of the picture, clipped to the piece (Inkscape).
+        // A merged piece reaching past the picture's edge: the picture covers what it covers, the rest is a plain shape.
         const img = s.get(this.sources[pc.img].id) as ImageNode | undefined;
-        if (img) {
+        const over = this.sources[pc.img].region, big = (r: RingSet) => Math.abs(r.reduce((a, q) => a + polygonArea(q), 0)) > 0.05;
+        const inside = pc.merged ? engine().boolean('intersect', pc.rings, 1, over, 1) : pc.rings;
+        const d = img && big(inside) ? pathOf(inside) : [];
+        if (img && d.length) {
           const g = createNode({ type: 'group', name: `${img.name} piece` }) as Extract<VNode, { type: 'group' }>;
           g.clip = 'clip';
           s.insert(g, parent, index++);
@@ -555,9 +560,13 @@ export class ShapeBuilderTool implements Tool {
           s.insert(clip, g.id);
           normalizePathOrigin(s, clip.id);
           created.push(g.id);
-          continue;
+          if (!pc.merged) continue;
+          rings = engine().boolean('subtract', pc.rings, 1, over, 1);
+          if (!big(rings)) continue;
         }
       }
+      const d = pathOf(rings);
+      if (!d.length) continue;
       const style: Style = src && src.kind !== 'image' ? clone(src.style) : clone(ed.currentStyle);
       // Included pieces come out in the current fill; untouched ones (when kept) keep their own.
       if (pc.merged) style.fill = clone(ed.currentStyle.fill);
