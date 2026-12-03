@@ -524,7 +524,7 @@ export class App {
       A('view.rulers', 'Rulers', 'View', () => { setPrefs({ rulers: PREFS.rulers === false }); setRulersVisible(PREFS.rulers !== false); ed.requestRender(); }),
       A('view.guides', 'Guides', 'View', () => { snap.guides = !snap.guides; setPrefs({ snap: { ...snap } }); ed.requestRender(); }),
       A('view.snapping', 'Snapping', 'View', snapToggle('enabled', 'Snapping')),
-      A('view.snapControls', 'Snapping controls', 'View', () => document.querySelector<HTMLElement>('.cb-snap .cb-snapdrop')?.click()),
+      A('view.snapControls', 'Snapping controls', 'View', () => { if (!this.commandBar.items().includes('view.snapControls')) this.commandBar.setSnap(true); this.host.setFlag('commandBar', true); setTimeout(() => document.querySelector<HTMLElement>('.cb-snap .cb-snapdrop')?.click(), 0); }),
       A('view.smartGuides', 'Smart Guides', 'View', snapToggle('smart', 'Smart guides')),
       A('view.pointSnap', 'Snap to Point', 'View', snapToggle('point', 'Snap to point')),
       A('view.grid', 'Snap to Grid', 'View', snapToggle('grid', 'Snap to grid')),
@@ -674,7 +674,6 @@ export class App {
     // The snapping magnet and its options sit on the Commands bar; the tool controls bar keeps them only while the
     // Commands bar is hidden or they were taken off it.
     this.commandBar.special['view.snapControls'] = () => this.control.snapControl();
-    this.control.snapHere = () => !this.commandBar.has('view.snapControls');
     this.control.onSnap = () => this.commandBar.render();
     this.commandBar.onChange = () => this.control.schedule();
     this.commandBar.render();

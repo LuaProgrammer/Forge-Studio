@@ -3,7 +3,9 @@
 // bar shows its blocks; dragging a button shows where it will land — the side of the button it goes beside, or the
 // empty block it goes into — so buttons can be spaced out (empty blocks stay empty). Drag a button off the bar to
 // remove it; right-click for Customize… (any command, pinned live as you tick them), a separator, Reset or Hide.
-// The snapping controls (magnet and options) always sit at the far right end of the bar.
+// The snapping controls (magnet and options) are an item like any other: they start at the far right end of the bar
+// (the last item sits against the right edge), can be dragged anywhere, and are gone when taken off the bar.
+// The block / side highlights show only while a button is being dragged.
 import { h, svgIcon } from './dom';
 import { ICONS, type IconName } from './icons';
 import type { Keymap } from './keymap';
@@ -13,7 +15,7 @@ import { contextMenu } from './ctxmenu';
 
 /** An empty block. */
 const GAP = '_';
-/** The snapping controls (drawn at the far right, not in the row of blocks). */
+/** The snapping controls (against the right edge while they are the last item). */
 const SNAP = 'view.snapControls';
 /** Block width (the buttons' width plus the gap between them). */
 const BLOCK = 29;
@@ -31,14 +33,12 @@ export class CommandBar {
   readonly special: Record<string, () => HTMLElement> = {};
   /** The bar's items changed (the control bar shows the snapping controls when this bar doesn't). */
   onChange: () => void = () => {};
-  /** The row of blocks, and the far-right end (the snapping controls). */
+  /** The row of blocks. */
   private row = h('div', { class: 'cmd-row' });
-  private tail = h('div', { class: 'cmd-tail' });
   /** A block-sized highlight (an empty block under the pointer, or where a dragged button lands). */
   private slot = h('i', { class: 'cmd-slot', hidden: true });
   /** The side of a button a dragged one will go beside. */
   private side = h('i', { class: 'cmd-side', hidden: true });
-  private dragging = false;
   constructor(private keys: Keymap, private icons: Record<string, IconName>) {
     // A customized bar from before the transform toggles gets them once, before Document Properties.
     const saved = PREFS.commandBar;
@@ -49,39 +49,41 @@ export class CommandBar {
     // The snapping controls moved here (once, for a bar arranged before).
     const now = PREFS.commandBar;
     if (now && !PREFS.cmdSnap && !now.includes(SNAP)) setPrefs({ commandBar: [...now, SNAP], cmdSnap: true });
-    this.el.append(this.row, this.tail, this.slot, this.side);
+    this.el.append(this.row, this.slot, this.side);
     this.el.oncontextmenu = (e) => { if (e.target === this.el || e.target === this.row || (e.target as HTMLElement).classList.contains('cmd-gap')) { e.preventDefault(); this.menu(e.clientX, e.clientY); } };
-    // Hovering an empty part of the bar shows the block under the pointer.
-    this.el.addEventListener('pointermove', (e) => { if (!this.dragging) this.showTarget(this.targetAt(e.clientX, e.clientY, null), true); });
-    this.el.addEventListener('pointerleave', () => { if (!this.dragging) this.hideMarks(); });
     this.render();
   }
   items(): string[] { return (PREFS.commandBar ?? COMMANDS_DEFAULT).filter((id) => id === '|' || id === GAP || this.keys.actions.has(id)); }
-  /** The row's items (everything but the snapping controls). */
-  private flow(): string[] { return this.items().filter((x) => x !== SNAP); }
+  private flow(): string[] { return this.items(); }
   /** The bar shows this command (the snapping controls, for one). */
   has(id: string) { return !this.el.closest('[hidden]') && this.items().includes(id); }
-  /** Save the row (plus the snapping controls when they are on the bar): no doubled separators, no empty blocks at the end. */
-  private save(flow: string[], snap = this.items().includes(SNAP)) {
+  /** Save the row: no doubled separators, no empty blocks at the end (or just before the snapping controls when they end the row). */
+  private save(flow: string[]) {
     const ids = flow.filter((x, i, a) => !(x === '|' && (i === 0 || a[i - 1] === '|')));
-    while (ids.length && ids[ids.length - 1] === GAP) ids.pop();
-    setPrefs({ commandBar: snap ? [...ids, SNAP] : ids });
+    const trim = () => { while (ids.length && ids[ids.length - 1] === GAP) ids.pop(); };
+    trim();
+    if (ids[ids.length - 1] === SNAP) { ids.pop(); trim(); ids.push(SNAP); }
+    setPrefs({ commandBar: ids });
     this.render(); this.onChange();
   }
+  /** Put the snapping controls on the bar (at the far right), or take them off. */
+  setSnap(on: boolean) {
+    const flow = this.flow().filter((x) => x !== SNAP);
+    this.save(on ? [...flow, SNAP] : flow);
+  }
 
-  private menu(x: number, y: number, at?: number, snapItem = false) {
+  private menu(x: number, y: number, at?: number) {
     const flow = this.flow(), ids = this.items();
     contextMenu(x, y, [
-      ...(snapItem ? [{ label: 'Remove snapping controls', icon: 'close' as const, run: () => this.save(flow, false) }] : []),
-      ...(at !== undefined && flow[at] !== '|' ? [{ label: 'Remove from the bar', icon: 'close' as const, run: () => { const f = [...flow]; f[at] = GAP; this.save(f); } }] : []),
+      ...(at !== undefined && flow[at] !== '|' && flow[at] !== GAP ? [{ label: flow[at] === SNAP ? 'Remove snapping controls' : 'Remove from the bar', icon: 'close' as const, run: () => { const f = [...flow]; f[at] = GAP; this.save(f); } }] : []),
       ...(at !== undefined && flow[at] === '|' ? [{ label: 'Remove separator', icon: 'close' as const, run: () => this.save(flow.filter((_, i) => i !== at)) }] : []),
       { label: 'Customize…', icon: 'settings', run: () => commandChooser('Commands Bar', this.keys, this.icons, ids.filter((x) => x !== '|' && x !== GAP), (sel) => {
         // Keep the current places, separators and empty blocks; new ones go at the end.
         const keep = flow.filter((x) => x === '|' || x === GAP || sel.includes(x));
-        this.save([...keep, ...sel.filter((x) => x !== SNAP && !keep.includes(x))], sel.includes(SNAP));
+        this.save([...keep, ...sel.filter((x) => !keep.includes(x))]);
       }, false, true) },
       { label: 'Add separator', icon: 'plus', run: () => this.save(at !== undefined ? [...flow.slice(0, at + 1), '|', ...flow.slice(at + 1)] : [...flow, '|']) },
-      ...(!ids.includes(SNAP) ? [{ label: 'Show snapping controls', icon: 'magnet' as const, run: () => this.save(flow, true) }] : []),
+      ...(!ids.includes(SNAP) ? [{ label: 'Show snapping controls', icon: 'magnet' as const, run: () => this.setSnap(true) }] : []),
       { label: 'Reset', run: () => { setPrefs({ commandBar: undefined }); this.render(); this.onChange(); } }, null,
       { label: 'Hide Commands Bar', icon: 'eyeOff', run: () => this.onHide() },
     ]);
@@ -105,27 +107,29 @@ export class CommandBar {
       if (k === dragged) return { kind: 'gap', idx, el: k };
       return { kind: 'side', idx, after: x > r.left + r.width / 2, el: k };
     }
-    const last = kids.length ? this.rectOf(kids[kids.length - 1]) : undefined, start = last ? last.right : this.row.getBoundingClientRect().left;
-    const stop = this.tail.getBoundingClientRect().left;
+    // The empty bar after the last item (the snapping controls, pinned to the right edge, don't count).
+    const body = kids.filter((k) => !k.classList.contains('pinned')), pin = kids.find((k) => k.classList.contains('pinned'));
+    const start = body.length ? this.rectOf(body[body.length - 1]).right : this.row.getBoundingClientRect().left;
+    const stop = pin ? this.rectOf(pin).left : this.row.getBoundingClientRect().right;
     if (x < start || x >= stop) return dragged ? { kind: 'end', blocks: 0 } : { kind: 'away' };
     return { kind: 'end', blocks: Math.floor((x - start) / BLOCK) };
   }
   private hideMarks() { this.slot.hidden = true; this.side.hidden = true; }
-  /** Show a target: a block highlight, or a bar along the side of a button. `hover`: only empty blocks are shown. */
-  private showTarget(t: Target, hover = false) {
+  /** Show a target (while dragging): a block highlight, or a bar along the side of a button. */
+  private showTarget(t: Target) {
     this.hideMarks();
     const bar = this.el.getBoundingClientRect(), ox = -bar.left + this.el.scrollLeft;
     const block = (left: number, r: DOMRect) => { this.slot.style.left = `${left + ox}px`; this.slot.style.top = `${r.top - bar.top}px`; this.slot.style.width = `${BLOCK - 1}px`; this.slot.style.height = `${r.height}px`; this.slot.hidden = false; };
     if (t.kind === 'gap') block(this.rectOf(t.el).left, this.rectOf(t.el));
     else if (t.kind === 'end') {
-      const kids = this.rowItems(), last = kids.length ? this.rectOf(kids[kids.length - 1]) : this.row.getBoundingClientRect();
+      const kids = this.rowItems(), body = kids.filter((k) => !k.classList.contains('pinned'));
+      const left = body.length ? this.rectOf(body[body.length - 1]).right : this.row.getBoundingClientRect().left;
       const ref = kids.find((k) => k.classList.contains('cmd-btn') && !k.classList.contains('lifted'));
-      const rr = ref ? this.rectOf(ref) : last;
-      block((kids.length ? last.right : last.left) + t.blocks * BLOCK, rr);
-    } else if (t.kind === 'side' && !hover) {
-      const r = this.rectOf(t.el);
+      block(left + t.blocks * BLOCK, ref ? this.rectOf(ref) : this.row.getBoundingClientRect());
+    } else if (t.kind === 'side') {
+      const r = this.rectOf(t.el), ref = this.rowItems().find((k) => k.classList.contains('cmd-btn') && !k.classList.contains('lifted')), rr = ref ? this.rectOf(ref) : r;
       this.side.style.left = `${(t.after ? r.right - 3 : r.left) + ox}px`;
-      this.side.style.top = `${r.top - bar.top}px`; this.side.style.height = `${r.height}px`;
+      this.side.style.top = `${rr.top - bar.top}px`; this.side.style.height = `${rr.height}px`; // always a button's height
       this.side.hidden = false;
     }
   }
@@ -140,7 +144,7 @@ export class CommandBar {
     let moving = false, target: Target = { kind: 'away' };
     const move = (ev: PointerEvent) => {
       if (!moving && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 5) return;
-      if (!moving) { moving = true; this.dragging = true; this.rects = new Map(this.rowItems().map((k) => [k, k.getBoundingClientRect()])); el.classList.add('lifted'); }
+      if (!moving) { moving = true; this.rects = new Map(this.rowItems().map((k) => [k, k.getBoundingClientRect()])); el.classList.add('lifted'); }
       el.style.transform = `translate(${ev.clientX - x0}px, ${ev.clientY - y0}px)`;
       target = this.targetAt(ev.clientX, ev.clientY, el);
       el.classList.toggle('away', target.kind === 'away');
@@ -149,7 +153,7 @@ export class CommandBar {
     const up = () => {
       window.removeEventListener('pointermove', move, true); window.removeEventListener('pointerup', up, true);
       el.classList.remove('lifted', 'away'); el.style.transform = '';
-      this.dragging = false; this.rects = null; this.hideMarks();
+      this.rects = null; this.hideMarks();
       const flow = this.flow();
       if (!moving) { if (!special && flow[i] !== '|') { this.keys.run(flow[i]); this.refresh(); } return; }
       // A drag isn't a click on whatever is under the pointer when it ends.
@@ -167,8 +171,11 @@ export class CommandBar {
         // Beside a button: into the empty block there if there is one, else the rest moves along.
         if (f[at] === GAP) f[at] = item; else f.splice(at, 0, item);
       } else {
-        while (f.length < flow.length + target.blocks) f.push(GAP);
+        // Into the empty bar: empty blocks, then the button, before the snapping controls when they end the row.
+        const pin = flow[flow.length - 1] === SNAP && i !== flow.length - 1 ? f.pop() : undefined, n = f.length;
+        while (f.length < n + target.blocks) f.push(GAP);
         f.push(item);
+        if (pin) f.push(pin);
       }
       this.save(f);
     };
@@ -191,12 +198,10 @@ export class CommandBar {
         (el as HTMLElement & { _act?: typeof a })._act = a;
       }
       el.dataset.idx = String(i);
+      if (id === SNAP && i === flow.length - 1) el.classList.add('pinned');
       el.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); if (id === GAP) this.menu(e.clientX, e.clientY); else this.menu(e.clientX, e.clientY, i); };
       return el;
     }));
-    const snap = this.items().includes(SNAP) && this.special[SNAP];
-    this.tail.replaceChildren(...(snap ? [h('div', { class: 'cmd-special cmd-snapctl' }, this.special[SNAP]())] : []));
-    this.tail.oncontextmenu = (e) => { e.preventDefault(); this.menu(e.clientX, e.clientY, undefined, true); };
     this.refresh();
   }
   /** Grey out what can't run right now. */

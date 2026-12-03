@@ -2155,9 +2155,9 @@ body.theme-light .ce-bi { color: #a16207; } body.theme-light .ce-br { color: #37
 /* Commands bar: a row of equal blocks (buttons, empty blocks, separators), the snapping controls at the far right */
 .cmdbar { position: relative; }
 .cmd-row { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 1px; height: 100%; }
-.cmd-tail { flex: none; display: flex; align-items: center; margin-left: auto; padding-left: 6px; }
 .cmd-gap { flex: none; width: 28px; height: 26px; }
-.cmd-special { flex: none; display: flex; align-items: center; }
+.cmd-special { flex: none; display: flex; align-items: center; cursor: grab; }
+.cmd-special.pinned { margin-left: auto; }
 .cmd-special .cb-snap { order: 0; margin-left: 0; padding-left: 0; gap: 1px; }
 /* Every control on the bar is a button's size: the magnet and its drop-down too. */
 .cmdbar .cb-snap .cb-magnet, .cmdbar .cb-snap .cb-snapdrop { width: 28px; height: 26px; padding: 0; border: 0; border-radius: var(--r); background: transparent; color: var(--text); display: grid; place-items: center; }

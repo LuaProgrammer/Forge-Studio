@@ -103,9 +103,6 @@ export class ControlBar extends Panel {
   build() {
     const ed = this.ed, s = ed.store, ids = topLevelSelection(s);
     const tool = ed.tool?.id as ToolId | undefined;
-    // Snapping lives on the Commands bar now (to save room here); it comes back here at the far right (CSS order)
-    // when that bar is hidden or the snapping controls were taken off it.
-    if (this.snapHere()) this.el.append(this.snapControl());
     const label = tool === 'direct' ? 'Nodes' : ids.length === 1 ? kindName(s.get(ids[0])!) : ids.length ? `${ids.length} Objects` : 'No Selection';
     this.el.append(h('span', { class: 'cb-label' }, label));
     const single = ids.length === 1 ? s.get(ids[0])! : null;
@@ -321,11 +318,9 @@ export class ControlBar extends Panel {
 
 
   // ───────────── snapping magnet ─────────────
-  /** Whether this bar shows the snapping controls (the app says: only while the Commands bar doesn't). */
-  snapHere: () => boolean = () => true;
   /** The snapping controls changed state (the copy on the Commands bar redraws). */
   onSnap: () => void = () => {};
-  /** The magnet (snapping on / off) and its options drop-down, for this bar or the Commands bar. */
+  /** The magnet (snapping on / off) and its options drop-down, for the Commands bar. */
   snapControl() {
     const st = this.ed.snapper.settings;
     const mag = h('button', { class: `cb-magnet${st.enabled ? ' on' : ''}`, title: `Snapping ${st.enabled ? 'on' : 'off'} (%)` }, svgIcon(ICONS.magnet, 16));
