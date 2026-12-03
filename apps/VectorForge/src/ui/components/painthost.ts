@@ -28,6 +28,8 @@ export interface PaintHost {
   subscribe?(fn: () => void): () => void;
   /** The editor, for the eyedropper on the canvas, pattern picking, pictures and the document's colors. */
   ed?: Editor;
+  /** `subscribe` is cheap and local (a plain color's own listeners): color boxes follow it too. */
+  local?: boolean;
 }
 
 export const modeOf = (p: Paint): PaintMode | null =>
@@ -78,10 +80,13 @@ export function editorPaintHost(ed: Editor, which: 'fill' | 'stroke', index = -1
 
 /** A host for a plain color kept anywhere (a stop, a preset color, the document background). */
 export function colorHost(label: string, get: () => { color: string; alpha: number }, set: (color: string, alpha: number, final: boolean) => void, o: { ed?: Editor; allowNone?: boolean } = {}): PaintHost {
+  // Everything showing this color (its box, its pop-up) follows every change live, whichever of them made it.
+  const fns = new Set<() => void>();
   return {
-    label, ed: o.ed, modes: ['color'], allowNone: o.allowNone ?? false,
+    label, ed: o.ed, modes: ['color'], allowNone: o.allowNone ?? false, local: true,
     get: () => { const c = get(); return { type: 'solid', color: c.color, alpha: c.alpha }; },
-    set: (p, final) => { if (p.type === 'solid') set(p.color, p.alpha, final); },
+    set: (p, final) => { if (p.type === 'solid') { set(p.color, p.alpha, final); for (const f of [...fns]) f(); } },
+    subscribe: (fn) => { fns.add(fn); return () => { fns.delete(fn); }; },
   };
 }
 

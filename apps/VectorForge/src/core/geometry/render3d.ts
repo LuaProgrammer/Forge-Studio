@@ -19,7 +19,8 @@ export interface Render3D {
   /** Draw as vector faces (off: a smooth raster picture, even without ray tracing). */
   vector: boolean;
 }
-export const defaultRender3D = (): Render3D => ({ wireframe: false, raytrace: false, quality: 'medium', denoise: true, vector: true });
+/** Smooth (a raster picture) by default, like Illustrator; Render as Vector gives shaded vector faces. */
+export const defaultRender3D = (): Render3D => ({ wireframe: false, raytrace: false, quality: 'medium', denoise: true, vector: false });
 
 export interface Shadow3D {
   on: boolean;
@@ -52,8 +53,9 @@ interface Tri { p: [V3, V3, V3]; s: [Vec, Vec, Vec]; n: [V3, V3, V3] }
 
 /** The faces as triangles with smooth normals (a corner shared by smooth faces takes their mean). */
 function triangles(faces: Face3D[], cam: Camera): Tri[] {
-  const key = (v: V3) => `${Math.round(v[0] * 64)},${Math.round(v[1] * 64)},${Math.round(v[2] * 64)}`;
-  const acc = new Map<string, V3>();
+  // Corners on one spot share a key (a number: much cheaper than strings for thousands of corners).
+  const key = (v: V3) => (Math.round(v[0] * 64) * 73856093) ^ (Math.round(v[1] * 64) * 19349663) ^ (Math.round(v[2] * 64) * 83492791);
+  const acc = new Map<number, V3>();
   const out: { p: V3[]; f: Face3D }[] = [];
   for (const f of faces) {
     if (f.away) continue;
@@ -93,7 +95,6 @@ export function renderSolid(faces: Face3D[], cam: Camera, color: [number, number
   if (!tris.length) return null;
   // Light directions (toward the lights), the eye, the material.
   const lights = p.lights.map((l) => ({ l, dir: lightDirection(l) }));
-  const eyeAt = (v: V3): V3 => (cam.eye === null ? [0, 0, 1] : unit(sub([0, 0, cam.eye], v)));
   // The ground: a wall behind the solid or a floor below it, in view space.
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const t of tris) for (let i = 0; i < 3; i++) { const s = t.s[i]; x0 = Math.min(x0, s.x); y0 = Math.min(y0, s.y); x1 = Math.max(x1, s.x); y1 = Math.max(y1, s.y); }
@@ -131,13 +132,30 @@ export function renderSolid(faces: Face3D[], cam: Camera, color: [number, number
       }
     }
   };
+  // The solid into the G-buffer (inlined: this loop is most of the render's time).
   for (const t of tris) {
-    raster(t.s, (i, w0, w1, w2) => {
-      const z = t.p[0][2] * w0 + t.p[1][2] * w1 + t.p[2][2] * w2;
-      if (z <= zb[i]) return;
-      zb[i] = z;
-      for (let c = 0; c < 3; c++) { nb[i * 3 + c] = t.n[0][c] * w0 + t.n[1][c] * w1 + t.n[2][c] * w2; pb[i * 3 + c] = t.p[0][c] * w0 + t.p[1][c] * w1 + t.p[2][c] * w2; }
-    });
+    const ax = (t.s[0].x - x0) * k, ay = (t.s[0].y - y0) * k, bx = (t.s[1].x - x0) * k, by = (t.s[1].y - y0) * k, cx = (t.s[2].x - x0) * k, cy = (t.s[2].y - y0) * k;
+    const area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+    if (Math.abs(area) < 1e-12) continue;
+    const inv = 1 / area;
+    const minX = Math.max(0, Math.floor(Math.min(ax, bx, cx))), maxX = Math.min(W - 1, Math.ceil(Math.max(ax, bx, cx)));
+    const minY = Math.max(0, Math.floor(Math.min(ay, by, cy))), maxY = Math.min(H - 1, Math.ceil(Math.max(ay, by, cy)));
+    if (minX > maxX || minY > maxY) continue;
+    const [p0, p1, p2] = t.p, [n0, n1, n2] = t.n;
+    for (let y = minY; y <= maxY; y++) {
+      const py = y + 0.5;
+      for (let x = minX; x <= maxX; x++) {
+        const px = x + 0.5;
+        const w0 = ((bx - px) * (cy - py) - (by - py) * (cx - px)) * inv, w1 = ((cx - px) * (ay - py) - (cy - py) * (ax - px)) * inv, w2 = 1 - w0 - w1;
+        if (w0 < -1e-6 || w1 < -1e-6 || w2 < -1e-6) continue;
+        const i = y * W + x, z = p0[2] * w0 + p1[2] * w1 + p2[2] * w2;
+        if (z <= zb[i]) continue;
+        zb[i] = z;
+        const j = i * 3;
+        nb[j] = n0[0] * w0 + n1[0] * w1 + n2[0] * w2; nb[j + 1] = n0[1] * w0 + n1[1] * w1 + n2[1] * w2; nb[j + 2] = n0[2] * w0 + n1[2] * w1 + n2[2] * w2;
+        pb[j] = p0[0] * w0 + p1[0] * w1 + p2[0] * w2; pb[j + 1] = p0[1] * w0 + p1[1] * w1 + p2[1] * w2; pb[j + 2] = z;
+      }
+    }
   }
   // Ray tracing: a shadow map per light (orthographic, along the light), and occlusion from the depth buffer.
   const rt = r.raytrace;
@@ -210,32 +228,39 @@ export function renderSolid(faces: Face3D[], cam: Camera, color: [number, number
       for (let i = 0; i < N; i++) shadowTerm[i * lights.length + li] = sm[i];
     }
   }
+  const LN = lights.length, Ld = lights.map((x) => x.dir), Li = lights.map((x) => x.l.intensity), Ls = lights.map((x) => x.l.softness), Lc = lights.map((x) => x.l.color);
+  const spec = p.specular, shin = p.shininess, persp = cam.eye !== null, eye = cam.eye ?? 0;
   for (let i = 0; i < N; i++) {
     if (zb[i] === -Infinity) continue;
-    const n = unit([nb[i * 3], nb[i * 3 + 1], nb[i * 3 + 2]]), v: V3 = [pb[i * 3], pb[i * 3 + 1], pb[i * 3 + 2]];
-    const occl = ao ? ao[i] : 1;
+    const j = i * 3;
+    let nx = nb[j], ny = nb[j + 1], nz = nb[j + 2];
+    const nl = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1; nx /= nl; ny /= nl; nz /= nl;
     let rr = 0, gg = 0, bb2 = 0, sr = 0, sg = 0, sb = 0;
     if (!p.shade) { rr = gg = bb2 = 1; }
     else {
-      rr = gg = bb2 = amb * occl;
-      const toEye = eyeAt(v);
-      lights.forEach(({ l, dir }, li) => {
-        const lit = rt ? shadowTerm[i * lights.length + li] : 1;
-        const diff = l.intensity * Math.max(0, (dot(n, dir) + l.softness) / (1 + l.softness)) * lit;
-        rr += diff * l.color[0]; gg += diff * l.color[1]; bb2 += diff * l.color[2];
-        if (p.specular > 0 && diff > 0) {
-          const hv = unit([dir[0] + toEye[0], dir[1] + toEye[1], dir[2] + toEye[2]]);
-          const s = p.specular * l.intensity * Math.pow(Math.max(0, dot(n, hv)), p.shininess) * lit;
-          sr += s * l.color[0]; sg += s * l.color[1]; sb += s * l.color[2];
+      rr = gg = bb2 = amb * (ao ? ao[i] : 1);
+      // Toward the eye: straight at the viewer, or (with perspective) toward the eye point.
+      let ex = 0, ey = 0, ez = 1;
+      if (persp) { ex = -pb[j]; ey = -pb[j + 1]; ez = eye - pb[j + 2]; const el = Math.sqrt(ex * ex + ey * ey + ez * ez) || 1; ex /= el; ey /= el; ez /= el; }
+      for (let li = 0; li < LN; li++) {
+        const d = Ld[li], lit = rt ? shadowTerm[i * LN + li] : 1, soft = Ls[li];
+        const diff = Li[li] * Math.max(0, (nx * d[0] + ny * d[1] + nz * d[2] + soft) / (1 + soft)) * lit;
+        const c = Lc[li];
+        rr += diff * c[0]; gg += diff * c[1]; bb2 += diff * c[2];
+        if (spec > 0 && diff > 0) {
+          let hx = d[0] + ex, hy = d[1] + ey, hz = d[2] + ez;
+          const hl = Math.sqrt(hx * hx + hy * hy + hz * hz) || 1; hx /= hl; hy /= hl; hz /= hl;
+          const sp = spec * Li[li] * Math.pow(Math.max(0, nx * hx + ny * hy + nz * hz), shin) * lit;
+          sr += sp * c[0]; sg += sp * c[1]; sb += sp * c[2];
         }
-      });
+      }
     }
     // Metal tints its highlight with its own color; plastic highlights stay white.
-    const hl = (c: number, s: number) => s * (255 * (1 - metal) + c * metal);
-    out[i * 4] = color[0] * rr + hl(color[0], sr);
-    out[i * 4 + 1] = color[1] * gg + hl(color[1], sg);
-    out[i * 4 + 2] = color[2] * bb2 + hl(color[2], sb);
-    out[i * 4 + 3] = 255;
+    const o = i * 4, w = 255 * (1 - metal);
+    out[o] = color[0] * rr + sr * (w + color[0] * metal);
+    out[o + 1] = color[1] * gg + sg * (w + color[1] * metal);
+    out[o + 2] = color[2] * bb2 + sb * (w + color[2] * metal);
+    out[o + 3] = 255;
   }
   // The ground shadow, under the solid.
   if (ground && sh) {

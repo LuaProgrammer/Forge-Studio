@@ -7,7 +7,8 @@ import { spriteSheetDialog } from './spritesheet';
 import { HalftonePanel } from './panels/halftone';
 import { CleanupPanel } from './panels/cleanup';
 import { aboutDialog } from './about';
-import { encodeDocument, formatOfPath, SAVE_FORMATS, saveFilters, type SaveFormat } from '../io/save-formats';
+import { pickSaveFormat } from './saveformat';
+import { encodeDocument, formatOfPath, SAVE_FORMATS, type SaveFormat } from '../io/save-formats';
 import { loadCustomShapes } from './shapefields';
 import { launchFiles, registerFileTypes, watchOpenRequests } from '../io/nativehelper';
 import { ArtboardTool } from '../core/tools/artboard-tool';
@@ -1408,12 +1409,16 @@ export class App {
    */
   private async saveAs(copy = false) {
     const d = this.store.doc, cur = d.filePath ? formatOfPath(d.filePath) : null;
-    const ext = cur?.ext[0] ?? 'vforge';
-    const picked = await pickSavePath(copy ? 'Save a Copy' : 'Save As', `${safeName(d.name)}.${ext}`, saveFilters(cur?.id ?? 'vforge'), d.filePath && native() ? dirName(d.filePath) : undefined);
+    // The format first (Windows' save window doesn't say which type was picked in its list), then where.
+    const fid = await new Promise<SaveFormat | null>((res) => pickSaveFormat(copy ? 'Save a Copy' : 'Save As', safeName(d.name), cur?.id ?? null, res));
+    if (!fid) return;
+    const chosen = SAVE_FORMATS.find((x) => x.id === fid)!;
+    const picked = await pickSavePath(copy ? 'Save a Copy' : 'Save As', `${safeName(d.name)}.${chosen.ext[0]}`, [{ name: chosen.name, ext: chosen.ext, mime: chosen.mime }], d.filePath && native() ? dirName(d.filePath) : undefined);
     if (!picked) return;
     let path = picked;
+    // A name typed with another known extension saves in that format; with none, the chosen one is added.
     let f = formatOfPath(path);
-    if (!f) { f = SAVE_FORMATS[0]; path += '.vforge'; }
+    if (!f) { f = chosen; path += `.${chosen.ext[0]}`; }
     const data = await this.encodeAs(f.id);
     if (!data) return;
     const where = await writeFilePath(path, data, f.mime);

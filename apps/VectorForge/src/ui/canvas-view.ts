@@ -180,7 +180,7 @@ export class CanvasView {
     const sc = this.scene, sctx = sc.getContext('2d', { alpha: false, willReadFrequently: smooth } as CanvasRenderingContext2DSettings)!;
     const desk = PREFS.desk ?? { mode: 'theme', color: '#3c3c3c' };
     const { nodes: _n, guides: _g, assets: _a, snapshots: _s, filePath: _f, name: _nm, ...meta } = d as unknown as Record<string, unknown>;
-    const sig = JSON.stringify([vp.zoom, k, W, H, this.rot, desk, this.colors, ed.outlineMode, ed.showPixelGrid, this.sceneEpoch, ed.sceneEpoch, s.untracked, meta, ed.sceneSkip ? [...ed.sceneSkip].join() : '', ed.sceneOpacity]);
+    const sig = JSON.stringify([vp.zoom, k, W, H, this.rot, desk, PREFS.checker ?? null, this.colors, ed.outlineMode, ed.showPixelGrid, this.sceneEpoch, ed.sceneEpoch, s.untracked, meta, ed.sceneSkip ? [...ed.sceneSkip].join() : '', ed.sceneOpacity]);
     const last = this.sceneKey;
     const same = !!last && last.sig === sig && last.ver === s.version && last.doc === d;
     const dx = last ? Math.round((vp.panX - last.panX) * k) : 0, dy = last ? Math.round((vp.panY - last.panY) * k) : 0;

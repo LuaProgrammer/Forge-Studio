@@ -84,12 +84,12 @@ describe('Paint Bucket regions', () => {
   };
   const area = (rings: { x: number; y: number }[][]) => Math.abs(rings.reduce((a, r) => a + polygonArea(r), 0));
 
-  it('inside the overlap: exactly the overlap', () => {
+  it('over the top object: the whole visible object (a duplicate of its shape)', () => {
     const r = bucketRegion(two(), { x: 75, y: 50 }, { gap: 0, outlines: true });
     expect(r).not.toBeNull();
-    expect(area(r!.rings)).toBeCloseTo(50 * 100, 0);
+    expect(area(r!.rings)).toBeCloseTo(100 * 100, 0);
   });
-  it('inside one object only: that object less the other', () => {
+  it('over the object underneath: only its visible part', () => {
     const r = bucketRegion(two(), { x: 20, y: 50 }, { gap: 0, outlines: true });
     expect(area(r!.rings)).toBeCloseTo(50 * 100, 0);
     expect(r!.covering.length).toBe(1);
@@ -196,5 +196,24 @@ describe('3D and Materials (Dec 3)', () => {
     const gltf = JSON.parse(await encodeMesh(m, 'gltf', 'Cross').text());
     expect(gltf.asset.version).toBe('2.0');
     expect(gltf.accessors[1].count).toBe(m.tris.length);
+  });
+});
+
+describe('3D wireframes and Paint Bucket (Dec 3, second batch)', () => {
+  it('wireframes are the shaping lines only (outlines, creases, contours), chained into long paths', async () => {
+    const { wireLines } = await import('../src/core/solid3d');
+    const { defaultSolid3D, buildSolid } = await import('../src/core/geometry/solid3d');
+    const { shapeNode } = await import('../src/core/geometry/shapes');
+    const d = shapeNode('heart', 200, 180, {}).d;
+    const src = { d, rule: 'nonzero' as const, fill: { type: 'solid' as const, color: '#ff0000', alpha: 1 }, stroke: { type: 'none' as const }, strokeWidth: 0, name: 'H', node: {} as never };
+    const inflate = wireLines({ p: defaultSolid3D('inflate'), src });
+    const faces = buildSolid(d, defaultSolid3D('inflate')).length;
+    // A few long contour rings, not thousands of triangle edges.
+    expect(inflate.length).toBeGreaterThan(5);
+    expect(inflate.length).toBeLessThan(faces / 20);
+    expect(inflate.filter((sp) => sp.closed).length).toBeGreaterThan(3);
+    const box = wireLines({ p: defaultSolid3D('extrude'), src: { ...src, d: shapeNode('cross', 100, 100, {}).d } });
+    expect(box.length).toBeGreaterThan(0);
+    expect(box.reduce((a, sp) => a + sp.nodes.length, 0)).toBeLessThan(200);
   });
 });

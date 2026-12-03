@@ -74,15 +74,26 @@ export class Solid3DPanel extends Panel {
   }
   private p(): Solid3DParams { return this.solid()!.solid3d!.p; }
 
-  /** Change a setting: the faces are rebuilt now; `final` ends the undo step. */
+  /**
+   * Change a setting. While it is being dragged the changes are gathered and the solid redrawn once a frame (a quick
+   * picture); `final` redraws it fully and ends the undo step.
+   */
+  private pending: ((p: Solid3DParams) => void)[] = [];
+  private frame = 0;
   private set(change: (p: Solid3DParams) => void, final: boolean, label = '3D effect') {
-    const g = this.solid();
-    if (!g) return;
+    this.pending.push(change);
+    if (!final) { if (!this.frame) this.frame = requestAnimationFrame(() => { this.frame = 0; this.apply(false, label); }); return; }
+    if (this.frame) { cancelAnimationFrame(this.frame); this.frame = 0; }
+    this.apply(true, label);
+  }
+  private apply(final: boolean, label: string) {
+    const g = this.solid(), changes = this.pending;
+    this.pending = [];
+    if (!g || !changes.length) return;
     const s = this.ed.store;
     this.locked++;
     try {
-      // While a field is dragged the solid shows its fast vector faces; the picture (raster render) comes when done.
-      const err = updateSolid3D(s, g.id, change, !final);
+      const err = updateSolid3D(s, g.id, (p) => { for (const c of changes) c(p); }, !final);
       s.emit('change');
       if (err) { toast(err); this.ed.status(err); } else if (final) s.commit(label);
     } finally { this.locked--; }
@@ -225,7 +236,7 @@ export class Solid3DPanel extends Panel {
       const z = Math.sqrt(Math.max(0, 1 - x * x - y * y));
       const rot = (Math.atan2(-y, x) * 180) / Math.PI, height = (Math.asin(Math.min(1, z)) * 180) / Math.PI;
       this.set((p) => { const l = p.lights[Math.min(this.light, p.lights.length - 1)]; l.rotation = Math.round(rot * 10) / 10; l.height = Math.round(height * 10) / 10; l.behind = behind; }, final, 'Light');
-      paint();
+      requestAnimationFrame(() => requestAnimationFrame(paint));
     };
     cv.onpointerdown = (e) => {
       // A press near another light's dot picks that light first.

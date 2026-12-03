@@ -61,6 +61,8 @@ export interface Prefs {
   workspace?: WorkspacePrefs;
   /** Snapping options (the magnet on the control bar). */
   snap?: Partial<SnapSettings>;
+  /** Save As: the format picked last. */
+  saveFormat?: string;
   /** Shapes tool: the user's own shapes (gallery › My shapes). */
   customShapes?: import('../core/geometry/shapes').CustomShape[];
   /** Path › Clean Up Path options (only the ones changed from the defaults). */

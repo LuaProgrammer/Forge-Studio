@@ -42,6 +42,14 @@ function softwareCtx(ctx: Ctx): boolean {
   try { return !!(ctx as CanvasRenderingContext2D).getContextAttributes?.().willReadFrequently; } catch { return false; }
 }
 
+/** A cheap fingerprint of a picture's data (its length and characters sampled along it): tells a redrawn picture apart. */
+function picSig(src: string): string {
+  let h = src.length;
+  const step = Math.max(1, Math.floor(src.length / 97));
+  for (let i = 0; i < src.length; i += step) h = (Math.imul(h, 31) + src.charCodeAt(i)) | 0;
+  return String(h);
+}
+
 /** Scene renderer: draws the document tree with Canvas 2D using cached Path2D objects. */
 export class Renderer {
   private paths = new Map<string, { rev: string | number; p: Path2D }>();
@@ -59,19 +67,37 @@ export class Renderer {
     for (const id of [...this.images.keys()]) if (!(id in assets)) this.images.delete(id);
   }
 
+  /**
+   * A picture, decoded once. A picture whose data changed (the 3D render redrawn while a setting is dragged) loads
+   * again; the old one keeps showing until the new one is ready, so nothing flickers.
+   */
   image(assetId: string): HTMLImageElement | null {
+    const src = this.store.doc.assets[assetId];
     let img = this.images.get(assetId);
+    if (img && src && img.dataset.src !== picSig(src)) {
+      const next = this.loading.get(assetId);
+      if (!next || next.dataset.src !== picSig(src)) {
+        const fresh = new Image();
+        fresh.decoding = 'async';
+        fresh.dataset.src = picSig(src);
+        fresh.onload = () => { if (this.loading.get(assetId) === fresh) { this.loading.delete(assetId); this.images.set(assetId, fresh); this.onAsync(); } };
+        fresh.src = src;
+        this.loading.set(assetId, fresh);
+      }
+      return img.complete && img.naturalWidth ? img : null;
+    }
     if (!img) {
-      const src = this.store.doc.assets[assetId];
       if (!src || typeof Image === 'undefined') return null;
       img = new Image();
       img.decoding = 'async';
+      img.dataset.src = picSig(src);
       img.onload = () => this.onAsync();
       img.src = src;
       this.images.set(assetId, img);
     }
     return img.complete && img.naturalWidth ? img : null;
   }
+  private loading = new Map<string, HTMLImageElement>();
 
   /** The pictures loaded for drawing: how many, and what they take once decoded (width × height × 4 bytes each). */
   imageStats() {

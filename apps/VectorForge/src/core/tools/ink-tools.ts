@@ -44,7 +44,8 @@ export interface BucketRegion { rings: RingSet; sources: Source[]; covering: num
 
 /**
  * The exact area around a point, traced the way the Shape Builder cuts its pieces (vector booleans, not pixels):
- *  • inside one or more objects: their overlap there, less every other object over or under that spot (one piece);
+ *  • inside objects: what is seen there — the topmost object over the point, less the objects above it (an object
+ *    nothing covers comes out whole, a duplicate of its shape);
  *  • in an empty spot the objects close around: that enclosed area (small gaps up to `gap` px closed first), less
  *    any object sitting inside it.
  * `null` when the point is in an open area (nothing closes around it).
@@ -60,20 +61,19 @@ export function bucketRegion(s: Store, p: Vec, o: { gap: number; outlines: boole
   const big = (r: RingSet) => Math.abs(r.reduce((a, q) => a + polygonArea(q), 0)) > 0.05;
   const pick = (r: RingSet) => (e.splitComponents ?? splitComponents)(r).find((c) => pointInRings(p, c)) ?? null;
   if (covering.length) {
-    // The overlap of everything over the point…
-    let rings: RingSet = sources[covering[0]].region;
-    for (const i of covering.slice(1)) rings = e.boolean('intersect', rings, 1, sources[i].region, 1);
-    // …less everything else that reaches into it (each piece of the Shape Builder is one such face).
+    // What you see there: the topmost object over the point, less whatever lies above it. An object nothing covers is
+    // copied whole; one partly hidden gives just its visible part (objects under it don't cut it).
+    const top = covering[covering.length - 1];
+    let rings: RingSet = sources[top].region;
     const box = boxOfRings(rings);
-    for (let i = 0; i < sources.length; i++) {
-      if (covering.includes(i)) continue;
+    for (let i = top + 1; i < sources.length; i++) {
       const b = boxOfRings(sources[i].region);
       if (b.x1 < box.x0 || b.x0 > box.x1 || b.y1 < box.y0 || b.y0 > box.y1) continue;
       rings = e.boolean('subtract', rings, 1, sources[i].region, 1);
       if (!rings.length) break;
     }
     const part = rings.length ? pick(rings) : null;
-    return part && big(part) ? { rings: part, sources, covering } : null;
+    return part && big(part) ? { rings: part, sources, covering: [top] } : null;
   }
   // An empty spot: the hole of the objects' union that holds it.
   let union: RingSet = [];

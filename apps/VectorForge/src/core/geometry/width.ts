@@ -75,39 +75,51 @@ function measure(d: PathData, tol: number): Measured {
   });
 }
 
-/** JS fallback of the Rust `width_outline`: a trapezoid per segment and a disc per inner point, unioned. */
-function outlineJS(pts: Vec[], closed: boolean, half: number[]): RingSet {
-  const n = pts.length, out: Vec[][] = [];
-  const segs = closed ? n : n - 1;
-  const ccw = (r: Vec[]) => { let a = 0; for (let i = 0, j = r.length - 1; i < r.length; j = i++) a += (r[j].x + r[i].x) * (r[j].y - r[i].y); return a < 0 ? r.reverse() : r; };
-  for (let i = 0; i < segs; i++) {
-    const a = pts[i], b = pts[(i + 1) % n], wa = Math.max(0, half[i]), wb = Math.max(0, half[(i + 1) % n]);
-    const dx = b.x - a.x, dy = b.y - a.y, l = Math.hypot(dx, dy);
-    if (l < 1e-12 || (wa <= 0 && wb <= 0)) continue;
-    const nx = -dy / l, ny = dx / l;
-    out.push(ccw([{ x: a.x + nx * wa, y: a.y + ny * wa }, { x: b.x + nx * wb, y: b.y + ny * wb }, { x: b.x - nx * wb, y: b.y - ny * wb }, { x: a.x - nx * wa, y: a.y - ny * wa }]));
-  }
-  for (let i = closed ? 0 : 1; i < (closed ? n : n - 1); i++) {
-    const r = half[i];
-    if (r <= 1e-9) continue;
-    const k = Math.max(12, Math.min(48, Math.round(Math.sqrt(r * 2) * 4)));
-    out.push(Array.from({ length: k }, (_, j) => ({ x: pts[i].x + Math.cos((j / k) * Math.PI * 2) * r, y: pts[i].y + Math.sin((j / k) * Math.PI * 2) * r })));
-  }
-  return out.length ? engine().normalize(out, 0) : [];
-}
-
-/** The area a variable-width stroke paints, in the path's own coordinates (fill with even-odd). */
+/**
+ * The area a variable-width stroke paints, in the path's own coordinates (fill with even-odd). Built as a ribbon: the
+ * centre line sampled finely (about every 1.5 × the flattening detail, so the edges are smooth at any zoom), offset
+ * to both sides by the width there along smoothed normals (mitred at bends), and the two sides joined into one
+ * outline — an open path with butt ends, a closed one as the band between its two offset rings. Overlaps where the
+ * ribbon folds over itself are merged (non-zero), so the result has no holes or teeth.
+ */
 export function widthOutline(d: PathData, strokeWidth: number, profile: WidthPoint[], tol: number): RingSet {
   const e = engine(), all: Vec[][] = [];
   for (const r of measured(d, tol)) {
-    const half = r.t.map((t) => (strokeWidth / 2) * widthAt(profile, t));
-    if (e.widthOutline) {
-      const buf = new Float64Array(r.pts.length * 2);
-      r.pts.forEach((p, i) => { buf[i * 2] = p.x; buf[i * 2 + 1] = p.y; });
-      all.push(...e.widthOutline(buf, r.closed, new Float64Array(half)));
-    } else all.push(...outlineJS(r.pts, r.closed, half));
+    // Resample finely: the sampling of `measured` (≈ 400 points a path) is too coarse where the width changes fast.
+    const src = r.walk, ts = r.walkT, pts: Vec[] = [], tt: number[] = [];
+    let len = 0;
+    for (let i = 1; i < src.length; i++) len += Math.hypot(src[i].x - src[i - 1].x, src[i].y - src[i - 1].y);
+    const step = Math.max(tol * 1.5, len / 6000);
+    for (let i = 0; i + 1 < src.length; i++) {
+      const a = src[i], b = src[i + 1], L = Math.hypot(b.x - a.x, b.y - a.y), k = Math.max(1, Math.ceil(L / step));
+      for (let j = 0; j < k; j++) { const f = j / k; pts.push({ x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f }); tt.push(ts[i] + (ts[i + 1] - ts[i]) * f); }
+    }
+    if (!r.closed) { pts.push(src[src.length - 1]); tt.push(ts[ts.length - 1]); }
+    const n = pts.length;
+    if (n < 2) continue;
+    const half = tt.map((t) => (strokeWidth / 2) * widthAt(profile, t));
+    const dir = (i: number, j: number) => { const dx = pts[j].x - pts[i].x, dy = pts[j].y - pts[i].y, l = Math.hypot(dx, dy); return l < 1e-12 ? null : { x: dx / l, y: dy / l }; };
+    const left: Vec[] = [], right: Vec[] = [];
+    for (let i = 0; i < n; i++) {
+      const prev = r.closed ? (i + n - 1) % n : Math.max(0, i - 1), next = r.closed ? (i + 1) % n : Math.min(n - 1, i + 1);
+      const d1 = dir(prev, i) ?? dir(i, next), d2 = dir(i, next) ?? d1;
+      if (!d1 || !d2) continue;
+      let tx = d1.x + d2.x, ty = d1.y + d2.y;
+      const tl = Math.hypot(tx, ty);
+      if (tl < 1e-9) { tx = d2.x; ty = d2.y; } else { tx /= tl; ty /= tl; }
+      // Mitre: the offset grows at a bend so the side keeps its distance from both segments (at most 3 ×).
+      const cosHalf = Math.max(1 / 3, tx * d2.x + ty * d2.y), h = half[i] / cosHalf;
+      const nx = -ty, ny = tx;
+      left.push({ x: pts[i].x + nx * h, y: pts[i].y + ny * h });
+      right.push({ x: pts[i].x - nx * h, y: pts[i].y - ny * h });
+    }
+    if (left.length < 2) continue;
+    if (r.closed) all.push(left, right.reverse());
+    else all.push([...left, ...right.reverse()]);
   }
-  return all.length > 1 ? e.normalize(all, 1) : all;
+  if (!all.length) return [];
+  // Non-zero: a closed band's two rings run opposite ways (the hole stays open), folds merge.
+  return e.normalize(all, 0);
 }
 
 /** Where on the path a point is: t (0…1), the point on the path and the path's normal there. */

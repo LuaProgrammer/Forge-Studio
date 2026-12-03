@@ -75,6 +75,8 @@ export function defaultSolid3D(kind: Solid3DKind = 'extrude'): Solid3DParams {
     inflate: { depth: 0, volume: 50, bothSides: false, twist: 0, taper: 1, cap: true },
     revolve: { angle: 360, offset: 0, edge: 'left', segments: 64, capEnds: true },
     lights: [defaultLight()], ambient: 0.25, shade: true, specular: 0, shininess: 20, metallic: 0,
+    // Smooth shading (a raster picture, like Illustrator's) unless Render as Vector is turned on.
+    render: { wireframe: false, raytrace: false, quality: 'medium', denoise: true, vector: false },
   };
 }
 

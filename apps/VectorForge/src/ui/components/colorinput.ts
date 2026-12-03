@@ -62,7 +62,8 @@ export class ColorInput {
       this.sync(true);
     });
     this.text.addEventListener('blur', () => this.sync(true));
-    this.off = onColorFormat(() => this.sync(true));
+    const offFmt = onColorFormat(() => this.sync(true)), offHost = o.host.local ? o.host.subscribe?.(() => this.sync()) : undefined;
+    this.off = () => { offFmt(); offHost?.(); };
     this.sync();
   }
   destroy() { this.off(); }

@@ -2152,15 +2152,22 @@ body.theme-light .ce-bi { color: #a16207; } body.theme-light .ce-br { color: #37
 .ab-row { display: flex; justify-content: space-between; gap: 12px; }
 .ab-row span { color: var(--muted); }
 .ab-credit { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.5; }
-/* Commands bar: a control of its own (the snapping magnet), and the line where a dragged item will land */
+/* Commands bar: a row of equal blocks (buttons, empty blocks, separators), the snapping controls at the far right */
 .cmdbar { position: relative; }
+.cmd-row { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 1px; height: 100%; }
+.cmd-tail { flex: none; display: flex; align-items: center; margin-left: auto; padding-left: 6px; }
+.cmd-gap { flex: none; width: 28px; height: 26px; }
 .cmd-special { flex: none; display: flex; align-items: center; }
-.cmd-special .cb-snap { order: 0; margin-left: 0; padding-left: 0; }
-.cmd-special .cb-snap .cb-magnet, .cmd-special .cb-snapdrop { height: 24px; }
+.cmd-special .cb-snap { order: 0; margin-left: 0; padding-left: 0; gap: 1px; }
+/* Every control on the bar is a button's size: the magnet and its drop-down too. */
+.cmdbar .cb-snap .cb-magnet, .cmdbar .cb-snap .cb-snapdrop { width: 28px; height: 26px; padding: 0; border: 0; border-radius: var(--r); background: transparent; color: var(--text); display: grid; place-items: center; }
+.cmdbar .cb-snap .cb-magnet:hover, .cmdbar .cb-snap .cb-snapdrop:hover { background: var(--hover); color: var(--text-hi); }
+.cmdbar .cb-snap .cb-magnet.on { background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--accent-hi); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent); }
 .cmd-special.lifted { position: relative; z-index: 3; background: var(--panel); box-shadow: 0 4px 12px var(--shadow); border-radius: var(--r); }
 .cmd-special.away { opacity: .35; }
-.cmd-drop { position: absolute; top: 3px; bottom: 3px; width: 2px; border-radius: 1px; background: var(--accent); box-shadow: 0 0 0 1px rgba(0,0,0,.35); pointer-events: none; z-index: 4; }
-.cmd-drop[hidden] { display: none; }
+.cmd-slot { position: absolute; border-radius: var(--r); background: color-mix(in srgb, var(--accent) 14%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 60%, transparent); pointer-events: none; z-index: 2; }
+.cmd-side { position: absolute; width: 3px; border-radius: 2px; background: var(--accent); pointer-events: none; z-index: 4; }
+.cmd-slot[hidden], .cmd-side[hidden] { display: none; }
 /* 3D and Materials: render settings, materials, lighting presets and the light sphere */
 .s3-title { display: flex; align-items: center; justify-content: space-between; }
 .s3-render.active { color: var(--accent-hi); }
@@ -2176,3 +2183,13 @@ body.theme-light .ce-bi { color: #a16207; } body.theme-light .ce-br { color: #37
 .s3-mat-ball, .s3-lp-ball { width: 30px; height: 30px; border-radius: 50%; box-shadow: 0 1px 3px rgba(0,0,0,.5); }
 .s3-sphere-wrap { display: flex; justify-content: center; padding: 6px 0 2px; }
 .s3-sphere { border-radius: 50%; cursor: crosshair; background: transparent; }
+/* Save As: format list */
+.sf { display: flex; flex-direction: column; gap: 10px; width: 420px; max-width: 100%; }
+.sf-list { display: flex; flex-direction: column; gap: 2px; max-height: 60vh; overflow: auto; }
+.sf-head { margin: 8px 0 2px; color: var(--muted); font-size: 10.5px; text-transform: uppercase; letter-spacing: .05em; }
+.sf-it { display: flex; align-items: center; gap: 10px; padding: 4px 8px; border-radius: var(--r); text-align: left; }
+.sf-it b { width: 56px; color: var(--text-hi); font-variant-numeric: tabular-nums; }
+.sf-it:hover { background: var(--hover); }
+.sf-it.on { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
+.sf-foot { display: flex; align-items: center; gap: 8px; border-top: 1px solid var(--line); padding-top: 8px; }
+.sf-file { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
