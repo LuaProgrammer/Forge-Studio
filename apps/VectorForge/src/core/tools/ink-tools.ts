@@ -3,10 +3,15 @@ import type { Editor, PointerInfo, Tool } from '../editor';
 import type { Paint, PathData, SubPath, VNode } from '../model/types';
 import { apply, applyVec, invert, multiply, rotate, scale, translate, type Mat, type Vec } from '../math/matrix';
 import { createNode } from '../model/factory';
-import { byPaintOrder, cloneSubtree, indexInParent, normalizePathOrigin, topLevelSelection, bakeNode } from '../commands';
+import { byPaintOrder, cloneSubtree, indexInParent, normalizePathOrigin, ringsToFittedPath, topLevelSelection, bakeNode } from '../commands';
 import { regionOf, worldBounds } from '../geometry/compute';
+import type { Store } from '../model/store';
+import type { RingSet } from '../geometry/boolean';
+import { collectSources, pointInRings, splitComponents, type Source } from './shape-builder';
+import { polygonArea } from '../geometry/path';
+import { worldCurves } from '../geometry/curve-keep';
+import { cleanPathData } from '../geometry/cleanup';
 import { fitRing } from '../geometry/fit';
-import { traceMask, TRACE_DEFAULTS } from '../extensions';
 import { engine } from '../geometry/boolean';
 import { COLORS } from './draw';
 
@@ -34,83 +39,149 @@ function addPath(ed: Editor, d: PathData, name: string, style: VNode['style']): 
 
 // ───────────────────────── Paint Bucket ─────────────────────────
 
+/** Where the Paint Bucket would fill: the exact area under a point, and the objects that make it. */
+export interface BucketRegion { rings: RingSet; sources: Source[]; covering: number[] }
+
 /**
- * Click inside an area enclosed by shapes: what you see (in the view) is flood-filled from the click, traced and added
- * as a path with the current fill. Threshold = how different a color may be; Close gaps bridges small openings; Grow
- * widens the result to tuck under the outlines.
+ * The exact area around a point, traced the way the Shape Builder cuts its pieces (vector booleans, not pixels):
+ *  • inside one or more objects: their overlap there, less every other object over or under that spot (one piece);
+ *  • in an empty spot the objects close around: that enclosed area (small gaps up to `gap` px closed first), less
+ *    any object sitting inside it.
+ * `null` when the point is in an open area (nothing closes around it).
+ */
+export function bucketRegion(s: Store, p: Vec, o: { gap: number; outlines: boolean; ids?: string[] }): BucketRegion | null {
+  const e = engine();
+  // Every visible, unlocked object (groups opened), bottom first; the bucket's own earlier fills too.
+  const ids = o.ids ?? s.doc.root.filter((id) => { const L = s.get(id); return !!L && L.visible && !L.locked; }).flatMap((id) => s.childrenOf(id));
+  const sources = collectSources(s, ids, o.outlines).filter((x) => x.region.length);
+  if (!sources.length) return null;
+  const inR = (src: Source) => pointInRings(p, src.region);
+  const covering = sources.map((x, i) => (inR(x) ? i : -1)).filter((i) => i >= 0);
+  const big = (r: RingSet) => Math.abs(r.reduce((a, q) => a + polygonArea(q), 0)) > 0.05;
+  const pick = (r: RingSet) => (e.splitComponents ?? splitComponents)(r).find((c) => pointInRings(p, c)) ?? null;
+  if (covering.length) {
+    // The overlap of everything over the point…
+    let rings: RingSet = sources[covering[0]].region;
+    for (const i of covering.slice(1)) rings = e.boolean('intersect', rings, 1, sources[i].region, 1);
+    // …less everything else that reaches into it (each piece of the Shape Builder is one such face).
+    const box = boxOfRings(rings);
+    for (let i = 0; i < sources.length; i++) {
+      if (covering.includes(i)) continue;
+      const b = boxOfRings(sources[i].region);
+      if (b.x1 < box.x0 || b.x0 > box.x1 || b.y1 < box.y0 || b.y0 > box.y1) continue;
+      rings = e.boolean('subtract', rings, 1, sources[i].region, 1);
+      if (!rings.length) break;
+    }
+    const part = rings.length ? pick(rings) : null;
+    return part && big(part) ? { rings: part, sources, covering } : null;
+  }
+  // An empty spot: the hole of the objects' union that holds it.
+  let union: RingSet = [];
+  for (const x of sources) union = e.boolean('union', union, 1, x.region, 1);
+  const g = Math.max(0, o.gap);
+  const closed = g > 0 ? e.offset(e.offset(union, 1, g / 2), 1, -g / 2) : union;
+  for (const comp of splitComponents(closed)) {
+    for (const hole of comp.slice(1)) {
+      if (!pointInRings(p, [hole])) continue;
+      let rings = e.normalize([hole], 1);
+      // Objects inside the hole (islands) and, with gaps closed, the objects' own edges are taken out.
+      rings = e.boolean('subtract', rings, 1, union, 1);
+      const part = rings.length ? pick(rings) : null;
+      if (part && big(part)) return { rings: part, sources, covering: [] };
+    }
+  }
+  return null;
+}
+function boxOfRings(rings: RingSet) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const r of rings) for (const q of r) { if (q.x < x0) x0 = q.x; if (q.y < y0) y0 = q.y; if (q.x > x1) x1 = q.x; if (q.y > y1) y1 = q.y; }
+  return { x0, y0, x1, y1 };
+}
+
+/**
+ * Paint Bucket, rebuilt on the Shape Builder's tracing: a click makes a brand-new shape of exactly the area under the
+ * pointer — the piece where objects overlap, or the area they enclose — with the current fill and no stroke. Nothing
+ * is rasterized, so the shape follows the objects' own curves at any zoom. The area under the pointer is outlined
+ * before clicking. Close gaps bridges small openings; Grow widens (or shrinks) the new shape; Clean up tidies its
+ * nodes (Path › Clean Up Path).
  */
 export class PaintBucketTool implements Tool {
   id = 'bucket' as const;
   cursor = 'crosshair';
-  hint = 'Click inside an area enclosed by shapes to fill it · settings in the control bar';
+  hint = 'Click inside an area (where objects overlap, or an area they enclose): a new shape of exactly that area in the current fill · settings in the control bar';
+  private hover: { key: string; at: Vec; r: BucketRegion | null } | null = null;
+  private frame = 0;
+  private pending: Vec | null = null;
   constructor(private ed: Editor) {}
+  deactivate() { this.hover = null; if (this.frame) cancelAnimationFrame(this.frame); this.frame = 0; }
+
+  private opts() { const o = this.ed.options; return { gap: Math.max(0, o.bucketGaps), outlines: true }; }
+  private stateKey() { return `${this.ed.store.version}|${this.ed.options.bucketGaps}`; }
+  private regionAt(p: Vec): BucketRegion | null {
+    const h = this.hover;
+    if (h && h.key === this.stateKey() && (h.r ? pointInRings(p, h.r.rings) : h.at.x === p.x && h.at.y === p.y)) return h.r;
+    const r = bucketRegion(this.ed.store, p, this.opts());
+    this.hover = { key: this.stateKey(), at: p, r };
+    return r;
+  }
+
+  move(e: PointerInfo) {
+    this.pending = e.world;
+    if (!this.frame) this.frame = requestAnimationFrame(() => {
+      this.frame = 0;
+      const p = this.pending; if (!p) return;
+      const before = this.hover?.r;
+      this.regionAt(p);
+      if (this.hover?.r !== before) this.ed.requestRender();
+    });
+  }
+
   down(e: PointerInfo) {
-    const ed = this.ed, s = ed.store, vp = ed.viewport, o = ed.options;
-    // Render what's in view at screen resolution (at most 2048 px a side).
-    const k = Math.min(1, 2048 / Math.max(vp.width, vp.height));
-    const W = Math.max(1, Math.round(vp.width * k)), H = Math.max(1, Math.round(vp.height * k));
-    const c = document.createElement('canvas'); c.width = W; c.height = H;
-    const ctx = c.getContext('2d', { willReadFrequently: true })!;
-    const base: Mat = [vp.zoom * k, 0, 0, vp.zoom * k, vp.panX * k, vp.panY * k];
-    ed.renderer.draw(ctx, base);
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    const px = ctx.getImageData(0, 0, W, H).data;
-    const sx = Math.floor(e.screen.x * k), sy = Math.floor(e.screen.y * k);
-    if (sx < 0 || sy < 0 || sx >= W || sy >= H) return;
-    const i0 = (sy * W + sx) * 4, tol = (o.bucketThreshold / 100) * 255;
-    const same = (i: number) => Math.abs(px[i] - px[i0]) <= tol && Math.abs(px[i + 1] - px[i0 + 1]) <= tol && Math.abs(px[i + 2] - px[i0 + 2]) <= tol && Math.abs(px[i + 3] - px[i0 + 3]) <= tol;
-    // Walls: pixels unlike the clicked one, thickened by Close gaps.
-    let wall: Uint8Array = new Uint8Array(W * H);
-    for (let i = 0; i < W * H; i++) wall[i] = same(i * 4) ? 0 : 1;
-    const gaps = Math.round(o.bucketGaps * 2);
-    if (gaps) wall = dilate(wall, W, H, gaps);
-    if (wall[sy * W + sx]) { ed.status('Click inside an area (not on an outline)'); return; }
-    // Flood fill (4-connected), noting whether it leaks out of the view.
-    const fill = new Uint8Array(W * H), stack = [sy * W + sx];
-    fill[sy * W + sx] = 1;
-    let leak = false;
-    while (stack.length) {
-      const p = stack.pop()!, x = p % W, y = (p - x) / W;
-      if (x === 0 || y === 0 || x === W - 1 || y === H - 1) leak = true;
-      for (const q of [x > 0 ? p - 1 : -1, x < W - 1 ? p + 1 : -1, y > 0 ? p - W : -1, y < H - 1 ? p + W : -1]) if (q >= 0 && !fill[q] && !wall[q]) { fill[q] = 1; stack.push(q); }
-    }
-    if (leak) { ed.status('That area is not closed: it runs out of the view (try Close gaps, or zoom out)'); return; }
-    let mask: Uint8Array = gaps ? dilate(fill, W, H, gaps) : fill;
-    const grow = Math.round(o.bucketGrow * vp.zoom * k);
-    if (grow > 0) mask = dilate(mask, W, H, grow);
-    if (grow < 0) mask = erode(mask, W, H, -grow);
-    const d = traceMask(mask, W, H, { ...TRACE_DEFAULTS, speckles: 1, smooth: 0.6, optimize: 0.5 });
+    if (e.button !== 0) return;
+    const ed = this.ed, s = ed.store;
+    const r = this.regionAt(e.world);
+    if (!r) { ed.status('Paint Bucket: nothing closes around that spot (try Close gaps, or click inside an object)'); return; }
+    let rings = r.rings;
+    const grow = ed.options.bucketGrow;
+    if (grow) { rings = engine().offset(rings, 1, grow); if (!rings.length) return; }
+    // The new shape keeps the objects' own curves where its edges follow them.
+    const curves = worldCurves(s, r.sources.map((x) => x.id).filter((id) => s.get(id)));
+    const d = ringsToFittedPath(rings, curves);
     if (!d.length) return;
-    const toWorld = (x: number, y: number) => ({ x: (x / k - vp.panX) / vp.zoom, y: (y / k - vp.panY) / vp.zoom });
-    const wd = d.map((sp) => ({ closed: sp.closed, nodes: sp.nodes.map((a) => { const p = toWorld(a.x, a.y), i = toWorld(a.ix, a.iy), q = toWorld(a.ox, a.oy); return { ...a, x: p.x, y: p.y, ix: i.x, iy: i.y, ox: q.x, oy: q.y }; }) }));
     const st = ed.newStyle(false);
     st.stroke = { type: 'none' };
     st.fillRule = 'evenodd';
-    const id = addPath(ed, wd, 'Bucket fill', st);
-    // Behind the shapes it fills: at the bottom of the active layer, like Inkscape's default.
-    s.move(id, s.get(id)!.parent, 0);
-    s.setSelection([id]);
+    // Over the topmost object it is cut from (so it shows), or, in an enclosed area, under the lowest object around
+    // it (so their outlines stay on top).
+    const near = r.covering.length ? r.sources[r.covering[r.covering.length - 1]] : r.sources.find((x) => x.region.some((q) => q.length)) ?? null;
+    const anchor = near ? (s.get(near.owner) ? near.owner : near.id) : null;
+    const parent = anchor ? s.get(anchor)?.parent ?? s.insertionParent() : s.insertionParent();
+    const inv = invert(s.worldMatrix(parent));
+    const local = d.map((sp) => ({ closed: sp.closed, nodes: sp.nodes.map((a) => { const q = apply(inv, a), i = apply(inv, { x: a.ix, y: a.iy }), o = apply(inv, { x: a.ox, y: a.oy }); return { ...a, x: q.x, y: q.y, ix: i.x, iy: i.y, ox: o.x, oy: o.y }; }) }));
+    const n = createNode({ type: 'path', name: 'Bucket fill', d: ed.options.bucketClean ? cleanPathData(local).d : local, style: st });
+    const index = anchor && s.get(anchor) ? indexInParent(s, anchor) + (r.covering.length ? 1 : 0) : undefined;
+    s.insert(n, parent, index);
+    normalizePathOrigin(s, n.id);
+    s.setSelection([n.id]);
     s.commit('Paint bucket');
+    this.hover = null;
+  }
+
+  overlay(ctx: CanvasRenderingContext2D) {
+    const r = this.hover?.key === this.stateKey() ? this.hover.r : null;
+    if (!r) return;
+    const ed = this.ed, k = ed.dpr, vp = ed.viewport;
+    const p = new Path2D();
+    for (const ring of r.rings) ring.forEach((q, j) => { const x = (q.x * vp.zoom + vp.panX) * k, y = (q.y * vp.zoom + vp.panY) * k; if (j) p.lineTo(x, y); else p.moveTo(x, y); });
+    p.closePath();
+    ctx.save();
+    ctx.fillStyle = 'rgba(45,140,235,.28)'; ctx.fill(p, 'evenodd');
+    ctx.strokeStyle = 'rgba(0,0,0,.45)'; ctx.lineWidth = 2.5 * k; ctx.stroke(p);
+    ctx.setLineDash([5 * k, 3 * k]); ctx.strokeStyle = COLORS.accent; ctx.lineWidth = 1.5 * k; ctx.stroke(p);
+    ctx.restore();
   }
 }
 
-function dilate(m: Uint8Array, W: number, H: number, r: number): Uint8Array {
-  // Cross-shaped dilation, run r times (r is small).
-  let a: Uint8Array = m;
-  for (let n = 0; n < r; n++) {
-    const b = new Uint8Array(W * H);
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-      const i = y * W + x;
-      b[i] = a[i] || (x > 0 && a[i - 1]) || (x < W - 1 && a[i + 1]) || (y > 0 && a[i - W]) || (y < H - 1 && a[i + W]) ? 1 : 0;
-    }
-    a = b;
-  }
-  return a;
-}
-function erode(m: Uint8Array, W: number, H: number, r: number): Uint8Array {
-  const inv = m.map((v) => 1 - v) as Uint8Array;
-  return dilate(inv, W, H, r).map((v) => 1 - v) as Uint8Array;
-}
 
 // ───────────────────────── Tweak ─────────────────────────
 

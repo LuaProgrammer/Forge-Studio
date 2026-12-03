@@ -15,6 +15,11 @@ export class MenuBar {
     window.addEventListener('blur', () => this.closeAll());
   }
   closeAll() { this.el.querySelectorAll('.menu.open').forEach((m) => m.classList.remove('open')); }
+  /**
+   * The rows of one pop-up. Commands that can't run now (most need a selection) are grayed out, and the reason shows
+   * as their tooltip ("Select an object first"). Their state is read when the pop-up they are in opens — a menu when
+   * it drops down, a submenu when the pointer reaches it — never before, so nothing is computed for menus not shown.
+   */
   private items(items: MenuItem[]): HTMLElement[] {
     return items.map((it) => {
       if (it === null) return h('div', { class: 'menu-sep' });
@@ -22,22 +27,32 @@ export class MenuBar {
         const a = this.keys.actions.get(it);
         if (!a) return h('div', { class: 'menu-item disabled' }, it);
         const ic = this.icons[it];
-        const b = h('button', { class: 'menu-item', onclick: () => { this.closeAll(); a.run(); } }, h('i', { class: 'mi-ic' }, ic ? svgIcon(ICONS[ic], 16) : null), h('span', {}, a.label), h('kbd', {}, this.keys.label(it)));
-        b.onpointerenter = () => b.classList.toggle('disabled', !!a.enabled && !a.enabled());
+        const b = h('button', { class: 'menu-item', onclick: (e: Event) => { if (b.classList.contains('disabled')) { e.stopPropagation(); return; } this.closeAll(); a.run(); } }, h('i', { class: 'mi-ic' }, ic ? svgIcon(ICONS[ic], 16) : null), h('span', {}, a.label), h('kbd', {}, this.keys.label(it)));
+        (b as HTMLElement & { _state?: () => void })._state = () => {
+          const off = !!a.enabled && !a.enabled();
+          b.classList.toggle('disabled', off);
+          if (off) b.title = a.why?.() ?? 'Not available right now'; else b.removeAttribute('title');
+        };
         return b;
       }
       if ('sub' in it) {
         const pop = h('div', { class: 'menu-pop sub' }, ...this.items(it.sub));
-        return h('div', { class: 'menu-item has-sub' }, h('i', { class: 'mi-ic' }), h('span', {}, it.label), h('kbd', {}, svgIcon(ICONS.caret, 9)), pop);
+        const row = h('div', { class: 'menu-item has-sub' }, h('i', { class: 'mi-ic' }), h('span', {}, it.label), h('kbd', {}, svgIcon(ICONS.caret, 9)), pop);
+        row.addEventListener('pointerenter', (e) => { if (e.target === row) MenuBar.refresh(pop); });
+        return row;
       }
       return h('button', { class: `menu-item${it.check ? ' checkable' : ''}`, onclick: () => { this.closeAll(); it.run(); }, onpointerenter: (e: Event) => { if (it.check) (e.currentTarget as HTMLElement).classList.toggle('checked', it.check()); } },
         h('i', { class: 'mi-ic' }), h('span', {}, it.label), h('kbd', {}, it.key ?? ''));
     });
   }
+  /** Read the enabled state of a pop-up's own rows (not its submenus': they are read when they open). */
+  static refresh(pop: HTMLElement) {
+    for (const el of pop.children) (el as HTMLElement & { _state?: () => void })._state?.();
+  }
   private menu(title: string, items: MenuItem[]) {
     const pop = h('div', { class: 'menu-pop' });
     const wrap = h('div', { class: 'menu' }, h('button', { class: 'menu-btn' }, title), pop);
-    const fill = () => { pop.replaceChildren(...this.items(items)); pop.querySelectorAll<HTMLElement>('.checkable').forEach((el) => el.dispatchEvent(new Event('pointerenter'))); };
+    const fill = () => { pop.replaceChildren(...this.items(items)); MenuBar.refresh(pop); pop.querySelectorAll<HTMLElement>('.checkable').forEach((el) => el.dispatchEvent(new Event('pointerenter'))); };
     wrap.querySelector('.menu-btn')!.addEventListener('click', (e) => {
       e.stopPropagation();
       const open = wrap.classList.contains('open');

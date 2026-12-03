@@ -1,5 +1,5 @@
 // Headless check of picking strokes by what they paint (Inkscape's grab sensitivity reaches past a thick stroke's
-// edge, its variable width, its outside alignment) and of the Node tool's stroke-edge drag (the stroke's width there).
+// edge, its variable width, its outside alignment) and of the Width tool's stroke-edge drag (the stroke's width there).
 // Usage: npm run build && npm run preview, then: node tests/e2e-strokegrab.mjs [url]   (CHROME=/path/to/chrome)
 import puppeteer from 'puppeteer-core';
 const url = process.argv[2] ?? 'http://localhost:4173/';
@@ -44,31 +44,32 @@ check('Variable width: its bulge is picked where it is painted', (await pickAt(h
 check('Variable width: its thin end is not picked where it is not painted', (await (async () => { await W(() => window.vectorforge.store.setSelection([])); await click(410, 420 + h * 1.5); return selCount(); })()) === 0);
 await page.screenshot({ path: `${out}sg-pick.png` });
 
-// Node tool: drag the edge of the stroke to widen it there.
+// Width tool (the stroke-edge drag moved here from the Node tool): drag the edge of the stroke to widen it there.
 await setStyle({ widthProfile: null });
 await W(() => { const a = window.vectorforge; a.store.setSelection([Object.values(a.store.doc.nodes).find((n) => n.type === 'path').id]); });
-await page.keyboard.press('n'); await wait();
+await W(() => window.vectorforge.editor.setTool('width')); await wait();
 await page.mouse.move(...S(650, 420 + h)); await wait();
 const cur = await W(() => document.querySelector('canvas.vf-canvas').style.cursor);
-check('Node tool: hovering the stroke edge shows a resize cursor', /resize/.test(cur), cur);
+check('Width tool: hovering the stroke edge shows a resize cursor', /resize/.test(cur), cur);
 await drag([650, 420 + h], [650, 420 + h * 2]); await wait();
 const prof = await W(() => { const a = window.vectorforge; return Object.values(a.store.doc.nodes).find((n) => n.type === 'path').style.widthProfile; });
 const mid = prof?.find((p) => p.t > 0.3 && p.t < 0.7);
-check('Node tool: dragging the stroke edge adds a width point there', prof?.length === 3 && !!mid, JSON.stringify(prof));
-check('Node tool: the stroke is twice as wide there', mid && Math.abs(mid.w - 2) < 0.15, mid && mid.w.toFixed(2));
+check('Width tool: dragging the stroke edge adds a width point there', prof?.length === 3 && !!mid, JSON.stringify(prof));
+check('Width tool: the stroke is twice as wide there', mid && Math.abs(mid.w - 2) < 0.15, mid && mid.w.toFixed(2));
 const nodes = await W(() => { const a = window.vectorforge; return Object.values(a.store.doc.nodes).find((n) => n.type === 'path').d[0].nodes.map((n) => [n.ox, n.oy, n.x, n.y]); });
-check('Node tool: the path itself is not bent', nodes.every(([ox, oy, x, y]) => ox === x && oy === y));
+check('Width tool: the path itself is not bent', nodes.every(([ox, oy, x, y]) => ox === x && oy === y));
 await page.screenshot({ path: `${out}sg-node-width.png` });
 // Its width point's handle drags it back; Ctrl+Alt+click removes it.
 // (the top handle: the contextual task bar sits under the selection)
 await wait(400); await drag([650, 420 - h * 2], [650, 420 - h * 1.5]); await wait(400);
 const w2 = await W(() => { const a = window.vectorforge; return Object.values(a.store.doc.nodes).find((n) => n.type === 'path').style.widthProfile?.find((p) => p.t > 0.3 && p.t < 0.7)?.w; });
-check('Node tool: dragging a width point handle changes its width', Math.abs(w2 - 1.5) < 0.15, w2?.toFixed(2));
+check('Width tool: dragging a width point handle changes its width', Math.abs(w2 - 1.5) < 0.15, w2?.toFixed(2));
 await page.keyboard.down('Control'); await page.keyboard.down('Alt'); await click(650, 420 - h * 1.5); await page.keyboard.up('Alt'); await page.keyboard.up('Control');
 const p3 = await W(() => { const a = window.vectorforge; return Object.values(a.store.doc.nodes).find((n) => n.type === 'path').style.widthProfile; });
-check('Node tool: Ctrl+Alt+click removes the width point (back to a plain stroke)', !p3, JSON.stringify(p3));
+check('Width tool: Ctrl+Alt+click removes the width point (back to a plain stroke)', !p3, JSON.stringify(p3));
 await wait(400);
-// The middle of the stroke still bends the segment.
+// Node tool: the edge no longer changes the width, and the middle of the stroke still bends the segment.
+await page.keyboard.press('n'); await wait();
 await drag([650, 420], [650, 380]); await wait();
 const bent = await W(() => { const a = window.vectorforge; return Object.values(a.store.doc.nodes).find((n) => n.type === 'path').d[0].nodes.some((n) => n.ox !== n.x || n.oy !== n.y); });
 check('Node tool: dragging the middle of the stroke still bends the segment', bent);

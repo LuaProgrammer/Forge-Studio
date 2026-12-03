@@ -61,6 +61,10 @@ export interface Prefs {
   workspace?: WorkspacePrefs;
   /** Snapping options (the magnet on the control bar). */
   snap?: Partial<SnapSettings>;
+  /** Shapes tool: the user's own shapes (gallery › My shapes). */
+  customShapes?: import('../core/geometry/shapes').CustomShape[];
+  /** Path › Clean Up Path options (only the ones changed from the defaults). */
+  cleanup?: Partial<import('../core/geometry/cleanup').CleanupOptions>;
   /** Shape Builder options (its control bar). */
   builder?: Partial<import('../core/tools/shape-builder').BuilderOptions>;
   /** The last radial menu made (the generator starts from it). */
@@ -138,6 +142,8 @@ export interface Prefs {
   commandBar?: string[];
   /** Inkscape's Commands bar toggles: scaling also scales stroke widths / rounded corners. */
   scaleStroke?: boolean; scaleCorners?: boolean;
+  /** The snapping controls were added to a customized Commands bar. */
+  cmdSnap?: boolean;
   /** The two toggles were added to a customized Commands bar. */
   cmdScaleToggles?: boolean;
   /** Swatch bar: swatch size in px (pinned ones are twice as wide and tall). */
@@ -166,12 +172,18 @@ export interface Prefs {
   unit?: import('../core/units').Unit;
   /** Canvas cues: transform handle and rotation-center sizes (1 = normal), and how selected objects are marked. */
   canvas?: { handleSize: number; centerSize: number; cue: 'box' | 'outline' | 'both'; looks?: Partial<Record<import('../core/tools/draw').LookKind, Partial<import('../core/tools/draw').HandleLook>>> };
+  /** Checkerboard colors: the page's transparency checks and the desk's checks (each two colors). */
+  checker?: { page?: [string, string]; desk?: [string, string] };
+  /** Canvas edges: 'smooth' (default) draws the art on the CPU with full anti-aliasing; 'fast' lets the GPU draw it. */
+  canvasEdges?: 'smooth' | 'fast';
   /** Canvas desk around the page: theme gray, Inkscape's checkerboard, or a color. */
   desk?: { mode: 'theme' | 'checker' | 'color'; color: string };
   /** Size and background of the last new document. */
   lastDoc?: { width: number; height: number; background: { color: string; alpha: number } };
   /** Layers panel sizes in px (Preferences › Interface › Layers panel). */
   layersPanel?: Partial<LayersPanelPrefs>;
+  /** Layers panel: draw a thumbnail of each object (default on); off shows a small icon of its kind instead. */
+  layerThumbs?: boolean;
   /** Select › Same…: what to match, where to look and the options. */
   selectSame?: import('./selectsame').SameSettings;
   /** Inkscape's grab sensitivity: how close (screen px) the pointer must be to an object or path to pick it (1–30, default 8). */

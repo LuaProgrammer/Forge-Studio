@@ -15,6 +15,7 @@ import { allThemes, themeSwatch, type Theme } from './theme';
 import { uid } from '../core/model/factory';
 import { applyStatusHeight, applyUIScale, STATUS_HEIGHT } from './uiscale';
 import { pickFolder } from '../io/files';
+import { CHECKS_DARK, CHECKS_LIGHT } from './page-backdrop';
 import { duplicateSettings } from '../core/commands';
 
 /** Edit › Preferences (Ctrl+Shift+P in the Inkscape keys, Ctrl+K in Illustrator's). */
@@ -139,6 +140,7 @@ function interfacePane(): HTMLElement[] {
     rowSlider('Interface scale', 0.8, 1.5, 0.05, () => PREFS.uiScale ?? 1, (v) => { setPrefs({ uiScale: v }); applyUIScale(); }, { scale: 100, suffix: '%' }),
     h('label', { class: 'check' }, pb, h('span', {}, 'Canvas around the artboard matches the interface brightness (Illustrator)')),
     ...highlightPane(),
+    ...checkerPane(),
     ...layersPanelPane(),
     ...swatchBarPane(),
     ...notificationsPane(),
@@ -187,6 +189,24 @@ function highlightPane(): HTMLElement[] {
     row('Alt+wheel pick', 'The outline an object flashes in when Alt+wheel selects it', () => PREFS.pickHighlight, HIGHLIGHT_DEFAULTS.pick, (v) => setPrefs({ pickHighlight: v }))];
 }
 
+/** Two colors side by side (a checkerboard's), each its own color box; `set(undefined)` goes back to the default. */
+export function colorPairRow(label: string, title: string, get: () => [string, string] | undefined, def: () => [string, string], set: (v: [string, string] | undefined) => void): HTMLElement {
+  const cur = () => get() ?? def();
+  const put = (i: number, c: string) => { const v = [...cur()] as [string, string]; v[i] = c.toLowerCase(); const d = def(); set(v[0] === d[0].toLowerCase() && v[1] === d[1].toLowerCase() ? undefined : v); };
+  const box = (i: number) => new ColorInput({ host: colorHost(`${label} ${i ? 'B' : 'A'}`, () => ({ color: cur()[i], alpha: 1 }), (c) => put(i, c)), noOpacity: true, cls: 'ci-pair' });
+  const a = box(0), b = box(1);
+  const reset = h('button', { class: 'btn small', title: 'Back to the default colors', onclick: () => { set(undefined); a.sync(true); b.sync(true); } }, 'Reset');
+  return h('div', { class: 'prow pair-row', title }, h('label', {}, label), h('div', { class: 'ci-two' }, a.el, b.el), reset);
+}
+
+function checkerPane(): HTMLElement[] {
+  const ck = () => PREFS.checker ?? {};
+  const put = (k: 'page' | 'desk') => (v: [string, string] | undefined) => { const c = { ...ck() }; if (v) c[k] = v; else delete c[k]; setPrefs({ checker: c.page || c.desk ? c : undefined }); };
+  return [h('h3', {}, 'Checkerboard'),
+    colorPairRow('Page checks', 'The checks behind a transparent page (and in Layers thumbnails). A document can have its own in Document properties.', () => ck().page, () => CHECKS_LIGHT, put('page')),
+    colorPairRow('Desk checks', 'The checks of the canvas desk when it is set to Checkerboard (status bar › desk), also used on the page then.', () => ck().desk, () => CHECKS_DARK, put('desk'))];
+}
+
 function layersPanelPane(): HTMLElement[] {
   // Only values that differ from the default are stored, so a later change of a default still reaches everyone.
   const set = (k: keyof LayersPanelPrefs) => (v: number) => { const p: Partial<LayersPanelPrefs> = { ...(PREFS.layersPanel ?? {}) }; if (v === LAYERS_PANEL_DEFAULT[k]) delete p[k]; else p[k] = v; setPrefs({ layersPanel: Object.keys(p).length ? p : undefined }); };
@@ -199,7 +219,10 @@ function layersPanelPane(): HTMLElement[] {
     rowSlider('Tag bar width', 1, 16, 1, () => layersPanelPrefs().tagWidth, set('tagWidth'), PX, LAYERS_PANEL_DEFAULT.tagWidth),
   ];
   const rows = h('div', { class: 'prefs-sec' }, ...sliders());
-  return [h('h3', {}, 'Layers panel'), rows, h('div', { class: 'row end' }, all)];
+  const th = h('input', { type: 'checkbox' }); th.checked = PREFS.layerThumbs !== false;
+  th.onchange = () => setPrefs({ layerThumbs: th.checked ? undefined : false });
+  const thumbs = h('label', { class: 'check', title: 'Each object row shows a small picture of the object, updated when an edit is finished. Off: a small icon of the object’s kind, and nothing to redraw while you work.' }, th, h('span', {}, 'Show object thumbnails'));
+  return [h('h3', {}, 'Layers panel'), thumbs, rows, h('div', { class: 'row end' }, all)];
 }
 
 function swatchBarPane(): HTMLElement[] {
@@ -308,6 +331,8 @@ function editingPane(onChange: () => void): HTMLElement[] {
     h('div', { class: 'prow' }, h('label', {}, 'Arrow keys move by'), nudge, h('span', { class: 'pv' }, 'px (Shift ×10, Alt: 1 screen pixel)')),
     h('div', { class: 'prow' }, h('label', {}, 'Scrolling limit'), limit, h('span', { class: 'pv' }, 'from the page center; also the farthest zoom out (0: none)')),
     h('div', { class: 'prow' }, h('label', {}, 'Pixel grid'), h('div', { class: 'row' }, h('label', { class: 'check' }, pgOn, h('span', {}, 'Show from')), pgZoom, h('span', { class: 'pv' }, 'zoom'))),
+    h('div', { class: 'prow' }, h('label', {}, 'Canvas edges'), new Dropdown({ options: [{ value: 'smooth', label: 'Smooth (CPU anti-aliasing, default)' }, { value: 'fast', label: 'Fast (GPU, can look jagged)' }], value: PREFS.canvasEdges ?? 'smooth', editable: false, cls: 'pf-edges', title: 'How the art on the canvas is drawn', onChange: (v) => { setPrefs({ canvasEdges: v === 'smooth' ? undefined : 'fast' }); onChange(); } }).el),
+    h('div', { class: 'hint pf-hint' }, 'Smooth: every edge is fully anti-aliased at any zoom. Fast: the graphics card draws the art, which can show stair-stepped edges (most of all zoomed out) on some systems. Fully applies the next time the app starts.'),
     h('div', { class: 'prow' }, h('label', {}, 'Duplicates go'), new Dropdown({ options: [{ value: 'top', label: 'To the top (above everything)' }, { value: 'above', label: 'Right above the selection' }], value: PREFS.duplicatePlace ?? 'top', editable: false, cls: 'pf-dup', title: 'Where Duplicate (Ctrl+D), Duplicate and Transform and dragging onto New Layer put the copies', onChange: (v) => { setPrefs({ duplicatePlace: v === 'top' ? undefined : v as 'above' }); duplicateSettings.place = v as 'top' | 'above'; onChange(); } }).el),
     h('div', { class: 'hint pf-hint' }, 'To the top: above everything in the same layer or group. Right above: each copy just above its original.'),
     h('h3', {}, 'Selection'),

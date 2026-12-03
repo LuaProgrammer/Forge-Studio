@@ -6,7 +6,6 @@ import { bakeNode, breakAt, editableAnchors, joinEndpoints, joinWithSegment, mak
 import { COLORS, doubleArrow, drawNode, resizeCursor, rotateCursor, rotateHandle, rotationCenter } from './draw';
 import { dragArcKnot, drawArcKnots, hitArcKnot, knotEllipses, pressArcKnot, releaseArcKnot, type ArcDrag } from './arc-knots';
 import { rectFrom } from './select-tool';
-import { addWidthPoint, dragWidthPoint, drawWidthHandles, hitWidthHandle, removeWidthPoint, strokeEdgeAt, widthProfile } from './width-edit';
 import { cornerDoubleClick, cornerDragTo, cornerPress, cornerRelease, cornerSel, cornerTargets, cornerWidgets, drawCornerArc, drawWidgets, hitWidget, cycleCornerStyle, wkey, type CornerDrag, type Widget } from './corner-widgets';
 
 type Key = string; // `${nodeId}|${sub}|${index}`
@@ -20,9 +19,7 @@ type Drag =
   | ({ kind: 'corner' } & CornerDrag)
   | ({ kind: 'arc' } & ArcDrag)
   | { kind: 'segment'; id: string; sub: number; seg: number; t: number; start: Vec; orig: PathData; moved: boolean }
-  | { kind: 'nodexf'; h: NodeHandle; box: Box; orig: Map<string, PathData>; a0: number; start: Vec }
-  /** The stroke's width at one place (a width point: `i`, or -1 until the drag starts and one is added at `t`). */
-  | { kind: 'width'; id: string; i: number; t: number; start: Vec };
+  | { kind: 'nodexf'; h: NodeHandle; box: Box; orig: Map<string, PathData>; a0: number; start: Vec };
 
 type Box = { x: number; y: number; w: number; h: number };
 export type NodeAction = 'insert' | 'delete' | 'join' | 'break' | 'joinSeg' | 'delSeg' | 'cusp' | 'smooth' | 'symmetric' | 'auto' | 'line' | 'curve';
@@ -37,11 +34,9 @@ const NODE_HANDLES: [number, number][] = [[0, 0], [0.5, 0], [1, 0], [1, 0.5], [1
 export class DirectTool implements Tool {
   id = 'direct' as const;
   cursor = 'default';
-  hint = 'Drag nodes/handles (handle + Shift: same direction, Ctrl: 15° steps, Alt: break) · Drag a segment to bend it · Shift: add · Ctrl+click: cusp⇄smooth · Dbl-click segment: add node · Drag the edge of a wide stroke: its width there (click a width point + Delete, or double-click it: remove) · Corner circles: round · Shift+C cusp · Shift+S smooth · Shift+Y symmetric · Shift+L lines · Shift+U curves · Ins add · Shift+J join · Shift+B break · Del delete';
+  hint = 'Drag nodes/handles (handle + Shift: same direction, Ctrl: 15° steps, Alt: break) · Drag a segment to bend it · Shift: add · Ctrl+click: cusp⇄smooth · Dbl-click segment: add node · Corner circles: round · Shift+C cusp · Shift+S smooth · Shift+Y symmetric · Shift+L lines · Shift+U curves · Ins add · Shift+J join · Shift+B break · Del delete';
   sel = new Set<Key>();
   private drag: Drag | null = null;
-  /** The width point picked last (its handle clicked or dragged): Delete removes it. */
-  wPick: { id: string; i: number } | null = null;
 
   constructor(private ed: Editor) { ed.store.on('selection', () => cornerSel.clear()); }
 
@@ -198,27 +193,6 @@ export class DirectTool implements Tool {
     s.commit(label);
   }
 
-  /**
-   * What width the pointer would change: a width point's side handle on an edited path (its index), else the edge of
-   * a wide stroke on an edited path or the shape under the pointer (i = -1, where along the path: t).
-   */
-  private widthAt(e: { screen: Vec; world: Vec; shift?: boolean }): { id: string; i: number; t: number; angle?: number } | null {
-    const ed = this.ed, s = ed.store;
-    for (const id of this.targets()) {
-      if (!widthProfile(ed, id).length) continue;
-      const i = hitWidthHandle(ed, id, e.screen);
-      if (i >= 0) return { id, i, t: widthProfile(ed, id)[i].t };
-    }
-    if (e.shift) return null;
-    const under = ed.hitLeaf(e.world);
-    const cands = [...this.targets(), ...(under && !this.targets().includes(under) && ['path', 'rect', 'star'].includes(s.get(under)?.type ?? '') && !s.isLocked(under) ? [under] : [])];
-    for (const id of cands) {
-      const edge = strokeEdgeAt(ed, id, e.world);
-      if (edge) return { id, i: -1, t: edge.t, angle: edge.angle };
-    }
-    return null;
-  }
-
   down(e: PointerInfo) {
     const ed = this.ed, s = ed.store;
     const arc = this.hitArc(e.screen);
@@ -278,17 +252,6 @@ export class DirectTool implements Tool {
       ed.requestRender();
       return;
     }
-    // A width point's side handle, or the edge of a wide stroke: its width there (the Width tool, without changing tools).
-    const wt = this.widthAt(e);
-    this.wPick = null;
-    if (wt) {
-      if (!this.targets().includes(wt.id)) { s.setSelection([wt.id]); this.sel.clear(); }
-      // Ctrl+Alt+click or a double-click on a width point removes it.
-      if (wt.i >= 0 && ((e.ctrl && e.alt) || e.clicks >= 2)) { removeWidthPoint(ed, wt.id, wt.i); ed.requestRender(); return; }
-      this.drag = { kind: 'width', id: wt.id, i: wt.i, t: wt.t, start: e.world };
-      ed.requestRender();
-      return;
-    }
     // Anywhere along a path's outline (Inkscape): drag to bend that segment. Works on the paths being edited and on any
     // other path or shape under the pointer, which gets selected on the way. A click without dragging is a click.
     if (!e.shift && !e.ctrl) {
@@ -327,23 +290,12 @@ export class DirectTool implements Tool {
       const nh = this.hitNodeHandle(e.screen);
       if (nh) ed.setCursor(nh.h.rotate ? rotateCursor((nh.out * 180) / Math.PI + 135) : resizeCursor(((nh.h.u === 0.5 || nh.h.v === 0.5 ? nh.out : nh.out) * 180) / Math.PI));
       else if (this.hitArc(e.screen) || hitWidget(ed, this.widgets(), e.screen) || this.hitAnchor(e.screen) || this.hitHandle(e.screen)) ed.setCursor('pointer');
-      else {
-        const wt = this.widthAt(e);
-        ed.setCursor(wt ? (wt.i >= 0 ? 'pointer' : resizeCursor(wt.angle ?? 0)) : 'default');
-      }
+      else ed.setCursor('default');
       const hov = ed.hitLeaf(e.world);
       if (hov !== ed.hoverId) { ed.hoverId = hov; ed.requestRender(); }
       return;
     }
     if (d.kind === 'arc') { dragArcKnot(ed, d, e); return; }
-    if (d.kind === 'width') {
-      if (d.i < 0) {
-        if (Math.hypot(e.world.x - d.start.x, e.world.y - d.start.y) * ed.viewport.zoom < 2) return;
-        d.i = addWidthPoint(ed, d.id, d.t);
-      }
-      d.i = dragWidthPoint(ed, d.id, d.i, e.world);
-      return;
-    }
     if (d.kind === 'nodexf') {
       const b = d.box, c = { x: b.x + b.w / 2, y: b.y + b.h / 2 };
       if (d.h.rotate) {
@@ -491,7 +443,6 @@ export class DirectTool implements Tool {
     if (d.kind === 'anchors' && !d.moved && d.toggle) { this.xfMode = this.xfMode === 'scale' ? 'rotate' : 'scale'; ed.status(this.xfMode === 'rotate' ? 'Rotate handles around the selected nodes · click a selected node again for scale handles' : 'Scale handles around the selected nodes'); }
     if (d.kind === 'nodexf') ed.store.commit(d.h.rotate ? 'Rotate nodes' : 'Scale nodes');
     if (d.kind === 'handle') ed.store.commit('Edit handle');
-    if (d.kind === 'width' && d.i >= 0) { ed.store.commit('Width'); this.wPick = { id: d.id, i: d.i }; ed.status('Width point picked · Delete removes it · double-click a point to remove it'); }
     if (d.kind === 'segment') { if (d.moved) ed.store.commit('Bend segment'); else this.sel.clear(); }
     if (d.kind === 'arc') releaseArcKnot(ed, d);
     if (d.kind === 'corner') { cornerRelease(d); if (d.moved) ed.store.commit('Round corners'); }
@@ -537,11 +488,9 @@ export class DirectTool implements Tool {
   key(e: KeyboardEvent): boolean {
     const s = this.ed.store;
     const K = e.key.toLowerCase();
-    if ((e.key === 'Delete' || e.key === 'Backspace') && this.wPick && s.get(this.wPick.id)) { removeWidthPoint(this.ed, this.wPick.id, this.wPick.i); this.wPick = null; this.ed.requestRender(); return true; }
     if ((e.key === 'Delete' || e.key === 'Backspace') && this.sel.size) { this.deleteSelected(); return true; }
     if (e.key === 'Escape') {
       if (this.drag) { s.revert(); this.drag = null; return true; }
-      if (this.wPick) { this.wPick = null; this.ed.requestRender(); return true; }
       if (cornerSel.size) { cornerSel.clear(); this.ed.requestRender(); return true; }
       if (this.sel.size) { this.sel.clear(); this.ed.requestRender(); return true; }
       return false;
@@ -780,7 +729,6 @@ export class DirectTool implements Tool {
       const b = this.nodeBox();
       if (b && this.xfMode === 'rotate') { const c = vp.toScreen({ x: b.x + b.w / 2, y: b.y + b.h / 2 }); rotationCenter(ctx, { x: c.x * k, y: c.y * k }, k * this.ed.cues.centerSize); }
     }
-    for (const id of this.targets()) if (widthProfile(this.ed, id).length) drawWidthHandles(this.ed, ctx, id, this.drag?.kind === 'width' && this.drag.id === id ? this.drag.i : this.wPick?.id === id ? this.wPick.i : -1, false);
     const d = this.drag;
     const ws = this.widgets();
     drawWidgets(this.ed, ctx, ws, d?.kind === 'corner' && d.moved ? d.w : null);

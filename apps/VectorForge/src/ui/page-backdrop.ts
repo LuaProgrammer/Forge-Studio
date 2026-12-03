@@ -5,8 +5,17 @@ import type { VDocument } from '../core/model/types';
 import { rgba } from '../core/renderer/paint';
 import { PREFS } from './prefs';
 
-const LIGHT: [string, string] = ['#ffffff', '#e6e6e6'];
-const DARK: [string, string] = ['#3d3d3d', '#4a4a4a'];
+export const CHECKS_LIGHT: [string, string] = ['#ffffff', '#e6e6e6'];
+export const CHECKS_DARK: [string, string] = ['#3d3d3d', '#4a4a4a'];
+type Backdrop = Pick<VDocument, 'background' | 'checker'>;
+
+/** The desk's checks (the dark ones, Preferences › Interface › Checkerboard). */
+export const deskChecks = (): [string, string] => PREFS.checker?.desk ?? CHECKS_DARK;
+/**
+ * The page's transparency checks: the document's own colors (Document properties) when it has them, else the
+ * preference for the current desk (light checks, or the dark ones on a checkerboard desk).
+ */
+export const pageChecks = (doc?: Partial<Backdrop>): [string, string] => doc?.checker ?? (darkChecks() ? deskChecks() : PREFS.checker?.page ?? CHECKS_LIGHT);
 const cache = new WeakMap<CanvasRenderingContext2D, Map<string, CanvasPattern>>();
 
 function checks(ctx: CanvasRenderingContext2D, [a, b]: [string, string], cell: number): CanvasPattern {
@@ -29,12 +38,12 @@ function checks(ctx: CanvasRenderingContext2D, [a, b]: [string, string], cell: n
 export const darkChecks = () => (PREFS.desk?.mode ?? 'theme') === 'checker';
 
 /** Paint the page backdrop into a rectangle (device pixels). `cell` is the size of one check. */
-export function paintPageBackdrop(ctx: CanvasRenderingContext2D, doc: Pick<VDocument, 'background'>, x: number, y: number, w: number, h: number, cell = 8) {
+export function paintPageBackdrop(ctx: CanvasRenderingContext2D, doc: Backdrop, x: number, y: number, w: number, h: number, cell = 8) {
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.globalAlpha = 1;
   ctx.globalCompositeOperation = 'source-over';
-  ctx.fillStyle = checks(ctx, darkChecks() ? DARK : LIGHT, cell);
+  ctx.fillStyle = checks(ctx, pageChecks(doc), cell);
   ctx.translate(x, y);
   ctx.fillRect(0, 0, w, h);
   if (doc.background.alpha > 0) { ctx.fillStyle = rgba(doc.background.color, doc.background.alpha); ctx.fillRect(0, 0, w, h); }
@@ -42,4 +51,4 @@ export function paintPageBackdrop(ctx: CanvasRenderingContext2D, doc: Pick<VDocu
 }
 
 /** A key that changes whenever the backdrop would look different (for caches of drawn thumbnails). */
-export const backdropKey = (doc: Pick<VDocument, 'background'>) => `${darkChecks() ? 'd' : 'l'}${doc.background.color}${doc.background.alpha}`;
+export const backdropKey = (doc: Backdrop) => `${pageChecks(doc).join('')}${doc.background.color}${doc.background.alpha}`;

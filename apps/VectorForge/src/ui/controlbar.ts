@@ -103,8 +103,9 @@ export class ControlBar extends Panel {
   build() {
     const ed = this.ed, s = ed.store, ids = topLevelSelection(s);
     const tool = ed.tool?.id as ToolId | undefined;
-    // Snapping sits at the far right, like Inkscape's commands bar (CSS order).
-    this.el.append(this.snapButton());
+    // Snapping lives on the Commands bar now (to save room here); it comes back here at the far right (CSS order)
+    // when that bar is hidden or the snapping controls were taken off it.
+    if (this.snapHere()) this.el.append(this.snapControl());
     const label = tool === 'direct' ? 'Nodes' : ids.length === 1 ? kindName(s.get(ids[0])!) : ids.length ? `${ids.length} Objects` : 'No Selection';
     this.el.append(h('span', { class: 'cb-label' }, label));
     const single = ids.length === 1 ? s.get(ids[0])! : null;
@@ -320,10 +321,15 @@ export class ControlBar extends Panel {
 
 
   // ───────────── snapping magnet ─────────────
-  private snapButton() {
+  /** Whether this bar shows the snapping controls (the app says: only while the Commands bar doesn't). */
+  snapHere: () => boolean = () => true;
+  /** The snapping controls changed state (the copy on the Commands bar redraws). */
+  onSnap: () => void = () => {};
+  /** The magnet (snapping on / off) and its options drop-down, for this bar or the Commands bar. */
+  snapControl() {
     const st = this.ed.snapper.settings;
     const mag = h('button', { class: `cb-magnet${st.enabled ? ' on' : ''}`, title: `Snapping ${st.enabled ? 'on' : 'off'} (%)` }, svgIcon(ICONS.magnet, 16));
-    mag.onclick = () => { st.enabled = !st.enabled; saveSnap(this.ed); this.rebuild(); };
+    mag.onclick = () => { st.enabled = !st.enabled; saveSnap(this.ed); this.rebuild(); this.onSnap(); };
     const more = h('button', { class: 'cb-snapdrop cb-pop-btn', title: 'Snapping options' }, svgIcon(ICONS.chevronDown, 12));
     more.onclick = () => (this.pop?.classList.contains('snap-pop') ? this.closePop() : this.snapPopover(more));
     return h('div', { class: 'cb-split cb-snap' }, mag, more);
@@ -352,7 +358,7 @@ export class ControlBar extends Panel {
     angle.onchange = () => { st.angleStep = Number(angle.value) || 15; saveSnap(ed); };
     const master = h('input', { type: 'checkbox' });
     master.checked = st.enabled;
-    master.onchange = () => { st.enabled = master.checked; saveSnap(ed); this.rebuild(); };
+    master.onchange = () => { st.enabled = master.checked; saveSnap(ed); this.rebuild(); this.onSnap(); };
     const body = h('div', { class: 'cb-pop snap-pop' },
       h('label', { class: 'snap-row master' }, master, svgIcon(ICONS.magnet, 16), h('b', {}, 'Snapping')),
       h('div', { class: 'snap-head' }, 'Smart guides'),
@@ -427,9 +433,9 @@ export class ControlBar extends Panel {
       case 'eraser': return wrap([this.num('Size', () => Math.round(o.eraserSize), (v) => { o.eraserSize = Math.max(1, v); }, { min: 1, suffix: 'px', title: 'Eraser size ([ / ])', reset: D.eraserSize })]);
       case 'arc': return wrap([this.check('Closed', () => o.arcClosed, (v) => { o.arcClosed = v; }), this.check('Concave', () => o.arcConcave, (v) => { o.arcConcave = v; })]);
       case 'bucket': return wrap([
-        this.num('Threshold', () => o.bucketThreshold, (v) => { o.bucketThreshold = Math.max(0, Math.min(100, v)); }, { min: 0, max: 100, suffix: '%', title: 'How different a color may be and still be filled', reset: D.bucketThreshold }),
-        this.num('Grow', () => o.bucketGrow, (v) => { o.bucketGrow = v; }, { step: 0.5, suffix: 'px', title: 'Grow (or with a minus, shrink) the fill' }),
-        this.select('Close gaps', [['0', 'None'], ['1', 'Small'], ['2', 'Medium'], ['4', 'Large']], () => String(o.bucketGaps), (v) => { o.bucketGaps = +v; }, false)]);
+        this.select('Close gaps', [['0', 'None'], ['2', '2 px'], ['5', '5 px'], ['10', '10 px'], ['25', '25 px']], () => String(o.bucketGaps), (v) => { o.bucketGaps = +v; this.ed.requestRender(); }, false),
+        this.num('Grow', () => o.bucketGrow, (v) => { o.bucketGrow = v; }, { step: 0.5, suffix: 'px', title: 'Grow (or with a minus, shrink) the new shape' }),
+        this.check('Clean up', () => o.bucketClean, (v) => { o.bucketClean = v; }, 'Run Path › Clean Up Path on the new shape: stacked nodes, spikes, nodes on straight lines and slivers are taken out')]);
       case 'tweak': return wrap([
         this.select('Mode', TWEAK_MODES.map(([k, l]) => [k, l] as [string, string]), () => o.tweakMode, (v) => { o.tweakMode = v as typeof o.tweakMode; }, false),
         this.num('Width', () => Math.round(o.tweakWidth), (v) => { o.tweakWidth = Math.max(4, v); }, { min: 4, suffix: 'px', title: 'Brush radius on screen ([ / ])', reset: D.tweakWidth }),
@@ -518,6 +524,7 @@ export class ControlBar extends Panel {
           this.check('Keep originals', () => o.keepOriginals, (v) => set('keepOriginals', v), 'Leave the selected objects as they are; the built shapes go on top'),
           this.check('Keep untouched', () => o.keepUntouched, (v) => set('keepUntouched', v), 'Also build the pieces you never touched (off, like Inkscape: only the blue pieces are built). Also in Preferences › Editing'),
           this.check('Group', () => o.group, (v) => set('group', v), 'Put the built shapes into one group'),
+          this.check('Clean up', () => o.clean, (v) => set('clean', v), 'Run Path › Clean Up Path on the built shapes: stacked nodes, spikes, nodes on straight lines and slivers are taken out'),
           h('span', { class: 'cb-hint' }, bt.active ? 'Shift: remove instead · Del: piece' : 'Select overlapping objects first'),
         ];
         return wrap(els.filter((x): x is HTMLElement => !!x));

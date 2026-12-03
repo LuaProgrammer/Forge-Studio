@@ -1,5 +1,5 @@
-// Live basic shapes (the Shapes tool): triangle, trapezoid, parallelogram, arrow, cross, heart, ring, crescent, gear,
-// speech bubble and cloud. Like Inkscape's spiral, each is a path that keeps its recipe (kind, size and settings):
+// Live basic shapes (the Shapes tool): triangle, arrow, cross, heart, ring, crescent, gear and speech bubble, plus the
+// user's own shapes (any path saved from the gallery, `custom:<id>`). Like Inkscape's spiral, each is a path that keeps its recipe (kind, size and settings):
 // its settings stay editable until its nodes are edited by hand, then it is an ordinary path. The shape fills the box
 // (0, 0)–(w, h) in the path's own space; resizing it rebuilds it at the new size, so arrow heads, tooth depths and
 // corner radii keep their proportions instead of stretching. Corners get Live Corners (round), still draggable with
@@ -8,14 +8,20 @@ import type { Anchor, PathData, PathNode, SubPath } from '../model/types';
 import { arcAnchors, pathBounds } from './path';
 import { pathSig } from './spiral';
 
-export type ShapeKind = 'triangle' | 'trapezoid' | 'parallelogram' | 'arrow' | 'cross' | 'heart' | 'ring' | 'crescent' | 'gear' | 'bubble' | 'cloud';
+export type BuiltinShapeKind = 'triangle' | 'arrow' | 'cross' | 'heart' | 'ring' | 'crescent' | 'gear' | 'bubble';
+/** A built-in shape, or one of the user's own (`custom:<id>`, see registerCustomShape). */
+export type ShapeKind = BuiltinShapeKind | `custom:${string}`;
 
 export interface ShapeParam {
   key: string; label: string; def: number; min: number; max: number; step?: number; suffix?: string; title?: string;
   /** An on / off setting (0 or 1). */
   toggle?: boolean;
 }
-export interface ShapeDef { name: string; desc: string; params: ShapeParam[]; build: (w: number, h: number, p: Record<string, number>) => PathData }
+export interface ShapeDef {
+  name: string; desc: string; params: ShapeParam[]; build: (w: number, h: number, p: Record<string, number>) => PathData;
+  /** Its natural width ÷ height (what Ctrl+drag and a typed-in size keep; unset: 1, a square). */
+  aspect?: (p: Record<string, number>) => number;
+}
 export interface LiveShape { kind: ShapeKind; w: number; h: number; p: Record<string, number>; /** The path it made last. */ sig: string }
 
 const A = (x: number, y: number, r = 0): Anchor => (r > 0 ? { x, y, ix: x, iy: y, ox: x, oy: y, r, cs: 'round' } : { x, y, ix: x, iy: y, ox: x, oy: y });
@@ -53,21 +59,56 @@ function joinArcs(parts: Anchor[][]): SubPath {
 const reverse = (sp: SubPath): SubPath => ({ closed: sp.closed, nodes: [...sp.nodes].reverse().map((a) => ({ ...a, ix: a.ox, iy: a.oy, ox: a.ix, oy: a.iy })) });
 const ellipseRing = (rx: number, ry: number, cx: number, cy: number): SubPath => joinArcs([mapAnchors(unitArc(0, 0, 1, 0, Math.PI * 2), rx, ry, cx, cy)]);
 
-export const SHAPES: Record<ShapeKind, ShapeDef> = {
+/**
+ * The heart, in units of its lobes' radius: two circles touching the top and the sides, straight sides from their
+ * outer edge down to the point (tangent to them), and a notch whose sides leave the lobes at `notch` degrees.
+ */
+function heartUnit(p: Record<string, number>): PathData {
+  const r = clamp(p.lobes ?? 100, 60, 125) / 100, W = 4, R = r, nd = (clamp(p.notch ?? 45, 10, 80) * Math.PI) / 180;
+  const cl = { x: R, y: R };
+  // The point sits where sides leaving the lobes at 45° meet (the classic proportions): 2 + R√2 down.
+  const T = { x: W / 2, y: W / 2 + R * Math.SQRT2 };
+  const dx = T.x - cl.x, dy = T.y - cl.y, d = Math.hypot(dx, dy);
+  const a1 = Math.atan2(dy, dx) + Math.acos(Math.min(1, R / d));
+  // Where the notch's side leaves the lobe (its tangent there heads down towards the middle).
+  let a2 = -nd;
+  const P = { x: cl.x + R * Math.cos(a2), y: cl.y + R * Math.sin(a2) };
+  const dir = { x: Math.sin(nd), y: Math.cos(nd) };
+  let N: { x: number; y: number };
+  if (P.x < W / 2 - 1e-9) { const t = (W / 2 - P.x) / dir.x; N = { x: W / 2, y: P.y + dir.y * t }; }
+  else {
+    // The lobes overlap past the middle: the notch is where the two circles cross.
+    const yy = Math.sqrt(Math.max(0, R * R - (W / 2 - cl.x) ** 2));
+    N = { x: W / 2, y: cl.y - yy };
+    a2 = Math.atan2(N.y - cl.y, N.x - cl.x);
+  }
+  // Left side: the point, up the straight side, round the lobe, down into the notch.
+  const lobe = arcAnchors(cl.x, cl.y, R, a1, a2 + Math.PI * 2 * (a2 < a1 ? 1 : 0));
+  const left: Anchor[] = [A(T.x, T.y), ...lobe, A(N.x, N.y)];
+  const mirror = (a: Anchor): Anchor => ({ ...a, x: W - a.x, ix: W - a.ox, iy: a.oy, ox: W - a.ix, oy: a.iy, y: a.y });
+  // Right side: the mirror image, walked the other way (notch → lobe → point).
+  const right = [...lobe].reverse().map(mirror);
+  const nodes: Anchor[] = [left[0], ...left.slice(1, -1), A(N.x, N.y), ...right];
+  for (const a of nodes) delete a.smooth;
+  lobe.forEach((_, i) => { if (i > 0 && i < lobe.length - 1) { nodes[1 + i].smooth = true; nodes[nodes.length - 1 - i].smooth = true; } });
+  return [{ closed: true, nodes }];
+}
+const heartAspect = (p: Record<string, number>) => { const b = pathBounds(heartUnit(p)); return b && b.h > 0 ? b.w / b.h : 1; };
+/** The crescent with true circles: a unit circle less a circle of radius `cut` beside it. */
+function crescentUnit(p: Record<string, number>): PathData {
+  const rc = clamp(p.cut ?? 100, 50, 150) / 100, s = clamp(2 * (clamp(p.thick ?? 38, 2, 98) / 100) + rc - 1, 1e-3, 1 + rc - 1e-3);
+  const x = (1 + s * s - rc * rc) / (2 * s), yy = 1 - x * x;
+  if (yy <= 0) return [ellipseRing(1, 1, 0, 0)];
+  const y = Math.sqrt(yy), t1 = Math.atan2(y, x), t2 = Math.atan2(y, x - s);
+  // The moon's far side round from one crossing to the other, then the cut circle's near side back.
+  return [joinArcs([unitArc(0, 0, 1, t1, 2 * Math.PI - t1), unitArc(s, 0, rc, 2 * Math.PI - t2, t2)])];
+}
+
+export const SHAPES: Record<BuiltinShapeKind, ShapeDef> = {
   triangle: {
     name: 'Triangle', desc: 'Its top point anywhere along the top edge: isosceles, right-angled or leaning',
     params: [{ key: 'apex', label: 'Top', def: 50, min: 0, max: 100, suffix: '%', title: 'Where the top point sits along the top edge (0 % and 100 %: right-angled)' }, ROUND],
     build: (w, h, p) => [poly([[(w * p.apex) / 100, 0], [w, h], [0, h]], p.round)],
-  },
-  trapezoid: {
-    name: 'Trapezoid', desc: 'A narrower (or wider) top edge, centered',
-    params: [{ key: 'top', label: 'Top width', def: 60, min: 0, max: 100, suffix: '%', title: 'The top edge as a part of the bottom one' }, { key: 'flip', label: 'Upside down', def: 0, min: 0, max: 1, toggle: true }, ROUND],
-    build: (w, h, p) => { const t = (w * p.top) / 100, x = (w - t) / 2; return [poly(p.flip ? [[0, 0], [w, 0], [x + t, h], [x, h]] : [[x, 0], [x + t, 0], [w, h], [0, h]], p.round)]; },
-  },
-  parallelogram: {
-    name: 'Parallelogram', desc: 'A leaning rectangle',
-    params: [{ key: 'skew', label: 'Lean', def: 25, min: -95, max: 95, suffix: '%', title: 'How far the top edge is moved sideways, as a part of the width' }, ROUND],
-    build: (w, h, p) => { const s = (w * Math.abs(p.skew)) / 100; return [poly(p.skew >= 0 ? [[s, 0], [w, 0], [w - s, h], [0, h]] : [[0, 0], [w - s, 0], [w, h], [s, h]], p.round)]; },
   },
   arrow: {
     name: 'Arrow', desc: 'A block arrow: shaft thickness, head length, one or two heads',
@@ -89,18 +130,11 @@ export const SHAPES: Record<ShapeKind, ShapeDef> = {
     },
   },
   heart: {
-    name: 'Heart', desc: 'Two round lobes and a point; the dip between the lobes is adjustable',
-    params: [{ key: 'dip', label: 'Dip', def: 25, min: 2, max: 45, suffix: '%', title: 'How deep the notch between the lobes goes' }, { key: 'point', label: 'Point', def: 50, min: 0, max: 100, suffix: '%', title: 'How sharp the bottom point is (0 %: rounder)' }],
-    build: (w, h, p) => {
-      const d = p.dip / 100, k = Math.min(0.15, d), s = 0.3 * (1 - p.point / 200);
-      const N = (x: number, y: number, ix: number, iy: number, ox: number, oy: number): Anchor => ({ x: x * w, y: y * h, ix: ix * w, iy: iy * h, ox: ox * w, oy: oy * h });
-      return [{ closed: true, nodes: [
-        N(0.5, d, 0.5 + 0.12, d - k, 0.5 - 0.12, d - k),
-        { ...N(0.25, 0, 0.38, 0, 0.1, 0), smooth: true }, { ...N(0, 0.3, 0, 0.12, 0, 0.55), smooth: true },
-        N(0.5, 1, 0.5 - s, 0.78, 0.5 + s, 0.78),
-        { ...N(1, 0.3, 1, 0.55, 1, 0.12), smooth: true }, { ...N(0.75, 0, 0.9, 0, 0.62, 0), smooth: true },
-      ] }];
-    },
+    name: 'Heart', desc: 'Two round lobes and straight sides down to a sharp point; the lobes’ size and the notch between them are adjustable',
+    params: [{ key: 'lobes', label: 'Lobes', def: 100, min: 60, max: 125, suffix: '%', title: 'How big the round lobes are (100 %: they meet in the middle)' },
+      { key: 'notch', label: 'Notch', def: 45, min: 10, max: 80, suffix: '°', title: 'How steeply the notch between the lobes goes down (45°: the classic heart)' }],
+    aspect: (p) => heartAspect(p),
+    build: (w, h, p) => fitBox(heartUnit(p), w, h),
   },
   ring: {
     name: 'Ring', desc: 'A donut, or part of one (an arc band)',
@@ -117,19 +151,10 @@ export const SHAPES: Record<ShapeKind, ShapeDef> = {
     },
   },
   crescent: {
-    name: 'Crescent', desc: 'A moon: a circle with a circle cut from its side',
-    params: [{ key: 'thick', label: 'Thickness', def: 40, min: 2, max: 98, suffix: '%', title: 'How thick the crescent is at its middle, as a part of the width' }, { key: 'cut', label: 'Cut size', def: 100, min: 50, max: 150, suffix: '%', title: 'The circle cut out, as a part of the moon (100 %: the same size)' }],
-    build: (w, h, p) => {
-      // Unit circle at 0, 0 minus a circle of radius rc centered at (s, 0); the crescent is the left part.
-      const rc = p.cut / 100, s = clamp(2 * (p.thick / 100) + rc - 1, 1e-3, 1 + rc - 1e-3);
-      const x = (1 + s * s - rc * rc) / (2 * s), yy = 1 - x * x;
-      if (yy <= 0) return [ellipseRing(w / 2, h / 2, w / 2, h / 2)];
-      const y = Math.sqrt(yy), t1 = Math.atan2(y, x), t2 = Math.atan2(y, x - s);
-      // The moon's far side round from one crossing to the other, then the cut circle's near side back.
-      const outer = unitArc(0, 0, 1, t1, 2 * Math.PI - t1);
-      const inner = unitArc(s, 0, rc, 2 * Math.PI - t2, t2);
-      return fitBox([joinArcs([outer, inner])], w, h);
-    },
+    name: 'Crescent', desc: 'A moon: a circle with a circle cut from its side (true circles at its natural proportions)',
+    params: [{ key: 'thick', label: 'Thickness', def: 38, min: 2, max: 98, suffix: '%', title: 'How thick the crescent is at its middle, as a part of the moon’s width' }, { key: 'cut', label: 'Cut size', def: 100, min: 50, max: 150, suffix: '%', title: 'The circle cut out, as a part of the moon (100 %: the same size)' }],
+    aspect: (p) => { const b = pathBounds(crescentUnit(p)); return b && b.h > 0 ? b.w / b.h : 1; },
+    build: (w, h, p) => fitBox(crescentUnit(p), w, h),
   },
   gear: {
     name: 'Gear', desc: 'A cog: number of teeth, their depth and width, and a hole',
@@ -159,42 +184,44 @@ export const SHAPES: Record<ShapeKind, ShapeDef> = {
       return [{ closed: true, nodes: [A(0, 0, r), A(w, 0, r), A(w, bh, r), A(x2, bh), A((w * p.tip) / 100, h), A(x1, bh), A(0, bh, r)] }];
     },
   },
-  cloud: {
-    name: 'Cloud', desc: 'Puffs round an oval: how many, and how puffy',
-    params: [{ key: 'puffs', label: 'Puffs', def: 9, min: 3, max: 40, step: 1 }, { key: 'puff', label: 'Puffiness', def: 45, min: 5, max: 100, suffix: '%' }, { key: 'vary', label: 'Vary', def: 30, min: 0, max: 100, suffix: '%', title: 'Mix of bigger and smaller puffs' }],
-    build: (w, h, p) => {
-      const n = Math.max(3, Math.round(p.puffs)), aspect = w / Math.max(1e-9, h), base: { x: number; y: number }[] = [];
-      for (let i = 0; i < n; i++) { const a = -Math.PI / 2 + (i / n) * Math.PI * 2 + (i % 2 ? (p.vary / 100) * (Math.PI / n) * 0.35 : 0); base.push({ x: Math.cos(a) * aspect, y: Math.sin(a) }); }
-      const nodes: Anchor[] = base.map((q) => A(q.x, q.y));
-      for (let i = 0; i < n; i++) {
-        const a = base[i], b = base[(i + 1) % n], ch = Math.hypot(b.x - a.x, b.y - a.y);
-        const size = (p.puff / 100) * ch * 1.35 * (1 - (p.vary / 100) * 0.45 * ((i * 7) % 3 === 0 ? 1 : (i * 7) % 3 === 1 ? -0.6 : 0.2));
-        const na = Math.hypot(a.x, a.y) || 1, nb = Math.hypot(b.x, b.y) || 1;
-        // Each puff bulges outward along the radius at both of its ends.
-        nodes[i].ox = a.x + (a.x / na) * size + ((b.x - a.x) * 0.1); nodes[i].oy = a.y + (a.y / na) * size + ((b.y - a.y) * 0.1);
-        nodes[(i + 1) % n].ix = b.x + (b.x / nb) * size - ((b.x - a.x) * 0.1); nodes[(i + 1) % n].iy = b.y + (b.y / nb) * size - ((b.y - a.y) * 0.1);
-      }
-      return fitBox([{ closed: true, nodes }], w, h);
-    },
-  },
 };
-export const SHAPE_KINDS = Object.keys(SHAPES) as ShapeKind[];
+export const BUILTIN_SHAPE_KINDS = Object.keys(SHAPES) as BuiltinShapeKind[];
+
+// ───────────── the user's own shapes ─────────────
+/** A shape saved by the user: its outline (any size; it is stretched to the box it is drawn in). */
+export interface CustomShape { id: string; name: string; d: PathData }
+const CUSTOM = new Map<string, ShapeDef>();
+/** Add (or replace) one of the user's shapes; its kind is `custom:<id>`. */
+export function registerCustomShape(c: CustomShape) {
+  const src = c.d.filter((sp) => sp.nodes.length);
+  const b = pathBounds(src), aspect = b && b.h > 0 ? b.w / b.h : 1;
+  CUSTOM.set(c.id, { name: c.name, desc: 'One of your shapes', params: [], aspect: () => aspect, build: (w, h) => fitBox(src.map((sp) => ({ closed: sp.closed, nodes: sp.nodes.map((a) => ({ ...a })) })), w, h) });
+}
+export function unregisterCustomShape(id: string) { CUSTOM.delete(id); }
+/** Every shape kind the gallery offers: the built-in ones, then the user's. */
+export const shapeKinds = (): ShapeKind[] => [...BUILTIN_SHAPE_KINDS, ...[...CUSTOM.keys()].map((id) => `custom:${id}` as ShapeKind)];
+export const isCustomKind = (k: string): k is `custom:${string}` => k.startsWith('custom:');
+/** A kind's definition (undefined for a removed custom shape or a kind this version no longer has). */
+export function shapeDef(kind: ShapeKind | string): ShapeDef | undefined {
+  return isCustomKind(kind) ? CUSTOM.get(kind.slice(7)) : (SHAPES as Record<string, ShapeDef>)[kind];
+}
 
 /** Every setting of a kind, the given ones over the defaults. */
 export function shapeParams(kind: ShapeKind, p: Record<string, number> = {}): Record<string, number> {
   const out: Record<string, number> = {};
-  for (const q of SHAPES[kind].params) out[q.key] = clamp(Number.isFinite(p[q.key]) ? p[q.key] : q.def, q.min, q.max);
+  for (const q of shapeDef(kind)?.params ?? []) out[q.key] = clamp(Number.isFinite(p[q.key]) ? p[q.key] : q.def, q.min, q.max);
   return out;
 }
 /** The shape's path and recipe, ready to store on a path node. */
 export function shapeNode(kind: ShapeKind, w: number, h: number, p: Record<string, number>): { d: PathData; shape: LiveShape } {
   const P = shapeParams(kind, p), W = Math.max(1e-3, w), H = Math.max(1e-3, h);
-  const d = SHAPES[kind].build(W, H, P);
+  const def = shapeDef(kind) ?? SHAPES.triangle;
+  const d = def.build(W, H, P);
   return { d, shape: { kind, w: W, h: H, p: P, sig: pathSig(d) } };
 }
 /** The shape recipe of a path, if it still draws what the recipe made. */
 export function liveShape(n: unknown): LiveShape | null {
   const p = n as PathNode & { shape?: LiveShape };
-  if (!p || p.type !== 'path' || !p.shape || !SHAPES[p.shape.kind]) return null;
+  if (!p || p.type !== 'path' || !p.shape || !shapeDef(p.shape.kind)) return null;
   return pathSig(p.d) === p.shape.sig ? p.shape : null;
 }

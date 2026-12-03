@@ -55,7 +55,7 @@ await emptyDoc(); await wait(150);
 await W(() => window.vectorforge.editor.setTool('shapes')); await wait(250);
 check('Shapes tool shows a shape picker', !!(await page.$('.controlbar .shp-pick')));
 await W(() => document.querySelector('.controlbar .shp-pick').click()); await wait(300);
-check('Picker opens the shape gallery with 11 shapes and pictures', (await W(() => document.querySelectorAll('.gal-it').length)) === 11 && (await W(() => [...document.querySelectorAll('.gal-pic')].filter((p) => p.querySelector('svg')).length)) === 11);
+check('Picker opens the shape gallery with 8 shapes and pictures', (await W(() => document.querySelectorAll('.gal-it').length)) === 8 && (await W(() => [...document.querySelectorAll('.gal-pic')].filter((p) => p.querySelector('svg')).length)) === 8);
 await shot('shp-gallery');
 await W(() => [...document.querySelectorAll('.gal-it')].find((b) => b.querySelector('.gal-n').textContent === 'Gear').click()); await wait(250);
 check('Picking Gear sets the tool', (await W(() => window.vectorforge.editor.options.shapeKind)) === 'gear');

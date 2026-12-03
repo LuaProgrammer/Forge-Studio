@@ -5,6 +5,10 @@ import { iconBoxesDialog } from './iconboxes';
 import { customMenu, extApi, extensionsManager, installUserExtensions } from './userext';
 import { spriteSheetDialog } from './spritesheet';
 import { HalftonePanel } from './panels/halftone';
+import { CleanupPanel } from './panels/cleanup';
+import { aboutDialog } from './about';
+import { encodeDocument, formatOfPath, SAVE_FORMATS, saveFilters, type SaveFormat } from '../io/save-formats';
+import { loadCustomShapes } from './shapefields';
 import { launchFiles, registerFileTypes, watchOpenRequests } from '../io/nativehelper';
 import { ArtboardTool } from '../core/tools/artboard-tool';
 import { setLooks } from '../core/tools/draw';
@@ -45,11 +49,11 @@ import { historyPanel } from './history';
 import { applyStatusHeight, applyUIScale } from './uiscale';
 import { busy } from './busy';
 import { connectNative, native } from './titlebar';
-import { baseName, canPickFolders, defaultFolder, dirName, openDialog, pickFolder, readPath, rememberRecent, saveDialog, writeInto, writePath, type Folder } from '../io/files';
+import { baseName, canPickFolders, defaultFolder, dirName, openDialog, pickFolder, readPath, rememberRecent, saveDialog, writeInto, writePath, pickSavePath, writeFilePath, type Folder } from '../io/files';
 import { notifySaved } from './notify';
 import { SwatchBar } from './swatchbar';
 import { isGradient, makeSwatch, MAX_PINS } from './swatch-lib';
-import { StatusBar, versionText } from './statusbar';
+import { StatusBar } from './statusbar';
 import { CommandBar } from './commandbar';
 import { movableBar, placeBar, type BarPlace, type BarZone } from './barmove';
 import { StartPage } from './startscreen';
@@ -284,12 +288,15 @@ export class App {
       library: { title: 'Libraries', icon: 'library', el: this.library.el },
       textpath: { title: 'Text on Path', icon: 'textPath', el: new TextPathPanel(ed).el },
       halftone: { title: 'Halftone', icon: 'halftone', el: new HalftonePanel(ed).el },
+      cleanup: { title: 'Clean Up Path', icon: 'cleanPath', el: new CleanupPanel(ed).el },
       cmyk: { title: 'CMYK Checker', icon: 'cmyk', el: new CmykPanel(ed).el },
       find: { title: 'Find / Replace', icon: 'find', el: this.find.el },
       selectsame: { title: 'Select Same', icon: 'select', el: selectSamePanel(ed) },
       snapshots: { title: 'Snapshots', icon: 'duplicate', el: snapshotsPanel(ed) },
       history: { title: 'History', icon: 'history', el: historyPanel(ed, (c) => this.keys.run(c)) },
     };
+    // The user's own shapes (Shapes tool › My shapes) before any document is drawn, so theirs stay live shapes.
+    loadCustomShapes();
     this.registerActions();
     installUserExtensions(ed, this.keys);
     this.layout();
@@ -334,12 +341,14 @@ export class App {
     const s = this.store, ed = this.editor;
     const sel = () => cmd.topLevelSelection(s).length > 0;
     const two = () => cmd.topLevelSelection(s).length > 1;
-    const A = (id: string, label: string, cat: string, run: () => void, enabled?: () => boolean): Action => ({ id, label, cat, run, enabled });
+    // A command that needs a selection says so when it's grayed out (its menu row's tooltip).
+    const A = (id: string, label: string, cat: string, run: () => void, enabled?: () => boolean): Action => ({ id, label, cat, run, enabled,
+      why: enabled === sel ? () => 'Select an object first' : enabled === two ? () => (cmd.topLevelSelection(s).length ? 'Select two or more objects first' : 'Select an object first') : undefined });
     const tools = (Object.keys(TOOL_META) as ToolId[]).filter((id) => !RETIRED_TOOLS.has(id)).map((id) => A(`tool.${id}`, `${TOOL_META[id].name} tool`, 'Tools', () => this.toolbox.pick(id)));
     const pf = (op: Parameters<typeof pathfinder>[1], label: string) => A(`path.pf.${op}`, label, 'Path', () => pathfinder(s, op), two);
     const al = (m: cmd.AlignMode, label: string) => A(`align.${m}`, label, 'Object', () => alignNow(ed, m), sel);
     const snap = ed.snapper.settings;
-    const snapToggle = (k: 'enabled' | 'smart' | 'pixel' | 'point' | 'grid', label: string) => () => { snap[k] = !snap[k]; setPrefs({ snap: { ...snap } }); toast(`${label} ${snap[k] ? 'on' : 'off'}`); this.control.schedule(); ed.requestRender(); };
+    const snapToggle = (k: 'enabled' | 'smart' | 'pixel' | 'point' | 'grid', label: string) => () => { snap[k] = !snap[k]; setPrefs({ snap: { ...snap } }); toast(`${label} ${snap[k] ? 'on' : 'off'}`); this.control.schedule(); if (k === 'enabled') this.commandBar.render(); ed.requestRender(); };
     this.keys.registerAll([
       ...tools,
       A('file.new', 'New…', 'File', () => this.newDocument()),
@@ -446,6 +455,7 @@ export class App {
       al('top', 'Align Top'), al('vcenter', 'Align Vertical Centers'), al('bottom', 'Align Bottom'),
       A('path.toPath', 'Object to Path', 'Path', () => cmd.bakeSelection(s), sel),
       A('path.strokeToPath', 'Stroke to Path', 'Path', () => strokeToPath(s), sel),
+      A('path.cleanUp', 'Clean Up Path…', 'Path', () => this.openPanel('cleanup'), sel),
       A('path.union', 'Union', 'Path', () => cmd.createBoolean(s, 'union'), sel),
       A('path.difference', 'Difference', 'Path', () => cmd.createBoolean(s, 'subtract'), sel),
       A('path.intersection', 'Intersection', 'Path', () => cmd.createBoolean(s, 'intersect'), sel),
@@ -513,6 +523,7 @@ export class App {
       A('view.rulers', 'Rulers', 'View', () => { setPrefs({ rulers: PREFS.rulers === false }); setRulersVisible(PREFS.rulers !== false); ed.requestRender(); }),
       A('view.guides', 'Guides', 'View', () => { snap.guides = !snap.guides; setPrefs({ snap: { ...snap } }); ed.requestRender(); }),
       A('view.snapping', 'Snapping', 'View', snapToggle('enabled', 'Snapping')),
+      A('view.snapControls', 'Snapping controls', 'View', () => document.querySelector<HTMLElement>('.cb-snap .cb-snapdrop')?.click()),
       A('view.smartGuides', 'Smart Guides', 'View', snapToggle('smart', 'Smart guides')),
       A('view.pointSnap', 'Snap to Point', 'View', snapToggle('point', 'Snap to point')),
       A('view.grid', 'Snap to Grid', 'View', snapToggle('grid', 'Snap to grid')),
@@ -524,6 +535,7 @@ export class App {
       A('file.snapshots', 'Snapshots…', 'File', () => this.openPanel('snapshots')),
       A('file.takeSnapshot', 'Take Snapshot', 'File', () => void takeSnapshot(ed)),
       A('help.start', 'Home', 'Help', () => this.startScreen()),
+      A('help.about', `About ${BRAND.name}`, 'Help', () => aboutDialog({ shortcuts: () => shortcutsDialog(this.keys), start: () => this.startScreen() })),
       A('paint.swap', 'Swap Fill and Stroke', 'Edit', () => swapFillStroke(ed)),
       A('paint.default', 'Default Fill and Stroke', 'Edit', () => defaultFillStroke(ed)),
     ]);
@@ -534,7 +546,7 @@ export class App {
   /** Icons shown in the menus (Inkscape shows them; the Path menu leans on them). */
   private menuIcons(): Record<string, IconName> {
     return {
-      'path.toPath': 'toPath', 'path.strokeToPath': 'strokeToPath', 'path.union': 'union', 'path.difference': 'subtract', 'path.intersection': 'intersect',
+      'path.toPath': 'toPath', 'path.strokeToPath': 'strokeToPath', 'path.cleanUp': 'cleanPath', 'path.union': 'union', 'path.difference': 'subtract', 'path.intersection': 'intersect',
       'path.exclusion': 'exclude', 'path.division': 'division', 'path.cutPath': 'cutPath', 'path.combine': 'combine', 'path.breakApart': 'breakApart',
       'path.splitPath': 'splitPath', 'path.fracture': 'fracture', 'path.flatten': 'flatten', 'path.inset': 'inset', 'path.outset': 'outset', 'path.offset': 'outset',
       'path.simplify': 'simplify', 'path.reverse': 'reverse', 'path.expandCorners': 'roundrect', 'tool.builder': 'builder',
@@ -548,7 +560,7 @@ export class App {
       'object.clipSet': 'clipMask', 'object.maskSet': 'clipMask', 'edit.repeatTransform': 'duplicate',
       'align.left': 'alignL', 'align.hcenter': 'alignHC', 'align.right': 'alignR', 'align.top': 'alignT', 'align.vcenter': 'alignVC', 'align.bottom': 'alignB',
       'view.zoomIn': 'zoomT', 'view.outline': 'outline', 'view.guides': 'guides', 'view.snapping': 'magnet', 'view.grid': 'snapGrid', 'view.pixelSnap': 'snapPixel', 'view.pointSnap': 'snapNodes', 'view.smartGuides': 'snapSmart',
-      'help.shortcuts': 'keyboard', 'file.motion': 'motion',
+      'help.shortcuts': 'keyboard', 'help.about': 'info', 'view.snapControls': 'magnet', 'file.motion': 'motion',
       'ext.dynamicOffset': 'outset', 'ext.linkedOffset': 'link', 'ext.traceBitmap': 'image', 'ext.fillBetween': 'combine', 'ext.radial': 'radial', 'ext.nineSlice': 'slice', 'ext.spriteSheet': 'tileGrid', 'ext.iconBoxes': 'iconBox', 'ext.manage': 'extensions', 'effect.colorHalftone': 'halftone', 'effect.extrude': 'solidExtrude', 'effect.revolve': 'solidRevolve', 'effect.inflate': 'solidInflate', 'effect.rotate3d': 'solidPlane', 'effect.materials': 'solidMaterials', 'panel.solid3d': 'solid3d', 'ext.lorem': 'lorem', 'ext.cmyk': 'cmyk', 'ext.import3d': 'model3d', 'ext.hueChanger': 'hueShift', 'ext.stickerOutline': 'sticker', 'ext.longShadow': 'longShadow',
     };
   }
@@ -571,7 +583,7 @@ export class App {
         { label: 'Transform', sub: ['object.rotCW', 'object.rotCCW', 'object.rot90CW', 'object.rot90CCW', 'object.flipH', 'object.flipV', 'object.grow', 'object.shrink'] },
         null, { label: 'Clip', sub: ['object.clipSet', 'object.clipRelease'] }, { label: 'Mask', sub: ['object.maskSet', 'object.maskRelease'] },
         null, 'object.lock', 'object.unlockAll', 'object.hide', 'object.showAll', null, 'object.radial', 'object.newLayer']],
-      ['Path', ['path.toPath', 'path.strokeToPath', null, 'path.union', 'path.difference', 'path.intersection', 'path.exclusion', 'path.division', 'path.cutPath', null,
+      ['Path', ['path.toPath', 'path.strokeToPath', 'path.cleanUp', null, 'path.union', 'path.difference', 'path.intersection', 'path.exclusion', 'path.division', 'path.cutPath', null,
         'path.combine', 'path.breakApart', 'path.splitPath', 'path.fracture', 'path.flatten', null, 'path.inset', 'path.outset', 'path.offset', null,
         { label: 'Pathfinder', sub: ['path.pf.divide', 'path.pf.trim', 'path.pf.merge', 'path.pf.crop', 'path.pf.outline', 'path.pf.minusBack'] },
         'path.simplify', 'path.reverse', 'path.expandCorners', null, 'path.textOnPath', 'path.removeFromPath', null, 'tool.builder']],
@@ -593,7 +605,7 @@ export class App {
         ...([1, 2, 3] as ToolColumns[]).map((n) => ({ label: `Tools: ${COLUMN_NAMES[n]}`, run: () => host().setTools({ toolsColumns: n }), check: () => host().toolsColumns() === n })),
         { label: 'Reset Tools Panel', run: () => this.toolbox.resetLayout() }, null,
         { label: 'Theme…', run: () => preferencesDialog(this.keys, () => this.keysChanged(), 'interface') }, { label: 'Keyboard shortcuts…', run: () => preferencesDialog(this.keys, () => this.keysChanged(), 'keyboard') }]],
-      ['Help', ['view.palette', 'help.shortcuts', 'help.start', null, { label: `About ${BRAND.name}`, run: () => toast(`${BRAND.name} ${versionText()} — Illustrator workspace, Inkscape controls, offline PWA for Roblox UI`) }]],
+      ['Help', ['view.palette', 'help.shortcuts', 'help.start', null, 'help.about']],
     ];
   }
 
@@ -658,6 +670,14 @@ export class App {
       (x, y) => this.toolsZone(x, y));
     this.commandBar = new CommandBar(this.keys, this.menuIcons());
     this.commandBar.onHide = () => this.host.setFlag('commandBar', false);
+    // The snapping magnet and its options sit on the Commands bar; the tool controls bar keeps them only while the
+    // Commands bar is hidden or they were taken off it.
+    this.commandBar.special['view.snapControls'] = () => this.control.snapControl();
+    this.control.snapHere = () => !this.commandBar.has('view.snapControls');
+    this.control.onSnap = () => this.commandBar.render();
+    this.commandBar.onChange = () => this.control.schedule();
+    this.commandBar.render();
+    this.control.schedule();
     this.controlWrap = movableBar('control', this.control.el, (at, pos, slot) => this.dropBar('control', at, pos, slot), (x, y) => this.barZone('control', x, y));
     this.commandsWrap = movableBar('commands', this.commandBar.el, (at, pos, slot) => this.dropBar('commands', at, pos, slot), (x, y) => this.barZone('commands', x, y));
     this.barsTop = h('div', { class: 'bar-dock top' });
@@ -751,7 +771,7 @@ export class App {
       { label: 'Order', icon: 'layers', sub: ['object.top', 'object.raise', 'object.lower', 'object.bottom'] }, ...(ids.length > 1 ? ['object.arrange'] : []),
       { label: 'Align', icon: 'align', sub: ['align.left', 'align.hcenter', 'align.right', null, 'align.top', 'align.vcenter', 'align.bottom'] },
       { label: 'Transform', icon: 'transform', sub: ['object.flipH', 'object.flipV', null, 'object.rotCW', 'object.rotCCW', 'object.rot90CW', 'object.rot90CCW', null, 'edit.repeatTransform'] },
-      { label: 'Path', icon: 'union', sub: ['path.toPath', 'path.strokeToPath', null, 'path.union', 'path.difference', 'path.intersection', 'path.exclusion', 'path.division', 'path.cutPath', null, 'path.combine', 'path.breakApart', 'path.splitPath', 'path.fracture', 'path.flatten', null, 'path.inset', 'path.outset', 'path.simplify', 'path.reverse'] }, null,
+      { label: 'Path', icon: 'union', sub: ['path.toPath', 'path.strokeToPath', 'path.cleanUp', null, 'path.union', 'path.difference', 'path.intersection', 'path.exclusion', 'path.division', 'path.cutPath', null, 'path.combine', 'path.breakApart', 'path.splitPath', 'path.fracture', 'path.flatten', null, 'path.inset', 'path.outset', 'path.simplify', 'path.reverse'] }, 'path.cleanUp', null,
       { label: 'Pattern', icon: 'pattern', sub: ['object.toPattern', 'object.patternToObjects'] },
       { label: 'Save As', icon: 'library', sub: [this.makeSwatchMenu(n ? n.id : ids[0]), 'object.saveToLibrary', 'object.toSymbol'] },
       panels,
@@ -879,6 +899,7 @@ export class App {
       (at === 'bottom' ? this.barsBottom : this.barsTop).append(w);
     }
     this.commandsWrap.hidden = l.commandBar === false;
+    this.control.schedule();
     this.applyBarSizes();
     this.taskbar.enabled = l.taskBar;
     this.taskbar.place();
@@ -1357,33 +1378,56 @@ export class App {
     else this.docs.open(d);
   }
 
-  /** Save: back to the file it came from; the first time, Save As. A copy also goes to the app's own storage. */
+  /**
+   * Save: back to the file it came from, in that file's format (a .vforge, an SVG, a PDF, a PNG… anything Save As
+   * offers); the first time, Save As. A copy also goes to the app's own storage.
+   */
   private async save() {
-    const d = this.store.doc;
-    if (d.filePath && /\.vforge$/i.test(d.filePath) && await writePath(d.filePath, serializeDoc(d))) {
-      notifySaved(`Saved ${baseName(d.filePath)}`, native() ? d.filePath : null);
-      saveProject(d).catch(() => {});
-      this.docs.markClean();
-      void this.noteActiveRecent();
-      return;
+    const d = this.store.doc, f = d.filePath ? formatOfPath(d.filePath) : null;
+    if (d.filePath && f) {
+      const data = await this.encodeAs(f.id);
+      if (data && await writePath(d.filePath, data)) {
+        notifySaved(`Saved ${baseName(d.filePath)}${f.lossless ? '' : ` (${f.name})`}`, native() ? d.filePath : null);
+        saveProject(d).catch(() => {});
+        this.docs.markClean();
+        void this.noteActiveRecent();
+        return;
+      }
     }
     await this.saveAs();
   }
-  /** Save As: Windows' save dialog (the browser's in a browser), starting in the default folder. */
+  /** The document in a save format (null when it couldn't be written: the reason is shown). */
+  private async encodeAs(f: SaveFormat): Promise<Blob | string | null> {
+    try { return await busy(f === 'vforge' ? 'Saving' : `Saving ${f.toUpperCase()}`, () => encodeDocument(this.editor, f, () => serializeDoc(this.store.doc))); }
+    catch (e) { toast(`Could not save as ${f.toUpperCase()}: ${(e as Error).message}`, 'error'); return null; }
+  }
+  /**
+   * Save As: Windows' save dialog (the browser's in a browser), starting in the default folder, with every format
+   * VectorCraft writes (VectorForge, SVG, SVGZ, PDF, Illustrator, EPS, DXF, EMF, WMF, PNG, JPEG, WebP, BMP, TIFF, ICO,
+   * PSD): the name's extension picks the format. Save then keeps writing that file in that format.
+   */
   private async saveAs(copy = false) {
-    const d = this.store.doc;
-    const path = await saveDialog(copy ? 'Save a Copy' : 'Save As', `${safeName(d.name)}.vforge`, serializeDoc(d), [{ name: `${BRAND.name} project`, ext: ['vforge'], mime: 'application/json' }]);
-    if (!path) return;
-    rememberRecent(path);
-    if (copy) { notifySaved(`Saved a copy: ${baseName(path)}`, native() ? path : null); return; }
-    d.filePath = path;
-    d.name = baseName(path).replace(/\.vforge$/i, '');
+    const d = this.store.doc, cur = d.filePath ? formatOfPath(d.filePath) : null;
+    const ext = cur?.ext[0] ?? 'vforge';
+    const picked = await pickSavePath(copy ? 'Save a Copy' : 'Save As', `${safeName(d.name)}.${ext}`, saveFilters(cur?.id ?? 'vforge'), d.filePath && native() ? dirName(d.filePath) : undefined);
+    if (!picked) return;
+    let path = picked;
+    let f = formatOfPath(path);
+    if (!f) { f = SAVE_FORMATS[0]; path += '.vforge'; }
+    const data = await this.encodeAs(f.id);
+    if (!data) return;
+    const where = await writeFilePath(path, data, f.mime);
+    rememberRecent(where);
+    if (copy) { notifySaved(`Saved a copy: ${baseName(where)}`, native() ? where : null); return; }
+    d.filePath = where;
+    d.name = baseName(where).replace(/\.[a-z0-9]+$/i, '');
     this.store.emit('change');
     this.docs.render();
     saveProject(d).catch(() => {});
-    this.docs.markClean();
+    // Only a format that reopens as it is counts as saved (the others are copies of the art).
+    if (f.lossless) this.docs.markClean();
     void this.noteActiveRecent();
-    notifySaved(`Saved ${baseName(path)}`, native() ? path : null);
+    notifySaved(`Saved ${baseName(where)}${f.lossless ? '' : ` as ${f.name}`}`, native() ? where : null);
   }
 
   private async exportPNG(scales: number[], bleed: boolean, ids?: string[]) {

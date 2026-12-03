@@ -61,17 +61,17 @@ check('The row’s − removes that point', p.style.widthProfile?.length === 2);
 await W(() => [...document.querySelectorAll('.wp-head .icon-btn')].find((b) => b.title.startsWith('Remove every')).click()); await wait(250);
 p = await path();
 check('Clear: back to a plain stroke', !p.style.widthProfile);
-// Node tool: click a width point, Delete removes it; double-click removes too.
+// Width tool (the only place widths are edited on the canvas): click a width point, Delete removes it; double-click removes too.
 await W(() => { const a = window.vectorforge, s = a.store, id = s.selection[0]; s.update(id, { style: { ...s.get(id).style, widthProfile: [{ t: 0, w: 1 }, { t: 0.5, w: 2 }, { t: 1, w: 1 }] } }); s.commit('wp'); });
-await page.keyboard.press('n'); await wait(200);
+await W(() => window.vectorforge.editor.setTool('width')); await wait(200);
 const hp = await W(() => { const a = window.vectorforge, t = a.editor.tool; const id = a.store.selection[0]; const { widthHandles } = t.constructor; return null; });
 void hp;
 const zoom = await W(() => window.vectorforge.editor.viewport.zoom);
 const mid = await W(() => { const a = window.vectorforge, n = Object.values(a.store.doc.nodes).find((x) => x.type === 'path'); const m = n.d[0].nodes; const w = { x: (m[0].x + m[1].x) / 2 + n.transform.x, y: (m[0].y + m[1].y) / 2 + n.transform.y }; const q = a.editor.viewport.toScreen(w); return [q.x, q.y]; });
 const top = [mid[0], mid[1] - 30 * zoom];
 await page.mouse.click(...S(...top)); await wait(200);
-const picked = await W(() => window.vectorforge.editor.tool.wPick);
-check('Node tool: clicking a width point picks it', !!picked && picked.i === 1, JSON.stringify(picked));
+const picked = await W(() => ({ i: window.vectorforge.editor.tool.picked }));
+check('Width tool: clicking a width point picks it', !!picked && picked.i === 1, JSON.stringify(picked));
 await page.keyboard.press('Delete'); await wait(200);
 p = await path();
 check('Delete removes the picked width point', !p.style.widthProfile, JSON.stringify(p.style.widthProfile));

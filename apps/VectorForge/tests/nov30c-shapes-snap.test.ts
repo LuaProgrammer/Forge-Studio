@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { Store } from '../src/core/model/store';
 import { createNode } from '../src/core/model/factory';
-import { liveShape, SHAPE_KINDS, shapeNode, shapeParams, SHAPES } from '../src/core/geometry/shapes';
+import { liveShape, BUILTIN_SHAPE_KINDS as SHAPE_KINDS, shapeNode, shapeParams, SHAPES } from '../src/core/geometry/shapes';
 import { applyLiveCorners } from '../src/core/geometry/corners';
 import { flattenPath, pathBounds, polygonArea } from '../src/core/geometry/path';
 import { normalizeScale, createBoolean } from '../src/core/commands';
@@ -45,7 +45,7 @@ describe('live basic shapes', () => {
   });
   it('resizing rebuilds it at the new size: corners and heads keep their pixel size, no scale left over', () => {
     const s = new Store();
-    const n = createNode({ type: 'path', ...shapeNode('trapezoid', 100, 50, { round: 6 }), transform: { x: 0, y: 0, rotation: 0, scaleX: 2, scaleY: 3, pivotX: 0, pivotY: 0 } } as never) as PathNode;
+    const n = createNode({ type: 'path', ...shapeNode('triangle', 100, 50, { round: 6 }), transform: { x: 0, y: 0, rotation: 0, scaleX: 2, scaleY: 3, pivotX: 0, pivotY: 0 } } as never) as PathNode;
     s.insert(n, s.insertionParent());
     normalizeScale(s, n.id);
     const ls = liveShape(s.get(n.id))!;

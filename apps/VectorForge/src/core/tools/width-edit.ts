@@ -2,7 +2,7 @@
 // or its Power Stroke effect's knots), where they sit on screen, and changing them on the canvas.
 import type { Editor } from '../editor';
 import { apply, applyVec, invert, type Vec } from '../math/matrix';
-import type { Style, VNode, WidthPoint } from '../model/types';
+import type { PathData, Style, VNode, WidthPoint } from '../model/types';
 import { effectInput, nodeGeometry } from '../geometry/compute';
 import { psPoints, withPoints, type PathEffect } from '../geometry/effects';
 import { nearestT, pointAtT, widthAt } from '../geometry/width';
@@ -20,8 +20,31 @@ export function widthProfile(ed: Editor, id: string): WidthPoint[] {
 }
 /** What a width of 1 is: the power stroke's width, or the stroke width. */
 export const widthUnit = (ed: Editor, id: string) => { const e = widthFx(ed, id); return e ? e.width ?? 6 : ed.store.get(id)!.style.strokeWidth; };
-/** The centre line the widths sit on. */
-export const widthGeom = (ed: Editor, id: string) => { const e = widthFx(ed, id); return (e ? effectInput(ed.store, id, e.id) : nodeGeometry(ed.store, id)) ?? []; };
+/**
+ * The centre line the widths sit on. Kept while the object's shape is the same (a width edit only changes its style,
+ * which would otherwise rebuild the outline on every pointer move), so measuring along it is done once per shape.
+ */
+const geomKeep = new Map<string, { sig: unknown[]; d: PathData }>();
+const SHAPE_KEYS = ['d', 'w', 'h', 'radius', 'cornerStyle', 'cornerStyles', 'points', 'outer', 'inner', 'star', 'corner', 'start', 'end', 'arc', 'distance', 'effects'] as const;
+function pathHash(d: PathData | undefined): number {
+  if (!d) return 0;
+  let h = d.length;
+  for (const sp of d) { h = (h * 31 + (sp.closed ? 1 : 2)) | 0; for (const a of sp.nodes) h = (h * 31 + ((a.x * 1013 + a.y * 7919 + a.ix * 31 + a.iy * 17 + a.ox * 13 + a.oy * 11 + (a.r ?? 0) * 3) * 1000 | 0)) | 0; }
+  return h;
+}
+export const widthGeom = (ed: Editor, id: string): PathData => {
+  const n = ed.store.get(id) as (VNode & Record<string, unknown>) | undefined;
+  if (!n) return [];
+  // Booleans and offsets of other objects depend on more than their own fields: never kept.
+  // Paths can be edited in place: their nodes' numbers are part of the signature too (cheap next to measuring).
+  const sig = n.type === 'boolean' || (n.type === 'offset' && n.source) ? null : [...SHAPE_KEYS.map((k) => n[k]), pathHash(n.d as PathData | undefined)];
+  const hit = geomKeep.get(id);
+  if (sig && hit && hit.sig.length === sig.length && hit.sig.every((v, i) => v === sig[i])) return hit.d;
+  const e = widthFx(ed, id);
+  const d = (e ? effectInput(ed.store, id, e.id) : nodeGeometry(ed.store, id)) ?? [];
+  if (sig) { if (geomKeep.size > 64) geomKeep.clear(); geomKeep.set(id, { sig, d }); }
+  return d;
+};
 /** The object's scale on screen (screen px per unit of its own). */
 export const screenScale = (ed: Editor, id: string) => { const m = ed.store.worldMatrix(id); return (Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])) || 1) * ed.viewport.zoom; };
 /** Flattening detail: about half a screen pixel. */

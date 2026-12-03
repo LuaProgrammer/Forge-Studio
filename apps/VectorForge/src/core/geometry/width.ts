@@ -35,7 +35,17 @@ export const WIDTH_PRESETS: Record<string, { label: string; points: WidthPoint[]
  * The path flattened, with where along its whole length (0…1) every point is. `walk` / `walkT` repeat the first point
  * at the end of a closed ring (the closing segment), for measuring along it.
  */
-export function measured(d: PathData, tol: number): { pts: Vec[]; closed: boolean; t: number[]; walk: Vec[]; walkT: number[] }[] {
+type Measured = { pts: Vec[]; closed: boolean; t: number[]; walk: Vec[]; walkT: number[] }[];
+/** Measured paths, per outline object and detail: the Width tool asks for the same one many times a frame. */
+const measuredCache = new WeakMap<PathData, { tol: number; m: Measured }>();
+export function measured(d: PathData, tol: number): Measured {
+  const hit = measuredCache.get(d);
+  if (hit && hit.tol === tol) return hit.m;
+  const m = measure(d, tol);
+  measuredCache.set(d, { tol, m });
+  return m;
+}
+function measure(d: PathData, tol: number): Measured {
   const flat = flattenPath(applyLiveCorners(d), tol).filter((r) => r.pts.length >= 2);
   // Long straight runs get points along them, or the width could only change at the corners.
   let total = 0;

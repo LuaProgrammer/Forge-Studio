@@ -57,6 +57,15 @@ export interface Solid3DParams {
   shade: boolean;
   specular: number;
   shininess: number;
+  /** Materials: how metallic (0…1: highlights take the object's color), and the preset picked last. */
+  metallic?: number;
+  material?: string;
+  /** Lighting: ambient light switched off (the value is kept). */
+  ambientOff?: boolean;
+  /** Render settings: wireframe, ray tracing, quality, noise, vector or raster. */
+  render?: import('./render3d').Render3D;
+  /** Lighting › Shadows: the solid's shadow behind or below it. */
+  shadow?: import('./render3d').Shadow3D;
 }
 
 export function defaultSolid3D(kind: Solid3DKind = 'extrude'): Solid3DParams {
@@ -65,7 +74,7 @@ export function defaultSolid3D(kind: Solid3DKind = 'extrude'): Solid3DParams {
     extrude: { depth: 50, twist: 0, taper: 1, cap: true, bevel: null, hidden: false },
     inflate: { depth: 0, volume: 50, bothSides: false, twist: 0, taper: 1, cap: true },
     revolve: { angle: 360, offset: 0, edge: 'left', segments: 64, capEnds: true },
-    lights: [defaultLight()], ambient: 0.25, shade: true, specular: 0, shininess: 20,
+    lights: [defaultLight()], ambient: 0.25, shade: true, specular: 0, shininess: 20, metallic: 0,
   };
 }
 
@@ -92,7 +101,7 @@ export function sanitizeSolid3D(p: Solid3DParams): Solid3DParams {
 
 // ───────────────────────── vectors and the camera ─────────────────────────
 
-type V3 = [number, number, number];
+export type V3 = [number, number, number];
 const sub = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const dot = (a: V3, b: V3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const cross = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -113,7 +122,7 @@ function eyeDistance(angle: number, size: number): number | null {
 /** The scale of a view-space point `z` in front of the centre plane. */
 const perspectiveScale = (eye: number | null, z: number) => (eye === null ? 1 : eye / Math.max(eye - z, eye * 1e-3));
 
-class Camera {
+export class Camera {
   readonly eye: number | null;
   private sx: number; private cx: number; private sy: number; private cy: number; private sz: number; private cz: number;
   private lights: { dir: V3; l: Light3D }[];
@@ -137,7 +146,7 @@ class Camera {
   illumination(n: V3, at: V3): V3 {
     const p = this.p;
     if (!p.shade) return [1, 1, 1];
-    const rgb: V3 = [p.ambient, p.ambient, p.ambient];
+    const amb = p.ambientOff ? 0 : p.ambient, rgb: V3 = [amb, amb, amb];
     const toEye: V3 = this.eye === null ? [0, 0, 1] : unit(sub([0, 0, this.eye], at));
     for (const { dir, l } of this.lights) {
       const direct = l.intensity * Math.max(0, (dot(n, dir) + l.softness) / (1 + l.softness));
@@ -169,6 +178,15 @@ export interface Face3D {
   away?: boolean;
   /** Sorted after every other face (a flat end covers whatever it overlaps). */
   last?: boolean;
+  /** The face in view space (after the rotation, before projection): the raster render and the wireframe use it. */
+  view: V3[][];
+  /** In model space (before the rotation): 3D export writes these. */
+  model: V3[][];
+  /** Its shading normal (view space, toward the viewer's side) and whether it belongs to a smooth surface. */
+  n: V3;
+  smooth: boolean;
+  /** Its outward normal in model space (3D export winds the triangles by it). */
+  nModel: V3;
 }
 
 export class SolidError extends Error {}
@@ -242,6 +260,7 @@ interface Builder {
 
 /** Add a face of model-space contours (before the view rotation) with the outward unit normal `n` (model space). */
 function addFace(b: Builder, contours: V3[][], n: V3, o: { end?: 'front' | 'back'; last?: boolean; smooth?: V3; surface?: boolean } = {}) {
+  if (b.cam.p.render?.wireframe) b.hidden = true;
   const total = contours.reduce((s, c) => s + c.length, 0);
   if (total < 3) return;
   if (b.faces.length > MAX_FACES) throw new SolidError('This shape is too complex for a 3D effect. Simplify it, or lower the depth, bevel or segment counts.');
@@ -256,7 +275,8 @@ function addFace(b: Builder, contours: V3[][], n: V3, o: { end?: 'front' | 'back
     // A closed solid hides the faces turned away (Draw Hidden Faces keeps them, behind); an open one shows their insides.
     if (b.closed) { if (!b.hidden) return; away = true; } else { nv = [-nv[0], -nv[1], -nv[2]]; sv = [-sv[0], -sv[1], -sv[2]]; }
   }
-  b.faces.push({ contours: view.map((c) => c.map((v) => cam.project(v))), depth: centre[2], light: cam.illumination(sv, centre), end: o.end, surface: o.surface, away, last: !!o.last && !away });
+  b.faces.push({ contours: view.map((c) => c.map((v) => cam.project(v))), depth: centre[2], light: cam.illumination(sv, centre), end: o.end, surface: o.surface, away, last: !!o.last && !away,
+    view, model: contours, n: sv, smooth: !!o.smooth && !o.end, nModel: n });
 }
 
 /** A quad of the band between two rings at index `i` (model space), with its outward direction hint. */
@@ -498,82 +518,137 @@ function triangulate(rings: Ring[]): [Vec, Vec, Vec][] {
   return out;
 }
 
-/** Cells of the membrane's grid. */
-const CELLS = 48;
+/**
+ * The membrane Inflate puffs out, solved on a mesh that follows the outline exactly (no grid steps at the rim):
+ * points along every ring (spaced about `cell`) and on a grid inside, Delaunay-triangulated, triangles outside the
+ * shape dropped. The height is √u of the membrane −∇²u = 1 with u = 0 on the outline (cotangent weights, solved by
+ * over-relaxation), so a circle puffs into a half sphere at 50 % and every rim meets the page at a right angle.
+ * Kept per shape: changing Volume or Depth only rescales it.
+ */
+interface Membrane { pts: Vec[]; tris: [number, number, number][]; u: Float64Array; rim: Uint8Array }
+const membranes = new Map<string, Membrane>();
+function membraneKey(rings: Ring[], cell: number) {
+  let h = 2166136261;
+  const mix = (v: number) => { h = Math.imul(h ^ (Math.round(v * 1000) | 0), 16777619); };
+  mix(cell); for (const r of rings) { mix(r.pts.length); for (const q of r.pts) { mix(q.x); mix(q.y); } }
+  return `${h >>> 0}|${rings.length}`;
+}
+function delaunay(pts: Vec[]): [number, number, number][] {
+  // Bowyer–Watson with a super triangle; points are inserted in grid order so the search stays local enough.
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const q of pts) { x0 = Math.min(x0, q.x); y0 = Math.min(y0, q.y); x1 = Math.max(x1, q.x); y1 = Math.max(y1, q.y); }
+  const dm = Math.max(x1 - x0, y1 - y0, 1e-6) * 20, mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
+  const P = [...pts, { x: mx - dm, y: my - dm }, { x: mx + dm, y: my - dm }, { x: mx, y: my + dm }];
+  const n = pts.length;
+  type T = { a: number; b: number; c: number; x: number; y: number; r2: number };
+  const circ = (a: number, b: number, c: number): T => {
+    const A = P[a], B = P[b], C = P[c], d = 2 * (A.x * (B.y - C.y) + B.x * (C.y - A.y) + C.x * (A.y - B.y));
+    if (Math.abs(d) < 1e-18) return { a, b, c, x: A.x, y: A.y, r2: Infinity };
+    const a2 = A.x * A.x + A.y * A.y, b2 = B.x * B.x + B.y * B.y, c2 = C.x * C.x + C.y * C.y;
+    const x = (a2 * (B.y - C.y) + b2 * (C.y - A.y) + c2 * (A.y - B.y)) / d, y = (a2 * (C.x - B.x) + b2 * (A.x - C.x) + c2 * (B.x - A.x)) / d;
+    return { a, b, c, x, y, r2: (A.x - x) ** 2 + (A.y - y) ** 2 };
+  };
+  let tris: T[] = [circ(n, n + 1, n + 2)];
+  for (let i = 0; i < n; i++) {
+    const p = P[i], bad: T[] = [], keep: T[] = [];
+    for (const t of tris) ((p.x - t.x) ** 2 + (p.y - t.y) ** 2 < t.r2 * (1 + 1e-12) ? bad : keep).push(t);
+    const edges = new Map<string, [number, number]>();
+    for (const t of bad) for (const [u, v] of [[t.a, t.b], [t.b, t.c], [t.c, t.a]] as [number, number][]) {
+      const k = u < v ? `${u},${v}` : `${v},${u}`;
+      if (edges.has(k)) edges.delete(k); else edges.set(k, [u, v]);
+    }
+    for (const [u, v] of edges.values()) keep.push(circ(u, v, i));
+    tris = keep;
+  }
+  return tris.filter((t) => t.a < n && t.b < n && t.c < n).map((t) => [t.a, t.b, t.c]);
+}
+function membrane(rings: Ring[], bounds: Rect, cell: number): Membrane {
+  const key = membraneKey(rings, cell), hit = membranes.get(key);
+  if (hit) return hit;
+  const pts: Vec[] = [], rimList: number[] = [];
+  // The outline, resampled to about one point a cell (its own corners kept).
+  for (const r of rings) {
+    const m = r.pts.length;
+    for (let i = 0; i < m; i++) {
+      const a = r.pts[i], c = r.pts[(i + 1) % m], L = Math.hypot(c.x - a.x, c.y - a.y), k = Math.max(1, Math.ceil(L / cell));
+      for (let j = 0; j < k; j++) { rimList.push(pts.length); pts.push({ x: a.x + ((c.x - a.x) * j) / k, y: a.y + ((c.y - a.y) * j) / k }); }
+    }
+  }
+  const inside = (q: Vec) => { let c = 0; for (const r of rings) if (pointInRing(q, r.pts)) c++; return c % 2 === 1; };
+  const edges: [Vec, Vec][] = [];
+  for (const r of rings) r.pts.forEach((q, i) => edges.push([q, r.pts[(i + 1) % r.pts.length]]));
+  const edgeDist = (q: Vec) => {
+    let best = Infinity;
+    for (const [a, c] of edges) { const dx = c.x - a.x, dy = c.y - a.y, l2 = dx * dx + dy * dy, t = l2 < 1e-18 ? 0 : Math.min(1, Math.max(0, ((q.x - a.x) * dx + (q.y - a.y) * dy) / l2)); best = Math.min(best, Math.hypot(q.x - a.x - dx * t, q.y - a.y - dy * t)); if (best < cell * 0.45) break; }
+    return best;
+  };
+  // A grid inside (every other row shifted half a cell: near-equilateral triangles), kept off the outline.
+  const rowH = cell * 0.866;
+  for (let j = 0, y = bounds.y + rowH / 2; y < bounds.y + bounds.h; j++, y += rowH) {
+    for (let x = bounds.x + (j % 2 ? cell : cell / 2); x < bounds.x + bounds.w; x += cell) {
+      const q = { x, y };
+      if (inside(q) && edgeDist(q) > cell * 0.45) pts.push(q);
+    }
+  }
+  const all = delaunay(pts).filter(([a, b, c]) => inside({ x: (pts[a].x + pts[b].x + pts[c].x) / 3, y: (pts[a].y + pts[b].y + pts[c].y) / 3 }));
+  const tris = all.map(([a, b, c]): [number, number, number] => { const A = pts[a], B = pts[b], C = pts[c]; return (B.x - A.x) * (C.y - A.y) - (B.y - A.y) * (C.x - A.x) < 0 ? [a, c, b] : [a, b, c]; });
+  // −∇²u = 1, u = 0 on the rim: cotangent weights (clamped at 0 for obtuse angles) and each point's share of area.
+  const N = pts.length, rim = new Uint8Array(N), area = new Float64Array(N), nb: Map<number, number>[] = Array.from({ length: N }, () => new Map());
+  for (const i of rimList) rim[i] = 1;
+  const cot = (o: Vec, a: Vec, b: Vec) => { const ux = a.x - o.x, uy = a.y - o.y, vx = b.x - o.x, vy = b.y - o.y, cr = Math.abs(ux * vy - uy * vx); return cr < 1e-12 ? 0 : (ux * vx + uy * vy) / cr; };
+  const addW = (i: number, j: number, w: number) => { nb[i].set(j, (nb[i].get(j) ?? 0) + w); nb[j].set(i, (nb[j].get(i) ?? 0) + w); };
+  for (const [a, b, c] of tris) {
+    const A = pts[a], B = pts[b], C = pts[c], ar = Math.abs((B.x - A.x) * (C.y - A.y) - (B.y - A.y) * (C.x - A.x)) / 2;
+    area[a] += ar / 3; area[b] += ar / 3; area[c] += ar / 3;
+    addW(b, c, Math.max(0, cot(A, B, C)) / 2); addW(a, c, Math.max(0, cot(B, A, C)) / 2); addW(a, b, Math.max(0, cot(C, A, B)) / 2);
+  }
+  const u = new Float64Array(N), nbs = nb.map((m) => [...m]);
+  const w = 1.85;
+  for (let it = 0; it < 3000; it++) {
+    let change = 0, scale = 0;
+    for (let i = 0; i < N; i++) {
+      if (rim[i]) continue;
+      let sw = 0, su = 0;
+      for (const [j, wj] of nbs[i]) { sw += wj; su += wj * u[j]; }
+      if (sw <= 0) continue;
+      const nv = u[i] + w * ((area[i] + su) / sw - u[i]);
+      change = Math.max(change, Math.abs(nv - u[i])); scale = Math.max(scale, Math.abs(nv));
+      u[i] = nv;
+    }
+    if (change <= 1e-7 * Math.max(scale, 1e-9)) break;
+  }
+  const m: Membrane = { pts, tris, u, rim };
+  if (membranes.size > 24) membranes.clear();
+  membranes.set(key, m);
+  return m;
+}
 
 function inflate(rings: Ring[], b: Builder, bounds: Rect, inf: Solid3DParams['inflate']) {
   const o = { x: bounds.x + bounds.w / 2, y: bounds.y + bounds.h / 2 };
-  const size = Math.max(bounds.w, bounds.h), cell = size / CELLS;
+  const size = Math.max(bounds.w, bounds.h), cell = size / 64;
   if (!(cell > 1e-9)) return;
-  const nx = Math.max(1, Math.min(CELLS + 1, Math.ceil(bounds.w / cell))), ny = Math.max(1, Math.min(CELLS + 1, Math.ceil(bounds.h / cell))), W = nx + 1, H = ny + 1;
-  const inside = (x: number, y: number) => { let c = 0; for (const r of rings) if (pointInRing({ x, y }, r.pts)) c++; return c % 2 === 1; };
-  // The membrane: ∇²u = −1 inside, 0 on the outline (a circle of radius r puffs into a half sphere at 50 %).
-  const u = new Float64Array(W * H), live = new Uint8Array(W * H);
-  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) live[j * W + i] = inside(bounds.x + i * cell, bounds.y + j * cell) ? 1 : 0;
-  const w = 1.85;
-  for (let it = 0; it < 900; it++) {
-    let change = 0;
-    for (let j = 1; j < H - 1; j++) for (let i = 1; i < W - 1; i++) {
-      const k = j * W + i;
-      if (!live[k]) continue;
-      const g = (u[k - 1] + u[k + 1] + u[k - W] + u[k + W] + cell * cell) / 4, nv = u[k] + w * (g - u[k]);
-      change = Math.max(change, Math.abs(nv - u[k]));
-      u[k] = nv;
-    }
-    if (change < 1e-6 * cell * cell) break;
-  }
-  let peak = 0;
-  for (let k = 0; k < u.length; k++) peak = Math.max(peak, u[k]);
-  const edges: [Vec, Vec][] = [];
-  for (const r of rings) r.pts.forEach((p, i) => edges.push([p, r.pts[(i + 1) % r.pts.length]]));
-  const edgeDist = (p: Vec) => {
-    let best = Infinity;
-    for (const [a, c] of edges) { const dx = c.x - a.x, dy = c.y - a.y, l2 = dx * dx + dy * dy, t = l2 < 1e-18 ? 0 : Math.min(1, Math.max(0, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2)); best = Math.min(best, Math.hypot(p.x - a.x - dx * t, p.y - a.y - dy * t)); }
-    return best;
-  };
+  const mb = membrane(rings, bounds, cell);
   const scale = (2 * inf.volume) / 50;
-  const heightAt = (p: Vec) => {
-    const gx = (p.x - bounds.x) / cell, gy = (p.y - bounds.y) / cell, i = Math.min(W - 2, Math.max(0, Math.floor(gx))), j = Math.min(H - 2, Math.max(0, Math.floor(gy))), fx = gx - i, fy = gy - j;
-    const v = u[j * W + i] * (1 - fx) * (1 - fy) + u[j * W + i + 1] * fx * (1 - fy) + u[(j + 1) * W + i] * (1 - fx) * fy + u[(j + 1) * W + i + 1] * fx * fy;
-    // The grid's outline is stepped: the rim is brought down to the outline's own edge.
-    return Math.sqrt(Math.max(0, v)) * scale * Math.min(1, edgeDist(p) / (0.9 * cell));
-  };
-  // The surface: the shape's triangles, cut until they are no bigger than a grid cell.
-  let tris = triangulate(rings);
-  const L = cell * 1.1;
-  for (let pass = 0; pass < 5; pass++) {
-    const mid = (a: Vec, c: Vec): Vec => ({ x: (a.x + c.x) / 2, y: (a.y + c.y) / 2 });
-    const next: [Vec, Vec, Vec][] = [];
-    let split = false;
-    for (const [p, q, r] of tris) {
-      if (Math.max(Math.hypot(p.x - q.x, p.y - q.y), Math.hypot(q.x - r.x, q.y - r.y), Math.hypot(r.x - p.x, r.y - p.y)) > L && next.length < MAX_FACES / 5) {
-        const pq = mid(p, q), qr = mid(q, r), rp = mid(r, p);
-        next.push([p, pq, rp], [pq, q, qr], [rp, qr, r], [pq, qr, rp]); split = true;
-      } else next.push([p, q, r]);
-    }
-    tris = next;
-    if (!split) break;
-  }
-  const hCache = new Map<string, number>();
-  const hv = (p: Vec) => { const k = `${p.x.toFixed(4)},${p.y.toFixed(4)}`; let h = hCache.get(k); if (h === undefined) { h = heightAt(p); hCache.set(k, h); } return h; };
+  const hgt = Float64Array.from(mb.u, (v, i) => (mb.rim[i] ? 0 : Math.sqrt(Math.max(0, v)) * scale));
   const zFront = inf.depth / 2, zBack = -inf.depth / 2;
-  const pos = (p: Vec, h: number, flip: boolean): V3 => [p.x - o.x, p.y - o.y, flip ? zBack - h : zFront + h];
+  const pos = (i: number, flip: boolean): V3 => [mb.pts[i].x - o.x, mb.pts[i].y - o.y, flip ? zBack - hgt[i] : zFront + hgt[i]];
   const closed = inf.cap || inf.bothSides;
   b.closed = closed; b.hidden = false;
-  // Vertex normals from the surface's own slope (smooth shading).
-  const normalOf = (p: Vec, flip: boolean): V3 => {
-    const e = cell * 0.5, hx = (hv({ x: p.x + e, y: p.y }) - hv({ x: p.x - e, y: p.y })) / (2 * e), hy = (hv({ x: p.x, y: p.y + e }) - hv({ x: p.x, y: p.y - e })) / (2 * e);
-    return unit([-hx, -hy, flip ? -1 : 1]);
-  };
   for (const flip of inf.bothSides ? [false, true] : [false]) {
-    for (const [p, q, r] of tris) {
-      const a = pos(p, hv(p), flip), c = pos(q, hv(q), flip), e = pos(r, hv(r), flip);
-      let n = unit(cross(sub(c, a), sub(e, a)));
-      const hint = unit([0, 0, flip ? -1 : 1]);
-      if (dot(n, hint) < 0) n = [-n[0], -n[1], -n[2]];
-      const sm = normalOf({ x: (p.x + q.x + r.x) / 3, y: (p.y + q.y + r.y) / 3 }, flip);
-      addFace(b, [[a, c, e]], n, { smooth: sm, surface: true });
-    }
+    // Smooth normals: each point's from the faces round it (area weighted), each face shaded with its corners' mean.
+    const vn = Array.from({ length: mb.pts.length }, () => [0, 0, 0] as V3);
+    const fnorm = mb.tris.map(([i, j, k]) => {
+      const a = pos(i, flip), c = pos(j, flip), e = pos(k, flip);
+      let n = cross(sub(c, a), sub(e, a));
+      if ((n[2] < 0) !== flip) n = [-n[0], -n[1], -n[2]];
+      for (const q of [i, j, k]) { vn[q][0] += n[0]; vn[q][1] += n[1]; vn[q][2] += n[2]; }
+      return n;
+    });
+    mb.tris.forEach(([i, j, k], t) => {
+      const a = pos(i, flip), c = pos(j, flip), e = pos(k, flip);
+      const sm = unit([vn[i][0] + vn[j][0] + vn[k][0], vn[i][1] + vn[j][1] + vn[k][1], vn[i][2] + vn[j][2] + vn[k][2]]);
+      addFace(b, [[a, c, e]], unit(fnorm[t]), { smooth: sm, surface: true });
+    });
   }
   // The sides and a flat back.
   if (inf.depth > 0 || (!inf.bothSides && inf.cap)) {
@@ -582,8 +657,8 @@ function inflate(rings: Ring[], b: Builder, bounds: Rect, inf: Solid3DParams['in
     if (inf.depth > 0) {
       for (const r of rings) {
         const es = smoothEdgeNormals(r), en = edgeNormals(r), n = r.pts.length;
-        for (let s = 0; s < slices; s++) {
-          const a = ringAt(r, s / slices), c = ringAt(r, (s + 1) / slices);
+        for (let s2 = 0; s2 < slices; s2++) {
+          const a = ringAt(r, s2 / slices), c = ringAt(r, (s2 + 1) / slices);
           for (let i = 0; i < n; i++) { bandFace(b, a, c, i, [en[i].x, en[i].y, 0], [es[i].x, es[i].y, 0]); }
         }
       }
@@ -592,15 +667,25 @@ function inflate(rings: Ring[], b: Builder, bounds: Rect, inf: Solid3DParams['in
   }
 }
 
+/** Triangles of polygons with holes (any contours: outlines and holes are told apart by nesting). */
+export function triangulateContours(contours: Vec[][]): [Vec, Vec, Vec][] {
+  const flat = contours.map((c) => dedupe(c)).filter((c) => c.length >= 3 && Math.abs(area2(c)) > 1e-12);
+  const rings: Ring[] = flat.map((pts, i) => { let depth = 0; flat.forEach((o, k) => { if (k !== i && pointInRing(pts[0], o)) depth++; }); return { pts, outer: depth % 2 === 0, left: area2(pts) > 0 ? 1 : -1 }; });
+  return triangulate(rings);
+}
+
 // ───────────────────────── entry point ─────────────────────────
 
 /**
  * The faces of a shape's 3D solid, drawn order first to last. `d` is the shape's path in its own coordinates and the
  * faces are in the same ones. Throws a SolidError for a shape too complex for the limits.
  */
-export function buildSolid(d: PathData, params: Solid3DParams): Face3D[] {
+export function buildSolid(d: PathData, params: Solid3DParams): Face3D[] { return buildSolidScene(d, params).faces; }
+
+/** The faces and the camera they were seen with (the raster render projects and lights with it). */
+export function buildSolidScene(d: PathData, params: Solid3DParams): { faces: Face3D[]; cam: Camera | null } {
   const p = sanitizeSolid3D(params), bounds = rectOf(d);
-  if (!(bounds.w > 0 || bounds.h > 0)) return [];
+  if (!(bounds.w > 0 || bounds.h > 0)) return { faces: [], cam: null };
   const size = Math.max(bounds.w, bounds.h, 1), tol = Math.max(0.1, size / 1500);
   const origin = { x: bounds.x + bounds.w / 2, y: bounds.y + bounds.h / 2 };
   const depth = p.kind === 'extrude' ? p.extrude.depth : p.kind === 'inflate' ? p.inflate.depth + p.inflate.volume * size / 100 : 0;
@@ -611,14 +696,14 @@ export function buildSolid(d: PathData, params: Solid3DParams): Face3D[] {
     const cam = new Camera(p, { x: axisX, y: origin.y }, Math.max(radius, bounds.h, 1));
     const b: Builder = { cam, faces: [], closed: false, hidden: false };
     revolve(d, b, bounds, p.revolve, tol);
-    return finish(b);
+    return { faces: finish(b), cam };
   }
   const cam = new Camera(p, origin, half);
   const b: Builder = { cam, faces: [], closed: false, hidden: false };
   const rings = shapeRings(d, p.kind === 'inflate' ? Math.max(tol, size / 400) : tol);
-  if (!rings.length) return [];
+  if (!rings.length) return { faces: [], cam };
   if (p.kind === 'plane') plane(rings, b, bounds);
   else if (p.kind === 'extrude') extrude(rings, b, bounds, p.extrude);
   else inflate(rings, b, bounds, p.inflate);
-  return finish(b);
+  return { faces: finish(b), cam };
 }

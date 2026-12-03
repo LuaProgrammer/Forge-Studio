@@ -18,6 +18,8 @@ export interface GalleryItem {
   thumb: () => string | HTMLElement;
   /** A small tag on the tile ("New"…). */
   tag?: string;
+  /** The item can be taken out of the gallery (the user's own): a × on the tile, and Delete when it has focus. */
+  onRemove?: () => void;
 }
 export interface GalleryOptions {
   title: string;
@@ -29,6 +31,10 @@ export interface GalleryOptions {
   onPick: (id: string) => void;
   /** The current item (highlighted). */
   current?: string | null;
+  /** Buttons in the gallery's head (Add selection…), each re-reading `items()` afterwards when it returns true. */
+  actions?: { label: string; icon: import('../icons').IconName; title?: string; disabled?: boolean; run: () => boolean | void }[];
+  /** The items again after an action or a removal (the gallery redraws with them). */
+  reload?: () => GalleryItem[];
 }
 
 const MIN = 48, MAX = 160, DEF = 84;
@@ -42,7 +48,7 @@ export function openGallery(anchor: HTMLElement, o: GalleryOptions) {
   const saved = PREFS.galleries?.[o.key] ?? {};
   const st = { list: !!saved.list, size: Math.max(MIN, Math.min(MAX, saved.size ?? DEF)), q: '', tab: '' };
   const keep = () => setPrefs({ galleries: { ...(PREFS.galleries ?? {}), [o.key]: { list: st.list, size: st.size } } });
-  const groups = [...new Set([...(o.groups ?? []), ...o.items.map((i) => i.group)])].filter((g) => o.items.some((i) => i.group === g));
+  const groups: string[] = [...new Set([...(o.groups ?? []), ...o.items.map((i) => i.group)])].filter((g) => o.items.some((i) => i.group === g));
   const pics = new Map<string, string | HTMLElement>();
   const picOf = (it: GalleryItem) => { if (!pics.has(it.id)) { try { pics.set(it.id, it.thumb()); } catch { pics.set(it.id, ''); } } return pics.get(it.id)!; };
 
@@ -75,18 +81,37 @@ export function openGallery(anchor: HTMLElement, o: GalleryOptions) {
         const b = h('button', { class: `gal-it${it.id === o.current ? ' on' : ''}`, type: 'button', role: 'option', title: it.desc ? `${it.name}\n${it.desc}` : it.name },
           pic, h('span', { class: 'gal-n' }, it.name), st.list && it.desc ? h('span', { class: 'gal-d' }, it.desc) : null, it.tag ? h('i', { class: 'gal-tag' }, it.tag) : null);
         b.onclick = () => { close(); o.onPick(it.id); };
+        if (it.onRemove) {
+          const x = h('span', { class: 'gal-x', role: 'button', title: `Remove “${it.name}”` }, svgIcon(ICONS.close, 10));
+          x.onclick = (e) => { e.stopPropagation(); it.onRemove!(); refresh(); };
+          b.onkeydown = (e) => { if (e.key === 'Delete') { e.preventDefault(); e.stopPropagation(); it.onRemove!(); refresh(); } };
+          b.append(x);
+        }
         grid.append(b);
         lazy.observe(pic);
       }
     }
   };
+  /** The items changed (one was added or removed): tabs, counts and tiles again. */
+  const refresh = () => {
+    if (!o.reload) { render(); return; }
+    o.items = o.reload();
+    groups.splice(0, groups.length, ...[...new Set([...(o.groups ?? []), ...o.items.map((i) => i.group)])].filter((g) => o.items.some((i) => i.group === g)));
+    pics.clear();
+    if (st.tab && !groups.includes(st.tab)) st.tab = '';
+    buildTabs(); render();
+  };
   const paintTabs = () => { for (const b of tabs.children) b.classList.toggle('on', (b as HTMLElement).dataset.g === st.tab); };
-  for (const g of ['', ...groups]) {
-    const b = h('button', { class: 'gal-tab', type: 'button', role: 'tab', 'data-g': g }, g || 'All', h('span', { class: 'gal-count' }, String(g ? o.items.filter((i) => i.group === g).length : o.items.length)));
-    b.onclick = () => { st.tab = g; paintTabs(); render(); };
-    tabs.append(b);
-  }
-  paintTabs();
+  const buildTabs = () => {
+    tabs.replaceChildren();
+    for (const g of ['', ...groups]) {
+      const b = h('button', { class: 'gal-tab', type: 'button', role: 'tab', 'data-g': g }, g || 'All', h('span', { class: 'gal-count' }, String(g ? o.items.filter((i) => i.group === g).length : o.items.length)));
+      b.onclick = () => { st.tab = g; paintTabs(); render(); };
+      tabs.append(b);
+    }
+    paintTabs();
+  };
+  buildTabs();
 
   const viewBtn = (list: boolean) => {
     const b = h('button', { class: `icon-btn small${st.list === list ? ' active' : ''}`, type: 'button', title: list ? 'Show as a list' : 'Show as pictures', 'aria-pressed': String(st.list === list) }, svgIcon(list ? ICONS.menu : ICONS.grid, 14));
@@ -98,7 +123,11 @@ export function openGallery(anchor: HTMLElement, o: GalleryOptions) {
   const size = new Slider({ label: 'Size', get: () => st.size, set: (v, f) => { st.size = Math.round(Math.max(MIN, Math.min(MAX, v))); grid.style.setProperty('--gal', `${st.size}px`); if (f) keep(); }, min: MIN, max: MAX, step: 1, suffix: 'px', compact: true, def: DEF, hardMax: MAX, title: 'Picture size', cls: 'gal-size' });
 
   const el = h('div', { class: 'gal-pop', role: 'dialog', 'aria-label': o.title },
-    h('div', { class: 'gal-head' }, h('b', {}, o.title), search),
+    h('div', { class: 'gal-head' }, h('b', {}, o.title), search, ...(o.actions ?? []).map((a) => {
+      const b = h('button', { class: 'icon-btn small gal-act', type: 'button', title: a.title ?? a.label, disabled: !!a.disabled }, svgIcon(ICONS[a.icon], 14));
+      b.onclick = () => { if (a.run()) refresh(); };
+      return b;
+    })),
     h('div', { class: 'gal-body' }, tabs, grid),
     h('div', { class: 'gal-foot' }, views, size.el));
   document.body.append(el);

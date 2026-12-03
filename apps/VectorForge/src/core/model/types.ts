@@ -312,6 +312,8 @@ export interface VDocument {
   width: number;
   height: number;
   background: { color: string; alpha: number };
+  /** This document's own transparency checks (two colors), over the preference. */
+  checker?: [string, string];
   nodes: Record<string, VNode>;
   root: string[];
   guides: Guide[];

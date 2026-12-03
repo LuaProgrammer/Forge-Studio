@@ -37,6 +37,11 @@ export interface DrawOptions {
   cull?: { x: number; y: number; w: number; h: number };
 }
 
+/** Whether a context draws on the CPU (made with willReadFrequently), so layers made for it can match. */
+function softwareCtx(ctx: Ctx): boolean {
+  try { return !!(ctx as CanvasRenderingContext2D).getContextAttributes?.().willReadFrequently; } catch { return false; }
+}
+
 /** Scene renderer: draws the document tree with Canvas 2D using cached Path2D objects. */
 export class Renderer {
   private paths = new Map<string, { rev: string | number; p: Path2D }>();
@@ -122,7 +127,8 @@ export class Renderer {
     if (needsLayer && typeof OffscreenCanvas !== 'undefined') {
       const cw = ctx.canvas.width, ch = ctx.canvas.height;
       const layer = new OffscreenCanvas(cw, ch);
-      const lctx = layer.getContext('2d')!;
+      // Drawn like the canvas it lands on (a CPU canvas for smooth edges: see canvas-view's scene).
+      const lctx = layer.getContext('2d', { willReadFrequently: softwareCtx(ctx) } as CanvasRenderingContext2DSettings)!;
       this.drawContents(lctx, n, m, opts, inc);
       ctx.save();
       ctx.setTransform(1, 0, 0, 1, 0, 0);

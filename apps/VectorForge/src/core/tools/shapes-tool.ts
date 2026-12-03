@@ -5,10 +5,12 @@ import { apply, invert, type Vec } from '../math/matrix';
 import type { Editor, PointerInfo, Tool } from '../editor';
 import { createNode } from '../model/factory';
 import type { PathNode, VNode } from '../model/types';
-import { liveShape, shapeNode, SHAPES, type ShapeKind } from '../geometry/shapes';
+import { liveShape, shapeDef, shapeNode, shapeParams, type ShapeKind } from '../geometry/shapes';
 import { COLORS, fmt, label } from './draw';
 import { hoverSnap } from './hover-snap';
 
+/** A kind's name (a removed custom shape: “Shape”). */
+export const shapeName = (k: ShapeKind) => shapeDef(k)?.name ?? 'Shape';
 const toParent = (ed: Editor, parent: string | null, p: Vec) => apply(invert(ed.store.worldMatrix(parent)), p);
 
 /** The selected live shapes (what the control bar's settings change when there are any). */
@@ -38,7 +40,7 @@ export function setShapeKind(ed: Editor, ids: string[], kind: ShapeKind) {
   const s = ed.store;
   for (const id of ids) {
     const ls = liveShape(s.get(id));
-    if (ls) s.update(id, { ...shapeNode(kind, ls.w, ls.h, ed.options.shapeParams[kind] ?? {}), name: SHAPES[kind].name } as Partial<VNode>, true);
+    if (ls) s.update(id, { ...shapeNode(kind, ls.w, ls.h, ed.options.shapeParams[kind] ?? {}), name: shapeName(kind) } as Partial<VNode>, true);
   }
   if (ids.length) { s.emit('change'); s.commit('Shape kind'); }
 }
@@ -53,7 +55,7 @@ export class ShapesTool implements Tool {
   busy() { return !!this.start; }
 
   private make(kind: ShapeKind, w: number, h: number) {
-    const node = createNode({ type: 'path', name: SHAPES[kind].name, ...shapeNode(kind, w, h, this.ed.options.shapeParams[kind] ?? {}) } as Partial<VNode> & { type: 'path' });
+    const node = createNode({ type: 'path', name: shapeName(kind), ...shapeNode(kind, w, h, this.ed.options.shapeParams[kind] ?? {}) } as Partial<VNode> & { type: 'path' });
     node.style = this.ed.newStyle();
     return node as PathNode;
   }
@@ -73,7 +75,12 @@ export class ShapesTool implements Tool {
     let p = sp.p;
     const a = this.start;
     let w = p.x - a.x, h = p.y - a.y;
-    if (e.constrain) { const m = Math.max(Math.abs(w), Math.abs(h)); w = m * Math.sign(w || 1); h = m * Math.sign(h || 1); p = { x: a.x + w, y: a.y + h }; }
+    if (e.constrain) {
+      // Ctrl: the shape's natural proportions (a square for most; the heart and the crescent their own).
+      const kind0 = ed.options.shapeKind, ar = shapeDef(kind0)?.aspect?.(shapeParams(kind0, ed.options.shapeParams[kind0])) ?? 1;
+      const m = Math.max(Math.abs(w) / ar, Math.abs(h));
+      w = m * ar * Math.sign(w || 1); h = m * Math.sign(h || 1); p = { x: a.x + w, y: a.y + h };
+    }
     let x0 = Math.min(a.x, p.x), y0 = Math.min(a.y, p.y), W = Math.abs(w), H = Math.abs(h);
     if (e.alt2) { x0 = a.x - W; y0 = a.y - H; W *= 2; H *= 2; }
     if (W * ed.viewport.zoom < 2 && H * ed.viewport.zoom < 2 && !this.nodeId) return;
@@ -102,14 +109,14 @@ export class ShapesTool implements Tool {
         node.transform = { ...node.transform, x: o.x, y: o.y, pivotX: w / 2, pivotY: h / 2 };
         s.insert(node, parent);
         s.setSelection([node.id]);
-        s.commit(SHAPES[kind].name);
+        s.commit(shapeName(kind));
       };
       this.start = null;
-      if (ed.hooks.askSize) ed.hooks.askSize(SHAPES[kind].name, place); else place(100, 100);
+      if (ed.hooks.askSize) ed.hooks.askSize(shapeName(kind), place); else place(100, 100);
       void e;
       return;
     }
-    if (this.start && this.nodeId) s.commit(SHAPES[kind].name);
+    if (this.start && this.nodeId) s.commit(shapeName(kind));
     this.start = null;
     this.nodeId = null;
   }
@@ -119,6 +126,6 @@ export class ShapesTool implements Tool {
     const ed = this.ed, k = ed.dpr, ls = liveShape(ed.store.get(this.nodeId));
     if (!ls) return;
     const p = ed.viewport.toScreen(apply(ed.store.worldMatrix(this.nodeId), { x: ls.w / 2, y: ls.h }));
-    label(ctx, `${SHAPES[ls.kind].name} · ${fmt(ls.w)} × ${fmt(ls.h)}`, { x: p.x * k, y: p.y * k + 16 * k }, k, COLORS.accent);
+    label(ctx, `${shapeName(ls.kind)} · ${fmt(ls.w)} × ${fmt(ls.h)}`, { x: p.x * k, y: p.y * k + 16 * k }, k, COLORS.accent);
   }
 }

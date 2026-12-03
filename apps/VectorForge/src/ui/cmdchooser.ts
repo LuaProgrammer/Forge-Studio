@@ -46,7 +46,7 @@ export function commandIcon(id: string, cat: string, icons: Record<string, IconN
  * Pick commands (and, for the task bar, properties) to pin. Search on top, a category filter beside it (All by
  * default, where everything is listed under bold section headings), the list scrolls, Cancel / OK stay at the bottom.
  */
-export function commandChooser(title: string, keys: Keymap, icons: Record<string, IconName>, current: string[], save: (ids: string[]) => void, withProps = false) {
+export function commandChooser(title: string, keys: Keymap, icons: Record<string, IconName>, current: string[], save: (ids: string[]) => void, withProps = false, live = false) {
   const on = new Set(current);
   const find = h('input', { type: 'search', placeholder: 'Search commands and properties…', class: 'cmdc-find', spellcheck: 'false' });
   find.onkeydown = (e) => e.stopPropagation();
@@ -61,7 +61,7 @@ export function commandChooser(title: string, keys: Keymap, icons: Record<string
   const row = (id: string, label: string, icon: IconName, sub: string) => {
     const c = h('input', { type: 'checkbox' });
     c.checked = on.has(id);
-    c.onchange = () => { if (c.checked) on.add(id); else on.delete(id); count.textContent = `${on.size} pinned`; };
+    c.onchange = () => { if (c.checked) on.add(id); else on.delete(id); count.textContent = `${on.size} pinned`; if (live) { save(picked()); changed = true; } };
     const k = keys.label(id);
     return h('label', { class: 'cmdc-row' }, c, svgIcon(ICONS[icon], 15), h('span', {}, label), h('small', {}, sub), k ? h('kbd', {}, k) : h('span', {}));
   };
@@ -81,10 +81,14 @@ export function commandChooser(title: string, keys: Keymap, icons: Record<string
   find.oninput = fill;
   fill();
   count.textContent = `${on.size} pinned`;
-  const ok = () => { save([...current.filter((id) => on.has(id)), ...[...on].filter((id) => !current.includes(id))]); close(); };
+  // Live (the commands bar): every tick shows on the bar at once; Cancel puts the bar back as it was.
+  const picked = () => [...current.filter((id) => on.has(id)), ...[...on].filter((id) => !current.includes(id))];
+  let changed = false;
+  const ok = () => { save(picked()); changed = false; close(); };
+  const cancel = () => { if (live && changed) save([...current]); changed = false; close(); };
   const close = modal(title, h('div', { class: 'cmdc' },
     h('div', { class: 'cmdc-top' }, find, filter.el),
     list,
-    h('div', { class: 'cmdc-foot' }, count, h('span', { style: { flex: '1' } }), h('button', { class: 'btn', onclick: () => close() }, 'Cancel'), h('button', { class: 'btn primary', onclick: ok }, 'OK'))));
+    h('div', { class: 'cmdc-foot' }, count, h('span', { style: { flex: '1' } }), h('button', { class: 'btn', onclick: cancel }, live ? 'Undo changes' : 'Cancel'), h('button', { class: 'btn primary', onclick: ok }, live ? 'Done' : 'OK'))));
   find.focus();
 }

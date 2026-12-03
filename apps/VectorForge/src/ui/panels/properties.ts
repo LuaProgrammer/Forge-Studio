@@ -1,4 +1,4 @@
-import { liveShape, SHAPES } from '../../core/geometry/shapes';
+import { liveShape, shapeDef } from '../../core/geometry/shapes';
 import { shapeFields, shapePicker } from '../shapefields';
 import { expandRadialMenu, radialMenuOf, updateRadialMenu } from '../../core/radialmenu';
 import { radialDialog } from '../radialdialog';
@@ -26,6 +26,7 @@ import { h, svgIcon } from '../dom';
 import { ICONS, type IconName } from '../icons';
 import { activeStyle, getOpacity, Panel, setOpacity, setStyle, styleTargets } from '../widgets';
 import { transformBlock } from '../transformblock';
+import { pageChecks } from '../page-backdrop';
 
 /**
  * Properties (Illustrator's main panel): only what applies to the current selection — Transform, the shape's own
@@ -179,7 +180,7 @@ export class PropertiesPanel extends Panel {
   /** A live basic shape (Shapes tool): which shape, and its settings. */
   private shapeSection(id: string) {
     const ed = this.ed, ids = () => [id];
-    this.sub(`Shape · ${SHAPES[liveShape(ed.store.get(id))!.kind].name}`,
+    this.sub(`Shape · ${shapeDef(liveShape(ed.store.get(id))!.kind)?.name ?? 'Shape'}`,
       this.row(shapePicker(ed, ids, () => this.schedule())),
       ...shapeFields(this, ed, ids, false),
       this.hint('Resizing rebuilds the shape at its new size. Editing its nodes makes it a plain path.'));
@@ -700,6 +701,8 @@ export class PropertiesPanel extends Panel {
       ),
       h('div', { class: 'field wide' }, h('label', {}, 'Size'), preset),
       this.row(h('span', { class: 'row-label' }, 'Background'), bg),
+      this.row(h('span', { class: 'row-label', title: 'This document’s own transparency checks (Preferences › Interface › Checkerboard sets them for every document)' }, 'Checks'), h('div', { class: 'ci-two' }, ...[0, 1].map((i) => this.color(colorHost(`Checkerboard ${i ? 'B' : 'A'}`, () => ({ color: pageChecks(d())[i], alpha: 1 }), (color, _a, f) => { const v = [...pageChecks(d())] as [string, string]; v[i] = color; s.doc.checker = v; s.emit('change'); if (f) this.commit('Checkerboard'); }, { ed: this.ed }), { noOpacity: true }))),
+        d().checker ? this.btn('Reset', () => { delete s.doc.checker; s.emit('change'); this.commit('Checkerboard'); this.schedule(); }, 'small', 'Use the checkerboard from Preferences') : null),
       d().guides.length ? this.row(this.btn(`Clear ${d().guides.length} guide${d().guides.length > 1 ? 's' : ''}`, () => { s.doc.guides = []; s.emit('change'); this.commit('Clear guides'); this.schedule(); })) : this.hint('Drag from the rulers to add guides.'),
     );
     this.sub('Style for new objects', this.paintRow('fill'), this.paintRow('stroke'),

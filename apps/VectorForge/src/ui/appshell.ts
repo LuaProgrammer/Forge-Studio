@@ -9,8 +9,25 @@ const EDIT_KEYS = new Set(['a', 'c', 'v', 'x', 'z', 'y']);
 const isText = (t: EventTarget | null): t is HTMLInputElement | HTMLTextAreaElement =>
   (t instanceof HTMLInputElement && !['checkbox', 'radio', 'range', 'color', 'button', 'file'].includes(t.type)) || t instanceof HTMLTextAreaElement || (t instanceof HTMLElement && t.isContentEditable);
 
+/**
+ * Browser features a key would open (find bar, print, view source, downloads, history, bookmarks, reload, page zoom,
+ * caret browsing…). These are turned off before anything else sees the key (capture phase), so a text box or a panel
+ * that keeps its keys to itself (the Find panel's own field, for one) can't let the browser's find bar through — only
+ * the default action is stopped: the app's own shortcuts on these keys still run.
+ */
+const BROWSER_KEYS = new Set(['f', 'g', 'p', 'u', 'j', 'h', 'd', 's', 'o', 'n', 't', 'r', 'l', 'k', 'e', '+', '=', '-', '_', '0']);
+const RICH_TEXT_KEYS = new Set(['b', 'i', 'u']);
+
 export function installAppShell(keys: Keymap) {
   installScrollPad();
+  window.addEventListener('keydown', (e) => {
+    const k = e.key.toLowerCase();
+    if (e.key === 'F3' || e.key === 'F5' || e.key === 'F7' || e.key === 'BrowserSearch' || e.key === 'BrowserRefresh') { e.preventDefault(); return; }
+    if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+    // Bold / italic / underline stay with rich text being typed.
+    if (RICH_TEXT_KEYS.has(k) && isText(e.target) && !e.shiftKey) return;
+    if (BROWSER_KEYS.has(k)) e.preventDefault();
+  }, true);
   // Runs after the app's own key handling (bubble phase on window), so our commands still see every key.
   window.addEventListener('keydown', (e) => {
     const k = e.key.toLowerCase();

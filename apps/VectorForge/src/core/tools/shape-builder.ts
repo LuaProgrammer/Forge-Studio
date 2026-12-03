@@ -20,6 +20,7 @@
 // shapes can be closed so the areas they almost enclose become pieces.
 import { apply, invert, matrixToTransform, multiply, type Mat, type Vec } from '../math/matrix';
 import type { Editor, PointerInfo, Tool } from '../editor';
+import type { Store } from '../model/store';
 import { createNode, uid } from '../model/factory';
 import type { ImageNode, Paint, Style, TextNode, VNode } from '../model/types';
 import { engine, type RingSet } from '../geometry/boolean';
@@ -31,6 +32,7 @@ import { strokeOutline } from '../geometry/stroke';
 import { textOutlines } from '../geometry/textoutline';
 import { byPaintOrder, centerPivot, indexInParent, normalizePathOrigin, ringsToFittedPath, topLevelSelection } from '../commands';
 import { COLORS } from './draw';
+import { cleanPathData } from '../geometry/cleanup';
 
 export function pointInRings(p: Vec, rings: RingSet): boolean {
   let inside = false;
@@ -133,12 +135,14 @@ export interface BuilderOptions {
   outlines: boolean;
   /** Put the built shapes into one group. */
   group: boolean;
+  /** Run Path › Clean Up Path on the built shapes (stacked nodes, spikes, slivers…; off by default). */
+  clean: boolean;
 }
-export const BUILDER_DEFAULTS: BuilderOptions = { mode: 'add', keepOriginals: false, keepUntouched: false, canvasOpacity: 50, straight: false, gap: 0, cursorSwatches: false, outlines: true, group: false };
+export const BUILDER_DEFAULTS: BuilderOptions = { mode: 'add', keepOriginals: false, keepUntouched: false, canvasOpacity: 50, straight: false, gap: 0, cursorSwatches: false, outlines: true, group: false, clean: false };
 
 // ───────────── the build ─────────────
 /** Something taking part: where it is (page space) and how its pieces look. */
-interface Source {
+export interface Source {
   /** The object (for hiding, removing and drawing its look). */
   id: string;
   /** Everything to remove when applying (a clip group's own id, for instance). */
@@ -182,6 +186,65 @@ const paintCss = (p: Paint | undefined): string => {
   if (p.type === 'mesh') return hex(p.colors[0] ?? '#888888');
   return 'rgba(136,136,136,1)';
 };
+
+/**
+ * What takes part in a build (the Shape Builder's selection, the Paint Bucket's objects around the click): each
+ * object's region in page space and the look its pieces take. Groups are opened; a clipped picture is the picture cut
+ * to its clip; strokes without a fill and text count as their outlines when `outlines` is on.
+ */
+export function collectSources(s: Store, ids: string[], outlines: boolean): Source[] {
+  const out: Source[] = [];
+  const tol = 0.15;
+  const add = (id: string, owner: string) => {
+    const n = s.get(id) as VNode | undefined;
+    if (!n || !n.visible || n.locked) return;
+    const P = s.parentWorld(id), W = s.worldMatrix(id);
+    if (n.type === 'group' || n.type === 'layer') {
+      if (n.type === 'group' && n.clip === 'clip') {
+        // A clipped picture (a piece of an earlier build): the picture, cut to its clip.
+        const kids = n.children, clipId = kids[kids.length - 1], content = kids.slice(0, -1).map((c) => s.get(c)).filter(Boolean) as VNode[];
+        if (content.length === 1 && content[0].type === 'image') {
+          const clipR = regionOf(s, clipId, s.parentWorld(clipId), tol), imgR = regionOf(s, content[0].id, s.parentWorld(content[0].id), tol);
+          const region = engine().boolean('intersect', imgR, 1, clipR, 1);
+          if (region.length) out.push({ id: content[0].id, owner: id, region, style: clone(content[0].style), kind: 'image' });
+          return;
+        }
+        const region = regionOf(s, clipId, s.parentWorld(clipId), tol);
+        const look = content.reverse().find((c) => c.type !== 'group');
+        if (region.length) out.push({ id, owner: id, region, style: clone((look ?? n).style), kind: 'shape' });
+        return;
+      }
+      for (const c of n.children) add(c, c);
+      return;
+    }
+    if (n.type === 'image') { out.push({ id, owner, region: regionOf(s, id, P, tol), style: clone(n.style), kind: 'image' }); return; }
+    const st = n.style, stroked = st.stroke.type !== 'none' && st.strokeWidth > 0;
+    if (n.type === 'text') {
+      if (!outlines) return;
+      const d = textOutlines(n as TextNode);
+      const region = engine().normalize(flattenPath(d, tol, W).filter((r) => r.pts.length >= 3).map((r) => r.pts), 0);
+      if (region.length) out.push({ id, owner, region, style: { ...clone(st), stroke: { type: 'none' } }, kind: 'outline' });
+      return;
+    }
+    if (st.fill.type === 'none') {
+      // A line or an unfilled outline: its stroke, as a shape with the stroke's paint.
+      if (!outlines || !stroked) return;
+      const d = nodeGeometry(s, id);
+      if (!d) return;
+      const k = Math.sqrt(Math.abs(W[0] * W[3] - W[1] * W[2])) || 1;
+      const local = strokeOutline(d, st, Math.min(0.1 / k, st.strokeWidth / 40));
+      const region = engine().normalize(local.map((r) => r.map((p) => apply(W, p))), 0);
+      const style: Style = { ...clone(st), fill: clone(st.stroke), stroke: { type: 'none' }, dash: [], markerStart: undefined, markerMid: undefined, markerEnd: undefined };
+      if (region.length) out.push({ id, owner, region, style, kind: 'outline' });
+      return;
+    }
+    const region = regionOf(s, id, P, tol);
+    if (region.length) out.push({ id, owner, region, style: clone(st), kind: 'shape' });
+  };
+  for (const id of ids) add(id, id);
+  return out;
+}
+
 
 export class ShapeBuilderTool implements Tool {
   id = 'builder' as const;
@@ -244,58 +307,7 @@ export class ShapeBuilderTool implements Tool {
   }
 
   // ───── collecting the sources ─────
-  private collect(): Source[] {
-    const s = this.ed.store, out: Source[] = [];
-    const tol = 0.15;
-    const add = (id: string, owner: string) => {
-      const n = s.get(id) as VNode | undefined;
-      if (!n || !n.visible || n.locked) return;
-      const P = s.parentWorld(id), W = s.worldMatrix(id);
-      if (n.type === 'group' || n.type === 'layer') {
-        if (n.type === 'group' && n.clip === 'clip') {
-          // A clipped picture (a piece of an earlier build): the picture, cut to its clip.
-          const kids = n.children, clipId = kids[kids.length - 1], content = kids.slice(0, -1).map((c) => s.get(c)).filter(Boolean) as VNode[];
-          if (content.length === 1 && content[0].type === 'image') {
-            const clipR = regionOf(s, clipId, s.parentWorld(clipId), tol), imgR = regionOf(s, content[0].id, s.parentWorld(content[0].id), tol);
-            const region = engine().boolean('intersect', imgR, 1, clipR, 1);
-            if (region.length) out.push({ id: content[0].id, owner: id, region, style: clone(content[0].style), kind: 'image' });
-            return;
-          }
-          const region = regionOf(s, clipId, s.parentWorld(clipId), tol);
-          const look = content.reverse().find((c) => c.type !== 'group');
-          if (region.length) out.push({ id, owner: id, region, style: clone((look ?? n).style), kind: 'shape' });
-          return;
-        }
-        for (const c of n.children) add(c, c);
-        return;
-      }
-      if (n.type === 'image') { out.push({ id, owner, region: regionOf(s, id, P, tol), style: clone(n.style), kind: 'image' }); return; }
-      const st = n.style, stroked = st.stroke.type !== 'none' && st.strokeWidth > 0;
-      if (n.type === 'text') {
-        if (!this.opts.outlines) return;
-        const d = textOutlines(n as TextNode);
-        const region = engine().normalize(flattenPath(d, tol, W).filter((r) => r.pts.length >= 3).map((r) => r.pts), 0);
-        if (region.length) out.push({ id, owner, region, style: { ...clone(st), stroke: { type: 'none' } }, kind: 'outline' });
-        return;
-      }
-      if (st.fill.type === 'none') {
-        // A line or an unfilled outline: its stroke, as a shape with the stroke's paint.
-        if (!this.opts.outlines || !stroked) return;
-        const d = nodeGeometry(s, id);
-        if (!d) return;
-        const k = Math.sqrt(Math.abs(W[0] * W[3] - W[1] * W[2])) || 1;
-        const local = strokeOutline(d, st, Math.min(0.1 / k, st.strokeWidth / 40));
-        const region = engine().normalize(local.map((r) => r.map((p) => apply(W, p))), 0);
-        const style: Style = { ...clone(st), fill: clone(st.stroke), stroke: { type: 'none' }, dash: [], markerStart: undefined, markerMid: undefined, markerEnd: undefined };
-        if (region.length) out.push({ id, owner, region, style, kind: 'outline' });
-        return;
-      }
-      const region = regionOf(s, id, P, tol);
-      if (region.length) out.push({ id, owner, region, style: clone(st), kind: 'shape' });
-    };
-    for (const id of byPaintOrder(s, topLevelSelection(s))) add(id, id);
-    return out;
-  }
+  private collect(): Source[] { return collectSources(this.ed.store, byPaintOrder(this.ed.store, topLevelSelection(this.ed.store)), this.opts.outlines); }
 
   private build() {
     const ed = this.ed;
@@ -560,7 +572,7 @@ export class ShapeBuilderTool implements Tool {
           s.insert(g, parent, index++);
           const copy = { ...clone(img), id: uid('n'), parent: null, transform: matrixToTransform(multiply(toLocal, s.worldMatrix(img.id)), img.transform.pivotX, img.transform.pivotY) } as ImageNode;
           s.insert(copy, g.id);
-          const clip = createNode({ type: 'path', name: 'Clip', d });
+          const clip = createNode({ type: 'path', name: 'Clip', d: this.opts.clean ? cleanPathData(d).d : d });
           s.insert(clip, g.id);
           normalizePathOrigin(s, clip.id);
           created.push(g.id);
@@ -569,7 +581,7 @@ export class ShapeBuilderTool implements Tool {
           if (!big(rings)) continue;
         }
       }
-      const d = pathOf(rings);
+      const d0 = pathOf(rings), d = this.opts.clean ? cleanPathData(d0).d : d0;
       if (!d.length) continue;
       const style: Style = src && src.kind !== 'image' ? clone(src.style) : clone(ed.currentStyle);
       // Gradients are laid in the box they came from (the source shape's, or the current style's); the new piece

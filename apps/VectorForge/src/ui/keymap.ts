@@ -4,7 +4,7 @@
 import { displayKey } from './keyname';
 import { PREFS, setPrefs } from './prefs';
 
-export interface Action { id: string; label: string; cat: string; run: () => void; enabled?: () => boolean; /** A toggle: is it on (its button shows pressed). */ checked?: () => boolean }
+export interface Action { id: string; label: string; cat: string; run: () => void; enabled?: () => boolean; /** Why it can't run now (a disabled menu row's tooltip). */ why?: () => string; /** A toggle: is it on (its button shows pressed). */ checked?: () => boolean }
 
 type Scheme = Record<string, string[]>;
 

@@ -1,5 +1,5 @@
 import { beginTextWidth, drawTextWidth, hitTextWidth, moveTextWidth, pointText, textWidthState, type TextWidthDrag } from '../core/tools/textwidth';
-import { paintPageBackdrop } from './page-backdrop';
+import { deskChecks, paintPageBackdrop } from './page-backdrop';
 import { allArtboards, artboardById, artboardOf, PAGE } from '../core/artboards';
 import { selectionBounds as selectionBoundsOf } from '../core/geometry/compute';
 import { apply, type Vec } from '../core/math/matrix';
@@ -107,7 +107,7 @@ export class CanvasView {
     this.el = h('div', { class: 'canvas-wrap' }, this.canvas, this.hBar, this.vBar, this.corner);
     this.bindScrollbars();
     this.el.style.overflow = 'hidden';
-    this.ctx = this.canvas.getContext('2d', { alpha: false })!;
+    this.ctx = this.canvas.getContext('2d', { alpha: false, willReadFrequently: PREFS.canvasEdges !== 'fast' } as CanvasRenderingContext2DSettings)!;
     ed.onRender = () => this.render();
     ed.editText = (id, isNew) => this.openTextEditor(id, isNew);
     ed.setCursor = (c) => { this.canvas.style.cursor = c; };
@@ -151,6 +151,7 @@ export class CanvasView {
    * shifts it and draws only the strips that came into view; anything else draws it again.
    */
   private scene: HTMLCanvasElement | null = null;
+  private sceneSmooth = true;
   private sceneKey: { sig: string; ver: number; doc: unknown; panX: number; panY: number } | null = null;
   private settleTimer = 0;
   /** Bumped when something the scene shows changes outside the document (images or fonts finishing loading). */
@@ -171,8 +172,12 @@ export class CanvasView {
     if (this.textEditor && this.editing) this.placeEditor();
     const W = this.canvas.width, H = this.canvas.height;
     const base: [number, number, number, number, number, number] = [vp.zoom * k, 0, 0, vp.zoom * k, vp.panX * k, vp.panY * k];
-    if (!this.scene || this.scene.width !== W || this.scene.height !== H) { this.scene = document.createElement('canvas'); this.scene.width = W; this.scene.height = H; this.sceneKey = null; }
-    const sc = this.scene, sctx = sc.getContext('2d', { alpha: false })!;
+    // Smooth edges (Preferences › Editing › Canvas edges): the art is drawn on the CPU, whose anti-aliasing covers
+    // every pixel an edge touches. A GPU canvas (WebView2 on Windows) multisamples paths with only a few samples per
+    // pixel, so shallow edges show stair steps, worst when zoomed out where everything is small.
+    const smooth = PREFS.canvasEdges !== 'fast';
+    if (!this.scene || this.scene.width !== W || this.scene.height !== H || this.sceneSmooth !== smooth) { this.scene = document.createElement('canvas'); this.scene.width = W; this.scene.height = H; this.sceneKey = null; this.sceneSmooth = smooth; }
+    const sc = this.scene, sctx = sc.getContext('2d', { alpha: false, willReadFrequently: smooth } as CanvasRenderingContext2DSettings)!;
     const desk = PREFS.desk ?? { mode: 'theme', color: '#3c3c3c' };
     const { nodes: _n, guides: _g, assets: _a, snapshots: _s, filePath: _f, name: _nm, ...meta } = d as unknown as Record<string, unknown>;
     const sig = JSON.stringify([vp.zoom, k, W, H, this.rot, desk, this.colors, ed.outlineMode, ed.showPixelGrid, this.sceneEpoch, ed.sceneEpoch, s.untracked, meta, ed.sceneSkip ? [...ed.sceneSkip].join() : '', ed.sceneOpacity]);
@@ -386,6 +391,7 @@ export class CanvasView {
     // Kept measurements (above the art, below the tool's own handles).
     if (ed.store.doc.measures?.length) drawMeasures(ctx, ed);
     ed.tool?.overlay?.(ctx);
+    for (const f of ed.overlays) { ctx.save(); try { f(ctx); } catch { /* a panel's overlay never breaks the canvas */ } ctx.restore(); }
     drawTextWidth(ctx, ed, this.special?.kind === 'textw' || this.hotTextW);
     // Symmetry drawing: its lines (and center) stay on the canvas while it is on, whatever the tool.
     if (ed.symmetry.mode !== 'off') {
@@ -589,24 +595,27 @@ export class CanvasView {
   }
 
   private deskPattern: CanvasPattern | null = null;
+  private deskKey = '';
   /** Inkscape's dark checkerboard for the desk. */
   private fadeCanvas: HTMLCanvasElement | null = null;
   /** A cleared scratch layer the size of the canvas (the Shape Builder's faded scene is drawn into it). */
   private fadeLayer(w: number, h: number): CanvasRenderingContext2D {
     const c = (this.fadeCanvas ??= document.createElement('canvas'));
     if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
-    const x = c.getContext('2d')!;
+    const x = c.getContext('2d', { willReadFrequently: PREFS.canvasEdges !== 'fast' } as CanvasRenderingContext2DSettings)!;
     x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = 1; x.filter = 'none'; x.globalCompositeOperation = 'source-over';
     x.clearRect(0, 0, w, h);
     return x;
   }
 
   private deskChecker(): CanvasPattern {
-    if (!this.deskPattern) {
+    const [ca, cb] = deskChecks();
+    if (!this.deskPattern || this.deskKey !== ca + cb) {
+      this.deskKey = ca + cb;
       const c = document.createElement('canvas'); c.width = c.height = 16;
       const g = c.getContext('2d')!;
-      g.fillStyle = '#3d3d3d'; g.fillRect(0, 0, 16, 16);
-      g.fillStyle = '#4a4a4a'; g.fillRect(0, 0, 8, 8); g.fillRect(8, 8, 8, 8);
+      g.fillStyle = ca; g.fillRect(0, 0, 16, 16);
+      g.fillStyle = cb; g.fillRect(0, 0, 8, 8); g.fillRect(8, 8, 8, 8);
       this.deskPattern = this.ctx.createPattern(c, 'repeat');
     }
     return this.deskPattern!;

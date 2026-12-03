@@ -50,6 +50,8 @@ export interface ToolOptions {
   /** Node tool: a rubber band around nodes picks their corner handles too (so their corners round together). */
   marqueeCorners?: boolean;
   bucketThreshold: number; bucketGrow: number; bucketGaps: number;
+  /** Paint Bucket: run Path › Clean Up Path on the new shape (off by default). */
+  bucketClean: boolean;
   tweakMode: import('./tools/ink-tools').TweakMode; tweakWidth: number; tweakForce: number;
   sprayMode: 'copy' | 'clone' | 'union'; sprayWidth: number; sprayAmount: number; sprayRotate: number; sprayScale: number; sprayScatter: number;
   calliWidth: number; calliThinning: number; calliAngle: number; calliFixation: number; calliCaps: number; calliMass: number; calliTremor: number;
@@ -77,7 +79,7 @@ export interface ToolOptions {
 
 /** Default tool settings (the control bar's reset arrows put these back). */
 export const TOOL_OPTION_DEFAULTS: ToolOptions = { pencilSmooth: 50, polygonSides: 6, starPoints: 5, starRatio: 0.5, roundRadius: 12, spiralTurns: 3, spiralDivergence: 1, spiralInner: 0, eraserSize: 12, arcConcave: false, arcClosed: false, nudge: 2, nodeHandles: true, nodeShowHandles: true,
-    bucketThreshold: 15, bucketGrow: 0, bucketGaps: 0,
+    bucketThreshold: 15, bucketGrow: 0, bucketGaps: 0, bucketClean: false,
     tweakMode: 'move', tweakWidth: 40, tweakForce: 30,
     sprayMode: 'copy', sprayWidth: 60, sprayAmount: 3, sprayRotate: 0, sprayScale: 0, sprayScatter: 80,
     calliWidth: 14, calliThinning: 10, calliAngle: 30, calliFixation: 90, calliCaps: 0, calliMass: 2, calliTremor: 0,
@@ -202,6 +204,8 @@ export class Editor {
     /** Objects being dragged: a panel under the pointer can light up. */
     panelDragOver?: (clientX: number, clientY: number) => void;
   } = {};
+  /** Extra canvas overlays from panels (Clean Up Path's preview marks), drawn over the tool's own each frame. */
+  readonly overlays = new Set<(ctx: CanvasRenderingContext2D) => void>();
   /** Called as the pointer moves over the canvas (page point and screen point), with null when it leaves. */
   readonly cursorWatchers = new Set<(at: { world: { x: number; y: number }; clientX: number; clientY: number } | null) => void>();
   setCursor: (c: string) => void = () => {};

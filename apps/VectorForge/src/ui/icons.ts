@@ -139,6 +139,8 @@ export const ICONS = {
   strokeToPath: P_('M3 17c3-9 7-12 18-12', SK(5.2, SOFT)) + P_('M2.8 19.2 1 17.4C4.4 7.9 9.4 3 21 3v2.6C10.8 5.6 6.4 10 3.6 18.4Z M4.6 16.6C7.4 8.8 11.4 6.4 21 6.4V9c-8.2 0-11.6 2.2-14.2 9.4Z') + P_(node(3.2, 18.1, 4) + node(21, 4.6, 4)),
   inset: P_(rr(2.5, 2.5, 19, 19, 2.4) + rr(4.5, 4.5, 15, 15, 1.6), EO + SOFT) + P_(rr(7, 7, 10, 10, 1.4)),
   outset: P_(rr(7, 7, 10, 10, 1.4), SOFT) + P_(rr(2.5, 2.5, 19, 19, 2.4) + rr(4.6, 4.6, 14.8, 14.8, 1.4), EO),
+  // Clean Up Path: a path (soft) with its two real nodes, a stray node being swept away and a sparkle.
+  cleanPath: P_('M3 18.5c3-8 7.5-11.5 13.5-11.5', SK(2.2, SOFT)) + P_(node(3, 18.5, 3.8) + node(16.5, 7, 3.8)) + P_(rr(18.4, 2.2, 3.6, 3.6, 0.6), FAINT) + P_(starPg(18.2, 16.8, 4, 4.4, 1.3)),
   simplify: P_('M3 16 6 9l3 7 3-8 3 8 3-7 3 7', SK(1.6, FAINT)) + P_('M3 15c4.5-9 13.5-9 18 0', SK(2.4)),
   reverse: P_('M4 18c0-7 5-11 13-11', SK(2.4, SOFT)) + P_(pg(15.6, 2.8, 21.5, 7, 15.6, 11.2)) + P_(ci(4, 18.5, 2.4)),
   bake: P_(rr(4, 4, 16, 16, 0.6), SOFT) + P_(node(4, 4, 5.4) + node(20, 4, 5.4) + node(20, 20, 5.4) + node(4, 20, 5.4)),

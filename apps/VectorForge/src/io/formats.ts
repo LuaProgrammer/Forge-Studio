@@ -81,3 +81,43 @@ export async function encodeICO(src: CanvasImageSource & { width: number; height
   });
   return new Blob([b], { type: 'image/x-icon' });
 }
+
+/**
+ * Photoshop document (.psd): the picture as one layer (named after the document) plus the flattened image, RGB with
+ * transparency, uncompressed. Photoshop, Affinity, GIMP and Krita open it as a layered file.
+ */
+export function encodePSD(px: Uint8Array | Uint8ClampedArray, w: number, h: number, name = 'Layer 1'): Blob {
+  const parts: Uint8Array[] = [];
+  const buf = (n: number) => { const b = new Uint8Array(n); parts.push(b); return new DataView(b.buffer); };
+  // Header: signature, version 1, 4 channels (RGBA), size, 8 bits, RGB mode.
+  const hd = buf(26);
+  [0x38, 0x42, 0x50, 0x53].forEach((c, i) => hd.setUint8(i, c));
+  hd.setUint16(4, 1); hd.setUint16(12, 4); hd.setUint32(14, h); hd.setUint32(18, w); hd.setUint16(22, 8); hd.setUint16(24, 3);
+  buf(4); // color mode data: none
+  buf(4); // image resources: none
+  // One layer: its record (bounds, 4 channels, blend mode, name) and its channel data (raw, alpha first).
+  const plane = w * h, chData = 2 + plane;
+  const nm = new TextEncoder().encode(name.slice(0, 255));
+  const nameLen = Math.ceil((nm.length + 1) / 4) * 4;
+  const recLen = 16 + 2 + 4 * 6 + 4 + 4 + 4 + 4 + (4 + 0 + 4 + nameLen);
+  let layerInfoLen = 2 + recLen + 4 * chData;
+  if (layerInfoLen % 2) layerInfoLen++;
+  const lm = buf(4 + 4 + layerInfoLen + 4);
+  lm.setUint32(0, 4 + layerInfoLen + 4); lm.setUint32(4, layerInfoLen);
+  let o = 8;
+  lm.setInt16(o, -1); o += 2; // one layer; negative: the first alpha channel is the merged result's transparency
+  lm.setInt32(o, 0); lm.setInt32(o + 4, 0); lm.setInt32(o + 8, h); lm.setInt32(o + 12, w); o += 16;
+  lm.setUint16(o, 4); o += 2;
+  for (const id of [-1, 0, 1, 2]) { lm.setInt16(o, id); lm.setUint32(o + 2, chData); o += 6; }
+  [0x38, 0x42, 0x49, 0x4d, 0x6e, 0x6f, 0x72, 0x6d].forEach((c) => { lm.setUint8(o++, c); }); // 8BIM norm
+  lm.setUint8(o++, 255); lm.setUint8(o++, 0); lm.setUint8(o++, 0); lm.setUint8(o++, 0); // opacity, clipping, flags, filler
+  lm.setUint32(o, 4 + 4 + nameLen); o += 4; // extra data: mask (0), blending ranges (0), name
+  lm.setUint32(o, 0); o += 4; lm.setUint32(o, 0); o += 4;
+  lm.setUint8(o, nm.length); nm.forEach((c, i) => lm.setUint8(o + 1 + i, c)); o += nameLen;
+  for (const c of [3, 0, 1, 2]) { lm.setUint16(o, 0); o += 2; for (let i = 0; i < plane; i++) lm.setUint8(o + i, px[i * 4 + c]); o += plane; }
+  // Merged image: raw, planar R, G, B, A.
+  const mi = buf(2 + plane * 4);
+  mi.setUint16(0, 0);
+  for (let c = 0; c < 4; c++) for (let i = 0; i < plane; i++) mi.setUint8(2 + c * plane + i, px[i * 4 + c]);
+  return new Blob(parts as BlobPart[], { type: 'image/vnd.adobe.photoshop' });
+}

@@ -22,8 +22,10 @@ import { openColorPopup } from '../components/colorpopup';
 import { colorHost } from '../components/painthost';
 import { inlineTextEdit, refreshBindings, searchField, selectField, sliderField, type FieldBinding } from '../fields';
 import { backdropKey, paintPageBackdrop } from '../page-backdrop';
-import { layersPanelPrefs, onPrefs } from '../prefs';
+import { layersPanelPrefs, onPrefs, PREFS } from '../prefs';
 import { goTo } from '../goto';
+import { isPropertyQuery, matchesQuery, parseQuery, QUERY_KEYS } from '../layerquery';
+import { openList, type ListItem } from '../components/listpop';
 import { clearMeasures, lenText, measureMenu, measureState, removeMeasure, setMeasureGuides } from '../../core/measures';
 import type { Measure } from '../../core/model/types';
 import { askText } from '../dialogs';
@@ -35,11 +37,31 @@ const INDENT = 14;
 type DropMode = 'before' | 'after' | 'into';
 interface Drag { ids: string[]; layers: boolean }
 
+/** Layer thumbnails are on (Preferences › Interface › Layers panel; default on). */
+const thumbsOn = () => PREFS.layerThumbs !== false;
+/** The icon of an object's kind (rows without thumbnails). */
+function kindIcon(n: VNode): IconName {
+  switch (n.type) {
+    case 'rect': return 'rect';
+    case 'ellipse': return 'ellipse';
+    case 'star': return 'star';
+    case 'text': return 'text';
+    case 'image': return 'image';
+    case 'group': return 'group';
+    case 'boolean': return 'boolean';
+    case 'radial': return 'radial';
+    case 'clone': return 'clone';
+    case 'offset': return 'outset';
+    default: return 'path';
+  }
+}
+
 export class LayersPanel {
   readonly el: HTMLDivElement;
   private list: HTMLDivElement;
   private count: HTMLSpanElement;
   private search: HTMLInputElement;
+  private filterBtn!: HTMLButtonElement;
   private addBtn: HTMLButtonElement;
   private delBtn: HTMLButtonElement;
   /** Layers picked in the panel (layers aren't canvas selections); kept in the store so the Delete key can act on them. */
@@ -69,7 +91,10 @@ export class LayersPanel {
     this.dropTarget(this.addBtn, (d) => this.duplicateDrag(d));
     this.dropTarget(this.delBtn, (d) => this.deleteDrag(d));
     const foot = h('footer', { class: 'ly-foot' }, this.count, h('span', { class: 'spacer' }), this.addBtn, this.delBtn);
-    this.el = h('div', { class: 'layers' }, h('div', { class: 'ly-top' }, this.search), this.list, foot);
+    // The filter button (right of the search): a floating list of every property query, picked to add it.
+    this.filterBtn = h('button', { class: 'icon-btn ly-filter', title: 'Filter by property — w>100, fill:none, type:text, is:hidden… (click for the list)' }, svgIcon(ICONS.filter, 15));
+    this.filterBtn.onclick = () => this.filterMenu();
+    this.el = h('div', { class: 'layers' }, h('div', { class: 'ly-top' }, this.search, this.filterBtn), this.list, foot);
 
     this.el.addEventListener('pointerenter', () => { this.hovering = true; });
     this.el.addEventListener('pointerleave', () => { this.hovering = false; this.hoverId = null; });
@@ -129,13 +154,49 @@ export class LayersPanel {
 
     // Structure, selection and loading rebuild the rows; a plain change (an edit, every frame of a drag) only redraws
     // the thumbnails of the objects that changed — unless something a row shows (name, eye, lock…) changed too.
+    // Thumbnails (and the rows) follow finished edits only: a drag, a scrub or a live preview changes the document on
+    // every frame, but nothing here is redrawn until it is committed (the mouse is let go), and then only the rows
+    // whose object changed (the edited object and the groups holding it) get a new thumbnail.
     let queued = false, full = false;
     const run = () => { if (queued) return; queued = true; requestAnimationFrame(() => { queued = false; const f = full; full = false; if (f || this.rowsChanged()) this.render(); else this.refreshThumbs(); }); };
     const re = () => { full = true; run(); };
-    s.on('structure', re); s.on('selection', re); s.on('load', () => { this.picked.clear(); re(); }); s.onFrame('change', run);
+    s.on('structure', re); s.on('selection', re); s.on('load', () => { this.picked.clear(); re(); }); s.on('history', run);
+    // A change that is never committed (the document's background, a tag color while its pop-up is open): the rows
+    // only, cheaply, once things are quiet.
+    let idle = 0;
+    s.onFrame('change', () => { clearTimeout(idle); idle = +setTimeout(() => { if (this.rowsChanged() || this.backdropChanged()) run(); }, 250); });
     this.applySizes();
-    onPrefs((p) => { if ('layersPanel' in p) this.applySizes(); if ('desk' in p || 'layersPanel' in p) re(); });
+    onPrefs((p) => { if ('layersPanel' in p) this.applySizes(); if ('desk' in p || 'checker' in p || 'layersPanel' in p || 'layerThumbs' in p) re(); });
     this.render();
+  }
+
+  /**
+   * The search's filter menu (floating, like the fill menu): quick filters, then every property with an example;
+   * picking one adds it to the search (a term with the same key is replaced), Clear empties it.
+   */
+  private filterMenu() {
+    const quick: [string, string][] = [['type:path', 'Paths'], ['type:rect,ellipse,star', 'Basic shapes'], ['type:text', 'Text'], ['type:image', 'Pictures'], ['type:group', 'Groups'], ['is:hidden', 'Hidden'], ['is:locked', 'Locked'], ['fill:none', 'No fill'], ['has:stroke', 'With a stroke'], ['has:effects', 'With effects']];
+    const items: ListItem[] = [
+      { label: 'Quick filters', group: true },
+      ...quick.map(([value, label]) => ({ value, label, note: value, icon: 'filter' as IconName })),
+      { label: 'Properties — key, then :  =  !=  >  <  >=  <=, then a value (a,b: any of)', group: true },
+      ...QUERY_KEYS.map((k) => ({ value: k.example, label: k.label, note: k.example })),
+      { label: 'Combine terms with spaces (all must match); start one with - to turn it around: -is:locked', group: true },
+      ...(this.search.value.trim() ? [{ value: '', label: 'Clear the search', icon: 'close' as IconName }] : []),
+    ];
+    openList(this.filterBtn, items, { minWidth: 360, cls: 'ly-filter-list', pick: (v) => {
+      if (!v) this.search.value = '';
+      else {
+        const key = /^-?([a-z]+)[:=!<>]/i.exec(v)?.[1];
+        const kept = this.search.value.trim().split(/\s+/).filter((t) => t && (!key || /^-?([a-z]+)/i.exec(t)?.[1] !== key));
+        this.search.value = [...kept, v].join(' ');
+      }
+      this.render();
+      this.search.focus();
+      // The value part selected, ready to type over (w>200 → 200).
+      const m = /[:=<>]+([^\s]*)$/.exec(this.search.value);
+      if (m && v) this.search.setSelectionRange(this.search.value.length - m[1].length, this.search.value.length);
+    } });
   }
 
   /** Sizes from Preferences › Interface › Layers panel. */
@@ -189,8 +250,11 @@ export class LayersPanel {
     return out;
   }
   private rowsChanged() { return this.signature() !== this.rowSig; }
+  private lastBackdrop = '';
+  private backdropChanged() { const k = backdropKey(this.s.doc); if (k === this.lastBackdrop) return false; this.lastBackdrop = k; return true; }
   /** Redraw only the thumbnails whose object changed since they were drawn. */
   private refreshThumbs() {
+    if (!thumbsOn()) return;
     const s = this.s, bg = backdropKey(s.doc), size = this.thumbSize();
     for (const [id, el] of this.thumbEls) {
       const n = s.get(id);
@@ -211,8 +275,18 @@ export class LayersPanel {
     for (const id of [...this.picked]) if (s.get(id)?.type !== 'layer') this.picked.delete(id);
     const sel = new Set(s.selection);
     const q = this.search.value.trim().toLowerCase();
-    // With a search, show the matches and the containers on the way to them.
-    const shown = (id: string): boolean => { const n = s.get(id); if (!n) return false; if (!q || n.name.toLowerCase().includes(q)) return true; return isContainer(n) && n.children.some(shown); };
+    // With a search, show the matches and the containers on the way to them. Plain words match names; property
+    // queries (w>100, fill:none, is:hidden… the filter button lists them) match what objects are like.
+    const terms = q ? parseQuery(q) : [];
+    const memo = new Map<string, boolean>();
+    const shown = (id: string): boolean => {
+      const hit = memo.get(id); if (hit !== undefined) return hit;
+      const n = s.get(id); let ok = false;
+      if (n) ok = !q || matchesQuery(s, n, terms) || (isContainer(n) && n.children.some(shown));
+      memo.set(id, ok);
+      return ok;
+    };
+    this.filterBtn.classList.toggle('active', isPropertyQuery(q));
     const walk = (ids: string[], depth: number, layer: string | null) => {
       for (const id of [...ids].reverse()) {
         const n = s.get(id);
@@ -338,12 +412,16 @@ export class LayersPanel {
 
   private objectRow(n: VNode, depth: number, layer: string | null, selected: boolean): HTMLElement {
     const s = this.s, tag = this.tagOf(layer), inert = s.inLockedLayer(n.id);
-    const thumb = h('span', { class: 'ly-thumb' });
-    this.pending.push({ id: n.id, el: thumb });
-    this.thumbEls.set(n.id, thumb);
-    // A thumbnail drawn before shows at once (no flash while the queue gets to it).
-    const had = this.thumbs.get(n.id);
-    if (had?.url) thumb.style.backgroundImage = `url(${had.url})`;
+    // Preferences › Layers panel › Thumbnails off: a small icon of the object's kind instead (nothing to draw or update).
+    let thumb: HTMLElement;
+    if (thumbsOn()) {
+      thumb = h('span', { class: 'ly-thumb' });
+      this.pending.push({ id: n.id, el: thumb });
+      this.thumbEls.set(n.id, thumb);
+      // A thumbnail drawn before shows at once (no flash while the queue gets to it).
+      const had = this.thumbs.get(n.id);
+      if (had?.url) thumb.style.backgroundImage = `url(${had.url})`;
+    } else thumb = h('span', { class: 'ly-kind' }, svgIcon(ICONS[kindIcon(n)], 13));
     const row = h('div', {
       class: `layer-row is-object type-${n.type}${selected ? ' selected' : ''}${n.visible ? '' : ' hidden'}${inert ? ' inert' : ''}${n.locked ? ' locked' : ''}`,
       draggable: inert ? 'false' : 'true',
@@ -605,13 +683,10 @@ export class LayersPanel {
   private queueThumbs() {
     if (this.thumbQueued) return;
     this.thumbQueued = true;
-    // While something is being dragged or scrubbed the document changes every frame: redraw thumbnails a few times a
-    // second at most (they're tiny, and each is a full render of its object), and once more when it settles.
-    const wait = Math.max(0, this.lastThumbs + 150 - performance.now());
-    const go = () => requestAnimationFrame(() => { this.thumbQueued = false; this.lastThumbs = performance.now(); this.drawThumbs(); });
-    if (wait > 0) setTimeout(go, wait); else go();
+    // Only finished edits get here (see the constructor), so the changed thumbnails are drawn on the next frame, a few
+    // per frame when there are many (each is a full render of its object).
+    requestAnimationFrame(() => { this.thumbQueued = false; this.drawThumbs(); });
   }
-  private lastThumbs = -1e9;
 
   /** Drawn by the renderer into a small canvas on the page's backdrop; cached by revision and backdrop. */
   private drawThumbs() {
