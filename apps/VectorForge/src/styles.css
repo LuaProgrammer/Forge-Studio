@@ -778,7 +778,7 @@ body.panel-dragging .dock.top .dock-gap, body.panel-dragging .dock.bottom .dock-
 .bar-grip:hover { color: var(--text); background: var(--hover); }
 .bar-grip.tools { height: 10px; }
 .bar-grip.tools svg { transform: rotate(90deg); }
-.bar-grip.control { width: 10px; }
+.bar-grip.control { width: var(--grip-w, 10px); }
 .bar-wrap.floating { position: fixed; z-index: 60; border: 1px solid var(--line-2); border-radius: calc(var(--r) + 2px); box-shadow: 0 8px 26px var(--shadow); }
 .bar-wrap.tools.floating { max-height: 86vh; }
 .bar-wrap.control.floating { max-width: 92vw; }
@@ -2163,7 +2163,7 @@ body.theme-light .ce-bi { color: #a16207; } body.theme-light .ce-br { color: #37
 .cmdbar.arranging .cmd-btn:not(.lifted), .cmdbar.arranging .cmd-special:not(.lifted) { animation: tb-wiggle .35s ease-in-out infinite alternate; }
 .cmdbar.arranging .cmd-special * { pointer-events: none; }
 .cmdbar.arranging .cmd-btn.lifted, .cmdbar.arranging .cmd-special.lifted { cursor: grabbing; animation: none; }
-.cmd-done { flex: none; align-self: center; margin-left: 4px; }
+.bar-wrap.commands .cmdbar { padding-right: calc(6px + var(--grip-w, 10px)); }
 .cmd-special .cb-snap { order: 0; margin-left: 0; padding-left: 0; gap: 1px; }
 /* Every control on the bar is a button's size: the magnet and its drop-down too. */
 .cmdbar .cb-snap .cb-magnet, .cmdbar .cb-snap .cb-snapdrop { width: 28px; height: 26px; padding: 0; border: 0; border-radius: var(--r); background: transparent; color: var(--text); display: grid; place-items: center; }

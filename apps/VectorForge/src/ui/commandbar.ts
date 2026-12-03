@@ -1,9 +1,10 @@
 // Commands bar (Inkscape's): a row of command buttons above the tool controls, so the top bar is two rows tall.
-// Buttons only move while arranging (right-click › Arrange buttons, Done or a click elsewhere to finish), so a
-// click never nudges one by accident. While arranging, the bar is a row of equal blocks, each the size of a button:
+// Buttons only move while the Customize window (right-click › Customize…) is open; closing it ends editing, so a
+// click never nudges one by accident. While editing, the bar is a row of equal blocks, each the size of a button:
 // dragging a button shows where it will land — the side of the button it goes beside, or the empty block it goes
 // into — so buttons can be spaced out (empty blocks stay empty). Drag a button off the bar to remove it; right-click
-// for Customize… (any command, pinned live as you tick them), a separator, Reset or Hide.
+// for Customize… (any command, pinned live as you tick them), a separator, Reset or Hide. The right end has padding
+// as wide as the grip on the left, so the last item never touches the edge.
 // A spring (the stretchy empty part of the bar) keeps whatever comes after it against the right edge: by default the
 // snapping controls (magnet and options). They are an item like any other: drop them anywhere, at any block of the
 // empty bar, or on its last block to put them back against the right edge; taken off the bar, they are gone.
@@ -28,7 +29,7 @@ export const COMMANDS_DEFAULT = ['file.new', 'file.open', 'file.save', 'file.imp
   'view.zoomSelection', 'view.zoomDrawing', 'view.zoomPage', '|', 'edit.duplicate', 'edit.clone', 'edit.unlinkClone', '|', 'object.group', 'object.ungroup', '|',
   'panel.fillStroke', 'panel.layers', 'panel.symbols', 'panel.effects', 'edit.find', '|', 'transform.scaleCorners', 'transform.scaleStroke', '|', 'file.docProps', 'file.prefs', SPRING, SNAP];
 
-type Target = { kind: 'side'; idx: number; after: boolean; el: HTMLElement } | { kind: 'gap'; idx: number; el: HTMLElement } | { kind: 'end'; blocks: number; left: number } | { kind: 'right'; left: number } | { kind: 'away' };
+type Target = { kind: 'side'; idx: number; after: boolean; el: HTMLElement } | { kind: 'gap'; idx: number; el: HTMLElement } | { kind: 'end'; blocks: number; left: number } | { kind: 'right'; left: number; width: number } | { kind: 'away' };
 
 export class CommandBar {
   readonly el = h('div', { class: 'cmdbar' });
@@ -58,19 +59,21 @@ export class CommandBar {
     if (old && !PREFS.cmdSpring) setPrefs({ commandBar: !old.includes(SPRING) && old[old.length - 1] === SNAP ? [...old.slice(0, -1), SPRING, SNAP] : old, cmdSpring: true });
     this.el.append(this.row, this.slot, this.side);
     this.el.oncontextmenu = (e) => { const t = e.target as HTMLElement; if (t === this.el || t === this.row || t.classList.contains('cmd-gap') || t.classList.contains('cmd-spring')) { e.preventDefault(); this.menu(e.clientX, e.clientY); } };
-    this.done.onclick = () => this.setArranging(false);
     this.render();
   }
-  items(): string[] { return (PREFS.commandBar ?? COMMANDS_DEFAULT).filter((id) => id === '|' || id === GAP || id === SPRING || this.keys.actions.has(id)); }
+  items(): string[] {
+    const ids = (PREFS.commandBar ?? COMMANDS_DEFAULT).filter((id) => id === '|' || id === GAP || id === SPRING || this.keys.actions.has(id));
+    return ids.includes(SPRING) ? ids : [...ids, SPRING]; // there is always a spring (the empty bar), at the end at the latest
+  }
   private flow(): string[] { return this.items(); }
   /** The bar shows this command (the snapping controls, for one). */
   has(id: string) { return !this.el.closest('[hidden]') && this.items().includes(id); }
-  /** Save the row: no doubled separators, one spring, no empty blocks at the end or just before the spring. */
+  /** Save the row: no doubled separators, one spring (kept, even last), no empty blocks at the end or just before the spring. */
   private save(flow: string[]) {
     const ids = flow.filter((x, i, a) => !(x === '|' && (i === 0 || a[i - 1] === '|')) && !(x === SPRING && a.indexOf(SPRING) !== i));
     for (;;) {
       const last = ids[ids.length - 1], s = ids.indexOf(SPRING);
-      if (last === GAP || last === SPRING) ids.pop();
+      if (last === GAP) ids.pop();
       else if (s > 0 && ids[s - 1] === GAP) ids.splice(s - 1, 1);
       else break;
     }
@@ -89,24 +92,11 @@ export class CommandBar {
   }
 
   // ───── arranging ─────
+  /** Buttons can be dragged only while the Customize window is open. */
   private arranging = false;
-  private done = h('button', { class: 'btn small primary cmd-done', title: 'Finish arranging the buttons' }, 'Done');
-  private stopArranging = (e: Event) => {
-    if (e instanceof KeyboardEvent) { if (e.key === 'Escape') this.setArranging(false); return; }
-    if (!this.el.contains(e.target as Node)) this.setArranging(false);
-  };
-  /** Buttons can be dragged only while arranging; a click elsewhere, Escape or Done finishes. */
   setArranging(on: boolean) {
-    if (this.arranging === on) return;
     this.arranging = on;
     this.el.classList.toggle('arranging', on);
-    if (on) {
-      this.el.append(this.done);
-      setTimeout(() => { document.addEventListener('pointerdown', this.stopArranging, true); document.addEventListener('keydown', this.stopArranging, true); });
-    } else {
-      this.done.remove();
-      document.removeEventListener('pointerdown', this.stopArranging, true); document.removeEventListener('keydown', this.stopArranging, true);
-    }
   }
   get isArranging() { return this.arranging; }
 
@@ -115,12 +105,14 @@ export class CommandBar {
     contextMenu(x, y, [
       ...(at !== undefined && flow[at] !== '|' && flow[at] !== GAP ? [{ label: flow[at] === SNAP ? 'Remove snapping controls' : 'Remove from the bar', icon: 'close' as const, run: () => { const f = [...flow]; f[at] = GAP; this.save(f); } }] : []),
       ...(at !== undefined && flow[at] === '|' ? [{ label: 'Remove separator', icon: 'close' as const, run: () => this.save(flow.filter((_, i) => i !== at)) }] : []),
-      { label: 'Customize…', icon: 'settings', run: () => commandChooser('Commands Bar', this.keys, this.icons, ids.filter((x) => x !== '|' && x !== GAP), (sel) => {
-        // Keep the current places, separators and empty blocks; new ones go at the end.
-        const keep = flow.filter((x) => x === '|' || x === GAP || x === SPRING || sel.includes(x));
-        this.save(this.beforeSpring(keep, sel.filter((x) => !keep.includes(x))));
-      }, false, true) },
-      { label: this.arranging ? 'Done arranging' : 'Arrange buttons', icon: 'grid', run: () => this.setArranging(!this.arranging) },
+      { label: 'Customize…', icon: 'settings', run: () => {
+        this.setArranging(true);
+        commandChooser('Commands Bar', this.keys, this.icons, ids.filter((x) => x !== '|' && x !== GAP && x !== SPRING), (sel) => {
+          // Keep the current places (as arranged so far), separators and empty blocks; new ones go before the spring.
+          const now = this.flow(), keep = now.filter((x) => x === '|' || x === GAP || x === SPRING || sel.includes(x));
+          this.save(this.beforeSpring(keep, sel.filter((x) => !keep.includes(x))));
+        }, false, true, () => this.setArranging(false));
+      } },
       { label: 'Add separator', icon: 'plus', run: () => this.save(at !== undefined ? [...flow.slice(0, at + 1), '|', ...flow.slice(at + 1)] : this.beforeSpring(flow, ['|'])) },
       ...(!ids.includes(SNAP) ? [{ label: 'Show snapping controls', icon: 'magnet' as const, run: () => this.setSnap(true) }] : []),
       { label: 'Reset', run: () => { setPrefs({ commandBar: undefined }); this.render(); this.onChange(); } }, null,
@@ -156,8 +148,9 @@ export class CommandBar {
     const start = body.length ? body[body.length - 1].offsetLeft + body[body.length - 1].offsetWidth : 0;
     const stop = spring ? spring.offsetLeft + spring.offsetWidth : Math.max(this.el.scrollWidth, this.el.offsetWidth);
     if (p.x < start) return kids.length ? { kind: 'side', idx: Number(kids[0].dataset.idx), after: false, el: kids[0] } : { kind: 'end', blocks: 0, left: 0 };
-    // The last block of the empty bar is its right end (what sits against the right edge).
-    if (spring && p.x >= stop - BLOCK) return { kind: 'right', left: stop - BLOCK };
+    // The end of the empty bar (as wide as what is dragged, at least a block) puts it against the right edge.
+    const wide = Math.max(BLOCK, dragged.offsetWidth + 1);
+    if (spring && p.x >= stop - wide) return { kind: 'right', left: stop - wide, width: wide };
     const blocks = Math.max(0, Math.floor((Math.min(p.x, stop - 1) - start) / BLOCK));
     return { kind: 'end', blocks, left: start + blocks * BLOCK };
   }
@@ -171,9 +164,10 @@ export class CommandBar {
   private showTarget(t: Target) {
     this.hideMarks();
     const box = this.rowBox();
-    const block = (left: number) => { Object.assign(this.slot.style, { left: `${left}px`, top: `${box.top}px`, width: `${BLOCK - 1}px`, height: `${box.height}px` }); this.slot.hidden = false; };
+    const block = (left: number, w = BLOCK) => { Object.assign(this.slot.style, { left: `${left}px`, top: `${box.top}px`, width: `${w - 1}px`, height: `${box.height}px` }); this.slot.hidden = false; };
     if (t.kind === 'gap') block(t.el.offsetLeft);
-    else if (t.kind === 'end' || t.kind === 'right') block(t.left);
+    else if (t.kind === 'end') block(t.left);
+    else if (t.kind === 'right') block(t.left, t.width);
     else if (t.kind === 'side') {
       Object.assign(this.side.style, { left: `${t.after ? t.el.offsetLeft + t.el.offsetWidth - 2 : t.el.offsetLeft - 1}px`, top: `${box.top}px`, height: `${box.height}px` });
       this.side.hidden = false;

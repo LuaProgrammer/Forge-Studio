@@ -1,4 +1,4 @@
-// Headless check of the Commands bar: buttons move only while arranging; while dragging, the side / block highlight
+// Headless check of the Commands bar: buttons move only while the Customize window is open; padding at the right end; while dragging, the side / block highlight
 // sits right under the pointer (also at a 125% interface scale); the snapping controls stay where they are dropped
 // (any block of the empty bar), go back against the right edge on its last block, and vanish completely when removed.
 // Usage: npm run dev (or build + preview), then: node tests/e2e-dec03b-cmdbar.mjs [url]   (CHROME=/path/to/chrome)
@@ -37,14 +37,15 @@ for (const Z of [1, 1.25]) {
 
   // 2. snapping controls start against the right edge
   const snap = await rect('.cmd-special');
-  check('snapping controls at the far right', !!snap && bar.r - snap.r < 16 * Z, JSON.stringify({ r: snap?.r, bar: bar.r }));
+  check('snapping controls at the far right, with grip-wide padding', !!snap && bar.r - snap.r >= 15 * Z && bar.r - snap.r < 20 * Z, JSON.stringify({ r: snap?.r, bar: bar.r }));
 
-  // enter arranging (right-click the empty bar › Arrange buttons)
+  // editing starts with the Customize window (right-click the empty bar › Customize…)
   const lastBtn = await rect('.cmd-btn', (await W(() => document.querySelectorAll('.cmd-btn').length)) - 1);
   await page.mouse.click(lastBtn.r + 100 * Z, bar.y + bar.h / 2, { button: 'right' }); await wait();
-  const arranged = await W(() => { const it = [...document.querySelectorAll('.cm *')].find((e) => e.children.length === 0 && /Arrange buttons/.test(e.textContent)); it?.click(); return !!it; });
-  await wait();
-  check('context menu offers Arrange buttons', arranged && (await W(() => document.querySelector('.cmdbar').classList.contains('arranging'))));
+  check('no Arrange buttons item', !(await W(() => [...document.querySelectorAll('.cm *')].some((e) => /Arrange buttons/.test(e.textContent)))));
+  const opened = await W(() => { const it = [...document.querySelectorAll('.cm *')].find((e) => e.children.length === 0 && /Customize/.test(e.textContent)); it?.click(); return !!it; });
+  await wait(300);
+  check('Customize… starts editing, no Done button on the bar', opened && (await W(() => document.querySelector('.cmdbar').classList.contains('arranging') && !document.querySelector('.cmdbar .cmd-done'))));
 
   // 3. the side bar sits on the edge of the button under the pointer
   await press(b3.x + 10, b3.y + 10);
@@ -83,12 +84,18 @@ for (const Z of [1, 1.25]) {
   const back = await rect('.cmd-special');
   check('back against the right edge', !!back && bar.r - back.r < 70 * Z, JSON.stringify({ back: back?.r, bar: bar.r }));
 
-  // 7. Escape finishes arranging; buttons are fixed again
-  await page.keyboard.press('Escape'); await wait();
-  check('Escape finishes arranging', !(await W(() => document.querySelector('.cmdbar').classList.contains('arranging'))));
+  // 7. closing the Customize window ends editing; buttons are fixed again
+  check('still editing after the drags', await W(() => document.querySelector('.cmdbar').classList.contains('arranging')));
+  await W(() => [...document.querySelectorAll('.cmdc-foot .btn.primary')].pop()?.click()); await wait(300);
+  check('closing Customize ends editing', !(await W(() => document.querySelector('.cmdbar').classList.contains('arranging'))));
+  const bar2 = await rect('.cmdbar'), snap2 = await rect('.cmd-special');
+  check('after closing, snapping controls sit at the right edge with its padding', bar2.r - snap2.r >= 15 * Z && bar2.r - snap2.r < 20 * Z, JSON.stringify({ snap: snap2.r, bar: bar2.r }));
+  const fixed = await order(), b5 = await rect('.cmd-btn', 5);
+  await press(b5.x + 10, b5.y + 10); await page.mouse.move(b5.x + 150, b5.y + 12, { steps: 6 }); await page.mouse.up(); await wait(200);
+  check('buttons fixed again after closing', JSON.stringify(await order()) === JSON.stringify(fixed));
 
   // 8. remove: gone from the bar and from the control bar
-  await page.mouse.click(back.x + 10, back.y + 10, { button: 'right' }); await wait();
+  await page.mouse.click(snap2.x + 10, snap2.y + 10, { button: 'right' }); await wait();
   const clicked = await W(() => { const it = [...document.querySelectorAll('.cm *')].find((e) => e.children.length === 0 && /Remove snapping controls/.test(e.textContent)); it?.click(); return !!it; });
   check('context menu offers Remove snapping controls', clicked);
   await wait(300);

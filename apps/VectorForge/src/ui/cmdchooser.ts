@@ -46,7 +46,7 @@ export function commandIcon(id: string, cat: string, icons: Record<string, IconN
  * Pick commands (and, for the task bar, properties) to pin. Search on top, a category filter beside it (All by
  * default, where everything is listed under bold section headings), the list scrolls, Cancel / OK stay at the bottom.
  */
-export function commandChooser(title: string, keys: Keymap, icons: Record<string, IconName>, current: string[], save: (ids: string[]) => void, withProps = false, live = false) {
+export function commandChooser(title: string, keys: Keymap, icons: Record<string, IconName>, current: string[], save: (ids: string[]) => void, withProps = false, live = false, onClose?: () => void) {
   const on = new Set(current);
   const find = h('input', { type: 'search', placeholder: 'Search commands and properties…', class: 'cmdc-find', spellcheck: 'false' });
   find.onkeydown = (e) => e.stopPropagation();
@@ -89,6 +89,6 @@ export function commandChooser(title: string, keys: Keymap, icons: Record<string
   const close = modal(title, h('div', { class: 'cmdc' },
     h('div', { class: 'cmdc-top' }, find, filter.el),
     list,
-    h('div', { class: 'cmdc-foot' }, count, h('span', { style: { flex: '1' } }), h('button', { class: 'btn', onclick: cancel }, live ? 'Undo changes' : 'Cancel'), h('button', { class: 'btn primary', onclick: ok }, live ? 'Done' : 'OK'))));
+    h('div', { class: 'cmdc-foot' }, count, h('span', { style: { flex: '1' } }), h('button', { class: 'btn', onclick: cancel }, live ? 'Undo changes' : 'Cancel'), h('button', { class: 'btn primary', onclick: ok }, live ? 'Done' : 'OK'))), { onClose });
   find.focus();
 }
