@@ -2156,8 +2156,14 @@ body.theme-light .ce-bi { color: #a16207; } body.theme-light .ce-br { color: #37
 .cmdbar { position: relative; }
 .cmd-row { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 1px; height: 100%; }
 .cmd-gap { flex: none; width: 28px; height: 26px; }
-.cmd-special { flex: none; display: flex; align-items: center; cursor: grab; }
-.cmd-special.pinned { margin-left: auto; }
+.cmd-special { flex: none; display: flex; align-items: center; }
+.cmd-spring { flex: 1 1 0; min-width: 0; align-self: stretch; }
+.cmdbar.arranging { box-shadow: inset 0 0 0 1px var(--accent); }
+.cmdbar.arranging .cmd-btn, .cmdbar.arranging .cmd-sep, .cmdbar.arranging .cmd-special { cursor: grab; }
+.cmdbar.arranging .cmd-btn:not(.lifted), .cmdbar.arranging .cmd-special:not(.lifted) { animation: tb-wiggle .35s ease-in-out infinite alternate; }
+.cmdbar.arranging .cmd-special * { pointer-events: none; }
+.cmdbar.arranging .cmd-btn.lifted, .cmdbar.arranging .cmd-special.lifted { cursor: grabbing; animation: none; }
+.cmd-done { flex: none; align-self: center; margin-left: 4px; }
 .cmd-special .cb-snap { order: 0; margin-left: 0; padding-left: 0; gap: 1px; }
 /* Every control on the bar is a button's size: the magnet and its drop-down too. */
 .cmdbar .cb-snap .cb-magnet, .cmdbar .cb-snap .cb-snapdrop { width: 28px; height: 26px; padding: 0; border: 0; border-radius: var(--r); background: transparent; color: var(--text); display: grid; place-items: center; }

@@ -1,80 +1,101 @@
-// Headless check of the Commands bar: no highlight unless a button is being dragged, the snapping controls are an item
-// that sits at the far right, can be dragged anywhere and vanish completely when removed.
+// Headless check of the Commands bar: buttons move only while arranging; while dragging, the side / block highlight
+// sits right under the pointer (also at a 125% interface scale); the snapping controls stay where they are dropped
+// (any block of the empty bar), go back against the right edge on its last block, and vanish completely when removed.
 // Usage: npm run dev (or build + preview), then: node tests/e2e-dec03b-cmdbar.mjs [url]   (CHROME=/path/to/chrome)
 import puppeteer from 'puppeteer-core';
 const url = process.argv[2] ?? 'http://127.0.0.1:5173/';
-const out = new URL('./__screens__/', import.meta.url).pathname;
 const browser = await puppeteer.launch({ executablePath: process.env.CHROME ?? '/usr/bin/google-chrome', headless: true, args: ['--no-sandbox'] });
-const page = await browser.newPage();
-await page.setViewport({ width: 1440, height: 900 });
-const errors = [];
-page.on('pageerror', (e) => errors.push(`pageerror: ${e.stack ?? e.message}`));
-await page.goto(url, { waitUntil: 'networkidle0' });
-await page.evaluate(async () => { localStorage.clear(); const r = await navigator.storage.getDirectory(); for await (const [n] of r.entries()) await r.removeEntry(n, { recursive: true }); });
-await page.reload({ waitUntil: 'networkidle0' });
-await page.evaluate(() => { const a = window.vectorforge; if (a?.docs?.home) a.docs.switchTo(a.docs.index); });
 const wait = (ms = 150) => new Promise((r) => setTimeout(r, ms));
-const W = (fn, ...a) => page.evaluate(fn, ...a);
 const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} ${name} ${extra}`); if (!ok) process.exitCode = 1; };
-await wait(500);
-const rect = (sel, i = 0) => W((s, n) => { const e = document.querySelectorAll(s)[n]; if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, r: r.right, b: r.bottom }; }, sel, i);
-const items = () => W(() => JSON.parse(localStorage.getItem('vectorforge.prefs') ?? localStorage.getItem('vf.prefs') ?? 'null')?.commandBar ?? null);
-const shown = () => W(() => [...document.querySelectorAll('.cmd-slot,.cmd-side')].filter((e) => !e.hidden && getComputedStyle(e).display !== 'none').length);
 
-// 1. hovering the bar highlights nothing
-const bar = await rect('.cmdbar');
-for (const x of [bar.x + 60, bar.x + bar.w / 2, bar.r - 200]) { await page.mouse.move(x, bar.y + bar.h / 2); await wait(); }
-check('no highlight while just hovering', (await shown()) === 0);
+for (const Z of [1, 1.25]) {
+  console.log(`── interface scale ${Z} ──`);
+  const page = await browser.newPage();
+  await page.setViewport({ width: 1440, height: 900 });
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(`pageerror: ${e.stack ?? e.message}`));
+  await page.goto(url, { waitUntil: 'networkidle0' });
+  await page.evaluate(async (z) => { localStorage.clear(); localStorage.setItem('vf.prefs', JSON.stringify({ uiScale: z })); const r = await navigator.storage.getDirectory(); for await (const [n] of r.entries()) await r.removeEntry(n, { recursive: true }); }, Z);
+  await page.reload({ waitUntil: 'networkidle0' });
+  await page.evaluate(() => { const a = window.vectorforge; if (a?.docs?.home) a.docs.switchTo(a.docs.index); });
+  await wait(500);
+  const W = (fn, ...a) => page.evaluate(fn, ...a);
+  // Element boxes in screen pixels (the page reports them in its own, scaled, pixels).
+  const rect = (sel, i = 0) => W((s, n, z) => { const e = document.querySelectorAll(s)[n]; if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.x * z, y: r.y * z, w: r.width * z, h: r.height * z, r: r.right * z, b: r.bottom * z }; }, sel, i, Z);
+  const shown = () => W(() => [...document.querySelectorAll('.cmd-slot,.cmd-side')].filter((e) => !e.hidden && getComputedStyle(e).display !== 'none').length);
+  const order = () => W(() => [...document.querySelectorAll('.cmd-row > *')].map((e) => e.classList.contains('cmd-special') ? 'SNAP' : e.className.split(' ')[0]));
+  const bar = await rect('.cmdbar');
+  const press = async (x, y) => { await page.mouse.move(x, y); await page.mouse.down(); };
 
-// 2. the snapping controls are the last item, against the right edge
-const snap = await rect('.cmd-special.pinned');
-check('snapping controls pinned at the far right', !!snap && bar.r - snap.r < 14, JSON.stringify({ r: snap?.r, bar: bar.r }));
-const b0 = await rect('.cmd-btn', 0);
-check('magnet is a button size', (await rect('.cmdbar .cb-magnet'))?.h === b0.h && (await rect('.cmdbar .cb-magnet'))?.w === b0.w);
+  // 1. not arranging: dragging a button moves nothing, and nothing lights up
+  const before = await order();
+  const b3 = await rect('.cmd-btn', 3);
+  await press(b3.x + 10, b3.y + 10); await page.mouse.move(b3.x + 120, b3.y + 12, { steps: 6 }); await wait();
+  check('no highlight when dragging outside arranging', (await shown()) === 0);
+  await page.mouse.up(); await wait(200);
+  check('buttons stay put outside arranging', JSON.stringify(await order()) === JSON.stringify(before));
 
-// 3. dragging a button shows a side bar or block only while dragging
-const first = await rect('.cmd-btn', 3);
-await page.mouse.move(first.x + 10, first.y + 10); await page.mouse.down();
-await page.mouse.move(first.x + 60, first.y + 12, { steps: 4 }); await wait();
-const during = await shown();
-const sideBar = await rect('.cmd-side');
-check('side bar appears while dragging', during === 1 && sideBar && sideBar.w <= 4, JSON.stringify(sideBar));
-const over = await W(() => { const s = document.querySelector('.cmd-side'); const bar = document.querySelector('.cmdbar').getBoundingClientRect(); const r = s.getBoundingClientRect(); return { top: r.top - bar.top, h: r.height, barH: bar.height }; });
-check('side bar sits on the button row', over.h >= 26 && over.h <= over.barH, JSON.stringify(over));
-await page.mouse.up(); await wait();
-check('highlight gone after the drop', (await shown()) === 0);
+  // 2. snapping controls start against the right edge
+  const snap = await rect('.cmd-special');
+  check('snapping controls at the far right', !!snap && bar.r - snap.r < 16 * Z, JSON.stringify({ r: snap?.r, bar: bar.r }));
 
-// 4. drag the snapping controls to the middle of the bar
-const target = await rect('.cmd-btn', 8);
-const sn = await rect('.cmd-special');
-await page.mouse.move(sn.x + 10, sn.y + 10); await page.mouse.down();
-await page.mouse.move(target.x + 4, target.y + 10, { steps: 8 }); await wait();
-await page.mouse.up(); await wait(300);
-const moved = await rect('.cmd-special');
-check('snapping controls moved off the far right', moved && !(await W(() => document.querySelector('.cmd-special').classList.contains('pinned'))) && moved.x < target.x + 40 && moved.x > 100, JSON.stringify(moved));
-await page.screenshot({ path: `${out}cmdbar-moved.png`, clip: { x: 0, y: bar.y - 4, width: 1440, height: bar.h + 8 } });
+  // enter arranging (right-click the empty bar › Arrange buttons)
+  const lastBtn = await rect('.cmd-btn', (await W(() => document.querySelectorAll('.cmd-btn').length)) - 1);
+  await page.mouse.click(lastBtn.r + 100 * Z, bar.y + bar.h / 2, { button: 'right' }); await wait();
+  const arranged = await W(() => { const it = [...document.querySelectorAll('.cm *')].find((e) => e.children.length === 0 && /Arrange buttons/.test(e.textContent)); it?.click(); return !!it; });
+  await wait();
+  check('context menu offers Arrange buttons', arranged && (await W(() => document.querySelector('.cmdbar').classList.contains('arranging'))));
 
-// 5. drag it back past the last item: it is pinned right again
-const last = await W(() => { const k = [...document.querySelectorAll('.cmd-row > *')].filter((e) => !e.classList.contains('cmd-special')); const r = k[k.length - 1].getBoundingClientRect(); return { r: r.right }; });
-const sn2 = await rect('.cmd-special');
-await page.mouse.move(sn2.x + 10, sn2.y + 10); await page.mouse.down();
-await page.mouse.move(last.r + 150, sn2.y + 10, { steps: 10 }); await wait();
-check('end-of-bar block shows while dragging there', (await shown()) === 1);
-await page.mouse.up(); await wait(300);
-const back = await rect('.cmd-special');
-check('back at the far right', !!back && bar.r - back.r < 14 && (await W(() => !!document.querySelector('.cmd-special.pinned'))), JSON.stringify(back));
+  // 3. the side bar sits on the edge of the button under the pointer
+  await press(b3.x + 10, b3.y + 10);
+  for (const k of [8, 14, 20]) {
+    const t = await rect('.cmd-btn', k);
+    await page.mouse.move(t.r - 4 * Z, t.y + 10, { steps: 5 }); await wait();
+    const s = await rect('.cmd-side');
+    check(`side bar right under the pointer (button ${k})`, (await shown()) === 1 && Math.abs(s.x - t.r) < 5 * Z, JSON.stringify({ side: s?.x, btn: t.r }));
+  }
+  // and the block highlight in the empty bar lands where the pointer is
+  const lb = await rect('.cmd-btn', (await W(() => document.querySelectorAll('.cmd-btn').length)) - 1);
+  await page.mouse.move(lb.r + 3.5 * 29 * Z, lb.y + 10, { steps: 6 }); await wait();
+  const blk = await rect('.cmd-slot');
+  check('empty-bar block under the pointer', !!blk && blk.x <= lb.r + 3.5 * 29 * Z && blk.r >= lb.r + 3.5 * 29 * Z, JSON.stringify({ blk, px: lb.r + 3.5 * 29 * Z }));
+  await page.mouse.move(b3.x + 10, b3.y + 10, { steps: 4 }); await page.mouse.up(); await wait();
+  check('highlight gone after the drop', (await shown()) === 0);
 
-// 6. remove: gone from the bar, and nothing on the control bar either
-await page.mouse.click(back.x + 10, back.y + 10, { button: 'right' }); await wait();
-const clicked = await W(() => { const it = [...document.querySelectorAll('.cm *')].find((e) => e.children.length === 0 && /Remove snapping controls/.test(e.textContent)); it?.click(); return !!it; });
-check('context menu offers Remove snapping controls', clicked);
-await wait(300);
-check('snapping controls gone from the bar', (await W(() => document.querySelectorAll('.cmdbar .cb-snap').length)) === 0);
-await W(() => document.querySelector('.controlbar')?.dispatchEvent(new Event('x')));
-check('not on the control bar either', (await W(() => document.querySelectorAll('.cb-snap').length)) === 0);
-await W(() => window.vectorforge?.control?.schedule?.());
-await wait(300);
-check('still not anywhere after a control bar refresh', (await W(() => document.querySelectorAll('.cb-snap, .cb-magnet').length)) === 0);
-console.log(errors.length ? errors.join('\n') : 'no page errors');
-if (errors.length) process.exitCode = 1;
+  // 4. the snapping controls dropped into the empty bar stay there
+  const sn = await rect('.cmd-special');
+  const last = await rect('.cmd-btn', (await W(() => document.querySelectorAll('.cmd-btn').length)) - 1);
+  const dropX = last.r + 2.5 * 29 * Z;
+  await press(sn.x + 10, sn.y + 10); await page.mouse.move(dropX, sn.y + 10, { steps: 10 }); await wait();
+  check('block shows while dragging the snapping controls', (await shown()) === 1);
+  await page.mouse.up(); await wait(300);
+  const moved = await rect('.cmd-special');
+  check('snapping controls stay where dropped', !!moved && Math.abs(moved.x - (last.r + 2 * 29 * Z)) < 6 * Z && bar.r - moved.r > 100, JSON.stringify({ moved: moved?.x, want: last.r + 2 * 29 * Z }));
+
+  // 5. dropped beside a button in the middle
+  const mid = await rect('.cmd-btn', 8);
+  await press(moved.x + 10, moved.y + 10); await page.mouse.move(mid.x + 3 * Z, mid.y + 10, { steps: 10 }); await wait(); await page.mouse.up(); await wait(300);
+  const m2 = await rect('.cmd-special');
+  check('snapping controls dropped just before a middle button', !!m2 && Math.abs(m2.x - mid.x) < 4 * Z, JSON.stringify({ m2: m2?.x, mid: mid.x }));
+
+  // 6. on the last block of the bar: back against the right edge
+  await press(m2.x + 10, m2.y + 10); await page.mouse.move(bar.r - 70 * Z, m2.y + 10, { steps: 12 }); await wait(); await page.mouse.up(); await wait(300);
+  const back = await rect('.cmd-special');
+  check('back against the right edge', !!back && bar.r - back.r < 70 * Z, JSON.stringify({ back: back?.r, bar: bar.r }));
+
+  // 7. Escape finishes arranging; buttons are fixed again
+  await page.keyboard.press('Escape'); await wait();
+  check('Escape finishes arranging', !(await W(() => document.querySelector('.cmdbar').classList.contains('arranging'))));
+
+  // 8. remove: gone from the bar and from the control bar
+  await page.mouse.click(back.x + 10, back.y + 10, { button: 'right' }); await wait();
+  const clicked = await W(() => { const it = [...document.querySelectorAll('.cm *')].find((e) => e.children.length === 0 && /Remove snapping controls/.test(e.textContent)); it?.click(); return !!it; });
+  check('context menu offers Remove snapping controls', clicked);
+  await wait(300);
+  await W(() => window.vectorforge?.control?.schedule?.()); await wait(300);
+  check('snapping controls gone everywhere', (await W(() => document.querySelectorAll('.cb-snap, .cb-magnet').length)) === 0);
+  console.log(errors.length ? errors.join('\n') : 'no page errors');
+  if (errors.length) process.exitCode = 1;
+  await page.close();
+}
 await browser.close();

@@ -146,6 +146,8 @@ export interface Prefs {
   scaleStroke?: boolean; scaleCorners?: boolean;
   /** The snapping controls were added to a customized Commands bar. */
   cmdSnap?: boolean;
+  /** The commands bar got its spring (the space that keeps the snapping controls at the right edge). */
+  cmdSpring?: boolean;
   /** The two toggles were added to a customized Commands bar. */
   cmdScaleToggles?: boolean;
   /** Swatch bar: swatch size in px (pinned ones are twice as wide and tall). */
