@@ -4,9 +4,9 @@ import { rectCorner } from '../core/geometry/corners';
 import { markerD } from '../core/geometry/markers';
 import { invert, matrixToSVG, multiply, transformToMatrix, translate, type Mat, type Rect } from '../core/math/matrix';
 import type { Store } from '../core/model/store';
-import type { Paint, StrokePaint, Style } from '../core/model/types';
+import type { Paint, StrokePaint, Style, TextNode } from '../core/model/types';
 import { fxBlur, fxChangesGeometry, fxGeometry, fxShadow, type PaintFx } from '../core/paint/paintfx';
-import { nodeGeometry, radialInstances, selectionBounds, textHasEffects, textLayout } from '../core/geometry/compute';
+import { inkGeometry, nodeGeometry, radialInstances, selectionBounds, textHasEffects, textLayout } from '../core/geometry/compute';
 import { pathToSVG } from '../core/geometry/path';
 import { textBaseline } from '../core/renderer/renderer';
 import { imagePlacement, meshCanvas, paintColor, paintOpacity, processedImage } from '../core/renderer/paint';
@@ -127,6 +127,54 @@ class Writer {
     return a.join(' ');
   }
 
+  /** Whether rich text's own letter colors are written (off for the copies that paint a stroke or an extra fill). */
+  private runColors = true;
+
+  /** A text as live SVG text (straight, rich or along a path), with the given attributes and paint attributes. */
+  private textElement(n: TextNode, attrs: string, style: string): string {
+    const tp = n.onPath ? textPathLayout(this.store, n) : null;
+    if (tp && n.onPath) {
+      const font = `font-family="${esc(n.fontFamily)}" font-size="${n6(n.fontSize)}" font-weight="${n.fontWeight}"${n.fontStyle === 'italic' ? ' font-style="italic"' : ''}${n.letterSpacing ? ` letter-spacing="${n6(n.letterSpacing)}"` : ''}`;
+      const op = n.onPath;
+      if (op.effect === 'rainbow') {
+        // An SVG textPath on a copy of the path in the text's own coordinates (already turned around when flipped).
+        const pid = `${n.id}-path`;
+        if (!this.defs.some((d) => d.startsWith(`<path id="${esc(pid)}"`))) this.defs.push(`<path id="${esc(pid)}" d="M${tp.frame.pts.map((q) => `${n6(q.x)} ${n6(q.y)}`).join('L')}"/>`);
+        const fit = op.fit && tp.glyphs.length > 1;
+        const anchor = fit ? 'start' : n.align;
+        const off = fit || n.align === 'start' ? op.start : n.align === 'end' ? op.end : (op.start + op.end) / 2;
+        const len = fit ? ` textLength="${n6(((op.end - op.start) / 100) * tp.frame.L)}" lengthAdjust="spacing"` : '';
+        // Rich text: one tspan per stretch of letters sharing a style.
+        const runAttrs = (cs: CharStyle) => [cs.color && this.runColors ? `fill="${esc(cs.color)}"` : '', cs.bold !== undefined ? `font-weight="${pieceWeight(n, cs)}"` : '', cs.italic !== undefined ? `font-style="${cs.italic ? 'italic' : 'normal'}"` : '', cs.under ? 'text-decoration="underline"' : ''].filter(Boolean).join(' ');
+        let body = '';
+        for (let k = 0; k < tp.glyphs.length;) {
+          let j = k + 1;
+          while (j < tp.glyphs.length && sameStyle(tp.glyphs[j].cs, tp.glyphs[k].cs)) j++;
+          const a = runAttrs(tp.glyphs[k].cs), txt = esc(tp.glyphs.slice(k, j).map((g) => g.ch).join(''));
+          body += a ? `<tspan ${a}>${txt}</tspan>` : txt;
+          k = j;
+        }
+        return `<text ${attrs} xml:space="preserve" ${font}${anchor !== 'start' ? ` text-anchor="${anchor}"` : ''} ${style}><textPath href="#${esc(pid)}" xlink:href="#${esc(pid)}" startOffset="${n6(off)}%"${len}>${op.baseline ? `<tspan dy="${n6(-op.baseline)}">${body}</tspan>` : body}</textPath></text>`;
+      }
+      // Skew, 3D Ribbon, Stair Step and Gravity have no SVG equivalent: each letter is placed on its own.
+      const glyphs = tp.glyphs.filter((g) => g.ch.trim()).map((g) => { const a = [g.cs.color && this.runColors ? `fill="${esc(g.cs.color)}"` : '', g.cs.bold !== undefined ? `font-weight="${pieceWeight(n, g.cs)}"` : '', g.cs.italic !== undefined ? `font-style="${g.cs.italic ? 'italic' : 'normal'}"` : '', g.cs.under ? 'text-decoration="underline"' : ''].filter(Boolean).join(' '); return `<text transform="${matrixToSVG(g.m)}"${a ? ` ${a}` : ''}>${esc(g.ch)}</text>`; }).join('');
+      return `<g ${attrs} xml:space="preserve" ${font} ${style}>${glyphs}</g>`;
+    }
+    const layout = textLayout(n);
+    const ax = n.align === 'middle' ? layout.width / 2 : n.align === 'end' ? layout.width : 0;
+    // Rich text: each styled piece is a tspan of its own inside its line.
+    const lineBody = (l: string, i: number) => {
+      if (!hasRuns(n)) return esc(l);
+      return styledLines(n)[i].map((p) => {
+        const a = [p.cs.color && this.runColors ? `fill="${esc(p.cs.color)}"` : '', p.cs.bold !== undefined ? `font-weight="${pieceWeight(n, p.cs)}"` : '', p.cs.italic !== undefined ? `font-style="${p.cs.italic ? 'italic' : 'normal'}"` : '', p.cs.under ? 'text-decoration="underline"' : ''].filter(Boolean).join(' ');
+        return a ? `<tspan ${a}>${esc(p.text)}</tspan>` : esc(p.text);
+      }).join('');
+    };
+    const spans = layout.lines.map((l, i) => `<tspan sodipodi:role="line" x="${n6(ax)}" y="${n6(textBaseline(n, i))}">${lineBody(l, i)}</tspan>`).join('');
+    const font = `font-family="${esc(n.fontFamily)}" font-size="${n6(n.fontSize)}" font-weight="${n.fontWeight}"${n.fontStyle === 'italic' ? ' font-style="italic"' : ''}${n.align !== 'start' ? ` text-anchor="${n.align}"` : ''}${n.letterSpacing ? ` letter-spacing="${n6(n.letterSpacing)}"` : ''}`;
+    return `<text ${attrs} xml:space="preserve" ${font} ${style}>${spans}</text>`;
+  }
+
   /**
    * An object with extra strokes (Figma's): SVG gives an element one stroke, so it goes out as a group: the object with
    * its main stroke, then a stroke-only copy for each extra stroke, in order.
@@ -140,28 +188,35 @@ class Writer {
     if (!n || (!exF.length && !exS.length && !anyFx)) return this.nodeInner(id, m);
     const st = n.style, idAttr = `id="${esc(n.id)}"`;
     // The node's own style is swapped while each copy is written (synchronously, and always put back).
-    const as = (style: Style) => { n.style = style; try { return this.nodeInner(id, m).replace(idAttr, ''); } finally { n.style = st; } };
+    const as = (style: Style, runColors = false) => { const was = this.runColors; n.style = style; this.runColors = runColors; try { return this.nodeInner(id, m).replace(idAttr, ''); } finally { n.style = st; this.runColors = was; } };
+    // Rich text letters with their own color show in place of the main fill, even a None one.
+    const colored = n.type === 'text' && !!n.runs?.some((r) => r.color);
     // An extra stroke's own settings (width, display, caps, corners) over the object's.
     const own = (x?: StrokePaint): Partial<Style> => (x ? { strokeWidth: x.width ?? st.strokeWidth, strokeAlign: x.align ?? st.strokeAlign, lineCap: x.cap ?? st.lineCap, lineJoin: x.join ?? st.lineJoin, miterLimit: x.miter ?? st.miterLimit } : {});
     const strokeOnly = (p: Paint, markers: boolean, x?: StrokePaint) => as({ ...st, ...own(x), fill: { type: 'none' }, fills: undefined, stroke: p, strokes: undefined, opacity: 1, paintOrder: undefined, ...(markers ? {} : { markerStart: undefined, markerMid: undefined, markerEnd: undefined }) });
     // A paint with its own effects (Appearance): its own path on the effect's outline, with its own blur.
-    const geo = nodeGeometry(this.store, id) ?? [];
+    const geo = inkGeometry(this.store, id) ?? [];
     const tm = matrixToSVG(m ?? transformToMatrix(n.transform)), tAttr = tm ? ` transform="${tm}"` : '';
-    const withFx = (style: Style, fx: PaintFx[] | undefined, plain: () => string) => {
-      if (!fx?.some((f) => f.on)) return plain();
+    const withFx = (style: Style, fx: PaintFx[] | undefined, runColors = false) => {
+      if (!fx?.some((f) => f.on)) return as(style, runColors);
       this.cur = localBounds(this.store, id);
       const d = fxChangesGeometry(fx) ? fxGeometry(geo, fx, st.fillRule === 'evenodd' || n.type === 'boolean') : geo;
       const bl = fxBlur(fx);
       let filt = '';
       const sh = fxShadow(fx);
-      if (bl > 0 || sh) {
+      const own = st.blur > 0 || (st.blurY ?? 0) > 0;
+      if (bl > 0 || sh || own) {
         // Blur, then the drop shadow / outer glow (VectorCraft's) under the paint.
         const fid = `vfb${++this.gid}`;
         const blurPart = bl > 0 ? `<feGaussianBlur in="SourceGraphic" stdDeviation="${n6(bl)}" result="b"/>` : '';
         const shPart = sh ? `<feDropShadow in="${bl > 0 ? 'b' : 'SourceGraphic'}" dx="${n6(sh.dx)}" dy="${n6(sh.dy)}" stdDeviation="${n6(sh.blur / 2)}" flood-color="${sh.color}" flood-opacity="${n6(sh.alpha)}"/>` : '';
-        this.defs.push(`<filter id="${fid}" x="-50%" y="-50%" width="200%" height="200%">${blurPart}${shPart}</filter>`);
+        // The object's own blur on top.
+        const ownPart = own ? `<feGaussianBlur stdDeviation="${n6(st.blur)} ${n6(st.blurY ?? st.blur)}"/>` : '';
+        this.defs.push(`<filter id="${fid}" x="-50%" y="-50%" width="200%" height="200%">${blurPart}${shPart}${ownPart}</filter>`);
         filt = ` filter="url(#${fid})"`;
       }
+      // Text keeps its letters live unless an effect changes their shape.
+      if (n.type === 'text' && !fxChangesGeometry(fx) && !textHasEffects(n)) return as({ ...style, opacity: 1, blur: 0, blurY: undefined }, runColors).replace(/^<(\w+)/, `<$1${filt}`);
       return `<path${tAttr} d="${pathToSVG(d)}" ${this.style({ ...style, opacity: 1, blur: 0, blurY: undefined }, true)}${filt}/>`;
     };
     let parts: string[];
@@ -169,20 +224,20 @@ class Writer {
       // Every fill as its own path, then every stroke (each with its effects).
       const fillSt = (p: Paint): Style => ({ ...st, fill: p, fills: undefined, stroke: { type: 'none' }, strokes: undefined, markerStart: undefined, markerMid: undefined, markerEnd: undefined, fillFx: undefined, strokeFx: undefined });
       const strokeSt = (p: Paint, markers: boolean, x?: StrokePaint): Style => ({ ...st, ...own(x), fill: { type: 'none' }, fills: undefined, stroke: p, strokes: undefined, paintOrder: undefined, fillFx: undefined, strokeFx: undefined, ...(markers ? {} : { markerStart: undefined, markerMid: undefined, markerEnd: undefined }) });
-      const fills = [{ paint: st.fill, fx: st.fillFx }, ...exF].filter((x) => x.paint.type !== 'none').map((x) => withFx(fillSt(x.paint), x.fx, () => as(fillSt(x.paint))));
+      const fills = [{ paint: st.fill, fx: st.fillFx }, ...exF].map((x, i) => ({ ...x, main: i === 0 })).filter((x) => x.paint.type !== 'none' || (x.main && colored)).map((x) => withFx(fillSt(x.paint), x.fx, x.main));
       const list = [...(st.strokeWidth > 0 ? [{ paint: st.stroke, fx: st.strokeFx, main: true, x: undefined as StrokePaint | undefined, under: st.paintOrder === 'stroke' }] : []), ...exS.map((x) => ({ paint: x.paint, fx: x.fx, main: false, x, under: x.under ?? st.paintOrder === 'stroke' }))].filter((x) => x.paint.type !== 'none');
-      const draw = (x: (typeof list)[number]) => withFx(strokeSt(x.paint, x.main, x.x), x.fx, () => as(strokeSt(x.paint, x.main, x.x)));
+      const draw = (x: (typeof list)[number]) => withFx(strokeSt(x.paint, x.main, x.x), x.fx);
       parts = [...list.filter((x) => x.under).map(draw), ...fills, ...list.filter((x) => !x.under).map(draw)];
     } else if (!exF.length) {
       // Extra strokes only: the object with its main stroke, then a stroke-only copy per extra stroke.
-      const base = as({ ...st, strokes: undefined, opacity: 1 });
+      const base = as({ ...st, strokes: undefined, opacity: 1 }, true);
       // Strokes set under the fill go below the object, the others above it.
       const under = exS.filter((x) => x.under ?? st.paintOrder === 'stroke'), over = exS.filter((x) => !(x.under ?? st.paintOrder === 'stroke'));
       parts = [...under.map((x) => strokeOnly(x.paint, false, x)), base, ...over.map((x) => strokeOnly(x.paint, false, x))];
     } else {
       // Extra fills: every fill as a fill-only copy, then every stroke as a stroke-only copy.
-      const fillOnly = (p: Paint) => as({ ...st, fill: p, fills: undefined, stroke: { type: 'none' }, strokes: undefined, opacity: 1, markerStart: undefined, markerMid: undefined, markerEnd: undefined });
-      const fills = [fillOnly(st.fill), ...exF.map((x) => fillOnly(x.paint))];
+      const fillOnly = (p: Paint, main = false) => as({ ...st, fill: p, fills: undefined, stroke: { type: 'none' }, strokes: undefined, opacity: 1, markerStart: undefined, markerMid: undefined, markerEnd: undefined }, main);
+      const fills = [fillOnly(st.fill, true), ...exF.map((x) => fillOnly(x.paint))];
       const strokes = [...(st.stroke.type !== 'none' && st.strokeWidth > 0 ? [strokeOnly(st.stroke, true)] : []), ...exS.map((x) => strokeOnly(x.paint, false))];
       parts = st.paintOrder === 'stroke' ? [...strokes, ...fills] : [...fills, ...strokes];
     }
@@ -198,6 +253,22 @@ class Writer {
     const common = `id="${esc(n.id)}"${this.opts.inkscape !== false ? ` inkscape:label="${esc(n.name)}"` : ''}${n.visible ? '' : ' display="none"'}${n.locked && this.opts.inkscape !== false ? ' sodipodi:insensitive="true"' : ''}`;
     // Inside / outside strokes: the fill, then the stroke twice as wide, clipped to the shape (inside) or masked off it.
     const al = n.style.strokeAlign;
+    // Text: the same, with live text. Its letters clip (or mask) the doubled stroke.
+    if (n.type === 'text' && !textHasEffects(n) && al && al !== 'center' && n.style.stroke.type !== 'none' && n.style.strokeWidth > 0 && !n.style.widthProfile?.length) {
+      const cid = `vfsa${++this.gid}`;
+      // A <clipPath> can't hold groups (letters placed one by one on a path): those clip by their traced outline.
+      const letters = n.onPath && n.onPath.effect !== 'rainbow' ? `<path d="${pathToSVG(inkGeometry(this.store, id) ?? [])}" fill="#000"/>` : this.textElement(n, '', 'fill="#000"');
+      this.defs.push(al === 'inside' ? `<clipPath id="${cid}" clipPathUnits="userSpaceOnUse">${letters}</clipPath>`
+        : `<mask id="${cid}" maskUnits="userSpaceOnUse" x="-100000" y="-100000" width="200000" height="200000"><rect x="-100000" y="-100000" width="200000" height="200000" fill="#fff"/>${letters}</mask>`);
+      const none = { markerStart: undefined, markerMid: undefined, markerEnd: undefined, opacity: 1 };
+      const parts = [this.textElement(n, '', this.style({ ...n.style, ...none, stroke: { type: 'none' } }, true))];
+      const was = this.runColors;
+      this.runColors = false;
+      const line = this.textElement(n, `${al === 'inside' ? 'clip-path' : 'mask'}="url(#${cid})"`, this.style({ ...n.style, ...none, fill: { type: 'none' }, strokeWidth: n.style.strokeWidth * 2, blur: 0, blurY: undefined, paintOrder: undefined }, true));
+      this.runColors = was;
+      if (n.style.paintOrder === 'stroke') parts.unshift(line); else parts.push(line);
+      return `<g ${common}${t}${n.style.opacity < 1 ? ` opacity="${n6(n.style.opacity)}"` : ''} data-vf-stroke="${al}">${parts.join('')}</g>`;
+    }
     if (al && al !== 'center' && n.style.stroke.type !== 'none' && ['rect', 'ellipse', 'star', 'path', 'offset', 'boolean'].includes(n.type)) {
       const g = nodeGeometry(this.store, id) ?? [];
       if (g.length && g.every((sp) => sp.closed)) {
@@ -211,13 +282,14 @@ class Writer {
     }
     // Variable width (Width tool): the fill, then the stroke's outline filled with the stroke's paint (SVG has no
     // variable-width strokes); the profile rides along for VectorForge.
-    if (n.style.widthProfile?.length && n.style.stroke.type !== 'none' && n.style.strokeWidth > 0 && ['rect', 'ellipse', 'star', 'path', 'offset', 'boolean'].includes(n.type)) {
-      const g = nodeGeometry(this.store, id) ?? [];
+    if (n.style.widthProfile?.length && n.style.stroke.type !== 'none' && n.style.strokeWidth > 0 && ['rect', 'ellipse', 'star', 'path', 'offset', 'boolean', 'text'].includes(n.type)) {
+      const g = inkGeometry(this.store, id) ?? [];
       const out = widthOutline(g, n.style.strokeWidth, n.style.widthProfile, 0.1);
       const od = out.map((r) => `M${r.map((q) => `${n6(q.x)} ${n6(q.y)}`).join('L')}Z`).join('');
       const fillOnly = this.style({ ...n.style, stroke: { type: 'none' }, opacity: 1 }, true);
       const band = this.style({ ...n.style, fill: n.style.stroke, stroke: { type: 'none' }, opacity: 1, blur: 0 }, true, true);
-      const parts = [`<path d="${pathToSVG(g)}" ${fillOnly}/>`, `<path d="${od}" ${band}/>`];
+      const face = n.type === 'text' && !textHasEffects(n) ? this.textElement(n, '', fillOnly) : `<path d="${pathToSVG(g)}" ${fillOnly}/>`;
+      const parts = [face, `<path d="${od}" ${band}/>`];
       if (n.style.paintOrder === 'stroke') parts.reverse();
       return `<g ${common}${t}${n.style.opacity < 1 ? ` opacity="${n6(n.style.opacity)}"` : ''} data-vf-width="${esc(JSON.stringify(n.style.widthProfile))}">${parts.join('')}</g>`;
     }
@@ -273,47 +345,13 @@ class Writer {
       case 'text': {
         // Warped text (live effects) leaves as its outlines; the words stay in the title for searching.
         if (textHasEffects(n)) return `<path ${common}${t} aria-label="${esc(n.text)}" d="${pathToSVG(nodeGeometry(this.store, id) ?? [])}" ${this.style(n.style, true)}/>`;
-        const tp = n.onPath ? textPathLayout(this.store, n) : null;
-        if (tp && n.onPath) {
-          const font = `font-family="${esc(n.fontFamily)}" font-size="${n6(n.fontSize)}" font-weight="${n.fontWeight}"${n.fontStyle === 'italic' ? ' font-style="italic"' : ''}${n.letterSpacing ? ` letter-spacing="${n6(n.letterSpacing)}"` : ''}`;
-          const op = n.onPath;
-          if (op.effect === 'rainbow') {
-            // An SVG textPath on a copy of the path in the text's own coordinates (already turned around when flipped).
-            const pid = `${n.id}-path`;
-            this.defs.push(`<path id="${esc(pid)}" d="M${tp.frame.pts.map((q) => `${n6(q.x)} ${n6(q.y)}`).join('L')}"/>`);
-            const fit = op.fit && tp.glyphs.length > 1;
-            const anchor = fit ? 'start' : n.align;
-            const off = fit || n.align === 'start' ? op.start : n.align === 'end' ? op.end : (op.start + op.end) / 2;
-            const len = fit ? ` textLength="${n6(((op.end - op.start) / 100) * tp.frame.L)}" lengthAdjust="spacing"` : '';
-            // Rich text: one tspan per stretch of letters sharing a style.
-            const runAttrs = (cs: CharStyle) => [cs.color ? `fill="${esc(cs.color)}"` : '', cs.bold !== undefined ? `font-weight="${pieceWeight(n, cs)}"` : '', cs.italic !== undefined ? `font-style="${cs.italic ? 'italic' : 'normal'}"` : '', cs.under ? 'text-decoration="underline"' : ''].filter(Boolean).join(' ');
-            let body = '';
-            for (let k = 0; k < tp.glyphs.length;) {
-              let j = k + 1;
-              while (j < tp.glyphs.length && sameStyle(tp.glyphs[j].cs, tp.glyphs[k].cs)) j++;
-              const a = runAttrs(tp.glyphs[k].cs), txt = esc(tp.glyphs.slice(k, j).map((g) => g.ch).join(''));
-              body += a ? `<tspan ${a}>${txt}</tspan>` : txt;
-              k = j;
-            }
-            return `<text ${common}${t} xml:space="preserve" ${font}${anchor !== 'start' ? ` text-anchor="${anchor}"` : ''} ${this.style(n.style, true)}><textPath href="#${esc(pid)}" xlink:href="#${esc(pid)}" startOffset="${n6(off)}%"${len}>${op.baseline ? `<tspan dy="${n6(-op.baseline)}">${body}</tspan>` : body}</textPath></text>`;
-          }
-          // Skew, 3D Ribbon, Stair Step and Gravity have no SVG equivalent: each letter is placed on its own.
-          const glyphs = tp.glyphs.filter((g) => g.ch.trim()).map((g) => { const a = [g.cs.color ? `fill="${esc(g.cs.color)}"` : '', g.cs.bold !== undefined ? `font-weight="${pieceWeight(n, g.cs)}"` : '', g.cs.italic !== undefined ? `font-style="${g.cs.italic ? 'italic' : 'normal'}"` : '', g.cs.under ? 'text-decoration="underline"' : ''].filter(Boolean).join(' '); return `<text transform="${matrixToSVG(g.m)}"${a ? ` ${a}` : ''}>${esc(g.ch)}</text>`; }).join('');
-          return `<g ${common}${t} xml:space="preserve" ${font} ${this.style(n.style, true)}>${glyphs}</g>`;
+        const st = n.style;
+        // SVG puts no markers on text: they go on an unpainted copy of the letters' outline.
+        if (st.stroke.type !== 'none' && (st.markerStart || st.markerMid || st.markerEnd)) {
+          const marks = this.style({ ...st, fill: { type: 'none' }, dash: [], opacity: 1, blur: 0, blurY: undefined, blendMode: 'normal', paintOrder: undefined }, true).replace(/ stroke="[^"]*"/, ' stroke="none"');
+          return `<g ${common}${t}${st.opacity < 1 ? ` opacity="${n6(st.opacity)}"` : ''}>${this.textElement(n, '', this.style({ ...st, opacity: 1, markerStart: undefined, markerMid: undefined, markerEnd: undefined }, true))}<path d="${pathToSVG(inkGeometry(this.store, id) ?? [])}" ${marks}/></g>`;
         }
-        const layout = textLayout(n);
-        const ax = n.align === 'middle' ? layout.width / 2 : n.align === 'end' ? layout.width : 0;
-        // Rich text: each styled piece is a tspan of its own inside its line.
-        const lineBody = (l: string, i: number) => {
-          if (!hasRuns(n)) return esc(l);
-          return styledLines(n)[i].map((p) => {
-            const a = [p.cs.color ? `fill="${esc(p.cs.color)}"` : '', p.cs.bold !== undefined ? `font-weight="${pieceWeight(n, p.cs)}"` : '', p.cs.italic !== undefined ? `font-style="${p.cs.italic ? 'italic' : 'normal'}"` : '', p.cs.under ? 'text-decoration="underline"' : ''].filter(Boolean).join(' ');
-            return a ? `<tspan ${a}>${esc(p.text)}</tspan>` : esc(p.text);
-          }).join('');
-        };
-        const spans = layout.lines.map((l, i) => `<tspan sodipodi:role="line" x="${n6(ax)}" y="${n6(textBaseline(n, i))}">${lineBody(l, i)}</tspan>`).join('');
-        const font = `font-family="${esc(n.fontFamily)}" font-size="${n6(n.fontSize)}" font-weight="${n.fontWeight}"${n.fontStyle === 'italic' ? ' font-style="italic"' : ''}${n.align !== 'start' ? ` text-anchor="${n.align}"` : ''}${n.letterSpacing ? ` letter-spacing="${n6(n.letterSpacing)}"` : ''}`;
-        return `<text ${common}${t} xml:space="preserve" ${font} ${this.style(n.style, true)}>${spans}</text>`;
+        return this.textElement(n, `${common}${t}`, this.style(st, true));
       }
     }
   }

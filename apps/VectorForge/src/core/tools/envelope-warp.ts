@@ -74,7 +74,7 @@ export class EnvelopeWarpTool implements Tool {
     const walk = (id: string) => {
       const n = s.get(id); if (!n || s.isLocked(id)) return;
       if (n.type === 'group' || n.type === 'layer') { n.children.forEach(walk); return; }
-      if (!WARPABLE.has(n.type) || (n.type === 'text' && n.onPath)) { skipped++; return; }
+      if (!WARPABLE.has(n.type)) { skipped++; return; }
       leaves.push(id);
     };
     this.ids.forEach(walk);
@@ -96,7 +96,7 @@ export class EnvelopeWarpTool implements Tool {
         this.grid = flatGrid(box);
       }
     }
-    if (skipped && this.ids.length) this.ed.status(`${skipped} image, clone or text-on-path object${skipped > 1 ? 's' : ''} can't be warped`);
+    if (skipped && this.ids.length) this.ed.status(`${skipped} image or clone object${skipped > 1 ? 's' : ''} can't be warped`);
     this.ed.hooks.toolOptionsChanged?.();
     this.ed.requestRender();
   }

@@ -4,10 +4,9 @@
 // its middle color, a picture or pattern is left out. Layers, live effects and transparency don't carry over; Save
 // as VectorForge or SVG keeps everything.
 import type { Store } from '../core/model/store';
-import type { Paint, PathData, TextNode, VNode } from '../core/model/types';
+import type { Paint, PathData, VNode } from '../core/model/types';
 import { hasFill, hasStroke, isContainer } from '../core/model/types';
-import { nodeGeometry } from '../core/geometry/compute';
-import { textOutlines } from '../core/geometry/textoutline';
+import { inkGeometry } from '../core/geometry/compute';
 import { flattenPath, transformPath } from '../core/geometry/path';
 import { widthOutline } from '../core/geometry/width';
 
@@ -42,11 +41,11 @@ export function flattenScene(s: Store): FlatItem[] {
     if (n.type === 'layer' || n.type === 'group' || (n.type === 'radial' && n.params.mode === 'clone')) { if (isContainer(n)) n.children.forEach((c) => walk(c, o)); return; }
     if (n.type === 'image') return;
     const m = s.worldMatrix(id), k = Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])) || 1;
-    let local: PathData | null = n.type === 'text' ? textOutlines(n as TextNode) : nodeGeometry(s, id);
+    let local: PathData | null = inkGeometry(s, id);
     if (!local?.length) return;
     const st = n.style;
     const fill = hasFill(st) ? solidOf(st.fill) ?? solidOf(st.fills?.find((f) => !f.hidden)?.paint ?? { type: 'none' }) : null;
-    let stroke = hasStroke(st) && st.strokeWidth > 0 && n.type !== 'text' ? solidOf(st.stroke) : null;
+    let stroke = hasStroke(st) && st.strokeWidth > 0 ? solidOf(st.stroke) : null;
     const evenOdd = n.type === 'boolean' || n.type === 'text' || st.fillRule === 'evenodd';
     if (fill) out.push({ name: n.name, d: transformPath(local, m), fill, stroke: null, width: 0, evenOdd, opacity: o });
     if (stroke && st.widthProfile?.length) {

@@ -3,12 +3,12 @@
 import type { Editor } from '../editor';
 import { apply, applyVec, invert, type Vec } from '../math/matrix';
 import type { PathData, Style, VNode, WidthPoint } from '../model/types';
-import { effectInput, nodeGeometry } from '../geometry/compute';
+import { effectInput, inkGeometry } from '../geometry/compute';
 import { psPoints, withPoints, type PathEffect } from '../geometry/effects';
 import { nearestT, pointAtT, widthAt } from '../geometry/width';
 import { COLORS } from './draw';
 
-export const WIDTH_SHAPES = new Set(['path', 'rect', 'ellipse', 'star', 'offset', 'boolean']);
+export const WIDTH_SHAPES = new Set(['path', 'rect', 'ellipse', 'star', 'offset', 'boolean', 'text']);
 
 export const widthOk = (ed: Editor, id: string) => { const n = ed.store.get(id); return !!n && WIDTH_SHAPES.has(n.type); };
 /** The object's Power Stroke, when it has one that's on: its width points are the ones edited. */
@@ -37,11 +37,12 @@ export const widthGeom = (ed: Editor, id: string): PathData => {
   if (!n) return [];
   // Booleans and offsets of other objects depend on more than their own fields: never kept.
   // Paths can be edited in place: their nodes' numbers are part of the signature too (cheap next to measuring).
-  const sig = n.type === 'boolean' || (n.type === 'offset' && n.source) ? null : [...SHAPE_KEYS.map((k) => n[k]), pathHash(n.d as PathData | undefined)];
+  // Text is traced (and that is cached by its letters), so it is asked for each time too.
+  const sig = n.type === 'boolean' || n.type === 'text' || (n.type === 'offset' && n.source) ? null : [...SHAPE_KEYS.map((k) => n[k]), pathHash(n.d as PathData | undefined)];
   const hit = geomKeep.get(id);
   if (sig && hit && hit.sig.length === sig.length && hit.sig.every((v, i) => v === sig[i])) return hit.d;
   const e = widthFx(ed, id);
-  const d = (e ? effectInput(ed.store, id, e.id) : nodeGeometry(ed.store, id)) ?? [];
+  const d = (e ? effectInput(ed.store, id, e.id) : inkGeometry(ed.store, id)) ?? [];
   if (sig) { if (geomKeep.size > 64) geomKeep.clear(); geomKeep.set(id, { sig, d }); }
   return d;
 };

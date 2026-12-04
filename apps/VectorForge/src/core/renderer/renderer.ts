@@ -1,17 +1,16 @@
 import { invert, multiply, transformRect, transformToMatrix, type Mat } from '../math/matrix';
 import type { Store } from '../model/store';
-import type { BlendMode, TextNode, VNode, WidthPoint } from '../model/types';
+import type { BlendMode, Paint, TextNode, VNode, WidthPoint } from '../model/types';
 import { hasFill, hasStroke, widestStroke } from '../model/types';
 import { markerD, markerSpots } from '../geometry/markers';
-import { cloneDepth, fontString, geomKey, textBaseline, textHasEffects, leafWorldBounds, localBounds, nodeGeometry, pieceWidth, radialInstances, textLayout, worldBounds } from '../geometry/compute';
-import { hasRuns, pieceFont, styledLines } from '../geometry/richtext';
-import { textPathLayout } from '../geometry/textpath';
+import { cloneDepth, geomKey, inkGeometry, textBaseline, textHasEffects, leafWorldBounds, localBounds, nodeGeometry, radialInstances, worldBounds } from '../geometry/compute';
+import { textGlyphs, type GlyphRun, type TextGlyphs } from '../geometry/textglyphs';
 import { drawHalftone, hardMask } from '../paint/halftone';
 import { isGradX } from '../paint/gradx';
 import { widthOutline } from '../geometry/width';
 import { toPath2D, tracePath } from '../geometry/path';
-import { fillLayers, fillPaints, onPaintReady, paintOpacity, paintStyle, strokeLayers, strokePaints, type PaintEnv } from './paint';
-import { fxBlur, fxChangesGeometry, fxGeometry, fxShadow, type PaintFx } from '../paint/paintfx';
+import { fillLayers, onPaintReady, paintOpacity, paintStyle, strokeLayers, type PaintEnv } from './paint';
+import { fxBlur, fxChangesGeometry, fxGeometry, fxReach, fxShadow, type PaintFx } from '../paint/paintfx';
 
 type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
@@ -35,6 +34,27 @@ export interface DrawOptions {
    * radial copies and other re-placed drawings drop it.
    */
   cull?: { x: number; y: number; w: number; h: number };
+}
+
+/** Run `op` for each of a text's runs, the context set up for its letters (`m`: the text's own matrix). */
+function eachRun(ctx: Ctx, m: Mat, T: TextGlyphs, op: (r: GlyphRun) => void) {
+  ctx.textBaseline = 'alphabetic';
+  ctx.textAlign = T.align;
+  if ('letterSpacing' in ctx) (ctx as unknown as { letterSpacing: string }).letterSpacing = `${T.letterSpacing}px`;
+  for (const r of T.runs) {
+    ctx.setTransform(...(r.m ? multiply(m, r.m) : m));
+    ctx.font = r.font;
+    op(r);
+  }
+  ctx.setTransform(...m);
+}
+
+/** How far past its own outline a text, or any object's fill and stroke effects, can paint (local units). */
+function paintExtra(n: VNode, bounds: { w: number; h: number } | null): number {
+  const st = n.style, size = bounds ? Math.max(bounds.w, bounds.h) : 0;
+  const lists = [st.fillFx, st.strokeFx, ...(st.fills ?? []).map((f) => f.fx), ...(st.strokes ?? []).map((f) => f.fx)];
+  // Letters overhang their box (italics, tall accents).
+  return Math.max(0, ...lists.map((l) => fxReach(l, size))) + (n.type === 'text' ? n.fontSize * 0.5 : 0);
 }
 
 /** Whether a context draws on the CPU (made with willReadFrequently), so layers made for it can match. */
@@ -137,7 +157,7 @@ export class Renderer {
       if (b) {
         // What paints outside the outline: the stroke (miters, markers) and blur, in world units.
         const pm = this.store.worldMatrix(id), k = Math.sqrt(Math.abs(pm[0] * pm[3] - pm[1] * pm[2])) || 1;
-        const pad = k * ((hasStroke(st) ? widestStroke(st) * Math.max(st.miterLimit || 4, 2 + (st.markerScale ?? 0) * 4) : 0) + 3 * Math.max(st.blur || 0, st.blurY ?? 0)) + 1;
+        const pad = k * ((hasStroke(st) ? widestStroke(st) * Math.max(st.miterLimit || 4, 2 + (st.markerScale ?? 0) * 4) : 0) + 3 * Math.max(st.blur || 0, st.blurY ?? 0) + paintExtra(n, localBounds(this.store, id))) + 1;
         const c = opts.cull;
         if (b.x - pad > c.x + c.w || b.x + b.w + pad < c.x || b.y - pad > c.y + c.h || b.y + b.h + pad < c.y) return;
       }
@@ -184,7 +204,7 @@ export class Renderer {
     if (!wb) return;
     const k = Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])) || 1;
     const R = Math.max(0.5, ht.radius) * k;
-    const pad = R * 2 + (hasStroke(st) ? widestStroke(st) * k * 2 : 0) + 3 * Math.max(st.blur || 0, st.blurY ?? 0) * k + 2;
+    const pad = R * 2 + (hasStroke(st) ? widestStroke(st) * k * 2 : 0) + (3 * Math.max(st.blur || 0, st.blurY ?? 0) + paintExtra(n, localBounds(this.store, n.id))) * k + 2;
     const dev = transformRect(base, wb);
     const cw = ctx.canvas.width, ch = ctx.canvas.height;
     // Only what can be on screen (plus the dots' margin): a huge object zoomed in is not drawn whole.
@@ -267,7 +287,7 @@ export class Renderer {
         return;
       }
       case 'text':
-        if (inc) { if (textHasEffects(n)) this.drawShape(ctx, n, m, opts); else this.drawText(ctx, n, m, opts); }
+        if (inc) this.drawShape(ctx, n, m, opts);
         return;
     }
   }
@@ -279,7 +299,8 @@ export class Renderer {
     const mm = multiply(m, transformToMatrix(n.transform));
     const dm = new DOMMatrix([mm[0], mm[1], mm[2], mm[3], mm[4], mm[5]]);
     if (n.type === 'group' || n.type === 'layer') { for (const c of n.children) this.regionPath(c, mm, out); return out; }
-    const p = this.path2D(id);
+    const letters = n.type === 'text' ? inkGeometry(this.store, id) : null;
+    const p = letters?.length ? toPath2D(letters) : this.path2D(id);
     if (p) out.addPath(p, dm);
     else { const b = localBounds(this.store, id); if (b) { const r = new Path2D(); r.rect(b.x, b.y, b.w, b.h); out.addPath(r, dm); } }
     return out;
@@ -315,85 +336,108 @@ export class Renderer {
     ctx.restore();
   }
 
+  /**
+   * Every object's fills and strokes, text included: paths, shapes and text share this one pass, so each paint's
+   * settings (width, display, order, caps, corners, dashes, effects) mean the same on all of them. Text is drawn with
+   * its real glyphs; only what needs an outline (an effect that bends it, a width profile, markers) traces it.
+   */
   private drawShape(ctx: Ctx, n: VNode, m: Mat, opts: DrawOptions) {
-    const p = this.path2D(n.id);
-    if (!p) return;
+    const text = n.type === 'text' && !textHasEffects(n) ? textGlyphs(this.store, n) : null;
+    const p = text ? null : this.path2D(n.id);
+    if (!text && !p) return;
     ctx.setTransform(...m);
     const st = n.style;
     if (opts.outlineMode) {
-      ctx.strokeStyle = '#c9d1e0';
-      ctx.lineWidth = 1 / Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2]) || 1);
-      ctx.stroke(p);
+      if (text) {
+        ctx.fillStyle = '#c9d1e0';
+        eachRun(ctx, m, text, (r) => { if (r.text) ctx.fillText(r.text, r.x, r.y); if (r.under) ctx.fillRect(r.under.x, r.under.y, r.under.w, r.under.h); });
+      } else {
+        ctx.strokeStyle = '#c9d1e0';
+        ctx.lineWidth = 1 / Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2]) || 1);
+        ctx.stroke(p!);
+      }
       return;
     }
-    const placed = (q: import('../model/types').Paint) => q.type === 'pattern' || q.type === 'image' || q.type === 'mesh' || isGradX(q);
+    const placed = (q: Paint) => q.type === 'pattern' || q.type === 'image' || q.type === 'mesh' || isGradX(q);
     const strokesL = strokeLayers(st), fillsL = fillLayers(st);
-    const env = fillsL.some((q) => placed(q.paint)) || strokesL.some((q) => placed(q.paint)) ? this.env(n) : {};
-    const a0 = ctx.globalAlpha;
+    const env = text || fillsL.some((q) => placed(q.paint)) || strokesL.some((q) => placed(q.paint)) ? this.env(n) : {};
+    const a0 = ctx.globalAlpha, f0 = ctx.filter || 'none';
     const rule = n.type === 'boolean' ? 'evenodd' : st.fillRule;
     // A paint's own effects (Appearance): its own outline, and its own blur (in device pixels).
     const kDev = Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])) || 1;
-    const pathOf = (fx?: PaintFx[]) => (fxChangesGeometry(fx) ? this.fxPath(n.id, fx!, rule === 'evenodd') ?? p : p);
-    // Its blur, and its drop shadow or outer glow (Appearance, from VectorCraft): a canvas shadow, its offset turned
-    // and scaled with the object.
+    // null: the paint goes on the text's own glyphs.
+    const pathOf = (fx?: PaintFx[]): Path2D | null => (fxChangesGeometry(fx) ? this.fxPath(n.id, fx!, rule === 'evenodd') ?? p : p);
+    // Its blur (on top of the object's own), and its drop shadow or outer glow (Appearance, from VectorCraft): a
+    // canvas shadow, its offset turned and scaled with the object. Returns how far past the paint they reach
+    // (device pixels), or 0 when there are none.
     const blurOn = (fx?: PaintFx[]) => {
       const b = fxBlur(fx), sh = fxShadow(fx);
-      if (b > 0) ctx.filter = `blur(${b * kDev}px)`;
+      let reach = b * kDev * 3;
+      if (b > 0) ctx.filter = f0 === 'none' ? `blur(${b * kDev}px)` : `${f0} blur(${b * kDev}px)`;
       if (sh) {
         const c = sh.color.replace('#', ''), full = c.length === 3 ? c.split('').map((x) => x + x).join('') : c.slice(0, 6), v = parseInt(full, 16) || 0;
         ctx.shadowColor = `rgba(${(v >> 16) & 255},${(v >> 8) & 255},${v & 255},${sh.alpha})`;
         ctx.shadowBlur = sh.blur * kDev;
         ctx.shadowOffsetX = m[0] * sh.dx + m[2] * sh.dy; ctx.shadowOffsetY = m[1] * sh.dx + m[3] * sh.dy;
+        reach += sh.blur * kDev * 2 + Math.abs(ctx.shadowOffsetX) + Math.abs(ctx.shadowOffsetY);
       }
-      return b > 0 || !!sh;
+      return reach;
     };
-    const pixOff = () => { ctx.filter = 'none'; ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.shadowOffsetX = 0; ctx.shadowOffsetY = 0; };
+    const pixOff = () => { ctx.filter = f0; ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.shadowOffsetX = 0; ctx.shadowOffsetY = 0; };
     // Every fill paint in turn (the main one, then Figma-style extra fills), each over the last.
     const doFill = () => {
-      for (const L of fillsL) {
+      fillsL.forEach((L, fi) => {
         const fill = paintStyle(ctx, L.paint, env);
-        if (!fill) continue;
-        const bl = blurOn(L.fx);
-        ctx.fillStyle = fill; ctx.globalAlpha = a0 * paintOpacity(L.paint); ctx.fill(pathOf(L.fx), rule);
-        if (bl) pixOff();
-      }
-      ctx.globalAlpha = a0;
+        // Rich text letters with a color of their own show it in place of the main fill, even when that is None.
+        const colored = fi === 0 && !!text?.runs.some((r) => r.color);
+        if (!fill && !colored) return;
+        const reach = blurOn(L.fx), path = pathOf(L.fx);
+        if (path) { if (fill) { ctx.fillStyle = fill; ctx.globalAlpha = a0 * paintOpacity(L.paint); ctx.fill(path, rule); } }
+        else this.inkText(ctx, n as TextNode, m, text!, env, { paint: L.paint, alpha: a0, main: fi === 0, reach });
+        if (reach) pixOff();
+        ctx.globalAlpha = a0;
+      });
     };
     // Every stroke in turn (the main one, then the extra ones), each with its own width, display, caps, corners and
     // order: strokes set under the fill are drawn first, the fill, then the rest on top.
     const drawStroke = (L: (typeof strokesL)[number], si: number) => {
-      const sp = L.paint, p = pathOf(L.fx), W = L.width ?? st.strokeWidth;
+      const sp = L.paint, path = pathOf(L.fx), W = L.width ?? st.strokeWidth;
       const stroke = paintStyle(ctx, sp, env);
+      if (!stroke || !(W > 0)) return;
       ctx.globalAlpha = a0 * paintOpacity(sp);
-      const bl = stroke ? blurOn(L.fx) : false;
-      if (stroke && W > 0 && st.widthProfile?.length) {
+      const reach = blurOn(L.fx);
+      const line = (c: Ctx) => {
+        c.lineWidth = W;
+        c.lineCap = L.cap ?? st.lineCap;
+        c.lineJoin = L.join ?? st.lineJoin;
+        c.miterLimit = L.miter ?? st.miterLimit;
+        c.setLineDash(st.dash);
+      };
+      const al = L.align ?? st.strokeAlign;
+      const align = al && al !== 'center' && (!path || this.closedShape(n.id)) ? al : null;
+      if (st.widthProfile?.length) {
         // Variable width (the Width tool): the stroke's outline, filled with its paint.
-        const k = Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])) || 1;
         ctx.fillStyle = stroke;
-        ctx.fill(this.widthPath(n.id, W, st.widthProfile, Math.max(0.02, 0.25 / k)), 'evenodd');
-      } else if (stroke && W > 0) {
+        ctx.fill(this.widthPath(n.id, W, st.widthProfile, Math.max(0.02, 0.25 / kDev)), 'evenodd');
+      } else if (!path) {
+        this.inkText(ctx, n as TextNode, m, text!, env, { paint: sp, alpha: a0, reach, stroke: { width: W, align, set: line } });
+      } else {
         ctx.strokeStyle = stroke;
-        ctx.lineWidth = W;
-        ctx.lineCap = L.cap ?? st.lineCap;
-        ctx.lineJoin = L.join ?? st.lineJoin;
-        ctx.miterLimit = L.miter ?? st.miterLimit;
-        ctx.setLineDash(st.dash);
-        const al = L.align ?? st.strokeAlign;
-        const align = al && al !== 'center' && this.closedShape(n.id) ? al : null;
+        line(ctx);
         if (align) {
           // Inside: twice as wide, clipped to the shape. Outside: twice as wide, clipped to everything but the shape.
           ctx.save();
           ctx.lineWidth = W * 2;
-          if (align === 'inside') ctx.clip(p, n.type === 'boolean' ? 'evenodd' : st.fillRule);
-          else { const out = new Path2D(); out.rect(-1e7, -1e7, 2e7, 2e7); out.addPath(p); ctx.clip(out, 'evenodd'); }
-          ctx.stroke(p);
+          if (align === 'inside') ctx.clip(path, rule);
+          else { const out = new Path2D(); out.rect(-1e7, -1e7, 2e7, 2e7); out.addPath(path); ctx.clip(out, 'evenodd'); }
+          ctx.stroke(path);
           ctx.restore();
-        } else ctx.stroke(p);
-        ctx.setLineDash([]);
-        // Markers once, in the topmost stroke's paint.
-        if (si === strokesL.length - 1 && (st.markerStart || st.markerMid || st.markerEnd)) this.drawMarkers(ctx, n, m, stroke);
+        } else ctx.stroke(path);
       }
-      if (bl) pixOff();
+      ctx.setLineDash([]);
+      // Markers once, in the topmost stroke's paint.
+      if (si === strokesL.length - 1 && (st.markerStart || st.markerMid || st.markerEnd)) this.drawMarkers(ctx, n, m, stroke);
+      if (reach) pixOff();
       ctx.globalAlpha = a0;
     };
     strokesL.forEach((L, si) => { if (L.under) drawStroke(L, si); });
@@ -402,13 +446,88 @@ export class Renderer {
     ctx.globalAlpha = a0;
   }
 
+  /**
+   * One paint on a text's glyphs: its fill, or (with `stroke`) its outline. The context already carries the paint's
+   * blur and shadow. Where the canvas can't do it glyph by glyph (inside / outside display, one blur or shadow for
+   * the whole paint, a gradient across letters placed along a path) the paint is made on a layer first.
+   */
+  private inkText(ctx: Ctx, n: TextNode, m: Mat, T: TextGlyphs, env: PaintEnv,
+    o: { paint: Paint; alpha: number; main?: boolean; reach: number; stroke?: { width: number; align: 'inside' | 'outside' | null; set: (c: Ctx) => void } }) {
+    const po = paintOpacity(o.paint);
+    const draw = (c: Ctx, mm: Mat, alpha: number) => {
+      // A gradient or picture on placed letters is laid in the text's space, not each letter's: letters first, then
+      // the paint into them.
+      const across = T.placed && o.paint.type !== 'solid' && o.paint.type !== 'none' && typeof OffscreenCanvas !== 'undefined';
+      c.setTransform(...mm);
+      const style = paintStyle(c, o.paint, env);
+      const own = (r: GlyphRun) => (o.main && !o.stroke ? r.color : undefined);
+      const put = (to: Ctx, r: GlyphRun, ink: string | CanvasGradient | CanvasPattern, a: number) => {
+        to.globalAlpha = a;
+        if (o.stroke) { to.strokeStyle = ink; if (r.text) to.strokeText(r.text, r.x, r.y); return; }
+        to.fillStyle = ink;
+        if (r.text) to.fillText(r.text, r.x, r.y);
+        // Underlines belong to the main fill.
+        if (o.main && r.under) to.fillRect(r.under.x, r.under.y, r.under.w, r.under.h);
+      };
+      o.stroke?.set(c);
+      if (o.stroke?.align) c.lineWidth = o.stroke.width * 2;
+      if (!across) {
+        eachRun(c, mm, T, (r) => { const color = own(r), ink = color ?? style; if (ink) put(c, r, ink, color ? a0 : alpha); });
+        return;
+      }
+      if (style) {
+        const tmp = new OffscreenCanvas(c.canvas.width, c.canvas.height), t = tmp.getContext('2d') as unknown as Ctx;
+        o.stroke?.set(t);
+        if (o.stroke?.align) t.lineWidth = o.stroke.width * 2;
+        eachRun(t, mm, T, (r) => { if (!own(r)) put(t, r, '#000', 1); });
+        t.globalCompositeOperation = 'source-in';
+        t.setTransform(...mm);
+        t.fillStyle = paintStyle(t, o.paint, env)!;
+        t.fillRect(-1e6, -1e6, 2e6, 2e6);
+        c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = alpha; c.drawImage(tmp, 0, 0); c.restore();
+      }
+      eachRun(c, mm, T, (r) => { const color = own(r); if (color) put(c, r, color, a0); });
+    };
+    const a0 = o.alpha;
+    const align = o.stroke?.align ?? null;
+    const layered = !!align || o.reach > 0 || (!!ctx.filter && ctx.filter !== 'none' && T.runs.length > 1) || (T.placed && o.paint.type !== 'solid');
+    if (!layered || typeof OffscreenCanvas === 'undefined') { draw(ctx, m, a0 * po); ctx.setTransform(...m); ctx.setLineDash([]); return; }
+    // The layer: the text's box and what paints past it, kept to what can show on the canvas.
+    const k = Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])) || 1;
+    const pad = n.fontSize * 0.75 + (o.stroke ? o.stroke.width * Math.max(2, n.style.miterLimit || 4) : 0);
+    const dev = transformRect(m, { x: T.box.x - pad, y: T.box.y - pad, w: T.box.w + pad * 2, h: T.box.h + pad * 2 });
+    const cw = ctx.canvas?.width ?? 4096, ch = ctx.canvas?.height ?? 4096, over = o.reach + k + 2;
+    const x0 = Math.floor(Math.max(dev.x, -over)), y0 = Math.floor(Math.max(dev.y, -over));
+    const w = Math.ceil(Math.min(dev.x + dev.w, cw + over)) - x0, h = Math.ceil(Math.min(dev.y + dev.h, ch + over)) - y0;
+    if (w <= 0 || h <= 0) return;
+    const settings = { willReadFrequently: softwareCtx(ctx) } as CanvasRenderingContext2DSettings;
+    const layer = new OffscreenCanvas(w, h), l = layer.getContext('2d', settings) as unknown as Ctx;
+    const mm = multiply([1, 0, 0, 1, -x0, -y0], m);
+    draw(l, mm, po);
+    if (align) {
+      // Inside: only the half of the doubled stroke within the letters is kept; outside: only the half around them.
+      const mask = new OffscreenCanvas(w, h), mc = mask.getContext('2d', settings) as unknown as Ctx;
+      mc.fillStyle = '#000';
+      eachRun(mc, mm, T, (r) => { if (r.text) mc.fillText(r.text, r.x, r.y); });
+      l.setTransform(1, 0, 0, 1, 0, 0);
+      l.globalAlpha = 1;
+      l.globalCompositeOperation = align === 'inside' ? 'destination-in' : 'destination-out';
+      l.drawImage(mask, 0, 0);
+    }
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = a0;
+    ctx.drawImage(layer, x0, y0);
+    ctx.restore();
+  }
+
   /** Outlines of paints with effects, by node geometry and effect settings. */
   private fxCache = new Map<string, { key: string; p: Path2D }>();
   private fxPath(id: string, fx: PaintFx[], evenOdd: boolean): Path2D | null {
     const fxKey = JSON.stringify(fx), key = `${geomKey(this.store, id)}|${fxKey}|${evenOdd}`, ck = `${id}|${fxKey}`;
     const hit = this.fxCache.get(ck);
     if (hit && hit.key === key) return hit.p;
-    const d = nodeGeometry(this.store, id);
+    const d = inkGeometry(this.store, id);
     if (!d) return null;
     const p = toPath2D(fxGeometry(d, fx, evenOdd, { fit: false }));
     if (this.fxCache.size > 512) this.fxCache.clear();
@@ -420,22 +539,22 @@ export class Renderer {
   private widthCache = new Map<string, { key: string; p: Path2D }>();
   private widthPath(id: string, sw: number, profile: WidthPoint[], tol: number): Path2D {
     const key = `${geomKey(this.store, id)}|${sw}|${JSON.stringify(profile)}|${tol.toPrecision(2)}`;
-    const hit = this.widthCache.get(id);
+    const slot = `${id}|${sw}`, hit = this.widthCache.get(slot);
     if (hit && hit.key === key) return hit.p;
-    const d = nodeGeometry(this.store, id) ?? [];
+    const d = inkGeometry(this.store, id) ?? [];
     const p = new Path2D();
     for (const r of widthOutline(d, sw, profile, tol)) { if (r.length < 3) continue; p.moveTo(r[0].x, r[0].y); for (let i = 1; i < r.length; i++) p.lineTo(r[i].x, r[i].y); p.closePath(); }
     if (this.widthCache.size > 256) this.widthCache.clear();
-    this.widthCache.set(id, { key, p });
+    this.widthCache.set(slot, { key, p });
     return p;
   }
 
   /** Every subpath closed (so inside / outside means something). */
-  private closedShape(id: string) { const d = nodeGeometry(this.store, id); return !!d?.length && d.every((sp) => sp.closed); }
+  private closedShape(id: string) { const d = inkGeometry(this.store, id); return !!d?.length && d.every((sp) => sp.closed); }
 
   private markerCache = new Map<string, Path2D>();
   private drawMarkers(ctx: Ctx, n: VNode, m: Mat, paint: string | CanvasGradient | CanvasPattern) {
-    const d = nodeGeometry(this.store, n.id);
+    const d = inkGeometry(this.store, n.id);
     if (!d) return;
     const st = n.style, k = st.strokeWidth * (st.markerScale ?? 1);
     ctx.fillStyle = paint;
@@ -448,95 +567,6 @@ export class Renderer {
       ctx.setTransform(...multiply(m, [c, s, -s, c, sp.x, sp.y]));
       ctx.fill(p);
     }
-    ctx.setTransform(...m);
-  }
-
-  private drawText(ctx: Ctx, n: TextNode, m: Mat, opts: DrawOptions) {
-    ctx.setTransform(...m);
-    const tp = n.onPath ? textPathLayout(this.store, n) : null;
-    if (tp) { this.drawTextOnPath(ctx, n, m, opts, tp); return; }
-    const layout = textLayout(n);
-    ctx.font = fontString(n);
-    ctx.textBaseline = 'alphabetic';
-    ctx.textAlign = n.align === 'middle' ? 'center' : n.align === 'end' ? 'right' : 'left';
-    if ('letterSpacing' in ctx) (ctx as unknown as { letterSpacing: string }).letterSpacing = `${n.letterSpacing}px`;
-    const ax = n.align === 'middle' ? layout.width / 2 : n.align === 'end' ? layout.width : 0;
-    const env = this.env(n);
-    const fill = opts.outlineMode ? '#c9d1e0' : paintStyle(ctx, n.style.fill, env);
-    const stroke = opts.outlineMode ? null : paintStyle(ctx, n.style.stroke, env);
-    const a0 = ctx.globalAlpha, fa = opts.outlineMode ? 1 : paintOpacity(n.style.fill), sa = opts.outlineMode ? 1 : paintOpacity(n.style.stroke);
-    // Figma-style extra fills: drawn over each line's own fill.
-    const moreFills = opts.outlineMode ? [] : fillPaints(n.style).slice(1).map((fp) => ({ s: paintStyle(ctx, fp, env), a: paintOpacity(fp) })).filter((x): x is { s: string | CanvasGradient | CanvasPattern; a: number } => !!x.s);
-    if (hasRuns(n)) {
-      // Rich text: piece by piece from the line's left end; a piece's color replaces the fill, underlines after.
-      ctx.textAlign = 'left';
-      styledLines(n).forEach((pieces, i) => {
-        const y = textBaseline(n, i), w = layout.widths[i];
-        let x = n.align === 'middle' ? ax - w / 2 : n.align === 'end' ? ax - w : 0;
-        for (const p of pieces) {
-          ctx.font = pieceFont(n, p.cs);
-          const pw = pieceWidth(n, p), pf = opts.outlineMode ? fill : p.cs.color ?? fill;
-          if (pf) { ctx.fillStyle = pf; ctx.globalAlpha = a0 * (p.cs.color && !opts.outlineMode ? 1 : fa); ctx.fillText(p.text, x, y); }
-          for (const xf of moreFills) { ctx.fillStyle = xf.s; ctx.globalAlpha = a0 * xf.a; ctx.fillText(p.text, x, y); }
-          if (stroke && n.style.strokeWidth > 0) { ctx.strokeStyle = stroke; ctx.globalAlpha = a0 * sa; ctx.lineWidth = n.style.strokeWidth; ctx.lineJoin = n.style.lineJoin; ctx.strokeText(p.text, x, y); }
-          if (p.cs.under && pf) { ctx.fillStyle = pf; ctx.globalAlpha = a0 * (p.cs.color ? 1 : fa); ctx.fillRect(x, y + n.fontSize * 0.1, pw - n.letterSpacing, Math.max(0.5, n.fontSize * 0.06)); }
-          ctx.globalAlpha = a0;
-          x += pw;
-        }
-      });
-      if (!opts.outlineMode) this.extraTextStrokes(ctx, n, env, (draw) => styledLines(n).forEach((pieces, i) => {
-        let x = n.align === 'middle' ? ax - layout.widths[i] / 2 : n.align === 'end' ? ax - layout.widths[i] : 0;
-        for (const p of pieces) { ctx.font = pieceFont(n, p.cs); draw(p.text, x, textBaseline(n, i)); x += pieceWidth(n, p); }
-      }));
-      return;
-    }
-    layout.lines.forEach((line, i) => {
-      const y = textBaseline(n, i);
-      if (fill) { ctx.fillStyle = fill; ctx.globalAlpha = a0 * fa; ctx.fillText(line, ax, y); }
-      for (const xf of moreFills) { ctx.fillStyle = xf.s; ctx.globalAlpha = a0 * xf.a; ctx.fillText(line, ax, y); }
-      if (stroke && n.style.strokeWidth > 0) { ctx.strokeStyle = stroke; ctx.globalAlpha = a0 * sa; ctx.lineWidth = n.style.strokeWidth; ctx.lineJoin = n.style.lineJoin; ctx.strokeText(line, ax, y); }
-      ctx.globalAlpha = a0;
-    });
-    if (!opts.outlineMode) this.extraTextStrokes(ctx, n, env, (draw) => layout.lines.forEach((line, i) => draw(line, ax, textBaseline(n, i))));
-  }
-
-  /** Figma-style extra strokes on text: each paint in turn over the main stroke (letters drawn by `each`). */
-  private extraTextStrokes(ctx: Ctx, n: TextNode, env: PaintEnv, each: (draw: (s: string, x: number, y: number) => void) => void) {
-    const extra = strokePaints(n.style).slice(1);
-    if (!extra.length || n.style.strokeWidth <= 0) return;
-    const a0 = ctx.globalAlpha;
-    for (const sp of extra) {
-      const st = paintStyle(ctx, sp, env);
-      if (!st) continue;
-      ctx.strokeStyle = st; ctx.globalAlpha = a0 * paintOpacity(sp); ctx.lineWidth = n.style.strokeWidth; ctx.lineJoin = n.style.lineJoin;
-      each((s, x, y) => ctx.strokeText(s, x, y));
-    }
-    ctx.globalAlpha = a0;
-  }
-
-  /** Text along a path: each letter with its own matrix (see core/geometry/textpath.ts). */
-  private drawTextOnPath(ctx: Ctx, n: TextNode, m: Mat, opts: DrawOptions, tp: NonNullable<ReturnType<typeof textPathLayout>>) {
-    ctx.font = fontString(n);
-    ctx.textBaseline = 'alphabetic';
-    ctx.textAlign = 'left';
-    if ('letterSpacing' in ctx) (ctx as unknown as { letterSpacing: string }).letterSpacing = '0px';
-    const env = this.env(n);
-    const fill = opts.outlineMode ? '#c9d1e0' : paintStyle(ctx, n.style.fill, env);
-    const stroke = opts.outlineMode ? null : paintStyle(ctx, n.style.stroke, env);
-    const a0 = ctx.globalAlpha, fa = opts.outlineMode ? 1 : paintOpacity(n.style.fill), sa = opts.outlineMode ? 1 : paintOpacity(n.style.stroke);
-    const plain = fontString(n);
-    for (const g of tp.glyphs) {
-      ctx.setTransform(...multiply(m, g.m));
-      // Rich text: the letter's own weight / slant, its color in place of the fill, its underline (spaces too).
-      const own = g.cs.bold !== undefined || g.cs.italic !== undefined;
-      ctx.font = own ? pieceFont(n, g.cs) : plain;
-      const pf = opts.outlineMode ? fill : g.cs.color ?? fill, pa = g.cs.color && !opts.outlineMode ? 1 : fa;
-      if (g.cs.under && pf) { ctx.fillStyle = pf; ctx.globalAlpha = a0 * pa; ctx.fillRect(0, n.fontSize * 0.1, g.adv, Math.max(0.5, n.fontSize * 0.06)); }
-      if (!g.ch.trim()) continue;
-      if (pf) { ctx.fillStyle = pf; ctx.globalAlpha = a0 * pa; ctx.fillText(g.ch, 0, 0); }
-      if (stroke && n.style.strokeWidth > 0) { ctx.strokeStyle = stroke; ctx.globalAlpha = a0 * sa; ctx.lineWidth = n.style.strokeWidth; ctx.lineJoin = n.style.lineJoin; ctx.strokeText(g.ch, 0, 0); }
-    }
-    ctx.globalAlpha = a0;
     ctx.setTransform(...m);
   }
 
@@ -583,7 +613,9 @@ export class Renderer {
       default: {
         const b = localBounds(this.store, id);
         if (!b) return false;
-        const r = transformRect([1, 0, 0, 1, 0, 0], b);
+        // Text with a stroke is picked by it too.
+        const e = n.type === 'text' && hasStroke(n.style) ? widestStroke(n.style) / 2 : 0;
+        const r = transformRect([1, 0, 0, 1, 0, 0], { x: b.x - e, y: b.y - e, w: b.w + e * 2, h: b.h + e * 2 });
         ctx.beginPath(); ctx.rect(r.x, r.y, r.w, r.h);
         return ctx.isPointInPath(world.x, world.y);
       }

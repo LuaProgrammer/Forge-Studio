@@ -8,7 +8,7 @@ import type { Editor } from '../../core/editor';
 import type { PathData, VNode } from '../../core/model/types';
 import { HALFTONE_ANGLES, HALFTONE_DEFAULT, HALFTONE_PRESETS, halftonePaths, halftonePaper, type Halftone, type HalftoneMode, type HalftoneShape } from '../../core/paint/halftone';
 import { createNode } from '../../core/model/factory';
-import { nodeGeometry } from '../../core/geometry/compute';
+import { inkGeometry } from '../../core/geometry/compute';
 import { clonePath } from '../../core/geometry/path';
 import { indexInParent } from '../../core/commands';
 import { invert } from '../../core/math/matrix';
@@ -97,8 +97,8 @@ export class HalftonePanel extends Panel {
         s.insert(p, g.id);
       }
       // Clip to the object's own outline (hard-edged, like the live effect) when it has one.
-      const outline = nodeGeometry(s, id);
-      if (outline?.length && n.type !== 'group' && n.type !== 'image' && n.type !== 'text') {
+      const outline = inkGeometry(s, id);
+      if (outline?.length && n.type !== 'group' && n.type !== 'image') {
         const clip = createNode({ type: 'path', name: 'Clip', d: clonePath(outline) });
         clip.transform = { ...n.transform };
         s.insert(clip, g.id);

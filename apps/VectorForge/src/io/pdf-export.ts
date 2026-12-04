@@ -10,12 +10,11 @@ import type { Store } from '../core/model/store';
 import type { PathData, Paint, VNode, Style, TextNode } from '../core/model/types';
 import { hasFill, hasStroke } from '../core/model/types';
 import { multiply, transformToMatrix, type Mat, type Rect } from '../core/math/matrix';
-import { nodeGeometry, worldBounds, localBounds, textHasEffects } from '../core/geometry/compute';
-import { textOutlines } from '../core/geometry/textoutline';
+import { inkGeometry, worldBounds, localBounds, textHasEffects } from '../core/geometry/compute';
 import { widthOutline } from '../core/geometry/width';
 import { hasRuns } from '../core/geometry/richtext';
 import { fillLayers, strokeLayers, paintOpacity } from '../core/renderer/paint';
-import { fxBlur, fxChangesGeometry, fxGeometry } from '../core/paint/paintfx';
+import { fxBlur, fxShadow, fxChangesGeometry, fxGeometry } from '../core/paint/paintfx';
 import { allArtboards } from '../core/artboards';
 import { renderRaster } from './png-export';
 
@@ -147,7 +146,7 @@ function needsPicture(n0: VNode, st: Style): boolean {
   const flat = (p: Paint) => p.type === 'none' || p.type === 'solid' || (p.type === 'linear' && !isGradX(p)) || p.type === 'radial';
   const layersF = fillLayers(st), layersS = strokeLayers(st);
   if (st.blur > 0 || (st.blurY ?? 0) > 0 || st.halftone?.on) return true;
-  if ([...layersF, ...layersS].some((L) => !flat(L.paint) || fxBlur(L.fx) > 0)) return true;
+  if ([...layersF, ...layersS].some((L) => !flat(L.paint) || fxBlur(L.fx) > 0 || !!fxShadow(L.fx))) return true;
   if (layersS.some((L) => L.paint.type === 'linear' || L.paint.type === 'radial')) return true;
   if ([...layersF, ...layersS].some((L) => (L.paint.type === 'linear' || L.paint.type === 'radial') && L.paint.stops.some((x) => x.alpha < 1))) return true;
   if (n0.type === 'text') { const t = n0 as TextNode; return !!t.onPath || (hasRuns(t) && !textHasEffects(t)); }
@@ -174,7 +173,7 @@ async function drawNode(c: Ctx, id: string, parent: Mat = [1, 0, 0, 1, 0, 0]) {
     if (faded) c.pg = new Page();
     if (node.type === 'group' && node.clip === 'clip' && kids.length > 1) {
       const src = s.get(kids[kids.length - 1]);
-      const g = src ? nodeGeometry(s, src.id) : null;
+      const g = src ? inkGeometry(s, src.id) : null;
       // The clip shape (the group's top child) clips the rest: set in its own space, then that space is undone.
       c.pg.ops.push('q');
       if (g && src) { const sm = multiply(m, transformToMatrix(src.transform)); c.pg.ops.push(cmOf(sm), `${pathOps(g)} ${src.style.fillRule === 'evenodd' ? 'W*' : 'W'} n`, cmOf(invertMat(sm))); }
@@ -190,7 +189,7 @@ async function drawNode(c: Ctx, id: string, parent: Mat = [1, 0, 0, 1, 0, 0]) {
   if (node.type === 'image') { await imageNode(c, node, m); return; }
   if (needsPicture(node, st)) { await picture(c, id); return; }
   // Outline: the shape's own, or a text's letters.
-  const g = node.type === 'text' ? (textHasEffects(node) ? nodeGeometry(s, id) : textOutlines(node)) : nodeGeometry(s, id);
+  const g = inkGeometry(s, id);
   if (!g?.length) return;
   const evenOdd = st.fillRule === 'evenodd' || node.type === 'boolean' || node.type === 'text' || node.type === 'offset';
   const ca = st.opacity, bm = st.blendMode !== 'normal' ? BM[st.blendMode] : undefined;

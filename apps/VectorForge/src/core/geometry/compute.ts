@@ -1,4 +1,5 @@
 import { textOutlines } from './textoutline';
+import { textGlyphs } from './textglyphs';
 import { DEG, identity, invert, multiply, rectUnion, rotate, transformRect, transformToMatrix, translate, type Mat, type Rect, type Vec } from '../math/matrix';
 import type { Store } from '../model/store';
 import type { PathData, RadialNode, TextNode, VNode } from '../model/types';
@@ -85,10 +86,19 @@ function ownGeometry(store: Store, n: VNode): PathData | null {
     case 'radial': return n.params.mode === 'wedge' ? wedgeGeometry(n) : null;
     case 'offset': return offsetGeometry(store, n);
     // Text runs through effects as outlines (an envelope warp on text, Bend…); otherwise it's drawn as text.
-    case 'text': return textHasEffects(n) ? textOutlines(n) : null;
+    case 'text': return textHasEffects(n) ? textOutlines(n, textGlyphs(store, n)) : null;
     default: return null;
   }
 }
+/**
+ * The outline a node paints, text included: its geometry, or for plain text its letters traced. For what has to work
+ * on any object's outline (per-paint effects, width profiles, markers, clips, exports) while text stays text.
+ */
+export function inkGeometry(store: Store, id: string): PathData | null {
+  const d = nodeGeometry(store, id), n = store.get(id);
+  return d || n?.type !== 'text' ? d : textOutlines(n, textGlyphs(store, n));
+}
+
 /** The outline Pattern Along Path draws along: another object's, in this node's space. */
 function effectSource(store: Store, id: string) {
   return (src: string) => {
@@ -264,7 +274,7 @@ function measurer() {
 }
 export const fontString = (t: TextNode) => `${t.fontStyle} ${t.fontWeight} ${t.fontSize}px ${t.fontFamily}`;
 /** Text with live effects is drawn, measured and exported as its (warped) outlines. */
-export const textHasEffects = (n: VNode) => n.type === 'text' && !n.onPath && !!n.effects?.some((e) => e.on);
+export const textHasEffects = (n: VNode) => n.type === 'text' && !!n.effects?.some((e) => e.on);
 
 /** The baseline of a text's line (its own coordinates). */
 export const textBaseline = (n: TextNode, line: number) => n.fontSize * n.lineHeight * line + n.fontSize * (0.8 + (n.lineHeight - 1) / 2);
