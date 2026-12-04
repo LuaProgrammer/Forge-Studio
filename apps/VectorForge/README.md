@@ -29,6 +29,10 @@ npm run wasm         # optional: build the Rust geometry engine (see below)
 The app works without the WASM build. A small JS engine based on `polygon-clipping` runs until the
 Rust engine has been built, and the status bar badge shows which one is active (`JS` / `WASM`).
 
+**Desktop security.** The exe's local server hands out the key to its native API, which can read and write files and run
+commands. `neutralino.config.json` keeps that key inside the app's own window (`tokenSecurity: "one-time"`,
+`injectGlobals: false`, `injectClientLibrary: true`); a test checks the three settings, so don't change them.
+
 ---
 
 ## Workspace

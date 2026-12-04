@@ -1,13 +1,13 @@
 {
   "applicationId": "app.vectorforge.desktop",
-  "version": "0.8.11",
+  "version": "0.8.12",
   "defaultMode": "window",
   "port": 37421,
   "documentRoot": "/dist/",
   "url": "/",
   "enableServer": true,
   "enableNativeAPI": true,
-  "tokenSecurity": "none",
+  "tokenSecurity": "one-time",
   "logging": {
     "enabled": false,
     "writeToLogFile": false
@@ -43,7 +43,7 @@
       "resizable": true,
       "exitProcessOnClose": true,
       "useSavedState": true,
-      "injectGlobals": true,
+      "injectGlobals": false,
       "injectClientLibrary": true
     }
   },
