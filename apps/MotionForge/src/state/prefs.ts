@@ -1,6 +1,31 @@
+/* ================= preferences ================= */
+// Everything in Edit › Preferences (stored in localStorage, not in projects). Add a setting here with its default,
+// then give it a row in ui/prefs/; setPrefs() saves it and tells whoever listens with onPrefs().
 import { store } from '../core/util';
+import type { Theme } from '../ui/theme';
 
+const DEFAULTS = {
+  theme: 'motion-dark', customThemes: [] as Theme[], uiBrightness: 0, uiRadius: 3, uiScale: 1, pasteboardMatchesUI: true,
+  prefsTab: 'interface',
+  dockW: 300, tlH: 250, defaultEase: 'smooth', checker: [58, 58, 58, 1], snap: true, snapNodes: true, snapGrid: true, grid: false, gridSize: 16, lockComp: true,
+};
+export type Prefs = typeof DEFAULTS & Record<string, any>;
 
-/* ================= app state ================= */
-export const Prefs = Object.assign({ theme: 'dark', dockW: 300, tlH: 250, defaultEase: 'smooth', checker: [58, 58, 58, 1], snap: true, snapNodes: true, snapGrid: true, grid: false, gridSize: 16, lockComp: true }, store.get('prefs', {}));
+/** The themes of version 0.1, by their new ids. */
+const OLD_THEMES: Record<string, string> = { darkest: 'darkest', dark: 'motion-dark', medium: 'medium-dark', light: 'medium-light' };
+
+function load(): Prefs {
+  const saved = store.get('prefs', {}) as Record<string, any>;
+  if (!saved.themesV2 && saved.theme) saved.theme = OLD_THEMES[saved.theme] ?? saved.theme;
+  return { ...DEFAULTS, ...saved, themesV2: true };
+}
+export const Prefs: Prefs = load();
+
+const listeners = new Set<() => void>();
+export function onPrefs(fn: () => void) { listeners.add(fn); return () => listeners.delete(fn); }
 export function savePrefs() { store.set('prefs', Prefs); }
+export function setPrefs(p: Partial<Prefs>) {
+  Object.assign(Prefs, p);
+  savePrefs();
+  for (const fn of listeners) fn();
+}

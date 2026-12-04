@@ -8,7 +8,7 @@ import { addLayer, centerAnchor, removeLayer, selectMany, setTool } from '../cor
 import { evalLayer, sortKeys } from '../core/model/interp';
 import { P, newLayer, setStatic } from '../core/model/project';
 import { SHAPE_KINDS } from '../core/model/schema';
-import { RES_PRESETS, THEMES } from '../core/presets';
+import { RES_PRESETS } from '../core/presets';
 import { MODK, deep, h, uid } from '../core/util';
 import { BRAND } from '../brand';
 import { loadDemo } from '../demos/demos';
@@ -28,11 +28,11 @@ import { pickColor } from '../ui/components/color-popup';
 import { toast } from '../ui/components/toast';
 import { compSettingsDialog, newDialog } from '../ui/dialogs/composition';
 import { openStatusPop } from '../ui/dialogs/grid';
-import { keysDialog, prefsDialog } from '../ui/dialogs/preferences';
+import { keysDialog, prefsDialog } from '../ui/prefs/dialog';
 import { EaseUI } from '../ui/easing/ease-panel';
 import { setCompSize, toggleRec } from '../ui/options-bar';
 import { applyPtPreset } from '../ui/properties/section-particles';
-import { applyTheme, cycleTheme } from '../ui/theme';
+import { allThemes, cycleTheme, setTheme } from '../ui/theme';
 import { Timeline } from '../ui/timeline/timeline';
 import { UI } from '../ui/ui';
 import { onionO, snapO } from '../view/aids-settings';
@@ -102,7 +102,7 @@ export const CMDS = {
   'view.clearGuides': { label: 'Delete all guides', enabled: () => (P.guides || []).length > 0, run: () => { P.guides = []; commit('Delete guides'); View.request(); } },
   'view.lockGuides': { label: 'Lock guides', checked: () => !!Prefs.lockGuides, run: () => { Prefs.lockGuides = !Prefs.lockGuides; savePrefs(); } },
   'view.mode': { label: 'Animate / Sheet', key: 'Tab', run: () => setMode(S.mode === 'animate' ? 'sheet' : 'animate') },
-  'view.theme': { label: 'Theme', sub: [...THEMES.map(([n]) => ({ label: n[0].toUpperCase() + n.slice(1), run: () => applyTheme(n), checked: () => Prefs.theme === n })), '-', { label: 'Darker', key: 'Shift+F1', run: () => cycleTheme(-1) }, { label: 'Lighter', key: 'Shift+F2', run: () => cycleTheme(1) }] },
+  'view.theme': { label: 'Theme', get sub() { return [...allThemes().map((t) => ({ label: t.name, run: () => setTheme(t.id), checked: () => Prefs.theme === t.id })), '-', { label: 'Darker', key: 'Shift+F1', run: () => cycleTheme(-1) }, { label: 'Lighter', key: 'Shift+F2', run: () => cycleTheme(1) }]; } },
   'view.checkerColor': { label: 'Checkerboard color…', run: () => pickColor(Prefs.checker, c => { Prefs.checker = c; View.request(); Sheet.draw(); }, () => savePrefs()) },
   'help.keys': { label: 'Keyboard shortcuts…', run: () => keysDialog() },
   'help.about': { label: `About ${BRAND.name}`, run: () => aboutDialog() },

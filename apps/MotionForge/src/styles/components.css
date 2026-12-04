@@ -1,7 +1,6 @@
 /* Shared UI components, from VectorForge: menus, context menus, number boxes, dropdowns, docking, tooltips,
    notifications. They use VectorForge's color names, mapped to MotionForge's themes just below. */
-:root { --win: var(--bg); --head: color-mix(in srgb, var(--bg) 55%, var(--panel)); --panel-2: var(--panel-hi); --field: var(--input); --muted: var(--dim); --faint: color-mix(in srgb, var(--dim) 75%, var(--panel)); --vf-line: var(--border); --vf-line-2: var(--line); --pasteboard: var(--paste); --text-hi: #fff; --glow: rgba(255,255,255,.06); --danger: var(--rec); --ok: #3ddc97; --warn: #e6a23c; --r: 3px; --font: system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif; }
-:root[data-theme="light"] { --text-hi: #000; --glow: rgba(0,0,0,.08); }
+:root { --win: var(--bg); --head: color-mix(in srgb, var(--bg) 55%, var(--panel)); --panel-2: var(--panel-hi); --field: var(--input); --muted: var(--dim); --faint: color-mix(in srgb, var(--dim) 75%, var(--panel)); --vf-line: var(--border); --vf-line-2: var(--line); --pasteboard: var(--paste); --danger: var(--rec); --ok: #3ddc97; --warn: #e6a23c; --r: 3px; --font: system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif; }
 :where(button) { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: default; }
 button:focus { outline: none; }
 button:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }

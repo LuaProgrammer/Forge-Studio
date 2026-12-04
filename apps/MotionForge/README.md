@@ -65,14 +65,20 @@ Properties, Easing and Sprite sheet dock left or right; the Timeline docks above
 grouped as tabs, stacked in up to three columns, collapsed to a column of icons, or floated. Animate and Sheet each
 remember their own arrangement. Window › Reset panel layout puts everything back. The tool column is fixed.
 
+## Preferences
+
+Edit › Preferences is laid out as in VectorForge: categories down the left with a search over all of them.
+Interface has the themes (VectorForge's, plus MotionForge's own dark), custom themes, brightness, corner radius,
+interface scale and the checkerboard; Editing, Keyboard and Files hold the rest. A new setting is a default in
+`src/state/prefs.ts` and a row in a pane under `src/ui/prefs/`. View › Theme and Shift+F1 / F2 switch themes.
+
 ## It behaves like a program, not a page
 
 Browser shortcuts (print, find, reload, page zoom, history, bookmarks…), the browser's context menu, Ctrl+wheel zoom,
 image dragging, middle-click autoscroll, back / forward and autofill are off.
 
 Spell checking is on for names and text. The red underlines come from Windows (WebView2). Right-clicking anywhere on a
-misspelled word selects it and offers
-corrections from the Rust engine, using the English (US) dictionary only.
+misspelled word selects it and offers corrections from the Rust engine, using the English (US) dictionary only.
 
 ## Desktop security
 

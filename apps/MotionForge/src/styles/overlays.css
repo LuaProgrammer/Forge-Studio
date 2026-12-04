@@ -9,9 +9,6 @@
 .frow{display:grid;grid-template-columns:110px 1fr;align-items:center;gap:8px;margin-bottom:9px}
 .frow>label{color:var(--dim);text-align:right}
 .frow .pair{display:flex;gap:6px;align-items:center}
-.themes{display:flex;gap:8px}
-.themes div{width:44px;height:30px;border:2px solid transparent;border-radius:3px;cursor:pointer;outline:1px solid var(--border)}
-.themes div.on{border-color:var(--accent)}
 .kbd{display:grid;grid-template-columns:1fr auto;gap:3px 24px;font-size:12px}
 .kbd b{font-weight:500;color:var(--dim);text-align:right}
 .kbd h4{grid-column:1/-1;margin-top:10px;color:var(--accent);font-weight:600}
@@ -74,9 +71,6 @@ body.picking #view,body.picking .trow.layer{cursor:copy!important}
 .floatbar{position:absolute;top:10px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:6px;background:var(--menu);border:1px solid var(--border);border-radius:6px;box-shadow:0 6px 20px var(--shadow);padding:4px 8px;z-index:15;white-space:nowrap}
 #nodebar{gap:2px}
 .nlab.grip{cursor:move;user-select:none}
-.stabs{display:flex;gap:2px;margin-bottom:10px;border-bottom:1px solid var(--line)}
-.stab{padding:6px 14px;cursor:pointer;color:var(--dim);border-bottom:2px solid transparent;margin-bottom:-1px}
-.stab.on{color:var(--text);border-bottom-color:var(--accent)}
 .klist{max-height:56vh;overflow:auto;border:1px solid var(--border);border-radius:4px;background:var(--input)}
 .kgroup{padding:8px 10px 4px;color:var(--accent);font-weight:600;font-size:11px;text-transform:uppercase;letter-spacing:.4px;position:sticky;top:0;background:var(--input)}
 .krow{display:flex;align-items:center;gap:8px;padding:3px 10px;border-top:1px solid var(--border)}

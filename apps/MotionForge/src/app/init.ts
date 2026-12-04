@@ -44,7 +44,8 @@ import { alignLayers } from '../ui/properties/align';
 import { addHelper } from '../ui/properties/section-helpers';
 import { applyPtPreset } from '../ui/properties/section-particles';
 import { Pop } from '../ui/status-popups';
-import { applyTheme } from '../ui/theme';
+import { initTheme } from '../ui/theme';
+import { applyUIScale } from '../ui/uiscale';
 import { Timeline } from '../ui/timeline/timeline';
 import { UI } from '../ui/ui';
 import { Grid } from '../view/grid';
@@ -56,7 +57,7 @@ import { View } from '../view/viewport';
 
 export async function init() {
   connectNative();
-  applyTheme(Prefs.theme);
+  applyUIScale();
   await loadEngine();
   buildPanels(buildShell());
   installAppShell(); initTooltips(); installSliderGlide();
@@ -64,6 +65,7 @@ export async function init() {
   buildMenus(); initDrop(); buildStatusZoom();
   $$('.mtab').forEach(t => t.onclick = () => setMode(t.dataset.mode));
   View.init(); Timeline.init(); EaseUI.buildDock();
+  initTheme();
   let ok = false;
   const saved = store.get('docs', null);
   if (saved && saved.docs && saved.docs.length) {

@@ -1,0 +1,66 @@
+/* Edit › Preferences (VectorForge's layout) and the two-line slider. */
+.db > .prefs { display: grid; grid-template-columns: 150px minmax(0, 1fr); height: min(600px, 76vh); margin: -14px -16px; }
+.prefs-nav { display: flex; flex-direction: column; padding: 8px 0; background: var(--bg); border-right: 1px solid var(--border); min-height: 0; overflow: auto; }
+.prefs-nav button { display: flex; align-items: center; padding: 7px 14px; text-align: left; color: var(--dim); }
+.prefs-nav button:hover { color: var(--text); background: var(--glow); }
+.prefs-nav button.active { color: var(--text-hi); background: var(--panel); box-shadow: inset 3px 0 0 var(--accent); }
+.prefs-find { margin: 0 8px 8px; }
+.prefs-n { margin-left: auto; min-width: 16px; padding: 0 5px; border-radius: 8px; background: var(--accent); color: #fff; font-size: 10px; text-align: center; }
+.prefs-pane { display: flex; flex-direction: column; gap: 10px; min-height: 0; overflow: auto; padding: 6px 16px 16px; }
+.prefs-pane > * { flex: none; }
+.prefs-pane::after { content: ''; display: block; height: 20px; flex: none; }
+.prefs-pane h3 { margin-top: 8px; font-size: 13px; color: var(--text-hi); }
+.prefs-pane h4 { font-size: 11px; color: var(--dim); text-transform: uppercase; letter-spacing: .05em; }
+.prefs-cat { margin-top: 10px; padding-bottom: 4px; font-size: 12px; color: var(--accent); border-bottom: 1px solid var(--line); }
+.prefs-sec { display: flex; flex-direction: column; gap: 10px; }
+.prefs-pane [hidden], .prefs-sec [hidden] { display: none !important; }
+.prefs-sec .kedit .klist { max-height: none; }
+.prefs-pane .hint { color: var(--dim); font-size: 11px; line-height: 1.45; }
+.pf-row { display: grid; grid-template-columns: 130px minmax(0, 1fr); align-items: center; gap: 10px; }
+.pf-row > label { color: var(--dim); }
+.pf-ctl { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.pf-ctl > .inp, .pf-ctl > .dd { flex: 0 1 240px; }
+.pf-end { display: flex; justify-content: flex-end; gap: 6px; }
+.prefs-pane .klist { max-height: none; }
+.theme-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; }
+.theme-sw { position: relative; display: flex; flex-direction: column; gap: 4px; padding: 4px; border-radius: var(--r); border: 1px solid transparent; text-align: left; }
+.theme-sw:hover { background: var(--glow); }
+.theme-sw.on { border-color: var(--accent); background: var(--accent-soft); }
+.theme-pv { display: block; height: 52px; padding: 7px; border-radius: 3px; border: 1px solid var(--line); }
+.theme-pv > span { display: flex; flex-direction: column; gap: 4px; height: 100%; padding: 6px; border-radius: 2px; }
+.theme-pv i { display: block; height: 3px; border-radius: 2px; opacity: .8; }
+.theme-pv b { display: block; width: 26px; height: 7px; border-radius: 2px; margin-top: auto; }
+.theme-pv.plus { display: grid; place-items: center; color: var(--dim); background: var(--input); }
+.theme-nm { font-size: 11px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.theme-edit { position: absolute; top: 10px; right: 10px; color: var(--dim); }
+.theme-editor:not(:empty) { display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px solid var(--line); background: var(--bg); border-radius: var(--r); }
+
+/* The two-line slider: name and number on top, a thin line with a ring knob below. */
+.sl.slr { display: grid; grid-template-columns: minmax(0, 1fr) 58px; grid-template-areas: "lab num" "trk trk"; column-gap: 6px; align-items: center; padding: 1px 0 3px; min-width: 0; }
+.sl.slr > .sl-lab { grid-area: lab; min-width: 0; color: var(--text); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sl-scrub { cursor: ew-resize; }
+.sl.slr > .sl-lab { display: flex; align-items: center; gap: 3px; }
+.sl-reset { flex: none; width: 15px; height: 15px; display: grid; place-items: center; border-radius: 2px; color: var(--accent-hi); }
+.sl-reset:hover { background: var(--hover); }
+.sl-scrub:hover { color: var(--text-hi); }
+.sl.slr > .nb { grid-area: num; height: 18px; background: transparent; border-color: transparent; box-shadow: none; }
+.sl.slr > .nb .nb-in { text-align: right; height: 16px; padding: 0 3px; }
+.sl.slr > .nb:hover { border-color: var(--line); background: var(--field); }
+.sl.slr > .nb:focus-within { border-color: var(--accent); background: var(--field); }
+.sl-track { grid-area: trk; position: relative; height: 14px; margin: 0 6px; cursor: ew-resize; touch-action: none; outline: none; }
+.sl-track::before { content: ''; position: absolute; left: -6px; right: -6px; top: 6px; height: 2px; border-radius: 1px; background: rgba(0, 0, 0, .38); }
+.sl-fill { position: absolute; left: -6px; top: 6px; height: 2px; border-radius: 1px; background: var(--text); opacity: .78; }
+.sl-knob { position: absolute; top: 2px; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; background: var(--panel); border: 2px solid var(--text); box-shadow: 0 0 0 1px rgba(0, 0, 0, .45); transition: transform .1s; }
+.sl-track:hover .sl-knob, .sl.drag .sl-knob { border-color: var(--text-hi); transform: scale(1.12); }
+.sl.dis { opacity: .45; pointer-events: none; }
+.sl.slr.compact { grid-template-columns: minmax(0, 1fr) 44px; }
+.sl.slr.compact > .sl-lab { font-size: 11px; color: var(--muted); }
+.sl.slr.compact > .nb { height: 16px; }
+.sl.slr.compact > .nb .nb-in { height: 14px; font-size: 11px; }
+.sl.slr.compact .sl-track { height: 12px; }
+.sl.slr.compact .sl-track::before, .sl.slr.compact .sl-fill { top: 5px; }
+.sl.slr.compact .sl-knob { top: 1px; }
+.sl.sl-color .sl-track::before { top: 3px; height: 8px; border-radius: 4px; background: var(--sl-bg); box-shadow: inset 0 0 0 1px rgba(0,0,0,.35); }
+.sl.sl-color .sl-fill { display: none; }
+.sl.sl-color .sl-knob { top: 1px; width: 12px; height: 12px; margin-left: -6px; background: transparent; border-color: #fff; }
+.row > .sl { flex: 1 1 0; }
