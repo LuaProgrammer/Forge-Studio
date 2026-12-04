@@ -6,6 +6,7 @@
 //! * Ramer–Douglas–Peucker node simplification for closed rings.
 //! * Pixelfix-style PNG alpha edge-bleed so Roblox never shows dark halos on scaled ImageLabels.
 //! * Trace Bitmap (`trace`): sub-pixel contours, corner detection and Schneider cubic fitting, stacked color layers.
+//! * Spell checking (`spell`) for the app's own text-box menu.
 //!
 //! ## Ring-set wire format (shared with `src/core/geometry/boolean.ts`)
 //! A flat `f64` array: `[ring_count, n0, x, y, x, y, …, n1, x, y, …]`.
@@ -19,6 +20,7 @@ use wasm_bindgen::prelude::*;
 pub mod extra;
 pub mod builder;
 pub mod trace;
+pub mod spell;
 
 pub const RULE_NONZERO: u8 = 0;
 pub const RULE_EVENODD: u8 = 1;

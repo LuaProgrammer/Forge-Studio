@@ -13,12 +13,13 @@ let offFns: (() => void)[] = [];
 export function closeContextMenu() { for (const m of stack) m.remove(); stack = []; for (const f of offFns) f(); offFns = []; }
 
 /** Open a menu at (x, y). `icons` gives action ids their icon. */
-export function contextMenu(x: number, y: number, items: CtxItem[], keys?: Keymap, icons: Record<string, IconName> = {}) {
+export function contextMenu(x: number, y: number, items: CtxItem[], keys?: Keymap, icons: Record<string, IconName> = {}, opts: { /** Pressing in the menu leaves the focus where it is (a text box's own menu). */ keepFocus?: boolean } = {}) {
   closeContextMenu();
   const open = (list: CtxItem[], px: number, py: number, depth: number, anchor?: DOMRect) => {
     for (const m of stack.splice(depth)) m.remove();
     const rows: HTMLElement[] = [];
     const menu = h('div', { class: 'cm' });
+    if (opts.keepFocus) menu.addEventListener('mousedown', (e) => e.preventDefault());
     let subTimer = 0;
     for (const it of list) {
       if (it === null) { menu.append(h('div', { class: 'cm-sep' })); continue; }

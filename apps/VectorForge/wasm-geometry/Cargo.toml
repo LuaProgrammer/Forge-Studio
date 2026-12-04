@@ -2,7 +2,7 @@
 name = "wasm-geometry"
 version = "0.1.0"
 edition = "2021"
-description = "VectorForge high-precision geometry engine: path booleans, offsetting, simplification, PNG alpha edge-bleed and Trace Bitmap."
+description = "VectorForge high-precision geometry engine: path booleans, offsetting, simplification, PNG alpha edge-bleed and Trace Bitmap and spell checking."
 license = "MIT"
 repository = "https://github.com/LuaProgrammer/VectorForge"
 
@@ -13,6 +13,7 @@ crate-type = ["cdylib", "rlib"]
 wasm-bindgen = "0.2"
 geo = { version = "0.33", default-features = false }
 i_overlay = { version = "4.5", default-features = false }
+spellbook = "0.3"
 
 [profile.release]
 opt-level = 3

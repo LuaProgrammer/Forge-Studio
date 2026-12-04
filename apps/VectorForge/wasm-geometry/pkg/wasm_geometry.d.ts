@@ -1,6 +1,20 @@
 /* tslint:disable */
 /* eslint-disable */
 
+export class Speller {
+    free(): void;
+    [Symbol.dispose](): void;
+    check(word: string): boolean;
+    /**
+     * Build from the contents of a Hunspell `.aff` and `.dic` pair.
+     */
+    constructor(aff: string, dic: string);
+    /**
+     * Up to `max` corrections, best first.
+     */
+    suggest(word: string, max: number): string[];
+}
+
 /**
  * Pixelfix-style edge padding, in place on straight-alpha RGBA8.
  *
@@ -109,6 +123,7 @@ export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembl
 
 export interface InitOutput {
     readonly memory: WebAssembly.Memory;
+    readonly __wbg_speller_free: (a: number, b: number) => void;
     readonly alpha_bleed: (a: number, b: number, c: any, d: number, e: number) => void;
     readonly boolean_op: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number];
     readonly enclosed_regions: (a: number, b: number, c: number, d: number, e: number) => [number, number];
@@ -123,6 +138,9 @@ export interface InitOutput {
     readonly pack_rects: (a: number, b: number, c: number, d: number) => [number, number];
     readonly planar_regions: (a: number, b: number, c: number) => [number, number];
     readonly simplify_ring: (a: number, b: number, c: number) => [number, number];
+    readonly speller_check: (a: number, b: number, c: number) => number;
+    readonly speller_new: (a: number, b: number, c: number, d: number) => [number, number, number];
+    readonly speller_suggest: (a: number, b: number, c: number, d: number) => [number, number];
     readonly split_components: (a: number, b: number) => [number, number];
     readonly stroke_polylines: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
     readonly trace_bitmap: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
@@ -131,6 +149,9 @@ export interface InitOutput {
     readonly __wbindgen_externrefs: WebAssembly.Table;
     readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __wbindgen_free: (a: number, b: number, c: number) => void;
+    readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;
+    readonly __externref_table_dealloc: (a: number) => void;
+    readonly __externref_drop_slice: (a: number, b: number) => void;
     readonly __wbindgen_start: () => void;
 }
 

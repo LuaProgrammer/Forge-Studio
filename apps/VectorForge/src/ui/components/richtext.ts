@@ -61,7 +61,7 @@ export class RichText {
   private dirty = false;
 
   constructor(private o: RichTextOptions) {
-    this.el = h('div', { class: `rt-edit ${o.cls ?? ''}`.trim(), contenteditable: 'true', spellcheck: 'false', role: 'textbox', 'aria-multiline': 'true', 'aria-label': 'Text', 'data-placeholder': o.placeholder ?? '' });
+    this.el = h('div', { class: `rt-edit ${o.cls ?? ''}`.trim(), contenteditable: 'true', spellcheck: 'true', lang: 'en-US', role: 'textbox', 'aria-multiline': 'true', 'aria-label': 'Text', 'data-placeholder': o.placeholder ?? '' });
     const btn = (k: Flag, title: string) => {
       const b = h('button', { class: 'icon-btn rt-btn', type: 'button', title }, svgIcon(ICONS[k === 'under' ? 'underline' : k], 15));
       b.addEventListener('pointerdown', (e) => e.preventDefault()); // keep the box's selection

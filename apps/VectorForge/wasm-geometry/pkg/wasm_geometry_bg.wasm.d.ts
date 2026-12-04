@@ -1,6 +1,7 @@
 /* tslint:disable */
 /* eslint-disable */
 export const memory: WebAssembly.Memory;
+export const __wbg_speller_free: (a: number, b: number) => void;
 export const alpha_bleed: (a: number, b: number, c: any, d: number, e: number) => void;
 export const boolean_op: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number];
 export const enclosed_regions: (a: number, b: number, c: number, d: number, e: number) => [number, number];
@@ -15,6 +16,9 @@ export const offset_rings: (a: number, b: number, c: number, d: number, e: numbe
 export const pack_rects: (a: number, b: number, c: number, d: number) => [number, number];
 export const planar_regions: (a: number, b: number, c: number) => [number, number];
 export const simplify_ring: (a: number, b: number, c: number) => [number, number];
+export const speller_check: (a: number, b: number, c: number) => number;
+export const speller_new: (a: number, b: number, c: number, d: number) => [number, number, number];
+export const speller_suggest: (a: number, b: number, c: number, d: number) => [number, number];
 export const split_components: (a: number, b: number) => [number, number];
 export const stroke_polylines: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
 export const trace_bitmap: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
@@ -23,4 +27,7 @@ export const width_outline: (a: number, b: number, c: number, d: number, e: numb
 export const __wbindgen_externrefs: WebAssembly.Table;
 export const __wbindgen_malloc: (a: number, b: number) => number;
 export const __wbindgen_free: (a: number, b: number, c: number) => void;
+export const __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;
+export const __externref_table_dealloc: (a: number) => void;
+export const __externref_drop_slice: (a: number, b: number) => void;
 export const __wbindgen_start: () => void;
