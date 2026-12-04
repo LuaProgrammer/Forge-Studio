@@ -211,7 +211,7 @@ export class PropertiesPanel extends Panel {
     const set = (p: Partial<TextNode>, f: boolean) => { s.update(n.id, p as Partial<VNode>); if (f) this.commit('Text'); };
     // Rich text box (SurfacePaint's): select letters to give them their own color, bold, italic or underline.
     const rich = new RichText({
-      cls: 'text-content',
+      cls: 'text-content', key: n.id,
       get: () => ({ text: get().text, runs: get().runs }),
       set: (v, f) => set({ text: v.text, runs: v.runs }, f),
       base: () => ({ bold: get().fontWeight >= 600, italic: get().fontStyle === 'italic' }),

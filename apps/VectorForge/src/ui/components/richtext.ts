@@ -26,12 +26,33 @@ export interface RichTextOptions {
   onKey?: (e: KeyboardEvent) => boolean;
   onBlur?: () => void;
   placeholder?: string;
+  /**
+   * Which text this box edits (its object's id): its selection is kept per key, so it survives the panel being
+   * rebuilt around it (a slider, a selection change…) and stays until the user clicks into the box and changes it.
+   */
+  key?: string;
 }
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
+/** The selection highlight shown while the box doesn't have the focus (the browser hides a blurred box's own). */
+type HL = { add(r: Range): void; delete(r: Range): boolean; [Symbol.iterator](): Iterator<Range> };
+let hlSet: HL | null | undefined;
+function highlights(): HL | null {
+  if (hlSet !== undefined) return hlSet;
+  const css = (globalThis as unknown as { CSS?: { highlights?: { set(n: string, h: unknown): void } } }).CSS;
+  const Ctor = (globalThis as unknown as { Highlight?: new () => HL }).Highlight;
+  if (!css?.highlights || !Ctor) return (hlSet = null);
+  const hl = new Ctor();
+  css.highlights.set('rt-sel', hl);
+  return (hlSet = hl);
+}
+/** Selections kept by `key` (see RichTextOptions.key). */
+const kept = new Map<string, [number, number]>();
+
 export class RichText {
   readonly el: HTMLDivElement;
+  private shown: Range | null = null;
   /** Bold, italic and underline buttons (they keep the box's selection). */
   readonly tools: HTMLButtonElement[];
   /** The last selection in the box (kept while a color popup is open). */
@@ -67,9 +88,44 @@ export class RichText {
     });
     this.el.addEventListener('paste', (e) => { e.preventDefault(); document.execCommand('insertText', false, e.clipboardData?.getData('text/plain') ?? ''); });
     this.el.addEventListener('input', () => { const { text, cs } = this.read(); this.dirty = true; o.set({ text, runs: runsOrNone(cs) }, false); });
-    this.el.addEventListener('blur', () => { if (this.dirty) { this.dirty = false; o.set(o.get(), true); } o.onBlur?.(); });
+    this.el.addEventListener('blur', () => { if (this.dirty) { this.dirty = false; o.set(o.get(), true); } this.paintSel(); o.onBlur?.(); });
+    const was = o.key ? kept.get(o.key) : undefined;
     this.render();
+    if (was && was[1] <= o.get().text.length) this.sel = was;
+    else if (o.key) kept.delete(o.key);
+    this.el.addEventListener('focus', () => this.paintSel());
     this.sync();
+    this.paintSel();
+  }
+
+  /** Remember the selection (also across rebuilds of the panel), and show it while the box is not focused. */
+  private setSelState(sel: [number, number] | null) {
+    this.sel = sel;
+    if (this.o.key) { if (sel) kept.set(this.o.key, sel); else kept.delete(this.o.key); }
+    this.paintSel();
+  }
+  private paintSel() {
+    const hl = highlights();
+    if (!hl) return;
+    for (const r of [...hl]) if (r.collapsed || !r.startContainer.isConnected) hl.delete(r); // left by boxes that were rebuilt
+    if (this.shown) { hl.delete(this.shown); this.shown = null; }
+    if (!this.sel || document.activeElement === this.el) return;
+    const r = this.rangeFor(this.sel[0], this.sel[1]);
+    if (r) { this.shown = r; hl.add(r); }
+  }
+  /** A range over characters a…b of the box's text. */
+  private rangeFor(a: number, b: number): Range | null {
+    const r = document.createRange();
+    let n = 0, setA = false;
+    const tw = document.createTreeWalker(this.el, NodeFilter.SHOW_TEXT);
+    let node: Node | null;
+    while ((node = tw.nextNode())) {
+      const L = (node.nodeValue ?? '').length;
+      if (!setA && a <= n + L) { r.setStart(node, a - n); setA = true; }
+      if (setA && b <= n + L) { r.setEnd(node, b - n); return r; }
+      n += L;
+    }
+    return null;
   }
 
   // ───── drawing and reading the box ─────
@@ -95,6 +151,7 @@ export class RichText {
     this.el.style.fontWeight = String(b.weight ?? (b.bold ? 700 : 400));
     this.el.style.fontStyle = b.italic ? 'italic' : 'normal';
     this.el.style.color = b.color ?? '';
+    this.paintSel();
   }
   /** Text and styles back from the box. */
   private read(): { text: string; cs: CharStyle[] } {
@@ -125,7 +182,7 @@ export class RichText {
     const g = this.getSel();
     if (!g) return;
     const was = JSON.stringify(this.sel);
-    this.sel = g[0] === g[1] ? null : g;
+    this.setSelState(g[0] === g[1] ? null : g);
     if (JSON.stringify(this.sel) !== was) { this.sync(); for (const f of this.selFns) f(); }
   }
   /** Character offsets of the selection inside the box. */
@@ -172,7 +229,7 @@ export class RichText {
     // Back into the box only when it had the focus (B / I / U, the keys). A color typed elsewhere keeps its own focus:
     // the Enter that confirmed it would otherwise land in the box and replace the selected letters.
     if (r && hadFocus) { this.el.focus(); this.setSel(r[0], r[1]); }
-    this.sel = r;
+    this.setSelState(r);
     this.sync();
   }
   /** Is the flag on for every selected letter (or the whole text)? */

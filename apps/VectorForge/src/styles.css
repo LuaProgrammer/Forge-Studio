@@ -293,6 +293,8 @@ input[type=text]:focus, input[type=search]:focus, textarea:focus, select:focus {
 .rt-edit:focus { border-color: var(--accent); }
 .rt-edit:empty::before { content: attr(data-placeholder); color: var(--faint); pointer-events: none; }
 .rt-edit ::selection { background: rgba(76,141,255,.45); }
+/* The letters stay shown as selected while focus is elsewhere (a slider, a button…), until the box is clicked. */
+::highlight(rt-sel) { background-color: rgba(76,141,255,.45); }
 .rt-edit.text-content { width: 100%; resize: vertical; }
 .rt-edit.text-editor { min-height: 0; max-height: none; overflow: visible; white-space: pre; word-break: normal; padding: 0; width: max-content; min-width: 40px; background: rgba(255,255,255,.92); border-color: var(--accent); border-radius: 0; line-height: normal; }
 .rt-tools { display: flex; align-items: center; gap: 2px; }
