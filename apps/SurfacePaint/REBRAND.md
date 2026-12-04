@@ -14,9 +14,10 @@ Edit **`brand/brand.json`**:
 | `logo` | The picture in `brand/` shown on the start screen, in About and as the window's favicon (an `.svg` or `.png`). |
 | `thumbnailSample`, `thumbnailCamera` | The sample project (in `Library/Presets/Sample Projects`) and camera that smart material thumbnails are drawn through. |
 | `assetFiles` | The extensions of shareable asset files (`spsm`, `spmat`…). Files keep opening whatever they are called: the app reads what is inside. |
-| `projectLabel` | The text on the project-file icon (step 2). |
+| `projectLabel` | The text on the project-file icon when `brand/project.png` is removed (step 2). |
 
-Replace **`brand/logo.svg`** (and `brand/logo.png`, a 1024 px square of the same logo) with your own, then build:
+Replace **`brand/logo.svg`** (and `brand/logo.png`, a 1024 px square of the same logo) with your own, copy the
+svg to `app/src/icons/favicon.svg`, then build:
 
 ```
 cd app && npm run build
@@ -28,8 +29,8 @@ cd app && npm run build
 python tools/brand_icons.py
 ```
 
-writes the program icon (`desktop/app/icons/icon.ico`, `icon.png`) and the project-file icon (`project.ico`, also in
-`app/src/icons`) from `brand/logo.png`. Then change the name in the Rust shell and rebuild it (`desktop/README.md`):
+writes the program icon (`desktop/app/icons/icon.ico`, `icon.png`) from `brand/logo.png` and the project-file icon
+(`project.ico`, also in `app/src/icons`) from `brand/project.png` (a 1024 px square of `brand/project.svg`). Then change the name in the Rust shell and rebuild it (`desktop/README.md`):
 
 - `desktop/app/tauri.conf.json`: `productName`
 - `desktop/app/src/main.rs`: the window title, the dialog titles and the file type names it registers (`SurfacePaint project`, `SurfacePaint.Project`)

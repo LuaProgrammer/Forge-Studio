@@ -162,7 +162,8 @@ body.dock-dragging, body.dock-dragging * { cursor: grabbing !important; user-sel
 .toolstrip { display: flex; flex-direction: column; align-items: center; gap: 3px; background: var(--panel); border-right: 1px solid var(--line); padding: 6px 0; }
 .tool, .toolstrip .ib { width: 30px; height: 30px; border-radius: var(--r); border: 0; background: none; color: var(--muted); display: grid; place-items: center; }
 .tool:hover { background: var(--hover); color: var(--text-hi); }
-.tool[aria-pressed="true"] { background: var(--accent); color: #fff; }
+/* The picked tool: a 20 % black square with its icon in the theme color. */
+.tool[aria-pressed="true"] { background: rgba(0, 0, 0, .2); color: var(--accent); }
 .toolstrip .sep { width: 22px; height: 1px; background: var(--line-2); margin: 4px 0; }
 
 /* ------------------------------------------------------------- viewport */
@@ -630,7 +631,7 @@ canvas.mm-thumb { display: block; }
 .st-save { display: inline-flex; align-items: center; gap: 5px; }
 .st-save.dirty { color: var(--amber); } .st-save.dirty b { color: var(--amber); }
 .st-save.saved .ic { color: var(--ok); }
-.toolstrip .ib[aria-pressed="true"] { color: var(--text-hi); background: var(--hover); }
+.toolstrip .ib[aria-pressed="true"] { color: var(--accent); background: rgba(0, 0, 0, .2); }
 
 /* ------------------------------------------------------------- baking mode */
 .bakers { display: flex; flex-direction: column; gap: 1px; }

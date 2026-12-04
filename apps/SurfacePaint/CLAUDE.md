@@ -112,7 +112,8 @@ Run the server from `desktop/target/release/spserver` (build it with `cargo buil
   `projectLabel`) → `app/src/brand.ts` `BRAND` (imported JSON; keys starting with `_` are notes), build.mjs writes the
   title and favicon into dist/index.html and copies the logo to `dist/brand/`. Write user-visible names as
   `${BRAND.name}`; saved keys stay (`'sp.*'`, project `app: 'SurfacePaint'`, graph look key `SurfacePaint`).
-  `tools/brand_icons.py` makes the exe/project icons from `brand/logo.png`. REBRAND.md lists the Rust-side bits.
+  `tools/brand_icons.py` makes the exe icon from `brand/logo.png` and the project icon from `brand/project.png`
+  (a 1024 px render of `brand/project.svg`). REBRAND.md lists the Rust-side bits.
 - No downloaded texture materials ship (Library/Presets/Materials is gone); the preset smart materials use procedural
   materials (`proc: {id, params}` in smart layers). Never ship third-party models (Meet Mat was removed).
 - Sample head: `tools/make_head.py` (numpy, trimesh, xatlas) → `Model Presets For texture tests/Mascot_Head.obj`; sample

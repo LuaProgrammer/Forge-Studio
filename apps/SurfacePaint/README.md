@@ -349,6 +349,12 @@ If the mesh had no UVs (or you pressed *Generate new UVs*), tick **Mesh with the
 
 **Slow jobs** (opening, saving, exporting, baking, switching workspaces, Save to Library) show a moving bar with what is happening above the status bar, and the busy pointer.
 
+The **picked tool** in the tool strip sits on a darker square (20 % black) with its icon in the theme's accent color.
+
+**Icons**: SurfacePaint has its own program icon and an **SFP** project-file icon (from `brand/`). The window logo and
+the project-file icon are live; the icon built into `SurfacePaint.exe` changes the next time the desktop app is rebuilt
+on Windows (REBRAND.md). If Explorer still shows the old project-file icon, it is Windows' icon cache.
+
 The default layout matches Substance Painter 9/10: the Assets panel on the left, the 2D and 3D views in the middle, and the Texture set list, Layers / Texture set settings and Properties on the right. Display settings, History and Log sit in the side bar on the far right.
 
 - **Move any panel** by dragging its tab. Over another panel, over a floating window or over the viewport a **compass** appears in the middle: drop on its center to join that panel as a tab (over the viewport: float it), or on an arrow to dock above, below or beside it (over the viewport: dock at its left, right or bottom). Over a tab strip the other tabs slide aside and the tab drops right there, which also **reorders** tabs. Drop on the side bar to tuck it away, or anywhere else over the viewport to float it.

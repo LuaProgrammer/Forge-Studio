@@ -2,7 +2,8 @@
 
     python tools/brand_icons.py            (needs Pillow: pip install pillow)
 
-Reads brand/logo.png (square, 1024 px is best) and brand/brand.json, and writes:
+Reads brand/logo.png (square, 1024 px is best), brand/project.png (the project-file icon, square) and
+brand/brand.json, and writes:
   desktop/app/icons/icon.ico, icon.png   the program's icon (built into the .exe: rebuild the desktop app afterwards)
   desktop/app/icons/project.ico           the icon of project files in Explorer
   app/src/icons/project.ico               the same, shipped next to the app
@@ -45,7 +46,9 @@ def project_icon(label):
 
 icons = os.path.join(ROOT, 'desktop', 'app', 'icons')
 a = app_icon(); a.save(os.path.join(icons, 'icon.png')); a.save(os.path.join(icons, 'icon.ico'), sizes=SIZES)
-p = project_icon(B.get('projectLabel', 'SFP'))
+# the drawn project-file icon (brand/project.png, exported from brand/project.svg); without one, a page with the logo
+own = os.path.join(ROOT, 'brand', 'project.png')
+p = Image.open(own).convert('RGBA').resize((256, 256), Image.LANCZOS) if os.path.exists(own) else project_icon(B.get('projectLabel', 'SFP'))
 for path in (os.path.join(icons, 'project.ico'), os.path.join(ROOT, 'app', 'src', 'icons', 'project.ico')):
     p.save(path, sizes=SIZES)
 print('Icons written. Rebuild the desktop app (see REBRAND.md) so the .exe gets the new one.')
