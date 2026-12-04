@@ -12,6 +12,7 @@ import { applyLiveCorners, hasLiveCorners, rectCorner, starPath } from './geomet
 import { engine } from './geometry/boolean';
 import { hasGradient, refitStyle } from './paint/refit';
 import { fitRing } from './geometry/fit';
+import { ownPatches } from './cloneown';
 
 /** Commands operate on the store and commit one undo step each. */
 
@@ -140,7 +141,12 @@ export function unlinkClone(store: Store, id: string): string | null {
   const n = store.get(copy)!;
   n.transform = { ...c.transform };
   n.name = c.name.replace(/ \(clone\)$/, '');
-  if (c.style.opacity < 1) n.style = { ...n.style, opacity: n.style.opacity * c.style.opacity };
+  // The properties the clone kept for itself stay as they showed (on every shape: fill and stroke; on the top: blur,
+  // opacity); a replicated opacity still fades with the clone's own.
+  const { leaf, top } = ownPatches(c);
+  for (const d of store.descendants(copy)) { const k = store.get(d); if (k) k.style = { ...k.style, ...leaf }; }
+  n.style = { ...n.style, ...top };
+  if (!c.own?.includes('opacity') && c.style.opacity < 1) n.style = { ...n.style, opacity: n.style.opacity * c.style.opacity };
   store.changed(copy);
   store.remove(id);
   return copy;

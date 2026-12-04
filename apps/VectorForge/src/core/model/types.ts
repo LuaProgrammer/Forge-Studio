@@ -270,7 +270,13 @@ export interface RadialNode extends Base { type: 'radial'; params: RadialParams;
 export interface OffsetNode extends Base { type: 'offset'; d: PathData; distance: number; source?: string }
 /** Inkscape's clone (Alt+D): draws its original (`ref`) in its own place; the original's shape and style follow live. */
 /** A clone; `mirror` (a page-space matrix) marks a Symmetry copy: it stays that transform of its original. */
-export interface CloneNode extends Base { type: 'clone'; ref: string; mirror?: [number, number, number, number, number, number] }
+/** The properties a clone can keep for itself instead of replicating from its original (see core/cloneown.ts). */
+export type CloneProp = 'fill' | 'stroke' | 'blur' | 'opacity';
+export interface CloneNode extends Base {
+  type: 'clone'; ref: string; mirror?: [number, number, number, number, number, number];
+  /** Properties excluded from the replication: the clone draws its own value of these (Inkscape's Clone Original, by property). */
+  own?: CloneProp[];
+}
 export type VNode = LayerNode | GroupNode | PathNode | RectNode | StarNode | EllipseNode | ImageNode | TextNode | BooleanNode | RadialNode | OffsetNode | CloneNode;
 export type NodeType = VNode['type'];
 export type ContainerNode = LayerNode | GroupNode | BooleanNode | RadialNode;

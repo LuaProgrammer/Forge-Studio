@@ -9,6 +9,7 @@ import { drawHalftone, hardMask } from '../paint/halftone';
 import { isGradX } from '../paint/gradx';
 import { widthOutline } from '../geometry/width';
 import { toPath2D, tracePath } from '../geometry/path';
+import { withCloneStyles, wrapperStyle } from '../cloneown';
 import { fillLayers, onPaintReady, paintOpacity, paintStyle, strokeLayers, type PaintEnv } from './paint';
 import { fxBlur, fxChangesGeometry, fxGeometry, fxReach, fxShadow, type PaintFx } from '../paint/paintfx';
 
@@ -151,7 +152,8 @@ export class Renderer {
     if (opts.skip?.has(id)) return;
     const inc = included || !opts.only || opts.only.has(id);
     if (opts.only && !inc && !this.containsAny(id, opts.only)) return;
-    const st = n.style;
+    // A clone's excluded opacity / blur are drawn on its original (see cloneown.ts), not again around it.
+    const st = wrapperStyle(n);
     if (opts.cull && n.type !== 'layer' && n.type !== 'group' && n.type !== 'radial' && n.type !== 'clone' && !n.effects?.length) {
       const b = leafWorldBounds(this.store, id);
       if (b) {
@@ -269,7 +271,7 @@ export class Renderer {
       case 'clone': {
         // The original drawn in the clone's place: its own transform is replaced by the clone's.
         const o = this.store.get(n.ref);
-        if (o) cloneDepth(n.ref, () => this.drawNode(ctx, n.ref, multiply(m, invert(transformToMatrix(o.transform))), { ...opts, cull: undefined }, inc));
+        if (o) cloneDepth(n.ref, () => withCloneStyles(this.store, n, () => this.drawNode(ctx, n.ref, multiply(m, invert(transformToMatrix(o.transform))), { ...opts, cull: undefined }, inc)));
         return;
       }
       case 'image': {
@@ -608,7 +610,7 @@ export class Renderer {
       }
       case 'clone': {
         const o = this.store.get(n.ref);
-        return !!o && !!cloneDepth(n.ref, () => this.hitSubtree(ctx, n.ref, multiply(m, invert(transformToMatrix(o.transform))), world, tolerance));
+        return !!o && !!cloneDepth(n.ref, () => withCloneStyles(this.store, n, () => this.hitSubtree(ctx, n.ref, multiply(m, invert(transformToMatrix(o.transform))), world, tolerance)));
       }
       default: {
         const b = localBounds(this.store, id);
@@ -663,7 +665,7 @@ export class Renderer {
     if (!n || !n.visible) return false;
     const mm = multiply(m, transformToMatrix(n.transform));
     if (n.type === 'group' || n.type === 'layer') return n.children.some((c) => this.hitSubtree(ctx, c, mm, world, tol));
-    if (n.type === 'clone') { const o = this.store.get(n.ref); return !!o && !!cloneDepth(n.ref, () => this.hitSubtree(ctx, n.ref, multiply(mm, invert(transformToMatrix(o.transform))), world, tol)); }
+    if (n.type === 'clone') { const o = this.store.get(n.ref); return !!o && !!cloneDepth(n.ref, () => withCloneStyles(this.store, n, () => this.hitSubtree(ctx, n.ref, multiply(mm, invert(transformToMatrix(o.transform))), world, tol))); }
     ctx.setTransform(...mm);
     const p = this.path2D(id);
     if (p) return this.hitShape(ctx, n, p, world, tol / (Math.sqrt(Math.abs(mm[0] * mm[3] - mm[1] * mm[2])) || 1), false);

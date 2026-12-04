@@ -4,6 +4,7 @@ import { rectCorner } from '../core/geometry/corners';
 import { markerD } from '../core/geometry/markers';
 import { invert, matrixToSVG, multiply, transformToMatrix, translate, type Mat, type Rect } from '../core/math/matrix';
 import type { Store } from '../core/model/store';
+import { withCloneStyles, wrapperStyle } from '../core/cloneown';
 import type { Paint, StrokePaint, Style, TextNode } from '../core/model/types';
 import { fxBlur, fxChangesGeometry, fxGeometry, fxShadow, type PaintFx } from '../core/paint/paintfx';
 import { inkGeometry, nodeGeometry, radialInstances, selectionBounds, textHasEffects, textLayout } from '../core/geometry/compute';
@@ -335,6 +336,13 @@ class Writer {
         // A whole document: Inkscape's <use> (its transform = the clone's, minus the original's). Exporting a selection:
         // the original's content inline, since it may not be in the file.
         const local = m ?? transformToMatrix(n.transform);
+        // Properties the clone keeps for itself (cloneown.ts): a <use> can't override its original's own values, so
+        // the original's content is written inline with them (ids made unique: the original is in the file too).
+        if (n.own?.length) {
+          const inner = withCloneStyles(this.store, n, () => this.node(n.ref, [1, 0, 0, 1, 0, 0]));
+          const body = this.opts.ids?.length ? inner : inner.replace(/ id="([^"]*)"/g, (_, x: string) => ` id="${x}-${esc(n.id)}"`);
+          return `<g ${common}${t} ${this.style(wrapperStyle(n), false)}>${body}</g>`;
+        }
         if (!this.opts.ids?.length) return `<use ${common} xlink:href="#${esc(n.ref)}" transform="${matrixToSVG(multiply(local, invert(transformToMatrix(o.transform)))) || 'translate(0,0)'}" ${this.style(n.style, false)}/>`;
         return `<g ${common}${t} ${this.style(n.style, false)}>${this.node(n.ref, [1, 0, 0, 1, 0, 0])}</g>`;
       }

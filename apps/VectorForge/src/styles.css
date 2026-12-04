@@ -2217,3 +2217,15 @@ body.theme-light .ce-bi { color: #a16207; } body.theme-light .ce-br { color: #37
 .sf-it.on { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
 .sf-foot { display: flex; align-items: center; gap: 8px; border-top: 1px solid var(--line); padding-top: 8px; }
 .sf-file { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
+
+/* Clone property toggles (Properties › Appearance on a clone): linked = replicated from the original (dimmed row),
+   own = excluded from the replication (accented button, full-strength row). */
+.clone-prop { position: relative; }
+.row.clone-prop { align-items: center; gap: 6px; }
+.row.clone-prop > :not(.clone-toggle) { flex: 1 1 auto; min-width: 0; }
+.clone-toggle { flex: 0 0 auto; color: var(--muted); }
+.clone-toggle.active { color: var(--accent); }
+.clone-linked > :not(.clone-toggle):not(.pl-head),
+.clone-linked > .pl-head > :not(.clone-toggle) { opacity: .55; transition: opacity .12s; }
+.clone-linked:hover > :not(.clone-toggle):not(.pl-head),
+.clone-linked:hover > .pl-head > :not(.clone-toggle) { opacity: 1; }

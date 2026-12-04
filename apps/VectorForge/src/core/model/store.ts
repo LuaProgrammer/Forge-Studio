@@ -198,7 +198,7 @@ export class Store {
     const { transform, style, ...rest } = patch;
     Object.assign(n, rest);
     if (transform) n.transform = { ...n.transform, ...transform };
-    if (style) n.style = { ...n.style, ...style };
+    if (style) { Store.beforeStyle?.(this, id, style); n.style = { ...n.style, ...style }; }
     this.touch(id);
     if (!silent) this.emit('change');
   }
@@ -237,6 +237,8 @@ export class Store {
     this.emit('structure');
   }
 
+  /** Set by cloneown.ts: a style change to a clone keeps the changed properties as the clone's own. */
+  static beforeStyle: ((store: Store, id: string, style: Partial<Style>) => void) | null = null;
   /** Set by commands.ts: clones of something being removed become plain copies. */
   static beforeRemove: ((store: Store, id: string) => void) | null = null;
   remove(id: string) {

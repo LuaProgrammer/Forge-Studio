@@ -279,6 +279,10 @@ export const ICONS = {
   ungroup: P_(rr(2.5, 2.5, 9, 9, 1.6) + rr(12.5, 12.5, 9, 9, 1.6)) + P_('M14 4h6v6h-2V6h-4ZM4 14h2v4h4v2H4Z', SOFT),
   // Clone: the original (solid) and its live copy (soft) joined by a link chain.
   clone: P_(ci(7, 7, 5.2)) + P_(ci(17, 17, 5.2), SOFT) + P_('M9.6 12.6l3-3 1.8 1.8-3 3Z'),
+  // A clone's property, replicated from its original: the original's swatch (solid) joined to the clone's (soft).
+  cloneSync: P_(rr(2, 2, 8.5, 8.5, 2)) + P_(rr(13.5, 13.5, 8.5, 8.5, 2), SOFT) + P_(rotRect(12, 12, 45, -4.6, -1.4, 9.2, 2.8)),
+  // A clone's property excluded from the replication: the clone's own swatch (solid), the original faint, the link cut.
+  cloneOwn: P_(rr(2, 2, 8.5, 8.5, 2), FAINT) + P_(rr(13.5, 13.5, 8.5, 8.5, 2)) + P_(rotRect(12, 12, -45, -5, -1.2, 10, 2.4)),
   // Paint bucket, calligraphy nib, spray can, tweak (a push brush)
   bucket: P_('M3.2 10.5 10.5 3.2l8.8 8.8-7.3 7.3a2 2 0 0 1-2.8 0l-6-6a2 2 0 0 1 0-2.8Z', SOFT) + P_('M3.6 11.8h15.2l-6.8 6.8a2 2 0 0 1-2.8 0Z') + P_('M20.6 14.5c1.2 1.8 2 3 2 4a2 2 0 0 1-4 0c0-1 .8-2.2 2-4Z'),
   calligraphy: P_('M14.4 2.6l7 7-8.6 8.6-7-7Z', SOFT) + P_('M5.1 12.6l6.3 6.3-6.7 2.5a1.2 1.2 0 0 1-1.6-1.6Z') + P_('M15.2 1.8a1.5 1.5 0 0 1 2.1 0l4.9 4.9a1.5 1.5 0 0 1 0 2.1l-.8.8-7-7Z'),

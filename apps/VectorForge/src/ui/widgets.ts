@@ -2,6 +2,7 @@ import { colorsOnly } from '../core/model/factory';
 import type { Editor } from '../core/editor';
 import type { Paint, Style } from '../core/model/types';
 import { topLevelSelection } from '../core/commands';
+import { effectiveStyle } from '../core/cloneown';
 import { DEFAULT_FIT_BOX } from '../core/paint/refit';
 import { paintPreview } from '../core/renderer/paint';
 import { h, svgIcon } from './dom';
@@ -131,7 +132,8 @@ export function styleTargets(ed: Editor): string[] {
 /** The style the color panels show: the first selected object's, or the style for new objects. */
 export function activeStyle(ed: Editor): Style {
   const t = styleTargets(ed)[0];
-  return t ? ed.store.get(t)!.style : ed.currentStyle;
+  // A clone shows what it draws: its original's style, with the properties it keeps for itself.
+  return t ? (ed.store.get(t)!.type === 'clone' ? effectiveStyle(ed.store, t) : ed.store.get(t)!.style) : ed.currentStyle;
 }
 
 export function getPaint(ed: Editor, which = ed.paintTarget): Paint { return activeStyle(ed)[which]; }
@@ -163,7 +165,7 @@ export function setStyle(ed: Editor, patch: Partial<Style>, commit: string | fal
  */
 export function getOpacity(ed: Editor): number {
   const id = topLevelSelection(ed.store)[0];
-  return id ? ed.store.get(id)!.style.opacity : ed.currentStyle.opacity;
+  return id ? (ed.store.get(id)!.type === 'clone' ? effectiveStyle(ed.store, id) : ed.store.get(id)!.style).opacity : ed.currentStyle.opacity;
 }
 export function setOpacity(ed: Editor, v: number, commit: string | false) {
   const ids = topLevelSelection(ed.store), o = Math.max(0, Math.min(1, v));

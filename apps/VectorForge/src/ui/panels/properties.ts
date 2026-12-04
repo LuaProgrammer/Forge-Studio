@@ -27,6 +27,10 @@ import { ICONS, type IconName } from '../icons';
 import { activeStyle, getOpacity, Panel, rememberStrokeWidth, setOpacity, setStyle, styleTargets } from '../widgets';
 import { transformBlock } from '../transformblock';
 import { pageChecks } from '../page-backdrop';
+import { withCloneToggle } from '../components/clonetoggle';
+import { CLONE_PROPS, setAllCloneOwn } from '../../core/cloneown';
+import { selectOriginal, unlinkSelection } from '../../core/commands';
+import type { CloneNode, CloneProp } from '../../core/model/types';
 
 /**
  * Properties (Illustrator's main panel): only what applies to the current selection — Transform, the shape's own
@@ -62,7 +66,8 @@ export class PropertiesPanel extends Panel {
       else if (n.blend) this.blendSection(n);
       else this.layoutSection(n);
     }
-    this.appearanceSection(nodes.length === 1 && n.type === 'rect' ? n : null);
+    if (nodes.length === 1 && n.type === 'clone') this.cloneSection(n);
+    this.appearanceSection(nodes.length === 1 && n.type === 'rect' ? n : null, nodes.length === 1 && n.type === 'clone' ? n : null);
     if (nodes.length >= 2) this.booleanSection(null);
     else if (['path', 'rect', 'ellipse', 'star', 'boolean', 'offset', 'group', 'text'].includes(n.type)) {
       // One object: the operations that work on one (Break Apart, Split Path, Stroke to Path).
@@ -642,15 +647,52 @@ export class PropertiesPanel extends Panel {
   }
 
   /** Fill, stroke, opacity (a group's own: it fades as a whole) and, for rectangles, the corner radii. */
-  private appearanceSection(rect: RectNode | null) {
+  private appearanceSection(rect: RectNode | null, clone: CloneNode | null = null) {
     const ed = this.ed;
+    const fill = this.paintRow('fill'), stroke = this.paintRow('stroke'), blur = this.blurPair();
+    const opacity = this.slider('Opacity', () => Math.round(getOpacity(ed) * 100), (v, f) => setOpacity(ed, v / 100, f ? 'Opacity' : false), 0, 100, 1, '%', { integer: true, prop: 'opacity', title: 'Opacity of the selected objects (a group fades as a whole)' });
+    // A clone: a toggle beside each property, to exclude it from the replication (the clone keeps its own value).
+    const op = clone ? this.cloneToggle(clone, 'opacity', h('div', { class: 'row' }, opacity)) : opacity;
+    if (clone) {
+      this.cloneToggle(clone, 'fill', fill, fill.querySelector<HTMLElement>('.pl-head')!);
+      this.cloneToggle(clone, 'stroke', stroke, stroke.querySelector<HTMLElement>('.pl-head')!);
+      this.cloneToggle(clone, 'blur', blur);
+    }
     this.sub('Appearance',
-      this.paintRow('fill'),
-      this.paintRow('stroke'),
-      this.blurPair(),
-      this.slider('Opacity', () => Math.round(getOpacity(ed) * 100), (v, f) => setOpacity(ed, v / 100, f ? 'Opacity' : false), 0, 100, 1, '%', { integer: true, prop: 'opacity', title: 'Opacity of the selected objects (a group fades as a whole)' }),
+      fill,
+      stroke,
+      blur,
+      op,
       ...(rect ? this.cornerRows(rect) : []),
-      rect ? null : this.hint('Corners of paths and shapes: select them on the canvas, double-click one for the Corners window.'),
+      rect || clone ? null : this.hint('Corners of paths and shapes: select them on the canvas, double-click one for the Corners window.'),
+    );
+  }
+
+  /**
+   * The clone toggle beside one property (components/clonetoggle.ts): `host` is the property's row, `slot` where the
+   * button goes (the row itself unless given). Kept in step after undo or an edit that made the property the clone's own.
+   */
+  private cloneToggle(c: CloneNode, prop: CloneProp, host: HTMLElement, slot?: HTMLElement): HTMLElement {
+    const label = CLONE_PROPS.find((d) => d.key === prop)!.label.toLowerCase();
+    const o = { store: this.ed.store, id: c.id, prop, onChange: (own: boolean) => { this.commit(own ? `Clone: own ${label}` : `Clone: replicate ${label}`); this.ed.requestRender(); this.schedule(); } };
+    const t = withCloneToggle(host, o, slot);
+    this.bindings.push({ el: document.createElement('input'), get: () => '', sync: () => t.sync() });
+    return host;
+  }
+
+  /** A clone (Inkscape's Alt+D): its original, the properties it keeps for itself, and the clone commands. */
+  private cloneSection(c: CloneNode) {
+    const s = this.ed.store, o = s.get(c.ref);
+    const own = c.own ?? [];
+    const names = CLONE_PROPS.filter((d) => own.includes(d.key)).map((d) => d.label.toLowerCase());
+    this.sub('Clone',
+      this.hint(o ? `Replicates “${o.name}”. ${names.length ? `Keeps its own ${names.join(', ')}.` : 'Every property follows the original.'} Use the toggle beside a property in Appearance to exclude it from the replication (editing a property here does it for you).` : 'Its original is gone.'),
+      this.row(
+        this.btn('Select Original', () => selectOriginal(s), '', 'Select the object this clone replicates (Shift+D)'),
+        this.btn('Unlink Clone', () => unlinkSelection(s), '', 'Make it a plain copy, keeping how it looks (Alt+Shift+D)')),
+      this.row(
+        this.btn('Own all', () => { setAllCloneOwn(s, c.id, true); this.commit('Clone: own all properties'); this.schedule(); }, '', 'Exclude every property from the replication'),
+        this.btn('Replicate all', () => { setAllCloneOwn(s, c.id, false); this.commit('Clone: replicate all properties'); this.schedule(); }, '', 'Follow the original for every property again')),
     );
   }
 
