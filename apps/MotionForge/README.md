@@ -70,7 +70,8 @@ remember their own arrangement. Window › Reset panel layout puts everything ba
 Browser shortcuts (print, find, reload, page zoom, history, bookmarks…), the browser's context menu, Ctrl+wheel zoom,
 image dragging, middle-click autoscroll, back / forward and autofill are off.
 
-Spell checking is on for names and text. The red underlines come from Windows (WebView2). Right-clicking a word offers
+Spell checking is on for names and text. The red underlines come from Windows (WebView2). Right-clicking anywhere on a
+misspelled word selects it and offers
 corrections from the Rust engine, using the English (US) dictionary only.
 
 ## Desktop security

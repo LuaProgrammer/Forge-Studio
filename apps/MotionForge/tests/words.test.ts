@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest';
-import { isSpellField, wordAt } from '../src/ui/spellcheck';
+import { isSpellBox, textBoxOf } from '../src/ui/spell/textfield';
+import { wordAt } from '../src/ui/spell/words';
 
 describe('the word under the pointer', () => {
   it('is found from anywhere inside it', () => {
@@ -27,10 +28,11 @@ describe('which fields are spell checked', () => {
     return el;
   };
   it('only text fields that opted in', () => {
-    expect(isSpellField(make('textarea', { spellcheck: 'true' }))).toBe(true);
-    expect(isSpellField(make('input', { spellcheck: 'true' }))).toBe(true);
-    expect(isSpellField(make('input', { spellcheck: 'false' }))).toBe(false);
-    expect(isSpellField(make('input', { type: 'number', spellcheck: 'true' }))).toBe(false);
-    expect(isSpellField(make('div', { spellcheck: 'true' }))).toBe(false);
+    const spell = (el: Element) => { const box = textBoxOf(el); return !!box && isSpellBox(box); };
+    expect(spell(make('textarea', { spellcheck: 'true' }))).toBe(true);
+    expect(spell(make('input', { spellcheck: 'true' }))).toBe(true);
+    expect(spell(make('input', { spellcheck: 'false' }))).toBe(false);
+    expect(spell(make('input', { type: 'range', spellcheck: 'true' }))).toBe(false);
+    expect(spell(make('div', { spellcheck: 'true' }))).toBe(false);
   });
 });
