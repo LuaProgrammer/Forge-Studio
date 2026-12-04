@@ -52,17 +52,23 @@ async function exeFonts(): Promise<FontFamily[]> {
       try {
         // The header and table directory sit at the start; the name table is read where it is.
         const head = new DataView(await n.filesystem.readBinaryFile(path, { pos: 0, size: 4096 }));
-        let off = 0;
-        if (u32(head, 0) === 0x74746366) off = u32(head, 12); // 'ttcf': first font in the collection
-        const hd = off ? new DataView(await n.filesystem.readBinaryFile(path, { pos: off, size: 4096 })) : head;
-        const num = u16(hd, 4);
-        for (let i = 0; i < num; i++) {
-          const rec = 12 + i * 16;
-          if (u32(hd, rec) !== 0x6e616d65) continue; // 'name'
-          const toff = u32(hd, rec + 8), tlen = Math.min(u32(hd, rec + 12), 256 * 1024);
-          const nm = readNames(new DataView(await n.filesystem.readBinaryFile(path, { pos: toff, size: tlen })));
-          if (nm) { if (!fams.has(nm[0])) fams.set(nm[0], new Set()); fams.get(nm[0])!.add(nm[1]); }
-          break;
+        // A .ttc holds several fonts (often several families): each one's header is read.
+        const offs: number[] = [0];
+        if (u32(head, 0) === 0x74746366) { // 'ttcf'
+          offs.length = 0;
+          for (let i = 0, c = Math.min(u32(head, 8), 64); i < c; i++) offs.push(u32(head, 12 + i * 4));
+        }
+        for (const off of offs) {
+          const hd = off ? new DataView(await n.filesystem.readBinaryFile(path, { pos: off, size: 4096 })) : head;
+          const num = u16(hd, 4);
+          for (let i = 0; i < num; i++) {
+            const rec = 12 + i * 16;
+            if (u32(hd, rec) !== 0x6e616d65) continue; // 'name'
+            const toff = u32(hd, rec + 8), tlen = Math.min(u32(hd, rec + 12), 256 * 1024);
+            const nm = readNames(new DataView(await n.filesystem.readBinaryFile(path, { pos: toff, size: tlen })));
+            if (nm) { if (!fams.has(nm[0])) fams.set(nm[0], new Set()); fams.get(nm[0])!.add(nm[1]); }
+            break;
+          }
         }
       } catch { /* unreadable font file */ }
     }
@@ -81,22 +87,58 @@ async function browserFonts(): Promise<FontFamily[]> {
   } catch { return []; }
 }
 
-/** The installed fonts, sorted; falls back to a few common ones. `refresh` rescans. */
+const listeners = new Set<(f: FontFamily[]) => void>();
+/** Called with the new list whenever a rescan finds a different set of fonts (at launch, or from the reload button). */
+export function onFontsChanged(f: (fonts: FontFamily[]) => void): () => void { listeners.add(f); return () => listeners.delete(f); }
+const same = (a: FontFamily[] | null, b: FontFamily[]) => !!a && a.length === b.length && a.every((x, i) => x.family === b[i].family && x.styles.join() === b[i].styles.join());
+let launchScan = false;
+
+async function scan(): Promise<FontFamily[] | null> {
+  const found = native() ? await exeFonts() : await browserFonts();
+  if (!found.length) return null;
+  return found.sort((a, b) => a.family.localeCompare(b.family));
+}
+
+/**
+ * The installed fonts, sorted; falls back to a few common ones. `refresh` rescans. The list kept from last time shows
+ * at once, but every launch rescans behind it, so a font installed since then appears (listeners hear of it).
+ */
 export function systemFonts(refresh = false): Promise<FontFamily[]> {
   if (cache && !refresh) return Promise.resolve(cache);
   if (!refresh) {
-    try { const c = JSON.parse(localStorage.getItem(KEY) ?? 'null') as FontFamily[] | null; if (c?.length) { cache = c; return Promise.resolve(c); } } catch { /* none */ }
+    try { const c = JSON.parse(localStorage.getItem(KEY) ?? 'null') as FontFamily[] | null; if (c?.length) { cache = c; void rescanOnLaunch(); return Promise.resolve(c); } } catch { /* none */ }
   }
   loading ??= (async () => {
-    const found = native() ? await exeFonts() : await browserFonts();
-    const all = found.length ? found : BUILTIN.map((family) => ({ family, styles: ['Regular'] }));
-    all.sort((a, b) => a.family.localeCompare(b.family));
+    launchScan = true;
+    const found = await scan();
+    const all = found ?? BUILTIN.map((family) => ({ family, styles: ['Regular'] }));
     cache = all;
-    if (found.length) try { localStorage.setItem(KEY, JSON.stringify(all)); } catch { /* full */ }
+    if (found) try { localStorage.setItem(KEY, JSON.stringify(all)); } catch { /* full */ }
     loading = null;
     return all;
   })();
   return loading;
+}
+
+/** Once per launch: read the fonts again behind the saved list (a browser only when it may ask / already allowed). */
+async function rescanOnLaunch() {
+  if (launchScan) return;
+  launchScan = true;
+  const found = await scan();
+  if (found && !same(cache, found)) { cache = found; try { localStorage.setItem(KEY, JSON.stringify(found)); } catch { /* full */ } listeners.forEach((f) => f(found)); }
+}
+
+/** Read the installed fonts again now (the reload button). Resolves with how many families are new. */
+export async function reloadFonts(): Promise<{ fonts: FontFamily[]; added: string[] }> {
+  const before = new Set((cache ?? []).map((f) => f.family));
+  launchScan = true;
+  const found = await scan();
+  if (!found) return { fonts: cache ?? [], added: [] };
+  const changed = !same(cache, found);
+  cache = found;
+  try { localStorage.setItem(KEY, JSON.stringify(found)); } catch { /* full */ }
+  if (changed) listeners.forEach((f) => f(found));
+  return { fonts: found, added: found.map((f) => f.family).filter((f) => !before.has(f)) };
 }
 /** Fonts found so far without waiting (null until a scan has run). */
 export const knownFonts = () => cache;

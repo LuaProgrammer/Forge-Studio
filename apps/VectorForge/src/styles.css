@@ -672,9 +672,9 @@ h4.key-head { margin: 10px 0 4px; }
 .cm-sw.on { box-shadow: 0 0 0 2px var(--text-hi); }
 
 .cb-snap { order: 99; margin-left: auto; gap: 3px; padding-left: 8px; }
-.cb-snap .cb-magnet { width: 32px; height: 26px; border: 1px solid var(--line); }
+.cb-snap .cb-magnet { width: 24px; height: 21px; padding: 0; border: 1px solid var(--line); }
 .cb-snap .cb-magnet.on { border-color: var(--accent); }
-.cb-snapdrop { width: 28px; height: 26px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: var(--r); color: var(--text); background: var(--field); }
+.cb-snapdrop { width: 20px; height: 21px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: var(--r); color: var(--text); background: var(--field); }
 .cb-snapdrop:hover { background: var(--hover); color: var(--text-hi); }
 .radial-dlg .row input[type=range] { flex: 1; }
 .rd-num { width: 56px !important; flex: none; }
@@ -2184,7 +2184,8 @@ body.theme-light .ce-bi { color: #a16207; } body.theme-light .ce-br { color: #37
 .bar-wrap.commands .cmdbar { margin-right: var(--grip-w, 10px); }
 .cmd-special .cb-snap { order: 0; margin-left: 0; padding-left: 0; gap: 1px; }
 /* Every control on the bar is a button's size: the magnet and its drop-down too. */
-.cmdbar .cb-snap .cb-magnet, .cmdbar .cb-snap .cb-snapdrop { width: 28px; height: 26px; padding: 0; border: 0; border-radius: var(--r); background: transparent; color: var(--text); display: grid; place-items: center; }
+.cmdbar .cb-snap .cb-magnet, .cmdbar .cb-snap .cb-snapdrop { width: 20px; height: 21px; padding: 0; border: 0; border-radius: var(--r); background: transparent; color: var(--text); display: grid; place-items: center; }
+.cmdbar .cb-snap .cb-magnet { width: 22px; }
 .cmdbar .cb-snap .cb-magnet:hover, .cmdbar .cb-snap .cb-snapdrop:hover { background: var(--hover); color: var(--text-hi); }
 .cmdbar .cb-snap .cb-magnet.on { background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--accent-hi); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent); }
 .cmd-special.lifted { position: relative; z-index: 3; background: var(--panel); box-shadow: 0 4px 12px var(--shadow); border-radius: var(--r); }
@@ -2229,3 +2230,10 @@ body.theme-light .ce-bi { color: #a16207; } body.theme-light .ce-br { color: #37
 .clone-linked > .pl-head > :not(.clone-toggle) { opacity: .55; transition: opacity .12s; }
 .clone-linked:hover > :not(.clone-toggle):not(.pl-head),
 .clone-linked:hover > .pl-head > :not(.clone-toggle) { opacity: 1; }
+
+/* Font box with its reload button beside it. */
+.font-field { display: flex; align-items: center; gap: 3px; flex: 1 1 0; min-width: 0; }
+.font-field > .dd { flex: 1 1 0; min-width: 0; }
+.font-reload { flex: none; }
+.font-reload.busy svg { animation: vf-spin .8s linear infinite; }
+@keyframes vf-spin { to { transform: rotate(360deg); } }

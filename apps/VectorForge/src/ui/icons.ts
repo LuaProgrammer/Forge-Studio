@@ -334,6 +334,8 @@ export const ICONS = {
   // History: a clock face (soft) with its hands and a tick at twelve (full tone).
   history: P_(ci(12, 12, 9.5), SOFT) + P_(rr(11, 6, 2, 7.2, 1) + rotRect(12, 12, -50, -1, -1, 2, 6.2) + rr(11.2, 3.2, 1.6, 1.8, 0.6)),
   undo: P_('M8.5 3.3 2.3 9.4l6.2 6.1v-4.1H14a3.8 3.8 0 0 1 0 7.6h-3V21.6h3a6.6 6.6 0 0 0 0-13.2H8.5Z'),
+  // Reload: a circular arrow (the first soft ring is what's being read again).
+  reload: P_(ci(12, 12, 2.3), SOFT) + P_('M12 3.6a8.4 8.4 0 1 0 8.1 10.6h-2.3A6.2 6.2 0 1 1 12 5.8c1.6 0 3 .6 4.2 1.6L13.6 10H20.4V3.2l-2.6 2.6A8.4 8.4 0 0 0 12 3.6Z'),
   redo: `<g transform="translate(24 0) scale(-1 1)">${P_('M8.5 3.3 2.3 9.4l6.2 6.1v-4.1H14a3.8 3.8 0 0 1 0 7.6h-3V21.6h3a6.6 6.6 0 0 0 0-13.2H8.5Z')}</g>`,
   download: P_('M12 15.5 6.6 10.1l1.9-1.9 2.2 2.2V2.8h2.6v7.6l2.2-2.2 1.9 1.9Z') + P_('M3.2 13.3h2.7v5.1h12.2v-5.1h2.7V20a1.5 1.5 0 0 1-1.5 1.5H4.7A1.5 1.5 0 0 1 3.2 20Z', SOFT),
   exportI: P_('M12 2.3l5.4 5.4-1.9 1.9-2.2-2.2V15h-2.6V7.4L8.5 9.6 6.6 7.7Z') + P_('M3.2 13.3h2.7v5.1h12.2v-5.1h2.7V20a1.5 1.5 0 0 1-1.5 1.5H4.7A1.5 1.5 0 0 1 3.2 20Z', SOFT),
