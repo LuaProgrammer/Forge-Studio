@@ -1,7 +1,6 @@
 /* Menu bar, options bar, tool column, document tabs, viewport and status bar. */
 /* menu */
 #menubar{display:flex;align-items:center;background:var(--bg);border-bottom:1px solid var(--border);padding:0 6px;gap:1px;position:relative;z-index:50}
-#menubar .logo{width:22px;height:22px;margin:0 8px 0 2px;border-radius:4px;background:linear-gradient(135deg,#7b61ff,#c86bff);display:grid;place-items:center;color:#fff;font-weight:700;font-size:10.5px;letter-spacing:-.5px}
 #title{margin-left:auto;color:var(--dim);padding-right:8px;font-size:11px}
 /* settings bar */
 #options{display:flex;align-items:center;gap:10px;padding:0 10px;background:var(--panel);border-bottom:1px solid var(--border);white-space:nowrap;overflow:hidden;min-width:0}

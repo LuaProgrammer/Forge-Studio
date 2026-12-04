@@ -20,11 +20,12 @@ export function buildPanels(shell: Shell) {
     { id: 'sheet', title: 'Sprite sheet', icon: 'tileGrid', el: shell.panels.sheet },
     { id: 'timeline', title: 'Timeline', icon: 'mfFilm', el: shell.panels.timeline, axis: 'row' },
   ], WORKSPACES);
-  // top dock · tools · left dock · canvas · panel strip · right dock · bottom dock
-  shell.app.insertBefore(panels.top, shell.main);
+  // tools · left dock · canvas column (top dock, canvas, bottom dock) · panel strip · right dock — as in VectorForge,
+  // so the timeline sits under the canvas only and the side panels keep the window's full height.
+  shell.center.prepend(panels.top);
   shell.main.insertBefore(panels.left, shell.center);
   shell.main.append(stripWrap(panels.strip), panels.right);
-  shell.app.insertBefore(panels.bottom, shell.main.nextSibling);
+  shell.center.append(panels.bottom);
   document.body.append(panels.layer);
   // Showing a panel again: let it draw itself at its new size.
   panels.onRender(() => requestAnimationFrame(() => EaseUI.refresh()));

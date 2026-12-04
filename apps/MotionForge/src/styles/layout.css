@@ -11,6 +11,10 @@
 #toolbar.two .tsep { width: 100%; margin: 4px 8px; }
 .center { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--paste); }
 .dock.top, .dock.bottom { flex: none; }
+/* The docks above and below the canvas stand apart from it: a margin around them and their groups framed. */
+.dock.bottom:not(.empty) { padding: 6px; background: var(--win); }
+.dock.top:not(.empty) { padding: 6px; background: var(--win); }
+.dock.top:not(.empty) .dock-group, .dock.bottom:not(.empty) .dock-group { border: 1px solid var(--vf-line); border-radius: var(--r); overflow: hidden; }
 body.sheetmode #toolbar { visibility: hidden; }
 /* panels in docks */
 .panel-park { display: none !important; }

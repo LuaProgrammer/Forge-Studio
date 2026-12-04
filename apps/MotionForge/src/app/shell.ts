@@ -18,7 +18,7 @@ export function buildShell(): Shell {
       h('span', { id: 'st-doc' }), h('span', { id: 'st-pos' }), h('span', { id: 'st-msg' })));
   const main = h('div', { class: 'main' }, toolbar, center);
   app.replaceChildren(
-    h('div', { id: 'menubar' }, h('div', { class: 'logo', title: BRAND.name }, BRAND.badge), h('div', { id: 'menus' }), h('div', { id: 'title' })),
+    h('div', { id: 'menubar' }, h('div', { id: 'menus' }), h('div', { id: 'title' })),
     h('div', { id: 'options' }),
     main,
     h('div', { id: 'modal' }));
