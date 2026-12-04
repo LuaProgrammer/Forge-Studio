@@ -1,0 +1,17 @@
+{
+  "_about": "Everything that names or pictures the app. Change it here, then run `npm run brand` (the builds run it too). Keys starting with _ are notes.",
+  "name": "MotionForge",
+  "_name": "Window titles, menus, the About box, the exe and HTML file names, the installed app's name.",
+  "badge": "Mf",
+  "_badge": "The two letters in the menu bar.",
+  "tagline": "Keyframe animation for Roblox UI",
+  "description": "offline 2D keyframe animation editor for UI effects and Roblox sprite sheets.",
+  "themeColor": "#2b2b2b",
+  "accentColor": "#7b61ff",
+  "accentColor2": "#c86bff",
+  "appId": "app.motionforge.desktop",
+  "_appId": "The desktop app's id. Changing it makes Windows treat it as a different app (its saved settings start fresh).",
+  "logo": "logo.svg",
+  "_logo": "The app icon (SVG). `npm run brand` copies it to public/icons/favicon.svg; `npm run icons` makes the PNG sizes from it.",
+  "_kept": "Saved data keeps its own ids so old files still open: the .mfproj extension, the 'motionforge' project format and the mf.* settings keys."
+}

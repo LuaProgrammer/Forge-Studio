@@ -1,0 +1,45 @@
+import { Play } from '../anim/playback';
+import { KeyMap, Keys, typing } from './keymap';
+import { $ } from '../core/util';
+import { S, selLayer } from '../state/app-state';
+import { NodeBar } from '../tools/node-bar';
+import { Nodes, exitNodeEdit } from '../tools/node-editor';
+import { Builder } from '../tools/shape-builder';
+import { TextEdit } from '../tools/text-edit';
+import { ColorPop } from '../ui/components/color-popup';
+import { EaseUI } from '../ui/easing/ease-panel';
+import { UI } from '../ui/ui';
+import { View } from '../view/viewport';
+
+
+addEventListener('keydown', e => {
+  if (Keys.alt !== e.altKey) { Keys.alt = e.altKey; View.request(); }
+  if (e.key === 'Alt' && !typing(e)) e.preventDefault();
+  if ($('#modal').classList.contains('on') || ColorPop.el && ColorPop.el.contains(e.target)) return;
+  if (typing(e)) { if (e.key === 'Escape') (e.target as HTMLElement).blur(); return; }
+  const k = e.key, mod = e.ctrlKey || e.metaKey, nodeL = S.tool === 'node' ? Nodes.layer() : null;
+  if (k === ' ' && !mod) { e.preventDefault(); if (!Keys.space) { Keys.space = true; Keys.spaceUsed = false; } return; }
+  if (S.mode === 'animate') {
+    // context keys that always behave the same
+    if (Builder.st) { if (k === 'Enter') { e.preventDefault(); Builder.apply(); return; } if (k === 'Escape') { e.preventDefault(); Builder.cancel(); return; } }
+    if (S.pen) {
+      if (k === 'Backspace' || k === 'Delete') { e.preventDefault(); View.penBackspace(); return; }
+      if (k === 'Escape' || k === 'Enter') { e.preventDefault(); View.finishPen(); View.request(); UI.status(); return; }
+    }
+    if (S.tool === 'node') {
+      if (k === 'Escape') { if (S.selVerts.size) { S.selVerts.clear(); View.request(); NodeBar.update(); } else exitNodeEdit(); return; }
+      if (k === 'Enter') { exitNodeEdit(); return; }
+      if (mod && k.toLowerCase() === 'a' && nodeL) { e.preventDefault(); Nodes.selectAll(nodeL); return; }
+      if (nodeL && S.selVerts.size && k.startsWith('Arrow') && !mod) { e.preventDefault(); const st = e.shiftKey ? 10 : 1; Nodes.nudge(nodeL, k === 'ArrowLeft' ? -st : k === 'ArrowRight' ? st : 0, k === 'ArrowUp' ? -st : k === 'ArrowDown' ? st : 0); return; }
+    }
+    if (k === 'Escape') { EaseUI.closePopover(); S.selKeys.clear(); UI.live(); return; }
+    if (k === 'Enter' && !mod) { const L = selLayer(); if (L && L.type === 'text') TextEdit.start(L); return; }
+  }
+  if (KeyMap.run(e)) return;
+});
+addEventListener('keyup', e => {
+  if (Keys.alt !== e.altKey) { Keys.alt = e.altKey; View.request(); }
+  if (e.key === 'Alt' && !typing(e)) e.preventDefault();
+  if (e.key === ' ') { const used = Keys.spaceUsed; Keys.space = false; Keys.spaceUsed = false; if (!used && !typing(e) && !$('#modal').classList.contains('on') && S.mode === 'animate' && KeyMap.get('play.toggle').includes('Space')) Play.toggle(); }
+});
+addEventListener('blur', () => { Keys.space = false; Keys.alt = false; });

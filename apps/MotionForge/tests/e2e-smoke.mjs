@@ -1,0 +1,224 @@
+// Headless end-to-end check: every menu command, the drawing tools, sheet exports, the Rust engine, the text-field menu
+// and the blocked browser features.
+// Usage: npm run build && npm run preview, then: npm run smoke [url]   (CHROME=/path/to/chrome)
+import puppeteer from 'puppeteer-core';
+import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+const url = process.argv[2] ?? 'http://localhost:4173/';
+const out = fileURLToPath(new URL('./__screens__/', import.meta.url));
+const downloads = `${out}downloads`;
+rmSync(downloads, { recursive: true, force: true });
+mkdirSync(downloads, { recursive: true });
+const browser = await puppeteer.launch({ executablePath: process.env.CHROME ?? '/usr/bin/google-chrome', headless: true, args: ['--no-sandbox'] });
+const page = await browser.newPage();
+await page.setViewport({ width: 1500, height: 900 });
+const errors = [];
+page.on('console', (m) => { if (m.type() === 'error') errors.push(`console: ${m.text()}`); });
+page.on('pageerror', (e) => errors.push(`pageerror: ${e.stack ?? e.message}`));
+page.on('dialog', (d) => { errors.push(`native dialog shown: ${d.type()} ${d.message()}`); void d.dismiss(); });
+await (await page.createCDPSession()).send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: downloads });
+// Without the File System Access pickers saving falls back to a download, which headless Chrome can receive.
+await page.evaluateOnNewDocument(() => { delete window.showSaveFilePicker; delete window.showDirectoryPicker; delete window.queryLocalFonts; });
+await page.goto(url, { waitUntil: 'networkidle0' });
+await page.evaluate(() => localStorage.clear());
+await page.reload({ waitUntil: 'networkidle0' });
+
+let failed = 0;
+const check = (name, ok, extra = '') => { if (!ok) failed++; console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${extra ? ` ${extra}` : ''}`); };
+const wait = (ms = 150) => new Promise((r) => setTimeout(r, ms));
+const W = (fn, ...args) => page.evaluate(fn, ...args);
+const shot = (n) => page.screenshot({ path: `${out}${n}.png` });
+const noNewErrors = (name, from) => check(name, errors.length === from, errors.slice(from).join('\n').slice(0, 900));
+const closeAll = async () => {
+  for (let i = 0; i < 3; i++) await page.keyboard.press('Escape');
+  await W(() => { document.querySelectorAll('#modal .dt-x, .dlg .dt-x').forEach((b) => b.click()); document.querySelectorAll('.flyout').forEach((f) => f.remove()); });
+  await wait(30);
+};
+
+await page.waitForFunction(() => window.MF?.CMDS, { timeout: 8000 });
+noNewErrors('starts without errors', 0);
+await shot('01-start');
+
+// ───── every demo, then every command with a layer selected ─────
+let mark = errors.length;
+for (const d of await W(() => ['star', 'dial', 'spinner', 'bar', 'type'])) { await W((n) => window.MF.loadDemo(n), d); await wait(200); }
+noNewErrors('demos open', mark);
+
+const skip = ['file.open', 'file.import', 'file.seq'];
+const ids = (await W(() => Object.keys(window.MF.CMDS).filter((id) => window.MF.CMDS[id].run))).filter((id) => !skip.includes(id));
+await W(() => window.MF.loadDemo('star'));
+const failures = [];
+for (const id of ids) {
+  mark = errors.length;
+  await W((id) => { const M = window.MF; if (!M.S.sel && M.P.layers.length) { M.S.sel = M.P.layers[0].id; M.UI.refreshAll(); } M.runCmd(id); }, id);
+  await wait(60);
+  await closeAll();
+  await W(() => { const M = window.MF; if (M.S.playing) M.runCmd('anim.play'); if (M.S.mode !== 'animate') M.setMode('animate'); });
+  if (errors.length > mark) failures.push(`${id}: ${errors.slice(mark).join(' | ').slice(0, 300)}`);
+}
+check(`all ${ids.length} commands run`, !failures.length, failures.join('\n'));
+
+// ───── menus ─────
+mark = errors.length;
+for (const b of await page.$$('#menus .menu-btn')) { await b.click(); await wait(60); await page.keyboard.press('Escape'); }
+const titles = await W(() => [...document.querySelectorAll('#menus .menu-btn')].map((b) => b.textContent));
+check('menu bar', titles.join(',') === 'File,Edit,Composition,Layer,Animation,View,Window,Help', titles.join(','));
+const subs = await W(() => [...document.querySelectorAll('#menus .menu-btn')].flatMap((b) => { b.click(); const m = b.parentElement; const bad = [...m.querySelectorAll('.menu-item.disabled')].filter((e) => /^[a-z]+\.[a-zA-Z0-9]+$/.test(e.textContent)).map((e) => e.textContent); const names = [...m.querySelectorAll('.menu-item.has-sub > span')].map((s) => s.textContent); document.body.click(); return [...bad.map((x) => 'MISSING ' + x), ...names]; }));
+check('submenus and every menu entry present', ['Demos', 'Theme', 'New'].every((n) => subs.includes(n)) && !subs.some((s) => s.startsWith('MISSING')), subs.join(', '));
+noNewErrors('menus open', mark);
+
+// ───── drawing tools on an empty composition ─────
+await W(() => { localStorage.clear(); });
+await page.reload({ waitUntil: 'networkidle0' });
+await page.waitForFunction(() => window.MF?.CMDS);
+const canvas = await (await page.$('#view')).boundingBox();
+const at = (x, y) => [canvas.x + canvas.width / 2 + x, canvas.y + canvas.height / 2 + y];
+const drag = async (a, b) => { await page.mouse.move(...at(...a)); await page.mouse.down(); for (let i = 1; i <= 8; i++) await page.mouse.move(...at(a[0] + (b[0] - a[0]) * i / 8, a[1] + (b[1] - a[1]) * i / 8)); await page.mouse.up(); await wait(120); };
+const click = async (p) => { await page.mouse.click(...at(...p)); await wait(120); };
+const layers = () => W(() => window.MF.P.layers.map((l) => `${l.type}:${l.kind ?? ''}`));
+const tool = (k) => W((k) => { document.activeElement?.blur?.(); window.MF.S.tool; window.dispatchEvent(new KeyboardEvent('keydown', { key: k, code: `Key${k.toUpperCase()}`, bubbles: true })); }, k);
+const toolIs = () => W(() => window.MF.S.tool);
+
+mark = errors.length;
+await page.keyboard.press('u'); await drag([-120, -80], [-20, 20]);
+check('shape tool draws', (await layers()).length === 1, `${await toolIs()} ${await layers()}`);
+await page.keyboard.press('u').catch(() => {});
+await W(() => window.MF.runCmd('new.ellipse'));
+await wait();
+check('menu adds a shape', (await layers()).length === 2);
+noNewErrors('shapes', mark);
+
+// shape builder: two overlapping shapes united by the Rust booleans
+mark = errors.length;
+await W(() => window.MF.runCmd('layer.selectAll'));
+await W(() => window.MF.runCmd('tool.builder'));
+await wait(250);
+const frags = await W(() => window.MF.Builder.st?.pieces?.length ?? 0);
+check('shape builder splits overlaps into regions', frags >= 2, `${frags} regions`);
+await shot('02-builder');
+await page.keyboard.press('Enter'); await wait(250);
+await closeAll(); await page.keyboard.press('v'); await wait();
+noNewErrors('shape builder', mark);
+
+mark = errors.length;
+await page.keyboard.press('p'); await click([40, -100]); await click([130, -90]); await click([90, -20]); await page.keyboard.press('Enter'); await wait();
+check('pen tool', (await layers()).some((l) => l.startsWith('path')), `${await toolIs()} ${await layers()}`);
+const before = (await layers()).length;
+await page.keyboard.press('b'); await drag([30, 40], [150, 110]);
+check('pencil tool', (await layers()).length === before + 1, `${await toolIs()}`);
+await page.keyboard.press('n'); await wait();
+await page.keyboard.press('v'); await wait();
+noNewErrors('path tools', mark);
+
+mark = errors.length;
+await page.keyboard.press('t'); await click([-100, 90]); await page.keyboard.type('Helo wrld'); await wait(200);
+check('text typed on the canvas', await W(() => window.MF.P.layers.some((l) => l.type === 'text')));
+await shot('03-text');
+await closeAll(); await page.keyboard.press('v'); await wait();
+noNewErrors('text tool', mark);
+
+// ───── spell check menu on a name field ─────
+mark = errors.length;
+const field = await page.$('#options input[spellcheck="true"]');
+await field.click();
+await field.evaluate((el) => el.select());
+await page.keyboard.type('Blue elefant');
+const fb = await field.boundingBox();
+const wordX = await W((el) => { const c = document.createElement('canvas').getContext('2d'); c.font = getComputedStyle(el).font; return c.measureText('Blue elef').width + parseFloat(getComputedStyle(el).paddingLeft); }, field);
+await page.mouse.click(fb.x + wordX, fb.y + fb.height / 2, { button: 'right' });
+await page.waitForFunction(() => [...document.querySelectorAll('.ctx-menu button, .ctx button, [role="menu"] button, .cm-item')].some((b) => /elephant/i.test(b.textContent)), { timeout: 8000 }).catch(() => {});
+const menuText = await W(() => [...document.querySelectorAll('body > div')].filter((d) => /Paste/.test(d.textContent) && getComputedStyle(d).position === 'fixed').map((d) => d.innerText).join('\n'));
+check('spelling suggestions from the engine', /elephant/i.test(menuText), JSON.stringify(menuText.slice(0, 160)));
+await shot('04-spell');
+await closeAll();
+noNewErrors('spell menu', mark);
+
+// ───── browser features are off ─────
+const blocked = await W(() => {
+  const fire = (init) => { const e = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init }); document.body.dispatchEvent(e); return e.defaultPrevented; };
+  const keys = { print: { key: 'p', code: 'KeyP', ctrlKey: true }, find: { key: 'f', code: 'KeyF', ctrlKey: true }, findNext: { key: 'F3', code: 'F3' }, reload: { key: 'r', code: 'KeyR', ctrlKey: true }, f5: { key: 'F5', code: 'F5' }, caret: { key: 'F7', code: 'F7' }, savePage: { key: 's', code: 'KeyS', ctrlKey: true }, source: { key: 'u', code: 'KeyU', ctrlKey: true }, downloads: { key: 'j', code: 'KeyJ', ctrlKey: true } };
+  const open = Object.entries(keys).filter(([, k]) => !fire(k)).map(([n]) => n);
+  const menu = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+  document.querySelector('#status').dispatchEvent(menu);
+  const wheel = new WheelEvent('wheel', { bubbles: true, cancelable: true, ctrlKey: true, deltaY: -100 });
+  document.querySelector('#status').dispatchEvent(wheel);
+  return { open, nativeMenu: !menu.defaultPrevented, zoom: !wheel.defaultPrevented };
+});
+await closeAll();
+check('browser shortcuts blocked', !blocked.open.length, blocked.open.join(','));
+check('no browser context menu', !blocked.nativeMenu);
+check('no page zoom', !blocked.zoom);
+
+// ───── the shape tool's flyout ─────
+mark = errors.length;
+await page.keyboard.press('v');
+await page.click('#toolbar .tool.grp', { button: 'right' }); await wait();
+check('shape flyout opens', !!(await page.$('.flyout')));
+await page.mouse.click(...at(200, 150)); await wait();
+check('and closes on a click elsewhere', !(await page.$('.flyout')));
+noNewErrors('flyout', mark);
+
+// ───── sprite sheet and exports (ZIP comes from the engine) ─────
+mark = errors.length;
+await W(() => window.MF.loadDemo('spinner'));
+await W(() => window.MF.setMode('sheet')); await wait(500);
+check('sheet panel shows', await W(() => !!document.querySelector('#sheetpanel')?.getClientRects().length));
+check('timeline hidden in sheet mode', await W(() => !document.querySelector('#timeline')?.getClientRects().length));
+await shot('05-sheet');
+await W(() => window.MF.runCmd('file.sheet')); await wait(1200);
+await W(() => [...document.querySelectorAll('button')].find((b) => /^Export sheet PNG/.test(b.textContent))?.click()); await wait(1200); await closeAll();
+await W(() => window.MF.setMode('animate')); await wait(300);
+check('timeline back in animate mode', await W(() => !!document.querySelector('#timeline')?.getClientRects().length));
+await W(() => window.MF.runCmd('file.frame')); await wait(600); await closeAll();
+await W(() => window.MF.runCmd('file.save')); await wait(600); await closeAll();
+const got = readdirSync(downloads);
+check('sheet, frame and project saved', got.some((f) => f.endsWith('.png')) && got.some((f) => f.endsWith('.mfproj')), got.join(', '));
+noNewErrors('exports', mark);
+
+// ───── docking ─────
+mark = errors.length;
+await W(() => window.MF.runCmd('window.timeline')); await wait();
+check('Window menu hides the timeline', await W(() => !document.querySelector('#timeline')?.getClientRects().length));
+await W(() => window.MF.runCmd('window.timeline')); await wait();
+check('and shows it again', await W(() => !!document.querySelector('#timeline')?.getClientRects().length));
+await W(() => window.MF.panels.dock('timeline', 'top')); await wait();
+check('timeline docks on top', await W(() => !!document.querySelector('.dock.top #timeline')));
+await W(() => window.MF.panels.dock('timeline', 'left')); await wait();
+check('timeline cannot dock at a side', await W(() => !document.querySelector('.dock.left #timeline')));
+await W(() => window.MF.panels.dock('properties', 'left')); await wait();
+check('properties docks on the left', await W(() => !!document.querySelector('.dock.left #pane-props')));
+await W(() => document.querySelector('.dock.left .dock-fold')?.click()); await wait();
+check('side column collapses to icons', await W(() => !!document.querySelector('.dock.left .dock-col.iconic .qs-btn')));
+check('left dock sits between the tools and the canvas', await W(() => { const x = (q) => document.querySelector(q).getBoundingClientRect().x; return x('#toolbar') < x('.dock.left') && x('.dock.left') < x('.center'); }));
+await shot('06-docked');
+await W(() => window.MF.runCmd('window.reset')); await wait();
+noNewErrors('docking', mark);
+await shot('07-end');
+
+// ───── autosave, opening a project, text → shapes from a font file ─────
+mark = errors.length;
+await W(() => window.MF.loadDemo('dial')); await wait(1500);
+await page.reload({ waitUntil: 'networkidle0' }); await page.waitForFunction(() => window.MF?.CMDS); await wait(800);
+check('work is still there after a restart', await W(() => window.MF.P.layers.length) === 19, `${await W(() => window.MF.P.name)} ${await W(() => window.MF.P.layers.length)} layers`);
+const spinner = `${downloads}/Spinner.mfproj`;
+let [chooser] = await Promise.all([page.waitForFileChooser(), W(() => window.MF.runCmd('file.open'))]);
+await chooser.accept([spinner]); await wait(800);
+check('a project file opens', await W(() => window.MF.P.name === 'Spinner' && window.MF.P.layers.length === 2));
+const font = ['/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf', '/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf', 'C:\\Windows\\Fonts\\arial.ttf'].find((f) => existsSync(f));
+if (font) {
+  await W(() => { window.MF.loadDemo('type'); const M = window.MF; M.S.sel = M.P.layers.find((l) => l.type === 'text').id; M.UI.refreshAll(); M.runCmd('text.outline'); });
+  await wait(200);
+  const before = await W(() => window.MF.P.layers.length);
+  const press = (label) => W((label) => [...document.querySelectorAll('button')].find((b) => b.textContent === label)?.click(), label);
+  await press('One layer per letter');
+  await page.waitForFunction(() => [...document.querySelectorAll('button')].some((b) => b.textContent === 'Choose font file…'), { timeout: 8000 });
+  [chooser] = await Promise.all([page.waitForFileChooser(), press('Choose font file…')]);
+  await chooser.accept([font]); await wait(1200);
+  check('text turns into shapes', await W(() => window.MF.P.layers.length) > before, `${before} → ${await W(() => window.MF.P.layers.length)}`);
+}
+noNewErrors('files', mark);
+
+await browser.close();
+console.log(failed ? `${failed} check(s) failed` : 'all checks passed');
+process.exit(failed ? 1 : 0);

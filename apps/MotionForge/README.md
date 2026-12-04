@@ -1,2 +1,101 @@
 # MotionForge
-A 2D mostly keyframe animation editor built with the intent of usage for Roblox
+
+A 2D mostly keyframe animation editor built with the intent of usage for Roblox.
+
+An offline-first PWA written in TypeScript, with a Rust engine (WebAssembly) and a small Rust helper for Windows. It makes
+UI effects and sprite sheets: layers and parenting, a timeline with easing curves, node editing, a shape builder,
+gradients, effects, warps, particles, text to shapes, PNG sequence and sprite sheet export, and Roblox Lua export.
+
+## Just use it
+
+* **`MotionForge.exe`** (Windows 10/11): the whole app in a native window (Neutralinojs + Microsoft WebView2). Nothing to
+  install. The app is served from `http://127.0.0.1:37431`, so autosave and settings persist between runs.
+* **`MotionForge.html`**: one file that opens from disk. It has no desktop features (screen color picker, `.mfproj`
+  file association).
+* The PWA itself is in `dist/` after `npm run build`; host it over HTTPS to install it.
+
+The version and build time are in Help › About.
+
+## Develop
+
+```
+npm install
+npm run dev            # http://localhost:5173
+npm run build          # brand + typecheck + production build with service worker → dist/
+npm test               # unit tests
+npm run wasm:test      # Rust engine tests
+npm run preview        # then, in a second terminal:
+npm run smoke          # end-to-end check in headless Chrome (CHROME=/path/to/chrome)
+npm run build:single   # MotionForge.html
+npm run exe            # MotionForge.exe (builds the web app first; downloads the Neutralino binaries into bin/ once)
+npm run icons          # PNG icons from brand/logo.svg
+```
+
+## Release
+
+1. `node scripts/bump.mjs` (or `minor` / `major` / `x.y.z`).
+2. `npm run typecheck` and `npm test`.
+3. If `wasm-engine/` or `native/` changed: `npm run wasm` / `npm run native`.
+4. `npm run build:single` and `npm run exe`.
+5. Commit the sources together with `MotionForge.html` and `MotionForge.exe`, and push `main`.
+
+`MotionForge.exe` has the app built into it: source changes don't reach it until it is rebuilt.
+
+## Layout
+
+| Folder | What's in it |
+|---|---|
+| `brand/` | Name, badge, colors, app id and logo. Change them here (see `brand/README.md`). |
+| `src/core/` | The project model, geometry, easing, history, documents. |
+| `src/render/` | Drawing: shapes, paint, effects, warps, particles, hit testing. |
+| `src/anim/`, `src/view/`, `src/tools/`, `src/sheet/` | Keyframes and playback, the viewport, canvas tools, Sheet mode. |
+| `src/io/` | Files, saving, import / export, fonts, clipboard, the desktop bridge. |
+| `src/ui/components/` | The shared inputs (number box, dropdown, menu, dialog, color popup, toast…). Every panel uses these. |
+| `src/ui/` | Menus, panels and docking, Properties, Easing, Timeline, dialogs, spelling, themes. |
+| `src/app/` | Startup, commands, menus, shortcuts. |
+| `src/engine/` | The Rust engine's loader, its built WebAssembly (`pkg/`, committed) and the dictionary. |
+| `wasm-engine/` | Rust: spell checking, path booleans for the shape builder, ZIP writing. |
+| `native/` | Rust: `mf-native.exe`, the screen color picker and `.mfproj` file association. |
+
+`MotionForge.html` and `MotionForge.exe` in the root are the built app. `index.html` is only the developer entry.
+
+## Panels
+
+Properties, Easing and Sprite sheet dock left or right; the Timeline docks above or below the canvas. Panels can be
+grouped as tabs, stacked in up to three columns, collapsed to a column of icons, or floated. Animate and Sheet each
+remember their own arrangement. Window › Reset panel layout puts everything back. The tool column is fixed.
+
+## It behaves like a program, not a page
+
+Browser shortcuts (print, find, reload, page zoom, history, bookmarks…), the browser's context menu, Ctrl+wheel zoom,
+image dragging, middle-click autoscroll, back / forward and autofill are off.
+
+Spell checking is on for names and text. The red underlines come from Windows (WebView2). Right-clicking a word offers
+corrections from the Rust engine, using the English (US) dictionary only.
+
+## Desktop security
+
+The exe serves the app on a local port, and its native API can read and write files and run commands. Keep these two
+settings in `neutralino.config.json` (a test checks them):
+
+* `"tokenSecurity": "one-time"`: only the app's own window gets the access token. With `"none"`, any page open on the
+  computer that can reach the local port can read it and use the API.
+* `"injectGlobals": false` with `"injectClientLibrary": true`: the library injection already includes the token. Turning
+  both on injects a second, blank token and the native API stops answering.
+
+## Building the Rust parts
+
+The built engine and `public/native/mf-native.exe` are committed, so this is only needed after changing Rust code.
+
+* Targets: `wasm32-unknown-unknown` (engine) and `x86_64-pc-windows-gnu` (helper), installed with `rustup target add`.
+  Without them, `scripts/build_rust.mjs` builds the standard library from `rust-src` instead.
+* `wasm-bindgen-cli` must be the same version as `wasm-bindgen` in `wasm-engine/Cargo.lock`.
+* `wasm-opt` comes from the `binaryen` dev dependency. Don't use an old system copy: version 108 produces an engine that
+  doesn't start.
+
+## Notes
+
+* TypeScript runs with `strict` off (see `tsconfig.json`): turning it on is a cleanup of its own.
+* Saved data uses the `.mfproj` extension, the `motionforge` project format and `mf.*` settings keys.
+* The docking system, menus, input components, desktop shell and exe build are cloned from
+  [VectorForge](https://github.com/LuaProgrammer/VectorForge).

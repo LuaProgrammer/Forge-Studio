@@ -1,0 +1,27 @@
+import { pathTo2D } from '../core/geometry/path';
+import { effVisible } from '../core/groups';
+import { evalLayer } from '../core/model/interp';
+import { P } from '../core/model/project';
+import { layerBounds, layerShape, layerWorld } from './geometry';
+import { paintVisible } from './paint';
+
+
+/* hit testing in comp coordinates */
+export function hitLayer(pt, t, ctxHit) {
+  for (const L of P.layers) {
+    if (L.type === 'null' || L.locked || !effVisible(L)) continue;
+    if (hitTestLayer(L, pt, t, ctxHit)) return L;
+  }
+  return null;
+}
+export function hitTestLayer(L, pt, t, ctxHit, tol = 4) {
+  const ev = evalLayer(L, t), m = layerWorld(L, t, ev), inv = m.inverse(), q = inv.transformPoint(new DOMPoint(pt[0], pt[1]));
+  if (L.type === 'image' || L.type === 'text' || L.type === 'null' || L.type === 'particles') { const b = layerBounds(L, ev); return q.x >= b.x && q.x <= b.x + b.w && q.y >= b.y && q.y <= b.y + b.h; }
+  const subs = layerShape(L, ev); if (!subs) return false;
+  ctxHit.setTransform(1, 0, 0, 1, 0, 0);
+  const sc = Math.max(1e-6, Math.hypot(m.a, m.b));
+  const closed = subs.filter(s => s.c);
+  if (closed.length && paintVisible(ev.fill) && ctxHit.isPointInPath(pathTo2D(closed), q.x, q.y)) return true;
+  ctxHit.lineWidth = Math.max(ev.strokeWidth, 0) + tol * 2 / sc;
+  return ctxHit.isPointInStroke(pathTo2D(subs), q.x, q.y);
+}

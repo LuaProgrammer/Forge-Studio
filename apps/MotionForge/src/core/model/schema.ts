@@ -1,0 +1,94 @@
+import { extraPropNames } from './layer-extras';
+
+
+/* ================= property schema ================= */
+export const PD = {
+  anchor: { label: 'Anchor', type: 'vec2', def: [0, 0] },
+  position: { label: 'Position', type: 'vec2', def: [0, 0] },
+  scale: { label: 'Scale', type: 'vec2', def: [100, 100], unit: '%', link: true },
+  rotation: { label: 'Rotation', type: 'num', def: 0, unit: '°' },
+  opacity: { label: 'Opacity', type: 'num', def: 100, min: 0, max: 100, unit: '%' },
+  size: { label: 'Size', type: 'vec2', def: [100, 100], min: 0 },
+  radius: { label: 'Corner radius', type: 'num', def: 0, min: 0 },
+  points: { label: 'Points', type: 'num', def: 5, min: 3, max: 64, int: true },
+  cornerR: { label: 'Corners', type: 'list', def: [], hidden: true },
+  rays: { label: 'Rays', type: 'num', def: 12, min: 2, max: 180, int: true },
+  rayWidth: { label: 'Ray width', type: 'num', def: 50, min: 1, max: 100, unit: '%' },
+  turns: { label: 'Turns', type: 'num', def: 3, min: 0.1, max: 40 },
+  outer: { label: 'Outer radius', type: 'num', def: 50, min: 0 },
+  inner: { label: 'Inner radius', type: 'num', def: 25, min: 0 },
+  roundness: { label: 'Outer round', type: 'num', def: 0, min: 0 },
+  iroundness: { label: 'Inner round', type: 'num', def: 0, min: 0 },
+  width: { label: 'Width', type: 'num', def: 300, min: 1 },
+  amplitude: { label: 'Amplitude', type: 'num', def: 8 },
+  wavelength: { label: 'Wavelength', type: 'num', def: 80, min: 2 },
+  phase: { label: 'Phase', type: 'num', def: 0, unit: '°' },
+  depth: { label: 'Depth', type: 'num', def: 200 },
+  path: { label: 'Path', type: 'path', def: [] },
+  fill: { label: 'Fill', type: 'paint', def: { type: 'solid', color: [255, 255, 255, 1], stops: [[0, [255, 255, 255, 1]], [1, [0, 0, 0, 1]]], angle: 90 } },
+  stroke: { label: 'Stroke', type: 'paint', def: { type: 'none', color: [0, 0, 0, 1], stops: [[0, [255, 255, 255, 1]], [1, [0, 0, 0, 1]]], angle: 90 } },
+  strokeWidth: { label: 'Width', type: 'num', def: 4, min: 0 },
+  trimStart: { label: 'Trim start', type: 'num', def: 0, min: 0, max: 100, unit: '%' },
+  trimEnd: { label: 'Trim end', type: 'num', def: 100, min: 0, max: 100, unit: '%' },
+  trimOffset: { label: 'Trim offset', type: 'num', def: 0, unit: '°' },
+  fontSize: { label: 'Font size', type: 'num', def: 48, min: 1 },
+  taStart: { label: 'Range start', type: 'num', def: 0, min: -100, max: 200, unit: '%' },
+  taEnd: { label: 'Range end', type: 'num', def: 100, min: -100, max: 200, unit: '%' },
+  taOffset: { label: 'Range offset', type: 'num', def: 0, min: -200, max: 200, unit: '%' },
+  taOpacity: { label: 'Char opacity', type: 'num', def: 100, min: 0, max: 100, unit: '%' },
+  taPos: { label: 'Char offset', type: 'vec2', def: [0, 0] },
+  taScale: { label: 'Char scale', type: 'num', def: 100, unit: '%' },
+  taRot: { label: 'Char rotation', type: 'num', def: 0, unit: '°' },
+  tracking: { label: 'Tracking', type: 'num', def: 0 },
+};
+export const SHAPE_KINDS = { rect: 'Rectangle', ellipse: 'Ellipse', polygon: 'Polygon', star: 'Star', burst: 'Burst', spiral: 'Spiral', wave: 'Wave' };
+export const KIND_PROPS: Record<string, string[]> = {
+  rect: ['size', 'radius', 'cornerR'], ellipse: ['size'], polygon: ['points', 'outer', 'roundness', 'cornerR'], star: ['points', 'outer', 'inner', 'roundness', 'iroundness', 'cornerR'],
+  burst: ['rays', 'inner', 'outer', 'rayWidth'], spiral: ['turns', 'inner', 'outer'],
+  wave: ['width', 'amplitude', 'wavelength', 'phase', 'depth'], path: ['path'], text: ['fontSize', 'tracking'], image: [], null: []
+};
+export const TRANSFORM = ['anchor', 'position', 'scale', 'rotation', 'opacity'];
+export const TEXT_ANIM = ['taStart', 'taEnd', 'taOffset', 'taOpacity', 'taPos', 'taScale', 'taRot'];
+export const STYLE = ['fill', 'stroke', 'strokeWidth', 'trimStart', 'trimEnd', 'trimOffset'];
+export function layerPropNames(L) {
+  const kp = KIND_PROPS[L.type === 'shape' ? L.kind : L.type] || [];
+  const st = L.type === 'image' || L.type === 'null' || L.type === 'particles' ? [] : L.type === 'text' ? ['fill', 'stroke', 'strokeWidth', ...(L.textAnim ? TEXT_ANIM : [])] : STYLE;
+  return [...TRANSFORM, ...kp, ...st, ...extraPropNames(L)];
+}
+export const BLENDS = { normal: 'source-over', add: 'lighter', screen: 'screen', multiply: 'multiply', overlay: 'overlay' };
+/* ================= effects, repeater, motion helpers, particles ================= */
+Object.assign(PD, {
+  // effects
+  glowColor: { label: 'Glow color', type: 'color', def: [123, 97, 255, 1] },
+  glowSize: { label: 'Glow size', type: 'num', def: 12, min: 0 },
+  glowStrength: { label: 'Glow strength', type: 'num', def: 100, min: 0, max: 400, unit: '%' },
+  iglowColor: { label: 'Inner glow color', type: 'color', def: [255, 255, 255, 1] },
+  iglowSize: { label: 'Inner glow size', type: 'num', def: 8, min: 0 },
+  iglowStrength: { label: 'Inner glow strength', type: 'num', def: 80, min: 0, max: 400, unit: '%' },
+  shColor: { label: 'Shadow color', type: 'color', def: [0, 0, 0, 0.6] },
+  shOffset: { label: 'Shadow offset', type: 'vec2', def: [4, 6] },
+  shBlur: { label: 'Shadow blur', type: 'num', def: 6, min: 0 },
+  blurAmt: { label: 'Blur', type: 'num', def: 4, min: 0 },
+  // repeater
+  repCount: { label: 'Copies', type: 'num', def: 8, min: 1, max: 400, int: true },
+  repOffset: { label: 'Spacing', type: 'vec2', def: [40, 0] },
+  repRadius: { label: 'Ring radius', type: 'num', def: 60, min: 0 },
+  repArc: { label: 'Arc', type: 'num', def: 360, min: 0, max: 360, unit: '°' },
+  repRot: { label: 'Rotate each', type: 'num', def: 0, unit: '°' },
+  repScale: { label: 'Last scale', type: 'num', def: 100, min: 0, unit: '%' },
+  repFade: { label: 'Last opacity', type: 'num', def: 100, min: 0, max: 100, unit: '%' },
+  // particles
+  ptSpeed: { label: 'Speed', type: 'num', def: 160, min: 0, unit: 'px/s' },
+  ptDir: { label: 'Direction', type: 'num', def: 0, unit: '°' },
+  ptSpread: { label: 'Spread', type: 'num', def: 360, min: 0, max: 360, unit: '°' },
+  ptGravity: { label: 'Gravity', type: 'num', def: 0, unit: 'px/s²' },
+  ptLife: { label: 'Lifetime', type: 'num', def: 0.8, min: 0.02, unit: 's' },
+  ptSize: { label: 'Start size', type: 'num', def: 8, min: 0 },
+  ptSizeEnd: { label: 'End size', type: 'num', def: 2, min: 0 },
+  ptColor: { label: 'Start color', type: 'color', def: [255, 224, 102, 1] },
+  ptColorEnd: { label: 'End color', type: 'color', def: [255, 77, 109, 0] },
+  ptSpin: { label: 'Spin', type: 'num', def: 0, unit: '°/s' },
+  ptEmit: { label: 'Emitter size', type: 'num', def: 0, min: 0 },
+  warp: { label: 'Perspective', type: 'list', def: [], hidden: true },
+});
+KIND_PROPS.particles = [];

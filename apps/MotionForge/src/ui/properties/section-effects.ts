@@ -1,0 +1,64 @@
+import { isGroup } from '../../core/groups';
+import { commit } from '../../core/history';
+import { evalLayer } from '../../core/model/interp';
+import { setStatic } from '../../core/model/project';
+import { PD, layerPropNames } from '../../core/model/schema';
+import { deep, h } from '../../core/util';
+import { FX_DEFS, REP_PROPS } from '../../render/effects';
+import { layerBounds } from '../../render/geometry';
+import { S } from '../../state/app-state';
+import { dd } from '../components/dropdown-field';
+import { numInput } from '../components/number-input';
+import { icon } from '../icons';
+import { FX_PRESETS, applyFxPreset } from './asset-pickers';
+import { Props } from './panel';
+import { MIXED } from './state';
+import { UI } from '../ui';
+import { View } from '../../view/viewport';
+
+
+export const ensureProps = L => { for (const n of layerPropNames(L)) if (!L.props[n]) L.props[n] = { v: deep(PD[n].def) }; };
+export const tipBox = (title, body) => h('div', { class: 'tipline' }, h('b', null, title), ' ', body);
+
+/** Load-time wiring that touches other modules; called once from main.ts. */
+export function setupEffectsSection() {
+  Props.secEffects = function (Ls) {
+    const L = Ls[0], kids: any[] = [];
+    const addOpts = [['', '+ Add…'], ...Object.entries(FX_DEFS).filter(([k]) => !Ls.every(l => l.fx && l.fx[k])).map(([k, d]) => [k, d.label]), ...(Ls.every(l => l.rep && l.rep.on) || Ls.some(isGroup) ? [] : [['-'], ['repeat', 'Repeater (copies)']])];
+    const add = dd(addOpts, '', v => {
+      if (!v) return;
+      for (const l of Ls) { if (v === 'repeat') l.rep = Object.assign({ mode: 'linear', cols: 4, order: 'below' }, l.rep || {}, { on: true }); else { l.fx = l.fx || {}; l.fx[v] = true; } ensureProps(l); }
+      if (v === 'repeat' && Ls.length === 1) { const ev = evalLayer(L, S.t), b = layerBounds(L, ev); setStatic(L, 'repOffset', [Math.round(b.w * 1.25) || 40, 0]); setStatic(L, 'repRadius', Math.round(Math.max(b.w, b.h) * 1.6) || 60); }
+      commit('Add ' + (v === 'repeat' ? 'repeater' : FX_DEFS[v].label)); UI.refreshAll(); View.request();
+    }, { style: 'width:120px;height:20px;font-size:11px', title: 'Add an effect to the selected layers' });
+    add.onclick = e => e.stopPropagation();
+    const pre = dd([['', 'Presets…'], ...Object.entries(FX_PRESETS).map(([k, p]) => [k, p.label]), ['-'], ['__clear', 'Remove all effects']], '', v => { if (!v) return; for (const l of Ls) applyFxPreset(l, v); commit(v === '__clear' ? 'Remove effects' : 'Effect preset'); UI.refreshAll(); View.request(); }, { style: 'width:92px;height:20px;font-size:11px', title: 'Apply a ready-made look (replaces the current effects)' });
+    pre.onclick = e => e.stopPropagation();
+    const head = (title, tip, offKey, onRemove) => {
+      const eye = offKey ? h('div', { class: 'ibtn', title: 'Turn on / off (keeps the settings)', html: icon('eye', 13) }) : null;
+      if (eye) { const off = () => Ls.every(l => l.fxOff && l.fxOff[offKey]); eye.style.opacity = off() ? .35 : 1; eye.onclick = () => { const v = !off(); for (const l of Ls) { l.fxOff = l.fxOff || {}; l.fxOff[offKey] = v; } commit('Toggle effect'); Props.build(); View.request(); }; }
+      const x = h('div', { class: 'ibtn', title: 'Remove', html: icon('x', 11) }); x.onclick = () => { onRemove(); commit('Remove ' + title); UI.refreshAll(); View.request(); };
+      return h('div', { class: 'fxhead', title: tip }, h('span', null, title), h('span', { style: 'flex:1' }), eye, x);
+    };
+    for (const [k, d] of Object.entries(FX_DEFS)) {
+      if (!Ls.every(l => l.fx && l.fx[k])) continue;
+      kids.push(head(d.label, d.tip, k, () => { for (const l of Ls) delete l.fx[k]; }));
+      for (const n of d.props) kids.push(this.anyRow(Ls, n, PD[n].label.replace(/^(Glow|Inner glow|Shadow) /, '').replace(/^./, c => c.toUpperCase())));
+    }
+    if (Ls.every(l => l.rep && l.rep.on)) {
+      const mode = L.rep.mode || 'linear';
+      kids.push(head('Repeater', 'Draws extra copies of this layer — rows, grids or rings', null, () => { for (const l of Ls) l.rep.on = false; }));
+      kids.push(this.prow('Layout', [dd([['linear', 'Row (line)'], ['grid', 'Grid'], ['radial', 'Ring (radial)']], mode, v => { for (const l of Ls) { l.rep.mode = v; ensureProps(l); } commit('Repeater layout'); Props.build(); View.request(); })]));
+      if (mode === 'grid') kids.push(this.prow('Columns', [numInput({ value: L.rep.cols || 4, min: 1, max: 100, int: true, dec: 0, width: 50, live: v => { for (const l of Ls) l.rep.cols = v; View.request(); }, onChange: v => { for (const l of Ls) l.rep.cols = v; commit('Repeater columns'); View.request(); } })]));
+      for (const n of REP_PROPS[mode]) kids.push(this.row(Ls, n));
+      kids.push(this.prow('Stacking', [this.fieldDDDeep(Ls, 'rep', 'order', [['below', 'Original on top'], ['above', 'Last copy on top']], 'Repeater order')]));
+      kids.push(tipBox('Tip:', mode === 'radial' ? 'The ring is centered below the original by “Ring radius”. Animate Rotation on the layer, or set Last opacity to 0 for a fading spinner tail.' : 'Spacing is in the layer’s own direction — rotate the layer to angle the row. Animate Copies for a “filling up” effect.'));
+    }
+    if (!kids.length) kids.push(h('div', { class: 'unit', style: 'padding:2px 0 4px 40px;line-height:1.45' }, 'Glow, inner glow, drop shadow, blur and the repeater. All their values can be keyframed.'));
+    return this.section('Effects', 'effects', kids, h('span', { class: 'act', style: 'display:flex;gap:4px' }, pre, add));
+  };
+  Props.fieldDDDeep = function (Ls, obj, key, opts, label) {
+    const vals = new Set(Ls.map(l => String((l[obj] || {})[key] ?? opts[0][0]))), mixed = vals.size > 1;
+    return dd(mixed ? [[MIXED, '— mixed —'], ...opts] : opts, mixed ? MIXED : [...vals][0], v => { if (v === MIXED) return; for (const l of Ls) { l[obj] = l[obj] || {}; l[obj][key] = v; } commit(label); View.request(); });
+  };
+}

@@ -1,0 +1,58 @@
+import { subsBounds } from '../core/geometry/path';
+import { commit } from '../core/history';
+import { addLayer } from '../core/layer-ops';
+import { Assets, P, newLayer, setStatic } from '../core/model/project';
+import { PD } from '../core/model/schema';
+import { deep, h } from '../core/util';
+import { NONE } from '../demos/demos';
+import { addAsset, openProjectObj, readFileAs } from './persistence';
+import { centerPath, svgToLayers } from './svg-import';
+import { S, layerById, selLayer } from '../state/app-state';
+import { Dialog } from '../ui/components/dialog';
+import { toast } from '../ui/components/toast';
+import { UI } from '../ui/ui';
+
+
+/* ================= importer ================= */
+export const Importer = {
+  replaceFor: null,
+  async files(files, at?: any) {
+    for (const f of [...files]) {
+      const n = f.name.toLowerCase();
+      try {
+        if (n.endsWith('.mfproj') || n.endsWith('.json')) { await openProjectObj(JSON.parse(await readFileAs(f, 'text')), f.name); continue; }
+        if (n.endsWith('.svg') || f.type === 'image/svg+xml') { await this.svg(f, at); continue; }
+        if (/^image\//.test(f.type)) { await this.image(await readFileAs(f), f.name, at); continue; }
+        toast('Unsupported file: ' + f.name);
+      } catch (e) { console.error(e); toast('Could not open ' + f.name + ': ' + e.message, 3000); }
+    }
+  },
+  async image(data, name, at?: any) {
+    const id = await addAsset(data, name), a = Assets[id];
+    if (this.replaceFor) { const L = layerById(this.replaceFor); this.replaceFor = null; if (L) { L.asset = id; commit('Replace image'); UI.refreshAll(); return; } }
+    const L = newLayer('image', { name: name.replace(/\.[^.]+$/, ''), asset: id });
+    setStatic(L, 'position', at || [P.w / 2, P.h / 2]);
+    const f = Math.min(1, P.w / a.w, P.h / a.h) * 100; setStatic(L, 'scale', [Math.round(f * 100) / 100, Math.round(f * 100) / 100]);
+    addLayer(L); commit('Import image');
+  },
+  async svg(f, at) {
+    const text = await readFileAs(f, 'text');
+    const choice = await new Promise(res => Dialog.open({ title: 'Import SVG', width: 380, body: h('div', null, h('div', null, f.name), h('div', { class: 'unit', style: 'margin-top:6px;line-height:1.45' }, 'Editable shapes lets you animate points, fills and strokes (simple SVGs work best). As image keeps it exactly as drawn.')), buttons: [{ label: 'Cancel', value: null }, { label: 'As image', value: 'img' }, { label: 'Editable shapes', primary: true, value: 'shapes' }], onClose: v => res(v) }));
+    if (!choice) return;
+    if (choice === 'img') { const data = 'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(text))); return this.image(data, f.name, at); }
+    const items = svgToLayers(text); if (!items.length) return toast('No shapes found in the SVG');
+    const all = items.flatMap(o => o.subs), b = subsBounds(all), fitK = Math.min((P.w * 0.8) / Math.max(1, b.w), (P.h * 0.8) / Math.max(1, b.h)), k = fitK < 1 || fitK > 3 ? fitK : 1;
+    const ox = (at ? at[0] : P.w / 2) - (b.x + b.w / 2) * k, oy = (at ? at[1] : P.h / 2) - (b.y + b.h / 2) * k;
+    const made: any[] = [];
+    for (const it of items) {
+      for (const s of it.subs) for (const v of s.p) { v[0] = v[0] * k + ox; v[1] = v[1] * k + oy; v[2] *= k; v[3] *= k; v[4] *= k; v[5] *= k; }
+      const L = newLayer('path', { name: it.name });
+      const c = centerPath(it.subs); setStatic(L, 'path', it.subs); setStatic(L, 'position', c);
+      setStatic(L, 'fill', it.fill ? { type: 'solid', color: it.fill, stops: PD.fill.def.stops, angle: 90 } : deep(NONE));
+      if (it.stroke && it.sw > 0) { setStatic(L, 'stroke', { type: 'solid', color: it.stroke, stops: PD.fill.def.stops, angle: 90 }); setStatic(L, 'strokeWidth', it.sw * k); }
+      made.push(L);
+    }
+    const L0 = selLayer(); let i = L0 ? P.layers.indexOf(L0) : 0; P.layers.splice(Math.max(0, i), 0, ...made.reverse()); S.sel = made[made.length - 1].id;
+    commit('Import SVG shapes'); UI.refreshAll(); toast(`Imported ${made.length} shape layer${made.length > 1 ? 's' : ''}`);
+  },
+};

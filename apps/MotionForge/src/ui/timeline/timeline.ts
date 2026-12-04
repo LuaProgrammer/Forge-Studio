@@ -1,0 +1,310 @@
+import { allKeyTimes, animatedProps, clearAnim, deleteSelKeys, forSelKeys, keyRef, toggleKey } from '../../anim/keyframes';
+import { stepFrame } from '../../anim/navigation';
+import { Play, setTime } from '../../anim/playback';
+import { runCmd } from '../../app/commands';
+import { rgba2hex } from '../../core/color';
+import { EASES, EASE_NAMES, easeName } from '../../core/easing';
+import { ancestorsOf, descendantsOf, effVisible, isGroup, kidsOf, moveLayersTo } from '../../core/groups';
+import { commit } from '../../core/history';
+import { selectLayer, selectMany, toggleSelect } from '../../core/layer-ops';
+import { isAnimated, keyAt, sortKeys } from '../../core/model/interp';
+import { evalProp } from '../../core/model/motion';
+import { P } from '../../core/model/project';
+import { PD, TRANSFORM, layerPropNames } from '../../core/model/schema';
+import { $, $$, clamp, cx, h } from '../../core/util';
+import { EPS, S, fr, frames, isSel, layerById, selLayers, snapT, tf, topSelLayers } from '../../state/app-state';
+import { Pick } from '../../tools/pick';
+import { dd } from '../components/dropdown-field';
+import { Menu } from '../components/menu';
+import { makeScrub } from '../components/scrub';
+import { toast } from '../components/toast';
+import { EaseUI } from '../easing/ease-panel';
+import { LAYER_ICON, icon } from '../icons';
+import { KdPaint, fmtProp, keyState, setKeyState } from '../properties/state';
+import { cssVar } from '../theme';
+import { dragTip } from './drag-tip';
+import { UI } from '../ui';
+import { View } from '../../view/viewport';
+import { promptBox } from '../components/dialog';
+
+
+/* ================= timeline ================= */
+export const ROW = 24, RULER = 24, PAD = 14;
+export const Timeline = {
+  c: null, x: null, rows: [], drag: null, scrollY: 0, rowEls: null, updaters: [],
+  init() {
+    this.c = $('#tlcanvas'); this.x = cx(this.c);
+    new ResizeObserver(() => this.resize()).observe($('#tlright'));
+    this.c.addEventListener('pointerdown', e => this.down(e));
+    this.c.addEventListener('pointermove', e => this.move(e));
+    this.c.addEventListener('pointerup', e => this.up(e));
+    this.c.addEventListener('dblclick', e => this.dbl(e));
+    this.c.addEventListener('contextmenu', e => this.ctx(e));
+    const wheel = e => {
+      e.preventDefault();
+      if (e.ctrlKey || e.metaKey) { const r = this.c.getBoundingClientRect(), mx = e.clientX - r.left, f0 = this.xToF(mx); this.setPPF(this.ppf() * Math.exp(-e.deltaY * 0.004)); S.tlScroll = Math.max(0, PAD + f0 * this.ppf() - mx); }
+      else if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) S.tlScroll = clamp(S.tlScroll + (e.deltaX || e.deltaY), 0, this.maxScroll());
+      else { this.scrollY = clamp(this.scrollY + e.deltaY, 0, Math.max(0, this.rows.length * ROW - ($('#tlrows').clientHeight || 0) + 4)); this.applyScrollY(); }
+      this.draw();
+    };
+    this.c.addEventListener('wheel', wheel, { passive: false });
+    $('#tlrows').addEventListener('wheel', wheel, { passive: false });
+  },
+  resize() { const r = $('#tlright').getBoundingClientRect(), d = devicePixelRatio || 1; this.W = r.width; this.H = r.height; this.c.width = Math.max(1, r.width * d); this.c.height = Math.max(1, r.height * d); this.draw(); },
+  fitPPF() { return Math.max(0.5, ((this.W || 600) - PAD * 2) / frames()); },
+  ppf() { return S.tlZoom || this.fitPPF(); },
+  setPPF(v) { S.tlZoom = clamp(v, 0.3, 80); if (Math.abs(S.tlZoom - this.fitPPF()) < 0.01) S.tlZoom = null; S.tlScroll = clamp(S.tlScroll, 0, this.maxScroll()); this.draw(); },
+  maxScroll() { return Math.max(0, PAD * 2 + frames() * this.ppf() - (this.W || 0)); },
+  fx(f) { return PAD + f * this.ppf() - S.tlScroll; },
+  tx(t) { return this.fx(t * P.fps); },
+  xToF(x) { return (x + S.tlScroll - PAD) / this.ppf(); },
+  applyScrollY() { const inner = $('#tlrows').firstChild; if (inner) inner.style.transform = `translateY(${-this.scrollY}px)`; },
+  /* ---------- left column ---------- */
+  build() {
+    this.rows = []; this.updaters = [];
+    const walk = (pid, depth) => { for (const L of P.layers.filter(l => (l.parent || null) === pid)) { this.rows.push({ kind: 'layer', L, depth }); const g = isGroup(L), exp = g ? !L.collapsed : L.open; if (exp) for (const n of animatedProps(L)) this.rows.push({ kind: 'prop', L, n, depth }); if (g && !L.collapsed) walk(L.id, depth + 1); } };
+    walk(null, 0);
+    const host = $('#tlrows'); host.innerHTML = '';
+    const inner = h('div');
+    if (!P.layers.length) inner.append(h('div', { class: 'tlempty' }, 'No layers yet. Use the tools on the left, File › Import, or a demo from the Properties panel.'));
+    for (const r of this.rows) inner.append(r.kind === 'layer' ? this.layerRow(r.L, r.depth) : this.propRow(r.L, r.n, r.depth));
+    host.append(inner);
+    this.scrollY = clamp(this.scrollY, 0, Math.max(0, this.rows.length * ROW - host.clientHeight + 4)); this.applyScrollY();
+    const head = $('#tlhead'); head.innerHTML = '';
+    const add = h('div', { class: 'ibtn', title: 'New layer', html: icon('plus', 14), style: 'width:22px;height:20px' });
+    add.onclick = e => { const r = add.getBoundingClientRect(); Menu.build(['new.rect', 'new.ellipse', 'new.polygon', 'new.star', 'new.burst', 'new.spiral', 'new.wave', 'new.text', 'new.path', '-', 'new.particles', 'new.null', '-', 'layer.group', '-', 'file.import'], r.left, r.bottom + 2); };
+    const del = h('div', { class: 'ibtn' + (S.sel ? '' : ' dis'), title: 'Delete layer', html: icon('trash', 14), style: 'width:22px;height:20px' }); del.onclick = () => runCmd('layer.del');
+    const dup = h('div', { class: 'ibtn' + (S.sel ? '' : ' dis'), title: 'Duplicate layer', html: icon('dup', 14), style: 'width:22px;height:20px' }); dup.onclick = () => runCmd('layer.dup');
+    head.append(h('span', null, 'Layers'), h('span', { style: 'flex:1' }), add, dup, del);
+    this.draw();
+  },
+  layerRow(L, depth = 0) {
+    const g = isGroup(L), tw = h('div', { class: 'tw' + (g && !kidsOf(L.id).length && !animatedProps(L).length ? ' dim' : ''), html: icon('chev', 11), title: g ? 'Open / close the group' : 'Show animated properties' });
+    const eye = h('div', { class: 'eye' + (L.visible ? '' : ' off'), html: icon('eye', 14), title: L.visible ? 'Hide' : 'Show' });
+    const nm = h('div', { class: 'nm' }, L.name);
+    const users = P.layers.filter(l => l.matte === L.id).length;
+    const par = L.parent ? layerById(L.parent) : null;
+    void par; const tags = [g ? h('span', { class: 'tag g', title: 'Layers inside this group' }, String(descendantsOf(L).filter(l => !isGroup(l)).length)) : null, L.matte ? h('span', { class: 'tag m', title: 'Mask: ' + ((layerById(L.matte) || {}).name || '?') }, 'mask') : null, users && !L.visible ? h('span', { class: 'tag', title: 'Used as a mask by another layer' }, 'mask src') : null];
+    const add = h('div', { class: 'kd', title: 'Add a keyframe to…', html: icon('plus', 12) });
+    const row = h('div', { class: 'trow layer' + (isSel(L.id) ? ' on' : '') + ((g ? !L.collapsed : L.open) ? ' open' : '') + (g ? ' grp' : '') + (L.parent && !effVisible(layerById(L.parent)) ? ' hidden-by-group' : '') }, h('span', { class: 'indent', style: `width:${depth * 14}px` }), tw, eye, h('span', { class: 'lt', html: icon(LAYER_ICON(L), 13) }), nm, ...tags, add);
+    tw.onclick = e => { e.stopPropagation(); if (g) L.collapsed = !L.collapsed; else L.open = !L.open; this.build(); };
+    eye.onclick = e => { e.stopPropagation(); L.visible = !L.visible; commit(L.visible ? 'Show layer' : 'Hide layer'); this.build(); View.request(); };
+    add.onclick = e => {
+      e.stopPropagation(); selectLayer(L.id);
+      const items = layerPropNames(L).filter(n => n !== 'path' || L.type === 'path').map(n => ({ label: PD[n].label + (isAnimated(L, n) ? '  ◆' : ''), run: () => { if (!keyAt(L, n, snapT(S.t), EPS())) toggleKey(L, n); L.open = true; commit('Keyframe'); UI.refreshAll(); } }));
+      const r = add.getBoundingClientRect(); Menu.build([{ header: 'Add keyframe at playhead' }, ...items], r.left, r.bottom + 2);
+    };
+    nm.ondblclick = e => { e.stopPropagation(); const i = h('input', { class: 'inp', value: L.name, spellcheck: 'true' }); nm.innerHTML = ''; nm.append(i); i.focus(); i.select(); const done = () => { L.name = i.value.trim() || L.name; commit('Rename layer'); UI.refreshAll(); }; i.onblur = done; i.onkeydown = ev => { if (ev.key === 'Enter') i.blur(); if (ev.key === 'Escape') { i.value = L.name; i.blur(); } ev.stopPropagation(); }; };
+    row.addEventListener('contextmenu', e => { if (!isSel(L.id)) selectLayer(L.id); Menu.context(['layer.dup', 'layer.del', '-', 'layer.up', 'layer.down', '-', 'layer.group', ...(g ? ['layer.ungroup'] : []), ...(L.parent ? ['layer.unparent'] : []), '-', 'layer.center', 'layer.centerComp', { label: L.visible ? 'Hide' : 'Show', run: () => { L.visible = !L.visible; commit('Visibility'); UI.refreshAll(); } }], e); });
+    row.addEventListener('pointerdown', e => {
+      if (e.button !== 0 || e.target.closest('.eye,.tw,.kd,input')) return;
+      if (Pick.active) { Pick.choose(L); return; }
+      if (e.ctrlKey || e.metaKey) { toggleSelect(L.id); return; }
+      if (e.shiftKey && S.sel) { const a = P.layers.findIndex(l => l.id === S.sel), b = P.layers.indexOf(L); const ids = P.layers.slice(Math.min(a, b), Math.max(a, b) + 1).map(l => l.id); selectMany(ids, true); return; }
+      if (!isSel(L.id)) selectLayer(L.id); else if (S.sel !== L.id) { S.sel = L.id; UI.refreshProps(); UI.refreshTimeline(); }
+      const y0 = e.clientY; let dragging = false, target: any = null;
+      const clear = () => $$('.trow.layer').forEach(r => r.classList.remove('dragover-top', 'dragover-bot', 'dragover-in'));
+      const mv = ev => {
+        if (!dragging && Math.abs(ev.clientY - y0) > 5) { dragging = true; document.body.classList.add('lyrdrag'); } if (!dragging) return;
+        clear();
+        const el = document.elementFromPoint(ev.clientX, ev.clientY), tr: any = el && el.closest('.trow.layer');
+        if (tr && tr.dataset.id !== L.id) { const rr = tr.getBoundingClientRect(), u = (ev.clientY - rr.top) / rr.height, mode = u < 0.28 ? 'before' : u > 0.72 ? 'after' : 'into'; tr.classList.add(mode === 'before' ? 'dragover-top' : mode === 'after' ? 'dragover-bot' : 'dragover-in'); target = { id: tr.dataset.id, mode }; } else target = null;
+        const tl = $('#tlrows'), r0 = tl.getBoundingClientRect(); if (ev.clientY < r0.top + 16) { this.scrollY = Math.max(0, this.scrollY - 8); this.applyScrollY(); this.draw(); } else if (ev.clientY > r0.bottom - 16) { this.scrollY = Math.min(Math.max(0, this.rows.length * ROW - tl.clientHeight + 4), this.scrollY + 8); this.applyScrollY(); this.draw(); }
+        dragTip(ev, target ? (target.mode === 'into' ? (isGroup(layerById(target.id)) ? 'Put inside “' + layerById(target.id).name + '”' : 'Group with “' + layerById(target.id).name + '”') : target.mode === 'before' ? 'Move above' : 'Move below') : '');
+      };
+      const up = () => {
+        removeEventListener('pointermove', mv); removeEventListener('pointerup', up); clear(); dragTip(null); document.body.classList.remove('lyrdrag');
+        if (dragging && target) {
+          const T = layerById(target.id), moving = isSel(L.id) ? topSelLayers() : [L];
+          if (!T || moving.includes(T)) return;
+          if (moving.some(m => ancestorsOf(T).includes(m))) { toast('Can’t move a group inside itself'); return; }
+          const wasGroup = isGroup(T);
+          if (moveLayersTo(moving, T, target.mode)) { commit(target.mode === 'into' ? (wasGroup ? 'Move into group' : 'Group layers') : 'Reorder layers'); if (target.mode === 'into' && !wasGroup) toast('Made a group — the dragged layer is on top'); UI.refreshAll(); View.request(); }
+        }
+      };
+      addEventListener('pointermove', mv); addEventListener('pointerup', up);
+    });
+    row.dataset.id = L.id;
+    return row;
+  },
+  propRow(L, n, depth = 0) {
+    const kd = h('div', { class: 'kd', title: 'Add / remove keyframe at the playhead' });
+    const val = h('span', { class: 'unit', style: 'font-variant-numeric:tabular-nums;margin-left:auto;padding-right:4px' });
+    const rm = h('div', { class: 'kd', title: 'Remove all keyframes (keeps the current value)', html: icon('x', 10) });
+    const row = h('div', { class: 'trow prop' + (isSel(L.id) ? ' on' : '') }, h('span', { style: `width:${38 + depth * 14}px;flex:none` }), kd, h('span', { class: 'nm', style: 'flex:none' }, PD[n].label), val, rm);
+    KdPaint.bind(kd, () => keyState(L, n), on => setKeyState(L, n, on));
+    rm.onclick = () => { clearAnim(L, n); commit('Remove animation'); UI.refreshAll(); };
+    row.onclick = e => { if (!e.target.closest('.kd')) { selectLayer(L.id); const p = L.props[n]; if (!e.shiftKey) S.selKeys.clear(); if (p.k) p.k.forEach(k => S.selKeys.add(keyRef(L, n, k))); EaseUI.refresh(); this.draw(); } };
+    this.updaters.push(() => {
+      const on = !!keyAt(L, n, snapT(S.t), EPS()); kd.className = 'kd' + (on ? ' on' : ' anim'); kd.innerHTML = icon(on ? 'diamond' : 'diamondO', 11);
+      const v = evalProp(L, n, S.t), d = PD[n];
+      val.textContent = d.type === 'num' || d.type === 'vec2' ? fmtProp(L, n, v) : d.type === 'paint' ? v.type : d.type === 'color' ? rgba2hex(v) + ' ' + Math.round(v[3] * 100) + '%' : d.type === 'path' ? v.reduce((a, s) => a + s.p.length, 0) + ' pts' : '';
+    });
+    return row;
+  },
+  update() { for (const f of this.updaters) f(); },
+  /* ---------- top bar ---------- */
+  bar() {
+    const b = $('#tlbar'); b.innerHTML = '';
+    const ib = (ic, title, fn, on?: any) => { const e = h('div', { class: 'ibtn' + (on ? ' on' : ''), title, html: icon(ic, 15) }); e.onclick = fn; return e; };
+    const tc = h('div', { class: 'tc', id: 'tc', title: 'Current frame — drag to scrub, click to type' });
+    const tcs = h('div', { class: 'tcs', id: 'tcs' });
+    makeScrub(tc, { get: () => fr(S.t), set: v => setTime(tf(Math.round(v))), step: 0.25 });
+    tc.addEventListener('dblclick', async () => { const v = await promptBox('Go to frame', 'Frame', String(fr(S.t))); if (v != null && v.trim() !== '' && !isNaN(+v)) setTime(tf(+v)); });
+    const ease = dd([['', 'Apply easing…'], ...Object.keys(EASES).map(k => [k, EASE_NAMES[k]])], '', k => { if (!k) return; if (!S.selKeys.size) { toast('Select keyframes first'); } else { EaseUI.set(EASES[k] === 'hold' ? 'hold' : EASES[k].slice(), true); EaseUI.refresh(); } ease.value = ''; }, { title: 'Easing for selected keyframes (double-click a keyframe for the curve editor)' });
+    b.append(
+      ib('first', 'First frame (Home)', () => setTime(0)), ib('prev', 'Previous frame (←)', () => stepFrame(-1)),
+      ib(S.playing ? 'pause' : 'play', 'Play / pause (Space)', () => Play.toggle()),
+      ib('next', 'Next frame (→)', () => stepFrame(1)), ib('last', 'Last frame (End)', () => setTime(P.duration)),
+      ib('loop', 'Loop playback', () => { S.loop = !S.loop; this.bar(); }, S.loop),
+      h('div', { class: 'ob-sep' }), tc, tcs, h('div', { class: 'ob-sep' }),
+      ib('zout', 'Zoom timeline out', () => this.setPPF(this.ppf() / 1.5)), ib('fit', 'Fit timeline', () => { S.tlZoom = null; S.tlScroll = 0; this.draw(); }), ib('zin', 'Zoom timeline in', () => this.setPPF(this.ppf() * 1.5)),
+      h('div', { class: 'ob-sep' }), ease,
+      h('div', { style: 'flex:1' }), h('span', { class: 'unit', id: 'selinfo' })
+    );
+    UI.time();
+  },
+  /* ---------- canvas ---------- */
+  draw() {
+    const x = this.x; if (!x || !this.W) return; const d = devicePixelRatio || 1, W = this.W, H = this.H;
+    x.setTransform(d, 0, 0, d, 0, 0);
+    const col = { panel: cssVar('panel'), bg: cssVar('bg'), border: cssVar('border'), line: cssVar('line'), dim: cssVar('dim'), text: cssVar('text'), row: cssVar('row'), acc: cssVar('accent'), key: cssVar('key'), sel: cssVar('key-sel') };
+    x.fillStyle = col.panel; x.fillRect(0, 0, W, H);
+    const F = frames(), ppf = this.ppf(), endX = this.fx(F);
+    // rows
+    this.rows.forEach((r, i) => {
+      const y = RULER + i * ROW - this.scrollY; if (y + ROW < RULER || y > H) return;
+      x.fillStyle = r.kind === 'layer' ? (isSel(r.L.id) ? col.row : col.panel) : col.bg; x.fillRect(0, y, W, ROW);
+      x.fillStyle = col.border; x.fillRect(0, y + ROW - 1, W, 1);
+      if (r.kind === 'layer') {
+        x.globalAlpha = r.L.visible ? 0.22 : 0.08; x.fillStyle = col.acc; x.fillRect(this.fx(0), y + 5, endX - this.fx(0), ROW - 11); x.globalAlpha = 1;
+        const times = allKeyTimes(r.L);
+        for (const t of times) { const sel = this.layerTimeSelected(r.L, t); this.diamond(x, this.tx(t), y + ROW / 2 - 1, 4, sel ? col.sel : col.key, 'linear'); }
+      } else {
+        const p = r.L.props[r.n]; if (!p || !p.k) return; const ks = p.k, cy = y + ROW / 2 - 1;
+        for (let k = 0; k < ks.length - 1; k++) { const a = this.tx(ks[k].t), b = this.tx(ks[k + 1].t); x.strokeStyle = col.line; x.lineWidth = 2; if (ks[k].e === 'hold') x.setLineDash([3, 3]); x.beginPath(); x.moveTo(a, cy); x.lineTo(b, cy); x.stroke(); x.setLineDash([]); }
+        for (const k of ks) { const sel = S.selKeys.has(keyRef(r.L, r.n, k)); this.diamond(x, this.tx(k.t), cy, 5.5, sel ? col.sel : col.key, k.e === 'hold' ? 'hold' : easeName(k.e) === 'linear' ? 'linear' : 'ease'); }
+      }
+    });
+    // out-of-range shade
+    if (endX < W) { x.fillStyle = 'rgba(0,0,0,.22)'; x.fillRect(endX, RULER, W - endX, H - RULER); }
+    // ruler
+    x.fillStyle = col.bg; x.fillRect(0, 0, W, RULER); x.fillStyle = col.border; x.fillRect(0, RULER - 1, W, 1);
+    const steps = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600]; const step = steps.find(s => s * ppf >= 46) || 600;
+    x.font = '10px system-ui'; x.textBaseline = 'top';
+    const f0 = Math.max(0, Math.floor(this.xToF(0))), f1 = Math.min(F, Math.ceil(this.xToF(W)));
+    for (let f = f0; f <= f1; f++) {
+      const X = Math.round(this.fx(f)) + 0.5;
+      if (f % step === 0) { x.fillStyle = col.dim; x.fillRect(X - 0.5, 12, 1, RULER - 13); x.fillText(String(f), X + 3, 3); }
+      else if (ppf >= 5 || (step >= 10 && f % (step / 5) === 0 && step / 5 * ppf >= 6)) { x.fillStyle = col.line; x.fillRect(X - 0.5, RULER - 6, 1, 5); }
+    }
+    // seconds markers
+    x.fillStyle = col.line; for (let s = 0; s <= P.duration + 1e-9; s++) { const X = Math.round(this.tx(s)) + 0.5; if (X > 0 && X < W) x.fillRect(X - 0.5, RULER, 1, H - RULER); }
+    // marquee
+    if (this.drag && this.drag.type === 'marquee' && this.drag.r) { const r = this.drag.r; x.fillStyle = 'rgba(123,97,255,.15)'; x.strokeStyle = col.acc; x.fillRect(r.x, r.y, r.w, r.h); x.strokeRect(r.x + .5, r.y + .5, r.w, r.h); }
+    // playhead
+    const px = Math.round(this.tx(S.t)) + 0.5;
+    x.fillStyle = col.acc; x.fillRect(px - 0.5, 0, 1, H);
+    x.beginPath(); x.moveTo(px - 6, 0); x.lineTo(px + 6, 0); x.lineTo(px + 6, 10); x.lineTo(px, 16); x.lineTo(px - 6, 10); x.closePath(); x.fill();
+    this.update();
+    const n = S.selKeys.size, si = $('#selinfo'); if (si) si.textContent = n ? `${n} keyframe${n > 1 ? 's' : ''} selected` : '';
+  },
+  diamond(x, X, Y, r, color, kind) {
+    x.fillStyle = color; x.strokeStyle = 'rgba(0,0,0,.55)'; x.lineWidth = 1; x.beginPath();
+    if (kind === 'hold') x.rect(X - r * .8, Y - r * .8, r * 1.6, r * 1.6);
+    else if (kind === 'ease') { x.moveTo(X, Y - r); x.quadraticCurveTo(X + r, Y - r, X + r, Y); x.quadraticCurveTo(X + r, Y + r, X, Y + r); x.quadraticCurveTo(X - r, Y + r, X - r, Y); x.quadraticCurveTo(X - r, Y - r, X, Y - r); }
+    else { x.moveTo(X, Y - r); x.lineTo(X + r, Y); x.lineTo(X, Y + r); x.lineTo(X - r, Y); x.closePath(); }
+    x.fill(); x.stroke();
+  },
+  layerTimeSelected(L, t) { let any = false, all = true; for (const n in L.props) { const p = L.props[n]; if (!p.k) continue; for (const k of p.k) if (Math.abs(k.t - t) < 1e-6) { any = true; if (!S.selKeys.has(keyRef(L, n, k))) all = false; } } return any && all; },
+  rowAt(y) { const i = Math.floor((y - RULER + this.scrollY) / ROW); return y >= RULER ? this.rows[i] || null : null; },
+  keysAt(mx, my) {
+    const r = this.rowAt(my); if (!r) return null;
+    if (r.kind === 'prop') { const p = r.L.props[r.n]; if (!p.k) return null; let best: any = null, bd = 7; for (const k of p.k) { const d = Math.abs(this.tx(k.t) - mx); if (d < bd) { bd = d; best = k; } } return best ? { row: r, list: [{ L: r.L, n: r.n, k: best }] } : null; }
+    let bt: any = null, bd = 6; for (const t of allKeyTimes(r.L)) { const d = Math.abs(this.tx(t) - mx); if (d < bd) { bd = d; bt = t; } }
+    if (bt == null) return null;
+    const list: any[] = []; for (const n in r.L.props) { const p = r.L.props[n]; if (p.k) for (const k of p.k) if (Math.abs(k.t - bt) < 1e-6) list.push({ L: r.L, n, k }); }
+    return { row: r, list };
+  },
+  pos(e) { const r = this.c.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; },
+  down(e) {
+    const [mx, my] = this.pos(e); this.c.setPointerCapture(e.pointerId);
+    if (e.button === 1) { this.drag = { type: 'pan', x0: mx, s0: S.tlScroll }; return; }
+    if (e.button !== 0) return;
+    EaseUI.closePopover();
+    if (my < RULER) { if (S.playing) Play.stop(); this.drag = { type: 'scrub' }; setTime(tf(Math.round(this.xToF(mx)))); return; }
+    const hit = this.keysAt(mx, my);
+    if (hit) {
+      const refs = hit.list.map(o => keyRef(o.L, o.n, o.k)), allSel = refs.every(r => S.selKeys.has(r));
+      if (e.shiftKey || e.ctrlKey || e.metaKey) { if (allSel) refs.forEach(r => S.selKeys.delete(r)); else refs.forEach(r => S.selKeys.add(r)); }
+      else if (!allSel) { S.selKeys.clear(); refs.forEach(r => S.selKeys.add(r)); }
+      if (hit.row.L.id !== S.sel) selectLayer(hit.row.L.id);
+      const orig = new Map(); forSelKeys((L, n, k) => orig.set(k, k.t));
+      this.drag = { type: 'keys', x0: mx, orig, moved: false, clickRefs: refs, additive: e.shiftKey || e.ctrlKey || e.metaKey };
+      EaseUI.refresh(); this.draw(); return;
+    }
+    if (!e.shiftKey) S.selKeys.clear();
+    this.drag = { type: 'marquee', x0: mx, y0: my, r: null, base: new Set(S.selKeys), row: this.rowAt(my) };
+    EaseUI.refresh(); this.draw();
+  },
+  move(e) {
+    const D = this.drag; if (!D) { const [mx, my] = this.pos(e); this.c.style.cursor = my < RULER ? 'ew-resize' : this.keysAt(mx, my) ? 'pointer' : 'default'; return; }
+    const [mx, my] = this.pos(e);
+    if (D.type === 'pan') { S.tlScroll = clamp(D.s0 - (mx - D.x0), 0, this.maxScroll()); this.draw(); return; }
+    if (D.type === 'scrub') { setTime(tf(Math.round(this.xToF(mx)))); return; }
+    if (D.type === 'keys') {
+      const df = Math.round((mx - D.x0) / this.ppf()); if (!D.moved && df === 0) return; D.moved = true;
+      let lo = Infinity, hi = -Infinity; for (const t of D.orig.values()) { lo = Math.min(lo, t); hi = Math.max(hi, t); }
+      const dt = clamp(tf(df), -lo, P.duration - hi);
+      for (const [k, t0] of D.orig) k.t = tf(fr(t0 + dt));
+      for (const L of P.layers) for (const n in L.props) if (L.props[n].k) sortKeys(L.props[n]);
+      UI.live(); return;
+    }
+    if (D.type === 'marquee') {
+      const r = { x: Math.min(D.x0, mx), y: Math.min(D.y0, my), w: Math.abs(mx - D.x0), h: Math.abs(my - D.y0) }; D.r = r;
+      S.selKeys = new Set(D.base);
+      this.rows.forEach((row, i) => {
+        const y = RULER + i * ROW - this.scrollY + ROW / 2; if (y < r.y - 4 || y > r.y + r.h + 4) return;
+        const ns = row.kind === 'prop' ? [row.n] : Object.keys(row.L.props);
+        for (const n of ns) { const p = row.L.props[n]; if (p.k) for (const k of p.k) { const X = this.tx(k.t); if (X >= r.x && X <= r.x + r.w) S.selKeys.add(keyRef(row.L, n, k)); } }
+      });
+      this.draw(); return;
+    }
+  },
+  up(e) {
+    const D = this.drag; this.drag = null; if (!D) return;
+    if (D.type === 'keys') {
+      if (D.moved) {
+        // resolve collisions: a moved key replaces an unmoved one at the same time
+        for (const L of P.layers) for (const n in L.props) { const p = L.props[n]; if (!p.k) continue; const keep: any[] = []; for (const k of p.k) { const clash = keep.findIndex(o => Math.abs(o.t - k.t) < EPS()); if (clash < 0) keep.push(k); else if (D.orig.has(k)) keep[clash] = k; } p.k = keep; }
+        commit('Move keyframes');
+      } else if (!D.additive) { S.selKeys = new Set(D.clickRefs); }
+      UI.live();
+    }
+    if (D.type === 'marquee') {
+      if (!D.r || D.r.w < 3 && D.r.h < 3) { if (D.row) selectLayer(D.row.L.id); }
+      EaseUI.refresh(); this.draw();
+    }
+  },
+  dbl(e) { const [mx, my] = this.pos(e); const hit = this.keysAt(mx, my); if (hit) EaseUI.openPopover(e.clientX, e.clientY - 6); else if (my < RULER) { } },
+  ctx(e) {
+    const [mx, my] = this.pos(e), hit = this.keysAt(mx, my);
+    if (hit) {
+      const refs = hit.list.map(o => keyRef(o.L, o.n, o.k)); if (!refs.every(r => S.selKeys.has(r))) { S.selKeys = new Set(refs); this.draw(); }
+      Menu.context([{ header: 'Easing' }, ...Object.keys(EASES).map(k => ({ label: EASE_NAMES[k], run: () => { EaseUI.set(EASES[k] === 'hold' ? 'hold' : EASES[k].slice(), true); EaseUI.refresh(); } })), { label: 'Curve editor…', run: () => EaseUI.openPopover(e.clientX, e.clientY) }, '-', 'edit.copy', 'edit.paste', { label: 'Delete keyframes', key: 'Del', run: () => { deleteSelKeys(); commit('Delete keyframes'); UI.refreshAll(); } }], e);
+    } else {
+      e.preventDefault();
+      if (my < RULER) setTime(tf(Math.round(this.xToF(mx))));
+      const row = this.rowAt(my); if (row && !isSel(row.L.id)) selectLayer(row.L.id);
+      const Ls = selLayers(), items: any[] = [{ header: `Frame ${fr(S.t)}` }];
+      if (Ls.length) {
+        const L = Ls[0], names = layerPropNames(L).filter(n => !PD[n].hidden && Ls.every(l => layerPropNames(l).includes(n)));
+        items.push({ label: 'Add keyframe to', sub: names.map(n => ({ label: PD[n].label + (Ls.some(l => isAnimated(l, n)) ? '  ◆' : ''), checked: () => Ls.every(l => keyState(l, n)), run: () => { for (const l of Ls) { setKeyState(l, n, true); l.open = true; } commit('Keyframe'); UI.refreshAll(); } })) });
+        items.push({ label: 'Keyframe all animated properties', run: () => { let k = 0; for (const l of Ls) for (const n of animatedProps(l)) { setKeyState(l, n, true); k++; } if (!k) return toast('Nothing animated yet — use “Add keyframe to”'); commit('Keyframes'); UI.refreshAll(); } });
+        items.push({ label: 'Keyframe the transform', run: () => { for (const l of Ls) for (const n of TRANSFORM) setKeyState(l, n, true); for (const l of Ls) l.open = true; commit('Keyframes'); UI.refreshAll(); } });
+      } else items.push({ label: 'Select a layer to add keyframes', enabled: () => false, run: () => { } });
+      items.push('-', 'edit.paste');
+      Menu.context(items, e);
+    }
+  },
+};

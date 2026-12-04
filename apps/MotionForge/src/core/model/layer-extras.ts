@@ -1,0 +1,19 @@
+// Which animatable properties effects, repeaters, particles and warping add to a layer. Plain data with no imports, so the
+// schema can use it without pulling in the renderer (which would load the app's modules in a loop).
+export const WARP_TYPES = ['shape', 'path', 'text', 'image', 'null'];
+export const FX_DEFS = {
+  glow: { label: 'Outer glow', props: ['glowColor', 'glowSize', 'glowStrength'], tip: 'A soft colored halo around the layer — neon, energy, highlights.' },
+  iglow: { label: 'Inner glow', props: ['iglowColor', 'iglowSize', 'iglowStrength'], tip: 'Light along the inside edges — makes shapes look lit or glassy.' },
+  shadow: { label: 'Drop shadow', props: ['shColor', 'shOffset', 'shBlur'], tip: 'A blurred, offset copy behind the layer.' },
+  blur: { label: 'Blur', props: ['blurAmt'], tip: 'Blurs the whole layer (great for motion smears and soft fades).' },
+};
+export const REP_PROPS = { linear: ['repCount', 'repOffset', 'repRot', 'repScale', 'repFade'], grid: ['repCount', 'repOffset', 'repRot', 'repScale', 'repFade'], radial: ['repCount', 'repRadius', 'repArc', 'repRot', 'repScale', 'repFade'] };
+export const PT_PROPS = ['ptSpeed', 'ptDir', 'ptSpread', 'ptGravity', 'ptLife', 'ptSize', 'ptSizeEnd', 'ptColor', 'ptColorEnd', 'ptSpin', 'ptEmit'];
+export function extraPropNames(L) {
+  const o: any[] = [];
+  if (L.type === 'particles') o.push(...PT_PROPS);
+  if (L.warpOn && WARP_TYPES.includes(L.type)) o.push('warp');
+  if (L.rep && L.rep.on && L.type !== 'null') o.push(...REP_PROPS[L.rep.mode || 'linear']);
+  if (L.fx) for (const k in FX_DEFS) if (L.fx[k]) o.push(...FX_DEFS[k].props);
+  return o;
+}

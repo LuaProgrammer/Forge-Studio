@@ -1,0 +1,15 @@
+node_modules/
+dist/
+wasm-engine/target/
+native/target/
+*.log
+.DS_Store
+__pycache__/
+bin/
+desktop/out/
+desktop/neutralino.js
+desktop/neutralino.d.ts
+.tmp/
+.storage/
+neutralinojs.log
+tests/__screens__/

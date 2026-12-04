@@ -1,0 +1,65 @@
+import { EASES } from '../core/easing';
+import { getProp, isAnimated, sortKeys } from '../core/model/interp';
+import { evalProp } from '../core/model/motion';
+import { P } from '../core/model/project';
+import { layerPropNames } from '../core/model/schema';
+import { clamp, deep, uid } from '../core/util';
+import { EPS, S, layerById, selLayer, snapT } from '../state/app-state';
+import { Prefs } from '../state/prefs';
+
+
+/* ================= keyframe ops ================= */
+export function defaultEase() { const e = EASES[Prefs.defaultEase] || EASES.smooth; return e === 'hold' ? 'hold' : e.slice(); }
+export function setValue(L, name, v, opts: any = {}) {
+  const p = getProp(L, name);
+  if ((p.k && p.k.length) || (S.rec && !opts.static)) {
+    const t = snapT(S.t);
+    if (!p.k) p.k = [];
+    let k = p.k.find(k => Math.abs(k.t - t) < EPS());
+    if (k) k.v = deep(v);
+    else { if (!p.k.length && p.v !== undefined && Math.abs(t) > EPS() && opts.seedStart) p.k.push({ id: uid('k'), t: 0, v: deep(p.v), e: defaultEase() }); p.k.push({ id: uid('k'), t, v: deep(v), e: defaultEase() }); sortKeys(p); }
+    p.v = deep(v);
+  } else p.v = deep(v);
+}
+export function toggleKey(L, name) {
+  const p = getProp(L, name), t = snapT(S.t);
+  const cur = evalProp(L, name, S.t);
+  if (!p.k) p.k = [];
+  const i = p.k.findIndex(k => Math.abs(k.t - t) < EPS());
+  if (i >= 0) { p.k.splice(i, 1); if (!p.k.length) { p.v = deep(cur); delete p.k; } }
+  else { p.k.push({ id: uid('k'), t, v: deep(cur), e: defaultEase() }); sortKeys(p); }
+}
+export function clearAnim(L, name) { const p = getProp(L, name); p.v = deep(evalProp(L, name, S.t)); delete p.k; }
+export function keyRef(L, name, k) { return L.id + '|' + name + '|' + k.id; }
+export function forSelKeys(fn) {
+  for (const ref of S.selKeys) {
+    const [lid, name, kid] = ref.split('|'), L = layerById(lid); if (!L) continue;
+    const p = L.props[name]; if (!p || !p.k) continue; const k = p.k.find(k => k.id === kid); if (k) fn(L, name, k, p);
+  }
+}
+export function selKeysList() { const a: any[] = []; forSelKeys((L, n, k) => a.push({ L, n, k })); return a; }
+export function deleteSelKeys() {
+  forSelKeys((L, n, k, p) => { const i = p.k.indexOf(k); if (i >= 0) p.k.splice(i, 1); if (!p.k.length) { p.v = deep(k.v); delete p.k; } });
+  S.selKeys.clear();
+}
+export function allKeyTimes(L) { const s = new Set<number>(); for (const n in L.props) { const p = L.props[n]; if (p.k) for (const k of p.k) s.add(Math.round(k.t * 1e6) / 1e6); } return [...s].sort((a, b) => a - b); }
+export function animatedProps(L) { return layerPropNames(L).filter(n => isAnimated(L, n)); }
+export let keyClip: any = null; export function setKeyClip(v) { keyClip = v; }
+export function copyKeys() {
+  const list = selKeysList(); if (!list.length) return false;
+  const t0 = Math.min(...list.map(o => o.k.t));
+  keyClip = list.map(o => ({ n: o.n, dt: o.k.t - t0, v: deep(o.k.v), e: deep(o.k.e), lid: o.L.id }));
+  return true;
+}
+export function pasteKeys() {
+  const L = selLayer(); if (!keyClip || !L) return false;
+  const t0 = snapT(S.t); S.selKeys.clear();
+  for (const c of keyClip) {
+    if (!layerPropNames(L).includes(c.n)) continue;
+    const p = getProp(L, c.n); if (!p.k) p.k = [];
+    const t = clamp(t0 + c.dt, 0, P.duration);
+    p.k = p.k.filter(k => Math.abs(k.t - t) >= EPS());
+    const k = { id: uid('k'), t, v: deep(c.v), e: deep(c.e) }; p.k.push(k); sortKeys(p); S.selKeys.add(keyRef(L, c.n, k));
+  }
+  return true;
+}

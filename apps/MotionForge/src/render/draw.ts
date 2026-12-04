@@ -1,0 +1,191 @@
+import { css } from '../core/color';
+import { cubicEase } from '../core/easing';
+import { flatten, pathTo2D, subsBounds, trimPolys } from '../core/geometry/path';
+import { groupOpacity } from '../core/groups';
+import { evalLayer } from '../core/model/interp';
+import { Assets, P } from '../core/model/project';
+import { BLENDS } from '../core/model/schema';
+import { clamp, cx, lerp, mkCanvas, scratch } from '../core/util';
+import { compositeFx, drawLayerBody, fxActive } from './effects';
+import { layerShape, layerWorld, srcBounds, textFont, textLayout } from './geometry';
+import { makePaint } from './paint';
+import { drawParticles } from './particles';
+import { drawWarpedRaster, warpFill, warpGradOn, warpOn, warpStroke } from './warp';
+
+
+export const mArr = m => [m.a, m.b, m.c, m.d, m.e, m.f];
+export function drawLayerContent(ctx, L, ev, t, extra?: any, opMul = 1, raw = false) {
+  if (L.type === 'null') return;
+  const op = raw ? 1 : clamp(ev.opacity, 0, 100) / 100 * opMul * (L.parent ? groupOpacity(L, t) : 1); if (op <= 0) return;
+  ctx.save();
+  if (!raw) { const Wm = layerWorld(L, t, ev); ctx.transform(...mArr(extra ? Wm.multiply(extra) : Wm)); }
+  if (!raw && warpOn(L, ev) && (L.type === 'text' || L.type === 'image')) { ctx.globalAlpha *= op; drawWarpedRaster(ctx, L, ev, t); ctx.restore(); return; }
+  if (L.type === 'particles') { ctx.globalAlpha *= op; drawParticles(ctx, L, ev, t); ctx.restore(); return; }
+  ctx.globalAlpha *= op;
+  if (L.type === 'image') {
+    const a = Assets[L.asset];
+    if (a && a.img) ctx.drawImage(a.img, -a.w / 2, -a.h / 2, a.w, a.h);
+    else { ctx.fillStyle = 'rgba(128,128,128,.4)'; ctx.fillRect(-50, -50, 100, 100); }
+    ctx.restore(); return;
+  }
+  if (L.type === 'text') {
+    const tl = textLayout(L, ev), b = { x: tl.x, y: tl.y, w: tl.W, h: tl.H };
+    ctx.font = textFont(L, ev); ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+    try { ctx.letterSpacing = (ev.tracking || 0) + 'px'; } catch (e) { }
+    ctx.lineJoin = 'round'; ctx.lineWidth = ev.strokeWidth;
+    const fillS = makePaint(ctx, ev.fill, b), strokeS = ev.strokeWidth > 0 ? makePaint(ctx, ev.stroke, b) : null;
+    if (L.textAnim && L.textAnim.on !== false) { drawTextAnimated(ctx, L, ev, tl, fillS, strokeS); ctx.restore(); return; }
+    tl.lines.forEach((s, i) => {
+      const x = L.align === 'left' ? tl.x : L.align === 'right' ? tl.x + tl.W - tl.ws[i] : tl.x + (tl.W - tl.ws[i]) / 2, y = tl.y + tl.lh * (i + 0.5);
+      if (strokeS && !L.strokeOver) { ctx.strokeStyle = strokeS; ctx.strokeText(s, x, y); }
+      if (fillS) { ctx.fillStyle = fillS; ctx.fillText(s, x, y); }
+      if (strokeS && L.strokeOver) { ctx.strokeStyle = strokeS; ctx.strokeText(s, x, y); }
+    });
+    ctx.restore(); return;
+  }
+  const subs = layerShape(L, ev);
+  if (subs) {
+    const P2 = pathTo2D(subs), closed = subs.filter(s => s.c), b = subsBounds(subs);
+    const fillS = closed.length ? makePaint(ctx, ev.fill, b) : null;
+    const strokeS = ev.strokeWidth > 0 ? makePaint(ctx, ev.stroke, b) : null;
+    const wgF = fillS && warpGradOn(L, ev, ev.fill), wgS = strokeS && warpGradOn(L, ev, ev.stroke), sb = (wgF || wgS) ? srcBounds(L, ev) : null;
+    const strokePath = (c, path) => { if (wgS) warpStroke(c, ev.stroke, sb, ev.warp, sx => { sx.strokeStyle = '#000'; sx.lineWidth = ev.strokeWidth; sx.lineJoin = L.join; sx.lineCap = L.cap; sx.miterLimit = 4; sx.stroke(path); }); else c.stroke(path); };
+    const doStroke = () => {
+      if (!strokeS) return;
+      ctx.strokeStyle = strokeS; ctx.lineWidth = ev.strokeWidth; ctx.lineJoin = L.join; ctx.lineCap = L.cap; ctx.miterLimit = 4;
+      const ts = ev.trimStart / 100, te = ev.trimEnd / 100;
+      if (Math.abs(te - ts) >= 0.99999) strokePath(ctx, P2);
+      else {
+        const polys = trimPolys(flatten(subs), clamp(ts, 0, 1), clamp(te, 0, 1), ev.trimOffset / 360);
+        const T = new Path2D(); for (const pl of polys) { T.moveTo(pl[0][0], pl[0][1]); for (let i = 1; i < pl.length; i++) T.lineTo(pl[i][0], pl[i][1]); }
+        strokePath(ctx, T);
+        if (L.arrowStart || L.arrowEnd) drawArrows(ctx, L, ev, polys, strokeS);
+        return;
+      }
+      if (L.arrowStart || L.arrowEnd) drawArrows(ctx, L, ev, flatten(subs.filter(s => !s.c)).map(f => f.pts), strokeS);
+    };
+    if (!L.strokeOver) doStroke();
+    if (fillS) { const fp = closed.length === subs.length ? P2 : pathTo2D(closed); if (wgF) warpFill(ctx, ev.fill, sb, ev.warp, fp); else { ctx.fillStyle = fillS; ctx.fill(fp, 'nonzero'); } }
+    if (L.strokeOver) doStroke();
+  }
+  ctx.restore();
+}
+/* ---- text animator: a range selector over the characters drives per-character opacity / offset / scale / rotation ---- */
+export function charSelection(L, ev, N) {
+  const ta = L.textAnim || {}, shape = ta.shape || 'square';
+  let a = (ev.taStart + ev.taOffset) / 100, b = (ev.taEnd + ev.taOffset) / 100; if (a > b) [a, b] = [b, a];
+  let order = [...Array(N).keys()];
+  if (ta.order === 'reverse') order.reverse();
+  else if (ta.order === 'random') { let seed = 0; for (const ch of String(L.id)) seed = (seed * 31 + ch.charCodeAt(0)) >>> 0; const rnd = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296; for (let i = N - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; } }
+  const rank = new Array(N); order.forEach((g, r) => rank[g] = r);
+  return g => {
+    const r = rank[g], c = (r + 0.5) / N, lo = r / N, hi = (r + 1) / N;
+    switch (shape) {
+      case 'smooth': return clamp((Math.min(hi, b) - Math.max(lo, a)) * N, 0, 1);
+      case 'soft': { if (c > b) return 0; const w = 0.18; return clamp((c - a) / w, 0, 1); }
+      case 'ramp': return c < a || c > b ? 0 : clamp((c - a) / Math.max(1e-6, b - a), 0, 1);
+      case 'bump': { const m = (a + b) / 2, hw = Math.max(1e-6, (b - a) / 2); const t = 1 - Math.abs(c - m) / hw; return t > 0 ? 0.5 - 0.5 * Math.cos(Math.PI * t) : 0; }
+      default: return c >= a && c <= b ? 1 : 0;
+    }
+  };
+}
+/* per-letter easing on how far each letter has been revealed (1 - selection) */
+export const LETTER_EASES = { linear: [0, 0, 1, 1], easeIn: [0.6, 0, 1, 1], easeOut: [0, 0, 0.4, 1], easeInOut: [0.6, 0, 0.4, 1], overshoot: [0.3, 1.7, 0.55, 1], anticipate: [0.4, -0.6, 0.7, 1] };
+export function letterEase(L, s) {
+  const ta = L.textAnim || {}, k = ta.ease || 'linear'; if (k === 'linear' || s <= 0 || s >= 1) return s;
+  let e = LETTER_EASES[k]; if (k === 'custom') { const lo = clamp(ta.easeLow ?? 0, 0, 100) / 100, hi = clamp(ta.easeHigh ?? 0, 0, 100) / 100; e = [lo * 0.9, 0, 1 - hi * 0.9, 1]; }
+  if (!e) return s; return 1 - cubicEase(e, 1 - s);
+}
+export function drawTextAnimated(ctx, L, ev, tl, fillS, strokeS) {
+  const total = tl.lines.reduce((n, s) => n + [...s].length, 0); if (!total) return;
+  const sel = charSelection(L, ev, total); let g = 0;
+  tl.lines.forEach((line, li) => {
+    const chars = [...line], x0 = L.align === 'left' ? tl.x : L.align === 'right' ? tl.x + tl.W - tl.ws[li] : tl.x + (tl.W - tl.ws[li]) / 2, y = tl.y + tl.lh * (li + 0.5);
+    let pre = '', px = 0;
+    for (const ch of chars) {
+      const nx = ctx.measureText(pre + ch).width, cw = nx - px, s = letterEase(L, sel(g++));
+      const alpha = clamp(lerp(1, ev.taOpacity / 100, s), 0, 1), sc = lerp(1, ev.taScale / 100, s);
+      if (alpha > 0.001 && Math.abs(sc) > 1e-4 && ch.trim()) {
+        ctx.save(); ctx.translate(x0 + px + cw / 2 + ev.taPos[0] * s, y + ev.taPos[1] * s); if (ev.taRot) ctx.rotate(ev.taRot * s * Math.PI / 180); ctx.scale(sc, sc); ctx.globalAlpha *= alpha;
+        if (strokeS && !L.strokeOver) { ctx.strokeStyle = strokeS; ctx.strokeText(ch, -cw / 2, 0); }
+        if (fillS) { ctx.fillStyle = fillS; ctx.fillText(ch, -cw / 2, 0); }
+        if (strokeS && L.strokeOver) { ctx.strokeStyle = strokeS; ctx.strokeText(ch, -cw / 2, 0); }
+        ctx.restore();
+      }
+      pre += ch; px = nx;
+    }
+  });
+}
+export const ARROW_TYPES = [['triangle', 'Triangle'], ['open', 'Open (V)'], ['stealth', 'Stealth (notched)'], ['circle', 'Circle'], ['square', 'Square'], ['diamond', 'Diamond'], ['bar', 'Bar (T)'], ['image', 'Custom image / SVG…']];
+export const arrowType = v => v === true ? 'triangle' : v || null;
+export function drawArrows(ctx, L, ev, polys, style) {
+  const sz = Math.max(6, ev.strokeWidth * 3.2) * (L.arrowSize || 1), lw = Math.max(1, ev.strokeWidth);
+  const head = (pts, atEnd, type, img, o) => {
+    o = o || {}; const sl = (o.l ?? 100) / 100, sw = (o.w ?? 100) / 100, off = o.o || 0;
+    if (pts.length < 2) return; const tip = atEnd ? pts[pts.length - 1] : pts[0];
+    let j = atEnd ? pts.length - 2 : 1, back = tip; while (j >= 0 && j < pts.length) { back = pts[j]; if (Math.hypot(back[0] - tip[0], back[1] - tip[1]) > sz * 0.6) break; j += atEnd ? -1 : 1; }
+    let dx = tip[0] - back[0], dy = tip[1] - back[1]; const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l;
+    ctx.save(); ctx.translate(tip[0], tip[1]); ctx.rotate(Math.atan2(dy, dx)); ctx.translate(off, 0); ctx.scale(sl, sw); ctx.fillStyle = ctx.strokeStyle = style; ctx.lineWidth = lw / Math.max(0.05, (sl + sw) / 2); ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    const w = sz * 0.55; ctx.beginPath();
+    switch (type) {
+      case 'open': ctx.moveTo(-sz, -w); ctx.lineTo(lw * 0.3, 0); ctx.lineTo(-sz, w); ctx.stroke(); break;
+      case 'stealth': ctx.moveTo(sz * 0.35, 0); ctx.lineTo(-sz * 0.75, -w); ctx.lineTo(-sz * 0.4, 0); ctx.lineTo(-sz * 0.75, w); ctx.closePath(); ctx.fill(); break;
+      case 'circle': ctx.arc(0, 0, sz * 0.42, 0, Math.PI * 2); ctx.fill(); break;
+      case 'square': ctx.rect(-sz * 0.38, -sz * 0.38, sz * 0.76, sz * 0.76); ctx.fill(); break;
+      case 'diamond': ctx.moveTo(sz * 0.5, 0); ctx.lineTo(0, -sz * 0.42); ctx.lineTo(-sz * 0.5, 0); ctx.lineTo(0, sz * 0.42); ctx.closePath(); ctx.fill(); break;
+      case 'bar': ctx.moveTo(0, -sz * 0.6); ctx.lineTo(0, sz * 0.6); ctx.lineWidth = lw * 1.2; ctx.stroke(); break;
+      case 'image': { const a = Assets[img]; if (a && a.img) { const hh = sz * 1.2, ww = hh * a.w / Math.max(1, a.h); ctx.drawImage(a.img, -ww + sz * 0.35, -hh / 2, ww, hh); } else { ctx.moveTo(sz * 0.35, 0); ctx.lineTo(-sz * 0.65, -w); ctx.lineTo(-sz * 0.65, w); ctx.closePath(); ctx.fill(); } break; }
+      default: ctx.moveTo(sz * 0.35, 0); ctx.lineTo(-sz * 0.65, -w); ctx.lineTo(-sz * 0.65, w); ctx.closePath(); ctx.fill();
+    }
+    ctx.restore();
+  };
+  const te = arrowType(L.arrowEnd), ts = arrowType(L.arrowStart);
+  for (const pl of polys) { if (te) head(pl, true, te, L.arrowEndImg, L.arrowEndOpt); if (ts) head(pl, false, ts, L.arrowStartImg, L.arrowStartOpt); }
+}
+/* ---- groups: plain groups just draw their children in place; groups with a mask, effects or a blend mode are drawn offscreen first ---- */
+export let _rd = 0; export const _compG = new Set();
+export function needsComp(G) { return !!(G.matte || fxActive(G) || (G.blend && G.blend !== 'normal') || (G.warpOn && G.props.warp && (G.props.warp.v || []).length >= 8)); }
+export function drawKids(ctx, pid, t) { const ks = P.layers.filter(l => (l.parent || null) === pid); for (let i = ks.length - 1; i >= 0; i--) drawNode(ctx, ks[i], t); }
+export function drawNode(ctx, L, t, force?: any) {
+  if (!force && !L.visible) return;
+  if (L.type === 'null' && !needsComp(L)) { drawKids(ctx, L.id, t); return; }
+  drawLayer(ctx, L, t);
+}
+export function drawBody(ctx, L, ev, t) { if (L.type === 'null' && warpOn(L, ev)) { ctx.save(); ctx.transform(...mArr(layerWorld(L, t, ev))); drawWarpedRaster(ctx, L, ev, t); ctx.restore(); return; } if (L.type === 'null') { _compG.add(L.id); try { drawKids(ctx, L.id, t); } finally { _compG.delete(L.id); } } else drawLayerBody(ctx, L, ev, t); }
+/* full layer draw with mask + effects; ctx has comp->pixel base transform */
+export function drawLayer(ctx, L, t, depth = 0) {
+  const ev = evalLayer(L, t);
+  const comp = BLENDS[L.blend] || 'source-over';
+  const src = L.matte && depth < 2 ? P.layers.find(x => x.id === L.matte) : null;
+  const hasFx = fxActive(L), grp = L.type === 'null';
+  if (!src && !hasFx && !grp) { ctx.save(); ctx.globalCompositeOperation = comp; drawLayerBody(ctx, L, ev, t); ctx.restore(); return; }
+  const d = ++_rd;
+  try {
+    const W = ctx.canvas.width, H = ctx.canvas.height, base = ctx.getTransform();
+    const A = scratch('mA' + d, W, H), ax = cx(A);
+    ax.setTransform(base); drawBody(ax, L, ev, t);
+    if (src) {
+      const B = scratch('mB' + d, W, H), bx = cx(B); bx.setTransform(base);
+      if (src.type === 'null') drawBody(bx, src, evalLayer(src, t), t); else drawLayer(bx, src, t, depth + 1);
+      ax.setTransform(1, 0, 0, 1, 0, 0); ax.globalCompositeOperation = L.matteMode === 'inverted' ? 'destination-out' : 'destination-in'; ax.drawImage(B, 0, 0); ax.globalCompositeOperation = 'source-over';
+    }
+    const alpha = grp ? clamp(ev.opacity, 0, 100) / 100 * (L.parent ? groupOpacity(L, t) : 1) : 1;
+    if (hasFx) { compositeFx(ctx, A, L, ev, base, comp, d, alpha); return; }
+    ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = alpha; ctx.globalCompositeOperation = comp; ctx.drawImage(A, 0, 0); ctx.restore();
+  } finally { _rd--; }
+}
+/* render composition: base = DOMMatrix comp->canvas pixels */
+export function renderComp(ctx, t, base, opts: any = {}) {
+  ctx.save();
+  ctx.setTransform(base);
+  ctx.beginPath(); ctx.rect(0, 0, P.w, P.h); ctx.clip();
+  if (P.bg && !opts.noBg) { ctx.fillStyle = css(P.bg); ctx.fillRect(0, 0, P.w, P.h); }
+  drawKids(ctx, null, t);
+  ctx.restore();
+}
+export function renderFrameCanvas(t, w = P.w, hh = P.h, c?: any) {
+  c = c || mkCanvas(w, hh); if (c.width !== w || c.height !== hh) { c.width = w; c.height = hh; }
+  const x = cx(c); x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, w, hh);
+  renderComp(x, t, new DOMMatrix().scaleSelf(w / P.w, hh / P.h));
+  return c;
+}

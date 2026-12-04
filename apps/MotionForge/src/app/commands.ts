@@ -1,0 +1,111 @@
+import { animatedProps, keyRef, selKeysList, setValue } from '../anim/keyframes';
+import { doCopy, doDelete, doPaste, dupRepeat, toggleTransparent } from './edit-actions';
+import { Docs } from '../core/documents';
+import { EASES } from '../core/easing';
+import { groupLayers, isGroup, moveAmongSiblings, moveLayersTo, ungroupLayer } from '../core/groups';
+import { Hist, commit } from '../core/history';
+import { addLayer, centerAnchor, removeLayer, selectMany, setTool } from '../core/layer-ops';
+import { evalLayer, sortKeys } from '../core/model/interp';
+import { P, newLayer, setStatic } from '../core/model/project';
+import { SHAPE_KINDS } from '../core/model/schema';
+import { RES_PRESETS, THEMES } from '../core/presets';
+import { MODK, deep, h, uid } from '../core/util';
+import { BRAND } from '../brand';
+import { loadDemo } from '../demos/demos';
+import { Exporter } from '../io/exporter';
+import { saveProject } from '../io/save';
+import { KINDS } from '../io/files';
+import { importFiles } from './import-files';
+import { aboutDialog } from './about';
+import { layerBounds, layerWorld, shapeToPath } from '../render/geometry';
+import { setMode } from '../sheet/mode';
+import { Sheet } from '../sheet/sheet';
+import { EPS, S, layerById, selLayer, selLayers, topSelLayers } from '../state/app-state';
+import { Prefs, savePrefs } from '../state/prefs';
+import { enterNodeEdit } from '../tools/node-editor';
+import { textToShapesDialog } from '../tools/text-shapes';
+import { pickColor } from '../ui/components/color-popup';
+import { toast } from '../ui/components/toast';
+import { compSettingsDialog, newDialog } from '../ui/dialogs/composition';
+import { openStatusPop } from '../ui/dialogs/grid';
+import { keysDialog, prefsDialog } from '../ui/dialogs/preferences';
+import { EaseUI } from '../ui/easing/ease-panel';
+import { setCompSize, toggleRec } from '../ui/options-bar';
+import { applyPtPreset } from '../ui/properties/section-particles';
+import { applyTheme, cycleTheme } from '../ui/theme';
+import { Timeline } from '../ui/timeline/timeline';
+import { UI } from '../ui/ui';
+import { onionO, snapO } from '../view/aids-settings';
+import { View } from '../view/viewport';
+
+
+/* ================= commands ================= */
+export const newShapeCmd = kind => ({ label: SHAPE_KINDS[kind], icon: kind, run: () => { const m = Math.min(P.w, P.h) * 0.6; View.createShape({ x: P.w / 2 - m / 2, y: P.h / 2 - m / 2, w: m, h: m }, null, kind); } });
+export const needSel = () => !!selLayer();
+export const CMDS = {
+  'file.new': { label: 'New…', key: MODK + '+N', run: () => newDialog() },
+  'file.open': { label: 'Open project…', key: MODK + '+O', run: () => importFiles('Open project', KINDS.project) },
+  'file.save': { label: 'Save project', key: MODK + '+S', run: () => saveProject() },
+  'file.close': { label: 'Close tab', run: () => Docs.close(Docs.active) },
+  'file.import': { label: 'Import image / SVG…', key: MODK + '+I', run: () => importFiles('Import image or SVG', KINDS.importable) },
+  'file.seq': { label: 'Export PNG sequence…', key: MODK + '+E', run: () => Exporter.seqDialog() },
+  'file.frame': { label: 'Export current frame (PNG)', run: () => Exporter.frame() },
+  'file.sheet': { label: 'Build sprite sheet…', key: MODK + '+Alt+S', run: () => setMode('sheet') },
+  'file.demos': { label: 'Demos', sub: [{ label: 'Star fill (liquid + mask)', run: () => loadDemo('star') }, { label: 'Sci-fi dial (parenting + pop)', run: () => loadDemo('dial') }, { label: 'Spinner (trim paths)', run: () => loadDemo('spinner') }, { label: 'Loading bar (masks + stripes)', run: () => loadDemo('bar') }, { label: 'Typewriter text', run: () => loadDemo('type') }] },
+  'edit.undo': { label: 'Undo', key: MODK + '+Z', run: () => Hist.undo(), enabled: () => Hist.idx > 0 },
+  'edit.redo': { label: 'Redo', key: MODK + '+Shift+Z', run: () => Hist.redo(), enabled: () => Hist.idx < Hist.stack.length - 1 },
+  'edit.copy': { label: 'Copy', key: MODK + '+C', run: () => doCopy() },
+  'edit.paste': { label: 'Paste', key: MODK + '+V', run: () => doPaste() },
+  'edit.delete': { label: 'Delete', key: 'Del', run: () => doDelete() },
+  'edit.allkeys': { label: 'Select all keyframes', key: MODK + '+A', run: () => { S.selKeys.clear(); for (const L of (selLayer() ? [selLayer()] : P.layers)) for (const n in L.props) if (L.props[n].k) L.props[n].k.forEach(k => S.selKeys.add(keyRef(L, n, k))); Timeline.draw(); EaseUI.refresh(); } },
+  'edit.prefs': { label: 'Preferences…', run: () => prefsDialog() },
+  'comp.settings': { label: 'Composition settings…', key: MODK + '+K', run: () => compSettingsDialog() },
+  'comp.size': { label: 'Size presets', sub: RES_PRESETS.map(p => p === '-' ? '-' : { label: `${p[0]} × ${p[1]}${p[2] ? '  · ' + p[2] : ''}`, checked: () => P.w === p[0] && P.h === p[1], run: () => setCompSize(p[0], p[1]) }) },
+  'comp.transparent': { label: 'Transparent background (checkerboard)', checked: () => !P.bg, run: () => toggleTransparent() },
+  'new.rect': newShapeCmd('rect'), 'new.ellipse': newShapeCmd('ellipse'), 'new.polygon': newShapeCmd('polygon'), 'new.star': newShapeCmd('star'), 'new.wave': newShapeCmd('wave'), 'new.burst': newShapeCmd('burst'), 'new.spiral': newShapeCmd('spiral'),
+  'new.text': { label: 'Text', icon: 'text', run: () => View.textDown({ c: [P.w / 2, P.h / 2] }, true) },
+  'new.path': { label: 'Path (Pen tool)', icon: 'pen', run: () => { setTool('pen'); toast('Click on the canvas to place nodes'); } },
+  'new.particles': { label: 'Particle emitter', icon: 'particles', run: () => { const L = newLayer('particles', { name: 'Particles ' + (P.layers.filter(l => l.type === 'particles').length + 1), blend: 'add' }); applyPtPreset(L, 'sparkle'); setStatic(L, 'position', [P.w / 2, P.h / 2]); addLayer(L); commit('New particles'); UI.refreshAll(); } },
+  'new.null': { label: 'Group (empty folder)', icon: 'folder', run: () => { const L = newLayer('null', { name: 'Group ' + (P.layers.filter(l => l.type === 'null').length + 1) }); setStatic(L, 'position', [P.w / 2, P.h / 2]); setStatic(L, 'anchor', [P.w / 2, P.h / 2]); addLayer(L); commit('New group'); } },
+  'node.edit': { label: 'Edit nodes', run: () => enterNodeEdit(selLayer()), enabled: () => { const L = selLayer(); return !!L && (L.type === 'path' || L.type === 'shape'); } },
+  'layer.toPath': { label: 'Convert shape to path', run: () => { const L = selLayer(); if (L && shapeToPath(L)) { commit('Convert to path'); UI.refreshAll(); } }, enabled: () => { const L = selLayer(); return !!L && L.type === 'shape'; } },
+  'text.outline': { label: 'Text to shapes…', run: () => textToShapesDialog(), enabled: () => { const L = selLayer(); return !!L && L.type === 'text'; } },
+  'layer.dup': { label: 'Duplicate (repeats the last move)', run: () => dupRepeat(), enabled: needSel },
+  'layer.del': { label: 'Delete layer(s)', run: () => { const ls = selLayers(); if (!ls.length) return; ls.forEach(L => removeLayer(L.id)); commit('Delete layer'); UI.refreshAll(); }, enabled: needSel },
+  'layer.up': { label: 'Bring forward', run: () => { const ls = topSelLayers(); let m = false; for (const L of ls) m = moveAmongSiblings(L, -1) || m; if (m) { commit('Reorder'); UI.refreshAll(); } }, enabled: needSel },
+  'layer.down': { label: 'Send backward', run: () => { const ls = [...topSelLayers()].reverse(); let m = false; for (const L of ls) m = moveAmongSiblings(L, 1) || m; if (m) { commit('Reorder'); UI.refreshAll(); } }, enabled: needSel },
+  'layer.selectAll': { label: 'Select all layers', run: () => { selectMany(P.layers.map(l => l.id), false); } },
+  'tool.builder': { label: 'Shape builder', run: () => setTool('builder') },
+  'layer.group': { label: 'Group selection', icon: 'folder', run: () => { const ls = topSelLayers(); if (!ls.length) return; const G = groupLayers(ls); if (G) { S.sel = G.id; S.selSet = new Set([G.id]); commit('Group'); UI.refreshAll(); toast(`Grouped ${ls.length} layer${ls.length > 1 ? 's' : ''} into “${G.name}”`); } }, enabled: needSel },
+  'layer.ungroup': { label: 'Ungroup', run: () => { const gs = topSelLayers().filter(isGroup); if (!gs.length) { toast('Select a group (folder) to ungroup'); return; } const kids = gs.flatMap(g => ungroupLayer(g) || []); selectMany(kids.map(k => k.id), false); commit('Ungroup'); UI.refreshAll(); }, enabled: () => topSelLayers().some(isGroup) },
+  'layer.unparent': { label: 'Move out of group', run: () => { let m = false; for (const L of topSelLayers()) { const par = layerById(L.parent); if (par) m = moveLayersTo([L], par, 'before') || m; } if (m) { commit('Move out of group'); UI.refreshAll(); } }, enabled: () => !!(selLayer() && selLayer().parent) },
+  'layer.center': { label: 'Center anchor point', run: () => { const L = selLayer(); if (L) { centerAnchor(L); commit('Center anchor'); UI.live(); } }, enabled: needSel },
+  'layer.centerComp': { label: 'Center in canvas', run: () => { const L = selLayer(); if (L) { const ev = evalLayer(L, S.t), b = layerBounds(L, ev), m = layerWorld(L, S.t, ev), q = m.transformPoint(new DOMPoint(b.x + b.w / 2, b.y + b.h / 2)); const d = View.toParentDelta(L, [P.w / 2 - q.x, P.h / 2 - q.y]); setValue(L, 'position', [ev.position[0] + d[0], ev.position[1] + d[1]]); commit('Center layer'); UI.live(); } }, enabled: needSel },
+  'anim.rec': { label: 'Auto-key', key: 'K', run: () => toggleRec(), checked: () => S.rec },
+  'anim.smooth': { label: 'Smooth selected keyframes', key: 'F9', run: () => { if (!S.selKeys.size) return toast('Select keyframes first'); EaseUI.set(EASES.smooth.slice(), true); EaseUI.refresh(); } },
+  'anim.linear': { label: 'Linear selected keyframes', run: () => { EaseUI.set(EASES.linear.slice(), true); EaseUI.refresh(); } },
+  'anim.hold': { label: 'Hold selected keyframes', run: () => { EaseUI.set('hold', true); EaseUI.refresh(); } },
+  'anim.reverse': { label: 'Time-reverse selected keyframes', run: () => { const l = selKeysList(); if (l.length < 2) return toast('Select 2+ keyframes'); const lo = Math.min(...l.map(o => o.k.t)), hi = Math.max(...l.map(o => o.k.t)); l.forEach(o => o.k.t = lo + hi - o.k.t); for (const L of P.layers) for (const n in L.props) if (L.props[n].k) sortKeys(L.props[n]); commit('Reverse keyframes'); UI.live(); } },
+  'anim.loopEnd': { label: 'Make loop (copy first keys to end)', run: () => { const L = selLayer(); if (!L) return; for (const n of animatedProps(L)) { const p = L.props[n], f = p.k[0], end = P.duration; p.k = p.k.filter(k => Math.abs(k.t - end) >= EPS()); p.k.push({ id: uid('k'), t: end, v: deep(f.v), e: deep(f.e) }); sortKeys(p); } commit('Make loop'); UI.refreshAll(); toast('Last frame now matches the first'); }, enabled: needSel },
+  'view.fit': { label: 'Zoom to fit', key: MODK + '+0', run: () => View.fit() },
+  'view.100': { label: 'Actual pixels (100%)', key: MODK + '+1', run: () => View.actual() },
+  'view.zin': { label: 'Zoom in', key: MODK + '+=', run: () => View.zoomStep(1) },
+  'view.zout': { label: 'Zoom out', key: MODK + '+-', run: () => View.zoomStep(-1) },
+  'view.grid': { label: 'Show grid', key: MODK + "+'", checked: () => Prefs.grid, run: () => { Prefs.grid = !Prefs.grid; savePrefs(); View.request(); UI.statusChips(); } },
+  'view.snap': { label: 'Snapping', key: MODK + '+;', checked: () => Prefs.snap, run: () => { Prefs.snap = !Prefs.snap; savePrefs(); UI.statusChips(); toast(Prefs.snap ? 'Snapping on' : 'Snapping off'); } },
+  'view.snapNodes': { label: 'Snap to nodes & anchors', checked: () => snapO().nodes, run: () => { Prefs.snapO = Object.assign(snapO(), { nodes: !snapO().nodes }); savePrefs(); } },
+  'view.snapGrid': { label: 'Snap to grid', checked: () => snapO().grid, run: () => { Prefs.snapO = Object.assign(snapO(), { grid: !snapO().grid }); savePrefs(); } },
+  'view.gridSize': { label: 'Grid settings…', run: () => openStatusPop('grid') },
+  'view.snapSettings': { label: 'Snapping settings…', run: () => openStatusPop('snap') },
+  'view.rulers': { label: 'Rulers & guides', key: '', checked: () => Prefs.rulers !== false, run: () => { Prefs.rulers = Prefs.rulers === false; savePrefs(); View.request(); UI.statusChips(); } },
+  'view.onion': { label: 'Onion skin', checked: () => onionO().on, run: () => { Prefs.onionO = Object.assign(onionO(), { on: !onionO().on }); savePrefs(); View.request(); UI.statusChips(); } },
+  'view.clearGuides': { label: 'Delete all guides', enabled: () => (P.guides || []).length > 0, run: () => { P.guides = []; commit('Delete guides'); View.request(); } },
+  'view.lockGuides': { label: 'Lock guides', checked: () => !!Prefs.lockGuides, run: () => { Prefs.lockGuides = !Prefs.lockGuides; savePrefs(); } },
+  'view.mode': { label: 'Animate / Sheet', key: 'Tab', run: () => setMode(S.mode === 'animate' ? 'sheet' : 'animate') },
+  'view.theme': { label: 'Theme', sub: [...THEMES.map(([n]) => ({ label: n[0].toUpperCase() + n.slice(1), run: () => applyTheme(n), checked: () => Prefs.theme === n })), '-', { label: 'Darker', key: 'Shift+F1', run: () => cycleTheme(-1) }, { label: 'Lighter', key: 'Shift+F2', run: () => cycleTheme(1) }] },
+  'view.checkerColor': { label: 'Checkerboard color…', run: () => pickColor(Prefs.checker, c => { Prefs.checker = c; View.request(); Sheet.draw(); }, () => savePrefs()) },
+  'help.keys': { label: 'Keyboard shortcuts…', run: () => keysDialog() },
+  'help.about': { label: `About ${BRAND.name}`, run: () => aboutDialog() },
+};
+export function cmdItem(id) { const c = CMDS[id]; return c ? c : null; }
+export function runCmd(id) { const c = CMDS[id]; if (c && (!c.enabled || c.enabled())) c.run(); }

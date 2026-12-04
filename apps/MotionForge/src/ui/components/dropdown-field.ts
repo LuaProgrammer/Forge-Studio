@@ -1,0 +1,20 @@
+// MotionForge's way of asking for a dropdown: option pairs, the current value and what to do with a new one.
+// It is the shared Dropdown component (components/dropdown.ts); the returned box has `value`, `options` and `select()`.
+import { Dropdown, type DropOption } from './dropdown';
+
+/** `[value, label]`, or `['-']` for a separator. A value of `__mixed` only labels the box (several values). */
+export type Option = readonly unknown[];
+export type DropdownField = HTMLDivElement & { value: string; readonly options: { value: string; text: string }[]; select: (v: unknown) => void };
+
+export function dd(opts: Option[], cur: unknown, onChange: (v: string) => void, o: { title?: string; style?: string } = {}): DropdownField {
+  const list: DropOption[] = opts.map((op) => op[0] === '-'
+    ? { value: '', label: '', sep: true }
+    : { value: String(op[0]), label: String(op[1] ?? op[0]), disabled: op[0] === '__mixed' });
+  const box = new Dropdown({ options: list, value: String(cur ?? ''), title: o.title, onChange, editable: list.length > 8, repick: false });
+  const el = box.el as DropdownField;
+  if (o.style) el.style.cssText = o.style;
+  Object.defineProperty(el, 'value', { configurable: true, get: () => box.value, set: (v) => { box.value = String(v); } });
+  Object.defineProperty(el, 'options', { configurable: true, get: () => list.filter((x) => !x.sep).map((x) => ({ value: x.value, text: x.label })) });
+  el.select = (v) => { box.value = String(v); onChange(String(v)); };
+  return el;
+}
