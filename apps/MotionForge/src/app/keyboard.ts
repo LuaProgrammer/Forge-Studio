@@ -1,5 +1,6 @@
 import { Play } from '../anim/playback';
 import { KeyMap, Keys, typing } from './keymap';
+import { Docs } from '../core/documents';
 import { $ } from '../core/util';
 import { S, selLayer } from '../state/app-state';
 import { NodeBar } from '../tools/node-bar';
@@ -17,6 +18,8 @@ addEventListener('keydown', e => {
   if (e.key === 'Alt' && !typing(e)) e.preventDefault();
   if ($('#modal').classList.contains('on') || ColorPop.el && ColorPop.el.contains(e.target)) return;
   if (typing(e)) { if (e.key === 'Escape') (e.target as HTMLElement).blur(); return; }
+  // On Home there is no composition to edit: only the commands that work there.
+  if (Docs.home) { KeyMap.run(e); return; }
   const k = e.key, mod = e.ctrlKey || e.metaKey, nodeL = S.tool === 'node' ? Nodes.layer() : null;
   if (k === ' ' && !mod) { e.preventDefault(); if (!Keys.space) { Keys.space = true; Keys.spaceUsed = false; } return; }
   if (S.mode === 'animate') {
@@ -40,6 +43,6 @@ addEventListener('keydown', e => {
 addEventListener('keyup', e => {
   if (Keys.alt !== e.altKey) { Keys.alt = e.altKey; View.request(); }
   if (e.key === 'Alt' && !typing(e)) e.preventDefault();
-  if (e.key === ' ') { const used = Keys.spaceUsed; Keys.space = false; Keys.spaceUsed = false; if (!used && !typing(e) && !$('#modal').classList.contains('on') && S.mode === 'animate' && KeyMap.get('play.toggle').includes('Space')) Play.toggle(); }
+  if (e.key === ' ') { const used = Keys.spaceUsed; Keys.space = false; Keys.spaceUsed = false; if (!used && !Docs.home && !typing(e) && !$('#modal').classList.contains('on') && S.mode === 'animate' && KeyMap.get('play.toggle').includes('Space')) Play.toggle(); }
 });
 addEventListener('blur', () => { Keys.space = false; Keys.alt = false; });

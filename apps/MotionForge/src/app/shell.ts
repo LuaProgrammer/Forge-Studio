@@ -1,6 +1,8 @@
 // The window's fixed parts and the panel elements, built once before anything fills them.
 import { BRAND } from '../brand';
 import { h } from '../core/util';
+import { icon } from '../ui/icons';
+import { StartPage } from '../ui/home/start-page';
 
 export interface Shell { app: HTMLElement; panels: Record<'properties' | 'easing' | 'sheet' | 'timeline', HTMLElement>; main: HTMLElement; center: HTMLElement; toolbar: HTMLElement }
 
@@ -16,9 +18,10 @@ export function buildShell(): Shell {
     h('div', { id: 'status' },
       h('input', { class: 'inp', id: 'zoomin', title: 'Zoom' }),
       h('span', { id: 'st-doc' }), h('span', { id: 'st-pos' }), h('span', { id: 'st-msg' })));
+  center.append(StartPage.el);
   const main = h('div', { class: 'main' }, toolbar, center);
   app.replaceChildren(
-    h('div', { id: 'menubar' }, h('div', { id: 'menus' }), h('div', { id: 'title' })),
+    h('div', { id: 'menubar' }, h('button', { class: 'mb-home', title: 'Home: new composition, open, recent files', html: icon('home', 14) }), h('div', { id: 'menus' }), h('div', { id: 'title' })),
     h('div', { id: 'options' }),
     main,
     h('div', { id: 'modal' }));

@@ -15,6 +15,7 @@ import './styles/panels.css';
 import './styles/timeline.css';
 import './styles/overlays.css';
 import './styles/prefs.css';
+import './styles/home.css';
 
 setupNodeEditor();
 setupColorRows();

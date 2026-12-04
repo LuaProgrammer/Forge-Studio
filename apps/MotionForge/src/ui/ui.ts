@@ -37,7 +37,10 @@ export const UI = {
   time() { const tc = $('#tc'), tcs = $('#tcs'); if (tc) tc.textContent = String(fr(S.t)).padStart(3, '0'); if (tcs) tcs.textContent = `${fmtNum(S.t, 2)}s / ${fmtNum(P.duration, 2)}s`; View.request(); Props.update(); Timeline.draw(); NodeBar.update(); },
   requestView() { View.request(); },
   themeChanged() { View.request(); Timeline.draw(); EaseUI.refresh(); Sheet.draw(); },
-  title() { $('#title').textContent = `${P.name} · ${P.w}×${P.h} · ${P.fps} fps`; document.title = P.name + ' — MotionForge'; },
+  title() {
+    $('#title').textContent = Docs.home ? '' : `${P.name} · ${P.w}×${P.h} · ${P.fps} fps`;
+    document.title = (Docs.home ? 'Home' : P.name) + ' — MotionForge';
+  },
   status(c?: any) {
     const z = $('#zoomin'); if (z && document.activeElement !== z) z.value = Math.round(S.zoom * 100) + '%';
     $('#st-doc').textContent = `${P.w}×${P.h} · ${P.layers.length} layer${P.layers.length === 1 ? '' : 's'} · ${frames()} frames`;

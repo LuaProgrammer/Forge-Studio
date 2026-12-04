@@ -20,7 +20,7 @@ export function presetMenu(btn, apply) {
   const r = btn.getBoundingClientRect(); Menu.close();
   Menu.build(RES_PRESETS.map(p => p === '-' ? '-' : { label: `${p[0]} × ${p[1]}${p[2] ? '  · ' + p[2] : ''}`, checked: () => P.w === p[0] && P.h === p[1], run: () => apply(p[0], p[1]) }), r.left, r.bottom + 2);
 }
-export function setCompSize(w, hh) { P.w = w; P.h = hh; commit('Canvas size'); S.fitPending = true; UI.refreshAll(); }
+export function setCompSize(w, hh) { if (Docs.home) return; P.w = w; P.h = hh; commit('Canvas size'); S.fitPending = true; UI.refreshAll(); }
 export function buildOptions() {
   const o = $('#options'); o.innerHTML = '';
   const name = h('input', { class: 'inp', value: P.name, spellcheck: 'true', style: 'width:130px', title: 'Animation name (used for export file names)' });

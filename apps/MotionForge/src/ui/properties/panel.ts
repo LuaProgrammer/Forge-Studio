@@ -10,7 +10,6 @@ import { MOD_DEFS, evalProp } from '../../core/model/motion';
 import { Assets, P } from '../../core/model/project';
 import { BLENDS, KIND_PROPS, PD, SHAPE_KINDS, TEXT_ANIM, TRANSFORM, layerPropNames } from '../../core/model/schema';
 import { $, deep, fmtNum, h, store } from '../../core/util';
-import { loadDemo } from '../../demos/demos';
 import { FontList } from '../../io/fonts';
 import { Importer } from '../../io/importer';
 import { ARROW_TYPES, arrowType } from '../../render/draw';
@@ -78,14 +77,12 @@ export const Props = {
   },
   update() { for (const f of this.updaters) try { f(); } catch (e) { console.error(e); } },
   emptyState() {
-    const demo = (n, label, sub) => h('div', { class: 'pset', style: 'padding:8px 4px', onclick: () => { loadDemo(n); toast('Opened demo: ' + label); } }, h('b', { style: 'color:var(--text);font-size:11.5px' }, label), sub);
     return h('div', null,
       this.section('Composition', 'comp', [
         h('div', { class: 'empty', style: 'padding:6px 0 4px;text-align:left' },
           h('div', null, `${P.w} × ${P.h} px · ${P.fps} fps · ${fmtNum(P.duration, 2)} s (${frames()} frames)`),
           h('div', null, `${P.layers.length} layer${P.layers.length === 1 ? '' : 's'}`)),
         h('button', { class: 'btn sm', onclick: () => compSettingsDialog() }, 'Composition settings…')]),
-      this.section('Demos (open in a new tab)', 'demos', [h('div', { class: 'presets', style: 'grid-template-columns:repeat(2,1fr);margin-top:4px' }, demo('star', 'Star fill', 'liquid + mask'), demo('dial', 'Sci-fi dial', 'parenting + pop'), demo('spinner', 'Spinner', 'trim paths'), demo('bar', 'Loading bar', 'masks + stripes'), demo('type', 'Typewriter', 'text animators'))]),
       h('div', { class: 'empty' }, 'Pick a tool on the left and drag on the canvas to create a layer, or select a layer to edit it here. Shift+click or drag a box to select several.', h('br'), h('br'),
         h('b', null, 'Double-click'), ' a path or shape (or press ', h('b', null, 'N'), ') to edit its nodes. Double-click text to type on the canvas.', h('br'), h('br'),
         h('b', null, 'Auto-key'), ' (K) records every change as a keyframe at the playhead. Click a ◆ to add a keyframe — keep the mouse down and sweep over other ◆ to set them the same way.'));

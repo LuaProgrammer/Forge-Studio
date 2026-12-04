@@ -13,7 +13,8 @@ import { MODK, deep, h, uid } from '../core/util';
 import { BRAND } from '../brand';
 import { loadDemo } from '../demos/demos';
 import { Exporter } from '../io/exporter';
-import { saveProject } from '../io/save';
+import { saveCopy, saveProject, saveProjectAs } from '../io/save';
+import { openFileDialog } from './open';
 import { KINDS } from '../io/files';
 import { importFiles } from './import-files';
 import { aboutDialog } from './about';
@@ -26,7 +27,8 @@ import { enterNodeEdit } from '../tools/node-editor';
 import { textToShapesDialog } from '../tools/text-shapes';
 import { pickColor } from '../ui/components/color-popup';
 import { toast } from '../ui/components/toast';
-import { compSettingsDialog, newDialog } from '../ui/dialogs/composition';
+import { compSettingsDialog } from '../ui/dialogs/composition';
+import { newDialog } from '../ui/home/new-dialog';
 import { openStatusPop } from '../ui/dialogs/grid';
 import { keysDialog, prefsDialog } from '../ui/prefs/dialog';
 import { EaseUI } from '../ui/easing/ease-panel';
@@ -44,14 +46,19 @@ export const newShapeCmd = kind => ({ label: SHAPE_KINDS[kind], icon: kind, run:
 export const needSel = () => !!selLayer();
 export const CMDS = {
   'file.new': { label: 'New…', key: MODK + '+N', run: () => newDialog() },
-  'file.open': { label: 'Open project…', key: MODK + '+O', run: () => importFiles('Open project', KINDS.project) },
-  'file.save': { label: 'Save project', key: MODK + '+S', run: () => saveProject() },
+  'file.open': { label: 'Open…', key: MODK + '+O', run: () => openFileDialog() },
+  'file.home': { label: 'Home', icon: 'home', run: () => Docs.showHome() },
+  'file.save': { label: 'Save', key: MODK + '+S', run: () => saveProject() },
+  'file.saveAs': { label: 'Save As…', run: () => saveProjectAs() },
+  'file.saveCopy': { label: 'Save a Copy…', run: () => saveCopy() },
   'file.close': { label: 'Close tab', run: () => Docs.close(Docs.active) },
   'file.import': { label: 'Import image / SVG…', key: MODK + '+I', run: () => importFiles('Import image or SVG', KINDS.importable) },
   'file.seq': { label: 'Export PNG sequence…', key: MODK + '+E', run: () => Exporter.seqDialog() },
   'file.frame': { label: 'Export current frame (PNG)', run: () => Exporter.frame() },
   'file.sheet': { label: 'Build sprite sheet…', key: MODK + '+Alt+S', run: () => setMode('sheet') },
   'file.demos': { label: 'Demos', sub: [{ label: 'Star fill (liquid + mask)', run: () => loadDemo('star') }, { label: 'Sci-fi dial (parenting + pop)', run: () => loadDemo('dial') }, { label: 'Spinner (trim paths)', run: () => loadDemo('spinner') }, { label: 'Loading bar (masks + stripes)', run: () => loadDemo('bar') }, { label: 'Typewriter text', run: () => loadDemo('type') }] },
+  'window.nextDoc': { label: 'Next document', run: () => Docs.next(1), enabled: () => Docs.list.length > 1 },
+  'window.prevDoc': { label: 'Previous document', run: () => Docs.next(-1), enabled: () => Docs.list.length > 1 },
   'edit.undo': { label: 'Undo', key: MODK + '+Z', run: () => Hist.undo(), enabled: () => Hist.idx > 0 },
   'edit.redo': { label: 'Redo', key: MODK + '+Shift+Z', run: () => Hist.redo(), enabled: () => Hist.idx < Hist.stack.length - 1 },
   'edit.copy': { label: 'Copy', key: MODK + '+C', run: () => doCopy() },
@@ -108,4 +115,7 @@ export const CMDS = {
   'help.about': { label: `About ${BRAND.name}`, run: () => aboutDialog() },
 };
 export function cmdItem(id) { const c = CMDS[id]; return c ? c : null; }
-export function runCmd(id) { const c = CMDS[id]; if (c && (!c.enabled || c.enabled())) c.run(); }
+/** What still works on the Home page, where no composition is in front. */
+const HOME_SAFE = /^(file\.(new|open|home|demos)|edit\.prefs|help\.|view\.theme|theme\.|window\.(nextDoc|prevDoc))/;
+export const offOnHome = (id: string) => Docs.home && !HOME_SAFE.test(id);
+export function runCmd(id) { const c = CMDS[id]; if (c && !offOnHome(id) && (!c.enabled || c.enabled())) c.run(); }

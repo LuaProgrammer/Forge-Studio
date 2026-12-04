@@ -1,7 +1,9 @@
 import { subsBounds } from '../core/geometry/path';
 import { commit } from '../core/history';
 import { addLayer } from '../core/layer-ops';
-import { Assets, P, newLayer, setStatic } from '../core/model/project';
+import { Docs } from '../core/documents';
+import { Assets, P, newLayer, newProject, setStatic } from '../core/model/project';
+import { Prefs } from '../state/prefs';
 import { PD } from '../core/model/schema';
 import { deep, h } from '../core/util';
 import { NONE } from '../demos/demos';
@@ -13,17 +15,35 @@ import { toast } from '../ui/components/toast';
 import { UI } from '../ui/ui';
 
 
+/** The size a picture or SVG says it is. */
+async function sizeOf(file): Promise<[number, number]> {
+  const url = URL.createObjectURL(file.type ? file : new File([file], file.name, { type: /\.svg$/i.test(file.name) ? 'image/svg+xml' : 'image/png' }));
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    return [img.naturalWidth || 512, img.naturalHeight || 512];
+  } catch { return [512, 512]; } finally { URL.revokeObjectURL(url); }
+}
+async function newCompositionFor(f) {
+  const [w, hh] = await sizeOf(f), k = Math.min(1, 4096 / Math.max(w, hh));
+  Docs.open(newProject({ name: f.name.replace(/\.[^.]+$/, ''), w: Math.max(1, Math.round(w * k)), h: Math.max(1, Math.round(hh * k)), fps: Prefs.lastComp?.fps ?? 30, duration: Prefs.lastComp?.duration ?? 2 }));
+}
+
 /* ================= importer ================= */
 export const Importer = {
   replaceFor: null,
-  async files(files, at?: any) {
+  /** `asNew` (File › Open, and any picture dropped on Home): pictures and SVGs make their own composition. */
+  async files(files, at?: any, from: { path?: string | null; asNew?: boolean } = {}) {
     for (const f of [...files]) {
       const n = f.name.toLowerCase();
       try {
-        if (n.endsWith('.mfproj') || n.endsWith('.json')) { await openProjectObj(JSON.parse(await readFileAs(f, 'text')), f.name); continue; }
-        if (n.endsWith('.svg') || f.type === 'image/svg+xml') { await this.svg(f, at); continue; }
-        if (/^image\//.test(f.type)) { await this.image(await readFileAs(f), f.name, at); continue; }
-        toast('Unsupported file: ' + f.name);
+        if (n.endsWith('.mfproj') || n.endsWith('.json')) { await openProjectObj(JSON.parse(await readFileAs(f, 'text')), { name: f.name, path: from.path }); continue; }
+        const svg = n.endsWith('.svg') || f.type === 'image/svg+xml', picture = !svg && /^image\//.test(f.type);
+        if (!svg && !picture) { toast('Unsupported file: ' + f.name); continue; }
+        if (from.asNew || Docs.home) await newCompositionFor(f);
+        if (svg) await this.svg(f, undefined === at || Docs.home ? undefined : at);
+        else await this.image(await readFileAs(f), f.name, at);
       } catch (e) { console.error(e); toast('Could not open ' + f.name + ': ' + e.message, 3000); }
     }
   },

@@ -3,24 +3,59 @@ import { Assets, P, newProject } from '../core/model/project';
 import { PD, layerPropNames } from '../core/model/schema';
 import { deep, store, uid } from '../core/util';
 import { toast } from '../ui/components/toast';
+import { listFiles, readText, removeFile, writeText, fileName } from './storage';
 
 
 /* ================= persistence ================= */
 export function packAssets(only) { const o: any = {}; for (const id in Assets) if (!only || only.has(id)) o[id] = { name: Assets[id].name, data: Assets[id].data, w: Assets[id].w, h: Assets[id].h }; return o; }
 export function layerAssets(L) { return [L.asset, L.pt && L.pt.asset, L.arrowStartImg, L.arrowEndImg].filter(Boolean); }
-export function usedAssets() { const s = new Set(); for (const L of P.layers) for (const a of layerAssets(L)) s.add(a); return s; }
-export function projectJSON() { return { format: 'motionforge', version: 1, project: P, assets: packAssets(usedAssets()) }; }
+export function assetsOf(...projects) { const s = new Set(); for (const p of projects) for (const L of p.layers) for (const a of layerAssets(L)) s.add(a); return s; }
+/** The .mfproj file of a composition (the one in front unless given). */
+export function projectJSON(p = P, id = Docs.cur()?.uid) { return { format: 'motionforge', version: 1, uid: id, project: p, assets: packAssets(assetsOf(p)) }; }
+
+/* ----- the tabs, kept so a restart brings them back ----- */
+const SESSION = 'session.json';
+export interface SessionDoc { uid: string; project: any; savedSig: string | null; fileName: string | null; filePath: string | null }
+export interface Session { active: number; docs: SessionDoc[]; assets: Record<string, any> }
+
 export const Autosave = {
-  timer: 0, warned: false,
-  queue() { clearTimeout(this.timer); this.timer = setTimeout(() => this.save(), 700); Docs.tabs && Docs.tabs(); },
+  timer: 0, warned: false, writing: Promise.resolve() as Promise<unknown>,
+  /** Nothing is written until the last session has been read. */
+  ready: false,
+  queue() { clearTimeout(this.timer); this.timer = setTimeout(() => this.save(), 700); Docs.tabs(); },
   save() {
+    clearTimeout(this.timer);
+    if (!this.ready) return this.writing;
     Docs.stash();
-    const used = new Set(); for (const d of Docs.list) for (const L of d.P.layers) for (const a of layerAssets(L)) used.add(a);
-    const data = { format: 'motionforge-docs', version: 2, active: Docs.active, docs: Docs.list.map(d => ({ project: d.P, savedSig: d.savedSig, fileName: d.fileName })) };
-    const ok = store.set('docs', Object.assign({ assets: packAssets(used) }, data));
-    if (!ok) { store.set('docs', Object.assign({ assets: {} }, data)); if (!this.warned) { this.warned = true; toast('Autosave skipped images (too large to keep automatically) — use File › Save'); } }
+    const docs: SessionDoc[] = Docs.list.map((d) => ({ uid: d.uid, project: d.P, savedSig: d.savedSig, fileName: d.fileName, filePath: d.filePath }));
+    const data: Session = { active: Docs.active, docs, assets: packAssets(assetsOf(...Docs.list.map((d) => d.P))) };
+    const text = JSON.stringify(data);
+    // One write at a time, in order.
+    this.writing = this.writing.then(async () => {
+      if (await writeText('', SESSION, text)) { store.del('docs'); return; }
+      await writeText('', SESSION, JSON.stringify({ ...data, assets: {} }));
+      if (!this.warned) { this.warned = true; toast('Autosave skipped images (too large to keep automatically) — use File › Save'); }
+    });
+    return this.writing;
   }
 };
+
+/** The last session: an empty list means everything was closed. Null: there is none yet. */
+export async function loadSession(): Promise<Session | null> {
+  const text = await readText('', SESSION);
+  if (text) { try { return JSON.parse(text) as Session; } catch (e) { console.warn('restore failed', e); } }
+  // Version 0.1 kept the tabs in localStorage.
+  const old = store.get('docs', null) ?? (store.get('autosave', null) && { docs: [store.get('autosave', null)], assets: store.get('autosave', null).assets });
+  if (!old?.docs?.length) return null;
+  return { active: old.active || 0, assets: old.assets || {}, docs: old.docs.map((d) => ({ uid: uid('D'), project: d.project, savedSig: d.savedSig ?? null, fileName: d.fileName ?? null, filePath: null })) };
+}
+
+/* ----- projects kept in the app (every Save leaves a copy: Home › Projects) ----- */
+export const saveProjectCopy = (p, id: string) => writeText('projects', `${fileName(p.name)}.mfproj`, JSON.stringify(projectJSON(p, id)));
+export async function listProjects() { return (await listFiles('projects')).filter((f) => f.name.endsWith('.mfproj')).map((f) => ({ ...f, name: f.name.replace(/\.mfproj$/, '') })); }
+export const loadProjectCopy = (name: string) => readText('projects', `${name}.mfproj`);
+export const deleteProjectCopy = (name: string) => removeFile('projects', `${name}.mfproj`);
+
 export function loadAssetsFrom(obj) {
   const jobs: any[] = [];
   for (const id in obj || {}) { const a = obj[id]; jobs.push(addAsset(a.data, a.name, id, a.w, a.h)); }
@@ -43,10 +78,16 @@ export function normalizeProject(p) {
   for (const L of p.layers) { if (L.parent === undefined) L.parent = null; for (const n of layerPropNames(L)) if (!L.props[n]) L.props[n] = { v: deep(PD[n].def) }; }
   return p;
 }
-export async function openProjectObj(o, name?: any) {
+export interface OpenInfo { name?: string | null; path?: string | null; uid?: string }
+/** Open a .mfproj object in a tab (or go to the tab that already has it). */
+export async function openProjectObj(o, from: OpenInfo = {}) {
   if (!o || o.format !== 'motionforge' || !o.project) throw new Error('Not a MotionForge project');
+  const open = Docs.findOpen({ path: from.path, uid: from.path ? undefined : o.uid });
+  if (open >= 0) { Docs.reveal(open); toast(`${from.name || o.project.name} is already open`); return; }
   await loadAssetsFrom(o.assets);
-  Docs.open(normalizeProject(o.project), { fileName: name || null, saved: true });
-  if (name) toast('Opened ' + name);
+  // A copy of a file that is open under the same id gets its own.
+  const id = o.uid && Docs.findOpen({ uid: o.uid }) < 0 ? o.uid : undefined;
+  Docs.open(normalizeProject(o.project), { uid: id, fileName: from.name || null, filePath: from.path || null, saved: true });
+  if (from.name) toast('Opened ' + from.name);
 }
 export function readFileAs(file, how?: any) { return new Promise<any>((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; how === 'text' ? r.readAsText(file) : r.readAsDataURL(file); }); }

@@ -1,6 +1,5 @@
-import { Docs } from '../../core/documents';
 import { commit } from '../../core/history';
-import { P, newProject } from '../../core/model/project';
+import { P } from '../../core/model/project';
 import { clamp, h } from '../../core/util';
 import { C } from '../../demos/demos';
 import { S, snapT } from '../../state/app-state';
@@ -11,7 +10,7 @@ import { presetMenu } from '../options-bar';
 import { UI } from '../ui';
 
 
-/* shared form for New and Composition settings */
+/* Composition settings (File › New is ui/home/new-view.ts) */
 export function compForm(o) {
   const st = { w: o.w, h: o.h, lock: false };
   const name = h('input', { class: 'inp', value: o.name, style: 'width:200px', spellcheck: 'true' });
@@ -23,10 +22,6 @@ export function compForm(o) {
   const tr = h('input', { type: 'checkbox', checked: !o.bg });
   const body = h('div', null, frow('Name', name), frow('Size', w, lk, hh, h('span', { class: 'unit' }, 'px'), pre), frow('Frame rate', fps, h('span', { class: 'unit' }, 'fps')), frow('Length', dur, h('span', { class: 'unit' }, 'seconds'), fl), frow('', h('label', { class: 'chkl' }, tr, 'Transparent background')));
   return { body, get: () => ({ name: name.value.trim() || 'Untitled', w: parseInt(w.value) || st.w, h: parseInt(hh.value) || st.h, fps: clamp(parseInt(fps.value) || o.fps, 1, 120), duration: parseFloat(dur.value) || o.duration, transparent: tr.checked }) };
-}
-export function newDialog() {
-  const f = compForm({ name: 'Untitled', w: 256, h: 256, fps: 30, duration: 2, bg: null });
-  Dialog.open({ title: 'New animation', width: 480, body: f.body, buttons: [{ label: 'Cancel' }, { label: 'Create', primary: true, action: () => { const v = f.get(); Docs.open(newProject({ name: v.name, w: v.w, h: v.h, fps: v.fps, duration: v.duration, bg: v.transparent ? null : C('#1e1e1e') })); } }] });
 }
 export function compSettingsDialog() {
   const f = compForm(P);

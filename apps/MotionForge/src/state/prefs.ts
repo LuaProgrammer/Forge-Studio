@@ -7,6 +7,13 @@ import type { Theme } from '../ui/theme';
 const DEFAULTS = {
   theme: 'motion-dark', customThemes: [] as Theme[], uiBrightness: 0, uiRadius: 3, uiScale: 1, pasteboardMatchesUI: true,
   prefsTab: 'interface',
+  /** Show the Home page when the app starts (the tabs from last time stay open behind it). */
+  startScreen: true,
+  /** The last composition made, saved presets, recently made sizes and where the Home panel was left. */
+  lastComp: null as null | { w: number; h: number; fps: number; duration: number; bg: string | null },
+  compPresets: [] as { name: string; w: number; h: number; fps?: number; duration?: number }[],
+  recentSizes: [] as { w: number; h: number; fps: number; duration: number }[],
+  homePanel: null as null | { x: number; y: number; w: number; h: number },
   dockW: 300, tlH: 250, defaultEase: 'smooth', checker: [58, 58, 58, 1], snap: true, snapNodes: true, snapGrid: true, grid: false, gridSize: 16, lockComp: true,
 };
 export type Prefs = typeof DEFAULTS & Record<string, any>;

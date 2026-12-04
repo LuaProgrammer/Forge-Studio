@@ -5,6 +5,7 @@ import { native } from './neutralino';
 export interface FileKind { name: string; ext: string[]; mime: string }
 export const KINDS = {
   project: { name: 'MotionForge project', ext: ['mfproj'], mime: 'application/json' },
+  openable: { name: 'MotionForge projects, SVGs and images', ext: ['mfproj', 'json', 'svg', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp'], mime: 'application/octet-stream' },
   importable: { name: 'Images, SVGs and projects', ext: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'svg', 'mfproj', 'json'], mime: 'application/octet-stream' },
   images: { name: 'Images', ext: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp'], mime: 'image/png' },
   pictures: { name: 'Images and SVGs', ext: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'svg'], mime: 'image/png' },
@@ -24,6 +25,7 @@ type FileHandle = FileSystemFileHandle & { createWritable(): Promise<Writable> }
 type DirHandle = FileSystemDirectoryHandle & { getFileHandle(name: string, o?: { create?: boolean }): Promise<FileHandle> };
 type Types = { description: string; accept: Record<string, string[]> }[];
 interface PickerWindow {
+  showOpenFilePicker?: (o?: { multiple?: boolean; types?: Types }) => Promise<FileHandle[]>;
   showSaveFilePicker?: (o: { suggestedName?: string; types?: Types }) => Promise<FileHandle>;
   showDirectoryPicker?: (o?: { mode?: 'readwrite' }) => Promise<DirHandle>;
 }
@@ -57,11 +59,90 @@ export async function openFiles(title: string, kind: FileKind, multiple = false)
   });
 }
 
-/** Read a file by its path (exe only: a double-clicked project). */
+/*
+ * Files with a path, so Save can write back to them and recent files can be reopened. In the exe the path is the real
+ * one; in a browser it is a key for the file handle picked this session ("fs3/Intro.mfproj").
+ */
+const handles = new Map<string, FileHandle>();
+async function keyOf(handle: FileHandle) {
+  for (const [k, v] of handles) if (v === handle || await (v as unknown as { isSameEntry?(h: unknown): Promise<boolean> }).isSameEntry?.(handle)) { handles.set(k, handle); return k; }
+  const k = `fs${handles.size + 1}/${handle.name}`;
+  handles.set(k, handle);
+  return k;
+}
+const typesOf = (kind: FileKind): Types => [{ description: kind.name, accept: { [kind.mime]: kind.ext.map((e) => `.${e}`) } }];
+
+export interface Picked { file: File; path: string | null }
+/** Choose files to open, with where each came from. */
+export async function openDialog(title: string, kind: FileKind, multiple = false): Promise<Picked[]> {
+  const n = native();
+  if (n) {
+    const paths = await n.os.showOpenDialog(title, { multiSelections: multiple, filters: [{ name: kind.name, extensions: kind.ext }] }).catch(() => [] as string[]);
+    return Promise.all(paths.map(async (p) => ({ file: toFile(await n.filesystem.readBinaryFile(p), p), path: p })));
+  }
+  const pick = pickers().showOpenFilePicker;
+  if (pick) {
+    try {
+      const hs = await pick({ multiple, types: typesOf(kind) });
+      return Promise.all(hs.map(async (handle) => ({ file: await handle.getFile(), path: await keyOf(handle) })));
+    } catch (e) { if ((e as Error).name === 'AbortError') return []; }
+  }
+  return (await openFiles(title, kind, multiple)).map((file) => ({ file, path: null }));
+}
+
+/** Read a file by its path (exe), or by a handle picked this session (browser). */
 export async function readPath(path: string): Promise<File | null> {
   const n = native();
-  if (!n) return null;
-  try { return toFile(await n.filesystem.readBinaryFile(path), path); } catch { return null; }
+  try {
+    if (n) return toFile(await n.filesystem.readBinaryFile(path), path);
+    return await handles.get(path)?.getFile() ?? null;
+  } catch { return null; }
+}
+
+/** Write to a file saved or opened before. False when it can't (then use Save As). */
+export async function writePath(path: string, data: Blob): Promise<boolean> {
+  const n = native();
+  try {
+    if (n) { await n.filesystem.writeBinaryFile(path, await data.arrayBuffer()); return true; }
+    const handle = handles.get(path);
+    if (!handle) return false;
+    const w = await handle.createWritable();
+    await w.write(data);
+    await w.close();
+    return true;
+  } catch { return false; }
+}
+
+/** Save As: ask where and write. `path` is null when it could only be downloaded; null when cancelled. */
+export async function saveAsFile(title: string, name: string, data: Blob, kind: FileKind): Promise<{ path: string | null; name: string } | null> {
+  const n = native();
+  if (n) {
+    let p = await n.os.showSaveDialog(title, { defaultPath: name, filters: [{ name: kind.name, extensions: kind.ext }] }).catch(() => '');
+    if (!p) return null;
+    if (!/\.[a-z0-9]+$/i.test(baseName(p))) p += `.${kind.ext[0]}`;
+    await n.filesystem.writeBinaryFile(p, await data.arrayBuffer());
+    return { path: p, name: baseName(p) };
+  }
+  const pick = pickers().showSaveFilePicker;
+  if (pick) {
+    try {
+      const handle = await pick({ suggestedName: name, types: typesOf(kind) });
+      const w = await handle.createWritable();
+      await w.write(data);
+      await w.close();
+      return { path: await keyOf(handle), name: handle.name };
+    } catch (e) { if ((e as Error).name === 'AbortError') return null; }
+  }
+  download(data, name);
+  return { path: null, name };
+}
+
+/** Show a file selected in Explorer (the exe only). */
+export async function revealPath(path: string) {
+  const n = native();
+  if (!n || !path) return;
+  const p = path.replace(/\//g, '\\').replace(/"/g, '');
+  await n.os.execCommand(`explorer.exe /select,"${p}"`, { background: true }).catch(() => n.os.open(p.replace(/\\[^\\]*$/, '')));
 }
 
 /** Save As: ask where, then write. Returns the file's name, or null when cancelled. */

@@ -1,6 +1,6 @@
 import { jumpKey, stepFrame } from '../anim/navigation';
 import { Play, setTime } from '../anim/playback';
-import { CMDS, runCmd } from './commands';
+import { CMDS, offOnHome, runCmd } from './commands';
 import { MENUS, buildMenus } from './menus';
 import { setTool } from '../core/layer-ops';
 import { P } from '../core/model/project';
@@ -31,7 +31,7 @@ for (const [id, label] of TOOL_DEFS) EXTRA_ACTIONS['tool.' + id] = { label: labe
 export const DEFAULT_KEYS = {
   'play.toggle': ['Space'], 'frame.prev': ['Left'], 'frame.next': ['Right'], 'frame.prev10': ['Shift+Left'], 'frame.next10': ['Shift+Right'], 'key.prev': ['Up'], 'key.next': ['Down'], 'time.start': ['Home'], 'time.end': ['End'],
   'shape.cycle': ['Shift+U'], 'theme.darker': ['Shift+F1'], 'theme.lighter': ['Shift+F2'], 'view.mode': ['Tab'], 'anim.smooth': ['F9'], 'anim.rec': ['K'], 'help.keys': ['Shift+?'],
-  'file.new': ['Ctrl+N'], 'file.open': ['Ctrl+O'], 'file.save': ['Ctrl+S'], 'file.import': ['Ctrl+I'], 'file.seq': ['Ctrl+E'], 'file.sheet': ['Ctrl+Alt+S'],
+  'file.new': ['Ctrl+N'], 'file.open': ['Ctrl+O'], 'file.save': ['Ctrl+S'], 'file.saveAs': ['Ctrl+Shift+S'], 'file.close': ['Ctrl+W'], 'window.nextDoc': ['Ctrl+Tab'], 'window.prevDoc': ['Ctrl+Shift+Tab'], 'file.import': ['Ctrl+I'], 'file.seq': ['Ctrl+E'], 'file.sheet': ['Ctrl+Alt+S'],
   'edit.undo': ['Ctrl+Z'], 'edit.redo': ['Ctrl+Shift+Z', 'Ctrl+Y'], 'edit.copy': ['Ctrl+C'], 'edit.paste': ['Ctrl+V'], 'edit.delete': ['Delete', 'Backspace'], 'edit.allkeys': ['Ctrl+A'], 'layer.selectAll': ['Ctrl+Shift+A'],
   'layer.dup': ['Ctrl+D'], 'layer.group': ['Alt+G'], 'layer.ungroup': ['Alt+Shift+G'], 'layer.up': ['Ctrl+]'], 'layer.down': ['Ctrl+['], 'comp.settings': ['Ctrl+K'],
   'view.fit': ['Ctrl+0'], 'view.100': ['Ctrl+1'], 'view.zin': ['Ctrl+=', 'Ctrl++'], 'view.zout': ['Ctrl+-'], 'view.grid': ["Ctrl+'"], 'view.snap': ['Ctrl+;'], 'view.rulers': ['Ctrl+Alt+R'], 'view.onion': ['Alt+O'],
@@ -55,9 +55,10 @@ export const KeyMap = {
     if (!ids.length && e.shiftKey && e.key.length === 1 && !/[a-z]/i.test(e.key)) ids = this.findAll(c.replace('Shift+', ''));
     if (!ids.length) return false;
     // several tools on the same key: cycle through them
-    if (ids.length > 1 && ids.every(i => i.startsWith('tool.'))) { e.preventDefault(); const cur = ids.indexOf('tool.' + S.tool); const nx = ids[(cur + 1) % ids.length]; this.actions()[nx].run(); toast(this.actions()[nx].label, 900); return true; }
+    if (ids.length > 1 && ids.every(i => i.startsWith('tool.')) && !offOnHome(ids[0])) { e.preventDefault(); const cur = ids.indexOf('tool.' + S.tool); const nx = ids[(cur + 1) % ids.length]; this.actions()[nx].run(); toast(this.actions()[nx].label, 900); return true; }
     const id = ids[0];
     const a = this.actions()[id]; if (!a) return false;
+    if (offOnHome(id)) { e.preventDefault(); return false; }
     e.preventDefault(); if (id === 'play.toggle' && c === 'Space') return true; // handled on key-up so Space can also pan
     if (CMDS[id]) runCmd(id); else a.run(); return true;
   },

@@ -19,10 +19,15 @@ page.on('pageerror', (e) => errors.push(`pageerror: ${e.stack ?? e.message}`));
 page.on('dialog', (d) => { errors.push(`native dialog shown: ${d.type()} ${d.message()}`); void d.dismiss(); });
 await (await page.createCDPSession()).send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: downloads });
 // Without the File System Access pickers saving falls back to a download, which headless Chrome can receive.
-await page.evaluateOnNewDocument(() => { delete window.showSaveFilePicker; delete window.showDirectoryPicker; delete window.queryLocalFonts; });
+await page.evaluateOnNewDocument(() => { delete window.showSaveFilePicker; delete window.showOpenFilePicker; delete window.showDirectoryPicker; delete window.queryLocalFonts; });
 await page.goto(url, { waitUntil: 'networkidle0' });
-await page.evaluate(() => localStorage.clear());
-await page.reload({ waitUntil: 'networkidle0' });
+/** Forget everything the app keeps (settings, recents, the session) and start it again. */
+const fresh = async () => {
+  await page.evaluate(async () => { localStorage.clear(); const root = await navigator.storage.getDirectory(); for await (const name of root.keys()) await root.removeEntry(name, { recursive: true }); });
+  await page.reload({ waitUntil: 'networkidle0' });
+  await page.waitForFunction(() => window.MF?.CMDS);
+};
+await fresh();
 
 let failed = 0;
 const check = (name, ok, extra = '') => { if (!ok) failed++; console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${extra ? ` ${extra}` : ''}`); };
@@ -40,18 +45,32 @@ await page.waitForFunction(() => window.MF?.CMDS, { timeout: 8000 });
 noNewErrors('starts without errors', 0);
 await shot('01-start');
 
-// ───── every demo, then every command with a layer selected ─────
+// ───── Home ─────
+check('a first start shows Home with nothing open', await W(() => window.MF.Docs.home && !window.MF.Docs.list.length));
+check('Home has its tabs', (await W(() => [...document.querySelectorAll('.home-page .ndx-tab')].map((b) => b.textContent))).join(',') === 'Recent,Projects,Demos,Saved,Roblox,Sprites & UI,Video');
 let mark = errors.length;
+await page.click('.ndx-tab[data-tab="demos"]'); await wait(500); await shot('01b-demos');
+await page.click('[data-demo="spinner"]'); await wait(600);
+check('a demo opens from Home', await W(() => !window.MF.Docs.home && window.MF.P.name === 'Spinner'));
+await W(() => window.MF.runCmd('file.close')); await wait(300);
+check('closing the last tab goes back to Home', await W(() => window.MF.Docs.home && !window.MF.Docs.list.length));
+await page.keyboard.down('Control'); await page.keyboard.press('s'); await page.keyboard.up('Control'); await page.keyboard.press('v'); await page.keyboard.press('Space');
+await page.click('.ndx-tab[data-tab="roblox"]'); await page.click('.home-page .ndx-card'); await page.click('.home-page .ndx .btn.primary'); await wait(400);
+check('a preset makes a composition', await W(() => !window.MF.Docs.home && window.MF.P.w === 256 && window.MF.Docs.list.length === 1));
+noNewErrors('Home works without errors', mark);
+
+// ───── every demo, then every command with a layer selected ─────
+mark = errors.length;
 for (const d of await W(() => ['star', 'dial', 'spinner', 'bar', 'type'])) { await W((n) => window.MF.loadDemo(n), d); await wait(200); }
 noNewErrors('demos open', mark);
 
-const skip = ['file.open', 'file.import', 'file.seq'];
+const skip = ['file.open', 'file.import', 'file.seq', 'file.home', 'file.close'];
 const ids = (await W(() => Object.keys(window.MF.CMDS).filter((id) => window.MF.CMDS[id].run))).filter((id) => !skip.includes(id));
 await W(() => window.MF.loadDemo('star'));
 const failures = [];
 for (const id of ids) {
   mark = errors.length;
-  await W((id) => { const M = window.MF; if (!M.S.sel && M.P.layers.length) { M.S.sel = M.P.layers[0].id; M.UI.refreshAll(); } M.runCmd(id); }, id);
+  await W((id) => { const M = window.MF; if (M.Docs.home) M.loadDemo('star'); if (!M.S.sel && M.P.layers.length) { M.S.sel = M.P.layers[0].id; M.UI.refreshAll(); } M.runCmd(id); }, id);
   await wait(60);
   await closeAll();
   await W(() => { const M = window.MF; if (M.S.playing) M.runCmd('anim.play'); if (M.S.mode !== 'animate') M.setMode('animate'); });
@@ -69,9 +88,9 @@ check('submenus and every menu entry present', ['Demos', 'Theme', 'New'].every((
 noNewErrors('menus open', mark);
 
 // ───── drawing tools on an empty composition ─────
-await W(() => { localStorage.clear(); });
-await page.reload({ waitUntil: 'networkidle0' });
-await page.waitForFunction(() => window.MF?.CMDS);
+await fresh();
+await W(() => window.MF.Docs.open(window.MF.normalize({ name: 'Tools', w: 256, h: 256, fps: 30, duration: 2, layers: [] })));
+await wait(400);
 const canvas = await (await page.$('#view')).boundingBox();
 const at = (x, y) => [canvas.x + canvas.width / 2 + x, canvas.y + canvas.height / 2 + y];
 const drag = async (a, b) => { await page.mouse.move(...at(...a)); await page.mouse.down(); for (let i = 1; i <= 8; i++) await page.mouse.move(...at(a[0] + (b[0] - a[0]) * i / 8, a[1] + (b[1] - a[1]) * i / 8)); await page.mouse.up(); await wait(120); };

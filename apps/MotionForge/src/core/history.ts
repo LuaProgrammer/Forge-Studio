@@ -1,5 +1,6 @@
 import { P, setProject } from './model/project';
 import { Autosave } from '../io/persistence';
+import { touch } from '../io/note-recent';
 import { S, layerById } from '../state/app-state';
 import { toast } from '../ui/components/toast';
 import { UI } from '../ui/ui';
@@ -14,7 +15,7 @@ export const Hist = {
     const s = this.snap(); if (this.stack[this.idx] && this.stack[this.idx].s === s) return;
     this.stack = this.stack.slice(0, this.idx + 1); this.stack.push({ s, label });
     if (this.stack.length > 150) this.stack.shift(); this.idx = this.stack.length - 1;
-    Autosave.queue(); UI.dirty = true;
+    Autosave.queue(); UI.dirty = true; touch();
   },
   restore() { setProject(JSON.parse(this.stack[this.idx].s)); if (!layerById(S.sel)) S.sel = null; if (S.tool === 'node') { const NL = layerById(S.nodeEdit); if (!NL || NL.type !== 'path') { S.nodeEdit = null; S.tool = 'select'; } } S.selKeys.clear(); S.selVerts.clear(); S.pen = null; Autosave.queue(); UI.refreshAll(); },
   undo() { if (this.idx > 0) { this.idx--; this.restore(); toast('Undo ' + this.stack[this.idx + 1].label); } },

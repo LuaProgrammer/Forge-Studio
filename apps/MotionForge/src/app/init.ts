@@ -18,12 +18,13 @@ import { Hist } from '../core/history';
 import { setParent } from '../core/layer-ops';
 import { evalLayer } from '../core/model/interp';
 import { evalProp } from '../core/model/motion';
-import { P, newProject } from '../core/model/project';
-import { $$, clamp, store } from '../core/util';
+import { P } from '../core/model/project';
+import { $$, clamp } from '../core/util';
 import { loadDemo } from '../demos/demos';
 import { Exporter } from '../io/exporter';
 import { FontList, FontSource } from '../io/fonts';
-import { loadAssetsFrom, normalizeProject, openProjectObj } from '../io/persistence';
+import { Autosave, loadAssetsFrom, loadSession, normalizeProject } from '../io/persistence';
+import { StartPage } from '../ui/home/start-page';
 import { renderFrameCanvas } from '../render/draw';
 import { gradPoints, layerBounds, layerWorld } from '../render/geometry';
 import { warpMap, warpUnmap } from '../render/warp';
@@ -66,17 +67,37 @@ export async function init() {
   $$('.mtab').forEach(t => t.onclick = () => setMode(t.dataset.mode));
   View.init(); Timeline.init(); EaseUI.buildDock();
   initTheme();
-  let ok = false;
-  const saved = store.get('docs', null);
-  if (saved && saved.docs && saved.docs.length) {
-    try { await loadAssetsFrom(saved.assets); Docs.list = saved.docs.map(d => Object.assign(Docs.make(normalizeProject(d.project), { fileName: d.fileName }), { savedSig: d.savedSig || null })); Docs.active = clamp(saved.active || 0, 0, Docs.list.length - 1); Docs.load(Docs.list[Docs.active]); Hist.reset(); ok = true; } catch (e) { console.warn('restore failed', e); Docs.list = []; }
-  }
-  if (!ok) {
-    const old = store.get('autosave', null);
-    Docs.list = [Docs.make(newProject())]; Docs.active = 0; Docs.load(Docs.list[0]); Hist.reset();
-    if (old && old.project && old.project.layers && old.project.layers.length) { try { await openProjectObj(old); store.del('autosave'); } catch (e) { } }
-  }
+  Docs.onHome = (shown) => {
+    document.body.classList.toggle('mf-home', shown);
+    document.querySelector('.mb-home')?.classList.toggle('active', shown);
+    if (shown) StartPage.show(); else StartPage.hide();
+    UI.title();
+    // The canvases were hidden: let everything measure itself again.
+    if (!shown) requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
+  };
+  const home = document.querySelector('.mb-home') as HTMLElement;
+  home.onclick = () => Docs.showHome();
+  home.oncontextmenu = (e) => { e.preventDefault(); Docs.stripMenu(e.clientX, e.clientY); };
+  await restoreSession();
   S.fitPending = true; UI.refreshAll(); View.fit(); FontList.init();
+  if (!Docs.list.length || Prefs.startScreen) Docs.showHome();
+  addEventListener('beforeunload', () => { void Autosave.save(); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') void Autosave.save(); });
   void openProjectsFromWindows();
   (window as any).MF = { get P() { return P; }, Fit, Tools, shapeHandles, evalLayer, Builder, UI, normalize: normalizeProject, S, Sheet, Exporter, View, Timeline, renderFrameCanvas, loadDemo, setMode, Hist, setValue, evalProp, runCmd, Docs, Nodes, TextEdit, textToShapes, FontSource, enterNodeEdit, setParent, Prefs, gradPoints, layerBounds, layerWorld, KeyMap, warpMap, warpUnmap, Snap, Grid, Guides, alignLayers, applyPtPreset, addHelper, Pop, Tip, CMDS, panels, groupLayers, ungroupLayer, moveLayersTo, normalizeOrder, isGroup, Measure };
+}
+
+/** The tabs from last time. Nothing open (or nothing saved yet) means the app starts on Home. */
+async function restoreSession() {
+  Docs.list = []; Docs.active = 0; Hist.reset();
+  const session = await loadSession().catch(() => null);
+  if (session?.docs.length) {
+    try {
+      await loadAssetsFrom(session.assets);
+      Docs.list = session.docs.map((d) => Object.assign(Docs.make(normalizeProject(d.project), { uid: d.uid, fileName: d.fileName, filePath: d.filePath }), { savedSig: d.savedSig || null }));
+      Docs.active = clamp(session.active || 0, 0, Docs.list.length - 1);
+      Docs.load(Docs.list[Docs.active]); Hist.reset();
+    } catch (e) { console.warn('restore failed', e); Docs.list = []; Docs.active = 0; }
+  }
+  Autosave.ready = true;
 }

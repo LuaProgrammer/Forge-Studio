@@ -59,6 +59,22 @@ npm run icons          # PNG icons from brand/logo.svg
 
 `MotionForge.html` and `MotionForge.exe` in the root are the built app. `index.html` is only the developer entry.
 
+## Home, projects and saving
+
+Home, tabs and recent files work as in VectorForge.
+
+* **Home** (the button left of File) opens at startup and when the last tab closes. Its New Composition panel has Recent,
+  Projects, Demos, Saved sizes, and size presets for Roblox, sprites and video; drag it by its tabs, resize it from its
+  corner, or close it for just New Composition and Open. Ctrl+N shows the same thing as a dialog.
+* **Tabs**: one per composition, `*` when unsaved. Ctrl+Tab / Ctrl+Shift+Tab move between them, Ctrl+W closes.
+* **Saving**: Ctrl+S writes back to the file the composition came from; Ctrl+Shift+S saves under a new name; Save a Copy
+  leaves the open one as it is. Every save also keeps a copy listed under Home › Projects.
+* **Opening**: File › Open takes `.mfproj`, pictures and SVG (a picture or SVG becomes a composition of its size).
+  Dropping or pasting into an open composition adds it as layers. A file that is already open goes to its tab.
+* **Closing the app** keeps the open tabs, with their unsaved changes, for next time.
+
+Home is `src/ui/home/`; documents are `src/core/documents.ts`; storage, recents and saving are in `src/io/`.
+
 ## Panels
 
 Properties, Easing and Sprite sheet dock left or right; the Timeline docks above or below the canvas. Panels can be
