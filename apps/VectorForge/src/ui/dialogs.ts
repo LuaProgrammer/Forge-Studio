@@ -1,3 +1,4 @@
+import { FIXED_INPUTS, MOD_ACTIONS, modCombo, TOOL_KEYS, toolKeysFor } from '../core/bindings';
 import { centerNewPivots } from '../core/commands';
 import { displayKey } from './keyname';
 import { cornerChoices } from './cornerdialog';
@@ -99,7 +100,8 @@ export function modal(title: string, body: HTMLElement, opts: { wide?: boolean; 
   let closed = false;
   const pv: Preview | null = opts.preview ? { el, label: name, ...opts.preview, paused: false, kept: null } : null;
   if (pv) PREVIEWS.add(pv);
-  const esc = (e: KeyboardEvent) => { if (e.key === 'Escape' && el.contains(document.activeElement)) { e.stopPropagation(); close(); } };
+  // (Esc while a key is being recorded in the window belongs to the recording, not to the window.)
+  const esc = (e: KeyboardEvent) => { if (e.key === 'Escape' && el.contains(document.activeElement) && !el.querySelector('[data-recording]')) { e.stopPropagation(); close(); } };
   const finish = () => { if (closed) return; closed = true; if (OPEN_WINDOWS.get(name)?.id === id) OPEN_WINDOWS.delete(name); if (pv) PREVIEWS.delete(pv); window.removeEventListener('keydown', esc, true); opts.onClose?.(); };
   const close = () => { if (closed) return; host.removeWindow(id); finish(); };
   if (pv) pv.close = close;
@@ -279,8 +281,8 @@ export async function nineSlicePreview(ed: Editor, id: string) {
     resC.onpointerup = () => { resC.onpointermove = resC.onpointerup = null; };
   };
   resC.style.cursor = 'nwse-resize';
-  wIn = new Slider({ label: 'Width', min: 1, max: 1200, hardMax: 1200, suffix: ' px', prop: 'w', get: () => rw, set: (v) => { rw = Math.round(v); draw(); } });
-  hIn = new Slider({ label: 'Height', min: 1, max: 900, hardMax: 900, suffix: ' px', prop: 'h', get: () => rh, set: (v) => { rh = Math.round(v); draw(); } });
+  wIn = new Slider({ integer: true, label: 'Width', min: 1, max: 1200, hardMax: 1200, suffix: ' px', prop: 'w', get: () => rw, set: (v) => { rw = Math.round(v); draw(); } });
+  hIn = new Slider({ integer: true, label: 'Height', min: 1, max: 900, hardMax: 900, suffix: ' px', prop: 'h', get: () => rh, set: (v) => { rh = Math.round(v); draw(); } });
   const inset = (k: 'left' | 'top' | 'right' | 'bottom', label: string) => {
     const f = new NumberBox({ label, title: `${label === 'L' ? 'Left' : label === 'T' ? 'Top' : label === 'R' ? 'Right' : 'Bottom'} inset (px)`, get: () => sl[k], set: (v) => { sl[k] = v; draw(); }, cls: 'ns-num', prop: null, width: 64 });
     fields[k] = f;
@@ -330,13 +332,18 @@ export function shortcutsDialog(keys: Keymap) {
     if (!groups.has(a.cat)) groups.set(a.cat, []);
     groups.get(a.cat)!.push(h('div', { class: 'shortcut' }, h('span', {}, a.label), h('span', {}, ...ks.map((k) => h('kbd', {}, displayKey(k))))));
   }
-  const extra: [string, string][] = [
-    ['Space-drag / middle-drag', 'Pan'], ['Ctrl+wheel', 'Zoom'], ['Arrows (Shift ×10, Alt 1 screen px)', 'Move'], ['Alt+click', 'Select below'], ['Ctrl+click', 'Select inside a group'],
-    ['Shift (rotating)', 'Snap to 15°'], ['Ctrl (drawing)', 'Square / circle / snap angle'], ['Shift (drawing)', 'From the center'], ['Alt (dragging)', 'No snapping'],
-  ];
-  modal(`Keyboard shortcuts — ${PREFS.keyScheme === 'illustrator' ? 'Illustrator' : 'Inkscape'} keys`, h('div', { class: 'shortcuts' },
+  for (const t of TOOL_KEYS) {
+    const ks = toolKeysFor(t.id);
+    if (!ks.length) continue;
+    if (!groups.has(t.cat)) groups.set(t.cat, []);
+    groups.get(t.cat)!.push(h('div', { class: 'shortcut' }, h('span', {}, t.label), h('span', {}, ...ks.map((k) => h('kbd', {}, displayKey(k))))));
+  }
+  const line = (k: string, d: string) => h('div', { class: 'shortcut' }, h('span', {}, d), h('span', {}, h('kbd', {}, k)));
+  const mods = MOD_ACTIONS.filter((m) => modCombo(m.id)).map((m) => line(`${modCombo(m.id)} + ${m.gesture}`, m.label));
+  modal('Keyboard shortcuts', h('div', { class: 'shortcuts' },
     ...[...groups].map(([cat, rows]) => h('div', { class: 'sc-group' }, h('h4', {}, cat), ...rows)),
-    h('div', { class: 'sc-group' }, h('h4', {}, 'Mouse'), ...extra.map(([k, d]) => h('div', { class: 'shortcut' }, h('span', {}, d), h('span', {}, h('kbd', {}, k)))))), { wide: true });
+    h('div', { class: 'sc-group' }, h('h4', {}, 'Modifier keys'), ...mods),
+    h('div', { class: 'sc-group' }, h('h4', {}, 'Always the same'), ...FIXED_INPUTS.map(([k, d]) => line(k, d)))), { wide: true });
 }
 
 function field(label: string, value: string | number, opts: Record<string, string> = {}) {

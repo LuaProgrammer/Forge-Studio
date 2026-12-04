@@ -127,28 +127,28 @@ export class EffectsPanel extends Panel {
       const name = EFFECTS.find((x) => x[0] === e.kind)![1];
       const btn = (icon: keyof typeof ICONS, title: string, fn: () => void, off = false) => { const b = h('button', { class: 'icon-btn small', title, onclick: fn }, svgIcon(ICONS[icon], 12)); b.disabled = off; return b; };
       const move = (d: number) => { const l = [...list]; const [x] = l.splice(i, 1); l.splice(i + d, 0, x); this.set(l, 'Reorder path effects'); };
-      const num = (label: string, k: keyof PathEffect, o: { min?: number; max?: number; step?: number; suffix?: string; k?: number } = {}) =>
-        this.num(label, () => ((cur(e)[k] as number) ?? 0) * (o.k ?? 1), (v, f) => upd(e, { [k]: Math.max(o.min ?? -Infinity, Math.min(o.max ?? Infinity, v)) / (o.k ?? 1) } as Partial<PathEffect>, f), { min: o.min, max: o.max, step: o.step, suffix: o.suffix });
+      const num = (label: string, k: keyof PathEffect, o: { min?: number; max?: number; step?: number; suffix?: string; k?: number; integer?: boolean } = {}) =>
+        this.num(label, () => ((cur(e)[k] as number) ?? 0) * (o.k ?? 1), (v, f) => upd(e, { [k]: Math.max(o.min ?? -Infinity, Math.min(o.max ?? Infinity, v)) / (o.k ?? 1) } as Partial<PathEffect>, f), { min: o.min, max: o.max, step: o.step, suffix: o.suffix, integer: o.integer });
       const rows: (HTMLElement | null)[] = [];
       const chk = (label: string, k: keyof PathEffect, title?: string) => this.check(label, () => !!cur(e)[k], (v) => upd(e, { [k]: v } as Partial<PathEffect>, true), title);
       if (e.kind === 'powerstroke') rows.push(...this.powerStroke(e, cur, upd, num));
       if (e.kind === 'taper') rows.push(this.row(num('Width', 'width', { min: 0, suffix: 'px' }), num('Smooth', 'smooth', { min: 0, max: 100, k: 100, suffix: '%' })),
         this.row(num('Start', 'start', { min: 0, max: 50, k: 100, suffix: '%' }), num('End', 'end', { min: 0, max: 50, k: 100, suffix: '%' })));
-      if (e.kind === 'roughen') rows.push(this.row(num('Amount', 'amp', { min: 0, suffix: 'px' }), num('Detail', 'seg', { min: 1, suffix: 'px' }), num('Seed', 'seed', { min: 1, step: 1 })));
+      if (e.kind === 'roughen') rows.push(this.row(num('Amount', 'amp', { min: 0, suffix: 'px' }), num('Detail', 'seg', { min: 1, suffix: 'px' }), num('Seed', 'seed', { integer: true, min: 1, step: 1 })));
       if (e.kind === 'bend') rows.push(this.row(num('Amount', 'amount', { min: -100, max: 100, suffix: '%' }), this.check('Vertical', () => !!e.vertical, (v) => upd(e, { vertical: v }, true))));
-      if (e.kind === 'dashed') rows.push(this.row(num('Dashes', 'count', { min: 1, max: 200, step: 1 }), num('Hole', 'hole', { min: -99, max: 99, k: 100, suffix: '%' })),
+      if (e.kind === 'dashed') rows.push(this.row(num('Dashes', 'count', { integer: true, min: 1, max: 200, step: 1 }), num('Hole', 'hole', { min: -99, max: 99, k: 100, suffix: '%' })),
         this.row(chk('Per segment', 'perSegment', 'Dashes fit each segment between two nodes (else the whole subpath)'), chk('Half ends', 'halfEnds', 'Each run starts and ends with half a dash, so corners get a whole one')),
         this.row(chk('Equalize', 'equalize', 'Every segment gets dashes about as long as the shortest segment\'s')));
       if (e.kind === 'hatches') rows.push(this.row(num('Angle', 'angle', { suffix: '°' }), num('Spacing', 'spacing', { min: 0.5, suffix: 'px' })),
         this.row(num('Random', 'random', { min: 0, max: 95, suffix: '%' }), num('Growth', 'growth', { min: -50, max: 50, suffix: '%' })),
         this.row(num('Thick ↓', 'front', { min: 0, suffix: 'px' }), num('Thick ↑', 'back', { min: 0, suffix: 'px' })),
         this.row(num('Turns', 'turn', { min: 0, suffix: 'px' }), num('Bend', 'amount', { suffix: 'px' })),
-        this.row(num('Rough turns', 'turnRandom', { min: 0, max: 100, k: 100, suffix: '%' }), num('Seed', 'seed', { min: 1, step: 1 })));
-      if (e.kind === 'sketch') rows.push(this.row(num('Strokes', 'strokes', { min: 1, max: 20, step: 1 }), num('Seed', 'seed', { min: 1, step: 1 })),
+        this.row(num('Rough turns', 'turnRandom', { min: 0, max: 100, k: 100, suffix: '%' }), num('Seed', 'seed', { integer: true, min: 1, step: 1 })));
+      if (e.kind === 'sketch') rows.push(this.row(num('Strokes', 'strokes', { integer: true, min: 1, max: 20, step: 1 }), num('Seed', 'seed', { integer: true, min: 1, step: 1 })),
         this.row(num('Length', 'length', { min: 5, suffix: 'px' }), num('Vary', 'lengthRandom', { min: 0, max: 95, k: 100, suffix: '%' })),
         this.row(num('Overlap', 'overlap', { min: 0, max: 90, k: 100, suffix: '%' }), num('Offset', 'offset', { min: 0, suffix: 'px' })),
         this.row(num('Tremble', 'tremble', { min: 0, suffix: 'px' }), num('Detail', 'detail', { min: 0.01, max: 25, step: 0.1 })),
-        this.row(num('Lines', 'lines', { min: 0, max: 200, step: 1 }), num('Line length', 'lineLength', { min: 0, suffix: 'px' })));
+        this.row(num('Lines', 'lines', { integer: true, min: 0, max: 200, step: 1 }), num('Line length', 'lineLength', { min: 0, suffix: 'px' })));
       if (e.kind === 'drape') rows.push(this.row(num('Slack', 'slack', { min: 0, max: 500, suffix: '%' }), num('Gravity', 'gravity', { suffix: '°' })),
         this.row(num('Stiffness', 'stiffness', { min: 0, max: 100, k: 100, suffix: '%' }), chk('Ends only', 'endsOnly', 'Hang the whole path from its two ends instead of from every node')));
       if (e.kind === 'inkpool') rows.push(this.row(num('Width', 'width', { min: 0, suffix: 'px' }), num('Smooth', 'smooth', { min: 0, max: 100, k: 100, suffix: '%' })),
@@ -156,7 +156,7 @@ export class EffectsPanel extends Panel {
         this.row(num('Reach', 'reach', { min: 0, suffix: 'px' }), num('Spread', 'spread', { min: 0.5, suffix: 'px' })),
         this.row(num('Nib', 'nib', { min: 0, max: 100, k: 100, suffix: '%' }), num('Nib angle', 'nibAngle', { suffix: '°' })),
         this.row(num('Ends', 'ends', { min: 0, max: 50, suffix: '%' })));
-      if (e.kind === 'braid') rows.push(this.row(num('Strands', 'strands', { min: 2, max: 8, step: 1 }), this.select<'plait' | 'twist'>('Weave', [['plait', 'Plait'], ['twist', 'Twist']], () => (cur(e).plait ?? true ? 'plait' : 'twist'), (v) => upd(e, { plait: v === 'plait' }, true), false)),
+      if (e.kind === 'braid') rows.push(this.row(num('Strands', 'strands', { integer: true, min: 2, max: 8, step: 1 }), this.select<'plait' | 'twist'>('Weave', [['plait', 'Plait'], ['twist', 'Twist']], () => (cur(e).plait ?? true ? 'plait' : 'twist'), (v) => upd(e, { plait: v === 'plait' }, true), false)),
         this.row(num('Width', 'braidWidth', { min: 0, suffix: 'px' }), num('Strand', 'strand', { min: 0.1, suffix: 'px' })),
         this.row(num('Twist', 'twist', { min: 4, suffix: 'px' }), num('Gap', 'gap', { min: 0, suffix: 'px' })),
         this.row(num('Smooth', 'smooth', { min: 0, max: 100, k: 100, suffix: '%' })));

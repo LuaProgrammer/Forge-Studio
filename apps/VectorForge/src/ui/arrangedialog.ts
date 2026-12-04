@@ -35,9 +35,9 @@ export function arrangeForm(ed: Editor, tab: Tab, where: 'panel' | 'dialog', onC
   // The shared number box, live: dragging or typing shows the value (and previews it in the dialog) at once; the form is
   // only redrawn when the change is done (redrawing mid-drag would replace the box being dragged). Angles run
   // −360…360° so a whole turn (0 → 360) can be typed or dragged.
-  const num = (label: string, get: () => number, set: (v: number) => void, unit = '') => {
+  const num = (label: string, get: () => number, set: (v: number) => void, unit = '', integer = false) => {
     const deg = unit === '°';
-    return new NumberBox({ label, get, set: (v, f) => { set(v); if (f) changed(); else { remember(g, c); onChange(); } }, suffix: unit ? (deg ? '°' : ` ${unit}`) : '', cls: 'ar-num', prop: deg ? 'rotation' : null,
+    return new NumberBox({ integer, label, get, set: (v, f) => { set(v); if (f) changed(); else { remember(g, c); onChange(); } }, suffix: unit ? (deg ? '°' : ` ${unit}`) : '', cls: 'ar-num', prop: deg ? 'rotation' : null,
       ...(deg ? { min: -360, max: 360, step: 1 } : {}) }).el;
   };
   const draw = () => {
@@ -45,7 +45,7 @@ export function arrangeForm(ed: Editor, tab: Tab, where: 'panel' | 'dialog', onC
       svgIcon(ICONS[axis === 'alignX' ? (['alignL', 'alignHC', 'alignR'] as const)[v * 2] : (['alignT', 'alignVC', 'alignB'] as const)[v * 2]], 14))));
     const check = (label: string, get: () => boolean, set: (v: boolean) => void) => { const i = h('input', { type: 'checkbox' }); i.checked = get(); i.onchange = () => { set(i.checked); changed(); }; return h('label', { class: 'check' }, i, h('span', {}, label)); };
     const rows = tab === 'grid' ? [
-      h('div', { class: 'ar-row' }, num('Rows', () => g.rows, (v) => { g.rows = Math.max(1, Math.round(v)); g.cols = Math.max(1, Math.ceil(n / g.rows)); }), num('Columns', () => g.cols, (v) => { g.cols = Math.max(1, Math.min(n, Math.round(v))); g.rows = Math.ceil(n / g.cols); })),
+      h('div', { class: 'ar-row' }, num('Rows', () => g.rows, (v) => { g.rows = Math.max(1, Math.round(v)); g.cols = Math.max(1, Math.ceil(n / g.rows)); }, '', true), num('Columns', () => g.cols, (v) => { g.cols = Math.max(1, Math.min(n, Math.round(v))); g.rows = Math.ceil(n / g.cols); }, '', true)),
       h('div', { class: 'ar-row' }, num('Gap X', () => g.gapX, (v) => { g.gapX = v; }, 'px'), num('Gap Y', () => g.gapY, (v) => { g.gapY = v; }, 'px')),
       h('div', { class: 'ar-row' }, h('span', { class: 'ar-l' }, 'Align in cell'), align('alignX'), align('alignY')),
       check('Equal cell size (the largest object)', () => g.equalSize, (v) => { g.equalSize = v; }),

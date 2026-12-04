@@ -207,7 +207,7 @@ vf.register({
             { key: 'variations', label: 'Make variations (copies beside the original)', type: 'toggle', value: false },
             { key: 'step', label: 'Step', type: 'slider', value: 45, min: -180, max: 180, suffix: '°', visible: (v) => v.spread === 'rainbow' || v.variations },
             { type: 'row', visible: (v) => v.variations, fields: [
-              { key: 'count', label: 'Copies', type: 'number', value: 4, min: 1, max: 24 },
+              { key: 'count', label: 'Copies', type: 'number', value: 4, min: 1, max: 24, integer: true },
               { key: 'gapV', label: 'Spacing', type: 'number', value: 24, min: 0, suffix: 'px' },
               { key: 'dir', label: 'Place', type: 'segmented', value: 'right', options: [{ value: 'right', label: 'Right' }, { value: 'below', label: 'Below' }] },
             ] },

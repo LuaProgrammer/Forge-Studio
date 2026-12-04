@@ -1,6 +1,7 @@
 // Path Eraser (Illustrator's): drag along selected paths to take away the parts the brush passes over. What is left
 // stays the same curves (cut exactly with de Casteljau), split into separate open pieces; a closed path opens where
 // it was erased. Shapes (rectangles, ellipses, stars) become paths first.
+import { toolKey } from '../bindings';
 import type { Editor, PointerInfo, Tool } from '../editor';
 import type { Anchor, PathData, SubPath, VNode } from '../model/types';
 import { apply, invert, type Mat, type Vec } from '../math/matrix';
@@ -105,7 +106,8 @@ export class PathEraserTool implements Tool {
   constructor(private ed: Editor) {}
   busy() { return this.down0; }
   key(e: KeyboardEvent) {
-    if (e.key === '[' || e.key === ']') { const o = this.ed.options; o.pathEraserSize = Math.max(1, Math.min(100, Math.round(o.pathEraserSize * (e.key === ']' ? 1.25 : 0.8)))); this.ed.hooks.toolOptionsChanged?.(); this.ed.requestRender(); return true; }
+    const up = toolKey('brush.larger', e);
+    if (up || toolKey('brush.smaller', e)) { const o = this.ed.options; o.pathEraserSize = Math.max(1, Math.min(100, Math.round(o.pathEraserSize * (up ? 1.25 : 0.8)))); this.ed.hooks.toolOptionsChanged?.(); this.ed.requestRender(); return true; }
     return false;
   }
   down(e: PointerInfo) {

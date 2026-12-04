@@ -1,3 +1,4 @@
+import { held, toolKey } from '../bindings';
 import type { Rect, Vec } from '../math/matrix';
 import type { Editor, PointerInfo, Tool } from '../editor';
 import { allArtboards, artboardAt, artboardById, artworkOn, addArtboard, deleteArtboard, duplicateArtboard, setArtboardRect, PAGE, type AB } from '../artboards';
@@ -54,11 +55,11 @@ export class ArtboardTool implements Tool {
     if (a) {
       this.picked = a.id; this.changed();
       ed.snapper.prepare([...artworkOn(s, a), `__ab:${a.id}`], ed.viewport.visibleWorld());
-      this.drag = { kind: 'move', id: a.id, start: e.world, r0: { x: a.x, y: a.y, w: a.w, h: a.h }, art: this.moveArt ? artworkOn(s, a) : [], moved: false, copy: e.alt };
+      this.drag = { kind: 'move', id: a.id, start: e.world, r0: { x: a.x, y: a.y, w: a.w, h: a.h }, art: this.moveArt ? artworkOn(s, a) : [], moved: false, copy: held('artboard.copy', e) };
       return;
     }
     ed.snapper.prepare([], ed.viewport.visibleWorld());
-    this.drag = { kind: 'new', start: ed.snapper.snapPoint(e.world, ed.viewport.zoom, e.alt).p, r: null };
+    this.drag = { kind: 'new', start: ed.snapper.snapPoint(e.world, ed.viewport.zoom, !!e.free).p, r: null };
   }
 
   move(e: PointerInfo, dragging: boolean) {
@@ -70,7 +71,7 @@ export class ArtboardTool implements Tool {
       return;
     }
     if (d.kind === 'new') {
-      const p = ed.snapper.snapPoint(e.world, ed.viewport.zoom, e.alt).p;
+      const p = ed.snapper.snapPoint(e.world, ed.viewport.zoom, !!e.free).p;
       d.r = rectFrom(d.start, p);
       ed.status(`New artboard ${Math.round(d.r.w)} × ${Math.round(d.r.h)}`);
       ed.requestRender();
@@ -85,8 +86,8 @@ export class ArtboardTool implements Tool {
         if (nb) { d.id = nb.id; this.picked = nb.id; d.art = this.moveArt ? artworkOn(s, nb).filter((x) => !d.art.includes(x)) : []; }
       }
       d.moved = true;
-      if (e.shift) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }
-      const sn = ed.snapper.snapRect({ ...d.r0, x: d.r0.x + dx, y: d.r0.y + dy }, ed.viewport.zoom, e.alt && !d.copy);
+      if (held('artboard.keep', e)) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }
+      const sn = ed.snapper.snapRect({ ...d.r0, x: d.r0.x + dx, y: d.r0.y + dy }, ed.viewport.zoom, !!e.free && !d.copy);
       dx += sn.dx; dy += sn.dy;
       ed.overlay.lines = sn.lines;
       const cur = artboardById(s.doc, d.id)!;
@@ -96,15 +97,16 @@ export class ArtboardTool implements Tool {
       return;
     }
     // Resize from a handle.
-    const r0 = d.r0, ox = e.ctrl ? r0.x + r0.w / 2 : r0.x + r0.w * (1 - d.u), oy = e.ctrl ? r0.y + r0.h / 2 : r0.y + r0.h * (1 - d.v);
-    const p = ed.snapper.snapPoint(e.world, ed.viewport.zoom, e.alt).p;
+    const center = held('artboard.center', e);
+    const r0 = d.r0, ox = center ? r0.x + r0.w / 2 : r0.x + r0.w * (1 - d.u), oy = center ? r0.y + r0.h / 2 : r0.y + r0.h * (1 - d.v);
+    const p = ed.snapper.snapPoint(e.world, ed.viewport.zoom, !!e.free).p;
     let x0 = r0.x, x1 = r0.x + r0.w, y0 = r0.y, y1 = r0.y + r0.h;
-    if (d.u !== 0.5) { const fx = p.x; if (e.ctrl) { const hw = Math.abs(fx - ox); x0 = ox - hw; x1 = ox + hw; } else if (d.u === 1) { x0 = Math.min(ox, fx); x1 = Math.max(ox, fx); } else { x0 = Math.min(fx, ox); x1 = Math.max(fx, ox); } }
-    if (d.v !== 0.5) { const fy = p.y; if (e.ctrl) { const hh = Math.abs(fy - oy); y0 = oy - hh; y1 = oy + hh; } else { y0 = Math.min(fy, oy); y1 = Math.max(fy, oy); } }
-    if (e.shift && d.u !== 0.5 && d.v !== 0.5) {
+    if (d.u !== 0.5) { const fx = p.x; if (center) { const hw = Math.abs(fx - ox); x0 = ox - hw; x1 = ox + hw; } else if (d.u === 1) { x0 = Math.min(ox, fx); x1 = Math.max(ox, fx); } else { x0 = Math.min(fx, ox); x1 = Math.max(fx, ox); } }
+    if (d.v !== 0.5) { const fy = p.y; if (center) { const hh = Math.abs(fy - oy); y0 = oy - hh; y1 = oy + hh; } else { y0 = Math.min(fy, oy); y1 = Math.max(fy, oy); } }
+    if (held('artboard.keep', e) && d.u !== 0.5 && d.v !== 0.5) {
       const k = Math.max((x1 - x0) / r0.w, (y1 - y0) / r0.h);
       const w = r0.w * k, h = r0.h * k;
-      if (e.ctrl) { x0 = ox - w / 2; x1 = ox + w / 2; y0 = oy - h / 2; y1 = oy + h / 2; }
+      if (center) { x0 = ox - w / 2; x1 = ox + w / 2; y0 = oy - h / 2; y1 = oy + h / 2; }
       else { x0 = d.u === 1 ? ox : ox - w; x1 = x0 + w; y0 = d.v === 1 ? oy : oy - h; y1 = y0 + h; }
     }
     ed.overlay.lines = [];
@@ -144,7 +146,7 @@ export class ArtboardTool implements Tool {
     const s = this.ed.store;
     if (e.key === 'Escape') { if (this.drag) { s.revert(); this.drag = null; return true; } this.ed.setTool('select'); return true; }
     if (e.key === 'Delete' || e.key === 'Backspace') { this.remove(); return true; }
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') { this.duplicate(); return true; }
+    if (toolKey('artboard.duplicate', e)) { this.duplicate(); return true; }
     return false;
   }
   remove() {

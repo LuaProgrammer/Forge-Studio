@@ -14,14 +14,14 @@ const HIDDEN = typeof document !== 'undefined' ? Object.assign(document.createEl
 export interface Field { el: HTMLElement; bindings: FieldBinding[] }
 
 /** A slider (name and number box on top, the line below): the Slider component. */
-export function sliderField(label: string, get: () => number, set: (v: number, final: boolean) => void, min: number, max: number, step = 1, suffix = ''): Field & { slider: Slider } {
-  const sl = new Slider({ label, get, set, min, max, step, suffix, decimals: step < 1 ? 2 : 1 });
+export function sliderField(label: string, get: () => number, set: (v: number, final: boolean) => void, min: number, max: number, step = 1, suffix = '', integer = false): Field & { slider: Slider } {
+  const sl = new Slider({ label, get, set, min, max, step, suffix, decimals: integer ? 0 : step < 1 ? 2 : 1, integer: integer || undefined });
   return { el: sl.el, slider: sl, bindings: [syncBinding(sl)] };
 }
 
 /** A number box (math, references, scrub, Ctrl+V of copied objects): the NumberBox component. */
-export function numberField(label: string, get: () => number, set: (v: number) => void, min: number, max: number, suffix = '', cls = ''): Field & { input: HTMLInputElement; box: NumberBox } {
-  const nb = new NumberBox({ title: label, get, set: (v) => set(v), min, max, suffix, cls });
+export function numberField(label: string, get: () => number, set: (v: number) => void, min: number, max: number, suffix = '', cls = '', integer = false): Field & { input: HTMLInputElement; box: NumberBox } {
+  const nb = new NumberBox({ title: label, get, set: (v) => set(v), min, max, suffix, cls, integer: integer || undefined });
   return { el: nb.el, input: nb.input, box: nb, bindings: [syncBinding(nb)] };
 }
 

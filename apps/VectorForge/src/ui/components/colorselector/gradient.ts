@@ -101,7 +101,7 @@ export class GradientBody {
     const add = h('button', { class: 'icon-btn small', title: 'Add', onclick: () => this.addItem() }, svgIcon(ICONS.plus, 14));
     // SurfacePaint's gradient tools: grab a gradient off the screen, then tidy it.
     const tool = (ic: IconName, title: string, f: (s: GradientStop[]) => GradientStop[]) => h('button', { class: 'icon-btn small', title, onclick: () => { const g = this.g(); if (g) this.set(this.ws(g, f(this.st(g))), true); } }, svgIcon(ICONS[ic], 14));
-    const precision = new NumberBox({ title: 'Stops: how many the picked gradient gets at most (fewer when the colors allow)', get: () => PREFS.gradPickStops ?? 8, set: (v) => setPrefs({ gradPickStops: Math.max(2, Math.min(MAX_STOPS, Math.round(v))) }), min: 2, max: MAX_STOPS, step: 1, decimals: 0, cls: 'cg-prec', prop: null });
+    const precision = new NumberBox({ integer: true, title: 'Stops: how many the picked gradient gets at most (fewer when the colors allow)', get: () => PREFS.gradPickStops ?? 8, set: (v) => setPrefs({ gradPickStops: Math.max(2, Math.min(MAX_STOPS, Math.round(v))) }), min: 2, max: MAX_STOPS, step: 1, decimals: 0, cls: 'cg-prec', prop: null });
     const pick = h('button', { class: 'btn small primary cg-pick', title: 'Pick gradient: drag a line over any colors on the screen (any monitor, other apps too), or click points along a path and double-click / Enter. Esc or right-click cancels.' }, svgIcon(ICONS.eyedropper, 14), h('span', {}, 'Pick'));
     pick.onclick = async () => {
       pick.classList.add('on');
@@ -311,8 +311,8 @@ export class GradientBody {
     if (this.rows.length === n && (key === this.rowsKey || this.list.contains(document.activeElement))) return;
     this.rowsKey = key;
     this.rows = order.map((i) => {
-      const off = pointy ? null : new NumberBox({ get: () => { const gg = this.g(); return Math.round((gg ? this.st(gg)[i]?.offset ?? 0 : 0) * 100); }, set: (v, f) => this.setStop(i, { offset: Math.min(100, Math.max(0, v)) / 100 }, f), min: 0, max: 100, suffix: '%', decimals: 0, title: 'Stop location', prop: null, cls: 'cg-off' });
-      const rad = withR ? new NumberBox({ get: () => { const gg = this.g(); return Math.round(POINTY(gg) ? gg.pts?.[i]?.r ?? 0 : 0); }, set: (v, f) => this.setPoint(i, { r: Math.max(1, v) }, f), min: 1, suffix: 'px', decimals: 0, title: 'How far this color reaches', prop: null, cls: 'cg-off' }) : null;
+      const off = pointy ? null : new NumberBox({ integer: true, get: () => { const gg = this.g(); return Math.round((gg ? this.st(gg)[i]?.offset ?? 0 : 0) * 100); }, set: (v, f) => this.setStop(i, { offset: Math.min(100, Math.max(0, v)) / 100 }, f), min: 0, max: 100, suffix: '%', decimals: 0, title: 'Stop location', prop: null, cls: 'cg-off' });
+      const rad = withR ? new NumberBox({ integer: true, get: () => { const gg = this.g(); return Math.round(POINTY(gg) ? gg.pts?.[i]?.r ?? 0 : 0); }, set: (v, f) => this.setPoint(i, { r: Math.max(1, v) }, f), min: 1, suffix: 'px', decimals: 0, title: 'How far this color reaches', prop: null, cls: 'cg-off' }) : null;
       const get = () => { const gg = this.g(); return gg ? (POINTY(gg) ? gg.pts?.[i] : this.st(gg)[i]) ?? { color: '#000000', alpha: 1 } : { color: '#000000', alpha: 1 }; };
       const col = new ColorInput({
         host: colorHost(pointy ? `Point ${i + 1}` : 'Stop', get, (color, alpha, f) => (pointy ? this.setPoint(i, { color, alpha }, f) : this.setStop(i, { color, alpha }, f)), { ed: this.host.ed }),

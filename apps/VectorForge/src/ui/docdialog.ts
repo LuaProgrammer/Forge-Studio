@@ -224,7 +224,7 @@ export function newDocView(mode: 'new' | 'setup', spec: DocSpecX, o: { variant: 
         lab('Color Mode'), sel([['rgb', 'RGB Color'], ['cmyk', 'CMYK Color']], () => st.colorMode!, (v) => { st.colorMode = v; }),
         lab('Raster Effects'), sel([['96', 'Screen (96 ppi)'], ['150', 'Medium (150 ppi)'], ['300', 'High (300 ppi)']], () => String(st.ppi) as '96', (v) => { st.ppi = +v; }),
         lab('Preview Mode'), sel([['default', 'Default'], ['pixel', 'Pixel'], ['outline', 'Outline']], () => st.preview!, (v) => { st.preview = v; }),
-        h('label', { class: 'check ndx-seam', title: 'Inkscape’s seamless pattern: the page is shown tiled around itself' }, (() => { const c = h('input', { type: 'checkbox' }); c.checked = !!st.seamless; c.onchange = () => { st.seamless = c.checked; }; return c; })(), h('span', {}, 'Seamless texture (show the page tiled)')),
+        h('label', { class: 'check ndx-seam', title: 'Seamless pattern: the page is shown tiled around itself' }, (() => { const c = h('input', { type: 'checkbox' }); c.checked = !!st.seamless; c.onchange = () => { st.seamless = c.checked; }; return c; })(), h('span', {}, 'Seamless texture (show the page tiled)')),
       ] : []));
     // The buttons stay put at the bottom; only the details scroll when they don't fit.
     const btns = h('div', { class: 'ndx-btns' }, h('button', { class: 'btn primary', onclick: ok }, mode === 'new' ? 'Create' : 'Apply'),

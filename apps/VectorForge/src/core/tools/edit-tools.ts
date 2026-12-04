@@ -1,3 +1,4 @@
+import { held, toolKey } from '../bindings';
 import { about, apply, invert, multiply, rotate, scale, type Mat, type Vec } from '../math/matrix';
 import type { Editor, PointerInfo, Tool } from '../editor';
 import type { PathNode } from '../model/types';
@@ -93,8 +94,8 @@ export class LassoTool implements Tool {
     const poly = this.pts; this.pts = [];
     if (poly.length < 3) return;
     const s = this.ed.store, direct = this.ed.tools.get('direct') as DirectTool;
-    const keys = new Set<string>(e.shift ? direct.sel : []);
-    const ids = new Set<string>(e.shift ? s.selection : []);
+    const keys = new Set<string>(held('sel.add', e) ? direct.sel : []);
+    const ids = new Set<string>(held('sel.add', e) ? s.selection : []);
     for (const id of this.ed.selectableNodes().flatMap((x) => [x, ...s.descendants(x)])) {
       const g = editableAnchors(s, id); if (!g) continue;
       const m = s.worldMatrix(id);
@@ -185,7 +186,8 @@ export class EraserTool extends StrokeCutTool {
   hint = 'Drag to erase from shapes · [ / ] change the size';
   radius() { return this.ed.options.eraserSize / 2 / this.ed.viewport.zoom; }
   key(e: KeyboardEvent) {
-    if (e.key === '[' || e.key === ']') { this.ed.options.eraserSize = Math.max(1, Math.min(400, this.ed.options.eraserSize * (e.key === ']' ? 1.25 : 0.8))); this.ed.hooks.toolOptionsChanged?.(); return true; }
+    const up = toolKey('brush.larger', e);
+    if (up || toolKey('brush.smaller', e)) { this.ed.options.eraserSize = Math.max(1, Math.min(400, this.ed.options.eraserSize * (up ? 1.25 : 0.8))); this.ed.hooks.toolOptionsChanged?.(); return true; }
     return false;
   }
   override overlay(ctx: CanvasRenderingContext2D) { super.overlay(ctx); }

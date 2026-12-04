@@ -18,6 +18,7 @@
 // Pictures take part too: pieces over a picture come out as clip groups holding a copy of the picture (Inkscape), so a
 // picture can be cut into shapes. Strokes without a fill and text join as outlines (option); small gaps between
 // shapes can be closed so the areas they almost enclose become pieces.
+import { held } from '../bindings';
 import { apply, invert, matrixToTransform, multiply, type Mat, type Vec } from '../math/matrix';
 import type { Editor, PointerInfo, Tool } from '../editor';
 import type { Store } from '../model/store';
@@ -267,7 +268,7 @@ export class ShapeBuilderTool implements Tool {
   private pathKey = '';
   /** Shift is down (merging and removing swap; the pointer's highlight turns red for removing). */
   private shiftHeld = false;
-  private onKeys = (e: KeyboardEvent) => { if (e.shiftKey !== this.shiftHeld) { this.shiftHeld = e.shiftKey; this.ed.requestRender(); } };
+  private onKeys = (e: KeyboardEvent) => { const on = held('build.remove', e); if (on !== this.shiftHeld) { this.shiftHeld = on; this.ed.requestRender(); } };
   /** Called when the build starts / ends / changes (the control bar shows the buttons). */
   onChange: (() => void) | null = null;
 
@@ -408,13 +409,13 @@ export class ShapeBuilderTool implements Tool {
   down(e: PointerInfo) {
     if (!this.pieces.length || e.button !== 0) return;
     const start = this.pieceAt(e.world);
-    this.task = { remove: this.removing(e.shift), start: e.world, at: e.world, last: e.world, startPiece: start, touched: new Set(start >= 0 ? [start] : []), straight: this.opts.straight, moved: false };
+    this.task = { remove: this.removing(held('build.remove', e)), start: e.world, at: e.world, last: e.world, startPiece: start, touched: new Set(start >= 0 ? [start] : []), straight: this.opts.straight, moved: false };
     this.ed.requestRender();
   }
 
   move(e: PointerInfo, dragging: boolean) {
     this.pointer = e.world;
-    this.shiftHeld = e.shift;
+    this.shiftHeld = held('build.remove', e);
     const i = this.pieceAt(e.world);
     if (i !== this.hover) this.hover = i;
     const t = this.task;

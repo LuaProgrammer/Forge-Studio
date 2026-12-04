@@ -1,3 +1,4 @@
+import { held } from '../bindings';
 import { apply, invert, type Vec } from '../math/matrix';
 import { dragArcKnot, drawArcKnots, hitArcKnot, pressArcKnot, releaseArcKnot, type ArcDrag, type ArcKnot } from './arc-knots';
 import type { Editor, PointerInfo, Tool } from '../editor';
@@ -61,7 +62,7 @@ export class PenTool implements Tool {
 
   private constrain(p: Vec, e: PointerInfo): Vec {
     const n = this.node();
-    if (!(e.shift || e.ctrl) || !n) return p;
+    if (!(held('line.angle', e) || e.constrain) || !n) return p;
     const sp = n.d[0];
     const last = this.ed.store.worldMatrix(n.id);
     const a = apply(last, sp.nodes[sp.nodes.length - 1]);
@@ -74,11 +75,11 @@ export class PenTool implements Tool {
   private lastWorld(): Vec | null { const n = this.node(); if (!n) return null; const sp = n.d[0]; return apply(this.ed.store.worldMatrix(n.id), sp.nodes[sp.nodes.length - 1]); }
   down(e: PointerInfo) {
     const ed = this.ed, s = ed.store;
-    let w = this.constrain(ed.snapper.snapDrag(e.world, ed.viewport.zoom, { bypass: e.alt, what: 'point', from: e.shift || e.ctrl ? null : this.lastWorld() }).p, e);
+    let w = this.constrain(ed.snapper.snapDrag(e.world, ed.viewport.zoom, { bypass: !!e.free, what: 'point', from: held('line.angle', e) || e.constrain ? null : this.lastWorld() }).p, e);
     const n = this.node();
     if (!n) {
       ed.snapper.prepare([], ed.viewport.visibleWorld());
-      w = ed.snapper.snapPoint(e.world, ed.viewport.zoom, e.alt).p;
+      w = ed.snapper.snapPoint(e.world, ed.viewport.zoom, !!e.free).p;
       const parent = s.insertionParent();
       const p = toParent(ed, parent, w);
       const node = createNode({ type: 'path', d: [{ closed: false, nodes: [anchor(p.x, p.y)] }], style: ed.newStyle(true) });
@@ -114,7 +115,7 @@ export class PenTool implements Tool {
     const ed = this.ed, n = this.node();
     // Hovering before the first click snaps to what is there now (measurements and guide lines included).
     if (!n && !dragging) ed.snapper.fresh(ed.viewport.visibleWorld());
-    let w = this.constrain(ed.snapper.snapDrag(e.world, ed.viewport.zoom, { bypass: e.alt || dragging, what: 'point', from: e.shift || e.ctrl ? null : this.lastWorld() }).p, e);
+    let w = this.constrain(ed.snapper.snapDrag(e.world, ed.viewport.zoom, { bypass: !!e.free || dragging, what: 'point', from: held('line.angle', e) || e.constrain ? null : this.lastWorld() }).p, e);
     const f = this.firstNode();
     const near = !dragging && !!f && Math.hypot(ed.viewport.toScreen(f).x - e.screen.x, ed.viewport.toScreen(f).y - e.screen.y) <= 10;
     if (near && f) { w = f; ed.snapper.hint = { p: f, text: 'Click to close the path' }; }
@@ -125,8 +126,8 @@ export class PenTool implements Tool {
     const a = this.closing ? sp.nodes[0] : sp.nodes[sp.nodes.length - 1];
     const q = this.local(e.world);
     // Dragging sets the outgoing handle; incoming mirrors it (Alt: cusp).
-    if (this.closing) { a.ix = 2 * a.x - q.x; a.iy = 2 * a.y - q.y; if (!e.alt) { a.ox = q.x; a.oy = q.y; a.smooth = true; } }
-    else { a.ox = q.x; a.oy = q.y; if (!e.alt) { a.ix = 2 * a.x - q.x; a.iy = 2 * a.y - q.y; a.smooth = true; } }
+    if (this.closing) { a.ix = 2 * a.x - q.x; a.iy = 2 * a.y - q.y; if (!held('node.break', e)) { a.ox = q.x; a.oy = q.y; a.smooth = true; } }
+    else { a.ox = q.x; a.oy = q.y; if (!held('node.break', e)) { a.ix = 2 * a.x - q.x; a.iy = 2 * a.y - q.y; a.smooth = true; } }
     ed.store.changed(n.id);
   }
 
@@ -226,7 +227,7 @@ export class ShapeTool implements Tool {
       if (hit) { this.knot = pressArcKnot(this.ed, hit, e); this.ed.requestRender(); return; }
     }
     this.ed.snapper.prepare([], this.ed.viewport.visibleWorld());
-    this.start = this.ed.snapper.snapPoint(e.world, this.ed.viewport.zoom, e.alt).p;
+    this.start = this.ed.snapper.snapPoint(e.world, this.ed.viewport.zoom, !!e.free).p;
     this.nodeId = null;
   }
 
@@ -242,7 +243,7 @@ export class ShapeTool implements Tool {
     }
     if (!dragging) { hoverSnap(ed, e); return; }
     if (!dragging || !this.start) return;
-    const sp = ed.snapper.snapDrag(e.world, ed.viewport.zoom, { bypass: e.alt, what: 'point', from: this.start });
+    const sp = ed.snapper.snapDrag(e.world, ed.viewport.zoom, { bypass: !!e.free, what: 'point', from: this.start });
     ed.overlay.lines = sp.lines;
     let p = sp.p;
     const a = this.start;
@@ -326,7 +327,7 @@ export class TextTool implements Tool {
     const ed = this.ed, s = ed.store;
     const hit = ed.hitLeaf(e.world, (id) => s.get(id)?.type === 'text');
     if (hit) { s.setSelection([hit]); ed.editText(hit, false); return; }
-    this.start = { world: e.world, screen: e.screen, snapped: ed.snapper.snapPoint(e.world, ed.viewport.zoom, e.alt).p };
+    this.start = { world: e.world, screen: e.screen, snapped: ed.snapper.snapPoint(e.world, ed.viewport.zoom, !!e.free).p };
     this.box = null;
   }
 
@@ -334,7 +335,7 @@ export class TextTool implements Tool {
     if (!dragging && !this.start) hoverSnap(this.ed, e);
     if (!this.start || !dragging) return;
     const far = Math.hypot(e.screen.x - this.start.screen.x, e.screen.y - this.start.screen.y) > 6;
-    this.box = far ? { a: this.start.snapped, b: this.ed.snapper.snapPoint(e.world, this.ed.viewport.zoom, e.alt).p } : null;
+    this.box = far ? { a: this.start.snapped, b: this.ed.snapper.snapPoint(e.world, this.ed.viewport.zoom, !!e.free).p } : null;
     this.ed.requestRender();
   }
 

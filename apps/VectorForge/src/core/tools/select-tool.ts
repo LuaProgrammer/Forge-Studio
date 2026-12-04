@@ -1,3 +1,4 @@
+import { held, modCombo } from '../bindings';
 import { about, apply, DEG, invert, movePivot, multiply, normAngle, rotate, scale, translate, type Mat, type Rect, type Transform, type Vec } from '../math/matrix';
 import type { Editor, PointerInfo, Tool } from '../editor';
 import { selectionBounds, worldBounds } from '../geometry/compute';
@@ -12,14 +13,14 @@ import { dragBracket, drawBrackets, hitBracket, type Bracket } from './textpath-
 interface Frame { m: Mat; b: Rect; g: Rect; single: string | null; pivot: Vec }
 
 type Drag =
-  | { kind: 'move'; start: Vec; r0: Rect; t0: Map<string, Transform>; moved: boolean; clickSelect: string | null; toggle?: boolean }
+  | { kind: 'move'; start: Vec; r0: Rect; t0: Map<string, Transform>; moved: boolean; clickSelect: string | null; toggle?: boolean; /** The deep-select key was down: a click without a drag steps to what is underneath. */ under?: { at: Vec; deep: boolean } }
   | { kind: 'skew'; frame: Frame; u: number; v: number; q0: Vec; M: Mat; ids: string[] }
   | { kind: 'offset'; id: string; d0: number; y0: number }
   | { kind: 'scale'; frame: Frame; u: number; v: number; w0: Map<string, Mat>; t0: Map<string, Transform>; baked?: boolean }
   | { kind: 'rotate'; frame: Frame; a0: number; w0: Map<string, Mat>; t0: Map<string, Transform> }
   | { kind: 'pivot'; frame: Frame; t0: Map<string, Transform> }
   | { kind: 'marquee'; start: Vec; base: string[]; moved?: boolean }
-  | { kind: 'touch'; pts: Vec[]; base: string[]; start: Vec; ctrl: boolean; shift: boolean }
+  | { kind: 'touch'; pts: Vec[]; base: string[]; start: Vec; deep: boolean; below: boolean }
   | ({ kind: 'corner' } & CornerDrag)
   | { kind: 'bracket'; b: Bracket };
 
@@ -33,7 +34,10 @@ const HANDLES: [number, number][] = [[0, 0], [0.5, 0], [1, 0], [1, 0.5], [1, 1],
 export class SelectTool implements Tool {
   id = 'select' as const;
   cursor = 'default';
-  hint = 'Click: select · click a selected object: rotate/skew handles (the selection stays) · click empty space: deselect · Shift: add · Alt+click: select below · Ctrl+click: inside group · constrain key (Ctrl; Preferences › Keyboard): 15° steps, proportions, one axis · Drag ◎: pivot';
+  get hint() {
+    const k = (id: string) => modCombo(id) || '(no key)';
+    return `Click: select · click a selected object: rotate/skew handles · click empty space: deselect · ${k('sel.add')}: add · ${k('sel.deep')}+click: inside group · ${k('sel.below')}+click again: underneath · ${k('drag.constrain')}: 15° steps, proportions, one axis · Drag ◎: pivot`;
+  }
   private drag: Drag | null = null;
   /** Inkscape's handle mode: scale handles, or rotate (corners) and skew (sides) handles. */
   mode: 'scale' | 'rotate' = 'scale';
@@ -164,21 +168,40 @@ export class SelectTool implements Tool {
     const cw = hitWidget(ed, this.widgets(), e.screen);
     if (cw) {
       const all = this.widgets();
-      if (e.ctrl) { cycleCornerStyle(ed, cornerTargets(all, cw, false)); return; }
+      if (held('corner.cycle', e)) { cycleCornerStyle(ed, cornerTargets(all, cw, false)); return; }
       if (e.clicks >= 2) { ed.hooks.cornerOptions?.(cornerDoubleClick(cw, all, cornerTargets(all, cw, false))); ed.requestRender(); return; }
-      const cd = cornerPress(cw, all, e.shift);
+      const cd = cornerPress(cw, all, held('sel.add', e));
       if (cd) this.drag = { kind: 'corner', ...cd };
       ed.requestRender();
       return;
     }
-    // Inkscape: Alt+drag draws a touch-selection line (everything it crosses is selected; no box);
-    // Alt+click (no drag) selects the object below the one already selected at this point.
-    if (e.alt) {
-      this.drag = { kind: 'touch', pts: [e.world], base: e.shift ? [...s.selection] : [], start: e.screen, ctrl: e.ctrl, shift: e.shift };
-      return;
-    }
+    const add = held('sel.add', e), deep = held('sel.deep', e), below = held('sel.below', e), touch = held('sel.touch', e);
     const g = this.gizmoHit(e.screen);
     const f = this.frame();
+    const plain = ed.hit(e.world, false);
+    const inner = deep ? ed.hit(e.world, true) : null;
+    // The deep key on something inside a group: that item is picked (a click on it again steps to what is underneath),
+    // and a drag moves it. A drag of an already selected group still moves the group.
+    if (!g && inner && inner !== plain) {
+      const was = s.selection.includes(inner);
+      const holding = !!plain && s.selection.includes(plain);
+      let clickSelect: string | null = null;
+      if (!holding && !was) s.setSelection(add ? [...s.selection, inner] : [inner]);
+      else if (add && was) clickSelect = inner;
+      const moving = topLevelSelection(s);
+      ed.snapper.prepare(moving, ed.viewport.visibleWorld());
+      this.drag = { kind: 'move', start: e.world, r0: ed.boxOfAll(moving) ?? { x: e.world.x, y: e.world.y, w: 0, h: 0 }, t0: this.snapshot(moving).t0, moved: false, clickSelect: holding ? inner : clickSelect,
+        under: holding || (was && below) ? { at: e.world, deep: true } : undefined };
+      // Holding the group: a click selects the item itself.
+      if (holding && this.drag.kind === 'move') this.drag.under = undefined;
+      return;
+    }
+    // Otherwise a drag draws a touch-selection line (everything it crosses is selected; no box) and a click (no drag)
+    // selects the object below the one already selected at this point.
+    if (touch || below) {
+      this.drag = { kind: 'touch', pts: [e.world], base: add ? [...s.selection] : [], start: e.screen, deep, below };
+      return;
+    }
     if (f && g?.kind === 'pivot') {
       this.drag = { kind: 'pivot', frame: f, t0: this.snapshot(ids).t0 };
       return;
@@ -198,16 +221,13 @@ export class SelectTool implements Tool {
       this.drag = { kind: 'rotate', frame: f, a0: Math.atan2(e.world.y - f.pivot.y, e.world.x - f.pivot.x), ...snap };
       return;
     }
-    // Ctrl+click picks inside groups; but Ctrl+drag on something already selected moves it (constrained when Ctrl
-    // is the constrain key) instead of picking the object inside it.
-    const plain = ed.hit(e.world, false);
-    const hit = e.ctrl && !(plain && s.selection.includes(plain)) ? ed.hit(e.world, true) : plain;
+    const hit = plain;
     if (hit) {
       let clickSelect: string | null = null;
       // Inkscape: clicking an object that is already selected (alone or with others) switches between the scale and
       // the rotate / skew handles and keeps the whole selection.
-      const toggle = !e.shift && s.selection.includes(hit);
-      if (e.shift) {
+      const toggle = !add && s.selection.includes(hit);
+      if (add) {
         if (s.selection.includes(hit)) clickSelect = hit; // toggle off on click (if no drag)
         else s.setSelection([...s.selection, hit]);
       } else if (!s.selection.includes(hit)) s.setSelection([hit]);
@@ -220,7 +240,15 @@ export class SelectTool implements Tool {
     // of its box: a press there starts a rubber band.
     // Empty space: a drag is a rubber band (it replaces the selection, Shift adds to it); a single click (no drag)
     // lets go of the selection, like Inkscape.
-    this.drag = { kind: 'marquee', start: e.world, base: e.shift ? [...s.selection] : [] };
+    this.drag = { kind: 'marquee', start: e.world, base: add ? [...s.selection] : [] };
+  }
+
+  /** Select the next object down under a point (from the topmost again after the last). */
+  private selectBelow(at: Vec, deep: boolean) {
+    const s = this.ed.store, stack = this.stackAt(at, deep);
+    if (!stack.length) return;
+    const cur = s.selection.length === 1 ? stack.indexOf(s.selection[0]) : -1;
+    s.setSelection([stack[(cur + 1) % stack.length]]);
   }
 
   /** Every selectable object under a point, topmost first. */
@@ -256,7 +284,7 @@ export class SelectTool implements Tool {
         ed.setCursor(rotateCursor(Math.atan2(e.screen.y - c.y, e.screen.x - c.x) / DEG + 135));
       } else ed.setCursor('default');
       const h = ed.hitLeaf(e.world);
-      const hov = h ? ed.selectable(h, e.ctrl) : null;
+      const hov = h ? ed.selectable(h, held('sel.deep', e)) : null;
       if (hov !== ed.hoverId) { ed.hoverId = hov; ed.requestRender(); }
       return;
     }
@@ -264,7 +292,7 @@ export class SelectTool implements Tool {
     switch (d.kind) {
       case 'bracket': dragBracket(ed, d.b, e.world); break;
       case 'corner': {
-        cornerDragTo(ed, d, e.world, ed.snapper.pixelOn && !e.alt);
+        cornerDragTo(ed, d, e.world, ed.snapper.pixelOn && !e.free);
         ed.status(d.relative ? `${d.targets.length} corners ${d.r - d.w.r >= 0 ? '+' : '−'}${fmt(Math.abs(d.r - d.w.r))}` : `Corner radius ${fmt(d.r)}`);
         break;
       }
@@ -273,7 +301,7 @@ export class SelectTool implements Tool {
         if (!d.moved && Math.hypot(dx, dy) * ed.viewport.zoom < 3) return;
         d.moved = true;
         if (e.constrain) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }
-        const snap = ed.snapper.snapRect({ ...d.r0, x: d.r0.x + dx, y: d.r0.y + dy }, ed.viewport.zoom, e.alt);
+        const snap = ed.snapper.snapRect({ ...d.r0, x: d.r0.x + dx, y: d.r0.y + dy }, ed.viewport.zoom, !!e.free);
         if (!e.constrain || dx) dx += snap.dx;
         if (!e.constrain || dy) dy += snap.dy;
         for (const [id, t] of d.t0) { s.update(id, { transform: t }, true); translateWorld(s, id, dx, dy); }
@@ -285,7 +313,7 @@ export class SelectTool implements Tool {
       case 'offset': {
         const y = apply(invert(s.worldMatrix(d.id)), e.world).y;
         let dist = d.d0 + (d.y0 - y);
-        if (ed.snapper.pixelOn && !e.alt) dist = Math.round(dist * 2) / 2;
+        if (ed.snapper.pixelOn && !e.free) dist = Math.round(dist * 2) / 2;
         s.update(d.id, { distance: dist } as never);
         ed.status(`Offset ${fmt(dist)} px`);
         break;
@@ -333,7 +361,7 @@ export class SelectTool implements Tool {
         // The rotation center snaps to the box's points and the objects' own nodes, glides along their outlines and
         // the box's edges, then to everything else (Snapping › Rotation center; Alt: free).
         const box = [this.framePoint(f, 0, 0), this.framePoint(f, 1, 0), this.framePoint(f, 1, 1), this.framePoint(f, 0, 1)];
-        const sp = ed.snapper.snapPivot(e.world, box, pts, f.single ? [f.single] : topLevelSelection(s), ed.viewport.zoom, e.alt);
+        const sp = ed.snapper.snapPivot(e.world, box, pts, f.single ? [f.single] : topLevelSelection(s), ed.viewport.zoom, !!e.free);
         const p = sp.p;
         ed.status(sp.text ? `${sp.text} · Alt: free` : 'Rotation center · Alt: free');
         if (f.single) {
@@ -381,7 +409,7 @@ export class SelectTool implements Tool {
     // Snap the dragged handle in world space when the frame is axis-aligned.
     let pw = e.world;
     const axisAligned = Math.abs(f.m[1]) < 1e-9 && Math.abs(f.m[2]) < 1e-9;
-    if (axisAligned) { const sp = ed.snapper.snapPoint(e.world, ed.viewport.zoom, e.alt); pw = sp.p; ed.overlay.lines = sp.lines; }
+    if (axisAligned) { const sp = ed.snapper.snapPoint(e.world, ed.viewport.zoom, !!e.free); pw = sp.p; ed.overlay.lines = sp.lines; }
     const q = apply(invert(f.m), pw);
     let fx = d.u === 0.5 ? 1 : (q.x - A.x) / (H.x - A.x || 1e-9);
     let fy = d.v === 0.5 ? 1 : (q.y - A.y) / (H.y - A.y || 1e-9);
@@ -461,9 +489,12 @@ export class SelectTool implements Tool {
         break;
       case 'move':
         if (d.moved) s.commit('Move');
+        else if (d.under) this.selectBelow(d.under.at, d.under.deep);
         else if (d.toggle && !d.clickSelect) { this.mode = this.mode === 'scale' ? 'rotate' : 'scale'; ed.status(this.mode === 'rotate' ? 'Rotate & skew: drag corner arrows to rotate, side arrows to skew, ◎ to move the center · click again for scale handles' : 'Scale handles'); }
         else if (d.clickSelect) {
-          if (s.selection.length > 1 && !_e.shift) s.setSelection([d.clickSelect]);
+          // A click on an item of the held group picks just it; with the add key it comes off the selection.
+          if (!held('sel.add', _e) && !s.selection.includes(d.clickSelect)) s.setSelection([d.clickSelect]);
+          else if (s.selection.length > 1 && !held('sel.add', _e)) s.setSelection([d.clickSelect]);
           else s.setSelection(s.selection.filter((x) => x !== d.clickSelect));
         }
         break;
@@ -475,14 +506,13 @@ export class SelectTool implements Tool {
       case 'rotate': s.commit('Rotate'); break;
       case 'pivot': s.commit('Move pivot'); break;
       case 'marquee':
-        if (!d.moved && !_e.shift && s.selection.length) { this.mode = 'scale'; s.setSelection([]); }
+        if (!d.moved && !held('sel.add', _e) && s.selection.length) { this.mode = 'scale'; s.setSelection([]); }
         break;
       case 'touch': {
         ed.overlay.touch = null;
         if (d.pts.length < 3 && Math.hypot(_e.screen.x - d.start.x, _e.screen.y - d.start.y) < 4) {
-          // A plain Alt+click: the object below the selected one here.
-          const stack = this.stackAt(d.pts[0], d.ctrl);
-          if (stack.length) { const cur = s.selection.length === 1 ? stack.indexOf(s.selection[0]) : -1; s.setSelection([stack[(cur + 1) % stack.length]]); }
+          // A plain click: the object below the selected one here.
+          if (d.below || d.deep) this.selectBelow(d.pts[0], d.deep);
         }
         ed.requestRender();
         break;
@@ -501,7 +531,7 @@ export class SelectTool implements Tool {
     if (!leaf) {
       if (s.scope) { const prev = s.scope; s.scope = s.get(prev)?.parent ?? null; if (s.scope && s.get(s.scope)?.type === 'layer') s.scope = null; s.setSelection([prev]); return; }
       // Double-click on empty space: let go of the selection (scale or rotate handles alike).
-      if (!e.shift && s.selection.length) { this.mode = 'scale'; s.setSelection([]); }
+      if (!held('sel.add', e) && s.selection.length) { this.mode = 'scale'; s.setSelection([]); }
       return;
     }
     const cur = ed.selectable(leaf);

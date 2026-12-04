@@ -43,7 +43,7 @@ export interface ExportSettings {
   /** Older saved settings (single row). */
   format?: ExportFormat; dpi?: number; scales?: number[];
 }
-const FORMATS: [ExportFormat, string][] = [['png', 'PNG (*.png)'], ['jpg', 'JPG (*.jpg)'], ['webp', 'WebP (*.webp)'], ['bmp', 'BMP (*.bmp)'], ['tiff', 'TIFF (*.tif)'], ['ico', 'Windows icon (*.ico)'], ['pdf', 'PDF (*.pdf)'], ['svg', 'Inkscape SVG (*.svg)'], ['plainsvg', 'Plain SVG (*.svg)'], ['svgz', 'Compressed SVG (*.svgz)']];
+const FORMATS: [ExportFormat, string][] = [['png', 'PNG (*.png)'], ['jpg', 'JPG (*.jpg)'], ['webp', 'WebP (*.webp)'], ['bmp', 'BMP (*.bmp)'], ['tiff', 'TIFF (*.tif)'], ['ico', 'Windows icon (*.ico)'], ['pdf', 'PDF (*.pdf)'], ['svg', 'Editable SVG (*.svg)'], ['plainsvg', 'Plain SVG (*.svg)'], ['svgz', 'Compressed SVG (*.svgz)']];
 const EXT: Record<ExportFormat, string> = { png: 'png', jpg: 'jpg', webp: 'webp', svg: 'svg', plainsvg: 'svg', pdf: 'pdf', svgz: 'svgz', bmp: 'bmp', tiff: 'tif', ico: 'ico' };
 const MIME: Record<ExportFormat, string> = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp', svg: 'image/svg+xml', plainsvg: 'image/svg+xml', pdf: 'application/pdf', svgz: 'image/svg+xml', bmp: 'image/bmp', tiff: 'image/tiff', ico: 'image/x-icon' };
 /** Formats made of pixels (they have an image size and DPI). */
@@ -128,11 +128,11 @@ export function exportDialog(ed: Editor) {
     return i;
   };
 
-  const numIn = (value: number | (() => number), set: (v: number) => void, o: { title?: string; step?: number; w?: string } = {}) => {
+  const numIn = (value: number | (() => number), set: (v: number) => void, o: { title?: string; step?: number; w?: string; integer?: boolean } = {}) => {
     // Live: the value, the other boxes, the preview and the area on the canvas follow a drag; the window is rebuilt
     // when it's let go (rebuilding mid-drag would drop the box being dragged).
     let cur = typeof value === 'function' ? value() : value;
-    const nb = new NumberBox({ title: o.title, get: () => Math.round((typeof value === 'function' ? value() : cur) * 1000) / 1000, set: (v, f) => { cur = v; set(v); if (f) draw(); else liveRefresh(); }, step: o.step ?? 1, cls: 'xp-num', live: false, prop: null, decimals: 3 });
+    const nb = new NumberBox({ title: o.title, get: () => Math.round((typeof value === 'function' ? value() : cur) * 1000) / 1000, set: (v, f) => { cur = v; set(v); if (f) draw(); else liveRefresh(); }, step: o.step ?? 1, cls: 'xp-num', live: false, prop: null, decimals: 3, integer: o.integer });
     if (o.w) nb.el.style.width = o.w;
     return nb.el;
   };
@@ -161,8 +161,8 @@ export function exportDialog(ed: Editor) {
     b.onclick = () => {
       const pop = h('div', { class: 'cm xp-pop' });
       if (r.format === 'png') pop.append(check('Alpha edge bleed (Roblox: no dark halos)', () => st.bleed, (v) => { st.bleed = v; }));
-      else if (r.format === 'jpg' || r.format === 'webp') pop.append(h('label', { class: 'xp-q' }, h('span', {}, 'Quality'), numIn(st.quality, (v) => { st.quality = Math.max(1, Math.min(100, v)); }, { w: '60px' }), h('span', {}, '%')));
-      else pop.append(h('p', { class: 'hint' }, r.format === 'svg' ? 'Inkscape SVG keeps everything editable when reopened in VectorForge.' : r.format === 'pdf' ? 'PDF: one page per artboard (or the area). Shapes, gradients and text (as outlines) stay vector; what PDF can’t draw the same way (patterns, blurs, masks) goes in as a sharp picture.' : r.format === 'svgz' ? 'Compressed SVG: plain SVG, gzipped.' : r.format === 'ico' ? 'Windows icon: the picture fitted into 16, 24, 32, 48, 64, 128 and 256 px squares.' : r.format === 'bmp' || r.format === 'tiff' ? 'Uncompressed, with transparency.' : 'Plain SVG: no editor data.'));
+      else if (r.format === 'jpg' || r.format === 'webp') pop.append(h('label', { class: 'xp-q' }, h('span', {}, 'Quality'), numIn(st.quality, (v) => { st.quality = Math.max(1, Math.min(100, v)); }, { w: '60px', integer: true }), h('span', {}, '%')));
+      else pop.append(h('p', { class: 'hint' }, r.format === 'svg' ? 'Editable SVG keeps everything editable when reopened in VectorForge.' : r.format === 'pdf' ? 'PDF: one page per artboard (or the area). Shapes, gradients and text (as outlines) stay vector; what PDF can’t draw the same way (patterns, blurs, masks) goes in as a sharp picture.' : r.format === 'svgz' ? 'Compressed SVG: plain SVG, gzipped.' : r.format === 'ico' ? 'Windows icon: the picture fitted into 16, 24, 32, 48, 64, 128 and 256 px squares.' : r.format === 'bmp' || r.format === 'tiff' ? 'Uncompressed, with transparency.' : 'Plain SVG: no editor data.'));
       popAt(b, pop);
     };
     return b;
@@ -235,8 +235,8 @@ export function exportDialog(ed: Editor) {
       const pw = r ? Math.max(1, Math.round(r.w * k)) : 0, ph = r ? Math.max(1, Math.round(r.h * k)) : 0;
       if (raster(row0().format)) parts.push(h('div', { class: 'xp-sec' }, h('div', { class: 'xp-h' }, 'Image Size'),
         h('div', { class: 'xp-grid' },
-          h('label', { class: 'xp-co' }, h('span', {}, 'Width'), numIn(pw, (v) => { if (r) row0().dpi = Math.max(1, (v / r.w) * 96); })),
-          h('label', { class: 'xp-co' }, h('span', {}, 'Height'), numIn(ph, (v) => { if (r) row0().dpi = Math.max(1, (v / r.h) * 96); })),
+          h('label', { class: 'xp-co' }, h('span', {}, 'Width'), numIn(pw, (v) => { if (r) row0().dpi = Math.max(1, (v / r.w) * 96); }, { integer: true })),
+          h('label', { class: 'xp-co' }, h('span', {}, 'Height'), numIn(ph, (v) => { if (r) row0().dpi = Math.max(1, (v / r.h) * 96); }, { integer: true })),
           h('span', { class: 'xp-dim' }, 'px'),
           h('label', { class: 'xp-co' }, h('span', {}, 'DPI'), numIn(row0().dpi, (v) => { row0().dpi = Math.max(1, v); }, { step: 0.01 })), h('span', {}), h('span', {})),
         // The export limits (VectorCraft's): said here, before exporting.

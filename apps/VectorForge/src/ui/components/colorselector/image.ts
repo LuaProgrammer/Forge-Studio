@@ -60,7 +60,7 @@ export class ImageBody {
     for (const g of Object.keys(groups)) {
       fx.push(h('div', { class: 'cs-head' }, h('span', {}, groups[g])));
       for (const sp of FX_SPECS.filter((x) => x.group === g)) {
-        const sl = new Slider({ label: sp.label, min: sp.min, max: sp.max, def: 0, hardMax: sp.max, compact: true, prop: null, get: () => this.p()?.fx[sp.key] ?? 0, set: (v, f) => this.setFx(sp.key, v, f) });
+        const sl = new Slider({ integer: true, label: sp.label, min: sp.min, max: sp.max, def: 0, hardMax: sp.max, compact: true, prop: null, get: () => this.p()?.fx[sp.key] ?? 0, set: (v, f) => this.setFx(sp.key, v, f) });
         this.sliders.push(sl);
         fx.push(sl.el);
       }

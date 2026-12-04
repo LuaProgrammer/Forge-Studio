@@ -1,3 +1,4 @@
+import { colorsOnly } from '../core/model/factory';
 import type { Editor } from '../core/editor';
 import type { Paint, Style } from '../core/model/types';
 import { topLevelSelection } from '../core/commands';
@@ -68,13 +69,13 @@ export abstract class Panel {
       onChange: (v) => { this.ed.unit = v as Unit; this.ed.store.doc.unit = this.ed.unit; setPrefs({ unit: this.ed.unit }); this.ed.store.emit('structure'); this.ed.requestRender(); } });
     return dd.el;
   }
-  num(label: string, get: () => number, set: (v: number, final: boolean) => void, o: { step?: number; min?: number; max?: number; suffix?: string; title?: string; icon?: IconName; iconRotate?: number; prop?: PropKey | null; presets?: NumberBoxOptions['presets']; width?: number; decimals?: number; reset?: NumberBoxOptions['reset'] } = {}) {
-    const nb = new NumberBox({ label: o.icon ? undefined : label || undefined, icon: o.icon, iconRotate: o.iconRotate, title: o.title ?? label, get, set, step: o.step, min: o.min, max: o.max, suffix: o.suffix, prop: o.prop, presets: o.presets, width: o.width, decimals: o.decimals, reset: o.reset });
+  num(label: string, get: () => number, set: (v: number, final: boolean) => void, o: { step?: number; min?: number; max?: number; suffix?: string; title?: string; icon?: IconName; iconRotate?: number; prop?: PropKey | null; presets?: NumberBoxOptions['presets']; width?: number; decimals?: number; integer?: boolean; reset?: NumberBoxOptions['reset'] } = {}) {
+    const nb = new NumberBox({ label: o.icon ? undefined : label || undefined, icon: o.icon, iconRotate: o.iconRotate, title: o.title ?? label, get, set, step: o.step, min: o.min, max: o.max, suffix: o.suffix, prop: o.prop, presets: o.presets, width: o.width, decimals: o.decimals, integer: o.integer, reset: o.reset });
     this.bindings.push(syncBinding(nb));
     return nb.el;
   }
-  slider(label: string, get: () => number, set: (v: number, final: boolean) => void, min: number, max: number, step = 1, suffix = '', o: { title?: string; prop?: PropKey | null; compact?: boolean } = {}) {
-    const sl = new Slider({ label, get, set, min, max, step, suffix, decimals: step < 1 ? 2 : 1, title: o.title, prop: o.prop, compact: o.compact });
+  slider(label: string, get: () => number, set: (v: number, final: boolean) => void, min: number, max: number, step = 1, suffix = '', o: { title?: string; prop?: PropKey | null; compact?: boolean; integer?: boolean } = {}) {
+    const sl = new Slider({ label, get, set, min, max, step, suffix, decimals: o.integer ? 0 : step < 1 ? 2 : 1, title: o.title, prop: o.prop, compact: o.compact, integer: o.integer });
     this.bindings.push(syncBinding(sl));
     return sl.el;
   }
@@ -175,7 +176,7 @@ export function setPaint(ed: Editor, p: Paint, commit: string | false, which = e
 export function fillStrokeWidget(ed: Editor, size: 'big' | 'small' = 'big', onPick?: (which: 'fill' | 'stroke') => void): HTMLElement {
   const fill = h('button', { class: 'fs-fill', title: 'Fill (click to make active; double-click to pick a color)' });
   const stroke = h('button', { class: 'fs-stroke', title: 'Stroke (click to make active; double-click to pick a color)' }, h('span'));
-  const swap = h('button', { class: 'fs-swap', title: 'Swap fill and stroke (Shift+X in the Illustrator keys)' }, svgIcon(ICONS.swap, 11));
+  const swap = h('button', { class: 'fs-swap', title: 'Swap fill and stroke' }, svgIcon(ICONS.swap, 11));
   const def = h('button', { class: 'fs-default', title: 'Default fill and stroke' }, h('i'), h('b'));
   const wrap = h('div', { class: `fs-widget ${size}` }, stroke, fill, swap, def);
   const paint = () => {
@@ -204,8 +205,18 @@ export function swapFillStroke(ed: Editor) {
   const st = activeStyle(ed);
   setStyle(ed, { fill: st.stroke, stroke: st.fill }, 'Swap fill and stroke');
 }
+/** White fill, black stroke, and nothing else: blur, effects, opacity, extra paints, dashes, markers… are removed. */
 export function defaultFillStroke(ed: Editor) {
-  setStyle(ed, { fill: { type: 'solid', color: '#ffffff', alpha: 1 }, stroke: { type: 'solid', color: '#000000', alpha: 1 }, strokeWidth: 1 }, 'Default fill and stroke');
+  const plain = colorsOnly({ fill: { type: 'solid', color: '#ffffff', alpha: 1 }, stroke: { type: 'solid', color: '#000000', alpha: 1 } });
+  // Every optional part is named so it is cleared (a style change merges). The fill rule stays: it is the shape's holes.
+  const none = { fills: undefined, fillFx: undefined, strokeFx: undefined, strokes: undefined, blurY: undefined, markerStart: undefined, markerMid: undefined, markerEnd: undefined, markerScale: undefined, strokeAlign: undefined, paintOrder: undefined, widthProfile: undefined, halftone: undefined, fitBox: undefined };
+  const { fillRule: _keep, ...rest } = plain;
+  const targets = styleTargets(ed);
+  if (!targets.length) { setStyle(ed, plain, false); return; }
+  // A selected group's own fade, blend and blur go too.
+  const groups = topLevelSelection(ed.store).filter((id) => !targets.includes(id));
+  for (const id of groups) ed.store.update(id, { style: { opacity: 1, blendMode: 'normal', blur: 0, blurY: undefined, halftone: undefined } }, true);
+  setStyle(ed, { ...rest, ...none }, 'Default fill and stroke');
 }
 
 /**

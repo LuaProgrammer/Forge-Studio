@@ -9,7 +9,7 @@ import { cutPath, division, flatten, fracture, pathfinder, splitPath, strokeToPa
 import { applyWorld, numericMatrix } from '../../core/tools/edit-tools';
 import { h, svgIcon } from '../dom';
 import { ICONS, type IconName } from '../icons';
-import { activeStyle, Panel, setStyle } from '../widgets';
+import { activeStyle, Panel, setStyle, styleTargets } from '../widgets';
 
 import { MARKERS, markerD, type MarkerKind } from '../../core/geometry/markers';
 
@@ -18,6 +18,7 @@ export class StrokePanel extends Panel {
   constructor(ed: Editor) { super(ed, 'stroke'); this.rebuild(); }
   build() {
     const ed = this.ed, st = () => activeStyle(ed);
+    if (!styleTargets(ed).length) { this.el.append(this.hint('Select objects to set their stroke. New objects get a plain 1 px stroke in the stroke color.')); return; }
     const set = (p: Parameters<typeof setStyle>[1], f: boolean, l = 'Stroke') => setStyle(ed, p, f ? l : false);
     const seg = <T extends string>(opts: [T, IconName | string, string][], get: () => T, put: (v: T) => void) => h('div', { class: 'seg' }, ...opts.map(([v, ic, title]) => {
       const b = h('button', { class: `icon-btn${get() === v ? ' active' : ''}`, title }, ic in ICONS ? svgIcon(ICONS[ic as IconName]) : ic);
@@ -98,13 +99,14 @@ export class TransparencyPanel extends Panel {
   }
   build() {
     const ed = this.ed, st = () => activeStyle(ed);
+    if (!styleTargets(ed).length) { this.el.append(this.hint('Select objects to set their blending, opacity and blur.')); return; }
     const blends: BlendMode[] = ['normal', 'multiply', 'screen', 'overlay', 'darken', 'lighten', 'color-dodge', 'color-burn', 'hard-light', 'soft-light', 'difference', 'exclusion', 'hue', 'saturation', 'color', 'luminosity'];
     const title = (b: string) => b.split('-').map((w) => w[0].toUpperCase() + w.slice(1)).join(' ');
     this.el.append(
       this.select('Blend', blends.map((b) => [b, title(b)] as [BlendMode, string]), () => st().blendMode, (v) => setStyle(ed, { blendMode: v }, 'Blend mode')),
-      this.slider('Opacity', () => Math.round(st().opacity * 100), (v, f) => setStyle(ed, { opacity: v / 100 }, f ? 'Opacity' : false), 0, 100, 1, '%'),
+      this.slider('Opacity', () => Math.round(st().opacity * 100), (v, f) => setStyle(ed, { opacity: v / 100 }, f ? 'Opacity' : false), 0, 100, 1, '%', { integer: true }),
       ...this.blurRows(),
-      this.hint('Group opacity, blur and blend modes composite the group as one, like Illustrator and Inkscape.'),
+      this.hint('Group opacity, blur and blend modes composite the group as one.'),
     );
   }
 }
@@ -144,7 +146,7 @@ export class PathfinderPanel extends Panel {
   build() {
     const s = this.ed.store;
     const one = s.selection.length === 1 && s.get(s.selection[0])?.type === 'boolean';
-    const mode = (op: BooleanOp, ic: IconName, t: string) => this.iconBtn(ic, `${t} — the result is one path, like Inkscape`, () => createBoolean(s, op), one && (s.get(s.selection[0]) as VNode & { op?: string }).op === op);
+    const mode = (op: BooleanOp, ic: IconName, t: string) => this.iconBtn(ic, `${t} — the result is one path`, () => createBoolean(s, op), one && (s.get(s.selection[0]) as VNode & { op?: string }).op === op);
     const pf = (op: PathfinderOp, label: string, t: string) => h('button', { class: 'pf-btn', title: t, onclick: () => pathfinder(s, op) }, pfIcon(op), h('span', {}, label));
     this.el.append(
       h('div', { class: 'plabel' }, 'Shape modes'),

@@ -11,20 +11,28 @@ export class Compass {
   static readonly STEP = 40;
   static readonly SIZE = 34;
 
-  /** Show the compass centered on `rect` (the work area). */
+  /** How close to its middle the pointer has to come for it to show (px). */
+  static readonly NEAR = 120;
+  private mid = { x: 0, y: 0 };
+
+  /** Set the compass up in the middle of `rect` (the work area); it shows once the pointer comes close (`near`). */
   show(rect: { left: number; top: number; width: number; height: number }, dirs: CompassDir[]) {
     this.hide();
-    const el = h('div', { class: 'dcompass' }, ...dirs.map((d) => h('div', { class: 'dc-b', 'data-dir': d, title: TITLES[d] }, h('i', { class: `dc-pane ${d}` }))));
+    this.mid = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+    const el = h('div', { class: 'dcompass away' }, ...dirs.map((d) => h('div', { class: 'dc-b', 'data-dir': d, title: TITLES[d] }, h('i', { class: `dc-pane ${d}` }))));
     el.style.left = `${rect.left + rect.width / 2}px`;
     el.style.top = `${rect.top + rect.height / 2}px`;
     document.body.append(el);
     this.el = el;
   }
   hide() { this.el?.remove(); this.el = null; }
+  /** Show it only while the pointer is close to it. */
+  near(x: number, y: number) { this.el?.classList.toggle('away', Math.hypot(x - this.mid.x, y - this.mid.y) > Compass.NEAR); }
 
   /** Which option the pointer is over (and highlight it). */
   hover(x: number, y: number): CompassDir | null {
     let hit: CompassDir | null = null;
+    if (this.el?.classList.contains('away')) return null;
     for (const b of this.el?.querySelectorAll<HTMLElement>('.dc-b') ?? []) {
       const r = b.getBoundingClientRect(), on = x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
       b.classList.toggle('on', on);

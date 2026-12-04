@@ -174,15 +174,15 @@ export function iconBoxesDialog(ed: Editor, then?: (ids: string[]) => void) {
     info.textContent = `${out.length} icon${out.length === 1 ? '' : 's'} · ${one ? `${sizes[0] ?? '–'} px` : 'sizes fit each object'}${out.length > 1 && st.grid ? ` · ${Math.min(out.length, Math.max(1, st.cols))} across` : ''}`;
   };
   const changed = () => { if (live) apply(); };
-  const num = (label: string, get: () => number, set: (v: number) => void, o: { min?: number; max?: number; suffix?: string; step?: number; title?: string } = {}) =>
-    new NumberBox({ label, title: o.title ?? label, get, set: (v, f) => { set(Math.max(o.min ?? -Infinity, Math.min(o.max ?? Infinity, v))); if (f || live) changed(); }, min: o.min, max: o.max, suffix: o.suffix, step: o.step ?? 1, prop: null }).el;
+  const num = (label: string, get: () => number, set: (v: number) => void, o: { min?: number; max?: number; suffix?: string; step?: number; title?: string; integer?: boolean } = {}) =>
+    new NumberBox({ integer: o.integer, label, title: o.title ?? label, get, set: (v, f) => { set(Math.max(o.min ?? -Infinity, Math.min(o.max ?? Infinity, v))); if (f || live) changed(); }, min: o.min, max: o.max, suffix: o.suffix, step: o.step ?? 1, prop: null }).el;
   const info = h('div', { class: 'hint' });
   const boxColor = new ColorInput({ host: colorHost('Box color', () => ({ color: st.box, alpha: st.boxAlpha }), (c, a) => { st.box = c; st.boxAlpha = a; changed(); }, { ed }) });
   const check = (label: string, get: () => boolean, set: (v: boolean) => void) => { const i = h('input', { type: 'checkbox' }); i.checked = get(); i.onchange = () => set(i.checked); return h('label', { class: 'check' }, i, h('span', {}, label)); };
   // Fixed size rows: only used when boxes don't fit their objects.
   const sizeRow = h('div', { class: 'row' }, num('W', () => st.w, (v) => { st.w = v; }, { min: 1, suffix: 'px', title: 'Box width' }), num('H', () => st.h, (v) => { st.h = v; }, { min: 1, suffix: 'px', title: 'Box height' }));
   const scaleRow = check('Scale the artwork to fit the box', () => st.scale, (v) => { st.scale = v; changed(); });
-  const gridRow = h('div', { class: 'row' }, num('Across', () => st.cols, (v) => { st.cols = Math.round(v); }, { min: 1, max: 64, title: 'Icons per row' }), num('Gap', () => st.gap, (v) => { st.gap = v; }, { min: 0, suffix: 'px', title: 'Space between icons' }));
+  const gridRow = h('div', { class: 'row' }, num('Across', () => st.cols, (v) => { st.cols = Math.round(v); }, { min: 1, max: 64, integer: true, title: 'Icons per row' }), num('Gap', () => st.gap, (v) => { st.gap = v; }, { min: 0, suffix: 'px', title: 'Space between icons' }));
   const sync = () => { sizeRow.hidden = st.fit; scaleRow.hidden = st.fit; gridRow.hidden = !st.grid; };
   const body = h('div', { class: 'ib form' },
     h('div', { class: 'plabel' }, 'Box'),

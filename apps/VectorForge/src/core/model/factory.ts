@@ -37,6 +37,15 @@ export function defaultStyle(over: Partial<Style> = {}): Style {
   };
 }
 
+/**
+ * A style with only the two colors of `st` (solid, gradient, pattern or none): everything else (width, effects, blur,
+ * opacity, extra paints, markers, dashes…) is the default. What new objects start with, and what "Default fill and
+ * stroke" leaves.
+ */
+export function colorsOnly(st: Pick<Style, 'fill' | 'stroke'>): Style {
+  return defaultStyle({ fill: st.fill, stroke: st.stroke, strokeWidth: 1 });
+}
+
 export const containerStyle = () => defaultStyle({ fill: none() });
 
 export const defaultRadial = (over: Partial<RadialParams> = {}): RadialParams => ({

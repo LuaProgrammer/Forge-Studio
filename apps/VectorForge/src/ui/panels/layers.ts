@@ -660,7 +660,7 @@ export class LayersPanel {
   private blendMenu(id: string, anchor: HTMLElement) {
     const s = this.s, cur = () => s.get(id)!;
     const bindings: FieldBinding[] = [];
-    const op = sliderField('Opacity', () => Math.round(cur().style.opacity * 100), (v, f) => { s.update(id, { style: { opacity: Math.max(0, Math.min(100, v)) / 100 } }); if (f) s.commit('Opacity'); }, 0, 100, 1, '%');
+    const op = sliderField('Opacity', () => Math.round(cur().style.opacity * 100), (v, f) => { s.update(id, { style: { opacity: Math.max(0, Math.min(100, v)) / 100 } }); if (f) s.commit('Opacity'); }, 0, 100, 1, '%', true);
     const bl = selectField('Blending', BLENDS.map((m) => [m, niceBlend(m)] as [BlendMode, string]), () => cur().style.blendMode, (v) => { s.update(id, { style: { blendMode: v } }); s.commit('Blend mode'); });
     bindings.push(...op.bindings, ...bl.bindings);
     const pop = this.popover(anchor, 'ly-blend', h('div', { class: 'snap-head' }, cur().name || TYPE_NAMES[cur().type]), bl.el, op.el);

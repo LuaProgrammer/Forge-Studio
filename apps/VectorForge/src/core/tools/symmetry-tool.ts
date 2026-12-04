@@ -2,6 +2,7 @@
 // (Shift: 15° steps); the mode (mirror left–right, top–bottom, both, radial), the radial count and the kaleidoscope
 // are in the control bar. Then draw with any drawing tool: the copies appear across the line(s). The lines stay on
 // the canvas while symmetry is on, with every tool.
+import { held } from '../bindings';
 import type { Editor, PointerInfo, Tool } from '../editor';
 import { symmetryCenter } from '../symmetry';
 
@@ -14,7 +15,7 @@ export class SymmetryTool implements Tool {
   activate() { if (this.ed.symmetry.mode === 'off') { this.ed.symmetry.mode = 'vertical'; this.ed.hooks.toolOptionsChanged?.(); this.ed.requestRender(); } }
   down(e: PointerInfo) {
     if (e.button !== 0) return;
-    const p = this.ed.snapper.snapPoint(e.world, this.ed.viewport.zoom, e.alt).p;
+    const p = this.ed.snapper.snapPoint(e.world, this.ed.viewport.zoom, !!e.free).p;
     this.ed.symmetry.center = p;
     this.press = p;
     this.ed.requestRender();
@@ -26,7 +27,7 @@ export class SymmetryTool implements Tool {
     if (Math.hypot(dx, dy) * this.ed.viewport.zoom < 6) return;
     // The line runs along the drag; 0° is vertical.
     let a = (Math.atan2(dx, -dy) * 180) / Math.PI;
-    if (e.shift) a = Math.round(a / 15) * 15;
+    if (held('line.angle', e)) a = Math.round(a / 15) * 15;
     this.ed.symmetry.angle = Math.round(a * 10) / 10;
     this.ed.status(`Symmetry line ${this.ed.symmetry.angle}°`);
     this.ed.requestRender();

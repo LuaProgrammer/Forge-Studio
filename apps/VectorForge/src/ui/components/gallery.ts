@@ -120,7 +120,7 @@ export function openGallery(anchor: HTMLElement, o: GalleryOptions) {
   };
   const views = h('div', { class: 'gal-views' });
   views.append(viewBtn(false), viewBtn(true));
-  const size = new Slider({ label: 'Size', get: () => st.size, set: (v, f) => { st.size = Math.round(Math.max(MIN, Math.min(MAX, v))); grid.style.setProperty('--gal', `${st.size}px`); if (f) keep(); }, min: MIN, max: MAX, step: 1, suffix: 'px', compact: true, def: DEF, hardMax: MAX, title: 'Picture size', cls: 'gal-size' });
+  const size = new Slider({ integer: true, label: 'Size', get: () => st.size, set: (v, f) => { st.size = Math.round(Math.max(MIN, Math.min(MAX, v))); grid.style.setProperty('--gal', `${st.size}px`); if (f) keep(); }, min: MIN, max: MAX, step: 1, suffix: 'px', compact: true, def: DEF, hardMax: MAX, title: 'Picture size', cls: 'gal-size' });
 
   const el = h('div', { class: 'gal-pop', role: 'dialog', 'aria-label': o.title },
     h('div', { class: 'gal-head' }, h('b', {}, o.title), search, ...(o.actions ?? []).map((a) => {

@@ -75,7 +75,7 @@ export class SolidPicker {
       onChange: (v) => { const [sh, f] = v.split(':'); setPicker(sh as PickerShape, f as ColorFormat); },
     });
     this.fields = h('div', { class: 'cs-fields' });
-    this.alphaBox = new NumberBox({ get: () => Math.round(this.o.get().alpha * 100), set: (v, f) => this.put(v / 100, f), min: 0, max: 100, suffix: '%', title: 'Opacity', cls: 'cs-a', prop: 'opacity', decimals: 0, reset: 100 });
+    this.alphaBox = new NumberBox({ integer: true, get: () => Math.round(this.o.get().alpha * 100), set: (v, f) => this.put(v / 100, f), min: 0, max: 100, suffix: '%', title: 'Opacity', cls: 'cs-a', prop: 'opacity', decimals: 0, reset: 100 });
     this.canvas = h('canvas', {});
     this.shapeEl = h('div', { class: 'cs-shape' }, this.canvas);
     this.lvKnob = h('i', { class: 'cs-knob' });
@@ -286,7 +286,7 @@ export class SolidPicker {
       return;
     }
     const { names, max } = this.channels(f);
-    names.forEach((t, i) => this.boxes.push(new NumberBox({ get: () => Math.round(this.chanGet(f, i)), set: (v, fin) => this.chanSet(f, i, v, fin), min: 0, max: max[i], title: t, suffix: max[i] === 360 ? '°' : '', decimals: 0, cls: 'cs-ch', prop: null })));
+    names.forEach((t, i) => this.boxes.push(new NumberBox({ integer: true, get: () => Math.round(this.chanGet(f, i)), set: (v, fin) => this.chanSet(f, i, v, fin), min: 0, max: max[i], title: t, suffix: max[i] === 360 ? '°' : '', decimals: 0, cls: 'cs-ch', prop: null })));
     this.fields.replaceChildren(...this.boxes.map((b) => (b as NumberBox).el));
     this.fields.dataset.n = String(this.boxes.length);
   }

@@ -9,7 +9,7 @@ import { worldBounds, selectionBounds, leafWorldBounds, paintOverflow, localBoun
 import { DEFAULT_FIT_BOX, hasGradient, refitStyle, type FitBoxes } from './paint/refit';
 import { visualSelectionBounds, visualWorldBounds } from './geometry/visualbounds';
 import type { Style, VNode } from './model/types';
-import { defaultStyle, none, solid } from './model/factory';
+import { none, solid, colorsOnly } from './model/factory';
 
 export type ToolId =
   | 'select' | 'direct' | 'lasso'
@@ -96,12 +96,14 @@ export interface PointerInfo {
   clicks: number;
   native: PointerEvent | MouseEvent;
   /**
-   * The constrain key (Preferences › Keyboard; Ctrl by default, Inkscape's): 15° angle steps, proportional resize,
-   * moving along one axis, square shapes.
+   * The constrain key (Preferences › Keyboard; Ctrl by default): 15° angle steps, proportional resize, moving along one
+   * axis, square shapes.
    */
   constrain?: boolean;
-  /** The other key of the two (Shift by default): scale or draw from the center, and the like. */
+  /** The from-the-center key (Shift by default): scale or draw from the center, and the like. */
   alt2?: boolean;
+  /** The snapping-off key (Alt by default) is held. */
+  free?: boolean;
   /** Skew both sides (around the middle) rather than only the dragged side (Preferences › Keyboard › Skew). */
   skewBoth?: boolean;
 }
@@ -161,8 +163,13 @@ export class Editor {
   cues = { handleSize: 1, centerSize: 1, cue: 'box' as 'box' | 'outline' | 'both' };
   /** The last transform applied to a selection, in world space (Inkscape's Duplicate and Transform repeats it). */
   lastTransform: Mat | null = null;
-  /** Style for newly drawn objects (the Fill/Stroke widget when nothing is selected). */
-  currentStyle: Style = defaultStyle({ fill: solid('#ffffff'), stroke: solid('#000000'), strokeWidth: 1 });
+  private forNew: Style = colorsOnly({ fill: solid('#ffffff'), stroke: solid('#000000') });
+  /**
+   * Style for newly drawn objects (the Fill/Stroke widget when nothing is selected). Only its fill and stroke paints
+   * are remembered: whatever else is set on it is dropped, so a new object never picks up a blur, an effect, a width…
+   */
+  get currentStyle(): Style { return this.forNew; }
+  set currentStyle(st: Style) { this.forNew = colorsOnly(st); }
   /** The boxes the gradients of `currentStyle` are laid in (a gradient picked with nothing selected: the usual 100 × 100). */
   currentBoxes: FitBoxes = { fill: DEFAULT_FIT_BOX, stroke: DEFAULT_FIT_BOX };
   /** Which of Fill/Stroke the swatches and color panels edit (Illustrator's front swatch). */

@@ -362,7 +362,7 @@ export class App {
       A('file.exportPNG', 'Quick Export PNG (1×, 2×, 4×)', 'File', () => this.exportPNG([1, 2, 4], true, sel() ? cmd.topLevelSelection(s) : undefined)),
       A('file.exportSVG', 'Export SVG', 'File', () => this.exportSVG(sel() ? cmd.topLevelSelection(s) : undefined)),
       A('file.exportPDF', 'Export PDF…', 'File', () => void this.exportPDF(sel() ? cmd.topLevelSelection(s) : undefined)),
-      A('file.exportInkscape', 'Save as Inkscape SVG (lossless)', 'File', () => this.exportSVG(undefined, true)),
+      A('file.exportInkscape', 'Save as Editable SVG (lossless)', 'File', () => this.exportSVG(undefined, true)),
       A('file.download', 'Save a Copy…', 'File', () => void this.saveAs(true)),
       A('file.saveTemplate', 'Save as Default Template', 'File', () => {
         const { filePath: _f, snapshots: _s, ...d } = s.doc;
@@ -511,6 +511,7 @@ export class App {
       A('ext.cmyk', 'CMYK Checker…', 'Extensions', () => this.openPanel('cmyk')),
       A('ext.manage', 'Manage Extensions…', 'Extensions', () => extensionsManager(ed)),
       A('ext.nineSlice', '9-Slice…', 'Extensions', () => nineSlicePreview(ed, cmd.topLevelSelection(s)[0]), () => cmd.topLevelSelection(s).length === 1),
+      ...([['Left', 1, 0], ['Right', -1, 0], ['Up', 0, 1], ['Down', 0, -1]] as const).map(([d, x, y]) => A(`view.pan${d}`, `Scroll View ${d}`, 'View', () => { ed.viewport.panX += x * 40; ed.viewport.panY += y * 40; ed.requestRender(); })),
       A('view.zoomIn', 'Zoom In', 'View', () => this.canvas.zoomBy(1.25)),
       A('view.zoomOut', 'Zoom Out', 'View', () => this.canvas.zoomBy(0.8)),
       A('view.zoom100', 'Zoom 1:1', 'View', () => this.zoomTo(1)),
@@ -794,7 +795,7 @@ export class App {
       value: () => cur().mode,
       items: () => [{ label: 'Canvas background', group: true },
         { value: 'theme', label: 'Theme gray', swatch: 'var(--pasteboard)' },
-        { value: 'checker', label: 'Checkerboard (Inkscape)', swatch: 'repeating-conic-gradient(#3d3d3d 0 25%, #4a4a4a 0 50%) 0 0 / 6px 6px' },
+        { value: 'checker', label: 'Checkerboard', swatch: 'repeating-conic-gradient(#3d3d3d 0 25%, #4a4a4a 0 50%) 0 0 / 6px 6px' },
         { value: 'color', label: 'Color…', swatch: cur().color }],
       pick: (v) => {
         if (v !== 'color') { set(v as Desk['mode']); return; }
@@ -1000,7 +1001,7 @@ export class App {
     this.engineBadge.textContent = eng.name === 'wasm' ? 'WASM' : 'JS';
     this.engineBadge.classList.toggle('wasm', eng.name === 'wasm');
     this.engineBadge.title = eng.name === 'wasm' ? 'Rust/WASM geometry engine active' : 'JS geometry engine (run `npm run wasm` to build the Rust engine)';
-    this.store.emit('status', `Ready — ${PREFS.keyScheme === 'illustrator' ? 'Illustrator' : 'Inkscape'} keys · ? for the command palette`);
+    this.store.emit('status', 'Ready — ? for the command palette');
     if (PREFS.startScreen !== false) this.startScreen();
     this.editor.requestRender();
     void listRecents;
@@ -1139,14 +1140,7 @@ export class App {
       // Clipboard keys go through the browser's copy/cut/paste events.
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && ['c', 'x', 'v'].includes(e.key.toLowerCase())) return;
       if (e.key === 'Escape') { e.preventDefault(); if (s.scope) { const prev = s.scope; s.scope = null; s.setSelection([prev]); } else s.setSelection([]); return; }
-      if (this.keys.handle(e)) { e.preventDefault(); return; }
-      if ((e.ctrlKey || e.metaKey) && e.key.startsWith('Arrow')) {
-        e.preventDefault();
-        const d = 40;
-        if (e.key === 'ArrowLeft') ed.viewport.panX += d; if (e.key === 'ArrowRight') ed.viewport.panX -= d;
-        if (e.key === 'ArrowUp') ed.viewport.panY += d; if (e.key === 'ArrowDown') ed.viewport.panY -= d;
-        ed.requestRender();
-      }
+      if (this.keys.handle(e)) e.preventDefault();
     });
   }
 
@@ -1447,7 +1441,7 @@ export class App {
   private async exportSVG(ids?: string[], embed = false) {
     const { exportSVG } = await import('../io/svg-export');
     const name = ids?.length === 1 ? this.store.get(ids[0])!.name : this.store.doc.name;
-    const path = await saveDialog(embed ? 'Save as Inkscape SVG' : 'Export SVG', `${safeName(name)}.svg`, exportSVG(this.store, { ids, embedProject: embed }), [{ name: 'SVG', ext: ['svg'], mime: 'image/svg+xml' }], (await this.exportFolder())?.path);
+    const path = await saveDialog(embed ? 'Save as Editable SVG' : 'Export SVG', `${safeName(name)}.svg`, exportSVG(this.store, { ids, embedProject: embed }), [{ name: 'SVG', ext: ['svg'], mime: 'image/svg+xml' }], (await this.exportFolder())?.path);
     if (path) { rememberRecent(path); notifySaved(`Exported ${baseName(path)}`, native() ? path : null); }
   }
   /** File › Export PDF: one page per artboard (the selection alone when objects are selected). */

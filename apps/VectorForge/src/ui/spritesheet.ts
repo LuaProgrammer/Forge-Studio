@@ -122,13 +122,13 @@ return Sheet
   // Live while dragging (the sheet is rebuilt at most every 120 ms), and once more when let go.
   let liveT = 0;
   const liveBuild = () => { if (liveT) return; liveT = window.setTimeout(() => { liveT = 0; build(); }, 120); };
-  const num = (label: string, get: () => number, set: (v: number) => void, min: number, max: number, suffix: string) =>
-    new NumberBox({ label, get, set: (v, f) => { set(v); if (f) { clearTimeout(liveT); liveT = 0; build(); } else liveBuild(); }, min, max, suffix, prop: null, cls: 'ss-num' }).el;
+  const num = (label: string, get: () => number, set: (v: number) => void, min: number, max: number, suffix: string, integer = false) =>
+    new NumberBox({ integer, label, get, set: (v, f) => { set(v); if (f) { clearTimeout(liveT); liveT = 0; build(); } else liveBuild(); }, min, max, suffix, prop: null, cls: 'ss-num' }).el;
   const fields = [
     selectField('Sprites', [['selection', 'Selected objects'], ['artboards', 'Artboards']], () => st.source, (v) => { st.source = v; build(); }).el,
     num('Scale', () => st.scale, (v) => { st.scale = Math.max(0.1, Math.min(16, v)); }, 0.1, 16, '×'),
-    num('Padding', () => st.pad, (v) => { st.pad = Math.max(0, Math.min(64, Math.round(v))); }, 0, 64, ' px'),
-    num('Max width', () => st.maxW, (v) => { st.maxW = Math.max(16, Math.min(8192, Math.round(v))); }, 16, 8192, ' px'),
+    num('Padding', () => st.pad, (v) => { st.pad = Math.max(0, Math.min(64, Math.round(v))); }, 0, 64, ' px', true),
+    num('Max width', () => st.maxW, (v) => { st.maxW = Math.max(16, Math.min(8192, Math.round(v))); }, 16, 8192, ' px', true),
   ];
   const check = (label: string, get: () => boolean, set: (v: boolean) => void) => { const i = h('input', { type: 'checkbox' }); i.checked = get(); i.onchange = () => { set(i.checked); build(); }; return h('label', { class: 'check' }, i, h('span', {}, label)); };
   const body = h('div', { class: 'ss' },

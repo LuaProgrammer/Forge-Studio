@@ -87,8 +87,8 @@ export function radialDialog(ed: Editor, editId?: string) {
     { type: 'segmented', key: `r${k}side`, label: 'Side', enabled: on(`r${k}on`), options: [{ value: 'outer', label: 'Outside' }, { value: 'inner', label: 'Inside' }] },
     { type: 'size', key: `r${k}size`, label: 'Thickness · distance', labels: ['Thick', 'Dist'], min: 0, suffix: 'px', enabled: on(`r${k}on`) },
     { type: 'row', fields: [
-      { type: 'number', key: `r${k}count`, label: 'Count', min: 1, max: 64, enabled: on(`r${k}on`), visible: (v) => v[`r${k}kind`] !== 'aligned' },
-      { type: 'number', key: `r${k}slice`, label: 'Under slice', min: 1, max: 64, enabled: on(`r${k}on`), visible: (v) => v[`r${k}kind`] === 'flyout' },
+      { type: 'number', key: `r${k}count`, integer: true, label: 'Count', min: 1, max: 64, enabled: on(`r${k}on`), visible: (v) => v[`r${k}kind`] !== 'aligned' },
+      { type: 'number', key: `r${k}slice`, integer: true, label: 'Under slice', min: 1, max: 64, enabled: on(`r${k}on`), visible: (v) => v[`r${k}kind`] === 'flyout' },
     ] },
     { type: 'toggle', key: `r${k}contents`, label: 'Icons and labels in its slices', enabled: on(`r${k}on`) },
     { type: 'row', visible: on(`r${k}contents`), fields: [
@@ -96,7 +96,7 @@ export function radialDialog(ed: Editor, editId?: string) {
       { type: 'check', key: `r${k}labels`, label: 'Labels', enabled: on(`r${k}on`) },
     ] },
     { type: 'row', visible: (v) => !!v[`r${k}contents`] && !!v[`r${k}icons`], fields: [
-      { type: 'number', key: `r${k}iconSlice`, label: 'Slice', min: 1, max: 64, onChange: (x, v, ui) => ui.set(`r${k}iconPick`, (v[`r${k}iconList`] as string[])[Math.max(0, Math.round(Number(x)) - 1)] ?? 'star') },
+      { type: 'number', key: `r${k}iconSlice`, integer: true, label: 'Slice', min: 1, max: 64, onChange: (x, v, ui) => ui.set(`r${k}iconPick`, (v[`r${k}iconList`] as string[])[Math.max(0, Math.round(Number(x)) - 1)] ?? 'star') },
       { type: 'icon', key: `r${k}iconPick`, label: 'Icon', onChange: (x, v) => { const l = [...(v[`r${k}iconList`] as string[])]; l[Math.max(0, Math.round(Number(v[`r${k}iconSlice`])) - 1)] = String(x); v[`r${k}iconList`] = l; } },
     ] },
     { type: 'textarea', key: `r${k}labelText`, label: 'Labels (a line each)', rows: 3, visible: (v) => !!v[`r${k}contents`] && !!v[`r${k}labels`] },
@@ -109,7 +109,7 @@ export function radialDialog(ed: Editor, editId?: string) {
   const fields: ExtField[] = [
     { type: 'tabs', tabs: [
       { label: 'Ring', icon: 'radial', fields: [
-        { type: 'slider', key: 'count', label: 'Slices', min: 2, max: 24, title: 'Every slice has the same width' },
+        { type: 'slider', key: 'count', integer: true, label: 'Slices', min: 2, max: 24, title: 'Every slice has the same width' },
         { type: 'row', fields: [
           { type: 'angle', key: 'startAngle', label: 'Start', title: '0° is 12 o’clock; slices go clockwise' },
           { type: 'number', key: 'sweep', label: 'Sweep', min: 10, max: 360, suffix: '°', title: '360° for a full ring' },
@@ -124,7 +124,7 @@ export function radialDialog(ed: Editor, editId?: string) {
         ] },
         { type: 'group', label: 'Highlighted slice (hover / selected mockup)', icon: 'target', collapsed: true, fields: [
           { type: 'row', fields: [
-            { type: 'number', key: 'highlight', label: 'Slice', min: 0, max: 64, title: '0: none' },
+            { type: 'number', key: 'highlight', integer: true, label: 'Slice', min: 0, max: 64, title: '0: none' },
             { type: 'number', key: 'highlightLift', label: 'Moves out', min: 0, max: 80, suffix: 'px' },
           ] },
           { type: 'paint', key: 'highlightFill', label: 'Fill', enabled: (v) => Number(v.highlight) > 0 },
@@ -141,14 +141,14 @@ export function radialDialog(ed: Editor, editId?: string) {
           { value: 'upright', label: 'Upright', title: 'Contents stay level (default)' },
           { value: 'follow', label: 'Follow slice', title: 'Contents turn with their slice (up = outward)' },
           { value: 'readable', label: 'Readable', title: 'Turn with the slice, but never upside down' }] },
-        { type: 'slider', key: 'place', label: 'Position (inner → outer)', min: 0, max: 100, suffix: '%' },
+        { type: 'slider', key: 'place', integer: true, label: 'Position (inner → outer)', min: 0, max: 100, suffix: '%' },
         { type: 'group', label: 'Icons', icon: 'star', visible: on('icons'), fields: [
           { type: 'row', fields: [
             { type: 'number', key: 'iconSize', label: 'Size', min: 4, max: 200, suffix: 'px' },
             { type: 'color', key: 'iconColor', label: 'Color' },
           ] },
           { type: 'row', fields: [
-            { type: 'number', key: 'iconSlice', label: 'Slice', min: 1, max: 64, onChange: (x, v, ui) => ui.set('iconPick', (v.iconList as string[])[Math.max(0, Math.round(Number(x)) - 1)] ?? 'star') },
+            { type: 'number', key: 'iconSlice', integer: true, label: 'Slice', min: 1, max: 64, onChange: (x, v, ui) => ui.set('iconPick', (v.iconList as string[])[Math.max(0, Math.round(Number(x)) - 1)] ?? 'star') },
             { type: 'icon', key: 'iconPick', label: 'Icon', onChange: (x, v) => { const l = [...(v.iconList as string[])]; l[Math.max(0, Math.round(Number(v.iconSlice)) - 1)] = String(x); v.iconList = l; } },
           ] },
         ] },

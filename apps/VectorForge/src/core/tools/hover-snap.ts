@@ -7,7 +7,7 @@ import type { Editor, PointerInfo } from '../editor';
 /** Show (and return) where a press at the pointer would snap. Alt: no snapping. */
 export function hoverSnap(ed: Editor, e: PointerInfo): Vec {
   ed.snapper.fresh(ed.viewport.visibleWorld());
-  const r = ed.snapper.snapPoint(e.world, ed.viewport.zoom, e.alt, 'point');
+  const r = ed.snapper.snapPoint(e.world, ed.viewport.zoom, !!e.free, 'point');
   ed.overlay.lines = r.lines;
   ed.requestRender();
   return r.p;

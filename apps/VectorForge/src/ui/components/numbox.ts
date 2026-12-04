@@ -35,6 +35,8 @@ export interface NumberBoxOptions {
   /** Shown after the number, inside the box (`°`, `%`, `px`). */
   suffix?: string;
   decimals?: number;
+  /** Whole numbers only (counts, seeds, sizes in pixels…): a typed or dragged fraction rounds to the nearest. On by itself when `decimals` is 0. */
+  integer?: boolean;
   /** The object property this box shows (for Ctrl+V of copied objects); guessed from the label when left out. */
   prop?: PropKey | null;
   /** Document px per shown unit, for lengths (references resolve in px). */
@@ -87,6 +89,8 @@ export class NumberBox {
     const caps = prop ? PROP_CAPS[prop] : undefined;
     if (o.suffix?.trim() === '%' && prop === 'opacity') o = { ...o, min: o.min ?? 0, max: o.max ?? 100 };
     else if (caps) o = { ...o, min: o.min ?? caps[0], max: o.max ?? caps[1] };
+    const integer = o.integer ?? o.decimals === 0;
+    if (integer) o = { ...o, integer, decimals: 0 };
     this.o = o;
     this.resolve = refResolver(o.unitScale);
     this.input = h('input', { type: 'text', class: 'nb-in', spellcheck: 'false', inputmode: 'decimal', autocomplete: 'off', 'aria-label': o.title ?? o.label ?? 'Number' });
@@ -109,7 +113,7 @@ export class NumberBox {
     (this.el as HTMLElement & { __nb?: NumberBox }).__nb = this;
 
     enhanceNumberInput(this.input, {
-      step: () => o.step ?? 1, min: () => o.min, max: () => o.max, prop: () => prop, resolve: this.resolve,
+      step: () => o.step ?? 1, min: () => o.min, max: () => o.max, prop: () => prop, resolve: this.resolve, integer: () => integer,
       scrub: (v, final) => { this.apply(v, final); },
       current: () => o.get(),
       dragRate: o.dragRate ?? dragRateFor(o.step ?? 1, o.min, o.max), quantize: o.quantize, wheelAlways: o.wheelAlways,
@@ -145,7 +149,8 @@ export class NumberBox {
         if (e.button !== 0 || o.disabled?.()) return;
         let v = o.get();
         const rate = o.dragRate ?? dragRateFor(o.step ?? 1, o.min, o.max);
-        glideDrag(lab!, e, (dx) => { v = this.clamp(v + dx * rate); this.apply(this.snapStep(v), false); }, () => this.apply(this.snapStep(v), true));
+        // (The running value stays unrounded, so a whole-number box still moves with a slow drag.)
+        glideDrag(lab!, e, (dx) => { v = this.limit(v + dx * rate); this.apply(this.snapStep(v), false); }, () => this.apply(this.snapStep(v), true));
       });
       lab.addEventListener('dblclick', () => this.focus());
     }
@@ -161,7 +166,9 @@ export class NumberBox {
   /** The default as the box writes it (for the reset button's tooltip and menu). */
   defaultText() { const d = this.defaultValue(); return d === null ? '' : `${fmtNum(d, this.o.decimals)}${this.o.suffix ?? ''}`; }
 
-  private clamp(v: number) { return Math.min(this.o.max ?? Infinity, Math.max(this.o.min ?? -Infinity, v)); }
+  private limit(v: number) { return Math.min(this.o.max ?? Infinity, Math.max(this.o.min ?? -Infinity, v)); }
+  /** Within the ends, and a whole number when the box takes only those. */
+  private clamp(v: number) { return this.limit(this.o.integer ? Math.round(v) : v); }
   /** A dragged value lands on the box's own precision (no 37.250000001). */
   private snapStep(v: number) { const d = this.o.decimals ?? 2, k = 10 ** d; return this.clamp(Math.round(v * k) / k); }
   private strip(t: string) { const sfx = this.o.suffix; return (sfx && t.trim().endsWith(sfx) ? t.trim().slice(0, -sfx.length) : t).trim(); }
@@ -232,6 +239,7 @@ interface EnhanceCfg {
   dragRate?: number;
   quantize?: (v: number, alt: boolean) => number;
   wheelAlways?: boolean;
+  integer?: () => boolean;
 }
 
 /**
@@ -248,11 +256,17 @@ export function enhanceNumberInput(input: HTMLInputElement, cfg?: Partial<Enhanc
     step: () => num('step') ?? 1, min: () => num('min'), max: () => num('max'),
     prop: () => (input.dataset.prop as PropKey) || guessProp(input.closest('.field, .nb')?.querySelector('label')?.textContent ?? '', input.title || input.closest('[title]')?.getAttribute('title') || ''),
     resolve: refResolver(),
+    // A bare <input data-integer> takes whole numbers only.
+    integer: () => input.dataset.integer !== undefined,
     ...cfg,
   };
+  const whole = (v: number) => (c.integer?.() ? Math.round(v) : v);
+  /** One wheel notch or arrow press (never less than 1 for whole numbers). */
+  const notch = (k: number) => (c.integer?.() ? Math.max(1, Math.round(c.step() * k)) : c.step() * k);
   const clamp = (v: number) => { const lo = c.min(), hi = c.max(); if (lo !== undefined) v = Math.max(lo, v); if (hi !== undefined) v = Math.min(hi, v); return v; };
   const cur = () => c.current?.() ?? evalMath(input.value, c.resolve) ?? 0;
   const put = (v: number, final: boolean) => {
+    v = whole(v);
     if (c.scrub) { c.scrub(v, final); return; }
     input.value = fmtNum(v, 4);
     input.dispatchEvent(new Event('input', { bubbles: true }));
@@ -260,7 +274,12 @@ export function enhanceNumberInput(input: HTMLInputElement, cfg?: Partial<Enhanc
   };
   if (!cfg) {
     // Bare inputs: the expression becomes its value before the field's own change listeners run.
-    input.addEventListener('change', () => { if (isPlainNumber(input.value)) return; const v = evalMath(input.value, c.resolve); if (v !== null) input.value = fmtNum(v, 4); });
+    input.addEventListener('change', () => {
+      const int = input.dataset.integer !== undefined;
+      if (isPlainNumber(input.value) && !int) return;
+      const v = evalMath(input.value, c.resolve);
+      if (v !== null) input.value = fmtNum(v, int ? 0 : 4);
+    });
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !isPlainNumber(input.value)) { const v = evalMath(input.value, c.resolve); if (v !== null) input.value = fmtNum(v, 4); } });
   }
   input.addEventListener('pointerdown', (e) => {
@@ -292,14 +311,14 @@ export function enhanceNumberInput(input: HTMLInputElement, cfg?: Partial<Enhanc
     if ((document.activeElement !== input && !c.wheelAlways) || input.disabled || input.readOnly) return;
     e.preventDefault(); e.stopPropagation();
     const k = e.shiftKey ? 10 : e.ctrlKey ? 0.1 : 1;
-    const v = clamp(cur() + (e.deltaY < 0 ? 1 : -1) * c.step() * k);
+    const v = whole(clamp(cur() + (e.deltaY < 0 ? 1 : -1) * notch(k)));
     put(c.quantize ? c.quantize(v, e.altKey) : v, true);
     if (c.scrub) input.value = fmtNum(v) + (input.value.match(/[^\d.\s-]+$/)?.[0] ?? '');
   }, { passive: false });
   input.addEventListener('keydown', (e) => {
     if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !e.defaultPrevented && !hasReference(input.value)) {
       e.preventDefault();
-      const v = clamp(cur() + (e.key === 'ArrowUp' ? 1 : -1) * c.step() * (e.shiftKey ? 10 : 1));
+      const v = whole(clamp(cur() + (e.key === 'ArrowUp' ? 1 : -1) * notch(e.shiftKey ? 10 : 1)));
       put(v, true);
       if (c.scrub) { input.value = fmtNum(v) + (input.value.match(/[^\d.\s-]+$/)?.[0] ?? ''); input.select(); }
     }

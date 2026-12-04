@@ -164,8 +164,8 @@ Common options on any field: `title` (tooltip), `icon`, `width` (px), `visible: 
 
 | type | value | extra options |
 |---|---|---|
-| `number` | number | `min`, `max`, `step`, `suffix` (`'px'`, `'%'`, `'°'`), `decimals` |
-| `slider` | number | `min`, `max`, `step`, `suffix` — a slider with a number box |
+| `number` | number | `min`, `max`, `step`, `suffix` (`'px'`, `'%'`, `'°'`), `decimals`, `integer` (whole numbers only: counts, rows, seeds) |
+| `slider` | number | `min`, `max`, `step`, `suffix`, `integer` — a slider with a number box |
 | `angle` | degrees | a dial plus a number box (Ctrl snaps to 15°) |
 | `pair` | `[a, b]` | `labels: ['A', 'B']`, `linked` (a link button keeps them equal), `min`, `max`, `step`, `suffix` |
 | `point` | `{ x, y }` | like `pair` (labels X / Y) |
@@ -208,8 +208,8 @@ vf.ui.dialog({
     { type: 'tabs', tabs: [
       { label: 'Layout', icon: 'grid', fields: [
         { type: 'row', fields: [
-          { key: 'cols', label: 'Columns', type: 'number', value: 4, min: 1, max: 32 },
-          { key: 'rows', label: 'Rows', type: 'number', value: 3, min: 1, max: 32 },
+          { key: 'cols', label: 'Columns', type: 'number', value: 4, min: 1, max: 32, integer: true },
+          { key: 'rows', label: 'Rows', type: 'number', value: 3, min: 1, max: 32, integer: true },
         ] },
         { key: 'size', label: 'Cell size', type: 'size', value: { w: 64, h: 64 }, linked: true, min: 1, suffix: 'px' },
         { key: 'gap', label: 'Gap', type: 'slider', value: 8, min: 0, max: 64, suffix: 'px' },

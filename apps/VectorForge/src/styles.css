@@ -181,7 +181,7 @@ button:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
 .dock.right { border-left: 1px solid var(--line); }
 .dock.left { border-right: 1px solid var(--line); }
 .dock.empty { width: 0; border: 0; }
-body.panel-dragging .dock.empty { width: 26px; border: 1px dashed var(--line-2); }
+body.panel-dragging .dock.empty.near, .dock.empty.near { width: 26px; border: 1px dashed var(--line-2); }
 .dock-resize { position: absolute; top: 0; bottom: 0; width: 6px; cursor: col-resize; z-index: 5; }
 .dock.right .dock-resize { left: -3px; }
 .dock.left .dock-resize { right: -3px; }
@@ -208,7 +208,19 @@ body.panel-dragging .dock-gap { height: 10px; }
 .dock-split:hover { background: var(--accent); }
 .qstrip { flex: none; width: 36px; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px 0; background: var(--win); border-left: 1px solid var(--line); overflow-y: auto; scrollbar-width: none; }
 .qstrip.drop-hot { box-shadow: inset 0 0 0 1px var(--accent); background: var(--accent-soft); }
-body.panel-dragging .qstrip[hidden], body.panel-dragging .bar-wrap.strip[hidden] { display: flex !important; }
+body.strip-near .qstrip[hidden], body.strip-near .bar-wrap.strip[hidden] { display: flex !important; }
+.qs-gap { display: block; flex: none; width: 30px; height: 28px; border-radius: var(--r); }
+.qstrip[data-mode="names"] .qs-gap { width: auto; }
+body.panel-dragging .qs-gap { box-shadow: inset 0 0 0 1px var(--line); }
+.qs-btn.qs-from { opacity: .3; }
+.qs-lifted { position: fixed; z-index: 1200; pointer-events: none; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 0 6px; background: var(--panel); color: var(--text-hi); border-radius: var(--r); box-shadow: 0 4px 12px var(--shadow); }
+.qs-lifted[hidden], .drag-ghost[hidden] { display: none; }
+.qs-slot, .qs-side { position: fixed; z-index: 1100; pointer-events: none; }
+.qs-slot { border-radius: var(--r); background: color-mix(in srgb, var(--accent) 14%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 60%, transparent); }
+.qs-side { border-radius: 2px; background: var(--accent); }
+.qs-slot[hidden], .qs-side[hidden] { display: none; }
+.drag-ghost.attach-ask { z-index: 1200; }
+.dcompass.away { display: none; }
 .qs-btn { width: 30px; height: 28px; display: grid; place-items: center; border-radius: var(--r); color: var(--muted); }
 .qs-btn:hover { background: var(--hover); color: var(--text-hi); }
 .qs-btn.on { background: var(--panel); color: var(--text-hi); box-shadow: inset 2px 0 0 var(--accent); }
@@ -501,7 +513,13 @@ button.ly-tag:hover { width: calc(var(--ly-tagw) + 2px); margin-left: 2px; }
 .theme-edit { position: absolute; top: 6px; right: 8px; color: var(--muted); }
 .theme-editor:not(:empty) { display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px solid var(--line); background: var(--head); border-radius: 4px; }
 .theme-editor h4 { margin: 0; }
-.key-list { max-height: 46vh; overflow: auto; border: 1px solid var(--line); background: var(--field); padding: 0 8px 8px; }
+.key-list { flex: none; max-height: 46vh; overflow: auto; border: 1px solid var(--line); background: var(--field); padding: 0 8px 8px; }
+.key-list.mod-list { max-height: 36vh; }
+.key-find { width: 100%; }
+h4.key-head { margin: 10px 0 4px; }
+.key-fixed, .key-gesture { color: var(--text-dim, var(--text)); opacity: .65; font-size: 11px; }
+.key-fixed { padding: 0 6px; text-align: center; }
+.key-cell { align-items: center; }
 .key-row { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 10px; padding: 3px 0; border-bottom: 1px solid var(--line); }
 .key-cell { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
 .key-cell kbd, .shortcut kbd { padding: 1px 5px; border: 1px solid var(--line-2); border-radius: 3px; background: var(--panel-2); color: var(--text-hi); }
@@ -748,7 +766,8 @@ button.ly-tag:hover { width: calc(var(--ly-tagw) + 2px); margin-left: 2px; }
 .dock.top { border-bottom: 1px solid var(--line); }
 .dock.bottom { border-top: 1px solid var(--line); }
 .dock.top.empty, .dock.bottom.empty { height: 0; border: 0; }
-body.panel-dragging .dock.top.empty, body.panel-dragging .dock.bottom.empty { height: 22px; width: auto; border: 1px dashed var(--line-2); }
+body.panel-dragging .dock.top.empty:not(.near), body.panel-dragging .dock.bottom.empty:not(.near) { width: auto; }
+body.panel-dragging .dock.top.empty.near, body.panel-dragging .dock.bottom.empty.near, .dock.top.empty.near, .dock.bottom.empty.near { height: 22px; width: auto; border: 1px dashed var(--line-2); }
 .dock.top .dock-resize, .dock.bottom .dock-resize { left: 0; right: 0; top: auto; bottom: auto; width: auto; height: 6px; cursor: row-resize; }
 .dock.top .dock-resize { bottom: -3px; }
 .dock.bottom .dock-resize { top: -3px; }
@@ -1601,12 +1620,12 @@ body.lib-dragging, body.lib-dragging * { cursor: copy !important; }
 .dock-col.iconic .qs-btn:hover, .dock-col.iconic .qs-btn.on { background: var(--hover); color: var(--text-hi); }
 .dock-newcol { display: none; flex: none; width: 0; }
 /* The new-column slot lies over the dock's inner edge while a panel is dragged, so nothing moves under the pointer. */
-body.panel-dragging .dock-newcol { display: block; position: absolute; top: 2px; bottom: 2px; width: 22px; z-index: 6; border: 1px dashed var(--line-2); border-radius: var(--r); background: color-mix(in srgb, var(--win) 80%, transparent); }
-body.panel-dragging .dock.right > .dock-newcol { left: 2px; }
-body.panel-dragging .dock.left > .dock-newcol { right: 2px; }
+body.panel-dragging .dock.near .dock-newcol { display: block; position: absolute; top: 2px; bottom: 2px; width: 22px; z-index: 6; border: 1px dashed var(--line-2); border-radius: var(--r); background: color-mix(in srgb, var(--win) 80%, transparent); }
+body.panel-dragging .dock.right.near > .dock-newcol { left: 2px; }
+body.panel-dragging .dock.left.near > .dock-newcol { right: 2px; }
 body.panel-dragging .dock-newcol.drop-hot { width: 44px; background: var(--accent-soft); border-color: var(--accent); }
 .dock.empty .dock-col { width: 0; }
-body.panel-dragging .dock.empty .dock-col { width: 26px; }
+body.panel-dragging .dock.empty.near .dock-col { width: 26px; }
 
 /* Libraries › Styles: one swatch per saved style (its fill, with its stroke as the border). */
 .lib-styles { display: grid; grid-template-columns: repeat(auto-fill, minmax(34px, 1fr)); gap: 6px; padding: 4px 8px 8px; }

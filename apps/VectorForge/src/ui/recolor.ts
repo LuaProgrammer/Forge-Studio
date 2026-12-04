@@ -84,11 +84,11 @@ export function recolorDialog(ed: Editor) {
   const changed = () => { drawList(); if (live) apply(); };
 
   const slider = (label: string, min: number, max: number, get: () => number, set: (v: number) => void, suffix = '') =>
-    new Slider({ label, min, max, def: 0, get, set: (v) => { set(v); changed(); }, suffix, compact: true, prop: null });
+    new Slider({ integer: true, label, min, max, def: 0, get, set: (v) => { set(v); changed(); }, suffix, compact: true, prop: null });
   const hue = slider('Hue', -180, 180, () => adj.hue, (v) => { adj.hue = v; }, '°');
   const sat = slider('Saturation', -100, 100, () => adj.sat, (v) => { adj.sat = v; }, '%');
   const light = slider('Lightness', -100, 100, () => adj.light, (v) => { adj.light = v; }, '%');
-  const tint = new Slider({ label: 'Colorize hue', min: 0, max: 360, def: 200, get: () => adj.colorHue, set: (v) => { adj.colorHue = v; changed(); }, suffix: '°', compact: true, prop: null });
+  const tint = new Slider({ integer: true, label: 'Colorize hue', min: 0, max: 360, def: 200, get: () => adj.colorHue, set: (v) => { adj.colorHue = v; changed(); }, suffix: '°', compact: true, prop: null });
   hue.el.classList.add('rc-hue'); tint.el.classList.add('rc-hue');
   const check = (label: string, get: () => boolean, set: (v: boolean) => void, title = '') => { const i = h('input', { type: 'checkbox' }); i.checked = get(); i.onchange = () => set(i.checked); return h('label', { class: 'check', title }, i, h('span', {}, label)); };
   const colorize = check('Colorize (one hue for everything)', () => adj.colorize, (v) => { adj.colorize = v; tint.el.hidden = !v; hue.el.hidden = v; changed(); });

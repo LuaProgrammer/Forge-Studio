@@ -6,6 +6,7 @@
 //     Shift+click: a whole ellipse again.
 //   • rx / ry (squares): the radii, around the center. Ctrl: a circle (both radii the same).
 //   • center (×): moves the ellipse.
+import { held } from '../bindings';
 import { apply, invert, multiply, transformToMatrix, type Vec } from '../math/matrix';
 import type { Editor, PointerInfo } from '../editor';
 import type { EllipseNode } from '../model/types';
@@ -60,7 +61,7 @@ export function dragArcKnot(ed: Editor, d: ArcDrag, e: PointerInfo) {
   if (d.which === 'center') {
     // Pointer movement in the parent's space (the node's world matrix without its own transform).
     const g = d.grab!, t0 = d.t0!, inv = invert(multiply(s.worldMatrix(d.id), invert(transformToMatrix(n.transform))));
-    const a = apply(inv, g), b = apply(inv, ed.snapper.snapPoint(e.world, ed.viewport.zoom, e.alt).p);
+    const a = apply(inv, g), b = apply(inv, ed.snapper.snapPoint(e.world, ed.viewport.zoom, !!e.free).p);
     s.update(d.id, { transform: { ...t0, x: t0.x + b.x - a.x, y: t0.y + b.y - a.y } } as never);
     ed.status('Move the ellipse');
     return;
@@ -82,11 +83,11 @@ export function dragArcKnot(ed: Editor, d: ArcDrag, e: PointerInfo) {
   const arc = sd === 1 ? 'arc' : sd === -1 ? 'slice' : n.arc ?? 'slice';
   const ux = (q.x - n.w / 2) / (n.w / 2 || 1), uy = (q.y - n.h / 2) / (n.h / 2 || 1);
   let ang = (Math.atan2(uy, ux) * 180) / Math.PI;
-  const held = (d.which === 'start' ? n.start : n.end) ?? 0, other = (d.which === 'start' ? n.end : n.start) ?? 0;
+  const was = (d.which === 'start' ? n.start : n.end) ?? 0, other = (d.which === 'start' ? n.end : n.start) ?? 0;
   if (e.constrain) ang = Math.round(ang / 15) * 15;
-  const offset = held - ang;
-  // Alt (Inkscape's “maintain gap”): the other end follows.
-  const otherNew = e.alt ? other - offset : other;
+  const offset = was - ang;
+  // Maintain the gap (Alt): the other end follows.
+  const otherNew = held('arc.gap', e) ? other - offset : other;
   const [a0, a1] = normalize(d.which === 'start' ? ang : otherNew, d.which === 'start' ? otherNew : ang);
   s.update(d.id, { start: a0, end: a1, arc } as never);
   const typeName = arc === 'arc' ? 'open arc (pointer inside)' : arc === 'slice' ? 'slice (pointer outside)' : 'chord';
@@ -97,7 +98,7 @@ export function dragArcKnot(ed: Editor, d: ArcDrag, e: PointerInfo) {
 export function pressArcKnot(ed: Editor, hit: { id: string; which: ArcKnot }, e: PointerInfo): ArcDrag | null {
   const n = ell(ed, hit.id);
   if (!n) return null;
-  if (e.shift && (hit.which === 'start' || hit.which === 'end')) {
+  if (held('arc.whole', e) && (hit.which === 'start' || hit.which === 'end')) {
     ed.store.update(hit.id, { start: undefined, end: undefined } as never);
     ed.store.commit('Whole ellipse');
     return null;

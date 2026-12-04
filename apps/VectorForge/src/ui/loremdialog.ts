@@ -37,18 +37,18 @@ export function loremDialog(ed: Editor) {
     fields: [
       { type: 'segmented', key: 'unit', label: 'Generate', value: pick('unit', 'paragraphs'), options: [['words', 'Words'], ['sentences', 'Sentences'], ['paragraphs', 'Paragraphs']] },
       { type: 'row', fields: [
-        { type: 'number', key: 'count', label: 'Count', value: pick('count', 2), min: 1, max: 500, step: 1 },
+        { type: 'number', key: 'count', integer: true, label: 'Count', value: pick('count', 2), min: 1, max: 500, step: 1 },
         { type: 'select', key: 'style', label: 'Text', value: pick('style', 'classic'), options: [['classic', 'Classic (Lorem ipsum…)'], ['cicero', 'Cicero (the original passage)'], ['short', 'Short words'], ['long', 'Long words']] },
       ] },
       { type: 'check', key: 'start', label: 'Start with “Lorem ipsum dolor sit amet…”', value: pick('start', true), visible: (v) => v.style !== 'cicero' },
       { type: 'group', label: 'Shape of the text', collapsed: true, fields: [
-        { type: 'pair', key: 'sentenceWords', label: 'Words per sentence', labels: ['Min', 'Max'], value: pick('sentenceWords', [6, 14]), min: 1, max: 60, visible: (v) => v.unit !== 'words' },
-        { type: 'pair', key: 'paraSentences', label: 'Sentences per paragraph', labels: ['Min', 'Max'], value: pick('paraSentences', [3, 6]), min: 1, max: 30, visible: (v) => v.unit === 'paragraphs' },
+        { type: 'pair', key: 'sentenceWords', integer: true, label: 'Words per sentence', labels: ['Min', 'Max'], value: pick('sentenceWords', [6, 14]), min: 1, max: 60, visible: (v) => v.unit !== 'words' },
+        { type: 'pair', key: 'paraSentences', integer: true, label: 'Sentences per paragraph', labels: ['Min', 'Max'], value: pick('paraSentences', [3, 6]), min: 1, max: 30, visible: (v) => v.unit === 'paragraphs' },
         { type: 'select', key: 'case', label: 'Case', value: pick('case', 'sentence'), options: [['sentence', 'Sentence case'], ['title', 'Title Case'], ['lower', 'lowercase'], ['upper', 'UPPERCASE']] },
         { type: 'check', key: 'noPunct', label: 'No periods (for labels and titles)', value: pick('noPunct', false) },
       ] },
       { type: 'row', fields: [
-        { type: 'number', key: 'seed', label: 'Variation', value: pick('seed', 1), min: 1, max: 99999, step: 1, title: 'The same number always gives the same text' },
+        { type: 'number', key: 'seed', integer: true, label: 'Variation', value: pick('seed', 1), min: 1, max: 99999, step: 1, title: 'The same number always gives the same text' },
         { type: 'button', label: 'Shuffle', icon: 'randomize', onClick: (_v, f) => f.set('seed', 1 + Math.floor(Math.random() * 99999)) },
       ] },
       { type: 'separator' },

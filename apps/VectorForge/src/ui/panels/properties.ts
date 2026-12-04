@@ -89,7 +89,7 @@ export class PropertiesPanel extends Panel {
   private blendSection(n: GroupNode) {
     const s = this.ed.store, cur = () => s.get(n.id) as GroupNode;
     this.sub('Blend',
-      this.row(this.num('Steps', () => cur().blend?.steps ?? 5, (v, f) => { const b = cur().blend; if (!b) return; s.update(n.id, { blend: { ...b, steps: Math.max(1, Math.min(256, Math.round(v))) } } as Partial<VNode>); rebuildBlend(s, n.id); s.emit('change'); if (f) this.commit('Blend steps'); }, { min: 1, max: 256, step: 1, decimals: 0, title: 'Shapes between the two ends' })),
+      this.row(this.num('Steps', () => cur().blend?.steps ?? 5, (v, f) => { const b = cur().blend; if (!b) return; s.update(n.id, { blend: { ...b, steps: Math.max(1, Math.min(256, Math.round(v))) } } as Partial<VNode>); rebuildBlend(s, n.id); s.emit('change'); if (f) this.commit('Blend steps'); }, { min: 1, max: 256, step: 1, decimals: 0, title: 'Shapes between the two ends', integer: true })),
       this.row(this.btn('Update', () => { rebuildBlend(s, n.id); s.emit('change'); this.commit('Update blend'); }, '', 'Rebuild the steps from the ends (after editing them)'),
         this.btn('Release', () => { releaseBlend(s, n.id); this.commit('Release blend'); }, '', 'Keep only the two ends'),
         this.btn('Expand', () => { expandBlend(s, n.id); this.commit('Expand blend'); this.schedule(); }, '', 'Make the steps ordinary paths')));
@@ -192,9 +192,9 @@ export class PropertiesPanel extends Panel {
     const set = (p: Partial<StarNode>, f: boolean, label = 'Shape') => { s.update(n.id, p as Partial<VNode>); if (f) this.commit(label); };
     this.sub(n.star ? 'Star' : 'Polygon',
       this.row(this.check('Star', () => cur().star, (v) => { set({ star: v, name: v ? 'Star' : 'Polygon' } as Partial<StarNode>, true); this.schedule(); })),
-      this.slider(n.star ? 'Points' : 'Sides', () => cur().points, (v, f) => set({ points: Math.max(3, Math.round(v)) }, f), 3, 32),
+      this.slider(n.star ? 'Points' : 'Sides', () => cur().points, (v, f) => set({ points: Math.max(3, Math.round(v)) }, f), 3, 32, 1, '', { integer: true }),
       this.slider('Radius', () => cur().outer, (v, f) => set({ outer: Math.max(0.5, v) }, f), 1, 1000),
-      n.star ? this.slider('Inner %', () => Math.round((cur().inner / cur().outer) * 100), (v, f) => set({ inner: (cur().outer * Math.max(1, v)) / 100 }, f), 1, 100) : null,
+      n.star ? this.slider('Inner %', () => Math.round((cur().inner / cur().outer) * 100), (v, f) => set({ inner: (cur().outer * Math.max(1, v)) / 100 }, f), 1, 100, 1, '%', { integer: true }) : null,
       this.slider('Corners', () => cur().corner, (v, f) => set({ corner: Math.max(0, v) }, f, 'Corner radius'), 0, 200),
       this.cornerStyleSelect(() => cur().cornerStyle ?? 'round', (v) => set({ cornerStyle: v }, true, 'Corner style')),
     );
@@ -243,7 +243,7 @@ export class PropertiesPanel extends Panel {
     const s = this.ed.store;
     const ops: [BooleanOp, IconName, string][] = [['union', 'union', 'Unite'], ['subtract', 'subtract', 'Minus Front'], ['intersect', 'intersect', 'Intersect'], ['exclude', 'exclude', 'Exclude']];
     this.sub(current ? 'Compound shape (live)' : 'Shape modes',
-      this.row(...ops.map(([op, ic, label]) => this.iconBtn(ic, `${label} — the result is one path, like Inkscape`, () => createBoolean(s, op), current === op)),
+      this.row(...ops.map(([op, ic, label]) => this.iconBtn(ic, `${label} — the result is one path`, () => createBoolean(s, op), current === op)),
         this.btn(current ? 'Expand' : 'Pathfinder…', () => (current ? bakeSelection(s) : this.onOpenPanel('pathfinder')), current ? 'primary' : '')),
       // Inkscape's cut / join / split operations, one click away.
       this.row(...INKSCAPE_OPS.map(([ic, label, t, run]) => this.iconBtn(ic, `${label} — ${t}`, () => run(s)))),
@@ -256,7 +256,7 @@ export class PropertiesPanel extends Panel {
     const set = (patch: Partial<RadialParams>, f: boolean) => { s.update(n.id, { params: { ...p(), ...patch } } as Partial<VNode>); if (f) this.commit('Radial'); };
     this.sub('Radial array',
       this.select('Mode', [['wedge', 'Wedges (menu)'], ['clone', 'Repeat objects']], () => p().mode, (v) => { set({ mode: v as RadialParams['mode'] }, true); this.schedule(); }),
-      this.slider('Count', () => p().count, (v, f) => set({ count: Math.max(1, Math.round(v)) }, f), 1, 48),
+      this.slider('Count', () => p().count, (v, f) => set({ count: Math.max(1, Math.round(v)) }, f), 1, 48, 1, '', { integer: true }),
       p().mode === 'clone' ? this.slider('Radius', () => p().radius, (v, f) => set({ radius: v }, f), 0, 1000) : null,
       this.slider('Start°', () => p().startAngle, (v, f) => set({ startAngle: v }, f), -180, 180),
       this.slider('Sweep°', () => p().sweep, (v, f) => set({ sweep: v }, f), 1, 360),
@@ -295,7 +295,7 @@ export class PropertiesPanel extends Panel {
     if (ed.paintTarget === which && ed.paintIndex >= n0) ed.paintIndex = -1;
     // Paints added or removed elsewhere (undo, another object): rebuild the rows.
     this.bindings.push({ el: document.createElement('input'), get: () => '', sync: () => { if (extras().length !== n0) throw new Error('rebuild'); } });
-    const add = h('button', { class: 'icon-btn small', title: `Add a ${which} on top (Figma’s multiple ${which}s)` }, svgIcon(ICONS.plus, 12));
+    const add = h('button', { class: 'icon-btn small', title: `Add a ${which} on top of the others` }, svgIcon(ICONS.plus, 12));
     add.onclick = () => {
       // A new stroke gets its own copy of the main stroke's settings, so changing either one later leaves the other alone.
       this.editPaints(which, (l, st) => [...l, { paint: { type: 'solid', color: which === 'fill' ? '#d9d9d9' : '#000000', alpha: 1 }, ...(which === 'stroke' ? strokeOwn(st) : {}) }], false);
@@ -498,17 +498,17 @@ export class PropertiesPanel extends Panel {
   private fxRow(which: 'fill' | 'stroke', i: number, f: PaintFx): HTMLElement {
     const cur = () => this.fxList(which, i).find((x) => x.id === f.id) ?? f;
     const put = (patch: Partial<PaintFx>, fin: boolean) => this.editFx(which, i, (l) => l.map((x) => (x.id === f.id ? { ...x, ...patch } : x)), fin ? paintFxName(f.kind) : false);
-    const num = (label: string, k: keyof PaintFx, o: { min?: number; max?: number; step?: number; suffix?: string; title: string; def: number }) =>
-      this.num(label, () => (cur()[k] as number | undefined) ?? o.def, (v, fin) => put({ [k]: o.min !== undefined ? Math.max(o.min, o.max !== undefined ? Math.min(o.max, v) : v) : v } as Partial<PaintFx>, fin), { min: o.min, max: o.max, step: o.step ?? 1, suffix: o.suffix ?? '', title: o.title, width: 74, reset: o.def });
+    const num = (label: string, k: keyof PaintFx, o: { min?: number; max?: number; step?: number; suffix?: string; title: string; def: number; integer?: boolean }) =>
+      this.num(label, () => (cur()[k] as number | undefined) ?? o.def, (v, fin) => put({ [k]: o.min !== undefined ? Math.max(o.min, o.max !== undefined ? Math.min(o.max, v) : v) : v } as Partial<PaintFx>, fin), { min: o.min, max: o.max, step: o.step ?? 1, suffix: o.suffix ?? '', title: o.title, width: 74, reset: o.def, integer: o.integer });
     const toggle = (k: 'smooth' | 'vertical', icon: IconName, title: string) => h('button', { class: `icon-btn small${cur()[k] ? ' active' : ''}`, title, onclick: () => { put({ [k]: !cur()[k] } as Partial<PaintFx>, true); this.schedule(); } }, svgIcon(ICONS[icon], 12));
     const fields: (HTMLElement | null)[] = f.kind === 'offset' ? [num('', 'distance', { suffix: 'px', title: 'Offset: how far out (negative: in)', def: 6 })]
       : f.kind === 'transform' ? [num('X', 'dx', { suffix: 'px', title: 'Move across', def: 0 }), num('Y', 'dy', { suffix: 'px', title: 'Move down', def: 0 }), num('', 'scale', { min: 1, suffix: '%', title: 'Scale', def: 100 }), num('', 'rotate', { suffix: '°', title: 'Rotate', def: 0 })]
-      : f.kind === 'roughen' ? [num('', 'amp', { min: 0, suffix: 'px', step: 0.5, title: 'How far the outline wanders', def: 3 }), num('', 'seg', { min: 1, suffix: 'px', title: 'Segment length', def: 6 }), num('#', 'seed', { min: 0, title: 'Seed', def: 1 })]
+      : f.kind === 'roughen' ? [num('', 'amp', { min: 0, suffix: 'px', step: 0.5, title: 'How far the outline wanders', def: 3 }), num('', 'seg', { min: 1, suffix: 'px', title: 'Segment length', def: 6 }), num('#', 'seed', { min: 0, title: 'Seed', def: 1, integer: true })]
       : f.kind === 'bend' ? [num('', 'amount', { min: -100, max: 100, suffix: '%', title: 'Bend', def: 30 }), h('button', { class: `icon-btn small${f.vertical ? ' active' : ''}`, title: 'Bend up and down instead of sideways', onclick: () => { put({ vertical: !cur().vertical }, true); this.schedule(); } }, svgIcon(ICONS.flipV, 12))]
       : f.kind === 'pucker' ? [num('', 'amount', { min: -200, max: 200, suffix: '%', title: 'Pucker (minus) or Bloat (plus)', def: 30 })]
-      : f.kind === 'zigzag' ? [num('', 'size', { suffix: 'px', step: 0.5, title: 'Zig zag size', def: 6 }), num('', 'ridges', { min: 0, max: 100, title: 'Ridges per segment', def: 4 }), toggle('smooth', 'pathEffects', 'Smooth waves instead of points')]
+      : f.kind === 'zigzag' ? [num('', 'size', { suffix: 'px', step: 0.5, title: 'Zig zag size', def: 6 }), num('', 'ridges', { min: 0, max: 100, title: 'Ridges per segment', def: 4, integer: true }), toggle('smooth', 'pathEffects', 'Smooth waves instead of points')]
       : f.kind === 'twist' ? [num('', 'angle', { min: -3600, max: 3600, suffix: '°', title: 'Twist angle', def: 45 })]
-      : f.kind === 'tweak' ? [num('H', 'h', { min: 0, max: 100, suffix: '%', step: 0.5, title: 'Horizontal shake (% of the width)', def: 5 }), num('V', 'v', { min: 0, max: 100, suffix: '%', step: 0.5, title: 'Vertical shake (% of the height)', def: 5 }), num('#', 'seed', { min: 0, title: 'Seed', def: 1 })]
+      : f.kind === 'tweak' ? [num('H', 'h', { min: 0, max: 100, suffix: '%', step: 0.5, title: 'Horizontal shake (% of the width)', def: 5 }), num('V', 'v', { min: 0, max: 100, suffix: '%', step: 0.5, title: 'Vertical shake (% of the height)', def: 5 }), num('#', 'seed', { min: 0, title: 'Seed', def: 1, integer: true })]
       : f.kind === 'roundCorners' ? [num('', 'radius', { min: 0, step: 0.5, suffix: 'px', title: 'Corner radius', def: 10 })]
       : f.kind === 'warp' ? [this.select<WarpStyle>('', WARP_STYLES, () => cur().style ?? 'arc', (v) => { put({ style: v }, true); this.schedule(); }, false), num('', 'amount', { min: -100, max: 100, suffix: '%', title: 'Bend', def: 50 }), num('H', 'dh', { min: -100, max: 100, suffix: '%', title: 'Horizontal distortion', def: 0 }), num('V', 'dv', { min: -100, max: 100, suffix: '%', title: 'Vertical distortion', def: 0 }), toggle('vertical', 'flipV', 'Warp vertically')]
       : f.kind === 'shadow' || f.kind === 'glow' ? [
@@ -647,7 +647,7 @@ export class PropertiesPanel extends Panel {
       this.paintRow('fill'),
       this.paintRow('stroke'),
       this.blurPair(),
-      this.slider('Opacity', () => Math.round(getOpacity(ed) * 100), (v, f) => setOpacity(ed, v / 100, f ? 'Opacity' : false), 0, 100, 1, '%', { prop: 'opacity', title: 'Opacity of the selected objects (a group fades as a whole)' }),
+      this.slider('Opacity', () => Math.round(getOpacity(ed) * 100), (v, f) => setOpacity(ed, v / 100, f ? 'Opacity' : false), 0, 100, 1, '%', { integer: true, prop: 'opacity', title: 'Opacity of the selected objects (a group fades as a whole)' }),
       ...(rect ? this.cornerRows(rect) : []),
       rect ? null : this.hint('Corners of paths and shapes: select them on the canvas, double-click one for the Corners window.'),
     );
@@ -696,8 +696,8 @@ export class PropertiesPanel extends Panel {
     this.sub('Document',
       h('div', { class: 'field wide' }, h('label', {}, 'Name'), name),
       this.row(
-        this.num('W', () => d().width, (v, f) => { s.doc.width = Math.max(1, Math.round(v)); s.emit('change'); if (f) this.commit('Artboard size'); }, { min: 1 }),
-        this.num('H', () => d().height, (v, f) => { s.doc.height = Math.max(1, Math.round(v)); s.emit('change'); if (f) this.commit('Artboard size'); }, { min: 1 }),
+        this.num('W', () => d().width, (v, f) => { s.doc.width = Math.max(1, Math.round(v)); s.emit('change'); if (f) this.commit('Artboard size'); }, { min: 1, integer: true }),
+        this.num('H', () => d().height, (v, f) => { s.doc.height = Math.max(1, Math.round(v)); s.emit('change'); if (f) this.commit('Artboard size'); }, { min: 1, integer: true }),
       ),
       h('div', { class: 'field wide' }, h('label', {}, 'Size'), preset),
       this.row(h('span', { class: 'row-label' }, 'Background'), bg),
@@ -705,8 +705,10 @@ export class PropertiesPanel extends Panel {
         d().checker ? this.btn('Reset', () => { delete s.doc.checker; s.emit('change'); this.commit('Checkerboard'); this.schedule(); }, 'small', 'Use the checkerboard from Preferences') : null),
       d().guides.length ? this.row(this.btn(`Clear ${d().guides.length} guide${d().guides.length > 1 ? 's' : ''}`, () => { s.doc.guides = []; s.emit('change'); this.commit('Clear guides'); this.schedule(); })) : this.hint('Drag from the rulers to add guides.'),
     );
-    this.sub('Style for new objects', this.paintRow('fill'), this.paintRow('stroke'),
-      this.slider('Opacity', () => Math.round(getOpacity(this.ed) * 100), (v, f) => setOpacity(this.ed, v / 100, f ? 'Opacity' : false), 0, 100, 1, '%', { prop: 'opacity' }));
+    // New objects take only these two colors (width, blur, effects and opacity are set on objects once they exist).
+    const paint = (which: 'fill' | 'stroke', label: string) => this.row(h('span', { class: 'row-label' }, label), this.color(editorPaintHost(this.ed, which), { cls: 'new-paint' }));
+    this.sub('Colors for new objects', paint('fill', 'Fill'), paint('stroke', 'Stroke'),
+      this.hint('New objects take only these colors. Select an object to give it a stroke width, blur, opacity or effects.'));
   }
 }
 

@@ -221,7 +221,7 @@ export class ControlBar extends Panel {
     const s = this.ed.store;
     if (single?.type !== 'star') return [];
     return [[
-      this.num('', () => (s.get(single.id) as StarNode).points, (v, f) => { s.update(single.id, { points: Math.max(3, Math.round(v)) } as Partial<VNode>); if (f) s.commit('Points'); }, { min: 3, max: 200, title: (single as StarNode).star ? 'Points' : 'Sides', icon: (single as StarNode).star ? 'star' : 'polygon', prop: 'points', width: 60 }),
+      this.num('', () => (s.get(single.id) as StarNode).points, (v, f) => { s.update(single.id, { points: Math.max(3, Math.round(v)) } as Partial<VNode>); if (f) s.commit('Points'); }, { min: 3, max: 200, title: (single as StarNode).star ? 'Points' : 'Sides', icon: (single as StarNode).star ? 'star' : 'polygon', prop: 'points', width: 60, integer: true }),
       this.num('', () => (s.get(single.id) as StarNode).corner, (v, f) => { s.update(single.id, { corner: Math.max(0, v) } as Partial<VNode>); if (f) s.commit('Corners'); }, { min: 0, title: 'Corner radius', icon: 'roundrect', prop: 'radius', width: 70 }),
     ]];
   }
@@ -283,8 +283,8 @@ export class ControlBar extends Panel {
       const pc = mt?.pointColor();
       return [typeSel,
         ...(mt && m ? [
-          this.num('Rows', () => (mt.mesh()?.rows ?? 1) + 1, (v, f) => { if (f) mt.setGrid(v - 1, mt.mesh()?.cols ?? 1); }, { min: 2, max: 33, title: 'Mesh lines across', width: 76 }),
-          this.num('Columns', () => (mt.mesh()?.cols ?? 1) + 1, (v, f) => { if (f) mt.setGrid(mt.mesh()?.rows ?? 1, v - 1); }, { min: 2, max: 33, title: 'Mesh lines down', width: 96 }),
+          this.num('Rows', () => (mt.mesh()?.rows ?? 1) + 1, (v, f) => { if (f) mt.setGrid(v - 1, mt.mesh()?.cols ?? 1); }, { min: 2, max: 33, title: 'Mesh lines across', width: 76, integer: true }),
+          this.num('Columns', () => (mt.mesh()?.cols ?? 1) + 1, (v, f) => { if (f) mt.setGrid(mt.mesh()?.rows ?? 1, v - 1); }, { min: 2, max: 33, title: 'Mesh lines down', width: 96, integer: true }),
           pc ? h('span', { class: 'cb-word' }, `Point${mt.picked.size > 1 ? `s (${mt.picked.size})` : ''}:`) : h('span', { class: 'cb-hint' }, 'Pick points to color them'),
           ...(pc ? [this.color(colorHost('Mesh point', () => mt.pointColor() ?? pc, (c, a, f) => mt.setPointColor(c, a, f), { ed }), { cls: 'cb-ci' })] : []),
           h('button', { class: 'btn small cb-btn', title: 'Back to a plain fill', onclick: () => mt.release() }, 'Remove mesh'),
@@ -347,7 +347,7 @@ export class ControlBar extends Panel {
     const gshow = h('input', { type: 'checkbox', title: 'Show the grid (#)' });
     gshow.checked = dg().show;
     gshow.onchange = () => { dg().show = gshow.checked; ed.store.emit('change'); ed.requestRender(); };
-    const tol = new NumberBox({ title: 'Snap distance (screen px)', get: () => st.threshold, set: (v) => { st.threshold = Math.max(1, Math.min(30, v || 6)); saveSnap(ed); }, min: 1, max: 30, cls: 'snap-num', prop: null, width: 70, reset: SNAP_DEFAULTS.threshold }).el;
+    const tol = new NumberBox({ integer: true, title: 'Snap distance (screen px)', get: () => st.threshold, set: (v) => { st.threshold = Math.max(1, Math.min(30, v || 6)); saveSnap(ed); }, min: 1, max: 30, cls: 'snap-num', prop: null, width: 70, reset: SNAP_DEFAULTS.threshold }).el;
     const angle = h('select', { class: 'snap-gtype', title: 'Angle between construction guides' }, ...ANGLE_STEPS.map((a) => h('option', { value: String(a) }, `${a}°`)));
     angle.value = String(st.angleStep);
     angle.onchange = () => { st.angleStep = Number(angle.value) || 15; saveSnap(ed); };
@@ -378,7 +378,7 @@ export class ControlBar extends Panel {
       row('pixel', 'snapPixel', 'Pixel', 'Whole pixels when nothing else snaps'),
       h('div', { class: 'snap-head' }, 'Handles & dragged points'),
       row('handles', 'snapHandles', 'Handles', 'Gradient ends, mesh points, Bézier handles, warp points and other on-canvas handles snap like nodes'),
-      h('div', { class: 'snap-line' }, row('angles', 'snapAngle', 'Construction guides', 'A dragged point lands on rays at fixed angles through the point it leaves from (VectorCraft’s Smart Guides), and slides along them to edges and guides'), angle),
+      h('div', { class: 'snap-line' }, row('angles', 'snapAngle', 'Construction guides', 'A dragged point lands on rays at fixed angles through the point it leaves from , and slides along them to edges and guides'), angle),
       row('perpendicular', 'snapPerp', 'Perpendicular & tangent', 'A line from its start lands square to a path, or just grazing a curve'),
       row('stops', 'snapStops', 'Gradient stops', 'Stops snap to the other stops, the quarters of the line and halfway between two stops'),
       row('pivot', 'rotateT', 'Rotation center', 'The ◎ rotation center snaps to the box’s corners, edge midpoints and center and to the objects’ nodes, and glides along their outlines and the box’s edges'),
@@ -404,9 +404,9 @@ export class ControlBar extends Panel {
     const name = tool ? h('span', { class: 'cb-word' }, `${TOOL_META[tool].name}:`) : null;
     const wrap = (els: HTMLElement[]) => (els.length && name ? [name, ...els] : els);
     switch (tool) {
-      case 'pencil': return wrap([this.slider('Smoothness', () => o.pencilSmooth, (v) => { o.pencilSmooth = v; }, 0, 100, 1, '%')]);
-      case 'polygon': return wrap([this.num('Sides', () => o.polygonSides, (v) => { o.polygonSides = Math.max(3, Math.round(v)); upd(); }, { min: 3, title: 'Sides (↑/↓ while drawing)', reset: D.polygonSides })]);
-      case 'star': return wrap([this.num('Points', () => o.starPoints, (v) => { o.starPoints = Math.max(3, Math.round(v)); upd(); }, { min: 3, reset: D.starPoints }), this.num('Inner', () => Math.round(o.starRatio * 100), (v) => { o.starRatio = Math.max(0.01, Math.min(1, v / 100)); }, { min: 1, max: 100, suffix: '%', title: 'Inner radius', reset: D.starRatio * 100 })]);
+      case 'pencil': return wrap([this.slider('Smoothness', () => o.pencilSmooth, (v) => { o.pencilSmooth = v; }, 0, 100, 1, '%', { integer: true })]);
+      case 'polygon': return wrap([this.num('Sides', () => o.polygonSides, (v) => { o.polygonSides = Math.max(3, Math.round(v)); upd(); }, { min: 3, title: 'Sides (↑/↓ while drawing)', reset: D.polygonSides, integer: true })]);
+      case 'star': return wrap([this.num('Points', () => o.starPoints, (v) => { o.starPoints = Math.max(3, Math.round(v)); upd(); }, { min: 3, reset: D.starPoints, integer: true }), this.num('Inner', () => Math.round(o.starRatio * 100), (v) => { o.starRatio = Math.max(0.01, Math.min(1, v / 100)); }, { min: 1, max: 100, suffix: '%', title: 'Inner radius', reset: D.starRatio * 100 })]);
       case 'roundrect': return wrap([this.num('Radius', () => o.roundRadius, (v) => { o.roundRadius = Math.max(0, v); }, { min: 0, suffix: 'px', reset: D.roundRadius })]);
       case 'spiral': {
         // Inkscape's spiral settings: for new spirals, and live on the selected ones.
@@ -425,7 +425,7 @@ export class ControlBar extends Panel {
           h('span', { class: 'cb-hint' }, sel() ? 'Outer handle: roll / unroll (Shift: turn + scale) · inner handle: inner radius (Alt: divergence)' : 'Drag from the center'),
         ]);
       }
-      case 'eraser': return wrap([this.num('Size', () => Math.round(o.eraserSize), (v) => { o.eraserSize = Math.max(1, v); }, { min: 1, suffix: 'px', title: 'Eraser size ([ / ])', reset: D.eraserSize })]);
+      case 'eraser': return wrap([this.num('Size', () => Math.round(o.eraserSize), (v) => { o.eraserSize = Math.max(1, v); }, { min: 1, suffix: 'px', title: 'Eraser size ([ / ])', reset: D.eraserSize, integer: true })]);
       case 'arc': return wrap([this.check('Closed', () => o.arcClosed, (v) => { o.arcClosed = v; }), this.check('Concave', () => o.arcConcave, (v) => { o.arcConcave = v; })]);
       case 'bucket': return wrap([
         this.select('Close gaps', [['0', 'None'], ['2', '2 px'], ['5', '5 px'], ['10', '10 px'], ['25', '25 px']], () => String(o.bucketGaps), (v) => { o.bucketGaps = +v; this.ed.requestRender(); }, false),
@@ -433,50 +433,50 @@ export class ControlBar extends Panel {
         this.check('Clean up', () => o.bucketClean, (v) => { o.bucketClean = v; }, 'Run Path › Clean Up Path on the new shape: stacked nodes, spikes, nodes on straight lines and slivers are taken out')]);
       case 'tweak': return wrap([
         this.select('Mode', TWEAK_MODES.map(([k, l]) => [k, l] as [string, string]), () => o.tweakMode, (v) => { o.tweakMode = v as typeof o.tweakMode; }, false),
-        this.num('Width', () => Math.round(o.tweakWidth), (v) => { o.tweakWidth = Math.max(4, v); }, { min: 4, suffix: 'px', title: 'Brush radius on screen ([ / ])', reset: D.tweakWidth }),
-        this.num('Force', () => o.tweakForce, (v) => { o.tweakForce = Math.max(1, Math.min(100, v)); }, { min: 1, max: 100, suffix: '%', reset: D.tweakForce })]);
+        this.num('Width', () => Math.round(o.tweakWidth), (v) => { o.tweakWidth = Math.max(4, v); }, { min: 4, suffix: 'px', title: 'Brush radius on screen ([ / ])', reset: D.tweakWidth, integer: true }),
+        this.num('Force', () => o.tweakForce, (v) => { o.tweakForce = Math.max(1, Math.min(100, v)); }, { min: 1, max: 100, suffix: '%', reset: D.tweakForce, integer: true })]);
       case 'spray': return wrap([
         this.select('Mode', [['copy', 'Copies'], ['clone', 'Clones'], ['union', 'Single path']], () => o.sprayMode, (v) => { o.sprayMode = v as typeof o.sprayMode; }, false),
-        this.num('Width', () => Math.round(o.sprayWidth), (v) => { o.sprayWidth = Math.max(4, v); }, { min: 4, suffix: 'px', title: 'Brush radius on screen ([ / ])', reset: D.sprayWidth }),
-        this.num('Amount', () => o.sprayAmount, (v) => { o.sprayAmount = Math.max(1, Math.round(v)); }, { min: 1, title: 'Copies per burst', reset: D.sprayAmount }),
-        this.num('Rotation', () => o.sprayRotate, (v) => { o.sprayRotate = Math.max(0, Math.min(100, v)); }, { min: 0, max: 100, suffix: '%', title: 'Random rotation' }),
-        this.num('Scale', () => o.sprayScale, (v) => { o.sprayScale = Math.max(0, Math.min(100, v)); }, { min: 0, max: 100, suffix: '%', title: 'Random size variation' }),
-        this.num('Scatter', () => o.sprayScatter, (v) => { o.sprayScatter = Math.max(0, Math.min(100, v)); }, { min: 0, max: 100, suffix: '%', title: '0 % puts everything on the pointer', reset: D.sprayScatter })]);
+        this.num('Width', () => Math.round(o.sprayWidth), (v) => { o.sprayWidth = Math.max(4, v); }, { min: 4, suffix: 'px', title: 'Brush radius on screen ([ / ])', reset: D.sprayWidth, integer: true }),
+        this.num('Amount', () => o.sprayAmount, (v) => { o.sprayAmount = Math.max(1, Math.round(v)); }, { min: 1, title: 'Copies per burst', reset: D.sprayAmount, integer: true }),
+        this.num('Rotation', () => o.sprayRotate, (v) => { o.sprayRotate = Math.max(0, Math.min(100, v)); }, { min: 0, max: 100, suffix: '%', title: 'Random rotation', integer: true }),
+        this.num('Scale', () => o.sprayScale, (v) => { o.sprayScale = Math.max(0, Math.min(100, v)); }, { min: 0, max: 100, suffix: '%', title: 'Random size variation', integer: true }),
+        this.num('Scatter', () => o.sprayScatter, (v) => { o.sprayScatter = Math.max(0, Math.min(100, v)); }, { min: 0, max: 100, suffix: '%', title: '0 % puts everything on the pointer', reset: D.sprayScatter, integer: true })]);
       case 'calligraphy': return wrap([
-        this.num('Width', () => Math.round(o.calliWidth), (v) => { o.calliWidth = Math.max(1, v); }, { min: 1, suffix: 'px', title: 'Nib width on screen ([ / ])', reset: D.calliWidth }),
-        this.num('Thinning', () => o.calliThinning, (v) => { o.calliThinning = Math.max(-100, Math.min(100, v)); }, { min: -100, max: 100, title: 'Fast strokes get thinner (minus: thicker)', reset: D.calliThinning }),
+        this.num('Width', () => Math.round(o.calliWidth), (v) => { o.calliWidth = Math.max(1, v); }, { min: 1, suffix: 'px', title: 'Nib width on screen ([ / ])', reset: D.calliWidth, integer: true }),
+        this.num('Thinning', () => o.calliThinning, (v) => { o.calliThinning = Math.max(-100, Math.min(100, v)); }, { min: -100, max: 100, title: 'Fast strokes get thinner (minus: thicker)', reset: D.calliThinning, integer: true }),
         this.num('Angle', () => deg360(o.calliAngle), (v) => { o.calliAngle = deg360(v); }, { suffix: '°', title: 'Nib angle', reset: D.calliAngle }),
-        this.num('Fixation', () => o.calliFixation, (v) => { o.calliFixation = Math.max(0, Math.min(100, v)); }, { min: 0, max: 100, title: '100: the nib keeps its angle · 0: always across the stroke', reset: D.calliFixation }),
-        this.num('Caps', () => o.calliCaps, (v) => { o.calliCaps = Math.max(0, Math.min(100, v)); }, { min: 0, max: 100, title: 'Round the ends' }),
-        this.num('Mass', () => o.calliMass, (v) => { o.calliMass = Math.max(0, Math.min(100, v)); }, { min: 0, max: 100, title: 'The pen lags behind and smooths the line', reset: D.calliMass }),
-        this.num('Tremor', () => o.calliTremor, (v) => { o.calliTremor = Math.max(0, Math.min(100, v)); }, { min: 0, max: 100, title: 'A shaky hand' })]);
+        this.num('Fixation', () => o.calliFixation, (v) => { o.calliFixation = Math.max(0, Math.min(100, v)); }, { min: 0, max: 100, title: '100: the nib keeps its angle · 0: always across the stroke', reset: D.calliFixation, integer: true }),
+        this.num('Caps', () => o.calliCaps, (v) => { o.calliCaps = Math.max(0, Math.min(100, v)); }, { min: 0, max: 100, title: 'Round the ends', integer: true }),
+        this.num('Mass', () => o.calliMass, (v) => { o.calliMass = Math.max(0, Math.min(100, v)); }, { min: 0, max: 100, title: 'The pen lags behind and smooths the line', reset: D.calliMass, integer: true }),
+        this.num('Tremor', () => o.calliTremor, (v) => { o.calliTremor = Math.max(0, Math.min(100, v)); }, { min: 0, max: 100, title: 'A shaky hand', integer: true })]);
       case 'liquify': {
         const lt = this.ed.tools.get('liquify') as LiquifyTool | undefined;
         if (!lt) return [];
         const t = lt.kind, els: HTMLElement[] = [
           this.select('Mode', (Object.keys(LIQUIFY_NAMES) as LiquifyKind[]).map((k) => [k, LIQUIFY_NAMES[k]] as [LiquifyKind, string]), () => lt.kind, (v) => { lt.kind = v as LiquifyKind; this.ed.hooks.toolOptionsChanged?.(); this.ed.status(lt.hint); }, false, 112),
-          this.num('W', () => Math.round(o.liqWidth), (v) => { o.liqWidth = Math.max(2, v); }, { min: 2, title: 'Brush width (document units; Alt+drag on the canvas, [ / ])', reset: D.liqWidth, width: 74 }),
-          this.num('H', () => Math.round(o.liqHeight), (v) => { o.liqHeight = Math.max(2, v); }, { min: 2, title: 'Brush height', reset: D.liqHeight, width: 74 }),
+          this.num('W', () => Math.round(o.liqWidth), (v) => { o.liqWidth = Math.max(2, v); }, { min: 2, title: 'Brush width (document units; Alt+drag on the canvas, [ / ])', reset: D.liqWidth, width: 74, integer: true }),
+          this.num('H', () => Math.round(o.liqHeight), (v) => { o.liqHeight = Math.max(2, v); }, { min: 2, title: 'Brush height', reset: D.liqHeight, width: 74, integer: true }),
           this.num('Angle', () => o.liqAngle, (v) => { o.liqAngle = deg360(v); }, { suffix: '°', title: 'Brush angle', width: 82 }),
-          this.num('Intensity', () => o.liqIntensity, (v) => { o.liqIntensity = Math.max(1, Math.min(100, v)); }, { min: 1, max: 100, suffix: '%', reset: D.liqIntensity, width: 108 }),
-          this.num('Detail', () => o.liqDetail, (v) => { o.liqDetail = Math.max(1, Math.min(10, Math.round(v))); }, { min: 1, max: 10, title: 'How many anchors the brush adds', reset: D.liqDetail, width: 80 }),
+          this.num('Intensity', () => o.liqIntensity, (v) => { o.liqIntensity = Math.max(1, Math.min(100, v)); }, { min: 1, max: 100, suffix: '%', reset: D.liqIntensity, width: 108, integer: true }),
+          this.num('Detail', () => o.liqDetail, (v) => { o.liqDetail = Math.max(1, Math.min(10, Math.round(v))); }, { min: 1, max: 10, title: 'How many anchors the brush adds', reset: D.liqDetail, width: 80, integer: true }),
         ];
-        if (t !== 'wrinkle') els.push(this.num('Simplify', () => o.liqSimplify, (v) => { o.liqSimplify = Math.max(0, Math.min(100, v)); }, { min: 0, max: 100, title: 'Remove flat anchors afterwards (0: off)', reset: D.liqSimplify, width: 96 }));
+        if (t !== 'wrinkle') els.push(this.num('Simplify', () => o.liqSimplify, (v) => { o.liqSimplify = Math.max(0, Math.min(100, v)); }, { min: 0, max: 100, title: 'Remove flat anchors afterwards (0: off)', reset: D.liqSimplify, width: 96, integer: true }));
         if (t === 'twirl') els.push(this.num('Rate', () => o.liqRate, (v) => { o.liqRate = Math.max(-180, Math.min(180, v)); }, { min: -180, max: 180, suffix: '°', title: 'How fast it turns (minus: the other way)', reset: D.liqRate, width: 86 }));
         if (t === 'wrinkle') els.push(
-          this.num('Complexity', () => o.liqComplexity, (v) => { o.liqComplexity = Math.max(0, Math.min(15, v)); }, { min: 0, max: 15, reset: D.liqComplexity, width: 108 }),
-          this.num('Horizontal', () => o.liqHorizontal, (v) => { o.liqHorizontal = Math.max(0, Math.min(100, v)); }, { min: 0, max: 100, suffix: '%', width: 108 }),
-          this.num('Vertical', () => o.liqVertical, (v) => { o.liqVertical = Math.max(0, Math.min(100, v)); }, { min: 0, max: 100, suffix: '%', reset: D.liqVertical, width: 100 }));
+          this.num('Complexity', () => o.liqComplexity, (v) => { o.liqComplexity = Math.max(0, Math.min(15, v)); }, { min: 0, max: 15, reset: D.liqComplexity, width: 108, integer: true }),
+          this.num('Horizontal', () => o.liqHorizontal, (v) => { o.liqHorizontal = Math.max(0, Math.min(100, v)); }, { min: 0, max: 100, suffix: '%', width: 108, integer: true }),
+          this.num('Vertical', () => o.liqVertical, (v) => { o.liqVertical = Math.max(0, Math.min(100, v)); }, { min: 0, max: 100, suffix: '%', reset: D.liqVertical, width: 100, integer: true }));
         return wrap(els);
       }
-      case 'pathEraser': return wrap([this.num('Width', () => o.pathEraserSize, (v) => { o.pathEraserSize = Math.max(1, Math.min(100, v)); }, { min: 1, max: 100, suffix: 'px', title: 'Eraser width on screen ([ / ])', reset: D.pathEraserSize })]);
+      case 'pathEraser': return wrap([this.num('Width', () => o.pathEraserSize, (v) => { o.pathEraserSize = Math.max(1, Math.min(100, v)); }, { min: 1, max: 100, suffix: 'px', title: 'Eraser width on screen ([ / ])', reset: D.pathEraserSize, integer: true })]);
       case 'mesh': {
         const mt = this.ed.tools.get('mesh') as MeshTool | undefined, m = mt?.mesh();
         if (!mt || !m) return wrap([h('span', { class: 'cb-hint' }, 'Click inside a filled object to give it a mesh gradient')]);
         const pc = mt.pointColor();
         return wrap([
-          this.num('Rows', () => (mt.mesh()?.rows ?? 1) + 1, (v, f) => { if (f) mt.setGrid(v - 1, mt.mesh()?.cols ?? 1); }, { min: 2, max: 33, title: 'Mesh lines across', width: 76 }),
-          this.num('Columns', () => (mt.mesh()?.cols ?? 1) + 1, (v, f) => { if (f) mt.setGrid(mt.mesh()?.rows ?? 1, v - 1); }, { min: 2, max: 33, title: 'Mesh lines down', width: 96 }),
+          this.num('Rows', () => (mt.mesh()?.rows ?? 1) + 1, (v, f) => { if (f) mt.setGrid(v - 1, mt.mesh()?.cols ?? 1); }, { min: 2, max: 33, title: 'Mesh lines across', width: 76, integer: true }),
+          this.num('Columns', () => (mt.mesh()?.cols ?? 1) + 1, (v, f) => { if (f) mt.setGrid(mt.mesh()?.rows ?? 1, v - 1); }, { min: 2, max: 33, title: 'Mesh lines down', width: 96, integer: true }),
           pc ? h('span', { class: 'cb-word' }, `Point${mt.picked.size > 1 ? `s (${mt.picked.size})` : ''}:`) : h('span', { class: 'cb-hint' }, 'Pick points to color them'),
           ...(pc ? [this.color(colorHost('Mesh point', () => mt.pointColor() ?? pc, (c, a, f) => mt.setPointColor(c, a, f), { ed: this.ed }), { cls: 'cb-ci' })] : []),
           h('button', { class: 'btn small cb-btn', title: 'Back to a plain fill', onclick: () => mt.release() }, 'Remove mesh'),
@@ -511,13 +511,13 @@ export class ControlBar extends Panel {
           h('button', { class: 'btn small primary cb-btn', title: 'Make the shapes (Enter, or switch to another tool)', disabled: !bt.active, onclick: () => bt.apply() }, svgIcon(ICONS.check, 12), 'Apply'),
           h('button', { class: 'btn small cb-btn', title: 'Throw this build away (Esc)', disabled: !bt.active, onclick: () => bt.cancel() }, svgIcon(ICONS.close, 12), 'Cancel'),
           h('span', { class: 'cb-sep' }),
-          this.num('Canvas', () => o.canvasOpacity, (v) => set('canvasOpacity', Math.max(0, Math.min(100, Math.round(v)))), { min: 0, max: 100, suffix: '%', title: 'How strong the rest of the canvas shows while building', width: 92, reset: BUILDER_DEFAULTS.canvasOpacity }),
+          this.num('Canvas', () => o.canvasOpacity, (v) => set('canvasOpacity', Math.max(0, Math.min(100, Math.round(v)))), { min: 0, max: 100, suffix: '%', title: 'How strong the rest of the canvas shows while building', width: 92, reset: BUILDER_DEFAULTS.canvasOpacity, integer: true }),
           this.num('Gaps', () => o.gap, (v, f) => { if (f) set('gap', Math.max(0, Math.min(200, v)), true); }, { min: 0, max: 200, suffix: 'px', title: 'Close gaps up to this size, so the areas the shapes almost enclose become pieces (0: only closed areas)', width: 86, reset: 0 }),
           this.check('Chips', () => o.cursorSwatches, (v) => set('cursorSwatches', v), 'Show the current fill (what the included pieces become) and its neighbours by the pointer (← / → pick another swatch)'),
           this.check('Straight line', () => o.straight, (v) => set('straight', v), 'A drag touches what the straight line from its start crosses'),
           this.check('Outlines', () => o.outlines, (v) => set('outlines', v, true), 'Lines (strokes without a fill) and text take part as outlines'),
           this.check('Keep originals', () => o.keepOriginals, (v) => set('keepOriginals', v), 'Leave the selected objects as they are; the built shapes go on top'),
-          this.check('Keep untouched', () => o.keepUntouched, (v) => set('keepUntouched', v), 'Also build the pieces you never touched (off, like Inkscape: only the blue pieces are built). Also in Preferences › Editing'),
+          this.check('Keep untouched', () => o.keepUntouched, (v) => set('keepUntouched', v), 'Also build the pieces you never touched (off: only the blue pieces are built). Also in Preferences › Editing'),
           this.check('Group', () => o.group, (v) => set('group', v), 'Put the built shapes into one group'),
           this.check('Clean up', () => o.clean, (v) => set('clean', v), 'Run Path › Clean Up Path on the built shapes: stacked nodes, spikes, nodes on straight lines and slivers are taken out'),
           h('span', { class: 'cb-hint' }, bt.active ? 'Shift: remove instead · Del: piece' : 'Select overlapping objects first'),
@@ -529,7 +529,7 @@ export class ControlBar extends Panel {
         if (!bt) return [];
         const g = bt.selectedBlend(), s = this.ed.store;
         return wrap([
-          this.num('Steps', () => g?.blend?.steps ?? bt.steps, (v, f) => { bt.setSteps(v); if (f) bt.commitSteps(); }, { min: 1, max: 256, step: 1, decimals: 0, title: 'Shapes between the two ends', width: 84 }),
+          this.num('Steps', () => g?.blend?.steps ?? bt.steps, (v, f) => { bt.setSteps(v); if (f) bt.commitSteps(); }, { min: 1, max: 256, step: 1, decimals: 0, title: 'Shapes between the two ends', width: 84, integer: true }),
           g ? h('button', { class: 'btn small cb-btn', title: 'Rebuild the steps from the ends (after editing them)', onclick: () => { rebuildBlend(s, g.id); s.emit('change'); s.commit('Update blend'); } }, 'Update') : null,
           g ? h('button', { class: 'btn small cb-btn', title: 'Keep only the two ends', onclick: () => { releaseBlend(s, g.id); s.commit('Release blend'); } }, 'Release') : null,
           g ? h('button', { class: 'btn small cb-btn', title: 'Make the steps ordinary paths (no longer a blend)', onclick: () => { expandBlend(s, g.id); s.commit('Expand blend'); this.ed.hooks.toolOptionsChanged?.(); } }, 'Expand') : null,
@@ -542,7 +542,7 @@ export class ControlBar extends Panel {
         const redraw = () => { this.ed.requestRender(); this.ed.hooks.toolOptionsChanged?.(); };
         return wrap([
           this.select('Mode', [['off', 'Off'], ['vertical', 'Mirror left–right'], ['horizontal', 'Mirror top–bottom'], ['both', 'Mirror both ways'], ['radial', 'Radial']], () => sym.mode, (v) => { sym.mode = v as SymmetryMode; redraw(); }, false, 172),
-          sym.mode === 'radial' ? this.num('Copies', () => sym.count, (v) => { sym.count = Math.max(2, Math.min(64, Math.round(v))); redraw(); }, { min: 2, max: 64, step: 1, decimals: 0, width: 88 }) : null,
+          sym.mode === 'radial' ? this.num('Copies', () => sym.count, (v) => { sym.count = Math.max(2, Math.min(64, Math.round(v))); redraw(); }, { min: 2, max: 64, step: 1, decimals: 0, width: 88, integer: true }) : null,
           sym.mode === 'radial' ? this.check('Kaleidoscope', () => sym.kaleido, (v) => { sym.kaleido = v; redraw(); }, 'Each wedge mirrored too') : null,
           sym.mode !== 'off' ? this.num('Angle', () => sym.angle, (v) => { sym.angle = v; redraw(); }, { suffix: '°', min: -360, max: 360, title: 'The mirror line\'s turn', width: 82 }) : null,
           sym.mode !== 'off' ? h('button', { class: 'btn small cb-btn', title: 'Put the center back in the middle of the page', onclick: () => st?.center() }, 'Page center') : null,
@@ -573,7 +573,7 @@ export class ControlBar extends Panel {
           this.check('Keep Δx/Δy legs', () => o.measureLegs, (v) => { o.measureLegs = v; upd(); }, 'Also keep the horizontal and vertical legs: three lines, a right triangle, all snappable'),
           this.check('As guides', () => o.measureGuides, (v) => { o.measureGuides = v; upd(); }, 'New measurements are guide lines: they run across the canvas, and drawing snaps anywhere along them and where they cross (trace a shape over them)'),
           this.act('guides', 'Make every measurement a guide line (again: turn them back)', () => { const all = (this.ed.store.doc.measures ?? []).every((m) => m.guide); setMeasureGuides(this.ed, null, !all); upd(); }, { disabled: !n }),
-          this.check('Crossings', () => o.measureSegments, (v) => { o.measureSegments = v; this.ed.requestRender(); }, 'Mark where the measurement crosses outlines and label each piece (Inkscape)'),
+          this.check('Crossings', () => o.measureSegments, (v) => { o.measureSegments = v; this.ed.requestRender(); }, 'Mark where the measurement crosses outlines and label each piece'),
           this.act('measureLine', 'Keep the measurement shown (Enter)', () => mt.keepCurrent(), { disabled: o.measureKeep }),
           this.act('trash', `Delete all ${n} measurement${n === 1 ? '' : 's'}`, () => { clearMeasures(this.ed); upd(); }, { disabled: !n }),
           h('span', { class: 'cb-hint' }, 'Snaps to nodes, edges, guides and construction guides · Shift: 15° · Alt: free'),

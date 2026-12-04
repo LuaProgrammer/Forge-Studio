@@ -127,7 +127,7 @@ export class LibraryPanel {
   applyStyle(it: LibItem) {
     const s = this.ed.store, ids = topLevelSelection(s);
     const st = JSON.parse(JSON.stringify(it.style)) as NonNullable<LibItem['style']>;
-    if (!ids.length) { this.ed.currentStyle = st; this.ed.currentBoxes = { fill: DEFAULT_FIT_BOX, stroke: DEFAULT_FIT_BOX }; s.emit('change'); toast('Style set for new objects'); return; }
+    if (!ids.length) { this.ed.currentStyle = st; this.ed.currentBoxes = { fill: DEFAULT_FIT_BOX, stroke: DEFAULT_FIT_BOX }; s.emit('change'); toast('Colors set for new objects'); return; }
     const leaves = (id: string): string[] => { const n = s.get(id); return n && (n.type === 'group' || n.type === 'layer') ? n.children.flatMap(leaves) : [id]; };
     for (const id of ids.flatMap(leaves)) s.update(id, { style: JSON.parse(JSON.stringify(st)) }, true);
     s.emit('change');

@@ -30,6 +30,9 @@ check('Docked panels still shown', await W(() => !!document.querySelector('.dock
   const tb = await tab.boundingBox();
   await page.mouse.move(tb.x + 10, tb.y + 5); await page.mouse.down();
   for (let i = 1; i <= 6; i++) await page.mouse.move(tb.x + 10 - i * 10, tb.y + 5 + i * 20);
+  // The empty strip shows only once the drag comes near where it sits: against the right dock.
+  const edge = await W(() => document.querySelector('.dock.right').getBoundingClientRect().left);
+  await page.mouse.move(edge - 20, 300, { steps: 6 }); await wait(100);
   const sr = await W(() => { const r = document.querySelector('.qstrip').getBoundingClientRect(); return [r.x + r.width / 2, r.y + 200]; });
   await page.mouse.move(sr[0], sr[1]); await wait(100); await page.mouse.up(); await wait();
   check('A panel dropped on the empty strip lands there', (await L()).strip.includes('layers'), JSON.stringify((await L()).strip));

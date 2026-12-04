@@ -5,7 +5,7 @@ const browser = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome
 const page = await browser.newPage();
 const errors = [];
 page.on('pageerror', (e) => errors.push(String(e)));
-await page.goto('http://localhost:4173/', { waitUntil: 'networkidle0' });
+await page.goto(process.argv[2] ?? 'http://localhost:4173/', { waitUntil: 'networkidle0' });
 await page.waitForSelector('.home-page', { timeout: 3000 }).catch(() => {});
 await page.evaluate(() => { const a = window.vectorforge; if (a?.docs?.home) a.docs.switchTo(a.docs.index); });
 await wait(300);
@@ -19,6 +19,10 @@ check('Found the Layers tab', !!tabQ);
 const [x, y] = await center(tabQ);
 await page.mouse.move(x, y); await page.mouse.down();
 for (let i = 1; i <= 6; i++) await page.mouse.move(x - i * 20, y + i * 20);
+check('Far from the middle there is no compass yet', await W(() => [...document.querySelectorAll('.dcompass')].every((e) => getComputedStyle(e).display === 'none')));
+// It shows once the pointer comes near where it sits.
+const [mx, my] = await W(() => { const st = document.querySelector('.dcompass').style; return [parseFloat(st.left), parseFloat(st.top)]; });
+await page.mouse.move(mx, my + 70, { steps: 8 });
 const opts = await W(() => [...document.querySelectorAll('.dcompass .dc-b')].map((b) => b.dataset.dir).join());
 check('Dragging a panel shows the compass (left, center, right)', opts === 'l,c,r', opts + ' ' + errors.join('|'));
 const [lx, ly] = await center('.dc-b[data-dir="l"]');

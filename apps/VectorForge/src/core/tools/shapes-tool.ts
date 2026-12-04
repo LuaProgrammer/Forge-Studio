@@ -62,7 +62,7 @@ export class ShapesTool implements Tool {
 
   down(e: PointerInfo) {
     this.ed.snapper.fresh(this.ed.viewport.visibleWorld());
-    this.start = this.ed.snapper.snapPoint(e.world, this.ed.viewport.zoom, e.alt).p;
+    this.start = this.ed.snapper.snapPoint(e.world, this.ed.viewport.zoom, !!e.free).p;
     this.nodeId = null;
   }
 
@@ -70,7 +70,7 @@ export class ShapesTool implements Tool {
     const ed = this.ed, s = ed.store;
     if (!dragging) { if (!this.start) hoverSnap(ed, e); return; }
     if (!this.start) return;
-    const sp = ed.snapper.snapDrag(e.world, ed.viewport.zoom, { bypass: e.alt, what: 'point', from: this.start });
+    const sp = ed.snapper.snapDrag(e.world, ed.viewport.zoom, { bypass: !!e.free, what: 'point', from: this.start });
     ed.overlay.lines = sp.lines;
     let p = sp.p;
     const a = this.start;

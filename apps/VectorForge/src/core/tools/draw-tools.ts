@@ -1,3 +1,4 @@
+import { toolKey, held } from '../bindings';
 import { apply, invert, type Vec } from '../math/matrix';
 import type { Editor, PointerInfo, Tool } from '../editor';
 import { createNode } from '../model/factory';
@@ -116,13 +117,13 @@ abstract class DragShape implements Tool {
   protected mods = { shift: false, ctrl: false, alt: false };
   constructor(protected ed: Editor) {}
   busy() { return !!this.a; }
-  down(e: PointerInfo) { this.ed.snapper.prepare([], this.ed.viewport.visibleWorld()); this.a = this.ed.snapper.snapPoint(e.world, this.ed.viewport.zoom, e.alt).p; this.b = this.a; }
+  down(e: PointerInfo) { this.ed.snapper.prepare([], this.ed.viewport.visibleWorld()); this.a = this.ed.snapper.snapPoint(e.world, this.ed.viewport.zoom, !!e.free).p; this.b = this.a; }
   move(e: PointerInfo, dragging: boolean) {
     if (!dragging && !this.a) { hoverSnap(this.ed, e); return; }
     if (!dragging || !this.a) return;
-    this.mods = { shift: e.shift, ctrl: e.ctrl, alt: e.alt };
+    this.mods = { shift: held('line.angle', e), ctrl: !!e.constrain, alt: e.alt };
     // The end snaps as a segment from the start: construction guides through it, square onto a path (VectorCraft).
-    const sp = this.ed.snapper.snapDrag(e.world, this.ed.viewport.zoom, { bypass: e.alt, what: 'point', from: this.a });
+    const sp = this.ed.snapper.snapDrag(e.world, this.ed.viewport.zoom, { bypass: !!e.free, what: 'point', from: this.a });
     this.b = sp.p; this.ed.overlay.lines = sp.lines;
     this.ed.requestRender();
   }
@@ -244,7 +245,7 @@ export class SpiralTool extends DragShape {
     const hit = this.hitHandle(e.screen);
     if (hit) {
       const sp = liveSpiral(this.ed.store.get(hit.id))!;
-      this.edit = { ...hit, p0: { ...sp }, start: e.world, theta: 2 * Math.PI * sp.revo + sp.arg, moved: false, mods: { shift: e.shift, alt: e.alt } };
+      this.edit = { ...hit, p0: { ...sp }, start: e.world, theta: 2 * Math.PI * sp.revo + sp.arg, moved: false, mods: { shift: held('spiral.turn', e), alt: held('spiral.scale', e) } };
       return;
     }
     super.down(e);
@@ -260,10 +261,10 @@ export class SpiralTool extends DragShape {
     const s = ed.store, q = apply(invert(s.worldMatrix(d.id)), e.world), p = { ...d.p0 };
     const dx = q.x - p.cx, dy = q.y - p.cy, dist = Math.hypot(dx, dy);
     let ang = Math.atan2(dy, dx);
-    if (e.ctrl) ang = Math.round(ang / (Math.PI / 12)) * (Math.PI / 12);
+    if (e.constrain) ang = Math.round(ang / (Math.PI / 12)) * (Math.PI / 12);
     if (d.which === 'outer') {
-      if (e.shift) { p.rad = dist; p.arg = ang - 2 * Math.PI * p.revo; }
-      else if (e.alt) p.rad = dist;
+      if (held('spiral.turn', e)) { p.rad = dist; p.arg = ang - 2 * Math.PI * p.revo; }
+      else if (held('spiral.scale', e)) p.rad = dist;
       else {
         // Roll / unroll: follow the pointer around (unwrapped), the end stays under it.
         const cur = 2 * Math.PI * (this.lastRevo ?? p.revo) + p.arg;
@@ -272,7 +273,7 @@ export class SpiralTool extends DragShape {
         p.rad = dist;
         this.lastRevo = p.revo;
       }
-    } else if (e.alt) {
+    } else if (held('spiral.scale', e)) {
       // Divergence by moving up / down.
       p.exp = Math.max(0.01, Math.min(1000, d.p0.exp * Math.pow(2, -(e.world.y - d.start.y) * ed.viewport.zoom / 60)));
     } else {
@@ -358,8 +359,9 @@ export class PolyStarTool extends DragShape {
     s.commit(node.name);
   }
   key(e: KeyboardEvent) {
-    if (!this.a || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return false;
-    const o = this.ed.options, d = e.key === 'ArrowUp' ? 1 : -1;
+    const more = toolKey('draw.more', e);
+    if (!this.a || (!more && !toolKey('draw.less', e))) return false;
+    const o = this.ed.options, d = more ? 1 : -1;
     if (this.id === 'star') o.starPoints = Math.max(3, Math.min(64, o.starPoints + d)); else o.polygonSides = Math.max(3, Math.min(64, o.polygonSides + d));
     this.ed.hooks.toolOptionsChanged?.();
     this.ed.requestRender();
@@ -395,13 +397,13 @@ export class CurvatureTool implements Tool {
   constructor(private ed: Editor) {}
   busy() { return false; }
   down(e: PointerInfo) {
-    const p = this.ed.snapper.snapPoint(e.world, this.ed.viewport.zoom, e.alt).p;
+    const p = this.ed.snapper.snapPoint(e.world, this.ed.viewport.zoom, !!e.free).p;
     if (this.pts.length >= 3) {
       const f = this.ed.viewport.toScreen(this.pts[0]);
       if (Math.hypot(f.x - e.screen.x, f.y - e.screen.y) <= 8) { this.finish(true); return; }
     }
     this.pts.push(p);
-    this.corners.push(e.alt);
+    this.corners.push(held('curve.corner', e));
     this.ed.requestRender();
   }
   dblclick() { if (this.corners.length) this.corners[this.corners.length - 1] = true; }

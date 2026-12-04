@@ -7,6 +7,7 @@
 //   ◇ spacing (diamond, cell corner) — the gaps between tiles, across and down at once
 // Alt+click a handle resets what it controls. Esc or Enter goes back to the previous tool. Every drag is one undo step.
 // It stays on until then (or another tool is picked): clicks elsewhere, and the pop-up closing, don't end it.
+import { held } from '../bindings';
 import { apply, invert, type Mat, type Vec } from '../math/matrix';
 import type { Editor, PointerInfo, Tool } from '../editor';
 import type { Paint, PatternPaint } from '../model/types';
@@ -97,7 +98,7 @@ export class PatternTool implements Tool {
     if (!f) { this.done(); return; }
     const k = this.hit(e.screen);
     if (!k) return;
-    if (e.alt && k !== 'body') {
+    if (held('pattern.reset', e) && k !== 'body') {
       // Alt+click: reset what the handle controls.
       const reset: Partial<PatternPaint> = k === 'origin' ? { dx: 0, dy: 0 } : k === 'turn' ? { rotation: 0 } : k === 'size' ? { scale: 100, scaleY: undefined } : { spacingX: 0, spacingY: 0 };
       this.target()!.set({ ...f.p, ...reset }, true);
@@ -115,19 +116,19 @@ export class PatternTool implements Tool {
     }
     const t = this.target(); if (!t) return;
     const { knot, start, p0, f0 } = this.drag;
-    const constrain = e.constrain ?? e.ctrl;
+    const constrain = e.constrain ?? e.ctrl, straight = held('line.angle', e);
     let next: PatternPaint = { ...p0 };
     if (knot === 'origin' || knot === 'body') {
       // Move by the pointer's travel in the object's own space (any direction).
       const inv = invert(f0.m), a = apply(inv, start), b = apply(inv, e.world);
       let dx = b.x - a.x, dy = b.y - a.y;
-      if (e.shift) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }
+      if (straight) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }
       next = { ...p0, dx: (p0.dx ?? 0) + dx, dy: (p0.dy ?? 0) + dy };
     } else if (knot === 'size') {
       // The tile's far corner follows the pointer: width and height at once (in the turned frame).
       const q = this.toFrame(f0, e.world);
       let w = Math.max(0.5, q.x), hh = Math.max(0.5, q.y);
-      if (constrain || e.shift) { const k = Math.max(w / f0.tw, hh / f0.th); w = f0.tw * k; hh = f0.th * k; }
+      if (constrain || straight) { const k = Math.max(w / f0.tw, hh / f0.th); w = f0.tw * k; hh = f0.th * k; }
       const sx = (w / p0.w) * 100, sy = (hh / p0.h) * 100;
       next = { ...p0, scale: round(sx), scaleY: Math.abs(sx - sy) < 1e-6 ? undefined : round(sy) };
     } else if (knot === 'turn') {

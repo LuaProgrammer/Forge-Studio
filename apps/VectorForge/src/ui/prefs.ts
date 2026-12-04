@@ -1,4 +1,5 @@
 /** User preferences (stored in localStorage, not in documents). */
+import { setBindingSource } from '../core/bindings';
 import type { Theme } from './theme';
 import type { WorkspacePrefs } from './workspace';
 import type { SnapSettings } from '../core/snapping/snapper';
@@ -109,11 +110,13 @@ export interface Prefs {
   startScreen?: boolean;
   /** Only the document in front stays loaded; the other tabs are packed away until clicked (default on). */
   unloadTabs?: boolean;
-  /** The key that constrains (15° steps, proportions, one axis): Ctrl (default, Inkscape) or Shift (Illustrator). */
+  /** Changed modifier keys (core/bindings.ts): action id → "Alt", "Ctrl+Shift"…; '' means none. */
+  modKeys?: Record<string, string>;
+  /** Old settings (up to 0.8.4), read once into `modKeys`. */
   constrainKey?: 'ctrl' | 'shift';
-  /** Skew: 'side' (default) moves only the dragged side, 'both' skews around the middle; `skewKey` held does the other. */
-  skewMode?: 'side' | 'both';
   skewKey?: 'shift' | 'ctrl';
+  /** Skew: 'side' (default) moves only the dragged side, 'both' skews around the middle; the skew key does the other. */
+  skewMode?: 'side' | 'both';
   /** Alt+wheel: step through the Layers panel's rows (default) or only through what is under the pointer. */
   altWheel?: 'layers' | 'pointer';
   /** Node tool: dragging a box around nodes picks their corner handles too (default on). */
@@ -215,6 +218,12 @@ function load(): Prefs {
   try { return { ...PREFS_DEFAULT, ...(JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Prefs>) }; } catch { return { ...PREFS_DEFAULT }; }
 }
 export const PREFS: Prefs = typeof localStorage !== 'undefined' ? load() : { ...PREFS_DEFAULT };
+// The two modifier choices of earlier versions become entries of the modifier list.
+if (PREFS.constrainKey || PREFS.skewKey) {
+  PREFS.modKeys = { ...(PREFS.constrainKey === 'shift' ? { 'drag.constrain': 'Shift', 'drag.center': 'Ctrl' } : {}), ...(PREFS.skewKey === 'ctrl' ? { 'drag.skew': 'Ctrl' } : {}), ...PREFS.modKeys };
+  delete PREFS.constrainKey; delete PREFS.skewKey;
+}
+setBindingSource(() => PREFS);
 
 export const SWATCH_DEFAULTS = { gap: 1, pinScale: 125 };
 /** Notification times in seconds (Preferences › Interface › Notifications). */

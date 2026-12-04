@@ -7,6 +7,7 @@
 // inside the elliptical, rotated brush. Twirl, Pucker and Bloat keep working while the brush holds still. Wrinkle's
 // noise is a hash of the dab and anchor numbers, so a stroke always gives the same result. Afterwards Simplify removes
 // anchors that ended up lying flat between their neighbors.
+import { toolKey, held } from '../bindings';
 import type { Editor, PointerInfo, Tool } from '../editor';
 import type { Anchor, PathData, PathNode, SubPath, VNode } from '../model/types';
 import { apply, invert, type Mat, type Vec } from '../math/matrix';
@@ -217,8 +218,9 @@ export class LiquifyTool implements Tool {
     return { kind: this.kind, width: o.liqWidth, height: o.liqHeight, angle: o.liqAngle, intensity: o.liqIntensity / 100, detail: o.liqDetail, simplify: o.liqSimplify, rate: o.liqRate, complexity: o.liqComplexity, horizontal: o.liqHorizontal / 100, vertical: o.liqVertical / 100 };
   }
   key(e: KeyboardEvent) {
-    if (e.key === '[' || e.key === ']') {
-      const o = this.ed.options, f = e.key === ']' ? 1.2 : 0.83;
+    const up = toolKey('brush.larger', e);
+    if (up || toolKey('brush.smaller', e)) {
+      const o = this.ed.options, f = up ? 1.2 : 0.83;
       o.liqWidth = Math.max(2, Math.min(5000, o.liqWidth * f)); o.liqHeight = Math.max(2, Math.min(5000, o.liqHeight * f));
       this.ed.hooks.toolOptionsChanged?.(); this.ed.requestRender(); return true;
     }
@@ -227,7 +229,7 @@ export class LiquifyTool implements Tool {
   private altSize: { start: Vec; w: number; h: number } | null = null;
   down(e: PointerInfo) {
     if (e.button !== 0) return;
-    if (e.alt) { this.altSize = { start: e.screen, w: this.ed.options.liqWidth, h: this.ed.options.liqHeight }; return; }
+    if (held('brush.resize', e)) { this.altSize = { start: e.screen, w: this.ed.options.liqWidth, h: this.ed.options.liqHeight }; return; }
     this.last = e.world; this.carry = 0; this.dabNo = 0; this.touched.clear(); this.salt = (Math.random() * 0x7fffffff) | 0; this.prevDab = null;
     this.stroke([e.world]);
     if (holds(this.kind)) this.timer = window.setInterval(() => { if (this.last) this.stroke([this.last]); }, 70);
@@ -239,7 +241,7 @@ export class LiquifyTool implements Tool {
       // Alt+drag sizes the brush (Illustrator): sideways the width, up and down the height (Shift: a circle).
       const o = this.ed.options, z = this.ed.viewport.zoom, a = this.altSize;
       o.liqWidth = Math.max(2, a.w + ((e.screen.x - a.start.x) * 2) / z);
-      o.liqHeight = e.shift ? o.liqWidth : Math.max(2, a.h - ((e.screen.y - a.start.y) * 2) / z);
+      o.liqHeight = held('line.angle', e) || e.constrain ? o.liqWidth : Math.max(2, a.h - ((e.screen.y - a.start.y) * 2) / z);
       this.ed.hooks.toolOptionsChanged?.();
       return;
     }

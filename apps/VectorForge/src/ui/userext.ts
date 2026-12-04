@@ -39,7 +39,7 @@ import LONG_SHADOW from '../../docs/examples/long-shadow.vfext.js?raw';
 
 /** Examples that come with the app (Manage Extensions › Add example). */
 export const EXAMPLES: { name: string; code: string }[] = [
-  { name: 'Object Wrapper & Whiten (from Inkscape)', code: OBJECT_WRAPPER },
+  { name: 'Object Wrapper & Whiten', code: OBJECT_WRAPPER },
   { name: 'Hue Changer (the built-in one, as an editable copy)', code: HUE_CHANGER },
   { name: 'Sticker Outline (the built-in one, as an editable copy)', code: STICKER },
   { name: 'Long Shadow / Extrude (the built-in one, as an editable copy)', code: LONG_SHADOW },
@@ -486,7 +486,7 @@ vf.register({
       title: 'Row of Squares',
       live: true,
       fields: [
-        { key: 'count', label: 'Count', type: 'number', value: 5, min: 1, max: 50 },
+        { key: 'count', label: 'Count', type: 'number', value: 5, min: 1, max: 50, integer: true },
         { key: 'size', label: 'Size', type: 'number', value: 40, min: 1, suffix: 'px' },
         { key: 'color', label: 'Color', type: 'color', value: '#4c8dff' },
       ],

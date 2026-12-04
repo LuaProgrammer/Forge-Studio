@@ -1,3 +1,4 @@
+import { held, toolKey } from '../bindings';
 import { apply, applyVec, invert, type Vec } from '../math/matrix';
 import type { Editor, PointerInfo, Tool } from '../editor';
 import type { Anchor, PathData, PathNode, SubPath } from '../model/types';
@@ -26,6 +27,10 @@ export type NodeAction = 'insert' | 'delete' | 'join' | 'break' | 'joinSeg' | 'd
 /** A transform handle around the selected nodes: (u, v) on their box, 0.5 = the middle of a side. */
 type NodeHandle = { u: number; v: number; rotate: boolean };
 const NODE_HANDLES: [number, number][] = [[0, 0], [0.5, 0], [1, 0], [1, 0.5], [1, 1], [0.5, 1], [0, 1], [0, 0.5]];
+
+/** The Node tool's rebindable keys (core/bindings.ts) and what each does. */
+const NODE_KEYS: [string, NodeAction][] = [['node.cusp', 'cusp'], ['node.smooth', 'smooth'], ['node.symmetric', 'symmetric'], ['node.auto', 'auto'], ['node.line', 'line'], ['node.curve', 'curve'],
+  ['node.join', 'join'], ['node.breakApart', 'break'], ['node.joinSeg', 'joinSeg'], ['node.delSeg', 'delSeg'], ['node.insert', 'insert']];
 
 /**
  * Node tool (Inkscape N / F2, Illustrator Direct Selection A): edit anchors and handles, round any
@@ -202,9 +207,9 @@ export class DirectTool implements Tool {
       const all = this.widgets();
       // Without selected nodes or corners a widget works on its own corner; with nodes selected, on all of theirs.
       const scope = this.sel.size ? all : [cw];
-      if (e.ctrl) { cycleCornerStyle(ed, cornerTargets(scope, cw, false)); return; }
+      if (held('corner.cycle', e)) { cycleCornerStyle(ed, cornerTargets(scope, cw, false)); return; }
       if (e.clicks >= 2) { const onNodes = all.filter((w) => this.sel.has(akey(w.node, Math.max(0, w.sub), w.i))); ed.hooks.cornerOptions?.(cornerDoubleClick(cw, all, onNodes.length > 1 && onNodes.includes(cw) ? onNodes : cornerTargets(scope, cw, false))); ed.requestRender(); return; }
-      const cd = cornerPress(cw, cornerSel.size || e.shift ? all : scope, e.shift);
+      const cd = cornerPress(cw, cornerSel.size || held('sel.add', e) ? all : scope, held('sel.add', e));
       if (cd) this.drag = { kind: 'corner', ...cd };
       ed.requestRender();
       return;
@@ -230,16 +235,18 @@ export class DirectTool implements Tool {
     }
     const a = this.hitAnchor(e.screen);
     if (a) {
-      // Inkscape: Ctrl+click toggles cusp/smooth, Ctrl+Alt+click deletes.
-      if (e.ctrl) {
+      // Ctrl+click toggles cusp/smooth, Ctrl+Alt+click deletes (both rebindable).
+      const del = held('node.delete', e);
+      if (del || held('node.type', e)) {
         this.sel = new Set([a]);
-        if (e.alt) this.deleteSelected();
+        if (del) this.deleteSelected();
         else this.editSelected('Toggle node type', (d, list) => { for (const q of list) { const n = d[q.s].nodes[q.i]; if (n.smooth || n.ix !== n.x || n.ox !== n.x) retract(n); else autoSmooth(d[q.s], q.i); } });
         return;
       }
       // Clicking a node that is already selected (with others) flips the handles around them: scale ⇄ rotate.
-      const toggle = !e.shift && this.sel.has(a) && this.sel.size >= 2;
-      if (e.shift) { if (this.sel.has(a)) this.sel.delete(a); else this.sel.add(a); }
+      const add = held('sel.add', e);
+      const toggle = !add && this.sel.has(a) && this.sel.size >= 2;
+      if (add) { if (this.sel.has(a)) this.sel.delete(a); else this.sel.add(a); }
       else if (!this.sel.has(a)) { this.sel.clear(); this.sel.add(a); this.xfMode = 'scale'; }
       const ids = [...new Set([...this.sel].map((k) => parseKey(k).id))];
       const orig = new Map(ids.map((id) => [id, clonePath(this.geom(id) ?? [])]));
@@ -254,7 +261,7 @@ export class DirectTool implements Tool {
     }
     // Anywhere along a path's outline (Inkscape): drag to bend that segment. Works on the paths being edited and on any
     // other path or shape under the pointer, which gets selected on the way. A click without dragging is a click.
-    if (!e.shift && !e.ctrl) {
+    if (!held('sel.add', e) && !e.ctrl) {
       const under = ed.hitLeaf(e.world);
       const cands = [...this.targets(), ...(under && !this.targets().includes(under) && ['path', 'rect', 'star'].includes(s.get(under)?.type ?? '') && !s.isLocked(under) ? [under] : [])];
       for (const id of cands) {
@@ -269,15 +276,15 @@ export class DirectTool implements Tool {
     }
     const hit = ed.hit(e.world, true);
     if (hit && !this.targets().includes(hit)) {
-      s.setSelection(e.shift ? [...s.selection, hit] : [hit]);
-      if (!e.shift) this.sel.clear();
+      s.setSelection(held('sel.add', e) ? [...s.selection, hit] : [hit]);
+      if (!held('sel.add', e)) this.sel.clear();
       return;
     }
     // Empty space: a press starts a rubber band over the nodes. A single click only lets go of the selected nodes;
     // the path stays in the Node tool. A double-click on empty space goes back to the Selection tool.
     if (e.clicks <= 1) this.beforeClick = { sel: [...s.selection], nodes: new Set(this.sel) };
     const hadNodes = this.sel.size > 0;
-    if (!e.shift) this.sel.clear();
+    if (!held('sel.add', e)) this.sel.clear();
     this.drag = { kind: 'marquee', start: e.world, base: new Set(this.sel), hadNodes, empty: !hit };
     ed.requestRender();
   }
@@ -325,7 +332,7 @@ export class DirectTool implements Tool {
       return;
     }
     if (d.kind === 'corner') {
-      cornerDragTo(ed, d, e.world, ed.snapper.pixelOn && !e.alt);
+      cornerDragTo(ed, d, e.world, ed.snapper.pixelOn && !e.free);
       ed.status(d.relative ? `${d.targets.length} corners, each ${d.r - d.w.r >= 0 ? '+' : '−'}${Math.round(Math.abs(d.r - d.w.r) * 100) / 100}` : `Corner radius ${Math.round(d.r * 100) / 100}`);
       return;
     }
@@ -338,7 +345,7 @@ export class DirectTool implements Tool {
       const pk = parseKey(d.primary);
       const pa = d.orig.get(pk.id)![pk.s].nodes[pk.i];
       const pw = apply(s.worldMatrix(pk.id), pa);
-      const sp = ed.snapper.snapPoint({ x: pw.x + dx, y: pw.y + dy }, ed.viewport.zoom, e.alt, pa.smooth ? 'smooth' : 'cusp');
+      const sp = ed.snapper.snapPoint({ x: pw.x + dx, y: pw.y + dy }, ed.viewport.zoom, !!e.free, pa.smooth ? 'smooth' : 'cusp');
       dx = sp.p.x - pw.x; dy = sp.p.y - pw.y;
       ed.overlay.lines = sp.lines;
       for (const [id, orig] of d.orig) {
@@ -379,8 +386,9 @@ export class DirectTool implements Tool {
       const a = nd[si].nodes[i];
       // The handle snaps as a point leaving its node (unless Ctrl or Shift hold it to an angle or a line).
       let wq = e.world;
-      if (!e.ctrl && !e.shift) {
-        const sp = ed.snapper.snapDrag(e.world, ed.viewport.zoom, { bypass: e.alt, what: 'handle', handle: true, from: apply(s.worldMatrix(id), d.orig[si].nodes[i]) });
+      const both0 = held('node.both', e), alone = held('node.break', e);
+      if (!e.constrain && !both0) {
+        const sp = ed.snapper.snapDrag(e.world, ed.viewport.zoom, { bypass: !!e.free, what: 'handle', handle: true, from: apply(s.worldMatrix(id), d.orig[si].nodes[i]) });
         wq = sp.p; ed.overlay.lines = sp.lines;
       } else ed.snapper.hint = null;
       let q = apply(invert(s.worldMatrix(id)), wq);
@@ -389,7 +397,7 @@ export class DirectTool implements Tool {
       // Shift keeps both handles pointing where they point and changes their length together: the one you drag
       // follows the pointer along its own line, the other grows or shrinks by the same amount along its line.
       let both = false;
-      if (e.shift) {
+      if (both0) {
         const hx = (d.which === 'in' ? a.ix : a.ox) - a.x, hy = (d.which === 'in' ? a.iy : a.oy) - a.y, L0 = Math.hypot(hx, hy);
         if (L0 > 1e-9) {
           const ux = hx / L0, uy = hy / L0, L = Math.max(0, (q.x - a.x) * ux + (q.y - a.y) * uy);
@@ -404,7 +412,7 @@ export class DirectTool implements Tool {
       }
       if (d.which === 'in') { a.ix = q.x; a.iy = q.y; } else { a.ox = q.x; a.oy = q.y; }
       // Alt drags the handle on its own: the node becomes a cusp (Illustrator's Option-drag, Inkscape's Shift+C).
-      if (e.alt) a.smooth = false;
+      if (alone) a.smooth = false;
       else if (a.smooth && !both) mirror(a, d.which);
       node.d = nd;
       s.changed(id);
@@ -487,7 +495,6 @@ export class DirectTool implements Tool {
 
   key(e: KeyboardEvent): boolean {
     const s = this.ed.store;
-    const K = e.key.toLowerCase();
     if ((e.key === 'Delete' || e.key === 'Backspace') && this.sel.size) { this.deleteSelected(); return true; }
     if (e.key === 'Escape') {
       if (this.drag) { s.revert(); this.drag = null; return true; }
@@ -495,18 +502,14 @@ export class DirectTool implements Tool {
       if (this.sel.size) { this.sel.clear(); this.ed.requestRender(); return true; }
       return false;
     }
-    if ((e.ctrlKey || e.metaKey) && K === 'a' && !e.shiftKey) {
+    if (toolKey('node.selectAll', e)) {
       for (const id of this.targets()) this.geom(id)?.forEach((sp, si) => sp.nodes.forEach((_, i) => this.sel.add(akey(id, si, i))));
       this.ed.requestRender();
       return true;
     }
     if (!this.sel.size) return false;
-    if (e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
-      const map: Record<string, NodeAction> = { c: 'cusp', s: 'smooth', y: 'symmetric', a: 'auto', l: 'line', u: 'curve', j: 'join', b: 'break' };
-      if (map[K]) { this.nodeAction(map[K]); return true; }
-    }
-    if (e.altKey && !e.ctrlKey && !e.shiftKey && (K === 'j' || K === 'b')) { this.nodeAction(K === 'j' ? 'joinSeg' : 'delSeg'); return true; }
-    if (e.key === 'Insert' || (e.key === '+' && !e.ctrlKey)) { this.nodeAction('insert'); return true; }
+    const act = NODE_KEYS.find(([id]) => toolKey(id, e));
+    if (act) { this.nodeAction(act[1]); return true; }
     if (e.key.startsWith('Arrow')) {
       const step = (e.shiftKey ? 10 : 1) * this.ed.options.nudge;
       const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0, dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;

@@ -40,6 +40,8 @@ export interface ExtField {
   title?: string;
   /** Numbers: ends, step, unit. */
   min?: number; max?: number; step?: number; suffix?: string; decimals?: number;
+  /** Numbers: whole numbers only (a typed fraction rounds). On by itself when `decimals` is 0. */
+  integer?: boolean;
   /** select / segmented / radio / list choices: `[value, label]`, a plain string, or `{ value, label, icon }`. */
   options?: Option[];
   /** pair / point / size: the two labels (default X / Y or W / H) and whether they start linked. */
@@ -172,11 +174,11 @@ export function buildForm(ed: Editor, fields: ExtField[], values: Values, change
     let el: HTMLElement, sync: (() => void) | undefined;
     switch (f.type) {
       case 'number': {
-        const nb = new NumberBox({ label: f.label, icon: f.icon as IconName | undefined, title: f.title ?? f.label, get: num, set: (v, fin) => put(f, v, fin), min: f.min, max: f.max, step: f.step ?? 1, suffix: f.suffix, decimals: f.decimals, prop: null, width: f.width });
+        const nb = new NumberBox({ label: f.label, icon: f.icon as IconName | undefined, title: f.title ?? f.label, get: num, set: (v, fin) => put(f, v, fin), min: f.min, max: f.max, step: f.step ?? 1, suffix: f.suffix, decimals: f.decimals, integer: f.integer, prop: null, width: f.width });
         el = nb.el; sync = () => nb.sync(); break;
       }
       case 'slider': {
-        const sl = new Slider({ label: f.label ?? '', title: f.title, get: num, set: (v, fin) => put(f, v, fin), min: f.min ?? 0, max: f.max ?? 100, step: f.step ?? 1, suffix: f.suffix, decimals: f.decimals, def: f.value as number | undefined, prop: null });
+        const sl = new Slider({ label: f.label ?? '', title: f.title, get: num, set: (v, fin) => put(f, v, fin), min: f.min ?? 0, max: f.max ?? 100, step: f.step ?? 1, suffix: f.suffix, decimals: f.decimals, integer: f.integer, def: f.value as number | undefined, prop: null });
         el = sl.el; sync = () => sl.sync(); break;
       }
       case 'angle': {
@@ -200,7 +202,7 @@ export function buildForm(ed: Editor, fields: ExtField[], values: Values, change
         const read = (): [number, number] => { const v = values[k] as unknown; return Array.isArray(v) ? [Number(v[0]) || 0, Number(v[1]) || 0] : v && typeof v === 'object' ? [Number((v as Record<string, number>)[ka]) || 0, Number((v as Record<string, number>)[kb]) || 0] : [0, 0]; };
         const write = (a: number, b: number) => (f.type === 'pair' ? [a, b] : { [ka]: a, [kb]: b });
         let link = !!f.linked;
-        const pb = new PairBox({ labels: labs, get: [() => read()[0], () => read()[1]], set: (a, b, fin) => put(f, write(a, b), fin), linked: () => link, setLinked: (v) => { link = v; }, min: f.min, max: f.max, step: f.step, suffix: f.suffix, decimals: f.decimals, title: f.title ?? f.label });
+        const pb = new PairBox({ labels: labs, get: [() => read()[0], () => read()[1]], set: (a, b, fin) => put(f, write(a, b), fin), linked: () => link, setLinked: (v) => { link = v; }, min: f.min, max: f.max, step: f.step, suffix: f.suffix, decimals: f.decimals, integer: f.integer, title: f.title ?? f.label });
         el = labeled(f, pb.el); sync = () => pb.sync(); break;
       }
       case 'text': {

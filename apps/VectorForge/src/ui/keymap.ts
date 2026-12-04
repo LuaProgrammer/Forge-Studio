@@ -1,8 +1,11 @@
 // Keyboard: every command is an action with key combos per scheme. Inkscape's keys are the default (the control
 // scheme people know from Inkscape); Illustrator's are one click away in Preferences › Keyboard, and any action can
 // be rebound there (overrides are stored per action in PREFS.keys).
+import { comboOf, TOOL_KEYS, toolKeysFor } from '../core/bindings';
 import { displayKey } from './keyname';
 import { PREFS, setPrefs } from './prefs';
+
+export { comboOf };
 
 export interface Action { id: string; label: string; cat: string; run: () => void; enabled?: () => boolean; /** Why it can't run now (a disabled menu row's tooltip). */ why?: () => string; /** A toggle: is it on (its button shows pressed). */ checked?: () => boolean }
 
@@ -63,27 +66,15 @@ const NUDGES: Scheme = {};
 for (const [d, k] of [['Left', 'ArrowLeft'], ['Right', 'ArrowRight'], ['Up', 'ArrowUp'], ['Down', 'ArrowDown']] as const) {
   NUDGES[`edit.nudge${d}`] = [k]; NUDGES[`edit.nudge${d}10`] = [`Shift+${k}`]; NUDGES[`edit.nudge${d}Px`] = [`Alt+${k}`];
 }
-for (const sc of [INKSCAPE, ILLUSTRATOR]) for (const [id, k] of Object.entries(NUDGES)) sc[id] ??= k;
+/** The system's own keys: the app copies and pastes through the browser, and Esc always lets go. Not changeable. */
+export const FIXED_KEYS: Scheme = { 'edit.cut': ['Ctrl+X'], 'edit.copy': ['Ctrl+C'], 'edit.paste': ['Ctrl+V'], 'select.none': ['Escape'] };
+// Arrow keys with Ctrl scroll the view.
+for (const d of ['Left', 'Right', 'Up', 'Down']) NUDGES[`view.pan${d}`] = [`Ctrl+Arrow${d}`];
+for (const sc of [INKSCAPE, ILLUSTRATOR]) { for (const [id, k] of Object.entries(NUDGES)) sc[id] ??= k; Object.assign(sc, FIXED_KEYS); }
 export const SCHEMES = { inkscape: INKSCAPE, illustrator: ILLUSTRATOR };
 
-/** Combo string for a keyboard event, e.g. "Ctrl+Shift+K", "Ctrl++", "F2", "Shift+Tab". */
-export function comboOf(e: KeyboardEvent): string {
-  const parts: string[] = [];
-  if (e.ctrlKey || e.metaKey) parts.push('Ctrl');
-  if (e.altKey) parts.push('Alt');
-  let k = e.key;
-  if (k === ' ') k = 'Space';
-  if (k.length === 1) {
-    if (/[a-z]/i.test(k)) { if (e.shiftKey) parts.push('Shift'); k = k.toUpperCase(); }
-    else if (/[0-9]/.test(k) && e.shiftKey) parts.push('Shift'); // digits keep Shift; symbols imply it
-  } else if (e.shiftKey && !['Shift', 'Control', 'Alt', 'Meta'].includes(k)) parts.push('Shift');
-  // Alt+symbol on some layouts produces dead/other characters: fall back to the physical key.
-  if ((e.altKey || e.ctrlKey) && e.code.startsWith('Digit') && !/[0-9]/.test(k) && k.length === 1 && !'()*^%#!'.includes(k)) k = e.code.slice(5);
-  parts.push(k);
-  return parts.join('+');
-}
-
 export function keysFor(id: string): string[] {
+  if (FIXED_KEYS[id]) return FIXED_KEYS[id];
   return PREFS.keys[id] ?? SCHEMES[PREFS.keyScheme]?.[id] ?? [];
 }
 
@@ -110,9 +101,15 @@ export class Keymap {
   setKeys(id: string, combos: string[]) {
     const keys = { ...PREFS.keys, [id]: combos };
     // A combo belongs to one action: take it away from others.
-    for (const other of this.actions.keys()) if (other !== id) { const cur = keysFor(other); const left = cur.filter((c) => !combos.includes(c)); if (left.length !== cur.length) keys[other] = left; }
+    for (const other of this.actions.keys()) if (other !== id && !FIXED_KEYS[other]) { const cur = keysFor(other); const left = cur.filter((c) => !combos.includes(c)); if (left.length !== cur.length) keys[other] = left; }
     setPrefs({ keys });
     this.reindex();
+  }
+  /** Rebind a tool's own key (core/bindings.ts). Tool keys only compete with the same tool's keys. */
+  setToolKeys(id: string, combos: string[]) {
+    const keys = { ...PREFS.keys, [id]: combos }, cat = TOOL_KEYS.find((t) => t.id === id)?.cat;
+    for (const t of TOOL_KEYS) if (t.id !== id && t.cat === cat) { const cur = toolKeysFor(t.id); const left = cur.filter((c) => !combos.includes(c)); if (left.length !== cur.length) keys[t.id] = left; }
+    setPrefs({ keys });
   }
   resetKeys() { setPrefs({ keys: {} }); this.reindex(); }
 }

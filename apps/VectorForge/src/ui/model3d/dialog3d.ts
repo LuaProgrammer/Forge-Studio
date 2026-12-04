@@ -82,7 +82,7 @@ export function import3dDialog(ed: Editor, files?: File[]) {
     deg('pitch', 'Pitch', -90, 90, 'Tilt towards you (drag the view up and down)'),
     deg('roll', 'Roll', -180, 180, 'Roll around the view axis (Shift+drag)'),
     { type: 'number', key: 'fov', label: 'FOV', min: 5, max: 120, step: 1, suffix: '°', width: 78, title: 'Field of view: small = flat telephoto, large = wide angle', enabled: (v) => v.projection !== 'orthographic' },
-    { type: 'number', key: 'scale', label: 'Scale', min: 5, max: 400, step: 1, suffix: '%', width: 82, title: 'How big the model is in the view (wheel)' },
+    { type: 'number', key: 'scale', integer: true, label: 'Scale', min: 5, max: 400, step: 1, suffix: '%', width: 82, title: 'How big the model is in the view (wheel)' },
     { type: 'segmented', key: 'projection', options: [['perspective', 'Perspective'], ['orthographic', 'Orthographic']] },
   ] }], values, changed, () => close());
   side = buildForm(ed, [{ type: 'tabs', tabs: [
@@ -101,7 +101,7 @@ export function import3dDialog(ed: Editor, files?: File[]) {
     { label: 'Look', fields: [
       { type: 'select', key: 'material', label: 'Material', options: [['original', 'The model’s own'], ['clay', 'Clay (one color)'], ['toon', 'Toon (flat steps)']] },
       { type: 'color', key: 'color', label: 'Clay color', visible: (v) => v.material === 'clay' },
-      { type: 'number', key: 'toonSteps', label: 'Tones', min: 2, max: 8, step: 1, visible: (v) => v.material === 'toon' },
+      { type: 'number', key: 'toonSteps', integer: true, label: 'Tones', min: 2, max: 8, step: 1, visible: (v) => v.material === 'toon' },
       { type: 'check', key: 'flat', label: 'Flat shading (show the facets)', visible: (v) => v.material !== 'toon' },
       { type: 'button', label: 'Reset view and light', icon: 'undo', onClick: (_v, f) => { for (const [k, x] of Object.entries(VIEW_DEFAULT)) f.set(k, x); scene.set(view()); draw(); save(); } },
     ] },
@@ -110,14 +110,14 @@ export function import3dDialog(ed: Editor, files?: File[]) {
         ['shaded', 'Shaded polygons'], ['shaded-edges', 'Shaded polygons with edges'], ['hidden-line', 'Hidden-line drawing'],
         ['xray', 'X-ray wireframe (every edge)'], ['silhouette', 'Silhouette'], ['trace', 'Trace the render (keeps shadows)'],
       ] },
-      { type: 'number', key: 'steps', label: 'Shade tones', min: 0, max: 12, step: 1, title: '0: every face its own shade; 2–12: flat tones, like a poster', visible: (v) => ['shaded', 'shaded-edges'].includes(String(v.out)) },
+      { type: 'number', key: 'steps', integer: true, label: 'Shade tones', min: 0, max: 12, step: 1, title: '0: every face its own shade; 2–12: flat tones, like a poster', visible: (v) => ['shaded', 'shaded-edges'].includes(String(v.out)) },
       { type: 'number', key: 'mergeAngle', label: 'Merge faces within', min: 0, max: 60, step: 0.5, suffix: '°', title: 'Neighbouring faces this close in angle (and of the same shade) become one shape', visible: (v) => !['xray', 'silhouette', 'trace'].includes(String(v.out)) },
       { type: 'row', fields: [
         { type: 'color', key: 'edgeColor', label: 'Ink color', title: 'Edges and lines (the silhouette’s fill)', visible: (v) => ['shaded-edges', 'hidden-line', 'xray', 'silhouette'].includes(String(v.out)) },
         { type: 'number', key: 'edgeWidth', label: 'Width', min: 0.1, max: 20, step: 0.25, suffix: 'px', visible: (v) => ['shaded-edges', 'hidden-line', 'xray'].includes(String(v.out)) },
       ] },
       { type: 'color', key: 'paperColor', label: 'Face fill', visible: (v) => v.out === 'hidden-line' },
-      { type: 'number', key: 'traceColors', label: 'Colors', min: 2, max: 32, step: 1, visible: (v) => v.out === 'trace' },
+      { type: 'number', key: 'traceColors', integer: true, label: 'Colors', min: 2, max: 32, step: 1, visible: (v) => v.out === 'trace' },
       { type: 'separator' },
       { type: 'number', key: 'size', label: 'Size on the page', min: 16, max: 20000, step: 8, suffix: 'px', title: 'The longer side of what is placed' },
       { type: 'select', key: 'quality', label: 'Picture quality', options: [['1024', 'Low (1024 px)'], ['2048', 'Medium (2048 px)'], ['4096', 'High (4096 px)']] },

@@ -14,6 +14,8 @@ export interface SliderOptions {
   set: (v: number, final: boolean) => void;
   min: number; max: number; step?: number;
   suffix?: string; decimals?: number; title?: string;
+  /** Whole numbers only, as shown (after `scale`): track, name drag, typing and wheel all snap. On by itself when `decimals` is 0. */
+  integer?: boolean;
   /** Right-click goes back to this (default: the value when the slider was made). */
   def?: number;
   /** Typed values may go this far (default: 10× the end; never past `max` when `hardMax` is set). */
@@ -54,8 +56,10 @@ export class Slider {
     this.trackEl = h('div', { class: 'sl-track', role: 'slider', tabindex: '-1', 'aria-label': o.label }, this.fill, this.knob);
     const name = h('span', { class: 'sl-t sl-scrub', title: `${o.title ?? o.label} — drag to change, double-click to type, right-click to reset` }, o.label);
     const k = o.scale ?? 1;
+    const decimals = o.decimals ?? (k !== 1 ? 0 : undefined);
+    const integer = o.integer ?? decimals === 0;
     this.box = new NumberBox({
-      get: () => o.get() * k, min: o.min * k, max: hard * k, step: (o.step ?? 1) * k, suffix: o.suffix, decimals: o.decimals ?? (k !== 1 ? 0 : undefined), title: o.title ?? o.label, prop: o.prop, cls: 'sl-num', disabled: o.disabled,
+      get: () => o.get() * k, min: o.min * k, max: hard * k, step: integer ? Math.max(1, Math.round((o.step ?? 1) * k)) : (o.step ?? 1) * k, suffix: o.suffix, decimals, integer, title: o.title ?? o.label, prop: o.prop, cls: 'sl-num', disabled: o.disabled,
       set: (dv, f) => { const v = dv / k; if (v > this.hi) { this.hi = v; RANGES.set(key, v); } o.set(v, f); this.draw(); },
     });
     // A reset button shows next to the name once the value differs from an explicit default.
@@ -64,7 +68,7 @@ export class Slider {
     if (o.track) this.el.classList.add('sl-color');
     (this.el as HTMLElement & { __sl?: Slider }).__sl = this;
 
-    const q = (v: number) => { const st = o.step ?? 1; return Math.min(this.hi, Math.max(o.min, Math.round((v - o.min) / st) * st + o.min)); };
+    const q = (v: number) => { const st = o.step ?? 1, s = Math.round((v - o.min) / st) * st + o.min; return Math.min(this.hi, Math.max(o.min, integer ? Math.round(s * k) / k : s)); };
     this.trackEl.addEventListener('pointerdown', (e) => {
       if (e.button !== 0 || o.disabled?.()) return;
       const r = this.trackEl.getBoundingClientRect(), span = this.hi - o.min;
@@ -88,7 +92,7 @@ export class Slider {
     this.trackEl.addEventListener('keydown', (e) => {
       if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
       e.preventDefault(); e.stopPropagation();
-      o.set(q(o.get() + (e.key === 'ArrowRight' ? 1 : -1) * (o.step ?? 1) * (e.shiftKey ? 10 : 1)), true); this.sync();
+      o.set(q(o.get() + (e.key === 'ArrowRight' ? 1 : -1) * Math.max(integer ? 1 / k : 0, o.step ?? 1) * (e.shiftKey ? 10 : 1)), true); this.sync();
     });
     this.sync();
   }

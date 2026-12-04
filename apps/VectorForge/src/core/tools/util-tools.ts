@@ -1,3 +1,4 @@
+import { held } from '../bindings';
 import { apply, invert, type Vec } from '../math/matrix';
 import type { Editor, PointerInfo, Tool } from '../editor';
 import type { Paint, Style, VNode } from '../model/types';
@@ -265,15 +266,15 @@ export class GradientTool implements Tool {
   /** Snap a dragged gradient end `p` (leaving from `from`); Shift keeps 45° steps from it. */
   private snapEnd(e: PointerInfo, p: Vec, from: Vec | null): Vec {
     const ed = this.ed;
-    if ((e.shift || e.constrain) && from) {
+    if ((held('line.angle', e) || e.constrain) && from) {
       // On its 45° step: a snap is projected back onto the step.
-      const sp = ed.snapper.snapDrag(p, ed.viewport.zoom, { bypass: e.alt, what: 'gradient', handle: true, extra: this.extras() });
+      const sp = ed.snapper.snapDrag(p, ed.viewport.zoom, { bypass: !!e.free, what: 'gradient', handle: true, extra: this.extras() });
       const dx = p.x - from.x, dy = p.y - from.y, L = Math.hypot(dx, dy) || 1, ux = dx / L, uy = dy / L;
       const t = Math.max(0, (sp.p.x - from.x) * ux + (sp.p.y - from.y) * uy);
       ed.overlay.lines = [];
       return { x: from.x + ux * t, y: from.y + uy * t };
     }
-    const sp = ed.snapper.snapDrag(p, ed.viewport.zoom, { bypass: e.alt, what: 'gradient', handle: true, from, extra: this.extras() });
+    const sp = ed.snapper.snapDrag(p, ed.viewport.zoom, { bypass: !!e.free, what: 'gradient', handle: true, from, extra: this.extras() });
     ed.overlay.lines = sp.lines;
     return sp.p;
   }
@@ -284,7 +285,7 @@ export class GradientTool implements Tool {
       const mt = this.meshTool()!, hitP = (mt as unknown as { hitPoint(p: Vec): number | null }).hitPoint(e.screen);
       const hit = this.ed.hit(e.world, true);
       // Shift+drag: the mesh tool's rubber band round several points.
-      if (hitP === null && e.shift) { this.drag = { kind: 'mesh' }; mt.down(e); return; }
+      if (hitP === null && held('sel.add', e)) { this.drag = { kind: 'mesh' }; mt.down(e); return; }
       // Another object: pick it (the Mesh tool would give it a mesh).
       if (hitP === null && hit && hit !== mt.target) { this.ed.store.setSelection([hit]); return; }
       if (hitP === null && !hit) { mt.picked.clear(); this.ed.requestRender(); this.ed.hooks.toolOptionsChanged?.(); return; }
@@ -296,7 +297,7 @@ export class GradientTool implements Tool {
     if (key) {
       const idx = key[0] === 's' || key[0] === 'p' ? Number(key.slice(1)) : -1;
       if (idx >= 0 && this.ed.gradStop !== idx) { this.ed.gradStop = idx; this.ed.store.emit('change'); this.ed.hooks.toolOptionsChanged?.(); }
-      if (e.shift) {
+      if (held('sel.add', e)) {
         // Shift+click: add the handle to the picked ones, or drop it.
         if (this.picked.has(key)) this.picked.delete(key); else this.picked.add(key);
         this.ed.requestRender(); return;
@@ -309,7 +310,7 @@ export class GradientTool implements Tool {
         return;
       }
       this.picked = new Set([key]);
-    } else if (e.shift && !h) {
+    } else if (held('sel.add', e) && !h) {
       // Shift+drag away from the handles: a rubber band picks the handles inside it.
       this.drag = { kind: 'marquee', start: e.world, moved: false };
       return;
@@ -356,10 +357,10 @@ export class GradientTool implements Tool {
       if (!d.moved && Math.hypot(e.world.x - d.start.x, e.world.y - d.start.y) * ed.viewport.zoom < 2) return;
       d.moved = true;
       let dx = e.world.x - d.start.x, dy = e.world.y - d.start.y;
-      if (e.shift || e.constrain) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }
+      if (held('line.angle', e) || e.constrain) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }
       // The grabbed handle snaps (ends and color points; stops slide along the line); the others keep their distance.
       if (d.grab[0] !== 's') {
-        const sp = ed.snapper.snapDrag({ x: d.grab0.x + dx, y: d.grab0.y + dy }, ed.viewport.zoom, { bypass: e.alt, what: 'handle', handle: true, extra: this.extras() });
+        const sp = ed.snapper.snapDrag({ x: d.grab0.x + dx, y: d.grab0.y + dy }, ed.viewport.zoom, { bypass: !!e.free, what: 'handle', handle: true, extra: this.extras() });
         ed.overlay.lines = sp.lines;
         dx = sp.p.x - d.grab0.x; dy = sp.p.y - d.grab0.y;
       }
@@ -374,7 +375,7 @@ export class GradientTool implements Tool {
         if (!d.moved && Math.hypot(e.world.x - d.start.x, e.world.y - d.start.y) * ed.viewport.zoom < 2) return;
         d.moved = true;
         const others = pp.pts.filter((x) => x.i !== d.i).map((x) => ({ p: x.p, text: 'Color point' }));
-        const sp = ed.snapper.snapDrag({ x: d.p0.x + e.world.x - d.start.x, y: d.p0.y + e.world.y - d.start.y }, ed.viewport.zoom, { bypass: e.alt, what: 'handle', handle: true, extra: [...others, ...this.extras()] });
+        const sp = ed.snapper.snapDrag({ x: d.p0.x + e.world.x - d.start.x, y: d.p0.y + e.world.y - d.start.y }, ed.viewport.zoom, { bypass: !!e.free, what: 'handle', handle: true, extra: [...others, ...this.extras()] });
         ed.overlay.lines = sp.lines;
         const q = apply(inv, sp.p);
         pts[d.i] = { ...pts[d.i], x: q.x, y: q.y };
@@ -403,9 +404,9 @@ export class GradientTool implements Tool {
     } else if (d.kind === 'body') {
       // The whole gradient by the grabbed spot: whichever end lands nearer a target snaps.
       let dx = e.world.x - d.start.x, dy = e.world.y - d.start.y;
-      if (e.shift) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }
+      if (held('line.angle', e)) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }
       const a = { x: d.a0.x + dx, y: d.a0.y + dy }, b = { x: d.b0.x + dx, y: d.b0.y + dy };
-      const o = { bypass: e.alt, what: 'gradient' as const, handle: true, extra: this.extras() };
+      const o = { bypass: !!e.free, what: 'gradient' as const, handle: true, extra: this.extras() };
       const sa = ed.snapper.snapDrag(a, ed.viewport.zoom, o), sb = ed.snapper.snapDrag(b, ed.viewport.zoom, o);
       const da = Math.hypot(sa.p.x - a.x, sa.p.y - a.y), db = Math.hypot(sb.p.x - b.x, sb.p.y - b.y);
       const useA = !!sa.hint && (!sb.hint || da <= db);
@@ -421,7 +422,7 @@ export class GradientTool implements Tool {
       // Stops snap along the line: to the other stops, the quarters, and halfway between two neighbors.
       const st = ed.snapper.settings;
       ed.snapper.hint = null;
-      if (st.enabled && st.stops && st.handles && !e.alt && off <= 48) {
+      if (st.enabled && st.stops && st.handles && !e.free && off <= 48) {
         const g0 = this.grad(ends.id);
         const others = (g0 ? this.stopsOf(g0) : []).filter((_, j) => j !== d.i).map((x) => x.offset).sort((x, y) => x - y);
         const cands = [0, 0.25, 0.5, 0.75, 1].map((v) => ({ v, text: `${Math.round(v * 100)} %` }));
@@ -795,8 +796,8 @@ export class EyedropperTool implements Tool {
 
   down(e: PointerInfo) {
     if (e.button !== 0) return;
-    if (e.ctrl || this.mode === 'look') { const leaf = this.ed.hitLeaf(e.world); if (leaf) this.copyLook(leaf); return; }
-    this.applyColor(this.sample(e.world), e.shift ? 'stroke' : 'fill');
+    if (held('pick.look', e) || this.mode === 'look') { const leaf = this.ed.hitLeaf(e.world); if (leaf) this.copyLook(leaf); return; }
+    this.applyColor(this.sample(e.world), held('pick.stroke', e) ? 'stroke' : 'fill');
   }
 }
 
@@ -828,17 +829,17 @@ export class MeasureTool implements Tool {
     if (e.button !== 0) return;
     const ed = this.ed;
     this.hover = null;
-    const hm = e.alt ? null : hitMeasure(ed, e.screen);
+    const hm = e.free ? null : hitMeasure(ed, e.screen);
     if (hm) { this.edit = beginMeasureDrag(ed, hm.m, hm.part, e.world); ed.requestRender(); return; }
     if (measureState.sel) { measureState.sel = null; ed.store.emit('selection'); }
     ed.snapper.prepare([], ed.viewport.visibleWorld());
     this.prev = this.a && this.b ? { a: this.a, b: this.b } : this.prev;
-    this.a = ed.snapper.snapDrag(e.world, ed.viewport.zoom, { bypass: e.alt, what: 'measure' }).p;
+    this.a = ed.snapper.snapDrag(e.world, ed.viewport.zoom, { bypass: !!e.free, what: 'measure' }).p;
     this.b = this.a;
   }
   move(e: PointerInfo, dragging: boolean) {
     const ed = this.ed;
-    if (this.edit) { if (dragging) moveMeasureDrag(ed, this.edit, e.world, e.alt, e.shift); return; }
+    if (this.edit) { if (dragging) moveMeasureDrag(ed, this.edit, e.world, !!e.free, held('line.angle', e)); return; }
     if (!dragging || !this.a) {
       // Not dragging: light up the measurement under the pointer, else read the path under it.
       const hm = hitMeasure(ed, e.screen);
@@ -849,10 +850,11 @@ export class MeasureTool implements Tool {
       if (want || this.hover) { this.hover = want ? { ...want, at: e.screen } : null; ed.requestRender(); }
       return;
     }
-    let p = e.shift || e.ctrl ? constrainAngle(this.a, e.world) : e.world;
+    const step = held('line.angle', e) || !!e.constrain;
+    let p = step ? constrainAngle(this.a, e.world) : e.world;
     // Snapped as a drawn segment from the start: construction guides through it, perpendicular onto a path.
-    const sp = ed.snapper.snapDrag(p, ed.viewport.zoom, { bypass: e.alt, what: 'measure', from: this.a });
-    if (e.shift || e.ctrl) {
+    const sp = ed.snapper.snapDrag(p, ed.viewport.zoom, { bypass: !!e.free, what: 'measure', from: this.a });
+    if (step) {
       // Keep the step: a snap off the ray is projected back onto it.
       const dx = p.x - this.a.x, dy = p.y - this.a.y, L = Math.hypot(dx, dy) || 1, ux = dx / L, uy = dy / L;
       const t = (sp.p.x - this.a.x) * ux + (sp.p.y - this.a.y) * uy;
@@ -941,7 +943,7 @@ export class ZoomTool implements Tool {
     const vp = this.ed.viewport;
     this.ed.overlay.marquee = null;
     if (this.a && this.b && Math.hypot(this.b.x - this.a.x, this.b.y - this.a.y) * vp.zoom > 6) vp.fit(rectFrom(this.a, this.b), 20);
-    else vp.zoomAt(e.screen, e.shift || e.alt ? 1 / 1.5 : 1.5);
+    else vp.zoomAt(e.screen, held('zoom.out', e) || held('zoom.out2', e) ? 1 / 1.5 : 1.5);
     this.a = this.b = null;
     this.ed.store.emit('view');
     this.ed.requestRender();

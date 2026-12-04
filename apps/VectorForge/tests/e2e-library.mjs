@@ -39,13 +39,14 @@ await W(() => document.querySelector('.qs-arrow').click());
 await wait();
 check('The arrow folds back to the mode it had', (await W(() => document.querySelector('.qstrip').dataset.mode)) === 'names');
 await W(() => window.vectorforge.host.setStrip({ stripMode: 'icons' }));
-// Drag Pathfinder below the last group: a new group of its own.
+// Drag Pathfinder far below the last button: like the Commands bar, it stays where dropped, with empty blocks.
 const pf = await (await page.$('.qs-btn[data-panel="pathfinder"]')).boundingBox();
 const sb = await (await page.$('.qstrip .qs-body')).boundingBox();
 await page.mouse.move(pf.x + pf.width / 2, pf.y + pf.height / 2); await page.mouse.down();
 for (let i = 1; i <= 8; i++) await page.mouse.move(pf.x + pf.width / 2, pf.y + pf.height / 2 + (sb.y + sb.height - 20 - pf.y) * i / 8);
 await page.mouse.up(); await wait();
-check('Dropping below the groups makes a new group', JSON.stringify(await W(() => window.vectorforge.host.layout.strip)) === JSON.stringify(['fillstroke', '-', 'transformalign', '-', 'library', '-', 'pathfinder']), JSON.stringify(await W(() => window.vectorforge.host.layout.strip)));
+const moved = await W(() => window.vectorforge.host.layout.strip);
+check('Dropped far below: it stays there, after empty blocks', moved.at(-1) === 'pathfinder' && moved.at(-2) === '_' && moved.slice(0, 3).join() === 'fillstroke,-,transformalign', JSON.stringify(moved));
 // Move the strip to the left window edge with its grip.
 const sg = await (await page.$('.bar-wrap.strip .bar-grip')).boundingBox();
 await page.mouse.move(sg.x + sg.width / 2, sg.y + 4); await page.mouse.down();

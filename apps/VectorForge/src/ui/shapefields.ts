@@ -104,8 +104,10 @@ export function shapeFields(p: Panel, ed: Editor, ids: () => string[], compact: 
   const set = (key: string, v: number, final: boolean) => setShapeParams(ed, ids(), { [key]: v }, final, kind);
   return (shapeDef(kind)?.params ?? []).map((q) => {
     if (q.toggle) return p.check(q.label, () => !!value(q.key), (v) => set(q.key, v ? 1 : 0, true), q.title);
-    const clampV = (v: number) => Math.max(q.min, Math.min(q.max, q.step === 1 ? Math.round(v) : v));
-    if (compact) return p.num(q.label, () => value(q.key), (v, f) => set(q.key, clampV(v), f), { min: q.min, max: q.max, step: q.step, suffix: q.suffix, title: q.title ?? q.label, width: Math.max(84, 46 + q.label.length * 6), reset: q.def });
-    return p.slider(q.label, () => value(q.key), (v, f) => set(q.key, clampV(v), f), q.min, q.key === 'round' ? 100 : q.max, q.step ?? 1, q.suffix ?? '', { title: q.title });
+    // Counts and percentages are whole numbers; lengths and angles may be fractions.
+    const integer = !q.suffix || q.suffix === '%';
+    const clampV = (v: number) => Math.max(q.min, Math.min(q.max, integer ? Math.round(v) : v));
+    if (compact) return p.num(q.label, () => value(q.key), (v, f) => set(q.key, clampV(v), f), { min: q.min, max: q.max, step: q.step, suffix: q.suffix, title: q.title ?? q.label, width: Math.max(84, 46 + q.label.length * 6), reset: q.def, integer });
+    return p.slider(q.label, () => value(q.key), (v, f) => set(q.key, clampV(v), f), q.min, q.key === 'round' ? 100 : q.max, q.step ?? 1, q.suffix ?? '', { title: q.title, integer });
   });
 }

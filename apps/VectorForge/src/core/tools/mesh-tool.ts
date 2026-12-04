@@ -4,6 +4,7 @@
 // a mesh: a new row and column run through that spot. Drag points to bend the color flow (Shift: add to the picked
 // points; Shift+drag: a rubber band round several). Picked points take a color from the control bar, any swatch or the Color panel. Alt+click a point (or
 // Delete) removes its row and column; Esc lets go of the points.
+import { held } from '../bindings';
 import type { Editor, PointerInfo, Tool } from '../editor';
 import type { MeshPaint, Paint, VNode } from '../model/types';
 import { apply, invert, type Vec } from '../math/matrix';
@@ -104,9 +105,9 @@ export class MeshTool implements Tool {
     const ed = this.ed;
     const k = this.hitPoint(e.screen);
     if (k !== null) {
-      if (e.alt) { const out = removeMeshLines(this.mesh()!, k); if (out) { this.picked.clear(); this.put(out, 'Delete mesh line'); } return; }
+      if (held('mesh.delete', e)) { const out = removeMeshLines(this.mesh()!, k); if (out) { this.picked.clear(); this.put(out, 'Delete mesh line'); } return; }
       let release: number | null = null;
-      if (e.shift) { if (this.picked.has(k)) this.picked.delete(k); else this.picked.add(k); }
+      if (held('sel.add', e)) { if (this.picked.has(k)) this.picked.delete(k); else this.picked.add(k); }
       else if (!this.picked.has(k)) { this.picked.clear(); this.picked.add(k); }
       else release = k;
       this.drag = { start: e.world, orig: cloneMesh(this.mesh()!), moved: false, release, k };
@@ -114,8 +115,8 @@ export class MeshTool implements Tool {
       ed.hooks.toolOptionsChanged?.(); ed.requestRender();
       return;
     }
-    if (e.alt) return;
-    if (e.shift && this.mesh()) { this.band = { e0: e, end: e.world, moved: false }; return; }
+    if (held('mesh.delete', e)) return;
+    if (held('sel.add', e) && this.mesh()) { this.band = { e0: e, end: e.world, moved: false }; return; }
     this.clickAt(e);
   }
 
@@ -154,7 +155,7 @@ export class MeshTool implements Tool {
     // The grabbed point snaps (to the art, guides, the other mesh points) and the others move with it.
     const k0 = d.k, w0 = this.world(k0, d.orig);
     const others = d.orig.pts.map((_, j) => j).filter((j) => !this.picked.has(j)).map((j) => ({ p: this.world(j, d.orig), text: 'Mesh point' }));
-    const sp = ed.snapper.snapDrag({ x: w0.x + e.world.x - d.start.x, y: w0.y + e.world.y - d.start.y }, z, { bypass: e.alt, what: 'handle', handle: true, extra: others });
+    const sp = ed.snapper.snapDrag({ x: w0.x + e.world.x - d.start.x, y: w0.y + e.world.y - d.start.y }, z, { bypass: !!e.free, what: 'handle', handle: true, extra: others });
     ed.overlay.lines = sp.lines;
     const a = this.unit(this.target!, w0), b = this.unit(this.target!, sp.p);
     const out = cloneMesh(d.orig);

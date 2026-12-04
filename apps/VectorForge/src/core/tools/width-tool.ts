@@ -11,6 +11,7 @@
 // Power Stroke knots), on the path the effect receives.
 // A drag is applied once per frame however fast the pointer reports (high-rate mice sent dozens of updates per frame,
 // each rebuilding the stroke), and the path is measured once per shape (width-edit.ts keeps it).
+import { held } from '../bindings';
 import type { Editor, PointerInfo, Tool } from '../editor';
 import type { Vec } from '../math/matrix';
 import { nearestT, WIDTH_PRESETS } from '../geometry/width';
@@ -94,9 +95,9 @@ export class WidthTool implements Tool {
     const hp = this.hitPoint(e.screen);
     if (hp) {
       this.target = hp.id;
-      if (e.clicks >= 2 || (e.ctrl && e.alt)) { removeWidthPoint(ed, hp.id, hp.i); this.picked = -1; return; }
+      if (e.clicks >= 2 || held('node.delete', e)) { removeWidthPoint(ed, hp.id, hp.i); this.picked = -1; return; }
       this.picked = hp.i;
-      this.drag = { kind: hp.mid && e.alt ? 'slide' : 'width', id: hp.id, i: hp.i, t: 0, start: e.world, at: null };
+      this.drag = { kind: hp.mid && held('width.slide', e) ? 'slide' : 'width', id: hp.id, i: hp.i, t: 0, start: e.world, at: null };
       ed.requestRender();
       return;
     }
@@ -127,7 +128,7 @@ export class WidthTool implements Tool {
     const dr = this.drag;
     if (!dragging || !dr || !this.ed.store.get(dr.id)) {
       const hp = this.hitPoint(e.screen);
-      if (hp) { this.ed.setCursor(hp.mid && e.alt ? 'ew-resize' : 'pointer'); return; }
+      if (hp) { this.ed.setCursor(hp.mid && held('width.slide', e) ? 'ew-resize' : 'pointer'); return; }
       const edge = this.edgeAt(e.world);
       if (edge) { this.ed.setCursor(resizeCursor(edge.angle)); return; }
       const leaf = this.ed.hitLeaf(e.world);

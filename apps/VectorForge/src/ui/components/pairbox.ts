@@ -11,7 +11,7 @@ export interface PairBoxOptions {
   set: (a: number, b: number, final: boolean) => void;
   linked: () => boolean;
   setLinked: (v: boolean) => void;
-  min?: number; max?: number; step?: number; suffix?: string; decimals?: number;
+  min?: number; max?: number; step?: number; suffix?: string; decimals?: number; integer?: boolean;
   title?: string;
   cls?: string;
 }
@@ -23,7 +23,7 @@ export class PairBox {
   private link: HTMLButtonElement;
   constructor(private o: PairBoxOptions) {
     const box = (i: 0 | 1) => new NumberBox({
-      label: o.labels[i], title: `${o.title ?? ''} ${o.labels[i]}`.trim(), get: o.get[i], min: o.min, max: o.max, step: o.step, suffix: o.suffix, decimals: o.decimals, prop: null,
+      label: o.labels[i], title: `${o.title ?? ''} ${o.labels[i]}`.trim(), get: o.get[i], min: o.min, max: o.max, step: o.step, suffix: o.suffix, decimals: o.decimals, integer: o.integer, prop: null,
       set: (v, f) => { if (o.linked()) o.set(v, v, f); else if (i === 0) o.set(v, o.get[1](), f); else o.set(o.get[0](), v, f); this.sync(); },
     });
     this.a = box(0); this.b = box(1);

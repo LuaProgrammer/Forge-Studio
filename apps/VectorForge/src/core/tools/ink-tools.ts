@@ -1,4 +1,5 @@
 // Inkscape tools: Paint Bucket (U), Tweak (W), Spray (A) and Calligraphy (C). Their settings are in the control bar.
+import { toolKey, held } from '../bindings';
 import type { Editor, PointerInfo, Tool } from '../editor';
 import type { Paint, PathData, SubPath, VNode } from '../model/types';
 import { apply, applyVec, invert, multiply, rotate, scale, translate, type Mat, type Vec } from '../math/matrix';
@@ -206,7 +207,8 @@ export class TweakTool implements Tool {
   busy() { return this.down0; }
   private radius() { return this.ed.options.tweakWidth / this.ed.viewport.zoom; }
   key(e: KeyboardEvent) {
-    if (e.key === '[' || e.key === ']') { const o = this.ed.options; o.tweakWidth = Math.max(4, Math.min(400, o.tweakWidth * (e.key === ']' ? 1.2 : 0.83))); this.ed.hooks.toolOptionsChanged?.(); this.ed.requestRender(); return true; }
+    const up = toolKey('brush.larger', e);
+    if (up || toolKey('brush.smaller', e)) { const o = this.ed.options; o.tweakWidth = Math.max(4, Math.min(400, o.tweakWidth * (up ? 1.2 : 0.83))); this.ed.hooks.toolOptionsChanged?.(); this.ed.requestRender(); return true; }
     return false;
   }
   down(e: PointerInfo) {
@@ -219,7 +221,7 @@ export class TweakTool implements Tool {
     if (!dragging || !this.down0 || !this.last) return;
     const d = { x: e.world.x - this.last.x, y: e.world.y - this.last.y };
     if (Math.hypot(d.x, d.y) * this.ed.viewport.zoom < 1.5) return;
-    this.apply(e.world, d, e.shift);
+    this.apply(e.world, d, held('tweak.reverse', e));
     this.last = e.world;
   }
   up() {
@@ -333,7 +335,8 @@ export class SprayTool implements Tool {
   constructor(private ed: Editor) {}
   busy() { return this.src.length > 0; }
   key(e: KeyboardEvent) {
-    if (e.key === '[' || e.key === ']') { const o = this.ed.options; o.sprayWidth = Math.max(4, Math.min(500, o.sprayWidth * (e.key === ']' ? 1.2 : 0.83))); this.ed.hooks.toolOptionsChanged?.(); this.ed.requestRender(); return true; }
+    const up = toolKey('brush.larger', e);
+    if (up || toolKey('brush.smaller', e)) { const o = this.ed.options; o.sprayWidth = Math.max(4, Math.min(500, o.sprayWidth * (up ? 1.2 : 0.83))); this.ed.hooks.toolOptionsChanged?.(); this.ed.requestRender(); return true; }
     return false;
   }
   down(e: PointerInfo) {
@@ -422,7 +425,8 @@ export class CalligraphyTool implements Tool {
   constructor(private ed: Editor) {}
   busy() { return this.pts.length > 0; }
   key(e: KeyboardEvent) {
-    if (e.key === '[' || e.key === ']') { const o = this.ed.options; o.calliWidth = Math.max(1, Math.min(200, o.calliWidth * (e.key === ']' ? 1.2 : 0.83))); this.ed.hooks.toolOptionsChanged?.(); this.ed.requestRender(); return true; }
+    const up = toolKey('brush.larger', e);
+    if (up || toolKey('brush.smaller', e)) { const o = this.ed.options; o.calliWidth = Math.max(1, Math.min(200, o.calliWidth * (up ? 1.2 : 0.83))); this.ed.hooks.toolOptionsChanged?.(); this.ed.requestRender(); return true; }
     return false;
   }
   down(e: PointerInfo) { this.pen = e.world; this.vel = { x: 0, y: 0 }; this.t = performance.now(); this.pts = []; this.add(e.world); }

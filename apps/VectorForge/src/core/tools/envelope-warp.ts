@@ -9,6 +9,7 @@
 // The tool: drag the grid's corners (their two handles come along; Alt moves a corner alone), its edge handles or
 // inner points, or drag anywhere inside the grid to pull the surface there. The control bar has the classic warp
 // styles (Arc, Bulge, Flag, Wave…) with a Bend amount and a direction. Every drag or style change is one undo step.
+import { held } from '../bindings';
 import type { Editor, PointerInfo, Tool } from '../editor';
 import type { VNode } from '../model/types';
 import { apply, invert, multiply, type Mat, type Rect, type Vec } from '../math/matrix';
@@ -175,7 +176,7 @@ export class EnvelopeWarpTool implements Tool {
   down(e: PointerInfo) {
     if (e.button !== 0) return;
     const k = this.hitPoint(e.screen);
-    if (k !== null && this.grid) { this.drag = { kind: 'point', k, start: e.world, g0: this.grid.map((p) => ({ ...p })), alone: e.alt }; this.ed.snapper.prepare(this.ed.store.selection, this.ed.viewport.visibleWorld()); return; }
+    if (k !== null && this.grid) { this.drag = { kind: 'point', k, start: e.world, g0: this.grid.map((p) => ({ ...p })), alone: held('node.break', e) }; this.ed.snapper.prepare(this.ed.store.selection, this.ed.viewport.visibleWorld()); return; }
     if (this.grid && this.frame) {
       const uv = patchInverse(this.grid, this.box(), e.world);
       if (uv) { this.drag = { kind: 'surface', uv, start: e.world, g0: this.grid.map((p) => ({ ...p })) }; return; }
@@ -199,7 +200,7 @@ export class EnvelopeWarpTool implements Tool {
       // already moves a corner without its handles).
       const p0 = d.g0[d.k];
       const others = d.g0.map((p) => ({ p, text: 'Envelope point' })).filter((_, j) => j !== d.k);
-      const sp = this.ed.snapper.snapDrag({ x: p0.x + dx, y: p0.y + dy }, this.ed.viewport.zoom, { bypass: e.ctrl, what: 'handle', handle: true, extra: others });
+      const sp = this.ed.snapper.snapDrag({ x: p0.x + dx, y: p0.y + dy }, this.ed.viewport.zoom, { bypass: held('envelope.free', e), what: 'handle', handle: true, extra: others });
       dx = sp.p.x - p0.x; dy = sp.p.y - p0.y; this.ed.overlay.lines = sp.lines;
     }
     const g = d.g0.map((p) => ({ ...p }));

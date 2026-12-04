@@ -1,3 +1,4 @@
+import { held } from '../core/bindings';
 import { beginTextWidth, drawTextWidth, hitTextWidth, moveTextWidth, pointText, textWidthState, type TextWidthDrag } from '../core/tools/textwidth';
 import { deskChecks, paintPageBackdrop } from './page-backdrop';
 import { allArtboards, artboardById, artboardOf, PAGE } from '../core/artboards';
@@ -704,11 +705,11 @@ export class CanvasView {
       screen = { x: cx + dx * Math.cos(a) - dy * Math.sin(a), y: cy + dx * Math.sin(a) + dy * Math.cos(a) };
     }
     const ctrl = e.ctrlKey || e.metaKey, shift = e.shiftKey;
-    const cKey = PREFS.constrainKey ?? 'ctrl', sKey = PREFS.skewKey ?? 'shift';
-    const constrain = cKey === 'ctrl' ? ctrl : shift, alt2 = cKey === 'ctrl' ? shift : ctrl;
-    const skewHeld = sKey === 'ctrl' ? ctrl : shift;
+    const mods = { shift, ctrl, alt: e.altKey };
+    const constrain = held('drag.constrain', mods), alt2 = held('drag.center', mods), free = held('drag.free', mods);
+    const skewHeld = held('drag.skew', mods);
     const skewBoth = (PREFS.skewMode ?? 'side') === 'both' ? !skewHeld : skewHeld;
-    return { screen, world: this.ed.viewport.toWorld(screen), shift, alt: e.altKey, ctrl, button: e.button, clicks: e.detail, native: e, constrain, alt2, skewBoth };
+    return { screen, world: this.ed.viewport.toWorld(screen), shift, alt: e.altKey, ctrl, button: e.button, clicks: e.detail, native: e, constrain, alt2, free, skewBoth };
   }
 
   /** The last pointer event of a left-button drag (auto-pan replays it as the view moves). */
@@ -828,7 +829,7 @@ export class CanvasView {
         const tw = hitTextWidth(ed, this.info(e).screen);
         if (tw) {
           e.preventDefault();
-          if (e.altKey) { if (tw.n.boxWidth) pointText(ed, tw.id); this.syncEditorWidth(); ed.requestRender(); return; }
+          if (held('text.point', e)) { if (tw.n.boxWidth) pointText(ed, tw.id); this.syncEditorWidth(); ed.requestRender(); return; }
           const drag = beginTextWidth(ed, tw.id);
           if (drag) { c.setPointerCapture(e.pointerId); this.down = true; this.press = null; this.special = { kind: 'textw', drag, editing: !!this.editing }; return; }
         }
@@ -888,7 +889,7 @@ export class CanvasView {
       const hadPick = !!this.selGuide || this.selSym;
       this.selGuide = null; this.selSym = false;
       if (hadPick) ed.requestRender();
-      if (e.button === 0 && GRAB_TOOLS.has(ed.tool.id) && !e.altKey) {
+      if (e.button === 0 && GRAB_TOOLS.has(ed.tool.id) && !held('drag.free', e)) {
         // The mirror line: drag the center or the line to move it, the ring to turn it.
         const part = this.symHit(pi.screen);
         if (part && (ed.tool.id === 'symmetry' || part !== 'line' || !ed.hit(pi.world))) {
@@ -898,13 +899,13 @@ export class CanvasView {
           return;
         }
       }
-      if (e.button === 0 && GRAB_TOOLS.has(ed.tool.id) && !e.altKey) {
+      if (e.button === 0 && GRAB_TOOLS.has(ed.tool.id) && !held('drag.free', e)) {
         // A kept measurement: its ends always, its line where no object is under the pointer.
         const hm = hitMeasure(ed, pi.screen);
         if (hm && (hm.part !== 'line' || !ed.hit(pi.world))) { this.special = { kind: 'measure', drag: beginMeasureDrag(ed, hm.m, hm.part, pi.world) }; ed.requestRender(); return; }
         if (measureState.sel) { measureState.sel = null; ed.store.emit('selection'); ed.requestRender(); }
       }
-      if (ed.tool.id === 'select' && !e.altKey) {
+      if (ed.tool.id === 'select' && !held('drag.free', e)) {
         const g = this.hitGuide(pi.screen);
         if (g && !ed.hit(pi.world)) { this.selGuide = g.id; this.special = { kind: 'guide', id: g.id, axis: g.axis, isNew: false }; ed.snapper.prepare([], ed.viewport.visibleWorld()); return; }
       }
@@ -941,32 +942,32 @@ export class CanvasView {
         if (g) {
           // Guides snap to nodes and other snap points on their axis (a vertical guide to an x), then whole pixels.
           let v = sp.axis === 'x' ? pi.world.x : pi.world.y;
-          const sn = e.altKey ? null : ed.snapper.snapAxis(sp.axis, v, ed.viewport.zoom);
-          if (sn !== null) v = sn; else if (ed.snapper.pixelOn && !e.altKey) v = Math.round(v);
+          const sn = held('drag.free', e) ? null : ed.snapper.snapAxis(sp.axis, v, ed.viewport.zoom);
+          if (sn !== null) v = sn; else if (ed.snapper.pixelOn && !held('drag.free', e)) v = Math.round(v);
           g.pos = v; ed.store.metaChanged(); ed.status(`Guide ${sp.axis === 'x' ? 'X' : 'Y'} = ${fmt(v)}${sn !== null && sn !== undefined ? ' · snapped' : ''}`);
         }
         ed.requestRender();
         return;
       }
-      if (sp?.kind === 'measure') { moveMeasureDrag(ed, sp.drag, pi.world, e.altKey, e.shiftKey); return; }
-      if (sp?.kind === 'textw') { const w = moveTextWidth(ed, sp.drag, pi.world, e.shiftKey); this.syncEditorWidth(); ed.status(`Text box ${fmt(w)} px wide · Shift: steps of 10 · Alt+click the handle: point text`); ed.requestRender(); return; }
+      if (sp?.kind === 'measure') { moveMeasureDrag(ed, sp.drag, pi.world, held('drag.free', e), held('line.angle', e)); return; }
+      if (sp?.kind === 'textw') { const w = moveTextWidth(ed, sp.drag, pi.world, held('line.angle', e)); this.syncEditorWidth(); ed.status(`Text box ${fmt(w)} px wide · Shift: steps of 10 · Alt+click the handle: point text`); ed.requestRender(); return; }
       if (sp?.kind === 'sym') {
         const sym = ed.symmetry;
         if (!sp.moved && Math.hypot(pi.world.x - sp.start.x, pi.world.y - sp.start.y) * ed.viewport.zoom < 3) return;
         sp.moved = true;
         if (sp.part === 'turn') {
           let a = symmetryAngleAt(ed, pi.world);
-          if (e.shiftKey) a = Math.round(a / 15) * 15;
+          if (held('line.angle', e)) a = Math.round(a / 15) * 15;
           sym.angle = Math.round(a * 10) / 10;
           ed.status(`Mirror line ${sym.angle}° · Shift: 15° steps`);
         } else if (sp.part === 'center') {
           const c = { x: sp.c0.x + pi.world.x - sp.start.x, y: sp.c0.y + pi.world.y - sp.start.y };
-          const q = ed.snapper.snapPoint(c, ed.viewport.zoom, e.altKey);
+          const q = ed.snapper.snapPoint(c, ed.viewport.zoom, held('drag.free', e));
           sym.center = q.p; ed.overlay.lines = q.lines;
           ed.status(`Symmetry center ${fmt(q.p.x)}, ${fmt(q.p.y)}${q.hint ? ' · ' + q.hint.text : ''}`);
         } else {
           // The grabbed spot of the line follows the pointer and snaps; the line moves with it.
-          const q = ed.snapper.snapPoint(pi.world, ed.viewport.zoom, e.altKey);
+          const q = ed.snapper.snapPoint(pi.world, ed.viewport.zoom, held('drag.free', e));
           sym.center = { x: sp.c0.x + q.p.x - sp.start.x, y: sp.c0.y + q.p.y - sp.start.y }; ed.overlay.lines = q.lines;
           ed.status(`Mirror line moved${q.hint ? ' · ' + q.hint.text : ''}`);
         }
@@ -1067,17 +1068,20 @@ export class CanvasView {
     c.addEventListener('wheel', (e) => {
       e.preventDefault();
       const pi = this.info(e);
-      // Inkscape: Alt+wheel selects the object below (wheel down) or above (wheel up) the selected one, at the pointer.
-      if (e.altKey && !e.ctrlKey && !e.metaKey) { this.selectUnder(pi.world, pi.screen, e.deltaY || e.deltaX, e.shiftKey); return; }
-      // Inkscape: Ctrl+Shift+wheel turns the view in 15° steps.
-      if ((e.ctrlKey || e.metaKey) && e.shiftKey) { this.setRotation(this.rot + (e.deltaY > 0 ? 1 : -1) * ROT_STEP, true); return; }
-      if (e.ctrlKey || e.metaKey) {
+      // The step key (Alt) selects the object below (wheel down) or above (wheel up) the selected one; with the add key
+      // too, it goes into groups.
+      const zoom = held('wheel.zoom', e);
+      if (held('wheel.step', e) && !held('wheel.rotate', e) && !zoom) { this.selectUnder(pi.world, pi.screen, e.deltaY || e.deltaX, held('sel.add', e)); return; }
+      // The view turns in 15° steps.
+      if (held('wheel.rotate', e)) { this.setRotation(this.rot + (e.deltaY > 0 ? 1 : -1) * ROT_STEP, true); return; }
+      // A trackpad pinch arrives as a wheel with Ctrl down: it always zooms.
+      if (zoom || (e.ctrlKey && !held('wheel.hscroll', e))) {
         const factor = Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0025));
         ed.viewport.zoomAt(pi.screen, factor);
         ed.store.emit('view');
       } else {
         const mult = e.deltaMode === 1 ? 16 : 1;
-        if (e.shiftKey && !e.deltaX) ed.viewport.panX -= e.deltaY * mult;
+        if (held('wheel.hscroll', e) && !e.deltaX) ed.viewport.panX -= e.deltaY * mult;
         else { ed.viewport.panX -= e.deltaX * mult; ed.viewport.panY -= e.deltaY * mult; }
       }
       ed.requestRender();

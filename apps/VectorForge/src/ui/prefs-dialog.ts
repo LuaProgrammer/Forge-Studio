@@ -7,8 +7,10 @@ import { ColorInput } from './components/colorinput';
 import { colorHost } from './components/painthost';
 import { h, svgIcon } from './dom';
 import { ICONS } from './icons';
-import { modal } from './dialogs';
-import { comboOf, keysFor, type Keymap } from './keymap';
+import { askYesNo, modal } from './dialogs';
+import { comboOf, FIXED_KEYS, keysFor, type Keymap } from './keymap';
+import { FIXED_INPUTS, MOD_ACTIONS, modCombo, MODS, TOOL_KEYS, toolKeysFor, type ModAction } from '../core/bindings';
+import { setModCombo } from './modkeys';
 import { LAYERS_PANEL_DEFAULT, NOTIFY_DEFAULTS, SWATCH_DEFAULTS, PICK_DEFAULTS, grabSensitivity, doubleClickMs, notifyRange, PREFS, layersPanelPrefs, setPrefs, type LayersPanelPrefs } from './prefs';
 import { notify } from './notify';
 import { allThemes, themeSwatch, type Theme } from './theme';
@@ -18,7 +20,7 @@ import { pickFolder } from '../io/files';
 import { CHECKS_DARK, CHECKS_LIGHT } from './page-backdrop';
 import { duplicateSettings } from '../core/commands';
 
-/** Edit › Preferences (Ctrl+Shift+P in the Inkscape keys, Ctrl+K in Illustrator's). */
+/** Edit › Preferences. */
 type Tab = 'interface' | 'keyboard' | 'editing' | 'files';
 /** Rows a search can match, one level each. */
 const ROWS = '.prow, label.check, .key-row, .theme-sw, .slider-row';
@@ -84,7 +86,7 @@ function filesPane(): HTMLElement[] {
 
 /** A preference slider (the Slider component). With `def`, right-click puts the default back. */
 function rowSlider(label: string, min: number, max: number, step: number, get: () => number, set: (v: number) => void, d: { scale?: number; suffix?: string; decimals?: number } = {}, def?: number) {
-  const sl = new Slider({ label, min, max, step, get, set: (v) => set(v), def: def ?? get(), hardMax: max, scale: d.scale, suffix: d.suffix, decimals: d.decimals, prop: null, title: def !== undefined ? `${label} — right-click for the default` : label });
+  const sl = new Slider({ label, min, max, step, get, set: (v) => set(v), def: def ?? get(), hardMax: max, scale: d.scale, suffix: d.suffix, decimals: d.decimals, integer: d.scale === undefined && d.decimals === undefined && Number.isInteger(step) ? true : undefined, prop: null, title: def !== undefined ? `${label} — right-click for the default` : label });
   return h('div', { class: `prow pslider${def !== undefined ? ' resettable' : ''}` }, sl.el);
 }
 
@@ -138,7 +140,7 @@ function interfacePane(): HTMLElement[] {
     rowSlider('Tool controls bar size', 0.8, 1.6, 0.05, () => PREFS.barSizes?.control ?? 1, (v) => { setPrefs({ barSizes: { ...PREFS.barSizes, control: v } }); window.dispatchEvent(new Event('vf-bar-sizes')); }, { scale: 100, suffix: '%' }),
     rowSlider('Status bar height', 18, 40, 1, () => PREFS.statusHeight ?? STATUS_HEIGHT, (v) => { setPrefs({ statusHeight: v }); applyStatusHeight(); }, { suffix: ' px', decimals: 0 }, STATUS_HEIGHT),
     rowSlider('Interface scale', 0.8, 1.5, 0.05, () => PREFS.uiScale ?? 1, (v) => { setPrefs({ uiScale: v }); applyUIScale(); }, { scale: 100, suffix: '%' }),
-    h('label', { class: 'check' }, pb, h('span', {}, 'Canvas around the artboard matches the interface brightness (Illustrator)')),
+    h('label', { class: 'check' }, pb, h('span', {}, 'Canvas around the artboard matches the interface brightness')),
     ...highlightPane(),
     ...checkerPane(),
     ...layersPanelPane(),
@@ -236,62 +238,126 @@ function swatchBarPane(): HTMLElement[] {
 }
 
 function keyboardPane(keys: Keymap, onChange: () => void): HTMLElement[] {
-  const scheme = h('select', {}, h('option', { value: 'inkscape' }, 'Inkscape (default)'), h('option', { value: 'illustrator' }, 'Adobe Illustrator'));
+  const scheme = h('select', {}, h('option', { value: 'inkscape' }, 'Default (S select, N nodes, R rectangle)'), h('option', { value: 'illustrator' }, 'Alternative (V select, A nodes, M rectangle)'));
   scheme.value = PREFS.keyScheme;
-  scheme.onchange = () => { setPrefs({ keyScheme: scheme.value as 'inkscape' | 'illustrator', keys: {} }); keys.reindex(); render(); onChange(); };
-  const search = h('input', { type: 'search', placeholder: 'Search commands or keys…' });
+  const search = h('input', { type: 'search', class: 'key-find', placeholder: 'Search commands or keys…' });
   search.onkeydown = (e) => e.stopPropagation();
   const list = h('div', { class: 'key-list' });
-  const render = () => {
-    const q = search.value.trim().toLowerCase();
-    const groups = new Map<string, HTMLElement[]>();
-    for (const a of keys.actions.values()) {
-      const ks = keysFor(a.id);
-      if (q && !a.label.toLowerCase().includes(q) && !ks.some((k) => k.toLowerCase().includes(q))) continue;
-      const cell = h('div', { class: 'key-cell' }, ...ks.map((k) => h('kbd', {}, displayKey(k))));
-      const rec = h('button', { class: 'btn small', title: 'Press a new shortcut' }, ks.length ? 'Change' : 'Set');
-      rec.onclick = () => {
-        rec.textContent = 'Press keys…'; rec.classList.add('primary');
-        const on = (e: KeyboardEvent) => {
-          if (['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) return;
-          e.preventDefault(); e.stopPropagation();
-          window.removeEventListener('keydown', on, true);
-          if (e.key === 'Escape') { render(); return; }
-          keys.setKeys(a.id, e.key === 'Backspace' && !e.ctrlKey ? [] : [comboOf(e)]);
-          render(); onChange();
-        };
-        window.addEventListener('keydown', on, true);
-      };
-      const row = h('div', { class: 'key-row' }, h('span', {}, a.label), cell, rec);
-      if (!groups.has(a.cat)) groups.set(a.cat, []);
-      groups.get(a.cat)!.push(row);
-    }
-    list.replaceChildren(...[...groups].flatMap(([cat, rows]) => [h('h4', {}, cat), ...rows]));
+  const modList = h('div', { class: 'key-list mod-list' });
+  const behavior = h('div', { class: 'prefs-sec' });
+
+  // One row being recorded at a time; Esc (or clicking elsewhere) gives it up.
+  let stop: (() => void) | null = null;
+  const record = (btn: HTMLButtonElement, label: string, handlers: [string, (e: KeyboardEvent) => void][]) => {
+    stop?.();
+    const was = btn.textContent;
+    btn.textContent = label; btn.classList.add('primary'); btn.dataset.recording = '1';
+    const wrapped = handlers.map(([type, fn]) => {
+      const on = (e: Event) => { e.preventDefault(); e.stopPropagation(); fn(e as KeyboardEvent); };
+      window.addEventListener(type, on, true);
+      return [type, on] as const;
+    });
+    // A click anywhere else gives it up (without redrawing, so that click still lands).
+    const away = (e: Event) => { if (e.target !== btn) stop?.(); };
+    window.addEventListener('pointerdown', away, true);
+    stop = () => {
+      stop = null; btn.textContent = was; btn.classList.remove('primary'); delete btn.dataset.recording;
+      for (const [type, on] of wrapped) window.removeEventListener(type, on, true);
+      window.removeEventListener('pointerdown', away, true);
+    };
   };
-  search.oninput = render;
-  render();
-  // Modifier keys: which key constrains, and how skew behaves (with the key that switches it).
+
+  const shortcutRow = (id: string, label: string, ks: string[], set: ((combos: string[]) => void) | null) => {
+    const cell = h('div', { class: 'key-cell' }, ...ks.map((k) => h('kbd', {}, displayKey(k))));
+    if (!set) return h('div', { class: 'key-row', 'data-id': id }, h('span', {}, label), cell, h('span', { class: 'key-fixed', title: 'The system’s own key: it can’t be changed' }, 'Fixed'));
+    const rec = h('button', { class: 'btn small', title: 'Press a new shortcut' }, ks.length ? 'Change' : 'Set') as HTMLButtonElement;
+    rec.onclick = () => record(rec, 'Press keys…', [['keydown', (e) => {
+      if (['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) return;
+      if (e.key !== 'Escape') { set(e.key === 'Backspace' && !e.ctrlKey ? [] : [comboOf(e)]); onChange(); }
+      render();
+    }]]);
+    return h('div', { class: 'key-row', 'data-id': id }, h('span', {}, label), cell, rec);
+  };
+
+  // A modifier row records the keys held: it takes them when one is let go (so Ctrl+Alt can be pressed one by one).
+  const modRow = (m: ModAction) => {
+    const combo = modCombo(m.id);
+    const cell = h('div', { class: 'key-cell' }, ...(combo ? [h('kbd', {}, combo)] : []), h('span', { class: 'key-gesture' }, `+ ${m.gesture}`));
+    const rec = h('button', { class: 'btn small', title: 'Hold a new modifier key (or several), then let go' }, combo ? 'Change' : 'Set') as HTMLButtonElement;
+    rec.onclick = () => {
+      let got = '';
+      const read = (e: KeyboardEvent) => MODS.filter((k) => ({ Ctrl: e.ctrlKey || e.metaKey, Alt: e.altKey, Shift: e.shiftKey })[k]).join('+');
+      record(rec, 'Hold keys…', [
+        ['keydown', (e) => {
+          if (e.key === 'Escape') { render(); return; }
+          if (e.key === 'Backspace' || e.key === 'Delete') { setModCombo(m.id, ''); onChange(); render(); return; }
+          const now = read(e);
+          if (now) { got = now; rec.textContent = `${got}…`; }
+        }],
+        ['keyup', () => { if (got) { setModCombo(m.id, got); onChange(); render(); } }],
+      ]);
+    };
+    return h('div', { class: 'key-row', 'data-id': m.id }, h('span', {}, m.label), cell, rec);
+  };
+
+  const grouped = (rows: [string, HTMLElement][]) => {
+    const groups = new Map<string, HTMLElement[]>();
+    for (const [cat, row] of rows) { if (!groups.has(cat)) groups.set(cat, []); groups.get(cat)!.push(row); }
+    return [...groups].flatMap(([cat, r]) => [h('h4', {}, cat), ...r]);
+  };
+
   const pick = <T extends string>(label: string, title: string, opts: [T, string][], get: () => T, set: (v: T) => void) => {
     const el = h('select', { title }, ...opts.map(([v, l]) => h('option', { value: v }, l)));
     el.value = get();
-    el.onchange = () => set(el.value as T);
+    el.onchange = () => { set(el.value as T); onChange(); };
     return h('div', { class: 'prow', title }, h('label', {}, label), el);
   };
-  const mods = [
-    h('h4', {}, 'Modifier keys'),
-    pick('Constrain key', 'Held while dragging: rotate in 15° steps, resize keeping proportions, move along one axis, draw squares and circles. The other key scales or draws from the center.',
-      [['ctrl', 'Ctrl (Inkscape, default)'], ['shift', 'Shift (Illustrator)']], () => PREFS.constrainKey ?? 'ctrl', (v) => setPrefs({ constrainKey: v })),
-    pick('Skew', 'What dragging a skew handle does', [['side', 'Skew the dragged side (default)'], ['both', 'Skew both sides (around the middle)']], () => PREFS.skewMode ?? 'side', (v) => setPrefs({ skewMode: v })),
-    pick('Alt+wheel selects', 'Alt+wheel over the canvas: the next object up or down', [['layers', 'The row above / below in the Layers panel (default)'], ['pointer', 'Only objects under the pointer']], () => PREFS.altWheel ?? 'layers', (v) => setPrefs({ altWheel: v })),
-    pick('Skew switch key', 'Held while skewing: does the other of the two', [['shift', 'Shift'], ['ctrl', 'Ctrl']], () => PREFS.skewKey ?? 'shift', (v) => setPrefs({ skewKey: v })),
-  ];
+
+  const render = () => {
+    stop?.();
+    const q = search.value.trim().toLowerCase();
+    const hit = (...text: string[]) => !q || text.some((t) => t.toLowerCase().includes(q));
+    const rows: [string, HTMLElement][] = [];
+    for (const a of keys.actions.values()) {
+      const ks = keysFor(a.id);
+      if (hit(a.label, a.cat, ...ks)) rows.push([a.cat, shortcutRow(a.id, a.label, ks, FIXED_KEYS[a.id] ? null : (c) => keys.setKeys(a.id, c))]);
+    }
+    for (const t of TOOL_KEYS) {
+      const ks = toolKeysFor(t.id);
+      if (hit(t.label, t.cat, ...ks)) rows.push([t.cat, shortcutRow(t.id, t.label, ks, (c) => keys.setToolKeys(t.id, c))]);
+    }
+    for (const [k, label] of FIXED_INPUTS) if (hit(label, k, 'Always the same')) rows.push(['Always the same', h('div', { class: 'key-row' }, h('span', {}, label), h('div', { class: 'key-cell' }, h('kbd', {}, k)), h('span', { class: 'key-fixed' }, 'Fixed'))]);
+    list.replaceChildren(...grouped(rows));
+    modList.replaceChildren(...grouped(MOD_ACTIONS.filter((m) => hit(m.label, m.cat, m.gesture, modCombo(m.id))).map((m) => [m.cat, modRow(m)])));
+    behavior.replaceChildren(
+      pick('Skew', 'What dragging a skew handle does (the skew key does the other)', [['side', 'Skew the dragged side (default)'], ['both', 'Skew both sides (around the middle)']], () => PREFS.skewMode ?? 'side', (v) => setPrefs({ skewMode: v })),
+      pick('Wheel selecting', 'The modifier + wheel over the canvas: the next object up or down', [['layers', 'The row above / below in the Layers panel (default)'], ['pointer', 'Only objects under the pointer']], () => PREFS.altWheel ?? 'layers', (v) => setPrefs({ altWheel: v })),
+    );
+  };
+  scheme.onchange = () => { setPrefs({ keyScheme: scheme.value as 'inkscape' | 'illustrator', keys: {} }); keys.reindex(); render(); onChange(); };
+  const reset = h('button', {
+    class: 'btn key-reset',
+    onclick: () => {
+      stop?.();
+      askYesNo('Reset keyboard changes', 'Put every shortcut, modifier key and keyboard behavior back to its default? Your changes are lost.', 'Reset', () => {
+        setPrefs({ keys: {}, modKeys: undefined, skewMode: undefined, altWheel: undefined, keyScheme: 'inkscape' });
+        keys.reindex(); scheme.value = PREFS.keyScheme; search.value = ''; render(); onChange();
+        notify('Keyboard settings reset to their defaults');
+      });
+    },
+  }, 'Reset changes');
+  search.oninput = render;
+  render();
   return [
-    h('h3', {}, 'Keyboard shortcuts'),
-    h('div', { class: 'prow' }, h('label', {}, 'Key scheme'), scheme, h('button', { class: 'btn', onclick: () => { keys.resetKeys(); render(); onChange(); } }, 'Reset changes')),
-    ...mods,
-    h('h4', {}, 'Shortcuts'),
-    h('p', { class: 'hint' }, 'Inkscape’s keys are the default. Click Change and press a key or a combination to rebind (single keys too: tools, arrow nudges); Backspace clears; Esc cancels.'),
-    search, list,
+    h('h3', {}, 'Keyboard'),
+    h('div', { class: 'prow' }, h('label', {}, 'Key scheme'), scheme, reset),
+    behavior,
+    h('p', { class: 'hint' }, 'Click Change and press the new keys. Backspace clears; Esc cancels.'),
+    search,
+    h('h4', { class: 'key-head' }, 'Shortcuts'),
+    list,
+    h('h4', { class: 'key-head' }, 'Modifier keys'),
+    modList,
   ];
 }
 
@@ -323,7 +389,7 @@ function editingPane(onChange: () => void): HTMLElement[] {
   const pgZoom = new NumberBox({ title: 'The pixel grid shows from this zoom', get: () => PREFS.pixelGridZoom ?? 4000, set: (v) => { setPrefs({ pixelGridZoom: Math.max(100, Math.round(v)) }); onChange(); }, min: 100, max: 100000, step: 100, suffix: ' %', prop: null, live: false, width: 100 }).el;
   const cv = () => ({ handleSize: 1, centerSize: 1, cue: 'box' as const, ...(PREFS.canvas ?? {}) });
   const setCv = (p: Partial<NonNullable<typeof PREFS.canvas>>) => { setPrefs({ canvas: { ...cv(), ...p } }); onChange(); };
-  const cue = h('select', {}, h('option', { value: 'box' }, 'Dashed box (Inkscape)'), h('option', { value: 'outline' }, 'Object outline'), h('option', { value: 'both' }, 'Both'));
+  const cue = h('select', {}, h('option', { value: 'box' }, 'Dashed box'), h('option', { value: 'outline' }, 'Object outline'), h('option', { value: 'both' }, 'Both'));
   cue.value = cv().cue;
   cue.onchange = () => setCv({ cue: cue.value as 'box' | 'outline' | 'both' });
   return [
@@ -337,17 +403,17 @@ function editingPane(onChange: () => void): HTMLElement[] {
     h('div', { class: 'hint pf-hint' }, 'To the top: above everything in the same layer or group. Right above: each copy just above its original.'),
     h('h3', {}, 'Selection'),
     rowSlider('Grab sensitivity', 1, 30, 1, () => grabSensitivity(), (v) => { setPrefs({ grabSensitivity: v === PICK_DEFAULTS.grab ? undefined : v }); onChange(); }, { suffix: ' px' }, PICK_DEFAULTS.grab),
-    h('div', { class: 'hint pf-hint' }, 'How close the pointer has to be to an object or a path to pick it (Inkscape’s grab sensitivity).'),
+    h('div', { class: 'hint pf-hint' }, 'How close the pointer has to be to an object or a path to pick it.'),
     rowSlider('Double-click speed', 100, 500, 10, () => doubleClickMs(), (v) => { setPrefs({ doubleClickMs: v === PICK_DEFAULTS.doubleClick ? undefined : v }); onChange(); }, { suffix: ' ms' }, PICK_DEFAULTS.doubleClick),
     h('div', { class: 'hint pf-hint' }, 'The longest gap between two clicks that still counts as a double-click on the canvas (corner widgets open the Corners window).'),
-    h('div', { class: 'prow' }, h('label', {}, 'Bounding box'), new Dropdown({ options: [{ value: 'visual', label: 'Visual (stroke included)' }, { value: 'geometric', label: 'Geometric (the path only)' }], value: PREFS.bbox ?? 'visual', editable: false, cls: 'pf-bbox', title: 'What the selection box goes round (Inkscape’s bounding box preference)', onChange: (v) => { setPrefs({ bbox: v === 'visual' ? undefined : 'geometric' }); onChange(); } }).el),
-    h('div', { class: 'hint pf-hint' }, 'Visual: the selection box and its handles go round what is painted, the stroke included, like Inkscape. Geometric: round the path itself.'),
+    h('div', { class: 'prow' }, h('label', {}, 'Bounding box'), new Dropdown({ options: [{ value: 'visual', label: 'Visual (stroke included)' }, { value: 'geometric', label: 'Geometric (the path only)' }], value: PREFS.bbox ?? 'visual', editable: false, cls: 'pf-bbox', title: 'What the selection box goes round', onChange: (v) => { setPrefs({ bbox: v === 'visual' ? undefined : 'geometric' }); onChange(); } }).el),
+    h('div', { class: 'hint pf-hint' }, 'Visual: the selection box and its handles go round what is painted, the stroke included. Geometric: round the path itself.'),
     h('div', { class: 'prow' }, h('label', {}, 'Selected objects show'), cue),
     rowSlider('Handle size', 0.6, 2.5, 0.1, () => cv().handleSize, (v) => setCv({ handleSize: v }), { scale: 100, suffix: '%' }),
     rowSlider('Rotation center size', 0.6, 2.5, 0.1, () => cv().centerSize, (v) => setCv({ centerSize: v }), { scale: 100, suffix: '%' }),
     h('h3', {}, 'Shape Builder'),
-    (() => { const c = h('input', { type: 'checkbox' }); c.checked = !!PREFS.builder?.keepUntouched; c.onchange = () => { setPrefs({ builder: { ...(PREFS.builder ?? {}), keepUntouched: c.checked } }); onChange(); }; return h('label', { class: 'check', title: 'Off (Inkscape, default): when you apply, only the pieces you included (shown blue) become shapes and the pieces you never touched are left out. On: the untouched pieces are built too, each with its own look.' }, c, h('span', {}, 'Keep pieces I never touched when applying')); })(),
-    h('div', { class: 'hint pf-hint' }, 'Off by default, like Inkscape: only the blue pieces are built. A build that only removed pieces keeps the rest. Also a checkbox on the Shape Builder’s control bar.'),
+    (() => { const c = h('input', { type: 'checkbox' }); c.checked = !!PREFS.builder?.keepUntouched; c.onchange = () => { setPrefs({ builder: { ...(PREFS.builder ?? {}), keepUntouched: c.checked } }); onChange(); }; return h('label', { class: 'check', title: 'Off (default): when you apply, only the pieces you included (shown blue) become shapes and the pieces you never touched are left out. On: the untouched pieces are built too, each with its own look.' }, c, h('span', {}, 'Keep pieces I never touched when applying')); })(),
+    h('div', { class: 'hint pf-hint' }, 'Off by default: only the blue pieces are built. A build that only removed pieces keeps the rest. Also a checkbox on the Shape Builder’s control bar.'),
     h('h3', {}, 'Handles & nodes'),
     (() => { const c = h('input', { type: 'checkbox' }); c.checked = PREFS.marqueeCorners !== false; c.onchange = () => { setPrefs({ marqueeCorners: c.checked }); onChange(); }; return h('label', { class: 'check', title: 'With the Node tool, dragging a box around nodes also picks their corner handles: drag any of those handles to round just those corners, without clicking each one.' }, c, h('span', {}, 'Box-selecting nodes picks their corner handles too')); })(),
     h('p', { class: 'hint' }, 'How each kind of handle is drawn on the canvas: its size, its paint, an outline and a shadow.'),
