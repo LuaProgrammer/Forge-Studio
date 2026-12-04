@@ -125,7 +125,7 @@ const anchorAt = (p: Vec): Anchor => ({ x: p.x, y: p.y, ix: p.x, iy: p.y, ox: p.
  * Rebuild a polygon ring (a boolean result) as a path whose pieces are the source curves. Returns null when too little
  * of the ring comes from the sources (the caller then fits curves as before).
  */
-export function rebuildRing(ring: Vec[], src: CurveSource): SubPath | null {
+export function rebuildRing(ring: Vec[], src: CurveSource, o: { /** Nodes within the tolerance of a curve's end sit exactly on it. */ snapEnds?: boolean; /** How closely stretches from no source are fitted. */ fitError?: number } = {}): SubPath | null {
   const m = ring.length;
   if (m < 3 || !src.size) return null;
   const hits = ring.map((p) => src.hits(p));
@@ -141,6 +141,10 @@ export function rebuildRing(ring: Vec[], src: CurveSource): SubPath | null {
       const mid = src.at(a.seg, (a.t + b.t) / 2), err = dist(mid, lerp(u, w, 0.5));
       // The chord of a flattened curve sits within the flattening tolerance of it.
       if (err <= src.eps * 2 + dist(u, w) * 0.02 && err < bestErr) { best = { seg: a.seg, ta: a.t, tb: b.t }; bestErr = err; }
+    }
+    if (best && o.snapEnds) {
+      const snap = (t: number, p: Vec) => (t < 0.5 ? (dist(src.at(best!.seg, 0), p) <= src.eps ? 0 : t) : dist(src.at(best!.seg, 1), p) <= src.eps ? 1 : t);
+      best = { seg: best.seg, ta: snap(best.ta, u), tb: snap(best.tb, w) };
     }
     if (best) matched++;
     edges.push(best);
@@ -193,7 +197,7 @@ export function rebuildRing(ring: Vec[], src: CurveSource): SubPath | null {
     for (let i = run.from + 1; i < to; i++) pts.push(ring[i % m]);
     pts.push(pos[(r + 1) % R]);
     if (pts.length <= 2) continue;
-    const fit = fitRing(pts, false, Math.max(0.1, src.eps * 0.8)).nodes;
+    const fit = fitRing(pts, false, o.fitError ?? Math.max(0.1, src.eps * 0.8)).nodes;
     if (fit.length < 2) continue;
     a.ox = fit[0].ox + (a.x - fit[0].x); a.oy = fit[0].oy + (a.y - fit[0].y);
     for (let j = 1; j < fit.length - 1; j++) nodes.push({ ...fit[j] });

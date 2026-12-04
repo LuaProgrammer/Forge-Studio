@@ -7,8 +7,7 @@ import { nodeGeometry, regionOf } from './geometry/compute';
 import { worldCurves, type CurveSource } from './geometry/curve-keep';
 import { clonePath, flattenPath, transformPath } from './geometry/path';
 import { fitRing } from './geometry/fit';
-import { strokeOutline } from './geometry/stroke';
-import { widthOutline } from './geometry/width';
+import { strokePath } from './geometry/stroke-curves';
 import { fillLayers, strokeLayers } from './renderer/paint';
 import { fxChangesGeometry, fxGeometry, type PaintFx } from './paint/paintfx';
 import { applyLiveCorners } from './geometry/corners';
@@ -27,6 +26,16 @@ export function pathFromWorld(s: Store, rings: RingSet, parent: string | null, i
   const toLocal = invert(s.worldMatrix(parent));
   const d = src ? transformPath(ringsToFittedPath(rings, src), toLocal) : ringsToFittedPath(rings.map((r) => r.map((p) => apply(toLocal, p))));
   const node = createNode({ type: 'path', name, d, style: JSON.parse(JSON.stringify(style)) });
+  node.style.fillRule = 'evenodd';
+  s.insert(node, parent, index);
+  normalizePathOrigin(s, node.id);
+  return node.id;
+}
+
+/** Like pathFromWorld, for a path whose curves are already made. */
+function curvesFromWorld(s: Store, world: PathData, parent: string | null, index: number, style: Style, name: string): string | null {
+  if (!world.length) return null;
+  const node = createNode({ type: 'path', name, d: transformPath(world, invert(s.worldMatrix(parent))), style: JSON.parse(JSON.stringify(style)) });
   node.style.fillRule = 'evenodd';
   s.insert(node, parent, index);
   normalizePathOrigin(s, node.id);
@@ -213,15 +222,13 @@ export function strokeToPath(s: Store) {
     const geom = (fx?: PaintFx[]) => (fxChangesGeometry(fx) ? fxGeometry(d0, fx, evenOdd, { fit: false }) : d0);
     const index = indexInParent(s, id);
     const base: Style = { ...st, stroke: { type: 'none' }, strokes: undefined, strokeFx: undefined, dash: [], widthProfile: undefined, markerStart: undefined, markerMid: undefined, markerEnd: undefined };
-    // Each stroke as drawn, in page space.
+    // Each stroke as drawn, on its own curves, in page space. Markers are drawn with the topmost stroke.
+    const marked = st.markerStart || st.markerMid || st.markerEnd
+      ? { start: st.markerStart, mid: st.markerMid, end: st.markerEnd, width: st.strokeWidth * (st.markerScale ?? 1) } : undefined;
     const strokeParts = strokes.map((L, i) => {
       const W = L.width ?? st.strokeWidth;
-      // Flatten finely for the size it is on the page: a tenth of a pixel, never coarser than a 40th of the width.
-      const tol = Math.min(0.1 / k, W / 40);
-      const d = geom(L.fx);
-      const local = st.widthProfile?.length ? widthOutline(d, W, st.widthProfile, tol)
-        : strokeOutline(d, { ...st, strokeWidth: W, lineCap: L.cap ?? st.lineCap, lineJoin: L.join ?? st.lineJoin, miterLimit: L.miter ?? st.miterLimit, strokeAlign: L.align ?? st.strokeAlign }, tol);
-      const world = local.map((r) => r.map((p) => apply(m, p)));
+      const local = strokePath(geom(L.fx), { ...st, strokeWidth: W, lineCap: L.cap ?? st.lineCap, lineJoin: L.join ?? st.lineJoin, miterLimit: L.miter ?? st.miterLimit, strokeAlign: L.align ?? st.strokeAlign, markers: i === strokes.length - 1 ? marked : undefined }, k);
+      const world = transformPath(local, m);
       const style: Style = { ...base, fill: L.paint, fills: undefined, fillFx: pixelOnly(L.fx) };
       return { world, style, under: !!L.under, name: strokes.length > 1 ? `Stroke ${i + 1}` : 'Stroke' };
     });
@@ -230,7 +237,7 @@ export function strokeToPath(s: Store) {
       // Fill and strokes in one group, in the order they were drawn.
       const g = createNode({ type: 'group', name: n.name });
       s.insert(g, n.parent, index + 1);
-      for (const sp of strokeParts.filter((x) => x.under)) pathFromWorld(s, sp.world, g.id, s.childrenOf(g.id).length, sp.style, sp.name);
+      for (const sp of strokeParts.filter((x) => x.under)) curvesFromWorld(s, sp.world, g.id, s.childrenOf(g.id).length, sp.style, sp.name);
       if (fills.some((L) => fxChangesGeometry(L.fx))) {
         // Fills with outline effects: each baked into its own path.
         fills.forEach((L, i) => {
@@ -242,12 +249,12 @@ export function strokeToPath(s: Store) {
         s.move(id, g.id, s.childrenOf(g.id).length);
         s.update(id, { name: 'Fill', style: { stroke: { type: 'none' }, strokes: undefined, strokeFx: undefined, widthProfile: undefined, markerStart: undefined, markerMid: undefined, markerEnd: undefined } }, true);
       }
-      for (const sp of strokeParts.filter((x) => !x.under)) pathFromWorld(s, sp.world, g.id, s.childrenOf(g.id).length, sp.style, sp.name);
+      for (const sp of strokeParts.filter((x) => !x.under)) curvesFromWorld(s, sp.world, g.id, s.childrenOf(g.id).length, sp.style, sp.name);
       centerPivot(s, g.id);
       out.push(g.id);
     } else {
       let at = index + 1;
-      const made = strokeParts.map((sp) => pathFromWorld(s, sp.world, n.parent, at++, sp.style, strokeParts.length > 1 ? sp.name : n.name)).filter((x): x is string => !!x);
+      const made = strokeParts.map((sp) => curvesFromWorld(s, sp.world, n.parent, at++, sp.style, strokeParts.length > 1 ? sp.name : n.name)).filter((x): x is string => !!x);
       s.remove(id);
       if (made.length > 1) {
         const g = createNode({ type: 'group', name: n.name });

@@ -69,13 +69,14 @@ function arc(c: Vec, r: number, a0: number, a1: number, maxStep: number): Vec[] 
  * The outline of one polyline's stroke as overlapping pieces (one quad per segment, a join wedge on the outer side of
  * every turn, a cap at each open end), all wound the same way so a non-zero union merges them.
  */
-function strokePieces(pts: Vec[], closed: boolean, hw: number, join: CanvasLineJoin, cap: CanvasLineCap, miterLimit: number): Ring[] {
+function strokePieces(pts: Vec[], closed: boolean, hw: number, join: CanvasLineJoin, cap: CanvasLineCap, miterLimit: number, tol: number, isNode: (p: Vec) => boolean): Ring[] {
   // Drop repeated points.
   const p: Vec[] = [];
   for (const q of pts) if (!p.length || Math.hypot(q.x - p[p.length - 1].x, q.y - p[p.length - 1].y) > 1e-9) p.push(q);
   if (closed && p.length > 2 && Math.hypot(p[0].x - p[p.length - 1].x, p[0].y - p[p.length - 1].y) < 1e-9) p.pop();
   const out: Ring[] = [];
-  const arcStep = Math.max(0.05, Math.min(0.5, 2 * Math.acos(Math.max(-1, Math.min(1, 1 - 0.05 / Math.max(hw, 1e-6))))));
+  // Round caps and joins are followed as closely as the path itself.
+  const arcStep = Math.max(0.01, Math.min(0.5, 2 * Math.acos(Math.max(-1, Math.min(1, 1 - tol / Math.max(hw, 1e-6))))));
   if (p.length === 1) {
     // A single point draws only with round or square caps (SVG).
     if (cap === 'round') out.push(arc(p[0], hw, 0, Math.PI, arcStep).concat(arc(p[0], hw, Math.PI, 2 * Math.PI, arcStep).slice(1)));
@@ -100,7 +101,8 @@ function strokePieces(pts: Vec[], closed: boolean, hw: number, join: CanvasLineJ
     // The outer side is left of the path for a right turn and right of it for a left turn.
     const s = cross > 0 ? -1 : 1;
     const e0 = { x: c.x - d0.y * hw * s, y: c.y + d0.x * hw * s }, e1 = { x: c.x - d1.y * hw * s, y: c.y + d1.x * hw * s };
-    if (join === 'round') { out.push([c, ...arc(c, hw, Math.atan2(e0.y - c.y, e0.x - c.x), Math.atan2(e1.y - c.y, e1.x - c.x), arcStep)]); return; }
+    // Only the path's own nodes take the stroke's join; the bends of a flattened curve turn round, as the curve does.
+    if (join === 'round' || !isNode(c)) { out.push([c, ...arc(c, hw, Math.atan2(e0.y - c.y, e0.x - c.x), Math.atan2(e1.y - c.y, e1.x - c.x), arcStep)]); return; }
     if (join === 'miter') {
       // SVG: the miter's length over the stroke width is 1 / sin(θ/2), θ the angle between the two segments.
       const theta = Math.PI - Math.acos(Math.max(-1, Math.min(1, dot)));
@@ -150,22 +152,14 @@ export function strokeOutline(d: PathData, style: Pick<Style, 'strokeWidth' | 'l
     else runs.push({ pts: ring.pts, closed: ring.closed });
   }
   if (!runs.length) return [];
-  const eng = engine();
-  let band: RingSet;
-  if (eng.strokePolylines) {
-    // The Rust engine strokes all the runs at once (i_overlay's stroker: joins, caps, miter limit) and unions them.
-    const len = 1 + runs.reduce((a, r) => a + 2 + r.pts.length * 2, 0), buf = new Float64Array(len);
-    buf[0] = runs.length;
-    let o = 1;
-    for (const r of runs) { buf[o++] = r.pts.length; buf[o++] = r.closed ? 1 : 0; for (const p of r.pts) { buf[o++] = p.x; buf[o++] = p.y; } }
-    const J = { miter: 0, round: 1, bevel: 2 } as const, C = { butt: 0, round: 1, square: 2 } as const;
-    band = eng.strokePolylines(buf, w, J[style.lineJoin ?? 'miter'] ?? 0, C[style.lineCap ?? 'butt'] ?? 0, style.miterLimit || 4);
-  } else {
-    const pieces: Ring[] = [];
-    for (const r of runs) pieces.push(...strokePieces(r.pts, r.closed, w / 2, style.lineJoin ?? 'miter', style.lineCap ?? 'butt', style.miterLimit || 4));
-    if (!pieces.length) return [];
-    band = eng.normalize(pieces, 0);
-  }
+  // Pieces that follow SVG's joins, miter limit and caps, merged. (i_overlay's stroker, used before, let miters run
+  // past the limit and cut round corners into coarse facets, so outlines did not match what is drawn.)
+  const pieces: Ring[] = [];
+  const key = (p: Vec) => `${Math.round(p.x / (tol * 0.01))},${Math.round(p.y / (tol * 0.01))}`;
+  const nodes = new Set(geo.flatMap((sp) => sp.nodes.map(key)));
+  for (const r of runs) for (const piece of strokePieces(r.pts, r.closed, w / 2, style.lineJoin ?? 'miter', style.lineCap ?? 'butt', style.miterLimit || 4, tol, (p) => nodes.has(key(p)))) pieces.push(piece);
+  if (!pieces.length) return [];
+  let band: RingSet = engine().normalize(pieces, 0);
   if (align !== 'center') {
     const fill = flattenPath(geo, tol).map((r) => r.pts);
     band = engine().boolean(align === 'inside' ? 'intersect' : 'subtract', band, 0, fill, style.fillRule === 'evenodd' ? 1 : 0);
