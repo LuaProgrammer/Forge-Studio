@@ -15,7 +15,7 @@ const CIRCLE: PathData = (() => { const k = 0.5523 * 34, c = 50, r = 34; return 
 const LEAF: PathData = [{ closed: true, nodes: [A(0, 5, 0, 5, 4, -2), A(16, 5, 12, -2, 12, 12), A(0, 5, 4, 12, 0, 5)] }];
 
 /** The sample, the settings that show the effect off, and whether the result is a fill or a line. */
-const SHOW: Record<Exclude<EffectKind, 'envelope'>, { d: PathData; o: Partial<PathEffect>; fill: boolean }> = {
+const SHOW: Record<Exclude<EffectKind, 'envelope' | 'perspective'>, { d: PathData; o: Partial<PathEffect>; fill: boolean }> = {
   powerstroke: { d: WAVE, o: { width: 14, points: [{ t: 0.12, w: 0.3 }, { t: 0.4, w: 1.6 }, { t: 0.7, w: 0.35 }, { t: 0.9, w: 1 }], capStart: 'zero', capEnd: 'round' }, fill: true },
   taper: { d: WAVE, o: { width: 12, start: 0.3, end: 0.3 }, fill: true },
   pattern: { d: WAVE, o: { repeat: true, scale: 1.2, spacing: 2 }, fill: true },
@@ -33,7 +33,7 @@ const OWN = new Set<EffectKind>(['drape', 'inkpool', 'braid']);
 export const EFFECT_GROUPS = ['Strokes', 'Shape', 'Fill & pattern'];
 export const effectGroup = (k: EffectKind) =>
   (['powerstroke', 'taper', 'inkpool', 'dashed', 'sketch'] as EffectKind[]).includes(k) ? 'Strokes'
-    : (['bend', 'roughen', 'drape', 'envelope'] as EffectKind[]).includes(k) ? 'Shape' : 'Fill & pattern';
+    : (['bend', 'roughen', 'drape', 'envelope', 'perspective'] as EffectKind[]).includes(k) ? 'Shape' : 'Fill & pattern';
 export const ownEffect = (k: EffectKind) => OWN.has(k);
 
 const cache = new Map<EffectKind, string>();
@@ -41,7 +41,7 @@ const cache = new Map<EffectKind, string>();
 export function effectThumb(kind: EffectKind): string {
   const hit = cache.get(kind);
   if (hit) return hit;
-  const sh = SHOW[kind as Exclude<EffectKind, 'envelope'>];
+  const sh = SHOW[kind as Exclude<EffectKind, 'envelope' | 'perspective'>];
   if (!sh) return '';
   const e = { ...defaultEffect(kind, 'thumb', 2), ...sh.o } as PathEffect;
   const out = runEffect(sh.d, e, kind === 'pattern' ? LEAF : null);

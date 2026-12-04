@@ -42,11 +42,23 @@
       "accept": {
         "image/svg+xml": [
           ".svg"
-        ],
+        ]
+      }
+    },
+    {
+      "action": "./",
+      "accept": {
         "application/x-vectorforge+json": [
           ".vforge"
         ]
-      }
+      },
+      "icons": [
+        {
+          "src": "icons/file-256.png",
+          "sizes": "256x256",
+          "type": "image/png"
+        }
+      ]
     }
   ]
 }

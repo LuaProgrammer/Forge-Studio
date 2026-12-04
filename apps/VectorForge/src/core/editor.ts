@@ -22,7 +22,7 @@ export type ToolId =
   | 'bucket' | 'tweak' | 'spray' | 'calligraphy'
   | 'gradient' | 'eyedropper' | 'measure'
   | 'hand' | 'zoom' | 'artboard'
-  | 'mesh' | 'envelope' | 'pathEraser' | 'width' | 'blend' | 'symmetry' | 'liquify' | 'pattern';
+  | 'mesh' | 'envelope' | 'perspective' | 'pathEraser' | 'width' | 'blend' | 'symmetry' | 'liquify' | 'pattern';
 
 /** Tools that add new objects to the active layer (they refuse to draw while it is locked). */
 export const DRAWING_TOOLS = new Set<ToolId>(['pen', 'curvature', 'pencil', 'line', 'arc', 'spiral', 'rect', 'roundrect', 'ellipse', 'polygon', 'star', 'shapes', 'text', 'calligraphy', 'bucket']);

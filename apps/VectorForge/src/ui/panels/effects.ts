@@ -161,6 +161,7 @@ export class EffectsPanel extends Panel {
         this.row(num('Twist', 'twist', { min: 4, suffix: 'px' }), num('Gap', 'gap', { min: 0, suffix: 'px' })),
         this.row(num('Smooth', 'smooth', { min: 0, max: 100, k: 100, suffix: '%' })));
       if (e.kind === 'envelope') rows.push(this.row(this.btn('Edit mesh', () => this.ed.setTool('envelope'), '', 'Reshape the mesh with the Envelope Warp tool')));
+      if (e.kind === 'perspective') rows.push(this.row(this.btn('Edit corners', () => this.ed.setTool('perspective'), '', 'Drag the corners with the Perspective Warp tool')));
       if (e.kind === 'pattern') {
         const cands = this.candidates(n);
         rows.push(this.select('Pattern', [['', 'Pick an object…'], ...cands.map((c) => [c.id, c.name] as [string, string])], () => e.source ?? '', (v) => upd(e, { source: v || undefined }, true)),

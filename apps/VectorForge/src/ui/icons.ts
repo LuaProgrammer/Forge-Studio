@@ -292,6 +292,7 @@ export const ICONS = {
   // Mesh gradient: a soft patch with curved mesh lines and two mesh points.
   mesh: P_(rr(2.5, 2.5, 19, 19, 3), SOFT) + P_(band(cubicPts(2.8, 10.2, 8.4, 7.8, 15, 11.8, 21.2, 9.8), 1.3) + band(cubicPts(9.4, 2.8, 7.4, 8.6, 11.4, 15.2, 9.4, 21.2), 1.3) + band(cubicPts(2.8, 15.6, 8.8, 13.6, 15, 16.8, 21.2, 15), 1.3) + band(cubicPts(15.2, 2.8, 16.8, 8.8, 13.4, 15, 15.2, 21.2), 1.3) + ci(9.3, 9.9, 2) + ci(15.3, 10.6, 2)),
   // Envelope warp: a sheet bent like a flag (soft) with its warped top and bottom edges and the four corner points.
+  perspective: P_('M7 6.5h10l3 11H4Z', SOFT) + P_(band([7, 6.5, 17, 6.5, 20, 17.5, 4, 17.5, 7, 6.5], 1.4) + ci(7, 6.5, 2) + ci(17, 6.5, 2) + ci(20, 17.5, 2) + ci(4, 17.5, 2)),
   envelope: P_('M3 7C8 2 16 12 21 7V17C16 22 8 12 3 17Z', SOFT) + P_(band(cubicPts(3, 7, 8, 2, 16, 12, 21, 7), 1.4) + band(cubicPts(3, 17, 8, 12, 16, 22, 21, 17), 1.4) + ci(3, 7, 2) + ci(21, 7, 2) + ci(3, 17, 2) + ci(21, 17, 2)),
   // Liquify tools: the shape being reshaped (soft) and the brush (solid).
   // Width tool: a stroke that swells in the middle and tapers to its ends, with its width handle across it.

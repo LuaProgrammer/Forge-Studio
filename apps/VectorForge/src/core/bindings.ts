@@ -42,7 +42,7 @@ export const MOD_ACTIONS: ModAction[] = [
   { id: 'build.remove', cat: 'Tools', label: 'Shape Builder: remove instead of merge', combo: 'Shift', gesture: 'drag' },
   { id: 'width.slide', cat: 'Tools', label: 'Width tool: slide a width point', combo: 'Alt', gesture: 'drag' },
   { id: 'mesh.delete', cat: 'Tools', label: 'Mesh: delete a mesh line', combo: 'Alt', gesture: 'click a point' },
-  { id: 'envelope.free', cat: 'Tools', label: 'Envelope: turn snapping off', combo: 'Ctrl', gesture: 'drag' },
+  { id: 'envelope.free', cat: 'Tools', label: 'Envelope and perspective warp: turn snapping off', combo: 'Ctrl', gesture: 'drag' },
   { id: 'pattern.reset', cat: 'Tools', label: 'Pattern: reset what a handle changes', combo: 'Alt', gesture: 'click a handle' },
   { id: 'artboard.copy', cat: 'Tools', label: 'Artboard: drag out a copy', combo: 'Alt', gesture: 'drag' },
   { id: 'artboard.keep', cat: 'Tools', label: 'Artboard: one axis, keep proportions', combo: 'Shift', gesture: 'drag' },

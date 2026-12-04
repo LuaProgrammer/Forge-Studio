@@ -6,8 +6,8 @@ Subcommands
 validate   Batch-validate exported SVGs for Roblox/UI use (well-formed, sized, self-contained, safe).
 atlas      Pack PNGs (and SVGs, if a rasterizer is available) into Roblox-ready sprite atlases
            with alpha edge-bleed, plus JSON + a Luau module of ImageRectOffset/ImageRectSize.
-pwa-icons  Generate the PWA icon set (192, 512, maskable 512, apple-touch 180, favicon 32).
-all        validate → atlas → pwa-icons using sensible defaults.
+pwa-icons  Generate an icon set from any picture (the app's own icons come from brand/ with `npm run icons`).
+all        validate → atlas using sensible defaults.
 
 Only Pillow is required. SVG rasterization uses `cairosvg` (pip) or the `resvg` / `rsvg-convert`
 CLIs when present; otherwise SVG inputs are validated but skipped for atlasing.
@@ -16,7 +16,7 @@ Examples
 --------
   python3 scripts/build_icons_and_atlases.py validate exports/
   python3 scripts/build_icons_and_atlases.py atlas exports/ --out build/atlas --max-size 1024 --padding 2
-  python3 scripts/build_icons_and_atlases.py pwa-icons --out public/icons
+  npm run icons    (the app's own icons)
 """
 from __future__ import annotations
 
@@ -475,7 +475,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--out", default="public/icons")
     p.set_defaults(fn=cmd_pwa_icons)
 
-    al = sub.add_parser("all", help="validate + atlas + icons")
+    al = sub.add_parser("all", help="validate + atlas")
     al.add_argument("inputs", nargs="+")
     al.add_argument("--out", default="build/atlas")
 
@@ -483,7 +483,6 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "all":
         rc = cmd_validate(argparse.Namespace(inputs=args.inputs, max_size=ROBLOX_MAX, strict=False))
         rc |= cmd_atlas(argparse.Namespace(inputs=args.inputs, out=args.out, name="atlas", max_size=ROBLOX_MAX, padding=2, scale=1.0, bleed=True, trim=True))
-        rc |= cmd_pwa_icons(argparse.Namespace(source=None, out="public/icons"))
         return rc
     return args.fn(args)
 

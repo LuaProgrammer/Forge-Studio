@@ -6,13 +6,14 @@ import type { Vec } from '../math/matrix';
 import { flattenPath, pathBounds } from './path';
 import { densify } from './fit';
 import { flatGrid, warpPath } from './envelope';
+import { flatQuad, perspectivePath } from './perspective';
 import type { Mat } from '../math/matrix';
 import { at, poly, rng, smoothstep, tracks, variableStroke, type Cap } from './effects-core';
 import { braid, dashedStroke, drape, hatches, inkPool, powerStroke, sketch, type Interp } from './effects-strokes';
 export type { Cap } from './effects-core';
 export type { Interp } from './effects-strokes';
 
-export type EffectKind = 'powerstroke' | 'taper' | 'pattern' | 'bend' | 'roughen' | 'envelope' | 'dashed' | 'hatches' | 'sketch' | 'drape' | 'inkpool' | 'braid';
+export type EffectKind = 'powerstroke' | 'taper' | 'pattern' | 'bend' | 'roughen' | 'envelope' | 'perspective' | 'dashed' | 'hatches' | 'sketch' | 'drape' | 'inkpool' | 'braid';
 export interface PathEffect {
   id: string;
   kind: EffectKind;
@@ -48,6 +49,9 @@ export interface PathEffect {
   /** envelope (live Envelope Warp): `D` takes the node's own points to the patch's u, v; `grid` is the 4 × 4 patch
    *  in the node's own coordinates. Made and edited by the Envelope Warp tool. */
   env?: { D: number[]; grid: Vec[] };
+  /** perspective (live Perspective Warp): `D` as for the envelope; `quad` is the four corners (top left, top right,
+   *  bottom right, bottom left) in the node's own coordinates. Made and edited by the Perspective Warp tool. */
+  persp?: { D: number[]; quad: Vec[] };
   /** Set when adding a stroke effect moved the stroke color to the fill; undone on removal. */
   swapped?: boolean;
   /** Set when adding a line effect (dashes, sketch) moved the fill color to the stroke; undone on removal. */
@@ -69,6 +73,7 @@ export const EFFECTS: [EffectKind, string, string][] = [
   ['inkpool', 'Ink Pool', 'A stroke that thickens on tight bends and thins on straight runs, like ink from a nib'],
   ['braid', 'Braid', 'Strands woven over and under each other along the path'],
   ['envelope', 'Envelope Warp', 'Bends the object through a 4 × 4 mesh (edit it with the Envelope Warp tool)'],
+  ['perspective', 'Perspective Warp', 'Tilts the object in perspective by its four corners (edit it with the Perspective Warp tool)'],
 ];
 /** Effects whose result is a filled outline made from the stroke (the stroke color moves to the fill). */
 export const STROKE_TO_FILL = new Set<EffectKind>(['powerstroke', 'taper', 'inkpool', 'braid']);
@@ -84,8 +89,10 @@ export function withPoints(e: PathEffect): PathEffect {
   if (e.points) return e;
   return { ...e, points: psPoints(e), interp: 'ease', capStart: 'butt', capEnd: 'butt' };
 }
-/** Effects the Add menu offers (an envelope is made with its tool). */
-export const ADDABLE = EFFECTS.filter((e) => e[0] !== 'envelope');
+/** The live warps: made and edited with their tools, tied to the object's own points. */
+export const WARP_EFFECTS = new Set<EffectKind>(['envelope', 'perspective']);
+/** Effects the Add menu offers (the warps are made with their tools). */
+export const ADDABLE = EFFECTS.filter((e) => !WARP_EFFECTS.has(e[0]));
 
 export function defaultEffect(kind: EffectKind, id: string, strokeWidth: number): PathEffect {
   const w = Math.max(6, strokeWidth * 3);
@@ -102,6 +109,7 @@ export function defaultEffect(kind: EffectKind, id: string, strokeWidth: number)
     case 'inkpool': return { id, kind, on: true, width: w, thin: 0.35, pool: 1.6, reach: 30, spread: 6, nib: 0, nibAngle: 45, ends: 4, smooth: 0.5 };
     case 'braid': return { id, kind, on: true, strands: 3, plait: true, braidWidth: Math.max(18, strokeWidth * 8), strand: Math.max(4, strokeWidth * 2.5), twist: 60, gap: 1.5, smooth: 0.4 };
     case 'envelope': return { id, kind, on: true, env: { D: [1, 0, 0, 1, 0, 0], grid: flatGrid({ x: 0, y: 0, w: 1, h: 1 }) } };
+    case 'perspective': return { id, kind, on: true, persp: { D: [1, 0, 0, 1, 0, 0], quad: flatQuad({ x: 0, y: 0, w: 1, h: 1 }) } };
   }
 }
 
@@ -110,6 +118,7 @@ export function runEffect(d: PathData, e: PathEffect, pattern?: PathData | null)
   if (!e.on || !d.length) return d;
   switch (e.kind) {
     case 'envelope': return e.env ? warpPath(d, e.env.D as Mat, e.env.grid) : d;
+    case 'perspective': return e.persp ? perspectivePath(d, e.persp.D as Mat, e.persp.quad) : d;
     case 'powerstroke': {
       const W = e.width ?? 6;
       if (!e.points) {

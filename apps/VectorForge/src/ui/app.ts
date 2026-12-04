@@ -11,6 +11,7 @@ import { pickSaveFormat } from './saveformat';
 import { encodeDocument, formatOfPath, SAVE_FORMATS, type SaveFormat } from '../io/save-formats';
 import { loadCustomShapes } from './shapefields';
 import { launchFiles, registerFileTypes, watchOpenRequests } from '../io/nativehelper';
+import { refreshProjectIcon, setProjectIcon } from '../io/project-icon';
 import { ArtboardTool } from '../core/tools/artboard-tool';
 import { setLooks } from '../core/tools/draw';
 import { BRAND } from '../brand';
@@ -76,6 +77,8 @@ import { expandBlend, isBlend, makeBlend, releaseBlend } from '../core/blend';
 import { MeshTool } from '../core/tools/mesh-tool';
 import { PathEraserTool } from '../core/tools/path-eraser';
 import { EnvelopeWarpTool } from '../core/tools/envelope-warp';
+import { PerspectiveWarpTool } from '../core/tools/perspective-warp';
+import { WARP_EFFECTS } from '../core/geometry/effects';
 import { EyedropperTool, GradientTool, HandTool, MeasureTool, ZoomTool } from '../core/tools/util-tools';
 import { setCornerRadius } from '../core/tools/corner-widgets';
 import { listProjects, loadAutosave, loadProject, loadSession, parseDoc, saveProject, saveSessionText, serializeDoc } from '../io/project';
@@ -252,7 +255,7 @@ export class App {
       new ShapeBuilderTool(ed),
       new PaintBucketTool(ed), new TweakTool(ed), new SprayTool(ed), new CalligraphyTool(ed),
       new GradientTool(ed), new PatternTool(ed), new EyedropperTool(ed), new MeasureTool(ed), new HandTool(ed), new ZoomTool(ed), new ArtboardTool(ed),
-      new MeshTool(ed), new EnvelopeWarpTool(ed), new PathEraserTool(ed),
+      new MeshTool(ed), new EnvelopeWarpTool(ed), new PerspectiveWarpTool(ed), new PathEraserTool(ed),
       new LiquifyTool(ed), new WidthTool(ed), new BlendTool(ed), new SymmetryTool(ed),
     ]) ed.register(t);
     installSymmetry(ed);
@@ -995,6 +998,7 @@ export class App {
       const openNative = async (path: string) => { const f = await readPath(path).catch(() => null); if (f) await this.openPath(f, path); else toast(`Couldn’t open ${path}`, 'error'); };
       for (const p of launchFiles()) await openNative(p);
       void watchOpenRequests(openNative);
+      void refreshProjectIcon();
       if (!PREFS.svgAppAsked) { setPrefs({ svgAppAsked: true }); askYesNo('SVG files', 'Open SVG files with VectorForge? Windows then lets you make it the default app for .svg (you can also do this later from File › Open SVG Files with VectorForge…).', 'Yes', () => void this.makeSvgApp()); }
     }
     const lq = (window as unknown as { launchQueue?: { setConsumer(cb: (p: { files: FileSystemFileHandle[] }) => void): void } }).launchQueue;
@@ -1039,6 +1043,7 @@ export class App {
   private async makeSvgApp() {
     if (!native()) { toast('In the browser, install the app (File › Install app…): it then offers to open SVG files.'); return; }
     const ok = await registerFileTypes();
+    if (ok) void setProjectIcon();
     toast(ok ? 'VectorForge is now offered for SVG files. In the Settings page that opened, set it as the default for .svg (or right-click an SVG › Open with › VectorForge › Always).' : 'Couldn’t register VectorForge for SVG files.', ok ? 'info' : 'error');
   }
 
@@ -1216,8 +1221,8 @@ export class App {
     this.clipboard = {
       nodes, roots: ids.map((id) => ({ id, world: s.worldMatrix(id) })), assets, svg,
       style: first ? clone(first.style) : undefined,
-      // Envelope warps are made from the source's own points: they mean nothing on another shape.
-      effects: first?.effects?.filter((e) => e.kind !== 'envelope').map(clone),
+      // Warps are made from the source's own points: they mean nothing on another shape.
+      effects: first?.effects?.filter((e) => !WARP_EFFECTS.has(e.kind)).map(clone),
       font: first?.type === 'text' ? { fontFamily: first.fontFamily, fontWeight: first.fontWeight, fontStyle: first.fontStyle, fontSize: first.fontSize, lineHeight: first.lineHeight, letterSpacing: first.letterSpacing } : undefined,
     };
     // Number boxes: Ctrl+V pastes the copied object's matching property (Rotation gets `Rect.rotation`).
@@ -1265,8 +1270,8 @@ export class App {
         if (c.font && n.type === 'text') Object.assign(n, clone(c.font));
       }
       if (c.effects?.length || only === 'effects') {
-        // The target keeps its own envelope warp; the rest of its path effects are replaced.
-        const keep = (n.effects ?? []).filter((e) => e.kind === 'envelope');
+        // The target keeps its own warps; the rest of its path effects are replaced.
+        const keep = (n.effects ?? []).filter((e) => WARP_EFFECTS.has(e.kind));
         const fx = [...(c.effects ?? []).map((e) => ({ ...clone(e), id: uid('fx') })), ...keep];
         n.effects = fx.length ? fx : undefined;
       }

@@ -35,6 +35,7 @@ import { expandBlend, makeBlend, rebuildBlend, releaseBlend } from '../core/blen
 import { LIQUIFY_NAMES, type LiquifyKind, type LiquifyTool } from '../core/tools/liquify';
 import { pickScreenColor } from './components/screenpicker';
 import { WARP_STYLES, type EnvelopeWarpTool, type WarpStyle } from '../core/tools/envelope-warp';
+import type { PerspectiveWarpTool } from '../core/tools/perspective-warp';
 import { PREFS, onPrefs, setPrefs } from './prefs';
 import { Panel, r2 } from './widgets';
 
@@ -591,6 +592,17 @@ export class ControlBar extends Panel {
           h('button', { class: 'btn small cb-btn', title: 'Back to a flat grid', onclick: () => wt.reset() }, 'Reset'),
           h('button', { class: 'btn small cb-btn', title: 'Remove the warp (the objects go back to their own shape)', disabled: !wt.warped(), onclick: () => wt.release() }, 'Release'),
           h('button', { class: 'btn small cb-btn', title: 'Bake the warp into paths (text becomes outlines)', disabled: !wt.warped(), onclick: () => wt.expand() }, 'Expand'),
+        ]);
+      }
+      case 'perspective': {
+        const pt = this.ed.tools.get('perspective') as PerspectiveWarpTool | undefined;
+        if (!pt) return [];
+        if (!pt.grid) return wrap([h('span', { class: 'cb-hint' }, 'Select objects to warp')]);
+        return wrap([
+          h('button', { class: 'btn small cb-btn', title: 'Put the four corners back on the box', onclick: () => pt.reset() }, 'Reset'),
+          h('button', { class: 'btn small cb-btn', title: 'Remove the warp (the objects go back to their own shape)', disabled: !pt.warped(), onclick: () => pt.release() }, 'Release'),
+          h('button', { class: 'btn small cb-btn', title: 'Bake the warp into paths (text becomes outlines)', disabled: !pt.warped(), onclick: () => pt.expand() }, 'Expand'),
+          h('span', { class: 'cb-hint' }, 'Drag corners or sides · Shift: one axis · drag inside to slide · double-click a corner to reset it'),
         ]);
       }
       default: return [];
